@@ -3759,3 +3759,39 @@ test("metadata forwards verified functions, types and enums through one module",
     expect((await paths())["rustc_target/spec"]).toBeUndefined();
   });
 },30000);
+
+test("lexer group imports resolve char slices through rustc_ast on both targets",async()=>{
+  const root=join(process.cwd(),"compiler");
+  const lib=join(root,"rustc_ast/src/util/unicode.rs"),file=join(root,"rustc_parse/src/lexer/mod.rs");
+  const lexer=readFileSync(file,"utf8");
+  const rs=lexer.match(/^use rustc_ast::util::unicode::.*$/m)![0]+
+    "\npub fn lint_unicode_text_flow(content: &str) -> bool { "+lexer.match(/contains_text_flow_control_chars\(content\)/)![0]+" }"+
+    "\npub fn is_text_flow_control_char(c: char) -> bool { "+lexer.match(/TEXT_FLOW_CONTROL_CHARS\.contains\(&c\)/)![0]+" }";
+  await fixture({"placeholder.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex(root,join(out,arch),hostCfg(arch)),target=m.target(file);
+      const provider=translate(readFileSync(lib,"utf8"),m.target(lib),m.resolver(lib,m.target(lib),()=>undefined,true));
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,p=>p===lib ? provider : undefined,true));
+      const ts=run(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).not.toContain("@rc2ts/compat");
+      expect(ts).toContain("TEXT_FLOW_CONTROL_CHARS.includes(c)");
+      expect(run(rs.replace("CHARS,","CHARS as Controls,").replace("TEXT_FLOW_CONTROL_CHARS.","Controls."))).toContain("Controls.includes(c)");
+      expect(()=>run(rs.replace("c: char","c: bool"))).toThrow("需要 char");
+      expect(()=>run(rs.replace("{ TEXT_FLOW","{ let c = true; TEXT_FLOW"))).toThrow("需要 char");
+      expect(()=>run(rs.replace("{ TEXT_FLOW","{ let TEXT_FLOW_CONTROL_CHARS = true; TEXT_FLOW"))).toThrow("字元切片");
+      await Bun.write(m.target(lib),provider);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[lib,provider],[file,ts]]));
+      const api=await import(target);
+      const hits:string[]=[];
+      for (let cp=0x2000;cp<=0x2fff;cp++) {
+        const c=String.fromCodePoint(cp);
+        if (api.is_text_flow_control_char(c)) hits.push(c);
+        expect(api.lint_unicode_text_flow("中文👩🏽‍💻"+c)).toBe(api.is_text_flow_control_char(c));
+      }
+      expect(hits.join("")).toBe("\u202a\u202b\u202c\u202d\u202e\u2066\u2067\u2068\u2069");
+      expect(api.is_text_flow_control_char("🙂")).toBe(false);
+    }
+  });
+});

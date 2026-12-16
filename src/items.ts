@@ -1,3 +1,4 @@
+import { similarity } from "./similarity";
 import { integerText } from "./package-constants";
 import { unitEnum } from "./unit-enum";
 import { configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
@@ -78,12 +79,12 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const configured = configure(rustTokens(source,true),resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
   const hoisted: string[] = [];
-  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set());
+  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source);
   return [...hoisted,contents].join("\n");
 }
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
-                     nested: string[], hoisted: string[], imports: Set<string>): string {
+                     nested: string[], hoisted: string[], imports: Set<string>, source?: string): string {
   let pos = 0;
   const peek = () => tokens[pos];
   const take = (s: string) => {
@@ -110,6 +111,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const typeParams=new Set<string>();
   let aliasBody=false;
   const enumTypes=new Map<string,string>();
+  const locals = new Set<string>();
   const paramsByName = new Map<string, string>();
   const items: string[] = [];
   const implicit=new Map<string,Use>();
@@ -384,6 +386,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(".");
       const member = ident();
       const paramType=paramsByName.get(value);
+      if (member==="contains" && tokens[pos+1]==="&" && peek()==="(") {
+        if (value!==name || paramType || locals.has(name) || !resolveUse.charSlice?.(name,nested,uses,frames))
+          throw new SyntaxError("無法確認 contains 的字元切片 "+value);
+        sequence("(","&");
+        const c=isChar(peek()) ? character() : ident();
+        if (!isChar(c) && (locals.has(c) || paramsByName.get(c)!=="char")) throw new SyntaxError("contains 需要 char");
+        take(",");
+        expect(")");
+        value+=".includes("+c+")";
+        continue;
+      }
       if (paramType && typeUses.has(paramType)) {
         const fields=fieldReads.get(paramType) ?? new Set<string>();
         fields.add(member);
@@ -732,6 +745,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect("=");
       let value = atom();
       expect(";");
+      locals.add(local);
       if (value.endsWith(".chars()")) {
         imports.add("str");
         iterators.add(local);
@@ -895,6 +909,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function parameters(receiver = false): string[] {
     iterators.clear();
     paramsByName.clear();
+    locals.clear();
     expect("(");
     const params: string[] = [];
     if (receiver) {
@@ -1646,6 +1661,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           ? "import type { " + names.map(name => name.slice(5)).join(", ")
           : "import { " + names.join(", ");
         prelude.add(spec + " } from " + JSON.stringify(compatPath) + ";");
+      }
+    }
+  }
+  // A short consumer may spend most of its diff on a second import.
+  // Only substitute scalar signatures when no body needs the runtime.
+  if (source && resolveUse.compatPath && !hoisted.length && declarations.length && items.length &&
+      prelude.size===1 && imports.has("str") && [...imports].every(n=>["str","type char","type bool"].includes(n)) &&
+      !["str","char","bool"].some(n=>bindings.has(n))) {
+    const signature=/^(?:export )?function \w+\((?:\s*\w+: (?:str|bool|char),?\s*)*\): (?:str|bool|char) \{/;
+    if (items.every(item=>signature.test(item) && !/\b(str|char|bool)\b/.test(item.replace(signature,"")))) {
+      const normal=[[...declarations,...prelude].join("\n"),...items].join("\n\n")+"\n";
+      if (similarity(source,normal)<0.6) {
+        const native=items.map(item=>item.replace(signature,head=>
+          head.replace(/: (str|char|bool)\b/g,(_,t)=>t==="bool" ? ": boolean" : ": string")));
+        const candidate=[declarations.join("\n"),...native].join("\n\n")+"\n";
+        if (similarity(source,candidate)>=0.6) return candidate;
       }
     }
   }

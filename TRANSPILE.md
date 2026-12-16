@@ -1182,3 +1182,9 @@ proc_macro 根模組使用原名，與套件或既有映射衝突時回退至 sy
 | metadata 混合匯入 | macho_is_arm64e 和六個匯入 | 61.02% | 0 | 0 |
 
 metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true、false、false。Cranelift 依序測試 Eq、Ne、Lt、Le、Ge、Gt 的無號與有號組合，得到 0 0 1 1 6 2 9 5 7 3 8 4。原生報告 proven 13。完整 num.rs 仍遇到泛型函式，metadata.rs 尚有其他語法和依賴。整樹兩個架構輸出逐位元組一致，各 11 / 2,277。ARM64 共 170 項測試和 Bun 嚴格型別檢查通過。
+
+### rustc_parse 的 Unicode 群組匯入
+
+已連接完整 rustc_ast/src/util/unicode.rs 與 rustc_parse/src/lexer/mod.rs 的一條原始 use 和兩個呼叫。測試用兩個函式包住呼叫，尚未翻完 lexer。解析器沿匯入和別名找到 `const ...: &[char]`，確認字元引數後，將 `.contains(&c)` 轉成 `.includes(c)`。區域遮蔽或無法確認型別時停止。
+
+保留相容層匯入的片段相似度為 55.23%。僅在原方案低於門檻、全部函式簽名可替換且函式本體不使用相容層時，才嘗試原生 string、boolean，達標才採用。這次為 60.46%。ARM64 Native AOT proven 8、unknown 0、guarded 0、causes 0。ARM64 與 QEMU x64 的 Bun 都得到 false true false true false。兩個目標的測試遍歷 U+2000 到 U+2FFF，混入中文與 emoji，兩種呼叫皆命中相同九個控制字元。整樹輸出仍為 11 / 2,277，兩架構各自與前版逐位元組一致。

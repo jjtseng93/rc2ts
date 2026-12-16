@@ -31,6 +31,7 @@ export type ResolveUse = {
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
+  charSlice?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>boolean;
   enumLayout?: (name:string,nested:string[])=>EnumLayout|undefined;
   unitVariants?: (name:string,nested:string[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;
