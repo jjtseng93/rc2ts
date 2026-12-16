@@ -213,3 +213,27 @@ B、C、D 均用字元迭代器維護剩餘 UTF-8 長度，A 使用 Buffer.byteL
 Bun check 預設要求純型別明列 type，B1 和 B2 各有 5 個 TS1484。採用 B3，保留 Cursor.new、實例方法、區域 self 和 debug_assertions 的 prev 行為。實際產生的共用 import 順序與預檢略有差異。從 tokenize 到 bump，以原始片段對照含 class 閉合括號的輸出為 60.34%。只為解析補齊 impl，未加入正式的 advance_token 替身。
 
 Bun 1.5.0 ARM64 的 check --aot 和 compile --explain=json 均為 causes=0。原生測試程式驗證 UTF-8 位置、前瞻和 EOF，未執行 tokenize。strict 檢查額外載入本機已有的 @types/bun 1.4.4，專案尚未配置這項開發依賴。尚未支援 release cfg 或一般化的生命週期與 impl。
+
+### 9817c7a 後續預檢，尚未套用
+
+從 tokenize 延伸到 bump_bytes、eat_while、eat_until。以 str(...).slice(n) 和三元運算翻譯時，累計相似度依序為 60.00%、59.92%、59.05%，已停在門檻前。預檢替代寫法以 str(text, byteOffset) 表示 UTF-8 起點，並保留 match(memchr.memchr(...), { Some, None })，三段依序為 60.14%、60.06%、60.18%。
+
+暫存樣本用 Bun 1.5.0 ARM64 驗證跳過中文、搜尋分隔符和找不到時到達 EOF。Buffer.from 配合 Buffer.indexOf 的版本 causes=2。以 String.indexOf 搜尋 ASCII 分隔符配合 Buffer.byteLength 和字元迭代的版本 causes=0，限目前上游呼叫使用的換行與雙引號等 ASCII 值，未量測速度。尚未翻譯 advance_token。
+
+### 方案 B 的 UTF-8 與 Native AOT 預檢
+
+README 將 UTF-8 與 emoji 列為極高優先級，排除限 ASCII 的 C。Bun 1.5.0-canary.1+6db105083 的 `compile --no-script --explain=json` 在原 B 的兩處 `Buffer.from` 回報 `why=builtin-result`。一處用於切片的長度、索引與 subarray，另一處來自 as_bytes 後的 indexOf。
+
+保留 B 的輸出和 as_bytes。以 Chars 逐一消耗 Unicode 純量值，對照剩餘 UTF-8 長度，越界或落在字元內部就拋出 RangeError。搜尋仍使用 Buffer，改為直接指定內建方法。以下是同一份暫存測試程式的原生編譯結果，含測試本身。累計片段相似度均為 60.18%。
+
+| 搜尋與切片方式 | causes | unknown calls |
+|---|---:|---:|
+| 原 B，data.indexOf(byte) 與 Buffer 切片 | 2 | 5 |
+| Buffer.prototype.indexOf.call(data, byte) 與 Chars 切片 | 0 | 0 |
+| Uint8Array.prototype.indexOf.call(data, byte) 與 Chars 切片 | 0 | 0 |
+
+推薦保留 Buffer 的版本。搜尋可命中 UTF-8 續接位元組，只有轉為字串切片時才檢查邊界。三者均通過 strict（另載入 @types/bun）、一般 Bun 和 ARM64 原生執行。以「中👩🏽‍💻🙂」、NUL、é 和驚嘆號組成的字串核對全部 256 種搜尋值及位移 0 到 27，含結尾與越界。逐字元走訪可能有額外成本，未測吞吐量。僅完成預檢，尚未套用至翻譯器。
+
+### 已採用最佳化 B
+
+翻譯器已支援上游 bump_bytes、eat_while、eat_until 所需的字串尾段、FnMut、while 和 Some/None 分支。保留 match 與 memchr.memchr，以 Buffer.prototype.indexOf.call 搜尋。從 tokenize 開始的累計片段實測為 60.14%、60.06%、60.19%。25 項 Bun 測試通過。以實際輸出加測試替身執行 ARM64 Native AOT，causes=0、unknown calls=0，通過 256 種搜尋值與複合 emoji 邊界檢查。未呼叫 advance_token。

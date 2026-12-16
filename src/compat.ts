@@ -74,6 +74,7 @@ class Str {
   constructor(private readonly text: str) {}
 
   is_empty(): bool { return this.text.length === 0; }
+  as_bytes(): Buffer { return Buffer.from(this.text); }
   len(): usize { return Buffer.byteLength(this.text); }
 
   chars(): Chars {
@@ -81,8 +82,26 @@ class Str {
   }
 }
 
-export function str(text: str): Str {
-  return new Str(text);
+export function str(text: str, byteOffset: usize = 0): Str {
+  if (byteOffset === 0) return new Str(text);
+  const chars = new Chars(text);
+  const target = chars.len() - byteOffset;
+  if (target < 0) throw new RangeError("UTF-8 offset out of bounds");
+  while (chars.len() > target) chars.next();
+  if (chars.len() !== target) throw new RangeError("Invalid UTF-8 boundary");
+  return new Str(chars.as_str());
+}
+
+export const memchr = {
+  memchr(byte: u8, data: Buffer): Option<usize> {
+    // An explicit builtin keeps Bun AOT from dispatching on Buffer.from's result.
+    const index = Buffer.prototype.indexOf.call(data, byte);
+    return index < 0 ? null : index;
+  },
+};
+
+export function match<T, U>(value: Option<T>, arms: { Some: (item: T) => U; None: () => U }): U {
+  return value === null ? arms.None() : arms.Some(value);
 }
 
 const start = /^\p{XID_Start}$/u;

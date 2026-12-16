@@ -26,7 +26,7 @@ function enumLayouts(tokens: string[]) {
 
 // A small subset of Rust items: enums and functions with tail if expressions.
 export function translateItems(source: string, compatPath: string): string {
-  const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|'_'|'\\0'|::|->|=>|\.\.|&&|\|\||==|!=|[a-zA-Z_]\w*|\d+|\S/g) ?? [];
+  const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|""|'_'|'\\0'|::|->|=>|\.\.|&&|\|\||==|!=|[a-zA-Z_]\w*|\d+|\S/g) ?? [];
   let pos = 0;
   const peek = () => tokens[pos];
   const take = (s: string) => {
@@ -50,6 +50,12 @@ export function translateItems(source: string, compatPath: string): string {
   const items: string[] = [];
   function type(): string {
     if (take("impl")) {
+      if (take("FnMut")) {
+        expect("(");
+        const arg = type();
+        sequence(")", "->");
+        return `(c: ${arg}) => ${type()}`;
+      }
       for (const token of ["Iterator", "<", "Item", "="]) expect(token);
       const item = type();
       expect(">");
@@ -96,6 +102,12 @@ export function translateItems(source: string, compatPath: string): string {
   }
 
   function atom(): string {
+    if (take("!")) return "!" + atom();
+    if (take('""')) {
+      sequence(".", "chars", "(", ")");
+      imports.add("str");
+      return 'str("").chars()';
+    }
     if (/^\d+$/.test(peek() ?? "")) return tokens[pos++];
     if (peek() === "'_'" || peek() === "'\\0'") return tokens[pos++];
     const name = path();
@@ -108,17 +120,34 @@ export function translateItems(source: string, compatPath: string): string {
       return value;
     }
     let value = name;
-    while (take(".")) {
+    if (take("(")) {
+      if (name === "memchr.memchr") imports.add("memchr");
+      if (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue") {
+        imports.add("unicode_ident");
+      }
+      value += callArgs();
+    }
+    while (peek() === "." || peek() === "[") {
+      if (take("[")) {
+        if (!value.endsWith(".as_str()") && paramsByName.get(value) !== "&") {
+          throw new SyntaxError("只支援字串的 UTF-8 切片");
+        }
+        const offset = atom();
+        sequence("..", "]");
+        imports.add("str");
+        value = `str(${value}, ${offset})`;
+        continue;
+      }
+      expect(".");
       const member = ident();
       if (member === "all" && !iterators.has(name)) throw new SyntaxError("預期字元迭代器");
+      if (member === "as_bytes" && (value.endsWith(".as_str()") || paramsByName.get(value) === "&")) {
+        imports.add("str");
+        value = `str(${value})`;
+      }
       value += "." + member + (take("(") ? callArgs() : "");
     }
-    if (value !== name) return value;
-    if (!take("(")) return name;
-    if (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue") {
-      imports.add("unicode_ident");
-    }
-    return name + callArgs();
+    return value;
   }
 
   function condition(bindings?: string[]): string {
@@ -342,12 +371,22 @@ export function translateItems(source: string, compatPath: string): string {
     return lines.join("\n");
   }
 
-  function parameters(): string[] {
+  function parameters(receiver = false): string[] {
     iterators.clear();
     paramsByName.clear();
     expect("(");
     const params: string[] = [];
+    if (receiver) {
+      expect("&");
+      take("mut");
+      expect("self");
+      if (!take(",")) {
+        expect(")");
+        return params;
+      }
+    }
     while (!take(")")) {
+      take("mut");
       const param = ident();
       expect(":");
       const rustType = peek();
@@ -447,11 +486,26 @@ export function translateItems(source: string, compatPath: string): string {
   }
 
   function cursorExpr(): string {
+    if (take("match")) return optionMatch();
     const value = atom();
     if (value === "self.chars.as_str().len()") return "self.chars.len()";
     if (value === "self.chars.as_str().is_empty()") return "str(self.chars.as_str()).is_empty()";
     if (value === "self.prev") return "self._prev";
     return value.replace(/\.next\(\)\.unwrap_or\((\w+)\)$/, ".next_or($1)");
+  }
+
+  function optionMatch(): string {
+    const value = atom();
+    imports.add("match");
+    sequence("{", "Some", "(");
+    const binding = ident();
+    sequence(")", "=>");
+    const some = atom();
+    sequence(",", "None", "=>");
+    const none = atom();
+    take(",");
+    expect("}");
+    return `match(${value}, {\n            Some: (${binding}) => ${some},\n            None: () => ${none},\n        })`;
   }
 
   function cursorBody(): string[] {
@@ -480,6 +534,16 @@ export function translateItems(source: string, compatPath: string): string {
       }
     }
     while (peek() !== "}") {
+      if (take("while")) {
+        lines.push(`while (${condition()}) {`);
+        expect("{");
+        while (!take("}")) {
+          lines.push("    " + atom() + ";");
+          expect(";");
+        }
+        lines.push("}");
+        continue;
+      }
       if (take("(")) {
         const left = cursorExpr();
         expect("-");
@@ -491,7 +555,7 @@ export function translateItems(source: string, compatPath: string): string {
       const expr = cursorExpr();
       if (take("=")) {
         lines.push(expr + " = " + cursorExpr() + ";");
-        expect(";");
+        if (peek() !== "}") expect(";");
       } else if (take(";")) lines.push(expr + ";");
       else {
         lines.push("return " + expr + ";");
@@ -538,12 +602,10 @@ export function translateItems(source: string, compatPath: string): string {
       visibility();
       expect("fn");
       const method = ident();
-      sequence("(", "&");
-      take("mut");
-      sequence("self", ")");
+      const params = parameters(true);
       const result = take("->") ? ": " + type() : "";
       expect("{");
-      lines.push(`    public ${method}()${result} {`, ...cursorBody().map(line => "        " + line), "    }");
+      lines.push(`    public ${method}(${params.join(", ")})${result} {`, ...cursorBody().map(line => "        " + line), "    }");
       expect("}");
     }
     return [...lines, "}"].join("\n");

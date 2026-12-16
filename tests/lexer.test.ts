@@ -262,3 +262,42 @@ test("Cursor preserves scalar lookahead and counts UTF-8 bytes", async () => {
   expect(cursor.bump()).toBeNull();
   expect(cursor.prev()).toBe("é");
 });
+
+test("memchr searches all byte values and str slices only at UTF-8 boundaries", async () => {
+  const { memchr, str } = await import("../src/compat");
+  const text = "中👩🏽‍💻🙂\0é!";
+  const bytes = str(text).as_bytes();
+  const encoded = new TextEncoder().encode(text);
+  for (let byte = 0; byte <= 255; byte++) {
+    const index = encoded.indexOf(byte);
+    expect(memchr.memchr(byte, bytes)).toBe(index < 0 ? null : index);
+  }
+  const boundaries = [0, 3, 7, 11, 14, 18, 22, 23, 25, 26];
+  for (let n = -1; n <= encoded.length + 1; n++) {
+    if (boundaries.includes(n)) {
+      expect(str(text, n).chars().as_str()).toBe(new TextDecoder().decode(encoded.slice(n)));
+    } else {
+      expect(() => str(text, n)).toThrow(RangeError);
+    }
+  }
+});
+
+test("upstream Cursor consumes bytes, predicates and delimiters without splitting emoji", async () => {
+  const { Cursor, FrontmatterAllowed } = await cursorFragment("    /// Parses a token");
+  const cursor = Cursor.new("中👩🏽‍💻🙂\0é!", FrontmatterAllowed.No);
+  expect(() => cursor.bump_bytes(2)).toThrow(RangeError);
+  cursor.bump_bytes(3);
+  expect([cursor.first(), cursor.second(), cursor.third()]).toEqual(["👩", "🏽", "\u200d"]);
+  cursor.eat_until(0xf0);
+  expect(cursor.pos_within_token()).toBe(3);
+  expect(() => cursor.eat_until(0x9f)).toThrow(RangeError);
+  cursor.eat_while((c: string) => c !== "\0");
+  expect(cursor.pos_within_token()).toBe(22);
+  cursor.eat_until(0xc3);
+  expect(cursor.as_str()).toBe("é!");
+  expect(cursor.pos_within_token()).toBe(23);
+  cursor.eat_until(10);
+  expect(cursor.is_eof()).toBe(true);
+  cursor.eat_while(() => true);
+  expect(cursor.pos_within_token()).toBe(26);
+});
