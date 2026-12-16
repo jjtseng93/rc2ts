@@ -1249,3 +1249,11 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 只有生命週期參數的 compiler 型別，在方法簽名中可保留為 TS 泛型。例如 `Instance<'tcx>` 會變成 `Instance<$tcx>`。產生的型別宣告會把標記放入原有的唯一符號欄位。沒有指定標記的既有呼叫端預設使用 unknown。這不檢查借用、存活區間或生命週期間的約束。帶一般型別參數的宣告仍沿用原本的處理方式。
 
 coverageinfo.rs 和 declare.rs 相似度提高至 64.43% 和 66.46%。未宣告的生命週期名稱會在翻譯時被拒絕。嚴格檢查能拒絕將 Instance<"B"> 傳給要求 Instance<"A"> 的方法。相同標記的測試後端在 ARM64、QEMU x64、ARM64 Native AOT 結果一致，proven 3、unknown 0、guarded 0、causes 0。
+
+### GCC 後端經由 SSA 公開路徑匯入 trait
+
+已翻譯 rustc_codegen_gcc/src/coverageinfo.rs。只保留方法表並移除生命週期的候選約 52%。以泛型函式產生方法表，全用 import type 的版本為 59.15%。保留 trait 的顯式型別匯入，另外三個參數型別交由 Bun 移除，相似度為 60.78%。使用 Bun.Transpiler API 單獨轉 JS 時需要設定 trimUnusedImports。ARM64 和 QEMU x64 皆可在沒有其他輸出檔和 tsconfig 的目錄載入這份 TS。
+
+目前支援獨立模組中單一、只帶生命週期參數的 impl，從匯入的 trait 介面檢查方法名、參數數量，並由 TS 檢查參數型別。只接受空白或註解的方法本體。上游 add_coverage 只有 FIXME，兩架構與 ARM64 Native AOT 皆回傳 undefined。AOT 報告 proven 0、unknown 0、guarded 0、causes 0，空呼叫可省略。尚未把方法表接到 Builder 實例，也未實作 GCC 插樁。
+
+整樹預設 11 份，提供 synstructure 時 14 份，完整依賴設定下兩架構皆為 15 / 2,277。先翻譯 SSA 提供端後，GCC 的單檔更新與整樹翻譯結果一致。

@@ -1974,6 +1974,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ts && item.def.kind === "fn" && !value && item.via === item.def.owner) {
           throw new SyntaxError("函式尚未匯出 " + name);
         }
+        if (directives.methodImpl?.name===rustName) {
+          // TS allows callbacks with fewer parameters. Check the exact
+          // argument counts from our generated interface before erasure.
+          const body=ts.split("export interface "+name).slice(1).find(s=>/^[< ]/.test(s))?.split("\n}")[0];
+          if (!body) throw new SyntaxError("未翻譯的 trait "+rustName);
+          const methods=new Map(directives.methodImpl.methods);
+          for (const line of body.split("\n").slice(1)) {
+            if (!line.trim() || line.trimStart().startsWith("//")) continue;
+            const signature=/^    (\w+)\(this: this(.*)\): void;$/.exec(line);
+            if (!signature || methods.get(signature[1])!==(signature[2].match(/, \w+: /g)?.length ?? 0))
+              throw new SyntaxError("實作與 trait 方法不符 "+rustName);
+            methods.delete(signature[1]);
+          }
+          if (methods.size) throw new SyntaxError("未知的 trait 方法 "+rustName);
+        }
         const trait=item.def.kind==="trait" && hasExport(ts,item.def);
         if (trait) {
           if (directives.valueUses?.has(rustName)) throw new SyntaxError("trait 只能用於型別 "+rustName);
@@ -2169,6 +2184,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             (item.via.crate.sourceRoot===root ? !item.via.inline.length : externalEnum(item,false))) {
           const spec=specifier(item.via,item,false);
           enumBindings.set(spec+"::"+(item.via.crate.sourceRoot===root ? item.name : item.def.name),tsName(u.local));
+        }
+      }
+      if (directives.methodImpl) {
+        const {name,receiver}=directives.methodImpl;
+        for (const [local,kind] of [[name,"trait"],[receiver,"struct"]]) {
+          const found=resolved.find(({u})=>!u.glob && u.local===local);
+          if (!found || found.item.def.kind!==kind || found.item.variant)
+            throw new SyntaxError("需要匯入 "+kind+" "+local);
         }
       }
       // A referenced type has the same declaration and arity constraints
@@ -2483,7 +2506,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
       }
       const imports = [...groups].map(([spec, names]) => "import { " + names.join(", ") + " } from " + spec + ";");
-      for (const [spec,names] of erasedGroups) imports.push("import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      // Bun removes imports referenced only in the impl signature.
+      const typeImport=directives.methodImpl ? "import { " : "import type { ";
+      for (const [spec,names] of erasedGroups) imports.push(typeImport+names.join(", ")+" } from "+JSON.stringify(spec)+";");
       for (const [spec,names] of typeExports) declarations.push("export type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
       for (const [spec,names] of forwarded) declarations.push("export { "+names.join(", ")+" } from "+spec+";");
       if (exports.length) declarations.push("export { " + exports.join(", ") + " };");

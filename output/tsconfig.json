@@ -89,6 +89,9 @@
       "rustc_attr_ir::Linkage": [
         "./rustc_attr_ir/src/data_structures.types.d.ts"
       ],
+      "rustc_codegen_gcc::builder::Builder": [
+        "./rustc_codegen_gcc/src/builder.types.d.ts"
+      ],
       "rustc_codegen_llvm/llvm/ffi": [
         "./rustc_codegen_llvm/src/llvm/ffi.enums.ts"
       ],
@@ -228,6 +231,11 @@
         "rustc_data_structures::fx::{FxIndexMap}",
         "rustc_span::def_id::{DefId, DefIdMap}",
         "rustc_span::{Symbol}"
+      ],
+      "./rustc_codegen_gcc/src/coverageinfo.ts": [
+        "rustc_codegen_gcc::builder::Builder",
+        "rustc_middle::mir::coverage::CoverageKind",
+        "rustc_middle::ty::Instance"
       ],
       "./rustc_codegen_ssa/src/traits/coverageinfo.ts": [
         "rustc_middle::mir::coverage::CoverageKind",

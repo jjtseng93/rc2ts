@@ -1719,6 +1719,40 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     conversions.set(name,method);
     return "export type "+name+"<"+param+", Self> = { "+method+"("+arg+": "+param+"): Self };";
   }
+  // A separate impl module exports a method table. ThisType contextualizes
+  // the receiver without requiring a runtime constructor for the Rust type.
+  function methodImpl() {
+    if (bindings.has("impl") || implementations.has("impl")) throw new SyntaxError("實作名稱衝突 impl");
+    implementations.add("impl");
+    const generics=regionParameters();
+    inSignature=true;
+    const name=peek();
+    if (!importedTypeName(name)) throw new SyntaxError("需要匯入 trait "+name);
+    const trait=type();
+    expect("for");
+    const receiver=peek();
+    if (!importedTypeName(receiver)) throw new SyntaxError("需要匯入實作型別 "+receiver);
+    const target=type();
+    const methods=new Map<string,number>();
+    directives.methodImpl={name,receiver,methods};
+    expect("{");
+    const lines=["export const impl = "+generics+"(): "+trait+" & ThisType<"+target+"> => ({"];
+    while (true) {
+      lines.push(...comments("    "));
+      if (take("}")) break;
+      expect("fn");
+      const method=ident();
+      if (methods.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
+      const params=parameters(true);
+      methods.set(method,params.length);
+      expect("{");
+      lines.push("    "+method+"("+params.join(", ")+") {",...comments("        "),"    },");
+      expect("}");
+    }
+    if (!methods.size) throw new SyntaxError("未支援空 impl");
+    inSignature=false;
+    return [...lines,"});"].join("\n");
+  }
   function conversionImpl() {
     const trait=ident(),method=conversions.get(trait)!;
     expect("<");
@@ -1798,6 +1832,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (take("impl")) {
       const name=peek();
+      if (name==="<" && tokens[pos+1]==="'") {
+        items.push([...docs,methodImpl()].join("\n"));
+        continue;
+      }
       if (conversions.has(name)) {
         items.push([...docs,conversionImpl()].join("\n"));
         continue;
