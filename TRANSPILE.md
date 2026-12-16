@@ -1313,3 +1313,13 @@ ARM64、QEMU x64、ARM64 Native AOT 均輸出 true、42n 變數🦀、回傳📦
 測試採 LLVM mono_item.rs 的 `use rustc_codegen_ssa::traits::*;`、GCC mono_item.rs 的 CodegenCx 與兩個 predefine 方法簽名，方法本體留空。保留匯入順序後，片段相似度由 53.42% 提升至 60.25%。ARM64、QEMU x64 與 ARM64 Native AOT 呼叫兩個方法都得到 undefined。AOT proven 0、unknown 0、guarded 0、causes 0。若測試程式額外讀取兩個函式的 .length，AOT 會在測試程式報兩個 unknown-object，參數個數另由 Bun 單元測試檢查。
 
 將 GCC coverageinfo.rs 原本的具名匯入實驗性改成萬用匯入只有 55.05%，不採用。上游原檔與現有輸出保持不變。兩個 mono_item.rs 的方法內容仍待支援，完整依賴設定下兩架構維持 23 / 2,277 份。
+
+### SSA 組合語言操作數的泛型列舉與再匯出
+
+已完整翻譯 rustc_codegen_ssa/src/traits/asm.rs。InlineAsmOperandRef 與 GlobalAsmOperandRef 沿用數字列舉，對應的 Value 型別用 Tagged 保存各變體的具名欄位。支援一個生命週期和可選的一個 `B: Trait + ?Sized` 參數。從匯入的 BackendTypes 驗證關聯型別，讓 `B::Value` 與 `B::BasicBlock` 分別對應後端指定的欄位型別。String 經 Rust 2024 標準前導模組追溯至 alloc，仍是未實作內部表示的型別宣告。
+
+完整檔案使用顯式 import type 時相似度 59.74%。改用一般匯入並經 Bun.Transpiler 比對兩份輸出的 JavaScript 完全相同後，達到 60.49%。只有不需要執行期匯入的部分才允許這種縮寫。從 LLVM 端的私有萬用匯入可以取得 SSA 已翻好的泛型列舉與資料型別。若定義檔只有數字標籤而缺少公開的 Value 宣告，會拒絕轉送，避免同一路徑另建不相容的型別。
+
+ARM64、QEMU x64 和 ARM64 Native AOT 經公開路徑匯入兩組操作數，輸出「標籤🦀 true」與「0 1 2 3 4 5 0 1」。AOT proven 0、unknown 0、guarded 0、causes 0。後端設定 BasicBlock 為 string 時，傳入 bigint 會得到 TS2322。測試涵蓋型別連接和標籤存取，LLVM 的組合語言產生方法仍待翻譯。
+
+完整依賴設定下兩架構均為 24 / 2,277 份。只提供 compiler 或另加 synstructure 時缺少標準庫 String，分別維持 17 和 20 份。

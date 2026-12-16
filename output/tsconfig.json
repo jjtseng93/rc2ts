@@ -110,6 +110,9 @@
       "rustc_codegen_ssa::mir::operand::OperandRef": [
         "./rustc_codegen_ssa/src/mir/operand.types.d.ts"
       ],
+      "rustc_codegen_ssa::mir::place::PlaceRef": [
+        "./rustc_codegen_ssa/src/mir/place.types.d.ts"
+      ],
       "rustc_codegen_ssa::mir::place::PlaceValue": [
         "./rustc_codegen_ssa/src/mir/place.types.d.ts"
       ],
@@ -118,6 +121,12 @@
       ],
       "rustc_codegen_ssa::traits::AbiBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/abi.ts"
+      ],
+      "rustc_codegen_ssa::traits::AsmBuilderMethods": [
+        "./rustc_codegen_ssa/src/traits/asm.ts"
+      ],
+      "rustc_codegen_ssa::traits::AsmCodegenMethods": [
+        "./rustc_codegen_ssa/src/traits/asm.ts"
       ],
       "rustc_codegen_ssa::traits::ConstCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/consts.ts"
@@ -130,6 +139,12 @@
       ],
       "rustc_codegen_ssa::traits::DebugInfoCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/debuginfo.ts"
+      ],
+      "rustc_codegen_ssa::traits::GlobalAsmOperandRef": [
+        "./rustc_codegen_ssa/src/traits/asm.ts"
+      ],
+      "rustc_codegen_ssa::traits::InlineAsmOperandRef": [
+        "./rustc_codegen_ssa/src/traits/asm.ts"
       ],
       "rustc_codegen_ssa::traits::IntrinsicCallBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/intrinsic.ts"
@@ -227,6 +242,9 @@
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
       ],
+      "rustc_target::asm::InlineAsmRegOrRegClass": [
+        "./rustc_target/src/asm/mod.types.d.ts"
+      ],
       "rustc_target::callconv::FnAbi": [
         "./rustc_target/src/callconv/mod.types.d.ts"
       ],
@@ -266,11 +284,20 @@
       "sysroot-core/ops": [
         "./@deps/sysroot-core/sysroot-core/ops.exports.d.ts"
       ],
+      "sysroot-std/prelude/rust_2024": [
+        "./@deps/sysroot-std/sysroot-std/prelude/rust_2024.exports.d.ts"
+      ],
       "type:rustc_abi::Scalar": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
       "type:rustc_abi::Size": [
         "./rustc_abi/src/lib.types.d.ts"
+      ],
+      "type:rustc_ast::ast::InlineAsmOptions": [
+        "./rustc_ast/src/ast.types.d.ts"
+      ],
+      "type:rustc_ast::ast::InlineAsmTemplatePiece": [
+        "./rustc_ast/src/ast.types.d.ts"
       ],
       "type:rustc_codegen_ssa::traits::backend::BackendTypes": [
         "./rustc_codegen_ssa/src/traits/BackendTypes.d.ts"
@@ -350,6 +377,9 @@
       "type:rustc-hash-2.1.4::FxHashMap": [
         "./@deps/rustc-hash-2.1.4/FxHashMap.types.d.ts"
       ],
+      "type:sysroot-alloc::string::String": [
+        "./@deps/sysroot-alloc/string/String.types.d.ts"
+      ],
       "type:sysroot-core::cell::RefCell": [
         "./@deps/sysroot-core/cell/RefCell.types.d.ts"
       ],
@@ -358,6 +388,9 @@
       ],
       "types/rustc_abi": [
         "./@deps/compiler/types/rustc_abi.exports.d.ts"
+      ],
+      "types/rustc_ast": [
+        "./@deps/compiler/types/rustc_ast.exports.d.ts"
       ],
       "types/rustc_middle/ty": [
         "./@deps/compiler/types/rustc_middle/ty.exports.d.ts"
@@ -379,10 +412,14 @@
   "rc2ts": {
     "fallbackOwners": {
       "rustc_codegen_ssa::traits::AbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::AsmBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::AsmCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::ConstCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::DebugInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::DebugInfoCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::GlobalAsmOperandRef": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::InlineAsmOperandRef": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::IntrinsicCallBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::MiscCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
@@ -417,6 +454,21 @@
       ],
       "./rustc_codegen_ssa/src/traits/abi.ts": [
         "type:rustc_codegen_ssa::traits::backend::BackendTypes"
+      ],
+      "./rustc_codegen_ssa/src/traits/asm.ts": [
+        "rustc_codegen_ssa::mir::operand::OperandRef",
+        "rustc_codegen_ssa::mir::place::PlaceRef",
+        "rustc_middle::mir::interpret::Scalar",
+        "rustc_span::Span",
+        "rustc_target::asm::InlineAsmRegOrRegClass",
+        "type:rustc_ast::ast::InlineAsmOptions",
+        "type:rustc_ast::ast::InlineAsmTemplatePiece",
+        "type:rustc_codegen_ssa::traits::backend::BackendTypes",
+        "type:rustc_hir::def_id::DefId",
+        "type:rustc_middle::mir::interpret::pointer::CtfeProvenance",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::instance::Instance",
+        "type:sysroot-alloc::string::String"
       ],
       "./rustc_codegen_ssa/src/traits/consts.ts": [
         "rustc_middle::mir::interpret::Scalar",
@@ -502,6 +554,43 @@
       ]
     },
     "packageTypeUsers": {
+      "./rustc_codegen_ssa/src/traits/asm.ts": [
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::InlineAsmOptions",
+          "name": "InlineAsmOptions",
+          "local": "InlineAsmOptions"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::InlineAsmTemplatePiece",
+          "name": "InlineAsmTemplatePiece",
+          "local": "InlineAsmTemplatePiece"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::instance::Instance",
+          "name": "Instance",
+          "local": "Instance"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "sysroot-std/prelude/rust_2024",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-alloc::string::String",
+          "name": "String",
+          "local": "String"
+        }
+      ],
       "./rustc_codegen_ssa/src/traits/consts.ts": [
         {
           "module": "types/rustc_abi",
@@ -753,6 +842,7 @@
     "compatUsers": [
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_borrowck/src/def_use.ts",
+      "./rustc_codegen_ssa/src/traits/asm.ts",
       "./rustc_codegen_ssa/src/traits/consts.ts",
       "./rustc_codegen_ssa/src/traits/debuginfo.ts",
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",

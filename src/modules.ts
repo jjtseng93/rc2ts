@@ -1526,6 +1526,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (def.kind==="struct") return declaration("(?:abstract )?class");
     if (def.kind==="enum" && def.layout==="tuple") return new RegExp("^export const "+name+" = \\{","m").test(ts);
     if (def.kind==="enum" && def.layout==="mixed") return declaration("const") && declaration("type");
+    if (def.kind==="enum" && def.layout==="payload" && def.lifetimes)
+      return declaration("enum") && ts.split("\n").some(line=>line.startsWith("export type "+name+"Value<"));
     return declaration(def.kind);
   }
 
@@ -1890,6 +1892,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (payload && (occupied.has(local+"Value") || globs.has(rustName+"Value"))) {
           throw new SyntaxError("列舉資料型別名稱衝突 "+local+"Value");
         }
+        if (payload && item.def.lifetimes && !vis) {
+          const arities=directives.typeUses?.get(rustName);
+          if (arities) validateDeclaration(item.def,rustName,arities);
+        }
         const dep = item.def.module ?? item.via;
         const typeModule=packageModules.get(rustName);
         if (typeModule && !block && !nested.length) {
@@ -2055,7 +2061,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function availableProvider(item:Resolved):Resolved {
         if (item.route || item.via===scope || !directProvider(item) || load(item.via.file)!==undefined) return item;
         const ts=load(item.def.owner.file);
-        if (!ts || !hasExport(ts,item.def)) return item;
+        if (!ts || !hasExport(ts,item.def)) {
+          // A loaded generic payload must keep its concrete fields. An
+          // opaque fallback would give the same public path a second type.
+          if (ts!==undefined && item.def.layout==="payload" && item.def.lifetimes)
+            throw new SyntaxError("未匯出列舉資料型別 "+item.name+"Value");
+          return item;
+        }
         const route=rustPath(item.via,item.name);
         forwardedBy.set(route,item.via.file);
         return {...item,via:item.def.owner,route};
@@ -2497,7 +2509,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // Forward only requested private bindings after Rust has settled
         // shadowing and ambiguity. A public glob still needs the whole API.
         const via=globSources.get(binding);
-        const item=via && binding.def.kind==="trait" ? availableProvider(binding) : binding;
+        const item=via && (binding.def.kind==="trait" || directives.payloadTypes?.has(name))
+          ? availableProvider(binding) : binding;
         // A public glob can import a restricted name locally, but cannot
         // increase its visibility when passing it on to another crate.
         const exported = vis === "pub" && item.vis !== "pub" ? "" : vis;

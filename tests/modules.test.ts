@@ -4552,3 +4552,47 @@ ${signatures.map(m=>m[0]+"}").join("\n")}
     }
   });
 },30000);
+
+test("SSA assembly operands retain backend value and block types through the traits glob",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/asm.rs");
+  const consumer=join(root,"rustc_codegen_llvm/src/asm.rs");
+  const src=readFileSync(file,"utf8");
+  await fixture({
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"',
+    "../sys/std/src/lib.rs":"pub struct String {} pub mod prelude { pub mod rust_2024 { pub use crate::String; } }",
+  },async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"));
+      const target=m.target(file),client=m.target(consumer);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('OperandRef<$tcx, B["Value"]>');
+      expect(ts).toContain('label: B["BasicBlock"]');
+      expect(ts).toContain('readonly InlineAsmOperandRefValue<$tcx, Self>[]');
+      expect(ts).toContain('readonly GlobalAsmOperandRefValue<$tcx>[]');
+      expect(()=>run(src.replace("B::BasicBlock","B::Missing"))).toThrow();
+      expect(()=>run(src.replace("InlineAsmOperandRef<'tcx, Self>","InlineAsmOperandRef<'tcx>"))).toThrow("泛型參數");
+      expect(()=>run(src.replace("Ty<'tcx>","Ty<'missing>"))).toThrow("生命週期");
+      const js=new Bun.Transpiler({loader:"ts",trimUnusedImports:true}).transformSync(ts);
+      expect(new Bun.Transpiler({loader:"js"}).scan(js).imports).toEqual([]);
+      const read=(s:string,body=ts)=>translate(s,client,m.resolver(consumer,client,p=>p===file ? body : undefined,true));
+      const signature=`use rustc_codegen_ssa::traits::*;
+pub trait Consumer<'tcx> {
+    fn operands(&self, operands: &[GlobalAsmOperandRef<'tcx>]);
+}`;
+      expect(()=>read(signature,ts.replace("export type GlobalAsmOperandRefValue","type GlobalAsmOperandRefValue"))).toThrow("未匯出列舉資料型別");
+      const imported=read(signature);
+      expect(imported).toContain("type GlobalAsmOperandRefValue");
+      expect(imported).toContain("readonly GlobalAsmOperandRefValue<$tcx>[]");
+      expect(()=>read(signature.replace("GlobalAsmOperandRef","InlineAsmOperandRef"))).toThrow("型別參數");
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts],[consumer,imported]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      for (const name of ["GlobalAsmOperandRef","InlineAsmOperandRef","AsmBuilderMethods","AsmCodegenMethods"])
+        expect(paths["rustc_codegen_ssa::traits::"+name]).toEqual(["./rustc_codegen_ssa/src/traits/asm.ts"]);
+      const {InlineAsmOperandRef:i,GlobalAsmOperandRef:g}=await import(target);
+      expect([i.In,i.Out,i.InOut,i.Const,i.SymThreadLocalStatic,i.Label,g.Const,g.SymThreadLocalStatic]).toEqual([0,1,2,3,4,5,0,1]);
+    }
+  });
+},30000);

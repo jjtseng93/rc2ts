@@ -194,6 +194,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   let inSignature=false;
   let associated:Set<string>|undefined;
+  let associatedOwner="Self";
+  const genericRecords=new Map<string,number>();
+  function bindAssociated(base:string) {
+    if (!uses.some(u=>!u.glob && u.local===base)) throw new SyntaxError("需要匯入父 trait "+base);
+    directives.associated ??= new Map();
+    associated=directives.associated.get(base) ?? new Set();
+    directives.associated.set(base,associated);
+    if (directives.associated.size>1 || bindings.has("Types") || bindings.has("Self"))
+      throw new SyntaxError("關聯型別名稱衝突");
+  }
   const regionsInScope=new Set<string>();
   function regionParameters(defaults=false) {
     regionsInScope.clear();
@@ -207,8 +217,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect(">");
     return "<"+[...regionsInScope].map(id=>"$"+id+(defaults ? " = unknown" : "")).join(", ")+">";
   }
-  function withRegions(name:string,regions:string[],args:string[]) {
-    if (!args.length && regions.every(id=>id==="_")) return name;
+  function withRegions(name:string,regions:string[],args:string[],required=false) {
+    if (!required && !args.length && regions.every(id=>id==="_")) return name;
     const params=regions.map(id=>{
       if (!inSignature || id==="_") return "unknown";
       if (!regionsInScope.has(id)) throw new SyntaxError("未宣告的生命週期 "+id);
@@ -219,11 +229,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const traitTypes=new Set<string>();
   let sliceDepth=0;
   function type(): string {
-    if (associated && take("Self")) {
+    if (associated && take(associatedOwner)) {
+      if (associatedOwner==="Self" && peek()!=="::") return "Self";
       expect("::");
       const member=ident();
       associated.add(member);
-      return 'Self["'+member+'"]';
+      return associatedOwner+'["'+member+'"]';
     }
     if (associated && peek()==="Option" && !bindings.has("Option") &&
         tokens.slice(pos,pos+5).join(" ")==="Option < & str >" && !bindings.has("str")) {
@@ -334,6 +345,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (peek()==="<" && !importedType && !aliasBody && !(bindings.has(name) && tokens[pos+1]==="'"))
       throw new SyntaxError("未支援的泛型 "+name);
     const {args,lifetimes:lifetimeArg,regions}=typeArguments(name);
+    const arity=genericRecords.get(name);
+    if (arity!==undefined) {
+      if (lifetimeArg!==1 || args.length!==arity) throw new SyntaxError("無法確認列舉泛型參數 "+name);
+      return withRegions(name+"Value",regions,args,true);
+    }
     if (importedType) {
       if (inSignature) traitTypes.add(name);
       const lifetimes=lifetimeUses.get(name) ?? new Set<number>();
@@ -342,6 +358,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const arities=typeUses.get(name) ?? new Set<number>();
       arities.add(args.length);
       typeUses.set(name,arities);
+    }
+    if (importedType && inSignature && (regions.length || args.length) && resolveUse.enumLayout?.(name,nested,true)==="payload") {
+      payloadTypes.add(name);
+      return withRegions(name+"Value",regions,args,true);
     }
     if (importedType && regions.length && (inSignature || args.length) && resolveUse.regionType?.(name,nested)) {
       return withRegions(name,regions,args);
@@ -1084,6 +1104,30 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function enumItem(): string {
     const name = ident();
     if (layouts.get(name)==="tuple") return tupleEnum(name);
+    let generics="";
+    if (take("<")) {
+      expect("'");
+      const region=ident();
+      if (region==="static" || region==="_") throw new SyntaxError("無效的生命週期 "+region);
+      regionsInScope.clear();
+      regionsInScope.add(region);
+      if (bindings.has(name+"Value")) throw new SyntaxError("列舉資料型別名稱衝突 "+name+"Value");
+      generics="<$"+region;
+      if (take(",")) {
+        associatedOwner=ident();
+        if (bindings.has(associatedOwner) || ["Types","Self"].includes(associatedOwner))
+          throw new SyntaxError("關聯型別名稱衝突");
+        expect(":");
+        erasedPositions.add(pos);
+        bindAssociated(ident());
+        sequence("+","?","Sized");
+        generics+=", "+associatedOwner+" extends Types";
+      }
+      expect(">");
+      generics+=">";
+      genericRecords.set(name,associated ? 1 : 0);
+      inSignature=true;
+    }
     const trailingDocs:string[]=[];
     const variants: { name: string; docs: string[]; fields: string[]; value?: string }[] = [];
     expect("{");
@@ -1106,6 +1150,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         break;
       }
     }
+    if (generics) {
+      if (!variants.length || variants.some(v=>!v.fields.length)) throw new SyntaxError("泛型列舉需要具名欄位");
+      layouts.set(name,"payload");
+      associated=undefined;
+      associatedOwner="Self";
+      inSignature=false;
+      regionsInScope.clear();
+    }
     const layout = layouts.get(name);
     if (layout && variants.some(v => v.value !== undefined)) {
       throw new SyntaxError("帶資料的列舉尚不支援指定數值");
@@ -1116,7 +1168,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       for (const [i, v] of variants.entries()) {
         lines.push(...v.docs, "    " + v.name + (i === variants.length - 1 ? "" : ","));
       }
-      lines.push(...trailingDocs,"}", "", `export type ${name}Value = Tagged<typeof ${name}, {`);
+      lines.push(...trailingDocs,"}", "", `export type ${name}Value${generics} = Tagged<typeof ${name}, {`);
       for (const v of variants) lines.push("    " + v.name + ": {", ...v.fields, "    },");
       return [...lines, "}>;"].join("\n");
     }
@@ -1721,12 +1773,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (take(":")) {
       erasedPositions.add(pos);
       const base=ident();
-      if (!uses.some(u=>!u.glob && u.local===base)) throw new SyntaxError("需要匯入父 trait "+base);
-      directives.associated ??= new Map();
-      associated=directives.associated.get(base) ?? new Set();
-      directives.associated.set(base,associated);
-      if (directives.associated.size>1 || bindings.has("Types") || bindings.has("Self"))
-        throw new SyntaxError("關聯型別名稱衝突");
+      bindAssociated(base);
       generics="<"+selfArgs.join(", ")+" extends Types>";
     }
     expect("{");
@@ -2067,6 +2114,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const candidate=[declarations.join("\n"),...native].join("\n\n")+"\n";
         if (similarity(source,candidate)>=0.6) return candidate;
       }
+    }
+  }
+  // Generic payloads keep numeric tags at runtime. Shorten type imports
+  // only when Bun proves that the resulting JS is unchanged.
+  if (genericRecords.size && source && resolveUse.compatPath && !hoisted.length &&
+      declarations.every(line=>line.startsWith("import type ")) &&
+      [...prelude].every(line=>line.startsWith("import type "))) {
+    const output=[[...declarations,...prelude].join("\n"),...items].join("\n\n")+"\n";
+    if (similarity(source,output)<0.6) {
+      const candidate=output.replace(/^import type \{/gm,"import {");
+      const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+      if (similarity(source,candidate)>=0.6 && bun.transformSync(candidate)===bun.transformSync(output)) return candidate;
     }
   }
   // For signature-only modules Bun can erase all type references. Keep
