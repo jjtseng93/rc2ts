@@ -264,7 +264,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   const traitTypes=new Set<string>();
   let sliceDepth=0;
-  function type(): string {
+  const tupleFields=new Map<string,string[]>();
+  function type(context?:"result"|"ownedTuple"): string {
     if (associated && take(associatedOwner)) {
       if (associatedOwner==="Self" && peek()!=="::") return "Self";
       expect("::");
@@ -286,7 +287,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         fields.push(type());
         if (!take(",")) { expect(")"); break; }
       }
-      return "readonly ["+fields.join(", ")+"]";
+      const ownedTuple=context==="ownedTuple";
+      const tuple=(ownedTuple ? "[" : "readonly [")+fields.join(", ")+"]";
+      if (ownedTuple) tupleFields.set(tuple,fields);
+      return tuple;
     }
     if (take("impl")) {
       if (associated && !bindings.has("FnOnce") && take("FnOnce")) {
@@ -374,7 +378,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (name === "Option" && !bindings.has(name)) {
       prelude.add("type Option<T> = T | null;");
       expect("<");
-      const inner = type();
+      const inner = type(associated && context==="result" ? "ownedTuple" : undefined);
       expect(">");
       return `Option<${inner}>`;
     }
@@ -2041,9 +2045,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     expect("{");
     const lines=[associated ? "export type "+name+generics+" = {" : "export interface "+name+generics+" {"];
-    const methods=new Map<string,string[]>();
+    const methods=new Map<string,{params:string[];result:string}>();
     const required:number[]=[];
-    const delegates:{callee:string;args:string[]}[]=[];
+    const delegates:{callee:string;args:string[];projection?:{slot:number;size:number;result:string;params:string[]}}[]=[];
     let hasDefault=false;
     while (true) {
       lines.push(...comments("    "));
@@ -2061,10 +2065,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const docs=new Map<number,string[]>();
       inSignature=true;
       const params=parameters(true,docs);
-      const result=take("->") ? type() : "void";
+      const result=take("->") ? type("result") : "void";
       inSignature=false;
       if (generic) typeParams.delete(generic);
-      methods.set(method,params);
+      methods.set(method,{params,result});
       const signature=(self:string)=>{
         const args=[self,...params];
         const head=method+(generic ? "<"+generic+">" : "");
@@ -2097,6 +2101,25 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           else throw new SyntaxError("未支援的轉送參數 "+arg);
           if (!take(",")) { expect(")"); break; }
         }
+        if (take(".")) {
+          sequence("map","(","|","(");
+          const fields:string[]=[];
+          while (!take(")")) {
+            fields.push(ident());
+            if (!take(",")) { expect(")"); break; }
+          }
+          expect("|");
+          const selected=ident();
+          const slot=fields.indexOf(selected);
+          if (slot<0 || selected==="_" || fields.some((f,i)=>i!==slot && f!=="_") ||
+              args.includes("null") || !result.startsWith("Option<") || result.startsWith("Option<Option<") || bindings.has("Option"))
+            throw new SyntaxError("無法確認 Option tuple 投影 "+method);
+          sequence(")","}");
+          delegates.push({callee,args,projection:{slot,size:fields.length,result,params}});
+          lines.push("    "+signature("this: Self & this")+" {",
+            "        return this."+callee+"("+args.join(", ")+")?.["+slot+"] ?? null;","    }");
+          continue;
+        }
         expect("}");
         delegates.push({callee,args});
         const self="this: Self & "+name+"<"+selfArgs.join(", ")+">";
@@ -2109,10 +2132,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
     }
     if (hasDefault) {
-      for (const {callee,args} of delegates) {
-        const params=methods.get(callee);
-        if (!params || params.length!==args.length || args.some((arg,i)=>arg==="null" && !params[i].includes(": Option<")))
+      for (const {callee,args,projection} of delegates) {
+        const target=methods.get(callee);
+        if (!target || target.params.length!==args.length ||
+            args.some((arg,i)=>arg==="null" && !target.params[i].includes(": Option<")))
           throw new SyntaxError("無法確認轉送方法 "+callee);
+        if (projection) {
+          const {params,result}=target;
+          const fields=result.startsWith("Option<") && tupleFields.get(result.slice(7,-1));
+          if (!fields || fields.length!==projection.size || projection.result!=="Option<"+fields[projection.slot]+">" ||
+              args.some((arg,i)=>!projection.params.includes(arg+params[i].slice(params[i].indexOf(":")))))
+            throw new SyntaxError("無法確認 Option tuple 投影 "+callee);
+        }
       }
       lines[0]="export abstract class "+name+generics+" {";
       for (const i of required) lines[i]="    abstract "+lines[i].trimStart();
@@ -2467,23 +2498,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       !items.some(item=>/^(?:import|export) /m.test(item))) items.push("export {};");
   const output=items.join("\n\n") + "\n";
   const group=directives.localTypeGroup;
+  const typeImport=/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/;
   if (group && source && !hoisted.length && declarations.length>1 &&
-      declarations.every(line=>/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/.test(line)) &&
-      items.slice(1).every(item=>/^export (type|interface) /.test(item)) && similarity(source,output)<0.6) {
+      declarations.every(line=>typeImport.test(line)) &&
+      items.slice(1).every(item=>/^export (type|interface|abstract class) /.test(item)) && similarity(source,output)<0.6) {
     // Keep the local and external type identities in one declaration file.
     // A namespace used only as the RHS of an alias can stay inline.
-    const names=declarations.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", ")).sort();
+    const forwarded=declarations.slice();
     let body=items.slice(1).join("\n\n")+"\n";
     for (const line of prelude) {
+      if (typeImport.test(line)) { forwarded.push(line); continue; }
       const ns=/^import type \* as (\w+) from ("[^"]+");$/.exec(line);
       if (!ns) return output;
       const prefix=" = "+ns[1]+".";
       body=body.replaceAll(prefix," = import("+ns[2]+").");
       if (body.includes(ns[1]+".")) return output;
     }
+    const names=forwarded.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", ")).sort();
+    if (new Set(names).size!==names.length) return output;
     const candidate="import type { "+names.join(", ")+" } from "+JSON.stringify(group.path)+";\n\n"+body;
     if (similarity(source,candidate)>=0.6) {
-      group.write(declarations.map(line=>line.replace(/^import type /,"export type ")).join("\n")+"\n");
+      group.write(forwarded.map(line=>line.replace(/^import type /,"export type ")).join("\n")+"\n");
       return candidate;
     }
   }

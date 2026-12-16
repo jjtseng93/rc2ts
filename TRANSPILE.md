@@ -1468,3 +1468,13 @@ rustc_mir_transform 的 coverage/graph.rs 將 CoverageGraph 宣告為 pub(crate)
 沿用上節的原始片段，加入測試函式 borrow_graph，參數和回傳型別都是 &graph::CoverageGraph。分開匯入時為 47.94%，共用公開模組時為 64.84%，分開內外部模組後採用的版本為 63.61%。ARM64、QEMU x64 和 ARM64 Native AOT 都保留輸入物件身分。AOT proven 2、unknown 0、guarded 0、causes 0。再加入 bcb 與 TEMP_BLOCK 的測試函式後為 65.17%，三種執行方式均回傳 true、37、4294967040。此時 AOT proven 3、unknown 1、guarded 0、causes 0。
 
 此階段支援型別傳遞。測試傳入不透明物件，尚未實作 CoverageGraph 的欄位或 from_mir 建構流程。雙架構完整建置仍各 24 / 2,277 份。
+
+### SSA 後端關聯型別、合併匯入與 Option tuple
+
+rustc_codegen_ssa/src/traits/type_.rs 的 BaseTypeCodegenMethods 使用 BackendTypes 提供的關聯型別。vector_element_type 和 vector_length 都先呼叫 vector_element_type_and_length，再用 Option::map 取出其中一個欄位。翻譯器會檢查轉送參數、回傳的 tuple 長度、選取欄位與回傳型別。以 `?.[0] ?? null` 和 `?.[1] ?? null` 保留數值零與 None 的差異，也只呼叫來源方法一次。
+
+測試保留完整 BaseTypeCodegenMethods 和所需的 AddressSpace、Float、BackendTypes 匯入。第一版 56.39%，將 this 參數改用 Self 與多型 this 的交集，保留借用切片的 readonly 並用一般 tuple 表示 Option 內的自有值。若個別匯入仍未達門檻，就試用同目錄的 @type_.d.ts 合併轉送型別。最終片段達 60.01%。tsconfig.json 也會追蹤宣告檔間接引用的 @rc2ts/compat。再納入 LayoutTypeCodegenMethods 和 TypeMembershipCodegenMethods 及所需匯入後達 63.16%，這一版可直接保留個別匯入。
+
+測試最初手動從 prototype 取出方法，Native AOT 在測試程式回報兩個 unknown-object。改用繼承抽象類別的測試後端，兩份片段皆通過嚴格檢查，ARM64、QEMU x64 和 ARM64 Native AOT 皆輸出 7、3n、0、0n、null、null，來源方法共呼叫六次。AOT proven 2、unknown 0、guarded 0、causes 0。測試後端提供 tuple，尚未呼叫 LLVM。
+
+整份 type_.rs 下一個障礙是 DerivedTypeCodegenMethods 同時繼承本地和匯入的多個 trait。另試排了 rustc_codegen_gcc/tests/hello-world 的兩份測試來源及 rustc_type_ir/src/intern/mod.rs，試排結果均未達 60%，未採用。

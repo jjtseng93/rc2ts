@@ -4590,6 +4590,7 @@ test("SSA assembly operands retain backend value and block types through the tra
       expect(ts).toContain('label: B["BasicBlock"]');
       expect(ts).toContain('readonly InlineAsmOperandRefValue<$tcx, Self>[]');
       expect(ts).toContain('readonly GlobalAsmOperandRefValue<$tcx>[]');
+      expect(ts).toContain('catch_funclet: Option<readonly [Self["BasicBlock"], Option<Self["Funclet"]>]>');
       expect(()=>run(src.replace("B::BasicBlock","B::Missing"))).toThrow();
       expect(()=>run(src.replace("InlineAsmOperandRef<'tcx, Self>","InlineAsmOperandRef<'tcx>"))).toThrow("泛型參數");
       expect(()=>run(src.replace("Ty<'tcx>","Ty<'missing>"))).toThrow("生命週期");
@@ -5235,5 +5236,53 @@ test("mixed same-crate enum and type imports use a separate namespace from publi
     expect(read("library/items")).not.toContain("crate-types");
     expect(read("types/library/items")).not.toContain("Hidden");
     for (const file of [own,app]) expect((await import(index.target(file))).get({})).toBe(0);
+  });
+});
+
+test("SSA base types group imported declarations and project the two vector defaults",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/traits/type_.rs");
+  const original=readFileSync(file,"utf8");
+  const source="use rustc_abi::{AddressSpace, Float};\nuse super::BackendTypes;\n"+
+    original.slice(original.indexOf("pub trait Base"),original.indexOf("pub trait Derived"));
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex("compiler",dest,hostCfg(arch));
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import type { AddressSpace, Float, Option, Types, u64 } from "./@type_"');
+      expect(ts).toContain('args: readonly Self["Type"][]');
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]),true);
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const group=readFileSync(join(dest,paths["type:rustc_codegen_ssa::traits::type_::@use"][0]),"utf8");
+      expect(group).toContain('export type { Types } from "./BackendTypes"');
+      expect(group).toContain('export type { AddressSpace, Float } from "type:rustc_abi"');
+      expect(group).toContain('export type { u64, Option } from "@rc2ts/compat"');
+      expect(paths["@rc2ts/compat"]).toBeDefined();
+      const {BaseTypeCodegenMethods}=await import(target);
+      let calls=0;
+      class Backend extends BaseTypeCodegenMethods {
+        vector_element_type_and_length(ty:number) {
+          calls++;
+          return ty<0 ? null : [ty,BigInt(ty)];
+        }
+      }
+      const backend=new Backend();
+      for (const ty of [7,0,-1]) {
+        expect(backend.vector_element_type(ty)).toBe(ty<0 ? null : ty);
+        expect(backend.vector_length(ty)).toBe(ty<0 ? null : BigInt(ty));
+      }
+      expect(calls).toBe(6);
+      for (const invalid of [
+        source.replace("(elem, _)| elem","(_, elem)| elem"),
+        source.replace("(elem, _)| elem","(elem, _, _)| elem"),
+        source.replace("(elem, _)| elem","(elem, _)| missing"),
+        source.replace("Option<(Self::Type, u64)>","(Self::Type, u64)"),
+        source.replace("and_length(&self, ty: Self::Type)","and_length(&self, ty: u64)"),
+      ]) expect(()=>render(invalid)).toThrow("tuple 投影");
+      expect(()=>render(source.replace("Self::FunctionSignature","Self::Missing"))).toThrow("未知的關聯型別");
+    }
   });
 });

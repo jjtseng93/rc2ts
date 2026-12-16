@@ -2407,6 +2407,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             other.item.def.owner.crate.sourceRoot===root && !other.item.def.inferred && !other.item.def.generated))
           paired.add(u.local);
       }
+      function enableLocalTypeGroup() {
+        const base="@"+basename(dest,".ts");
+        directives.localTypeGroup={path:"./"+base,write:body=>{
+          if (body.includes(' from "'+compatSpecifier+'";')) runtimeCompatUsers.add(resolve(file));
+          typePaths.request(resolve(file),rustPath(scope,"@use"),join(dirname(dest),base+".d.ts"),()=>body);
+        }};
+      }
       function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
         const arities=directives.typeUses?.get(u.local);
         const {def,via}=item;
@@ -2423,6 +2430,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           typePaths.request(resolve(file),rustPath(def.owner,def.name),output,()=>body);
           const path=relative(dirname(target(file)),join(dir,def.name)).split(sep).join("/");
           const binding=directives.associatedIndex ? "import { usize, Types }" : "import type { Types }";
+          enableLocalTypeGroup();
           associatedImports.push(binding+' from '+JSON.stringify(path.startsWith(".") ? path : "./"+path)+';');
           return true;
         }
@@ -2553,10 +2561,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const group=erasedGroups.get(path) ?? [];
           group.push(u.local);
           erasedGroups.set(path,group);
-          const base="@"+basename(dest,".ts");
-          directives.localTypeGroup={path:"./"+base,write:body=>{
-            typePaths.request(resolve(file),rustPath(scope,"@use"),join(dirname(dest),base+".d.ts"),()=>body);
-          }};
+          enableLocalTypeGroup();
           continue;
         }
         const projected=enumModules.get(u.local);
