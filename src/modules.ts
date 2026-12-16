@@ -93,6 +93,8 @@ type Scope = Directives & {
   localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope}[];
   inputs: Map<string,ProcInput>;
   calls: {path:string[]; args:string[]; impl?:string[]}[];
+  derefs?:Map<string,{field:string;target:string}>;
+  predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
   qualified: Set<string>;
   references: Set<string>;
@@ -123,6 +125,7 @@ type SymbolDef = {
   defaults?:Map<string,string>;
   namedStruct?:boolean;
   lifetimes?:number;
+  publicNames?:Map<string,string|null>;
   scalarFields?:Map<string,string>;
   borrowedFields?:Map<string,NonNullable<ReturnType<typeof borrowedField>>>;
   external?: string[];
@@ -307,6 +310,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
           if (tokens[j]!=="pub" || tokens[j+2]!==":" || !/^[A-Za-z_]\w*$/.test(tokens[j+1])) continue;
           const ty=tokens[j+3];
+          (def.publicNames ??= new Map()).set(tokens[j+1],[",","}","="].includes(tokens[j+4]) ? ty : null);
           if (lifetimeOnly && (ty==="Option" || ty==="&")) {
             const field=borrowedField(tokens,j+3,tokens[end+4]);
             if (field) (def.borrowedFields ??= new Map()).set(tokens[j+1],field);
@@ -361,6 +365,33 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
+      if (!depth && !foreign && name==="Deref" && tokens[end+2]==="for" && tokens[end+4]==="{") {
+        const body=tokens.slice(end+5,groupEnd(tokens,end+4)-1).join(" ");
+        const m=/^type Target = (\w+) ; fn deref \( & self \) -> & (?:Self :: Target|\1) \{ & self \. (\w+) \}$/.exec(body);
+        if (m) (scope.derefs ??= new Map()).set(tokens[end+3],{target:m[1],field:m[2]});
+      }
+      // Index simple public predicates without retaining implementation bodies.
+      if (!depth && !foreign && tokens[end+1]==="<" && tokens[end+2]==="'" && tokens[end+4]===">" &&
+          tokens.slice(end+6,end+11).join(" ")==="< ' "+tokens[end+3]+" > {") {
+        const stop=groupEnd(tokens,end+10)-1;
+        for (let j=end+11;j<stop;j++) {
+          if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+          if (tokens[j]!=="pub" || tokens[j+1]!=="fn" || tokens[j+3]!=="(" || tokens[j+4]!=="self") continue;
+          const next=groupEnd(tokens,j+3);
+          if (tokens.slice(next,next+3).join(" ")!=="-> bool {") continue;
+          const args:string[][]=[];
+          let k=j+5;
+          while (k<next-1 && tokens[k]==="," && tokens[k+2]===":") {
+            k+=3;
+            const path=[tokens[k++]];
+            while (tokens[k]==="::") { k++; path.push(tokens[k++]); }
+            if (tokens.slice(k,k+4).join(" ")!=="< ' "+tokens[end+3]+" >") { k=next; break; }
+            k+=4;
+            args.push(path);
+          }
+          if (k===next-1 && args.length) (scope.predicates ??= []).push({receiver:tokens[end+5],name:tokens[j+2],args});
+        }
+      }
       if (!depth && tokens[end+2]==="{") {
         for (const [id,constant] of indexConstants(tokens,end)) {
           const table=scope.indexMembers ??= new Map();
@@ -2940,6 +2971,76 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return item;
     }
+    // Resolve method results where the parent was declared, including reexports.
+    function accessor(parents:Use[],method:string) {
+      const results:SymbolDef[]=[];
+      for (const binding of parents) {
+        const def=imported(scopeAt([]),binding)?.def,header=def?.traitHeader;
+        if (!def || !header) continue;
+        const body=header.body;
+        for (let i=0;i<body.length;i++) {
+          if (body.slice(i,i+7).join(" ")!=="fn "+method+" ( & self ) ->") continue;
+          let j=i+7;
+          if (body[j]==="&") j++;
+          const path=[body[j++]];
+          while (body[j]==="::") { j++; path.push(body[j++]); }
+          const result=follow(def.owner,path);
+          if (!result || !visible(result,def.owner)) return;
+          if (result.def.lifetimes===1 && header.region && body.slice(j,j+4).join(" ")==="< ' "+header.region+" >") j+=4;
+          else if (result.def.lifetimes) return;
+          if (body[j]!==";") return;
+          results.push(result.def);
+        }
+      }
+      return results.length===1 ? results[0] : undefined;
+    }
+    if (aliases && managed) resolveItems.fieldPath=(parents,method,fields,binding)=>{
+      const start=accessor(parents,method);
+      if (!start) return;
+      const path:string[]=[];
+      let def:SymbolDef=start;
+      for (const field of fields) {
+        const seen=new Set<SymbolDef>();
+        for (;;) {
+          if (!def.namedStruct || def.generated || def.inferred || def.owner.crate.sourceRoot!==root || seen.has(def)) return;
+          seen.add(def);
+          const owner:Scope=def.owner;
+          const deref=def.publicNames?.has(field) ? undefined : owner.derefs?.get(def.name);
+          if (deref && !owner.uses.some(u=>u.local==="Deref" && /^(std|core)::ops::Deref$/.test(u.path.join("::")))) return;
+          const key=deref?.field ?? field,ty=def.publicNames?.get(key);
+          if (!ty || (deref && deref.target!==ty)) return;
+          const item=follow(owner,[ty]);
+          if (!item || !visible(item,owner)) return;
+          path.push(key);
+          def=item.def;
+          if (!deref) break;
+        }
+      }
+      if (!def.unitOnly || !def.enumBody || def.enumBody.includes("=") || def!==imported(scopeAt([]),binding)?.def) return;
+      const ref=compilerType(reference(start),false);
+      if (!ref || ref.arity || ref.lifetimes) return;
+      const shape=path.reduceRight((ty,key)=>"{ readonly "+key+": "+ty+" }","T");
+      return {path,name:start.name,type:"export type "+start.name+"<T> = import("+JSON.stringify(ref.spec)+")."+start.name+" & "+shape+";"};
+    };
+    if (aliases && managed) resolveItems.predicate=(parents,receiver,method,args)=>{
+      const owner=imported(scopeAt([]),receiver)?.def;
+      if (!owner || receiver.local!==owner.name || owner.lifetimes!==1 || owner.owner.crate.sourceRoot!==root) return;
+      const types=args.map(id=>accessor(parents,id));
+      if (types.some(t=>!t || t.lifetimes!==1)) return;
+      const defining=owner.owner;
+      for (const mod of [defining,...defining.modules.map(m=>child(defining,m.name))]) {
+        if (!mod) continue;
+        for (const p of mod.predicates ?? []) {
+          if (p.name!==method || p.args.length!==args.length || follow(mod,[p.receiver])?.def!==owner ||
+              p.args.some((path,i)=>follow(mod,path)?.def!==types[i])) continue;
+          return types.map(t=>{
+            const ref=compilerType(reference(t!),false);
+            if (!ref || ref.arity) throw new SyntaxError("無法確認參數型別 "+t!.name);
+            return "import("+JSON.stringify(ref.spec)+")."+t!.name+"<$R>";
+          });
+        }
+      }
+    };
     if (aliases && managed) resolveItems.supertrait=(binding,basis)=>{
       const scope=scopeAt([]),item=imported(scope,binding);
       const def=item?.def,header=def?.traitHeader;

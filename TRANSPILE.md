@@ -1486,3 +1486,13 @@ rustc_codegen_ssa/src/traits/type_.rs 的 BaseTypeCodegenMethods 使用 BackendT
 `type_from_integer` 和 `type_from_float` 在方法內分別匯入 `Integer::*` 和 `Float::*`。翻譯時會檢查 match 是否漏掉或重複變體，以及各分支呼叫的父方法是否接受零個額外參數並回傳所需型別。測試片段包含這兩個方法、完整的 BaseTypeCodegenMethods、LayoutTypeCodegenMethods、TypeMembershipCodegenMethods 和必要的匯入。分開匯入時相似度為 59.50%，保留兩個列舉的執行期匯入，將純型別匯入合併到 `@type_.d.ts` 後達 60.50%。
 
 ARM64 和 QEMU x64 的測試後端均通過嚴格型別檢查，五個整數及七個浮點數分支都呼叫預期的方法。ARM64 Native AOT 的 proven 為 14，unknown、guarded、causes 均為 0。測試後端回傳識別值，尚未呼叫 LLVM。整份檔案仍需處理 `type_int` 中的 `match &self.sess().target.c_int` 等語法。
+
+### SSA 跨模組欄位、Deref 和 Ty 查詢方法
+
+`type_int` 中的 `self.sess().target.c_int` 經過兩次自動解參考。從已匯入的父 trait 找到 `sess()` 的回傳型別，再依各模組的公開欄位及 `std::ops::Deref` 或 `core::ops::Deref` 宣告取得 `early_sess.target.options.c_int`。目前只辨識直接借用單一公開欄位的 Deref 實作。遇到同名欄位會先檢查本身，遇到循環或與 match 所用列舉不同的型別就停止。產生的 Session 型別在原有型別上補足唯讀欄位。
+
+`type_needs_drop`、`type_is_sized` 和 `type_is_freeze` 會呼叫 `Ty` 的方法。翻譯器會在型別所在模組與直接子模組搜尋公開的布林查詢方法，透過 `use` 驗證實作對象及參數型別與父 trait 存取方法的回傳型別相符。測試使用 `rustc_middle/src/ty/util.rs` 的簽名，方法實作由測試後端提供，尚未翻譯這些查詢的內部邏輯。
+
+沿用上一階段片段，加上 `type_int`、三個 Ty 查詢方法和 `rustc_span::bug`。直接讀取 `Integer[int]` 的版本相似度 60.42%，Native AOT 回報一個 computed-name。改用依宣告順序產生的名稱陣列，只適用於未指定判別值的無資料列舉。片段相似度 60.09%，兩種架構的嚴格檢查通過，ARM64、QEMU x64 及 ARM64 Native AOT 結果一致。I16、I32 呼叫對應方法，I8、I64、I128 的錯誤訊息保留變體名稱。額外測試 I128 時，測試程式改用 String(error) 印出例外，避開直接讀取 error.message 造成的 caught-exception。包含這條錯誤路徑的 AOT 結果為 proven 20、unknown 0、guarded 0、causes 0。
+
+完整 type_.rs 已前進到 type_from_primitive。下一步要解析 Primitive::* 的 Bool、Int(Integer, Signedness)、Float(Float) 及 Pointer(AddressSpace)，其中 Int 有兩個欄位。

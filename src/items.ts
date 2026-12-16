@@ -2035,7 +2035,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // TS this parameters are erased and do not change method call arity.
   type TraitMethod={params:string[];result:string};
   const localTraits=new Map<string,{basis:string;methods:Map<string,TraitMethod>}>();
+  const views=new Map<string,string>();
+  const predicates=new Map<string,Map<string,string>>();
   function methodTrait():string {
+    const parentUses:Use[]=[];
     const name=ident();
     let generics=regionParameters(true);
     const selfArgs=[...[...regionsInScope].map(id=>"$"+id),"Self"];
@@ -2056,8 +2059,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const binding=uses.find(u=>!u.vis && !u.glob && u.local===id);
         const source=uses.find(u=>!u.vis && !u.glob && u.local===basis);
         const kind=binding && source && !nested.length && resolveUse.supertrait?.(binding,source);
-        if (!kind || parents.has(id)) throw new SyntaxError("無法確認父 trait "+id);
+        if (!binding || !kind || parents.has(id)) throw new SyntaxError("無法確認父 trait "+id);
         parents.add(id);
+        parentUses.push(binding);
         (directives.supertraits ??= new Map()).set(id,kind);
         inSignature=true;
         const {args,lifetimes,regions}=typeArguments(id);
@@ -2110,6 +2114,74 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       };
       if (associated && take("{")) {
         hasDefault=true;
+        if (inherited && take("match")) {
+          sequence("&","self",".");
+          const accessor=ident();
+          sequence("(",")");
+          const fields:string[]=[];
+          while (take(".")) fields.push(ident());
+          expect("{");
+          const owner=peek(),binding=uses.find(u=>!u.vis && !u.glob && u.local===owner);
+          const view=binding && resolveUse.fieldPath?.(parentUses,accessor,fields,binding);
+          const variants=binding && resolveUse.unitVariants?.(owner,nested,binding);
+          if (!view || !variants || !fields.length || params.length || bindings.has(view.name) ||
+              (views.has(view.name) && views.get(view.name)!==view.type)) throw new SyntaxError("無法確認欄位路徑 "+fields.join("."));
+          views.set(view.name,view.type);
+          const remaining=new Set(variants);
+          const arms:string[]=[];
+          while (peek()===owner) {
+            sequence(owner,"::");
+            const variant=ident();
+            sequence("=>","self",".");
+            const callee=ident(),target=inherited.get(callee);
+            if (!remaining.delete(variant) || !target || target.params.length || target.result!==result)
+              throw new SyntaxError("無法確認列舉分支 "+variant);
+            sequence("(",")",",");
+            arms.push("=== "+owner+"."+variant+") return this."+callee+"();");
+          }
+          const local=ident();
+          if (!arms.length || !remaining.size || local==="_" || bindings.has(local) || tsName(local)!==local)
+            throw new SyntaxError("無效的 match 綁定 "+local);
+          expect("=>");
+          const macro=ident();
+          sequence("!","(");
+          const message=stringLiteral();
+          sequence(",",local,")");
+          take(",");
+          sequence("}","}");
+          if (!/^"[^{}]*\{:\?\}"$/.test(message) || !uses.some(u=>!u.glob && u.local===macro) || local===macro || local===owner)
+            throw new SyntaxError("未支援的錯誤格式");
+          (directives.bugCalls ??= new Set()).add(macro);
+          // Only implicit ordinal enums reach this branch. An indexed array
+          // preserves Debug names without a dynamic property lookup in AOT.
+          lines.push("    "+signature("this: Self & this")+" {",
+            "        const "+local+" = (this."+accessor+"() as "+view.name+"<"+owner+">)."+view.path.join(".")+";",
+            ...arms.map(a=>"        if ("+local+" "+a),
+            "        return "+macro+"("+message.slice(0,-5)+'" + '+JSON.stringify(variants)+"["+local+"]);","    }");
+          continue;
+        }
+        if (inherited && paramsByName.has(peek()) && result==="bool") {
+          const param=ident(),owner=paramsByName.get(param)!;
+          expect(".");
+          const callee=ident(),args:string[]=[];
+          expect("(");
+          do {
+            sequence("self",".");
+            args.push(ident());
+            sequence("(",")");
+          } while (take(","));
+          sequence(")","}");
+          const binding=uses.find(u=>!u.vis && !u.glob && u.local===owner);
+          const types=binding && resolveUse.predicate?.(parentUses,binding,callee,args);
+          if (!types || selfArgs.length!==2 || params.length!==1 || params[0]!==param+": "+owner+"<"+selfArgs[0]+">")
+            throw new SyntaxError("無法確認查詢方法 "+callee);
+          const methods=predicates.get(owner) ?? new Map<string,string>();
+          methods.set(callee,callee+"("+types.map((t,i)=>"arg"+i+": "+t).join(", ")+"): boolean;");
+          predicates.set(owner,methods);
+          lines.push("    "+signature("this: Self")+" {",
+            "        return "+param+"."+callee+"("+args.map(id=>"this."+id+"()").join(", ")+");","    }");
+          continue;
+        }
         if (inherited && peek()==="use") {
           const indent="        ";
           const prefix=enterBlock(indent);
@@ -2476,6 +2548,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (prelude.delete("type bool = boolean;")) imports.add("type bool");
     if (prelude.delete("type char = string;")) imports.add("type char");
     if (!nested.length) {
+      if (views.size && [...imports].some(n=>n.startsWith("type "))) {
+        for (const name of [...imports]) if (!name.startsWith("type ")) {
+          declarations.push("import { "+name+" } from "+JSON.stringify(compatPath)+";");
+          imports.delete(name);
+        }
+      }
       const names = [...imports];
       // A standalone scalar alias needs no dependency on the runtime.
       if (names.length===1 && ["type u8","type u16","type u32","type usize"].includes(names[0])) {
@@ -2553,9 +2631,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const output=items.join("\n\n") + "\n";
   const group=directives.localTypeGroup;
   const typeImport=/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/;
+  const projected=views.size || predicates.size;
   if (group && source && !hoisted.length && declarations.length>1 &&
       declarations.every(line=>typeImport.test(line) || (directives.supertraits && /^import \{ .* \} from "/.test(line))) &&
-      items.slice(1).every(item=>/^export (type|interface|abstract class) /m.test(item)) && similarity(source,output)<0.6) {
+      items.slice(1).every(item=>/^export (type|interface|abstract class) /m.test(item)) && (projected || similarity(source,output)<0.6)) {
     // Keep the local and external type identities in one declaration file.
     // A namespace used only as the RHS of an alias can stay inline.
     const forwarded=declarations.filter(line=>typeImport.test(line));
@@ -2564,18 +2643,33 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     for (const line of prelude) {
       if (typeImport.test(line)) { forwarded.push(line); continue; }
       const ns=/^import type \* as (\w+) from ("[^"]+");$/.exec(line);
+      if (!ns && projected) throw new SyntaxError("無法合併欄位型別宣告");
       if (!ns) return output;
       const prefix=" = "+ns[1]+".";
       body=body.replaceAll(prefix," = import("+ns[2]+").");
+      if (body.includes(ns[1]+".") && projected) throw new SyntaxError("欄位型別命名空間衝突");
       if (body.includes(ns[1]+".")) return output;
     }
-    const names=forwarded.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", ")).sort();
-    if (new Set(names).size!==names.length) return output;
+    const names=forwarded.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", "));
+    if (projected) names.push(...views.keys());
+    else names.sort();
+    if (!names.length || new Set(names).size!==names.length) {
+      if (projected) throw new SyntaxError("合併型別名稱衝突");
+      return output;
+    }
     const candidate=[...runtime,"import type { "+names.join(", ")+" } from "+JSON.stringify(group.path)+";"].join("\n")+"\n\n"+body;
-    if (similarity(source,candidate)>=0.6) {
-      group.write(forwarded.map(line=>line.replace(/^import type /,"export type ")).join("\n")+"\n");
+    if (projected || similarity(source,candidate)>=0.6) {
+      const providers=forwarded.map(line=>line.replace(/^import type /,"export type "));
+      for (const [id,methods] of predicates) {
+        const idx=providers.findIndex(line=>line.startsWith("export type { "+id+" } from "));
+        if (idx<0) throw new SyntaxError("無法投影查詢型別 "+id);
+        const spec=providers[idx].split(" from ")[1].slice(0,-1);
+        providers[idx]="export type "+id+"<$R> = import("+spec+")."+id+"<$R> & {\n    "+[...methods.values()].join("\n    ")+"\n};";
+      }
+      group.write([...providers,...views.values()].join("\n")+"\n");
       return candidate;
     }
   }
+  if (projected) throw new SyntaxError("需要合併的欄位型別宣告");
   return output;
 }

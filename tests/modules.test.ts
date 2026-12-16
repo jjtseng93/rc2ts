@@ -5341,3 +5341,61 @@ use super::misc::MiscCodegenMethods;
     }
   });
 },30000);
+
+test("SSA field match follows both Deref impls and verifies imported predicate arguments",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/type_.rs");
+  const misc=join(root,"rustc_codegen_ssa/src/traits/misc.rs");
+  const src=readFileSync(file,"utf8");
+  const rs=src.slice(0,src.indexOf("    fn type_from_primitive"))
+    .replace("Integer, Primitive, Reg, Scalar","Integer, Reg").replace("ArgAbi, ","")
+    .replace("use crate::mir::place::PlaceRef;","")+"}\n"+
+    src.slice(src.indexOf("pub trait Layout"),src.indexOf("pub trait ArgAbi"));
+  await fixture(miscSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const parent=translate(readFileSync(misc,"utf8"),m.target(misc),m.resolver(misc,m.target(misc),()=>undefined,true));
+      const target=m.target(file);
+      const render=(code:string)=>translate(code,target,m.resolver(file,target,p=>p===misc ? parent : undefined,true));
+      const ts=render(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain(".early_sess.target.options.c_int");
+      await Bun.write(m.target(misc),parent);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts],[misc,parent]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const {Integer}=await import(join(dest,paths.rustc_abi[0]));
+      const {DerivedTypeCodegenMethods}=await import(target);
+      const ctx={},env={};
+      let reads=0;
+      const options={c_int:Integer.I16};
+      class Backend extends DerivedTypeCodegenMethods {
+        sess(){reads++;return {early_sess:{target:{options}}}}
+        type_i16(){return 16}
+        type_i32(){return 32}
+        tcx(){return ctx}
+        typing_env(){return env}
+      }
+      const b=new Backend();
+      expect(b.type_int()).toBe(16);
+      options.c_int=Integer.I32;
+      expect(b.type_int()).toBe(32);
+      for (const name of ["I8","I64","I128"]) {
+        options.c_int=Integer[name];
+        expect(()=>b.type_int()).toThrow("Unsupported c_int: "+name);
+      }
+      expect(reads).toBe(5);
+      const ty={
+        needs_drop:(a:unknown,b:unknown)=>a===ctx && b===env,
+        is_sized:()=>false,
+        is_freeze:()=>true,
+      };
+      expect([b.type_needs_drop(ty),b.type_is_sized(ty),b.type_is_freeze(ty)]).toEqual([true,false,true]);
+      expect(()=>render(rs.replace(".target.c_int",".target.missing"))).toThrow("欄位路徑");
+      expect(()=>render(rs.replace("self.sess()","self.tcx()"))).toThrow("欄位路徑");
+      expect(()=>render(rs.replace("Integer::I16","Float::F16"))).toThrow("欄位路徑");
+      expect(()=>render(rs.replace("ty.is_sized","ty.not_a_method"))).toThrow("查詢方法");
+      expect(()=>render(rs.replace("self.tcx(), self.typing_env()","self.typing_env(), self.tcx()"))).toThrow("查詢方法");
+    }
+  });
+},30000);
