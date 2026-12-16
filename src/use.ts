@@ -26,6 +26,7 @@ export type Directives = {
   typeUses?:Map<string,Set<number>>;
   methodImpl?:{name:string;receiver:string;methods:Map<string,number>};
   enumDefaults?:Set<string>;
+  inheritedEnums?:Set<string>;
   associatedIndex?:boolean;
   associated?:Map<string,Set<string>>;
   traitTypes?:Set<string>;

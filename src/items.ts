@@ -91,7 +91,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
 }
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
-                     nested: string[], hoisted: string[], imports: Set<string>, source?: string): string {
+                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives): string {
   let pos = 0;
   const peek = () => tokens[pos];
   const take = (s: string) => {
@@ -1855,8 +1855,84 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [...lines,"    return Ok("+output+");","}"].join("\n");
   }
 
+  // A mutable cell lets a caller observe a successful &mut write
+  // without turning the enum itself into a wrapper object.
+  const slotEnums=new Set<string>();
+  let slotFunctions=0;
+  function enumSlot(name:string) {
+    expect("(");
+    const slot=ident();
+    sequence(":","&","mut");
+    const kind=ident();
+    const binding=uses.find(u=>!u.glob && u.local===kind);
+    const members=resolveUse.unitVariants?.(kind,nested,binding);
+    if (!members?.length || tsName(kind)!==kind || (!binding && !uses.some(u=>u.glob)))
+      throw new SyntaxError("需要匯入無資料列舉 "+kind);
+    expect(",");
+    const input=ident();
+    const helpers=["Some","None","Option","str","bool","mut"];
+    if (slot===input || [slot,input].some(id=>id===kind || helpers.includes(id) || tsName(id)!==id) ||
+        helpers.some(id=>bindings.has(id)) || !resolveUse.standardPrelude?.(nested,helpers))
+      throw new SyntaxError("可變參數名稱衝突");
+    sequence(":","Option","<","&","str",">");
+    take(",");
+    sequence(")","->","bool","{");
+    const assigned=take("*");
+    if (assigned) sequence(slot,"=");
+    sequence("match",input,"{");
+    const lines=["export function "+name+"("+slot+": mut<"+kind+">, "+input+": Option<str>): bool {"];
+    const seen=new Set<string|null>();
+    while (true) {
+      lines.push(...comments("    "));
+      if (take("_")) break;
+      const first=!seen.size;
+      const tests:string[]=[];
+      function add(key:string|null) {
+        if (seen.has(key)) throw new SyntaxError("重複的選項分支");
+        seen.add(key);
+        imports.add(key===null ? "None" : "Some");
+        tests.push((key===null ? "None" : "Some("+JSON.stringify(key)+")")+" === "+input);
+      }
+      do {
+        if (take("None")) add(null);
+        else {
+          sequence("Some","(");
+          do { add(JSON.parse(stringLiteral())); } while (take("|"));
+          expect(")");
+        }
+      } while (take("|"));
+      expect("=>");
+      const block=take("{");
+      if (!assigned) sequence("*",slot,"=");
+      sequence(kind,"::");
+      const member=ident();
+      if (!members.includes(member)) throw new SyntaxError("列舉不存在的變體 "+kind+"::"+member);
+      if (block) sequence(";","true","}");
+      if (!take(",") && !block) throw new SyntaxError("match 分支缺少逗號");
+      lines.push("    "+(first ? "" : "else ")+"if ("+tests.join(" || ")+") "+slot+".value = "+kind+"."+member+";");
+    }
+    expect("=>");
+    const early=take("return");
+    expect("false");
+    take(",");
+    expect("}");
+    if (assigned) expect(";"); else take(";");
+    if (early) expect("true");
+    expect("}");
+    if (!seen.size || (!early && assigned)) throw new SyntaxError("無效的選項回傳");
+    imports.add("type mut");
+    imports.add("type Option");
+    imports.add("type str");
+    imports.add("type bool");
+    slotEnums.add(kind);
+    globReferences.add(kind);
+    slotFunctions++;
+    return [...lines,"    else return false;","    return true;","}"].join("\n");
+  }
+
   function functionItem(): string {
     const name = ident();
+    if (tokens.slice(pos+2,pos+5).join(" ")===": & mut" && tokens[pos+9]==="Option") return enumSlot(name);
     if (tokens.slice(pos+2,pos+7).join(" ")===": Vec < String >") return vectorParser(name);
     const params = parameters();
     const trailing=tokens[pos-2]==="," ? "," : "";
@@ -2062,9 +2138,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       pos = next;
       const mod = directives.modules[moduleCount];
       if (mod?.body) {
-        const body = renderItems(mod.body,compatPath,resolveUse,[...nested,mod.name],hoisted,imports);
-        items.push((mod.vis ? "export " : "") + "namespace " + tsName(mod.name) + " {\n" +
-          body.trimEnd().replace(/^./gm,"    $&") + "\n}");
+        const body = renderItems(mod.body,compatPath,resolveUse,[...nested,mod.name],hoisted,imports,undefined,directives);
+        const object=!!directives.inheritedEnums;
+        const head=object ? "const "+tsName(mod.name)+" =" : "namespace "+tsName(mod.name);
+        items.push((mod.vis ? "export " : "")+head+" {\n"+
+          body.trimEnd().replace(/^./gm,"    $&")+"\n}"+(object ? ";" : ""));
       }
       continue;
     }
@@ -2133,6 +2211,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     else if (take("fn")) item = functionItem();
     else throw new SyntaxError("目前僅支援 pub enum、pub struct、pub const 或 pub fn");
     items.push([...docs, item].join("\n"));
+  }
+  if (parent && nested.length===1 && slotFunctions===items.length && slotEnums.size &&
+      items.every(item=>/^export function /m.test(item)) && uses.length===1 &&
+      uses[0].glob && uses[0].path.join("::")==="super" && ["","crate","super"].includes(uses[0].vis)) {
+    // This module contains only independent methods. Capture the parent's
+    // private enum bindings in the method bodies without exporting them.
+    parent.inheritedEnums=slotEnums;
+    return items.map(item=>item.replace(/^export function /m,"")+",").join("\n\n");
+  }
+  if (directives.inheritedEnums) {
+    if (items.length!==1 || directives.modules.length!==1 || !uses.length || uses.some(u=>u.vis) ||
+        ["Some","None","Option","str","bool","mut"].some(id=>bindings.has(id)))
+      throw new SyntaxError("未支援的父模組轉送");
+    directives.globReferences=directives.inheritedEnums;
+    directives.valueUses=directives.inheritedEnums;
   }
   if (direct) directives.uses=directives.uses.filter(u=>!u.glob);
   directives.uses.push(...implicit.values());

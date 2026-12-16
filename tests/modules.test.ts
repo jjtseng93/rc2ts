@@ -4664,3 +4664,59 @@ test("only an active derived Default with one marked unit variant supplies the m
     expect(()=>run("x64")).toThrow("重複");
   });
 });
+
+test("session option parsers inherit private config enums through a restricted super glob",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_session/src/options.rs");
+  const rs=readFileSync(file,"utf8");
+  const fns=[...rs.matchAll(/    pub\(crate\) fn parse_(?:polonius|strip|debuginfo|debuginfo_compression|mir_strip_debuginfo|function_return|mir_include_spans)\([^]+?\n    }/g)];
+  expect(fns).toHaveLength(7);
+  const source=[rs.match(/use crate::config::\*;/)![0],rs.match(/pub mod parse \{/)![0],
+    rs.match(/pub\(crate\) use super::\*;/)![0],...fns.map(m=>m[0]),"}"].join("\n");
+  const cases:Record<string,(string|null)[][]>={
+    polonius:[["off","no"],["legacy",null],["next"]],
+    strip:[["none"],["debuginfo"],["symbols"]],
+    debuginfo:[["0","none"],["line-directives-only"],["line-tables-only"],["1","limited"],["2","full"]],
+    debuginfo_compression:[["none"],["zlib"],["zstd"]],
+    mir_strip_debuginfo:[["none"],["locals-in-tiny-functions"],["all-locals"]],
+    function_return:[["keep"],["thunk-extern"]],
+    mir_include_spans:[["off","no","n","false"],["on","yes","y","true",null],["nll"]],
+  };
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch)),target=m.target(file);
+      const render=(input:string)=>translate(input,target,m.resolver(file,target,()=>undefined,true));
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts.match(/from "rustc_session\/config"/g)).toHaveLength(1);
+      const path=["crate","options","parse","FunctionReturn"];
+      expect(m.resolvePath(file,path)?.name).toBe("FunctionReturn");
+      expect(()=>m.resolvePath(join(root,"rustc_session/src/session.rs"),path)).toThrow("不可見");
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const config=await import(join(dest,paths["rustc_session/config"][0]));
+      expect(Object.keys(config).sort()).toEqual(["DebugInfo","DebugInfoCompression","FunctionReturn",
+        "MirIncludeSpans","MirStripDebugInfo","Polonius","Strip"]);
+      const {parse}=await import(target);
+      expect(parse.FunctionReturn).toBeUndefined();
+      for (const [name,values] of Object.entries(cases)) {
+        const fn=parse["parse_"+name];
+        for (const [index,keys] of values.entries()) for (const key of keys) {
+          const slot={value:-1};
+          expect(fn(slot,key)).toBe(true);
+          expect(slot.value).toBe(index);
+        }
+        for (const key of ["","未知🚀","constructor",null]) {
+          if (values.flat().includes(key)) continue;
+          const slot={value:1};
+          expect(fn(slot,key)).toBe(false);
+          expect(slot.value).toBe(1);
+        }
+      }
+      expect(()=>render(source.replace("FunctionReturn::Keep","FunctionReturn::Missing"))).toThrow("變體");
+      expect(()=>render(source.replace('"thunk-extern"','"keep"'))).toThrow("重複");
+      expect(()=>render(source.replace("use crate::config::*;",""))).toThrow();
+      expect(()=>render(source.replace("pub(crate) use super::*;",""))).toThrow();
+    }
+  });
+},30000);

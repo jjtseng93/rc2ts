@@ -1338,3 +1338,20 @@ rustc_session/src/config.rs 的 parse_crate_types_from_list 透過 rustc_structu
 | 函式使用索引讀取 split 結果與預設匯入 | 60.70% | 0 |
 
 AOT 指出內層迭代有 builtin-property 和 checked-result。保留外層 for…of，內層只分割一次並以索引讀取。最終 proven 5、unknown 0、guarded 0。ARM64、QEMU x64 和 ARM64 Native AOT 對全部八種輸入名稱回傳相同的七個值，lib 與 rlib 只保留第一個。空陣列回傳成功，錯誤輸入「錯誤🦀」會保留在原始錯誤訊息。完整依賴設定仍為 24 / 2,277 份。
+
+### 選項解析模組的兩層萬用匯入
+
+rustc_session/src/options.rs 先以 `use crate::config::*` 匯入列舉，內層 parse 再用 `pub(crate) use super::*`。先前解析器會將父模組私有的名稱當成必須公開給整個 crate，導致子模組不能使用。現在限制範圍的萬用匯入保留原項目較窄的可見性。測試證實 options 內可見的 FunctionReturn 不能經 parse 對 session 兄弟模組公開。
+
+抽取上游兩個 use 和 parse 中七個完整函式，涵蓋 Polonius、Strip、DebugInfo、DebugInfoCompression、MirStripDebugInfo、FunctionReturn、MirIncludeSpans。自動產生的 rustc_session/config 路徑只轉送七個列舉。函式接收 `mut<T>`，以物件的 value 欄位反映原本的 `*slot` 寫入。Some 保留非空值，None 對應 null。無效字串回傳 false 且不修改原值。
+
+| 片段的 TS 表達方式 | 相似度 | ARM64 Native AOT causes | unknown |
+| --- | ---: | ---: | ---: |
+| namespace 和單元素陣列 | 62.15% | 22 | 7 |
+| namespace 和 value 欄位 | 60.45% | 0 | 7 |
+| 靜態 class 方法和 value 欄位 | 60.76% | 0 | 0 |
+| 物件方法和 value 欄位 | 61.15% | 0 | 0 |
+
+陣列版的原因是 checked-element。選用物件方法，AOT proven 0、guarded 0、unknown 0、causes 0。29 種輸入各呼叫七個解析函式，ARM64、QEMU x64 和 ARM64 Native AOT 的輸出一致。
+
+目前物件方法輸出只涵蓋父模組由私有匯入和一個行內子模組組成，子模組經 super 萬用匯入讀取無資料列舉，並且只含符合此語法的獨立函式。尚未翻譯整份 options.rs。完整依賴設定下兩架構均維持 24 / 2,277 份。

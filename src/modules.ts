@@ -971,6 +971,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function reference(def: SymbolDef): Resolved {
     return {def, via:def.owner, vis:def.vis, name:def.name};
   }
+  // A glob may see an item that is private to an ancestor. Keep that
+  // original visibility when the glob requests a wider scope.
+  function restrictedGlob(scope:Scope,vis:Visibility,item:Resolved) {
+    const limit=ancestor(scope,vis);
+    return limit ? !visible(item,limit) : item.vis!=="pub";
+  }
   function rebind(scope: Scope, local: string, vis: Visibility, item: Resolved): Resolved {
     const limit = ancestor(scope, vis);
     if (limit ? !visible(item, limit) : item.vis !== "pub") {
@@ -1277,12 +1283,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!source || source.def.external) continue;
       const item = member(source, name, next,prefix);
       if (!item || !visible(item, scope)) continue;
+      const restricted=restrictedGlob(scope,u.vis,item);
       if (item.def.kind === "macro") {
-        macro ??= u.vis === "pub" && item.vis !== "pub" ? item : rebind(scope,name,u.vis,item);
+        macro ??= restricted ? item : rebind(scope,name,u.vis,item);
         continue;
       }
       if (candidate && !sameBinding(candidate,item)) throw new SyntaxError("萬用匯入名稱衝突 " + name);
-      candidate = u.vis === "pub" && item.vis !== "pub" ? item : rebind(scope, name, u.vis, item);
+      candidate = restricted ? item : rebind(scope, name, u.vis, item);
     }
     return candidate ?? macro;
   }
@@ -2533,7 +2540,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           ? availableProvider(binding) : binding;
         // A public glob can import a restricted name locally, but cannot
         // increase its visibility when passing it on to another crate.
-        const exported = vis === "pub" && item.vis !== "pub" ? "" : vis;
+        const exported=restrictedGlob(scope,vis,item) ? "" : vis;
         rebind(scope, name, exported, item);
 
         if (via && !vis && item.def.unitOnly && !item.variant && !item.def.inferred &&
@@ -2554,6 +2561,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!vis && directives.typeUses?.has(name) &&
             emitType(item,{local:name,vis:""})) continue;
         emit(item, name, exported);
+      }
+      for (const name of directives.inheritedEnums ?? []) {
+        const actual=resolved.find(({u})=>!u.glob && u.local===name) ?? globs.get(name);
+        const expected=lookup(scope,name,new Set());
+        if (!actual || !expected || expected.vis || expected.via!==scope ||
+            !sameBinding(actual.item,expected) || !actual.item.def.unitOnly)
+          throw new SyntaxError("無法確認父模組列舉 "+name);
       }
       if (directives.methodImpl) {
         const {name,receiver}=directives.methodImpl;
