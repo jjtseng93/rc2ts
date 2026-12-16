@@ -1,3 +1,4 @@
+import { associatedTypes } from "./associated-types";
 import { tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
@@ -100,6 +101,7 @@ type SymbolDef = {
   vis: Visibility;
   kind: string;
   module?: Scope;
+  associatedBody?:string[];
   variants?: string[];
   recordVariants?: Set<string>;
   unitOnly?:boolean;
@@ -277,6 +279,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const lifetimeOnly=tokens[end+2]==="<" && tokens[end+3]==="'" &&
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
+      if (kind==="trait" && vis==="pub" && !foreign && !depth && tokens[end+2]==="{" && tokens[end+3]==="type")
+        def.associatedBody=tokens.slice(end+3,groupEnd(tokens,end+2)-1);
       if (kind==="struct" && vis==="pub" && !foreign && !depth && tokens[open]==="{") {
         def.namedStruct=true;
         const stop=groupEnd(tokens,open)-1;
@@ -1503,7 +1507,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!/^\w+$/.test(name)) return false;
     const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
     if (def.kind==="type") return declaration("type");
-    if (def.kind==="trait") return declaration("interface");
+    if (def.kind==="trait") return declaration("interface") || ts.split("\n").some(line=>line.startsWith("export type "+name+"<Self extends Types> = {"));
     if (def.kind==="struct" && !def.hasConstructor) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
     // satisfy a value import. Ask Bun which exports survive TS erasure.
@@ -2195,6 +2199,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       // A referenced type has the same declaration and arity constraints
       // whether it was named explicitly or brought in by a private glob.
+      const associatedImports:string[]=[];
       const paired=new Set<string>();
       const compactTypes=resolved.some(({u,item})=>item.def.derive && directives.derives?.has(u.local)) &&
         resolved.some(({u})=>u.group!==undefined && directives.typeUses?.has(u.local));
@@ -2209,6 +2214,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
         const arities=directives.typeUses?.get(u.local);
         const {def,via}=item;
+        const required=directives.associated?.get(u.local);
+        if (required) {
+          if (!managed || !aliases || block || nested.length || u.vis || arities || !required.size ||
+              def.kind!=="trait" || !def.associatedBody || def.owner.crate.sourceRoot!==root ||
+              def.owner.inline.length || def.generated || def.expansion || directives.valueUses?.has(u.local))
+            throw new SyntaxError("無法解析關聯型別 trait "+u.local);
+          const body=associatedTypes(def.name,def.associatedBody,required);
+          const dir=dirname(target(def.owner.file));
+          const output=join(dir,def.name+".d.ts");
+          if (existsSync(join(dirname(def.owner.file),def.name+".rs"))) throw new SyntaxError("關聯型別模組衝突 "+def.name);
+          typePaths.request(resolve(file),rustPath(def.owner,def.name),output,()=>body);
+          const path=relative(dirname(target(file)),join(dir,def.name)).split(sep).join("/");
+          const binding=directives.associatedIndex ? "import { usize, Types }" : "import type { Types }";
+          associatedImports.push(binding+' from '+JSON.stringify(path.startsWith(".") ? path : "./"+path)+';');
+          return true;
+        }
         const atomic=atomicBinding(item);
         if (atomic) {
           if (arities && atomic.startsWith("Ordering.")) throw new SyntaxError("匯入項目不是型別 "+u.local);
@@ -2511,7 +2532,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const [spec,names] of typeExports) declarations.push("export type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
       for (const [spec,names] of forwarded) declarations.push("export { "+names.join(", ")+" } from "+spec+";");
       if (exports.length) declarations.push("export { " + exports.join(", ") + " };");
-      return [...imports, ...declarations];
+      return [...imports,...associatedImports, ...declarations];
     };
     if (aliases && managed) resolveItems.compatPath=compatSpecifier;
     // A path in a signature or expression may name a module without a

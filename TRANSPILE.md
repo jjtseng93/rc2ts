@@ -1265,3 +1265,11 @@ coverageinfo.rs 和 declare.rs 相似度提高至 64.43% 和 66.46%。未宣告�
 rustc_public 的 unstable/internal_cx/helpers.rs 經由 ty:: 路徑傳遞生命週期，相似度從 57.39% 提高至 65.87%。rustc_public_bridge 的 context/helpers.rs 原為 57.52%，省略泛型預設值後為 59.34%，讓 Bun 移除只用於型別的具名匯入後為 60.94%。兩份都使用同一套 compiler 型別解析。只提供生命週期的宣告允許以匿名參數選用預設值，混合時匿名位置使用 unknown。
 
 兩組測試物件分別呼叫三個 new_from_args 和兩個橋接方法。ARM64、QEMU x64 和 ARM64 Native AOT 都保留參數及回傳值身分。AOT proven 各為 3、2，unknown、guarded 和 causes 均為 0。嚴格檢查在 GenericArgs 輸入與 Ty 輸出標記不符時分別回報 TS2345 和 TS2322。整樹預設 13 份，提供 synstructure 時 16 份，完整依賴設定下兩架構均為 17 / 2,277。
+
+### 從 super 匯入只宣告關聯型別的父 trait
+
+rustc_codegen_ssa 的 abi.rs 和 statics.rs 經由 super::BackendTypes 取得 backend.rs 的公開宣告。依照 Rust 的 use 和 pub use 追蹤定義後，抽出十個關聯型別，共用 BackendTypes.d.ts。Self::Value 轉成 `Self["Value"]`，由呼叫端的 Self 決定回傳型別。翻譯時會拒絕未知的關聯型別。Option<&str> 在這些簽名中使用 string | null。
+
+ABI 的第一版額外宣告 usize 且使用 interface，相似度 51.85%。把 usize 與關聯型別放在同一份宣告，以泛型 type 表達方法和接收者，整份 abi.rs 為 60.74%，statics.rs 為 61.94%。BackendTypes 的宣告片段為 60.06%。只有這個片段納入輔助宣告，backend.rs 其餘部分尚未翻譯。現階段只接受一個純關聯型別的父 trait。Copy、Hash 等約束以預設為 unknown 的泛型參數保留名稱，未驗證 Rust trait 實作。
+
+使用測試後端檢查 get_param、get_static、static_addr_of 和 codegen_static，包含 Unicode、空值和參數身分。把 Self 的 Value 從 string 改成 number 時，嚴格檢查回報 TS2322。ARM64、QEMU x64 與 ARM64 Native AOT 皆輸出 `arg3 static 靜態📦 none` 及 `true`。測試程式的 AOT proven 1、unknown 0、guarded 0、causes 0。整樹預設 15 份，提供 synstructure 時 18 份，完整依賴設定下兩架構均為 19 / 2,277。

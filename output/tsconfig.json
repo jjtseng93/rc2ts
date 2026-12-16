@@ -98,11 +98,20 @@
       "rustc_codegen_llvm/llvm/ffi/debuginfo": [
         "./rustc_codegen_llvm/src/llvm/ffi.debuginfo.enums.ts"
       ],
+      "rustc_codegen_ssa::traits::AbiBuilderMethods": [
+        "./rustc_codegen_ssa/src/traits/abi.ts"
+      ],
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/coverageinfo.ts"
       ],
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/declare.ts"
+      ],
+      "rustc_codegen_ssa::traits::StaticBuilderMethods": [
+        "./rustc_codegen_ssa/src/traits/statics.ts"
+      ],
+      "rustc_codegen_ssa::traits::StaticCodegenMethods": [
+        "./rustc_codegen_ssa/src/traits/statics.ts"
       ],
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
@@ -126,6 +135,9 @@
         "./rustc_middle/src/mir/coverage.types.d.ts"
       ],
       "rustc_middle::mir::interpret::AllocRange": [
+        "./rustc_middle/src/mir/interpret/allocation.types.d.ts"
+      ],
+      "rustc_middle::mir::interpret::ConstAllocation": [
         "./rustc_middle/src/mir/interpret/allocation.types.d.ts"
       ],
       "rustc_middle::mono::Visibility": [
@@ -203,6 +215,9 @@
       "type:rustc_abi::Size": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
+      "type:rustc_codegen_ssa::traits::backend::BackendTypes": [
+        "./rustc_codegen_ssa/src/traits/BackendTypes.d.ts"
+      ],
       "type:rustc_data_structures::fx::FxIndexMap": [
         "./rustc_data_structures/src/fx.types.d.ts"
       ],
@@ -255,8 +270,11 @@
   },
   "rc2ts": {
     "fallbackOwners": {
+      "rustc_codegen_ssa::traits::AbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::StaticBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::StaticCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
@@ -284,6 +302,9 @@
         "rustc_middle::mir::coverage::CoverageKind",
         "rustc_middle::ty::Instance"
       ],
+      "./rustc_codegen_ssa/src/traits/abi.ts": [
+        "type:rustc_codegen_ssa::traits::backend::BackendTypes"
+      ],
       "./rustc_codegen_ssa/src/traits/coverageinfo.ts": [
         "rustc_middle::mir::coverage::CoverageKind",
         "rustc_middle::ty::Instance"
@@ -292,6 +313,11 @@
         "rustc_attr_ir::Linkage",
         "rustc_middle::mono::Visibility",
         "rustc_middle::ty::Instance",
+        "type:rustc_hir::def_id::DefId"
+      ],
+      "./rustc_codegen_ssa/src/traits/statics.ts": [
+        "rustc_middle::mir::interpret::ConstAllocation",
+        "type:rustc_codegen_ssa::traits::backend::BackendTypes",
         "type:rustc_hir::def_id::DefId"
       ],
       "./rustc_middle/src/middle/dependency_format.ts": [

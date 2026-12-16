@@ -193,6 +193,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return {args,lifetimes,regions};
   }
   let inSignature=false;
+  let associated:Set<string>|undefined;
   const regionsInScope=new Set<string>();
   function regionParameters(defaults=false) {
     regionsInScope.clear();
@@ -218,6 +219,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const traitTypes=new Set<string>();
   let sliceDepth=0;
   function type(): string {
+    if (associated && take("Self")) {
+      expect("::");
+      const member=ident();
+      associated.add(member);
+      return 'Self["'+member+'"]';
+    }
+    if (associated && peek()==="Option" && !bindings.has("Option") &&
+        tokens.slice(pos,pos+5).join(" ")==="Option < & str >" && !bindings.has("str")) {
+      pos+=5;
+      return "string | null";
+    }
     if (sliceDepth && take("(")) {
       const first=type();
       if (take(")")) return first;
@@ -1691,9 +1703,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // TS this parameters are erased and do not change method call arity.
   function methodTrait():string {
     const name=ident();
-    const generics=regionParameters(true);
+    let generics=regionParameters(true);
+    if (!generics && take(":")) {
+      erasedPositions.add(pos);
+      const base=ident();
+      if (!uses.some(u=>!u.glob && u.local===base)) throw new SyntaxError("需要匯入父 trait "+base);
+      directives.associated ??= new Map();
+      associated=directives.associated.get(base) ?? new Set();
+      directives.associated.set(base,associated);
+      if (directives.associated.size>1 || bindings.has("Types") || bindings.has("Self"))
+        throw new SyntaxError("關聯型別名稱衝突");
+      generics="<Self extends Types>";
+    }
     expect("{");
-    const lines=["export interface "+name+generics+" {"];
+    const lines=[associated ? "export type "+name+generics+" = {" : "export interface "+name+generics+" {"];
     const methods=new Set<string>();
     while (true) {
       lines.push(...comments("    "));
@@ -1707,8 +1730,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const result=take("->") ? type() : "void";
       inSignature=false;
       expect(";");
-      lines.push("    "+method+"("+["this: this",...params].join(", ")+"): "+result+";");
+      lines.push("    "+method+"("+[associated ? "this: Self" : "this: this",...params].join(", ")+"): "+result+";");
     }
+    associated=undefined;
     if (!methods.size) throw new SyntaxError("未支援空 trait");
     return [...lines,"}"].join("\n");
   }
@@ -1906,6 +1930,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.traitTypes=traitTypes;
     directives.fieldReads=fieldReads;
   }
+  if (directives.associated && imports.delete("type usize")) directives.associatedIndex=true;
   const after: string[] = [];
   const declarations = directives.uses.length || directives.modules.length ? resolveUse(directives, after, nested, undefined, hoisted) : [];
   const boolReturn=/^((?:export )?function \w+\([^)]*\)): bool \{/m;

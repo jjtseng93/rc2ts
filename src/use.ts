@@ -25,6 +25,8 @@ export type Directives = {
   lifetimeUses?:Map<string,Set<number>>;
   typeUses?:Map<string,Set<number>>;
   methodImpl?:{name:string;receiver:string;methods:Map<string,number>};
+  associatedIndex?:boolean;
+  associated?:Map<string,Set<string>>;
   traitTypes?:Set<string>;
   afterDefinition?:Map<string,string[]>;
 };
