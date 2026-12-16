@@ -1524,3 +1524,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 測試取自 traits/mod.rs 的 `mod type_;` 與完整的六項 `pub use self::type_::{…}`，相似度 72.99%。TypeCodegenMethods 和 LayoutTypeCodegenMethods 只轉送型別，另外四個抽象類別可在執行期取得。用相同六項建立跨 crate 轉送測試時，若以第一個項目的完整公開路徑代表整組，相似度僅 57.08%。改用 tsconfig 的 `rustc_codegen_ssa/traits/@type_` 後達 61.73%。此路徑只供已通過 Rust 可見性檢查的群組使用，Rust 仍無法直接匯入私有子模組。單項和較短的兩項試排分別為 58.54% 和 34.02%，未寫入 output。
 
 在測試中另翻譯上層的轉送片段後，跨 crate 使用公開模組路徑，相似度 63.68%。若只增量更新上層，tsconfig 會先將舊使用端的群組路徑改指上層，待使用端重新翻譯後清除。兩種路徑在 ARM64 和 QEMU x64 執行結果一致，兩次 ARM64 Native AOT 都是 proven 27、unknown 0、guarded 0、causes 0。整份 traits/mod.rs 的 CodegenObject 和 CodegenMethods 仍有未支援的約束，跨 crate 測試沒有取代 LLVM 的實際來源。
+
+### 標準庫的同名 trait、巨集與 CodegenObject
+
+`core/src/marker.rs` 同時宣告 Copy trait 和 Copy 巨集。原本後出現的巨集會取代型別查找所需的 trait。現在將兩個宣告分開保存，型別查找取得 trait，巨集查找仍可使用同名巨集。回歸測試涵蓋兩種宣告順序、模組及項目改名、停用隱含 prelude、錯誤的型別種類與泛型參數。
+
+在 `traits/mod.rs` 中，Copy 沿著 crate edition 的標準 prelude 解析，fmt::Debug 沿著 `use std::fmt` 解析。兩個公開路徑都指向 core 中各自的定義。產生的 `export type CodegenObject = Copy & fmt.Debug;` 以兩個獨立的 unique symbol 標記約束。Bun 嚴格檢查接受兩個標記的交集，僅有任一標記時回報 TS2344。這些標記只用於型別檢查，尚未推導任意 Rust 型別是否實作了這些 trait，也未提供 Debug 的格式化方法。
+
+測試採用上游 consts、debuginfo、misc、statics、type_ 五個私有模組的 mod 宣告、公開轉送、標準庫匯入與完整 CodegenObject 別名。直接轉送可避免為沒有用到本地名稱的 pub use 重複列出 import 和 export。片段相似度 60.38%。ARM64 和 QEMU x64 執行結果一致，ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0。擴至十個已翻譯的子模組後，片段相似度 53.50%，未寫入 output。整份 mod.rs 另需處理 CodegenMethods 的 LayoutOfResult 和 FnAbiOfResult 約束，以及尚未翻譯的 backend、builder 和 write。

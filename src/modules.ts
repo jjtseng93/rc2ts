@@ -107,7 +107,9 @@ type SymbolDef = {
   vis: Visibility;
   kind: string;
   module?: Scope;
+  companionMacro?:SymbolDef;
   associatedBody?:string[];
+  plainBounds?:string[];
   traitAlias?:{region:string;members:string[]};
   traitHeader?:{parent?:string;region?:string;body:string[]};
   variants?: string[];
@@ -276,7 +278,15 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const earlier = scope.names.get(name);
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
-      if (!earlier || kind !== "const") scope.names.set(name, def);
+      // The trait and the built-in macro (e.g. Copy) occupy different
+      // namespaces. Keep the type binding independent of source order.
+      if (earlier?.kind==="trait" && kind==="macro") {
+        if (earlier.companionMacro) throw new SyntaxError("重複宣告 "+name);
+        earlier.companionMacro=def;
+      } else if (!earlier || kind!=="const") {
+        if (earlier?.kind==="macro" && kind==="trait") def.companionMacro=earlier;
+        scope.names.set(name,def);
+      }
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
       if (kind==="const" && vis==="pub" && !foreign && !depth && tokens[end+2]===":" &&
           tokens[end+4]==="=" && tokens[end+3]===tokens[end+5] && tokens[end+6]==="::" &&
@@ -298,6 +308,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
+        if (!lifetimeOnly && tokens[open]==="=") {
+          const parts=tokens.slice(open+1,itemEnd(tokens,end)-1).join(" ").split(" + ");
+          if (parts.every(path=>/^\w+( :: \w+)?$/.test(path)))
+            def.plainBounds=parts.map(path=>path.replace(" :: ","."));
+        }
         if (lifetimeOnly && tokens[open]==="=") {
           const region=tokens[end+4],members:string[]=[];
           let j=open+1;
@@ -1105,8 +1120,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!item?.def.module || item.vis!=="pub") return;
       item=lookup(item.def.module,next,new Set());
     }
-    if (item?.def.kind==="macro" && item.vis==="pub" && item.def.owner.crate===origin) {
-      return item.def.owner.rules.get(item.def.name);
+    const macro=item?.def.companionMacro ?? item?.def;
+    if (macro?.kind==="macro" && macro.vis==="pub" && item?.vis==="pub" && macro.owner.crate===origin) {
+      return macro.owner.rules.get(macro.name);
     }
   }
 
@@ -1637,6 +1653,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!/^\w+$/.test(name)) return false;
     const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
     if (def.kind==="type") return declaration("type");
+    if (def.plainBounds) return ts.split("\n").includes("export type "+name+" = "+def.plainBounds.join(" & ")+";");
     if (def.traitAlias) {
       const {region,members}=def.traitAlias,lines=ts.split("\n");
       let bound:string|undefined;
@@ -2234,7 +2251,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               (match[1] || entry.startsWith("type ")) && entry.split(" ").at(-1)===name);
           });
         const trait=item.def.kind==="trait" && (forwardedType || hasExport(ts,item.def));
-        if (item.def.traitAlias && item.via===item.def.owner && !trait)
+        if ((item.def.traitAlias || item.def.plainBounds) && item.via===item.def.owner && !trait)
           throw new SyntaxError("未翻譯的 trait 別名 "+rustName);
         if (item.def.kind==="trait" && directExports.has(item) && item.via===item.def.owner && !trait)
           throw new SyntaxError("未匯出 trait "+rustName);
@@ -2355,6 +2372,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         return {u,item,original};
       });
+      // A private mod declaration does not itself require a local TS
+      // binding. Forward verified pub uses directly in a pure facade.
+      if ((directives.onlyUses || directives.onlyBoundAliases) && modules.length && !block && !nested.length &&
+          modules.every(m=>!m.vis && !m.body) && resolved.every(({u,item})=>
+            u.vis==="pub" && !u.glob && !u.extern && u.local!=="_" && !item.variant &&
+            item.via.parent===scope && item.def.owner===item.via && !item.def.module &&
+            u.path[0]==="self" && u.path.length===3 && modules.some(m=>m.name===u.path[1]))) {
+        for (const {item} of resolved) directExports.add(item);
+      }
       // Pure trait facades have no local uses. Even when the public
       // module is unfinished, verified siblings in one TS module can
       // share a public path. Never expose the private module as a path.
@@ -3428,6 +3454,39 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         (helper===undefined || def.deriveHelpers?.includes(helper)===true);
       return scope.uses.some(u=>!u.glob && u.local===name && accepts(imported(scope,u)?.def)) ||
         accepts(lookup(scope,name,new Set())?.def);
+    };
+    if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding)=>{
+      const scope=scopeAt([]);
+      let item:Resolved|undefined;
+      if (binding) {
+        item=imported(scope,binding);
+        if (!item || !visible(item,scope)) return;
+        for (const name of path.slice(1)) {
+          item=member(item,name,new Set());
+          if (!item || !visible(item,scope)) return;
+        }
+      } else {
+        if (path.length!==1 || scope.typePrelude===false || lookup(scope,path[0],new Set())) return;
+        const origin=scope.typePrelude ?? "std";
+        item=follow(scope,["",origin,"prelude","rust_"+scope.crate.edition,path[0]]);
+        if (!item || item.via.crate!==sysroot.get(origin)) return;
+      }
+      const {def,via}=item;
+      if (item.vis!=="pub" || def.vis!=="pub" || def.kind!=="trait" || def.parameters?.length!==0 ||
+          def.lifetimes || def.generated || def.inferred || def.expansion || def.foreign || item.variant ||
+          !standardCrate(via.crate) || !standardCrate(def.owner.crate) || tsName(def.name)!==def.name) return;
+      const identity=rustPath(def.owner,def.name);
+      const pkg="sysroot-"+def.owner.crate.name;
+      const output=join(out,"@deps",pkg,...identity.split("::").slice(1))+".trait.d.ts";
+      const source=typePaths.request(resolve(file),"trait:"+identity,output,()=>
+        "declare const $trait: unique symbol;\nexport type "+def.name+" = { readonly [$trait]: "+JSON.stringify(identity)+" };\n");
+      // Keep the public sysroot route (std::fmt may reexport alloc::fmt)
+      // while the unique type identity follows the original core trait.
+      const route=binding && sysroot.has(binding.path[0]) && binding.path.every(id=>/^\w+$/.test(id))
+        ? (path.length===1 ? binding.path.slice(0,-1) : binding.path) : rustPath(via).split("::");
+      const spec="traits/"+route.join("/");
+      externalTypes.request(resolve(file),{module:spec,pkg:"sysroot-"+route[0],source,name:def.name,local:item.name});
+      return {spec,name:item.name};
     };
     resolveItems.standardPrelude=(nested,names,globs=[])=>{
       const scope=scopeAt(nested);

@@ -2098,11 +2098,38 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect(";");
     return traitIntersection(name,region,members,alias);
   }
+  const boundImports=new Set<string>();
+  const boundAliases=new Set<string>();
+  function standardAlias(name:string) {
+    if (bindings.has(name) || boundAliases.has(name)) throw new SyntaxError("trait 別名衝突 "+name);
+    const parts:string[]=[];
+    do {
+      erasedPositions.add(pos);
+      const path=[ident()];
+      while (take("::")) path.push(ident());
+      const [root,member]=path;
+      const match=uses.filter(u=>u.local===root && !u.glob);
+      const binding=match[0];
+      if (match.length>1 || binding?.vis || (!binding && bindings.has(root)) || name===root ||
+          path.length>2 || privateGlobs.length || path.some(id=>tsName(id)!==id))
+        throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
+      const ref=resolveUse.standardBound?.(path,binding);
+      if (!ref) throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
+      if (binding) boundImports.add(root);
+      const imported=member ? "* as "+root : "{ "+ref.name+(root===ref.name ? "" : " as "+root)+" }";
+      prelude.add("import type "+imported+" from "+JSON.stringify(ref.spec)+";");
+      parts.push(path.join("."));
+    } while (take("+"));
+    expect(";");
+    boundAliases.add(name);
+    return "export type "+name+" = "+parts.join(" & ")+";";
+  }
   function methodTrait():string {
     const parentUses:Use[]=[];
     const name=ident();
     let generics=regionParameters(true);
     const selfArgs=[...[...regionsInScope].map(id=>"$"+id),"Self"];
+    if (!nested.length && selfArgs.length===1 && take("=")) return standardAlias(name);
     if (selfArgs.length===2 && take("=")) return traitAlias(name,selfArgs[0].slice(1));
     const parents=new Map<string,boolean>();
     const bounds=["Types"];
@@ -2659,6 +2686,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.globReferences=directives.inheritedEnums;
     directives.valueUses=directives.inheritedEnums;
   }
+  if (boundAliases.size) {
+    // Only consume imports proven to be type-only. A second, executable
+    // reference to the module still requires a runtime provider.
+    for (let i=0;i<tokens.length;i++) if (!erasedPositions.has(i) && boundImports.has(tokens[i]))
+      throw new SyntaxError("trait 約束匯入仍有其他用途 "+tokens[i]);
+    directives.onlyBoundAliases=items.length===boundAliases.size && !implicit.size;
+    directives.uses=directives.uses.filter(u=>!boundImports.has(u.local));
+  }
   if (direct) directives.uses=directives.uses.filter(u=>!u.glob);
   directives.uses.push(...implicit.values());
   // A companion enum namespace can forward this package's type exports.
@@ -2784,7 +2819,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (similarity(source,candidate)>=0.6) return candidate;
     }
   }
-  if (prelude.size || declarations.length) items.unshift([...declarations, ...prelude].join("\n"));
+  if (prelude.size || declarations.length) {
+    const lines=directives.onlyBoundAliases ? [...prelude,...declarations] : [...declarations,...prelude];
+    items.unshift(lines.join("\n"));
+  }
   // Without a module marker, TS puts private top-level constants in global scope.
   if (privateConstants && !nested.length && !hoisted.length &&
       !items.some(item=>/^(?:import|export) /m.test(item))) items.push("export {};");

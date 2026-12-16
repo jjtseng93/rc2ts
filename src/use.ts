@@ -21,6 +21,7 @@ export type Directives = {
   derives?:Set<string>;
   fieldReads?:Map<string,Set<string>>;
   onlyUses?:boolean;
+  onlyBoundAliases?:boolean;
   unusedSelf?:Set<Use>;
   valueUses?:Set<string>;
   indexMethods?:Set<string>;
@@ -44,6 +45,7 @@ export type ResolveUse = {
     {name:string; layout?:EnumLayout; binding?:Use; packageType?:{spec:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
+  standardBound?:(path:string[],binding?:Use)=>{spec:string;name:string}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;

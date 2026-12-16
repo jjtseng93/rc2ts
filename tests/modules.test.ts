@@ -5555,3 +5555,85 @@ test("SSA public trait groups preserve erased aliases before and after the facad
     }
   });
 },30000);
+
+test("standard trait aliases resolve a prelude trait and a renamed module across macro collisions",async()=>{
+  const sys={
+    ...miscSources,
+    "../sys/core/src/lib.rs":`
+      pub mod marker { pub trait Copy {} pub macro Copy($item:item) {} }
+      pub mod fmt { pub macro Debug($item:item) {} pub trait Debug {} pub trait Generic<T> {} pub struct Plain {} }
+    `,
+    "../sys/std/src/lib.rs":`
+      pub use core::fmt;
+      pub mod prelude { pub mod rust_2024 { pub use core::marker::Copy; } }
+    `,
+    "app/Cargo.toml":manifest,
+    "app/src/lib.rs":"pub mod enabled; pub mod disabled;",
+    "app/src/enabled.rs":"use std::fmt as display; pub trait PrintableObject = Copy + display::Debug;",
+    "app/src/disabled.rs":"#![no_implicit_prelude] use ::std::fmt as display; pub trait PrintableObject = Copy + display::Debug;",
+  };
+  await fixture(sys,async(src,out)=>{
+    const m=moduleIndex(src,out,hostCfg("arm64"),undefined,join(out,"../sys"));
+    const file=join(src,"app/src/enabled.rs"),disabled=join(src,"app/src/disabled.rs");
+    const source=readFileSync(file,"utf8");
+    const render=(text:string,f=file)=>translate(text,m.target(f),m.resolver(f,m.target(f),()=>undefined,true));
+    expect(m.resolvePath(file,["std","prelude","rust_2024","Copy"])?.kind).toBe("trait");
+    expect(m.resolvePath(file,["display","Debug"])?.kind).toBe("trait");
+    const ts=render(source);
+    expect(ts).toContain("export type PrintableObject = Copy & display.Debug;");
+    expect(ts).toContain('import type * as display from "traits/std/fmt";');
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    expect(()=>render(source.replace("Debug","Generic"))).toThrow("trait 約束");
+    expect(()=>render(source.replace("Debug","Plain"))).toThrow("trait 約束");
+    expect(()=>render(source.replace("Debug","Missing"))).toThrow("trait 約束");
+    expect(render(source.replace("Copy +","Copy + Copy +"))).toContain("Copy & Copy & display.Debug");
+    expect(()=>render(source,disabled)).toThrow("trait 約束");
+    expect(render("use std::fmt::Debug as Print; pub trait PrintableObject = Copy + Print;"))
+      .toContain("import type { Debug as Print }");
+  });
+});
+
+test("SSA CodegenObject preserves standard bounds with five private modules and public reexports",async()=>{
+  const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits"),file=join(dir,"mod.rs");
+  const src=readFileSync(file,"utf8");
+  const rs=src.slice(0,src.indexOf("pub trait CodegenMethods"))
+    .replace(/^(?:pub use self::|mod )(?:builder|backend|write|abi|asm|coverageinfo|declare|intrinsic)\b[^;]*;\n/gm,"")
+    .replace(/^use rustc_.*\n/gm,"");
+  await fixture({
+    ...miscSources,
+    "../sys/core/src/lib.rs":miscSources["../sys/core/src/lib.rs"]+`
+      pub mod ops { mod range { pub struct Range<T> { pub start:T, pub end:T } } pub use range::Range; }
+      pub mod marker { pub trait Copy {} pub macro Copy($item:item) {} }
+      pub mod fmt { pub trait Debug {} }
+    `,
+    "../sys/std/src/lib.rs":`
+      pub use core::{cell, ops, fmt};
+      pub mod prelude { pub mod rust_2024 { pub use core::marker::Copy; } }
+    `,
+  },async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const outputs=new Map<string,string>();
+      for (const name of ["consts","debuginfo","misc","statics","type_","mod"]) {
+        const f=join(dir,name+".rs"),target=m.target(f),source=f===file ? rs : readFileSync(f,"utf8");
+        const ts=translate(source,target,m.resolver(f,target,p=>outputs.get(p),true));
+        expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+        outputs.set(f,ts);
+        await Bun.write(target,ts);
+      }
+      const ts=outputs.get(file)!;
+      expect(ts).toContain("export type CodegenObject = Copy & fmt.Debug;");
+      expect(ts).toContain('export { type StaticBuilderMethods, type StaticCodegenMethods } from "./statics";');
+      await m.writePaths(outputs);
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["rustc_codegen_ssa::traits::CodegenObject"]).toEqual(["./rustc_codegen_ssa/src/traits/mod.ts"]);
+      const read=(key:string)=>readFileSync(join(dest,paths[key][0]),"utf8");
+      expect(read("traits/std/fmt")).toContain("type:trait:core::fmt::Debug");
+      expect(read("traits/std/prelude/rust_2024")).toContain("type:trait:core::marker::Copy");
+      const api=await import(m.target(file));
+      expect(api.CodegenObject).toBeUndefined();
+      expect(api.DerivedTypeCodegenMethods).toBe((await import(m.target(join(dir,"type_.rs")))).DerivedTypeCodegenMethods);
+    }
+  });
+},30000);
