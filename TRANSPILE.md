@@ -126,3 +126,31 @@ AOT_BUN=../bun-threads-50409/build/release/bun AOT_WHY=../bun-aot-why-1153/aot-w
 ## 2026-12-16 · 混合列舉 match 首版
 
 已在翻譯器實作同檔先宣告的混合列舉參數、具名變體、欄位綁定、`..` 及最後的 `_` 分支。暫不支援守衛或任意巢狀模式。測試入口使用上游 TokenKind 和手寫的 Rust score 函式，交由翻譯器一併產生 TS。數字與物件均用 switch 時仍有一項原因。數字直接比較並提早回傳，物件只讀一次 tag 後，兩套 Bun 的 translated 測試均為 155，causes、byName、unknown 和 guarded 都是 0。TokenKind 宣告仍為 66.63%。
+
+## 2026-12-16 · Base 指定數值通過，LiteralKind 片段暫停
+
+提交 2540f43 後新增無資料列舉的非負十進位安全整數支援，PartialOrd、Ord 保留為 derive 註解，不產生比較實作。上游 Base 的 Binary、Octal、Decimal、Hexadecimal 分別為 2、8、10、16。宣告片段相似度為 Base 91.53%、DocStyle 84.38%、FrontmatterAllowed 86.49%。
+
+[LiteralKind](compiler/rustc_lexer/src/lib.rs#L210) 的 10 個變體都帶欄位。沿用 C 方案並預計匯入 u8 時，宣告片段相似度為 53.56%。這是包含完整預計型別 import 的記憶體預檢，並未新增 u8 或寫入部分 lexer。下一個候選是讓全帶資料的列舉共用一份欄位映射，消除重複的 Tag 宣告，維持數字 tag 與欄位的對應關係，再重測相似度及 Native AOT。
+
+### LiteralKind 候選方案（尚未套用）
+
+比較同一份 LiteralKind 宣告，包含各自需要的型別 import。共用相容層實作及測試入口未計入。以 Bun 1.5.0-canary.1+6db105083 Native AOT 依序讀取 10 種樣本的欄位，全部回傳校驗值 55。TypeScript 5.9.2 嚴格檢查通過。這輪未量測速度。
+
+| 方案 | 相似度 | causes | 取捨 |
+|---|---:|---:|---|
+| 現行逐項 Tag | 53.56% | 0 | 重複宣告 |
+| 數字常數表加 Tagged | 56.86% | 0 | 值與型別可同名，編號佔空間 |
+| A 數字 enum 加 Tagged | 60.25% | 0 | 推薦，保留 LiteralKind.Str 和數字 tag，帶欄位的型別改名 LiteralKindValue |
+| B 字串標籤加 Named 映射 | 77.72% | 0 | 型別名不變，執行期使用字串 |
+| C 直接字串標籤聯合 | 63.68% | 0 | 不需要額外的映射型別 |
+| D 變體名作為物件鍵 | 73.46% | 0 | 使用 in 判別，多一層物件 |
+| E 字串與資料組成 tuple | 69.47% | 1 | lost-track，物件與字串混合 |
+
+各組 byName、tested、unknown calls、guarded calls 均為 0。A 的片段分數只略高於門檻，整合時須把其他引用位置的改名也納入整檔檢查。
+
+## 2026-12-16 · 已採用 LiteralKind A 方案
+
+全部變體帶欄位時用數字 enum 與 Tagged 欄位映射。型別位置改用 LiteralKindValue，標籤保留 LiteralKind.Str。同檔預先辨識列舉以處理前向引用，混合列舉仍用 C 方案。單獨 LiteralKind 60.25%、TokenKind 66.63%，四段上游宣告 TokenKind、DocStyle、LiteralKind、Base 一起測為 67.86%。尚未計算完整 Lexer。
+
+兩版 Android ARM64 Bun 都通過十個變體及 TokenKind.Literal 包含 LiteralKind.Str 的測試。校驗值 55，causes、byName、unknown、guarded 均為 0。A 與 B 的前一輪逐個建立並處理隨機輸入中位數分別是 18.53 與 21.78 ns，僅代表該微基準。

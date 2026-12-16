@@ -1,3 +1,29 @@
+// Resolve forward references such as TokenKind::Literal.kind before rendering.
+function enumLayouts(tokens: string[]) {
+  const layouts = new Map<string, "mixed" | "payload">();
+  const code = tokens.filter(token => !token.startsWith("//"));
+  for (let i = 0; i < code.length; i++) {
+    if (code[i] !== "enum" || code[i + 2] !== "{") continue;
+    const name = code[i + 1];
+    let units = false, fields = false;
+    i += 3;
+    while (i < code.length && code[i] !== "}") {
+      i++;
+      if (code[i] === "{") {
+        fields = true;
+        while (i < code.length && code[i] !== "}") i++;
+        i++;
+      } else {
+        units = true;
+        if (code[i] === "=") i += 2;
+      }
+      if (code[i] === ",") i++;
+    }
+    if (fields) layouts.set(name, units ? "mixed" : "payload");
+  }
+  return layouts;
+}
+
 // A small subset of Rust items: enums and functions with tail if expressions.
 export function translateItems(source: string, compatPath: string): string {
   const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|'_'|::|->|=>|\.\.|&&|\|\||==|[a-zA-Z_]\w*|\d+|\S/g) ?? [];
@@ -19,7 +45,7 @@ export function translateItems(source: string, compatPath: string): string {
   const prelude = new Set<string>();
   const imports = new Set<string>();
   const iterators = new Set<string>();
-  const mixedEnums = new Set<string>();
+  const layouts = enumLayouts(tokens);
   const paramsByName = new Map<string, string>();
   const items: string[] = [];
   function type(): string {
@@ -31,7 +57,7 @@ export function translateItems(source: string, compatPath: string): string {
     const name = ident();
     if (name === "bool") prelude.add("type bool = boolean;");
     if (name === "char") prelude.add("type char = string;");
-    if (name === "u32") imports.add("type u32");
+    if (name === "u32" || name === "u8") imports.add("type " + name);
     if (name === "Option") {
       prelude.add("type Option<T> = T | null;");
       expect("<");
@@ -39,7 +65,7 @@ export function translateItems(source: string, compatPath: string): string {
       expect(">");
       return `Option<${inner}>`;
     }
-    return name;
+    return layouts.get(name) === "payload" ? name + "Value" : name;
   }
 
   function path(): string {
@@ -122,7 +148,7 @@ export function translateItems(source: string, compatPath: string): string {
   function matchTail(indent: string): string {
     const subject = ident();
     const name = paramsByName.get(subject);
-    if (!name || !mixedEnums.has(name)) throw new SyntaxError("match 需要已宣告的混合列舉參數");
+    if (!name || !layouts.has(name)) throw new SyntaxError("match 需要同檔帶資料的列舉參數");
     expect("{");
     const units: string[] = [], payloads: string[] = [];
     while (!take("_")) {
@@ -154,8 +180,10 @@ export function translateItems(source: string, compatPath: string): string {
     expect("}");
     const out: string[] = [];
     if (payloads.length) {
-      out.push(`if (typeof ${subject} === "number") {`);
-      out.push(...units.map(line => "    " + line), "    " + fallback, "}");
+      if (layouts.get(name) === "mixed") {
+        out.push(`if (typeof ${subject} === "number") {`);
+        out.push(...units.map(line => "    " + line), "    " + fallback, "}");
+      }
       out.push(`switch (${subject}.tag) {`, ...payloads.map(line => "    " + line), "}");
     } else out.push(...units);
     return [...out, fallback].join("\n" + indent);
@@ -196,7 +224,7 @@ export function translateItems(source: string, compatPath: string): string {
 
   function enumItem(): string {
     const name = ident();
-    const variants: { name: string; docs: string[]; fields: string[] }[] = [];
+    const variants: { name: string; docs: string[]; fields: string[]; value?: number }[] = [];
     expect("{");
     while (!take("}")) {
       const docs: string[] = [];
@@ -212,32 +240,53 @@ export function translateItems(source: string, compatPath: string): string {
           const field = ident();
           if (field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
           expect(":");
-          fields.push(`        ${field}: ${type()},`);
+          fields.push(`        ${field}: ${type()}`);
           if (!take(",")) {
             expect("}");
             break;
           }
+          fields[fields.length - 1] += ",";
         }
         if (!fields.length) throw new SyntaxError("不支援空結構變體");
       }
-      variants.push({ name: variant, docs, fields });
+      let value: number | undefined;
+      if (take("=")) {
+        if (!/^\d+$/.test(peek() ?? "")) throw new SyntaxError("列舉值僅支援十進位整數");
+        value = Number(tokens[pos++]);
+        if (!Number.isSafeInteger(value)) throw new SyntaxError("列舉值超出安全整數範圍");
+      }
+      variants.push({ name: variant, docs, fields, value });
       if (!take(",")) {
         expect("}");
         break;
       }
     }
-    const mixed = variants.some(v => v.fields.length);
+    const layout = layouts.get(name);
+    if (layout && variants.some(v => v.value !== undefined)) {
+      throw new SyntaxError("帶資料的列舉尚不支援指定數值");
+    }
+    if (layout === "payload") {
+      imports.add("type Tagged");
+      const lines = [`export enum ${name} {`];
+      for (const [i, v] of variants.entries()) {
+        lines.push(...v.docs, "    " + v.name + (i === variants.length - 1 ? "" : ","));
+      }
+      lines.push("}", "", `export type ${name}Value = Tagged<typeof ${name}, {`);
+      for (const v of variants) lines.push("    " + v.name + ": {", ...v.fields, "    },");
+      return [...lines, "}>;"].join("\n");
+    }
+    const mixed = layout === "mixed";
     const lines = [mixed ? `export const ${name} = {` : `export enum ${name} {`];
     for (const [i, variant] of variants.entries()) {
       lines.push(...variant.docs);
       if (variant.fields.length) {
         lines.push(`    ${variant.name}: ${i} as Tag<${i}, {`, ...variant.fields, "    }>,");
       } else {
-        lines.push(`    ${variant.name}${mixed ? ": " + i : ""},`);
+        const suffix = variant.value === undefined ? "" : " = " + variant.value;
+        lines.push(`    ${variant.name}${mixed ? ": " + i : suffix},`);
       }
     }
     if (!mixed) return [...lines, "}"].join("\n");
-    mixedEnums.add(name);
     imports.add("type Tag");
     imports.add("type Variant");
     lines.push("} as const;", `export type ${name} = Variant<typeof ${name}>;`);
@@ -253,8 +302,9 @@ export function translateItems(source: string, compatPath: string): string {
     while (!take(")")) {
       const param = ident();
       expect(":");
+      const rustType = peek();
       const ty = type();
-      paramsByName.set(param, ty);
+      paramsByName.set(param, rustType);
       params.push(param + ": " + ty);
       if (!take(",")) {
         expect(")");
@@ -282,7 +332,7 @@ export function translateItems(source: string, compatPath: string): string {
       const traits: string[] = [];
       do {
         const trait = ident();
-        if (!["Debug", "Copy", "Clone", "Eq", "PartialEq"].includes(trait)) {
+        if (!["Debug", "Copy", "Clone", "Eq", "PartialEq", "PartialOrd", "Ord"].includes(trait)) {
           throw new SyntaxError("不支援的 derive");
         }
         traits.push(trait);
@@ -300,7 +350,7 @@ export function translateItems(source: string, compatPath: string): string {
   }
   if (!items.length) throw new SyntaxError("缺少可翻譯的項目");
   if (imports.size) {
-    if (imports.has("type Tag") && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
+    if ((imports.has("type Tag") || imports.has("type Tagged")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
     if (prelude.delete("type bool = boolean;")) imports.add("type bool");
     if (prelude.delete("type char = string;")) imports.add("type char");
     const names = [...imports];

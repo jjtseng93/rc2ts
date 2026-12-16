@@ -3,7 +3,12 @@ export type char = string;
 export type bool = boolean;
 export type str = string;
 export type u32 = number;
+export type u8 = number;
 export type Option<T> = T | null;
+
+export type Tagged<Ids, Fields extends Record<keyof Ids, object>> = {
+  [K in keyof Ids]: { tag: Ids[K] } & Fields[K]
+}[keyof Ids];
 
 // This marker exists only in the type system. Every tag is a number at runtime.
 declare const payload: unique symbol;

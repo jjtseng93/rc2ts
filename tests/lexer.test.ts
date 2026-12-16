@@ -120,3 +120,45 @@ pub fn inspect(k: K) -> u32 {
   expect(inspect({tag: K.Comment, done: false})).toBe(3);
   expect(inspect({tag: K.Literal, suffix: 15})).toBe(15);
 });
+
+test("rustc_lexer Base preserves explicit numeric discriminants", async () => {
+  const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const start = src.indexOf("pub enum Base {");
+  expect(start).toBeGreaterThan(0);
+  const rs = src.slice(src.lastIndexOf("#[derive", start), src.indexOf("\n}", start) + 2);
+  const ts = translate(rs);
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
+  const { Base } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  expect([Base.Binary, Base.Octal, Base.Decimal, Base.Hexadecimal]).toEqual([2, 8, 10, 16]);
+  expect(() => translate("pub enum E { A = 9007199254740993 }")).toThrow("安全整數");
+  expect(() => translate("pub enum E { A = 1, B { x: bool } }")).toThrow("指定數值");
+});
+
+test("all-payload enums retain numeric tags and resolve earlier field references", async () => {
+  const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const start = src.indexOf("pub enum LiteralKind {");
+  const end = src.indexOf("\n}", start) + 2;
+  const rs = src.slice(start, end);
+  const target = import.meta.dir + "/../output/rustc_lexer/src/lib.ts";
+  const literal = translate(rs, target);
+  expect(similarity(rs, literal)).toBeGreaterThanOrEqual(0.6);
+  expect(literal).toContain("export type LiteralKindValue = Tagged<typeof LiteralKind,");
+  const combined = src.slice(src.indexOf("pub enum TokenKind {"), end) + `
+pub fn closed(value: LiteralKind) -> bool {
+    match value {
+        LiteralKind::Str { terminated } => terminated,
+        _ => false,
+    }
+}`;
+  const ts = translate(combined, target);
+  expect(ts).toContain("kind: LiteralKindValue,");
+  expect(ts).toContain("value: LiteralKindValue");
+  expect(ts).toContain("switch (value.tag)");
+  expect(ts).not.toContain("typeof value");
+  const js = new Bun.Transpiler({loader:"ts"}).transformSync(ts);
+  const { LiteralKind, closed } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  expect(LiteralKind.Str).toBe(4);
+  expect(closed({ tag: LiteralKind.Str, terminated: true })).toBe(true);
+  expect(closed({ tag: LiteralKind.RawStr, n_hashes: null })).toBe(false);
+});
