@@ -1,4 +1,5 @@
 import type { TuplePattern } from "./tuple-enum";
+import type { IndexConstant } from "./index-type";
 import { groupEnd } from "./rust";
 
 // Keep the Rust path until name resolution. A glob imports names into scope,
@@ -43,9 +44,9 @@ export type ResolveUse = {
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
-  indexType?: (binding:Use)=>boolean;
+  indexType?: (binding:Use)=>ReadonlyMap<string,IndexConstant>|undefined;
   localIndex?: (path:string[],args:string[])=>{
-    name:string; constants:Map<string,string>; emit:()=>string;
+    name:string; constants:Map<string,string>; associated:ReadonlyMap<string,IndexConstant>; emit:()=>string;
   }|undefined;
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;

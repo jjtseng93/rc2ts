@@ -1,4 +1,4 @@
-import { groupEnd, rustTokens, tsName } from "./rust";
+import { groupEnd, itemEnd, rustTokens, tsName } from "./rust";
 import { integerText } from "./package-constants";
 import { checkSimilarity, similarity } from "./similarity";
 
@@ -6,6 +6,35 @@ type IndexType={name:string;max:string;constants:Map<string,string>;source:strin
 const field="private_use_as_methods_instead";
 const safe=(name:string)=>/^[A-Za-z_]\w*$/.test(name) && tsName(name)===name &&
   !["Self","assert","u32","usize","u16"].includes(name);
+
+export type IndexConstant={source:string; expr:string; literal?:string};
+
+// Collect only direct members of a non-generic inherent impl. A method body
+// or trait impl may use the same names without defining an associated constant.
+export function indexConstants(tokens:string[],start:number) {
+  const name=tokens[start+1], result=new Map<string,IndexConstant>();
+  if (tokens[start]!=="impl" || tokens[start+2]!=="{") return result;
+  const end=groupEnd(tokens,start+2)-1;
+  for (let pos=start+3;pos<end;) {
+    if (tokens[pos]==="#" && tokens[pos+1]==="[") { pos=groupEnd(tokens,pos+1); continue; }
+    const next=itemEnd(tokens,pos);
+    if (next<=pos || next>end) break;
+    const id=tokens[pos+2],member=tokens[pos+8];
+    if (tokens[pos]==="pub" && tokens[pos+1]==="const" && safe(id) &&
+        !["ZERO","MAX","MAX_AS_U32","__proto__"].includes(id) && tokens[pos+3]===":" &&
+        [name,"Self"].includes(tokens[pos+4]) && tokens[pos+5]==="=" &&
+        [name,"Self"].includes(tokens[pos+6]) && tokens[pos+7]==="::" && tokens[next-1]===";") {
+      const source=tokens.slice(pos,next).join(" ");
+      if (next===pos+10 && ["ZERO","MAX"].includes(member)) result.set(id,{source,expr:member});
+      if (next===pos+13 && member==="from_u32" && tokens[pos+9]==="(" && tokens[pos+11]===")") {
+        const literal=integerText(tokens[pos+10],"u32");
+        if (literal!==undefined) result.set(id,{source,expr:"from_u32("+literal+")",literal});
+      }
+    }
+    pos=next;
+  }
+  return result;
+}
 
 // Only lower the verified storage and first inherent impl. A macro with
 // the same spelling but different bounds or conversion semantics must fail.
@@ -56,9 +85,15 @@ export function indexBrand(identity:string) {
   return "{ "+field+": "+JSON.stringify(identity.replaceAll("::","/"))+" }";
 }
 
-export function indexModule(index:IndexType,identity:string,aliases:Map<string,string>) {
+export function indexModule(index:IndexType,identity:string,aliases:Map<string,string>,
+                            associated:ReadonlyMap<string,IndexConstant>=new Map()) {
   const {name,max,constants}=index;
-  const source=[index.source,...[...aliases].map(([id,key])=>
+  const impls=[...associated.values()].map(({source,literal})=>{
+    if (literal!==undefined && Number(literal.replaceAll("_",""))>Number(max.replaceAll("_","")))
+      throw new SyntaxError("索引常數超出上限 "+identity);
+    return "impl "+name+" { "+source+" }";
+  });
+  const source=[index.source,...impls,...[...aliases].map(([id,key])=>
     `pub const ${id}: ${name} = ${name}::${key};`)].join("\n");
   function render(local:string) {
     const ty=local==="Self" ? local : name;
@@ -102,6 +137,10 @@ export function indexModule(index:IndexType,identity:string,aliases:Map<string,s
         return as_u32(self) as usize;
     }
 }`);
+    for (const [id,{expr}] of associated) {
+      lines.push("",(local==="Self" ? "" : "export ")+"namespace "+local+" {",
+        `    export const ${id}: ${ty} = ${local}.${expr};`,"}");
+    }
     for (const [id,key] of aliases) lines.push(`export const ${id}: ${ty} = ${local}.${key};`);
     return lines.join("\n")+"\n";
   }

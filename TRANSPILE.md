@@ -1418,3 +1418,19 @@ rustc_span/src/def_id.rs 的 StableCrateIdMap 先引用 CrateNum，後面才由 
 | rustc_ast/src/ast.rs 的 NodeId 公開轉送 | 71.62% |
 
 這次只取出各自的巨集呼叫和常數，未納入中間的 trait 實作。ARM64、QEMU x64 和 ARM64 Native AOT 的執行結果一致，19 次非法輸入全數拒絕。AOT causes 0、unknown 17、guarded 0、proven 5。完整建置仍為兩架構各 24 / 2,277 份，def_id.rs 與 node_id.rs 下一個未支援項目分別為 ContextOrd 和 StableHash 的 impl。尚未支援私有索引或函式內的巨集宣告。
+
+### 索引型別的關聯常數與公開路徑
+
+索引型別除了巨集本身的 MAX 與 ZERO，也可以在後續的 inherent impl 定義公開常數。現在會依定義模組和型別尋找常數，支援直接引用 MAX、ZERO 及 from_u32 的整數常值。公開常數在同一份 .index.ts 的第二段 namespace 裡初始化。本地 impl 必須逐項符合已驗證的宣告，遇到額外方法、變更內容或重複常數就停止。私有常數與 trait 常數不會公開，Rust 也不能直接用 use 匯入這些關聯常數。
+
+已確認的公開型別路徑會以斜線分隔並寫入 tsconfig.json。例如 `rustc_middle/ty/UniverseIndex` 對應 rustc_type_ir 的索引實作。五個測試函式合併後的相似度從使用定義路徑時的 56.79% 提高到 61.51%。
+
+| 巨集展開與公開常數對應的提供端片段 | 相似度 |
+| --- | ---: |
+| FieldIdx::ONE | 60.95% |
+| ItemLocalId::INVALID | 60.90% |
+| DepNodeIndex::FOREVER_RED_NODE | 61.19% |
+| UniverseIndex::ROOT | 61.13% |
+| LocalExpnId::ROOT | 60.33% |
+
+上表比較巨集展開的結構、第一個 inherent impl 及後續公開常數，排除其他方法和私有項目。消費端為測試用 Rust 函式。ARM64、QEMU x64 和 ARM64 Native AOT 都輸出 1 4294967040 1 0 0，AOT proven 5、unknown 0、guarded 0、causes 0。完整建置仍為兩架構各 24 / 2,277 份。rustc_abi/src/layout.rs 已通過 FieldIdx::ONE 和 VariantIdx 的宣告，下一個障礙是 absent 的泛型參數。

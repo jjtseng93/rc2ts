@@ -4974,3 +4974,65 @@ console.log(NodeId===ast.NodeId,CRATE_NODE_ID===ast.CRATE_NODE_ID,DUMMY_NODE_ID=
     }
   });
 });
+
+test("inherent index constants follow public Rust paths and do not leak private or trait members",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/mir/retag.rs");
+  const cases=[
+    ["rustc_abi","FieldIdx","ONE"],
+    ["rustc_hir","ItemLocalId","INVALID"],
+    ["rustc_middle::dep_graph","DepNodeIndex","FOREVER_RED_NODE"],
+    ["rustc_middle::ty","UniverseIndex","ROOT"],
+    ["rustc_span","LocalExpnId","ROOT"],
+  ];
+  const source=cases.map(([mod,name])=>"use "+mod+"::"+name+";\n").join("")+
+    cases.map(([,name,c])=>`pub fn get_${name}() -> ${name} { ${name}::${c} }\n`).join("");
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex("compiler",dest,hostCfg(arch));
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      for (const [mod,name,c] of cases) {
+        expect(ts).toContain('from "'+mod.replaceAll("::","/")+'/'+name+'"');
+        expect(ts).toContain("=> "+name+"."+c+";");
+      }
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const check=join(dest,"check.ts");
+      await Bun.write(check,`import * as ids from "./rustc_codegen_ssa/src/mir/retag";
+console.log(ids.get_FieldIdx(),ids.get_ItemLocalId(),ids.get_DepNodeIndex(),ids.get_UniverseIndex(),ids.get_LocalExpnId());`);
+      const run=Bun.spawnSync([process.execPath,check],{cwd:dest});
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("1 4294967040 1 0 0");
+      const alias=render("use rustc_abi::FieldIdx as Slot; pub const SECOND: Slot = Slot::ONE;");
+      expect(alias).toContain('import { FieldIdx as Slot } from "rustc_abi/FieldIdx"');
+      expect(alias).toContain("SECOND: Slot = Slot.ONE");
+      for (const bad of [
+        source.replace("FOREVER_RED_NODE","SINGLETON_ZERO_DEPS_ANON_NODE"),
+        source.replace("INVALID","CAN_USE_UNSTABLE_SORT"),
+        source.replace("FieldIdx::ONE","FieldIdx::ROOT"),
+        source.replace("FieldIdx::ONE","FieldIdx::ONE()"),
+      ]) expect(()=>render(bad)).toThrow("索引成員");
+      expect(()=>render("use rustc_abi::FieldIdx::ONE;")).toThrow();
+    }
+  });
+});
+
+test("local index impl must match every constant in its shared provider",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_abi/src/layout.rs");
+  const original=readFileSync(file,"utf8").match(/rustc_index::newtype_index! \{[^]+?\n\}\n\nimpl FieldIdx \{[^]+?\n\}/)![0];
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex("compiler",out);
+    const target=index.target(file);
+    const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+    const ts=render(original+"\npub fn second() -> FieldIdx { FieldIdx::ONE }");
+    expect(ts).toContain("return FieldIdx.ONE;");
+    await index.writePaths(new Map([[file,ts]]));
+    const provider=readFileSync(join(out,"rustc_abi/src/layout.FieldIdx.index.ts"),"utf8");
+    expect(provider.match(/export const ONE: FieldIdx = FieldIdx.from_u32\(1\);/g)).toHaveLength(1);
+    expect(()=>render(original.replace("from_u32(1)","from_u32(2)"))).toThrow("索引實作");
+    expect(()=>render(original.slice(0,-1)+"pub fn extra() {} }")).toThrow("索引實作");
+    expect(()=>render(original+"\nimpl FieldIdx { pub const ONE: FieldIdx = FieldIdx::from_u32(1); }")).toThrow("索引實作");
+  });
+});
