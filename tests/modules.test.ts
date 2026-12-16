@@ -5978,3 +5978,51 @@ pub fn new_item(item: u32) -> Lookup<u32> { Lookup::Found(item) }`;
   expect(()=>translate(src.replace("Found(Item)","Found(u32)"))).toThrow();
   expect(()=>translate(src.replace("pub fn has_item","pub fn ignored() {} pub fn has_item"))).toThrow();
 });
+
+test("imported Align constants preserve the upstream representation and declaration", async () => {
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/builder.rs");
+  const ids=["ONE","FOUR","EIGHT","MAX"];
+  const rs="use rustc_abi::Align;\n"+ids.map(id=>"pub const ALIGN_"+id+": Align = Align::"+id+";").join("\n");
+  const abi=readFileSync(join(root,"rustc_abi/src/lib.rs"),"utf8");
+  const start=abi.indexOf("pub struct Align {");
+  const provider=abi.slice(start,abi.indexOf("}",start)+1)+abi.slice(abi.indexOf("impl Align {"),
+    abi.indexOf(";",abi.indexOf("pub const MAX: Align"))+1)+"}";
+  await fixture({},async (_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch)),target=m.target(file);
+      const render=(source:string)=>translate(source,target,m.resolver(file,target,()=>undefined,true));
+      expect(()=>render(rs.replace("Align::ONE","Align::MISSING"))).toThrow();
+      expect(()=>render(rs.replace("Align::ONE","Align::ONE.pow2"))).toThrow();
+      const ts=render(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const source=readFileSync(join(dest,paths["rustc_abi/Align"][0]),"utf8");
+      expect(similarity(provider,source)).toBeGreaterThanOrEqual(.6);
+      const values=await import(target);
+      expect(ids.map(id=>values["ALIGN_"+id].pow2)).toEqual([0,2,3,29]);
+    }
+  });
+},30000);
+
+test("record constants follow public aliases and validate unsigned storage",async ()=>{
+  for (const literal of ["255","256"]) {
+    const members=["ONE","FOUR","EIGHT","MAX"].map((id,i)=>
+      "pub const "+id+": Scale = Scale { pow2: "+(i===3 ? literal : i)+" };").join("\n");
+    await fixture({"demo/Cargo.toml":client,"demo/src/lib.rs":"","library/Cargo.toml":library,
+      "library/src/lib.rs":"mod def; pub use def::Scale as Wire;",
+      "library/src/def.rs":"impl Scale { "+members+" } pub struct Scale { pow2: u8, }"
+    },async (src,out)=>{
+      const file=join(src,"demo/src/lib.rs"),m=moduleIndex(src,out),target=m.target(file);
+      const render=()=>translate("use renamed::Wire as Unit; pub const LIMIT: Unit = Unit::MAX;",
+        target,m.resolver(file,target,()=>undefined,true));
+      if (literal==="256") { expect(render).toThrow(); return; }
+      const ts=render();
+      expect(ts).toContain("Scale as Unit");
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      expect((await import(target)).LIMIT.pow2).toBe(255);
+    });
+  }
+});

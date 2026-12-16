@@ -1622,3 +1622,9 @@ BuilderMethods 片段延伸到 invoke 和 unreachable，保留 CodegenFnAttrs �
 先前由父 trait 約束引入的型別，在方法簽名再次出現時可能略過參數檢查。現在會共用已解析的宣告，逐項比對其生命週期數與允許的型別參數數量。兩架構嚴格檢查確認 invoke 的十個參數，將 Instance、FnAbi 和 Ty 的生命週期分別改錯、把 Instance 傳給 CodegenFnAttrs 或把唯讀切片當成可變陣列，均收到預期的型別錯誤。仍使用 TS 型別參數表示生命週期，尚未實作 Rust 借用檢查。
 
 保留顯式型別匯入後，缺少父模組時相似度 60.08%，提供父模組片段時 60.09%。兩組 ARM64 Native AOT 皆為 proven 35、guarded 0、unknown 0、causes 0，結果與 Bun、QEMU x64 一致。測試後端手寫 invoke 以驗證參數傳遞，並未執行 LLVM 呼叫。暫存 compiler 副本換入片段後通過 424 個檔案的嚴格檢查，生成的 builder.ts 與 @builder.d.ts 除標頭外與增量版本相同。原始完整 builder.rs 仍停在 unreachable_nonterminator。
+
+### 透過 use 取得結構的公開關聯常數
+
+已支援從尚未整檔翻譯的模組匯入單一私有無號整數欄位的公開結構，解析其固有 impl 內以結構字面值定義的公開常數。會沿著重新匯出和別名回到原始宣告，檢查欄位、整數寬度與常數可見性。常數模組共用原有的具名型別宣告，額外的唯讀欄位在 TS 型別中為可選，讓只持有原宣告的程式仍能傳遞該型別。產生的每個常數都有實際儲存值。Rust 端直接存取私有欄位仍會被拒絕。
+
+rustc_abi 的 Align 宣告及四個常數片段相似度 62.24%，以四個 pub const 跨 crate 引用的測試為 74.07%。ARM64 Native AOT 為 proven 4、guarded 0、unknown 0、causes 0。Bun、原生執行檔及 QEMU x64 都由 pow2 算出 1、4、8、536870912。改用四個只回傳常數的短函式時只有 54.01%，維持相似度阻擋。這一階段只處理具名匯入的常數，完整 builder.rs 的 unreachable_nonterminator 仍需要跨 trait 的方法解析。

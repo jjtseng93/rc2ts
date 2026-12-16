@@ -27,6 +27,7 @@ export type Directives = {
   unusedSelf?:Set<Use>;
   valueUses?:Set<string>;
   indexMethods?:Set<string>;
+  recordConstants?:Map<string,Set<string>>;
   globReferences?:Set<string>;
   packageNamespaces?:Map<string,string>;
   lifetimeUses?:Map<string,Set<number>>;
@@ -59,6 +60,7 @@ export type ResolveUse = {
   standardBound?:(path:string[],binding?:Use,kind?:"iterator")=>{spec:string;name:string;empty:boolean}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
+  hasRecordConstants?:(binding:Use)=>boolean;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
   tupleDispatch?:(binding:Use,uses:Use[])=>Map<string,string[]>|undefined;
   enumAccessor?:(receiver:Use,method:string,result:Use)=>boolean;

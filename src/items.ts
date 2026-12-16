@@ -509,6 +509,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function variantOwner(name:string) {
     return variantBinding(name)?.alias;
   }
+  function recordConstant(inFunction=true) {
+    const name=peek();
+    if (nested.length || tokens[pos+1]!=="::") return;
+    const binding=uses.find(u=>!u.glob && !u.vis && u.local===name);
+    if (!binding || !resolveUse.hasRecordConstants?.(binding)) return;
+    if (inFunction && (paramsByName.has(name) || locals.has(name) || frames.some(frame=>frame.some(u=>u.glob || u.local===name))))
+      throw new SyntaxError("結構常數名稱被遮蔽 "+name);
+    sequence(name,"::");
+    const member=ident();
+    if (["(","::",".","["].includes(peek())) throw new SyntaxError("不支援的結構常數存取 "+name+"::"+member);
+    const records=directives.recordConstants ??= new Map();
+    const ids=records.get(name) ?? new Set<string>();
+    ids.add(member);
+    records.set(name,ids);
+    return tsName(name)+"."+member;
+  }
   function path(): string {
     const parts=segments();
     if (parts.length>1) {
@@ -563,6 +579,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       (directives.enumDefaults ??= new Set()).add(local);
       return tsName(local)+"$default()";
     }
+    const constant=recordConstant();
+    if (constant) return constant;
     const indexRoot=peek();
     const associated=tokens[pos+1]==="::" && !nested.length && indexMembers(indexRoot);
     if (associated) {
@@ -1193,6 +1211,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const start=pos;
     const scalar=type();
     expect("=");
+    const constant=peek()===scalar && recordConstant(false);
+    if (constant) {
+      expect(";");
+      return "export const "+name+": "+scalar+" = "+constant+";";
+    }
     const associated=peek()===scalar && tokens[pos+1]==="::" && indexMembers(scalar);
     if (associated && (["MAX","ZERO"].includes(tokens[pos+2]) || associated.has(tokens[pos+2]))) {
       const member=tokens[pos+2];

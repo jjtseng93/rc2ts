@@ -1,3 +1,4 @@
+import { scalarRecord, recordConstants, recordModule, type RecordConstant } from "./record-constants";
 import { BoundReader, contextBinding } from "./trait-bounds";
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
@@ -99,6 +100,7 @@ type Scope = Directives & {
   enumAccessors?:Map<string,string>;
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
+  recordMembers?:Map<string,Map<string,RecordConstant>>;
   qualified: Set<string>;
   references: Set<string>;
 };
@@ -133,6 +135,7 @@ type SymbolDef = {
   explicitParameters?:string[];
   defaults?:Map<string,string>;
   namedStruct?:boolean;
+  scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
   publicNames?:Map<string,string|null>;
   scalarFields?:Map<string,string>;
@@ -350,6 +353,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (kind==="struct" && vis==="pub" && !foreign && !depth && tokens[open]==="{") {
         def.namedStruct=true;
         const stop=groupEnd(tokens,open)-1;
+        def.scalarRecord=scalarRecord(tokens,end,stop);
         for (let j=open+1;j<stop;j++) {
           if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
           if (tokens[j]!=="pub" || tokens[j+2]!==":" || !/^[A-Za-z_]\w*$/.test(tokens[j+1])) continue;
@@ -445,6 +449,13 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             if (tokens[j]==="pub" && tokens[j+1]==="fn" && tokens.slice(j+3,j+8).join(" ")==="( & self ) ->" &&
                 tokens[j+9]==="{") (scope.enumAccessors ??= new Map()).set(name+"::"+tokens[j+2],tokens[j+8]);
           }
+        }
+        if (!foreign) for (const [id,constant] of recordConstants(tokens,end,i-1)) {
+          const table=scope.recordMembers ??= new Map();
+          const members=table.get(name) ?? new Map<string,RecordConstant>();
+          if (members.has(id)) constant.literal="";
+          members.set(id,constant);
+          table.set(name,members);
         }
         for (const [id,constant] of indexConstants(tokens,end)) {
           const table=scope.indexMembers ??= new Map();
@@ -2954,6 +2965,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             groups.set(spec,group);
             continue;
           }
+          const requested=directives.recordConstants?.get(u.local),record=item.def;
+          const storage=record.scalarRecord,owner=record.owner;
+          if (requested && storage && aliases && managed && !block && !nested.length && !u.vis &&
+              owner!==scope && owner.crate.sourceRoot===root && !owner.inline.length && record.vis==="pub" &&
+              !record.generated && !record.inferred && !record.expansion && load(owner.file)===undefined) {
+            const members=owner.recordMembers?.get(record.name);
+            if (!members || [...requested].some(id=>!members.has(id))) throw new SyntaxError("未匯出結構常數 "+u.local);
+            const arities=directives.signatureArities?.get(u.local);
+            if (arities) validateDeclaration(record,u.local,arities);
+            const types=declaredTypes(owner),identity=rustPath(owner,record.name);
+            if (!types.has(record.name)) throw new SyntaxError("無法確認結構宣告 "+identity);
+            const path=target(owner.file).replace(/\.ts$/,"."+record.name+".constants.ts");
+            const declarations=target(owner.file).replace(/\.ts$/,".types.d.ts");
+            typePaths.request(resolve(file),identity,declarations,()=>compilerTypes(owner,types));
+            const spec=dependencyPaths.request(resolve(file),identity,path,()=>
+              recordModule(record.name,storage,members,modulePath(path,declarations.replace(/\.d\.ts$/,".ts"))),
+              rustPath(item.via,item.name).replaceAll("::","/"));
+            const group=groups.get(JSON.stringify(spec)) ?? [];
+            group.push(record.name+(record.name===key ? "" : " as "+tsName(key)));
+            groups.set(JSON.stringify(spec),group);
+            continue;
+          }
           if (projectedSelf.has(u)) continue;
           const grouped=indexGroups.get(u);
           if (emitIndex(item.def,u.local,key,u.vis,grouped?.via,grouped?.name,groupedTypes.get(u))) continue;
@@ -3340,6 +3373,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return;
       }
       return "accessor";
+    };
+    if (aliases && managed) resolveItems.hasRecordConstants=binding=>{
+      const def=imported(scopeAt([]),binding)?.def;
+      return !!def?.scalarRecord && def.owner.recordMembers?.has(def.name)===true &&
+        def.owner.crate.sourceRoot===root && load(def.owner.file)===undefined;
     };
     if (aliases && managed) resolveItems.indexType=(name,binding,globs)=>{
       const scope=scopeAt([]);
