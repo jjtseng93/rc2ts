@@ -2324,9 +2324,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (valueType && occupied.has(local)) throw new SyntaxError("列舉資料型別名稱衝突 "+local);
           const types=declaredTypes(def.owner);
           if (!types.has(def.name)) throw new SyntaxError("無法宣告型別 "+def.name);
-          const origin=rustPath(def.owner);
-          // A facade can forward types from unrelated modules. Only share
-          // a path when the definitions belong to the actual provider.
+          // A grouped use may contain reexports originating in different
+          // files. Share their public type namespace with the self import.
+          if (u.group!==undefined && !item.route && !def.expansion && !valueType &&
+              resolved.some(other=>other.u!==u && other.u.group===u.group && !other.u.vis &&
+                other.item.via===via && (via!==def.owner || via!==other.item.def.owner) &&
+                directives.typeUses?.has(other.u.local))) {
+            const ref=compilerType(item,false);
+            if (ref) {
+              const group=erasedGroups.get(ref.spec) ?? [];
+              group.push(item.name+(item.name===local ? "" : " as "+local));
+              erasedGroups.set(ref.spec,group);
+              return true;
+            }
+          }
+          // Direct definitions can share one declaration file.
           const grouped=via===def.owner && !item.route && u.group!==undefined && resolved.some(other=>
             other.u!==u && other.u.group===u.group && other.item.via===via && other.item.def.owner===via &&
             !other.item.route && !other.u.vis && directives.typeUses?.has(other.u.local));

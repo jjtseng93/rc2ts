@@ -122,6 +122,9 @@
       "rustc_codegen_ssa::traits::IntrinsicCallBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/intrinsic.ts"
       ],
+      "rustc_codegen_ssa::traits::MiscCodegenMethods": [
+        "./rustc_codegen_ssa/src/traits/misc.ts"
+      ],
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/declare.ts"
       ],
@@ -136,6 +139,9 @@
       ],
       "rustc_data_structures::fx::{FxIndexMap}": [
         "./rustc_data_structures/src/fx.types.d.ts"
+      ],
+      "rustc_hash": [
+        "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
       ],
       "rustc_middle::middle::dependency_format": [
         "./rustc_middle/src/middle/dependency_format.ts"
@@ -239,6 +245,9 @@
       "rustc_type_ir::lang_items::SolverTraitLangItem": [
         "./rustc_type_ir/src/lang_items.ts"
       ],
+      "sysroot-core/cell": [
+        "./@deps/sysroot-core/sysroot-core/cell.exports.d.ts"
+      ],
       "type:rustc_abi::Scalar": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
@@ -275,6 +284,9 @@
       "type:rustc_middle::ty::instance::Instance": [
         "./rustc_middle/src/ty/instance.types.d.ts"
       ],
+      "type:rustc_middle::ty::intrinsic::Intrinsic": [
+        "./rustc_middle/src/ty/intrinsic.types.d.ts"
+      ],
       "type:rustc_middle::ty::layout::TyAndLayout": [
         "./rustc_middle/src/ty/layout.types.d.ts"
       ],
@@ -290,11 +302,26 @@
       "type:rustc_middle::ty::Term": [
         "./rustc_middle/src/ty/mod.types.d.ts"
       ],
+      "type:rustc_middle::ty::Ty": [
+        "./rustc_middle/src/ty/mod.types.d.ts"
+      ],
+      "type:rustc_session::session::PointerAuthSchema": [
+        "./rustc_session/src/session.types.d.ts"
+      ],
+      "type:rustc_session::session::Session": [
+        "./rustc_session/src/session.types.d.ts"
+      ],
       "type:rustc_span::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
       ],
       "type:rustc_structures::CrateType": [
         "./rustc_structures/src/crate_type.types.d.ts"
+      ],
+      "type:rustc-hash-2.1.4::FxHashMap": [
+        "./@deps/rustc-hash-2.1.4/FxHashMap.types.d.ts"
+      ],
+      "type:sysroot-core::cell::RefCell": [
+        "./@deps/sysroot-core/cell/RefCell.types.d.ts"
       ],
       "types/rustc_abi": [
         "./@deps/compiler/types/rustc_abi.exports.d.ts"
@@ -304,6 +331,9 @@
       ],
       "types/rustc_middle/ty/layout": [
         "./@deps/compiler/types/rustc_middle/ty/layout.exports.d.ts"
+      ],
+      "types/rustc_session": [
+        "./@deps/compiler/types/rustc_session.exports.d.ts"
       ],
       "types/rustc_span/def_id": [
         "./@deps/compiler/types/rustc_span/def_id.exports.d.ts"
@@ -316,6 +346,7 @@
       "rustc_codegen_ssa::traits::ConstCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::IntrinsicCallBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::MiscCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
@@ -376,6 +407,17 @@
         "type:rustc_codegen_ssa::traits::backend::BackendTypes",
         "type:rustc_middle::ty::instance::Instance",
         "type:rustc_middle::ty::layout::TyAndLayout"
+      ],
+      "./rustc_codegen_ssa/src/traits/misc.ts": [
+        "type:rustc-hash-2.1.4::FxHashMap",
+        "type:rustc_codegen_ssa::traits::backend::BackendTypes",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::instance::Instance",
+        "type:rustc_middle::ty::intrinsic::Intrinsic",
+        "type:rustc_middle::ty::predicate::ExistentialTraitRef",
+        "type:rustc_session::session::PointerAuthSchema",
+        "type:rustc_session::session::Session",
+        "type:sysroot-core::cell::RefCell"
       ],
       "./rustc_codegen_ssa/src/traits/statics.ts": [
         "rustc_middle::mir::interpret::ConstAllocation",
@@ -446,6 +488,64 @@
           "name": "layout",
           "local": "layout",
           "namespace": true
+        }
+      ],
+      "./rustc_codegen_ssa/src/traits/misc.ts": [
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::predicate::ExistentialTraitRef",
+          "name": "ExistentialTraitRef",
+          "local": "ExistentialTraitRef"
+        },
+        {
+          "module": "sysroot-core/cell",
+          "pkg": "sysroot-core",
+          "source": "type:sysroot-core::cell::RefCell",
+          "name": "RefCell",
+          "local": "RefCell"
+        },
+        {
+          "module": "rustc_hash",
+          "pkg": "rustc-hash-2.1.4",
+          "source": "type:rustc-hash-2.1.4::FxHashMap",
+          "name": "FxHashMap",
+          "local": "FxHashMap"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::instance::Instance",
+          "name": "Instance",
+          "local": "Instance"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::intrinsic::Intrinsic",
+          "name": "Intrinsic",
+          "local": "Intrinsic"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "types/rustc_session",
+          "pkg": "compiler",
+          "source": "type:rustc_session::session::PointerAuthSchema",
+          "name": "PointerAuthSchema",
+          "local": "PointerAuthSchema"
+        },
+        {
+          "module": "types/rustc_session",
+          "pkg": "compiler",
+          "source": "type:rustc_session::session::Session",
+          "name": "Session",
+          "local": "Session"
         }
       ],
       "./rustc_public_bridge/src/context/helpers.ts": [

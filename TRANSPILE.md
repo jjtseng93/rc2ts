@@ -1291,3 +1291,9 @@ rustc_codegen_ssa/src/traits/intrinsic.rs 同時使用 ty::Instance 與 ty::layo
 只保留一般型別參數時相似度為 59.39%。現在混合生命週期與型別的宣告依 Rust 順序接收參數，例如 `OperandRef<$tcx, Self["Value"]>`。在 trait 簽名以外尚未綁定的生命週期使用 unknown。父 trait 的 Self 放在生命週期之後，整檔達 61.32%。改動影響既有泛型宣告，升級時應重新產生整樹。提供鎖定的依賴後，單檔與整樹的 SSA 宣告一致。沒有套件來源時，SSA lib.types.d.ts 缺少巨集產生的 MemFlags 和 RetagFlags。
 
 使用測試後端呼叫全部十個方法，包含中文、emoji、u64 最大值及選用參數。ARM64、QEMU x64、ARM64 Native AOT 輸出一致。AOT proven 2、unknown 0、guarded 0、causes 0。讓 OperandRef 或 TyAndLayout 使用不同的生命週期標記時，嚴格檢查回報 TS2345。此檔只宣告介面，LLVM intrinsic 的實際實作尚未翻譯。整樹預設 17 份，提供 synstructure 時 20 份，完整依賴設定下兩架構皆為 21 / 2,277。
+
+### 在同一組 use 中匯入 self 與分散定義的型別
+
+rustc_codegen_ssa/src/traits/misc.rs 透過 `use rustc_middle::ty::{self, Instance, Intrinsic, Ty}` 取得命名空間和三個型別。各型別分開匯入時相似度為 57.14%。現在使用共同的公開模組轉送已驗證的型別，並讓 ty::ExistentialTraitRef 使用相同的命名空間。PointerAuthSchema 和 Session 也共用 rustc_session 的型別模組。整檔達 62.06%。std::cell::RefCell 與 rustc_hash::FxHashMap 需要提供 library 和鎖定的套件原始碼，只產生型別宣告。
+
+有關聯型別的 trait 若提供空白的預設方法，會保留可覆寫的方法本體。測試後端呼叫全部十一個方法，兩個預設方法均回傳 undefined，子類別也能覆寫。ARM64、QEMU x64 和 ARM64 Native AOT 結果一致。AOT proven 0、unknown 0、guarded 0、causes 0。此測試不衡量真實後端的虛函式表和雜湊操作。預設整樹 17 份，提供 synstructure 時 20 份，完整依賴設定下兩架構皆為 22 / 2,277。

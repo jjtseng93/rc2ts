@@ -4,5 +4,7 @@ export type { ExistentialProjection } from "type:rustc_middle::ty::predicate::Ex
 export type { ExistentialTraitRef } from "type:rustc_middle::ty::predicate::ExistentialTraitRef";
 export type { GenericArgs } from "type:rustc_middle::ty::generic_args::GenericArgs";
 export type { Instance } from "type:rustc_middle::ty::instance::Instance";
+export type { Intrinsic } from "type:rustc_middle::ty::intrinsic::Intrinsic";
 export type { Term } from "type:rustc_middle::ty::Term";
 export type { TraitRef } from "type:rustc_middle::ty::predicate::TraitRef";
+export type { Ty } from "type:rustc_middle::ty::Ty";

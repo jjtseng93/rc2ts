@@ -1725,6 +1725,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const methods=new Map<string,string[]>();
     const required:number[]=[];
     const delegates:{callee:string;args:string[]}[]=[];
+    let hasDefault=false;
     while (true) {
       lines.push(...comments("    "));
       if (take("}")) break;
@@ -1737,6 +1738,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       inSignature=false;
       methods.set(method,params);
       if (associated && take("{")) {
+        hasDefault=true;
+        if (result==="void" && take("}")) {
+          lines.push("    "+method+"("+["this: Self",...params].join(", ")+"): void {}");
+          continue;
+        }
         // A default method can forward its parameters to another trait method.
         sequence("self",".");
         const callee=ident();
@@ -1760,7 +1766,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push("    "+method+"("+[associated ? "this: Self" : "this: this",...params].join(", ")+"): "+result+";");
       }
     }
-    if (delegates.length) {
+    if (hasDefault) {
       for (const {callee,args} of delegates) {
         const params=methods.get(callee);
         if (!params || params.length!==args.length || args.some((arg,i)=>arg==="null" && !params[i].includes(": Option<")))

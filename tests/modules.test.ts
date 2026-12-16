@@ -4427,3 +4427,45 @@ test("nested type namespaces follow renamed modules and prune only unused branch
     expect(readFileSync(join(out,next["types/library"][0]),"utf8")).not.toContain("view");
   });
 });
+
+test("SSA miscellaneous methods share grouped types with self and inherit empty defaults",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/misc.rs");
+  const src=readFileSync(file,"utf8");
+  await fixture({
+    "../hash/Cargo.toml":'[package]\nname="rustc-hash"\nversion="2.1.4"\nedition="2021"',
+    "../hash/src/lib.rs":"pub type FxHashMap<K,V> = HashMap<K,V,FxBuildHasher>;",
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"\n[dependencies]\ncore={path="../core"}',
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/core/src/lib.rs":"pub mod cell { pub struct RefCell<T> { value: T } }",
+    "../sys/std/src/lib.rs":"pub use core::cell;",
+  },async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import type { Instance, Intrinsic, Ty } from "types/rustc_middle/ty"');
+      expect(ts).toContain('import type * as ty from "types/rustc_middle/ty"');
+      expect(ts).toContain('import type { PointerAuthSchema, Session } from "types/rustc_session"');
+      expect(ts).toContain('RefCell<FxHashMap<readonly [Ty<$tcx>, Option<ty.ExistentialTraitRef<$tcx>>]');
+      expect(()=>run(src.replace("Self::Function) {}","Self::Function) -> bool {}"))).toThrow();
+      expect(()=>run(src.replace("Self::Function) {}","Self::Function) { panic!(); }"))).toThrow();
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const ty=readFileSync(join(dest,paths["types/rustc_middle/ty"][0]),"utf8");
+      expect(ty).toContain('export type { Instance } from "type:rustc_middle::ty::instance::Instance"');
+      expect(ty).toContain('export type { Intrinsic } from "type:rustc_middle::ty::intrinsic::Intrinsic"');
+      expect(ty).toContain('export type { Ty } from "type:rustc_middle::ty::Ty"');
+      const {MiscCodegenMethods}=await import(target);
+      class Backend extends MiscCodegenMethods {}
+      class Derived extends Backend { apply_default_optimisation_attrs(f:string) {return f;} }
+      const b=new Backend();
+      expect(b.apply_vcall_visibility_metadata([],0n)).toBeUndefined();
+      expect(b.apply_default_optimisation_attrs("unused")).toBeUndefined();
+      expect(new Derived().apply_default_optimisation_attrs("覆寫🦀")).toBe("覆寫🦀");
+    }
+  });
+},30000);
