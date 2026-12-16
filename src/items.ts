@@ -311,6 +311,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (take("&")) {
       if (take("'")) ident();
+      if (inSignature && associated && peek()==="mut" && tokens[pos+1]==="usize" &&
+          !bindings.has("mut") && !bindings.has("usize")) {
+        expect("mut");
+        imports.add("type mut");
+        return "mut<"+type()+">";
+      }
       if (take("[")) {
         sliceDepth++;
         const element=type();
@@ -2037,11 +2043,70 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const localTraits=new Map<string,{basis:string;methods:Map<string,TraitMethod>}>();
   const views=new Map<string,string>();
   const predicates=new Map<string,Map<string,string>>();
+  // Keep local trait bounds for empty blanket impls and trait aliases.
+  // The default bodies live on the derived class, so the impl only needs
+  // to expose the exact constraints that make those methods available.
+  type TraitBounds={basis:string;region:string;parents:Map<string,boolean>;bounds:string[];index:number;alias?:string};
+  const traitBounds=new Map<string,TraitBounds>();
+  function blanketImpl() {
+    const start=pos;
+    sequence("<","'");
+    const region=ident();
+    expect(",");
+    const param=ident();
+    expect(">");
+    const trait=ident(),info=traitBounds.get(trait);
+    const alias=trait+"Bounds";
+    if (!info || info.alias || info.parents.size<2 || bindings.has(alias) || tokens.includes(alias) || bindings.has(param) ||
+        tsName(param)!==param || ["Self","Types",alias].includes(param))
+      throw new SyntaxError("無法確認泛型實作 "+trait);
+    sequence("<","'",region,">","for",param,"where","Self",":");
+    const remaining=new Map(info.parents);
+    do {
+      const name=ident();
+      if (!remaining.has(name)) throw new SyntaxError("未知或重複的父 trait "+name);
+      if (remaining.get(name)) sequence("<","'",region,">");
+      remaining.delete(name);
+    } while (take("+"));
+    take(",");
+    sequence("{","}");
+    if (remaining.size) throw new SyntaxError("缺少父 trait "+[...remaining.keys()].join(", "));
+    for (let j=start;j<pos;j++) erasedPositions.add(j);
+    info.alias=alias;
+    const base=info.parents.keys().next().value!;
+    const parents=[base+"<Self>",...info.bounds.slice(1)].map(t=>t.replace(/\bSelf\b/g,param));
+    const bound=alias+"<$"+info.region+", Self>";
+    const header="export abstract class "+trait+"<$"+info.region+", Self extends ";
+    const before=header+info.bounds.join(" & ")+">";
+    if (!items[info.index].includes(before)) throw new SyntaxError("無法確認預設方法來源 "+trait);
+    items[info.index]=items[info.index].replace(before,header+"Types & "+bound+">");
+    return "export type "+alias+"<$"+info.region+", "+param+" extends Types> = "+parents.join(" & ")+";";
+  }
+  function traitAlias(name:string,region:string) {
+    const members:string[]=[];
+    let shared:string|undefined,alias:string|undefined;
+    do {
+      const id=ident(),info=traitBounds.get(id);
+      sequence("<","'",region,">");
+      if (!info || (shared && shared!==info.basis) || (info.parents.size>1 && !info.alias) ||
+          (alias && info.alias) || members.includes(id)) throw new SyntaxError("無法確認 trait 別名成員 "+id);
+      shared=info.basis;
+      alias ??= info.alias;
+      members.push(id);
+    } while (take("+"));
+    expect(";");
+    const args="<$"+region+", Self>";
+    return "export type "+name+"<$"+region+", Self extends Types"+(alias ? " & "+alias+args : "")+"> = "+
+      members.map(id=>id+args).join(" & ")+";";
+  }
   function methodTrait():string {
     const parentUses:Use[]=[];
     const name=ident();
     let generics=regionParameters(true);
     const selfArgs=[...[...regionsInScope].map(id=>"$"+id),"Self"];
+    if (selfArgs.length===2 && take("=")) return traitAlias(name,selfArgs[0].slice(1));
+    const parents=new Map<string,boolean>();
+    const bounds=["Types"];
     let base="",basis="";
     let inherited:Map<string,TraitMethod>|undefined;
     if (take(":")) {
@@ -2051,8 +2116,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       inherited=local?.methods;
       basis=local?.basis ?? base;
       bindAssociated(basis);
-      const bounds=["Types"];
-      const parents=new Set([base]);
+      parents.set(base,false);
       while (local && take("+")) {
         erasedPositions.add(pos);
         const id=ident();
@@ -2060,13 +2124,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const source=uses.find(u=>!u.vis && !u.glob && u.local===basis);
         const kind=binding && source && !nested.length && resolveUse.supertrait?.(binding,source);
         if (!binding || !kind || parents.has(id)) throw new SyntaxError("無法確認父 trait "+id);
-        parents.add(id);
         parentUses.push(binding);
         (directives.supertraits ??= new Map()).set(id,kind);
         inSignature=true;
         const {args,lifetimes,regions}=typeArguments(id);
         if (args.length || regions.some(region=>!regionsInScope.has(region)))
           throw new SyntaxError("無法確認父 trait 生命週期 "+id);
+        parents.set(id,lifetimes===1);
         const counts=lifetimeUses.get(id) ?? new Set<number>();
         counts.add(lifetimes);
         lifetimeUses.set(id,counts);
@@ -2278,6 +2342,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           lines.push("    "+signature("this: Self & this")+" {",...prefix,indent+body,"    }");
           continue;
         }
+        if (peek()==="let" && tokens[pos+1]==="_") {
+          const unused=new Set<string>();
+          while (take("let")) {
+            sequence("_","=");
+            const id=ident();
+            if (!paramsByName.has(id) || unused.has(id)) throw new SyntaxError("無法確認忽略的參數 "+id);
+            unused.add(id);
+            expect(";");
+          }
+          const note=comments("        ");
+          const value=ident();
+          if (unused.has(value) || !params.includes(value+": "+result)) throw new SyntaxError("預設方法回傳型別不符 "+method);
+          expect("}");
+          lines.push("    "+signature("this: Self")+" {",...[...unused].map(id=>"        void "+id+";"),
+            ...note,"        return "+value+";","    }");
+          continue;
+        }
         if (result==="void" && take("}")) {
           lines.push("    "+signature("this: Self")+" {}");
           continue;
@@ -2348,6 +2429,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (basis && !inherited && selfArgs.length===1) localTraits.set(name,{basis,methods});
       for (const i of required) lines[i]="    abstract "+lines[i].trimStart();
     }
+    if (basis && selfArgs.length===2 && (!inherited || !required.length))
+      traitBounds.set(name,{basis,region:selfArgs[0].slice(1),parents,bounds,index:items.length});
     if (inherited && !hasDefault) throw new SyntaxError("未支援無預設方法的繼承 trait");
     associated=undefined;
     if (!methods.size) throw new SyntaxError("未支援空 trait");
@@ -2523,7 +2606,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         continue;
       }
       if (name==="<" && tokens[pos+1]==="'") {
-        items.push([...docs,methodImpl()].join("\n"));
+        const blanket=tokens[pos+3]==="," && tokens[pos+4]!=="'" && tokens[pos+5]===">" &&
+          traitBounds.has(tokens[pos+6]);
+        items.push([...docs,blanket ? blanketImpl() : methodImpl()].join("\n"));
         continue;
       }
       if (conversions.has(name)) {

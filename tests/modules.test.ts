@@ -5452,3 +5452,40 @@ test("SSA tuple globs retain ignored fields and verify scalar accessor return ty
     }
   });
 },30000);
+
+test("complete SSA type traits enforce blanket bounds and preserve x87 defaults",async()=>{
+  const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
+  const file=join(dir,"type_.rs"),misc=join(dir,"misc.rs");
+  const source=readFileSync(file,"utf8");
+  await fixture(miscSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const parent=translate(readFileSync(misc,"utf8"),m.target(misc),m.resolver(misc,m.target(misc),()=>undefined,true));
+      const target=m.target(file);
+      const render=(code:string)=>translate(code,target,m.resolver(file,target,p=>p===misc ? parent : undefined,true));
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("DerivedTypeCodegenMethodsBounds<$tcx, T extends Types> = BaseTypeCodegenMethods<T> & MiscCodegenMethods<$tcx, T> & HasTyCtxt<$tcx> & HasTypingEnv<$tcx>");
+      expect(ts).toContain("idx: mut<usize>");
+      expect(ts).toContain('dst: PlaceRef<$tcx, Self["Value"]>');
+      expect(ts).toContain("DerivedTypeCodegenMethods<$tcx, Self> & LayoutTypeCodegenMethods<$tcx, Self> & TypeMembershipCodegenMethods<$tcx, Self>");
+      await Bun.write(m.target(misc),parent);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts],[misc,parent]]));
+      const {ArgAbiBuilderMethods}=await import(target);
+      class Builder extends ArgAbiBuilderMethods {}
+      const builder=new Builder();
+      const value={bits:0x7f800001};
+      expect(builder.x87_lossless_float_to_fp_stack(value,true)).toBe(value);
+      expect(builder.x87_lossless_fp_stack_to_float(value,{},false)).toBe(value);
+      expect(Object.is(builder.x87_lossless_fp_stack_to_float(-0,{},true),-0)).toBe(true);
+      expect(()=>render(source.replace("Self: BaseTypeCodegenMethods + ","Self: "))).toThrow("缺少父 trait");
+      expect(()=>render(source.replace("Self: BaseTypeCodegenMethods","Self: HasTypingEnv<'tcx>"))).toThrow("重複的父 trait");
+      expect(()=>render(source.replace("for T where","for U where"))).toThrow();
+      expect(()=>render(source.replace("+ TypeMembershipCodegenMethods<'tcx>;","+ Unknown<'tcx>;"))).toThrow("別名成員");
+      expect(()=>render(source.replace("let _ = float_type;","let _ = missing;"))).toThrow("忽略的參數");
+      expect(()=>render(source.replace("        value\n    }","        no_undef\n    }"))).toThrow("回傳型別");
+    }
+  });
+},30000);

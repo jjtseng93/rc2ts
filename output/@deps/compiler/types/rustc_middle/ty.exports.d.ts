@@ -8,3 +8,4 @@ export type { Intrinsic } from "type:rustc_middle::ty::intrinsic::Intrinsic";
 export type { Term } from "type:rustc_middle::ty::Term";
 export type { TraitRef } from "type:rustc_middle::ty::predicate::TraitRef";
 export type { Ty } from "type:rustc_middle::ty::Ty";
+export type { TypingEnv } from "type:rustc_middle::ty::TypingEnv";

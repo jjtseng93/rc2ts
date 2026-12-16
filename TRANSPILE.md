@@ -1506,3 +1506,13 @@ ARM64 和 QEMU x64 的測試後端均通過嚴格型別檢查，五個整數及�
 兩種架構的嚴格檢查通過。ARM64、QEMU x64 和 ARM64 Native AOT 的測試後端對 Bool、Int、Float、Pointer 分別回傳 8、16、64、3，另由 Scalar 測試物件提供 Int 變體。AOT proven 27、unknown 0、guarded 0、causes 0。回歸測試另驗證有號與無號整數、指標欄位物件身分、錯誤的綁定位置及不相符的存取方法。
 
 整份 type_.rs 下一個障礙是同時宣告生命週期和型別參數的 impl<'tcx, T>，它會替滿足父 trait 約束的型別套用預設方法。
+
+### SSA 型別後端整檔翻譯與泛型 impl 約束
+
+完整翻譯 [type_.rs](compiler/rustc_codegen_ssa/src/traits/type_.rs) 至 [type_.ts](output/rustc_codegen_ssa/src/traits/type_.ts)，相似度 60.96%。這份檔案依賴已翻譯的 misc.rs。加入完整依賴後，ARM64 和 x64 各有 25 份完整翻譯，另有 2,252 份尚未完成。
+
+這個空白 `impl<'tcx, T>` 只套用父 trait 的約束。翻譯器核對被實作的 trait、接收型別、生命週期和 where 列出的每一個父 trait，要求完整且沒有重複項目。產生的 DerivedTypeCodegenMethodsBounds 同時約束抽象類別及 TypeCodegenMethods 別名。後者以交集型別合併三組方法。測試後端繼承 DerivedTypeCodegenMethods 取得預設實作。嚴格檢查接受具備完整約束的後端，移除 typing_env 時回報 TS2344。尚未自動將預設方法加入任意已存在的類別。
+
+ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usize 借用表示成相容層的 mut<usize>。兩個 x87 預設方法保留輸入的物件身分與負零。store_fn_arg 和 store_arg 仍是抽象方法。測試後端提供 Ty 查詢與 Scalar 存取方法，尚未串接 LLVM。
+
+用兩份乾淨重建的輸出測試，ARM64、QEMU x64 及 ARM64 Native AOT 執行結果一致，包含 x87 預設方法、列舉分支、I128 錯誤路徑與向量欄位投影。Native AOT proven 27、unknown 0、guarded 0、causes 0。
