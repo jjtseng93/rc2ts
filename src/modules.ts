@@ -1474,6 +1474,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return types;
   }
 
+  function compilerTypes(owner:Scope,types:Map<string,string[]>) {
+    return opaqueDeclarations(rustPath(owner),types,id=>publicFields(owner.names.get(id)!),undefined,
+      id=>owner.names.get(id)?.lifetimes ?? 0);
+  }
+
   function publicScope(scope: Scope) {
     for (let current=scope; current.parent; current=current.parent) {
       if (moduleRef(current).vis!=="pub") return false;
@@ -1640,7 +1645,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!params) return;
       const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
       const source=typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
-        opaqueDeclarations(rustPath(provider),types,id=>publicFields(provider.names.get(id)!)));
+        compilerTypes(provider,types));
       const spec="types/"+rustPath(via).replaceAll("::","/");
       externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
       return {spec,arity:params.length,minimum:params.length,lifetimes:def.lifetimes ?? 0};
@@ -2129,7 +2134,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           });
           const origin=rustPath(provider);
           const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
-          const base=typePaths.request(resolve(file),origin,output,()=>opaqueDeclarations(origin,types,id=>publicFields(provider.names.get(id)!)));
+          const base=typePaths.request(resolve(file),origin,output,()=>compilerTypes(provider,types));
           const key=origin+"::{"+fields.join(",")+"}";
           const digest=Bun.CryptoHasher.hash("sha256",key,"hex").slice(0,20);
           const projection=target(provider.file).replace(/\.ts$/,"."+digest+".types.d.ts");
@@ -2249,7 +2254,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const alias=directives.traitTypes?.has(u.local) && !grouped && !item.route && !def.expansion &&
               item.name===def.name && item.vis==="pub" ? name :
             compactTypes && !item.route ? rustPath(via)+"::{"+members.join(", ")+"}" : undefined;
-          const spec=typePaths.request(resolve(file),name,output,()=>opaqueDeclarations(origin,types,id=>publicFields(def.owner.names.get(id)!)),alias);
+          const spec=typePaths.request(resolve(file),name,output,()=>compilerTypes(def.owner,types),alias);
           const group=erasedGroups.get(spec) ?? [];
           group.push(def.name+(def.name===local ? "" : " as "+local));
           erasedGroups.set(spec,group);
@@ -2785,6 +2790,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     resolveItems.recordVariant=(name,variant,nested)=>{
       const item=lookup(scopeAt(nested),name,new Set());
       return !!item && !item.variant && item.def.layout==="tuple" && !!item.def.recordVariants?.has(variant);
+    };
+    resolveItems.regionType=(name,nested)=>{
+      const scope=scopeAt(nested);
+      const use=scope.uses.find(u=>!u.glob && u.local===name);
+      const item=use ? imported(scope,use) : lookup(scope,name,new Set());
+      if (!item || item.def.owner.crate.sourceRoot!==root || !item.def.lifetimes) return false;
+      return item.def.kind==="trait" || (["type","struct","enum"].includes(item.def.kind) &&
+        (item.def.expansion!==undefined || load(item.via.file)===undefined));
     };
     resolveItems.enumLayout=(name,nested,signature)=>{
       const scope=scopeAt(nested);

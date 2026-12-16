@@ -2,10 +2,10 @@
 import type { CoverageKind } from "rustc_middle::mir::coverage::CoverageKind";
 import type { Instance } from "rustc_middle::ty::Instance";
 
-export interface CoverageInfoBuilderMethods {
+export interface CoverageInfoBuilderMethods<$tcx = unknown> {
     /// Handle the MIR coverage info in a backend-specific way.
     ///
     /// This can potentially be a no-op in backends that don't support
     /// coverage instrumentation.
-    add_coverage(this: this, instance: Instance, kind: CoverageKind): void;
+    add_coverage(this: this, instance: Instance<$tcx>, kind: CoverageKind): void;
 }

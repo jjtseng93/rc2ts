@@ -170,16 +170,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   function typeArguments(name:string,expected?:number) {
     const args:string[]=[];
-    let lifetimes=0;
+    const regions:string[]=[];
     const opened=take("<");
     if (opened) while (take("'")) {
-      ident();
-      lifetimes++;
+      const region=ident();
+      regions.push(region);
       if (!take(",")) {
         if (peek()!==">") throw new SyntaxError("無法確認生命週期參數 "+name);
         break;
       }
     }
+    const lifetimes=regions.length;
     if ((expected!==undefined && lifetimes!==expected) || peek()==="'" && opened)
       throw new SyntaxError("無法確認套件生命週期參數 "+name);
     if (opened) {
@@ -189,9 +190,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       } while (take(",") && peek()!==">");
       expect(">");
     }
-    return {args,lifetimes};
+    return {args,lifetimes,regions};
   }
   let inSignature=false;
+  const regionsInScope=new Set<string>();
+  function regionParameters(defaults=false) {
+    regionsInScope.clear();
+    if (!take("<")) return "";
+    do {
+      expect("'");
+      const id=ident();
+      if (regionsInScope.has(id) || id==="static" || id==="_") throw new SyntaxError("無效的生命週期 "+id);
+      regionsInScope.add(id);
+    } while (take(",") && peek()!==">");
+    expect(">");
+    return "<"+[...regionsInScope].map(id=>"$"+id+(defaults ? " = unknown" : "")).join(", ")+">";
+  }
   const traitTypes=new Set<string>();
   let sliceDepth=0;
   function type(): string {
@@ -288,7 +302,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (peek()==="<" && !importedType && !aliasBody && !(bindings.has(name) && tokens[pos+1]==="'"))
       throw new SyntaxError("未支援的泛型 "+name);
-    const {args,lifetimes:lifetimeArg}=typeArguments(name);
+    const {args,lifetimes:lifetimeArg,regions}=typeArguments(name);
     if (importedType) {
       if (inSignature) traitTypes.add(name);
       const lifetimes=lifetimeUses.get(name) ?? new Set<number>();
@@ -297,6 +311,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const arities=typeUses.get(name) ?? new Set<number>();
       arities.add(args.length);
       typeUses.set(name,arities);
+    }
+    if (inSignature && importedType && regions.length && !args.length && resolveUse.regionType?.(name,nested)) {
+      for (const id of regions) if (!regionsInScope.has(id)) throw new SyntaxError("未宣告的生命週期 "+id);
+      return name+"<"+regions.map(id=>"$"+id).join(", ")+">";
     }
     if (args.length) return name+"<"+args.join(", ")+">";
     if (!layouts.has(name) && resolveUse.enumLayout && uses.some(u=>u.glob || u.local===name)) {
@@ -1664,12 +1682,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // TS this parameters are erased and do not change method call arity.
   function methodTrait():string {
     const name=ident();
-    if (take("<")) {
-      do { expect("'"); ident(); } while (take(",") && peek()!==">");
-      expect(">");
-    }
+    const generics=regionParameters(true);
     expect("{");
-    const lines=["export interface "+name+" {"];
+    const lines=["export interface "+name+generics+" {"];
     const methods=new Set<string>();
     while (true) {
       lines.push(...comments("    "));

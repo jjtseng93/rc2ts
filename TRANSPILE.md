@@ -1243,3 +1243,9 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 以 interface 表達只有方法簽名的 trait，將借用接收者轉成 `this: this`。兩個 trait 可透過公開的 traits 模組轉送。Bun 會移除型別匯入和 this 參數。尚未涵蓋預設方法、關聯型別和實際後端實作。生命週期參數會檢查數量，未檢查借用規則。
 
 測試後端使用兩個介面，驗證三次方法呼叫的參數順序及中文與 emoji。交換 Instance 與 CoverageKind 時嚴格檢查回報 TS2741。ARM64、QEMU x64 和 ARM64 Native AOT 輸出一致。AOT 的 proven 3、unknown 0、guarded 0、causes 0 衡量的是測試呼叫。整樹預設 10 份，提供 synstructure 時 13 份，完整依賴設定下兩架構均為 14 / 2,277。
+
+### 跨模組保留 trait 簽名中的生命週期名稱
+
+只有生命週期參數的 compiler 型別，在方法簽名中可保留為 TS 泛型。例如 `Instance<'tcx>` 會變成 `Instance<$tcx>`。產生的型別宣告會把標記放入原有的唯一符號欄位。沒有指定標記的既有呼叫端預設使用 unknown。這不檢查借用、存活區間或生命週期間的約束。帶一般型別參數的宣告仍沿用原本的處理方式。
+
+coverageinfo.rs 和 declare.rs 相似度提高至 64.43% 和 66.46%。未宣告的生命週期名稱會在翻譯時被拒絕。嚴格檢查能拒絕將 Instance<"B"> 傳給要求 Instance<"A"> 的方法。相同標記的測試後端在 ARM64、QEMU x64、ARM64 Native AOT 結果一致，proven 3、unknown 0、guarded 0、causes 0。

@@ -92,15 +92,19 @@ export function typeParameters(tokens:string[],start:number,defaults?:Map<string
 // Render the module deterministically, independent of consumer traversal order.
 export function opaqueDeclarations(module:string,items:ReadonlyMap<string,string[]>,
                                    fields:(name:string)=>ReadonlyMap<string,string>=()=>new Map(),
-                                   defaults?:ReadonlyMap<string,string>) {
+                                   defaults?:ReadonlyMap<string,string>,
+                                   lifetimes?:(name:string)=>number) {
   const lines=[
     "// Opaque Rust types. Representations and trait bounds are not translated.",
     "declare const $rustType: unique symbol;",
   ];
   for (const [name,parameters] of [...items].sort(([a],[b])=>a.localeCompare(b))) {
     const args=parameters.map(id=>defaults?.has(id) ? id+" = "+defaults.get(id) : id);
+    // Region parameters are optional for callers outside translated trait signatures.
+    const regions=Array.from({length:parameters.length ? 0 : lifetimes?.(name) ?? 0},(_,i)=>"$L"+i);
+    args.push(...regions.map(id=>id+" = unknown"));
     const generics=args.length ? "<"+args.join(", ")+">" : "";
-    const identity=[JSON.stringify(module+"::"+name),...parameters].join(", ");
+    const identity=[JSON.stringify(module+"::"+name),...parameters,...regions].join(", ");
     const members=[...fields(name)].map(([id,ty])=>" readonly "+id+": "+ty+";").join("");
     lines.push("export type "+name+generics+" = { readonly [$rustType]: readonly ["+identity+"]"+(members ? ";"+members : "")+" };");
   }

@@ -4163,6 +4163,9 @@ test("SSA method traits share erased imports and resolve through public reexport
         expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
         expect(ts).toContain("export interface "+trait);
         expect(ts).toContain("(this: this, ");
+        expect(ts).toContain(trait+"<$tcx = unknown>");
+        expect(ts).toContain("instance: Instance<$tcx>");
+        expect(()=>run(src.replace("Instance<'tcx>","Instance<'missing>"))).toThrow("未宣告的生命週期");
         expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
         expect(()=>run(src.replace("Instance<'tcx>","Instance"))).toThrow();
         expect(()=>run(src.replace(");",") {}"))).toThrow();

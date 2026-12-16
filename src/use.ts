@@ -38,6 +38,7 @@ export type ResolveUse = {
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
   tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;
+  regionType?: (name:string,nested:string[])=>boolean;
   enumLayout?: (name:string,nested:string[],signature?:boolean)=>EnumLayout|undefined;
   unitVariants?: (name:string,nested:string[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;

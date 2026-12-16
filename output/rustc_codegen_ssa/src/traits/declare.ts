@@ -4,7 +4,7 @@ import type { DefId } from "type:rustc_hir::def_id::DefId";
 import type { Visibility } from "rustc_middle::mono::Visibility";
 import type { Instance } from "rustc_middle::ty::Instance";
 
-export interface PreDefineCodegenMethods {
+export interface PreDefineCodegenMethods<$tcx = unknown> {
     predefine_static(this: this, def_id: DefId, linkage: Linkage, visibility: Visibility, symbol_name: string): void;
-    predefine_fn(this: this, instance: Instance, linkage: Linkage, visibility: Visibility, symbol_name: string): void;
+    predefine_fn(this: this, instance: Instance<$tcx>, linkage: Linkage, visibility: Visibility, symbol_name: string): void;
 }
