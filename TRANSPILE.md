@@ -1297,3 +1297,11 @@ rustc_codegen_ssa/src/traits/intrinsic.rs 同時使用 ty::Instance 與 ty::layo
 rustc_codegen_ssa/src/traits/misc.rs 透過 `use rustc_middle::ty::{self, Instance, Intrinsic, Ty}` 取得命名空間和三個型別。各型別分開匯入時相似度為 57.14%。現在使用共同的公開模組轉送已驗證的型別，並讓 ty::ExistentialTraitRef 使用相同的命名空間。PointerAuthSchema 和 Session 也共用 rustc_session 的型別模組。整檔達 62.06%。std::cell::RefCell 與 rustc_hash::FxHashMap 需要提供 library 和鎖定的套件原始碼，只產生型別宣告。
 
 有關聯型別的 trait 若提供空白的預設方法，會保留可覆寫的方法本體。測試後端呼叫全部十一個方法，兩個預設方法均回傳 undefined，子類別也能覆寫。ARM64、QEMU x64 和 ARM64 Native AOT 結果一致。AOT proven 0、unknown 0、guarded 0、causes 0。此測試不衡量真實後端的虛函式表和雜湊操作。預設整樹 17 份，提供 synstructure 時 20 份，完整依賴設定下兩架構皆為 22 / 2,277。
+
+### SSA 除錯資訊的泛型回呼與匯入
+
+已整份翻譯 rustc_codegen_ssa/src/traits/debuginfo.rs，相似度 68.63%。從標準庫驗證 std::ops::Range 的轉送路徑，合併 rustc_span 的 BytePos、SourceFile、Span 與 Symbol。保留參數間的註解，將借用的 Option<Range<Size>> 表達為可為 null 的型別，FnAbi 依序接收生命週期與 Ty。
+
+with_move_annotation 的預設實作接受一個泛型回呼，將 `f(self)` 轉成 `return f(this)`。目前接受單一無約束的方法型別參數，以及直接回傳 `FnOnce(&mut Self) -> R` 呼叫結果的形式。測試確認回呼只執行一次，保留接收者與回傳物件身分，例外也能傳出。指定 R 為 number 卻回傳字串時，嚴格檢查回報 TS2345。尚未實作 LLVM 除錯中繼資料生成。
+
+ARM64、QEMU x64、ARM64 Native AOT 均輸出 true、42n 變數🦀、回傳📦。AOT proven 1、unknown 0、guarded 0、causes 0。完整依賴設定下兩架構皆為 23 / 2,277，預設與只提供 synstructure 時分別維持 17 和 20 份。

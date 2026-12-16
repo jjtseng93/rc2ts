@@ -242,6 +242,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return "readonly ["+fields.join(", ")+"]";
     }
     if (take("impl")) {
+      if (associated && !bindings.has("FnOnce") && take("FnOnce")) {
+        sequence("(","&","mut","Self",")","->");
+        return "(self: Self) => "+type();
+      }
       if (take("FnMut")) {
         expect("(");
         const arg = type();
@@ -263,6 +267,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         expect("]");
         return element.startsWith("readonly ") ? "readonly ("+element+")[]" : "readonly "+element+"[]";
       }
+      if (inSignature && peek()==="Option" && !bindings.has("Option")) return type();
       if (peek()!=="str" && peek()!=="mut" && (peek()==="::" || tokens[pos+1]==="::" || importedTypeName(peek()))) {
         return type();
       }
@@ -1130,7 +1135,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return lines.join("\n");
   }
 
-  function parameters(receiver = false): string[] {
+  function parameters(receiver = false,docs?:Map<number,string[]>): string[] {
     iterators.clear();
     paramsByName.clear();
     locals.clear();
@@ -1146,6 +1151,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
     }
     while (!take(")")) {
+      if (docs && peek()?.startsWith("//")) {
+        docs.set(params.length,comments("        "));
+        if (take(")")) break;
+      }
       take("mut");
       const param = ident();
       expect(":");
@@ -1732,15 +1741,38 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect("fn");
       const method=ident();
       if (methods.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
+      let generic="";
+      if (associated && take("<")) {
+        generic=ident();
+        if (bindings.has(generic) || typeParams.has(generic) || generic==="Self") throw new SyntaxError("方法型別名稱衝突 "+generic);
+        typeParams.add(generic);
+        expect(">");
+      }
+      const docs=new Map<number,string[]>();
       inSignature=true;
-      const params=parameters(true);
+      const params=parameters(true,docs);
       const result=take("->") ? type() : "void";
       inSignature=false;
+      if (generic) typeParams.delete(generic);
       methods.set(method,params);
+      const signature=(self:string)=>{
+        const args=[self,...params];
+        const head=method+(generic ? "<"+generic+">" : "");
+        if (!docs.size) return head+"("+args.join(", ")+"): "+result;
+        const lines=args.flatMap((arg,i)=>[...(docs.get(i-1) ?? []),"        "+arg+","]);
+        lines.push(...(docs.get(params.length) ?? []));
+        return head+"(\n"+lines.join("\n")+"\n    ): "+result;
+      };
       if (associated && take("{")) {
         hasDefault=true;
         if (result==="void" && take("}")) {
-          lines.push("    "+method+"("+["this: Self",...params].join(", ")+"): void {}");
+          lines.push("    "+signature("this: Self")+" {}");
+          continue;
+        }
+        if (params.includes(peek()+": (self: Self) => "+result)) {
+          const callback=ident();
+          sequence("(","self",")","}");
+          lines.push("    "+signature("this: Self")+" {","        return "+callback+"(this);","    }");
           continue;
         }
         // A default method can forward its parameters to another trait method.
@@ -1758,12 +1790,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         expect("}");
         delegates.push({callee,args});
         const self="this: Self & "+name+"<"+selfArgs.join(", ")+">";
-        lines.push("    "+method+"("+[self,...params].join(", ")+"): "+result+" {",
+        lines.push("    "+signature(self)+" {",
           "        return this."+callee+"("+args.join(", ")+");","    }");
       } else {
         expect(";");
         required.push(lines.length);
-        lines.push("    "+method+"("+[associated ? "this: Self" : "this: this",...params].join(", ")+"): "+result+";");
+        lines.push("    "+signature(associated ? "this: Self" : "this: this")+";");
       }
     }
     if (hasDefault) {

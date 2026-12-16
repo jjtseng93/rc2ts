@@ -4469,3 +4469,42 @@ test("SSA miscellaneous methods share grouped types with self and inherit empty 
     }
   });
 },30000);
+
+test("SSA debug hooks forward FnOnce and preserve imported ranges and parameter comments",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/debuginfo.rs");
+  const src=readFileSync(file,"utf8");
+  await fixture({
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"\n[dependencies]\ncore={path="../core"}',
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/core/src/lib.rs":"pub mod ops { mod range { pub struct Range<T> { pub start:T, pub end:T } } pub use range::Range; }",
+    "../sys/std/src/lib.rs":"pub use core::ops;",
+  },async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys")),target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import type { Range } from "sysroot-core/ops"');
+      expect(ts).toContain('fn_abi: FnAbi<$tcx, Ty<$tcx>>');
+      expect(ts).toContain('fragment: Option<Range<Size>>');
+      expect(ts.match(/each offset implies a deref/g)).toHaveLength(2);
+      expect(ts).toContain('with_move_annotation<R>(this: Self, _instance: Instance<$tcx>, f: (self: Self) => R): R');
+      expect(()=>run(src.replace("f(self)","f(self); f(self)"))).toThrow();
+      expect(()=>run(src.replace("f(self)","f(_instance)"))).toThrow();
+      expect(()=>run(src.replace("FnOnce(&mut Self) -> R","FnOnce(&mut Self) -> bool"))).toThrow();
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["rustc_codegen_ssa::traits::DebugInfoBuilderMethods"]).toBeDefined();
+      expect(readFileSync(join(dest,paths["types/rustc_span"][0]),"utf8")).toContain("export type { BytePos }");
+      const {DebugInfoBuilderMethods}=await import(target);
+      class Backend extends DebugInfoBuilderMethods {}
+      const b=new Backend(),value={name:"變數📦"};
+      let count=0;
+      expect(b.with_move_annotation({},(self:unknown)=>{count++;expect(self).toBe(b);return value;})).toBe(value);
+      expect(count).toBe(1);
+      expect(()=>b.with_move_annotation({},()=>{throw new Error("callback");})).toThrow("callback");
+    }
+  });
+},30000);

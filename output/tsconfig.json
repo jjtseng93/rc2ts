@@ -56,6 +56,9 @@
       "enum:rustc_type_ir::Variance": [
         "./rustc_type_ir/src/lib.Variance.enum.ts"
       ],
+      "rustc_abi::Size": [
+        "./rustc_abi/src/lib.types.d.ts"
+      ],
       "rustc_ast::entry": [
         "./rustc_ast/src/entry.ts"
       ],
@@ -98,6 +101,9 @@
       "rustc_codegen_llvm/llvm/ffi/debuginfo": [
         "./rustc_codegen_llvm/src/llvm/ffi.debuginfo.enums.ts"
       ],
+      "rustc_codegen_ssa::mir::debuginfo::VariableKind": [
+        "./rustc_codegen_ssa/src/mir/debuginfo.types.d.ts"
+      ],
       "rustc_codegen_ssa::mir::IntrinsicResult": [
         "./rustc_codegen_ssa/src/mir/mod.types.d.ts"
       ],
@@ -118,6 +124,12 @@
       ],
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/coverageinfo.ts"
+      ],
+      "rustc_codegen_ssa::traits::DebugInfoBuilderMethods": [
+        "./rustc_codegen_ssa/src/traits/debuginfo.ts"
+      ],
+      "rustc_codegen_ssa::traits::DebugInfoCodegenMethods": [
+        "./rustc_codegen_ssa/src/traits/debuginfo.ts"
       ],
       "rustc_codegen_ssa::traits::IntrinsicCallBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/intrinsic.ts"
@@ -215,6 +227,9 @@
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
       ],
+      "rustc_target::callconv::FnAbi": [
+        "./rustc_target/src/callconv/mod.types.d.ts"
+      ],
       "rustc_target::spec::ef_avr_arch": [
         "./rustc_target/src/spec/base/avr.ts"
       ],
@@ -247,6 +262,9 @@
       ],
       "sysroot-core/cell": [
         "./@deps/sysroot-core/sysroot-core/cell.exports.d.ts"
+      ],
+      "sysroot-core/ops": [
+        "./@deps/sysroot-core/sysroot-core/ops.exports.d.ts"
       ],
       "type:rustc_abi::Scalar": [
         "./rustc_abi/src/lib.types.d.ts"
@@ -311,8 +329,20 @@
       "type:rustc_session::session::Session": [
         "./rustc_session/src/session.types.d.ts"
       ],
+      "type:rustc_span::BytePos": [
+        "./rustc_span/src/lib.types.d.ts"
+      ],
       "type:rustc_span::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
+      ],
+      "type:rustc_span::SourceFile": [
+        "./rustc_span/src/lib.types.d.ts"
+      ],
+      "type:rustc_span::span_encoding::Span": [
+        "./rustc_span/src/span_encoding.types.d.ts"
+      ],
+      "type:rustc_span::symbol::Symbol": [
+        "./rustc_span/src/symbol.types.d.ts"
       ],
       "type:rustc_structures::CrateType": [
         "./rustc_structures/src/crate_type.types.d.ts"
@@ -322,6 +352,9 @@
       ],
       "type:sysroot-core::cell::RefCell": [
         "./@deps/sysroot-core/cell/RefCell.types.d.ts"
+      ],
+      "type:sysroot-core::ops::range::Range": [
+        "./@deps/sysroot-core/ops/range/Range.types.d.ts"
       ],
       "types/rustc_abi": [
         "./@deps/compiler/types/rustc_abi.exports.d.ts"
@@ -335,6 +368,9 @@
       "types/rustc_session": [
         "./@deps/compiler/types/rustc_session.exports.d.ts"
       ],
+      "types/rustc_span": [
+        "./@deps/compiler/types/rustc_span.exports.d.ts"
+      ],
       "types/rustc_span/def_id": [
         "./@deps/compiler/types/rustc_span/def_id.exports.d.ts"
       ]
@@ -345,6 +381,8 @@
       "rustc_codegen_ssa::traits::AbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::ConstCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::DebugInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::DebugInfoCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::IntrinsicCallBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::MiscCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
@@ -391,6 +429,20 @@
       "./rustc_codegen_ssa/src/traits/coverageinfo.ts": [
         "rustc_middle::mir::coverage::CoverageKind",
         "rustc_middle::ty::Instance"
+      ],
+      "./rustc_codegen_ssa/src/traits/debuginfo.ts": [
+        "rustc_abi::Size",
+        "rustc_codegen_ssa::mir::debuginfo::VariableKind",
+        "rustc_target::callconv::FnAbi",
+        "type:rustc_codegen_ssa::traits::backend::BackendTypes",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::instance::Instance",
+        "type:rustc_middle::ty::predicate::ExistentialTraitRef",
+        "type:rustc_span::BytePos",
+        "type:rustc_span::SourceFile",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol",
+        "type:sysroot-core::ops::range::Range"
       ],
       "./rustc_codegen_ssa/src/traits/declare.ts": [
         "rustc_attr_ir::Linkage",
@@ -464,6 +516,64 @@
           "source": "type:rustc_abi::Size",
           "name": "Size",
           "local": "Size"
+        }
+      ],
+      "./rustc_codegen_ssa/src/traits/debuginfo.ts": [
+        {
+          "module": "sysroot-core/ops",
+          "pkg": "sysroot-core",
+          "source": "type:sysroot-core::ops::range::Range",
+          "name": "Range",
+          "local": "Range"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::predicate::ExistentialTraitRef",
+          "name": "ExistentialTraitRef",
+          "local": "ExistentialTraitRef"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::instance::Instance",
+          "name": "Instance",
+          "local": "Instance"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::BytePos",
+          "name": "BytePos",
+          "local": "BytePos"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::SourceFile",
+          "name": "SourceFile",
+          "local": "SourceFile"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
         }
       ],
       "./rustc_codegen_ssa/src/traits/intrinsic.ts": [
@@ -644,6 +754,7 @@
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_borrowck/src/def_use.ts",
       "./rustc_codegen_ssa/src/traits/consts.ts",
+      "./rustc_codegen_ssa/src/traits/debuginfo.ts",
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_target/src/spec/base/avr.ts"
     ]
