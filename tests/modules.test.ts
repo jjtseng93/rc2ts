@@ -5141,3 +5141,99 @@ test("grouped self keeps the sibling index reexport without requiring an unused 
     }
   });
 });
+
+test("grouped graph imports carry a crate-local type namespace and a runtime index",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_mir_transform/src/coverage/tests.rs");
+  const original=readFileSync(file,"utf8");
+  const source=original.match(/^use rustc_middle::mir::\*;/m)![0]+"\n"+
+    original.slice(original.indexOf("use super::graph"),original.indexOf("struct MockBlocks"))+
+    "\npub fn borrow_graph(v: &graph::CoverageGraph) -> &graph::CoverageGraph { v }";
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const index=moduleIndex("compiler",dest,hostCfg(arch),undefined,undefined,undefined,undefined,
+        undefined,undefined,sourceOptions(["--compiler-targets"]).targets);
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import { type graph, type u32, BasicCoverageBlock } from "./graph.crate.enums"');
+      expect(ts).toContain("v: graph.CoverageGraph");
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      const value={};
+      expect(api.borrow_graph(value)).toBe(value);
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const key="rustc_mir_transform/coverage/graph";
+      expect(paths["types/"+key]).toBeUndefined();
+      const types=readFileSync(join(dest,paths["crate-types/"+key][0]),"utf8");
+      expect(types).toContain("export type { CoverageGraph }");
+      expect(types).not.toContain("BasicCoverageBlockData");
+      expect(()=>render(source.replace("v: &graph::CoverageGraph","v: &graph::CoverageGraph<u32>"))).toThrow("型別參數");
+      expect(()=>render(source.replace("{ v }","{ graph::CoverageGraph::from_mir(v) }"))).toThrow();
+    }
+  });
+});
+
+test("crate types share identity across named and qualified imports but stay out of public routes",async()=>{
+  const local=`use crate::items;
+use crate::items::Hidden as Local;
+pub fn identity(v: items::Hidden) -> Local { v }`;
+  const external="use renamed::items; pub fn identity(v: items::Public) -> items::Public { v }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items; mod consumer;",
+    "library/src/items.rs":"pub(crate) struct Hidden; pub struct Public; struct Private;",
+    "library/src/consumer.rs":local,
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":external,
+  },async(src,out)=>{
+    const own=join(src,"library/src/consumer.rs"),other=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out);
+    const render=(file:string,rs:string)=>translate(rs,index.target(file),index.resolver(file,index.target(file),()=>undefined,true));
+    const first=render(own,local),second=render(other,external);
+    expect(first).toContain('import type { Hidden as Local } from "crate-types/library/items"');
+    expect(first).toContain('import type * as items from "crate-types/library/items"');
+    await index.writePaths(new Map([[own,first],[other,second]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const read=(spec:string)=>readFileSync(join(out,paths[spec][0]),"utf8");
+    expect(read("types/library/items")).not.toContain("Hidden");
+    expect(read("type:library::items::Public")).not.toContain("Hidden");
+    expect(read("type:library::items::Hidden")).not.toContain("Private");
+    expect(()=>render(other,external.replaceAll("Public","Hidden"))).toThrow("不可見");
+    expect(()=>render(own,local.replaceAll("Hidden","Private"))).toThrow("不可見");
+    expect(()=>render(own,local.replace("use crate::items::Hidden","pub use crate::items::Hidden"))).toThrow();
+  });
+});
+
+test("mixed same-crate enum and type imports use a separate namespace from public consumers",async()=>{
+  const ownSource="use crate::items; pub fn get(v: items::Hidden) -> items::Kind { items::Kind::First }";
+  const appSource="use renamed::items; pub fn get(v: items::Public) -> items::Kind { items::Kind::First }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items; mod consumer;",
+    "library/src/items.rs":"pub enum Kind { First, Second } pub(crate) struct Hidden; pub struct Public;",
+    "library/src/consumer.rs":ownSource,
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":appSource,
+  },async(src,out)=>{
+    const own=join(src,"library/src/consumer.rs"),app=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out);
+    const outputs=new Map<string,string>();
+    for (const [file,rs] of [[own,ownSource],[app,appSource]]) {
+      const target=index.target(file);
+      const ts=translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      outputs.set(file,ts);
+      await Bun.write(target,ts);
+    }
+    await index.writePaths(outputs);
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const read=(spec:string)=>readFileSync(join(out,paths[spec][0]),"utf8");
+    expect(read("crate/library/items")).toContain('export type * from "crate-types/library/items"');
+    expect(read("library/items")).toContain('export type * from "types/library/items"');
+    expect(read("library/items")).not.toContain("crate-types");
+    expect(read("types/library/items")).not.toContain("Hidden");
+    for (const file of [own,app]) expect((await import(index.target(file))).get({})).toBe(0);
+  });
+});

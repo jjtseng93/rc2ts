@@ -1458,3 +1458,13 @@ rustc_mir_build/src/builder/custom/parse.rs 同時使用 mir::*、thir::*，透�
 擷取上游的 mir::*、graph 群組匯入、bcb 和 TEMP_BLOCK，透過 ./graph.enums 轉送 BasicCoverageBlock 及相容層的 type u32，保留 Rust 的匯入順序與型別拼法。片段相似度 61.99%。加入兩個測試函式後為 64.57%，ARM64、QEMU x64 及 ARM64 Native AOT 都得到 37 和 4294967040，TEMP_BLOCK 仍為私有。Native AOT 的 proven 為 3、unknown 為 1、guarded 與 causes 皆為 0。
 
 完整檔案後段仍使用 graph::CoverageGraph 和 from_mir，目前不能只靠索引成員處理這些引用。雙架構整樹翻譯各 24 / 2,277 份。
+
+### 同 crate 的型別匯入與群組 self
+
+rustc_mir_transform 的 coverage/graph.rs 將 CoverageGraph 宣告為 pub(crate)。同一 crate 的私有 use 現在可以直接匯入這類型別，也能在簽名使用 graph::CoverageGraph。具名匯入和模組路徑共用同一份不透明型別宣告。跨 crate 的引用、私有項目和超出可見範圍的重新匯出仍會被拒絕。
+
+群組 self 只用於型別時，能和同組的索引型別放在同一行。crate 內部的型別路徑使用 crate-types/，混合列舉或索引時另產生 .crate.enums.ts，避免把內部型別混入其他 crate 共用的公開模組。以相同來源增量切換有無 graph 型別引用，tsconfig.json 會移除失效的路徑並在再次引用時恢復。
+
+沿用上節的原始片段，加入測試函式 borrow_graph，參數和回傳型別都是 &graph::CoverageGraph。分開匯入時為 47.94%，共用公開模組時為 64.84%，分開內外部模組後採用的版本為 63.61%。ARM64、QEMU x64 和 ARM64 Native AOT 都保留輸入物件身分。AOT proven 2、unknown 0、guarded 0、causes 0。再加入 bcb 與 TEMP_BLOCK 的測試函式後為 65.17%，三種執行方式均回傳 true、37、4294967040。此時 AOT proven 3、unknown 1、guarded 0、causes 0。
+
+此階段支援型別傳遞。測試傳入不透明物件，尚未實作 CoverageGraph 的欄位或 from_mir 建構流程。雙架構完整建置仍各 24 / 2,277 份。

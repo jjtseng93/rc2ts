@@ -1501,10 +1501,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return result;
   }
 
-  function declaredTypes(owner:Scope) {
+  function declaredTypes(owner:Scope,visibility:"pub"|"crate"="pub") {
     const types=new Map<string,string[]>();
     for (const def of owner.names.values()) {
-      if (def.owner!==owner || def.vis!=="pub" || def.inferred || def.generated || def.foreign || def.external ||
+      if (def.owner!==owner || def.vis!==visibility || def.inferred || def.generated || def.foreign || def.external ||
           !["struct","enum","type"].includes(def.kind) || !def.parameters) continue;
       if ([def.name,...def.parameters].some(name=>tsName(name)!==name ||
           ["any","unknown","string","number","boolean","bigint","symbol","never","object","undefined"].includes(name))) continue;
@@ -1730,21 +1730,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     // A compiler crate may expose types from several private modules or
     // other crates. Preserve definition identity across all public routes.
-    function compilerType(item:Resolved,nestedRoute:boolean) {
+    function compilerType(item:Resolved,nestedRoute:boolean,internal=false) {
       const {def,via}=item;
       const provider=def.owner;
-      if (item.variant || (item.route && !nestedRoute) || item.vis!=="pub" || via.crate.sourceRoot!==root ||
-          provider.crate.sourceRoot!==root || provider.inline.length || def.vis!=="pub" ||
+      const restricted=internal && def.vis==="crate" && provider===via;
+      if (item.variant || (item.route && !nestedRoute) || (!restricted && (item.vis!=="pub" || def.vis!=="pub")) ||
+          via.crate.sourceRoot!==root || provider.crate.sourceRoot!==root || provider.inline.length ||
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) || load(via.file)!==undefined ||
           load(provider.file)!==undefined || tsName(item.name)!==item.name) return;
-      const types=declaredTypes(provider);
+      const types=declaredTypes(provider,restricted ? "crate" : "pub");
       const generic=defaultedType(def);
       const params=types.get(def.name);
       if (!params && !generic) return;
-      const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
+      const output=target(provider.file).replace(/\.ts$/,restricted ? ".crate.types.d.ts" : ".types.d.ts");
       const source=generic?.spec ?? typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
-        compilerTypes(provider,types));
-      const spec="types/"+rustPath(via).replaceAll("::","/");
+        restricted ? opaqueDeclarations(rustPath(provider),types,undefined,undefined,
+          id=>provider.names.get(id)?.lifetimes ?? 0) : compilerTypes(provider,types));
+      const spec=(internal ? "crate-types/" : "types/")+rustPath(via).replaceAll("::","/");
       externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
       return {spec,compiler:true,arity:generic?.arity ?? params!.length,minimum:generic?.minimum ?? params!.length,lifetimes:def.lifetimes ?? 0};
     }
@@ -1831,14 +1833,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Keep the public binding separate from its definition. A single
       // enum can be reexported under two names in the same use group.
       const groupedEnums=new Map<Resolved,{spec:string;name:string}>();
-      function namespaceFile(via:Scope) {
-        return target(via.file).replace(/\.ts$/,via.inline.map(id=>"."+id).join("")+".enums.ts");
+      function namespaceFile(via:Scope,internal=false) {
+        return target(via.file).replace(/\.ts$/,via.inline.map(id=>"."+id).join("")+(internal ? ".crate.enums.ts" : ".enums.ts"));
       }
-      function requestNamespace(spec:string,view?:{via:Scope;local:string;types?:string;indexName?:string;extra?:ForwardMember[]}) {
+      function requestNamespace(spec:string,view?:{via:Scope;local:string;types?:string;indexName?:string;extra?:ForwardMember[];internal?:boolean}) {
         const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
         if (view) {
-          const path=namespaceFile(view.via);
-          requests.add({spec,key:rustPath(view.via).replaceAll("::","/"),local:view.local,types:view.types,indexName:view.indexName,extra:view.extra,
+          const internal=view.internal || view.types?.startsWith("crate-types/");
+          const path=namespaceFile(view.via,internal);
+          const key=(internal ? "crate/" : "")+rustPath(view.via).replaceAll("::","/");
+          requests.add({spec,key,local:view.local,types:view.types,indexName:view.indexName,extra:view.extra,
             target:"./"+relative(out,path).split(sep).join("/")});
         } else requests.add(spec);
         namespaceRequests.set(resolve(file),requests);
@@ -2239,32 +2243,43 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const allowIndexes=aliases && managed && !block && !nested.length;
       if (allowIndexes) for (const {item:{def},original,u} of resolved)
         if (!u.glob && !u.extern) bindIndex(def,original,u);
-      // A private grouped self can be erased only after resolving the
-      // module and verifying the sibling index through that same module.
+      // An unused or type-only self can share the verified sibling index
+      // projection. A value use still needs the actual module.
       const projectedSelf=new Set<Use>();
       const indexGroups=new Map<Use,Resolved>();
+      const groupedTypes=new Map<Use,ForwardMember>();
       if (allowIndexes && !modules.length) for (const {u,item} of resolved) {
         const via=item.def.module;
-        if (!via || !directives.unusedSelf?.has(u) || u.group===undefined || via===scope ||
+        const types=packageModules.get(u.local);
+        const typed=via && types?.source===via && !directives.valueUses?.has(u.local) &&
+          !wholeModules.has(u.local) && !enumModules.has(u.local) && tsName(u.local)===u.local &&
+          !lookup(via,u.local,new Set())?.vis;
+        if (!via || !u.selfImport || u.vis || (!directives.unusedSelf?.has(u) && !typed) || u.group===undefined || via===scope ||
             via.crate!==scope.crate || via.file===scope.file || load(via.file)!==undefined) continue;
         for (const sibling of resolved) {
           const member=sibling.u;
           if (member.group!==u.group || member.vis || member.glob || member.local==="_" ||
               sibling.original.via!==via || !indexBindings.has(sibling.item.def)) continue;
+          if (typed) groupedTypes.set(member,{name:u.local,from:types.spec,typeOnly:true,namespace:true});
           projectedSelf.add(u);
           indexGroups.set(member,sibling.original);
         }
       }
-      function emitIndex(def:SymbolDef,local:string,key:string,vis:Visibility,via?:Scope,member?:string) {
+      function emitIndex(def:SymbolDef,local:string,key:string,vis:Visibility,via?:Scope,member?:string,namespace?:ForwardMember) {
         const index=indexBindings.get(def);
         if (!index || local==="_") return false;
         const arities=directives.typeUses?.get(local);
         if (arities) validateDeclaration(def,local,arities);
         const table=vis ? forwarded : groups;
-        const spec=JSON.stringify(!via ? index.spec : member ? modulePath(dest,namespaceFile(via)) :
+        const internal=namespace?.from.startsWith("crate-types/");
+        const spec=JSON.stringify(!via ? index.spec : member ? modulePath(dest,namespaceFile(via,internal)) :
           rustPath(via).replaceAll("::","/"));
         const group=table.get(spec) ?? [];
         const extra:ForwardMember[]=[];
+        if (namespace && !group.includes("type "+namespace.name)) {
+          extra.push(namespace);
+          group.push("type "+namespace.name);
+        }
         if (via && member && directives.compat?.size===1) {
           // Keep the primitive spelling in the same import as the index.
           const scalar=[...directives.compat][0].match(/^type (u8|u16|u32|usize)$/)?.[1];
@@ -2275,7 +2290,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
         }
         const name=via ? member ?? local : def.name;
-        if (via) requestNamespace(index.spec,{via,local:name,indexName:def.name,
+        if (via) requestNamespace(index.spec,{via,local:name,indexName:def.name,internal,
           extra:extra.length ? extra : undefined});
         group.push(name+(name===key ? "" : " as "+tsName(key)));
         table.set(spec,group);
@@ -2451,6 +2466,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             return true;
           }
         }
+        if (arities && def.vis==="crate" && def.owner.crate===scope.crate && via===def.owner &&
+            via!==scope && !u.vis && !u.extern && !block && !nested.length && aliases && managed &&
+            !directives.valueUses?.has(u.local) && !directives.payloadTypes?.has(u.local) &&
+            !directives.fieldReads?.has(u.local)) {
+          const ref=compilerType(item,false,true);
+          if (ref) {
+            validateDeclaration(def,u.local,arities);
+            const group=erasedGroups.get(ref.spec) ?? [];
+            group.push(item.name+(item.name===u.local ? "" : " as "+tsName(u.local)));
+            erasedGroups.set(ref.spec,group);
+            return true;
+          }
+        }
         // typeUses already excludes value references in the parsed items.
         // scope.qualified also contains uses in unrelated, untranslated bodies.
         if (arities && !providers.has(def) && !u.vis && !u.extern && !block && !nested.length && !item.variant &&
@@ -2549,10 +2577,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             names.add(alias);
             const owner=members.values().next().value!.owner;
             const types=alias===rootAlias ? typeModule?.spec : undefined;
-            if (types && types!=="types/"+rustPath(via).replaceAll("::","/"))
+            const typePrefix=via.crate===scope.crate ? "crate-types/" : "types/";
+            if (types && types!==typePrefix+rustPath(via).replaceAll("::","/"))
               throw new SyntaxError("型別命名空間衝突 "+alias);
             const direct=!types && [...members].every(([name,def])=>name===def.name && def.owner===owner);
-            const spec=rustPath(direct ? owner : via).replaceAll("::","/");
+            const spec=(types?.startsWith("crate-types/") ? "crate/" : "")+rustPath(direct ? owner : via).replaceAll("::","/");
             for (const [local,def] of members) {
               const view=direct ? undefined : {via,local,types};
               if (!enumProvider(reference(def),{qualified:true,view}))
@@ -2606,7 +2635,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           rebind(scope, u.local, u.vis, item);
           if (projectedSelf.has(u)) continue;
           const grouped=indexGroups.get(u);
-          if (emitIndex(item.def,u.local,key,u.vis,grouped?.via,grouped?.name)) continue;
+          if (emitIndex(item.def,u.local,key,u.vis,grouped?.via,grouped?.name,groupedTypes.get(u))) continue;
           if (directives.bugCalls?.has(u.local)) {
             const def=item.def;
             if (u.vis || block || nested.length || def.kind!=="macro" || def.owner.crate.sourceRoot!==root ||
@@ -2977,18 +3006,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
           item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first)))) {
-        const ref=compilerType(item,typeParents.length>0);
+        // Keep crate-visible names out of the public type namespace. All
+        // members of one local module path must select the same namespace.
+        const internal=!!local && origin.def.module.crate===scope.crate;
+        const prefix=internal ? "crate-types/" : "types/";
+        const ref=compilerType(item,typeParents.length>0,internal && item.via.crate===scope.crate);
         if (ref) {
           if (local) {
             let spec=ref.spec;
             for (const parent of typeParents.reverse()) {
               if (tsName(parent.local)!==parent.local || parent.scope.crate.sourceRoot!==root)
                 throw new SyntaxError("無法轉送型別命名空間 "+parent.local);
-              const module="types/"+rustPath(parent.scope).replaceAll("::","/");
+              const module=prefix+rustPath(parent.scope).replaceAll("::","/");
               externalTypes.request(resolve(file),{module,pkg:"compiler",source:spec,name:parent.local,local:parent.local,namespace:true});
               spec=module;
             }
-            if (spec!=="types/"+rustPath(origin.def.module).replaceAll("::","/")) throw new SyntaxError("型別命名空間衝突 "+first);
+            if (spec!==prefix+rustPath(origin.def.module).replaceAll("::","/")) throw new SyntaxError("型別命名空間衝突 "+first);
             packageModules.set(first,{source:origin.def.module,spec});
             return {name:[moduleName(scope,first),...path.slice(1)].join("."),packageType:{...ref,spec}};
           }
