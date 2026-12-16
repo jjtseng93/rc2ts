@@ -359,7 +359,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       arities.add(args.length);
       typeUses.set(name,arities);
     }
-    if (importedType && inSignature && (regions.length || args.length) && resolveUse.enumLayout?.(name,nested,true)==="payload") {
+    if (importedType && inSignature && (regions.length || args.length) && resolveUse.enumLayout?.(name,nested,true,uses)==="payload") {
       payloadTypes.add(name);
       return withRegions(name+"Value",regions,args,true);
     }
@@ -368,7 +368,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (args.length) return name+"<"+args.join(", ")+">";
     if (!layouts.has(name) && resolveUse.enumLayout && uses.some(u=>u.glob || u.local===name)) {
-      const layout=resolveUse.enumLayout(name,nested,inSignature);
+      const layout=resolveUse.enumLayout(name,nested,inSignature,uses);
       if (layout) layouts.set(name,layout);
     }
     if (layouts.get(name)==="tuple") {
@@ -449,11 +449,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (isChar(peek())) return character();
     if (tokens[pos+1]==="::" && tokens[pos+2]==="default" && tokens[pos+3]==="(" &&
-        uses.some(u=>!u.glob && !u.vis && u.local===peek())) {
+        (uses.some(u=>!u.glob && !u.vis && u.local===peek()) ||
+         (!bindings.has(peek()) && privateGlobs.length && resolveUse.globType?.(peek(),nested,privateGlobs)))) {
       const local=ident();
       if (nested.length || frames.some(frame=>frame.some(u=>u.glob || u.local===local)))
         throw new SyntaxError("預設方法匯入可能被遮蔽 "+local);
       sequence("::","default","(",")");
+      globReferences.add(local);
       (directives.enumDefaults ??= new Set()).add(local);
       return tsName(local)+"$default()";
     }
@@ -1760,7 +1762,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // null only as the local no-match sentinel for a numeric enum.
   function vectorParser(name:string) {
     const builtins=["Vec","String","Result","Ok","Err","format"];
-    if (privateGlobs.length || builtins.some(id=>bindings.has(id)) || !resolveUse.standardPrelude?.(nested,builtins))
+    if (builtins.some(id=>bindings.has(id)) || !resolveUse.standardPrelude?.(nested,builtins,privateGlobs))
       throw new SyntaxError("無法確認向量與 Result 的標準前導項目");
     const scope=new Set<string>();
     function local() {
@@ -1774,8 +1776,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const input=local();
     sequence(":","Vec","<","String",">",")","->","Result","<","Vec","<");
     const item=ident(),binding=uses.find(u=>!u.glob && !u.vis && u.local===item);
-    const members=resolveUse.unitVariants?.(item,nested,binding) ?? [];
-    if (!members.length || !binding || tsName(item)!==item)
+    const members=resolveUse.unitVariants?.(item,nested,binding,privateGlobs) ?? [];
+    globReferences.add(item);
+    if (!members.length || (!binding && bindings.has(item)) || tsName(item)!==item)
       throw new SyntaxError("需要已匯入的無資料列舉 "+item);
     sequence(">",",","String",">","{","let","mut");
     const output=local();
@@ -1783,9 +1786,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     imports.add("Ok");
     imports.add("Err");
     imports.add("type Result");
+    imports.add("type Vec");
     const lines=[
-      "export function "+name+"("+input+": string[]): Result<"+item+"[], string> {",
-      "    let "+output+": "+item+"[] = [];",
+      "export function "+name+"("+input+": Vec<string>): Result<Vec<"+item+">, string> {",
+      "    let "+output+": Vec<"+item+"> = [];",
     ];
     function loop(source:string,indent:string) {
       expect("for");

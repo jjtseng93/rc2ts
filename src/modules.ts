@@ -178,7 +178,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     }
     if (tokens[i] === "#" && tokens[i+1] === "[" && tokens[i+2] !== "path") {
       // Discovery keeps derive on enums only for a bare Default entry.
-      if (defaultAt===i || tokens[i+2]==="derive") defaultAt=groupEnd(tokens,i+1);
+      if (defaultAt===i || tokens[i+2]==="derive" || tokens[i+2]==="derive_const") defaultAt=groupEnd(tokens,i+1);
       // #[prelude_import] supplies implicit fallback names. It is not
       // a normal glob and must not shadow an explicit module or crate.
       if (tokens[i+2]==="prelude_import" && tokens[groupEnd(tokens,i+1)]==="use") {
@@ -570,10 +570,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const namespaceRequests=new Map<string,Set<EnumNamespace>>();
   const tupleUsers=new Set<string>();
   const enumPaths=generatedImports(out,"enum:");
-  const enumDefaults=new WeakSet<SymbolDef>();
+  const enumDefaults=new WeakMap<SymbolDef,{exported:boolean;member:string}>();
   function projectUnit(def:SymbolDef,body:string[],key:string) {
     const projection=numericEnum(def.name,body,key,def.deriveDefault);
-    if (projection.hasDefault) enumDefaults.add(def);
+    if (projection.selected) enumDefaults.set(def,{exported:projection.hasDefault,member:projection.selected});
     return projection.ts;
   }
   const dependencyPaths=generatedImports(out,"dep:");
@@ -2497,14 +2497,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
           if (emitType(item,u)) continue;
           emit(item, u.local, u.vis);
-          if (directives.enumDefaults?.has(u.local)) {
-            const def=item.def,spec=providers.get(def);
-            if (!spec || !enumDefaults.has(def) || item.variant || !groups.has(spec))
-              throw new SyntaxError("尚未實作列舉預設方法 "+u.local);
-            const alias=tsName(u.local)+"$default";
-            if (defaultImports.has(spec)) groups.get(spec)!.push("default as "+alias);
-            else defaultImports.set(spec,alias);
-          }
         }
       }
       // A pure facade can forward the complete ES module only when every
@@ -2546,6 +2538,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (via && !vis && item.def.unitOnly && !item.variant && !item.def.inferred &&
             !item.def.generated && !item.def.expansion && !item.def.foreign) {
           const definition=reference(item.def);
+          if (directives.enumDefaults?.has(name)) {
+            // The derived function belongs to the individual projection.
+            // A namespace reexport would lose its default export.
+            const publicPath=publicScope(via) && item.vis==="pub" && name===item.def.name
+              ? rustPath(via,name) : undefined;
+            if (!enumProvider(definition,{runtime:true,publicPath}))
+              throw new SyntaxError("無法載入列舉預設方法 "+name);
+            emit(definition,name,"");
+            continue;
+          }
           const view={via,local:name};
           const external=externalEnum(definition,true);
           if (external) requestNamespace(external,view);
@@ -2561,6 +2563,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!vis && directives.typeUses?.has(name) &&
             emitType(item,{local:name,vis:""})) continue;
         emit(item, name, exported);
+      }
+      for (const name of directives.enumDefaults ?? []) {
+        const entry=resolved.find(({u})=>!u.glob && u.local===name) ?? globs.get(name);
+        const item=entry?.item;
+        const spec=item && providers.get(item.def);
+        const method=item && enumDefaults.get(item.def);
+        if (!item || item.variant || !spec || !method || !groups.has(spec))
+          throw new SyntaxError("尚未實作列舉預設方法 "+name);
+        const local=tsName(name),alias=local+"$default";
+        // Small enum projections may have no room for an additional
+        // export. Keep the call lazy using the verified local binding.
+        if (!method.exported) declarations.push("const "+alias+" = () => "+local+"."+method.member+";");
+        else if (defaultImports.has(spec)) groups.get(spec)!.push("default as "+alias);
+        else defaultImports.set(spec,alias);
       }
       for (const name of directives.inheritedEnums ?? []) {
         const actual=resolved.find(({u})=>!u.glob && u.local===name) ?? globs.get(name);
@@ -2848,11 +2864,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return scope.uses.some(u=>!u.glob && u.local===name && accepts(imported(scope,u)?.def)) ||
         accepts(lookup(scope,name,new Set())?.def);
     };
-    resolveItems.standardPrelude=(nested,names)=>{
+    resolveItems.standardPrelude=(nested,names,globs=[])=>{
       const scope=scopeAt(nested);
       return !scope.noPrelude && scope.typePrelude!==false &&
         !names.some(name=>scope.names.has(name) || scope.localMacros.has(name) ||
-          scope.uses.some(u=>!u.glob && u.local===name));
+          scope.uses.some(u=>!u.glob && u.local===name) || globs.some(u=>{
+            const source=imported(scope,u);
+            if (!source || source.def.external) return true;
+            const ref=member(source,name,new Set());
+            return ref && visible(ref,scope);
+          }));
     };
     const joined=owner(resolve(file))?.fragments?.includes(resolve(file));
     const prelude=aliases && managed && sysroot.size>0;
@@ -2983,9 +3004,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return item.def.kind==="trait" || (["type","struct","enum"].includes(item.def.kind) &&
         (item.def.expansion!==undefined || load(item.via.file)===undefined));
     };
-    resolveItems.enumLayout=(name,nested,signature)=>{
+    resolveItems.enumLayout=(name,nested,signature,uses)=>{
       const scope=scopeAt(nested);
-      const use=scope.uses.find(u=>!u.glob && u.local===name);
+      const use=(uses ?? scope.uses).find(u=>!u.glob && u.local===name);
       // lookup() rebinds an import to the consumer. Inspect the original
       // provider so a previous output or the active cycle isn't a source.
       const item=use ? imported(scope,use) : lookup(scope,name,new Set());
@@ -2996,10 +3017,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;
     };
-    resolveItems.unitVariants=(name,nested,use)=>{
+    resolveItems.unitVariants=(name,nested,use,globs)=>{
       if (qualifiedUnits.has(name)) return qualifiedUnits.get(name)!.variants;
       const scope=scopeAt(nested);
-      const item=use ? imported(scope,use) : lookup(scope,name,new Set());
+      let item=use ? imported(scope,use) : undefined;
+      if (!use && globs) {
+        for (const u of globs) {
+          const source=imported(scope,u);
+          const found=source?.def.module && member(source,name,new Set());
+          if (!found || !visible(found,scope)) continue;
+          if (item && !sameBinding(item,found)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+          item=found;
+        }
+      } else if (!use) item=lookup(scope,name,new Set());
       if (item && !item.variant && item.def.unitOnly) return item.def.variants;
     };
     resolveItems.unitPattern=(name,parts,nested,frames)=>{

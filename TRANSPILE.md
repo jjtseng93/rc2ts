@@ -1355,3 +1355,18 @@ rustc_session/src/options.rs 先以 `use crate::config::*` 匯入列舉，內層
 陣列版的原因是 checked-element。選用物件方法，AOT proven 0、guarded 0、unknown 0、causes 0。29 種輸入各呼叫七個解析函式，ARM64、QEMU x64 和 ARM64 Native AOT 的輸出一致。
 
 目前物件方法輸出只涵蓋父模組由私有匯入和一個行內子模組組成，子模組經 super 萬用匯入讀取無資料列舉，並且只含符合此語法的獨立函式。尚未翻譯整份 options.rs。完整依賴設定下兩架構均維持 24 / 2,277 份。
+
+### 萬用匯入的列舉預設值與 Vec
+
+具名匯入優先於萬用匯入。多個萬用匯入若提供不同的同名列舉，使用時回報衝突。檢查標準前奏名稱時也會檢查可見的萬用匯入，避免誤用內建型別。
+
+對有明確 #[default] 成員且衍生 Default 的無資料列舉，支援 derive 和 derive_const。若額外匯出預設函式會讓短列舉低於相似度門檻，便在呼叫端以已確認的列舉綁定建立函式，保留呼叫形式。另用 Vec<T> 型別別名保留 Rust 容器名稱。
+
+| rustc_session/src/config.rs 的 parse_crate_types_from_list 片段 | 相似度 | ARM64 Native AOT causes |
+| --- | ---: | ---: |
+| 上游具名匯入 | 62.54% | 0 |
+| 測試改用萬用匯入 | 61.55% | 0 |
+
+兩版產生相同 TS，AOT proven 5、unknown 0、guarded 0。另以測試函式驗證 FunctionReturn、MirIncludeSpans 和 RtsanSetting 的預設值，ARM64、QEMU x64 及 ARM64 Native AOT 均輸出 0 2 0 2 2，causes 0。這些測試函式只驗證匯入與預設值，尚未涵蓋 options! 巨集展開。
+
+全樹具名匯入稽核結果與前一階段一致，涵蓋 2,277 份。完整依賴設定下兩架構均可翻譯 24 份完整檔案。

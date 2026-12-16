@@ -83,7 +83,7 @@ export function numericEnum(name:string,body:string[],identity:string,deriveDefa
   // private to explicit method imports and never forwarded by export *.
   if (selected) {
     const extended=ts+"\nexport default () => "+name+"."+selected+";";
-    if (similarity(source,extended)>=0.6) return {ts:extended+"\n",hasDefault:true};
+    if (similarity(source,extended)>=0.6) return {ts:extended+"\n",hasDefault:true,selected};
   }
-  return {ts:ts+"\n",hasDefault:false};
+  return {ts:ts+"\n",hasDefault:false,selected};
 }

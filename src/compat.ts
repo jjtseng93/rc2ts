@@ -22,6 +22,7 @@ export type Option<T> = T | null;
 export const None = null;
 export function Some<T extends {}>(value:T): Option<T> { return value; }
 export type mut<T> = { value:T };
+export type Vec<T> = T[];
 export type Result<T,E> = { ok:true; value:T } | { ok:false; error:E };
 export function Ok<T>(value:T):Result<T,never> { return {ok:true,value}; }
 export function Err<E>(error:E):Result<never,E> { return {ok:false,error}; }

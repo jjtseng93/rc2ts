@@ -4612,6 +4612,11 @@ test("session crate type list calls the derived default through the public reexp
       expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
       expect(ts).toContain('import CrateType$default, { CrateType } from "enum:rustc_structures::CrateType"');
       expect(ts).toContain('part === "lib" ? CrateType$default()');
+      expect(ts).toContain("Result<Vec<CrateType>, string>");
+      const wildcard=src.replace("::CrateType;","::*;");
+      const fromGlob=render(wildcard);
+      expect(fromGlob).toBe(ts);
+      expect(similarity(wildcard,fromGlob)).toBeGreaterThanOrEqual(0.6);
       await Bun.write(target,ts);
       await m.writePaths(new Map([[file,ts]]));
       const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
@@ -4720,3 +4725,61 @@ test("session option parsers inherit private config enums through a restricted s
     }
   });
 },30000);
+
+test("short default enums preserve member identity through globs, grouped aliases and derive_const",async()=>{
+  const root=join(process.cwd(),"compiler");
+  const options=join(root,"rustc_session/src/options.rs");
+  const session=join(root,"rustc_session/src/session.rs");
+  const attrs=join(root,"rustc_middle/src/middle/codegen_fn_attrs.rs");
+  const methods=`pub fn function_return() -> FunctionReturn { FunctionReturn::default() }
+pub fn mir_include_spans() -> MirIncludeSpans { MirIncludeSpans::default() }`;
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch)),outputs=new Map<string,string>();
+      const examples=[
+        [options,"use crate::config::*;\n"+methods],
+        [session,"use crate::config::{FunctionReturn as Return, MirIncludeSpans as Spans};\n"+
+          methods.replaceAll("FunctionReturn","Return").replaceAll("MirIncludeSpans","Spans")],
+        [attrs,"use rustc_attr_ir::RtsanSetting; pub fn rtsan_setting() -> RtsanSetting { RtsanSetting::default() }"],
+      ];
+      for (const [file,src] of examples) {
+        const target=m.target(file);
+        const ts=translate(src,target,m.resolver(file,target,()=>undefined,true));
+        outputs.set(file,ts);
+        await Bun.write(target,ts);
+      }
+      expect(outputs.get(options)).toContain("() => MirIncludeSpans.Nll;");
+      expect(outputs.get(session)).toContain("() => Return.Keep;");
+      expect(outputs.get(attrs)).toContain("() => RtsanSetting.Caller;");
+      await m.writePaths(outputs);
+      for (const file of [options,session]) {
+        const api=await import(m.target(file));
+        expect(api.function_return()).toBe(0);
+        expect(api.mir_include_spans()).toBe(2);
+      }
+      expect((await import(m.target(attrs))).rtsan_setting()).toBe(2);
+    }
+  });
+},30000);
+
+test("derived defaults respect private glob ambiguity, explicit precedence and prelude shadowing",async()=>{
+  const method="pub fn pick() -> Kind { Kind::default() }";
+  const source="use crate::a::*; use crate::b::*; "+method;
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":"mod a; mod b; mod caller;",
+    "demo/src/a.rs":"#[derive(Default)] pub enum Kind { First, #[default] Second = 9 }",
+    "demo/src/b.rs":"#[derive(Default)] pub enum Kind { #[default] First, Second } pub struct Vec;",
+    "demo/src/caller.rs":source,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),file=join(src,"demo/src/caller.rs"),target=m.target(file);
+    const render=(text:string)=>translate(text,target,m.resolver(file,target,()=>undefined,true));
+    expect(()=>render(source)).toThrow("萬用匯入名稱衝突");
+    expect(()=>render("use crate::b::*; pub fn parse(v: Vec<String>) -> Result<Vec<Kind>, String> {}")).toThrow("標準前導");
+    const selected=render("use crate::a::Kind; "+source);
+    expect(selected).toContain("Kind.Second");
+    await Bun.write(target,selected);
+    await m.writePaths(new Map([[file,selected]]));
+    expect((await import(target)).pick()).toBe(9);
+  });
+});
