@@ -11,7 +11,7 @@ export type ExistentialPredicate<$L0 = unknown> = { readonly [$rustType]: readon
 export type ExistentialProjection<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::predicate::ExistentialProjection", $L0] };
 export type ExistentialTraitRef<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::predicate::ExistentialTraitRef", $L0] };
 export type HostEffectClause<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::predicate::HostEffectClause", $L0] };
-export type OutlivesClause<T> = { readonly [$rustType]: readonly ["rustc_middle::ty::predicate::OutlivesClause", T] };
+export type OutlivesClause<$L0, T> = { readonly [$rustType]: readonly ["rustc_middle::ty::predicate::OutlivesClause", $L0, T] };
 export type PolyCoercePredicate<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::predicate::PolyCoercePredicate", $L0] };
 export type PolyExistentialPredicate<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::predicate::PolyExistentialPredicate", $L0] };
 export type PolyExistentialProjection<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::predicate::PolyExistentialProjection", $L0] };

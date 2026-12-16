@@ -207,14 +207,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect(">");
     return "<"+[...regionsInScope].map(id=>"$"+id+(defaults ? " = unknown" : "")).join(", ")+">";
   }
-  function withRegions(name:string,regions:string[]) {
-    if (regions.every(id=>id==="_")) return name;
+  function withRegions(name:string,regions:string[],args:string[]) {
+    if (!args.length && regions.every(id=>id==="_")) return name;
     const params=regions.map(id=>{
-      if (id==="_") return "unknown";
+      if (!inSignature || id==="_") return "unknown";
       if (!regionsInScope.has(id)) throw new SyntaxError("未宣告的生命週期 "+id);
       return "$"+id;
     });
-    return name+"<"+params.join(", ")+">";
+    return name+"<"+[...params,...args].join(", ")+">";
   }
   const traitTypes=new Set<string>();
   let sliceDepth=0;
@@ -289,7 +289,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           packageNamespaces.set(namespace,spec);
           prelude.add("import type * as "+namespace+" from "+JSON.stringify(spec)+";");
         }
-        if (inSignature && ref.packageType.compiler && !args.length && regions.length) return withRegions(ref.name,regions);
+        if (ref.packageType.compiler && regions.length && (inSignature || args.length)) return withRegions(ref.name,regions,args);
         return ref.name+(args.length ? "<"+args.join(", ")+">" : "");
       }
       if (ref.layout==="tuple") imports.add("type Variant");
@@ -338,8 +338,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       arities.add(args.length);
       typeUses.set(name,arities);
     }
-    if (inSignature && importedType && regions.length && !args.length && resolveUse.regionType?.(name,nested)) {
-      return withRegions(name,regions);
+    if (importedType && regions.length && (inSignature || args.length) && resolveUse.regionType?.(name,nested)) {
+      return withRegions(name,regions,args);
     }
     if (args.length) return name+"<"+args.join(", ")+">";
     if (!layouts.has(name) && resolveUse.enumLayout && uses.some(u=>u.glob || u.local===name)) {
@@ -1708,7 +1708,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function methodTrait():string {
     const name=ident();
     let generics=regionParameters(true);
-    if (!generics && take(":")) {
+    const selfArgs=[...[...regionsInScope].map(id=>"$"+id),"Self"];
+    if (take(":")) {
       erasedPositions.add(pos);
       const base=ident();
       if (!uses.some(u=>!u.glob && u.local===base)) throw new SyntaxError("需要匯入父 trait "+base);
@@ -1717,7 +1718,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       directives.associated.set(base,associated);
       if (directives.associated.size>1 || bindings.has("Types") || bindings.has("Self"))
         throw new SyntaxError("關聯型別名稱衝突");
-      generics="<Self extends Types>";
+      generics="<"+selfArgs.join(", ")+" extends Types>";
     }
     expect("{");
     const lines=[associated ? "export type "+name+generics+" = {" : "export interface "+name+generics+" {"];
@@ -1750,7 +1751,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         }
         expect("}");
         delegates.push({callee,args});
-        const self="this: Self & "+name+"<Self>";
+        const self="this: Self & "+name+"<"+selfArgs.join(", ")+">";
         lines.push("    "+method+"("+[self,...params].join(", ")+"): "+result+" {",
           "        return this."+callee+"("+args.join(", ")+");","    }");
       } else {

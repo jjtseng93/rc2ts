@@ -1507,7 +1507,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!/^\w+$/.test(name)) return false;
     const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
     if (def.kind==="type") return declaration("type");
-    if (def.kind==="trait") return declaration("abstract class") || declaration("interface") || ts.split("\n").some(line=>line.startsWith("export type "+name+"<Self extends Types> = {"));
+    if (def.kind==="trait") return declaration("abstract class") || declaration("interface") || ts.split("\n").some(line=>line.startsWith("export type "+name+"<") && line.endsWith("Self extends Types> = {"));
     if (def.kind==="struct" && !def.hasConstructor) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
     // satisfy a value import. Ask Bun which exports survive TS erasure.
@@ -1665,10 +1665,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     // A compiler crate may expose types from several private modules or
     // other crates. Preserve definition identity across all public routes.
-    function compilerType(item:Resolved) {
+    function compilerType(item:Resolved,nestedRoute:boolean) {
       const {def,via}=item;
       const provider=def.owner;
-      if (item.variant || item.route || item.vis!=="pub" || via.crate.sourceRoot!==root ||
+      if (item.variant || (item.route && !nestedRoute) || item.vis!=="pub" || via.crate.sourceRoot!==root ||
           provider.crate.sourceRoot!==root || provider.inline.length || def.vis!=="pub" ||
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) || load(via.file)!==undefined ||
           load(provider.file)!==undefined || tsName(item.name)!==item.name) return;
@@ -2624,11 +2624,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       let item:Resolved=origin;
       let dep=origin.def.module;
+      const typeParents:{scope:Scope;local:string}[]=[];
       for (let i=count;i<path.length;i++) {
         if (!type && item.def.kind==="struct" && item.def.hasConstructor && path[i]==="new" && i===path.length-1) break;
         const found=member(item,path[i],new Set(),i+1<path.length);
         if (!found) throw new SyntaxError("無法解析路徑 "+path.join("::"));
         if (!visible(found,scope)) throw new SyntaxError("項目不可見 "+path.join("::"));
+        if (type && local && item.def.module && found.def.module)
+          typeParents.push({scope:item.def.module,local:path[i]});
         item=found;
         // The crate root need not export its private children. A sibling
         // can still reach their public items after Rust visibility checks.
@@ -2687,14 +2690,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         throw new SyntaxError("路徑不是型別 "+path.join("::"));
       }
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
-          item.via!==scope && item.name===path.at(-1) && (!local || (path.length===2 &&
+          item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first)))) {
-        const ref=compilerType(item);
+        const ref=compilerType(item,typeParents.length>0);
         if (ref) {
           if (local) {
-            if (item.via!==origin.def.module) throw new SyntaxError("型別命名空間衝突 "+first);
-            packageModules.set(first,{source:item.via,spec:ref.spec});
-            return {name:moduleName(scope,first)+"."+item.name,packageType:ref};
+            let spec=ref.spec;
+            for (const parent of typeParents.reverse()) {
+              if (tsName(parent.local)!==parent.local || parent.scope.crate.sourceRoot!==root)
+                throw new SyntaxError("無法轉送型別命名空間 "+parent.local);
+              const module="types/"+rustPath(parent.scope).replaceAll("::","/");
+              externalTypes.request(resolve(file),{module,pkg:"compiler",source:spec,name:parent.local,local:parent.local,namespace:true});
+              spec=module;
+            }
+            if (spec!=="types/"+rustPath(origin.def.module).replaceAll("::","/")) throw new SyntaxError("型別命名空間衝突 "+first);
+            packageModules.set(first,{source:origin.def.module,spec});
+            return {name:[moduleName(scope,first),...path.slice(1)].join("."),packageType:{...ref,spec}};
           }
           const namespace=path.slice(0,-1).map(tsName).join("__");
           return {name:namespace+"."+item.name,packageType:{...ref,namespace}};

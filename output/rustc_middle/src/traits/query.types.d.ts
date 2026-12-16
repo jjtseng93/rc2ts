@@ -8,7 +8,7 @@ export type CanonicalImpliedOutlivesBoundsGoal<$L0 = unknown> = { readonly [$rus
 export type CanonicalMethodAutoderefStepsGoal<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalMethodAutoderefStepsGoal", $L0] };
 export type CanonicalPredicateGoal<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalPredicateGoal", $L0] };
 export type CanonicalTypeOpAscribeUserTypeGoal<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalTypeOpAscribeUserTypeGoal", $L0] };
-export type CanonicalTypeOpNormalizeGoal<T> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalTypeOpNormalizeGoal", T] };
+export type CanonicalTypeOpNormalizeGoal<$L0, T> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalTypeOpNormalizeGoal", $L0, T] };
 export type CanonicalTypeOpProvePredicateGoal<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalTypeOpProvePredicateGoal", $L0] };
 export type DropckConstraint<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::DropckConstraint", $L0] };
 export type DropckOutlivesResult<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::DropckOutlivesResult", $L0] };

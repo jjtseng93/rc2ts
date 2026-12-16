@@ -19,10 +19,10 @@ export type ImplTraitHeader<$L0 = unknown> = { readonly [$rustType]: readonly ["
 export type ImplTraitInTraitData = { readonly [$rustType]: readonly ["rustc_middle::ty::ImplTraitInTraitData"] };
 export type InstantiatedClauses<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::InstantiatedClauses", $L0] };
 export type ParamEnv<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::ParamEnv", $L0] };
-export type ParamEnvAnd<T> = { readonly [$rustType]: readonly ["rustc_middle::ty::ParamEnvAnd", T] };
+export type ParamEnvAnd<$L0, T> = { readonly [$rustType]: readonly ["rustc_middle::ty::ParamEnvAnd", $L0, T] };
 export type ParamenvBuilder<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::ParamenvBuilder", $L0] };
 export type ProvisionalHiddenType<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::ProvisionalHiddenType", $L0] };
-export type PseudoCanonicalInput<T> = { readonly [$rustType]: readonly ["rustc_middle::ty::PseudoCanonicalInput", T] };
+export type PseudoCanonicalInput<$L0, T> = { readonly [$rustType]: readonly ["rustc_middle::ty::PseudoCanonicalInput", $L0, T] };
 export type RestrictionKind = { readonly [$rustType]: readonly ["rustc_middle::ty::RestrictionKind"] };
 export type SymbolName<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::SymbolName", $L0] };
 export type Term<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::Term", $L0] };

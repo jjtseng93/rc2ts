@@ -1283,3 +1283,11 @@ ABI 的第一版額外宣告 usize 且使用 interface，相似度 51.85%。把 
 用測試後端繼承翻譯出的 scalar_to_backend，確認兩個物件的身分、字串「常數📦」、空 schema 和回傳值 42n，並傳遞 i64 最小值與 u128 最大值。ARM64、QEMU x64 和 ARM64 Native AOT 一致，AOT proven 1、unknown 0、guarded 0、causes 0。實際 LLVM 常數建構尚未接上。預設整樹 16 份，提供 synstructure 時 19 份，完整依賴設定下兩架構皆為 20 / 2,277。
 
 對模組路徑上的列舉一律產生純型別宣告，會導致 entry.rs 的 sigpipe 無法取得 OnBrokenPipe 的變體，並讓增量翻譯留下不再需要的型別路徑。已將這條規則限於帶資料的列舉。ARM64、x64 與備援設定的匯入稽核聯集仍涵蓋 2,277 份來源，各設定均無解析失敗。此稽核檢查 Rust 名稱解析，完整執行仍取決於每個提供端的實作。
+
+### 透過巢狀模組匯入 SSA intrinsic 的型別
+
+rustc_codegen_ssa/src/traits/intrinsic.rs 同時使用 ty::Instance 與 ty::layout::TyAndLayout。現在會逐層驗證可見性並在產生的型別模組中以 `export type * as layout` 轉送，保留 `ty.layout.TyAndLayout`。模組改名時維持使用端名稱。增量更新會移除最後一位使用者已不再引用的子模組路徑，保留父模組的其他型別。
+
+只保留一般型別參數時相似度為 59.39%。現在混合生命週期與型別的宣告依 Rust 順序接收參數，例如 `OperandRef<$tcx, Self["Value"]>`。在 trait 簽名以外尚未綁定的生命週期使用 unknown。父 trait 的 Self 放在生命週期之後，整檔達 61.32%。改動影響既有泛型宣告，升級時應重新產生整樹。提供鎖定的依賴後，單檔與整樹的 SSA 宣告一致。沒有套件來源時，SSA lib.types.d.ts 缺少巨集產生的 MemFlags 和 RetagFlags。
+
+使用測試後端呼叫全部十個方法，包含中文、emoji、u64 最大值及選用參數。ARM64、QEMU x64、ARM64 Native AOT 輸出一致。AOT proven 2、unknown 0、guarded 0、causes 0。讓 OperandRef 或 TyAndLayout 使用不同的生命週期標記時，嚴格檢查回報 TS2345。此檔只宣告介面，LLVM intrinsic 的實際實作尚未翻譯。整樹預設 17 份，提供 synstructure 時 20 份，完整依賴設定下兩架構皆為 21 / 2,277。
