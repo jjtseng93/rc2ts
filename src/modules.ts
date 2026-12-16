@@ -100,6 +100,7 @@ type SymbolDef = {
   kind: string;
   module?: Scope;
   variants?: string[];
+  recordVariants?: Set<string>;
   unitOnly?:boolean;
   integer?:IntegerLiteral;
   enumBody?:string[];
@@ -302,14 +303,18 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (kind === "enum") {
         def.variants = [];
         def.unitOnly=true;
-        let fields=0;
+        let fields=0,tuples=false;
         const brace = tokens.indexOf("{",end+2);
         if (brace < 0) throw new SyntaxError("缺少列舉內容 " + name);
         for (let j=brace+1; j<tokens.length && tokens[j] !== "}";) {
           if (tokens[j] === "#") { j=close(j+1, "]"); continue; }
           def.variants.push(tokens[j++]);
           if (tokens[j]==="{" || tokens[j]==="(") def.unitOnly=false;
-          if (tokens[j]==="{") fields++;
+          if (tokens[j]==="{") {
+            fields++;
+            (def.recordVariants ??= new Set()).add(tokens[j-1]);
+          }
+          if (tokens[j]==="(") tuples=true;
           while (j<tokens.length && ![",","}"].includes(tokens[j])) {
             if (["{","(","["].includes(tokens[j])) j=groupEnd(tokens,j);
             else j++;
@@ -322,7 +327,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           def.expandedEnum=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
           if (!def.unitOnly) def.layout="tuple";
         }
-        if (fields) def.layout=fields===def.variants.length ? "payload" : "mixed";
+        if (tuples && !depth) def.layout="tuple";
+        else if (fields) def.layout=fields===def.variants.length ? "payload" : "mixed";
       }
     }
     const start = i;
@@ -1507,6 +1513,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         new RegExp("^export const "+name+" = \\(\\): (\\w+(?:\\.\\w+)+) => \\1\\.\\w+;$","m").test(ts);
     }
     if (def.kind==="struct") return declaration("(?:abstract )?class");
+    if (def.kind==="enum" && def.layout==="tuple") return new RegExp("^export const "+name+" = \\{","m").test(ts);
     if (def.kind==="enum" && def.layout==="mixed") return declaration("const") && declaration("type");
     return declaration(def.kind);
   }
@@ -2325,6 +2332,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             const provider=item.def.owner.crate;
             if (!aliases || !managed || provider.sourceRoot!==root) throw new SyntaxError("需要可產生 derive 宣告的鏡像輸出");
             const alias=pair ? "@rc2ts/derive/"+provider.name+"::"+item.def.name :
+              directives.tupleConstructors && !item.def.owner.parent && !load(provider.entry) ?
+                rustPath(item.def.owner,item.def.name) :
               compactTypes ? "derive:"+provider.name+"::"+item.def.name : undefined;
             const spec=derivePaths.request(resolve(file),provider.name,target(provider.entry).replace(/\.ts$/,".derive.d.ts"),()=>{
               const names=[...provider.macros.values()].filter(def=>def.derive).map(def=>def.name).sort();
@@ -2686,8 +2695,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return !!item && !item.variant && hasTypeName(item) && !item.def.module && visible(item,scope);
       });
     };
+    resolveItems.recordVariant=(name,variant,nested)=>{
+      const item=lookup(scopeAt(nested),name,new Set());
+      return !!item && !item.variant && item.def.layout==="tuple" && !!item.def.recordVariants?.has(variant);
+    };
     resolveItems.enumLayout=(name,nested)=>{
       const item=lookup(scopeAt(nested),name,new Set());
+      // Without a runtime provider, an erased declaration is already the
+      // value type. Variant<typeof E> requires the constructor object.
+      if (item?.def.layout==="tuple" && !item.def.expandedEnum &&
+          load(item.via.file)===undefined && load(item.def.owner.file)===undefined) return;
       return item?.variant ? undefined : item?.def.layout;
     };
     resolveItems.unitVariants=(name,nested)=>{

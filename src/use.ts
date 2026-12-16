@@ -12,6 +12,7 @@ export type Directives = {
   outer?: Use[][];
   compat?:Set<string>;
   mixedImport?:boolean;
+  tupleConstructors?:boolean;
   payloadTypes?:Set<string>;
   derives?:Set<string>;
   fieldReads?:Map<string,Set<string>>;
@@ -32,6 +33,7 @@ export type ResolveUse = {
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
+  recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
   enumLayout?: (name:string,nested:string[])=>EnumLayout|undefined;
   unitVariants?: (name:string,nested:string[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;

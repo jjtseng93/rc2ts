@@ -9,6 +9,7 @@ import { readDirective, visibility as readVisibility, type EnumLayout, type Dire
 function enumLayouts(tokens: string[]) {
   const layouts = new Map<string, EnumLayout>();
   const variants=new Map<string,string[]>();
+  const recordVariants=new Set<string>();
   const bindings=new Set<string>();
   const localTypes=new Set<string>();
   const directives:Directives={uses:[],modules:[]};
@@ -40,11 +41,13 @@ function enumLayouts(tokens: string[]) {
     if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
     if (word !== "enum" || code[i+2] !== "{") continue;
     const name = code[i+1], members:string[]=[];
-    let units = false, fields = false;
+    let units = false, fields = false, tuples=false;
     i += 3;
     while (i < code.length && code[i] !== "}") {
       members.push(code[i++]);
-      if (code[i] === "{") {
+      if (code[i] === "(" || code[i] === "{") {
+        if (code[i]==="(") tuples=true;
+        else recordVariants.add(name+"."+code[i-1]);
         fields = true;
         i=groupEnd(code,i);
       } else {
@@ -54,7 +57,8 @@ function enumLayouts(tokens: string[]) {
       if (code[i] === ",") i++;
     }
     variants.set(name,members);
-    if (fields) layouts.set(name, units ? "mixed" : "payload");
+    if (tuples) layouts.set(name,"tuple");
+    else if (fields) layouts.set(name, units ? "mixed" : "payload");
   }
   // Private globs from local enums can be resolved directly at use sites.
   // Do not hide public reexports, or compete with a nonlocal wildcard.
@@ -73,7 +77,7 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,direct,imported,bindings,localTypes,uses:directives.uses};
+  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,uses:directives.uses};
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
@@ -104,7 +108,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const prelude = new Set<string>();
   const iterators = new Set<string>();
-  const {layouts,variants,direct,imported,bindings,localTypes,uses} = enumLayouts(tokens);
+  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,uses} = enumLayouts(tokens);
   const payloadTypes=new Set<string>();
   const erasedPositions=new Set<number>();
   const fieldReads=new Map<string,Set<string>>();
@@ -381,7 +385,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return value;
     }
     let value = name;
-    if (take("(")) {
+    const parts=name.split(".");
+    if (peek()==="{" && parts.length===2 && (variants.has(parts[0])
+        ? layouts.get(parts[0])==="tuple" && recordVariants.has(name)
+        : resolveUse.recordVariant?.(parts[0],parts[1],nested))) {
+      expect("{");
+      const fields=new Map<string,string>();
+      while (!take("}")) {
+        const field=ident();
+        if (fields.has(field) || field==="__proto__") throw new SyntaxError("無效的變體欄位 "+field);
+        fields.set(field,take(":") ? field+": "+atom() : field);
+        if (!take(",")) { expect("}"); break; }
+      }
+      value+="({ "+[...fields.values()].join(", ")+" })";
+    } else if (take("(")) {
       if (name === "memchr.memchr" && !bindings.has("memchr")) imports.add("memchr");
       if (!bindings.has("unicode_ident") && (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue")) {
         imports.add("unicode_ident");
@@ -806,7 +823,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     staticFields.set(field,optional ? "Option<"+value+">" : value);
   }
 
-  function namedFields(isStruct: boolean,itemDerives:readonly string[]=[]): string[] {
+  function constructorField():string {
+    if (peek()==="bool" && !bindings.has("bool") && (!privateGlobs.length || direct)) {
+      pos++;
+      return "boolean";
+    }
+    if (peek()==="&" && !bindings.has("str") && (!privateGlobs.length || direct)) {
+      const i=pos+(tokens[pos+1]==="'" && tokens[pos+2]==="static" ? 3 : 1);
+      if (tokens[i]==="str") { pos=i+1; return "string"; }
+    }
+    return type();
+  }
+
+  function namedFields(isStruct: boolean,itemDerives:readonly string[]=[],constructor=false): string[] {
     const indent = isStruct ? "    " : "        ";
     const fields: string[] = [];
     while (!take("}")) {
@@ -833,7 +862,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (!isStruct && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
       expect(":");
       const start=pos;
-      const ty = type();
+      const ty = constructor ? constructorField() : type();
       if (isStruct) recordStaticField(field,start,ty);
       const comma = take(",");
       fields.push(`${indent}${field}: ${ty}${comma ? "," : ""}`);
@@ -912,8 +941,39 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return `export const ${name}: ${scalar} = ${literal};`;
   }
 
+  // The property name discriminates the payload without an indexed
+  // access. Variant<typeof E> recovers the union of constructor results.
+  function tupleEnum(name:string):string {
+    directives.tupleConstructors=true;
+    const lines=["export const "+name+" = {"];
+    const seen=new Set<string>();
+    expect("{");
+    while (true) {
+      lines.push(...comments("    "));
+      if (take("}")) break;
+      const member=ident(),index=seen.size;
+      if (member==="__proto__" || seen.has(member)) throw new SyntaxError("無效的列舉成員 "+member);
+      seen.add(member);
+      const prefix="    "+member+": ";
+      const result=") => ({ v"+index+": v }),";
+      if (take("(")) {
+        lines.push(...comments("    "));
+        const field=constructorField();
+        take(",");
+        lines.push(...comments("    "));
+        expect(")");
+        lines.push(prefix+"(v: "+field+result);
+      } else if (take("{")) {
+        lines.push(prefix+"(v: {",...namedFields(false,[],true),"    }"+result);
+      } else lines.push(prefix+index+",");
+      if (!take(",")) { expect("}"); break; }
+    }
+    return [...lines,"} as const;"].join("\n");
+  }
+
   function enumItem(): string {
     const name = ident();
+    if (layouts.get(name)==="tuple") return tupleEnum(name);
     const trailingDocs:string[]=[];
     const variants: { name: string; docs: string[]; fields: string[]; value?: string }[] = [];
     expect("{");

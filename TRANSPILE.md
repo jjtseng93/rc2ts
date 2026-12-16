@@ -1214,3 +1214,16 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 已讓匯入索引和常數翻譯共用切片型別辨識，涵蓋 `&[char]`、`&[&str]` 和明示的靜態借用。提供端的 `use Stability::*` 並未遮蔽 str，現在會查實際名稱，遇到同名型別或不明的外部 glob 則拒絕推定。測試包含原始字串、中文、emoji、換行、非字串參數和同名遮蔽。
 
 取 rustc_target/src/target_features.rs 的 RUSTC_SPECIFIC_FEATURES 原始常數，以 readonly string[] 輸出，相似度 73.13%。rustc_codegen_ssa/src/target_features.rs 的兩處同形 contains 呼叫取一處測試，只匯入用到的常數並包成函式，片段相似度 66.51%。ARM64、QEMU x64 和 ARM64 Native AOT 對 crt-static、neon、sse、中文👩🏽‍💻 依序得到 true false false false，proven 1、unknown 0、causes 0。兩個架構完整輸出仍各 11 / 2,277。提供端接下來遇到 Stability 的帶資料列舉，整組 use 仍需要它。
+
+### 匯入同一模組的 Stability 和 RUSTC_SPECIFIC_FEATURES
+
+已連接 rustc_target 和 rustc_codegen_ssa 的 target_features.rs 片段。提供端保留 StableHash 與 Symbol 兩個依賴、實際的字串切片常數和完整 Stability 宣告。StableHash 使用 synstructure 展開後確認的 derive 身分，只產生型別宣告。Symbol 維持上游來源的不透明型別。使用端保留原始群組 use 和 contains 呼叫，另用測試函式建構四種變體。這些測試函式不屬於上游整檔翻譯。
+
+| 提供端候選 | 相似度 | ARM64 Native AOT causes |
+| --- | ---: | ---: |
+| 數字索引鍵 `({ 1: v })` | 60.49% | 11 |
+| 固定欄位 `({ v1: v })` | 60.00% | 0 |
+
+採用固定欄位。無資料變體保留數值，單欄 tuple 保留 `Stability.Unstable(feature)`，具名資料用 `Stability.InternalOnly({ reason, target_modifier, hard_error })`。欄位編號依 Rust 宣告順序決定。使用端以 Variant 取得回傳型別的聯集，只有型別宣告的匯入則避免引用尚未生成的建構函式。多欄 tuple、顯式判別值和這種列舉的 match 解構仍未支援。
+
+使用端測試片段相似度 60.23%。兩個目標都通過嚴格型別檢查。以測試字串代替尚未實作的 Symbol 實例，ARM64、QEMU x64、ARM64 Native AOT 皆輸出 `true false 0 中文👩🏽‍💻 中文👩🏽‍💻 中文🙌 true false`。完整測試呼叫報告 proven 1、unknown 0、guarded 0、causes 0。整份提供端下一個障礙是 impl Stability。

@@ -4031,3 +4031,78 @@ test("string slices preserve raw Unicode literals and reject a glob shadowing st
     expect(()=>run(moduleIndex(src,out))).toThrow("字串切片");
   });
 });
+
+test("target feature group retains unit, tuple and record variants through a single runtime import",async()=>{
+  const targetSource=readFileSync("compiler/rustc_target/src/target_features.rs","utf8");
+  const consumer=readFileSync("compiler/rustc_codegen_ssa/src/target_features.rs","utf8");
+  const input="use rustc_macros::StableHash;\nuse rustc_span::Symbol;\n"+
+    targetSource.slice(targetSource.indexOf("pub const RUSTC_SPECIFIC_FEATURES:"),targetSource.indexOf("use Stability::*;"));
+  const group=consumer.match(/^use rustc_target::target_features::.*$/m)![0];
+  const call=consumer.match(/RUSTC_SPECIFIC_FEATURES\.contains\(&base_feature\)/)![0];
+  const source=`use rustc_span::Symbol;
+${group}
+pub fn is_rustc_specific_feature(base_feature: &str) -> bool { ${call} }
+pub fn stable_feature() -> Stability { Stability::Stable }
+pub fn unstable_feature(feature: Symbol) -> Stability { Stability::Unstable(feature) }
+pub fn cfg_stable_feature(feature: Symbol) -> Stability { Stability::CfgStableToggleUnstable(feature) }
+pub fn internal_feature(reason: &str, target_modifier: bool, hard_error: bool) -> Stability {
+    Stability::InternalOnly { reason, target_modifier, hard_error }
+}`;
+  const span='\n[dependencies]\nrustc_span={path="../span"}\n';
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":"#[proc_macro_derive(StableHash)] pub fn stable_hash() {}",
+    "span/Cargo.toml":manifest.replace("demo","rustc_span"),
+    "span/src/lib.rs":"pub struct Symbol {}",
+    "target_crate/Cargo.toml":manifest.replace("demo","rustc_target")+span+'rustc_macros={path="../macros"}',
+    "target_crate/src/lib.rs":"pub mod target_features;",
+    "target_crate/src/target_features.rs":input,
+    "ssa/Cargo.toml":manifest+span+'rustc_target={path="../target_crate"}',
+    "ssa/src/lib.rs":source,
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(src,dest,hostCfg(arch));
+      const file=join(src,"ssa/src/lib.rs"),lib=join(src,"target_crate/src/target_features.rs");
+      const target=m.target(file);
+      const ts=translate(input,m.target(lib),m.resolver(lib,m.target(lib),()=>undefined,true));
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,p=>p===lib ? ts : undefined,true));
+      const result=run(source);
+      expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(similarity(source,result)).toBeGreaterThanOrEqual(0.6);
+      expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+      expect(result).toContain('import { RUSTC_SPECIFIC_FEATURES, Stability } from "rustc_target::target_features";');
+      expect(()=>run(source.replace("reason, target_modifier","reason, reason, target_modifier"))).toThrow("變體欄位");
+      await Bun.write(m.target(lib),ts);
+      await Bun.write(target,result);
+      await m.writePaths(new Map([[lib,ts],[file,result]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["rustc_macros::StableHash"]).toEqual(["./macros/src/lib.derive.d.ts"]);
+      const api=await import(target);
+      expect(api.is_rustc_specific_feature("crt-static")).toBe(true);
+      expect(api.is_rustc_specific_feature("neon")).toBe(false);
+      expect(api.stable_feature()).toBe(0);
+      expect(api.cfg_stable_feature("中文")).toEqual({v1:"中文"});
+      expect(api.unstable_feature("👩🏽‍💻")).toEqual({v2:"👩🏽‍💻"});
+      expect(api.internal_feature("測試",true,false)).toEqual({v3:{reason:"測試",target_modifier:true,hard_error:false}});
+    }
+  });
+});
+
+test("tuple type-only use does not request typeof an unavailable runtime object",async()=>{
+  const source="use renamed::State; pub fn keep(state: State) -> State { state }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub enum State { Idle, Running(bool), Tagged { active: bool } }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":source,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const file=join(src,"app/src/lib.rs"),target=m.target(file);
+    const ts=translate(source,target,m.resolver(file,target,()=>undefined,true));
+    expect(ts).toContain('import type { State } from "type:library::State"');
+    expect(ts).not.toContain("typeof State");
+    expect(()=>translate("pub enum State { Idle, Pair(bool, bool) }")).toThrow();
+    expect(()=>translate("pub enum State { Idle = 1, Running(bool) }")).toThrow();
+  });
+});
