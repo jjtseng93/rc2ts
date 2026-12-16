@@ -144,9 +144,9 @@ function attribute(body: string[], flags: ReadonlySet<string>): string[] | null 
   return result;
 }
 
-// Variant filtering must happen before both name lookup and numbering.
-// Skip whole tuple/record payloads so their field attributes stay intact.
-function enumBody(tokens:string[],start:number,end:number,flags:ReadonlySet<string>) {
+// Select fields and variants before lookup. Only field types may contain
+// top-level generic argument lists with commas between arguments.
+function configuredMembers(tokens:string[],start:number,end:number,flags:ReadonlySet<string>,fields:boolean) {
   const result:string[]=[];
   for (let i=start;i<end;) {
     const attrs:string[]=[];
@@ -160,7 +160,12 @@ function enumBody(tokens:string[],start:number,end:number,flags:ReadonlySet<stri
       i=after;
     }
     const first=i;
-    while (i<end && tokens[i]!==",") i=closers.has(tokens[i]) ? groupEnd(tokens,i) : i+1;
+    let depth=0;
+    while (i<end && (depth || tokens[i]!==",")) {
+      if (fields && tokens[i]==="<") depth++;
+      if (fields && tokens[i]===">" && depth) depth--;
+      i=closers.has(tokens[i]) ? groupEnd(tokens,i) : i+1;
+    }
     if (i<end) i++;
     if (enabled) result.push(...attrs,...tokens.slice(first,i));
   }
@@ -173,9 +178,9 @@ export function configure(tokens: string[], flags: ReadonlySet<string>, discover
   const out: string[] = [];
   let braces = 0;
   for (let i=0; i<tokens.length;) {
-    if (tokens[i]==="enum" && tokens[i+2]==="{") {
+    if ((tokens[i]==="enum" || tokens[i]==="struct") && tokens[i+2]==="{") {
       const after=groupEnd(tokens,i+2);
-      out.push("enum",tokens[i+1],"{",...enumBody(tokens,i+3,after-1,flags),"}");
+      out.push(tokens[i],tokens[i+1],"{",...configuredMembers(tokens,i+3,after-1,flags,tokens[i]==="struct"),"}");
       i=after;
       continue;
     }

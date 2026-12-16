@@ -18,7 +18,7 @@ import { procSections, sectionNames, callbackItems, procCallback, forwarded, pro
 import { type Rule, importRules, expandImports } from "./macro-imports";
 import { constSliceElement, cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Visibility } from "./use";
 
 // Match the external declaration reached by Rust resolution. Local modules
@@ -1725,6 +1725,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return scope;
     }
+    const localDeclarations=new WeakMap<Use,SymbolDef>();
     const resolveItems: ResolveUse = (directives, after, nested = [], block, hoisted = []) => {
       const {uses, modules} = directives;
       if (!modules.length && uses.length && uses.every(u => bootstrap.has(u.path.join("::")))) {
@@ -2384,6 +2385,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       const namespaces=new Map<string,string>();
       for (const {u,item} of resolved) {
+        const localDef=localDeclarations.get(u);
+        if (localDef) {
+          const arities=directives.typeUses?.get(u.local);
+          if (block || nested.length || !arities || directives.valueUses?.has(u.local) ||
+              item.def!==localDef || localDef.owner!==scope || scope.names.get(u.local)!==localDef)
+            throw new SyntaxError("同模組型別不能當作值使用 "+u.local);
+          validateDeclaration(localDef,u.local,arities);
+          const output=target(scope.file).replace(/\.ts$/,".types.d.ts");
+          typePaths.request(resolve(file),rustPath(scope,localDef.name),output,
+            ()=>compilerTypes(scope,declaredTypes(scope)));
+          const path=modulePath(dest,output.replace(/\.d\.ts$/,""));
+          const group=erasedGroups.get(path) ?? [];
+          group.push(u.local);
+          erasedGroups.set(path,group);
+          const base="@"+basename(dest,".ts");
+          directives.localTypeGroup={path:"./"+base,write:body=>{
+            typePaths.request(resolve(file),rustPath(scope,"@use"),join(dirname(dest),base+".d.ts"),()=>body);
+          }};
+          continue;
+        }
         const projected=enumModules.get(u.local);
         if (projected && item.def.module && !u.vis && !u.glob && !block && !nested.length &&
             !wholeModules.has(u.local)) {
@@ -2877,11 +2898,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     };
     const joined=owner(resolve(file))?.fragments?.includes(resolve(file));
     const prelude=aliases && managed && sysroot.size>0;
-    if (joined || prelude) resolveItems.implicitType=(name,nested)=>{
+    if (joined || prelude || (aliases && managed)) resolveItems.implicitType=(name,nested)=>{
       if (nested.length) return;
       const standardName=prelude && name!=="Option" && /^[A-Z]/.test(name);
-      if (!joined && !standardName) return;
       const scope=scopeAt(nested);
+      // A local declaration (including a proc macro expansion) may be
+      // outside the items being translated in this pass.
+      // Reuse the same declaration as external consumers, never a value.
+      if (aliases && managed) expandDeclarations(scope,new Set());
+      const def=scope.names.get(name);
+      if (aliases && managed && def?.kind==="struct" &&
+          !scope.inline.length && scope.crate.sourceRoot===root && declaredTypes(scope).has(name)) {
+        const binding:Use={path:["self",name],local:name,vis:"",glob:false};
+        localDeclarations.set(binding,def);
+        return binding;
+      }
+      if (!joined && !standardName) return;
       const existing=lookup(scope,name,new Set());
       // A use in another fragment is in scope in Rust, but the current
       // output still needs its own import. Do not duplicate public exports.

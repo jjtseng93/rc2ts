@@ -4801,3 +4801,50 @@ test("derived defaults respect private glob ambiguity, explicit precedence and p
     expect((await import(target)).pick()).toBe(9);
   });
 });
+
+test("same-module proc macro types share declarations with external type imports in def_id",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_span/src/def_id.rs");
+  const rs=readFileSync(file,"utf8");
+  // Keep the two imports used by this excerpt. Hash and Hasher belong to other impls.
+  const source=[
+    "use std::hash::BuildHasherDefault;",
+    rs.match(/use rustc_data_structures::unhash::Unhasher;/)![0],
+    rs.match(/pub type StableCrateIdMap[^;]+;/)![0],
+    rs.match(/pub struct DefId \{[^]+?\n}/)![0],
+    rs.match(/pub struct LocalDefId \{[^]+?\n}/)![0],
+  ].join("\n");
+  await fixture({
+    "sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "sys/std/src/lib.rs":"pub mod hash { pub struct BuildHasherDefault<T>(T); }",
+    "map/Cargo.toml":manifest.replace("demo","indexmap")+'\nversion="2.14.2"',
+    "map/src/lib.rs":"pub struct IndexMap<K,V,S> { key: K, value: V, hash: S }",
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const index=moduleIndex("compiler",dest,hostCfg(arch),new Map(),join(src,"sys"),[join(src,"map")]);
+      const target=index.target(file);
+      const render=(text:string)=>translate(text,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('from "./@def_id"');
+      expect(ts.match(/index: DefIndex,/g)).toHaveLength(2);
+      expect(ts).toContain('import("indexmap").IndexMap');
+      await index.writePaths(new Map([[file,ts]]));
+      const dir=join(dest,"rustc_span/src");
+      const group=readFileSync(join(dir,"@def_id.d.ts"),"utf8");
+      expect(group).toContain('export type { StableCrateId, CrateNum, DefIndex } from "./def_id.types"');
+      const types=readFileSync(join(dir,"def_id.types.d.ts"),"utf8");
+      for (const id of ["CrateNum","DefIndex"]) expect(types).toContain('"rustc_span::def_id::'+id+'"');
+      expect(()=>render("pub type Bad = CrateNum<u32>;")).toThrow("型別參數");
+      expect(()=>render("pub type Bad = MadeUpId;")).toThrow("無法解析型別");
+      expect(()=>render("pub fn wrong() -> CrateNum { CrateNum }")).toThrow("不能當作值");
+    }
+  });
+});
+
+test("struct field cfg skips an entire inactive generic type before import resolution",()=>{
+  const ts=translate("pub struct Field { #[cfg(target_endian = \"big\")] pub data: Missing<A, B>, #[cfg(target_endian = \"little\")] pub data: bool, }");
+  expect(ts).toContain("data: bool,");
+  expect(ts).not.toContain("Missing");
+  expect(ts.match(/data:/g)).toHaveLength(1);
+});

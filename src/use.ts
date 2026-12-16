@@ -13,6 +13,7 @@ export type Directives = {
   outer?: Use[][];
   compat?:Set<string>;
   mixedImport?:boolean;
+  localTypeGroup?: {path:string; write:(body:string)=>void};
   tupleConstructors?:boolean;
   bugCalls?:Set<string>;
   payloadTypes?:Set<string>;

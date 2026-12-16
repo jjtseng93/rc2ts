@@ -1376,3 +1376,11 @@ rustc_session/src/options.rs 先以 `use crate::config::*` 匯入列舉，內層
 rustc_middle/src/hooks.rs 的 declare_hooks! 使用 `$V:ty;`。先前比對器只讀到回傳型別的第一個識別字，導致整個巨集規則未命中，util/mod.rs 也就無法解析 crate::hooks::Providers。現在會辨認分號結尾或以分號分隔的型別，跳過巢狀泛型、函式參數與陣列長度中的分隔符號，遇到多餘的頂層逗號則拒絕比對。
 
 ARM64 和 x64 的完整建置都已解析到 hooks.rs 內的結構體。util/mod.rs 下一個阻礙是 util/bug.rs 尚未翻譯。兩架構仍各輸出 24 份完整檔案，既有 TS 內容未變。這一階段只修正匯入索引，沒有新增可執行的 hooks 輸出。另重跑萬用匯入版 parse_crate_types_from_list 作為回歸測試，ARM64 Native AOT causes 0。
+
+### 同模組的巨集型別與欄位 cfg
+
+rustc_span/src/def_id.rs 的 StableCrateIdMap 先引用 CrateNum，後面才由 newtype_index! 宣告它。翻譯片段現在會先展開模組索引中的宣告，核對來源、泛型和生命週期，為未包含在片段中的公開 struct 共用原模組的 .types.d.ts。這些型別沒有執行期值，若同時用於值運算就拒絕翻譯。無泛型的具名 struct 也會先依 cfg 篩選欄位，避免載入停用分支的依賴。
+
+驗證片段取自 StableCrateIdMap、DefId 和 LocalDefId 三份完整宣告，保留所需的 Unhasher 與 BuildHasherDefault，從原本 std::hash 群組移除其他實作才使用的 Hash、Hasher。逐一匯入時相似度 49.53%。改由同目錄的 @def_id.d.ts 轉送經過解析的型別，將 indexmap 限於別名右側的 import 型別後，相似度為 60.20%。自動產生的宣告檔保留原始型別身分，嚴格檢查會以 TS2322 拒絕將 DefIndex 指派給 CrateNum。
+
+此片段只輸出型別。另寫測試程式讀取兩個欄位，ARM64、QEMU x64、ARM64 Native AOT 皆輸出 5 7，AOT causes 0。這不涵蓋 newtype_index! 的建構函式或方法。完整 def_id.rs 仍停在巨集呼叫，rustc_hir_id/src/definitions.rs 已通過欄位 cfg，下一步需要支援私有欄位。具名匯入稽核結果未變，兩架構各可翻譯 24 / 2,277 份完整檔案。

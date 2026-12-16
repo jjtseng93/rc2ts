@@ -2348,5 +2348,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
   }
   if (prelude.size || declarations.length) items.unshift([...declarations, ...prelude].join("\n"));
-  return items.join("\n\n") + "\n";
+  const output=items.join("\n\n") + "\n";
+  const group=directives.localTypeGroup;
+  if (group && source && !hoisted.length && declarations.length>1 &&
+      declarations.every(line=>/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/.test(line)) &&
+      items.slice(1).every(item=>/^export (type|interface) /.test(item)) && similarity(source,output)<0.6) {
+    // Keep the local and external type identities in one declaration file.
+    // A namespace used only as the RHS of an alias can stay inline.
+    const names=declarations.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", ")).sort();
+    let body=items.slice(1).join("\n\n")+"\n";
+    for (const line of prelude) {
+      const ns=/^import type \* as (\w+) from ("[^"]+");$/.exec(line);
+      if (!ns) return output;
+      const prefix=" = "+ns[1]+".";
+      body=body.replaceAll(prefix," = import("+ns[2]+").");
+      if (body.includes(ns[1]+".")) return output;
+    }
+    const candidate="import type { "+names.join(", ")+" } from "+JSON.stringify(group.path)+";\n\n"+body;
+    if (similarity(source,candidate)>=0.6) {
+      group.write(declarations.map(line=>line.replace(/^import type /,"export type ")).join("\n")+"\n");
+      return candidate;
+    }
+  }
+  return output;
 }
