@@ -1492,7 +1492,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!/^\w+$/.test(name)) return false;
     const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
     if (def.kind==="type") return declaration("type");
-    if (def.kind==="struct" && !def.hasConstructor) return declaration("interface");
+    if (def.kind==="struct" && !def.hasConstructor) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
     // satisfy a value import. Ask Bun which exports survive TS erasure.
     let values=runtimeExports.get(ts);
@@ -1517,7 +1517,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // erased, so check them separately and decline indirect TS exports.
     if (/^export\s+(?:\*|\{|default\b|type\s+\{)/m.test(ts)) return false;
     const values=new Set(new Bun.Transpiler({loader:"ts"}).scan(ts).exports);
-    const types=new Set([...ts.matchAll(/^export (?:type|interface) (\w+)/gm)].map(m=>m[1]));
+    const types=new Set([...ts.matchAll(/^export (?:type|interface|declare class) (\w+)/gm)].map(m=>m[1]));
     const names=new Set([...values,...types]);
     if (names.size!==bindings.size) return false;
     for (const [name,{item}] of bindings) {
@@ -2849,7 +2849,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (projectedTypes(ts)) add(path.replaceAll("::","/"),file);
       }
       if (!scope.parent && priorStars.has(crate.name+"::")) add(crate.name+"::",file);
-      for (const match of ts.matchAll(/^export (?:enum|class|type|function|interface|const) (\w+)/gm)) {
+      for (const match of ts.matchAll(/^export (?:enum|class|type|function|interface|declare class|const) (\w+)/gm)) {
         const name = match[1];
         if (scope.names.get(name)?.vis === "pub") add(rustPath(scope,name),file);
       }

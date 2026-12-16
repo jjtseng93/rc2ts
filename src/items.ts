@@ -10,6 +10,7 @@ function enumLayouts(tokens: string[]) {
   const layouts = new Map<string, EnumLayout>();
   const variants=new Map<string,string[]>();
   const bindings=new Set<string>();
+  const localTypes=new Set<string>();
   const directives:Directives={uses:[],modules:[]};
   const code = tokens.filter(token => !token.startsWith("//"));
   let blockGlob=false;
@@ -36,6 +37,7 @@ function enumLayouts(tokens: string[]) {
       continue;
     }
     if (["enum","fn","struct","type","mod","const"].includes(word)) bindings.add(code[i+1]);
+    if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
     if (word !== "enum" || code[i+2] !== "{") continue;
     const name = code[i+1], members:string[]=[];
     let units = false, fields = false;
@@ -71,7 +73,7 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,direct,imported,bindings,uses:directives.uses};
+  return {layouts,variants,direct,imported,bindings,localTypes,uses:directives.uses};
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
@@ -102,7 +104,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const prelude = new Set<string>();
   const iterators = new Set<string>();
-  const {layouts,variants,direct,imported,bindings,uses} = enumLayouts(tokens);
+  const {layouts,variants,direct,imported,bindings,localTypes,uses} = enumLayouts(tokens);
   const payloadTypes=new Set<string>();
   const erasedPositions=new Set<number>();
   const fieldReads=new Map<string,Set<string>>();
@@ -184,7 +186,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     return {args,lifetimes};
   }
+  let sliceDepth=0;
   function type(): string {
+    if (sliceDepth && take("(")) {
+      const first=type();
+      if (take(")")) return first;
+      expect(",");
+      const fields=[first];
+      while (!take(")")) {
+        fields.push(type());
+        if (!take(",")) { expect(")"); break; }
+      }
+      return "readonly ["+fields.join(", ")+"]";
+    }
     if (take("impl")) {
       if (take("FnMut")) {
         expect("(");
@@ -201,12 +215,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (take("&")) {
       if (take("'")) ident();
       if (take("[")) {
-        if (peek()!=="char" && !importedTypeName(peek())) throw new SyntaxError("切片需要已匯入的元素型別");
+        sliceDepth++;
         const element=type();
+        sliceDepth--;
         expect("]");
-        return "readonly "+element+"[]";
+        return element.startsWith("readonly ") ? "readonly ("+element+")[]" : "readonly "+element+"[]";
       }
-      if (peek()!=="str" && peek()!=="mut" && importedTypeName(peek())) {
+      if (peek()!=="str" && peek()!=="mut" && (peek()==="::" || tokens[pos+1]==="::" || importedTypeName(peek()))) {
         return type();
       }
       expect("str");
@@ -248,7 +263,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("str");
       return name;
     }
-    if (aliasBody && !importedType && !bindings.has(name) && !["u32","u8","u16","u64","usize","bool","char","Option"].includes(name)) {
+    const needsType=(aliasBody && !bindings.has(name)) || (sliceDepth && !localTypes.has(name));
+    if (needsType && !importedType && !["u32","u8","u16","u64","usize","bool","char","Option"].includes(name)) {
       throw new SyntaxError("無法解析型別 "+name);
     }
     if (name === "bool") prelude.add("type bool = boolean;");
@@ -765,6 +781,24 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return lines.join("\n");
   }
 
+  // Preserve static borrows in type-only records. A one-element tuple
+  // describes Rust's [T] syntax to the compatibility type, not a JS tuple.
+  const staticFields=new Map<string,string>();
+  function recordStaticField(field:string,start:number,ty:string) {
+    const parts=tokens.slice(start,pos);
+    const optional=parts[0]==="Option" && parts[1]==="<" && parts.at(-1)===">";
+    const borrow=optional ? parts.slice(2,-1) : parts;
+    if (borrow.slice(0,3).join(" ")!=="& ' static") return;
+    const inner=borrow.slice(3).join(" ");
+    let value:string;
+    if (inner==="str") value="$static<str>";
+    else if (inner==="[ & ' static str ]") value="$static<[$static<str>]>";
+    else if (/^\[ \w+ \]$/.test(inner) && ty.includes("readonly "+borrow[4]+"[]"))
+      value="$static<["+borrow[4]+"]>";
+    else return;
+    staticFields.set(field,optional ? "Option<"+value+">" : value);
+  }
+
   function namedFields(isStruct: boolean,itemDerives:readonly string[]=[]): string[] {
     const indent = isStruct ? "    " : "        ";
     const fields: string[] = [];
@@ -791,7 +825,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const field = ident();
       if (!isStruct && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
       expect(":");
+      const start=pos;
       const ty = type();
+      if (isStruct) recordStaticField(field,start,ty);
       const comma = take(",");
       fields.push(`${indent}${field}: ${ty}${comma ? "," : ""}`);
       if (!comma) {
@@ -1662,6 +1698,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           : "import { " + names.join(", ");
         prelude.add(spec + " } from " + JSON.stringify(compatPath) + ";");
       }
+    }
+  }
+  if (source && resolveUse.compatPath && !hoisted.length && items.length===1 && staticFields.size &&
+      /^export interface /m.test(items[0]) && !bindings.has("$static") && !bindings.has("str") &&
+      [...imports].every(n=>["str","type bool","type char"].includes(n)) &&
+      imports.has("str") && prelude.size===(prelude.has("type Option<T> = T | null;") ? 2 : 1) &&
+      declarations.every(d=>d==="type Symbol = string;")) {
+    const normal=[[...declarations,...prelude].join("\n"),items[0]].join("\n\n")+"\n";
+    if (similarity(source,normal)<0.6) {
+      const names=["str","$static"];
+      if (prelude.has("type Option<T> = T | null;")) names.push("Option");
+      for (const name of ["bool","char"]) if (imports.has("type "+name)) names.push(name);
+      if (declarations.length) names.push("Symbol");
+      const record=items[0].replace(/^export interface /m,"export declare class ")
+        .replace(/^    (\w+): (.+?)[,]?$/gm,(_,field,ty)=>"    public "+field+": "+(staticFields.get(field) ?? ty));
+      const candidate="import type { "+names.join(", ")+" } from "+JSON.stringify(compatPath)+";\n\n"+record+"\n";
+      if (similarity(source,candidate)>=0.6) return candidate;
     }
   }
   // A short consumer may spend most of its diff on a second import.

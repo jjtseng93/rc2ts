@@ -1194,3 +1194,11 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 已修正 `pub use` 透過尚未翻完的上層模組轉出箭頭函式時遺失路徑的問題。Bun 確認執行期匯出後，額外接受翻譯器產生的零參數列舉投影，要求回傳型別路徑與右側列舉一致。測試排除一般數字常數、純型別與列舉不符的情況。
 
 以測試 crate 的私有模組包住四個 MIR 合成函式，搭配上游 rustc_middle 等來源和 `pub use hidden::*`。四條公開路徑由翻譯器產生。函式來源相似度 60.23%，ARM64 和 QEMU x64 的 Bun、ARM64 Native AOT 都輸出 3 0 1 1，causes 0，unknown 0。全套 172 項測試及嚴格型別檢查通過。
+
+### 切片中的匯入型別與公開結構
+
+切片元素現在會遞迴解析型別，支援同檔案宣告、匯入、字串借用和 tuple。tuple 切片的兩層都保留唯讀，未解析的元素仍會報錯。上游原有 8 個檔案停在切片入口，現在都能繼續分析，後續仍有 dyn、泛型、常數與方法等障礙。兩個架構的既有 11 份完整輸出未改變。
+
+以 rustc_attr_parsing/src/template.rs 的 Symbol 匯入和完整 AttributeTemplate 宣告測試。初版 interface 相似度 35.53%。純型別結構可改用 declare class 和合併的 import type，保留 public 欄位，透過 `$static<[T]>` 表達靜態唯讀切片，實測 61.71%。這個型別不檢查 Rust 生命週期。Symbol 仍使用現有的字串相容定義。未達門檻的候選不採用。
+
+自動產生的 rustc_attr_parsing::AttributeTemplate 路徑通過 Bun 嚴格檢查。改寫 one_of 元素和 list.push 都被拒絕。測試端以物件常值建立資料，ARM64、QEMU x64 和 ARM64 Native AOT 輸出相同的中文與 emoji，causes 0、unknown 0。此處型別在執行前已擦除。完整 template.rs 下一個障礙為 impl 中的 suggestions 方法。

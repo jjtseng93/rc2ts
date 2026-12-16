@@ -3816,3 +3816,44 @@ test("public use forwards constant enum projections but rejects non-function exp
     expect(await path("export type call_source = () => mir.CallSource;")).toBeUndefined();
   });
 });
+
+test("static slice fields retain the imported Symbol and only need type imports",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_attr_parsing/src/template.rs");
+  const source=readFileSync(file,"utf8");
+  const rs=source.match(/^use rustc_span::Symbol;/m)![0]+"\n"+
+    source.slice(source.indexOf("/// A template"),source.indexOf("impl AttributeTemplate"));
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex("compiler",join(out,arch),hostCfg(arch)),target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("export declare class AttributeTemplate");
+      expect(ts).toContain("public list: Option<$static<[$static<str>]>>");
+      expect(ts).toContain("public one_of: $static<[Symbol]>");
+      expect(ts).toContain("public docs: Option<$static<str>>");
+      expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+      expect(()=>run(rs.replace("[Symbol]","[Missing]"))).toThrow("無法解析型別 Missing");
+      expect(run(rs.replace("&'static [Symbol]","&[Symbol]"))).toContain("one_of: readonly Symbol[]");
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(out,arch,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["@rc2ts/compat"][0]).toEndWith("/src/compat.ts");
+      expect(paths["rustc_attr_parsing::AttributeTemplate"]).toEqual(["./rustc_attr_parsing/src/template.ts"]);
+    }
+  });
+});
+
+test("tuple slices resolve imported names and keep both levels read-only",()=>{
+  const source=`use rustc_span::Symbol;
+pub struct Features {
+    pub feature_pairs: &[(Symbol, Symbol)],
+    pub feature_names: &[&str],
+    pub feature_bytes: &[u8],
+}`;
+  const ts=translateItems(source,"./compat");
+  expect(ts).toContain("feature_pairs: readonly (readonly [Symbol, Symbol])[]");
+  expect(ts).toContain("feature_names: readonly str[]");
+  expect(ts).toContain("feature_bytes: readonly u8[]");
+  expect(()=>translateItems(source.replace(", Symbol)",", Missing)"),"./compat")).toThrow("無法解析型別 Missing");
+});

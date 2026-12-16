@@ -4,6 +4,9 @@ export { AtomicU64, Ordering } from "./atomics";
 export type char = string;
 export type bool = boolean;
 export type str = string;
+export type Symbol = string;
+// Keep static strings unchanged and borrow [T] as a read-only slice.
+export type $static<T> = T extends [infer E] ? readonly E[] : T;
 export type u32 = number;
 export type u64 = bigint;
 export type u8 = number;
