@@ -4508,3 +4508,47 @@ test("SSA debug hooks forward FnOnce and preserve imported ranges and parameter 
     }
   });
 },30000);
+
+test("SSA trait glob resolves GCC predefine signatures without loading the unfinished traits module",async()=>{
+  const root=join(process.cwd(),"compiler");
+  const provider=join(root,"rustc_codegen_ssa/src/traits/declare.rs");
+  const file=join(root,"rustc_codegen_gcc/src/mono_item.rs");
+  const gcc=readFileSync(file,"utf8");
+  const llvm=readFileSync(join(root,"rustc_codegen_llvm/src/mono_item.rs"),"utf8");
+  // Use LLVM's glob with the GCC receiver. Only signatures are translated.
+  const signatures=[...gcc.matchAll(/fn predefine_(?:static|fn)\([^)]*\) \{/g)];
+  expect(signatures).toHaveLength(2);
+  const src=`use rustc_attr_ir::Linkage;
+${llvm.match(/use rustc_codegen_ssa::traits::\*;/)![0]}
+use rustc_hir::def_id::DefId;
+use rustc_middle::mono::Visibility;
+use rustc_middle::ty::Instance;
+use crate::context::CodegenCx;
+${gcc.match(/impl.*PreDefineCodegenMethods.*\{/)![0]}
+${signatures.map(m=>m[0]+"}").join("\n")}
+}`;
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch)),target=m.target(file);
+      const pt=m.target(provider);
+      const trait=translate(readFileSync(provider,"utf8"),pt,m.resolver(provider,pt,()=>undefined,true));
+      const run=(text:string,body=trait)=>translate(text,target,
+        m.resolver(file,target,p=>p===provider ? body : undefined,true));
+      expect(()=>run(src,"export interface Other {}")).toThrow("依賴未翻譯");
+      expect(()=>run(src.replace("predefine_static","unknown"))).toThrow("trait 方法");
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      const spec="rustc_codegen_ssa::traits::PreDefineCodegenMethods";
+      expect(ts).toContain('import { type PreDefineCodegenMethods } from "'+spec+'"');
+      expect(ts).not.toContain("enum:");
+      await Bun.write(pt,trait);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[provider,trait],[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths[spec]).toEqual(["./rustc_codegen_ssa/src/traits/declare.ts"]);
+      const {impl}=await import(target);
+      expect(impl().predefine_static.length).toBe(4);
+      expect(impl().predefine_fn.length).toBe(4);
+    }
+  });
+},30000);

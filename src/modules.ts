@@ -2052,6 +2052,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       let star:Scope|undefined;
       const dependencyNamespaces=new Map<Use,string>();
+      function availableProvider(item:Resolved):Resolved {
+        if (item.route || item.via===scope || !directProvider(item) || load(item.via.file)!==undefined) return item;
+        const ts=load(item.def.owner.file);
+        if (!ts || !hasExport(ts,item.def)) return item;
+        const route=rustPath(item.via,item.name);
+        forwardedBy.set(route,item.via.file);
+        return {...item,via:item.def.owner,route};
+      }
       const resolved=uses.map(u=>{
         let item=imported(scope,u,block ? [uses,...(directives.outer ?? [])] : []);
         if (!item) throw new SyntaxError("尚未解析匯入 " + u.path.join("::"));
@@ -2098,7 +2106,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // A private use of a variant needs the runtime enum even when
         // only the public reexport is visible to the consumer.
         const runtime=!!(!u.vis && def.enumBody && def.unitOnly &&
-          (u.glob || item.variant || scope.qualified.has(u.local) || directives.valueUses?.has(u.local)));
+          (u.glob || item.variant || directives.valueUses?.has(u.local) ||
+           (scope.qualified.has(u.local) && !(directives.methodImpl && directives.typeUses?.has(u.local)))));
         let publicPath:string|undefined;
         if ((def.expandedEnum || runtime) && via!==def.owner && via!==scope && def.owner.file!==scope.file &&
             via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root && !via.inline.length &&
@@ -2112,15 +2121,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           item={...item,via:def.owner,name:def.name+(item.variant ? "."+item.variant : "")};
         }
         if (u.local!=="_") enumProvider(item,{runtime,publicPath:u.group===undefined ? publicPath : undefined});
-        if (!u.glob && u.local!=="_" && !item.route && item.via!==scope && directProvider(item) &&
-            load(item.via.file)===undefined) {
-          const ts=load(item.def.owner.file);
-          if (ts && hasExport(ts,item.def)) {
-            const route=rustPath(item.via,item.name);
-            forwardedBy.set(route,item.via.file);
-            item={...item,via:item.def.owner,route};
-          }
-        }
+        if (!u.glob && u.local!=="_") item=availableProvider(item);
         if (!u.glob && u.local!=="_" && !item.route && !item.def.module && !item.def.external) {
           if (item.def.integer && item.via===item.def.owner && packageRoots.has(item.via.crate.sourceRoot)) {
             const requested=constants.get(item.via) ?? new Map<string,IntegerLiteral>();
@@ -2217,14 +2218,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             (item.via.crate.sourceRoot===root ? !item.via.inline.length : externalEnum(item,false))) {
           const spec=specifier(item.via,item,false);
           enumBindings.set(spec+"::"+(item.via.crate.sourceRoot===root ? item.name : item.def.name),tsName(u.local));
-        }
-      }
-      if (directives.methodImpl) {
-        const {name,receiver}=directives.methodImpl;
-        for (const [local,kind] of [[name,"trait"],[receiver,"struct"]]) {
-          const found=resolved.find(({u})=>!u.glob && u.local===local);
-          if (!found || found.item.def.kind!==kind || found.item.variant)
-            throw new SyntaxError("需要匯入 "+kind+" "+local);
         }
       }
       // A referenced type has the same declaration and arity constraints
@@ -2495,17 +2488,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       for (const name of hiddenGlobNames) if (!globs.has(name))
         throw new SyntaxError("項目不可見 "+name);
-      for (const [name, {item, vis}] of globs) {
+      for (const [name, {item:binding, vis}] of globs) {
         if (ambiguous.has(name)) {
           if (scope.references.has(name) || directives.globReferences?.has(name))
             throw new SyntaxError("萬用匯入名稱衝突 " + name);
           continue;
         }
+        // Forward only requested private bindings after Rust has settled
+        // shadowing and ambiguity. A public glob still needs the whole API.
+        const via=globSources.get(binding);
+        const item=via && binding.def.kind==="trait" ? availableProvider(binding) : binding;
         // A public glob can import a restricted name locally, but cannot
         // increase its visibility when passing it on to another crate.
         const exported = vis === "pub" && item.vis !== "pub" ? "" : vis;
         rebind(scope, name, exported, item);
-        const via=globSources.get(item);
+
         if (via && !vis && item.def.unitOnly && !item.variant && !item.def.inferred &&
             !item.def.generated && !item.def.expansion && !item.def.foreign) {
           const definition=reference(item.def);
@@ -2524,6 +2521,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!vis && directives.typeUses?.has(name) &&
             emitType(item,{local:name,vis:""})) continue;
         emit(item, name, exported);
+      }
+      if (directives.methodImpl) {
+        const {name,receiver}=directives.methodImpl;
+        for (const [local,kind] of [[name,"trait"],[receiver,"struct"]]) {
+          const found=resolved.find(({u})=>!u.glob && u.local===local) ?? globs.get(local);
+          if (!found || found.item.def.kind!==kind || found.item.variant)
+            throw new SyntaxError("需要匯入 "+kind+" "+local);
+        }
       }
       // Extend a verified enum projection with members of the same Rust
       // use group. Keep individual provider paths as dependencies.
@@ -2578,10 +2583,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           directives.mixedImport=true;
         }
       }
-      const imports = [...groups].map(([spec, names]) => "import { " + names.join(", ") + " } from " + spec + ";");
+      const bindings=[...groups];
       // Bun removes imports referenced only in the impl signature.
-      const typeImport=directives.methodImpl ? "import { " : "import type { ";
-      for (const [spec,names] of erasedGroups) imports.push(typeImport+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      const erased=[...erasedGroups].map(([spec,names]):[string,string[]]=>[JSON.stringify(spec),names]);
+      if (directives.methodImpl) {
+        bindings.push(...erased);
+        // Keep the original use order for the erased impl signature, even
+        // though a glob is resolved after the explicit imports.
+        const rank=([,names]:[string,string[]])=>{
+          const local=names[0].split(" ").at(-1)!;
+          const source=globs.get(local);
+          return resolved.findIndex(({u,item})=>u.glob
+            ? source && item.def.module===globSources.get(source.item) : u.local===local);
+        };
+        bindings.sort((a,b)=>rank(a)-rank(b));
+      }
+      const imports=bindings.map(([spec,names])=>"import { "+names.join(", ")+" } from "+spec+";");
+      if (!directives.methodImpl) for (const [spec,names] of erased)
+        imports.push("import type { "+names.join(", ")+" } from "+spec+";");
       for (const [spec,names] of typeExports) declarations.push("export type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
       for (const [spec,names] of forwarded) declarations.push("export { "+names.join(", ")+" } from "+spec+";");
       if (exports.length) declarations.push("export { " + exports.join(", ") + " };");

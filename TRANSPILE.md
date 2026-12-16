@@ -1305,3 +1305,11 @@ rustc_codegen_ssa/src/traits/misc.rs 透過 `use rustc_middle::ty::{self, Instan
 with_move_annotation 的預設實作接受一個泛型回呼，將 `f(self)` 轉成 `return f(this)`。目前接受單一無約束的方法型別參數，以及直接回傳 `FnOnce(&mut Self) -> R` 呼叫結果的形式。測試確認回呼只執行一次，保留接收者與回傳物件身分，例外也能傳出。指定 R 為 number 卻回傳字串時，嚴格檢查回報 TS2345。尚未實作 LLVM 除錯中繼資料生成。
 
 ARM64、QEMU x64、ARM64 Native AOT 均輸出 true、42n 變數🦀、回傳📦。AOT proven 1、unknown 0、guarded 0、causes 0。完整依賴設定下兩架構皆為 23 / 2,277，預設與只提供 synstructure 時分別維持 17 和 20 份。
+
+### 從尚未完整翻譯的模組匯入 trait
+
+私有 `use …::*` 會先檢查同名遮蔽、可見性與歧義。若公開模組以原名重新匯出 trait，且定義檔已翻譯並確實匯出該名稱，便能透過公開路徑載入。impl 的 trait 與接收者會在萬用匯入解析後檢查。僅用於簽名的列舉沿用型別宣告，避免原檔其他方法的值引用引入多餘的執行期依賴。
+
+測試採 LLVM mono_item.rs 的 `use rustc_codegen_ssa::traits::*;`、GCC mono_item.rs 的 CodegenCx 與兩個 predefine 方法簽名，方法本體留空。保留匯入順序後，片段相似度由 53.42% 提升至 60.25%。ARM64、QEMU x64 與 ARM64 Native AOT 呼叫兩個方法都得到 undefined。AOT proven 0、unknown 0、guarded 0、causes 0。若測試程式額外讀取兩個函式的 .length，AOT 會在測試程式報兩個 unknown-object，參數個數另由 Bun 單元測試檢查。
+
+將 GCC coverageinfo.rs 原本的具名匯入實驗性改成萬用匯入只有 55.05%，不採用。上游原檔與現有輸出保持不變。兩個 mono_item.rs 的方法內容仍待支援，完整依賴設定下兩架構維持 23 / 2,277 份。
