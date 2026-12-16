@@ -1235,3 +1235,11 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 完整 def_use.rs 相似度 66.44%，visit.rs 四個依賴列舉的宣告片段 61.42%，Variance 宣告 92.19%。額外兩個來源檔只翻譯需要的宣告。首次翻譯、重複翻譯和整樹重建的 TS 一致。修正了整樹解析型別時將使用端本身誤認為提供端的問題。
 
 23 種組合共 6 個 Def、12 個 Use、1 個 Drop、2 個 None、2 個 bug。測試也涵蓋 AscribeUserTy 的全部四種 Variance。ARM64、QEMU x64 及 ARM64 Native AOT 結果一致。以 e.message 讀取測試端捕捉到的例外產生 2 個 unknown-object，改用 String(e) 並保留兩條錯誤路徑後，proven 25、unknown 0、guarded 0、causes 0。預設整樹 8 份，提供 synstructure 時 11 份，完整依賴設定下兩架構均為 12 / 2,277。183 項測試及嚴格型別檢查通過。
+
+### SSA 後端的 trait 匯入與公開轉送
+
+已翻譯 rustc_codegen_ssa/src/traits 下的 coverageinfo.rs 和 declare.rs。前者若一律加上 `type:` 前綴，相似度只有 57.61%。對簽名中可直接解析的公開型別，改用原 Rust 路徑並自動產生 tsconfig 對應。涉及巨集展開的 DefId 仍保留前綴。兩檔共用同一份 Instance 宣告，整檔相似度各為 60.09% 和 64.35%。
+
+以 interface 表達只有方法簽名的 trait，將借用接收者轉成 `this: this`。兩個 trait 可透過公開的 traits 模組轉送。Bun 會移除型別匯入和 this 參數。尚未涵蓋預設方法、關聯型別和實際後端實作。生命週期參數會檢查數量，未檢查借用規則。
+
+測試後端使用兩個介面，驗證三次方法呼叫的參數順序及中文與 emoji。交換 Instance 與 CoverageKind 時嚴格檢查回報 TS2741。ARM64、QEMU x64 和 ARM64 Native AOT 輸出一致。AOT 的 proven 3、unknown 0、guarded 0、causes 0 衡量的是測試呼叫。整樹預設 10 份，提供 synstructure 時 13 份，完整依賴設定下兩架構均為 14 / 2,277。

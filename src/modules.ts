@@ -263,7 +263,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (!earlier || kind !== "const") scope.names.set(name, def);
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
       if (kind==="const" && !foreign && tokens[end+2]===":") def.sliceElement=constSliceElement(tokens,end+3);
-      if (["enum","type","struct"].includes(kind)) {
+      if (["enum","type","struct","trait"].includes(kind)) {
         let params=typeParameters(tokens,end+2);
         def.parameters=params?.names;
         if (kind==="struct" && !params && !foreign && !depth) {
@@ -1491,7 +1491,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root &&
       item.vis==="pub" && def.vis==="pub" && publicScope(via) && name===def.name &&
       !def.module && !item.variant && !def.generated && !def.inferred && !def.expansion && !def.foreign &&
-      ["enum","struct","fn","const","type"].includes(def.kind);
+      ["enum","struct","fn","const","type","trait"].includes(def.kind);
   }
   const runtimeExports=new Map<string,Set<string>>();
   function hasExport(ts:string,def:SymbolDef) {
@@ -1499,6 +1499,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!/^\w+$/.test(name)) return false;
     const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
     if (def.kind==="type") return declaration("type");
+    if (def.kind==="trait") return declaration("interface");
     if (def.kind==="struct" && !def.hasConstructor) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
     // satisfy a value import. Ask Bun which exports survive TS erasure.
@@ -1529,7 +1530,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const names=new Set([...values,...types]);
     if (names.size!==bindings.size) return false;
     for (const [name,{item}] of bindings) {
-      if (!names.has(name) || (!values.has(name) && !["struct","type"].includes(item.def.kind))) return false;
+      if (!names.has(name) || (!values.has(name) && !["struct","type","trait"].includes(item.def.kind))) return false;
     }
     return true;
   }
@@ -1968,7 +1969,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ts && item.def.kind === "fn" && !value && item.via === item.def.owner) {
           throw new SyntaxError("函式尚未匯出 " + name);
         }
-        const typeOnly = !value && !constructor && (item.def.kind === "type" || item.def.kind === "struct");
+        const trait=item.def.kind==="trait" && hasExport(ts,item.def);
+        if (trait) {
+          if (directives.valueUses?.has(rustName)) throw new SyntaxError("trait 只能用於型別 "+rustName);
+          const arities=directives.typeUses?.get(rustName);
+          if (arities) validateDeclaration(item.def,rustName,arities);
+        }
+        const typeOnly = !value && !constructor && (trait || item.def.kind === "type" || item.def.kind === "struct");
         const alias = variant ? enumBinding(spec,name) : local;
         const binding = (typeOnly ? "type " : "") + name + (alias === name ? "" : " as " + alias);
         const direct=directExports.has(item);
@@ -2239,7 +2246,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const members=grouped ? resolved.filter(other=>other.u.group===u.group && other.item.via===via &&
             other.item.def.owner===via && !other.item.route && !other.u.vis && directives.typeUses?.has(other.u.local))
             .map(other=>other.item.name) : [item.name];
-          const alias=compactTypes && !item.route ? rustPath(via)+"::{"+members.join(", ")+"}" : undefined;
+          const alias=directives.traitTypes?.has(u.local) && !grouped && !item.route && !def.expansion &&
+              item.name===def.name && item.vis==="pub" ? name :
+            compactTypes && !item.route ? rustPath(via)+"::{"+members.join(", ")+"}" : undefined;
           const spec=typePaths.request(resolve(file),name,output,()=>opaqueDeclarations(origin,types,id=>publicFields(def.owner.names.get(id)!)),alias);
           const group=erasedGroups.get(spec) ?? [];
           group.push(def.name+(def.name===local ? "" : " as "+local));
@@ -2777,7 +2786,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const item=lookup(scopeAt(nested),name,new Set());
       return !!item && !item.variant && item.def.layout==="tuple" && !!item.def.recordVariants?.has(variant);
     };
-    resolveItems.enumLayout=(name,nested)=>{
+    resolveItems.enumLayout=(name,nested,signature)=>{
       const scope=scopeAt(nested);
       const use=scope.uses.find(u=>!u.glob && u.local===name);
       // lookup() rebinds an import to the consumer. Inspect the original
@@ -2785,7 +2794,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const item=use ? imported(scope,use) : lookup(scope,name,new Set());
       // Without a runtime provider, an erased declaration is already the
       // value type. Variant<typeof E> requires the constructor object.
-      if (item?.def.layout==="tuple" && !item.def.expandedEnum &&
+      if ((item?.def.layout==="tuple" || (signature && item?.def.layout==="payload")) && !item.def.expandedEnum &&
           (item.via.file===scope.file || load(item.via.file)===undefined) &&
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;

@@ -86,11 +86,20 @@
       "rustc_attr_ir::diagnostic_items::DiagnosticItems": [
         "./rustc_attr_ir/src/diagnostic_items.ts"
       ],
+      "rustc_attr_ir::Linkage": [
+        "./rustc_attr_ir/src/data_structures.types.d.ts"
+      ],
       "rustc_codegen_llvm/llvm/ffi": [
         "./rustc_codegen_llvm/src/llvm/ffi.enums.ts"
       ],
       "rustc_codegen_llvm/llvm/ffi/debuginfo": [
         "./rustc_codegen_llvm/src/llvm/ffi.debuginfo.enums.ts"
+      ],
+      "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": [
+        "./rustc_codegen_ssa/src/traits/coverageinfo.ts"
+      ],
+      "rustc_codegen_ssa::traits::PreDefineCodegenMethods": [
+        "./rustc_codegen_ssa/src/traits/declare.ts"
       ],
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
@@ -109,6 +118,15 @@
       ],
       "rustc_middle::middle::dependency_format::Linkage": [
         "./rustc_middle/src/middle/dependency_format.ts"
+      ],
+      "rustc_middle::mir::coverage::CoverageKind": [
+        "./rustc_middle/src/mir/coverage.types.d.ts"
+      ],
+      "rustc_middle::mono::Visibility": [
+        "./rustc_middle/src/mono.types.d.ts"
+      ],
+      "rustc_middle::ty::Instance": [
+        "./rustc_middle/src/ty/instance.types.d.ts"
       ],
       "rustc_session::config::sigpipe": [
         "./rustc_session/src/config/sigpipe.ts"
@@ -170,6 +188,9 @@
       "type:rustc_hir::def_id::CrateNum": [
         "./rustc_span/src/def_id.types.d.ts"
       ],
+      "type:rustc_hir::def_id::DefId": [
+        "./rustc_span/src/def_id.types.d.ts"
+      ],
       "type:rustc_index::IndexVec": [
         "./rustc_index/src/vec.types.d.ts"
       ],
@@ -186,6 +207,8 @@
   },
   "rc2ts": {
     "fallbackOwners": {
+      "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts"
     },
@@ -205,6 +228,16 @@
         "rustc_data_structures::fx::{FxIndexMap}",
         "rustc_span::def_id::{DefId, DefIdMap}",
         "rustc_span::{Symbol}"
+      ],
+      "./rustc_codegen_ssa/src/traits/coverageinfo.ts": [
+        "rustc_middle::mir::coverage::CoverageKind",
+        "rustc_middle::ty::Instance"
+      ],
+      "./rustc_codegen_ssa/src/traits/declare.ts": [
+        "rustc_attr_ir::Linkage",
+        "rustc_middle::mono::Visibility",
+        "rustc_middle::ty::Instance",
+        "type:rustc_hir::def_id::DefId"
       ],
       "./rustc_middle/src/middle/dependency_format.ts": [
         "type:rustc_data_structures::fx::FxIndexMap",

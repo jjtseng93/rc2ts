@@ -191,6 +191,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     return {args,lifetimes};
   }
+  let inSignature=false;
+  const traitTypes=new Set<string>();
   let sliceDepth=0;
   function type(): string {
     if (sliceDepth && take("(")) {
@@ -230,6 +232,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         return type();
       }
       expect("str");
+      if (inSignature && !bindings.has("str")) return "string";
       imports.add("str");
       return "str";
     }
@@ -268,7 +271,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("str");
       return name;
     }
-    const needsType=(aliasBody && !bindings.has(name)) || (sliceDepth && !localTypes.has(name));
+    const needsType=((inSignature || aliasBody) && !bindings.has(name)) || (sliceDepth && !localTypes.has(name));
     if (needsType && !importedType && !["u32","u8","u16","u64","usize","bool","char","Option"].includes(name)) {
       throw new SyntaxError("無法解析型別 "+name);
     }
@@ -287,6 +290,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       throw new SyntaxError("未支援的泛型 "+name);
     const {args,lifetimes:lifetimeArg}=typeArguments(name);
     if (importedType) {
+      if (inSignature) traitTypes.add(name);
       const lifetimes=lifetimeUses.get(name) ?? new Set<number>();
       lifetimes.add(lifetimeArg);
       lifetimeUses.set(name,lifetimes);
@@ -296,7 +300,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (args.length) return name+"<"+args.join(", ")+">";
     if (!layouts.has(name) && resolveUse.enumLayout && uses.some(u=>u.glob || u.local===name)) {
-      const layout=resolveUse.enumLayout(name,nested);
+      const layout=resolveUse.enumLayout(name,nested,inSignature);
       if (layout) layouts.set(name,layout);
     }
     if (layouts.get(name)==="tuple") {
@@ -1657,6 +1661,34 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return `export function ${name}(${args}): ${result} ${body}`;
   }
 
+  // TS this parameters are erased and do not change method call arity.
+  function methodTrait():string {
+    const name=ident();
+    if (take("<")) {
+      do { expect("'"); ident(); } while (take(",") && peek()!==">");
+      expect(">");
+    }
+    expect("{");
+    const lines=["export interface "+name+" {"];
+    const methods=new Set<string>();
+    while (true) {
+      lines.push(...comments("    "));
+      if (take("}")) break;
+      expect("fn");
+      const method=ident();
+      if (methods.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
+      methods.add(method);
+      inSignature=true;
+      const params=parameters(true);
+      const result=take("->") ? type() : "void";
+      inSignature=false;
+      expect(";");
+      lines.push("    "+method+"("+["this: this",...params].join(", ")+"): "+result+";");
+    }
+    if (!methods.size) throw new SyntaxError("未支援空 trait");
+    return [...lines,"}"].join("\n");
+  }
+
   // A static conversion trait with one argument and a Self return type.
   const conversions=new Map<string,string>();
   const implementations=new Set<string>();
@@ -1778,7 +1810,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         item=structItem(itemDerives);
       }
     }
-    else if (take("trait")) item = conversionTrait();
+    else if (take("trait")) item = tokens[pos+1]==="<" && tokens[pos+2]!=="'" ? conversionTrait() : methodTrait();
     else if (take("type")) item = aliasItem();
     else if (take("const")) item = constItem();
     else if (take("fn")) item = functionItem();
@@ -1809,6 +1841,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.onlyUses=!items.length && !implicit.size;
     directives.lifetimeUses=lifetimeUses;
     directives.typeUses=typeUses;
+    directives.traitTypes=traitTypes;
     directives.fieldReads=fieldReads;
   }
   const after: string[] = [];

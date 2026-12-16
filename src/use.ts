@@ -24,6 +24,7 @@ export type Directives = {
   packageNamespaces?:Map<string,string>;
   lifetimeUses?:Map<string,Set<number>>;
   typeUses?:Map<string,Set<number>>;
+  traitTypes?:Set<string>;
   afterDefinition?:Map<string,string[]>;
 };
 export type ResolveUse = {
@@ -37,7 +38,7 @@ export type ResolveUse = {
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
   tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;
-  enumLayout?: (name:string,nested:string[])=>EnumLayout|undefined;
+  enumLayout?: (name:string,nested:string[],signature?:boolean)=>EnumLayout|undefined;
   unitVariants?: (name:string,nested:string[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;
   include?: (tokens:string[])=>string[];

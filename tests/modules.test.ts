@@ -4148,3 +4148,40 @@ test("full borrowck def_use translates nested MIR imports and all 23 combination
     }
   });
 },30000);
+
+test("SSA method traits share erased imports and resolve through public reexports",async()=>{
+  const root=join(process.cwd(),"compiler");
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch));
+      const outputs=new Map<string,string>();
+      const traits={coverageinfo:"CoverageInfoBuilderMethods",declare:"PreDefineCodegenMethods"};
+      for (const [name,trait] of Object.entries(traits)) {
+        const file=join(root,"rustc_codegen_ssa/src/traits/"+name+".rs"),target=m.target(file);
+        const run=(src:string)=>translate(src,target,m.resolver(file,target,()=>undefined,true));
+        const src=readFileSync(file,"utf8"),ts=run(src);
+        expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+        expect(ts).toContain("export interface "+trait);
+        expect(ts).toContain("(this: this, ");
+        expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+        expect(()=>run(src.replace("Instance<'tcx>","Instance"))).toThrow();
+        expect(()=>run(src.replace(");",") {}"))).toThrow();
+        await Bun.write(target,ts);
+        outputs.set(file,ts);
+      }
+      await m.writePaths(outputs);
+      const {compilerOptions:{paths},rc2ts:{typeUsers}}=await Bun.file(join(dest,"tsconfig.json")).json();
+      expect(paths["rustc_middle::ty::Instance"]).toEqual(["./rustc_middle/src/ty/instance.types.d.ts"]);
+      for (const [name,trait] of Object.entries(traits)) {
+        const target="./rustc_codegen_ssa/src/traits/"+name+".ts";
+        expect(paths["rustc_codegen_ssa::traits::"+trait]).toEqual([target]);
+        expect(typeUsers[target]).toContain("rustc_middle::ty::Instance");
+      }
+      const consumer=join(root,"rustc_codegen_gcc/src/coverageinfo.rs");
+      const target=m.target(consumer);
+      const ts=translate("pub use rustc_codegen_ssa::traits::CoverageInfoBuilderMethods;",target,
+        m.resolver(consumer,target,p=>outputs.get(p),true));
+      expect(ts).toContain("type CoverageInfoBuilderMethods");
+    }
+  });
+},30000);
