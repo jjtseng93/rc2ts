@@ -199,7 +199,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (take("&")) {
       if (take("'")) ident();
       if (take("[")) {
-        if (!importedTypeName(peek())) throw new SyntaxError("切片需要已匯入的元素型別");
+        if (peek()!=="char" && !importedTypeName(peek())) throw new SyntaxError("切片需要已匯入的元素型別");
         const element=type();
         expect("]");
         return "readonly "+element+"[]";
@@ -662,6 +662,59 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     pos=end;
   }
 
+  // Recognize a byte search followed by fixed-size slice patterns. The
+  // wildcard first byte is already constrained by the search result.
+  function byteLoop(bytes:string,indent:string) {
+    sequence("loop","{","match");
+    const search=path();
+    if (search!=="memchr.memchr" || bindings.has("memchr")) throw new SyntaxError("需要 memchr 位元組搜尋");
+    function byte() {
+      const literal=integerText(tokens[pos++],"u8");
+      if (!literal) throw new SyntaxError("需要 u8 常數");
+      return literal;
+    }
+    expect("(");
+    const needle=byte();
+    const lead=Number(needle.replaceAll("_",""));
+    if (lead<0xE0 || lead>0xEF) throw new SyntaxError("需要三位元組 UTF-8 起始位元組");
+    sequence(",",bytes,")","{","Some","(");
+    const index=ident();
+    sequence(")","=>","{");
+    const docs=comments(indent+"        ");
+    expect("let");
+    const part=ident();
+    const helpers=["memchr","match3","match","loop","slice"];
+    if (new Set([bytes,index,part]).size!==3 || helpers.some(n=>bindings.has(n) || paramsByName.has(n) ||
+        [bytes,index,part].includes(n))) throw new SyntaxError("位元組迴圈名稱衝突");
+    sequence("=","&",bytes,"[",index,"..",index,"+","3","]",";","match",part,"{");
+    const conditions:string[]=[];
+    do {
+      sequence("[","_",",");
+      const second=byte();
+      expect(",");
+      const min=byte();
+      sequence("..","=");
+      const max=byte();
+      if (Number(min.replaceAll("_",""))>Number(max.replaceAll("_",""))) throw new SyntaxError("無效位元組範圍");
+      expect("]");
+      conditions.push("match3("+[part,second,min,max].join(", ")+")");
+    } while (take("|"));
+    sequence("=>","break","true",",","_","=>","{","}");
+    take(",");
+    sequence("}",bytes,"=","&",bytes,"[",index,"+","3","..","]",";","}");
+    take(",");
+    sequence("None","=>","{","break","false",";","}");
+    take(",");
+    sequence("}","}");
+    for (const helper of helpers) imports.add(helper);
+    return [indent+"return loop(() => match("+search+"("+needle+", "+bytes+"), {",
+      indent+"    Some("+index+") {",...docs,
+      indent+"        let "+part+" = slice("+bytes+", "+index+", "+index+" + 3);",
+      indent+"        if ("+conditions.join(" || ")+") return true;",
+      indent+"        "+bytes+" = slice("+bytes+", "+index+" + 3);",
+      indent+"        return null;",indent+"    },",indent+"    None() { return false; }",indent+"}));"];
+  }
+
   function block(indent: string): string {
     expect("{");
     const inner = indent + "    ";
@@ -685,6 +738,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         value = "str(" + value.slice(0, -8) + ").chars()";
       }
       lines.push(inner + (mutable ? "let " : "const ") + local + " = " + value + ";");
+      if (mutable && value.startsWith("str(") && value.endsWith(").as_bytes()") && peek()==="loop") {
+        lines.push(...byteLoop(local,inner),indent+"}");
+        expect("}");
+        frames.shift();
+        return lines.join("\n");
+      }
     }
     lines.push(inner + tail(inner), indent + "}");
     expect("}");
@@ -761,6 +820,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect(":");
     const scalar=type();
     expect("=");
+    if (scalar==="readonly char[]" && !bindings.has("char")) {
+      sequence("&","[");
+      const entries:string[]=[];
+      while (!take("]")) {
+        entries.push(character());
+        if (!take(",")) { expect("]"); break; }
+      }
+      expect(";");
+      return "export const "+name+": "+scalar+" = [\n    "+entries.join(", ")+(entries.length ? "," : "")+"\n];";
+    }
     const literal=integerText(peek(),scalar);
     if (literal===undefined || bindings.has(scalar)) {
       throw new SyntaxError("不支援的常數或超出型別範圍 "+name);
@@ -1417,6 +1486,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const itemDerives:string[]=[];
     while (take("#")) {
       expect("[");
+      if (take("inline")) { expect("]"); docs.push("// #[inline]"); continue; }
       expect("derive");
       expect("(");
       const traits: string[] = [];

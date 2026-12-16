@@ -129,6 +129,23 @@ export const UnicodeEmoji = {
 };
 export const unicode_properties = {UnicodeEmoji};
 
+// Only emitted for slices proven in bounds by UTF-8 leading-byte checks.
+export function slice(bytes:Buffer,start:number,end?:number):Buffer {
+  return Buffer.prototype.subarray.call(bytes,start,end) as Buffer;
+}
+
+export function match3(bytes:Buffer,second:number,min:number,max:number):boolean {
+  return bytes.length===3 && bytes[1]===second && bytes[2]>=min && bytes[2]<=max;
+}
+
+// Only used for boolean-valued loops. null means continue.
+export function loop(body:()=>boolean|null):boolean {
+  while (true) {
+    const result=body();
+    if (result!==null) return result;
+  }
+}
+
 export function debug_assert(condition: bool): void {
   if (!condition) throw new Error("Rust debug assertion failed");
 }

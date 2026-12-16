@@ -26,6 +26,15 @@
       "rustc_ast::util::case::Case": [
         "./rustc_ast/src/util/case.ts"
       ],
+      "rustc_ast::util::unicode": [
+        "./rustc_ast/src/util/unicode.ts"
+      ],
+      "rustc_ast::util::unicode::contains_text_flow_control_chars": [
+        "./rustc_ast/src/util/unicode.ts"
+      ],
+      "rustc_ast::util::unicode::TEXT_FLOW_CONTROL_CHARS": [
+        "./rustc_ast/src/util/unicode.ts"
+      ],
       "rustc_middle::middle::dependency_format": [
         "./rustc_middle/src/middle/dependency_format.ts"
       ],
@@ -137,6 +146,7 @@
       ]
     },
     "compatUsers": [
+      "./rustc_ast/src/util/unicode.ts",
       "./rustc_target/src/spec/base/avr.ts"
     ]
   }

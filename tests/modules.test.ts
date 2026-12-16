@@ -3649,3 +3649,26 @@ test("imported types count leading lifetimes separately from nested type argumen
       expect(()=>run(invalid)).toThrow("生命週期參數");
   });
 });
+
+test("UTF-8 triple patterns preserve upstream control characters and emoji on both targets",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_ast/src/util/unicode.rs");
+  const rs=readFileSync(file,"utf8");
+  await fixture({"placeholder.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex("compiler",join(out,arch),hostCfg(arch)),target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(()=>run(rs.replace("0xE2, bytes","0xF0, bytes"))).toThrow("起始位元組");
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const {TEXT_FLOW_CONTROL_CHARS:chars,contains_text_flow_control_chars:has}=await import(target);
+      expect(chars.join("")).toBe("\u202a\u202b\u202d\u202e\u2066\u2067\u2068\u202c\u2069");
+      const hits:number[]=[];
+      for (let cp=0x2000;cp<=0x2fff;cp++) if (has("中👩🏽‍💻€→\0"+String.fromCodePoint(cp)+"👨‍👩‍👧‍👦")) hits.push(cp);
+      expect(hits).toEqual([0x202a,0x202b,0x202c,0x202d,0x202e,0x2066,0x2067,0x2068,0x2069]);
+      expect(has("")).toBe(false);
+      expect(has("→".repeat(5000)+"\u2066")).toBe(true);
+    }
+  });
+});

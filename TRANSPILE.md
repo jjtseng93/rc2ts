@@ -1147,3 +1147,7 @@ export type RelateResult<I, T> = Result<T, TypeError<I>>;
 ### 生命週期和型別混合的匯入
 
 依宣告分別檢查前置生命週期和型別參數的數量，涵蓋具名匯入與限定路徑。驗證 rustc_target 的 CrtObjects 別名可保留 BTreeMap、Vec 和 Cow<str> 的巢狀關係。此片段為 28.81%，未單獨寫入 output。生命週期關係與 Cow 的執行期實作仍未翻譯。
+
+### 採用 Unicode E
+
+完整 unicode.rs 相似度 60.19%。保留字元表、loop、match 和 memchr 呼叫。只在來源為 str.as_bytes()、搜尋三位元組 UTF-8 起始值且切片正好涵蓋該字元時使用不複製的 Buffer 檢視。其他長度或不確定的切片仍拒絕。兩種目標各測 U+2000 至 U+2FFF 與混合 emoji，固定命中和未命中輸入的 ARM64 Native AOT 報告 proven 8、unknown 0、guarded 0、causes 0。
