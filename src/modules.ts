@@ -1738,13 +1738,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return true;
   }
 
-  function resolver(file: string, dest: string, load: (dep: string) => string | undefined,
+  function resolver(file: string, dest: string, load: (dep: string, probe?:"type-only") => string | undefined,
                     aliases = false): ResolveUse {
     return createResolver(file,dest,load,aliases,typePaths,externalTypes);
   }
 
-  function createResolver(file:string,dest:string,load:(dep:string)=>string|undefined,aliases:boolean,
-                          typePaths:ReturnType<typeof generatedImports>,externalTypes:ReturnType<typeof packageTypes>):ResolveUse {
+  function createResolver(file:string,dest:string,load:(dep:string,probe?:"type-only")=>string|undefined,aliases:boolean,
+                          typePaths:ReturnType<typeof generatedImports>,externalTypes:ReturnType<typeof packageTypes>,aliasScope?:Scope):ResolveUse {
     function moduleName(scope:Scope,name:string) {
       const kind=scope.names.get(name)?.kind;
       return kind && ["fn","const","static"].includes(kind) ? "$"+name : tsName(name);
@@ -2343,6 +2343,29 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         forwardedBy.set(route,item.via.file);
         return {...item,via:item.def.owner,route};
       }
+      // A private super import may form a cycle with the parent's pub use.
+      // Resolve the Rust alias in its own scope but register all projected
+      // declarations against the consumer, which can finish independently.
+      const parentTypes=new Map<Use,string>();
+      const parent=scope.parent;
+      if (managed && aliases && !block && !nested.length && parent && !parent.inline.length &&
+          parent.file!==scope.file && parent.crate.sourceRoot===root) {
+        const candidates=uses.filter(u=>!u.vis && !u.glob && !u.extern && u.local!=="_" &&
+          u.path.length===2 && u.path[0]==="super" && !directives.valueUses?.has(u.local));
+        for (const u of candidates) {
+          const def:SymbolDef|undefined=parent.names.get(u.path[1]);
+          const alias=def?.compositeAlias;
+          if (!def || !alias || def.owner!==parent || def.vis!=="pub" || load(parent.file,"type-only")!==undefined) continue;
+          const project=createResolver(file,target(parent.file),load,true,typePaths,externalTypes,parent);
+          const view=project.compositeAlias!(def.name,alias.region,alias.body,parent.uses);
+          for (const entry of candidates) {
+            if (entry!==u && (u.group===undefined || entry.group!==u.group)) continue;
+            const item=imported(scope,entry);
+            if (item?.via===parent && item.def.kind==="trait" && item.vis==="pub" && visible(item,scope) &&
+                view.members.has(item.name)) parentTypes.set(entry,view.path);
+          }
+        }
+      }
       const resolved=uses.map(u=>{
         let item=imported(scope,u,block ? [uses,...(directives.outer ?? [])] : []);
         if (!item) throw new SyntaxError("尚未解析匯入 " + u.path.join("::"));
@@ -2406,7 +2429,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (u.local!=="_") enumProvider(item,{runtime,publicPath:u.group===undefined ? publicPath : undefined});
         // An associated-type projection reads the Rust definition directly.
         // Loading its reexporting parent here would create a false cycle.
-        if (!u.glob && u.local!=="_" && !directives.associated?.has(u.local)) item=availableProvider(item);
+        if (!u.glob && u.local!=="_" && !directives.associated?.has(u.local) && !parentTypes.has(u)) item=availableProvider(item);
         if (!u.glob && u.local!=="_" && !item.route && !item.def.module && !item.def.external) {
           if (item.def.integer && item.via===item.def.owner && packageRoots.has(item.via.crate.sourceRoot)) {
             const requested=constants.get(item.via) ?? new Map<string,IntegerLiteral>();
@@ -2906,6 +2929,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
+          const projection=parentTypes.get(u);
+          if (projection) {
+            const arities=directives.typeUses?.get(u.local);
+            if (arities) validateDeclaration(item.def,u.local,arities);
+            const spec=JSON.stringify(projection);
+            (directives.compositeImports ??= new Set()).add(spec);
+            const group=groups.get(spec) ?? [];
+            group.push("type "+item.name+(item.name===key ? "" : " as "+tsName(key)));
+            groups.set(spec,group);
+            continue;
+          }
           if (projectedSelf.has(u)) continue;
           const grouped=indexGroups.get(u);
           if (emitIndex(item.def,u.local,key,u.vis,grouped?.via,grouped?.name,groupedTypes.get(u))) continue;
@@ -3513,7 +3547,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         accepts(lookup(scope,name,new Set())?.def);
     };
     if (aliases && managed) resolveItems.compositeAlias=(name,region,body,uses)=>{
-      const scope=scopeAt([]),consumed=new Set<string>(),specs=new Map<string,string>();
+      const scope=aliasScope ?? scopeAt([]),consumed=new Set<string>(),specs=new Map<string,string>();
+      const members=new Set([name]),children=new Map<Scope,string>();
       const exports:string[]=[],parts:string[]=[],bounds:string[]=[];
       let base:SymbolDef|undefined;
       function binding(id:string) {
@@ -3594,16 +3629,32 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           } else if (!def.traitAlias) throw new SyntaxError("無法確認關聯型別來源 "+id);
           args.push("T");
         } else if (!def.lifetimes || !head.includes(" = unknown>")) throw new SyntaxError("未支援的 trait 參數 "+id);
-        exports.push("export type { "+def.name+(id===def.name ? "" : " as "+id)+" } from "+path+";");
+        members.add(id);
+        children.set(def.owner,ts);
+        exports.push("import type { "+def.name+(id===def.name ? "" : " as "+id)+" } from "+path+";");
+        exports.push("export type { "+id+" };");
         parts.push("s."+id+"<"+args.join(", ")+">");
       } while (reader.take("+"));
-      if (reader.i!==body.length || !base || !bounds.length || uses.some(u=>u.local==="s"))
+      const multiple=[...scope.names.values()].filter(d=>d.compositeAlias).length>1;
+      const ns=multiple ? "s"+name : "s";
+      if (reader.i!==body.length || !base || !bounds.length || uses.some(u=>u.local===ns) || scope.names.has(ns))
         throw new SyntaxError("無法確認複合 trait 約束 "+name);
       const backend=modulePath(dest,join(dirname(target(base.owner.file)),base.name+".ts"));
       exports.unshift("import type { Types } from "+JSON.stringify(backend)+";");
       exports.push("export type Backend<$"+region+", T extends Types> = Types & "+bounds.join(" & ")+";");
-      const local="@"+basename(dest,".ts");
-      typePaths.request(resolve(file),rustPath(scope,"@bounds"),join(dirname(dest),local+".d.ts"),()=>exports.join("\n")+"\n");
+      const local="@"+basename(dest,".ts")+(multiple ? "."+name : "");
+      // Include only verified public traits from the same child modules.
+      // Keep this set independent of which consumer asks for the file first.
+      for (const u of scope.uses) {
+        if (u.vis!=="pub" || u.glob || u.path.length!==3 || u.path[0]!=="self" ||
+            members.has(u.local) || tsName(u.local)!==u.local) continue;
+        const item=imported(scope,u);
+        if (!item || item.def.owner!==item.via || item.def.kind!=="trait" || item.def.vis!=="pub" ||
+            item.vis!=="pub" || !children.has(item.via) || !hasExport(children.get(item.via)!,item.def)) continue;
+        const path=JSON.stringify(modulePath(dest,target(item.via.file)));
+        members.add(u.local);
+        exports.push("export type { "+item.name+(item.name===u.local ? "" : " as "+u.local)+" } from "+path+";");
+      }
       const groups=new Map<string,string[]>();
       for (const u of uses) {
         const spec=specs.get(u.local);
@@ -3612,9 +3663,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!groups.has(spec)) groups.set(spec,[]);
         groups.get(spec)!.push(id+(u.local===id ? "" : " as "+u.local));
       }
-      return {namespace:'import type * as s from "./'+local+'";',consumed,
-        imports:[...groups].map(([spec,names])=>"import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";"),
-        code:"export type "+name+"<$"+region+", T extends s.Backend<$"+region+", T>> = "+parts.join("\n    & ")+";"};
+      const imports=[...groups].map(([spec,names])=>"import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      const render=(prefix:string)=>"export type "+name+"<$"+region+", T extends "+prefix+"Backend<$"+region+", T>> = "+
+        parts.map(part=>part.replace(/^s\./,prefix)).join("\n    & ")+";";
+      const path=modulePath(target(file),join(dirname(dest),local+".ts"));
+      typePaths.request(resolve(file),rustPath(scope,"@bounds"+(multiple ? "."+name : "")),join(dirname(dest),local+".d.ts"),()=>
+        [...imports,...exports,render("")].join("\n")+"\n");
+      return {namespace:'import type * as '+ns+' from "./'+local+'";',consumed,imports,code:render(ns+"."),path,members};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding)=>{
       const scope=scopeAt([]);

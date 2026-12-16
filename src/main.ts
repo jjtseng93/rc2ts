@@ -59,7 +59,10 @@ export async function translateTree(source: string, dest: string, arch?:string,s
     try {
       const rs = readFileSync(file, "utf8");
       const target = modules.target(file);
-      const result = translate(rs, target, modules.resolver(file, target, dep => {
+      const result = translate(rs, target, modules.resolver(file, target, (dep,probe) => {
+        // A projected type can use the Rust declaration while its parent
+        // is still compiling. Do not add a runtime edge for this probe.
+        if (probe && active.has(dep)) return undefined;
         try {
           const result = compile(dep);
           if (!dependencies.has(file)) dependencies.set(file, new Set());

@@ -47,7 +47,7 @@ export type ResolveUse = {
     {name:string; layout?:EnumLayout; binding?:Use; packageType?:{spec:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
-  compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>};
+  compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>};
   standardBound?:(path:string[],binding?:Use)=>{spec:string;name:string}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;

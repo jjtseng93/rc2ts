@@ -1556,3 +1556,13 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 保留 builder.rs 的九行 use super 與 OverflowOp，片段相似度 60.29%。複合別名所在的整組匯入使用 import type，其他同層匯入只有在 Bun 移除未用匯入後的 JavaScript 完全一致時才採用精簡寫法。跨 crate 測試將上游 type_ 的公開轉送群組加上 CodegenMethods，組成相似度 65.07% 的測試案例。此測試使用上一階段的十個子模組片段作為父模組，沒有將測試案例當作完整上游檔案輸出。
 
 使用端透過轉送後的類別執行測試後端，並讀取 OverflowOp 的 Add、Sub、Mul，得到 0、1、2。兩個架構皆通過嚴格型別檢查。ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0，執行結果與 Bun、QEMU x64 一致。尚未完成父模組缺席時的複合別名匯入，BuilderMethods 的 CodegenCx 約束也尚未翻譯。
+
+### 父模組尚未完成時的複合別名匯入
+
+已解決上一階段 builder.rs 必須先有 traits/mod.ts 才能解析分組匯入的問題。遇到私有的 `use super::{CodegenMethods, StaticBuilderMethods}` 時，先查詢父模組是否已完成。若父模組仍在翻譯，這次型別查詢不會登記執行期循環依賴。已有父模組時，仍須通過既有的別名與來源比對。
+
+當父模組缺席，翻譯器從原始 Rust 作用域重建別名，將所需宣告登記在使用端。自動產生的 @mod.d.ts 包含別名、後端約束與已驗證的子模組公開 trait。只有來自別名成員所在子模組且已確認匯出的同組 trait 才能一起取得。這條路徑不提供執行期值，也不會將未完成的模組偽裝成 mod.ts。測試涵蓋改名、移除必要定義以及父模組完成後重新翻譯，確認 tsconfig 的宣告使用紀錄會跟著更新。
+
+以現有 output 為起點，未提供 mod.ts 的 builder.rs 九行 use super 與 OverflowOp 片段相似度 60.16%。提供父模組片段時為 60.29%。兩種情境皆通過嚴格型別檢查，ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0，執行結果與 Bun、QEMU x64 一致。全樹重建仍為 25 / 2277 個完整檔案，兩個架構與上一版輸出相同。尚未翻譯 BuilderMethods 本身的 CodegenCx 及方法。
+
+另在暫存的 compiler 副本將 builder.rs 換成上述片段，以 ARM64 全樹流程測試。父模組因缺少 BuilderMethods 而停止時，builder.ts 仍通過輸出門檻。補入 Bun 型別參照後，暫存輸出通過嚴格型別檢查，@mod.d.ts 也與單檔增量翻譯逐位元相同。此實驗未改動專案的 compiler 或 output，也不計入完整檔案數。

@@ -5649,6 +5649,10 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
       const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const builder=join(dir,"builder.rs"),client=join(root,"rustc_codegen_llvm/src/type_.rs");
+      const builderSource=readFileSync(builder,"utf8");
+      const excerpt=builderSource.match(/^use super::.*;/gm)!.join("\n")+"\n"+
+        builderSource.match(/pub enum OverflowOp[^}]+}/s)![0];
       const outputs=new Map<string,string>();
       const render=(f:string,src:string)=>translate(src,m.target(f),m.resolver(f,m.target(f),p=>{
         if (p===file && f!==file && !outputs.has(file)) throw new Error("type-only import loaded unfinished parent "+f);
@@ -5656,6 +5660,34 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
       },true));
       for (const name of ["abi","asm","consts","coverageinfo","debuginfo","declare","intrinsic","misc","statics","type_","mod"]) {
         const f=join(dir,name+".rs"),source=f===file ? rs : readFileSync(f,"utf8");
+        if (f===file) {
+          const project=(src:string)=>translate(src,m.target(builder),m.resolver(builder,m.target(builder),(p,probe)=>{
+            if (p===file && probe!=="type-only") throw new Error("unexpected parent dependency");
+            return outputs.get(p);
+          },true));
+          const statics=join(dir,"statics.rs"),provider=outputs.get(statics)!;
+          outputs.set(statics,provider.replace("export type StaticCodegenMethods","type StaticCodegenMethods"));
+          expect(()=>project(excerpt)).toThrow("StaticCodegenMethods");
+          outputs.set(statics,provider);
+          const projected=project(excerpt);
+          expect(similarity(excerpt,projected)).toBeGreaterThanOrEqual(0.6);
+          expect(projected).toContain('import type { CodegenMethods, StaticBuilderMethods } from "./@mod"');
+          expect(project(excerpt.replace("CodegenMethods, Static","CodegenMethods as Methods, Static")))
+            .toContain("CodegenMethods as Methods");
+          outputs.set(builder,projected);
+          await Bun.write(m.target(builder),projected);
+          await m.writePaths(outputs);
+          const before=await Bun.file(join(dest,"tsconfig.json")).json();
+          const user="./rustc_codegen_ssa/src/traits/builder.ts";
+          expect(before.rc2ts.typeUsers[user]).toContain("type:rustc_codegen_ssa::traits::@bounds");
+          expect(before.rc2ts.typeUsers[user]).toContain("type:rustc_middle::ty::layout::FnAbiOf");
+          const view=readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@mod.d.ts"),"utf8");
+          expect(view).toContain("export type CodegenMethods<$tcx, T extends Backend<$tcx, T>>");
+          expect(view).toContain('export type { StaticBuilderMethods } from "./statics";');
+          expect(view).not.toContain('from "./mod"');
+          expect(view).not.toContain("GlobalAsmOperandRef");
+          expect(await Bun.file(m.target(file)).exists()).toBe(false);
+        }
         const ts=render(f,source);
         expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
         outputs.set(f,ts);
@@ -5671,10 +5703,6 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
       await m.writePaths(outputs);
       // Exercise a fresh index too. Consumers must validate providers
       // from disk, without relying on a previous in-memory alias render.
-      const builder=join(dir,"builder.rs"),client=join(root,"rustc_codegen_llvm/src/type_.rs");
-      const builderSource=readFileSync(builder,"utf8");
-      const excerpt=builderSource.match(/^use super::.*;/gm)!.join("\n")+"\n"+
-        builderSource.match(/pub enum OverflowOp[^}]+}/s)![0];
       const group=rs.match(/pub use self::type_::\{[^}]+/s)![0].replace("self::type_","rustc_codegen_ssa::traits");
       const forward=group+"    CodegenMethods,\n};";
       const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
@@ -5702,6 +5730,8 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
       expect(forwarded.CodegenMethods).toBeUndefined();
       expect(forwarded.DerivedTypeCodegenMethods).toBe((await import(index.target(file))).DerivedTypeCodegenMethods);
       const config=await Bun.file(join(dest,"tsconfig.json")).json();
+      expect(config.rc2ts.typeUsers["./rustc_codegen_ssa/src/traits/builder.ts"]).toBeUndefined();
+      expect(config.rc2ts.typeUsers["./rustc_codegen_ssa/src/traits/mod.ts"]).toContain("type:rustc_codegen_ssa::traits::@bounds");
       const paths=config.compilerOptions.paths;
       for (const key of ["rustc_middle/ty","rustc_middle/ty/layout","rustc_target/callconv"])
         expect(paths[key]).toEqual(["./@deps/compiler/"+key+".exports.d.ts"]);
