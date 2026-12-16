@@ -2155,7 +2155,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           // Only implicit ordinal enums reach this branch. An indexed array
           // preserves Debug names without a dynamic property lookup in AOT.
           lines.push("    "+signature("this: Self & this")+" {",
-            "        const "+local+" = (this."+accessor+"() as "+view.name+"<"+owner+">)."+view.path.join(".")+";",
+            "        const "+local+" = (this."+accessor+"() as "+view.name+")."+view.path.join(".")+";",
             ...arms.map(a=>"        if ("+local+" "+a),
             "        return "+macro+"("+message.slice(0,-5)+'" + '+JSON.stringify(variants)+"["+local+"]);","    }");
           continue;
@@ -2182,6 +2182,81 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             "        return "+param+"."+callee+"("+args.map(id=>"this."+id+"()").join(", ")+");","    }");
           continue;
         }
+        if (inherited && !nested.length && peek()==="use" && tokens[pos+2]==="::" && tokens[pos+3]==="*" &&
+            tokens[pos+4]===";" && tokens[pos+5]==="match" && paramsByName.get(tokens[pos+6])===tokens[pos+1]) {
+          const owner=tokens[pos+1];
+          const binding=uses.find(u=>!u.vis && !u.glob && u.local===owner);
+          const branches=binding && resolveUse.tupleDispatch?.(binding,uses);
+          if (branches) {
+            erasedPositions.add(pos+1);
+            sequence("use",owner,"::","*",";","match");
+            const subject=ident();
+            expect("{");
+            lines.push("    "+signature("this: Self & this")+" {","        switch ("+subject+"[0]) {");
+            while (!take("}")) {
+              const variant=ident(),fields=branches.get(variant);
+              if (!fields || paramsByName.has(variant)) throw new SyntaxError("未知或重複的列舉變體 "+variant);
+              branches.delete(variant);
+              erasedPositions.add(pos-1);
+              const locals=new Map<string,number>();
+              if (fields.length) {
+                expect("(");
+                for (let i=0;i<fields.length;i++) {
+                  if (i) expect(",");
+                  const id=ident();
+                  if (id==="_") continue;
+                  if (locals.has(id) || id===subject || tsName(id)!==id) throw new SyntaxError("無效的列舉綁定 "+id);
+                  locals.set(id,i);
+                }
+                take(",");
+                expect(")");
+              }
+              sequence("=>","self",".");
+              const callee=ident(),target=inherited.get(callee) ?? methods.get(callee);
+              if (!target || callee===method || target.result!==result) throw new SyntaxError("無法確認轉送方法 "+callee);
+              expect("(");
+              const values:string[]=[],captures:string[]=[];
+              for (const param of target.params) {
+                if (values.length) expect(",");
+                const id=ident(),index=locals.get(id);
+                if (index===undefined || !fields[index] || !param.endsWith(": "+fields[index]))
+                  throw new SyntaxError("列舉欄位型別不符 "+id);
+                const access=subject+"["+(index+1)+"]";
+                // Keep descriptive bindings, inline short positional names.
+                if (id.length>access.length) captures[index+1]=id;
+                values.push(captures[index+1] ?? access);
+              }
+              expect(")");
+              if (!take(",") && peek()!=="}") throw new SyntaxError("match 分支缺少逗號");
+              const call="return this."+callee+"("+values.join(", ")+");";
+              lines.push("            case "+JSON.stringify(variant)+": "+(captures.length ?
+                "{ const ["+captures.join(", ")+"] = "+subject+"; "+call+" }" : call));
+            }
+            if (branches.size) throw new SyntaxError("match 缺少變體 "+[...branches.keys()].join(", "));
+            expect("}");
+            lines.push("        }","    }");
+            continue;
+          }
+        }
+        const bodyComments=comments("        ");
+        if (inherited && !nested.length && peek()==="self" && tokens[pos+3]==="(" && paramsByName.has(tokens[pos+4]) &&
+            tokens[pos+5]==="." && tokens[pos+7]==="(") {
+          sequence("self",".");
+          const callee=ident(),target=methods.get(callee);
+          expect("(");
+          const param=ident();
+          expect(".");
+          const accessor=ident();
+          sequence("(",")",")","}");
+          const receiver=uses.find(u=>!u.vis && !u.glob && u.local===paramsByName.get(param));
+          const expected=uses.find(u=>!u.vis && !u.glob && target?.params[0]?.endsWith(": "+u.local));
+          if (!receiver || !expected || target?.params.length!==1 || target.result!==result ||
+              !resolveUse.enumAccessor?.(receiver,accessor,expected)) throw new SyntaxError("無法確認列舉方法 "+accessor);
+          lines.push("    "+signature("this: Self & this")+" {",
+            ...bodyComments,"        return this."+callee+"("+param+"."+accessor+"());","    }");
+          continue;
+        }
+        if (bodyComments.length) throw new SyntaxError("未支援的 trait 方法註解位置");
         if (inherited && peek()==="use") {
           const indent="        ";
           const prefix=enterBlock(indent);

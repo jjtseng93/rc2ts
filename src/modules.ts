@@ -1,6 +1,7 @@
+import { checkSimilarity } from "./similarity";
 import { associatedTypes } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
-import { tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
+import { tupleFields, tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
 import { macroEnum } from "./macro-enum";
@@ -94,6 +95,7 @@ type Scope = Directives & {
   inputs: Map<string,ProcInput>;
   calls: {path:string[]; args:string[]; impl?:string[]}[];
   derefs?:Map<string,{field:string;target:string}>;
+  enumAccessors?:Map<string,string>;
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
   qualified: Set<string>;
@@ -393,6 +395,13 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         }
       }
       if (!depth && tokens[end+2]==="{") {
+        if (!foreign && (!scope.names.has(name) || scope.names.get(name)?.kind==="enum")) {
+          for (let j=end+3;j<i-1;j++) {
+            if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+            if (tokens[j]==="pub" && tokens[j+1]==="fn" && tokens.slice(j+3,j+8).join(" ")==="( & self ) ->" &&
+                tokens[j+9]==="{") (scope.enumAccessors ??= new Map()).set(name+"::"+tokens[j+2],tokens[j+8]);
+          }
+        }
         for (const [id,constant] of indexConstants(tokens,end)) {
           const table=scope.indexMembers ??= new Map();
           const members=table.get(name) ?? new Map<string,IndexConstant>();
@@ -2497,6 +2506,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
         const arities=directives.typeUses?.get(u.local);
         const {def,via}=item;
+        const tuple=tupleTypes.get(def),methods=enumMethods.get(def);
+        if (tuple || methods) {
+          if (!arities || block || nested.length || u.vis || directives.valueUses?.has(u.local))
+            throw new SyntaxError("列舉投影只能用於型別 "+u.local);
+          validateDeclaration(def,u.local,arities);
+          let spec=tuple;
+          if (methods) {
+            const ref=compilerType(reference(def),false);
+            if (!ref || ref.arity || ref.lifetimes) throw new SyntaxError("無法確認列舉方法 "+u.local);
+            // Different consumers may require different subsets of methods.
+            const output=target(file).replace(/\.ts$/,"."+def.name+".accessors.d.ts");
+            spec=typePaths.request(resolve(file),rustPath(scope,"@"+def.name+"Methods"),output,()=>
+              "export type "+def.name+" = import("+JSON.stringify(ref.spec)+")."+def.name+" & {\n"+
+              [...methods].map(([id,ty])=>"    "+id+"(): "+ty+";").join("\n")+"\n};\n");
+          }
+          if (!spec) throw new SyntaxError("缺少列舉型別宣告 "+u.local);
+          const group=erasedGroups.get(spec) ?? [];
+          group.push(def.name+(def.name===u.local ? "" : " as "+tsName(u.local)));
+          erasedGroups.set(spec,group);
+          return true;
+        }
         const parent=directives.supertraits?.get(u.local);
         if (parent) {
           if (u.vis || block || nested.length || !arities || directives.valueUses?.has(u.local) || def.kind!=="trait")
@@ -2994,6 +3024,63 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return results.length===1 ? results[0] : undefined;
     }
+    // The tuple declaration and the consumer must reference the same
+    // numeric enum provider, including fields ignored by a match arm.
+    function ordinalSpec(def:SymbolDef) {
+      if (!def.unitOnly || !def.enumBody || def.owner.inline.length || def.owner.crate.sourceRoot!==root ||
+          def.vis!=="pub" || def.inferred || def.generated || load(def.owner.file)!==undefined) return;
+      const id=rustPath(def.owner,def.name);
+      const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".enum.ts");
+      return enumPaths.request(resolve(file),id,output,()=>projectUnit(def,def.enumBody!,id));
+    }
+    const tupleTypes=new Map<SymbolDef,string>();
+    const enumMethods=new Map<SymbolDef,Map<string,string>>();
+    if (aliases && managed) resolveItems.tupleDispatch=(binding,uses)=>{
+      const scope=scopeAt([]),item=imported(scope,binding),def=item?.def;
+      if (!item || !def?.enumBody || def.layout!=="tuple" || def.recordVariants || item.variant || tsName(def.name)!==def.name ||
+          def.owner!==item.via || def.owner===scope || def.owner.inline.length || def.owner.crate.sourceRoot!==root ||
+          def.vis!=="pub" || !visible(item,scope) || def.inferred || def.generated || load(def.owner.file)!==undefined) return;
+      const fields=tupleFields(def.enumBody);
+      if (!fields) return;
+      const imports=new Map<string,string>(),branches=new Map<string,string[]>(),types:string[]=[];
+      for (const [variant,paths] of fields) {
+        const names:string[]=[],locals:string[]=[];
+        for (const path of paths) {
+          const field=follow(def.owner,path);
+          if (!field || field.variant || !visible(field,def.owner)) return;
+          const target=field.def;
+          const ref=target.unitOnly ? undefined : compilerType(reference(target),false);
+          const spec=ref?.spec ?? ordinalSpec(target);
+          if (!spec || ref?.arity || ref?.lifetimes || target.name===def.name ||
+              (imports.has(target.name) && imports.get(target.name)!==spec)) return;
+          imports.set(target.name,spec);
+          names.push(target.name);
+          const use=uses.find(u=>!u.vis && !u.glob && u.path.at(-1)===target.name && imported(scope,u)?.def===target);
+          locals.push(use?.local ?? "");
+        }
+        branches.set(variant,locals);
+        types.push("["+[JSON.stringify(variant),...names].join(", ")+"]");
+      }
+      const id=rustPath(def.owner,def.name);
+      const declaration="export type "+def.name+" =\n    "+types.join(" |\n    ")+";\n";
+      const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".tuple.d.ts");
+      const spec=typePaths.request(resolve(file),id+"::@tuple",output,()=>{
+        checkSimilarity(id,"pub enum "+def.name+" { "+def.enumBody!.join(" ")+" }",declaration);
+        return [...imports].map(([name,spec])=>"import type { "+name+" } from "+JSON.stringify(spec)+";\n").join("")+declaration;
+      });
+      tupleTypes.set(def,spec);
+      return branches;
+    };
+    if (aliases && managed) resolveItems.enumAccessor=(receiver,method,result)=>{
+      const scope=scopeAt([]),def=imported(scope,receiver)?.def,expected=imported(scope,result)?.def;
+      const name=def?.owner.enumAccessors?.get(def.name+"::"+method);
+      if (!def || !name || !expected || !tupleTypes.has(expected) || def.kind!=="enum" || tupleTypes.has(def) ||
+          follow(def.owner,[name])?.def!==expected || receiver.local!==def.name) return false;
+      const methods=enumMethods.get(def) ?? new Map<string,string>();
+      methods.set(method,"import("+JSON.stringify(tupleTypes.get(expected))+")."+expected.name);
+      enumMethods.set(def,methods);
+      return true;
+    };
     if (aliases && managed) resolveItems.fieldPath=(parents,method,fields,binding)=>{
       const start=accessor(parents,method);
       if (!start) return;
@@ -3019,8 +3106,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!def.unitOnly || !def.enumBody || def.enumBody.includes("=") || def!==imported(scopeAt([]),binding)?.def) return;
       const ref=compilerType(reference(start),false);
       if (!ref || ref.arity || ref.lifetimes) return;
-      const shape=path.reduceRight((ty,key)=>"{ readonly "+key+": "+ty+" }","T");
-      return {path,name:start.name,type:"export type "+start.name+"<T> = import("+JSON.stringify(ref.spec)+")."+start.name+" & "+shape+";"};
+      const spec=ordinalSpec(def);
+      if (!spec) return;
+      const shape=path.reduceRight((ty,key)=>"{ readonly "+key+": "+ty+" }","import("+JSON.stringify(spec)+")."+def.name);
+      return {path,name:start.name,type:"export type "+start.name+" = import("+JSON.stringify(ref.spec)+")."+start.name+" & "+shape+";"};
     };
     if (aliases && managed) resolveItems.predicate=(parents,receiver,method,args)=>{
       const owner=imported(scopeAt([]),receiver)?.def;

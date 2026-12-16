@@ -5399,3 +5399,56 @@ test("SSA field match follows both Deref impls and verifies imported predicate a
     }
   });
 },30000);
+
+test("SSA tuple globs retain ignored fields and verify scalar accessor return types",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/type_.rs");
+  const misc=join(root,"rustc_codegen_ssa/src/traits/misc.rs");
+  const src=readFileSync(file,"utf8");
+  const rs=src.slice(0,src.indexOf("impl<'tcx, T>")).replace("ArgAbi, ","")
+    .replace("use crate::mir::place::PlaceRef;","")+
+    src.slice(src.indexOf("pub trait Layout"),src.indexOf("pub trait ArgAbi"));
+  await fixture(miscSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const parent=translate(readFileSync(misc,"utf8"),m.target(misc),m.resolver(misc,m.target(misc),()=>undefined,true));
+      const target=m.target(file);
+      const render=(code:string)=>translate(code,target,m.resolver(file,target,p=>p===misc ? parent : undefined,true));
+      const ts=render(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("this.type_from_primitive(s.primitive())");
+      await Bun.write(m.target(misc),parent);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts],[misc,parent]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const decl=(spec:string)=>readFileSync(join(dest,paths[spec][0]),"utf8");
+      const tuple=decl("type:rustc_abi::Primitive::@tuple");
+      expect(tuple).toContain('["Int", Integer, Signedness]');
+      expect(tuple).toContain('["Pointer", AddressSpace]');
+      expect(decl("type:rustc_codegen_ssa::traits::type_::@ScalarMethods")).toContain('primitive(): import("type:rustc_abi::Primitive::@tuple").Primitive');
+      const {Integer,Float}=await import(join(dest,paths.rustc_abi[0]));
+      const {Signedness}=await import(join(dest,paths["enum:rustc_abi::Signedness"][0]));
+      const {DerivedTypeCodegenMethods}=await import(target);
+      class Backend extends DerivedTypeCodegenMethods {
+        type_i8(){return 8}
+        type_i32(){return 32}
+        type_f64(){return 64}
+        type_ptr_ext(address:unknown){return address}
+      }
+      const b=new Backend(),address={id:7};
+      expect(b.type_from_primitive(["Bool"])).toBe(8);
+      expect(b.type_from_primitive(["Float",Float.F64])).toBe(64);
+      expect(b.type_from_primitive(["Pointer",address])).toBe(address);
+      for (const sign of [Signedness.Unsigned,Signedness.Signed]) {
+        const value=["Int",Integer.I32,sign];
+        expect(b.type_from_scalar({primitive:()=>value})).toBe(32);
+        expect(value[2]).toBe(sign);
+      }
+      expect(()=>render(rs.replace("Int(i, _)","Int(_, i)"))).toThrow("欄位型別");
+      expect(()=>render(rs.replace("Float(f) =>","Int(f, _) =>"))).toThrow("重複");
+      expect(()=>render(rs.replace("Bool => self.type_i8(),",""))).toThrow("缺少變體");
+      expect(()=>render(rs.replace("s.primitive()","s.is_bool()"))).toThrow("列舉方法");
+      expect(()=>render(rs.replace("use Primitive::*;","use Integer::*;"))).toThrow();
+    }
+  });
+},30000);

@@ -8,25 +8,37 @@ type Member={name:string;path?:string[]};
 export type TupleBranch={local:string; members:Map<string,number|null>};
 export type TuplePattern=Map<string,TupleBranch>;
 
-export function tupleMembers(body:string[]):Member[]|undefined {
-  const members=new Map<string,Member>();
+// Unlike a nested single-payload pattern, a branch can bind several
+// fields. Retain their paths separately even when a pattern uses "_".
+export function tupleFields(body:string[]) {
+  const fields=new Map<string,string[][]>();
   const id=(s:string)=>!!s && /^[a-zA-Z_]\w*$/.test(s) && tsName(s)===s && s!=="__proto__";
   for (let i=0;i<body.length;) {
     const name=body[i++];
-    if (!id(name) || members.has(name)) return;
-    const member:Member={name};
+    if (!id(name) || fields.has(name)) return;
+    const paths:string[][]=[];
     if (body[i]==="(") {
       i++;
-      const path=[body[i++]];
-      while (body[i]==="::") { i++; path.push(body[i++]); }
-      if (body[i]===",") i++;
-      if (body[i++]!==")" || !path.every(id)) return;
-      member.path=path;
+      do {
+        const path=[body[i++]];
+        while (body[i]==="::") { i++; path.push(body[i++]); }
+        if (!path.every(id)) return;
+        paths.push(path);
+        if (body[i]!==",") break;
+        i++;
+      } while (body[i]!==")");
+      if (body[i++]!==")") return;
     }
     if (i<body.length && body[i++]!==",") return;
-    members.set(name,member);
+    fields.set(name,paths);
   }
-  if (members.size) return [...members.values()];
+  if (fields.size) return fields;
+}
+
+export function tupleMembers(body:string[]):Member[]|undefined {
+  const fields=tupleFields(body);
+  if (!fields || [...fields.values()].some(paths=>paths.length>1)) return;
+  return [...fields].map(([name,paths])=>({name,path:paths[0]}));
 }
 
 export function tupleProjection(key:string,outer:string,group:Map<string,Member[]>,source:string,

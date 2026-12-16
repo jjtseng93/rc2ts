@@ -1496,3 +1496,13 @@ ARM64 和 QEMU x64 的測試後端均通過嚴格型別檢查，五個整數及�
 沿用上一階段片段，加上 `type_int`、三個 Ty 查詢方法和 `rustc_span::bug`。直接讀取 `Integer[int]` 的版本相似度 60.42%，Native AOT 回報一個 computed-name。改用依宣告順序產生的名稱陣列，只適用於未指定判別值的無資料列舉。片段相似度 60.09%，兩種架構的嚴格檢查通過，ARM64、QEMU x64 及 ARM64 Native AOT 結果一致。I16、I32 呼叫對應方法，I8、I64、I128 的錯誤訊息保留變體名稱。額外測試 I128 時，測試程式改用 String(error) 印出例外，避開直接讀取 error.message 造成的 caught-exception。包含這條錯誤路徑的 AOT 結果為 proven 20、unknown 0、guarded 0、causes 0。
 
 完整 type_.rs 已前進到 type_from_primitive。下一步要解析 Primitive::* 的 Bool、Int(Integer, Signedness)、Float(Float) 及 Pointer(AddressSpace)，其中 Int 有兩個欄位。
+
+### 混合列舉的區塊匯入與多欄位 tuple
+
+`rustc_codegen_ssa/src/traits/type_.rs` 的 `use Primitive::*` 同時匯入無資料的 Bool、雙欄位的 Int，以及單欄位的 Float 和 Pointer。翻譯器在列舉的宣告模組中解析每個欄位的型別，將具名標籤放在 tuple 的第一格。即使分支寫成 `Int(i, _)`，產生的型別仍為 `["Int", Integer, Signedness]`。Float 在此區塊是變體，外層同名的列舉仍可正常使用。方法轉送會檢查綁定位置、參數與回傳型別，以及是否漏掉或重複變體。
+
+`Primitive` 宣告本身的相似度為 64.95%，不含輔助宣告檔中的依賴匯入。使用完整 BaseTypeCodegenMethods、DerivedTypeCodegenMethods、LayoutTypeCodegenMethods、TypeMembershipCodegenMethods 和所需匯入測試。單獨加入 type_from_primitive 的初版直接用索引讀欄位，片段為 59.10%。保留 address_space 解構綁定、將 Session 的 c_int 直接連到既有 Integer 宣告，並一起翻譯 type_from_scalar 後，四個 trait 的片段為 60.06%。Scalar 的公開方法會依原始 impl 核對簽名，保留 `s.primitive()` 呼叫。產生的型別宣告只涵蓋使用到的方法，尚未實作 Scalar 本身，也尚未支援所有 tuple 建構式。
+
+兩種架構的嚴格檢查通過。ARM64、QEMU x64 和 ARM64 Native AOT 的測試後端對 Bool、Int、Float、Pointer 分別回傳 8、16、64、3，另由 Scalar 測試物件提供 Int 變體。AOT proven 27、unknown 0、guarded 0、causes 0。回歸測試另驗證有號與無號整數、指標欄位物件身分、錯誤的綁定位置及不相符的存取方法。
+
+整份 type_.rs 下一個障礙是同時宣告生命週期和型別參數的 impl<'tcx, T>，它會替滿足父 trait 約束的型別套用預設方法。
