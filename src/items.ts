@@ -1,7 +1,7 @@
 import { similarity } from "./similarity";
 import { integerText } from "./package-constants";
 import { unitEnum } from "./unit-enum";
-import { configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
+import { constSliceElement, configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
 import { bootstrapUse } from "./modules";
 import { readDirective, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
 
@@ -403,11 +403,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const member = ident();
       const paramType=paramsByName.get(value);
       if (member==="contains" && tokens[pos+1]==="&" && peek()==="(") {
-        if (value!==name || paramType || locals.has(name) || !resolveUse.charSlice?.(name,nested,uses,frames))
-          throw new SyntaxError("無法確認 contains 的字元切片 "+value);
+        const element=resolveUse.sliceElement?.(name,nested,uses,frames);
+        if (value!==name || paramType || locals.has(name) || !element || bindings.has(element))
+          throw new SyntaxError("無法確認 contains 的字元切片或字串切片 "+value);
         sequence("(","&");
-        const c=isChar(peek()) ? character() : ident();
-        if (!isChar(c) && (locals.has(c) || paramsByName.get(c)!=="char")) throw new SyntaxError("contains 需要 char");
+        let c:string;
+        if (element==="char" && isChar(peek())) c=character();
+        else if (element==="str" && peek()?.startsWith('"')) c=stringLiteral();
+        else {
+          c=ident();
+          if (locals.has(c) || paramsByName.get(c)!==(element==="str" ? "&" : "char"))
+            throw new SyntaxError("contains 需要 "+(element==="str" ? "&str" : "char"));
+        }
         take(",");
         expect(")");
         value+=".includes("+c+")";
@@ -865,19 +872,35 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return "export type "+name+params+" = "+value+";";
   }
 
+  function stringLiteral():string {
+    const token=tokens[pos++];
+    const raw=/^r(#{0,255})"([\s\S]*)"\1$/.exec(token);
+    if (raw) return JSON.stringify(raw[2]);
+    // Only emit escapes with the same meaning in Rust and TypeScript.
+    if (!/^"(?:[^"\\\n\r]|\\(?:["'\\nrt]|0(?!\d)|x[0-7][\da-fA-F]|u\{[\da-fA-F]{1,6}\}))*"$/.test(token))
+      throw new SyntaxError("預期可轉換的字串常值");
+    return token;
+  }
+
   function constItem():string {
     const name=ident();
     expect(":");
+    const hadStr=imports.has("str");
+    const start=pos;
     const scalar=type();
     expect("=");
-    if (scalar==="readonly char[]" && !bindings.has("char")) {
+    const element=constSliceElement(tokens,start);
+    if (element && scalar==="readonly "+element+"[]" && !bindings.has(element)) {
+      const strings=element==="str";
+      if (strings && !hadStr) imports.delete("str");
       sequence("&","[");
       const entries:string[]=[];
       while (!take("]")) {
-        entries.push(character());
+        entries.push(strings ? stringLiteral() : character());
         if (!take(",")) { expect("]"); break; }
       }
       expect(";");
+      if (strings) return "export const "+name+": readonly string[] = ["+entries.join(", ")+"];";
       return "export const "+name+": "+scalar+" = [\n    "+entries.join(", ")+(entries.length ? "," : "")+"\n];";
     }
     const literal=integerText(peek(),scalar);

@@ -14,7 +14,7 @@ import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
 import { type Rule, importRules, expandImports } from "./macro-imports";
-import { cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
+import { constSliceElement, cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { dirname, join, relative, resolve, sep } from "node:path";
 import { readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Visibility } from "./use";
@@ -105,7 +105,7 @@ type SymbolDef = {
   enumBody?:string[];
   expandedEnum?:string[];
   cowAlias?:string;
-  charSlice?:boolean;
+  sliceElement?:"char"|"str";
   stringFields?:Map<string,string>;
   layout?:EnumLayout;
   hasConstructor?:boolean;
@@ -260,8 +260,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
       if (!earlier || kind !== "const") scope.names.set(name, def);
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
-      if (kind==="const" && !foreign && tokens.slice(end+2,end+8).join(" ")===": & [ char ] =")
-        def.charSlice=true;
+      if (kind==="const" && !foreign && tokens[end+2]===":") def.sliceElement=constSliceElement(tokens,end+3);
       if (["enum","type","struct"].includes(kind)) {
         let params=typeParameters(tokens,end+2);
         def.parameters=params?.names;
@@ -2661,14 +2660,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           item.via.crate!==lib || !["enum","struct","type"].includes(item.def.kind)) return;
       return {path,local:name,glob:false,vis:""};
     };
-    resolveItems.charSlice=(name,nested,uses,frames)=>{
+    resolveItems.sliceElement=(name,nested,uses,frames)=>{
       const scope=scopeAt(nested);
       const use=uses.find(u=>!u.glob && u.local===name);
       const local=blockBinding(scope,{path:[name],local:name,vis:"",glob:false},frames,new Map(),false);
       const item=local ?? (use ? imported(scope,use) : lookup(scope,name,new Set()));
-      if (!item?.def.charSlice || !visible(item,scope) || item.def.inferred || item.def.generated) return false;
+      if (!item?.def.sliceElement || !visible(item,scope) || item.def.inferred || item.def.generated) return;
       const provider=item.def.owner;
-      return !provider.names.has("char") && !provider.uses.some(u=>u.local==="char" || u.glob);
+      const element=item.def.sliceElement;
+      if (provider.uses.some(u=>!u.glob && u.local===element) || lookup(provider,element,new Set())) return;
+      for (const glob of provider.uses.filter(u=>u.glob)) {
+        const source=imported(provider,glob);
+        if (!source || source.def.external || source.def.inferred || source.def.generated) return;
+      }
+      return element;
     };
     resolveItems.globType=(name,nested,globs)=>{
       const scope=scopeAt(nested);

@@ -3981,3 +3981,53 @@ pub fn orientation(origin: geometry::Point) -> geometry::axis::Direction {
     expect((await import(target)).orientation({})).toBe(1);
   });
 });
+
+test("rustc target feature slices reach SSA despite an unrelated enum glob",async()=>{
+  const root=join(process.cwd(),"compiler");
+  const lib=join(root,"rustc_target/src/target_features.rs"),file=join(root,"rustc_codegen_ssa/src/target_features.rs");
+  const input=readFileSync(lib,"utf8").match(/^pub const RUSTC_SPECIFIC_FEATURES:.*$/m)![0];
+  const call=readFileSync(file,"utf8").match(/RUSTC_SPECIFIC_FEATURES\.contains\(&base_feature\)/)![0];
+  const rs="use rustc_target::target_features::RUSTC_SPECIFIC_FEATURES;\npub fn is_rustc_specific_feature(base_feature: &str) -> bool { "+call+" }";
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex(root,join(out,arch),hostCfg(arch)),target=m.target(file);
+      const provider=translate(input,m.target(lib),m.resolver(lib,m.target(lib),()=>undefined,true));
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,p=>p===lib ? provider : undefined,true));
+      const ts=run(rs);
+      expect(similarity(input,provider)).toBeGreaterThanOrEqual(0.6);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(provider).toContain('readonly string[] = ["crt-static"]');
+      expect(ts).toContain("RUSTC_SPECIFIC_FEATURES.includes(base_feature)");
+      expect(()=>run(rs.replace("&str","char"))).toThrow("需要 &str");
+      await Bun.write(m.target(lib),provider);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[lib,provider],[file,ts]]));
+      const api=await import(target);
+      expect(["crt-static","neon","sse","中文👩🏽‍💻"].map(api.is_rustc_specific_feature)).toEqual([true,false,false,false]);
+    }
+  });
+});
+
+test("string slices preserve raw Unicode literals and reject a glob shadowing str",async()=>{
+  const constant=`pub const FEATURES: &'static [&'static str] = &["中👩🏽‍💻", r#"a"b"#, "x\\n",];`;
+  const source="use renamed::FEATURES; pub fn has_feature(value: &str) -> bool { FEATURES.contains(&value) }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":constant,
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":source,
+  },async(src,out)=>{
+    const lib=join(src,"library/src/lib.rs"),file=join(src,"app/src/lib.rs");
+    const m=moduleIndex(src,out),target=m.target(file);
+    const provider=translate(constant,m.target(lib),m.resolver(lib,m.target(lib),()=>undefined,true));
+    const run=(index:ReturnType<typeof moduleIndex>)=>translate(source,target,index.resolver(file,target,p=>p===lib ? provider : undefined,true));
+    const ts=run(m);
+    await Bun.write(m.target(lib),provider);
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[lib,provider],[file,ts]]));
+    const api=await import(target);
+    expect(["中👩🏽‍💻",'a"b',"x\n","x"].map(api.has_feature)).toEqual([true,true,true,false]);
+    await Bun.write(lib,"mod shadow { pub struct str {} } use shadow::*; "+constant);
+    expect(()=>run(moduleIndex(src,out))).toThrow("字串切片");
+  });
+});

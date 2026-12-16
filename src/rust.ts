@@ -264,3 +264,19 @@ const reserved = new Set("arguments case catch class debugger default delete do 
 export function tsName(name: string) {
   return reserved.has(name) ? "$" + name : name;
 }
+
+// Match the complete primitive slice type of a constant, including the
+// assignment boundary so an array or a user-defined type cannot match.
+export function constSliceElement(tokens:string[],start:number):"char"|"str"|undefined {
+  let i=start;
+  if (tokens[i++]!=="&") return;
+  if (tokens[i]==="'" && tokens[i+1]==="static") i+=2;
+  if (tokens[i++]!=="[") return;
+  const borrowed=tokens[i]==="&";
+  if (borrowed) {
+    i++;
+    if (tokens[i]==="'" && tokens[i+1]==="static") i+=2;
+  }
+  const element=borrowed ? "str" : "char";
+  if (tokens[i]===element && tokens[i+1]==="]" && tokens[i+2]==="=") return element;
+}

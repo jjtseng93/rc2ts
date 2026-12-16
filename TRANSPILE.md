@@ -1208,3 +1208,9 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 已解決 rustc_builtin_macros/src/autodiff.rs 的 rustc_ast 隱含匯入衝突。公開路徑可以同時轉送 AttrStyle 的數值列舉和已確認的型別。NormalAttr 和 Attribute 來自 rustc_ast::ast，AttrId 由 rustc_span 重匯出。型別宣告共用定義端的唯一識別，仍屬不透明型別，未提供建構或 clone。明確別名、跨 crate 重匯出、父層型別與子模組列舉、可見性、泛型與生命週期參數都有測試。增量更新只移除沒有其他使用者的路徑。
 
 用上述三個型別作為測試函式參數，執行上游的 AttrStyle::Outer 指派，測得相似度 67.76%。測試端傳入未讀取的佔位物件。ARM64、QEMU x64 與 ARM64 Native AOT 都得到 0，causes 0、unknown 0。兩架構各 11 / 2,277 份完整翻譯與前版一致。整份 autodiff.rs 已進到結構初始化，尚未實作 AttrKind::Normal 的資料建構和 Attribute 的結構常值。
+
+### 跨 crate 的字串切片常數
+
+已讓匯入索引和常數翻譯共用切片型別辨識，涵蓋 `&[char]`、`&[&str]` 和明示的靜態借用。提供端的 `use Stability::*` 並未遮蔽 str，現在會查實際名稱，遇到同名型別或不明的外部 glob 則拒絕推定。測試包含原始字串、中文、emoji、換行、非字串參數和同名遮蔽。
+
+取 rustc_target/src/target_features.rs 的 RUSTC_SPECIFIC_FEATURES 原始常數，以 readonly string[] 輸出，相似度 73.13%。rustc_codegen_ssa/src/target_features.rs 的兩處同形 contains 呼叫取一處測試，只匯入用到的常數並包成函式，片段相似度 66.51%。ARM64、QEMU x64 和 ARM64 Native AOT 對 crt-static、neon、sse、中文👩🏽‍💻 依序得到 true false false false，proven 1、unknown 0、causes 0。兩個架構完整輸出仍各 11 / 2,277。提供端接下來遇到 Stability 的帶資料列舉，整組 use 仍需要它。
