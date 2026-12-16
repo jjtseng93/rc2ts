@@ -3,3 +3,6 @@
 declare const $rustType: unique symbol;
 export type FxIndexMap<K, V> = { readonly [$rustType]: readonly ["rustc_data_structures::fx::FxIndexMap", K, V] };
 export type FxIndexSet<V> = { readonly [$rustType]: readonly ["rustc_data_structures::fx::FxIndexSet", V] };
+export type IndexEntry<K, V> = { readonly [$rustType]: readonly ["rustc_data_structures::fx::IndexEntry", K, V] };
+export type IndexOccupiedEntry<K, V> = { readonly [$rustType]: readonly ["rustc_data_structures::fx::IndexOccupiedEntry", K, V] };
+export type StdEntry<K, V> = { readonly [$rustType]: readonly ["rustc_data_structures::fx::StdEntry", K, V] };

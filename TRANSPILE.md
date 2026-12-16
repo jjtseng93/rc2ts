@@ -1157,3 +1157,9 @@ export type RelateResult<I, T> = Result<T, TypeError<I>>;
 上游 conversions.rs 整檔 61.75%。單一靜態方法的轉換 trait 產生型別，每組無資料列舉實作產生 namespace 與 Self 別名。驗證全部六組、50 個輸入，ARM64 Native AOT causes 0，但命名空間呼叫仍有 50 個 unknown。未涵蓋一般 trait 派發。
 
 四個 MIR 函式的測試片段 60.23%，輸出 3 0 1 1。ARM64 Native AOT causes 0、unknown 0。無參數函式僅在回傳經核實的限定列舉變體、沒有前置引用及 const/static 初始化時使用箭頭寫法。尚未分析任意外部 TS 循環初始化。
+
+### 採用 derive 同名 C、DiagnosticItems C、標準庫短路徑 B
+
+同名 derive 與 trait 的兩種順序均為 61.30%，測試印出 0 1 2 3。巨集綁定使用 $ 前綴，trait 僅保留型別身分。DiagnosticItems 完整輸出為 60.06%，保留 derive 和欄位屬性註解，以 derive: 和帶大括號的型別路徑分開映射。單獨重建時提供 synstructure 0.14.0 的 proc-macro 來源。未實作 StableHash 或 Default 行為。
+
+proc_macro 根模組使用原名，與套件或既有映射衝突時回退至 sysroot- 前綴。合成片段 61.08%，單檔和整樹輸出相同。三案的固定輸入 ARM64 Native AOT 測試均為 causes 0、unknown 0，型別匯入由編譯器擦除。

@@ -2574,6 +2574,13 @@ test("derive lookup preserves same-named trait bindings and renamed imports",asy
       expect(index.resolvePath(file,["self",name])?.kind).toBe("trait");
       expect(resolver.isDerive?.(name,[])).toBe(true);
       expect(resolver.isDerive?.("StableOrd",[])).toBe(false);
+      const rs=source+"#[derive("+name+")] pub enum CollapseMacroDebuginfo { No=0, Unspecified=1, External=2, Yes=3, }";
+      const ts=translate(rs,index.target(file),index.resolver(file,index.target(file),()=>undefined,true));
+      expect(ts).toContain("StableHash as $"+name);
+      expect(ts).toContain('from "type:rustc_data_structures::stable_hash::StableHash"');
+      if (name==="StableHash") expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(()=>translate(rs+" pub fn read() -> u32 { "+name+"() }",index.target(file),
+        index.resolver(file,index.target(file),()=>undefined,true))).toThrow();
       if (name==="HashAlias") expect(resolver.isDerive?.("StableHash",[])).toBe(false);
     }
   });
@@ -3223,14 +3230,20 @@ test("library sources reach both tree and incremental translation",async()=>{
     expect(()=>sourceOptions(["--library="])).toThrow("--library");
     expect(()=>sourceOptions(["--library=one","--library=two"])).toThrow("--library");
     const inputFile=join(src,"src/lib.rs"),target=join(out,"src/lib.ts");
-    // This small input resolves fully but the added namespace import
-    // takes it below the similarity gate. Neither entry point may write it.
-    await expect(translateFile(inputFile,undefined,{source:src,dest:out},undefined,options))
-      .rejects.toThrow("低於 60%");
-    expect(await Bun.file(target).exists()).toBe(false);
-    await expect(translateTree(src,out,undefined,options)).rejects.toThrow("低於 60%");
-    expect(await Bun.file(target).exists()).toBe(false);
-    expect(await Bun.file(join(out,"@deps/sysroot-proc_macro/TokenStream.types.d.ts")).exists()).toBe(false);
+    await translateFile(inputFile,undefined,{source:src,dest:out},undefined,options);
+    const ts=readFileSync(target,"utf8");
+    expect(ts).toContain('import type * as proc_macro from "proc_macro";');
+    expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(await translateTree(src,out,undefined,options)).toEqual({written:1,errors:[]});
+    expect(readFileSync(target,"utf8")).toBe(ts);
+    expect(await Bun.file(join(out,"@deps/sysroot-proc_macro/TokenStream.types.d.ts")).exists()).toBe(true);
+    const config=join(out,"tsconfig.json");
+    const current=await Bun.file(config).json();
+    current.compilerOptions.paths.proc_macro=["./reserved.ts"];
+    await Bun.write(config,JSON.stringify(current,null,2));
+    const conflict=moduleIndex(src,out,hostCfg(),undefined,options.library);
+    expect(translate(input,target,conflict.resolver(inputFile,target,()=>undefined,true)))
+      .toContain('from "sysroot-proc_macro"');
     expect(readFileSync(join(src,"../sys/proc_macro/src/lib.rs"),"utf8")).toBe("pub struct TokenStream(String);");
   });
 });

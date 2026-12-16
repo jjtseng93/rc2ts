@@ -11,6 +11,9 @@
       "dep:object-0.39.1::elf::@4d615ed5f3e39a13": [
         "./@deps/object-0.39.1/elf/constants.4d615ed5f3e39a13.ts"
       ],
+      "derive:rustc_macros::StableHash": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
       "enum:rustc_codegen_llvm::llvm::ffi::AtomicOrdering": [
         "./rustc_codegen_llvm/src/llvm/ffi.AtomicOrdering.enum.ts"
       ],
@@ -71,6 +74,12 @@
       "rustc_ast::util::unicode::TEXT_FLOW_CONTROL_CHARS": [
         "./rustc_ast/src/util/unicode.ts"
       ],
+      "rustc_attr_ir::diagnostic_items": [
+        "./rustc_attr_ir/src/diagnostic_items.ts"
+      ],
+      "rustc_attr_ir::diagnostic_items::DiagnosticItems": [
+        "./rustc_attr_ir/src/diagnostic_items.ts"
+      ],
       "rustc_codegen_llvm/llvm/ffi": [
         "./rustc_codegen_llvm/src/llvm/ffi.enums.ts"
       ],
@@ -79,6 +88,9 @@
       ],
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
+      ],
+      "rustc_data_structures::fx::{FxIndexMap}": [
+        "./rustc_data_structures/src/fx.types.d.ts"
       ],
       "rustc_middle::middle::dependency_format": [
         "./rustc_middle/src/middle/dependency_format.ts"
@@ -106,6 +118,12 @@
       ],
       "rustc_session::config::sigpipe::SIG_IGN": [
         "./rustc_session/src/config/sigpipe.ts"
+      ],
+      "rustc_span::{Symbol}": [
+        "./rustc_span/src/symbol.types.d.ts"
+      ],
+      "rustc_span::def_id::{DefId, DefIdMap}": [
+        "./rustc_span/src/def_id.types.d.ts"
       ],
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
@@ -166,6 +184,9 @@
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts"
     },
     "deriveUsers": {
+      "./rustc_attr_ir/src/diagnostic_items.ts": [
+        "derive:rustc_macros::StableHash"
+      ],
       "./rustc_middle/src/middle/dependency_format.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
@@ -174,6 +195,11 @@
       ]
     },
     "typeUsers": {
+      "./rustc_attr_ir/src/diagnostic_items.ts": [
+        "rustc_data_structures::fx::{FxIndexMap}",
+        "rustc_span::def_id::{DefId, DefIdMap}",
+        "rustc_span::{Symbol}"
+      ],
       "./rustc_middle/src/middle/dependency_format.ts": [
         "type:rustc_data_structures::fx::FxIndexMap",
         "type:rustc_hir::def_id::CrateNum",

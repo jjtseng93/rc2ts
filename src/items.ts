@@ -1539,8 +1539,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect("(");
       const traits: string[] = [];
       do {
+        erasedPositions.add(pos);
         const trait = ident();
-        if (!["Debug", "Copy", "Clone", "Eq", "PartialEq", "PartialOrd", "Ord", "Hash"].includes(trait) &&
+        if (!["Debug", "Default", "Copy", "Clone", "Eq", "PartialEq", "PartialOrd", "Ord", "Hash"].includes(trait) &&
             !(uses.some(u=>u.local===trait) && resolveUse.isDerive?.(trait,nested))) {
           throw new SyntaxError("不支援的 derive");
         }
