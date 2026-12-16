@@ -3801,7 +3801,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       imports.push("import type { Types, Context } from "+JSON.stringify(view.path)+";");
       // Share the backend type between the abstract base and the trait.
       // Keep the slot constraint and implicit prelude in one declaration.
-      const projectContext=()=>{
+      const projectContext=(helpers:string[])=>{
         const local="@"+basename(dest,".ts"),parent=JSON.stringify(view.path);
         const content=[
           "import type { Types, Backend, Context as Parent } from "+parent+";",
@@ -3811,8 +3811,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           '    '+slot+': Parent<R, S, S["'+slot+'"]>;',
           "};",
         ];
+        if (helpers.length) {
+          runtimeCompatUsers.add(resolve(file));
+          content.push('export type { '+helpers.join(", ")+' } from "'+compatSpecifier+'";');
+        }
         typePaths.request(resolve(file),rustPath(scope,"@context"),join(dirname(dest),local+".d.ts"),()=>content.join("\n")+"\n");
-        return [...renderImports(markers),'import type { '+["Types","Context",...markers].join(", ")+' } from "./'+local+'";'];
+        return [...renderImports(markers),'import type { '+["Types","Context",...markers,...helpers].join(", ")+' } from "./'+local+'";'];
       };
       return {imports,project:projectContext,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };

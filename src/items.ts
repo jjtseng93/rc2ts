@@ -266,8 +266,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   const traitTypes=new Set<string>();
   let sliceDepth=0;
+  let constLength:{name:string;used:boolean;imports:Set<string>}|undefined;
   const tupleFields=new Map<string,string[]>();
-  function type(context?:"result"|"ownedTuple"): string {
+  function type(context?:"result"|"ownedTuple"|"fixedElement"): string {
     if (associated && take(associatedOwner)) {
       if (associatedOwner==="Self" && peek()!=="::") return "Self";
       expect("::");
@@ -280,6 +281,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       pos+=5;
       return "string | null";
     }
+    if (constLength && inSignature && take("[")) {
+      const element=type("fixedElement");
+      expect(";");
+      if (peek()!==constLength.name) throw new SyntaxError("陣列長度需要宣告的常數 "+constLength.name);
+      sequence(constLength.name,"]");
+      constLength.used=true;
+      constLength.imports.add("Fixed");
+      return "Fixed<"+element+", "+constLength.name+">";
+    }
     if ((sliceDepth || inSignature) && take("(")) {
       const first=type();
       if (take(")")) return first;
@@ -288,6 +298,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       while (!take(")")) {
         fields.push(type());
         if (!take(",")) { expect(")"); break; }
+      }
+      if (constLength && context==="fixedElement" && fields.length===2) {
+        constLength.imports.add("Pair");
+        return "Pair<"+fields.join(", ")+">";
       }
       const ownedTuple=context==="ownedTuple";
       const tuple=(ownedTuple ? "[" : "readonly [")+fields.join(", ")+"]";
@@ -316,6 +330,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const region=ident();
         if (contextImports && inSignature && region!=="_" && region!=="static" && !regionsInScope.has(region))
           throw new SyntaxError("未宣告的生命週期 "+region);
+      }
+      if (constLength && inSignature && associated && peek()==="mut" && tokens[pos+1]==="Self" && tokens[pos+2]==="::") {
+        expect("mut");
+        constLength.imports.add("mut");
+        return "mut<"+type()+">";
       }
       if (inSignature && associated && peek()==="mut" && tokens[pos+1]==="usize" &&
           !bindings.has("mut") && !bindings.has("usize")) {
@@ -368,6 +387,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     erasedPositions.add(pos);
     const name = ident();
+    if (name===constLength?.name) throw new SyntaxError("常數不可用作型別 "+name);
     if (typeParams.has(name)) return name;
     globReferences.add(name);
     const importedType=importedTypeName(name);
@@ -2223,8 +2243,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const methods=new Map<string,TraitMethod>();
     const required:number[]=[];
-    const targets=new Map<string,{index:number;mutable:boolean;start:number}>();
+    const targets=new Map<string,{mutable:boolean;move?:{start:number;index:number}}>();
     const defaults:string[]=[];
+    const arrayImports=new Set<string>();
     const moved=new Set<number>();
     const delegates:{callee:string;args:string[];projection?:{slot:number;size:number;result:string;params:string[]}}[]=[];
     let hasDefault=false;
@@ -2237,9 +2258,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (methods.has(method) || inherited?.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
       let generic="";
       if (associated && take("<")) {
+        const fixed=context && take("const");
         generic=ident();
         if (bindings.has(generic) || typeParams.has(generic) || generic==="Self") throw new SyntaxError("方法型別名稱衝突 "+generic);
-        typeParams.add(generic);
+        if (fixed) {
+          sequence(":","usize");
+          if (["usize","mut","Fixed","Pair","_"].some(id=>bindings.has(id) || id===generic) || tsName(generic)!==generic)
+            throw new SyntaxError("陣列型別名稱衝突 "+generic);
+          constLength={name:generic,used:false,imports:arrayImports};
+          arrayImports.add("usize");
+        } else typeParams.add(generic);
         expect(">");
       }
       const docs=new Map<number,string[]>();
@@ -2249,7 +2277,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const params=parameters(receiver,docs);
       const result=take("->") ? type("result") : "void";
       inSignature=false;
-      if (generic) typeParams.delete(generic);
+      if (constLength) {
+        if (!constLength.used) throw new SyntaxError("未使用的陣列長度 "+constLength.name);
+        generic="const "+constLength.name+" extends usize";
+        constLength=undefined;
+      } else if (generic) typeParams.delete(generic);
       methods.set(method,{params,result});
       const signature=(self:string)=>{
         const args=receiver ? [self,...params] : params;
@@ -2259,10 +2291,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push(...(docs.get(params.length) ?? []));
         return head+"(\n"+lines.join("\n")+"\n    ): "+result;
       };
+      // The base has Self but no region or CodegenCx parameters.
+      const canMove=context && receiver && method!=="constructor" &&
+        !signature("").includes("$") && !signature("").includes('Self["'+context.slot+'"]');
       if (context && take("{")) {
         // Keep the parent intersection intact. Only the forwarded methods
         // and their abstract targets need an executable base class.
-        if (!receiver || generic || docs.size || bindings.has("Base") || method==="constructor" || peek()!=="self")
+        if (!canMove || generic || docs.size || bindings.has("Base") || peek()!=="self")
           throw new SyntaxError("尚未支援複合 trait 預設方法 "+method);
         sequence("self",".");
         const callee=ident(),target=methods.get(callee),decl=targets.get(callee);
@@ -2273,11 +2308,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           if (!take(",")) { expect(")"); break; }
         }
         expect("}");
-        if (!target || !decl || callee==="constructor" || (decl.mutable && !mutable) || target.result!==result || args.length!==target.params.length ||
-            args.some((id,i)=>!params.includes(id+target.params[i].slice(target.params[i].indexOf(":")))) ||
-            [lines[decl.index],signature("")].some(line=>line.includes("$") || line.includes('Self["'+context.slot+'"]')))
+        if (!target || !decl || (decl.mutable && !mutable) || target.result!==result || args.length!==target.params.length ||
+            args.some((id,i)=>!params.includes(id+target.params[i].slice(target.params[i].indexOf(":")))))
           throw new SyntaxError("無法確認轉送方法 "+callee);
-        for (let i=decl.start;i<=decl.index;i++) moved.add(i);
+        if (decl.move) for (let i=decl.move.start;i<=decl.move.index;i++) moved.add(i);
         defaults.push(...lines.splice(start),"    "+signature("this: Self & this")+" {",
           "        "+(result==="void" ? "" : "return ")+"this."+callee+"("+args.join(", ")+");","    }");
         continue;
@@ -2513,7 +2547,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           "        return this."+callee+"("+args.join(", ")+");","    }");
       } else {
         expect(";");
-        if (context && receiver && !generic) targets.set(method,{index:lines.length,mutable,start});
+        if (canMove && !generic) targets.set(method,{mutable,move:defaults.length ? undefined : {start,index:lines.length}});
+        // Preserve source order once the executable base has started.
+        if (canMove && defaults.length) {
+          defaults.push(...lines.splice(start),"    abstract "+signature("this: Self")+";");
+          continue;
+        }
         required.push(lines.length);
         lines.push("    "+signature(associated ? "this: Self" : "this: this")+";");
       }
@@ -2521,11 +2560,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (context) for (const field of associated!) {
       if (field!==context.slot && !context.fields.has(field)) throw new SyntaxError("未知的關聯型別 "+field);
     }
+    if (context && !defaults.length) for (const id of arrayImports) imports.add("type "+id);
     if (context && defaults.length) {
       if (contextDefaults) throw new SyntaxError("複合 trait 預設方法名稱衝突");
       contextDefaults=true;
       for (const line of context.imports) prelude.delete(line);
-      for (const line of context.project()) prelude.add(line);
+      for (const line of context.project([...arrayImports])) prelude.add(line);
       const constraint="<"+selfArgs.join(", ")+" extends Context<$"+context.region+", Self>>";
       lines[0]=lines[0].replace(generics,constraint);
       const abstract=lines.filter((_,i)=>moved.has(i)).map(line=>line.trimStart().startsWith("//") ? line : "    abstract "+line.trimStart());

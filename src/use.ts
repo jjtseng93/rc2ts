@@ -50,7 +50,7 @@ export type ResolveUse = {
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
   compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>;
     queries:Map<string,{field:string;key:string;spec:string;name:string}>;fields:Set<string>;basis:string};
-  contextTrait?:(body:string[],regions:string[],uses:Use[])=>{imports:string[];project:()=>string[];consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[]};
+  contextTrait?:(body:string[],regions:string[],uses:Use[])=>{imports:string[];project:(helpers:string[])=>string[];consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[]};
   standardBound?:(path:string[],binding?:Use)=>{spec:string;name:string;empty:boolean}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;

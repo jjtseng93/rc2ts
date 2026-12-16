@@ -1,3 +1,4 @@
+import type { Fixed, Pair, mut } from "../src/compat";
 import { indexType } from "../src/index-type";
 import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
@@ -5759,13 +5760,26 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
   });
 },30000);
 
+test("fixed array inference keeps one literal length for a shared const parameter",()=>{
+  function length<const N extends number>(a:Fixed<number,N>, b:Fixed<number,N>):N {
+    expect(a.length).toBe(b.length);
+    return a.length;
+  }
+  const empty:0=length([],[]);
+  const two:2=length([1,2],[3,4]);
+  expect([empty,two]).toEqual([0,2]);
+  type Reject<T extends never>=T;
+  type Union=Reject<Fixed<number,1|2>>;
+  type Dynamic=Reject<Fixed<number,number>>;
+});
+
 test("SSA builder context resolves all backend slots, shared query bounds and Deref through the parent alias",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
   const file=join(dir,"builder.rs"),parent=join(dir,"mod.rs"),upstream=readFileSync(file,"utf8");
   const imports=upstream.split("\n").filter(line=>
     /^use (std::ops::Deref|rustc_attr_ir|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
   const rs=imports.join("\n").replace("{AtomicOrdering, Instance, Ty}","Ty")+"\n"+
-    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    /// Unconditional branch"))+"}";
+    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    // Conditional with expectation"))+"}";
   const client=join(root,"rustc_codegen_llvm/src/builder.rs");
   const useSlot=`use rustc_codegen_ssa::traits::ReturnSlot;
 pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
@@ -5814,11 +5828,34 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       class Branch extends api.Base {
         branches:number[]=[];
         br(dest:number) { this.branches.push(dest); }
+        br_with_phi<const N extends number>(dest:number, inputs:Fixed<Pair<mut<number>,number>,N>) {
+          for (const {first:phi,second:value} of inputs) phi.value=value;
+          this.br(dest);
+        }
+        cond_br(cond:number,yes:number,no:number) { this.br(cond ? yes : no); }
       }
       const branch=new Branch();
       branch.br_with_attrs(0,[]);
       branch.br_with_attrs(42,[]);
-      expect(branch.branches).toEqual([0,42]);
+      const x={value:0},y={value:0};
+      branch.br_with_phi(1,[]);
+      branch.br_with_phi(3,[{first:x,second:7},{first:y,second:9}]);
+      branch.cond_br(0,8,10);
+      expect(branch.branches).toEqual([0,42,1,3,10]);
+      expect([x.value,y.value]).toEqual([7,9]);
+      expect(ts).toContain('abstract br_with_phi<const N extends usize>(this: Self, dest: Self["BasicBlock"], phi_builders: Fixed<Pair<mut<Self["PhiBuilder"]>, Self["Value"]>, N>): void;');
+      expect(ts).toContain('abstract cond_br(this: Self, cond: Self["Value"]');
+      expect(ts.indexOf("br_with_attrs(")).toBeLessThan(ts.indexOf("br_with_phi<"));
+      const extra=rs.slice(0,-1)+"fn fallback(&mut self, cond: Self::Value, a: Self::BasicBlock, b: Self::BasicBlock) { self.cond_br(cond, a, b) }}";
+      expect(render(file,extra)).toContain("this.cond_br(cond, a, b);");
+      expect(readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@builder.d.ts"),"utf8")).toContain('export type { usize, mut, Pair, Fixed } from "@rc2ts/compat"');
+      expect(render(file,rs.replace("const N: usize","const COUNT: usize").replace("; N]","; COUNT]"))).toContain("const COUNT extends usize");
+      expect(()=>render(file,rs.replace("; N]","; M]"))).toThrow("陣列長度");
+      expect(()=>render(file,rs.replace("const N: usize","const N: u32"))).toThrow("usize");
+      expect(()=>render(file,rs.replace("Self::Value); N]","N); N]"))).toThrow("常數不可用作型別");
+      expect(()=>render(file,rs.replace("Self::PhiBuilder,","Self::Missing,"))).toThrow("需要 PhiBuilder");
+      expect(()=>render(file,rs.replace("&mut Self::PhiBuilder","&mut Self::Missing"))).toThrow("未知的關聯型別");
+      expect(()=>render(file,rs.replace("[(&mut Self::PhiBuilder, Self::Value); N]","Self::Value"))).toThrow("未使用的陣列長度");
       expect(readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@builder.d.ts"),"utf8")).toContain('export type { Sized } from "traits/std/prelude/rust_2024"');
       expect(ts).toContain('import { UnrollAttr } from "rustc_attr_ir::UnrollAttr"');
       expect(ts).toContain('_loop_hint_attrs: readonly UnrollAttr[]');
@@ -5841,6 +5878,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(()=>render(file,rs.replace("Indirect(V)","Indirect(V, V)"))).toThrow();
       expect(api.OverflowOp.Mul).toBe(2);
       const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["@rc2ts/compat"][0]).toEndWith("/src/compat.ts");
       expect(paths["rustc_attr_ir::UnrollAttr"]).toEqual(["./rustc_attr_ir/src/data_structures.types.d.ts"]);
       expect(paths["rustc_codegen_ssa::traits::ReturnSlot"]).toEqual(["./rustc_codegen_ssa/src/traits/builder.ts"]);
       const read=(key:string)=>readFileSync(join(dest,paths[key][0]),"utf8");

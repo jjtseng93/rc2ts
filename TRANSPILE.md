@@ -1590,3 +1590,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 沿用前一節的上游片段並保留 UnrollAttr 匯入與完整 br_with_attrs，初版相似度為 58.43%。改由 @builder.d.ts 匯出隱含的 Sized、共用 Types 和包含 CodegenCx 約束的 Context 後，缺少父模組時達 60.10%，提供父模組片段時為 60.13%。將十個後端欄位逐一改成不相容的字串型別，兩架構各得到十個 TS2344。測試後端實際呼叫 br_with_attrs(42, []) 後，br 收到 42。兩組 ARM64 Native AOT 皆為 proven 28、unknown 0、guarded 0、causes 0，結果與 Bun、QEMU x64 一致。雙架構全樹輸出仍為 25 / 2277，完整 builder.rs 停在 br_with_phi 的 const N 泛型參數。
 
 在暫存 compiler 副本中用上述片段替換 builder.rs 後，ARM64 全樹生成的 @builder.d.ts 與增量翻譯逐位元相同，builder.ts 只多出生成器標頭。補入 Bun 型別參照後 422 個檔案通過嚴格檢查。此測試未替換專案內的上游檔案，片段不計入完整輸出數量。
+
+### br_with_phi 的常數參數、固定陣列與可變參照
+
+複合 trait 的方法簽名已支援一個 const N: usize 參數，以及用該參數表示長度的陣列。以 TypeScript 的 const N extends usize 保留長度，透過 @builder.d.ts 從 @rc2ts/compat 再匯出 Fixed、Pair、mut 和 usize。Fixed 用空元組或非空元組讓 TS 推斷常值長度，並排除 number 和多個長度的聯集。此處以型別檢查長度，沒有加入執行期長度檢查。尚未處理一般常數運算式、任意數量的 const 參數和 Rust 借用檢查。
+
+測試片段延伸到 cond_br，保留 br_with_phi 的註解和順序。用 JS 陣列表示兩欄元組時相似度 60.43%，測試後端在迴圈中同時讀取物件和數字，Native AOT 回報一個 unknown-object。陣列解構、for of 索引與一般索引迴圈都出現同樣原因。改用數字鍵物件時有七個原因。固定陣列中的兩欄元組改用 Pair 的 first 和 second 欄位，第一欄透過 mut 保留可變參照，直接讀取或具名解構都降至零。既有切片和其他元組的表示維持原樣。
+
+缺少父模組時相似度為 60.37%，提供父模組片段時為 60.39%。兩組 ARM64 Native AOT 皆為 proven 30、guarded 0、unknown 0、causes 0。測試後端接收空陣列及兩筆資料，更新兩個參照為 7 和 9 並跳到指定目的地，結果與 Bun、QEMU x64 一致。此處翻譯的是方法宣告，測試用的後端實作為手寫 TS。兩架構的生成宣告各拒絕九組錯誤呼叫，涵蓋長度、動態陣列、長度聯集、元素及參照型別。暫存 compiler 副本換入片段後產生的 builder.ts 與 @builder.d.ts 除生成標頭外和增量版本一致，422 個檔案通過嚴格檢查。原始全樹仍為 25 / 2277 個完整檔案，下一個未支援的預設方法為 cond_br_with_expect。

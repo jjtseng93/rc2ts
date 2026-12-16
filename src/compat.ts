@@ -18,6 +18,13 @@ export type u64 = bigint;
 export type u8 = number;
 export type u16 = number;
 export type usize = number;
+// Named slots keep unlike tuple elements separate in Bun Native AOT.
+export type Pair<A,B> = { readonly first:A; readonly second:B };
+// Multiple arguments sharing N must not infer a union of different lengths.
+type SingleLength<N,All=N> = N extends unknown ? [All] extends [N] ? unknown : never : never;
+// A tuple context lets TS infer the literal length even for [].
+export type Fixed<T,N extends usize> = (readonly [] | readonly [T, ...T[]])
+  & { readonly length:N } & (number extends N ? never : unknown) & SingleLength<N>;
 export function assert(condition:boolean):void {
   if (!condition) throw new RangeError("Rust index out of range");
 }
