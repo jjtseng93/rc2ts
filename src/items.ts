@@ -1454,7 +1454,55 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect("->");
     const result = type();
     const args = params.length ? "\n    " + params.join(",\n    ") + trailing + "\n" : "";
-    return `export function ${name}(${args}): ${result} ${block("")}`;
+    const body=block("");
+    // A constant enum projection has no eager initializer. Keep a hoisted
+    // declaration when a call could run before this definition.
+    const projection=/^\{\s*return ([\w$.]+)\.(\w+);\s*\}$/.exec(body);
+    if (!args && projection && projection[1]===result && result.includes(".") &&
+        unitVariants(result)?.includes(projection[2]) && !tokens.includes("const") &&
+        !tokens.includes("static") && !tokens.slice(0,pos-1).some((t,i)=>t===name && tokens[i-1]!=="fn"))
+      return "export const "+name+" = (): "+result+" => "+result+"."+projection[2]+";";
+    return `export function ${name}(${args}): ${result} ${body}`;
+  }
+
+  // A static conversion trait with one argument and a Self return type.
+  const conversions=new Map<string,string>();
+  const implementations=new Set<string>();
+  function conversionTrait() {
+    const name=ident();
+    expect("<");
+    const param=ident();
+    sequence(">","{","fn");
+    const method=ident();
+    expect("(");
+    const arg=ident();
+    sequence(":",param,")","->","Self",";","}");
+    conversions.set(name,method);
+    return "export type "+name+"<"+param+", Self> = { "+method+"("+arg+": "+param+"): Self };";
+  }
+  function conversionImpl() {
+    const trait=ident(),method=conversions.get(trait)!;
+    expect("<");
+    const input=ident();
+    sequence(">","for");
+    const target=type();
+    const members=unitVariants(target);
+    if (!members || !target.includes(".")) throw new SyntaxError("需要完整的目標列舉路徑 "+target);
+    const namespace=target.split(".").at(-1)!+trait;
+    if (bindings.has(namespace) || implementations.has(namespace)) throw new SyntaxError("實作名稱衝突 "+namespace);
+    implementations.add(namespace);
+    sequence("{","fn",method);
+    const params=parameters();
+    if (params.length!==1 || !params[0].endsWith(": "+input)) throw new SyntaxError("實作參數與 trait 不符");
+    sequence("->","Self");
+    const body=block("    ");
+    for (const result of body.matchAll(/\breturn\s+([^;]+);/g)) {
+      if (!result[1].startsWith("Self.") || !members.includes(result[1].slice(5)))
+        throw new SyntaxError("需要 Self 的列舉變體 "+result[1]);
+    }
+    expect("}");
+    return ["export namespace "+namespace+" {","    import Self = "+target+";",
+      "    export function "+method+"("+params[0]+"): Self "+body,"}"].join("\n");
   }
 
   const afterDefinition=new Map<string,string[]>();
@@ -1510,6 +1558,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (take("impl")) {
       const name=peek();
+      if (conversions.has(name)) {
+        items.push([...docs,conversionImpl()].join("\n"));
+        continue;
+      }
       if (!structs.delete(name)) throw new SyntaxError("需要同模組已宣告的 struct "+name);
       recordDefinition(name);
       items.push([...docs,constructorItem(name)].join("\n"));
@@ -1533,6 +1585,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         item=structItem(itemDerives);
       }
     }
+    else if (take("trait")) item = conversionTrait();
     else if (take("type")) item = aliasItem();
     else if (take("const")) item = constItem();
     else if (take("fn")) item = functionItem();

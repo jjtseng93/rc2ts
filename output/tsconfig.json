@@ -11,6 +11,42 @@
       "dep:object-0.39.1::elf::@4d615ed5f3e39a13": [
         "./@deps/object-0.39.1/elf/constants.4d615ed5f3e39a13.ts"
       ],
+      "enum:rustc_codegen_llvm::llvm::ffi::AtomicOrdering": [
+        "./rustc_codegen_llvm/src/llvm/ffi.AtomicOrdering.enum.ts"
+      ],
+      "enum:rustc_codegen_llvm::llvm::ffi::AtomicRmwBinOp": [
+        "./rustc_codegen_llvm/src/llvm/ffi.AtomicRmwBinOp.enum.ts"
+      ],
+      "enum:rustc_codegen_llvm::llvm::ffi::debuginfo::DebugEmissionKind": [
+        "./rustc_codegen_llvm/src/llvm/ffi.debuginfo.DebugEmissionKind.enum.ts"
+      ],
+      "enum:rustc_codegen_llvm::llvm::ffi::IntPredicate": [
+        "./rustc_codegen_llvm/src/llvm/ffi.IntPredicate.enum.ts"
+      ],
+      "enum:rustc_codegen_llvm::llvm::ffi::RealPredicate": [
+        "./rustc_codegen_llvm/src/llvm/ffi.RealPredicate.enum.ts"
+      ],
+      "enum:rustc_codegen_llvm::llvm::ffi::Visibility": [
+        "./rustc_codegen_llvm/src/llvm/ffi.Visibility.enum.ts"
+      ],
+      "enum:rustc_codegen_ssa::common::AtomicRmwBinOp": [
+        "./rustc_codegen_ssa/src/common.AtomicRmwBinOp.enum.ts"
+      ],
+      "enum:rustc_codegen_ssa::common::IntPredicate": [
+        "./rustc_codegen_ssa/src/common.IntPredicate.enum.ts"
+      ],
+      "enum:rustc_codegen_ssa::common::RealPredicate": [
+        "./rustc_codegen_ssa/src/common.RealPredicate.enum.ts"
+      ],
+      "enum:rustc_middle::ty::AtomicOrdering": [
+        "./rustc_middle/src/ty/consts/int.AtomicOrdering.enum.ts"
+      ],
+      "enum:rustc_session::config::DebugInfo": [
+        "./rustc_session/src/config.DebugInfo.enum.ts"
+      ],
+      "enum:rustc_target::spec::SymbolVisibility": [
+        "./rustc_target/src/spec/mod.SymbolVisibility.enum.ts"
+      ],
       "rustc_ast::entry": [
         "./rustc_ast/src/entry.ts"
       ],
@@ -34,6 +70,15 @@
       ],
       "rustc_ast::util::unicode::TEXT_FLOW_CONTROL_CHARS": [
         "./rustc_ast/src/util/unicode.ts"
+      ],
+      "rustc_codegen_llvm/llvm/ffi": [
+        "./rustc_codegen_llvm/src/llvm/ffi.enums.ts"
+      ],
+      "rustc_codegen_llvm/llvm/ffi/debuginfo": [
+        "./rustc_codegen_llvm/src/llvm/ffi.debuginfo.enums.ts"
+      ],
+      "rustc_codegen_ssa/common": [
+        "./rustc_codegen_ssa/src/common.enums.ts"
       ],
       "rustc_middle::middle::dependency_format": [
         "./rustc_middle/src/middle/dependency_format.ts"
@@ -138,6 +183,35 @@
       "./rustc_trait_selection/src/traits/query/method_autoderef.ts": [
         "type:rustc_middle::traits::query",
         "type:rustc_middle::traits::query::{CandidateStep,MethodAutoderefBadTy,MethodAutoderefStepsResult}"
+      ]
+    },
+    "macroEnumUsers": {
+      "./rustc_codegen_llvm/src/llvm/conversions.ts": [
+        "enum:rustc_codegen_llvm::llvm::ffi::AtomicOrdering",
+        "enum:rustc_codegen_llvm::llvm::ffi::AtomicRmwBinOp",
+        "enum:rustc_codegen_llvm::llvm::ffi::IntPredicate",
+        "enum:rustc_codegen_llvm::llvm::ffi::RealPredicate",
+        "enum:rustc_codegen_llvm::llvm::ffi::Visibility",
+        "enum:rustc_codegen_llvm::llvm::ffi::debuginfo::DebugEmissionKind",
+        "enum:rustc_codegen_ssa::common::AtomicRmwBinOp",
+        "enum:rustc_codegen_ssa::common::IntPredicate",
+        "enum:rustc_codegen_ssa::common::RealPredicate",
+        "enum:rustc_middle::ty::AtomicOrdering",
+        "enum:rustc_session::config::DebugInfo",
+        "enum:rustc_target::spec::SymbolVisibility"
+      ]
+    },
+    "enumNamespaceUsers": {
+      "./rustc_codegen_llvm/src/llvm/conversions.ts": [
+        "enum:rustc_codegen_llvm::llvm::ffi::AtomicOrdering",
+        "enum:rustc_codegen_llvm::llvm::ffi::AtomicRmwBinOp",
+        "enum:rustc_codegen_llvm::llvm::ffi::debuginfo::DebugEmissionKind",
+        "enum:rustc_codegen_llvm::llvm::ffi::IntPredicate",
+        "enum:rustc_codegen_llvm::llvm::ffi::RealPredicate",
+        "enum:rustc_codegen_llvm::llvm::ffi::Visibility",
+        "enum:rustc_codegen_ssa::common::AtomicRmwBinOp",
+        "enum:rustc_codegen_ssa::common::IntPredicate",
+        "enum:rustc_codegen_ssa::common::RealPredicate"
       ]
     },
     "dependencyUsers": {

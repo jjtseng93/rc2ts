@@ -1151,3 +1151,9 @@ export type RelateResult<I, T> = Result<T, TypeError<I>>;
 ### 採用 Unicode E
 
 完整 unicode.rs 相似度 60.19%。保留字元表、loop、match 和 memchr 呼叫。只在來源為 str.as_bytes()、搜尋三位元組 UTF-8 起始值且切片正好涵蓋該字元時使用不複製的 Buffer 檢視。其他長度或不確定的切片仍拒絕。兩種目標各測 U+2000 至 U+2FFF 與混合 emoji，固定命中和未命中輸入的 ARM64 Native AOT 報告 proven 8、unknown 0、guarded 0、causes 0。
+
+### 採用 LLVM conversions B 與 MIR 常數回傳 B
+
+上游 conversions.rs 整檔 61.75%。單一靜態方法的轉換 trait 產生型別，每組無資料列舉實作產生 namespace 與 Self 別名。驗證全部六組、50 個輸入，ARM64 Native AOT causes 0，但命名空間呼叫仍有 50 個 unknown。未涵蓋一般 trait 派發。
+
+四個 MIR 函式的測試片段 60.23%，輸出 3 0 1 1。ARM64 Native AOT causes 0、unknown 0。無參數函式僅在回傳經核實的限定列舉變體、沒有前置引用及 const/static 初始化時使用箭頭寫法。尚未分析任意外部 TS 循環初始化。

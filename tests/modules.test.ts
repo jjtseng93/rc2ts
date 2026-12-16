@@ -3672,3 +3672,48 @@ test("UTF-8 triple patterns preserve upstream control characters and emoji on bo
     }
   });
 });
+
+test("complete LLVM trait conversion namespaces execute every upstream conversion",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_llvm/src/llvm/conversions.rs");
+  const rs=readFileSync(file,"utf8");
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex("compiler",join(out,arch),hostCfg(arch)),target=m.target(file);
+      const render=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=render(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("import Self = llvm__debuginfo.DebugEmissionKind;");
+      expect(()=>render(rs.replace("Self::Hidden","Self::Bad"))).toThrow("Self");
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      for (const [name,values] of Object.entries({
+        Visibility:[1,2,0],IntPredicate:Array.from({length:10},(_,i)=>i+32),
+        RealPredicate:Array.from({length:16},(_,i)=>i),AtomicRmwBinOp:Array.from({length:11},(_,i)=>i),
+        AtomicOrdering:[2,5,4,6,7],DebugEmissionKind:[0,3,2,1,1],
+      })) expect(values.map((_,i)=>api[name+"FromGeneric"].from_generic(i))).toEqual(values);
+    }
+  });
+},60000);
+
+test("constant MIR projections use arrows only without early references",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/mir/mod.rs");
+  const rs=`use rustc_middle::mir;
+pub fn call_source() -> mir::CallSource { mir::CallSource::Use }
+pub fn shared_borrow() -> mir::Mutability { mir::Mutability::Not }
+pub fn negate() -> mir::UnOp { mir::UnOp::Neg }
+pub fn argument() -> mir::LocalKind { mir::LocalKind::Arg }`;
+  await fixture({"empty.rs":""},async(_,out)=>{
+    const m=moduleIndex("compiler",out),target=m.target(file);
+    const render=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+    const ts=render(rs);
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts.match(/=> mir\./g)).toHaveLength(4);
+    expect(render(rs.replace("pub fn call_source","pub fn before() -> mir::CallSource { call_source() } pub fn call_source")))
+      .toContain("function call_source()");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const api=await import(target);
+    expect([api.call_source(),api.shared_borrow(),api.negate(),api.argument()]).toEqual([3,0,1,1]);
+  });
+});
