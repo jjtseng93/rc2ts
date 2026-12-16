@@ -45,6 +45,38 @@ export type Result<T,E> = { ok:true; value:T } | { ok:false; error:E };
 export function Ok<T>(value:T):Result<T,never> { return {ok:true,value}; }
 export function Err<E>(error:E):Result<never,E> { return {ok:false,error}; }
 
+// The remaining count follows the source, including partial consumption.
+// Like Option<T>, these adapters reserve null for the end of iteration.
+export interface ExactSizeIterator<T extends {} = {}> extends Iterable<T> {
+  len(): usize;
+  next(): Option<T>;
+  map<U extends {}>(fn:(item:T)=>U): ExactSizeIterator<U>;
+}
+
+export class ArrayIter<T extends {}> implements ExactSizeIterator<T> {
+  private offset=0;
+  constructor(private readonly items:readonly T[]) {}
+  len() { return this.items.length-this.offset; }
+  next() { return this.len() ? this.items[this.offset++] : null; }
+  map<U extends {}>(fn:(item:T)=>U): ExactSizeIterator<U> { return new Mapped(this,fn); }
+  *[Symbol.iterator](): IterableIterator<T> {
+    for (let item=this.next();item!==null;item=this.next()) yield item;
+  }
+}
+
+class Mapped<T extends {},U extends {}> implements ExactSizeIterator<U> {
+  constructor(private readonly input:ExactSizeIterator<T>,private readonly fn:(item:T)=>U) {}
+  len() { return this.input.len(); }
+  next() {
+    const item=this.input.next();
+    return item===null ? null : this.fn(item);
+  }
+  map<V extends {}>(fn:(item:U)=>V): ExactSizeIterator<V> { return new Mapped(this,fn); }
+  *[Symbol.iterator](): IterableIterator<U> {
+    for (let item=this.next();item!==null;item=this.next()) yield item;
+  }
+}
+
 // Rust callers expect Option<T> from next(). JS for-of uses a separate adapter.
 export class FromFn<T> {
   constructor(private readonly produce: () => Option<T>) {}

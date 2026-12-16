@@ -1,4 +1,4 @@
-import type { Fixed, Pair, mut } from "../src/compat";
+import { ArrayIter, type ExactSizeIterator, type Fixed, type Pair, type mut } from "../src/compat";
 import { indexType } from "../src/index-type";
 import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
@@ -5597,6 +5597,10 @@ test("standard trait aliases resolve a prelude trait and a renamed module across
 const codegenSources={
   ...miscSources,
   "../sys/core/src/lib.rs":miscSources["../sys/core/src/lib.rs"]+`
+    pub mod iter {
+      pub trait Iterator {}
+      pub trait ExactSizeIterator: Iterator { fn len(&self) -> usize { 0 } }
+    }
     pub mod ops {
       pub const trait Deref { type Target: ?Sized; fn deref(&self) -> &Self::Target; }
       mod range { pub struct Range<T> { pub start:T, pub end:T } } pub use range::Range; }
@@ -5605,8 +5609,8 @@ const codegenSources={
   `,
   "../sys/std/src/lib.rs":`
     pub struct String {}
-    pub use core::{cell, ops, fmt};
-    pub mod prelude { pub mod rust_2024 { pub use crate::String; pub use core::marker::{Copy, Sized}; } }
+    pub use core::{cell, ops, fmt, iter};
+    pub mod prelude { pub mod rust_2024 { pub use crate::String; pub use core::marker::{Copy, Sized}; pub use crate::iter::ExactSizeIterator; } }
   `,
 };
 
@@ -5779,7 +5783,7 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
   const imports=upstream.split("\n").filter(line=>
     /^use (std::ops::Deref|rustc_attr_ir|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
   const rs=imports.join("\n").replace("{AtomicOrdering, Instance, Ty}","Ty")+"\n"+
-    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    fn switch("))+"}";
+    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    fn invoke("))+"}";
   const client=join(root,"rustc_codegen_llvm/src/builder.rs");
   const useSlot=`use rustc_codegen_ssa::traits::ReturnSlot;
 pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
@@ -5828,6 +5832,11 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       class Branch extends api.Base {
         branches:number[]=[];
         hints:boolean[]=[];
+        cases?:ExactSizeIterator<readonly [bigint,number]>;
+        switch(v:number,other:number,cases:ExactSizeIterator<readonly [bigint,number]>) {
+          this.cases=cases;
+          this.br(v || other);
+        }
         expect(cond:number,expected:boolean) {
           this.hints.push(expected);
           return expected ? cond : 0;
@@ -5851,7 +5860,17 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       branch.cond_br_with_expect(1,11,12,false);
       branch.cond_br_with_expect(1,11,12,true);
       expect(branch.hints).toEqual([false,true]);
-      expect(branch.branches).toEqual([0,42,1,3,10,11,12,11]);
+      const high=(1n<<120n)+2n;
+      const cases=new ArrayIter<[bigint,number,boolean]>([[1n,10,false],[high,20,true]]);
+      branch.switch_with_weights(0,13,false,cases);
+      expect(branch.branches).toEqual([0,42,1,3,10,11,12,11,13]);
+      expect(cases.len()).toBe(2);
+      expect(branch.cases!.len()).toBe(2);
+      expect(branch.cases!.next()).toEqual([1n,10]);
+      expect(cases.len()).toBe(1);
+      expect([...branch.cases!]).toEqual([[high,20]]);
+      expect(branch.cases!.len()).toBe(0);
+      expect(cases.next()).toBeNull();
       expect(ts).toContain('abstract expect(this: Self, cond: Self["Value"], expected: bool): Self["Value"];');
       const renamedHint=rs.replace("Some(expect)","Some(flag)").replace("self.expect(cond, expect)","self.expect(cond, flag)");
       expect(render(file,renamedHint)).toContain("cond = this.expect(cond, expect);");
@@ -5870,7 +5889,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(ts.indexOf("br_with_attrs(")).toBeLessThan(ts.indexOf("br_with_phi<"));
       const extra=rs.slice(0,-1)+"fn fallback(&mut self, cond: Self::Value, a: Self::BasicBlock, b: Self::BasicBlock) { self.cond_br(cond, a, b) }}";
       expect(render(file,extra)).toContain("this.cond_br(cond, a, b);");
-      expect(readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@builder.d.ts"),"utf8")).toContain('export type { usize, mut, Pair, Fixed, Option, bool } from "@rc2ts/compat"');
+      expect(readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@builder.d.ts"),"utf8")).toContain('export type { usize, mut, Pair, Fixed, Option, bool, u128 } from "@rc2ts/compat"');
       expect(render(file,rs.replace("const N: usize","const COUNT: usize").replace("; N]","; COUNT]"))).toContain("const COUNT extends usize");
       expect(()=>render(file,rs.replace("; N]","; M]"))).toThrow("陣列長度");
       expect(()=>render(file,rs.replace("const N: usize","const N: u32"))).toThrow("usize");
@@ -5905,6 +5924,17 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(paths["rustc_codegen_ssa::traits::ReturnSlot"]).toEqual(["./rustc_codegen_ssa/src/traits/builder.ts"]);
       const read=(key:string)=>readFileSync(join(dest,paths[key][0]),"utf8");
       expect(read("traits/std/ops")).toContain("type:target:core::ops::Deref");
+      expect(read("traits/std/prelude/rust_2024")).toContain("type:trait:core::iter::ExactSizeIterator");
+      expect(read("type:trait:core::iter::ExactSizeIterator")).toContain('export type { ExactSizeIterator } from "@rc2ts/compat"');
+      const renamedIter="use std::iter::ExactSizeIterator as SizedCases;\n"+rs.replaceAll("ExactSizeIterator","SizedCases");
+      expect(render(file,renamedIter)).toContain('ExactSizeIterator as SizedCases } from "traits/std/iter"');
+      const moduleIter="use std::iter as it;\n"+rs.replaceAll("impl ExactSizeIterator","impl it::ExactSizeIterator");
+      expect(render(file,moduleIter)).toContain('import type * as it from "traits/std/iter"');
+      expect(()=>render(file,"use rustc_span::Span as ExactSizeIterator;\n"+rs)).toThrow("定長迭代器");
+      expect(()=>render(file,rs.replace("| (val, bb)","| (bb, val)"))).toThrow("投影型別不符");
+      expect(()=>render(file,rs.replace("(val, bb, _)","(val, bb)"))).toThrow("投影欄位數不符");
+      expect(()=>render(file,rs.replace("(val, bb, _)","(val, val, _)"))).toThrow("迭代器綁定");
+      expect(()=>render(file,rs.replace("| (val, bb)","| (val, _)"))).toThrow("投影型別不符");
       expect(read("type:rustc_codegen_ssa::traits::@bounds")).toContain("[K in keyof Types]");
       expect(()=>render(file,rs.replace("Value = Self::Value,",""))).toThrow("關聯型別清單");
       expect(()=>render(file,rs.replace("Value = Self::Value","Value = Self::Function"))).toThrow("需要 Value");

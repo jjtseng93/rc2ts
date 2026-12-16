@@ -3855,7 +3855,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       };
       return {imports,project:projectContext,parentTransform,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
-    if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding)=>{
+    if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind)=>{
       const scope=scopeAt([]);
       let item:Resolved|undefined;
       if (binding) {
@@ -3866,7 +3866,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (!item || !visible(item,scope)) return;
         }
       } else {
-        if (path.length!==1 || scope.typePrelude===false || lookup(scope,path[0],new Set())) return;
+        if (path.length!==1 || scope.noPrelude || scope.typePrelude===false || lookup(scope,path[0],new Set())) return;
         const origin=scope.typePrelude ?? "std";
         item=follow(scope,["",origin,"prelude","rust_"+scope.crate.edition,path[0]]);
         if (!item || item.via.crate!==sysroot.get(origin)) return;
@@ -3878,7 +3878,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const identity=rustPath(def.owner,def.name);
       const pkg="sysroot-"+def.owner.crate.name;
       const output=join(out,"@deps",pkg,...identity.split("::").slice(1))+".trait.d.ts";
-      const source=typePaths.request(resolve(file),"trait:"+identity,output,()=>
+      const exact=def.name==="ExactSizeIterator" && def.owner.crate===sysroot.get("core");
+      if (kind==="iterator" && !exact) return;
+      if (exact) {
+        const canonical=follow(scope,["","core","iter","ExactSizeIterator"]);
+        const header=def.traitHeader;
+        if (canonical?.def!==def || header?.parent!=="Iterator" ||
+            !header.body.join(" ").includes("fn len ( & self ) -> usize {")) return;
+        runtimeCompatUsers.add(resolve(file));
+      }
+      const source=typePaths.request(resolve(file),"trait:"+identity,output,()=>exact ?
+        'export type { ExactSizeIterator } from "'+compatSpecifier+'";\n' :
         "declare const $trait: unique symbol;\nexport type "+def.name+" = { readonly [$trait]: "+JSON.stringify(identity)+" };\n");
       // Keep the public sysroot route (std::fmt may reexport alloc::fmt)
       // while the unique type identity follows the original core trait.

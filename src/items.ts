@@ -268,7 +268,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   let sliceDepth=0;
   let constLength:{name:string;used:boolean;imports:Set<string>}|undefined;
   const tupleFields=new Map<string,string[]>();
-  function type(context?:"result"|"ownedTuple"|"fixedElement"): string {
+  const iteratorTuples=new Map<string,string[]>();
+  function type(context?:"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
     if (associated && take(associatedOwner)) {
       if (associatedOwner==="Self" && peek()!=="::") return "Self";
       expect("::");
@@ -305,10 +306,34 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       const ownedTuple=context==="ownedTuple";
       const tuple=(ownedTuple ? "[" : "readonly [")+fields.join(", ")+"]";
-      if (ownedTuple) tupleFields.set(tuple,fields);
+      if (ownedTuple || context==="iteratorItem") tupleFields.set(tuple,fields);
       return tuple;
     }
     if (take("impl")) {
+      const member=tokens[pos+1]==="::";
+      const open=pos+(member ? 3 : 1);
+      if (inSignature && !nested.length && tokens[open]==="<" && tokens[open+1]==="Item" &&
+          (peek()!=="Iterator" || bindings.has("Iterator"))) {
+        erasedPositions.add(pos);
+        const root=ident(),matches=uses.filter(u=>!u.glob && u.local===root);
+        const path=[root];
+        if (take("::")) { erasedPositions.add(pos); path.push(ident()); }
+        const binding=matches[0];
+        const ref=matches.length<2 && !binding?.vis && !privateGlobs.length && !typeParams.has(root) &&
+          (binding || !bindings.has(root)) && resolveUse.standardBound?.(path,binding,"iterator");
+        if (!ref || tsName(root)!==root) throw new SyntaxError("無法確認定長迭代器 "+path.join("::"));
+        if (binding) boundImports.add(root);
+        const name=path.join(".");
+        const label=member ? "* as "+root : "{ "+ref.name+(name===ref.name ? "" : " as "+name)+" }";
+        prelude.add("import type "+label+" from "+JSON.stringify(ref.spec)+";");
+        sequence("<","Item","=");
+        const tuple=type("iteratorItem"),fields=tupleFields.get(tuple);
+        expect(">");
+        if (!fields) throw new SyntaxError("需要定長迭代器元組");
+        const result=name+"<"+tuple+">";
+        iteratorTuples.set(result,fields);
+        return result;
+      }
       if (associated && !bindings.has("FnOnce") && take("FnOnce")) {
         sequence("(","&","mut","Self",")","->");
         return "(self: Self) => "+type();
@@ -2177,6 +2202,35 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     boundAliases.add(name);
     return "export type "+name+" = "+parts.join(" & ")+";";
   }
+  // Only tuple projections preserve the audited source and destination
+  // element types without translating an arbitrary Rust closure.
+  function iteratorMap(arg:string,params:string[],expected:string) {
+    const actual=params.find(p=>p.startsWith(arg+": "))?.slice(arg.length+2);
+    const from=actual && iteratorTuples.get(actual),to=iteratorTuples.get(expected);
+    if (!from || !to) throw new SyntaxError("無法確認迭代器投影 "+arg);
+    sequence("map","(","|","(");
+    const names:string[]=[];
+    while (!take(")")) {
+      const id=ident();
+      if (id!=="_" && (names.includes(id) || id==="this" || tsName(id)!==id)) throw new SyntaxError("無效的迭代器綁定 "+id);
+      names.push(id);
+      if (!take(",")) { expect(")"); break; }
+    }
+    sequence("|","(");
+    const fields:string[]=[];
+    while (!take(")")) {
+      const id=ident(),index=names.indexOf(id);
+      if (id==="_" || index<0 || from[index]!==to[fields.length]) throw new SyntaxError("迭代器投影型別不符 "+id);
+      fields.push(id);
+      if (!take(",")) { expect(")"); break; }
+    }
+    expect(")");
+    if (names.length!==from.length || fields.length!==to.length) throw new SyntaxError("迭代器投影欄位數不符");
+    while (names.at(-1)==="_") names.pop();
+    const pattern=names.map(id=>id==="_" ? "" : id).join(", ");
+    return arg+".map((["+pattern+"]) => ["+fields.join(", ")+"] as const)";
+  }
+
   function methodTrait():string {
     const parentUses:Use[]=[];
     const name=ident();
@@ -2328,16 +2382,24 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         }
         sequence("self",".");
         const callee=ident(),target=methods.get(callee),decl=targets.get(callee);
+        if (!target || !decl || (decl.mutable && !mutable) || target.result!==result)
+          throw new SyntaxError("無法確認轉送方法 "+callee);
         const args:string[]=[];
         expect("(");
         while (!take(")")) {
-          args.push(ident());
+          const arg=ident(),param=target.params[args.length];
+          if (!param) throw new SyntaxError("無法確認轉送方法 "+callee);
+          const expected=param.slice(param.indexOf(": ")+2);
+          if (take(".")) {
+            args.push(iteratorMap(arg,params,expected));
+          } else {
+            if (!params.includes(arg+": "+expected)) throw new SyntaxError("無法確認轉送方法 "+callee);
+            args.push(arg);
+          }
           if (!take(",")) { expect(")"); break; }
         }
         expect("}");
-        if (!target || !decl || (decl.mutable && !mutable) || target.result!==result || args.length!==target.params.length ||
-            args.some((id,i)=>!params.includes(id+target.params[i].slice(target.params[i].indexOf(":")))))
-          throw new SyntaxError("無法確認轉送方法 "+callee);
+        if (args.length!==target.params.length) throw new SyntaxError("無法確認轉送方法 "+callee);
         if (decl.move) for (let i=decl.move.start;i<=decl.move.index;i++) moved.add(i);
         defaults.push(...lines.splice(start),"    "+signature("this: Self & this")+" {",...prefix,
           "        "+(result==="void" ? "" : "return ")+"this."+callee+"("+args.join(", ")+");","    }");
@@ -2594,6 +2656,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       for (const line of context.imports) prelude.delete(line);
       if (prelude.delete("type Option<T> = T | null;")) helpers.add("Option");
       if (prelude.delete("type bool = boolean;")) helpers.add("bool");
+      for (const entry of imports) if (entry.startsWith("type ")) {
+        helpers.add(entry.slice(5));
+        imports.delete(entry);
+      }
       for (const line of context.project([...helpers])) prelude.add(line);
       const constraint="<"+selfArgs.join(", ")+" extends Context<$"+context.region+", Self>>";
       lines[0]=lines[0].replace(generics,constraint);
@@ -2852,7 +2918,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.globReferences=directives.inheritedEnums;
     directives.valueUses=directives.inheritedEnums;
   }
-  if (boundAliases.size || contextImports) {
+  if (boundAliases.size || contextImports || boundImports.size) {
     // Only consume imports proven to be type-only. A second, executable
     // reference to the module still requires a runtime provider.
     for (let i=0;i<tokens.length;i++) if (!erasedPositions.has(i) && boundImports.has(tokens[i]))

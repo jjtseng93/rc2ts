@@ -1606,3 +1606,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 上游片段延伸至 cond_br_with_expect。缺少父模組時相似度為 60.02%，提供父模組片段時為 60.04%。用 !== null 判斷後，None 跳過 expect，Some(false) 和 Some(true) 都會呼叫它，再將回傳值傳入 cond_br。測試後端刻意依提示回傳不同結果以確認轉送。父方法改成字串參數時，翻譯器會拒絕不符的匯出，錯誤的後端實作也分別收到 TS2416 和 TS2430。兩組 ARM64 Native AOT 皆為 proven 30、guarded 0、unknown 0、causes 0，結果與 Bun、QEMU x64 一致。
 
 以片段替換暫存 compiler 副本中的 builder.rs 後，ARM64 全樹重建與增量生成的 builder.ts、@builder.d.ts 除標頭外相同，422 個檔案通過嚴格檢查。原始全樹仍為 25 / 2277 個完整檔案，下一個卡點是 switch 的 impl ExactSizeIterator。
+
+### ExactSizeIterator 的標準庫來源與延遲 map
+
+已支援 switch 和 switch_with_weights 使用的 impl ExactSizeIterator<Item = (...)>。依 crate 版次透過 prelude 找出 trait，核對 core::iter 的公開定義、Iterator 父 trait 和 len 的簽名。也支援直接改名匯入與模組別名。生成的 traits/std/prelude/rust_2024 透過實際來源路徑連到 @rc2ts/compat，測試確認同名的其他匯入不會取得這個實作。現階段只翻譯元組元素，以及 map 閉包依型別選取欄位和忽略欄位的形式。迭代器用 null 表示結束。
+
+用同一個類別儲存不同的讀取及計數閉包時，獨立 AOT 測試出現 unknown-callee。改由 ArrayIter 讀取陣列、Mapped 延遲套用轉換並查詢來源剩餘長度，兩組整合測試均為 ARM64 Native AOT proven 35、guarded 0、unknown 0、causes 0。生成的預設方法直接呼叫 cases.map，交給測試後端時仍有兩筆資料，消費後剩餘長度依序為 1、0。u128 以 bigint 保留 2 的 120 次方加 2。Bun、原生執行檔與 QEMU x64 輸出相同。
+
+片段延伸到 switch_with_weights，缺少父模組時相似度 60.32%，提供父模組片段時 60.33%。暫存 compiler 副本換入片段後，ARM64 全樹流程和增量生成的 builder.ts、@builder.d.ts 除標頭外相同，423 個檔案通過嚴格檢查。雙架構原始全樹仍為 25 / 2277 個完整檔案，解析停在 unreachable_nonterminator。此前的 invoke 雖可解析，產生的 TS 仍需處理方法順序與保留字參數。

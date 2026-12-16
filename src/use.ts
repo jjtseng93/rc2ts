@@ -55,7 +55,7 @@ export type ResolveUse = {
     parentTransform:(name:string,field:string,mutable:boolean)=>string;
     consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[];
   };
-  standardBound?:(path:string[],binding?:Use)=>{spec:string;name:string;empty:boolean}|undefined;
+  standardBound?:(path:string[],binding?:Use,kind?:"iterator")=>{spec:string;name:string;empty:boolean}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
