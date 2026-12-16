@@ -4,21 +4,22 @@ const sym = { main: "main" } as const;
 type bool = boolean;
 type Option<T> = T | null;
 
+// #[derive(Debug)]
 export enum EntryPointType {
     /// This function is not an entrypoint.
-    None = "None",
+    None,
     /// This is a function called `main` at the root level.
     /// ```
     /// fn main() {}
     /// ```
-    MainNamed = "MainNamed",
+    MainNamed,
     /// This is a function with the `#[rustc_main]` attribute.
     /// Used by the testing harness to create the test entrypoint.
     /// ```ignore (clashes with test entrypoint)
     /// #[rustc_main]
     /// fn main() {}
     /// ```
-    RustcMainAttr = "RustcMainAttr",
+    RustcMainAttr,
     /// This function is **not** an entrypoint but simply named `main` (not at the root).
     /// This is only used for diagnostics.
     /// ```
@@ -27,7 +28,7 @@ export enum EntryPointType {
     ///     fn main() {}
     /// }
     /// ```
-    OtherMain = "OtherMain",
+    OtherMain,
 }
 
 export function entry_point_type(

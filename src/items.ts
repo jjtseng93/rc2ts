@@ -1,6 +1,6 @@
-// A small subset of Rust items: unit enums and functions with tail if expressions.
-export function translateItems(source: string): string {
-  const tokens = source.match(/\/\/[^\n]*|::|->|&&|==|[a-zA-Z_]\w*|\S/g) ?? [];
+// A small subset of Rust items: enums and functions with tail if expressions.
+export function translateItems(source: string, compatPath: string): string {
+  const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|'_'|::|->|=>|\.\.|&&|\|\||==|[a-zA-Z_]\w*|\d+|\S/g) ?? [];
   let pos = 0;
   const peek = () => tokens[pos];
   const take = (s: string) => {
@@ -17,10 +17,21 @@ export function translateItems(source: string): string {
   }
 
   const prelude = new Set<string>();
+  const imports = new Set<string>();
+  const iterators = new Set<string>();
+  const mixedEnums = new Set<string>();
+  const paramsByName = new Map<string, string>();
   const items: string[] = [];
   function type(): string {
+    if (take("&")) {
+      expect("str");
+      imports.add("str");
+      return "str";
+    }
     const name = ident();
     if (name === "bool") prelude.add("type bool = boolean;");
+    if (name === "char") prelude.add("type char = string;");
+    if (name === "u32") imports.add("type u32");
     if (name === "Option") {
       prelude.add("type Option<T> = T | null;");
       expect("<");
@@ -37,7 +48,28 @@ export function translateItems(source: string): string {
     return name;
   }
 
-  function condition(): string {
+  function atom(): string {
+    if (/^\d+$/.test(peek() ?? "")) return tokens[pos++];
+    if (take("'_'")) return "'_'";
+    const name = path();
+    if (take(".")) {
+      if (!iterators.has(name)) throw new SyntaxError("預期字元迭代器");
+      expect("all");
+      expect("(");
+      const predicate = ident();
+      expect(")");
+      return name + ".all(" + predicate + ")";
+    }
+    if (!take("(")) return name;
+    if (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue") {
+      imports.add("unicode_ident");
+    }
+    const arg = ident();
+    expect(")");
+    return name + "(" + arg + ")";
+  }
+
+  function condition(bindings?: string[]): string {
     let result: string;
     if (take("let")) {
       expect("Some");
@@ -45,23 +77,101 @@ export function translateItems(source: string): string {
       const binding = ident();
       expect(")");
       expect("=");
-      // Only same-name bindings can reuse the original variable with TS narrowing.
-      expect(binding);
+      const source = ident();
+      if (take(".")) {
+        if (!bindings || !iterators.has(source) || binding === source) {
+          throw new SyntaxError("目前只支援條件開頭的字元迭代器綁定");
+        }
+        expect("next");
+        expect("(");
+        expect(")");
+        bindings.push("const " + binding + " = " + source + ".next();");
+      } else if (binding !== source) {
+        throw new SyntaxError("目前只支援同名 Option 綁定");
+      }
       result = binding + " !== null";
     } else {
-      result = path();
-      if (take("==")) result += " === " + path();
+      result = atom();
+      if (take("==")) result += " === " + atom();
     }
-    return take("&&") ? result + " && " + condition() : result;
+    if (take("&&")) return result + " && " + condition();
+    if (take("||")) return result + " || " + condition();
+    return result;
+  }
+
+  function matchesChars(): string {
+    expect("!");
+    expect("(");
+    const subject = ident();
+    expect(",");
+    const tests: string[] = [];
+    while (true) {
+      while (peek()?.startsWith("//")) pos++;
+      if (tests.length && take(")")) break;
+      if (tests.length) expect("|");
+      else take("|");
+      const ch = peek();
+      if (!ch?.startsWith("'\\u{")) throw new SyntaxError("matches! 目前只支援 Unicode 字元選項");
+      pos++;
+      tests.push(ch);
+    }
+    return "return [" + tests.join(", ") + "].includes(" + subject + ");";
+  }
+
+  // Only disjoint, qualified variants and a final wildcard. Read the tag once.
+  function matchTail(indent: string): string {
+    const subject = ident();
+    const name = paramsByName.get(subject);
+    if (!name || !mixedEnums.has(name)) throw new SyntaxError("match 需要已宣告的混合列舉參數");
+    expect("{");
+    const units: string[] = [], payloads: string[] = [];
+    while (!take("_")) {
+      expect(name);
+      expect("::");
+      const variant = ident();
+      const object = take("{");
+      const fields: string[] = [];
+      if (object) {
+        while (!take("}")) {
+          if (take("..")) { expect("}"); break; }
+          const field = ident();
+          if (field === subject) throw new SyntaxError("match 欄位遮蔽參數");
+          fields.push(field);
+          if (!take(",")) { expect("}"); break; }
+        }
+      }
+      expect("=>");
+      const code = tail(indent + "        ");
+      const lines = object ? payloads : units;
+      lines.push(object ? `case ${name}.${variant}: {` : `if (${subject} === ${name}.${variant}) {`);
+      if (fields.length) lines.push(`    const { ${fields.join(", ")} } = ${subject};`);
+      lines.push("    " + code, "}");
+      expect(",");
+    }
+    expect("=>");
+    const fallback = tail(indent);
+    take(",");
+    expect("}");
+    const out: string[] = [];
+    if (payloads.length) {
+      out.push(`if (typeof ${subject} === "number") {`);
+      out.push(...units.map(line => "    " + line), "    " + fallback, "}");
+      out.push(`switch (${subject}.tag) {`, ...payloads.map(line => "    " + line), "}");
+    } else out.push(...units);
+    return [...out, fallback].join("\n" + indent);
   }
 
   function tail(indent: string): string {
-    if (!take("if")) return "return " + path() + ";";
-    const test = condition();
+    if (take("match")) return matchTail(indent);
+    if (take("matches")) return matchesChars();
+    if (!take("if")) return "return " + condition() + ";";
+    const bindings: string[] = [];
+    const test = condition(bindings);
     const yes = block(indent);
     expect("else");
     const no = peek() === "if" ? tail(indent) : block(indent);
-    return `if (${test}) ${yes} else ${no}`;
+    if (no.startsWith("const ")) throw new SyntaxError("不支援 else if 中的迭代器綁定");
+    return [...bindings, `if (${test}) ${yes} else ${no}`].join("\n" + indent);
   }
 
   function block(indent: string): string {
@@ -69,37 +179,83 @@ export function translateItems(source: string): string {
     const inner = indent + "    ";
     const lines = ["{"];
     while (peek()?.startsWith("//")) lines.push(inner + tokens[pos++]);
+    if (take("let")) {
+      expect("mut");
+      const iterator = ident();
+      expect("=");
+      const input = ident();
+      for (const token of [".", "chars", "(", ")", ";"]) expect(token);
+      imports.add("str");
+      iterators.add(iterator);
+      lines.push(inner + "let " + iterator + " = str(" + input + ").chars();");
+    }
     lines.push(inner + tail(inner), indent + "}");
     expect("}");
     return lines.join("\n");
   }
 
   function enumItem(): string {
-    const lines = [`export enum ${ident()} {`];
+    const name = ident();
+    const variants: { name: string; docs: string[]; fields: string[] }[] = [];
     expect("{");
     while (!take("}")) {
-      if (peek()?.startsWith("//")) {
-        lines.push("    " + tokens[pos++]);
-        continue;
-      }
+      const docs: string[] = [];
+      while (peek()?.startsWith("//")) docs.push("    " + tokens[pos++]);
       const variant = ident();
-      lines.push(`    ${variant} = "${variant}",`);
+      const fields: string[] = [];
+      if (take("{")) {
+        while (!take("}")) {
+          if (peek()?.startsWith("//")) {
+            fields.push("        " + tokens[pos++]);
+            continue;
+          }
+          const field = ident();
+          if (field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
+          expect(":");
+          fields.push(`        ${field}: ${type()},`);
+          if (!take(",")) {
+            expect("}");
+            break;
+          }
+        }
+        if (!fields.length) throw new SyntaxError("不支援空結構變體");
+      }
+      variants.push({ name: variant, docs, fields });
       if (!take(",")) {
         expect("}");
         break;
       }
     }
-    return [...lines, "}"].join("\n");
+    const mixed = variants.some(v => v.fields.length);
+    const lines = [mixed ? `export const ${name} = {` : `export enum ${name} {`];
+    for (const [i, variant] of variants.entries()) {
+      lines.push(...variant.docs);
+      if (variant.fields.length) {
+        lines.push(`    ${variant.name}: ${i} as Tag<${i}, {`, ...variant.fields, "    }>,");
+      } else {
+        lines.push(`    ${variant.name}${mixed ? ": " + i : ""},`);
+      }
+    }
+    if (!mixed) return [...lines, "}"].join("\n");
+    mixedEnums.add(name);
+    imports.add("type Tag");
+    imports.add("type Variant");
+    lines.push("} as const;", `export type ${name} = Variant<typeof ${name}>;`);
+    return lines.join("\n");
   }
 
   function functionItem(): string {
+    iterators.clear();
+    paramsByName.clear();
     const name = ident();
     expect("(");
     const params: string[] = [];
     while (!take(")")) {
       const param = ident();
       expect(":");
-      params.push(param + ": " + type());
+      const ty = type();
+      paramsByName.set(param, ty);
+      params.push(param + ": " + ty);
       if (!take(",")) {
         expect(")");
         break;
@@ -119,17 +275,21 @@ export function translateItems(source: string): string {
   while (pos < tokens.length) {
     const docs: string[] = [];
     while (peek()?.startsWith("//")) docs.push(tokens[pos++]);
-    if (take("#")) {
+    while (take("#")) {
       expect("[");
       expect("derive");
       expect("(");
+      const traits: string[] = [];
       do {
-        if (!["Debug", "Copy", "Clone", "Eq", "PartialEq"].includes(ident())) {
+        const trait = ident();
+        if (!["Debug", "Copy", "Clone", "Eq", "PartialEq"].includes(trait)) {
           throw new SyntaxError("不支援的 derive");
         }
+        traits.push(trait);
       } while (take(","));
       expect(")");
       expect("]");
+      docs.push(`// #[derive(${traits.join(", ")})]`);
     }
     expect("pub");
     let item: string;
@@ -139,6 +299,16 @@ export function translateItems(source: string): string {
     items.push([...docs, item].join("\n"));
   }
   if (!items.length) throw new SyntaxError("缺少可翻譯的項目");
+  if (imports.size) {
+    if (imports.has("type Tag") && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
+    if (prelude.delete("type bool = boolean;")) imports.add("type bool");
+    if (prelude.delete("type char = string;")) imports.add("type char");
+    const names = [...imports];
+    const spec = names.every(name => name.startsWith("type "))
+      ? "import type { " + names.map(name => name.slice(5)).join(", ")
+      : "import { " + names.join(", ");
+    prelude.add(spec + " } from " + JSON.stringify(compatPath) + ";");
+  }
   if (prelude.size) items.unshift([...prelude].join("\n"));
   return items.join("\n\n") + "\n";
 }

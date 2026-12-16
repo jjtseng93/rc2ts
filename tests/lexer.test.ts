@@ -1,0 +1,122 @@
+import { expect, test } from "bun:test";
+import { translate } from "../src/translate";
+import { similarity } from "../src/similarity";
+
+test("rustc_lexer whitespace predicates from upstream source", async () => {
+  const source = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const start = source.indexOf("pub fn is_whitespace(");
+  const end = source.indexOf("pub fn is_id_start(");
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const rs = source.slice(start, source.lastIndexOf("\n}", end) + 2);
+  const ts = translate(rs);
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
+  const lexer = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  for (const c of "\n\r\v\f\u0085\u2028\u2029\u200e\u200f\t \u00a0中f") {
+    expect(lexer.is_whitespace(c)).toBe(/\p{Pattern_White_Space}/u.test(c));
+    expect(lexer.is_horizontal_whitespace(c)).toBe(c === " " || c === "\t");
+  }
+});
+
+test("XID calls use the shared Bun implementation", async () => {
+  const source = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const rs = source.slice(source.indexOf("pub fn is_whitespace("),
+    source.lastIndexOf("\n}", source.indexOf("pub fn is_ident(")) + 2);
+  const ts = translate(rs, import.meta.dir + "/../output/rustc_lexer/src/lib.ts");
+  expect(ts).toContain("unicode_ident.is_xid_start(c)");
+  expect(ts).toContain("unicode_ident.is_xid_continue(c)");
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  const realPath = import.meta.dir + "/../src/compat.ts";
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts.replace("../../../src/compat", realPath));
+  const lexer = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  for (const c of ["a", "中", "𐐀", "_"]) {
+    expect(lexer.is_id_start(c)).toBe(true);
+    expect(lexer.is_id_continue(c)).toBe(true);
+  }
+  for (const c of ["1", "\u0301"]) {
+    expect(lexer.is_id_start(c)).toBe(false);
+    expect(lexer.is_id_continue(c)).toBe(true);
+  }
+  for (const c of ["!", " ", "😀"]) {
+    expect(lexer.is_id_start(c)).toBe(false);
+    expect(lexer.is_id_continue(c)).toBe(false);
+  }
+});
+
+test("is_ident preserves Rust iterator calls and handles Unicode scalars", async () => {
+  const source = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const rs = source.slice(source.indexOf("pub fn is_whitespace("),
+    source.lastIndexOf("\n}", source.indexOf("pub enum FrontmatterAllowed")) + 2);
+  const ts = translate(rs, import.meta.dir + "/../output/rustc_lexer/src/lib.ts");
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  expect(ts).toContain("str(string).chars()");
+  expect(ts).toContain("chars.next()");
+  expect(ts).toContain("chars.all(is_id_continue)");
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(
+    ts.replace("../../../src/compat", import.meta.dir + "/../src/compat.ts"));
+  const { is_ident } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  for (const name of ["fn", "main", "println", "_", "_中", "𐐀1", "a\u0301", "a𐐀"]) {
+    expect(is_ident(name)).toBe(true);
+  }
+  for (const name of ["", "1a", "\u0301x", "a!", "a😀", "a b", "a\0b"]) {
+    expect(is_ident(name)).toBe(false);
+  }
+});
+
+test("all short-circuits and leaves the next scalar available", async () => {
+  const { str } = await import("../src/compat");
+  const text = str("𐐀!中");
+  const chars = text.chars();
+  expect(chars.all(c => c !== "!")).toBe(false);
+  expect(chars.next()).toBe("中");
+  expect(chars.next()).toBeNull();
+  expect(chars.all(() => false)).toBe(true);
+  expect(text.chars().next()).toBe("𐐀");
+});
+
+test("TokenKind preserves numeric tags and associates fields with five payloads", async () => {
+  const source = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const start = source.indexOf("pub enum TokenKind {");
+  expect(start).toBeGreaterThan(0);
+  const rs = source.slice(start, source.indexOf("\n}", start) + 2);
+  const ts = translate(rs, import.meta.dir + "/../output/rustc_lexer/src/lib.ts");
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  expect(ts.match(/ as Tag</g)).toHaveLength(5);
+  expect(ts).toContain("export type TokenKind = Variant<typeof TokenKind>");
+  expect(ts).toContain("doc_style: Option<DocStyle>");
+  expect(ts).toContain("suffix_start: u32");
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
+  const { TokenKind } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  expect(Object.values(TokenKind)).toEqual(Array.from({ length: 43 }, (_, i) => i));
+  expect(TokenKind.Ident).toBe(4);
+  expect(TokenKind.Plus).toBe(36);
+  expect(TokenKind.Eof).toBe(42);
+  const comment = { tag: TokenKind.BlockComment, doc_style: null, terminated: true };
+  expect(comment.tag).toBe(1);
+});
+
+test("mixed enum rejects fields colliding with the numeric tag", () => {
+  expect(() => translate("pub enum E { A, B { tag: bool } }")).toThrow("衝突");
+});
+
+test("mixed enum match reads the payload tag once", async () => {
+  const ts = translate(`pub enum K { Plus, Comment { done: bool }, Literal { suffix: u32 }, Other }
+pub fn inspect(k: K) -> u32 {
+    match k {
+        K::Plus => 1,
+        K::Comment { done } => if done { 2 } else { 3 },
+        K::Literal { suffix, .. } => suffix,
+        _ => 0,
+    }
+}`);
+  expect(ts.match(/k\.tag/g)).toHaveLength(1);
+  expect(ts).toContain("switch (k.tag)");
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
+  const { inspect, K } = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  expect(inspect(K.Plus)).toBe(1);
+  expect(inspect(K.Other)).toBe(0);
+  expect(inspect({tag: K.Comment, done: true})).toBe(2);
+  expect(inspect({tag: K.Comment, done: false})).toBe(3);
+  expect(inspect({tag: K.Literal, suffix: 15})).toBe(15);
+});

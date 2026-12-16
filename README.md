@@ -6,8 +6,9 @@ rc2ts 是用 TypeScript 寫的 Rust → TypeScript 原始碼翻譯器。
 
 - **必須用純 Bun 實作從 `.rs` 到 `.ts` 的完整翻譯流程**，從解析 Rust 原始碼到產生 TypeScript 都不得依賴 Cargo、rustc 或其他外部工具。
 - 最終能將 Rust 編譯器 `rustc` 本身翻譯成 TypeScript。
-
-- 盡量保留 Rust 的命名、型別與程式結構。優先用 TypeScript 的 `type` 宣告補足型別，用相容函式實作缺少的標準庫行為。只有在語法無法直接保留時，才改用 TypeScript 原生寫法。
+- **以 Bun Native AOT 最佳化翻譯產物**。用 `bun compile --no-script --explain=json` 建置原生執行檔，對照相同輸入的執行結果與報告，優先減少熱路徑上的動態查名、未知呼叫和需要執行期檢查的存取。記錄 `causes` 及其來源，避免把測試程式的成本算進翻譯結果。
+- **每個 rustc 檔案的相似度至少 60%**。比對前排除雙方的註解與空白，以及 Rust 的外部屬性 `#[...]`、內部屬性 `#![...]`。以 Levenshtein 編輯距離除以較長一方的字元數，再從 1 扣掉此比例。低於門檻時停止，不寫入該檔。屬性仍須在翻譯時處理。
+- 盡量保留 Rust 的命名、型別與程式結構。優先用 TypeScript 的 `type` 宣告補足型別，保留原有呼叫形式，在 [共用相容層](src/compat.ts) 優先使用 Bun 內建功能補足缺少的行為。只有在語法無法直接保留時，才改用 TypeScript 原生寫法。
 
 ## 第一個 rustc 模組示範
 

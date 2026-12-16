@@ -16,7 +16,7 @@
 | 已解決 | `bool` 沒有同名 TS 型別 | 使用時補上 `type bool = boolean`。 |
 | 部分解決 | `if let Some(name) = name && …` 同時解構與判斷 | 以 `Option<T> = T \| null` 和非空判斷處理同名綁定。不同名綁定、嵌套 Option 仍待處理。 |
 | 暫時替代 | `rustc_span::{Symbol, sym}` 尚未翻譯 | 以字串代表 Symbol，只提供 `sym.main`。尚未實作 rustc 的符號表和跨模組匯入。 |
-| 部分解決 | `#[derive(Debug)]` 需要巨集展開 | 以字串列舉保留變體名稱供檢視。辨識並略過少數 derive，未產生對應 trait 實作。 |
+| 部分解決 | `#[derive(Debug)]` 需要巨集展開 | 以數字列舉表示變體。辨識少數 derive 並保留為註解，未產生對應 trait 實作。 |
 | 未解決 | 此函式需要呼叫端提供函式名、所在層級及屬性 | 測試直接傳參數。尚需接上翻譯後的 rustc 解析器，從輸入程式取得資訊。 |
 
 ### 重現與驗證
@@ -25,12 +25,104 @@
 
 ```sh
 bun run rc2ts compiler/rustc_ast/src/entry.rs
-bun -e 'import { entry_point_type } from "./output/rustc_ast/src/entry.ts"; console.log(entry_point_type(false, true, "main"))'
+bun -e 'import { entry_point_type, EntryPointType } from "./output/rustc_ast/src/entry.ts"; console.log(entry_point_type(false, true, "main") === EntryPointType.MainNamed)'
 bun test
 ```
 
-實測印出 `MainNamed`。自動測試涵蓋頂層 main、非頂層 main、rustc_main 屬性、其他名稱與無名稱共五種輸入。這個模組只分類入口候選，無法獨立編譯程式。
+實測印出 `true`。自動測試涵蓋頂層 main、非頂層 main、rustc_main 屬性、其他名稱與無名稱共五種輸入。這個模組只分類入口候選，無法獨立編譯程式。
 
 ## 尚未跑通的整體流程
 
 目標是由翻譯後的 rustc TypeScript 模組讀取 `hello.rs`，經解析、巨集處理、中間表示及程式碼生成輸出 LLVM IR，再交給現成工具產生並執行機器碼。尚未整合這條路徑。首階段暫緩完整型別與借用檢查。
+
+## 2026-12-16 · 初版 60% 相似度檢查（歷史紀錄）
+
+單檔翻譯 `compiler/` 內的來源及批次翻譯都在寫入前執行 [相似度檢查](src/similarity.ts)。去除註解與空白後，以 1 減去 Levenshtein 編輯距離除以兩者較長的字元數。低於 60% 時停止，保留該檔既有輸出，批次不繼續清理。
+
+| 來源 | 相似度 | 狀態 |
+|---|---:|---|
+| `compiler/rustc_ast/src/entry.rs` | 62.25% | 通過 |
+| `compiler/rustc_ast/src/util/case.rs` | 34.67% | 暫停，未寫入 |
+
+`rustc_parse/src/parser/item.rs` 使用 `Case::Sensitive`。這個列舉只有兩個成員，略過 derive 屬性、替換 pub、增加字串值的差異佔比很高。尚未變更列舉翻譯規則或放寬門檻。
+
+此停點已在下輪解除。
+
+## 2026-12-16 · 排除屬性與 Native AOT
+
+- 已解決：計分時略過 Rust 的 `#[...]` 與 `#![...]`，支援巢狀括號及字串內的中括號。無資料列舉使用數字成員，保留 derive 註解。用具名成員比較，避免對值為 0 的變體做真假判斷。
+- 單檔重跑結果為 [case.rs](compiler/rustc_ast/src/util/case.rs) 86.84%、[entry.rs](compiler/rustc_ast/src/entry.rs) 68.19%。批次掃描 2,277 個檔案，成功 2 個，其他 2,275 個仍有未支援語法。
+- 使用 Termux Bun 1.4.6-canary.1+eaeb8564c 執行下列測試。兩個產物一起編譯後印出 `entry + case OK`。`causes=0`、`accesses.byName=0`、`calls.unknown=0`、`calls.guarded=0`、`calls.proven=1`。數據只適用於這個測試入口。
+
+```sh
+bun compile --no-script --explain=json tests/aot.ts --outfile ./aot-check
+./aot-check
+```
+
+## 2026-12-16 · rustc_lexer 片段預檢暫停
+
+[lib.rs](compiler/rustc_lexer/src/lib.rs#L330) 尚無整檔分數。以下只比較正在實作的連續函式，沒有輸出部分模組。
+
+| 範圍 | 相似度 | 狀態 |
+|---|---:|---|
+| 第 330 至 371 行附近的兩個空白判斷函式 | 60.34% | [片段測試](tests/lexer.test.ts) 通過。Unicode 字元的 matches! 選項轉為嚴格比較。獨立 AOT 測試 causes=0、calls.proven=2。 |
+| 再加入 is_id_start 和 is_id_continue | 55.42% | 暫停。直接把 unicode_ident 呼叫展開為 Unicode 屬性正規表示式使差異過大，此規則未啟用。 |
+
+下一個候選方案是保留 `unicode_ident.is_xid_start(c)` 和 `unicode_ident.is_xid_continue(c)`，在共用相容層提供實作。需另核對 Bun 與上游 Unicode 18 的版本差異，並重測相似度與 AOT。
+
+## 2026-12-16 · Unicode 呼叫已保留，is_ident 片段暫停
+
+- 已解決：保留 `unicode_ident.is_xid_start(c)` 與 `unicode_ident.is_xid_continue(c)`，依輸出位置匯入 [src/compat.ts](src/compat.ts)。使用 Bun 內建的 Unicode 屬性正規表示式，底線仍由上游的 is_id_start 判斷。兩套 Bun 的 process.versions.unicode 都回報 18.0，與上游目標版本相符。未做全字元比對。
+- 空白字元的 matches! 選項使用陣列 includes。前四個函式連同實際目的地的 import 相似度為 61.87%。Termux Bun Native AOT 片段測試的 causes、byName、unknown、guarded 均為 0，proven 為 3。[測試](tests/lexer.test.ts) 包含中文、補充平面字母、底線、數字與組合附加符號。
+- 暫停：第五個函式 is_ident 的候選方案使用 Symbol.iterator、next().value 和 every，該輪也嘗試用字串 includes 判斷空白。五函式片段相似度 54.28%，未啟用這兩項改寫。後續可保留已通過的空白判斷，單獨評估 chars、next 和 all 的相容形式。
+- 這些數字僅代表片段，未產生整份 rustc_lexer/src/lib.ts。
+
+## 2026-12-16 · 保留字元迭代器呼叫，TokenKind 預檢暫停
+
+- 已解決：[is_ident](compiler/rustc_lexer/src/lib.rs#L389) 使用 `str(string).chars()`、`chars.next()` 和 `chars.all(is_id_continue)`。前五個函式連同相容層 import 的相似度為 62.34%。[測試](tests/lexer.test.ts) 驗證多語言識別字、空字串、短路後的迭代位置與耗盡狀態。
+- [相容層](src/compat.ts) 最初直接呼叫字串迭代器 next，Termux Bun 的 Native AOT 回報 builtin-property。改用 codePointAt 和 String.fromCodePoint，依 Unicode 碼點移動一或兩個 UTF-16 單位。相同五函式測試入口的 causes、accesses.byName 和 calls.unknown 各由 1 降為 0，calls.guarded 為 0，calls.proven 由 8 增至 11。
+- 暫停：[TokenKind](compiler/rustc_lexer/src/lib.rs#L55) 共 43 個變體，5 個帶欄位。將全部變體預排為帶字串 tag 的物件聯合型別，僅計列舉宣告的相似度為 57.19%。未套用此規則，也未寫入部分 lexer。候選方向是讓無欄位成員保留數字列舉，只為帶欄位的變體建立資料型別，並驗證判別與取值操作。
+
+## 2026-12-16 · Token 表示法的 Native AOT 實驗
+
+[測試程式](tests/token-aot.ts) 以獨立程式比較四種方案，沒有修改翻譯器或寫入 output。在本機 PRoot 專案目錄可執行以下指令。
+
+```sh
+AOT_BUN=/data/data/com.termux/files/usr/bin/bun CPU=4 bun tests/token-aot.ts
+```
+
+CPU 可省略。AOT_BUN 預設為執行測試的 Bun。此輪使用 Android ARM64 Bun 1.4.6-canary.1+eaeb8564c 與 `compile --no-script --explain=json`。每組預熱 20 批，再測 100 批，每批 10,000 個 Token。八輪輪換執行順序，表中為每個 Token 耗時中位數，單位 ns。
+
+| 表示法 | causes | tested | 建立含陣列 | 走訪陣列 | 逐個建立並消費 |
+|---|---:|---:|---:|---:|---:|
+| A 巢狀字串標籤 | 1 | 1 | 25.57 | 10.83 | 32.72 |
+| B 巢狀數字標籤 | 1 | 1 | 24.76 | 6.24 | 25.38 |
+| C 數字與資料物件混合 | 0 | 0 | 17.51 | 5.88 | 17.33 |
+| D 固定欄位平鋪 | 0 | 0 | 15.61 | 5.49 | 17.07 |
+
+四組都保留 Token.len，byName、unknown 和 guarded 都為 0，proven calls 都為 7。A、B 在讀取 Literal 的 suffix 時各出現一次 unknown-object。C、D 在此測試無慢路徑報告。四組的陣列和逐個處理結果都符合獨立計算的校驗值 64,700,000。
+
+測資為手列的 Hello World Token 加上三個額外樣本，僅模擬 terminated 和 suffix。未量測原始碼解析、完整 43 種變體、記憶體或翻譯相似度。C 的逐個處理範圍為 16.96–18.98 ns，D 為 16.59–18.02 ns，兩者重疊。優先考慮保留 kind 與 len 的 C，完整資料欄位加入後再複測。
+
+## 2026-12-16 · TokenKind 採用 C 方案
+
+- 已通過片段門檻。用 [TokenKind 宣告](compiler/rustc_lexer/src/lib.rs#L55) 與生成的 TS 比對，排除註解、空白與 Rust 屬性，包含型別 import、數字標籤表和型別別名。相似度從字串物件聯合的 57.19% 提升為 **66.63%**。共用的 [compat.ts](src/compat.ts) 和其他模組宣告不計入片段。
+- 38 個無欄位變體使用數字，5 個帶欄位的變體使用帶數字 tag 的物件。Tag 和 Variant 只在 TS 型別層運作。保留上游順序，未指定判別值的標籤從 0 開始。[自動測試](tests/lexer.test.ts) 驗證編號及欄位。尚不處理 tuple 變體、明確指定判別值或名為 tag 的資料欄位。
+- 使用暫時的 DocStyle 和 LiteralKind 定義做 TypeScript 嚴格檢查。確認判別後能存取欄位，且缺少必要資料、錯誤標籤或超界編號都被拒絕。這不是完整 lexer 的編譯測試。
+- 待改善。Termux Bun Native AOT 使用全部 43 個標籤的宣告，抽測 Ident、Plus、BlockComment、Literal。直接傳值與陣列讀取都執行成功，兩個入口均為 causes=1、byName=1、unknown calls=0、guarded calls=0。unknown-object 來源分別顯示 Plus 和 Ident，uses 指向 Literal 分支。先前簡化的數字 enum 基準與這次的標籤表和讀取方式不同，不能直接套用其零慢路徑結論。
+
+## 2026-12-16 · 用 aot-why 1153 追查 TokenKind
+
+已找出測試中的觸發條件。Termux Bun 1.4.6 產生的 IR 無法由這版 aot-why 讀取，改用同樣出現問題的 Bun 1.5.0-canary.1+6db105083（WebKit PR 1153）重建 IR。
+
+```sh
+AOT_BUN=../bun-threads-50409/build/release/bun AOT_WHY=../bun-aot-why-1153/aot-why bun tests/token-why.ts
+```
+
+[重現程式](tests/token-why.ts) 從上游翻譯完整 TokenKind 宣告，使用簡化的 DocStyle 和 LiteralKind。三種寫法的陣列測試均回傳 155。first-escapes 無使用者物件逃逸，changes 無記錄。why-gone 顯示 score 的輸入含基本值和兩個已知 layout，when 確認兩個物件經陣列傳入同一參數。origins 將第二個分支的 tag 與 suffix_start 讀取歸到 Ident 等來源。直接呼叫版則指向 Plus。
+
+把輸入換成數字常值、交換分支或省略 suffix_start 讀取後，仍有一項原因。只讀一次 k.tag，改以區域變數或 switch 判別，兩版 Bun 的直接呼叫與陣列測試均從 causes=1、byName=1 降至 0。建議未來翻譯 match 時，先區分數字與物件，物件分支採 switch (k.tag)。這是局部實驗結果，尚未實作通用 match 翻譯。
+
+## 2026-12-16 · 混合列舉 match 首版
+
+已在翻譯器實作同檔先宣告的混合列舉參數、具名變體、欄位綁定、`..` 及最後的 `_` 分支。暫不支援守衛或任意巢狀模式。測試入口使用上游 TokenKind 和手寫的 Rust score 函式，交由翻譯器一併產生 TS。數字與物件均用 switch 時仍有一項原因。數字直接比較並提早回傳，物件只讀一次 tag 後，兩套 Bun 的 translated 測試均為 155，causes、byName、unknown 和 guarded 都是 0。TokenKind 宣告仍為 66.63%。

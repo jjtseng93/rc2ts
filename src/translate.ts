@@ -1,8 +1,12 @@
+import { dirname, relative, resolve } from "node:path";
 import { translateItems } from "./items";
 
 // Only accept the small Rust grammar that this version can translate completely.
-export function translate(source: string): string {
-  if (/^(?:\s|\/\/[^\n]*\n)*(?:pub\s+(?:enum|fn)\b|use\s+rustc_span\s*::|#\[derive\b)/.test(source)) return translateItems(source);
+export function translate(source: string, target = "main.ts"): string {
+  if (/^(?:\s|\/\/[^\n]*\n)*(?:pub\s+(?:enum|fn)\b|use\s+rustc_span\s*::|#\[derive\b)/.test(source)) {
+    const path = relative(dirname(resolve(target)), resolve(import.meta.dir, "compat"));
+    return translateItems(source, path.startsWith("../") ? path : "./" + path);
+  }
   let offset = 0;
   const lines = ["function main() {"];
 

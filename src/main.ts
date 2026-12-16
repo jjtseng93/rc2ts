@@ -1,6 +1,7 @@
 import { mkdirSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { translate } from "./translate";
+import { checkSimilarity } from "./similarity";
 
 const compiler = resolve(import.meta.dir, "../compiler");
 const output = resolve(import.meta.dir, "../output");
@@ -16,7 +17,9 @@ export async function translateFile(input: string, target?: string) {
   if (!input.endsWith(".rs") || !dest.endsWith(".ts") || inside(compiler, dest)) {
     throw new Error("請輸入 .rs 檔，輸出須為 compiler/ 以外的 .ts 檔");
   }
-  const result = translate(await Bun.file(input).text());
+  const source = await Bun.file(input).text();
+  const result = translate(source, dest);
+  if (inside(compiler, input)) console.log(checkSimilarity(input, source, result));
   await Bun.write(dest, inside(output, dest) ? header + result : result);
 }
 
@@ -35,7 +38,9 @@ export async function translateTree(source: string, dest: string) {
       } else if (entry.isFile() && path.endsWith(".rs")) {
         const ts = path.replace(/\.rs$/, ".ts");
         try {
-          const result = translate(await Bun.file(join(source, path)).text());
+          const rs = await Bun.file(join(source, path)).text();
+          const result = translate(rs, join(dest, ts));
+          checkSimilarity(path, rs, result);
           await Bun.write(join(dest, ts), header + result);
           files.add(ts);
         } catch (error) {

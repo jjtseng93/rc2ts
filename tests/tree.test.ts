@@ -12,12 +12,12 @@ test("mirror compiler, report unsupported files and prune previous output", asyn
     mkdirSync(join(input, "crate/src"), { recursive: true });
     const source = join(input, "crate/src/main.rs");
     const target = join(output, "crate/src/main.ts");
-    await Bun.write(source, 'fn main() { println!("ok"); }');
+    await Bun.write(source, 'fn main() { println!("verify the mirrored compiler directory structure"); }');
     await Bun.write(join(input, "lib.rs"), "pub struct X;");
     const first = await translateTree(input, output);
     expect(first.written).toBe(1);
     expect(first.errors[0]).toContain("lib.rs");
-    expect(await Bun.file(target).text()).toContain('console.log("ok")');
+    expect(await Bun.file(target).text()).toContain('console.log("verify the mirrored compiler directory structure")');
     expect(existsSync(join(output, "lib.ts"))).toBe(false);
 
     await Bun.write(join(output, "manual.ts"), "// keep");
