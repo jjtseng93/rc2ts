@@ -1621,6 +1621,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   const after: string[] = [];
   const declarations = directives.uses.length || directives.modules.length ? resolveUse(directives, after, nested, undefined, hoisted) : [];
+  const boolReturn=/^((?:export )?function \w+\([^)]*\)): bool \{/m;
+  if (directives.mixedImport && prelude.has("type bool = boolean;") && !bindings.has("bool") &&
+      items.every(code=>!code.replace(boolReturn, "$1: boolean {").match(/\bbool\b/))) {
+    prelude.delete("type bool = boolean;");
+    for (let i=0;i<items.length;i++) items[i]=items[i].replace(boolReturn, "$1: boolean {");
+  }
   for (const [name,lines] of afterDefinition) {
     if (lines.length) items[definitionPositions.get(name)!]+="\n"+lines.join("\n");
   }

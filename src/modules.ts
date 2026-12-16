@@ -2,7 +2,7 @@ import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
 import { macroEnum } from "./macro-enum";
 import { numericEnum, packageEnum } from "./unit-enum";
-import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type EnumNamespace } from "./declaration-imports";
+import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type EnumNamespace, type ForwardMember } from "./declaration-imports";
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
 import { containsAlias, projectAliases, type ModuleAlias } from "./module-paths";
 import { integrationTests, standaloneTargets, type AuditTargets } from "./audit-targets";
@@ -2353,6 +2353,59 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             emitType(item,{local:name,vis:""})) continue;
         emit(item, name, exported);
       }
+      // Extend a verified enum projection with members of the same Rust
+      // use group. Keep individual provider paths as dependencies.
+      function forward(via:Scope,extra:ForwardMember[]) {
+        const key=rustPath(via).replaceAll("::","/");
+        const requests=namespaceRequests.get(resolve(file));
+        if (!requests || !groups.has(JSON.stringify(key))) return false;
+        for (const request of requests) {
+          if (typeof request==="string") {
+            const split=request.lastIndexOf("::");
+            if (request.slice(5,split).replaceAll("::","/")!==key) continue;
+            requests.delete(request);
+            const local=request.slice(split+2);
+            const path=target(via.file).replace(/\.ts$/,via.inline.map(id=>"."+id).join("")+".enums.ts");
+            requests.add({spec:request,key,local,target:"./"+relative(out,path).split(sep).join("/"),extra});
+          } else if (request.key===key) (request.extra ??= []).push(...extra);
+          else continue;
+          return true;
+        }
+        return false;
+      }
+      if (!block && !nested.length && aliases && managed && resolved.length===1 && uses[0].glob &&
+          !uses[0].vis && directives.compat?.has("unreachable") && !names.has("unreachable")) {
+        const via=resolved[0].item.def.module;
+        if (via && !lookup(via,"unreachable",new Set()) &&
+            forward(via,[{name:"unreachable",from:compatSpecifier,typeOnly:false}])) {
+          groups.get(JSON.stringify(rustPath(via).replaceAll("::","/")))!.push("unreachable");
+          directives.compat.delete("unreachable");
+        }
+      }
+      if (!block && !nested.length && aliases && managed && resolved.length && uses[0].group!==undefined &&
+          resolved.every(({u,original})=>u.group===uses[0].group && !u.glob && !u.vis &&
+            u.local===original.name && original.via===resolved[0].original.via && tsName(u.local)===u.local)) {
+        const via=resolved[0].original.via;
+        const origin=rustPath(via);
+        const spec=JSON.stringify(origin.replaceAll("::","/"));
+        const values=groups.get(spec);
+        const extra:ForwardMember[]=[];
+        const bindings:string[]=[];
+        if (values) for (const {u,item} of resolved) {
+          const name=u.local;
+          if (values.includes(name)) { bindings.push(name); continue; }
+          const from=origin+"::"+name;
+          const typeOnly=erasedGroups.get("type:"+from)?.join()===name;
+          if (!typeOnly && !(item.def.kind==="fn" && groups.get(JSON.stringify(from))?.join()===name)) break;
+          extra.push({name,from:typeOnly ? "type:"+from : from,typeOnly});
+          bindings.push((typeOnly ? "type " : "")+name);
+        }
+        if (bindings.length===resolved.length && extra.some(e=>e.typeOnly) && forward(via,extra)) {
+          for (const e of extra) if (e.typeOnly) erasedGroups.delete(e.from); else groups.delete(JSON.stringify(e.from));
+          groups.set(spec,bindings);
+          directives.mixedImport=true;
+        }
+      }
       const imports = [...groups].map(([spec, names]) => "import { " + names.join(", ") + " } from " + spec + ";");
       for (const [spec,names] of erasedGroups) imports.push("import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
       for (const [spec,names] of typeExports) declarations.push("export type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
@@ -2725,7 +2778,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       paths.set(name,path);
     }
     for (const [file,ts] of outputs) {
-      if (ts.includes(' from "'+compatSpecifier+'";')) compatUsers.add(disk(file));
+      if (ts.includes(' from "'+compatSpecifier+'";') ||
+          [...namespaceRequests.get(file) ?? []].some(r=>typeof r!=="string" && r.extra?.some(e=>e.from===compatSpecifier)))
+        compatUsers.add(disk(file));
       for (const [name,{dep,via}] of moduleAliases.get(file) ?? []) {
         if (!outputs.has(dep.file) && !(incremental && existsSync(target(dep.file)))) throw new SyntaxError("缺少匯入目標 "+name);
         aliases.set(name,{owner:disk(file),base:rustPath(dep),target:disk(dep.file),via});

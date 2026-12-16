@@ -1163,3 +1163,22 @@ export type RelateResult<I, T> = Result<T, TypeError<I>>;
 同名 derive 與 trait 的兩種順序均為 61.30%，測試印出 0 1 2 3。巨集綁定使用 $ 前綴，trait 僅保留型別身分。DiagnosticItems 完整輸出為 60.06%，保留 derive 和欄位屬性註解，以 derive: 和帶大括號的型別路徑分開映射。單獨重建時提供 synstructure 0.14.0 的 proc-macro 來源。未實作 StableHash 或 Default 行為。
 
 proc_macro 根模組使用原名，與套件或既有映射衝突時回退至 sysroot- 前綴。合成片段 61.08%，單檔和整樹輸出相同。三案的固定輸入 ARM64 Native AOT 測試均為 causes 0、unknown 0，型別匯入由編譯器擦除。
+
+### 採用 Cranelift prelude B 及 metadata 混合匯入
+
+私有萬用匯入在確認來源沒有 unreachable 同名成員後，由產生的列舉轉送模組提供相容函式。Rust 端查名仍以來源為準。metadata 保留原始六個名稱和 type Target，沿用自動映射的斜線路徑，實際片段 61.02%。轉送模組只包含已驗證的列舉、型別及函式，依賴最後一個使用者移除時清除路徑。
+
+以下皆為實際翻譯器的輸出，測試入口額外公開私有函式時不計入相似度。Native AOT 為 ARM64，八組亦以 QEMU x64 Bun 比對，輸出相同。未測 x64 Native AOT。
+
+| 方案 | 來源範圍 | 相似度 | causes | unknown |
+|---|---|---:|---:|---:|
+| Unicode E | 完整 unicode.rs | 60.19% | 0 | 0 |
+| LLVM B | 完整 conversions.rs | 61.75% | 0 | 50 |
+| DiagnosticItems C | 完整 diagnostic_items.rs | 60.06% | 0 | 0 |
+| 同名 derive 與 trait C | 雙匯入加列舉測試 | 61.30% | 0 | 0 |
+| proc_macro 短路徑 B | 合成結構 | 61.08% | 0 | 0 |
+| MIR 常數函式 B | 四個合成函式 | 60.23% | 0 | 0 |
+| Cranelift B | num.rs 的 bin_op_to_intcc 和 prelude 匯入 | 60.23% | 0 | 0 |
+| metadata 混合匯入 | macho_is_arm64e 和六個匯入 | 61.02% | 0 | 0 |
+
+metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true、false、false。Cranelift 依序測試 Eq、Ne、Lt、Le、Ge、Gt 的無號與有號組合，得到 0 0 1 1 6 2 9 5 7 3 8 4。原生報告 proven 13。完整 num.rs 仍遇到泛型函式，metadata.rs 尚有其他語法和依賴。整樹兩個架構輸出逐位元組一致，各 11 / 2,277。ARM64 共 170 項測試和 Bun 嚴格型別檢查通過。

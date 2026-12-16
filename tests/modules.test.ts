@@ -2013,7 +2013,9 @@ test("upstream bin_op_to_intcc resolves two enum globs and nested signedness mat
     const input=join(process.cwd(),file),target=index.target(input);
     const fragment=translateItems("use crate::prelude::*;\n"+fn,"compat",
       index.resolver(input,target,()=>undefined,true));
-    expect(fragment).toContain('import { BinOp, Signedness, IntCC } from "rustc_codegen_cranelift/prelude";');
+    expect(fragment).toContain('import { BinOp, Signedness, IntCC, unreachable } from "rustc_codegen_cranelift/prelude";');
+    expect(similarity("use crate::prelude::*;\n"+fn,fragment)).toBeGreaterThanOrEqual(0.6);
+    expect(fragment).not.toContain("@rc2ts/compat");
     await index.writePaths(new Map([[input,fragment]]));
     await Bun.write(target,fragment+"\nexport {BinOp,Signedness,bin_op_to_intcc};");
     const linked=await import(target);
@@ -3730,3 +3732,30 @@ pub fn argument() -> mir::LocalKind { mir::LocalKind::Arg }`;
     expect([api.call_source(),api.shared_borrow(),api.negate(),api.argument()]).toEqual([3,0,1,1]);
   });
 });
+
+test("metadata forwards verified functions, types and enums through one module",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/back/metadata.rs");
+  const avr=join(process.cwd(),"compiler/rustc_target/src/spec/base/avr.rs");
+  const source=readFileSync(file,"utf8");
+  const input=source.match(/use rustc_target::spec::\{[^}]+\};/)![0]+"\n"+source.match(/fn macho_is_arm64e[^}]+}/)![0];
+  const body="export function ef_avr_arch(cpu:string) { return cpu.length; }";
+  await fixture({"empty.rs":""},async(_,out)=>{
+    const m=moduleIndex("compiler",out),target=m.target(file);
+    const ts=translate(input,target,m.resolver(file,target,p=>p===avr ? body : undefined,true));
+    expect(ts).toContain('import { CfgAbi, LlvmAbi, Os, RelocModel, type Target, ef_avr_arch } from "rustc_target/spec";');
+    expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+    await Bun.write(m.target(avr),body);
+    await Bun.write(target,ts+"\nexport { macho_is_arm64e, ef_avr_arch };");
+    await m.writePaths(new Map([[file,ts],[avr,body]]));
+    const api=await import(target);
+    expect(api.macho_is_arm64e({llvm_target:"arm64e-apple"})).toBe(true);
+    expect(api.macho_is_arm64e({llvm_target:"x86_64"})).toBe(false);
+    expect(api.ef_avr_arch("cpu")).toBe(3);
+    const paths=async()=> (await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const config=await paths();
+    expect(readFileSync(join(out,config["rustc_target/spec"][0]),"utf8")).toContain("export type { Target }");
+    const next=moduleIndex("compiler",out);
+    await next.writePaths(new Map([[file,"export type Other = number;"]]),true);
+    expect((await paths())["rustc_target/spec"]).toBeUndefined();
+  });
+},30000);

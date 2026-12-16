@@ -2,6 +2,14 @@
 // Opaque Rust types. Representations and trait bounds are not translated.
 declare const $rustType: unique symbol;
 export type CandidateStep = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CandidateStep"]; readonly self_ty_is_opaque: boolean; readonly autoderefs: number; readonly from_unsafe_deref: boolean; readonly unsize: boolean; readonly reachable_via_deref: boolean; };
+export type CanonicalAliasGoal = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalAliasGoal"] };
+export type CanonicalDropckOutlivesGoal = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalDropckOutlivesGoal"] };
+export type CanonicalImpliedOutlivesBoundsGoal = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalImpliedOutlivesBoundsGoal"] };
+export type CanonicalMethodAutoderefStepsGoal = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalMethodAutoderefStepsGoal"] };
+export type CanonicalPredicateGoal = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalPredicateGoal"] };
+export type CanonicalTypeOpAscribeUserTypeGoal = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalTypeOpAscribeUserTypeGoal"] };
+export type CanonicalTypeOpNormalizeGoal<T> = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalTypeOpNormalizeGoal", T] };
+export type CanonicalTypeOpProvePredicateGoal = { readonly [$rustType]: readonly ["rustc_middle::traits::query::CanonicalTypeOpProvePredicateGoal"] };
 export type DropckConstraint = { readonly [$rustType]: readonly ["rustc_middle::traits::query::DropckConstraint"] };
 export type DropckOutlivesResult = { readonly [$rustType]: readonly ["rustc_middle::traits::query::DropckOutlivesResult"] };
 export type MethodAutoderefBadTy = { readonly [$rustType]: readonly ["rustc_middle::traits::query::MethodAutoderefBadTy"]; readonly reached_raw_pointer: boolean; };
@@ -9,3 +17,4 @@ export type MethodAutoderefSteps = { readonly [$rustType]: readonly ["rustc_midd
 export type MethodAutoderefStepsResult = { readonly [$rustType]: readonly ["rustc_middle::traits::query::MethodAutoderefStepsResult"]; readonly reached_recursion_limit: boolean; readonly steps: readonly CandidateStep[]; readonly opt_bad_ty: MethodAutoderefBadTy | null; };
 export type MirBorrowckImpliedOutlivesBounds = { readonly [$rustType]: readonly ["rustc_middle::traits::query::MirBorrowckImpliedOutlivesBounds"] };
 export type NormalizationResult = { readonly [$rustType]: readonly ["rustc_middle::traits::query::NormalizationResult"] };
+export type OutlivesBound = { readonly [$rustType]: readonly ["rustc_middle::traits::query::OutlivesBound"] };

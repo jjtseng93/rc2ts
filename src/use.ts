@@ -11,6 +11,7 @@ export type Directives = {
   modules: ModuleDecl[];
   outer?: Use[][];
   compat?:Set<string>;
+  mixedImport?:boolean;
   payloadTypes?:Set<string>;
   derives?:Set<string>;
   fieldReads?:Map<string,Set<string>>;

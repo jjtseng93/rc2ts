@@ -109,7 +109,8 @@ export function opaqueDeclarations(module:string,items:ReadonlyMap<string,string
 
 // Aggregate verified enum exports without claiming the complete Rust module.
 // Rebuild from all live consumers so incremental runs retain sibling imports.
-export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; types?:string};
+export type ForwardMember={name:string;from:string;typeOnly:boolean};
+export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; types?:string; extra?:ForwardMember[]};
 
 export async function enumNamespaces(out:string,paths:Map<string,string>,users:Record<string,string[]>|undefined,
                                      active:Map<string,EnumNamespace[]>,previous?:Record<string,EnumNamespace[]>,
@@ -139,6 +140,15 @@ export async function enumNamespaces(out:string,paths:Map<string,string>,users:R
       throw new SyntaxError("無效的列舉轉送 "+spec);
     const group=groups.get(key) ?? {target,exports:new Map<string,string>()};
     if (group.target!==target) throw new SyntaxError("列舉模組路徑衝突 "+key);
+    if (typeof request!=="string") for (const {name,from,typeOnly} of request.extra ?? []) {
+      if (!/^[A-Za-z_]\w*$/.test(name) || from===key ||
+          (from==="@rc2ts/compat" ? name!=="unreachable" || typeOnly : !paths.has(from)))
+        throw new SyntaxError("無效的轉送來源 "+from);
+      const line="export "+(typeOnly ? "type " : "")+"{ "+name+" } from "+JSON.stringify(from)+";";
+      if (group.exports.has(name) && group.exports.get(name)!==line)
+        throw new SyntaxError("轉送名稱衝突 "+key+"::"+name);
+      group.exports.set(name,line);
+    }
     if (typeof request!=="string" && request.types) {
       if (!external || !paths.get(request.types)?.endsWith(".exports.d.ts"))
         throw new SyntaxError("缺少套件型別宣告 "+request.types);
