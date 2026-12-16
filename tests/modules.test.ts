@@ -3795,3 +3795,24 @@ test("lexer group imports resolve char slices through rustc_ast on both targets"
     }
   });
 });
+
+test("public use forwards constant enum projections but rejects non-function exports",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"mod hidden; pub use hidden::{call_source, other};",
+    "src/hidden.rs":"pub fn other() -> bool { true } pub fn call_source() -> mir::CallSource { mir::CallSource::Use }",
+  },async(src,out)=>{
+    const file=join(src,"src/hidden.rs");
+    const path=async(ts:string)=>{
+      const m=moduleIndex(src,out);
+      await m.writePaths(new Map([[file,ts+"\nexport function other() { return true; }"]]));
+      const config=await Bun.file(join(out,"tsconfig.json")).json();
+      return config.compilerOptions.paths["demo::call_source"];
+    };
+    const arrow="export const call_source = (): mir.CallSource => mir.CallSource.Use;";
+    expect(await path(arrow)).toEqual(["./src/hidden.ts"]);
+    expect(await path(arrow.replace("mir.CallSource.Use","mir.Other.Use"))).toBeUndefined();
+    expect(await path("export const call_source = 3;")).toBeUndefined();
+    expect(await path("export type call_source = () => mir.CallSource;")).toBeUndefined();
+  });
+});

@@ -1502,7 +1502,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       runtimeExports.set(ts,values);
     }
     if (!values.has(name)) return false;
-    if (def.kind==="fn") return declaration("function");
+    if (def.kind==="fn") {
+      // functionItem also emits zero-argument enum projections as constants.
+      return declaration("function") ||
+        new RegExp("^export const "+name+" = \\(\\): (\\w+(?:\\.\\w+)+) => \\1\\.\\w+;$","m").test(ts);
+    }
     if (def.kind==="struct") return declaration("(?:abstract )?class");
     if (def.kind==="enum" && def.layout==="mixed") return declaration("const") && declaration("type");
     return declaration(def.kind);

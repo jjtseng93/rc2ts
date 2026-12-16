@@ -1188,3 +1188,9 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 已連接完整 rustc_ast/src/util/unicode.rs 與 rustc_parse/src/lexer/mod.rs 的一條原始 use 和兩個呼叫。測試用兩個函式包住呼叫，尚未翻完 lexer。解析器沿匯入和別名找到 `const ...: &[char]`，確認字元引數後，將 `.contains(&c)` 轉成 `.includes(c)`。區域遮蔽或無法確認型別時停止。
 
 保留相容層匯入的片段相似度為 55.23%。僅在原方案低於門檻、全部函式簽名可替換且函式本體不使用相容層時，才嘗試原生 string、boolean，達標才採用。這次為 60.46%。ARM64 Native AOT proven 8、unknown 0、guarded 0、causes 0。ARM64 與 QEMU x64 的 Bun 都得到 false true false true false。兩個目標的測試遍歷 U+2000 到 U+2FFF，混入中文與 emoji，兩種呼叫皆命中相同九個控制字元。整樹輸出仍為 11 / 2,277，兩架構各自與前版逐位元組一致。
+
+### 公開重匯出常數列舉函式
+
+已修正 `pub use` 透過尚未翻完的上層模組轉出箭頭函式時遺失路徑的問題。Bun 確認執行期匯出後，額外接受翻譯器產生的零參數列舉投影，要求回傳型別路徑與右側列舉一致。測試排除一般數字常數、純型別與列舉不符的情況。
+
+以測試 crate 的私有模組包住四個 MIR 合成函式，搭配上游 rustc_middle 等來源和 `pub use hidden::*`。四條公開路徑由翻譯器產生。函式來源相似度 60.23%，ARM64 和 QEMU x64 的 Bun、ARM64 Native AOT 都輸出 3 0 1 1，causes 0，unknown 0。全套 172 項測試及嚴格型別檢查通過。
