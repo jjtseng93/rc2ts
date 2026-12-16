@@ -1,6 +1,6 @@
 import { integerText } from "./package-constants";
 import { groupEnd, tsName } from "./rust";
-import { checkSimilarity } from "./similarity";
+import { checkSimilarity, similarity } from "./similarity";
 
 type UnitVariant={name:string; docs:string[]; value?:string};
 
@@ -29,14 +29,15 @@ export function unitEnum(name:string,variants:UnitVariant[],trailingDocs:string[
 export function packageEnum(name:string,body:string[],identity:string) {
   try {
     return "// External Rust enum declaration only. Methods and traits are not translated.\n"+
-      numericEnum(name,body,identity);
+      numericEnum(name,body,identity).ts;
   } catch (error) {
     if (!(error instanceof Error)) throw error;
     throw new SyntaxError("外部列舉 "+identity+" "+error.message);
   }
 }
 
-export function numericEnum(name:string,body:string[],identity:string) {
+export function numericEnum(name:string,body:string[],identity:string,deriveDefault=false) {
+  let selected:string|undefined;
   const variants:UnitVariant[]=[];
   if (tsName(name)!==name || !/^[A-Za-z_]\w*$/.test(name)) throw new SyntaxError("不支援的外部列舉名稱 "+name);
   for (let i=0;i<body.length;) {
@@ -46,6 +47,10 @@ export function numericEnum(name:string,body:string[],identity:string) {
     while (body[i]==="#") {
       const end=groupEnd(body,i+1);
       const attr=body.slice(i,end).join(" ");
+      if (attr==="# [ default ]" && deriveDefault) {
+        if (selected!==undefined) throw new SyntaxError("重複的預設變體 "+identity);
+        selected="";
+      }
       if (attr==="# [ deprecated ]") docs.push("    /** @deprecated */");
       else if (end===i+6 && body[i+2]==="deprecated" && body[i+3]==="=" && /^"[\s\S]*"$/.test(body[i+4])) {
         const message=body[i+4].slice(1,-1).replaceAll("*/","* /");
@@ -58,6 +63,7 @@ export function numericEnum(name:string,body:string[],identity:string) {
     const member=body[i++];
     if (!member || !/^[A-Za-z_]\w*$/.test(member))
       throw new SyntaxError("不支援的外部列舉成員 "+identity+"::"+member);
+    if (selected==="") selected=member;
     let value:string|undefined;
     if (body[i]==="=") {
       i++;
@@ -71,6 +77,13 @@ export function numericEnum(name:string,body:string[],identity:string) {
     variants.push({name:member,docs,value});
   }
   const ts=unitEnum(name,variants);
-  checkSimilarity(identity,"pub enum "+name+" { "+body.join(" ")+" }",ts);
-  return ts+"\n";
+  const source="pub enum "+name+" { "+body.join(" ")+" }";
+  checkSimilarity(identity,source,ts);
+  // Each projection contains exactly one enum. Its default export is
+  // private to explicit method imports and never forwarded by export *.
+  if (selected) {
+    const extended=ts+"\nexport default () => "+name+"."+selected+";";
+    if (similarity(source,extended)>=0.6) return {ts:extended+"\n",hasDefault:true};
+  }
+  return {ts:ts+"\n",hasDefault:false};
 }

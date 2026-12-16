@@ -19,6 +19,9 @@ export type u8 = number;
 export type u16 = number;
 export type usize = number;
 export type Option<T> = T | null;
+export type Result<T,E> = { ok:true; value:T } | { ok:false; error:E };
+export function Ok<T>(value:T):Result<T,never> { return {ok:true,value}; }
+export function Err<E>(error:E):Result<never,E> { return {ok:false,error}; }
 
 // Rust callers expect Option<T> from next(). JS for-of uses a separate adapter.
 export class FromFn<T> {

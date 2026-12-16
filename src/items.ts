@@ -448,6 +448,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return literal;
     }
     if (isChar(peek())) return character();
+    if (tokens[pos+1]==="::" && tokens[pos+2]==="default" && tokens[pos+3]==="(" &&
+        uses.some(u=>!u.glob && !u.vis && u.local===peek())) {
+      const local=ident();
+      if (nested.length || frames.some(frame=>frame.some(u=>u.glob || u.local===local)))
+        throw new SyntaxError("預設方法匯入可能被遮蔽 "+local);
+      sequence("::","default","(",")");
+      (directives.enumDefaults ??= new Set()).add(local);
+      return tsName(local)+"$default()";
+    }
     const name = path();
     if (name === "None") return "null";
     if (name === "Some") {
@@ -1747,8 +1756,108 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [...lines, "}"].join("\n");
   }
 
+  // Parse a fallible string-list conversion. Keep the match lazy and use
+  // null only as the local no-match sentinel for a numeric enum.
+  function vectorParser(name:string) {
+    const builtins=["Vec","String","Result","Ok","Err","format"];
+    if (privateGlobs.length || builtins.some(id=>bindings.has(id)) || !resolveUse.standardPrelude?.(nested,builtins))
+      throw new SyntaxError("無法確認向量與 Result 的標準前導項目");
+    const scope=new Set<string>();
+    function local() {
+      const id=ident();
+      if (scope.has(id) || builtins.includes(id) || bindings.has(id) || tsName(id)!==id)
+        throw new SyntaxError("區域名稱衝突 "+id);
+      scope.add(id);
+      return id;
+    }
+    expect("(");
+    const input=local();
+    sequence(":","Vec","<","String",">",")","->","Result","<","Vec","<");
+    const item=ident(),binding=uses.find(u=>!u.glob && !u.vis && u.local===item);
+    const members=resolveUse.unitVariants?.(item,nested,binding) ?? [];
+    if (!members.length || !binding || tsName(item)!==item)
+      throw new SyntaxError("需要已匯入的無資料列舉 "+item);
+    sequence(">",",","String",">","{","let","mut");
+    const output=local();
+    sequence(":","Vec","<",item,">","=","Vec","::","new","(",")",";");
+    imports.add("Ok");
+    imports.add("Err");
+    imports.add("type Result");
+    const lines=[
+      "export function "+name+"("+input+": string[]): Result<"+item+"[], string> {",
+      "    let "+output+": "+item+"[] = [];",
+    ];
+    function loop(source:string,indent:string) {
+      expect("for");
+      const it=local();
+      expect("in");
+      if (source===input) {
+        sequence("&",source);
+        lines.push(indent+"for (const "+it+" of "+input+") {");
+      } else {
+        sequence(source,".","split","(");
+        const sep=character();
+        if (!/^'(?:[^'\\]|\\[nrt'\\])'$/u.test(sep)) throw new SyntaxError("不支援的分隔字元");
+        // Bun AOT loses the element type through the split iterator.
+        // Cache the native split once and use indexed string reads.
+        lines.push(indent+"for (let $i = 0, $parts = "+source+".split("+sep+"); $i < $parts.length; $i++) {",
+          indent+"    const "+it+" = $parts[$i];");
+        expect(")");
+      }
+      expect("{");
+      if (peek()==="for") loop(it,indent+"    ");
+      else match(it,indent+"    ");
+      expect("}");
+      lines.push(indent+"}");
+    }
+    function match(subject:string,indent:string) {
+      expect("let");
+      const value=local();
+      sequence("=","match",subject,"{");
+      lines.push(indent+"const "+value+" =");
+      const seen=new Set<string>();
+      while (!take("_")) {
+        const key=stringLiteral(),decoded=JSON.parse(key);
+        if (seen.has(decoded)) throw new SyntaxError("重複的 match 字串 "+key);
+        seen.add(decoded);
+        expect("=>");
+        const expr=atom();
+        if (expr!==item+"$default()" && !members.some(member=>expr===item+"."+member))
+          throw new SyntaxError("需要無資料列舉值 "+item);
+        expect(",");
+        lines.push(indent+"    "+subject+" === "+key+" ? "+expr+" :");
+      }
+      if (!seen.size) throw new SyntaxError("缺少字串比對分支");
+      sequence("=>","{","return","Err","(","format","!","(");
+      // Rust line continuations remove following whitespace. Only accept
+      // literal text and a single captured string, never JS expressions.
+      const format=JSON.parse(tokens[pos++].replace(/\\\r?\n[ \t]*/g,"")) as string;
+      const parts=format.split("{"+subject+"}");
+      if (parts.length!==2 || parts.some(s=>/[{}]/.test(s))) throw new SyntaxError("不支援的格式字串");
+      take(",");
+      sequence(")",")",";","}");
+      take(",");
+      sequence("}",";");
+      lines.push(indent+"    null;",indent+"if ("+value+" === null) return Err("+
+        JSON.stringify(parts[0])+" + "+subject+" + "+JSON.stringify(parts[1])+");");
+      const unique=take("if");
+      if (unique) {
+        sequence("!",output,".","contains","(","&",value,")","{");
+        lines.push(indent+"if (!"+output+".includes("+value+")) {");
+      }
+      sequence(output,".","push","(",value,")");
+      take(";");
+      lines.push(indent+(unique ? "    " : "")+output+".push("+value+");");
+      if (unique) { expect("}"); lines.push(indent+"}"); }
+    }
+    loop(input,"    ");
+    sequence("Ok","(",output,")","}");
+    return [...lines,"    return Ok("+output+");","}"].join("\n");
+  }
+
   function functionItem(): string {
     const name = ident();
+    if (tokens.slice(pos+2,pos+7).join(" ")===": Vec < String >") return vectorParser(name);
     const params = parameters();
     const trailing=tokens[pos-2]==="," ? "," : "";
     expect("->");

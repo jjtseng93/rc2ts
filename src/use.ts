@@ -25,6 +25,7 @@ export type Directives = {
   lifetimeUses?:Map<string,Set<number>>;
   typeUses?:Map<string,Set<number>>;
   methodImpl?:{name:string;receiver:string;methods:Map<string,number>};
+  enumDefaults?:Set<string>;
   associatedIndex?:boolean;
   associated?:Map<string,Set<string>>;
   traitTypes?:Set<string>;
@@ -37,13 +38,14 @@ export type ResolveUse = {
     {name:string; layout?:EnumLayout; binding?:Use; packageType?:{spec:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
+  standardPrelude?:(nested:string[],names:string[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
   tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;
   regionType?: (name:string,nested:string[])=>boolean;
   enumLayout?: (name:string,nested:string[],signature?:boolean)=>EnumLayout|undefined;
-  unitVariants?: (name:string,nested:string[])=>readonly string[]|undefined;
+  unitVariants?: (name:string,nested:string[],use?:Use)=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;
   include?: (tokens:string[])=>string[];
   cfg?: ReadonlySet<string>;

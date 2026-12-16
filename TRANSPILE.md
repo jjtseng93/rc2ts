@@ -1323,3 +1323,18 @@ ARM64、QEMU x64、ARM64 Native AOT 均輸出 true、42n 變數🦀、回傳📦
 ARM64、QEMU x64 和 ARM64 Native AOT 經公開路徑匯入兩組操作數，輸出「標籤🦀 true」與「0 1 2 3 4 5 0 1」。AOT proven 0、unknown 0、guarded 0、causes 0。後端設定 BasicBlock 為 string 時，傳入 bigint 會得到 TS2322。測試涵蓋型別連接和標籤存取，LLVM 的組合語言產生方法仍待翻譯。
 
 完整依賴設定下兩架構均為 24 / 2,277 份。只提供 compiler 或另加 synstructure 時缺少標準庫 String，分別維持 17 和 20 份。
+
+### 跨 crate 匯入衍生的列舉預設方法
+
+rustc_session/src/config.rs 的 parse_crate_types_from_list 透過 rustc_structures 的公開路徑呼叫 CrateType::default()。發現階段現在會保留有效的 derive(Default)。對已解析的具名匯入，只有無資料列舉且有唯一的 #[default] 變體才提供預設方法。列舉輔助模組使用 ES default export，呼叫端匯入為 CrateType$default 並保留零參數呼叫。實際回傳 Rlib。此做法尚未涵蓋手寫 Default 實作、其他 derive 路徑或區塊內遮蔽的名稱。
+
+從原始檔抽取完整函式與原本的 use。支援的語法範圍是 Vec<String> 到 Result<Vec<T>, String> 的字串清單轉換，包含逐層 split、字串 match、單一字串捕捉的 format! 錯誤回傳，以及可選的去重。使用 JS 原生陣列與字串，Ok 和 Err 以 ok 欄位區分。完整 config.rs 尚有其他未翻譯語法。
+
+| 實驗 | 相似度 | ARM64 Native AOT causes |
+| --- | ---: | ---: |
+| 列舉宣告和 namespace 預設方法 | 50.70% | 未採用 |
+| 列舉宣告和 default export | 66.06% | 0 |
+| 函式使用 for…of 直接遍歷 split 結果與具名匯入 | 62.94% | 2 |
+| 函式使用索引讀取 split 結果與預設匯入 | 60.70% | 0 |
+
+AOT 指出內層迭代有 builtin-property 和 checked-result。保留外層 for…of，內層只分割一次並以索引讀取。最終 proven 5、unknown 0、guarded 0。ARM64、QEMU x64 和 ARM64 Native AOT 對全部八種輸入名稱回傳相同的七個值，lib 與 rlib 只保留第一個。空陣列回傳成功，錯誤輸入「錯誤🦀」會保留在原始錯誤訊息。完整依賴設定仍為 24 / 2,277 份。

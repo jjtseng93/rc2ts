@@ -2619,7 +2619,7 @@ test("public CrateType reexport supplies the weak lang items match alternatives"
       expect(()=>render(source.replace("::ProcMacro","::Dylib"))).toThrow("重複的 match");
       expect(()=>render(source.replace("::ProcMacro","::Unknown"))).toThrow("match 變體不屬於");
       expect(()=>render(source.replace(/\| CrateType::ProcMacro/,""))).toThrow("match 缺少變體");
-      expect(()=>render(use+"pub fn default_type() -> CrateType { CrateType::default() }")).toThrow("尚未實作");
+      expect(render(use+"pub fn default_type() -> CrateType { CrateType::default() }")).toContain("return CrateType$default();");
     } finally {
       rmSync(out,{recursive:true,force:true});
     }
@@ -4596,3 +4596,71 @@ pub trait Consumer<'tcx> {
     }
   });
 },30000);
+
+test("session crate type list calls the derived default through the public reexport",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_session/src/config.rs");
+  const original=readFileSync(file,"utf8");
+  const src=original.match(/use rustc_structures::CrateType;/)![0]+"\n"+
+    original.match(/pub fn parse_crate_types_from_list[^]+?\n}/)![0];
+  const definition=readFileSync(join(root,"rustc_structures/src/crate_type.rs"),"utf8")
+    .match(/pub enum CrateType[^]+?\n}/)![0];
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch)),target=m.target(file);
+      const render=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=render(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import CrateType$default, { CrateType } from "enum:rustc_structures::CrateType"');
+      expect(ts).toContain('part === "lib" ? CrateType$default()');
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const provider=join(dest,paths["enum:rustc_structures::CrateType"][0]);
+      expect(similarity(definition,readFileSync(provider,"utf8"))).toBeGreaterThanOrEqual(0.6);
+      const {CrateType:C,default:make}=await import(provider);
+      expect(make()).toBe(C.Rlib);
+      const {parse_crate_types_from_list:parse}=await import(target);
+      expect(parse(["lib,rlib,staticlib,dylib","cdylib,bin,proc-macro,sdylib,lib"])).toEqual({
+        ok:true,value:[C.Rlib,C.StaticLib,C.Dylib,C.Cdylib,C.Executable,C.ProcMacro,C.Sdylib],
+      });
+      expect(parse([])).toEqual({ok:true,value:[]});
+      for (const part of ["","錯誤🦀"," bin","constructor","__proto__"]) {
+        expect(parse(["bin,"+part,"other"])).toEqual({ok:false,error:
+          "unknown crate type: `"+part+"`, expected one of: `lib`, `rlib`, `staticlib`, `dylib`, `cdylib`, `bin`, `proc-macro`"});
+      }
+      expect(()=>render(src.replace("CrateType::default()","CrateType::default(3)"))).toThrow();
+      expect(()=>render(src.replace('"rlib" =>','"lib" =>'))).toThrow("重複");
+      expect(()=>render(src.replace("CrateType::Dylib","CrateType::Other"))).toThrow();
+      expect(()=>render(src.replace("{part}","{other}"))).toThrow("格式字串");
+      expect(()=>render(src.replace("Vec::new()","Vec::with_capacity(10)"))).toThrow();
+    }
+  });
+},30000);
+
+test("only an active derived Default with one marked unit variant supplies the method",async()=>{
+  const client='use renamed::Kind as K; pub fn pick() -> K { K::default() }';
+  const kind="pub enum Kind { FirstVariant, #[default] MiddleVariant = 12, FinalVariant, AnotherVariant }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"#[cfg_attr(target_arch=\"x86_64\",derive(Clone,Default,))] "+kind,
+    "app/Cargo.toml":manifest+'\n[dependencies]\nrenamed={package="library",path="../library"}',
+    "app/src/lib.rs":client,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    function run(arch:string) {
+      const m=moduleIndex(src,out,hostCfg(arch)),target=m.target(file);
+      return translate(client,target,m.resolver(file,target,()=>undefined,true));
+    }
+    expect(run("x64")).toContain("K$default()");
+    expect(()=>run("arm64")).toThrow("預設方法");
+    const lib=join(src,"library/src/lib.rs");
+    for (const prefix of ["#[derive(other::Default)]","#[derive(Default)] pub struct Previous;","#[derive(Clone)]"]) {
+      await Bun.write(lib,prefix+" "+kind);
+      expect(()=>run("x64")).toThrow("預設方法");
+    }
+    await Bun.write(lib,"#[derive(Default)] "+kind.replace("#[default]",""));
+    expect(()=>run("x64")).toThrow("預設方法");
+    await Bun.write(lib,"#[derive(Default)] "+kind.replace("FirstVariant","#[default] FirstVariant"));
+    expect(()=>run("x64")).toThrow("重複");
+  });
+});
