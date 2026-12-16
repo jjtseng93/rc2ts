@@ -5980,8 +5980,19 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       outputs.set(consts,declarations.replace("const_bool(this: Self, val: bool)","const_bool(this: Self, val: string)"));
       expect(()=>render(file,more)).toThrow("上下文方法匯出不符");
       outputs.set(consts,declarations);
-      outputs.set(file,next);
-      await Bun.write(index.target(file),next);
+      const extended=more.replace("use rustc_abi::Align;","use rustc_abi::{Align, Scalar, Size};")
+        .replace("{Instance, Ty}","{AtomicOrdering, Instance, Ty}")
+        .replace("    fn store(",upstream.slice(upstream.indexOf("    fn add("),upstream.indexOf("    fn load_from_place("))+"    fn store(");
+      const extendedTs=render(file,extended);
+      expect(similarity(extended,extendedTs)).toBeGreaterThanOrEqual(.6);
+      expect(extendedTs).toContain('import { Align } from "rustc_abi/Align"');
+      expect(extendedTs).toContain('import type { Scalar, Size } from "type:rustc_abi"');
+      expect(extendedTs).toContain('import type { AtomicOrdering } from "rustc_middle::ty::AtomicOrdering"');
+      expect(extendedTs).toContain("return this.unchecked_sadd(lhs, rhs);");
+      expect(()=>render(file,extended.replace("unchecked_suadd(&mut self","unchecked_suadd(&self"))).toThrow("轉送方法");
+      expect(()=>render(file,extended.replace("self.unchecked_sadd(lhs, rhs)","self.unchecked_sadd(rhs)"))).toThrow("轉送方法");
+      outputs.set(file,extendedTs);
+      await Bun.write(index.target(file),extendedTs);
       await index.writePaths(outputs);
       // A fresh runtime picks up the updated tsconfig paths.
       const run=Bun.spawnSync([process.execPath,"-e",`
@@ -5999,11 +6010,22 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         store(v:number,ptr:number,align:{pow2:number}) { calls.push([v,ptr,align.pow2].join(",")); }
       }
       new ContextBranch().unreachable_nonterminator();
+      class Arithmetic extends updated.Base {
+        add(a:number,b:number){return a+b}
+        sub(a:number,b:number){return a-b}
+        mul(a:number,b:number){return a*b}
+      }
+      class Overridden extends Arithmetic {
+        unchecked_sadd(a:number,b:number){return a+b+100}
+      }
+      const arithmetic=new Arithmetic();
+      calls.push(arithmetic.unchecked_suadd(10,3),arithmetic.unchecked_susub(10,3),
+        arithmetic.unchecked_sumul(10,3),new Overridden().unchecked_suadd(10,3));
       console.log(JSON.stringify(calls));
       `],{cwd:dest});
       expect(run.stderr.toString()).toBe("");
       const calls=JSON.parse(run.stdout.toString());
-      expect(calls).toEqual(["cx","deref","cx","1,-64,0"]);
+      expect(calls).toEqual(["cx","deref","cx","1,-64,0",13,7,30,113]);
     }
   });
 },30000);

@@ -2491,6 +2491,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         }
         expect("}");
         if (args.length!==target.params.length) throw new SyntaxError("無法確認轉送方法 "+callee);
+        // Calls to an earlier default must still dispatch through this,
+        // so an override of the intermediate method remains observable.
+        targets.set(method,{mutable});
         if (decl.move) {
           for (let i=decl.move.start;i<=decl.move.index;i++) moved.add(i);
           for (const id of decl.move.regions) baseRegions.add(id);

@@ -1634,3 +1634,9 @@ rustc_abi 的 Align 宣告及四個常數片段相似度 62.24%，以四個 pub 
 已支援複合 trait 預設方法內，以不可變接收者呼叫上下文方法、將結果繫結到區域變數，再傳給後方宣告的方法。從複合約束、trait 別名和直接繼承的第一個父 trait 取得候選來源，以實際 use 綁定、Rust 簽名和已匯出的 TS 方法交叉核對。一般的公開重新匯出不會自動成為方法來源。找不到唯一來源、接收者不符、引數型別錯誤或直接方法遮蔽解參照時會停止。
 
 在 builder.rs 的 unreachable_nonterminator，明確的 self.cx() 保留為 this.cx()，隱含解參照則產生 this.deref().const_poison(this.cx().type_ptr())。測試分開記錄 cx 和 deref，確認呼叫順序與傳給 store 的值。片段只取 store 的原始簽名，由測試後端覆寫，尚未翻譯依賴 MemFlags 的預設實作。片段相似度 60.26%，ARM64 Native AOT 為 proven 36、guarded 0、unknown 0、causes 0。Bun、原生執行檔和 QEMU x64 皆得到 1、-64、0。完整檔案下一個未支援的呼叫為 unchecked_suadd 轉送給 unchecked_sadd。
+
+### 複合 trait 的多層預設方法轉送
+
+已驗證的預設方法也可成為後續方法的呼叫目標。保留 this.unchecked_sadd(lhs, rhs) 讓後端能覆寫中間方法，並沿用接收者可變性和參數檢查。測試將 10 和 3 傳給 unchecked_suadd，預設結果為 13，覆寫中間方法後得到 113。
+
+builder.rs 片段延伸至 atomic_load，包含 rustc_abi 群組中的 Align 常數和 Scalar、Size 型別，以及 rustc_middle::ty 的 AtomicOrdering、Instance、Ty。相似度 62.14%，兩架構各通過 346 個檔案的嚴格檢查。ARM64 Native AOT 為 proven 36、guarded 0、unknown 0、causes 0，Bun、原生執行檔和 QEMU x64 的結果一致。測試中的算術由測試後端執行，尚未產生 LLVM IR。
