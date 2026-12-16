@@ -5957,6 +5957,53 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(()=>render(file,rs.replace("&'tcx FnAbi","FnAbi"))).toThrow("回傳型別不符");
       expect(()=>render(file,rs.replace("fn build(cx: &'a","fn build(cx: &'other"))).toThrow("未宣告的生命週期");
       expect(()=>render(file,rs.replace("fn llbb(&self) -> Self::BasicBlock","fn llbb(&self) -> Self::Missing"))).toThrow("未知的關聯型別");
+      // The store body depends on bitflags. Keep its upstream signature
+      // and exercise the preceding default against an overriding backend.
+      const store=upstream.indexOf("    fn store(");
+      const more="use rustc_abi::Align;\n"+rs.slice(0,-1)+
+        upstream.slice(upstream.indexOf("    /// Like [`Self::unreachable`]"),upstream.indexOf("    fn add("))+
+        upstream.slice(store,upstream.indexOf(" {",store))+";\n}";
+      const next=render(file,more);
+      expect(similarity(more,next)).toBeGreaterThanOrEqual(.6);
+      expect(next).toContain('this.deref().const_poison(this.cx().type_ptr())');
+      expect(next).toContain('this.store(const_true, poison_ptr, Align.ONE)');
+      expect(render(file,more.replace("ConstCodegenMethods;","ConstCodegenMethods as Constants;")
+        .replaceAll("const_poison","const_null"))).toContain("this.deref().const_null(");
+      expect(()=>render(file,more.replace("use super::consts::ConstCodegenMethods;",""))).toThrow("唯一上下文方法");
+      expect(()=>render(file,more.replace("BaseTypeCodegenMethods, ",""))).toThrow("唯一上下文方法");
+      expect(()=>render(file,more.replace("const_bool(true)","const_bool(self.cx().type_ptr())"))).toThrow("引數型別");
+      expect(()=>render(file,more.replace("self.cx().const_bool","self.llbb().const_bool"))).toThrow("上下文存取");
+      expect(()=>render(file,more.replace("fn store(","fn const_poison(&self); fn store("))).toThrow("遮蔽解參照");
+      expect(()=>render(file,more.replace("align: Align","align: Self::Type"))).toThrow("後續方法");
+      expect(()=>render(file,more.replace("Align::ONE","Align::UNKNOWN"))).toThrow();
+      const consts=join(dir,"consts.rs"),declarations=outputs.get(consts)!;
+      outputs.set(consts,declarations.replace("const_bool(this: Self, val: bool)","const_bool(this: Self, val: string)"));
+      expect(()=>render(file,more)).toThrow("上下文方法匯出不符");
+      outputs.set(consts,declarations);
+      outputs.set(file,next);
+      await Bun.write(index.target(file),next);
+      await index.writePaths(outputs);
+      // A fresh runtime picks up the updated tsconfig paths.
+      const run=Bun.spawnSync([process.execPath,"-e",`
+      import * as updated from "./rustc_codegen_ssa/src/traits/builder";
+      const calls:string[]=[];
+      class ContextBranch extends updated.Base {
+        cx() {
+          calls.push("cx");
+          return {const_bool:(v:boolean)=>Number(v),type_ptr:()=>64};
+        }
+        deref() {
+          calls.push("deref");
+          return {const_poison:(t:number)=>-t};
+        }
+        store(v:number,ptr:number,align:{pow2:number}) { calls.push([v,ptr,align.pow2].join(",")); }
+      }
+      new ContextBranch().unreachable_nonterminator();
+      console.log(JSON.stringify(calls));
+      `],{cwd:dest});
+      expect(run.stderr.toString()).toBe("");
+      const calls=JSON.parse(run.stdout.toString());
+      expect(calls).toEqual(["cx","deref","cx","1,-64,0"]);
     }
   });
 },30000);

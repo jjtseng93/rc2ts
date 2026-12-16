@@ -49,10 +49,11 @@ export type ResolveUse = {
     {name:string; layout?:EnumLayout; binding?:Use; packageType?:{spec:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
-  compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>;
+  compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>;providers:Set<string>;
     queries:Map<string,{field:string;key:string;spec:string;name:string}>;fields:Set<string>;basis:string};
   contextTrait?:(body:string[],regions:string[],uses:Use[])=>{
     imports:string[];project:(helpers:string[])=>string[];
+    contextCall:(name:string,args:string[],implicit:boolean)=>string;
     parentTransform:(name:string,field:string,mutable:boolean)=>string;
     boundTypes:Map<string,{arity:number;minimum:number;lifetimes:number}>;
     consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[];

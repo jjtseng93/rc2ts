@@ -1,5 +1,5 @@
 import { scalarRecord, recordConstants, recordModule, type RecordConstant } from "./record-constants";
-import { BoundReader, contextBinding } from "./trait-bounds";
+import { BoundReader, contextBinding, contextResult, methodOffset } from "./trait-bounds";
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
@@ -114,6 +114,7 @@ type SymbolDef = {
   associatedBody?:string[];
   plainBounds?:string[];
   compositeAlias?:{region:string;body:string[]};
+  firstParent?:string;
   traitAlias?:{region:string;members:string[]};
   resultTrait?:{region:string;parent?:string;body:string[]};
   traitHeader?:{parent?:string;region?:string;body:string[]};
@@ -335,6 +336,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             def.compositeAlias={region,body:tokens.slice(open+1,itemEnd(tokens,end)-1)};
         }
         const parent=tokens[open]===":" ? tokens[open+1] : undefined;
+        if (parent && tokens[open+2]==="+") def.firstParent=parent;
         if (parent && lifetimeOnly) {
           const region=tokens[end+4],stop=itemEnd(tokens,end);
           let start=open+2;
@@ -3600,7 +3602,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     };
     if (aliases && managed) resolveItems.compositeAlias=(name,region,body,uses)=>{
       const scope=aliasScope ?? scopeAt([]),consumed=new Set<string>(),specs=new Map<string,string>();
-      const members=new Set([name]),children=new Map<Scope,string>();
+      const providers=new Set<string>(),members=new Set([name]),children=new Map<Scope,string>();
       const queries=new Map<string,{field:string;key:string;spec:string;name:string}>();
       const exports:string[]=[],parts:string[]=[],bounds:string[]=[];
       let base:SymbolDef|undefined;
@@ -3683,6 +3685,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           } else if (!def.traitAlias) throw new SyntaxError("無法確認關聯型別來源 "+id);
           args.push("T");
         } else if (!def.lifetimes || !head.includes(" = unknown>")) throw new SyntaxError("未支援的 trait 參數 "+id);
+        // Only the actual bounds (including inherited methods) supply
+        // context calls. Additional public reexports do not imply a bound.
+        for (const member of def.traitAlias?.members ?? [def.name]) {
+          providers.add(rustPath(def.owner,member));
+          const declaration=ts.split("\n").find(line=>line.startsWith("export abstract class "+member+"<"));
+          const parent=declaration?.match(/ extends (\w+)<Self> \{$/)?.[1];
+          if (parent && def.owner.names.get(member)?.firstParent===parent)
+            providers.add(rustPath(def.owner,parent));
+        }
         members.add(id);
         children.set(def.owner,ts);
         exports.push("import type { "+def.name+(id===def.name ? "" : " as "+id)+" } from "+path+";");
@@ -3730,7 +3741,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const path=modulePath(target(file),join(dirname(dest),local+".ts"));
       typePaths.request(resolve(file),rustPath(scope,"@bounds"+(multiple ? "."+name : "")),join(dirname(dest),local+".d.ts"),()=>
         [...imports,...exports,render("")].join("\n")+"\n");
-      return {namespace:'import type * as '+ns+' from "./'+local+'";',consumed,imports,code:render(ns+"."),path,members,queries,fields,basis:rustPath(base.owner,base.name)};
+      return {namespace:'import type * as '+ns+' from "./'+local+'";',consumed,imports,code:render(ns+"."),path,members,providers,queries,fields,basis:rustPath(base.owner,base.name)};
     };
     if (aliases && managed) resolveItems.contextTrait=(body,regions,uses)=>{
       const scope=scopeAt([]);
@@ -3893,7 +3904,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (matches.length!==1) throw new SyntaxError("無法確認唯一父方法 "+name);
         return matches[0];
       };
-      return {imports,project:projectContext,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
+      const contextCall=(name:string,args:string[],implicit:boolean)=>{
+        const matches=new Map<SymbolDef,string>();
+        if (implicit && sources.some(s=>methodOffset(s.body,name)>=0))
+          throw new SyntaxError("父方法遮蔽解參照 "+name);
+        for (const u of uses) {
+          if (u.glob || u.vis) continue;
+          const item=imported(scope,u),trait=item?.def,header=trait?.traitHeader;
+          if (!item || !trait || !header?.parent || !view.providers.has(rustPath(trait.owner,trait.name)) ||
+              !visible(item,scope) || matches.has(trait)) continue;
+          const i=methodOffset(header.body,name);
+          if (i<0) continue;
+          const parent=follow(trait.owner,[header.parent])?.def,ts=load(trait.owner.file);
+          if (!parent || rustPath(parent.owner,parent.name)!==view.basis || !ts || header.region)
+            throw new SyntaxError("無法確認上下文方法 "+name);
+          matches.set(trait,contextResult(header.body,i,fields,ts,trait.name,name,args));
+        }
+        if (matches.size!==1) throw new SyntaxError("無法確認唯一上下文方法 "+name);
+        return [...matches.values()][0];
+      };
+      return {imports,project:projectContext,contextCall,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind)=>{
       const scope=scopeAt([]);

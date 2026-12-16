@@ -1628,3 +1628,9 @@ BuilderMethods 片段延伸到 invoke 和 unreachable，保留 CodegenFnAttrs �
 已支援從尚未整檔翻譯的模組匯入單一私有無號整數欄位的公開結構，解析其固有 impl 內以結構字面值定義的公開常數。會沿著重新匯出和別名回到原始宣告，檢查欄位、整數寬度與常數可見性。常數模組共用原有的具名型別宣告，額外的唯讀欄位在 TS 型別中為可選，讓只持有原宣告的程式仍能傳遞該型別。產生的每個常數都有實際儲存值。Rust 端直接存取私有欄位仍會被拒絕。
 
 rustc_abi 的 Align 宣告及四個常數片段相似度 62.24%，以四個 pub const 跨 crate 引用的測試為 74.07%。ARM64 Native AOT 為 proven 4、guarded 0、unknown 0、causes 0。Bun、原生執行檔及 QEMU x64 都由 pow2 算出 1、4、8、536870912。改用四個只回傳常數的短函式時只有 54.01%，維持相似度阻擋。這一階段只處理具名匯入的常數，完整 builder.rs 的 unreachable_nonterminator 仍需要跨 trait 的方法解析。
+
+### 透過 Deref 呼叫上下文的 trait 方法
+
+已支援複合 trait 預設方法內，以不可變接收者呼叫上下文方法、將結果繫結到區域變數，再傳給後方宣告的方法。從複合約束、trait 別名和直接繼承的第一個父 trait 取得候選來源，以實際 use 綁定、Rust 簽名和已匯出的 TS 方法交叉核對。一般的公開重新匯出不會自動成為方法來源。找不到唯一來源、接收者不符、引數型別錯誤或直接方法遮蔽解參照時會停止。
+
+在 builder.rs 的 unreachable_nonterminator，明確的 self.cx() 保留為 this.cx()，隱含解參照則產生 this.deref().const_poison(this.cx().type_ptr())。測試分開記錄 cx 和 deref，確認呼叫順序與傳給 store 的值。片段只取 store 的原始簽名，由測試後端覆寫，尚未翻譯依賴 MemFlags 的預設實作。片段相似度 60.26%，ARM64 Native AOT 為 proven 36、guarded 0、unknown 0、causes 0。Bun、原生執行檔和 QEMU x64 皆得到 1、-64、0。完整檔案下一個未支援的呼叫為 unchecked_suadd 轉送給 unchecked_sadd。

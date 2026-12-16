@@ -106,3 +106,45 @@ export function contextBinding(tokens:string[],regions:string[]) {
   if (!fields.size || reader.i!==reader.tokens.length) throw new SyntaxError("無法確認關聯型別約束 "+alias);
   return {slot,alias,region,fields,parents:tokens.slice(0,brace)};
 }
+
+// Ignore local functions and methods inside default bodies.
+export function methodOffset(body:string[],name:string) {
+  let offset=-1;
+  for (let i=0;i<body.length;i++) {
+    if (["(","[","{"].includes(body[i])) { i=groupEnd(body,i)-1; continue; }
+    if (body[i]!=="fn" || body[i+1]!==name) continue;
+    if (offset>=0) throw new SyntaxError("重複的上下文方法 "+name);
+    offset=i+2;
+  }
+  return offset;
+}
+
+export function contextResult(body:string[],offset:number,fields:Set<string>,ts:string,owner:string,name:string,args:string[]) {
+  const reader=new BoundReader(body,"",()=>{throw new SyntaxError("不支援的上下文型別");});
+  reader.i=offset;
+  function slot() {
+    reader.expect("Self","::");
+    const id=reader.id();
+    if (!fields.has(id)) throw new SyntaxError("未知的關聯型別 "+id);
+    return 'Self["'+id+'"]';
+  }
+  reader.expect("(","&","self");
+  const params=["this: Self"];
+  while (reader.take(",") && body[reader.i]!==")") {
+    const param=reader.id();
+    reader.expect(":");
+    const type=reader.take("bool") ? "bool" : slot();
+    if (args[params.length-1]!==type) throw new SyntaxError("上下文引數型別不符 "+name);
+    params.push(param+": "+type);
+  }
+  reader.expect(")","->");
+  const result=slot();
+  reader.expect(";");
+  const lines=ts.split("\n");
+  const start=lines.indexOf("export abstract class "+owner+"<Self extends Types> {");
+  const stop=lines.indexOf("}",start+1);
+  if (args.length!==params.length-1 || start<0 || stop<0 ||
+      !lines.slice(start,stop).includes("    abstract "+name+"("+params.join(", ")+"): "+result+";"))
+    throw new SyntaxError("上下文方法匯出不符 "+name);
+  return result;
+}

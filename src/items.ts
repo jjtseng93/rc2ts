@@ -2325,6 +2325,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const required:number[]=[];
     const targets=new Map<string,{mutable:boolean;move?:{start:number;index:number;regions:Set<string>}}>();
     const baseRegions=new Set<string>();
+    const receivers=new Map<string,boolean>(),dereferenced=new Set<string>();
+    const pending:{callee:string;mutable:boolean;args:string[]}[]=[];
     const defaults:string[]=[];
     const parentMethods=new Map<string,string>();
     const helpers=new Set<string>();
@@ -2368,6 +2370,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         constLength=undefined;
       } else if (generic) typeParams.delete(generic);
       methods.set(method,{params,result});
+      if (context && receiver && !generic) receivers.set(method,mutable);
       const signature=(self:string)=>{
         const rendered=context ? params.map(p=>p.replace(/^\w+/,tsName)) : params;
         const args=receiver ? [self,...rendered] : rendered;
@@ -2381,11 +2384,69 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const canMove=context && receiver && method!=="constructor" &&
         !signature("").includes('Self["'+context.slot+'"]');
       if (context && take("{")) {
+        const bodyComments=comments("        ");
+        if (peek()==="let" && canMove && !generic && !docs.size && !params.length && result==="void" && !bindings.has("Base")) {
+          const local=new Map<string,string>();
+          const ctx=context;
+          const body=[...bodyComments];
+          function value():{code:string;type:string} {
+            if (take("self")) {
+              expect(".");
+              let call=ident(),receiver="this.deref()";
+              const implicit=peek()!=="(" || tokens[pos+1]!==")" || tokens[pos+2]!==".";
+              if (!implicit) {
+                const accessor=methods.get(call);
+                if (!accessor || accessor.params.length || accessor.result!=='Self["'+ctx.slot+'"]' ||
+                    receivers.get(call)!==false) throw new SyntaxError("無法確認上下文存取 "+call);
+                sequence("(",")",".");
+                receiver="this."+call+"()";
+                call=ident();
+              } else dereferenced.add(call);
+              const args=argumentsList();
+              return {code:receiver+"."+call+"("+args.map(a=>a.code).join(", ")+")",
+                type:ctx.contextCall(call,args.map(a=>a.type),implicit)};
+            }
+            const id=peek();
+            if (take("true") || take("false")) return {code:id,type:"bool"};
+            if (local.has(id)) { pos++; return {code:id,type:local.get(id)!}; }
+            const code=recordConstant(false);
+            if (!code) throw new SyntaxError("無法確認上下文引數 "+id);
+            return {code,type:id};
+          }
+          function argumentsList() {
+            expect("(");
+            const args=[];
+            while (!take(")")) {
+              args.push(value());
+              if (!take(",")) { expect(")"); break; }
+            }
+            return args;
+          }
+          while (take("let")) {
+            const id=ident();
+            if (id==="_" || tsName(id)!==id || bindings.has(id) || local.has(id))
+              throw new SyntaxError("無效的上下文變數 "+id);
+            expect("=");
+            const init=value();
+            expect(";");
+            local.set(id,init.type);
+            body.push("        let "+id+" = "+init.code+";",...comments("        "));
+          }
+          sequence("self",".");
+          const callee=ident(),args=argumentsList();
+          sequence(";","}");
+          pending.push({callee,mutable,args:args.map(a=>a.type)});
+          for (const region of regionsInScope) baseRegions.add("$"+region);
+          const self="this: Self & "+name+"<"+selfArgs.join(", ")+">";
+          defaults.push(...lines.splice(start),"    "+signature(self)+" {",...body,
+            "        this."+callee+"("+args.map(a=>a.code).join(", ")+");","    }");
+          continue;
+        }
         // Keep the parent intersection intact. Only the forwarded methods
         // and their abstract targets need an executable base class.
         if (!canMove || generic || docs.size || bindings.has("Base") || !["self","if"].includes(peek()))
           throw new SyntaxError("尚未支援複合 trait 預設方法 "+method);
-        const prefix:string[]=[];
+        const prefix:string[]=bodyComments;
         if (take("if")) {
           sequence("let","Some","(");
           const inner=ident();
@@ -2681,6 +2742,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push("    "+signature(associated ? "this: Self" : "this: this")+";");
       }
     }
+    for (const id of dereferenced) if (methods.has(id) || parentMethods.has(id))
+      throw new SyntaxError("本地方法遮蔽解參照 "+id);
+    for (const {callee,mutable,args} of pending) {
+      const target=methods.get(callee);
+      if (!target || !receivers.has(callee) || (receivers.get(callee) && !mutable) ||
+          target.result!=="void" || target.params.length!==args.length ||
+          target.params.some((param,i)=>param.slice(param.indexOf(": ")+2)!==args[i]))
+        throw new SyntaxError("無法確認後續方法 "+callee);
+    }
     if (context) for (const field of associated!) {
       if (field!==context.slot && !context.fields.has(field)) throw new SyntaxError("未知的關聯型別 "+field);
     }
@@ -2710,7 +2780,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       // Forward only lifetimes used as type arguments in the extracted methods.
       const regions=selfArgs.filter(id=>baseRegions.has(id));
       const args=["Self",...regions].join(", ");
-      const params=["Self extends Types",...regions.map(id=>id+" = unknown")].join(", ");
+      const params=[pending.length ? "Self extends Context<$"+context.region+", Self>" : "Self extends Types",...regions.map(id=>id+" = unknown")].join(", ");
       lines.length=0;
       lines.push(...rest,"} & Base<"+args+">","","export abstract class Base<"+params+"> {",...body);
     }
