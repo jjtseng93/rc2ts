@@ -141,7 +141,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const local=localIndexes.get(name);
     if (local) return local.associated;
     const binding=uses.find(u=>!u.glob && u.local===name);
-    return binding && resolveUse.indexType?.(binding);
+    if (!binding && (bindings.has(name) || !privateGlobs.length || typeParams.has(name))) return;
+    const members=resolveUse.indexType?.(name,binding,privateGlobs);
+    if (members && !binding) globReferences.add(name);
+    return members;
   }
   const payloadTypes=new Set<string>();
   const erasedPositions=new Set<number>();

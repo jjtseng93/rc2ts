@@ -1434,3 +1434,11 @@ rustc_span/src/def_id.rs 的 StableCrateIdMap 先引用 CrateNum，後面才由 
 | LocalExpnId::ROOT | 60.33% |
 
 上表比較巨集展開的結構、第一個 inherent impl 及後續公開常數，排除其他方法和私有項目。消費端為測試用 Rust 函式。ARM64、QEMU x64 和 ARM64 Native AOT 都輸出 1 4294967040 1 0 0，AOT proven 5、unknown 0、guarded 0、causes 0。完整建置仍為兩架構各 24 / 2,277 份。rustc_abi/src/layout.rs 已通過 FieldIdx::ONE 和 VariantIdx 的宣告，下一個障礙是 absent 的泛型參數。
+
+### 私有萬用匯入中的 MIR 索引型別
+
+rustc_mir_build/src/builder/custom/parse.rs 同時使用 mir::*、thir::*，透過前者呼叫 BasicBlock::from_usize 並讀取 Local::ZERO。現在索引型別和列舉共用萬用匯入的可見性與歧義檢查。明確匯入和本地宣告優先。只有讀取關聯常數或呼叫索引方法時也會保留執行期匯入。產生的模組依使用者合併轉送，在增量更新時只清除無人使用的名稱。
+
+合成測試沿用上述兩條 use，加入索引方法和公開的 TEMP_BLOCK。逐一匯入相似度 56.87%，合併成 rustc_middle/mir 後為 60.88%。ARM64、QEMU x64 與 ARM64 Native AOT 都輸出 42 0 4294967040。AOT proven 2、unknown 4、guarded 0、causes 0。完整雙架構建置各 24 / 2,277，匯入稽核結果與上一階段逐位元組相同。
+
+限制仍有兩項。coverage/tests.rs 的 TEMP_BLOCK 原本是私有常數，項目翻譯仍要求公開宣告。另在合成測試追加回傳 START_BLOCK 和 RETURN_PLACE 的兩個短函式時，相似度降到 57.69%，改用箭頭函式的實驗最高 59.70%。這個加長版本仍受 60% 門檻阻擋。

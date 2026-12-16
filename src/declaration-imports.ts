@@ -120,7 +120,7 @@ export function opaqueDeclarations(module:string,items:ReadonlyMap<string,string
 // Aggregate verified enum exports without claiming the complete Rust module.
 // Rebuild from all live consumers so incremental runs retain sibling imports.
 export type ForwardMember={name:string;from:string;typeOnly:boolean};
-export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; types?:string; extra?:ForwardMember[]};
+export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; types?:string; indexName?:string; extra?:ForwardMember[]};
 
 export async function enumNamespaces(out:string,paths:Map<string,string>,users:Record<string,string[]>|undefined,
                                      active:Map<string,EnumNamespace[]>,previous?:Record<string,EnumNamespace[]>,
@@ -138,10 +138,11 @@ export async function enumNamespaces(out:string,paths:Map<string,string>,users:R
     const spec=source(request);
     const path=paths.get(spec);
     const split=spec.lastIndexOf("::");
+    const indexName=typeof request!=="string" ? request.indexName : undefined;
     const external=typeof request!=="string" && spec.startsWith("dep:");
-    if (!path || split<5 || (!external && !spec.startsWith("enum:"))) continue;
-    const name=spec.slice(split+2);
-    const suffix=external ? "/"+name+".ts" : "."+name+".enum.ts";
+    if (!path || (!indexName && (split<5 || (!external && !spec.startsWith("enum:"))))) continue;
+    const name=indexName ?? spec.slice(split+2);
+    const suffix=indexName ? ".index.ts" : external ? "/"+name+".ts" : "."+name+".enum.ts";
     if (!/^[A-Za-z_]\w*$/.test(name) || !path.endsWith(suffix)) throw new SyntaxError("無效的列舉路徑 "+spec);
     const {key,target,local}=typeof request==="string"
       ? {key:spec.slice(5,split).replaceAll("::","/"),target:path.slice(0,-suffix.length)+".enums.ts",local:name}

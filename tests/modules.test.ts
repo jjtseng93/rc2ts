@@ -5036,3 +5036,40 @@ test("local index impl must match every constant in its shared provider",async()
     expect(()=>render(original+"\nimpl FieldIdx { pub const ONE: FieldIdx = FieldIdx::from_u32(1); }")).toThrow("索引實作");
   });
 });
+
+test("private MIR globs share index providers after resolving shadowing and visibility",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_mir_build/src/builder/custom/parse.rs");
+  const source=`use rustc_middle::mir::*;
+use rustc_middle::thir::*;
+pub fn basic_block(i: usize) -> BasicBlock { BasicBlock::from_usize(i) }
+pub fn return_local() -> Local { Local::ZERO }
+pub fn local_index(local: Local) -> usize { local.as_usize() }
+pub const TEMP_BLOCK: BasicBlock = BasicBlock::MAX;
+`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex("compiler",dest,hostCfg(arch));
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import { BasicBlock, Local } from "rustc_middle/mir";');
+      expect(ts).not.toContain("thir");
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const check=join(dest,"check.ts");
+      await Bun.write(check,`import * as ids from "./rustc_mir_build/src/builder/custom/parse";
+console.log(ids.basic_block(42),ids.local_index(ids.return_local()),ids.TEMP_BLOCK);`);
+      const run=Bun.spawnSync([process.execPath,check],{cwd:dest});
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("42 0 4294967040");
+      expect(render("use rustc_middle::mir::*; pub fn max() -> u32 { BasicBlock::MAX_AS_U32 }"))
+        .toContain('import { BasicBlock } from "rustc_middle/mir"');
+      expect(render("use rustc_middle::mir::*; pub fn index(local: Local) -> usize { local.as_usize() }"))
+        .toContain('import { Local } from "rustc_middle/mir"');
+      expect(render("use rustc_middle::mir::*; use rustc_abi::FieldIdx as Local; pub fn slot() -> Local { Local::ONE }"))
+        .toContain('import { FieldIdx as Local } from "rustc_abi/FieldIdx"');
+      expect(()=>render(source.replace("Local::ZERO","Local::ONE"))).toThrow("索引成員");
+    }
+  });
+});

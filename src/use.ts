@@ -44,7 +44,7 @@ export type ResolveUse = {
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
-  indexType?: (binding:Use)=>ReadonlyMap<string,IndexConstant>|undefined;
+  indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
   localIndex?: (path:string[],args:string[])=>{
     name:string; constants:Map<string,string>; associated:ReadonlyMap<string,IndexConstant>; emit:()=>string;
   }|undefined;

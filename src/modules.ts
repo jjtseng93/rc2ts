@@ -1831,11 +1831,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Keep the public binding separate from its definition. A single
       // enum can be reexported under two names in the same use group.
       const groupedEnums=new Map<Resolved,{spec:string;name:string}>();
-      function requestNamespace(spec:string,view?:{via:Scope;local:string;types?:string}) {
+      function requestNamespace(spec:string,view?:{via:Scope;local:string;types?:string;indexName?:string}) {
         const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
         if (view) {
           const path=target(view.via.file).replace(/\.ts$/,view.via.inline.map(id=>"."+id).join("")+".enums.ts");
-          requests.add({spec,key:rustPath(view.via).replaceAll("::","/"),local:view.local,types:view.types,
+          requests.add({spec,key:rustPath(view.via).replaceAll("::","/"),local:view.local,types:view.types,indexName:view.indexName,
             target:"./"+relative(out,path).split(sep).join("/")});
         } else requests.add(spec);
         namespaceRequests.set(resolve(file),requests);
@@ -2213,25 +2213,43 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       });
       // Named imports and reexports must share the original index identity.
       const indexBindings=new Map<SymbolDef,{spec:string;members:Set<string>}>();
-      if (aliases && managed && !block && !nested.length) for (const {item:{def},original,u} of resolved) {
-        if (u.glob || u.extern || u.local==="_" || indexBindings.has(def) ||
+      function bindIndex(def:SymbolDef,original:Resolved,u:Pick<Use,"vis"|"local">) {
+        if (u.local==="_" || indexBindings.has(def) ||
             (!def.indexConstant && def.expansion?.origin!=="rustc_index_macros::newtype_index") ||
             (def.kind==="struct" && !u.vis && !directives.valueUses?.has(u.local) &&
-             !directives.indexMethods?.has(u.local))) continue;
+             !directives.indexMethods?.has(u.local))) return;
         const owner=def.owner;
-        if (owner===scope || owner.inline.length || owner.crate.sourceRoot!==root) continue;
+        if (owner===scope || owner.inline.length || owner.crate.sourceRoot!==root) return;
         const type=def.indexConstant?.type ?? (def.kind==="struct" ? def.name :
           def.expansion?.tokens[def.expansion.tokens.indexOf("struct")+1]);
         const record=type && owner.names.get(type);
-        if (!record || record.vis!=="pub" || record.kind!=="struct" || record.owner!==owner) continue;
+        if (!record || record.vis!=="pub" || record.kind!=="struct" || record.owner!==owner) return;
         const index=indexType(record.name,record.expansion);
-        if (!index) continue;
-        if ([...index.constants.keys()].some(id=>owner.names.get(id)?.expansion!==record.expansion)) continue;
+        if (!index) return;
+        if ([...index.constants.keys()].some(id=>owner.names.get(id)?.expansion!==record.expansion)) return;
         const route=record===def && !u.vis && original.vis==="pub" && original.name===record.name &&
           publicScope(original.via) && !original.route && original.via.crate.sourceRoot===root
           ? rustPath(original.via,record.name).replaceAll("::","/") : undefined;
         const {spec,members}=indexProvider(file,record,index,directives.onlyUses && u.vis==="pub" ? "group" : "named",route);
         for (const id of members) indexBindings.set(owner.names.get(id)!,{spec,members});
+      }
+      const allowIndexes=aliases && managed && !block && !nested.length;
+      if (allowIndexes) for (const {item:{def},original,u} of resolved)
+        if (!u.glob && !u.extern) bindIndex(def,original,u);
+      function emitIndex(def:SymbolDef,local:string,key:string,vis:Visibility,via?:Scope) {
+        const index=indexBindings.get(def);
+        if (!index || local==="_") return false;
+        const arities=directives.typeUses?.get(local);
+        if (arities) validateDeclaration(def,local,arities);
+        const table=vis ? forwarded : groups;
+        // Share the Rust module namespace with other wildcard imports.
+        if (via) requestNamespace(index.spec,{via,local,indexName:def.name});
+        const spec=JSON.stringify(via ? rustPath(via).replaceAll("::","/") : index.spec);
+        const group=table.get(spec) ?? [];
+        const name=via ? local : def.name;
+        group.push(name+(name===key ? "" : " as "+tsName(key)));
+        table.set(spec,group);
+        return true;
       }
       // An export-star is safe only for an exact, unrenamed public group.
       const projection=indexBindings.get(resolved[0]?.item.def);
@@ -2556,17 +2574,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
-          const index=indexBindings.get(item.def);
-          if (index && u.local!=="_") {
-            const arities=directives.typeUses?.get(u.local);
-            if (arities) validateDeclaration(item.def,u.local,arities);
-            const table=u.vis ? forwarded : groups;
-            const spec=JSON.stringify(index.spec);
-            const group=table.get(spec) ?? [];
-            group.push(item.def.name+(item.def.name===key ? "" : " as "+tsName(key)));
-            table.set(spec,group);
-            continue;
-          }
+          if (emitIndex(item.def,u.local,key,u.vis)) continue;
           if (directives.bugCalls?.has(u.local)) {
             const def=item.def;
             if (u.vis || block || nested.length || def.kind!=="macro" || def.owner.crate.sourceRoot!==root ||
@@ -2645,6 +2653,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const exported=restrictedGlob(scope,vis,item) ? "" : vis;
         rebind(scope, name, exported, item);
 
+        if (allowIndexes && !vis && directives.globReferences?.has(name)) {
+          bindIndex(item.def,binding,{local:name,vis});
+          if (emitIndex(item.def,name,name,vis,via)) continue;
+        }
         if (via && !vis && item.def.unitOnly && !item.variant && !item.def.inferred &&
             !item.def.generated && !item.def.expansion && !item.def.foreign) {
           const definition=reference(item.def);
@@ -2783,8 +2795,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return [...imports,...associatedImports, ...declarations];
     };
     if (aliases && managed) resolveItems.compatPath=compatSpecifier;
-    if (aliases && managed) resolveItems.indexType=binding=>{
-      const def=imported(scopeAt([]),binding)?.def;
+    function globMember(scope:Scope,name:string,globs:Use[]) {
+      let item:Resolved|undefined;
+      for (const u of globs) {
+        const source=imported(scope,u);
+        const found=source?.def.module && member(source,name,new Set());
+        if (!found || !visible(found,scope)) continue;
+        if (item && !sameBinding(item,found)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+        item=found;
+      }
+      return item;
+    }
+    if (aliases && managed) resolveItems.indexType=(name,binding,globs)=>{
+      const scope=scopeAt([]);
+      const def=(binding ? imported(scope,binding) : globMember(scope,name,globs))?.def;
       if (def?.kind==="struct" && def.owner.crate.sourceRoot===root &&
           !def.owner.inline.length && indexType(def.name,def.expansion))
         return def.owner.indexMembers?.get(def.name) ?? new Map();
@@ -3166,13 +3190,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const scope=scopeAt(nested);
       let item=use ? imported(scope,use) : undefined;
       if (!use && globs) {
-        for (const u of globs) {
-          const source=imported(scope,u);
-          const found=source?.def.module && member(source,name,new Set());
-          if (!found || !visible(found,scope)) continue;
-          if (item && !sameBinding(item,found)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
-          item=found;
-        }
+        item=globMember(scope,name,globs);
       } else if (!use) item=lookup(scope,name,new Set());
       if (item && !item.variant && item.def.unitOnly) return item.def.variants;
     };
