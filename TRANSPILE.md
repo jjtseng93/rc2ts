@@ -1566,3 +1566,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 以現有 output 為起點，未提供 mod.ts 的 builder.rs 九行 use super 與 OverflowOp 片段相似度 60.16%。提供父模組片段時為 60.29%。兩種情境皆通過嚴格型別檢查，ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0，執行結果與 Bun、QEMU x64 一致。全樹重建仍為 25 / 2277 個完整檔案，兩個架構與上一版輸出相同。尚未翻譯 BuilderMethods 本身的 CodegenCx 及方法。
 
 另在暫存的 compiler 副本將 builder.rs 換成上述片段，以 ARM64 全樹流程測試。父模組因缺少 BuilderMethods 而停止時，builder.ts 仍通過輸出門檻。補入 Bun 型別參照後，暫存輸出通過嚴格型別檢查，@mod.d.ts 也與單檔增量翻譯逐位元相同。此實驗未改動專案的 compiler 或 output，也不計入完整檔案數。
+
+### BuilderMethods 的 CodegenCx 與後端型別一致性
+
+已解析 builder.rs 的 BuilderMethods 父 trait 清單、CodegenCx 宣告與從 build 到 br 的十個方法簽名。使用端先解析匯入的複合別名，再從其父 trait 定義取得關聯型別清單。此版支援逐項對應到同名 Self 成員的完整清單。重複、遺漏、指錯成員或使用其他後端來源都會停止。LayoutOf 與 FnAbiOf 的結果會與別名中已驗證的 Rust 定義及借用比對。Deref 透過 std 的公開路徑找到 core 的 trait，確認方法和 Target 宣告後保留 deref() 的回傳型別。Sized 透過 edition prelude 解析為標記。
+
+生成的 Context 約束要求 CodegenCx 具備後端與 CodegenMethods 的方法。映射型別搭配泛型限制，檢查使用端和上下文的每個成員能否互相賦值。實測以相同的數字型別建立測試後端，Bun 嚴格檢查接受 build 的參數、cx 與 deref 的回傳型別。逐一將十個欄位改成字串後，ARM64 與 x64 產出的 TS 分別得到十個 TS2344。此處採用 TypeScript 結構型別規則，未實作 Rust 借用檢查。
+
+測試片段保留相關匯入、OverflowOp、父 trait、完整 CodegenCx 和上述十個方法，未納入 ReturnSlot、未使用的外部型別及 br 之後的方法。依使用順序產生型別匯入的初版相似度為 59.46%，依 Rust 原始 use 順序排列後，缺少父模組時為 60.97%，提供十個子模組的父模組片段時為 60.99%。宣告在執行時會被移除。測試後端與 OverflowOp 在 ARM64 Native AOT 為 proven 27、unknown 0、guarded 0、causes 0，結果與 Bun、QEMU x64 一致。完整 builder.rs 仍停在泛型列舉 ReturnSlot。全樹兩個架構的 25 個完整輸出與前版相同。

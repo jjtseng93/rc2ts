@@ -1,4 +1,4 @@
-import { BoundReader } from "./trait-bounds";
+import { BoundReader, contextBinding } from "./trait-bounds";
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
@@ -3549,6 +3549,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (aliases && managed) resolveItems.compositeAlias=(name,region,body,uses)=>{
       const scope=aliasScope ?? scopeAt([]),consumed=new Set<string>(),specs=new Map<string,string>();
       const members=new Set([name]),children=new Map<Scope,string>();
+      const queries=new Map<string,{field:string;key:string;spec:string;name:string}>();
       const exports:string[]=[],parts:string[]=[],bounds:string[]=[];
       let base:SymbolDef|undefined;
       function binding(id:string) {
@@ -3605,6 +3606,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const spec=rustPath(via).replaceAll("::","/");
           externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
           record(id,spec);
+          queries.set(rustPath(def.owner,def.name),{field,key:result.key,spec,name:item.name});
           parts.push(id+"<$"+region+", { "+field+": "+result.ts+" }>");
           continue;
         }
@@ -3639,9 +3641,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const ns=multiple ? "s"+name : "s";
       if (reader.i!==body.length || !base || !bounds.length || uses.some(u=>u.local===ns) || scope.names.has(ns))
         throw new SyntaxError("無法確認複合 trait 約束 "+name);
+      const fields=new Set<string>(),tokens=base.associatedBody!;
+      for (let i=0;i<tokens.length;i++) if (tokens[i]==="type") fields.add(tokens[i+1]);
+      associatedTypes(base.name,tokens,fields);
       const backend=modulePath(dest,join(dirname(target(base.owner.file)),base.name+".ts"));
       exports.unshift("import type { Types } from "+JSON.stringify(backend)+";");
       exports.push("export type Backend<$"+region+", T extends Types> = Types & "+bounds.join(" & ")+";");
+      exports.push("export type { Types };",
+        "export type Context<R, S extends Types, C extends Backend<R, C>> = "+name+"<R, C> & Backend<R, C> & {",
+        "    [K in keyof Types]: [S[K]] extends [C[K]] ? S[K] : never;",
+        "};");
       const local="@"+basename(dest,".ts")+(multiple ? "."+name : "");
       // Include only verified public traits from the same child modules.
       // Keep this set independent of which consumer asks for the file first.
@@ -3669,7 +3678,108 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const path=modulePath(target(file),join(dirname(dest),local+".ts"));
       typePaths.request(resolve(file),rustPath(scope,"@bounds"+(multiple ? "."+name : "")),join(dirname(dest),local+".d.ts"),()=>
         [...imports,...exports,render("")].join("\n")+"\n");
-      return {namespace:'import type * as '+ns+' from "./'+local+'";',consumed,imports,code:render(ns+"."),path,members};
+      return {namespace:'import type * as '+ns+' from "./'+local+'";',consumed,imports,code:render(ns+"."),path,members,queries,fields,basis:rustPath(base.owner,base.name)};
+    };
+    if (aliases && managed) resolveItems.contextTrait=(body,regions,uses)=>{
+      const scope=scopeAt([]);
+      const {slot,alias,region,fields,parents}=contextBinding(body,regions);
+      function binding(id:string) {
+        const entries=uses.filter(u=>u.local===id && !u.glob);
+        const u=entries[0],item=u && imported(scope,u);
+        if (entries.length!==1 || u.vis || !item || !visible(item,scope) || item.variant || item.def.vis!=="pub")
+          throw new SyntaxError("無法確認父 trait 匯入 "+id);
+        return {u,item};
+      }
+      const {item:origin}=binding(alias),def=origin.def,base=def.compositeAlias;
+      if (!base || def.owner!==scope.parent || origin.via!==def.owner || def.owner.inline.length)
+        throw new SyntaxError("無法確認關聯型別別名 "+alias);
+      const project=createResolver(file,target(def.owner.file),load,true,typePaths,externalTypes,def.owner);
+      const view=project.compositeAlias!(def.name,base.region,base.body,def.owner.uses);
+      if (fields.size!==view.fields.size || [...fields].some(id=>!view.fields.has(id)))
+        throw new SyntaxError("關聯型別清單與 "+view.basis+" 不符");
+      const paths=new Map<string,string>(),queryNames=new Map<string,string>(),parts:string[]=[],seen=new Set<string>();
+      const reader=new BoundReader(parents,region,path=>{
+        const id=path[0],{item}=binding(id);
+        const ref=compilerType(item,true,"public");
+        if (path.length!==1 || !ref) throw new SyntaxError("無法確認父 trait 參數 "+id);
+        paths.set(id,ref.spec);
+        return {...ref,name:id,identity:rustPath(item.def.owner,item.def.name)};
+      });
+      const targetType='Self["'+slot+'"]';
+      let inherited=false,deref=false;
+      do {
+        const id=reader.id();
+        if (seen.has(id)) throw new SyntaxError("重複父 trait "+id);
+        seen.add(id);
+        if (!uses.some(u=>u.local===id)) {
+          const marker=resolveItems.standardBound?.([id]);
+          if (!marker?.empty) throw new SyntaxError("無法確認隱含父 trait "+id);
+          paths.set(id,marker.spec);
+          parts.push(id);
+          continue;
+        }
+        const {item,u}=binding(id),trait=item.def;
+        if (trait.kind!=="trait" || trait.generated || trait.expansion || trait.inferred)
+          throw new SyntaxError("無法確認父 trait "+id);
+        const identity=rustPath(trait.owner,trait.name);
+        const query=view.queries.get(identity);
+        if (query) {
+          reader.expect("<","'",region,",",query.field,"=");
+          const result=reader.type();
+          reader.expect(">");
+          if (result.key!==query.key) throw new SyntaxError("父 trait 回傳型別不符 "+id);
+          paths.set(id,query.spec);
+          queryNames.set(id,query.name);
+          parts.push(id+"<$"+region+", { "+query.field+": "+result.ts+" }>");
+          continue;
+        }
+        if (standardCrate(trait.owner.crate)) {
+          const shape=trait.traitHeader?.body.join(" ");
+          if (deref || trait.name!=="Deref" || trait.owner.crate.name!=="core" ||
+              shape!=="type Target : ? Sized ; fn deref ( & self ) -> & Self :: Target ;")
+            throw new SyntaxError("無法確認解參照 trait "+identity);
+          reader.expect("<","Target","=","Self","::",slot,">");
+          const output=join(out,"@deps","sysroot-core",...identity.split("::").slice(1))+".target.d.ts";
+          const source=typePaths.request(resolve(file),"target:"+identity,output,()=>
+            'export type Deref<T extends { Target: unknown }> = { deref(): T["Target"] };\n');
+          const route=sysroot.has(u.path[0]) ? u.path.slice(0,-1).join("/") : rustPath(item.via).replaceAll("::","/");
+          const spec="traits/"+route;
+          externalTypes.request(resolve(file),{module:spec,pkg:"sysroot-"+route.split("/")[0],source,name:trait.name,local:item.name});
+          paths.set(id,spec);
+          parts.push(id+"<{ Target: "+targetType+" }>");
+          deref=true;
+          continue;
+        }
+        const header=trait.traitHeader,ts=load(trait.owner.file);
+        if (!header || !ts || !hasExport(ts,trait) || trait.owner.parent!==def.owner)
+          throw new SyntaxError("缺少父 trait 實作 "+id);
+        const args:string[]=[];
+        if (header.region) {
+          reader.expect("<","'",region,">");
+          args.push("$"+region);
+        }
+        if (header.parent) {
+          const dep=follow(trait.owner,[header.parent])?.def;
+          if (!dep?.associatedBody || rustPath(dep.owner,dep.name)!==view.basis)
+            throw new SyntaxError("父 trait 關聯型別來源不符 "+id);
+          args.push("Self");
+          inherited=true;
+        }
+        parts.push(id+(args.length ? "<"+args.join(", ")+">" : ""));
+      } while (reader.take("+"));
+      if (!inherited || !deref || reader.i!==parents.length) throw new SyntaxError("無法確認 trait 上下文 "+alias);
+      const groups=new Map<string,string[]>();
+      // Match Rust's explicit use order, including names inside a group.
+      const order=[...paths.keys()].sort((a,b)=>uses.findIndex(u=>u.local===a)-uses.findIndex(u=>u.local===b));
+      for (const id of order) {
+        const spec=paths.get(id)!;
+        const name=queryNames.get(id) ?? (uses.some(u=>u.local===id) ? binding(id).item.name : id);
+        if (!groups.has(spec)) groups.set(spec,[]);
+        groups.get(spec)!.push(name+(id===name ? "" : " as "+id));
+      }
+      const imports=[...groups].map(([spec,names])=>"import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      imports.push("import type { Types, Context } from "+JSON.stringify(view.path)+";");
+      return {imports,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding)=>{
       const scope=scopeAt([]);
@@ -3702,7 +3812,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         ? (path.length===1 ? binding.path.slice(0,-1) : binding.path) : rustPath(via).split("::");
       const spec="traits/"+route.join("/");
       externalTypes.request(resolve(file),{module:spec,pkg:"sysroot-"+route[0],source,name:def.name,local:item.name});
-      return {spec,name:item.name};
+      return {spec,name:item.name,empty:def.traitHeader?.body.length===0};
     };
     resolveItems.standardPrelude=(nested,names,globs=[])=>{
       const scope=scopeAt(nested);

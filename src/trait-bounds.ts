@@ -81,3 +81,28 @@ export class BoundReader {
     return [...methods.values()].join("\n");
   }
 }
+
+// Parse a trait's leading associated type constrained by an imported
+// alias. Self::X must refer to the same slot X on both backends.
+export function contextBinding(tokens:string[],regions:string[]) {
+  const brace=tokens.indexOf("{");
+  if (brace<0) throw new SyntaxError("缺少 trait 本體");
+  const reader=new BoundReader(tokens.slice(brace+1),"",()=>{throw new SyntaxError("預期 Self 關聯型別")});
+  reader.expect("type");
+  const slot=reader.id();
+  reader.expect(":");
+  const alias=reader.id();
+  reader.expect("<","'");
+  const region=reader.id();
+  if (!regions.includes(region)) throw new SyntaxError("未宣告的生命週期 "+region);
+  const fields=new Set<string>();
+  while (reader.take(",") && reader.tokens[reader.i]!==">") {
+    const field=reader.id();
+    if (fields.has(field) || field===slot) throw new SyntaxError("重複關聯型別 "+field);
+    reader.expect("=","Self","::",field);
+    fields.add(field);
+  }
+  reader.expect(">",";");
+  if (!fields.size || reader.i!==reader.tokens.length) throw new SyntaxError("無法確認關聯型別約束 "+alias);
+  return {slot,alias,region,fields,parents:tokens.slice(0,brace)};
+}

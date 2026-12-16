@@ -5596,14 +5596,16 @@ test("standard trait aliases resolve a prelude trait and a renamed module across
 const codegenSources={
   ...miscSources,
   "../sys/core/src/lib.rs":miscSources["../sys/core/src/lib.rs"]+`
-    pub mod ops { mod range { pub struct Range<T> { pub start:T, pub end:T } } pub use range::Range; }
-    pub mod marker { pub trait Copy {} pub macro Copy($item:item) {} }
+    pub mod ops {
+      pub const trait Deref { type Target: ?Sized; fn deref(&self) -> &Self::Target; }
+      mod range { pub struct Range<T> { pub start:T, pub end:T } } pub use range::Range; }
+    pub mod marker { pub trait Sized {} pub trait Copy {} pub macro Copy($item:item) {} }
     pub mod fmt { pub trait Debug {} }
   `,
   "../sys/std/src/lib.rs":`
     pub struct String {}
     pub use core::{cell, ops, fmt};
-    pub mod prelude { pub mod rust_2024 { pub use crate::String; pub use core::marker::Copy; } }
+    pub mod prelude { pub mod rust_2024 { pub use crate::String; pub use core::marker::{Copy, Sized}; } }
   `,
 };
 
@@ -5753,6 +5755,58 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
       expect(()=>render(file,rs.replace("&'tcx FnAbi","&'other FnAbi"))).toThrow("需要 tcx");
       expect(()=>render(file,rs.replace("Ty<'tcx>","TyAndLayout<'tcx>"))).toThrow("不符合父 trait");
       expect(()=>render(file,rs.replace("LayoutOfResult","Unknown"))).toThrow("需要 Unknown");
+    }
+  });
+},30000);
+
+test("SSA builder context resolves all backend slots, shared query bounds and Deref through the parent alias",async()=>{
+  const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
+  const file=join(dir,"builder.rs"),parent=join(dir,"mod.rs"),upstream=readFileSync(file,"utf8");
+  const imports=upstream.split("\n").filter(line=>
+    /^use (std::ops::Deref|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
+  const rs=imports.join("\n").replace("{AtomicOrdering, Instance, Ty}","Ty")+"\n"+
+    upstream.match(/pub enum OverflowOp[^}]+}/s)![0]+"\n"+
+    upstream.slice(upstream.indexOf("pub trait"),upstream.indexOf("    fn br_with_attrs"))+"}";
+  await fixture(codegenSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const outputs=new Map<string,string>();
+      const render=(f:string,src:string)=>translate(src,index.target(f),index.resolver(f,index.target(f),(p,probe)=>{
+        if (p===parent && !probe) throw new Error("unexpected parent cycle");
+        return outputs.get(p);
+      },true));
+      for (const name of ["abi","asm","consts","coverageinfo","debuginfo","declare","intrinsic","misc","statics","type_","builder"]) {
+        const f=join(dir,name+".rs"),source=f===file ? rs : readFileSync(f,"utf8");
+        const ts=render(f,source);
+        expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+        outputs.set(f,ts);
+        await Bun.write(index.target(f),ts);
+      }
+      const ts=outputs.get(file)!;
+      expect(ts).toContain('Deref<{ Target: Self["CodegenCx"] }>');
+      expect(ts).toContain('build(cx: Self["CodegenCx"], llbb: Self["BasicBlock"]): Self;');
+      expect(ts).toContain('cx(this: Self): Self["CodegenCx"];');
+      expect(ts).toContain('br(this: Self, dest: Self["BasicBlock"]): void;');
+      expect(ts).toContain('CodegenCx: CodegenMethods<$tcx, Self["CodegenCx"]> & {');
+      const slots=[...rs.matchAll(/(\w+) = Self::\1,/g)].map(m=>m[1]);
+      expect(slots).toHaveLength(10);
+      for (const key of slots) expect(ts).toContain(key+': Self["'+key+'"];');
+      await index.writePaths(outputs);
+      const api=await import(index.target(file));
+      expect(Object.keys(api)).toEqual(["OverflowOp"]);
+      expect(api.OverflowOp.Mul).toBe(2);
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const read=(key:string)=>readFileSync(join(dest,paths[key][0]),"utf8");
+      expect(read("traits/std/ops")).toContain("type:target:core::ops::Deref");
+      expect(read("type:rustc_codegen_ssa::traits::@bounds")).toContain("[K in keyof Types]");
+      expect(()=>render(file,rs.replace("Value = Self::Value,",""))).toThrow("關聯型別清單");
+      expect(()=>render(file,rs.replace("Value = Self::Value","Value = Self::Function"))).toThrow("需要 Value");
+      expect(()=>render(file,rs.replace("Funclet = Self::Funclet","Type = Self::Type"))).toThrow("重複關聯型別");
+      expect(()=>render(file,rs.replace("Target = Self::CodegenCx","Target = Self::Value"))).toThrow("需要 CodegenCx");
+      expect(()=>render(file,rs.replace("&'tcx FnAbi","FnAbi"))).toThrow("回傳型別不符");
+      expect(()=>render(file,rs.replace("fn build(cx: &'a","fn build(cx: &'other"))).toThrow("未宣告的生命週期");
+      expect(()=>render(file,rs.replace("fn llbb(&self) -> Self::BasicBlock","fn llbb(&self) -> Self::Missing"))).toThrow("未知的關聯型別");
     }
   });
 },30000);

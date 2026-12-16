@@ -311,7 +311,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return `FromFn<${item}>`;
     }
     if (take("&")) {
-      if (take("'")) ident();
+      if (take("'")) {
+        const region=ident();
+        if (contextImports && inSignature && region!=="_" && region!=="static" && !regionsInScope.has(region))
+          throw new SyntaxError("未宣告的生命週期 "+region);
+      }
       if (inSignature && associated && peek()==="mut" && tokens[pos+1]==="usize" &&
           !bindings.has("mut") && !bindings.has("usize")) {
         expect("mut");
@@ -2113,6 +2117,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return traitIntersection(name,region,members,alias);
   }
   const boundImports=new Set<string>();
+  let contextImports=false;
   const boundAliases=new Set<string>();
   function standardAlias(name:string) {
     if (bindings.has(name) || boundAliases.has(name)) throw new SyntaxError("trait 別名衝突 "+name);
@@ -2149,7 +2154,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const bounds=["Types"];
     let base="",basis="";
     let inherited:Map<string,TraitMethod>|undefined;
-    if (take(":")) {
+    let context:ReturnType<NonNullable<ResolveUse["contextTrait"]>>|undefined;
+    if (peek()===":" && regionsInScope.size>1 && resolveUse.contextTrait && !nested.length) {
+      const brace=tokens.indexOf("{",pos),end=tokens.indexOf(";",brace);
+      if (brace<0 || end<0 || bindings.has("Types") || bindings.has("Context") || privateGlobs.length)
+        throw new SyntaxError("無法確認關聯型別宣告 "+name);
+      context=resolveUse.contextTrait(tokens.slice(pos+1,end+1).filter(t=>!t.startsWith("//")),[...regionsInScope],uses);
+      while (pos<=end) erasedPositions.add(pos++);
+      for (const id of context.consumed) boundImports.add(id);
+      for (const line of context.imports) prelude.add(line);
+      contextImports=true;
+      associated=new Set();
+      const {slot,region}=context;
+      generics="<"+selfArgs.join(", ")+" extends Types & { "+slot+": Context<$"+region+', Self, Self["'+slot+'"]> }>';
+    } else if (take(":")) {
       erasedPositions.add(pos);
       base=ident();
       const local=localTraits.get(base);
@@ -2182,8 +2200,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       generics="<"+selfArgs.join(", ")+" extends "+bounds.join(" & ")+">";
     }
-    expect("{");
+    if (!context) expect("{");
     const lines=[associated ? "export type "+name+generics+" = {" : "export interface "+name+generics+" {"];
+    if (context) {
+      const {slot,region,alias,fields,parts}=context;
+      lines[0]="export type "+name+generics+" = "+parts.join("\n    & ")+"\n    & {";
+      lines.push("    "+slot+": "+alias+"<$"+region+', Self["'+slot+'"]> & {',
+        ...[...fields].map(field=>'        '+field+': Self["'+field+'"];'),"    };");
+    }
     const methods=new Map<string,TraitMethod>();
     const required:number[]=[];
     const delegates:{callee:string;args:string[];projection?:{slot:number;size:number;result:string;params:string[]}}[]=[];
@@ -2203,19 +2227,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       const docs=new Map<number,string[]>();
       inSignature=true;
-      const params=parameters(true,docs);
+      const receiver=!context || tokens[pos+1]==="&";
+      const params=parameters(receiver,docs);
       const result=take("->") ? type("result") : "void";
       inSignature=false;
       if (generic) typeParams.delete(generic);
       methods.set(method,{params,result});
       const signature=(self:string)=>{
-        const args=[self,...params];
+        const args=receiver ? [self,...params] : params;
         const head=method+(generic ? "<"+generic+">" : "");
         if (!docs.size) return head+"("+args.join(", ")+"): "+result;
-        const lines=args.flatMap((arg,i)=>[...(docs.get(i-1) ?? []),"        "+arg+","]);
+        const lines=args.flatMap((arg,i)=>[...(docs.get(receiver ? i-1 : i) ?? []),"        "+arg+","]);
         lines.push(...(docs.get(params.length) ?? []));
         return head+"(\n"+lines.join("\n")+"\n    ): "+result;
       };
+      if (context && peek()==="{") throw new SyntaxError("尚未支援複合 trait 預設方法 "+method);
       if (associated && take("{")) {
         hasDefault=true;
         if (inherited && take("match")) {
@@ -2450,6 +2476,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         required.push(lines.length);
         lines.push("    "+signature(associated ? "this: Self" : "this: this")+";");
       }
+    }
+    if (context) for (const field of associated!) {
+      if (field!==context.slot && !context.fields.has(field)) throw new SyntaxError("未知的關聯型別 "+field);
     }
     if (hasDefault) {
       for (const {callee,args,projection} of delegates) {
@@ -2700,7 +2729,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.globReferences=directives.inheritedEnums;
     directives.valueUses=directives.inheritedEnums;
   }
-  if (boundAliases.size) {
+  if (boundAliases.size || contextImports) {
     // Only consume imports proven to be type-only. A second, executable
     // reference to the module still requires a runtime provider.
     for (let i=0;i<tokens.length;i++) if (!erasedPositions.has(i) && boundImports.has(tokens[i]))
@@ -2847,7 +2876,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
   }
   if (prelude.size || declarations.length) {
-    const lines=directives.onlyBoundAliases ? [...prelude,...declarations] : [...declarations,...prelude];
+    const lines=directives.onlyBoundAliases || contextImports ? [...prelude,...declarations] : [...declarations,...prelude];
     if (directives.payloadExports) lines.unshift(directives.payloadExports);
     items.unshift(lines.join("\n"));
   }

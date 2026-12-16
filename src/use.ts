@@ -47,8 +47,10 @@ export type ResolveUse = {
     {name:string; layout?:EnumLayout; binding?:Use; packageType?:{spec:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
-  compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>};
-  standardBound?:(path:string[],binding?:Use)=>{spec:string;name:string}|undefined;
+  compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>;
+    queries:Map<string,{field:string;key:string;spec:string;name:string}>;fields:Set<string>;basis:string};
+  contextTrait?:(body:string[],regions:string[],uses:Use[])=>{imports:string[];consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[]};
+  standardBound?:(path:string[],binding?:Use)=>{spec:string;name:string;empty:boolean}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
