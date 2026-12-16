@@ -3719,6 +3719,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         paths.set(id,ref.spec);
         return {...ref,name:id,identity:rustPath(item.def.owner,item.def.name)};
       });
+      const sources:{name:string;body:string[];ts:string;region?:string;parent?:string}[]=[];
       const markers:string[]=[];
       const targetType='Self["'+slot+'"]';
       let inherited=false,deref=false;
@@ -3769,6 +3770,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const header=trait.traitHeader,ts=load(trait.owner.file);
         if (!header || !ts || !hasExport(ts,trait) || trait.owner.parent!==def.owner)
           throw new SyntaxError("缺少父 trait 實作 "+id);
+        sources.push({name:trait.name,ts,...header});
         const args:string[]=[];
         if (header.region) {
           reader.expect("<","'",region,">");
@@ -3818,7 +3820,40 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         typePaths.request(resolve(file),rustPath(scope,"@context"),join(dirname(dest),local+".d.ts"),()=>content.join("\n")+"\n");
         return [...renderImports(markers),'import type { '+["Types","Context",...markers,...helpers].join(", ")+' } from "./'+local+'";'];
       };
-      return {imports,project:projectContext,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
+      // Only a unique direct supertrait can supply this method. Check its
+      // Rust receiver and associated slots as well as the emitted signature.
+      const parentTransform=(name:string,field:string,mutable:boolean)=>{
+        const matches:string[]=[];
+        for (const source of sources) {
+          const {body,ts,parent,region}=source;
+          for (let i=0;i<body.length;i++) {
+            if (["(","[","{"].includes(body[i])) { i=groupEnd(body,i)-1; continue; }
+            if (body[i]!=="fn" || body[i+1]!==name) continue;
+            const prefix="export type "+source.name+"<"+(region ? "$"+region+", " : "")+"Self extends Types> = {";
+            const lines=ts.split("\n"),start=lines.indexOf(prefix),stop=lines.indexOf("}",start+1);
+            const reader=new BoundReader(body,"",()=>{throw new SyntaxError("不支援的父方法型別");});
+            reader.i=i+2;
+            reader.expect("(","&");
+            if (!parent || !fields.has(field) || (reader.take("mut") && !mutable) || start<0 || stop<0)
+              throw new SyntaxError("無法確認父方法 "+name);
+            reader.expect("self",",");
+            const first=reader.id();
+            reader.expect(":","Self","::",field,",");
+            const second=reader.id();
+            reader.expect(":","bool");
+            reader.take(",");
+            reader.expect(")","->","Self","::",field,";");
+            const ty='Self["'+field+'"]';
+            const signature=name+"(this: Self, "+first+": "+ty+", "+second+": bool): "+ty+";";
+            if (!lines.slice(start,stop).includes("    "+signature))
+              throw new SyntaxError("父方法匯出不符 "+name);
+            matches.push(signature);
+          }
+        }
+        if (matches.length!==1) throw new SyntaxError("無法確認唯一父方法 "+name);
+        return matches[0];
+      };
+      return {imports,project:projectContext,parentTransform,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding)=>{
       const scope=scopeAt([]);

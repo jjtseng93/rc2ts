@@ -1598,3 +1598,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 測試片段延伸到 cond_br，保留 br_with_phi 的註解和順序。用 JS 陣列表示兩欄元組時相似度 60.43%，測試後端在迴圈中同時讀取物件和數字，Native AOT 回報一個 unknown-object。陣列解構、for of 索引與一般索引迴圈都出現同樣原因。改用數字鍵物件時有七個原因。固定陣列中的兩欄元組改用 Pair 的 first 和 second 欄位，第一欄透過 mut 保留可變參照，直接讀取或具名解構都降至零。既有切片和其他元組的表示維持原樣。
 
 缺少父模組時相似度為 60.37%，提供父模組片段時為 60.39%。兩組 ARM64 Native AOT 皆為 proven 30、guarded 0、unknown 0、causes 0。測試後端接收空陣列及兩筆資料，更新兩個參照為 7 和 9 並跳到指定目的地，結果與 Bun、QEMU x64 一致。此處翻譯的是方法宣告，測試用的後端實作為手寫 TS。兩架構的生成宣告各拒絕九組錯誤呼叫，涵蓋長度、動態陣列、長度聯集、元素及參照型別。暫存 compiler 副本換入片段後產生的 builder.ts 與 @builder.d.ts 除生成標頭外和增量版本一致，422 個檔案通過嚴格檢查。原始全樹仍為 25 / 2277 個完整檔案，下一個未支援的預設方法為 cond_br_with_expect。
+
+### 跨父 trait 的 Option 條件轉送
+
+已支援 cond_br_with_expect 使用的 if let Some 模式。翻譯器從直接父 trait 中找出唯一的同名方法，核對 Rust 接收者、關聯型別及 TS 宣告，再把簽名加入抽象基底。此處的 expect 來自 IntrinsicCallBuilderMethods。現在限於以布林值和原有關聯型別值為輸入、回傳同一關聯型別的父方法。被賦值的參數必須有 mut，Some 和 Option 必須可從 prelude 使用。Option 和 bool 經由 @builder.d.ts 匯入共用宣告。
+
+上游片段延伸至 cond_br_with_expect。缺少父模組時相似度為 60.02%，提供父模組片段時為 60.04%。用 !== null 判斷後，None 跳過 expect，Some(false) 和 Some(true) 都會呼叫它，再將回傳值傳入 cond_br。測試後端刻意依提示回傳不同結果以確認轉送。父方法改成字串參數時，翻譯器會拒絕不符的匯出，錯誤的後端實作也分別收到 TS2416 和 TS2430。兩組 ARM64 Native AOT 皆為 proven 30、guarded 0、unknown 0、causes 0，結果與 Bun、QEMU x64 一致。
+
+以片段替換暫存 compiler 副本中的 builder.rs 後，ARM64 全樹重建與增量生成的 builder.ts、@builder.d.ts 除標頭外相同，422 個檔案通過嚴格檢查。原始全樹仍為 25 / 2277 個完整檔案，下一個卡點是 switch 的 impl ExactSizeIterator。

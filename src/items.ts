@@ -1318,7 +1318,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return lines.join("\n");
   }
 
-  function parameters(receiver = false,docs?:Map<number,string[]>): string[] {
+  function parameters(receiver = false,docs?:Map<number,string[]>,mutables?:Set<string>): string[] {
     iterators.clear();
     paramsByName.clear();
     locals.clear();
@@ -1338,8 +1338,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         docs.set(params.length,comments("        "));
         if (take(")")) break;
       }
-      take("mut");
+      const mutable=take("mut");
       const param = ident();
+      if (mutable) mutables?.add(param);
       expect(":");
       const rustType = peek();
       const ty = type();
@@ -2245,7 +2246,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const required:number[]=[];
     const targets=new Map<string,{mutable:boolean;move?:{start:number;index:number}}>();
     const defaults:string[]=[];
-    const arrayImports=new Set<string>();
+    const parentMethods=new Map<string,string>();
+    const helpers=new Set<string>();
     const moved=new Set<number>();
     const delegates:{callee:string;args:string[];projection?:{slot:number;size:number;result:string;params:string[]}}[]=[];
     let hasDefault=false;
@@ -2255,7 +2257,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (take("}")) break;
       expect("fn");
       const method=ident();
-      if (methods.has(method) || inherited?.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
+      if (methods.has(method) || parentMethods.has(method) || inherited?.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
       let generic="";
       if (associated && take("<")) {
         const fixed=context && take("const");
@@ -2265,8 +2267,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           sequence(":","usize");
           if (["usize","mut","Fixed","Pair","_"].some(id=>bindings.has(id) || id===generic) || tsName(generic)!==generic)
             throw new SyntaxError("陣列型別名稱衝突 "+generic);
-          constLength={name:generic,used:false,imports:arrayImports};
-          arrayImports.add("usize");
+          constLength={name:generic,used:false,imports:helpers};
+          helpers.add("usize");
         } else typeParams.add(generic);
         expect(">");
       }
@@ -2274,7 +2276,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       inSignature=true;
       const receiver=!context || tokens[pos+1]==="&";
       const mutable=receiver && tokens[pos+2]==="mut";
-      const params=parameters(receiver,docs);
+      const mutables=new Set<string>();
+      const params=parameters(receiver,docs,mutables);
       const result=take("->") ? type("result") : "void";
       inSignature=false;
       if (constLength) {
@@ -2297,8 +2300,32 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (context && take("{")) {
         // Keep the parent intersection intact. Only the forwarded methods
         // and their abstract targets need an executable base class.
-        if (!canMove || generic || docs.size || bindings.has("Base") || peek()!=="self")
+        if (!canMove || generic || docs.size || bindings.has("Base") || !["self","if"].includes(peek()))
           throw new SyntaxError("尚未支援複合 trait 預設方法 "+method);
+        const prefix:string[]=[];
+        if (take("if")) {
+          sequence("let","Some","(");
+          const inner=ident();
+          sequence(")","=");
+          const option=ident();
+          expect("{");
+          const value=ident();
+          sequence("=","self",".");
+          const transform=ident();
+          sequence("(",value,",",inner,")",";","}");
+          const field=params.find(p=>p.startsWith(value+": "))?.match(/: Self\["(\w+)"\]$/)?.[1];
+          const names=["Option","Some","bool"];
+          if (!field || !mutables.has(value) || inner===value || inner==="_" || methods.has(transform) ||
+              !params.includes(option+": Option<bool>") || names.some(id=>bindings.has(id)) ||
+              !resolveUse.standardPrelude?.(nested,names,privateGlobs))
+            throw new SyntaxError("無法確認 Option 轉送 "+method);
+          const declaration=context.parentTransform(transform,field,mutable);
+          if (parentMethods.has(transform) && parentMethods.get(transform)!==declaration)
+            throw new SyntaxError("父方法型別不一致 "+transform);
+          parentMethods.set(transform,declaration);
+          prefix.push("        if ("+option+" !== null) {",
+            "            "+value+" = this."+transform+"("+value+", "+option+");","        }");
+        }
         sequence("self",".");
         const callee=ident(),target=methods.get(callee),decl=targets.get(callee);
         const args:string[]=[];
@@ -2312,7 +2339,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             args.some((id,i)=>!params.includes(id+target.params[i].slice(target.params[i].indexOf(":")))))
           throw new SyntaxError("無法確認轉送方法 "+callee);
         if (decl.move) for (let i=decl.move.start;i<=decl.move.index;i++) moved.add(i);
-        defaults.push(...lines.splice(start),"    "+signature("this: Self & this")+" {",
+        defaults.push(...lines.splice(start),"    "+signature("this: Self & this")+" {",...prefix,
           "        "+(result==="void" ? "" : "return ")+"this."+callee+"("+args.join(", ")+");","    }");
         continue;
       }
@@ -2560,19 +2587,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (context) for (const field of associated!) {
       if (field!==context.slot && !context.fields.has(field)) throw new SyntaxError("未知的關聯型別 "+field);
     }
-    if (context && !defaults.length) for (const id of arrayImports) imports.add("type "+id);
+    if (context && !defaults.length) for (const id of helpers) imports.add("type "+id);
     if (context && defaults.length) {
       if (contextDefaults) throw new SyntaxError("複合 trait 預設方法名稱衝突");
       contextDefaults=true;
       for (const line of context.imports) prelude.delete(line);
-      for (const line of context.project([...arrayImports])) prelude.add(line);
+      if (prelude.delete("type Option<T> = T | null;")) helpers.add("Option");
+      if (prelude.delete("type bool = boolean;")) helpers.add("bool");
+      for (const line of context.project([...helpers])) prelude.add(line);
       const constraint="<"+selfArgs.join(", ")+" extends Context<$"+context.region+", Self>>";
       lines[0]=lines[0].replace(generics,constraint);
       const abstract=lines.filter((_,i)=>moved.has(i)).map(line=>line.trimStart().startsWith("//") ? line : "    abstract "+line.trimStart());
       const rest=lines.filter((_,i)=>!moved.has(i));
       lines.length=0;
       lines.push(...rest,"} & Base<Self>","","export abstract class Base<Self extends Types> {",
-        ...abstract,...defaults);
+        ...abstract,...[...parentMethods.values()].map(s=>"    abstract "+s),...defaults);
     }
     if (hasDefault) {
       for (const {callee,args,projection} of delegates) {

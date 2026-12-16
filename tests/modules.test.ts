@@ -5779,7 +5779,7 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
   const imports=upstream.split("\n").filter(line=>
     /^use (std::ops::Deref|rustc_attr_ir|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
   const rs=imports.join("\n").replace("{AtomicOrdering, Instance, Ty}","Ty")+"\n"+
-    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    // Conditional with expectation"))+"}";
+    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    fn switch("))+"}";
   const client=join(root,"rustc_codegen_llvm/src/builder.rs");
   const useSlot=`use rustc_codegen_ssa::traits::ReturnSlot;
 pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
@@ -5827,6 +5827,11 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(Object.keys(api).sort()).toEqual(["Base","OverflowOp","ReturnSlot"]);
       class Branch extends api.Base {
         branches:number[]=[];
+        hints:boolean[]=[];
+        expect(cond:number,expected:boolean) {
+          this.hints.push(expected);
+          return expected ? cond : 0;
+        }
         br(dest:number) { this.branches.push(dest); }
         br_with_phi<const N extends number>(dest:number, inputs:Fixed<Pair<mut<number>,number>,N>) {
           for (const {first:phi,second:value} of inputs) phi.value=value;
@@ -5841,14 +5846,31 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       branch.br_with_phi(1,[]);
       branch.br_with_phi(3,[{first:x,second:7},{first:y,second:9}]);
       branch.cond_br(0,8,10);
-      expect(branch.branches).toEqual([0,42,1,3,10]);
+      branch.cond_br_with_expect(1,11,12,null);
+      expect(branch.hints).toEqual([]);
+      branch.cond_br_with_expect(1,11,12,false);
+      branch.cond_br_with_expect(1,11,12,true);
+      expect(branch.hints).toEqual([false,true]);
+      expect(branch.branches).toEqual([0,42,1,3,10,11,12,11]);
+      expect(ts).toContain('abstract expect(this: Self, cond: Self["Value"], expected: bool): Self["Value"];');
+      const renamedHint=rs.replace("Some(expect)","Some(flag)").replace("self.expect(cond, expect)","self.expect(cond, flag)");
+      expect(render(file,renamedHint)).toContain("cond = this.expect(cond, expect);");
+      expect(()=>render(file,rs.replace("mut cond: Self::Value","cond: Self::Value"))).toThrow("Option 轉送");
+      expect(()=>render(file,rs.replace("expect: Option<bool>","expect: Option<Self::Value>"))).toThrow("Option 轉送");
+      expect(()=>render(file,rs.replace("self.expect(cond, expect)","self.other(cond, expect)"))).toThrow("唯一父方法");
+      expect(()=>render(file,rs.replace("self.expect(cond, expect)","self.expect(cond, cond)"))).toThrow();
+      expect(()=>render(file,rs.replace("+ IntrinsicCallBuilderMethods<'tcx>",""))).toThrow("唯一父方法");
+      const intrinsic=join(dir,"intrinsic.rs"),provider=outputs.get(intrinsic)!;
+      outputs.set(intrinsic,provider.replace("expected: bool","expected: string"));
+      expect(()=>render(file,rs)).toThrow("父方法匯出不符");
+      outputs.set(intrinsic,provider);
       expect([x.value,y.value]).toEqual([7,9]);
       expect(ts).toContain('abstract br_with_phi<const N extends usize>(this: Self, dest: Self["BasicBlock"], phi_builders: Fixed<Pair<mut<Self["PhiBuilder"]>, Self["Value"]>, N>): void;');
       expect(ts).toContain('abstract cond_br(this: Self, cond: Self["Value"]');
       expect(ts.indexOf("br_with_attrs(")).toBeLessThan(ts.indexOf("br_with_phi<"));
       const extra=rs.slice(0,-1)+"fn fallback(&mut self, cond: Self::Value, a: Self::BasicBlock, b: Self::BasicBlock) { self.cond_br(cond, a, b) }}";
       expect(render(file,extra)).toContain("this.cond_br(cond, a, b);");
-      expect(readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@builder.d.ts"),"utf8")).toContain('export type { usize, mut, Pair, Fixed } from "@rc2ts/compat"');
+      expect(readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@builder.d.ts"),"utf8")).toContain('export type { usize, mut, Pair, Fixed, Option, bool } from "@rc2ts/compat"');
       expect(render(file,rs.replace("const N: usize","const COUNT: usize").replace("; N]","; COUNT]"))).toContain("const COUNT extends usize");
       expect(()=>render(file,rs.replace("; N]","; M]"))).toThrow("陣列長度");
       expect(()=>render(file,rs.replace("const N: usize","const N: u32"))).toThrow("usize");
