@@ -5765,15 +5765,19 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
   const imports=upstream.split("\n").filter(line=>
     /^use (std::ops::Deref|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
   const rs=imports.join("\n").replace("{AtomicOrdering, Instance, Ty}","Ty")+"\n"+
-    upstream.match(/pub enum OverflowOp[^}]+}/s)![0]+"\n"+
-    upstream.slice(upstream.indexOf("pub trait"),upstream.indexOf("    fn br_with_attrs"))+"}";
+    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    fn br_with_attrs"))+"}";
+  const client=join(root,"rustc_codegen_llvm/src/builder.rs");
+  const useSlot=`use rustc_codegen_ssa::traits::ReturnSlot;
+pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
+pub fn indirect(value: u32) -> ReturnSlot<u32> { ReturnSlot::Indirect(value) }
+pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indirect() }`;
   await fixture(codegenSources,async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
       const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
       const outputs=new Map<string,string>();
       const render=(f:string,src:string)=>translate(src,index.target(f),index.resolver(f,index.target(f),(p,probe)=>{
-        if (p===parent && !probe) throw new Error("unexpected parent cycle");
+        if (p===parent && f!==client && !probe) throw new Error("unexpected parent cycle");
         return outputs.get(p);
       },true));
       for (const name of ["abi","asm","consts","coverageinfo","debuginfo","declare","intrinsic","misc","statics","type_","builder"]) {
@@ -5792,11 +5796,36 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
       const slots=[...rs.matchAll(/(\w+) = Self::\1,/g)].map(m=>m[1]);
       expect(slots).toHaveLength(10);
       for (const key of slots) expect(ts).toContain(key+': Self["'+key+'"];');
+      const consumer=render(client,useSlot);
+      expect(similarity(useSlot,consumer)).toBeGreaterThanOrEqual(0.6);
+      expect(consumer).toContain('import { ReturnSlot } from "rustc_codegen_ssa::traits::ReturnSlot"');
+      const renamed=useSlot.replaceAll("ReturnSlot","Slot").replace("traits::Slot","traits::ReturnSlot as Slot");
+      expect(render(client,renamed)).toContain("Slot.Indirect(value)");
+      expect(()=>render(client,useSlot.replace("ReturnSlot<u32>","ReturnSlot<u32, u32>"))).toThrow("型別參數");
+      expect(()=>render(client,useSlot.replace("return_slot.is_indirect","return_slot.other"))).toThrow("公開欄位");
+      outputs.set(file,ts.replace("return this.tag","return false"));
+      expect(()=>render(client,useSlot)).toThrow("未匯出泛型列舉");
+      outputs.set(file,ts);
+      outputs.set(client,consumer);
+      await Bun.write(index.target(client),consumer);
       await index.writePaths(outputs);
       const api=await import(index.target(file));
-      expect(Object.keys(api)).toEqual(["OverflowOp"]);
+      expect(Object.keys(api).sort()).toEqual(["OverflowOp","ReturnSlot"]);
+      const use=await import(index.target(client));
+      expect(use.is_indirect(use.direct())).toBe(false);
+      expect(use.is_indirect(use.indirect(0))).toBe(true);
+      expect(use.indirect(42).v).toBe(42);
+      expect(use.direct()).toBeInstanceOf(api.ReturnSlot);
+      for (const value of [null,undefined,false,0,"🦀",{}]) {
+        const slot=api.ReturnSlot.Indirect(value);
+        expect(slot.is_indirect()).toBe(true);
+        expect(slot.v).toBe(value);
+      }
+      expect(()=>render(file,rs.replace("matches!(self, ReturnSlot::Indirect(_))","matches!(self, ReturnSlot::Direct(_))"))).toThrow();
+      expect(()=>render(file,rs.replace("Indirect(V)","Indirect(V, V)"))).toThrow();
       expect(api.OverflowOp.Mul).toBe(2);
       const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["rustc_codegen_ssa::traits::ReturnSlot"]).toEqual(["./rustc_codegen_ssa/src/traits/builder.ts"]);
       const read=(key:string)=>readFileSync(join(dest,paths[key][0]),"utf8");
       expect(read("traits/std/ops")).toContain("type:target:core::ops::Deref");
       expect(read("type:rustc_codegen_ssa::traits::@bounds")).toContain("[K in keyof Types]");
@@ -5810,3 +5839,21 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
     }
   });
 },30000);
+
+test("generic enum predicates follow the declared variant and parameter even when reordered",()=>{
+  const src=`pub enum Lookup<Item> { Found(Item), Absent }
+impl<Item> Lookup<Item> {
+    pub fn has_item(&self) -> bool { matches!(self, Self::Found(_)) }
+}
+pub fn new_item(item: u32) -> Lookup<u32> { Lookup::Found(item) }`;
+  const ts=translate(src);
+  expect(ts).toContain("export class Lookup<Item>");
+  expect(ts).toContain("static get Absent()");
+  expect(ts).toContain("static Found<Item>(v: Item)");
+  expect(ts).toContain("has_item(): this is { v: Item }");
+  expect(ts).toContain("return Lookup.Found(item)");
+  expect(()=>translate(src.replace("Lookup<u32>","Lookup<u32, u32>"))).toThrow("泛型列舉參數");
+  expect(()=>translate(src.replace("Self::Found","Other::Found"))).toThrow();
+  expect(()=>translate(src.replace("Found(Item)","Found(u32)"))).toThrow();
+  expect(()=>translate(src.replace("pub fn has_item","pub fn ignored() {} pub fn has_item"))).toThrow();
+});

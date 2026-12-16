@@ -2,7 +2,7 @@ import { BoundReader, contextBinding } from "./trait-bounds";
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
-import { tupleFields, tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
+import { genericChoice, tupleFields, tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
 import { macroEnum } from "./macro-enum";
@@ -122,6 +122,7 @@ type SymbolDef = {
   integer?:IntegerLiteral;
   indexConstant?:{type:string;member:string};
   enumBody?:string[];
+  choice?:ReturnType<typeof genericChoice>;
   expandedEnum?:string[];
   cowAlias?:string;
   sliceElement?:"char"|"str";
@@ -398,7 +399,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           def.expandedEnum=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
           if (!def.unitOnly) def.layout="tuple";
         }
-        if (tuples && !depth) def.layout="tuple";
+        if (tuples && !depth && !foreign && def.parameters?.length===1 && !def.lifetimes)
+          def.choice=genericChoice(tokens,end+1);
+        if (tuples && !depth && !def.choice) def.layout="tuple";
         else if (fields) def.layout=fields===def.variants.length ? "payload" : "mixed";
       }
     }
@@ -1717,6 +1720,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         new RegExp("^export const "+name+" = \\(\\): (\\w+(?:\\.\\w+)+) => \\1\\.\\w+;$","m").test(ts);
     }
     if (def.kind==="struct") return declaration("(?:abstract )?class");
+    if (def.choice) {
+      const code=(s:string)=>s.split("\n").filter(line=>!line.trimStart().startsWith("//")).join("\n");
+      return ("\n"+code(ts)+"\n").includes("\n"+code(def.choice.code)+"\n");
+    }
     if (def.kind==="enum" && def.layout==="tuple") return new RegExp("^export const "+name+" = \\{","m").test(ts);
     if (def.kind==="enum" && def.layout==="mixed") return declaration("const") && declaration("type");
     if (def.kind==="enum" && def.layout==="payload" && def.lifetimes)
@@ -2081,7 +2088,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         return JSON.stringify(modulePath(dest, dependency));
       }
-      function validateDeclaration(def:SymbolDef,local:string,arities:Set<number>) {
+      function validateDeclaration(def:SymbolDef,local:string,arities:Set<number>,method?:string) {
         const parameters=def.parameters;
         const lifetimes=directives.lifetimeUses?.get(local);
         if (!parameters || arities.size!==1 || !arities.has(parameters.length) ||
@@ -2090,7 +2097,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         const fields=publicFields(def);
         for (const field of directives.fieldReads?.get(local) ?? []) {
-          if (!fields.has(field)) throw new SyntaxError("無法確認公開欄位 "+local+"."+field);
+          if (field!==method && !fields.has(field)) throw new SyntaxError("無法確認公開欄位 "+local+"."+field);
         }
       }
       function emit(item: Resolved, rustName: string, vis: Visibility) {
@@ -2228,6 +2235,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const ts = fromPackage || providers.has(item.def) ? "" : load(dep.file);
         if (ts === undefined) throw new SyntaxError("依賴未翻譯 " + relative(root, dep.file));
         if (local === "_") return;
+        if (item.def.choice && ts) {
+          if (item.via===item.def.owner && !hasExport(ts,item.def))
+            throw new SyntaxError("未匯出泛型列舉 "+item.def.name);
+          const arities=directives.signatureArities?.get(rustName);
+          if (arities) validateDeclaration(item.def,rustName,arities,item.def.choice.method);
+        }
         const projection=projectedTypes(ts);
         if (projection && !item.def.module) {
           if (!item.def.namedStruct || projection.origin!==rustPath(item.def.owner) ||
@@ -2335,6 +2348,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!ts || !hasExport(ts,item.def,load)) {
           // A loaded generic payload must keep its concrete fields. An
           // opaque fallback would give the same public path a second type.
+          if (ts && item.def.choice) throw new SyntaxError("未匯出泛型列舉 "+item.name);
           if (ts!==undefined && item.def.layout==="payload" && item.def.lifetimes)
             throw new SyntaxError("未匯出列舉資料型別 "+item.name+"Value");
           return item;

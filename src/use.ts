@@ -31,6 +31,7 @@ export type Directives = {
   packageNamespaces?:Map<string,string>;
   lifetimeUses?:Map<string,Set<number>>;
   typeUses?:Map<string,Set<number>>;
+  signatureArities?:Map<string,Set<number>>;
   methodImpl?:{name:string;receiver:string;methods:Map<string,number>};
   enumDefaults?:Set<string>;
   inheritedEnums?:Set<string>;

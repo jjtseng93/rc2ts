@@ -1,5 +1,5 @@
 import { traitIntersection } from "./associated-types";
-import type { TuplePattern } from "./tuple-enum";
+import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
 import { integerText } from "./package-constants";
 import { unitEnum } from "./unit-enum";
@@ -233,6 +233,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   let associated:Set<string>|undefined;
   let associatedOwner="Self";
   const genericRecords=new Map<string,number>();
+  const choices=new Set<string>();
   function bindAssociated(base:string) {
     if (!uses.some(u=>!u.glob && u.local===base)) throw new SyntaxError("需要匯入父 trait "+base);
     directives.associated ??= new Map();
@@ -392,6 +393,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const inner = type(associated && context==="result" ? "ownedTuple" : undefined);
       expect(">");
       return `Option<${inner}>`;
+    }
+    if (choices.has(name)) {
+      const {args,regions}=typeArguments(name);
+      if (args.length!==1 || regions.length) throw new SyntaxError("無法確認泛型列舉參數 "+name);
+      return name+"<"+args[0]+">";
     }
     if (peek()==="<" && !importedType && !aliasBody && !(bindings.has(name) && tokens[pos+1]==="'"))
       throw new SyntaxError("未支援的泛型 "+name);
@@ -1202,6 +1208,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function enumItem(): string {
     const name = ident();
     if (layouts.get(name)==="tuple") return tupleEnum(name);
+    const choice=genericChoice(tokens,pos-1);
+    if (choice) {
+      if (choices.has(name) || bindings.has("matches")) throw new SyntaxError("泛型列舉名稱衝突 "+name);
+      choices.add(name);
+      pos=choice.end;
+      return choice.code;
+    }
     let generics="";
     if (take("<")) {
       expect("'");
@@ -2753,6 +2766,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // Prove erasure per binding. A function can read an imported type in
   // its signature and still call a different import from the same group.
   if (!nested.length && !directives.modules.length) {
+    // Retain arities even when a constructor also uses the same name.
+    directives.signatureArities=new Map(typeUses);
     const referenced=new Set<string>();
     for (let j=0;j<tokens.length;j++) if (!erasedPositions.has(j)) {
       typeUses.delete(tokens[j]);
@@ -2834,6 +2849,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           head.replace(/: (str|char|bool)\b/g,(_,t)=>t==="bool" ? ": boolean" : ": string")));
         const candidate=[declarations.join("\n"),...native].join("\n\n")+"\n";
         if (similarity(source,candidate)>=0.6) return candidate;
+      }
+    }
+  }
+  // Order external imports by the original Rust use groups. Keep
+  // generated local helpers together with the sibling modules.
+  if (source && choices.size && contextImports && !hoisted.length) {
+    const lines=[...prelude,...declarations];
+    if (lines.every(line=>/^import (type )?\{ .* \} from "[^"]+";$/.test(line))) {
+      const body="\n\n"+items.join("\n\n")+"\n";
+      const normal=lines.join("\n")+body;
+      const rank=(line:string)=>{
+        if (line.includes(' from ".')) return uses.length;
+        const id=line.split(" }")[0].split("{ ")[1].split(",")[0].split(" ").at(-1);
+        return uses.findIndex(u=>u.local===id);
+      };
+      const ordered=lines.sort((a,b)=>rank(a)-rank(b));
+      const compact=ordered.map(line=>line.replace(/^import type /,"import ").replace(/([,{] )type /g,"$1").replace(/;$/,""));
+      const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+      for (const candidate of [ordered,compact]) {
+        const output=candidate.join("\n")+body;
+        if (similarity(source,output)>=0.6 && bun.transformSync(output)===bun.transformSync(normal)) return output;
       }
     }
   }

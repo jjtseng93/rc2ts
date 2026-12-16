@@ -1574,3 +1574,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 生成的 Context 約束要求 CodegenCx 具備後端與 CodegenMethods 的方法。映射型別搭配泛型限制，檢查使用端和上下文的每個成員能否互相賦值。實測以相同的數字型別建立測試後端，Bun 嚴格檢查接受 build 的參數、cx 與 deref 的回傳型別。逐一將十個欄位改成字串後，ARM64 與 x64 產出的 TS 分別得到十個 TS2344。此處採用 TypeScript 結構型別規則，未實作 Rust 借用檢查。
 
 測試片段保留相關匯入、OverflowOp、父 trait、完整 CodegenCx 和上述十個方法，未納入 ReturnSlot、未使用的外部型別及 br 之後的方法。依使用順序產生型別匯入的初版相似度為 59.46%，依 Rust 原始 use 順序排列後，缺少父模組時為 60.97%，提供十個子模組的父模組片段時為 60.99%。宣告在執行時會被移除。測試後端與 OverflowOp 在 ARM64 Native AOT 為 proven 27、unknown 0、guarded 0、causes 0，結果與 Bun、QEMU x64 一致。完整 builder.rs 仍停在泛型列舉 ReturnSlot。全樹兩個架構的 25 個完整輸出與前版相同。
+
+### 泛型列舉 ReturnSlot 的跨 crate 匯入
+
+已支援一個無資料變體搭配一個單欄位泛型變體，並可翻譯緊接在列舉後、以 matches! 判斷帶值變體的公開方法。用獨立標記區分 Direct 和 Indirect，後者即使帶入 0、false、null 或 undefined 仍保留原值。靜態欄位初始化在 Native AOT 產生一個 unknown-object 原因，改用靜態 getter 後歸零。每次讀取 Direct 都建立新物件，不能以 JS 物件身分比較變體。一般 match 解構尚未支援。
+
+父模組尚未輸出時，跨 crate 測試透過 rustc_codegen_ssa::traits::ReturnSlot 解析到 builder.ts。翻譯器會核對來源宣告和實際匯出的類別，並在同時使用建構式和型別時保留泛型參數數量檢查。回歸測試涵蓋改名匯入、缺少方法、錯誤參數數量、遭修改的實作和 🦀 字串。
+
+延續上一節的 builder.rs 片段，加入完整 ReturnSlot 與 impl，保留到 br 的方法和相關匯入。依 Rust use 排序，只有在 Bun 移除型別後的 JS 完全相同時才採用較短的匯入。缺少父模組時片段相似度為 60.06%，跨 crate 測試使用端為 63.56%。另提供十個子模組的父模組片段時，builder.rs 片段為 60.09%，此情境尚未包含 builder 的整組再匯出。兩組均通過嚴格型別檢查，ARM64 Native AOT proven 28、unknown 0、guarded 0、causes 0，執行結果與 Bun、QEMU x64 一致。全樹重建仍為 25 / 2277 個完整檔案，兩架構輸出與前版相同。完整 builder.rs 目前停在複合 trait 的預設方法 br_with_attrs。

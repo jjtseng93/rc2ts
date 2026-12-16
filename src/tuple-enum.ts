@@ -1,5 +1,5 @@
 import { checkSimilarity } from "./similarity";
-import { tsName } from "./rust";
+import { groupEnd, tsName } from "./rust";
 import { unitEnum } from "./unit-enum";
 
 // A closed group of enums used in patterns such as Outer::A(Inner::B).
@@ -68,4 +68,47 @@ export function tupleProjection(key:string,outer:string,group:Map<string,Member[
     checkSimilarity(key,source,ts);
     return ts;
   };
+}
+
+// One unit and one single-field variant. A separate discriminator keeps
+// a payload containing undefined distinct from the unit for any T.
+export function genericChoice(tokens:string[],start:number) {
+  const name=tokens[start],param=tokens[start+2];
+  const id=(s:string)=>!!s && /^[a-zA-Z_]\w*$/.test(s) && tsName(s)===s && s!=="__proto__";
+  if (!id(name) || !id(param) || name===param || tokens[start+1]!=="<" ||
+      tokens[start+3]!==">" || tokens[start+4]!=="{") return;
+  let end=groupEnd(tokens,start+4);
+  const body=tokens.slice(start+5,end-1),members=tupleMembers(body.filter(t=>!t.startsWith("//")));
+  const unit=members?.find(m=>!m.path),data=members?.find(m=>m.path);
+  if (members?.length!==2 || !unit || !data || data.path?.length!==1 || data.path[0]!==param ||
+      members.some(m=>["constructor","prototype","name","length","caller","arguments"].includes(m.name))) return;
+  const lines=["export class "+name+"<"+param+"> {"];
+  let i=0;
+  for (const member of members) {
+    while (body[i]?.startsWith("//")) lines.push("    "+body[i++]);
+    if (body[i++]!==member.name) return;
+    if (member===unit) lines.push("    static get "+unit.name+"() { return new "+name+"<never>() }");
+    else {
+      while (body[i]?.startsWith("//")) lines.push("    "+body[i++]);
+      i=groupEnd(body,i);
+      const arg=name==="v" ? "value" : "v";
+      lines.push("    static "+data.name+"<"+param+">("+arg+": "+param+") { return new "+name+"("+arg+", true) }");
+    }
+    if (body[i]===",") i++;
+  }
+  lines.push("    private constructor(readonly v?: "+param+", private tag = false) {}");
+  let method:string|undefined;
+  // Consume only the complete inherent predicate, never skip other methods.
+  if (tokens.slice(end,end+9).join(" ")==="impl < "+param+" > "+name+" < "+param+" > {") {
+    const stop=groupEnd(tokens,end+8);
+    const impl=tokens.slice(end+9,stop-1);
+    while (impl[0]?.startsWith("//")) lines.push("    "+impl.shift());
+    method=impl[2];
+    if (!id(method) || ["constructor","tag","v"].includes(method)) return;
+    const prefix="pub fn "+method+" ( & self ) -> bool { matches ! ( self , ";
+    if (![name,"Self"].some(owner=>impl.join(" ")===prefix+owner+" :: "+data.name+" ( _ ) ) }")) return;
+    lines.push("    "+method+"(): this is { v: "+param+" } { return this.tag }");
+    end=stop;
+  }
+  return {end,method,code:[...lines,"}"].join("\n")};
 }
