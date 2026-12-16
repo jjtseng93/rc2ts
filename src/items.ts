@@ -26,7 +26,7 @@ function enumLayouts(tokens: string[]) {
 
 // A small subset of Rust items: enums and functions with tail if expressions.
 export function translateItems(source: string, compatPath: string): string {
-  const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|""|'_'|'\\0'|::|->|=>|\.\.|&&|\|\||==|!=|[a-zA-Z_]\w*|\d+|\S/g) ?? [];
+  const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|"[^"\\\n]*"|'(?:\\[nrt0'\\]|[^'\\\n])'|::|->|=>|\.\.|&&|\|\||==|!=|[a-zA-Z_]\w*|\d+|\S/gu) ?? [];
   let pos = 0;
   const peek = () => tokens[pos];
   const take = (s: string) => {
@@ -102,14 +102,20 @@ export function translateItems(source: string, compatPath: string): string {
   }
 
   function atom(): string {
+    if (take("|")) {
+      const arg = ident();
+      expect("|");
+      return arg + " => (" + taggedLiteral() + ")";
+    }
     if (take("!")) return "!" + atom();
+    if (peek()?.startsWith('"') && tokens[pos + 1] !== ".") return tokens[pos++];
     if (take('""')) {
       sequence(".", "chars", "(", ")");
       imports.add("str");
       return 'str("").chars()';
     }
     if (/^\d+$/.test(peek() ?? "")) return tokens[pos++];
-    if (peek() === "'_'" || peek() === "'\\0'") return tokens[pos++];
+    if (isChar(peek())) return character();
     const name = path();
     if (name === "None") return "null";
     if (name === "Some") {
@@ -145,7 +151,7 @@ export function translateItems(source: string, compatPath: string): string {
         imports.add("str");
         value = `str(${value})`;
       }
-      value += "." + member + (take("(") ? callArgs() : "");
+      value += "." + (member === "starts_with" ? "startsWith" : member) + (take("(") ? callArgs() : "");
     }
     return value;
   }
@@ -508,8 +514,243 @@ export function translateItems(source: string, compatPath: string): string {
     return `match(${value}, {\n            Some: (${binding}) => ${some},\n            None: () => ${none},\n        })`;
   }
 
+  // rustc_lexer imports both TokenKind::* and LiteralKind::*.
+  function taggedLiteral(): string {
+    const variant = path();
+    const tag = variant.includes(".") ? variant
+      : (variant === "Literal" ? "TokenKind." : "LiteralKind.") + variant;
+    expect("{");
+    const fields = ["tag: " + tag];
+    while (!take("}")) {
+      const field = ident();
+      fields.push(take(":") ? field + ": " + atom() : field);
+      if (!take(",")) {
+        expect("}");
+        break;
+      }
+    }
+    return "{ " + fields.join(", ") + " }";
+  }
+
+  function tokenValue(): string {
+    if (!/^[A-Z]/.test(peek())) return atom();
+    if (tokens[pos + 1] === "{" || (tokens[pos + 1] === "::" && tokens[pos + 3] === "{")) {
+      return taggedLiteral();
+    }
+    const name = path();
+    return name.includes(".") ? name : "TokenKind." + name;
+  }
+
+  function guard(): string {
+    const negated = take("!");
+    let test: string;
+    if (take("matches")) {
+      sequence("!", "(");
+      const value = atom();
+      expect(",");
+      if (isChar(peek())) {
+        const choices = [character()];
+        while (take("|")) choices.push(character());
+        test = "[" + choices.join(", ") + "].includes(" + value + ")";
+        if (negated) test = "!" + test;
+      } else {
+        test = value + (negated ? " !== " : " === ") + tokenValue();
+      }
+      expect(")");
+    } else {
+      test = (negated ? "!" : "") + atom();
+      if (take("!=")) test += " !== " + atom();
+      else if (take("==")) test += " === " + atom();
+    }
+    return take("&&") ? test + " && " + guard() : test;
+  }
+
+  const isChar = (s: string) => s?.length > 2 && s.startsWith("'") && s.endsWith("'");
+  function character(): string {
+    if (!isChar(peek())) throw new SyntaxError("預期字元常值");
+    return tokens[pos++];
+  }
+
+  // Only group adjacent, unguarded char => Unit arms. Preserve guard priority.
+  function unitCases(subject: string, indent: string): string[] {
+    const cases = [];
+    while (isChar(peek()) && tokens[pos + 1] === "=>" &&
+           /^[A-Z]\w*$/.test(tokens[pos + 2]) && tokens[pos + 3] === ",") {
+      const key = character();
+      expect("=>");
+      cases.push(indent + "    case " + key + ": return K." + ident() + ";");
+      expect(",");
+    }
+    return cases.length ? [indent + "switch (" + subject + ") {", ...cases, indent + "}"] : [];
+  }
+
+  function letSomeElse(indent: string): string[] {
+    sequence("Some", "(");
+    const name = ident();
+    sequence(")", "=");
+    const value = atom();
+    sequence("else", "{");
+    let exit: string;
+    if (take("break")) exit = "break";
+    else {
+      expect("return");
+      exit = "return " + atom();
+    }
+    sequence(";", "}", ";");
+    return [indent + "const " + name + " = " + value + ";", indent + "if (" + name + " === null) " + exit + ";"];
+  }
+
+  // Statements in token-producing blocks. A Rust tail expression returns from
+  // the current method or from the immediately invoked match expression.
+  function tokenBlock(indent: string): string[] {
+    const lines: string[] = [];
+    const inner = indent + "    ";
+    while (peek() !== "}") {
+      lines.push(...comments(indent));
+      if (take("let")) {
+        if (peek() === "Some") {
+          lines.push(...letSomeElse(indent));
+          continue;
+        }
+        const mutable = take("mut");
+        const name = ident();
+        expect("=");
+        const init = indent + (mutable ? "let " : "const ") + name + " = ";
+        if (take("match")) {
+          const subject = ident();
+          lines.push(init + "((): TokenKind => {", ...charArms(subject, inner), indent + "})();");
+        } else {
+          const value = tokens[pos + 1] === "{" ? taggedLiteral() + " as const" : atom();
+          lines.push(init + value + ";");
+        }
+        expect(";");
+      } else if (peek() === "if" || peek() === "while") {
+        const keyword = tokens[pos++];
+        lines.push(indent + keyword + " (" + guard() + ") {");
+        expect("{");
+        lines.push(...tokenBlock(inner));
+        expect("}");
+        if (take("else")) {
+          expect("{");
+          lines.push(indent + "} else {", ...tokenBlock(inner));
+          expect("}");
+        }
+        lines.push(indent + "}");
+      } else {
+        const value = tokenValue();
+        if (take("=")) {
+          lines.push(indent + value + " = " + atom() + ";");
+          expect(";");
+        } else if (take(";")) lines.push(indent + value + ";");
+        else {
+          lines.push(indent + "return " + value + ";");
+          break;
+        }
+      }
+    }
+    return lines;
+  }
+
+  function nestedMatch(indent: string): string[] {
+    const lines = [];
+    if (!take("(")) {
+      lines.push(indent + "switch (" + atom() + ") {");
+      expect("{");
+      while (!take("}")) {
+        const label = take("_") ? "default" : "case " + character();
+        expect("=>");
+        lines.push(indent + "    " + label + ": return " + tokenValue() + ";");
+        expect(",");
+      }
+      return [...lines, indent + "}"];
+    }
+    const first = atom();
+    expect(",");
+    const second = atom();
+    sequence(")", "{");
+    // Match a pair of lookahead characters, evaluating each operand once.
+    const start = pos;
+    expect("(");
+    character();
+    expect(",");
+    const binding = ident();
+    pos = start;
+    lines.push(indent + "const first = " + first + ", " + binding + " = " + second + ";");
+    while (!take("_")) {
+      const tests = [];
+      do {
+        expect("(");
+        tests.push("first === " + character());
+        expect(",");
+        if (!take("_")) expect(binding);
+        expect(")");
+      } while (take("|"));
+      let test = tests.join(" || ");
+      if (take("if")) test = (tests.length > 1 ? "(" + test + ")" : test) + " && " + guard();
+      sequence("=>", "{");
+      lines.push(indent + "if (" + test + ") {", ...tokenBlock(indent + "    "), indent + "}");
+      expect("}");
+    }
+    expect("=>");
+    lines.push(indent + "return " + tokenValue() + ";");
+    sequence(",", "}");
+    return lines;
+  }
+
+  function charArms(subject: string, indent: string): string[] {
+    expect("{");
+    const lines = [...comments(indent)];
+    const binding = peek();
+    if (!/^[a-z_]\w*$/.test(binding) || tokens[pos + 1] !== "if") {
+      throw new SyntaxError("字元 match 需要第一個守衛的綁定");
+    }
+    if (binding !== subject) lines.push(indent + "const " + binding + " = " + subject + ";");
+    let aliased = false;
+    while (true) {
+      lines.push(...comments(indent));
+      const cases = unitCases(binding, indent);
+      if (cases.length) {
+        if (!aliased) lines.push(indent + "const K = TokenKind;");
+        aliased = true;
+        lines.push(...cases);
+        continue;
+      }
+      if (take("_")) {
+        expect("=>");
+        lines.push(indent + "return " + tokenValue() + ";");
+        sequence(",", "}");
+        return lines;
+      }
+      let test = "";
+      if (isChar(peek())) test = binding + " === " + character();
+      else {
+        expect(binding);
+        if (take("@")) {
+          const low = character();
+          sequence("..", "=");
+          test = binding + " >= " + low + " && " + binding + " <= " + character();
+        }
+      }
+      if (take("if")) test += (test ? " && " : "") + guard();
+      if (!test) throw new SyntaxError("缺少 match 分支條件");
+      expect("=>");
+      const prefix = indent + "if (" + test + ") ";
+      if (take("{")) {
+        lines.push(prefix + "{", ...tokenBlock(indent + "    "), indent + "}");
+        expect("}");
+      } else if (take("match")) {
+        lines.push(prefix + "{", ...nestedMatch(indent + "    "), indent + "}");
+        expect(",");
+      } else {
+        lines.push(prefix + "return " + tokenValue() + ";");
+        expect(",");
+      }
+    }
+  }
+
   function cursorBody(): string[] {
     const lines = ["const self = this;", ...comments("")];
+    if (peek() === "let" && tokens[pos + 1] === "Some") return [...lines, ...tokenBlock("")];
     if (peek() === "#") {
       debugCfg();
       expect("{");

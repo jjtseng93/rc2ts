@@ -237,3 +237,22 @@ README 將 UTF-8 與 emoji 列為極高優先級，排除限 ASCII 的 C。Bun 1
 ### 已採用最佳化 B
 
 翻譯器已支援上游 bump_bytes、eat_while、eat_until 所需的字串尾段、FnMut、while 和 Some/None 分支。保留 match 與 memchr.memchr，以 Buffer.prototype.indexOf.call 搜尋。從 tokenize 開始的累計片段實測為 60.14%、60.06%、60.19%。25 項 Bun 測試通過。以實際輸出加測試替身執行 ARM64 Native AOT，causes=0、unknown calls=0，通過 256 種搜尋值與複合 emoji 邊界檢查。未呼叫 advance_token。
+
+### 3b6890b 後續預檢，advance_token 尚未套用
+
+上游 use TokenKind::* 使單字元分支只需寫 `';' => Semi`。TS 展開 26 個限定名稱會拉低相似度。以下為暫存手寫候選，包含 advance_token 完整分支結構，未加入正式翻譯器。累計從 tokenize 到 advance_token，計入共用相容層 import 和 class 結尾。另列新增方法連同 class 結尾的比較。Token 等同檔宣告另外由上游片段翻譯，測試用的跨檔 import、尚未翻譯的方法替身和測試碼不計入相似度。
+
+| 單字元分支方案 | 累計 | 新增部分 | AOT causes |
+|---|---:|---:|---:|
+| A 完整 switch，case ';' 回傳 TokenKind.Semi | 59.12% | 58.31% | 0 |
+| B 逐一 if，回傳 TokenKind.Semi | 58.47% | 57.21% | 0 |
+| C 區域對照表 punctuation[c] | 61.28% | 62.12% | 1 |
+| D switch 前宣告 const K = TokenKind，回傳 K.Semi | 61.05% | 61.70% | 0 |
+
+推薦 D。別名只作用於單字元分支，避免表格的動態屬性查找。Bun 1.5.0 ARM64 strict 額外載入本機 @types/bun，四個候選均通過。原生執行同一份測試，驗證 tokenize 的 26 種標點及長度、EOF 過濾與 ## 守衛優先順序。未翻譯的輔助方法會直接拋錯，尚未驗證識別字、字串、註解或 emoji 錯誤復原。AOT 數據只代表目前樣本。
+
+### 已採用 D，翻譯 advance_token 分支
+
+實際輸出從 tokenize 到 advance_token 為 61.02%，新增方法含 class 結尾為 61.65%。按來源順序處理守衛，將連續無守衛的字元與單元變體分支合併成 switch，透過區域 K 保留短名稱。支援此段所需的 let Some else、雙字元前瞻、閉包和帶資料的變體。仍依賴 rustc_lexer 的萬用匯入與部分模式形狀。
+
+27 項測試通過。直接組合上游 Token 到 Base 的定義和翻譯後的游標，測試標點、斜線、兩種 GuardedStrPrefix、空白與 EOF。另改動測試輸入的 Rust 分支並加入 🙂 常值，驗證輸出跟隨來源且長度為 4 bytes。Bun 1.5.0 ARM64 對實際產物加未完成方法替身測試 26 種標點、EOF 與 ##，通過 strict（外部 @types/bun）及 Native AOT，causes=0、unknown calls=0。完整 lexer 仍依賴 frontmatter、識別字、字串、註解等方法。

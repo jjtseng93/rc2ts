@@ -301,3 +301,44 @@ test("upstream Cursor consumes bytes, predicates and delimiters without splittin
   cursor.eat_while(() => true);
   expect(cursor.pos_within_token()).toBe(26);
 });
+
+async function advanceFragment(change = (rs: string) => rs) {
+  const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const target = import.meta.dir + "/../output/rustc_lexer/src/lib.ts";
+  const defs = translate(src.slice(src.indexOf("pub struct Token {"),
+    src.indexOf("\n}", src.indexOf("pub enum Base {")) + 2), target);
+  const rs = change(src.slice(src.indexOf("pub fn tokenize("), src.indexOf("    /// Given that one")));
+  const ts = translate(rs + "}", target);
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  expect(ts.match(/const K = TokenKind;/g)).toHaveLength(1);
+  const js = new Bun.Transpiler({loader: "ts"}).transformSync(
+    defs + ts.replace("../../../src/compat", import.meta.dir + "/../src/compat.ts"));
+  return import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+}
+
+test("translated advance_token dispatches punctuation, guards and EOF", async () => {
+  const {tokenize, Cursor, FrontmatterAllowed, TokenKind: K} = await advanceFragment();
+  const input = ";,.(){}[]@#~?:$=!<>-&|+*^%/";
+  const expected = [K.Semi, K.Comma, K.Dot, K.OpenParen, K.CloseParen, K.OpenBrace, K.CloseBrace,
+    K.OpenBracket, K.CloseBracket, K.At, K.Pound, K.Tilde, K.Question, K.Colon, K.Dollar, K.Eq,
+    K.Bang, K.Lt, K.Gt, K.Minus, K.And, K.Or, K.Plus, K.Star, K.Caret, K.Percent, K.Slash];
+  const it = tokenize(input, FrontmatterAllowed.No);
+  for (const kind of expected) expect(it.next()).toEqual({kind, len: 1});
+  expect(it.next()).toBeNull();
+  const cursor = Cursor.new(' \n###"! ', FrontmatterAllowed.Yes);
+  expect(cursor.advance_token()).toEqual({kind: K.Whitespace, len: 2});
+  expect(cursor.frontmatter_allowed).toBe(FrontmatterAllowed.Yes);
+  expect(cursor.advance_token()).toEqual({kind: K.GuardedStrPrefix, len: 2});
+  expect(cursor.frontmatter_allowed).toBe(FrontmatterAllowed.No);
+  expect(cursor.advance_token()).toEqual({kind: K.GuardedStrPrefix, len: 2});
+  expect(cursor.advance_token()).toEqual({kind: K.Bang, len: 1});
+  expect(Cursor.new("", FrontmatterAllowed.No).advance_token()).toEqual({kind: K.Eof, len: 0});
+});
+
+test("char dispatch follows changed Rust arms including non-BMP literals", async () => {
+  const {tokenize, FrontmatterAllowed, TokenKind: K} = await advanceFragment(
+    rs => rs.replace("';' => Semi,", "';' => Dot,\n // another arm\n '🙂' => Semi,"));
+  expect([...tokenize(";🙂", FrontmatterAllowed.No)]).toEqual([
+    {kind: K.Dot, len: 1}, {kind: K.Semi, len: 4},
+  ]);
+});
