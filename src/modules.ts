@@ -31,6 +31,7 @@ const compatBindings = new Map([
   ["unicode_properties::UnicodeEmoji","UnicodeEmoji"],
   ["memchr","memchr"],
 ]);
+const compatFunctions = new Set(["memchr::memchr","unicode_ident::is_xid_start","unicode_ident::is_xid_continue"]);
 
 const bootstrap = new Map([
   ["rustc_span::Symbol", "type Symbol = string;"],
@@ -73,6 +74,7 @@ type Crate = {
 type Scope = Directives & {
   inferred?: string;
   noPrelude?: boolean;
+  typePrelude?: "core" | false;
   macroImports?: {crate:string; only?:string[]}[];
   file: string;
   crate: Crate;
@@ -108,8 +110,9 @@ type SymbolDef = {
   hasConstructor?:boolean;
   parameters?:string[];
   explicitParameters?:string[];
+  defaults?:Map<string,string>;
   namedStruct?:boolean;
-  lifetimeOnly?:boolean;
+  lifetimes?:number;
   scalarFields?:Map<string,string>;
   borrowedFields?:Map<string,NonNullable<ReturnType<typeof borrowedField>>>;
   external?: string[];
@@ -161,6 +164,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     if (tokens[i] === "#" && tokens[i+1] === "!" && tokens[i+2] === "[") {
       if (!scope.parent && tokens[i+3]==="feature" && tokens.slice(i+4,groupEnd(tokens,i+2)).includes("rustc_private")) scope.crate.rustcPrivate=true;
       if (["no_std","no_implicit_prelude","no_core"].includes(tokens[i+3])) scope.noPrelude=true;
+      if (tokens[i+3]==="no_std" && scope.typePrelude!==false) scope.typePrelude="core";
+      if (["no_implicit_prelude","no_core"].includes(tokens[i+3])) scope.typePrelude=false;
       i = groupEnd(tokens,i+2);
       continue;
     }
@@ -254,19 +259,23 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
       if (!earlier || kind !== "const") scope.names.set(name, def);
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
-      if (["enum","type","struct"].includes(kind)) def.parameters=typeParameters(tokens,end+2);
-      if (kind==="struct" && !def.parameters && !foreign && !depth)
-        def.explicitParameters=typeParameters(tokens,end+2,true);
+      if (["enum","type","struct"].includes(kind)) {
+        let params=typeParameters(tokens,end+2);
+        def.parameters=params?.names;
+        if (kind==="struct" && !params && !foreign && !depth) {
+          const defaults=new Map<string,string>();
+          params=typeParameters(tokens,end+2,defaults);
+          def.explicitParameters=params?.names;
+          if (defaults.size) def.defaults=defaults;
+        }
+        if (params?.lifetimes) def.lifetimes=params.lifetimes;
+      }
       const lifetimeOnly=tokens[end+2]==="<" && tokens[end+3]==="'" &&
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
+      if (kind==="struct" && lifetimeOnly && tokens[open]==="(") def.parameters=undefined;
       if (kind==="struct" && vis==="pub" && !foreign && !depth && tokens[open]==="{") {
         def.namedStruct=true;
-        // Lifetimes disappear in TS, but still check explicit use-site arguments.
-        if (lifetimeOnly) {
-          def.lifetimeOnly=true;
-          def.parameters=[];
-        }
         const stop=groupEnd(tokens,open)-1;
         for (let j=open+1;j<stop;j++) {
           if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
@@ -743,11 +752,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (fragments.length<2 || fragments.some(file=>!file.endsWith(".rs") || !within(root,file)) ||
         new Set(fragments).size!==fragments.length) throw new SyntaxError("需要 --fragments=前段.rs,後段.rs");
     const entry=fragments[0];
-    if (extra.has(entry)) throw new SyntaxError("入口重複 "+entry);
+    for (const file of fragments) if (extra.has(file) || inactiveEntries.has(file) || builds.has(file))
+      throw new SyntaxError("入口重複 "+file);
     const crate:Crate={name:"fragments",entry,fragments,target:"fragments",sourceRoot:root,edition:"2024",
       cfg:new Set(flags),dependencies:new Map(),external:new Set(["std","core","alloc","test","proc_macro"]),
       macroSources,prelude,sourceRules,imports:new Map(),macros:new Map()};
-    extra.set(entry,crate);
+    for (const file of fragments) extra.set(file,crate);
     testRoots.push(crate);
   }
   function manifestOwner(file: string) {
@@ -780,7 +790,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const key=scopeKey(crate,file,inline);
     const cached = scopes.get(key);
     if (cached) return cached;
-    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:[], localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
+    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, typePrelude:parent?.typePrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:[], localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
     if (body) scan(scope,body,child);
     else {
       const parts=!parent && crate.fragments ? crate.fragments : [file];
@@ -851,7 +861,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   if (entryPath && !preferred) throw new SyntaxError(inactiveEntries.get(entryPath) ??
     "找不到已啟用的測試入口 "+targets.testEntry);
   const units=new Map(testRoots.filter(t=>t.target==="unit").map(t=>[t.entry,t]));
-  const secondary=testRoots.filter(t=>t.target==="integration" || t.target==="standalone");
+  const secondary=testRoots.filter(t=>t.target==="integration" || t.target==="standalone" || t.target==="fragments");
   const memberships=new Map<string,Set<Crate>>();
   const indexedTargets=new Set<Crate>();
   function indexTarget(crate:Crate) {
@@ -905,6 +915,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate = owner(file);
     if (!crate || !existsSync(crate.entry)) throw new SyntaxError("沒有 crate 入口 " + file);
     const start = rootScope(crate);
+    if (crate.fragments?.includes(file)) return start;
     const location=scopeKey(crate,file);
     if (!scopes.has(location)) {
       const visited = new Set<Scope>();
@@ -1417,7 +1428,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function staticCow(scope:Scope,path:string[]) {
     const alias=follow(scope,path)?.def;
     if (!alias?.cowAlias) return false;
-    const cow=lookup(alias.owner,alias.cowAlias,new Set())?.def.external?.join("::");
+    const def=lookup(alias.owner,alias.cowAlias,new Set())?.def;
+    const cow=def?.external?.join("::") ?? (def && sysroot.get(def.owner.crate.name)===def.owner.crate ? rustPath(def.owner,def.name) : undefined);
     return cow==="std::borrow::Cow" || cow==="alloc::borrow::Cow";
   }
 
@@ -1429,7 +1441,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (const [field,{name,optional,slice}] of def.borrowedFields ?? []) {
       const sibling=def.owner.names.get(name);
-      if (!sibling?.lifetimeOnly || !declaredTypes(def.owner).has(name)) continue;
+      if (sibling?.lifetimes!==1 || sibling.parameters?.length!==0 || !declaredTypes(def.owner).has(name)) continue;
       if (optional && (def.owner.names.has("Option") || def.owner.uses.some(u=>u.glob || u.local==="Option"))) continue;
       result.set(field,(slice ? "readonly "+name+"[]" : name)+(optional ? " | null" : ""));
     }
@@ -1523,6 +1535,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     function standardCrate(crate:Crate) {
       return sysroot.get(crate.name)===crate;
     }
+    // Supplying the locked sources turns an opaque external into a real
+    // definition. Match the provider and its public API, even via a facade.
+    function compatPath(def:SymbolDef):string|undefined {
+      if (def.external) return def.external.join("::");
+      if (def.foreign || def.generated || def.inferred) return;
+      const crate=def.owner.crate;
+      if (standardCrate(crate)) {
+        if (def.kind!=="struct" || def.name!=="Chars" || !["std","core"].includes(crate.name)) return;
+        const str=lookup(rootScope(crate),"str",new Set(),true);
+        if (str && member(str,"Chars",new Set())?.def===def) return crate.name+"::str::Chars";
+        return;
+      }
+      if (!compatBindings.has(crate.name) ||
+          !packages.get(crate.name.replaceAll("_","-"))?.some(p=>p.dir===crate.sourceRoot)) return;
+      if (def.module===rootScope(crate)) return crate.name;
+      if (crate.name==="unicode_properties" && def.kind==="trait" && def.name==="UnicodeEmoji" &&
+          lookup(rootScope(crate),def.name,new Set())?.def===def) return crate.name+"::"+def.name;
+    }
     function atomicBinding(item:Resolved) {
       const {def}=item;
       if (def.foreign || def.generated || (def.external && def.owner.crate.conditional?.has(def.external[0]))) return;
@@ -1535,7 +1565,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (match[1]==="AtomicU64" && !flags.has("target_has_atomic=64")) return;
       return match[1];
     }
-    function packageType(item:Resolved,arity?:number) {
+    function packageType(item:Resolved,arities?:ReadonlySet<number>) {
       const {def,via}=item;
       const provider=def.owner;
       const standard=standardCrate(provider.crate) && standardCrate(via.crate);
@@ -1544,7 +1574,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!aliases || !managed || !pkg || (!standard && (via.crate!==provider.crate || item.route)) || item.variant ||
           !(["struct","type"].includes(def.kind) || (standard && def.kind==="enum")) || def.vis!=="pub" || item.vis!=="pub" || def.foreign || def.inferred ||
           def.generated || def.external || def.expansion || !parameters) return;
-      if (arity!==undefined && arity!==parameters.length) throw new SyntaxError("無法確認套件型別參數 "+item.name);
+      // A bare default such as the allocator in Vec<T, A = Global> must
+      // share the very same declaration as an explicit type argument.
+      const defaults=new Map<string,string>();
+      if (standard && def.defaults) for (const id of [...parameters].reverse()) {
+        const name=def.defaults.get(id);
+        if (!name || parameters.includes(name)) break;
+        const target=lookup(provider,name,new Set())?.def;
+        if (!target || !standardCrate(target.owner.crate) || target.parameters?.length!==0 ||
+            target.vis!=="pub" || target.kind!=="struct" || target.lifetimes || target.inferred ||
+            target.generated || target.expansion || target.foreign || tsName(target.name)!==target.name) break;
+        const pkg="sysroot-"+target.owner.crate.name;
+        const path=rustPath(target.owner,target.name).split("::").slice(1);
+        const key=[pkg,...path].join("::");
+        const source=typePaths.request(resolve(file),key,join(out,"@deps",pkg,...path)+".types.d.ts",()=>
+          opaqueDeclarations(key.slice(0,key.lastIndexOf("::")),new Map([[target.name,[]]])));
+        defaults.set(id,"import("+JSON.stringify(source)+")."+target.name);
+      }
+      const minimum=parameters.length-defaults.size;
+      if (arities && [...arities].some(arity=>arity<minimum || arity>parameters.length))
+        throw new SyntaxError("無法確認套件型別參數 "+item.name);
       const path=rustPath(provider,def.name).split("::").slice(1);
       const route=rustPath(via).split("::").slice(1);
       if (!/^[\w.+-]+$/.test(pkg) || ![...path,...route,item.name,...parameters].every(id=>
@@ -1554,9 +1603,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const key=[pkg,...path].join("::");
       const target=join(out,"@deps",pkg,...path)+".types.d.ts";
       const source=typePaths.request(resolve(file),key,target,()=>opaqueDeclarations(
-        key.slice(0,key.lastIndexOf("::")),new Map([[def.name,parameters]])));
+        key.slice(0,key.lastIndexOf("::")),new Map([[def.name,parameters]]),undefined,defaults));
       externalTypes.request(resolve(file),{module:spec,pkg:surface,source,name:def.name,local:item.name});
-      return {spec,arity:parameters.length,lifetimeOnly:def.lifetimeOnly};
+      return {spec,arity:parameters.length,minimum,lifetimes:def.lifetimes ?? 0};
     }
     // A type path can start with a module imported explicitly or through
     // a private glob. Check the resolved module again before erasing it.
@@ -1707,7 +1756,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const parameters=def.parameters;
         const lifetimes=directives.lifetimeUses?.get(local);
         if (!parameters || arities.size!==1 || !arities.has(parameters.length) ||
-            (def.lifetimeOnly && (!lifetimes || lifetimes.size!==1 || !lifetimes.has(true)))) {
+            (lifetimes ? lifetimes.size!==1 || !lifetimes.has(def.lifetimes ?? 0) : !!def.lifetimes)) {
           throw new SyntaxError("無法確認型別參數 "+local);
         }
         const fields=publicFields(def);
@@ -1746,8 +1795,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
           return;
         }
-        if (item.def.external) {
-          const path=item.def.external.join("::");
+        const path=compatPath(item.def);
+        if (path) {
           const binding=compatBindings.get(path);
           if (!binding || vis || block || nested.length || !directives.compat) throw new SyntaxError("需要外部模組 "+path);
           if (local!=="_") directives.compat.add(binding+(binding.replace(/^type /,"")===local ? "" : " as "+local));
@@ -2074,26 +2123,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const atomic=atomicBinding(item);
         if (atomic) {
           if (arities && atomic.startsWith("Ordering.")) throw new SyntaxError("匯入項目不是型別 "+u.local);
-          if (arities && (arities.size!==1 || !arities.has(0) || directives.lifetimeUses?.get(u.local)?.has(true)))
+          if (arities && (arities.size!==1 || !arities.has(0) || [...directives.lifetimeUses?.get(u.local) ?? []].some(n=>n!==0)))
             throw new SyntaxError("原子型別不接受泛型參數 "+u.local);
           return false;
         }
         if (arities && !def.external && (item.variant || !["struct","enum","type","trait","union"].includes(def.kind))) {
           throw new SyntaxError("匯入項目不是型別 "+u.local);
         }
+        if (!u.vis && compatPath(def)) return false;
         const exportAlias=u.vis==="pub" && def.kind==="type" && directives.valueUses &&
           !directives.valueUses.has(u.local) && u.local!=="_";
-        if ((!u.vis || exportAlias) && (arities?.size===1 || (!arities && exportAlias)) &&
+        if ((!u.vis || exportAlias) && (arities?.size || exportAlias) &&
             !block && !nested.length && !u.extern && !directives.fieldReads?.has(u.local) &&
             (packageRoots.has(def.owner.crate.sourceRoot) || standardCrate(def.owner.crate))) {
           // A compiler facade can rename a public dependency type. Use
           // its canonical public definition, never a private package path.
           const provider=via.crate.sourceRoot===root && !u.vis && publicScope(def.owner)
             ? reference(def) : item;
-          const ref=packageType(provider,arities?.values().next().value);
+          const ref=packageType(provider,arities);
           if (ref) {
             const lifetimes=directives.lifetimeUses?.get(u.local);
-            if (arities && (lifetimes?.size!==1 || !lifetimes.has(!!ref.lifetimeOnly)))
+            if (arities && (lifetimes?.size!==1 || !lifetimes.has(ref.lifetimes)))
               throw new SyntaxError("無法確認套件生命週期參數 "+u.local);
             const binding=provider.name+(provider.name===u.local ? "" : " as "+tsName(u.local));
             if (arities) {
@@ -2343,7 +2393,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           count=i+1;
         }
       }
-      if (packageRoots.has(dep.crate.sourceRoot) || (type && standardCrate(dep.crate))) {
+      const compatCall=!type && !nested.length && !inBlock && !anchored && path.length===count+1 &&
+        dep===origin.def.module && item.def.kind==="fn" && !item.def.foreign && !item.def.generated &&
+        !item.def.inferred && item.def.owner.crate===dep.crate &&
+        compatFunctions.has(compatPath(origin.def)+"::"+path[count]);
+      if (!compatCall && (packageRoots.has(dep.crate.sourceRoot) || (type && standardCrate(dep.crate)))) {
         const def=item.def;
         if (!local && !nested.length && !anchored && aliases && managed && packageRoots.has(dep.crate.sourceRoot) &&
             def.unitOnly && def.enumBody &&
@@ -2441,6 +2495,35 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         (helper===undefined || def.deriveHelpers?.includes(helper)===true);
       return scope.uses.some(u=>!u.glob && u.local===name && accepts(imported(scope,u)?.def)) ||
         accepts(lookup(scope,name,new Set())?.def);
+    };
+    const joined=owner(resolve(file))?.fragments?.includes(resolve(file));
+    const prelude=aliases && managed && sysroot.size>0;
+    if (joined || prelude) resolveItems.implicitType=(name,nested)=>{
+      if (nested.length) return;
+      const standardName=prelude && name!=="Option" && /^[A-Z]/.test(name);
+      if (!joined && !standardName) return;
+      const scope=scopeAt(nested);
+      const existing=lookup(scope,name,new Set());
+      // A use in another fragment is in scope in Rust, but the current
+      // output still needs its own import. Do not duplicate public exports.
+      if (joined && existing && !existing.variant && !existing.def.module && hasTypeName(existing)) {
+        for (const u of scope.uses) {
+          if (!u.glob && u.local!==name) continue;
+          const path=u.glob ? [...u.path,name] : u.path;
+          const binding:Use={path,local:name,glob:false,vis:""};
+          const candidate=imported(scope,binding);
+          if (candidate && sameBinding(candidate,existing)) return binding;
+        }
+      }
+      if (!standardName || scope.typePrelude===false || existing) return;
+      const origin=scope.typePrelude ?? "std";
+      const lib=sysroot.get(origin);
+      if (!lib) return;
+      const path=["",origin,"prelude","rust_"+scope.crate.edition,name];
+      const item=follow(scope,path);
+      if (!item || item.variant || item.vis!=="pub" || !standardCrate(item.def.owner.crate) ||
+          item.via.crate!==lib || !["enum","struct","type"].includes(item.def.kind)) return;
+      return {path,local:name,glob:false,vis:""};
     };
     resolveItems.globType=(name,nested,globs)=>{
       const scope=scopeAt(nested);

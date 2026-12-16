@@ -1103,3 +1103,47 @@ if (match3(ch, 0x80, 0xAA, 0xAE) || match3(ch, 0x81, 0xA6, 0xA9)) return true;
 建議 E，保留 char、bool 和 loop、match 的結構。slice 透過 Buffer.prototype.subarray.call 共用記憶體。此處輸入為有效 UTF-8，切片範圍一定合法。一般 Rust 切片還需加上越界檢查。E 使用 null 表示繼續迴圈，只適合回傳值不含 null 的情況。F 可省下回呼，但失去型別別名。C 依賴 Buffer.slice 的檢視語意，不能直接套用到 Uint8Array。
 
 六組均通過嚴格型別檢查、ARM64 Bun 與 QEMU x64 Bun 的 U+2000 至 U+2FFF 全部 4,096 個碼位、控制字元表順序、中文、emoji、NUL、空字串與長字串測試。ARM64 Native AOT 以同一對命中和未命中輸入驗證，表內兩個共同 causes 均來自測試入口 process.argv，B 和 C 另有一個來自 as_bytes 內的 Buffer.from。未量測執行時間或 x64 Native AOT。
+
+### 提供標準庫及套件原始碼後的 lexer 匯入（已解決）
+
+原本提供來源後，解析器會把原先可由相容層提供的外部名稱視為需要整份翻譯的依賴。以 rustc_lexer/src/lib.rs 的模組環境測試，兩個架構都能重現 Chars、unicode_ident 及 memchr 的錯誤。
+
+解析器現在從標準庫的公開 str::Chars 追到宣告，並核對套件身分、根模組、UnicodeEmoji 的公開轉出及函式可見性。呼叫僅開放相容層已提供的 memchr、is_xid_start 和 is_xid_continue。翻譯片段若額外包含與隱含匯入完全相同的 use，只建立一次繫結。
+
+- 使用 ../rust/library、unicode-ident 1.0.27、unicode-properties 0.1.5 和 memchr 2.8.4，在 ARM64、x64 目標設定驗證 lexer 匯入與呼叫片段。memchr 另以 ../rust/Cargo.lock 的 SHA-256 核對下載內容。
+- 回歸測試涵蓋改名、公開轉出、同名本地模組、私有與未實作成員，並執行中文及 emoji 測資。ARM64 全部 163 項、QEMU x64 兩項選測及 Bun 嚴格型別檢查通過。
+- 原整樹設定重跑後，兩個目標各自的輸出及錯誤清單與修改前一致。完整 lexer 仍受函式本體語法限制。相容層的 Unicode 屬性由 Bun 提供，未驗證與上游所有 Unicode 碼位的版本一致性。
+
+### 標準庫自動匯入的型別與預設配置器（已驗證）
+
+先前只能從 edition prelude 查找巨集。沒有顯式 use 的 Result、Vec、Box 在型別別名和函式簽名中會被判定為未知型別或不支援的泛型。提供標準庫後，模組解析器改在本地宣告、顯式匯入與萬用匯入之後，查找對應 edition 的標準庫 prelude。測試涵蓋 2018、2024、no_std、停用自動匯入和型別參數遮蔽。
+
+以 rustc_type_ir/src/relate.rs 的別名為例，節錄時從原群組保留 TypeError 匯入。
+
+```rust
+pub type RelateResult<I, T> = Result<T, TypeError<I>>;
+```
+
+```ts
+import type { TypeError } from "type:rustc_type_ir::error::TypeError";
+import type { Result } from "sysroot-std/prelude/rust_2024";
+export type RelateResult<I, T> = Result<T, TypeError<I>>;
+```
+
+- Vec、Box 的泛型參數帶有屬性與預設值。解析器會確認末尾的預設型別能追到公開、無泛型的標準庫結構，再以同一份宣告表示省略與明寫的配置器。複雜預設運算式仍需明寫型別參數。
+- 用上游 library 在兩個目標驗證 RelateResult、rustc_public 的 Bytes / InitMaskMaterialized、rustc_serialize 的 MemEncoder 宣告片段。帶入 Bun 型別宣告後通過嚴格型別檢查。另驗證 Vec 和 Box 省略 Global 與明寫 Global 的雙向賦值。ARM64 全部 164 項測試及 QEMU x64 四項選測通過。
+- 目前支援檔案層級型別位置的大寫開頭名稱。Option 仍沿用既有的 null 表示法。這項查找不提供建構子、方法或標準庫執行期行為。
+- 完整 compiler 在 ARM64、x64 各有 39 份檔案越過先前的型別解析錯誤，停在後續語法。各自 8 份完整輸出與修改前一致。
+
+### compiler 獨立入口和跨片段型別匯入（已驗證）
+
+補上 Vec 的自動匯入後，cargo-clif.rs 首次進入需要查詢所屬 crate 的步驟。先前整樹翻譯只指定測試、JIT 和共用測試的父入口，未帶入稽核所用的獨立腳本設定，導致誤報「未由 mod 宣告」。
+
+- 新增 `--compiler-targets`，由翻譯器和稽核共用 src/compiler-targets.ts。單獨的 `--root`、`--edition` 和 `--extern` 仍可自行組合。以真實上游檢查 cargo-clif.rs 自己的 crate 根、include! 帶入的 rustflags_from_env 與 Cranelift 範例的 mini_core::Option。
+- `--fragments` 讓所有片段和子模組能查詢同一個 crate 根。GCC 的 unwinding_difftest/program/main.rs 可以找到 prelude.rs 的 print_log，反方向也可解析 main。後段檔案會為使用的型別補上前段引入的別名或萬用匯入成員。重複指定同一片段為兩個入口會報錯。尚未串接跨片段執行期狀態。
+- 帶上 library、套件快取、三份鎖定檔及稽核所需的建置資料後，ARM64、x64 和備援設定的稽核 JSON 與原先逐位元組一致，聯集 2,277 份。整樹翻譯另指定 intersection.rs，兩個架構均無「未由 mod 宣告」，各輸出 8 份。cargo-clif.rs 接著停在 Ok 模式。架構限定測試依原始註記排除，ARM64 排除 12 份 x86_64 專用檔，x64 排除 1 份 aarch64 專用檔。
+- Bun 嚴格型別檢查、ARM64 全部 165 項及 QEMU x64 的 6 項選測均通過。
+
+### 生命週期和型別混合的匯入
+
+依宣告分別檢查前置生命週期和型別參數的數量，涵蓋具名匯入與限定路徑。驗證 rustc_target 的 CrtObjects 別名可保留 BTreeMap、Vec 和 Cow<str> 的巢狀關係。此片段為 28.81%，未單獨寫入 output。生命週期關係與 Cow 的執行期實作仍未翻譯。

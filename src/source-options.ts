@@ -1,5 +1,6 @@
 import { resolve, sep } from "node:path";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
+import { compilerTargets } from "./compiler-targets";
 
 // Registry directories contain many versions. Only admit matching manifests
 // for versions present in the user-supplied lockfile. Never download a crate.
@@ -43,13 +44,14 @@ export function lockedDependencies(paths:readonly string[]) {
 }
 
 export function isSourceOption(arg:string) {
-  return arg==="--tests" || [
-    "--test-entry=","--feature=","--without-cfg=","--root=","--edition=","--extern=",
+  return arg==="--tests" || arg==="--compiler-targets" || [
+    "--test-entry=","--feature=","--without-cfg=","--root=","--edition=","--extern=","--fragments=",
     "--library=","--macro-source=","--crate-source=","--registry=","--lockfile=",
   ].some(key=>arg.startsWith(key));
 }
 
 export function sourceOptions(args:string[]) {
+  if (args.includes("--compiler-targets")) args=[...new Set([...compilerTargets,...args])];
   const macroFiles = new Map<string,{file:string[];features:string[]}>();
   for (const arg of args) {
     if (!arg.startsWith("--macro-source=")) continue;
@@ -81,6 +83,7 @@ export function sourceOptions(args:string[]) {
     tests:args.includes("--tests") || entries.length>0,testEntry:entries.at(0),
     features:options("--feature="),withoutCfg:options("--without-cfg="),
     roots:options("--root="),editions:options("--edition="),externs:options("--extern="),
+    fragments:options("--fragments="),
   };
   return {macroFiles,crateSources,locks,library:libraries.at(0),targets};
 }

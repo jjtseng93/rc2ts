@@ -112,6 +112,15 @@ bun run rc2ts --arch=x64 --tests \
 
 可重複使用 `--feature=crate:name`。獨立範例也能使用稽核工具的 `--root`、`--edition`、`--extern`，或用 `--without-cfg=crate:flag` 測試條件分支。這些選項決定模組歸屬和名稱解析。整樹翻譯仍逐一嘗試所有 Rust 檔案，未支援的語法會列入錯誤。
 
+`--compiler-targets` 讓翻譯與稽核共用 [compiler 入口設定](src/compiler-targets.ts)，涵蓋測試、JIT、獨立腳本、範例、舊版 edition、外部 crate 對應和多檔片段。切換架構只需將下例的 `x64` 改成 `arm64`。
+
+```sh
+bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
+  --test-entry=rustc_pattern_analysis/tests/intersection.rs
+```
+
+`--fragments=head.rs,tail.rs` 指定上游按順序拼接的來源，所有片段都從第一份檔案的 crate 根解析名稱。輸出仍維持一份來源對應一份 TS。翻譯器能為後段引用的外部型別補上前段的匯入，目前尚未串接跨片段的執行期狀態。
+
 ### 稽核匯入
 
 可解析行內模組、區塊內的 `use`、`extern crate`、部分 `cfg`、`cfg_attr`、`cfg_select!`、字串路徑的 `include!` 和部分 `macro_rules!` 產生的名稱。能定位宣告的項目仍須有對應的 TS 實作才能執行。程序巨集、外部套件、trait 方法查找和 Rust 命名空間仍有缺口。
@@ -207,6 +216,8 @@ bun run rc2ts --macro-source=synstructure:proc-macro="$cache/synstructure-0.14.0
 
 單檔和整樹翻譯都能加上 `--library=../rust/library`，直接從指定的 Rust 標準庫來源解析型別。例如 `std::fmt::Error` 經由 alloc 轉出，會和 `core::fmt::Error` 共用同一份宣告。這個選項只讀取來源，產生的宣告放在 `output/@deps/`。目前未提供標準庫的完整執行期實作。
 
+提供標準庫時，翻譯器會依 crate 的 edition 查找自動匯入的型別。例如 Rust 2024 的 `Vec`、`Box`、`Result` 和 `String` 可共用一條 `import type`，路徑為 `sysroot-std/prelude/rust_2024`。本地宣告與明確匯入優先。`#![no_std]` 改查 core，`#![no_implicit_prelude]` 和 `#![no_core]` 關閉這項查找。`Vec<T>` 和 `Box<T>` 會保留標準庫宣告的預設配置器型別。這些宣告只用於型別檢查。
+
 提供鎖定檔和套件來源後，翻譯器可沿著公開轉送找到結構和型別別名，依實際定義產生 `@deps/` 下的宣告及 tsconfig 映射。以 [rustc_type_ir 的資料結構模組](compiler/rustc_type_ir/src/data_structures/mod.rs) 中的四行為例，載入三份鎖定檔時，會得到以下片段。
 
 ```ts
@@ -299,7 +310,7 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/architectures.json"
 ```
 
-[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次只在 rustc_data_structures 移除 unix 條件，檢查備援實作。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在這份腳本，通用解析器不依檔名猜測匯入。
+[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次只在 rustc_data_structures 移除 unix 條件，檢查備援實作。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在 [compiler 入口設定](src/compiler-targets.ts)，通用解析器不依檔名猜測匯入。
 
 ### 核對已發布的生成宣告
 

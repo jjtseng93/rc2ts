@@ -1,6 +1,6 @@
 import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
-import { sourceOptions } from "../src/source-options";
+import { isSourceOption, sourceOptions } from "../src/source-options";
 import { similarity } from "../src/similarity";
 import { hostCfg, rustTokens, targetTriple } from "../src/rust";
 import type { AuditTargets } from "../src/audit-targets";
@@ -3452,7 +3452,7 @@ test("upstream unit, integration and JIT module paths resolve in translation pro
     ];
     const suite="rustc_pattern_analysis/tests/";
     const cases=["complexity","exhaustiveness","intersection"].map(name=>suite+name+".rs");
-    const options=sourceOptions(["--test-entry="+cases[2],"--feature=rustc_codegen_cranelift:jit"]);
+    const options=sourceOptions(["--compiler-targets","--test-entry="+cases[2],"--feature=rustc_codegen_cranelift:jit"]);
     const index=moduleIndex(root,out,hostCfg(),undefined,undefined,undefined,undefined,undefined,undefined,options.targets);
     for (const path of [...tests,...cases]) {
       const file=join(root,path);
@@ -3465,10 +3465,45 @@ test("upstream unit, integration and JIT module paths resolve in translation pro
     const jit=join(root,"rustc_codegen_cranelift/src/driver/jit.rs");
     expect(index.resolvePath(jit,["super"])?.file).toBe(join(root,"rustc_codegen_cranelift/src/driver/mod.rs"));
     expect(index.resolver(jit,index.target(jit),()=>undefined,true).cfg?.has("feature=jit")).toBe(true);
+    const clif=join(root,"rustc_codegen_cranelift");
+    const script=join(clif,"scripts/cargo-clif.rs");
+    expect(index.resolvePath(script,["crate"])?.file).toBe(script);
+    expect(index.resolvePath(script,["self","rustflags_from_env"])?.kind).toBe("fn");
+    expect(index.resolvePath(join(clif,"example/example.rs"),["mini_core","Option"])?.file)
+      .toBe(join(clif,"example/mini_core.rs"));
+    const program=join(root,"rustc_codegen_gcc/build_system/src/unwinding_difftest/program");
+    expect(index.resolvePath(join(program,"main.rs"),["self","print_log"])?.file).toBe(join(program,"prelude.rs"));
+    expect(index.resolvePath(join(program,"prelude.rs"),["self","main"])?.kind).toBe("fn");
   } finally {
     rmSync(out,{recursive:true,force:true});
   }
 },120000);
+
+test("joined source fragments share one crate scope during translation",async()=>{
+  expect(isSourceOption("--compiler-targets")).toBe(true);
+  expect(isSourceOption("--fragments=head.rs,tail.rs")).toBe(true);
+  await fixture({
+    "head.rs":"mod data; use data::Point as Position; use data::*;",
+    "tail.rs":"pub type CurrentPosition = Position; pub type PreviousPosition = Position; pub type Location = Point;",
+    "data.rs":"pub struct Point { pub coordinate: u32 }",
+    "other.rs":"pub struct Other;",
+  },async(src,out)=>{
+    const make=(...args:string[])=>moduleIndex(src,out,hostCfg(),undefined,undefined,undefined,undefined,
+      undefined,undefined,sourceOptions(["--fragments=head.rs,tail.rs",...args]).targets);
+    const m=make(),file=join(src,"tail.rs"),data=join(src,"data.rs");
+    expect(m.resolvePath(file,["crate"])?.file).toBe(join(src,"head.rs"));
+    expect(m.resolvePath(file,["self","Position"])?.file).toBe(data);
+    expect(m.resolvePath(data,["super","CurrentPosition"])?.kind).toBe("type");
+    const ts=translateItems(readFileSync(file,"utf8"),"compat",m.resolver(file,m.target(file),()=>undefined,true));
+    expect(ts).toContain("export type CurrentPosition = Position;");
+    expect(ts).toContain("export type PreviousPosition = Position;");
+    expect(ts).toContain("Point as Position");
+    expect(ts).toContain("import type { Point as Position, Point }");
+    expect(()=>make("--fragments=other.rs,tail.rs")).toThrow("入口重複");
+    expect(()=>make("--root=tail.rs")).toThrow("入口重複");
+    expect(()=>make("--fragments=other.rs,../outside.rs")).toThrow("需要 --fragments");
+  });
+});
 
 test("disabled test features and architecture restrictions cannot fall back to library bindings",async()=>{
   await fixture({
@@ -3485,5 +3520,132 @@ test("disabled test features and architecture restrictions cannot fall back to l
     await expect(translateFile(testFile,undefined,{source:src,dest:out},"arm64",options)).rejects.toThrow("缺少 feature extra");
     expect(()=>arm.resolvePath(tool,["crate"])).toThrow("僅支援 x86_64");
     expect(x64.resolvePath(join(src,"tools/detail.rs"),["super"])?.file).toBe(tool);
+  });
+});
+
+test("supplied lexer dependencies keep their compatibility bindings through Rust reexports",async()=>{
+  const source=`use std::str::Chars as Scalars;
+use renamed::{identifiers as chars, properties};
+use properties::UnicodeEmoji;
+pub struct Reader { pub chars: Scalars<'static> }
+pub fn first(c: char) -> bool { chars::is_xid_start(c) }
+pub fn rest(c: char) -> bool { chars::is_xid_continue(c) }
+pub fn find(s: &str) -> Option<usize> { search::memchr(0xE2, s.as_bytes()) }`;
+  const pkg=(name:string)=>'[package]\nname="'+name+'"\nversion="1.0.0"\nedition="2024"';
+  await fixture({
+    "library/Cargo.toml":library+'\n[dependencies]\nunicode-ident="1"\nunicode-properties="1"',
+    "library/src/lib.rs":"pub use unicode_ident as identifiers; pub use unicode_properties as properties;",
+    "client/Cargo.toml":client+'\nsearch={package="memchr",version="1"}',
+    "client/src/lib.rs":source,
+    "../sys/core/Cargo.toml":pkg("core"),
+    "../sys/core/src/lib.rs":"pub mod str { mod iter { pub struct Chars<'a> {} } pub use iter::Chars; }",
+    "../sys/std/Cargo.toml":pkg("std"),
+    "../sys/std/src/lib.rs":"pub use core::str;",
+    "../registry/id/Cargo.toml":pkg("unicode-ident"),
+    "../registry/id/src/lib.rs":"pub fn is_xid_start() {} pub fn is_xid_continue() {} pub fn extra() {} fn hidden() {}",
+    "../registry/props/Cargo.toml":pkg("unicode-properties"),
+    "../registry/props/src/lib.rs":"pub mod emoji { pub trait UnicodeEmoji {} } pub use emoji::UnicodeEmoji;",
+    "../registry/search/Cargo.toml":pkg("memchr"),
+    "../registry/search/src/lib.rs":"mod inner { pub fn memchr() {} } pub use inner::memchr;",
+  },async(src,out)=>{
+    const dirs=["id","props","search"].map(name=>join(src,"../registry",name));
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(src,join(out,arch),hostCfg(arch),undefined,join(src,"../sys"),dirs);
+      const file=join(src,"client/src/lib.rs"),target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined));
+      const ts=run(source);
+      for (const name of ["type Chars as Scalars","unicode_ident as chars","unicode_properties as properties","UnicodeEmoji","memchr as search"])
+        expect(ts).toContain(name);
+      expect(ts.match(/^import /gm)).toHaveLength(1);
+      await Bun.write(target,ts);
+      const api=await import(target);
+      expect(api.first("中")).toBe(true);
+      expect(api.first("🙂")).toBe(false);
+      expect(api.rest("1")).toBe(true);
+      expect(api.find("中🙂→")).toBe(7);
+      expect(api.find("中🙂")).toBeNull();
+      expect(run("use search;\n"+source).match(/memchr as search/g)).toHaveLength(1);
+      expect(()=>run(source.replace("is_xid_start","extra"))).toThrow("外部模組成員尚未實作");
+      expect(()=>run(source.replace("is_xid_start","hidden"))).toThrow("不可見");
+      expect(()=>run(source.replace("is_xid_start","missing"))).toThrow("無法解析路徑");
+    }
+  });
+});
+
+test("edition type preludes respect no_std, opt-outs, shadowing and verified default parameters",async()=>{
+  const pkg=(name:string,edition="2024")=>'[package]\nname="'+name+'"\nedition="'+edition+'"';
+  const types=`pub type Values<T> = Vec<T>;
+pub type Explicit<T> = Vec<T, std::alloc::Global>;
+pub type Outcome<T> = Result<T, String>;`;
+  await fixture({
+    "modern/Cargo.toml":pkg("modern"),
+    "modern/src/lib.rs":types,
+    "old/Cargo.toml":pkg("old","2018"),
+    "old/src/lib.rs":"pub type Old = Result<u8, u8>;",
+    "bare/Cargo.toml":pkg("bare"),
+    "bare/src/lib.rs":"#![no_std] mod inner;",
+    "bare/src/inner.rs":"pub type Bare = Result<u8, u8>;",
+    "off/Cargo.toml":pkg("off"),
+    "off/src/lib.rs":"#![no_implicit_prelude] mod inner;",
+    "off/src/inner.rs":"pub type Off = Result<u8, u8>;",
+    "local/Cargo.toml":pkg("local"),
+    "local/src/lib.rs":"pub struct String { pub n: u8 } pub type Local = String;",
+    "../sys/std/Cargo.toml":pkg("std"),
+    "../sys/core/Cargo.toml":pkg("core"),
+    "../sys/core/src/lib.rs":`pub enum Result<T,E> { Ok(T), Err(E) }
+pub mod prelude { pub mod rust_2024 { pub use crate::Result; } }`,
+    "../sys/std/src/lib.rs":`pub mod alloc { pub struct Global; }
+pub mod vec {
+    use crate::alloc::Global;
+    pub struct Vec<T, #[stable(feature="test")] A: Allocator = Global> {}
+}
+pub struct String;
+pub mod prelude {
+    pub mod rust_2018 { pub use core::Result; }
+    pub mod rust_2024 { pub use core::Result; pub use crate::{String, vec::Vec}; }
+}`,
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch);
+      const index=moduleIndex(src,dest,hostCfg(arch),undefined,join(src,"../sys"));
+      const render=(id:string,input?:string)=>{
+        const file=join(src,id+".rs");
+        return translateItems(input ?? readFileSync(file,"utf8"),"compat",index.resolver(file,index.target(file),()=>undefined,true));
+      };
+      const ts=render("modern/src/lib");
+      expect(ts).toContain('from "sysroot-std/prelude/rust_2024"');
+      expect(ts).toContain("export type Values<T> = Vec<T>");
+      expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+      await index.writePaths(new Map([[join(src,"modern/src/lib.rs"),ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(readFileSync(join(dest,paths["type:sysroot-std::vec::Vec"][0]),"utf8")).toContain('A = import("type:sysroot-std::alloc::Global").Global');
+      expect(paths["type:sysroot-std::alloc::Global"]).toBeDefined();
+      expect(render("old/src/lib")).toContain("sysroot-std/prelude/rust_2018");
+      expect(render("bare/src/inner")).toContain("sysroot-core/prelude/rust_2024");
+      expect(render("local/src/lib")).not.toContain("prelude");
+      expect(render("modern/src/lib","pub type Same<String> = String;")).not.toContain("prelude");
+      for (const id of ["old/src/lib","bare/src/inner","off/src/inner"])
+        expect(()=>render(id,"pub type Bad = String;")).toThrow("無法解析型別");
+      expect(()=>render("off/src/inner")).toThrow("無法解析型別");
+      for (const ty of ["Vec","Vec<u8,u8,u8>","Result<u8>","std::vec::Vec"])
+        expect(()=>render("modern/src/lib","pub type Bad = "+ty+";")).toThrow("套件型別參數");
+    }
+  });
+});
+
+test("imported types count leading lifetimes separately from nested type arguments",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"use std::borrow::Cow;",
+    "../sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "../sys/std/src/lib.rs":"pub mod borrow { pub enum Cow<'a, B: ?Sized + 'a> { Owned(B) } pub struct Pair<'a, 'b, T> { inner: T } }",
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs"),m=moduleIndex(src,out,hostCfg(),undefined,join(src,"../sys"));
+    const run=(ty:string)=>translateItems("use std::borrow::Cow; pub type Value = "+ty+";","compat",
+      m.resolver(file,m.target(file),()=>undefined,true));
+    expect(run("Cow<'static, str>")).toContain("export type Value = Cow<str>;");
+    expect(run("std::borrow::Pair<'_, '_, Cow<'static, str>>")).toContain("std__borrow.Pair<Cow<str>>");
+    for (const invalid of ["Cow<str>","Cow<'_, '_, str>","Cow<str, '_>","std::borrow::Pair<'_, Cow<'_, str>>"])
+      expect(()=>run(invalid)).toThrow("生命週期參數");
   });
 });

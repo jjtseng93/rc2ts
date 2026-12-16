@@ -81,8 +81,7 @@ if (import.meta.main) {
   }
   const arch=options("--arch=")[0];
   if (options("--arch=").length>1) throw new SyntaxError("每次稽核只能指定一個架構");
-  const profile:AuditTargets={...selection,arch,published:options("--published="),sharedOutputs:options("--shared-output="),
-    fragments:options("--fragments=")};
+  const profile:AuditTargets={...selection,arch,published:options("--published="),sharedOutputs:options("--shared-output=")};
   const {records,outside,included,targets,...report} = await auditTree(resolve(import.meta.dir,"../compiler"),macroFiles,library,crateSources,locks,outDirs,macroEnv,profile);
   if (Bun.argv.includes("--json")) console.log(JSON.stringify({...report,records,outside,included,targets},null,2));
   else console.log(report);

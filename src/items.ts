@@ -105,7 +105,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const payloadTypes=new Set<string>();
   const erasedPositions=new Set<number>();
   const fieldReads=new Map<string,Set<string>>();
-  const lifetimeUses=new Map<string,Set<boolean>>();
+  const lifetimeUses=new Map<string,Set<number>>();
   const typeUses=new Map<string,Set<number>>();
   const typeParams=new Set<string>();
   let aliasBody=false;
@@ -120,6 +120,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const resolved=resolveUse.qualified?.(parts,nested,asType,frames);
     if (resolved?.binding) {
       const binding=resolved.binding;
+      // A translated excerpt may include a use absent from the indexed
+      // file. Only suppress an implicit import for the very same path.
+      if (!binding.enumNamespace && directives.uses.some(u=>!u.glob && u.local===binding.local &&
+          u.path.join("::")===binding.path.join("::"))) return resolved;
       const prior=implicit.get(binding.local);
       if (prior && prior.path.join("::")!==binding.path.join("::")) throw new SyntaxError("隱含匯入名稱衝突 "+binding.local);
       if (!binding.enumNamespace && binding.path.length>1 && binding.local.includes("__") && tokens.includes(binding.local))
@@ -141,9 +145,42 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return parts;
   }
   const privateGlobs=uses.filter(u=>u.glob && !u.vis);
+  const implicitTypes=new Set<string>();
   function importedTypeName(name:string) {
+    if (implicitTypes.has(name)) return true;
     if (bindings.has(name)) return uses.some(u=>!u.glob && u.local===name);
-    return privateGlobs.length>0 && !!resolveUse.globType?.(name,nested,privateGlobs);
+    if (privateGlobs.length && resolveUse.globType?.(name,nested,privateGlobs)) return true;
+    if (typeParams.has(name) || !/^[A-Za-z_]\w*$/.test(name)) return false;
+    const binding=resolveUse.implicitType?.(name,nested);
+    if (!binding) return false;
+    if (implicit.has(name)) throw new SyntaxError("隱含匯入名稱衝突 "+name);
+    implicit.set(name,binding);
+    implicitTypes.add(name);
+    bindings.add(name);
+    return true;
+  }
+  function typeArguments(name:string,expected?:number) {
+    const args:string[]=[];
+    let lifetimes=0;
+    const opened=take("<");
+    if (opened) while (take("'")) {
+      ident();
+      lifetimes++;
+      if (!take(",")) {
+        if (peek()!==">") throw new SyntaxError("無法確認生命週期參數 "+name);
+        break;
+      }
+    }
+    if ((expected!==undefined && lifetimes!==expected) || peek()==="'" && opened)
+      throw new SyntaxError("無法確認套件生命週期參數 "+name);
+    if (opened) {
+      if (!lifetimes || peek()!==">") do {
+        if (peek()==="'") throw new SyntaxError("生命週期參數必須在型別之前 "+name);
+        args.push(type());
+      } while (take(",") && peek()!==">");
+      expect(">");
+    }
+    return {args,lifetimes};
   }
   function type(): string {
     if (take("impl")) {
@@ -184,18 +221,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         // Qualified type members do not read same-named local values.
         for (let i=start;i<pos;i++) erasedPositions.add(i);
         if ((namespace && bindings.has(namespace)) || typeParams.has(namespace ?? parts[0])) throw new SyntaxError("套件型別名稱衝突 "+(namespace ?? parts[0]));
-        const args:string[]=[];
-        if (ref.packageType.lifetimeOnly) {
-          if (peek()!=="<" || tokens[pos+1]!=="'" || tokens[pos+3]!==">")
-            throw new SyntaxError("無法確認套件生命週期參數 "+parts.join("::"));
-          pos+=2;
-          ident();
-          expect(">");
-        } else if (take("<")) {
-          do { args.push(type()); } while (take(",") && peek()!==">");
-          expect(">");
-        }
-        if (args.length!==arity) throw new SyntaxError("無法確認套件型別參數 "+parts.join("::"));
+        const {args}=typeArguments(parts.join("::"),ref.packageType.lifetimes);
+        if (args.length<ref.packageType.minimum || args.length>arity) throw new SyntaxError("無法確認套件型別參數 "+parts.join("::"));
         if (namespace) {
           if (packageNamespaces.has(namespace) && packageNamespaces.get(namespace)!==spec)
             throw new SyntaxError("套件型別命名空間衝突 "+namespace);
@@ -215,14 +242,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (typeParams.has(name)) return name;
     globReferences.add(name);
     const importedType=importedTypeName(name);
+    if (name==="str" && !bindings.has(name) && !importedType) {
+      imports.add("str");
+      return name;
+    }
     if (aliasBody && !importedType && !bindings.has(name) && !["u32","u8","u16","u64","usize","bool","char","Option"].includes(name)) {
       throw new SyntaxError("無法解析型別 "+name);
     }
     if (name === "bool") prelude.add("type bool = boolean;");
     if (name === "char") prelude.add("type char = string;");
-    const lifetimeArg=(importedType || bindings.has(name)) && peek()==="<" && tokens[pos+1]==="'" && tokens[pos+3]===">";
-    if (lifetimeArg) pos+=4;
-    else if (name === "Chars") lifetime();
+    if (name==="Chars" && !importedType && !bindings.has(name)) lifetime();
     if (!bindings.has(name) && ["u32", "u8", "u16", "u64", "usize", "Chars"].includes(name)) imports.add("type " + name);
     if (name === "Option" && !bindings.has(name)) {
       prelude.add("type Option<T> = T | null;");
@@ -231,14 +260,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(">");
       return `Option<${inner}>`;
     }
-    const args:string[]=[];
-    if (take("<")) {
-      if (!importedType && !aliasBody) throw new SyntaxError("未支援的泛型 "+name);
-      do { args.push(type()); } while (take(",") && peek()!==">");
-      expect(">");
-    }
+    if (peek()==="<" && !importedType && !aliasBody && !(bindings.has(name) && tokens[pos+1]==="'"))
+      throw new SyntaxError("未支援的泛型 "+name);
+    const {args,lifetimes:lifetimeArg}=typeArguments(name);
     if (importedType) {
-      const lifetimes=lifetimeUses.get(name) ?? new Set<boolean>();
+      const lifetimes=lifetimeUses.get(name) ?? new Set<number>();
       lifetimes.add(lifetimeArg);
       lifetimeUses.set(name,lifetimes);
       const arities=typeUses.get(name) ?? new Set<number>();

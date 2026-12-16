@@ -18,7 +18,7 @@ export type Directives = {
   valueUses?:Set<string>;
   globReferences?:Set<string>;
   packageNamespaces?:Map<string,string>;
-  lifetimeUses?:Map<string,Set<boolean>>;
+  lifetimeUses?:Map<string,Set<number>>;
   typeUses?:Map<string,Set<number>>;
   afterDefinition?:Map<string,string[]>;
 };
@@ -26,9 +26,10 @@ export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
   qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][])=>
-    {name:string; layout?:EnumLayout; binding?:Use; packageType?:{spec:string;namespace?:string;arity:number;lifetimeOnly?:boolean}}|undefined;
+    {name:string; layout?:EnumLayout; binding?:Use; packageType?:{spec:string;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
+  implicitType?: (name:string,nested:string[])=>Use|undefined;
   enumLayout?: (name:string,nested:string[])=>EnumLayout|undefined;
   unitVariants?: (name:string,nested:string[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;
