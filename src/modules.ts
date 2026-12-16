@@ -1,3 +1,4 @@
+import { BoundReader } from "./trait-bounds";
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
@@ -111,6 +112,7 @@ type SymbolDef = {
   associatedBody?:string[];
   plainBounds?:string[];
   traitAlias?:{region:string;members:string[]};
+  resultTrait?:{region:string;parent?:string;body:string[]};
   traitHeader?:{parent?:string;region?:string;body:string[]};
   variants?: string[];
   recordVariants?: Set<string>;
@@ -326,6 +328,14 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           if (members.length && tokens[j]===";") def.traitAlias={region,members};
         }
         const parent=tokens[open]===":" ? tokens[open+1] : undefined;
+        if (parent && lifetimeOnly) {
+          const region=tokens[end+4],stop=itemEnd(tokens,end);
+          let start=open+2;
+          while (start<stop && tokens[start]!=="{") start++;
+          const direct=tokens.slice(open+2,start).join(" ")==="< ' "+region+" >";
+          if (start<stop && (direct || tokens[start+1]==="type"))
+            def.resultTrait={region,parent:direct ? parent : undefined,body:tokens.slice(start+1,groupEnd(tokens,start)-1)};
+        }
         const brace=parent ? open+2 : open;
         if (tokens[brace]==="{") {
           const body=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
@@ -2359,7 +2369,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           item={...item,via:def.owner,name:def.name+(item.variant ? "."+item.variant : "")};
         }
         if (u.local!=="_") enumProvider(item,{runtime,publicPath:u.group===undefined ? publicPath : undefined});
-        if (!u.glob && u.local!=="_") item=availableProvider(item);
+        // An associated-type projection reads the Rust definition directly.
+        // Loading its reexporting parent here would create a false cycle.
+        if (!u.glob && u.local!=="_" && !directives.associated?.has(u.local)) item=availableProvider(item);
         if (!u.glob && u.local!=="_" && !item.route && !item.def.module && !item.def.external) {
           if (item.def.integer && item.via===item.def.owner && packageRoots.has(item.via.crate.sourceRoot)) {
             const requested=constants.get(item.via) ?? new Map<string,IntegerLiteral>();
@@ -3454,6 +3466,110 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         (helper===undefined || def.deriveHelpers?.includes(helper)===true);
       return scope.uses.some(u=>!u.glob && u.local===name && accepts(imported(scope,u)?.def)) ||
         accepts(lookup(scope,name,new Set())?.def);
+    };
+    if (aliases && managed) resolveItems.compositeAlias=(name,region,body,uses)=>{
+      const scope=scopeAt([]),consumed=new Set<string>(),specs=new Map<string,string>();
+      const exports:string[]=[],parts:string[]=[],bounds:string[]=[];
+      let base:SymbolDef|undefined;
+      function binding(id:string) {
+        const matches=uses.filter(u=>u.local===id && !u.glob);
+        const u=matches[0],item=u && imported(scope,u);
+        if (matches.length!==1 || !item || !visible(item,scope) || item.variant || item.def.vis!=="pub")
+          throw new SyntaxError("無法解析 trait 約束匯入 "+id);
+        return {u,item};
+      }
+      function record(id:string,spec:string) {
+        consumed.add(id);
+        specs.set(id,spec);
+      }
+      const reader=new BoundReader(body,region,path=>{
+        const id=path[0],{u,item}=binding(id);
+        const ref=compilerType(item,true);
+        if (!ref || path.length!==1 || u.vis) throw new SyntaxError("無法解析關聯型別 "+id);
+        record(id,ref.spec);
+        return {...ref,name:id,identity:rustPath(item.def.owner,item.def.name)};
+      });
+      function sourceReader(def:SymbolDef) {
+        const header=def.resultTrait!;
+        return new BoundReader(header.body,header.region,path=>{
+          const item=follow(def.owner,path);
+          const ref=item && visible(item,def.owner) && compilerType(reference(item.def),false);
+          if (!item || !ref) throw new SyntaxError("無法解析 trait 方法型別 "+path.join("::"));
+          return {...ref,name:"import("+JSON.stringify(ref.spec)+")."+item.def.name,
+            identity:rustPath(item.def.owner,item.def.name)};
+        });
+      }
+      do {
+        const id=reader.id(),{u,item}=binding(id),{def,via}=item;
+        const args:string[]=[];
+        if (def.kind!=="trait" || def.owner.crate.sourceRoot!==root || def.owner.inline.length ||
+            def.generated || def.expansion || def.lifetimes && def.lifetimes!==1)
+          throw new SyntaxError("未支援的 trait 約束 "+id);
+        if (def.lifetimes) {
+          reader.expect("<","'",region);
+          args.push("$"+region);
+        }
+        if (!u.vis && def.resultTrait?.parent && reader.take(",")) {
+          const field=reader.id();
+          reader.expect("=");
+          const result=reader.type();
+          reader.expect(">");
+          const parent=follow(def.owner,[def.resultTrait.parent]);
+          if (!parent?.def.resultTrait || !visible(parent,def.owner) || load(def.owner.file)!==undefined)
+            throw new SyntaxError("無法確認關聯型別父 trait "+id);
+          const constraint=sourceReader(parent.def).result(field,result.key);
+          const methods=sourceReader(def).methods(field);
+          const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".trait.d.ts");
+          const source=typePaths.request(resolve(file),rustPath(def.owner,def.name),output,()=>
+            "export type "+def.name+"<$"+def.resultTrait!.region+", R extends { "+field+": "+constraint+" }> = {\n"+methods+"\n};\n");
+          const spec="types/"+rustPath(via).replaceAll("::","/");
+          externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
+          record(id,spec);
+          parts.push(id+"<$"+region+", { "+field+": "+result.ts+" }>");
+          continue;
+        }
+        if (def.lifetimes) reader.expect(">");
+        const ts=load(def.owner.file);
+        if (u.vis!=="pub" || def.owner.parent!==scope || !ts || !hasExport(ts,def))
+          throw new SyntaxError("無法確認已輸出的 trait "+id);
+        const path=JSON.stringify(modulePath(dest,target(def.owner.file)));
+        const head=ts.split("\n").find(line=>new RegExp("^export (abstract class|interface|type) "+def.name+"<").test(line));
+        if (!head) throw new SyntaxError("缺少 trait 型別 "+id);
+        const extra=head.match(/Self extends Types & (\w+Bounds)<\$\w+, Self>>/);
+        if (extra) {
+          exports.push("import type { "+extra[1]+" } from "+path+";");
+          bounds.push(extra[1]+"<$"+region+", T>");
+        }
+        if (extra || head.includes("Self extends Types>")) {
+          const parent=def.traitHeader?.parent;
+          if (parent) {
+            const dep=follow(def.owner,[parent])?.def;
+            if (!dep?.associatedBody || (base && dep!==base)) throw new SyntaxError("關聯型別來源不一致 "+id);
+            base=dep;
+          } else if (!def.traitAlias) throw new SyntaxError("無法確認關聯型別來源 "+id);
+          args.push("T");
+        } else if (!def.lifetimes || !head.includes(" = unknown>")) throw new SyntaxError("未支援的 trait 參數 "+id);
+        exports.push("export type { "+def.name+(id===def.name ? "" : " as "+id)+" } from "+path+";");
+        parts.push("s."+id+"<"+args.join(", ")+">");
+      } while (reader.take("+"));
+      if (reader.i!==body.length || !base || !bounds.length || uses.some(u=>u.local==="s"))
+        throw new SyntaxError("無法確認複合 trait 約束 "+name);
+      const backend=modulePath(dest,join(dirname(target(base.owner.file)),base.name+".ts"));
+      exports.unshift("import type { Types } from "+JSON.stringify(backend)+";");
+      exports.push("export type Backend<$"+region+", T extends Types> = Types & "+bounds.join(" & ")+";");
+      const local="@"+basename(dest,".ts");
+      typePaths.request(resolve(file),rustPath(scope,"@bounds"),join(dirname(dest),local+".d.ts"),()=>exports.join("\n")+"\n");
+      const groups=new Map<string,string[]>();
+      for (const u of uses) {
+        const spec=specs.get(u.local);
+        if (!spec) continue;
+        const id=binding(u.local).item.name;
+        if (!groups.has(spec)) groups.set(spec,[]);
+        groups.get(spec)!.push(id+(u.local===id ? "" : " as "+u.local));
+      }
+      return {namespace:'import type * as s from "./'+local+'";',consumed,
+        imports:[...groups].map(([spec,names])=>"import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";"),
+        code:"export type "+name+"<$"+region+", T extends s.Backend<$"+region+", T>> = "+parts.join("\n    & ")+";"};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding)=>{
       const scope=scopeAt([]);

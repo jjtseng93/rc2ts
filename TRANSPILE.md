@@ -1532,3 +1532,13 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 在 `traits/mod.rs` 中，Copy 沿著 crate edition 的標準 prelude 解析，fmt::Debug 沿著 `use std::fmt` 解析。兩個公開路徑都指向 core 中各自的定義。產生的 `export type CodegenObject = Copy & fmt.Debug;` 以兩個獨立的 unique symbol 標記約束。Bun 嚴格檢查接受兩個標記的交集，僅有任一標記時回報 TS2344。這些標記只用於型別檢查，尚未推導任意 Rust 型別是否實作了這些 trait，也未提供 Debug 的格式化方法。
 
 測試採用上游 consts、debuginfo、misc、statics、type_ 五個私有模組的 mod 宣告、公開轉送、標準庫匯入與完整 CodegenObject 別名。直接轉送可避免為沒有用到本地名稱的 pub use 重複列出 import 和 export。片段相似度 60.38%。ARM64 和 QEMU x64 執行結果一致，ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0。擴至十個已翻譯的子模組後，片段相似度 53.50%，未寫入 output。整份 mod.rs 另需處理 CodegenMethods 的 LayoutOfResult 和 FnAbiOfResult 約束，以及尚未翻譯的 backend、builder 和 write。
+
+### CodegenMethods 的父 trait 關聯型別與循環匯入
+
+已支援從匯入的 trait 組合別名，並沿直接父 trait 查找第一個關聯型別。解析器會比對限定條件、預設值與別名指定的 Rust 定義，包含巢狀型別、借用及生命週期。缺少借用、換錯生命週期、錯用同樣接受一個生命週期的型別或指定不存在的欄位都會停止。此路徑目前只處理具體預設值與單一生命週期，尚未支援任意關聯型別約束。
+
+從 rustc_middle 的 LayoutOf 和 FnAbiOf 產生兩個及三個方法簽名。用端保留 LayoutOfResult 和 FnAbiOfResult 名稱，透過自動產生的 @mod.d.ts 取得已翻譯子模組的 trait 與後端約束。這五個方法只供型別檢查，尚未翻譯方法本體與錯誤處理。實測 Bun 嚴格檢查可從 CodegenMethods 取得 TyAndLayout 與含 Ty 的 FnAbi 回傳型別。
+
+全樹重建曾因子模組查找 BackendTypes 時載入尚未完成的父模組，誤判七個檔案有循環依賴。現在已確認只需關聯型別宣告的匯入會直接讀取 Rust 定義。雙架構重建都恢復為 25 / 2277 個完整檔案，與前一版輸出逐檔相同。匯入稽核亦相同，兩個架構各有 73,010 筆 resolved 與 10,522 筆 expanded。
+
+使用上游 traits/mod.rs 的 asm、consts、debuginfo、declare、statics、type_ 六個模組，包含其公開轉送、全部私有匯入及完整 CodegenObject 和 CodegenMethods 別名，片段相似度為 60.26%。測試後端透過這個入口執行既有方法，ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0，與 Bun 及 QEMU x64 執行結果一致。擴為十個已翻譯子模組的片段相似度為 57.72%，未採用。整檔仍缺 backend、builder 和 write 的實作，沒有把片段寫入 output。

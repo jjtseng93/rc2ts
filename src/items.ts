@@ -2084,6 +2084,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return "export type "+alias+"<$"+info.region+", "+param+" extends Types> = "+parents.join(" & ")+";";
   }
   function traitAlias(name:string,region:string) {
+    if (resolveUse.compositeAlias && uses.some(u=>u.local===tokens[pos])) {
+      const end=tokens.indexOf(";",pos);
+      if (end<0 || bindings.has(name) || boundAliases.has(name) || privateGlobs.length || nested.length)
+        throw new SyntaxError("無法確認匯入的 trait 約束 "+name);
+      const alias=resolveUse.compositeAlias(name,region,tokens.slice(pos,end),uses);
+      while (pos<end) erasedPositions.add(pos++);
+      expect(";");
+      boundAliases.add(name);
+      for (const id of alias.consumed) boundImports.add(id);
+      const lines=[alias.namespace,...prelude,...alias.imports];
+      prelude.clear();
+      for (const line of lines) prelude.add(line);
+      return alias.code;
+    }
     const members:string[]=[];
     let shared:string|undefined,alias:string|undefined;
     do {

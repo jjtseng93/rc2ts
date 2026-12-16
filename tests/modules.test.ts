@@ -5593,24 +5593,27 @@ test("standard trait aliases resolve a prelude trait and a renamed module across
   });
 });
 
+const codegenSources={
+  ...miscSources,
+  "../sys/core/src/lib.rs":miscSources["../sys/core/src/lib.rs"]+`
+    pub mod ops { mod range { pub struct Range<T> { pub start:T, pub end:T } } pub use range::Range; }
+    pub mod marker { pub trait Copy {} pub macro Copy($item:item) {} }
+    pub mod fmt { pub trait Debug {} }
+  `,
+  "../sys/std/src/lib.rs":`
+    pub struct String {}
+    pub use core::{cell, ops, fmt};
+    pub mod prelude { pub mod rust_2024 { pub use crate::String; pub use core::marker::Copy; } }
+  `,
+};
+
 test("SSA CodegenObject preserves standard bounds with five private modules and public reexports",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits"),file=join(dir,"mod.rs");
   const src=readFileSync(file,"utf8");
   const rs=src.slice(0,src.indexOf("pub trait CodegenMethods"))
     .replace(/^(?:pub use self::|mod )(?:builder|backend|write|abi|asm|coverageinfo|declare|intrinsic)\b[^;]*;\n/gm,"")
     .replace(/^use rustc_.*\n/gm,"");
-  await fixture({
-    ...miscSources,
-    "../sys/core/src/lib.rs":miscSources["../sys/core/src/lib.rs"]+`
-      pub mod ops { mod range { pub struct Range<T> { pub start:T, pub end:T } } pub use range::Range; }
-      pub mod marker { pub trait Copy {} pub macro Copy($item:item) {} }
-      pub mod fmt { pub trait Debug {} }
-    `,
-    "../sys/std/src/lib.rs":`
-      pub use core::{cell, ops, fmt};
-      pub mod prelude { pub mod rust_2024 { pub use core::marker::Copy; } }
-    `,
-  },async(_,out)=>{
+  await fixture(codegenSources,async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
       const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
@@ -5634,6 +5637,44 @@ test("SSA CodegenObject preserves standard bounds with five private modules and 
       const api=await import(m.target(file));
       expect(api.CodegenObject).toBeUndefined();
       expect(api.DerivedTypeCodegenMethods).toBe((await import(m.target(join(dir,"type_.rs")))).DerivedTypeCodegenMethods);
+    }
+  });
+},30000);
+
+test("SSA CodegenMethods checks inherited results against imports and projects query methods",async()=>{
+  const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits"),file=join(dir,"mod.rs");
+  const rs=readFileSync(file,"utf8")
+    .replace(/^(?:pub use self::|mod )(?:builder|backend|write|abi|coverageinfo|intrinsic|misc)\b[^;]*;\n/gm,"");
+  await fixture(codegenSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const outputs=new Map<string,string>();
+      const render=(f:string,src:string)=>translate(src,m.target(f),m.resolver(f,m.target(f),p=>{
+        if (p===file && f!==file) throw new Error("type-only import loaded unfinished parent "+f);
+        return outputs.get(p);
+      },true));
+      for (const name of ["asm","consts","debuginfo","declare","misc","statics","type_","mod"]) {
+        const f=join(dir,name+".rs"),source=f===file ? rs : readFileSync(f,"utf8");
+        const ts=render(f,source);
+        expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+        outputs.set(f,ts);
+        await Bun.write(m.target(f),ts);
+      }
+      const ts=outputs.get(file)!;
+      expect(ts).toContain("LayoutOf<$tcx, { LayoutOfResult: TyAndLayout<$tcx> }>");
+      expect(ts).toContain("FnAbiOf<$tcx, { FnAbiOfResult: FnAbi<$tcx, Ty<$tcx>> }>");
+      await m.writePaths(outputs);
+      const read=(name:string)=>readFileSync(join(dest,"rustc_middle/src/ty/layout."+name+".trait.d.ts"),"utf8");
+      expect(read("LayoutOf")).toContain("spanned_layout_of(ty:");
+      expect(read("FnAbiOf").match(/R\["FnAbiOfResult"\]/g)).toHaveLength(3);
+      const api=await import(m.target(file));
+      expect(api.CodegenMethods).toBeUndefined();
+      expect(api.GlobalAsmOperandRef).toBe((await import(m.target(join(dir,"asm.rs")))).GlobalAsmOperandRef);
+      expect(()=>render(file,rs.replace("&'tcx FnAbi","FnAbi"))).toThrow("不符合父 trait");
+      expect(()=>render(file,rs.replace("&'tcx FnAbi","&'other FnAbi"))).toThrow("需要 tcx");
+      expect(()=>render(file,rs.replace("Ty<'tcx>","TyAndLayout<'tcx>"))).toThrow("不符合父 trait");
+      expect(()=>render(file,rs.replace("LayoutOfResult","Unknown"))).toThrow("需要 Unknown");
     }
   });
 },30000);
