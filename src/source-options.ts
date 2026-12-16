@@ -1,0 +1,88 @@
+import { resolve, sep } from "node:path";
+import { existsSync, realpathSync, readFileSync } from "node:fs";
+
+// Registry directories contain many versions. Only admit matching manifests
+// for versions present in the user-supplied lockfile. Never download a crate.
+export function lockedSources(registry:string,lockfile:string):string[] {
+  const root=realpathSync(registry);
+  const lock=Bun.TOML.parse(readFileSync(lockfile,"utf8")) as {package:{name:string;version:string;source?:string}[]};
+  const sources=new Set<string>();
+  for (const {name,version,source} of lock.package) {
+    if (!source?.startsWith("registry+") || !/^[\w-]+$/.test(name) || !/^[\w.+-]+$/.test(version)) continue;
+    const dir=resolve(root,name+"-"+version);
+    const path=resolve(dir,"Cargo.toml");
+    if (!existsSync(path) || !realpathSync(dir).startsWith(root+sep) || !realpathSync(path).startsWith(realpathSync(dir)+sep)) continue;
+    const {package:spec}=Bun.TOML.parse(readFileSync(path,"utf8")) as {package?:{name:string;version:string}};
+    if (spec?.name===name && spec.version===version) sources.add(dir);
+  }
+  return [...sources];
+}
+
+// Resolve an unqualified lockfile edge against that same lockfile before
+// combining independent workspaces. Avoid accidentally upgrading a dependency
+// to another backend's compatible but different version.
+export function lockedDependencies(paths:readonly string[]) {
+  const pins=new Map<string,Set<string>>();
+  for (const path of paths) {
+    const lock=Bun.TOML.parse(readFileSync(path,"utf8")) as {package:{name:string;version:string;dependencies?:string[]}[]};
+    const versions=new Map<string,string[]>();
+    for (const pkg of lock.package) {
+      const list=versions.get(pkg.name) ?? [];
+      list.push(pkg.version);
+      versions.set(pkg.name,list);
+    }
+    for (const pkg of lock.package) for (const dep of pkg.dependencies ?? []) {
+      const [name,version]=dep.split(" ");
+      const key=pkg.name+"@"+pkg.version+"/"+name;
+      const choices=pins.get(key) ?? new Set<string>();
+      for (const v of version ? [version] : versions.get(name) ?? []) choices.add(v);
+      pins.set(key,choices);
+    }
+  }
+  return pins;
+}
+
+export function isSourceOption(arg:string) {
+  return arg==="--tests" || [
+    "--test-entry=","--feature=","--without-cfg=","--root=","--edition=","--extern=",
+    "--library=","--macro-source=","--crate-source=","--registry=","--lockfile=",
+  ].some(key=>arg.startsWith(key));
+}
+
+export function sourceOptions(args:string[]) {
+  const macroFiles = new Map<string,{file:string[];features:string[]}>();
+  for (const arg of args) {
+    if (!arg.startsWith("--macro-source=")) continue;
+    const match = /^--macro-source=(\w+(?:::\w+)*)(?::([^=]+))?=(.+)$/.exec(arg);
+    if (!match) throw new SyntaxError("需要 --macro-source=crate[::module][:feature,...]=file.rs");
+    const entry = macroFiles.get(match[1]) ?? {file:[],features:[]};
+    entry.file.push(match[3]);
+    if (match[2]) entry.features.push(...match[2].split(","));
+    macroFiles.set(match[1],entry);
+  }
+  const options=(key:string)=>args.filter(s=>s.startsWith(key)).map(s=>s.slice(key.length));
+  const crateSources=options("--crate-source=");
+  const registries=options("--registry=");
+  const locks=options("--lockfile=");
+  if (!!registries.length !== !!locks.length) throw new SyntaxError("需要同時指定 --registry 和 --lockfile");
+  const found=new Map<string,string>();
+  for (const registry of registries) for (const lock of locks) {
+    for (const dir of lockedSources(registry,lock)) {
+      const id=dir.split(sep).at(-1)!;
+      if (!found.has(id)) found.set(id,dir);
+    }
+  }
+  crateSources.push(...found.values());
+  const libraries=options("--library=");
+  if (libraries.length>1 || libraries[0]==="") throw new SyntaxError("需要單一 --library=path");
+  const entries=options("--test-entry=");
+  if (entries.length>1 || entries[0]==="") throw new SyntaxError("需要單一 --test-entry=path");
+  const targets={
+    tests:args.includes("--tests") || entries.length>0,testEntry:entries.at(0),
+    features:options("--feature="),withoutCfg:options("--without-cfg="),
+    roots:options("--root="),editions:options("--edition="),externs:options("--extern="),
+  };
+  return {macroFiles,crateSources,locks,library:libraries.at(0),targets};
+}
+
+export type SourceOptions=ReturnType<typeof sourceOptions>;

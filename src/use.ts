@@ -1,0 +1,144 @@
+import { groupEnd } from "./rust";
+
+// Keep the Rust path until name resolution. A glob imports names into scope,
+// whereas a grouped self imports the module under its own name.
+export type Visibility = "" | "pub" | "crate" | "super" | "self" | `in ${string}`;
+export type Use = { path: string[]; local: string; vis: Visibility; glob: boolean; extern?: boolean; group?:number; selfImport?:boolean; enumNamespace?:boolean };
+export type ModuleDecl = { name: string; vis: Visibility; path?: string; body?: string[] };
+export type EnumLayout = "mixed" | "payload" | "tuple";
+export type Directives = {
+  uses: Use[];
+  modules: ModuleDecl[];
+  outer?: Use[][];
+  compat?:Set<string>;
+  payloadTypes?:Set<string>;
+  derives?:Set<string>;
+  fieldReads?:Map<string,Set<string>>;
+  onlyUses?:boolean;
+  valueUses?:Set<string>;
+  globReferences?:Set<string>;
+  packageNamespaces?:Map<string,string>;
+  lifetimeUses?:Map<string,Set<boolean>>;
+  typeUses?:Map<string,Set<number>>;
+  afterDefinition?:Map<string,string[]>;
+};
+export type ResolveUse = {
+  (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
+  compatPath?:string;
+  qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][])=>
+    {name:string; layout?:EnumLayout; binding?:Use; packageType?:{spec:string;namespace?:string;arity:number;lifetimeOnly?:boolean}}|undefined;
+  isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
+  globType?: (name:string,nested:string[],globs:Use[])=>boolean;
+  enumLayout?: (name:string,nested:string[])=>EnumLayout|undefined;
+  unitVariants?: (name:string,nested:string[])=>readonly string[]|undefined;
+  unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;
+  include?: (tokens:string[])=>string[];
+  cfg?: ReadonlySet<string>;
+};
+
+export function readDirective(tokens: string[], start: number, output: Directives): number {
+  let i = start;
+  function skipComments() {
+    while (tokens[i]?.startsWith("//")) i++;
+  }
+  function take(s: string) {
+    skipComments();
+    if (tokens[i] !== s) return false;
+    i++;
+    return true;
+  }
+  function expect(s: string) {
+    if (!take(s)) throw new SyntaxError("匯入預期 " + s);
+  }
+  function ident() {
+    skipComments();
+    // Only the macro expander can produce this single synthetic token.
+    if (tokens[i]?.startsWith("$crate:")) return tokens[i++];
+    if (!/^(?:r#)?[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(tokens[i] ?? "")) throw new SyntaxError("預期模組或項目名稱");
+    return tokens[i++].replace(/^r#/, "");
+  }
+  let file: string | undefined;
+  if (tokens[i] === "#" && tokens[i + 2] === "path") {
+    expect("#"); expect("["); expect("path"); expect("=");
+    if (!tokens[i]?.startsWith('"')) throw new SyntaxError("path 需要字串常值");
+    file = tokens[i++].slice(1, -1);
+    expect("]");
+  }
+  const vis = visibility(tokens, i);
+  i = vis.end;
+  if (take("mod")) {
+    const name = ident();
+    let body: string[] | undefined;
+    if (tokens[i] === "{") {
+      const end = groupEnd(tokens,i);
+      body = tokens.slice(i+1,end-1);
+      i = end;
+    } else expect(";");
+    output.modules.push({name, vis: vis.scope, path: file, body});
+    return i;
+  }
+  if (take("extern") && take("crate")) {
+    const name = ident();
+    const local = take("as") ? ident() : name;
+    if (local === "self") throw new SyntaxError("extern crate self 需要別名");
+    expect(";");
+    output.uses.push({path:name === "self" ? ["crate"] : ["",name], local, vis:vis.scope, glob:false, extern:true});
+    return i;
+  }
+  i = vis.end;
+  if (!take("use")) return start;
+  if (file !== undefined) throw new SyntaxError("path 只適用於 mod");
+  function tree(prefix: string[], grouped: boolean) {
+    const path = [...prefix];
+    if (take("::")) {
+      if (prefix.length) throw new SyntaxError("絕對路徑不得接在模組名稱之後");
+      path.push("");
+    }
+    while (true) {
+      if (take("{")) {
+        let seenSelf = false;
+        while (!take("}")) {
+          if (tokens[i] === "self" && tokens[i+1] !== "::") {
+            if (seenSelf) throw new SyntaxError("重複的 self 匯入");
+            seenSelf = true;
+          }
+          tree(path, true);
+          if (!take(",")) { expect("}"); break; }
+        }
+        return;
+      }
+      if (take("*")) {
+        output.uses.push({path, local: "", vis: vis.scope, glob: true});
+        return;
+      }
+      const name = ident();
+      if (take("::")) {
+        path.push(name);
+        continue;
+      }
+      if (name === "self") {
+        if (!grouped || !path.at(-1)) throw new SyntaxError("self 匯入需要有前綴的群組");
+      } else path.push(name);
+      const local = take("as") ? ident() : path.at(-1)!;
+      if (["crate","self","super"].includes(local)) throw new SyntaxError("路徑關鍵字需要別名");
+      output.uses.push({path, local, vis: vis.scope, glob: false, group:grouped ? start : undefined, selfImport:name==="self"});
+      return;
+    }
+  }
+  tree([], false);
+  expect(";");
+  return i;
+}
+
+export function visibility(tokens: string[], i: number): {scope: Visibility; end: number} {
+  if (tokens[i] !== "pub") return {scope: "", end: i};
+  if (tokens[i+1] !== "(") return {scope: "pub", end: i+1};
+  const end = tokens.indexOf(")", i+2);
+  if (end < 0) throw new SyntaxError("未結束的可見性");
+  const scope = tokens.slice(i+2,end);
+  if (scope.length === 1 && ["crate","super","self"].includes(scope[0])) {
+    return {scope: scope[0] as Visibility, end: end+1};
+  }
+  if (scope[0] === "in") return {scope: `in ${scope.slice(1).join("")}`, end: end+1};
+  throw new SyntaxError("不支援的可見性");
+}

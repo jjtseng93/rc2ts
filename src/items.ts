@@ -1,32 +1,89 @@
+import { integerText } from "./package-constants";
+import { unitEnum } from "./unit-enum";
+import { configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
+import { bootstrapUse } from "./modules";
+import { readDirective, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
+
 // Resolve forward references such as TokenKind::Literal.kind before rendering.
 function enumLayouts(tokens: string[]) {
-  const layouts = new Map<string, "mixed" | "payload">();
+  const layouts = new Map<string, EnumLayout>();
+  const variants=new Map<string,string[]>();
+  const bindings=new Set<string>();
+  const directives:Directives={uses:[],modules:[]};
   const code = tokens.filter(token => !token.startsWith("//"));
+  let blockGlob=false;
   for (let i = 0; i < code.length; i++) {
-    if (code[i] !== "enum" || code[i + 2] !== "{") continue;
-    const name = code[i + 1];
+    const word=code[i];
+    if (["(","[","{"].includes(word)) {
+      const end=groupEnd(code,i);
+      // A block-local glob may shadow any variant. Leave its resolution
+      // to the normal import pass, which sees each lexical scope.
+      if (word==="{") {
+        for (let j=i+1;j<end;j++) {
+          if (code[j]==="use" && code[j+1]!=="<" && [";","{","}"].includes(code[j-1])) {
+            const local:Directives={uses:[],modules:[]};
+            j=readDirective(code,j,local)-1;
+            if (local.uses.some(u=>u.glob)) blockGlob=true;
+          }
+        }
+      }
+      i=end-1;
+      continue;
+    }
+    if (word==="use" || (word==="pub" && code[readVisibility(code,i).end]==="use")) {
+      i=readDirective(code,i,directives)-1;
+      continue;
+    }
+    if (["enum","fn","struct","type","mod","const"].includes(word)) bindings.add(code[i+1]);
+    if (word !== "enum" || code[i+2] !== "{") continue;
+    const name = code[i+1], members:string[]=[];
     let units = false, fields = false;
     i += 3;
     while (i < code.length && code[i] !== "}") {
-      i++;
+      members.push(code[i++]);
       if (code[i] === "{") {
         fields = true;
-        while (i < code.length && code[i] !== "}") i++;
-        i++;
+        i=groupEnd(code,i);
       } else {
         units = true;
-        if (code[i] === "=") i += 2;
+        if (code[i] === "=") i += code[i+1]==="-" ? 3 : 2;
       }
       if (code[i] === ",") i++;
     }
+    variants.set(name,members);
     if (fields) layouts.set(name, units ? "mixed" : "payload");
   }
-  return layouts;
+  // Private globs from local enums can be resolved directly at use sites.
+  // Do not hide public reexports, or compete with a nonlocal wildcard.
+  const owner=(u:Use)=>u.path.length===1 || (u.path.length===2 && u.path[0]==="self")
+    ? u.path.at(-1) : undefined;
+  const globs=directives.uses.filter(u=>u.glob);
+  const direct=!blockGlob && globs.length>0 && globs.every(u=>!u.vis && variants.has(owner(u) ?? ""));
+  const imported=new Map<string,string|null>();
+  for (const u of directives.uses) if (!u.glob) bindings.add(u.local);
+  if (direct) {
+    for (const u of globs) {
+      const name=owner(u)!;
+      for (const v of variants.get(name)!) {
+        if (bindings.has(v)) continue;
+        imported.set(v,imported.has(v) && imported.get(v)!==name ? null : name);
+      }
+    }
+  }
+  return {layouts,variants,direct,imported,bindings,uses:directives.uses};
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
-export function translateItems(source: string, compatPath: string): string {
-  const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|"[^"\\\n]*"|'(?:\\[nrt0'\\]|[^'\\\n])'|::|->|=>|\.\.|&&|\|\||==|!=|[a-zA-Z_]\w*|\d+|\S/gu) ?? [];
+export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse): string {
+  const configured = configure(rustTokens(source,true),resolveUse.cfg ?? hostCfg());
+  const tokens = resolveUse.include?.(configured) ?? configured;
+  const hoisted: string[] = [];
+  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set());
+  return [...hoisted,contents].join("\n");
+}
+
+function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
+                     nested: string[], hoisted: string[], imports: Set<string>): string {
   let pos = 0;
   const peek = () => tokens[pos];
   const take = (s: string) => {
@@ -43,11 +100,51 @@ export function translateItems(source: string, compatPath: string): string {
   }
 
   const prelude = new Set<string>();
-  const imports = new Set<string>();
   const iterators = new Set<string>();
-  const layouts = enumLayouts(tokens);
+  const {layouts,variants,direct,imported,bindings,uses} = enumLayouts(tokens);
+  const payloadTypes=new Set<string>();
+  const erasedPositions=new Set<number>();
+  const fieldReads=new Map<string,Set<string>>();
+  const lifetimeUses=new Map<string,Set<boolean>>();
+  const typeUses=new Map<string,Set<number>>();
+  const typeParams=new Set<string>();
+  let aliasBody=false;
+  const enumTypes=new Map<string,string>();
   const paramsByName = new Map<string, string>();
   const items: string[] = [];
+  const implicit=new Map<string,Use>();
+  const packageNamespaces=new Map<string,string>();
+  const globReferences=new Set<string>();
+  const frames: Directives["uses"][] = [];
+  function qualified(parts:string[],asType:boolean) {
+    const resolved=resolveUse.qualified?.(parts,nested,asType,frames);
+    if (resolved?.binding) {
+      const binding=resolved.binding;
+      const prior=implicit.get(binding.local);
+      if (prior && prior.path.join("::")!==binding.path.join("::")) throw new SyntaxError("隱含匯入名稱衝突 "+binding.local);
+      if (!binding.enumNamespace && binding.path.length>1 && binding.local.includes("__") && tokens.includes(binding.local))
+        throw new SyntaxError("套件命名空間名稱衝突 "+binding.local);
+      if (binding.enumNamespace && (bindings.has(binding.local) ||
+          tokens.some((token,i)=>token===binding.local && tokens[i+1]!=="::")))
+        throw new SyntaxError("列舉命名空間名稱衝突 "+binding.local);
+      implicit.set(binding.enumNamespace ? binding.path.join("::") : binding.local,binding);
+    }
+    return resolved;
+  }
+  function segments():string[] {
+    const parts=take("::") ? ["",ident()] : [ident()];
+    while (take("::")) parts.push(ident());
+    const root=parts[0];
+    if (root && !paramsByName.has(root) &&
+        !frames.some(frame=>blockVariants.get(frame)?.has(root) || frame.some(u=>u.local===root)))
+      globReferences.add(root);
+    return parts;
+  }
+  const privateGlobs=uses.filter(u=>u.glob && !u.vis);
+  function importedTypeName(name:string) {
+    if (bindings.has(name)) return uses.some(u=>!u.glob && u.local===name);
+    return privateGlobs.length>0 && !!resolveUse.globType?.(name,nested,privateGlobs);
+  }
   function type(): string {
     if (take("impl")) {
       if (take("FnMut")) {
@@ -63,30 +160,139 @@ export function translateItems(source: string, compatPath: string): string {
       return `FromFn<${item}>`;
     }
     if (take("&")) {
-      if (take("'")) expect("a");
+      if (take("'")) ident();
+      if (take("[")) {
+        if (!importedTypeName(peek())) throw new SyntaxError("切片需要已匯入的元素型別");
+        const element=type();
+        expect("]");
+        return "readonly "+element+"[]";
+      }
+      if (peek()!=="str" && peek()!=="mut" && importedTypeName(peek())) {
+        return type();
+      }
       expect("str");
       imports.add("str");
       return "str";
     }
+    if (peek()==="::" || tokens[pos+1]==="::") {
+      const start=pos;
+      const parts=segments();
+      const ref=qualified(parts,true);
+      if (!ref) throw new SyntaxError("需要模組解析器 "+parts.join("::"));
+      if (ref.packageType) {
+        const {spec,namespace,arity}=ref.packageType;
+        // Qualified type members do not read same-named local values.
+        for (let i=start;i<pos;i++) erasedPositions.add(i);
+        if ((namespace && bindings.has(namespace)) || typeParams.has(namespace ?? parts[0])) throw new SyntaxError("套件型別名稱衝突 "+(namespace ?? parts[0]));
+        const args:string[]=[];
+        if (ref.packageType.lifetimeOnly) {
+          if (peek()!=="<" || tokens[pos+1]!=="'" || tokens[pos+3]!==">")
+            throw new SyntaxError("無法確認套件生命週期參數 "+parts.join("::"));
+          pos+=2;
+          ident();
+          expect(">");
+        } else if (take("<")) {
+          do { args.push(type()); } while (take(",") && peek()!==">");
+          expect(">");
+        }
+        if (args.length!==arity) throw new SyntaxError("無法確認套件型別參數 "+parts.join("::"));
+        if (namespace) {
+          if (packageNamespaces.has(namespace) && packageNamespaces.get(namespace)!==spec)
+            throw new SyntaxError("套件型別命名空間衝突 "+namespace);
+          packageNamespaces.set(namespace,spec);
+          prelude.add("import type * as "+namespace+" from "+JSON.stringify(spec)+";");
+        }
+        return ref.name+(args.length ? "<"+args.join(", ")+">" : "");
+      }
+      if (ref.layout==="tuple") imports.add("type Variant");
+      const ty=ref.layout==="tuple" ? "Variant<typeof "+ref.name+">" : ref.layout==="payload" ? ref.name+"Value" : ref.name;
+      if (ref.layout) layouts.set(ref.name,ref.layout);
+      enumTypes.set(ty,ref.name);
+      return ty;
+    }
+    erasedPositions.add(pos);
     const name = ident();
+    if (typeParams.has(name)) return name;
+    globReferences.add(name);
+    const importedType=importedTypeName(name);
+    if (aliasBody && !importedType && !bindings.has(name) && !["u32","u8","u16","u64","usize","bool","char","Option"].includes(name)) {
+      throw new SyntaxError("無法解析型別 "+name);
+    }
     if (name === "bool") prelude.add("type bool = boolean;");
     if (name === "char") prelude.add("type char = string;");
-    if (name === "Chars") lifetime();
-    if (["u32", "u8", "usize", "Chars"].includes(name)) imports.add("type " + name);
-    if (name === "Option") {
+    const lifetimeArg=(importedType || bindings.has(name)) && peek()==="<" && tokens[pos+1]==="'" && tokens[pos+3]===">";
+    if (lifetimeArg) pos+=4;
+    else if (name === "Chars") lifetime();
+    if (!bindings.has(name) && ["u32", "u8", "u16", "u64", "usize", "Chars"].includes(name)) imports.add("type " + name);
+    if (name === "Option" && !bindings.has(name)) {
       prelude.add("type Option<T> = T | null;");
       expect("<");
       const inner = type();
       expect(">");
       return `Option<${inner}>`;
     }
-    return layouts.get(name) === "payload" ? name + "Value" : name;
+    const args:string[]=[];
+    if (take("<")) {
+      if (!importedType && !aliasBody) throw new SyntaxError("未支援的泛型 "+name);
+      do { args.push(type()); } while (take(",") && peek()!==">");
+      expect(">");
+    }
+    if (importedType) {
+      const lifetimes=lifetimeUses.get(name) ?? new Set<boolean>();
+      lifetimes.add(lifetimeArg);
+      lifetimeUses.set(name,lifetimes);
+      const arities=typeUses.get(name) ?? new Set<number>();
+      arities.add(args.length);
+      typeUses.set(name,arities);
+    }
+    if (args.length) return name+"<"+args.join(", ")+">";
+    if (!layouts.has(name) && resolveUse.enumLayout && uses.some(u=>u.glob || u.local===name)) {
+      const layout=resolveUse.enumLayout(name,nested);
+      if (layout) layouts.set(name,layout);
+    }
+    if (layouts.get(name)==="tuple") {
+      imports.add("type Variant");
+      const ty="Variant<typeof "+name+">";
+      enumTypes.set(ty,name);
+      return ty;
+    }
+    if (layouts.get(name)!=="payload") return name;
+    payloadTypes.add(name);
+    return name+"Value";
   }
 
+  function unitVariants(name:string) {
+    if (layouts.has(name)) return;
+    return variants.get(name) ?? resolveUse.unitVariants?.(name,nested);
+  }
+  type VariantBinding={name:string;alias:string};
+  const blockVariants=new WeakMap<Use[],Map<string,VariantBinding|null>>();
+  function variantBinding(name:string):VariantBinding|undefined {
+    for (const frame of frames) {
+      if (frame.some(u=>u.local===name)) return;
+      const locals=blockVariants.get(frame);
+      if (!locals?.has(name)) continue;
+      const bound=locals.get(name);
+      if (!bound) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+      return bound;
+    }
+    if (!imported.has(name)) return;
+    const owner=imported.get(name);
+    if (!owner) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+    return {name:owner,alias:owner};
+  }
+  function variantOwner(name:string) {
+    return variantBinding(name)?.alias;
+  }
   function path(): string {
-    let name = ident();
-    while (take("::")) name += "." + ident();
-    return name;
+    const parts=segments();
+    if (parts.length>1) {
+      const ref=qualified(parts,false);
+      if (ref) return ref.name;
+      return parts.map((part,i)=>i===parts.length-1 ? part : tsName(part)).join(".");
+    }
+    const first=parts[0], owner=variantOwner(first);
+    return owner ? tsName(owner)+"."+first : tsName(first);
   }
 
   function callArgs(): string {
@@ -105,7 +311,7 @@ export function translateItems(source: string, compatPath: string): string {
     if (take("|")) {
       const arg = ident();
       expect("|");
-      return arg + " => (" + taggedLiteral() + ")";
+      return arg + " => " + (tokens[pos + 1] === "{" ? "(" + taggedLiteral() + ")" : guard());
     }
     if (take("!")) return "!" + atom();
     if (peek()?.startsWith('"') && tokens[pos + 1] !== ".") return tokens[pos++];
@@ -114,7 +320,12 @@ export function translateItems(source: string, compatPath: string): string {
       imports.add("str");
       return 'str("").chars()';
     }
-    if (/^\d+$/.test(peek() ?? "")) return tokens[pos++];
+    if (/^\d/.test(peek() ?? "")) {
+      const raw=tokens[pos++];
+      const literal=integerText(raw,raw.endsWith("u64") ? "u64" : undefined);
+      if (literal===undefined) throw new SyntaxError("不支援的整數常值");
+      return literal;
+    }
     if (isChar(peek())) return character();
     const name = path();
     if (name === "None") return "null";
@@ -127,8 +338,8 @@ export function translateItems(source: string, compatPath: string): string {
     }
     let value = name;
     if (take("(")) {
-      if (name === "memchr.memchr") imports.add("memchr");
-      if (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue") {
+      if (name === "memchr.memchr" && !bindings.has("memchr")) imports.add("memchr");
+      if (!bindings.has("unicode_ident") && (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue")) {
         imports.add("unicode_ident");
       }
       value += callArgs();
@@ -146,6 +357,21 @@ export function translateItems(source: string, compatPath: string): string {
       }
       expect(".");
       const member = ident();
+      const paramType=paramsByName.get(value);
+      if (paramType && typeUses.has(paramType)) {
+        const fields=fieldReads.get(paramType) ?? new Set<string>();
+        fields.add(member);
+        fieldReads.set(paramType,fields);
+      }
+      if (member === "is_ascii" || member === "is_emoji_char") {
+        sequence("(", ")");
+        if (member==="is_ascii") value="/^[\\x00-\\x7f]$/.test("+value+")";
+        else {
+          imports.add("UnicodeEmoji");
+          value="UnicodeEmoji.is_emoji_char("+value+")";
+        }
+        continue;
+      }
       if (member === "all" && !iterators.has(name)) throw new SyntaxError("預期字元迭代器");
       if (member === "as_bytes" && (value.endsWith(".as_str()") || paramsByName.get(value) === "&")) {
         imports.add("str");
@@ -206,17 +432,94 @@ export function translateItems(source: string, compatPath: string): string {
     return "return [" + tests.join(", ") + "].includes(" + subject + ");";
   }
 
+  function stringMatch(subject:string,indent:string) {
+    expect("{");
+    const lines=["switch ("+subject+") {"];
+    const values=new Set<string>();
+    let fallback=false;
+    while (peek()!=="}") {
+      if (peek()?.startsWith("//")) { lines.push("    "+tokens[pos++]); continue; }
+      if (fallback) throw new SyntaxError("match 萬用分支須置於最後");
+      let label="default";
+      if (take("_")) fallback=true;
+      else {
+        const literal=peek();
+        // Escape syntax differs across Rust and JS. Preserve UTF-8 literals
+        // directly and accept only escape sequences common to both.
+        if (!literal?.startsWith('"') || /\\[^"\\nrt]/.test(literal))
+          throw new SyntaxError("match 需要字串常值");
+        let value:string;
+        try { value=JSON.parse(literal); } catch { throw new SyntaxError("無效的 match 字串"); }
+        if (values.has(value)) throw new SyntaxError("重複的 match 字串 "+literal);
+        values.add(value);
+        label="case "+tokens[pos++];
+      }
+      expect("=>");
+      lines.push("    "+label+": "+tail(indent+"        "));
+      if (!take(",") && peek()!=="}") throw new SyntaxError("match 分支缺少逗號");
+    }
+    expect("}");
+    if (!fallback) throw new SyntaxError("字串 match 缺少萬用分支");
+    lines.push("}");
+    return lines.join("\n"+indent);
+  }
+
+  // A unit enum has no payload tag. Exhaustive matches can omit the
+  // wildcard, including when one arm returns another match.
+  function unitMatch(subject:string,name:string,members:readonly string[],indent:string) {
+    expect("{");
+    const lines=["switch ("+subject+") {"];
+    const remaining=new Set(members);
+    let fallback=false;
+    while (!take("}")) {
+      if (fallback) throw new SyntaxError("match 萬用分支須置於最後");
+      take("|");
+      let label="default";
+      if (take("_")) fallback=true;
+      else for (;;) {
+        const parts=segments();
+        const local=parts.at(-1)!;
+        const binding=parts.length===1 ? variantBinding(local) : undefined;
+        const owner=binding?.name ?? parts.slice(0,-1).join(".");
+        const member=owner===name ? local : resolveUse.unitPattern?.(name,parts,nested,frames);
+        if (!member || !members.includes(member)) throw new SyntaxError("match 變體不屬於 "+name);
+        if (!remaining.delete(member)) throw new SyntaxError("重複的 match 變體 "+member);
+        const prefix=binding?.alias ?? parts[0];
+        const path=parts.length>2 ? qualified(parts,false)?.name :
+          binding || parts.length===2 ? tsName(prefix)+"."+local : tsName(local);
+        if (!path) throw new SyntaxError("無法解析 match 路徑 "+parts.join("::"));
+        label="case "+path;
+        if (!take("|")) break;
+        lines.push("    "+label+":");
+      }
+      expect("=>");
+      const code=tail(indent+"        ");
+      lines.push("    "+label+": "+code);
+      if (!take(",")) { expect("}"); break; }
+    }
+    if (!fallback && remaining.size) throw new SyntaxError("match 缺少變體 "+[...remaining].join(", "));
+    lines.push("}");
+    return lines.join("\n"+indent);
+  }
+
   // Only disjoint, qualified variants and a final wildcard. Read the tag once.
   function matchTail(indent: string): string {
     const subject = ident();
     const name = paramsByName.get(subject);
-    if (!name || !layouts.has(name)) throw new SyntaxError("match 需要同檔帶資料的列舉參數");
+    if (!name) throw new SyntaxError("match 需要列舉參數");
+    if (name==="&") return stringMatch(subject,indent);
+    if (!layouts.has(name)) {
+      const members=unitVariants(name);
+      if (!members?.length) throw new SyntaxError("match 需要可解析的列舉參數 "+name);
+      return unitMatch(subject,name,members,indent);
+    }
     expect("{");
+    if (layouts.get(name)==="tuple") throw new SyntaxError("尚未支援單欄位列舉解構 "+name);
     const units: string[] = [], payloads: string[] = [];
     while (!take("_")) {
-      expect(name);
-      expect("::");
-      const variant = ident();
+      const pattern=path().split(".");
+      const variant=pattern.pop()!;
+      if (pattern.join(".")!==name) throw new SyntaxError("match 變體不屬於 "+name);
       const object = take("{");
       const fields: string[] = [];
       if (object) {
@@ -252,7 +555,7 @@ export function translateItems(source: string, compatPath: string): string {
   }
 
   function tail(indent: string): string {
-    if (peek() === "std" && tokens[pos + 1] === "::") {
+    if (peek() === "std" && tokens[pos + 1] === "::" && tokens[pos+2]==="iter") {
       for (const token of ["std", "::", "iter", "::", "from_fn", "(", "move", "||"]) expect(token);
       imports.add("std");
       const body = block(indent);
@@ -260,23 +563,91 @@ export function translateItems(source: string, compatPath: string): string {
       return "return std.iter.from_fn(() => " + body + ");";
     }
     if (take("match")) return matchTail(indent);
+    if (peek()==="unreachable" && tokens[pos+1]==="!") {
+      sequence("unreachable","!","(",")");
+      if (bindings.has("unreachable") || paramsByName.has("unreachable")) throw new SyntaxError("unreachable 名稱衝突");
+      imports.add("unreachable");
+      return "unreachable();";
+    }
     if (take("matches")) return matchesChars();
     if (!take("if")) return "return " + condition() + ";";
-    const bindings: string[] = [];
-    const test = condition(bindings);
+    const conditions: string[] = [];
+    const test = condition(conditions);
     const yes = block(indent);
     expect("else");
     const no = peek() === "if" ? tail(indent) : block(indent);
     if (no.startsWith("const ")) throw new SyntaxError("不支援 else if 中的迭代器綁定");
-    return [...bindings, `if (${test}) ${yes} else ${no}`].join("\n" + indent);
+    return [...conditions, `if (${test}) ${yes} else ${no}`].join("\n" + indent);
+  }
+
+  // Rust use items are in scope from the start of the enclosing block.
+  // Collect this level before rendering statements. Nested blocks do their
+  // own pass, with the surrounding imports available for alias resolution.
+  const ends = new Map<number,number>();
+  // Compact bare enum globs only when the complete frame is known.
+  // Module globs and mixed frames still need normal Rust import resolution.
+  function enumGlobs(local:Directives,indent:string) {
+    const names=new Set<string>();
+    const occupied=new Set(tokens);
+    const owners=new Map<string,VariantBinding|null>();
+    const lines:string[]=[];
+    for (const u of local.uses) {
+      if (!u.glob || u.path.length!==1 || u.vis) return;
+      const name=u.path[0];
+      if (names.has(name)) continue;
+      if (local.outer?.some(level=>level.some(v=>v.glob || v.local===name))) return;
+      const members=unitVariants(name);
+      if (!members?.length) return;
+      globReferences.add(name);
+      names.add(name);
+      let alias=name[0];
+      while (occupied.has(alias)) alias="$"+alias;
+      occupied.add(alias);
+      lines.push(indent+"const "+alias+" = "+tsName(name)+";");
+      for (const member of members) {
+        if (paramsByName.has(member)) throw new SyntaxError("列舉變體與參數同名 "+member);
+        owners.set(member,owners.has(member) ? null : {name,alias});
+      }
+    }
+    blockVariants.set(local.uses,owners);
+    return lines;
+  }
+  function enterBlock(indent: string): string[] {
+    const local: Directives = {uses:[],modules:[],outer:[...frames]};
+    for (let i=pos; i<tokens.length && tokens[i]!=="}";) {
+      if (tokens[i]==="use" && tokens[i+1]!=="<") {
+        const end=readDirective(tokens,i,local);
+        ends.set(i,end);
+        i=end;
+      } else if (["(","{","["].includes(tokens[i])) i=groupEnd(tokens,i);
+      else i++;
+    }
+    frames.unshift(local.uses);
+    if (!local.uses.length) return [];
+    const aliases=enumGlobs(local,indent);
+    if (aliases) return aliases;
+    const lines: string[] = [];
+    hoisted.push(...resolveUse(local,[],nested,lines,hoisted));
+    return lines.map(line => indent + line);
+  }
+  function skipUse() {
+    const end=ends.get(pos);
+    if (!end) throw new SyntaxError("無法定位區塊匯入");
+    pos=end;
   }
 
   function block(indent: string): string {
     expect("{");
     const inner = indent + "    ";
-    const lines = ["{"];
-    while (peek()?.startsWith("//")) lines.push(inner + tokens[pos++]);
-    while (take("let")) {
+    const lines = ["{",...enterBlock(inner)];
+    while (true) {
+      while (peek()?.startsWith("//")) lines.push(inner + tokens[pos++]);
+      if (peek() === "use") {
+        skipUse();
+        continue;
+      }
+      if (peek() !== "let") break;
+      expect("let");
       const mutable = take("mut");
       const local = ident();
       expect("=");
@@ -291,15 +662,30 @@ export function translateItems(source: string, compatPath: string): string {
     }
     lines.push(inner + tail(inner), indent + "}");
     expect("}");
+    frames.shift();
     return lines.join("\n");
   }
 
-  function namedFields(isStruct: boolean): string[] {
+  function namedFields(isStruct: boolean,itemDerives:readonly string[]=[]): string[] {
     const indent = isStruct ? "    " : "        ";
     const fields: string[] = [];
     while (!take("}")) {
       if (peek()?.startsWith("//")) {
         fields.push(indent + tokens[pos++]);
+        continue;
+      }
+      if (peek()==="#") {
+        const start=pos;
+        sequence("#","[");
+        const helper=ident();
+        if (!itemDerives.some(name=>resolveUse.isDerive?.(name,nested,helper)))
+          throw new SyntaxError("未由目前 derive 宣告的欄位屬性 "+helper);
+        if (take("(")) { ident(); expect(")"); }
+        expect("]");
+        // Preserve helper metadata. It does not remove the field from
+        // the Rust type and cannot provide the derived trait's methods.
+        fields.push(indent+"// "+tokens.slice(start,pos).join(""));
+        if (peek()==="}") throw new SyntaxError("欄位屬性後缺少欄位");
         continue;
       }
       if (isStruct) expect("pub");
@@ -318,26 +704,63 @@ export function translateItems(source: string, compatPath: string): string {
     return fields;
   }
 
-  function structItem(): string {
+  function structItem(itemDerives:readonly string[]): string {
     const name = ident();
     expect("{");
-    return [`export interface ${name} {`, ...namedFields(true), "}"].join("\n");
+    return [`export interface ${name} {`, ...namedFields(true,itemDerives), "}"].join("\n");
+  }
+
+  function aliasItem():string {
+    const name=ident();
+    if (take("<")) {
+      do {
+        const param=ident();
+        if (param==="const" || typeParams.has(param)) throw new SyntaxError("不支援的型別參數 "+param);
+        typeParams.add(param);
+      } while (take(",") && peek()!==">");
+      expect(">");
+    }
+    expect("=");
+    aliasBody=true;
+    const value=type();
+    aliasBody=false;
+    expect(";");
+    const params=typeParams.size ? "<"+[...typeParams].join(", ")+">" : "";
+    typeParams.clear();
+    return "export type "+name+params+" = "+value+";";
+  }
+
+  function constItem():string {
+    const name=ident();
+    expect(":");
+    const scalar=type();
+    expect("=");
+    const literal=integerText(peek(),scalar);
+    if (literal===undefined || bindings.has(scalar)) {
+      throw new SyntaxError("不支援的常數或超出型別範圍 "+name);
+    }
+    pos++;
+    expect(";");
+    return `export const ${name}: ${scalar} = ${literal};`;
   }
 
   function enumItem(): string {
     const name = ident();
-    const variants: { name: string; docs: string[]; fields: string[]; value?: number }[] = [];
+    const trailingDocs:string[]=[];
+    const variants: { name: string; docs: string[]; fields: string[]; value?: string }[] = [];
     expect("{");
     while (!take("}")) {
       const docs: string[] = [];
       while (peek()?.startsWith("//")) docs.push("    " + tokens[pos++]);
+      if (take("}")) { trailingDocs.push(...docs); break; }
       const variant = ident();
       const fields = take("{") ? namedFields(false) : [];
-      let value: number | undefined;
+      let value: string | undefined;
       if (take("=")) {
-        if (!/^\d+$/.test(peek() ?? "")) throw new SyntaxError("列舉值僅支援十進位整數");
-        value = Number(tokens[pos++]);
-        if (!Number.isSafeInteger(value)) throw new SyntaxError("列舉值超出安全整數範圍");
+        const negative=take("-");
+        value=integerText(tokens[pos++]);
+        if (value===undefined) throw new SyntaxError("列舉值需要安全整數");
+        if (negative) value="-"+value;
       }
       variants.push({ name: variant, docs, fields, value });
       if (!take(",")) {
@@ -355,22 +778,19 @@ export function translateItems(source: string, compatPath: string): string {
       for (const [i, v] of variants.entries()) {
         lines.push(...v.docs, "    " + v.name + (i === variants.length - 1 ? "" : ","));
       }
-      lines.push("}", "", `export type ${name}Value = Tagged<typeof ${name}, {`);
+      lines.push(...trailingDocs,"}", "", `export type ${name}Value = Tagged<typeof ${name}, {`);
       for (const v of variants) lines.push("    " + v.name + ": {", ...v.fields, "    },");
       return [...lines, "}>;"].join("\n");
     }
-    const mixed = layout === "mixed";
-    const lines = [mixed ? `export const ${name} = {` : `export enum ${name} {`];
+    if (layout!=="mixed") return unitEnum(name,variants,trailingDocs);
+    const lines = [`export const ${name} = {`];
     for (const [i, variant] of variants.entries()) {
       lines.push(...variant.docs);
       if (variant.fields.length) {
         lines.push(`    ${variant.name}: ${i} as Tag<${i}, {`, ...variant.fields, "    }>,");
-      } else {
-        const suffix = variant.value === undefined ? "" : " = " + variant.value;
-        lines.push(`    ${variant.name}${mixed ? ": " + i : suffix},`);
-      }
+      } else lines.push(`    ${variant.name}: ${i},`);
     }
-    if (!mixed) return [...lines, "}"].join("\n");
+    lines.push(...trailingDocs);
     imports.add("type Tag");
     imports.add("type Variant");
     lines.push("} as const;", `export type ${name} = Variant<typeof ${name}>;`);
@@ -397,7 +817,8 @@ export function translateItems(source: string, compatPath: string): string {
       expect(":");
       const rustType = peek();
       const ty = type();
-      paramsByName.set(param, rustType);
+      const base=rustType==="&" && ty!=="str" ? ty.split("<")[0] : rustType;
+      paramsByName.set(param,enumTypes.get(ty) ?? base);
       params.push(param + ": " + ty);
       if (!take(",")) {
         expect(")");
@@ -409,9 +830,16 @@ export function translateItems(source: string, compatPath: string): string {
 
   // A field-shorthand constructor can keep Rust's Type.new(...) call sites.
   function constructorItem(name: string): string {
-    for (const token of [name, "{", "fn", "new"]) expect(token);
+    sequence(name,"{");
+    pos=readVisibility(tokens,pos).end;
+    take("const");
+    sequence("fn","new");
     const params = parameters();
-    for (const token of ["->", name, "{", name, "{"]) expect(token);
+    expect("->");
+    if (!take("Self")) expect(name);
+    expect("{");
+    if (!take("Self")) expect(name);
+    expect("{");
     const fields: string[] = [];
     while (!take("}")) {
       const field = ident();
@@ -424,12 +852,14 @@ export function translateItems(source: string, compatPath: string): string {
     }
     expect("}");
     expect("}");
+    // Keep distinct static call targets for Bun AOT. The interface supplies
+    // the fields and the factory still returns an ordinary JS object.
     return [
-      `export const ${name} = {`,
-      `    new(${params.join(", ")}): ${name} {`,
+      `export abstract class ${name} {`,
+      `    static new(${params.join(", ")}): ${name} {`,
       `        return { ${fields.join(", ")} };`,
       "    }",
-      "};",
+      "}",
     ].join("\n");
   }
 
@@ -514,11 +944,8 @@ export function translateItems(source: string, compatPath: string): string {
     return `match(${value}, {\n            Some: (${binding}) => ${some},\n            None: () => ${none},\n        })`;
   }
 
-  // rustc_lexer imports both TokenKind::* and LiteralKind::*.
   function taggedLiteral(): string {
-    const variant = path();
-    const tag = variant.includes(".") ? variant
-      : (variant === "Literal" ? "TokenKind." : "LiteralKind.") + variant;
+    const tag = path();
     expect("{");
     const fields = ["tag: " + tag];
     while (!take("}")) {
@@ -537,8 +964,7 @@ export function translateItems(source: string, compatPath: string): string {
     if (tokens[pos + 1] === "{" || (tokens[pos + 1] === "::" && tokens[pos + 3] === "{")) {
       return taggedLiteral();
     }
-    const name = path();
-    return name.includes(".") ? name : "TokenKind." + name;
+    return path();
   }
 
   function guard(): string {
@@ -562,7 +988,9 @@ export function translateItems(source: string, compatPath: string): string {
       if (take("!=")) test += " !== " + atom();
       else if (take("==")) test += " === " + atom();
     }
-    return take("&&") ? test + " && " + guard() : test;
+    if (take("&&")) return test + " && " + guard();
+    if (take("||")) return test + " || " + guard();
+    return test;
   }
 
   const isChar = (s: string) => s?.length > 2 && s.startsWith("'") && s.endsWith("'");
@@ -572,13 +1000,17 @@ export function translateItems(source: string, compatPath: string): string {
   }
 
   // Only group adjacent, unguarded char => Unit arms. Preserve guard priority.
-  function unitCases(subject: string, indent: string): string[] {
+  type CaseAlias={local:string; owner?:string};
+  function unitCases(subject: string, indent: string, alias:CaseAlias): string[] {
     const cases = [];
     while (isChar(peek()) && tokens[pos + 1] === "=>" &&
            /^[A-Z]\w*$/.test(tokens[pos + 2]) && tokens[pos + 3] === ",") {
       const key = character();
       expect("=>");
-      cases.push(indent + "    case " + key + ": return K." + ident() + ";");
+      const name=ident(), owner=variantOwner(name);
+      alias.owner ??= owner;
+      const value=owner ? (owner===alias.owner ? alias.local : tsName(owner))+"."+name : tsName(name);
+      cases.push(indent + "    case " + key + ": return " + value + ";");
       expect(",");
     }
     return cases.length ? [indent + "switch (" + subject + ") {", ...cases, indent + "}"] : [];
@@ -600,14 +1032,71 @@ export function translateItems(source: string, compatPath: string): string {
     return [indent + "const " + name + " = " + value + ";", indent + "if (" + name + " === null) " + exit + ";"];
   }
 
+  // Scalar patterns in statement matches and tail matches. Bind the subject
+  // once so that peek/consume expressions are never repeated by the guards.
+  function scalarMatch(indent: string): string[] {
+    const subject = atom();
+    expect("{");
+    const lines: string[] = [];
+    const name = subject.includes("(") ? "c" : subject;
+    if (name !== subject) lines.push(indent + "const " + name + " = " + subject + ";");
+    let prefix = "";
+    while (!take("}")) {
+      lines.push(...comments(indent));
+      if (take("_")) {
+        expect("=>");
+        if (take("(")) expect(")");
+        else lines.push(indent + "return " + tokenValue() + ";");
+        take(",");
+        expect("}");
+        break;
+      }
+      const options: string[] = [];
+      if (isChar(peek())) {
+        do options.push(character()); while (take("|"));
+      } else expect(name);
+      let test = options.length > 1 ? "[" + options.join(", ") + "].includes(" + name + ")"
+        : options.length ? name + " === " + options[0] : "";
+      if (take("if")) {
+        const filter = guard();
+        test = test ? test + " && (" + filter + ")" : filter;
+      }
+      if (!test) throw new SyntaxError("字元分支缺少守衛");
+      expect("=>");
+      const head = indent + prefix + "if (" + test + ") ";
+      if (take("{")) {
+        lines.push(head + "{", ...tokenBlock(indent + "    "), indent + "}");
+        expect("}");
+        take(",");
+      } else {
+        lines.push(head + "return " + tokenValue() + ";");
+        expect(",");
+      }
+      prefix = "else ";
+    }
+    return lines;
+  }
+
   // Statements in token-producing blocks. A Rust tail expression returns from
   // the current method or from the immediately invoked match expression.
   function tokenBlock(indent: string): string[] {
-    const lines: string[] = [];
+    const lines = enterBlock(indent);
     const inner = indent + "    ";
     while (peek() !== "}") {
       lines.push(...comments(indent));
-      if (take("let")) {
+      if (peek() === "}") break;
+      if (peek() === "use") skipUse();
+      else if (take("debug_assert")) {
+        imports.add("debug_assert");
+        sequence("!", "(");
+        lines.push(indent + "debug_assert(" + guard() + ");");
+        sequence(")", ";");
+      } else if (take("return")) {
+        lines.push(indent + (peek() === ";" ? "return;" : "return " + atom() + ";"));
+        expect(";");
+      } else if (take("match")) {
+        lines.push(...scalarMatch(indent));
+      } else if (take("let")) {
         if (peek() === "Some") {
           lines.push(...letSomeElse(indent));
           continue;
@@ -618,7 +1107,10 @@ export function translateItems(source: string, compatPath: string): string {
         const init = indent + (mutable ? "let " : "const ") + name + " = ";
         if (take("match")) {
           const subject = ident();
-          lines.push(init + "((): TokenKind => {", ...charArms(subject, inner), indent + "})();");
+          const alias:CaseAlias={local:tokens.includes("K") ? "$K" : "K"};
+          const arms=charArms(subject,inner,alias);
+          const result=alias.owner ? ": "+tsName(alias.owner) : "";
+          lines.push(init + "(()"+result+" => {", ...arms, indent + "})();");
         } else {
           const value = tokens[pos + 1] === "{" ? taggedLiteral() + " as const" : atom();
           lines.push(init + value + ";");
@@ -626,7 +1118,13 @@ export function translateItems(source: string, compatPath: string): string {
         expect(";");
       } else if (peek() === "if" || peek() === "while") {
         const keyword = tokens[pos++];
-        lines.push(indent + keyword + " (" + guard() + ") {");
+        if (keyword === "while" && take("let")) {
+          sequence("Some", "(");
+          const name = ident();
+          sequence(")", "=");
+          lines.push(indent + "while (true) {", inner + "const " + name + " = " + atom() + ";",
+            inner + "if (" + name + " === null) break;");
+        } else lines.push(indent + keyword + " (" + guard() + ") {");
         expect("{");
         lines.push(...tokenBlock(inner));
         expect("}");
@@ -648,6 +1146,7 @@ export function translateItems(source: string, compatPath: string): string {
         }
       }
     }
+    frames.shift();
     return lines;
   }
 
@@ -697,7 +1196,7 @@ export function translateItems(source: string, compatPath: string): string {
     return lines;
   }
 
-  function charArms(subject: string, indent: string): string[] {
+  function charArms(subject: string, indent: string,alias:CaseAlias): string[] {
     expect("{");
     const lines = [...comments(indent)];
     const binding = peek();
@@ -705,13 +1204,12 @@ export function translateItems(source: string, compatPath: string): string {
       throw new SyntaxError("字元 match 需要第一個守衛的綁定");
     }
     if (binding !== subject) lines.push(indent + "const " + binding + " = " + subject + ";");
-    let aliased = false;
     while (true) {
       lines.push(...comments(indent));
-      const cases = unitCases(binding, indent);
+      const previous=alias.owner;
+      const cases = unitCases(binding, indent,alias);
       if (cases.length) {
-        if (!aliased) lines.push(indent + "const K = TokenKind;");
-        aliased = true;
+        if (!previous && alias.owner) lines.push(indent + "const "+alias.local+" = "+tsName(alias.owner)+";");
         lines.push(...cases);
         continue;
       }
@@ -840,13 +1338,15 @@ export function translateItems(source: string, compatPath: string): string {
     lines.push(...cursorFactory(fields));
     while (!take("}")) {
       lines.push("", ...comments("    "));
-      visibility();
+      const access = peek() === "pub" ? "public" : "private";
+      if (access === "public") visibility();
       expect("fn");
       const method = ident();
       const params = parameters(true);
       const result = take("->") ? ": " + type() : "";
       expect("{");
-      lines.push(`    public ${method}(${params.join(", ")})${result} {`, ...cursorBody().map(line => "        " + line), "    }");
+      const body = access === "private" ? ["const self = this;", ...tokenBlock("")] : cursorBody();
+      lines.push(`    ${access} ${method}(${params.join(", ")})${result} {`, ...body.map(line => "        " + line), "    }");
       expect("}");
     }
     return [...lines, "}"].join("\n");
@@ -855,20 +1355,40 @@ export function translateItems(source: string, compatPath: string): string {
   function functionItem(): string {
     const name = ident();
     const params = parameters();
+    const trailing=tokens[pos-2]==="," ? "," : "";
     expect("->");
     const result = type();
-    return `export function ${name}(\n    ${params.join(",\n    ")},\n): ${result} ${block("")}`;
+    const args = params.length ? "\n    " + params.join(",\n    ") + trailing + "\n" : "";
+    return `export function ${name}(${args}): ${result} ${block("")}`;
   }
 
-  if (take("use")) {
-    // Minimal rustc_span compatibility for comparing an interned name to sym::main.
-    for (const t of ["rustc_span", "::", "{", "Symbol", ",", "sym", "}", ";"]) expect(t);
-    prelude.add("type Symbol = string;");
-    prelude.add('const sym = { main: "main" } as const;');
+  const afterDefinition=new Map<string,string[]>();
+  const definitionPositions=new Map<string,number>();
+  const structs=new Set<string>();
+  function recordDefinition(name:string) {
+    definitionPositions.set(name,items.length);
+    afterDefinition.set(name,[]);
   }
+  const derives=new Set<string>();
+  const directives: Directives = {uses: [], modules: [], compat:imports, payloadTypes, afterDefinition, derives};
   while (pos < tokens.length) {
     const docs: string[] = [];
     while (peek()?.startsWith("//")) docs.push(tokens[pos++]);
+    if (pos === tokens.length) break;
+    const moduleCount = directives.modules.length;
+    const next = readDirective(tokens, pos, directives);
+    if (next !== pos) {
+      for (let j=pos;j<next;j++) erasedPositions.add(j);
+      pos = next;
+      const mod = directives.modules[moduleCount];
+      if (mod?.body) {
+        const body = renderItems(mod.body,compatPath,resolveUse,[...nested,mod.name],hoisted,imports);
+        items.push((mod.vis ? "export " : "") + "namespace " + tsName(mod.name) + " {\n" +
+          body.trimEnd().replace(/^./gm,"    $&") + "\n}");
+      }
+      continue;
+    }
+    const itemDerives:string[]=[];
     while (take("#")) {
       expect("[");
       expect("derive");
@@ -876,38 +1396,103 @@ export function translateItems(source: string, compatPath: string): string {
       const traits: string[] = [];
       do {
         const trait = ident();
-        if (!["Debug", "Copy", "Clone", "Eq", "PartialEq", "PartialOrd", "Ord"].includes(trait)) {
+        if (!["Debug", "Copy", "Clone", "Eq", "PartialEq", "PartialOrd", "Ord", "Hash"].includes(trait) &&
+            !(uses.some(u=>u.local===trait) && resolveUse.isDerive?.(trait,nested))) {
           throw new SyntaxError("不支援的 derive");
         }
+        derives.add(trait);
+        itemDerives.push(trait);
         traits.push(trait);
       } while (take(","));
       expect(")");
       expect("]");
       docs.push(`// #[derive(${traits.join(", ")})]`);
     }
-    expect("pub");
+    if (take("fn")) {
+      items.push([...docs, functionItem().replace(/^export /, "")].join("\n"));
+      continue;
+    }
+    if (take("impl")) {
+      const name=peek();
+      if (!structs.delete(name)) throw new SyntaxError("需要同模組已宣告的 struct "+name);
+      recordDefinition(name);
+      items.push([...docs,constructorItem(name)].join("\n"));
+      continue;
+    }
+    const access = readVisibility(tokens, pos);
+    if (!access.scope) throw new SyntaxError("預期公開項目");
+    pos = access.end;
     let item: string;
-    if (take("enum")) item = enumItem();
+    if (take("enum")) {
+      recordDefinition(peek());
+      item = enumItem();
+    }
     else if (take("struct")) {
       const name = peek();
-      item = name === "Cursor" && tokens[pos + 1] === "<" ? cursorItem() : structItem();
-      if (take("impl")) item += "\n\n" + constructorItem(name);
+      if (name==="Cursor" && tokens[pos+1]==="<") {
+        recordDefinition(name);
+        item=cursorItem();
+      } else {
+        structs.add(name);
+        item=structItem(itemDerives);
+      }
     }
+    else if (take("type")) item = aliasItem();
+    else if (take("const")) item = constItem();
     else if (take("fn")) item = functionItem();
-    else throw new SyntaxError("目前僅支援 pub enum、pub struct 或 pub fn");
+    else throw new SyntaxError("目前僅支援 pub enum、pub struct、pub const 或 pub fn");
     items.push([...docs, item].join("\n"));
   }
-  if (!items.length) throw new SyntaxError("缺少可翻譯的項目");
+  if (direct) directives.uses=directives.uses.filter(u=>!u.glob);
+  directives.uses.push(...implicit.values());
+  // A companion enum namespace can forward this package's type exports.
+  // Only erase the standalone import when both paths name the same module.
+  for (const binding of implicit.values()) {
+    const spec=packageNamespaces.get(binding.local);
+    if (!spec) continue;
+    if (!binding.enumNamespace) throw new SyntaxError("套件命名空間名稱衝突 "+binding.local);
+    directives.packageNamespaces=packageNamespaces;
+    prelude.delete("import type * as "+binding.local+" from "+JSON.stringify(spec)+";");
+  }
+  // Prove erasure per binding. A function can read an imported type in
+  // its signature and still call a different import from the same group.
+  if (!nested.length && !directives.modules.length) {
+    const referenced=new Set<string>();
+    for (let j=0;j<tokens.length;j++) if (!erasedPositions.has(j)) {
+      typeUses.delete(tokens[j]);
+      if (bindings.has(tokens[j]) || globReferences.has(tokens[j])) referenced.add(tokens[j]);
+    }
+    directives.valueUses=referenced;
+    if (privateGlobs.length) directives.globReferences=globReferences;
+    directives.onlyUses=!items.length && !implicit.size;
+    directives.lifetimeUses=lifetimeUses;
+    directives.typeUses=typeUses;
+    directives.fieldReads=fieldReads;
+  }
+  const after: string[] = [];
+  const declarations = directives.uses.length || directives.modules.length ? resolveUse(directives, after, nested, undefined, hoisted) : [];
+  for (const [name,lines] of afterDefinition) {
+    if (lines.length) items[definitionPositions.get(name)!]+="\n"+lines.join("\n");
+  }
+  items.push(...after);
+  if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
   if (imports.size) {
     if ((imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
     if (prelude.delete("type bool = boolean;")) imports.add("type bool");
     if (prelude.delete("type char = string;")) imports.add("type char");
-    const names = [...imports];
-    const spec = names.every(name => name.startsWith("type "))
-      ? "import type { " + names.map(name => name.slice(5)).join(", ")
-      : "import { " + names.join(", ");
-    prelude.add(spec + " } from " + JSON.stringify(compatPath) + ";");
+    if (!nested.length) {
+      const names = [...imports];
+      // A standalone scalar alias needs no dependency on the runtime.
+      if (names.length===1 && ["type u8","type u16","type u32","type usize"].includes(names[0])) {
+        prelude.add(names[0]+" = number;");
+      } else {
+        const spec = names.every(name => name.startsWith("type "))
+          ? "import type { " + names.map(name => name.slice(5)).join(", ")
+          : "import { " + names.join(", ");
+        prelude.add(spec + " } from " + JSON.stringify(compatPath) + ";");
+      }
+    }
   }
-  if (prelude.size) items.unshift([...prelude].join("\n"));
+  if (prelude.size || declarations.length) items.unshift([...declarations, ...prelude].join("\n"));
   return items.join("\n\n") + "\n";
 }

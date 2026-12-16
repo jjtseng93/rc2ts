@@ -1,11 +1,13 @@
-import { dirname, relative, resolve } from "node:path";
+import { resolve } from "node:path";
+import type { ResolveUse } from "./use";
+import { modulePath } from "./modules";
 import { translateItems } from "./items";
 
 // Only accept the small Rust grammar that this version can translate completely.
-export function translate(source: string, target = "main.ts"): string {
-  if (/^(?:\s|\/\/[^\n]*\n)*(?:pub\s+(?:enum|struct|fn)\b|use\s+rustc_span\s*::|#\[derive\b)/.test(source)) {
-    const path = relative(dirname(resolve(target)), resolve(import.meta.dir, "compat"));
-    return translateItems(source, path.startsWith("../") ? path : "./" + path);
+export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse): string {
+  if (/^(?:\s|\/\/[^\n]*\n)*(?:include!|cfg_select!|pub\b|(?:use|mod|extern\s+crate)\s+|#!?\[(?:allow|deny|warn|expect|forbid|derive|path|cfg|cfg_attr|doc)\b)/.test(source)) {
+    const path = modulePath(target, resolve(import.meta.dir, "compat"));
+    return translateItems(source, path, resolveUse);
   }
   let offset = 0;
   const lines = ["function main() {"];

@@ -256,3 +256,850 @@ README 將 UTF-8 與 emoji 列為極高優先級，排除限 ASCII 的 C。Bun 1
 實際輸出從 tokenize 到 advance_token 為 61.02%，新增方法含 class 結尾為 61.65%。按來源順序處理守衛，將連續無守衛的字元與單元變體分支合併成 switch，透過區域 K 保留短名稱。支援此段所需的 let Some else、雙字元前瞻、閉包和帶資料的變體。仍依賴 rustc_lexer 的萬用匯入與部分模式形狀。
 
 27 項測試通過。直接組合上游 Token 到 Base 的定義和翻譯後的游標，測試標點、斜線、兩種 GuardedStrPrefix、空白與 EOF。另改動測試輸入的 Rust 分支並加入 🙂 常值，驗證輸出跟隨來源且長度為 4 bytes。Bun 1.5.0 ARM64 對實際產物加未完成方法替身測試 26 種標點、EOF 與 ##，通過 strict（外部 @types/bun）及 Native AOT，causes=0、unknown calls=0。完整 lexer 仍依賴 frontmatter、識別字、字串、註解等方法。
+
+### cc8473f 後續，hello.rs 詞法分析已跑通
+
+由 rustc_lexer/src/lib.rs 讀取 Token 到 Base、tokenize 到 advance_token，再接上 whitespace、ident_or_unknown_prefix、invalid_ident、double_quoted_string、eat_literal_suffix、eat_identifier、is_emoji。後七項與前段游標合併的非連續片段相似度約 61.47%，未計入另譯的 Token 到 Base。這次優先驗證 Hello World 實際使用的分支，尚未翻譯 frontmatter、註解、數字等其他路徑。is_emoji 使用 Bun 的 Unicode Emoji 屬性並排除 ASCII，Unicode 資料版本可能和上游不同。
+
+執行 `bun test tests/lexer.test.ts`。測試從上游原始碼產生 TS，直接執行翻譯後的 tokenize，未使用手寫 lexer 或預先切好的 token 作輸入。核對 examples/hello.rs 的 17 個 token、每個原始文字片段、UTF-8 長度與 EOF，總長 45 bytes。另驗證中文、複合 emoji、跳脫引號、未閉合字串及無效識別字。全專案 28 項測試通過。ARM64 Native AOT 暫存測試使用未完成方法的拋錯替身，執行相同範例核對數量和總長，causes=0、unknown calls=0。尚未產生完整 lib.ts、AST 或 LLVM IR。
+
+### rustc_parse 跨模組匯入預檢，待選擇
+
+目標為 rustc_parse/src/lexer/mod.rs 的 Lexer 到 mk_sp，連同原始檔內相關的六組 use（rustc_ast::token、rustc_errors、rustc_lexer、rustc_session::parse、rustc_span、crate::lexer::diagnostics）。各組保留整組名稱。預檢以 interface、class、private constructor 和 self 別名翻譯，另計入相容層匯入。比較的是選取的片段，未計入依賴檔或設定檔。
+
+| 匯入方式 | 相似度 | Native AOT causes |
+|---|---:|---:|
+| A 相對路徑 ../../../rustc_lexer/src/lib | 56.28% | 0 |
+| B tsconfig.json 的 paths 對應 rustc_lexer | 60.17% | 0 |
+| C 同層 ./deps 集中匯出 | 58.97% | 0 |
+
+推薦 B，保留 output 對稱目錄。三組以暫存的模組替身通過 Bun 1.5.0 strict、原生編譯與 mk_sp 呼叫，僅證明路徑解析和測試程式可執行。實際模組尚未翻譯，匯出方式與型別仍可能改變相似度。未修改正式設定或套用匯入規則。
+
+### Rust 匯入與目的地路徑
+
+參照上游 rustc_parse 的 parse_use_tree、rustc_expand 的 default_submod_path、rustc_resolve 的 build_reduced_graph_for_use_tree 與 resolve_imports。由 src/use.ts 解析群組與路徑，src/modules.ts 從 crate 入口依照 mod 建立檔案模組關係。單檔與批次模式都可注入來源和輸出根目錄。路徑別名由實際依賴產生。原本的 rustc_span::Symbol、sym 相容宣告仍在，使用範圍限於真實依賴尚未可用時。
+
+| 原缺口 | 已驗證 | 限制 |
+|---|---|---|
+| use foo::* | 模組與無資料列舉、顯式名稱優先 | 帶資料變體建構子、巨集和 trait 仍不完整 |
+| pub use | 私有檔案模組重匯出公開項目、as 改名、type 匯入 | 不涵蓋每種命名空間和可見性組合 |
+| use ::foo::Bar | 現代 edition 的本機路徑依賴、套件改名 | 未實作完整 extern prelude 或 Cargo workspace 解析 |
+| use foo::Bar as _ | 驗證路徑，不產生名為 _ 的變數 | 未接上匿名 trait 的方法查找 |
+| #[path] mod | 以宣告位置選擇檔案，依模組父子關係處理 super | 行內 mod、cfg_attr 和部分巨集已補上，見下節 |
+| 循環、可見性、衝突 | 函式互相匯入、拒絕循環 mod、跨 crate 私有項目、重複綁定和被使用的歧義名稱 | 尚未實作 rustc 完整的反覆名稱解析，亦未處理所有初始化次序 |
+
+執行 bun test tests/modules.test.ts。重匯出測試首次僅 54.55%，查明因為 use 中的模組前綴造成多餘的命名空間匯入。改用項目內的實際引用後，同一測試通過原來 60% 門檻。兩個獨立的原生測試專案分別執行跨 crate 重匯出與循環函式匯入，Bun 1.5.0 ARM64 strict 及 compile --no-script --explain=json 通過，兩者 causes=0。完整 compiler 樹仍僅有兩份成功的整檔輸出，測試中的合成模組不計入該數字。
+
+### compiler 全樹匯入稽核
+
+`bun src/import-audit.ts --json` 在 Linux ARM64、預設 feature 下掃描 2,277 個 Rust 檔。辨識出 18,249 條 use、84 條 extern crate 和 1,777 條 mod（含 128 個行內模組）。這些指令的語法掃描沒有報錯。21 處巨集模板只做結構檢查，另有 63 處形似 mod 的巨集參數。語法掃描包含未啟用分支。入口涵蓋函式庫、僅有執行檔的套件及建置腳本。建置腳本只讀取宣告，使用獨立的 build-dependencies。
+
+| 名稱解析的輸入 | 找到樹內宣告 | 外部路徑 | 找不到宣告 |
+|---|---:|---:|---:|
+| 只讀 compiler | 33,903 | 5,035 | 1,923 |
+| 另指定 synstructure 0.14.0 的 src/macros.rs 和 proc-macro feature | 34,555 | 5,035 | 1,271 |
+
+模組圖有 2,060 個獨立來源檔及 2,135 個模組作用域。另 217 個檔案涵蓋測試、範例、條件分支、include! 的內容等。40,861 條路徑包含群組拆分、區塊內匯入、部分巨集展開及 extern crate。萬用匯入只計一條來源路徑。外部路徑可辨識套件，尚未逐一驗證外部符號。這些數字不能換算成 TS 翻譯率。
+
+- 已用上游測試驗證 rustc_ast 的 util::case::Case、visit::Visitor、rustc_lint 的 LateLintPass、rustc_middle 的 ty::TypeFoldable，以及同名模組與函式、泛型列舉變體、auto trait。
+- 已支援部分 macro_use、macro_export、巨集回呼與重複參數。外部巨集宣告可用參數注入，不會下載或執行第三方程式。仍缺完整 Cargo feature 合併、所有目標的 cfg、巨集衛生與程序巨集執行。
+- 另提供 synstructure 後仍找不到 rustc_abi::FieldIdx（83 次）、VariantIdx（65 次）、rustc_middle::query::Providers（61 次）和 rustc_infer::infer::TyCtxtInferExt（53 次）等。這些名稱來自 newtype_index!、查詢巨集及 extension 屬性。未將巨集輸入中看似宣告的文字當成已驗證的匯出。
+- 部分區塊 use 已能產生 TS。初版稽核能沿外層區塊追蹤別名。TS 對非連續 use 的支援見下方更新。完整區塊作用域與 trait 方法查找仍待實作。
+
+### 停點：行內模組的相似度
+
+取 compiler/rustc_ast/src/lib.rs 第 18 至 25 行的六個子模組作比較。原始開頭為 `pub mod util { pub mod case; pub mod classify; … }`。下表只節錄第一個子模組的寫法。TS 用 $case 避免 JS 保留字衝突。
+
+| 方案 | 寫法節錄 | 片段相似度 | Native AOT causes |
+|---|---|---:|---:|
+| A 命名空間 | `import * as $use0 from "./util/case"; export namespace util { export import $case = $use0; }` | 19.53% | 0 |
+| B 物件 | `import * as $case from "./util/case"; export const util = { $case } as const;` | 22.34% | 0 |
+| C 另外產生索引檔 | `export * as util from "./util/index";` 搭配 `export * as $case from "./case";` | 主檔 15.96%，合併索引 30.32% | 0 |
+
+三組測試用實際 case.ts 和另外五個模組的簡化替身，以同一份測試讀取全部六個匯出。Bun Native AOT --no-script --explain=json 都能編譯及執行，未知呼叫皆為零。B 的物件無法直接作為型別命名空間。C 增加非對稱檔案。優先保留 A 作為片段實驗，等整檔可翻譯時依原門檻重新評估。三組均未寫進 output。另一次含兩個區塊別名和 enum 的合成測試有兩個只執行一次的 computed-name，位置是兩個 enum 成員。
+
+### 自動產生 Rust 路徑對照
+
+已將完整項目路徑接到跨 crate 匯入。以 rustc_parse/src/parser/ty.rs 的 `use rustc_ast::util::case::Case;` 為例，對應的 `import { Case } from "rustc_ast::util::case::Case";` 單行相似度為 65.22%。這個分數只涵蓋一行 use，前述行內模組宣告的停點仍保留。
+
+路徑對照由翻譯器寫入 output/tsconfig.json。Bun 不能靠單一萬用路徑把任意層數的 :: 全換成 /，因此逐項登記來源模組和實際輸出。預設完整重建會清理已失效的對照。標準位置的單檔翻譯只更新該檔及引用到的路徑。測試涵蓋自訂 crate 入口、改名依賴、mod.rs、行內模組、#[path]、pub use、項目改名和保留手寫設定。
+
+本次實際重建產生 2 個 TS 檔和 5 條 paths，原有 TS 內容不變。另在暫存鏡像使用產生的設定匯入 Case、EntryPointType、entry_point_type，驗證兩種路徑取得同一個 Case 物件及 main 的入口判定。Bun 1.5.0 ARM64 strict、一般執行、Native AOT --no-script --explain=json 皆通過，causes=0，unknown calls=0。
+
+### 跨 crate 巨集與區塊作用域更新
+
+在翻譯支援的函式區塊內，先收集該層的 use，再依序產生敘述。已測試先引用後匯入、兩個 use 之間插入其他敘述，以及子區塊透過外層別名匯入。稽核會區分不同函式裡的同名行內模組，並讓 super 指向所屬模組。函式內宣告 mod 尚未接入 TS 輸出。
+
+已支援部分跨 crate 的 macro_rules 展開，包括從私有模組匯出的巨集、依賴改名、$crate 指向定義端、複合型別與表達式參數。已用上游的 DefIdMap、NodeMap、OutputType、AstFragmentKind、MutVisitor、Thir、ACCEPTED_LANG_FEATURES 驗證。程序巨集部分會追蹤轉呼叫、syn 解析的名稱與可見性，以及 quote! 送出的宣告。僅有相符證據時標為 inferred。這仍無法驗證巨集執行結果，生成 TS 時會拒絕這些匯入。
+
+| 稽核方式 | 樹內宣告 | 推斷 | 未解析 | 外部 | 總路徑 |
+|---|---:|---:|---:|---:|---:|
+| 只用 compiler | 34,669 | 878 | 921 | 5,035 | 41,503 |
+| 加入 synstructure 0.14.0 與 bitflags 2.13.2 | 35,431 | 878 | 189 | 5,035 | 41,533 |
+
+預設比上次多掃出 642 條路徑，包括展開 lint 巨集後的區塊匯入。額外提供兩個套件的巨集來源後又增加 30 條。878 條推斷中，595 條來自 newtype_index，283 條來自 extension。另有 rustc_middle::query::Providers 等待處理。兩次掃描都沒有模組或解析例外。以下指令使用環境變數指向兩個套件的 src 目錄。
+
+```sh
+bun src/import-audit.ts --json \
+  --macro-source=synstructure:proc-macro="$SYNSTRUCTURE_SRC/macros.rs" \
+  --macro-source=bitflags="$BITFLAGS_SRC/lib.rs" \
+  --macro-source=bitflags="$BITFLAGS_SRC/public.rs" > imports.json
+```
+
+### Bun 內建巨集與原生編譯
+
+用同一組 Case 成員值測試本機 Bun 1.5.0 ARM64。一般執行支援 `import { getCases } from "./macro" with { type: "macro" }`，直接 `bun compile --no-script --explain=json` 呼叫 getCases() 會回報 TS100053，Macros are disabled。先以 bun build --target=bun 展開再原生編譯可以輸出 0 1。直接使用 TS 常數物件或既有的 Case enum 也輸出 0 1，三者 causes=0、unknown calls=0。這個測試只涵蓋成員值讀取，沒有比較吞吐量。保留純 Bun 的 Rust 解析與 TS 生成流程，輸出不依賴 Bun macro。
+
+本輪 51 項測試與 Bun strict 通過。巢狀區塊匯入案例的原生執行通過，causes=0、unknown calls=0。重建 compiler 的兩個成功輸出與 tsconfig.json 和既有檔案一致，仍有 2,275 個檔案未完成整檔翻譯。
+
+### 程序巨集產生的模組、查詢回呼與標準庫巨集
+
+新增對 `pub macro`、區塊參數、`${concat(...)}`、外部 ABI 宣告，以及本地依賴要求和轉送的 feature 的解析。尚未模擬完整的 Cargo 工作區與可選依賴選擇。外部 ABI 宣告只能定位名稱，產生 TS 時仍需要實作。
+
+`rustc_middle::query::Providers` 經過程序巨集產生的回呼才宣告。`rustc_span::symbol::kw::MacroRules` 則來自程序巨集讀取的關鍵字清單。稽核追蹤輸入、轉呼叫和輸出模板，保留生成模組的可見性。兩者都列為 `inferred`，無法據此直接產生 TS 匯入。
+
+標準庫的 `thread_local!` 會轉呼叫 `$crate::thread::local_impl::thread_local_process_attrs!`。提供巨集來源與模組路徑後，解析器能追到 `rustc_thread_pool::tlv::TLV` 的 const 宣告。這只驗證宣告，尚未實作執行緒區域儲存。
+
+| 稽核來源 | 樹內宣告 | 樹外宣告 | 推斷 | 未解析 | 外部待核對 | 總路徑 |
+|---|---:|---:|---:|---:|---:|---:|
+| 只用 compiler | 34,805 | 0 | 978 | 752 | 5,037 | 41,572 |
+| 加入 library、std 巨集、synstructure 0.14.0 和 bitflags 2.13.2 | 35,568 | 19 | 978 | 0 | 5,037 | 41,602 |
+
+兩次靜態掃描都涵蓋 2,277 份來源，沒有匯入語法錯誤。主機設定的模組圖包含 2,062 份來源，其餘 215 份列在 outside。外部巨集展開後多出 30 條路徑。預設未解析項目有 579 條以 rustc_macros 開頭、66 條以 rustc_type_ir_macros 開頭。兩種模式都仍有推斷和外部項目，因此稽核退出碼均為 1。執行方式見 README。
+
+完整重建仍產生兩份 TS 和 tsconfig.json，與原輸出逐檔一致。其餘 2,275 份仍無法整檔翻譯。區塊別名案例通過 Bun 原生編譯與執行，--explain=json 回報 causes=0，unknown calls=0。
+
+### 標準庫與本機套件原始碼稽核
+
+標準庫的重新匯出可以跨 crate。例如 `std::fmt::Debug` 落在 `core/src/fmt/mod.rs`，`std::sync::Arc` 落在 `alloc/src/rcs/arc.rs`。本輪補上了 `const trait`、`impl(self) trait`、`const extern`、常數或型別位置的 `cfg_select!`、巨集呼叫前的 cfg，以及巨集參數的 item 和逗號分隔 meta。標準庫和 compiler 的套件 feature 分開處理，避免把標準庫的 rustc-dep-of-std 套到 compiler 直接依賴的 libc。
+
+從上游 Cargo.lock 和本機快取核對到 152 組套件名稱與版本。追蹤 `tracing::instrument` 到 `tracing-attributes-0.1.31/src/lib.rs`，以及 `libc::sysconf` 到 `libc-0.2.191/src/unix/mod.rs`。自動查找巨集與另行明列三組巨集來源的完整 JSON 結果逐位元組一致。
+
+| 稽核來源 | 樹內宣告 | 樹外宣告 | 推斷 | 未解析 | 外部待核對 | 總路徑 |
+|---|---:|---:|---:|---:|---:|---:|
+| 只用 compiler | 34,805 | 0 | 978 | 752 | 5,037 | 41,572 |
+| 加入 library | 34,806 | 2,533 | 978 | 732 | 2,523 | 41,572 |
+| 加入 library、鎖定檔和本機套件快取 | 35,568 | 3,715 | 978 | 0 | 1,341 | 41,602 |
+
+三種模式均無匯入語法、模組或解析例外。最後一組剩下的外部路徑以 rustc_hash 306 條、thin_vec 167 條、smallvec 140 條和 gccjit 131 條最多。數字會隨本機來源、主機條件和上游版本改變。程序巨集推斷、外部依賴以及模組圖外的 215 份檔案仍須分開處理。
+
+59 項測試和 Bun strict 通過。重建結果仍為 2 份 TS 和 tsconfig.json，與既有輸出相同。區塊匯入的原生編譯案例執行成功，causes=0、unknown calls=0。
+
+### 後端鎖定檔、獨立快取與生成檔
+
+上游根目錄的 Cargo.lock 不包含所有後端依賴。例如 Cranelift 使用 gimli 0.33.0，根目錄記錄 0.34.0。現在會先在各鎖定檔內解析套件版本，再以使用端的套件名稱和版本核對依賴。若多個工作區對同名同版本套件仍有多種相容選擇，會保留為外部待核對項目。對啟用 rustc_private 並明列 extern crate 的目標，會查找 compiler 依賴中唯一符合的函式庫，這只能定位原始碼，不能驗證系統已安裝對應的二進位函式庫。
+
+補上了區塊內巨集和同名 crate 並存、#[macro_use] extern crate、可選依賴的隱含 feature、第三方套件間的巨集呼叫。用 Bun 建立獨立快取，按三份鎖定檔驗證 106 個套件版本。加入既有本機套件快取後，報告逐位元組相同。沒有執行 Cargo、rustc 或第三方建置程式。
+
+| 稽核方式 | 樹內宣告 | 樹外宣告 | 推斷 | 未解析 | 外部待核對 | 總路徑 |
+|---|---:|---:|---:|---:|---:|---:|
+| 只用 compiler | 34,805 | 0 | 978 | 752 | 5,037 | 41,572 |
+| 加入 library、獨立快取、三份鎖定檔 | 35,568 | 5,053 | 981 | 0 | 0 | 41,602 |
+
+主機設定下 2,062 個檔案進入模組圖，另有 215 個檔案只做了語法掃描。第二種模式還有 598 條 newtype_index、283 條 extension、94 條 rustc_queries、3 條 symbols 和 3 條建置產生器推斷。這 3 條分別是 opcodes.rs 的 InstructionData 與 Opcode，以及 inst_builder.rs 的 InstBuilder。靜態分析會追蹤建置呼叫、檔名參數、輸出串流和宣告模板，未驗證實際生成內容。提供 OUT_DIR 時以生成檔為準。兩次稽核皆因剩餘項目回傳 1。
+
+62 項測試與 Bun strict 通過。重建仍只有 2 份成功的 TS 和 tsconfig.json，與原輸出相同，2,275 份來源尚未整檔翻譯。區塊別名原生編譯與執行測試通過，causes=0、unknown calls=0。
+
+### 從程序巨集模板展開匯入宣告
+
+新增 `expanded` 狀態，把 Bun 實際展開並重新掃描的 Rust 宣告與只靠模板推斷的名稱分開。這一輪沒有將展開後的 Rust 寫回 compiler，也沒有跳過相似度檢查去產生 TS。
+
+- `newtype_index!` 讀取委派的 syn 解析程式與 quote 模板。按輸入展開可見性、自訂常數、上限、格式及條件實作。更改模板內的建構函式名稱或預設上限會反映在結果中。
+- `#[extension]` 讀取 trait 及 impl 的輸入，把方法簽名與關聯常數放進 trait，保留原 impl 的方法內容。測試涵蓋泛型、where、解構參數及 mut self。
+- `rustc_queries!` 將 332 個查詢和 8 個非查詢項目送入三個回呼的 macro_rules 模式。解析到 1,660 個新增作用域和 6,319 條額外匯入。分析只涵蓋匯入需要的輸出，未重建 rust-analyzer 提示或文件註解。
+- `symbols!` 按插入順序建立索引，處理 ASCII 數字與字母及延後插入的環境值。稽核用上游 src/version 的 1.102.0 作為 CFG_RELEASE，此設定下 MacroRules 為 65、main 為 1228、預先定義符號共 2,469 個。產生的兩個模組各新增一條 `use super::Symbol`。
+
+| 稽核來源 | 樹內宣告 | 樹外宣告 | 展開 | 推斷 | 未解析 | 外部待核對 | 總路徑 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| 只用 compiler | 36,807 | 0 | 5,292 | 3 | 752 | 5,037 | 47,891 |
+| 加入 library、獨立快取、三份鎖定檔 | 37,570 | 5,053 | 5,292 | 6 | 0 | 0 | 47,921 |
+| 再提供 CFG_RELEASE | 37,572 | 5,053 | 5,295 | 3 | 0 | 0 | 47,923 |
+
+逐條比對上一輪含依賴的 41,602 筆紀錄，978 條程序巨集推斷改為展開，其餘 40,624 筆狀態相同。新增 6,321 筆。三條建置產物推斷仍需用實際的 opcodes.rs 和 inst_builder.rs 核對。主機模組圖外仍有 215 份來源，只做了語法掃描。稽核仍回傳 1。
+
+68 項測試與 Bun strict 通過。重新翻譯仍只有 2 份 TS 整檔成功，與原有輸出和 tsconfig.json 一致。區塊別名的 Native AOT 案例執行成功，causes=0、unknown calls=0。這項測試沒有執行尚未轉為 TS 的程序巨集產物。
+
+## 雙架構匯入與測試入口
+
+以 `bun src/compiler-audit.ts` 搭配 README 的快取、鎖定檔、標準庫與 CFG_RELEASE=1.102.0 驗證。兩個 CPU 設定分開解析 cfg，各自啟用測試與 Cranelift JIT。額外移除 rustc_data_structures 的 unix 條件，只用於檢查檔案鎖備援分支。
+
+| 設定 | 讀入 .rs | 圖外 .rs | 樹內宣告 | 樹外宣告 | 已展開 | 推斷 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| ARM64 | 2,264 | 13 | 73,010 | 10,008 | 10,522 | 6 |
+| x64 | 2,275 | 2 | 73,010 | 10,011 | 10,522 | 6 |
+| 備援分支 | 2,065 | 212 | 37,572 | 5,043 | 5,295 | 3 |
+
+合併後 2,277 份來源都有讀入。各次的語法失敗、unresolved、external、module-error 與 resolution-error 均為 0。相同檔案可能同時出現在普通入口與測試入口，紀錄數不可直接相加當成不同的 use 數。三個 Cranelift 名稱 InstructionData、Opcode、InstBuilder 依然需要實際建置產物核對。稽核回傳 1。
+
+- 已支援單元測試的 cfg(test)、整合測試的自動及顯式入口、autotests、required-features 與開發依賴。以入口區分模組快取，讓不同測試共用的 common/mod.rs 各自解析 super。
+- 已處理子模組內部的 #![macro_use]、腳本首行、2015 版入口與指定的外部 crate。include! 讀入的來源另列 included。兩個 unwinding_difftest 文字片段依產生器順序放進同一作用域，僅查核這兩段的匯入。沒有執行產生器或重建中間隨機產生的函式。
+- 兩種架構分別翻譯整樹，各有 2 份 TS 成功、2,275 份未支援。兩次成功的輸出與 tsconfig.json 均與現有 output 相同。檔案覆蓋只計入匯入分析，沒有驗證所有 feature、作業系統或全部 Rust 語意。
+- 相似度仍以原始檔為準。只含兩個互斥架構 enum 的測試檔選定 ARM64 後僅 48.61%，已測試低於 60% 時兩個架構都拒絕寫入。未變更正式輸出的門檻。
+
+ARM64 主機跑完 72 項測試與 Bun strict。跨檔別名案例的 ARM64 Native AOT 執行成功，causes=0。以 QEMU 執行 x64 Bun 1.4.5，關閉 JIT，驗證 4 項匯入及架構測試、26 項翻譯及詞法與相似度測試，另執行跨檔別名範例及單檔 hello.rs → hello.ts。x64 這版 Bun 會將 String.raw 範本中的中文改寫成反斜線 u 字面文字，已改用插值並斷言測試輸入包含原始中文。尚未在 x64 實機或 x64 Native AOT 驗證。
+
+## 以發布原始碼查核 Cranelift 生成名稱
+
+取得 cranelift-codegen 0.138.0 的 [rustdoc JSON](https://docs.rs/crate/cranelift-codegen/0.138.0/json)。Rustdoc 記錄的建置目標是 x86_64-unknown-linux-gnu。用 Bun 內建的 Zstandard 解壓縮及 HTMLRewriter 還原生成原始碼，核對本地 build.rs 的呼叫、目標檔、模組和公開型別，再依本次 cfg 解析該段 Rust token。具體位置如下。
+
+| 匯入的名稱 | 定義模組 | 發布來源 |
+| --- | --- | --- |
+| InstructionData | ir::instructions | [opcodes.rs 第 200–405 行](https://docs.rs/cranelift-codegen/0.138.0/src/cranelift_codegen/opt/rustwide/target/x86_64-unknown-linux-gnu/debug/build/cranelift-codegen/07dee4b0edce8ae8/out/opcodes.rs.html#200-405) |
+| Opcode | ir::instructions | [opcodes.rs 第 1612–2048 行](https://docs.rs/cranelift-codegen/0.138.0/src/cranelift_codegen/opt/rustwide/target/x86_64-unknown-linux-gnu/debug/build/cranelift-codegen/07dee4b0edce8ae8/out/opcodes.rs.html#1612-2048) |
+| InstBuilder | ir::builder | [inst_builder.rs 第 17–4923 行](https://docs.rs/cranelift-codegen/0.138.0/src/cranelift_codegen/opt/rustwide/target/x86_64-unknown-linux-gnu/debug/build/cranelift-codegen/07dee4b0edce8ae8/out/inst_builder.rs.html#17-4923) |
+
+在鎖定版本的 cranelift-codegen-meta/src/lib.rs，generate_rust 先以 shared::define() 建立共同定義。gen_inst::generate 接收共用的 all_formats、all_instructions、檔名與輸出目錄，位在逐一處理 ISA 的迴圈前。已核對 src/shared、src/cdsl 和 src/gen_inst.rs，這三個宣告沒有依 CPU 切換。據此在範例命令明列兩個共用檔名。ARM64 使用的是同一份發布來源，仍缺獨立的 ARM64 建置產物。未提供共用設定時，跨目標證據保留 inferred。
+
+兩個新測試涵蓋版本、路徑、宣告種類、行號、HTML 實體、中文與 emoji、來源雜湊、平台隔離、同名條件分支及 TS 輸出限制。ARM64 的 74 項測試和 strict 檢查通過，QEMU 的 x64 Bun 也通過兩個新測試。
+
+### 別名片段實驗
+
+以 compiler/rustc_errors/src/markdown/tests/parse.rs 的 `use ParseOpt as PO;` 測量。原檔另有 `use super::*;`。前兩個方案假設已有 ParseOpt 綁定，第三個假設提供者可直接匯出 ParseOpt。以兩個變體的測試 enum 分別驗證值與型別位置。
+
+| TS 片段 | 單行相似度 | ARM64 AOT causes | 未知呼叫 |
+| --- | ---: | ---: | ---: |
+| `import PO = ParseOpt;` | 27.78% | 0 | 0 |
+| `const PO = ParseOpt; type PO = ParseOpt;` | 39.39% | 0 | 0 |
+| `import { ParseOpt as PO } from "./parse";` | 38.24% | 0 | 0 |
+
+三個案例都能以 Native AOT 編譯與執行。單行分數不能代表整檔，暫未變更正式輸出。現有區塊別名已能用 const 與 type，模組層的同檔 enum 別名仍需補齊型別行為。
+
+### 雙架構重跑結果
+
+提供發布快取和兩個明列共用的檔案後，compiler-audit 首次回傳 0。ARM64 共 93,546 筆中 6 筆轉為 shared-published，x64 共 93,549 筆中 6 筆轉為 published，備援探測 47,913 筆中 3 筆轉為 shared-published。逐筆核對原始報告，其餘紀錄均相同。兩個架構與備援分支合計仍涵蓋 2,277 個來源檔。這個結果只保證所選條件下已收集的匯入都有來源證據，沒有執行全部巨集或確認每個宣告均有可執行的 TS。
+
+## 跨 crate 公開模組別名與完整轉送
+
+上游 rustc_middle/src/infer/canonical.rs 使用 `pub use rustc_type_ir as ir;`。先前解析到原始宣告就丟掉這一層名字。現在能沿公開模組別名保留消費端路徑，並用路徑表指向實際提供項目的檔案。四個測試 crate 串接兩層別名，確認原始 enum 的物件身分不變，公開子模組可載入，私有子模組沒有透過別名公開。單檔重譯提供者仍保留入口，改名則清掉舊路徑和依賴該別名的對照。手寫 tsconfig 仍保留。
+
+另以 compiler/rustc_driver/src/lib.rs 全檔及其 Cargo.toml 原文驗證單一 `pub use rustc_driver_impl::*;`。這個隔離測試的提供者只取自 compiler/rustc_driver_impl/src/lib.rs 的 `pub enum Compilation { Stop, Continue }`。這個 enum 沒有取代專案內的完整來源。
+
+| TS 寫法 | rustc_driver 入口整檔相似度 | ARM64 AOT causes | 行為 |
+| --- | ---: | ---: | --- |
+| `export * from "rustc_driver_impl";` | 54.84% | 未測 | 未過門檻 |
+| `export * from "rustc_driver_impl::*";` | 64.71% | 0 | Bun 會把 Missing 也解析到入口檔 |
+| `export * from "rustc_driver_impl::";` | 63.64% | 0 | 精確命中，找不到 Missing |
+
+後兩種路徑先用相同的 enum 與函式做解析和 AOT 實驗。正式選用第三種，另用上游入口和 Compilation 測試。翻譯器用 Bun.Transpiler 掃描 TS 執行時匯出，補查型別宣告，只有公開名稱與 Rust 萬用匯入相符時才整體轉送。若有額外的型別、非公開項目或間接匯出，回到逐項處理。尚未翻譯的提供者仍會阻止輸出。
+
+76 項測試、Bun strict 檢查通過。兩層別名和整體轉送都通過 ARM64 執行、Native AOT 以及 QEMU 下的 x64 Bun 執行，ARM64 AOT 的 causes 與未知呼叫均為 0。未測 x64 Native AOT。別名修改後的完整匯入稽核回傳 0，JSON 與前次逐位元組相同。兩架構分別重建真實 compiler，各產生 2 份 TS，另 2,275 份尚未支援，與現有 output 一致。rustc_driver 的實際停點是依賴 rustc_driver_impl/src/lib.rs 尚未翻譯。
+
+## enum 變體匯入及 rustc_lexer 的五條 use
+
+Rust 重新匯出變體時同時保留 enum 與變體身分。兩條路徑指向同一個變體可合併，同一個 enum 的兩個不同變體若都改成同名則仍需報衝突。變體本身不可再當成 enum 匯入其他變體。已用 rustc_lint_defs 的 Level 六個變體、共用來源和不同來源的多層重新匯出驗證。
+
+跨檔案只匯入變體時，Rust 沒有把父 enum 的名稱帶進本地作用域。TS 需要父物件，因此先找已有的具名綁定，若名稱會撞到本地宣告或其他來源才配置 $enum0、$enum1 等內部別名。包含垂直及水平方向判斷的三檔測試，入口 65.61%、left 68.18%、right 70.21%。四個方向都通過。ARM64 Native AOT 的 causes 與未知呼叫都是 0。
+
+### 已驗證的 lexer 片段
+
+從 compiler/rustc_lexer/src/lib.rs 檔頭到 Base 的原文開始，合併 tokenize 至 advance_token 與處理空白、識別字、字串及 emoji 的方法。五條 use 都保留在輸入內。使用原本的 compiler 模組索引，沒有用檔名判斷應匯入什麼。
+
+| Rust | 翻譯行為 |
+| --- | --- |
+| `use std::str::Chars;` | 在共用 import 匯入 type Chars |
+| `use LiteralKind::*;` | 依宣告找出 RawStr、ByteStr 等變體的來源 |
+| `use TokenKind::*;` | 依宣告決定 Literal 等變體的來源，單字元分支仍共用區域 K |
+| `use rustc_unicode::{unicode_ident, unicode_properties};` | 追蹤上游巨集重新匯出的外部名稱，再接到相容層 |
+| `use unicode_properties::UnicodeEmoji;` | 解析前一條 use，再使用 Bun 的 Unicode Emoji 屬性 |
+
+兩個 enum 改名並調換兩條 use 的順序時，輸出的標籤來源與區域別名會隨輸入改變。明列路徑、作用域與其他模組的同名宣告仍優先。啟用同檔簡化的條件是模組層的萬用匯入均來自同檔私有 use，且沒有區塊內萬用匯入。測試片段需要包含實際 use 與 enum 定義，翻譯器不再依裸變體名稱猜測 TokenKind 或 LiteralKind。
+
+非連續片段按標準輸出位置計算為 63.42%。其中從 tokenize 開始的部分單獨比對為 62.94%，未額外計入合併到檔頭的共用 import。兩種目標架構產出的片段相同。一般 Bun 執行不使用替身，從 examples/hello.rs 取得 17 個 token、45 bytes，另驗證中文與 emoji。完整 lexer 仍停在 strip_shebang 的 `if let Some(input_tail) = input.strip_prefix("#!")`。
+
+這個片段省略 frontmatter、line_comment、block_comment、raw_double_quoted_string、c_or_byte_string、number、lifetime_or_char。片段單獨做 strict 仍會報錯。只在 ARM64 Native AOT 測試檔加入這七個方法的拋錯替身，測試通過 strict，執行 Hello World、中文與 emoji，causes=0、unknown calls=0。未驗證 x64 Native AOT。ARM64 專案測試 83 項通過、Bun strict 通過。QEMU 的 x64 Bun 另跑 10 項相關測試通過。完整 ARM64、x64 重建各 2 檔成功，2,275 檔未支援，既有 output 無差異。
+
+### 仍受相似度阻擋的短檔
+
+第一版合成案例讓函式以 u32 回傳 enum，Rust 型別不符，45.22% 作廢。修正為 `use left::Direction::{self as Vertical, North, South};` 與 `use right::Direction::{self as Horizontal, East};`，回傳型別分別為 Vertical 與 Horizontal。以下用相同整檔與四個結果驗證。所有實驗均通過 ARM64 strict、Native AOT 與執行，causes=0、未知呼叫為 0。
+
+| 做法 | 整檔相似度 |
+| --- | ---: |
+| 父 enum 與內部別名重複匯入 | 51.77% |
+| 共用 Vertical 與 Horizontal，逐一 const 綁定 | 56.98% |
+| 共用別名，改成解構綁定 | 57.55% |
+| 在使用處寫 Vertical.North 等完整名稱 | 53.23% |
+
+一般解析器會重用現有的 enum 別名。這個短檔仍在 60% 以下，測試會確認沒有寫出入口檔。若需要優先改善短檔，解構是本次分數最高的候選，仍不足以過門檻。
+
+另一個公開轉送案例只取 rustc_lint_defs 的 `pub use self::Level::*;` 加上 Level 原始定義。逐項 export const 為 20.50%，解構 export const 為 42.24%，兩者 ARM64 AOT 的 causes 與未知呼叫皆為 0。這是片段結果，未變更正式公開轉送規則。
+
+更新後以相同的標準庫、依賴快取、公開生成宣告與兩個明列的共用檔名再跑 compiler-audit，回傳 0，JSON 與改動前逐位元組相同。兩個架構與備援條件合計讀入 2,277 份來源。另在 ARM64 和 QEMU x64 解壓執行分詞示範，逐位元組比對輸出相同。這些結果沒有涵蓋未啟用的條件分支或每一條匯入的 TS 執行。
+
+### x64 與 ARM64 的條件匯入和可選依賴
+
+**已修正**。QEMU 下的 x64 Bun 1.4.5 使用 musl，原先只檢查 glibc 版本，導致 target_env 為空。現在可從 Bun 執行檔的 ELF 載入器辨識 musl。對應的完整名稱為 `x86_64-unknown-linux-musl`。ARM64 主機為 `aarch64-unknown-linux-gnu`。先套用指定架構和移除的 cfg 條件，再選取各種依賴表。測試用兩個順序相反的 enum，驗證同一個 use 在兩種 CPU 上產生不同的對應路徑，且 Bun 執行結果符合各自順序。
+
+**已修正**。過去把可選依賴直接加入模組範圍，快取內未使用的套件也可能間接啟用其他 feature。現在追蹤套件啟用和 feature 轉送，弱轉送等待依賴啟用。以兩種架構分別查詢 rustc_codegen_cranelift 的 `cranelift_jit::JITModule`，關閉 jit 時無法匯入，開啟後可定位外部依賴。仍以整樹各 crate 為獨立入口，尚未分離同一套件的 host 與 target feature 集合。
+
+ARM64 主機 88 項測試及 strict 檢查通過。QEMU x64 關閉 JIT 後通過 7 項架構與依賴測試，沒有在 x64 實機或 x64 Native AOT 驗證。ARM64 主機執行 GNU 的雙架構與備援稽核，合計涵蓋 2,277 檔，結果與前次逐位元組相同。兩個目標各重建出 2 份 TS，和 output 相同。另 2,275 份仍未能完整翻譯，rustc_lexer 仍停在條件式的字元迭代器綁定。
+
+### 跨檔 enum 型別、別名及相容層路徑
+
+**已解決**。原本只在同檔知道 LiteralKind 的欄位型別，跨檔參數和 struct 欄位可能被標成數字標籤。現在從 Rust 宣告追蹤 enum 的組成，沿著 use、改名和公開轉送回查，遇到全部都是具名欄位的 enum 時帶入對應的 Value 型別。必要的型別名被占用會停止翻譯。混合型 enum 仍用原名。這個處理沒有加入 tuple 變體或任意 match 語法。
+
+將 rustc_lexer/src/lib.rs 的宣告拆為兩個測試 crate，另加一條公開轉送。沒有更改 compiler。原本測試暫存目錄到 src/compat.ts 的長相對路徑讓 LiteralKind 到 Base 片段只剩 58.92%，未寫入。相同片段模擬存到專案 output 可得 62.07%。改用受管理的路徑對應後，暫存目錄與專案內可以使用相同的名稱。增量更新會追蹤使用者，最後一個匯入消失就移除對應。
+
+| 測試 crate | 翻譯內容 | 相似度 |
+| --- | --- | ---: |
+| literal | LiteralKind 至 Base | 62.50% |
+| token | Token 至 DocStyle 及 LiteralKind 公開轉送 | 62.85% |
+| chars | Unicode 識別字及 emoji 執行期匯入 | 68.95% |
+| arch | 同模組數字 enum 的公開別名 | 66.67% |
+
+arch 片段的別名放檔尾為 56.36%。放 enum 前可達 76.63%，但執行時會過早讀取。改用 export 並將使用處改成原名是 72.83%，將 export 和本地別名拆開是 71.47%。採用緊接 enum 的單一別名，保持原有引用與初始化順序。
+
+**仍受阻擋**。三個字串變體的短 match，跨兩層 use 改名後保留解構是 48.97%，直接讀 value.terminated 是 46.95%，直接讀欄位並保留來源型別名是 48.11%。三種都未達門檻，測試檢查入口 TS 沒有寫入。
+
+ARM64 主機 92 項測試和 Bun strict 通過。四個案例加入 Bun 型別宣告後另行 strict 通過，ARM64 Native AOT 實際執行，causes=0、unknown=0。QEMU x64 Bun 另跑 11 項通過，解壓示範後重新翻譯 4 檔及執行，output 與 ARM64 一致，印出 true 和中🙂。未驗證 x64 Native AOT。完整匯入稽核與上一輪報告逐位元組相同，兩個目標重建 compiler 各寫入 2 個檔，2,275 個尚未支援。
+
+### 群組匯入與建構函式轉送
+
+**已解決**。原先僅靠 TS 檔是否有 export const 或 export class 來識別 struct 的執行期物件，經過 export 子句重新匯出後，下游可能只得到型別。現在將支援的建構函式資訊放回 Rust struct 的宣告，重新匯出、改名和循環引用都能保留。已支援同模組先定義 struct，之後獨立撰寫含單一 new 的 impl，可使用 pub、const、Self 和同名欄位簡寫。此處只處理已支援的建構形式，沒有完整翻譯 impl 或檢查方法的可見性。
+
+使用 rustc_ast/src/token.rs 的 Token 宣告和 pub const fn new 函式，提供簡化的 TokenKind 及 Span，拆成三個測試 crate。預檢首次未達門檻，未寫入。當只有單一數值型別需要相容層時，改用本地 type 宣告。跨 crate 多項匯入會先解析每個項目，再對同一來源合併。保留不同子模組及公開模組別名的路徑。直接轉送若可能丟失本地綁定，仍使用 import 加 export。含 mod 的既有測試若直接轉送是 55.88%，沿用分開匯入及匯出為 60.98%。
+
+| 片段 | 原本分開逐項匯入 | 調整後 |
+| --- | ---: | ---: |
+| token 宣告與建構 | 59.92% | 64.98% |
+| api 改名轉送並呼叫 | 48.09% | 60.00% |
+| parser 再改名呼叫 | 57.69% | 71.77% |
+
+ARM64 主機測試 95 項和 strict 通過，QEMU x64 Bun 測試 14 項通過。三個測試 crate 的 strict、ARM64 版 Bun、ARM64 Native AOT、QEMU x64 Bun 執行結果一致，保留原 Span 物件，印出 2 6。ARM64 Native AOT 的 causes 和未知呼叫為 0。解壓後由 x64 版 Bun 自動選擇架構重新產生 output，與 ARM64 逐檔相同。尚未跑 x64 Native AOT。完整匯入稽核回傳 0，三組報告與上輪逐位元組相同。兩個目標的整樹翻譯結果維持 2 檔成功，2,275 檔尚未支援。
+
+**仍受阻擋**。取 rustc_ast/src/ast.rs 中一行公開轉送 FloatTy 等六個 enum，另取 rustc_ast_ir 的六個原始 enum 宣告。提供者為 86.55%，單行轉送則如下表。這是片段分數，沒有代表整份 ast.rs。回歸測試確認單行案例未寫出入口。
+
+| 寫法 | 單行相似度 | 限制 |
+| --- | ---: | --- |
+| export 具名轉送 | 55.00% | 保留型別和值 |
+| import 後 export | 50.70% | 可在本檔引用 |
+| import 命名空間後 export const 解構 | 70.00% | JS 可執行，strict 報 TS2749，缺少同名型別 |
+| 解構加六個 type 別名 | 24.48% | 可補回型別，差異過大 |
+
+沒有採用只保留執行期值的解構方案。針對六個名稱中的 FloatTy 另用最小 TS 案例驗證，補回 type 後 strict 通過。
+
+### 群組 self、帶模組路徑的型別與靜態建構函式
+
+**已解決**。之前辨識 use 後，參數或欄位出現 token::Span 仍停在第一個雙冒號。現在型別、回傳值、Option 內的型別和運算式都能沿模組解析。保留明列的群組 self 和模組別名。未明列 use 的依賴可自動補入，重複使用只加一次。檢查不存在、不可見及函式誤用為型別的情況。以 crate 或 super 存取私有兄弟模組時，依 Rust 可見性直接連到來源檔，不必以父模組公開該子模組。三檔驗證的入口為 74.00%、client 64.12%、internal 93.48%，兩條分支均可正常執行。
+
+測試引用 rustc_parse/src/parser/diagnostics.rs 的群組匯入和 rustc_ast/src/token.rs 的 Token、Lit、兩個 new，另外提供簡化的 Span、Symbol、TokenKind、LitKind。入口初次量測為 59.75%，只做記憶體預檢。把 export 移至檔尾是 59.12%，export import 搭配 require 是 61.69%，保留原本參數列尾逗號有無是 60.13%。採用最後一種，繼續用靜態 ES 模組。相同示範其餘三檔最終分數為 token.rs 66.36%、parser 62.96%、implicit 64.06%。這些測量只代表示範，未翻譯完整的 ast 或 parser。
+
+兩個不同物件都提供 new 時，ARM64 Bun Native AOT 的 explain 在四處回報 many-functions。各方案都保留 Type.new 呼叫及一般物件回傳結果。
+
+| 建構方式 | token.rs 相似度 | causes | 未知呼叫 |
+| --- | ---: | ---: | ---: |
+| 原物件方法 | 67.50% | 4 | 4 |
+| 箭頭函式屬性 | 66.99% | 4 | 4 |
+| 具名函式屬性 | 66.30% | 4 | 4 |
+| class 的 static new | 68.19% | 0 | 0 |
+| abstract class 的 static new | 66.36% | 0 | 0 |
+
+採用 abstract class 與同名 interface 合併，避免 TS 使用者誤以為可以直接呼叫空建構式。這個 abstract 限制在 JS 執行期會消失。四檔示範通過 strict，ARM64 Native AOT 與 Bun 都印出 5 42 3。QEMU x64 Bun 解壓後重建相同的 output，結果一致。沒有測 x64 Native AOT。
+
+99 項測試及專案 strict 通過。QEMU x64 版 Bun 另跑 18 項通過。舊 lexer 片段重測相似度 63.41%，仍使用先前七個拋錯替身，ARM64 及 QEMU x64 通過 Hello World、中文與 emoji 驗證。ARM64 Native AOT 的 proven calls 為 50、unknown 和 causes 皆為 0。整樹匯入稽核與前次報告逐位元組相同。兩種架構各寫出 2 份 TS，2,275 份尚未支援。帶泛型的關聯型別及任意方法解析仍未完成。
+
+### 三份完整上游檔案與 derive 匯入
+
+**已解決名稱解析及 TS 輸出**。加入十進位 u8、u32、usize 常數，檢查寬度與 JS 安全整數範圍。Hash 和既有標準 derive 一樣保留於註解。列舉最後一個成員到右括號間的 tidy 註解保留。Rust 原始樹未改動，以下皆為完整檔案的相似度。
+
+| 來源 | 相似度 |
+| --- | ---: |
+| rustc_ast/src/entry.rs | 68.19% |
+| rustc_ast/src/util/case.rs | 86.84% |
+| rustc_session/src/config/sigpipe.rs | 70.91% |
+| rustc_type_ir/src/lang_items.rs | 97.65% |
+| rustc_structures/src/collapse_macro_debug_info.rs | 67.88% |
+
+最後一份在 nightly 條件下引用 rustc_macros，由 synstructure 的 decl_derive 宣告三個巨集。只保留 use 註解時預檢為 49.64%。直接引用 rustc_macros 的型別可達 74.17%，但該 crate 的 TS 入口尚未完成。改用獨立的 @rc2ts/derive/rustc_macros，從已解析的 proc_macro_derive 名稱產生型別宣告並驗證 Bun 移除執行期匯入。以只寫三個字串名稱的 tuple 可得 80.14%，缺少對提供者的實際匯入，因此沒有採用。這些候選只有正式輸出的方案進行執行驗證。
+
+整樹不提供快取時產出 4 檔，另 2,273 檔未支援。透過 --registry 和 --lockfile，或者 --macro-source 指定 synstructure 的規則，皆得到 5 檔和 1 份輔助宣告，另 2,272 檔未支援。這份宣告不計入成功翻譯檔數。巨集本身沒有執行，雜湊、序列化及反序列化 trait 方法仍未翻譯。rustc_structures 的入口現在停在 crate_type.rs。
+
+**公開轉送**。若入口尚未完成，只有通過原始 Rust 可見性檢查、未改名且能在輸出找到同名宣告的項目可以使用定義檔。已核對 rustc_structures::CollapseMacroDebuginfo。路徑表不列私有子模組。當入口成功翻譯後，增量更新會將對應移回入口。若移除最後一個 derive 使用者，增量更新會移除路徑映射，整樹重建會清除過期的輔助宣告。
+
+完整匯入稽核回傳 0，與前輪 JSON 逐位元組一致。ARM64 與 x64 目標的整樹輸出相同。102 項測試和 strict 通過，QEMU x64 Bun 的 21 項相關測試通過。手寫檢查程式同時匯入以上五份 TS，ARM64 Bun、ARM64 Native AOT 及解壓後的 QEMU x64 Bun 均印出 OK 1 1 3 10 2。ARM64 AOT 的 causes 和未知呼叫均為 0。未驗證 x64 Native AOT。
+
+**仍受阻擋**。rustc_middle/src/query/modifiers.rs 的十個 pub(crate) 單元結構。原始代表為 `pub(crate) struct arena_cache;`。所有分數都包含完整檔案的十個項目，沒有寫入正式輸出。另用兩個名稱做最小身分比較，三種方案均通過 ARM64 strict 及 Native AOT，causes=0、未知呼叫=0。
+
+| 寫法 | 相似度 | 限制 |
+| --- | ---: | --- |
+| `export abstract class arena_cache {}` | 49.45% | 名稱同時可作值和型別，但空 class 結構型別不區分其他空 class |
+| `export const arena_cache = Symbol();` | 46.69% | 保留唯一值，型別位置還要補 typeof |
+| 上式另加 `export type arena_cache = typeof arena_cache;` | 27.66% | 保留唯一值和同名型別，重複名稱較多 |
+
+建議暫時維持阻擋。若後續有能過門檻的通用寫法，應保留獨立身分及型別行為。
+
+### rustc_middle 的型別匯入與跨架構驗證
+
+[dependency_format.rs](compiler/rustc_middle/src/middle/dependency_format.rs) 的 [TS 輸出](output/rustc_middle/src/middle/dependency_format.ts) 達 62.60%。提供 synstructure 規則後，整樹共寫出 6 / 2,277 份 TS，另有 4 份型別與 1 份 derive 宣告。未提供規則時寫出 4 份。這些數字只計整檔翻譯，並未驗證完整 rustc 的語意。
+
+- 已解決純型別別名引用尚未完成的模組。用 `type:` 加上包含項目名稱的 Rust 路徑區分型別與執行期模組。別名能保留 `IndexVec<CrateNum, Linkage>` 和 `FxIndexMap<CrateType, DependencyList>`。用唯一 symbol 區分來源並保留泛型參數。尚未還原容器實作、泛型限制或型別別名的等價關係。
+- 以 `@rc2ts/types/<module>` 表達的整檔相似度只有 56.34%。直接沿用模組或項目路徑可達 61.31% 或 65.04%，但可能與執行期路徑衝突。
+- 暫停輸出 rustc_attr_ir 的 diagnostic_items.rs。試算含項目名稱的 `type:` 為 49.74%，直接項目路徑為 51.92%，另加 types 前綴為 46.63%。仍需處理 Default 與 stable_hash 屬性。
+- rustc_metadata 的 dependency_format.rs 第 59 行群組匯入在 TS 中移動了路徑位置。只比較這一行時，混合匯入為 24.74%，namespace 加別名為 48.68%，拆開值與型別為 48.63%。尚無消費端整檔分數。三個手寫測試入口經 ARM64 Bun 原生 AOT 的 `compile --no-script --explain=json` 驗證，均為 unknown 0、guarded 0、causes 0，輸出一致。這只代表範例中未發現這些問題。
+- 補齊外部來源及指定的建置產物後，ARM64、x64、備援設定的 import 稽核分別掃過 2,264、2,275、2,065 檔，聯集 2,277 檔。切換 ARM64 與 x64 目標的六檔及輔助輸出逐位元組相同。ARM64 通過 104 項測試及嚴格型別檢查，QEMU x86_64 使用 x64 Bun 關閉 JIT 通過 23 項選測。六檔範例於兩種 Bun 和 ARM64 原生 AOT 均印出 `OK 1 1 3 10 2` 和 `Linkage 2 3`。尚未驗證 x64 原生 AOT。
+
+### 群組型別匯入與單檔巨集搜尋
+
+- 原本把 `use renamed::items::{Collection as Sequence, Key};` 拆成兩行型別匯入，整份測試檔相似度 63.00%。現在在解析 use 樹時記住群組來源，同一模組的直接定義可合併為一行，實測 73.52%。分開寫的單項匯入仍保留完整項目路徑。跨模組轉送各自解析，避免假設它們來自同一個定義檔。
+- 依定義模組產生 `.types.d.ts`，收錄可表示的公開型別。單項與群組匯入指向同一檔案，使用同一個唯一 symbol 與各自的完整 Rust 路徑區分型別。增量重建一個檔案時會保留其他使用者的路徑。手寫 TS 若直接使用這些內部路徑，可以看到定義模組中其他公開型別。Rust 原始碼仍須先經過可見性與轉送檢查。
+- 上游 diagnostic_items.rs 的 DefId 與巨集產生的 DefIdMap 在 ARM64、x64 均能合併。僅在記憶體先略過未支援的 Default 與 stable_hash 屬性後，整檔試算為 52.45%，仍未輸出。因相似度門檻排除 Rust 屬性，這個試算可用來比較兩種匯入寫法，但尚未涵蓋實作這些屬性後的 TS。
+- 修正單獨解析 rustc_attr_parsing/src/attributes/prelude.rs 找不到 crate::unstable 的問題。完整稽核會先走訪 stability.rs，單檔解析原先沒有載入其中的 macro_export。現在一般 use 和巨集呼叫共用 crate 根層查找邏輯，無須預先稽核。這個檔案接下來仍需要 rustc_attr_ir/src/lib.rs 完成翻譯。
+- 新版完整稽核 JSON 與上一版逐位元組一致。ARM64 通過 107 項測試及嚴格型別檢查，QEMU x64 Bun 通過 26 項選測。六檔範例的 ARM64 原生 AOT 與 x64 Bun 輸出一致，原生 AOT 的 unknown、guarded、causes 均為 0。
+
+### 區塊萬用匯入、路徑前綴與群組 self
+
+原本只檢查萬用匯入的路徑能否找到名稱，函式也可能誤列為解析成功。現在遇到 `::*`，稽核與翻譯都會檢查已知的來源是否為模組或列舉。外部來源缺失及尚待展開的宣告仍分開記錄。
+
+- `rustc_index_macros/src/newtype.rs` 的 `use syn::parse::*;` 以前指向 syn 的 lib.rs 內同名函式。修正後定位到 syn 3.0.10 的 src/parse.rs。查找路徑前綴與一般名稱使用不同快取，經別名和公開轉送時也保留這個區別。
+- `rustc_thread_pool/src/unwind.rs`、`rustc_driver_impl/src/lib.rs` 和 GCC unwinding_difftest 的 prelude.rs 透過群組 self 匯入 std::panic。原先指向 std/src/macros.rs，現在是 std/src/panic.rs。依上游 tests/ui/imports/issue-38293.rs 驗證群組 self 不會單獨匯入函式。一般名稱同時存在於多個命名空間時，仍未完整實作 Rust 的所有綁定。
+- 函式內 `use Shade::*;` 可經同層或外層萬用匯入尋找 Shade。以 Bun 在記憶體執行翻譯片段驗證宣告順序和巢狀別名。另測試同名衝突、明列優先、私有名稱與兄弟區塊隔離。
+- `rustc_codegen_cranelift/src/num.rs` 的 BinOp 可定位到 rustc_middle/src/mir/syntax.rs。IntCC 未提供套件時會回報缺少 cranelift_codegen 的來源。提供鎖定版本後定位到 cranelift-codegen 0.138.0 的 src/ir/condcodes.rs，仍缺外部 TS 實作。沒有產生替代列舉。
+- ARM64 通過 111 項測試，Bun 嚴格型別檢查通過。QEMU x64 Bun 通過 33 項選測。兩個目標整樹重建仍各有 6 份成功、2,271 份未完成，與既有 output 逐位元組相同。
+
+### 外部套件的列舉值與公開轉送
+
+`compiler/rustc_codegen_cranelift` 使用的 cranelift-codegen 0.138.0 提供 IntCC 與 FloatCC。這兩個外部宣告可從已提供的 Rust 原始碼產生 TS 數字 enum。輔助檔由成功的匯入者觸發，存放在 output/@deps 下。使用與本地 enum 相同的輸出函式。路徑以套件名稱和版本區分來源。針對同一份定義的不同公開路徑，tsconfig 指向同一個 TS 檔。單檔重建及整樹重建都會更新路徑，整樹會移除過期的產物。
+
+- 驗證空資料列舉的變體名稱與判別值，支援十進位負數、明確起始值與後續自動遞增。遇到重複值、超出安全整數、未支援運算式或含資料的變體會停止。非泛型列舉在查找名稱與產生序號前套用變體的 cfg 和 cfg_attr。以 ARM64 和 x64 選取不同變體，測得各自的後續值為 11、12 和 21、22。
+- 實際的 IntCC 與 FloatCC **宣告片段**分別為 97.50% 與 97.93%。手寫 Rust 消費端包含整數小於、大於等於和浮點相等三個函式，整檔 62.98%。兩種目標的輸出完全相同，ARM64 Bun、ARM64 原生 AOT、QEMU x64 Bun 均輸出 `2 6 3 7 2 5`。原生 AOT 的 unknown、guarded、causes 均為 0。尚未驗證 x64 原生 AOT。
+- 測試套件把內部 Predicate 轉送為 Condition，匯入者寫作 `use comparisons::Condition as Relation;`。測試檔第一種寫法低於門檻，已停止輸出。以下用相同的三個手寫 AOT 測試入口比較路徑，均印出 `-2 -1 11 12`，unknown、guarded、causes 均為 0。
+
+| import 的來源路徑 | 測試檔相似度 | 取捨 |
+| --- | ---: | --- |
+| `dep:conditions-1.0.0::internal::Predicate` | 59.10% | 暴露私有結構，未通過 |
+| `dep:conditions-1.0.0::Condition` | 62.15% | 已採用，保留版本與公開名稱 |
+| `dep:comparisons::Condition` | 64.38% | 不同 crate 可能用同一別名指向不同版本 |
+
+這次僅處理列舉宣告，未翻譯完整 condcodes.rs、方法或 trait。使用三份鎖定檔重建 compiler，兩種目標仍各有 6 份成功，2,271 份未支援。num.rs 的 `use IntCC::*` 已能解析十個變體，接下來遇到 match 對無資料列舉的限制。optimize/peephole.rs 遇到尚未支援的可變引用。整樹稽核與前次 JSON 相同。另修正呼叫 translateFile 時以相對路徑指定來源與輸出根目錄會錯過模組解析的問題。
+
+### 兩組列舉萬用匯入與巢狀 match
+
+[Cranelift num.rs](compiler/rustc_codegen_cranelift/src/num.rs) 的 bin_op_to_intcc 同時匯入 `BinOp::*` 與 `IntCC::*`。原本產生 26 加 10 筆變體綁定，並在 match 要求帶資料的列舉。現在可對已知的無資料列舉建立區塊別名。比對分支會核對變體來源、重複分支與完整性。支援尾端的巢狀 match 和 `unreachable!()`，尚未涵蓋所有 pattern 和 guard。
+
+以下比較同一函式片段，三者均計入相容層 unreachable 的匯入。原始 `Eq => Equal` 取自 Rust。AOT 測試用相同的 12 組輸入。第二、三種是手寫對照。
+
+| 寫法 | 片段相似度 | ARM64 Native AOT 的 proven / unknown / guarded / causes |
+| --- | ---: | --- |
+| `const B = BinOp; const I = IntCC;` 與 `case B.Eq: return I.Equal;` | 61.78% | 13 / 0 / 0 / 0 |
+| 解構六個運算子名稱與 `case Eq: return I.Equal;` | 61.43% | 13 / 0 / 0 / 0 |
+| `case BinOp.Eq: return IntCC.Equal;` | 56.65% | 0 / 0 / 0 / 0 |
+
+實作採用第一種，保留兩個列舉的身分且避免為未使用變體建立綁定。proven 是建置報告的呼叫分類，不能直接用來比較速度。以實際 BinOp、Signedness 宣告及鎖定套件的 IntCC 比對 Eq、Ne、Lt、Le、Ge、Gt，每組依序傳入 Unsigned、Signed，得到 `0 0 1 1 6 2 9 5 7 3 8 4`。ARM64 Bun、原生 AOT、QEMU x64 Bun 一致。測試另將 IntCC 起始值改為 30，確認沒有寫死序號。num.rs 下一個函式的 `<'tcx>` 仍未支援，未寫入整檔。
+
+### object::elf 與第七份完整輸出
+
+[avr.rs](compiler/rustc_target/src/spec/base/avr.rs) 和 [avr.ts](output/rustc_target/src/spec/base/avr.ts) 均為 404 行，整檔相似度 68.23%。Rust 的 `use object::elf;` 會產生 `import * as elf from "dep:object-0.39.1::elf::@4d615ed5f3e39a13";`。翻譯器由一般模組解析取得外部常數，並依實際用到的名稱產生 [18 個常數](output/@deps/object-0.39.1/elf/constants.4d615ed5f3e39a13.ts)。沒有為特定 CPU、套件或檔名建立特例。
+
+- 目前只接受公開、可見且直接宣告的指定無號整數常值。未支援運算式與越界值不輸出。常數集合依名稱排序，Bun 的 SHA-256 前 16 位十六進位字元用來區分不同集合。逐檔重建會保留其他使用者的路徑。另測試把上游的模組匯入改為明列常數和別名，測試版本 70.14%，不列入整檔數。
+- 字串 match 支援字串常值、Rust 和 JS 共用的部分跳脫、最後的萬用分支。以原始分支及 object 0.39.1 的 elf.rs 各自讀取期待值，逐筆測試 380 個不重複的 CPU 名稱、空字串、大小寫差異、中文與 emoji、未知 CPU。384 項在 ARM64 Bun、ARM64 原生 AOT、QEMU x64 Bun 全部通過。單獨 AVR 測試與七檔合併測試的原生 AOT 均為 unknown 0、guarded 0、causes 0。尚未驗證 x64 原生 AOT。
+- 三個字串分支的合成短檔 `use object::elf as codes;` 未通過，已保留阻擋測試。以下三個手寫路徑對照均輸出 `10 20 10 0`，ARM64 原生 AOT 的 unknown、guarded、causes 均為 0。
+
+| 短檔的來源路徑 | 整檔相似度 | 限制 |
+| --- | ---: | --- |
+| `dep:object-0.39.1::elf::@c24f58b2173a0e5b` | 51.67% | 支援獨立增量重建，路徑較長 |
+| `dep:object-0.39.1::elf` | 54.52% | 需要跨使用者合併常數集合 |
+| `object::elf` | 56.52% | 另外需要避免多版本衝突 |
+
+整樹預設 4 份、只提供 synstructure 時 6 份、使用完整快取與上游鎖定檔時 7 份。提供三份鎖定檔的 ARM64 和 x64 輸出逐位元組一致。仍有 2,270 份未完成。ARM64 118 項測試和嚴格型別檢查通過，QEMU x64 Bun 通過 40 項選測。
+
+### 跨層公開轉送與私有定義檔
+
+[metadata.rs](compiler/rustc_codegen_ssa/src/back/metadata.rs) 透過 `rustc_target::spec` 的群組匯入取得 ef_avr_arch。原本解析器已能定位定義，但自動產生路徑時只檢查定義檔上一層，漏掉 [spec/mod.rs](compiler/rustc_target/src/spec/mod.rs) 的 `pub use base::avr::ef_avr_arch;`。現在逐層檢查公開模組的明列和萬用轉送，核對來源身分與 TS 宣告種類。值匯入另以 Bun.Transpiler.scan 核對擦除型別後的實際匯出，避免把同名 type 當作可呼叫的函式。
+
+- 已驗證 `import { ef_avr_arch } from "rustc_target::spec::ef_avr_arch";`。不公開 base、avr 或整個 spec 命名空間。增量測試涵蓋移除轉送、改用萬用轉送、同名錯誤型別以及 pub(crate) 不得外流。
+- 七檔範例改走此公開路徑，ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 重新驗證 384 組輸入。ARM64 原生報告 unknown 0、guarded 0、causes 0。整樹仍為 7 份成功，ARM64 通過 119 項測試，QEMU x64 Bun 通過 41 項選測。
+- 當時消費端群組中的 CfgAbi、LlvmAbi、Os、RelocModel、Target 仍缺少已翻譯的提供端。前三個列舉由 target_spec_enum 展開，含有資料的 Other 變體。尚未輸出整份 metadata.rs。
+
+## 巨集列舉的值匯入與單欄位建構子（部分解決）
+
+用 metadata.rs 的實際群組取出四個列舉，在暫存目錄測試。解析器從宣告式巨集展開結果讀取變體順序，追蹤 StaticCow 的型別別名及 Cow 的匯入來源。serde 的 rename 只影響序列化名稱。完整模組尚未翻譯時，成功的消費端才會在輸出目錄取得輔助模組與對應路徑。
+
+- namespace 加獨立型別別名讓 CfgAbi 和 LlvmAbi 只達 57.14% 和 50.92%。改用 namespace 箭頭函式並共用型別後通過相似度，但 ARM64 AOT 記錄 96 個 causes。
+- 目前採用常數物件與 `Other: (v: string) => ({ tag: 17 as const, v })`（以 LlvmAbi 為例）。共用的 Variant 會取出建構子的回傳型別。無資料的 RelocModel 保留數字 enum。排除註解、空白、attribute 後，各自與巨集展開的宣告比較，Os 65.56%、CfgAbi 62.60%、LlvmAbi 60.19%、RelocModel 92.75%。
+- 實際產出的四個模組與測試函式通過 Bun 嚴格檢查，傳入數字則得到 TS2345。ARM64 原生 AOT 回傳 `12 1 0 0 外部🧑‍💻 21 17`，unknown、guarded、causes 皆為 0。ARM64 全部 120 項測試通過，QEMU x64 Bun 通過本次新增測試。兩種架構的整樹輸出一致，仍為 7 份完整翻譯。
+- 尚未支援 Target 的完整實作、列舉方法及單欄位模式解構。metadata.rs 整檔仍遇到「預期 {，讀到 ;」，未將測試片段寫為完整輸出。
+
+## 同一群組混合型別與值匯入（部分解決，群組輸出待選）
+
+以前只要檔案有 fn 就禁止所有缺少實作的型別匯入。現在會核對每個名稱的出現位置，只有匯入宣告及已解析的型別位置才可擦除。呼叫同名建構子或存取關聯項目仍需值實作。支援函式參數的共享借用，對可追溯至標準庫 Cow 的靜態字串別名產生唯讀公開欄位。此處只驗證直接讀取的欄位，沒有還原所有 Rust 借用語意、完整結構或方法。
+
+- 獨立測試取自 metadata.rs 的 macho_is_arm64e，為呼叫測試將函式公開，僅匯入它使用的 Target。相似度 60.59%。Bun 嚴格檢查通過，ARM64 原生 AOT 對 arm64e-apple、x86_64、外部🧑‍💻 回傳 true、false、false，causes 0。QEMU x64 Bun 通過相關四項測試。
+- 另取原本六個名稱的 use 和此函式做局部試算。解析器可以找到四個 enum、一個型別和一個函式，六行 import 加上公開測試函式只有 31.81%，暫停輸出。以原始私有函式為固定基準，六行 import 為 31.55%，合併到 rustc_target::spec 並保留 type Target 及 bool 別名為 56.25%，改用 boolean 為 60.67%，再省略 type 標記則是 62.07%。後三項是候選文字的試算，尚未產生群組模組。以上皆非整份 metadata.rs 的分數。
+
+## entry.rs 的完整列舉路徑和同名模組（部分解決）
+
+[entry.rs](compiler/rustc_passes/src/entry.rs) 的 sigpipe 函式同時使用同名模組和四個完整的 OnBrokenPipe 路徑。現在會先檢查 Rust 模組可見性和變體的定義身分，再把同名的私有模組匯入改成 $sigpipe。對於符合條件的完整列舉路徑，自動產生 tsconfig 的斜線路徑與只轉送所需列舉的 .enums.ts。增量重建會保留其他使用者的轉送，並移除已失效的映射。完整模組仍走原本的路徑。
+
+- 測試片段只匯入 sigpipe，公開該函式供測試，將 TyCtxt 欄位讀取換為直接傳入 OnBrokenPipe，保留四個 match 分支。片段相似度 60.42%。沒有覆蓋整份 entry.rs，亦未將此片段計入整檔翻譯。
+- 搭配已完整翻譯的 rustc_session/src/config/sigpipe.ts，ARM64 Bun、QEMU x64 Bun 和 ARM64 原生 AOT 都印出 `0 3 2 1`。嚴格型別檢查通過，ARM64 原生報告 proven 4、unknown 0、guarded 0、causes 0。
+- 另驗證 pub use 改名後的巨集列舉與萬用匯入共用定義，私有模組不能直接匯入。rustc_driver_impl 的區塊匯入 `SplitDebuginfo::{Off, Packed, Unpacked}` 只載入一次，支援 #[default] 標記，未實作 Default trait。
+- ARM64 通過 124 項測試，QEMU x64 Bun 通過 9 項選測，兩種設定的整樹輸出一致，完整翻譯仍為 7 個檔案。metadata.rs 的混合群組輸出仍待選擇。
+
+## 完整 method_autoderef.rs 型別轉送（已解決，底層結構仍為部分宣告）
+
+[原檔](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs) 只包含一組 pub use。一般 export type { … } from 寫法會把路徑移到所有名稱之後，相似度 38.94%。現在自動建立只選出指定結構的 .d.ts，讓 [輸出](output/rustc_trait_selection/src/traits/query/method_autoderef.ts) 能用原本的群組路徑轉送，整檔相似度 81.74%。宣告檔沿用同一來源的型別身分。支援改名及增量更新，排除單元結構、元組建構子、私有項目和函式。
+
+- 來源結構帶有單一生命週期，TS 會擦除這個參數。驗證過的欄位包括布林、usize、唯讀借用切片及可選借用。CandidateStep.self_ty 等尚未能翻譯的複合欄位仍然省略。
+- 以 rustc_hir_typeck 的 probe.rs 匯入清單驗證轉送。另加三個合成函式的片段相似度只有 59.52%，改成 import type 群組為 59.69%，兩者均未輸出。probe.rs 整檔仍未翻譯。
+- 獨立 TS 測試驗證直接與轉送型別相容。嚴格檢查正確拒絕未轉送的 DropckConstraint、型別錯置和寫入唯讀欄位。測試資料在 ARM64 Bun、QEMU x64 Bun 及 ARM64 原生 AOT 都得到 3。AOT 只有測試程式一個模組，unknown、guarded、causes 均為 0。
+- ARM64 全部 126 項測試、QEMU x64 Bun 七項選測及 Bun 嚴格檢查通過。無額外來源時成功 5 份，只提供 synstructure 成功 7 份，完整快取與鎖定檔下 ARM64 和 x64 各成功 8 份、未支援 2,269 份，兩份輸出相同。
+
+## probe.rs 下游型別匯入（片段已解決）
+
+沿用前一次的實際匯入和三個測試函式。逐項 type 標記配合 Rust 路徑為 59.52%，改成 import type 群組為 59.69%。群組配合自動產生的斜線路徑達 60.09%，保留 bool 別名。已將此規則套用到跨 crate 匯入同一公開型別轉送模組的多個型別。原始 Rust 路徑仍有效。另支援匯入型別的唯讀借用切片，並檢查增量翻譯時的來源、別名、缺少欄位及誤用型別作為值。
+
+- 新測試直接從 Rust 測試片段產生 TS，檢查三個欄位的讀取。Bun 嚴格檢查通過，三個布林值的八種組合在 ARM64 Bun、QEMU x64 Bun 及 ARM64 原生 AOT 都得到預期結果。原生報告只含測試和函式兩個模組，unknown、guarded、causes 均為 0。
+- 片段在暫存目錄驗證，未將 probe.rs 列為整檔成功。ARM64 126 項測試、QEMU x64 Bun 7 項選測通過。兩種架構的整樹輸出相同，成功 8 份，未支援 2,269 份。
+
+## 外部套件的泛型與改名轉送（部分解決）
+
+- 以前外部完整路徑只接受整數常數等少數值。現在解析器會追蹤具體套件版本、公開轉送與原始定義。單一版本和多版本的宣告都放在版本目錄。已驗證同時使用 indexmap 2.14.0 和 2.14.2、私有路徑拒絕、原名和別名一致、增量重建後保留其他使用者。外部泛型結構帶有預設參數時，只接受明確給齊參數的使用方式。
+- 使用實際快取和三份鎖定檔，rustc_type_ir 的 FxBuildHasher 匯入及兩個泛型別名片段相似度 60.10%，再加入原始 FxHashMap、FxHashSet 改名轉送為 60.59%。Bun 嚴格檢查驗證九個相關檔案，並拒絕顛倒泛型順序、混用 IndexSet 和 IndexMap、將純型別當作值。ARM64 原生 AOT 只有測試程式一個模組，causes 0。尚未驗證集合運算或實作泛型限制。
+- rustc_type_ir/src/data_structures/mod.rs 整檔目前卡在 rustc_data_structures::sso。rustc_span/src/def_id.rs 的下一個問題是 CrateNum。ARM64 和 x64 整樹輸出相同，仍有 8 份成功、2,269 份未完成。ARM64 全部 128 項測試、QEMU x64 Bun 九項選測通過。
+- QEMU x64 下既有 AVR 匯入測試超出 30 秒。長文本比較現在使用 Bun BigInt 執行 Myers 位元向量算法，保持相同的 Levenshtein 距離與 Unicode 純量比較。新舊 AVR 分數均為 68.22670172363423%，另核對 150 組隨機 Unicode 字串及 60% 邊界。保留原時限重測 AVR 約 11 秒通過。
+
+## 外部多層常數與整數字面值（已解決此類路徑）
+
+以前詞法分析會拆開 0xFFFF_FF00，quote 屬性處理另行拼接。現在統一辨識整數基底、底線和後綴。變更後 ARM64、x64 和補充設定的整樹 import 稽核 JSON 與前一版逐位元組相同。
+
+取 metadata.rs 三條 object::elf 路徑放入兩個測試函式。原先完整套件版本加十六進位雜湊為 57.07%，只用版本路徑為 60.82%，只用模組路徑為 62.01%。後兩者無法單靠路徑區分不同常數集合。保留版本及內容資訊的 64 位元摘要，改以 Base64URL 放在模組路徑後，實測為 60.00%。已驗證增量更新會移除舊映射，並拒絕私有、超出範圍及後綴不符的常數。
+
+- ARM64 Bun、QEMU x64 Bun、ARM64 原生 AOT 都印出 5、3221225474、3221225472。原生報告 causes 0。ARM64 130 項測試及 QEMU x64 8 項選測通過，整樹輸出仍為 8 份。
+- 此為路徑測試片段，未將 metadata.rs 當作完整輸出。
+
+## CrateNum 的執行期表示（未解決，停在相似度門檻）
+
+同檔 StableCrateIdMap 出現時，項目翻譯器尚未認得後方 newtype_index! 產生的 CrateNum。模組解析器已能取得實際展開結果。使用其中的結構及第一個 inherent impl 試算，已確認上限為 0xFFFF_FF00。三個候選都在暫存目錄測試，未加入翻譯輸出。
+
+| 方案 | 相似度 | ARM64 AOT causes | 限制 |
+| --- | ---: | ---: | --- |
+| A 直接 class | 38.32% | 3 | 物件身分與數值相等語意不同 |
+| B 數字加型別標記與 namespace | 32.42% | 0 | 呼叫需改成 CrateNum.as_u32(index) |
+| C class 保留 Self 和 assert | 48.49% | 3 | 同 A，仍能保留方法呼叫位置 |
+
+三者嚴格型別檢查通過。測試相同的建構、取值及三個越界或非法輸入，結果均為 4295032576、255、3。A 與 C 的三項提示均為一次性的 static-field。仍需探索可保留呼叫位置和數值語意的方案，未放寬相似度。
+
+## 同名 derive 和 trait（名稱解析已修正，TS 輸出待選）
+
+提供 synstructure 0.14.0 的 src/macros.rs 並啟用 proc-macro 後，以 ARM64 和 x64 設定讀取 rustc_span/src/def_id.rs。普通名稱查詢會找到 StableHash、Decodable、Encodable 的 trait，derive 查詢也能獨立找到三個巨集。ContextOrd 只找到 trait。新增測試涵蓋兩種匯入順序及 as 改名。尚未把兩個同名項目一起輸出，仍保留重複名稱檢查。
+
+下列測試片段使用 compiler 的匯入路徑與無資料列舉，並交換兩行 use 重測。分數只代表片段，未量測 def_id.rs 整檔。
+
+```rust
+use rustc_macros::StableHash;
+use rustc_data_structures::stable_hash::StableHash;
+#[derive(StableHash)]
+pub enum CollapseMacroDebuginfo { No=0, Unspecified=1, External=2, Yes=3, }
+```
+
+| 方案 | 巨集在前 | trait 在前 | ARM64 Native AOT causes |
+| --- | ---: | ---: | ---: |
+| A 只保留 derive，別名 $derive_StableHash | 54.48% | 57.24% | 0 |
+| B 保留兩條，derive 以 crate 為路徑 | 60.89% | 57.33% | 0 |
+| C 保留兩條，derive 以完整路徑匯入並用 $StableHash | 61.30% | 61.30% | 0 |
+
+```ts
+// A 使用第一行，B 使用前兩行
+import type { StableHash as $derive_StableHash } from "@rc2ts/derive/rustc_macros";
+import type { StableHash } from "type:rustc_data_structures::stable_hash::StableHash";
+
+// C
+import type { StableHash as $StableHash } from "@rc2ts/derive/rustc_macros::StableHash";
+import type { StableHash } from "type:rustc_data_structures::stable_hash::StableHash";
+```
+
+各候選都接相同的 export enum。A 在翻譯器試跑時被門檻擋下，三案均只在暫存區用手寫宣告檔與 tsconfig 比較。嚴格型別檢查通過，ARM64 原生與 QEMU x64 Bun 均印出 0 1 2 3。未測 x64 Native AOT。建議 C，兩種順序都達標，保留 trait 名稱並利用 Rust 識別字不能含 $ 避免衝突。import type 只記錄身分，無法提供 trait 方法或 derive 產生的實作，遇到實際呼叫仍須驗證提供端。
+
+## 公開轉送的無資料列舉和多選 match（CrateType 片段已驗證）
+
+rustc_resolve/src/late/weak_lang_items.rs 使用 `use rustc_structures::CrateType;`。直接匯入私有的 crate_type 模組仍會被拒絕。若公開轉送和提供端都尚未翻譯，現在能沿公開路徑取得無資料列舉的數字值。只有型別需求的 dependency_format.rs 仍走 import type。
+
+先試的縮寫版只保留 Rlib 和萬用分支，配合定義端路徑得到 48.22%，未使用。正式測試抽取上游 use 和完整七個變體，將 match *kind 包成接收值的 needs_check 函式。Rust 的 `CrateType::Dylib | CrateType::ProcMacro` 等選項會輸出連續的 `case CrateType.Dylib:` 和 `case CrateType.ProcMacro:`，共用回傳敘述。對同一段七變體測資比較以下 TS 匯入路徑。
+
+| import { CrateType } 的來源 | 片段相似度 | ARM64 Native AOT causes |
+| --- | ---: | ---: |
+| enum:rustc_structures::crate_type::CrateType | 58.02% | 0 |
+| enum:rustc_structures::CrateType | 60.26% | 0 |
+| rustc_structures::CrateType | 61.24% | 0 |
+
+使用第二種合格路徑，讓列舉輔助模組與未來的完整模組有各自的 tsconfig 映射。第一種未達門檻，第三種會佔用完整模組路徑。三者在 ARM64 Native AOT 都只有 Rlib 回傳 false。公開 enum: 路徑也在 ARM64 Bun 和 QEMU x64 Bun 得到相同結果。未驗證 x64 Native AOT。列舉方法與 trait 仍未翻譯，測試會拒絕 CrateType::default()、私有路徑、錯誤、缺漏及重複變體。ARM64 共 132 項測試、QEMU x64 共 5 項選測通過。兩種目標的整樹輸出相同，完整檔案仍為 8 份。
+
+## 同名數字列舉的 LLVM 轉換（片段已驗證）
+
+rustc_codegen_llvm/src/llvm/conversions.rs 的 FromGeneric 實作使用兩個 AtomicOrdering。rustc_middle 透過公開路徑轉送，LLVM 則以 `pub(crate) use self::ffi::*;` 限制在 crate 內。現在兩者都能從原始宣告產生獨立的數字列舉。新增跨 crate 拒絕測試。輔助模組與直接翻譯都會檢查重複值、非法成員名稱和遞增後的安全整數上限。
+
+測試抽取原始 from_generic，改成獨立的 pub(crate) 函式，額外匯入 `use crate::llvm::AtomicOrdering as LlvmOrdering;` 取代 Self。這是測試輸入的手動調整，尚未翻譯 trait impl。五個 match 分支保留，含匯入的片段相似度 62.80%。ARM64 Bun、QEMU x64 Bun 及 ARM64 Native AOT 都把 0、1、2、3、4 轉成 2、5、4、6、7。LLVM 的 3 保持空缺。ARM64 的 --explain=json 報告 causes 0。未測 x64 Native AOT。
+
+另以文字篩選 compiler 的 pub 和 pub(crate) 非泛型 enum，限大括號內沒有其他大括號，且至少一行以成員名、等號和整數開頭。30 段宣告都能產生 TS，最低相似度 80.49%。這個數字只包含列舉宣告，未涵蓋整檔或所有 Rust 列舉形式。LLVM Linkage 的四條 deprecated 說明以 JSDoc 保留，對應成員仍在原來的位置。
+
+## LLVM conversions 的整組匯入與 Self（匯入已驗證，impl 寫法待選）
+
+直接讀取 rustc_codegen_llvm/src/llvm/conversions.rs 的 use 和六組 impl 指向的列舉路徑。群組匯入保留在同一行。私有模組別名可載入已確認的列舉集合，巢狀模組另有自己的映射。例如 `use crate::llvm;` 使用 `llvm::Visibility` 與 `llvm::debuginfo::DebugEmissionKind`，分別對應至 llvm.Visibility 和 llvm__debuginfo.DebugEmissionKind。若同一模組另有未實作的函式，不能用列舉集合代替完整模組。測試涵蓋 12 個列舉，以及私有、缺少與尚未翻譯的成員。
+
+原始碼節錄如下。
+
+```rust
+impl FromGeneric<AtomicOrdering> for llvm::AtomicOrdering {
+    fn from_generic(ordering: AtomicOrdering) -> Self {
+        match ordering {
+            AtomicOrdering::Relaxed => Self::Monotonic,
+            // 其餘分支略
+        }
+    }
+}
+```
+
+A 把每個 impl 翻成型別受限的物件，B 把 Self 宣告在 namespace 中，C 使用獨立函式。
+
+```ts
+// A
+export const AtomicOrderingFromGeneric: FromGeneric<AtomicOrdering, llvm.AtomicOrdering> = {
+    from_generic(ordering: AtomicOrdering) { const Self = llvm.AtomicOrdering; /* switch */ }
+};
+// B
+export namespace AtomicOrderingFromGeneric {
+    import Self = llvm.AtomicOrdering;
+    export function from_generic(ordering: AtomicOrdering): Self { /* switch */ }
+}
+// C
+export function AtomicOrdering_from_generic(ordering: AtomicOrdering): llvm.AtomicOrdering {
+    const Self = llvm.AtomicOrdering; /* switch */
+}
+```
+
+逐項匯入的物件版初算 59.59%，未採用。以下皆使用同一組實際生成的匯入和 tsconfig，trait 與六個 impl 則在暫存區按原始 match 產生比較版本。這是整檔相似度，未將實驗輸出算入整樹成功數。
+
+| 方案 | 整檔相似度 | ARM64 Native AOT causes | 限制 |
+| --- | ---: | ---: | --- |
+| A 物件 | 60.55% | 50 | 測試端的 50 個呼叫都報 many-functions，均為一次性呼叫 |
+| B namespace | 61.75% | 0 | 用目標列舉和 trait 命名，仍須處理同名實作及呼叫端解析 |
+| C 獨立函式 | 58.26% | 0 | 低於門檻，方法名稱及呼叫位置都會改變 |
+
+三案均通過 Bun 嚴格型別檢查。ARM64 Bun、QEMU x64 Bun 及 ARM64 Native AOT 都逐項核對 50 個輸入，包含整數謂詞的 32 起始值及 DebugInfo 的兩個共用分支。未測 x64 Native AOT。推薦 B，Self 可同時用於型別和變體，保留 from_generic 名稱。暫未將 trait 實作寫入正式翻譯器。ARM64 137 項測試與 QEMU x64 的兩項新增選測通過，兩個架構各輸出 8 個完整檔案。
+
+## MIR 跨檔列舉轉送（匯入已解決）
+
+在 rustc_codegen_ssa/src/mir/mod.rs 中，`use rustc_middle::mir;` 同時用到 `mir::CallSource::Use` 及 `mir::Mutability::Not`。前者由 rustc_middle/src/mir/syntax.rs 宣告，後者由 rustc_ast_ir/src/lib.rs 宣告。先前兩者各自解析成功，合併時因來源不同而拒絕產生 TS。
+
+現在以匯入者可見的模組組合 `import * as mir from "rustc_middle/mir";`，由 mod.enums.ts 轉送需要的公開名稱。測試加入 UnOp 和 LocalKind，四個值依序為 3、0、1、1。另用兩個都叫 State 的列舉測試 as 改名與增量更新。移除其中一個使用端後仍保留另一個需要的名稱，最後一個移除後清除 tsconfig 映射。僅限能核對來源的無資料列舉。ARM64 139 項測試、QEMU x64 4 項選測及嚴格型別檢查通過。兩架構各有 8 個完整輸出。
+
+### 四個常數回傳函式（輸出試算，未套用）
+
+用自建的四個短函式檢查上述匯入。以下以第一個函式為例，分數包含同一條 use 與全部四個函式，不代表上游 mod.rs。
+
+```rust
+pub fn call_source() -> mir::CallSource { mir::CallSource::Use }
+```
+
+| 寫法 | 片段相似度 | ARM64 Native AOT causes |
+| --- | ---: | ---: |
+| A `export function call_source(): mir.CallSource { return mir.CallSource.Use; }` | 57.73% | 0 |
+| B `export const call_source = (): mir.CallSource => mir.CallSource.Use;` | 60.23% | 0 |
+| C `export function call_source() { return mir.CallSource.Use; }` | 41.18% | 0 |
+
+三者的 Bun 嚴格型別檢查、ARM64 原生執行及 QEMU x64 Bun 均通過，未測 x64 Native AOT。只有 B 達標且保留明確回傳型別。不過 const 在初始化前不能呼叫，若未來採用 B，應先確認沒有提前呼叫或循環初始化依賴。這個測試沒有改動通用函式輸出規則。
+
+## MIR 完整路徑與群組轉送（已解決）
+
+rustc_public/src/unstable/convert/internal.rs 透過 crate::mir 匯入 BinOp 和 UnOp，並以 rustc_middle::mir 的完整路徑存取目的列舉。原先即使已找到兩個列舉的宣告，輸出仍依賴 rustc_middle/src/lib.rs。現在沿完整路徑查核可見性，並依原始 use 的模組和群組產生轉送。改名後的公開名稱與原始定義分開記錄，避免兩個來源同名時互相覆蓋。
+
+測試取出兩個上游 match，將 self 換成獨立函式參數 op，去掉未使用的 tables 與 tcx，原來的群組匯入只保留這兩個列舉。這是測試片段，未翻譯整個 RustcInternal impl。Rust 與 TS 的對照如下。
+
+```rust
+use crate::mir::{BinOp, UnOp};
+// match 中的一個分支
+BinOp::Sub => rustc_middle::mir::BinOp::Sub,
+```
+
+```ts
+import { BinOp, UnOp } from "rustc_public/mir";
+import * as rustc_middle__mir from "rustc_middle/mir";
+// switch 中的一個分支
+case BinOp.Sub: return rustc_middle__mir.BinOp.Sub;
+```
+
+| 輸入列舉匯入方式 | 片段相似度 | ARM64 Native AOT causes |
+| --- | ---: | ---: |
+| 兩條獨立的 enum: 路徑 | 58.66% | 0 |
+| 群組使用定義端 rustc_public/mir/body | 59.93% | 0 |
+| 群組使用公開路徑 rustc_public/mir | 60.11% | 0 |
+
+前兩種只在暫存區比較。保留原本群組和公開路徑可達標，也不需依賴私有 body 模組的名稱。23 個二元運算子和 3 個一元運算子均逐項驗證。內部 BinOp 另有 AddWithOverflow、SubWithOverflow、MulWithOverflow，公開的 Sub 值 2 會正確轉成內部的 3。ARM64 Bun、ARM64 Native AOT、QEMU x64 Bun 結果相同。x64 Native AOT 未測。ARM64 141 項測試與 QEMU x64 五項選測通過，兩種目標的整樹輸出一致，完整翻譯仍為 8 份。
+
+## derive 宣告的欄位屬性（辨識已解決，DiagnosticItems 輸出待選）
+
+從 proc_macro_derive 的 attributes(...) 記錄該 derive 宣告的輔助屬性。包含經 macro_rules! 展開的宣告及 use as 別名。換到下一個結構後重新收集 derive，不沿用上一個結構的授權。支援無參數或單一識別字形式，其他參數會停止。rustc_macros 的 StableHash 經 synstructure 展開後包含 attributes(stable_hash)，因此能辨識欄位的 `#[stable_hash(ignore)]`，保留屬性註解與原欄位。這只識別屬性來源，未實作雜湊或檢查巨集接受的所有參數。
+
+以 rustc_attr_ir/src/diagnostic_items.rs 整檔比較。暫存版把 Default 保留為 derive 註解，B、C 在暫存區改寫產生的 TS 匯入及對應 tsconfig。沒有將候選寫進 output。原始匯入節錄如下。
+
+```rust
+use rustc_macros::StableHash;
+use rustc_span::Symbol;
+use rustc_span::def_id::{DefId, DefIdMap};
+```
+
+| 方案 | 整檔相似度 | ARM64 原生 AOT causes | 限制 |
+| --- | ---: | ---: | --- |
+| A 現行 type: 與 @rc2ts/derive/ | 52.45% | 0 | 未達標 |
+| B 直接使用 Rust 路徑與群組 | 61.77% | 0 | 單一型別路徑會與未來的值匯入共用 tsconfig 鍵 |
+| C 型別清單與 derive: 分開 | 60.06% | 0 | 單一型別路徑也使用大括號 |
+
+```ts
+// A
+import type { StableHash } from "@rc2ts/derive/rustc_macros";
+import type { Symbol } from "type:rustc_span::Symbol";
+import type { DefId, DefIdMap } from "type:rustc_span::def_id";
+
+// B
+import type { StableHash } from "rustc_macros::StableHash";
+import type { Symbol } from "rustc_span::Symbol";
+import type { DefId, DefIdMap } from "rustc_span::def_id::{DefId, DefIdMap}";
+
+// C
+import type { StableHash } from "derive:rustc_macros::StableHash";
+import type { Symbol } from "rustc_span::{Symbol}";
+import type { DefId, DefIdMap } from "rustc_span::def_id::{DefId, DefIdMap}";
+```
+
+推薦 C，保留群組並為後續值匯入留出獨立路徑。三案嚴格型別檢查通過，對調 id_to_name 和 name_to_id 時都正確拒絕兩個錯誤賦值。所有匯入都在型別擦除時消失，ARM64 Native AOT 及 QEMU x64 Bun 的測試只讀取欄位名稱，無法代表 map 或雜湊效能。未測 x64 原生 AOT。ARM64 142 項測試、QEMU x64 四項選測通過，雙架構正式整樹輸出仍為 8 份。
+
+### Cranelift 的私有 prelude 萬用匯入（輸出方案待選）
+
+從 `rustc_codegen_cranelift/src/num.rs` 只取下列匯入和完整的 `bin_op_to_intcc`。解析器依使用處追蹤 `lib.rs` 內的轉出，找到 rustc_middle 的 BinOp、rustc_abi 的 Signedness 和 cranelift-codegen 0.138.0 的 IntCC。未使用的同名項目不阻擋翻譯，實際引用衝突名稱或私有項目會報錯。這次只驗證無資料列舉。
+
+```rust
+use crate::prelude::*;
+fn bin_op_to_intcc(bin_op: BinOp, signedness: Signedness) -> IntCC {
+    use BinOp::*;
+    use IntCC::*;
+    // 省略 match
+}
+```
+
+```ts
+// A  58.49%
+import { BinOp, Signedness, IntCC } from "rustc_codegen_cranelift/prelude";
+import { unreachable } from "@rc2ts/compat";
+
+// B  60.23%
+import { BinOp, Signedness, IntCC, unreachable } from "rustc_codegen_cranelift/prelude";
+
+// C  61.15%
+import { BinOp, Signedness, IntCC, unreachable } from "./lib.prelude.enums";
+```
+
+三案共用函式本體，分數只計片段，排除測試匯出。A 保留來源區別，低於門檻。B 和 C 在測試用的 TS 模組額外轉出相容函式。推薦 B，保留 crate 路徑並讓 tsconfig 處理檔案位置。需防止同名衝突，也不能讓其他 Rust 萬用匯入看見額外的 TS 匯出。C 的路徑會隨輔助檔位置而變。B、C 尚未套用。
+
+三案皆通過嚴格型別檢查。ARM64 Bun、QEMU x64 Bun 與 ARM64 Native AOT 對六種比較各測有號及無號，結果均為 `0 0 1 1 6 2 9 5 7 3 8 4`。ARM64 的 `--explain=json` 均為 proven 13、guarded 0、unknown 0、causes 0。未測 x64 原生 AOT。整份 num.rs 仍在解析泛型時遇到 `預期 (，讀到 <`，雙目標整樹各輸出 8 / 2,277 份。
+
+### 私有萬用匯入的型別宣告（簽名解析已驗證）
+
+原先只有明列的型別匯入能使用宣告檔。現在頂層私有模組萬用匯入也能依語法中的型別使用位置解析別名、泛型參數和借用，並沿原始定義檢查公開欄位。測試涵蓋經由其他模組重新命名的泛型、未宣告的型別、錯誤參數數量及私有欄位。
+
+取自 `rustc_mir_dataflow/src/debuginfo.rs` 的三個原始匯入和函式簽名如下。
+
+```rust
+use rustc_index::bit_set::DenseBitSet;
+use rustc_middle::mir::visit::*;
+use rustc_middle::mir::*;
+
+pub fn debuginfo_locals(body: &Body<'_>) -> DenseBitSet<Local>
+```
+
+```ts
+import type { DenseBitSet } from "type:rustc_index::bit_set::DenseBitSet";
+import type { Body } from "type:rustc_middle::mir::Body";
+import type { Local } from "type:rustc_middle::mir::Local";
+```
+
+`Body` 和巨集產生的 `Local` 共用 `rustc_middle/src/mir/mod.types.d.ts`。測試以 `unreachable!()` 隔離尚未翻譯的函式本體，單獨驗證簽名及產生的宣告檔通過嚴格型別檢查。這些型別匯入在執行前會消失。測試不計入整檔翻譯或 AOT 效能，原檔解析仍停在 for 迴圈。ARM64 通過 145 項測試，QEMU x64 Bun 通過 6 項選測。雙目標各成功翻譯 8 份，產物逐位元組一致。
+
+### 外部模組別名與生命週期（已驗證型別匯入）
+
+- Cranelift 的 `common.rs` 從私有 prelude 取得 `types` 模組與 `Type`。翻譯器現在能經由兩條路徑找到同一個 `cranelift-codegen 0.138.0` 宣告，避免把限定路徑末端的 Type 誤判成對本地 Type 的值引用。以原始 `pointer_ty` 與 `scalar_to_clif_type` 簽名做雙向回傳型別賦值，通過 Bun 嚴格型別檢查。整檔目前停在對方法呼叫結果做 match。
+- `rustc_macros` 的 lift、visitable、type_foldable、type_visitable 和 serialize 共 13 個公開給父模組的 derive 函式簽名，可從 `synstructure 0.14.0` 和 `proc-macro2 1.0.107` 產生 `Structure`、`TokenStream` 宣告。具名欄位結構只接受一個明確提供的生命週期。上述簽名測試以 `unreachable!()` 隔離函式本體，未執行 derive，也未計入整檔相似度。
+- 同一個模組別名同時讀取型別和已驗證的整數常數時，常數模組會以 `export type *` 轉出對應宣告。測試套件的 `machine.Pair<T, T>` 通過嚴格檢查，`machine.WIDTH` 在 ARM64 Bun、QEMU x64 Bun 和 ARM64 Native AOT 都讀到 32。AOT 的 causes、unknown、guarded、proven 均為 0，這個常數案例沒有留下可衡量的呼叫。未測 x64 原生 AOT。
+- ARM64 全部 148 項測試及 QEMU x64 的 7 項選測通過。雙目標各寫出 8 / 2,277 份，兩份輸出樹相同。整樹首個錯誤為「外部模組成員尚未實作」的檔案由 7 份降到 2 份，剩下 `gccjit::Visibility` 和 `synstructure::AddBounds::Generics`。此數字只涵蓋每檔最先遇到的錯誤。
+
+### 外部列舉的限定路徑（GCC 與 synstructure 已驗證）
+
+`rustc_codegen_gcc/src/base.rs` 的兩個可見性函式和兩行相關 use 一起翻譯後為 66.26%。這是片段相似度。翻譯器沿著 gccjit 的公開轉出取得私有模組中的定義，生成 `import * as gccjit from "enum:gccjit-8.0.0";`。輸入的 `Visibility.Protected` 是 2，輸出的 `gccjit.Visibility.Protected` 是 3。實測六組轉換依次得到 0、1、3、1、3、0。
+
+同一套件的型別與多個列舉可以共用一個 TS 命名空間。使用實際的 synstructure 0.14.0 套件測試，`AddBounds::Generics` 和 `BindStyle::Move` 分別得到 2 和 0。`#[doc(hidden)]` 只影響文件，仍保留該變體的序號。測試中的 Structure 參數未被讀取，未執行程序巨集。上述組合通過 Bun 嚴格型別檢查，ARM64 Bun、QEMU x64 Bun 和 ARM64 Native AOT 的八個數值一致。AOT 的 causes、unknown、guarded、proven 均為 0，未測 x64 原生 AOT。兩份原始檔仍分別停在識別字和敘述解析。
+
+### 標準庫型別匯入與短名稱（路徑方案待選）
+
+`--library` 原本只供稽核使用，現已接到單檔和整樹翻譯。以 ../rust/library 和四份上游檔案的型別或簽名片段驗證，`rustc_interface` 的 Result、`rustc_middle` 的 PrintError 及 `rustc_macros` 的 extension 與 msg_macro 皆可通過嚴格型別檢查。兩個巨集函式以 unreachable!() 隔離實作。標準庫型別依定義所在 crate 共用宣告，仍未提供 Result 建構子、TokenStream 操作或 AtomicU64 執行期實作。
+
+以下是合成的單檔測試，用於核對兩個翻譯入口的相似度阻擋。未納入 compiler 檔案統計。
+
+```rust
+pub struct MacroInvocation {
+    pub attribute: proc_macro::TokenStream,
+    pub input: proc_macro::TokenStream,
+    pub expansion: proc_macro::TokenStream,
+}
+```
+
+```ts
+// A  58.86%  現行路徑，已阻擋寫入
+import type * as proc_macro from "sysroot-proc_macro";
+// B  61.08%  僅在無同名衝突時沿用原始 crate 名稱
+import type * as proc_macro from "proc_macro";
+// C  59.65%  較短的專用目錄前綴
+import type * as proc_macro from "sys/proc_macro";
+```
+
+建議 B，遇到同名套件或既有路徑時沿用 A，仍逐檔檢查 60% 門檻。B、C 只在臨時目錄試算。三案共用相同宣告檔、interface 和 keyof 測試，通過嚴格型別檢查。ARM64 Bun、QEMU x64 Bun 與 ARM64 Native AOT 均印出 attribute,input,expansion。三案 AOT 的 causes、unknown、guarded、proven 均為 0。型別匯入會擦除，此結果無法衡量程序巨集效能。未測 x64 原生 AOT。
+
+ARM64 全部 152 項及 QEMU x64 的 12 項選測通過。提供標準庫和套件後，雙架構整樹仍各寫出 8 / 2,277 份，輸出樹逐位元組一致。
+
+### AtomicU64 與 Ordering 的跨模組轉出（ARM64、x64 片段已驗證）
+
+`rustc_data_structures/src/sync.rs` 透過私有 atomic 模組依 cfg 選擇提供端，再由父模組公開轉送。現在依 Rust 解析所得的標準庫路徑與目標的 `target_has_atomic = "64"` 選擇相容層，支援兩層轉送、改名、直接匯入 Ordering 變體和區塊萬用匯入。不會將本地同名模組套用此實作。對照實際標準庫及未提供標準庫的翻譯，均可載入同一個原子計數器類別。完整 sync.rs 現在停在「預期公開項目」，其他同步原語仍需實作。
+
+- 使用 Bun 的 SharedArrayBuffer、BigUint64Array 和 Atomics。兩個 Worker 從 2 開始，各透過翻譯出的 fetch_add 呼叫累加 10,000 次，合計 20,002。QEMU x64 Bun 在整組執行時曾找不到暫存 Worker 入口，測試改用 Bun.build 將相同程式交給兩個 Worker，原生 AOT 另行驗證。
+- 匯入的 u64 常數及有 u64 後綴的數值直接以 bigint 解析，超出範圍就拒絕。最大值加一會回到 0，並回傳原先的 18446744073709551615。依 GCC atomic_extremum 中的無號案例測試 fetch_max 與 fetch_min，驗證最高位元及更新前的值。尚未完整支援所有無後綴數值的 Rust 型別推導。
+- 計數片段 ARM64 Native AOT 的 `--explain=json` 起初有兩個原因。將 number 和 bigint 分支各自檢查範圍後，消除了每次更新的 lost-track。最後 proven 5、guarded 0、unknown 1、causes 1，剩下的是建構計數器時的 `new SharedArrayBuffer(8)`。極值測試為 proven 7、guarded 0、unknown 1、causes 1。未測 x64 原生 AOT。
+- 嚴格型別檢查通過。ARM64 全部 158 項及 QEMU x64 的 14 項選測通過。雙架構整樹輸出相同，各 8 / 2,277 份。尚未載入 portable_atomic 的非原生 64 位元替代路徑。
+
+### 單元測試、整合測試與 JIT 的模組歸屬（已驗證）
+
+稽核能找到測試入口，翻譯器原先只用一般 crate 設定查找子模組。整樹翻譯有 16 份檔案因此停在「未由 mod 宣告」，包含 12 份單元測試、3 份整合測試及 Cranelift 的 driver/jit.rs。
+
+翻譯器與稽核共用 feature 和入口選項。翻譯時 `--tests` 讓單元測試有自己的 cfg 和開發依賴，整合測試使用各自的 crate 根。一般模組與測試共用同一份來源時，預設保留一般設定。測試專用檔若有多個父入口，單一鏡像位置只能使用其中一個。以 `rustc_pattern_analysis/tests/common/mod.rs` 為例，指定 `--test-entry=rustc_pattern_analysis/tests/intersection.rs` 後，`super::check` 指回 intersection.rs。若未指定，會列出 complexity.rs、exhaustiveness.rs 和 intersection.rs。架構限制及 required-features 未滿足時會回報原因。
+
+- 啟用測試和 `--feature=rustc_codegen_cranelift:jit`，在 ARM64 與 x64 檢查全部 16 份檔案的 crate 根、self 與 cfg，均正確。另以模擬套件實測開發依賴，單元與整合測試的完整檔案各為 62.98%，單檔重建與批次輸出一致。
+- 使用標準庫、外部快取及三份鎖定檔，指定 intersection.rs 後兩個目標的整樹翻譯均無「未由 mod 宣告」錯誤。模組歸屬已解決，原始的 16 份檔案仍遇到其他語法限制。整樹各輸出 8 / 2,277 份，雙目標位元組一致。
+- 完整稽核加上外部套件、建置資料與獨立測試入口。ARM64、x64、備援設定分別涵蓋 2,264、2,275、2,065 份來源，聯集 2,277 份，三組未解析及語法稽核錯誤均為零。此結果不含完整函式本體的翻譯驗證。
+- Bun 嚴格型別檢查、ARM64 全部 162 項及 QEMU x64 的 10 項選測通過。
+
+### rustc_ast/src/util/unicode.rs 的位元組切片（待選，未輸出）
+
+rustc_parse 的 lexer 匯入這個檔案的方向控制字元表和檢測函式。原始碼在找到 UTF-8 開頭的 0xE2 後檢查兩個範圍。
+
+```rust
+let ch = &bytes[idx..idx + 3];
+match ch {
+    [_, 0x80, 0xAA..=0xAE] | [_, 0x81, 0xA6..=0xA9] => break true,
+    _ => {}
+}
+```
+
+暫存實驗均保留 memchr.memchr。B 至 F 把三位元組模式轉成以下共用判斷，首位元組已由 memchr 確認。match3 只適合首項為萬用字元、第二項固定、第三項為閉區間的三位元組模式。
+
+```ts
+if (match3(ch, 0x80, 0xAA, 0xAE) || match3(ch, 0x81, 0xA6, 0xA9)) return true;
+```
+
+| 方案 | 代表性寫法 | 整檔相似度 | AOT unknown / guarded / proven | byName | causes |
+| --- | --- | ---: | ---: | ---: | ---: |
+| A | while、bytes.subarray、逐項直接比較 | 56.34% | 2 / 0 / 5 | 0 | 2 |
+| B | loop(() => match(...))、bytes.subarray | 60.19% | 2 / 0 / 9 | 6 | 3 |
+| C | while、bytes.slice(idx, idx + 3) | 60.04% | 2 / 0 / 7 | 4 | 3 |
+| D | while、slice(bytes, idx, idx + 3) | 59.53% | 0 / 0 / 5 | 0 | 2 |
+| E | loop(() => match(...))、slice(bytes, idx, idx + 3) | 60.19% | 0 / 0 / 9 | 0 | 2 |
+| F | D 的 char、bool 改成 string、boolean | 60.28% | 0 / 0 / 5 | 0 | 2 |
+
+建議 E，保留 char、bool 和 loop、match 的結構。slice 透過 Buffer.prototype.subarray.call 共用記憶體。此處輸入為有效 UTF-8，切片範圍一定合法。一般 Rust 切片還需加上越界檢查。E 使用 null 表示繼續迴圈，只適合回傳值不含 null 的情況。F 可省下回呼，但失去型別別名。C 依賴 Buffer.slice 的檢視語意，不能直接套用到 Uint8Array。
+
+六組均通過嚴格型別檢查、ARM64 Bun 與 QEMU x64 Bun 的 U+2000 至 U+2FFF 全部 4,096 個碼位、控制字元表順序、中文、emoji、NUL、空字串與長字串測試。ARM64 Native AOT 以同一對命中和未命中輸入驗證，表內兩個共同 causes 均來自測試入口 process.argv，B 和 C 另有一個來自 as_bytes 內的 Buffer.from。未量測執行時間或 x64 Native AOT。

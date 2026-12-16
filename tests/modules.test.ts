@@ -1,0 +1,3489 @@
+import { translateItems } from "../src/items";
+import { readDirective, type Directives } from "../src/use";
+import { sourceOptions } from "../src/source-options";
+import { similarity } from "../src/similarity";
+import { hostCfg, rustTokens, targetTriple } from "../src/rust";
+import type { AuditTargets } from "../src/audit-targets";
+import { auditTree, lockedSources, lockedDependencies } from "../src/import-audit";
+import { cacheSource } from "../src/cache-sources";
+import { expect, test } from "bun:test";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, relative } from "node:path";
+import { translateFile, translateTree } from "../src/main";
+import { moduleIndex } from "../src/modules";
+import { translate } from "../src/translate";
+
+test("crate names, module paths and the output root are independent", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rc2ts-imports-"));
+  const src = join(root, "upstream");
+  const dest = join(root, "deep", "generated");
+  try {
+    await Bun.write(join(src, "consumer/Cargo.toml"), '[package]\nname="client"\nedition="2024"\n[dependencies]\ngeometry={path="../tools",package="something-else"}');
+    await Bun.write(join(src, "tools/Cargo.toml"),
+      '[package]\nname="something-else"\n[lib]\nname="geometry"\npath="code/root.rs"');
+    await Bun.write(join(src, "tools/code/root.rs"),
+      "pub mod types; pub enum Direction { North, East, South, West, NorthWest, NorthEast, SouthWest, SouthEast }");
+    await Bun.write(join(src, "tools/code/types/mod.rs"),
+      `pub enum DirectionCode { North, East, South, West }
+pub struct Coordinate { pub direction: DirectionCode, pub previous: DirectionCode }`);
+    const consumer = join(src, "consumer/src/lib.rs");
+    await Bun.write(consumer, `use geometry::{Direction as Heading, types::Coordinate};
+pub enum LocalClassification { Northward, OtherDirection, UnknownDirection }
+pub fn classify_direction(direction: Heading, coordinate: Coordinate) -> LocalClassification {
+    if direction == Heading::North {
+        LocalClassification::Northward
+    } else {
+        LocalClassification::OtherDirection
+    }
+}`);
+    expect(await translateTree(src, dest)).toEqual({written: 3, errors: []});
+    const target = join(dest, "consumer/src/lib.ts");
+    const result = await Bun.file(target).text();
+    expect(result).toContain('import { Direction as Heading } from "geometry::Direction";');
+    expect(result).toContain('import { type Coordinate } from "geometry::types::Coordinate";');
+    const config = await Bun.file(join(dest,"tsconfig.json")).json();
+    expect(config.compilerOptions.paths["geometry::Direction"]).toEqual(["./tools/code/root.ts"]);
+    expect(config.compilerOptions.paths["geometry::types::Coordinate"]).toEqual(["./tools/code/types/mod.ts"]);
+    const run = Bun.spawnSync([process.execPath, "-e",
+      'import {classify_direction} from "./consumer/src/lib.ts"; console.log(classify_direction(0, {}))'],
+      {cwd: dest});
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("0");
+    const moved = join(dest, "other/client.ts");
+    await translateFile(consumer, moved, {source: src, dest});
+    expect(await Bun.file(moved).text()).toContain('from "../tools/code/root"');
+    await Bun.write(join(dest, "tsconfig.json"), '{"compilerOptions":{"strict":true}}');
+    expect((await translateTree(src, dest)).written).toBe(3);
+    expect(await Bun.file(join(dest, "tsconfig.json")).text()).toBe('{"compilerOptions":{"strict":true}}');
+    expect(await Bun.file(target).text()).toContain('from "../../tools/code/root"');
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+});
+
+test("crate, self, super and group self imports resolve from the source file", async () => {
+  const root = mkdtempSync(join(tmpdir(), "rc2ts-local-"));
+  try {
+    const src = join(root, "src");
+    await Bun.write(join(root, "Cargo.toml"), '[package]\nname="test-crate"\nedition="2021"');
+    for (const file of ["lib.rs", "base.rs", "nested/child.rs"]) {
+      await Bun.write(join(src, file), "pub enum Example { Orange, Purple }");
+    }
+    await Bun.write(join(src, "lib.rs"), "mod base; mod nested; pub enum Example { Orange, Purple }");
+    await Bun.write(join(src, "nested/mod.rs"), "mod child;");
+    const index = moduleIndex(root, join(root, "dest"));
+    const file = join(src, "nested/mod.rs");
+    const resolve = index.resolver(file, index.target(file), dep => translate(readFileSync(dep, "utf8").replace(/mod \w+;/g,"")));
+    const ts = translate(`use crate::base::{self, Example};
+use self::child::Example as Child;
+use super::Example as Root;
+use crate as outer;
+pub enum Local { A, B }`, index.target(file), resolve);
+    expect(ts).toContain('import * as base from "../base";');
+    expect(ts).toContain('import { Example } from "../base";');
+    expect(ts).toContain('import { Example as Child } from "./child";');
+    expect(ts).toContain('import { Example as Root } from "../lib";');
+    expect(ts).toContain('import * as outer from "../lib";');
+    expect(() => translate("use crate::missing::Thing; pub enum A { B }", index.target(file), resolve)).toThrow("尚未解析");
+  } finally {
+    rmSync(root, {recursive: true, force: true});
+  }
+});
+
+async function fixture(files: Record<string,string>, run: (src: string, out: string) => Promise<void>) {
+  const root = mkdtempSync(join(tmpdir(), "rc2ts-use-"));
+  const src = join(root, "compiler");
+  const out = join(root, "output");
+  try {
+    for (const [path, contents] of Object.entries(files)) await Bun.write(join(src, path), contents);
+    await run(src, out);
+  } finally {
+    rmSync(root, {recursive:true, force:true});
+  }
+}
+
+const manifest = '[package]\nname="demo"\nedition="2024"';
+const client = manifest + '\n[dependencies]\nrenamed={package="library",path="../library"}';
+const library = '[package]\nname="library"\nedition="2021"';
+
+test("path modules, absolute dependency aliases, pub use, glob and as _", async () => {
+  await fixture({
+    "library/Cargo.toml": library,
+    "library/src/lib.rs": `#[path = "hidden/source.rs"] mod implementation;
+pub use implementation::{Direction as Orientation, Position};
+pub enum PublicStatus { Available, Unavailable, WaitingForDirection }`,
+    "library/src/hidden/source.rs": `pub enum Direction { North, East, South, West }
+pub struct Position { pub facing: Direction, pub previous: Direction }`,
+    "client/Cargo.toml": client,
+    "client/src/lib.rs": `use ::renamed::*;
+use renamed::Position as _;
+pub enum Classification { MovingNorth, MovingElsewhere, CannotDetermineDirection }
+pub fn classify_direction(orientation: Orientation, position: Position) -> Classification {
+    if orientation == Orientation::North {
+        Classification::MovingNorth
+    } else {
+        Classification::MovingElsewhere
+    }
+}`,
+  }, async (src,out) => {
+    const result = await translateTree(src,out);
+    expect(result).toEqual({written:3,errors:[]});
+    const text = readFileSync(join(out,"client/src/lib.ts"),"utf8");
+    expect(text).not.toContain(" as _");
+    expect(text).toContain("type Position");
+    expect(text).not.toContain("implementation");
+    expect(text).toContain('from "library::Orientation"');
+    const cfg = join(out,"tsconfig.json");
+    expect((await Bun.file(cfg).json()).compilerOptions.paths["library::Orientation"]).toEqual(["./library/src/lib.ts"]);
+    await translateFile(join(src,"library/src/lib.rs"),undefined,{source:src,dest:out});
+    expect((await Bun.file(cfg).json()).compilerOptions.paths["library::Orientation"]).toEqual(["./library/src/lib.ts"]);
+    const lib = readFileSync(join(out,"library/src/lib.ts"),"utf8");
+    expect(lib).toContain('from "./hidden/source"');
+    expect(lib).toContain("Direction as Orientation");
+    const exec = Bun.spawnSync([process.execPath, "-e",
+      'import {classify_direction} from "./client/src/lib";console.log(classify_direction(0,{}),classify_direction(1,{}))'],{cwd:out});
+    expect(exec.stderr.toString()).toBe("");
+    expect(exec.stdout.toString().trim()).toBe("0 1");
+  });
+});
+
+test("undeclared files, inaccessible paths and conflicts fail closed", async () => {
+  const files = {
+    "library/Cargo.toml": library,
+    "library/src/lib.rs": "mod hidden; pub mod left; pub mod right; pub(crate) enum Limited { A, B }",
+    "library/src/hidden.rs": "pub enum Secret { A, B }",
+    "library/src/undeclared.rs": "pub enum Orphan { A, B }",
+    "library/src/left.rs": "pub enum Shared { A, B }",
+    "library/src/right.rs": "pub enum Shared { X, Y }",
+    "client/Cargo.toml": client,
+    "client/src/lib.rs": "pub enum Local { A, B } pub fn selected(value: Shared) -> Shared { value }",
+  };
+  await fixture(files, async (src,out) => {
+    const index = moduleIndex(src,out);
+    const file = join(src,"client/src/lib.rs");
+    const resolver = index.resolver(file,index.target(file), () => "export enum Shared {}");
+    const parse = (imports: string) => translate(imports+" pub enum Local { A, B }", index.target(file), resolver);
+    expect(() => parse("use renamed::undeclared::Orphan;")).toThrow("尚未解析");
+    expect(() => parse("use renamed::hidden::Secret;")).toThrow("不可見");
+    expect(() => parse("use renamed::Limited;")).toThrow("不可見");
+    expect(() => parse("use renamed::left::Shared as Local;")).toThrow("重複名稱");
+    expect(() => parse("use renamed::left::*; use renamed::right::*;")).toThrow("衝突");
+    expect(() => parse("use renamed::left::self;")).toThrow("self");
+    expect(() => parse("use super::Missing;")).toThrow("超出");
+    expect(() => parse("use library::left::Shared;")).toThrow("尚未解析");
+    expect(parse("use renamed::left::*; use renamed::right::Shared;")).toContain('from "../../library/src/right"');
+  });
+});
+
+test("same-module enum glob initializes variants after enum declaration", async () => {
+  await fixture({
+    "Cargo.toml": manifest,
+    "src/lib.rs": "use Direction::*; pub enum Direction { East, West } pub fn east() -> Direction { East }",
+  }, async (src,out) => {
+    const index = moduleIndex(src,out);
+    const file = join(src,"src/lib.rs");
+    const ts = translate(readFileSync(file,"utf8"),index.target(file),index.resolver(file,index.target(file),()=>undefined));
+    const js = new Bun.Transpiler({loader:"ts"}).transformSync(ts);
+    const api = await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+    expect(api.east()).toBe(api.Direction.East);
+  });
+});
+
+test("mutual imports resolve declared names without recursive translation", async () => {
+  await fixture({
+    "Cargo.toml": manifest,
+    "src/lib.rs": `pub mod left; pub mod right;
+pub enum ExecutionState { StartingExecution, RunningExecution, CompletedExecution, FailedExecution }`,
+    "src/left.rs": `use crate::right::RightDirection;
+pub enum LeftDirection { TowardsWest, TowardsEast, TowardsNorth, TowardsSouth }
+pub fn right_direction() -> RightDirection { RightDirection::TowardsSouth }`,
+    "src/right.rs": `use crate::left::LeftDirection;
+pub enum RightDirection { TowardsWest, TowardsEast, TowardsNorth, TowardsSouth }
+pub fn left_direction() -> LeftDirection { LeftDirection::TowardsNorth }`,
+  }, async (src,out) => {
+    expect(await translateTree(src,out)).toEqual({written:3,errors:[]});
+    const exec = Bun.spawnSync([process.execPath,"-e",
+      'import {left,right} from "./src/lib"; console.log(left.right_direction(),right.left_direction())'],{cwd:out});
+    expect(exec.stderr.toString()).toBe("");
+    expect(exec.stdout.toString().trim()).toBe("3 2");
+  });
+});
+
+test("nested super and restricted visibility use the declared parent, not the physical directory", async () => {
+  await fixture({
+    "Cargo.toml": manifest,
+    "src/lib.rs": 'mod parent; mod sibling;',
+    "src/parent.rs": '#[path = "elsewhere/child.rs"] mod inner; pub(in crate::parent) enum Local { A, B }',
+    "src/elsewhere/child.rs": "pub enum Child { A, B }",
+    "src/sibling.rs": "pub enum Sibling { A, B }",
+  }, async (src,out) => {
+    const index = moduleIndex(src,out);
+    function check(name: string, rs: string) {
+      const file = join(src,"src",name);
+      return translate(rs+" pub enum More { X, Y }",index.target(file),
+        index.resolver(file,index.target(file), () => "export enum Local {}"));
+    }
+    expect(check("elsewhere/child.rs","use super::Local;")).toContain('from "../parent"');
+    expect(check("elsewhere/child.rs","use super::super::sibling::Sibling;")).toContain('from "../sibling"');
+    expect(() => check("elsewhere/child.rs","pub use super::Local;")).toThrow("可見性");
+    expect(() => check("sibling.rs","use crate::parent::Local;")).toThrow("不可見");
+  });
+});
+
+test("mod rejects ambiguous files and recursive path declarations", async () => {
+  for (const [decl,reason] of [["mod sub;","不唯一"],['#[path="lib.rs"] mod sub;',"循環 mod"]]) {
+    await fixture({
+      "Cargo.toml": manifest,
+      "src/lib.rs": decl,
+      "src/sub.rs": "pub enum One { A }",
+      "src/sub/mod.rs": "pub enum Two { B }",
+    }, async (src,out) => {
+      const index = moduleIndex(src,out);
+      const file = join(src,"src/lib.rs");
+      expect(() => translate(decl,index.target(file),index.resolver(file,index.target(file),()=>undefined))).toThrow(reason);
+    });
+  }
+});
+
+test("compiler module paths follow inline, generated, and re-exported items", () => {
+  const index = moduleIndex("compiler","output");
+  const entry = "compiler/rustc_parse/src/lib.rs";
+  const check = (path: string) => index.resolvePath(entry,path.split("::"));
+  expect(check("rustc_ast::util::case::Case")?.file).toEndWith("/rustc_ast/src/util/case.rs");
+  expect(check("rustc_ast::ast::Crate")?.kind).toBe("struct");
+  expect(check("rustc_span::Symbol")?.file).toEndWith("/rustc_span/src/symbol.rs");
+  expect(check("rustc_span::BytePos")?.kind).toBe("struct");
+  expect(check("rustc_unicode::unicode_ident")?.external).toEqual(["unicode_ident"]);
+  expect(index.resolvePath("compiler/rustc_target/src/lib.rs",["crate","spec","Arch"])?.kind).toBe("enum");
+  expect(index.resolvePath("compiler/rustc_mir_transform/src/lib.rs",["crate","abort_unwinding_calls"])?.file)
+    .toEndWith("src/abort_unwinding_calls.rs");
+});
+
+test("inline namespace and two block-local aliases preserve distinct enum identities", async () => {
+  const rs = `pub mod util {
+    pub mod case;
+    pub enum Other { First, Second }
+}
+pub fn one() -> u32 {
+    use crate::util::case::Case;
+    Case::Insensitive
+}
+pub fn two() -> u32 {
+    use crate::util::Other as Case;
+    Case::First
+}`;
+  await fixture({
+    "Cargo.toml": manifest,
+    "src/lib.rs": rs,
+    "src/util/case.rs": readFileSync("compiler/rustc_ast/src/util/case.rs","utf8"),
+  },async (src,out) => {
+    const index = moduleIndex(src,out);
+    const file = join(src,"src/lib.rs");
+    const child = join(src,"src/util/case.rs");
+    const childTs = translate(readFileSync(child,"utf8"),index.target(child));
+    const ts = translate(rs,index.target(file),index.resolver(file,index.target(file),dep=>dep===child?childTs:undefined));
+    expect(ts).toContain("export namespace util");
+    expect(ts).toContain("export import $case");
+    // Fragment test only. Never write a low-similarity module into output/.
+    const transpiler = new Bun.Transpiler({loader:"ts"});
+    const url = (text: string) => "data:text/javascript;base64," +
+      Buffer.from(transpiler.transformSync(text)).toString("base64");
+    const loaded = await import(url(ts.replace("./util/case",url(childTs))));
+    expect([loaded.one(),loaded.two()]).toEqual([1,0]);
+    expect(loaded.util.$case.Case.Insensitive).toBe(1);
+  });
+});
+
+test("cfg, cfg_attr, feature defaults and nested path select exactly one module", async () => {
+  const rs = `#[cfg(not(feature="active"))] mod missing;
+#[cfg(any(test,not(unix)))] use missing::Other;
+#[cfg_attr(all(unix, feature="active"),path="folder/one.rs")] pub mod implementation;
+#[cfg(all(unix,not(test)))] pub use implementation::Selected;`;
+  await fixture({
+    "Cargo.toml": manifest+'\n[features]\ndefault=["layer"]\nlayer=["active"]\nactive=[]',
+    "src/lib.rs":rs,
+    "src/folder/one.rs": "pub enum Selected { A, B }",
+  }, async (src,out) => {
+    const index = moduleIndex(src,out,new Set(["unix"]));
+    const file = join(src,"src/lib.rs");
+    expect(index.resolvePath(file,["crate","Selected"])?.file).toEndWith("folder/one.rs");
+    const ts = translate(rs,index.target(file),index.resolver(file,index.target(file),()=> "export enum Selected { A, B }"));
+    expect(ts).toContain('from "./folder/one"');
+    expect(ts).not.toContain("missing");
+  });
+});
+
+test("binary entry, extern aliases, target dependencies and include! share one module", async () => {
+  const rs = 'extern crate platform as api; include!("bindings.rs");';
+  await fixture({
+    "library/Cargo.toml": library,
+    "library/src/lib.rs": "pub enum State { Ready, Pending }",
+    "program/Cargo.toml": manifest+'\n[target.\'cfg(unix)\'.dependencies]\nplatform={package="library",path="../library"}',
+    "program/src/main.rs": rs,
+    "program/src/bindings.rs": "pub use api::State as Current;",
+    "other/Cargo.toml": '[package]\nname="other"\nedition="2024"',
+    "other/src/main.rs": "extern crate self as this; pub mod nested { use this::Here; } pub struct Here;",
+  }, async (src,out) => {
+    const index = moduleIndex(src,out,new Set(["unix"]));
+    const file = join(src,"program/src/main.rs");
+    expect(index.resolvePath(file,["crate","Current"])?.name).toBe("State");
+    expect(index.resolvePath(file,["library","State"])).toBeUndefined();
+    const ts = translate(rs,index.target(file),index.resolver(file,index.target(file),()=>"export enum State {}"));
+    expect(ts).toContain('import { State as Current } from "../../library/src/lib"');
+    expect(index.audit().records.every(r=>r.status==="resolved")).toBe(true);
+  });
+});
+
+test("disabled and circular includes never inject declared names", async () => {
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":'#[cfg(disabled)] include!("missing.rs"); include!("loop.rs");',
+    "src/loop.rs":'include!("lib.rs");',
+  }, async (src,out) => {
+    expect(moduleIndex(src,out).audit().records[0].detail).toContain("循環 include!");
+  });
+});
+
+test("macro source features, derive names and trait glob use separate namespaces", async () => {
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nhelper="1"',
+    "src/lib.rs":`use helper::declare;
+declare!([Show] => print::show);
+mod types { pub trait Show {} }
+pub mod inner { use crate::Show; pub use crate::types::*; }
+#[macro_use] mod errors;
+pub mod api { pub use super::fail; }
+pub use fail as public_fail;`,
+    "src/errors.rs":"#[macro_export] macro_rules! fail { () => {} }",
+    "rules.rs":`#[cfg(feature="derive")]
+#[macro_export] macro_rules! declare {
+ ([$name:ident] => $code:path) => { #[proc_macro_derive($name)] pub fn generated() {} };
+}`,
+  },async (src,out)=>{
+    const file = join(src,"src/lib.rs");
+    const rules = join(src,"rules.rs");
+    const index = moduleIndex(src,out,undefined,new Map([["helper",{file:rules,features:["derive"]}]]));
+    expect(index.resolvePath(file,["crate","Show"])?.kind).toBe("macro");
+    expect(index.resolvePath(file,["crate","inner","Show"])?.kind).toBe("trait");
+    expect(index.resolvePath(file,["crate","public_fail"])?.kind).toBe("macro");
+    expect(moduleIndex(src,out,undefined,new Map([["helper",{file:rules}]])).resolvePath(file,["crate","Show"])).toBeUndefined();
+  });
+});
+
+test("rustc callbacks, lifetime captures, generic enum variants and module/function pairs", () => {
+  const index = moduleIndex("compiler","output");
+  function lookup(pkg:string,path:string) {
+    return index.resolvePath("compiler/"+pkg+"/src/lib.rs",["crate",...path.split("::")]);
+  }
+  expect(lookup("rustc_ast","visit::Visitor")?.kind).toBe("trait");
+  expect(lookup("rustc_lint","LateLintPass")?.kind).toBe("trait");
+  expect(lookup("rustc_middle","ty::TypeFoldable")?.file).toEndWith("rustc_type_ir/src/fold.rs");
+  expect(lookup("rustc_trait_selection","solve::normalize")?.kind).toBe("fn");
+  expect(lookup("rustc_data_structures","sync::DynSend")?.kind).toBe("trait");
+  expect(lookup("rustc_type_ir","TyKind::Infer")?.kind).toBe("enum");
+});
+
+test("cfg_select, build dependencies and lexical use aliases are independent", async () => {
+  await fixture({
+    "lib/Cargo.toml":library,
+    "lib/src/lib.rs":"pub enum Flavor { Yes, No }",
+    "bin/Cargo.toml":manifest+'\n[build-dependencies]\nlibrary={path="../lib"}',
+    "bin/build.rs":"use library::Flavor; fn main() {}",
+    "bin/src/lib.rs":`cfg_select! { unix => { pub mod host; } _ => { mod other; } }
+fn yes() { use alias::Flavor; use crate::host as alias; }
+fn no() { use alias::Flavor; }`,
+    "bin/src/host.rs":"pub enum Flavor { Tea, Coffee }",
+  },async(src,out)=>{
+    const index=moduleIndex(src,out,new Set(["unix"]));
+    expect(index.resolvePath(join(src,"bin/src/lib.rs"),["library","Flavor"])).toBeUndefined();
+    const audit=index.audit();
+    expect(audit.records.filter(r=>r.path==="alias::Flavor").map(r=>r.status)).toEqual(["resolved","unresolved"]);
+    expect(audit.records.find(r=>r.file==="bin/build.rs")?.detail).toBe("lib/src/lib.rs");
+    expect(audit.outside).toEqual([]);
+  });
+});
+
+test("mirrored single files publish Rust item paths through inline modules and prune renamed items", async () => {
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":'pub mod util { #[path="other.rs"] pub mod case; }',
+    "src/util/other.rs":readFileSync("compiler/rustc_ast/src/util/case.rs","utf8"),
+  },async(src,out)=>{
+    const input = join(src,"src/util/other.rs");
+    const cfg = join(out,"tsconfig.json");
+    await translateFile(input,undefined,{source:src,dest:out});
+    const paths = (await Bun.file(cfg).json()).compilerOptions.paths;
+    expect(paths["demo::util::case::Case"]).toEqual(["./src/util/other.ts"]);
+    expect(paths["demo::util::case"]).toEqual(paths["demo::util::case::Case"]);
+    const check = join(out,"main.ts");
+    await Bun.write(check,'import { Case } from "demo::util::case::Case"; console.log(Case.Insensitive);');
+    const run = Bun.spawnSync([process.execPath,check],{cwd:out});
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("1");
+    await Bun.write(input,"pub enum Replacement { First, Second, Third, Fourth }");
+    await translateFile(input,undefined,{source:src,dest:out});
+    const updated = (await Bun.file(cfg).json()).compilerOptions.paths;
+    expect(updated["demo::util::case::Case"]).toBeUndefined();
+    expect(updated["demo::util::case::Replacement"]).toEqual(["./src/util/other.ts"]);
+  });
+});
+
+test("batch regenerates the paths table using only successful outputs", async ()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"pub enum Original { Starting, Running, Completing, Completed }",
+  }, async(src,out)=>{
+    const cfg=join(out,"tsconfig.json");
+    await translateTree(src,out);
+    expect((await Bun.file(cfg).json()).compilerOptions.paths["demo::Original"]).toEqual(["./src/lib.ts"]);
+    await Bun.write(join(src,"src/lib.rs"),"pub trait Unsupported {}");
+    expect((await translateTree(src,out)).written).toBe(0);
+    expect((await Bun.file(cfg).json()).compilerOptions.paths).toEqual({});
+  });
+});
+
+test("block imports can precede an alias and can resolve through an enclosing block",async()=>{
+  const rs=`pub mod palette;
+pub fn pick(first: bool) -> u32 {
+    let value = Tone::Dark;
+    use shades::Shade as Tone;
+    // This alias is visible throughout the block.
+    use crate::palette as shades;
+    if first {
+        use shades::Shade as Color;
+        Color::Light
+    } else {
+        value
+    }
+}`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rs,
+    "src/palette.rs":"pub enum Shade { Dark, Light }"}, async(src,out)=>{
+    const index=moduleIndex(src,out);
+    const file=join(src,"src/lib.rs");
+    const child=join(src,"src/palette.rs");
+    const dep=translate(readFileSync(child,"utf8"),index.target(child));
+    const result=translate(rs,index.target(file),index.resolver(file,index.target(file),p=>p===child?dep:undefined));
+    expect(result.indexOf("const Tone =")).toBeLessThan(result.indexOf("const value ="));
+    expect(result).toContain("const Color =");
+    const transpiler=new Bun.Transpiler({loader:"ts"});
+    const url=(ts:string)=>"data:text/javascript;base64,"+Buffer.from(transpiler.transformSync(ts)).toString("base64");
+    const loaded=await import(url(result.replaceAll("./palette",url(dep))));
+    expect([loaded.pick(true),loaded.pick(false)]).toEqual([1,0]);
+  });
+});
+
+test("macro_rules from another crate, local expressions and nested type arguments",async()=>{
+  const index=moduleIndex("compiler","output");
+  for (const [pkg,name,kind] of [
+    ["rustc_span","def_id::DefIdMap","type"],["rustc_ast","node_id::NodeMap","type"],
+    ["rustc_expand","expand::AstFragmentKind","enum"],["rustc_session","output::OutputType","enum"],
+    ["rustc_ast","mut_visit::MutVisitor","trait"],["rustc_middle","thir::Thir","struct"],
+    ["rustc_feature","ACCEPTED_LANG_FEATURES","static"],
+  ]) {
+    const item = index.resolvePath("compiler/"+pkg+"/src/lib.rs",["crate",...name.split("::")]);
+    expect(item?.kind).toBe(kind);
+    expect(item?.inferred).toBeUndefined();
+  }
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod macros;",
+    "library/src/macros.rs":'#[macro_export] macro_rules! declare { ($n:ident,$t:ty)=>{pub type $n = $t;}; }',
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"make!(ResultType,Result<u8,Vec<u32>>); use renamed::declare as make;",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    expect(m.resolvePath(join(src,"client/src/lib.rs"),["crate","ResultType"])?.kind).toBe("type");
+  });
+});
+
+test("expanded declarations retain their source but do not authorize TS emission",()=>{
+  const index=moduleIndex("compiler","output");
+  for (const [pkg,name,kind,origin] of [
+    ["rustc_abi","FieldIdx","struct","rustc_index_macros::newtype_index"],
+    ["rustc_abi","FIRST_VARIANT","const","rustc_index_macros::newtype_index"],
+    ["rustc_infer","infer::TyCtxtInferExt","trait","rustc_macros::extension"],
+  ]) {
+    const item=index.resolvePath("compiler/"+pkg+"/src/lib.rs",["crate",...name.split("::")]);
+    expect(item?.kind).toBe(kind);
+    expect(item?.inferred).toBeUndefined();
+    expect(item?.expansion?.origin).toBe(origin);
+    expect(item?.expansion?.tokens).toContain(name.split("::").at(-1)!);
+  }
+  const file="compiler/rustc_abi/src/lib.rs";
+  expect(()=>translate("use crate::FieldIdx as Id;",index.target(file),index.resolver(file,index.target(file),()=>"")))
+    .toThrow("仍需翻譯 Rust 實作");
+});
+
+test("external macro helpers use the defining crate and local modules keep super in scope",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nflags="1"',
+    "src/lib.rs":`flags::declare!(Flag);
+fn one() { mod local { use super::*; pub struct Item; } use local::Item; }
+fn two() { mod local { use super::Flag; } }
+unknown!(pub struct Spurious {});`,
+    "entry.rs":'#[macro_export] macro_rules! declare { ($id:ident)=>{ $crate::make! { pub struct $id } }; }',
+    "helper.rs":'#[macro_export] macro_rules! make { ($v:vis struct $n:ident)=>{ $v struct $n; }; }',
+  }, async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    const m=moduleIndex(src,out,undefined,new Map([["flags",{file:["entry.rs","helper.rs"].map(p=>join(src,p))}]]));
+    expect(m.resolvePath(file,["crate","Flag"])?.kind).toBe("struct");
+    expect(m.resolvePath(file,["crate","Spurious"])).toBeUndefined();
+    expect(m.resolvePath(file,["crate","local"])).toBeUndefined();
+    expect(m.audit().records.map(r=>r.status)).toEqual(["resolved","resolved","resolved"]);
+    expect(moduleIndex(src,out).resolvePath(file,["crate","Flag"])).toBeUndefined();
+  });
+});
+
+test("cross-crate macro use resolves $crate at the definition through a renamed dependency",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub enum Shared { FromLibrary }
+mod nested;
+`,
+    "library/src/nested.rs":`#[macro_export]
+macro_rules! expose { ($alias:ident) => { pub use $crate::Shared as $alias; }; }`,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":`pub enum Shared { FromClient }
+renamed::expose!(Imported);
+use crate::Imported as Selected;`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const file=join(src,"client/src/lib.rs");
+    expect(m.resolvePath(file,["crate","Selected"])?.file).toBe(join(src,"library/src/lib.rs"));
+    expect(m.resolvePath(file,["crate","Shared"])?.file).toBe(file);
+    const audit=m.audit();
+    expect(audit.records.find(r=>r.path==="library::Shared")?.status).toBe("resolved");
+    expect(m.audit().records).toEqual(audit.records);
+  });
+});
+
+test("proc macro sections, callback declarations and concatenated identifiers preserve their origin",()=>{
+  const m=moduleIndex("compiler","output");
+  const span="compiler/rustc_span/src/lib.rs";
+  for (const [section,name] of [["kw","MacroRules"],["sym","main"]]) {
+    const item=m.resolvePath(span,["crate","symbol",section,name]);
+    expect(item?.inferred).toBe("rustc_macros::symbols");
+    expect(item?.kind).toBe("const");
+  }
+  expect(m.resolvePath(span,["crate","symbol","kw","NotDefined"])).toBeUndefined();
+  expect(()=>m.resolvePath(span,["crate","symbol","kw_generated"])).toThrow("不可見");
+  const file="compiler/rustc_middle/src/lib.rs";
+  expect(m.resolvePath(file,["crate","query","Providers"])?.expansion?.origin).toContain("define_query_api");
+  expect(m.resolvePath("compiler/rustc_errors/src/lib.rs",["crate","E0309"])?.kind).toBe("const");
+});
+
+test("only exported macros enter the std prelude and qualified helpers retain their path",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`declare!(pub static First: Cell<u8> = const { value() }; pub static Second: Cell<u8> = value());
+mod disabled { #![no_implicit_prelude] declare!(pub static Absent: u8 = 1); }
+std::other::helper!([]; pub static Wrong: u8 = 0);`,
+    "defs.rs":`#[macro_export] macro_rules! declare { ($($tt:tt)+)=>{ $crate::nested::helper!([]; $($tt)+); }; }
+pub macro helper {
+  ([]; $v:vis static $n:ident: $t:ty = const $init:block $(; $($rest:tt)+)?) => (
+    $v const $n: Key<$t> = key!($init);
+    $($crate::nested::helper!([]; $($rest)+);)?
+  ),
+  ([]; $v:vis static $n:ident: $t:ty = $init:expr $(;)?) => ($v const $n: Key<$t> = key!($init);),
+}`,
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    const m=moduleIndex(src,out,undefined,new Map([["std::nested",{file:join(src,"defs.rs")}]]));
+    for (const name of ["First","Second"]) expect(m.resolvePath(file,["crate",name])?.kind).toBe("const");
+    expect(m.resolvePath(file,["crate","disabled","Absent"])).toBeUndefined();
+    expect(m.resolvePath(file,["crate","Wrong"])).toBeUndefined();
+  });
+});
+
+test("manifest library roots are opt-in, read-only and support include",async()=>{
+  await fixture({
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed::Value;",
+    "library/Cargo.toml":library+'\n[lib]\npath="../../library/example/src/lib.rs"',
+    "../sources/example/src/lib.rs":'include!("values.rs");',
+    "../sources/example/src/values.rs":"pub struct Value;",
+  },async(src,out)=>{
+    const file=join(src,"client/src/lib.rs");
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sources"));
+    expect(moduleIndex(src,out).audit().records[0].status).toBe("unresolved");
+    expect(m.audit().records[0].status).toBe("dependency");
+    expect(()=>translate("use renamed::Value;",m.target(file),m.resolver(file,m.target(file),()=>""))).toThrow("來源樹外");
+  });
+});
+
+test("foreign ABI blocks expose types, functions and mutable statics only for resolution",async()=>{
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":'unsafe extern "C" { pub type Handle; pub safe fn read(); pub static mut STATE: u32; }'},async(src,out)=>{
+    const m=moduleIndex(src,out);
+    for (const name of ["Handle","read","STATE"]) expect(m.resolvePath(join(src,"src/lib.rs"),["crate",name])?.foreign).toBe(true);
+  });
+});
+
+test("local feature requests propagate through renamed dependencies before cfg selection",async()=>{
+  await fixture({
+    "client/Cargo.toml":client.replace('path="../library"','path="../library",features=["direct"]')+
+      '\n[features]\ndefault=["renamed/forwarded"]',
+    "client/src/lib.rs":"use renamed::{Direct,Forwarded};",
+    "library/Cargo.toml":library+'\n[features]\ndirect=[]\nforwarded=["inner"]\ninner=["forwarded"]',
+    "library/src/lib.rs":'#[cfg(feature="direct")] pub struct Direct; #[cfg(feature="inner")] pub struct Forwarded;',
+  },async(src,out)=>{
+    expect(moduleIndex(src,out).audit().records.map(r=>r.status)).toEqual(["resolved","resolved"]);
+  });
+});
+
+test("library imports follow std reexports, honor cfg and report absent and private names",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`use std::ops::Read;
+use std::ops::Missing;
+use std::ops::Private;
+use std::generated::Value;
+use std::generated::WIDTH;`,
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"\n[dependencies]\ncore={path="../core"}',
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/std/src/lib.rs":`pub use core::ops;
+#[cfg(doc)] cfg_select! { _ => { pub mod generated {} } }
+#[cfg(not(doc))] cfg_select! { _ => { pub mod generated; } }`,
+    "../sys/core/src/lib.rs":'pub mod ops { pub impl(self) const unsafe trait Read {} trait Private {} }',
+    "../sys/std/src/generated.rs":`macro_rules! def { ($condition:meta, $name:ident)=>{ #[cfg($condition)] pub type $name = u32; } }
+#[cfg(doc)] def!(all(), Value);
+def!(not(doc), Value);
+pub const WIDTH: usize = cfg_select! { doc => 1, _ => 8 * 1024, };`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const records=m.audit().records;
+    expect(records.map(r=>r.status)).toEqual(["dependency","unresolved","resolution-error","dependency","dependency"]);
+    expect(records[0].detail).toBe("library/core/src/lib.rs");
+    expect(records[2].detail).toContain("不可見");
+    expect(moduleIndex(src,out).audit().records.every(r=>r.status==="external")).toBe(true);
+  });
+});
+
+test("registry lookup requires matching locked sources and a declared compatible dependency",async()=>{
+  const pkg=(name:string,version:string)=>`[package]\nname="${name}"\nversion="${version}"\nedition="2024"`;
+  const lock=(name:string)=>`[[package]]\nname="${name}"\nversion="1.2.3"\nsource="registry+https://example.invalid"\n`;
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nrenamed={package="my-package",version="1.1"}\nold={package="my-package",version="0.9"}',
+    "src/lib.rs":'use renamed::Wrapped; use renamed::nested_macro; use old::Wrapped; use my_package::Wrapped;',
+    "../registry/my-package-1.2.3/Cargo.toml":pkg("my-package","1.2.3"),
+    "../registry/my-package-1.2.3/src/lib.rs":`mod inner;
+macro_rules! wrap { ($item:item) => { $item }; }
+wrap![pub struct Wrapped;];`,
+    "../registry/my-package-1.2.3/src/inner.rs":"#[macro_export] macro_rules! nested_macro { () => {} }",
+    "../registry/my-package-1.3.0/Cargo.toml":pkg("my-package","1.3.0"),
+    "../registry/wrong-1.2.3/Cargo.toml":pkg("wrong","1.2.4"),
+    "../Cargo.lock":lock("my-package")+lock("wrong")+lock("absent"),
+  },async(src,out)=>{
+    const dirs=lockedSources(join(src,"../registry"),join(src,"../Cargo.lock"));
+    expect(dirs).toEqual([join(src,"../registry/my-package-1.2.3")]);
+    const m=moduleIndex(src,out,undefined,undefined,undefined,dirs);
+    const records=m.audit().records;
+    expect(records.map(r=>r.status)).toEqual(["dependency","dependency","external","unresolved"]);
+    expect(records[1].detail).toBe("my-package-1.2.3/src/inner.rs");
+    const file=join(src,"src/lib.rs");
+    expect(()=>translate("use renamed::Wrapped;",m.target(file),m.resolver(file,m.target(file),()=>""))).toThrow("來源樹外");
+  });
+});
+
+test("automatic macro discovery follows edition preludes and renamed package helpers",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nprovider={package="make-items",version="0.2"}',
+    "src/lib.rs":`implicit!(First);
+hidden!(Wrong);
+provider::generate!(Second);
+mod disabled { #![no_std] implicit!(Absent); }
+use crate::{First as A,Second as B};`,
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"',
+    "../sys/std/src/lib.rs":`pub mod prelude {
+  pub mod rust_2024 { pub use super::v1::*; }
+  pub mod v1 { pub use crate::implicit; }
+}
+#[macro_export] macro_rules! implicit { ($name:ident)=>{pub struct $name;} }
+#[macro_export] macro_rules! hidden { ($name:ident)=>{pub struct $name;} }`,
+    "../pkg/Cargo.toml":'[package]\nname="make-items"\nversion="0.2.9"\nedition="2024"',
+    "../pkg/src/lib.rs":`mod helpers;
+#[macro_export] macro_rules! generate { ($name:ident)=>{ $crate::helper!($name); } }`,
+    "../pkg/src/helpers.rs":'#[macro_export] macro_rules! helper { ($name:ident)=>{pub enum $name { One }} }',
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"),[join(src,"../pkg")]);
+    const file=join(src,"src/lib.rs");
+    expect(m.resolvePath(file,["crate","A"])?.kind).toBe("struct");
+    expect(m.resolvePath(file,["crate","B"])?.kind).toBe("enum");
+    expect(m.resolvePath(file,["crate","Wrong"])).toBeUndefined();
+    expect(m.resolvePath(file,["crate","disabled","Absent"])).toBeUndefined();
+    expect(m.audit().records.map(r=>r.status)).toEqual(["resolved","resolved"]);
+  });
+});
+
+test("build script evidence respects separate output streams and explicit files override it",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest+'\n[build-dependencies]\nwriter={path="../writer"}',
+    "demo/src/lib.rs":'mod data; use data::Code; use data::Other;',
+    "demo/src/data.rs":'include!(concat!(env!("OUT_DIR"), "/codes.rs"));',
+    "demo/build.rs":'use writer as w; fn main(){let dir=env::var("OUT_DIR"); w::generate(dir);}',
+    "writer/Cargo.toml":'[package]\nname="writer"\nedition="2024"',
+    "writer/src/lib.rs":'mod output; pub fn generate(dir:Path){output::write("codes.rs","other.rs",dir);}',
+    "writer/src/output.rs":`pub fn write(a:&str,b:&str,dir:Path){
+let mut fmt=Formatter::new(); first(&mut fmt); fmt.write(a,dir);
+let mut fmt=Formatter::new(); second(&mut fmt); fmt.write(b,dir);
+}
+fn first(f:&mut Formatter){f.add_block("pub enum Code",|f|{});}
+fn second(f:&mut Formatter){f.add_block("pub trait Other",|f|{});}`,
+    "../generated/codes.rs":"pub struct Other;",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const file=join(src,"demo/src/lib.rs");
+    expect(m.audit().records.filter(r=>r.file==="demo/src/lib.rs").map(r=>r.status)).toEqual(["inferred","unresolved"]);
+    expect(()=>translate("use data::Code;",m.target(file),m.resolver(file,m.target(file),()=>""))).toThrow("需要建置產物");
+    const actual=moduleIndex(src,out,undefined,undefined,undefined,[],undefined,new Map([["demo",join(src,"../generated")]]));
+    expect(actual.audit().records.filter(r=>r.file==="demo/src/lib.rs").map(r=>r.status)).toEqual(["unresolved","dependency"]);
+    expect(()=>translate("use data::Other;",actual.target(file),actual.resolver(file,actual.target(file),()=>""))).toThrow("生成檔");
+  });
+});
+
+test("two workspace locks select distinct compatible versions and respect the local macro namespace",async()=>{
+  const pkg=(name:string,version:string)=>`[package]\nname="${name}"\nversion="${version}"\nedition="2024"`;
+  const lock=(name:string,version:string)=>`[[package]]\nname="${name}"\nversion="1.0.0"\ndependencies=["wrap"]\n[[package]]\nname="wrap"\nversion="${version}"`;
+  const lib='pub struct Item; #[macro_export] macro_rules! wrap { ($n:ident)=>{pub struct $n;}; }';
+  await fixture({
+    "foo/Cargo.toml":pkg("foo","1.0.0")+'\n[dependencies]\nwrap="1"',
+    "bar/Cargo.toml":pkg("bar","1.0.0")+'\n[dependencies]\nwrap="1"',
+    "foo/src/lib.rs":"fn f(){ use wrap::{wrap,Item}; }",
+    "bar/src/lib.rs":"#[macro_use] extern crate wrap; wrap!(Local); use crate::Local as Alias; use wrap::Item;",
+    "../a/Cargo.toml":pkg("wrap","1.1.0"),"../a/src/lib.rs":lib,
+    "../b/Cargo.toml":pkg("wrap","1.2.0"),"../b/src/lib.rs":lib,
+    "foo/Cargo.lock":lock("foo","1.1.0"),"bar/Cargo.lock":lock("bar","1.2.0"),
+  },async(src,out)=>{
+    const pins=lockedDependencies(["foo","bar"].map(n=>join(src,n,"Cargo.lock")));
+    const m=moduleIndex(src,out,undefined,undefined,undefined,["a","b"].map(n=>join(src,"..",n)),pins);
+    const records=m.audit().records;
+    expect(records.find(r=>r.file==="foo/src/lib.rs" && r.path==="wrap::Item")?.detail).toBe("wrap-1.1.0/src/lib.rs");
+    expect(records.find(r=>r.file==="bar/src/lib.rs" && r.path==="wrap::Item")?.detail).toBe("wrap-1.2.0/src/lib.rs");
+    expect(m.resolvePath(join(src,"bar/src/lib.rs"),["crate","Alias"])?.kind).toBe("struct");
+  });
+});
+
+test("source cache checks the locked checksum before writing and keeps only Rust sources and manifest",async()=>{
+  const pkg={name:"demo",version:"1.0.0",source:"registry+https://github.com/rust-lang/crates.io-index",checksum:"0".repeat(64)};
+  const data=await new Bun.Archive({"demo-1.0.0/Cargo.toml":manifest+'\nversion="1.0.0"',
+    "demo-1.0.0/src/lib.rs":"pub struct Test;", "demo-1.0.0/example.bin":"ignore"}).bytes();
+  await fixture({},async(src,out)=>{
+    const download=async()=>new Response(data);
+    await expect(cacheSource(out,pkg,download)).rejects.toThrow("SHA-256");
+    expect(await Bun.file(join(out,"demo-1.0.0/Cargo.toml")).exists()).toBe(false);
+    pkg.checksum=new Bun.CryptoHasher("sha256").update(data).digest("hex");
+    await cacheSource(out,pkg,download);
+    expect(await Bun.file(join(out,"demo-1.0.0/src/lib.rs")).text()).toBe("pub struct Test;");
+    expect(await Bun.file(join(out,"demo-1.0.0/example.bin")).exists()).toBe(false);
+  });
+});
+
+
+const auditTargets=(src:string,opts:AuditTargets)=>
+  auditTree(src,undefined,undefined,[],[],undefined,undefined,opts);
+
+test("unit and integration tests have separate cfg, dev dependencies and shared file parents", async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest+'\n[dev-dependencies]\nhelper={path="../helper"}',
+    "demo/src/lib.rs":"pub struct Public; #[cfg(test)] mod check;",
+    "demo/src/check.rs":"use helper::Tool; use crate::Public;",
+    "demo/tests/a.rs":"struct Local; mod common; use demo::Public;",
+    "demo/tests/b/main.rs":'struct Local; #[path="../common/mod.rs"] mod common;',
+    "demo/tests/common/mod.rs":"use super::Local; use helper::Tool;",
+    "helper/Cargo.toml":'[package]\nname="helper"\nedition="2021"',
+    "helper/src/lib.rs":"pub struct Tool;",
+  },async src=>{
+    expect((await auditTargets(src,{})).records).toEqual([]);
+    const {records,outside}=await auditTargets(src,{tests:true});
+    expect(outside).toEqual([]);
+    expect(records.every(r=>r.status==="resolved")).toBe(true);
+    expect(records.filter(r=>r.path==="super::Local").map(r=>r.detail).sort())
+      .toEqual(["demo/tests/a.rs","demo/tests/b/main.rs"]);
+    expect(records.filter(r=>r.path==="helper::Tool")).toHaveLength(3);
+  });
+});
+
+test("explicit test features, include! and inner macro_use are scoped to their crate",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+'\nautotests=false\n[features]\nextra=[]\n[[test]]\nname="opt"\nrequired-features=["extra"]',
+    "src/lib.rs":'mod definitions; mod generated; include!("body.rs");',
+    "src/definitions.rs":'#![macro_use] macro_rules! declare { ($n:ident) => { pub struct $n; } }',
+    "src/generated.rs":"declare!(Found);",
+    "src/body.rs":"pub use generated::Found;",
+    "tests/ignored.rs":"use missing::Ignored;",
+    "tests/opt.rs":"use demo::Found;",
+  },async src=>{
+    const plain=await auditTargets(src,{tests:true});
+    expect(plain.included).toEqual(["src/body.rs"]);
+    expect(plain.outside).toEqual(["tests/ignored.rs","tests/opt.rs"]);
+    const enabled=await auditTargets(src,{tests:true,features:["demo:extra"]});
+    expect(enabled.outside).toEqual(["tests/ignored.rs"]);
+    expect(enabled.records.find(r=>r.path==="demo::Found")?.status).toBe("resolved");
+    await expect(auditTargets(src,{features:["missing:extra"]})).rejects.toThrow("未知 feature");
+  });
+});
+
+test("standalone roots honor architecture, extern mappings, edition and joined fragments",async()=>{
+  await fixture({
+    "app/tool.rs":"#!/bin/sh\nextern crate util; struct Item; mod nested {use Item;} use util::Value;",
+    "app/lib.rs":"pub struct Value;",
+    "app/arch.rs":"//@ only-x86_64\nuse util::Value;",
+    "head.rs":"struct Head;",
+    "tail.rs":"mod sub {use super::Head;}",
+  },async src=>{
+    const opts={roots:["app/*.rs"],externs:["app:util=app/lib.rs"],editions:["app/tool.rs:2015"],fragments:["head.rs,tail.rs"]};
+    const arm=await auditTargets(src,{...opts,arch:"aarch64"});
+    expect(arm.outside).toEqual(["app/arch.rs"]);
+    expect(arm.graph.counts).toEqual({resolved:4});
+    const x86=await auditTargets(src,{...opts,arch:"x86_64"});
+    expect(x86.outside).toEqual([]);
+    expect(x86.graph.counts).toEqual({resolved:5});
+    await expect(auditTargets(src,{roots:["../*.rs"]})).rejects.toThrow("超出來源樹");
+    await expect(auditTargets(src,{externs:opts.externs})).rejects.toThrow("也必須列入入口");
+  });
+});
+
+test("translation and use resolution honor both Bun and Rust architecture names",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "tests/arch.rs":'#[cfg(target_arch="aarch64")] use demo::ArchitectureArm; #[cfg(target_arch="x86_64")] use demo::ArchitectureX64;',
+    "src/lib.rs":'#[cfg(target_arch="aarch64")] pub enum ArchitectureArm { First, Second }\n#[cfg(target_arch="x86_64")] pub enum ArchitectureX64 { First, Second }',
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    for (const arch of ["x64","x86_64","arm64","aarch64"]) {
+      const target=join(out,arch+".ts");
+      const audit=await auditTargets(src,{arch,tests:true});
+      expect(audit.records.map(r=>[r.path,r.status])).toEqual([
+        [arch.startsWith("x") ? "demo::ArchitectureX64" : "demo::ArchitectureArm","resolved"]
+      ]);
+      await expect(translateFile(file,target,{source:src,dest:out},arch)).rejects.toThrow("低於 60%");
+      expect(await Bun.file(target).exists()).toBe(false);
+    }
+    await expect(auditTargets(src,{arch:"unknown"})).rejects.toThrow("未知架構");
+  });
+});
+
+test("a public crate alias retains its Rust path across two reexports and incremental updates",async()=>{
+  const pkg=(name:string,dep?:string)=>'[package]\nname="'+name+'"\nedition="2024"'+
+    (dep?'\n[dependencies]\n'+dep+'={path="../'+dep+'"}':'');
+  const upstream=readFileSync("compiler/rustc_middle/src/infer/canonical.rs","utf8")
+    .split("\n").find(line=>line==="pub use rustc_type_ir as ir;");
+  expect(upstream).toBeDefined();
+  const model=`pub mod format;
+mod hidden;
+pub enum Direction { North, South, East, West, NorthEast, NorthWest, SouthEast, SouthWest }`;
+  const canonical=upstream+"\npub enum CanonicalVariableKind { TypeVariable, RegionVariable, ConstVariable, PlaceholderType, PlaceholderRegion }";
+  await fixture({
+    "rustc_type_ir/Cargo.toml":pkg("rustc_type_ir"),
+    "rustc_type_ir/src/lib.rs":model,
+    "rustc_type_ir/src/format.rs":"pub enum DisplayStyle { DefaultStyle, DebugStyle, DetailedStyle }",
+    "rustc_type_ir/src/hidden.rs":"pub enum InternalName { FirstInternalName, SecondInternalName }",
+    "canonical/Cargo.toml":pkg("canonical","rustc_type_ir"),
+    "canonical/src/lib.rs":canonical,
+    "bridge/Cargo.toml":pkg("bridge","canonical"),
+    "bridge/src/lib.rs":`pub use canonical::ir as types;
+pub enum TypeVariableKind { GeneralTypeVariable, IntegralTypeVariable, FloatingPointTypeVariable, ConstVariable }`,
+    "consumer/Cargo.toml":pkg("consumer","bridge"),
+    "consumer/src/lib.rs":`use bridge::types::Direction;
+pub enum Classification { MovingNorth, MovingElsewhere, CannotDetermineDirection }
+pub fn classify_direction(value: Direction) -> Classification {
+    if value == Direction::North { Classification::MovingNorth } else { Classification::MovingElsewhere }
+}`,
+  },async(src,out)=>{
+    const config=async()=> (await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const update=(file:string)=>translateFile(join(src,file),undefined,{source:src,dest:out});
+    expect(await translateTree(src,out)).toEqual({written:6,errors:[]});
+    const paths=await config();
+    expect(paths["bridge::types"]).toEqual(["./rustc_type_ir/src/lib.ts"]);
+    expect(paths["bridge::types::Direction"]).toEqual(paths["canonical::ir::Direction"]);
+    expect(paths["bridge::types::format::DisplayStyle"]).toEqual(["./rustc_type_ir/src/format.ts"]);
+    expect(paths["bridge::types::hidden::InternalName"]).toBeUndefined();
+    expect(await Bun.file(join(out,"bridge/src/lib.ts")).text()).toContain('from "canonical::ir"');
+    expect(await Bun.file(join(out,"consumer/src/lib.ts")).text()).toContain('from "bridge::types::Direction"');
+    const run=()=>Bun.spawnSync([process.execPath,"-e",`
+      import { types } from "bridge";
+      import { Direction } from "bridge::types::Direction";
+      import { DisplayStyle } from "bridge::types::format::DisplayStyle";
+      import { classify_direction } from "consumer";
+      console.log(types.Direction===Direction,DisplayStyle.DebugStyle,classify_direction(Direction.North));
+    `],{cwd:out});
+    expect(run().stdout.toString().trim()).toBe("true 1 0");
+    await update("rustc_type_ir/src/lib.rs");
+    expect(await config()).toEqual(paths);
+    expect(run().stdout.toString().trim()).toBe("true 1 0");
+    await Bun.write(join(src,"canonical/src/lib.rs"),canonical.replace("as ir;","as model;"));
+    await update("canonical/src/lib.rs");
+    const changed=await config();
+    expect(changed["canonical::model::Direction"]).toEqual(["./rustc_type_ir/src/lib.ts"]);
+    expect(changed["canonical::ir"]).toBeUndefined();
+    expect(changed["bridge::types::Direction"]).toBeUndefined();
+    expect(changed["bridge::types"]).toBeUndefined();
+    expect(changed["rustc_type_ir::Direction"]).toBeDefined();
+  });
+});
+
+test("rustc_driver's full source can forward the verified public surface of a translated crate",async()=>{
+  const upstream=(file:string)=>readFileSync("compiler/"+file,"utf8");
+  const source=upstream("rustc_driver/src/lib.rs");
+  // Only the provider is reduced. Both Rust inputs are copied verbatim.
+  const implementation=upstream("rustc_driver_impl/src/lib.rs").match(/pub enum Compilation \{[^}]+\}/)![0];
+  await fixture({
+    "rustc_driver/Cargo.toml":upstream("rustc_driver/Cargo.toml"),
+    "rustc_driver/src/lib.rs":source,
+    "rustc_driver_impl/Cargo.toml":manifest.replace("demo","rustc_driver_impl"),
+    "rustc_driver_impl/src/lib.rs":implementation,
+  },async(src,out)=>{
+    const input=join(src,"rustc_driver/src/lib.rs"), provider=join(src,"rustc_driver_impl/src/lib.rs");
+    expect(await translateTree(src,out)).toEqual({written:2,errors:[]});
+    const result=await Bun.file(join(out,"rustc_driver/src/lib.ts")).text();
+    expect(result).toContain('export * from "rustc_driver_impl::";');
+    const paths=async()=> (await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const before=await paths();
+    expect(before["rustc_driver_impl::*"]).toBeUndefined();
+    expect(before["rustc_driver_impl::"]).toEqual(["./rustc_driver_impl/src/lib.ts"]);
+    expect(before["rustc_driver::Compilation"]).toEqual(["./rustc_driver/src/lib.ts"]);
+    await translateFile(provider,undefined,{source:src,dest:out});
+    expect(await paths()).toEqual(before);
+    const run=Bun.spawnSync([process.execPath,"-e",`
+      import { Compilation } from "rustc_driver::Compilation";
+      import { Compilation as Direct } from "rustc_driver_impl";
+      let missing=false;
+      try { Bun.resolveSync("rustc_driver_impl::Missing",process.cwd()); } catch { missing=true; }
+      console.log(Compilation===Direct,Compilation.Continue,missing);
+    `],{cwd:out});
+    expect(run.stdout.toString().trim()).toBe("true 1 true");
+    const m=moduleIndex(src,out);
+    const ts=readFileSync(m.target(provider),"utf8");
+    const render=(extra:string)=>translate(source,m.target(input),m.resolver(input,m.target(input),()=>ts+extra,true));
+    expect(render("\nexport const PrivateHelper=1;")).not.toContain("export *");
+    expect(render("\nexport type Helper = number;")).not.toContain("export *");
+    expect(()=>translate(source,m.target(input),m.resolver(input,m.target(input),()=>undefined,true))).toThrow("依賴未翻譯");
+  });
+});
+
+test("enum variant identity survives renaming, glob diamonds and conflicts",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`pub enum Level { Allow, Warn, Deny }
+pub mod first { pub use crate::Level::Allow as Policy; }
+pub mod same { pub use crate::first::Policy; }
+pub mod other { pub use crate::Level::Deny as Policy; }
+pub mod diamond { pub use crate::first::*; pub use crate::same::*; }
+pub mod conflict { pub use crate::first::*; pub use crate::other::*; }
+pub mod preferred { pub use crate::first::*; pub use crate::other::Policy; }
+use first::Policy::Warn;
+use first::Policy::*;`,
+  },async(src,out)=>{
+    const index=moduleIndex(src,out);
+    const lookup=(path:string)=>index.resolvePath(join(src,"src/lib.rs"),["crate",...path.split("::")]);
+    expect(lookup("diamond::Policy")?.variant).toBe("Allow");
+    expect(()=>lookup("conflict::Policy")).toThrow("萬用匯入名稱衝突");
+    expect(lookup("preferred::Policy")?.variant).toBe("Deny");
+    expect(lookup("first::Policy::Warn")).toBeUndefined();
+    const records=index.audit().records;
+    expect(records.find(r=>r.path==="first::Policy::Warn")?.status).toBe("unresolved");
+    expect(records.find(r=>r.path==="first::Policy::*")?.status).toBe("resolution-error");
+  });
+  const index=moduleIndex("compiler","output");
+  for(const name of ["Allow","Expect","Warn","ForceWarn","Deny","Forbid"]) {
+    const found=index.resolvePath("compiler/rustc_lint_defs/src/lib.rs",["crate",name]);
+    expect([found?.name,found?.variant]).toEqual(["Level",name]);
+  }
+});
+
+test("short imports with two renamed enums keep the whole-file similarity gate",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod left;
+mod right;
+use left::Direction::{self as Vertical, North, South};
+use right::Direction::{self as Horizontal, East};
+pub enum Direction { Clockwise, Counterclockwise, Undetermined }
+pub fn north_value() -> Vertical { North }
+pub fn south_value() -> Vertical { South }
+pub fn east_value() -> Horizontal { East }
+pub fn original_direction() -> Direction { Direction::Counterclockwise }`,
+    "src/left.rs":"pub enum Direction { North = 10, South = 11, NorthWest, SouthWest }",
+    "src/right.rs":"pub enum Direction { East = 20, West = 21, NorthEast, SouthEast }",
+  },async(src,out)=>{
+    const entry=join(out,"src/lib.ts");
+    await expect(translateTree(src,out)).rejects.toThrow("低於 60%");
+    expect(await Bun.file(entry).exists()).toBe(false);
+  });
+});
+
+test("unrelated enum variant imports do not shadow a same-named local enum",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod left;
+mod right;
+use left::{direction_on_vertical_axis, Direction::{North, South}};
+use right::{direction_on_horizontal_axis, Direction::East};
+pub enum Direction { NorthEast, NorthWest, SouthEast, SouthWest }
+pub fn direction_of_travel(up: bool, rightward: bool) -> Direction {
+    let vertical = direction_on_vertical_axis(up);
+    let horizontal = direction_on_horizontal_axis(rightward);
+    if vertical == North {
+        if horizontal == East { Direction::NorthEast } else { Direction::NorthWest }
+    } else {
+        if vertical == South && horizontal == East { Direction::SouthEast } else { Direction::SouthWest }
+    }
+}`,
+    "src/left.rs":`pub enum Direction { North = 10, South = 11 }
+pub fn direction_on_vertical_axis(up: bool) -> Direction {
+    if up { Direction::North } else { Direction::South }
+}`,
+    "src/right.rs":`pub enum Direction { East = 20, West = 21 }
+pub fn direction_on_horizontal_axis(rightward: bool) -> Direction {
+    if rightward { Direction::East } else { Direction::West }
+}`,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:3,errors:[]});
+    const entry=join(out,"src/lib.ts");
+    expect((await Bun.file(entry).text()).match(/Direction as \$enum\d+/g)).toHaveLength(2);
+    const {direction_of_travel:travel}=await import(entry);
+    expect([travel(true,true),travel(true,false),travel(false,true),travel(false,false)]).toEqual([0,1,2,3]);
+  });
+});
+
+test("external compatibility uses resolved declarations, respects aliases and rejects unknown members",async()=>{
+  await fixture({
+    "library/Cargo.toml":library+'\n[dependencies]\nunicode-ident="1"\nunicode-properties="0.1"',
+    "library/src/lib.rs":"pub use unicode_ident as identifiers; pub use unicode_properties as properties;",
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":`#![deny(unstable_features)]
+use renamed::{identifiers as chars, properties};
+use properties::UnicodeEmoji;
+use std::str::Chars as Scalars;
+pub fn first(c: char) -> bool { chars::is_xid_start(c) }
+pub struct Reader { pub chars: Scalars<'static> }`,
+  },async(src,out)=>{
+    const file=join(src,"client/src/lib.rs"),index=moduleIndex(src,out);
+    const target=index.target(file), resolver=index.resolver(file,target,()=>undefined);
+    const ts=translate(readFileSync(file,"utf8"),target,resolver);
+    expect(ts).toContain("unicode_ident as chars");
+    expect(ts).toContain("unicode_properties as properties");
+    expect(ts).toContain("type Chars as Scalars");
+    expect(ts).toContain("chars: Scalars");
+    expect(ts).toContain("UnicodeEmoji");
+    expect(ts.match(/^import /gm)).toHaveLength(1);
+    await Bun.write(target,ts);
+    const api=await import(target);
+    expect(api.first("中")).toBe(true);
+    expect(api.first("🙂")).toBe(false);
+    expect(()=>translate("use renamed::properties::Unknown;",target,resolver)).toThrow("需要外部模組");
+    expect(()=>translate("pub use std::str::Chars;",target,resolver)).toThrow("需要外部模組");
+  });
+});
+
+test("an ordinary module named unicode_ident wins over implicit compatibility imports",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"mod unicode_ident; pub fn first(c: char) -> bool { unicode_ident::is_xid_start(c) }",
+    "src/unicode_ident.rs":"pub fn is_xid_start(c: char) -> bool { false }",
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs"),m=moduleIndex(src,out);
+    const ts=translate(readFileSync(file,"utf8"),m.target(file),m.resolver(file,m.target(file),()=>"export function is_xid_start() {}"));
+    expect(ts).toContain('import * as unicode_ident from "./unicode_ident"');
+    expect(ts).not.toContain("src/compat");
+  });
+});
+
+test("CPU-specific imports select the correct runtime enum on x64 and ARM64",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest+`
+[target.'cfg(target_feature="sse2")'.dependencies]
+cpu={path="../intel",package="intel"}
+[target.'cfg(target_feature="neon")'.dependencies]
+cpu={path="../arm",package="arm"}`,
+    "demo/src/lib.rs":`use cpu::Architecture;
+pub enum Selection { ExpectedArchitecture, OtherArchitecture, UnknownArchitecture }
+pub fn classify_architecture(architecture: Architecture) -> Selection {
+    if architecture == Architecture::X86 {
+        Selection::ExpectedArchitecture
+    } else {
+        Selection::OtherArchitecture
+    }
+}`,
+    "intel/Cargo.toml":manifest.replace("demo","intel"),
+    "arm/Cargo.toml":manifest.replace("demo","arm"),
+    "intel/src/lib.rs":"pub enum Architecture { X86, Arm, OtherArchitecture, UnknownArchitecture }",
+    "arm/src/lib.rs":"pub enum Architecture { Arm, X86, OtherArchitecture, UnknownArchitecture }",
+  },async(src,out)=>{
+    for (const arch of ["x64","arm64",undefined]) {
+      const dest=join(out,arch ?? "native");
+      const x64=(arch ?? process.arch)==="x64";
+      expect(await translateTree(src,dest,arch)).toEqual({written:3,errors:[]});
+      const config=await Bun.file(join(dest,"tsconfig.json")).json();
+      expect(config.compilerOptions.paths[x64 ? "intel::Architecture" : "arm::Architecture"]).toEqual([x64 ? "./intel/src/lib.ts" : "./arm/src/lib.ts"]);
+      const client=await import(join(dest,"demo/src/lib.ts"));
+      expect(client.classify_architecture(0)).toBe(x64 ? 0 : 1);
+    }
+  });
+});
+
+test("CPU-specific dev and build dependencies are scoped to the right targets",async()=>{
+  await fixture({
+    "app/Cargo.toml":manifest+["x86_64","aarch64"].map(arch=>`
+[target.'cfg(target_arch="${arch}")'.dev-dependencies]
+helper={path="../${arch}",package="${arch}"}
+[target.'cfg(target_arch="${arch}")'.build-dependencies]
+generator={path="../${arch}",package="${arch}"}`).join(""),
+    "app/src/lib.rs":"",
+    "app/build.rs":'#[cfg(target_arch="x86_64")] use generator::Intel; #[cfg(target_arch="aarch64")] use generator::Arm;',
+    "app/tests/check.rs":'#[cfg(target_arch="x86_64")] use helper::Intel; #[cfg(target_arch="aarch64")] use helper::Arm;',
+    "x86_64/Cargo.toml":manifest.replace("demo","x86_64"),
+    "aarch64/Cargo.toml":manifest.replace("demo","aarch64"),
+    "x86_64/src/lib.rs":"pub struct Intel;",
+    "aarch64/src/lib.rs":"pub struct Arm;",
+  },async(src)=>{
+    for (const arch of ["x64","arm64"]) {
+      const audit=await auditTargets(src,{arch,tests:true});
+      expect(audit.records.map(r=>r.status)).toEqual(["resolved","resolved"]);
+    }
+  });
+});
+
+test("optional imports require activation, weak forwarding waits and cache defaults stay isolated",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+`
+[dependencies]
+my-lib={package="support",version="1",optional=true,default-features=false}
+other="2"
+[features]
+weak=["my-lib?/extra"]
+load=["dep:my-lib"]
+strong=["my-lib/extra"]`,
+    "src/lib.rs":'extern crate my_lib as alias; #[cfg(feature="my-lib")] pub struct Leaked;',
+    "../support/Cargo.toml":'[package]\nname="support"\nversion="1.0.0"\n[features]\ndefault=[]\nextra=[]',
+    "../support/src/lib.rs":'pub struct Base; #[cfg(feature="default")] pub struct Default; #[cfg(feature="extra")] pub struct Extra;',
+    "../unused/Cargo.toml":'[package]\nname="unused"\nversion="1.0.0"\n[dependencies]\nsupport="1"',
+    "../unused/src/lib.rs":"",
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    for (const features of [[],["weak"],["load"],["weak","load"],["load","weak"],["strong"]]) {
+      const index=moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../support"),join(src,"../unused")],
+        undefined,undefined,undefined,{features:features.map(f=>"demo:"+f)});
+      const enabled=features.includes("load") || features.includes("strong");
+      const extra=enabled && (features.includes("weak") || features.includes("strong"));
+      for (const name of ["alias","my_lib"]) {
+        expect(index.resolvePath(file,[name,"Base"])?.kind).toBe(enabled ? "struct" : undefined);
+        expect(index.resolvePath(file,[name,"Extra"])?.kind).toBe(extra ? "struct" : undefined);
+        expect(index.resolvePath(file,[name,"Default"])).toBeUndefined();
+      }
+      expect(index.resolvePath(file,["crate","Leaked"])).toBeUndefined();
+    }
+  });
+});
+
+test("exact Linux target triples distinguish x64 and ARM64 with gnu and musl",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest+["x86_64","aarch64"].flatMap(arch=>["gnu","musl"].map(env=>
+      `\n[target.${arch}-unknown-linux-${env}.dependencies]\n${arch}_${env}="1"`)).join(""),
+    "demo/src/lib.rs":"",
+  },async(src,out)=>{
+    for (const arch of ["x86_64","aarch64"]) for (const env of ["gnu","musl"]) {
+      const flags=new Set(["target_arch="+arch,"target_os=linux","target_env="+env]);
+      expect(targetTriple(flags)).toBe(arch+"-unknown-linux-"+env);
+      const index=moduleIndex(src,out,flags);
+      for (const name of ["x86_64_gnu","x86_64_musl","aarch64_gnu","aarch64_musl"]) {
+        expect(index.resolvePath(join(src,"demo/src/lib.rs"),[name])?.kind).toBe(name===arch+"_"+env ? "external" : undefined);
+      }
+    }
+    expect(hostCfg()).toEqual(hostCfg(process.arch));
+  });
+});
+
+test("optional imports expose implicit features and forward dependency defaults",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+`
+[dependencies]
+helper-lib={package="support",version="1",optional=true}
+[features]
+load=["helper-lib/extra"]`,
+    "src/lib.rs":'#[cfg(feature="helper-lib")] pub struct Enabled;',
+    "../support/Cargo.toml":'[package]\nname="support"\nversion="1.0.0"\n[features]\ndefault=[]\nextra=[]',
+    "../support/src/lib.rs":'#[cfg(feature="default")] pub struct Default; #[cfg(feature="extra")] pub struct Extra;',
+  },async(src,out)=>{
+    for (const feature of ["","helper-lib","load"]) {
+      const index=moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../support")],
+        undefined,undefined,undefined,{features:feature ? ["demo:"+feature] : []});
+      const file=join(src,"src/lib.rs");
+      expect(index.resolvePath(file,["crate","Enabled"])?.kind).toBe(feature ? "struct" : undefined);
+      expect(index.resolvePath(file,["helper_lib","Default"])?.kind).toBe(feature ? "struct" : undefined);
+      expect(index.resolvePath(file,["helper_lib","Extra"])?.kind).toBe(feature==="load" ? "struct" : undefined);
+    }
+  });
+});
+
+test("lexer payload types cross crate boundaries and public reexports alongside numeric tags",async()=>{
+  const lexer=readFileSync("compiler/rustc_lexer/src/lib.rs","utf8");
+  const literal=lexer.slice(lexer.indexOf("pub enum LiteralKind {"),lexer.indexOf("\n}",lexer.indexOf("pub enum Base {"))+2);
+  const token=lexer.slice(lexer.indexOf("pub struct Token {"),lexer.indexOf("/// Enum representing the literal"));
+  await fixture({
+    "literal/Cargo.toml":manifest.replace("demo","literal"),
+    "literal/src/lib.rs":literal,
+    "token/Cargo.toml":manifest.replace("demo","token")+'\n[dependencies]\nliteral={path="../literal"}',
+    "token/src/lib.rs":"pub use literal::LiteralKind;\n"+token,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:2,errors:[]});
+    const file=join(out,"token/src/lib.ts");
+    const ts=readFileSync(file,"utf8");
+    expect(ts).toContain('import { LiteralKind, type LiteralKindValue } from "literal::LiteralKind"');
+    expect(ts).toContain("export { type LiteralKindValue, LiteralKind }");
+    expect(ts).toContain("kind: LiteralKindValue,");
+    const api=await import(file);
+    const kind={tag:api.LiteralKind.Str,terminated:true};
+    const t=api.Token.new({tag:api.TokenKind.Literal,kind,suffix_start:6},6);
+    expect(t.kind.kind).toEqual({tag:4,terminated:true});
+    const cfg=join(out,"tsconfig.json");
+    const paths=async()=>(await Bun.file(cfg).json()).compilerOptions.paths;
+    expect(readFileSync(join(out,(await paths())["@rc2ts/compat"][0]),"utf8")).toEqual(readFileSync("src/compat.ts","utf8"));
+    // The last incremental user owns the compatibility path.
+    for (const name of ["token","literal"]) {
+      const source=join(src,name,"src/lib.rs");
+      await Bun.write(source,"pub enum Architecture { Arm, X86, OtherArchitecture, UnknownArchitecture }");
+      await translateFile(source,join(out,name,"src/lib.ts"),{source:src,dest:out});
+      expect(Boolean((await paths())["@rc2ts/compat"])).toBe(name==="token");
+    }
+  });
+});
+
+test("lexer payload aliases resolve through a facade and short matches still stop at the gate",async()=>{
+  const lexer=readFileSync("compiler/rustc_lexer/src/lib.rs","utf8");
+  const parser=`use token::LiteralKind as Literal;
+pub fn is_terminated_string_literal(value: Literal) -> bool {
+    match value {
+        Literal::Str { terminated } => terminated,
+        Literal::ByteStr { terminated } => terminated,
+        Literal::CStr { terminated } => terminated,
+        _ => false,
+    }
+}`;
+  await fixture({
+    "literal/Cargo.toml":manifest.replace("demo","literal"),
+    "literal/src/lib.rs":lexer.slice(lexer.indexOf("pub enum LiteralKind {"),lexer.indexOf("\n}",lexer.indexOf("pub enum Base {"))+2),
+    "token/Cargo.toml":manifest.replace("demo","token")+'\n[dependencies]\nliteral={path="../literal"}',
+    "token/src/lib.rs":"pub use literal::LiteralKind;\n"+lexer.slice(lexer.indexOf("pub struct Token {"),lexer.indexOf("/// Enum representing the literal")),
+    "parser/Cargo.toml":manifest+'\n[dependencies]\ntoken={path="../token"}',
+    "parser/src/lib.rs":parser,
+  },async(src,out)=>{
+    const file=join(src,"parser/src/lib.rs");
+    const index=moduleIndex(src,out),target=index.target(file);
+    const ts=translate(parser,target,index.resolver(file,target,()=>"",true));
+    expect(ts).toContain("type LiteralKindValue as LiteralValue");
+    expect(ts).toContain("value: LiteralValue");
+    expect(ts).toContain("switch (value.tag)");
+    await expect(translateTree(src,out)).rejects.toThrow("parser/src/lib.rs 相似度");
+    expect(await Bun.file(target).exists()).toBe(false);
+  });
+});
+
+test("managed compatibility paths load Unicode and emoji functions at runtime",async()=>{
+  const source=`use unicode_ident;
+use unicode_properties::UnicodeEmoji;
+pub fn is_identifier_start(character: char) -> bool { unicode_ident::is_xid_start(character) }
+pub fn is_identifier_continue(character: char) -> bool { unicode_ident::is_xid_continue(character) }
+pub fn is_emoji_character(character: char) -> bool { UnicodeEmoji::is_emoji_char(character) }`;
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nunicode-ident="1"\nunicode-properties="0.1"',
+    "src/lib.rs":source,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:1,errors:[]});
+    const file=join(out,"src/lib.ts");
+    expect(readFileSync(file,"utf8")).toContain('from "@rc2ts/compat"');
+    const api=await import(file);
+    expect(api.is_identifier_start("中")).toBe(true);
+    expect(api.is_identifier_continue("7")).toBe(true);
+    expect(api.is_identifier_start("🙂")).toBe(false);
+    expect(api.is_emoji_character("🙂")).toBe(true);
+    await Bun.write(join(out,"tsconfig.json"),'{"compilerOptions":{"strict":true}}');
+    const index=moduleIndex(src,out);
+    const entry=join(src,"src/lib.rs");
+    const ts=translate(source,file,index.resolver(entry,file,()=>undefined,true));
+    expect(ts).not.toContain("@rc2ts/compat");
+    expect(ts).toContain("src/compat");
+  });
+});
+
+test("same-module enum aliases retain both the type and value under a public name",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`pub use self::Architecture as TargetArchitecture;
+pub enum Architecture { X86, Arm, UnknownArchitecture }
+pub fn select_architecture(architecture: TargetArchitecture) -> TargetArchitecture {
+    if architecture == TargetArchitecture::X86 {
+        TargetArchitecture::X86
+    } else {
+        TargetArchitecture::Arm
+    }
+}`,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:1,errors:[]});
+    const file=join(out,"src/lib.ts");
+    expect(readFileSync(file,"utf8")).toContain("export import TargetArchitecture = Architecture;");
+    const api=await import(file);
+    expect(api.TargetArchitecture).toBe(api.Architecture);
+    expect(api.select_architecture(api.Architecture.UnknownArchitecture)).toBe(api.Architecture.Arm);
+  });
+});
+
+test("grouped Token constructors keep type and runtime bindings through two aliases",async()=>{
+  const ast=readFileSync("compiler/rustc_ast/src/token.rs","utf8");
+  const start=ast.indexOf("pub struct Token {"),impl=ast.indexOf("impl Token {");
+  expect(start).toBeGreaterThan(0);
+  expect(impl).toBeGreaterThan(start);
+  const decl=ast.slice(start,ast.indexOf("\n}",start)+2);
+  const ctor=ast.slice(impl,ast.indexOf("\n    }",impl)+6)+"\n}";
+  await fixture({
+    "token/Cargo.toml":manifest.replace("demo","token"),
+    "token/src/lib.rs":`${decl}
+pub enum TokenKind { Question, Exclamation, Semicolon, EndOfFile }
+pub struct Span { pub start: u32, pub end: u32 }
+${ctor}`,
+    "api/Cargo.toml":manifest.replace("demo","api")+'\n[dependencies]\ntoken={path="../token"}',
+    "api/src/lib.rs":`pub use token::{Token as ParserToken, TokenKind, Span};
+pub fn new_parser_token(kind: TokenKind, span: Span) -> ParserToken {
+    ParserToken::new(kind, span)
+}`,
+    "parser/Cargo.toml":manifest+'\n[dependencies]\napi={path="../api"}',
+    "parser/src/lib.rs":`use api::{ParserToken as Token, TokenKind, Span};
+pub fn token_for_question_mark(span: Span) -> Token {
+    Token::new(TokenKind::Question, span)
+}
+pub fn token_for_semicolon(span: Span) -> Token {
+    Token::new(TokenKind::Semicolon, span)
+}`,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:3,errors:[]});
+    const client=join(out,"parser/src/lib.ts");
+    expect(readFileSync(client,"utf8")).toContain('import { ParserToken as Token, TokenKind, type Span } from "api";');
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(paths.api).toEqual(["./api/src/lib.ts"]);
+    expect(paths["api::ParserToken"]).toEqual(paths.api);
+    const api=await import(join(out,"api/src/lib.ts"));
+    const parser=await import(client);
+    const span={start:2,end:6};
+    expect(parser.token_for_semicolon(span)).toEqual({kind:api.TokenKind.Semicolon,span});
+    expect(parser.token_for_question_mark(span).span).toBe(span);
+    expect(api.new_parser_token(api.TokenKind.Exclamation,span)).toEqual(api.ParserToken.new(1,span));
+  });
+});
+
+test("grouped runtime reexports retain constructors without creating local bindings",async()=>{
+  await fixture({
+    "model/Cargo.toml":manifest.replace("demo","model"),
+    "model/src/lib.rs":`pub enum Architecture { X86, Arm, OtherArchitecture }
+pub struct ArchitectureSelection { pub selected: Architecture, pub fallback: Architecture }
+impl ArchitectureSelection {
+    pub fn new(selected: Architecture, fallback: Architecture) -> Self {
+        Self { selected, fallback }
+    }
+}`,
+    "api/Cargo.toml":manifest.replace("demo","api")+'\n[dependencies]\nmodel={path="../model"}',
+    "api/src/lib.rs":"pub use model::{ArchitectureSelection as TargetArchitectureSelection, Architecture};",
+    "app/Cargo.toml":manifest+'\n[dependencies]\napi={path="../api"}',
+    "app/src/lib.rs":`use api::{TargetArchitectureSelection, Architecture};
+pub fn select_target_architecture(selected: Architecture, fallback: Architecture) -> TargetArchitectureSelection {
+    TargetArchitectureSelection::new(selected, fallback)
+}`,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:3,errors:[]});
+    expect(readFileSync(join(out,"api/src/lib.ts"),"utf8")).toContain('export { ArchitectureSelection as TargetArchitectureSelection, Architecture } from "model";');
+    const app=await import(join(out,"app/src/lib.ts"));
+    expect(app.select_target_architecture(0,1)).toEqual({selected:0,fallback:1});
+  });
+});
+
+test("upstream grouped enum reexport still stops when its whole file is below 60%",async()=>{
+  const ast=readFileSync("compiler/rustc_ast/src/ast.rs","utf8");
+  const ir=readFileSync("compiler/rustc_ast_ir/src/lib.rs","utf8");
+  const line=ast.split("\n").find(x=>x.startsWith("pub use rustc_ast_ir::{FloatTy,"))!;
+  const defs=line.split("{")[1].split("}")[0].split(", ").map(name=>{
+    const start=ir.indexOf("pub enum "+name+" {");
+    expect(start).toBeGreaterThan(0);
+    return ir.slice(start,ir.indexOf("\n}",start)+2);
+  }).join("\n");
+  await fixture({
+    "ir/Cargo.toml":manifest.replace("demo","rustc_ast_ir"),
+    "ir/src/lib.rs":defs,
+    "ast/Cargo.toml":manifest+'\n[dependencies]\nrustc_ast_ir={path="../ir"}',
+    "ast/src/lib.rs":line,
+  },async(src,out)=>{
+    const file=join(src,"ast/src/lib.rs"),index=moduleIndex(src,out);
+    const target=index.target(file);
+    expect(translate(line,target,index.resolver(file,target,()=>"",true))).toContain('export { FloatTy, IntTy, Movability, Mutability, Pinnedness, UintTy } from "rustc_ast_ir"');
+    await expect(translateTree(src,out)).rejects.toThrow("ast/src/lib.rs 相似度");
+    expect(await Bun.file(target).exists()).toBe(false);
+  });
+});
+
+test("rustc_parse grouped self imports resolve Token and Lit in signatures and expressions",async()=>{
+  const ast=readFileSync("compiler/rustc_ast/src/token.rs","utf8");
+  const diagnostics=readFileSync("compiler/rustc_parse/src/parser/diagnostics.rs","utf8")
+    .split("\n").find(x=>x.startsWith("use rustc_ast::token::{self,"));
+  expect(diagnostics).toBeDefined();
+  function declaration(name:string) {
+    const start=ast.indexOf("pub struct "+name+" {");
+    const method=ast.indexOf("impl "+name+" {");
+    expect(start).toBeGreaterThan(0);
+    expect(method).toBeGreaterThan(start);
+    return [ast.slice(start,ast.indexOf("\n}",start)+2),ast.slice(method,ast.indexOf("\n    }",method)+6)+"\n}"];
+  }
+  const [decl,impl]=declaration("Token");
+  const lit=declaration("Lit").join("\n");
+  const consumer=manifest+'\n[dependencies]\nrustc_ast={path="../ast"}';
+  await fixture({
+    "ast/Cargo.toml":manifest.replace("demo","rustc_ast"),
+    "parser/Cargo.toml":consumer.replace("demo","parser"),
+    "implicit/Cargo.toml":consumer,
+    "ast/src/token.rs":`${decl}
+pub enum TokenKind { Question, Exclamation, Semicolon, EndOfFile }
+pub struct Span { pub start: u32, pub end: u32 }
+${impl}
+pub enum LitKind { Integer, Float, Character, ByteString }
+pub struct Symbol { pub index: u32 }
+${lit}`,
+    "ast/src/lib.rs":`pub mod token;
+pub fn make_parser_token(kind: token::TokenKind, span: token::Span) -> token::Token {
+    token::Token::new(kind, span)
+}`,
+    "parser/src/lib.rs":`${diagnostics}
+pub fn question_mark_token(span: token::Span) -> token::Token {
+    Token::new(TokenKind::Question, span)
+}
+pub fn integer_literal(symbol: token::Symbol, suffix: Option<token::Symbol>) -> token::Lit {
+    Lit::new(LitKind::Integer, symbol, suffix)
+}
+pub fn token_with_span(value: token::Token, span: token::Span) -> Token {
+    token::Token::new(value.kind, span)
+}`,
+    "implicit/src/lib.rs":`pub fn end_of_file_token(span: rustc_ast::token::Span) -> rustc_ast::token::Token {
+    rustc_ast::make_parser_token(rustc_ast::token::TokenKind::EndOfFile, span)
+}`,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:4,errors:[]});
+    const parser=join(out,"parser/src/lib.ts");
+    const ts=readFileSync(parser,"utf8");
+    expect(ts).toContain('import * as token from "rustc_ast::token";');
+    expect(ts).toContain('import { Lit, LitKind, Token, TokenKind } from "rustc_ast::token";');
+    expect(ts).toContain("suffix: Option<token.Symbol>");
+    expect(ts).toContain("return token.Token.new(value.kind, span);");
+    const generated=readFileSync(join(out,"ast/src/token.ts"),"utf8");
+    expect(generated.match(/static new\(/g)).toHaveLength(2);
+    const api=await import(parser);
+    const implicit=await import(join(out,"implicit/src/lib.ts"));
+    const {token}=await import(join(out,"ast/src/lib.ts"));
+    const span={start:1,end:5},symbol={index:42};
+    const eof=implicit.end_of_file_token(span);
+    expect(eof.kind).toBe(token.TokenKind.EndOfFile);
+    expect(api.question_mark_token(span)).toEqual({kind:token.TokenKind.Question,span});
+    expect(api.integer_literal(symbol,null)).toEqual({kind:token.LitKind.Integer,symbol,suffix:null});
+    expect(api.token_with_span(eof,span).span).toBe(span);
+  });
+});
+
+test("qualified paths check privacy, type namespaces, leading :: and module renames",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub enum Direction { North, South }
+pub(crate) enum Hidden { Other }
+pub fn north() -> Direction { Direction::North }`,
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":"use renamed as geometry;",
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out),target=index.target(file);
+    const parse=(code:string)=>translate("use renamed as geometry; "+code,target,index.resolver(file,target,()=>"",true));
+    const ts=parse("pub fn convert(value: geometry::Direction) -> ::renamed::Direction { geometry::north() }");
+    expect(ts).toContain('import * as geometry from "library";');
+    expect(ts).toContain('import * as $extern_renamed from "library";');
+    expect(ts).toContain("value: geometry.Direction");
+    expect(ts).toContain("): $extern_renamed.Direction");
+    expect(()=>parse("pub fn hidden() -> geometry::Hidden { geometry::Hidden::Other }")).toThrow("項目不可見");
+    expect(()=>parse("pub fn wrong() -> geometry::north { geometry::north() }")).toThrow("路徑不是型別");
+    expect(()=>parse("pub fn unknown() -> geometry::Missing { geometry::north() }")).toThrow("無法解析路徑");
+    expect(()=>parse("pub fn unknown() -> geometry::Direction { geometry::Direction::Missing }")).toThrow("無法解析路徑");
+  });
+});
+
+test("qualified enum payloads use the exported value type and preserve match paths",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub enum Literal { Text { closed: bool }, Byte { closed: bool } }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":`use renamed as lex;
+pub fn closed(value: lex::Literal) -> bool {
+    match value {
+        lex::Literal::Text { closed } => closed,
+        _ => false,
+    }
+}`,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out),target=index.target(file);
+    const ts=translate(readFileSync(file,"utf8"),target,index.resolver(file,target,()=>"",true));
+    expect(ts).toContain("value: lex.LiteralValue");
+    expect(ts).toContain("case lex.Literal.Text:");
+    expect(ts).toContain("switch (value.tag)");
+  });
+});
+
+test("qualified crate and super paths reach private siblings without reexporting them",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod internal;
+pub mod client;
+pub enum Architecture { X86, Arm, OtherArchitecture, UnknownArchitecture }`,
+    "src/internal.rs":"pub enum Classification { SupportedArchitecture, UnsupportedArchitecture, UnknownArchitecture }",
+    "src/client.rs":`pub fn classify_architecture(architecture: super::Architecture) -> crate::internal::Classification {
+    if architecture == super::Architecture::X86 {
+        crate::internal::Classification::SupportedArchitecture
+    } else {
+        crate::internal::Classification::UnsupportedArchitecture
+    }
+}`,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:3,errors:[]});
+    const ts=readFileSync(join(out,"src/client.ts"),"utf8");
+    const root=await import(join(out,"src/lib.ts"));
+    expect(root.internal).toBeUndefined();
+    expect(root.client.classify_architecture(root.Architecture.X86)).toBe(0);
+    expect(root.client.classify_architecture(root.Architecture.Arm)).toBe(1);
+    expect(ts).toContain('import * as $crate$internal from "./internal";');
+    expect(ts).toContain('import * as $super from "./lib";');
+    expect(ts).toContain("architecture: $super.Architecture");
+    expect(ts).toContain("return $crate$internal.Classification.SupportedArchitecture");
+    expect(ts.match(/from "\.\/internal"/g)).toHaveLength(1);
+  });
+});
+
+test("complete compiler providers export sigpipe constants and solver language items",async()=>{
+  const read=(name:string)=>readFileSync("compiler/"+name+".rs","utf8");
+  const sigpipe=read("rustc_session/src/config/sigpipe");
+  const lang=read("rustc_type_ir/src/lang_items");
+  await fixture({
+    "session/Cargo.toml":manifest.replace("demo","rustc_session")+'\n[lib]\npath="src/config/sigpipe.rs"',
+    "session/src/config/sigpipe.rs":sigpipe,
+    "solver/Cargo.toml":manifest.replace("demo","rustc_type_ir")+'\n[lib]\npath="src/lang_items.rs"',
+    "solver/src/lang_items.rs":lang,
+  },async(src,out)=>{
+    expect(await translateTree(src,out)).toEqual({written:2,errors:[]});
+    const pipe=join(out,"session/src/config/sigpipe.ts");
+    const items=join(out,"solver/src/lang_items.ts");
+    expect(similarity(sigpipe,readFileSync(pipe,"utf8"))).toBeGreaterThanOrEqual(0.6);
+    expect(similarity(lang,readFileSync(items,"utf8"))).toBeGreaterThanOrEqual(0.6);
+    const flags=await import(pipe),solver=await import(items);
+    expect([flags.DEFAULT,flags.INHERIT,flags.SIG_IGN,flags.SIG_DFL]).toEqual([0,1,2,3]);
+    expect(solver.SolverProjectionLangItem.Metadata).toBe(10);
+    expect(solver.SolverAdtLangItem.Poll).toBe(3);
+    expect(solver.SolverTraitLangItem.AsyncFnOnce).toBe(3);
+    expect(readFileSync(items,"utf8").match(/tidy-alphabetical-end/g)).toHaveLength(3);
+  });
+  expect(()=>translate("pub const BAD: u8 = 256;")).toThrow("超出型別範圍");
+  expect(()=>translate("pub const BAD: usize = 9007199254740992;")).toThrow("超出型別範圍");
+  expect(()=>translate("pub const BAD: u32 = 4294967296;")).toThrow("超出型別範圍");
+});
+
+test("verified derive imports create erased type declarations and expire with their consumers",async()=>{
+  const source=readFileSync("compiler/rustc_structures/src/collapse_macro_debug_info.rs","utf8");
+  const provider=["Decodable_NoContext","Encodable_NoContext","StableHash"]
+    .map(name=>"declare!(["+name+"] => code::derive);").join("\n");
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true\n[dependencies]\nhelper="1"',
+    "macros/src/lib.rs":"use helper::declare;\n"+provider,
+    "types/Cargo.toml":manifest+'\n[dependencies]\nrustc_macros={path="../macros"}\n[features]\ndefault=["nightly"]\nnightly=[]',
+    "types/src/lib.rs":source,
+    "../helper.rs":`#[cfg(feature="derive")]
+#[macro_export] macro_rules! declare {
+ ([$name:ident] => $code:path) => { #[proc_macro_derive($name)] pub fn generated() {} };
+}`,
+  },async(src,out)=>{
+    const file=join(src,"types/src/lib.rs");
+    const target=join(out,"types/src/lib.ts");
+    const decl=join(out,"macros/src/lib.derive.d.ts");
+    const options=sourceOptions(["--macro-source=helper:derive="+join(src,"../helper.rs")]);
+    await expect(translateFile(file,target,{source:src,dest:out})).rejects.toThrow("derive");
+    const update=()=>translateFile(file,target,{source:src,dest:out},undefined,options);
+    await update();
+    const ts=readFileSync(target,"utf8");
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('import type { Decodable_NoContext, Encodable_NoContext, StableHash } from "@rc2ts/derive/rustc_macros";');
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    expect(readFileSync(decl,"utf8")).toContain('readonly derive: "rustc_macros::StableHash"');
+    const paths=async()=>(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect((await paths())["@rc2ts/derive/rustc_macros"]).toEqual(["./macros/src/lib.derive.d.ts"]);
+    const {CollapseMacroDebuginfo:mode}=await import(target);
+    expect([mode.No,mode.Unspecified,mode.External,mode.Yes]).toEqual([0,1,2,3]);
+    await Bun.write(file,source.replaceAll("StableHash","Rename").replace("Rename};","StableHash as Rename};"));
+    await update();
+    expect(readFileSync(target,"utf8")).toContain("StableHash as Rename");
+    await Bun.write(file,source+"\npub fn misuse() -> u32 { StableHash() }");
+    await expect(update()).rejects.toThrow("需要巨集展開");
+    await Bun.write(file,"pub enum Architecture { Aarch64, X86, OtherArchitecture, UnknownArchitecture }");
+    await update();
+    expect((await paths())["@rc2ts/derive/rustc_macros"]).toBeUndefined();
+    await translateTree(src,out,undefined,options);
+    expect(await Bun.file(decl).exists()).toBe(false);
+    expect(()=>sourceOptions(["--registry=/missing"])).toThrow("lockfile");
+    expect(()=>sourceOptions(["--macro-source=bad"])).toThrow("macro-source");
+  });
+});
+
+test("a verified public reexport can use a translated private file while the facade is incomplete",async()=>{
+  const facade=`mod implementation;
+pub use implementation::CollapseMacroDebuginfo;
+pub enum MetadataEncoding { UncompressedMetadata, CompressedMetadata, UnsupportedMetadata }`;
+  const provider=`pub enum CollapseMacroDebuginfo { No, Unspecified, External, Yes }`;
+  const client=`use rustc_structures::CollapseMacroDebuginfo;
+pub fn should_collapse_macro_debuginfo(mode: CollapseMacroDebuginfo) -> bool {
+    if mode == CollapseMacroDebuginfo::Yes {
+        true
+    } else {
+        false
+    }
+}`;
+  await fixture({
+    "types/Cargo.toml":manifest.replace("demo","rustc_structures"),
+    "types/src/lib.rs":facade+"\npub trait NotImplemented {}",
+    "types/src/implementation.rs":provider,
+    "consumer/Cargo.toml":manifest+'\n[dependencies]\nrustc_structures={path="../types"}',
+    "consumer/src/lib.rs":client,
+  },async(src,out)=>{
+    const result=await translateTree(src,out);
+    expect(result.written).toBe(2);
+    expect(result.errors).toHaveLength(1);
+    expect(result.errors[0]).toContain("types/src/lib.rs");
+    const paths=async()=>(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const spec="rustc_structures::CollapseMacroDebuginfo";
+    expect((await paths())[spec]).toEqual(["./types/src/implementation.ts"]);
+    expect((await paths())["rustc_structures::implementation"]).toBeUndefined();
+    const file=join(out,"consumer/src/lib.ts");
+    expect(readFileSync(file,"utf8")).toContain('from "rustc_structures::CollapseMacroDebuginfo"');
+    const api=await import(file);
+    expect(api.should_collapse_macro_debuginfo(3)).toBe(true);
+    expect(api.should_collapse_macro_debuginfo(2)).toBe(false);
+    const index=moduleIndex(src,out),entry=join(src,"consumer/src/lib.rs");
+    expect(()=>index.resolvePath(entry,["rustc_structures","implementation","CollapseMacroDebuginfo"])).toThrow("項目不可見");
+    const resolver=index.resolver(entry,file,p=>p.endsWith("implementation.rs") ? "export enum Unrelated {}" : undefined,true);
+    expect(()=>translate(client,file,resolver)).toThrow("依賴未翻譯");
+    const root=join(src,"types/src/lib.rs");
+    await Bun.write(root,facade);
+    await translateFile(root,undefined,{source:src,dest:out});
+    expect((await paths())[spec]).toEqual(["./types/src/lib.ts"]);
+    expect((await Bun.file(join(out,"tsconfig.json")).json()).rc2ts?.fallbackOwners).toBeUndefined();
+  });
+});
+
+test("typed declarations preserve provider identity, type parameters and erasure",async()=>{
+  const types=`use renamed::items::{Collection as Sequence, Key};
+pub type History<T> = Sequence<Key, T>;
+pub type SelectedHistory = History<Key>;
+pub enum SelectionMode { PreviousSelection, CurrentSelection, UnavailableSelection }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items;",
+    "library/src/items.rs":`pub struct Collection<I: Index, T> { pub entries: T, pub key: I }
+pub struct Key(pub u32);
+pub trait Index {}`,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":types,
+  },async(src,out)=>{
+    const file=join(src,"client/src/lib.rs"),target=join(out,"client/src/lib.ts");
+    const update=()=>translateFile(file,target,{source:src,dest:out});
+    await update();
+    const ts=readFileSync(target,"utf8");
+    expect(ts).toContain('import type { Collection as Sequence, Key } from "type:library::items";');
+    expect(ts).toContain("export type History<T> = Sequence<Key, T>;");
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    const api=await import(target);
+    expect(api.SelectionMode.CurrentSelection).toBe(1);
+    const paths=async()=>(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const config=await paths();
+    expect(config["library::items::Collection"]).toBeUndefined();
+    const decl=join(out,config["type:library::items"][0]);
+    expect(readFileSync(decl,"utf8")).toContain('export type Collection<I, T> = { readonly [$rustType]: readonly ["library::items::Collection", I, T] };');
+    await Bun.write(file,types.replace("Sequence<Key, T>","Sequence<T>"));
+    await expect(update()).rejects.toThrow("無法確認型別參數");
+    await Bun.write(file,types+"\npub fn misuse() -> Key { Key::new(1) }");
+    await expect(update()).rejects.toThrow("依賴未翻譯");
+    expect(readFileSync(target,"utf8")).toBe(ts);
+    await Bun.write(file,"pub enum SelectionMode { PreviousSelection, CurrentSelection, UnavailableSelection }");
+    await update();
+    expect((await paths())["type:library::items"]).toBeUndefined();
+    await translateTree(src,out);
+    expect(await Bun.file(decl).exists()).toBe(false);
+  });
+});
+
+test("type-only fallback rejects unsupported parameters, hidden items and functions",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Borrowed<'a> { pub name: &'a str }
+pub struct Fixed<const N: usize> {}
+pub struct Defaulted<T = u8> {}
+pub(crate) struct Hidden;
+pub fn compute() -> u32 { 1 }`,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"",
+  },async(src,out)=>{
+    const file=join(src,"client/src/lib.rs"),index=moduleIndex(src,out),dest=index.target(file);
+    const type=(name:string)=>translate(`use renamed::${name}; pub type Imported = ${name};`,dest,index.resolver(file,dest,()=>undefined,true));
+    for (const name of ["Borrowed","Fixed","Defaulted"]) expect(()=>type(name)).toThrow("無法確認型別參數");
+    expect(()=>type("Hidden")).toThrow("項目不可見");
+    expect(()=>type("compute")).toThrow("匯入項目不是型別");
+    expect(()=>type("Missing")).toThrow("尚未解析匯入");
+    expect(()=>translate("pub type Custom = Undeclared;")).toThrow("無法解析型別");
+  });
+});
+
+test("grouped and single type imports share identities across incremental rebuilds",async()=>{
+  const grouped=`use renamed::items::{Identifier, Mapping as Lookup};
+pub type ExternalMapping<T> = Lookup<Identifier, T>;
+pub type IdentifierTable = ExternalMapping<Identifier>;
+pub enum LookupResult { MissingIdentifier, FailedLookup, SuccessfullyResolved }`;
+  const singles=`use renamed::items::Identifier;
+use renamed::items::Mapping;
+pub type CurrentLookup<T> = Mapping<Identifier, T>;
+pub type CurrentTable = CurrentLookup<Identifier>;
+pub enum LookupState { MissingIdentifier, FailedLookup, SuccessfullyResolved }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items;",
+    "library/src/items.rs":`pub struct Identifier(pub u32);
+pub struct Mapping<K, V> { pub key: K, pub value: V }
+struct Hidden;
+pub struct Borrowed<'a>(&'a str);
+pub fn helper() {}`,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"pub mod grouped; pub mod singles;",
+    "client/src/grouped.rs":grouped,
+    "client/src/singles.rs":singles,
+  },async(src,out)=>{
+    const build=(name:string)=>translateFile(join(src,"client/src/"+name+".rs"),undefined,{source:src,dest:out});
+    const paths=async()=>(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    await build("singles");
+    const single=readFileSync(join(out,"client/src/singles.ts"),"utf8");
+    expect(single).toContain('import type { Mapping } from "type:library::items::Mapping";');
+    const decl=join(out,(await paths())["type:library::items::Identifier"][0]);
+    const before=readFileSync(decl,"utf8");
+    expect(before).not.toMatch(/Hidden|Borrowed|helper/);
+    await build("grouped");
+    const ts=readFileSync(join(out,"client/src/grouped.ts"),"utf8");
+    expect(ts).toContain('import type { Identifier, Mapping as Lookup } from "type:library::items";');
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    const config=await paths();
+    expect(config["type:library::items"]).toEqual(config["type:library::items::Identifier"]);
+    expect(config["type:library::items"]).toEqual(config["type:library::items::Mapping"]);
+    expect(readFileSync(decl,"utf8")).toBe(before);
+    await Bun.write(join(src,"client/src/singles.rs"),"pub enum LookupState { MissingIdentifier, FailedLookup, SuccessfullyResolved }");
+    await build("singles");
+    expect((await paths())["type:library::items::Mapping"]).toBeUndefined();
+    expect((await paths())["type:library::items"]).toEqual(config["type:library::items"]);
+    expect(readFileSync(decl,"utf8")).toBe(before);
+  });
+});
+
+test("a cold lookup finds macro_export in a later sibling on both architectures",()=>{
+  for (const arch of ["x64","arm64"]) {
+    const index=moduleIndex("compiler","output",hostCfg(arch));
+    const file="compiler/rustc_attr_parsing/src/attributes/prelude.rs";
+    const item=index.resolvePath(file,["crate","unstable"]);
+    expect(item?.kind).toBe("macro");
+    expect(item?.file).toEndWith("rustc_attr_parsing/src/stability.rs");
+  }
+});
+
+test("upstream DefId and macro-generated DefIdMap share one erased import",()=>{
+  const file="compiler/rustc_attr_ir/src/diagnostic_items.rs";
+  const tokens=rustTokens(readFileSync(file,"utf8"));
+  const parsed:Directives={uses:[],modules:[]};
+  for (let i=0;tokens[i]==="use";) i=readDirective(tokens,i,parsed);
+  const uses=parsed.uses.filter(u=>u.path[1]==="def_id");
+  expect(uses.map(u=>u.local)).toEqual(["DefId","DefIdMap"]);
+  const typeUses=new Map([["DefId",new Set([0])],["DefIdMap",new Set([1])]]);
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex("compiler","output",hostCfg(arch));
+    const emit=index.resolver(file,index.target(file),()=>undefined,true);
+    expect(emit({uses,modules:[],typeUses},[])).toEqual([
+      'import type { DefId, DefIdMap } from "type:rustc_span::def_id";',
+    ]);
+  }
+});
+
+test("block globs can supply later and earlier enum imports across lexical scopes",async()=>{
+  const rs=`pub mod palette;
+pub fn shade(first: bool) -> u32 {
+    use Shade::*;
+    use crate::palette::*;
+    if first { Light } else { Dark }
+}
+pub fn nested(first: bool) -> u32 {
+    use crate::palette::*;
+    if first { use Shade::Dark as Selected; Selected } else { Shade::Light }
+}`;
+  const palette="pub enum Shade { Light, Dark }";
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rs,"src/palette.rs":palette},async(src,out)=>{
+    const index=moduleIndex(src,out);
+    const file=join(src,"src/lib.rs"),child=join(src,"src/palette.rs");
+    expect(index.audit().records.map(r=>r.status)).toEqual(["resolved","resolved","resolved","resolved"]);
+    const dep=translate(palette,index.target(child));
+    const ts=translate(rs,index.target(file),index.resolver(file,index.target(file),p=>p===child?dep:undefined));
+    const transpiler=new Bun.Transpiler({loader:"ts"});
+    const url=(ts:string)=>"data:text/javascript;base64,"+Buffer.from(transpiler.transformSync(ts)).toString("base64");
+    const api=await import(url(ts.replaceAll("./palette",url(dep))));
+    expect([api.shade(true),api.shade(false),api.nested(true),api.nested(false)]).toEqual([0,1,1,0]);
+  });
+});
+
+test("block globs reject ambiguous, hidden and non-enum sources without leaking to siblings",async()=>{
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":`
+mod left { pub enum Shade { Light } enum Hidden { Secret } pub struct Plain; }
+mod right { pub enum Shade { Dark } }
+fn a() { use crate::left::*; use crate::right::*; use Shade::*; }
+fn b() { use crate::left::*; use crate::right::*; use crate::left::Shade; use Shade::*; }
+fn c() { use crate::left::*; use Hidden::*; use Plain::*; }
+fn d() { use Shade::*; }
+fn e() { use crate::left::*; { use crate::right::*; use Shade::Dark; } }
+`},async(src,out)=>{
+    const records=moduleIndex(src,out).audit().records;
+    const results=(path:string)=>records.filter(r=>r.path===path).map(r=>r.status);
+    expect(results("Shade::*")).toEqual(["resolution-error","resolved","unresolved"]);
+    expect(records.find(r=>r.path==="Shade::*")?.detail).toContain("衝突");
+    expect(results("Hidden::*")).toEqual(["unresolved"]);
+    expect(results("Plain::*")).toEqual(["resolution-error"]);
+    expect(results("Shade::Dark")).toEqual(["resolved"]);
+  });
+});
+
+test("glob prefixes and grouped self choose the module over a same-named function through aliases",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod parse;
+pub fn parse() {}
+pub mod facade { pub use crate::parse as parser; }`,
+    "library/src/parse.rs":"pub enum Kind { First, Second }",
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":`use renamed::parse::*;
+use renamed::parse::{self as reader};
+use renamed::facade::parser as p;
+use p::*;
+fn read() { use renamed::parse as local; use local::*; use Kind::First; }
+fn read_again() { use reader::*; }
+`,
+  },async(src,out)=>{
+    const index=moduleIndex(src,out);
+    const file=join(src,"client/src/lib.rs");
+    expect(index.resolvePath(file,["renamed","parse"])?.kind).toBe("fn");
+    expect(index.resolvePath(file,["renamed","parse","Kind"])?.kind).toBe("enum");
+    expect(index.resolvePath(file,["renamed","parse"])?.kind).toBe("fn");
+    const records=index.audit().records;
+    for (const path of ["renamed::parse::*","p::*","local::*","reader::*","Kind::First"]) {
+      const r=records.find(r=>r.path===path);
+      expect(r?.status).toBe("resolved");
+      expect(r?.detail).toBe("library/src/parse.rs");
+    }
+    expect(records.find(r=>r.path==="renamed::parse")?.detail).toBe("library/src/parse.rs");
+  });
+});
+
+test("grouped self only imports the type namespace (rust issue 38293)",async()=>{
+  const rs=`mod foo { pub fn f() {} }
+use foo::f::{self};
+mod bar { pub fn baz() {} pub mod baz {} }
+use bar::baz::{self};`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rs},async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"src/lib.rs");
+    expect(index.audit().records.map(r=>r.status)).toEqual(["unresolved","resolved"]);
+    expect(index.resolvePath(file,["f"])).toBeUndefined();
+    expect(index.resolvePath(file,["baz"])?.kind).toBe("mod");
+    expect(index.resolvePath(file,["bar","baz"])?.kind).toBe("fn");
+  });
+});
+
+test("external enums preserve defining names, explicit values and cfg through public aliases",async()=>{
+  const consumer=`use comparisons::Condition as Relation;
+pub fn compare_signed(is_equal: bool) -> Relation {
+    if is_equal { Relation::Equal } else { Relation::NotEqual }
+}
+pub fn compare_ordered(is_less: bool) -> Relation {
+    if is_less { Relation::LessThan } else { Relation::GreaterThan }
+}`;
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\ncomparisons={package="conditions",version="1"}',
+    "src/lib.rs":consumer,
+    "../conditions/Cargo.toml":'[package]\nname="conditions"\nversion="1.0.0"\nedition="2024"',
+    "../conditions/src/lib.rs":`mod internal {
+      pub enum Predicate {
+        Equal = -2, NotEqual,
+        #[cfg(target_arch="x86_64")] NativeVector = 20,
+        #[cfg_attr(target_arch="x86_64",cfg(any()))] NeonVector = 10,
+        LessThan, GreaterThan
+      }
+      impl Predicate { pub fn all() {} }
+    }
+    pub use internal::Predicate as Condition;`,
+  },async(src,out)=>{
+    const options=sourceOptions(["--crate-source="+join(src,"../conditions")]);
+    const file=join(src,"src/lib.rs");
+    for (const arch of ["arm64","x64"]) {
+      const dst=join(out,arch);
+      expect(await translateTree(src,dst,arch,options)).toEqual({written:1,errors:[]});
+      const path="dep:conditions-1.0.0::Condition";
+      const ts=readFileSync(join(dst,"src/lib.ts"),"utf8");
+      expect(ts).toContain('import { Predicate as Relation } from "'+path+'";');
+      const config=await Bun.file(join(dst,"tsconfig.json")).json();
+      const provider=join(dst,config.compilerOptions.paths[path][0]);
+      const decl=readFileSync(provider,"utf8");
+      const roots={source:relative(process.cwd(),src),dest:relative(process.cwd(),dst)};
+      await translateFile(relative(process.cwd(),file),undefined,roots,arch,options);
+      expect(readFileSync(join(dst,"src/lib.ts"),"utf8")).toBe(ts);
+      expect(readFileSync(provider,"utf8")).toBe(decl);
+      expect(await Bun.file(join(dst,"tsconfig.json")).json()).toEqual(config);
+      expect(decl).toContain(arch==="arm64" ? "NeonVector = 10" : "NativeVector = 20");
+      expect(decl).not.toContain(arch==="arm64" ? "NativeVector" : "NeonVector");
+      const api=await import(join(dst,"src/lib.ts"));
+      const base=arch==="arm64" ? 11 : 21;
+      expect([api.compare_signed(true),api.compare_signed(false),api.compare_ordered(true),api.compare_ordered(false)])
+        .toEqual([-2,-1,base,base+1]);
+      const m=moduleIndex(src,dst,hostCfg(arch),undefined,undefined,options.crateSources);
+      expect(m.resolvePath(file,["comparisons","Condition",arch==="arm64" ? "NativeVector" : "NeonVector"])).toBeUndefined();
+      expect(()=>translate(consumer.replace("Relation::Equal","Relation::all()"),m.target(file),m.resolver(file,m.target(file),()=>undefined,true))).toThrow("外部列舉尚未實作");
+    }
+    await Bun.write(file,"pub enum Independent { Ready, Waiting, Unavailable }");
+    expect((await translateTree(src,join(out,"arm64"),"arm64",options)).written).toBe(1);
+    expect(await Bun.file(join(out,"arm64/@deps/conditions-1.0.0/internal/Predicate.ts")).exists()).toBe(false);
+  });
+});
+
+test("external enums reject payloads, unsafe discriminants and unknown expressions",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nconstants="1"',
+    "src/lib.rs":"use constants::Code;",
+    "../constants/Cargo.toml":'[package]\nname="constants"\nversion="1.0.0"\nedition="2024"',
+    "../constants/src/lib.rs":"pub enum Code { Success, Failure }",
+  },async(src,out)=>{
+    const options=sourceOptions(["--crate-source="+join(src,"../constants")]);
+    for(const member of ["Tuple(u32)","Record { field: u32 }","Overflow = 9007199254740991, Next","Unknown = FIRST","Duplicate = 0"]) {
+      await Bun.write(join(src,"../constants/src/lib.rs"),"pub enum Code { Success, "+member+" }");
+      const result=await translateTree(src,out,undefined,options);
+      expect(result.written).toBe(0);
+      expect(result.errors[0]).toContain("外部列舉");
+      expect(await Bun.file(join(out,"@deps/constants-1.0.0/Code.ts")).exists()).toBe(false);
+    }
+  });
+});
+
+test("upstream bin_op_to_intcc resolves two enum globs and nested signedness matches",async()=>{
+  const file="compiler/rustc_codegen_cranelift/src/num.rs";
+  const source=readFileSync(file,"utf8");
+  const fn=source.slice(source.indexOf("fn bin_op_to_intcc"),source.indexOf("fn codegen_three_way_compare"));
+  const decl=(path:string,name:string)=>{
+    const text=readFileSync(path,"utf8"),start=text.indexOf("pub enum "+name+" {");
+    return translate(text.slice(start,text.indexOf("\n}",start)+2));
+  };
+  // This test does not need a local registry. Vary the discriminants to
+  // catch translations that bake in the upstream enum's ordinal values.
+  const cc=`pub enum IntCC {
+    Equal = 30, NotEqual, SignedLessThan, SignedGreaterThanOrEqual,
+    SignedGreaterThan, SignedLessThanOrEqual, UnsignedLessThan,
+    UnsignedGreaterThanOrEqual, UnsignedGreaterThan, UnsignedLessThanOrEqual
+  }`;
+  await fixture({
+    "Cargo.toml":'[package]\nname="cranelift-codegen"\nversion="0.138.0"\nedition="2024"',
+    "src/lib.rs":"pub mod ir { pub mod condcodes { "+cc+" } }",
+  },async(pkg,out)=>{
+    const index=moduleIndex("compiler",out,hostCfg(),undefined,undefined,[pkg]);
+    const resolver=index.resolver(file,index.target(file),()=>undefined,true);
+    const ts=translateItems(fn,"compat",resolver);
+    expect(similarity(fn,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain("const B = BinOp;");
+    expect(ts).toContain("const I = IntCC;");
+    expect(ts).not.toContain("const Add =");
+    expect(ts).toContain("default: unreachable();");
+    const entry=decl("compiler/rustc_middle/src/mir/syntax.rs","BinOp")+
+      decl("compiler/rustc_abi/src/lib.rs","Signedness")+translate(cc)+ts+"\nexport { bin_op_to_intcc };";
+    const js=new Bun.Transpiler({loader:"ts"}).transformSync(entry.replace("@rc2ts/compat",join(import.meta.dir,"../src/compat.ts")));
+    const api=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+    const ops=["Eq","Ne","Lt","Le","Ge","Gt"];
+    expect(ops.flatMap(op=>["Unsigned","Signed"].map(sign=>
+      api.bin_op_to_intcc(api.BinOp[op],api.Signedness[sign])))).toEqual([30,30,31,31,36,32,39,35,37,33,38,34]);
+    expect(()=>api.bin_op_to_intcc(api.BinOp.Add,api.Signedness.Signed)).toThrow("unreachable");
+    // Exercise the actual prelude chain separately from the body similarity test.
+    const input=join(process.cwd(),file),target=index.target(input);
+    const fragment=translateItems("use crate::prelude::*;\n"+fn,"compat",
+      index.resolver(input,target,()=>undefined,true));
+    expect(fragment).toContain('import { BinOp, Signedness, IntCC } from "rustc_codegen_cranelift/prelude";');
+    await index.writePaths(new Map([[input,fragment]]));
+    await Bun.write(target,fragment+"\nexport {BinOp,Signedness,bin_op_to_intcc};");
+    const linked=await import(target);
+    expect(ops.flatMap(op=>["Unsigned","Signed"].map(sign=>
+      linked.bin_op_to_intcc(linked.BinOp[op],linked.Signedness[sign])))).toEqual([30,30,31,31,36,32,39,35,37,33,38,34]);
+    expect(()=>linked.bin_op_to_intcc(linked.BinOp.Add,linked.Signedness.Signed)).toThrow("unreachable");
+  });
+});
+
+test("unit matches validate variant identities across renamed imports",async()=>{
+  const rs=`pub mod palette;
+use crate::palette::Shade as Color;
+use crate::palette::Shade::Dark as Night;
+pub fn classify(value: Color) -> u32 {
+    match value { Night => 1, Color::Light => 2 }
+}`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rs,
+    "src/palette.rs":"pub enum Shade { Dark, Light } pub enum Other { Dark, Light }"},async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    const render=async(text:string)=>{
+      await Bun.write(file,text);
+      const index=moduleIndex(src,out);
+      return translate(text,index.target(file),index.resolver(file,index.target(file),()=> "export enum Shade { Dark, Light }"));
+    };
+    expect(await render(rs)).toContain("case Night: return 1;");
+    await expect(render(rs.replace("Shade::Dark","Other::Dark"))).rejects.toThrow("不屬於");
+    await expect(render(rs.replace("Color::Light","Color::Dark"))).rejects.toThrow("重複");
+    await expect(render(rs.replace(", Color::Light => 2",""))).rejects.toThrow("缺少變體 Light");
+  });
+});
+
+test("compact enum glob aliases avoid collisions and retain block scope",async()=>{
+  const rs=`pub enum Mode { First, Second }
+pub enum Message { Ready, Unavailable }
+pub fn select(mode: Mode, M: bool) -> Message {
+    use Mode::*;
+    use Message::*;
+    match mode { First => Ready, Second => Unavailable }
+}
+pub fn same_name(Ready: bool) -> bool { Ready }`;
+  const ts=translate(rs);
+  expect(ts).toContain("const $M = Mode;");
+  expect(ts).toContain("const $$M = Message;");
+  expect(ts).toContain("case $M.First: return $$M.Ready;");
+  expect(ts).toContain("return Ready;");
+  expect(()=>translate(rs.replace("Ready, Unavailable","First, Unavailable"))).toThrow("衝突");
+});
+
+test("external module constants support string matches, grouped aliases and incremental consumers",async()=>{
+  const short=`use object::elf as codes;
+pub fn architecture_for_processor(processor: &str) -> u32 {
+    match processor {
+        "avrone" => codes::FIRST_ARCHITECTURE,
+        "avrtwo" => codes::SECOND_ARCHITECTURE,
+        "中文👩‍💻" => codes::FIRST_ARCHITECTURE,
+        _ => 0,
+    }
+}`;
+  const moduleUse=readFileSync("compiler/rustc_target/src/spec/base/avr.rs","utf8");
+  const entries=[...moduleUse.matchAll(/"([^"]+)" => elf::(\w+),/g)];
+  const names=[...new Set(entries.map(m=>m[2]))];
+  const changed=moduleUse.replaceAll("EF_AVR_ARCH_AVR1","EF_AVR_ARCH_AVR2");
+  const groupedNames=names.slice(1).map(n=>n===names[1] ? n+" as SECOND" : n);
+  const namedUse=changed.replace("use object::elf;","use object::elf::{"+groupedNames.join(", ")+"};")
+    .replaceAll("=> elf::","=> ").replaceAll("=> EF_AVR_ARCH_AVR2,","=> SECOND,");
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nobject="0.39"',
+    "src/lib.rs":"pub mod by_name; pub mod numbered;",
+    "src/by_name.rs":short,
+    "src/numbered.rs":namedUse,
+    "../object/Cargo.toml":'[package]\nname="object"\nversion="0.39.1"\nedition="2024"',
+    "../object/src/lib.rs":`pub mod elf {
+        pub const FIRST_ARCHITECTURE: u32 = 10;
+        pub const SECOND_ARCHITECTURE: u32 = 20;
+        ${names.map((name,i)=>"pub const "+name+": u32 = "+(i+1)+";").join("\n")}
+        pub const EXPRESSION: u32 = 1 + 2;
+        pub const OVERFLOW: u8 = 300;
+        const PRIVATE: u32 = 0;
+    }`,
+  },async(src,out)=>{
+    const options=sourceOptions(["--crate-source="+join(src,"../object")]);
+    const update=(name:string)=>translateFile(join(src,"src/"+name+".rs"),undefined,{source:src,dest:out},"arm64",options);
+    await expect(update("by_name")).rejects.toThrow("低於 60%");
+    expect(await Bun.file(join(out,"src/by_name.ts")).exists()).toBe(false);
+    await Bun.write(join(src,"src/by_name.rs"),moduleUse);
+    await update("by_name");
+    await update("numbered");
+    const loadConfig=()=>Bun.file(join(out,"tsconfig.json")).json();
+    const config=await loadConfig();
+    const [a]=config.rc2ts.dependencyUsers["./src/by_name.ts"];
+    const [b]=config.rc2ts.dependencyUsers["./src/numbered.ts"];
+    expect(a).not.toBe(b);
+    const moduleA=readFileSync(join(out,config.compilerOptions.paths[a][0]),"utf8");
+    expect(moduleA).not.toMatch(/FIRST_ARCHITECTURE|EXPRESSION|PRIVATE|OVERFLOW/);
+    const byName=await import(join(out,"src/by_name.ts"));
+    const grouped=await import(join(out,"src/numbered.ts"));
+    expect(entries.length).toBe(380);
+    for (const [,cpu,key] of entries) {
+      const n=names.indexOf(key)+1;
+      expect(byName.ef_avr_arch(cpu)).toBe(n);
+      expect(grouped.ef_avr_arch(cpu)).toBe(n===1 ? 2 : n);
+    }
+    expect(byName.ef_avr_arch("中文👩‍💻")).toBe(0);
+    for (const [name,error] of [["EXPRESSION","尚未實作"],["OVERFLOW","尚未實作"],["PRIVATE","不可見"]]) {
+      await Bun.write(join(src,"src/by_name.rs"),moduleUse.replace(names[0],name));
+      await expect(update("by_name")).rejects.toThrow(error);
+    }
+    expect(await loadConfig()).toEqual(config);
+    await Bun.write(join(src,"src/by_name.rs"),changed);
+    await update("by_name");
+    const after=await loadConfig();
+    expect(after.compilerOptions.paths[a]).toBeUndefined();
+    expect(after.rc2ts.dependencyUsers["./src/by_name.ts"]).toEqual([b]);
+    expect(after.compilerOptions.paths[b]).toEqual(config.compilerOptions.paths[b]);
+  });
+},30000);
+
+test("string matches require a final wildcard and distinct literal keys",()=>{
+  const input='pub fn lookup(s: &str) -> u32 { match s { "id" => 1, "name" => 2, _ => 0 } }';
+  expect(()=>translate(input.replace('"name"','"id"'))).toThrow("重複");
+  expect(()=>translate(input.replace(", _ => 0",""))).toThrow("萬用分支");
+  expect(()=>translate(input.replace('"id"','_'))).toThrow("最後");
+});
+
+test("public ancestors verify deep reexports and glob visibility before any consumer is translated",async()=>{
+  const named="mod hidden; pub use hidden::inner::architecture_code; pub trait Pending {}";
+  const provider=`pub fn architecture_code(is_signed: bool) -> bool { is_signed }
+pub fn other_operation(is_enabled: bool) -> bool { is_enabled }
+pub(crate) fn restricted_operation(is_private: bool) -> bool { is_private }`;
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"pub mod api; pub use api::*; pub trait Incomplete {}",
+    "src/api/mod.rs":named,
+    "src/api/hidden/mod.rs":"pub(crate) mod inner; pub trait StillMissing {}",
+    "src/api/hidden/inner.rs":provider,
+  },async(src,out)=>{
+    const file=join(src,"src/api/hidden/inner.rs");
+    const target=join(out,"src/api/hidden/inner.ts");
+    const update=()=>translateFile(file,undefined,{source:src,dest:out});
+    const config=()=>Bun.file(join(out,"tsconfig.json")).json();
+    await update();
+    const path=["./src/api/hidden/inner.ts"];
+    const first=await config();
+    expect(first.compilerOptions.paths["demo::api::architecture_code"]).toEqual(path);
+    expect(first.compilerOptions.paths["demo::architecture_code"]).toEqual(path);
+    expect(first.compilerOptions.paths["demo::api::hidden::inner"]).toBeUndefined();
+    expect(first.compilerOptions.paths["demo::api::other_operation"]).toBeUndefined();
+    expect(first.rc2ts.fallbackOwners["demo::api::architecture_code"]).toBe("./src/api/mod.ts");
+    const ts=readFileSync(target,"utf8");
+    const api=join(src,"src/api/mod.rs");
+    await Bun.write(api,named.replace("inner::architecture_code","inner::*"));
+    await update();
+    const expanded=await config();
+    expect(expanded.compilerOptions.paths["demo::api::other_operation"]).toEqual(path);
+    expect(expanded.compilerOptions.paths["demo::other_operation"]).toEqual(path);
+    expect(expanded.compilerOptions.paths["demo::restricted_operation"]).toBeUndefined();
+    expect(expanded.compilerOptions.paths["demo::api::restricted_operation"]).toBeUndefined();
+    const index=moduleIndex(src,out);
+    await index.writePaths(new Map([[file,"export type architecture_code = boolean;"]]),true);
+    expect((await config()).compilerOptions.paths["demo::api::architecture_code"]).toBeUndefined();
+    await Bun.write(api,named.replace("inner::architecture_code","inner::other_operation"));
+    await update();
+    const changed=await config();
+    expect(changed.compilerOptions.paths["demo::architecture_code"]).toBeUndefined();
+    expect(changed.compilerOptions.paths["demo::other_operation"]).toEqual(path);
+    expect(readFileSync(target,"utf8")).toBe(ts);
+  });
+});
+
+test("expanded compiler enums preserve numeric variants and string constructors",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/back/metadata.rs");
+  const source=readFileSync(file,"utf8");
+  const group=source.match(/use rustc_target::spec::\{[^}]+\};/)![0];
+  const input=group.replace("Target, ","").replace(", ef_avr_arch","")+
+    ' pub fn choose_operating_system() -> Os { Os::Other("外部🧑‍💻") }';
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-enums-"));
+    try {
+      const index=moduleIndex("compiler",out,hostCfg(arch));
+      const target=index.target(file);
+      const translateProbe=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const ts=translateProbe(input);
+      expect(ts).toContain("Variant<typeof Os>");
+      expect(ts).toContain('Os.Other("外部🧑‍💻")');
+      await index.writePaths(new Map([[file,ts]]));
+      const check=join(out,"check.ts");
+      await Bun.write(check,ts+'\nexport { Os, CfgAbi, LlvmAbi, RelocModel };');
+      const api=await import(check);
+      expect(api.choose_operating_system()).toEqual({tag:54,v:"外部🧑‍💻"});
+      expect([api.Os.Hermit,api.CfgAbi.AbiV2,api.LlvmAbi.Ilp32,api.RelocModel.Static,
+        api.CfgAbi.Other("cfg").tag,api.LlvmAbi.Other("llvm").tag]).toEqual([12,1,0,0,21,17]);
+      expect(()=>translateProbe(input.replace("Os::Other","Os::from_str"))).toThrow();
+      expect(await Bun.file(join(out,"rustc_target/src/spec/mod.ts")).exists()).toBe(false);
+      await moduleIndex("compiler",out,hostCfg(arch)).writePaths(new Map([[file,"export type Replacement = boolean;"]]),true);
+      const config=await Bun.file(join(out,"tsconfig.json")).json();
+      expect(config.compilerOptions.paths["enum:rustc_target::spec::Os"]).toBeUndefined();
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+},30000);
+
+test("borrowed imported Target exposes only verified public string fields",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/back/metadata.rs");
+  const fn=readFileSync(file,"utf8").match(/fn macho_is_arm64e[^}]+}/)![0];
+  // Isolate the type import and expose the private function to the test.
+  const input="use rustc_target::spec::Target;\npub "+fn;
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-borrow-"));
+    try {
+      const index=moduleIndex("compiler",out,hostCfg(arch));
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(input);
+      expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+      await index.writePaths(new Map([[file,ts]]));
+      const decl=readFileSync(join(out,"rustc_target/src/spec/mod.types.d.ts"),"utf8");
+      expect(decl).toContain("readonly llvm_target: string;");
+      await Bun.write(target,ts);
+      const {macho_is_arm64e}=await import(target);
+      expect(["arm64e-apple","x86_64","外部🧑‍💻"].map(llvm_target=>macho_is_arm64e({llvm_target}))).toEqual([true,false,false]);
+      expect(()=>render(input.replace("llvm_target","missing"))).toThrow("無法確認公開欄位");
+      expect(()=>render(input.replace("&Target","&mut Target"))).toThrow();
+      expect(()=>render(input.replace('target.llvm_target.starts_with("arm64e")','Target()'))).toThrow("依賴未翻譯");
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+},30000);
+
+test("entry sigpipe resolves qualified unit patterns and the same-named imported module",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_passes/src/entry.rs");
+  const sig=join(process.cwd(),"compiler/rustc_session/src/config/sigpipe.rs");
+  const original=readFileSync(file,"utf8").match(/fn sigpipe[^]+?\n}/)![0];
+  // Isolate the original match from the unimplemented TyCtxt object graph.
+  const input="use rustc_session::config::sigpipe;\npub "+original
+    .replace("tcx: TyCtxt<'_>","on_broken_pipe: rustc_target::spec::OnBrokenPipe")
+    .replace("tcx.sess.opts.unstable_opts.","");
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-sigpipe-"));
+    try {
+      const index=moduleIndex("compiler",out,hostCfg(arch));
+      const body=translate(readFileSync(sig,"utf8"),index.target(sig));
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,p=>p===sig?body:undefined,true));
+      const ts=render(input);
+      expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import * as $sigpipe from "rustc_session::config::sigpipe";');
+      expect(ts).toContain('import * as rustc_target__spec from "rustc_target/spec";');
+      await index.writePaths(new Map([[file,ts],[sig,body]]));
+      await Bun.write(target,ts);
+      await Bun.write(index.target(sig),body);
+      const {sigpipe}=await import(target);
+      expect([0,1,2,3].map(sigpipe)).toEqual([0,3,2,1]);
+      expect(()=>render(input.replace("OnBrokenPipe::Default","RelocModel::Static"))).toThrow("match 變體不屬於");
+      expect(()=>render(input.replace("OnBrokenPipe::Default","OnBrokenPipe::Other"))).toThrow("match 變體不屬於");
+      const paths=async()=>(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+      await moduleIndex("compiler",out,hostCfg(arch)).writePaths(new Map([[sig,body]]),true);
+      expect((await paths())["rustc_target/spec"]).toEqual(["./rustc_target/src/spec/mod.enums.ts"]);
+      await moduleIndex("compiler",out,hostCfg(arch)).writePaths(new Map([[file,"export type Other = number;"]]),true);
+      expect((await paths())["rustc_target/spec"]).toBeUndefined();
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+},90000);
+
+test("macro enum reexports keep variant identity across aliases and globs",async()=>{
+  const rs="use renamed::PublicMode as Mode; use renamed::PublicMode::*; pub fn selected() -> Mode { Enabled }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod inner; pub use inner::Operation as PublicMode;",
+    "library/src/inner.rs":'macro_rules! declare { ($id:ident) => { pub enum $id { #[default] Enabled, Disabled, Automatic } } } declare!(Operation);',
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":rs,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out);
+    const target=index.target(file);
+    const render=(text:string)=>translate(text,target,index.resolver(file,target,()=>undefined,true));
+    const ts=render(rs);
+    expect(ts).toContain('import { Operation as Mode } from "enum:library::inner::Operation";');
+    expect(ts).toContain("Mode.Enabled");
+    expect(()=>render(rs.replace("PublicMode as","inner::Operation as"))).toThrow("不可見");
+  });
+});
+
+test("driver block imports the actual default and sibling SplitDebuginfo variants once",()=>{
+  const file=join(process.cwd(),"compiler/rustc_driver_impl/src/lib.rs");
+  const input=readFileSync(file,"utf8").match(/use rustc_target::spec::SplitDebuginfo::[^;]+;/)![0];
+  const d:Directives={modules:[],uses:[]};
+  readDirective(rustTokens(input),0,d);
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex("compiler","output",hostCfg(arch));
+    const block:string[]=[],hoisted:string[]=[];
+    const emit=index.resolver(file,index.target(file),()=>undefined,true);
+    expect(emit(d,[],[],block,hoisted)).toEqual([]);
+    expect(hoisted).toEqual(['import * as $use0 from "enum:rustc_target::spec::SplitDebuginfo";']);
+    expect(block).toEqual(["Off","Packed","Unpacked"].map(id=>"const "+id+" = $use0.SplitDebuginfo."+id+";"));
+  }
+});
+
+test("complete method_autoderef facade forwards only selected types to probe",async()=>{
+  const src=join(process.cwd(),"compiler");
+  const facade=join(src,"rustc_trait_selection/src/traits/query/method_autoderef.rs");
+  const probe=join(src,"rustc_hir_typeck/src/method/probe.rs");
+  const rs=readFileSync(facade,"utf8");
+  const group=readFileSync(probe,"utf8").match(/use rustc_trait_selection::traits::query::method_autoderef::\{[^}]+\};/)![0];
+  const selected=["CandidateStep","MethodAutoderefBadTy","MethodAutoderefStepsResult"];
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-projection-"));
+    try {
+      const index=moduleIndex(src,out,hostCfg(arch));
+      const dest=index.target(facade);
+      await translateFile(facade,dest,{source:src,dest:out},arch);
+      const ts=readFileSync(dest,"utf8");
+      const spec="type:rustc_middle::traits::query";
+      const key=spec+"::{"+selected.join(",")+"}";
+      expect(ts).toContain('export type * from "'+key+'";');
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      const config=await Bun.file(join(out,"tsconfig.json")).json();
+      const paths=config.compilerOptions.paths;
+      const declaration=(name:string)=>readFileSync(join(out,paths[name][0]),"utf8");
+      expect(declaration(key)).toContain('export type { '+selected.join(", ")+' } from "'+spec+'";');
+      expect(declaration(key)).not.toContain("DropckConstraint");
+      expect(declaration(spec)).toContain("readonly steps: readonly CandidateStep[];");
+      expect(declaration(spec)).toContain("readonly opt_bad_ty: MethodAutoderefBadTy | null;");
+      expect(declaration(spec)).toContain("readonly autoderefs: number;");
+      const scan=new Bun.Transpiler({loader:"ts"}).scan(ts);
+      expect(scan.imports).toEqual([]);
+      expect(scan.exports).toEqual([]);
+      const client=group+`
+pub fn reachable_via_deref(step: &CandidateStep<'_>) -> bool { step.reachable_via_deref }
+pub fn reached_raw_pointer(bad: &MethodAutoderefBadTy<'_>) -> bool { bad.reached_raw_pointer }
+pub fn reached_recursion_limit(result: &MethodAutoderefStepsResult<'_>) -> bool { result.reached_recursion_limit }
+`;
+      const target=index.target(probe);
+      const render=(text:string,provider=ts)=>translate(text,target,index.resolver(probe,target,p=>p===facade?provider:undefined,true));
+      const result=render(client);
+      const path="rustc_trait_selection/traits/query/method_autoderef";
+      expect(paths[path]).toEqual(paths[path.replaceAll("/","::")]);
+      expect(result).toContain('import type { '+selected.join(", ")+' } from "'+path+'";');
+      expect(similarity(client,result)).toBeGreaterThanOrEqual(0.6);
+      expect(new Bun.Transpiler({loader:"ts"}).scan(result).imports).toEqual([]);
+      await Bun.write(target,result);
+      const api=await import(target);
+      expect(api.reachable_via_deref({reachable_via_deref:true})).toBe(true);
+      expect(api.reached_raw_pointer({reached_raw_pointer:false})).toBe(false);
+      expect(api.reached_recursion_limit({reached_recursion_limit:true})).toBe(true);
+      expect(()=>render(client.replace("step.reachable_via_deref","CandidateStep()"))).toThrow("只有型別");
+      expect(()=>render(client.replace("step.reachable_via_deref","step.unavailable"))).toThrow("無法確認公開欄位");
+      expect(()=>render(client,ts.replace("CandidateStep,","Other as CandidateStep,"))).toThrow("型別轉送與來源不符");
+      expect(()=>render(client,ts.replace("rustc_middle","wrong"))).toThrow("型別轉送與來源不符");
+      expect(()=>render(client,ts.replace("CandidateStep,",""))).toThrow("型別轉送與來源不符");
+      const steps=render(client+"pub fn steps(result: &MethodAutoderefStepsResult<'_>) -> &[CandidateStep<'_>] { result.steps }");
+      expect(steps).toContain("): readonly CandidateStep[] {");
+      expect(()=>render(client+"pub fn steps(result: &MethodAutoderefStepsResult<'_>) -> &mut [CandidateStep<'_>] { result.steps }")).toThrow();
+      expect(index.resolvePath(probe,["rustc_trait_selection","traits","query","method_autoderef","DropckConstraint"])).toBeUndefined();
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+},120000);
+
+test("type projections preserve aliases, reject value constructors and retire stale groups",async()=>{
+  const input="pub use renamed::items::{CandidateStep as SelectedStep, MethodAutoderefStepsResult};";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items;",
+    "library/src/items.rs":`pub struct CandidateStep<'a> { pub number: usize, hidden: bool }
+pub struct MethodAutoderefStepsResult<'a> { pub steps: &'a [CandidateStep<'a>] }
+pub struct AlternativeStepsResult<'a> { pub steps: &'a [CandidateStep<'a>] }
+pub struct Tuple(pub usize);
+pub struct Unit;
+pub(crate) struct Hidden { pub name: bool }
+pub fn compute() -> bool { true }`,
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":input,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    const dest=join(out,"app/src/lib.ts");
+    const update=()=>translateFile(file,dest,{source:src,dest:out});
+    await update();
+    const paths=async()=>(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const initial=await paths();
+    const old="type:library::items::{CandidateStep as SelectedStep,MethodAutoderefStepsResult}";
+    expect(initial[old]).toBeDefined();
+    expect(readFileSync(join(out,initial["type:library::items"][0]),"utf8")).not.toContain("hidden:");
+    const index=moduleIndex(src,out);
+    const render=(name:string)=>translate(input.replace("MethodAutoderefStepsResult",name),dest,index.resolver(file,dest,()=>undefined,true));
+    for (const name of ["Unit","Tuple","Hidden","compute","MethodAutoderefStepsResult as SelectedStep"])
+      expect(()=>render(name)).toThrow();
+    await Bun.write(file,input.replace("MethodAutoderefStepsResult","AlternativeStepsResult"));
+    await update();
+    const next=await paths();
+    expect(next[old]).toBeUndefined();
+    expect(next[old.replace("MethodAutoderefStepsResult","AlternativeStepsResult")]).toBeDefined();
+    expect(next["demo::SelectedStep"]).toBeDefined();
+    expect(next["demo::MethodAutoderefStepsResult"]).toBeUndefined();
+  });
+});
+
+test("external generic structs preserve the compiler aliases and separate versions",async()=>{
+  const input=readFileSync("compiler/rustc_type_ir/src/data_structures/mod.rs","utf8")
+    .split("\n").filter(line=>line.includes("use rustc_hash::") || line.startsWith("pub type ")).join("\n");
+  const consumer=(name:string,version:string)=>`[package]
+name="${name}"
+edition="2024"
+[dependencies]
+indexmap="=${version}"
+rustc-hash="2"`;
+  const pkg=(name:string,v:string)=>`[package]\nname="${name}"\nversion="${v}"\nedition="2021"`;
+  const files:Record<string,string>={
+    "current/Cargo.toml":consumer("current","2.14.2"),
+    "current/src/lib.rs":input,
+    "earlier/Cargo.toml":consumer("earlier","2.14.0"),
+    "earlier/src/lib.rs":input,
+    "../hash/Cargo.toml":pkg("rustc-hash","2.1.4"),
+    "../hash/src/lib.rs":"pub struct FxBuildHasher; pub type FxHashMap<K,V> = HashMap<K,V,FxBuildHasher>; pub type FxHashSet<V> = HashSet<V,FxBuildHasher>;",
+  };
+  for (const v of ["2.14.0","2.14.2"]) {
+    files["../"+v+"/Cargo.toml"]=pkg("indexmap",v);
+    files["../"+v+"/src/lib.rs"]="mod map; pub use map::{Stored as IndexMap, IndexSet};";
+    files["../"+v+"/src/map.rs"]="pub struct Stored<K,V,S=RandomState> { key: K, value: V, hash: S } pub struct IndexSet<V,S=RandomState> { value: V, hash: S }";
+  }
+  await fixture(files,async(src,out)=>{
+    const roots=["2.14.0","2.14.2","hash"].map(name=>join(src,"..",name));
+    const options=sourceOptions(roots.map(path=>"--crate-source="+path));
+    const file=join(src,"current/src/lib.rs");
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      expect(await translateTree(src,dest,arch,options)).toEqual({written:2,errors:[]});
+      const paths=async()=>(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const config=await paths();
+      for (const [name,v] of [["earlier","2.14.0"],["current","2.14.2"]]) {
+        const ts=readFileSync(join(dest,name,"src/lib.ts"),"utf8");
+        expect(ts).toContain('import type * as indexmap from "indexmap-'+v+'";');
+        expect(ts).toContain('import type { FxBuildHasher } from "rustc_hash";');
+        expect(ts).toContain('export type { FxHashMap as HashMap, FxHashSet as HashSet } from "rustc_hash";');
+        expect(ts).toContain("indexmap.IndexMap<K, V, FxBuildHasher>");
+        expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+        expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+        const spec="type:indexmap-"+v+"::map::Stored";
+        expect(readFileSync(join(dest,config["indexmap-"+v][0]),"utf8")).toContain('export type { Stored as IndexMap } from "'+spec+'";');
+        expect(readFileSync(join(dest,config[spec][0]),"utf8")).toContain("export type Stored<K, V, S>");
+      }
+      const index=moduleIndex(src,dest,hostCfg(arch),new Map(),undefined,roots);
+      const render=(text:string)=>translate(text,index.target(file),index.resolver(file,index.target(file),()=>undefined,true));
+      expect(()=>render(input.replace("K, V, FxBuildHasher","K, V"))).toThrow("套件型別參數");
+      expect(()=>render(input.replace("indexmap::IndexMap","indexmap::map::Stored"))).toThrow("不可見");
+      expect(()=>render(input.replace("indexmap::IndexMap","indexmap::Missing"))).toThrow("無法解析路徑");
+      expect(()=>render(input+"\npub fn create() -> FxBuildHasher { FxBuildHasher() }")).toThrow();
+      expect(()=>render(input+"\npub fn bad() -> bool { indexmap::IndexSet::new() }")).toThrow();
+      expect(()=>render(input+"\npub fn bad() -> bool { HashMap() }")).toThrow();
+      const update=()=>translateFile(file,undefined,{source:src,dest},arch,options);
+      await update();
+      expect(await paths()).toEqual(config);
+      await Bun.write(file,"pub enum Replacement { FirstVariant, SecondVariant, FinalVariant }");
+      await update();
+      const next=await paths();
+      expect(next["indexmap-2.14.2"]).toBeUndefined();
+      expect(next["indexmap-2.14.0"]).toEqual(config["indexmap-2.14.0"]);
+      expect(next.rustc_hash).toEqual(config.rustc_hash);
+      await Bun.write(file,input);
+    }
+  });
+});
+
+test("qualified ELF paths load checked radix constants without a crate root import",async()=>{
+  const metadata=readFileSync("compiler/rustc_codegen_ssa/src/back/metadata.rs","utf8");
+  const refs=metadata.match(/object::elf::[A-Z_0-9]+/g)!;
+  expect(refs).toHaveLength(3);
+  const input=`pub fn gnu_property_note_type() -> u32 { ${refs[0]} }
+pub fn gnu_property_feature_for_architecture(is_x86_64: bool) -> u32 {
+    if is_x86_64 { ${refs[1]} } else { ${refs[2]} }
+}`;
+  const declarations=`pub mod elf {
+    pub const NT_GNU_PROPERTY_TYPE_0:u32=5;
+    pub const GNU_PROPERTY_X86_FEATURE_1_AND:u32=0xc000_0002;
+    pub const GNU_PROPERTY_AARCH64_FEATURE_1_AND:u32=0xc0000000;
+    pub const INVALID:u32=0x1_0000_0000;
+    pub const MISMATCH:u32=0x_80u16;
+    const HIDDEN:u32=0b111;
+  }`;
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nobject="0.39"',
+    "src/lib.rs":input,
+    "../object/Cargo.toml":'[package]\nname="object"\nversion="0.39.1"\nedition="2024"',
+    "../object/src/lib.rs":declarations,
+  },async(src,out)=>{
+    const options=sourceOptions(["--crate-source="+join(src,"../object")]);
+    const file=join(src,"src/lib.rs");
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const target=join(dest,"src/lib.ts");
+      const update=()=>translateFile(file,target,{source:src,dest},arch,options);
+      await update();
+      const ts=readFileSync(target,"utf8");
+      expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toMatch(/import \* as object__elf from "object\/elf@[\w-]{11}";/);
+      const config=async()=>Bun.file(join(dest,"tsconfig.json")).json();
+      const before=await config();
+      const [spec]=before.rc2ts.dependencyUsers["./src/lib.ts"];
+      expect(before.compilerOptions.paths[spec][0]).toContain("/object-0.39.1/elf/constants.");
+      expect(before.compilerOptions.paths.object).toBeUndefined();
+      const api=await import(target);
+      expect(api.gnu_property_note_type()).toBe(5);
+      expect(api.gnu_property_feature_for_architecture(true)).toBe(0xc0000002);
+      expect(api.gnu_property_feature_for_architecture(false)).toBe(0xc0000000);
+      for (const id of ["INVALID","MISMATCH","HIDDEN"]) {
+        await Bun.write(file,input.replace(refs[1],"object::elf::"+id));
+        await expect(update()).rejects.toThrow(id==="HIDDEN" ? "不可見" : "尚未實作");
+      }
+      expect(await config()).toEqual(before);
+      await Bun.write(file,input);
+      await Bun.write(join(src,"../object/src/lib.rs"),declarations.replace("0xc000_0002","0xc000_0003"));
+      await update();
+      const after=await config();
+      expect(after.compilerOptions.paths[spec]).toBeUndefined();
+      expect(after.rc2ts.dependencyUsers["./src/lib.ts"][0]).not.toBe(spec);
+      await Bun.write(join(src,"../object/src/lib.rs"),declarations);
+    }
+  });
+});
+
+test("Rust integer tokens preserve radix and separators and reject invalid widths",()=>{
+  expect(rustTokens("0xFFFF_FF00 0b1010_0010 0o_700 42_000u32 0..=0xff")).toEqual([
+    "0xFFFF_FF00","0b1010_0010","0o_700","42_000u32","0","..","=","0xff",
+  ]);
+  const ts=translate("pub const ID: u16 = 0x_ff__ff_u16; pub const MASK: u16 = 0b1010_0010; pub const MODE: u16 = 0o_700;");
+  expect(ts).toContain("ID: u16 = 0xffff;");
+  expect(ts).toContain("MASK: u16 = 0b1010_0010;");
+  expect(ts).toContain("MODE: u16 = 0o700;");
+  for (const value of ["0x1_0000","0b102","0xffu8","0x___","0 xFFFF","0xff_FFu64"])
+    expect(()=>translate("pub const ID: u16 = "+value+";")).toThrow();
+  const declaration=translate("pub enum Flag { Low=0b1, High=0x1_0000, Last }");
+  expect(declaration).toContain("High = 0x1_0000,");
+});
+
+test("derive lookup preserves same-named trait bindings and renamed imports",async()=>{
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":"#[proc_macro_derive(StableHash)] pub fn derive_hash() {}",
+    "data/Cargo.toml":manifest.replace("demo","rustc_data_structures"),
+    "data/src/lib.rs":"pub mod stable_hash { pub trait StableHash {} pub trait StableOrd {} }",
+    "types/Cargo.toml":manifest+'\n[dependencies]\nrustc_macros={path="../macros"}\nrustc_data_structures={path="../data"}',
+    "types/src/lib.rs":"",
+  },async(src,out)=>{
+    const file=join(src,"types/src/lib.rs");
+    const macro="use rustc_macros::StableHash;";
+    const trait="use rustc_data_structures::stable_hash::StableHash;";
+    for (const [source,name] of [[macro+trait,"StableHash"],[trait+macro,"StableHash"],
+      [(trait+macro).replaceAll("StableHash;","StableHash as HashAlias;"),"HashAlias"]]) {
+      await Bun.write(file,source+"use rustc_data_structures::stable_hash::StableOrd;");
+      const index=moduleIndex(src,out);
+      const resolver=index.resolver(file,index.target(file),()=>undefined);
+      expect(index.resolvePath(file,["self",name])?.kind).toBe("trait");
+      expect(resolver.isDerive?.(name,[])).toBe(true);
+      expect(resolver.isDerive?.("StableOrd",[])).toBe(false);
+      if (name==="HashAlias") expect(resolver.isDerive?.("StableHash",[])).toBe(false);
+    }
+  });
+});
+
+test("public CrateType reexport supplies the weak lang items match alternatives",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_resolve/src/late/weak_lang_items.rs");
+  const rs=readFileSync(file,"utf8");
+  const use=rs.match(/use rustc_structures::CrateType;/)![0];
+  const arms=rs.match(/match \*kind \{[^}]+\}/)![0].replace("*kind","kind");
+  const source=use+"\npub fn needs_check(kind: CrateType) -> bool { "+arms+" }";
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-crate-type-"));
+    try {
+      const index=moduleIndex("compiler",out,hostCfg(arch));
+      const target=index.target(file);
+      const render=(input:string)=>translate(input,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      const spec="enum:rustc_structures::CrateType";
+      expect(ts).toContain('import { CrateType } from "'+spec+'";');
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const config=await Bun.file(join(out,"tsconfig.json")).json();
+      const [provider]=config.compilerOptions.paths[spec];
+      expect(provider).toBe("./rustc_structures/src/crate_type.CrateType.enum.ts");
+      const {CrateType:C}=await import(join(out,provider));
+      const {needs_check}=await import(target);
+      expect([C.Executable,C.Dylib,C.Rlib,C.StaticLib,C.Cdylib,C.ProcMacro,C.Sdylib].map(needs_check))
+        .toEqual([true,true,false,true,true,true,true]);
+      expect(()=>render(source.replace("structures::","structures::crate_type::"))).toThrow("不可見");
+      expect(()=>render(source.replace("::ProcMacro","::Dylib"))).toThrow("重複的 match");
+      expect(()=>render(source.replace("::ProcMacro","::Unknown"))).toThrow("match 變體不屬於");
+      expect(()=>render(source.replace(/\| CrateType::ProcMacro/,""))).toThrow("match 缺少變體");
+      expect(()=>render(use+"pub fn default_type() -> CrateType { CrateType::default() }")).toThrow("尚未實作");
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+});
+
+test("LLVM ordering imports preserve explicit values through crate-visible and public reexports",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_llvm/src/llvm/conversions.rs");
+  const rust=readFileSync(file,"utf8");
+  // Isolate the actual conversion body. Trait impl translation is separate.
+  const source=rust.match(/use rustc_middle::ty::AtomicOrdering;/)![0]+
+    "\nuse crate::llvm::AtomicOrdering as LlvmOrdering;\npub(crate) "+
+    rust.match(/fn from_generic\(ordering: AtomicOrdering\)[^]+?\n    }/)![0].replaceAll("Self","LlvmOrdering");
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-ordering-"));
+    try {
+      const index=moduleIndex("compiler",out,hostCfg(arch));
+      const target=index.target(file);
+      const ts=translate(source,target,index.resolver(file,target,()=>undefined,true));
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+      const original=paths["enum:rustc_middle::ty::AtomicOrdering"][0];
+      const lowered=paths["enum:rustc_codegen_llvm::llvm::ffi::AtomicOrdering"][0];
+      expect(lowered).not.toBe(original);
+      const {AtomicOrdering:O}=await import(join(out,original));
+      const {AtomicOrdering:L}=await import(join(out,lowered));
+      const {from_generic}=await import(target);
+      expect([O.Relaxed,O.Release,O.Acquire,O.AcqRel,O.SeqCst]).toEqual([0,1,2,3,4]);
+      expect([0,1,2,3,4].map(from_generic)).toEqual([2,5,4,6,7]);
+      expect(L[3]).toBeUndefined();
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+});
+
+test("crate-only enum helpers respect visibility and reject invalid discriminants",async()=>{
+  const source="use renamed::Code; pub fn start() -> Code { Code::Start }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod internal; pub(crate) use internal::*;",
+    "library/src/internal.rs":"pub(crate) enum Code { Start = 1, End }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":source,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out);
+    const target=index.target(file);
+    expect(()=>translate(source,target,index.resolver(file,target,()=>undefined,true))).toThrow("不可見");
+  });
+  for (const body of ["First=0xA,Second=10","First=-1,Second,Third=0","First=9007199254740991,Second"])
+    expect(()=>translate("pub enum State { "+body+" }")).toThrow("無效的列舉");
+  const ts=translate("pub enum Status { Failure=-0x2, Retry, Success, Next=0b100, Last }");
+  const js=new Bun.Transpiler({loader:"ts"}).transformSync(ts);
+  const {Status:S}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+  expect([S.Failure,S.Retry,S.Success,S.Next,S.Last]).toEqual([-2,-1,0,4,5]);
+});
+
+test("LLVM Linkage keeps obsolete discriminants and deprecation notes",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_llvm/src/llvm/conversions.rs");
+  const out=mkdtempSync(join(tmpdir(),"rc2ts-llvm-linkage-"));
+  try {
+    const index=moduleIndex("compiler",out);
+    const target=index.target(file);
+    const directives:Directives={uses:[],modules:[]};
+    readDirective(rustTokens("use crate::llvm::Linkage::{ExternalLinkage,ExternalWeakLinkage,CommonLinkage};"),0,directives);
+    const imports=index.resolver(file,target,()=>undefined,true)(directives,[]);
+    expect(imports.join("\n")).toContain("Linkage.ExternalWeakLinkage");
+    await index.writePaths(new Map([[file,imports.join("\n")]]));
+    const provider=join(out,"rustc_codegen_llvm/src/llvm/ffi.Linkage.enum.ts");
+    expect(readFileSync(provider,"utf8").match(/@deprecated marked obsolete by LLVM/g)).toHaveLength(4);
+    const {Linkage}=await import(provider);
+    expect([Linkage.ExternalLinkage,Linkage.DLLExportLinkage,Linkage.ExternalWeakLinkage,Linkage.CommonLinkage])
+      .toEqual([0,11,12,14]);
+  } finally {
+    rmSync(out,{recursive:true,force:true});
+  }
+});
+
+test("LLVM conversions resolve grouped, crate-local and nested enum imports from upstream",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_llvm/src/llvm/conversions.rs");
+  const source=readFileSync(file,"utf8");
+  const tokens=rustTokens(source);
+  const d:Directives={uses:[],modules:[]};
+  let pos=0;
+  while (tokens[pos]==="use") pos=readDirective(tokens,pos,d);
+  expect(d.uses).toHaveLength(7);
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-conversions-"));
+    try {
+      const index=moduleIndex("compiler",out,hostCfg(arch));
+      const target=index.target(file);
+      const resolver=index.resolver(file,target,()=>undefined,true);
+      const counts:number[]=[];
+      for (const [,input,path] of source.matchAll(/impl FromGeneric<(\w+)> for ([\w:]+)/g)) {
+        const type=resolver.qualified!(path.split("::"),[],true,[])!;
+        counts.push(resolver.unitVariants!(input,[])!.length,resolver.unitVariants!(type.name,[])!.length);
+      }
+      expect(counts).toEqual([3,3,10,10,16,16,11,11,5,7,5,4]);
+      const imports=resolver(d,[]);
+      expect(imports).toHaveLength(6);
+      expect(imports).toContain('import { AtomicRmwBinOp, IntPredicate, RealPredicate } from "rustc_codegen_ssa/common";');
+      expect(imports).toContain('import * as llvm from "rustc_codegen_llvm/llvm/ffi";');
+      expect(imports).toContain('import * as llvm__debuginfo from "rustc_codegen_llvm/llvm/ffi/debuginfo";');
+      const ts=imports.join("\n")+"\nexport { AtomicRmwBinOp, IntPredicate, RealPredicate, AtomicOrdering, DebugInfo, SymbolVisibility, llvm, llvm__debuginfo };";
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      expect([api.IntPredicate.IntEQ,api.llvm.IntPredicate.IntEQ]).toEqual([0,32]);
+      expect([api.AtomicOrdering.Release,api.llvm.AtomicOrdering.Release]).toEqual([1,5]);
+      expect([api.DebugInfo.Full,api.llvm__debuginfo.DebugEmissionKind.FullDebug]).toEqual([4,1]);
+      expect(Object.keys(api.llvm).sort()).toEqual(["AtomicOrdering","AtomicRmwBinOp","IntPredicate","RealPredicate","Visibility"]);
+      expect(Object.keys(api.llvm__debuginfo)).toEqual(["DebugEmissionKind"]);
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+},120000);
+
+test("partial enum namespaces reject inaccessible and unimplemented module members",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod nested { pub enum Mode { Fast, Slow } pub(crate) enum Hidden { One, Two } pub fn compute() {} }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":"use renamed::nested as api;",
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out);
+    const target=index.target(file);
+    const render=(extra:string)=>translate("use renamed::nested as api; pub fn selected() -> api::Mode { api::Mode::Fast }"+extra,
+      target,index.resolver(file,target,()=>undefined,true));
+    expect(render("")).toContain('import * as api from "library/nested"');
+    expect(()=>render("pub fn hidden() -> api::Hidden { api::Hidden::One }")).toThrow("不可見");
+    expect(()=>render("pub fn more() -> api::Mode { api::compute() }")).toThrow("依賴未翻譯");
+    expect(()=>render("pub fn missing() -> api::Mode { api::Mode::Missing }")).toThrow("無法解析路徑");
+  });
+});
+
+test("SSA mir namespace combines variants from syntax, mir and rustc_ast_ir",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/mir/mod.rs");
+  const source=readFileSync(file,"utf8");
+  const d:Directives={modules:[],uses:[]};
+  readDirective(rustTokens(source.match(/use rustc_middle::mir;/)![0]),0,d);
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-mir-view-"));
+    try {
+      const index=moduleIndex("compiler",out,hostCfg(arch));
+      const target=index.target(file);
+      const resolver=index.resolver(file,target,()=>undefined,true);
+      const paths=[source.match(/mir::CallSource::Use/)![0],source.match(/mir::Mutability::Not/)![0],
+        "mir::UnOp::Neg","mir::LocalKind::Arg"];
+      const names=paths.map(path=>resolver.qualified!(path.split("::"),[],false,[])!.name);
+      expect(names).toEqual(paths.map(path=>path.replaceAll("::",".")));
+      const imports=resolver(d,[]);
+      expect(imports).toEqual(['import * as mir from "rustc_middle/mir";']);
+      const ts=imports.join("\n")+"\nexport const values=["+names.join(",")+"];";
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const exports=readFileSync(join(out,"rustc_middle/src/mir/mod.enums.ts"),"utf8");
+      expect(exports).toContain('export { Mutability } from "enum:rustc_ast_ir::Mutability";');
+      expect(exports).toContain('export { CallSource } from "enum:rustc_middle::mir::syntax::CallSource";');
+      expect((await import(target)).values).toEqual([3,0,1,1]);
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+},120000);
+
+test("renamed enum reexports share a namespace across incremental consumers",async()=>{
+  const use="use renamed::api as view;";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod left; mod right; pub mod api { pub use crate::left::State as Mode; pub use crate::right::State as Status; }",
+    "library/src/left.rs":"pub enum State { Ready=7, Waiting=8 }",
+    "library/src/right.rs":"pub enum State { Ready=11, Waiting=12 }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":"mod other; "+use,
+    "app/src/other.rs":use,
+  },async(src,out)=>{
+    async function update(name:string,paths:string[]) {
+      const file=join(src,"app/src/"+name+".rs");
+      const index=moduleIndex(src,out);
+      const target=index.target(file);
+      const resolver=index.resolver(file,target,()=>undefined,true);
+      const d:Directives={modules:[],uses:[]};
+      if (paths.length) readDirective(rustTokens(use),0,d);
+      const names=paths.map(path=>resolver.qualified!(path.split("::"),[],false,[])!.name);
+      const ts=resolver(d,[]).join("\n")+"\nexport const values=["+names.join(",")+"];";
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]),true);
+      return target;
+    }
+    const entry=await update("lib",["view::Mode::Ready","view::Status::Waiting"]);
+    await update("other",["view::Status::Ready"]);
+    const view=join(out,"library/src/lib.api.enums.ts");
+    expect(readFileSync(view,"utf8").match(/ as Status /g)).toHaveLength(1);
+    expect((await import(entry)).values).toEqual([7,12]);
+    await update("lib",[]);
+    const remaining=readFileSync(view,"utf8");
+    expect(remaining).not.toContain("Mode");
+    expect(remaining).toContain("State as Status");
+    await update("other",[]);
+    const config=await Bun.file(join(out,"tsconfig.json")).json();
+    expect(config.compilerOptions.paths["library/api"]).toBeUndefined();
+  });
+});
+
+test("rustc_public operator conversions bind qualified MIR reexports independently of grouped inputs",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_public/src/unstable/convert/internal.rs");
+  const rust=readFileSync(file,"utf8");
+  // Isolate both upstream matches from the trait and the unused bridge parameters.
+  const input="use crate::mir::{BinOp, UnOp};\n"+["BinOp","UnOp"].map(name=>{
+    const impl=rust.split("impl RustcInternal for "+name+" {")[1];
+    const body=impl.match(/match self \{[^}]+\}/)![0];
+    return "pub fn internal_"+name.toLowerCase()+"(op: "+name+") -> rustc_middle::mir::"+name+
+      " {\n    "+body.replace("match self","match op")+"\n}";
+  }).join("\n");
+  for (const arch of ["arm64","x64"]) {
+    const out=mkdtempSync(join(tmpdir(),"rc2ts-mir-ops-"));
+    try {
+      const index=moduleIndex("compiler",out,hostCfg(arch));
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(input);
+      expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import { BinOp, UnOp } from "rustc_public/mir";');
+      expect(ts.match(/import \* as rustc_middle__mir/g)).toHaveLength(1);
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      expect(Array.from({length:23},(_,i)=>api.internal_binop(i))).toEqual(
+        [0,1,3,4,6,7,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25]);
+      expect([0,1,2].map(api.internal_unop)).toEqual([0,1,2]);
+      expect(()=>render(input.replace("::mir::BinOp::Add,","::mir::BinOp::Nonexistent,"))).toThrow("無法解析路徑");
+      expect(()=>render(input.replace("::mir::UnOp::Neg","::mir::syntax::UnOp::Neg"))).toThrow("不可見");
+    } finally {
+      rmSync(out,{recursive:true,force:true});
+    }
+  }
+},120000);
+
+test("qualified enum reexports preserve root, absolute and renamed group paths",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod left; mod right; pub use left::Value as First; pub use right::Value as Second;",
+    "library/src/left.rs":"pub enum Value { Selected=13, Other }",
+    "library/src/right.rs":"pub enum Value { Selected=23, Other }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":"use renamed::{First as A, Second as B};",
+  },async(src,out)=>{
+    const index=moduleIndex(src,out);
+    const file=join(src,"app/src/lib.rs");
+    const target=index.target(file);
+    const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+    const source=readFileSync(file,"utf8")+`
+      pub fn first() -> renamed::First { A::Selected }
+      pub fn second() -> ::renamed::Second { B::Selected }
+      pub fn other() -> B { renamed::Second::Other }`;
+    const ts=render(source);
+    expect(ts).toContain('import { First as A, Second as B } from "library";');
+    expect(ts).toContain('import * as renamed from "library";');
+    await Bun.write(target,ts);
+    await index.writePaths(new Map([[file,ts]]));
+    const api=await import(target);
+    expect([api.first(),api.second(),api.other()]).toEqual([13,23,24]);
+    expect(()=>render(source.replace("other()","other(renamed: B)"))).toThrow("名稱衝突");
+    expect(()=>render(source.replace("renamed::First","renamed::left::Value"))).toThrow("不可見");
+  });
+});
+
+test("derive helper imports follow aliases and stay on the annotated struct",async()=>{
+  const imports="use helper::{HashFields as Fingerprint, Encode};";
+  const first=`#[derive(Fingerprint)]
+pub struct First {
+    #[stable_hash(ignore)]
+    pub id_to_name: u32,
+    #[metadata]
+    pub name_to_id: u32,
+}`;
+  const second="#[derive(Encode)] pub struct Second { #[wire(skip)] pub code: u32 }";
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","helper")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`macro_rules! declare {
+    ($id:ident, $helper:ident) => {
+        #[proc_macro_derive($id, attributes($helper, metadata,))]
+        pub fn hash_fields() {}
+    };
+}
+declare!(HashFields, stable_hash);
+#[proc_macro_derive(Encode, attributes(wire))]
+pub fn encode() {}
+#[proc_macro_derive(Unrelated)]
+pub fn unrelated() {}`,
+    "types/Cargo.toml":manifest+'\n[dependencies]\nhelper={path="../macros"}',
+    "types/src/lib.rs":imports+first+second+"use helper::Unrelated;",
+  },async(src,out)=>{
+    const file=join(src,"types/src/lib.rs");
+    const index=moduleIndex(src,out);
+    const target=index.target(file);
+    const resolve=index.resolver(file,target,()=>undefined,true);
+    expect(resolve.isDerive?.("Fingerprint",[],"stable_hash")).toBe(true);
+    expect(resolve.isDerive?.("Encode",[],"stable_hash")).toBe(false);
+    expect(resolve.isDerive?.("Unrelated",[])).toBe(true);
+    expect(resolve.isDerive?.("Unrelated",[],"wire")).toBe(false);
+    const render=(body:string)=>translate(imports+body,target,index.resolver(file,target,()=>undefined,true));
+    const ts=render(first+second);
+    expect(ts).toContain("HashFields as Fingerprint");
+    expect(ts).toContain("// #[stable_hash(ignore)]\n    id_to_name: u32,");
+    expect(ts).toContain("// #[wire(skip)]");
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    expect(()=>render(first+second.replace("wire","stable_hash"))).toThrow("未由目前 derive");
+    expect(()=>render(first.replace("stable_hash","unregistered")+second)).toThrow("未由目前 derive");
+    expect(()=>render(first.replace("#[derive(Fingerprint)]","")+second)).toThrow("未由目前 derive");
+    expect(()=>render(first.replace("ignore","project(name)")+second)).toThrow("預期 )");
+  });
+});
+
+test("private module globs only project visible unambiguous enum references",async()=>{
+  const imports="use renamed::left::*; use renamed::right::*; ";
+  await fixture({
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":imports+"pub fn flavor() -> Flavor { Flavor::Sweet }",
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod left; pub mod right;",
+    "library/src/left.rs":"pub enum State { Open } enum Hidden { Secret } pub enum Flavor { Sweet }",
+    "library/src/right.rs":"pub enum State { Closed } pub fn unused() {}",
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs"),index=moduleIndex(src,out);
+    const render=(body:string)=>translateItems(imports+body,"compat",
+      index.resolver(file,index.target(file),()=>undefined,true));
+    const rendered=render("pub fn flavor() -> Flavor { Flavor::Sweet }");
+    expect(rendered).toContain("import { Flavor }");
+    expect(rendered).not.toMatch(/State|Hidden|unused/);
+    expect(()=>render("pub fn hidden() -> Hidden { Hidden::Secret }")).toThrow(/不可見/);
+    expect(()=>render("pub fn state() -> State { State::Open }")).toThrow(/衝突/);
+  });
+});
+
+test("private glob types use canonical declarations and check generic arguments and fields",async()=>{
+  const prefix="use renamed::facade::*; ";
+  const source=prefix+"pub type Collection<T> = Table<Key, T>;";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items; pub mod facade;",
+    "library/src/items.rs":"pub struct Key(pub u32); pub struct Mapping<K,V> { pub key: K, value: V } pub fn unused() {}",
+    "library/src/facade.rs":"pub use crate::items::{Mapping as Table, Key, unused};",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":source,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs"),index=moduleIndex(src,out),dest=index.target(file);
+    const render=(rs:string)=>translateItems(rs,"compat",index.resolver(file,dest,()=>undefined,true));
+    const ts=render(source);
+    expect(ts).toContain("import type { Mapping as Table }");
+    expect(ts).toContain("import type { Key }");
+    expect(ts).not.toContain("unused");
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    await index.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(paths["type:library::facade::Key"]).toEqual(paths["type:library::facade::Table"]);
+    expect(paths["type:library::facade::Key"][0]).toContain("items.types.d.ts");
+    expect(()=>render(prefix+"pub type Invalid = Table<Key>;")).toThrow("無法確認型別參數");
+    expect(()=>render(prefix+"pub type Unknown = Missing;")).toThrow("無法解析型別");
+    expect(()=>render(prefix+"pub fn read(t: &Table<Key, Key>) -> Key { t.value }")).toThrow("無法確認公開欄位");
+  });
+});
+
+test("upstream debuginfo_locals signature resolves MIR glob types including macro-generated Local",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_mir_dataflow/src/debuginfo.rs");
+  const source=readFileSync(file,"utf8");
+  // Isolate imports and the signature. The visitor implementation still needs
+  // runtime DenseBitSet methods and must never use erased declarations.
+  const signature=source.slice(0,source.indexOf("{"))+"{ unreachable!() }";
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex("compiler",out),dest=index.target(file);
+    const render=(input:string)=>translateItems(input,"compat",index.resolver(file,dest,()=>undefined,true));
+    const ts=render(signature);
+    expect(ts).toContain('import type { Body } from "type:rustc_middle::mir::Body";');
+    expect(ts).toContain('import type { Local } from "type:rustc_middle::mir::Local";');
+    expect(ts).toContain('import type { DenseBitSet } from "type:rustc_index::bit_set::DenseBitSet";');
+    expect(ts).toContain("body: Body");
+    expect(ts).toContain("): DenseBitSet<Local>");
+    await index.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(paths["type:rustc_middle::mir::Body"]).toEqual(paths["type:rustc_middle::mir::Local"]);
+    expect(()=>render(signature.replace("unreachable!()","DenseBitSet::new_empty(0)"))).toThrow();
+  });
+});
+
+test("upstream Cranelift namespace and bare Type share one dependency declaration",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_cranelift/src/common.rs");
+  const source=readFileSync(file,"utf8");
+  const signatures=source.match(/pub\(crate\) fn (?:pointer_ty|scalar_to_clif_type)\b[^{]+/g)!;
+  expect(signatures).toHaveLength(2);
+  const input="use crate::prelude::*;\n"+signatures.map(s=>s+"{ unreachable!() }").join("\n");
+  await fixture({
+    "Cargo.toml":'[package]\nname="cranelift-codegen"\nversion="0.138.0"\nedition="2024"',
+    "src/lib.rs":"pub mod ir { pub mod types { pub struct Type(u16); } pub use crate::ir::types::Type; }",
+  },async(pkg,out)=>{
+    const index=moduleIndex("compiler",out,hostCfg(),undefined,undefined,[pkg]);
+    const target=index.target(file);
+    const ts=translateItems(input,"compat",index.resolver(file,target,()=>undefined,true));
+    expect(ts).toContain('import type * as types from "cranelift_codegen/ir/types";');
+    expect(ts).toContain('import type { Type } from "cranelift_codegen/ir/types";');
+    expect(ts).toContain("): types.Type {");
+    expect(ts).toContain("): Type {");
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports.map(i=>i.path)).toEqual(["@rc2ts/compat"]);
+    await index.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const module=readFileSync(join(out,paths["cranelift_codegen/ir/types"][0]),"utf8");
+    expect(module.match(/export type/g)).toHaveLength(1);
+    expect(module).toContain('from "type:cranelift-codegen-0.138.0::ir::types::Type"');
+  });
+});
+
+test("renamed package modules check private paths, generic arity and runtime use before erasure",async()=>{
+  const prefix="use engine::types as machine; ";
+  const input=prefix+"pub type Pair<T> = machine::Pair<T,T>;";
+  await fixture({
+    "client/Cargo.toml":manifest+'\n[dependencies]\nengine="1"',
+    "client/src/lib.rs":input,
+    "../engine/Cargo.toml":'[package]\nname="engine"\nversion="1.0.0"\nedition="2021"',
+    "../engine/src/lib.rs":"pub mod types { pub struct Pair<A,B>(A,B); struct Hidden; pub const WIDTH: u32 = 32; }",
+  },async(src,out)=>{
+    const file=join(src,"client/src/lib.rs");
+    const index=moduleIndex(src,out,hostCfg(),undefined,undefined,[join(src,"../engine")]);
+    const render=(rust:string)=>translateItems(rust,"compat",index.resolver(file,index.target(file),()=>undefined,true));
+    const ts=render(input);
+    expect(ts).toContain('import type * as machine from "engine/types";');
+    expect(ts).toContain("machine.Pair<T, T>");
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    expect(()=>render(input.replace("<T,T>","<T>"))).toThrow("套件型別參數");
+    expect(()=>render(prefix+"pub type Bad = machine::Hidden;")).toThrow("不可見");
+    expect(()=>render(prefix+"pub type Bad<machine> = machine::Pair<machine,machine>;")).toThrow("名稱衝突");
+    expect(()=>render(input+" pub fn broken() -> u32 { machine }")).toThrow("命名空間衝突");
+    const mixed=render(input+" pub fn width() -> u32 { machine::WIDTH }");
+    const dest=index.target(file);
+    await Bun.write(dest,mixed);
+    await index.writePaths(new Map([[file,mixed]]));
+    expect(mixed).toContain("machine.Pair<T, T>");
+    expect(mixed).toContain("machine.WIDTH");
+    expect((await import(dest)).width()).toBe(32);
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const spec=new Bun.Transpiler({loader:"ts"}).scan(mixed).imports[0].path;
+    expect(readFileSync(join(out,paths[spec][0]),"utf8")).toContain('export type * from "engine/types";');
+  });
+});
+
+test("external lifetime-only structs retain the 13 upstream derive signatures",async()=>{
+  await fixture({
+    "../syn/Cargo.toml":'[package]\nname="synstructure"\nversion="0.14.0"\nedition="2021"',
+    "../syn/src/lib.rs":"pub struct Structure<'a> { data: &'a str }",
+    "../tokens/Cargo.toml":'[package]\nname="proc-macro2"\nversion="1.0.107"\nedition="2021"',
+    "../tokens/src/lib.rs":"pub struct TokenStream {}",
+    "fixture.rs":"",
+  },async(src,out)=>{
+    const index=moduleIndex("compiler",out,hostCfg(),undefined,undefined,[join(src,"../syn"),join(src,"../tokens")]);
+    const outputs=new Map<string,string>();
+    let count=0;
+    for (const name of ["lift","visitable","type_foldable","type_visitable","serialize"]) {
+      const file=join(process.cwd(),"compiler/rustc_macros/src",name+".rs");
+      const signatures=readFileSync(file,"utf8").match(/pub\(super\) fn \w+\([^{}]*?synstructure::Structure<'_>[^{}]*?\) -> proc_macro2::TokenStream\s*/g)!;
+      count+=signatures.length;
+      const render=(input:string)=>translateItems(input,"compat",index.resolver(file,index.target(file),()=>undefined,true));
+      const input=signatures.map(s=>s+"{ unreachable!() }").join("\n");
+      const ts=render(input);
+      expect(ts.match(/s: synstructure\.Structure/g)).toHaveLength(signatures.length);
+      expect(ts.match(/\): proc_macro2\.TokenStream/g)).toHaveLength(signatures.length);
+      expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports.map(i=>i.path)).toEqual(["@rc2ts/compat"]);
+      outputs.set(file,ts);
+      if (name==="lift") {
+        for (const replacement of ["","<T>","<'_, '_>"]) {
+          expect(()=>render(input.replace("<'_>",replacement))).toThrow("生命週期參數");
+        }
+        const alias="use synstructure::Structure as Input; pub type Value = Input";
+        expect(render(alias+"<'_>;")).toContain('import type { Structure as Input } from "synstructure";');
+        expect(()=>render(alias+";")).toThrow("生命週期參數");
+      }
+    }
+    expect(count).toBe(13);
+    await index.writePaths(outputs);
+  });
+});
+
+test("upstream GCC visibility functions keep the package enum distinct from both rustc inputs",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_gcc/src/base.rs");
+  const source=readFileSync(file,"utf8");
+  const input=source.match(/^use (?:rustc_middle::mono::Visibility|rustc_target::spec::SymbolVisibility);$/gm)!.join("\n")+"\n"+
+    source.slice(source.indexOf("pub fn visibility_to_gcc"),source.indexOf("/// The kind of a global"));
+  await fixture({
+    "Cargo.toml":'[package]\nname="gccjit"\nversion="8.0.0"\nedition="2021"\n[features]\nmaster=[]\ndlopen=[]',
+    "src/lib.rs":'mod lvalue; #[cfg(feature="master")] pub use lvalue::Visibility;',
+    "src/lvalue.rs":"pub enum Visibility { Default, Hidden, Internal, Protected }",
+  },async(pkg,out)=>{
+    const index=moduleIndex("compiler",out,hostCfg(),undefined,undefined,[pkg]);
+    const target=index.target(file);
+    const ts=translateItems(input,"compat",index.resolver(file,target,()=>undefined,true));
+    expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts.match(/import \* as gccjit/g)).toHaveLength(1);
+    expect(ts).toContain("case Visibility.Protected: return gccjit.Visibility.Protected;");
+    await index.writePaths(new Map([[file,ts]]));
+    await Bun.write(target,ts);
+    const {visibility_to_gcc:v,symbol_visibility_to_gcc:s}=await import(target);
+    const {Visibility:V}=await import(join(out,"rustc_middle/src/mono.Visibility.enum.ts"));
+    const {SymbolVisibility:S}=await import(join(out,"rustc_target/src/spec/mod.SymbolVisibility.enum.ts"));
+    expect([v(V.Default),v(V.Hidden),v(V.Protected),s(S.Hidden),s(S.Protected),s(S.Interposable)])
+      .toEqual([0,1,3,1,3,0]);
+  });
+},120000);
+
+test("external enum namespaces merge erased types and retain only live incremental consumers",async()=>{
+  const a="pub fn bound(s: derive::Structure<'_>) -> derive::AddBounds { derive::AddBounds::Generics }";
+  const b="pub fn style() -> derive::Style { derive::Style::Move }";
+  await fixture({
+    "app/Cargo.toml":manifest+'\n[dependencies]\nderive={package="synstructure",version="0.14"}',
+    "app/src/lib.rs":"pub mod a; pub mod b;",
+    "app/src/a.rs":a,
+    "app/src/b.rs":b,
+    "../syn/Cargo.toml":'[package]\nname="synstructure"\nversion="0.14.0"\nedition="2021"',
+    "../syn/src/lib.rs":`pub struct Structure<'a> { value: &'a str }
+      mod inner;
+      pub use inner::BindStyle as Style;
+      pub enum AddBounds { Both, Fields, Generics, None, #[doc(hidden)] __Nonexhaustive }
+      pub enum Payload { Data(u32) }`,
+    "../syn/src/inner.rs":"pub enum BindStyle { Move = 7, Ref }",
+  },async(src,out)=>{
+    const make=()=>moduleIndex(src,out,hostCfg(),undefined,undefined,[join(src,"../syn")]);
+    const file=(name:string)=>join(src,"app/src/"+name+".rs");
+    const render=(index:ReturnType<typeof make>,name:string,rs:string)=>
+      translateItems(rs,"compat",index.resolver(file(name),index.target(file(name)),()=>undefined,true));
+    const write=async(name:string,rs:string)=>{
+      const index=make(),ts=render(index,name,rs),dest=index.target(file(name));
+      await index.writePaths(new Map([[file(name),ts]]),true);
+      await Bun.write(dest,ts);
+      return dest;
+    };
+    const key="enum:synstructure-0.14.0";
+    const paths=async()=>(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const first=await write("a",a);
+    const second=await write("b",b);
+    const ts=readFileSync(first,"utf8");
+    expect(ts).toContain('import * as derive from "'+key+'";');
+    expect(ts).not.toContain("import type * as derive");
+    const helper=join(out,(await paths())[key][0]);
+    expect(readFileSync(helper,"utf8")).toContain('export type * from "synstructure";');
+    expect((await import(first)).bound({})).toBe(2);
+    expect((await import(second)).style()).toBe(7);
+    const index=make();
+    expect(()=>render(index,"b",b.replaceAll("derive::Style","derive::inner::BindStyle"))).toThrow("不可見");
+    expect(()=>render(index,"b",b.replace("::Move","::Missing"))).toThrow("無法解析路徑");
+    expect(()=>render(index,"b",b.replaceAll("::Style","::Payload"))).toThrow("外部模組成員尚未實作");
+    await write("a","pub enum Other { A, B }");
+    expect(readFileSync(helper,"utf8")).not.toMatch(/AddBounds|export type/);
+    expect(readFileSync(helper,"utf8")).toContain("BindStyle as Style");
+    expect((await paths()).synstructure).toBeUndefined();
+    await write("b","pub enum Other { C, D }");
+    expect((await paths())[key]).toBeUndefined();
+  });
+});
+
+test("sysroot type paths share core declarations across std and alloc reexports",async()=>{
+  const input=`use std::result;
+pub type Result<T> = result::Result<T, std::fmt::Error>;
+pub type Direct = core::fmt::Error;
+pub type Input = proc_macro::TokenStream;`;
+  const pkg=(name:string)=>'[package]\nname="'+name+'"\nedition="2024"';
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":input,
+    "../sys/std/Cargo.toml":pkg("std")+'\n[dependencies]\ncore={path="../core"}\nalloc={path="../alloc"}',
+    "../sys/alloc/Cargo.toml":pkg("alloc")+'\n[dependencies]\ncore={path="../core"}',
+    "../sys/core/Cargo.toml":pkg("core"),
+    "../sys/proc_macro/Cargo.toml":pkg("proc_macro"),
+    "../sys/std/src/lib.rs":"pub use core::result; pub use alloc::fmt;",
+    "../sys/alloc/src/lib.rs":"pub mod fmt { pub use core::fmt::Error; }",
+    "../sys/core/src/lib.rs":`pub mod fmt { pub struct Error; struct Hidden; }
+pub mod result { pub enum Result<T,E> { Ok(T), Err(E) } }`,
+    "../sys/proc_macro/src/lib.rs":"pub struct TokenStream(String);",
+  },async(src,out)=>{
+    const index=moduleIndex(src,out,hostCfg(),undefined,join(src,"../sys"));
+    const file=join(src,"src/lib.rs");
+    const render=(rs:string)=>translateItems(rs,"compat",index.resolver(file,index.target(file),()=>undefined,true));
+    const ts=render(input);
+    expect(ts).toContain("result.Result<T, std__fmt.Error>");
+    expect(ts).toContain("export type Input = proc_macro.TokenStream;");
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    await index.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    for (const key of ["sysroot-alloc/fmt","sysroot-core/fmt"]) {
+      expect(readFileSync(join(out,paths[key][0]),"utf8")).toContain('from "type:sysroot-core::fmt::Error";');
+    }
+    expect(()=>render(input.replace("core::fmt::Error","core::fmt::Hidden"))).toThrow("不可見");
+    expect(()=>render(input.replace("<T, std::fmt::Error>","<T>"))).toThrow("套件型別參數");
+    expect(()=>render(input+" pub fn make() -> Direct { std::fmt::Error }")).toThrow();
+  });
+});
+
+test("library sources reach both tree and incremental translation",async()=>{
+  const input=`pub struct MacroInvocation {
+    pub attribute: proc_macro::TokenStream,
+    pub input: proc_macro::TokenStream,
+    pub expansion: proc_macro::TokenStream,
+}`;
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":input,
+    "../sys/proc_macro/Cargo.toml":'[package]\nname="proc_macro"\nedition="2024"',
+    "../sys/proc_macro/src/lib.rs":"pub struct TokenStream(String);",
+  },async(src,out)=>{
+    const options=sourceOptions(["--library="+join(src,"../sys")]);
+    expect(()=>sourceOptions(["--library="])).toThrow("--library");
+    expect(()=>sourceOptions(["--library=one","--library=two"])).toThrow("--library");
+    const inputFile=join(src,"src/lib.rs"),target=join(out,"src/lib.ts");
+    // This small input resolves fully but the added namespace import
+    // takes it below the similarity gate. Neither entry point may write it.
+    await expect(translateFile(inputFile,undefined,{source:src,dest:out},undefined,options))
+      .rejects.toThrow("低於 60%");
+    expect(await Bun.file(target).exists()).toBe(false);
+    await expect(translateTree(src,out,undefined,options)).rejects.toThrow("低於 60%");
+    expect(await Bun.file(target).exists()).toBe(false);
+    expect(await Bun.file(join(out,"@deps/sysroot-proc_macro/TokenStream.types.d.ts")).exists()).toBe(false);
+    expect(readFileSync(join(src,"../sys/proc_macro/src/lib.rs"),"utf8")).toBe("pub struct TokenStream(String);");
+  });
+});
+
+test("upstream AtomicU64 cfg and nested reexports preserve shared counter identity",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_data_structures/src/sync.rs");
+  const consumer=join(process.cwd(),"compiler/rustc_middle/src/mir/interpret/mod.rs");
+  const source=readFileSync(file,"utf8");
+  const selection=source.match(/^pub use self::atomic::AtomicU64;$/m)![0]+"\n"+
+    source.slice(source.indexOf("mod atomic {"),source.indexOf("mod mode {"));
+  const counter=`use rustc_data_structures::sync::AtomicU64;
+use std::sync::atomic::Ordering;
+pub fn counter() -> AtomicU64 { AtomicU64::new(1) }
+pub fn increment(counter: &AtomicU64) -> u64 { counter.fetch_add(1, std::sync::atomic::Ordering::Relaxed) }
+pub fn read(counter: &AtomicU64) -> u64 { counter.load(Ordering::SeqCst) }`;
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex("compiler",out);
+    const render=(file:string,input:string)=>translateItems(input,"compat",index.resolver(file,index.target(file),()=>undefined,true));
+    const sync=render(file,selection);
+    expect(sync).toContain("export import AtomicU64 = atomic.AtomicU64;");
+    expect(sync).not.toContain("portable_atomic");
+    const ts=render(consumer,counter);
+    expect(ts).toContain("counter.fetch_add(1,");
+    const outputs=new Map([[file,sync],[consumer,ts]]);
+    for (const [name,content] of outputs) await Bun.write(index.target(name),content);
+    await index.writePaths(outputs);
+    const {AtomicU64}=await import(index.target(file));
+    const {counter:create,read,increment}=await import(index.target(consumer));
+    const shared=create();
+    expect(shared).toBeInstanceOf(AtomicU64);
+    expect(increment(shared)).toBe(1n);
+    expect(read(shared)).toBe(2n);
+    const worker=join(out,"worker.ts");
+    await Bun.write(worker,`
+      import {AtomicU64} from "./rustc_data_structures/src/sync";
+      import {increment} from "./rustc_middle/src/mir/interpret/mod";
+      self.onmessage=({data})=>{
+        const counter=AtomicU64.fromShared(data);
+        for(let i=0;i<10000;i++) increment(counter);
+        postMessage("done");
+      };`);
+    // QEMU x64 Bun occasionally failed to resolve the temporary Worker
+    // entry in the full suite. Supply both workers the same in-memory code.
+    const entry=await Bun.build({entrypoints:[worker],target:"bun"});
+    expect(entry.success).toBe(true);
+    const url=URL.createObjectURL(entry.outputs[0]);
+    const workers=[new Worker(url),new Worker(url)];
+    try {
+      await Promise.all(workers.map(w=>new Promise<void>((resolve,reject)=>{
+        w.onmessage=()=>resolve();
+        w.onerror=e=>reject(new Error(e.message));
+        w.postMessage(shared.sharedBuffer());
+      })));
+      expect(read(shared)).toBe(20002n);
+    } finally {
+      for (const w of workers) w.terminate();
+      URL.revokeObjectURL(url);
+    }
+    expect(()=>render(consumer,counter.replace("fetch_add","unknown"))).toThrow("尚未實作 AtomicU64");
+    expect(()=>render(consumer,counter.replace("::Relaxed","::Wrong"))).toThrow();
+  });
+},120000);
+
+test("atomic compatibility bindings require a standard path and the selected target capability",async()=>{
+  const input="use std::sync::atomic::AtomicU64 as Counter; pub fn fresh() -> Counter { Counter::from(1) }";
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":input,
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"\n[dependencies]\ncore={path="../core"}',
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/std/src/lib.rs":"pub mod sync { pub use core::sync::atomic; }",
+    "../sys/core/src/lib.rs":'pub mod sync { pub mod atomic { #[cfg(target_has_atomic="64")] pub struct AtomicU64(u64); } }',
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    const render=(cfg:Set<string>)=>{
+      const index=moduleIndex(src,out,cfg,undefined,join(src,"../sys"));
+      return translateItems(input,"compat",index.resolver(file,index.target(file),()=>undefined,true));
+    };
+    for (const arch of ["x64","arm64"]) expect(render(hostCfg(arch))).toContain("AtomicU64 as Counter");
+    const cfg=hostCfg();
+    cfg.delete("target_has_atomic=64");
+    expect(()=>render(cfg)).toThrow();
+    const local="mod std { pub mod sync { pub mod atomic { pub enum AtomicU64 { Other } } } } "+input;
+    await Bun.write(file,local);
+    expect(render(hostCfg())).not.toContain("@rc2ts/compat");
+  });
+});
+
+test("atomic ordering variants support direct, renamed and block glob imports",async()=>{
+  const direct=readFileSync("compiler/rustc_const_eval/src/const_eval/eval_queries.rs","utf8").split("\n")[0];
+  const input=direct+`
+use std::sync::atomic::Ordering::Release as Publish;
+use std::sync::atomic::Ordering;
+pub fn relaxed() -> Ordering { Relaxed }
+pub fn publish() -> Ordering { Publish }
+pub fn acquire() -> Ordering { use std::sync::atomic::Ordering::*; Acquire }`;
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":input,
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"',
+    "../sys/std/src/lib.rs":"pub mod sync { pub mod atomic { pub enum Ordering { Relaxed, Release, Acquire, AcqRel, SeqCst } } }",
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    for (const library of [undefined,join(src,"../sys")]) {
+      const index=moduleIndex(src,join(out,library?"library":"external"),hostCfg(),undefined,library);
+      const dest=index.target(file);
+      const ts=translateItems(input,"compat",index.resolver(file,dest,()=>undefined,true));
+      await index.writePaths(new Map([[file,ts]]));
+      await Bun.write(dest,ts);
+      const api=await import(dest);
+      expect([api.relaxed(),api.publish(),api.acquire()]).toEqual([0,1,2]);
+    }
+  });
+});
+
+test("imported u64 constants reach atomic methods without number rounding",async()=>{
+  const input=`use limits::MAX;
+use std::sync::atomic::{AtomicU64, Ordering};
+pub fn maximum(counter: &AtomicU64) -> u64 { counter.fetch_max(MAX, Ordering::SeqCst) }
+pub fn fresh() -> AtomicU64 { AtomicU64::new(0x8000_0000_0000_0001u64) }`;
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nlimits="1"',
+    "src/lib.rs":input,
+    "../limits/Cargo.toml":'[package]\nname="limits"\nversion="1.0.0"\nedition="2024"',
+    "../limits/src/lib.rs":"pub const MAX: u64 = 18_446_744_073_709_551_615u64;",
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs"),index=moduleIndex(src,out,hostCfg(),undefined,undefined,[join(src,"../limits")]);
+    const target=index.target(file);
+    const render=(code:string)=>translateItems(code,"compat",index.resolver(file,target,()=>undefined,true));
+    const ts=render(input);
+    expect(ts).toContain("0x8000_0000_0000_0001n");
+    await index.writePaths(new Map([[file,ts]]));
+    await Bun.write(target,ts);
+    const api=await import(target);
+    const counter=api.fresh();
+    expect(api.maximum(counter)).toBe(0x8000_0000_0000_0001n);
+    expect(api.maximum(counter)).toBe(0xffff_ffff_ffff_ffffn);
+    expect(()=>render(input.replace("0x8000_0000_0000_0001u64","18446744073709551616u64"))).toThrow("整數常值");
+  });
+});
+
+test("translation picks test-only owners without exposing dev dependencies in the library",async()=>{
+  const input=`use helper::Outcome;
+#[cfg(test)]
+pub fn test_outcome_is_successful(outcome: Outcome) -> bool {
+    if outcome == Outcome::Successful { true } else { false }
+}`;
+  await fixture({
+    "demo/Cargo.toml":manifest+'\n[dev-dependencies]\nhelper={path="../helper"}\n[features]\njit=[]',
+    "demo/src/lib.rs":'#[cfg(test)] mod checks; #[cfg(feature="jit")] mod optimize; pub enum CompilationMode { StandardCompilation, ExperimentalCompilation }',
+    "demo/src/checks.rs":input,
+    "demo/src/optimize.rs":'#[cfg(feature="jit")] pub enum OptimizationLevel { Disabled, Performance, MinimumSize }',
+    "demo/tests/validation.rs":input,
+    "helper/Cargo.toml":'[package]\nname="helper"\nedition="2024"',
+    "helper/src/lib.rs":"pub enum Outcome { Successful, Aborted, MissingInput }",
+  },async(src,out)=>{
+    const options=sourceOptions(["--tests","--feature=demo:jit"]);
+    const index=moduleIndex(src,out,hostCfg(),undefined,undefined,undefined,undefined,undefined,undefined,options.targets);
+    const lib=join(src,"demo/src/lib.rs"),unit=join(src,"demo/src/checks.rs"),testRoot=join(src,"demo/tests/validation.rs");
+    expect(index.resolvePath(lib,["helper","Outcome"])).toBeUndefined();
+    expect(index.resolvePath(unit,["crate"])?.file).toBe(lib);
+    expect(index.resolvePath(testRoot,["crate"])?.file).toBe(testRoot);
+    expect(index.resolvePath(testRoot,["demo","CompilationMode"])?.file).toBe(lib);
+    expect(index.resolvePath(lib,["optimize","OptimizationLevel"])?.file).toBe(join(src,"demo/src/optimize.rs"));
+    expect(index.resolver(lib,index.target(lib),()=>undefined,true).cfg?.has("test")).toBe(false);
+    for (const file of [unit,testRoot]) {
+      expect(index.resolver(file,index.target(file),()=>undefined,true).cfg?.has("test")).toBe(true);
+      expect(index.resolvePath(file,["helper","Outcome"])?.file).toBe(join(src,"helper/src/lib.rs"));
+    }
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      expect(await translateTree(src,dest,arch,options)).toEqual({written:5,errors:[]});
+      for (const file of [unit,testRoot]) {
+        const target=join(dest,relative(src,file).replace(/\.rs$/,".ts"));
+        const before=readFileSync(target,"utf8");
+        await translateFile(file,undefined,{source:src,dest},arch,options);
+        expect(readFileSync(target,"utf8")).toBe(before);
+        const api=await import(target);
+        expect([0,1,2].map(api.test_outcome_is_successful)).toEqual([true,false,false]);
+      }
+    }
+  });
+});
+
+test("shared integration modules keep their selected crate and super paths",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"pub enum State { Ready, Pending }",
+    "tests/a.rs":"pub struct First; mod shared;",
+    "tests/b/main.rs":'pub struct Second; #[path="../shared/mod.rs"] mod shared;',
+    "tests/shared/mod.rs":"use super::*;",
+  },async(src,out)=>{
+    const index=(...options:string[])=>moduleIndex(src,out,hostCfg(),undefined,undefined,undefined,undefined,undefined,undefined,sourceOptions(options).targets);
+    const shared=join(src,"tests/shared/mod.rs");
+    expect(()=>index("--tests").resolvePath(shared,["super"])).toThrow("多個測試入口");
+    for (const [entry,name] of [["tests/a.rs","First"],["tests/b/main.rs","Second"]]) {
+      const chosen=index("--test-entry="+entry);
+      expect(chosen.resolvePath(shared,["super",name])?.file).toBe(join(src,entry));
+      expect(chosen.resolvePath(shared,["crate"])?.file).toBe(join(src,entry));
+    }
+    expect(()=>index("--test-entry=missing.rs")).toThrow("找不到已啟用的測試入口");
+    expect(()=>sourceOptions(["--test-entry=a.rs","--test-entry=b.rs"])).toThrow("單一");
+    const unit=index("--test-entry=src/lib.rs");
+    const lib=join(src,"src/lib.rs");
+    expect(unit.resolver(lib,unit.target(lib),()=>undefined).cfg?.has("test")).toBe(true);
+  });
+});
+
+test("upstream unit, integration and JIT module paths resolve in translation profiles",()=>{
+  const root=join(process.cwd(),"compiler"),out=mkdtempSync(join(tmpdir(),"rc2ts-profiles-"));
+  try {
+    const tests=[
+      "rustc_span/src/source_map/tests.rs","rustc_serialize/src/opaque/tests.rs",
+      "rustc_resolve/src/rustdoc/tests.rs","rustc_parse/src/parser/tests.rs",
+      "rustc_parse/src/parser/tokenstream/tests.rs","rustc_ast_pretty/src/pprust/tests.rs",
+      "rustc_data_structures/src/graph/vec_graph/tests.rs","rustc_errors/src/json/tests.rs",
+      "rustc_lexer/src/tests.rs","rustc_middle/src/dep_graph/serialized/tests.rs",
+      "rustc_mir_transform/src/coverage/tests.rs","rustc_transmute/src/layout/dfa/tests.rs",
+    ];
+    const suite="rustc_pattern_analysis/tests/";
+    const cases=["complexity","exhaustiveness","intersection"].map(name=>suite+name+".rs");
+    const options=sourceOptions(["--test-entry="+cases[2],"--feature=rustc_codegen_cranelift:jit"]);
+    const index=moduleIndex(root,out,hostCfg(),undefined,undefined,undefined,undefined,undefined,undefined,options.targets);
+    for (const path of [...tests,...cases]) {
+      const file=join(root,path);
+      const entry=cases.includes(path) ? file : join(root,path.split("/")[0],"src/lib.rs");
+      expect(index.resolvePath(file,["self"])?.file).toBe(file);
+      expect(index.resolvePath(file,["crate"])?.file).toBe(entry);
+      expect(index.resolver(file,index.target(file),()=>undefined,true).cfg?.has("test")).toBe(true);
+    }
+    expect(index.resolvePath(join(root,suite,"common/mod.rs"),["super","check"])?.file).toBe(join(root,cases[2]));
+    const jit=join(root,"rustc_codegen_cranelift/src/driver/jit.rs");
+    expect(index.resolvePath(jit,["super"])?.file).toBe(join(root,"rustc_codegen_cranelift/src/driver/mod.rs"));
+    expect(index.resolver(jit,index.target(jit),()=>undefined,true).cfg?.has("feature=jit")).toBe(true);
+  } finally {
+    rmSync(out,{recursive:true,force:true});
+  }
+},120000);
+
+test("disabled test features and architecture restrictions cannot fall back to library bindings",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+'\n[features]\nextra=[]\n[[test]]\nname="optional"\nrequired-features=["extra"]',
+    "src/lib.rs":"pub enum State { Pending, Done }",
+    "tests/optional.rs":"pub enum FeatureCase { Pending, Done }",
+    "tools/check.rs":"//@ only-x86_64\nmod detail;",
+    "tools/detail.rs":"use super::*;",
+  },async(src,out)=>{
+    const options=sourceOptions(["--tests","--root=tools/check.rs"]);
+    const index=(arch:string)=>moduleIndex(src,out,hostCfg(arch),undefined,undefined,undefined,undefined,undefined,undefined,options.targets);
+    const arm=index("arm64"),x64=index("x64");
+    const testFile=join(src,"tests/optional.rs"),tool=join(src,"tools/check.rs");
+    await expect(translateFile(testFile,undefined,{source:src,dest:out},"arm64",options)).rejects.toThrow("缺少 feature extra");
+    expect(()=>arm.resolvePath(tool,["crate"])).toThrow("僅支援 x86_64");
+    expect(x64.resolvePath(join(src,"tools/detail.rs"),["super"])?.file).toBe(tool);
+  });
+});

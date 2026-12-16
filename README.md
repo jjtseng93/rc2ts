@@ -4,6 +4,7 @@ rc2ts 是用 TypeScript 寫的 Rust → TypeScript 原始碼翻譯器。
 
 ## 專案目標
 
+- **跨 CPU 架構支援**。ARM64 和 x64 都要能使用翻譯器。預設依 Bun 執行環境選擇 Rust 的目標架構，並讓兩種架構的匯入與條件編譯各自接受測試。
 - **必須用純 Bun 實作從 `.rs` 到 `.ts` 的完整翻譯流程**，從解析 Rust 原始碼到產生 TypeScript 都不得依賴 Cargo、rustc 或其他外部工具。
 - **完整保留 UTF-8 與 emoji 支援，優先級極高**。翻譯器和翻譯後的 rustc 都必須保留中文、emoji（含膚色修飾符與零寬連接符組成的序列）等 Unicode 內容。遵循 Rust 語意，以 UTF-8 位元組計算位置與長度，按 Unicode 純量值迭代 `char`。位元組搜尋須支援所有 `u8` 值，字串切片須檢查 UTF-8 字元邊界。不得為了 AOT 效能或相似度而將支援範圍縮限為 ASCII。
 - 最終能將 Rust 編譯器 `rustc` 本身翻譯成 TypeScript。
@@ -37,6 +38,294 @@ compiler/rustc/src/main.rs       →  output/rustc/src/main.ts
 ```
 
 這些路徑示範命名規則。目前第一版還無法翻譯這兩個檔案。批次模式會建立對應目錄，逐檔列出未支援的語法，繼續處理其他檔案，最後只要有失敗就回傳狀態碼 1。來源消失或無法再翻譯時，會清除帶有 rc2ts 產生標記的舊輸出。請將手寫的相容程式碼放在 `src/`，讓 `compiler/` 和 `output/` 都可整包替換。
+
+## Rust 模組與匯入
+
+批次翻譯使用 Bun 讀取來源樹內的 `Cargo.toml`，取得 crate 入口、edition 和本機路徑依賴，不執行 Cargo。從入口沿 `mod` 宣告建立模組關係，可處理 `foo.rs`、`foo/mod.rs` 和明列的 `#[path = "..."]`。僅有同名檔案不足以讓 `use` 找到模組。
+
+[匯入解析器](src/use.ts) 保留群組、別名和可見性。[模組索引](src/modules.ts) 解析名稱後才根據目的地產生 TS 匯入。跨 crate 匯入使用完整的 Rust 路徑。翻譯器自動產生 [output/tsconfig.json](output/tsconfig.json)，讓 Bun 透過 `compilerOptions.paths` 將 `::` 路徑解析到實際的 TS 檔案。
+
+```rust
+use rustc_ast::util::case::Case;
+```
+
+```ts
+import { Case } from "rustc_ast::util::case::Case";
+```
+
+這個名稱對應 `./rustc_ast/src/util/case.ts`。最後的 `Case` 是匯出項目，檔名由原本的 `mod` 宣告決定。遇到 `mod.rs`、行內模組、`#[path]` 或 `pub use` 時，翻譯器會沿著模組關係找出提供該項目的檔案。不同套件對依賴的別名會統一使用目標 crate 的名稱。
+
+同一個提供模組的多個具名項目可以共用路徑。例如 `use api::{ParserToken as Token, TokenKind, Span};` 可以輸出為以下一行。
+
+```ts
+import { ParserToken as Token, TokenKind, type Span } from "api";
+```
+
+這裡的 Token 有可執行的建構函式，Span 只有資料欄位。即使經過 `pub use` 改名也會保留這項差異。若只有轉送且不需要本地綁定，翻譯器可產生 `export { ... } from "..."`。不同提供模組會分開匯入，透過公開模組別名取得的項目仍沿用各自的完整路徑。
+
+群組裡的 `self` 可在函式參數、回傳型別和運算式中使用。以下節錄自 rustc_parse 的 diagnostics.rs。
+
+```rust
+use rustc_ast::token::{self, Lit, LitKind, Token, TokenKind};
+```
+
+```ts
+import { Lit, LitKind, Token, TokenKind } from "rustc_ast::token";
+import * as token from "rustc_ast::token";
+```
+
+例如 `Option<token::Symbol>` 轉成 `Option<token.Symbol>`，`token::Token::new(...)` 轉成 `token.Token.new(...)`。支援的結構建構函式會產生 `static new`，並保留原有欄位及回傳普通物件的行為。完整依賴路徑沒有明寫 use 時，翻譯器會補上必要的模組匯入。以 crate 或 super 起頭的路徑會先檢查可見性，再選擇提供項目的模組。這套規則目前支援可翻譯的模組、struct、enum 和型別路徑，尚未涵蓋泛型參數的關聯型別。
+
+整個 crate 也能透過 `pub use rustc_type_ir as ir;` 改名後公開。若下一層再寫 `pub use canonical::ir as types;`，消費端可直接使用 `import { Direction } from "bridge::types::Direction";`。路徑表把別名和子項目對應到實際的 TS 檔案。若有這種匯出，生成的設定會在 `rc2ts.moduleAliases` 記下宣告別名的檔案與目的地，供單檔更新移除舊路徑。改名後仍需重新翻譯使用舊名稱的消費端。
+
+若 crate 入口只公開轉送另一個 crate 的全部項目，並且翻譯器能核對兩側的公開名稱，就可以將 `pub use rustc_driver_impl::*;` 翻成 `export * from "rustc_driver_impl::";`。結尾的 `::` 是指向整個模組的精確路徑，星號留在 export 子句。詳細驗證和範例依賴的範圍見 [TRANSPILE.md](TRANSPILE.md)。
+
+批次翻譯會依成功輸出的檔案重建對照表。單檔翻譯到標準鏡像位置時，會更新該檔案的對照並保留其他檔案的設定。指定其他輸出位置、同一個 crate 內的匯入或目的地已有手寫 tsconfig 時使用相對路徑。手寫設定不會被覆蓋。
+
+同一模組的私有 enum 萬用匯入可在使用處直接補上 enum 名稱。例如 `use LiteralKind::*;` 使 `RawStr` 指向 `LiteralKind.RawStr`。同名變體在實際使用時才檢查衝突，明列的匯入優先。公開重新匯出或混有其他來源的萬用匯入仍走一般名稱解析。
+
+頂層私有的 `use rustc_middle::mir::*;` 可以依簽名找出 `Body<'_>` 和 `Local` 等型別。當來源模組尚未翻譯，且能確認這些名稱只用於型別時，翻譯器會產生 `import type`，讓 tsconfig 指向原始定義所在的宣告檔。透過別名轉出的型別仍共用同一份宣告。呼叫建構函式或方法仍需對應的執行期實作。
+
+函式內的 `use Shade::*;` 可以從同一區塊或外層的 `use crate::palette::*;` 找到列舉，即使同一區塊的宣告順序相反也能解析。解析器會檢查可見性和名稱衝突。路徑接著 `::*` 時會優先尋找同名模組，例如 `syn::parse::*` 指向 parse 模組。群組內的 `self` 只匯入型別命名空間中的名稱，例如 `std::panic::{self, AssertUnwindSafe}` 會引入 panic 模組。
+
+當區塊只從已知的無資料列舉匯入變體時，可把 `use BinOp::*;` 和 `use IntCC::*;` 分別翻譯成 `const B = BinOp;` 和 `const I = IntCC;`，使用時寫成 `case B.Eq: return I.Equal;`。翻譯器會避開既有名稱。單一變體的巢狀 match 可以使用最後一個萬用分支，也可以列舉所有變體。
+
+`std::str::Chars`、`unicode_ident`、`unicode_properties::UnicodeEmoji` 等已支援的外部名稱，在 Rust 解析完成後接到 [Bun 相容層](src/compat.ts)。目前只對應已實作的功能，沒有完整移植這些外部套件。Unicode 分類依 Bun 內建資料，可能與上游版本有差異。
+
+鏡像輸出使用自動產生的 `tsconfig.json` 將 `@rc2ts/compat` 對應到 `src/compat.ts`，避免工作目錄長度影響相似度。最後一個使用者移除匯入時會清掉這筆設定。既有自訂設定、單檔另存及未使用路徑映射的翻譯仍使用相對路徑。
+
+當 enum 的每個變體都帶有具名欄位，跨檔使用時會分別帶入數字標籤和欄位型別。以 `pub use literal::LiteralKind;` 為例，TS 同時轉送 `LiteralKind` 和 `type LiteralKindValue`。Rust 來源只能使用原本的名稱。改名時會一起調整所需的型別名。同模組數字 enum 的別名緊接在 enum 初始化後宣告，保留原始的引用名稱。
+
+執行 `bun test tests/lexer.test.ts` 可驗證原始 rustc_lexer 的五條 use、兩組 enum 變體及 Hello World 的分詞結果。這是從原始檔擷取多段合併的測試，完整 lexer 仍有缺口。
+
+### 選擇測試入口和 feature
+
+單檔和整樹翻譯都可以傳入下列選項。這個例子啟用測試、選定一個共用測試模組的父入口，並開啟 Cranelift 的 JIT 模組。
+
+```sh
+bun run rc2ts --arch=x64 --tests \
+  --test-entry=rustc_pattern_analysis/tests/intersection.rs \
+  --feature=rustc_codegen_cranelift:jit
+```
+
+`--tests` 讓測試專用模組使用 `cfg(test)` 和所在套件的開發依賴。一般模組仍使用原本的設定。整合測試各自擁有 crate 根。若同一來源由多個測試入口載入，翻譯器會列出候選入口，避免在同一份 TS 中混用不同的 `super`。用相對於 `compiler/` 的 `--test-entry` 指定優先入口，這個選項會自動啟用 `--tests`。指定套件的 lib.rs 可優先使用該套件的單元測試設定。
+
+可重複使用 `--feature=crate:name`。獨立範例也能使用稽核工具的 `--root`、`--edition`、`--extern`，或用 `--without-cfg=crate:flag` 測試條件分支。這些選項決定模組歸屬和名稱解析。整樹翻譯仍逐一嘗試所有 Rust 檔案，未支援的語法會列入錯誤。
+
+### 稽核匯入
+
+可解析行內模組、區塊內的 `use`、`extern crate`、部分 `cfg`、`cfg_attr`、`cfg_select!`、字串路徑的 `include!` 和部分 `macro_rules!` 產生的名稱。能定位宣告的項目仍須有對應的 TS 實作才能執行。程序巨集、外部套件、trait 方法查找和 Rust 命名空間仍有缺口。
+
+```sh
+bun test tests/modules.test.ts
+bun src/import-audit.ts
+bun src/import-audit.ts --json > imports.json
+```
+
+[稽核工具](src/import-audit.ts) 先掃描整個 `compiler/`，再從 crate 和建置腳本入口依目前主機條件解析匯入，不寫入 `output/`。JSON 的 `records` 列出每條路徑的來源和狀態，`outside` 列出本次條件未讀入的檔案，`included` 另列 `include!` 讀入的來源。狀態 `expanded` 表示已用 Bun 展開匯入所需的 Rust token 並重新解析宣告。`inferred` 表示只有程序巨集或建置腳本的模板證據。兩種狀態都不能單獨授權產生 TS 匯入。仍有未解析路徑、推斷項目、外部依賴或錯誤時回傳狀態碼 1。可選用 `--macro-source=synstructure:proc-macro=/path/to/synstructure/src/macros.rs` 指定外部巨集宣告和 feature。同一套件的巨集分散於多個檔案時，可重複傳入 `--macro-source`。工具只讀取指定的外部原始碼，不執行第三方巨集程式。實測數字與限制見 [TRANSPILE.md](TRANSPILE.md)。
+
+若要檢查指向 Rust 標準庫的入口，可用 `--library=../rust/library` 指定唯讀來源。稽核會把從該目錄找到的宣告列為 `dependency`。指定外部巨集來源時，可用 `crate::模組路徑` 指定 `pub macro` 所在的位置。`#[macro_export]` 宣告仍從 crate 根目錄查找。以下範例也提供了 `thread_local!` 的實作和它呼叫的輔助巨集。
+
+```sh
+bun src/import-audit.ts --json --library=../rust/library \
+  --macro-source=std::thread::local_impl=../rust/library/std/src/thread/local.rs \
+  --macro-source=synstructure:proc-macro="$SYNSTRUCTURE_SRC/macros.rs" \
+  --macro-source=bitflags="$BITFLAGS_SRC/lib.rs" \
+  --macro-source=bitflags="$BITFLAGS_SRC/public.rs" > imports.json
+```
+
+`SYNSTRUCTURE_SRC` 和 `BITFLAGS_SRC` 分別指向兩個套件的 `src/`。這些參數只供稽核使用。預設翻譯不需要這些外部目錄，也不執行 Cargo。
+
+### 自動查找標準庫和第三方依賴
+
+提供完整的 Rust `library/` 後，稽核可以沿著 `std`、`alloc` 和 `core` 的重新匯出找到宣告，也會依 edition 的 prelude 查找巨集。若本機已有套件原始碼，可搭配上游鎖定檔使用。將 `REGISTRY_SRC` 設為直接包含 `tracing-0.1.44/` 等套件目錄的路徑。
+
+```sh
+bun src/import-audit.ts --json \
+  --library=../rust/library \
+  --lockfile=../rust/Cargo.lock \
+  --registry="$REGISTRY_SRC" > imports.json
+```
+
+稽核以 Bun 讀取 TOML，核對套件名稱和版本，再沿著 manifest 的依賴與別名查找。不下載套件、不執行建置腳本，也不需要逐一列出巨集檔案。若只想指定部分套件，可改用可重複的 `--crate-source=/path/to/package`，該目錄應包含 Cargo.toml。手動指定套件時不核對鎖定檔。
+
+版本篩選使用 Bun.semver，單一普通版本按 Rust 的預設相容範圍處理。若套用鎖定檔的依賴關係後仍有多份符合條件的版本，工具會保留為外部待核對項目。這部分尚未完整模擬 Cargo 的依賴選版、feature 和工作區規則。稽核找到宣告仍不代表有對應的 TS 執行期實作。
+
+### 外部套件的無資料列舉
+
+提供外部來源後，若 `use` 指向套件中直接宣告的公開無資料列舉，翻譯器可以從 Rust 定義產生可執行的 TS 數字 enum。這項功能需要由 rc2ts 管理輸出目錄與 tsconfig。以 Cranelift 為例，使用下列選項即可讓後端按自己的鎖定檔選取套件。
+
+```sh
+bun run rc2ts --registry="$cache" --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock
+```
+
+例如 `use cranelift_codegen::ir::condcodes::IntCC;` 對應到下列匯入。
+
+```ts
+import { IntCC } from "dep:cranelift-codegen-0.138.0::ir::condcodes::IntCC";
+```
+
+tsconfig 將路徑對應到 `output/@deps/cranelift-codegen-0.138.0/ir/condcodes/IntCC.ts`。成功翻譯的檔案用到列舉時才會寫入輔助模組。列舉支援依目標篩選變體、隱含序號及安全整數範圍內的整數常數。含資料的變體、複雜判別值運算、關聯函式和 trait 方法仍需另外實作。這些輔助模組不計入 compiler 整檔翻譯數。
+
+直接寫在函式中的 `gccjit::Visibility::Protected` 可以保留為 `gccjit.Visibility.Protected`。翻譯器會產生 `import * as gccjit from "enum:gccjit-8.0.0";`，由 tsconfig 指向只轉出已使用列舉的模組。同一個套件命名空間若也提供型別，例如 `synstructure::Structure<'_>`，產生的模組會一併轉出所需型別。
+
+### 從鎖定檔建立獨立的原始碼快取
+
+GCC 和 Cranelift 後端有自己的鎖定檔。`--lockfile` 與 `--registry` 均可重複指定。以下範例會先做一次離線稽核，再用獨立的 [快取工具](src/cache-sources.ts) 從 crates.io 下載報告中的外部套件。`--include` 補上這版 compiler 間接使用或改名的套件。上游更新後，清單可能需要調整。
+
+```sh
+cache=$(mktemp -d)
+bun src/import-audit.ts --json > "$cache/base.json"
+bun src/cache-sources.ts "$cache" "$cache/base.json" \
+  ../rust/Cargo.lock compiler/rustc_codegen_gcc/Cargo.lock \
+  compiler/rustc_codegen_cranelift/Cargo.lock \
+  --include=cranelift-control,cranelift-srcgen,cranelift-codegen-shared,cranelift-entity,cranelift-codegen-meta \
+  --include=unic-langid-macros-impl,unic-langid-macros,unic-langid-impl,colorchoice,tracing-attributes \
+  --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive
+bun src/import-audit.ts --json --library=../rust/library --registry="$cache" \
+  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/imports.json"
+```
+
+兩次稽核都會在仍有推斷項目時回傳 1，JSON 仍會寫出。只有快取工具連網，使用 Bun 下載套件封存檔、比對鎖定檔 SHA-256、核對名稱與版本，並只寫入 Rust 原始碼和 Cargo.toml。已存在的版本目錄會跳過，建議使用獨立的空目錄。這些檔案可供稽核和翻譯器解析名稱，保留各自的上游授權。
+
+若已有建置產物，可在稽核時加入 `--out-dir=cranelift-codegen-0.138.0=/path/to/out`。解析器會讀取 `include!(concat!(env!("OUT_DIR"), "/檔名.rs"))` 指向的檔案。沒有提供目錄時，能從建置腳本與產生器追蹤到的宣告只列為推斷。
+
+### 翻譯時提供巨集來源
+
+翻譯器和稽核共用 [來源選項](src/source-options.ts)。單檔或整樹均可使用 `--macro-source`、`--crate-source`、`--registry` 和 `--lockfile`。沿用上方快取時，執行下列任一指令即可提供 synstructure 的巨集規則。
+
+```sh
+bun run rc2ts --registry="$cache" --lockfile=../rust/Cargo.lock
+bun run rc2ts --macro-source=synstructure:proc-macro="$cache/synstructure-0.14.0/src/macros.rs"
+```
+
+目前整樹預設能翻譯 5 個檔案，包含只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。提供 synstructure 後，還能翻譯 [collapse_macro_debug_info.rs](compiler/rustc_structures/src/collapse_macro_debug_info.rs) 和 [dependency_format.rs](compiler/rustc_middle/src/middle/dependency_format.rs)，合計 7 個。第一條指令若也找到鎖定的 object 0.39.1，會再產生 [avr.ts](output/rustc_target/src/spec/base/avr.ts)，合計 8 個。其餘檔案仍有未支援的語法或依賴，整樹命令會回傳 1。沒有外部來源時重建會移除需要這些來源的舊產物。
+
+### 外部套件的泛型型別
+
+單檔和整樹翻譯都能加上 `--library=../rust/library`，直接從指定的 Rust 標準庫來源解析型別。例如 `std::fmt::Error` 經由 alloc 轉出，會和 `core::fmt::Error` 共用同一份宣告。這個選項只讀取來源，產生的宣告放在 `output/@deps/`。目前未提供標準庫的完整執行期實作。
+
+提供鎖定檔和套件來源後，翻譯器可沿著公開轉送找到結構和型別別名，依實際定義產生 `@deps/` 下的宣告及 tsconfig 映射。以 [rustc_type_ir 的資料結構模組](compiler/rustc_type_ir/src/data_structures/mod.rs) 中的四行為例，載入三份鎖定檔時，會得到以下片段。
+
+```ts
+import type { FxBuildHasher } from "rustc_hash";
+export type { FxHashMap as HashMap, FxHashSet as HashSet } from "rustc_hash";
+import type * as indexmap from "indexmap-2.14.2";
+
+export type IndexMap<K, V> = indexmap.IndexMap<K, V, FxBuildHasher>;
+export type IndexSet<V> = indexmap.IndexSet<V, FxBuildHasher>;
+```
+
+當多個版本同時被 compiler 中的 crate 引用時，路徑包含套件版本。只綁定一個版本且無本地同名 crate 時可以沿用 crate 名稱。型別宣告保留來源、泛型參數順序與數量。使用具有預設型別參數的外部結構時，目前需要顯式給齊參數。這些宣告不提供建構子、方法或集合的執行期實作。
+
+透過私有 `use`、模組別名或 `prelude::*` 引入的套件模組也能用在型別路徑中。例如 Cranelift 的 `types::Type` 和 `Type` 對應 `types.Type` 和 `Type`，兩者共用原始定義。對有具名欄位、僅宣告一個生命週期的外部結構，翻譯器會檢查該參數的形式，再將 `synstructure::Structure<'_>` 轉成 `synstructure.Structure`。目前沒有檢查生命週期之間的關係。
+
+### 外部模組的整數常數
+
+[avr.rs](compiler/rustc_target/src/spec/base/avr.rs) 使用 `use object::elf;` 查詢 CPU 對應的 ELF 旗標。翻譯器透過 `import * as elf` 載入用到的 18 個常數，保留 `elf.EF_AVR_ARCH_AVR1` 這類成員存取。以下指令會印出 `1 106 0`。
+
+```sh
+bun -e 'import {ef_avr_arch} from "./output/rustc_target/src/spec/base/avr"; console.log(ef_avr_arch("avr1"), ef_avr_arch("avrxmega6"), ef_avr_arch("unknown"))'
+```
+
+目前支援直接宣告的公開 `u8`、`u16`、`u32`、`usize` 和 `u64` 常數，可使用十進位、十六進位、八進位、二進位、底線分隔和與宣告一致的整數後綴。`u64` 使用 `bigint` 保留全部 64 位元，其他數值須在型別及 JS 安全整數範圍內。可使用模組別名、明列名稱和群組匯入。常數輔助檔放在 `output/@deps`，由套件版本、模組路徑及內容雜湊區分，讓單檔重建保留其他檔案仍使用的常數集合。
+
+### 原子計數器
+
+在 ARM64、x64 目標上，`std::sync::atomic::AtomicU64` 和 `core::sync::atomic::AtomicU64` 可透過別名或巢狀重新匯出連到 [Bun 相容層](src/atomics.ts)。支援 `new`、`from`、`load`、`store`、`fetch_add`、`fetch_min`、`fetch_max`。讀取與更新回傳的舊值使用 `bigint`。JS Atomics 採循序一致性，Rust 較弱的記憶體順序也會使用這個較強的保證。跨 Worker 時傳遞 `sharedBuffer()` 並以 `AtomicU64.fromShared(buffer)` 連回同一塊記憶體。尚未提供無原生 64 位元原子操作目標的 `portable_atomic` 實作。
+
+完整路徑 `object::elf::GNU_PROPERTY_X86_FEATURE_1_AND` 可以直接指向外部子模組。翻譯器會產生 `object__elf.GNU_PROPERTY_X86_FEATURE_1_AND`，並為這組常數建立 `object/elf@…` 路徑。尾碼是含版本、模組路徑和常數內容的 64 位元摘要，以 Base64URL 表示，供不同匯入集合並存。
+
+在只需要型別的模組中，若私有 `use` 指向已確認的公開型別，而提供端尚未翻譯完成，翻譯器可產生 `import type`、對應的 `.d.ts` 和 tsconfig 路徑。例如 `type:rustc_hir::def_id::CrateNum` 經由公開轉送指向 rustc_span 的定義。這些宣告保留型別身分和泛型參數順序，尚未展開底層型別別名或實作泛型限制、方法和建構子。
+
+同一組 `use` 中直接定義於同一模組的型別可共用一行匯入。例如 `use rustc_span::def_id::{DefId, DefIdMap};` 會產生 `import type { DefId, DefIdMap } from "type:rustc_span::def_id";`。分開寫的單項匯入保留各自的路徑。兩者由 tsconfig 指向同一份 `.types.d.ts`，由定義模組決定可宣告的公開型別。Rust 可見性仍由翻譯器在產生匯入前檢查。
+
+當整份 Rust 檔案只用一組 `pub use` 轉送同一來源的具名欄位結構，原模組還無法翻譯時，翻譯器會建立只匯出所選型別的宣告檔。以 [method_autoderef.ts](output/rustc_trait_selection/src/traits/query/method_autoderef.ts) 為例，tsconfig 將 `type:rustc_middle::traits::query::{CandidateStep,MethodAutoderefBadTy,MethodAutoderefStepsResult}` 對應到這份宣告檔。TS 的 `export type *` 只轉送這三個型別，與直接匯入共用型別身分，Bun 執行時會消去整條型別依賴。
+
+下游一次匯入這類公開模組的多個型別時，翻譯器會產生一行 `import type`，並在 tsconfig 將斜線路徑和原本的 Rust 路徑指向同一個 TS 檔。以 [probe.rs](compiler/rustc_hir_typeck/src/method/probe.rs) 的型別群組為例，匯入結果如下。
+
+```ts
+import type { CandidateStep, MethodAutoderefBadTy, MethodAutoderefStepsResult } from "rustc_trait_selection/traits/query/method_autoderef";
+```
+
+使用既有的轉送檔時，翻譯器會比對來源模組、原始名稱和轉送名稱。若其中一項與目前 Rust 定義不符，翻譯器會停止這次匯入，避免引用舊名稱。
+
+目前支援的欄位包括部分公開純量、靜態字串及同一模組內共用單一生命週期的結構借用。例如 `&'tcx [CandidateStep<'tcx>]` 對應 `readonly CandidateStep[]`，可選借用對應 `T | null`。未支援的欄位會省略，尚未檢查 Rust 的借用規則。
+
+確認為 `proc_macro_derive` 且只在 derive 屬性使用的私有匯入，會生成 `import type` 和對應的 `.derive.d.ts`，由自動生成的 tsconfig 對應。宣告只記錄編譯期巨集的完整名稱。derive 屬性保留於註解，目前沒有實作 Hash、StableHash 或序列化方法。
+
+解析器會從 `#[proc_macro_derive(..., attributes(...))]` 讀取輔助屬性名稱。具名結構的欄位可保留目前結構所使用之 derive 登記的屬性，例如 `#[stable_hash(ignore)]`。支援單一識別字參數及無參數形式，會保留欄位及屬性註解。這不會產生雜湊方法或預設建構子。
+
+若私有子模組已完成翻譯，但公開轉送它的上層模組仍無法翻譯，解析器會逐層檢查 `pub use` 和 `pub use …::*`，核對同名的 Rust 定義和實際 TS 匯出。例如 [spec/mod.rs](compiler/rustc_target/src/spec/mod.rs) 透過 `pub use base::avr::ef_avr_arch;` 公開一個函式。自動產生的 tsconfig 將 `rustc_target::spec::ef_avr_arch` 對應到 [avr.ts](output/rustc_target/src/spec/base/avr.ts)，私有的 `base` 仍不對外開放。這項處理不會推測改名後的匯出或補上整個套件的執行期實作。
+
+若公開 enum 由宣告式巨集展開，所在模組尚未完整翻譯，翻譯器可依匯入需求產生獨立的 `.enum.ts` 與 tsconfig 路徑。目前支援隱含序號的無資料變體，以及最後一個變體帶有可追溯至 `Cow<'static, str>` 的單一欄位。例子是 `Os::Hermit` 轉成 `Os.Hermit`，`Os::Other("外部🧑‍💻")` 轉成 `Os.Other("外部🧑‍💻")`。相似度以展開後的 Rust enum 宣告單獨檢查。方法、trait 和單欄位變體解構仍待支援。
+
+透過公開轉送匯入無資料列舉時，若使用變體且提供端還未完整翻譯，可按需產生數字列舉。例如 `use rustc_structures::CrateType;` 在使用 `CrateType::Rlib` 時會對應至 `enum:rustc_structures::CrateType`。自動產生的 tsconfig 指向定義端的 `.enum.ts`。多個變體以 `|` 共用 match 分支時會產生連續的 switch case。這條路徑支援隱含序號與安全整數範圍內的明確判別值，也支援同 crate 透過 pub(crate) 轉送的列舉。數值不連續時保留缺口，重複或超出安全整數範圍則停止。尚未提供列舉方法或 trait 實作。
+
+同一 Rust 群組內來自相同模組的列舉可共用一條 TS 匯入。私有的模組匯入也能按需使用這個機制。例如 `use crate::llvm;` 使用到的列舉來自 ffi 時，翻譯器可建立 `import * as llvm from "rustc_codegen_llvm/llvm/ffi";`，而 `llvm::debuginfo` 另用 `llvm__debuginfo`。仍須通過 Rust 可見性檢查，無法用部分列舉代替未翻譯的函式。
+
+當同一模組轉送不同來源的無資料列舉，或透過 `pub use ... as ...` 改名時，產生的 `.enums.ts` 會保留使用端看見的名稱。例如 `use rustc_middle::mir;` 可同時使用 `mir::CallSource` 和 `mir::Mutability`。兩者共用 `rustc_middle/mir` 路徑。增量更新依仍存在的使用端重建轉送清單。
+
+列舉經過轉送時，完整路徑與群組匯入也能使用相同的機制。以 rustc_public 的運算子轉換為例，`use crate::mir::{BinOp, UnOp};` 可共用 `rustc_public/mir`，同一檔案中的 `rustc_middle::mir::BinOp::Sub` 則透過 `rustc_middle/mir` 存取。兩邊各自保留 Rust 宣告的判別值。
+
+在函式簽名或 match 分支直接寫完整列舉路徑時，若原模組尚未翻譯，翻譯器可按需產生 `.enums.ts`。例如 `rustc_target::spec::OnBrokenPipe::Kill` 會使用 `rustc_target__spec.OnBrokenPipe.Kill`。自動產生的 tsconfig 以 `rustc_target/spec` 指向這個列舉集合，只包含經過可見性和宣告檢查的項目。若 Rust 函式與私有匯入的模組同名，例如 `sigpipe` 和 `sigpipe::DEFAULT`，TS 會保留函式名稱並使用 `$sigpipe.DEFAULT`。
+
+### ARM64 與 x64
+
+`bun run rc2ts` 預設依處理器選擇架構。也能使用 `bun run rc2ts --arch=x64` 或 `bun run rc2ts --arch=arm64` 指定目標。兩者共用 `output/`，切換目標時請整樹重建。單檔翻譯及 `src/import-audit.ts` 也接受此選項。Rust 名稱 `x86_64` 和 `aarch64` 與各自的 Bun 名稱等效。架構選項控制來源選擇，作業系統與環境仍取自主機。
+
+目前依目標架構提供 x64 的 `fxsr`、`sse`、`sse2` 或 ARM64 的 `neon` 基本條件。Linux 會辨識 GNU 和 musl，並依 `cfg(...)` 或完整目標名稱（例如 `x86_64-unknown-linux-musl`）選取一般、測試和建置依賴。這些預設值不偵測主機額外的 SIMD 指令集。
+
+在兩種處理器上都可以執行以下測試。每次會分別指定兩個架構，再用主機預設值翻譯及執行同一個範例，核對自動產生的 `tsconfig.json` 和實際匯入的 enum。
+
+```sh
+bun test tests/modules.test.ts -t 'CPU-specific|optional imports|architecture|target triples'
+```
+
+[依賴啟用規則](src/features.ts) 支援 `dep:name`、隱含的可選依賴 feature、`name/feature` 和 `name?/feature`。最後一種只在依賴已啟用時轉送，宣告順序不影響結果。外部快取只啟用實際需要的套件，並遵守 `default-features = false`。本地各 crate 和指定的標準庫仍各自作為稽核入口，啟用自身預設 feature。同一套件的建置、測試和一般依賴請求會合併，尚未完整模擬 Cargo 的 resolver 隔離規則。翻譯器僅用 Bun 讀取清單，不執行 Cargo。
+
+沿用上一節的快取，可以同時檢查兩個架構及獨立的備援分支。
+
+```sh
+bun src/cache-sources.ts "$cache" "$cache/imports.json" \
+  ../rust/Cargo.lock compiler/rustc_codegen_gcc/Cargo.lock \
+  compiler/rustc_codegen_cranelift/Cargo.lock \
+  --include=cranelift-jit,wasmtime-internal-jit-debug,expect-test,lang_tester,rand_xorshift
+bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
+  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/architectures.json"
+```
+
+[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次只在 rustc_data_structures 移除 unix 條件，檢查備援實作。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在這份腳本，通用解析器不依檔名猜測匯入。
+
+### 核對已發布的生成宣告
+
+若無本機 OUT_DIR，可用 [published.ts](src/published.ts) 下載特定版本的 rustdoc JSON 及其指向的生成原始碼。沿用上面的快取，將這一步和離線稽核分開執行。
+
+```sh
+bun src/published.ts cranelift-codegen 0.138.0 opcodes.rs inst_builder.rs \
+  > "$cache/cranelift-docs.json"
+bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
+  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
+  --published="$cache/cranelift-docs.json" \
+  --shared-output=cranelift-codegen-0.138.0/opcodes.rs \
+  --shared-output=cranelift-codegen-0.138.0/inst_builder.rs > "$cache/verified.json"
+```
+
+只有本地產生器可追蹤到的名稱，且版本、檔名、完整 Rust 路徑、公開宣告種類、行號與啟用條件均符合，才採用這份證據。稽核會重算來源 SHA-256 檢查快取內容，這個雜湊由下載工具計算，沒有來自鎖定檔的獨立簽章。請只使用可信來源建立的快取。
+
+`published` 表示與發布文件的 CPU、作業系統和環境相符。`shared-published` 則表示明確指定共用來源。此版本的兩份檔案由 Cranelift 的共享指令定義產生，詳見 [TRANSPILE.md](TRANSPILE.md)。預設禁止跨目標採用，更新版本時請重新核對。提供 `--out-dir` 時優先使用本地生成檔。這些證據均不會授權直接產生 TS 匯入。
+
+### 程序巨集與名稱解析
+
+`--macro-env=NAME=value` 只把明列的值提供給巨集解析器。上面的指令使用上游版本號當作稽核範例。若有實際建置使用的 CFG_RELEASE，請改用該值。未提供時，依賴環境變數的符號表仍列為推斷。工具不會自行讀取同名的主機環境變數。
+
+解析器支援部分 syn 輸入語法、quote 插值和查詢回呼。透過 `moduleIndex(...).resolvePath(...)` 查詢展開產生的名稱時，`expansion.origin` 記錄來源，`expansion.tokens` 保留這次展開用於匯入解析的 Rust token。以查詢為例，工具會先將簽名和修飾詞交給上游的 macro_rules 規則，再解析規則產生的模組和 use。報告的路徑總數因此可能增加。這些 token 用於定位名稱，尚未完整處理原始碼位置、文件註解、巨集衛生和型別檢查。
 
 ## 單檔翻譯器的基本測試
 

@@ -1,9 +1,13 @@
+export { AtomicU64, Ordering } from "./atomics";
+
 // Rust char is one Unicode scalar, which can span two UTF-16 code units.
 export type char = string;
 export type bool = boolean;
 export type str = string;
 export type u32 = number;
+export type u64 = bigint;
 export type u8 = number;
+export type u16 = number;
 export type usize = number;
 export type Option<T> = T | null;
 
@@ -35,7 +39,8 @@ export type Tagged<Ids, Fields extends Record<keyof Ids, object>> = {
 // This marker exists only in the type system. Every tag is a number at runtime.
 declare const payload: unique symbol;
 export type Tag<N extends number, Fields> = N & { readonly [payload]: Fields };
-type Value<T> = T extends Tag<infer N, infer Fields> ? { tag: N } & Fields : T;
+type Value<T> = T extends Tag<infer N, infer Fields> ? { tag: N } & Fields :
+  T extends (...args: never[]) => infer V ? V : T;
 export type Variant<T> = Value<T[keyof T]>;
 
 export class Chars {
@@ -115,3 +120,19 @@ export const unicode_ident = {
     return continuation.test(c);
   },
 };
+
+const emoji = /^\p{Emoji}$/u;
+export const UnicodeEmoji = {
+  is_emoji_char(c:char):bool {
+    return emoji.test(c);
+  },
+};
+export const unicode_properties = {UnicodeEmoji};
+
+export function debug_assert(condition: bool): void {
+  if (!condition) throw new Error("Rust debug assertion failed");
+}
+
+export function unreachable(): never {
+  throw new Error("internal error: entered unreachable code");
+}

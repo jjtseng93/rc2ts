@@ -1,0 +1,184 @@
+import { groupEnd, itemEnd } from "./rust";
+import { visibility } from "./use";
+
+// The import pass only needs macro_rules arms that emit module declarations
+// or use trees. Match token trees, never text inside literals or comments.
+type Captures = Map<string, string[] | Captures[]>;
+export type Rule = {pattern: string[]; expansion: string[]};
+const opener = (s: string) => ["(","[","{"].includes(s);
+const repeats = (s: string) => ["*","+","?"].includes(s);
+
+export function importRules(tokens: string[]): Rule[] {
+  const arms: Rule[] = [];
+  for (let i = 0; i < tokens.length;) {
+    if (!opener(tokens[i])) return [];
+    const arrow = groupEnd(tokens,i);
+    if (tokens[arrow] !== "=>" || !opener(tokens[arrow+1])) return [];
+    const end = groupEnd(tokens,arrow+1);
+    arms.push({pattern:tokens.slice(i+1,arrow-1), expansion:tokens.slice(arrow+2,end-1)});
+    i = end + Number([";",","].includes(tokens[end]));
+  }
+  return arms.some(({pattern,expansion}) =>
+    pattern.some((t,i)=>t==="item" && pattern[i-1]===":") ||
+    expansion.some((t,i)=>t==="!" && opener(expansion[i+1]) ||
+      ["mod","use","proc_macro_derive","struct","enum","trait","type","static","fn","const"].includes(t))
+  ) ? arms : [];
+}
+
+function repetition(tokens:string[], i:number) {
+  const end = groupEnd(tokens,i+1);
+  const sep = repeats(tokens[end]) ? "" : tokens[end];
+  const op = end + Number(!!sep);
+  if (!repeats(tokens[op])) throw new SyntaxError("無效的巨集重複規則");
+  return {body:tokens.slice(i+2,end-1), sep, op:tokens[op], next:op+1};
+}
+
+function match(pattern:string[], args:string[], pos:number, env:Captures, separator = ""): number {
+  for (let i=0;i<pattern.length;) {
+    if (pattern[i] === "$" && pattern[i+1] === "(") {
+      const rep = repetition(pattern,i);
+      const rows: Captures[] = [];
+      while (pos < args.length) {
+        const row: Captures = new Map();
+        let cursor = pos;
+        if (rows.length && rep.sep && args[cursor++] !== rep.sep) break;
+        const end = match(rep.body,args,cursor,row,rep.sep);
+        if (end <= cursor) break;
+        rows.push(row);
+        pos = end;
+        if (rep.op === "?") break;
+      }
+      if (rep.op === "+" && !rows.length) return -1;
+      for (let k=0;k<rep.body.length;k++) {
+        if (rep.body[k] === "$" && rep.body[k+2] === ":") env.set(rep.body[k+1],rows);
+      }
+      i = rep.next;
+    } else if (pattern[i] === "$" && pattern[i+2] === ":") {
+      const start = pos, kind = pattern[i+3];
+      if (kind === "vis") pos = visibility(args,pos).end;
+      else if (kind === "lifetime" && args[pos] === "'" && /^\w+$/.test(args[pos+1] ?? "")) pos+=2;
+      else if (kind === "ty" && ([",","=>","=","[","{"].includes(pattern[i+4]) ||
+               (i+4 === pattern.length && (!separator || separator === ",")))) {
+        const stop = pattern[i+4] ?? ",";
+        let depth = 0;
+        while (pos < args.length && (depth || args[pos] !== stop || (stop==="[" && pos===start))) {
+          if (args[pos] === "<") depth++;
+          if (args[pos] === ">" && --depth < 0) return -1;
+          pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
+        }
+        if (depth || pos === start) return -1;
+      }
+      else if (kind === "path") {
+        if (args[pos] === "::") pos++;
+        while (true) {
+          if (!/^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(args[pos] ?? "")) return -1;
+          pos++;
+          if (args[pos] !== "::") break;
+          pos++;
+        }
+      }
+      else if (kind==="item") {
+        while (args[pos]==="#" && args[pos+1]==="[") pos=groupEnd(args,pos+1);
+        if (pos>=args.length) return -1;
+        const after=itemEnd(args,pos);
+        if (after<=pos || ![";","}"].includes(args[after-1])) return -1;
+        pos=after;
+      }
+      else if (kind === "meta" && (i+4===pattern.length || pattern[i+4]===",")) {
+        const stop=pattern[i+4] ?? separator;
+        while (pos<args.length && args[pos]!==stop) pos=opener(args[pos]) ? groupEnd(args,pos) : pos+1;
+        if (pos===start) return -1;
+      }
+      else if (kind === "block" && args[pos]==="{") pos=groupEnd(args,pos);
+      else if (kind === "expr" && (i+4 === pattern.length || [",",";"].includes(pattern[i+4]) ||
+               ["$(,","$(;"].includes(pattern.slice(i+4,i+7).join("")))) {
+        const stop = pattern[i+4] === "$" ? pattern[i+6] : pattern[i+4] ?? separator;
+        while (pos < args.length && args[pos] !== stop) {
+          pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
+        }
+        if (start === pos) return -1;
+      }
+      else if ((kind === "ident" || kind === "ty") && /^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(args[pos] ?? "")) pos++;
+      else if (kind === "literal" && /^(?:["'0-9]|true$|false$)/.test(args[pos] ?? "")) pos++;
+      else if (kind === "tt" && pos < args.length) pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
+      else return -1;
+      env.set(pattern[i+1],args.slice(start,pos));
+      i += 4;
+    } else if (opener(pattern[i])) {
+      if (args[pos] !== pattern[i]) return -1;
+      const end = groupEnd(pattern,i);
+      const after = groupEnd(args,pos);
+      const inner = args.slice(pos+1,after-1);
+      if (match(pattern.slice(i+1,end-1),inner,0,env) !== inner.length) return -1;
+      i=end;
+      pos=after;
+    } else if (pattern[i++] !== args[pos++]) return -1;
+  }
+  return pos;
+}
+
+function expand(body:string[], env:Captures, out:string[], origin:string, index = 0) {
+  for (let i=0;i<body.length;) {
+    if (body[i] !== "$") { out.push(body[i++]); continue; }
+    if (body[i+1] !== "(") {
+      if (body[i+1] === "crate") { out.push(origin); i+=2; continue; }
+      if (body.slice(i+1,i+6).join("") === "{index()}") {
+        out.push(String(index));
+        i += 6;
+        continue;
+      }
+      if (body[i+1] === "{" && body[i+2] === "ignore" && body[i+4] === "$" && env.has(body[i+5])) {
+        i = groupEnd(body,i+1);
+        continue;
+      }
+      if (body[i+1] === "{" && body[i+2] === "concat" && body[i+3] === "(") {
+        const end=groupEnd(body,i+3);
+        if (body[end]!=="}") throw new SyntaxError("未結束的巨集 concat");
+        const pieces:string[]=[];
+        expand(body.slice(i+4,end-1),env,pieces,origin,index);
+        let name="";
+        for (let j=0;j<pieces.length;j++) {
+          const token=pieces[j];
+          if (j%2===1) {
+            if (token!==",") throw new SyntaxError("巨集 concat 缺少逗號");
+          } else name+=token.startsWith('"') ? JSON.parse(token) : token;
+        }
+        if (!/^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(name)) throw new SyntaxError("無效的巨集識別字");
+        out.push(name);
+        i=end+1;
+        continue;
+      }
+      const value = env.get(body[i+1]);
+      // A nested macro declaration can bind new metavariables of its own.
+      if (!value && body[i+2] === ":") { out.push("$",body[i+1]); i+=2; continue; }
+      if (!value && (out.includes("macro") || out.includes("macro_rules"))) { out.push("$",body[i+1]); i+=2; continue; }
+      if (!value || value[0] instanceof Map) throw new SyntaxError("未綁定的巨集參數 " + body[i+1]);
+      out.push(...value as string[]);
+      i+=2;
+      continue;
+    }
+    const rep = repetition(body,i);
+    let rows: Captures[] | undefined;
+    for (let k=0;k<rep.body.length;k++) {
+      if (rep.body[k] !== "$") continue;
+      const val = env.get(rep.body[k+1]);
+      if (val && (!val.length || val[0] instanceof Map)) { rows = val as Captures[]; break; }
+    }
+    if (!rows) throw new SyntaxError("無法決定巨集重複次數");
+    for (let n=0;n<rows.length;n++) {
+      if (n && rep.sep) out.push(rep.sep);
+      expand(rep.body,new Map([...env,...rows[n]]),out,origin,n);
+    }
+    i=rep.next;
+  }
+}
+
+export function expandImports(rules: Rule[], args: string[], origin = "crate"): string[] | undefined {
+  for (const rule of rules) {
+    const env: Captures = new Map();
+    if (match(rule.pattern,args,0,env) !== args.length) continue;
+    const out: string[] = [];
+    expand(rule.expansion,env,out,origin);
+    return out;
+  }
+}

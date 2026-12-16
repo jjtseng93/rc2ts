@@ -1,0 +1,266 @@
+import { openSync, readSync, closeSync } from "node:fs";
+// Shared lexer for import discovery and the item translator. A raw string or
+// nested comment must never create a module or change a delimiter's depth.
+export function rustTokens(source: string, keepComments = false, offsets?: number[]): string[] {
+  const token = /\s+|\/\/[^\n]*|\/\*|(?:br|cr|r)(#{0,255})"[\s\S]*?"\1|(?:b|c)?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\(?:u\{[a-fA-F\d_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'|(?:r#)?[\p{ID_Start}_][\p{ID_Continue}_]*|::|->|=>|\.\.|&&|\|\||==|!=|(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)(?:[ui](?:8|16|32|64|128|size))?|\S/gu;
+  const result: string[] = [];
+  if (/^#!(?!\s*\[)/.test(source)) token.lastIndex=source.indexOf("\n")<0 ? source.length : source.indexOf("\n");
+  let match;
+  while ((match = token.exec(source))) {
+    const text = match[0];
+    if (text === "/*") {
+      let depth = 1, i = token.lastIndex;
+      while (depth && i < source.length) {
+        if (source.startsWith("/*", i)) { depth++; i += 2; }
+        else if (source.startsWith("*/", i)) { depth--; i += 2; }
+        else i++;
+      }
+      if (depth) throw new SyntaxError("未結束的 Rust 區塊註解");
+      token.lastIndex = i;
+      continue;
+    }
+    if (/^\s/.test(text) || (!keepComments && text.startsWith("//"))) continue;
+    offsets?.push(match.index);
+    result.push(text);
+  }
+  return result;
+}
+
+const closers = new Map([["{","}"], ["[","]"], ["(",")"]]);
+export function groupEnd(tokens: string[], start: number): number {
+  const expected = closers.get(tokens[start]);
+  if (!expected) throw new SyntaxError("預期開括號");
+  let depth = 1;
+  for (let i = start+1; i < tokens.length; i++) {
+    if (tokens[i] === tokens[start]) depth++;
+    if (tokens[i] === expected && --depth === 0) return i+1;
+  }
+  throw new SyntaxError("未結束的 " + tokens[start]);
+}
+
+function environment() {
+  if (process.platform==="win32") return "msvc";
+  if (process.platform!=="linux") return "";
+  const report=process.report?.getReport() as {header?:{glibcVersionRuntime?:string}}|undefined;
+  if (report?.header?.glibcVersionRuntime) return "gnu";
+  // Check the ELF interpreter, without assuming every non-glibc host uses musl.
+  const fd=openSync(process.execPath,"r");
+  try {
+    const header=Buffer.alloc(4096);
+    const size=readSync(fd,header,0,header.length,0);
+    if (header.subarray(0,size).includes("/ld-musl-")) return "musl";
+  } finally { closeSync(fd); }
+  return "";
+}
+const hostEnv=environment();
+export function targetTriple(cfg:ReadonlySet<string>) {
+  const value=(name:string)=>[...cfg].find(f=>f.startsWith(name+"="))?.slice(name.length+1);
+  const arch=value("target_arch"), os=value("target_os"), env=value("target_env");
+  if (os==="linux" && env) return arch+"-unknown-linux-"+env;
+  if (os==="macos") return arch+"-apple-darwin";
+  if (os==="windows" && env) return arch+"-pc-windows-"+env;
+}
+export function targetArchitecture(value:string=process.arch) {
+  if (value==="x64" || value==="x86_64") return "x86_64";
+  if (value==="arm64" || value==="aarch64") return "aarch64";
+  if (value===process.arch) return value;
+  throw new SyntaxError("未知架構 "+value);
+}
+
+export function hostCfg(targetArch?:string): Set<string> {
+  const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : process.platform;
+  const family = os === "windows" ? "windows" : "unix";
+  const arch = targetArchitecture(targetArch);
+  const atomics = ["8","16","32","ptr"];
+  if (["x86_64","aarch64"].includes(arch)) atomics.push("64");
+  if (arch==="aarch64") atomics.push("128");
+  const features=arch==="x86_64" ? ["fxsr","sse","sse2"] : arch==="aarch64" ? ["neon"] : [];
+  return new Set([...features.map(f=>"target_feature="+f),"target_has_atomic","target_has_atomic_load_store",...atomics.flatMap(width=>["target_has_atomic="+width,"target_has_atomic_load_store="+width]),family, "target_env=" + hostEnv, "debug_assertions", "panic=unwind", "target_endian=little",
+    "target_family=" + family, "target_arch=" + arch, "target_os=" + os,
+    "target_pointer_width=" + (["ia32","arm"].includes(arch) ? 32 : 64)]);
+}
+
+export function cfgMatches(predicate: string[], flags: ReadonlySet<string>): boolean {
+  let i = 0;
+  function parse(): boolean {
+    const key = predicate[i++];
+    if (!key) throw new SyntaxError("預期 cfg 條件");
+    if (predicate[i] === "=") {
+      i++;
+      const value = predicate[i++];
+      if (!value?.startsWith('"')) throw new SyntaxError("預期 cfg 字串");
+      return flags.has(key + "=" + value.slice(1,-1));
+    }
+    if (predicate[i] !== "(") return key === "true" || (key !== "false" && flags.has(key));
+    i++;
+    const args: boolean[] = [];
+    while (predicate[i] !== ")") {
+      args.push(parse());
+      if (predicate[i] !== ",") break;
+      i++;
+    }
+    if (predicate[i++] !== ")") throw new SyntaxError("未結束的 cfg");
+    if (key === "all") return args.every(Boolean);
+    if (key === "any") return args.some(Boolean);
+    if (key === "not" && args.length === 1) return !args[0];
+    throw new SyntaxError("未知 cfg 運算子 " + key);
+  }
+  const result = parse();
+  if (i !== predicate.length) throw new SyntaxError("無效的 cfg 條件");
+  return result;
+}
+
+// Return the end of an item without looking through its body.
+export function itemEnd(tokens: string[], start: number): number {
+  const semicolon = tokens[start] === "use" || tokens[start+1] === "use";
+  for (let i=start; i<tokens.length; i++) {
+    if (tokens[i] === ";") return i+1;
+    if (tokens[i] === "}") return i;
+    if (tokens[i] === "{" && !semicolon) return groupEnd(tokens,i);
+    if (closers.has(tokens[i])) i = groupEnd(tokens,i)-1;
+  }
+  return tokens.length;
+}
+
+function attribute(body: string[], flags: ReadonlySet<string>): string[] | null {
+  const kind = body[0];
+  if (kind !== "cfg" && kind !== "cfg_attr") return ["#", "[", ...body, "]"];
+  const args = body.slice(2,-1);
+  if (kind === "cfg") return cfgMatches(args, flags) ? [] : null;
+  let comma = 0;
+  while (comma < args.length && args[comma] !== ",") {
+    comma = closers.has(args[comma]) ? groupEnd(args,comma) : comma+1;
+  }
+  if (!cfgMatches(args.slice(0,comma),flags)) return [];
+  const result = [];
+  for (let i=comma+1; i<args.length;) {
+    const start = i;
+    while (i<args.length && args[i] !== ",") i = closers.has(args[i]) ? groupEnd(args,i) : i+1;
+    const nested = attribute(args.slice(start,i),flags);
+    if (!nested) return null;
+    result.push(...nested);
+    i++;
+  }
+  return result;
+}
+
+// Variant filtering must happen before both name lookup and numbering.
+// Skip whole tuple/record payloads so their field attributes stay intact.
+function enumBody(tokens:string[],start:number,end:number,flags:ReadonlySet<string>) {
+  const result:string[]=[];
+  for (let i=start;i<end;) {
+    const attrs:string[]=[];
+    let enabled=true;
+    while (i<end && (tokens[i].startsWith("//") || (tokens[i]==="#" && tokens[i+1]==="["))) {
+      if (tokens[i].startsWith("//")) { attrs.push(tokens[i++]); continue; }
+      const after=groupEnd(tokens,i+1);
+      const parsed=attribute(tokens.slice(i+2,after-1).filter(t=>!t.startsWith("//")),flags);
+      if (!parsed) enabled=false;
+      else attrs.push(...parsed);
+      i=after;
+    }
+    const first=i;
+    while (i<end && tokens[i]!==",") i=closers.has(tokens[i]) ? groupEnd(tokens,i) : i+1;
+    if (i<end) i++;
+    if (enabled) result.push(...attrs,...tokens.slice(first,i));
+  }
+  return result;
+}
+
+// Apply cfg to imports, modules and declarations. The Cursor translator
+// handles cfg on fields and statement blocks itself.
+export function configure(tokens: string[], flags: ReadonlySet<string>, discovery = false): string[] {
+  const out: string[] = [];
+  let braces = 0;
+  for (let i=0; i<tokens.length;) {
+    if (tokens[i]==="enum" && tokens[i+2]==="{") {
+      const after=groupEnd(tokens,i+2);
+      out.push("enum",tokens[i+1],"{",...enumBody(tokens,i+3,after-1,flags),"}");
+      i=after;
+      continue;
+    }
+    if (!braces && tokens[i] === "cfg_select" && tokens[i+1] === "!" && tokens[i+2] === "{") {
+      const end = groupEnd(tokens,i+2);
+      const arms = tokens.slice(i+3,end-1).filter(t=>!t.startsWith("//"));
+      for (let j=0;j<arms.length;) {
+        const arrow = arms.indexOf("=>",j);
+        if (arrow === -1 || arrow+1>=arms.length) throw new SyntaxError("預期 cfg_select 分支");
+        const block=arms[arrow+1]==="{";
+        let after=arrow+1;
+        if (block) after=groupEnd(arms,after);
+        else while (after<arms.length && arms[after]!==",") {
+          after=closers.has(arms[after]) ? groupEnd(arms,after) : after+1;
+        }
+        if (arms[j] === "_" || cfgMatches(arms.slice(j,arrow),flags)) {
+          const selected=block ? arms.slice(arrow+2,after-1) : arms.slice(arrow+1,after);
+          for (const token of configure(selected,flags,discovery)) out.push(token);
+          break;
+        }
+        j=after+Number(arms[after] === ",");
+      }
+      i=end;
+      continue;
+    }
+    // cfg predicates in macro templates can contain unexpanded metavariables.
+    if (closers.has(tokens[i]) && (tokens[i-1] === "!" || tokens[i-3] === "macro_rules" || tokens[i-2] === "macro")) {
+      const end = groupEnd(tokens,i);
+      while (i < end) out.push(tokens[i++]);
+      continue;
+    }
+    if (!discovery && tokens[i]==="#" && tokens[i+1]==="!" && tokens[i+2]==="[" &&
+        ["allow","warn","deny","forbid","expect","doc"].includes(tokens[i+3])) {
+      i=groupEnd(tokens,i+2);
+      continue;
+    }
+    if (tokens[i] === "#" && tokens[i+1] === "!" && tokens[i+2] === "[" && tokens[i+3] === "cfg" && !braces) {
+      const end = groupEnd(tokens,i+2);
+      if (!attribute(tokens.slice(i+3,end-1),flags)) return [];
+      i=end;
+      continue;
+    }
+    if (tokens[i] === "{") braces++;
+    if (tokens[i] === "}") braces--;
+    if (tokens[i] !== "#" || tokens[i+1] !== "[") { out.push(tokens[i++]); continue; }
+    const start = i;
+    let enabled = true;
+    const attrs: string[] = [];
+    while (tokens[i] === "#" && tokens[i+1] === "[") {
+      const end = groupEnd(tokens,i+1);
+      const body = tokens.slice(i+2,end-1).filter(t=>!t.startsWith("//"));
+      const parsed = attribute(body,flags);
+      if (!parsed) enabled = false;
+      else attrs.push(...parsed);
+      i=end;
+      while (tokens[i]?.startsWith("//")) attrs.push(tokens[i++]);
+    }
+    let j=i;
+    if (tokens[j] === "pub") {
+      j++;
+      if (tokens[j] === "(") j=groupEnd(tokens,j);
+    }
+    let last=j;
+    while (tokens[last+1]==="::") last+=2;
+    const invocation=discovery && !braces && tokens[last+1]==="!" && closers.has(tokens[last+2]);
+    if (!invocation && !["mod","use","fn","struct","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
+      out.push(...tokens.slice(start,i));
+    } else if (!enabled) i = invocation ? groupEnd(tokens,last+2) : itemEnd(tokens,j);
+    else if (discovery || tokens[j] === "mod" || tokens[j] === "use" || tokens[j] === "include" || (tokens[j] === "extern" && tokens[j+1] === "crate")) {
+      for (let k=0;k<attrs.length;) {
+        if (attrs[k]?.startsWith("//")) { k++; continue; }
+        const end=groupEnd(attrs,k+1);
+        const macro = ["prelude_import","macro_use","macro_export","proc_macro_derive","proc_macro","proc_macro_attribute"].includes(attrs[k+2]);
+        const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
+        if (attrs[k+2] === "path" || (discovery && (macro || declaration))) out.push(...attrs.slice(k,end));
+        k=end;
+      }
+    } else out.push(...attrs);
+  }
+  return out;
+}
+
+// Rust permits names such as rustc_ast::util::case that cannot be JS bindings.
+// '$' is not a Rust identifier character, so this escape is unambiguous.
+const reserved = new Set("arguments case catch class debugger default delete do eval extends finally function instanceof interface new null package switch throw typeof var void with".split(" "));
+export function tsName(name: string) {
+  return reserved.has(name) ? "$" + name : name;
+}

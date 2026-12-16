@@ -8,12 +8,16 @@ test("Hello World", () => {
 });
 
 test("comments, escapes and multiple calls", () => {
+  // Keep Unicode out of raw template segments. Some Bun versions escape it
+  // while transpiling the test file, changing the actual Rust input.
+  const greeting = "你好";
   const source = String.raw`fn main() {
     // test
-    println!("{{\"你好\"}}");
+    println!("{{\"${greeting}\"}}");
     println!("a\nb")
   }`;
-  expect(translate(source)).toContain(String.raw`console.log("{\"你好\"}");
+  expect(source).toContain("你好");
+  expect(translate(source)).toContain(String.raw`console.log("{\"${greeting}\"}");
     console.log("a\nb");`);
 });
 

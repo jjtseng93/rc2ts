@@ -1,0 +1,82 @@
+import { groupEnd } from "./rust";
+import { interpolate } from "./quote-imports";
+import type { procSections } from "./proc-imports";
+
+// Literal symbol declarations are assigned indices in insertion order.
+// Environment-dependent values come last and can reuse an existing spelling.
+// Only use explicitly provided values, never the translator's process.env.
+export function symbolTokens(source:string[],sections:ReturnType<typeof procSections>,args:string[],env:ReadonlyMap<string,string>) {
+  if (sections.length!==2) return;
+  const code=source.join(" ");
+  if (!code.includes("let idx = self . len ( ) ; self . map . insert") ||
+      !code.includes("Value :: SameAsName => name . to_string ( )") ||
+      !code.includes("Value :: Env ( .. ) => continue")) return;
+  const digits=/let (\w+) = (\d+) \.\. = (\d+) ;/.exec(code);
+  const letters=/let (\w+) = \( '(.)' \.\. = '(.)' \) \. chain \( '(.)' \.\. = '(.)' \) ;/.exec(code);
+  const prefill=/(\w+) \. extend \( quote ! \{ # value , \} \)/.exec(code);
+  const count=/let (\w+) = entries \. len \( \) ;/.exec(code);
+  if (!digits || !letters || !prefill || !count) return;
+  const values=new Map<string,number>();
+  const strings:string[]=[];
+  const bindings=new Map<string,string[]>([[prefill[1],strings]]);
+  const deferred:{name:string;value:string}[]=[];
+  function insert(value:string,reuse=false) {
+    const prev=values.get(value);
+    if (prev!==undefined) {
+      if (reuse) return prev;
+      throw new SyntaxError("重複符號值 "+value);
+    }
+    const idx=values.size;
+    values.set(value,idx);
+    strings.push(JSON.stringify(value),",");
+    return idx;
+  }
+  function emit(section:typeof sections[number],name:string,value:string,reuse=false) {
+    const idx=insert(value,reuse);
+    const tokens=interpolate(section.constant,new Map([["name",[name]],["idx",[String(idx)]]]));
+    bindings.get(section.stream)!.push(...tokens);
+  }
+  let cursor=0;
+  for (const section of sections) {
+    if (args[cursor++]!==section.label || args[cursor]!=="{") return;
+    const end=groupEnd(args,cursor)-1;
+    const names=new Set<string>();
+    bindings.set(section.stream,[]);
+    for (cursor++;cursor<end;) {
+      const name=args[cursor++];
+      if (!/^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(name)) return;
+      if (names.has(name)) throw new SyntaxError("重複符號名稱 "+name);
+      names.add(name);
+      if (args[cursor]===":") {
+        cursor++;
+        if (args[cursor]?.startsWith('"')) {
+          const text=args[cursor++].replace(/\\\r?\n\s*/g,"");
+          let literal:string;
+          try { literal=JSON.parse(text); } catch { return; }
+          emit(section,name,literal);
+        } else if (section===sections[1] && args.slice(cursor,cursor+3).join("")==="env!(" &&
+                   args[cursor+3]?.startsWith('"') && args[cursor+4]===")") {
+          const value=env.get(JSON.parse(args[cursor+3]));
+          if (value===undefined) return;
+          deferred.push({name,value});
+          cursor+=5;
+        } else return;
+      } else if (section===sections[1]) emit(section,name,name);
+      else return;
+      if (cursor<end && args[cursor++]!==",") return;
+    }
+    cursor=end+1;
+  }
+  if (cursor!==args.length || Number(digits[3])>1000) return;
+  for (let n=Number(digits[2]);n<=Number(digits[3]);n++) insert(String(n));
+  for (const i of [2,4]) {
+    for (let n=letters[i].charCodeAt(0);n<=letters[i+1].charCodeAt(0);n++) insert(String.fromCharCode(n));
+  }
+  for (const {name,value} of deferred) emit(sections[1],name,value,true);
+  for (const [,variable,key] of code.matchAll(/let (\w+) = entries \. map \[ "(.)" \] \. idx ;/g)) {
+    if (!values.has(key)) return;
+    bindings.set(variable,[String(values.get(key))]);
+  }
+  bindings.set(count[1],[String(values.size)]);
+  return interpolate(sections[0].output,bindings);
+}

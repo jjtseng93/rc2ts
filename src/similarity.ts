@@ -39,10 +39,43 @@ function normalize(text: string, rust: boolean): string[] {
   return Array.from(parts.join("").replace(/\s/g, ""));
 }
 
+// Myers' bit-vector algorithm computes the same Levenshtein distance as
+// the row update below. Bun's BigInt handles a whole column in native code.
+// Each bit still represents one Unicode code point, including astral scalars.
+function columnDistance(pattern:string[],text:string[]) {
+  const masks=new Map<string,bigint>();
+  let bit=1n;
+  for (const ch of pattern) {
+    masks.set(ch,(masks.get(ch) ?? 0n) | bit);
+    bit<<=1n;
+  }
+  const last=bit>>1n, mask=bit-1n;
+  let positive=mask,negative=0n,distance=pattern.length;
+  for (const ch of text) {
+    const equal=masks.get(ch) ?? 0n;
+    const vertical=equal | negative;
+    const horizontal=(((equal & positive)+positive) ^ positive) | equal;
+    const plus=negative | ~(horizontal | positive);
+    const minus=positive & horizontal;
+    if (plus & last) distance++;
+    if (minus & last) distance--;
+    const shifted=(plus<<1n) | 1n;
+    positive=((minus<<1n) | ~(vertical | shifted)) & mask;
+    negative=shifted & vertical;
+  }
+  return distance;
+}
+
 export function similarity(rs: string, ts: string) {
   const a = normalize(rs, true);
   const b = normalize(ts, false);
   const length = Math.max(a.length, b.length);
+  const width=Math.min(a.length,b.length);
+  if (!width) return length ? 0 : 1;
+  if (width>=256) {
+    const distance=a.length<=b.length ? columnDistance(a,b) : columnDistance(b,a);
+    return 1-distance/length;
+  }
   const row = Uint32Array.from({ length: b.length + 1 }, (_, i) => i);
   for (let i = 1; i <= a.length; i++) {
     let diagonal = row[0];

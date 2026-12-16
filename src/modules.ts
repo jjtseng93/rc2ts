@@ -1,0 +1,2711 @@
+import { packageTypes, type PackageTypeUsers } from "./package-types";
+import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
+import { macroEnum } from "./macro-enum";
+import { numericEnum, packageEnum } from "./unit-enum";
+import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type EnumNamespace } from "./declaration-imports";
+import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
+import { containsAlias, projectAliases, type ModuleAlias } from "./module-paths";
+import { integrationTests, standaloneTargets, type AuditTargets } from "./audit-targets";
+import { symbolTokens } from "./symbol-imports";
+import { queryArguments } from "./query-imports";
+import { traitExpander } from "./trait-imports";
+import { quoteExpander, tryTemplate } from "./quote-imports";
+import { publishedIndex } from "./published";
+import {generatedItems,outFilename} from "./build-imports";
+import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
+import { type Rule, importRules, expandImports } from "./macro-imports";
+import { cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
+import { existsSync, realpathSync, readFileSync } from "node:fs";
+import { dirname, join, relative, resolve, sep } from "node:path";
+import { readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Visibility } from "./use";
+
+// Match the external declaration reached by Rust resolution. Local modules
+// and arbitrary crates with the same final identifier are not builtins.
+const compatSpecifier="@rc2ts/compat";
+const atomicOrders=["Relaxed","Release","Acquire","AcqRel","SeqCst"];
+const compatBindings = new Map([
+  ["std::str::Chars","type Chars"],
+  ["core::str::Chars","type Chars"],
+  ["unicode_ident","unicode_ident"],
+  ["unicode_properties","unicode_properties"],
+  ["unicode_properties::UnicodeEmoji","UnicodeEmoji"],
+  ["memchr","memchr"],
+]);
+
+const bootstrap = new Map([
+  ["rustc_span::Symbol", "type Symbol = string;"],
+  ["rustc_span::sym", 'const sym = { main: "main" } as const;'],
+]);
+
+export const bootstrapUse: ResolveUse = ({uses, modules}) => {
+  if (modules.length) throw new SyntaxError("mod 需要來源模組索引");
+  return uses.map(({path, local, vis, glob}) => {
+    const key = path.join("::");
+    const decl = bootstrap.get(key);
+    if (!decl || glob || vis || local !== path.at(-1)) throw new SyntaxError("尚未解析匯入 " + key);
+    return decl;
+  });
+};
+
+export function modulePath(target: string, dependency: string): string {
+  const path = relative(dirname(resolve(target)), resolve(dependency)).replace(/\.ts$/, "");
+  return path.startsWith("../") ? path : "./" + path;
+}
+
+type Crate = {
+  name: string;
+  entry: string;
+  sourceRoot: string;
+  edition: string;
+  rustcPrivate?:boolean;
+  conditional?:Set<string>;
+  target?: "unit"|"integration"|"standalone"|"fragments";
+  fragments?:string[];
+  cfg: Set<string>;
+  macros: Map<string,SymbolDef>;
+  dependencies: Map<string,string>;
+  external: Set<string>;
+  imports: Map<string,string>;
+  prelude: ReadonlySet<string>;
+  sourceRules:(crate:Crate,path:string[],implicit?:boolean)=>Rule[]|undefined;
+  macroSources: ReadonlyMap<string,Map<string,Rule[]>>;
+};
+type Scope = Directives & {
+  inferred?: string;
+  noPrelude?: boolean;
+  macroImports?: {crate:string; only?:string[]}[];
+  file: string;
+  crate: Crate;
+  parent?: Scope;
+  inline: string[];
+  dir: string;
+  names: Map<string, SymbolDef>;
+  children: Map<string, Scope>;
+  locals: {use:Directives["uses"][number]; frames:Directives["uses"][]}[];
+  rules: Map<string,Rule[]>;
+  localMacros: Map<string,SymbolDef>;
+  localEnums: {def:SymbolDef;frame:Directives["uses"]}[];
+  localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope}[];
+  inputs: Map<string,ProcInput>;
+  calls: {path:string[]; args:string[]; impl?:string[]}[];
+  qualified: Set<string>;
+  references: Set<string>;
+};
+type SymbolDef = {
+  owner: Scope;
+  name: string;
+  vis: Visibility;
+  kind: string;
+  module?: Scope;
+  variants?: string[];
+  unitOnly?:boolean;
+  integer?:IntegerLiteral;
+  enumBody?:string[];
+  expandedEnum?:string[];
+  cowAlias?:string;
+  stringFields?:Map<string,string>;
+  layout?:EnumLayout;
+  hasConstructor?:boolean;
+  parameters?:string[];
+  explicitParameters?:string[];
+  namedStruct?:boolean;
+  lifetimeOnly?:boolean;
+  scalarFields?:Map<string,string>;
+  borrowedFields?:Map<string,NonNullable<ReturnType<typeof borrowedField>>>;
+  external?: string[];
+  derive?:boolean;
+  deriveHelpers?:string[];
+  proc?: {attribute:boolean; delegate:ReturnType<typeof forwarded>};
+  inferred?: string;
+  callback?: string[];
+  callbackArgs?: string[];
+  foreign?: boolean;
+  generated?: string;
+  published?: {detail:string;shared:boolean};
+  expansion?: {origin:string; tokens:string[]};
+};
+type Resolved = { variant?:string; route?:string; def: SymbolDef; via: Scope; name: string; vis: Visibility };
+
+// A renamed enum variant still identifies one particular constructor.
+// Module references can be rebuilt on demand, but keep the same scope.
+function sameBinding(a:Resolved,b:Resolved) {
+  if (a.def.module) return a.def.module===b.def.module;
+  return a.def===b.def && a.variant===b.variant;
+}
+
+// Read module-level declarations only. Never treat a use inside a function,
+// a string, or a comment as part of the enclosing module.
+function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
+  if (depth > 128) throw new SyntaxError("巨集展開過深");
+
+
+  let exported = false, macroUse = false;
+  let macroList:string[]|undefined;
+  let procMacro: string | undefined;
+  let deriveHelpers:string[]|undefined;
+  let attribute = false;
+  function capture(start:number, end:number, attr:boolean) {
+    const path = tokens.slice(start,attr ? end : end-1).filter(t=>t!=="::");
+    const args = tokens.slice(end+1,groupEnd(tokens,end)-1);
+    const input = procInput(path,attr,args);
+    if (!input) return;
+    if (attr && input.kind==="trait") {
+      const next=groupEnd(tokens,end)+1;
+      if (tokens[next]==="impl") scope.calls.push({path,args,impl:tokens.slice(next,itemEnd(tokens,next))});
+    }
+    scope.inputs.set(input.name,input);
+    for (const name of input.constants) scope.inputs.set(name,input);
+  }
+  const close = (i: number, _end: string) => groupEnd(tokens, i);
+  for (let i=0; i<tokens.length;) {
+    if (tokens[i] === "#" && tokens[i+1] === "!" && tokens[i+2] === "[") {
+      if (!scope.parent && tokens[i+3]==="feature" && tokens.slice(i+4,groupEnd(tokens,i+2)).includes("rustc_private")) scope.crate.rustcPrivate=true;
+      if (["no_std","no_implicit_prelude","no_core"].includes(tokens[i+3])) scope.noPrelude=true;
+      i = groupEnd(tokens,i+2);
+      continue;
+    }
+    if (tokens[i] === "#" && tokens[i+1] === "[" && tokens[i+2] !== "path") {
+      // #[prelude_import] supplies implicit fallback names. It is not
+      // a normal glob and must not shadow an explicit module or crate.
+      if (tokens[i+2]==="prelude_import" && tokens[groupEnd(tokens,i+1)]==="use") {
+        i=itemEnd(tokens,groupEnd(tokens,i+1));
+        continue;
+      }
+      if (tokens[i+2] === "macro_use") {
+        macroUse = true;
+        macroList=tokens[i+3]==="(" ? tokens.slice(i+4,groupEnd(tokens,i+3)-1).filter(t=>t!==",") : undefined;
+      }
+      if (tokens[i+2] === "macro_export") exported = true;
+      if (tokens[i+2] === "proc_macro_derive") {
+        procMacro=tokens[i+4];
+        deriveHelpers=undefined;
+        // Read only the attributes(...) list belonging to this derive.
+        // The macro can itself have been emitted by macro_rules!.
+        if (tokens[i+5]==="," && tokens[i+6]==="attributes" && tokens[i+7]==="(") {
+          const names=tokens.slice(i+8,groupEnd(tokens,i+7)-1);
+          if (names.every((t,j)=>j%2===0 ? /^[\p{ID_Start}_][\p{ID_Continue}]*$/u.test(t) : t===","))
+            deriveHelpers=names.filter((_,j)=>j%2===0);
+        }
+      }
+      if (["proc_macro","proc_macro_attribute"].includes(tokens[i+2])) {
+        procMacro = "";
+        attribute = tokens[i+2] === "proc_macro_attribute";
+      }
+      let args = i+3;
+      while (tokens[args] === "::") args+=2;
+      if (tokens[args] === "(" && tokens[i+2] !== "proc_macro_derive") capture(i+2,args,true);
+      i = close(i+1, "]");
+      continue;
+    }
+    const count = scope.modules.length;
+    const next = readDirective(tokens, i, scope);
+    if (next !== i) {
+      if (macroUse && tokens[visibility(tokens,i).end]==="extern") {
+        const imported=scope.uses.at(-1);
+        if (imported?.extern) (scope.macroImports??=[]).unshift({crate:imported.path.at(-1)!,only:macroList});
+      }
+      if (scope.modules.length > count) {
+        const sub = child(scope,scope.modules[count].name,!macroUse);
+        if (!sub) { macroUse=false; i=next; continue; }
+        for (const [name,def] of sub.localMacros) scope.localMacros.set(name,def);
+        for (const [name,rules] of sub.rules) scope.rules.set(name,rules);
+      }
+      macroUse = false;
+      i = next;
+      continue;
+    }
+    macroUse = false;
+    const access = visibility(tokens,i);
+    const vis = access.scope;
+    let end = access.end;
+    // impl(self) restricts who can implement a trait, not who can import it.
+    if (tokens[end]==="impl" && tokens[end+1]==="(") {
+      const after=groupEnd(tokens,end+1);
+      let j=after;
+      while (["unsafe","const"].includes(tokens[j])) j++;
+      if (tokens[j]==="trait") end=after;
+    }
+    while (["unsafe","async","default","auto"].includes(tokens[end]) || (tokens[end] === "const" && ["fn","impl","unsafe","trait","extern"].includes(tokens[end+1]))) end++;
+    // Foreign blocks introduce items in this module. An extern function
+    // with a Rust body, in contrast, is a normal item with an ABI modifier.
+    if (tokens[end]==="extern") {
+      end++;
+      if (tokens[end]?.startsWith('"')) end++;
+      if (tokens[end]==="{") {
+        i=groupEnd(tokens,end);
+        scan(scope,tokens.slice(end+1,i-1),child,depth+1,true);
+        continue;
+      }
+    }
+    if (foreign && tokens[end]==="safe") end++;
+    const kind = tokens[end], name = tokens[end+(kind==="static" && tokens[end+1]==="mut" ? 2 : 1)];
+    if (["fn","struct","enum","type","const","trait","static","union","macro"].includes(kind) && name !== "_" && /^\w+$/.test(name ?? "")) {
+      if (kind === "fn" && procMacro !== undefined) {
+        const id = procMacro || name;
+        i = itemEnd(tokens,end);
+        const proc = procMacro === "" ? {attribute,delegate:forwarded(tokens.slice(end,i))} : undefined;
+        scope.crate.macros.set(id,{owner:scope,kind:"macro",vis:"pub",name:id,proc,derive:procMacro!=="",deriveHelpers});
+        procMacro = undefined;
+        deriveHelpers=undefined;
+        continue;
+      }
+      const earlier = scope.names.get(name);
+      if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
+      const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
+      if (!earlier || kind !== "const") scope.names.set(name, def);
+      if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
+      if (["enum","type","struct"].includes(kind)) def.parameters=typeParameters(tokens,end+2);
+      if (kind==="struct" && !def.parameters && !foreign && !depth)
+        def.explicitParameters=typeParameters(tokens,end+2,true);
+      const lifetimeOnly=tokens[end+2]==="<" && tokens[end+3]==="'" &&
+        /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
+      const open=end+(lifetimeOnly ? 6 : 2);
+      if (kind==="struct" && vis==="pub" && !foreign && !depth && tokens[open]==="{") {
+        def.namedStruct=true;
+        // Lifetimes disappear in TS, but still check explicit use-site arguments.
+        if (lifetimeOnly) {
+          def.lifetimeOnly=true;
+          def.parameters=[];
+        }
+        const stop=groupEnd(tokens,open)-1;
+        for (let j=open+1;j<stop;j++) {
+          if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+          if (tokens[j]!=="pub" || tokens[j+2]!==":" || !/^[A-Za-z_]\w*$/.test(tokens[j+1])) continue;
+          const ty=tokens[j+3];
+          if (lifetimeOnly && (ty==="Option" || ty==="&")) {
+            const field=borrowedField(tokens,j+3,tokens[end+4]);
+            if (field) (def.borrowedFields ??= new Map()).set(tokens[j+1],field);
+          }
+          if (["bool","u8","u32","usize"].includes(ty) && [",","}"].includes(tokens[j+4])) {
+            (def.scalarFields ??= new Map()).set(tokens[j+1],ty);
+          }
+          if (tokens.slice(j+4,j+7).join(" ")==="< str >" && [",","}"].includes(tokens[j+7])) {
+            (def.stringFields ??= new Map()).set(tokens[j+1],tokens[j+3]);
+          }
+        }
+      }
+      if (kind==="type" && def.parameters?.length===1) {
+        const t=def.parameters[0], cow=tokens[end+6];
+        if (tokens.slice(end+2,end+14).join(" ")===`< ${t} > = ${cow} < ' static , ${t} > ;`) def.cowAlias=cow;
+      }
+      if (kind === "enum") {
+        def.variants = [];
+        def.unitOnly=true;
+        let fields=0;
+        const brace = tokens.indexOf("{",end+2);
+        if (brace < 0) throw new SyntaxError("缺少列舉內容 " + name);
+        for (let j=brace+1; j<tokens.length && tokens[j] !== "}";) {
+          if (tokens[j] === "#") { j=close(j+1, "]"); continue; }
+          def.variants.push(tokens[j++]);
+          if (tokens[j]==="{" || tokens[j]==="(") def.unitOnly=false;
+          if (tokens[j]==="{") fields++;
+          while (j<tokens.length && ![",","}"].includes(tokens[j])) {
+            if (["{","(","["].includes(tokens[j])) j=groupEnd(tokens,j);
+            else j++;
+          }
+          if (tokens[j] === ",") j++;
+        }
+        if (brace===end+2 && depth===0 && (vis==="pub" || vis==="crate") && !foreign)
+          def.enumBody=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
+        if (brace===end+2 && depth>0 && vis==="pub" && !foreign && !fields) {
+          def.expandedEnum=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
+          if (!def.unitOnly) def.layout="tuple";
+        }
+        if (fields) def.layout=fields===def.variants.length ? "payload" : "mixed";
+      }
+    }
+    const start = i;
+    i = itemEnd(tokens, end);
+    // Rust methods do not introduce top-level bindings. Keep the value
+    // side of a translated constructor attached to its defining struct
+    // across public aliases, star reexports and dependency cycles.
+    if (kind==="impl") {
+      let at=end+1;
+      if (tokens[at]==="<" && tokens[at+1]==="'" && tokens[at+3]===">") at+=4;
+      const def=scope.names.get(tokens[at++]);
+      if (def?.kind==="struct") {
+        if (tokens[at]==="<" && tokens[at+1]==="'" && tokens[at+3]===">") at+=4;
+        if (tokens[at]==="{") {
+          let method=visibility(tokens,at+1).end;
+          if (tokens[method]==="const") method++;
+          if (tokens[method]==="fn" && tokens[method+1]==="new") def.hasConstructor=true;
+        }
+      }
+    }
+    if (kind === "macro_rules" && name === "!") {
+      const macro = tokens[end+2];
+      const def: SymbolDef = {owner:scope,kind:"macro",vis:exported ? "pub" : "crate",name:macro};
+      scope.localMacros.set(macro,def);
+      if (exported) scope.crate.macros.set(macro,def);
+      exported = false;
+      const rules = importRules(tokens.slice(end+4,groupEnd(tokens,end+3)-1));
+      if (rules.length) scope.rules.set(macro,rules);
+      continue;
+    }
+    if (kind === "macro") {
+      const open=end+2;
+      if (tokens[open]==="(") {
+        const after=groupEnd(tokens,open);
+        if (tokens[after]==="{") scope.rules.set(name,[{
+          pattern:tokens.slice(open+1,after-1),expansion:tokens.slice(after+1,groupEnd(tokens,after)-1)
+        }]);
+      } else if (tokens[open]==="{") {
+        const rules=importRules(tokens.slice(open+1,groupEnd(tokens,open)-1));
+        if (rules.length) scope.rules.set(name,rules);
+      }
+      continue;
+    }
+    let invocation = end;
+    while (tokens[invocation+1] === "::") invocation+=2;
+    if (tokens[invocation+1] === "!") {
+      let owner: Scope | undefined = scope;
+      const macro = tokens[invocation];
+      let path = invocation === end ? scope.uses.find(u=>u.local===macro && !u.extern)?.path : tokens.slice(end,invocation+1).filter(t=>t!=="::");
+      if (!path) for (let s:Scope|undefined=scope;s && !path;s=s.parent) {
+        for (const entry of s.macroImports ?? []) {
+          if (entry.only && !entry.only.includes(macro)) continue;
+          if (scope.crate.macroSources.get(entry.crate)?.has(macro) || scope.crate.sourceRules(scope.crate,[entry.crate,macro])) {
+            path=[entry.crate,macro];
+            break;
+          }
+        }
+      }
+      const external = path && (scope.crate.external.has(path[0]) || scope.crate.dependencies.has(path[0]))
+        ? scope.crate.macroSources.get(path[0])?.get(path.slice(1).join("::")) ?? scope.crate.sourceRules(scope.crate,path)
+        : undefined;
+      let rules = external;
+      if (invocation === end || (kind === "crate" && invocation === end+2)) {
+        if (kind === "crate") while (owner.parent) owner = owner.parent;
+        while (owner && !owner.rules.has(macro)) owner = owner.parent;
+        rules = owner?.rules.get(macro) ?? rules;
+      }
+      if (rules) {
+        const args = tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
+        const expanded = expandImports(rules,args,rules===external ? path?.[0] : undefined);
+        if (expanded) scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
+      } else if (["(","[","{"].includes(tokens[invocation+2])) {
+        capture(end,invocation+2,false);
+        const args=tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
+        scope.calls.push({path:tokens.slice(end,invocation+1).filter(t=>t!=="::"),args});
+      }
+      continue;
+    }
+    if (i <= start) throw new SyntaxError("非預期的模組結尾");
+    const frames: Directives["uses"][] = [];
+    for (let j=start; j<i; j++) {
+      if (tokens[j] === "{") frames.unshift([]);
+      if (tokens[j] === "}") frames.shift();
+      if (frames.length && tokens[j]==="enum" && /^[a-zA-Z_]\w*$/.test(tokens[j+1] ?? "")) {
+        const brace=tokens.indexOf("{",j+2);
+        if (brace>0 && brace<i) {
+          const variants:string[]=[];
+          const last=groupEnd(tokens,brace)-1;
+          for (let k=brace+1;k<last;) {
+            if (tokens[k]==="#") { k=groupEnd(tokens,k+1); continue; }
+            variants.push(tokens[k++]);
+            while (k<last && tokens[k]!==",") k=["{","[","("].includes(tokens[k]) ? groupEnd(tokens,k) : k+1;
+            k++;
+          }
+          scope.localEnums.push({frame:frames[0],def:{owner:scope,name:tokens[j+1],kind:"enum",variants,vis:""}});
+          j=last;
+          continue;
+        }
+      }
+      if (frames.length && tokens[j] === "mod" && tokens[j+2] === "{" && tokens[j-1] !== "::") {
+        const end = groupEnd(tokens,j+2);
+        scope.localModules.push({name:tokens[j+1],body:tokens.slice(j+3,end-1),frame:frames[0]});
+        j=end-1;
+        continue;
+      }
+      if (tokens[j] === "use" && tokens[j+1] !== "$" && tokens[j+1] !== "<" && tokens[j-1] !== "$" && tokens[j-1] !== "::" &&
+          ["{",";","}"].includes(tokens[j-1])) {
+        const local: Directives = {uses:[],modules:[]};
+        const next = readDirective(tokens,j,local);
+        if (next > j) {
+          frames[0]?.push(...local.uses);
+          for (const use of local.uses) scope.locals.push({use,frames:[...frames]});
+          j = next-1;
+          continue;
+        }
+      }
+      if (tokens[j-1] !== "::" || tokens[j-2]==="self") scope.references.add(tokens[j]);
+      if (tokens[j+1] === "::") scope.qualified.add(tokens[j]);
+    }
+  }
+}
+
+function ancestor(scope: Scope, vis: Visibility): Scope | undefined {
+  if (vis === "pub") return;
+  if (!vis || vis === "self") return scope;
+  const parts = (vis.startsWith("in ") ? vis.slice(3) : vis).split("::");
+  const chain: Scope[] = [];
+  for (let s: Scope | undefined = scope; s; s=s.parent) chain.unshift(s);
+  let i = parts[0] === "crate" ? 0 : chain.length-1;
+  if (parts[0] === "crate" || parts[0] === "self") parts.shift();
+  for (const part of parts) {
+    if (part === "super") i--;
+    else if (chain[i]?.children.get(part) === chain[i+1]) i++;
+    else throw new SyntaxError("可見性必須指向上層模組");
+    if (!chain[i]) throw new SyntaxError("可見性超出 crate");
+  }
+  return chain[i];
+}
+
+function visible(item: Resolved, from: Scope): boolean {
+  const limit = ancestor(item.via, item.vis);
+  if (!limit) return true;
+  for (let s: Scope | undefined = from; s; s = s.parent) if (s === limit) return true;
+  return false;
+}
+
+export function moduleIndex(source: string, destination: string, flags: ReadonlySet<string> = hostCfg(), macroFiles: ReadonlyMap<string,{file:string|string[]; features?:string[]}> = new Map(), library?: string, crateSources: readonly string[] = [], pins:ReadonlyMap<string,ReadonlySet<string>>=new Map(), outDirs:ReadonlyMap<string,string>=new Map(), macroEnv:ReadonlyMap<string,string>=new Map(), targets:AuditTargets={}) {
+  const root = resolve(source);
+  // Some manifests under compiler/ point through ../library. Only access
+  // that tree if explicitly provided; never write an output for it.
+  const libraryRoot = library ? realpathSync(library) : undefined;
+  const upstreamLibrary = resolve(root,"../library");
+  function within(dir:string,file:string) {
+    return file.startsWith(dir+sep) && existsSync(file) && realpathSync(file).startsWith(realpathSync(dir)+sep);
+  }
+  const out = resolve(destination);
+  // Read explicitly supplied macro definitions as data. Never execute dependencies.
+  const prelude = new Set<string>();
+  const macroSources = new Map<string,Map<string,Rule[]>>();
+  for (const [sourcePath,{file,features=[]}] of macroFiles) {
+    const [name,...modules]=sourcePath.split("::");
+    const cfg = new Set([...flags,...features.map(f=>"feature="+f)]);
+    const rules = macroSources.get(name) ?? new Map<string,Rule[]>();
+    for (const sourceFile of Array.isArray(file) ? file : [file]) {
+      const tokens = configure(rustTokens(readFileSync(sourceFile,"utf8")),cfg,true);
+      for (let i=0;i<tokens.length;) {
+        if (tokens[i] === "#" && tokens[i+1] === "[") {
+          const end = groupEnd(tokens,i+1);
+          if (tokens[i+2] === "macro_export" && tokens[end] === "macro_rules" && tokens[end+1] === "!") {
+            const id = tokens[end+2];
+            if (rules.has(id)) throw new SyntaxError("重複匯出巨集 " + name + "::" + id);
+            const arms = importRules(tokens.slice(end+4,groupEnd(tokens,end+3)-1));
+            if (arms.length) {
+              rules.set(id,arms);
+              if (name==="std") prelude.add(id);
+            }
+          }
+          i=end;
+        } else if (tokens[i]==="pub" && tokens[i+1]==="macro" && tokens[i+3]==="{") {
+          const id=[...modules,tokens[i+2]].join("::");
+          const end=groupEnd(tokens,i+3);
+          const arms=importRules(tokens.slice(i+4,end-1));
+          if (rules.has(id)) throw new SyntaxError("重複匯出巨集 " + name + "::" + id);
+          if (arms.length) rules.set(id,arms);
+          i=end;
+        } else {
+          const end = itemEnd(tokens,i);
+          if (end <= i) throw new SyntaxError("非預期的巨集來源結尾");
+          i = end;
+        }
+      }
+    }
+    macroSources.set(name,rules);
+  }
+
+  const included=new Set<string>();
+  function includes(file:string,tokens:string[], cfg:ReadonlySet<string>, discovery:boolean, sourceRoot=root, stack:string[]=[]):string[] {
+    if (!tokens.includes("include")) return tokens;
+    if (stack.includes(file)) throw new SyntaxError("循環 include! " + file);
+    const result:string[] = [];
+    for (let i=0;i<tokens.length;) {
+      if (tokens[i] === "include" && tokens[i+1] === "!" && tokens[i+2] === "(" && tokens[i+4] === ")" && tokens[i+3].startsWith('"')) {
+        const path = resolve(dirname(file),JSON.parse(tokens[i+3]));
+        if (!within(sourceRoot,path)) {
+          throw new SyntaxError("無法讀取 include! " + path);
+        }
+        if (discovery && sourceRoot===root) included.add(relative(root,path));
+        const body = configure(rustTokens(readFileSync(path,"utf8"),!discovery),cfg,discovery);
+        for (const t of includes(path,body,cfg,discovery,sourceRoot,[...stack,file])) result.push(t);
+        i+=5;
+        if (tokens[i] === ";") i++;
+      } else if (["(","[","{"].includes(tokens[i]) && (tokens[i-1]==="!" || tokens[i-3]==="macro_rules")) {
+        const end=groupEnd(tokens,i);
+        while (i<end) result.push(tokens[i++]);
+      } else result.push(tokens[i++]);
+    }
+    return result;
+  }
+  const crates = new Map<string, Crate>();
+  const owners = new Map<string, Crate>();
+  const builds = new Map<string, Crate>();
+  const extra=new Map<string,Crate>();
+  const testRoots:Crate[]=[];
+  const inactiveEntries=new Map<string,string>();
+  const setupTests:(()=>void)[]=[];
+  const generators=new Map<Crate,{file:string;deps:Map<string,string>}>();
+  const derivePaths=generatedImports(out,"@rc2ts/derive/");
+  const externalTypes=packageTypes(out);
+  const typePaths=generatedImports(out,"type:");
+  const namespaceRequests=new Map<string,Set<EnumNamespace>>();
+  const enumPaths=generatedImports(out,"enum:");
+  const dependencyPaths=generatedImports(out,"dep:");
+  const config = join(out, "tsconfig.json");
+  const marker = "Generated by rc2ts.";
+  const previous = existsSync(config) ? readFileSync(config, "utf8") : undefined;
+  const managed = previous === undefined || previous.startsWith("// " + marker + "\n") ||
+    previous.startsWith('{\n  "$comment": "' + marker + '",\n');
+  const moduleAliases=new Map<string,Map<string,{dep:Scope;via?:string}>>();
+  const requested = new Map<string, Map<string,string>>();
+  function register(consumer:string, name:string, source:string) {
+    const bindings = requested.get(consumer) ?? new Map<string,string>();
+    if (bindings.has(name) && bindings.get(name)!==source) throw new SyntaxError("Rust 路徑衝突 " + name);
+    bindings.set(name,source);
+    requested.set(consumer,bindings);
+  }
+  const target = (file: string) => join(out, relative(root, file)).replace(/\.rs$/, ".ts");
+
+  const featurePackages=new Map<string,PackageFeatures>();
+  const requestedFeatures=new Set(targets.features);
+  const featureRoots:string[]=[];
+  const manifests=[...new Bun.Glob("**/Cargo.toml").scanSync({cwd:root,absolute:true})];
+  const sysroot=new Map<string,Crate>();
+  if (libraryRoot) for (const name of ["core","alloc","std","proc_macro","test"]) {
+    const path=join(libraryRoot,name,"Cargo.toml");
+    if (within(libraryRoot,path)) manifests.push(path);
+  }
+  // Explicit, read-only package directories. Do not guess registry paths or
+  // resolve an undeclared package just because its source was supplied.
+  const packages=new Map<string,{dir:string; version:string}[]>();
+  const packageRoots=new Map<string,string>();
+  for (const source of crateSources) {
+    const dir=realpathSync(source);
+    const path=join(dir,"Cargo.toml");
+    if (!within(dir,path)) throw new SyntaxError("找不到套件清單 " + path);
+    const {package:spec}=Bun.TOML.parse(readFileSync(path,"utf8")) as {package?:{name?:string;version?:string}};
+    if (!spec?.name || typeof spec.version!=="string") throw new SyntaxError("套件缺少名稱或版本 " + path);
+    const entries=packages.get(spec.name) ?? [];
+    if (entries.some(e=>e.version===spec.version)) throw new SyntaxError("重複套件 " + spec.name);
+    entries.push({dir,version:spec.version});
+    packages.set(spec.name,entries);
+    packageRoots.set(dir,spec.name+"-"+spec.version);
+    manifests.push(path);
+  }
+  function supplied(consumer:string,key:string,value:string|{package?:string;version?:string}) {
+    const name=typeof value==="string" ? key : value.package ?? key;
+    const version=typeof value==="string" ? value : value.version;
+    if (!version) return;
+    const range=/^\d+(?:\.\d+){0,2}(?:-[-.\w]+)?$/.test(version) ? "^"+version : version;
+    const versions=pins.get(consumer+"/"+name);
+    const candidates=packages.get(name)?.filter(e=>(!versions || versions.has(e.version)) && Bun.semver.satisfies(e.version,range));
+    if (candidates?.length===1) return candidates[0].dir;
+  }
+  for (const manifest of manifests) {
+    const spec = Bun.TOML.parse(readFileSync(manifest, "utf8")) as {
+      package?: {name?: string; version?:string; edition?: string; build?: string|boolean; autotests?:boolean}; lib?: {name?: string; path?: string;test?:boolean};
+      test?:Parameters<typeof integrationTests>[1];
+      target?:Record<string,DependencyTables>;
+      bin?: {path?:string}[];
+      features?: Record<string,string[]>;
+    } & DependencyTables;
+    const consumer=spec.package?.name+"@"+spec.package?.version;
+    const dir = dirname(manifest);
+    const name = spec.lib?.name ?? spec.package?.name?.replaceAll("-", "_");
+    if (!name) continue;
+    let lib = resolve(dir, spec.lib?.path ?? "src/lib.rs");
+    const suppliedPackage=packageRoots.has(dir);
+    const standard=!suppliedPackage && libraryRoot && manifest.startsWith(libraryRoot+sep);
+    let sourceRoot = suppliedPackage ? dir : standard ? libraryRoot : root;
+    if (!suppliedPackage && !standard && libraryRoot && lib.startsWith(upstreamLibrary+sep)) {
+      lib=resolve(libraryRoot,relative(upstreamLibrary,lib));
+      if (!within(libraryRoot,lib)) continue;
+      sourceRoot=libraryRoot;
+    }
+    const entry = spec.lib || existsSync(lib) ? lib : resolve(dir,spec.bin?.[0]?.path ?? "src/main.rs");
+    if (!entry.startsWith(sourceRoot + sep) || (sourceRoot!==root && !within(sourceRoot,entry))) continue;
+    const dependencies = new Map<string,string>();
+    const external = new Set(["std","core","alloc","proc_macro","test"]);
+    const cfg=new Set(flags);
+    if (sourceRoot===root) for (const rule of targets.withoutCfg ?? []) {
+      const [pkg,flag]=rule.split(":");
+      if (pkg===name) cfg.delete(flag);
+    }
+    const tables:DependencyTables[]=[spec];
+    const triple=targetTriple(cfg);
+    for (const [condition,table] of Object.entries(spec.target ?? {})) {
+      if (condition===triple || (condition.startsWith("cfg(") && cfgMatches(rustTokens(condition).slice(2,-1),cfg))) tables.push(table);
+    }
+    const edges:Edge[]=[];
+    const conditional=new Set<string>();
+    const rules={...spec.features};
+    const named=new Set(Object.values(rules).flat());
+    function collect(kind:keyof DependencyTables,local:Map<string,string>,other:Set<string>) {
+      for (const table of [spec,...Object.values(spec.target ?? {})]) {
+        for (const [key,value] of Object.entries(table[kind] ?? {})) {
+          conditional.add(key.replaceAll("-","_"));
+          if (typeof value==="object" && value.optional && !named.has("dep:"+key)) rules[key]??=["dep:"+key];
+        }
+      }
+      for (const table of tables) for (const [key,value] of Object.entries(table[kind] ?? {})) {
+        const alias=key.replaceAll("-","_");
+        const target=typeof value==="object" && value.path ? resolve(dir,value.path) : standard ? undefined : supplied(consumer,key,value);
+        edges.push({key,value,target,bind(){
+          if (target) local.set(alias,target);
+          else other.add(alias);
+        }});
+      }
+    }
+    collect("dependencies",dependencies,external);
+    const initial=[...flags].filter(f=>f.startsWith("feature=")).map(f=>f.slice(8));
+    if (!suppliedPackage) {
+      featureRoots.push(dir);
+      initial.push("default");
+    }
+    featurePackages.set(dir,{cfg,rules,edges,initial});
+    for (const rule of targets.features ?? []) {
+      const [pkg,feature]=rule.split(":");
+      if (pkg===name && sourceRoot===root) {
+        requestedFeatures.delete(rule);
+        if (rule.split(":").length!==2 || !Object.hasOwn(rules,feature)) throw new SyntaxError("未知 feature "+rule);
+        initial.push(feature);
+      }
+    }
+    const crate:Crate = {name, entry, sourceRoot, conditional, edition: spec.package?.edition ?? "2015", dependencies, cfg, external, macroSources, prelude, sourceRules, imports:new Map<string,string>(), macros:new Map<string,SymbolDef>()};
+    if (targets.tests && sourceRoot===root) {
+      const testDeps=new Map<string,string>(),testExternal=new Set<string>();
+      collect("dev-dependencies",testDeps,testExternal);
+      setupTests.push(()=>{
+        const dev=new Map([...dependencies,...testDeps]),other=new Set([...external,...testExternal]);
+        const base={...crate,cfg:new Set([...crate.cfg,"test"]),dependencies:dev,external:other};
+        if (spec.lib?.test!==false && existsSync(entry)) testRoots.push({...base,target:"unit",imports:new Map(),macros:new Map()});
+        for (const [path,test] of integrationTests(dir,spec.test ?? [],spec.package?.autotests!==false)) {
+          if (!within(root,path)) throw new SyntaxError("測試入口不存在或超出來源樹 "+path);
+          const missing=test["required-features"]?.filter(f=>!crate.cfg.has("feature="+f));
+          if (missing?.length) {
+            inactiveEntries.set(path,"測試入口缺少 feature "+missing.join(", "));
+            continue;
+          }
+          const deps=new Map(dev);
+          if (entry===lib && existsSync(lib)) deps.set(name,dir);
+          const target:Crate={...base,name:(test.name ?? path.split(sep).at(-1)!.slice(0,-3)).replaceAll("-","_"),
+            entry:path,target:"integration",dependencies:deps,imports:new Map(),macros:new Map()};
+          extra.set(path,target);
+          testRoots.push(target);
+        }
+      });
+    }
+    if (standard) sysroot.set(name,crate);
+    owners.set(dir, crate);
+    const build = resolve(dir,typeof spec.package?.build === "string" ? spec.package.build : "build.rs");
+    if (spec.package?.build !== false && within(sourceRoot,build)) {
+      const buildDeps = new Map<string,string>();
+      const buildExternal = new Set(["std","core","alloc"]);
+      collect("build-dependencies",buildDeps,buildExternal);
+      generators.set(crate,{file:build,deps:buildDeps});
+      if (sourceRoot===root) builds.set(build,{...crate,entry:build,dependencies:buildDeps,external:buildExternal,macros:new Map(),imports:new Map()});
+    }
+    if (!existsSync(entry)) continue;
+    if (entry !== lib || suppliedPackage) continue;
+    if (crates.has(name)) throw new SyntaxError("重複的 crate 名稱 " + name);
+    crates.set(name, crate);
+  }
+
+  if (requestedFeatures.size) throw new SyntaxError("未知 feature 目標 "+[...requestedFeatures].join(", "));
+  activatePackages(featurePackages,featureRoots);
+  // Only versions actually bound by compiler dependencies need distinct
+  // specifiers. Extra registry entries must not change an existing import.
+  const usedPackages=new Map<string,Set<string>>();
+  for (const crate of owners.values()) if (crate.sourceRoot===root) {
+    for (const dir of crate.dependencies.values()) {
+      const name=owners.get(dir)?.name;
+      if (!name || !packageRoots.has(dir)) continue;
+      const versions=usedPackages.get(name) ?? new Set<string>();
+      versions.add(dir);
+      usedPackages.set(name,versions);
+    }
+  }
+  for (const rule of targets.withoutCfg ?? []) {
+    const [pkg,flag]=rule.split(":");
+    const target=crates.get(pkg);
+    if (!target || target.sourceRoot!==root || !flag) throw new SyntaxError("未知 cfg 目標 "+rule);
+    target.cfg.delete(flag);
+  }
+  for (const setup of setupTests) setup();
+  for (const {entry,externs,edition} of standaloneTargets(root,targets)) {
+    const only=/^\s*\/\/@\s+only-(x86_64|aarch64)\b/m.exec(readFileSync(entry,"utf8"));
+    if (only && !flags.has("target_arch="+only[1])) {
+      inactiveEntries.set(entry,"獨立入口僅支援 "+only[1]);
+      continue;
+    }
+    if (extra.has(entry)) throw new SyntaxError("入口重複 "+entry);
+    const crate:Crate={name:entry.split(sep).at(-1)!.slice(0,-3).replaceAll("-","_"),entry,target:"standalone",
+      sourceRoot:root,edition,cfg:new Set(flags),dependencies:externs,external:new Set(["std","core","alloc","test","proc_macro"]),
+      macroSources,prelude,sourceRules,imports:new Map(),macros:new Map()};
+    extra.set(entry,crate);
+    testRoots.push(crate);
+  }
+  for (const group of targets.fragments ?? []) {
+    const fragments=group.split(",").map(file=>resolve(root,file));
+    if (fragments.length<2 || fragments.some(file=>!file.endsWith(".rs") || !within(root,file)) ||
+        new Set(fragments).size!==fragments.length) throw new SyntaxError("需要 --fragments=前段.rs,後段.rs");
+    const entry=fragments[0];
+    if (extra.has(entry)) throw new SyntaxError("入口重複 "+entry);
+    const crate:Crate={name:"fragments",entry,fragments,target:"fragments",sourceRoot:root,edition:"2024",
+      cfg:new Set(flags),dependencies:new Map(),external:new Set(["std","core","alloc","test","proc_macro"]),
+      macroSources,prelude,sourceRules,imports:new Map(),macros:new Map()};
+    extra.set(entry,crate);
+    testRoots.push(crate);
+  }
+  function manifestOwner(file: string) {
+    if (extra.has(file)) return extra.get(file);
+    if (builds.has(file)) return builds.get(file);
+    for (let dir = dirname(file); dir.startsWith(root + sep) || dir === root; dir = dirname(dir)) {
+      if (owners.has(dir)) return owners.get(dir);
+      if (dir === root) break;
+    }
+  }
+
+  // rustc_private can name a dependency that the compiler ships in the
+  // sysroot. Only consider unambiguous libraries used by compiler crates.
+  const privateDeps=new Map<string,Set<Crate>>();
+  for (const crate of owners.values()) if (crate.sourceRoot===root) {
+    for (const dir of crate.dependencies.values()) {
+      const lib=owners.get(dir);
+      if (!lib || !packageRoots.has(lib.sourceRoot)) continue;
+      const entries=privateDeps.get(lib.name) ?? new Set<Crate>();
+      entries.add(lib);
+      privateDeps.set(lib.name,entries);
+    }
+  }
+  const scopes = new Map<string, Scope>();
+  const expandedModules=new WeakMap<Scope,NonNullable<SymbolDef["expansion"]>>();
+  function scopeKey(crate:Crate,file:string,inline:string[]=[]) {
+    return [crate.target ?? "normal",crate.name,crate.entry,file,...inline].join("::");
+  }
+  function scopeFor(file: string, crate: Crate, dir: string, parent?: Scope, inline: string[] = [], body?: string[]): Scope {
+    const key=scopeKey(crate,file,inline);
+    const cached = scopes.get(key);
+    if (cached) return cached;
+    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:[], localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
+    if (body) scan(scope,body,child);
+    else {
+      const parts=!parent && crate.fragments ? crate.fragments : [file];
+      for (const part of parts) {
+        const tokens=configure(rustTokens(readFileSync(part,"utf8")),crate.cfg,true);
+        scan(scope,includes(part,tokens,crate.cfg,true,crate.sourceRoot),child);
+      }
+    }
+    if (!parent) for (const u of scope.uses) {
+      if (u.extern && u.local !== "_") crate.imports.set(u.local,u.path.at(-1)!);
+    }
+    for (const [n,mod] of scope.localModules.entries()) {
+      // Different functions can each have their own `mod inner`. Their
+      // parent for super:: is this module, not a synthetic block module.
+      mod.scope=scopeFor(file,crate,join(dir,mod.name),scope,[...inline,"#"+n,mod.name],mod.body);
+    }
+    scopes.set(key, scope);
+    return scope;
+  }
+  function rootScope(crate: Crate): Scope {
+    return scopeFor(crate.entry, crate, dirname(crate.entry));
+  }
+  function innerMacroUse(tokens:string[]) {
+    for (let i=0;tokens[i]==="#" && tokens[i+1]==="!" && tokens[i+2]==="[";i=groupEnd(tokens,i+2)) {
+      if (tokens[i+3]==="macro_use") return true;
+    }
+    return false;
+  }
+  function child(scope: Scope, name: string,innerOnly=false): Scope | undefined {
+    const decl = scope.modules.find(m => m.name === name);
+    if (!decl) return;
+    if (scope.children.has(name)) return scope.children.get(name);
+    if ( scope.modules.filter(m => m.name === name).length > 1) {
+      throw new SyntaxError("重複模組 " + name);
+    }
+    const stem = join(scope.dir, name);
+    if (decl.body) {
+      if (innerOnly && !innerMacroUse(decl.body)) return;
+      const dir = decl.path ? resolve(scope.dir, decl.path) : stem;
+      const sub = scopeFor(scope.file,scope.crate,dir,scope,[...scope.inline,name],decl.body);
+      const expansion=expandedModules.get(scope);
+      if (expansion) markExpansion(sub,expansion);
+      scope.children.set(name, sub);
+      return sub;
+    }
+    const files = decl.path !== undefined ? [resolve(scope.inline.length ? scope.dir : dirname(scope.file), decl.path)]
+      : [stem + ".rs", join(stem, "mod.rs")];
+    const found = files.filter(file => within(scope.crate.sourceRoot,file));
+    if (innerOnly) {
+      if (found.length!==1) return;
+      const text=readFileSync(found[0],"utf8");
+      if (!text.includes("macro_use") || !innerMacroUse(configure(rustTokens(text),scope.crate.cfg,true))) return;
+    }
+    if (found.length !== 1) throw new SyntaxError("模組檔不存在或不唯一 " + name);
+    for (let s: Scope | undefined = scope; s; s=s.parent) {
+      if (s.file === found[0]) throw new SyntaxError("循環 mod 宣告 " + name);
+    }
+    const sub = scopeFor(found[0], scope.crate, decl.path ? dirname(found[0]) : stem, scope);
+    if (sub.parent !== scope) throw new SyntaxError("同一來源對應多個模組 " + name);
+    scope.children.set(name, sub);
+    return sub;
+  }
+  // A test root has its own cfg, dev dependencies and crate:: namespace.
+  // A mirrored output file can represent only one of those contexts.
+  const entryPath=targets.testEntry && resolve(root,targets.testEntry);
+  const preferred=entryPath ? testRoots.find(t=>
+    (t.target==="unit" || t.target==="integration") && t.entry===entryPath) : undefined;
+  if (entryPath && !preferred) throw new SyntaxError(inactiveEntries.get(entryPath) ??
+    "找不到已啟用的測試入口 "+targets.testEntry);
+  const units=new Map(testRoots.filter(t=>t.target==="unit").map(t=>[t.entry,t]));
+  const secondary=testRoots.filter(t=>t.target==="integration" || t.target==="standalone");
+  const memberships=new Map<string,Set<Crate>>();
+  const indexedTargets=new Set<Crate>();
+  function indexTarget(crate:Crate) {
+    if (indexedTargets.has(crate) || !existsSync(crate.entry)) return;
+    indexedTargets.add(crate);
+    const seen=new Set<Scope>();
+    function visit(scope:Scope) {
+      if (seen.has(scope)) return;
+      seen.add(scope);
+      const set=memberships.get(scope.file) ?? new Set<Crate>();
+      set.add(crate);
+      memberships.set(scope.file,set);
+      for (const decl of scope.modules) {
+        try { visit(child(scope,decl.name)!); }
+        catch (e) {
+          // An invalid sibling is diagnosed when that module is resolved.
+          if (!(e instanceof SyntaxError)) throw e;
+        }
+      }
+    }
+    try { visit(rootScope(crate)); }
+    catch (e) {
+      // A broken auxiliary crate must not prevent unrelated files loading.
+      // locate() reports the original failure for its own root.
+      if (!(e instanceof SyntaxError)) throw e;
+    }
+  }
+  function owner(file:string) {
+    const inactive=inactiveEntries.get(file);
+    if (inactive) throw new SyntaxError(inactive);
+    const normal=manifestOwner(file);
+    if (!testRoots.length || normal?.target || builds.has(file)) return normal;
+    // Auditing visits each target independently. Only translation needs to
+    // assign one owner to each physical file, including #[path] children.
+    while (secondary.length) indexTarget(secondary.pop()!);
+    if (preferred) indexTarget(preferred);
+    const unit=normal && units.get(normal.entry);
+    if (unit) indexTarget(unit);
+    const choices=memberships.get(file);
+    if (!choices?.size) return normal;
+    if (preferred && choices.has(preferred)) return preferred;
+    if (normal) {
+      indexTarget(normal);
+      if (choices.has(normal)) return normal;
+    }
+    if (choices.size===1) return choices.values().next().value;
+    throw new SyntaxError("檔案屬於多個測試入口，請指定 --test-entry="+
+      [...choices].map(c=>relative(root,c.entry)).sort().join(" 或 "));
+  }
+  function locate(file: string) {
+    const crate = owner(file);
+    if (!crate || !existsSync(crate.entry)) throw new SyntaxError("沒有 crate 入口 " + file);
+    const start = rootScope(crate);
+    const location=scopeKey(crate,file);
+    if (!scopes.has(location)) {
+      const visited = new Set<Scope>();
+      function visit(scope: Scope) {
+        if (visited.has(scope)) return;
+        visited.add(scope);
+        for (const decl of scope.modules) {
+          const sub = child(scope, decl.name)!;
+          if (sub.file === file) return;
+          visit(sub);
+          if (scopes.has(location)) return;
+        }
+      }
+      visit(start);
+    }
+    const result = scopes.get(location);
+    if (!result) throw new SyntaxError("未由 mod 宣告 " + file);
+    return result;
+  }
+
+  function moduleRef(scope: Scope): Resolved {
+    const owner = scope.parent ?? scope;
+    const decl = scope.parent?.modules.find(m => owner.children.get(m.name) === scope);
+    const name = decl?.name ?? scope.crate.name;
+    const vis = decl?.vis ?? "pub";
+    return {def:{name, kind:"mod", owner, vis, module:scope, inferred:scope.inferred, expansion:expandedModules.get(scope)}, name, via:owner, vis};
+  }
+  function reference(def: SymbolDef): Resolved {
+    return {def, via:def.owner, vis:def.vis, name:def.name};
+  }
+  function rebind(scope: Scope, local: string, vis: Visibility, item: Resolved): Resolved {
+    const limit = ancestor(scope, vis);
+    if (limit ? !visible(item, limit) : item.vis !== "pub") {
+      throw new SyntaxError("匯出超過原始可見性 " + local);
+    }
+    // Preserve public module aliases through path traversal. Keep the
+    // definition and visibility attached to the actual Rust declaration.
+    const route=item.def.module && vis==="pub" ? rustPath(scope,local) : undefined;
+    return {def:item.def, via:scope, name:local, vis,route,variant:item.variant};
+  }
+
+  // #[macro_export] makes a nested declaration visible at the crate root.
+  // Discover those definitions on demand even before a whole-tree audit.
+  const indexed = new Set<Crate>();
+  function indexMacros(crate:Crate) {
+    if (indexed.has(crate)) return;
+    indexed.add(crate);
+    function visit(scope:Scope) {
+      for (const mod of scope.modules) visit(child(scope,mod.name)!);
+    }
+    visit(rootScope(crate));
+  }
+
+  // Follow explicit package dependencies for macro-generated declarations.
+  // Guard against recursive package lookups while scanning the provider.
+  const loadingRules=new Set<Crate>();
+  function sourceRules(crate:Crate,path:string[],implicit=false):Rule[]|undefined {
+    if (path.length<2 || (crate.sourceRoot!==root && (implicit || !packageRoots.has(crate.sourceRoot)))) return;
+    const [alias,...parts]=path;
+    const dir=crate.dependencies.get(alias);
+    const origin=dir ? owners.get(dir) : sysroot.get(alias);
+    if (!origin || origin.sourceRoot===root || loadingRules.has(origin) || origin===crate) return;
+    loadingRules.add(origin);
+    try { return exportedRules(origin,parts,implicit,crate.edition); }
+    finally { loadingRules.delete(origin); }
+  }
+  function exportedRules(origin:Crate,parts:string[],implicit:boolean,editionName:string) {
+    const base=rootScope(origin);
+    const name=parts.at(-1)!;
+    if (implicit) {
+      if (!origin.macros.has(name)) return;
+      const prelude=child(base,"prelude");
+      const edition=prelude && child(prelude,"rust_"+editionName);
+      if (!edition || lookup(edition,name,new Set())?.def!==origin.macros.get(name)) return;
+    }
+    let item=lookup(base,parts[0],new Set());
+    for (const next of parts.slice(1)) {
+      if (!item?.def.module || item.vis!=="pub") return;
+      item=lookup(item.def.module,next,new Set());
+    }
+    if (item?.def.kind==="macro" && item.vis==="pub" && item.def.owner.crate===origin) {
+      return item.def.owner.rules.get(item.def.name);
+    }
+  }
+
+  const published=publishedIndex(targets.published ?? [],targets.sharedOutputs ?? []);
+  // A supplied OUT_DIR takes precedence over static generator evidence.
+  function buildItems(scope:Scope,filename:string) {
+    const crate=scope.crate;
+    const dir=outDirs.get(packageRoots.get(crate.sourceRoot) ?? crate.name);
+    if (dir) {
+      const file=resolve(dir,filename);
+      if (!within(resolve(dir),file)) throw new SyntaxError("找不到生成檔 "+filename);
+      const tokens=configure(rustTokens(readFileSync(file,"utf8")),crate.cfg,true);
+      const existing=new Set(scope.names.keys());
+      scan(scope,tokens,child);
+      for (const [name,item] of scope.names) if (!existing.has(name)) item.generated=filename;
+      return;
+    }
+    const generator=generators.get(crate);
+    if (!generator) return;
+    const build=configure(rustTokens(readFileSync(generator.file,"utf8")),crate.cfg,true);
+    for (const [alias,path] of generator.deps) {
+      const provider=owners.get(path);
+      if (!provider || !build.includes(alias)) continue;
+      const read=(file:string)=>configure(rustTokens(readFileSync(file,"utf8")),provider.cfg,true);
+      const entry=read(provider.entry);
+      if (!entry.includes(JSON.stringify(filename))) continue;
+      const items=generatedItems(build,alias,entry,name=>{
+        const file=join(dirname(provider.entry),name+".rs");
+        if (within(provider.sourceRoot,file)) return read(file);
+      },filename);
+      for (const {name,kind,origin} of items) if (!scope.names.has(name)) {
+        const id=packageRoots.get(crate.sourceRoot);
+        const proof=id && published(id+"/"+filename,rustPath(scope,name),kind,crate.cfg);
+        if (proof===null) continue;
+        if (proof) {
+          scan(scope,proof.tokens,child);
+          const def=scope.names.get(name);
+          if (!def || def.kind!==kind || def.vis!=="pub") throw new SyntaxError("無法驗證生成宣告 "+name);
+          def.generated=filename;
+          def.published={detail:proof.detail,shared:proof.shared};
+        } else scope.names.set(name,{owner:scope,name,kind,vis:"pub",inferred:"build.rs -> "+origin});
+      }
+    }
+  }
+
+  // Expand after scanning imports, as a use alias may follow the invocation.
+  function expandDeclarations(scope:Scope,seen:Set<string>) {
+    const calls=scope.calls;
+    if (!calls.length) return;
+    scope.calls=[];
+    for (const {path,args,impl} of calls) {
+      if (path.length===1 && path[0]==="include") {
+        const filename=outFilename(args);
+        if (filename) buildItems(scope,filename);
+        continue;
+      }
+      const source=path.length===1 ? scope.uses.find(u=>u.local===path[0])?.path : path;
+      const local=path.length===1 ? scope.names.get(path[0]) : undefined;
+      if (local?.callback) {
+        expandCallback(scope,local,args,seen);
+        continue;
+      }
+      if (!source && !scope.noPrelude && !local && !scope.localMacros.has(path[0])) {
+        const rules=scope.crate.prelude.has(path[0]) ? scope.crate.macroSources.get("std")?.get(path[0])
+          : sourceRules(scope.crate,["std",path[0]],true);
+        const expanded=rules && expandImports(rules,args,"std");
+        if (expanded) scan(scope,configure(expanded,scope.crate.cfg,true),child);
+      }
+      if (!source || source.length<2) continue;
+      const base=source.slice(0,-1);
+      const provider=follow(scope,base,seen)?.def.module;
+      if (!provider) continue;
+      const name=source.at(-1)!;
+      const def=lookup(provider,name,seen);
+      if (!def || def.def.kind!=="macro" || !visible(def,scope)) continue;
+      if (def.def.callback) {
+        expandCallback(scope,def.def,args,seen);
+        continue;
+      }
+      if (def.def.proc?.delegate && def.def.proc.attribute===!!impl) {
+        const info=procInfo(def.def);
+        const tokens=info && tryTemplate(()=>impl
+          ? info.trait?.(args,impl)
+          : info.expand?.(args) ?? symbolTokens(info.source,info.sections,args,macroEnv));
+        if (tokens) {
+          const origin=def.def.owner.crate.name+"::"+def.def.name;
+          const expansion={origin,tokens};
+          const previous=new Set(scope.names.keys());
+          const count=scope.modules.length;
+          const input=procInput(path,!!impl,args);
+          if (input) for (const key of [input.name,...input.constants]) scope.inputs.delete(key);
+          // The original impl was already visited for local imports. Only
+          // index the new trait once, keeping the whole expansion for inspection.
+          const declarations=impl ? tokens.slice(0,itemEnd(tokens,0)) : tokens;
+          scan(scope,configure(declarations,scope.crate.cfg,true),child);
+          for (const [key,item] of scope.names) if (!previous.has(key)) item.expansion=expansion;
+          for (const mod of scope.modules.slice(count)) markExpansion(child(scope,mod.name)!,expansion);
+          continue;
+        }
+        if (impl) continue;
+        const callback=info?.callback;
+        for (const {label,module,vis} of info?.sections ?? []) {
+          const names=sectionNames(args,label);
+          if (!names.length || scope.modules.some(m=>m.name===module)) continue;
+          scope.modules.push({name:module,vis,body:[]});
+          const sub=child(scope,module)!;
+          sub.inferred=def.def.owner.crate.name+"::"+def.def.name;
+          for (const name of names) sub.names.set(name,{owner:sub,name,kind:"const",vis:"pub",inferred:sub.inferred});
+        }
+        if (callback && !scope.names.has(callback.name)) {
+          scope.names.set(callback.name,{owner:scope,name:callback.name,vis:callback.vis,kind:"macro",
+            inferred:def.def.owner.crate.name+"::"+def.def.name,callback:callback.groups,
+            callbackArgs:tryTemplate(()=>queryArguments(info.source,info.fn,args,callback.groups))});
+        }
+        continue;
+      }
+      const rules=def.def.owner.rules.get(def.def.name);
+      if (!rules) continue;
+      const origin=def.def.owner.crate;
+      const expanded=expandImports(rules,args,origin===scope.crate ? "crate" : "$crate:"+origin.name);
+      if (!expanded) continue;
+      const body=configure(expanded,scope.crate.cfg,true);
+      // Extract only complete top-level declarations. An impl, a nested
+      // macro invocation or its arguments must not become a module binding.
+      for (let cursor=0;cursor<body.length;) {
+        if (body[cursor]==="#" && body[cursor+1]==="[") { cursor=groupEnd(body,cursor+1); continue; }
+        const start=visibility(body,cursor).end;
+        const end=itemEnd(body,start);
+        if (end<=cursor) break;
+        if ((body[start+1]==="!" && scope.rules.has(body[start])) ||
+            ["type","struct","enum","trait","union","const","static","fn","use"].includes(body[start])) {
+          scan(scope,body.slice(cursor,end),child);
+        }
+        cursor=end;
+      }
+    }
+  }
+
+  function markExpansion(scope:Scope,expansion:NonNullable<SymbolDef["expansion"]>) {
+    expandedModules.set(scope,expansion);
+    for (const item of scope.names.values()) item.expansion=expansion;
+  }
+  function expandCallback(scope:Scope,producer:SymbolDef,args:string[],seen:Set<string>) {
+    if (!producer.callback || args.length!==2 || args[1]!=="!") return;
+    const callback=scope.localMacros.get(args[0]) ?? follow(scope,[args[0]],seen)?.def;
+    if (callback?.kind!=="macro") return;
+    const rules=callback.owner.rules.get(callback.name);
+    if (rules?.length!==1) return;
+    if (producer.callbackArgs) {
+      const tokens=expandImports(rules,producer.callbackArgs,callback.owner.crate===scope.crate ? "crate" : "$crate:"+callback.owner.crate.name);
+      if (tokens) {
+        const expansion={origin:producer.inferred+" -> "+producer.name+" -> "+callback.name,tokens};
+        const existing=new Set(scope.names.keys());
+        const oldMacros=new Set(scope.localMacros.keys());
+        const count=scope.modules.length;
+        scan(scope,configure(tokens,scope.crate.cfg,true),child);
+        for (const [name,item] of scope.names) if (!existing.has(name)) item.expansion=expansion;
+        for (const [name,item] of scope.localMacros) if (!oldMacros.has(name)) item.expansion=expansion;
+        for (const mod of scope.modules.slice(count)) markExpansion(child(scope,mod.name)!,expansion);
+        return;
+      }
+    }
+    const {pattern,expansion}=rules[0];
+    for (const item of callbackItems(producer.callback,pattern,expansion)) {
+      if (scope.names.has(item.name)) continue;
+      scope.names.set(item.name,{...item,owner:scope,
+        inferred:producer.inferred+" -> "+producer.name+" -> "+callback.name});
+    }
+  }
+  function analyzeProc(source:string[],fn:string,attribute:boolean) {
+    return {
+      source, fn,
+      trait:attribute ? traitExpander(source,fn) : undefined,
+      expand:attribute ? undefined : quoteExpander(source,fn),
+      sections:procSections(source,fn),
+      shape:procShape(source,fn),
+      callback:procCallback(source,fn),
+    };
+  }
+  const analyses = new Map<SymbolDef,ReturnType<typeof analyzeProc>>();
+  function procInfo(macro:SymbolDef) {
+    if (!macro.proc?.delegate) return;
+    const cached=analyses.get(macro);
+    if (cached) return cached;
+    const {module,fn}=macro.proc.delegate;
+    const source=child(macro.owner,module);
+    const tokens=source && !source.inline.length && source.names.get(fn)?.kind==="fn" ?
+      configure(rustTokens(readFileSync(source.file,"utf8")),source.crate.cfg,true) : [];
+    const info=analyzeProc(tokens,fn,macro.proc.attribute);
+    analyses.set(macro,info);
+    return info;
+  }
+  function inferred(scope:Scope,name:string,seen:Set<string>):SymbolDef|undefined {
+    const input=scope.inputs.get(name);
+    if (!input) return;
+    const macro=follow(scope,input.path,seen)?.def;
+    if (!macro?.proc?.delegate || macro.proc.attribute!==input.attribute) return;
+    const shape=procInfo(macro)?.shape;
+    if (shape?.kind!==input.kind || (name!==input.name && !shape.constants)) return;
+    return {owner:scope,vis:input.vis,name,kind:name===input.name?input.kind:"const",
+      inferred:macro.owner.crate.name+"::"+macro.name};
+  }
+  // Prefer explicit bindings over globs. A visited pair cuts off cycles.
+  const known = new Map<string, Resolved>();
+  function lookup(scope: Scope, name: string, seen: Set<string>,prefix=false): Resolved | undefined {
+    const key=scopeKey(scope.crate,scope.file,scope.inline)+"::"+name+(prefix ? "::*" : "");
+    if (seen.has(key)) return;
+    const prior = known.get(key);
+    if (prior) return prior;
+    const result = lookupName(scope,name,seen,key,prefix);
+    if (result) known.set(key,result);
+    return result;
+  }
+  function lookupName(scope: Scope, name: string, seen: Set<string>, key: string,prefix:boolean): Resolved | undefined {
+    const next = new Set(seen).add(key);
+    expandDeclarations(scope,next);
+    const sub = child(scope, name);
+    if (sub && prefix) return moduleRef(sub);
+    const def = scope.names.get(name) ?? inferred(scope,name,next);
+    const explicit = scope.uses.filter(u => !u.glob && u.local === name && name !== "_");
+    // A direct use and a macro invocation must both see #[macro_export]
+    // even when a sibling module hasn't been visited by an audit yet.
+    if (!scope.parent && (scope.crate.sourceRoot===root || packageRoots.has(scope.crate.sourceRoot)) &&
+        !sub && !def && !explicit.length && !scope.crate.macros.has(name)) {
+      indexMacros(scope.crate);
+    }
+    if (!scope.parent && scope.crate.macros.has(name) && !def && !explicit.length) {
+      return {def:scope.crate.macros.get(name)!,via:scope,name,vis:"pub"};
+    }
+    if (sub && !def && !explicit.length) return moduleRef(sub);
+    const valueOnly=def && ["fn","const","static"].includes(def.kind);
+    if (def && !(prefix && valueOnly && explicit.length)) return reference(def);
+    // A derive macro and a trait can be in scope under the same spelling.
+    // Keep the macro as a fallback while looking for a type/value binding.
+    let macro: Resolved | undefined, value: Resolved | undefined;
+    for (const u of explicit) {
+      const local = !prefix && !u.selfImport && u.path.length === 1 && scope.localMacros.get(u.path[0]);
+      const item = local ? reference(local) : follow(scope,u.path,next,u.extern,prefix || u.selfImport);
+      if (!item || (u.selfImport && !hasTypeName(item))) continue;
+      const isMacro = item.def.kind === "macro";
+      if (isMacro ? macro : value) throw new SyntaxError("重複名稱 " + name);
+      const binding = rebind(scope,name,u.vis,item);
+      if (isMacro) macro=binding;
+      else value=binding;
+    }
+    if (value) return value;
+    if (def) return reference(def);
+    if (sub && !macro) return moduleRef(sub);
+    let candidate: Resolved | undefined;
+    for (const u of scope.uses.filter(u => u.glob)) {
+      const source = follow(scope, u.path, next, u.extern,true);
+      if (!source || source.def.external) continue;
+      const item = member(source, name, next,prefix);
+      if (!item || !visible(item, scope)) continue;
+      if (item.def.kind === "macro") {
+        macro ??= u.vis === "pub" && item.vis !== "pub" ? item : rebind(scope,name,u.vis,item);
+        continue;
+      }
+      if (candidate && !sameBinding(candidate,item)) throw new SyntaxError("萬用匯入名稱衝突 " + name);
+      candidate = u.vis === "pub" && item.vis !== "pub" ? item : rebind(scope, name, u.vis, item);
+    }
+    return candidate ?? macro;
+  }
+  function member(item: Resolved, name: string, seen: Set<string>,prefix=false): Resolved | undefined {
+    if (item.def.module) {
+      const result=lookup(item.def.module,name,seen,prefix);
+      return result && item.route ? {...result,route:item.route+"::"+name} : result;
+    }
+    if (item.def.external) {
+      return reference({...item.def, name, external:[...item.def.external,name]});
+    }
+    if (!item.variant && item.def.variants?.includes(name)) return {...item, variant:name, name: item.name + "." + name};
+  }
+  function follow(scope: Scope, path: string[], seen = new Set<string>(), isExtern = false, asPrefix=false): Resolved | undefined {
+    const parts = [...path];
+    const absolute = parts[0] === "";
+    if (absolute) parts.shift();
+    let current: Resolved | undefined;
+    if (parts[0]?.startsWith("$crate:")) {
+      // A compiler-generated token. Even through a re-export, $crate
+      // refers to the defining crate, independent of the caller's imports.
+      const origin=crates.get(parts.shift()!.slice(7));
+      if (!origin) return;
+      current=moduleRef(rootScope(origin));
+    } else if (!absolute && ["crate","self","super"].includes(parts[0])) {
+      let base = scope;
+      if (parts[0] === "crate") {
+        base = rootScope(scope.crate);
+        parts.shift();
+      } else {
+        if (parts[0] === "self") parts.shift();
+        while (parts[0] === "super") {
+          if (!base.parent) throw new SyntaxError("super 超出 crate");
+          base = base.parent;
+          parts.shift();
+        }
+      }
+      current = moduleRef(base);
+    } else if (!isExtern && scope.crate.edition === "2015" &&
+      !(parts[0]===(rootScope(scope.crate).noPrelude ? "core" : "std") && !scope.crate.imports.has(parts[0]))) {
+      current = moduleRef(rootScope(scope.crate));
+    } else {
+      const first = parts.shift()!;
+      if (!absolute) {
+        // A module and a same-named function can coexist. A path prefix
+        // always uses the module, even inside a re-export of that function.
+        const prefix = asPrefix || parts.length>0;
+        current = lookup(scope,first,seen,prefix);
+        if (prefix && current?.def.kind==="macro") current=undefined;
+        const local = scope.localMacros.get(first);
+        if (!current && local && !prefix) current = reference(local);
+      }
+      if (!current) {
+        const declared = isExtern ? first : scope.crate.imports.get(first);
+        const name = declared ?? first;
+        const dir = scope.crate.dependencies.get(name);
+        if (declared && !dir && scope.crate.conditional?.has(name) && !scope.crate.external.has(name)) return;
+        const shipped=declared && scope.crate.rustcPrivate ? privateDeps.get(name) : undefined;
+        const dep = dir ? owners.get(dir) ?? extra.get(dir) : declared ? crates.get(name) ?? (shipped?.size===1 ? [...shipped][0] : undefined) :
+          scope.crate.external.has(name) ? sysroot.get(name) : undefined;
+        if (declared === "crate") current = moduleRef(rootScope(scope.crate));
+        else if (dep && existsSync(dep.entry)) current = moduleRef(rootScope(dep));
+        else if (declared || scope.crate.external.has(name)) {
+          current = reference({name,kind:"external",owner:scope,vis:"pub",external:[name]});
+        }
+      }
+    }
+    for (let i=0;i<parts.length;i++) {
+      if (!current) return;
+      const name = parts[i];
+      current = member(current,name,seen,asPrefix || i+1<parts.length);
+      if (current && !visible(current, scope)) throw new SyntaxError("項目不可見 " + path.join("::"));
+    }
+    return current;
+  }
+
+  // Block imports are visible throughout their own block, including to
+  // earlier use items. Explicit self:: still starts at the enclosing module.
+  type Use = Directives["uses"][number];
+  // A grouped self imports only the type namespace (rust-lang/rust#38293).
+  // Unavailable external sources are reported separately by the audit.
+  function hasTypeName(item:Resolved) {
+    return !!(item.def.external || item.def.inferred || item.def.module ||
+      ["type","struct","union","enum","trait"].includes(item.def.kind));
+  }
+  function blockBinding(scope:Scope,u:Use,frames:Use[][],cache:Map<Use,Resolved|undefined>,prefix:boolean) {
+    const first=u.path[0];
+    if (u.extern || !first || ["self","super","crate"].includes(first)) return;
+    // A glob may itself rely on another glob in this frame. Resolve each
+    // source once per lookup, and break cycles while that source is active.
+    function source(binding:Use,i:number) {
+      if (cache.has(binding)) return cache.get(binding);
+      cache.set(binding,undefined);
+      const item=imported(scope,binding,frames.slice(i),cache,true);
+      if (item) cache.set(binding,item);
+      return item;
+    }
+    for (let i=0;i<frames.length;i++) {
+      const frame=frames[i];
+      const localEnum=scope.localEnums.find(e=>e.frame===frame && e.def.name===first)?.def;
+      if (localEnum) return reference(localEnum);
+      const mod=scope.localModules.find(m=>m.frame===frame && m.name===first)?.scope;
+      if (mod) return moduleRef(mod);
+      const binding=frame.find(v=>v.local===first && v.local!=="_" && v!==u && !v.glob);
+      const explicit=binding && source(binding,i);
+      if (explicit && (!prefix || explicit.def.kind!=="macro")) return explicit;
+      let candidate:Resolved|undefined;
+      for (const glob of frame) {
+        if (!glob.glob || glob===u) continue;
+        const base=source(glob,i);
+        if (!base || base.def.external) continue;
+        const item=member(base,first,new Set(),prefix);
+        if (!item || !visible(item,scope) || (item.def.kind==="macro" && prefix)) continue;
+        if (candidate && !sameBinding(candidate,item)) throw new SyntaxError("萬用匯入名稱衝突 "+first);
+        candidate=item;
+      }
+      if (candidate) return candidate;
+    }
+  }
+  function imported(scope:Scope,u:Use,frames:Use[][]=[],cache=new Map<Use,Resolved|undefined>(),asPrefix=false):Resolved|undefined {
+    const prefix=asPrefix || u.glob || !!u.selfImport;
+    let item=frames.length ? blockBinding(scope,u,frames,cache,prefix || u.path.length>1) : undefined;
+    if (!item) item=follow(scope,u.path,undefined,u.extern,prefix);
+    else for (let i=1;i<u.path.length;i++) {
+      item=member(item,u.path[i],new Set(),prefix || i+1<u.path.length);
+      if (!item) return;
+      if (!visible(item,scope)) throw new SyntaxError("項目不可見 "+u.path.join("::"));
+    }
+    return item && u.selfImport && !hasTypeName(item) ? undefined : item;
+  }
+
+  function checkGlob(item:Resolved) {
+    if (item.variant || (!item.def.module && !item.def.variants && !item.def.external && !item.def.inferred))
+      throw new SyntaxError("萬用匯入需要模組或列舉 "+item.name);
+  }
+
+  function globNames(item: Resolved, seen = new Set<Scope>()): Set<string> {
+    const scope = item.def.module;
+    if (!scope) {
+      if (item.def.external) throw new SyntaxError("萬用匯入缺少外部來源 "+item.def.external.join("::"));
+      checkGlob(item);
+      if (!item.def.variants) throw new SyntaxError("萬用匯入缺少定義 "+item.name);
+      return new Set(item.def.variants);
+    }
+    if (seen.has(scope)) return new Set();
+    seen.add(scope);
+    expandDeclarations(scope,new Set());
+    const names = new Set([...scope.names.keys(), ...scope.modules.map(m => m.name)]);
+    for (const u of scope.uses) {
+      if (!u.glob) {
+        if (u.local !== "_") names.add(u.local);
+      } else {
+        const nested = follow(scope, u.path, undefined, u.extern,true);
+        if (nested) for (const n of globNames(nested, seen)) names.add(n);
+      }
+    }
+    return names;
+  }
+
+  // Derive the Rust name from mod declarations. The disk path can be a
+  // mod.rs, a #[path] override, or a file below an inline namespace.
+  function rustPath(dep: Scope, item?: string): string {
+    const segments = item ? [item] : [];
+    for (let s=dep; s.parent; s=s.parent) segments.unshift(moduleRef(s).name);
+    return [dep.crate.name,...segments].join("::");
+  }
+
+  function staticCow(scope:Scope,path:string[]) {
+    const alias=follow(scope,path)?.def;
+    if (!alias?.cowAlias) return false;
+    const cow=lookup(alias.owner,alias.cowAlias,new Set())?.def.external?.join("::");
+    return cow==="std::borrow::Cow" || cow==="alloc::borrow::Cow";
+  }
+
+  function publicFields(def:SymbolDef) {
+    const result=new Map<string,string>();
+    for (const [field,ty] of def.scalarFields ?? []) {
+      if (!def.owner.names.has(ty) && !def.owner.uses.some(u=>u.glob || u.local===ty))
+        result.set(field,ty==="bool" ? "boolean" : "number");
+    }
+    for (const [field,{name,optional,slice}] of def.borrowedFields ?? []) {
+      const sibling=def.owner.names.get(name);
+      if (!sibling?.lifetimeOnly || !declaredTypes(def.owner).has(name)) continue;
+      if (optional && (def.owner.names.has("Option") || def.owner.uses.some(u=>u.glob || u.local==="Option"))) continue;
+      result.set(field,(slice ? "readonly "+name+"[]" : name)+(optional ? " | null" : ""));
+    }
+    for (const [field,alias] of def.stringFields ?? []) {
+      if (staticCow(def.owner,[alias])) result.set(field,"string");
+    }
+    return result;
+  }
+
+  function declaredTypes(owner:Scope) {
+    const types=new Map<string,string[]>();
+    for (const def of owner.names.values()) {
+      if (def.owner!==owner || def.vis!=="pub" || def.inferred || def.generated || def.foreign || def.external ||
+          !["struct","enum","type"].includes(def.kind) || !def.parameters) continue;
+      if ([def.name,...def.parameters].some(name=>tsName(name)!==name ||
+          ["any","unknown","string","number","boolean","bigint","symbol","never","object","undefined"].includes(name))) continue;
+      types.set(def.name,def.parameters);
+    }
+    return types;
+  }
+
+  function publicScope(scope: Scope) {
+    for (let current=scope; current.parent; current=current.parent) {
+      if (moduleRef(current).vis!=="pub") return false;
+    }
+    return true;
+  }
+
+  // A facade may still depend on untranslated modules. Its exact public
+  // Rust name can point at a completed definition with the same TS export.
+  // Never substitute a whole namespace, a renamed item or an inferred name.
+  const forwardedBy=new Map<string,string>();
+  function directProvider(item:Resolved) {
+    const {def,via,name}=item;
+    return via!==def.owner && via.file!==def.owner.file && !via.inline.length && !def.owner.inline.length &&
+      via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root &&
+      item.vis==="pub" && def.vis==="pub" && publicScope(via) && name===def.name &&
+      !def.module && !item.variant && !def.generated && !def.inferred && !def.expansion && !def.foreign &&
+      ["enum","struct","fn","const","type"].includes(def.kind);
+  }
+  const runtimeExports=new Map<string,Set<string>>();
+  function hasExport(ts:string,def:SymbolDef) {
+    const name=def.name;
+    if (!/^\w+$/.test(name)) return false;
+    const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
+    if (def.kind==="type") return declaration("type");
+    if (def.kind==="struct" && !def.hasConstructor) return declaration("interface");
+    // A type alias, ambient declaration or text inside a template cannot
+    // satisfy a value import. Ask Bun which exports survive TS erasure.
+    let values=runtimeExports.get(ts);
+    if (!values) {
+      try { values=new Set(new Bun.Transpiler({loader:"ts"}).scan(ts).exports); }
+      catch { return false; }
+      runtimeExports.set(ts,values);
+    }
+    if (!values.has(name)) return false;
+    if (def.kind==="fn") return declaration("function");
+    if (def.kind==="struct") return declaration("(?:abstract )?class");
+    if (def.kind==="enum" && def.layout==="mixed") return declaration("const") && declaration("type");
+    return declaration(def.kind);
+  }
+
+  function completeExports(ts:string,bindings:ReadonlyMap<string,{item:Resolved}>) {
+    // Bun scans runtime exports. Generated type-only declarations are
+    // erased, so check them separately and decline indirect TS exports.
+    if (/^export\s+(?:\*|\{|default\b|type\s+\{)/m.test(ts)) return false;
+    const values=new Set(new Bun.Transpiler({loader:"ts"}).scan(ts).exports);
+    const types=new Set([...ts.matchAll(/^export (?:type|interface) (\w+)/gm)].map(m=>m[1]));
+    const names=new Set([...values,...types]);
+    if (names.size!==bindings.size) return false;
+    for (const [name,{item}] of bindings) {
+      if (!names.has(name) || (!values.has(name) && !["struct","type"].includes(item.def.kind))) return false;
+    }
+    return true;
+  }
+
+  function resolver(file: string, dest: string, load: (dep: string) => string | undefined,
+                    aliases = false): ResolveUse {
+    function moduleName(scope:Scope,name:string) {
+      const kind=scope.names.get(name)?.kind;
+      return kind && ["fn","const","static"].includes(kind) ? "$"+name : tsName(name);
+    }
+    function packageModule(via:Scope,pkg:string) {
+      const name=via.crate.name;
+      const versions=usedPackages.get(name);
+      const base=versions?.size===1 && versions.has(via.crate.sourceRoot) && !crates.has(name) ? name : pkg;
+      return [base,...rustPath(via).split("::").slice(1)].join("/");
+    }
+    // Several sysroot crates live under one library root. Key declarations
+    // by the defining crate, including when std reexports core through alloc.
+    function standardCrate(crate:Crate) {
+      return sysroot.get(crate.name)===crate;
+    }
+    function atomicBinding(item:Resolved) {
+      const {def}=item;
+      if (def.foreign || def.generated || (def.external && def.owner.crate.conditional?.has(def.external[0]))) return;
+      const path=def.external?.join("::") ??
+        (standardCrate(def.owner.crate) ? rustPath(def.owner,def.name) : "");
+      const match=/^(?:std|core)::sync::atomic::(AtomicU64|Ordering)(?:::(\w+))?$/.exec(path);
+      if (!match) return;
+      const variant=item.variant ?? match[2];
+      if (variant) return match[1]==="Ordering" && atomicOrders.includes(variant) ? "Ordering."+variant : undefined;
+      if (match[1]==="AtomicU64" && !flags.has("target_has_atomic=64")) return;
+      return match[1];
+    }
+    function packageType(item:Resolved,arity?:number) {
+      const {def,via}=item;
+      const provider=def.owner;
+      const standard=standardCrate(provider.crate) && standardCrate(via.crate);
+      const pkg=standard ? "sysroot-"+provider.crate.name : packageRoots.get(provider.crate.sourceRoot);
+      const parameters=def.parameters ?? def.explicitParameters;
+      if (!aliases || !managed || !pkg || (!standard && (via.crate!==provider.crate || item.route)) || item.variant ||
+          !(["struct","type"].includes(def.kind) || (standard && def.kind==="enum")) || def.vis!=="pub" || item.vis!=="pub" || def.foreign || def.inferred ||
+          def.generated || def.external || def.expansion || !parameters) return;
+      if (arity!==undefined && arity!==parameters.length) throw new SyntaxError("無法確認套件型別參數 "+item.name);
+      const path=rustPath(provider,def.name).split("::").slice(1);
+      const route=rustPath(via).split("::").slice(1);
+      if (!/^[\w.+-]+$/.test(pkg) || ![...path,...route,item.name,...parameters].every(id=>
+          /^[A-Za-z_]\w*$/.test(id) && tsName(id)===id)) throw new SyntaxError("不支援的套件型別名稱 "+item.name);
+      const surface=standard ? "sysroot-"+via.crate.name : pkg;
+      const spec=packageModule(via,surface);
+      const key=[pkg,...path].join("::");
+      const target=join(out,"@deps",pkg,...path)+".types.d.ts";
+      const source=typePaths.request(resolve(file),key,target,()=>opaqueDeclarations(
+        key.slice(0,key.lastIndexOf("::")),new Map([[def.name,parameters]])));
+      externalTypes.request(resolve(file),{module:spec,pkg:surface,source,name:def.name,local:item.name});
+      return {spec,arity:parameters.length,lifetimeOnly:def.lifetimeOnly};
+    }
+    // A type path can start with a module imported explicitly or through
+    // a private glob. Check the resolved module again before erasing it.
+    const packageModules=new Map<string,{source:Scope;spec:string}>();
+    const qualifiedUnits=new Map<string,SymbolDef>();
+    // A private module import can be backed by just the enum declarations
+    // reached through it. Never substitute a partial module for other uses.
+    type EnumView={via:Scope; members:Map<string,SymbolDef>};
+    const enumModules=new Map<string,Map<string,EnumView>>();
+    const wholeModules=new Set<string>();
+    const namespaceImports = new Map<string, string>();
+    const constants=new Map<Scope,Map<string,IntegerLiteral>>();
+    const qualifiedConstants=new Set<Scope>();
+    function scopeAt(nested:string[]) {
+      let scope=locate(resolve(file));
+      for (const name of nested) {
+        const next=child(scope,name);
+        if (!next) throw new SyntaxError("無法解析行內模組 " + name);
+        scope=next;
+      }
+      return scope;
+    }
+    const resolveItems: ResolveUse = (directives, after, nested = [], block, hoisted = []) => {
+      const {uses, modules} = directives;
+      if (!modules.length && uses.length && uses.every(u => bootstrap.has(u.path.join("::")))) {
+        // The upstream span module still needs macros that cannot be translated.
+        const dir = owner(resolve(file))?.dependencies.get(uses[0].path[0]);
+        const entry = dir && owners.get(dir)?.entry;
+        if (!entry || !load(entry)) return bootstrapUse(directives, after);
+      }
+      const scope=scopeAt(nested);
+      const declarations: string[] = [];
+      const names = new Set(block ? [] : [...scope.names.keys(), ...modules.map(m => m.name)]);
+      const explicit = new Set(uses.filter(u => !u.glob).map(u => u.local));
+      const globs = new Map<string, {item: Resolved; vis: Visibility}>();
+      const globSources=new Map<Resolved,Scope>();
+      const hiddenGlobNames=new Set<string>();
+      const ambiguous = new Set<string>();
+      const groups = new Map<string,string[]>();
+      const erasedGroups=new Map<string,string[]>();
+      const typeExports=new Map<string,string[]>();
+      const forwarded = new Map<string,string[]>();
+      const directExports = new Set<Resolved>();
+      const exports: string[] = [];
+      // Importing Color::Red does not put Color into Rust's local scope.
+      // Its TS backing binding must not shadow another enum or user name.
+      const enumBindings=new Map<string,string>();
+      const occupied=new Set([...names,...explicit].map(tsName));
+      function enumBinding(spec:string,name:string) {
+        const key=spec+"::"+name;
+        const old=enumBindings.get(key);
+        if (old) return old;
+        let alias=tsName(name);
+        if (occupied.has(alias) || globs.has(name)) alias="$enum"+enumBindings.size;
+        occupied.add(alias);
+        enumBindings.set(key,alias);
+        return alias;
+      }
+      // Only combine siblings exported from the same module. Two distinct
+      // routes to a declaration can have different public names.
+      const siblings=new Map<Scope,Set<string>>();
+      function externalEnum(item:Resolved,record:boolean) {
+        const def=item.def, provider=def.owner;
+        const pkg=packageRoots.get(provider.crate.sourceRoot);
+        if (!pkg || !aliases || !managed || def.vis!=="pub" || !def.enumBody || def.expansion || def.generated ||
+            def.foreign || def.inferred || def.external || def.kind!=="enum") return;
+        const path=rustPath(provider,def.name).split("::").slice(1);
+        if (!/^[\w.+-]+$/.test(pkg) || !path.every(part=>/^[A-Za-z_]\w*$/.test(part))) return;
+        // Preserve a package's public reexport path without exposing its
+        // private module layout. All aliases still load one canonical file.
+        const route=item.via.crate===provider.crate
+          ? rustPath(item.via,item.name.split(".")[0]).split("::").slice(1) : path;
+        const key=[pkg,...route].join("::");
+        const output=join(out,"@deps",pkg,...path)+".ts";
+        const spec=record ? dependencyPaths.request(resolve(file),key,output,()=>packageEnum(def.name,def.enumBody!,key)) : "dep:"+key;
+        return spec;
+      }
+      const providers=new Map<SymbolDef,string>();
+      // Keep the public binding separate from its definition. A single
+      // enum can be reexported under two names in the same use group.
+      const groupedEnums=new Map<Resolved,{spec:string;name:string}>();
+      function requestNamespace(spec:string,view?:{via:Scope;local:string}) {
+        const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
+        if (view) {
+          const path=target(view.via.file).replace(/\.ts$/,view.via.inline.map(id=>"."+id).join("")+".enums.ts");
+          requests.add({spec,key:rustPath(view.via).replaceAll("::","/"),local:view.local,
+            target:"./"+relative(out,path).split(sep).join("/")});
+        } else requests.add(spec);
+        namespaceRequests.set(resolve(file),requests);
+      }
+      function enumProvider(item:Resolved,options:{
+        qualified?:boolean; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string}
+      }) {
+        const {qualified,runtime,publicPath,view}=options;
+        const {def,via}=item;
+        const body=def.expandedEnum ?? ((qualified || runtime) && def.unitOnly ? def.enumBody : undefined);
+        if (!aliases || !managed || !body || via!==def.owner || via===scope ||
+            via.crate.sourceRoot!==root || (via.inline.length && !qualified) || item.route || def.inferred ||
+            def.generated || def.expansion || def.external || load(via.file)!==undefined) return;
+        const key=publicPath ?? rustPath(via,def.name);
+        const output=target(via.file).replace(/\.ts$/,"."+[...via.inline,def.name].join(".")+".enum.ts");
+        const spec=enumPaths.request(resolve(file),key,output,()=>def.unitOnly
+          ? numericEnum(def.name,body,key)
+          : macroEnum(def.name,body,key,path=>staticCow(via,path)));
+        if (!qualified) providers.set(def,JSON.stringify(spec));
+        if (qualified) requestNamespace(spec,view);
+        return spec;
+      }
+      function specifier(dep: Scope, item: Resolved,record=true): string {
+        const grouped=groupedEnums.get(item);
+        if (grouped) return grouped.spec;
+        if (dep===item.def.owner && providers.has(item.def)) return providers.get(item.def)!;
+        if (dep.crate.sourceRoot!==root) {
+          const requested=constants.get(dep);
+          if (requested && (item.def.module || (item.def.integer && requested.has(item.name)))) {
+            const pkg=packageRoots.get(dep.crate.sourceRoot)!;
+            const path=rustPath(dep).split("::").slice(1);
+            if (!/^[\w.+-]+$/.test(pkg) || !path.every(part=>/^[A-Za-z_]\w*$/.test(part)))
+              throw new SyntaxError("不支援的套件常數路徑 "+pkg);
+            const types=item.def.module && [...packageModules.values()].find(view=>view.source===dep)?.spec;
+            const {body,hash}=constantModule(requested,types);
+            const key=[pkg,...path,"@"+hash].join("::");
+            const output=join(out,"@deps",pkg,...path,"constants."+hash+".ts");
+            // An implicit nested path already spells the module at each use.
+            // Include the package version in the 64-bit digest, not just the body.
+            const alias=qualifiedConstants.has(dep)
+              ? [dep.crate.name,...path].join("/")+"@"+Bun.CryptoHasher.hash("sha256",key).subarray(0,8).toString("base64url")
+              : undefined;
+            return JSON.stringify(dependencyPaths.request(resolve(file),key,output,()=>body,alias));
+          }
+          const spec=externalEnum(item,record);
+          if (!spec) throw new SyntaxError("需要來源樹外的實作 "+item.name);
+          return JSON.stringify(spec);
+        }
+        const dependency = target(dep.file);
+        if (aliases && managed && dep.crate !== scope.crate) {
+          // Use the exported binding before local "as" renaming. Re-exports
+          // point to the module providing that binding, including its alias.
+          const name = item.def.module ? undefined : item.name.split(".")[0];
+          const grouped=(siblings.get(dep)?.size ?? 0)>1;
+          const spec = item.route ?? rustPath(dep,grouped ? undefined : name);
+          if (record) register(resolve(file),spec,dep.file);
+          return JSON.stringify(spec);
+        }
+        return JSON.stringify(modulePath(dest, dependency));
+      }
+      function validateDeclaration(def:SymbolDef,local:string,arities:Set<number>) {
+        const parameters=def.parameters;
+        const lifetimes=directives.lifetimeUses?.get(local);
+        if (!parameters || arities.size!==1 || !arities.has(parameters.length) ||
+            (def.lifetimeOnly && (!lifetimes || lifetimes.size!==1 || !lifetimes.has(true)))) {
+          throw new SyntaxError("無法確認型別參數 "+local);
+        }
+        const fields=publicFields(def);
+        for (const field of directives.fieldReads?.get(local) ?? []) {
+          if (!fields.has(field)) throw new SyntaxError("無法確認公開欄位 "+local+"."+field);
+        }
+      }
+      function emit(item: Resolved, rustName: string, vis: Visibility) {
+        const local = item.def.module && !block && !vis ? moduleName(scope,rustName) : tsName(rustName);
+        const atomic=atomicBinding(item);
+        if (atomic) {
+          if (local==="_") return;
+          if (atomic==="AtomicU64") for (const method of directives.fieldReads?.get(rustName) ?? []) {
+            if (!["load","store","fetch_add","fetch_max","fetch_min"].includes(method))
+              throw new SyntaxError("尚未實作 AtomicU64."+method);
+          }
+          // Keep an inline module's public forwarding path. It is initialized
+          // after the child namespace and supplies both type and value.
+          if (!block && item.via.parent===scope && item.via.file===scope.file &&
+              modules.some(m=>m.body && m.name===moduleRef(item.via).name)) {
+            after.push((vis ? "export " : "")+"import "+local+" = "+tsName(moduleRef(item.via).name)+"."+tsName(item.name)+";");
+            return;
+          }
+          if (block || nested.length || atomic.startsWith("Ordering.")) {
+            const path=aliases && managed ? compatSpecifier : modulePath(dest,join(import.meta.dir,"compat"));
+            const line='import * as $atomic from '+JSON.stringify(path)+';';
+            if (!hoisted.includes(line)) hoisted.push(line);
+            if (atomic.startsWith("Ordering."))
+              (block ?? declarations).push((vis ? "export " : "")+"const "+local+" = $atomic."+atomic+";");
+            else if (block) block.push("const "+local+" = $atomic."+atomic+";","type "+local+" = $atomic."+atomic+";");
+            else declarations.push((vis ? "export " : "")+"import "+local+" = $atomic."+atomic+";");
+          } else {
+            if (!directives.compat) throw new SyntaxError("需要相容層 "+rustName);
+            directives.compat.add(atomic+(atomic===local ? "" : " as "+local));
+            if (vis) exports.push(local);
+          }
+          return;
+        }
+        if (item.def.external) {
+          const path=item.def.external.join("::");
+          const binding=compatBindings.get(path);
+          if (!binding || vis || block || nested.length || !directives.compat) throw new SyntaxError("需要外部模組 "+path);
+          if (local!=="_") directives.compat.add(binding+(binding.replace(/^type /,"")===local ? "" : " as "+local));
+          return;
+        }
+        if (item.def.expansion) throw new SyntaxError("巨集已展開，仍需翻譯 Rust 實作 " + item.def.expansion.origin);
+        if (item.def.generated) throw new SyntaxError("需要生成檔的 TS 實作 " + item.def.generated);
+        if (item.def.foreign) throw new SyntaxError("需要外部 ABI 繫結 " + item.name);
+        if (item.def.inferred) throw new SyntaxError((item.def.inferred.startsWith("build.rs") ? "需要建置產物 " : "需要程序巨集展開 ") + item.def.inferred);
+        if (item.def.kind === "macro") throw new SyntaxError("需要巨集展開 " + item.name);
+        const constructor=item.def.kind==="struct" && item.def.hasConstructor;
+        const enumAlias=item.def.kind==="enum" && !item.variant;
+        const payload=enumAlias && item.def.layout==="payload" && (vis || directives.payloadTypes?.has(rustName));
+        if (payload && (occupied.has(local+"Value") || globs.has(rustName+"Value"))) {
+          throw new SyntaxError("列舉資料型別名稱衝突 "+local+"Value");
+        }
+        const dep = item.def.module ?? item.via;
+        const typeModule=packageModules.get(rustName);
+        if (typeModule && !block && !nested.length) {
+          if (vis || typeModule.source!==item.def.module)
+            throw new SyntaxError("套件型別命名空間衝突 "+rustName);
+          if (!directives.valueUses?.has(rustName)) {
+            declarations.push("import type * as "+local+" from "+JSON.stringify(typeModule.spec)+";");
+            return;
+          }
+          // One TS namespace can carry both erased types and verified
+          // numeric constants. Preserve the Rust spelling for both.
+          if (!constants.has(dep)) throw new SyntaxError("套件型別命名空間衝突 "+rustName);
+        }
+        const fromConstants=aliases && managed && constants.has(dep) &&
+          (item.def.module ? !vis && !block && !nested.length : item.def.owner===dep && !!item.def.integer);
+        const fromPackage=dep.crate.sourceRoot!==root;
+        if ((fromPackage || item.def.owner.crate.sourceRoot!==root) && !fromConstants && !externalEnum(item,false))
+          throw new SyntaxError("需要來源樹外的實作 " + item.name);
+        // A dependency can reexport its enum under a different spelling.
+        // The generated module exports the defining name, never the alias.
+        const exportName=fromPackage ? item.def.name+(item.variant ? "."+item.variant : "") :
+          groupedEnums.get(item)?.name ?? item.name;
+        if (aliases && managed && vis === "pub" && !nested.length && !block && rustName !== "_" && publicScope(scope)) {
+          const spec=rustPath(scope,rustName);
+          if (!item.def.module) register(scope.file,spec,scope.file);
+          else if (!dep.inline.length && spec!==rustPath(dep)) {
+            if (!moduleAliases.has(scope.file)) moduleAliases.set(scope.file,new Map());
+            moduleAliases.get(scope.file)!.set(spec,{dep,via:item.route});
+          }
+        }
+        if (block || nested.length || (!fromPackage && dep.inline.length)) {
+          if (local === "_") return;
+          let base = "";
+          if (dep.file !== scope.file) {
+            if (!fromPackage && !providers.has(item.def) && load(dep.file) === undefined) throw new SyntaxError("依賴未翻譯 " + relative(root, dep.file));
+            const spec = specifier(dep,item);
+            if (!namespaceImports.has(spec)) {
+              const alias = "$use" + namespaceImports.size;
+              namespaceImports.set(spec,alias);
+              hoisted.push("import * as " + alias + " from " + spec + ";");
+            }
+            base = namespaceImports.get(spec)!;
+          }
+          const source = [base,...(fromPackage ? [] : dep.inline.map(tsName)),item.def.module ? "" : exportName].filter(Boolean).join(".");
+          if (!source) throw new SyntaxError("無法綁定根模組命名空間");
+          if (source === local && !vis) return;
+          const output = block ?? (dep.file === scope.file ? after : declarations);
+          const prefix = vis ? "export " : "";
+          if (payload) output.push(prefix+"type "+local+"Value = "+source+"Value;");
+          if (!constructor && ["type","struct"].includes(item.def.kind)) {
+            output.push(prefix + "type " + local + " = " + source + ";");
+          } else if (!block && (item.def.module || source.includes(".")) && !item.name.includes(".")) {
+            output.push(prefix + "import " + local + " = " + source + ";");
+          } else {
+            output.push(prefix + "const " + local + " = " + source + ";");
+            if (constructor || (block && enumAlias)) {
+              output.push("type " + local + " = " + source + ";");
+            }
+          }
+          return;
+        }
+        if (dep === scope) {
+          if (local === "_") return;
+          if (item.def.module) throw new SyntaxError("尚未支援同模組命名空間匯入 " + local);
+          const prefix=vis ? "export " : "";
+          if (enumAlias || constructor) {
+            const original=item.def.owner===scope ? item.def.name : item.name;
+            // Initialize aliases after their backing value, including forward uses.
+            const output=item.def.owner===scope ? directives.afterDefinition?.get(original) ?? after : after;
+            if (payload) output.push(prefix+"type "+local+"Value = "+original+"Value;");
+            if (constructor || item.def.layout==="mixed") {
+              output.push(prefix+"type "+local+" = "+original+";",prefix+"const "+local+" = "+original+";");
+            } else output.push(prefix+"import "+local+" = "+original+";");
+            return;
+          }
+          const typeOnly = ["struct", "type"].includes(item.def.kind);
+          after.push((vis ? "export " : "") + (typeOnly ? "type " : "const ") + local + " = " + item.name + ";");
+          return;
+        }
+        const ts = fromPackage || providers.has(item.def) ? "" : load(dep.file);
+        if (ts === undefined) throw new SyntaxError("依賴未翻譯 " + relative(root, dep.file));
+        if (local === "_") return;
+        const projection=projectedTypes(ts);
+        if (projection && !item.def.module) {
+          if (!item.def.namedStruct || projection.origin!==rustPath(item.def.owner) ||
+              projection.names.get(exportName)!==item.def.name)
+            throw new SyntaxError("型別轉送與來源不符 "+exportName);
+          if (!vis) {
+            const arities=directives.typeUses?.get(rustName);
+            if (!arities) throw new SyntaxError("轉送項目只有型別 "+rustName);
+            validateDeclaration(item.def,rustName,arities);
+            if (aliases && managed && dep.crate!==scope.crate && !item.route && publicScope(dep) &&
+                (siblings.get(dep)?.size ?? 0)>1) {
+              const path=rustPath(dep).replaceAll("::","/");
+              register(resolve(file),path,dep.file);
+              const group=erasedGroups.get(path) ?? [];
+              group.push(exportName+(exportName===local ? "" : " as "+local));
+              erasedGroups.set(path,group);
+              return;
+            }
+          }
+        }
+        const spec = specifier(dep,item);
+        if (item.def.module) {
+          const unused = !scope.qualified.has(rustName);
+          if (vis && unused) declarations.push("export * as " + local + " from " + spec + ";");
+          else {
+            declarations.push("import * as " + local + " from " + spec + ";");
+            if (vis) exports.push(local);
+          }
+          return;
+        }
+        const [name, variant] = exportName.split(".");
+        const value = new RegExp("^export ((?:abstract )?class|enum|const|function) " + name + "\\b", "m").test(ts);
+        if (ts && item.def.kind === "fn" && !value && item.via === item.def.owner) {
+          throw new SyntaxError("函式尚未匯出 " + name);
+        }
+        const typeOnly = !value && !constructor && (item.def.kind === "type" || item.def.kind === "struct");
+        const alias = variant ? enumBinding(spec,name) : local;
+        const binding = (typeOnly ? "type " : "") + name + (alias === name ? "" : " as " + alias);
+        const direct=directExports.has(item);
+        const table=direct ? forwarded : groups;
+        const group = table.get(spec) ?? [];
+        if (!group.includes(binding)) group.push(binding);
+        if (payload) {
+          group.push("type "+name+"Value"+(name===local ? "" : " as "+local+"Value"));
+          if (vis && !direct) exports.push("type "+local+"Value");
+        }
+        table.set(spec, group);
+        if (variant) declarations.push("const " + local + " = " + alias + "." + variant + ";");
+        if (vis && !direct) exports.push((typeOnly ? "type " : "") + local);
+      }
+      for (const mod of modules) {
+        if (mod.body) continue;
+        const sub = child(scope, mod.name)!;
+        if (mod.vis || scope.qualified.has(mod.name)) {
+          emit(moduleRef(sub), mod.name, mod.vis);
+        }
+      }
+      let star:Scope|undefined;
+      const dependencyNamespaces=new Map<Use,string>();
+      const resolved=uses.map(u=>{
+        let item=imported(scope,u,block ? [uses,...(directives.outer ?? [])] : []);
+        if (!item) throw new SyntaxError("尚未解析匯入 " + u.path.join("::"));
+        // A public alias changes the visible path, not the enum identity.
+        // Only substitute after Rust resolution and both module loads failed.
+        const original=item;
+        const {def,via}=item;
+        // A synthesized full path was checked segment by segment in
+        // qualified(). Keep its public spelling and bind the definition
+        // separately, even when a reexport changed the enum's name.
+        if (u.enumNamespace) {
+          const pkg=packageRoots.get(via.crate.sourceRoot);
+          const types=directives.packageNamespaces?.get(u.local);
+          if (pkg && via.crate===def.owner.crate && def.unitOnly && !item.variant &&
+              item.vis==="pub" && item.name===u.path.at(-1)) {
+            // Use the public module for the namespace, and the definition
+            // for the enum identity, even through a private submodule.
+            const spec=externalEnum(reference(def),true);
+            const route=rustPath(via).split("::").slice(1);
+            if (!spec || route.some(id=>!/^[A-Za-z_]\w*$/.test(id)) ||
+                (types && types!==packageModule(via,pkg)))
+              throw new SyntaxError("無法載入套件列舉 "+u.path.join("::"));
+            const key="enum:"+[pkg,...route].join("/");
+            const target=[".","@deps",pkg,...route,"mod.enums.ts"].join("/");
+            const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
+            requests.add({spec,key,target,local:item.name,types});
+            namespaceRequests.set(resolve(file),requests);
+            dependencyNamespaces.set(u,key);
+            return {u,item,original};
+          }
+          if (types) throw new SyntaxError("套件型別命名空間衝突 "+u.local);
+          const view=via===def.owner && item.name===def.name ? undefined : {via,local:item.name};
+          if (item.variant || def.kind!=="enum" || item.name!==u.path.at(-1) ||
+              !enumProvider(reference(def),{qualified:true,view}))
+            throw new SyntaxError("無法載入列舉命名空間 "+u.path.join("::"));
+          return {u,item,original};
+        }
+        // A private use of a variant needs the runtime enum even when
+        // only the public reexport is visible to the consumer.
+        const runtime=!!(!u.vis && def.enumBody && def.unitOnly &&
+          (u.glob || item.variant || scope.qualified.has(u.local) || directives.valueUses?.has(u.local)));
+        let publicPath:string|undefined;
+        if ((def.expandedEnum || runtime) && via!==def.owner && via!==scope && def.owner.file!==scope.file &&
+            via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root && !via.inline.length &&
+            !def.owner.inline.length && !item.route &&
+            ((item.vis==="pub" && def.vis==="pub") ||
+             (runtime && via.crate===scope.crate && def.owner.crate===scope.crate &&
+              visible(item,scope) && visible(reference(def),scope))) &&
+            load(via.file)===undefined && load(def.owner.file)===undefined) {
+          if (runtime && publicScope(via) && item.name.split(".")[0]===def.name)
+            publicPath=rustPath(via,def.name);
+          item={...item,via:def.owner,name:def.name+(item.variant ? "."+item.variant : "")};
+        }
+        if (u.local!=="_") enumProvider(item,{runtime,publicPath:u.group===undefined ? publicPath : undefined});
+        if (!u.glob && u.local!=="_" && !item.route && item.via!==scope && directProvider(item) &&
+            load(item.via.file)===undefined) {
+          const ts=load(item.def.owner.file);
+          if (ts && hasExport(ts,item.def)) {
+            const route=rustPath(item.via,item.name);
+            forwardedBy.set(route,item.via.file);
+            item={...item,via:item.def.owner,route};
+          }
+        }
+        if (!u.glob && u.local!=="_" && !item.route && !item.def.module && !item.def.external) {
+          if (item.def.integer && item.via===item.def.owner && packageRoots.has(item.via.crate.sourceRoot)) {
+            const requested=constants.get(item.via) ?? new Map<string,IntegerLiteral>();
+            requested.set(item.name,item.def.integer);
+            constants.set(item.via,requested);
+          }
+          const names=siblings.get(item.via) ?? new Set<string>();
+          names.add(item.name.split(".")[0]);
+          siblings.set(item.via,names);
+        }
+        return {u,item,original};
+      });
+      // Group by the Rust module used at the call site, including when
+      // its members were forwarded from several private modules.
+      if (!block && !nested.length) {
+        const groups=new Map<number,Map<Scope,typeof resolved>>();
+        for (const entry of resolved) {
+          const {u,item,original}=entry;
+          if (u.group===undefined || u.vis || u.glob || u.local==="_" || item.variant ||
+              !providers.has(item.def) || item.via!==item.def.owner || item.def.owner.inline.length) continue;
+          const scopes=groups.get(u.group) ?? new Map<Scope,typeof resolved>();
+          const entries=scopes.get(original.via) ?? [];
+          entries.push(entry);
+          scopes.set(original.via,entries);
+          groups.set(u.group,scopes);
+        }
+        for (const scopes of groups.values()) for (const [via,entries] of scopes) {
+          if (entries.length<2) continue;
+          const spec=JSON.stringify(rustPath(via).replaceAll("::","/"));
+          for (const {item,original} of entries) {
+            const name=original.name;
+            const view=via===item.def.owner && name===item.def.name ? undefined : {via,local:name};
+            enumProvider(item,{qualified:true,view});
+            groupedEnums.set(item,{spec,name});
+          }
+        }
+      }
+      // A public use of a named struct can forward its type even while
+      // the defining file is incomplete. Never forward a tuple constructor,
+      // a value, or the rest of the provider through an export-star.
+      if (aliases && managed && !nested.length && !block && directives.onlyUses && resolved.length>1) {
+        const {item:first,u:head}=resolved[0];
+        const provider=first.def.owner;
+        if (head.group!==undefined && provider!==scope && provider.crate.sourceRoot===root &&
+            !provider.inline.length && resolved.every(({u,item})=>
+              u.vis==="pub" && u.group===head.group && !u.glob && !u.extern && !u.selfImport &&
+              u.local!=="_" && tsName(u.local)===u.local && !item.variant && !item.route &&
+              item.via===provider && item.def.owner===provider && item.vis==="pub" &&
+              item.def.vis==="pub" && item.def.namedStruct && !item.def.hasConstructor &&
+              !item.def.generated && !item.def.inferred && !item.def.expansion && !item.def.foreign) &&
+            load(provider.file)===undefined) {
+          const types=declaredTypes(provider);
+          const locals=new Set<string>();
+          const fields=resolved.map(({item,u})=>{
+            if (!types.has(item.def.name)) throw new SyntaxError("無法宣告型別 "+item.def.name);
+            if (locals.has(u.local)) throw new SyntaxError("重複名稱 "+u.local);
+            locals.add(u.local);
+            return item.def.name+(item.def.name===u.local ? "" : " as "+u.local);
+          });
+          const origin=rustPath(provider);
+          const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
+          const base=typePaths.request(resolve(file),origin,output,()=>opaqueDeclarations(origin,types,id=>publicFields(provider.names.get(id)!)));
+          const key=origin+"::{"+fields.join(",")+"}";
+          const digest=Bun.CryptoHasher.hash("sha256",key,"hex").slice(0,20);
+          const projection=target(provider.file).replace(/\.ts$/,"."+digest+".types.d.ts");
+          const spec=typePaths.request(resolve(file),key,projection,()=>
+            "export type { "+fields.join(", ")+" } from "+JSON.stringify(base)+";\n");
+          if (publicScope(scope)) for (const local of locals) register(resolve(file),rustPath(scope,local),resolve(file));
+          return ["export type * from "+JSON.stringify(spec)+";"];
+        }
+      }
+      // An ES reexport alone does not create a local binding. Keep an
+      // import if any sibling is needed by code, another use or a variant.
+      if (!block && !nested.length && !modules.length) {
+        const local=new Set(scope.references);
+        for (const u of uses) {
+          const prefix=u.glob ? u.path : u.path.slice(0,-1);
+          for (const part of prefix) local.add(part);
+          if (u.path.length && u.path.at(-1)!==u.local) local.add(u.path.at(-1)!);
+        }
+        for (const {use} of scope.locals) for (const part of use.path) local.add(part);
+        const needed=new Set<Scope>();
+        for (const {u,item} of resolved) {
+          if (!u.vis || u.glob || item.variant || local.has(u.local)) needed.add(item.via);
+        }
+        for (const {u,item} of resolved) {
+          if (!needed.has(item.via) && !item.def.module && u.local!=="_") directExports.add(item);
+        }
+      }
+      // Resolve the entire group before choosing a backing enum binding.
+      for (const {u,item} of resolved) {
+        if (!u.enumNamespace && !block && !nested.length && !u.glob && u.local!=="_" && !item.variant &&
+            item.def.kind==="enum" && item.via!==scope &&
+            (item.via.crate.sourceRoot===root ? !item.via.inline.length : externalEnum(item,false))) {
+          const spec=specifier(item.via,item,false);
+          enumBindings.set(spec+"::"+(item.via.crate.sourceRoot===root ? item.name : item.def.name),tsName(u.local));
+        }
+      }
+      // A referenced type has the same declaration and arity constraints
+      // whether it was named explicitly or brought in by a private glob.
+      function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
+        const arities=directives.typeUses?.get(u.local);
+        const {def,via}=item;
+        const atomic=atomicBinding(item);
+        if (atomic) {
+          if (arities && atomic.startsWith("Ordering.")) throw new SyntaxError("匯入項目不是型別 "+u.local);
+          if (arities && (arities.size!==1 || !arities.has(0) || directives.lifetimeUses?.get(u.local)?.has(true)))
+            throw new SyntaxError("原子型別不接受泛型參數 "+u.local);
+          return false;
+        }
+        if (arities && !def.external && (item.variant || !["struct","enum","type","trait","union"].includes(def.kind))) {
+          throw new SyntaxError("匯入項目不是型別 "+u.local);
+        }
+        const exportAlias=u.vis==="pub" && def.kind==="type" && directives.valueUses &&
+          !directives.valueUses.has(u.local) && u.local!=="_";
+        if ((!u.vis || exportAlias) && (arities?.size===1 || (!arities && exportAlias)) &&
+            !block && !nested.length && !u.extern && !directives.fieldReads?.has(u.local) &&
+            (packageRoots.has(def.owner.crate.sourceRoot) || standardCrate(def.owner.crate))) {
+          // A compiler facade can rename a public dependency type. Use
+          // its canonical public definition, never a private package path.
+          const provider=via.crate.sourceRoot===root && !u.vis && publicScope(def.owner)
+            ? reference(def) : item;
+          const ref=packageType(provider,arities?.values().next().value);
+          if (ref) {
+            const lifetimes=directives.lifetimeUses?.get(u.local);
+            if (arities && (lifetimes?.size!==1 || !lifetimes.has(!!ref.lifetimeOnly)))
+              throw new SyntaxError("無法確認套件生命週期參數 "+u.local);
+            const binding=provider.name+(provider.name===u.local ? "" : " as "+tsName(u.local));
+            if (arities) {
+              const group=erasedGroups.get(ref.spec) ?? [];
+              group.push(binding);
+              erasedGroups.set(ref.spec,group);
+            }
+            if (exportAlias) {
+              const group=typeExports.get(ref.spec) ?? [];
+              group.push(binding);
+              typeExports.set(ref.spec,group);
+              if (publicScope(scope)) register(resolve(file),rustPath(scope,u.local),resolve(file));
+            }
+            return true;
+          }
+        }
+        // typeUses already excludes value references in the parsed items.
+        // scope.qualified also contains uses in unrelated, untranslated bodies.
+        if (arities && !providers.has(def) && !u.vis && !u.extern && !block && !nested.length && !item.variant &&
+            aliases && managed && via!==scope && !def.owner.inline.length &&
+            def.owner.crate.sourceRoot===root && def.vis==="pub" && !def.inferred &&
+            !def.generated && !def.foreign && !def.external && !directives.valueUses?.has(u.local) &&
+            ["struct","enum","type"].includes(def.kind) && (def.expansion || load(via.file)===undefined)) {
+          validateDeclaration(def,u.local,arities);
+          const valueType=directives.payloadTypes?.has(u.local);
+          const local=tsName(u.local)+(valueType ? "Value" : "");
+          if (valueType && occupied.has(local)) throw new SyntaxError("列舉資料型別名稱衝突 "+local);
+          const types=declaredTypes(def.owner);
+          if (!types.has(def.name)) throw new SyntaxError("無法宣告型別 "+def.name);
+          const origin=rustPath(def.owner);
+          // A facade can forward types from unrelated modules. Only share
+          // a path when the definitions belong to the actual provider.
+          const grouped=via===def.owner && !item.route && u.group!==undefined && resolved.some(other=>
+            other.u!==u && other.u.group===u.group && other.item.via===via && other.item.def.owner===via &&
+            !other.item.route && !other.u.vis && directives.typeUses?.has(other.u.local));
+          const name=item.route ?? rustPath(via,grouped ? undefined : item.name);
+          const output=target(def.owner.file).replace(/\.ts$/,".types.d.ts");
+          const spec=typePaths.request(resolve(file),name,output,()=>opaqueDeclarations(origin,types,id=>publicFields(def.owner.names.get(id)!)));
+          const group=erasedGroups.get(spec) ?? [];
+          group.push(def.name+(def.name===local ? "" : " as "+local));
+          erasedGroups.set(spec,group);
+          return true;
+        }
+        return false;
+      }
+      const namespaces=new Map<string,string>();
+      for (const {u,item} of resolved) {
+        const projected=enumModules.get(u.local);
+        if (projected && item.def.module && !u.vis && !u.glob && !block && !nested.length &&
+            !wholeModules.has(u.local)) {
+          rebind(scope,u.local,u.vis,item);
+          for (const [alias,{via,members}] of projected) {
+            if (names.has(alias) || (alias!==u.local && explicit.has(alias)))
+              throw new SyntaxError("列舉命名空間名稱衝突 "+alias);
+            names.add(alias);
+            const owner=members.values().next().value!.owner;
+            const direct=[...members].every(([name,def])=>name===def.name && def.owner===owner);
+            const spec=rustPath(direct ? owner : via).replaceAll("::","/");
+            for (const [local,def] of members) {
+              const view=direct ? undefined : {via,local};
+              if (!enumProvider(reference(def),{qualified:true,view}))
+                throw new SyntaxError("無法載入列舉 "+def.name);
+            }
+            declarations.push("import * as "+alias+" from "+JSON.stringify(spec)+";");
+          }
+          continue;
+        }
+        if (u.enumNamespace) {
+          const spec=dependencyNamespaces.get(u) ?? rustPath(item.via).replaceAll("::","/");
+          if (namespaces.get(u.local)===spec) continue;
+          if (namespaces.has(u.local) || names.has(u.local)) throw new SyntaxError("列舉命名空間名稱衝突 "+u.local);
+          namespaces.set(u.local,spec);
+          names.add(u.local);
+          declarations.push("import * as "+u.local+" from "+JSON.stringify(spec)+";");
+          continue;
+        }
+        if (u.glob) {
+          if (item.def.inferred) throw new SyntaxError((item.def.inferred.startsWith("build.rs") ? "需要建置產物 " : "需要程序巨集展開 ") + item.def.inferred);
+          const dep=item.def.module;
+          if (aliases && managed && !block && !scope.parent && !scope.names.size &&
+              !modules.length && uses.length===1 && u.vis==="pub" && dep && !dep.parent &&
+              dep.crate!==scope.crate && dep.crate.sourceRoot===root && !item.route) star=dep;
+          // A private module glob introduces names lazily. Resolve the
+          // paths read by this translation, including block enum globs,
+          // without requiring all sibling implementations to be ready.
+          const requested=dep && !u.vis && !nested.length && !block && aliases && managed &&
+            dep.crate.sourceRoot===root && dep!==scope && directives.globReferences?.size &&
+            load(dep.file)===undefined ? directives.globReferences : undefined;
+          const orders=item.def.external && atomicBinding(item)==="Ordering" ? atomicOrders : undefined;
+          for (const name of requested ?? orders ?? globNames(item)) {
+            if (explicit.has(name) || names.has(name)) continue;
+            const found = member(item, name, new Set());
+            if (!found) continue;
+            if (!visible(found, scope)) {
+              if (requested) hiddenGlobNames.add(name);
+              continue;
+            }
+            if (requested && dep) globSources.set(found,dep);
+            const previous = globs.get(name);
+            if (previous && !sameBinding(previous.item,found)) ambiguous.add(name);
+            else if (!previous || u.vis === "pub") globs.set(name, {item:found, vis:u.vis});
+          }
+        } else {
+          const key=item.def.module && !block && !u.vis ? moduleName(scope,u.local) : u.local;
+          if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
+          names.add(key);
+          rebind(scope, u.local, u.vis, item);
+          if (u.extern && !u.vis && !scope.references.has(u.local)) continue;
+          // Verify the definition and the use site before erasing a
+          // compile-time binding. Never turn a runtime use into a type.
+          if (item.def.derive && !u.vis && !block && !nested.length && !u.extern &&
+              directives.derives?.has(u.local) && !scope.references.has(u.local)) {
+            const provider=item.def.owner.crate;
+            if (!aliases || !managed || provider.sourceRoot!==root) throw new SyntaxError("需要可產生 derive 宣告的鏡像輸出");
+            const spec=derivePaths.request(resolve(file),provider.name,target(provider.entry).replace(/\.ts$/,".derive.d.ts"),()=>{
+              const names=[...provider.macros.values()].filter(def=>def.derive).map(def=>def.name).sort();
+              return "// Rust derive identities only. No runtime implementation.\n"+names.map(name=>
+                "export type "+name+" = { readonly derive: "+JSON.stringify(provider.name+"::"+name)+" };").join("\n")+"\n";
+            });
+            const group=erasedGroups.get(spec) ?? [];
+            group.push(item.def.name+(item.def.name===u.local ? "" : " as "+tsName(u.local)));
+            erasedGroups.set(spec,group);
+            continue;
+          }
+          if (emitType(item,u)) continue;
+          emit(item, u.local, u.vis);
+        }
+      }
+      // A pure facade can forward the complete ES module only when every
+      // exported binding corresponds to a visible Rust item. In particular,
+      // pub(crate) and generated TS helpers must not leak through export *.
+      if (star && globs.size && [...globs.values()].every(({item})=>
+          item.vis==="pub" && item.via===star && !item.def.module && !item.def.foreign &&
+          !item.def.generated && !item.def.inferred && !item.def.expansion &&
+          !item.def.external && item.def.kind!=="macro")) {
+        const ts=load(star.file);
+        if (ts===undefined) throw new SyntaxError("依賴未翻譯 " + relative(root,star.file));
+        if (ts && completeExports(ts,globs)) {
+          // An exact trailing :: represents the whole module. A literal
+          // star in tsconfig paths would also match nonexistent Rust items.
+          const spec=rustPath(star)+"::";
+          register(scope.file,spec,star.file);
+          for (const name of globs.keys()) register(scope.file,rustPath(scope,name),scope.file);
+          return ["export * from "+JSON.stringify(spec)+";"];
+        }
+      }
+      for (const name of hiddenGlobNames) if (!globs.has(name))
+        throw new SyntaxError("項目不可見 "+name);
+      for (const [name, {item, vis}] of globs) {
+        if (ambiguous.has(name)) {
+          if (scope.references.has(name) || directives.globReferences?.has(name))
+            throw new SyntaxError("萬用匯入名稱衝突 " + name);
+          continue;
+        }
+        // A public glob can import a restricted name locally, but cannot
+        // increase its visibility when passing it on to another crate.
+        const exported = vis === "pub" && item.vis !== "pub" ? "" : vis;
+        rebind(scope, name, exported, item);
+        const via=globSources.get(item);
+        if (via && !vis && item.def.unitOnly && !item.variant && !item.def.inferred &&
+            !item.def.generated && !item.def.expansion && !item.def.foreign) {
+          const definition=reference(item.def);
+          const view={via,local:name};
+          const external=externalEnum(definition,true);
+          if (external) requestNamespace(external,view);
+          if (external || enumProvider(definition,{qualified:true,view})) {
+            const spec=JSON.stringify(rustPath(via).replaceAll("::","/"));
+            const group=groups.get(spec) ?? [];
+            const binding=name===tsName(name) ? name : name+" as "+tsName(name);
+            if (!group.includes(binding)) group.push(binding);
+            groups.set(spec,group);
+            continue;
+          }
+        }
+        if (!vis && directives.typeUses?.has(name) &&
+            emitType(item,{local:name,vis:""})) continue;
+        emit(item, name, exported);
+      }
+      const imports = [...groups].map(([spec, names]) => "import { " + names.join(", ") + " } from " + spec + ";");
+      for (const [spec,names] of erasedGroups) imports.push("import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      for (const [spec,names] of typeExports) declarations.push("export type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      for (const [spec,names] of forwarded) declarations.push("export { "+names.join(", ")+" } from "+spec+";");
+      if (exports.length) declarations.push("export { " + exports.join(", ") + " };");
+      return [...imports, ...declarations];
+    };
+    if (aliases && managed) resolveItems.compatPath=compatSpecifier;
+    // A path in a signature or expression may name a module without a
+    // separate use. Feed any missing binding through the same import pass.
+    resolveItems.qualified=(path,nested,type,frames)=>{
+      const first=path[0];
+      const absolute=first==="";
+      const anchored=["crate","self","super"].includes(first);
+      const crate=owner(resolve(file));
+      if (!type && !absolute && !anchored && !crate) return;
+      const scope=scopeAt(nested);
+      let count=absolute ? 2 : 1;
+      if (anchored && first!=="crate") while (path[count]==="super") count++;
+      const prefix=path.slice(0,count);
+      const use:Use={path:prefix,local:prefix.at(-1)!,vis:"",glob:false};
+      const inBlock=blockBinding(scope,use,frames,new Map(),true);
+      const local=!absolute && !anchored && (inBlock || scope.modules.some(m=>m.name===first) ||
+        scope.uses.some(u=>u.local===first) || (scope.uses.some(u=>u.glob) && !!lookup(scope,first,new Set())));
+      // Ordinary paths in a 2015 module can reference local imports, even
+      // though a use declaration itself defaults to the crate root.
+      const origin=inBlock ?? follow(scope,local ? ["self",first] : prefix,undefined,false,true);
+      // Resolve fully qualified standard paths through the same definition
+      // check as a use. An imported alias already has its own local binding.
+      if (!nested.length && !inBlock && !anchored) {
+        const base=path.slice(0,path.length-(type ? 0 : 1));
+        const candidate=base.length===count ? origin :
+          (base.length===count+3 && base[count]==="sync" && base[count+1]==="atomic"
+            ? follow(scope,base) : undefined);
+        const atomic=candidate && atomicBinding(candidate);
+        if (atomic) {
+          const member=path.at(-1)!;
+          if (atomic.startsWith("Ordering.") || (!type && !(atomic==="Ordering" ? atomicOrders : ["new","from"]).includes(member)))
+            throw new SyntaxError("未支援的原子項目 "+path.join("::"));
+          if (base.length===count) return {name:tsName(first)+"."+member};
+          const alias="$"+atomic;
+          return {name:alias+(type ? "" : "."+member),binding:{...use,path:base,local:alias}};
+        }
+      }
+      if (origin?.def.kind==="enum" && (origin.def.expandedEnum || packageRoots.has(origin.def.owner.crate.sourceRoot) ||
+          (aliases && managed && origin.def.enumBody && origin.def.unitOnly && origin.def.owner.file!==scope.file &&
+           load(origin.def.owner.file)===undefined)) &&
+          (origin.variant || path.length!==count+1 || !origin.def.variants?.includes(path[count]))) {
+        throw new SyntaxError("外部列舉尚未實作 "+path.join("::"));
+      }
+      if (!origin?.def.module) {
+        if (type || anchored || absolute) throw new SyntaxError("無法解析模組 "+prefix.join("::"));
+        return;
+      }
+      let item:Resolved=origin;
+      let dep=origin.def.module;
+      for (let i=count;i<path.length;i++) {
+        if (!type && item.def.kind==="struct" && item.def.hasConstructor && path[i]==="new" && i===path.length-1) break;
+        const found=member(item,path[i],new Set(),i+1<path.length);
+        if (!found) throw new SyntaxError("無法解析路徑 "+path.join("::"));
+        if (!visible(found,scope)) throw new SyntaxError("項目不可見 "+path.join("::"));
+        item=found;
+        // The crate root need not export its private children. A sibling
+        // can still reach their public items after Rust visibility checks.
+        if (item.def.module && ((anchored && dep.file!==scope.file) ||
+            (!type && !local && !nested.length && packageRoots.has(dep.crate.sourceRoot) &&
+             item.def.module.crate===dep.crate))) {
+          dep=item.def.module;
+          count=i+1;
+        }
+      }
+      if (packageRoots.has(dep.crate.sourceRoot) || (type && standardCrate(dep.crate))) {
+        const def=item.def;
+        if (!local && !nested.length && !anchored && aliases && managed && packageRoots.has(dep.crate.sourceRoot) &&
+            def.unitOnly && def.enumBody &&
+            def.kind==="enum" && def.owner.crate===dep.crate && (!type || !item.variant)) {
+          const enumPath=path.slice(0,path.length-(item.variant ? 1 : 0));
+          const namespace=enumPath.slice(0,-1).filter(Boolean).map(tsName).join("__");
+          if (!namespace || enumPath.at(-1)!==item.name.split(".")[0])
+            throw new SyntaxError("無法綁定套件列舉 "+path.join("::"));
+          const name=namespace+"."+enumPath.at(-1);
+          qualifiedUnits.set(name,def);
+          return {name:name+(item.variant ? "."+item.variant : ""),
+            binding:{...use,path:enumPath,local:namespace,enumNamespace:true}};
+        }
+        if (type && local && !inBlock && !nested.length && path.length===2 &&
+            scope.uses.some(u=>!u.vis && (u.glob || u.local===first))) {
+          const ref=packageType(item);
+          if (ref) {
+            const prior=packageModules.get(first);
+            if (prior && (prior.source!==dep || prior.spec!==ref.spec))
+              throw new SyntaxError("套件型別命名空間衝突 "+first);
+            packageModules.set(first,{source:dep,spec:ref.spec});
+            return {name:moduleName(scope,first)+"."+item.name,packageType:{...ref}};
+          }
+        }
+        if (type && !local && !nested.length && !anchored && !absolute) {
+          const ref=packageType(item);
+          if (ref) {
+            const namespace=path.slice(0,-1).map(tsName).join("__");
+            return {name:namespace+"."+item.name,packageType:{...ref,namespace}};
+          }
+        }
+        if (type || path.length!==count+1 || def.owner!==dep || !def.integer || def.expansion ||
+            def.inferred || def.generated || def.foreign || def.external)
+          throw new SyntaxError("外部模組成員尚未實作 "+path.join("::"));
+        if (!local && count>prefix.length) qualifiedConstants.add(dep);
+        const requested=constants.get(dep) ?? new Map<string,IntegerLiteral>();
+        requested.set(path[count],def.integer);
+        constants.set(dep,requested);
+      }
+      if (type && (item.variant || !["struct","enum","type"].includes(item.def.kind))) {
+        throw new SyntaxError("路徑不是型別 "+path.join("::"));
+      }
+      // Only bind the verified enum subset when the enclosing module is
+      // unavailable. Keep the full Rust path for visibility and identity.
+      const def=item.def;
+      if (local && !inBlock && !nested.length && aliases && managed &&
+          scope.uses.some(u=>!u.vis && !u.glob && u.local===first) && origin.def.module.crate.sourceRoot===root) {
+        const last=path.length-(item.variant ? 2 : 1);
+        if (def.kind==="enum" && def.unitOnly && (def.enumBody || def.expandedEnum) &&
+            last>0 && item.name.split(".")[0]===path[last] && !def.inferred && !def.generated && !def.expansion &&
+            def.owner.crate.sourceRoot===root && def.owner.file!==scope.file &&
+            load(origin.def.module.file)===undefined && load(def.owner.file)===undefined) {
+          const alias=[moduleName(scope,first),...path.slice(1,last)].join("__");
+          const modules=enumModules.get(first) ?? new Map<string,EnumView>();
+          const view=modules.get(alias) ?? {via:item.via,members:new Map<string,SymbolDef>()};
+          if (view.via!==item.via) throw new SyntaxError("列舉命名空間名稱衝突 "+alias);
+          view.members.set(path[last],def);
+          modules.set(alias,view);
+          enumModules.set(first,modules);
+          const name=alias+"."+path[last];
+          qualifiedUnits.set(name,def);
+          return {name:name+(item.variant ? "."+item.variant : "")};
+        }
+        wholeModules.add(first);
+      }
+      if (!local && !nested.length && aliases && managed && def.kind==="enum" &&
+          (def.expandedEnum || (def.enumBody && def.unitOnly)) && def.owner.file!==scope.file &&
+          item.via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root &&
+          load(def.owner.file)===undefined && (item.via===def.owner || load(item.via.file)===undefined)) {
+        const enumPath=path.slice(0,path.length-(item.variant ? 1 : 0));
+        const namespace=enumPath.slice(0,-1).filter(Boolean).map(tsName).join("__");
+        const exported=item.name.split(".")[0];
+        if (!namespace || enumPath.at(-1)!==exported) throw new SyntaxError("無法綁定列舉 "+path.join("::"));
+        const name=namespace+"."+exported;
+        if (def.unitOnly) qualifiedUnits.set(name,def);
+        return {name:name+(item.variant ? "."+item.variant : ""),layout:def.layout,
+          binding:{...use,path:enumPath,local:namespace,enumNamespace:true}};
+      }
+      let binding:Use|undefined;
+      let base=local && !inBlock ? moduleName(scope,first) : tsName(first);
+      if (anchored && dep.file===scope.file) base=dep.inline.map(tsName).join(".");
+      else if (!local) {
+        const modulePath=path.slice(0,count);
+        const root=absolute ? "$extern_"+prefix[1] : first;
+        base=anchored ? "$"+modulePath.join("$") : [root,...modulePath.slice(prefix.length)].join("__");
+        binding={...use,path:modulePath,local:base};
+        base=tsName(base);
+      }
+      const suffix=path.slice(count).map((part,i)=>i+count===path.length-1 ? part : tsName(part));
+      return {name:[base,...suffix].filter(Boolean).join("."),layout:item.def.layout,binding};
+    };
+    resolveItems.isDerive=(name,nested,helper)=>{
+      const scope=scopeAt(nested);
+      const accepts=(def?:SymbolDef)=>def?.derive===true &&
+        (helper===undefined || def.deriveHelpers?.includes(helper)===true);
+      return scope.uses.some(u=>!u.glob && u.local===name && accepts(imported(scope,u)?.def)) ||
+        accepts(lookup(scope,name,new Set())?.def);
+    };
+    resolveItems.globType=(name,nested,globs)=>{
+      const scope=scopeAt(nested);
+      // Use the directives from the current translation, which can be a
+      // subset of the file. The emission pass checks ambiguity/visibility.
+      return globs.some(u=>{
+        const source=imported(scope,u);
+        if (!source?.def.module) return false;
+        const item=member(source,name,new Set());
+        return !!item && !item.variant && hasTypeName(item) && !item.def.module && visible(item,scope);
+      });
+    };
+    resolveItems.enumLayout=(name,nested)=>{
+      const item=lookup(scopeAt(nested),name,new Set());
+      return item?.variant ? undefined : item?.def.layout;
+    };
+    resolveItems.unitVariants=(name,nested)=>{
+      if (qualifiedUnits.has(name)) return qualifiedUnits.get(name)!.variants;
+      const item=lookup(scopeAt(nested),name,new Set());
+      if (item && !item.variant && item.def.unitOnly) return item.def.variants;
+    };
+    resolveItems.unitPattern=(name,parts,nested,frames)=>{
+      const scope=scopeAt(nested);
+      const expected=qualifiedUnits.has(name) ? undefined : lookup(scope,name,new Set());
+      const definition=qualifiedUnits.get(name) ?? expected?.def;
+      if (!definition?.unitOnly || expected?.variant) return;
+      if (parts.length>2) {
+        const found=follow(scope,parts);
+        if (found?.def===definition && visible(found,scope)) return found.variant;
+        return;
+      }
+      const use:Use={path:parts,local:"",vis:"",glob:false};
+      const base=blockBinding(scope,use,frames,new Map(),parts.length>1) ??
+        lookup(scope,parts[0],new Set(),parts.length>1);
+      if (!base) return;
+      const found=parts.length===1 ? base : member(base,parts[1],new Set());
+      if (found?.def===definition && visible(found,scope)) return found.variant;
+    };
+    resolveItems.cfg = owner(resolve(file))?.cfg ?? flags;
+    resolveItems.include = tokens => includes(resolve(file),tokens,resolveItems.cfg!,false);
+    return resolveItems;
+  }
+
+  function resolvePath(file: string, path: string[]) {
+    const item = follow(locate(resolve(file)), path);
+    if (!item) return;
+    const scope = item.def.module ?? item.def.owner;
+    return {file:item.def.external ? undefined : scope.file, inline:scope.inline, name:item.def.name, kind:item.def.kind, variant:item.variant, external:item.def.external, inferred:item.def.inferred, expansion:item.def.expansion, foreign:item.def.foreign};
+  }
+
+  // Resolve imports without requiring the rest of each item to be translatable.
+  function audit() {
+    const records: {file:string; scope:string; path:string; status:string; detail:string; target?:string}[] = [];
+    let current:Crate;
+    const seen = new Set<Scope>();
+    function record(file: string, scope: string[], path: string, status: string, detail: string) {
+      const target=current.target ? current.target+":"+relative(root,current.entry) : undefined;
+      records.push({file:relative(root,file),scope:scope.join("::"),path,status,detail,target});
+    }
+    function visit(scope: Scope) {
+      if (seen.has(scope)) return;
+      seen.add(scope);
+      expandDeclarations(scope,new Set());
+      for (const local of scope.localModules) if (local.scope) visit(local.scope);
+      for (const mod of scope.modules) {
+        try { visit(child(scope,mod.name)!); }
+        catch (e) {
+          if (!(e instanceof SyntaxError)) throw e;
+          record(scope.file,scope.inline,mod.name,"module-error",e.message);
+        }
+      }
+    }
+    for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
+      current=crate;
+      if (crate.sourceRoot!==root || !existsSync(crate.entry)) continue;
+      try { visit(rootScope(crate)); }
+      catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        record(crate.entry,[],crate.name,"module-error",e.message);
+      }
+    }
+    for (const scope of seen) {
+      current=scope.crate;
+      for (const {use:u,frames} of [...scope.uses.map(use=>({use,frames:[]})),...scope.locals]) {
+        const path = u.path.join("::").replace(/^\$crate:/,"") + (u.glob ? "::*" : "");
+        try {
+          const item = imported(scope,u,frames);
+          if (item && u.glob) checkGlob(item);
+          if (!item) {
+            const first = u.path.find(Boolean) ?? "";
+            const external = scope.crate.external.has(first) && !sysroot.has(first);
+            record(scope.file,scope.inline,path,external ? "external" : "unresolved",external ? first : "");
+            continue;
+          }
+          if (item.def.external) {
+            record(scope.file,scope.inline,path,"external",item.def.external.join("::"));
+            continue;
+          }
+          const def = item.def.module ?? item.def.owner;
+          if (item.def.inferred) record(scope.file,scope.inline,path,"inferred",relative(def.crate.sourceRoot,def.file)+" ("+item.def.inferred+")");
+          else if (item.def.expansion) record(scope.file,scope.inline,path,"expanded",relative(def.crate.sourceRoot,def.file)+" ("+item.def.expansion.origin+")");
+          else if (item.def.published) record(scope.file,scope.inline,path,
+            item.def.published.shared ? "shared-published" : "published",item.def.published.detail);
+          else if (item.def.generated) record(scope.file,scope.inline,path,"dependency",def.crate.name+"/OUT_DIR/"+item.def.generated);
+          else if (def.crate.sourceRoot!==root) {
+            const origin=packageRoots.get(def.crate.sourceRoot) ?? "library";
+            record(scope.file,scope.inline,path,"dependency",origin+"/"+relative(def.crate.sourceRoot,def.file));
+          }
+          else record(scope.file,scope.inline,path,"resolved",relative(root,def.file));
+        } catch (e) {
+          if (!(e instanceof SyntaxError)) throw e;
+          record(scope.file,scope.inline,path,"resolution-error",e.message);
+        }
+      }
+    }
+    const active = new Set([...seen].map(s=>relative(root,s.file)));
+    for (const scope of seen) for (const part of scope.crate.fragments ?? []) active.add(relative(root,part));
+    for (const path of included) active.add(path);
+    const outside = [...new Bun.Glob("**/*.rs").scanSync({cwd:root})].filter(file=>!active.has(file)).sort();
+    return {files:active.size, scopes:seen.size, records, outside, included:[...included].sort(), targets:testRoots.map(t=>({kind:t.target,entry:relative(root,t.entry),fragments:t.fragments?.map(f=>relative(root,f))}))};
+  }
+
+  async function writePaths(outputs: ReadonlyMap<string,string>, incremental = false) {
+    if (!managed) return;
+    const paths = new Map<string,string>();
+    const aliases=new Map<string,ModuleAlias>();
+    const disk = (file:string) => "./" + relative(out,target(file)).split(sep).join("/");
+    const compatUsers=new Set<string>();
+    const fallbackOwners=new Map<string,string>();
+    let previousDerives:Record<string,string[]>|undefined;
+    let previousPackageTypes:PackageTypeUsers|undefined;
+    let previousTypes:Record<string,string[]>|undefined;
+    let previousNamespaces:Record<string,EnumNamespace[]>|undefined;
+    let previousEnums:Record<string,string[]>|undefined;
+    let previousDependencies:Record<string,string[]>|undefined;
+    const priorStars=new Set<string>();
+    let prior=new Map<string,ModuleAlias>();
+    if (incremental && previous) {
+      const old = JSON.parse(previous.replace(/^\/\/ Generated by rc2ts\.\n/,""));
+      previousDerives=old.rc2ts?.deriveUsers;
+      previousPackageTypes=old.rc2ts?.packageTypeUsers;
+      previousTypes=old.rc2ts?.typeUsers;
+      previousNamespaces=old.rc2ts?.enumNamespaceUsers;
+      previousEnums=old.rc2ts?.macroEnumUsers;
+      previousDependencies=old.rc2ts?.dependencyUsers ?? old.rc2ts?.enumUsers;
+      const updated = new Set([...outputs.keys()].map(disk));
+      for (const path of old.rc2ts?.compatUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) compatUsers.add(path);
+      }
+      prior=new Map(Object.entries(old.rc2ts?.moduleAliases ?? {}) as [string,ModuleAlias][]);
+      for (const [name,link] of prior) {
+        if (!updated.has(link.owner) && existsSync(resolve(out,link.owner)) && existsSync(resolve(out,link.target)))
+          aliases.set(name,link);
+      }
+      for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
+        if (name===compatSpecifier) continue;
+        const facade=old.rc2ts?.fallbackOwners?.[name];
+        if (facade && updated.has(facade)) continue;
+        if (facade && !updated.has(path)) fallbackOwners.set(name,facade);
+        if (name.endsWith("::")) priorStars.add(name);
+        if (containsAlias(name,prior)) continue;
+        if (!updated.has(path) && existsSync(resolve(out,path))) paths.set(name,path);
+      }
+    }
+    function add(name:string,file:string) {
+      const path = disk(file);
+      if (paths.has(name) && paths.get(name)!==path) throw new SyntaxError("Rust 路徑衝突 " + name);
+      paths.set(name,path);
+    }
+    for (const [file,ts] of outputs) {
+      if (ts.includes(' from "'+compatSpecifier+'";')) compatUsers.add(disk(file));
+      for (const [name,{dep,via}] of moduleAliases.get(file) ?? []) {
+        if (!outputs.has(dep.file) && !(incremental && existsSync(target(dep.file)))) throw new SyntaxError("缺少匯入目標 "+name);
+        aliases.set(name,{owner:disk(file),base:rustPath(dep),target:disk(dep.file),via});
+      }
+      // Failed consumers must leave no entries behind after a batch rebuild.
+      for (const [spec,dep] of requested.get(file) ?? []) {
+        if (!outputs.has(dep) && !(incremental && existsSync(target(dep)))) {
+          throw new SyntaxError("缺少匯入目標 " + spec);
+        }
+        add(spec,dep);
+        const facade=forwardedBy.get(spec);
+        if (facade) fallbackOwners.set(spec,disk(facade));
+      }
+      const crate = owner(file);
+      if (!crate || crates.get(crate.name)!==crate) continue;
+      let scope: Scope;
+      try { scope = locate(file); }
+      catch (error) {
+        // Standalone translations can be outside the active cfg/module tree.
+        if (error instanceof SyntaxError) continue;
+        throw error;
+      }
+      // A public ancestor may reexport a definition through multiple
+      // private modules. Verify the exact binding at each public route.
+      for (let parent=scope.parent;parent;parent=parent.parent) {
+        if (outputs.has(parent.file) || (incremental && existsSync(target(parent.file))) || !publicScope(parent)) continue;
+        const exports=parent.uses.filter(u=>u.vis==="pub");
+        const star=exports.some(u=>u.glob);
+        const named=new Set(exports.map(u=>u.local));
+        for (const [name,def] of scope.names) {
+          if ((!star && !named.has(name)) || def.vis!=="pub" || !hasExport(ts,def)) continue;
+          let item:Resolved|undefined;
+          try { item=lookup(parent,name,new Set()); }
+          catch (error) {
+            if (error instanceof SyntaxError) continue;
+            throw error;
+          }
+          if (!item || item.via!==parent || item.def!==def || !directProvider(item)) continue;
+          const spec=rustPath(parent,name);
+          add(spec,file);
+          fallbackOwners.set(spec,disk(parent.file));
+        }
+      }
+      if (!publicScope(scope)) continue;
+      // A private mod may share a name with a re-exported function.
+      // Only register public module paths for independently usable outputs.
+      if (scope.parent || file===crate.entry) {
+        const path=rustPath(scope);
+        add(path,file);
+        if (projectedTypes(ts)) add(path.replaceAll("::","/"),file);
+      }
+      if (!scope.parent && priorStars.has(crate.name+"::")) add(crate.name+"::",file);
+      for (const match of ts.matchAll(/^export (?:enum|class|type|function|interface|const) (\w+)/gm)) {
+        const name = match[1];
+        if (scope.names.get(name)?.vis === "pub") add(rustPath(scope,name),file);
+      }
+    }
+    // Invalidate dependent aliases if a re-export in their chain was
+    // removed or redirected by an incremental rebuild.
+    if (incremental && previous && aliases.size) {
+      let changed=true;
+      while (changed) {
+        changed=false;
+        for (const [name,link] of aliases) {
+          if (!link.via || !prior.has(link.via)) continue;
+          const upstream=aliases.get(link.via);
+          if (!upstream || upstream.base!==link.base || upstream.target!==link.target) {
+            aliases.delete(name);
+            changed=true;
+          }
+        }
+      }
+    }
+    const deriveUsers=await derivePaths.write(paths,outputs,disk,previousDerives);
+    const typeUsers=await typePaths.write(paths,outputs,disk,previousTypes);
+    const packageTypeUsers=await externalTypes.write(paths,outputs,disk,previousPackageTypes);
+    const macroEnumUsers=await enumPaths.write(paths,outputs,disk,previousEnums);
+    const activeNamespaces=new Map<string,EnumNamespace[]>();
+    for (const file of outputs.keys()) activeNamespaces.set(disk(file),[...namespaceRequests.get(file) ?? []]
+      .sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
+    const dependencyUsers=await dependencyPaths.write(paths,outputs,disk,previousDependencies);
+    const enumNamespaceUsers=await enumNamespaces(out,paths,macroEnumUsers,activeNamespaces,previousNamespaces,dependencyUsers);
+    projectAliases(paths,aliases);
+    if (compatUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
+    if (!paths.size && previous === undefined) return;
+    const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
+    const rc2ts=aliases.size || compatUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+      fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
+      deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
+      moduleAliases:aliases.size ? Object.fromEntries([...aliases].sort(([a],[b])=>a.localeCompare(b))) : undefined,
+      compatUsers:compatUsers.size ? [...compatUsers].sort() : undefined,
+    } : undefined;
+    const json = {$comment:marker,compilerOptions:{paths:Object.fromEntries(entries)},rc2ts};
+    await Bun.write(config, JSON.stringify(json,null,2) + "\n");
+  }
+  return {target, resolver, writePaths, resolvePath, audit};
+}

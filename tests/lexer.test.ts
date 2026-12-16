@@ -1,5 +1,6 @@
 import { expect, test } from "bun:test";
 import { translate } from "../src/translate";
+import { moduleIndex } from "../src/modules";
 import { similarity } from "../src/similarity";
 
 test("rustc_lexer whitespace predicates from upstream source", async () => {
@@ -302,17 +303,27 @@ test("upstream Cursor consumes bytes, predicates and delimiters without splittin
   expect(cursor.pos_within_token()).toBe(26);
 });
 
-async function advanceFragment(change = (rs: string) => rs) {
+async function advanceFragment(change = (rs: string) => rs + "}") {
   const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
   const target = import.meta.dir + "/../output/rustc_lexer/src/lib.ts";
-  const defs = translate(src.slice(src.indexOf("pub struct Token {"),
-    src.indexOf("\n}", src.indexOf("pub enum Base {")) + 2), target);
+  const root = import.meta.dir+"/../compiler";
+  const index = moduleIndex(root,import.meta.dir+"/../output");
+  const resolver=index.resolver(root+"/rustc_lexer/src/lib.rs",target,()=>undefined);
+  const defs = src.slice(0,src.indexOf("\n}",src.indexOf("pub enum Base {"))+2);
   const rs = change(src.slice(src.indexOf("pub fn tokenize("), src.indexOf("    /// Given that one")));
-  const ts = translate(rs + "}", target);
-  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  const combined = defs+"\n"+rs;
+  const ts = translate(combined, target,resolver);
+  expect(ts.match(/^import .* from /gm)).toHaveLength(1);
+  expect(ts.split("\n")[0]).toContain("unicode_properties");
+  expect(ts.split("\n")[0]).toContain("UnicodeEmoji");
+  expect(ts.split("\n")[0]).toContain("type Chars");
+  expect(similarity(combined, ts)).toBeGreaterThanOrEqual(0.6);
+  expect(similarity(rs, ts.slice(ts.indexOf("export function tokenize(")))).toBeGreaterThanOrEqual(0.6);
   expect(ts.match(/const K = TokenKind;/g)).toHaveLength(1);
+  expect(ts).toContain("tag: LiteralKind.RawStr");
+  expect(ts).toContain("tag: TokenKind.Literal");
   const js = new Bun.Transpiler({loader: "ts"}).transformSync(
-    defs + ts.replace("../../../src/compat", import.meta.dir + "/../src/compat.ts"));
+    ts.replace("../../../src/compat", import.meta.dir + "/../src/compat.ts"));
   return import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
 }
 
@@ -337,8 +348,97 @@ test("translated advance_token dispatches punctuation, guards and EOF", async ()
 
 test("char dispatch follows changed Rust arms including non-BMP literals", async () => {
   const {tokenize, FrontmatterAllowed, TokenKind: K} = await advanceFragment(
-    rs => rs.replace("';' => Semi,", "';' => Dot,\n // another arm\n '🙂' => Semi,"));
+    rs => rs.replace("';' => Semi,", "';' => Dot,\n // another arm\n '🙂' => Semi,") + "}");
   expect([...tokenize(";🙂", FrontmatterAllowed.No)]).toEqual([
     {kind: K.Dot, len: 1}, {kind: K.Semi, len: 4},
   ]);
+});
+
+test("translated rustc_lexer consumes examples/hello.rs and UTF-8 string literals", async () => {
+  const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const section = (from: string, to?: string) => {
+    const start = src.indexOf(from);
+    const end = to ? src.indexOf(to, start) : src.length;
+    expect(start).toBeGreaterThan(0);
+    expect(end).toBeGreaterThan(start);
+    return src.slice(start, end);
+  };
+  const extra = section("    fn whitespace(", "    fn c_or_byte_string(")
+    + section("    fn double_quoted_string(", "    /// Attempt to lex for a guarded")
+    + section("    fn eat_literal_suffix(");
+  const lexer = await advanceFragment(rs => rs + extra);
+  const {tokenize, FrontmatterAllowed, TokenKind: K, LiteralKind: L} = lexer;
+  const hello = await Bun.file(import.meta.dir + "/../examples/hello.rs").text();
+  const tokens = tokenize(hello, FrontmatterAllowed.Yes);
+  const literal = (terminated: boolean, suffix_start: number) =>
+    ({tag: K.Literal, kind: {tag: L.Str, terminated}, suffix_start});
+  const expected = [
+    [K.Ident, "fn"], [K.Whitespace, " "], [K.Ident, "main"], [K.OpenParen, "("],
+    [K.CloseParen, ")"], [K.Whitespace, " "], [K.OpenBrace, "{"], [K.Whitespace, "\n    "],
+    [K.Ident, "println"], [K.Bang, "!"], [K.OpenParen, "("], [literal(true, 15), '"Hello, world!"'],
+    [K.CloseParen, ")"], [K.Semi, ";"], [K.Whitespace, "\n"], [K.CloseBrace, "}"], [K.Whitespace, "\n"],
+  ];
+  const bytes = Buffer.from(hello);
+  let offset = 0;
+  for (const [kind, text] of expected) {
+    const token = tokens.next();
+    expect(token).toEqual({kind, len: Buffer.byteLength(text)});
+    expect(bytes.toString("utf8", offset, offset + token.len)).toBe(text);
+    offset += token.len;
+  }
+  expect(offset).toBe(bytes.length);
+  expect(tokens.next()).toBeNull();
+  const quoted = String.raw`"中👩🏽‍💻\"🙂\\"`;
+  const n = Buffer.byteLength(quoted);
+  const scan = (s: string) => [...tokenize(s, FrontmatterAllowed.No)];
+  expect(scan(quoted + "abc")).toEqual([{kind: literal(true, n), len: n + 3}]);
+  expect(scan('"🙂')).toEqual([{kind: literal(false, 5), len: 5}]);
+  expect(scan("中🙂")).toEqual([{kind: K.InvalidIdent, len: 7}]);
+  expect(scan("🙂")).toEqual([{kind: K.InvalidIdent, len: 4}]);
+});
+
+test("the lexer follows the enum declarations even when their names and glob order change",async()=>{
+  const src=await Bun.file(import.meta.dir+"/../compiler/rustc_lexer/src/lib.rs").text();
+  const rs=("use self::TokenKind::*;\nuse LiteralKind::*;\n"+
+    src.slice(src.indexOf("pub struct Token {"),src.indexOf("\n}",src.indexOf("pub enum Base {"))+2)+
+    src.slice(src.indexOf("pub fn tokenize("),src.indexOf("    /// Given that one"))+"}")
+    .replaceAll("TokenKind","Lexeme").replaceAll("LiteralKind","Spelling");
+  const ts=translate(rs,import.meta.dir+"/../output/rustc_lexer/src/lib.ts");
+  expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+  expect(ts).toContain("const K = Lexeme;");
+  expect(ts).toContain("tag: Spelling.RawStr");
+  expect(ts).toContain("tag: Lexeme.Literal");
+  expect(ts).not.toContain("TokenKind");
+  expect(ts).not.toContain("LiteralKind");
+  const js=new Bun.Transpiler({loader:"ts"}).transformSync(
+    ts.replace("../../../src/compat",import.meta.dir+"/../src/compat.ts"));
+  const {tokenize,Lexeme,FrontmatterAllowed}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+  expect([...tokenize(";,",FrontmatterAllowed.No)]).toEqual([{kind:Lexeme.Semi,len:1},{kind:Lexeme.Comma,len:1}]);
+});
+
+test("local enum globs resolve only used variants and preserve explicit paths and patterns",async()=>{
+  const source=`use self::Flag::*;
+pub enum Flag { Ready, Complete, Waiting { done: bool } }
+pub enum Other { Ready, Idle }
+pub fn finished(value: Flag) -> bool {
+    match value {
+        Waiting { done } => done,
+        Complete => true,
+        _ => false,
+    }
+}
+pub fn initial() -> Flag { Ready }
+pub fn other() -> Other { Other::Ready }
+use Other::*;`;
+  expect(()=>translate(source)).toThrow("萬用匯入名稱衝突 Ready");
+  const resolved=source.replace("{ Ready }","{ Flag::Ready }");
+  const ts=translate(resolved,import.meta.dir+"/../output/rustc_lexer/src/lib.ts");
+  expect(ts).not.toContain("const Idle =");
+  expect(ts).toContain("case Flag.Waiting:");
+  expect(ts).toContain("value === Flag.Complete");
+  const js=new Bun.Transpiler({loader:"ts"}).transformSync(ts);
+  const {finished,Flag,initial}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+  expect(finished(initial())).toBe(false);
+  expect(finished(Flag.Complete)).toBe(true);
+  expect(finished({tag:Flag.Waiting,done:true})).toBe(true);
 });
