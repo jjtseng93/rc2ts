@@ -1442,3 +1442,11 @@ rustc_mir_build/src/builder/custom/parse.rs 同時使用 mir::*、thir::*，透�
 合成測試沿用上述兩條 use，加入索引方法和公開的 TEMP_BLOCK。逐一匯入相似度 56.87%，合併成 rustc_middle/mir 後為 60.88%。ARM64、QEMU x64 與 ARM64 Native AOT 都輸出 42 0 4294967040。AOT proven 2、unknown 4、guarded 0、causes 0。完整雙架構建置各 24 / 2,277，匯入稽核結果與上一階段逐位元組相同。
 
 限制仍有兩項。coverage/tests.rs 的 TEMP_BLOCK 原本是私有常數，項目翻譯仍要求公開宣告。另在合成測試追加回傳 START_BLOCK 和 RETURN_PLACE 的兩個短函式時，相似度降到 57.69%，改用箭頭函式的實驗最高 59.70%。這個加長版本仍受 60% 門檻阻擋。
+
+### 私有常數使用萬用匯入的索引型別
+
+已支援上節提到的私有 TEMP_BLOCK。模組的私有 const 與公開 const 共用型別、成員與數值範圍檢查，輸出時保留私有可見性。若整份檔案無其他 import 或 export，就加入 `export {};`，避免 TypeScript 把私有名稱放進全域作用域。
+
+從 rustc_mir_transform/src/coverage/tests.rs 擷取原本的 mir::* 及 TEMP_BLOCK 兩行，在測試組態下相似度 65.06%。加入讀取該常數的測試函式後為 65.97%。ARM64 和 QEMU x64 都讀到 4294967040，Bun 的模組匯出沒有 TEMP_BLOCK。ARM64 Native AOT 的初次測試因測試程式使用 in 檢查模組物件，回報一次 unknown-object。保留執行期可見性測試，另以 keyof 在編譯期檢查相同條件，翻譯結果不變，AOT proven 1、unknown 0、guarded 0、causes 0。
+
+完整雙架構建置仍各 24 / 2,277 份。該測試檔後續還有私有 MockBlocks 結構，另抽取 bcb 函式和 super::graph::{self, BasicCoverageBlock} 時，self 仍要求載入尚未翻譯的 graph.rs。

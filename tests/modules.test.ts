@@ -5073,3 +5073,34 @@ console.log(ids.basic_block(42),ids.local_index(ids.return_local()),ids.TEMP_BLO
     }
   });
 });
+
+test("coverage test constants use MIR glob values without becoming public",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_mir_transform/src/coverage/tests.rs");
+  const original=readFileSync(file,"utf8");
+  const source=original.match(/^use rustc_middle::mir::\*;/m)![0]+"\n"+
+    original.match(/^const TEMP_BLOCK:.*;/m)![0];
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const index=moduleIndex("compiler",dest,hostCfg(arch),undefined,undefined,undefined,undefined,
+        undefined,undefined,sourceOptions(["--compiler-targets"]).targets);
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const constant=render(source);
+      expect(similarity(source,constant)).toBeGreaterThanOrEqual(0.6);
+      expect(constant).toContain('import { BasicBlock } from "rustc_middle/mir"');
+      expect(constant).toContain("\nconst TEMP_BLOCK: BasicBlock = BasicBlock.MAX;");
+      const probe=source+"\npub fn temporary_block() -> BasicBlock { TEMP_BLOCK }";
+      const ts=render(probe);
+      expect(similarity(probe,ts)).toBeGreaterThanOrEqual(0.6);
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      expect(api.temporary_block()).toBe(0xFFFF_FF00);
+      expect("TEMP_BLOCK" in api).toBe(false);
+      expect(()=>render(source.replace("::MAX","::INVALID"))).toThrow();
+    }
+  });
+  expect(translate("const PRIVATE: u32 = 1;")).toContain("const PRIVATE: u32 = 1;\n\nexport {};");
+  expect(()=>translate("const BAD: u8 = 256;")).toThrow("超出型別範圍");
+});

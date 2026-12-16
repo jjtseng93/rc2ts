@@ -2197,6 +2197,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   const afterDefinition=new Map<string,string[]>();
+  let privateConstants=false;
   const definitionPositions=new Map<string,number>();
   const structs=new Set<string>();
   function recordDefinition(name:string) {
@@ -2254,8 +2255,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect("]");
       docs.push(`// #[derive(${traits.join(", ")})]`);
     }
-    if (take("fn")) {
-      items.push([...docs, functionItem().replace(/^export /, "")].join("\n"));
+    if (peek()==="fn" || peek()==="const") {
+      const constant=take("const");
+      if (!constant) expect("fn");
+      privateConstants ||= constant;
+      const item=constant ? constItem() : functionItem();
+      items.push([...docs, item.replace(/^export /, "")].join("\n"));
       continue;
     }
     if (take("impl")) {
@@ -2451,6 +2456,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
   }
   if (prelude.size || declarations.length) items.unshift([...declarations, ...prelude].join("\n"));
+  // Without a module marker, TS puts private top-level constants in global scope.
+  if (privateConstants && !nested.length && !hoisted.length &&
+      !items.some(item=>/^(?:import|export) /m.test(item))) items.push("export {};");
   const output=items.join("\n\n") + "\n";
   const group=directives.localTypeGroup;
   if (group && source && !hoisted.length && declarations.length>1 &&
