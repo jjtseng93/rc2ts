@@ -1,3 +1,4 @@
+import type { TuplePattern } from "./tuple-enum";
 import { groupEnd } from "./rust";
 
 // Keep the Rust path until name resolution. A glob imports names into scope,
@@ -13,6 +14,7 @@ export type Directives = {
   compat?:Set<string>;
   mixedImport?:boolean;
   tupleConstructors?:boolean;
+  bugCalls?:Set<string>;
   payloadTypes?:Set<string>;
   derives?:Set<string>;
   fieldReads?:Map<string,Set<string>>;
@@ -34,6 +36,7 @@ export type ResolveUse = {
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
+  tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;
   enumLayout?: (name:string,nested:string[])=>EnumLayout|undefined;
   unitVariants?: (name:string,nested:string[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;

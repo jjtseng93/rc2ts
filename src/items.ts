@@ -1,3 +1,4 @@
+import type { TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
 import { integerText } from "./package-constants";
 import { unitEnum } from "./unit-enum";
@@ -581,12 +582,69 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return lines.join("\n"+indent);
   }
 
+  function tupleMatch(subject:string,name:string,pattern:TuplePattern,indent:string) {
+    expect("{");
+    let view=name[0].toLowerCase()+name.slice(1);
+    while (tokens.includes(view) || tsName(view)!==view) view="$"+view;
+    const lines=["const "+view+" = {"];
+    const remaining=new Set<string>();
+    let index=0;
+    for (const [branch,{members}] of pattern) {
+      lines.push("    "+branch+": "+subject+".v"+index+++",");
+      for (const member of members.keys()) remaining.add(branch+"."+member);
+    }
+    lines.push("};","switch (true) {");
+    for (;;) {
+      lines.push(...comments("    "));
+      if (take("}")) break;
+      take("|");
+      for (;;) {
+        lines.push(...comments("    "));
+        sequence(name,"::");
+        const branch=ident(),inner=pattern.get(branch);
+        if (!inner) throw new SyntaxError("未知的列舉變體 "+name+"::"+branch);
+        sequence("(",inner.local,"::");
+        const member=ident(),payload=inner.members.get(member);
+        if (payload===undefined || !remaining.delete(branch+"."+member))
+          throw new SyntaxError("未知或重複的 match 變體 "+member);
+        const field=view+"."+branch;
+        if (payload===null) lines.push("    case "+field+" === "+inner.local+"."+member+":");
+        else {
+          sequence("(","_",")");
+          lines.push('    case typeof '+field+' === "object" && "v'+payload+'" in '+field+':');
+        }
+        expect(")");
+        if (!take("|")) break;
+      }
+      expect("=>");
+      const block=take("{");
+      let code:string;
+      if (tokens[pos+1]==="!" && uses.some(u=>u.local===peek() && !u.glob)) {
+        const macro=ident();
+        sequence("!","(");
+        const message=stringLiteral();
+        if (/[{}]/.test(message)) throw new SyntaxError("尚未支援格式化的錯誤訊息");
+        sequence(")");
+        (directives.bugCalls ??= new Set()).add(macro);
+        code="return "+macro+"("+message+");";
+      } else code=tail(indent+"        ");
+      lines.push("        "+code);
+      if (block) expect("}");
+      if (!take(",") && !block && peek()!=="}") throw new SyntaxError("match 分支缺少逗號");
+    }
+    if (remaining.size) throw new SyntaxError("match 缺少變體 "+[...remaining].join(", "));
+    imports.add("unreachable");
+    return [...lines,"    default: return unreachable();","}"].join("\n"+indent);
+  }
+
   // Only disjoint, qualified variants and a final wildcard. Read the tag once.
   function matchTail(indent: string): string {
     const subject = ident();
     const name = paramsByName.get(subject);
     if (!name) throw new SyntaxError("match 需要列舉參數");
     if (name==="&") return stringMatch(subject,indent);
+    const pattern=resolveUse.tuplePattern?.(name,nested,uses);
+    if (pattern) return tupleMatch(subject,name,pattern,indent);
     if (!layouts.has(name)) {
       const members=unitVariants(name);
       if (!members?.length) throw new SyntaxError("match 需要可解析的列舉參數 "+name);

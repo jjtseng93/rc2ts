@@ -210,7 +210,7 @@ bun run rc2ts --registry="$cache" --lockfile=../rust/Cargo.lock
 bun run rc2ts --macro-source=synstructure:proc-macro="$cache/synstructure-0.14.0/src/macros.rs"
 ```
 
-目前整樹預設能翻譯 7 個檔案，包含 [unicode.rs](compiler/rustc_ast/src/util/unicode.rs)、[conversions.rs](compiler/rustc_codegen_llvm/src/llvm/conversions.rs) 和只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。提供 synstructure 後，還能翻譯 [diagnostic_items.rs](compiler/rustc_attr_ir/src/diagnostic_items.rs)、[collapse_macro_debug_info.rs](compiler/rustc_structures/src/collapse_macro_debug_info.rs) 和 [dependency_format.rs](compiler/rustc_middle/src/middle/dependency_format.rs)，合計 10 個。第一條指令若也找到鎖定的 object 0.39.1，會再產生 [avr.ts](output/rustc_target/src/spec/base/avr.ts)，合計 11 個。其餘檔案仍有未支援的語法或依賴，整樹命令會回傳 1。沒有外部來源時重建會移除需要這些來源的舊產物。
+目前整樹預設能翻譯 8 個檔案，包含 [def_use.rs](compiler/rustc_borrowck/src/def_use.rs)、 [unicode.rs](compiler/rustc_ast/src/util/unicode.rs)、[conversions.rs](compiler/rustc_codegen_llvm/src/llvm/conversions.rs) 和只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。提供 synstructure 後，還能翻譯 [diagnostic_items.rs](compiler/rustc_attr_ir/src/diagnostic_items.rs)、[collapse_macro_debug_info.rs](compiler/rustc_structures/src/collapse_macro_debug_info.rs) 和 [dependency_format.rs](compiler/rustc_middle/src/middle/dependency_format.rs)，合計 11 個。第一條指令若也找到鎖定的 object 0.39.1，會再產生 [avr.ts](output/rustc_target/src/spec/base/avr.ts)，合計 12 個。其餘檔案仍有未支援的語法或依賴，整樹命令會回傳 1。沒有外部來源時重建會移除需要這些來源的舊產物。
 
 ### 外部套件的泛型型別
 

@@ -1,3 +1,4 @@
+import { tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
 import { macroEnum } from "./macro-enum";
@@ -559,6 +560,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const externalTypes=packageTypes(out);
   const typePaths=generatedImports(out,"type:");
   const namespaceRequests=new Map<string,Set<EnumNamespace>>();
+  const tupleUsers=new Set<string>();
   const enumPaths=generatedImports(out,"enum:");
   const dependencyPaths=generatedImports(out,"dep:");
   const config = join(out, "tsconfig.json");
@@ -1645,6 +1647,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // A type path can start with a module imported explicitly or through
     // a private glob. Check the resolved module again before erasing it.
     const packageModules=new Map<string,{source:Scope;spec:string}>();
+    const tupleProviders=new Map<SymbolDef,string>();
     const qualifiedUnits=new Map<string,SymbolDef>();
     // A private module import can be backed by just the enum declarations
     // reached through it. Never substitute a partial module for other uses.
@@ -2027,6 +2030,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             throw new SyntaxError("無法載入列舉命名空間 "+u.path.join("::"));
           return {u,item,original};
         }
+        const tuples=tupleProviders.get(def);
+        if (tuples && via===def.owner && !item.variant && !u.vis && !u.glob) {
+          providers.set(def,JSON.stringify(tuples));
+          return {u,item,original};
+        }
         // A private use of a variant needs the runtime enum even when
         // only the public reexport is visible to the consumer.
         const runtime=!!(!u.vis && def.enumBody && def.unitOnly &&
@@ -2072,7 +2080,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         for (const entry of resolved) {
           const {u,item,original}=entry;
           if (u.group===undefined || u.vis || u.glob || u.local==="_" || item.variant ||
-              !providers.has(item.def) || item.via!==item.def.owner || item.def.owner.inline.length) continue;
+              tupleProviders.has(item.def) || !providers.has(item.def) || item.via!==item.def.owner || item.def.owner.inline.length) continue;
           const scopes=groups.get(u.group) ?? new Map<Scope,typeof resolved>();
           const entries=scopes.get(original.via) ?? [];
           entries.push(entry);
@@ -2315,6 +2323,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
+          if (directives.bugCalls?.has(u.local)) {
+            const def=item.def;
+            if (u.vis || block || nested.length || def.kind!=="macro" || def.owner.crate.sourceRoot!==root ||
+                rustPath(def.owner,def.name)!=="rustc_span::macros::bug" || def.inferred || def.generated || !directives.compat)
+              throw new SyntaxError("尚未支援的錯誤巨集 "+u.local);
+            directives.compat.add(u.local==="bug" ? "bug" : "bug as "+u.local);
+            continue;
+          }
           if (pair && item.def.kind==="trait") {
             const def=item.def;
             const origin=rustPath(def.owner);
@@ -2695,16 +2711,83 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return !!item && !item.variant && hasTypeName(item) && !item.def.module && visible(item,scope);
       });
     };
+    resolveItems.tuplePattern=(name,nested,uses)=>{
+      if (!aliases || !managed || nested.length) return;
+      const scope=scopeAt(nested);
+      const binding=uses.find(u=>u.local===name && u.group!==undefined && !u.glob && !u.vis);
+      if (!binding) return;
+      const outer=imported(scope,binding)?.def;
+      if (!outer?.enumBody || outer.layout!=="tuple" || outer.recordVariants) return;
+      const via=outer.owner;
+      if (via===scope || via.inline.length || via.crate.sourceRoot!==root || load(via.file)!==undefined) return;
+      const locals=new Map<SymbolDef,string>();
+      for (const u of uses.filter(u=>u.group===binding.group)) {
+        const item=imported(scope,u);
+        if (u.vis || u.glob || u.local==="_" || item?.via!==via || item.variant || item.route ||
+            item.def.owner!==via || !item.def.enumBody || item.def.vis!=="pub" ||
+            item.def.inferred || item.def.generated || item.def.expansion || locals.has(item.def) ||
+            !visible(item,scope) || tsName(item.def.name)!==item.def.name) return;
+        locals.set(item.def,u.local);
+      }
+      const members=tupleMembers(outer.enumBody);
+      if (!members || members.some(m=>!m.path)) return;
+      const pattern:TuplePattern=new Map();
+      const group=new Map<string,typeof members>();
+      for (const branch of members) {
+        const inner=follow(via,branch.path!)?.def;
+        if (!inner?.enumBody || inner===outer || !locals.has(inner)) return;
+        const cases=tupleMembers(inner.enumBody);
+        if (!cases) return;
+        group.set(inner.name,cases);
+        pattern.set(branch.name,{local:locals.get(inner)!,members:new Map(cases.map((c,i)=>[c.name,c.path ? i : null]))});
+      }
+      group.set(outer.name,members);
+      if (group.size!==locals.size) return;
+      const key=rustPath(via,outer.name);
+      const imports=new Map<string,string>();
+      const source=[...via.names.values()].filter(def=>locals.has(def))
+        .map(def=>"pub enum "+def.name+" { "+def.enumBody!.join(" ")+" }").join("\n");
+      const render=tupleProjection(key,outer.name,group,source,path=>{
+        const item=follow(via,path);
+        const def=item?.def;
+        if (!item || !def?.enumBody || item.variant || !visible(item,via) || def.vis!=="pub" ||
+            def.owner.crate.sourceRoot!==root || def.inferred || def.generated || def.expansion)
+          throw new SyntaxError("無法確認列舉欄位 "+path.join("::"));
+        if (locals.has(def)) return def.name;
+        if (!def.unitOnly || def.owner.inline.length || group.has(def.name) || ["Match","Variant"].includes(def.name))
+          throw new SyntaxError("未支援的列舉欄位 "+path.join("::"));
+        const id=rustPath(def.owner,def.name);
+        const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".enum.ts");
+        const spec=enumPaths.request(resolve(file),id,output,()=>numericEnum(def.name,def.enumBody!,id));
+        if (imports.has(def.name) && imports.get(def.name)!==spec)
+          throw new SyntaxError("列舉欄位名稱衝突 "+def.name);
+        imports.set(def.name,spec);
+        return def.name;
+      });
+      const output=target(via.file).replace(/\.ts$/,"."+outer.name+".variants.ts");
+      const spec=enumPaths.request(resolve(file),key,output,()=>render([
+        'import type { Match, Variant } from "@rc2ts/compat";',
+        ...[...imports].map(([id,path])=>"import type { "+id+" } from "+JSON.stringify(path)+";"),
+      ]));
+      for (const def of locals.keys()) tupleProviders.set(def,spec);
+      tupleUsers.add(resolve(file));
+      return pattern;
+    };
     resolveItems.recordVariant=(name,variant,nested)=>{
       const item=lookup(scopeAt(nested),name,new Set());
       return !!item && !item.variant && item.def.layout==="tuple" && !!item.def.recordVariants?.has(variant);
     };
     resolveItems.enumLayout=(name,nested)=>{
-      const item=lookup(scopeAt(nested),name,new Set());
+      const scope=scopeAt(nested);
+      const use=scope.uses.find(u=>!u.glob && u.local===name);
+      // lookup() rebinds an import to the consumer. Inspect the original
+      // provider so a previous output or the active cycle isn't a source.
+      const item=use ? imported(scope,use) : lookup(scope,name,new Set());
       // Without a runtime provider, an erased declaration is already the
       // value type. Variant<typeof E> requires the constructor object.
       if (item?.def.layout==="tuple" && !item.def.expandedEnum &&
-          load(item.via.file)===undefined && load(item.def.owner.file)===undefined) return;
+          (item.via.file===scope.file || load(item.via.file)===undefined) &&
+          (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;
     };
     resolveItems.unitVariants=(name,nested)=>{
@@ -2861,7 +2944,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       paths.set(name,path);
     }
     for (const [file,ts] of outputs) {
-      if (ts.includes(' from "'+compatSpecifier+'";') ||
+      if (tupleUsers.has(file) || ts.includes(' from "'+compatSpecifier+'";') ||
           [...namespaceRequests.get(file) ?? []].some(r=>typeof r!=="string" && r.extra?.some(e=>e.from===compatSpecifier)))
         compatUsers.add(disk(file));
       for (const [name,{dep,via}] of moduleAliases.get(file) ?? []) {

@@ -1227,3 +1227,11 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 採用固定欄位。無資料變體保留數值，單欄 tuple 保留 `Stability.Unstable(feature)`，具名資料用 `Stability.InternalOnly({ reason, target_modifier, hard_error })`。欄位編號依 Rust 宣告順序決定。使用端以 Variant 取得回傳型別的聯集，只有型別宣告的匯入則避免引用尚未生成的建構函式。多欄 tuple、顯式判別值和這種列舉的 match 解構仍未支援。
 
 使用端測試片段相似度 60.23%。兩個目標都通過嚴格型別檢查。以測試字串代替尚未實作的 Symbol 實例，ARM64、QEMU x64、ARM64 Native AOT 皆輸出 `true false 0 中文👩🏽‍💻 中文👩🏽‍💻 中文🙌 true false`。完整測試呼叫報告 proven 1、unknown 0、guarded 0、causes 0。整份提供端下一個障礙是 impl Stability。
+
+### 完整翻譯 rustc_borrowck/src/def_use.rs
+
+已支援同一組 use 匯入外層 tuple 列舉及其內層列舉的窮舉 match。從宣告解析單欄型別與別名，追蹤 MIR 的 ty::Variance 到 rustc_type_ir。依原始順序以 v0、v1 等固定欄位存值，匹配時以變體名稱讀取。編譯時會拒絕缺漏、重複或引用錯誤內層列舉的分支。只有解析至 rustc_span::macros::bug 的字串常值呼叫使用相容層，拋出 Error 並保留訊息。尚未實作 rustc 的診斷環境、呼叫位置和格式化參數。
+
+完整 def_use.rs 相似度 66.44%，visit.rs 四個依賴列舉的宣告片段 61.42%，Variance 宣告 92.19%。額外兩個來源檔只翻譯需要的宣告。首次翻譯、重複翻譯和整樹重建的 TS 一致。修正了整樹解析型別時將使用端本身誤認為提供端的問題。
+
+23 種組合共 6 個 Def、12 個 Use、1 個 Drop、2 個 None、2 個 bug。測試也涵蓋 AscribeUserTy 的全部四種 Variance。ARM64、QEMU x64 及 ARM64 Native AOT 結果一致。以 e.message 讀取測試端捕捉到的例外產生 2 個 unknown-object，改用 String(e) 並保留兩條錯誤路徑後，proven 25、unknown 0、guarded 0、causes 0。預設整樹 8 份，提供 synstructure 時 11 份，完整依賴設定下兩架構均為 12 / 2,277。183 項測試及嚴格型別檢查通過。

@@ -41,6 +41,9 @@
       "enum:rustc_codegen_ssa::common::RealPredicate": [
         "./rustc_codegen_ssa/src/common.RealPredicate.enum.ts"
       ],
+      "enum:rustc_middle::mir::visit::PlaceContext": [
+        "./rustc_middle/src/mir/visit.PlaceContext.variants.ts"
+      ],
       "enum:rustc_middle::ty::AtomicOrdering": [
         "./rustc_middle/src/ty/consts/int.AtomicOrdering.enum.ts"
       ],
@@ -49,6 +52,9 @@
       ],
       "enum:rustc_target::spec::SymbolVisibility": [
         "./rustc_target/src/spec/mod.SymbolVisibility.enum.ts"
+      ],
+      "enum:rustc_type_ir::Variance": [
+        "./rustc_type_ir/src/lib.Variance.enum.ts"
       ],
       "rustc_ast::entry": [
         "./rustc_ast/src/entry.ts"
@@ -212,6 +218,10 @@
       ]
     },
     "macroEnumUsers": {
+      "./rustc_borrowck/src/def_use.ts": [
+        "enum:rustc_middle::mir::visit::PlaceContext",
+        "enum:rustc_type_ir::Variance"
+      ],
       "./rustc_codegen_llvm/src/llvm/conversions.ts": [
         "enum:rustc_codegen_llvm::llvm::ffi::AtomicOrdering",
         "enum:rustc_codegen_llvm::llvm::ffi::AtomicRmwBinOp",
@@ -247,6 +257,7 @@
     },
     "compatUsers": [
       "./rustc_ast/src/util/unicode.ts",
+      "./rustc_borrowck/src/def_use.ts",
       "./rustc_target/src/spec/base/avr.ts"
     ]
   }

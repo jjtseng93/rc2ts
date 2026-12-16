@@ -45,6 +45,15 @@ export type Tag<N extends number, Fields> = N & { readonly [payload]: Fields };
 type Value<T> = T extends Tag<infer N, infer Fields> ? { tag: N } & Fields :
   T extends (...args: never[]) => infer V ? V : T;
 export type Variant<T> = Value<T[keyof T]>;
+// Absent tuple properties read as undefined. Keep the alternatives exclusive.
+type Keys<T> = T extends unknown ? keyof T : never;
+type Exclusive<T, K extends PropertyKey = Keys<T>> =
+  T extends object ? T & Partial<Record<Exclude<K, keyof T>, never>> : never;
+export type Match<T> = Exclusive<Variant<T>>;
+
+export function bug(message:string):never {
+  throw new Error(message);
+}
 
 export class Chars {
   constructor(
