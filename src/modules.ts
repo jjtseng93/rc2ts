@@ -1,5 +1,5 @@
 import { checkSimilarity } from "./similarity";
-import { associatedTypes } from "./associated-types";
+import { associatedTypes, traitIntersection } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
 import { tupleFields, tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
@@ -108,6 +108,7 @@ type SymbolDef = {
   kind: string;
   module?: Scope;
   associatedBody?:string[];
+  traitAlias?:{region:string;members:string[]};
   traitHeader?:{parent?:string;region?:string;body:string[]};
   variants?: string[];
   recordVariants?: Set<string>;
@@ -297,6 +298,18 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
+        if (lifetimeOnly && tokens[open]==="=") {
+          const region=tokens[end+4],members:string[]=[];
+          let j=open+1;
+          while (/^[A-Za-z_]\w*$/.test(tokens[j]) && !members.includes(tokens[j]) &&
+                 tokens.slice(j+1,j+5).join(" ")==="< ' "+region+" >") {
+            members.push(tokens[j]);
+            j+=5;
+            if (tokens[j]!=="+") break;
+            j++;
+          }
+          if (members.length && tokens[j]===";") def.traitAlias={region,members};
+        }
         const parent=tokens[open]===":" ? tokens[open+1] : undefined;
         const brace=parent ? open+2 : open;
         if (tokens[brace]==="{") {
@@ -1612,12 +1625,34 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       !def.module && !item.variant && !def.generated && !def.inferred && !def.expansion && !def.foreign &&
       ["enum","struct","fn","const","type","trait"].includes(def.kind);
   }
+  // Only a direct child gets a grouped route. The @ segment cannot be
+  // mistaken for a Rust module name or used to resolve private items.
+  function traitGroup(parent:Scope,child:Scope) {
+    if (child.parent!==parent || child.inline.length || parent.inline.length) return;
+    return rustPath(parent).replaceAll("::","/")+"/@"+moduleRef(child).name;
+  }
   const runtimeExports=new Map<string,Set<string>>();
   function hasExport(ts:string,def:SymbolDef) {
     const name=def.name;
     if (!/^\w+$/.test(name)) return false;
     const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
     if (def.kind==="type") return declaration("type");
+    if (def.traitAlias) {
+      const {region,members}=def.traitAlias,lines=ts.split("\n");
+      let bound:string|undefined;
+      for (const id of members) {
+        const member=def.owner.names.get(id);
+        if (member?.kind!=="trait" || member.vis!=="pub" || member.lifetimes!==1 || member.traitAlias) return false;
+        const head=lines.find(line=>line.startsWith("export abstract class "+id+"<") || line.startsWith("export type "+id+"<"));
+        if (!head) return false;
+        const extra=id+"Bounds";
+        if (head.includes("Self extends Types & "+extra+"<")) {
+          if (bound || !lines.some(line=>line.startsWith("export type "+extra+"<"))) return false;
+          bound=extra;
+        } else if (!head.includes("Self extends Types>")) return false;
+      }
+      return lines.includes(traitIntersection(name,region,members,bound));
+    }
     if (def.kind==="trait") return declaration("abstract class") || declaration("interface") || ts.split("\n").some(line=>line.startsWith("export type "+name+"<") && line.endsWith("Self extends Types> = {"));
     if (def.kind==="struct" && !def.hasConstructor) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
@@ -1884,6 +1919,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const typeExports=new Map<string,string[]>();
       const forwarded = new Map<string,string[]>();
       const directExports = new Set<Resolved>();
+      const traitRoutes=new Map<Resolved,string>();
       const exports: string[] = [];
       // Importing Color::Red does not put Color into Rust's local scope.
       // Its TS backing binding must not shadow another enum or user name.
@@ -1986,7 +2022,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           // point to the module providing that binding, including its alias.
           const name = item.def.module ? undefined : item.name.split(".")[0];
           const grouped=(siblings.get(dep)?.size ?? 0)>1;
-          const spec = item.route ?? rustPath(dep,grouped ? undefined : name);
+          const spec = traitRoutes.get(item) ?? item.route ?? rustPath(dep,grouped ? undefined : name);
           if (record) register(resolve(file),spec,dep.file);
           return JSON.stringify(spec);
         }
@@ -2189,7 +2225,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
           if (methods.size) throw new SyntaxError("未知的 trait 方法 "+rustName);
         }
-        const trait=item.def.kind==="trait" && hasExport(ts,item.def);
+        // Once the facade itself is translated, preserve the erasure
+        // markers of its named reexports across the next pub use.
+        const forwardedType=item.def.kind==="trait" && item.via!==item.def.owner &&
+          ts.split("\n").some(line=>{
+            const match=/^export (type )?\{ (.+) \}(?: from "[^"]+")?;$/.exec(line);
+            return match && match[2].split(", ").some(entry=>
+              (match[1] || entry.startsWith("type ")) && entry.split(" ").at(-1)===name);
+          });
+        const trait=item.def.kind==="trait" && (forwardedType || hasExport(ts,item.def));
+        if (item.def.traitAlias && item.via===item.def.owner && !trait)
+          throw new SyntaxError("未翻譯的 trait 別名 "+rustName);
+        if (item.def.kind==="trait" && directExports.has(item) && item.via===item.def.owner && !trait)
+          throw new SyntaxError("未匯出 trait "+rustName);
         if (trait) {
           if (directives.valueUses?.has(rustName)) throw new SyntaxError("trait 只能用於型別 "+rustName);
           const arities=directives.typeUses?.get(rustName);
@@ -2307,6 +2355,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         return {u,item,original};
       });
+      // Pure trait facades have no local uses. Even when the public
+      // module is unfinished, verified siblings in one TS module can
+      // share a public path. Never expose the private module as a path.
+      if (directives.onlyUses && !nested.length && !block && resolved.length) {
+        const {item:first,original,u:head}=resolved[0];
+        if (head.group!==undefined && first.via!==scope && resolved.every(({item,u,original:source})=>
+            u.group===head.group && u.vis==="pub" && !u.glob && !u.extern && u.local!=="_" &&
+            item.def.kind==="trait" && item.via===first.via && (!first.route || item.def.owner===first.via) &&
+            source.via===original.via && !!item.route===!!first.route)) {
+          const route=first.route && resolved.length>1 && traitGroup(original.via,first.via);
+          if (route) forwardedBy.set(route,original.via.file);
+          for (const {item} of resolved) {
+            directExports.add(item);
+            if (route) traitRoutes.set(item,route);
+          }
+        }
+      }
       // Named imports and reexports must share the original index identity.
       const indexBindings=new Map<SymbolDef,{spec:string;members:Set<string>}>();
       function bindIndex(def:SymbolDef,original:Resolved,u:Pick<Use,"vis"|"local">) {
@@ -3645,6 +3710,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const disk = (file:string) => "./" + relative(out,target(file)).split(sep).join("/");
     const compatUsers=new Set<string>();
     const fallbackOwners=new Map<string,string>();
+    const traitGroupUsers=new Map<string,string>();
     let previousDerives:Record<string,string[]>|undefined;
     let previousPackageTypes:PackageTypeUsers|undefined;
     let previousTypes:Record<string,string[]>|undefined;
@@ -3662,6 +3728,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       previousEnums=old.rc2ts?.macroEnumUsers;
       previousDependencies=old.rc2ts?.dependencyUsers ?? old.rc2ts?.enumUsers;
       const updated = new Set([...outputs.keys()].map(disk));
+      // Rebuilding the facade and its consumer can happen in separate
+      // passes. Keep the group working until the last old import is gone.
+      for (const [user,key] of Object.entries(old.rc2ts?.traitGroupUsers ?? {}) as [string,string][]) {
+        if (!updated.has(user) && existsSync(resolve(out,user))) traitGroupUsers.set(user,key);
+      }
+      const liveGroups=new Set(traitGroupUsers.values());
+      const priorGroups=new Set(Object.values(old.rc2ts?.traitGroupUsers ?? {}));
       for (const path of old.rc2ts?.compatUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) compatUsers.add(path);
       }
@@ -3673,6 +3746,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
         if (name===compatSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
+        if (priorGroups.has(name)) {
+          if (!liveGroups.has(name)) continue;
+          const provider=facade && updated.has(facade) ? facade : path;
+          if (existsSync(resolve(out,provider))) {
+            paths.set(name,provider);
+            if (facade && provider!==facade) fallbackOwners.set(name,facade);
+          }
+          continue;
+        }
         if (facade && updated.has(facade)) continue;
         if (facade && !updated.has(path)) fallbackOwners.set(name,facade);
         if (name.endsWith("::")) priorStars.add(name);
@@ -3700,7 +3782,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         add(spec,dep);
         const facade=forwardedBy.get(spec);
-        if (facade) fallbackOwners.set(spec,disk(facade));
+        if (facade) {
+          fallbackOwners.set(spec,disk(facade));
+          if (spec.includes("/@")) traitGroupUsers.set(disk(file),spec);
+        }
       }
       const crate = owner(file);
       if (!crate || crates.get(crate.name)!==crate) continue;
@@ -3775,7 +3860,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (compatUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=aliases.size || compatUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+      traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
       moduleAliases:aliases.size ? Object.fromEntries([...aliases].sort(([a],[b])=>a.localeCompare(b))) : undefined,

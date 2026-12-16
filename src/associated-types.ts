@@ -30,3 +30,11 @@ export function associatedTypes(name:string,body:string[],required:Set<string>) 
   checkSimilarity(name,"pub trait "+name+" { "+body.join(" ")+" }",ts);
   return ts;
 }
+
+// A local trait alias and its reexport must agree on every component,
+// including the additional Self bound introduced by a blanket impl.
+export function traitIntersection(name:string,region:string,members:string[],bound?:string) {
+  const args="<$"+region+", Self>";
+  return "export type "+name+"<$"+region+", Self extends Types"+(bound ? " & "+bound+args : "")+"> = "+
+    members.map(id=>id+args).join(" & ")+";";
+}

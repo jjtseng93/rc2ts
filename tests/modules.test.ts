@@ -5489,3 +5489,69 @@ test("complete SSA type traits enforce blanket bounds and preserve x87 defaults"
     }
   });
 },30000);
+
+test("SSA public trait groups preserve erased aliases before and after the facade is translated",async()=>{
+  const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
+  const file=join(dir,"type_.rs"),misc=join(dir,"misc.rs"),facade=join(dir,"mod.rs");
+  const consumer=join(root,"rustc_codegen_llvm/src/type_.rs");
+  const group=readFileSync(facade,"utf8").match(/pub use self::type_::\{[^}]+\};/s)![0];
+  const local="mod type_;\n"+group;
+  const external=group.replace("self::type_","rustc_codegen_ssa::traits");
+  await fixture(miscSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const index=()=>moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      let m=index();
+      const outputs=new Map<string,string>();
+      const render=(path:string,src:string)=>translate(src,m.target(path),m.resolver(path,m.target(path),p=>outputs.get(p),true));
+      const emit=async(path:string,src=readFileSync(path,"utf8"))=>{
+        const ts=render(path,src);
+        expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+        await Bun.write(m.target(path),ts);
+        outputs.set(path,ts);
+        return ts;
+      };
+      await emit(misc);
+      const body=await emit(file);
+      outputs.set(file,body.replace("export abstract class ArgAbiBuilderMethods","abstract class ArgAbiBuilderMethods"));
+      expect(()=>render(facade,local)).toThrow("未匯出 trait");
+      outputs.set(file,body.replace(" & TypeMembershipCodegenMethods<$tcx, Self>;",";"));
+      expect(()=>render(facade,local)).toThrow("trait 別名");
+      expect(()=>render(consumer,external)).toThrow("依賴未翻譯");
+      outputs.set(file,body);
+      expect(()=>render(consumer,external.replace("::traits::","::traits::type_::"))).toThrow();
+      const fallback=await emit(consumer,external);
+      const key="rustc_codegen_ssa/traits/@type_",alias="rustc_codegen_ssa::traits::TypeCodegenMethods";
+      expect(fallback).toContain('from "'+key+'"');
+      await m.writePaths(outputs);
+      const config=()=>Bun.file(join(dest,"tsconfig.json")).json();
+      const first=await config();
+      expect(first.compilerOptions.paths[alias]).toEqual(["./rustc_codegen_ssa/src/traits/type_.ts"]);
+      expect(first.compilerOptions.paths[key]).toEqual(first.compilerOptions.paths[alias]);
+      expect(first.compilerOptions.paths["rustc_codegen_ssa::traits::type_"]).toBeUndefined();
+      expect(first.rc2ts.fallbackOwners[alias]).toBe("./rustc_codegen_ssa/src/traits/mod.ts");
+      const api=await import(m.target(consumer));
+      expect(Object.keys(api).sort()).toEqual(["ArgAbiBuilderMethods","BaseTypeCodegenMethods","DerivedTypeCodegenMethods","TypeMembershipCodegenMethods"]);
+      expect(api.DerivedTypeCodegenMethods).toBe((await import(m.target(file))).DerivedTypeCodegenMethods);
+      m=index();
+      const forwarded=await emit(facade,local);
+      await m.writePaths(new Map([[facade,forwarded]]),true);
+      const intermediate=await config();
+      expect(intermediate.compilerOptions.paths[key]).toEqual(["./rustc_codegen_ssa/src/traits/mod.ts"]);
+      expect(intermediate.rc2ts.traitGroupUsers["./rustc_codegen_llvm/src/type_.ts"]).toBe(key);
+      m=index();
+      const via=await emit(consumer,external);
+      for (const ts of [fallback,forwarded,via]) {
+        expect(ts).toContain("type LayoutTypeCodegenMethods, type TypeCodegenMethods");
+        expect(ts).not.toContain("DerivedTypeCodegenMethodsBounds");
+      }
+      expect(via).toContain('from "rustc_codegen_ssa::traits"');
+      await m.writePaths(new Map([[consumer,via]]),true);
+      const second=await config();
+      expect(second.compilerOptions.paths[key]).toBeUndefined();
+      expect(second.rc2ts.traitGroupUsers).toBeUndefined();
+      expect(second.compilerOptions.paths[alias]).toEqual(["./rustc_codegen_ssa/src/traits/mod.ts"]);
+      expect(second.rc2ts.fallbackOwners?.[alias]).toBeUndefined();
+    }
+  });
+},30000);

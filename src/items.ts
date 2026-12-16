@@ -1,3 +1,4 @@
+import { traitIntersection } from "./associated-types";
 import type { TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
 import { integerText } from "./package-constants";
@@ -2095,9 +2096,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       members.push(id);
     } while (take("+"));
     expect(";");
-    const args="<$"+region+", Self>";
-    return "export type "+name+"<$"+region+", Self extends Types"+(alias ? " & "+alias+args : "")+"> = "+
-      members.map(id=>id+args).join(" & ")+";";
+    return traitIntersection(name,region,members,alias);
   }
   function methodTrait():string {
     const parentUses:Use[]=[];
@@ -2671,6 +2670,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.packageNamespaces=packageNamespaces;
     prelude.delete("import type * as "+binding.local+" from "+JSON.stringify(spec)+";");
   }
+  if (!nested.length && !items.length && !implicit.size && directives.modules.every(m=>!m.vis && !m.body))
+    directives.onlyUses=true;
   // Prove erasure per binding. A function can read an imported type in
   // its signature and still call a different import from the same group.
   if (!nested.length && !directives.modules.length) {
@@ -2681,7 +2682,6 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     directives.valueUses=referenced;
     if (privateGlobs.length) directives.globReferences=globReferences;
-    directives.onlyUses=!items.length && !implicit.size;
     directives.lifetimeUses=lifetimeUses;
     directives.typeUses=typeUses;
     directives.traitTypes=traitTypes;

@@ -1516,3 +1516,11 @@ ARM64 和 QEMU x64 的測試後端均通過嚴格型別檢查，五個整數及�
 ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usize 借用表示成相容層的 mut<usize>。兩個 x87 預設方法保留輸入的物件身分與負零。store_fn_arg 和 store_arg 仍是抽象方法。測試後端提供 Ty 查詢與 Scalar 存取方法，尚未串接 LLVM。
 
 用兩份乾淨重建的輸出測試，ARM64、QEMU x64 及 ARM64 Native AOT 執行結果一致，包含 x87 預設方法、列舉分支、I128 錯誤路徑與向量欄位投影。Native AOT proven 27、unknown 0、guarded 0、causes 0。
+
+### 跨模組轉送 trait 別名與執行期類別
+
+`type_.ts` 已匯出 TypeCodegenMethods，但產生 tsconfig 的步驟原先只辨識 interface、抽象類別和部分物件型別。現在會從 Rust trait 別名讀取相同生命週期下的本地成員，核對 TS 交集型別及額外的 Self 約束，再登記 `rustc_codegen_ssa::traits::TypeCodegenMethods`。若轉送的類別缺少公開匯出，或交集缺少成員，就拒絕該組轉送。
+
+測試取自 traits/mod.rs 的 `mod type_;` 與完整的六項 `pub use self::type_::{…}`，相似度 72.99%。TypeCodegenMethods 和 LayoutTypeCodegenMethods 只轉送型別，另外四個抽象類別可在執行期取得。用相同六項建立跨 crate 轉送測試時，若以第一個項目的完整公開路徑代表整組，相似度僅 57.08%。改用 tsconfig 的 `rustc_codegen_ssa/traits/@type_` 後達 61.73%。此路徑只供已通過 Rust 可見性檢查的群組使用，Rust 仍無法直接匯入私有子模組。單項和較短的兩項試排分別為 58.54% 和 34.02%，未寫入 output。
+
+在測試中另翻譯上層的轉送片段後，跨 crate 使用公開模組路徑，相似度 63.68%。若只增量更新上層，tsconfig 會先將舊使用端的群組路徑改指上層，待使用端重新翻譯後清除。兩種路徑在 ARM64 和 QEMU x64 執行結果一致，兩次 ARM64 Native AOT 都是 proven 27、unknown 0、guarded 0、causes 0。整份 traits/mod.rs 的 CodegenObject 和 CodegenMethods 仍有未支援的約束，跨 crate 測試沒有取代 LLVM 的實際來源。

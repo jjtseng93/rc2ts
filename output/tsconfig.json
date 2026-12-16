@@ -185,6 +185,9 @@
       "rustc_codegen_ssa::traits::StaticCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/statics.ts"
       ],
+      "rustc_codegen_ssa::traits::TypeCodegenMethods": [
+        "./rustc_codegen_ssa/src/traits/type_.ts"
+      ],
       "rustc_codegen_ssa::traits::TypeMembershipCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/type_.ts"
       ],
@@ -504,6 +507,7 @@
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::TypeCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::TypeMembershipCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
