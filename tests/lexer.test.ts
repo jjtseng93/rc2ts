@@ -162,3 +162,27 @@ pub fn closed(value: LiteralKind) -> bool {
   expect(closed({ tag: LiteralKind.Str, terminated: true })).toBe(true);
   expect(closed({ tag: LiteralKind.RawStr, n_hashes: null })).toBe(false);
 });
+
+test("Token through Base share one import and keep Rust field names", async () => {
+  const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const start = src.indexOf("pub struct Token {");
+  const end = src.indexOf("\n}", src.indexOf("pub enum Base {")) + 2;
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const rs = src.slice(start, end);
+  const ts = translate(rs, import.meta.dir + "/../output/rustc_lexer/src/lib.ts");
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  expect(ts.match(/^import /gm)).toHaveLength(1);
+  expect(ts).toContain("export interface GuardedStr {\n    n_hashes: u32,\n    terminated: bool,\n    token_len: u32,\n}");
+  expect(ts).toContain("export type RawStrErrorValue = Tagged<typeof RawStrError");
+  const js = new Bun.Transpiler({ loader: "ts" }).transformSync(ts);
+  const {Token, TokenKind, LiteralKind} = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  expect(Token.new(TokenKind.Ident, 4)).toEqual({ kind: TokenKind.Ident, len: 4 });
+  const literal = {tag: TokenKind.Literal, kind: {tag: LiteralKind.Str, terminated: true}, suffix_start: 15};
+  expect(Token.new(literal, 15)).toEqual({ kind: literal, len: 15 });
+});
+
+test("standalone struct uses named fields and rejects unsupported visibility", () => {
+  expect(translate("pub struct Item { pub tag: u32, pub valid: bool }")).toContain("export interface Item");
+  expect(() => translate("pub struct Private { hidden: bool }")).toThrow();
+});

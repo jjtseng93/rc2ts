@@ -154,3 +154,29 @@ AOT_BUN=../bun-threads-50409/build/release/bun AOT_WHY=../bun-aot-why-1153/aot-w
 全部變體帶欄位時用數字 enum 與 Tagged 欄位映射。型別位置改用 LiteralKindValue，標籤保留 LiteralKind.Str。同檔預先辨識列舉以處理前向引用，混合列舉仍用 C 方案。單獨 LiteralKind 60.25%、TokenKind 66.63%，四段上游宣告 TokenKind、DocStyle、LiteralKind、Base 一起測為 67.86%。尚未計算完整 Lexer。
 
 兩版 Android ARM64 Bun 都通過十個變體及 TokenKind.Literal 包含 LiteralKind.Str 的測試。校驗值 55，causes、byName、unknown、guarded 均為 0。A 與 B 的前一輪逐個建立並處理隨機輸入中位數分別是 18.53 與 21.78 ns，僅代表該微基準。
+
+## 2026-12-16 · GuardedStr 預檢暫停
+
+[GuardedStr](compiler/rustc_lexer/src/lib.rs#L240) 有三個公開欄位。單獨翻譯成 interface 並匯入 u32、bool 得到 45.69%。尚未套用任何 struct 規則。下列候選均使用相同的 JS 物件，例如 `{ n_hashes: 2, terminated: true, token_len: 7 }`。Bun 1.5.0 Native AOT 以兩筆資料讀取三個欄位，校驗值均為 14、causes 均為 0。
+
+| 方案 | 相似度 | 限制 |
+|---|---:|---|
+| A 共用同檔既有 import，保留 u32 和 bool | 67.05%（TokenKind 至 GuardedStr 連續片段，含一次 import） | 推薦。僅宣告本身 72.60%，獨立含 import 仍為 45.69% |
+| B interface 直接用 number 和 boolean | 62.03% | 單段可過，兩個 Rust 型別名消失 |
+| C type 搭配就地 u32 別名及 boolean | 61.18% | 保留 u32，需管理重複宣告 |
+| D interface 就地宣告兩個型別別名 | 50.98% | 未通過 |
+
+A 的連續片段比較只含 TokenKind、DocStyle、LiteralKind 和 GuardedStr。AOT 測試另提供上游 Base 定義以解決 LiteralKind 的依賴。完整檔案仍須通過 60%。
+
+## 2026-12-16 · 已採用 GuardedStr A 方案
+
+公開具名欄位的 struct 轉為 interface。型別由檔案共用的 import 提供，不會為每個宣告額外插入一次 import。相似度仍計入實際輸出中的 import，單檔門檻維持 60%。另支援緊接在結構後、只含同名欄位簡寫的 fn new 建構函式，保留 Token.new(kind, len) 呼叫方式。
+
+| 上游連續宣告範圍 | 相似度 |
+|---|---:|
+| TokenKind 至 GuardedStr | 67.05% |
+| TokenKind 至 RawStrError | 65.49% |
+| TokenKind 至 Base | 66.38% |
+| Token 至 Base（含 impl Token） | 66.40% |
+
+[Lexer 測試](tests/lexer.test.ts) 驗證單一 import、GuardedStr 欄位、RawStrErrorValue 及兩種 Token 建構方式。兩版 Android ARM64 Bun 以 Token 至 Base 的產物驗證 GuardedStr、RawStrError、Token.new 及巢狀 Literal，均印出 OK 19，causes、byName、unknown、guarded 均為 0。全樹 2,277 份檔案預檢仍只有 entry.rs 與 case.rs 可完整輸出。尚未輸出部分 Lexer。

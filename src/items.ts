@@ -222,6 +222,36 @@ export function translateItems(source: string, compatPath: string): string {
     return lines.join("\n");
   }
 
+  function namedFields(isStruct: boolean): string[] {
+    const indent = isStruct ? "    " : "        ";
+    const fields: string[] = [];
+    while (!take("}")) {
+      if (peek()?.startsWith("//")) {
+        fields.push(indent + tokens[pos++]);
+        continue;
+      }
+      if (isStruct) expect("pub");
+      const field = ident();
+      if (!isStruct && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
+      expect(":");
+      const ty = type();
+      const comma = take(",");
+      fields.push(`${indent}${field}: ${ty}${comma ? "," : ""}`);
+      if (!comma) {
+        expect("}");
+        break;
+      }
+    }
+    if (!fields.length) throw new SyntaxError("不支援空結構");
+    return fields;
+  }
+
+  function structItem(): string {
+    const name = ident();
+    expect("{");
+    return [`export interface ${name} {`, ...namedFields(true), "}"].join("\n");
+  }
+
   function enumItem(): string {
     const name = ident();
     const variants: { name: string; docs: string[]; fields: string[]; value?: number }[] = [];
@@ -230,25 +260,7 @@ export function translateItems(source: string, compatPath: string): string {
       const docs: string[] = [];
       while (peek()?.startsWith("//")) docs.push("    " + tokens[pos++]);
       const variant = ident();
-      const fields: string[] = [];
-      if (take("{")) {
-        while (!take("}")) {
-          if (peek()?.startsWith("//")) {
-            fields.push("        " + tokens[pos++]);
-            continue;
-          }
-          const field = ident();
-          if (field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
-          expect(":");
-          fields.push(`        ${field}: ${type()}`);
-          if (!take(",")) {
-            expect("}");
-            break;
-          }
-          fields[fields.length - 1] += ",";
-        }
-        if (!fields.length) throw new SyntaxError("不支援空結構變體");
-      }
+      const fields = take("{") ? namedFields(false) : [];
       let value: number | undefined;
       if (take("=")) {
         if (!/^\d+$/.test(peek() ?? "")) throw new SyntaxError("列舉值僅支援十進位整數");
@@ -293,10 +305,9 @@ export function translateItems(source: string, compatPath: string): string {
     return lines.join("\n");
   }
 
-  function functionItem(): string {
+  function parameters(): string[] {
     iterators.clear();
     paramsByName.clear();
-    const name = ident();
     expect("(");
     const params: string[] = [];
     while (!take(")")) {
@@ -311,6 +322,38 @@ export function translateItems(source: string, compatPath: string): string {
         break;
       }
     }
+    return params;
+  }
+
+  // A field-shorthand constructor can keep Rust's Type.new(...) call sites.
+  function constructorItem(name: string): string {
+    for (const token of [name, "{", "fn", "new"]) expect(token);
+    const params = parameters();
+    for (const token of ["->", name, "{", name, "{"]) expect(token);
+    const fields: string[] = [];
+    while (!take("}")) {
+      const field = ident();
+      if (!paramsByName.has(field)) throw new SyntaxError("建構欄位缺少同名參數");
+      fields.push(field);
+      if (!take(",")) {
+        expect("}");
+        break;
+      }
+    }
+    expect("}");
+    expect("}");
+    return [
+      `export const ${name} = {`,
+      `    new(${params.join(", ")}): ${name} {`,
+      `        return { ${fields.join(", ")} };`,
+      "    }",
+      "};",
+    ].join("\n");
+  }
+
+  function functionItem(): string {
+    const name = ident();
+    const params = parameters();
     expect("->");
     const result = type();
     return `export function ${name}(\n    ${params.join(",\n    ")},\n): ${result} ${block("")}`;
@@ -344,8 +387,13 @@ export function translateItems(source: string, compatPath: string): string {
     expect("pub");
     let item: string;
     if (take("enum")) item = enumItem();
+    else if (take("struct")) {
+      const name = peek();
+      item = structItem();
+      if (take("impl")) item += "\n\n" + constructorItem(name);
+    }
     else if (take("fn")) item = functionItem();
-    else throw new SyntaxError("目前僅支援 pub enum 或 pub fn");
+    else throw new SyntaxError("目前僅支援 pub enum、pub struct 或 pub fn");
     items.push([...docs, item].join("\n"));
   }
   if (!items.length) throw new SyntaxError("缺少可翻譯的項目");
