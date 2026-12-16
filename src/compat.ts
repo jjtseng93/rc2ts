@@ -7,6 +7,12 @@ export type str = string;
 export type Symbol = string;
 // Keep static strings unchanged and borrow [T] as a read-only slice.
 export type $static<T> = T extends [infer E] ? readonly E[] : T;
+export type i8 = number;
+export type i16 = number;
+export type i32 = number;
+export type i64 = bigint;
+export type u128 = bigint;
+export type f64 = number;
 export type u32 = number;
 export type u64 = bigint;
 export type u8 = number;

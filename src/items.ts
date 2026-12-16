@@ -230,7 +230,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       pos+=5;
       return "string | null";
     }
-    if (sliceDepth && take("(")) {
+    if ((sliceDepth || inSignature) && take("(")) {
       const first=type();
       if (take(")")) return first;
       expect(",");
@@ -305,6 +305,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const importedType=importedTypeName(name);
     if (name==="str" && !bindings.has(name) && !importedType) {
       imports.add("str");
+      return name;
+    }
+    if (inSignature && !bindings.has(name) && !importedType && ["i8","i16","i32","i64","u128","f64"].includes(name)) {
+      imports.add("type "+name);
       return name;
     }
     const needsType=((inSignature || aliasBody) && !bindings.has(name)) || (sliceDepth && !localTypes.has(name));
@@ -1717,20 +1721,52 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     expect("{");
     const lines=[associated ? "export type "+name+generics+" = {" : "export interface "+name+generics+" {"];
-    const methods=new Set<string>();
+    const methods=new Map<string,string[]>();
+    const required:number[]=[];
+    const delegates:{callee:string;args:string[]}[]=[];
     while (true) {
       lines.push(...comments("    "));
       if (take("}")) break;
       expect("fn");
       const method=ident();
       if (methods.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
-      methods.add(method);
       inSignature=true;
       const params=parameters(true);
       const result=take("->") ? type() : "void";
       inSignature=false;
-      expect(";");
-      lines.push("    "+method+"("+[associated ? "this: Self" : "this: this",...params].join(", ")+"): "+result+";");
+      methods.set(method,params);
+      if (associated && take("{")) {
+        // A default method can forward its parameters to another trait method.
+        sequence("self",".");
+        const callee=ident();
+        expect("(");
+        const args:string[]=[];
+        while (!take(")")) {
+          const arg=ident();
+          if (params.some(p=>p.startsWith(arg+": "))) args.push(arg);
+          else if (arg==="None" && !bindings.has(arg)) args.push("null");
+          else throw new SyntaxError("未支援的轉送參數 "+arg);
+          if (!take(",")) { expect(")"); break; }
+        }
+        expect("}");
+        delegates.push({callee,args});
+        const self="this: Self & "+name+"<Self>";
+        lines.push("    "+method+"("+[self,...params].join(", ")+"): "+result+" {",
+          "        return this."+callee+"("+args.join(", ")+");","    }");
+      } else {
+        expect(";");
+        required.push(lines.length);
+        lines.push("    "+method+"("+[associated ? "this: Self" : "this: this",...params].join(", ")+"): "+result+";");
+      }
+    }
+    if (delegates.length) {
+      for (const {callee,args} of delegates) {
+        const params=methods.get(callee);
+        if (!params || params.length!==args.length || args.some((arg,i)=>arg==="null" && !params[i].includes(": Option<")))
+          throw new SyntaxError("無法確認轉送方法 "+callee);
+      }
+      lines[0]="export abstract class "+name+generics+" {";
+      for (const i of required) lines[i]="    abstract "+lines[i].trimStart();
     }
     associated=undefined;
     if (!methods.size) throw new SyntaxError("未支援空 trait");
@@ -1945,7 +1981,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   items.push(...after);
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
   if (imports.size) {
-    if ((imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
+    if ((directives.associated || imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
     if (prelude.delete("type bool = boolean;")) imports.add("type bool");
     if (prelude.delete("type char = string;")) imports.add("type char");
     if (!nested.length) {

@@ -1273,3 +1273,13 @@ rustc_codegen_ssa 的 abi.rs 和 statics.rs 經由 super::BackendTypes 取得 ba
 ABI 的第一版額外宣告 usize 且使用 interface，相似度 51.85%。把 usize 與關聯型別放在同一份宣告，以泛型 type 表達方法和接收者，整份 abi.rs 為 60.74%，statics.rs 為 61.94%。BackendTypes 的宣告片段為 60.06%。只有這個片段納入輔助宣告，backend.rs 其餘部分尚未翻譯。現階段只接受一個純關聯型別的父 trait。Copy、Hash 等約束以預設為 unknown 的泛型參數保留名稱，未驗證 Rust trait 實作。
 
 使用測試後端檢查 get_param、get_static、static_addr_of 和 codegen_static，包含 Unicode、空值和參數身分。把 Self 的 Value 從 string 改成 number 時，嚴格檢查回報 TS2322。ARM64、QEMU x64 與 ARM64 Native AOT 皆輸出 `arg3 static 靜態📦 none` 及 `true`。測試程式的 AOT proven 1、unknown 0、guarded 0、causes 0。整樹預設 15 份，提供 synstructure 時 18 份，完整依賴設定下兩架構均為 19 / 2,277。
+
+### SSA 常數建構與同名 Scalar 匯入
+
+已完整翻譯 rustc_codegen_ssa/src/traits/consts.rs。初版使用定義端的完整路徑並在本地宣告 Option，相似度 60.05%。使用 Rust 公開匯入路徑並從共用相容層匯入 Option 後為 60.78%。保留 `use rustc_abi as abi` 的名稱空間，讓 `abi.Scalar` 和 MIR 的 `Scalar` 具有不同的型別身分。MIR 列舉的預設參數在定義端解析，經由 super 取得 CtfeProvenance，與顯式指定的宣告共用型別。交換兩個 Scalar 會得到 TS2741，傳入不同的泛型參數會得到 TS2345。目前預設值只接受可解析到無泛型公開 struct 的簡單名稱。
+
+含轉送方法的 trait 產生抽象類別。翻譯器檢查被呼叫的方法、參數數量與 None 位置，保留 self 的方法呼叫並將 None 轉成 null。現階段只接受將方法參數或 None 直接傳給另一個方法的尾端呼叫。其餘方法交給具體後端。i64 與 u128 使用 bigint，尚未強制檢查數值範圍。
+
+用測試後端繼承翻譯出的 scalar_to_backend，確認兩個物件的身分、字串「常數📦」、空 schema 和回傳值 42n，並傳遞 i64 最小值與 u128 最大值。ARM64、QEMU x64 和 ARM64 Native AOT 一致，AOT proven 1、unknown 0、guarded 0、causes 0。實際 LLVM 常數建構尚未接上。預設整樹 16 份，提供 synstructure 時 19 份，完整依賴設定下兩架構皆為 20 / 2,277。
+
+對模組路徑上的列舉一律產生純型別宣告，會導致 entry.rs 的 sigpipe 無法取得 OnBrokenPipe 的變體，並讓增量翻譯留下不再需要的型別路徑。已將這條規則限於帶資料的列舉。ARM64、x64 與備援設定的匯入稽核聯集仍涵蓋 2,277 份來源，各設定均無解析失敗。此稽核檢查 Rust 名稱解析，完整執行仍取決於每個提供端的實作。

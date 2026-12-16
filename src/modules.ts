@@ -268,7 +268,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (["enum","type","struct","trait"].includes(kind)) {
         let params=typeParameters(tokens,end+2);
         def.parameters=params?.names;
-        if (kind==="struct" && !params && !foreign && !depth) {
+        if ((kind==="struct" || kind==="enum") && !params && !foreign && !depth) {
           const defaults=new Map<string,string>();
           params=typeParameters(tokens,end+2,defaults);
           def.explicitParameters=params?.names;
@@ -1507,7 +1507,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!/^\w+$/.test(name)) return false;
     const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
     if (def.kind==="type") return declaration("type");
-    if (def.kind==="trait") return declaration("interface") || ts.split("\n").some(line=>line.startsWith("export type "+name+"<Self extends Types> = {"));
+    if (def.kind==="trait") return declaration("abstract class") || declaration("interface") || ts.split("\n").some(line=>line.startsWith("export type "+name+"<Self extends Types> = {"));
     if (def.kind==="struct" && !def.hasConstructor) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
     // satisfy a value import. Ask Bun which exports survive TS erasure.
@@ -1634,6 +1634,35 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       externalTypes.request(resolve(file),{module:spec,pkg:surface,source,name:def.name,local:item.name});
       return {spec,arity:parameters.length,minimum,lifetimes:def.lifetimes ?? 0};
     }
+    // Keep defaulted parameters in a separate declaration. Resolve each
+    // default in the defining module, including imports from its parent.
+    function defaultedType(def:SymbolDef,alias?:string) {
+      const params=def.explicitParameters;
+      if (!params || !def.defaults || def.owner.crate.sourceRoot!==root || def.lifetimes ||
+          def.owner.inline.length || def.vis!=="pub" || def.generated || def.foreign || def.expansion ||
+          def.inferred || def.external || [def.name,...params].some(n=>tsName(n)!==n) ||
+          !["enum","struct"].includes(def.kind)) return;
+      const defaults=new Map<string,string>();
+      for (const id of [...params].reverse()) {
+        const name=def.defaults.get(id);
+        if (!name || params.includes(name)) break;
+        const dep=lookup(def.owner,name,new Set())?.def;
+        if (!dep || dep.owner.crate.sourceRoot!==root || dep.owner.inline.length ||
+            dep.kind!=="struct" || dep.vis!=="pub" || dep.parameters?.length!==0 || dep.lifetimes ||
+            dep.generated || dep.inferred || dep.expansion || dep.foreign) break;
+        const types=declaredTypes(dep.owner);
+        if (!types.has(dep.name)) break;
+        const output=target(dep.owner.file).replace(/\.ts$/,".types.d.ts");
+        const spec=typePaths.request(resolve(file),rustPath(dep.owner,dep.name),output,()=>compilerTypes(dep.owner,types));
+        defaults.set(id,"import("+JSON.stringify(spec)+")."+dep.name);
+      }
+      if (!defaults.size) return;
+      const path=target(def.owner.file).replace(/\.ts$/,"."+def.name+".types.d.ts");
+      const key=rustPath(def.owner,def.name);
+      const spec=typePaths.request(resolve(file),key,path,()=>opaqueDeclarations(rustPath(def.owner),
+        new Map([[def.name,params]]),undefined,defaults),alias);
+      return {spec,arity:params.length,minimum:params.length-defaults.size,lifetimes:0};
+    }
     // A compiler crate may expose types from several private modules or
     // other crates. Preserve definition identity across all public routes.
     function compilerType(item:Resolved) {
@@ -1641,17 +1670,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const provider=def.owner;
       if (item.variant || item.route || item.vis!=="pub" || via.crate.sourceRoot!==root ||
           provider.crate.sourceRoot!==root || provider.inline.length || def.vis!=="pub" ||
-          !["struct","type"].includes(def.kind) || load(via.file)!==undefined ||
+          !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) || load(via.file)!==undefined ||
           load(provider.file)!==undefined || tsName(item.name)!==item.name) return;
       const types=declaredTypes(provider);
+      const generic=defaultedType(def);
       const params=types.get(def.name);
-      if (!params) return;
+      if (!params && !generic) return;
       const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
-      const source=typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
+      const source=generic?.spec ?? typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
         compilerTypes(provider,types));
       const spec="types/"+rustPath(via).replaceAll("::","/");
       externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
-      return {spec,compiler:true,arity:params.length,minimum:params.length,lifetimes:def.lifetimes ?? 0};
+      return {spec,compiler:true,arity:generic?.arity ?? params!.length,minimum:generic?.minimum ?? params!.length,lifetimes:def.lifetimes ?? 0};
     }
     // A type path can start with a module imported explicitly or through
     // a private glob. Check the resolved module again before erasing it.
@@ -2277,6 +2307,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             def.owner.crate.sourceRoot===root && def.vis==="pub" && !def.inferred &&
             !def.generated && !def.foreign && !def.external && !directives.valueUses?.has(u.local) &&
             ["struct","enum","type"].includes(def.kind) && (def.expansion || load(via.file)===undefined)) {
+          const generic=defaultedType(def,directives.traitTypes?.has(u.local) && !item.route &&
+            item.name===def.name && item.vis==="pub" ? rustPath(via,item.name) : undefined);
+          if (generic) {
+            if ([...arities].some(n=>n<generic.minimum || n>generic.arity) ||
+                [...directives.lifetimeUses?.get(u.local) ?? []].some(n=>n!==0) ||
+                directives.fieldReads?.has(u.local)) throw new SyntaxError("無法確認泛型宣告 "+u.local);
+            const group=erasedGroups.get(generic.spec) ?? [];
+            group.push(def.name+(def.name===u.local ? "" : " as "+tsName(u.local)));
+            erasedGroups.set(generic.spec,group);
+            return true;
+          }
           validateDeclaration(def,u.local,arities);
           const valueType=directives.payloadTypes?.has(u.local);
           const local=tsName(u.local)+(valueType ? "Value" : "");

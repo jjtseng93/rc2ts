@@ -101,6 +101,9 @@
       "rustc_codegen_ssa::traits::AbiBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/abi.ts"
       ],
+      "rustc_codegen_ssa::traits::ConstCodegenMethods": [
+        "./rustc_codegen_ssa/src/traits/consts.ts"
+      ],
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": [
         "./rustc_codegen_ssa/src/traits/coverageinfo.ts"
       ],
@@ -140,6 +143,9 @@
       "rustc_middle::mir::interpret::ConstAllocation": [
         "./rustc_middle/src/mir/interpret/allocation.types.d.ts"
       ],
+      "rustc_middle::mir::interpret::Scalar": [
+        "./rustc_middle/src/mir/interpret/value.Scalar.types.d.ts"
+      ],
       "rustc_middle::mono::Visibility": [
         "./rustc_middle/src/mono.types.d.ts"
       ],
@@ -169,6 +175,9 @@
       ],
       "rustc_session::config::sigpipe::SIG_IGN": [
         "./rustc_session/src/config/sigpipe.ts"
+      ],
+      "rustc_session::PointerAuthSchema": [
+        "./rustc_session/src/session.types.d.ts"
       ],
       "rustc_span::{Symbol}": [
         "./rustc_span/src/symbol.types.d.ts"
@@ -212,6 +221,9 @@
       "rustc_type_ir::lang_items::SolverTraitLangItem": [
         "./rustc_type_ir/src/lang_items.ts"
       ],
+      "type:rustc_abi::Scalar": [
+        "./rustc_abi/src/lib.types.d.ts"
+      ],
       "type:rustc_abi::Size": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
@@ -229,6 +241,9 @@
       ],
       "type:rustc_index::IndexVec": [
         "./rustc_index/src/vec.types.d.ts"
+      ],
+      "type:rustc_middle::mir::interpret::pointer::CtfeProvenance": [
+        "./rustc_middle/src/mir/interpret/pointer.types.d.ts"
       ],
       "type:rustc_middle::traits::query": [
         "./rustc_middle/src/traits/query.types.d.ts"
@@ -271,6 +286,7 @@
   "rc2ts": {
     "fallbackOwners": {
       "rustc_codegen_ssa::traits::AbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::ConstCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
@@ -304,6 +320,14 @@
       ],
       "./rustc_codegen_ssa/src/traits/abi.ts": [
         "type:rustc_codegen_ssa::traits::backend::BackendTypes"
+      ],
+      "./rustc_codegen_ssa/src/traits/consts.ts": [
+        "rustc_middle::mir::interpret::Scalar",
+        "rustc_session::PointerAuthSchema",
+        "type:rustc_abi::Scalar",
+        "type:rustc_abi::Size",
+        "type:rustc_codegen_ssa::traits::backend::BackendTypes",
+        "type:rustc_middle::mir::interpret::pointer::CtfeProvenance"
       ],
       "./rustc_codegen_ssa/src/traits/coverageinfo.ts": [
         "rustc_middle::mir::coverage::CoverageKind",
@@ -346,6 +370,22 @@
       ]
     },
     "packageTypeUsers": {
+      "./rustc_codegen_ssa/src/traits/consts.ts": [
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Scalar",
+          "name": "Scalar",
+          "local": "Scalar"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Size",
+          "name": "Size",
+          "local": "Size"
+        }
+      ],
       "./rustc_public_bridge/src/context/helpers.ts": [
         {
           "module": "types/rustc_abi",
@@ -441,6 +481,7 @@
     "compatUsers": [
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_borrowck/src/def_use.ts",
+      "./rustc_codegen_ssa/src/traits/consts.ts",
       "./rustc_target/src/spec/base/avr.ts"
     ]
   }
