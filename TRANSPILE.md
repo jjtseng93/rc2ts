@@ -1582,3 +1582,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 父模組尚未輸出時，跨 crate 測試透過 rustc_codegen_ssa::traits::ReturnSlot 解析到 builder.ts。翻譯器會核對來源宣告和實際匯出的類別，並在同時使用建構式和型別時保留泛型參數數量檢查。回歸測試涵蓋改名匯入、缺少方法、錯誤參數數量、遭修改的實作和 🦀 字串。
 
 延續上一節的 builder.rs 片段，加入完整 ReturnSlot 與 impl，保留到 br 的方法和相關匯入。依 Rust use 排序，只有在 Bun 移除型別後的 JS 完全相同時才採用較短的匯入。缺少父模組時片段相似度為 60.06%，跨 crate 測試使用端為 63.56%。另提供十個子模組的父模組片段時，builder.rs 片段為 60.09%，此情境尚未包含 builder 的整組再匯出。兩組均通過嚴格型別檢查，ARM64 Native AOT proven 28、unknown 0、guarded 0、causes 0，執行結果與 Bun、QEMU x64 一致。全樹重建仍為 25 / 2277 個完整檔案，兩架構輸出與前版相同。完整 builder.rs 目前停在複合 trait 的預設方法 br_with_attrs。
+
+### 複合 trait 的預設轉送方法和 UnrollAttr
+
+已支援複合 trait 中直接呼叫先前宣告方法的預設實作。翻譯器核對接收者是否可變、參數名稱與型別、個數和回傳型別，再將被呼叫的方法和預設實作移到同一個抽象基底 Base。BuilderMethods 的交集型別保留 Base<Self>。現階段限於不依賴外層生命週期和 CodegenCx 的簡單轉送。透過 rustc_attr_ir 公開的 pub use data_structures::* 找到 UnrollAttr，tsconfig 直接指向 data_structures.types.d.ts。此處只使用唯讀切片型別，尚未產生該列舉的執行期建構式。
+
+沿用前一節的上游片段並保留 UnrollAttr 匯入與完整 br_with_attrs，初版相似度為 58.43%。改由 @builder.d.ts 匯出隱含的 Sized、共用 Types 和包含 CodegenCx 約束的 Context 後，缺少父模組時達 60.10%，提供父模組片段時為 60.13%。將十個後端欄位逐一改成不相容的字串型別，兩架構各得到十個 TS2344。測試後端實際呼叫 br_with_attrs(42, []) 後，br 收到 42。兩組 ARM64 Native AOT 皆為 proven 28、unknown 0、guarded 0、causes 0，結果與 Bun、QEMU x64 一致。雙架構全樹輸出仍為 25 / 2277，完整 builder.rs 停在 br_with_phi 的 const N 泛型參數。
+
+在暫存 compiler 副本中用上述片段替換 builder.rs 後，ARM64 全樹生成的 @builder.d.ts 與增量翻譯逐位元相同，builder.ts 只多出生成器標頭。補入 Bun 型別參照後 422 個檔案通過嚴格檢查。此測試未替換專案內的上游檔案，片段不計入完整輸出數量。

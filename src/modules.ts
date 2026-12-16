@@ -3719,6 +3719,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         paths.set(id,ref.spec);
         return {...ref,name:id,identity:rustPath(item.def.owner,item.def.name)};
       });
+      const markers:string[]=[];
       const targetType='Self["'+slot+'"]';
       let inherited=false,deref=false;
       do {
@@ -3728,6 +3729,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!uses.some(u=>u.local===id)) {
           const marker=resolveItems.standardBound?.([id]);
           if (!marker?.empty) throw new SyntaxError("無法確認隱含父 trait "+id);
+          markers.push(id);
           paths.set(id,marker.spec);
           parts.push(id);
           continue;
@@ -3791,9 +3793,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!groups.has(spec)) groups.set(spec,[]);
         groups.get(spec)!.push(name+(id===name ? "" : " as "+id));
       }
-      const imports=[...groups].map(([spec,names])=>"import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      const renderImports=(omit:string[])=>[...groups].flatMap(([spec,names])=>{
+        const ids=names.filter(id=>!omit.includes(id));
+        return ids.length ? ["import type { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";"] : [];
+      });
+      const imports=renderImports([]);
       imports.push("import type { Types, Context } from "+JSON.stringify(view.path)+";");
-      return {imports,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
+      // Share the backend type between the abstract base and the trait.
+      // Keep the slot constraint and implicit prelude in one declaration.
+      const projectContext=()=>{
+        const local="@"+basename(dest,".ts"),parent=JSON.stringify(view.path);
+        const content=[
+          "import type { Types, Backend, Context as Parent } from "+parent+";",
+          "export type { Types };",
+          ...markers.map(id=>"export type { "+id+" } from "+JSON.stringify(paths.get(id))+";"),
+          'export type Context<R, S extends Types & { '+slot+': Backend<R, S["'+slot+'"]> }> = Types & {',
+          '    '+slot+': Parent<R, S, S["'+slot+'"]>;',
+          "};",
+        ];
+        typePaths.request(resolve(file),rustPath(scope,"@context"),join(dirname(dest),local+".d.ts"),()=>content.join("\n")+"\n");
+        return [...renderImports(markers),'import type { '+["Types","Context",...markers].join(", ")+' } from "./'+local+'";'];
+      };
+      return {imports,project:projectContext,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding)=>{
       const scope=scopeAt([]);

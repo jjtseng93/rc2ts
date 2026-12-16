@@ -5763,9 +5763,9 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
   const file=join(dir,"builder.rs"),parent=join(dir,"mod.rs"),upstream=readFileSync(file,"utf8");
   const imports=upstream.split("\n").filter(line=>
-    /^use (std::ops::Deref|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
+    /^use (std::ops::Deref|rustc_attr_ir|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
   const rs=imports.join("\n").replace("{AtomicOrdering, Instance, Ty}","Ty")+"\n"+
-    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    fn br_with_attrs"))+"}";
+    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    /// Unconditional branch"))+"}";
   const client=join(root,"rustc_codegen_llvm/src/builder.rs");
   const useSlot=`use rustc_codegen_ssa::traits::ReturnSlot;
 pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
@@ -5810,7 +5810,23 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       await Bun.write(index.target(client),consumer);
       await index.writePaths(outputs);
       const api=await import(index.target(file));
-      expect(Object.keys(api).sort()).toEqual(["OverflowOp","ReturnSlot"]);
+      expect(Object.keys(api).sort()).toEqual(["Base","OverflowOp","ReturnSlot"]);
+      class Branch extends api.Base {
+        branches:number[]=[];
+        br(dest:number) { this.branches.push(dest); }
+      }
+      const branch=new Branch();
+      branch.br_with_attrs(0,[]);
+      branch.br_with_attrs(42,[]);
+      expect(branch.branches).toEqual([0,42]);
+      expect(readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@builder.d.ts"),"utf8")).toContain('export type { Sized } from "traits/std/prelude/rust_2024"');
+      expect(ts).toContain('import { UnrollAttr } from "rustc_attr_ir::UnrollAttr"');
+      expect(ts).toContain('_loop_hint_attrs: readonly UnrollAttr[]');
+      expect(()=>render(file,rs.replace("self.br(dest)","self.br(_loop_hint_attrs)"))).toThrow("無法確認轉送方法");
+      expect(()=>render(file,rs.replace("self.br(dest)","self.unknown(dest)"))).toThrow("無法確認轉送方法");
+      expect(()=>render(file,rs.replace("br_with_attrs(&mut self","br_with_attrs(&self"))).toThrow("無法確認轉送方法");
+      expect(()=>render(file,rs.replace("self.br(dest)","self.br(dest, dest)"))).toThrow("無法確認轉送方法");
+      expect(()=>render(file,rs.replace("self.br(dest)","self.br(dest); self.br(dest)"))).toThrow();
       const use=await import(index.target(client));
       expect(use.is_indirect(use.direct())).toBe(false);
       expect(use.is_indirect(use.indirect(0))).toBe(true);
@@ -5825,6 +5841,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(()=>render(file,rs.replace("Indirect(V)","Indirect(V, V)"))).toThrow();
       expect(api.OverflowOp.Mul).toBe(2);
       const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["rustc_attr_ir::UnrollAttr"]).toEqual(["./rustc_attr_ir/src/data_structures.types.d.ts"]);
       expect(paths["rustc_codegen_ssa::traits::ReturnSlot"]).toEqual(["./rustc_codegen_ssa/src/traits/builder.ts"]);
       const read=(key:string)=>readFileSync(join(dest,paths[key][0]),"utf8");
       expect(read("traits/std/ops")).toContain("type:target:core::ops::Deref");

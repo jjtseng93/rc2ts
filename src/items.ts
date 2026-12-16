@@ -2130,7 +2130,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return traitIntersection(name,region,members,alias);
   }
   const boundImports=new Set<string>();
-  let contextImports=false;
+  let contextImports=false,contextDefaults=false;
   const boundAliases=new Set<string>();
   function standardAlias(name:string) {
     if (bindings.has(name) || boundAliases.has(name)) throw new SyntaxError("trait 別名衝突 "+name);
@@ -2223,9 +2223,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const methods=new Map<string,TraitMethod>();
     const required:number[]=[];
+    const targets=new Map<string,{index:number;mutable:boolean;start:number}>();
+    const defaults:string[]=[];
+    const moved=new Set<number>();
     const delegates:{callee:string;args:string[];projection?:{slot:number;size:number;result:string;params:string[]}}[]=[];
     let hasDefault=false;
     while (true) {
+      const start=lines.length;
       lines.push(...comments("    "));
       if (take("}")) break;
       expect("fn");
@@ -2241,6 +2245,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const docs=new Map<number,string[]>();
       inSignature=true;
       const receiver=!context || tokens[pos+1]==="&";
+      const mutable=receiver && tokens[pos+2]==="mut";
       const params=parameters(receiver,docs);
       const result=take("->") ? type("result") : "void";
       inSignature=false;
@@ -2254,7 +2259,29 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push(...(docs.get(params.length) ?? []));
         return head+"(\n"+lines.join("\n")+"\n    ): "+result;
       };
-      if (context && peek()==="{") throw new SyntaxError("尚未支援複合 trait 預設方法 "+method);
+      if (context && take("{")) {
+        // Keep the parent intersection intact. Only the forwarded methods
+        // and their abstract targets need an executable base class.
+        if (!receiver || generic || docs.size || bindings.has("Base") || method==="constructor" || peek()!=="self")
+          throw new SyntaxError("尚未支援複合 trait 預設方法 "+method);
+        sequence("self",".");
+        const callee=ident(),target=methods.get(callee),decl=targets.get(callee);
+        const args:string[]=[];
+        expect("(");
+        while (!take(")")) {
+          args.push(ident());
+          if (!take(",")) { expect(")"); break; }
+        }
+        expect("}");
+        if (!target || !decl || callee==="constructor" || (decl.mutable && !mutable) || target.result!==result || args.length!==target.params.length ||
+            args.some((id,i)=>!params.includes(id+target.params[i].slice(target.params[i].indexOf(":")))) ||
+            [lines[decl.index],signature("")].some(line=>line.includes("$") || line.includes('Self["'+context.slot+'"]')))
+          throw new SyntaxError("無法確認轉送方法 "+callee);
+        for (let i=decl.start;i<=decl.index;i++) moved.add(i);
+        defaults.push(...lines.splice(start),"    "+signature("this: Self & this")+" {",
+          "        "+(result==="void" ? "" : "return ")+"this."+callee+"("+args.join(", ")+");","    }");
+        continue;
+      }
       if (associated && take("{")) {
         hasDefault=true;
         if (inherited && take("match")) {
@@ -2486,12 +2513,26 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           "        return this."+callee+"("+args.join(", ")+");","    }");
       } else {
         expect(";");
+        if (context && receiver && !generic) targets.set(method,{index:lines.length,mutable,start});
         required.push(lines.length);
         lines.push("    "+signature(associated ? "this: Self" : "this: this")+";");
       }
     }
     if (context) for (const field of associated!) {
       if (field!==context.slot && !context.fields.has(field)) throw new SyntaxError("未知的關聯型別 "+field);
+    }
+    if (context && defaults.length) {
+      if (contextDefaults) throw new SyntaxError("複合 trait 預設方法名稱衝突");
+      contextDefaults=true;
+      for (const line of context.imports) prelude.delete(line);
+      for (const line of context.project()) prelude.add(line);
+      const constraint="<"+selfArgs.join(", ")+" extends Context<$"+context.region+", Self>>";
+      lines[0]=lines[0].replace(generics,constraint);
+      const abstract=lines.filter((_,i)=>moved.has(i)).map(line=>line.trimStart().startsWith("//") ? line : "    abstract "+line.trimStart());
+      const rest=lines.filter((_,i)=>!moved.has(i));
+      lines.length=0;
+      lines.push(...rest,"} & Base<Self>","","export abstract class Base<Self extends Types> {",
+        ...abstract,...defaults);
     }
     if (hasDefault) {
       for (const {callee,args,projection} of delegates) {
@@ -2923,7 +2964,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const group=directives.localTypeGroup;
   const typeImport=/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/;
   const projected=views.size || predicates.size;
-  if (group && source && !hoisted.length && declarations.length>1 &&
+  if (group && !contextDefaults && source && !hoisted.length && declarations.length>1 &&
       declarations.every(line=>typeImport.test(line) || (directives.supertraits && /^import \{ .* \} from "/.test(line))) &&
       items.slice(1).every(item=>/^export (type|interface|abstract class) /m.test(item)) && (projected || similarity(source,output)<0.6)) {
     // Keep the local and external type identities in one declaration file.
