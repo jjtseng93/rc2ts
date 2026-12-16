@@ -186,3 +186,79 @@ test("standalone struct uses named fields and rejects unsupported visibility", (
   expect(translate("pub struct Item { pub tag: u32, pub valid: bool }")).toContain("export interface Item");
   expect(() => translate("pub struct Private { hidden: bool }")).toThrow();
 });
+
+test("upstream tokenize pulls one token at a time and excludes Eof", async () => {
+  const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const start = src.indexOf("pub fn tokenize(");
+  const end = src.indexOf("\n}", src.indexOf("pub enum FrontmatterAllowed")) + 2;
+  expect(end).toBeGreaterThan(start);
+  const rs = src.slice(start, end);
+  const ts = translate(rs, import.meta.dir + "/../output/rustc_lexer/src/lib.ts");
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  expect(ts).toContain("std.iter.from_fn");
+  // Isolate the generated producer until Cursor.advance_token is translated.
+  const stub = `
+    const TokenKind = { Ident: 0, Eof: 1 };
+    export let reads = 0;
+    const Cursor = {
+      new(text, mode) {
+        if (mode !== FrontmatterAllowed.No) throw Error("wrong mode");
+        let i = 0;
+        return { advance_token() {
+          reads++;
+          return i < text.length ? { kind: TokenKind.Ident, text: text[i++] } : { kind: TokenKind.Eof };
+        } };
+      }
+    };`;
+  const js = new Bun.Transpiler({loader: "ts"}).transformSync(
+    ts.replace("../../../src/compat", import.meta.dir + "/../src/compat.ts") + stub);
+  const lexer = await import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+  const it = lexer.tokenize("ab", lexer.FrontmatterAllowed.No);
+  expect(lexer.reads).toBe(0);
+  expect(it.next()).toEqual({kind: 0, text: "a"});
+  expect(lexer.reads).toBe(1);
+  expect([...it]).toEqual([{kind: 0, text: "b"}]);
+  expect(lexer.reads).toBe(3);
+  expect(lexer.tokenize("", lexer.FrontmatterAllowed.No).next()).toBeNull();
+});
+
+async function cursorFragment(endMarker: string) {
+  const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
+  const start = src.indexOf("pub fn tokenize(");
+  const end = src.indexOf(endMarker, start);
+  expect(start).toBeGreaterThan(0);
+  expect(end).toBeGreaterThan(start);
+  const rs = src.slice(start, end);
+  // Close the partial impl for parsing. Score only the original upstream span.
+  const ts = translate(rs + "\n}", import.meta.dir + "/../output/rustc_lexer/src/lib.ts");
+  expect(similarity(rs, ts)).toBeGreaterThanOrEqual(0.6);
+  expect(ts).toContain("export class Cursor");
+  expect(ts).toContain("type Chars");
+  const js = new Bun.Transpiler({loader: "ts"}).transformSync(
+    ts.replace("../../../src/compat", import.meta.dir + "/../src/compat.ts"));
+  return import("data:text/javascript;base64," + Buffer.from(js).toString("base64"));
+}
+
+test("Cursor preserves scalar lookahead and counts UTF-8 bytes", async () => {
+  const {Cursor, FrontmatterAllowed} = await cursorFragment("    /// Moves to a substring");
+  const cursor = Cursor.new("a中𐐀\0é", FrontmatterAllowed.No);
+  expect(cursor.prev()).toBe("\0");
+  expect([cursor.first(), cursor.second(), cursor.third()]).toEqual(["a", "中", "𐐀"]);
+  expect(cursor.pos_within_token()).toBe(0);
+  expect(cursor.bump()).toBe("a");
+  expect(cursor.bump()).toBe("中");
+  expect(cursor.pos_within_token()).toBe(4);
+  expect(cursor.as_str()).toBe("𐐀\0é");
+  cursor.reset_pos_within_token();
+  expect(cursor.bump()).toBe("𐐀");
+  expect(cursor.pos_within_token()).toBe(4);
+  expect(cursor.first()).toBe("\0");
+  expect(cursor.is_eof()).toBe(false);
+  expect(cursor.bump()).toBe("\0");
+  expect(cursor.bump()).toBe("é");
+  expect(cursor.pos_within_token()).toBe(7);
+  expect(cursor.is_eof()).toBe(true);
+  expect(cursor.first()).toBe("\0");
+  expect(cursor.bump()).toBeNull();
+  expect(cursor.prev()).toBe("é");
+});

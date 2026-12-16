@@ -180,3 +180,36 @@ A 的連續片段比較只含 TokenKind、DocStyle、LiteralKind 和 GuardedStr�
 | Token 至 Base（含 impl Token） | 66.40% |
 
 [Lexer 測試](tests/lexer.test.ts) 驗證單一 import、GuardedStr 欄位、RawStrErrorValue 及兩種 Token 建構方式。兩版 Android ARM64 Bun 以 Token 至 Base 的產物驗證 GuardedStr、RawStrError、Token.new 及巢狀 Literal，均印出 OK 19，causes、byName、unknown、guarded 均為 0。全樹 2,277 份檔案預檢仍只有 entry.rs 與 case.rs 可完整輸出。尚未輸出部分 Lexer。
+
+## 2026-12-16 · tokenize 及 Cursor 預檢
+
+已提交 e135b41，包含 GuardedStr、Token 和共用 import。後續新增的 tokenize 至 FrontmatterAllowed 連續片段為 64.47%。保留 std.iter.from_fn 呼叫，FromFn.next() 回傳值或 null，另外提供 JS for-of 轉接。以替身代替 advance_token，驗證按需取值與過濾 Eof。Bun 1.5.0 Native AOT 直接 next 和 for-of 均為 causes=0。尚未從原始碼切出真實 Token。
+
+下一步遇到 Cursor 的生命週期、可變狀態和除錯條件編譯。以下是從 tokenize 至 bump 方法結尾的同一連續片段預檢，含共用 import、方法呼叫的調整與未完成 impl 的前半段。未計入測試替身和共用相容層，並非整檔成績。各候選尚未寫入翻譯器。
+
+| 方案 | 片段相似度 | causes | 調整 |
+|---|---:|---:|---|
+| A 一般 class，release | 50.10% | 0 | cursor.bump()，prev() 回傳 EOF_CHAR |
+| B interface 與 class 合併，debug | 58.72% | 0 | cursor.bump()，prev 欄位須改名，與同名方法區分 |
+| C interface 與函式物件，debug | 59.60% | 0 | Cursor.new(input, mode)，Cursor.bump(cursor) |
+| D interface 與 namespace，debug | 60.89% | 0 | Cursor.create(input, mode)，Cursor.bump(cursor)，保留 self 與 prev 名稱 |
+
+B、C、D 均用字元迭代器維護剩餘 UTF-8 長度，A 使用 Buffer.byteLength 重新量測。Bun 1.5.0 ARM64 驗證輸入含 ASCII、中文、補充平面和 NUL，檢查向前查看不消耗字元、位置重設、位元組長度與 EOF。未測執行速度，advance_token 僅有未呼叫的替身。推薦 D，後續需辨識接收者型別，且須另行處理 release 的 cfg 行為。
+
+### Cursor 保留 class 的候選方案（未套用）
+
+同一段 tokenize 到 Cursor.bump，計入目的地的相對 import。以下三個 debug 版本都使用 interface 與 class 宣告合併、private constructor、Cursor.new()、_prev 和 Chars.next_or(EOF_CHAR)，呼叫端保留 cursor.first()。預檢未包含 advance_token 替身或共用相容層。
+
+| 候選 | 相似度 | 取捨 |
+|---|---:|---|
+| B1 區域 self，普通 import | 60.71% | const self = this，直接呼叫 self.chars.is_empty()，依賴 Bun 移除只作型別的 import |
+| B2 this，普通 import | 60.56% | 方法明列 TS 的 this: this 參數，不需 self 別名 |
+| B3 區域 self，明列 type import | 60.37% | 使用 str(self.chars.as_str()).is_empty()，可能多做字串切片與包裝 |
+
+三組均通過 TS 5.9.2 strict 與 Bun 1.5 Native AOT，causes=0。B1 另驗證 Bun 1.4.6 Native AOT。檢查 UTF-8 位置、NUL、EOF、前瞻和 prev 狀態，未測速度。B1、B2 不適用要求顯式 type import 的 verbatimModuleSyntax 設定。以上是片段實驗，未修改翻譯規則。
+
+### 採用 B3，已解決 Cursor 到 bump 的翻譯
+
+Bun check 預設要求純型別明列 type，B1 和 B2 各有 5 個 TS1484。採用 B3，保留 Cursor.new、實例方法、區域 self 和 debug_assertions 的 prev 行為。實際產生的共用 import 順序與預檢略有差異。從 tokenize 到 bump，以原始片段對照含 class 閉合括號的輸出為 60.34%。只為解析補齊 impl，未加入正式的 advance_token 替身。
+
+Bun 1.5.0 ARM64 的 check --aot 和 compile --explain=json 均為 causes=0。原生測試程式驗證 UTF-8 位置、前瞻和 EOF，未執行 tokenize。strict 檢查額外載入本機已有的 @types/bun 1.4.4，專案尚未配置這項開發依賴。尚未支援 release cfg 或一般化的生命週期與 impl。

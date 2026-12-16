@@ -26,7 +26,7 @@ function enumLayouts(tokens: string[]) {
 
 // A small subset of Rust items: enums and functions with tail if expressions.
 export function translateItems(source: string, compatPath: string): string {
-  const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|'_'|::|->|=>|\.\.|&&|\|\||==|[a-zA-Z_]\w*|\d+|\S/g) ?? [];
+  const tokens = source.match(/\/\/[^\n]*|'\\u\{[\da-fA-F]{1,6}\}'|'_'|'\\0'|::|->|=>|\.\.|&&|\|\||==|!=|[a-zA-Z_]\w*|\d+|\S/g) ?? [];
   let pos = 0;
   const peek = () => tokens[pos];
   const take = (s: string) => {
@@ -49,7 +49,15 @@ export function translateItems(source: string, compatPath: string): string {
   const paramsByName = new Map<string, string>();
   const items: string[] = [];
   function type(): string {
+    if (take("impl")) {
+      for (const token of ["Iterator", "<", "Item", "="]) expect(token);
+      const item = type();
+      expect(">");
+      imports.add("type FromFn");
+      return `FromFn<${item}>`;
+    }
     if (take("&")) {
+      if (take("'")) expect("a");
       expect("str");
       imports.add("str");
       return "str";
@@ -57,7 +65,8 @@ export function translateItems(source: string, compatPath: string): string {
     const name = ident();
     if (name === "bool") prelude.add("type bool = boolean;");
     if (name === "char") prelude.add("type char = string;");
-    if (name === "u32" || name === "u8") imports.add("type " + name);
+    if (name === "Chars") lifetime();
+    if (["u32", "u8", "usize", "Chars"].includes(name)) imports.add("type " + name);
     if (name === "Option") {
       prelude.add("type Option<T> = T | null;");
       expect("<");
@@ -74,25 +83,42 @@ export function translateItems(source: string, compatPath: string): string {
     return name;
   }
 
+  function callArgs(): string {
+    const args: string[] = [];
+    while (!take(")")) {
+      args.push(atom());
+      if (!take(",")) {
+        expect(")");
+        break;
+      }
+    }
+    return "(" + args.join(", ") + ")";
+  }
+
   function atom(): string {
     if (/^\d+$/.test(peek() ?? "")) return tokens[pos++];
-    if (take("'_'")) return "'_'";
+    if (peek() === "'_'" || peek() === "'\\0'") return tokens[pos++];
     const name = path();
-    if (take(".")) {
-      if (!iterators.has(name)) throw new SyntaxError("預期字元迭代器");
-      expect("all");
+    if (name === "None") return "null";
+    if (name === "Some") {
       expect("(");
-      const predicate = ident();
+      const value = atom();
       expect(")");
-      return name + ".all(" + predicate + ")";
+      if (value === "null") throw new SyntaxError("不支援巢狀 Option");
+      return value;
     }
+    let value = name;
+    while (take(".")) {
+      const member = ident();
+      if (member === "all" && !iterators.has(name)) throw new SyntaxError("預期字元迭代器");
+      value += "." + member + (take("(") ? callArgs() : "");
+    }
+    if (value !== name) return value;
     if (!take("(")) return name;
     if (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue") {
       imports.add("unicode_ident");
     }
-    const arg = ident();
-    expect(")");
-    return name + "(" + arg + ")";
+    return name + callArgs();
   }
 
   function condition(bindings?: string[]): string {
@@ -119,6 +145,7 @@ export function translateItems(source: string, compatPath: string): string {
     } else {
       result = atom();
       if (take("==")) result += " === " + atom();
+      else if (take("!=")) result += " !== " + atom();
     }
     if (take("&&")) return result + " && " + condition();
     if (take("||")) return result + " || " + condition();
@@ -190,6 +217,13 @@ export function translateItems(source: string, compatPath: string): string {
   }
 
   function tail(indent: string): string {
+    if (peek() === "std" && tokens[pos + 1] === "::") {
+      for (const token of ["std", "::", "iter", "::", "from_fn", "(", "move", "||"]) expect(token);
+      imports.add("std");
+      const body = block(indent);
+      expect(")");
+      return "return std.iter.from_fn(() => " + body + ");";
+    }
     if (take("match")) return matchTail(indent);
     if (take("matches")) return matchesChars();
     if (!take("if")) return "return " + condition() + ";";
@@ -207,15 +241,18 @@ export function translateItems(source: string, compatPath: string): string {
     const inner = indent + "    ";
     const lines = ["{"];
     while (peek()?.startsWith("//")) lines.push(inner + tokens[pos++]);
-    if (take("let")) {
-      expect("mut");
-      const iterator = ident();
+    while (take("let")) {
+      const mutable = take("mut");
+      const local = ident();
       expect("=");
-      const input = ident();
-      for (const token of [".", "chars", "(", ")", ";"]) expect(token);
-      imports.add("str");
-      iterators.add(iterator);
-      lines.push(inner + "let " + iterator + " = str(" + input + ").chars();");
+      let value = atom();
+      expect(";");
+      if (value.endsWith(".chars()")) {
+        imports.add("str");
+        iterators.add(local);
+        value = "str(" + value.slice(0, -8) + ").chars()";
+      }
+      lines.push(inner + (mutable ? "let " : "const ") + local + " = " + value + ";");
     }
     lines.push(inner + tail(inner), indent + "}");
     expect("}");
@@ -351,6 +388,167 @@ export function translateItems(source: string, compatPath: string): string {
     ].join("\n");
   }
 
+  function sequence(...parts: string[]) {
+    for (const part of parts) expect(part);
+  }
+
+  function lifetime() {
+    sequence("<", "'", "a", ">");
+  }
+
+  function debugCfg() {
+    sequence("#", "[", "cfg", "(", "debug_assertions", ")", "]");
+  }
+
+  function visibility() {
+    expect("pub");
+    if (take("(")) sequence("crate", ")");
+  }
+
+  function comments(indent: string): string[] {
+    const lines = [];
+    while (peek()?.startsWith("//")) lines.push(indent + tokens[pos++]);
+    return lines;
+  }
+
+  // Rust permits a field and method with the same name. Keep prev() callable.
+  function fieldName(name: string) {
+    return name === "prev" ? "_prev" : name;
+  }
+
+  function cursorFactory(fields: Set<string>): string[] {
+    const params = parameters();
+    sequence("->", "Cursor");
+    lifetime();
+    sequence("{", "Cursor", "{");
+    const values = [];
+    const remaining = new Set(fields);
+    while (!take("}")) {
+      if (peek() === "#") debugCfg();
+      const field = ident();
+      if (!remaining.delete(field)) throw new SyntaxError("未知或重複的 Cursor 欄位");
+      if (take(":")) {
+        let value = atom();
+        if (value === "input.len()" || value === "input.chars()") value = "str(input)" + value.slice(5);
+        values.push(fieldName(field) + ": " + value);
+      } else {
+        if (!paramsByName.has(field)) throw new SyntaxError("建構欄位缺少同名參數");
+        values.push(field);
+      }
+      expect(",");
+    }
+    if (remaining.size) throw new SyntaxError("Cursor 初始化缺少欄位");
+    expect("}");
+    return [
+      `    static new(${params.join(", ")}): Cursor {`,
+      `        return Object.assign(new Cursor(), { ${values.join(", ")} });`,
+      "    }",
+    ];
+  }
+
+  function cursorExpr(): string {
+    const value = atom();
+    if (value === "self.chars.as_str().len()") return "self.chars.len()";
+    if (value === "self.chars.as_str().is_empty()") return "str(self.chars.as_str()).is_empty()";
+    if (value === "self.prev") return "self._prev";
+    return value.replace(/\.next\(\)\.unwrap_or\((\w+)\)$/, ".next_or($1)");
+  }
+
+  function cursorBody(): string[] {
+    const lines = ["const self = this;", ...comments("")];
+    if (peek() === "#") {
+      debugCfg();
+      expect("{");
+      lines.push("return " + cursorExpr() + ";");
+      sequence("}", "#", "[", "cfg", "(", "not", "(", "debug_assertions", ")", ")", "]", "{", "EOF_CHAR", "}");
+      return lines;
+    }
+    while (take("let")) {
+      const mutable = take("mut");
+      const name = ident();
+      expect("=");
+      const value = cursorExpr();
+      const optional = take("?");
+      expect(";");
+      lines.push(`${mutable ? "let" : "const"} ${name} = ${value};`);
+      if (optional) {
+        // next()? followed by a debug-only update and Some(c).
+        debugCfg();
+        sequence("{", "self", ".", "prev", "=", name, ";", "}", "Some", "(", name, ")");
+        lines.push(`if (${name} !== null) self._prev = ${name};`, "return " + name + ";");
+        return lines;
+      }
+    }
+    while (peek() !== "}") {
+      if (take("(")) {
+        const left = cursorExpr();
+        expect("-");
+        const right = cursorExpr();
+        sequence(")", "as", "u32");
+        lines.push(`return ${left} - ${right};`);
+        break;
+      }
+      const expr = cursorExpr();
+      if (take("=")) {
+        lines.push(expr + " = " + cursorExpr() + ";");
+        expect(";");
+      } else if (take(";")) lines.push(expr + ";");
+      else {
+        lines.push("return " + expr + ";");
+        break;
+      }
+    }
+    return lines;
+  }
+
+  // Translate the debug configuration of rustc_lexer's lifetime-bound Cursor.
+  function cursorItem(): string {
+    expect("Cursor");
+    lifetime();
+    expect("{");
+    const lines = ["export interface Cursor {"];
+    const fields = new Set<string>();
+    while (peek() !== "}") {
+      lines.push(...comments("    "));
+      if (peek() === "pub") visibility();
+      if (peek() === "#") debugCfg();
+      const name = ident();
+      fields.add(name);
+      expect(":");
+      lines.push(`    ${fieldName(name)}: ${type()},`);
+      expect(",");
+    }
+    sequence("}", "const");
+    const constant = ident();
+    expect(":");
+    const ty = type();
+    expect("=");
+    const literal = atom();
+    sequence(";", "impl");
+    lifetime();
+    expect("Cursor");
+    lifetime();
+    expect("{");
+    lines.push("}", "", `const ${constant}: ${ty} = ${literal};`, "", "export class Cursor {", "    private constructor() {}");
+    visibility();
+    sequence("fn", "new");
+    lines.push(...cursorFactory(fields));
+    while (!take("}")) {
+      lines.push("", ...comments("    "));
+      visibility();
+      expect("fn");
+      const method = ident();
+      sequence("(", "&");
+      take("mut");
+      sequence("self", ")");
+      const result = take("->") ? ": " + type() : "";
+      expect("{");
+      lines.push(`    public ${method}()${result} {`, ...cursorBody().map(line => "        " + line), "    }");
+      expect("}");
+    }
+    return [...lines, "}"].join("\n");
+  }
+
   function functionItem(): string {
     const name = ident();
     const params = parameters();
@@ -389,7 +587,7 @@ export function translateItems(source: string, compatPath: string): string {
     if (take("enum")) item = enumItem();
     else if (take("struct")) {
       const name = peek();
-      item = structItem();
+      item = name === "Cursor" && tokens[pos + 1] === "<" ? cursorItem() : structItem();
       if (take("impl")) item += "\n\n" + constructorItem(name);
     }
     else if (take("fn")) item = functionItem();
@@ -398,7 +596,7 @@ export function translateItems(source: string, compatPath: string): string {
   }
   if (!items.length) throw new SyntaxError("缺少可翻譯的項目");
   if (imports.size) {
-    if ((imports.has("type Tag") || imports.has("type Tagged")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
+    if ((imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
     if (prelude.delete("type bool = boolean;")) imports.add("type bool");
     if (prelude.delete("type char = string;")) imports.add("type char");
     const names = [...imports];

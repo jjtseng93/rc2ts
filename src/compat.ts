@@ -4,7 +4,29 @@ export type bool = boolean;
 export type str = string;
 export type u32 = number;
 export type u8 = number;
+export type usize = number;
 export type Option<T> = T | null;
+
+// Rust callers expect Option<T> from next(). JS for-of uses a separate adapter.
+export class FromFn<T> {
+  constructor(private readonly produce: () => Option<T>) {}
+
+  next(): Option<T> {
+    return this.produce();
+  }
+
+  *[Symbol.iterator](): IterableIterator<T> {
+    for (let value = this.next(); value !== null; value = this.next()) yield value;
+  }
+}
+
+export const std = {
+  iter: {
+    from_fn<T>(produce: () => Option<T>): FromFn<T> {
+      return new FromFn(produce);
+    },
+  },
+};
 
 export type Tagged<Ids, Fields extends Record<keyof Ids, object>> = {
   [K in keyof Ids]: { tag: Ids[K] } & Fields[K]
@@ -16,14 +38,25 @@ export type Tag<N extends number, Fields> = N & { readonly [payload]: Fields };
 type Value<T> = T extends Tag<infer N, infer Fields> ? { tag: N } & Fields : T;
 export type Variant<T> = Value<T[keyof T]>;
 
-class Chars {
-  private offset = 0;
+export class Chars {
+  constructor(
+    private readonly text: str,
+    private offset = 0,
+    private bytes = Buffer.byteLength(text),
+  ) {}
 
-  constructor(private readonly text: str) {}
+  clone(): Chars {
+    return new Chars(this.text, this.offset, this.bytes);
+  }
+
+  as_str(): str { return this.text.slice(this.offset); }
+  len(): usize { return this.bytes; }
+  next_or(fallback: char): char { return this.next() ?? fallback; }
 
   next(): char | null {
     const scalar = this.text.codePointAt(this.offset);
     if (scalar === undefined) return null;
+    this.bytes -= scalar <= 0x7f ? 1 : scalar <= 0x7ff ? 2 : scalar <= 0xffff ? 3 : 4;
     this.offset += scalar > 0xffff ? 2 : 1;
     return String.fromCodePoint(scalar);
   }
@@ -39,6 +72,9 @@ class Chars {
 
 class Str {
   constructor(private readonly text: str) {}
+
+  is_empty(): bool { return this.text.length === 0; }
+  len(): usize { return Buffer.byteLength(this.text); }
 
   chars(): Chars {
     return new Chars(this.text);
