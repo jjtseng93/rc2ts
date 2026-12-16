@@ -44,6 +44,9 @@ export type ResolveUse = {
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   indexType?: (binding:Use)=>boolean;
+  localIndex?: (path:string[],args:string[])=>{
+    name:string; constants:Map<string,string>; emit:()=>string;
+  }|undefined;
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
   tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;

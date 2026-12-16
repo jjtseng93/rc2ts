@@ -1404,3 +1404,17 @@ rustc_span/src/def_id.rs 的 StableCrateIdMap 先引用 CrateNum，後面才由 
 展開的比較範圍是結構、巨集常數與第一個 inherent impl。這些數字只代表列出的片段。直接初始化 MAX、ZERO 時有 4 個 unknown-object。將已檢查的值用 >>> 0 明確轉為無號整數後，五種索引合併測試的 ARM64 Native AOT causes 0、unknown 32、guarded 0、proven 8。ARM64、QEMU x64 與 ARM64 Native AOT 輸出一致，19 次非法輸入全數拒絕。另確認不同索引型別之間的指派會觸發 TS2322。
 
 完整依賴建置兩架構仍各通過 24 / 2,277 份，更新三份宣告檔內的六個索引型別。完整 def_id.rs 的同檔巨集呼叫尚待處理。
+
+### 同檔 newtype_index! 與跨檔轉送共用實作
+
+模組頂層會先找出公開的索引宣告，因此先出現的型別、常數和函式也能使用後方巨集建立的名稱。比對已解析的程序巨集、原始呼叫路徑和輸入 token，只有相符的展開才會產生匯入。修改呼叫路徑、常數內容或重複宣告都會拒絕翻譯。
+
+本地匯入路徑由翻譯器自動寫進 tsconfig.json。若另一模組已使用同一個巨集和索引名稱，會加上定義模組路徑以區分來源。直接宣告與跨檔轉送共用同一份 .index.ts。先翻譯定義或先翻譯轉送都得到相同的 NodeId 物件與常數值。
+
+| 未展開的上游原始片段 | 相似度 |
+| --- | ---: |
+| rustc_span/src/def_id.rs 的 CrateNum 呼叫與 LOCAL_CRATE | 61.48% |
+| rustc_ast/src/node_id.rs 的 NodeId 呼叫與 DUMMY_NODE_ID | 60.81% |
+| rustc_ast/src/ast.rs 的 NodeId 公開轉送 | 71.62% |
+
+這次只取出各自的巨集呼叫和常數，未納入中間的 trait 實作。ARM64、QEMU x64 和 ARM64 Native AOT 的執行結果一致，19 次非法輸入全數拒絕。AOT causes 0、unknown 17、guarded 0、proven 5。完整建置仍為兩架構各 24 / 2,277 份，def_id.rs 與 node_id.rs 下一個未支援項目分別為 ContextOrd 和 StableHash 的 impl。尚未支援私有索引或函式內的巨集宣告。

@@ -4923,3 +4923,54 @@ test("index declarations honor per-type maxima and reject a changed macro implem
     expect(indexType(name,{...expansion,tokens})).toBeUndefined();
   }
 });
+
+test("local index invocations match their original expansion and reuse the reexport provider",async()=>{
+  const base=join(process.cwd(),"compiler");
+  const node=join(base,"rustc_ast/src/node_id.rs");
+  const ast=join(base,"rustc_ast/src/ast.rs");
+  const span=join(base,"rustc_span/src/def_id.rs");
+  const excerpt=(file:string,id:string)=>{
+    const rs=readFileSync(file,"utf8");
+    const macro=rs.match(/rustc_index::newtype_index! \{[^]+?\n}/)![0];
+    const constant=rs.match(new RegExp("pub const "+id+"[^;]+;"))![0];
+    return {macro,constant};
+  };
+  const {macro,constant}=excerpt(node,"DUMMY_NODE_ID");
+  const krate=excerpt(span,"LOCAL_CRATE");
+  const astUse=readFileSync(ast,"utf8").match(/pub use crate::node_id::\{[^}]+\};/)![0];
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const index=moduleIndex(base,dest,hostCfg(arch));
+      const outputs=new Map<string,string>();
+      const render=(file:string,source:string)=>{
+        const target=index.target(file);
+        return translate(source,target,index.resolver(file,target,dep=>outputs.get(dep),true));
+      };
+      const entries=[[node,macro+"\n"+constant],[ast,astUse],[span,krate.macro+"\n"+krate.constant]];
+      for (const [file,source] of arch==="arm64" ? entries : entries.reverse()) {
+        const ts=render(file,source);
+        expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+        outputs.set(file,ts);
+        await Bun.write(index.target(file),ts);
+      }
+      await index.writePaths(outputs);
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["rustc_index::newtype_index::NodeId"]).toEqual(["./rustc_ast/src/node_id.NodeId.index.ts"]);
+      expect(paths["dep:rustc_ast::node_id::{CRATE_NODE_ID, DUMMY_NODE_ID, NodeId}"]).toEqual(paths["rustc_index::newtype_index::NodeId"]);
+      const script=join(dest,"test.ts");
+      await Bun.write(script,`import {NodeId, DUMMY_NODE_ID, CRATE_NODE_ID} from "./rustc_ast/src/node_id";
+import * as ast from "./rustc_ast/src/ast";
+import {CrateNum, LOCAL_CRATE} from "./rustc_span/src/def_id";
+console.log(NodeId===ast.NodeId,CRATE_NODE_ID===ast.CRATE_NODE_ID,DUMMY_NODE_ID===ast.DUMMY_NODE_ID,CrateNum.from_usize(0)===LOCAL_CRATE);`);
+      const run=Bun.spawnSync([process.execPath,script],{cwd:dest});
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("true true true true");
+      expect(render(node,constant+"\n"+macro)).toContain("DUMMY_NODE_ID: NodeId = NodeId.MAX");
+      expect(render(node,"pub fn convert(x: NodeId) -> usize { x.index() }\n"+macro)).toContain("NodeId.index(x)");
+      expect(()=>render(node,macro.replace("rustc_index","different"))).toThrow();
+      expect(()=>render(node,macro.replace("CRATE_NODE_ID = 0","CRATE_NODE_ID = 5"))).toThrow();
+      expect(()=>render(node,macro+"\n"+macro)).toThrow("重複名稱");
+    }
+  });
+});

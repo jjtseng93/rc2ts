@@ -110,6 +110,37 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const prelude = new Set<string>();
   const iterators = new Set<string>();
   const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,uses} = enumLayouts(tokens);
+  // Rust permits references to an index before the invocation declaring it.
+  // Discover at module depth only and defer provider writes until parsing succeeds.
+  type LocalIndex=NonNullable<ReturnType<NonNullable<ResolveUse["localIndex"]>>>;
+  const indexCalls=new Map<number,{end:number;index:LocalIndex}>();
+  const localIndexes=new Set<string>();
+  if (!nested.length && resolveUse.localIndex) for (let i=0;i<tokens.length;i++) {
+    if (["(","[","{"].includes(tokens[i])) {
+      const end=groupEnd(tokens,i);
+      if (tokens[i]==="{" && tokens[i-1]==="!" && i>=2) {
+        let start=i-2;
+        while (start>=2 && tokens[start-1]==="::") start-=2;
+        const path=tokens.slice(start,i-1).filter(t=>t!=="::");
+        const index=resolveUse.localIndex(path,tokens.slice(i+1,end-1).filter(t=>!t.startsWith("//")));
+        if (index) {
+          for (const id of [index.name,...index.constants.keys()]) {
+            if (bindings.has(id)) throw new SyntaxError("重複名稱 "+id);
+            bindings.add(id);
+          }
+          localTypes.add(index.name);
+          localIndexes.add(index.name);
+          indexCalls.set(start,{end,index});
+        }
+      }
+      i=end-1;
+    }
+  }
+  function isIndex(name:string) {
+    if (localIndexes.has(name)) return true;
+    const binding=uses.find(u=>!u.glob && u.local===name);
+    return binding && resolveUse.indexType?.(binding);
+  }
   const payloadTypes=new Set<string>();
   const erasedPositions=new Set<number>();
   const fieldReads=new Map<string,Set<string>>();
@@ -460,25 +491,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return tsName(local)+"$default()";
     }
     const indexRoot=peek();
-    if (tokens[pos+1]==="::" && !nested.length && resolveUse.indexType) {
-      const binding=uses.find(u=>!u.glob && u.local===indexRoot);
-      if (binding && resolveUse.indexType(binding)) {
-        const method=tokens[pos+2];
-        const call=["from_u16","from_u32","from_usize"].includes(method);
-        if ((!call && !["MAX_AS_U32","ZERO","MAX"].includes(method)) ||
-            call!==(tokens[pos+3]==="(") || tokens[pos+3]==="::" ||
-            paramsByName.has(indexRoot) || locals.has(indexRoot) ||
-            frames.some(frame=>frame.some(u=>u.glob || u.local===indexRoot)))
-          throw new SyntaxError("無法確認索引成員 "+indexRoot+"::"+method);
-        pos+=3;
-        const member=tsName(indexRoot)+"."+method;
-        if (!call) return member;
-        expect("(");
-        const argument=atom();
-        take(",");
-        expect(")");
-        return member+"("+argument+")";
-      }
+    if (tokens[pos+1]==="::" && !nested.length && isIndex(indexRoot)) {
+      const method=tokens[pos+2];
+      const call=["from_u16","from_u32","from_usize"].includes(method);
+      if ((!call && !["MAX_AS_U32","ZERO","MAX"].includes(method)) ||
+          call!==(tokens[pos+3]==="(") || tokens[pos+3]==="::" ||
+          paramsByName.has(indexRoot) || locals.has(indexRoot) ||
+          frames.some(frame=>frame.some(u=>u.glob || u.local===indexRoot)))
+        throw new SyntaxError("無法確認索引成員 "+indexRoot+"::"+method);
+      pos+=3;
+      const member=tsName(indexRoot)+"."+method;
+      if (!call) return member;
+      expect("(");
+      const argument=atom();
+      take(",");
+      expect(")");
+      return member+"("+argument+")";
     }
     const name = path();
     if (name === "None") return "null";
@@ -525,8 +553,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const member = ident();
       const paramType=paramsByName.get(value);
       if (paramType && !nested.length && ["as_u32","as_usize","index"].includes(member)) {
-        const binding=uses.find(u=>!u.glob && u.local===paramType);
-        if (binding && resolveUse.indexType?.(binding)) {
+        if (isIndex(paramType)) {
           if (locals.has(value) || paramsByName.has(paramType) || locals.has(paramType) ||
               frames.some(frame=>frame.some(u=>u.glob || u.local===paramType)))
             throw new SyntaxError("索引方法名稱被遮蔽 "+paramType);
@@ -1092,6 +1119,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const start=pos;
     const scalar=type();
     expect("=");
+    if (localIndexes.has(scalar) && peek()===scalar && tokens[pos+1]==="::" &&
+        ["MAX","ZERO"].includes(tokens[pos+2])) {
+      const member=tokens[pos+2];
+      sequence(scalar,"::",member,";");
+      return `export const ${name}: ${scalar} = ${scalar}.${member};`;
+    }
     const element=constSliceElement(tokens,start);
     if (element && scalar==="readonly "+element+"[]" && !bindings.has(element)) {
       const strings=element==="str";
@@ -1983,7 +2016,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (!args && projection && projection[1]===result &&
         (result.includes(".") ? unitVariants(result)?.includes(projection[2]) :
           ["MAX","ZERO"].includes(projection[2]) &&
-          uses.some(u=>!u.glob && u.local===result && resolveUse.indexType?.(u))) && !tokens.includes("const") &&
+          isIndex(result)) && !tokens.includes("const") &&
         !tokens.includes("static") && !tokens.slice(0,pos-1).some((t,i)=>t===name && tokens[i-1]!=="fn"))
       return "export const "+name+" = (): "+result+" => "+result+"."+projection[2]+";";
     return `export function ${name}(${args}): ${result} ${body}`;
@@ -2170,6 +2203,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const docs: string[] = [];
     while (peek()?.startsWith("//")) docs.push(tokens[pos++]);
     if (pos === tokens.length) break;
+    const call=indexCalls.get(pos);
+    if (call) {
+      const {name,constants}=call.index;
+      for (;pos<call.end;pos++) erasedPositions.add(pos);
+      items.push([...docs,"export { "+name+" };",...[...constants].map(([id,value])=>
+        "export const "+id+" = "+value+" as "+name+";")].join("\n"));
+      continue;
+    }
     const moduleCount = directives.modules.length;
     const next = readDirective(tokens, pos, directives);
     if (next !== pos) {
@@ -2296,6 +2337,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   if (directives.associated && imports.delete("type usize")) directives.associatedIndex=true;
   const after: string[] = [];
   const declarations = directives.uses.length || directives.modules.length ? resolveUse(directives, after, nested, undefined, hoisted) : [];
+  for (const {index} of indexCalls.values())
+    declarations.push("import { "+index.name+" } from "+JSON.stringify(index.emit())+";");
   const boolReturn=/^((?:export )?function \w+\([^)]*\)): bool \{/m;
   if (directives.mixedImport && prelude.has("type bool = boolean;") && !bindings.has("bool") &&
       items.every(code=>!code.replace(boolReturn, "$1: boolean {").match(/\bbool\b/))) {

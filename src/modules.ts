@@ -575,6 +575,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const typePaths=generatedImports(out,"type:");
   const namespaceRequests=new Map<string,Set<EnumNamespace>>();
   const runtimeCompatUsers=new Set<string>();
+  const indexInputs=new WeakMap<NonNullable<SymbolDef["expansion"]>,string>();
+  const indexAliases=new Map<string,string>();
   const enumPaths=generatedImports(out,"enum:");
   const enumDefaults=new WeakMap<SymbolDef,{exported:boolean;member:string}>();
   function projectUnit(def:SymbolDef,body:string[],key:string) {
@@ -1122,6 +1124,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (tokens) {
           const origin=def.def.owner.crate.name+"::"+def.def.name;
           const expansion={origin,tokens};
+          if (origin==="rustc_index_macros::newtype_index") indexInputs.set(expansion,JSON.stringify([path,args]));
           const previous=new Set(scope.names.keys());
           const count=scope.modules.length;
           const input=procInput(path,!!impl,args);
@@ -1505,6 +1508,31 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return opaqueDeclarations(rustPath(owner),types,id=>publicFields(owner.names.get(id)!),undefined,
       id=>owner.names.get(id)?.lifetimes ?? 0,
       id=>indexType(id,owner.names.get(id)?.expansion) ? "number & "+indexBrand(rustPath(owner,id)) : undefined);
+  }
+
+  // Local declarations and remote imports must generate identical providers,
+  // including constants defined outside the macro itself.
+  function indexProvider(file:string,record:SymbolDef,index:NonNullable<ReturnType<typeof indexType>>,
+                         mode:string[]|"group"|"named") {
+    const owner=record.owner;
+    const constants=new Map<string,string>();
+    for (const entry of owner.names.values()) if (entry.indexConstant?.type===record.name &&
+        entry.owner===owner && !entry.expansion && tsName(entry.name)===entry.name)
+      constants.set(entry.name,entry.indexConstant.member);
+    const members=new Set([...index.constants.keys(),...constants.keys(),record.name]);
+    const identity=rustPath(owner,record.name);
+    const key=mode==="group" ? rustPath(owner)+"::{"+[...members].join(", ")+"}" : identity.replaceAll("::","/");
+    const path=target(owner.file).replace(/\.ts$/,"."+record.name+".index.ts");
+    let alias:string|undefined;
+    if (Array.isArray(mode)) {
+      const base=mode.join("::")+"::"+record.name;
+      const previous=indexAliases.get(base) ?? priorPaths?.[base]?.[0];
+      alias=previous && resolve(out,previous)!==path ? base+"::"+rustPath(owner) : base;
+      indexAliases.set(alias,path);
+    }
+    const spec=dependencyPaths.request(resolve(file),key,path,()=>indexModule(index,identity,constants).ts,alias);
+    runtimeCompatUsers.add(resolve(file));
+    return {spec,members};
   }
 
   function publicScope(scope: Scope) {
@@ -2181,24 +2209,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             (def.kind==="struct" && !u.vis && !directives.valueUses?.has(u.local) &&
              !directives.indexMethods?.has(u.local))) continue;
         const owner=def.owner;
-        if (owner===scope || owner.inline.length || owner.crate.sourceRoot!==root || load(owner.file)!==undefined) continue;
+        if (owner===scope || owner.inline.length || owner.crate.sourceRoot!==root) continue;
         const type=def.indexConstant?.type ?? (def.kind==="struct" ? def.name :
           def.expansion?.tokens[def.expansion.tokens.indexOf("struct")+1]);
         const record=type && owner.names.get(type);
         if (!record || record.vis!=="pub" || record.kind!=="struct" || record.owner!==owner) continue;
         const index=indexType(record.name,record.expansion);
         if (!index) continue;
-        const constants=new Map<string,string>();
-        for (const entry of owner.names.values()) if (entry.indexConstant?.type===record.name &&
-            entry.owner===owner && !entry.expansion && tsName(entry.name)===entry.name)
-          constants.set(entry.name,entry.indexConstant.member);
-        const members=new Set([...index.constants.keys(),...constants.keys(),record.name]);
-        if (!members.has(def.name) || [...index.constants.keys()].some(id=>owner.names.get(id)?.expansion!==record.expansion)) continue;
-        const key=directives.onlyUses && u.vis==="pub" ? rustPath(owner)+"::{"+[...members].join(", ")+"}" :
-          rustPath(owner,record.name).replaceAll("::","/");
-        const path=target(owner.file).replace(/\.ts$/,"."+record.name+".index.ts");
-        const spec=dependencyPaths.request(resolve(file),key,path,()=>indexModule(index,rustPath(owner,record.name),constants).ts);
-        runtimeCompatUsers.add(resolve(file));
+        if ([...index.constants.keys()].some(id=>owner.names.get(id)?.expansion!==record.expansion)) continue;
+        const {spec,members}=indexProvider(file,record,index,directives.onlyUses && u.vis==="pub" ? "group" : "named");
         for (const id of members) indexBindings.set(owner.names.get(id)!,{spec,members});
       }
       // An export-star is safe only for an exact, unrenamed public group.
@@ -2754,7 +2773,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (aliases && managed) resolveItems.indexType=binding=>{
       const def=imported(scopeAt([]),binding)?.def;
       return !!def && def.kind==="struct" && def.owner.crate.sourceRoot===root &&
-        !def.owner.inline.length && !!indexType(def.name,def.expansion) && load(def.owner.file)===undefined;
+        !def.owner.inline.length && !!indexType(def.name,def.expansion);
+    };
+    if (aliases && managed) resolveItems.localIndex=(path,args)=>{
+      const input=procInput(path,false,args);
+      if (input?.kind!=="struct" || input.vis!=="pub") return;
+      const scope=scopeAt([]);
+      expandDeclarations(scope,new Set());
+      const record=scope.names.get(input.name);
+      if (!record?.expansion || record.owner!==scope || scope.inline.length || scope.file!==resolve(file) ||
+          record.kind!=="struct" || record.vis!=="pub" ||
+          indexInputs.get(record.expansion)!==JSON.stringify([path,args])) return;
+      const index=indexType(record.name,record.expansion);
+      if (!index || [...index.constants.keys()].some(id=>scope.names.get(id)?.expansion!==record.expansion)) return;
+      return {name:index.name,constants:index.constants,emit:()=>{
+        const {spec}=indexProvider(file,record,index,path);
+        if (publicScope(scope)) register(resolve(file),rustPath(scope,index.name),resolve(file));
+        return spec;
+      }};
     };
     // A path in a signature or expression may name a module without a
     // separate use. Feed any missing binding through the same import pass.

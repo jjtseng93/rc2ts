@@ -5,7 +5,7 @@ import { translateItems } from "./items";
 
 // Only accept the small Rust grammar that this version can translate completely.
 export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse): string {
-  if (/^(?:\s|\/\/[^\n]*\n)*(?:include!|cfg_select!|pub\b|(?:use|mod|extern\s+crate)\s+|#!?\[(?:allow|deny|warn|expect|forbid|derive|path|cfg|cfg_attr|doc)\b)/.test(source)) {
+  if (/^(?:\s|\/\/[^\n]*\n)*(?:include!|cfg_select!|(?:\w+\s*::\s*)+\w+\s*!|pub\b|(?:use|mod|extern\s+crate)\s+|#!?\[(?:allow|deny|warn|expect|forbid|derive|path|cfg|cfg_attr|doc)\b)/.test(source)) {
     const path = modulePath(target, resolve(import.meta.dir, "compat"));
     return translateItems(source, path, resolveUse);
   }
