@@ -1840,10 +1840,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     // A compiler crate may expose types from several private modules or
     // other crates. Preserve definition identity across all public routes.
-    function compilerType(item:Resolved,nestedRoute:boolean,internal=false) {
+    function compilerType(item:Resolved,nestedRoute:boolean,route:"types"|"crate-types"|"public"="types") {
       const {def,via}=item;
       const provider=def.owner;
-      const restricted=internal && def.vis==="crate" && provider===via;
+      const restricted=route==="crate-types" && def.vis==="crate" && provider===via;
       if (item.variant || (item.route && !nestedRoute) || (!restricted && (item.vis!=="pub" || def.vis!=="pub")) ||
           via.crate.sourceRoot!==root || provider.crate.sourceRoot!==root || provider.inline.length ||
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) || load(via.file)!==undefined ||
@@ -1856,7 +1856,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const source=generic?.spec ?? typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
         restricted ? opaqueDeclarations(rustPath(provider),types,undefined,undefined,
           id=>provider.names.get(id)?.lifetimes ?? 0) : compilerTypes(provider,types));
-      const spec=(internal ? "crate-types/" : "types/")+rustPath(via).replaceAll("::","/");
+      const spec=(route==="public" ? "" : route+"/")+rustPath(via).replaceAll("::","/");
       externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
       return {spec,compiler:true,arity:generic?.arity ?? params!.length,minimum:generic?.minimum ?? params!.length,lifetimes:def.lifetimes ?? 0};
     }
@@ -1946,6 +1946,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const typeExports=new Map<string,string[]>();
       const forwarded = new Map<string,string[]>();
       const directExports = new Set<Resolved>();
+      const payloadExports=new Map<string,string[]>();
       const traitRoutes=new Map<Resolved,string>();
       const exports: string[] = [];
       // Importing Color::Red does not put Color into Rust's local scope.
@@ -2278,7 +2279,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const group = table.get(spec) ?? [];
         if (!group.includes(binding)) group.push(binding);
         if (payload) {
-          group.push("type "+name+"Value"+(name===local ? "" : " as "+local+"Value"));
+          const member=name+"Value"+(name===local ? "" : " as "+local+"Value");
+          if (direct && directives.onlyBoundAliases && aliases && managed) {
+            if (item.via!==item.def.owner || !hasExport(ts,item.def))
+              throw new SyntaxError("未匯出列舉資料型別 "+name+"Value");
+            const entries=payloadExports.get(spec) ?? [];
+            entries.push(member);
+            payloadExports.set(spec,entries);
+          } else group.push("type "+member);
           if (vis && !direct) exports.push("type "+local+"Value");
         }
         table.set(spec, group);
@@ -2711,7 +2719,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             via!==scope && !u.vis && !u.extern && !block && !nested.length && aliases && managed &&
             !directives.valueUses?.has(u.local) && !directives.payloadTypes?.has(u.local) &&
             !directives.fieldReads?.has(u.local)) {
-          const ref=compilerType(item,false,true);
+          const ref=compilerType(item,false,"crate-types");
           if (ref) {
             validateDeclaration(def,u.local,arities);
             const group=erasedGroups.get(ref.spec) ?? [];
@@ -3088,6 +3096,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!directives.methodImpl) for (const [spec,names] of erased)
         imports.push("import type { "+names.join(", ")+" } from "+spec+";");
       for (const [spec,names] of typeExports) declarations.push("export type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      // The Rust name already forwards the enum tag. Keep its extra TS
+      // payload types in a closed list so a wildcard cannot leak siblings.
+      if (payloadExports.size) {
+        const local="@"+basename(dest,".ts")+".exports";
+        const lines=[...payloadExports].map(([spec,names])=>"export type { "+names.join(", ")+" } from "+spec+";");
+        typePaths.request(resolve(file),rustPath(scope,"@exports"),join(dirname(dest),local+".d.ts"),()=>lines.join("\n")+"\n");
+        directives.payloadExports='export type * from "./'+local+'";';
+      }
       for (const [spec,names] of forwarded) declarations.push("export { "+names.join(", ")+" } from "+spec+";");
       if (exports.length) declarations.push("export { " + exports.join(", ") + " };");
       return [...imports,...associatedImports, ...declarations];
@@ -3392,7 +3408,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // members of one local module path must select the same namespace.
         const internal=!!local && origin.def.module.crate===scope.crate;
         const prefix=internal ? "crate-types/" : "types/";
-        const ref=compilerType(item,typeParents.length>0,internal && item.via.crate===scope.crate);
+        const ref=compilerType(item,typeParents.length>0,internal && item.via.crate===scope.crate ? "crate-types" : "types");
         if (ref) {
           if (local) {
             let spec=ref.spec;
@@ -3484,7 +3500,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       const reader=new BoundReader(body,region,path=>{
         const id=path[0],{u,item}=binding(id);
-        const ref=compilerType(item,true);
+        const ref=compilerType(item,true,"public");
         if (!ref || path.length!==1 || u.vis) throw new SyntaxError("無法解析關聯型別 "+id);
         record(id,ref.spec);
         return {...ref,name:id,identity:rustPath(item.def.owner,item.def.name)};
@@ -3522,7 +3538,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".trait.d.ts");
           const source=typePaths.request(resolve(file),rustPath(def.owner,def.name),output,()=>
             "export type "+def.name+"<$"+def.resultTrait!.region+", R extends { "+field+": "+constraint+" }> = {\n"+methods+"\n};\n");
-          const spec="types/"+rustPath(via).replaceAll("::","/");
+          const spec=rustPath(via).replaceAll("::","/");
           externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
           record(id,spec);
           parts.push(id+"<$"+region+", { "+field+": "+result.ts+" }>");

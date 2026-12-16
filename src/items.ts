@@ -2835,6 +2835,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   if (prelude.size || declarations.length) {
     const lines=directives.onlyBoundAliases ? [...prelude,...declarations] : [...declarations,...prelude];
+    if (directives.payloadExports) lines.unshift(directives.payloadExports);
     items.unshift(lines.join("\n"));
   }
   // Without a module marker, TS puts private top-level constants in global scope.

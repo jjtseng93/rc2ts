@@ -1542,3 +1542,9 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 全樹重建曾因子模組查找 BackendTypes 時載入尚未完成的父模組，誤判七個檔案有循環依賴。現在已確認只需關聯型別宣告的匯入會直接讀取 Rust 定義。雙架構重建都恢復為 25 / 2277 個完整檔案，與前一版輸出逐檔相同。匯入稽核亦相同，兩個架構各有 73,010 筆 resolved 與 10,522 筆 expanded。
 
 使用上游 traits/mod.rs 的 asm、consts、debuginfo、declare、statics、type_ 六個模組，包含其公開轉送、全部私有匯入及完整 CodegenObject 和 CodegenMethods 別名，片段相似度為 60.26%。測試後端透過這個入口執行既有方法，ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0，與 Bun 及 QEMU x64 執行結果一致。擴為十個已翻譯子模組的片段相似度為 57.72%，未採用。整檔仍缺 backend、builder 和 write 的實作，沒有把片段寫入 output。
+
+### 轉送帶資料的 enum 與十個 SSA 子模組
+
+已解決上一階段十個子模組的相似度問題。保留 Rust 的公開名稱清單，將 TypeScript 額外需要的 GlobalAsmOperandRefValue 和 InlineAsmOperandRefValue 集中到自動生成的 @mod.exports.d.ts。主模組只從這份限定名稱的宣告轉送型別，實際 enum 仍由 asm.ts 提供。若定義端缺少對應的資料型別，翻譯會停止。複合 trait 別名的公開型別匯入使用 Rust 路徑轉成斜線的名稱，例如 rustc_middle/ty/layout。自動生成的 tsconfig 會將它們對應到原本的型別定義。
+
+取用 traits/mod.rs 中除 backend、builder、write 之外的全部內容，十個子模組片段相似度由 57.72% 提升至 60.14%，原六個子模組片段為 62.16%。相似度依原規則比較 Rust 與主 TS 檔，額外的 .d.ts 由嚴格型別檢查驗證。使用端可匯入兩個資料型別，執行時讀到 GlobalAsmOperandRef.Const 為 0、InlineAsmOperandRef.Label 為 5。ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0，結果與 Bun 和 QEMU x64 一致。兩個架構全樹輸出仍為 25 / 2277 個完整檔案，與上版逐檔一致。整個 mod.rs 仍等待三個子模組，尚未寫入 output。

@@ -5644,7 +5644,7 @@ test("SSA CodegenObject preserves standard bounds with five private modules and 
 test("SSA CodegenMethods checks inherited results against imports and projects query methods",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits"),file=join(dir,"mod.rs");
   const rs=readFileSync(file,"utf8")
-    .replace(/^(?:pub use self::|mod )(?:builder|backend|write|abi|coverageinfo|intrinsic|misc)\b[^;]*;\n/gm,"");
+    .replace(/^(?:pub use self::|mod )(?:builder|backend|write)\b[^;]*;\n/gm,"");
   await fixture(codegenSources,async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
@@ -5654,7 +5654,7 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
         if (p===file && f!==file) throw new Error("type-only import loaded unfinished parent "+f);
         return outputs.get(p);
       },true));
-      for (const name of ["asm","consts","debuginfo","declare","misc","statics","type_","mod"]) {
+      for (const name of ["abi","asm","consts","coverageinfo","debuginfo","declare","intrinsic","misc","statics","type_","mod"]) {
         const f=join(dir,name+".rs"),source=f===file ? rs : readFileSync(f,"utf8");
         const ts=render(f,source);
         expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
@@ -5664,13 +5664,29 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
       const ts=outputs.get(file)!;
       expect(ts).toContain("LayoutOf<$tcx, { LayoutOfResult: TyAndLayout<$tcx> }>");
       expect(ts).toContain("FnAbiOf<$tcx, { FnAbiOfResult: FnAbi<$tcx, Ty<$tcx>> }>");
+      expect(ts).toContain('export type * from "./@mod.exports";');
+      expect(ts).toContain('import type { FnAbiOf, LayoutOf, TyAndLayout } from "rustc_middle/ty/layout";');
+      const subset=rs.replace(/^(?:pub use self::|mod )(?:abi|coverageinfo|intrinsic|misc)\b[^;]*;\n/gm,"");
+      expect(similarity(subset,render(file,subset))).toBeGreaterThanOrEqual(0.6);
       await m.writePaths(outputs);
+      const config=await Bun.file(join(dest,"tsconfig.json")).json();
+      const paths=config.compilerOptions.paths;
+      for (const key of ["rustc_middle/ty","rustc_middle/ty/layout","rustc_target/callconv"])
+        expect(paths[key]).toEqual(["./@deps/compiler/"+key+".exports.d.ts"]);
+      const extra=readFileSync(join(dest,"rustc_codegen_ssa/src/traits","@mod.exports.d.ts"),"utf8");
+      expect(extra.split("\n").filter(line=>line.startsWith("export "))).toEqual([
+        'export type { GlobalAsmOperandRefValue, InlineAsmOperandRefValue } from "./asm";',
+      ]);
       const read=(name:string)=>readFileSync(join(dest,"rustc_middle/src/ty/layout."+name+".trait.d.ts"),"utf8");
       expect(read("LayoutOf")).toContain("spanned_layout_of(ty:");
       expect(read("FnAbiOf").match(/R\["FnAbiOfResult"\]/g)).toHaveLength(3);
       const api=await import(m.target(file));
       expect(api.CodegenMethods).toBeUndefined();
       expect(api.GlobalAsmOperandRef).toBe((await import(m.target(join(dir,"asm.rs")))).GlobalAsmOperandRef);
+      const asm=join(dir,"asm.rs"),provider=outputs.get(asm)!;
+      outputs.set(asm,provider.replace("export type InlineAsmOperandRefValue","type InlineAsmOperandRefValue"));
+      expect(()=>render(file,rs)).toThrow("未匯出列舉資料型別");
+      outputs.set(asm,provider);
       expect(()=>render(file,rs.replace("&'tcx FnAbi","FnAbi"))).toThrow("不符合父 trait");
       expect(()=>render(file,rs.replace("&'tcx FnAbi","&'other FnAbi"))).toThrow("需要 tcx");
       expect(()=>render(file,rs.replace("Ty<'tcx>","TyAndLayout<'tcx>"))).toThrow("不符合父 trait");
