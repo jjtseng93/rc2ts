@@ -1478,3 +1478,11 @@ rustc_codegen_ssa/src/traits/type_.rs 的 BaseTypeCodegenMethods 使用 BackendT
 測試最初手動從 prototype 取出方法，Native AOT 在測試程式回報兩個 unknown-object。改用繼承抽象類別的測試後端，兩份片段皆通過嚴格檢查，ARM64、QEMU x64 和 ARM64 Native AOT 皆輸出 7、3n、0、0n、null、null，來源方法共呼叫六次。AOT proven 2、unknown 0、guarded 0、causes 0。測試後端提供 tuple，尚未呼叫 LLVM。
 
 整份 type_.rs 下一個障礙是 DerivedTypeCodegenMethods 同時繼承本地和匯入的多個 trait。另試排了 rustc_codegen_gcc/tests/hello-world 的兩份測試來源及 rustc_type_ir/src/intern/mod.rs，試排結果均未達 60%，未採用。
+
+### SSA 多重父 trait 與方法內的列舉匯入
+
+在 `rustc_codegen_ssa/src/traits/type_.rs` 中，`DerivedTypeCodegenMethods` 同時依賴四個父 trait。翻譯器用 `extends` 繼承同檔的 `BaseTypeCodegenMethods`，確認已翻譯的 `MiscCodegenMethods` 使用同一份 `BackendTypes`，再從宣告所在的模組解析 `HasTyCtxt`、`HasTypingEnv` 和上層的 `HasDataLayout`。後三者只產生型別宣告，目前限於無額外參數、回傳具名型別的 `&self` 方法。
+
+`type_from_integer` 和 `type_from_float` 在方法內分別匯入 `Integer::*` 和 `Float::*`。翻譯時會檢查 match 是否漏掉或重複變體，以及各分支呼叫的父方法是否接受零個額外參數並回傳所需型別。測試片段包含這兩個方法、完整的 BaseTypeCodegenMethods、LayoutTypeCodegenMethods、TypeMembershipCodegenMethods 和必要的匯入。分開匯入時相似度為 59.50%，保留兩個列舉的執行期匯入，將純型別匯入合併到 `@type_.d.ts` 後達 60.50%。
+
+ARM64 和 QEMU x64 的測試後端均通過嚴格型別檢查，五個整數及七個浮點數分支都呼叫預期的方法。ARM64 Native AOT 的 proven 為 14，unknown、guarded、causes 均為 0。測試後端回傳識別值，尚未呼叫 LLVM。整份檔案仍需處理 `type_int` 中的 `match &self.sess().target.c_int` 等語法。

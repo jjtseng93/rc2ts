@@ -104,6 +104,7 @@ type SymbolDef = {
   kind: string;
   module?: Scope;
   associatedBody?:string[];
+  traitHeader?:{parent?:string;region?:string;body:string[]};
   variants?: string[];
   recordVariants?: Set<string>;
   unitOnly?:boolean;
@@ -290,8 +291,15 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const lifetimeOnly=tokens[end+2]==="<" && tokens[end+3]==="'" &&
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
-      if (kind==="trait" && vis==="pub" && !foreign && !depth && tokens[end+2]==="{" && tokens[end+3]==="type")
-        def.associatedBody=tokens.slice(end+3,groupEnd(tokens,end+2)-1);
+      if (kind==="trait" && vis==="pub" && !foreign && !depth) {
+        const parent=tokens[open]===":" ? tokens[open+1] : undefined;
+        const brace=parent ? open+2 : open;
+        if (tokens[brace]==="{") {
+          const body=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
+          def.traitHeader={parent,region:lifetimeOnly ? tokens[end+4] : undefined,body};
+          if (brace===end+2 && body[0]==="type") def.associatedBody=body;
+        }
+      }
       if (kind==="struct" && vis==="pub" && !foreign && !depth && tokens[open]==="{") {
         def.namedStruct=true;
         const stop=groupEnd(tokens,open)-1;
@@ -1750,6 +1758,47 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
       return {spec,compiler:true,arity:generic?.arity ?? params!.length,minimum:generic?.minimum ?? params!.length,lifetimes:def.lifetimes ?? 0};
     }
+    // Project read-only accessor traits using paths in their defining scope.
+    // A supertrait may live in a different crate from both the trait and user.
+    function accessorTrait(def:SymbolDef,seen=new Set<SymbolDef>()):string {
+      const header=def.traitHeader;
+      if (!header || seen.has(def) || def.owner.crate.sourceRoot!==root || def.owner.inline.length ||
+          def.generated || def.inferred || def.expansion || tsName(def.name)!==def.name)
+        throw new SyntaxError("無法確認父 trait "+def.name);
+      seen.add(def);
+      const {parent,region,body}=header;
+      let base="";
+      if (parent) {
+        const sup=follow(def.owner,[parent]);
+        if (!sup || !visible(sup,def.owner) || sup.def.lifetimes) throw new SyntaxError("無法確認父 trait "+parent);
+        const spec=accessorTrait(sup.def,seen);
+        base="import("+JSON.stringify(spec)+")."+sup.def.name;
+      }
+      const methods=new Map<string,string>();
+      for (let i=0;i<body.length;) {
+        const name=body[i+1];
+        if (!name || tsName(name)!==name || methods.has(name) ||
+            body.slice(i,i+7).join(" ")!=="fn "+name+" ( & self ) ->")
+          throw new SyntaxError("未支援的父 trait 方法 "+def.name);
+        i+=7;
+        if (body[i]==="&") i++;
+        const path=[body[i++]];
+        while (body[i]==="::") { i++; path.push(body[i++]); }
+        const result=follow(def.owner,path);
+        const ref=result && visible(result,def.owner) && compilerType(reference(result.def),false);
+        if (!ref || ref.arity || !result) throw new SyntaxError("無法確認父 trait 回傳型別 "+name);
+        if (ref.lifetimes===1 && region && body.slice(i,i+4).join(" ")==="< ' "+region+" >") i+=4;
+        else if (ref.lifetimes) throw new SyntaxError("無法確認父 trait 生命週期 "+name);
+        if (body[i++]!==";") throw new SyntaxError("未支援的父 trait 方法 "+name);
+        methods.set(name,"import("+JSON.stringify(ref.spec)+")."+result.def.name+(ref.lifetimes ? "<$"+region+">" : ""));
+      }
+      if (!methods.size) throw new SyntaxError("未支援空 trait "+def.name);
+      const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".trait.d.ts");
+      return typePaths.request(resolve(file),rustPath(def.owner,def.name),output,()=>
+        "export type "+def.name+(region ? "<$"+region+">" : "")+" = "+
+        (base ? base+" & " : "")+"{\n"+
+        [...methods].map(([method,result])=>"    "+method+"(): "+result+";").join("\n")+"\n};\n");
+    }
     // A type path can start with a module imported explicitly or through
     // a private glob. Check the resolved module again before erasing it.
     const packageModules=new Map<string,{source:Scope;spec:string}>();
@@ -2417,6 +2466,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
         const arities=directives.typeUses?.get(u.local);
         const {def,via}=item;
+        const parent=directives.supertraits?.get(u.local);
+        if (parent) {
+          if (u.vis || block || nested.length || !arities || directives.valueUses?.has(u.local) || def.kind!=="trait")
+            throw new SyntaxError("父 trait 只能用於型別 "+u.local);
+          validateDeclaration(def,u.local,arities);
+          if (parent==="translated") {
+            const spec=JSON.parse(specifier(via,item));
+            const group=erasedGroups.get(spec) ?? [];
+            group.push(item.name+(item.name===u.local ? "" : " as "+tsName(u.local)));
+            erasedGroups.set(spec,group);
+            return true;
+          }
+          const source=accessorTrait(def);
+          const spec="traits/"+rustPath(via).replaceAll("::","/");
+          externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
+          const group=erasedGroups.get(spec) ?? [];
+          group.push(item.name+(item.name===u.local ? "" : " as "+tsName(u.local)));
+          erasedGroups.set(spec,group);
+          return true;
+        }
         const required=directives.associated?.get(u.local);
         if (required) {
           if (!managed || !aliases || block || nested.length || u.vis || arities || !required.size ||
@@ -2429,7 +2498,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (existsSync(join(dirname(def.owner.file),def.name+".rs"))) throw new SyntaxError("關聯型別模組衝突 "+def.name);
           typePaths.request(resolve(file),rustPath(def.owner,def.name),output,()=>body);
           const path=relative(dirname(target(file)),join(dir,def.name)).split(sep).join("/");
-          const binding=directives.associatedIndex ? "import { usize, Types }" : "import type { Types }";
+          const binding=directives.associatedIndex ? (directives.supertraits ? "import type { usize, Types }" : "import { usize, Types }") : "import type { Types }";
           enableLocalTypeGroup();
           associatedImports.push(binding+' from '+JSON.stringify(path.startsWith(".") ? path : "./"+path)+';');
           return true;
@@ -2871,6 +2940,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return item;
     }
+    if (aliases && managed) resolveItems.supertrait=(binding,basis)=>{
+      const scope=scopeAt([]),item=imported(scope,binding);
+      const def=item?.def,header=def?.traitHeader;
+      if (!def || !header || def.owner===scope || !item || !visible(item,scope)) return;
+      const base=imported(scope,basis)?.def;
+      if (base?.associatedBody && header.parent && follow(def.owner,[header.parent])?.def===base) {
+        if (item.via!==def.owner || item.name!==def.name) return;
+        const ts=load(item.via.file);
+        const params=(header.region ? "$"+header.region+", " : "")+"Self extends Types>";
+        if (ts?.split("\n").some(line=>line==="export abstract class "+def.name+"<"+params+" {" ||
+            line==="export type "+def.name+"<"+params+" = {")) return "translated";
+        return;
+      }
+      return "accessor";
+    };
     if (aliases && managed) resolveItems.indexType=(name,binding,globs)=>{
       const scope=scopeAt([]);
       const def=(binding ? imported(scope,binding) : globMember(scope,name,globs))?.def;

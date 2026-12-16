@@ -4447,17 +4447,19 @@ test("nested type namespaces follow renamed modules and prune only unused branch
   });
 });
 
-test("SSA miscellaneous methods share grouped types with self and inherit empty defaults",async()=>{
-  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/misc.rs");
-  const src=readFileSync(file,"utf8");
-  await fixture({
+const miscSources={
     "../hash/Cargo.toml":'[package]\nname="rustc-hash"\nversion="2.1.4"\nedition="2021"',
     "../hash/src/lib.rs":"pub type FxHashMap<K,V> = HashMap<K,V,FxBuildHasher>;",
     "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"\n[dependencies]\ncore={path="../core"}',
     "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
     "../sys/core/src/lib.rs":"pub mod cell { pub struct RefCell<T> { value: T } }",
     "../sys/std/src/lib.rs":"pub use core::cell;",
-  },async(_,out)=>{
+};
+
+test("SSA miscellaneous methods share grouped types with self and inherit empty defaults",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/misc.rs");
+  const src=readFileSync(file,"utf8");
+  await fixture(miscSources,async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
       const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
@@ -5286,3 +5288,56 @@ test("SSA base types group imported declarations and project the two vector defa
     }
   });
 });
+
+test("SSA derived methods verify local and imported parents before dispatching ABI variants",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/type_.rs");
+  const misc=join(root,"rustc_codegen_ssa/src/traits/misc.rs");
+  const src=readFileSync(file,"utf8");
+  const rs=`use rustc_abi::{AddressSpace, Float, Integer, Reg};
+use rustc_middle::ty::Ty;
+use rustc_middle::ty::layout::{HasTyCtxt, HasTypingEnv, TyAndLayout};
+use rustc_target::callconv::{CastTarget, FnAbi};
+use super::BackendTypes;
+use super::misc::MiscCodegenMethods;
+`+src.slice(src.indexOf("pub trait Base"),src.indexOf("    fn type_int("))+
+    src.slice(src.indexOf("    fn type_from_integer"),src.indexOf("    fn type_needs_drop"))+"}\n"+
+    src.slice(src.indexOf("pub trait Layout"),src.indexOf("pub trait ArgAbi"));
+  await fixture(miscSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const parent=translate(readFileSync(misc,"utf8"),m.target(misc),m.resolver(misc,m.target(misc),()=>undefined,true));
+      const target=m.target(file);
+      const render=(code:string,provider=parent)=>translate(code,target,m.resolver(file,target,p=>p===misc ? provider : undefined,true));
+      const ts=render(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("MiscCodegenMethods<$tcx, Self> & HasTyCtxt<$tcx> & HasTypingEnv<$tcx>");
+      expect(ts).toContain("extends BaseTypeCodegenMethods<Self>");
+      await Bun.write(m.target(misc),parent);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts],[misc,parent]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const decl=(spec:string)=>readFileSync(join(dest,paths[spec][0]),"utf8");
+      expect(decl("type:rustc_middle::ty::layout::HasTyCtxt")).toContain('import("type:rustc_abi::HasDataLayout").HasDataLayout');
+      expect(decl("type:rustc_abi::HasDataLayout")).toContain("TargetDataLayout");
+      expect(decl("type:rustc_middle::ty::layout::HasTypingEnv")).toContain("TypingEnv<$tcx>");
+      const {DerivedTypeCodegenMethods}=await import(target);
+      class Backend extends DerivedTypeCodegenMethods {
+        type_i8(){return 8} type_i16(){return 16} type_i32(){return 32} type_i64(){return 64} type_i128(){return 128}
+        type_f16(){return 16} type_f16b(){return 17} type_f32(){return 32} type_f64(){return 64}
+        type_x87_f80(){return 80} type_f128(){return 128} type_ppcf128(){return 129}
+      }
+      const b=new Backend();
+      const {Integer,Float}=await import(join(dest,paths.rustc_abi[0]));
+      expect(["I8","I16","I32","I64","I128"].map(id=>b.type_from_integer(Integer[id]))).toEqual([8,16,32,64,128]);
+      expect(["F16","F16B","F32","F64","X87F80","F128","PpcF128"].map(id=>b.type_from_float(Float[id])))
+        .toEqual([16,17,32,64,80,128,129]);
+      expect(()=>render(rs,"")).toThrow("父 trait");
+      expect(()=>render(rs.replace("HasTyCtxt<'tcx>","HasTyCtxt<'bad>"))).toThrow("生命週期");
+      expect(()=>render(rs.replace("HasTypingEnv<'tcx>","HasTypingEnv"))).toThrow("型別參數");
+      expect(()=>render(rs.replace("self.type_i8()","self.type_ptr_ext()"))).toThrow("父 trait 方法");
+      expect(()=>render(rs.replace("I16 =>","I8 =>"))).toThrow("重複");
+      expect(()=>render(rs.replace("I16 => self.type_i16(),",""))).toThrow("缺少變體");
+    }
+  });
+},30000);

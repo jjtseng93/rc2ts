@@ -699,7 +699,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   // A unit enum has no payload tag. Exhaustive matches can omit the
   // wildcard, including when one arm returns another match.
-  function unitMatch(subject:string,name:string,members:readonly string[],indent:string) {
+  function unitMatch(subject:string,name:string,members:readonly string[],indent:string,arm?:()=>string) {
     expect("{");
     const lines=["switch ("+subject+") {"];
     const remaining=new Set(members);
@@ -726,7 +726,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push("    "+label+":");
       }
       expect("=>");
-      const code=tail(indent+"        ");
+      const code=arm ? arm() : tail(indent+"        ");
       lines.push("    "+label+": "+code);
       if (!take(",")) { expect("}"); break; }
     }
@@ -2033,19 +2033,50 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   // TS this parameters are erased and do not change method call arity.
+  type TraitMethod={params:string[];result:string};
+  const localTraits=new Map<string,{basis:string;methods:Map<string,TraitMethod>}>();
   function methodTrait():string {
     const name=ident();
     let generics=regionParameters(true);
     const selfArgs=[...[...regionsInScope].map(id=>"$"+id),"Self"];
+    let base="",basis="";
+    let inherited:Map<string,TraitMethod>|undefined;
     if (take(":")) {
       erasedPositions.add(pos);
-      const base=ident();
-      bindAssociated(base);
-      generics="<"+selfArgs.join(", ")+" extends Types>";
+      base=ident();
+      const local=localTraits.get(base);
+      inherited=local?.methods;
+      basis=local?.basis ?? base;
+      bindAssociated(basis);
+      const bounds=["Types"];
+      const parents=new Set([base]);
+      while (local && take("+")) {
+        erasedPositions.add(pos);
+        const id=ident();
+        const binding=uses.find(u=>!u.vis && !u.glob && u.local===id);
+        const source=uses.find(u=>!u.vis && !u.glob && u.local===basis);
+        const kind=binding && source && !nested.length && resolveUse.supertrait?.(binding,source);
+        if (!kind || parents.has(id)) throw new SyntaxError("無法確認父 trait "+id);
+        parents.add(id);
+        (directives.supertraits ??= new Map()).set(id,kind);
+        inSignature=true;
+        const {args,lifetimes,regions}=typeArguments(id);
+        if (args.length || regions.some(region=>!regionsInScope.has(region)))
+          throw new SyntaxError("無法確認父 trait 生命週期 "+id);
+        const counts=lifetimeUses.get(id) ?? new Set<number>();
+        counts.add(lifetimes);
+        lifetimeUses.set(id,counts);
+        const arities=typeUses.get(id) ?? new Set<number>();
+        arities.add(0);
+        typeUses.set(id,arities);
+        bounds.push(kind==="translated" || regions.length ? withRegions(id,regions,kind==="translated" ? ["Self"] : [],true) : id);
+        inSignature=false;
+      }
+      generics="<"+selfArgs.join(", ")+" extends "+bounds.join(" & ")+">";
     }
     expect("{");
     const lines=[associated ? "export type "+name+generics+" = {" : "export interface "+name+generics+" {"];
-    const methods=new Map<string,{params:string[];result:string}>();
+    const methods=new Map<string,TraitMethod>();
     const required:number[]=[];
     const delegates:{callee:string;args:string[];projection?:{slot:number;size:number;result:string;params:string[]}}[]=[];
     let hasDefault=false;
@@ -2054,7 +2085,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (take("}")) break;
       expect("fn");
       const method=ident();
-      if (methods.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
+      if (methods.has(method) || inherited?.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
       let generic="";
       if (associated && take("<")) {
         generic=ident();
@@ -2079,6 +2110,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       };
       if (associated && take("{")) {
         hasDefault=true;
+        if (inherited && peek()==="use") {
+          const indent="        ";
+          const prefix=enterBlock(indent);
+          skipUse();
+          expect("match");
+          const subject=ident(),owner=paramsByName.get(subject);
+          const members=owner && unitVariants(owner);
+          if (!owner || !members) throw new SyntaxError("需要已匯入的無資料列舉 "+subject);
+          const body=unitMatch(subject,owner,members,indent,()=>{
+            sequence("self",".");
+            const callee=ident(),target=inherited.get(callee);
+            if (!target || target.params.length || target.result!==result)
+              throw new SyntaxError("無法確認父 trait 方法 "+callee);
+            sequence("(",")");
+            return "return this."+callee+"();";
+          });
+          expect("}");
+          frames.shift();
+          lines.push("    "+signature("this: Self & this")+" {",...prefix,indent+body,"    }");
+          continue;
+        }
         if (result==="void" && take("}")) {
           lines.push("    "+signature("this: Self")+" {}");
           continue;
@@ -2145,9 +2197,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             throw new SyntaxError("無法確認 Option tuple 投影 "+callee);
         }
       }
-      lines[0]="export abstract class "+name+generics+" {";
+      lines[0]="export abstract class "+name+generics+(inherited ? " extends "+base+"<Self>" : "")+" {";
+      if (basis && !inherited && selfArgs.length===1) localTraits.set(name,{basis,methods});
       for (const i of required) lines[i]="    abstract "+lines[i].trimStart();
     }
+    if (inherited && !hasDefault) throw new SyntaxError("未支援無預設方法的繼承 trait");
     associated=undefined;
     if (!methods.size) throw new SyntaxError("未支援空 trait");
     return [...lines,"}"].join("\n");
@@ -2500,11 +2554,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const group=directives.localTypeGroup;
   const typeImport=/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/;
   if (group && source && !hoisted.length && declarations.length>1 &&
-      declarations.every(line=>typeImport.test(line)) &&
-      items.slice(1).every(item=>/^export (type|interface|abstract class) /.test(item)) && similarity(source,output)<0.6) {
+      declarations.every(line=>typeImport.test(line) || (directives.supertraits && /^import \{ .* \} from "/.test(line))) &&
+      items.slice(1).every(item=>/^export (type|interface|abstract class) /m.test(item)) && similarity(source,output)<0.6) {
     // Keep the local and external type identities in one declaration file.
     // A namespace used only as the RHS of an alias can stay inline.
-    const forwarded=declarations.slice();
+    const forwarded=declarations.filter(line=>typeImport.test(line));
+    const runtime=declarations.filter(line=>!typeImport.test(line));
     let body=items.slice(1).join("\n\n")+"\n";
     for (const line of prelude) {
       if (typeImport.test(line)) { forwarded.push(line); continue; }
@@ -2516,7 +2571,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const names=forwarded.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", ")).sort();
     if (new Set(names).size!==names.length) return output;
-    const candidate="import type { "+names.join(", ")+" } from "+JSON.stringify(group.path)+";\n\n"+body;
+    const candidate=[...runtime,"import type { "+names.join(", ")+" } from "+JSON.stringify(group.path)+";"].join("\n")+"\n\n"+body;
     if (similarity(source,candidate)>=0.6) {
       group.write(forwarded.map(line=>line.replace(/^import type /,"export type ")).join("\n")+"\n");
       return candidate;

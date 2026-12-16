@@ -33,6 +33,7 @@ export type Directives = {
   inheritedEnums?:Set<string>;
   associatedIndex?:boolean;
   associated?:Map<string,Set<string>>;
+  supertraits?:Map<string,"translated"|"accessor">;
   traitTypes?:Set<string>;
   afterDefinition?:Map<string,string[]>;
 };
@@ -46,6 +47,7 @@ export type ResolveUse = {
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
+  supertrait?:(binding:Use,basis:Use)=>"translated"|"accessor"|undefined;
   localIndex?: (path:string[],args:string[])=>{
     name:string; constants:Map<string,string>; associated:ReadonlyMap<string,IndexConstant>; emit:()=>string;
   }|undefined;
