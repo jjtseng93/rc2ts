@@ -93,12 +93,18 @@ export function typeParameters(tokens:string[],start:number,defaults?:Map<string
 export function opaqueDeclarations(module:string,items:ReadonlyMap<string,string[]>,
                                    fields:(name:string)=>ReadonlyMap<string,string>=()=>new Map(),
                                    defaults?:ReadonlyMap<string,string>,
-                                   lifetimes?:(name:string)=>number) {
+                                   lifetimes?:(name:string)=>number,
+                                   representation?:(name:string)=>string|undefined) {
   const lines=[
     "// Opaque Rust types. Representations and trait bounds are not translated.",
     "declare const $rustType: unique symbol;",
   ];
   for (const [name,parameters] of [...items].sort(([a],[b])=>a.localeCompare(b))) {
+    const concrete=representation?.(name);
+    if (concrete) {
+      lines.push("export type "+name+" = "+concrete+";");
+      continue;
+    }
     const args=parameters.map(id=>defaults?.has(id) ? id+" = "+defaults.get(id) : id);
     // Match Rust argument order. TS permits defaults only after required types.
     const regions=Array.from({length:lifetimes?.(name) ?? 0},(_,i)=>"$L"+i);

@@ -21,6 +21,7 @@ export type Directives = {
   fieldReads?:Map<string,Set<string>>;
   onlyUses?:boolean;
   valueUses?:Set<string>;
+  indexMethods?:Set<string>;
   globReferences?:Set<string>;
   packageNamespaces?:Map<string,string>;
   lifetimeUses?:Map<string,Set<number>>;
@@ -42,6 +43,7 @@ export type ResolveUse = {
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
+  indexType?: (binding:Use)=>boolean;
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
   tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;

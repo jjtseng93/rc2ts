@@ -1384,3 +1384,23 @@ rustc_span/src/def_id.rs 的 StableCrateIdMap 先引用 CrateNum，後面才由 
 驗證片段取自 StableCrateIdMap、DefId 和 LocalDefId 三份完整宣告，保留所需的 Unhasher 與 BuildHasherDefault，從原本 std::hash 群組移除其他實作才使用的 Hash、Hasher。逐一匯入時相似度 49.53%。改由同目錄的 @def_id.d.ts 轉送經過解析的型別，將 indexmap 限於別名右側的 import 型別後，相似度為 60.20%。自動產生的宣告檔保留原始型別身分，嚴格檢查會以 TS2322 拒絕將 DefIndex 指派給 CrateNum。
 
 此片段只輸出型別。另寫測試程式讀取兩個欄位，ARM64、QEMU x64、ARM64 Native AOT 皆輸出 5 7，AOT causes 0。這不涵蓋 newtype_index! 的建構函式或方法。完整 def_id.rs 仍停在巨集呼叫，rustc_hir_id/src/definitions.rs 已通過欄位 cfg，下一步需要支援私有欄位。具名匯入稽核結果未變，兩架構各可翻譯 24 / 2,277 份完整檔案。
+
+### newtype_index! 的執行期匯入與公開轉送
+
+先前以 class 表示索引時，同值物件不相等，AOT 也有 static-field 提示。現在使用帶有原始模組路徑標記的 number，與型別宣告共用身分。只有已驗證的 rustc_index_macros::newtype_index 展開能提供這個實作。比對第一個 inherent impl、整數上限和巨集常數，並從同模組讀取直接引用 MAX 或 ZERO 的公開常數。
+
+支援具名匯入、改名及公開轉送。只有匯出集合完全一致時才使用 export *。from_u16、from_u32、from_usize 保留建構呼叫，並檢查負數、非整數、位寬和巨集上限。數字本身沒有 Rust 的方法，已確認型別的函式參數會將 `value.index()` 改為 `DefIndex.index(value)`，as_u32 和 as_usize 同理。這維持數字比較與 Map 鍵的行為。未支援任意表達式的接收者、額外的 trait 或同檔後續 impl。
+
+| 相似度量測範圍 | 相似度 |
+| --- | ---: |
+| rustc_ast/src/ast.rs 的原始 NodeId 三項公開轉送 | 71.62% |
+| NodeId 展開及 DUMMY_NODE_ID | 61.36% |
+| CrateNum 展開及 LOCAL_CRATE | 61.14% |
+| DefIndex 展開 | 60.75% |
+| FieldIdx 展開 | 60.43% |
+| SplitPointIndex 展開 | 60.00% |
+| 含改名、建構與取值的測試用 Rust 函式 | 65.04% |
+
+展開的比較範圍是結構、巨集常數與第一個 inherent impl。這些數字只代表列出的片段。直接初始化 MAX、ZERO 時有 4 個 unknown-object。將已檢查的值用 >>> 0 明確轉為無號整數後，五種索引合併測試的 ARM64 Native AOT causes 0、unknown 32、guarded 0、proven 8。ARM64、QEMU x64 與 ARM64 Native AOT 輸出一致，19 次非法輸入全數拒絕。另確認不同索引型別之間的指派會觸發 TS2322。
+
+完整依賴建置兩架構仍各通過 24 / 2,277 份，更新三份宣告檔內的六個索引型別。完整 def_id.rs 的同檔巨集呼叫尚待處理。

@@ -459,6 +459,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       (directives.enumDefaults ??= new Set()).add(local);
       return tsName(local)+"$default()";
     }
+    const indexRoot=peek();
+    if (tokens[pos+1]==="::" && !nested.length && resolveUse.indexType) {
+      const binding=uses.find(u=>!u.glob && u.local===indexRoot);
+      if (binding && resolveUse.indexType(binding)) {
+        const method=tokens[pos+2];
+        const call=["from_u16","from_u32","from_usize"].includes(method);
+        if ((!call && !["MAX_AS_U32","ZERO","MAX"].includes(method)) ||
+            call!==(tokens[pos+3]==="(") || tokens[pos+3]==="::" ||
+            paramsByName.has(indexRoot) || locals.has(indexRoot) ||
+            frames.some(frame=>frame.some(u=>u.glob || u.local===indexRoot)))
+          throw new SyntaxError("無法確認索引成員 "+indexRoot+"::"+method);
+        pos+=3;
+        const member=tsName(indexRoot)+"."+method;
+        if (!call) return member;
+        expect("(");
+        const argument=atom();
+        take(",");
+        expect(")");
+        return member+"("+argument+")";
+      }
+    }
     const name = path();
     if (name === "None") return "null";
     if (name === "Some") {
@@ -503,6 +524,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(".");
       const member = ident();
       const paramType=paramsByName.get(value);
+      if (paramType && !nested.length && ["as_u32","as_usize","index"].includes(member)) {
+        const binding=uses.find(u=>!u.glob && u.local===paramType);
+        if (binding && resolveUse.indexType?.(binding)) {
+          if (locals.has(value) || paramsByName.has(paramType) || locals.has(paramType) ||
+              frames.some(frame=>frame.some(u=>u.glob || u.local===paramType)))
+            throw new SyntaxError("索引方法名稱被遮蔽 "+paramType);
+          sequence("(",")");
+          (directives.indexMethods ??= new Set()).add(paramType);
+          value=tsName(paramType)+"."+member+"("+value+")";
+          continue;
+        }
+      }
       if (member==="contains" && tokens[pos+1]==="&" && peek()==="(") {
         const element=resolveUse.sliceElement?.(name,nested,uses,frames);
         if (value!==name || paramType || locals.has(name) || !element || bindings.has(element))
@@ -1944,11 +1977,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const result = type();
     const args = params.length ? "\n    " + params.join(",\n    ") + trailing + "\n" : "";
     const body=block("");
-    // A constant enum projection has no eager initializer. Keep a hoisted
+    // A constant projection has no eager initializer. Keep a hoisted
     // declaration when a call could run before this definition.
     const projection=/^\{\s*return ([\w$.]+)\.(\w+);\s*\}$/.exec(body);
-    if (!args && projection && projection[1]===result && result.includes(".") &&
-        unitVariants(result)?.includes(projection[2]) && !tokens.includes("const") &&
+    if (!args && projection && projection[1]===result &&
+        (result.includes(".") ? unitVariants(result)?.includes(projection[2]) :
+          ["MAX","ZERO"].includes(projection[2]) &&
+          uses.some(u=>!u.glob && u.local===result && resolveUse.indexType?.(u))) && !tokens.includes("const") &&
         !tokens.includes("static") && !tokens.slice(0,pos-1).some((t,i)=>t===name && tokens[i-1]!=="fn"))
       return "export const "+name+" = (): "+result+" => "+result+"."+projection[2]+";";
     return `export function ${name}(${args}): ${result} ${body}`;

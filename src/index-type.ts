@@ -1,0 +1,112 @@
+import { groupEnd, rustTokens, tsName } from "./rust";
+import { integerText } from "./package-constants";
+import { checkSimilarity, similarity } from "./similarity";
+
+type IndexType={name:string;max:string;constants:Map<string,string>;source:string};
+const field="private_use_as_methods_instead";
+const safe=(name:string)=>/^[A-Za-z_]\w*$/.test(name) && tsName(name)===name &&
+  !["Self","assert","u32","usize","u16"].includes(name);
+
+// Only lower the verified storage and first inherent impl. A macro with
+// the same spelling but different bounds or conversion semantics must fail.
+export function indexType(name:string,expansion?:{origin:string;tokens:string[]}):IndexType|undefined {
+  if (!safe(name) || expansion?.origin!=="rustc_index_macros::newtype_index") return;
+  const t=expansion.tokens, start=t.indexOf("struct"), impl=t.indexOf("impl");
+  if (start<1 || t[start-1]!=="pub" || t[start+1]!==name || t[start+2]!=="{" ||
+      impl<start || t[impl+1]!==name || t[impl+2]!=="{") return;
+  const after=groupEnd(t,start+2), end=groupEnd(t,impl+2);
+  const max=t[impl+9];
+  if (!max || integerText(max,"u32")!==max) return;
+  const storage=t.slice(start+3,after-1).join(" ");
+  if (!storage.includes(field+" : u32 ,") ||
+      !storage.includes(field+" : pattern_type ! ( u32 is 0 .. = "+max+" ) ,")) return;
+  const constants=new Map<string,string>();
+  for (let i=after;i<impl;i+=13) {
+    const id=t[i+2], value=t[i+10];
+    if (!safe(id) || id===name || constants.has(id) || integerText(value,"u32")!==value ||
+        Number(value.replaceAll("_",""))>Number(max.replaceAll("_","")) ||
+        t.slice(i,i+13).join(" ")!==`pub const ${id} : ${name} = ${name} :: from_u32 ( ${value} ) ;`) return;
+    constants.set(id,value);
+  }
+  const expected=rustTokens(`impl ${name} {
+    pub const MAX_AS_U32:u32=${max};
+    pub const MAX:Self=Self::from_u32(${max});
+    pub const ZERO:Self=Self::from_u32(0);
+    #[inline] pub const fn from_usize(value:usize)->Self {
+      assert!(value <= (${max} as usize)); unsafe { Self::from_u32_unchecked(value as u32) }
+    }
+    #[inline] pub const fn from_u32(value:u32)->Self {
+      assert!(value <= ${max}); unsafe { Self::from_u32_unchecked(value) }
+    }
+    #[inline] pub const fn from_u16(value:u16)->Self {
+      let value=value as u32; assert!(value <= ${max}); unsafe { Self::from_u32_unchecked(value) }
+    }
+    #[inline] pub const unsafe fn from_u32_unchecked(value:u32)->Self {
+      Self { ${field}:unsafe { std::mem::transmute(value) } }
+    }
+    #[inline] pub const fn index(self)->usize { self.as_usize() }
+    #[inline] pub const fn as_u32(self)->u32 { unsafe { std::mem::transmute(self.${field}) } }
+    #[inline] pub const fn as_usize(self)->usize { self.as_u32() as usize }
+  }`);
+  if (t.slice(impl,end).join(" ")!==expected.join(" ")) return;
+  return {name,max,constants,source:t.slice(0,end).join(" ")};
+}
+
+export function indexBrand(identity:string) {
+  return "{ "+field+": "+JSON.stringify(identity.replaceAll("::","/"))+" }";
+}
+
+export function indexModule(index:IndexType,identity:string,aliases:Map<string,string>) {
+  const {name,max,constants}=index;
+  const source=[index.source,...[...aliases].map(([id,key])=>
+    `pub const ${id}: ${name} = ${name}::${key};`)].join("\n");
+  function render(local:string) {
+    const ty=local==="Self" ? local : name;
+    const imports=local==="Self" ? "assert, u16, u32, usize" : "u32, u16, usize, assert";
+    const lines=['import { '+imports+' } from "@rc2ts/compat";',""];
+    if (local==="Self") lines.push(`export { Self as ${name} };`,`type Self = u32 & ${indexBrand(identity)};`);
+    else lines.push(`export type ${name} = u32 & ${indexBrand(identity)};`,`type Self = ${name};`);
+    for (const [id,value] of constants) lines.push(`export const ${id}: ${ty} = ${value} as ${ty};`);
+    // The namespace object is not populated until initialization ends.
+    // Calls from MAX and ZERO must target hoisted local functions.
+    lines.push("",`${local==="Self" ? "" : "export "}namespace ${local} {
+    export const MAX_AS_U32: u32 = ${max};
+    export const MAX: Self = from_u32(${max}) >>> 0 as Self;
+    export const ZERO: Self = from_u32(0) >>> 0 as Self;
+
+    export const from_usize = (value: usize): Self => {
+        assert(value <= (${max} as usize));
+        return ${local}.from_u32_unchecked(value as u32);
+    }
+    export function from_u32(value: u32): Self {
+        assert(value <= ${max});
+        return from_u32_unchecked(value);
+    }
+    export const from_u16 = (value: u16): Self => {
+        value = u16(value) as u32;
+        assert(value <= ${max});
+        return ${local}.from_u32_unchecked(value);
+    }
+    export function from_u32_unchecked(value: u32): Self {
+        const ${field} = u32(value);
+        return ${field} as Self;
+    }
+    export const index = (self: Self): usize => {
+        return as_usize(self);
+    }
+    export const as_u32 = (self: Self): u32 => {
+        const ${field} = self;
+        return ${field};
+    }
+    export const as_usize = (self: Self): usize => {
+        return as_u32(self) as usize;
+    }
+}`);
+    for (const [id,key] of aliases) lines.push(`export const ${id}: ${ty} = ${local}.${key};`);
+    return lines.join("\n")+"\n";
+  }
+  const a=render(name), b=render("Self");
+  const ts=similarity(source,a)>=similarity(source,b) ? a : b;
+  checkSimilarity(identity,source,ts);
+  return {source,ts};
+}

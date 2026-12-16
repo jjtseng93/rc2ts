@@ -18,6 +18,17 @@ export type u64 = bigint;
 export type u8 = number;
 export type u16 = number;
 export type usize = number;
+export function assert(condition:boolean):void {
+  if (!condition) throw new RangeError("Rust index out of range");
+}
+export function u32(value:number):u32 {
+  assert(Number.isInteger(value) && value>=0 && value<=0xffff_ffff);
+  return value;
+}
+export function u16(value:number):u16 {
+  assert(value<=0xffff);
+  return u32(value);
+}
 export type Option<T> = T | null;
 export const None = null;
 export function Some<T extends {}>(value:T): Option<T> { return value; }

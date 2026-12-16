@@ -1,4 +1,5 @@
 import { associatedTypes } from "./associated-types";
+import { indexType, indexBrand, indexModule } from "./index-type";
 import { tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
@@ -107,6 +108,7 @@ type SymbolDef = {
   unitOnly?:boolean;
   deriveDefault?:boolean;
   integer?:IntegerLiteral;
+  indexConstant?:{type:string;member:string};
   enumBody?:string[];
   expandedEnum?:string[];
   cowAlias?:string;
@@ -268,6 +270,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
       if (!earlier || kind !== "const") scope.names.set(name, def);
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
+      if (kind==="const" && vis==="pub" && !foreign && !depth && tokens[end+2]===":" &&
+          tokens[end+4]==="=" && tokens[end+3]===tokens[end+5] && tokens[end+6]==="::" &&
+          ["MAX","ZERO"].includes(tokens[end+7]) && tokens[end+8]===";")
+        def.indexConstant={type:tokens[end+3],member:tokens[end+7]};
       if (kind==="const" && !foreign && tokens[end+2]===":") def.sliceElement=constSliceElement(tokens,end+3);
       if (["enum","type","struct","trait"].includes(kind)) {
         let params=typeParameters(tokens,end+2);
@@ -568,7 +574,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const externalTypes=packageTypes(out);
   const typePaths=generatedImports(out,"type:");
   const namespaceRequests=new Map<string,Set<EnumNamespace>>();
-  const tupleUsers=new Set<string>();
+  const runtimeCompatUsers=new Set<string>();
   const enumPaths=generatedImports(out,"enum:");
   const enumDefaults=new WeakMap<SymbolDef,{exported:boolean;member:string}>();
   function projectUnit(def:SymbolDef,body:string[],key:string) {
@@ -1497,7 +1503,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function compilerTypes(owner:Scope,types:Map<string,string[]>) {
     return opaqueDeclarations(rustPath(owner),types,id=>publicFields(owner.names.get(id)!),undefined,
-      id=>owner.names.get(id)?.lifetimes ?? 0);
+      id=>owner.names.get(id)?.lifetimes ?? 0,
+      id=>indexType(id,owner.names.get(id)?.expansion) ? "number & "+indexBrand(rustPath(owner,id)) : undefined);
   }
 
   function publicScope(scope: Scope) {
@@ -2166,8 +2173,47 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         return {u,item,original};
       });
-      // Group by the Rust module used at the call site, including when
-      // its members were forwarded from several private modules.
+      // Named imports and reexports must share the original index identity.
+      const indexBindings=new Map<SymbolDef,{spec:string;members:Set<string>}>();
+      if (aliases && managed && !block && !nested.length) for (const {item:{def},u} of resolved) {
+        if (u.glob || u.extern || u.local==="_" || indexBindings.has(def) ||
+            (!def.indexConstant && def.expansion?.origin!=="rustc_index_macros::newtype_index") ||
+            (def.kind==="struct" && !u.vis && !directives.valueUses?.has(u.local) &&
+             !directives.indexMethods?.has(u.local))) continue;
+        const owner=def.owner;
+        if (owner===scope || owner.inline.length || owner.crate.sourceRoot!==root || load(owner.file)!==undefined) continue;
+        const type=def.indexConstant?.type ?? (def.kind==="struct" ? def.name :
+          def.expansion?.tokens[def.expansion.tokens.indexOf("struct")+1]);
+        const record=type && owner.names.get(type);
+        if (!record || record.vis!=="pub" || record.kind!=="struct" || record.owner!==owner) continue;
+        const index=indexType(record.name,record.expansion);
+        if (!index) continue;
+        const constants=new Map<string,string>();
+        for (const entry of owner.names.values()) if (entry.indexConstant?.type===record.name &&
+            entry.owner===owner && !entry.expansion && tsName(entry.name)===entry.name)
+          constants.set(entry.name,entry.indexConstant.member);
+        const members=new Set([...index.constants.keys(),...constants.keys(),record.name]);
+        if (!members.has(def.name) || [...index.constants.keys()].some(id=>owner.names.get(id)?.expansion!==record.expansion)) continue;
+        const key=directives.onlyUses && u.vis==="pub" ? rustPath(owner)+"::{"+[...members].join(", ")+"}" :
+          rustPath(owner,record.name).replaceAll("::","/");
+        const path=target(owner.file).replace(/\.ts$/,"."+record.name+".index.ts");
+        const spec=dependencyPaths.request(resolve(file),key,path,()=>indexModule(index,rustPath(owner,record.name),constants).ts);
+        runtimeCompatUsers.add(resolve(file));
+        for (const id of members) indexBindings.set(owner.names.get(id)!,{spec,members});
+      }
+      // An export-star is safe only for an exact, unrenamed public group.
+      const projection=indexBindings.get(resolved[0]?.item.def);
+      if (projection && directives.onlyUses && projection.members.size===resolved.length &&
+          new Set(resolved.map(({u})=>u.local)).size===resolved.length &&
+          resolved.every(({item,u})=>u.vis==="pub" && !u.glob && u.local===item.def.name &&
+            !names.has(u.local) && indexBindings.get(item.def)?.spec===projection.spec)) {
+        for (const {item,u} of resolved) {
+          rebind(scope,u.local,u.vis,item);
+          if (publicScope(scope)) register(resolve(file),rustPath(scope,u.local),resolve(file));
+        }
+        return ["export * from "+JSON.stringify(projection.spec)+";"];
+      }
+      // Group enum imports by the public module through which they were found.
       if (!block && !nested.length) {
         const groups=new Map<number,Map<Scope,typeof resolved>>();
         for (const entry of resolved) {
@@ -2478,6 +2524,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
+          const index=indexBindings.get(item.def);
+          if (index && u.local!=="_") {
+            const arities=directives.typeUses?.get(u.local);
+            if (arities) validateDeclaration(item.def,u.local,arities);
+            const table=u.vis ? forwarded : groups;
+            const spec=JSON.stringify(index.spec);
+            const group=table.get(spec) ?? [];
+            group.push(item.def.name+(item.def.name===key ? "" : " as "+tsName(key)));
+            table.set(spec,group);
+            continue;
+          }
           if (directives.bugCalls?.has(u.local)) {
             const def=item.def;
             if (u.vis || block || nested.length || def.kind!=="macro" || def.owner.crate.sourceRoot!==root ||
@@ -2694,6 +2751,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return [...imports,...associatedImports, ...declarations];
     };
     if (aliases && managed) resolveItems.compatPath=compatSpecifier;
+    if (aliases && managed) resolveItems.indexType=binding=>{
+      const def=imported(scopeAt([]),binding)?.def;
+      return !!def && def.kind==="struct" && def.owner.crate.sourceRoot===root &&
+        !def.owner.inline.length && !!indexType(def.name,def.expansion) && load(def.owner.file)===undefined;
+    };
     // A path in a signature or expression may name a module without a
     // separate use. Feed any missing binding through the same import pass.
     resolveItems.qualified=(path,nested,type,frames)=>{
@@ -3021,7 +3083,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         ...[...imports].map(([id,path])=>"import type { "+id+" } from "+JSON.stringify(path)+";"),
       ]));
       for (const def of locals.keys()) tupleProviders.set(def,spec);
-      tupleUsers.add(resolve(file));
+      runtimeCompatUsers.add(resolve(file));
       return pattern;
     };
     resolveItems.recordVariant=(name,variant,nested)=>{
@@ -3213,7 +3275,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       paths.set(name,path);
     }
     for (const [file,ts] of outputs) {
-      if (tupleUsers.has(file) || ts.includes(' from "'+compatSpecifier+'";') ||
+      if (runtimeCompatUsers.has(file) || ts.includes(' from "'+compatSpecifier+'";') ||
           [...namespaceRequests.get(file) ?? []].some(r=>typeof r!=="string" && r.extra?.some(e=>e.from===compatSpecifier)))
         compatUsers.add(disk(file));
       for (const [name,{dep,via}] of moduleAliases.get(file) ?? []) {

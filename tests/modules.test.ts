@@ -1,3 +1,4 @@
+import { indexType } from "../src/index-type";
 import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
 import { isSourceOption, sourceOptions } from "../src/source-options";
@@ -4834,7 +4835,7 @@ test("same-module proc macro types share declarations with external type imports
       const group=readFileSync(join(dir,"@def_id.d.ts"),"utf8");
       expect(group).toContain('export type { StableCrateId, CrateNum, DefIndex } from "./def_id.types"');
       const types=readFileSync(join(dir,"def_id.types.d.ts"),"utf8");
-      for (const id of ["CrateNum","DefIndex"]) expect(types).toContain('"rustc_span::def_id::'+id+'"');
+      for (const id of ["CrateNum","DefIndex"]) expect(types).toContain('"rustc_span/def_id/'+id+'"');
       expect(()=>render("pub type Bad = CrateNum<u32>;")).toThrow("型別參數");
       expect(()=>render("pub type Bad = MadeUpId;")).toThrow("無法解析型別");
       expect(()=>render("pub fn wrong() -> CrateNum { CrateNum }")).toThrow("不能當作值");
@@ -4847,4 +4848,78 @@ test("struct field cfg skips an entire inactive generic type before import resol
   expect(ts).toContain("data: bool,");
   expect(ts).not.toContain("Missing");
   expect(ts.match(/data:/g)).toHaveLength(1);
+});
+
+test("newtype_index public groups and aliased constructors share numeric identity and bounds",async()=>{
+  const ast=join(process.cwd(),"compiler/rustc_ast/src/ast.rs");
+  const query=join(process.cwd(),"compiler/rustc_query_impl/src/execution.rs");
+  const group=readFileSync(ast,"utf8").match(/pub use crate::node_id::\{[^}]+\};/)![0];
+  const input=`use rustc_span::def_id::{CrateNum as NumberOfCrate, LOCAL_CRATE, DefIndex, CRATE_DEF_INDEX};
+pub fn initial_crate_number() -> NumberOfCrate { LOCAL_CRATE }
+pub fn initial_definition_index() -> DefIndex { CRATE_DEF_INDEX }
+pub fn crate_number_from_usize(value: usize) -> NumberOfCrate { NumberOfCrate::from_usize(value) }
+pub fn definition_index_from_usize(value: usize) -> DefIndex { DefIndex::from_usize(value) }
+pub fn maximum_definition_index() -> DefIndex { DefIndex::MAX }
+pub fn minimum_definition_index() -> DefIndex { DefIndex::ZERO }
+pub fn maximum_crate_number() -> NumberOfCrate { NumberOfCrate::MAX }
+pub fn minimum_crate_number() -> NumberOfCrate { NumberOfCrate::ZERO }
+pub fn crate_number_as_usize(value: NumberOfCrate) -> usize { value.as_usize() }
+pub fn definition_index_as_usize(value: DefIndex) -> usize { value.index() }`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex("compiler",dest,hostCfg(arch));
+      const render=(file:string,rs:string)=>{
+        const target=index.target(file);
+        return translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      };
+      const outputs=new Map<string,string>();
+      for (const [file,rs] of [[ast,group],[query,input]]) {
+        const ts=render(file,rs);
+        expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+        outputs.set(file,ts);
+        await Bun.write(index.target(file),ts);
+      }
+      expect(outputs.get(ast)).toContain('export * from "dep:rustc_ast::node_id::{CRATE_NODE_ID, DUMMY_NODE_ID, NodeId}"');
+      expect(outputs.get(query)).toContain("NumberOfCrate.as_usize(value)");
+      expect(outputs.get(query)).toContain("DefIndex.index(value)");
+      await index.writePaths(outputs);
+      const check=join(dest,"check.ts");
+      await Bun.write(check,`import * as ast from "./rustc_ast/src/ast";
+import * as q from "./rustc_query_impl/src/execution";
+const {NodeId, CRATE_NODE_ID, DUMMY_NODE_ID}=ast;
+const ids=new Map([[NodeId.from_usize(42),"🦀"]]);
+let rejected=0;
+for (const value of [-1,0.5,NaN,Infinity,0xffff_ff01,0x100000000]) {
+  for (const build of [NodeId.from_u32,NodeId.from_u16,NodeId.from_usize]) {
+    try { build(value); } catch (e) { if (e instanceof RangeError) rejected++; }
+  }
+}
+try { NodeId.from_u16(65536); } catch { rejected++; }
+console.log(Object.keys(ast).sort().join(","),ids.get(NodeId.from_u16(42)),rejected,
+ CRATE_NODE_ID,DUMMY_NODE_ID,NodeId.MAX_AS_U32,NodeId.from_u16(65535),
+ q.crate_number_as_usize(q.crate_number_from_usize(35)),q.definition_index_as_usize(q.definition_index_from_usize(18)),
+ q.initial_crate_number(),q.initial_definition_index(),q.maximum_definition_index(),q.minimum_crate_number());`);
+      const run=Bun.spawnSync([process.execPath,check],{cwd:dest});
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("CRATE_NODE_ID,DUMMY_NODE_ID,NodeId 🦀 19 0 4294967040 4294967040 65535 35 18 0 0 4294967040 0");
+      expect(()=>render(query,input.replace("::from_usize","::from_u32_unchecked"))).toThrow("索引成員");
+      expect(()=>render(query,input.replace("::MAX","::NOT_DEFINED"))).toThrow("索引成員");
+      expect(render(ast,group.replace("CRATE_NODE_ID, ",""))).not.toContain("export *");
+    }
+  });
+});
+
+test("index declarations honor per-type maxima and reject a changed macro implementation",()=>{
+  const m=moduleIndex("compiler","output");
+  for (const [file,name,max] of [
+    ["rustc_span/src/hygiene","SyntaxContext","0x1FFF_FFFF"],
+    ["rustc_errors/src/codes","ErrCode","9999"],
+  ]) {
+    const expansion=m.resolvePath("compiler/"+file+".rs",["self",name])!.expansion!;
+    expect(indexType(name,expansion)?.max).toBe(max);
+    expect(indexType(name,{...expansion,origin:"other::newtype_index"})).toBeUndefined();
+    const tokens=expansion.tokens.slice();
+    tokens[tokens.indexOf("assert")]="debug_assert";
+    expect(indexType(name,{...expansion,tokens})).toBeUndefined();
+  }
 });
