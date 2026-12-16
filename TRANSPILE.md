@@ -1370,3 +1370,9 @@ rustc_session/src/options.rs 先以 `use crate::config::*` 匯入列舉，內層
 兩版產生相同 TS，AOT proven 5、unknown 0、guarded 0。另以測試函式驗證 FunctionReturn、MirIncludeSpans 和 RtsanSetting 的預設值，ARM64、QEMU x64 及 ARM64 Native AOT 均輸出 0 2 0 2 2，causes 0。這些測試函式只驗證匯入與預設值，尚未涵蓋 options! 巨集展開。
 
 全樹具名匯入稽核結果與前一階段一致，涵蓋 2,277 份。完整依賴設定下兩架構均可翻譯 24 份完整檔案。
+
+### 巨集型別參數與 hooks::Providers
+
+rustc_middle/src/hooks.rs 的 declare_hooks! 使用 `$V:ty;`。先前比對器只讀到回傳型別的第一個識別字，導致整個巨集規則未命中，util/mod.rs 也就無法解析 crate::hooks::Providers。現在會辨認分號結尾或以分號分隔的型別，跳過巢狀泛型、函式參數與陣列長度中的分隔符號，遇到多餘的頂層逗號則拒絕比對。
+
+ARM64 和 x64 的完整建置都已解析到 hooks.rs 內的結構體。util/mod.rs 下一個阻礙是 util/bug.rs 尚未翻譯。兩架構仍各輸出 24 份完整檔案，既有 TS 內容未變。這一階段只修正匯入索引，沒有新增可執行的 hooks 輸出。另重跑萬用匯入版 parse_crate_types_from_list 作為回歸測試，ARM64 Native AOT causes 0。

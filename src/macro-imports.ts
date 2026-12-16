@@ -57,11 +57,13 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       const start = pos, kind = pattern[i+3];
       if (kind === "vis") pos = visibility(args,pos).end;
       else if (kind === "lifetime" && args[pos] === "'" && /^\w+$/.test(args[pos+1] ?? "")) pos+=2;
-      else if (kind === "ty" && ([",","=>","=","[","{"].includes(pattern[i+4]) ||
-               (i+4 === pattern.length && (!separator || separator === ",")))) {
-        const stop = pattern[i+4] ?? ",";
+      else if (kind === "ty" && ([",",";","=>","=","[","{"].includes(pattern[i+4]) ||
+               (i+4 === pattern.length && ["",",",";"].includes(separator)))) {
+        const stop = pattern[i+4] ?? (separator || ",");
         let depth = 0;
         while (pos < args.length && (depth || args[pos] !== stop || (stop==="[" && pos===start))) {
+          // Don't consume the next field or declaration after a missing delimiter.
+          if (!depth && (args[pos]==="," || args[pos]===";")) return -1;
           if (args[pos] === "<") depth++;
           if (args[pos] === ">" && --depth < 0) return -1;
           pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;

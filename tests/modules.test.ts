@@ -12,6 +12,7 @@ import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { translateFile, translateTree } from "../src/main";
 import { moduleIndex } from "../src/modules";
+import { expandImports, importRules } from "../src/macro-imports";
 import { translate } from "../src/translate";
 
 test("crate names, module paths and the output root are independent", async () => {
@@ -570,7 +571,24 @@ test("proc macro sections, callback declarations and concatenated identifiers pr
   expect(()=>m.resolvePath(span,["crate","symbol","kw_generated"])).toThrow("不可見");
   const file="compiler/rustc_middle/src/lib.rs";
   expect(m.resolvePath(file,["crate","query","Providers"])?.expansion?.origin).toContain("define_query_api");
+  const consumer="compiler/rustc_middle/src/util/mod.rs";
+  const hooks=m.resolvePath(consumer,["crate","hooks","Providers"]);
+  expect(hooks?.kind).toBe("struct");
+  expect(hooks?.file).toBe(join(process.cwd(),"compiler/rustc_middle/src/hooks.rs"));
+  expect(m.resolvePath(consumer,["crate","hooks","ExternProviders"])).toBeUndefined();
   expect(m.resolvePath("compiler/rustc_errors/src/lib.rs",["crate","E0309"])?.kind).toBe("const");
+});
+
+test("macro type captures stop at declaration and repetition semicolons",()=>{
+  const declarations=importRules(rustTokens("($(hook $name:ident -> $V:ty;)*) => { $(pub type $name = $V;)* };"));
+  const ret="Result<Box<dyn Fn(&[u8; 4]) -> io::Result<()>>, Error>";
+  expect(expandImports(declarations,rustTokens(`hook First -> ${ret}; hook Next -> ();`)))
+    .toEqual(rustTokens(`pub type First = ${ret}; pub type Next = ();`));
+  for (const invalid of ["hook Empty -> ;","hook Extra -> u32, u64;","hook Missing -> Option<u8>"])
+    expect(expandImports(declarations,rustTokens(invalid))).toBeUndefined();
+  const list=importRules(rustTokens("($($T:ty);*) => { pub type Items = ($($T,)*); };"));
+  expect(expandImports(list,rustTokens("std::io::Result<()>; [u8; 2]")))
+    .toEqual(rustTokens("pub type Items = (std::io::Result<()>, [u8; 2],);"));
 });
 
 test("only exported macros enter the std prelude and qualified helpers retain their path",async()=>{
