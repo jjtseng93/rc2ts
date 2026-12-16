@@ -243,6 +243,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       throw new SyntaxError("關聯型別名稱衝突");
   }
   const regionsInScope=new Set<string>();
+  let signatureRegions:Set<string>|undefined;
   function regionParameters(defaults=false) {
     regionsInScope.clear();
     if (!take("<")) return "";
@@ -260,6 +261,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const params=regions.map(id=>{
       if (!inSignature || id==="_") return "unknown";
       if (!regionsInScope.has(id)) throw new SyntaxError("未宣告的生命週期 "+id);
+      signatureRegions?.add("$"+id);
       return "$"+id;
     });
     return name+"<"+[...params,...args].join(", ")+">";
@@ -2228,7 +2230,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (names.length!==from.length || fields.length!==to.length) throw new SyntaxError("迭代器投影欄位數不符");
     while (names.at(-1)==="_") names.pop();
     const pattern=names.map(id=>id==="_" ? "" : id).join(", ");
-    return arg+".map((["+pattern+"]) => ["+fields.join(", ")+"] as const)";
+    return tsName(arg)+".map((["+pattern+"]) => ["+fields.join(", ")+"] as const)";
   }
 
   function methodTrait():string {
@@ -2298,7 +2300,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const methods=new Map<string,TraitMethod>();
     const required:number[]=[];
-    const targets=new Map<string,{mutable:boolean;move?:{start:number;index:number}}>();
+    const targets=new Map<string,{mutable:boolean;move?:{start:number;index:number;regions:Set<string>}}>();
+    const baseRegions=new Set<string>();
     const defaults:string[]=[];
     const parentMethods=new Map<string,string>();
     const helpers=new Set<string>();
@@ -2330,10 +2333,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       inSignature=true;
       const receiver=!context || tokens[pos+1]==="&";
       const mutable=receiver && tokens[pos+2]==="mut";
-      const mutables=new Set<string>();
+      const mutables=new Set<string>(),usedRegions=new Set<string>();
+      signatureRegions=usedRegions;
       const params=parameters(receiver,docs,mutables);
       const result=take("->") ? type("result") : "void";
       inSignature=false;
+      signatureRegions=undefined;
       if (constLength) {
         if (!constLength.used) throw new SyntaxError("未使用的陣列長度 "+constLength.name);
         generic="const "+constLength.name+" extends usize";
@@ -2341,16 +2346,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       } else if (generic) typeParams.delete(generic);
       methods.set(method,{params,result});
       const signature=(self:string)=>{
-        const args=receiver ? [self,...params] : params;
+        const rendered=context ? params.map(p=>p.replace(/^\w+/,tsName)) : params;
+        const args=receiver ? [self,...rendered] : rendered;
         const head=method+(generic ? "<"+generic+">" : "");
         if (!docs.size) return head+"("+args.join(", ")+"): "+result;
         const lines=args.flatMap((arg,i)=>[...(docs.get(receiver ? i-1 : i) ?? []),"        "+arg+","]);
         lines.push(...(docs.get(params.length) ?? []));
         return head+"(\n"+lines.join("\n")+"\n    ): "+result;
       };
-      // The base has Self but no region or CodegenCx parameters.
+      // The enclosing trait supplies the CodegenCx constraint.
       const canMove=context && receiver && method!=="constructor" &&
-        !signature("").includes("$") && !signature("").includes('Self["'+context.slot+'"]');
+        !signature("").includes('Self["'+context.slot+'"]');
       if (context && take("{")) {
         // Keep the parent intersection intact. Only the forwarded methods
         // and their abstract targets need an executable base class.
@@ -2377,8 +2383,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           if (parentMethods.has(transform) && parentMethods.get(transform)!==declaration)
             throw new SyntaxError("父方法型別不一致 "+transform);
           parentMethods.set(transform,declaration);
-          prefix.push("        if ("+option+" !== null) {",
-            "            "+value+" = this."+transform+"("+value+", "+option+");","        }");
+          const slot=tsName(option),local=tsName(value);
+          prefix.push("        if ("+slot+" !== null) {",
+            "            "+local+" = this."+transform+"("+local+", "+slot+");","        }");
         }
         sequence("self",".");
         const callee=ident(),target=methods.get(callee),decl=targets.get(callee);
@@ -2394,13 +2401,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             args.push(iteratorMap(arg,params,expected));
           } else {
             if (!params.includes(arg+": "+expected)) throw new SyntaxError("無法確認轉送方法 "+callee);
-            args.push(arg);
+            args.push(tsName(arg));
           }
           if (!take(",")) { expect(")"); break; }
         }
         expect("}");
         if (args.length!==target.params.length) throw new SyntaxError("無法確認轉送方法 "+callee);
-        if (decl.move) for (let i=decl.move.start;i<=decl.move.index;i++) moved.add(i);
+        if (decl.move) {
+          for (let i=decl.move.start;i<=decl.move.index;i++) moved.add(i);
+          for (const id of decl.move.regions) baseRegions.add(id);
+        }
+        for (const id of usedRegions) baseRegions.add(id);
         defaults.push(...lines.splice(start),"    "+signature("this: Self & this")+" {",...prefix,
           "        "+(result==="void" ? "" : "return ")+"this."+callee+"("+args.join(", ")+");","    }");
         continue;
@@ -2636,9 +2647,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           "        return this."+callee+"("+args.join(", ")+");","    }");
       } else {
         expect(";");
-        if (canMove && !generic) targets.set(method,{mutable,move:defaults.length ? undefined : {start,index:lines.length}});
+        if (canMove && !generic) targets.set(method,{mutable,move:defaults.length ? undefined : {start,index:lines.length,regions:usedRegions}});
         // Preserve source order once the executable base has started.
         if (canMove && defaults.length) {
+          for (const id of usedRegions) baseRegions.add(id);
           defaults.push(...lines.splice(start),"    abstract "+signature("this: Self")+";");
           continue;
         }
@@ -2648,6 +2660,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (context) for (const field of associated!) {
       if (field!==context.slot && !context.fields.has(field)) throw new SyntaxError("未知的關聯型別 "+field);
+    }
+    if (context) for (const [id,ref] of context.boundTypes) {
+      const args=typeUses.get(id),regions=lifetimeUses.get(id);
+      if (args && (!regions || regions.size!==1 || !regions.has(ref.lifetimes) ||
+          [...args].some(count=>count<ref.minimum || count>ref.arity)))
+        throw new SyntaxError("無法確認父 trait 匯入型別參數 "+id);
     }
     if (context && !defaults.length) for (const id of helpers) imports.add("type "+id);
     if (context && defaults.length) {
@@ -2665,9 +2683,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       lines[0]=lines[0].replace(generics,constraint);
       const abstract=lines.filter((_,i)=>moved.has(i)).map(line=>line.trimStart().startsWith("//") ? line : "    abstract "+line.trimStart());
       const rest=lines.filter((_,i)=>!moved.has(i));
+      const body=[...abstract,...[...parentMethods.values()].map(s=>"    abstract "+s),...defaults];
+      // Forward only lifetimes used as type arguments in the extracted methods.
+      const regions=selfArgs.filter(id=>baseRegions.has(id));
+      const args=["Self",...regions].join(", ");
+      const params=["Self extends Types",...regions.map(id=>id+" = unknown")].join(", ");
       lines.length=0;
-      lines.push(...rest,"} & Base<Self>","","export abstract class Base<Self extends Types> {",
-        ...abstract,...[...parentMethods.values()].map(s=>"    abstract "+s),...defaults);
+      lines.push(...rest,"} & Base<"+args+">","","export abstract class Base<"+params+"> {",...body);
     }
     if (hasDefault) {
       for (const {callee,args,projection} of delegates) {

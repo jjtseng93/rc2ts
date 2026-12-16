@@ -1614,3 +1614,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 用同一個類別儲存不同的讀取及計數閉包時，獨立 AOT 測試出現 unknown-callee。改由 ArrayIter 讀取陣列、Mapped 延遲套用轉換並查詢來源剩餘長度，兩組整合測試均為 ARM64 Native AOT proven 35、guarded 0、unknown 0、causes 0。生成的預設方法直接呼叫 cases.map，交給測試後端時仍有兩筆資料，消費後剩餘長度依序為 1、0。u128 以 bigint 保留 2 的 120 次方加 2。Bun、原生執行檔與 QEMU x64 輸出相同。
 
 片段延伸到 switch_with_weights，缺少父模組時相似度 60.32%，提供父模組片段時 60.33%。暫存 compiler 副本換入片段後，ARM64 全樹流程和增量生成的 builder.ts、@builder.d.ts 除標頭外相同，423 個檔案通過嚴格檢查。雙架構原始全樹仍為 25 / 2277 個完整檔案，解析停在 unreachable_nonterminator。此前的 invoke 雖可解析，產生的 TS 仍需處理方法順序與保留字參數。
+
+### invoke 的跨 crate 型別與方法順序
+
+BuilderMethods 片段延伸到 invoke 和 unreachable，保留 CodegenFnAttrs 及與 Ty 同組匯入的 Instance。原本只有 Self 的基底無法使用外層生命週期，所以 invoke 被移到前面的交集型別，初版相似度為 44.17%。現在由方法解析階段記錄型別參數實際引用的生命週期，只把需要的參數傳給 Base。此例生成 Base<Self, $tcx>，同時引用兩個生命週期的測試則為 Base<Self, $a, $tcx>。保留字參數與轉送引數共用名稱轉義規則，catch 會寫成 $catch。
+
+先前由父 trait 約束引入的型別，在方法簽名再次出現時可能略過參數檢查。現在會共用已解析的宣告，逐項比對其生命週期數與允許的型別參數數量。兩架構嚴格檢查確認 invoke 的十個參數，將 Instance、FnAbi 和 Ty 的生命週期分別改錯、把 Instance 傳給 CodegenFnAttrs 或把唯讀切片當成可變陣列，均收到預期的型別錯誤。仍使用 TS 型別參數表示生命週期，尚未實作 Rust 借用檢查。
+
+保留顯式型別匯入後，缺少父模組時相似度 60.08%，提供父模組片段時 60.09%。兩組 ARM64 Native AOT 皆為 proven 35、guarded 0、unknown 0、causes 0，結果與 Bun、QEMU x64 一致。測試後端手寫 invoke 以驗證參數傳遞，並未執行 LLVM 呼叫。暫存 compiler 副本換入片段後通過 424 個檔案的嚴格檢查，生成的 builder.ts 與 @builder.d.ts 除標頭外與增量版本相同。原始完整 builder.rs 仍停在 unreachable_nonterminator。

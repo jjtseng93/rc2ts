@@ -53,6 +53,7 @@ export type ResolveUse = {
   contextTrait?:(body:string[],regions:string[],uses:Use[])=>{
     imports:string[];project:(helpers:string[])=>string[];
     parentTransform:(name:string,field:string,mutable:boolean)=>string;
+    boundTypes:Map<string,{arity:number;minimum:number;lifetimes:number}>;
     consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[];
   };
   standardBound?:(path:string[],binding?:Use,kind?:"iterator")=>{spec:string;name:string;empty:boolean}|undefined;

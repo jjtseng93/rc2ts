@@ -3712,11 +3712,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (fields.size!==view.fields.size || [...fields].some(id=>!view.fields.has(id)))
         throw new SyntaxError("關聯型別清單與 "+view.basis+" 不符");
       const paths=new Map<string,string>(),queryNames=new Map<string,string>(),parts:string[]=[],seen=new Set<string>();
+      const boundTypes=new Map<string,{arity:number;minimum:number;lifetimes:number}>();
       const reader=new BoundReader(parents,region,path=>{
         const id=path[0],{item}=binding(id);
         const ref=compilerType(item,true,"public");
         if (path.length!==1 || !ref) throw new SyntaxError("無法確認父 trait 參數 "+id);
         paths.set(id,ref.spec);
+        boundTypes.set(id,ref);
         return {...ref,name:id,identity:rustPath(item.def.owner,item.def.name)};
       });
       const sources:{name:string;body:string[];ts:string;region?:string;parent?:string}[]=[];
@@ -3853,7 +3855,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (matches.length!==1) throw new SyntaxError("無法確認唯一父方法 "+name);
         return matches[0];
       };
-      return {imports,project:projectContext,parentTransform,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
+      return {imports,project:projectContext,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind)=>{
       const scope=scopeAt([]);

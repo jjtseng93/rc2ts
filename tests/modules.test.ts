@@ -5781,9 +5781,9 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
   const file=join(dir,"builder.rs"),parent=join(dir,"mod.rs"),upstream=readFileSync(file,"utf8");
   const imports=upstream.split("\n").filter(line=>
-    /^use (std::ops::Deref|rustc_attr_ir|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
-  const rs=imports.join("\n").replace("{AtomicOrdering, Instance, Ty}","Ty")+"\n"+
-    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    fn invoke("))+"}";
+    /^use (std::ops::Deref|rustc_attr_ir|rustc_middle::middle::codegen_fn_attrs|rustc_middle::ty::layout|rustc_middle::ty::\{|rustc_target::callconv|super::|rustc_span::Span)/.test(line));
+  const rs=imports.join("\n").replace("{AtomicOrdering, Instance, Ty}","{Instance, Ty}")+"\n"+
+    upstream.slice(upstream.indexOf("#[derive(Copy, Clone, Debug, PartialEq"),upstream.indexOf("    /// Like [`Self::unreachable`]"))+"}";
   const client=join(root,"rustc_codegen_llvm/src/builder.rs");
   const useSlot=`use rustc_codegen_ssa::traits::ReturnSlot;
 pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
@@ -5886,6 +5886,18 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect([x.value,y.value]).toEqual([7,9]);
       expect(ts).toContain('abstract br_with_phi<const N extends usize>(this: Self, dest: Self["BasicBlock"], phi_builders: Fixed<Pair<mut<Self["PhiBuilder"]>, Self["Value"]>, N>): void;');
       expect(ts).toContain('abstract cond_br(this: Self, cond: Self["Value"]');
+      expect(ts).toContain('} & Base<Self, $tcx>');
+      expect(ts).toContain('class Base<Self extends Types, $tcx = unknown>');
+      expect(ts).toContain('fn_attrs: Option<CodegenFnAttrs>, fn_abi: Option<FnAbi<$tcx, Ty<$tcx>>>');
+      expect(ts).toContain('then: Self["BasicBlock"], $catch: Self["BasicBlock"]');
+      expect(ts).toContain('instance: Option<Instance<$tcx>>): Self["Value"];');
+      expect(ts.indexOf("abstract invoke(")).toBeGreaterThan(ts.indexOf("switch_with_weights("));
+      expect(ts.indexOf("abstract invoke(")).toBeLessThan(ts.indexOf("abstract unreachable("));
+      expect(render(file,rs.replace("instance: Option<Instance<'tcx>>","instance: Option<Instance<'a>>"))).toContain("Base<Self, $a, $tcx>");
+      expect(render(file,rs.replace("br_with_attrs(&mut self, dest:", "br_with_attrs(&mut self, catch:").replace("self.br(dest)","self.br(catch)"))).toContain("this.br($catch)");
+      expect(()=>render(file,rs.replace("fn_abi: Option<&FnAbi<'tcx, Ty<'tcx>>>","fn_abi: Option<&FnAbi<'tcx>>"))).toThrow("父 trait 匯入型別參數");
+      expect(()=>render(file,rs.replace("fn_abi: Option<&FnAbi<'tcx, Ty<'tcx>>>","fn_abi: Option<&FnAbi<'tcx, Ty>>"))).toThrow("父 trait 匯入型別參數");
+      expect(()=>render(file,rs.replace("instance: Option<Instance<'tcx>>","instance: Option<Instance<'other>>"))).toThrow("未宣告的生命週期");
       expect(ts.indexOf("br_with_attrs(")).toBeLessThan(ts.indexOf("br_with_phi<"));
       const extra=rs.slice(0,-1)+"fn fallback(&mut self, cond: Self::Value, a: Self::BasicBlock, b: Self::BasicBlock) { self.cond_br(cond, a, b) }}";
       expect(render(file,extra)).toContain("this.cond_br(cond, a, b);");
@@ -5898,7 +5910,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(()=>render(file,rs.replace("&mut Self::PhiBuilder","&mut Self::Missing"))).toThrow("未知的關聯型別");
       expect(()=>render(file,rs.replace("[(&mut Self::PhiBuilder, Self::Value); N]","Self::Value"))).toThrow("未使用的陣列長度");
       expect(readFileSync(join(dest,"rustc_codegen_ssa/src/traits/@builder.d.ts"),"utf8")).toContain('export type { Sized } from "traits/std/prelude/rust_2024"');
-      expect(ts).toContain('import { UnrollAttr } from "rustc_attr_ir::UnrollAttr"');
+      expect(ts).toContain('import type { UnrollAttr } from "rustc_attr_ir::UnrollAttr"');
       expect(ts).toContain('_loop_hint_attrs: readonly UnrollAttr[]');
       expect(()=>render(file,rs.replace("self.br(dest)","self.br(_loop_hint_attrs)"))).toThrow("無法確認轉送方法");
       expect(()=>render(file,rs.replace("self.br(dest)","self.unknown(dest)"))).toThrow("無法確認轉送方法");
@@ -5920,6 +5932,8 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(api.OverflowOp.Mul).toBe(2);
       const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
       expect(paths["@rc2ts/compat"][0]).toEndWith("/src/compat.ts");
+      expect(paths["rustc_middle::ty::Instance"]).toEqual(["./rustc_middle/src/ty/instance.types.d.ts"]);
+      expect(paths["rustc_middle::middle::codegen_fn_attrs::CodegenFnAttrs"]).toEqual(["./rustc_middle/src/middle/codegen_fn_attrs.types.d.ts"]);
       expect(paths["rustc_attr_ir::UnrollAttr"]).toEqual(["./rustc_attr_ir/src/data_structures.types.d.ts"]);
       expect(paths["rustc_codegen_ssa::traits::ReturnSlot"]).toEqual(["./rustc_codegen_ssa/src/traits/builder.ts"]);
       const read=(key:string)=>readFileSync(join(dest,paths[key][0]),"utf8");
