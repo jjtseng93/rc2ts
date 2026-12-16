@@ -1831,11 +1831,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Keep the public binding separate from its definition. A single
       // enum can be reexported under two names in the same use group.
       const groupedEnums=new Map<Resolved,{spec:string;name:string}>();
-      function requestNamespace(spec:string,view?:{via:Scope;local:string;types?:string;indexName?:string}) {
+      function namespaceFile(via:Scope) {
+        return target(via.file).replace(/\.ts$/,via.inline.map(id=>"."+id).join("")+".enums.ts");
+      }
+      function requestNamespace(spec:string,view?:{via:Scope;local:string;types?:string;indexName?:string;extra?:ForwardMember[]}) {
         const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
         if (view) {
-          const path=target(view.via.file).replace(/\.ts$/,view.via.inline.map(id=>"."+id).join("")+".enums.ts");
-          requests.add({spec,key:rustPath(view.via).replaceAll("::","/"),local:view.local,types:view.types,indexName:view.indexName,
+          const path=namespaceFile(view.via);
+          requests.add({spec,key:rustPath(view.via).replaceAll("::","/"),local:view.local,types:view.types,indexName:view.indexName,extra:view.extra,
             target:"./"+relative(out,path).split(sep).join("/")});
         } else requests.add(spec);
         namespaceRequests.set(resolve(file),requests);
@@ -2236,17 +2239,44 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const allowIndexes=aliases && managed && !block && !nested.length;
       if (allowIndexes) for (const {item:{def},original,u} of resolved)
         if (!u.glob && !u.extern) bindIndex(def,original,u);
-      function emitIndex(def:SymbolDef,local:string,key:string,vis:Visibility,via?:Scope) {
+      // A private grouped self can be erased only after resolving the
+      // module and verifying the sibling index through that same module.
+      const projectedSelf=new Set<Use>();
+      const indexGroups=new Map<Use,Resolved>();
+      if (allowIndexes && !modules.length) for (const {u,item} of resolved) {
+        const via=item.def.module;
+        if (!via || !directives.unusedSelf?.has(u) || u.group===undefined || via===scope ||
+            via.crate!==scope.crate || via.file===scope.file || load(via.file)!==undefined) continue;
+        for (const sibling of resolved) {
+          const member=sibling.u;
+          if (member.group!==u.group || member.vis || member.glob || member.local==="_" ||
+              sibling.original.via!==via || !indexBindings.has(sibling.item.def)) continue;
+          projectedSelf.add(u);
+          indexGroups.set(member,sibling.original);
+        }
+      }
+      function emitIndex(def:SymbolDef,local:string,key:string,vis:Visibility,via?:Scope,member?:string) {
         const index=indexBindings.get(def);
         if (!index || local==="_") return false;
         const arities=directives.typeUses?.get(local);
         if (arities) validateDeclaration(def,local,arities);
         const table=vis ? forwarded : groups;
-        // Share the Rust module namespace with other wildcard imports.
-        if (via) requestNamespace(index.spec,{via,local,indexName:def.name});
-        const spec=JSON.stringify(via ? rustPath(via).replaceAll("::","/") : index.spec);
+        const spec=JSON.stringify(!via ? index.spec : member ? modulePath(dest,namespaceFile(via)) :
+          rustPath(via).replaceAll("::","/"));
         const group=table.get(spec) ?? [];
-        const name=via ? local : def.name;
+        const extra:ForwardMember[]=[];
+        if (via && member && directives.compat?.size===1) {
+          // Keep the primitive spelling in the same import as the index.
+          const scalar=[...directives.compat][0].match(/^type (u8|u16|u32|usize)$/)?.[1];
+          if (scalar && !explicit.has(scalar) && !names.has(scalar) && !lookup(via,scalar,new Set())) {
+            directives.compat.delete("type "+scalar);
+            extra.push({name:scalar,from:compatSpecifier,typeOnly:true});
+            group.push("type "+scalar);
+          }
+        }
+        const name=via ? member ?? local : def.name;
+        if (via) requestNamespace(index.spec,{via,local:name,indexName:def.name,
+          extra:extra.length ? extra : undefined});
         group.push(name+(name===key ? "" : " as "+tsName(key)));
         table.set(spec,group);
         return true;
@@ -2574,7 +2604,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
-          if (emitIndex(item.def,u.local,key,u.vis)) continue;
+          if (projectedSelf.has(u)) continue;
+          const grouped=indexGroups.get(u);
+          if (emitIndex(item.def,u.local,key,u.vis,grouped?.via,grouped?.name)) continue;
           if (directives.bugCalls?.has(u.local)) {
             const def=item.def;
             if (u.vis || block || nested.length || def.kind!=="macro" || def.owner.crate.sourceRoot!==root ||
@@ -2727,7 +2759,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             if (request.slice(5,split).replaceAll("::","/")!==key) continue;
             requests.delete(request);
             const local=request.slice(split+2);
-            const path=target(via.file).replace(/\.ts$/,via.inline.map(id=>"."+id).join("")+".enums.ts");
+            const path=namespaceFile(via);
             requests.add({spec:request,key,local,target:"./"+relative(out,path).split(sep).join("/"),extra});
           } else if (request.key===key) (request.extra ??= []).push(...extra);
           else continue;
@@ -2771,12 +2803,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const bindings=[...groups];
       // Bun removes imports referenced only in the impl signature.
       const erased=[...erasedGroups].map(([spec,names]):[string,string[]]=>[JSON.stringify(spec),names]);
-      if (directives.methodImpl) {
-        bindings.push(...erased);
-        // Keep the original use order for the erased impl signature, even
-        // though a glob is resolved after the explicit imports.
+      if (directives.methodImpl) bindings.push(...erased);
+      if (directives.methodImpl || projectedSelf.size) {
+        // Restore Rust use order after resolving explicit imports before globs.
         const rank=([,names]:[string,string[]])=>{
-          const local=names[0].split(" ").at(-1)!;
+          const local=(names.find(n=>!n.startsWith("type ")) ?? names[0]).split(" ").at(-1)!;
           const source=globs.get(local);
           return resolved.findIndex(({u,item})=>u.glob
             ? source && item.def.module===globSources.get(source.item) : u.local===local);

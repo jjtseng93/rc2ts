@@ -1450,3 +1450,11 @@ rustc_mir_build/src/builder/custom/parse.rs 同時使用 mir::*、thir::*，透�
 從 rustc_mir_transform/src/coverage/tests.rs 擷取原本的 mir::* 及 TEMP_BLOCK 兩行，在測試組態下相似度 65.06%。加入讀取該常數的測試函式後為 65.97%。ARM64 和 QEMU x64 都讀到 4294967040，Bun 的模組匯出沒有 TEMP_BLOCK。ARM64 Native AOT 的初次測試因測試程式使用 in 檢查模組物件，回報一次 unknown-object。保留執行期可見性測試，另以 keyof 在編譯期檢查相同條件，翻譯結果不變，AOT proven 1、unknown 0、guarded 0、causes 0。
 
 完整雙架構建置仍各 24 / 2,277 份。該測試檔後續還有私有 MockBlocks 結構，另抽取 bcb 函式和 super::graph::{self, BasicCoverageBlock} 時，self 仍要求載入尚未翻譯的 graph.rs。
+
+### 群組匯入的 self 與同模組轉送的索引型別
+
+在 rustc_mir_transform/src/coverage/tests.rs 的片段中，`use super::graph::{self, BasicCoverageBlock}` 透過 graph.rs 的 pub(crate) use 取得 rustc_middle 定義的索引。現在會先解析整組路徑並檢查可見性、名稱衝突。若同 crate 內的模組未完成翻譯，且私有 self 名稱未在該宣告外出現，就能只轉送已驗證的索引成員。已翻譯模組、公開 self 和其他地方仍使用模組名稱的情況會保留正常的模組檢查。
+
+擷取上游的 mir::*、graph 群組匯入、bcb 和 TEMP_BLOCK，透過 ./graph.enums 轉送 BasicCoverageBlock 及相容層的 type u32，保留 Rust 的匯入順序與型別拼法。片段相似度 61.99%。加入兩個測試函式後為 64.57%，ARM64、QEMU x64 及 ARM64 Native AOT 都得到 37 和 4294967040，TEMP_BLOCK 仍為私有。Native AOT 的 proven 為 3、unknown 為 1、guarded 與 causes 皆為 0。
+
+完整檔案後段仍使用 graph::CoverageGraph 和 from_mir，目前不能只靠索引成員處理這些引用。雙架構整樹翻譯各 24 / 2,277 份。

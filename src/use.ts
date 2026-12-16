@@ -21,6 +21,7 @@ export type Directives = {
   derives?:Set<string>;
   fieldReads?:Map<string,Set<string>>;
   onlyUses?:boolean;
+  unusedSelf?:Set<Use>;
   valueUses?:Set<string>;
   indexMethods?:Set<string>;
   globReferences?:Set<string>;

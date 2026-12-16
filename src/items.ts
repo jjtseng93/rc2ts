@@ -2219,8 +2219,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       continue;
     }
     const moduleCount = directives.modules.length;
+    const firstUse=directives.uses.length;
     const next = readDirective(tokens, pos, directives);
     if (next !== pos) {
+      // A module alias may also occur in a type or a later use. Count
+      // every occurrence outside this directive, even erased positions.
+      for (const u of directives.uses.slice(firstUse)) if (u.selfImport && !u.vis && u.local!=="_" &&
+          !tokens.some((t,i)=>(i<pos || i>=next) && (t===u.local || t==="r#"+u.local)))
+        (directives.unusedSelf ??= new Set()).add(u);
       for (let j=pos;j<next;j++) erasedPositions.add(j);
       pos = next;
       const mod = directives.modules[moduleCount];

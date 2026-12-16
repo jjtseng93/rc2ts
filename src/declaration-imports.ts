@@ -153,7 +153,7 @@ export async function enumNamespaces(out:string,paths:Map<string,string>,users:R
     if (group.target!==target) throw new SyntaxError("列舉模組路徑衝突 "+key);
     if (typeof request!=="string") for (const {name,from,typeOnly} of request.extra ?? []) {
       if (!/^[A-Za-z_]\w*$/.test(name) || from===key ||
-          (from==="@rc2ts/compat" ? name!=="unreachable" || typeOnly : !paths.has(from)))
+          (from==="@rc2ts/compat" ? (typeOnly ? !["u8","u16","u32","usize"].includes(name) : name!=="unreachable") : !paths.has(from)))
         throw new SyntaxError("無效的轉送來源 "+from);
       const line="export "+(typeOnly ? "type " : "")+"{ "+name+" } from "+JSON.stringify(from)+";";
       if (group.exports.has(name) && group.exports.get(name)!==line)

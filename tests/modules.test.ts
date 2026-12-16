@@ -5104,3 +5104,40 @@ test("coverage test constants use MIR glob values without becoming public",async
   expect(translate("const PRIVATE: u32 = 1;")).toContain("const PRIVATE: u32 = 1;\n\nexport {};");
   expect(()=>translate("const BAD: u8 = 256;")).toThrow("超出型別範圍");
 });
+
+test("grouped self keeps the sibling index reexport without requiring an unused module",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_mir_transform/src/coverage/tests.rs");
+  const original=readFileSync(file,"utf8");
+  const source=original.match(/^use rustc_middle::mir::\*;/m)![0]+"\n"+
+    original.slice(original.indexOf("use super::graph"),original.indexOf("struct MockBlocks"));
+  const probe=source+"\npub fn probe(index: u32) -> BasicCoverageBlock { bcb(index) }"+
+    "\npub fn temporary_block() -> BasicBlock { TEMP_BLOCK }";
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const index=moduleIndex("compiler",dest,hostCfg(arch),undefined,undefined,undefined,undefined,
+        undefined,undefined,sourceOptions(["--compiler-targets"]).targets);
+      const target=index.target(file);
+      const render=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+      const excerpt=render(source);
+      expect(similarity(source,excerpt)).toBeGreaterThanOrEqual(0.6);
+      expect(excerpt).toContain('import { type u32, BasicCoverageBlock } from "./graph.enums";');
+      const ts=render(probe);
+      expect(similarity(probe,ts)).toBeGreaterThanOrEqual(0.6);
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      expect(api.probe(37)).toBe(37);
+      expect(api.temporary_block()).toBe(0xFFFF_FF00);
+      expect(()=>api.probe(0xFFFF_FF01)).toThrow();
+      const renamed=source.replaceAll("BasicCoverageBlock","BlockId")
+        .replace("{self, BlockId}","{self as cfg_graph, BasicCoverageBlock as BlockId}");
+      expect(render(renamed)).toContain('BasicCoverageBlock as BlockId } from "./graph.enums"');
+      expect(()=>render(source+"\nuse super::graph as graph;")).toThrow();
+      expect(()=>render(source.replace("self,","self, Missing,"))).toThrow("尚未解析匯入");
+      expect(()=>render(source.replace("use super::graph","pub use super::graph"))).toThrow();
+      expect(()=>render(source+"\nfn read(v: graph::BasicCoverageBlock) -> BasicCoverageBlock { v }")).toThrow();
+      expect(()=>render(renamed+"\nfn read(v: cfg_graph::BasicCoverageBlock) -> BlockId { v }")).toThrow();
+    }
+  });
+});
