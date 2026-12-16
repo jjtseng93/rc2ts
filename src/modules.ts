@@ -1617,6 +1617,25 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       externalTypes.request(resolve(file),{module:spec,pkg:surface,source,name:def.name,local:item.name});
       return {spec,arity:parameters.length,minimum,lifetimes:def.lifetimes ?? 0};
     }
+    // A compiler crate may expose types from several private modules or
+    // other crates. Preserve definition identity across all public routes.
+    function compilerType(item:Resolved) {
+      const {def,via}=item;
+      const provider=def.owner;
+      if (item.variant || item.route || item.vis!=="pub" || via.crate.sourceRoot!==root ||
+          provider.crate.sourceRoot!==root || provider.inline.length || def.vis!=="pub" ||
+          !["struct","type"].includes(def.kind) || load(via.file)!==undefined ||
+          load(provider.file)!==undefined || tsName(item.name)!==item.name) return;
+      const types=declaredTypes(provider);
+      const params=types.get(def.name);
+      if (!params) return;
+      const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
+      const source=typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
+        opaqueDeclarations(rustPath(provider),types,id=>publicFields(provider.names.get(id)!)));
+      const spec="types/"+rustPath(via).replaceAll("::","/");
+      externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
+      return {spec,arity:params.length,minimum:params.length,lifetimes:def.lifetimes ?? 0};
+    }
     // A type path can start with a module imported explicitly or through
     // a private glob. Check the resolved module again before erasing it.
     const packageModules=new Map<string,{source:Scope;spec:string}>();
@@ -1697,17 +1716,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Keep the public binding separate from its definition. A single
       // enum can be reexported under two names in the same use group.
       const groupedEnums=new Map<Resolved,{spec:string;name:string}>();
-      function requestNamespace(spec:string,view?:{via:Scope;local:string}) {
+      function requestNamespace(spec:string,view?:{via:Scope;local:string;types?:string}) {
         const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
         if (view) {
           const path=target(view.via.file).replace(/\.ts$/,view.via.inline.map(id=>"."+id).join("")+".enums.ts");
-          requests.add({spec,key:rustPath(view.via).replaceAll("::","/"),local:view.local,
+          requests.add({spec,key:rustPath(view.via).replaceAll("::","/"),local:view.local,types:view.types,
             target:"./"+relative(out,path).split(sep).join("/")});
         } else requests.add(spec);
         namespaceRequests.set(resolve(file),requests);
       }
       function enumProvider(item:Resolved,options:{
-        qualified?:boolean; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string}
+        qualified?:boolean; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string;types?:string}
       }) {
         const {qualified,runtime,publicPath,view}=options;
         const {def,via}=item;
@@ -1994,8 +2013,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             dependencyNamespaces.set(u,key);
             return {u,item,original};
           }
-          if (types) throw new SyntaxError("套件型別命名空間衝突 "+u.local);
-          const view=via===def.owner && item.name===def.name ? undefined : {via,local:item.name};
+          if (types && types!=="types/"+rustPath(via).replaceAll("::","/"))
+            throw new SyntaxError("套件型別命名空間衝突 "+u.local);
+          const view=!types && via===def.owner && item.name===def.name ? undefined : {via,local:item.name,types};
           if (item.variant || def.kind!=="enum" || item.name!==u.path.at(-1) ||
               !enumProvider(reference(def),{qualified:true,view}))
             throw new SyntaxError("無法載入列舉命名空間 "+u.path.join("::"));
@@ -2220,15 +2240,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (projected && item.def.module && !u.vis && !u.glob && !block && !nested.length &&
             !wholeModules.has(u.local)) {
           rebind(scope,u.local,u.vis,item);
+          const typeModule=packageModules.get(u.local);
+          const rootAlias=moduleName(scope,u.local);
+          if (typeModule && !projected.has(rootAlias)) {
+            if (typeModule.source!==item.def.module || names.has(rootAlias))
+              throw new SyntaxError("型別命名空間衝突 "+rootAlias);
+            names.add(rootAlias);
+            declarations.push("import type * as "+rootAlias+" from "+JSON.stringify(typeModule.spec)+";");
+          }
           for (const [alias,{via,members}] of projected) {
             if (names.has(alias) || (alias!==u.local && explicit.has(alias)))
               throw new SyntaxError("列舉命名空間名稱衝突 "+alias);
             names.add(alias);
             const owner=members.values().next().value!.owner;
-            const direct=[...members].every(([name,def])=>name===def.name && def.owner===owner);
+            const types=alias===rootAlias ? typeModule?.spec : undefined;
+            if (types && types!=="types/"+rustPath(via).replaceAll("::","/"))
+              throw new SyntaxError("型別命名空間衝突 "+alias);
+            const direct=!types && [...members].every(([name,def])=>name===def.name && def.owner===owner);
             const spec=rustPath(direct ? owner : via).replaceAll("::","/");
             for (const [local,def] of members) {
-              const view=direct ? undefined : {via,local};
+              const view=direct ? undefined : {via,local,types};
               if (!enumProvider(reference(def),{qualified:true,view}))
                 throw new SyntaxError("無法載入列舉 "+def.name);
             }
@@ -2530,6 +2561,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (type && (item.variant || !["struct","enum","type"].includes(item.def.kind))) {
         throw new SyntaxError("路徑不是型別 "+path.join("::"));
+      }
+      if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
+          item.via!==scope && item.name===path.at(-1) && (!local || (path.length===2 &&
+          scope.uses.some(u=>!u.vis && !u.glob && u.local===first)))) {
+        const ref=compilerType(item);
+        if (ref) {
+          if (local) {
+            if (item.via!==origin.def.module) throw new SyntaxError("型別命名空間衝突 "+first);
+            packageModules.set(first,{source:item.via,spec:ref.spec});
+            return {name:moduleName(scope,first)+"."+item.name,packageType:ref};
+          }
+          const namespace=path.slice(0,-1).map(tsName).join("__");
+          return {name:namespace+"."+item.name,packageType:{...ref,namespace}};
+        }
       }
       // Only bind the verified enum subset when the enclosing module is
       // unavailable. Keep the full Rust path for visibility and identity.

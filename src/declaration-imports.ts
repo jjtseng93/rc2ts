@@ -150,7 +150,7 @@ export async function enumNamespaces(out:string,paths:Map<string,string>,users:R
       group.exports.set(name,line);
     }
     if (typeof request!=="string" && request.types) {
-      if (!external || !paths.get(request.types)?.endsWith(".exports.d.ts"))
+      if ((!external && request.types!=="types/"+key) || !paths.get(request.types)?.endsWith(".exports.d.ts"))
         throw new SyntaxError("缺少套件型別宣告 "+request.types);
       const types="export type * from "+JSON.stringify(request.types)+";";
       if (group.exports.has("*") && group.exports.get("*")!==types)

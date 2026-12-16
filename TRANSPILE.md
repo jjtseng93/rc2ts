@@ -1202,3 +1202,9 @@ metadata 的測資為 arm64e-apple、x86_64、外部🧑‍💻，結果為 true
 以 rustc_attr_parsing/src/template.rs 的 Symbol 匯入和完整 AttributeTemplate 宣告測試。初版 interface 相似度 35.53%。純型別結構可改用 declare class 和合併的 import type，保留 public 欄位，透過 `$static<[T]>` 表達靜態唯讀切片，實測 61.71%。這個型別不檢查 Rust 生命週期。Symbol 仍使用現有的字串相容定義。未達門檻的候選不採用。
 
 自動產生的 rustc_attr_parsing::AttributeTemplate 路徑通過 Bun 嚴格檢查。改寫 one_of 元素和 list.push 都被拒絕。測試端以物件常值建立資料，ARM64、QEMU x64 和 ARM64 Native AOT 輸出相同的中文與 emoji，causes 0、unknown 0。此處型別在執行前已擦除。完整 template.rs 下一個障礙為 impl 中的 suggestions 方法。
+
+### 同一個 compiler 模組的型別和執行期列舉
+
+已解決 rustc_builtin_macros/src/autodiff.rs 的 rustc_ast 隱含匯入衝突。公開路徑可以同時轉送 AttrStyle 的數值列舉和已確認的型別。NormalAttr 和 Attribute 來自 rustc_ast::ast，AttrId 由 rustc_span 重匯出。型別宣告共用定義端的唯一識別，仍屬不透明型別，未提供建構或 clone。明確別名、跨 crate 重匯出、父層型別與子模組列舉、可見性、泛型與生命週期參數都有測試。增量更新只移除沒有其他使用者的路徑。
+
+用上述三個型別作為測試函式參數，執行上游的 AttrStyle::Outer 指派，測得相似度 67.76%。測試端傳入未讀取的佔位物件。ARM64、QEMU x64 與 ARM64 Native AOT 都得到 0，causes 0、unknown 0。兩架構各 11 / 2,277 份完整翻譯與前版一致。整份 autodiff.rs 已進到結構初始化，尚未實作 AttrKind::Normal 的資料建構和 Attribute 的結構常值。

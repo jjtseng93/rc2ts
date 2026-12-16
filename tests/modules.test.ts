@@ -3857,3 +3857,127 @@ pub struct Features {
   expect(ts).toContain("feature_bytes: readonly u8[]");
   expect(()=>translateItems(source.replace(", Symbol)",", Missing)"),"./compat")).toThrow("無法解析型別 Missing");
 });
+
+test("rustc_ast namespace forwards cross-crate AttrId alongside AttrStyle values",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_builtin_macros/src/autodiff.rs");
+  const rs=`pub fn outer_normal_attr(
+    kind: rustc_ast::NormalAttr,
+    id: rustc_ast::AttrId,
+    attribute: rustc_ast::Attribute,
+) -> rustc_ast::AttrStyle {
+    let style = rustc_ast::AttrStyle::Outer;
+    style
+}`;
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex("compiler",dest,hostCfg(arch)),target=m.target(file);
+      const ts=translate(rs,target,m.resolver(file,target,()=>undefined,true));
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts.match(/^import .*$/gm)).toEqual(['import * as rustc_ast from "rustc_ast";']);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const body=(key:string)=>readFileSync(join(dest,paths[key][0]),"utf8");
+      expect(body("rustc_ast")).toContain('export type * from "types/rustc_ast";');
+      expect(body("types/rustc_ast")).toContain('export type { AttrId } from "type:rustc_span::AttrId";');
+      expect(body("types/rustc_ast")).toContain('export type { Attribute } from "type:rustc_ast::ast::Attribute";');
+      expect((await import(target)).outer_normal_attr({},{},{})).toBe(0);
+    }
+  });
+});
+
+test("mixed type and enum module aliases respect visibility, arity and incremental erasure",async()=>{
+  const source=`use renamed as geometry;
+pub fn select_direction(value: geometry::Coordinate<'_, bool>) -> geometry::Direction {
+    geometry::Direction::North
+}`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod hidden; pub use hidden::{Point as Coordinate, Direction}; pub(crate) use hidden::Secret;",
+    "library/src/hidden.rs":"pub struct Point<'a, T> { pub x: &'a T } pub enum Direction { North, South } pub struct Secret {}",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":source,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    const config=()=>Bun.file(join(out,"tsconfig.json")).json();
+    async function emit(code:string) {
+      await Bun.write(file,code);
+      const m=moduleIndex(src,out),target=m.target(file);
+      const ts=translate(code,target,m.resolver(file,target,()=>undefined,true));
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]),true);
+      return ts;
+    }
+    expect(await emit(source)).toContain('import * as geometry from "library";');
+    const paths=(await config()).compilerOptions.paths;
+    expect(readFileSync(join(out,paths["types/library"][0]),"utf8")).toContain("Point as Coordinate");
+    expect((await import(join(out,"app/src/lib.ts"))).select_direction({})).toBe(0);
+    await expect(emit(source.replace("Coordinate<'_, bool>","Secret"))).rejects.toThrow("項目不可見");
+    await expect(emit(source.replace("<'_, bool>","<'_>"))).rejects.toThrow("型別參數");
+    await expect(emit(source.replace("<'_, bool>","<bool>"))).rejects.toThrow("生命週期");
+    await emit(source.replace("value: geometry::Coordinate<'_, bool>",""));
+    const next=(await config()).compilerOptions.paths;
+    expect(next["types/library"]).toBeUndefined();
+    expect(next["type:library::hidden::Point"]).toBeUndefined();
+  });
+});
+
+test("incremental compiler type namespaces retain only live consumers",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub struct Left {} pub struct Right {} pub enum Choice { First, Second }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":"pub mod left; pub mod right;",
+    "app/src/left.rs":"",
+    "app/src/right.rs":"",
+  },async(src,out)=>{
+    const update=async(side:string,type?:string)=>{
+      const file=join(src,"app/src/"+side+".rs");
+      const rs=type ? `pub fn choose_${side}(value: renamed::${type}) -> renamed::Choice { renamed::Choice::First }`
+        : "pub fn done(value: bool) -> bool { value }";
+      await Bun.write(file,rs);
+      const m=moduleIndex(src,out),target=m.target(file);
+      const ts=translate(rs,target,m.resolver(file,target,()=>undefined,true));
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]),true);
+      return (await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    };
+    await update("left","Left");
+    const both=await update("right","Right");
+    const body=()=>readFileSync(join(out,both["types/library"][0]),"utf8");
+    expect(body()).toContain("Left");
+    expect(body()).toContain("Right");
+    const one=await update("left");
+    expect(one["type:library::Left"]).toBeUndefined();
+    expect(body()).not.toContain("Left");
+    expect(body()).toContain("Right");
+    expect(readFileSync(join(out,one.library[0]),"utf8")).toContain('export type * from "types/library";');
+    const empty=await update("right");
+    expect(empty["types/library"]).toBeUndefined();
+    expect(empty.library).toBeUndefined();
+  });
+});
+
+test("an imported parent type remains bound when only a child needs an enum value",async()=>{
+  const rs=`use renamed as geometry;
+pub fn orientation(origin: geometry::Point) -> geometry::axis::Direction {
+    geometry::axis::Direction::South
+}`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub struct Point {} pub mod axis;",
+    "library/src/axis.rs":"pub enum Direction { North, South }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":rs,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs");
+    const m=moduleIndex(src,out),target=m.target(file);
+    const ts=translate(rs,target,m.resolver(file,target,()=>undefined,true));
+    expect(ts).toContain('import type * as geometry from "types/library";');
+    expect(ts).toContain('import * as geometry__axis from "library/axis";');
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    expect((await import(target)).orientation({})).toBe(1);
+  });
+});
