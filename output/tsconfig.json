@@ -125,11 +125,23 @@
       "rustc_middle::mir::coverage::CoverageKind": [
         "./rustc_middle/src/mir/coverage.types.d.ts"
       ],
+      "rustc_middle::mir::interpret::AllocRange": [
+        "./rustc_middle/src/mir/interpret/allocation.types.d.ts"
+      ],
       "rustc_middle::mono::Visibility": [
         "./rustc_middle/src/mono.types.d.ts"
       ],
       "rustc_middle::ty::Instance": [
         "./rustc_middle/src/ty/instance.types.d.ts"
+      ],
+      "rustc_middle::ty::Ty": [
+        "./rustc_middle/src/ty/mod.types.d.ts"
+      ],
+      "rustc_public_bridge::context::AllocRangeHelpers": [
+        "./rustc_public_bridge/src/context/helpers.ts"
+      ],
+      "rustc_public_bridge::context::TyHelpers": [
+        "./rustc_public_bridge/src/context/helpers.ts"
       ],
       "rustc_session::config::sigpipe": [
         "./rustc_session/src/config/sigpipe.ts"
@@ -150,6 +162,9 @@
         "./rustc_span/src/symbol.types.d.ts"
       ],
       "rustc_span::def_id::{DefId, DefIdMap}": [
+        "./rustc_span/src/def_id.types.d.ts"
+      ],
+      "rustc_span::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
       ],
       "rustc_structures::CollapseMacroDebuginfo": [
@@ -185,6 +200,9 @@
       "rustc_type_ir::lang_items::SolverTraitLangItem": [
         "./rustc_type_ir/src/lang_items.ts"
       ],
+      "type:rustc_abi::Size": [
+        "./rustc_abi/src/lib.types.d.ts"
+      ],
       "type:rustc_data_structures::fx::FxIndexMap": [
         "./rustc_data_structures/src/fx.types.d.ts"
       ],
@@ -203,8 +221,35 @@
       "type:rustc_middle::traits::query::{CandidateStep,MethodAutoderefBadTy,MethodAutoderefStepsResult}": [
         "./rustc_middle/src/traits/query.15f36f3fbdc910b85ef4.types.d.ts"
       ],
+      "type:rustc_middle::ty::generic_args::GenericArgs": [
+        "./rustc_middle/src/ty/generic_args.types.d.ts"
+      ],
+      "type:rustc_middle::ty::predicate::ExistentialProjection": [
+        "./rustc_middle/src/ty/predicate.types.d.ts"
+      ],
+      "type:rustc_middle::ty::predicate::ExistentialTraitRef": [
+        "./rustc_middle/src/ty/predicate.types.d.ts"
+      ],
+      "type:rustc_middle::ty::predicate::TraitRef": [
+        "./rustc_middle/src/ty/predicate.types.d.ts"
+      ],
+      "type:rustc_middle::ty::Term": [
+        "./rustc_middle/src/ty/mod.types.d.ts"
+      ],
+      "type:rustc_span::def_id::DefId": [
+        "./rustc_span/src/def_id.types.d.ts"
+      ],
       "type:rustc_structures::CrateType": [
         "./rustc_structures/src/crate_type.types.d.ts"
+      ],
+      "types/rustc_abi": [
+        "./@deps/compiler/types/rustc_abi.exports.d.ts"
+      ],
+      "types/rustc_middle/ty": [
+        "./@deps/compiler/types/rustc_middle/ty.exports.d.ts"
+      ],
+      "types/rustc_span/def_id": [
+        "./@deps/compiler/types/rustc_span/def_id.exports.d.ts"
       ]
     }
   },
@@ -212,6 +257,8 @@
     "fallbackOwners": {
       "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
+      "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts"
     },
@@ -253,9 +300,78 @@
         "type:rustc_index::IndexVec",
         "type:rustc_structures::CrateType"
       ],
+      "./rustc_public_bridge/src/context/helpers.ts": [
+        "rustc_middle::mir::interpret::AllocRange",
+        "rustc_middle::ty::Ty",
+        "rustc_span::def_id::DefId",
+        "type:rustc_abi::Size"
+      ],
+      "./rustc_public/src/unstable/internal_cx/helpers.ts": [
+        "type:rustc_middle::ty::Term",
+        "type:rustc_middle::ty::generic_args::GenericArgs",
+        "type:rustc_middle::ty::predicate::ExistentialProjection",
+        "type:rustc_middle::ty::predicate::ExistentialTraitRef",
+        "type:rustc_middle::ty::predicate::TraitRef",
+        "type:rustc_span::def_id::DefId"
+      ],
       "./rustc_trait_selection/src/traits/query/method_autoderef.ts": [
         "type:rustc_middle::traits::query",
         "type:rustc_middle::traits::query::{CandidateStep,MethodAutoderefBadTy,MethodAutoderefStepsResult}"
+      ]
+    },
+    "packageTypeUsers": {
+      "./rustc_public_bridge/src/context/helpers.ts": [
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Size",
+          "name": "Size",
+          "local": "Size"
+        }
+      ],
+      "./rustc_public/src/unstable/internal_cx/helpers.ts": [
+        {
+          "module": "types/rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId",
+          "name": "DefId",
+          "local": "DefId"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::generic_args::GenericArgs",
+          "name": "GenericArgs",
+          "local": "GenericArgs"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Term",
+          "name": "Term",
+          "local": "Term"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::predicate::ExistentialProjection",
+          "name": "ExistentialProjection",
+          "local": "ExistentialProjection"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::predicate::ExistentialTraitRef",
+          "name": "ExistentialTraitRef",
+          "local": "ExistentialTraitRef"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::predicate::TraitRef",
+          "name": "TraitRef",
+          "local": "TraitRef"
+        }
       ]
     },
     "macroEnumUsers": {

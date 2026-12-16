@@ -1257,3 +1257,11 @@ coverageinfo.rs 和 declare.rs 相似度提高至 64.43% 和 66.46%。未宣告�
 目前支援獨立模組中單一、只帶生命週期參數的 impl，從匯入的 trait 介面檢查方法名、參數數量，並由 TS 檢查參數型別。只接受空白或註解的方法本體。上游 add_coverage 只有 FIXME，兩架構與 ARM64 Native AOT 皆回傳 undefined。AOT 報告 proven 0、unknown 0、guarded 0、causes 0，空呼叫可省略。尚未把方法表接到 Builder 實例，也未實作 GCC 插樁。
 
 整樹預設 11 份，提供 synstructure 時 14 份，完整依賴設定下兩架構皆為 15 / 2,277。先翻譯 SSA 提供端後，GCC 的單檔更新與整樹翻譯結果一致。
+
+### 透過模組匯入帶生命週期的 tuple struct
+
+先前遇到帶生命週期的 tuple struct 時會丟棄其泛型資訊，導致無法在簽名使用 Ty 和 GenericArgs。現在保留宣告的參數數量和型別身分，私有欄位及建構子仍不會匯出。同步更新原本要求排除整個 Borrowed 型別的測試，改為精確比對不含私有欄位的宣告。
+
+rustc_public 的 unstable/internal_cx/helpers.rs 經由 ty:: 路徑傳遞生命週期，相似度從 57.39% 提高至 65.87%。rustc_public_bridge 的 context/helpers.rs 原為 57.52%，省略泛型預設值後為 59.34%，讓 Bun 移除只用於型別的具名匯入後為 60.94%。兩份都使用同一套 compiler 型別解析。只提供生命週期的宣告允許以匿名參數選用預設值，混合時匿名位置使用 unknown。
+
+兩組測試物件分別呼叫三個 new_from_args 和兩個橋接方法。ARM64、QEMU x64 和 ARM64 Native AOT 都保留參數及回傳值身分。AOT proven 各為 3、2，unknown、guarded 和 causes 均為 0。嚴格檢查在 GenericArgs 輸入與 Ty 輸出標記不符時分別回報 TS2345 和 TS2322。整樹預設 13 份，提供 synstructure 時 16 份，完整依賴設定下兩架構均為 17 / 2,277。

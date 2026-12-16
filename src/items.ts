@@ -206,6 +206,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect(">");
     return "<"+[...regionsInScope].map(id=>"$"+id+(defaults ? " = unknown" : "")).join(", ")+">";
   }
+  function withRegions(name:string,regions:string[]) {
+    if (regions.every(id=>id==="_")) return name;
+    const params=regions.map(id=>{
+      if (id==="_") return "unknown";
+      if (!regionsInScope.has(id)) throw new SyntaxError("未宣告的生命週期 "+id);
+      return "$"+id;
+    });
+    return name+"<"+params.join(", ")+">";
+  }
   const traitTypes=new Set<string>();
   let sliceDepth=0;
   function type(): string {
@@ -260,7 +269,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         // Qualified type members do not read same-named local values.
         for (let i=start;i<pos;i++) erasedPositions.add(i);
         if ((namespace && bindings.has(namespace)) || typeParams.has(namespace ?? parts[0])) throw new SyntaxError("套件型別名稱衝突 "+(namespace ?? parts[0]));
-        const {args}=typeArguments(parts.join("::"),ref.packageType.lifetimes);
+        const {args,regions}=typeArguments(parts.join("::"),ref.packageType.lifetimes);
         if (args.length<ref.packageType.minimum || args.length>arity) throw new SyntaxError("無法確認套件型別參數 "+parts.join("::"));
         if (namespace) {
           if (packageNamespaces.has(namespace) && packageNamespaces.get(namespace)!==spec)
@@ -268,6 +277,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           packageNamespaces.set(namespace,spec);
           prelude.add("import type * as "+namespace+" from "+JSON.stringify(spec)+";");
         }
+        if (inSignature && ref.packageType.compiler && !args.length && regions.length) return withRegions(ref.name,regions);
         return ref.name+(args.length ? "<"+args.join(", ")+">" : "");
       }
       if (ref.layout==="tuple") imports.add("type Variant");
@@ -313,8 +323,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       typeUses.set(name,arities);
     }
     if (inSignature && importedType && regions.length && !args.length && resolveUse.regionType?.(name,nested)) {
-      for (const id of regions) if (!regionsInScope.has(id)) throw new SyntaxError("未宣告的生命週期 "+id);
-      return name+"<"+regions.map(id=>"$"+id).join(", ")+">";
+      return withRegions(name,regions);
     }
     if (args.length) return name+"<"+args.join(", ")+">";
     if (!layouts.has(name) && resolveUse.enumLayout && uses.some(u=>u.glob || u.local===name)) {
@@ -1958,6 +1967,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const candidate=[declarations.join("\n"),...native].join("\n\n")+"\n";
         if (similarity(source,candidate)>=0.6) return candidate;
       }
+    }
+  }
+  // For signature-only modules Bun can erase all type references. Keep
+  // explicit lifetime arguments, but omit optional defaults when necessary.
+  if (source && resolveUse.compatPath && !hoisted.length && items.length &&
+      items.every(item=>/^export interface \w+<\$\w+ = unknown>/m.test(item)) &&
+      declarations.every(line=>line.startsWith("import type ")) &&
+      [...prelude].every(line=>line.startsWith("import type "))) {
+    const output=[[...declarations,...prelude].join("\n"),...items].join("\n\n")+"\n";
+    if (similarity(source,output)<0.6) {
+      const required=output.replace(/^(export interface \w+<\$\w+) = unknown>/gm,"$1>");
+      for (const candidate of [required,required.replace(/^import type \{/gm,"import {")])
+        if (similarity(source,candidate)>=0.6) return candidate;
     }
   }
   if (prelude.size || declarations.length) items.unshift([...declarations, ...prelude].join("\n"));

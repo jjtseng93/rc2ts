@@ -277,7 +277,6 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const lifetimeOnly=tokens[end+2]==="<" && tokens[end+3]==="'" &&
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
-      if (kind==="struct" && lifetimeOnly && tokens[open]==="(") def.parameters=undefined;
       if (kind==="struct" && vis==="pub" && !foreign && !depth && tokens[open]==="{") {
         def.namedStruct=true;
         const stop=groupEnd(tokens,open)-1;
@@ -1648,7 +1647,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         compilerTypes(provider,types));
       const spec="types/"+rustPath(via).replaceAll("::","/");
       externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
-      return {spec,arity:params.length,minimum:params.length,lifetimes:def.lifetimes ?? 0};
+      return {spec,compiler:true,arity:params.length,minimum:params.length,lifetimes:def.lifetimes ?? 0};
     }
     // A type path can start with a module imported explicitly or through
     // a private glob. Check the resolved module again before erasing it.

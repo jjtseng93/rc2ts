@@ -1767,7 +1767,9 @@ pub fn helper() {}`,
     expect(single).toContain('import type { Mapping } from "type:library::items::Mapping";');
     const decl=join(out,(await paths())["type:library::items::Identifier"][0]);
     const before=readFileSync(decl,"utf8");
-    expect(before).not.toMatch(/Hidden|Borrowed|helper/);
+    expect(before).not.toMatch(/Hidden|helper/);
+    expect(before).toContain('export type Borrowed<$L0 = unknown> = { readonly [$rustType]: readonly ["library::items::Borrowed", $L0] };');
+    expect(before).not.toContain("str;");
     await build("grouped");
     const ts=readFileSync(join(out,"client/src/grouped.ts"),"utf8");
     expect(ts).toContain('import type { Identifier, Mapping as Lookup } from "type:library::items";');
@@ -4220,6 +4222,41 @@ test("GCC coverage impl consumes the SSA trait through its public path",async()=
       const backend=impl();
       expect(backend.add_coverage.length).toBe(2);
       expect(backend.add_coverage({},{})).toBeUndefined();
+    }
+  });
+},30000);
+
+test("qualified compiler types retain lifetime arguments through reexported tuple structs",async()=>{
+  const root=join(process.cwd(),"compiler");
+  const files=["rustc_public/src/unstable/internal_cx/helpers.rs","rustc_public_bridge/src/context/helpers.rs"];
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch));
+      const outputs=new Map<string,string>();
+      for (const path of files) {
+        const file=join(root,path),target=m.target(file),src=readFileSync(file,"utf8");
+        const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+        const ts=run(src);
+        expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+        if (src.includes("ty::GenericArgs")) {
+          expect(ts).toContain("args: ty.GenericArgs<$tcx>");
+          expect(ts).toContain("): ty.TraitRef<$tcx>");
+          expect(()=>run(src.replace("ty::GenericArgs<'tcx>","ty::GenericArgs<'other>"))).toThrow("未宣告");
+          expect(()=>run(src.replace("ty::GenericArgs<'tcx>","ty::GenericArgs"))).toThrow("生命週期參數");
+        } else {
+          expect(ts).toContain("): Ty<$tcx>");
+          expect(ts).toContain("offset: rustc_abi.Size, size: rustc_abi.Size");
+        }
+        await Bun.write(target,ts);
+        outputs.set(file,ts);
+        expect(Object.keys(await import(target))).toEqual([]);
+      }
+      await m.writePaths(outputs);
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["types/rustc_middle/ty"]).toBeDefined();
+      expect(paths["types/rustc_abi"]).toBeDefined();
+      const predicate=join(dest,paths["type:rustc_middle::ty::predicate::TraitRef"][0]);
+      expect(readFileSync(predicate,"utf8")).toContain("export type TraitRef<$L0 = unknown>");
     }
   });
 },30000);
