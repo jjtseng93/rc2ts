@@ -2808,6 +2808,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
     }
   }
+  // Keep the composite alias explicitly type-only. For sibling imports
+  // Bun can erase the individual type modifiers when the JS is identical.
+  if (directives.compositeImports && source && !hoisted.length && !prelude.size &&
+      declarations.every(line=>/^import (type )?\{ .* \} from "[^"]+";$/.test(line)) &&
+      items.length && items.every(item=>/^export /m.test(item))) {
+    const body="\n\n"+items.join("\n\n")+"\n";
+    const normal=declarations.join("\n")+body;
+    if (similarity(source,normal)<0.6) {
+      const compact=declarations.map(line=>line.replace(/;$/,"").replace(/([,{] )type /g,"$1")).join("\n")+body;
+      const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+      if (similarity(source,compact)>=0.6 && bun.transformSync(compact)===bun.transformSync(normal)) return compact;
+    }
+  }
   // Generic payloads keep numeric tags at runtime. Shorten type imports
   // only when Bun proves that the resulting JS is unchanged.
   if (genericRecords.size && source && resolveUse.compatPath && !hoisted.length &&

@@ -111,6 +111,7 @@ type SymbolDef = {
   companionMacro?:SymbolDef;
   associatedBody?:string[];
   plainBounds?:string[];
+  compositeAlias?:{region:string;body:string[]};
   traitAlias?:{region:string;members:string[]};
   resultTrait?:{region:string;parent?:string;body:string[]};
   traitHeader?:{parent?:string;region?:string;body:string[]};
@@ -326,6 +327,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             j++;
           }
           if (members.length && tokens[j]===";") def.traitAlias={region,members};
+          else if (tokens[open+2]==="<" && tokens[open+3]==="'" && tokens[open+4]===region && tokens[open+5]===",")
+            def.compositeAlias={region,body:tokens.slice(open+1,itemEnd(tokens,end)-1)};
         }
         const parent=tokens[open]===":" ? tokens[open+1] : undefined;
         if (parent && lifetimeOnly) {
@@ -1658,12 +1661,29 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return rustPath(parent).replaceAll("::","/")+"/@"+moduleRef(child).name;
   }
   const runtimeExports=new Map<string,Set<string>>();
-  function hasExport(ts:string,def:SymbolDef) {
+  function hasExport(ts:string,def:SymbolDef,load?:(dep:string)=>string|undefined) {
     const name=def.name;
     if (!/^\w+$/.test(name)) return false;
     const declaration=(kind:string)=>new RegExp("^export "+kind+" "+name+"\\b","m").test(ts);
     if (def.kind==="type") return declaration("type");
     if (def.plainBounds) return ts.split("\n").includes("export type "+name+" = "+def.plainBounds.join(" & ")+";");
+    if (def.compositeAlias) {
+      if (!load || def.owner.inline.length || !declaration("type")) return false;
+      // Rebuild the contract in its defining Rust scope. Use isolated
+      // registries so checking an old provider cannot publish new paths.
+      const file=def.owner.file,{region,body}=def.compositeAlias;
+      const check=createResolver(file,target(file),load,true,generatedImports(out,"type:"),packageTypes(out));
+      try {
+        const alias=check.compositeAlias?.(name,region,body,def.owner.uses);
+        if (!alias) return false;
+        const lines=new Set(ts.split("\n"));
+        return [alias.namespace,...alias.imports].every(line=>lines.has(line)) &&
+          ("\n"+ts+"\n").includes("\n"+alias.code+"\n");
+      } catch (error) {
+        if (error instanceof SyntaxError) return false;
+        throw error;
+      }
+    }
     if (def.traitAlias) {
       const {region,members}=def.traitAlias,lines=ts.split("\n");
       let bound:string|undefined;
@@ -1720,6 +1740,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function resolver(file: string, dest: string, load: (dep: string) => string | undefined,
                     aliases = false): ResolveUse {
+    return createResolver(file,dest,load,aliases,typePaths,externalTypes);
+  }
+
+  function createResolver(file:string,dest:string,load:(dep:string)=>string|undefined,aliases:boolean,
+                          typePaths:ReturnType<typeof generatedImports>,externalTypes:ReturnType<typeof packageTypes>):ResolveUse {
     function moduleName(scope:Scope,name:string) {
       const kind=scope.names.get(name)?.kind;
       return kind && ["fn","const","static"].includes(kind) ? "$"+name : tsName(name);
@@ -2261,8 +2286,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             return match && match[2].split(", ").some(entry=>
               (match[1] || entry.startsWith("type ")) && entry.split(" ").at(-1)===name);
           });
-        const trait=item.def.kind==="trait" && (forwardedType || hasExport(ts,item.def));
-        if ((item.def.traitAlias || item.def.plainBounds) && item.via===item.def.owner && !trait)
+        const trait=item.def.kind==="trait" && (forwardedType || hasExport(ts,item.def,load));
+        if ((item.def.traitAlias || item.def.plainBounds || item.def.compositeAlias) && item.via===item.def.owner && !trait)
           throw new SyntaxError("未翻譯的 trait 別名 "+rustName);
         if (item.def.kind==="trait" && directExports.has(item) && item.via===item.def.owner && !trait)
           throw new SyntaxError("未匯出 trait "+rustName);
@@ -2275,6 +2300,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const alias = variant ? enumBinding(spec,name) : local;
         const binding = (typeOnly ? "type " : "") + name + (alias === name ? "" : " as " + alias);
         const direct=directExports.has(item);
+        if (typeOnly && item.def.compositeAlias && !direct)
+          (directives.compositeImports ??= new Set()).add(spec);
         const table=direct ? forwarded : groups;
         const group = table.get(spec) ?? [];
         if (!group.includes(binding)) group.push(binding);
@@ -2305,7 +2332,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function availableProvider(item:Resolved):Resolved {
         if (item.route || item.via===scope || !directProvider(item) || load(item.via.file)!==undefined) return item;
         const ts=load(item.def.owner.file);
-        if (!ts || !hasExport(ts,item.def)) {
+        if (!ts || !hasExport(ts,item.def,load)) {
           // A loaded generic payload must keep its concrete fields. An
           // opaque fallback would give the same public path a second type.
           if (ts!==undefined && item.def.layout==="payload" && item.def.lifetimes)
@@ -3091,6 +3118,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       const imports=bindings.map(([spec,names])=>{
         const method=defaultImports.get(spec);
+        if (!method && directives.compositeImports?.has(spec) && names.every(n=>n.startsWith("type ")))
+          return "import type { "+names.map(n=>n.slice(5)).join(", ")+" } from "+spec+";";
         return "import "+(method ? method+", " : "")+"{ "+names.join(", ")+" } from "+spec+";";
       });
       if (!directives.methodImpl) for (const [spec,names] of erased)
@@ -3995,7 +4024,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const star=exports.some(u=>u.glob);
         const named=new Set(exports.map(u=>u.local));
         for (const [name,def] of scope.names) {
-          if ((!star && !named.has(name)) || def.vis!=="pub" || !hasExport(ts,def)) continue;
+          if ((!star && !named.has(name)) || def.vis!=="pub" || !hasExport(ts,def,dep=>
+              outputs.get(dep) ?? (incremental && existsSync(target(dep)) ? readFileSync(target(dep),"utf8") : undefined))) continue;
           let item:Resolved|undefined;
           try { item=lookup(parent,name,new Set()); }
           catch (error) {

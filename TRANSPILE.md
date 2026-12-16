@@ -1548,3 +1548,11 @@ ArgAbiBuilderMethods 解析 ArgAbi 和同 crate 的 PlaceRef，將可變的 usiz
 已解決上一階段十個子模組的相似度問題。保留 Rust 的公開名稱清單，將 TypeScript 額外需要的 GlobalAsmOperandRefValue 和 InlineAsmOperandRefValue 集中到自動生成的 @mod.exports.d.ts。主模組只從這份限定名稱的宣告轉送型別，實際 enum 仍由 asm.ts 提供。若定義端缺少對應的資料型別，翻譯會停止。複合 trait 別名的公開型別匯入使用 Rust 路徑轉成斜線的名稱，例如 rustc_middle/ty/layout。自動生成的 tsconfig 會將它們對應到原本的型別定義。
 
 取用 traits/mod.rs 中除 backend、builder、write 之外的全部內容，十個子模組片段相似度由 57.72% 提升至 60.14%，原六個子模組片段為 62.16%。相似度依原規則比較 Rust 與主 TS 檔，額外的 .d.ts 由嚴格型別檢查驗證。使用端可匯入兩個資料型別，執行時讀到 GlobalAsmOperandRef.Const 為 0、InlineAsmOperandRef.Label 為 5。ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0，結果與 Bun 和 QEMU x64 一致。兩個架構全樹輸出仍為 25 / 2277 個完整檔案，與上版逐檔一致。整個 mod.rs 仍等待三個子模組，尚未寫入 output。
+
+### 複合 trait 別名的使用端驗證
+
+已修正同一個 crate 內的 use super 會將 CodegenMethods 當成執行期值，以及跨 crate 的 pub use 無法轉送這個別名。讀取既有輸出時，使用端會回到定義所在的 Rust 模組，重新解析約束和匯入路徑，再比對輸出的型別宣告。驗證使用獨立的型別登記表，避免讀取舊檔時改動本次產生的 tsconfig。測試涵蓋省略 AsmCodegenMethods、換錯 layout 來源與改錯 FnAbiOfResult 三種錯誤。
+
+保留 builder.rs 的九行 use super 與 OverflowOp，片段相似度 60.29%。複合別名所在的整組匯入使用 import type，其他同層匯入只有在 Bun 移除未用匯入後的 JavaScript 完全一致時才採用精簡寫法。跨 crate 測試將上游 type_ 的公開轉送群組加上 CodegenMethods，組成相似度 65.07% 的測試案例。此測試使用上一階段的十個子模組片段作為父模組，沒有將測試案例當作完整上游檔案輸出。
+
+使用端透過轉送後的類別執行測試後端，並讀取 OverflowOp 的 Add、Sub、Mul，得到 0、1、2。兩個架構皆通過嚴格型別檢查。ARM64 Native AOT proven 27、unknown 0、guarded 0、causes 0，執行結果與 Bun、QEMU x64 一致。尚未完成父模組缺席時的複合別名匯入，BuilderMethods 的 CodegenCx 約束也尚未翻譯。

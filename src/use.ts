@@ -22,6 +22,7 @@ export type Directives = {
   fieldReads?:Map<string,Set<string>>;
   onlyUses?:boolean;
   onlyBoundAliases?:boolean;
+  compositeImports?:Set<string>;
   payloadExports?:string;
   unusedSelf?:Set<Use>;
   valueUses?:Set<string>;

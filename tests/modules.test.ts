@@ -5651,7 +5651,7 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
       const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
       const outputs=new Map<string,string>();
       const render=(f:string,src:string)=>translate(src,m.target(f),m.resolver(f,m.target(f),p=>{
-        if (p===file && f!==file) throw new Error("type-only import loaded unfinished parent "+f);
+        if (p===file && f!==file && !outputs.has(file)) throw new Error("type-only import loaded unfinished parent "+f);
         return outputs.get(p);
       },true));
       for (const name of ["abi","asm","consts","coverageinfo","debuginfo","declare","intrinsic","misc","statics","type_","mod"]) {
@@ -5669,6 +5669,38 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
       const subset=rs.replace(/^(?:pub use self::|mod )(?:abi|coverageinfo|intrinsic|misc)\b[^;]*;\n/gm,"");
       expect(similarity(subset,render(file,subset))).toBeGreaterThanOrEqual(0.6);
       await m.writePaths(outputs);
+      // Exercise a fresh index too. Consumers must validate providers
+      // from disk, without relying on a previous in-memory alias render.
+      const builder=join(dir,"builder.rs"),client=join(root,"rustc_codegen_llvm/src/type_.rs");
+      const builderSource=readFileSync(builder,"utf8");
+      const excerpt=builderSource.match(/^use super::.*;/gm)!.join("\n")+"\n"+
+        builderSource.match(/pub enum OverflowOp[^}]+}/s)![0];
+      const group=rs.match(/pub use self::type_::\{[^}]+/s)![0].replace("self::type_","rustc_codegen_ssa::traits");
+      const forward=group+"    CodegenMethods,\n};";
+      const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const consume=(f:string,src:string,override?:string)=>translate(src,index.target(f),index.resolver(f,index.target(f),p=>{
+        if (p===file && override!==undefined) return override;
+        return outputs.has(p) ? readFileSync(index.target(p),"utf8") : undefined;
+      },true));
+      for (const invalid of [ts.replace(" & s.AsmCodegenMethods<$tcx>",""),
+                             ts.replace('from "rustc_middle/ty/layout"','from "other/layout"'),
+                             ts.replace("FnAbiOfResult: FnAbi","FnAbiOfResult: Never")]) {
+        expect(()=>consume(builder,excerpt,invalid)).toThrow("trait 別名");
+        expect(()=>consume(client,forward,invalid)).toThrow("trait 別名");
+      }
+      const built=consume(builder,excerpt),via=consume(client,forward);
+      expect(similarity(excerpt,built)).toBeGreaterThanOrEqual(0.6);
+      expect(similarity(forward,via)).toBeGreaterThanOrEqual(0.6);
+      expect(built).toContain('import type { CodegenMethods, StaticBuilderMethods } from "./mod"');
+      expect(new Bun.Transpiler({loader:"ts",trimUnusedImports:true}).transformSync(built)).not.toContain("import ");
+      expect(via).toContain('type CodegenMethods } from "rustc_codegen_ssa::traits"');
+      await Bun.write(index.target(builder),built);
+      await Bun.write(index.target(client),via);
+      await index.writePaths(new Map([[builder,built],[client,via]]),true);
+      expect((await import(index.target(builder))).OverflowOp.Mul).toBe(2);
+      const forwarded=await import(index.target(client));
+      expect(forwarded.CodegenMethods).toBeUndefined();
+      expect(forwarded.DerivedTypeCodegenMethods).toBe((await import(index.target(file))).DerivedTypeCodegenMethods);
       const config=await Bun.file(join(dest,"tsconfig.json")).json();
       const paths=config.compilerOptions.paths;
       for (const key of ["rustc_middle/ty","rustc_middle/ty/layout","rustc_target/callconv"])
