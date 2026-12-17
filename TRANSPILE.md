@@ -1752,3 +1752,9 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 採用第三種。Rust 的 .0 在此以 .v 表示。Vec.with_capacity 檢查 JS 陣列長度範圍，回傳空陣列，沒有預先保留容量。isize 和 usize 使用 number，限安全整數。尚未支援任意 .0 存取或自動產生 Clone。
 
 直接用 rustc_middle/src/ty/typetree.rs 第一行 use 作為測試匯入，FncTree、Type 只匯入型別，Kind、TypeTree 保留執行時綁定。單行 use 因模組路徑移到末尾，單獨計分為 26.32%，未將它作為獨立檔案輸出。兩架構探針各通過 254 檔嚴格檢查。Bun、ARM64 原生及 QEMU x64 驗證巢狀指標、不同元素的獨立子樹、位置 2、全整數位置 -1、空向量，結果一致。最終 ARM64 Native AOT proven 6、guarded 0、unknown 0、causes 0。整個 AST 檔案仍停在 Type::from_ty，另有 add_offset 及 fmt::Display 待處理。尚未提供 rustc_middle 的 typetree_from_ty 實作。
+
+### Type::from_ty 與遞迴 Clone（片段已解決）
+
+延伸 AST 片段至第一個 impl Type 結束。驗證向量及元素的 Clone、無資料列舉的 Copy，以及工廠函式逐欄複製、僅替換一個整數欄位的完整語法。把原值傳回同一個工廠即可遞迴複製，保留 Type.from_ty 與 child.clone() 呼叫和新子樹的方法。跨 crate 的 Type 同時匯出 interface 和 const，消費端保留 Type 的執行時綁定。未涵蓋任意 Clone 派生。
+
+直接用 Array.map 的原型相似度 58.40%。改用 Vec.Box 後，Array.map 仍有一個 builtin-result cause，改成逐項 push 後實際片段相似度 60.75%，ARM64 Native AOT proven 8、unknown 0、guarded 0、causes 0。兩架構各 254 個檔案通過嚴格檢查。Bun、ARM64 原生及 QEMU x64 都驗證新位置 18、修改複本後子項位置 9、原值 0、兩層子樹身分獨立及方法可用。下一個未翻譯的實作是 add_offset。另發現增量輸出若先前已註冊 FncTree 的不透明宣告，後來加入實作會遇到路徑衝突。

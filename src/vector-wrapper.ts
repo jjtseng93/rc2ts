@@ -45,8 +45,9 @@ export function vectorMethods(tokens:string[],start:number,name:string,element:s
     }
     throw new SyntaxError("找不到向量元素結構 "+element);
   }
+  let elementFields:Map<string,string>|undefined;
   function record(receiver:boolean,index?:string) {
-    const fields=schema(),values:string[]=[];
+    const fields=new Map(elementFields ??=schema()),values:string[]=[];
     expect(element,"{");
     while (!take("}")) {
       const key=id(),type=fields.get(key);
@@ -127,5 +128,43 @@ export function vectorMethods(tokens:string[],start:number,name:string,element:s
     lines.push("        return new "+name+"("+value+");","    }");
   }
   if (!methods.has("new")) throw new SyntaxError("缺少空向量建構式");
-  return {lines,end:pos,usesSize};
+  return {lines,end:pos,usesSize,elementFields,methods};
+}
+
+// A record factory replacing one scalar can also implement the derived
+// recursive clone when passed the original scalar. Prove the entire body
+// before reusing it, including the identity of every copied field.
+export function vectorCopy(tokens:string[],start:number,wrapper:string,fields:Map<string,string>,
+    copyEnums:Set<string>) {
+  const record=tokens[start],method=tokens[start+4],key=tokens[start+6],other=tokens[start+10];
+  const scalar=fields.get(key);
+  if (!scalar || !["isize","usize"].includes(scalar) || key===other ||
+      ![key,method,other].every(s=>s && /^[a-zA-Z_]\w*$/.test(s) && tsName(s)===s &&
+        !["__proto__","constructor","_","Self"].includes(s))) return;
+  const args=key+" : "+scalar+" , "+other+" : & "+record;
+  const values=[key],parts=[key];
+  let recursive=false;
+  for (const [field,type] of fields) {
+    if (field===key) continue;
+    const clone=type===wrapper;
+    if (!clone && !copyEnums.has(type) && !["isize","usize"].includes(type)) return;
+    recursive ||= clone;
+    parts.push(field+" : "+other+" . "+field+(clone ? " . clone ( )" : ""));
+    values.push(field+": "+other+"."+field+(clone ? ".clone()" : ""));
+  }
+  const end=groupEnd(tokens,start+1);
+  const item=record==="t" ? "entry" : "t";
+  const expected=record+" { pub fn "+method+" ( "+args+" ) -> Self { Self { "+parts.join(" , ")+" } } }";
+  if (!recursive || tokens.slice(start,end).join(" ")!==expected) return;
+  return {
+    end,
+    clone:"    clone() { return this.map("+wrapper+", "+item+" => "+record+"."+method+"("+item+"."+key+", "+item+")); }",
+    factory:[
+      "export const "+record+" = {",
+      "    "+method+"("+key+": "+scalar+", "+other+": "+record+"): "+record+" {",
+      "        return { "+values.join(", ")+" };",
+      "    }",
+      "};",
+    ].join("\n"),
+  };
 }

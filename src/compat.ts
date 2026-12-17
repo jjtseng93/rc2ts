@@ -83,6 +83,15 @@ export function Some<T extends {}>(value:T): Option<T> { return value; }
 export type mut<T> = { value:T };
 export type Vec<T> = T[];
 export const Vec = {
+  Box: class<T> {
+    constructor(public v: Vec<T>) {}
+    map<U>(ctor: new (values: Vec<T>) => U, copy: (item: T) => T): U {
+      // A separate output array keeps the element type visible to Bun AOT.
+      const values: Vec<T> = [];
+      for (const item of this.v) values.push(copy(item));
+      return new ctor(values);
+    }
+  },
   new<T>(): Vec<T> { return []; },
   with_capacity<T>(size: usize): Vec<T> {
     // JS arrays have no reserve operation. Setting length would insert holes.

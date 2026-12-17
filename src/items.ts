@@ -1,4 +1,4 @@
-import { vectorMethods } from "./vector-wrapper";
+import { vectorCopy, vectorMethods } from "./vector-wrapper";
 import { enumDispatch, renderDispatch } from "./enum-dispatch";
 import { traitIntersection } from "./associated-types";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
@@ -1273,6 +1273,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return fields;
   }
 
+  const cloneTypes=new Set<string>(),copyEnums=new Set<string>();
+  const vectors=new Map<string,{name:string;fields:Map<string,string>;emit:(clone:string)=>void}>();
   let vectorSize=false;
   function vectorWrapper():string {
     const name=ident();
@@ -1290,12 +1292,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const methods=vectorMethods(tokens,pos,name,element,units,bindings,standard);
     if (methods.usesSize) vectorSize=true;
     pos=methods.end;
-    return [
-      "export class "+name+" {",
-      "    constructor(public v: "+field+") {}",
-      ...methods.lines,
-      "}",
-    ].join("\n");
+    const head="export class "+name+" {\n    constructor(public v: "+field+") {}";
+    const index=items.length;
+    if (methods.elementFields && !methods.methods.has("map") && !methods.methods.has("clone")) {
+      vectors.set(element,{name,fields:methods.elementFields,emit(clone) {
+        const base="export class "+name+" extends Vec.Box<"+element+"> {";
+        items[index]=items[index].replace(head,base+"\n"+clone);
+      }});
+    }
+    return [head,...methods.lines,"}"].join("\n");
   }
 
   function structItem(itemDerives:readonly string[]): string {
@@ -3617,6 +3622,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       if (!structs.delete(name)) throw new SyntaxError("需要同模組已宣告的 struct "+name);
       recordDefinition(name);
+      const vector=vectors.get(name);
+      if (vector && tokens[pos+1]==="{" && cloneTypes.has(name) && cloneTypes.has(vector.name) &&
+          !bindings.has("Clone") && !bindings.has("Copy") &&
+          resolveUse.standardPrelude?.(nested,["Clone","Copy"],privateGlobs)) {
+        const copy=vectorCopy(tokens,pos,vector.name,vector.fields,copyEnums);
+        if (copy) {
+          pos=copy.end;
+          vector.emit(copy.clone);
+          items.push([...docs,copy.factory].join("\n"));
+          continue;
+        }
+      }
       items.push([...docs,constructorItem(name)].join("\n"));
       continue;
     }
@@ -3625,11 +3642,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     pos = access.end;
     let item: string;
     if (take("enum")) {
+      if (itemDerives.includes("Copy") && !layouts.has(peek())) copyEnums.add(peek());
       recordDefinition(peek());
       item = enumItem();
     }
     else if (take("struct")) {
       const name = peek();
+      if (itemDerives.includes("Clone")) cloneTypes.add(name);
       if (tokens[pos+1]==="(" && tokens[pos+2]==="pub" && tokens[pos+3]==="Vec") {
         recordDefinition(name);
         item=vectorWrapper();

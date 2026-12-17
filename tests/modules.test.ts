@@ -6868,6 +6868,7 @@ pub fn contains_empty_mask(flags: Options) -> bool { flags.contains(Options::emp
 test("AST vector constructors retain their nested record types and cross-crate runtime binding",async()=>{
   const raw=readFileSync("compiler/rustc_ast/src/expand/typetree.rs","utf8");
   const input=raw.slice(raw.indexOf("use crate::expand"),raw.indexOf("impl Type {"));
+  const extended=raw.slice(raw.indexOf("use crate::expand"),raw.lastIndexOf("impl Type {"));
   const group=readFileSync("compiler/rustc_middle/src/ty/typetree.rs","utf8").split("\n")[0];
   await fixture({
     "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true',
@@ -6875,7 +6876,7 @@ test("AST vector constructors retain their nested record types and cross-crate r
     "ast/Cargo.toml":manifest.replace("demo","rustc_ast")+'\n[dependencies]\nrustc_macros={path="../macros"}',
     "ast/src/lib.rs":"pub mod expand;",
     "ast/src/expand/mod.rs":"use rustc_macros::{Decodable, Encodable, StableHash}; pub mod typetree;",
-    "ast/src/expand/typetree.rs":input,
+    "ast/src/expand/typetree.rs":extended,
     "middle/Cargo.toml":manifest+'\n[dependencies]\nrustc_ast={path="../ast"}',
     "middle/src/lib.rs":group,
   },async(src,out)=>{
@@ -6896,20 +6897,36 @@ test("AST vector constructors retain their nested record types and cross-crate r
       ]) expect(()=>render(input.replace(before,after))).toThrow();
       expect(()=>render(input.replace("0..size","1..size"))).toThrow();
       expect(()=>render("pub type Vec = usize;\n"+input)).toThrow();
-      const client=translate(group,m.target(file),m.resolver(file,m.target(file),p=>p===lib ? ts : undefined,true));
-      expect(client).toContain('import { type FncTree, Kind, type Type, TypeTree } from "rustc_ast::expand::typetree"');
-      await Bun.write(m.target(lib),ts);
-      await m.writePaths(new Map([[lib,ts],[file,client]]),true);
+      const consumer=(module:string)=>translate(group,m.target(file),
+        m.resolver(file,m.target(file),p=>p===lib ? module : undefined,true));
+      expect(consumer(ts)).toContain('import { type FncTree, Kind, type Type, TypeTree } from "rustc_ast::expand::typetree"');
+      const copied=render(extended);
+      expect(similarity(extended,copied)).toBeGreaterThanOrEqual(.6);
+      expect(copied).toContain("return this.map(TypeTree, t => Type.from_ty(t.offset, t));");
+      expect(render(extended.replaceAll("offset","position").replaceAll("from_ty","with_position")))
+        .toContain("Type.with_position(t.position, t)");
+      for (const [before,after] of [
+        ["other.child.clone()","other.child"],["other.kind","other.size"],["offset, size:","other.offset, size:"],
+        ["other: &Type","other: &FncTree"],["Clone, Copy","Clone"],["Clone, Eq","Eq"],
+      ]) expect(()=>render(extended.replace(before,after))).toThrow();
+      const client=consumer(copied);
+      expect(client).toContain('import { type FncTree, Kind, Type, TypeTree } from "rustc_ast::expand::typetree"');
+      await Bun.write(m.target(lib),copied);
+      await m.writePaths(new Map([[lib,copied],[file,client]]),true);
       const probe=join(dest,"probe.ts");
       await Bun.write(probe,client+`
         const tree:FncTree={args:[TypeTree.int(3).add_indirection(),TypeTree.all_ints()],ret:TypeTree.new()};
         const item:Type=tree.args[0].v[0];
         console.log(item.kind===Kind.Pointer,item.child.v[2].offset,tree.args[1].v[0].offset,tree.ret.v.length);
         console.log(item.child.v[0].child!==item.child.v[1].child,TypeTree.int(0).v.length);
+        const copy=Type.from_ty(18,item);
+        copy.child.v[0].offset=9;
+        console.log(copy.offset,copy.child.v[0].offset,item.child.v[0].offset,copy.child!==item.child,
+          copy.child.v[0].child!==item.child.v[0].child,copy.child.add_indirection().v[0].kind===Kind.Pointer);
       `);
       const run=Bun.spawnSync([process.execPath,probe]);
       expect(run.stderr.toString()).toBe("");
-      expect(run.stdout.toString().trim()).toBe("true 2 -1 0\ntrue 0");
+      expect(run.stdout.toString().trim()).toBe("true 2 -1 0\ntrue 0\n18 9 0 true true true");
     }
   });
 });
