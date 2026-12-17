@@ -12,6 +12,8 @@ export type Directives = {
   uses: Use[];
   modules: ModuleDecl[];
   outer?: Use[][];
+  isolatedNames?:Set<string>;
+  enclosingImports?:Use[];
   compat?:Set<string>;
   mixedImport?:boolean;
   localTypeGroup?: {path:string; write:(body:string)=>void};
@@ -82,6 +84,7 @@ export type ResolveUse = {
   tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;
   regionType?: (name:string,nested:string[])=>boolean;
   enumLayout?: (name:string,nested:string[],signature?:boolean,uses?:Use[])=>EnumLayout|undefined;
+  discriminant?:(name:string,member:string,nested:string[],uses:Use[],frames:Use[][])=>number|undefined;
   unitVariants?: (name:string,nested:string[],use?:Use,globs?:Use[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;
   include?: (tokens:string[])=>string[];

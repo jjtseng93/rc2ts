@@ -3203,6 +3203,68 @@ test("external enum namespaces merge erased types and retain only live increment
   });
 });
 
+test("sysroot numeric enums share type and value identity through std, core and local uses",async()=>{
+  const pkg=(name:string)=>'[package]\nname="'+name+'"\nedition="2024"';
+  const rs=`use std::cmp::Ordering;
+pub fn compare_signed(is_less: bool) -> Ordering {
+    if is_less { Ordering::Less } else { Ordering::Greater }
+}
+pub fn compare_equal(is_equal: bool) -> Ordering {
+    if is_equal { Ordering::Equal } else { Ordering::Greater }
+}
+pub fn compare_unsigned(is_greater: bool) -> Ordering {
+    if is_greater { Ordering::Greater } else { Ordering::Less }
+}`;
+  const local=`pub fn compare_three_way(is_less:bool,is_equal:bool)->i8 {
+    use core::cmp::Ordering;
+    if is_less { Ordering::Less as i8 } else if is_equal {Ordering::Equal as i8} else {Ordering::Greater as i8}
+}`;
+  const qualified=rs.replaceAll("Ordering::","std::cmp::Ordering::").replace("use std::cmp::Ordering;","")
+    .replaceAll("-> Ordering","-> std::cmp::Ordering");
+  const input=rs+"\n"+local;
+  const provider=`pub enum Ordering {
+    #[stable(feature = "rust1", since = "1.0.0")]
+    Less = -1, Equal = 0, Greater = 1,
+  }`;
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"pub mod named; pub mod qualified;",
+    "src/named.rs":input,
+    "src/qualified.rs":qualified,
+    "../sys/std/Cargo.toml":pkg("std")+'\n[dependencies]\ncore={path="../core"}',
+    "../sys/core/Cargo.toml":pkg("core"),
+    "../sys/std/src/lib.rs":"pub use core::cmp;",
+    "../sys/core/src/lib.rs":"pub mod cmp { "+provider+" pub enum Wide { Big = 255, Small = -129 } }",
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex(src,dest,hostCfg(arch),undefined,join(src,"../sys"));
+      const file=join(src,"src/named.rs"),second=join(src,"src/qualified.rs");
+      const render=(f:string,s:string)=>translate(s,index.target(f),index.resolver(f,index.target(f),()=>undefined,true));
+      const named=render(file,input),direct=render(second,qualified);
+      expect(similarity(input,named)).toBeGreaterThanOrEqual(.6);
+      expect(similarity(qualified,direct)).toBeGreaterThanOrEqual(.6);
+      expect(named.match(/import \{ Ordering \}/g)).toHaveLength(1);
+      expect(named).toContain("Ordering.Less as i8");
+      await Bun.write(index.target(file),named);
+      await Bun.write(index.target(second),direct);
+      await index.writePaths(new Map([[file,named],[second,direct]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const key="dep:sysroot-core::cmp::Ordering";
+      expect(similarity(provider,readFileSync(join(dest,paths[key][0]),"utf8"))).toBeGreaterThanOrEqual(.6);
+      expect(readFileSync(join(dest,paths["sysroot-core/cmp"][0]),"utf8")).toContain('export type { Ordering } from "'+key+'"');
+      const api=await import(index.target(file)),other=await import(index.target(second));
+      for (const module of [api,other])
+        expect([module.compare_signed(true),module.compare_equal(true),module.compare_unsigned(true)]).toEqual([-1,0,1]);
+      expect([api.compare_three_way(true,false),api.compare_three_way(false,true),api.compare_three_way(false,false)])
+        .toEqual([-1,0,1]);
+      expect(render(file,local)).toContain('import { Ordering } from "'+key+'"');
+      expect(render(file,'pub fn big() -> i8 { use core::cmp::Wide; Wide::Big as i8 }')).toContain("(Wide.Big << 24 >> 24)");
+      expect(()=>render(file,local.replace("Ordering::Less","Ordering::Missing"))).toThrow();
+      expect(()=>render(file,local.replace("use core","use missing"))).toThrow();
+    }
+  });
+});
+
 test("sysroot type paths share core declarations across std and alloc reexports",async()=>{
   const input=`use std::result;
 pub type Result<T> = result::Result<T, std::fmt::Error>;

@@ -423,7 +423,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("str");
       return name;
     }
-    if (inSignature && !bindings.has(name) && !importedType && ["i8","i16","i32","i64","u128","f64"].includes(name)) {
+    if ((inSignature || name==="i8") && !bindings.has(name) && !importedType && ["i8","i16","i32","i64","u128","f64"].includes(name)) {
       imports.add("type "+name);
       return name;
     }
@@ -638,7 +638,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(")");
       return member+"("+argument+")";
     }
-    const name = path();
+    const start=pos,name=path();
+    if (pos===start+3 && tokens[start+1]==="::" && peek()==="as" && tokens[pos+1]==="i8") {
+      const owner=tokens[start],member=tokens[start+2];
+      if (paramsByName.has(owner) || locals.has(owner) || typeParams.has("i8") || bindings.has("i8") ||
+          frames.some(f=>f.some(u=>u.glob || u.local==="i8")) || !resolveUse.standardPrelude?.(nested,["i8"],privateGlobs))
+        throw new SyntaxError("無法確認列舉轉型 "+name);
+      const n=resolveUse.discriminant?.(owner,member,nested,uses,frames);
+      if (n===undefined) throw new SyntaxError("無法確認列舉值 "+name);
+      sequence("as","i8");
+      imports.add("type i8");
+      // TS assertions do not truncate. Preserve the cast only when exact.
+      return n>=-128 && n<=127 ? name+" as i8" : "("+name+" << 24 >> 24)";
+    }
     if (name === "None") return "null";
     if (name === "Some") {
       expect("(");
@@ -1036,6 +1048,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (!local.uses.length) return [];
     const aliases=enumGlobs(local,indent);
     if (aliases) return aliases;
+    // A local name used nowhere outside this block cannot shadow another
+    // reference when emitted as a named ES import.
+    if (!nested.length && !privateGlobs.length && tokens[pos-1]==="{") {
+      const end=groupEnd(tokens,pos-1);
+      if (frames.length===1) local.enclosingImports=uses.filter(u=>!u.vis && !u.glob && !paramsByName.has(u.local) && !locals.has(u.local));
+      local.isolatedNames=new Set(local.uses.filter(u=>!u.glob && !bindings.has(u.local) && tsName(u.local)===u.local &&
+        !tokens.some((t,i)=>t===u.local && (i<pos || i>=end))).map(u=>u.local));
+    }
     const lines: string[] = [];
     hoisted.push(...resolveUse(local,[],nested,lines,hoisted));
     return lines.map(line => indent + line);
@@ -3373,7 +3393,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       const names = [...imports];
       // A standalone scalar alias needs no dependency on the runtime.
-      if (names.length===1 && ["type u8","type u16","type u32","type usize"].includes(names[0])) {
+      if (names.length===1 && ["type i8","type u8","type u16","type u32","type usize"].includes(names[0])) {
         prelude.add(names[0]+" = number;");
       } else {
         const spec = names.every(name => name.startsWith("type "))

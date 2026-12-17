@@ -1931,6 +1931,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (match[1]==="AtomicU64" && !flags.has("target_has_atomic=64")) return;
       return match[1];
     }
+    function externalEnum(item:Resolved,record:boolean) {
+      const def=item.def, provider=def.owner;
+      const standard=standardCrate(provider.crate);
+      if (standard && (!standardCrate(item.via.crate) || !def.unitOnly)) return;
+      const pkg=standard ? "sysroot-"+provider.crate.name : packageRoots.get(provider.crate.sourceRoot);
+      if (!pkg || !aliases || !managed || def.vis!=="pub" || !def.enumBody || def.expansion || def.generated ||
+          def.foreign || def.inferred || def.external || def.kind!=="enum") return;
+      const path=rustPath(provider,def.name).split("::").slice(1);
+      if (!/^[\w.+-]+$/.test(pkg) || !path.every(part=>/^[A-Za-z_]\w*$/.test(part))) return;
+      // Preserve a package's public reexport path without exposing its
+      // private module layout. All aliases still load one canonical file.
+      const route=!standard && item.via.crate===provider.crate
+        ? rustPath(item.via,item.name.split(".")[0]).split("::").slice(1) : path;
+      const key=[pkg,...route].join("::");
+      const output=join(out,"@deps",pkg,...path)+".ts";
+      const spec=record ? dependencyPaths.request(resolve(file),key,output,()=>packageEnum(def.name,def.enumBody!,key)) : "dep:"+key;
+      return spec;
+    }
     function packageType(item:Resolved,arities?:ReadonlySet<number>) {
       const {def,via}=item;
       const provider=def.owner;
@@ -1968,7 +1986,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const spec=packageModule(via,surface);
       const key=[pkg,...path].join("::");
       const target=join(out,"@deps",pkg,...path)+".types.d.ts";
-      const source=typePaths.request(resolve(file),key,target,()=>opaqueDeclarations(
+      // A type-only use must share the enum imported by a value user.
+      // Payloads and unsupported expressions can still be opaque types.
+      let numeric:string|undefined;
+      if (standard && def.unitOnly && !atomicBinding(item)) {
+        try { numeric=externalEnum(item,true); }
+        catch (error) {
+          if (!(error instanceof SyntaxError) || !error.message.startsWith("外部列舉 ")) throw error;
+        }
+      }
+      const source=numeric ?? typePaths.request(resolve(file),key,target,()=>opaqueDeclarations(
         key.slice(0,key.lastIndexOf("::")),new Map([[def.name,parameters]]),undefined,defaults));
       externalTypes.request(resolve(file),{module:spec,pkg:surface,source,name:def.name,local:item.name});
       return {spec,arity:parameters.length,minimum,lifetimes:def.lifetimes ?? 0};
@@ -2129,22 +2156,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Only combine siblings exported from the same module. Two distinct
       // routes to a declaration can have different public names.
       const siblings=new Map<Scope,Set<string>>();
-      function externalEnum(item:Resolved,record:boolean) {
-        const def=item.def, provider=def.owner;
-        const pkg=packageRoots.get(provider.crate.sourceRoot);
-        if (!pkg || !aliases || !managed || def.vis!=="pub" || !def.enumBody || def.expansion || def.generated ||
-            def.foreign || def.inferred || def.external || def.kind!=="enum") return;
-        const path=rustPath(provider,def.name).split("::").slice(1);
-        if (!/^[\w.+-]+$/.test(pkg) || !path.every(part=>/^[A-Za-z_]\w*$/.test(part))) return;
-        // Preserve a package's public reexport path without exposing its
-        // private module layout. All aliases still load one canonical file.
-        const route=item.via.crate===provider.crate
-          ? rustPath(item.via,item.name.split(".")[0]).split("::").slice(1) : path;
-        const key=[pkg,...route].join("::");
-        const output=join(out,"@deps",pkg,...path)+".ts";
-        const spec=record ? dependencyPaths.request(resolve(file),key,output,()=>packageEnum(def.name,def.enumBody!,key)) : "dep:"+key;
-        return spec;
-      }
       const providers=new Map<SymbolDef,string>();
       // Keep the public binding separate from its definition. A single
       // enum can be reexported under two names in the same use group.
@@ -2312,6 +2323,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           else if (!dep.inline.length && spec!==rustPath(dep)) {
             if (!moduleAliases.has(scope.file)) moduleAliases.set(scope.file,new Map());
             moduleAliases.get(scope.file)!.set(spec,{dep,via:item.route});
+          }
+        }
+        if (block && local!=="_" && !vis && enumAlias && standardCrate(dep.crate) && item.def.unitOnly) {
+          const outer=directives.enclosingImports?.find(u=>u.local===rustName);
+          const prior=outer && imported(scope,outer);
+          if (prior && !prior.variant && prior.def===item.def) return;
+          if (directives.isolatedNames?.has(local)) {
+            const binding=exportName+(exportName===local ? "" : " as "+local);
+            hoisted.push("import { "+binding+" } from "+specifier(dep,item)+";");
+            return;
           }
         }
         if (block || nested.length || (!fromPackage && dep.inline.length)) {
@@ -2522,9 +2543,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // qualified(). Keep its public spelling and bind the definition
         // separately, even when a reexport changed the enum's name.
         if (u.enumNamespace) {
-          const pkg=packageRoots.get(via.crate.sourceRoot);
+          const standard=standardCrate(via.crate) && standardCrate(def.owner.crate);
+          const pkg=standard ? "sysroot-"+via.crate.name : packageRoots.get(via.crate.sourceRoot);
           const types=directives.packageNamespaces?.get(u.local);
-          if (pkg && via.crate===def.owner.crate && def.unitOnly && !item.variant &&
+          if (pkg && (standard || via.crate===def.owner.crate) && def.unitOnly && !item.variant &&
               item.vis==="pub" && item.name===u.path.at(-1)) {
             // Use the public module for the namespace, and the definition
             // for the enum identity, even through a private submodule.
@@ -3641,11 +3663,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         dep===origin.def.module && item.def.kind==="fn" && !item.def.foreign && !item.def.generated &&
         !item.def.inferred && item.def.owner.crate===dep.crate &&
         compatFunctions.has(compatPath(origin.def)+"::"+path[count]);
-      if (!compatCall && (packageRoots.has(dep.crate.sourceRoot) || (type && standardCrate(dep.crate)))) {
+      const standardValue=!type && standardCrate(dep.crate) && standardCrate(item.def.owner.crate) && item.def.unitOnly;
+      if (!compatCall && (packageRoots.has(dep.crate.sourceRoot) || (type && standardCrate(dep.crate)) || standardValue)) {
         const def=item.def;
-        if (!local && !nested.length && !anchored && aliases && managed && packageRoots.has(dep.crate.sourceRoot) &&
-            def.unitOnly && def.enumBody &&
-            def.kind==="enum" && def.owner.crate===dep.crate && (!type || !item.variant)) {
+        if (!local && !nested.length && !anchored && aliases && managed &&
+            (standardValue || (packageRoots.has(dep.crate.sourceRoot) && def.owner.crate===dep.crate)) &&
+            def.unitOnly && def.enumBody && def.kind==="enum" && (!type || !item.variant)) {
           const enumPath=path.slice(0,path.length-(item.variant ? 1 : 0));
           const namespace=enumPath.slice(0,-1).filter(Boolean).map(tsName).join("__");
           if (!namespace || enumPath.at(-1)!==item.name.split(".")[0])
@@ -4334,6 +4357,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;
     };
+    if (aliases && managed) resolveItems.discriminant=(name,member,nested,uses,frames)=>{
+      const scope=scopeAt(nested),binding=uses.find(u=>!u.glob && u.local===name);
+      const item=blockBinding(scope,{path:[name],local:name,vis:"",glob:false},frames,new Map(),true) ??
+        (binding && imported(scope,binding));
+      if (!item || item.variant || !visible(item,scope) || atomicBinding(item)) return;
+      const {def}=item;
+      if (!def.unitOnly || !def.enumBody || !externalEnum(item,false)) return;
+      return numericEnum(def.name,def.enumBody,rustPath(def.owner,def.name)).discriminants.get(member);
+    };
     resolveItems.unitVariants=(name,nested,use,globs)=>{
       if (qualifiedUnits.has(name)) return qualifiedUnits.get(name)!.variants;
       const scope=scopeAt(nested);
@@ -4591,12 +4623,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     const deriveUsers=await derivePaths.write(paths,outputs,disk,previousDerives);
     const typeUsers=await typePaths.write(paths,outputs,disk,previousTypes);
+    const dependencyUsers=await dependencyPaths.write(paths,outputs,disk,previousDependencies);
     const packageTypeUsers=await externalTypes.write(paths,outputs,disk,previousPackageTypes);
     const macroEnumUsers=await enumPaths.write(paths,outputs,disk,previousEnums);
     const activeNamespaces=new Map<string,EnumNamespace[]>();
     for (const file of outputs.keys()) activeNamespaces.set(disk(file),[...namespaceRequests.get(file) ?? []]
       .sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));
-    const dependencyUsers=await dependencyPaths.write(paths,outputs,disk,previousDependencies);
     const enumNamespaceUsers=await enumNamespaces(out,paths,macroEnumUsers,activeNamespaces,previousNamespaces,dependencyUsers);
     projectAliases(paths,aliases);
     if (compatUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));

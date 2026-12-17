@@ -5,22 +5,26 @@ import { checkSimilarity, similarity } from "./similarity";
 type UnitVariant={name:string; docs:string[]; value?:string};
 
 export function unitEnum(name:string,variants:UnitVariant[],trailingDocs:string[]=[]) {
+  return renderUnit(name,variants,trailingDocs).ts;
+}
+
+function renderUnit(name:string,variants:UnitVariant[],trailingDocs:string[]=[]) {
   const lines=["export enum "+name+" {"];
-  const names=new Set<string>(),values=new Set<number>();
+  const discriminants=new Map<string,number>(),values=new Set<number>();
   let next=0;
   for (const variant of variants) {
     if (variant.value!==undefined) {
       const literal=variant.value.replaceAll("_","");
       next=literal.startsWith("-") ? -Number(literal.slice(1)) : Number(literal);
     }
-    if (names.has(variant.name) || variant.name==="__proto__" || !Number.isSafeInteger(next) || values.has(next))
+    if (discriminants.has(variant.name) || variant.name==="__proto__" || !Number.isSafeInteger(next) || values.has(next))
       throw new SyntaxError("無效的列舉成員或數值 "+name+"::"+variant.name);
-    names.add(variant.name);
+    discriminants.set(variant.name,next);
     values.add(next++);
     const suffix=variant.value===undefined ? "" : " = "+variant.value;
     lines.push(...variant.docs,"    "+variant.name+suffix+",");
   }
-  return [...lines,...trailingDocs,"}"].join("\n");
+  return {ts:[...lines,...trailingDocs,"}"].join("\n"),discriminants};
 }
 
 // Only the declaration travels across the package boundary. Never infer
@@ -51,6 +55,10 @@ export function numericEnum(name:string,body:string[],identity:string,deriveDefa
         if (selected!==undefined) throw new SyntaxError("重複的預設變體 "+identity);
         selected="";
       }
+      if (/^# \[ stable \( feature = "\w+" , since = "[0-9.]+" \) \]$/.test(attr)) {
+        i=end;
+        continue;
+      }
       if (attr==="# [ deprecated ]") docs.push("    /** @deprecated */");
       else if (end===i+6 && body[i+2]==="deprecated" && body[i+3]==="=" && /^"[\s\S]*"$/.test(body[i+4])) {
         const message=body[i+4].slice(1,-1).replaceAll("*/","* /");
@@ -76,16 +84,16 @@ export function numericEnum(name:string,body:string[],identity:string,deriveDefa
     if (i<body.length && body[i++]!==",") throw new SyntaxError("需要無資料的外部列舉 "+identity);
     variants.push({name:member,docs,value});
   }
-  const ts=unitEnum(name,variants);
+  const {ts,discriminants}=renderUnit(name,variants);
   const source="pub enum "+name+" { "+body.join(" ")+" }";
   checkSimilarity(identity,source,ts);
   // Each projection contains exactly one enum. Its default export is
   // private to explicit method imports and never forwarded by export *.
   if (selected) {
     const extended=ts+"\nexport default () => "+name+"."+selected+";";
-    if (similarity(source,extended)>=0.6) return {ts:extended+"\n",hasDefault:true,selected};
+    if (similarity(source,extended)>=0.6) return {ts:extended+"\n",hasDefault:true,selected,discriminants};
   }
-  return {ts:ts+"\n",hasDefault:false,selected,variants:variants.map(v=>v.name)};
+  return {ts:ts+"\n",hasDefault:false,selected,discriminants,variants:[...discriminants.keys()]};
 }
 
 export type LiteralMatch={id:string;source:string;arms:{names:string[];value:string}[]};

@@ -1678,3 +1678,9 @@ rustc_abi 的 Float 宣告加上 is_ieee 單獨轉成 switch 約 47.72%。一起
 已按宣告方法的 trait 所在模組解析 Option 內的列舉，核對原始宣告、翻譯後簽名及實際產生的布林方法。以 rustc_abi 的同一個 Float 模組匯入 is_ieee。連鎖 if let Some 目前支援彼此獨立的查詢，使用 && 短路、暫存綁定和二元組解構，只有兩次查詢都成功才使用向量元素型別。分支限定同型別的區域變數。支援 is_some、單一布林方法的 is_some_and 斷言，以及窮舉無資料列舉並轉送到 trait 方法的回傳式 match。共用 assert 的錯誤訊息已改為一般斷言失敗。
 
 cast_float_to_int 方法相似度 64.92%，從上游取到 fcmp 的 builder.rs 片段為 60.68%。兩架構各通過 350 個檔案嚴格檢查。ARM64 Native AOT 為 proven 73、guarded 0、unknown 0、causes 0。Bun、ARM64 原生和 QEMU x64 的測試後端均驗證有號純量、無號向量呼叫、原始目標型別、短路順序，以及非 IEEE、非浮點、非整數和兩種純量與向量混用的拒絕行為。完整檔案下一個待處理的是 three_way_compare，包含區域 use std::cmp::Ordering 和閉包。
+
+### 標準庫的數字列舉與區域 use
+
+提供 Rust library 來源時，可從標準庫解析公開的無資料列舉。std::cmp::Ordering 與 core::cmp::Ordering 共用定義，顯式匯入、完整路徑和純型別匯入都指向同一份數字列舉。辨識標準庫的 stable 版本屬性，保留明示負值。區域 use 經核對可共用同名且同來源的外層匯入。只有在名稱不會影響其他區塊時，才將區域列舉匯入直接提升成具名 import。外部列舉的 as i8 轉型會先驗證變體數值，在範圍內保留 as i8，超出範圍則用位移截斷並保留符號。原子操作的 Ordering 維持原本的來源檢查。
+
+實際 core/src/cmp.rs 的 Ordering 投影相似度 89.13%，Less、Equal、Greater 分別為 -1、0、1。測試用的具名與區域匯入組合為 61.76%，完整路徑版本為 60.84%。單獨只包含一個短區域匯入函式的人工測例為 40.82%，仍受整檔門檻阻擋。兩架構各通過含測試程式的 257 個檔案嚴格檢查。Bun、ARM64 原生和 QEMU x64 都得到相同結果，Native AOT 為 proven 1、guarded 0、unknown 0、causes 0。另以 compiler 中直接寫 use std::cmp::Ordering; 的 26 個來源檔測試解析，兩架構都能處理 23 個模組匯入和 3 個區塊匯入。這只驗證各檔案的匯入環境及簡短呼叫，three_way_compare 的完整方法仍待翻譯。
