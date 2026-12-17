@@ -9274,3 +9274,27 @@ pub(crate) use private as internal;
     expect(m.resolvePath(file,["crate","client","Alias"])?.file).toBe(join(src,"../pkg/src/lib.rs"));
   });
 });
+
+test("macro_use and direct package macros bind $crate independently of caller modules",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nsupplier={package="make-items",version="0.2"}',
+    "src/lib.rs":`#[macro_use(expose)] extern crate supplier as renamed;
+mod client {
+  mod supplier { pub struct Shared; }
+  expose!(FromPrelude);
+}
+supplier::expose!(Direct);
+use supplier::expose as make;
+make!(Named);`,
+    "../pkg/Cargo.toml":'[package]\nname="make-items"\nversion="0.2.9"\nedition="2024"',
+    "../pkg/src/lib.rs":`pub enum Shared { Real }
+#[macro_export] macro_rules! expose { ($n:ident)=>{ $crate::helper!($n); } }
+#[macro_export] macro_rules! helper { ($n:ident)=>{ pub use $crate::Shared as $n; } }`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../pkg")]);
+    const file=join(src,"src/lib.rs");
+    for (const path of [["client","FromPrelude"],["Direct"],["Named"]]) {
+      expect(m.resolvePath(file,["crate",...path])?.file).toBe(join(src,"../pkg/src/lib.rs"));
+    }
+  });
+});

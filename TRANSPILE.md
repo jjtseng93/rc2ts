@@ -2210,3 +2210,13 @@ rustc_target/src/lib.rs 先宣告 mod spec，後面才透過 use target_spec_enu
 以改名套件經由 gateway 產生 Ordering，使用端兩個比較函式含匯入相似度 62.96%。兩架構嚴格檢查通過，Bun、ARM64 原生程式和 QEMU x64 Bun 均輸出 0、2、1、0，ARM64 AOT causes 0。
 
 完整測試 299 項通過，嚴格檢查 279 檔通過。兩架構各完整翻譯 31 檔，整樹輸出和三組匯入稽核均與上版一致。
+
+### 直接呼叫與 macro_use 的 $crate 來源（解析已修正，跨模組輸出待決）
+
+先前從套件原始碼取得巨集規則時，只把呼叫端的相依名稱代回 $crate。以 #[macro_use(expose)] extern crate supplier as renamed 引入巨集，若子模組也有 mod supplier，展開的 pub use $crate::Shared 會誤指向呼叫端的同名結構。現在規則和定義套件一起傳遞，直接呼叫、具名改名、macro_use 和隱式 prelude 共用解析流程。明確提供的獨立巨集檔仍沿用設定的名稱。
+
+測試中輔助巨集同時匯入外部 Shared 並在本地產生 Ordering。先確認 Shared 的來源檔，再翻譯使用本地 Ordering 的比較函式。相似度 62.96%，ARM64 AOT causes 0，兩架構嚴格檢查通過，Bun、ARM64 原生程式和 QEMU x64 Bun 均輸出 0、2、1、0。
+
+另一個實驗直接用外部 Shared 改名為 Ordering，經由尚未翻譯的本地模組轉匯出。改成 import { Shared as Ordering } from "dep:make-items-0.2.9::Shared" 能執行，ARM64 AOT causes 0，但相似度只有 57.70%。未納入此輸出變更，現階段仍會回報依賴未翻譯。待決方案包括自動建立保留本地名稱的轉匯出檔和 tsconfig 對應、接受完整套件路徑，或只保留來源解析。
+
+完整測試 300 項通過，嚴格檢查 279 檔通過。三組匯入稽核和整樹輸出與前版一致，兩架構各完整翻譯 31 檔。

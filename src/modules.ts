@@ -75,7 +75,7 @@ type Crate = {
   external: Set<string>;
   imports: Map<string,string>;
   prelude: ReadonlySet<string>;
-  sourceRules:(crate:Crate,path:string[],implicit?:boolean)=>Rule[]|undefined;
+  sourceRules:(crate:Crate,path:string[],implicit?:boolean)=>{origin:string;rules:Rule[]}|undefined;
   macroSources: ReadonlyMap<string,Map<string,Rule[]>>;
 };
 // Child files are read lazily. Keep the macro_rules chain that was visible
@@ -762,10 +762,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     if (tokens[invocation+1] === "!") {
       const macro = tokens[invocation];
       const path = invocation === end ? scope.uses.find(u=>u.local===macro && !u.extern)?.path : tokens.slice(end,invocation+1).filter(t=>t!=="::");
-      const external = path && (externAvailable(scope.crate,path[0]) || scope.crate.dependencies.has(path[0]))
-        ? scope.crate.macroSources.get(path[0])?.get(path.slice(1).join("::")) ?? scope.crate.sourceRules(scope.crate,path)
+      const external = path && (path[0].startsWith("$crate:") || externAvailable(scope.crate,path[0]) || scope.crate.dependencies.has(path[0]))
+        ? scope.crate.sourceRules(scope.crate,path)
         : undefined;
-      let rules = external;
+      let rules = external?.rules;
       if (invocation === end) {
         let binding=scope.textual;
         while (binding && binding.name!==macro) binding=binding.previous;
@@ -781,10 +781,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (rules) {
         const args = tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
-        const expanded = expandImports(rules,args,rules===external ? path?.[0] : undefined);
+        const expanded = expandImports(rules,args,rules===external?.rules ? external.origin : undefined);
         if (expanded) {
           scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
-          if (!depth && path && rules===external && path.at(-1)==="bitflags")
+          if (!depth && path && rules===external?.rules && path.at(-1)==="bitflags")
             recordFlags(scope,path,args,tokens.slice(end,groupEnd(tokens,invocation+2)).join(" "));
         }
       } else if (["(","[","{"].includes(tokens[invocation+2])) {
@@ -1098,6 +1098,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // Explicit, read-only package directories. Do not guess registry paths or
   // resolve an undeclared package just because its source was supplied.
   const packages=new Map<string,{dir:string; version:string}[]>();
+  const macroOrigins=new Map<string,Crate>();
   const packageRoots=new Map<string,string>();
   for (const source of crateSources) {
     const dir=realpathSync(source);
@@ -1508,15 +1509,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // Follow explicit package dependencies for macro-generated declarations.
   // Guard against recursive package lookups while scanning the provider.
   const loadingRules=new Set<Crate>();
-  function sourceRules(crate:Crate,path:string[],implicit=false):Rule[]|undefined {
-    if (path.length<2 || (crate.sourceRoot!==root && (implicit || !packageRoots.has(crate.sourceRoot)))) return;
+  function sourceRules(crate:Crate,path:string[],implicit=false) {
+    if (path.length<2) return;
     const [alias,...parts]=path;
+    if (!implicit || crate.prelude.has(path.join("::"))) {
+      const supplied=crate.macroSources.get(alias)?.get(parts.join("::"));
+      if (supplied) return {origin:alias,rules:supplied};
+      if (implicit) return;
+    }
+    if (crate.sourceRoot!==root && (implicit || !packageRoots.has(crate.sourceRoot))) return;
     const dir=implicit ? undefined : crate.dependencies.get(alias);
-    const origin=dir ? owners.get(dir) : sysroot.get(alias);
+    const origin=macroOrigins.get(alias) ?? (dir ? owners.get(dir) : sysroot.get(alias));
     if (!origin || origin.sourceRoot===root || loadingRules.has(origin) || origin===crate) return;
     loadingRules.add(origin);
-    try { return exportedRules(origin,parts,implicit,crate.edition); }
-    finally { loadingRules.delete(origin); }
+    try {
+      const rules=exportedRules(origin,parts,implicit,crate.edition);
+      return rules && {origin:macroOrigin(origin,crate),rules};
+    } finally { loadingRules.delete(origin); }
   }
   function exportedRules(origin:Crate,parts:string[],implicit:boolean,editionName:string) {
     const base=rootScope(origin);
@@ -1588,8 +1597,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     while (base.parent) base=base.parent;
     for (const {crate:origin,only} of base.macroImports ?? []) {
       if (only && !only.includes(name)) continue;
-      const rules=scope.crate.macroSources.get(origin)?.get(name) ?? sourceRules(scope.crate,[origin,name]);
-      if (rules) return {origin,rules};
+      const binding=sourceRules(scope.crate,[origin,name]);
+      if (binding) return {...binding,alias:origin};
     }
   }
 
@@ -1618,13 +1627,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!source && !def) {
         const imported=importedMacro(scope,path[0]);
         if (!imported && scope.typePrelude===false) continue;
-        const origin=imported?.origin ?? (scope.typePrelude || "std");
-        const rules=imported?.rules ?? (scope.crate.prelude.has(origin+"::"+path[0])
-          ? scope.crate.macroSources.get(origin)?.get(path[0]) : sourceRules(scope.crate,[origin,path[0]],true));
-        const expanded=rules && expandImports(rules,args,origin);
+        const binding=imported ?? sourceRules(scope.crate,[scope.typePrelude || "std",path[0]],true);
+        const expanded=binding && expandImports(binding.rules,args,binding.origin);
         if (expanded) {
           scan(scope,configure(expanded,scope.crate.cfg,true),child,1);
-          if (flagSource && imported) recordFlags(scope,[origin,path[0]],args,flagSource);
+          if (flagSource && imported) recordFlags(scope,[imported.alias,path[0]],args,flagSource);
         }
       }
       if (!def && source?.length) {
@@ -1688,7 +1695,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
   }
 
-  const macroOrigins=new Map<string,Crate>();
   function macroOrigin(origin:Crate,caller:Crate) {
     if (origin===caller) return "crate";
     const token="$crate:"+(packageRoots.get(origin.sourceRoot) ?? origin.name);
