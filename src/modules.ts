@@ -31,7 +31,7 @@ import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
 import { type Rule, importRules, expandImports } from "./macro-imports";
-import { stringItemEnd, constSliceElement, cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
+import { stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
@@ -1248,7 +1248,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!entry.startsWith(sourceRoot + sep) || (sourceRoot!==root && !within(sourceRoot,entry))) continue;
     const dependencies = new Map<string,string>();
     const external = new Set<string>();
-    const cfg=new Set(flags);
+    const cfg=standard && name==="core" ? new CoreCfg(flags) : new Set(flags);
     if (sourceRoot===root) for (const rule of targets.withoutCfg ?? []) {
       const [pkg,flag]=rule.split(":");
       if (pkg===name) cfg.delete(flag);
@@ -5338,7 +5338,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const item=imported(scope,scalar),def=item?.def;
       if (!item || !def || !visible(item,scope) || item.variant || def.kind!=="type" ||
           def.owner.crate!==sysroot.get("core") || rustPath(def.owner,def.name)!=="core::ffi::primitives::c_uint" ||
-          !(scope.crate.cfg.has("target_arch=aarch64") || scope.crate.cfg.has("target_arch=x86_64")))
+          !scope.crate.cfg.has("target_c_int=i32") || scope.crate.cfg.has("target_c_int=i16"))
         throw new SyntaxError("無法確認無號整數來源 "+scalar.path.join("::")+(def ? " "+rustPath(def.owner,def.name) : ""));
     }
     function renderTable(scope:Scope,{scalar,module,name,tag,rows}:ConstantTable) {

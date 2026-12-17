@@ -9,7 +9,7 @@ import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
 import { isSourceOption, sourceOptions } from "../src/source-options";
 import { similarity } from "../src/similarity";
-import { configure, hostCfg, rustTokens, targetTriple } from "../src/rust";
+import { configure, CoreCfg, hostCfg, rustTokens, targetTriple } from "../src/rust";
 import type { AuditTargets } from "../src/audit-targets";
 import { auditTree, lockedSources, lockedDependencies } from "../src/import-audit";
 import { cacheSource } from "../src/cache-sources";
@@ -10623,6 +10623,11 @@ test("transparent integer tables verify expanded constants and restricted glob r
     const methods=await import(join(out,"app/src/direct.ts"));
     expect([methods.debug_kind(),methods.type_kind()]).toEqual([0,19]);
     expect(()=>consumer("client",client,ts.replace("FIXED_MD_KIND(0)","FIXED_MD_KIND(1)"))).toThrow("常數表與來源不符");
+    const narrowFlags=hostCfg();
+    narrowFlags.delete("target_c_int=i32");
+    narrowFlags.add("target_c_int=i16");
+    const narrow=moduleIndex(src,out,narrowFlags,undefined,join(src,"../sys"));
+    expect(()=>translate(rs,target,narrow.resolver(file,target,()=>undefined,true))).toThrow("無號整數來源");
     expect(()=>emit(rs.replace("libc::c_uint","libc::Other as c_uint"))).toThrow("無號整數來源");
     expect(()=>emit(rs.replace("MD_dbg, 0","MD_dbg, 4294967296"))).toThrow();
     expect(()=>emit(rs.replace("MD_dbg, 0","MD_prof, 0"))).toThrow();
@@ -11353,4 +11358,43 @@ fn other() { custom::cfg_select!(arg); let x = cfg_select!(false => f::<T, U>(),
   expect(result).toEqual(rustTokens(rs.replace("cfg_select!(false => f::<T, U>(), _ => 2)","2")));
   expect(()=>configure(rustTokens("fn f() { cfg_select! { false => { use crate::Bad; } } }"),new Set()))
     .toThrow("沒有符合的分支");
+});
+
+test("only sysroot core expands crate::cfg_select when importing target-specific definitions",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"use core::ffi::Arm; use core::ffi::Intel;",
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/core/src/lib.rs":"pub mod ffi;",
+    "../sys/core/src/ffi.rs":`crate::cfg_select! {
+      target_arch = "aarch64" => { pub struct Arm; }
+      target_arch = "x86_64" => { pub struct Intel; }
+    }`,
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(src,out,hostCfg(arch),undefined,join(src,"../sys"));
+      expect(m.audit().records.map(r=>r.status)).toEqual(arch==="arm64" ?
+        ["dependency","unresolved"] : ["unresolved","dependency"]);
+    }
+  });
+  const custom=rustTokens("crate::cfg_select!(custom);");
+  expect(configure(custom,hostCfg(),true)).toEqual(custom);
+});
+
+test("core C aliases follow the target ABI even under a local cfg_select macro",()=>{
+  const rs=rustTokens(`macro_rules! cfg_select { () => {} }
+    type c_char = crate::cfg_select! { target_c_char="i8"=>i8, target_c_char="u8"=>u8 };
+    type c_long = crate::cfg_select! { target_c_long="i32"=>i32, target_c_long="i64"=>i64 };
+    fn f() {
+      #[cfg(false)] crate::cfg_select! { false => { use missing::Bad; } }
+      crate::cfg_select! { target_c_int="i32" => { use crate::Integer; } }
+      cfg_select!();
+    }`);
+  for (const arch of ["arm64","x64"]) {
+    const char=arch==="arm64" && !["win32","darwin"].includes(process.platform) ? "u8" : "i8";
+    const long=process.platform==="win32" ? "i32" : "i64";
+    const result=configure(rs,new CoreCfg(hostCfg(arch)),true).join(" ");
+    expect(result).toContain("type c_char = "+char+" ; type c_long = "+long+" ;");
+    expect(result).toContain("fn f ( ) { use crate :: Integer ; cfg_select ! ( ) ; }");
+  }
 });

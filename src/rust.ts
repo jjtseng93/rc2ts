@@ -75,9 +75,14 @@ export function hostCfg(targetArch?:string): Set<string> {
   if (["x86_64","aarch64"].includes(arch)) atomics.push("64");
   if (arch==="aarch64") atomics.push("128");
   const features=arch==="x86_64" ? ["fxsr","sse","sse2"] : arch==="aarch64" ? ["neon"] : [];
-  return new Set([...features.map(f=>"target_feature="+f),"target_has_atomic","target_has_atomic_load_store",...atomics.flatMap(width=>["target_has_atomic="+width,"target_has_atomic_load_store="+width]),family, "target_env=" + hostEnv, "debug_assertions", "panic=unwind", "target_endian=little",
+  // rustc_session::config::cfg and Target::infer_c_{char,long} for the supported hosts.
+  const width=["ia32","arm"].includes(arch) ? 32 : 64;
+  const unsignedChar=["aarch64","arm"].includes(arch) && os!=="windows" && os!=="macos";
+  const cTypes=["target_c_char="+(unsignedChar ? "u8" : "i8"),"target_c_short=i16","target_c_int=i32",
+    "target_c_long="+(width===64 && os!=="windows" ? "i64" : "i32"),"target_c_longlong=i64","target_c_float=f32","target_c_double=f64"];
+  return new Set([...cTypes,...features.map(f=>"target_feature="+f),"target_has_atomic","target_has_atomic_load_store",...atomics.flatMap(width=>["target_has_atomic="+width,"target_has_atomic_load_store="+width]),family, "target_env=" + hostEnv, "debug_assertions", "panic=unwind", "target_endian=little",
     "target_family=" + family, "target_arch=" + arch, "target_os=" + os,
-    "target_pointer_width=" + (["ia32","arm"].includes(arch) ? 32 : 64)]);
+    "target_pointer_width=" + width]);
 }
 
 export function cfgMatches(predicate: string[], flags: ReadonlySet<string>): boolean {
@@ -211,6 +216,16 @@ export function expressionEnd(tokens:string[],pos:number,stop:string):number {
   return angles ? -1 : pos;
 }
 
+// Only the standard library core crate owns the built-in crate::cfg_select.
+// Keep this context separate from flags visible to Rust cfg predicates.
+export class CoreCfg extends Set<string> {}
+
+function cfgSelectIndex(tokens:string[],i:number,flags:ReadonlySet<string>,shadowed:boolean) {
+  if (tokens[i-1]==="::") return -1;
+  if (flags instanceof CoreCfg && tokens[i]==="crate" && tokens[i+1]==="::" && tokens[i+2]==="cfg_select") return i+2;
+  return !shadowed && tokens[i]==="cfg_select" ? i : -1;
+}
+
 // Apply cfg before discovering imports and rendering enabled items.
 export function configure(tokens: string[], flags: ReadonlySet<string>, discovery = false): string[] {
   return configureAt(tokens,flags,discovery,0);
@@ -231,7 +246,9 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
       i=after;
       continue;
     }
-    if (shadow===undefined && tokens[i] === "cfg_select" && tokens[i-1]!=="::" && tokens[i+1] === "!" && closers.has(tokens[i+2])) {
+    const select=cfgSelectIndex(tokens,i,flags,shadow!==undefined);
+    if (select>=0 && tokens[select+1]==="!" && closers.has(tokens[select+2])) {
+      i=select;
       const end = groupEnd(tokens,i+2);
       const arms = tokens.slice(i+3,end-1).filter(t=>!t.startsWith("//"));
       let matched=false;
@@ -296,7 +313,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     }
     let last=j;
     while (tokens[last+1]==="::") last+=2;
-    const invocation=((discovery && !braces) || tokens[j]==="cfg_select") && tokens[last+1]==="!" && closers.has(tokens[last+2]);
+    const invocation=((discovery && !braces) || cfgSelectIndex(tokens,j,flags,shadow!==undefined)===last) && tokens[last+1]==="!" && closers.has(tokens[last+2]);
     if (braces && (tokens[j]==="if" || tokens[j]==="{" || tokens[j]==="let")) {
       if (!enabled) i=tokens[j]==="if" ? conditionalEnd(tokens,j) : itemEnd(tokens,j);
       else if (!discovery) out.push(...attrs);

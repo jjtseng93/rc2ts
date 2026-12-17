@@ -2630,3 +2630,13 @@ macro name(...) { ... } 的參數與本文都要等到代入後才處理 cfg。�
 回歸測試涵蓋 rustc_codegen_gcc 的 master、rustc_ast_lowering 和 rustc_data_structures 的 debug_assertions 兩種設定，另測試依架構選擇區塊別名及兄弟函式隔離。取用 metadata.rs 的兩組 DWARF 匯入，在測試函式中加入指標寬度選擇，未啟用的分支指向不存在的依賴。片段相似度 62.13%，上游 dwarf_const.rs 整檔為 60.60%。ARM64 Bun、原生 AOT、QEMU x64 Bun 的 11 個結果一致，ARM64 Native AOT causes 為 0。這個測試未翻譯完整的 metadata.rs。
 
 完整測試 362 項、嚴格型別檢查 301 檔通過。五組匯入稽核合併報告不變。ARM64 與 x64 各完成 41 檔，TS 輸出與其餘 2,236 檔的錯誤清單不變。
+
+### core 的 crate::cfg_select! 與 C 型別匯入
+
+已解決標準庫 core 中帶 crate:: 路徑的 cfg_select!。只在提供的標準庫 core 內辨識這個路徑，保留其他 crate 的同名自訂巨集。區域 macro_rules! 可以遮蔽無前綴的呼叫，帶 crate:: 的呼叫仍從根模組選擇。
+
+單獨啟用展開時，缺少 target_c_* 條件使 ARM64、x64 各有 41 筆匯入找不到符合的分支，包含 rustc_codegen_llvm 的 libc::c_uint。依 rustc_session/src/config/cfg.rs 和 rustc_target/src/spec/mod.rs 補上 7 個 C 型別條件。LLVM 常數表只允許確認為 32 位元的 C int，測試另含 16 位元的拒絕案例。
+
+用 Linux ARM64 和 x64 設定分別處理上游 core/src/ffi/va_list.rs、ffi/primitives.rs、hint.rs，三檔共 20 處 crate::cfg_select! 都完成選擇。ARM64 的 c_char 是 u8，VaListInner 含 gr_top，x64 則是 i8 和 gp_offset。這裡驗證的是條件展開，尚未把這三檔翻成 TS。
+
+五組稽核合併結果與上一版相同，涵蓋 2,277 檔。兩架構各產生 41 檔，其餘 2,236 檔失敗清單不變。完整測試 364 項通過，另在更新 c_uint 寬度檢查後重跑相關 8 項，嚴格型別檢查 301 檔通過。dwarf_const.rs 整檔相似度 60.60%，metadata.rs 衍生的匯入測試片段 62.13%。ARM64 Bun、ARM64 原生 AOT 與 QEMU x64 Bun 的 11 個結果一致，原生 AOT causes 為 0。
