@@ -6578,6 +6578,37 @@ pub struct Packet<T> { pub key: Key, pub body: T, pub previous: Option<T>, priva
   });
 });
 
+test("LLVM memory operations resolve SSA flags in assertions and preserve error messages",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_llvm/src/builder.rs");
+  const src=readFileSync(file,"utf8"),names=["memcpy","memmove","memset"];
+  // Isolate the two upstream statements from the FFI calls that follow.
+  const rs=src.match(/use rustc_codegen_ssa::MemFlags;/)![0]+"\n"+names.map(name=>{
+    const method=src.slice(src.indexOf("    fn "+name+"(")).split("\n    }")[0];
+    const guard=method.match(/assert!\(!flags.contains\([^;]+;/)![0];
+    const check=method.match(/let is_volatile = flags.contains\([^;]+;/)![0];
+    return "pub fn "+name+"(flags: MemFlags) -> bool {\n"+guard+"\n"+check+"\nis_volatile\n}";
+  }).join("\n");
+  await fixture(flagSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex(root,join(out,arch),hostCfg(arch),undefined,undefined,[join(out,"../flags")]);
+      const target=m.target(file),render=(src:string)=>translate(src,target,m.resolver(file,target,()=>undefined,true));
+      expect(()=>render(rs.replace("non-temporal","{}"))).toThrow("格式化");
+      expect(()=>render(rs.replace("flags: MemFlags","flags: MemFlags, assert: bool"))).toThrow("assert");
+      expect(()=>render(rs.replace("::NONTEMPORAL","::UNKNOWN"))).toThrow("未匯出旗標");
+      const ts=render(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      for (const name of names) {
+        expect(api[name](0)).toBe(false);
+        expect(api[name](9)).toBe(true);
+        expect(()=>api[name](3)).toThrow("non-temporal "+name+" not supported");
+      }
+    }
+  });
+},30000);
+
 test("flag values require verified package rules, widths and constants",async()=>{
   const flags=`bits::bitflags! { pub struct MemFlags: u8 {
     const VOLATILE = 1 << 0;

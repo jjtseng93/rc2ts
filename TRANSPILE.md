@@ -1704,3 +1704,7 @@ cast_float_to_int 方法相似度 64.92%，從上游取到 fcmp 的 builder.rs �
 ### 匯入 bitflags 的 contains
 
 對已解析的旗標參數，先驗證套件巨集展開的公開 contains 確實委派給內部實作，再核對內部以位元交集檢查子集。Flags.contains 使用原來的數字表示，支援同一匯入名稱的常數和 empty()，拒絕不同來源、名稱遮蔽及改過運算的巨集。SSA、LLVM、GCC 用到的三個 MemFlags 呼叫式相似度為 76.92% 至 81.63%，原始旗標模組為 60%。只包三個布林查詢的人工短檔為 55.15%，改成 number 別名仍只有 58.64%，保留由 empty 推導的型別和原有整檔門檻。使用 bitflags 2.13.2 測試所有 256 種 u8 值，Bun、ARM64 原生和 QEMU x64 結果一致，ARM64 Native AOT causes 0。
+
+### LLVM 記憶體操作中的旗標斷言
+
+支援函式區塊內的 assert! 搭配已驗證的旗標 contains、可選的否定和字串訊息。拒絕遮蔽 assert、未知旗標和格式化訊息。從 LLVM builder 的 memcpy、memmove、memset 各抽出原有斷言和 is_volatile 綁定，包成只接受 MemFlags 的測試函式，整組相似度 67.59%。此測試不包含 LLVM FFI 或記憶體操作。兩架構各 253 個檔案嚴格檢查通過。測試程式直接讀取捕捉例外的 message 時有一個 caught-exception，改以 String(e) 比較完整錯誤後 ARM64 Native AOT causes 0，QEMU x64 結果相同。既有 SSA 探針仍為 proven 94、causes 0。

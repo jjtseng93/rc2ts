@@ -1149,6 +1149,25 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         skipUse();
         continue;
       }
+      if (peek()==="assert" && tokens[pos+1]==="!") {
+        if (bindings.has("assert") || paramsByName.has("assert") || locals.has("assert") ||
+            frames.some(frame=>frame.some(u=>u.glob || u.local==="assert")) ||
+            !resolveUse.standardPrelude?.(nested,["assert"],privateGlobs))
+          throw new SyntaxError("無法確認 assert 來源");
+        sequence("assert","!","(");
+        const negate=take("!"),receiver=ident(),owner=paramsByName.get(receiver);
+        sequence(".","contains");
+        const condition=owner && flagContains(receiver,owner,id=>locals.has(receiver) || locals.has(id) || paramsByName.has(id));
+        if (!condition) throw new SyntaxError("無法確認斷言旗標 "+receiver);
+        expect(",");
+        const message=stringLiteral();
+        if (/[{}]/.test(message)) throw new SyntaxError("未支援的格式化斷言訊息");
+        take(",");
+        sequence(")",";");
+        imports.add("assert");
+        lines.push(inner+"assert("+(negate ? "!" : "")+condition+", "+message+");");
+        continue;
+      }
       if (peek() !== "let") break;
       expect("let");
       const mutable = take("mut");

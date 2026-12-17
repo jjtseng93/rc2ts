@@ -49,8 +49,8 @@ export class Flags {
   }
 }
 
-export function assert(condition:boolean):void {
-  if (!condition) throw new RangeError("assertion failed");
+export function assert(condition:boolean,message="assertion failed"):void {
+  if (!condition) throw new RangeError(message);
 }
 export function u32(value:number):u32 {
   assert(Number.isInteger(value) && value>=0 && value<=0xffff_ffff);
