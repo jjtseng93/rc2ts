@@ -296,6 +296,8 @@ import type { CandidateStep, MethodAutoderefBadTy, MethodAutoderefStepsResult } 
 
 透過公開轉送匯入無資料列舉時，若使用變體且提供端還未完整翻譯，可按需產生數字列舉。例如 `use rustc_structures::CrateType;` 在使用 `CrateType::Rlib` 時會對應至 `enum:rustc_structures::CrateType`。自動產生的 tsconfig 指向定義端的 `.enum.ts`。多個變體以 `|` 共用 match 分支時會產生連續的 switch case。這條路徑支援隱含序號與安全整數範圍內的明確判別值，也支援同 crate 透過 pub(crate) 轉送的列舉。數值不連續時保留缺口，重複或超出安全整數範圍則停止。尚未提供列舉方法或 trait 實作。
 
+數字列舉若有以 `match self` 完整列出變體、回傳布林或字串常值的公開方法，翻譯器可將方法與列舉一起產生。例如參數型別為 `rustc_lint_defs::Level` 時，`level.is_error()` 會轉為 `rustc_lint_defs.Level$is_error(level)`。數字沒有 Rust 的實例方法，產生的名稱包含列舉名，避免與模組函式衝突。具名匯入、私有萬用匯入、重新匯出與模組別名都會核對原始定義。`tsconfig.json` 記錄各使用端需要的轉送，增量更新時移除已無人使用的方法轉送。
+
 同一 Rust 群組內來自相同模組的列舉可共用一條 TS 匯入。私有的模組匯入也能按需使用這個機制。例如 `use crate::llvm;` 使用到的列舉來自 ffi 時，翻譯器可建立 `import * as llvm from "rustc_codegen_llvm/llvm/ffi";`，而 `llvm::debuginfo` 另用 `llvm__debuginfo`。仍須通過 Rust 可見性檢查，無法用部分列舉代替未翻譯的函式。
 
 當同一模組轉送不同來源的無資料列舉，或透過 `pub use ... as ...` 改名時，產生的 `.enums.ts` 會保留使用端看見的名稱。例如 `use rustc_middle::mir;` 可同時使用 `mir::CallSource` 和 `mir::Mutability`。兩者共用 `rustc_middle/mir` 路徑。增量更新依仍存在的使用端重建轉送清單。

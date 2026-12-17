@@ -8760,3 +8760,70 @@ pub fn lowers_forbidden_lint_level(lint_added_lints: bool, level: Level, old_lev
   for (const pattern of ["Other::Warn","Warn","Level::Warn if enabled"])
     expect(literalMatch(rustTokens(predicate.replace("Level::Warn",pattern)),0,"Level")).toBeUndefined();
 });
+
+test("qualified enum methods follow public routes and expire independently of their variants",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_lint/src/levels.rs");
+  const driver=join(process.cwd(),"compiler/rustc_driver_impl/src/lib.rs");
+  const source=`pub fn lowers_forbidden_lint_level(lint_added_lints: bool, level: rustc_lint_defs::Level, old_level: rustc_lint_defs::Level) -> bool {
+    lint_added_lints && old_level == rustc_lint_defs::Level::Forbid && !level.is_error()
+}`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const build=async(inputs:Map<string,string>,incremental=false)=>{
+        const m=moduleIndex("compiler",dest,hostCfg(arch)),outputs=new Map<string,string>();
+        for (const [file,rs] of inputs) {
+          const target=m.target(file);
+          const ts=translate(rs,target,m.resolver(file,target,()=>undefined,true));
+          expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+          outputs.set(file,ts);
+          await Bun.write(target,ts);
+        }
+        await m.writePaths(outputs,incremental);
+        return m;
+      };
+      const forwarded=source.replaceAll("rustc_lint_defs","rustc_lint");
+      const m=await build(new Map([[file,source],[driver,forwarded]]));
+      const namespace=(crate:string)=>readFileSync(join(dest,crate,"src/lib.enums.ts"),"utf8");
+      for (const [entry,crate] of [[file,"rustc_lint_defs"],[driver,"rustc_lint"]]) {
+        expect(namespace(crate)).toContain('export { is_error as Level$is_error } from "enum:rustc_lint_defs::Level"');
+        const api=await import(m.target(entry));
+        expect(api.lowers_forbidden_lint_level(true,2,5)).toBe(true);
+        expect(api.lowers_forbidden_lint_level(true,4,5)).toBe(false);
+      }
+      const plain=source.replace("!level.is_error()","level != rustc_lint_defs::Level::Deny && level != rustc_lint_defs::Level::Forbid");
+      await build(new Map([[file,plain]]),true);
+      expect(namespace("rustc_lint_defs")).not.toContain("is_error");
+      expect(namespace("rustc_lint_defs")).toContain("export { Level }");
+      expect(namespace("rustc_lint")).toContain("Level$is_error");
+    }
+  });
+},30000);
+
+test("a module alias keeps the enum method separate from a same-named Rust function",async()=>{
+  const upstream=readFileSync("compiler/rustc_lint_defs/src/lib.rs","utf8");
+  const source=`use renamed as lint_defs;
+pub fn lowers_forbidden_lint_level(lint_added_lints: bool, level: lint_defs::Level, old_level: lint_defs::Level) -> bool {
+    lint_added_lints && old_level == lint_defs::Level::Forbid && !level.is_error()
+}`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":upstream.slice(upstream.indexOf("pub enum Level {"),upstream.indexOf("impl IntoDiagArg for Level"))+
+      "pub fn is_error() -> bool { false }",
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":source,
+  },async(src,out)=>{
+    const file=join(src,"demo/src/lib.rs"),m=moduleIndex(src,out),target=m.target(file);
+    const run=(rs:string)=>translate(rs,target,m.resolver(file,target,()=>undefined,true));
+    expect(()=>run(source.replace("level.is_error()","level.unknown()"))).toThrow("未知的列舉方法");
+    expect(()=>run(source.replace("    lint_added_lints","    let lint_defs = false; lint_added_lints"))).toThrow("遮蔽");
+    const ts=run(source);
+    expect(ts).toContain("lint_defs.Level$is_error(level)");
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const {lowers_forbidden_lint_level:lowers}=await import(target);
+    expect(lowers(true,4,5)).toBe(false);
+    expect(lowers(true,3,5)).toBe(true);
+  });
+});

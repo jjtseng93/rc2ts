@@ -2754,19 +2754,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function namespaceFile(via:Scope,internal=false) {
         return target(via.file).replace(/\.ts$/,via.inline.map(id=>"."+id).join("")+(internal ? ".crate.enums.ts" : ".enums.ts"));
       }
-      function requestNamespace(spec:string,view?:{via:Scope;local:string;variant?:string;types?:string;indexName?:string;extra?:ForwardMember[];internal?:boolean;variantType?:boolean}) {
+      function requestNamespace(spec:string,view?:{via:Scope;local:string;variant?:string;types?:string;methods?:string[];indexName?:string;extra?:ForwardMember[];internal?:boolean;variantType?:boolean}) {
         const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
         if (view) {
           const internal=view.internal || view.types?.startsWith("crate-types/");
           const path=namespaceFile(view.via,internal);
           const key=(internal ? "crate/" : "")+rustPath(view.via).replaceAll("::","/");
-          requests.add({spec,key,local:view.local,variantType:view.variantType,variant:view.variant,types:view.types,indexName:view.indexName,extra:view.extra,
+          requests.add({spec,key,local:view.local,variantType:view.variantType,variant:view.variant,types:view.types,indexName:view.indexName,methods:view.methods,extra:view.extra,
             target:"./"+relative(out,path).split(sep).join("/")});
         } else requests.add(spec);
         namespaceRequests.set(resolve(file),requests);
       }
+      const forwardedCalls=new Set<string>();
+      function verifyMethods(def:SymbolDef,name:string,calls:Set<string>) {
+        if (!matchedEnums.has(def)) throw new SyntaxError("無法匯入列舉方法 "+name);
+        const methods=def.owner.enumMatches?.get(def.name);
+        for (const id of calls)
+          if (!methods?.some(m=>m.id===id)) throw new SyntaxError("未知的列舉方法 "+name+"::"+id);
+      }
       function enumProvider(item:Resolved,options:{
-        qualified?:boolean; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string;variant?:string;types?:string}
+        qualified?:boolean; callPath?:string; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string;variant?:string;types?:string}
       }):string|undefined {
         const {qualified,runtime,publicPath,view}=options;
         const {def,via}=item;
@@ -2778,7 +2785,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const key=publicPath ?? rustPath(via,def.name);
         const spec=provideEnum(def,key,body,shape || undefined);
         if (!qualified) providers.set(def,JSON.stringify(spec));
-        if (qualified) requestNamespace(spec,view ?? (indexEnum(def) || shape ? {via,local:def.name} : undefined));
+        const path=options.callPath,calls=path && directives.enumCalls?.get(path);
+        if (qualified && path && calls) {
+          if (qualifiedUnits.get(path)!==def) throw new SyntaxError("列舉方法來源衝突 "+path);
+          verifyMethods(def,path,calls);
+          requestNamespace(spec,{...(view ?? {via,local:def.name}),methods:[...calls]});
+          forwardedCalls.add(path);
+        } else if (qualified) requestNamespace(spec,view ?? (indexEnum(def) || shape ? {via,local:def.name} : undefined));
         return spec;
       }
       function specifier(dep: Scope, item: Resolved,record=true): string {
@@ -3223,7 +3236,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const view=!types && !item.variant && via===def.owner && item.name===def.name
             ? undefined : {via,local:item.name,variant:item.variant,types};
           if (def.kind!=="enum" || item.name!==u.path.at(-1) ||
-              !enumProvider(reference(def),{qualified:true,view}))
+              !enumProvider(reference(def),{qualified:true,view,callPath:u.local+"."+item.name}))
             throw new SyntaxError("無法載入列舉命名空間 "+u.path.join("::"));
           return {u,item,original};
         }
@@ -3744,7 +3757,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
                 continue;
               }
               const view=direct ? undefined : {via,local,variant,types};
-              if (!enumProvider(reference(def),{qualified:true,view}))
+              if (!enumProvider(reference(def),{qualified:true,view,callPath:alias+"."+local}))
                 throw new SyntaxError("無法載入列舉 "+def.name);
             }
             declarations.push("import * as "+alias+" from "+JSON.stringify(spec)+";");
@@ -4006,16 +4019,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         emit(item, name, exported);
       }
       for (const [name,calls] of directives.enumCalls ?? []) {
+        if (forwardedCalls.has(name)) continue;
         const item=(resolved.find(({u})=>!u.glob && u.local===name) ?? globs.get(name))?.item;
         const spec=item && providers.get(item.def);
         const group=spec && groups.get(spec);
-        if (!item || item.variant || !group || !matchedEnums.has(item.def))
-          throw new SyntaxError("無法匯入列舉方法 "+name);
-        const methods=item.def.owner.enumMatches?.get(item.def.name);
-        for (const id of calls) {
-          if (!methods?.some(m=>m.id===id)) throw new SyntaxError("未知的列舉方法 "+name+"::"+id);
-          group.push(id+" as "+tsName(name)+"$"+id);
-        }
+        if (!item || item.variant || !group) throw new SyntaxError("無法匯入列舉方法 "+name);
+        verifyMethods(item.def,name,calls);
+        for (const id of calls) group.push(id+" as "+tsName(name)+"$"+id);
       }
       for (const name of directives.enumDefaults ?? []) {
         const entry=resolved.find(({u})=>!u.glob && u.local===name) ?? globs.get(name);

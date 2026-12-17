@@ -909,8 +909,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         // Parameter types are resolved in the signature. A block use cannot
         // change the enum of an existing parameter, but a local can hide it.
         const globs=!bindings.has(paramType) && privateGlobs.length ? privateGlobs : undefined;
-        if ((binding || globs) && resolveUse.unitVariants?.(paramType,nested,binding,globs)) {
-          if (locals.has(value))
+        const namespace=paramType.includes(".") ? paramType.split(".")[0] : undefined;
+        if ((binding || globs || namespace) && resolveUse.unitVariants?.(paramType,nested,binding,globs)) {
+          if (locals.has(value) || (namespace && (paramsByName.has(namespace) || locals.has(namespace))))
             throw new SyntaxError("列舉方法的匯入可能被遮蔽 "+paramType);
           sequence("(",")");
           const calls=directives.enumCalls ??= new Map<string,Set<string>>();

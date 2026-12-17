@@ -128,7 +128,7 @@ export function opaqueDeclarations(module:string,items:ReadonlyMap<string,string
 // Aggregate verified enum exports without claiming the complete Rust module.
 // Rebuild from all live consumers so incremental runs retain sibling imports.
 export type ForwardMember={name:string;from:string;typeOnly:boolean;namespace?:boolean};
-export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; variant?:string; variantType?:boolean; types?:string; indexName?:string; extra?:ForwardMember[]};
+export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; variant?:string; variantType?:boolean; types?:string; indexName?:string; methods?:string[]; extra?:ForwardMember[]};
 
 export async function enumNamespaces(out:string,paths:Map<string,string>,users:Record<string,string[]>|undefined,
                                      active:Map<string,EnumNamespace[]>,previous?:Record<string,EnumNamespace[]>,
@@ -175,6 +175,19 @@ export async function enumNamespaces(out:string,paths:Map<string,string>,users:R
       if (group.exports.has(name) && group.exports.get(name)!==line)
         throw new SyntaxError("轉送名稱衝突 "+key+"::"+name);
       group.exports.set(name,line);
+    }
+    if (typeof request!=="string" && request.methods) {
+      for (const method of request.methods) {
+        if (!/^[A-Za-z_]\w*$/.test(method) || external || indexName || request.variant)
+          throw new SyntaxError("無效的列舉方法轉送 "+spec);
+        // Rust identifiers cannot contain $, so methods of different
+        // enums can share a namespace without hiding module functions.
+        const alias=local+"$"+method;
+        const line="export { "+method+" as "+alias+" } from "+JSON.stringify(spec)+";";
+        if (group.exports.has(alias) && group.exports.get(alias)!==line)
+          throw new SyntaxError("列舉方法轉送衝突 "+key+"::"+alias);
+        group.exports.set(alias,line);
+      }
     }
     if (typeof request!=="string" && request.types) {
       if ((!external && request.types!==typeSource) ||

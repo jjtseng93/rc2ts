@@ -2110,3 +2110,11 @@ rustc_middle/src/mir/mod.rs 以 pub use terminator::* 轉送名稱，terminator.
 將上次的 lint 等級判斷改成 use rustc_lint_defs::* 後，原輸出只引入列舉，卻保留了數字上的 level.is_error()。Bun 嚴格檢查報 TS2339。現在沿用函式簽名所在模組的萬用匯入查找，從同一份列舉檔載入方法和判別值。區塊內的 use 不會改變參數的型別，局部變數遮蔽接收者時仍會拒絕。
 
 測試函式經 rustc_lint_defs::* 匯入為 62.45%，經 rustc_lint::* 轉送為 61.72%。同時從 rustc_errors::* 引入不同的 Level 時會拒絕，另有明確匯入則以其為準。兩種路徑的六個等級在 Bun、ARM64 原生程式與 QEMU x64 Bun 的結果一致，ARM64 均 proven 6、unknown 0、guarded 0、causes 0。兩架構整樹輸出及三組匯入稽核皆與上版相同。
+
+### 完整列舉路徑與模組別名的方法轉送（已修正）
+
+rustc_errors 的部分參數直接寫 rustc_lint_defs::Level。這類完整路徑原先會產生命名空間匯入，但數字上仍留下 JS 不支援的 is_error()。現在翻譯器會把方法轉送到對應的 .enums.ts，先驗證原始列舉定義和方法，再使用 Level$is_error 這類名稱，避免與同名模組函式衝突。tsconfig 記錄每個使用端的轉送需求。若只移除一個使用端的方法呼叫，該路徑仍能使用原來的變體，其他路徑仍保留所需方法。
+
+沿用 lint 降級條件測試函式，完整路徑 rustc_lint_defs::Level 為 62.54%，經 rustc_lint::Level 轉送為 63.94%，另建含同名函式的測試 crate，使用依賴別名和模組別名為 67.82%。三種寫法均通過兩架構 strict，六個等級的字串與布林判斷在 Bun、ARM64 原生程式和 QEMU x64 Bun 相同，ARM64 proven 9、unknown 0、guarded 0、causes 0。這些是使用端片段的數字，尚未完整翻譯 rustc_errors。
+
+完整測試 286 項、嚴格檢查 279 檔通過。兩架構各完成 31 檔，輸出與三組設定的匯入稽核皆與前版相同。
