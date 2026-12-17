@@ -2,7 +2,7 @@ import {providerModule} from "./query-provider";
 import {displayRecord} from "./record-display";
 import { vectorCopy, vectorMethods } from "./vector-wrapper";
 import { enumDispatch, renderDispatch } from "./enum-dispatch";
-import { traitIntersection } from "./associated-types";
+import { associatedTypes, traitIntersection } from "./associated-types";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
@@ -2993,6 +2993,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const name=ident();
     let generics=regionParameters(true);
     const selfArgs=[...[...regionsInScope].map(id=>"$"+id),"Self"];
+    if (!nested.length && selfArgs.length===1 && peek()==="{" && tokens[pos+1]==="type" && resolveUse.associatedBound) {
+      const end=groupEnd(tokens,pos);
+      const body=tokens.slice(pos+1,end-1).filter(t=>!t.startsWith("//"));
+      if (!body.includes("fn")) {
+        const code=associatedTypes(name,body,new Set(),bound=>{
+          const matches=uses.filter(u=>!u.glob && u.local===bound);
+          const binding=matches[0];
+          if (matches.length>1 || binding?.vis || (!binding && (bindings.has(bound) || privateGlobs.length)) ||
+              !resolveUse.associatedBound!(bound,binding)) throw new SyntaxError("無法確認關聯型別約束 "+bound);
+          if (binding) boundImports.add(bound);
+        });
+        while (pos<end) erasedPositions.add(pos++);
+        return code;
+      }
+    }
     if (!nested.length && selfArgs.length===1 && take("=")) return standardAlias(name);
     if (selfArgs.length===2 && take("=")) return traitAlias(name,selfArgs[0].slice(1));
     if (peek()===":" && !nested.length && regionsInScope.size<=1 && resolveUse.standardBound) {

@@ -73,6 +73,7 @@ export type ResolveUse = {
     boundTypes:Map<string,{arity:number;minimum:number;lifetimes:number}>;
     consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[];
   };
+  associatedBound?:(name:string,binding?:Use)=>boolean;
   standardIdentity?:(binding:Use)=>"never"|"boxedAny"|undefined;
   standardBound?:(path:string[],binding?:Use,kind?:"iterator")=>{spec:string;name:string;empty:boolean;asBase?:()=>void}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;

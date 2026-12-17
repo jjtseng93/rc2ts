@@ -8191,3 +8191,33 @@ test("autodiff record impls share constructor and type imports across grouped en
     }
   });
 },30000);
+
+test("direct SSA BackendTypes resolves imported and prelude bounds, including defaulted trait arguments",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/traits/backend.rs");
+  const raw=readFileSync(file,"utf8");
+  const src=raw.match(/use std::hash::Hash;/)![0]+"\n"+raw.match(/use super::CodegenObject;/)![0]+"\n"+
+    raw.slice(raw.indexOf("pub trait BackendTypes"),raw.indexOf("pub trait CodegenBackend"));
+  await fixture({
+    ...codegenSources,
+    "../sys/core/src/lib.rs":codegenSources["../sys/core/src/lib.rs"]+`
+      pub mod cmp { pub const trait PartialEq<Rhs: PointeeSized = Self> {} pub const trait Eq {} }
+      pub mod hash { pub trait Hash {} pub trait Requires<T> {} pub struct Record; }`,
+    "../sys/std/src/lib.rs":codegenSources["../sys/std/src/lib.rs"].replace("pub use crate::String;",
+      "pub use crate::String; pub use core::cmp::{PartialEq,Eq};")+"pub use core::hash;",
+  },async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex("compiler",join(out,arch),hostCfg(arch),undefined,join(out,"../sys"));
+      const target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("export interface BackendTypes<T = unknown, CodegenObject = T");
+      expect(ts).toContain("DIScope: Copy & Hash & PartialEq & Eq;");
+      expect(run(src.replace("::Hash;","::Hash as H;").replace("+ Hash","+ H"))).toContain("Copy & H & PartialEq");
+      for (const id of ["Requires","Record","Missing"])
+        expect(()=>run(src.replace("::Hash;","::"+id+" as Hash;"))).toThrow();
+      expect(()=>run(src.replace(" + Eq"," + Missing"))).toThrow("無法確認關聯型別約束");
+      expect(()=>run(src.replace("type Value","type Function"))).toThrow("無效的關聯型別");
+    }
+  });
+},30000);

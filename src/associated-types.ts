@@ -3,7 +3,7 @@ import { tsName } from "./rust";
 
 // Project a trait made entirely of associated types. Bounds are type slots,
 // not runtime fields or proof that a Rust trait has been implemented.
-export function associatedTypes(name:string,body:string[],required:Set<string>) {
+export function associatedTypes(name:string,body:string[],required:Set<string>,direct?: (bound:string)=>void) {
   const bounds=new Set<string>(),members=new Map<string,string[]>();
   const id=(s:string)=>!!s && /^[A-Za-z_]\w*$/.test(s) && tsName(s)===s;
   for (let i=0;i<body.length;) {
@@ -24,11 +24,13 @@ export function associatedTypes(name:string,body:string[],required:Set<string>) 
     members.set(member,constraints);
   }
   for (const member of required) if (!members.has(member)) throw new SyntaxError("未知的關聯型別 "+name+"::"+member);
+  if (direct) for (const bound of bounds) direct(bound);
   const params=["T = unknown",...[...bounds].map(b=>b+" = T")];
-  const ts=["export type usize = number","export interface Types<"+params.join(", ")+"> {",
+  const head=direct ? "export interface "+tsName(name) : "export type usize = number\nexport interface Types";
+  const ts=[head+"<"+params.join(", ")+"> {",
     ...[...members].map(([key,types])=>"    "+key+": "+(types.join(" & ") || "T")+";"),"}",""].join("\n");
   checkSimilarity(name,"pub trait "+name+" { "+body.join(" ")+" }",ts);
-  return ts;
+  return direct ? ts.trimEnd() : ts;
 }
 
 // A local trait alias and its reexport must agree on every component,

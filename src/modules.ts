@@ -124,6 +124,7 @@ type SymbolDef = {
   slots?:Set<string>;
   genericTuple?:ReturnType<typeof genericTuple>;
   associatedBody?:string[];
+  defaultTraitArgs?:boolean;
   plainBounds?:string[];
   boundedTrait?:string[];
   compositeAlias?:{region:string;body:string[]};
@@ -358,6 +359,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (["enum","type","struct","trait"].includes(kind)) {
         let params=typeParameters(tokens,end+2);
         def.parameters=params?.names;
+        if (kind==="trait" && !params) {
+          const defaults=new Map<string,string>();
+          const args=typeParameters(tokens,end+2,defaults);
+          def.defaultTraitArgs=!!args && !args.lifetimes && args.names.every(id=>defaults.has(id));
+        }
         if ((kind==="struct" || kind==="enum") && !params && !foreign && !depth) {
           const defaults=new Map<string,string>();
           params=typeParameters(tokens,end+2,defaults);
@@ -5144,6 +5150,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (box && box.def.owner.crate===sysroot.get("alloc") && box.def.kind==="struct" &&
             rustPath(box.def.owner,box.def.name)==="alloc::boxed::Box") return "boxedAny";
       }
+    };
+    if (aliases && managed) resolveItems.associatedBound=(name,binding)=>{
+      const scope=scopeAt([]);
+      const item=binding ? imported(scope,binding) :
+        !scope.noPrelude && scope.typePrelude!==false && !lookup(scope,name,new Set()) ?
+          follow(scope,["",scope.typePrelude ?? "std","prelude","rust_"+scope.crate.edition,name]) : undefined;
+      if (!item || item.variant || !visible(item,scope)) return false;
+      const {def}=item;
+      return def.kind==="trait" && !def.inferred && !def.generated && !def.foreign && !def.lifetimes &&
+        (def.parameters?.length===0 || !!def.defaultTraitArgs) &&
+        (standardCrate(def.owner.crate) || (!!binding && def.owner.crate.sourceRoot===root));
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind)=>{
       const scope=scopeAt([]);

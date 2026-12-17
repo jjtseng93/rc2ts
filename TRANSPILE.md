@@ -2002,3 +2002,9 @@ rustc_codegen_ssa/src/traits/write.rs 同時有接收 self 的實例方法和 B:
 Clone、Send、Sync 以及 PathBuf 沿標準庫路徑解析。Box<dyn Any> 先驗證 Box 和 Any 的來源，輸出 unknown，預設的 Box::new(()) 用 null 表示。這不模擬裝箱配置、釋放或動態向下轉型。只有在來源定義確為 ! 的型別別名、方法簽名相符且空 match 完整時，才允許轉成 never 接收者。LTO 的外部結構和泛型別名保留型別身分，尚未包含其運算實作。
 
 整檔相似度 62.02%。另外從 traits/mod.rs 只移除未完成的 backend 和 builder 兩組宣告及轉送，保留其餘 11 個子模組，該片段相似度 60.00%。直接匯入和經上層重新匯出的兩種測試都通過嚴格檢查，ARM64 Native AOT causes 0。Bun、ARM64 原生及 QEMU x64 Bun 均確認 supports_parallel() 為 true，thread_profiler() 為 null。兩架構完整依賴整樹各成功 30 / 2,277 檔。
+
+### SSA 關聯型別宣告與匯入約束（部分解決）
+
+原本只在其他模組使用關聯型別時產生 Types，直接讀取宣告時卻要求第一項是 fn。現在頂層純關聯型別 trait 共用同一套投影，直接輸出保留原名。顯式 use、as 別名和版本對應的 prelude 會確認約束指向可見的 trait，允許 PartialEq<Rhs = Self> 這類所有型別參數都有預設值的宣告。泛型欄位只表示型別關係，沒有檢查 Rust trait 的實作。
+
+取 backend.rs 的 BackendTypes 和原本 Hash、CodegenObject 兩條 use，片段相似度 67.28%（只計 trait 為 64.22%）。嚴格檢查驗證與既有 Types 雙向相容，ARM64 Native AOT 測試為 0 causes，Bun、ARM64 原生及 QEMU x64 Bun 的欄位型別使用範例輸出一致。介面本身會在執行前消除。整檔仍卡在 CodegenBackend::init 的預設方法，未計入完整翻譯檔數。
