@@ -1,3 +1,4 @@
+import { flagInfo, flagName, type FlagInvocation } from "./bitflags";
 import { scalarRecord, recordConstants, recordModule, type RecordConstant } from "./record-constants";
 import { BoundReader, contextBinding, contextResult, methodOffset } from "./trait-bounds";
 import { checkSimilarity } from "./similarity";
@@ -100,6 +101,7 @@ type Scope = Directives & {
   enumAccessors?:Map<string,string>;
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
+  emptyBits?:Set<string>;
   recordMembers?:Map<string,Map<string,RecordConstant>>;
   qualified: Set<string>;
   references: Set<string>;
@@ -136,6 +138,7 @@ type SymbolDef = {
   explicitParameters?:string[];
   defaults?:Map<string,string>;
   namedStruct?:boolean;
+  flags?:FlagInvocation;
   integerPattern?:string[];
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
@@ -435,6 +438,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
+      // Record only implementations that actually survived cfg and expansion.
+      if (!foreign && name==="Bits" && tokens[end+2]==="for" &&
+          tokens.slice(end+4,end+12).join(" ")==="{ const EMPTY : "+tokens[end+3]+" = 0 ;")
+        (scope.emptyBits ??= new Set()).add(tokens[end+3]);
       if (!depth && !foreign && name==="Deref" && tokens[end+2]==="for" && tokens[end+4]==="{") {
         const body=tokens.slice(end+5,groupEnd(tokens,end+4)-1).join(" ");
         const m=/^type Target = (\w+) ; fn deref \( & self \) -> & (?:Self :: Target|\1) \{ & self \. (\w+) \}$/.exec(body);
@@ -546,7 +553,14 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (rules) {
         const args = tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
         const expanded = expandImports(rules,args,rules===external ? path?.[0] : undefined);
-        if (expanded) scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
+        if (expanded) {
+          scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
+          if (!depth && path && rules===external && path.at(-1)==="bitflags") {
+            const id=flagName(args),def=id && scope.names.get(id);
+            if (def && def.kind==="struct" && def.vis==="pub") def.flags={path,args,
+              source:tokens.slice(end,groupEnd(tokens,invocation+2)).join(" ")};
+          }
+        }
       } else if (["(","[","{"].includes(tokens[invocation+2])) {
         capture(end,invocation+2,false);
         const args=tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
@@ -1668,10 +1682,25 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return types;
   }
 
+  const flagsCache=new Map<SymbolDef,ReturnType<typeof flagInfo>>();
+  function verifiedFlags(def:SymbolDef) {
+    const input=def.flags;
+    if (!input || input.path.length!==2 || def.owner.crate.sourceRoot!==root ||
+        def.owner.inline.length || def.owner.crate.macroSources.has(input.path[0])) return;
+    if (flagsCache.has(def)) return flagsCache.get(def);
+    const dir=def.owner.crate.dependencies.get(input.path[0]);
+    const pkg=dir && owners.get(dir);
+    if (!pkg || pkg.name!=="bitflags" || !packageRoots.has(pkg.sourceRoot)) return;
+    const bits=lookup(rootScope(pkg),"Bits",new Set())?.def.owner.emptyBits;
+    const info=bits && flagInfo(input,id=>exportedRules(pkg,[id],false,def.owner.crate.edition),bits);
+    flagsCache.set(def,info);
+    return info;
+  }
+
   function compilerTypes(owner:Scope,types:Map<string,string[]>) {
     return opaqueDeclarations(rustPath(owner),types,id=>publicFields(owner.names.get(id)!),undefined,
       id=>owner.names.get(id)?.lifetimes ?? 0,
-      id=>indexType(id,owner.names.get(id)?.expansion) ? "number & "+indexBrand(rustPath(owner,id)) : undefined);
+      id=>verifiedFlags(owner.names.get(id)!) ? "number" : indexType(id,owner.names.get(id)?.expansion) ? "number & "+indexBrand(rustPath(owner,id)) : undefined);
   }
 
   // Local declarations and remote imports must generate identical providers,
@@ -3032,6 +3061,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             groups.set(spec,group);
             continue;
           }
+          if (directives.flagCalls?.has(u.local)) {
+            const {def}=item,invocation=def.flags;
+            const info=verifiedFlags(def),arities=directives.signatureArities?.get(u.local);
+            if (!invocation || !info || !aliases || !managed || block || nested.length || u.vis ||
+                item.variant || def.owner===scope || load(def.owner.file)!==undefined ||
+                tsName(key)!==key || (arities && (arities.size!==1 || !arities.has(0))))
+              throw new SyntaxError("無法確認旗標匯入 "+u.local);
+            checkSimilarity(def.name,invocation.source,info.ts);
+            requestTypes(def.owner,declaredTypes(def.owner),rustPath(def.owner,def.name));
+            const path=target(def.owner.file).replace(/\.ts$/,"."+def.name+".flags.ts");
+            const spec=dependencyPaths.request(resolve(file),rustPath(def.owner,def.name),path,
+              ()=>info.ts,
+              rustPath(item.via,item.name).replaceAll("::","/"));
+            declarations.push("import * as "+key+" from "+JSON.stringify(spec)+";",
+              "type "+key+" = ReturnType<typeof "+key+".empty>;");
+            continue;
+          }
           const requested=directives.recordConstants?.get(u.local),record=item.def;
           const storage=record.scalarRecord,owner=record.owner;
           if (requested && storage && aliases && managed && !block && !nested.length && !u.vis &&
@@ -3460,6 +3506,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!expected || typeof expected==="string") return false;
       const ref=imported(scope,expected);
       return !!ref && !ref.variant && visible(ref,scope) && ref.def===type.definition;
+    };
+    if (aliases && managed) resolveItems.flagMembers=binding=>{
+      const item=imported(scopeAt([]),binding);
+      return item && !item.variant ? verifiedFlags(item.def)?.members : undefined;
     };
     if (aliases && managed) resolveItems.hasRecordConstants=binding=>{
       const def=imported(scopeAt([]),binding)?.def;

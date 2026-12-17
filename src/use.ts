@@ -16,6 +16,7 @@ export type Directives = {
   mixedImport?:boolean;
   localTypeGroup?: {path:string; write:(body:string)=>void};
   tupleConstructors?:boolean;
+  flagCalls?:Set<string>;
   bugCalls?:Set<string>;
   payloadTypes?:Set<string>;
   derives?:Set<string>;
@@ -63,6 +64,7 @@ export type ResolveUse = {
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   integerPattern?:(binding:Use,fields:string[])=>boolean;
   genericField?:(binding:Use,field:string,argument:string,expected?:string|Use)=>boolean;
+  flagMembers?:(binding:Use)=>ReadonlySet<string>|undefined;
   hasRecordConstants?:(binding:Use)=>boolean;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
   tupleDispatch?:(binding:Use,uses:Use[])=>Map<string,string[]>|undefined;

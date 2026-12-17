@@ -1654,3 +1654,9 @@ builder.rs 片段延伸至 write_operand_repeatedly，相似度 62.17%，兩架�
 已能從 rustc_abi 的重新匯出解析 WrappingRange，將公開 u128 欄位宣告為 bigint。結構解構目前限完整列出所有公開 u128 欄位的簡寫，檢查重複、遺漏及型別來源。let 的條件運算會限定分支區域變數的範圍，並檢查兩邊回傳型別。對定義在後方的直接方法，先辨識回傳的關聯型別，等整個 trait 解析後再核對接收者與參數。父 trait 的 assume、同 crate 的 IntPredicate 和透過 Deref 找到的 const_uint_big 分別驗證來源。預設方法用雙向映射檢查後端和上下文的關聯型別，嚴格檢查已確認較窄、較寬和不同的 Type 都被拒絕。
 
 u128.wrapping_sub 在相容層使用 BigInt.asUintN(128, lhs - rhs)。用 namespace 匯出時 Native AOT 有一個 unknown，改成同名型別與 const 物件後保留原有呼叫形式，proven 49、guarded 0、unknown 0、causes 0。含 assume_integer_range、assume_nonnull、range_metadata 和 nonnull_metadata 的片段相似度為 62.26%，兩架構各通過 348 個檔案的嚴格檢查。Bun、ARM64 原生執行檔和 QEMU x64 確認 0 減 1 得到 2 的 128 次方減 1，2 減該最大值得到 3。測試使用原始 icmp、store 簽名和測試後端，完整 builder.rs 接著停在 store 轉送給 store_with_flags。
+
+### bitflags! 產生的結構與 store 轉送
+
+透過套件來源的巨集規則解析公開旗標結構，逐層核對公開常數、empty() 到內部旗標的轉送、整數 Bits 的 EMPTY 實作。只接受已展開且使用 1 左移整數常值的具名旗標。目前支援 u8、u16 和 u32 的低 31 位元。沒有可核對的套件、超出寬度、未知常數或缺少空值實作都不能產生執行期模組。具名匯入使用獨立模組與 ReturnType 保留 MemFlags.empty()。只匯入型別的宣告使用 number，TS 本身不會阻止兩個數值旗標互傳，翻譯器另檢查轉送方法的 Rust 型別名稱。
+
+上游 bitflags 2.13.2 的 MemFlags 模組相似度為 60.00%。將套件名改為 bits 的人工測試只有 59.29%，已保留相似度阻擋。builder.rs 片段延伸至 inbounds_nuw_gep，相似度 60.76%，包含原本的 store、store_to_place 和 store_to_place_with_flags，改由測試後端實作 store_with_flags。Bun、ARM64 Native AOT 與 QEMU x64 都得到 0、3、8 並拒絕不應有的額外資料。兩架構各通過 349 個檔案的嚴格檢查，Native AOT 為 proven 53、guarded 0、unknown 0、causes 0。完整 builder.rs 下一個待處理的是 ptradd 轉送給 gep 時的 Size::from_bytes(1)。

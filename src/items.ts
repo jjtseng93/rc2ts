@@ -509,6 +509,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function variantOwner(name:string) {
     return variantBinding(name)?.alias;
   }
+  function flagValue() {
+    const name=peek();
+    if (nested.length || tokens[pos+1]!=="::") return;
+    const binding=uses.find(u=>!u.glob && !u.vis && u.local===name);
+    const members=binding && resolveUse.flagMembers?.(binding);
+    if (!members) return;
+    if (paramsByName.has(name) || locals.has(name) || frames.some(frame=>frame.some(u=>u.glob || u.local===name)))
+      throw new SyntaxError("旗標名稱被遮蔽 "+name);
+    sequence(name,"::");
+    const member=ident();
+    if (member==="empty") sequence("(",")");
+    else if (!members.has(member)) throw new SyntaxError("未匯出旗標 "+name+"::"+member);
+    if (["(","::",".","["].includes(peek())) throw new SyntaxError("不支援的旗標存取 "+name);
+    (directives.flagCalls ??= new Set()).add(name);
+    return tsName(name)+"."+member+(member==="empty" ? "()" : "");
+  }
   function recordConstant(inFunction=true) {
     const name=peek();
     if (nested.length || tokens[pos+1]!=="::") return;
@@ -579,7 +595,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       (directives.enumDefaults ??= new Set()).add(local);
       return tsName(local)+"$default()";
     }
-    const constant=recordConstant();
+    const constant=flagValue() ?? recordConstant();
     if (constant) return constant;
     const indexRoot=peek();
     const associated=tokens[pos+1]==="::" && !nested.length && indexMembers(indexRoot);
@@ -2581,28 +2597,44 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         }
         sequence("self",".");
         const callee=ident(),target=methods.get(callee),decl=targets.get(callee);
-        if (!target || !decl || (decl.mutable && !mutable) || target.result!==result)
+        // For a later declaration, defer the signature check to the end
+        // of the trait. A projection still needs a known parameter type.
+        const forward=!target && result==="void" && directResults.get(callee)==="void";
+        if (!forward && (!target || !decl || (decl.mutable && !mutable) || target.result!==result))
           throw new SyntaxError("無法確認轉送方法 "+callee);
-        const args:string[]=[];
+        const args:string[]=[],types:string[]=[];
         expect("(");
         while (!take(")")) {
-          const arg=ident(),param=target.params[args.length];
-          if (!param) throw new SyntaxError("無法確認轉送方法 "+callee);
-          const expected=param.slice(param.indexOf(": ")+2);
-          if (take(".")) {
-            args.push(peek()==="map" && tokens[pos+1]==="(" ? iteratorMap(arg,params,expected) : projected(arg,expected));
+          const arg=peek(),param=target?.params[args.length];
+          const expected=param?.slice(param.indexOf(": ")+2);
+          const flag=flagValue();
+          if (flag) {
+            types.push(arg);
+            args.push(flag);
           } else {
-            if (!params.includes(arg+": "+expected)) throw new SyntaxError("無法確認轉送方法 "+callee);
-            args.push(tsName(arg));
+            ident();
+            if (take(".")) {
+              if (!expected) throw new SyntaxError("無法確認轉送方法 "+callee);
+              types.push(expected);
+              args.push(peek()==="map" && tokens[pos+1]==="(" ? iteratorMap(arg,params,expected) : projected(arg,expected));
+            } else {
+              const actual=params.find(p=>p.startsWith(arg+": "));
+              if (!actual) throw new SyntaxError("無法確認轉送方法 "+callee);
+              types.push(actual.slice(arg.length+2));
+              args.push(tsName(arg));
+            }
           }
+          if (!forward && types.at(-1)!==expected) throw new SyntaxError("無法確認轉送方法 "+callee);
           if (!take(",")) { expect(")"); break; }
         }
+        if (result==="void") take(";");
         expect("}");
-        if (args.length!==target.params.length) throw new SyntaxError("無法確認轉送方法 "+callee);
+        if (forward) pending.push({callee,mutable,args:types,result});
+        else if (args.length!==target?.params.length) throw new SyntaxError("無法確認轉送方法 "+callee);
         // Calls to an earlier default must still dispatch through this,
         // so an override of the intermediate method remains observable.
         targets.set(method,{mutable});
-        if (decl.move) {
+        if (decl?.move) {
           for (let i=decl.move.start;i<=decl.move.index;i++) moved.add(i);
           for (const id of decl.move.regions) baseRegions.add(id);
         }

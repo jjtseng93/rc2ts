@@ -5777,6 +5777,44 @@ test("fixed array inference keeps one literal length for a shared const paramete
   type Dynamic=Reject<Fixed<number,number>>;
 });
 
+// Minimal declarative macros exercise the same forwarding chain as the
+// supplied bitflags package without requiring a registry for unit tests.
+const flagSources={
+  "../flags/Cargo.toml":'[package]\nname="bitflags"\nversion="2.13.2"\nedition="2021"',
+  "../flags/src/lib.rs":`
+pub trait Bits { const EMPTY: Self; }
+macro_rules! impl_bits { ($t:ty, $i:ty,) => { impl Bits for $t { const EMPTY: $t = 0; } } }
+impl_bits!(u8,i8,);
+#[macro_export] macro_rules! bitflags {
+  ($(#[$attr:meta])* pub struct $name:ident : $ty:ty { $($fields:tt)* }) => {
+    $crate::__declare_public_bitflags! { $name }
+    $crate::__impl_public_bitflags_consts! { $name $($fields)* }
+    $crate::__impl_public_bitflags_forward! { $name }
+    $crate::__impl_internal_bitflags! { $ty }
+  }
+}
+#[macro_export] macro_rules! __declare_public_bitflags {
+  ($name:ident) => { pub struct $name(<$name as $crate::__private::PublicFlags>::Internal); }
+}
+#[macro_export] macro_rules! __impl_public_bitflags_consts {
+  ($name:ident $(const $id:ident = $value:expr;)*) => {
+    impl $name { $(pub const $id: Self = Self::from_bits_retain($value);)* }
+  }
+}
+#[macro_export] macro_rules! __impl_public_bitflags_forward {
+  ($name:ident) => { $crate::__impl_bitflags! { $name { Self(InternalBitFlags::empty()) } } }
+}
+#[macro_export] macro_rules! __impl_internal_bitflags {
+  ($ty:ty) => { $crate::__impl_public_bitflags! { $ty } }
+}
+#[macro_export] macro_rules! __impl_public_bitflags {
+  ($ty:ty) => { $crate::__impl_bitflags! { InternalBitFlags { Self(<$ty as $crate::Bits>::EMPTY) } } }
+}
+#[macro_export] macro_rules! __impl_bitflags {
+  ($name:ident $body:block) => { impl $name { pub const fn empty() -> Self $body } }
+}`
+};
+
 test("SSA builder context resolves all backend slots, shared query bounds and Deref through the parent alias",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
   const file=join(dir,"builder.rs"),parent=join(dir,"mod.rs"),upstream=readFileSync(file,"utf8");
@@ -5789,10 +5827,10 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
 pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
 pub fn indirect(value: u32) -> ReturnSlot<u32> { ReturnSlot::Indirect(value) }
 pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indirect() }`;
-  await fixture(codegenSources,async(_,out)=>{
+  await fixture({...codegenSources,...flagSources},async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
-      const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash"),join(out,"../flags")]);
       const outputs=new Map<string,string>();
       const render=(f:string,src:string)=>translate(src,index.target(f),index.resolver(f,index.target(f),(p,probe)=>{
         if (p===parent && f!==client && !probe) throw new Error("unexpected parent cycle");
@@ -6028,9 +6066,25 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(()=>render(file,ranges.replace("self.assume(cmp)","self.assume(ty)"))).toThrow();
       expect(()=>render(file,ranges.replace("self.sub(imm, low)","ty"))).toThrow("條件分支型別");
       expect(()=>render(file,ranges.replace("shifted, width","low, width"))).toThrow();
-      outputs.set(file,rangeTs);
-      await Bun.write(index.target(file),rangeTs);
+      const stores="use crate::MemFlags;\n"+ranges.slice(0,ranges.indexOf("    fn icmp("))+
+        upstream.slice(store,upstream.indexOf("    fn ptradd("))+upstream.match(/    fn icmp[^;]+;/)![0]+"\n}";
+      const storeTs=render(file,stores);
+      expect(similarity(stores,storeTs)).toBeGreaterThanOrEqual(.6);
+      expect(storeTs).toContain('import * as MemFlags from "rustc_codegen_ssa/MemFlags"');
+      expect(storeTs).toContain("this.store_with_flags(val, ptr, align, MemFlags.empty());");
+      expect(render(file,stores.replaceAll("MemFlags","Options").replace("crate::Options","crate::MemFlags as Options")))
+        .toContain("Options.empty()");
+      expect(render(file,stores.replace("MemFlags::empty()","MemFlags::VOLATILE"))).toContain("align, MemFlags.VOLATILE)");
+      expect(()=>render(file,stores.replace("MemFlags::empty()","MemFlags::MISSING"))).toThrow("未匯出旗標");
+      expect(()=>render(file,stores.replaceAll("flags: MemFlags","flags: Size"))).toThrow("後續方法");
+      outputs.set(file,storeTs);
+      await Bun.write(index.target(file),storeTs);
       await index.writePaths(outputs);
+      const flagSource=readFileSync(join(dir,"../lib.rs"),"utf8");
+      const begin=flagSource.indexOf("bitflags::bitflags! {");
+      const flags=readFileSync(join(dest,"rustc_codegen_ssa/src/lib.MemFlags.flags.ts"),"utf8");
+      expect(similarity(flagSource.slice(begin,flagSource.indexOf("\n}",begin)+2),flags)).toBeGreaterThanOrEqual(.6);
+      expect(readFileSync(join(dest,"rustc_codegen_ssa/src/lib.types.d.ts"),"utf8")).toContain("export type MemFlags = number;");
       expect(readFileSync(join(dest,"rustc_abi/src/wrapping_range.types.d.ts"),"utf8"))
         .toContain("readonly start: bigint; readonly end: bigint;");
       const placeTypes=readFileSync(join(dest,"rustc_codegen_ssa/src/mir/place.types.d.ts"),"utf8");
@@ -6049,7 +6103,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
           calls.push("deref");
           return {const_poison:(t:number)=>-t};
         }
-        store(v:number,ptr:number,align:{pow2:number}) { calls.push([v,ptr,align.pow2].join(",")); }
+        store_with_flags(v:number,ptr:number,align:{pow2:number},flags:number) { calls.push([v,ptr,align.pow2,flags].join(",")); }
       }
       new ContextBranch().unreachable_nonterminator();
       class Reader extends updated.Base {
@@ -6057,6 +6111,11 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       }
       const reader=new Reader();
       const place={llval:40,llextra:null,align:{pow2:2}};
+      import * as F from "rustc_codegen_ssa/MemFlags";
+      const writer=new ContextBranch();
+      writer.store_to_place(7,place);
+      writer.store_to_place_with_flags(8,place,F.VOLATILE | F.NONTEMPORAL);
+      writer.store_to_place_with_flags(9,place,F.CAPTURES_READ_ONLY);
       reader.load_from_place(1,place);
       try { reader.load_from_place(1,{...place,llextra:0}); }
       catch (e) { calls.push(e.message); }
@@ -6096,7 +6155,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(run.stderr.toString()).toBe("");
       const calls=JSON.parse(run.stdout.toString());
       const max=String((1n<<128n)-1n);
-      expect(calls).toEqual(["cx","deref","cx","1,-64,0",43,"assertion failed: expected None",13,7,30,113,
+      expect(calls).toEqual(["cx","deref","cx","1,-64,0,0","7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false]);
     }
   });
@@ -6198,4 +6257,42 @@ pub struct Packet<T> { pub key: Key, pub body: T, pub previous: Option<T>, priva
       expect(!!(await paths())["type:library::ids::Identifier"]).toBe(id==="first");
     }
   });
+});
+
+test("flag values require verified package rules, widths and constants",async()=>{
+  const flags=`bits::bitflags! { pub struct MemFlags: u8 {
+    const VOLATILE = 1 << 0;
+    const NONTEMPORAL = 1 << 1;
+    const CAPTURES_READ_ONLY = 1 << 3;
+  }}`;
+  const consumer=`use crate::MemFlags as Options;
+pub fn default_flags_for_memory_operations() -> Options { Options::empty() }
+pub fn volatile_memory_operations() -> Options { Options::VOLATILE }
+pub fn nontemporal_memory_operations() -> Options { Options::NONTEMPORAL }`;
+  for (const change of ["none","width","empty","missing","unknown","local","shortAlias"]) {
+    const dep=change==="shortAlias" ? "bits" : "bitflags";
+    await fixture({...flagSources,
+      "../flags/src/lib.rs":flagSources["../flags/src/lib.rs"].replace("impl_bits!(u8,i8,);",change==="missing" ? "" : "impl_bits!(u8,i8,);")
+        .replace("EMPTY: $t = 0","EMPTY: $t = "+(change==="empty" ? "1" : "0")),
+      "demo/Cargo.toml":manifest+'\n[dependencies]\n'+dep+'={package="bitflags",version="2"}',
+      "demo/src/lib.rs":"pub mod use_flags; "+(change==="local" ? "pub struct MemFlags;" :
+        flags.replace("bits::",dep+"::").replace("1 << 3",change==="width" ? "1 << 8" : "1 << 3")),
+      "demo/src/use_flags.rs":consumer,
+    },async(src,out)=>{
+      const m=moduleIndex(src,out,hostCfg(),undefined,undefined,[join(out,"../flags")]);
+      const file=join(src,"demo/src/use_flags.rs"),target=m.target(file);
+      const run=()=>translate(change==="unknown" ? consumer.replace("::VOLATILE","::INVALID") : consumer,
+        target,m.resolver(file,target,()=>undefined,true));
+      if (change==="shortAlias") { expect(run).toThrow("低於 60%"); return; }
+      if (change!=="none") { expect(run).toThrow(); return; }
+      const ts=run();
+      expect(similarity(consumer,ts)).toBeGreaterThanOrEqual(.6);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      expect(api.default_flags_for_memory_operations()).toBe(0);
+      expect(api.volatile_memory_operations()).toBe(1);
+      expect(api.nontemporal_memory_operations()).toBe(2);
+    });
+  }
 });
