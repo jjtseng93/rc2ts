@@ -1,4 +1,5 @@
-import {aliasReceiver,concreteTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
+import {pathContext} from "./path-context";
+import {selfType,aliasReceiver,concreteTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -7258,7 +7259,25 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function resolvePath(file: string, path: string[], namespace?:"macro") {
-    const from=locate(resolve(file));
+    return resolveInScope(locate(resolve(file)),path,namespace);
+  }
+
+  function resolvePathAt(file:string,offset:number) {
+    let from=locate(resolve(file));
+    const context=pathContext(readFileSync(resolve(file),"utf8"),offset,from.crate.cfg);
+    if (!context) return;
+    for (const name of context.modules) {
+      const next=child(from,name);
+      if (!next) return;
+      from=next;
+    }
+    const {path,owner}=context;
+    if (path[0]!=="Self") return resolveInScope(from,path);
+    const receiver=owner && selfType(owner);
+    if (receiver) return resolveInScope(from,[...receiver,...path.slice(1)]);
+  }
+
+  function resolveInScope(from:Scope,path:string[],namespace?:"macro") {
     let item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
     if (!item && !namespace && path.length===1) item=preludeItem(from,path[0]);
     if (!item && !namespace && path.length>=2) {
@@ -7609,5 +7628,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, audit, includesFile};
 }

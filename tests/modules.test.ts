@@ -12888,3 +12888,74 @@ test("concrete trait impl paths require the same trait in scope and prefer inher
     }
   });
 },30000);
+
+test("positioned Self paths stay inside the active impl, trait and inline module",async()=>{
+  const source=`// 🦀 這是註解 Self::first
+pub struct First;
+impl First {
+    fn first() {}
+    fn pick() {
+        let _ = "Self::first";
+        let _ = || Some(1).map(Self::first);
+        fn inside() { Self::first(); }
+        quote! { Self::first() }
+    }
+}
+pub trait Visit {
+    fn step(&self);
+    fn visit(&self) { let _ = Self::step; }
+}
+mod inner {
+    pub enum Next { One }
+    impl Next {
+        #[cfg(target_arch="aarch64")] fn active() { Self::One; }
+        #[cfg(target_arch="x86_64")] fn other() { Self::One; }
+        fn missing() { Self::first(); }
+    }
+}
+fn outside() { Self::first(); }`;
+  await fixture({"library/Cargo.toml":library,"library/src/lib.rs":source},async(root,out)=>{
+    const file=join(root,"library/src/lib.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const index=moduleIndex(root,out,hostCfg(arch));
+      const at=(prefix:string)=>index.resolvePathAt(file,source.indexOf(prefix+"Self::")+prefix.length);
+      expect(at("註解 ")).toBeUndefined();
+      expect(at('let _ = "')).toBeUndefined();
+      expect(at(".map(")?.name).toBe("first");
+      expect(at("inside() { ")).toBeUndefined();
+      expect(at("quote! { ")).toBeUndefined();
+      expect(at("visit(&self) { let _ = ")?.name).toBe("step");
+      expect(at("active() { ")?.variant).toBe(arch==="arm64" ? "One" : undefined);
+      expect(at("other() { ")?.variant).toBe(arch==="x64" ? "One" : undefined);
+      expect(at(arch==="arm64" ? "active() { " : "other() { ")?.inline).toEqual(["inner"]);
+      expect(at("missing() { ")).toBeUndefined();
+      expect(at("outside() { ")).toBeUndefined();
+      expect(index.resolvePath(file,["Self","first"])).toBeUndefined();
+    }
+  });
+});
+
+test("compiler Self callbacks resolve methods and variants but leave quote templates unbound",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"] as const) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,expr] of [
+      ["rustc_transmute/src/layout/dfa.rs","map(Self::from_tree)"],
+      ["rustc_transmute/src/layout/tree.rs","map(Self::Byte)"],
+      ["rustc_middle/src/ty/util.rs","all(Self::is_trivially_unpin)"],
+      ["rustc_abi/src/lib.rs","map(Self::from_bytes)"],
+      ["rustc_index_macros/src/newtype.rs","map(Self::from_usize)"],
+    ]) {
+      const file=join(root,path),source=readFileSync(file,"utf8");
+      const at=source.indexOf(expr);
+      expect(at).toBeGreaterThanOrEqual(0);
+      const item=index.resolvePathAt(file,at+expr.indexOf("Self"));
+      if (expr.includes("from_usize")) expect(item).toBeUndefined();
+      else {
+        expect(item?.file).toBe(file);
+        if (expr.includes("Byte")) expect(item?.variant).toBe("Byte");
+        else expect(item?.kind).toBe("fn");
+      }
+    }
+  }
+},30000);

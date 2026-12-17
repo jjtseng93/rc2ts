@@ -188,3 +188,28 @@ export function concreteTraitImpl(t:string[],start:number) {
   const methods=traitFunctions(t,start);
   if (methods) return {trait,receiver,methods};
 }
+
+// The impl header is used only inside its own lexical body. A trait impl
+// supplies Self too, even when the trait is absent from the caller's imports.
+export function selfType(header:string[]) {
+  if (header[0]==="trait") return [header[1]];
+  const params=header[1]==="<" ? list(header,1) : {next:1,parts:[]};
+  if (!params) return;
+  let i=params.next;
+  function path() {
+    const names=[header[i++]];
+    while (header[i]==="::") { i++; names.push(header[i++]); }
+    if (names.some(name=>!name || !/^\w+$/.test(name))) return;
+    if (header[i]==="<") {
+      const args=list(header,i);
+      if (!args) return;
+      i=args.next;
+    }
+    return names;
+  }
+  let names=path();
+  if (names && header[i]==="for") { i++; names=path(); }
+  if (!names || (i<header.length && header[i]!=="where")) return;
+  if (params.parts.some(p=>p[0]===names[0])) return;
+  return names;
+}

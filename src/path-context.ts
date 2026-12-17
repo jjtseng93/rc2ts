@@ -1,0 +1,85 @@
+import {configure,groupEnd,rustTokens} from "./rust";
+import {visibility} from "./use";
+
+// Collect only groups enclosing the requested token. Completed items in
+// sibling blocks must not contribute a receiver or an inline module.
+function enclosingHeaders(t:string[],at:number) {
+  const headers:string[][]=[];
+  let start=0;
+  for (let i=0;i<at;i++) {
+    if (t[i]===";") start=i+1;
+    if (!["(","[","{"].includes(t[i])) continue;
+    const end=groupEnd(t,i);
+    if (end<=at) {
+      if (t[i]==="{") start=end;
+      i=end-1;
+      continue;
+    }
+    if (t[i-1]==="#" || t[i-3]==="macro_rules" || t[i-2]==="quote" && t[i-1]==="!") return;
+    // Ordinary names inside macro arguments can be looked up at the
+    // invocation. Self needs an actual impl, not a generated template.
+    if (t[i-1]==="!" && t[at]==="Self") return;
+    if (t[i]==="{") headers.push(t.slice(start,i));
+    start=i+1;
+  }
+  if (t.slice(start,at).includes("use")) return;
+  return headers;
+}
+
+function headerStart(t:string[]) {
+  let i=0;
+  while (t[i]==="#" && (t[i+1]==="[" || t[i+1]==="!")) {
+    const open=i+(t[i+1]==="!" ? 2 : 1);
+    if (t[open]!=="[") return i;
+    i=groupEnd(t,open);
+  }
+  i=visibility(t,i).end;
+  while (["unsafe","async","const","default"].includes(t[i])) i++;
+  if (t[i]==="extern") {
+    i++;
+    if (t[i]?.startsWith('"')) i++;
+  }
+  return i;
+}
+
+export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
+  const offsets:number[]=[],raw=rustTokens(source,false,offsets);
+  const index=offsets.indexOf(offset);
+  if (index<0 || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(raw[index]) || raw[index-1]==="::") return;
+  // Keep the source position through cfg filtering, even when two arms
+  // contain identical expressions. This marker cannot be a Rust token.
+  const first=raw[index],marker="\0path";
+  raw[index]=marker;
+  const t=configure(raw,flags,true);
+  const at=t.indexOf(marker);
+  if (at<0) return;
+  t[at]=first;
+  const path=[first];
+  for (let i=at+1;t[i]==="::";i+=2) {
+    if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+1] ?? "")) return;
+    path.push(t[i+1]);
+  }
+  const headers=enclosingHeaders(t,at);
+  if (!headers) return;
+  const modules:string[]=[];
+  let owner:string[]|undefined,fn:string[]|undefined;
+  for (const header of headers) {
+    const i=headerStart(header);
+    switch (header[i]) {
+      case "macro": case "use": return;
+      case "mod":
+        modules.push(header[i+1]);
+        owner=fn=undefined;
+        break;
+      case "trait": case "impl":
+        owner=header.slice(i);
+        fn=undefined;
+        break;
+      case "fn":
+        if (fn) owner=undefined;
+        fn=header.slice(i);
+        break;
+    }
+  }
+  return {path,modules,owner,fn};
+}

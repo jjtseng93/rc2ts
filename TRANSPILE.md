@@ -2959,3 +2959,13 @@ rustc_middle/src/mir/mod.rs 兩次使用 Local::new，rustc_mir_transform/src/si
 此階段只定位型別所在 crate 內的具體實作。泛型、附帶條件的實作、未覆寫的預設方法和必須依據區域型別資訊選擇的方法仍待處理。
 
 加入具體 trait 實作查詢前的完整測試 401 項通過。加入後重跑 68 項 resolvePath 測試，共 1,295 項斷言通過。Bun check --strict 通過 305 檔。五組匯入稽核均與前版一致。ARM64 和 x64 整樹重建各完成 42 檔，輸出與診斷不變。兩種架構各能定位 271／388 處回呼，提供標準庫時各為 323／388。後者剩餘 65 處中有 16 處使用 Self，6 處屬於預設模組樹外的測試檔。
+
+### 依原始碼位置解析 Self
+
+新增 resolvePathAt(file, offset)，以 JS 字串索引定位路徑。先透過 Rust 詞法分析與 cfg 篩選確認該位置有效，再依所在的行內模組和 impl 或 trait 建立接收型別。閉包保留外層 Self，巢狀函式不繼承。原本的 resolvePath 不猜測接收型別。
+
+16 處 Self 回呼中能定位 14 處，包含 Tree::Byte 變體、Dfa::from_tree、Ty 的方法，以及 Step for Size 中的 Self::from_bytes。剩餘兩處位於 rustc_index_macros/src/newtype.rs 的 quote! 樣板，展開前無法決定 #name 代表的型別。
+
+對同一批 388 處回呼全部改用帶位置查詢，並提供 ../rust/library。舊查詢可定位 323 處。帶位置查詢額外定位 14 處 Self，同時排除先前只依檔案名稱查到的 5 處，包含 macro_rules 樣板中的兩處 AstFragment、Windows 分支一處和 cfg(test) 分支兩處。因此本次能定位 332 處。一般巨集引數中的名稱依呼叫端查詢，未執行巨集展開。
+
+兩個相關測試共 52 項斷言通過，ARM64 與 x64 抽查結果一致。Bun check --strict 通過 306 檔。
