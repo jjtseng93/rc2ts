@@ -67,6 +67,8 @@ export type ResolveUse = {
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   integerPattern?:(binding:Use,fields:string[])=>boolean;
+  fieldAction?:(receiver:Use,field:string,method:string,trait:string,slot:string,dest:Use,flags:Use)=>
+    {name:string;type:string}|undefined;
   recordMethod?:(receiver:Use,method:string,argument:Use,uses:Use[])=>{spec:string;result:string}|undefined;
   borrowedPredicate?:(binding:Use,method:string,field?:string)=>boolean;
   genericField?:(binding:Use,field:string,argument:string,expected?:string|Use)=>boolean;

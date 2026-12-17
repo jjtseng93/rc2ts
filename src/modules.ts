@@ -1,3 +1,4 @@
+import { builderActions } from "./field-method";
 import { pairedRecord, recordMethods, renderRecordMethod, type RecordMethod } from "./record-method";
 import { borrowedTarget, genericHeader, inherentPredicates, regionAlias } from "./borrowed-target";
 import { enumDispatch, renderDispatch, type EnumDispatch } from "./enum-dispatch";
@@ -106,6 +107,7 @@ type Scope = Directives & {
   enumMatches?:Map<string,LiteralMatch[]>;
   enumResults?:{receiver:string;method:string;result:string}[];
   recordMethods?:RecordMethod[];
+  builderActions?:ReturnType<typeof builderActions>;
   enumAccessors?:Map<string,string>;
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
@@ -154,6 +156,7 @@ type SymbolDef = {
   regionAlias?:ReturnType<typeof regionAlias>;
   genericHeader?:string;
   pairedRecord?:ReturnType<typeof pairedRecord>;
+  valueFields?:Map<string,string>;
   directFields?:Map<string,string|null>;
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
@@ -354,6 +357,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             for (let j=header.next+1;j<stop;j++) {
               if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
               if (tokens[j+1]!==":" || !/^[a-zA-Z_]\w*$/.test(tokens[j])) continue;
+              if (tokens[j-1]==="pub" && def.lifetimes===1 && def.parameters.length===1 &&
+                  tokens.slice(j+3,j+6).join(" ")==="< "+def.parameters[0]+" >" && [",","}"].includes(tokens[j+6]))
+                (def.valueFields ??= new Map()).set(tokens[j],tokens[j+2]);
               // Private and complex fields still hide a same-named target field.
               const simple=tokens[j-1]==="pub" && [",","}"].includes(tokens[j+3]);
               (def.directFields ??= new Map()).set(tokens[j],simple ? tokens[j+2] : null);
@@ -499,6 +505,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (m) (scope.derefs ??= new Map()).set(tokens[end+3],{target:m[1],field:m[2]});
       }
       if (!depth && !foreign && name==="<") {
+        for (const action of builderActions(tokens,end,i)) (scope.builderActions ??= []).push(action);
         for (const method of recordMethods(tokens,end,i)) (scope.recordMethods ??= []).push(method);
         const target=borrowedTarget(tokens,end,i);
         if (target) (scope.borrowedTargets ??= new Map()).set(target.name,target);
@@ -3735,6 +3742,34 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           names.length!==fields.length || new Set(fields).size!==fields.length) return false;
       const exposed=publicFields(def);
       return fields.every(id=>names.includes(id) && exposed.get(id)==="bigint");
+    };
+    if (aliases && managed) resolveItems.fieldAction=(receiver,field,method,trait,slot,dest,flags)=>{
+      const scope=scopeAt([]),item=imported(scope,receiver);
+      if (!item || !visible(item,scope) || item.variant || item.def.kind!=="struct" ||
+          item.def.owner.crate!==scope.crate || item.def.owner.crate.sourceRoot!==root ||
+          item.def.owner.inline.length || item.def.inferred || item.def.generated) return;
+      const owner=item.def.owner,member=item.def.valueFields?.get(field);
+      if (!member || tsName(field)!==field || tsName(method)!==method) return;
+      const value=owner.names.get(member);
+      const actions=owner.builderActions?.filter(a=>a.owner===member && a.name===method);
+      if (value?.kind!=="enum" || value.parameters?.length!==1 || value.lifetimes || actions?.length!==1) return;
+      const action=actions[0],bound=follow(owner,[action.bound]),builder=follow(owner,[action.trait]);
+      // The builder trait may be imported through a private glob. Its
+      // associated equality must name the slot used by both records.
+      if (!bound || !visible(bound,owner) || bound.def.plainBounds?.join(" + ")!=="Copy + fmt.Debug" ||
+          !builder || !visible(builder,owner) || builder.def.kind!=="trait" ||
+          builder.def!==scope.names.get(trait) || action.slot!==slot) return;
+      const place=follow(owner,[action.dest]),mask=follow(owner,[action.flags]);
+      if (!place || !mask || !visible(place,owner) || !visible(mask,owner) ||
+          imported(scope,dest)?.def!==place.def || imported(scope,flags)?.def!==mask.def ||
+          !verifiedFlags(mask.def)) return;
+      const output=compilerType(reference(item.def),false),arg=compilerType(reference(place.def),false);
+      if (!output || !arg || [output,arg].some(ref=>ref.arity!==1 || ref.lifetimes!==1)) return;
+      const name=item.def.name+"View";
+      const record=(spec:string,id:string)=>'import('+JSON.stringify(spec)+').'+id+'<R, S["'+slot+'"]>';
+      const type='export type '+name+'<R, S extends Types> = '+record(output.spec,item.def.name)+' & { readonly '+
+        field+': { '+method+'(bx: S, dest: '+record(arg.spec,place.def.name)+', flags: number): void } };';
+      return {name,type};
     };
     if (aliases && managed) resolveItems.recordMethod=(receiver,method,argument,uses)=>{
       const scope=scopeAt([]),item=imported(scope,receiver),arg=imported(scope,argument);

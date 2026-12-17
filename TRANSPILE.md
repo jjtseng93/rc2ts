@@ -1728,3 +1728,9 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 對單一型別參數的結構，核對 impl 約束、參數生命週期、Option 欄位、布林方法、斷言引數及回傳結構的兩個公開欄位後，可以單獨輸出有檢查的結構建構方法。原始提供者檔案尚未整檔翻譯時，以模組和接收型別分隔同名方法，透過自動產生的 tsconfig 路徑匯入。原始 src.with_type(layout) 產生 with_type(src, layout)，回傳物件保留 val 和 layout 兩個參考。
 
 方法相似度 73.38%，投影模組含匯入為 60.43%，builder 片段 61.58%。兩架構各通過 358 個檔案嚴格檢查。測試涵蓋無額外指標、未定大小、不可居住型別及不合法指標。Bun.inspect 造成 unknown-callee，帶 replacer 的 JSON.stringify 造成 exposed-object。改成只在失敗時直接序列化物件後，ARM64 Native AOT proven 113、guarded 0、unknown 0、causes 0。診斷使用 JSON 顯示物件，無法序列化時使用提示字串，尚未實作 Rust 自訂 Debug。Bun、ARM64 原生與 QEMU x64 的結果一致。load_operand 仍使用後端測試替身。
+
+### 經 OperandRef.val 呼叫 crate 內方法
+
+支援由單一泛型欄位呼叫 pub(crate) 方法，接收者與呼叫端必須在同一 crate。從方法定義所在模組解析 glob 匯入的 BuilderMethods、PlaceRef 與 MemFlags，核對可變借用、生命週期與 Value 關聯型別。把必要的欄位及方法宣告放進 load_operand 的回傳型別後，可直接保留 temp.val.store_with_flags 的呼叫位置。呼叫式相似度 80%，完整第二分支 73.80%，含相依宣告的 builder 片段 61.59%。
+
+兩架構各通過 360 個檔案嚴格檢查。使用模擬 load_operand 和 OperandValue.store_with_flags，兩端的 with_type 都是實際翻譯的函式。Bun、ARM64 原生及 QEMU x64 都確認來源位址 40，目的位址 40、90，旗標 0、1，以及同一個 builder 和 layout。ARM64 Native AOT proven 117、guarded 0、unknown 0、causes 0。尚未翻譯 OperandValue 的完整儲存實作，完整 builder.rs 在下一個 !layout.is_zst() 條件停下。

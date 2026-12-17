@@ -1,3 +1,4 @@
+import { builderActions } from "../src/field-method";
 import { pairedRecord, recordMethods } from "../src/record-method";
 import { u64, ArrayIter, type ExactSizeIterator, type Fixed, type Pair, type mut } from "../src/compat";
 import { checkedConstructors, constructorObject } from "../src/record-constants";
@@ -6020,6 +6021,24 @@ pub fn float(op: BinOp) -> RealPredicate {
   });
 },30000);
 
+test("crate-visible field calls keep the builder equality and mutable receiver",()=>{
+  const source=readFileSync("compiler/rustc_codegen_ssa/src/mir/operand.rs","utf8");
+  const start=source.indexOf("impl<'a, 'tcx, V: CodegenObject> OperandValue<V>");
+  const method=source.indexOf("    pub(crate) fn store_with_flags",start);
+  const impl=source.slice(start,source.indexOf("{",start)+1)+source.slice(method,source.indexOf("debug!",method))+" } }";
+  const actions=(src:string)=>{
+    const tokens=rustTokens(src);
+    return builderActions(tokens,0,tokens.length);
+  };
+  expect(actions(impl)).toEqual([{name:"store_with_flags",owner:"OperandValue",bound:"CodegenObject",
+    trait:"BuilderMethods",slot:"Value",dest:"PlaceRef",flags:"MemFlags"}]);
+  for (const bad of [
+    impl.replace("pub(crate)","pub(super)"),impl.replace("Value = V","Value = Other"),
+    impl.replace("&mut Bx","&Bx"),impl.replace("PlaceRef<'tcx, V>","PlaceRef<'a, V>"),
+    impl.replace("flags: MemFlags","flags: &MemFlags"),
+  ]) expect(actions(bad)).toHaveLength(0);
+});
+
 test("projected record methods retain the original assertion and both result fields",()=>{
   const src=readFileSync("compiler/rustc_codegen_ssa/src/mir/place.rs","utf8");
   const impl=src.slice(src.indexOf("impl<V: CodegenObject> PlaceValue"),src.indexOf("    /// Gets the pointer"))+"}";
@@ -6460,8 +6479,23 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(loaded).toContain("let temp = this.load_operand(with_type(src, layout));");
       for (const bad of ["src.unknown(layout)","src.with_type(flags)","layout.with_type(src)"])
         expect(()=>render(file,withLoad.replace("src.with_type(layout)",bad))).toThrow("結構方法");
-      outputs.set(file,loaded);
-      await Bun.write(index.target(file),loaded);
+      const scalarBranch=upstream.slice(upstream.indexOf("else if self.sess().opts.optimize"),
+        upstream.indexOf(" else if !layout.is_zst()"));
+      const withStore=conditional.replace(condition,scalarBranch);
+      const stored=render(file,withStore);
+      expect(similarity(withStore,stored)).toBeGreaterThanOrEqual(.6);
+      const scalarStart=stored.indexOf("else if ((this.deref().sess()");
+      expect(similarity(scalarBranch,stored.slice(scalarStart,stored.indexOf("\n    }",scalarStart)))).toBeGreaterThanOrEqual(.6);
+      expect(stored).toContain('abstract load_operand(this: Self, place: PlaceRef<$tcx, Self["Value"]>): OperandRefView<$tcx, Self>');
+      expect(stored).toContain("temp.val.store_with_flags(this, with_type(dst, layout), flags);");
+      for (const bad of [
+        scalarBranch.replace("temp.val.","temp.layout."),
+        scalarBranch.replace("temp.val.store_with_flags","temp.val.store"),
+        scalarBranch.replace("dst.with_type(layout)","dst"),
+        scalarBranch.replace("dst.with_type(layout), flags","dst.with_type(layout), layout"),
+      ]) expect(()=>render(file,withStore.replace(scalarBranch,bad))).toThrow("欄位方法");
+      outputs.set(file,stored);
+      await Bun.write(index.target(file),stored);
       await index.writePaths(outputs);
       const placeSource=readFileSync(join(dir,"../mir/place.rs"),"utf8");
       const withType=placeSource.slice(placeSource.indexOf("    pub fn with_type"),placeSource.indexOf("    /// Gets the pointer"));
@@ -6596,7 +6630,12 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         deref(){return this}
         sess(){calls.push("sess");return {early_sess:{opts:{optimize}}}}
         backend_type(layout){calls.push("backend_type");return 10}
-        load_operand(p){calls.push(["operand",p.val===place,p.layout===layout]);return {}}
+        load_operand(p){
+          calls.push(["operand",p.val===place,p.layout===layout]);
+          return {val:{store_with_flags(bx,dest,flags){
+            calls.push(["store",bx===copier,dest.layout===p.layout,dest.val.llval,flags]);
+          }}};
+        }
         load(ty,ptr,align){calls.push("load");return ty+ptr+align.pow2}
         store_with_flags(value,ptr,align,flags){calls.push([value,ptr,align.pow2,flags])}
       }
@@ -6609,6 +6648,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       optimize=OptLevel.No;
       copier.typed_place_copy_with_flags({...place,llval:80},place,layout,3);
       copier.typed_place_copy(place,place,layout);
+      copier.typed_place_copy_with_flags({...place,llval:90},place,layout,1);
       try {with_type(wide,layout)} catch(e){calls.push(String(e))}
       uninhabited=true;
       calls.push(with_type(wide,layout).val===wide);
@@ -6629,7 +6669,8 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         "cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false,
         -1,0,1,6,1,0,-1,6,-1,0,1,6,1,0,-1,6,
-        "sess","backend_type","load",[52,80,2,3],"sess","repr",["operand",true,true],
+        "sess","backend_type","load",[52,80,2,3],"sess","repr",["operand",true,true],["store",true,true,40,0],
+        "sess","repr",["operand",true,true],["store",true,true,90,1],
         'RangeError: Had pointer metadata 0 for sized type {"backend_repr":{}}',true,true,
         "RangeError: cannot directly copy from unsized values","RangeError: cannot directly copy into unsized values",
         "RangeError: cannot typed-copy an unsigned type"]);

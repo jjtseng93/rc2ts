@@ -2443,6 +2443,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const methods=new Map<string,TraitMethod>();
     const required:number[]=[];
     const targets=new Map<string,{mutable:boolean;move?:{start:number;index:number;regions:Set<string>}}>();
+    const abstractResults=new Map<string,{line:number;view?:string}>();
     const baseRegions=new Set<string>();
     const receivers=new Map<string,boolean>(),dereferenced=new Set<string>();
     const pending:{callee:string;mutable:boolean;args:string[];result:string}[]=[];
@@ -2847,6 +2848,41 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             return test;
           }
+          function fieldAction(producers:Map<string,string>) {
+            const receiver=ident(),type=local.get(receiver);
+            expect(".");
+            const field=ident();
+            expect(".");
+            const method=ident();
+            sequence("(","self",",");
+            const dest=value();
+            expect(",");
+            const flags=value();
+            sequence(")",";");
+            const parts=type?.match(/^(\w+)<(\$\w+), Self\["(\w+)"\]>$/);
+            const place=dest.type.match(/^(\w+)<(\$\w+), Self\["(\w+)"\]>$/);
+            const src=parts && binding(parts[1]),dst=place && binding(place[1]),mask=binding(flags.type);
+            const view=mutable && src && dst && mask && parts && place && parts[2]==="$"+ctx.region &&
+              parts[2]===place[2] && parts[3]===place[3] &&
+              resolveUse.fieldAction?.(src,field,method,name,parts[3],dst,mask);
+            if (!view || !parts || bindings.has(view.name) || (contextViews.has(view.name) && contextViews.get(view.name)!==view.type))
+              throw new SyntaxError("無法確認欄位方法 "+receiver+"."+field+"."+method);
+            // Require the backend to supply the method at its producer. The
+            // call site then needs neither a cast nor a runtime adapter.
+            const producer=abstractResults.get(producers.get(receiver) ?? "");
+            const result=view.name+"<"+parts[2]+", Self>";
+            if (!producer || (producer.view && producer.view!==result))
+              throw new SyntaxError("無法確認欄位方法的回傳來源 "+receiver);
+            if (!producer.view) {
+              const line=defaults[producer.line],suffix=": "+type+";";
+              if (!line.endsWith(suffix)) throw new SyntaxError("無法確認欄位方法的回傳型別 "+receiver);
+              defaults[producer.line]=line.slice(0,-suffix.length)+": "+result+";";
+              producer.view=result;
+            }
+            contextViews.set(view.name,view.type);
+            body.push("            "+tsName(receiver)+"."+field+"."+method+
+              "(this, "+dest.code+", "+flags.code+");");
+          }
           if (result==="void" && take("if")) {
             const condition=value();
             if (condition.type!=="bool") throw new SyntaxError("條件必須是 bool");
@@ -2860,8 +2896,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
               const outer=local;
               local=new Map(local);
               body.push(...comments("            "));
-              while (take("let")) initLocal(variable(),"            ");
-              if (peek()!=="}") {
+              const producers=new Map<string,string>();
+              while (take("let")) {
+                const id=variable();
+                if (tokens[pos+1]==="self" && tokens[pos+2]===".") producers.set(id,tokens[pos+3]);
+                initLocal(id,"            ");
+              }
+              if (local.has(peek())) fieldAction(producers);
+              else if (peek()!=="}") {
                 sequence("self",".");
                 const callee=ident(),args=argumentsList();
                 expect(";");
@@ -3272,6 +3314,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (canMove && defaults.length) {
           for (const id of usedRegions) baseRegions.add(id);
           defaults.push(...lines.splice(start),"    abstract "+signature("this: Self")+";");
+          abstractResults.set(method,{line:defaults.length-1});
           continue;
         }
         required.push(lines.length);
