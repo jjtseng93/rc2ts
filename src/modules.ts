@@ -3005,9 +3005,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const provider=def.owner;
       // Forward only the resolved name. The declaration itself stays at
       // the defining module so all crate-local routes share one brand.
-      const restricted=route==="crate-types" && def.vis==="crate" && provider.crate===via.crate &&
+      const internal=route==="crate-types" && provider.crate===via.crate &&
         (provider===via || (item.vis==="crate" && !via.inline.length));
-      if (item.variant || (item.route && !nestedRoute) || (!restricted && (item.vis!=="pub" || def.vis!=="pub")) ||
+      // A crate-only reexport still uses the public definition's original
+      // declaration file. Only its import path has narrower visibility.
+      const restricted=internal && def.vis==="crate";
+      const accessible=item.vis==="pub" || (internal && item.vis==="crate");
+      if (item.variant || (item.route && !nestedRoute) || (!restricted && (def.vis!=="pub" || !accessible)) ||
           via.crate.sourceRoot!==root || provider.crate.sourceRoot!==root || provider.inline.length ||
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) || load(via.file)!==undefined ||
           load(provider.file)!==undefined || tsName(item.name)!==item.name) return;
@@ -3899,7 +3903,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const siblings=resolved.filter(({u})=>u!==self && u.group===self.group);
           if (!siblings.every(({u,original})=>!u.vis && !u.glob && !u.extern && u.local!=="_" &&
               !original.variant && !original.route && original.via===via && original.vis==="crate" &&
-              original.def.vis==="crate" && original.def.owner.crate===scope.crate &&
+              (original.def.vis==="crate" || original.def.vis==="pub") && original.def.owner.crate===scope.crate &&
               ["struct","type"].includes(original.def.kind) && !original.def.expansion &&
               !directives.valueUses!.has(u.local) && !directives.fieldReads?.has(u.local) &&
               !directives.payloadTypes?.has(u.local) && tsName(u.local)===u.local)) continue;
@@ -4209,7 +4213,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             return true;
           }
         }
-        if (arities && def.vis==="crate" && def.owner.crate===scope.crate && via.crate===scope.crate &&
+        if (arities && (def.vis==="crate" || (def.vis==="pub" && item.vis==="crate")) &&
+            def.owner.crate===scope.crate && via.crate===scope.crate &&
             via!==scope && !u.vis && !u.extern && !block && !nested.length && aliases && managed &&
             !directives.valueUses?.has(u.local) && !directives.payloadTypes?.has(u.local) &&
             !directives.fieldReads?.has(u.local)) {

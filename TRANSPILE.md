@@ -2518,3 +2518,11 @@ rustc_codegen_llvm/src/llvm/metadata_kind.rs 以 repr(transparent) 包裝 libc::
 SCx 測試以物件檢查欄位身分並讀取兩個常數。另用五個借用函式測試 MCSubtargetInfo、DiagnosticInfo、DiagnosticHandler、SMDiagnostic 和 Metadata，片段相似度 66.22%。兩組測試的 ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 結果一致，兩次 ARM64 AOT causes 均為 0。上述測試未配置真實 LLVM 物件。context.rs 的其他內容仍未完成。
 
 完整測試 344 項、嚴格型別檢查 297 檔通過。五組稽核合計涵蓋 2,277 檔，結果不變。兩架構整樹輸出一致，各完成 39 檔，2,238 檔的第一個錯誤也與上版相同。
+
+### 公開定義經由 crate 內部路徑轉出
+
+LLVM 的 TargetMachine 在 ffi.rs 以 pub type 宣告，llvm/mod.rs 的 pub(crate) use 限制了轉出範圍。先前和 MCSubtargetInfo 等 crate 內部型別一起引用時，翻譯器無法合併兩種可見性。現在分開處理定義和匯入路徑。TargetMachine 使用原本的公開宣告檔，llvm 這條路徑只在 crate 內部可見。測試包括改名後的具名和限定匯入、外部直接匯入公開型別，以及拒絕外部存取內部別名。
+
+六個借用函式的測試片段相似度為 67.10%。ARM64 Bun、ARM64 原生 AOT 及 QEMU x64 Bun 均保留六個傳入物件的身分。ARM64 AOT causes 為 0。再次驗證 SCx 及其完整 LLVM use，相似度為 64.58%，ARM64 AOT causes 仍為 0。
+
+完整測試 346 項和嚴格型別檢查 297 檔通過。五組稽核合計涵蓋 2,277 檔，結果與上版一致。兩架構整樹輸出相同，各完成 39 檔，剩下的 2,238 檔首個錯誤也與上版一致。

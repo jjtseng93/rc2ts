@@ -10770,3 +10770,60 @@ test("extern type imports never supply a function, static, hidden type or runtim
     for (const id of ["read","STATUS"]) expect(()=>render(own,"use crate::api::"+id+";")).toThrow("ABI");
   });
 });
+
+test("LLVM foreign types with different defining visibility share one restricted namespace",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_llvm/src/back/owned_target_machine.rs");
+  const names=["TargetMachine","MCSubtargetInfo","DiagnosticInfo","DiagnosticHandler","SMDiagnostic","Metadata"];
+  const rs="use crate::llvm;\n"+names.map(id=>
+    "pub fn borrow_"+id+"(value: &llvm::"+id+") -> &llvm::"+id+" { value }").join("\n");
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex("compiler",out,hostCfg("x64"),undefined,undefined,undefined,undefined,
+      undefined,undefined,sourceOptions(["--compiler-targets"]).targets);
+    const target=index.target(file);
+    const ts=translate(rs,target,index.resolver(file,target,()=>undefined,true));
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('import type * as llvm from "crate-types/rustc_codegen_llvm/llvm"');
+    await Bun.write(target,ts);
+    await index.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(paths["types/rustc_codegen_llvm/llvm"]).toBeUndefined();
+    const key="type:rustc_codegen_llvm::llvm::ffi::";
+    expect(paths[key+"TargetMachine"][0]).toEndWith("/ffi.types.d.ts");
+    expect(paths[key+"Metadata"][0]).toEndWith("/ffi.crate.types.d.ts");
+    const api=await import(target);
+    for (const id of names) {
+      const handle={};
+      expect(api["borrow_"+id](handle)).toBe(handle);
+    }
+  });
+});
+
+test("a restricted reexport shares a public type identity without publishing the restricted alias",async()=>{
+  const local="use crate::facade::{self, Alias}; pub fn identity(value: &Alias) -> &facade::Alias { value }";
+  const external="use renamed::api::Handle; pub fn identity(value: &Handle) -> &Handle { value }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod api; pub mod facade; mod consumer;",
+    "library/src/api.rs":'unsafe extern "C" { pub type Handle; }',
+    "library/src/facade.rs":"pub(crate) use crate::api::Handle as Alias;",
+    "library/src/consumer.rs":local,
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":external,
+  },async(src,out)=>{
+    const own=join(src,"library/src/consumer.rs"),app=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out);
+    const render=(f:string,s:string)=>translate(s,index.target(f),index.resolver(f,index.target(f),()=>undefined,true));
+    const ts=render(own,local),other=render(app,external);
+    expect(ts).toContain('import type { Alias } from "crate-types/library/facade"');
+    expect(ts).toContain('import type * as facade from "crate-types/library/facade"');
+    await index.writePaths(new Map([[own,ts],[app,other]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const spec="type:library::api::Handle";
+    const facade=readFileSync(join(out,paths["crate-types/library/facade"][0]),"utf8");
+    expect(facade).toContain('export type { Handle as Alias } from "'+spec+'"');
+    expect(paths["types/library/facade"]).toBeUndefined();
+    expect(paths["type:library::facade::Alias"]).toBeUndefined();
+    expect(()=>render(app,external.replace("api::Handle","facade::Alias as Handle"))).toThrow("不可見");
+    expect(()=>render(own,local.replace("use crate","pub use crate"))).toThrow();
+  });
+});
