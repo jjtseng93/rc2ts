@@ -13920,3 +13920,26 @@ test("cfg selects a single union declaration and its enabled fields for each Win
     }
   });
 });
+
+test("quote paths bind Self in the caller only for emitted branches",()=>{
+  const base=join(process.cwd(),"compiler"),file=join(base,"rustc_index_macros/src/newtype.rs");
+  const source=readFileSync(file,"utf8");
+  const sites=[...source.matchAll(/\.map\(Self::from_usize\)/g)];
+  expect(sites).toHaveLength(2);
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(base,join(process.cwd(),"output"),hostCfg(arch));
+    const hygiene=join(base,"rustc_span/src/hygiene.rs"),span=join(base,"rustc_span/src/lib.rs");
+    for (const site of sites) {
+      const offset=site.index+5;
+      expect(index.resolvePathAt(file,offset)).toBeUndefined();
+      for (const [caller,name] of [[hygiene,"ExpnIndex"],[span,"AttrId"]]) {
+        const paths=index.resolveQuotePathsAt(file,offset,caller);
+        expect(paths.map(p=>p.receiver)).toEqual([name]);
+        expect(paths[0].item).toMatchObject({file:caller,kind:"fn",name:"from_usize"});
+        expect(paths[0].occurrence).toBe(0);
+      }
+      expect(index.resolveQuotePathsAt(file,offset+6,span)).toEqual([]);
+    }
+    expect(index.resolveQuotePathsAt(file,source.indexOf("ParseStream"),span)).toEqual([]);
+  }
+});

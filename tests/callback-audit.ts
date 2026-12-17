@@ -19,7 +19,7 @@ const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetO
   sources.crateSources,lockedDependencies(sources.locks),undefined,undefined,sources.targets);
 type Site={file:string;line:number;offset:number;path:string;provider?:string;traitDeclaration?:string;error?:string};
 const records:Site[]=[];
-const expanded:(Site & {macro:string;callOffset:number;occurrence:number})[]=[];
+const expanded:(Site & {macro:string;callOffset?:number;occurrence:number;caller?:string;receiver?:string;target?:string;targetKind?:string;inline?:string[];invocation?:number})[]=[];
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();
@@ -43,6 +43,9 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
         if (expansions) for (const {macro,callOffset,occurrence,item:result,error} of index.resolveMacroPathsAt(src,offset))
           expanded.push({...site,macro,callOffset,occurrence,error,provider:result?.file && relative(process.cwd(),result.file),
             traitDeclaration:result?.traitDeclaration});
+        if (expansions) for (const {item:result,caller,target,...details} of index.resolveQuotePathsAt(src,offset))
+          expanded.push({...site,...details,caller:relative(process.cwd(),caller),target:relative(process.cwd(),target),
+            provider:result?.file && relative(process.cwd(),result.file),traitDeclaration:result?.traitDeclaration});
         records.push(site);
       }
       else records.push({...site,provider:relative(process.cwd(),item.file),traitDeclaration:item.traitDeclaration});

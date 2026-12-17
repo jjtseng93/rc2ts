@@ -353,6 +353,8 @@ export function selfType(header:string[]) {
   if (!params) return;
   let i=params.next;
   function path() {
+    const absolute=header[i]==="::";
+    if (absolute) i++;
     const names=[header[i++]];
     while (header[i]==="::") { i++; names.push(header[i++]); }
     if (names.some(name=>!name || !/^\w+$/.test(name))) return;
@@ -361,7 +363,7 @@ export function selfType(header:string[]) {
       if (!args) return;
       i=args.next;
     }
-    return names;
+    return absolute ? ["",...names] : names;
   }
   let names=path();
   if (names && header[i]==="for") { i++; names=path(); }

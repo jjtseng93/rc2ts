@@ -3127,3 +3127,7 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 `windows 0.61.3` 依架構宣告不同的 `CONTEXT_0`。先前 cfg 過濾漏掉 union，造成同名衝突。現在對 union 宣告及其具名欄位套用 cfg。32 項相關測試通過，Linux 五組設定合併的稽核 JSON 與修正前逐位元組相同。
 
 Windows MSVC ARM64、x64 各自的 rustc_driver 依賴圖都涵蓋 1,881 檔，匯入零錯誤。擴大到 compiler-targets 後，每種架構的 48 筆 windows 匯入（24 條不同路徑）全部定位。仍有 3 筆未解析，來自 rustc_codegen_gcc/build_system/src/build.rs 第 4 行的 Unix symlink（一般與測試各一筆）及 tests/lang_tests.rs 第 4 行的 Unix CommandExt。保留診斷。Windows 回呼來源另計，兩種架構各定位 383/388。
+
+### 跨檔案查詢 quote! 樣板中的 Self
+
+已支援在呼叫端解讀模組層級的程序巨集展開。查詢會比對原始展開結果，條件未啟用時不建立記錄。`impl ::std::iter::Step for T` 這類絕對路徑現在也能取得接收型別。Windows、Linux 各以 ARM64 和 x64 重跑，原始回呼記錄逐筆不變。兩處 from_usize 各有 90 筆命中，加上原有兩筆 macro_rules!，已收集的 182 筆全部定位。對照原始碼另發現函式內宣告的 BasicBlockRank 尚未收集。相關 18 項測試、367 項斷言與 308 檔嚴格檢查通過。

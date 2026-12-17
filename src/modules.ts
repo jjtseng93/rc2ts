@@ -1,5 +1,5 @@
 import {macroPathContexts} from "./macro-path-context";
-import {localEnumAt,pathContext} from "./path-context";
+import {localEnumAt,pathContext,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -1843,6 +1843,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   // Expand after scanning imports, as a use alias may follow the invocation.
+  type QuoteCall={macro:SymbolDef;args:string[];tokens:string[]};
+  const quoteCalls=new WeakMap<Scope,QuoteCall[]>();
   function expandDeclarations(scope:Scope,seen:Set<string>) {
     const calls=scope.calls;
     if (!calls.length) return;
@@ -1892,6 +1894,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (tokens) {
           const origin=def.def.owner.crate.name+"::"+def.def.name;
           const expansion={origin,tokens};
+          if (info?.expand && !impl) {
+            const list=quoteCalls.get(scope) ?? [];
+            list.push({macro:def.def,args,tokens});
+            quoteCalls.set(scope,list);
+          }
           if (origin==="rustc_index_macros::newtype_index") indexInputs.set(expansion,JSON.stringify([path,args]));
           const previous=new Set(scope.names.keys());
           const count=scope.modules.length;
@@ -7504,6 +7511,55 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (context) return resolveContext(from,context);
   }
 
+  // Replay only successfully indexed quote expansions. Keep the marked
+  // token through interpolation, and verify the replay against the original.
+  function resolveQuotePathsAt(file:string,offset:number,caller?:string) {
+    const source=resolve(file),offsets:number[]=[],raw=rustTokens(readFileSync(source,"utf8"),false,offsets);
+    const pos=offsets.indexOf(offset),first=raw[pos],marker="\0quote";
+    const results:{macro:string;caller:string;inline:string[];invocation:number;occurrence:number;
+      target:string;targetKind:string;receiver?:string;item?:ReturnType<typeof resolveContext>;error?:string}[]=[];
+    if (pos<0 || raw[pos-1]==="::" || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return results;
+    if (!raw.some((t,i)=>i<pos && t==="quote" && raw[i+1]==="!" && raw[i+2]==="{" &&
+        i+2<pos && pos<groupEnd(raw,i+2))) return results;
+    raw[pos]=marker;
+    const replay=new Map<SymbolDef,ReturnType<typeof quoteExpander>>();
+    const calls:{scope:Scope;call:QuoteCall;invocation:number}[]=[];
+    function collect(scope:Scope) {
+      expandDeclarations(scope,new Set());
+      quoteCalls.get(scope)?.forEach((call,invocation)=>calls.push({scope,call,invocation}));
+    }
+    if (caller) collect(locate(resolve(caller)));
+    else for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
+      if (crate.sourceRoot===root && !inactiveCfg.has(crate.cfg) && existsSync(crate.entry)) visitTarget(crate,collect);
+    }
+    for (const {scope,call:{macro,args,tokens},invocation} of calls) {
+      if (!replay.has(macro)) {
+        const delegate=macro.proc?.delegate;
+        const body=delegate && child(macro.owner,delegate.module);
+        replay.set(macro,delegate && body?.file===source ?
+          quoteExpander(configure(raw,body.crate.cfg,true),delegate.fn) : undefined);
+      }
+      const output=replay.get(macro)?.(args);
+      if (!output?.includes(marker) || output.length!==tokens.length ||
+          output.some((t,i)=>(t===marker ? first : t)!==tokens[i])) continue;
+      const body=configure(output,scope.crate.cfg,true,true);
+      const positions:number[]=[];
+      for (let i=0;i<body.length;i++) if (body[i]===marker) { positions.push(i); body[i]=first; }
+      for (const [occurrence,at] of positions.entries()) {
+        const context=tokenPathContext(body,at);
+        const site={macro:macro.owner.crate.name+"::"+macro.name,caller:scope.file,inline:scope.inline,
+          target:scope.crate.entry,targetKind:scope.crate.target ?? "primary",invocation,occurrence,receiver:context?.owner && selfType(context.owner)?.join("::")};
+        try {
+          results.push({...site,item:context && resolveContext(scope,context)});
+        } catch (error) {
+          if (!(error instanceof SyntaxError)) throw error;
+          results.push({...site,error:error.message});
+        }
+      }
+    }
+    return results;
+  }
+
   function resolveMacroPathsAt(file:string,offset:number) {
     const from=locate(resolve(file));
     const contexts=macroPathContexts(readFileSync(resolve(file),"utf8"),offset,from.crate.cfg);
@@ -7917,5 +7973,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveMacroPathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }
