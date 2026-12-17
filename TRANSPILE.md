@@ -2316,3 +2316,13 @@ rustc_metadata/src/rmeta/decoder/cstore_impl.rs 的 provide! 產生 provide_exte
 以原始巨集與完整呼叫測試，118 處均解析成功。整樹的 DepKind 指向 rustc_middle/src/dep_graph/dep_node.rs 中從查詢表產生的宣告。相較 54f4046，ARM64 與 x64 各新增 236 筆，fallback 新增 118 筆，無舊紀錄遺失。兩架構輸出和錯誤清單均未改變。用區域函式匯入 Ordering 的測資驗證解析，消費端相似度 62.96%，ARM64 原生 AOT causes 為 0，與 ARM64 Bun、QEMU x64 Bun 均輸出 0 2 1 0。這項測試未執行完整的查詢函式。
 
 完整測試 321 項通過，嚴格型別檢查 279 檔通過。
+
+### 跨 crate 巨集產生的 impl 方法匯入（已補入稽核）
+
+rustc_hir/src/arena.rs 和 rustc_middle/src/arena.rs 都呼叫 rustc_arena::declare_arena!。原本延後展開跨 crate 巨集時略過整個 impl，漏掉 alloc_os_str 與 alloc_path 方法裡的絕對路徑匯入。現在用區塊掃描器檢查展開的 impl，保留方法內部的作用域，不把方法或區域名稱登記為模組成員。
+
+以兩份上游呼叫及原始宣告測試，OsStr 和 Path 在 crate 根均不可見。相較 2d2f9ac，ARM64 和 x64 各新增 8 筆，fallback 新增 4 筆，均解析至 library/std/src/ffi/os_str.rs 或 library/std/src/path.rs。三組合計覆蓋 2,277 個不同來源檔，沒有未解析紀錄。這表示稽核走訪了這些檔案，仍可能漏掉未展開的巨集內部匯入。
+
+以跨 crate 巨集產生 impl 並在方法內匯入 Ordering 的測資驗證解析，消費端相似度 62.96%，ARM64 原生 AOT causes 為 0，與 ARM64 Bun、QEMU x64 Bun 均輸出 0 2 1 0。兩架構整樹的 TS 及錯誤清單均與 c16c463 一致，完整翻譯仍為 31 / 2,277 檔。
+
+完整測試 322 項通過，嚴格型別檢查 279 檔通過。

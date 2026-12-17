@@ -1796,6 +1796,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             expandMacroItems(scope,helper.def,body.slice(last+3,groupEnd(body,last+2)-1),seen,depth+1);
           }
         }
+      } else if (body[start]==="impl") {
+        scanLocals(scope,body,start,end,[],scope.textual,depth);
       } else if ((body[start+1]==="!" && scope.rules.has(body[start])) ||
           ["type","struct","enum","trait","union","const","static","fn","use"].includes(body[start])) {
         scan(scope,body.slice(cursor,end),child,depth);

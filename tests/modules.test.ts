@@ -9915,3 +9915,32 @@ test("rustc_metadata provider macros import DepKind in every generated local fun
     expect(m.audit().records.filter(r=>r.path==="rustc_middle::dep_graph::DepKind")).toEqual(deps);
   });
 });
+
+test("declare_arena keeps the generated methods' OsStr and Path imports in their own blocks",async()=>{
+  const source=readFileSync("compiler/rustc_arena/src/lib.rs","utf8");
+  const start=source.indexOf("pub macro declare_arena(");
+  const macro=source.slice(start,source.indexOf("\n}",start)+2);
+  const files:Record<string,string>={
+    "arena/Cargo.toml":manifest.replace("demo","rustc_arena"),
+    "arena/src/lib.rs":macro,
+    "../sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "../sys/std/src/lib.rs":"pub mod ffi { pub struct OsStr; } pub mod path { pub struct Path; }",
+  };
+  for (const name of ["rustc_hir","rustc_middle"]) {
+    const src=readFileSync("compiler/"+name+"/src/arena.rs","utf8");
+    const at=src.indexOf("rustc_arena::declare_arena!");
+    files[name+"/Cargo.toml"]=manifest.replace("demo",name)+'\n[dependencies]\nrustc_arena={path="../arena"}';
+    files[name+"/src/lib.rs"]=src.slice(at,src.indexOf("\n}",at)+2);
+  }
+  await fixture(files,async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const rows=m.audit().records;
+    for (const name of ["rustc_hir","rustc_middle"]) {
+      const file=name+"/src/lib.rs";
+      expect(rows.filter(r=>r.file===file && r.status==="dependency").map(r=>r.path).sort())
+        .toEqual(["::std::ffi::OsStr","::std::path::Path"]);
+      expect(m.resolvePath(join(src,file),["crate","OsStr"])).toBeUndefined();
+      expect(m.resolvePath(join(src,file),["crate","Path"])).toBeUndefined();
+    }
+  });
+});
