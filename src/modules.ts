@@ -1,4 +1,4 @@
-import {pathContext} from "./path-context";
+import {localEnumAt,pathContext} from "./path-context";
 import {parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -35,7 +35,7 @@ import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
 import { type Rule, importRules, expandImports } from "./macro-imports";
-import { stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
+import { enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
@@ -113,7 +113,7 @@ type Scope = Directives & {
   rules: Map<string,Rule[]>;
   blockCalls?:{path:string[];args:string[];frames:Use[][];textual?:TextualMacro;depth:number}[];
   localMacros: Map<string,SymbolDef>;
-  localEnums: {def:SymbolDef;frame:Directives["uses"]}[];
+  localEnums: WeakMap<Use[],Map<string,SymbolDef>>;
   localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope;textual?:TextualMacro}[];
   inputs: Map<string,ProcInput>;
   calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string}[];
@@ -652,7 +652,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         def.variants = [];
         def.unitOnly=true;
         let fields=0,tuples=false;
-        const brace = tokens.indexOf("{",end+2);
+        const brace = enumBody(tokens,end);
         if (brace < 0) throw new SyntaxError("缺少列舉內容 " + name);
         for (let j=brace+1; j<tokens.length && tokens[j] !== "}";) {
           if (tokens[j] === "#") { j=close(j+1, "]"); continue; }
@@ -933,21 +933,11 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
     }
     if (tokens[j] === "{") { frames.unshift([]); bindings.push(textual); }
     if (tokens[j] === "}") { frames.shift(); textual=bindings.pop(); }
-    if (frames.length && tokens[j]==="enum" && /^[a-zA-Z_]\w*$/.test(tokens[j+1] ?? "")) {
-      const brace=tokens.indexOf("{",j+2);
-      if (brace>0 && brace<i) {
-        const variants:string[]=[];
-        const last=groupEnd(tokens,brace)-1;
-        for (let k=brace+1;k<last;) {
-          if (tokens[k]==="#") { k=groupEnd(tokens,k+1); continue; }
-          variants.push(tokens[k++]);
-          while (k<last && tokens[k]!==",") k=["{","[","("].includes(tokens[k]) ? groupEnd(tokens,k) : k+1;
-          k++;
-        }
-        scope.localEnums.push({frame:frames[0],def:{owner:scope,name:tokens[j+1],kind:"enum",variants,vis:""}});
-        j=last;
-        continue;
-      }
+    const local=frames.length && localEnumAt(tokens,j,i);
+    if (local) {
+      recordLocalEnum(scope,frames[0],local.name,local.variants);
+      j=local.last;
+      continue;
     }
     if (frames.length && tokens[j] === "mod" && tokens[j+2] === "{" && tokens[j-1] !== "::") {
       const end = groupEnd(tokens,j+2);
@@ -971,6 +961,12 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
   }
 }
 
+
+function recordLocalEnum(scope:Scope,frame:Use[],name:string,variants:string[]) {
+  const enums=scope.localEnums.get(frame) ?? new Map<string,SymbolDef>();
+  enums.set(name,{owner:scope,name,kind:"enum",variants,vis:""});
+  scope.localEnums.set(frame,enums);
+}
 
 function ancestor(scope: Scope, vis: Visibility): Scope | undefined {
   if (vis === "pub") return;
@@ -1467,7 +1463,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const key=scopeKey(crate,file,inline);
     const cached = scopes.get(key);
     if (cached) return cached;
-    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, noImplicitPrelude:parent?.noImplicitPrelude, typePrelude:parent?.typePrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:[], localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
+    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, noImplicitPrelude:parent?.noImplicitPrelude, typePrelude:parent?.typePrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:new WeakMap(), localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
     scope.textual=textual;
     if (body) scan(scope,body,child);
     else {
@@ -2349,7 +2345,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (let i=0;i<frames.length;i++) {
       const frame=frames[i];
-      const localEnum=scope.localEnums.find(e=>e.frame===frame && e.def.name===first)?.def;
+      const localEnum=scope.localEnums.get(frame)?.get(first);
       if (localEnum) return reference(localEnum);
       const mod=scope.localModules.find(m=>m.frame===frame && m.name===first)?.scope;
       if (mod) return moduleRef(mod);
@@ -7303,6 +7299,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!next) return;
       from=next;
     }
+    for (const local of context.enums) recordLocalEnum(from,local.frame,local.name,local.variants);
     const {path,owner,fn,frames}=context;
     const bounds=parameterBounds(path[0],owner,fn);
     if (bounds) {

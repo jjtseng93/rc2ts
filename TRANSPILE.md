@@ -3009,3 +3009,13 @@ ARM64 和 x64 抽查結果相同，均定位 354／388 處。
 已讓模組內即時與延後展開的 impl 共用同一個索引流程。型別別名也保留展開後的目標路徑。以 rustc_apfloat 為例，Half、Single、Double、Quad 的 from_bits 現在都能透過 IeeeFloat 和 Float 找到 trait 宣告。原有的接收者檢查要求 impl 所有泛型參數都出現在型別上，漏掉 VirtualIndex 在方法使用的生命週期。現在只允許生命週期不出現在接收型別上，保留型別參數檢查。
 
 使用標準庫及鎖定依賴時，兩個架構均從 355 增至 369／388 處，原本能定位的路徑均保留。新增項目包括 8 處浮點數 from_bits、UndoLog::from、VirtualIndex::from_index、RelocModel::desc、TlsModel::desc、Features::cfg_version 和 NonZeroU32::new。兩項測試共 36 項斷言通過。Bun check --strict 通過 306 檔。
+
+### 區塊內 enum、泛型標頭和條件變體
+
+區塊匯入稽核與 resolvePathAt 共用區域 enum 的變體解析。用區塊對應的 WeakMap 保存定義身分，讓不同查詢和兄弟區塊的同名 enum 各自獨立。查詢可使用完整路徑、別名或萬用匯入。rustc_ast_pretty/src/pprust/state.rs 中的 AsmArg::Operand 現在只會在宣告它的函式內被找到。
+
+測試發現泛型 enum 上的 cfg 變體未被篩選，導致 ARM64 也能找到 x64 的變體。現在會跳過泛型參數、const 預設值中的大括號和 where 子句再定位列舉內容。對兩種架構驗證完整路徑與萬用匯入，兩項新增測試共 36 項斷言通過。
+
+提供標準庫和鎖定的依賴時，兩個架構都定位到 370／388 處回呼。再提供兩個後端的鎖檔、--compiler-targets 及 --test-entry=rustc_codegen_gcc/build_system/src/main.rs 後，另有 8 處測試路徑生效，完整抽查在兩架構都定位到 378／388 處。其餘 10 處包括 4 處巨集樣板、1 處 Windows 分支、Result::transpose、Region::to_string、Vec::into 和兩處 Cow::from。
+
+區域 enum 改動前完整測試 412 項通過，改動後重跑路徑、enum、cfg 及區塊相關測試 155 項，共 3,143 項斷言通過。Bun check --strict 通過 306 檔。兩輪的五組匯入稽核報告均與前版一致，兩個架構的整樹重建各完成 42 檔，輸出與診斷不變。

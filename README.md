@@ -131,6 +131,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 查詢函式本體時，`resolvePathAt` 會讀取所在區塊及外層區塊的 `use`。匯入可以寫在呼叫之後，內層改名只影響該區塊。支援群組、萬用匯入和以 `as _` 引入的 trait。例如 [LLVM 診斷](compiler/rustc_codegen_llvm/src/llvm/diagnostic.rs) 在方法內使用 `use super::DiagnosticKind as Dk;`，因此 `Dk::InlineAsm` 會定位到 [ffi.rs](compiler/rustc_codegen_llvm/src/llvm/ffi.rs)。
 
+函式內宣告的 enum 也遵守區塊作用域，例如 [print_inline_asm](compiler/rustc_ast_pretty/src/pprust/state.rs) 裡的 `AsmArg::Operand`。區塊之外無法直接找到該型別。泛型 enum 會先套用變體上的 `cfg`，再進行路徑與萬用匯入查詢。
+
 當路徑以泛型參數開頭，`resolvePathAt` 會查詢函式、`impl` 和 trait 標頭直接宣告的約束，也會讀取 `where`。例如 [IndexVec](compiler/rustc_index/src/vec.rs) 的 `I::new` 指向 [Idx 的方法宣告](compiler/rustc_index/src/idx.rs)。若兩個不同的約束都提供同名方法，查詢會回報歧義。
 
 若方法經過 `type` 別名，查詢會逐層回到別名定義處解析右側的型別路徑。例如 [sty.rs](compiler/rustc_middle/src/ty/sty.rs) 的 `Unnormalized<'tcx, T>` 指向 `ir::Unnormalized<TyCtxt<'tcx>, T>`。`resolvePath` 查詢 `Unnormalized` 時保留別名，查詢 `Unnormalized::skip_norm_wip` 時則回傳 [rustc_type_ir 中的方法](compiler/rustc_type_ir/src/unnormalized.rs)。這一步只用於定位定義，尚未檢查泛型引數是否滿足約束。

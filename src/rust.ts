@@ -117,6 +117,10 @@ export function cfgMatches(predicate: string[], flags: ReadonlySet<string>): boo
 
 // Return the end of an item without looking through its body.
 export function itemEnd(tokens: string[], start: number): number {
+  if (tokens[start]==="enum") {
+    const body=enumBody(tokens,start);
+    if (body>=0) return groupEnd(tokens,body);
+  }
   // Struct patterns, block initializers and let-else can each contain
   // braces before the semicolon that terminates the whole statement.
   const semicolon = tokens[start] === "let" || tokens[start] === "use" || tokens[start+1] === "use";
@@ -196,6 +200,20 @@ export function importHeader(tokens:string[],flags:ReadonlySet<string>):string[]
   }
   if (tokens[i]!=="use" && tokens[i]!=="mod" && !(tokens[i]==="extern" && tokens[i+1]==="crate")) return tokens;
   return prefix.concat(tokens.slice(start));
+}
+
+// Generic enum headers can include const defaults with their own braces.
+export function enumBody(tokens:string[],start:number) {
+  let depth=0;
+  for (let i=start+2;i<tokens.length;i++) {
+    const token=tokens[i];
+    if (token==="{" && !depth) return i;
+    if (token===";" || token==="}") break;
+    if (closers.has(token)) i=groupEnd(tokens,i)-1;
+    else if (token==="<") depth++;
+    else if (token===">" && depth) depth--;
+  }
+  return -1;
 }
 
 // Select fields and variants before lookup. Only field types may contain
@@ -287,9 +305,11 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     if (shadow!==undefined && braces<shadow) shadow=undefined;
     if (shadow===undefined && tokens[i]==="macro_rules" && tokens[i+1]==="!" && tokens[i+2]==="cfg_select")
       shadow=braces;
-    if ((tokens[i]==="enum" || tokens[i]==="struct") && tokens[i+2]==="{") {
-      const after=groupEnd(tokens,i+2);
-      out.push(tokens[i],tokens[i+1],"{",...configuredMembers(tokens,i+3,after-1,flags,tokens[i]==="struct"),"}");
+    const brace=tokens[i]==="enum" ? enumBody(tokens,i) :
+      tokens[i]==="struct" && tokens[i+2]==="{" ? i+2 : -1;
+    if (brace>=0) {
+      const after=groupEnd(tokens,brace);
+      out.push(...tokens.slice(i,brace+1),...configuredMembers(tokens,brace+1,after-1,flags,tokens[i]==="struct"),"}");
       i=after;
       continue;
     }

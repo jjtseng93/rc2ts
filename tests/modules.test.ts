@@ -13216,3 +13216,73 @@ test("compiler callbacks resolve generated target and feature methods and unused
     }
   }
 },30000);
+
+test("local enum paths and glob imports stay within their declaring block",async()=>{
+  const source=`enum Arg { Outer }
+fn test() {
+    let before = Arg::Input;
+    enum Arg<'a> {
+        Input(&'a str), Pair { x: u8, y: u8 },
+        #[cfg(target_arch="x86_64")] Platform,
+    }
+    use Arg::{Input as First, Pair};
+    let named = First;
+    let record = Pair;
+    let missing = Arg::Outer;
+    let platform = Arg::Platform;
+    {
+        enum Arg { Nested }
+        use Arg::*;
+        let glob = Nested;
+    }
+    let after = Arg::Input;
+}
+fn other() { let outside = Arg::Outer; let unavailable = Arg::Input; }`;
+  await fixture({"library/Cargo.toml":library,"library/src/lib.rs":source},async(root,out)=>{
+    const file=join(root,"library/src/lib.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(root,out,hostCfg(arch));
+      const at=(id:string)=>{
+        const prefix="let "+id+" = ";
+        return m.resolvePathAt(file,source.indexOf(prefix)+prefix.length);
+      };
+      for (const id of ["before","named","after"]) expect(at(id)?.variant).toBe("Input");
+      expect(at("record")?.variant).toBe("Pair");
+      expect(at("glob")?.variant).toBe("Nested");
+      expect(at("platform")?.variant).toBe(arch==="x64" ? "Platform" : undefined);
+      expect(at("outside")?.variant).toBe("Outer");
+      for (const id of ["missing","unavailable"]) expect(at(id)).toBeUndefined();
+      const compiler=join(process.cwd(),"compiler");
+      const src=join(compiler,"rustc_ast_pretty/src/pprust/state.rs");
+      const index=moduleIndex(compiler,out,hostCfg(arch));
+      const pos=readFileSync(src,"utf8").indexOf("AsmArg::Operand)");
+      expect(index.resolvePathAt(src,pos)?.variant).toBe("Operand");
+      expect(index.resolvePath(src,["AsmArg","Operand"])).toBeUndefined();
+    }
+  });
+});
+
+test("generic enum variants are selected before qualified and glob lookup",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub enum Mode<T, const N: usize = { 1 + 1 }> where T: Copy {
+      #[cfg(target_arch="x86_64")] Intel([T; N]),
+      #[cfg(target_arch="aarch64")] Arm([T; N]),
+      Common,
+    }
+    pub struct Next;`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":"use renamed::Mode::*;",
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(root,out,hostCfg(arch));
+      for (const id of ["Intel","Arm","Common"]) {
+        const variant=id==="Common" || id===(arch==="arm64" ? "Arm" : "Intel") ? id : undefined;
+        expect(m.resolvePath(file,["renamed","Mode",id])?.variant).toBe(variant);
+        expect(m.resolvePath(file,[id])?.variant).toBe(variant);
+      }
+      expect(m.resolvePath(file,["renamed","Next"])?.kind).toBe("struct");
+    }
+  });
+});
