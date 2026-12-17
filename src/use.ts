@@ -6,7 +6,7 @@ import { groupEnd } from "./rust";
 // whereas a grouped self imports the module under its own name.
 export type Visibility = "" | "pub" | "crate" | "super" | "self" | `in ${string}`;
 export type Use = { path: string[]; local: string; vis: Visibility; glob: boolean; extern?: boolean; group?:number; selfImport?:boolean; enumNamespace?:boolean };
-export type ModuleDecl = { name: string; vis: Visibility; path?: string; body?: string[] };
+export type ModuleDecl = { name: string; vis: Visibility; path?: string; body?: string[]; includeDir?:string };
 export type EnumLayout = "mixed" | "payload" | "tuple";
 export type Directives = {
   uses: Use[];

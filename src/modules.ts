@@ -280,6 +280,10 @@ function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
 
 // Read module-level declarations only. Never treat a use inside a function,
 // a string, or a comment as part of the enclosing module.
+// Splicing include! keeps the surrounding namespace, but a mod declaration
+// uses the directory of the file in which its tokens were written.
+const includedModules=new WeakMap<string[],Map<number,string>>();
+
 function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
   if (depth > 128) throw new SyntaxError("巨集展開過深");
 
@@ -400,7 +404,21 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           (scope.macroImports??=[]).unshift({crate:imported.path.at(-1)!,only:macroList});
       }
       if (scope.modules.length > count) {
-        const module=scope.modules[count].name;
+        const decl=scope.modules[count],module=decl.name;
+        const origins=includedModules.get(tokens);
+        if (origins) {
+          const origin=origins.get(tokens.indexOf("mod",i));
+          if (origin) decl.includeDir=dirname(origin);
+          if (decl.body) {
+            // A nested inline module normally inherits its parent's stem.
+            // Only another include! inside it can override that base.
+            const start=next-1-decl.body.length;
+            const nested=new Map<number,string>();
+            for (const [at,file] of origins)
+              if (at>=start && at<next-1 && file!==origin) nested.set(at-start,file);
+            if (nested.size) includedModules.set(decl.body,nested);
+          }
+        }
         if (scope.textual) (scope.moduleMacros??=new Map()).set(module,scope.textual);
         const sub = child(scope,module,!macroUse);
         if (!sub) {
@@ -1099,7 +1117,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         if (discovery && sourceRoot===root) included.add(relative(root,path));
         const body = configure(rustTokens(readFileSync(path,"utf8"),!discovery),cfg,discovery);
-        for (const t of includes(path,body,cfg,discovery,sourceRoot,[...stack,file])) result.push(t);
+        const expanded=includes(path,body,cfg,discovery,sourceRoot,[...stack,file]);
+        const nested=includedModules.get(expanded);
+        for (let j=0;j<expanded.length;j++) {
+          if (discovery && expanded[j]==="mod") {
+            const origins=includedModules.get(result) ?? new Map<number,string>();
+            origins.set(result.length,nested?.get(j) ?? path);
+            includedModules.set(result,origins);
+          }
+          result.push(expanded[j]);
+        }
         i+=5;
         if (tokens[i] === ";") i++;
       } else if (["(","[","{"].includes(tokens[i]) && (tokens[i-1]==="!" || tokens[i-3]==="macro_rules")) {
@@ -1545,17 +1572,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if ( scope.modules.filter(m => m.name === name).length > 1) {
       throw new SyntaxError("重複模組 " + name);
     }
-    const stem = join(scope.dir, name);
+    const base=decl.includeDir ?? scope.dir;
+    const stem = join(base, name);
     if (decl.body) {
       if (innerOnly && !innerMacroUse(decl.body)) return;
-      const dir = decl.path ? resolve(scope.dir, decl.path) : stem;
+      const dir = decl.path ? resolve(base, decl.path) : stem;
       const sub = scopeFor(scope.file,scope.crate,dir,scope,[...scope.inline,name],decl.body,scope.moduleMacros?.get(name));
       const expansion=expandedModules.get(scope);
       if (expansion) markExpansion(sub,expansion);
       scope.children.set(name, sub);
       return sub;
     }
-    const files = decl.path !== undefined ? [resolve(scope.inline.length ? scope.dir : dirname(scope.file), decl.path)]
+    const files = decl.path !== undefined ? [resolve(decl.includeDir ?? (scope.inline.length ? scope.dir : dirname(scope.file)), decl.path)]
       : [stem + ".rs", join(stem, "mod.rs")];
     const found = files.filter(file => within(scope.crate.sourceRoot,file));
     if (innerOnly) {

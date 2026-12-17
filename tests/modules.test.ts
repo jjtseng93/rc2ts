@@ -13851,3 +13851,41 @@ x64_sdk="1"`,
     }
   });
 });
+
+test("included mod declarations use their own source directory without changing the caller",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`pub struct Root;
+      include!("generated/index.rs");
+      pub mod after;
+      pub mod wrapper { include!("more/extra.rs"); }`,
+    "demo/src/generated/index.rs":`pub mod plain;
+      #[path="selected.rs"] pub mod renamed;
+      pub mod inline { pub mod nested; include!("../more/new.rs"); }
+      include!("deep/group.rs");`,
+    "demo/src/generated/plain.rs":"pub use super::Root; pub mod child;",
+    "demo/src/generated/plain/child.rs":"pub struct Item;",
+    "demo/src/generated/selected.rs":"pub struct Value;",
+    "demo/src/generated/inline/nested.rs":"pub struct Value;",
+    "demo/src/generated/deep/group.rs":"pub mod extra;",
+    "demo/src/generated/deep/extra/mod.rs":"pub struct Value;",
+    "demo/src/more/extra.rs":"pub mod inside;",
+    "demo/src/more/inside.rs":"pub struct Value;",
+    "demo/src/more/new.rs":"pub mod other;",
+    "demo/src/more/other.rs":"pub struct Value;",
+    "demo/src/plain.rs":"pub struct Wrong;",
+    "demo/src/after.rs":"pub struct Value;",
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),base=join(root,"demo/src"),file=join(base,"lib.rs");
+    const at=(path:string)=>index.resolvePath(file,path.split("::"))?.file;
+    expect(at("plain::Root")).toBe(file);
+    expect(at("plain::Wrong")).toBeUndefined();
+    expect(at("plain::child::Item")).toBe(join(base,"generated/plain/child.rs"));
+    expect(at("renamed::Value")).toBe(join(base,"generated/selected.rs"));
+    expect(at("inline::nested::Value")).toBe(join(base,"generated/inline/nested.rs"));
+    expect(at("inline::other::Value")).toBe(join(base,"more/other.rs"));
+    expect(at("extra::Value")).toBe(join(base,"generated/deep/extra/mod.rs"));
+    expect(at("wrapper::inside::Value")).toBe(join(base,"more/inside.rs"));
+    expect(at("after::Value")).toBe(join(base,"after.rs"));
+  });
+});
