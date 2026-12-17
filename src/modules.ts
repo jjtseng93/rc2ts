@@ -5814,6 +5814,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         try {
           const item = imported(scope,u,frames);
           if (item && u.glob) checkGlob(item);
+          // Check named reexports even when nobody reads the new binding.
+          // Globs cap each member separately, so a private source module is valid.
+          if (item && !item.def.external && !u.glob && u.vis) rebind(scope,u.local,u.vis,item);
           if (!item) {
             const first = u.path.find(Boolean) ?? "";
             const external = scope.crate.external.has(first) && !sysroot.has(first);

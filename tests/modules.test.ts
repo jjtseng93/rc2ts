@@ -8637,3 +8637,30 @@ pub mod internal { pub use crate::limited::*; use crate::wide::*; }`,
     });
   }
 });
+
+test("audit checks explicit reexport visibility even if no consumer references it",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod source {
+    pub(crate) enum Restricted { Ready }
+    pub enum Public { Ready }
+}
+pub mod api {
+    pub use crate::source::Restricted as Leak;
+    pub use crate::source::Restricted::Ready as LeakedVariant;
+    pub(crate) use crate::source::Restricted as Internal;
+    pub use crate::source::Public;
+    pub use crate::source::*;
+    mod private { pub(super) struct Local; }
+    pub(crate) use self::private::Local as TooWide;
+    pub(self) use self::private::Local as Here;
+}`,
+  },async(src,out)=>{
+    const records=moduleIndex(src,out).audit().records.filter(r=>r.scope==="api");
+    const errors=records.filter(r=>r.status==="resolution-error");
+    expect(errors.map(r=>r.detail)).toEqual(["匯出超過原始可見性 Leak","匯出超過原始可見性 LeakedVariant","匯出超過原始可見性 TooWide"]);
+    expect(records.filter(r=>r.status==="resolved").map(r=>r.path)).toEqual([
+      "crate::source::Restricted","crate::source::Public","crate::source::*","self::private::Local",
+    ]);
+  });
+});

@@ -2082,3 +2082,9 @@ Bun、ARM64 Native AOT、QEMU x64 Bun 的探針均確認 path_erased() 回傳新
 對照 compiler/rustc_resolve/src/imports.rs 和 lib.rs 的 DeclData::vis。原先名稱查找會取最後一條路徑，TS 輸出則偏好寫有 pub 的路徑，兩者都可能遺失可見性更廣的轉送。現在先取每條路徑受來源和 use 共同限制的可見範圍，再對同一定義保留其中最廣的一條。不同變體仍按名稱衝突處理，明確匯入仍優先。
 
 測試取用 rustc_structures 的 CrateType 和 rustc_resolve/src/late/weak_lang_items.rs 的 match，在測試 crate 加入三條轉送路徑。兩種順序都能跨 crate 使用公開項目，只有 pub(crate) 和私有路徑時則拒絕跨 crate 存取。自動產生的 tsconfig 指向原始列舉。使用端片段相似度 60.88%，七個變體在 Bun、ARM64 Native AOT、QEMU x64 Bun 結果相同，ARM64 causes 0。另以 rustc_lint_defs 的 Level::is_error 改成獨立函式試譯，switch 寫法只有 51.87%，沒有套用到輸出。兩架構整樹各 31 檔，原輸出沒有改動。
+
+### 未被使用的明確轉送（稽核已修正）
+
+先前 audit() 只確認匯入端能否讀取項目，若沒有人使用轉送後的名稱，就會漏報 pub use 擴大可見性的錯誤。現在對已解析的具名轉送套用與翻譯相同的可見性檢查。萬用匯入仍逐項限制，不會因為來源模組是私有就拒絕其公開成員。未取得來源的外部依賴保留原本分類。
+
+測試中的型別、列舉變體和 pub(super) 結構三種非法轉送原本都沒有報錯，現在均為 resolution-error，另外四項合法匯入仍可解析。上一階段完整測試 281 項通過。本次重跑直接使用稽核的 21 項測試與 279 檔嚴格檢查，全部通過。ARM64、x64 和備援設定合併涵蓋 2,277 檔，稽核 JSON 與修正前一致。本階段只變更稽核，不變更 TS 輸出。
