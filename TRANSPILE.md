@@ -2220,3 +2220,13 @@ rustc_target/src/lib.rs 先宣告 mod spec，後面才透過 use target_spec_enu
 另一個實驗直接用外部 Shared 改名為 Ordering，經由尚未翻譯的本地模組轉匯出。改成 import { Shared as Ordering } from "dep:make-items-0.2.9::Shared" 能執行，ARM64 AOT causes 0，但相似度只有 57.70%。未納入此輸出變更，現階段仍會回報依賴未翻譯。待決方案包括自動建立保留本地名稱的轉匯出檔和 tsconfig 對應、接受完整套件路徑，或只保留來源解析。
 
 完整測試 300 項通過，嚴格檢查 279 檔通過。三組匯入稽核和整樹輸出與前版一致，兩架構各完整翻譯 31 檔。
+
+### 同名的具名型別與巨集匯入（名稱解析已修正）
+
+原先延後展開 declare!(...) 時只取第一個具名 use 的來源。若先匯入同名 trait，後面的巨集匯入會被漏掉，甚至讓 #[macro_use] extern crate 提供的巨集無法使用。現在先在巨集名稱空間查找具名和萬用匯入，再查 macro_use 與 prelude。測試涵蓋交換匯入順序、具名巨集優先於 macro_use，以及只有同名 trait 時使用 macro_use。
+
+在 rustc_session/src/config/print_request.rs 核對 AllVariants。一般名稱查找得到 trait，指定巨集名稱空間後，短名與 crate::macros::AllVariants 都指向 macros.rs 的 AllVariantsDerive。這項測試驗證來源，未展開 derive 產生的 impl。
+
+以同名 trait 和巨集分開匯入並產生 Ordering，使用端兩個比較函式含匯入相似度 62.96%。兩架構嚴格檢查通過，Bun、ARM64 原生程式和 QEMU x64 Bun 均輸出 0、2、1、0，ARM64 AOT causes 0。
+
+首次修正後完整測試 301 項通過，整樹輸出和三組匯入稽核與前版一致，兩架構各完整翻譯 31 檔。抽出共用巨集路徑查找並加入 AllVariants 測試後，重測 31 項相關測試和 279 檔嚴格檢查皆通過。

@@ -1602,6 +1602,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
   }
 
+  function macroPath(scope:Scope,path:string[],seen:Set<string>) {
+    if (!path.length) return;
+    const provider=path.length===1 ? scope : follow(scope,path.slice(0,-1),seen)?.def.module;
+    const item=provider && lookup(provider,path.at(-1)!,seen,"macro");
+    if (item && visible(item,scope)) return item;
+  }
+
   // Expand after scanning imports, as a use alias may follow the invocation.
   function expandDeclarations(scope:Scope,seen:Set<string>) {
     const calls=scope.calls;
@@ -1613,7 +1620,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (filename) buildItems(scope,filename);
         continue;
       }
-      const source=path.length===1 ? scope.uses.find(u=>!u.extern && u.local===path[0])?.path : path;
       const local=path.length===1 ? scope.names.get(path[0]) : undefined;
       if (local?.callback) {
         expandCallback(scope,local,args,seen);
@@ -1623,8 +1629,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // their bodies emit no items. A later macro_rules cannot hide this call.
       const declared=local?.companionMacro ?? (local?.kind==="macro" ? local : undefined);
       let def=declared ? reference(declared) : undefined;
-      if (!def && path.length===1 && scope.uses.some(u=>u.glob)) def=lookup(scope,path[0],seen,"macro");
-      if (!source && !def) {
+      // A named type/value import may precede a same-named macro import.
+      // Resolve the macro namespace before consulting the macro-use prelude.
+      if (!def && (path.length>1 || scope.uses.some(u=>u.glob || u.local===path[0])))
+        def=macroPath(scope,path,seen);
+      if (!def && path.length===1) {
         const imported=importedMacro(scope,path[0]);
         if (!imported && scope.typePrelude===false) continue;
         const binding=imported ?? sourceRules(scope.crate,[scope.typePrelude || "std",path[0]],true);
@@ -1633,12 +1642,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           scan(scope,configure(expanded,scope.crate.cfg,true),child,1);
           if (flagSource && imported) recordFlags(scope,[imported.alias,path[0]],args,flagSource);
         }
-      }
-      if (!def && source?.length) {
-        const provider=source.length===1 ? scope : follow(scope,source.slice(0,-1),seen)?.def.module;
-        if (!provider) continue;
-        const name=source.length===1 ? path[0] : source.at(-1)!;
-        def=lookup(provider,name,seen,"macro");
       }
       if (!def || def.def.kind!=="macro" || !visible(def,scope)) continue;
       if (def.def.callback) {
@@ -1720,10 +1723,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         let last=start;
         while (body[last+1]==="::") last+=2;
         if (last>start && body[last+1]==="!" && ["(","[","{"].includes(body[last+2])) {
-          const path=body.slice(start,last-1).filter(t=>t!=="::");
-          const provider=follow(scope,path,seen)?.def.module;
-          const helper=provider && lookup(provider,body[last],seen,"macro");
-          if (helper && visible(helper,scope)) {
+          const path=body.slice(start,last+1).filter(t=>t!=="::");
+          const helper=macroPath(scope,path,seen);
+          if (helper) {
             expandMacroItems(scope,helper.def,body.slice(last+3,groupEnd(body,last+2)-1),seen,depth+1);
           }
         }
@@ -5978,8 +5980,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return resolveItems;
   }
 
-  function resolvePath(file: string, path: string[]) {
-    const item = follow(locate(resolve(file)), path);
+  function resolvePath(file: string, path: string[], namespace?:"macro") {
+    const from=locate(resolve(file));
+    const item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
     if (!item) return;
     const scope = item.def.module ?? item.def.owner;
     return {file:item.def.external ? undefined : scope.file, inline:scope.inline, name:item.def.name, kind:item.def.kind, variant:item.variant, external:item.def.external, inferred:item.def.inferred, expansion:item.def.expansion, foreign:item.def.foreign};

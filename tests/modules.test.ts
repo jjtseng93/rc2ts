@@ -9298,3 +9298,50 @@ make!(Named);`,
     }
   });
 });
+
+test("named type imports cannot mask a macro import or macro_use prelude",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nsupplier={package="make-items",version="0.2"}',
+    "src/lib.rs":`#[macro_use(declare)] extern crate supplier;
+mod types { pub trait declare {} }
+mod macros {
+  macro_rules! generate { ($n:ident)=>{ pub enum $n { One, Two } } }
+  pub(crate) use generate as declare;
+}
+mod first {
+  pub(crate) use crate::types::declare;
+  pub(crate) use crate::macros::declare;
+  declare!(One);
+}
+mod last {
+  pub(crate) use crate::macros::declare;
+  pub(crate) use crate::types::declare;
+  declare!(Two);
+}
+mod implicit {
+  pub(crate) use crate::types::declare;
+  declare!(Three);
+}`,
+    "../pkg/Cargo.toml":'[package]\nname="make-items"\nversion="0.2.9"\nedition="2024"',
+    "../pkg/src/lib.rs":'#[macro_export] macro_rules! declare { ($n:ident)=>{pub struct $n;} }',
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../pkg")]);
+    const file=join(src,"src/lib.rs");
+    const kind=(mod:string,name:string)=>m.resolvePath(file,["crate",mod,name])?.kind;
+    for (const mod of ["first","last","implicit"]) expect(kind(mod,"declare")).toBe("trait");
+    expect(kind("first","One")).toBe("enum");
+    expect(kind("last","Two")).toBe("enum");
+    expect(kind("implicit","Three")).toBe("struct");
+  });
+});
+
+test("rustc_session imports AllVariants as both a trait and a derive macro",()=>{
+  const m=moduleIndex("compiler","output");
+  const file="compiler/rustc_session/src/config/print_request.rs";
+  expect(m.resolvePath(file,["AllVariants"])).toMatchObject({kind:"trait",name:"AllVariants"});
+  for (const path of [["AllVariants"],["crate","macros","AllVariants"]]) {
+    expect(m.resolvePath(file,path,"macro")).toMatchObject({
+      kind:"macro",name:"AllVariantsDerive",file:join(process.cwd(),"compiler/rustc_session/src/macros.rs")
+    });
+  }
+});
