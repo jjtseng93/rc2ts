@@ -3310,6 +3310,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             const alias=pair ? "@rc2ts/derive/"+provider.name+"::"+item.def.name :
               directives.tupleConstructors && !item.def.owner.parent && !load(provider.entry) ?
                 rustPath(item.def.owner,item.def.name) :
+              directives.vectorWrapper ? "derive:"+provider.name :
               compactTypes ? "derive:"+provider.name+"::"+item.def.name : undefined;
             const spec=derivePaths.request(resolve(file),provider.name,target(provider.entry).replace(/\.ts$/,".derive.d.ts"),()=>{
               const names=[...provider.macros.values()].filter(def=>def.derive).map(def=>def.name).sort();

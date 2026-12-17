@@ -1,3 +1,4 @@
+import { vectorMethods } from "./vector-wrapper";
 import { enumDispatch, renderDispatch } from "./enum-dispatch";
 import { traitIntersection } from "./associated-types";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
@@ -419,6 +420,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (name===constLength?.name) throw new SyntaxError("常數不可用作型別 "+name);
     if (typeParams.has(name)) return name;
     globReferences.add(name);
+    if (directives.vectorWrapper && name==="Vec" && !bindings.has(name) && !inSignature && !aliasBody &&
+        resolveUse.standardPrelude?.(nested,[name],privateGlobs)) {
+      expect("<");
+      sliceDepth++;
+      const element=type();
+      sliceDepth--;
+      expect(">");
+      imports.add("Vec");
+      return "Vec<"+element+">";
+    }
     const importedType=importedTypeName(name);
     if (name==="str" && !bindings.has(name) && !importedType) {
       imports.add("str");
@@ -429,13 +440,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return name;
     }
     const needsType=((inSignature || aliasBody) && !bindings.has(name)) || (sliceDepth && !localTypes.has(name));
-    if (needsType && !importedType && !["u32","u8","u16","u64","usize","bool","char","Option"].includes(name)) {
+    if (needsType && !importedType && !["u32","u8","u16","u64","usize","isize","bool","char","Option"].includes(name)) {
       throw new SyntaxError("無法解析型別 "+name);
     }
     if (name === "bool") prelude.add("type bool = boolean;");
     if (name === "char") prelude.add("type char = string;");
     if (name==="Chars" && !importedType && !bindings.has(name)) lifetime();
-    if (!bindings.has(name) && ["u32", "u8", "u16", "u64", "usize", "Chars"].includes(name)) imports.add("type " + name);
+    if (!bindings.has(name) && ["u32", "u8", "u16", "u64", "usize", "isize", "Chars"].includes(name)) imports.add("type " + name);
     if (name === "Option" && !bindings.has(name)) {
       prelude.add("type Option<T> = T | null;");
       expect("<");
@@ -1260,6 +1271,31 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (!fields.length) throw new SyntaxError("不支援空結構");
     return fields;
+  }
+
+  let vectorSize=false;
+  function vectorWrapper():string {
+    const name=ident();
+    const standard=(names:string[])=>names.every(n=>!bindings.has(n)) &&
+      !!resolveUse.standardPrelude?.(nested,names,privateGlobs);
+    if (!standard(["Vec","isize","usize"]) || tsName(name)!==name)
+      throw new SyntaxError("需要標準 Vec 欄位 "+name);
+    directives.vectorWrapper=true;
+    sequence("(","pub");
+    const field=type(),element=/^Vec<(\w+)>$/.exec(field)?.[1];
+    if (!element || !localTypes.has(element)) throw new SyntaxError("需要本地向量元素結構");
+    take(",");
+    sequence(")",";");
+    const units=new Map([...variants].filter(([id])=>!layouts.has(id)));
+    const methods=vectorMethods(tokens,pos,name,element,units,bindings,standard);
+    if (methods.usesSize) vectorSize=true;
+    pos=methods.end;
+    return [
+      "export class "+name+" {",
+      "    constructor(public v: "+field+") {}",
+      ...methods.lines,
+      "}",
+    ].join("\n");
   }
 
   function structItem(itemDerives:readonly string[]): string {
@@ -3594,7 +3630,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     else if (take("struct")) {
       const name = peek();
-      if (name==="Cursor" && tokens[pos+1]==="<") {
+      if (tokens[pos+1]==="(" && tokens[pos+2]==="pub" && tokens[pos+3]==="Vec") {
+        recordDefinition(name);
+        item=vectorWrapper();
+      } else if (name==="Cursor" && tokens[pos+1]==="<") {
         recordDefinition(name);
         item=cursorItem();
       } else {
@@ -3690,7 +3729,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           imports.delete(name);
         }
       }
-      const names = [...imports];
+      if (vectorSize) imports.add("type usize");
+      // Vec is both a type and a value. Bun erases the scalar aliases.
+      const names = [...imports].map(n=>directives.vectorWrapper &&
+        (n==="type isize" || n==="type usize") ? n.slice(5) : n);
       // A standalone scalar alias needs no dependency on the runtime.
       if (names.length===1 && ["type i8","type u8","type u16","type u32","type usize"].includes(names[0])) {
         prelude.add(names[0]+" = number;");

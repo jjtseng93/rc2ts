@@ -18,6 +18,7 @@ export type Directives = {
   mixedImport?:boolean;
   localTypeGroup?: {path:string; write:(body:string)=>void};
   tupleConstructors?:boolean;
+  vectorWrapper?:boolean;
   flagCalls?:Set<string>;
   bugCalls?:Set<string>;
   payloadTypes?:Set<string>;

@@ -36,6 +36,7 @@ export const u64 = { try_into(value: TryInto<u64>) { return new CheckedU64(value
 export type u8 = number;
 export type u16 = number;
 export type usize = number;
+export type isize = number;
 // Named slots keep unlike tuple elements separate in Bun Native AOT.
 export type Pair<A,B> = { readonly first:A; readonly second:B };
 // Multiple arguments sharing N must not infer a union of different lengths.
@@ -81,6 +82,14 @@ export const None = null;
 export function Some<T extends {}>(value:T): Option<T> { return value; }
 export type mut<T> = { value:T };
 export type Vec<T> = T[];
+export const Vec = {
+  new<T>(): Vec<T> { return []; },
+  with_capacity<T>(size: usize): Vec<T> {
+    // JS arrays have no reserve operation. Setting length would insert holes.
+    if (!Number.isInteger(size) || size < 0 || size > 0xffffffff) throw new RangeError("invalid Vec capacity");
+    return [];
+  },
+};
 export type Result<T,E> = { ok:true; value:T } | { ok:false; error:E };
 export function Ok<T>(value:T):Result<T,never> { return {ok:true,value}; }
 export function Err<E>(error:E):Result<never,E> { return {ok:false,error}; }

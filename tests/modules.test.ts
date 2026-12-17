@@ -6864,3 +6864,52 @@ pub fn contains_empty_mask(flags: Options) -> bool { flags.contains(Options::emp
     });
   }
 });
+
+test("AST vector constructors retain their nested record types and cross-crate runtime binding",async()=>{
+  const raw=readFileSync("compiler/rustc_ast/src/expand/typetree.rs","utf8");
+  const input=raw.slice(raw.indexOf("use crate::expand"),raw.indexOf("impl Type {"));
+  const group=readFileSync("compiler/rustc_middle/src/ty/typetree.rs","utf8").split("\n")[0];
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":["Decodable","Encodable","StableHash"].map(n=>"#[proc_macro_derive("+n+")] pub fn derive_"+n+"() {}").join("\n"),
+    "ast/Cargo.toml":manifest.replace("demo","rustc_ast")+'\n[dependencies]\nrustc_macros={path="../macros"}',
+    "ast/src/lib.rs":"pub mod expand;",
+    "ast/src/expand/mod.rs":"use rustc_macros::{Decodable, Encodable, StableHash}; pub mod typetree;",
+    "ast/src/expand/typetree.rs":input,
+    "middle/Cargo.toml":manifest+'\n[dependencies]\nrustc_ast={path="../ast"}',
+    "middle/src/lib.rs":group,
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(src,dest,hostCfg(arch));
+      const lib=join(src,"ast/src/expand/typetree.rs"),file=join(src,"middle/src/lib.rs");
+      const render=(s:string)=>translate(s,m.target(lib),m.resolver(lib,m.target(lib),()=>undefined,true));
+      const ts=render(input);
+      expect(similarity(input,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain('from "derive:rustc_macros"');
+      expect(ts).toContain("constructor(public v: Vec<Type>)");
+      const renamed=input.replaceAll("TypeTree","LayoutList").replaceAll("Kind","Category").replaceAll("offset","position");
+      expect(render(renamed)).toContain("return new LayoutList([{ position: -1, size: 1, kind: Category.Integer");
+      for (const [before,after] of [
+        ["Kind::Integer","Kind::Missing"],["size: 1","size: -1"],["Kind::Integer","TypeTree::new()"],
+        ["child: TypeTree::new()","child: self"],["offset: -1","offset: 1, offset: 2"],
+        ["size: 1, ",""],["let mut ints","let mut size"],
+      ]) expect(()=>render(input.replace(before,after))).toThrow();
+      expect(()=>render(input.replace("0..size","1..size"))).toThrow();
+      expect(()=>render("pub type Vec = usize;\n"+input)).toThrow();
+      const client=translate(group,m.target(file),m.resolver(file,m.target(file),p=>p===lib ? ts : undefined,true));
+      expect(client).toContain('import { type FncTree, Kind, type Type, TypeTree } from "rustc_ast::expand::typetree"');
+      await Bun.write(m.target(lib),ts);
+      await m.writePaths(new Map([[lib,ts],[file,client]]),true);
+      const probe=join(dest,"probe.ts");
+      await Bun.write(probe,client+`
+        const tree:FncTree={args:[TypeTree.int(3).add_indirection(),TypeTree.all_ints()],ret:TypeTree.new()};
+        const item:Type=tree.args[0].v[0];
+        console.log(item.kind===Kind.Pointer,item.child.v[2].offset,tree.args[1].v[0].offset,tree.ret.v.length);
+        console.log(item.child.v[0].child!==item.child.v[1].child,TypeTree.int(0).v.length);
+      `);
+      const run=Bun.spawnSync([process.execPath,probe]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("true 2 -1 0\ntrue 0");
+    }
+  });
+});

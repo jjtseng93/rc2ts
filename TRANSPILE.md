@@ -1738,3 +1738,17 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 ### Builder 的零大小判斷（條件已解決）
 
 條件與 && 右側共用區域變數的方法解析，支援直接呼叫、單層欄位和前置 !。由匯入來源及解參照目標核對布林方法，拒絕未知方法、一般欄位及錯誤接收者。取上游至 !layout.is_zst() 的片段，第三分支保留空區塊，相似度 61.64%。模擬 layout 驗證 true、false 兩種回傳及前兩分支的短路順序。兩架構各 360 檔嚴格檢查通過，ARM64 原生、Bun 及 QEMU x64 輸出一致。ARM64 Native AOT proven 118、guarded 0、unknown 0、causes 0。第三分支內的 typetree_from_ty 與 memcpy 尚未翻譯。
+
+### AST 的向量包裝與跨 crate 匯入（部分解決）
+
+取 rustc_ast/src/expand/typetree.rs 從 use crate::expand 到 impl Type 之前的原始區段。包含 Kind、TypeTree 和它的四個方法、FncTree、Type。標準前置項目檢查涵蓋 Vec、vec! 和整數型別。由本地結構定義核對建構欄位、型別和無資料列舉值，透過 derive:rustc_macros 的自動路徑保留三個 derive 身分。測試另換型別與欄位名稱，並驗證缺少欄位、錯誤變體、變數遮蔽等輸入會被拒絕。
+
+| 試作 | 片段相似度 | ARM64 Native AOT causes |
+| --- | ---: | ---: |
+| 數字欄位 [0] 和原生陣列 | 55.54% | 10 |
+| 具名欄位 v 和原生陣列 | 55.92% | 0 |
+| 具名欄位 v、Vec.new、Vec.with_capacity 和精簡 derive 路徑 | 60.10% | 0 |
+
+採用第三種。Rust 的 .0 在此以 .v 表示。Vec.with_capacity 檢查 JS 陣列長度範圍，回傳空陣列，沒有預先保留容量。isize 和 usize 使用 number，限安全整數。尚未支援任意 .0 存取或自動產生 Clone。
+
+直接用 rustc_middle/src/ty/typetree.rs 第一行 use 作為測試匯入，FncTree、Type 只匯入型別，Kind、TypeTree 保留執行時綁定。單行 use 因模組路徑移到末尾，單獨計分為 26.32%，未將它作為獨立檔案輸出。兩架構探針各通過 254 檔嚴格檢查。Bun、ARM64 原生及 QEMU x64 驗證巢狀指標、不同元素的獨立子樹、位置 2、全整數位置 -1、空向量，結果一致。最終 ARM64 Native AOT proven 6、guarded 0、unknown 0、causes 0。整個 AST 檔案仍停在 Type::from_ty，另有 add_offset 及 fmt::Display 待處理。尚未提供 rustc_middle 的 typetree_from_ty 實作。
