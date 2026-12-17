@@ -7166,3 +7166,61 @@ test("guarded wrappers require the same receiver, vector, result and private con
     raw.replace("let mut visited","other(); let mut visited"),raw.replace("visited, false","visited, true")])
     expect(parse(bad)).toBeUndefined();
 });
+
+test("module paths preserve reexported enum variants in exhaustive single and pair matches",async()=>{
+  const raw=readFileSync("compiler/rustc_hir_analysis/src/variance/solve.rs","utf8");
+  const src=raw.match(/^use rustc_middle::ty;$/m)![0]+"\n"+raw.slice(raw.indexOf("fn glb("),raw.indexOf("struct SolveContext"));
+  const ir=readFileSync("compiler/rustc_type_ir/src/lib.rs","utf8");
+  const declaration=ir.match(/pub enum Variance \{[^}]+\}/)![0];
+  const alias=`use rustc_middle::ty as types;
+    pub fn flip(v: types::Variance) -> types::Variance {
+        match v {
+            types::Positive => types::Contravariant,
+            types::Contravariant => types::Positive,
+            types::Invariant => types::Invariant,
+            types::Bivariant => types::Bivariant,
+        }
+    }`;
+  const full=`pub fn bottom() -> rustc_middle::ty::Variance { rustc_middle::ty::Invariant }`;
+  await fixture({
+    "ir/Cargo.toml":manifest.replace("demo","rustc_type_ir"),
+    "ir/src/lib.rs":declaration+" pub use Variance::*; pub enum Other { Covariant }",
+    "middle/Cargo.toml":manifest.replace("demo","rustc_middle")+'\n[dependencies]\nrustc_type_ir={path="../ir"}',
+    "middle/src/lib.rs":"pub mod ty;",
+    "middle/src/ty.rs":`pub use rustc_type_ir::*; pub use rustc_type_ir::Covariant as Positive;
+      use rustc_type_ir::Bivariant as Hidden; pub use rustc_type_ir::Other::Covariant as Different;`,
+    "consumer/Cargo.toml":manifest+'\n[dependencies]\nrustc_middle={path="../middle"}',
+    "consumer/src/lib.rs":"pub mod alias; pub mod full;\n"+src,
+    "consumer/src/alias.rs":alias,
+    "consumer/src/full.rs":full,
+  },async(root,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex(root,dest,hostCfg(arch));
+      const file=(id:string)=>join(root,"consumer/src/"+id+".rs");
+      const render=(id:string,input:string)=>translate(input,index.target(file(id)),
+        index.resolver(file(id),index.target(file(id)),()=>undefined,true));
+      const ts=render("lib",src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain('import * as ty from "rustc_middle/ty"');
+      expect(ts).toContain("v1 == ty.Covariant && v2 == ty.Contravariant");
+      const outputs=new Map([[file("lib"),ts],[file("alias"),render("alias",alias)],[file("full"),render("full",full)]]);
+      for (const [f,code] of outputs) await Bun.write(index.target(f),code);
+      await index.writePaths(outputs);
+      const probe=join(dest,"consumer/src/probe.ts");
+      await Bun.write(probe,ts+`
+        import { flip } from "./alias";
+        import { bottom } from "./full";
+        const all=[ty.Covariant,ty.Invariant,ty.Contravariant,ty.Bivariant];
+        console.log(all.flatMap(a=>all.map(b=>glb(a,b))).join(""),all.map(flip).join(""),bottom());
+      `);
+      const result=Bun.spawnSync([process.execPath,probe]);
+      expect(result.stderr.toString()).toBe("");
+      expect(result.stdout.toString().trim()).toBe("0110111111220123 2103 1");
+      for (const bad of [src.replace("ty::Invariant","ty::Hidden"),src.replace("ty::Invariant","ty::Different"),
+        src.replace("ty::Invariant","ty::Unknown"),src.replace("(ty::Bivariant, x)","(ty::Bivariant, y)"),
+        src.replace("(ty::Covariant, ty::Covariant) => ty::Covariant,",""),
+        src.replace("(ty::Covariant, ty::Covariant)","(ty::Invariant, ty::Invariant)")])
+        expect(()=>render("lib",bad)).toThrow();
+    }
+  });
+});

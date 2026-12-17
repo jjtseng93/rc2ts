@@ -1796,3 +1796,15 @@ rustc_middle/src/ty/typetree.rs 透過 rustc_session::config::AutoDiff::Enable �
 測試用帶有型別標記的模擬上下文和回傳兩個整數欄位的測試函式。缺少 Enable、開啟 Enable 並帶有中文及 emoji、同時指定 Enable 和 NoTT 時，結果長度依序為 0、2、0。Bun、ARM64 原生與 QEMU x64 一致，兩架構各 262 檔嚴格檢查通過。ARM64 Native AOT proven 14、guarded 0、unknown 2、causes 0。單獨呼叫 TypeTree.new() 和 TypeTree.int(2) 的對照組也有 unknown 2、causes 0。
 
 完整測試 244 項通過。使用鎖定檔和實際依賴重跑兩架構探針與整樹翻譯，兩邊仍各產生 26 份完整檔案。輸出樹、未翻譯清單與涵蓋 2,277 檔的合併稽核報告均與上版一致。
+
+### 模組直接重匯出的列舉變體與配對 match（已驗證無資料列舉）
+
+rustc_middle::ty 的 pub use rustc_type_ir::* 會接收由 pub use Variance::* 匯出的各個變體。原本可以查到 ty::Covariant 的宣告，產生 TS 時卻預期每個變體前面還有一層列舉名稱。現在會區分 ty::Variance::Covariant 和 ty::Covariant。後者由產生的模組轉送原本的成員，包含改名後的路徑，保留定義端的數值與順序。單一參數與配對 match 都會核對變體所屬的宣告。
+
+使用 rustc_hir_analysis/src/variance/solve.rs 原文的 use rustc_middle::ty 和完整私有 glb 函式。兩個同型別的數字列舉參數透過條件運算式依序比對，產生前先檢查所有組合是否涵蓋。模式中的 x 依所在位置回傳對應的參數。最後一組替代模式保留兩個條件，所有合法輸入都會在其中或先前分支命中。此處的 == 僅用於已確認的數字列舉。未實作一般任意型別的配對模式。
+
+Variance 宣告相似度 92.19%，glb 函式 62.80%，連同匯入為 61.41%。測試探針另加 export 以呼叫私有函式。兩架構各 253 檔嚴格檢查通過，16 組配對在 Bun、ARM64 原生和 QEMU x64 的結果一致，ARM64 Native AOT calls proven 0、guarded 0、unknown 0、causes 0。另測試不同列舉、私有或缺失的成員、綁定不一致、未涵蓋和已覆蓋的分支。
+
+這個階段沒有翻譯完整 solve.rs。typetree_from_ty_impl_inner 使用的 ty::Slice 與 ty::IntVar 也能解析到 rustc_type_ir/src/ty_kind.rs，但泛型 TyKind 和 InferTy 的資料變體尚需相應的執行期表示。
+
+完整測試 245 項通過。兩架構整樹仍各產生 26 個完整檔案，合併匯入稽核報告與前版相同。solve.rs 接下來停在私有 SolveContext，rustc_codegen_cranelift/src/linkage.rs 使用異型列舉配對和守衛條件，仍未支援。

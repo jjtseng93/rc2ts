@@ -882,8 +882,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (!member || !members.includes(member)) throw new SyntaxError("match 變體不屬於 "+name);
         if (!remaining.delete(member)) throw new SyntaxError("重複的 match 變體 "+member);
         const prefix=binding?.alias ?? parts[0];
-        const path=parts.length>2 ? qualified(parts,false)?.name :
-          binding || parts.length===2 ? tsName(prefix)+"."+local : tsName(local);
+        const resolved=parts.length>2 || (parts.length===2 && owner!==name) ? qualified(parts,false)?.name : undefined;
+        const path=resolved ?? (parts.length>2 ? undefined :
+          binding || parts.length===2 ? tsName(prefix)+"."+local : tsName(local));
         if (!path) throw new SyntaxError("無法解析 match 路徑 "+parts.join("::"));
         label="case "+path;
         if (!take("|")) break;
@@ -954,8 +955,79 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [...lines,"    default: return unreachable();","}"].join("\n"+indent);
   }
 
+  // Match two parameters of the same numeric enum. Check coverage over
+  // Rust identities, independently of aliases used to spell each member.
+  function pairMatch(indent:string) {
+    expect("(");
+    const left=ident();
+    expect(",");
+    const right=ident();
+    sequence(")","{");
+    const name=paramsByName.get(left),members=name && unitVariants(name);
+    if (!name || !members || !members.length || name!==paramsByName.get(right) || left===right ||
+        locals.has(left) || locals.has(right) || tsName(left)!==left || tsName(right)!==right)
+      throw new SyntaxError("需要兩個同型別的無資料列舉參數");
+    const remaining=new Set(members.flatMap(a=>members.map(b=>a+","+b)));
+    const choices:{test:string;result:string}[]=[];
+    let fallback:string|undefined;
+    function variant() {
+      const parts=segments();
+      const id=resolveUse.unitPattern?.(name!,parts,nested,frames);
+      const ref=id && parts.length>1 && !paramsByName.has(parts[0]) && !locals.has(parts[0]) && qualified(parts,false);
+      if (!ref || !id) throw new SyntaxError("無法確認配對變體 "+parts.join("::"));
+      return {id,value:ref.name};
+    }
+    function slot(subject:string):{id?:string;value?:string;binding?:string;subject?:string} {
+      if (take("_")) return {};
+      if (tokens[pos+1]==="::") return variant();
+      const binding=ident();
+      if (bindings.has(binding) || paramsByName.has(binding) || locals.has(binding) ||
+          resolveUse.unitPattern?.(name!,[binding],nested,frames))
+        throw new SyntaxError("配對綁定衝突 "+binding);
+      return {binding,subject};
+    }
+    while (!take("}")) {
+      const patterns=[];
+      do {
+        expect("(");
+        const a=slot(left);
+        expect(",");
+        const b=slot(right);
+        expect(")");
+        const tests=[];
+        if (a.id) tests.push(left+" == "+a.value);
+        if (b.id) tests.push(right+" == "+b.value);
+        if (!tests.length || (a.binding && b.binding)) throw new SyntaxError("配對需要列舉變體");
+        let matched=false;
+        for (const x of a.id ? [a.id] : members)
+          for (const y of b.id ? [b.id] : members)
+            if (remaining.delete(x+","+y)) matched=true;
+        if (!matched) throw new SyntaxError("配對分支已被覆蓋");
+        patterns.push({test:tests.join(" && "),bound:a.binding ? a : b});
+      } while (take("|"));
+      expect("=>");
+      const binding=patterns[0].bound.binding;
+      if (patterns.some(p=>p.bound.binding!==binding)) throw new SyntaxError("配對分支綁定不一致");
+      fallback=undefined;
+      if (binding) {
+        expect(binding);
+        if (patterns.length>1) fallback=patterns[0].bound.subject;
+        for (const p of patterns) choices.push({test:p.test,result:p.bound.subject!});
+      } else {
+        choices.push({test:patterns.map(p=>p.test).join(" || "),result:variant().value});
+      }
+      if (!take(",") && peek()!=="}") throw new SyntaxError("配對分支缺少逗號");
+    }
+    if (remaining.size) throw new SyntaxError("配對 match 缺少變體 "+[...remaining][0]);
+    // The final arm is exhaustive. For alternatives binding different
+    // tuple positions use the first binding as the default selection.
+    fallback ??= choices.pop()!.result;
+    return "return "+[...choices.map(c=>"("+c.test+") ? "+c.result+" :"),fallback+";"].join("\n"+indent+"    ");
+  }
+
   // Only disjoint, qualified variants and a final wildcard. Read the tag once.
   function matchTail(indent: string): string {
+    if (peek()==="(") return pairMatch(indent);
     const subject = ident();
     const name = paramsByName.get(subject);
     if (!name) throw new SyntaxError("match 需要列舉參數");

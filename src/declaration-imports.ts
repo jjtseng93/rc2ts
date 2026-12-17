@@ -128,7 +128,7 @@ export function opaqueDeclarations(module:string,items:ReadonlyMap<string,string
 // Aggregate verified enum exports without claiming the complete Rust module.
 // Rebuild from all live consumers so incremental runs retain sibling imports.
 export type ForwardMember={name:string;from:string;typeOnly:boolean;namespace?:boolean};
-export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; types?:string; indexName?:string; extra?:ForwardMember[]};
+export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; variant?:string; types?:string; indexName?:string; extra?:ForwardMember[]};
 
 export async function enumNamespaces(out:string,paths:Map<string,string>,users:Record<string,string[]>|undefined,
                                      active:Map<string,EnumNamespace[]>,previous?:Record<string,EnumNamespace[]>,
@@ -182,7 +182,14 @@ export async function enumNamespaces(out:string,paths:Map<string,string>,users:R
         throw new SyntaxError("套件型別命名空間衝突 "+key);
       group.exports.set("*",types);
     }
-    const line="export { "+name+(name===local ? "" : " as "+local)+" } from "+JSON.stringify(spec)+";";
+    const variant=typeof request==="string" ? undefined : request.variant;
+    if (variant!==undefined && !/^[A-Za-z_]\w*$/.test(variant))
+      throw new SyntaxError("無效的列舉變體 "+spec);
+    // Forward the actual member (including constructor identity), never an
+    // ordinal guessed from the subset of variants visible to this consumer.
+    const line=variant===undefined
+      ? "export { "+name+(name===local ? "" : " as "+local)+" } from "+JSON.stringify(spec)+";"
+      : "import { "+name+" as $"+local+" } from "+JSON.stringify(spec)+";\nexport const "+local+" = $"+local+"."+variant+";";
     if (group.exports.has(local) && group.exports.get(local)!==line)
       throw new SyntaxError("列舉轉送衝突 "+key+"::"+local);
     group.exports.set(local,line);

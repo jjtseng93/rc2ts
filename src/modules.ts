@@ -2284,7 +2284,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const qualifiedUnits=new Map<string,SymbolDef>();
     // A private module import can be backed by just the enum declarations
     // reached through it. Never substitute a partial module for other uses.
-    type EnumView={via:Scope; members:Map<string,SymbolDef>};
+    type EnumView={via:Scope; members:Map<string,{def:SymbolDef;variant?:string}>};
     const enumModules=new Map<string,Map<string,EnumView>>();
     const wholeModules=new Set<string>();
     const namespaceImports = new Map<string, string>();
@@ -2350,19 +2350,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function namespaceFile(via:Scope,internal=false) {
         return target(via.file).replace(/\.ts$/,via.inline.map(id=>"."+id).join("")+(internal ? ".crate.enums.ts" : ".enums.ts"));
       }
-      function requestNamespace(spec:string,view?:{via:Scope;local:string;types?:string;indexName?:string;extra?:ForwardMember[];internal?:boolean}) {
+      function requestNamespace(spec:string,view?:{via:Scope;local:string;variant?:string;types?:string;indexName?:string;extra?:ForwardMember[];internal?:boolean}) {
         const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
         if (view) {
           const internal=view.internal || view.types?.startsWith("crate-types/");
           const path=namespaceFile(view.via,internal);
           const key=(internal ? "crate/" : "")+rustPath(view.via).replaceAll("::","/");
-          requests.add({spec,key,local:view.local,types:view.types,indexName:view.indexName,extra:view.extra,
+          requests.add({spec,key,local:view.local,variant:view.variant,types:view.types,indexName:view.indexName,extra:view.extra,
             target:"./"+relative(out,path).split(sep).join("/")});
         } else requests.add(spec);
         namespaceRequests.set(resolve(file),requests);
       }
       function enumProvider(item:Resolved,options:{
-        qualified?:boolean; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string;types?:string}
+        qualified?:boolean; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string;variant?:string;types?:string}
       }) {
         const {qualified,runtime,publicPath,view}=options;
         const {def,via}=item;
@@ -2766,8 +2766,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
           if (types && types!=="types/"+rustPath(via).replaceAll("::","/"))
             throw new SyntaxError("套件型別命名空間衝突 "+u.local);
-          const view=!types && via===def.owner && item.name===def.name ? undefined : {via,local:item.name,types};
-          if (item.variant || def.kind!=="enum" || item.name!==u.path.at(-1) ||
+          const view=!types && !item.variant && via===def.owner && item.name===def.name
+            ? undefined : {via,local:item.name,variant:item.variant,types};
+          if (def.kind!=="enum" || item.name!==u.path.at(-1) ||
               !enumProvider(reference(def),{qualified:true,view}))
             throw new SyntaxError("無法載入列舉命名空間 "+u.path.join("::"));
           return {u,item,original};
@@ -3237,15 +3238,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             if (names.has(alias) || (alias!==u.local && explicit.has(alias)))
               throw new SyntaxError("列舉命名空間名稱衝突 "+alias);
             names.add(alias);
-            const owner=members.values().next().value!.owner;
+            const owner=members.values().next().value!.def.owner;
             const types=alias===rootAlias ? typeModule?.spec : undefined;
             const typePrefix=via.crate===scope.crate ? "crate-types/" : "types/";
             if (types && types!==typePrefix+rustPath(via).replaceAll("::","/"))
               throw new SyntaxError("型別命名空間衝突 "+alias);
-            const direct=!types && [...members].every(([name,def])=>name===def.name && def.owner===owner);
+            const direct=!types && [...members].every(([name,{def,variant}])=>!variant && name===def.name && def.owner===owner);
             const spec=(types?.startsWith("crate-types/") ? "crate/" : "")+rustPath(direct ? owner : via).replaceAll("::","/");
-            for (const [local,def] of members) {
-              const view=direct ? undefined : {via,local,types};
+            for (const [local,{def,variant}] of members) {
+              const view=direct ? undefined : {via,local,variant,types};
               if (!enumProvider(reference(def),{qualified:true,view}))
                 throw new SyntaxError("無法載入列舉 "+def.name);
             }
@@ -4170,23 +4171,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Only bind the verified enum subset when the enclosing module is
       // unavailable. Keep the full Rust path for visibility and identity.
       const def=item.def;
+      // A module may expose a variant directly through pub use Enum::* or
+      // a renamed pub use. Its final segment already names the value.
+      const forwarded=item.variant && !item.name.includes(".") ? item.variant : undefined;
+      const variantSuffix=item.variant && !forwarded ? "."+item.variant : "";
       if (local && !inBlock && !nested.length && aliases && managed &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first) && origin.def.module.crate.sourceRoot===root) {
-        const last=path.length-(item.variant ? 2 : 1);
+        const last=path.length-(variantSuffix ? 2 : 1);
         if (def.kind==="enum" && (projectable(def) || (def.unitOnly && def.expandedEnum)) &&
             last>0 && item.name.split(".")[0]===path[last] && !def.inferred && !def.generated && !def.expansion &&
             def.owner.crate.sourceRoot===root && def.owner.file!==scope.file &&
             load(origin.def.module.file)===undefined && load(def.owner.file)===undefined) {
           const alias=[moduleName(scope,first),...path.slice(1,last)].join("__");
           const modules=enumModules.get(first) ?? new Map<string,EnumView>();
-          const view=modules.get(alias) ?? {via:item.via,members:new Map<string,SymbolDef>()};
+          const view:EnumView=modules.get(alias) ?? {via:item.via,members:new Map()};
           if (view.via!==item.via) throw new SyntaxError("列舉命名空間名稱衝突 "+alias);
-          view.members.set(path[last],def);
+          view.members.set(path[last],{def,variant:forwarded});
           modules.set(alias,view);
           enumModules.set(first,modules);
           const name=alias+"."+path[last];
-          if (def.unitOnly) qualifiedUnits.set(name,def);
-          return {name:name+(item.variant ? "."+item.variant : ""),layout:def.layout};
+          if (!forwarded && def.unitOnly) qualifiedUnits.set(name,def);
+          return {name:name+variantSuffix,layout:def.layout};
         }
         wholeModules.add(first);
       }
@@ -4199,13 +4204,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (def.expandedEnum || projectable(def)) && def.owner.file!==scope.file &&
           item.via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root &&
           load(def.owner.file)===undefined && (item.via===def.owner || load(item.via.file)===undefined)) {
-        const enumPath=path.slice(0,path.length-(item.variant ? 1 : 0));
+        const enumPath=path.slice(0,path.length-(variantSuffix ? 1 : 0));
         const namespace=enumPath.slice(0,-1).filter(Boolean).map(tsName).join("__");
         const exported=item.name.split(".")[0];
         if (!namespace || enumPath.at(-1)!==exported) throw new SyntaxError("無法綁定列舉 "+path.join("::"));
         const name=namespace+"."+exported;
-        if (def.unitOnly) qualifiedUnits.set(name,def);
-        return {name:name+(item.variant ? "."+item.variant : ""),layout:def.layout,
+        if (!forwarded && def.unitOnly) qualifiedUnits.set(name,def);
+        return {name:name+variantSuffix,layout:def.layout,
           binding:{...use,path:enumPath,local:namespace,enumNamespace:true}};
       }
       let binding:Use|undefined;
