@@ -746,6 +746,47 @@ mod local { macro_rules! declare { ($n:ident)=>{pub struct $n;} } declare!(Local
   });
 });
 
+test("macro_use extern crates apply before their declaration with edition-specific opt-outs",async()=>{
+  const pkg=(name:string,edition="2024")=>'[package]\nname="'+name+'"\nedition="'+edition+'"';
+  const defs=`#[macro_export] macro_rules! declare { ($n:ident)=>{pub enum $n { On, Off }} }
+#[macro_export] macro_rules! other { ($n:ident)=>{pub struct $n;} }`;
+  await fixture({
+    "app/Cargo.toml":pkg("app"),
+    "app/src/lib.rs":`#![no_std]
+fn declare() {}
+declare!(Before);
+mod early { declare!(Early); }
+#[macro_use(declare)] extern crate std as runtime;
+declare!(After);
+other!(Filtered);
+mod child;
+mod local { macro_rules! declare { ($n:ident)=>{pub struct $n;} } declare!(Local); }`,
+    "app/src/child.rs":`#![no_implicit_prelude]
+declare!(Absent);
+pub mod inner { declare!(AlsoAbsent); }`,
+    "old/Cargo.toml":pkg("old","2015"),
+    "old/src/lib.rs":"#![no_implicit_prelude] #[macro_use] extern crate std; declare!(Legacy);",
+    "modern/Cargo.toml":pkg("modern","2018"),
+    "modern/src/lib.rs":"#![no_implicit_prelude] #[macro_use] extern crate std; declare!(Disabled);",
+    "minimal/Cargo.toml":pkg("minimal"),
+    "minimal/src/lib.rs":"#![no_core] #[macro_use] extern crate std; declare!(Explicit);",
+    "../sys/std/Cargo.toml":pkg("std"),
+    "../sys/std/src/lib.rs":defs,
+    "defs.rs":defs,
+  },async(src,out)=>{
+    const files=new Map([["std",{file:join(src,"defs.rs")}]]);
+    for (const m of [moduleIndex(src,out,undefined,files),moduleIndex(src,out,undefined,undefined,join(src,"../sys"))]) {
+      const find=(path:string,id="app")=>m.resolvePath(join(src,id,"src/lib.rs"),["crate",...path.split("::")])?.kind;
+      for (const name of ["Before","early::Early","After"]) expect(find(name)).toBe("enum");
+      for (const name of ["Filtered","child::Absent","child::inner::AlsoAbsent"]) expect(find(name)).toBeUndefined();
+      expect(find("local::Local")).toBe("struct");
+      expect(find("Legacy","old")).toBe("enum");
+      expect(find("Disabled","modern")).toBeUndefined();
+      expect(find("Explicit","minimal")).toBe("enum");
+    }
+  });
+});
+
 test("automatic macro discovery follows edition preludes and renamed package helpers",async()=>{
   await fixture({
     "Cargo.toml":manifest+'\n[dependencies]\nprovider={package="make-items",version="0.2"}',
@@ -7176,7 +7217,7 @@ pub fn nontemporal_memory_operations() -> Options { Options::NONTEMPORAL }
 pub fn is_volatile_memory_operation(flags: Options) -> bool { flags.contains(Options::VOLATILE) }
 pub fn is_temporal_memory_operation(flags: Options) -> bool { !flags.contains(Options::NONTEMPORAL) }
 pub fn contains_empty_mask(flags: Options) -> bool { flags.contains(Options::empty()) }`;
-  for (const change of ["none","width","empty","missing","unknown","local","shortAlias","subset","forward","wrongMask","shadow"]) {
+  for (const change of ["none","macroUse","width","empty","missing","unknown","local","shortAlias","subset","forward","wrongMask","shadow"]) {
     const dep=change==="shortAlias" ? "bits" : "bitflags";
     await fixture({...flagSources,
       "../flags/src/lib.rs":flagSources["../flags/src/lib.rs"].replace("impl_bits!(u8,i8,);",change==="missing" ? "" : "impl_bits!(u8,i8,);")
@@ -7185,6 +7226,7 @@ pub fn contains_empty_mask(flags: Options) -> bool { flags.contains(Options::emp
         .replace("contains(other.0)",change==="forward" ? "contains(self.0)" : "contains(other.0)"),
       "demo/Cargo.toml":manifest+'\n[dependencies]\n'+dep+'={package="bitflags",version="2"}',
       "demo/src/lib.rs":"pub mod use_flags; "+(change==="local" ? "pub struct MemFlags;" :
+        change==="macroUse" ? flags.replace("bits::","")+" #[macro_use] extern crate bitflags;" :
         flags.replace("bits::",dep+"::").replace("1 << 3",change==="width" ? "1 << 8" : "1 << 3")),
       "demo/src/use_flags.rs":consumer,
     },async(src,out)=>{
@@ -7195,7 +7237,7 @@ pub fn contains_empty_mask(flags: Options) -> bool { flags.contains(Options::emp
         change==="shadow" ? consumer.replace("flags: Options","flags: Options, Flags: Options") : consumer,
         target,m.resolver(file,target,()=>undefined,true));
       if (change==="shortAlias") { expect(run).toThrow("低於 60%"); return; }
-      if (change!=="none") { expect(run).toThrow(); return; }
+      if (change!=="none" && change!=="macroUse") { expect(run).toThrow(); return; }
       const ts=run();
       expect(similarity(consumer,ts)).toBeGreaterThanOrEqual(.6);
       await Bun.write(target,ts);

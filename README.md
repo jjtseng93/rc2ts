@@ -151,7 +151,11 @@ bun src/import-audit.ts --json --library=../rust/library \
 
 ### 自動查找標準庫和第三方依賴
 
-提供完整的 Rust `library/` 後，稽核可以沿著 `std`、`alloc` 和 `core` 的重新匯出找到宣告，也會依 edition 的 prelude 查找巨集。若本機已有套件原始碼，可搭配上游鎖定檔使用。將 `REGISTRY_SRC` 設為直接包含 `tracing-0.1.44/` 等套件目錄的路徑。
+提供完整的 Rust `library/` 後，稽核可以沿著 `std`、`alloc` 和 `core` 的重新匯出找到宣告，也會依 edition 的 prelude 查找巨集。`#![no_std]` 改用 `core` 的 prelude。`#![no_core]` 關閉標準庫的自動匯入。
+
+解析巨集產生的宣告時，crate 根的 `#[macro_use(bitflags)] extern crate bitflags;` 可以放在 `bitflags!` 呼叫之後。Rust 2018 起，`#![no_implicit_prelude]` 會在該模組及子模組停用這種巨集匯入。Rust 2015 仍會查找。翻譯器按 Rust 模組解析這些名稱，避免用全域 TypeScript 宣告讓其他 crate 也看見它們。
+
+若本機已有套件原始碼，可搭配上游鎖定檔使用。將 `REGISTRY_SRC` 設為直接包含 `tracing-0.1.44/` 等套件目錄的路徑。
 
 ```sh
 bun src/import-audit.ts --json \

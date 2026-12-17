@@ -2162,3 +2162,15 @@ rustc_errors 的部分參數直接寫 rustc_lint_defs::Level。這類完整路�
 直接使用 core::cmp::Ordering 及其變體時，同一規則把轉送檔寫到 @deps/sysroot-core/cmp/Ordering.variants.ts。直接萬用匯入和具名匯入各 61.54%，兩架構 strict 與執行結果相同，ARM64 AOT causes 0。原子操作用的 Ordering 保留既有相容層。
 
 兩輪並行時較早一輪 SSA builder 測試 30.39 秒逾時。最終版本完整測試 291 項全部通過，該項 13.47 秒，單獨重跑 14.84 秒、548 個斷言通過。嚴格檢查 279 檔通過，兩架構各完整翻譯 31 檔，整樹輸出及三組匯入稽核與上版一致。
+
+### 全域 prelude 宣告的作用域（實驗，未套用）
+
+沿用前面的四個 no_std 父 trait。把 Eq、Copy、Clone、bool 和 core 的型別放進非模組的 prelude.d.ts，使用端只加三斜線 reference，排除註解後相似度為 62.33%。但在同一份 tsconfig.json 下，另一個未匯入任何名稱的檔案也能使用這五個名稱。將同一個檔案移到獨立專案後，Bun strict 才正確回報五個找不到名稱的錯誤。此方案無法隔離不同 crate 和停用 prelude 的子模組。另試算單行 import type { Copy, Eq, Clone, core, bool } 與 core 命名空間匯入，分別為 50.76% 與 49.82%。這些方案未通過作用域或相似度檢查，未跑 AOT。
+
+### 先呼叫巨集，後宣告 macro_use extern crate（部分解決）
+
+對照 rustc_resolve/src/ident.rs 的 Scope::MacroUsePrelude、build_reduced_graph.rs 的 process_macro_use_imports 和上游 tests/ui/macros/macro-use-scope.rs。原先掃到呼叫時只看前面出現的 extern crate。現在先記錄未解析的呼叫，掃完模組後才查 crate 根的 macro_use 清單，依指定的巨集名稱篩選。函式及同名 extern crate 不再遮蔽這項查找。no_implicit_prelude 會連同子模組關閉這項匯入，保留 Rust 2015 的例外。no_core 仍可明確匯入巨集。本地 macro_rules 的文字作用域仍由掃描階段處理。僅處理匯入所需的宣告，尚未模擬所有巨集展開順序與衝突診斷。
+
+擷取 rustc_codegen_ssa/src/lib.rs 的 MemFlags，測試時把 bitflags::bitflags! 改成 bitflags!，並將 #[macro_use(bitflags)] extern crate bitflags; 放在呼叫之後。用實際 bitflags 2.13.2 原始碼驗證，巨集呼叫與產出的旗標模組相似度 60.00%，六個測試函式連同 use 相似度 62.90%。兩架構 strict 通過，Bun、ARM64 原生程式、QEMU x64 Bun 均得到 0、1、2，逐一驗證 256 個 u8 值的三種 contains 判斷，ARM64 AOT causes 0。未修改上游。
+
+完整測試 292 項通過。補上 Rust 2018 對照後，另跑四項相關測試共 1,589 個斷言通過。嚴格檢查 279 檔通過，兩架構各完整翻譯 31 檔，整樹輸出與三組匯入稽核結果均與上版一致。

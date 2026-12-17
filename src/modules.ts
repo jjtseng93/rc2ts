@@ -85,6 +85,7 @@ type Scope = Directives & {
   symbolBases?:ReadonlyMap<string,string>;
   inferred?: string;
   noPrelude?: boolean;
+  noImplicitPrelude?: boolean;
   typePrelude?: "core" | false;
   macroImports?: {crate:string; only?:string[]}[];
   file: string;
@@ -100,7 +101,7 @@ type Scope = Directives & {
   localEnums: {def:SymbolDef;frame:Directives["uses"]}[];
   localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope}[];
   inputs: Map<string,ProcInput>;
-  calls: {path:string[]; args:string[]; impl?:string[]}[];
+  calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string}[];
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
   derefs?:Map<string,{field:string;target:string;borrowed?:boolean}>;
@@ -215,6 +216,11 @@ function externAvailable(crate:Crate,name:string) {
     (name==="proc_macro" && crate.procMacro===true);
 }
 
+function recordFlags(scope:Scope,path:string[],args:string[],source:string) {
+  const id=flagName(args),def=id && scope.names.get(id);
+  if (def && def.kind==="struct" && def.vis==="pub") def.flags={path,args,source};
+}
+
 // Read module-level declarations only. Never treat a use inside a function,
 // a string, or a comment as part of the enclosing module.
 function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
@@ -245,6 +251,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (!scope.parent && tokens[i+3]==="feature" && tokens.slice(i+4,groupEnd(tokens,i+2)).includes("rustc_private")) scope.crate.rustcPrivate=true;
       if (!scope.parent && tokens[i+3]==="no_std") scope.crate.noStd=true;
       if (!scope.parent && tokens[i+3]==="no_core") scope.crate.noCore=true;
+      if (tokens[i+3]==="no_implicit_prelude") scope.noImplicitPrelude=true;
       if (["no_std","no_implicit_prelude","no_core"].includes(tokens[i+3])) scope.noPrelude=true;
       if (tokens[i+3]==="no_std" && scope.typePrelude!==false) scope.typePrelude="core";
       if (["no_implicit_prelude","no_core"].includes(tokens[i+3])) scope.typePrelude=false;
@@ -295,7 +302,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     if (next !== i) {
       if (macroUse && tokens[visibility(tokens,i).end]==="extern") {
         const imported=scope.uses.at(-1);
-        if (imported?.extern) (scope.macroImports??=[]).unshift({crate:imported.path.at(-1)!,only:macroList});
+        if (!scope.parent && imported?.extern && imported.path[0]!=="crate")
+          (scope.macroImports??=[]).unshift({crate:imported.path.at(-1)!,only:macroList});
       }
       if (scope.modules.length > count) {
         const sub = child(scope,scope.modules[count].name,!macroUse);
@@ -728,21 +736,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     if (tokens[invocation+1] === "!") {
       let owner: Scope | undefined = scope;
       const macro = tokens[invocation];
-      let path = invocation === end ? scope.uses.find(u=>u.local===macro && !u.extern)?.path : tokens.slice(end,invocation+1).filter(t=>t!=="::");
-      let importedRules:Rule[]|undefined;
-      if (!path) for (let s:Scope|undefined=scope;s && !path;s=s.parent) {
-        for (const entry of s.macroImports ?? []) {
-          if (entry.only && !entry.only.includes(macro)) continue;
-          importedRules=scope.crate.macroSources.get(entry.crate)?.get(macro) ?? scope.crate.sourceRules(scope.crate,[entry.crate,macro]);
-          if (importedRules) {
-            path=[entry.crate,macro];
-            break;
-          }
-        }
-      }
-      const external = importedRules ?? (path && (externAvailable(scope.crate,path[0]) || scope.crate.dependencies.has(path[0]))
+      const path = invocation === end ? scope.uses.find(u=>u.local===macro && !u.extern)?.path : tokens.slice(end,invocation+1).filter(t=>t!=="::");
+      const external = path && (externAvailable(scope.crate,path[0]) || scope.crate.dependencies.has(path[0]))
         ? scope.crate.macroSources.get(path[0])?.get(path.slice(1).join("::")) ?? scope.crate.sourceRules(scope.crate,path)
-        : undefined);
+        : undefined;
       let rules = external;
       if (invocation === end || (kind === "crate" && invocation === end+2)) {
         if (kind === "crate") while (owner.parent) owner = owner.parent;
@@ -754,16 +751,14 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const expanded = expandImports(rules,args,rules===external ? path?.[0] : undefined);
         if (expanded) {
           scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
-          if (!depth && path && rules===external && path.at(-1)==="bitflags") {
-            const id=flagName(args),def=id && scope.names.get(id);
-            if (def && def.kind==="struct" && def.vis==="pub") def.flags={path,args,
-              source:tokens.slice(end,groupEnd(tokens,invocation+2)).join(" ")};
-          }
+          if (!depth && path && rules===external && path.at(-1)==="bitflags")
+            recordFlags(scope,path,args,tokens.slice(end,groupEnd(tokens,invocation+2)).join(" "));
         }
       } else if (["(","[","{"].includes(tokens[invocation+2])) {
         capture(end,invocation+2,false);
         const args=tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
-        scope.calls.push({path:tokens.slice(end,invocation+1).filter(t=>t!=="::"),args});
+        const flagSource=!depth && macro==="bitflags" ? tokens.slice(end,groupEnd(tokens,invocation+2)).join(" ") : undefined;
+        scope.calls.push({path:tokens.slice(end,invocation+1).filter(t=>t!=="::"),args,flagSource});
       }
       continue;
     }
@@ -1280,7 +1275,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const key=scopeKey(crate,file,inline);
     const cached = scopes.get(key);
     if (cached) return cached;
-    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, typePrelude:parent?.typePrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:[], localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
+    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, noImplicitPrelude:parent?.noImplicitPrelude, typePrelude:parent?.typePrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:[], localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
     if (body) scan(scope,body,child);
     else {
       const parts=!parent && crate.fragments ? crate.fragments : [file];
@@ -1551,29 +1546,47 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
   }
 
+  // Unlike textual macro_rules, macro_use extern crate feeds a crate-wide
+  // prelude. The declaration may follow the invocation (rustc_resolve/ident.rs).
+  function importedMacro(scope:Scope,name:string) {
+    if (scope.noImplicitPrelude && scope.crate.edition!=="2015") return;
+    let base=scope;
+    while (base.parent) base=base.parent;
+    for (const {crate:origin,only} of base.macroImports ?? []) {
+      if (only && !only.includes(name)) continue;
+      const rules=scope.crate.macroSources.get(origin)?.get(name) ?? sourceRules(scope.crate,[origin,name]);
+      if (rules) return {origin,rules};
+    }
+  }
+
   // Expand after scanning imports, as a use alias may follow the invocation.
   function expandDeclarations(scope:Scope,seen:Set<string>) {
     const calls=scope.calls;
     if (!calls.length) return;
     scope.calls=[];
-    for (const {path,args,impl} of calls) {
+    for (const {path,args,impl,flagSource} of calls) {
       if (path.length===1 && path[0]==="include") {
         const filename=outFilename(args);
         if (filename) buildItems(scope,filename);
         continue;
       }
-      const source=path.length===1 ? scope.uses.find(u=>u.local===path[0])?.path : path;
+      const source=path.length===1 ? scope.uses.find(u=>!u.extern && u.local===path[0])?.path : path;
       const local=path.length===1 ? scope.names.get(path[0]) : undefined;
       if (local?.callback) {
         expandCallback(scope,local,args,seen);
         continue;
       }
-      if (!source && scope.typePrelude!==false && !local && !scope.localMacros.has(path[0])) {
-        const origin=scope.typePrelude ?? "std";
-        const rules=scope.crate.prelude.has(origin+"::"+path[0]) ? scope.crate.macroSources.get(origin)?.get(path[0])
-          : sourceRules(scope.crate,[origin,path[0]],true);
+      if (!source && local?.kind!=="macro" && !scope.localMacros.has(path[0])) {
+        const imported=importedMacro(scope,path[0]);
+        if (!imported && scope.typePrelude===false) continue;
+        const origin=imported?.origin ?? (scope.typePrelude || "std");
+        const rules=imported?.rules ?? (scope.crate.prelude.has(origin+"::"+path[0])
+          ? scope.crate.macroSources.get(origin)?.get(path[0]) : sourceRules(scope.crate,[origin,path[0]],true));
         const expanded=rules && expandImports(rules,args,origin);
-        if (expanded) scan(scope,configure(expanded,scope.crate.cfg,true),child);
+        if (expanded) {
+          scan(scope,configure(expanded,scope.crate.cfg,true),child,1);
+          if (flagSource && imported) recordFlags(scope,[origin,path[0]],args,flagSource);
+        }
       }
       if (!source || source.length<2) continue;
       const base=source.slice(0,-1);
