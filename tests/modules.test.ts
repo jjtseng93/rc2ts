@@ -11455,3 +11455,64 @@ test("mixed inner attributes keep comments and outer cfg on the actual use state
     expect(ts).toContain("return Direction.North");
   });
 });
+
+test("rustc_middle ty forwards the List type aliases without loading list implementations",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_middle/src/ty/mod.rs");
+  const client=join(root,"rustc_codegen_llvm/src/debuginfo/metadata.rs");
+  const source=readFileSync(file,"utf8").match(/pub use self::list::\{[^}]+\};/)![0];
+  const consumer=`use rustc_middle::ty::{List, ListWithCachedTypeInfo};
+pub fn borrow_list_for_codegen(values: &List<bool>) -> &List<bool> { values }
+pub fn borrow_list_with_cached_type_info(values: &ListWithCachedTypeInfo<bool>) -> &ListWithCachedTypeInfo<bool> { values }`;
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex(root,out);
+    const target=index.target(file),dest=index.target(client);
+    const ts=translate(source,target,index.resolver(file,target,()=>undefined,true));
+    expect(ts).toContain('export type * from "./list.{List,ListWithCachedTypeInfo}";');
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    const render=(input:string,provider=ts)=>translate(input,dest,
+      index.resolver(client,dest,p=>p===file ? provider : undefined,true));
+    const result=render(consumer);
+    expect(result).toContain('import type { List, ListWithCachedTypeInfo } from "rustc_middle/ty";');
+    expect(similarity(consumer,result)).toBeGreaterThanOrEqual(0.6);
+    expect(new Bun.Transpiler({loader:"ts"}).scan(result).imports).toEqual([]);
+    await Bun.write(target,ts);
+    await Bun.write(dest,result);
+    await index.writePaths(new Map([[file,ts],[client,result]]));
+    const projection=readFileSync(join(out,"rustc_middle/src/ty/list.{List,ListWithCachedTypeInfo}.d.ts"),"utf8");
+    expect(projection).toContain('export type { List, ListWithCachedTypeInfo } from "type:rustc_middle::ty::list";');
+    expect(projection).not.toContain("RawList");
+    const api=await import(dest),list={},cached={};
+    expect(api.borrow_list_for_codegen(list)).toBe(list);
+    expect(api.borrow_list_with_cached_type_info(cached)).toBe(cached);
+    expect(()=>render(consumer.replace("List<bool>","List<bool,bool>"))).toThrow("型別參數");
+    expect(()=>render(consumer.replace("{ values }","{ List() }"))).toThrow();
+    expect(()=>render(consumer,ts.replace("./list.","./other."))).toThrow("型別轉送與來源不符");
+    expect(()=>render(consumer,ts.replace("List,","RawList,"))).toThrow("型別轉送與來源不符");
+  });
+},30000);
+
+test("alias groups preserve renamed types and refuse same-name value exports in either order",async()=>{
+  const source="pub use renamed::items::{GenericCollection as SelectedCollection, CachedCollection};";
+  const def="pub type GenericCollection<T> = Vec<T>;";
+  const value="pub const GenericCollection: bool = true;";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items;",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":source,
+  },async(src,out)=>{
+    const file=join(src,"app/src/lib.rs"),provider=join(src,"library/src/items.rs");
+    const render=async (declaration:string)=>{
+      await Bun.write(provider,declaration+" pub type CachedCollection<T> = Vec<T>;");
+      const m=moduleIndex(src,out);
+      return translate(source,m.target(file),m.resolver(file,m.target(file),()=>undefined,true));
+    };
+    const ts=await render(def);
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('export type * from "type:library::items::{GenericCollection as SelectedCollection,CachedCollection}";');
+    for (const declaration of [def+value,value+def,def+" pub fn GenericCollection() {}",
+      "pub fn GenericCollection() {}"+def,def+" macro_rules! GenericCollection { () => {} }",
+      "pub type GenericCollection = dyn Send;","pub struct GenericCollection(bool);"])
+      await expect(render(declaration)).rejects.toThrow();
+  });
+});

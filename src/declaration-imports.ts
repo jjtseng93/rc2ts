@@ -246,13 +246,15 @@ export function borrowedField(tokens:string[],start:number,lifetime:string) {
 // upstream rename. Check both the provider path and the original binding.
 export function projectedTypes(ts:string) {
   const match=/^export type \* from "type:([^"]+)::\{([^"}]+)\}";$/m.exec(ts);
-  if (!match) return;
+  const child=/^export type \* from "\.\/(\w+)\.\{([^"}]+)\}";$/m.exec(ts);
+  const group=match ?? child;
+  if (!group) return;
   const names=new Map<string,string>();
-  for (const member of match[2].split(",")) {
+  for (const member of group[2].split(",")) {
     const [source,local=source,...rest]=member.split(" as ");
     if (rest.length || ![source,local].every(id=>/^[A-Za-z_]\w*$/.test(id)) || names.has(local))
       throw new SyntaxError("無效的型別轉送 "+member);
     names.set(local,source);
   }
-  return {origin:match[1],names};
+  return {origin:group[1],relative:!!child,names};
 }

@@ -135,6 +135,7 @@ type SymbolDef = {
   kind: string;
   module?: Scope;
   companionMacro?:SymbolDef;
+  sharedName?:boolean;
   macroRules?:Rule[];
   expressionRules?:Rule[];
   boundRules?:Rule[];
@@ -396,6 +397,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
       if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
+      // A public use must not silently drop another namespace of the same name.
+      if (earlier) earlier.sharedName=def.sharedName=true;
       // A macro may share a name with a trait or function in either order.
       if ((earlier?.kind==="trait" || earlier?.kind==="fn") && kind==="macro") {
         if (earlier.companionMacro) throw new SyntaxError("重複宣告 "+name);
@@ -2751,6 +2754,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return declaration(def.kind);
   }
 
+  function projectableType(def:SymbolDef) {
+    return def.vis==="pub" && !def.sharedName && !def.owner.localMacros.has(def.name) &&
+      !!def.parameters && !def.generated && !def.inferred && !def.expansion &&
+      !def.foreign && !def.external && !def.hasConstructor &&
+      (def.namedStruct || (def.kind==="type" && !def.applied && !def.dynamicBounds && !def.regionAlias));
+  }
+
   function completeExports(ts:string,bindings:ReadonlyMap<string,{item:Resolved}>) {
     // Bun scans runtime exports. Generated type-only declarations are
     // erased, so check them separately and decline indirect TS exports.
@@ -3556,7 +3566,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         const projection=projectedTypes(ts);
         if (projection && !item.def.module) {
-          if (!item.def.namedStruct || projection.origin!==rustPath(item.def.owner) ||
+          const origin=projection.relative ? rustPath(dep,projection.origin) : projection.origin;
+          if (!projectableType(item.def) || origin!==rustPath(item.def.owner) ||
               projection.names.get(exportName)!==item.def.name)
             throw new SyntaxError("型別轉送與來源不符 "+exportName);
           if (!vis) {
@@ -4033,7 +4044,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
         }
       }
-      // A public use of a named struct can forward its type even while
+      // Named structs and type aliases can forward types even while
       // the defining file is incomplete. Never forward a tuple constructor,
       // a value, or the rest of the provider through an export-star.
       if (aliases && managed && !nested.length && !block && directives.onlyUses && resolved.length>1) {
@@ -4044,8 +4055,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               u.vis==="pub" && u.group===head.group && !u.glob && !u.extern && !u.selfImport &&
               u.local!=="_" && tsName(u.local)===u.local && !item.variant && !item.route &&
               item.via===provider && item.def.owner===provider && item.vis==="pub" &&
-              item.def.vis==="pub" && item.def.namedStruct && !item.def.hasConstructor &&
-              !item.def.generated && !item.def.inferred && !item.def.expansion && !item.def.foreign) &&
+              projectableType(item.def)) &&
             load(provider.file)===undefined) {
           const types=declaredTypes(provider);
           const locals=new Set<string>();
@@ -4059,11 +4069,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const base=requestTypes(provider,types,origin);
           const key=origin+"::{"+fields.join(",")+"}";
           const digest=Bun.CryptoHasher.hash("sha256",key,"hex").slice(0,20);
-          const projection=target(provider.file).replace(/\.ts$/,"."+digest+".types.d.ts");
-          const spec=typePaths.request(resolve(file),key,projection,()=>
+          // A child module can use a relative path without putting a
+          // crate-specific meaning of "self" in the global tsconfig.
+          const local=provider.parent===scope && head.path[0]==="self" && head.path.length===3 &&
+            modulePath(dest,target(provider.file))==="./"+head.path[1] &&
+            fields.every(id=>/^\w+$/.test(id)) && resolved.some(({item})=>item.def.kind==="type")
+            ? head.path[1]+".{"+fields.join(",")+"}" : undefined;
+          const short=local && /^[a-zA-Z_]\w*\./.test(local) && local.length<=200 ? local : undefined;
+          const projection=short ? join(dirname(dest),short+".d.ts") :
+            target(provider.file).replace(/\.ts$/,"."+digest+".types.d.ts");
+          const spec=typePaths.request(resolve(file),short ? key+"::@self" : key,projection,()=>
             "export type { "+fields.join(", ")+" } from "+JSON.stringify(base)+";\n");
           if (publicScope(scope)) for (const local of locals) register(resolve(file),rustPath(scope,local),resolve(file));
-          return ["export type * from "+JSON.stringify(spec)+";"];
+          return ["export type * from "+JSON.stringify(short ? "./"+short : spec)+";"];
         }
       }
       // An ES reexport alone does not create a local binding. Keep an

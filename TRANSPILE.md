@@ -2652,3 +2652,13 @@ ARM64 與 x64 分別有 64 檔通過原本出錯的檔頭，其中 54 檔是 src
 以 rustc_codegen_llvm/src/lib.rs 的檔頭搭配 metadata.rs 的 DWARF 匯入測試，片段相似度 62.13%，dwarf_const.rs 整檔 60.60%。ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 共 11 個結果一致，原生 AOT causes 為 0。未翻譯完整的 lib.rs 或 metadata.rs。
 
 完整測試 366 項通過，嚴格型別檢查 301 檔通過。五組匯入稽核合併結果與前版一致，共涵蓋 2,277 檔。
+
+### 未完成子模組的泛型型別別名群組
+
+rustc_middle/src/ty/mod.rs 的 `pub use self::list::{List, ListWithCachedTypeInfo};` 指向 list.rs 內兩個帶有泛型參數的 type。原本只有具名欄位結構可以透過這條路徑轉出。現在只含匯入的模組可以轉出同一群組中符合條件的公開別名，型別宣告沿用定義端的來源識別和參數數量。仍以不透明型別表示，尚未展開 RawList 的型別等式、欄位和方法。
+
+同目錄的 self 子模組在名稱長度允許時會產生 `export type * from "./list.{List,ListWithCachedTypeInfo}";`。對應的 .d.ts 只轉出指定項目，外部使用者可透過自動產生的 tsconfig 路徑 rustc_middle/ty 匯入。重新讀取輸出時核對模組與成員來源。改名或跨 crate 轉出沿用完整的型別路徑。若型別與值或巨集同名、需要建構式或依賴動態 trait，不能直接用這種純型別轉出。
+
+取上游的 list 群組單獨翻譯，相似度 66.67%。另用兩個傳回原參照的測試函式從 LLVM crate 匯入，相似度 65.63%。ARM64 Bun、原生 AOT 與 QEMU x64 Bun 都保留兩個物件的身分，原生 AOT causes 為 0。兩架構的 Bun 嚴格檢查都拒絕未轉出的 RawList、混用兩個型別和多傳泛型參數。這是群組和呼叫端測試，尚未完成 ty/mod.rs 全檔。
+
+完整測試 368 項通過，嚴格型別檢查 301 檔通過。五組匯入稽核結果與前版一致，兩架構各完成 41 檔，輸出和其餘 2,236 檔的失敗清單不變。
