@@ -162,7 +162,7 @@ if (import.meta.main) {
     } else if (args.length <= 2) {
       await translateFile(args[0], args[1],undefined,arch,sources);
     } else {
-      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--tests] [--feature=crate:name] [input.rs [output.ts]]");
+      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--tests] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
     }
   } catch (error) {
     console.error("rc2ts:", error instanceof Error ? error.message : error);

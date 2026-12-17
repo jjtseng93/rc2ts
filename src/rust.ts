@@ -172,8 +172,32 @@ function configuredMembers(tokens:string[],start:number,end:number,flags:Readonl
   return result;
 }
 
-// Apply cfg to imports, modules and declarations. The Cursor translator
-// handles cfg on fields and statement blocks itself.
+// A cfg on an if statement controls the entire chain. Braces inside a
+// condition (macro arguments, struct patterns) do not start its body.
+function conditionalEnd(tokens:string[],start:number):number {
+  const next=(i:number)=>{ while (tokens[i]?.startsWith("//")) i++; return i; };
+  let i=start;
+  while (tokens[i]==="if") {
+    const condition=next(i+1);
+    i=condition;
+    for (;;) {
+      if (!tokens[i] || tokens[i]===";" || tokens[i]==="}") throw new SyntaxError("缺少 if 區塊");
+      if (!closers.has(tokens[i])) { i++; continue; }
+      const end=groupEnd(tokens,i);
+      if (tokens[i]==="{" && i!==condition && tokens[i-1]!=="!" && tokens[next(end)]!=="=") {
+        const after=next(end);
+        if (tokens[after]!=="else") return end;
+        i=next(after+1);
+        break;
+      }
+      i=end;
+    }
+  }
+  if (tokens[i]!=="{") throw new SyntaxError("缺少 else 區塊");
+  return groupEnd(tokens,i);
+}
+
+// Apply cfg before discovering imports and rendering enabled items.
 export function configure(tokens: string[], flags: ReadonlySet<string>, discovery = false): string[] {
   const out: string[] = [];
   let braces = 0;
@@ -246,7 +270,10 @@ export function configure(tokens: string[], flags: ReadonlySet<string>, discover
     let last=j;
     while (tokens[last+1]==="::") last+=2;
     const invocation=discovery && !braces && tokens[last+1]==="!" && closers.has(tokens[last+2]);
-    if (!invocation && !["mod","use","fn","struct","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
+    if (braces && tokens[j]==="if") {
+      if (!enabled) i=conditionalEnd(tokens,j);
+      else if (!discovery) out.push(...attrs);
+    } else if (!invocation && !["mod","use","fn","struct","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
       out.push(...tokens.slice(start,i));
     } else if (!enabled) i = invocation ? groupEnd(tokens,last+2) : itemEnd(tokens,j);
     else if (discovery || tokens[j] === "mod" || tokens[j] === "use" || tokens[j] === "include" || (tokens[j] === "extern" && tokens[j+1] === "crate")) {

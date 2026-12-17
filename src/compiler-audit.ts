@@ -4,7 +4,7 @@ const profiles = {
   arm64: ["--arch=arm64", "--compiler-targets"],
   x64: ["--arch=x64", "--compiler-targets"],
   // Exercise the fallback implementation separately from both Linux profiles.
-  fallback: ["--arch=arm64","--without-cfg=rustc_data_structures:unix"],
+  fallback: ["--arch=arm64","--without-cfg=rustc_data_structures:unix","--no-default-features=rustc_codegen_gcc"],
 };
 
 if (import.meta.main) {

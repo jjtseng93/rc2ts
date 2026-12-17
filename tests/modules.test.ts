@@ -9,7 +9,7 @@ import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
 import { isSourceOption, sourceOptions } from "../src/source-options";
 import { similarity } from "../src/similarity";
-import { hostCfg, rustTokens, targetTriple } from "../src/rust";
+import { configure, hostCfg, rustTokens, targetTriple } from "../src/rust";
 import type { AuditTargets } from "../src/audit-targets";
 import { auditTree, lockedSources, lockedDependencies } from "../src/import-audit";
 import { cacheSource } from "../src/cache-sources";
@@ -10098,4 +10098,82 @@ test("standalone feature flags select imports only for the requested file and CP
     }
     await expect(auditTargets(src,{...options.targets,features:["tools/missing.rs:extra"]})).rejects.toThrow("未知 feature 目標");
   });
+});
+
+test("disabling root defaults switches imports before optional dependency activation",async()=>{
+  const flag="--no-default-features=demo";
+  expect(isSourceOption(flag)).toBe(true);
+  await fixture({
+    "Cargo.toml":manifest+`
+[dependencies]
+support={version="1",optional=true}
+[features]
+default=["master"]
+master=["dep:support","support/modern"]`,
+    "src/lib.rs":`mod context { pub fn new_array_type() {} }
+      #[cfg(not(feature="master"))] fn extract() { use crate::context::new_array_type; }
+      #[cfg(feature="master")] use support::Modern;
+      #[cfg(feature="default")] pub struct Default;`,
+    "../support/Cargo.toml":'[package]\nname="support"\nversion="1.0.0"\n[features]\nmodern=[]',
+    "../support/src/lib.rs":'#[cfg(feature="modern")] pub struct Modern;',
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    const make=(...args:string[])=>moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../support")],
+      undefined,undefined,undefined,sourceOptions(args).targets);
+    for (const args of [[],[flag],[flag,"--feature=demo:master"],["--feature=demo:default",flag]]) {
+      const index=make(...args),modern=args.length!==1;
+      expect(index.audit().records.map(r=>r.path)).toEqual([modern ? "support::Modern" : "crate::context::new_array_type"]);
+      expect(index.resolvePath(file,["support","Modern"])?.kind).toBe(modern ? "struct" : undefined);
+      expect(index.resolvePath(file,["crate","Default"])?.kind).toBe(!args.length || args.includes("--feature=demo:default") ? "struct" : undefined);
+    }
+    expect(()=>make("--no-default-features=support")).toThrow("未知 --no-default-features 目標");
+  });
+});
+
+test("another crate can request default features disabled at the root",async()=>{
+  await fixture({
+    "base/Cargo.toml":manifest.replace("demo","base")+'\n[features]\ndefault=["modern"]\nmodern=[]',
+    "base/src/lib.rs":'#[cfg(feature="modern")] pub struct Modern;',
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nbase={path="../base"}',
+    "demo/src/lib.rs":"use base::Modern;",
+  },async(src)=>{
+    const report=await auditTargets(src,{noDefaultFeatures:["demo","base"]});
+    expect(report.records.map(r=>[r.path,r.status])).toEqual([["base::Modern","resolved"]]);
+  });
+});
+
+test("cfg removes the GCC SIMD statement and its local Signedness glob together",async()=>{
+  const simd=readFileSync("compiler/rustc_codegen_gcc/src/intrinsic/simd.rs","utf8");
+  const header=simd.match(/#\[cfg\(feature = "master"\)\]\s+use rustc_abi::Signedness;/)![0];
+  const branch=simd.match(/#\[cfg\(feature = "master"\)\]\s+if name == sym::simd_cast [\s\S]*?\n    \}/)![0];
+  expect(branch).toContain("use Signedness::*;");
+  await fixture({
+    "abi/Cargo.toml":manifest.replace("demo","rustc_abi"),
+    "abi/src/lib.rs":"pub enum Signedness { Unsigned, Signed }",
+    "gcc/Cargo.toml":manifest+'\n[dependencies]\nrustc_abi={path="../abi"}\n[features]\ndefault=["master"]\nmaster=[]',
+    "gcc/src/lib.rs":header+"\nfn simd() { "+branch+"\nuse rustc_abi::Signedness as Kept; }",
+  },async src=>{
+    for (const enabled of [false,true]) {
+      const audit=await auditTargets(src,{noDefaultFeatures:enabled ? [] : ["demo"]});
+      expect(audit.records.map(r=>r.path)).toEqual(enabled ?
+        ["rustc_abi::Signedness","Signedness::*","rustc_abi::Signedness"] : ["rustc_abi::Signedness"]);
+      expect(audit.records.every(r=>r.status==="resolved")).toBe(true);
+    }
+  });
+});
+
+test("cfg controls the entire if chain while preserving following imports",()=>{
+  const rs=`fn test() {
+    #[cfg_attr(unix, cfg(feature="on"))]
+    if test!{value} { use a::First; }
+    // conditional
+    else if let Item { field } = next() { use b::Second; }
+    else { use c::Third; }
+    use d::Last;
+  }`;
+  for (const discovery of [false,true]) {
+    const tokens=rustTokens(rs,!discovery);
+    expect(configure(tokens,new Set(["unix"]),discovery)).toEqual(rustTokens("fn test() { use d::Last; }"));
+    expect(configure(tokens,new Set(["unix","feature=on"]),discovery).filter(t=>t==="use")).toHaveLength(4);
+  }
 });

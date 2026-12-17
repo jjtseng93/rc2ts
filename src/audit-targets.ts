@@ -12,6 +12,7 @@ export type AuditTargets={
   roots?:readonly string[];
   externs?:readonly string[];
   features?:readonly string[];
+  noDefaultFeatures?:readonly string[];
   withoutCfg?:readonly string[];
 };
 

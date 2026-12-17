@@ -2368,3 +2368,15 @@ rustc_codegen_gcc/build_system/src/test.rs 在 GCC master 設定下分別為 all
 另用獨立入口的 feature 切換 std 與 core 的 Ordering 匯入。啟用 feature 的測資相似度 62.56%，在 ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 都輸出兩行 -1 0 1，ARM64 AOT causes 為 0。嚴格型別檢查 283 檔通過，完整測試 326 項通過。
 
 另行試算 rustc_codegen_gcc/src/diagnostics.rs 的生命週期與 std::io::Error 型別表示，行內型別匯入搭配 declare class 的測試版本仍只有 56.89%，未套用。
+
+### 停用預設 feature 與條件式內的區域匯入（部分解決）
+
+加入可重複指定的 --no-default-features=crate，在依賴圖啟用前取消指定入口的 default 請求。明列的 feature、其他 crate 對同一依賴的預設功能請求仍會合併。測試涵蓋可選依賴、轉送 feature、重新啟用 default，以及指定不存在的本地入口。
+
+雙架構稽核的 fallback 現在也停用 rustc_codegen_gcc 預設的 master。第一次測試找到 builder.rs 的 crate::context::new_array_type，但 intrinsic/simd.rs 的 Signedness::* 被報為未解析。原因是條件編譯移除了外層 use rustc_abi::Signedness，仍保留相同條件的 if 敘述。現在對 cfg 和 cfg_attr 先選取整條 if、else if、else，再掃描區域匯入。以原始 simd_cast 分支驗證兩種設定，另有巨集條件、解構及後續匯入測試。尚未涵蓋任意巢狀 Rust 條件表達式。
+
+相較 9886cbf，ARM64 與 x64 預設稽核逐筆一致。fallback 新增一筆解析到 context.rs 的 new_array_type，少了 61 筆 GCC 匯入。三組合計涵蓋 2,277 檔，沒有未解析紀錄。非 master 設定的兩架構整樹輸出均與原先 34 檔一致，context.rs 和 mono_item.rs 因切換分支而停在不同語法。
+
+停用預設 feature 後由 core 匯入 Ordering 的測資相似度 62.56%。ARM64 Bun、ARM64 原生 AOT 及 QEMU x64 Bun 均輸出兩行 -1 0 1，ARM64 AOT causes 為 0。另加一段停用的條件式及區域萬用匯入時，短測資相似度降至 57.60%，未輸出。評分仍包含未啟用分支的 Rust 程式碼。尚未執行 GCC SIMD 函式。
+
+完整測試 330 項通過，嚴格型別檢查 283 檔通過。兩架構預設整樹輸出和錯誤清單均與前版一致。

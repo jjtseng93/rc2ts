@@ -1155,6 +1155,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   const featurePackages=new Map<string,PackageFeatures>();
   const requestedFeatures=new Set(targets.features);
+  const noDefaults=new Set(targets.noDefaultFeatures);
   const featureRoots:string[]=[];
   const manifests=[...new Bun.Glob("**/Cargo.toml").scanSync({cwd:root,absolute:true})];
   const sysroot=new Map<string,Crate>();
@@ -1248,7 +1249,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const initial=[...flags].filter(f=>f.startsWith("feature=")).map(f=>f.slice(8));
     if (!suppliedPackage) {
       featureRoots.push(dir);
-      initial.push("default");
+      // Suppress only the root request. A dependency can still activate
+      // default through the normal feature unification rules.
+      if (sourceRoot!==root || !noDefaults.delete(name)) initial.push("default");
     }
     featurePackages.set(dir,{cfg,rules,edges,initial});
     for (const rule of targets.features ?? []) {
@@ -1299,6 +1302,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     crates.set(name, crate);
   }
 
+  if (noDefaults.size) throw new SyntaxError("未知 --no-default-features 目標 "+[...noDefaults].join(", "));
   activatePackages(featurePackages,featureRoots);
   // Only versions actually bound by compiler dependencies need distinct
   // specifiers. Extra registry entries must not change an existing import.
