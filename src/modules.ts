@@ -2,7 +2,7 @@ import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
 import {querySignature,inherentSignature,providerContext,localQuery,localKeyType,hasKeyConversion} from "./query-provider";
-import { appliedAlias, compactShape, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
+import { appliedAlias, compactShape, sharedFields, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
 import { builderActions } from "./field-method";
@@ -2847,12 +2847,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (!spec) throw new SyntaxError("無法載入泛型欄位 "+id);
           imports.push(`export type { ${binding} } from "${spec}";`);
         }
-        const compact=compactShape(def.genericTuple!,shape.code);
-        const helper=tupleConstructors(def.genericTuple!,key,compact ?? shape.code,
-          compact ? "fields" : basename(output,".ts"),imports,!!compact);
+        const input=def.genericTuple!,compact=compactShape(input,shape.code);
+        const group=compact ? sharedFields(input,[...via.names.values()].flatMap(sibling=>{
+          const other=sibling.genericTuple;
+          if (sibling.owner!==via || !other || other.bound!==input.bound) return [];
+          const verified=genericShape(sibling);
+          return verified && compactShape(other,verified.code) ? [other] : [];
+        })) : undefined;
+        checkSimilarity(key,group?.source ?? input.source,group?.code ?? compact ?? shape.code);
+        const directory=group ? target(via.file).replace(/\.ts$/,"."+input.bound+".fields") : base;
+        const fields=compact ? join(directory,"fields.ts") : output;
+        const helper=tupleConstructors(input,modulePath(join(base,"types.ts"),fields),imports,!!compact);
         dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::fields",join(base,"types.ts"),()=>helper);
         if (compact) {
-          dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::slots",join(base,"fields.ts"),()=>compact);
+          if (group) {
+            const shared=rustPath(via,input.bound)+"::@fields";
+            dependencyPaths.request(resolve(file),shared,fields,()=>group.code);
+            dependencyPaths.request(resolve(file),shared+"::trait",join(directory,"ty.ts"),()=>group.trait);
+          } else dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::slots",fields,()=>compact);
           return enumPaths.request(resolve(file),key,output,()=>`export { ${def.name} } from "./types";\n`);
         }
       }

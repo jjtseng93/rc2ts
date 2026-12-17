@@ -2801,3 +2801,13 @@ sty.rs 開頭可連續翻譯 25 個別名，包含 BoundRegionKind，該片段�
 下一個 BoundTyKind 只有兩個變體，這種寫法相似度 48.86%。改用結構約束的 type 為 50.68%，直接參數化 DefId 為 52.83%。仍維持門檻，不輸出未通過的版本。兩個架構整樹重建各完成 42 檔，與前版輸出和錯誤清單相同。
 
 兩個相鄰列舉共用一次 Interner 匯入的試排相似度為 59.43%，未採用。完整測試 386 項通過，0 項失敗，Bun check --strict 通過 303 檔。
+
+### 同一模組的列舉共用 Interner 型別匯入
+
+binder.rs 中的 BoundTyKind 單獨產生欄位宣告時只有 48.86%。同一模組若有數個使用相同 trait 且都只有無資料變體或單一關聯欄位的列舉，現在可依原始順序產生一份 fields.ts 並共用一次型別匯入。合併兩個 Rust 列舉與新欄位檔相比為 60.29%，含 TS import，不含另外產生的 trait、建構子與轉送檔。合併未通過時保留個別檢查，門檻仍是 60%。
+
+共享的欄位宣告以 ty.ts 表示共同及個別的關聯型別，每個建構子的泛型約束仍保留各自必須提供的欄位。實測只匯入 BoundRegionKind 時，沒有產生 BoundTyKind 建構子及其路徑。兩個架構 strict check 都拒絕 Symbol 取代 DefId、缺少 Symbol 和缺少 DefId 的測試。
+
+sty.rs 開頭 26 個型別別名的相似度 72.68%，solve.rs 的 7 個為 68.56%。六種變體的測試函式合計 61.18%。ARM64 Bun、ARM64 原生程式與 QEMU x64 Bun 輸出相同，ARM64 原生 AOT causes 0，兩架構 strict check 各通過 305 檔。完整重建各為 42 檔，輸出和錯誤清單與前版相同。
+
+完整測試 387 項通過，0 項失敗。Bun check --strict 通過 303 檔。

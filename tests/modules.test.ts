@@ -12085,7 +12085,7 @@ test("rustc_middle lifetime aliases share type IR namespaces, imported defaults 
     const rs=readFileSync(file,"utf8");
     return rs.slice(rs.indexOf("pub type "),rs.indexOf(until));
   }
-  const types="use rustc_type_ir::{self as ir, MayBeErased};\nuse crate::ty::{TyCtxt};\n"+aliases(sty,"pub type BoundTyKind<");
+  const types="use rustc_type_ir::{self as ir, MayBeErased};\nuse crate::ty::{TyCtxt};\n"+aliases(sty,"pub trait Article");
   const goals="use rustc_type_ir as ir;\nuse crate::ty::{self, Ty, TyCtxt};\n"+aliases(solve,"// Interning CanonicalInput");
   await fixture({},async(_,out)=>{
     for (const arch of ["arm64","x64"] as const) {
@@ -12095,7 +12095,7 @@ test("rustc_middle lifetime aliases share type IR namespaces, imported defaults 
       for (const [file,source] of [[sty,types],[solve,goals]]) {
         const ts=emit(file,source);
         expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
-        expect(ts.match(/^export type /gm)).toHaveLength(file===sty ? 25 : 7);
+        expect(ts.match(/^export type /gm)).toHaveLength(file===sty ? 26 : 7);
         expect(ts).toContain('import type * as ir from "types/rustc_type_ir";');
         outputs.set(file,ts);
         await Bun.write(m.target(file),ts);
@@ -12110,6 +12110,8 @@ use rustc_span::Symbol;
 use rustc_hir::def_id::DefId;
 pub fn named_for_printing(name: Symbol) -> ty::BoundRegionKind<'static> { ty::BoundRegionKind::NamedForPrinting(name) }
 pub fn named_region(id: DefId) -> ty::BoundRegionKind<'static> { ty::BoundRegionKind::Named(id) }
+pub fn anonymous_type() -> ty::BoundTyKind<'static> { ty::BoundTyKind::Anon }
+pub fn parameter_type(id: DefId) -> ty::BoundTyKind<'static> { ty::BoundTyKind::Param(id) }
 pub fn anonymous_region() -> ty::BoundRegionKind<'static> { ty::BoundRegionKind::Anon }
 pub fn closure_environment() -> ty::BoundRegionKind<'static> { ty::BoundRegionKind::ClosureEnv }`;
       const js=emit(consumer,body);
@@ -12124,11 +12126,19 @@ pub fn closure_environment() -> ty::BoundRegionKind<'static> { ty::BoundRegionKi
       expect(paths["enum:rustc_type_ir::solve::CandidateSource"]).toBeUndefined();
       for (const file of [sty,solve]) expect(Object.keys(await import(m.target(file)))).toEqual([]);
       const binder=readFileSync(join(process.cwd(),"compiler/rustc_type_ir/src/binder.rs"),"utf8");
-      const region=binder.match(/pub enum BoundRegionKind<[^]*?\n}/)![0];
+      const enums=binder.match(/pub enum Bound(?:Region|Ty)Kind<[^]*?\n}/g)!;
+      expect(enums).toHaveLength(2);
       const dir=join(dest,"rustc_type_ir/src/binder.BoundRegionKind");
-      expect(similarity(region,readFileSync(join(dir,"fields.ts"),"utf8"))).toBeGreaterThanOrEqual(.6);
+      const shared=readFileSync(join(dest,"rustc_type_ir/src/binder.Interner.fields/fields.ts"),"utf8");
+      expect(similarity(enums.join("\n"),shared)).toBeGreaterThanOrEqual(.6);
+      expect(shared.match(/import type/g)).toHaveLength(1);
       const api=await import(m.target(consumer));
       const {BoundRegionKind}=await import(join(dir,"binder.BoundRegionKind.enum.ts"));
+      const {BoundTyKind}=await import(join(dest,"rustc_type_ir/src/binder.BoundTyKind/binder.BoundTyKind.enum.ts"));
+      expect(api.anonymous_type()).toBe(0);
+      expect(api.parameter_type(123)).toEqual({v1:123});
+      expect((await import(join(dest,"rustc_middle/src/ty/mod.crate.enums.ts"))).BoundTyKind).toBe(BoundTyKind);
+      expect(BoundTyKind).not.toBe(BoundRegionKind);
       expect(api.anonymous_region()).toBe(0);
       expect(api.closure_environment()).toBe(3);
       expect(api.named_for_printing("符號🦀")).toEqual({v1:"符號🦀"});
@@ -12144,3 +12154,21 @@ pub fn closure_environment() -> ty::BoundRegionKind<'static> { ty::BoundRegionKi
     }
   });
 },60000);
+
+test("sharing binder declarations does not load sibling constructors",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_middle/src/ty/sty.rs");
+  const rs=readFileSync(file,"utf8");
+  const source="use rustc_type_ir::{self as ir, MayBeErased};\nuse crate::ty::{TyCtxt};\n"+
+    rs.slice(rs.indexOf("pub type "),rs.indexOf("pub type BoundTyKind<"));
+  await fixture({},async(_,out)=>{
+    const m=moduleIndex("compiler",out),target=m.target(file);
+    const ts=translate(source,target,m.resolver(file,target,()=>undefined,true));
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const paths=JSON.parse(readFileSync(join(out,"tsconfig.json"),"utf8")).compilerOptions.paths;
+    expect(paths["enum:rustc_type_ir::binder::BoundRegionKind"]).toBeDefined();
+    expect(paths["enum:rustc_type_ir::binder::BoundTyKind"]).toBeUndefined();
+    expect(await Bun.file(join(out,"rustc_type_ir/src/binder.BoundTyKind/types.ts")).exists()).toBe(false);
+  });
+});

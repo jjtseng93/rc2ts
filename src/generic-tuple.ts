@@ -1,5 +1,5 @@
 import { groupEnd, tsName } from "./rust";
-import { checkSimilarity, similarity } from "./similarity";
+import { similarity } from "./similarity";
 
 // Collect only direct, non-generic type slots. Associated types inside
 // method bodies, macros or where predicates cannot supply these names.
@@ -94,6 +94,10 @@ export function tupleShape(input:GenericTuple,resolve:(path:string[],arity:numbe
   return [...lines,"}",""].join("\n");
 }
 
+function directFields({param,branches}:GenericTuple) {
+  return branches.map(({name,fields},i)=>"    "+name+": "+(fields.length ? param+'["'+fields[0].path[1]+'"]' : i)+",");
+}
+
 // For single associated fields the constructor already knows the arity.
 // Keep the field itself instead of wrapping it in a one-element tuple.
 export function compactShape(input:GenericTuple,code:string) {
@@ -101,16 +105,31 @@ export function compactShape(input:GenericTuple,code:string) {
   if (branches.some(b=>b.fields.length>1 || b.fields.some(f=>f.path[0]!==param || f.path.length!==2)) ||
       similarity(input.source,code)>=0.6) return;
   return [`export interface ${name}<${param} extends import("./types").${bound}> {`,
-    ...branches.map(({name,fields},i)=>"    "+name+": "+(fields.length ? param+'["'+fields[0].path[1]+'"]' : i)+","),
+    ...directFields(input),
     "}",""].join("\n");
+}
+
+// Related enums from one Rust module can share a single type-only import.
+// Their constructor modules still require their own exact set of slots.
+export function sharedFields(input:GenericTuple,inputs:GenericTuple[]) {
+  if (inputs.length<2 || !inputs.includes(input)) return;
+  const {bound}=inputs[0];
+  const source=inputs.map(e=>e.source).join("\n");
+  const code=[`import type { ${bound} } from "./ty";`,...inputs.flatMap(e=>[
+    "",`export type ${e.name}<${e.param} extends ${bound}> = {`,...directFields(e),"}",
+  ]),""].join("\n");
+  if (similarity(source,code)<0.6) return;
+  const slots=new Set(inputs.flatMap(e=>[...e.slots]));
+  const trait=[`export interface ${bound} {`,...[...slots].map(slot=>
+    "    readonly "+slot+(inputs.every(e=>e.slots.has(slot)) ? "" : "?")+": unknown;"),"}",""].join("\n");
+  return {source,code,trait};
 }
 
 // A type-only import breaks the cycle with the field declaration. Use
 // literal keys and fixed arities so Bun sees each constructor directly.
-export function tupleConstructors(input:GenericTuple,key:string,code:string,module:string,imports:string[],compact=false) {
-  checkSimilarity(key,input.source,code);
+export function tupleConstructors(input:GenericTuple,module:string,imports:string[],compact:boolean) {
   const {name,param,bound,slots,branches}=input;
-  const lines=[`import type { ${name}${compact ? "" : "Fields"} as $Fields } from "./${module}";`,...imports,"",
+  const lines=[`import type { ${name}${compact ? "" : "Fields"} as $Fields } from "${module}";`,...imports,"",
     `export interface ${bound} {`,...[...slots].map(slot=>"    readonly "+slot+": unknown;"),"}",""];
   const generic="<"+param+" extends "+bound+">";
   lines.push(`export type ${name}${generic} =`);
