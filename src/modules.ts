@@ -1,4 +1,4 @@
-import {hasStaticMethod,indexStaticFunctions,type StaticFunctions} from "./associated-functions";
+import {hasStaticMethod,indexInherentFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -115,7 +115,7 @@ type Scope = Directives & {
   calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string}[];
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
-  staticFunctions?:StaticFunctions;
+  inherentFunctions?:InherentFunctions;
   factoryImpl?:ReturnType<typeof factoryModule>;
   derefs?:Map<string,{field:string;target:string;borrowed?:boolean}>;
   enumMatches?:Map<string,LiteralMatch[]>;
@@ -668,7 +668,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
-      if (!depth && !foreign) scope.staticFunctions=indexStaticFunctions(tokens,end,i,scope.staticFunctions);
+      if (!depth && !foreign) scope.inherentFunctions=indexInherentFunctions(tokens,end,i,scope.inherentFunctions);
       if (!foreign && !depth && tokens[end+2]==="for" && tokens[end+4]==="{") {
         const impls=scope.unitImpls ??= new Map(),unit=tokens[end+3];
         const traits=impls.get(unit) ?? new Set<string>();
@@ -2200,8 +2200,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const methods=new Map<string,Scope[]>(),factories:Scope[]=[];
     visitTarget(crate,scope=>{
       if (scope.factoryImpl) factories.push(scope);
-      if (!scope.staticFunctions) return;
-      for (const id of scope.staticFunctions.keys()) {
+      if (!scope.inherentFunctions) return;
+      for (const id of scope.inherentFunctions.keys()) {
         const scopes=methods.get(id) ?? [];
         scopes.push(scope);
         methods.set(id,scopes);
@@ -2211,7 +2211,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     implScopes.set(crate,index);
     return index;
   }
-  function staticFunction(from:Scope,item:Resolved,name:string) {
+  function inherentFunction(from:Scope,item:Resolved,name:string,allowSelf=false) {
     const {def}=item;
     if (item.variant || !["struct","enum"].includes(def.kind) || def.owner.names.get(def.name)!==def ||
         def.variants?.includes(name)) return;
@@ -2219,7 +2219,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     let found:(Resolved & {arity:number})|undefined;
     const scopes=def.owner.crate.sourceRoot===root ? implIndex(def.owner.crate).methods.get(name) : [def.owner];
     for (const scope of scopes ?? []) {
-      for (const entry of scope.staticFunctions?.get(name) ?? []) {
+      for (const entry of scope.inherentFunctions?.get(name) ?? []) {
+        if (entry.hasSelf && !allowSelf) continue;
         const path=entry.path;
         const receiver=path.length===1 ? lookup(scope,path[0],new Set()) :
           follow(scope,scope.crate.edition==="2015" && !["self","super","crate"].includes(path[0]) ? ["self",...path] : path);
@@ -5880,7 +5881,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (def.owner.names.has(type) || def.owner.uses.some(u=>u.glob || u.local===type) ||
             plan.binding.local===type) return;
       for (const name of generated.methods)
-        if (staticFunction(impl,receiver,name)?.def.owner!==impl) return;
+        if (inherentFunction(impl,receiver,name)?.def.owner!==impl) return;
       const path=modulePath(target(def.owner.file),target(impl.file));
       return {...generated,def,forward:'export * as '+def.name+' from '+JSON.stringify(path)+';'};
     }
@@ -5936,7 +5937,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     function staticCall(scope:Scope,item:Resolved,name:string) {
       const {def}=item;
       if (def.kind!=="struct" || def.owner.crate.sourceRoot!==root) return;
-      const fn=staticFunction(scope,item,name);
+      const fn=inherentFunction(scope,item,name);
       if (!fn) return;
       const via=load(item.via.file);
       if (via===undefined) throw new SyntaxError("依賴未翻譯 "+relative(root,item.via.file));
@@ -7187,7 +7188,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     let item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
     if (!item && !namespace && path.length>=2) {
       const receiver=follow(from,path.slice(0,-1),new Set(),false,true);
-      if (receiver) item=staticFunction(from,receiver,path.at(-1)!);
+      if (receiver) item=inherentFunction(from,receiver,path.at(-1)!,true);
     }
     if (!item) return;
     const scope = item.def.module ?? item.def.owner;

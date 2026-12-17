@@ -2913,3 +2913,11 @@ ARM64 與 x64 的範例各通過 253 檔 strict 檢查。ARM64 Bun、ARM64 Nativ
 rustc_span 的 Span 在 lib.rs、span_encoding.rs 和 hygiene.rs 都有 impl。這些檔案還有其他項目和接收 self 的方法，尚無法用以上方式完整翻譯。
 
 完整測試 397 項通過，0 項失敗。Bun check --strict 通過 305 檔。五組匯入稽核與前版一致，ARM64 和 x64 整樹重建各完成 42 檔，輸出與診斷不變。
+
+### 查詢帶有 self 的方法路徑
+
+已解決一般 inherent impl 的方法查詢。Rust 能把 `Span::to` 當作函式傳給 `reduce`。現在索引辨認 self、mut self、帶生命週期的借用、可變借用和明確指定型別的接收者。查詢方法時會檢查可見性，use 和靜態建構函式翻譯仍排除接收者方法。
+
+在 ARM64 和 x64 驗證 rustc_ast 與 rustc_resolve 的 Span::to、rustc_hir_typeck 的 Span::lo_hi、rustc_trait_selection 的 Span::from_expansion。四處原先只能查到 Span，現在都能找到實作檔。五個相關測試共 132 項斷言通過，Bun check --strict 通過 305 檔。整樹輸出與診斷在兩種架構均不變。此階段只改名稱解析，沒有新增方法本體的 TS 產生規則。
+
+五組匯入稽核報告與上一版一致。

@@ -1,7 +1,7 @@
 import {groupEnd,itemEnd,rustTokens} from "./rust";
 import {visibility,type Visibility} from "./use";
 
-export type StaticFunctions=Map<string,{path:string[];vis:Visibility;arity:number}[]>;
+export type InherentFunctions=Map<string,{path:string[];vis:Visibility;arity:number;hasSelf:boolean}[]>;
 
 // Split only at top-level commas. Bounds can contain nested type arguments,
 // function signatures and const blocks in both Rust and generated TS.
@@ -56,7 +56,21 @@ function receiver(t:string[],i:number,end:number) {
   if (i<end && t[i]==="{") return {path,body:i};
 }
 
-export function indexStaticFunctions(t:string[],start:number,end:number,table?:StaticFunctions) {
+function selfParameter(p?:string[]) {
+  if (!p) return false;
+  let i=0;
+  while (p[i]==="#" && p[i+1]==="[") i=groupEnd(p,i+1);
+  const borrowed=p[i]==="&";
+  if (borrowed) {
+    i++;
+    if (p[i]==="'") i+=2;
+  }
+  if (p[i]==="mut") i++;
+  if (p[i++]!=="self") return false;
+  return i===p.length || (!borrowed && p[i]===":" && i+1<p.length);
+}
+
+export function indexInherentFunctions(t:string[],start:number,end:number,table?:InherentFunctions) {
   const target=receiver(t,start+1,end);
   if (!target) return table;
   for (let j=target.body+1;j<end-1;) {
@@ -67,13 +81,14 @@ export function indexStaticFunctions(t:string[],start:number,end:number,table?:S
     if (t[k]==="fn") {
       const open=t[k+2]==="<" ? list(t,k+2)?.next : k+2;
       const args=open!==undefined && t[open]==="(" ? list(t,open) : undefined;
-      // Every associated function argument has a pattern and a type.
-      // Exclude receivers, including typed self and borrowed self.
-      if (args && args.parts.every(p=>p.includes(":") && !p.slice(0,p.indexOf(":")).includes("self"))) {
+      // Rust permits Type::method as a function item. The receiver is
+      // the first explicit argument when the function is used that way.
+      const hasSelf=!!args && selfParameter(args.parts[0]);
+      if (args && args.parts.every((p,i)=>i===0 && hasSelf || p.includes(":") && !p.slice(0,p.indexOf(":")).includes("self"))) {
         const name=t[k+1];
         table ??= new Map();
         const entries=table.get(name) ?? [];
-        entries.push({path:target.path,vis:vis.scope,arity:args.parts.length});
+        entries.push({path:target.path,vis:vis.scope,arity:args.parts.length,hasSelf});
         table.set(name,entries);
       }
     }

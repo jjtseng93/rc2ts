@@ -12435,6 +12435,9 @@ impl Pool {
   pub(super) fn count() -> usize { 1 }
   fn private() {}
   pub fn instance(&self) {}
+  pub fn edit<'a>(&'a mut self, value: bool) {}
+  pub fn take(mut self) {}
+  fn hidden(&mut self) {}
   pub fn available() {}
   #[cfg(any())] pub fn disabled() {}
 }
@@ -12447,8 +12450,15 @@ impl Trait for Pool { fn other() {} }`,
     expect(m.resolvePath(demo,["Local","available"])?.file).toBe(join(root,"library/src/inner.rs"));
     expect(()=>m.resolvePath(demo,["Local","count"])).toThrow("不可見");
     expect(()=>m.resolvePath(lib,["Threads","private"])).toThrow("不可見");
-    for (const name of ["instance","other","disabled"]) expect(m.resolvePath(lib,["Threads",name])).toBeUndefined();
+    expect(m.resolvePath(lib,["Threads","instance"])?.kind).toBe("fn");
+    for (const name of ["other","disabled"]) expect(m.resolvePath(lib,["Threads",name])).toBeUndefined();
     const path=m.target(demo);
+    for (const method of ["instance","edit","take"]) {
+      expect(m.resolvePath(demo,["Local",method])?.file).toBe(join(root,"library/src/inner.rs"));
+      expect(()=>translate("use renamed::Threads::"+method+"; pub enum Marker { Item }",
+        path,m.resolver(demo,path,()=>undefined,true))).toThrow("尚未解析");
+    }
+    expect(()=>m.resolvePath(demo,["Local","hidden"])).toThrow("不可見");
     expect(()=>translate("use renamed::Threads::available; pub enum Marker { Item }",
       path,m.resolver(demo,path,()=>undefined,true))).toThrow("尚未解析");
     for (const arch of ["arm64","x64"]) {
@@ -12496,7 +12506,8 @@ impl<'a, T: Clone, const N: usize> Buffer<'a, T, N> {
     const m=moduleIndex(root,out),target=m.target(file);
     expect(m.resolvePath(file,["Handle","combine"])?.file).toBe(join(root,"library/src/operations.rs"));
     expect(m.resolvePath(inner,["Buffer","visit"])?.kind).toBe("fn");
-    for (const name of ["borrowed","typed","special","other"])
+    for (const name of ["borrowed","typed"]) expect(m.resolvePath(file,["Handle",name])?.file).toBe(inner);
+    for (const name of ["special","other"])
       expect(m.resolvePath(file,["Handle",name])).toBeUndefined();
     const provider="export class Pool<T> { static combine<A, B extends A>(a: A, b: B): A { return b; } }";
     const facade='export { Pool as Handle } from "./inner";';
@@ -12577,6 +12588,16 @@ impl<T> crate::Handle<T> { pub fn platform() {} }`,
       const compiler=join(process.cwd(),"compiler");
       const index=moduleIndex(compiler,join(out,arch,"rust"),hostCfg(arch));
       const ast=join(compiler,"rustc_ast/src/ast.rs");
+      for (const [caller,method,provider] of [
+        ["rustc_ast/src/ast.rs","to","lib.rs"],
+        ["rustc_resolve/src/diagnostics/impls.rs","to","lib.rs"],
+        ["rustc_hir_typeck/src/writeback.rs","lo_hi","lib.rs"],
+        ["rustc_trait_selection/src/error_reporting/infer/need_type_info.rs","from_expansion","span_encoding.rs"],
+      ]) {
+        const source=join(compiler,caller);
+        expect(readFileSync(source,"utf8")).toContain("Span::"+method);
+        expect(index.resolvePath(source,["Span",method])?.file).toBe(join(compiler,"rustc_span/src",provider));
+      }
       expect(index.resolvePath(ast,["rustc_span","Span","with_root_ctxt"])?.file).toBe(join(compiler,"rustc_span/src/lib.rs"));
       expect(index.resolvePath(ast,["rustc_span","Span","new"])?.file).toBe(join(compiler,"rustc_span/src/span_encoding.rs"));
       const data=join(compiler,"rustc_data_structures/src/lib.rs");
