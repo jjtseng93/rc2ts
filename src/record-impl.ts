@@ -7,9 +7,14 @@ export function factoryModule(tokens:string[]) {
   if (tokens[0]!=="use" || !tokens.includes("impl")) return;
   const d:Directives={uses:[],modules:[]};
   const i=readDirective(tokens,0,d),binding=d.uses[0];
-  if (d.uses.length!==1 || binding.glob || binding.vis || tokens[i]!=="impl" ||
-      tokens[i+1]!==binding.local || tokens[i+2]!=="{" || groupEnd(tokens,i+2)!==tokens.length) return;
-  const methods=tokens.slice(i+3,-1);
+  if (d.uses.length!==1 || binding.glob || binding.vis) return;
+  const methods:string[]=[];
+  for (let pos=i;pos<tokens.length;) {
+    if (tokens[pos]!=="impl" || tokens[pos+1]!==binding.local || tokens[pos+2]!=="{") return;
+    const end=groupEnd(tokens,pos+2);
+    methods.push(...tokens.slice(pos+3,end-1));
+    pos=end;
+  }
   if (!methods.length) return;
   // Ignore other kinds of impl modules, including instance methods.
   for (let j=0;j<methods.length;) {

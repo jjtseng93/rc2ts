@@ -131,7 +131,9 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 ### 結構和建構函式分檔
 
-若 `ops.rs` 只匯入一個公開結構，並以一個 `impl` 定義其公開建構函式，翻譯器會將函式留在 `ops.ts`。結構所在檔案保留 `interface`，另產生 `export * as ArgAttributeFlags from "./ops";`。呼叫端可用同一個匯入名稱標記型別和呼叫 `ArgAttributeFlags.new(...)`。詳見 [跨 crate 測試](tests/modules.test.ts) 中的 `separate Rust factory impls`。
+若 `ops.rs` 只匯入一個公開結構，並以一個或多個 `impl` 定義其公開建構函式，翻譯器會將函式留在 `ops.ts`。結構所在檔案保留 `interface`，另產生 `export * as ArgAttributeFlags from "./ops";`。呼叫端可用同一個匯入名稱標記型別和呼叫 `ArgAttributeFlags.new(...)`。詳見 [跨 crate 測試](tests/modules.test.ts) 中的 `separate Rust factory impls`。
+
+同一結構的建構函式也能分散在多個實作檔。翻譯器按檔案路徑排序，讓第一個模組以具名轉匯出提供其他檔案的函式。例如 `api.ts` 可以保留自己的 `new`，再產生 `export { from_flags } from "./ops";`。同名的重複定義會中止翻譯。
 
 目前支援非泛型結構，所有欄位都須公開且為支援的整數或布林型別。函式必須直接回傳完整的結構字面值，欄位值可取自同型別參數或布林常值。翻譯器會比對實作檔與原始碼，避免增量翻譯時使用過期的建構函式。
 

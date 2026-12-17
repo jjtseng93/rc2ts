@@ -5884,13 +5884,35 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const path=modulePath(target(def.owner.file),target(impl.file));
       return {...generated,def,forward:'export * as '+def.name+' from '+JSON.stringify(path)+';'};
     }
-    function checkedFactories(impl:Scope,def:SymbolDef) {
-      const plan=recordFactories(impl);
-      if (!plan || plan.def!==def) return;
-      const code=load(impl.file);
-      if (code!==plan.code && code!=="// "+marker+"\n"+plan.code)
-        throw new SyntaxError("關聯函式模組尚未翻譯或與來源不符 "+def.name);
-      return plan;
+    // One module supplies the namespace. Forward sibling functions there
+    // without adding runtime assignments or changing the Rust call sites.
+    function factoryGroup(def:SymbolDef) {
+      const members=new Map<Scope,NonNullable<ReturnType<typeof recordFactories>>>();
+      for (const impl of implIndex(def.owner.crate).factories) {
+        const plan=recordFactories(impl);
+        if (plan?.def===def) members.set(impl,plan);
+      }
+      const first=Array.from(members.keys()).sort((a,b)=>a.file<b.file ? -1 : a.file>b.file ? 1 : 0)[0];
+      if (!first) return;
+      const primary=members.get(first)!;
+      for (const [impl,plan] of members) {
+        if (impl===first) continue;
+        const path=modulePath(target(first.file),target(impl.file));
+        primary.code+='export { '+[...plan.methods].join(", ")+' } from '+JSON.stringify(path)+';\n';
+      }
+      return {primary,members};
+    }
+    function checkedFactories(def:SymbolDef,emitting?:Scope) {
+      const group=factoryGroup(def);
+      if (!group) return;
+      if (emitting && group.members.get(emitting)!==group.primary) return group;
+      for (const [impl,plan] of group.members) {
+        if (impl===emitting) continue;
+        const code=load(impl.file);
+        if (code!==plan.code && code!=="// "+marker+"\n"+plan.code)
+          throw new SyntaxError("關聯函式模組尚未翻譯或與來源不符 "+def.name);
+      }
+      return group;
     }
     if (managed && aliases && !dynamic) {
       resolveItems.recordImpl=tokens=>{
@@ -5898,20 +5920,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!parsed) return;
         const scope=scopeAt([]);
         if (scope.factoryImpl?.source!==parsed.source) return;
-        return recordFactories(scope)?.code;
+        const plan=recordFactories(scope);
+        if (plan) return checkedFactories(plan.def,scope)?.members.get(scope)?.code;
       };
       resolveItems.recordNamespace=(name,fields)=>{
         const scope=scopeAt([]),def=scope.names.get(name);
         if (!def?.initializerBody || scope.inline.length || scope.crate.sourceRoot!==root) return;
-        let forward:string|undefined;
-        for (const impl of implIndex(scope.crate).factories) {
-          const plan=checkedFactories(impl,def);
-          if (!plan) continue;
-          if (forward || fields.size!==plan.fields.size || [...fields].some(([id,ty])=>plan.fields.get(id)!==ty))
-            throw new SyntaxError("關聯函式的結構宣告不符 "+name);
-          forward=plan.forward;
-        }
-        return forward;
+        const plan=checkedFactories(def)?.primary;
+        if (!plan) return;
+        if (fields.size!==plan.fields.size || [...fields].some(([id,ty])=>plan.fields.get(id)!==ty))
+          throw new SyntaxError("關聯函式的結構宣告不符 "+name);
+        return plan.forward;
       };
     }
     function staticCall(scope:Scope,item:Resolved,name:string) {
@@ -5924,8 +5943,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const ts=verifiedProvider(item,via,item.name,true);
       if (!def.owner.inline.length && hasRuntimeExport(ts,def.name)) {
         if (hasStaticMethod(ts,def.name,name,fn.arity)) return fn;
-        const plan=checkedFactories(fn.def.owner,def);
-        if (plan?.methods.has(name) && recordHeader(ts,plan.forward)) return fn;
+        const group=checkedFactories(def);
+        if (group?.members.get(fn.def.owner)?.methods.has(name) && recordHeader(ts,group.primary.forward)) return fn;
       }
       throw new SyntaxError("缺少靜態方法 "+def.name+"::"+name);
     }

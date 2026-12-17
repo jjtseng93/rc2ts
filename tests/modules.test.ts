@@ -12640,3 +12640,49 @@ pub fn read_only_argument_attributes() -> ArgAttributeFlags {
     }
   });
 });
+
+test("multiple impl blocks and sibling modules share one verified record namespace",async()=>{
+  const record=readFileSync("compiler/rustc_public/src/abi.rs","utf8").match(/pub struct ArgAttributeFlags \{[^}]*}/)![0];
+  const params=record.split("{")[1].split("}")[0].replaceAll("pub ","");
+  const fields=params.replaceAll(": bool","");
+  const block=(name:string)=>`impl ArgAttributeFlags {
+    pub fn ${name}(${params}) -> Self { Self { ${fields} } }
+}`;
+  const head="use crate::ArgAttributeFlags;\n";
+  const api=head+block("new");
+  const ops=head+block("from_flags")+"\n"+block("from_fields");
+  const calls=`use library::ArgAttributeFlags;
+pub fn empty_argument_attributes() -> ArgAttributeFlags {
+    ArgAttributeFlags::new(false, false, false, false, false, false, false, false, false, false)
+}
+pub fn read_only_argument_attributes() -> ArgAttributeFlags {
+    ArgAttributeFlags::from_flags(false, false, false, true, true, true, false, false, false, false)
+}`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod ops; mod api;\n"+record,
+    "library/src/api.rs":api,
+    "library/src/ops.rs":ops,
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nlibrary={path="../library"}',
+    "demo/src/lib.rs":calls,
+  },async(root,out)=>{
+    const entry=join(root,"library/src/api.rs"),other=join(root,"library/src/ops.rs"),consumer=join(root,"demo/src/lib.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch);
+      expect(await translateTree(root,dest,arch)).toEqual({written:4,errors:[]});
+      const m=moduleIndex(root,dest,hostCfg(arch));
+      const generated=(file:string)=>readFileSync(m.target(file),"utf8");
+      expect(generated(entry)).toContain('export { from_flags, from_fields } from "./ops";');
+      const lib=await import(m.target(consumer));
+      expect(lib.empty_argument_attributes().read_only).toBe(false);
+      expect(lib.read_only_argument_attributes().read_only).toBe(true);
+      for (const [file,source] of [[entry,api],[consumer,calls]]) {
+        const load=(dep:string)=>dep===other ? generated(dep).replace("from_flags","old_name") : generated(dep);
+        expect(()=>translate(source,m.target(file),m.resolver(file,m.target(file),load,true))).toThrow("與來源不符");
+      }
+    }
+    await Bun.write(other,head+block("new"));
+    const result=await translateTree(root,out);
+    expect(result.errors.some(e=>e.includes("關聯函式定義不明確 ArgAttributeFlags::new"))).toBe(true);
+  });
+});
