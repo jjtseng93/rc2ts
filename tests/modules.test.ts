@@ -13733,3 +13733,80 @@ test("block types keep same-block impls separate from module and sibling definit
     for (const id of ["c","f","g","i"]) expect(at(id)).toBeUndefined();
   });
 });
+
+test("macro path queries preserve call-site aliases, arm selection and repeated source locations",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`mod left { pub struct Parser<T>(T); impl<T> Parser<T> { pub fn read() {} } }
+      mod right { pub struct Parser<T>(T); impl<T> Parser<T> { pub fn read() {} } }
+      fn earlier() { invoke!(u8); }
+      macro_rules! invoke {
+        (skip) => {};
+        ($($t:ty),+) => {{ $(let _ = Tool::<$t>::read;)+ }};
+      }
+      fn run() {
+        use left::Parser as Tool;
+        invoke!(skip);
+        invoke!(u8,u16);
+        { use right::Parser as Tool; invoke!(Vec<u8>); }
+        { macro_rules! invoke { ($t:ty) => {}; } invoke!(u32); }
+        #[cfg(target_arch="x86_64")] invoke!(u64);
+        quote! { invoke!(i8); }
+      }
+      fn unbound() { invoke!(i16); }
+      macro_rules! invoke { ($t:ty) => {}; }
+      fn later() { invoke!(i32); }`,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const pos=source.indexOf("Tool::<");
+    for (const arch of ["arm64","x64"] as const) {
+      const index=moduleIndex(root,out,hostCfg(arch));
+      expect(index.resolvePathAt(file,pos)).toBeUndefined();
+      const sites=index.resolveMacroPathsAt(file,pos);
+      const expected=["u8,u16","u8,u16","Vec<u8>",...(arch==="x64" ? ["u64"] : []),"i16"];
+      expect(sites.map(x=>x.callOffset)).toEqual(expected.map(arg=>source.indexOf("invoke!("+arg+")")));
+      expect(sites.map(x=>x.occurrence)).toEqual(expected.map((_,i)=>Number(i===1)));
+      expect(sites.map(x=>x.item?.inline)).toEqual(expected.map(arg=>arg==="i16" ? undefined : [arg==="Vec<u8>" ? "right" : "left"]));
+      expect(index.resolveMacroPathsAt(file,source.indexOf("Parser<T>"))).toEqual([]);
+    }
+  });
+});
+
+test("macro path queries resolve imports emitted by the selected expansion",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`mod api { pub enum Value { First, Last } }
+      macro_rules! select {
+        ($module:ident, $($v:ident),*) => {{
+          use $crate::$module::Value as Choice;
+          $(let _ = Choice::$v;)*
+        }};
+      }
+      fn run() { select!(api, First, Last); }
+      fn outside() { let _ = Choice::First; }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const results=index.resolveMacroPathsAt(file,source.indexOf("Choice::$v"));
+    expect(results.map(x=>x.item?.variant)).toEqual(["First","Last"]);
+    expect(results.map(x=>x.item?.inline)).toEqual([["api"],["api"]]);
+    expect(index.resolvePathAt(file,source.indexOf("Choice::First"))).toBeUndefined();
+    expect(index.resolvePath(file,["Choice","First"])).toBeUndefined();
+  });
+});
+
+test("macro path queries keep ambiguity local to the invoking block",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`mod a { pub enum Kind { A } }
+      mod b { pub enum Kind { A } }
+      macro_rules! value { () => { Kind::A } }
+      fn first() { use a::*; use b::*; let _ = value!(); }
+      fn second() { use a::Kind; let _ = value!(); }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const sites=index.resolveMacroPathsAt(file,source.indexOf("Kind::A"));
+    expect(sites).toHaveLength(2);
+    expect(sites[0].error).toContain("萬用匯入名稱衝突");
+    expect(sites[1].item?.variant).toBe("A");
+  });
+});

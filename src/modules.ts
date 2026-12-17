@@ -1,3 +1,4 @@
+import {macroPathContexts} from "./macro-path-context";
 import {localEnumAt,pathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
@@ -7470,9 +7471,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function resolvePathAt(file:string,offset:number) {
-    let from=locate(resolve(file));
+    const from=locate(resolve(file));
     const context=pathContext(readFileSync(resolve(file),"utf8"),offset,from.crate.cfg);
-    if (!context) return;
+    if (context) return resolveContext(from,context);
+  }
+
+  function resolveMacroPathsAt(file:string,offset:number) {
+    const from=locate(resolve(file));
+    const contexts=macroPathContexts(readFileSync(resolve(file),"utf8"),offset,from.crate.cfg);
+    return contexts.map(({context,...site})=>{
+      try {
+        return {...site,item:context && resolveContext(from,context),error:undefined};
+      } catch (error) {
+        // An ambiguous binding at one invocation does not invalidate
+        // results from other callers of the same macro.
+        if (!(error instanceof SyntaxError)) throw error;
+        return {...site,item:undefined,error:error.message};
+      }
+    });
+  }
+
+  function resolveContext(from:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {
     for (const name of context.modules) {
       const next=child(from,name);
       if (!next) return;
@@ -7870,5 +7889,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveMacroPathsAt, audit, includesFile};
 }

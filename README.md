@@ -194,6 +194,10 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 在同一指令加上 `--turbofish` 可改查大寫名稱後跟 `::<…>::項目` 的路徑，例如 `rustc_serialize::Encodable::<E>::encode`。這組樣本會保留前面的模組名稱，與一般回呼分開計算。定位成功只代表找到來源，尚未檢查泛型實參是否滿足約束。
 
+加上 `--expansions`，工具會再檢查直接查詢未定位的路徑。JSON 的 `expansions.templates` 計算實際產生路徑的樣板位置，`expansions.total` 與 `expansions.located` 分別計算展開後的路徑數與定位成功數。這些數字獨立於原始位置統計，可和 `--turbofish` 一起使用。
+
+用 `index.resolveMacroPathsAt(file, offset)` 查詢同檔案 `macro_rules!` 樣板裡的路徑。傳入路徑開頭的 UTF-16 索引，回傳每筆呼叫位置 `callOffset`、該次展開中從零開始的序號 `occurrence`、查詢結果 `item` 和可能的名稱衝突 `error`。例如 [check!](compiler/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.rs) 只寫了一次 `NonZero::<$ty>::new`，但會得到六個呼叫位置。只追蹤同檔案中直接以巨集名稱呼叫的展開，尚未追蹤跨檔案、經其他巨集轉送的呼叫或 `quote!` 產生的程式碼。沒有回傳記錄時，無法據此推斷巨集從未執行。
+
 若已準備好下方說明的套件快取，可指定標準庫、鎖檔和測試入口重跑兩個架構。以下的 `$cache` 指向含有各套件版本子目錄的快取。
 
 ```sh

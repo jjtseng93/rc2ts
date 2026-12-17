@@ -9,14 +9,17 @@ import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-opt
 const methods=new Set(["map","filter","and_then","reduce","is_some_and","flat_map","filter_map","any","all"]);
 const args=Bun.argv.slice(2);
 const turbofish=args.includes("--turbofish");
+const expansions=args.includes("--expansions");
 for (const arg of args)
-  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && arg!=="--turbofish")
+  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && arg!=="--turbofish" && arg!=="--expansions")
     throw new Error("未知選項 "+arg);
 const arch=args.find(arg=>arg.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
 const index=moduleIndex("compiler","output",hostCfg(arch),sources.macroFiles,sources.library,
   sources.crateSources,lockedDependencies(sources.locks),undefined,undefined,sources.targets);
-const records:{file:string;line:number;offset:number;path:string;provider?:string;traitDeclaration?:string;error?:string}[]=[];
+type Site={file:string;line:number;offset:number;path:string;provider?:string;traitDeclaration?:string;error?:string};
+const records:Site[]=[];
+const expanded:(Site & {macro:string;callOffset:number;occurrence:number})[]=[];
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();
@@ -36,7 +39,12 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
     const site={file,line,offset,path:turbofish ? body.slice(offset,offsets[end]+t[end].length) : t.slice(i,end+1).join("")};
     try {
       const item=index.resolvePathAt(src,offset);
-      if (!item?.file) records.push(site);
+      if (!item?.file) {
+        if (expansions) for (const {macro,callOffset,occurrence,item:result,error} of index.resolveMacroPathsAt(src,offset))
+          expanded.push({...site,macro,callOffset,occurrence,error,provider:result?.file && relative(process.cwd(),result.file),
+            traitDeclaration:result?.traitDeclaration});
+        records.push(site);
+      }
       else records.push({...site,provider:relative(process.cwd(),item.file),traitDeclaration:item.traitDeclaration});
     } catch (e) {
       if (!(e instanceof SyntaxError)) throw e;
@@ -47,8 +55,12 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
 const missing=records.filter(r=>!r.provider);
 const summary={arch,total:records.length,located:records.length-missing.length,
   traitDeclarations:records.filter(r=>r.traitDeclaration).length,missing:missing.length};
-if (args.includes("--json")) console.log(JSON.stringify({...summary,records}));
+const templates=new Set(expanded.map(r=>r.file+"@"+r.offset));
+const expansionSummary=expansions ? {templates:templates.size,total:expanded.length,located:expanded.filter(r=>r.provider).length} : undefined;
+if (args.includes("--json")) console.log(JSON.stringify({...summary,records,
+  expansions:expansionSummary && {...expansionSummary,records:expanded}}));
 else {
   console.log(summary);
+  if (expansionSummary) console.log("巨集展開",expansionSummary);
   for (const site of missing) console.log(site.file+":"+site.line,site.path,site.error ?? "");
 }

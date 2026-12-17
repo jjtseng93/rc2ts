@@ -292,13 +292,13 @@ function cfgSelectIndex(tokens:string[],i:number,flags:ReadonlySet<string>,shado
 }
 
 // Apply cfg before discovering imports and rendering enabled items.
-export function configure(tokens: string[], flags: ReadonlySet<string>, discovery = false): string[] {
-  return configureAt(tokens,flags,discovery,0);
+export function configure(tokens: string[], flags: ReadonlySet<string>, discovery = false, blockMacros=false): string[] {
+  return configureAt(tokens,flags,discovery,0,blockMacros);
 }
 
 // cfg_select! splices the selected tokens into the surrounding context.
 // The braces delimiting an arm do not introduce a new scope.
-function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean,braces:number):string[] {
+function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean,braces:number,blockMacros:boolean):string[] {
   const out: string[] = [];
   let shadow:number|undefined;
   for (let i=0; i<tokens.length;) {
@@ -329,7 +329,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
         if (arms[j] === "_" || cfgMatches(arms.slice(j,arrow),flags)) {
           const selected=block ? arms.slice(arrow+2,after-1) : arms.slice(arrow+1,after);
           matched=true;
-          for (const token of configureAt(selected,flags,discovery,braces)) out.push(token);
+          for (const token of configureAt(selected,flags,discovery,braces,blockMacros)) out.push(token);
           break;
         }
         j=after+Number(arms[after] === ",");
@@ -380,7 +380,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     }
     let last=j;
     while (tokens[last+1]==="::") last+=2;
-    const invocation=((discovery && !braces) || cfgSelectIndex(tokens,j,flags,shadow!==undefined)===last) && tokens[last+1]==="!" && closers.has(tokens[last+2]);
+    const invocation=((discovery && (!braces || blockMacros)) || cfgSelectIndex(tokens,j,flags,shadow!==undefined)===last) && tokens[last+1]==="!" && closers.has(tokens[last+2]);
     if (braces && (tokens[j]==="if" || tokens[j]==="{" || tokens[j]==="let")) {
       if (!enabled) i=tokens[j]==="if" ? conditionalEnd(tokens,j) : itemEnd(tokens,j);
       else if (!discovery) out.push(...attrs);

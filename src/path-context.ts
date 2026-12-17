@@ -97,6 +97,12 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   const at=t.indexOf(marker);
   if (at<0) return;
   t[at]=first;
+  return tokenPathContext(t,at);
+}
+
+export function tokenPathContext(t:string[],at:number) {
+  const first=t[at];
+  if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(first) || t[at-1]==="::") return;
   const path=[first];
   let receiverArgs:string[][]|undefined;
   for (let i=at+1;t[i]==="::";i+=2) {

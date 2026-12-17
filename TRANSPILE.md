@@ -3099,3 +3099,13 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 逐筆核對後，未定位的八處泛型路徑有五處在 macro_rules! 的展開樣板內，分屬 attribute_parsers、check、into_diag_arg_for_number 和 top_level_options。另三處在 rustc_macros 與 rustc_type_ir_macros 的 quote! 內。這些來源位置仍計入分母，必須有實際展開上下文才能判定呼叫端的名稱。
 
 內建 derive 階段重跑完整測試，425 項、18,642 項斷言全數通過。區塊型別改動後另跑相關測試 75 項、1,038 項斷言通過，Bun check --strict 通過 307 檔。兩架構逐筆比對一致，泛型定位 195／203，含 62 處 trait 宣告。一般回呼維持 382／388。五組匯入稽核合計涵蓋 2,277 檔，零失敗。兩架構整樹各輸出 42 檔，輸出和 2,235 筆診斷與改動前相同。本輪未重跑 Native AOT。
+
+### 依 macro_rules! 的實際呼叫位置查詢
+
+同一個樣板可能因使用不同匯入而指向不同定義。新增 `resolveMacroPathsAt`，標記樣板中的路徑，透過既有規則比對及展開器保留選中分支和重複位置，再放回各自的呼叫區塊查詢。巨集定義前的呼叫、同名巨集遮蔽、停用的 cfg 分支和其他巨集內尚未展開的輸入都不列入。測試發現原先 cfg 掃描只處理模組層的巨集呼叫，現在這項查詢會額外篩選區塊內的呼叫。不同位置的名稱衝突分別記錄。
+
+兩架構的 `--expansions` 報告逐筆一致。泛型樣板的 214 處展開都能定位，包括 attribute_parsers 的 195 處、check 的 6 處、into_diag_arg_for_number 的 12 處及 top_level_options 的 1 處。一般回呼另有 ast_fragments 的 2 處，皆能找到對應 enum variant。直接來源位置的結果維持 195／203 和 382／388，沒有把展開次數加進原始分母。
+
+目前只追蹤同檔案直接呼叫的宣告式巨集，並沿用既有的片段比對能力。其餘五處 quote! 樣板、Windows 分支及需要型別推導的 Result::transpose 尚未定位。這次僅新增查詢與抽查，沒有更動 TS 產生流程，未重跑 Native AOT。
+
+相關測試 32 項、335 項斷言通過，Bun check --strict 通過 308 檔。
