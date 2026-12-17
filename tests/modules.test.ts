@@ -4345,6 +4345,27 @@ test("qualified impl headers resolve public traits and crate-relative receivers 
       expect(paths["rustc_codegen_ssa::traits::CoverageInfoBuilderMethods"]).toEqual(["./rustc_codegen_ssa/src/traits/coverageinfo.ts"]);
       const forward=readFileSync(join(dest,paths["traits/rustc_codegen_ssa/traits"][0]),"utf8");
       expect(forward).toContain('export type { CoverageInfoBuilderMethods } from "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods";');
+      const facade=join(root,"rustc_codegen_ssa/src/traits/mod.rs");
+      const next=moduleIndex(root,dest,hostCfg(arch));
+      const outputs=new Map([[provider,trait]]);
+      const render=(f:string,input:string)=>translate(input,next.target(f),next.resolver(f,next.target(f),p=>outputs.get(p),true));
+      const route=render(facade,"mod coverageinfo;\npub use self::coverageinfo::CoverageInfoBuilderMethods;");
+      outputs.set(facade,route.replace("./coverageinfo","./other"));
+      expect(()=>render(file,src)).toThrow("trait 轉送");
+      outputs.set(facade,route);
+      outputs.set(provider,trait.replace("export interface","// export interface"));
+      expect(()=>render(file,src)).toThrow("未翻譯的 trait");
+      outputs.set(provider,trait.replace("add_coverage","other"));
+      expect(()=>render(file,src)).toThrow("trait 方法");
+      outputs.set(provider,trait);
+      expect(render(file,src)).toBe(ts);
+      const named=readFileSync(file,"utf8");
+      expect(render(file,named)).toBe(run(named));
+      outputs.set(file,render(file,src));
+      await next.writePaths(outputs,true);
+      const updated=await Bun.file(join(dest,"tsconfig.json")).json();
+      expect(updated.compilerOptions.paths["rustc_codegen_ssa::traits::CoverageInfoBuilderMethods"])
+        .toEqual(["./rustc_codegen_ssa/src/traits/mod.ts"]);
       for (const [path,name] of [
         ["rustc_mir_transform/src/instsimplify.rs","crate::MirPass"],
         ["rustc_trait_selection/src/traits/query/type_op/prove_predicate.rs","super::QueryTypeOp"],
@@ -5898,6 +5919,12 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
         expect(()=>consume(builder,excerpt,invalid)).toThrow("trait 別名");
         expect(()=>consume(client,forward,invalid)).toThrow("trait 別名");
       }
+      const gcc=join(root,"rustc_codegen_gcc/src/coverageinfo.rs");
+      const original=readFileSync(gcc,"utf8");
+      const coverage=consume(gcc,original);
+      expect(similarity(original,coverage)).toBeGreaterThanOrEqual(0.6);
+      expect(coverage).toContain('from "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods"');
+      expect(()=>consume(gcc,original,ts.replace('from "./coverageinfo"', 'from "./declare"'))).toThrow("trait 轉送");
       const built=consume(builder,excerpt),via=consume(client,forward);
       expect(similarity(excerpt,built)).toBeGreaterThanOrEqual(0.6);
       expect(similarity(forward,via)).toBeGreaterThanOrEqual(0.6);

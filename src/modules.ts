@@ -2825,7 +2825,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (directives.methodImpl?.name===rustName) {
           // TS allows callbacks with fewer parameters. Check the exact
           // argument counts from our generated interface before erasure.
-          const body=ts.split("export interface "+name).slice(1).find(s=>/^[< ]/.test(s))?.split("\n}")[0];
+          let provider=ts;
+          if (dep!==item.def.owner) {
+            // A completed public module replaces the fallback path in tsconfig.
+            // Its reexport does not contain the signatures used by the impl.
+            const owner=item.def.owner;
+            const from=JSON.stringify(modulePath(target(dep.file),target(owner.file)));
+            const member=item.def.name+(item.def.name===name ? "" : " as "+name);
+            const forwarded=ts.split("\n").some(line=>{
+              const exp=/^export (type )?\{ (.+) \} from (".+");$/.exec(line);
+              return exp && exp[3]===from && exp[2].split(", ").includes((exp[1] ? "" : "type ")+member);
+            });
+            if (!forwarded || owner.inline.length || owner.crate!==dep.crate)
+              throw new SyntaxError("無法確認 trait 轉送 "+rustName);
+            provider=load(owner.file) ?? "";
+          }
+          const body=new RegExp("^export interface "+item.def.name+"(?:<[^\\n]+>)? \\{([\\s\\S]*?)^\\}$","m").exec(provider)?.[1];
           if (!body) throw new SyntaxError("未翻譯的 trait "+rustName);
           const methods=new Map(directives.methodImpl.methods);
           for (const line of body.split("\n").slice(1)) {
@@ -2860,7 +2875,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const impl=directives.methodImpl;
         if (typeOnly && impl?.inline.has(rustName) && !vis && !variant && !payload) {
           let path=spec;
-          if (trait && aliases && managed && dep.crate!==scope.crate && item.route) {
+          if (trait && aliases && managed && dep.crate!==scope.crate &&
+              (item.route || (dep!==item.def.owner && spec===JSON.stringify(rustPath(dep,name))))) {
             // Only forward the verified member, never the whole private provider.
             const source:string=JSON.parse(spec);
             const module="traits/"+source.split("::").slice(0,-1).join("/");

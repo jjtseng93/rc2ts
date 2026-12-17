@@ -1928,3 +1928,11 @@ lattice.rs 可產生 JoinSemiLattice<Self>，但 framework/mod.rs 的 pub use �
 以 SSA 的五個方法名建立無泛型縮小測資，trait 與本地 enum 實作相似度為 61.86% 和 60.08%。兩架構各 252 檔通過嚴格檢查。ARM64 Native AOT causes 0，Bun、ARM64 原生及 QEMU x64 下的 Bun 都得到 true true。前一階段的 GCC 測資也重跑通過。兩架構各有 22 個上游檔案的首個錯誤改變，仍各完整翻譯 26 檔。新辨識出的 ToJson 和 PartialEq 分別涉及本地 trait 和標準前置匯入，仍未翻譯。
 
 完整測試 263 項通過。合併稽核仍為 2,277 檔、零失敗，報告與上一階段一致。
+
+### 公開模組完成翻譯後仍可驗證 impl 方法
+
+當 SSA traits/mod.rs 尚未翻譯時，公開路徑會指向 coverageinfo.ts。增量翻譯加入 mod.ts 之後，原本會在 mod.ts 尋找 interface，造成已能翻譯的 GCC 實作再次失敗。現在先確認同一 crate 的公開模組直接從正確的定義檔轉送該型別，再從定義檔核對方法名和參數數量。轉送到錯誤檔案、註解掉的介面及方法改名均會拒絕。具名 use 和行內路徑兩種消費端在新增公開模組前後分別保持相同輸出。尚未支援透過多層已翻譯模組逐層查找介面。
+
+最小轉送測資只有 mod 和一條 pub use，相似度 24.64%，僅在暫存測試中使用。另用 SSA 十個完整子模組和排除 builder、backend、write 的 traits/mod.rs 片段驗證，十檔均達 60%，片段為 60.14%。原始 GCC coverageinfo.rs 仍為 60.78%，改用 crate 和 super 行內路徑的測資分別為 60.43% 和 60.16%。兩架構各 340 檔通過嚴格檢查，ARM64 Native AOT causes 0，Bun、ARM64 原生和 QEMU x64 下的 Bun 皆得到 true。x64 尚未驗證原生 AOT。
+
+完整測試 263 項通過，另以擴充後的 SSA CodegenMethods 測試驗證原始 GCC 消費端及錯誤轉送。合併稽核 2,277 檔、零失敗。兩架構整樹各完整翻譯 26 檔，各有 34 檔以「依賴未翻譯」為首個錯誤。
