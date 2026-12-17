@@ -100,6 +100,7 @@ type Scope = Directives & {
   calls: {path:string[]; args:string[]; impl?:string[]}[];
   derefs?:Map<string,{field:string;target:string}>;
   enumMatches?:Map<string,LiteralMatch[]>;
+  enumResults?:{receiver:string;method:string;result:string}[];
   enumAccessors?:Map<string,string>;
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
@@ -478,6 +479,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
           if (tokens[j]!=="pub" || tokens[j+1]!=="fn" || tokens[j+3]!=="(" || tokens[j+4]!=="self") continue;
           const next=groupEnd(tokens,j+3);
+          if (next===j+6 && tokens[next]==="->" && tokens[next+2]==="{")
+            (scope.enumResults ??= []).push({receiver:tokens[end+5],method:tokens[j+2],result:tokens[next+1]});
           if (tokens.slice(next,next+3).join(" ")!=="-> bool {") continue;
           const args:string[][]=[];
           let k=j+5;
@@ -3540,6 +3543,32 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       enumMethods.set(def,methods);
       return true;
     };
+    if (aliases && managed) resolveItems.enumClosure=(path,receiver,method,uses)=>{
+      const scope=scopeAt([]),item=follow(scope,path),fn=item?.def.dispatch;
+      const ty=imported(scope,receiver)?.def;
+      if (!item || !fn || fn.params.length!==2 || !visible(item,scope) || item.def.name!==path.at(-1) ||
+          !ty || ty.lifetimes!==1 || ty.owner.crate.sourceRoot!==root) return;
+      const [input,expected,output]=[...fn.params.map(p=>p.type),fn.result].map(id=>follow(item.def.owner,[id])?.def);
+      if (!input?.variants || !expected || !output) return;
+      // The captured method can be implemented in a child module of the type.
+      const owner=ty.owner;
+      const matches=[owner,...owner.modules.map(m=>child(owner,m.name))].flatMap(mod=>
+        mod?.enumResults?.filter(r=>r.method===method && follow(mod,[r.receiver])?.def===ty &&
+          follow(mod,[r.result])?.def===expected) ?? []);
+      if (matches.length!==1) return;
+      let parameter="",captured="",result="";
+      for (const u of uses) {
+        if (u.vis || u.glob) continue;
+        const ref=imported(scope,u);
+        if (ref?.def===expected) captured=u.local;
+        if (ref?.def===output) result=u.local;
+        if (ref?.def.kind==="mod" && member(ref,input.name,new Set())?.def===input)
+          parameter=u.local+"."+input.name;
+      }
+      if (!parameter || !captured || !result) return;
+      const spec=dispatchSpec(item.def);
+      if (spec) return {spec,parameter,captured,result,variants:[...input.variants]};
+    };
     if (aliases && managed) resolveItems.fieldPath=(parents,method,fields,binding)=>{
       const start=accessor(parents,method);
       if (!start) return;
@@ -3943,6 +3972,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (extra) {
           exports.push("import type { "+extra[1]+" } from "+path+";");
           bounds.push(extra[1]+"<$"+region+", T>");
+          // A secondary supertrait can live in another module. Resolve the
+          // names in the declaring module, where the bound was translated.
+          const line=ts.split("\n").find(l=>l.startsWith("export type "+extra[1]+"<"));
+          for (const arg of line?.split(" = ")[1]?.split(" & ") ?? []) {
+            const local=/^(\w+)<\$\w+, T>;?$/.exec(arg)?.[1];
+            const bound=local && follow(def.owner,[local]);
+            if (bound && bound.def.kind==="trait" && visible(bound,def.owner))
+              providers.add(rustPath(bound.def.owner,bound.def.name));
+          }
         }
         if (extra || head.includes("Self extends Types>")) {
           const parent=def.traitHeader?.parent;
@@ -4122,11 +4160,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       imports.push("import type { Types, Context } from "+JSON.stringify(view.path)+";");
       // Share the backend type between the abstract base and the trait.
       // Keep the slot constraint and implicit prelude in one declaration.
-      const projectContext=(helpers:string[])=>{
+      const projectContext=(helpers:string[],views:Map<string,string>)=>{
         const local="@"+basename(dest,".ts"),parent=JSON.stringify(view.path);
         const content=[
           "import type { Types, Backend, "+def.name+" as Parent } from "+parent+";",
           "export type { Types };",
+          ...views.values(),
           ...markers.map(id=>"export type { "+id+" } from "+JSON.stringify(paths.get(id))+";"),
           // Project slots both ways so a method can pass S[K] directly to
           // its context and a wider or narrower implementation is rejected.
@@ -4141,7 +4180,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           content.push('export type { '+helpers.join(", ")+' } from "'+compatSpecifier+'";');
         }
         typePaths.request(resolve(file),rustPath(scope,"@context"),join(dirname(dest),local+".d.ts"),()=>content.join("\n")+"\n");
-        return [...renderImports(markers),'import type { '+["Types","Context",...markers,...helpers].join(", ")+' } from "./'+local+'";'];
+        return [...renderImports(markers),'import type { '+["Types","Context",...markers,...helpers,...views.keys()].join(", ")+' } from "./'+local+'";'];
       };
       // Only a unique direct supertrait can supply this method. Check its
       // Rust receiver and associated slots as well as the emitted signature.
@@ -4193,15 +4232,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const spec=ordinalSpec(def);
         if (spec && matchedEnums.has(def)) return spec;
       };
+      const contextProviders=uses.filter(u=>{
+        if (u.glob || u.vis) return false;
+        const item=imported(scope,u);
+        return item && visible(item,scope) && view.providers.has(rustPath(item.def.owner,item.def.name));
+      });
       const contextCall=(name:string,args:string[],implicit:boolean)=>{
         const matches=new Map<SymbolDef,string>();
         if (implicit && sources.some(s=>methodOffset(s.body,name)>=0))
           throw new SyntaxError("父方法遮蔽解參照 "+name);
-        for (const u of uses) {
-          if (u.glob || u.vis) continue;
+        for (const u of contextProviders) {
           const item=imported(scope,u),trait=item?.def,header=trait?.traitHeader;
-          if (!item || !trait || !header?.parent || !view.providers.has(rustPath(trait.owner,trait.name)) ||
-              !visible(item,scope) || matches.has(trait)) continue;
+          if (!item || !trait || !header?.parent || matches.has(trait)) continue;
           const i=methodOffset(header.body,name);
           if (i<0) continue;
           const parent=follow(trait.owner,[header.parent])?.def,ts=load(trait.owner.file);
@@ -4227,7 +4269,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (matches.size!==1) throw new SyntaxError("無法確認唯一上下文方法 "+name);
         return [...matches.values()][0];
       };
-      return {imports,project:projectContext,predicateSpec,contextCall,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
+      return {imports,project:projectContext,predicateSpec,contextProviders,contextCall,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind)=>{
       const scope=scopeAt([]);

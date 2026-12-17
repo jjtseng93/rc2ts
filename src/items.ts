@@ -2417,6 +2417,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const defaults:string[]=[];
     const parentMethods=new Map<string,string>();
+    const contextViews=new Map<string,string>();
     const helpers=new Set<string>();
     const moved=new Set<number>();
     const delegates:{callee:string;args:string[];projection?:{slot:number;size:number;result:string;params:string[]}}[]=[];
@@ -2459,8 +2460,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       } else if (generic) typeParams.delete(generic);
       methods.set(method,{params,result});
       if (context && receiver && !generic) receivers.set(method,mutable);
+      const captures=new Map<string,string>();
       const signature=(self:string)=>{
-        const rendered=context ? params.map(p=>p.replace(/^\w+/,tsName)) : params;
+        const rendered=context ? params.map(p=>p.replace(/^\w+/,tsName)+(captures.get(p.split(":")[0]) ?? "")) : params;
         const args=receiver ? [self,...rendered] : rendered;
         const head=method+(generic ? "<"+generic+">" : "");
         if (!docs.size) return head+"("+args.join(", ")+"): "+result;
@@ -2472,22 +2474,35 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const canMove=context && receiver && method!=="constructor" &&
         !signature("").includes('Self["'+context.slot+'"]');
       if (context && take("{")) {
+        const bodyStart=pos;
         const bodyComments=comments("        ");
-        if (peek()==="let" && canMove && !generic && !docs.size && !bindings.has("Base")) {
+        const blockImports=peek()==="use";
+        if ((peek()==="let" || blockImports) && canMove && !generic && !docs.size && !bindings.has("Base")) {
           needsContext=true;
           let local=new Map(params.map(p=>[p.slice(0,p.indexOf(": ")),p.slice(p.indexOf(": ")+2)]));
           const ctx=context;
           const body=[...bodyComments];
+          if (blockImports) {
+            pos=bodyStart;
+            body.push(...enterBlock("        "));
+            comments("        ");
+            while (peek()==="use") { skipUse(); body.push(...comments("        ")); }
+          }
+          const namespaces=new Map<string,string>();
+          const closures=new Map<string,{parameter:string;result:string;variants:string[]}>();
+          function contextAccessor(call:string) {
+            const accessor=methods.get(call);
+            if (!accessor || accessor.params.length || accessor.result!=='Self["'+ctx.slot+'"]' ||
+                receivers.get(call)!==false) throw new SyntaxError("無法確認上下文存取 "+call);
+            sequence("(",")",".");
+          }
           function value():{code:string;type:string} {
             if (take("self")) {
               expect(".");
               let call=ident(),receiver="this.deref()";
               const implicit=peek()!=="(" || tokens[pos+1]!==")" || tokens[pos+2]!==".";
               if (!implicit) {
-                const accessor=methods.get(call);
-                if (!accessor || accessor.params.length || accessor.result!=='Self["'+ctx.slot+'"]' ||
-                    receivers.get(call)!==false) throw new SyntaxError("無法確認上下文存取 "+call);
-                sequence("(",")",".");
+                contextAccessor(call);
                 receiver="this."+call+"()";
                 call=ident();
               }
@@ -2503,6 +2518,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             const id=peek();
             if (take("true") || take("false")) return {code:id,type:"bool"};
+            const closure=closures.get(id);
+            if (closure) {
+              sequence(id,"(");
+              const parts=segments(),ref=qualified(parts,false);
+              expect(")");
+              if (parts.length!==3 || !closure.variants.includes(parts[2]) || ref?.name!==closure.parameter+"."+parts[2])
+                throw new SyntaxError("無效的閉包引數 "+parts.join("::"));
+              return {code:tsName(id)+"("+ref.name+")",type:closure.result};
+            }
+            if (!local.has(id) && tokens[pos+1]==="::" && tokens[pos+3]==="as" && tokens[pos+4]==="i8")
+              return {code:atom(),type:"i8"};
             if (local.has(id)) { pos++; return {code:tsName(id),type:local.get(id)!}; }
             if (id==="u128" && tokens[pos+1]==="::") {
               if (bindings.has(id) || !resolveUse.standardPrelude?.(nested,[id],privateGlobs))
@@ -2533,7 +2559,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           }
           function variable() {
             const id=ident();
-            if (id==="_" || bindings.has(id) || local.has(id) || id==="u128" || id==="self")
+            if (id==="_" || bindings.has(id) || local.has(id) || namespaces.has(id) || frames.some(f=>f.some(u=>u.local===id)) || id==="u128" || id==="self")
               throw new SyntaxError("無效的上下文變數 "+id);
             return id;
           }
@@ -2626,6 +2652,32 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
               continue;
             }
             const id=variable();
+            if (tokens[pos+1]==="|") {
+              sequence("=","|");
+              const arg=variable();
+              expect("|");
+              const path=segments(),ns=path.at(-2)!,fn=path.at(-1)!;
+              sequence("(",arg,",");
+              const capture=ident();
+              expect(".");
+              const accessor=ident();
+              sequence("(",")",")",";");
+              const source=binding(local.get(capture)?.split("<")[0] ?? "");
+              const closure=source && resolveUse.enumClosure?.(path,source,accessor,uses);
+              if (!closure || path.length<3 || bindings.has(ns) || local.has(ns) || captures.has(capture) ||
+                  arg===ns || id===ns || arg===capture || tsName(ns)!==ns || !params.some(p=>p.startsWith(capture+": ")))
+                throw new SyntaxError("無法確認閉包 "+id);
+              if (namespaces.has(ns) && namespaces.get(ns)!==closure.spec)
+                throw new SyntaxError("閉包模組名稱衝突 "+ns);
+              namespaces.set(ns,closure.spec);
+              prelude.add("import * as "+ns+" from "+JSON.stringify(closure.spec)+";");
+              captures.set(capture," & { "+accessor+"(): "+closure.captured+" }");
+              closures.set(id,closure);
+              local.set(id,"closure");
+              body.push("        let "+tsName(id)+" = ("+tsName(arg)+": "+closure.parameter+") => "+
+                ns+"."+fn+"("+tsName(arg)+", "+tsName(capture)+"."+accessor+"());",...comments("        "));
+              continue;
+            }
             if (tokens[pos+1]!=="if") { initLocal(id,"        "); continue; }
             sequence("=","if");
             const test=ident();
@@ -2669,7 +2721,41 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             sequence(")",";");
           }
-          if (take("match")) {
+          if (take("if")) {
+            sequence("self",".");
+            const cx=ident();
+            contextAccessor(cx);
+            const accessor=ident();
+            sequence("(",")",".");
+            const fields=[ident()];
+            while (take(".")) fields.push(ident());
+            expect("==");
+            const owner=ident(),source=binding(owner);
+            expect("::");
+            const variant=ident();
+            const view=source && resolveUse.fieldPath?.(ctx.contextProviders,accessor,fields,source);
+            if (!view || !resolveUse.unitVariants?.(owner,nested,source)?.includes(variant) ||
+                bindings.has(view.name) || (contextViews.has(view.name) && contextViews.get(view.name)!==view.type))
+              throw new SyntaxError("無法確認上下文欄位 "+fields.join("."));
+            contextViews.set(view.name,view.type);
+            body.push("        if ((this."+cx+"()."+accessor+"() as "+view.name+")."+view.path.join(".")+
+              " === "+owner+"."+variant+") {");
+            for (let i=0;i<2;i++) {
+              if (i) { expect("else"); body.push("        } else {"); }
+              expect("{");
+              const outer=local;
+              local=new Map(local);
+              body.push(...comments("            "));
+              while (take("let")) initLocal(variable(),"            ");
+              const out=value();
+              if (out.type!==result) throw new SyntaxError("條件分支型別不符 "+method);
+              expect("}");
+              body.push("            return "+out.code+";");
+              local=outer;
+            }
+            expect("}");
+            body.push("        }");
+          } else if (take("match")) {
             const arg=ident(),owner=local.get(arg),source=owner && binding(owner);
             const variants=owner && source && resolveUse.unitVariants?.(owner,nested,source);
             if (!owner || !variants?.length || local.has(owner) || result==="void")
@@ -2704,6 +2790,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             } else pending.push({callee,mutable,args:args.map(a=>a.type),result:"void"});
             body.push("        this."+callee+"("+args.map(a=>a.code).join(", ")+");");
           }
+          if (blockImports) frames.shift();
           for (const region of regionsInScope) baseRegions.add("$"+region);
           const self="this: Self & "+name+"<"+selfArgs.join(", ")+">";
           defaults.push(...lines.splice(start),"    "+signature(self)+" {",...body,"    }");
@@ -3081,7 +3168,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (!imports.has(entry.slice(5))) helpers.add(entry.slice(5));
         imports.delete(entry);
       }
-      for (const line of context.project([...helpers])) prelude.add(line);
+      for (const line of context.project([...helpers],contextViews)) prelude.add(line);
       const constraint="<"+selfArgs.join(", ")+" extends Context<$"+context.region+", Self>>";
       lines[0]=lines[0].replace(generics,constraint);
       const abstract=lines.filter((_,i)=>moved.has(i)).map(line=>line.trimStart().startsWith("//") ? line : "    abstract "+line.trimStart());

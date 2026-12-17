@@ -1694,3 +1694,9 @@ cast_float_to_int 方法相似度 64.92%，從上游取到 fcmp 的 builder.rs �
 ### Session 的跨模組欄位
 
 欄位解析能沿公開型別路徑及已展開的巨集宣告查找欄位。兩種架構都從 sess() 驗證到 early_sess.opts.optimize，最終型別必須是匯入的 OptLevel。找不到欄位或列舉來源不同時拒絕產生型別。既有 builder 片段相似度維持 60.68%，ARM64 Native AOT causes 0。此階段只驗證欄位解析，尚未輸出比較方法。
+
+### BuilderMethods::three_way_compare
+
+方法內的 use std::cmp::Ordering 沿用區塊作用域解析。閉包目前支援一個列舉引數，第二個引數來自捕捉參數的無參數方法。解析時核對定義模組、impl 的接收者與回傳型別，以及 mir::BinOp 的變體。每次呼叫 pred 都重新讀取 ty.signedness()。對 self.cx().sess() 的欄位比較，只有實際 trait 約束提供的方法才參與查找，包含其他模組宣告的次要父 trait。以唯讀型別補足 Session 的存取路徑。
+
+方法本身相似度 70.19%，含必要匯入及後方 select、zext 宣告的 builder 片段為 60.63%。兩架構的探針各通過 355 個檔案嚴格檢查。兩個測試替身各自建立不同形狀的 Session 時，Native AOT 在 type_int 顯示一個 unknown-object。讓兩處共用同一個含 target 和 opts 的 Session 後，ARM64 proven 94、guarded 0、unknown 0、causes 0。Bun、ARM64 原生和 QEMU x64 在 No 與 Aggressive 都得到有號 -1、0、1 及無號 1、0、-1。測試使用翻譯出的比較方法和整數謂詞函式，Ty.signedness、Session 與後端指令仍由測試替身提供。完整 builder.rs 的下一個阻塞點是 typed_place_copy_with_flags。

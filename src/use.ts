@@ -55,8 +55,9 @@ export type ResolveUse = {
   compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>;providers:Set<string>;
     queries:Map<string,{field:string;key:string;spec:string;name:string}>;fields:Set<string>;basis:string};
   contextTrait?:(body:string[],regions:string[],uses:Use[])=>{
-    imports:string[];project:(helpers:string[])=>string[];
+    imports:string[];project:(helpers:string[],views:Map<string,string>)=>string[];
     predicateSpec:(type:string,method:string)=>string|undefined;
+    contextProviders:Use[];
     contextCall:(name:string,args:string[],implicit:boolean)=>string;
     parentTransform:(name:string,field:string,mutable:boolean,effect?:boolean)=>string;
     boundTypes:Map<string,{arity:number;minimum:number;lifetimes:number}>;
@@ -73,6 +74,9 @@ export type ResolveUse = {
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
   tupleDispatch?:(binding:Use,uses:Use[])=>Map<string,string[]>|undefined;
   enumAccessor?:(receiver:Use,method:string,result:Use)=>boolean;
+  enumClosure?:(path:string[],receiver:Use,method:string,uses:Use[])=>{
+    spec:string;parameter:string;captured:string;result:string;variants:string[]
+  }|undefined;
   fieldPath?:(parents:Use[],method:string,fields:string[],binding:Use)=>{path:string[];name:string;type:string}|undefined;
   predicate?:(parents:Use[],receiver:Use,method:string,args:string[])=>string[]|undefined;
   supertrait?:(binding:Use,basis:Use)=>"translated"|"accessor"|undefined;

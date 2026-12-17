@@ -6028,7 +6028,11 @@ test("SSA builder context resolves all backend slots, shared query bounds and De
 pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
 pub fn indirect(value: u32) -> ReturnSlot<u32> { ReturnSlot::Indirect(value) }
 pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indirect() }`;
-  await fixture({...codegenSources,...flagSources},async(_,out)=>{
+  await fixture({...codegenSources,...flagSources,
+    "../sys/core/src/lib.rs":codegenSources["../sys/core/src/lib.rs"]+
+      "pub mod cmp { pub enum Ordering { Less = -1, Equal = 0, Greater = 1 } }",
+    "../sys/std/src/lib.rs":codegenSources["../sys/std/src/lib.rs"]+"pub use core::cmp;",
+  },async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
       const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash"),join(out,"../flags")]);
@@ -6318,8 +6322,25 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         cast.replace("Signedness::Signed","Signedness::Unsigned"),
         cast.replace("self.fptosi_sat(x, dest_ty)","self.fptosi_sat(dest_ty, x)"),
       ]) expect(()=>render(file,casts.replace(cast,bad))).toThrow();
-      outputs.set(file,castTs);
-      await Bun.write(index.target(file),castTs);
+      const compare=upstream.slice(upstream.indexOf("    fn three_way_compare("),upstream.indexOf("    fn memcpy("));
+      const comparison="use rustc_middle::mir;\nuse rustc_session::config::OptLevel;\n"+casts.slice(0,-2)+compare+
+        upstream.match(/    fn select\([^;]+;/)![0]+"\n"+upstream.match(/    fn zext\([^;]+;/)![0]+"\n}";
+      const compareTs=render(file,comparison);
+      expect(similarity(comparison,compareTs)).toBeGreaterThanOrEqual(.6);
+      expect(similarity(compare,compareTs.slice(compareTs.indexOf("    three_way_compare("),compareTs.indexOf("    abstract select("))))
+        .toBeGreaterThanOrEqual(.6);
+      expect(compareTs).toContain("base.bin_op_to_icmp_predicate(op, ty.signedness())");
+      expect(compareTs).toContain(".early_sess.opts.optimize === OptLevel.No");
+      for (const bad of [
+        compare.replace("ty.signedness()","ty.unknown()"),
+        compare.replace("mir::BinOp::Gt","mir::BinOp::Unknown"),
+        compare.replace("opts.optimize","opts.unknown"),
+        compare.replace("OptLevel::No","OptLevel::Unknown"),
+        compare.replace("Ordering::Less","Ordering::Invalid"),
+        compare.replace("self.unchecked_ssub(gtext, ltext)","self.type_i8()"),
+      ]) expect(()=>render(file,comparison.replace(compare,bad))).toThrow();
+      outputs.set(file,compareTs);
+      await Bun.write(index.target(file),compareTs);
       await index.writePaths(outputs);
       const flagSource=readFileSync(join(dir,"../lib.rs"),"utf8");
       const begin=flagSource.indexOf("bitflags::bitflags! {");
@@ -6412,6 +6433,36 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       r.assume_integer_range(0n,128,{start:1n,end:0n});
       r.assume_nonnull(1n);
       r.assume_nonnull(0n);
+      import {OptLevel} from "enum:rustc_session::config::OptLevel";
+      import {IntPredicate as P} from "enum:rustc_codegen_ssa::common::IntPredicate";
+      for (const optimize of [OptLevel.No,OptLevel.Aggressive]) {
+        class Compare extends updated.Base {
+          cx(){return this}
+          deref(){return this}
+          sess(){return {early_sess:{opts:{optimize}}}}
+          type_i8(){return 8}
+          const_i8(n){return n}
+          select(c,a,b){return c?a:b}
+          sub(a,b){return a-b}
+          zext(a,t){return Number(a)}
+          icmp(op,a,b){
+            switch(op){
+              case P.IntNE: return a!==b;
+              case P.IntUGT: return (a>>>0)>(b>>>0);
+              case P.IntULT: return (a>>>0)<(b>>>0);
+              case P.IntSGT: return a>b;
+              case P.IntSLT: return a<b;
+              default: throw new Error("unexpected predicate");
+            }
+          }
+        }
+        const cmp=new Compare();
+        for (const sign of [Signedness.Signed,Signedness.Unsigned]) {
+          let reads=0;
+          const ty={signedness(){reads++;return sign}};
+          calls.push(cmp.three_way_compare(ty,-1,1),cmp.three_way_compare(ty,1,1),cmp.three_way_compare(ty,1,-1),reads);
+        }
+      }
       console.log(JSON.stringify(calls));
       `],{cwd:dest});
       expect(run.stderr.toString()).toBe("");
@@ -6420,7 +6471,8 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(calls).toEqual([64,["signed",32,64],164,132,["unsigned",132,164],
         64,"assertion failed",64,"assertion failed",12,"assertion failed",164,32,"assertion failed",64,"assertion failed",
         "cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
-        "10",false,max,"3",true,max,"3",false,"1",max,true,true,false]);
+        "10",false,max,"3",true,max,"3",false,"1",max,true,true,false,
+        -1,0,1,6,1,0,-1,6,-1,0,1,6,1,0,-1,6]);
     }
   });
 },30000);
