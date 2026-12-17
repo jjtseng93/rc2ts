@@ -1970,3 +1970,9 @@ rustc_middle/src/util/mod.rs 首先用 interface、明確 type 匯入產生 57.5
 新增對共享切片中巢狀結構常值、&str 常數及以 Symbol 參數插值的簡單 format! 支援。翻譯器核對欄位與型別，保留 Some 呼叫，逐層用 Object.freeze 保護靜態資料。型別斷言版本相似度達 75.70%，但執行時仍可修改資料，因此採用相似度 66.65% 的凍結版本。此階段只翻譯配置器的介面資料和名稱函式。LLVM 與 GCC 後端各取原始 allocator 匯入群組測試，兩個後端本身仍待翻譯。
 
 ARM64 Native AOT causes 0。Bun、ARM64 原生程式與 QEMU x64 Bun 的四筆配置器資料、七個輸入參數及中文和 emoji 名稱一致。完整測試 267 項通過，嚴格檢查 266 檔通過。兩架構各完整翻譯 29 / 2,277 檔，合併匯入稽核與上版一致。expand/mod.rs 下一個未翻譯依賴是 autodiff_attrs.rs，其 DiffMode 為 enum，目前 impl 翻譯只接受 struct。
+
+### 讓 Symbol 在型別匯入與執行時共用字串表示
+
+把 allocator 的 ALLOC_ERROR_HANDLER 傳入 rustc_span::{Symbol}、經 types/rustc_span 轉送後再呼叫 global_fn_name，原先嚴格檢查會報 TS2322 和 TS2345。現在透過定義來源辨別 rustc_span::symbol::Symbol，讓型別宣告產生器與符號常數使用同一判斷。ByteSymbol 等其他型別仍保留原本的獨立身分。
+
+兩架構整樹重建只變動 symbol.types.d.ts，完整翻譯仍各 29 檔。diagnostic_items.rs 相似度 60.06%，allocator.rs 維持 66.65%。跨模組測試通過嚴格檢查，ARM64 Native AOT causes 0，Bun、ARM64 原生程式和 QEMU x64 Bun 皆輸出 __rust_alloc_error_handler。合併匯入稽核與上版一致。

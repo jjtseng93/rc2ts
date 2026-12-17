@@ -2002,6 +2002,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return info;
   }
 
+  // Type-only consumers and modules using sym/kw constants must agree
+  // on the representation, including through aliases and re-exports.
+  function spanSymbol(def:SymbolDef) {
+    return def.kind==="struct" && def.owner.crate.sourceRoot===root &&
+      def.parameters?.length===0 && !def.lifetimes && !def.generated && !def.inferred &&
+      rustPath(def.owner,def.name)==="rustc_span::symbol::Symbol";
+  }
+
   function compilerTypes(owner:Scope,types:Map<string,string[]>) {
     return opaqueDeclarations(rustPath(owner),types,id=>{
       const def=owner.names.get(id)!,fields=publicFields(def);
@@ -2012,7 +2020,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return fields;
     },undefined,
       id=>owner.names.get(id)?.lifetimes ?? 0,
-      id=>verifiedFlags(owner.names.get(id)!) ? "number" : indexType(id,owner.names.get(id)?.expansion) ? "number & "+indexBrand(rustPath(owner,id)) : undefined);
+      id=>{
+        const def=owner.names.get(id)!;
+        if (spanSymbol(def)) return "string";
+        if (verifiedFlags(def)) return "number";
+        if (indexType(id,def.expansion)) return "number & "+indexBrand(rustPath(owner,id));
+      });
   }
 
   // Local declarations and remote imports must generate identical providers,
@@ -4324,8 +4337,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     };
     resolveItems.isSymbol=binding=>{
       const scope=scopeAt([]),item=imported(scope,binding);
-      return !!item && !item.variant && visible(item,scope) && item.def.kind==="struct" &&
-        item.def.owner.crate.sourceRoot===root && rustPath(item.def.owner,item.def.name)==="rustc_span::symbol::Symbol";
+      return !!item && !item.variant && visible(item,scope) && spanSymbol(item.def);
     };
     resolveItems.symbolValue=(binding,id)=>{
       const scope=scopeAt([]),mod=imported(scope,binding);

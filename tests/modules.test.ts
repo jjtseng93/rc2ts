@@ -8006,6 +8006,12 @@ test("allocator symbols feed nested frozen static records and backend import gro
       expect(()=>run(src.replace("pub static","pub static mut"))).toThrow();
       outputs.set(file,ts);
       await Bun.write(target,ts);
+      const consumer=join(root,"rustc_attr_ir/src/diagnostic_items.rs");
+      const rs=readFileSync(consumer,"utf8"),types=render(consumer,rs);
+      expect(similarity(rs,types)).toBeGreaterThanOrEqual(0.6);
+      expect(types).toContain('import type { Symbol } from "rustc_span::{Symbol}"');
+      outputs.set(consumer,types);
+      await Bun.write(m.target(consumer),types);
       for (const backend of ["llvm","gcc"]) {
         const f=join(root,"rustc_codegen_"+backend+"/src/allocator.rs");
         const group=readFileSync(f,"utf8").match(/use rustc_ast::expand::allocator::\{[^}]+\};/)![0];
@@ -8017,6 +8023,9 @@ test("allocator symbols feed nested frozen static records and backend import gro
       await m.writePaths(outputs,true);
       const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
       expect(paths["rustc_ast::expand::allocator"]).toEqual(["./rustc_ast/src/expand/allocator.ts"]);
+      const span=readFileSync(join(dest,paths["rustc_span::{Symbol}"][0]),"utf8");
+      expect(span).toContain("export type Symbol = string;");
+      expect(span).toContain("export type ByteSymbol = { readonly [$rustType]");
       const api=await import(target);
       expect(api.global_fn_name("配置🦀")).toBe("__rust_配置🦀");
       expect(api.default_fn_name("🧑🏽‍💻")).toBe("__rdl_🧑🏽‍💻");

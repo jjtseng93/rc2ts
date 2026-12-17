@@ -6,4 +6,4 @@ export type Ident = { readonly [$rustType]: readonly ["rustc_span::symbol::Ident
 export type IdentPrinter = { readonly [$rustType]: readonly ["rustc_span::symbol::IdentPrinter"] };
 export type IdentPrintMode = { readonly [$rustType]: readonly ["rustc_span::symbol::IdentPrintMode"] };
 export type MacroRulesNormalizedIdent = { readonly [$rustType]: readonly ["rustc_span::symbol::MacroRulesNormalizedIdent"] };
-export type Symbol = { readonly [$rustType]: readonly ["rustc_span::symbol::Symbol"] };
+export type Symbol = string;
