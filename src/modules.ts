@@ -63,6 +63,9 @@ type Crate = {
   sourceRoot: string;
   edition: string;
   rustcPrivate?:boolean;
+  noStd?:boolean;
+  noCore?:boolean;
+  procMacro?:boolean;
   conditional?:Set<string>;
   target?: "unit"|"integration"|"standalone"|"fragments";
   fragments?:string[];
@@ -204,6 +207,14 @@ function sameBinding(a:Resolved,b:Resolved) {
   return a.def===b.def && a.variant===b.variant;
 }
 
+// rustc_resolve::build_extern_prelude adds core and std as flags.
+// Other sysroot crates still need an explicit dependency or extern crate.
+function externAvailable(crate:Crate,name:string) {
+  return crate.external.has(name) ||
+    (!crate.noCore && (name==="core" || (name==="std" && !crate.noStd))) ||
+    (name==="proc_macro" && crate.procMacro===true);
+}
+
 // Read module-level declarations only. Never treat a use inside a function,
 // a string, or a comment as part of the enclosing module.
 function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
@@ -232,6 +243,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
   for (let i=0; i<tokens.length;) {
     if (tokens[i] === "#" && tokens[i+1] === "!" && tokens[i+2] === "[") {
       if (!scope.parent && tokens[i+3]==="feature" && tokens.slice(i+4,groupEnd(tokens,i+2)).includes("rustc_private")) scope.crate.rustcPrivate=true;
+      if (!scope.parent && tokens[i+3]==="no_std") scope.crate.noStd=true;
+      if (!scope.parent && tokens[i+3]==="no_core") scope.crate.noCore=true;
       if (["no_std","no_implicit_prelude","no_core"].includes(tokens[i+3])) scope.noPrelude=true;
       if (tokens[i+3]==="no_std" && scope.typePrelude!==false) scope.typePrelude="core";
       if (["no_implicit_prelude","no_core"].includes(tokens[i+3])) scope.typePrelude=false;
@@ -725,7 +738,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           }
         }
       }
-      const external = path && (scope.crate.external.has(path[0]) || scope.crate.dependencies.has(path[0]))
+      const external = path && (externAvailable(scope.crate,path[0]) || scope.crate.dependencies.has(path[0]))
         ? scope.crate.macroSources.get(path[0])?.get(path.slice(1).join("::")) ?? scope.crate.sourceRules(scope.crate,path)
         : undefined;
       let rules = external;
@@ -1080,7 +1093,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   for (const manifest of manifests) {
     const spec = Bun.TOML.parse(readFileSync(manifest, "utf8")) as {
-      package?: {name?: string; version?:string; edition?: string; build?: string|boolean; autotests?:boolean}; lib?: {name?: string; path?: string;test?:boolean};
+      package?: {name?: string; version?:string; edition?: string; build?: string|boolean; autotests?:boolean}; lib?: {name?: string; path?: string;test?:boolean;"proc-macro"?:boolean};
       test?:Parameters<typeof integrationTests>[1];
       target?:Record<string,DependencyTables>;
       bin?: {path?:string}[];
@@ -1102,7 +1115,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const entry = spec.lib || existsSync(lib) ? lib : resolve(dir,spec.bin?.[0]?.path ?? "src/main.rs");
     if (!entry.startsWith(sourceRoot + sep) || (sourceRoot!==root && !within(sourceRoot,entry))) continue;
     const dependencies = new Map<string,string>();
-    const external = new Set(["std","core","alloc","proc_macro","test"]);
+    const external = new Set<string>();
     const cfg=new Set(flags);
     if (sourceRoot===root) for (const rule of targets.withoutCfg ?? []) {
       const [pkg,flag]=rule.split(":");
@@ -1148,7 +1161,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         initial.push(feature);
       }
     }
-    const crate:Crate = {name, entry, sourceRoot, conditional, edition: spec.package?.edition ?? "2015", dependencies, cfg, external, macroSources, prelude, sourceRules, imports:new Map<string,string>(), macros:new Map<string,SymbolDef>()};
+    const crate:Crate = {name, entry, sourceRoot, conditional, procMacro:spec.lib?.["proc-macro"], edition: spec.package?.edition ?? "2015", dependencies, cfg, external, macroSources, prelude, sourceRules, imports:new Map<string,string>(), macros:new Map<string,SymbolDef>()};
     if (targets.tests && sourceRoot===root) {
       const testDeps=new Map<string,string>(),testExternal=new Set<string>();
       collect("dev-dependencies",testDeps,testExternal);
@@ -1166,7 +1179,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const deps=new Map(dev);
           if (entry===lib && existsSync(lib)) deps.set(name,dir);
           const target:Crate={...base,name:(test.name ?? path.split(sep).at(-1)!.slice(0,-3)).replaceAll("-","_"),
-            entry:path,target:"integration",dependencies:deps,imports:new Map(),macros:new Map()};
+            entry:path,target:"integration",procMacro:false,dependencies:deps,imports:new Map(),macros:new Map()};
           extra.set(path,target);
           testRoots.push(target);
         }
@@ -1177,10 +1190,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const build = resolve(dir,typeof spec.package?.build === "string" ? spec.package.build : "build.rs");
     if (spec.package?.build !== false && within(sourceRoot,build)) {
       const buildDeps = new Map<string,string>();
-      const buildExternal = new Set(["std","core","alloc"]);
+      const buildExternal = new Set<string>();
       collect("build-dependencies",buildDeps,buildExternal);
       generators.set(crate,{file:build,deps:buildDeps});
-      if (sourceRoot===root) builds.set(build,{...crate,entry:build,dependencies:buildDeps,external:buildExternal,macros:new Map(),imports:new Map()});
+      if (sourceRoot===root) builds.set(build,{...crate,entry:build,procMacro:false,dependencies:buildDeps,external:buildExternal,macros:new Map(),imports:new Map()});
     }
     if (!existsSync(entry)) continue;
     if (entry !== lib || suppliedPackage) continue;
@@ -1217,7 +1230,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if (extra.has(entry)) throw new SyntaxError("入口重複 "+entry);
     const crate:Crate={name:entry.split(sep).at(-1)!.slice(0,-3).replaceAll("-","_"),entry,target:"standalone",
-      sourceRoot:root,edition,cfg:new Set(flags),dependencies:externs,external:new Set(["std","core","alloc","test","proc_macro"]),
+      sourceRoot:root,edition,cfg:new Set(flags),dependencies:externs,external:new Set<string>(),
       macroSources,prelude,sourceRules,imports:new Map(),macros:new Map()};
     extra.set(entry,crate);
     testRoots.push(crate);
@@ -1230,7 +1243,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const file of fragments) if (extra.has(file) || inactiveEntries.has(file) || builds.has(file))
       throw new SyntaxError("入口重複 "+file);
     const crate:Crate={name:"fragments",entry,fragments,target:"fragments",sourceRoot:root,edition:"2024",
-      cfg:new Set(flags),dependencies:new Map(),external:new Set(["std","core","alloc","test","proc_macro"]),
+      cfg:new Set(flags),dependencies:new Map(),external:new Set<string>(),
       macroSources,prelude,sourceRules,imports:new Map(),macros:new Map()};
     for (const file of fragments) extra.set(file,crate);
     testRoots.push(crate);
@@ -1866,13 +1879,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const declared = isExtern ? first : scope.crate.imports.get(first);
         const name = declared ?? first;
         const dir = scope.crate.dependencies.get(name);
-        if (declared && !dir && scope.crate.conditional?.has(name) && !scope.crate.external.has(name)) return;
+        if (declared && !dir && scope.crate.conditional?.has(name) && !externAvailable(scope.crate,name)) return;
         const shipped=declared && scope.crate.rustcPrivate ? privateDeps.get(name) : undefined;
         const dep = dir ? owners.get(dir) ?? extra.get(dir) : declared ? crates.get(name) ?? (shipped?.size===1 ? [...shipped][0] : undefined) :
-          scope.crate.external.has(name) ? sysroot.get(name) : undefined;
+          externAvailable(scope.crate,name) ? sysroot.get(name) : undefined;
         if (declared === "crate") current = moduleRef(rootScope(scope.crate));
         else if (dep && existsSync(dep.entry)) current = moduleRef(rootScope(dep));
-        else if (declared || scope.crate.external.has(name)) {
+        else if (declared || externAvailable(scope.crate,name)) {
           current = reference({name,kind:"external",owner:scope,vis:"pub",external:[name]});
         }
       }
@@ -5856,7 +5869,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (item && !item.def.external && !u.glob && u.vis) rebind(scope,u.local,u.vis,item);
           if (!item) {
             const first = u.path.find(Boolean) ?? "";
-            const external = scope.crate.external.has(first) && !sysroot.has(first);
+            const external = externAvailable(scope.crate,first) && !sysroot.has(first);
             record(scope.file,scope.inline,path,external ? "external" : "unresolved",external ? first : "");
             continue;
           }

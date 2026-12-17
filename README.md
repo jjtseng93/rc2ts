@@ -237,6 +237,8 @@ bun run rc2ts --macro-source=synstructure:proc-macro="$cache/synstructure-0.14.0
 
 提供標準庫時，翻譯器會依 crate 的 edition 查找自動匯入的型別。例如 Rust 2024 的 `Vec`、`Box`、`Result` 和 `String` 可共用一條 `import type`，路徑為 `sysroot-std/prelude/rust_2024`。本地宣告與明確匯入優先。`#![no_std]` 改查 core，`#![no_implicit_prelude]` 和 `#![no_core]` 關閉這項查找。`Vec<T>` 和 `Box<T>` 會保留標準庫宣告的預設配置器型別。這些宣告只用於型別檢查。
 
+外部 crate 的自動名稱與一般型別前導分開解析。現代 edition 預設可以用 `std` 和 `core`，crate 根的 `#![no_std]` 取消自動提供 `std`，`#![no_core]` 則兩者都取消。明確的依賴和 `extern crate` 仍可使用。只提供 `--library` 不會自動引入 `alloc` 或 `test`。`[lib]` 設有 `proc-macro = true` 時，該函式庫可以使用 `proc_macro`，同套件的建置腳本和整合測試各自解析依賴。
+
 提供鎖定檔和套件來源後，翻譯器可沿著公開轉送找到結構和型別別名，依實際定義產生 `@deps/` 下的宣告及 tsconfig 映射。以 [rustc_type_ir 的資料結構模組](compiler/rustc_type_ir/src/data_structures/mod.rs) 中的四行為例，載入三份鎖定檔時，會得到以下片段。
 
 ```ts

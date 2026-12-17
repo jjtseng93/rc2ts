@@ -3275,7 +3275,7 @@ pub type Direct = core::fmt::Error;
 pub type Input = proc_macro::TokenStream;`;
   const pkg=(name:string)=>'[package]\nname="'+name+'"\nedition="2024"';
   await fixture({
-    "Cargo.toml":manifest,
+    "Cargo.toml":manifest+'\n[dependencies]\nproc_macro={path="../sys/proc_macro"}',
     "src/lib.rs":input,
     "../sys/std/Cargo.toml":pkg("std")+'\n[dependencies]\ncore={path="../core"}\nalloc={path="../alloc"}',
     "../sys/alloc/Cargo.toml":pkg("alloc")+'\n[dependencies]\ncore={path="../core"}',
@@ -3312,7 +3312,7 @@ test("library sources reach both tree and incremental translation",async()=>{
     pub expansion: proc_macro::TokenStream,
 }`;
   await fixture({
-    "Cargo.toml":manifest,
+    "Cargo.toml":manifest+'\n[dependencies]\nproc_macro={path="../sys/proc_macro"}',
     "src/lib.rs":input,
     "../sys/proc_macro/Cargo.toml":'[package]\nname="proc_macro"\nedition="2024"',
     "../sys/proc_macro/src/lib.rs":"pub struct TokenStream(String);",
@@ -3575,6 +3575,13 @@ test("upstream unit, integration and JIT module paths resolve in translation pro
     expect(index.resolvePath(script,["self","rustflags_from_env"])?.kind).toBe("fn");
     expect(index.resolvePath(join(clif,"example/example.rs"),["mini_core","Option"])?.file)
       .toBe(join(clif,"example/mini_core.rs"));
+    const hello=join(clif,"example/mini_core_hello_world.rs");
+    expect(index.resolvePath(hello,["mini_core","Option"])?.file).toBe(join(clif,"example/mini_core.rs"));
+    for (const name of ["core","std","alloc"]) expect(index.resolvePath(hello,["",name])).toBeUndefined();
+    const allocExample=join(root,"rustc_codegen_gcc/example/alloc_example.rs");
+    expect(index.resolvePath(allocExample,["alloc","boxed","Box"])?.external).toEqual(["alloc","boxed","Box"]);
+    expect(index.resolvePath(allocExample,["core"])?.external).toEqual(["core"]);
+    expect(index.resolvePath(allocExample,["std"])).toBeUndefined();
     const program=join(root,"rustc_codegen_gcc/build_system/src/unwinding_difftest/program");
     expect(index.resolvePath(join(program,"main.rs"),["self","print_log"])?.file).toBe(join(program,"prelude.rs"));
     expect(index.resolvePath(join(program,"prelude.rs"),["self","main"])?.kind).toBe("fn");
@@ -8825,5 +8832,51 @@ pub fn lowers_forbidden_lint_level(lint_added_lints: bool, level: lint_defs::Lev
     const {lowers_forbidden_lint_level:lowers}=await import(target);
     expect(lowers(true,4,5)).toBe(false);
     expect(lowers(true,3,5)).toBe(true);
+  });
+});
+
+test("extern prelude honors crate attributes, explicit sysroot aliases and proc macro targets",async()=>{
+  const pkg=(id:string)=>manifest.replace("demo",id);
+  await fixture({
+    "regular/Cargo.toml":pkg("regular"),
+    "regular/src/lib.rs":"use std::Item; use core::Item as Base; use alloc::Item as Heap; use test::Item as Test; use proc_macro::Item as Token;",
+    "bare/Cargo.toml":pkg("bare"),
+    "bare/src/lib.rs":"#![no_std] extern crate alloc as heap; mod child;",
+    "bare/src/child.rs":"use ::core::Item; use heap::Item as Owned; use std::Item as Std; use alloc::Item as Unnamed;",
+    "minimal/Cargo.toml":pkg("minimal"),
+    "minimal/src/lib.rs":"#![no_core] mod child; extern crate std as runtime;",
+    "minimal/src/child.rs":"use ::runtime::Item; use ::std::Item as Std; use ::core::Item as Core;",
+    "derive/Cargo.toml":pkg("derive")+'\n[lib]\nproc-macro=true',
+    "derive/src/lib.rs":"use proc_macro::Item;",
+    "derive/build.rs":"use proc_macro::Item;",
+    "derive/tests/client.rs":"use proc_macro::Item;",
+    "manual/Cargo.toml":pkg("manual"),
+    "manual/src/lib.rs":"#![no_std] extern crate std; extern crate test; mod child;",
+    "manual/src/child.rs":"use std::Item; use test::Item as Bench;",
+    ...Object.fromEntries(["core","std","alloc","test","proc_macro"].flatMap(id=>[
+      ["../sys/"+id+"/Cargo.toml",pkg(id)],["../sys/"+id+"/src/lib.rs","pub struct Item;"],
+    ])),
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,hostCfg(),undefined,join(out,"../sys"),[],undefined,undefined,undefined,{tests:true});
+    const path=(file:string,name:string)=>m.resolvePath(join(src,file),[name,"Item"])?.file;
+    const sys=(id:string)=>join(out,"../sys",id,"src/lib.rs");
+    expect(path("regular/src/lib.rs","std")).toBe(sys("std"));
+    expect(path("regular/src/lib.rs","core")).toBe(sys("core"));
+    for (const id of ["alloc","test","proc_macro"]) expect(path("regular/src/lib.rs",id)).toBeUndefined();
+    expect(path("bare/src/child.rs","heap")).toBe(sys("alloc"));
+    expect(path("bare/src/child.rs","core")).toBe(sys("core"));
+    expect(path("bare/src/child.rs","std")).toBeUndefined();
+    expect(path("bare/src/child.rs","alloc")).toBeUndefined();
+    expect(path("minimal/src/child.rs","runtime")).toBe(sys("std"));
+    expect(path("minimal/src/child.rs","core")).toBeUndefined();
+    expect(path("minimal/src/child.rs","std")).toBeUndefined();
+    expect(path("manual/src/child.rs","std")).toBe(sys("std"));
+    expect(path("manual/src/child.rs","test")).toBe(sys("test"));
+    expect(path("derive/src/lib.rs","proc_macro")).toBe(sys("proc_macro"));
+    for (const file of ["derive/build.rs","derive/tests/client.rs"])
+      expect(path(file,"proc_macro")).toBeUndefined();
+    const records=m.audit().records;
+    expect(records.filter(r=>r.file==="minimal/src/child.rs" && !r.target && r.status==="unresolved")
+      .map(r=>r.path)).toEqual(["::std::Item","::core::Item"]);
   });
 });

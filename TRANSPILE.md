@@ -2118,3 +2118,11 @@ rustc_errors 的部分參數直接寫 rustc_lint_defs::Level。這類完整路�
 沿用 lint 降級條件測試函式，完整路徑 rustc_lint_defs::Level 為 62.54%，經 rustc_lint::Level 轉送為 63.94%，另建含同名函式的測試 crate，使用依賴別名和模組別名為 67.82%。三種寫法均通過兩架構 strict，六個等級的字串與布林判斷在 Bun、ARM64 原生程式和 QEMU x64 Bun 相同，ARM64 proven 9、unknown 0、guarded 0、causes 0。這些是使用端片段的數字，尚未完整翻譯 rustc_errors。
 
 完整測試 286 項、嚴格檢查 279 檔通過。兩架構各完成 31 檔，輸出與三組設定的匯入稽核皆與前版相同。
+
+### 依 crate 根與編譯目標決定 extern prelude（部分解決）
+
+原先每個目標都自動取得 std、core、alloc、test 和 proc_macro。提供標準庫來源後，連沒有宣告 alloc 的一般 crate 都能找到 alloc::Item。對照 compiler/rustc_resolve/src/lib.rs 的 build_extern_prelude，現在僅依根屬性自動提供 std 和 core。no_std 關閉 std，no_core 同時關閉兩者。明確依賴及 extern crate 別名仍可解析，proc-macro 函式庫的 proc_macro 不會傳給建置腳本或整合測試。原有兩個普通 crate 的測試現在明列 proc_macro 依賴。尚未涵蓋所有 rustc 命令列選項與 Cargo workspace 規則。
+
+在 rustc_codegen_gcc/example/alloc_example.rs 中，extern crate alloc 可追到 library/alloc/src/boxed.rs 的 Box，std 不可見。在 rustc_codegen_cranelift/example/mini_core_hello_world.rs 中，Option 來自 mini_core.rs，未自動引入 std 或 core。兩架構都核對了實際來源檔。另於 alloc_example 的模組上下文翻譯測試用的兩個 core::cmp::Ordering 函式，片段相似度 61.67%，嚴格檢查通過。Bun、ARM64 原生程式和 QEMU x64 Bun 均輸出 -1、1、0、-1，ARM64 AOT causes 0。尚未完整翻譯這兩個上游範例。
+
+完整測試 287 項通過，補上上游獨立入口斷言後另跑該測試 60 個斷言通過。嚴格檢查 279 檔通過，兩個架構各完整翻譯 31 檔，整樹輸出及三組匯入稽核 JSON 與上版一致。
