@@ -3482,7 +3482,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (payload && (occupied.has(local+"Value") || globs.has(rustName+"Value"))) {
           throw new SyntaxError("列舉資料型別名稱衝突 "+local+"Value");
         }
-        if (payload && item.def.lifetimes && !vis) {
+        const directAlias=item.def.aliasHeader && item.def.parameters?.length && item.via===item.def.owner;
+        if (!vis && (directAlias || (payload && item.def.lifetimes))) {
           const arities=directives.typeUses?.get(rustName);
           if (arities) validateDeclaration(item.def,rustName,arities);
         }
@@ -4483,11 +4484,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (valueType && occupied.has(local)) throw new SyntaxError("列舉資料型別名稱衝突 "+local);
           const types=declaredTypes(def.owner);
           if (!types.has(def.name)) throw new SyntaxError("無法宣告型別 "+def.name);
-          // A grouped use may contain reexports originating in different
-          // files. Share their public type namespace with the self import.
+          // A group can combine reexports from different files or aliases
+          // replaced individually as their definitions become available.
           if (u.group!==undefined && !item.route && !def.expansion && !valueType &&
               resolved.some(other=>other.u!==u && other.u.group===u.group && !other.u.vis &&
-                other.item.via===via && (via!==def.owner || via!==other.item.def.owner) &&
+                other.item.via===via && (via!==def.owner || via!==other.item.def.owner ||
+                  (def.aliasHeader && def.parameters?.length) ||
+                  (other.item.def.aliasHeader && other.item.def.parameters?.length)) &&
                 directives.typeUses?.has(other.u.local))) {
             const ref=compilerType(item,false);
             if (ref) {
@@ -6932,6 +6935,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!item || !item.def.lifetimes) return false;
       if (item.def.owner.crate.sourceRoot!==root) return standardCrate(item.def.owner.crate) || packageRoots.has(item.def.owner.crate.sourceRoot);
       const def=item.def;
+      if (def.aliasHeader && def.parameters?.length && def.vis==="pub" && item.via===def.owner &&
+          recordHeader(load(def.owner.file) ?? "",def.aliasHeader)) return true;
       // A projected module has a TS output, but its type declarations
       // still carry the original Rust lifetime slots before type arguments.
       if (item.via!==def.owner && projectableType(def)) {

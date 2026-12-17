@@ -2849,3 +2849,11 @@ rustc_middle/src/ty/predicate.rs 開頭連續 26 個別名加必要匯入的相�
 五組匯入稽核不變，兩架構整樹輸出仍為 42 檔。fx.rs 的下一個錯誤為 macro_export，rustc_codegen_gcc/src/declare.rs 則進入 impl。單獨取 NamedGlobal 及 LValue 匯入只有 50.39%，未採用該片段輸出。保留 interface 改用 boolean 為 53.91%，同時省略生命週期預設值為 57.03%，均未達門檻。
 
 Bun check --strict 通過 303 檔。第一輪完整測試有 390 項通過，原先要求丟棄 Cow 和 Pair 生命週期的測試失敗。更新預期後，該測試與新加入的外部 Entry 測試皆通過。
+
+### 群組匯入中逐個切換帶生命週期和型別引數的別名
+
+上一階段更新 Cow 和 Pair 的預期後，完整重跑 391 項通過。接著用 rustc_data_structures::fx 的三個 Entry 別名測試跨 crate 引用。若定義先翻譯，現在會核對輸出的公開別名宣告，再按原本的順序傳入生命週期和型別引數，少傳 K 或 V 時拒絕翻譯。若使用端先翻譯，原本共用的整檔不透明宣告會使三個別名都無法與後續輸出互換。現在透過共用型別命名空間分別追蹤各成員，增量加入部分定義時，尚未輸出的其餘成員仍使用自己的暫時宣告。
+
+以 rustc_middle 為使用端的三個測試別名，定義先翻譯相似度 62.23%，使用端先翻譯為 63.48%。兩種順序的 strict 檢查分別通過 258 和 259 檔，確認三種別名與原始定義可互相對應。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 載入測試一致，兩種順序的 ARM64 Native AOT causes 都是 0。兩架構整樹重建結果與前一階段相同。
+
+完整測試 392 項通過，0 項失敗。Bun check --strict 通過 303 檔。另確認 ARM64、x64 的 crate::registry::Registry 和 crate::Registry 都能解析到 rustc_thread_pool/src/registry.rs，但接續的 current_num_threads 關聯函式路徑仍未支援。

@@ -12335,3 +12335,49 @@ test("external Entry aliases retain lifetime identity on qualified and renamed i
     expect(()=>run(src.replace("Named<'a, K, V>","Named<'b, K, V>"))).toThrow("未宣告的生命週期");
   });
 });
+
+test("grouped generic lifetime imports follow individual definitions in either build order",async()=>{
+  const provider=`pub type IndexEntry<'a, K, V> = indexmap::map::Entry<'a, K, V>;
+pub type IndexOccupiedEntry<'a, K, V> = indexmap::map::OccupiedEntry<'a, K, V>;`;
+  const consumer=`use library::fx::{IndexEntry, IndexOccupiedEntry};
+pub type Current<'a, K, V> = IndexEntry<'a, K, V>;
+pub type Occupied<'a, K, V> = IndexOccupiedEntry<'a, K, V>;`;
+  await fixture({
+    "library/Cargo.toml":library+'\n[dependencies]\nindexmap="=2.14.2"',
+    "library/src/lib.rs":"pub mod fx;",
+    "library/src/fx.rs":provider,
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nlibrary={path="../library"}',
+    "demo/src/lib.rs":consumer,
+    "../indexmap/Cargo.toml":manifest.replace("demo","indexmap")+'\nversion="2.14.2"',
+    "../indexmap/src/lib.rs":"pub mod map;",
+    "../indexmap/src/map.rs":"pub enum Entry<'a,K,V> { Occupied(OccupiedEntry<'a,K,V>) } pub struct OccupiedEntry<'a,K,V>(&'a K, V);",
+  },async(root,out)=>{
+    const fx=join(root,"library/src/fx.rs"),demo=join(root,"demo/src/lib.rs");
+    const build=async(entries:string[][],incremental=false)=>{
+      const m=moduleIndex(root,out,hostCfg(),new Map(),undefined,[join(root,"../indexmap")]);
+      const outputs=new Map<string,string>();
+      for (const [file,source] of entries) {
+        const target=m.target(file);
+        const emit=(rs:string)=>translate(rs,target,m.resolver(file,target,dep=>outputs.get(dep),true));
+        const ts=emit(source);
+        if (file===demo) {
+          expect(ts).toContain("IndexEntry<$a, K, V>");
+          expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+          expect(()=>emit(source.replace("IndexEntry<'a, K, V>","IndexEntry<'a, K>"))).toThrow("型別參數");
+        }
+        await Bun.write(target,ts);
+        outputs.set(file,ts);
+      }
+      await m.writePaths(outputs,incremental);
+      return (await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    };
+    const key="type:library::fx::IndexEntry",other="type:library::fx::IndexOccupiedEntry";
+    const stub=["./library/src/fx.types.d.ts"],actual=["./library/src/fx.ts"];
+    expect((await build([[demo,consumer]]))[key]).toEqual(stub);
+    const partial=await build([[fx,provider.split("\n")[0]]],true);
+    expect(partial[key]).toEqual(actual);
+    expect(partial[other]).toEqual(stub);
+    expect((await build([[fx,provider]],true))[other]).toEqual(actual);
+    await build([[fx,provider],[demo,consumer]]);
+  });
+});
