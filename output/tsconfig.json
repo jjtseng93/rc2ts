@@ -1497,6 +1497,7 @@
       "./rustc_ast/src/expand/typetree.ts",
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_borrowck/src/def_use.ts",
+      "./rustc_codegen_llvm/src/coverageinfo/ffi.ts",
       "./rustc_codegen_llvm/src/debuginfo/dwarf_const.ts",
       "./rustc_codegen_llvm/src/llvm/metadata_kind.ts",
       "./rustc_codegen_ssa/src/traits/asm.ts",

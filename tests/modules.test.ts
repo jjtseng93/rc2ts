@@ -11675,3 +11675,68 @@ console.log(api.get_First_mode(),api.get_Second_mode(),api.pass_First_info(x)===
     expect(last.compilerOptions.paths["library/@second"]).toBeDefined();
   });
 });
+
+test("LLVM coverage records support both module and named associated constants", async () => {
+  const base="rustc_codegen_llvm/src/coverageinfo/";
+  const rs=readFileSync("compiler/"+base+"ffi.rs","utf8");
+  const use=`use crate::coverageinfo::ffi;
+pub fn counter_for_unreachable_region() -> ffi::Counter { ffi::Counter::ZERO }
+pub fn kind_for_counter_expression() -> ffi::CounterKind { ffi::CounterKind::Expression }
+pub fn preserve_counter_expression(expr: ffi::CounterExpression) -> ffi::CounterExpression { expr }
+`;
+  const named=use.replace("ffi;","ffi::{Counter, CounterExpression, CounterKind};").replaceAll("ffi::Counter","Counter");
+  await fixture({},async (_,out)=>{
+    const f=join(process.cwd(),"compiler",base,"ffi.rs");
+    const c=join(process.cwd(),"compiler",base,"mapgen/covfun.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex("compiler",join(out,arch),hostCfg(arch));
+      const ts=translate(rs,m.target(f),m.resolver(f,m.target(f),()=>undefined,true));
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      await Bun.write(m.target(f),ts);
+      const emit=(source:string,provider=ts)=>translate(source,m.target(c),
+        m.resolver(c,m.target(c),file=>file===f ? provider : undefined,true));
+      for (const source of [use,named]) {
+        expect(()=>emit(source.replace("ZERO","UNKNOWN"))).toThrow();
+        expect(()=>emit(source,ts.replace("id: 0","id: 1"))).toThrow();
+        expect(()=>emit(source,"export interface Counter {}")).toThrow();
+        const body=emit(source);
+        expect(similarity(source,body)).toBeGreaterThanOrEqual(0.6);
+        await Bun.write(m.target(c),body);
+        await m.writePaths(new Map([[f,ts],[c,body]]));
+        const config=await Bun.file(join(out,arch,"tsconfig.json")).json();
+        expect(Object.keys(config.compilerOptions.paths).some(key=>key.includes("coverageinfo"))).toBe(false);
+        const probe=join(out,arch,"probe.ts");
+        await Bun.write(probe,`import * as api from "./${base}mapgen/covfun";
+const lhs=api.counter_for_unreachable_region();
+lhs.id=7;
+const rhs=api.counter_for_unreachable_region();
+const expr=api.preserve_counter_expression({kind:1,lhs,rhs});
+console.log(expr.lhs.id,expr.rhs.id,expr.rhs.kind,api.kind_for_counter_expression());`);
+        const run=Bun.spawnSync([process.execPath,probe]);
+        expect(run.stderr.toString()).toBe("");
+        expect(run.stdout.toString().trim()).toBe("7 0 0 2");
+      }
+    }
+  });
+});
+
+test("repr(C) records reject unsupported layouts and invalid const literals",()=>{
+  const rs=readFileSync("compiler/rustc_codegen_llvm/src/coverageinfo/ffi.rs","utf8");
+  for (const bad of ["kind: CounterKind::Missing, id: 0","id: 4294967296, kind: CounterKind::Zero",
+      "id: 0, id: 0","kind: CounterKind::Zero","kind: CounterKind::Zero, id: 0, extra: 1"])
+    expect(()=>translate(rs.replace("kind: CounterKind::Zero, id: 0",bad))).toThrow();
+  expect(()=>translate(rs.replace("pub(crate) id: u32","id: u32"))).toThrow();
+  expect(()=>translate(rs.replace("repr(C)","repr(C, packed)"))).toThrow();
+});
+
+test("a public module cannot expose crate-only coverage records to another crate",async ()=>{
+  const rs=readFileSync("compiler/rustc_codegen_llvm/src/coverageinfo/ffi.rs","utf8");
+  const consumer="use renamed::ffi::Counter; pub fn zero_counter() -> Counter { Counter::ZERO }";
+  await fixture({"library/Cargo.toml":library,"library/src/lib.rs":"pub mod ffi;",
+    "library/src/ffi.rs":rs,"demo/Cargo.toml":client,"demo/src/lib.rs":consumer},async(src,out)=>{
+    const m=moduleIndex(src,out),f=join(src,"library/src/ffi.rs"),c=join(src,"demo/src/lib.rs");
+    const ts=translate(rs,m.target(f),m.resolver(f,m.target(f),()=>undefined,true));
+    expect(()=>translate(consumer,m.target(c),m.resolver(c,m.target(c),p=>p===f ? ts : undefined,true)))
+      .toThrow(/不可見/);
+  });
+});

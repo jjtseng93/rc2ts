@@ -1,3 +1,4 @@
+import { cRecords } from "./c-records";
 import {constantTable,checkedConstants} from "./constant-table";
 import {providerModule} from "./query-provider";
 import {displayRecord} from "./record-display";
@@ -94,6 +95,8 @@ function enumLayouts(tokens: string[]) {
 export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true)): string {
   const configured = configure(input,resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
+  const records=cRecords(tokens,resolveUse.compatPath ?? compatPath);
+  if (records) return records.ts;
   const table=resolveUse.constantTable && constantTable(tokens);
   if (table) return resolveUse.constantTable!(table);
   const checked=resolveUse.checkedConstants && checkedConstants(tokens);

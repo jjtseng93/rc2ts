@@ -2682,3 +2682,13 @@ rustc_middle/src/ty/mod.rs 的 `pub use self::list::{List, ListWithCachedTypeInf
 上游 session.rs 的轉出片段相似度 70.75%，layout.rs 原始匯入加上五個測試函式為 67.08%。另測兩組改名，轉出相似度 72.04% 和 73.20%，使用端 60.05%。兩組測試的 ARM64 Bun、原生 AOT、QEMU x64 Bun 結果一致，兩次 ARM64 原生 AOT causes 都是 0。驗證涵蓋數字列舉和傳回相同的物件參照，未翻譯完整的 session.rs、layout.rs 或 FieldKind 的 Display 實作。
 
 完整測試 372 項、嚴格型別檢查 301 檔通過。五組匯入稽核合併報告不變，ARM64 和 x64 各完成 41 檔，輸出和其餘 2,236 檔的失敗清單不變。
+
+### LLVM coverage 的結構、列舉與關聯常數匯入
+
+rustc_codegen_llvm/src/coverageinfo/ffi.rs 原本遇到 repr(C) 就停止。現在翻譯器會辨識由 repr(C) 無資料列舉及具名結構組成的完整模組。結構可引用先前的宣告及 8、16、32 位整數，欄位需與結構有相同的 pub 或 pub(crate) 可見性。TS 用 declare 欄位表示資料形狀，數字列舉保留上游明訂的值。CounterKind、ExprKind 的五個值已對照 rustc_llvm/llvm-wrapper/CoverageMappingWrapper.cpp。
+
+緊接結構的 impl 可宣告 Self 結構常數，初始值支援無資料列舉成員與範圍內的非負十進位整數。以靜態 getter 讓每次讀取 Counter::ZERO 都取得獨立的值。檢查欄位完整性、重複欄位、列舉成員及整數上限。匯入時依來源重建並比對完整輸出，防止讀到過期的同名常數。以另一個 crate 經公開模組匯入 pub(crate) 結構的測試確認仍會拒絕存取。
+
+整份 ffi.rs 相似度 62.67%。在 mapgen/covfun.rs 的模組位置測試三個函式，以模組匯入後使用 ffi::Counter::ZERO 的相似度 67.97%，直接具名匯入後使用 Counter::ZERO 為 67.30%。兩種寫法的 ARM64 原生 AOT causes 都是 0，ARM64 Bun、原生程式與 QEMU x64 Bun 同樣輸出 7 0 0 1 2 1。這些使用端是測試片段，covfun.rs 整檔仍未完成。這一步只建立 TS 資料模型，尚未實作 C 記憶體布局、原生函式連結或 derive 產生的 trait 方法。
+
+完整測試 375 項、嚴格型別檢查 303 檔通過。五組匯入稽核合併結果不變。ARM64 和 x64 各完成 42 檔，較前版新增 ffi.rs，剩餘 2,235 檔的錯誤不變。增量輸出與乾淨重建的 TS 檔一致，tsconfig.json 只有因目錄位置不同而變動的 compat.ts 相對路徑。
