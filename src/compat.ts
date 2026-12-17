@@ -44,7 +44,7 @@ type SingleLength<N,All=N> = N extends unknown ? [All] extends [N] ? unknown : n
 export type Fixed<T,N extends usize> = (readonly [] | readonly [T, ...T[]])
   & { readonly length:N } & (number extends N ? never : unknown) & SingleLength<N>;
 export function assert(condition:boolean):void {
-  if (!condition) throw new RangeError("Rust index out of range");
+  if (!condition) throw new RangeError("assertion failed");
 }
 export function u32(value:number):u32 {
   assert(Number.isInteger(value) && value>=0 && value<=0xffff_ffff);

@@ -739,12 +739,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const indexAliases=new Map<string,string>();
   const enumPaths=generatedImports(out,"enum:");
   const enumDefaults=new WeakMap<SymbolDef,{exported:boolean;member:string}>();
+  const matchedEnums=new WeakSet<SymbolDef>();
   function projectUnit(def:SymbolDef,body:string[],key:string) {
     const projection=numericEnum(def.name,body,key,def.deriveDefault);
     if (projection.selected) enumDefaults.set(def,{exported:projection.hasDefault,member:projection.selected});
     const methods=def.owner.enumMatches?.get(def.name);
-    if (methods && projection.variants && def.enumBody===body && !def.expansion && !projection.selected)
-      return enumWithMatches(def.name,body,projection.ts,projection.variants,methods,compatSpecifier);
+    if (methods && projection.variants && def.enumBody===body && !def.expansion && !projection.selected) {
+      const ts=enumWithMatches(def.name,body,projection.ts,projection.variants,methods,compatSpecifier);
+      if (ts!==projection.ts) matchedEnums.add(def);
+      return ts;
+    }
     return projection.ts;
   }
   const dependencyPaths=generatedImports(out,"dep:");
@@ -4078,6 +4082,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (matches.length!==1) throw new SyntaxError("無法確認唯一父方法 "+name);
         return matches[0];
       };
+      // Option's inner name belongs to the trait's module, not the caller.
+      const resultEnums=new Map<string,SymbolDef>();
+      const predicateSpec=(type:string,method:string)=>{
+        const def=resultEnums.get(type);
+        const match=def?.owner.enumMatches?.get(def.name)?.find(m=>m.id===method);
+        if (!def || !match || !match.arms.every(a=>a.value==="true" || a.value==="false")) return;
+        const spec=ordinalSpec(def);
+        if (spec && matchedEnums.has(def)) return spec;
+      };
       const contextCall=(name:string,args:string[],implicit:boolean)=>{
         const matches=new Map<SymbolDef,string>();
         if (implicit && sources.some(s=>methodOffset(s.body,name)>=0))
@@ -4092,12 +4105,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const parent=follow(trait.owner,[header.parent])?.def,ts=load(trait.owner.file);
           if (!parent || rustPath(parent.owner,parent.name)!==view.basis || !ts || header.region)
             throw new SyntaxError("無法確認上下文方法 "+name);
-          matches.set(trait,contextResult(header.body,i,fields,ts,trait.name,name,args));
+          let result=contextResult(header.body,i,fields,ts,trait.name,name,args);
+          if (result.startsWith("Option<")) {
+            const inner=result.slice(7,-1);
+            if (trait.owner.typePrelude===false || lookup(trait.owner,"Option",new Set()) ||
+                (inner==="u64" && lookup(trait.owner,inner,new Set())))
+              throw new SyntaxError("無法確認 Option 來源 "+name);
+            if (inner!=="u64" && !inner.startsWith('Self["')) {
+              const ref=lookup(trait.owner,inner,new Set());
+              if (!ref?.def.unitOnly || ref.variant || !visible(ref,trait.owner))
+                throw new SyntaxError("無法確認上下文列舉 "+inner);
+              const key=rustPath(ref.def.owner,ref.def.name);
+              resultEnums.set(key,ref.def);
+              result="Option<"+key+">";
+            }
+          }
+          matches.set(trait,result);
         }
         if (matches.size!==1) throw new SyntaxError("無法確認唯一上下文方法 "+name);
         return [...matches.values()][0];
       };
-      return {imports,project:projectContext,contextCall,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
+      return {imports,project:projectContext,predicateSpec,contextCall,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind)=>{
       const scope=scopeAt([]);

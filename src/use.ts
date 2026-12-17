@@ -54,6 +54,7 @@ export type ResolveUse = {
     queries:Map<string,{field:string;key:string;spec:string;name:string}>;fields:Set<string>;basis:string};
   contextTrait?:(body:string[],regions:string[],uses:Use[])=>{
     imports:string[];project:(helpers:string[])=>string[];
+    predicateSpec:(type:string,method:string)=>string|undefined;
     contextCall:(name:string,args:string[],implicit:boolean)=>string;
     parentTransform:(name:string,field:string,mutable:boolean,effect?:boolean)=>string;
     boundTypes:Map<string,{arity:number;minimum:number;lifetimes:number}>;

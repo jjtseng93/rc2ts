@@ -6143,8 +6143,29 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         .toContain("Size.from_bytes(18446744073709551615n)");
       for (const bad of ["from_bits(1)","from_bytes(18446744073709551616u64)","from_bytes(2147483648)","from_bytes(ptr)"])
         expect(()=>render(file,pointers.replace("from_bytes(1)",bad))).toThrow();
-      outputs.set(file,pointerTs);
-      await Bun.write(index.target(file),pointerTs);
+      const cast=upstream.slice(upstream.indexOf("    fn cast_float_to_int("),upstream.indexOf("    fn icmp("));
+      const casts=pointers.slice(0,pointers.indexOf("    fn icmp("))
+        .replace("use crate::common::IntPredicate;","use crate::common::{IntPredicate, RealPredicate};")+
+        upstream.slice(upstream.indexOf("    fn cast_float_to_int("),upstream.indexOf("    /// Returns `-1`"))+"\n}";
+      const castTs=render(file,casts);
+      expect(similarity(casts,castTs)).toBeGreaterThanOrEqual(.6);
+      expect(similarity(cast,castTs.slice(castTs.indexOf("    cast_float_to_int("),castTs.indexOf("    abstract icmp("))))
+        .toBeGreaterThanOrEqual(.6);
+      expect(castTs).toContain("abstract fcmp(this: Self, op: RealPredicate");
+      expect(castTs).toContain('import { is_ieee } from "enum:rustc_abi::Float"');
+      for (const bad of [
+        cast.replace("vector_element_type(dest_ty)","vector_element_type(x)"),
+        cast.replace("vector_element_type(in_ty)","vector_element_type(dest_ty)"),
+        cast.replace("Some(in_ty)","Some(dest_ty)"),
+        cast.replace("(in_ty, dest_ty)","(x, dest_ty)"),
+        cast.replace("f.is_ieee()","f.ty_str()"),
+        cast.replace("f.is_ieee()","f.unknown()"),
+        cast.replace("float_type(float_ty)","int_width(float_ty)"),
+        cast.replace("Signedness::Signed","Signedness::Unsigned"),
+        cast.replace("self.fptosi_sat(x, dest_ty)","self.fptosi_sat(dest_ty, x)"),
+      ]) expect(()=>render(file,casts.replace(cast,bad))).toThrow();
+      outputs.set(file,castTs);
+      await Bun.write(index.target(file),castTs);
       await index.writePaths(outputs);
       const flagSource=readFileSync(join(dir,"../lib.rs"),"utf8");
       const begin=flagSource.indexOf("bitflags::bitflags! {");
@@ -6172,6 +6193,24 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
           return {const_poison:(t:number)=>-t};
         }
         store_with_flags(v:number,ptr:number,align:{pow2:number},flags:number) { calls.push([v,ptr,align.pow2,flags].join(",")); }
+      }
+      import {Float} from "enum:rustc_abi::Float";
+      import {Signedness} from "enum:rustc_abi::Signedness";
+      class Cast extends updated.Base {
+        cx(){return this}
+        val_ty(x:number){return x}
+        vector_element_type(ty:number){calls.push(ty);return ty>=100 ? ty-100 : null}
+        float_type(ty:number){return ty===32 ? Float.F32 : ty===16 ? Float.F16B : null}
+        int_width(ty:number){return ty===64 ? 64n : null}
+        fptosi_sat(x:number,ty:number){return ["signed",x,ty]}
+        fptoui_sat(x:number,ty:number){return ["unsigned",x,ty]}
+      }
+      const caster=new Cast();
+      calls.push(caster.cast_float_to_int(Signedness.Signed,32,64));
+      calls.push(caster.cast_float_to_int(Signedness.Unsigned,132,164));
+      for (const [x,ty] of [[16,64],[12,64],[32,12],[32,164],[132,64]]) {
+        try { caster.cast_float_to_int(Signedness.Signed,x,ty); }
+        catch (e) { calls.push(e.message); }
       }
       new ContextBranch().unreachable_nonterminator();
       class Reader extends updated.Base {
@@ -6224,7 +6263,9 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(run.stderr.toString()).toBe("");
       const calls=JSON.parse(run.stdout.toString());
       const max=String((1n<<128n)-1n);
-      expect(calls).toEqual(["cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
+      expect(calls).toEqual([64,["signed",32,64],164,132,["unsigned",132,164],
+        64,"assertion failed",64,"assertion failed",12,"assertion failed",164,32,"assertion failed",64,"assertion failed",
+        "cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false]);
     }
   });

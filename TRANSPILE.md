@@ -1672,3 +1672,9 @@ Size 的 impl 建構方法片段相似度 62.69%。builder.rs 片段延伸至 po
 已能從固有 impl 讀取公開的 self 方法，支援函式內 use 列舉名::* 後，直接 match self 回傳布林或無跳脫的靜態字串。每個變體都要明確覆蓋一次，含 | 的分支一併檢查。保留 enum 的數值與原始順序，方法以具名匯出放在同一個模組。cases 在載入時將分支對應到數字，之後每次呼叫只查一次 Map。若整組方法無法驗證或相似度不足，現有的列舉宣告仍可用，不提供這些方法。
 
 rustc_abi 的 Float 宣告加上 is_ieee 單獨轉成 switch 約 47.72%。一起翻譯同樣結構的 ty_str 與 is_ieee，整個投影模組相似度為 60.58%。初版動態讀取屬性有 3 個 causes，改用 Object.entries、Map 並明確轉換字串後，ARM64 Native AOT 為 proven 10、guarded 0、unknown 0、causes 0。兩架構各通過含測試程式的 253 個檔案嚴格檢查。Bun、ARM64 原生與 QEMU x64 對七個變體的字串和布林結果一致，F16B、X87F80、PpcF128 都回傳 false。下一步要讓上下文方法回傳的 Option 能找到同一個列舉模組。
+
+### 上下文方法的 Option 與 cast_float_to_int
+
+已按宣告方法的 trait 所在模組解析 Option 內的列舉，核對原始宣告、翻譯後簽名及實際產生的布林方法。以 rustc_abi 的同一個 Float 模組匯入 is_ieee。連鎖 if let Some 目前支援彼此獨立的查詢，使用 && 短路、暫存綁定和二元組解構，只有兩次查詢都成功才使用向量元素型別。分支限定同型別的區域變數。支援 is_some、單一布林方法的 is_some_and 斷言，以及窮舉無資料列舉並轉送到 trait 方法的回傳式 match。共用 assert 的錯誤訊息已改為一般斷言失敗。
+
+cast_float_to_int 方法相似度 64.92%，從上游取到 fcmp 的 builder.rs 片段為 60.68%。兩架構各通過 350 個檔案嚴格檢查。ARM64 Native AOT 為 proven 73、guarded 0、unknown 0、causes 0。Bun、ARM64 原生和 QEMU x64 的測試後端均驗證有號純量、無號向量呼叫、原始目標型別、短路順序，以及非 IEEE、非浮點、非整數和兩種純量與向量混用的拒絕行為。完整檔案下一個待處理的是 three_way_compare，包含區域 use std::cmp::Ordering 和閉包。

@@ -138,13 +138,21 @@ export function contextResult(body:string[],offset:number,fields:Set<string>,ts:
     params.push(param+": "+type);
   }
   reader.expect(")","->");
-  const result=slot();
-  reader.expect(";");
+  const optional=reader.take("Option");
+  if (optional) reader.expect("<");
+  let result=optional && body[reader.i]!=="Self" ? reader.id() : slot();
+  if (optional) {
+    reader.expect(">");
+    result="Option<"+result+">";
+  }
+  const provided=body[reader.i]==="{";
+  if (!provided) reader.expect(";");
+  else params[0]="this: Self & this";
   const lines=ts.split("\n");
   const start=lines.indexOf("export abstract class "+owner+"<Self extends Types> {");
   const stop=lines.indexOf("}",start+1);
   if (args.length!==params.length-1 || start<0 || stop<0 ||
-      !lines.slice(start,stop).includes("    abstract "+name+"("+params.join(", ")+"): "+result+";"))
+      !lines.slice(start,stop).includes((provided ? "    " : "    abstract ")+name+"("+params.join(", ")+"): "+result+(provided ? " {" : ";")))
     throw new SyntaxError("上下文方法匯出不符 "+name);
   return result;
 }

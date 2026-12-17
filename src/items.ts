@@ -2435,7 +2435,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         !signature("").includes('Self["'+context.slot+'"]');
       if (context && take("{")) {
         const bodyComments=comments("        ");
-        if (peek()==="let" && canMove && !generic && !docs.size && result==="void" && !bindings.has("Base")) {
+        if (peek()==="let" && canMove && !generic && !docs.size && !bindings.has("Base")) {
           needsContext=true;
           let local=new Map(params.map(p=>[p.slice(0,p.indexOf(": ")),p.slice(p.indexOf(": ")+2)]));
           const ctx=context;
@@ -2509,7 +2509,65 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             local.set(id,init.type);
             body.push(indent+"let "+tsName(id)+" = "+init.code+";",...comments(indent));
           }
+          function standard(names:string[]) {
+            if (names.some(id=>bindings.has(id) || local.has(id)) ||
+                !resolveUse.standardPrelude?.(nested,names,privateGlobs))
+              throw new SyntaxError("無法確認前置匯入 "+names.join(", "));
+          }
+          function option() {
+            const expr=value();
+            if (!expr.type.startsWith("Option<")) throw new SyntaxError("條件需要 Option");
+            return {code:expr.code,type:expr.type.slice(7,-1)};
+          }
+          function tupleBranch(names:Map<string,string>) {
+            expect("(");
+            const first=ident();
+            expect(",");
+            const second=ident();
+            sequence(")","}");
+            return [first,second].map(id=>{
+              const type=names.get(id) ?? local.get(id);
+              if (!type) throw new SyntaxError("無法確認元組欄位 "+id);
+              return {type,code:names.has(id) ? "$"+id : tsName(id)};
+            });
+          }
+          // The generated $ bindings exist only to carry successful matches
+          // to the then branch. The else branch still sees the outer locals.
+          const temps=new Set<string>();
           while (take("let")) {
+            if (take("(")) {
+              standard(["Some","Option"]);
+              const first=variable();
+              expect(",");
+              const second=variable();
+              if (first===second) throw new SyntaxError("重複的元組欄位 "+first);
+              sequence(")","=","if");
+              const names=new Map<string,string>(),tests:string[]=[];
+              do {
+                sequence("let","Some","(");
+                const id=ident();
+                if (tsName(id)!==id || id==="_" || temps.has(id) || bindings.has(id)) throw new SyntaxError("重複的條件綁定 "+id);
+                sequence(")","=");
+                const start=pos,expr=option();
+                if (tokens.slice(start,pos).some(t=>names.has(t))) throw new SyntaxError("條件依賴先前的綁定");
+                names.set(id,expr.type);
+                temps.add(id);
+                tests.push("($"+id+" = "+expr.code+") !== null");
+              } while (take("&&"));
+              expect("{");
+              const yes=tupleBranch(names);
+              sequence("else","{");
+              const no=tupleBranch(new Map());
+              expect(";");
+              if (yes.some((v,i)=>v.type!==no[i].type || v.type!==yes[0].type))
+                throw new SyntaxError("元組分支型別不符");
+              local.set(first,yes[0].type);
+              local.set(second,yes[1].type);
+              body.push("        let "+[...names.keys()].map(n=>"$"+n).join(", ")+";",
+                "        let ["+tsName(first)+", "+tsName(second)+"] = "+tests.join("\n            && ")+
+                "\n            ? ["+yes.map(v=>v.code).join(", ")+"] : ["+no.map(v=>v.code).join(", ")+"];");
+              continue;
+            }
             if (tokens[pos+1]==="{") {
               erasedPositions.add(pos);
               const record=ident(),source=binding(record),fields:string[]=[];
@@ -2549,20 +2607,68 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             local=scope;
             local.set(id,yes.type);
           }
-          sequence("self",".");
-          const callee=ident(),args=argumentsList();
-          sequence(";","}");
-          const field=args.length===1 && args[0].type.match(/^Self\["(\w+)"\]$/)?.[1];
-          if (!directResults.has(callee) && field) {
-            const declaration=ctx.parentTransform(callee,field,mutable,true);
-            if (parentMethods.has(callee) && parentMethods.get(callee)!==declaration)
-              throw new SyntaxError("父方法型別不一致 "+callee);
-            parentMethods.set(callee,declaration);
-          } else pending.push({callee,mutable,args:args.map(a=>a.type),result:"void"});
+          while (take("assert")) {
+            standard(["assert","Option"]);
+            sequence("!","(");
+            const expr=option();
+            expect(".");
+            imports.add("assert");
+            if (take("is_some_and")) {
+              sequence("(","|");
+              const arg=variable();
+              sequence("|",arg,".");
+              const method=ident(),spec=ctx.predicateSpec(expr.type,method);
+              if (!spec || bindings.has(method) || local.has(method) || method===arg || tsName(method)!==method ||
+                  arg==="assert" || method==="assert" || [...prelude].some(s=>s.startsWith("import { "+method+" } from ") && !s.endsWith(JSON.stringify(spec)+";")))
+                throw new SyntaxError("無法確認列舉判斷方法 "+method);
+              sequence("(",")",")");
+              prelude.add("import { "+method+" } from "+JSON.stringify(spec)+";");
+              body.push("        {","            const "+tsName(arg)+" = "+expr.code+";",
+                "            assert("+tsName(arg)+" !== null && "+method+"("+tsName(arg)+"));","        }");
+            } else {
+              sequence("is_some","(",")");
+              body.push("        assert("+expr.code+" !== null);");
+            }
+            sequence(")",";");
+          }
+          if (take("match")) {
+            const arg=ident(),owner=local.get(arg),source=owner && binding(owner);
+            const variants=owner && source && resolveUse.unitVariants?.(owner,nested,source);
+            if (!owner || !variants?.length || local.has(owner) || result==="void")
+              throw new SyntaxError("無法確認列舉分支 "+arg);
+            const remaining=new Set(variants);
+            expect("{");
+            body.push("        switch ("+tsName(arg)+") {");
+            while (!take("}")) {
+              sequence(owner,"::");
+              const member=ident();
+              if (!remaining.delete(member)) throw new SyntaxError("無效的列舉分支 "+member);
+              sequence("=>","self",".");
+              const callee=ident(),args=argumentsList();
+              pending.push({callee,mutable,args:args.map(a=>a.type),result});
+              body.push("            case "+owner+"."+member+": return this."+callee+"("+args.map(a=>a.code).join(", ")+");");
+              if (!take(",")) { expect("}"); break; }
+            }
+            if (remaining.size) throw new SyntaxError("缺少列舉分支 "+arg);
+            expect("}");
+            body.push("        }");
+          } else {
+            if (result!=="void") throw new SyntaxError("無法確認預設方法回傳值 "+method);
+            sequence("self",".");
+            const callee=ident(),args=argumentsList();
+            sequence(";","}");
+            const field=args.length===1 && args[0].type.match(/^Self\["(\w+)"\]$/)?.[1];
+            if (!directResults.has(callee) && field) {
+              const declaration=ctx.parentTransform(callee,field,mutable,true);
+              if (parentMethods.has(callee) && parentMethods.get(callee)!==declaration)
+                throw new SyntaxError("父方法型別不一致 "+callee);
+              parentMethods.set(callee,declaration);
+            } else pending.push({callee,mutable,args:args.map(a=>a.type),result:"void"});
+            body.push("        this."+callee+"("+args.map(a=>a.code).join(", ")+");");
+          }
           for (const region of regionsInScope) baseRegions.add("$"+region);
           const self="this: Self & "+name+"<"+selfArgs.join(", ")+">";
-          defaults.push(...lines.splice(start),"    "+signature(self)+" {",...body,
-            "        this."+callee+"("+args.map(a=>a.code).join(", ")+");","    }");
+          defaults.push(...lines.splice(start),"    "+signature(self)+" {",...body,"    }");
           continue;
         }
         // Keep the parent intersection intact. Only the forwarded methods
