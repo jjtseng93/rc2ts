@@ -7955,3 +7955,25 @@ test("query provider updates resolve the expanded table, key, context, and diagn
     }
   });
 },30000);
+
+test("span symbol namespaces resolve macro literals, aliases, and deferred environment values",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_ast/src/entry.rs"),src=readFileSync(file,"utf8");
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const index=(env?:Map<string,string>)=>moduleIndex("compiler",out,hostCfg(arch),undefined,undefined,[],undefined,undefined,env);
+      const m=index();
+      const run=(s:string,n=m)=>translate(s,n.target(file),n.resolver(file,n.target(file),()=>undefined,true));
+      expect(run(src)).toBe(translate(src));
+      const renamed=src.replace("Symbol, sym","Symbol, sym as renamed").replace("sym::main","renamed::proc_dash_macro");
+      expect(similarity(renamed,run(renamed))).toBeGreaterThanOrEqual(0.6);
+      expect(run(renamed)).toContain('const renamed = { proc_dash_macro: "proc-macro" } as const;');
+      const key="use rustc_span::{Symbol as Id, kw as keys}; pub const MATCH: Id = keys::Match;";
+      expect(run(key)).toContain('const keys = { Match: "match" } as const;');
+      expect(()=>run(key.replace(": Id =",": bool ="))).toThrow("符號型別不符");
+      expect(()=>run(src.replace("sym::main","sym::missing_name"))).toThrow("符號常數");
+      const release=src.replace("sym::main","sym::env_CFG_RELEASE");
+      expect(()=>run(release)).toThrow("符號常數");
+      expect(run(release,index(new Map([["CFG_RELEASE","測試🦀"]])))).toContain('env_CFG_RELEASE: "測試🦀"');
+    }
+  });
+},30000);

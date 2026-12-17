@@ -76,6 +76,7 @@ type Crate = {
 };
 type Scope = Directives & {
   slotImpls?:NonNullable<ReturnType<typeof slotImpl>>[];
+  symbolValues?:ReadonlyMap<string,string>;
   inferred?: string;
   noPrelude?: boolean;
   typePrelude?: "core" | false;
@@ -1477,9 +1478,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (def.def.proc?.delegate && def.def.proc.attribute===!!impl) {
         const info=procInfo(def.def);
+        const literals=new Map<string,Map<string,string>>();
         const tokens=info && tryTemplate(()=>impl
           ? info.trait?.(args,impl)
-          : info.expand?.(args) ?? symbolTokens(info.source,info.sections,args,macroEnv));
+          : info.expand?.(args) ?? symbolTokens(info.source,info.sections,args,macroEnv,literals));
         if (tokens) {
           const origin=def.def.owner.crate.name+"::"+def.def.name;
           const expansion={origin,tokens};
@@ -1493,7 +1495,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const declarations=impl ? tokens.slice(0,itemEnd(tokens,0)) : tokens;
           scan(scope,configure(declarations,scope.crate.cfg,true),child);
           for (const [key,item] of scope.names) if (!previous.has(key)) item.expansion=expansion;
-          for (const mod of scope.modules.slice(count)) markExpansion(child(scope,mod.name)!,expansion);
+          for (const mod of scope.modules.slice(count)) {
+            const sub=child(scope,mod.name)!;
+            markExpansion(sub,expansion);
+            sub.symbolValues=literals.get(mod.name);
+          }
           continue;
         }
         if (impl) continue;
@@ -1503,6 +1509,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (!names.length || scope.modules.some(m=>m.name===module)) continue;
           scope.modules.push({name:module,vis,body:[]});
           const sub=child(scope,module)!;
+          sub.symbolValues=literals.get(module);
           sub.inferred=def.def.owner.crate.name+"::"+def.def.name;
           for (const name of names) sub.names.set(name,{owner:sub,name,kind:"const",vis:"pub",inferred:sub.inferred});
         }
@@ -2512,7 +2519,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const localDeclarations=new WeakMap<Use,SymbolDef>();
     const resolveItems: ResolveUse = (directives, after, nested = [], block, hoisted = []) => {
       const {uses, modules} = directives;
-      if (!modules.length && uses.length && uses.every(u => bootstrap.has(u.path.join("::")))) {
+      if (!directives.symbols && !modules.length && uses.length && uses.every(u => bootstrap.has(u.path.join("::")))) {
         // The upstream span module still needs macros that cannot be translated.
         const dir = owner(resolve(file))?.dependencies.get(uses[0].path[0]);
         const entry = dir && owners.get(dir)?.entry;
@@ -3555,6 +3562,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             declarations.push("import { "+name+(name===key ? "" : " as "+tsName(key))+" } from "+JSON.stringify(spec)+";");
             continue;
           }
+          const symbols=directives.symbols?.get(u.local);
+          if (symbols && !u.vis && !block && !nested.length && item.def.module) {
+            const entries=[...symbols].map(([id,text])=>id+": "+JSON.stringify(text));
+            declarations.push("const "+tsName(key)+" = { "+entries.join(", ")+" } as const;");
+            continue;
+          }
+          if (directives.symbols && !u.vis && !block && !nested.length && resolveItems.isSymbol?.(u) &&
+              !directives.valueUses?.has(u.local)) {
+            validateDeclaration(item.def,u.local,directives.typeUses?.get(u.local) ?? new Set([0]));
+            declarations.push("type "+tsName(key)+" = string;");
+            continue;
+          }
           if (directives.displayRecord && u.local==="fmt") {
             if (!managed || !aliases || nested.length || block || u.vis || item.name!=="fmt" ||
                 !item.def.module || !standardCrate(item.def.owner.crate) ||
@@ -4302,6 +4321,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           !def.parameters || def.inferred || def.generated || def.external)
         throw new SyntaxError("無法確認實作"+(kind==="trait" ? " trait " : "型別 ")+path.join("::"));
       return {arity:def.parameters.length,lifetimes:def.lifetimes ?? 0,local:def.owner===scope};
+    };
+    resolveItems.isSymbol=binding=>{
+      const scope=scopeAt([]),item=imported(scope,binding);
+      return !!item && !item.variant && visible(item,scope) && item.def.kind==="struct" &&
+        item.def.owner.crate.sourceRoot===root && rustPath(item.def.owner,item.def.name)==="rustc_span::symbol::Symbol";
+    };
+    resolveItems.symbolValue=(binding,id)=>{
+      const scope=scopeAt([]),mod=imported(scope,binding);
+      if (!mod?.def.module || mod.def.module.crate.sourceRoot!==root || mod.def.module.crate.name!=="rustc_span") return;
+      const item=member(mod,id,new Set());
+      const value=item?.def.owner.symbolValues?.get(item.def.name);
+      if (value!==undefined && item && item.def.kind==="const" && !item.variant && visible(item,scope) &&
+          item.def.owner.parent && rustPath(item.def.owner.parent)==="rustc_span::symbol") {
+        if (id==="__proto__") throw new SyntaxError("無效的符號成員 "+id);
+        return value;
+      }
+      if (["rustc_span::symbol::sym","rustc_span::symbol::kw"].includes(rustPath(mod.def.module)))
+        throw new SyntaxError("無法確認符號常數 "+binding.local+"::"+id);
     };
     if (aliases && managed) resolveItems.providerTypes=plan=>{
       const scope=scopeAt([]),{path,fields}=plan.update;

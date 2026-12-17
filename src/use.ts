@@ -32,6 +32,7 @@ export type Directives = {
   unusedSelf?:Set<Use>;
   valueUses?:Set<string>;
   indexMethods?:Set<string>;
+  symbols?:Map<string,Map<string,string>>;
   recordConstants?:Map<string,Set<string>>;
   globReferences?:Set<string>;
   packageNamespaces?:Map<string,string>;
@@ -50,6 +51,8 @@ export type Directives = {
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
+  isSymbol?:(binding:Use)=>boolean;
+  symbolValue?:(binding:Use,id:string)=>string|undefined;
   providerTypes?:(plan:import("./query-provider").ProviderModule)=>string;
   crateFields?:(modules:ReadonlyMap<string,string>)=>string;
   implPath?:(path:string[],nested:string[],kind:"trait"|"receiver"|"inherent")=>{arity:number;lifetimes:number;local:boolean};

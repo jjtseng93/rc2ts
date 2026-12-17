@@ -5,7 +5,8 @@ import type { procSections } from "./proc-imports";
 // Literal symbol declarations are assigned indices in insertion order.
 // Environment-dependent values come last and can reuse an existing spelling.
 // Only use explicitly provided values, never the translator's process.env.
-export function symbolTokens(source:string[],sections:ReturnType<typeof procSections>,args:string[],env:ReadonlyMap<string,string>) {
+export function symbolTokens(source:string[],sections:ReturnType<typeof procSections>,args:string[],env:ReadonlyMap<string,string>,
+                             literals?:Map<string,Map<string,string>>) {
   if (sections.length!==2) return;
   const code=source.join(" ");
   if (!code.includes("let idx = self . len ( ) ; self . map . insert") ||
@@ -19,6 +20,8 @@ export function symbolTokens(source:string[],sections:ReturnType<typeof procSect
   const values=new Map<string,number>();
   const strings:string[]=[];
   const bindings=new Map<string,string[]>([[prefill[1],strings]]);
+  let missing=false;
+  const known=new Map<string,Map<string,string>>();
   const deferred:{name:string;value:string}[]=[];
   function insert(value:string,reuse=false) {
     const prev=values.get(value);
@@ -35,6 +38,11 @@ export function symbolTokens(source:string[],sections:ReturnType<typeof procSect
     const idx=insert(value,reuse);
     const tokens=interpolate(section.constant,new Map([["name",[name]],["idx",[String(idx)]]]));
     bindings.get(section.stream)!.push(...tokens);
+    if (tokens.join(" ")==="pub const "+name+" : Symbol = Symbol :: new ( "+idx+" ) ;") {
+      const members=known.get(section.module) ?? new Map<string,string>();
+      members.set(name,value);
+      known.set(section.module,members);
+    }
   }
   let cursor=0;
   for (const section of sections) {
@@ -57,8 +65,8 @@ export function symbolTokens(source:string[],sections:ReturnType<typeof procSect
         } else if (section===sections[1] && args.slice(cursor,cursor+3).join("")==="env!(" &&
                    args[cursor+3]?.startsWith('"') && args[cursor+4]===")") {
           const value=env.get(JSON.parse(args[cursor+3]));
-          if (value===undefined) return;
-          deferred.push({name,value});
+          if (value===undefined) missing=true;
+          else deferred.push({name,value});
           cursor+=5;
         } else return;
       } else if (section===sections[1]) emit(section,name,name);
@@ -78,5 +86,9 @@ export function symbolTokens(source:string[],sections:ReturnType<typeof procSect
     bindings.set(variable,[String(values.get(key))]);
   }
   bindings.set(count[1],[String(values.size)]);
-  return interpolate(sections[0].output,bindings);
+  const output=interpolate(sections[0].output,bindings);
+  // Literal spellings are independent of the deferred environment entries.
+  // Never publish incomplete indices or an incomplete expansion.
+  if (output && literals) for (const [module,members] of known) literals.set(module,members);
+  return missing ? undefined : output;
 }

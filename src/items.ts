@@ -619,6 +619,28 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     imports.add("Flags");
     return "Flags.contains("+tsName(receiver)+", "+mask+")";
   }
+  function isSymbol(name:string) {
+    const binding=uses.find(u=>!u.glob && !u.vis && u.local===name);
+    return binding && resolveUse.isSymbol?.(binding);
+  }
+  function symbolConstant(expected?:string) {
+    if (nested.length || tokens[pos+1]!=="::" || !resolveUse.symbolValue) return;
+    const name=peek(),id=tokens[pos+2];
+    const binding=uses.find(u=>!u.glob && !u.vis && u.local===name);
+    if (!binding || tokens[pos+3]==="::") return;
+    const value=resolveUse.symbolValue(binding,id);
+    if (value===undefined) return;
+    if (expected!==undefined && !isSymbol(expected)) throw new SyntaxError("符號型別不符 "+expected);
+    if (expected===undefined && (paramsByName.has(name) || locals.has(name) ||
+        frames.some(frame=>frame.some(u=>u.glob || u.local===name))))
+      throw new SyntaxError("符號名稱被遮蔽 "+name);
+    const symbols=directives.symbols ??= new Map();
+    const group=symbols.get(name) ?? new Map<string,string>();
+    group.set(id,value);
+    symbols.set(name,group);
+    pos+=3;
+    return tsName(name)+"."+id;
+  }
   function recordConstant(inFunction=true) {
     const name=peek();
     if (nested.length || tokens[pos+1]!=="::") return;
@@ -689,7 +711,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       (directives.enumDefaults ??= new Set()).add(local);
       return tsName(local)+"$default()";
     }
-    const constant=flagValue() ?? recordConstant();
+    const constant=symbolConstant() ?? flagValue() ?? recordConstant();
     if (constant) return constant;
     const indexRoot=peek();
     const associated=tokens[pos+1]==="::" && !nested.length && indexMembers(indexRoot);
@@ -1480,7 +1502,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const start=pos;
     const scalar=type();
     expect("=");
-    const constant=peek()===scalar && recordConstant(false);
+    const constant=symbolConstant(scalar) ?? (peek()===scalar && recordConstant(false));
     if (constant) {
       expect(";");
       return "export const "+name+": "+scalar+" = "+constant+";";
