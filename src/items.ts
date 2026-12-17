@@ -2797,7 +2797,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             sequence(")",";");
           }
-          if (result==="void" && take("}")) {
+          if (result==="void" && peek()==="if") {
+            expect("if");
+            const condition=value();
+            if (condition.type!=="bool") throw new SyntaxError("條件必須是 bool");
+            expect("{");
+            body.push("        if ("+condition.code+") {",...comments("            "));
+            while (take("let")) initLocal(variable(),"            ");
+            sequence("self",".");
+            const callee=ident(),args=argumentsList();
+            sequence(";","}");
+            pending.push({callee,mutable,args:args.map(a=>a.type),result:"void"});
+            body.push("            this."+callee+"("+args.map(a=>a.code).join(", ")+");","        }");
+            expect("}");
+          } else if (result==="void" && take("}")) {
             // A guard-only default has no tail expression.
           } else if (take("if")) {
             sequence("self",".");

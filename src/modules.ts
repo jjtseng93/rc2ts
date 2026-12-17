@@ -4307,9 +4307,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const i=methodOffset(header.body,name);
           if (i<0) continue;
           const parent=follow(trait.owner,[header.parent])?.def,ts=load(trait.owner.file);
-          if (!parent || rustPath(parent.owner,parent.name)!==view.basis || !ts || header.region)
+          if (!parent || rustPath(parent.owner,parent.name)!==view.basis || !ts)
             throw new SyntaxError("無法確認上下文方法 "+name);
-          let result=contextResult(header.body,i,fields,ts,trait.name,name,args);
+          // The trait and caller may use different local names and lifetimes.
+          // Compare the resolved definitions before accepting a slot result.
+          const argument=(id:string,actual:string)=>{
+            const match=/^(\w+)<\$(\w+)>$/.exec(actual);
+            if (!match || match[2]!==region) return false;
+            const source=follow(trait.owner,[id]);
+            return !!source && !source.variant && visible(source,trait.owner) &&
+              source.def.lifetimes===1 && source.def.parameters?.length===0 &&
+              binding(match[1]).item.def===source.def;
+          };
+          let result=contextResult(header.body,i,fields,ts,trait.name,name,args,
+            header.region ? {name:header.region,argument} : undefined);
           if (result.startsWith("Option<")) {
             const inner=result.slice(7,-1);
             if (trait.owner.typePrelude===false || lookup(trait.owner,"Option",new Set()) ||

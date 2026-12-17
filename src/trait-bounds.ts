@@ -119,7 +119,8 @@ export function methodOffset(body:string[],name:string) {
   return offset;
 }
 
-export function contextResult(body:string[],offset:number,fields:Set<string>,ts:string,owner:string,name:string,args:string[]) {
+export function contextResult(body:string[],offset:number,fields:Set<string>,ts:string,owner:string,name:string,args:string[],
+    region?:{name:string;argument:(id:string,actual:string)=>boolean}) {
   const reader=new BoundReader(body,"",()=>{throw new SyntaxError("不支援的上下文型別");});
   reader.i=offset;
   function slot() {
@@ -133,8 +134,17 @@ export function contextResult(body:string[],offset:number,fields:Set<string>,ts:
   while (reader.take(",") && body[reader.i]!==")") {
     const param=reader.id();
     reader.expect(":");
-    const type=reader.take("bool") ? "bool" : reader.take("u128") ? "u128" : reader.take("i8") ? "i8" : slot();
-    if (args[params.length-1]!==type) throw new SyntaxError("上下文引數型別不符 "+name);
+    const actual=args[params.length-1];
+    let type:string;
+    if (region && body[reader.i]!=="Self" && body[reader.i+1]==="<") {
+      const id=reader.id();
+      reader.expect("<","'",region.name,">");
+      if (!actual || !region.argument(id,actual)) throw new SyntaxError("上下文泛型引數不符 "+name);
+      type=id+"<$"+region.name+">";
+    } else {
+      type=reader.take("bool") ? "bool" : reader.take("u128") ? "u128" : reader.take("i8") ? "i8" : slot();
+      if (actual!==type) throw new SyntaxError("上下文引數型別不符 "+name);
+    }
     params.push(param+": "+type);
   }
   reader.expect(")","->");
@@ -149,10 +159,11 @@ export function contextResult(body:string[],offset:number,fields:Set<string>,ts:
   if (!provided) reader.expect(";");
   else params[0]="this: Self & this";
   const lines=ts.split("\n");
-  const start=lines.indexOf("export abstract class "+owner+"<Self extends Types> {");
+  const start=lines.indexOf(region ? "export type "+owner+"<$"+region.name+", Self extends Types> = {" :
+    "export abstract class "+owner+"<Self extends Types> {");
   const stop=lines.indexOf("}",start+1);
-  if (args.length!==params.length-1 || start<0 || stop<0 ||
-      !lines.slice(start,stop).includes((provided ? "    " : "    abstract ")+name+"("+params.join(", ")+"): "+result+(provided ? " {" : ";")))
+  if (args.length!==params.length-1 || start<0 || stop<0 || (region && provided) ||
+      !lines.slice(start,stop).includes((provided || region ? "    " : "    abstract ")+name+"("+params.join(", ")+"): "+result+(provided ? " {" : ";")))
     throw new SyntaxError("上下文方法匯出不符 "+name);
   return result;
 }

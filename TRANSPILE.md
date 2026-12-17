@@ -1714,3 +1714,7 @@ cast_float_to_int 方法相似度 64.92%，從上游取到 fcmp 的 builder.rs �
 TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期的型別引數，並經 rustc_abi 的重匯出找到 Deref 目標 LayoutData。對直接借用欄位的實作，核對目標參數與結構和 impl 的泛型約束，補上公開、無參數、以 &self 接收並回傳 bool 的方法宣告。包裝型別自身已宣告的方法會遮蔽同名目標方法，例如 is_scalable_vector。此處依賴 Rust 已檢查過的 Deref 回傳型別，未翻譯內部的 layout.0.0 儲存方式。
 
 已能翻譯 typed_place_copy 的轉送和 typed_place_copy_with_flags 開頭三個斷言。較早的轉送方法會繼承目標需要的 this 約束。兩方法截至斷言的片段相似度 78.68%，含先前方法和相依宣告的 builder 片段為 61.43%。兩架構各通過 356 個檔案嚴格檢查。模擬 layout.is_sized() 並分別傳入來源及目的地的額外指標，Bun、ARM64 原生和 QEMU x64 得到相同三個錯誤。ARM64 Native AOT proven 95、causes 0。此片段不含斷言後的複製分支。
+
+### 帶生命週期的上下文方法與 NONTEMPORAL 分支
+
+解析 LayoutTypeCodegenMethods 的 backend_type 時，分別在 trait 和呼叫端查找 TyAndLayout，確認兩者指向同一定義，並核對生命週期、關聯型別和已輸出的方法簽名。已能翻譯 typed_place_copy_with_flags 的第一個分支。分支相似度 83.53%，含相依宣告的 builder 片段為 61.64%。兩架構各通過 356 個檔案嚴格檢查，ARM64 Native AOT proven 98、guarded 0、unknown 0、causes 0。使用模擬 backend_type、load、store_with_flags，經翻譯後的 load_from_place 和 store_to_place_with_flags 將值 52 傳到位址 80，保留對齊指數 2 和旗標 3。Bun、ARM64 原生和 QEMU x64 結果一致。全檔遇到下一個 else 時仍會拒絕輸出，未省略其餘分支。

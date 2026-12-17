@@ -6395,8 +6395,27 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(()=>render(file,guards.replace("layout.is_sized()","layout.unknown()"))).toThrow("解參照方法");
       expect(()=>render(file,guards.replace("src.llextra.is_none()","src.llval.is_none()"))).toThrow("Option 欄位");
       expect(()=>render(file,guards.replace("dst.llextra.is_none()","dst.llextra.is_some()"))).toThrow("is_none");
-      outputs.set(file,guardTs);
-      await Bun.write(index.target(file),guardTs);
+      const copyBranch=upstream.slice(upstream.indexOf("        if flags.contains(MemFlags::NONTEMPORAL)"),
+        upstream.indexOf("        } else if self.sess().opts.optimize"))+"        }\n";
+      const copy=guards.replace(prefix,prefix+copyBranch);
+      const copyTs=render(file,copy);
+      expect(similarity(copy,copyTs)).toBeGreaterThanOrEqual(.6);
+      expect(similarity(copyBranch,copyTs.slice(copyTs.indexOf("        if (Flags.contains("),
+        copyTs.indexOf("\n    }",copyTs.indexOf("        if (Flags.contains("))))).toBeGreaterThanOrEqual(.6);
+      expect(copyTs).toContain("this.deref().backend_type(layout)");
+      for (const bad of [
+        copyBranch.replace("backend_type(layout)","backend_type(src)"),
+        copyBranch.replace("backend_type(layout)","backend_type(flags)"),
+        copyBranch.replace("NONTEMPORAL","MISSING"),
+        copyBranch.replace("val, dst, flags","val, src, layout"),
+        copyBranch.replace("load_from_place(ty, src)","load_from_place(ty, dst, src)"),
+      ]) expect(()=>render(file,copy.replace(copyBranch,bad))).toThrow();
+      const layoutProvider=join(dir,"type_.rs"),layoutTs=outputs.get(layoutProvider)!;
+      outputs.set(layoutProvider,layoutTs.replace("backend_type(this: Self, layout: TyAndLayout","backend_type(this: Self, layout: Ty"));
+      expect(()=>render(file,copy)).toThrow("上下文方法匯出不符 backend_type");
+      outputs.set(layoutProvider,layoutTs);
+      outputs.set(file,copyTs);
+      await Bun.write(index.target(file),copyTs);
       await index.writePaths(outputs);
       const flagSource=readFileSync(join(dir,"../lib.rs"),"utf8");
       const begin=flagSource.indexOf("bitflags::bitflags! {");
@@ -6519,13 +6538,21 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
           calls.push(cmp.three_way_compare(ty,-1,1),cmp.three_way_compare(ty,1,1),cmp.three_way_compare(ty,1,-1),reads);
         }
       }
+      class Copy extends updated.Base {
+        deref(){return this}
+        backend_type(layout){calls.push("backend_type");return 10}
+        load(ty,ptr,align){calls.push("load");return ty+ptr+align.pow2}
+        store_with_flags(value,ptr,align,flags){calls.push([value,ptr,align.pow2,flags])}
+      }
+      const copier=new Copy();
       const wide={...place,llextra:0};
       let sized=true;
       const layout={is_sized(){return sized}};
-      caster.typed_place_copy(place,place,layout);
+      copier.typed_place_copy(place,place,layout);
+      copier.typed_place_copy_with_flags({...place,llval:80},place,layout,3);
       for (const [dst,src,valid] of [[place,wide,true],[wide,place,true],[wide,wide,false]]) {
         sized=valid;
-        try { caster.typed_place_copy(dst,src,layout); } catch (e) { calls.push(String(e)); }
+        try { copier.typed_place_copy(dst,src,layout); } catch (e) { calls.push(String(e)); }
       }
       console.log(JSON.stringify(calls));
       `],{cwd:dest});
@@ -6537,6 +6564,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         "cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false,
         -1,0,1,6,1,0,-1,6,-1,0,1,6,1,0,-1,6,
+        "backend_type","load",[52,80,2,3],
         "RangeError: cannot directly copy from unsized values","RangeError: cannot directly copy into unsized values",
         "RangeError: cannot typed-copy an unsigned type"]);
     }
