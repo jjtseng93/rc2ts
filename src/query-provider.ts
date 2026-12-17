@@ -5,7 +5,7 @@ import {readDirective,type Directives} from "./use";
 // refer to module functions, so no initializer can observe a partial update.
 export function providerModule(tokens:string[]) {
   if (!tokens.includes("mut")) return;
-  if (!tokens.includes("..")) return predicateProvider(tokens);
+  if (!tokens.includes("..")) return predicateProvider(tokens) ?? borrowedCalls(tokens);
   const directives:Directives={uses:[],modules:[]};
   const functions=new Map<string,{ctx:string;context:string;key:string;input:string[];calls:DiagnosticCall[]}>();
   let update:{table:string;path:string[];fields:string[]}|undefined;
@@ -207,4 +207,42 @@ export function hasKeyConversion(tokens:string[],trait:string,global:string,loca
     if (tokens[i]==="impl" && tokens.slice(i+1,i+8).join(" ")===trait+" < "+global+" > for "+local+" {") return true;
   }
   return false;
+}
+
+// A module can hand a mutable reference, or one of its fields, to several
+// child functions. Keep the calls ordered and the reference identity intact.
+function borrowedCalls(tokens:string[]) {
+  if (!tokens.includes("mod")) return;
+  const dirs:Directives={uses:[],modules:[]};
+  const comments:string[]=[];
+  let i=0;
+  while (tokens[i]==="use" || tokens[i]==="mod" || tokens[i]?.startsWith("//")) {
+    if (tokens[i].startsWith("//")) comments.push(tokens[i++]);
+    else i=readDirective(tokens,i,dirs);
+  }
+  const [type]=dirs.uses;
+  if (!type || dirs.uses.length!==1 || type.vis || type.glob || !dirs.modules.length ||
+      dirs.modules.some(m=>m.body || m.vis || m.path)) return;
+  const header=/^pub fn (\w+) \( (\w+) : & mut (\w+) \) \{$/.exec(tokens.slice(i,i+11).join(" "));
+  if (!header || header[3]!==type.local || tokens.at(-1)!=="}") return;
+  const [,name,arg,kind]=header;
+  const modules=new Set(dirs.modules.map(m=>m.name));
+  const ids=[name,arg,kind,...dirs.modules.map(m=>m.name)];
+  if (new Set(ids).size!==ids.length || ids.some(id=>id==="_" || tsName(id)!==id)) return;
+  const calls:{module:string;method:string;fields:string[]}[]=[];
+  const lines=[...comments,"export function "+name+"("+arg+": "+kind+") {"];
+  for (i+=11;i<tokens.length-1;) {
+    const end=tokens.indexOf(";",i);
+    if (end<0) return;
+    const match=/^(\w+) :: (\w+) \( (& mut )?(\w+)((?: \. \w+)*) \)$/.exec(tokens.slice(i,end).join(" "));
+    if (!match) return;
+    const [,module,method,borrow,receiver,path]=match,fields=path.match(/\w+/g) ?? [];
+    if (!modules.has(module) || receiver!==arg || !!borrow!==!!fields.length ||
+        [method,...fields].some(n=>tsName(n)!==n)) return;
+    calls.push({module,method,fields});
+    lines.push("    "+module+"."+method+"("+[arg,...fields].join(".")+");");
+    i=end+1;
+  }
+  if (new Set(calls.map(c=>c.module)).size!==modules.size) return;
+  return {calls,modules,type,body:[...lines,"}",""].join("\n")};
 }

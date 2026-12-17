@@ -138,6 +138,7 @@ type SymbolDef = {
   macroRules?:Rule[];
   expressionRules?:Rule[];
   boundRules?:Rule[];
+  mutableInput?:{arg:string;path:string[]};
   builtinMacro?:boolean;
   applied?:ReturnType<typeof appliedAlias>;
   slots?:Set<string>;
@@ -399,6 +400,13 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       } else if (!earlier || kind!=="const") {
         if (earlier?.kind==="macro" && (kind==="trait" || kind==="fn")) def.companionMacro=earlier;
         scope.names.set(name,def);
+      }
+      if (kind==="fn" && !depth && !foreign && tokens[end+2]==="(" && tokens[end+5]==="&" &&
+          tokens[end+6]==="mut" && tokens[end-1]!=="unsafe" && tokens[end-1]!=="async") {
+        const close=groupEnd(tokens,end+2);
+        const input=tokens.slice(end+7,close-1).join(" ");
+        if (tokens[end+4]===":" && tokens[close]==="{" && /^\w+(?: :: \w+)*$/.test(input))
+          def.mutableInput={arg:tokens[end+3],path:input.split(" :: ")};
       }
       if (kind==="fn" && !depth && !foreign && tokens[end+2]==="<" && tokens[end+3]==="'" &&
           tokens[end+5]===">" && tokens[end+6]==="(") {
@@ -5410,7 +5418,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           table.module===def.owner.inline[0] && table.rows.has(def.name))) return provider;
     }
     if (aliases && managed) resolveItems.providerTypes=plan=>{
-      const scope=scopeAt([]),{path,fields}=plan.update;
+      const scope=scopeAt([]);
       function record(from:Scope,parts:string[],regions:number) {
         const item=follow(from,parts),def=item?.def;
         if (!item || !def || !visible(item,from) || item.variant || def.kind!=="struct" ||
@@ -5419,6 +5427,39 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             (def.lifetimes ?? 0)!==regions) throw new SyntaxError("無法確認查詢型別 "+parts.join("::"));
         return def;
       }
+      if ("calls" in plan) {
+        const input=record(scope,plan.type.path,0),provider=input.owner;
+        const source=load(provider.file);
+        if (!source || !recordHeader(source,"export declare class "+input.name+" {"))
+          throw new SyntaxError("缺少結構宣告 "+input.name);
+        const spec=rustPath(provider,input.name);
+        const alias=input.name===plan.type.local ? "" : " as "+plan.type.local;
+        const imports=["import type { "+input.name+alias+" } from "+JSON.stringify(spec)+";"];
+        const children=new Map<string,Scope>();
+        for (const name of plan.modules) {
+          const child=follow(scope,[name])?.def.module;
+          if (!child || child.parent!==scope || child.inline.length || child.crate!==scope.crate)
+            throw new SyntaxError("找不到子模組 "+name);
+          children.set(name,child);
+          imports.push("import * as "+name+" from "+JSON.stringify(modulePath(dest,target(child.file)))+";");
+        }
+        for (const {module,method,fields} of plan.calls) {
+          const child=children.get(module)!,fn=follow(scope,[module,method]);
+          const expected=fn?.def.mutableInput;
+          if (!fn || !expected || fn.def.owner!==child || !visible(fn,scope) || fn.def.name!==method)
+            throw new SyntaxError("無法確認可變參照函式 "+module+"::"+method);
+          const actual=walkFields(input,fields);
+          if (!actual || actual.path.length!==fields.length || record(child,expected.path,0)!==actual.def)
+            throw new SyntaxError("可變參照型別不符 "+module+"::"+method);
+          const ts=load(child.file);
+          const header="export function "+method+"("+expected.arg+": "+expected.path.join(".")+") {";
+          if (!ts || !hasRuntimeExport(ts,method) || !recordHeader(ts,header))
+            throw new SyntaxError("缺少子模組函式或簽名不符 "+module+"::"+method);
+        }
+        register(resolve(file),spec,provider.file);
+        return imports.join("\n");
+      }
+      const {path,fields}=plan.update;
       const table=record(scope,path,0),api=table.expansion?.tokens;
       if (!api)
         throw new SyntaxError("無法確認查詢表 "+path.join("::"));

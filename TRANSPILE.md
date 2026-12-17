@@ -2570,3 +2570,13 @@ rustc_mir_transform/src/body_is_nounwind.rs 直接在傳入的 Providers 上指�
 整檔相似度 67.17%。測試傳入模擬的 TyCtxt，沒有 MIR 時回傳 false 且不讀取 optimized_mir，有 MIR 時依 can_unwind 的結果分別回傳 false 和 true。ARM64 Bun、ARM64 原生 AOT 與 QEMU x64 Bun 的結果一致，ARM64 AOT 的四個呼叫均已確認，causes 為 0。
 
 完整測試 352 項、嚴格型別檢查 301 檔通過。五組匯入稽核合計涵蓋 2,277 檔，報告不變。ARM64 與 x64 整樹重建輸出一致，各完成 41 檔，其餘 2,236 檔的第一個錯誤不變。
+
+### 父模組轉交可變參照
+
+rustc_mir_transform/src/lib.rs 匯入 rustc_middle::util::Providers。子模組接收的 rustc_middle::query::Providers 經重新匯出後指向 rustc_middle::queries::Providers。兩者名稱相同，但只有前者的 queries 欄位符合子模組的參數型別。
+
+現在能解析單一結構參數傳給私有子模組的呼叫，支援依序轉交原參照或明確借用公開欄位。以結構定義的身分核對參數，並確認 Rust 可見性、TS 結構宣告與子模組匯出的函式簽名。型別匯入沿用自動產生的 tsconfig 路徑，執行時保留模組限定呼叫。沒有相應實作的子模組不會自動略過。
+
+從上游抽取 use、mod、函式頭和 body_is_nounwind 的註冊呼叫，相似度為 60.51%。以已翻譯的子模組和模擬的查詢環境測試，確認回呼寫入原本的 queries 物件。ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 均得到 false 0 false true 2，ARM64 原生 AOT causes 為 0。負向測試涵蓋 hooks、extern_queries、缺少欄位、錯誤函式與簽名不符。完整 lib.rs 還包含其他子模組、回呼指定和結構更新，尚未產生該檔案。
+
+完整測試 353 項、嚴格型別檢查 301 檔通過。五組匯入稽核的合併報告與上一版相同。ARM64 與 x64 重建均完成 41 檔，各自的整樹輸出和剩餘 2,236 檔的錯誤清單均未改變。

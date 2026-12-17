@@ -11072,3 +11072,42 @@ test("MIR local predicate providers check the query key conversion and lazy borr
     }
   });
 });
+
+test("MIR parent imports forward the actual query table to a visible child function",async()=>{
+  const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_mir_transform/src");
+  const file=join(dir,"lib.rs"),sub=join(dir,"body_is_nounwind.rs");
+  const parent=readFileSync(file,"utf8").split("\n");
+  const source=["use rustc_middle::util::Providers;","mod body_is_nounwind;",
+    "pub fn provide(providers: &mut Providers) {","    body_is_nounwind::provide(&mut providers.queries);","}"]
+    .map(line=>{expect(parent).toContain(line);return line;}).join("\n");
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex(root,out),target=index.target(file);
+    const child=translate(readFileSync(sub,"utf8"),index.target(sub),index.resolver(sub,index.target(sub),()=>undefined,true));
+    const util=join(root,"rustc_middle/src/util/mod.rs");
+    const table=readFileSync("output/rustc_middle/src/util/mod.ts","utf8");
+    const render=(rs:string,impl=child)=>translate(rs,target,index.resolver(file,target,
+      dep=>dep===sub ? impl : dep===util ? table : undefined,true));
+    const ts=render(source);
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('import type { Providers } from "rustc_middle::util::Providers";');
+    expect(ts).toContain('import * as body_is_nounwind from "./body_is_nounwind";');
+    expect(render(source.replace("::Providers;","::Providers as Tables;").replace("mut Providers","mut Tables")))
+      .toContain("providers: Tables");
+    await Bun.write(target,ts);
+    await Bun.write(index.target(sub),child);
+    await index.writePaths(new Map([[file,ts],[sub,child],[util,table]]));
+    expect(readFileSync(join(out,"tsconfig.json"),"utf8")).toContain('"rustc_middle::util::Providers"');
+    const api=await import(target);
+    const queries={body_is_nounwind:undefined},tables={queries,hooks:{}};
+    api.provide(tables);
+    expect(tables.queries).toBe(queries);
+    expect(typeof queries.body_is_nounwind).toBe("function");
+    expect(tables.hooks).toEqual({});
+    for (const field of ["hooks","extern_queries","missing"])
+      expect(()=>render(source.replace(".queries","."+field))).toThrow("可變參照型別不符");
+    expect(()=>render(source.replace("::provide(","::missing("))).toThrow("可變參照函式");
+    expect(()=>render(source,child.replace("providers: Providers","providers: Other"))).toThrow("簽名不符");
+    expect(()=>render(source.replace("&mut providers.queries","providers.queries"))).toThrow();
+    expect(()=>render(source+"\nmod unrelated;")).toThrow();
+  });
+});
