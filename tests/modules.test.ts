@@ -12585,3 +12585,58 @@ impl<T> crate::Handle<T> { pub fn platform() {} }`,
     }
   });
 },30000);
+
+test("separate Rust factory impls supply both the record type and its runtime namespace",async()=>{
+  const record=readFileSync("compiler/rustc_public/src/abi.rs","utf8").match(/pub struct ArgAttributeFlags \{[^}]*}/)![0];
+  const params=record.split("{")[1].split("}")[0].replaceAll("pub ","");
+  const fields=params.replaceAll(": bool","");
+  const ops=`use crate::ArgAttributeFlags;
+impl ArgAttributeFlags {
+    pub fn from_flags(${params}) -> Self { Self { ${fields} } }
+    pub fn new(${params}) -> Self { Self { ${fields} } }
+}`;
+  const source="mod ops;\n"+record;
+  const calls=`use library::ArgAttributeFlags;
+pub fn empty_argument_attributes() -> ArgAttributeFlags {
+    ArgAttributeFlags::new(false, false, false, false, false, false, false, false, false, false)
+}
+pub fn read_only_argument_attributes() -> ArgAttributeFlags {
+    ArgAttributeFlags::from_flags(false, false, false, true, true, true, false, false, false, false)
+}`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":source,
+    "library/src/ops.rs":ops,
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nlibrary={path="../library"}',
+    "demo/src/lib.rs":calls,
+  },async(root,out)=>{
+    const model=join(root,"library/src/lib.rs"),impl=join(root,"library/src/ops.rs"),consumer=join(root,"demo/src/lib.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch);
+      expect(await translateTree(root,dest,arch)).toEqual({written:3,errors:[]});
+      const m=moduleIndex(root,dest,hostCfg(arch));
+      const generated=(file:string)=>readFileSync(m.target(file),"utf8");
+      for (const file of [model,impl,consumer])
+        expect(similarity(readFileSync(file,"utf8"),generated(file))).toBeGreaterThanOrEqual(.6);
+      expect(generated(model)).toContain('export * as ArgAttributeFlags from "./ops";');
+      expect(generated(impl)).toContain("export { $new as new };");
+      const api=await import(m.target(consumer));
+      const empty=api.empty_argument_attributes(),flags=api.read_only_argument_attributes();
+      expect(Object.values(empty)).toEqual(Array(10).fill(false));
+      expect(flags).toEqual({...empty,no_alias:true,non_null:true,read_only:true});
+      const emit=(file:string,rs:string,code:string)=>translate(rs,m.target(file),
+        m.resolver(file,m.target(file),dep=>dep===impl ? code : generated(dep),true));
+      expect(emit(consumer,calls,generated(impl))).toContain("ArgAttributeFlags.new(");
+      expect(()=>emit(consumer,calls.replace("new(false, ","new("),generated(impl))).toThrow("引數數量");
+      const stale=generated(impl).replace("return {","return { deleted: true,");
+      expect(()=>emit(consumer,calls,stale)).toThrow("與來源不符");
+      expect(()=>emit(model,source,stale)).toThrow("與來源不符");
+    }
+    for (const bad of [ops.replace("no_alias: bool","no_alias: u32"),ops.replace("Self { "+fields,"Self { no_alias, "+fields),
+        ops.replace("Self { "+fields,"Self { "+fields.replace("no_alias,",""))]) {
+      await Bun.write(impl,bad);
+      const m=moduleIndex(root,out);
+      expect(()=>translate(bad,m.target(impl),m.resolver(impl,m.target(impl),()=>undefined,true))).toThrow();
+    }
+  });
+});

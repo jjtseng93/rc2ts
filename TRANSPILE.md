@@ -2891,3 +2891,15 @@ ARM64 和 x64 均能解析 WithTokens::new、Sccs::new_with_annotation、WorkerL
 五組匯入稽核報告與前版相同。ARM64 和 x64 整樹重建各完成 42 檔，已輸出的內容沒有變化。唯一的診斷差異是 rustc_parse/src/parser/tokenstream/tests.rs 已能辨認 Span::with_root_ctxt，接著需要尚未翻譯的 rustc_span/src/lib.rs。
 
 完整測試 395 項通過，0 項失敗。新增巢狀呼叫斷言後，兩個相關測試的 53 項斷言全數通過。Bun check --strict 通過 304 檔。
+
+### 跨檔案的結構建構函式
+
+已解決單一實作檔的情況。先前即使能查到另一個模組中的 `impl`，單獨的 TS interface 在執行時仍沒有可呼叫的值。直接匯入或轉匯出同名物件會觸發 TS2440 或 TS2484。現在實作檔匯出普通函式，結構檔用 `export * as ArgAttributeFlags from "./ops";` 提供同名的模組命名空間。呼叫端可保留 `ArgAttributeFlags.new(...)`，不必手寫 TS class。
+
+從 `rustc_public/src/abi.rs` 擷取 ArgAttributeFlags 結構，搭配測試用的建構函式和跨 crate 呼叫端。三個 Rust 檔案都由翻譯器產生 TS，相似度依序為 62.80%、85.23%、80.05%。另一版將兩個 mod 宣告單獨放在入口檔，該檔只有 35.71%，未通過 60% 門檻，未採用。如何保留這類短入口檔仍待處理。
+
+ARM64 與 x64 的範例各通過 253 檔 strict 檢查。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 都輸出 `false true true false`。ARM64 AOT 的兩處呼叫均為 proven，causes 為 0。回歸測試涵蓋漏欄位、重複欄位、參數與欄位型別不符、引數不足及實作檔過期。
+
+目前只處理直接建構公開整數或布林欄位的非泛型結構。多個實作檔的合併、接收 self 的方法與一般函式本體仍待處理。五組匯入稽核合計涵蓋 2,277 檔，報告與前版一致。ARM64 與 x64 整樹重建各完成 42 檔，輸出與診斷均與前版相同。
+
+完整測試 396 項通過，0 項失敗。調整無關模組的診斷後另重跑跨檔測試，27 項斷言全數通過。Bun check --strict 通過 305 檔。

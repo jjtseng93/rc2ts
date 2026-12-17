@@ -97,6 +97,10 @@ function enumLayouts(tokens: string[]) {
 export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true)): string {
   const configured = configure(input,resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
+  if (tokens.includes("impl")) {
+    const factories=resolveUse.recordImpl?.(tokens);
+    if (factories) return factories;
+  }
   const records=cRecords(tokens,resolveUse.compatPath ?? compatPath);
   if (records) return records.ts;
   const table=resolveUse.constantTable && constantTable(tokens);
@@ -1766,7 +1770,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       inSignature=false;
       regionsInScope.clear();
     }
-    return [`export interface ${name}${params} {`, ...fields, "}"].join("\n");
+    const namespace=!nested.length && !params && resolveUse.recordNamespace?.(name,record);
+    return [`export interface ${name}${params} {`, ...fields, "}",...(namespace ? [namespace] : [])].join("\n");
   }
 
   const objectTraits=new Set<string>();

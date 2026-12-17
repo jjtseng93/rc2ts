@@ -1,4 +1,5 @@
 import {hasStaticMethod,indexStaticFunctions,type StaticFunctions} from "./associated-functions";
+import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
@@ -115,6 +116,7 @@ type Scope = Directives & {
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
   staticFunctions?:StaticFunctions;
+  factoryImpl?:ReturnType<typeof factoryModule>;
   derefs?:Map<string,{field:string;target:string;borrowed?:boolean}>;
   enumMatches?:Map<string,LiteralMatch[]>;
   enumResults?:{receiver:string;method:string;result:string}[];
@@ -1451,7 +1453,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const parts=!parent && crate.fragments ? crate.fragments : [file];
       for (const part of parts) {
         const tokens=configure(rustTokens(readFileSync(part,"utf8")),crate.cfg,true);
-        scan(scope,includes(part,tokens,crate.cfg,true,crate.sourceRoot),child);
+        const configured=includes(part,tokens,crate.cfg,true,crate.sourceRoot);
+        scan(scope,configured,child);
+        if (parts.length===1 && crate.sourceRoot===root) scope.factoryImpl=factoryModule(configured);
       }
     }
     for (const [n,mod] of scope.localModules.entries()) {
@@ -2189,24 +2193,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   // An inherent impl can live in a sibling module. Only resolve receivers
   // for the requested function, in the crate that owns the nominal type.
-  const implScopes=new Map<Crate,Map<string,Scope[]>>();
-  function methodScopes(owner:Scope,name:string) {
-    if (owner.crate.sourceRoot!==root) return [owner];
-    let methods=implScopes.get(owner.crate);
-    if (!methods) {
-      const index=new Map<string,Scope[]>();
-      visitTarget(owner.crate,scope=>{
-        if (!scope.staticFunctions) return;
-        for (const id of scope.staticFunctions.keys()) {
-          const scopes=index.get(id) ?? [];
-          scopes.push(scope);
-          index.set(id,scopes);
-        }
-      });
-      methods=index;
-      implScopes.set(owner.crate,index);
-    }
-    return methods.get(name) ?? [];
+  const implScopes=new Map<Crate,{methods:Map<string,Scope[]>;factories:Scope[]}>();
+  function implIndex(crate:Crate) {
+    const prior=implScopes.get(crate);
+    if (prior) return prior;
+    const methods=new Map<string,Scope[]>(),factories:Scope[]=[];
+    visitTarget(crate,scope=>{
+      if (scope.factoryImpl) factories.push(scope);
+      if (!scope.staticFunctions) return;
+      for (const id of scope.staticFunctions.keys()) {
+        const scopes=methods.get(id) ?? [];
+        scopes.push(scope);
+        methods.set(id,scopes);
+      }
+    });
+    const index={methods,factories};
+    implScopes.set(crate,index);
+    return index;
   }
   function staticFunction(from:Scope,item:Resolved,name:string) {
     const {def}=item;
@@ -2214,7 +2217,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         def.variants?.includes(name)) return;
     const key=def.name+"::"+name;
     let found:(Resolved & {arity:number})|undefined;
-    for (const scope of methodScopes(def.owner,name)) {
+    const scopes=def.owner.crate.sourceRoot===root ? implIndex(def.owner.crate).methods.get(name) : [def.owner];
+    for (const scope of scopes ?? []) {
       for (const entry of scope.staticFunctions?.get(name) ?? []) {
         const path=entry.path;
         const receiver=path.length===1 ? lookup(scope,path[0],new Set()) :
@@ -3724,7 +3728,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         const [name, variant] = exportName.split(".");
         const value = new RegExp("^export ((?:abstract )?class|enum|const|function) " + name + "\\b", "m").test(ts) ||
-          (item.def.kind==="struct" && item.via!==item.def.owner && hasRuntimeExport(ts,name));
+          (item.def.kind==="struct" && hasRuntimeExport(ts,name));
         checkForwardedFunction(item,ts);
         if (ts && item.def.kind === "fn" && !value && item.via === item.def.owner) {
           throw new SyntaxError("函式尚未匯出 " + name);
@@ -5862,6 +5866,54 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!valid) throw new SyntaxError("未匯出結構常數或列舉成員 "+def.name+"::"+member);
       return true;
     }
+    function recordFactories(impl:Scope) {
+      const plan=impl.factoryImpl;
+      if (!plan || impl.inline.length) return;
+      const receiver=imported(impl,plan.binding);
+      if (!receiver || receiver.variant || !visible(receiver,impl)) return;
+      const def=receiver.def;
+      if (!def.initializerBody || def.owner.crate!==impl.crate || def.owner.file===impl.file ||
+          def.owner.inline.length || tsName(def.name)!==def.name) return;
+      const generated=renderFactories(plan,def.initializerBody,compatSpecifier);
+      if (!generated) return;
+      for (const type of generated.fields.values())
+        if (def.owner.names.has(type) || def.owner.uses.some(u=>u.glob || u.local===type) ||
+            plan.binding.local===type) return;
+      for (const name of generated.methods)
+        if (staticFunction(impl,receiver,name)?.def.owner!==impl) return;
+      const path=modulePath(target(def.owner.file),target(impl.file));
+      return {...generated,def,forward:'export * as '+def.name+' from '+JSON.stringify(path)+';'};
+    }
+    function checkedFactories(impl:Scope,def:SymbolDef) {
+      const plan=recordFactories(impl);
+      if (!plan || plan.def!==def) return;
+      const code=load(impl.file);
+      if (code!==plan.code && code!=="// "+marker+"\n"+plan.code)
+        throw new SyntaxError("關聯函式模組尚未翻譯或與來源不符 "+def.name);
+      return plan;
+    }
+    if (managed && aliases && !dynamic) {
+      resolveItems.recordImpl=tokens=>{
+        const parsed=factoryModule(tokens.filter(t=>!t.startsWith("//") && !t.startsWith("/*")));
+        if (!parsed) return;
+        const scope=scopeAt([]);
+        if (scope.factoryImpl?.source!==parsed.source) return;
+        return recordFactories(scope)?.code;
+      };
+      resolveItems.recordNamespace=(name,fields)=>{
+        const scope=scopeAt([]),def=scope.names.get(name);
+        if (!def?.initializerBody || scope.inline.length || scope.crate.sourceRoot!==root) return;
+        let forward:string|undefined;
+        for (const impl of implIndex(scope.crate).factories) {
+          const plan=checkedFactories(impl,def);
+          if (!plan) continue;
+          if (forward || fields.size!==plan.fields.size || [...fields].some(([id,ty])=>plan.fields.get(id)!==ty))
+            throw new SyntaxError("關聯函式的結構宣告不符 "+name);
+          forward=plan.forward;
+        }
+        return forward;
+      };
+    }
     function staticCall(scope:Scope,item:Resolved,name:string) {
       const {def}=item;
       if (def.kind!=="struct" || def.owner.crate.sourceRoot!==root) return;
@@ -5870,8 +5922,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const via=load(item.via.file);
       if (via===undefined) throw new SyntaxError("依賴未翻譯 "+relative(root,item.via.file));
       const ts=verifiedProvider(item,via,item.name,true);
-      if (!def.owner.inline.length && hasRuntimeExport(ts,def.name) &&
-          hasStaticMethod(ts,def.name,name,fn.arity)) return fn;
+      if (!def.owner.inline.length && hasRuntimeExport(ts,def.name)) {
+        if (hasStaticMethod(ts,def.name,name,fn.arity)) return fn;
+        const plan=checkedFactories(fn.def.owner,def);
+        if (plan?.methods.has(name) && recordHeader(ts,plan.forward)) return fn;
+      }
       throw new SyntaxError("缺少靜態方法 "+def.name+"::"+name);
     }
     resolveItems.recordLiteral=(path,nested,uses,frames)=>{

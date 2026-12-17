@@ -123,11 +123,17 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 目前支援 `impl Type`、參數逐一對應的 `impl<T> Type<T>` 和附帶 `where` 子句的實作。索引可辨認 [RangeSet](compiler/rustc_data_structures/src/range_set.rs) 的 `new` 及 [WorkerLocal](compiler/rustc_data_structures/src/sync/worker_local.rs) 的 `new<F>`。只針對特定型別的 `impl Type<u8>` 和接收 `self` 的方法仍需額外解析。
 
-在 `compiler/` 裡，同一個型別的實作可以分散在同一 crate 的不同模組。索引依每個 `impl` 所在模組的匯入、別名和可見性查找型別。例如從 `compiler/rustc_ast/src/ast.rs` 查詢 `rustc_span::Span::new` 會找到 [span_encoding.rs](compiler/rustc_span/src/span_encoding.rs)，查詢 `rustc_span::Span::with_root_ctxt` 則會找到 [lib.rs](compiler/rustc_span/src/lib.rs)。查詢結果指向函式實作的位置。執行呼叫前仍須由翻譯後的 class 提供對應方法。
+在 `compiler/` 裡，同一個型別的實作可以分散在同一 crate 的不同模組。索引依每個 `impl` 所在模組的匯入、別名和可見性查找型別。例如從 `compiler/rustc_ast/src/ast.rs` 查詢 `rustc_span::Span::new` 會找到 [span_encoding.rs](compiler/rustc_span/src/span_encoding.rs)，查詢 `rustc_span::Span::with_root_ctxt` 則會找到 [lib.rs](compiler/rustc_span/src/lib.rs)。查詢結果指向函式實作的位置。
 
 可見性依定義所在模組檢查。Rust 可以匯入 `Registry` 再呼叫 `Registry::current_num_threads()`，不能直接用 `use` 匯入這個關聯函式。目前執行緒池的 `registry.rs` 尚未翻譯完成。
 
-跨模組呼叫例如 `Type::from_ty(offset, other)` 會翻成 `Type.from_ty(offset, other)`。翻譯器會核對 Rust 宣告、產生的 class 靜態方法和呼叫端的引數數量，並確認轉匯出保留了執行期的值。泛型路徑可查詢的範圍大於目前能翻譯的函式本體，仍未實作完整的 trait 約束檢查。
+跨模組呼叫例如 `Type::from_ty(offset, other)` 會翻成 `Type.from_ty(offset, other)`。翻譯器會核對 Rust 宣告、產生的靜態方法和呼叫端的引數數量，並確認轉匯出保留了執行期的值。泛型路徑可查詢的範圍大於目前能翻譯的函式本體，仍未實作完整的 trait 約束檢查。
+
+### 結構和建構函式分檔
+
+若 `ops.rs` 只匯入一個公開結構，並以一個 `impl` 定義其公開建構函式，翻譯器會將函式留在 `ops.ts`。結構所在檔案保留 `interface`，另產生 `export * as ArgAttributeFlags from "./ops";`。呼叫端可用同一個匯入名稱標記型別和呼叫 `ArgAttributeFlags.new(...)`。詳見 [跨 crate 測試](tests/modules.test.ts) 中的 `separate Rust factory impls`。
+
+目前支援非泛型結構，所有欄位都須公開且為支援的整數或布林型別。函式必須直接回傳完整的結構字面值，欄位值可取自同型別參數或布林常值。翻譯器會比對實作檔與原始碼，避免增量翻譯時使用過期的建構函式。
 
 ### 選擇測試入口和 feature
 

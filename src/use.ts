@@ -61,6 +61,8 @@ export type Directives = {
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
+  recordImpl?:(tokens:string[])=>string|undefined;
+  recordNamespace?:(name:string,fields:ReadonlyMap<string,string>)=>string|undefined;
   isSymbol?:(binding:Use)=>boolean;
   symbolValue?:(binding:Use,id:string)=>string|undefined;
   constantTable?:(table:import("./constant-table").ConstantTable)=>string;
