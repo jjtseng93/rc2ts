@@ -3030,7 +3030,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const pkg=standard ? "sysroot-"+provider.crate.name : packageRoots.get(provider.crate.sourceRoot);
       const parameters=def.parameters ?? def.explicitParameters;
       if (!aliases || !managed || !pkg || (!standard && (via.crate!==provider.crate || item.route)) || item.variant ||
-          !(["struct","type"].includes(def.kind) || (standard && def.kind==="enum")) || def.vis!=="pub" || item.vis!=="pub" || def.foreign || def.inferred ||
+          !(["struct","type"].includes(def.kind) || (def.kind==="enum" && (standard || !!def.lifetimes))) || def.vis!=="pub" || item.vis!=="pub" || def.foreign || def.inferred ||
           def.generated || def.external || def.expansion || !parameters) return;
       // A bare default such as the allocator in Vec<T, A = Global> must
       // share the very same declaration as an explicit type argument.
@@ -3070,7 +3070,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
       }
       const source=numeric ?? typePaths.request(resolve(file),key,target,()=>opaqueDeclarations(
-        key.slice(0,key.lastIndexOf("::")),new Map([[def.name,parameters]]),undefined,defaults));
+        key.slice(0,key.lastIndexOf("::")),new Map([[def.name,parameters]]),undefined,defaults,()=>def.lifetimes ?? 0));
       externalTypes.request(resolve(file),{module:spec,pkg:surface,source,name:def.name,local:item.name});
       return {spec,arity:parameters.length,minimum,lifetimes:def.lifetimes ?? 0};
     }
@@ -4419,7 +4419,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const exportAlias=u.vis==="pub" && def.kind==="type" && directives.valueUses &&
           !directives.valueUses.has(u.local) && u.local!=="_";
         if ((!u.vis || exportAlias) && (arities?.size || exportAlias) &&
-            !block && !nested.length && !u.extern && !directives.fieldReads?.has(u.local) &&
+            !(def.lifetimes && directives.valueUses?.has(u.local)) && !block && !nested.length && !u.extern && !directives.fieldReads?.has(u.local) &&
             (packageRoots.has(def.owner.crate.sourceRoot) || standardCrate(def.owner.crate))) {
           // A compiler facade can rename a public dependency type. Use
           // its canonical public definition, never a private package path.
@@ -6929,7 +6929,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const scope=scopeAt(nested);
       const use=binding ?? scope.uses.find(u=>!u.glob && u.local===name);
       let item=use ? imported(scope,use) : lookup(scope,name,new Set());
-      if (!item || item.def.owner.crate.sourceRoot!==root || !item.def.lifetimes) return false;
+      if (!item || !item.def.lifetimes) return false;
+      if (item.def.owner.crate.sourceRoot!==root) return standardCrate(item.def.owner.crate) || packageRoots.has(item.def.owner.crate.sourceRoot);
       const def=item.def;
       // A projected module has a TS output, but its type declarations
       // still carry the original Rust lifetime slots before type arguments.

@@ -2839,3 +2839,13 @@ rustc_type_ir 的 SelectAssocCandidate<I, K> 在省略 K 時使用 ty::AliasTerm
 rustc_middle/src/ty/predicate.rs 開頭連續 26 個別名加必要匯入的相似度為 76.35%。兩架構各通過 280 檔 strict 檢查。省略 K 和明寫 AliasTermKind<TyCtxt<1>> 可互相賦值，換成 TyCtxt<2> 時兩個方向都得到 TS2344。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 的建構子測試輸出一致，ARM64 Native AOT causes 為 0。五組匯入稽核報告不變。整樹重建兩架構仍各完成 42 檔，只有 predicate.rs 的第一個錯誤由泛型語法推進至 lint 屬性。
 
 完整測試 390 項通過，0 項失敗。Bun check --strict 通過 303 檔。
+
+### 標準庫與外部套件的 Entry 生命週期
+
+外部套件原本檢查生命週期數量後就丟棄引數，造成 rustc_data_structures/src/fx.rs 的 StdEntry、IndexEntry 和 IndexOccupiedEntry 遺失 'a。現在外部不透明型別和使用端一起保留生命週期欄位，具名引數保留為 $a，'static 和 '_ 依現有約定使用 unknown。這只保留型別引數的位置與身分，沒有實作 Rust 借用檢查。舊 Cow 和 Pair 回歸測試也已調整為檢查這些位置。
+
+三個別名搭配獨立命名空間匯入的相似度只有 49.70%。完整路徑改用內嵌 import 型別，透過自動產生的 tsconfig 查找實際版本，達到 66.67%。測試可區分 std 和 indexmap 的 Entry、不同生命週期與 OccupiedEntry。兩架構各通過 257 檔 strict 檢查。別名本身無執行期程式碼，載入測試的 ARM64 Native AOT causes 為 0，ARM64 Bun、原生程式與 QEMU x64 Bun 輸出一致。
+
+五組匯入稽核不變，兩架構整樹輸出仍為 42 檔。fx.rs 的下一個錯誤為 macro_export，rustc_codegen_gcc/src/declare.rs 則進入 impl。單獨取 NamedGlobal 及 LValue 匯入只有 50.39%，未採用該片段輸出。保留 interface 改用 boolean 為 53.91%，同時省略生命週期預設值為 57.03%，均未達門檻。
+
+Bun check --strict 通過 303 檔。第一輪完整測試有 390 項通過，原先要求丟棄 Cow 和 Pair 生命週期的測試失敗。更新預期後，該測試與新加入的外部 Entry 測試皆通過。

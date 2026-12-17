@@ -4088,8 +4088,8 @@ test("imported types count leading lifetimes separately from nested type argumen
     const file=join(src,"src/lib.rs"),m=moduleIndex(src,out,hostCfg(),undefined,join(src,"../sys"));
     const run=(ty:string)=>translateItems("use std::borrow::Cow; pub type Value = "+ty+";","compat",
       m.resolver(file,m.target(file),()=>undefined,true));
-    expect(run("Cow<'static, str>")).toContain("export type Value = Cow<str>;");
-    expect(run("std::borrow::Pair<'_, '_, Cow<'static, str>>")).toContain("std__borrow.Pair<Cow<str>>");
+    expect(run("Cow<'static, str>")).toContain("export type Value = Cow<unknown, str>;");
+    expect(run("std::borrow::Pair<'_, '_, Cow<'static, str>>")).toContain('import("sysroot-std/borrow").Pair<unknown, unknown, Cow<unknown, str>>');
     for (const invalid of ["Cow<str>","Cow<'_, '_, str>","Cow<str, '_>","std::borrow::Pair<'_, Cow<'_, str>>"])
       expect(()=>run(invalid)).toThrow("生命週期參數");
   });
@@ -12302,5 +12302,36 @@ pub struct Shadow<ty, K = ty::Kind<ty, ty>> { field: K }`,
     expect(()=>run(src.replace("ir::Candidate<T, U>","ir::Candidate<T>"))).toThrow("型別參數");
     for (const name of ["Missing","Wrong","Unknown","Shadow"])
       expect(()=>run("use renamed as ir; pub type Result<T> = ir::"+name+"<T>;")).toThrow();
+  });
+});
+
+test("external Entry aliases retain lifetime identity on qualified and renamed imports",async()=>{
+  const aliases=readFileSync("compiler/rustc_data_structures/src/fx.rs","utf8").split("\n")
+    .filter(line=>line.startsWith("pub type Index") && line.includes("Entry<")).join("\n");
+  const src="use indexmap::map::Entry as Named;\n"+aliases+"\npub type Borrowed<'a, K, V> = Named<'a, K, V>;";
+  await fixture({
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nindexmap="=2.14.2"',
+    "demo/src/lib.rs":src,
+    "../indexmap/Cargo.toml":manifest.replace("demo","indexmap")+'\nversion="2.14.2"',
+    "../indexmap/src/lib.rs":"pub mod map;",
+    "../indexmap/src/map.rs":"pub enum Entry<'a,K,V> { Occupied(OccupiedEntry<'a,K,V>) } pub struct OccupiedEntry<'a,K,V>(&'a K, V);",
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs");
+    const m=moduleIndex(root,out,hostCfg(),new Map(),undefined,[join(root,"../indexmap")]);
+    const target=m.target(file);
+    const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+    const ts=run(src);
+    expect(ts).toContain('import("indexmap/map").Entry<$a, K, V>');
+    expect(ts).toContain('import("indexmap/map").OccupiedEntry<$a, K, V>');
+    expect(ts).toContain('Named<$a, K, V>');
+    expect(similarity(src,ts)).toBeGreaterThanOrEqual(.6);
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const decl=readFileSync(join(out,paths["type:indexmap-2.14.2::map::Entry"][0]),"utf8");
+    expect(decl).toContain('Entry<$L0, K, V>');
+    expect(decl).toContain('readonly ["indexmap-2.14.2::map::Entry", $L0, K, V]');
+    expect(()=>run(src.replace("::Entry<'a, K, V>","::Entry<K, V>"))).toThrow("生命週期");
+    expect(()=>run(src.replace("Named<'a, K, V>","Named<'b, K, V>"))).toThrow("未宣告的生命週期");
   });
 });
