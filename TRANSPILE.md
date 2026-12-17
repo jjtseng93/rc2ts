@@ -1828,3 +1828,13 @@ rustc_type_ir/src/ty_kind.rs 的 InferTy 有六個單欄位變體。解析器在
 大部分欄位以數字測試資料搭配 as never 檢查執行期排列。另以具體的字串型別測試 Slice 和 UTF-8 emoji，以實際 IntVid 測試 Infer(IntVar(...))。這些測試不代表已建立完整 TyCtxt。未指定的關聯型別保留 unknown，尚未翻譯 Interner 方法、完整 ty_kind.rs 或 typetree_from_ty_impl_inner 的 match。
 
 完整測試 248 項通過。整樹兩架構各 26 份完整檔案，匯入稽核報告和輸出與上一版相同。
+
+### 型別和變體同名時的值查找（ty::Alias 和 ty::Placeholder 已驗證）
+
+rustc_type_ir 明確匯出 Alias 與 Placeholder 結構，同時透過 TyKind::* 匯出同名變體。rustc_middle::ty 又明確匯入 Alias 型別別名。現在解析運算式時，遇到型別別名或具名欄位結構會追蹤值命名空間中的匯入，先核對明確綁定再核對萬用匯入，保留可見性並阻止循環與歧義。型別查找仍會回傳原本的別名或結構。這一步未涵蓋同一個本地 use 綁定同時作為型別和值使用的所有情況。
+
+以解析器依序要求 30 個 ty 模組的變體，再翻譯 use crate::ty。產生的命名空間與原始 TyKind 模組共用全部 30 個成員。與上一階段的建構探針逐項比對結果一致。宣告相似度維持 68.09%，兩架構各 271 檔通過嚴格檢查，Bun、ARM64 原生和 QEMU x64 結果相同。ARM64 Native AOT proven 7、guarded 0、unknown 1、causes 0。另以測試資料確認同名的公開型別無法讓私有變體變成公開，兩個不同的萬用匯入來源也不能任選其一。
+
+尚待處理的型別問題來自 rustc_middle/src/ty/sty.rs 的 TyKind<'tcx> = ir::TyKind<TyCtxt<'tcx>>。測試函式回傳 ty::Slice(value) 或 ty::Infer(ty::IntVar(id)) 時，回傳型別仍會使用不透明的 TyKind 宣告，嚴格檢查報 TS2741。實驗中改用具體的泛型別名，並讓 Slice 保留實參型別後可通過，也能拒絕把數字當作 Ty。這個實驗只改動暫存的輸出，尚未整合到翻譯器。
+
+完整測試 251 項通過。兩架構整樹輸出與合併匯入稽核維持不變，完整翻譯 26 份。

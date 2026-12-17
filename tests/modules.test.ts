@@ -7339,3 +7339,72 @@ test("generic enum imports verify associated types and nested argument arities a
         m.resolver(file,m.target(file),()=>undefined,true))).toThrow();
   });
 });
+
+test("constructor paths survive explicit aliases and braced structs in the type namespace",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub enum Choice { Present, Missing }
+      pub use Choice::*;
+      pub type Present = u32;
+      pub struct Missing { pub field: u32 }
+      pub mod api { pub use crate::*; }
+    `,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed::api;",
+  },async(root,out)=>{
+    const m=moduleIndex(root,out),file=join(root,"client/src/lib.rs"),target=m.target(file);
+    const src=`use renamed::api;
+      pub fn first() -> api::Choice { api::Present }
+      pub fn second() -> api::Choice { api::Missing }`;
+    const ts=translate(src,target,m.resolver(file,target,()=>undefined,true));
+    expect(m.resolvePath(file,["api","Present"])?.kind).toBe("type");
+    expect(m.resolvePath(file,["api","Missing"])?.kind).toBe("struct");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const api=await import(target);
+    expect([api.first(),api.second()]).toEqual([0,1]);
+  });
+});
+
+test("same-name type declarations do not grant visibility or resolve ambiguous variant globs",async()=>{
+  for (const [uses,why] of [["use First::*;","不可見"],["pub use First::*; pub use Second::*;","值名稱衝突"]]) {
+    await fixture({
+      "library/Cargo.toml":library,
+      "library/src/lib.rs":`pub enum First { Shared, Left } pub enum Second { Shared, Right }
+        pub type Shared = usize; ${uses}`,
+      "client/Cargo.toml":client,
+      "client/src/lib.rs":"use renamed as api;",
+    },async(root,out)=>{
+      const m=moduleIndex(root,out),file=join(root,"client/src/lib.rs"),target=m.target(file);
+      expect(()=>translate("use renamed as api; pub fn first() -> api::First { api::Shared }",target,
+        m.resolver(file,target,()=>undefined,true))).toThrow(why);
+    });
+  }
+});
+
+test("all TyKind constructors resolve through the original ty module in value position",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_middle/src/ty/typetree.rs");
+  const raw=readFileSync(join(root,"rustc_type_ir/src/ty_kind.rs"),"utf8");
+  const declaration=raw.match(/pub enum TyKind<I: Interner> \{[^]+?\n\}/)![0];
+  const names=Array.from(declaration.matchAll(/^    (\w+)(?:\(.*\))?,/gm),m=>m[1]);
+  await fixture({},async(_,out)=>{
+    const m=moduleIndex(root,out),target=m.target(file),r=m.resolver(file,target,()=>undefined,true);
+    for (const name of names) {
+      const value=r.qualified!(["ty",name],[],false,[]);
+      expect(value?.name).toBe("ty."+name);
+      expect(value?.generic).toBe(true);
+    }
+    const ts=translate("use crate::ty;",target,r);
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const probe=join(out,"probe.ts");
+    await Bun.write(probe,ts+`
+      import { TyKind } from "enum:rustc_type_ir::ty_kind::TyKind";
+      console.log(Object.keys(TyKind).length,Object.keys(TyKind).every(k=>ty[k]===TyKind[k]));
+    `);
+    const run=Bun.spawnSync([process.execPath,probe]);
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("30 true");
+  });
+});

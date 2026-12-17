@@ -156,6 +156,7 @@ type SymbolDef = {
   explicitParameters?:string[];
   defaults?:Map<string,string>;
   namedStruct?:boolean;
+  braced?:boolean;
   flags?:FlagInvocation;
   integerPattern?:string[];
   regionAlias?:ReturnType<typeof regionAlias>;
@@ -434,6 +435,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             (def.genericFields ??= new Map()).set(tokens[j+1],{type,optional});
         }
       }
+      if (kind==="struct" && !foreign && tokens[itemEnd(tokens,end)-1]==="}") def.braced=true;
       if (kind==="struct" && vis==="pub" && !foreign && tokens[open]==="{") {
         const stop=groupEnd(tokens,open)-1;
         if (!depth) {
@@ -1657,6 +1659,39 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return candidate ?? macro;
   }
+  // A type alias or braced struct has no constructor in the value
+  // namespace. An explicit type import cannot hide an enum variant
+  // brought in by a glob, even across several public reexports.
+  function asValue(item:Resolved,seen=new Set<string>()):Resolved|undefined {
+    if (item.variant || !(item.def.kind==="type" || item.def.braced)) return item;
+    const {via:scope,name}=item;
+    const key=scopeKey(scope.crate,scope.file,scope.inline)+"::"+name;
+    if (seen.has(key)) return;
+    const next=new Set(seen).add(key);
+    for (const glob of [false,true]) {
+      let candidate:Resolved|undefined;
+      for (const u of scope.uses) {
+        if (u.glob!==glob || u.selfImport || (!glob && u.local!==name)) continue;
+        const base=follow(scope,u.path,new Set(),u.extern,glob);
+        if (!base || base.def.external) continue;
+        const source=glob ? member(base,name,new Set()) : base;
+        const binding=source && asValue(source,next);
+        if (!binding || !visible(binding,scope) || binding.def.module || binding.def.kind==="macro" ||
+            (!binding.variant && ["trait","enum","union"].includes(binding.def.kind))) continue;
+        if (candidate && !sameBinding(candidate,binding)) throw new SyntaxError("值名稱衝突 "+name);
+        candidate=glob && restrictedGlob(scope,u.vis,binding) ? binding : rebind(scope,name,u.vis,binding);
+      }
+      if (candidate) return candidate;
+    }
+  }
+
+  function valueVariant(item:Resolved,scope:Scope) {
+    if (item.def.owner.crate.sourceRoot!==root) return item;
+    const value=asValue(item);
+    if (!value?.variant) return item;
+    if (!visible(value,scope)) throw new SyntaxError("變體不可見 "+item.name);
+    return value;
+  }
   function member(item: Resolved, name: string, seen: Set<string>,prefix=false): Resolved | undefined {
     if (item.def.module) {
       const result=lookup(item.def.module,name,seen,prefix);
@@ -2826,8 +2861,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Discover function input and result enums before erasing any
       // type-only uses. Rust use declarations are independent of order.
       const importedItems=uses.map(u=>{
-        const item=imported(scope,u,block ? [uses,...(directives.outer ?? [])] : []);
+        let item=imported(scope,u,block ? [uses,...(directives.outer ?? [])] : []);
         if (!item) throw new SyntaxError("尚未解析匯入 " + u.path.join("::"));
+        if (!u.glob && !u.vis && !u.selfImport && (u.enumNamespace ||
+            (directives.valueUses?.has(u.local) && !directives.signatureArities?.has(u.local))))
+          item=valueVariant(item,scope);
         const {def,via}=item;
         if (aliases && managed && !u.glob && !u.vis && def.dispatch && via===def.owner &&
             via!==scope && !nested.length && visible(item,scope)) {
@@ -4181,7 +4219,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const typeParents:{scope:Scope;local:string}[]=[];
       for (let i=count;i<path.length;i++) {
         if (!type && item.def.kind==="struct" && item.def.hasConstructor && path[i]==="new" && i===path.length-1) break;
-        const found=member(item,path[i],new Set(),i+1<path.length);
+        let found=member(item,path[i],new Set(),i+1<path.length);
+        if (found && !type && i+1===path.length) found=valueVariant(found,scope);
         if (!found) throw new SyntaxError("無法解析路徑 "+path.join("::"));
         if (!visible(found,scope)) throw new SyntaxError("項目不可見 "+path.join("::"));
         if (type && local && item.def.module && found.def.module)
