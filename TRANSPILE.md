@@ -1660,3 +1660,9 @@ u128.wrapping_sub 在相容層使用 BigInt.asUintN(128, lhs - rhs)。用 namesp
 透過套件來源的巨集規則解析公開旗標結構，逐層核對公開常數、empty() 到內部旗標的轉送、整數 Bits 的 EMPTY 實作。只接受已展開且使用 1 左移整數常值的具名旗標。目前支援 u8、u16 和 u32 的低 31 位元。沒有可核對的套件、超出寬度、未知常數或缺少空值實作都不能產生執行期模組。具名匯入使用獨立模組與 ReturnType 保留 MemFlags.empty()。只匯入型別的宣告使用 number，TS 本身不會阻止兩個數值旗標互傳，翻譯器另檢查轉送方法的 Rust 型別名稱。
 
 上游 bitflags 2.13.2 的 MemFlags 模組相似度為 60.00%。將套件名改為 bits 的人工測試只有 59.29%，已保留相似度阻擋。builder.rs 片段延伸至 inbounds_nuw_gep，相似度 60.76%，包含原本的 store、store_to_place 和 store_to_place_with_flags，改由測試後端實作 store_with_flags。Bun、ARM64 Native AOT 與 QEMU x64 都得到 0、3、8 並拒絕不應有的額外資料。兩架構各通過 349 個檔案的嚴格檢查，Native AOT 為 proven 53、guarded 0、unknown 0、causes 0。完整 builder.rs 下一個待處理的是 ptradd 轉送給 gep 時的 Size::from_bytes(1)。
+
+### 匯入單欄位結構的整數建構方法
+
+已支援 trait 轉送參數中的 Size::from_bytes(1)。從匯入來源核對公開固有方法、單一 u64 欄位、TryInto 的前置匯入和完整的 try_into().ok().unwrap() 後，將用到的方法合併成呼叫端的同名 const 物件，保留 Size.from_bytes(1)。同一檔案只產生一次。型別沿用原始模組的宣告，私有欄位限建構時使用。現階段只接受非負、符合 i32 範圍的無後綴整數或明示 u64 的常值。相容層只支援這條連續轉換，沒有實作一般 Result 或自訂 TryInto。測試涵蓋改名、改變方法本體、最大 u64、溢位、負值和不精確的 number。
+
+Size 的 impl 建構方法片段相似度 62.69%。builder.rs 片段延伸至 pointercast，另保留後方的 icmp 簽名，相似度 60.86%。兩架構各通過 349 個檔案的嚴格檢查。Bun、ARM64 Native AOT 和 QEMU x64 的測試後端都收到兩次 1n 的步幅，ptradd(7, 4) 與 inbounds_ptradd(11, 5) 分別回傳 11 和 16。Native AOT 為 proven 56、guarded 0、unknown 0、causes 0。完整 builder.rs 下一個待處理的是 cast_float_to_int 的連鎖 if let、元組解構、斷言與 match。

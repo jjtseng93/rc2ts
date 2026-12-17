@@ -1,5 +1,5 @@
 import { flagInfo, flagName, type FlagInvocation } from "./bitflags";
-import { scalarRecord, recordConstants, recordModule, type RecordConstant } from "./record-constants";
+import { checkedConstructors, type CheckedConstructor, scalarRecord, recordConstants, recordModule, type RecordConstant } from "./record-constants";
 import { BoundReader, contextBinding, contextResult, methodOffset } from "./trait-bounds";
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
@@ -102,6 +102,7 @@ type Scope = Directives & {
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
   emptyBits?:Set<string>;
+  constructors?:Map<string,CheckedConstructor>;
   recordMembers?:Map<string,Map<string,RecordConstant>>;
   qualified: Set<string>;
   references: Set<string>;
@@ -476,6 +477,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             if (tokens[j]==="pub" && tokens[j+1]==="fn" && tokens.slice(j+3,j+8).join(" ")==="( & self ) ->" &&
                 tokens[j+9]==="{") (scope.enumAccessors ??= new Map()).set(name+"::"+tokens[j+2],tokens[j+8]);
           }
+        }
+        if (!foreign) for (const [id,ctor] of checkedConstructors(tokens,end,i-1)) {
+          const table=scope.constructors ??= new Map(),key=name+"::"+id;
+          if (table.has(key)) ctor.field="";
+          table.set(key,ctor);
         }
         if (!foreign) for (const [id,constant] of recordConstants(tokens,end,i-1)) {
           const table=scope.recordMembers ??= new Map();
@@ -3510,6 +3516,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (aliases && managed) resolveItems.flagMembers=binding=>{
       const item=imported(scopeAt([]),binding);
       return item && !item.variant ? verifiedFlags(item.def)?.members : undefined;
+    };
+    if (aliases && managed) resolveItems.checkedConstructor=(binding,method)=>{
+      const scope=scopeAt([]),item=imported(scope,binding);
+      if (!item || item.variant || !visible(item,scope)) return;
+      const def=item.def,owner=def.owner,ctor=owner.constructors?.get(def.name+"::"+method);
+      if (!ctor || def.scalarRecord?.type!=="u64" || def.scalarRecord.field!==ctor.field ||
+          owner.crate.sourceRoot!==root || load(owner.file)!==undefined || owner.typePrelude===false ||
+          !["2021","2024"].includes(owner.crate.edition) || lookup(owner,"TryInto",new Set()) ||
+          lookup(owner,"u64",new Set())) return;
+      return ctor;
     };
     if (aliases && managed) resolveItems.hasRecordConstants=binding=>{
       const def=imported(scopeAt([]),binding)?.def;

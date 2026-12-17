@@ -1,4 +1,5 @@
-import { ArrayIter, type ExactSizeIterator, type Fixed, type Pair, type mut } from "../src/compat";
+import { u64, ArrayIter, type ExactSizeIterator, type Fixed, type Pair, type mut } from "../src/compat";
+import { checkedConstructors, constructorObject } from "../src/record-constants";
 import { indexType } from "../src/index-type";
 import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
@@ -5815,6 +5816,32 @@ impl_bits!(u8,i8,);
 }`
 };
 
+test("checked constructors require the complete inherent conversion and matching local",()=>{
+  const source=`impl Length {
+    pub fn new_units(input: impl TryInto<u64>) -> Length {
+      let input: u64 = input.try_into().ok().unwrap();
+      Length { units: input }
+    }
+  }`;
+  const scan=(s:string)=>{
+    const tokens=rustTokens(s);
+    return checkedConstructors(tokens,0,tokens.length-1);
+  };
+  const ts=constructorObject("Length",scan(source));
+  expect(ts).toContain("new_units($input: TryInto<u64>): Length");
+  expect(ts).toContain("{ units: input }");
+  for (const bad of [source.replace("unwrap()","unwrap_or(0)"),source.replace("units: input","units: 1"),
+                     source.replace("pub fn","fn"),source.replace("TryInto<u64>","TryInto<u32>")])
+    expect(scan(bad).size).toBe(0);
+});
+
+test("integer TryInto preserves exact u64 bounds and rejects lossy numbers",()=>{
+  const unwrap=(n:number|bigint)=>u64.try_into(n).ok().unwrap();
+  expect(unwrap(0)).toBe(0n);
+  expect(unwrap(0xffff_ffff_ffff_ffffn)).toBe(0xffff_ffff_ffff_ffffn);
+  for (const n of [-1,-1n,0.25,2**53,1n<<64n]) expect(()=>unwrap(n)).toThrow(RangeError);
+});
+
 test("SSA builder context resolves all backend slots, shared query bounds and Deref through the parent alias",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
   const file=join(dir,"builder.rs"),parent=join(dir,"mod.rs"),upstream=readFileSync(file,"utf8");
@@ -6077,8 +6104,18 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(render(file,stores.replace("MemFlags::empty()","MemFlags::VOLATILE"))).toContain("align, MemFlags.VOLATILE)");
       expect(()=>render(file,stores.replace("MemFlags::empty()","MemFlags::MISSING"))).toThrow("未匯出旗標");
       expect(()=>render(file,stores.replaceAll("flags: MemFlags","flags: Size"))).toThrow("後續方法");
-      outputs.set(file,storeTs);
-      await Bun.write(index.target(file),storeTs);
+      const pointers=stores.replace("Scalar, Size,","Scalar, Signedness, Size,")
+        .replace("    fn icmp(",upstream.slice(upstream.indexOf("    fn ptradd("),upstream.indexOf("    fn cast_float_to_int("))+"    fn icmp(");
+      const pointerTs=render(file,pointers);
+      expect(similarity(pointers,pointerTs)).toBeGreaterThanOrEqual(.6);
+      expect(pointerTs).toContain("this.gep(Size.from_bytes(1), ptr, offset)");
+      expect(pointerTs.match(/const Size =/g)).toHaveLength(1);
+      expect(render(file,pointers.replace("from_bytes(1)","from_bytes(18446744073709551615u64)")))
+        .toContain("Size.from_bytes(18446744073709551615n)");
+      for (const bad of ["from_bits(1)","from_bytes(18446744073709551616u64)","from_bytes(2147483648)","from_bytes(ptr)"])
+        expect(()=>render(file,pointers.replace("from_bytes(1)",bad))).toThrow();
+      outputs.set(file,pointerTs);
+      await Bun.write(index.target(file),pointerTs);
       await index.writePaths(outputs);
       const flagSource=readFileSync(join(dir,"../lib.rs"),"utf8");
       const begin=flagSource.indexOf("bitflags::bitflags! {");
@@ -6095,6 +6132,8 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       import * as updated from "./rustc_codegen_ssa/src/traits/builder";
       const calls:string[]=[];
       class ContextBranch extends updated.Base {
+        gep(size:{raw:bigint},ptr:number,offset:number){ calls.push(String(size.raw)); return ptr+offset; }
+        inbounds_gep(size:{raw:bigint},ptr:number,offset:number){ calls.push(String(size.raw)); return ptr+offset; }
         cx() {
           calls.push("cx");
           return {const_bool:(v:boolean)=>Number(v),type_ptr:()=>64};
@@ -6113,6 +6152,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       const place={llval:40,llextra:null,align:{pow2:2}};
       import * as F from "rustc_codegen_ssa/MemFlags";
       const writer=new ContextBranch();
+      calls.push(writer.ptradd(7,4),writer.inbounds_ptradd(11,5));
       writer.store_to_place(7,place);
       writer.store_to_place_with_flags(8,place,F.VOLATILE | F.NONTEMPORAL);
       writer.store_to_place_with_flags(9,place,F.CAPTURES_READ_ONLY);
@@ -6155,7 +6195,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(run.stderr.toString()).toBe("");
       const calls=JSON.parse(run.stdout.toString());
       const max=String((1n<<128n)-1n);
-      expect(calls).toEqual(["cx","deref","cx","1,-64,0,0","7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
+      expect(calls).toEqual(["cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false]);
     }
   });

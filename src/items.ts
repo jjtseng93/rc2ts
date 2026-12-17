@@ -1,6 +1,7 @@
 import { traitIntersection } from "./associated-types";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
+import { constructorObject, type CheckedConstructor } from "./record-constants";
 import { integerText } from "./package-constants";
 import { unitEnum } from "./unit-enum";
 import { constSliceElement, configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
@@ -508,6 +509,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   function variantOwner(name:string) {
     return variantBinding(name)?.alias;
+  }
+  const constructors=new Map<string,Map<string,CheckedConstructor>>();
+  function checkedConstructor() {
+    const name=peek(),method=tokens[pos+2];
+    if (nested.length || tokens[pos+1]!=="::" || tokens[pos+3]!=="(") return;
+    const binding=uses.find(u=>!u.glob && !u.vis && u.local===name);
+    const ctor=binding && resolveUse.checkedConstructor?.(binding,method);
+    if (!ctor) return;
+    if (bindings.has("TryInto") || bindings.has("u64") || paramsByName.has(name) || locals.has(name) ||
+        frames.some(frame=>frame.some(u=>u.glob || u.local===name))) throw new SyntaxError("建構方法名稱衝突 "+name);
+    const raw=tokens[pos+4],value=integerText(raw,raw.endsWith("u64") ? "u64" : undefined);
+    if (value===undefined || (!value.endsWith("n") && Number(value.replaceAll("_",""))>0x7fffffff))
+      throw new SyntaxError("無法確認整數型別 "+raw);
+    erasedPositions.add(pos);
+    sequence(name,"::",method,"(",raw,")");
+    const methods=constructors.get(name) ?? new Map<string,CheckedConstructor>();
+    methods.set(method,ctor);
+    constructors.set(name,methods);
+    imports.add("u64");
+    imports.add("type TryInto");
+    return tsName(name)+"."+method+"("+value+")";
   }
   function flagValue() {
     const name=peek();
@@ -2607,10 +2629,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         while (!take(")")) {
           const arg=peek(),param=target?.params[args.length];
           const expected=param?.slice(param.indexOf(": ")+2);
-          const flag=flagValue();
-          if (flag) {
+          const value=flagValue() ?? checkedConstructor();
+          if (value) {
+            if (params.some(p=>p.startsWith(arg+": "))) throw new SyntaxError("方法參數遮蔽 "+arg);
             types.push(arg);
-            args.push(flag);
+            args.push(value);
           } else {
             ident();
             if (take(".")) {
@@ -3228,6 +3251,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   for (const [name,lines] of afterDefinition) {
     if (lines.length) items[definitionPositions.get(name)!]+="\n"+lines.join("\n");
   }
+  for (const [name,methods] of constructors) items.unshift(constructorObject(tsName(name),methods));
   items.push(...after);
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
   if (imports.size) {

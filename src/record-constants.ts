@@ -50,3 +50,37 @@ export function recordModule(name:string,record:Field,members:Map<string,RecordC
   checkSimilarity(name,[...source,"}"].join("\n"),ts);
   return ts;
 }
+
+// Match the complete conversion and record expression, including Rust's
+// shadowing let. A constructor name alone promises no particular conversion.
+export type CheckedConstructor={field:string;arg:string;source:string};
+export function checkedConstructors(tokens:string[],start:number,end:number) {
+  const name=tokens[start+1],found=new Map<string,CheckedConstructor>();
+  for (let i=start+3;i<end;i++) {
+    if (["(","[","{"].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
+    if (tokens[i]!=="pub" || tokens[i+1]!=="fn") continue;
+    const method=tokens[i+2],arg=tokens[i+4];
+    if (!safe(method) || !safe(arg) || arg==="u64") continue;
+    const prefix=("pub fn "+method+" ( "+arg+" : impl TryInto < u64 > ) -> "+name+
+      " { let "+arg+" : u64 = "+arg+" . try_into ( ) . ok ( ) . unwrap ( ) ; "+name+" {").split(" ");
+    const j=i+prefix.length,field=tokens[j];
+    if (!prefix.every((word,k)=>word===tokens[i+k]) || !safe(field) ||
+        tokens.slice(j+1,j+5).join(" ")!==": "+arg+" } }") continue;
+    found.set(method,{field:found.has(method) ? "" : field,arg,source:tokens.slice(i,j+5).join(" ")});
+    i=j+4;
+  }
+  return found;
+}
+
+export function constructorObject(name:string,methods:Map<string,CheckedConstructor>) {
+  const lines=["const "+name+" = {"],source=["impl "+name+" {"];
+  for (const [id,{field,arg,source:body}] of methods) {
+    source.push(body);
+    lines.push("    "+id+"($"+arg+": TryInto<u64>): "+name+" {",
+      "        let "+arg+": u64 = u64.try_into($"+arg+").ok().unwrap();",
+      "        return <"+name+" & { "+field+": u64 }>{ "+field+": "+arg+" };","    },");
+  }
+  const ts=[...lines,"};"].join("\n");
+  checkSimilarity(name,[...source,"}"].join("\n"),ts);
+  return ts;
+}

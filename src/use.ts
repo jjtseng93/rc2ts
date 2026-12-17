@@ -65,6 +65,7 @@ export type ResolveUse = {
   integerPattern?:(binding:Use,fields:string[])=>boolean;
   genericField?:(binding:Use,field:string,argument:string,expected?:string|Use)=>boolean;
   flagMembers?:(binding:Use)=>ReadonlySet<string>|undefined;
+  checkedConstructor?:(binding:Use,method:string)=>import("./record-constants").CheckedConstructor|undefined;
   hasRecordConstants?:(binding:Use)=>boolean;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
   tupleDispatch?:(binding:Use,uses:Use[])=>Map<string,string[]>|undefined;

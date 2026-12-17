@@ -20,6 +20,19 @@ export const u128 = {
 export type f64 = number;
 export type u32 = number;
 export type u64 = bigint;
+export type TryInto<T> = T | number;
+// Only the checked integer conversion followed by ok().unwrap() is lowered.
+class CheckedU64 {
+  constructor(private value: TryInto<u64>) {}
+  ok() { return this; }
+  unwrap(): u64 {
+    if (typeof this.value==="number" && !Number.isSafeInteger(this.value)) throw new RangeError("invalid u64");
+    const n=BigInt(this.value);
+    if (BigInt.asUintN(64,n)!==n) throw new RangeError("invalid u64");
+    return n;
+  }
+}
+export const u64 = { try_into(value: TryInto<u64>) { return new CheckedU64(value); } };
 export type u8 = number;
 export type u16 = number;
 export type usize = number;
