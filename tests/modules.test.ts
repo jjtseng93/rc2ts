@@ -12249,7 +12249,13 @@ pub fn existential_auto_trait(id: DefId) -> ty::ExistentialPredicate<'static> { 
       const forwarding='import("rustc_middle::ty::RegionEqPredicate").RegionEqPredicate<$L0>';
       expect(await build([[consumer,calls]])).not.toContain(forwarding);
       expect(await build([[predicate,provider]],true)).toContain(forwarding);
-      expect(await build([[predicate,provider],[consumer,calls]])).toContain(forwarding);
+      const source=readFileSync(predicate,"utf8");
+      const full="use rustc_type_ir as ir;\nuse crate::ty::{self, Ty, TyCtxt};\n"+
+        source.slice(source.indexOf("pub type "),source.indexOf("/// A statement"));
+      expect(full.match(/^pub type /gm)).toHaveLength(26);
+      expect(await build([[predicate,full],[consumer,calls]])).toContain(forwarding);
+      const candidate=readFileSync(join(dest,"rustc_type_ir/src/predicate.SelectAssocCandidate.types.d.ts"),"utf8");
+      expect(candidate).toContain('K = import("type:rustc_type_ir::term_kind::AliasTermKind").AliasTermKind<I>');
       for (const name of ["RegionConstraint","ExistentialPredicate"]) {
         const source=ir.match(new RegExp("pub enum "+name+"<[^]*?\\n}"))![0];
         const fields=readFileSync(join(dest,"rustc_type_ir/src/predicate."+name,"fields.ts"),"utf8");
@@ -12264,3 +12270,37 @@ pub fn existential_auto_trait(id: DefId) -> ty::ExistentialPredicate<'static> { 
     }
   });
 },60000);
+
+test("qualified defaults bind earlier parameters through the defining crate's reexports",async()=>{
+  const src=`use renamed as ir;
+use renamed::Candidate;
+pub type Inferred<T, U> = ir::Candidate<T, U>;
+pub type Explicit<T, U> = Candidate<T, U, ir::Kind<U, T>>;`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod origin; mod value; pub use origin::Pair as Kind; pub use value::*;",
+    "library/src/origin.rs":"pub struct Pair<A, B>(A, B);",
+    "library/src/value.rs":`use crate as ty;
+pub struct Candidate<I, J, K = ty::Kind<J, I>> { field: K }
+pub struct Missing<I, K = ty::Other<I>> { field: K }
+pub struct Wrong<I, K = ty::Kind<I>> { field: K }
+pub struct Unknown<I, K = ty::Kind<I, X>> { field: K }
+pub struct Shadow<ty, K = ty::Kind<ty, ty>> { field: K }`,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":src+"\nmod ty { pub struct Kind<A,B>(B,A); }",
+  },async(root,out)=>{
+    const file=join(root,"client/src/lib.rs"),m=moduleIndex(root,out),target=m.target(file);
+    const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+    const ts=run(src);
+    expect(ts).toContain("ir.Candidate<T, U>");
+    expect(ts).toContain("Candidate<T, U, ir.Kind<U, T>>");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const config=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const decl=readFileSync(join(out,config["type:library::value::Candidate"][0]),"utf8");
+    expect(decl).toContain('K = import("type:library::origin::Pair").Pair<J, I>');
+    expect(()=>run(src.replace("ir::Candidate<T, U>","ir::Candidate<T>"))).toThrow("型別參數");
+    for (const name of ["Missing","Wrong","Unknown","Shadow"])
+      expect(()=>run("use renamed as ir; pub type Result<T> = ir::"+name+"<T>;")).toThrow();
+  });
+});

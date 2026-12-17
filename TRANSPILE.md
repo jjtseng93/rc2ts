@@ -2831,3 +2831,11 @@ RegionConstraint 和 ExistentialPredicate 的欄位包含 OutlivesClause<I, I::G
 rustc_middle/src/ty/predicate.rs 的七個別名加匯入相似度 60.21%，五個測試呼叫函式 68.72%。兩架構的測試輸出各通過 273 檔 strict 檢查。傳錯欄位型別和混用不同生命週期標記分別觸發 TS2345 和 TS2322。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 的五種建構子結果相同，包含 🦀。ARM64 Native AOT 的 causes 為 0。
 
 完整測試 389 項通過，0 項失敗。Bun check --strict 通過 303 檔。五組匯入稽核合計涵蓋 2,277 檔，報告未變。ARM64 和 x64 整樹各完成 42 檔，輸出與其餘 2,235 檔的錯誤清單未變。
+
+### 匯入型別的泛型預設值引用其他模組
+
+rustc_type_ir 的 SelectAssocCandidate<I, K> 在省略 K 時使用 ty::AliasTermKind<I>。現在從定義所在模組解析路徑、轉匯出與原始名稱，檢查可見性和引數數量後，以 import 型別引用同一份宣告。引數可以按不同順序引用先前的型別參數。尚未支援任意巢狀運算式或關聯型別作為預設引數。
+
+rustc_middle/src/ty/predicate.rs 開頭連續 26 個別名加必要匯入的相似度為 76.35%。兩架構各通過 280 檔 strict 檢查。省略 K 和明寫 AliasTermKind<TyCtxt<1>> 可互相賦值，換成 TyCtxt<2> 時兩個方向都得到 TS2344。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 的建構子測試輸出一致，ARM64 Native AOT causes 為 0。五組匯入稽核報告不變。整樹重建兩架構仍各完成 42 檔，只有 predicate.rs 的第一個錯誤由泛型語法推進至 lint 屬性。
+
+完整測試 390 項通過，0 項失敗。Bun check --strict 通過 303 檔。

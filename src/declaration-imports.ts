@@ -62,7 +62,9 @@ export function generatedImports(out:string,prefix:string) {
 
 // Rust places lifetime parameters before types. Keep their arity separate
 // from the parameters present in the emitted TypeScript declaration.
-export function typeParameters(tokens:string[],start:number,defaults?:Map<string,string>) {
+export type AppliedDefault={path:string[];args:string[]};
+export function typeParameters(tokens:string[],start:number,defaults?:Map<string,string>,
+                               applied?:Map<string,AppliedDefault>) {
   const names:string[]=[];
   const lifetimes=new Set<string>();
   if (tokens[start]!=="<") return {names,lifetimes:0};
@@ -92,6 +94,27 @@ export function typeParameters(tokens:string[],start:number,defaults?:Map<string
       if (!defaults) return;
       if (/^[A-Za-z_]\w*$/.test(tokens[i+1]) && [",",">"].includes(tokens[i+2]))
         defaults.set(names.at(-1)!,tokens[i+1]);
+      else if (applied && !names.includes(tokens[i+1])) {
+        // Only previously declared parameters can be substituted here.
+        const path:string[]=[],args:string[]=[];
+        let j=i+1;
+        while (j<tokens.length && /^[A-Za-z_]\w*$/.test(tokens[j])) {
+          path.push(tokens[j++]);
+          if (tokens[j]!=="::") break;
+          j++;
+        }
+        if (!path.length || tokens[j]!=="<" || tokens[j-1]==="::") continue;
+        j++;
+        while (names.slice(0,-1).includes(tokens[j])) {
+          args.push(tokens[j++]);
+          if (tokens[j]!==",") break;
+          j++;
+        }
+        if (args.length && tokens[j]===">" && [",",">"].includes(tokens[j+1])) {
+          applied.set(names.at(-1)!,{path,args});
+          i=j;
+        }
+      }
     } else if ([";","{","}","("].includes(word)) return;
   }
 }

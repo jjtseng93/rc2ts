@@ -20,7 +20,7 @@ import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, integerText, type IntegerLiteral } from "./package-constants";
 import { macroEnumPattern, macroEnum } from "./macro-enum";
 import { literalMatch, enumWithMatches, type LiteralMatch, numericEnum, packageEnum } from "./unit-enum";
-import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type EnumNamespace, type ForwardMember } from "./declaration-imports";
+import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type AppliedDefault, type EnumNamespace, type ForwardMember } from "./declaration-imports";
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
 import { containsAlias, projectAliases, type ModuleAlias } from "./module-paths";
 import { integrationTests, standaloneTargets, type AuditTargets } from "./audit-targets";
@@ -186,6 +186,7 @@ type SymbolDef = {
   parameters?:string[];
   explicitParameters?:string[];
   defaults?:Map<string,string>;
+  appliedDefaults?:Map<string,AppliedDefault>;
   namedStruct?:boolean;
   braced?:boolean;
   flags?:FlagInvocation;
@@ -467,7 +468,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         }
         if ((kind==="struct" || kind==="enum") && !params && !foreign && !depth) {
           const defaults=new Map<string,string>();
-          params=typeParameters(tokens,end+2,defaults);
+          const applied=new Map<string,AppliedDefault>();
+          params=typeParameters(tokens,end+2,defaults,applied);
+          if (applied.size) def.appliedDefaults=applied;
           def.explicitParameters=params?.names;
           if (defaults.size) def.defaults=defaults;
         }
@@ -3075,22 +3078,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // default in the defining module, including imports from its parent.
     function defaultedType(def:SymbolDef,alias?:string) {
       const params=def.explicitParameters;
-      if (!params || !def.defaults || def.owner.crate.sourceRoot!==root || def.lifetimes ||
+      if (!params || (!def.defaults && !def.appliedDefaults) || def.owner.crate.sourceRoot!==root || def.lifetimes ||
           def.owner.inline.length || def.vis!=="pub" || def.generated || def.foreign || def.expansion ||
           def.inferred || def.external || [def.name,...params].some(n=>tsName(n)!==n) ||
           !["enum","struct"].includes(def.kind)) return;
       const defaults=new Map<string,string>();
       for (const id of [...params].reverse()) {
-        const name=def.defaults.get(id);
-        if (!name || params.includes(name)) break;
-        const dep=lookup(def.owner,name,new Set())?.def;
-        if (!dep || dep.owner.crate.sourceRoot!==root || dep.owner.inline.length ||
-            dep.kind!=="struct" || dep.vis!=="pub" || dep.parameters?.length!==0 || dep.lifetimes ||
+        const applied=def.appliedDefaults?.get(id);
+        const name=def.defaults?.get(id);
+        const item=applied ? follow(def.owner,applied.path) :
+          name && !params.includes(name) ? lookup(def.owner,name,new Set()) : undefined;
+        if (!item || item.variant || !visible(item,def.owner)) break;
+        const dep=item.def;
+        if (dep===def || dep.owner.crate.sourceRoot!==root || dep.owner.inline.length ||
+            !(applied ? ["struct","enum","type"].includes(dep.kind) : dep.kind==="struct") ||
+            dep.vis!=="pub" || dep.parameters?.length!==(applied?.args.length ?? 0) || dep.lifetimes ||
             dep.generated || dep.inferred || dep.expansion || dep.foreign) break;
         const types=declaredTypes(dep.owner);
         if (!types.has(dep.name)) break;
         const spec=requestTypes(dep.owner,types,rustPath(dep.owner,dep.name));
-        defaults.set(id,"import("+JSON.stringify(spec)+")."+dep.name);
+        const args=applied ? "<"+applied.args.join(", ")+">" : "";
+        defaults.set(id,"import("+JSON.stringify(spec)+")."+dep.name+args);
       }
       if (!defaults.size) return;
       const path=target(def.owner.file).replace(/\.ts$/,"."+def.name+".types.d.ts");
