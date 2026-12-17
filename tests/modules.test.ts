@@ -721,7 +721,7 @@ extern crate std;
 declare!(Root);
 mod nested;
 mod disabled { #![no_implicit_prelude] declare!(Absent); }
-mod local { macro_rules! declare { ($n:ident)=>{pub struct $n;} } declare!(Local); }`,
+mod local { declare!(Earlier); macro_rules! declare { ($n:ident)=>{pub struct $n;} } declare!(Local); }`,
     "bare/src/nested.rs":"declare!(Child);",
     "empty/Cargo.toml":'[package]\nname="empty"\nedition="2024"',
     "empty/src/lib.rs":"#![no_core] declare!(Absent);",
@@ -738,6 +738,7 @@ mod local { macro_rules! declare { ($n:ident)=>{pub struct $n;} } declare!(Local
       const file=join(src,"bare/src/lib.rs");
       expect(m.resolvePath(file,["crate","Root"])?.kind).toBe("enum");
       expect(m.resolvePath(file,["crate","nested","Child"])?.kind).toBe("enum");
+      expect(m.resolvePath(file,["crate","local","Earlier"])?.kind).toBe("enum");
       expect(m.resolvePath(file,["crate","local","Local"])?.kind).toBe("struct");
       expect(m.resolvePath(file,["crate","disabled","Absent"])).toBeUndefined();
       expect(m.resolvePath(join(src,"empty/src/lib.rs"),["crate","Absent"])).toBeUndefined();
@@ -760,7 +761,7 @@ mod early { declare!(Early); }
 declare!(After);
 other!(Filtered);
 mod child;
-mod local { macro_rules! declare { ($n:ident)=>{pub struct $n;} } declare!(Local); }`,
+mod local { declare!(Earlier); macro_rules! declare { ($n:ident)=>{pub struct $n;} } declare!(Local); }`,
     "app/src/child.rs":`#![no_implicit_prelude]
 declare!(Absent);
 pub mod inner { declare!(AlsoAbsent); }`,
@@ -779,6 +780,7 @@ pub mod inner { declare!(AlsoAbsent); }`,
       const find=(path:string,id="app")=>m.resolvePath(join(src,id,"src/lib.rs"),["crate",...path.split("::")])?.kind;
       for (const name of ["Before","early::Early","After"]) expect(find(name)).toBe("enum");
       for (const name of ["Filtered","child::Absent","child::inner::AlsoAbsent"]) expect(find(name)).toBeUndefined();
+      expect(find("local::Earlier")).toBe("enum");
       expect(find("local::Local")).toBe("struct");
       expect(find("Legacy","old")).toBe("enum");
       expect(find("Disabled","modern")).toBeUndefined();
@@ -903,6 +905,52 @@ test("unit and integration tests have separate cfg, dev dependencies and shared 
       .toEqual(["demo/tests/a.rs","demo/tests/b/main.rs"]);
     expect(records.filter(r=>r.path==="helper::Tool")).toHaveLength(3);
   });
+});
+
+test("lazy modules inherit macro_rules at the mod declaration, including macro_use shadowing",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod before;
+macro_rules! declare { ($n:ident)=>{pub struct $n;} }
+mod first;
+mod inline { declare!(Inline); pub mod nested { declare!(Nested); } }
+#[macro_use] mod definitions;
+mod after;
+mod last;
+macro_rules! declare { ($n:ident)=>{pub const $n: bool = true;} }
+declare!(Root);`,
+    "src/before.rs":"declare!(Absent);",
+    "src/first.rs":"declare!(First);",
+    "src/definitions.rs":`declare!(Inherited);
+#[macro_use] mod nested { macro_rules! declare { ($n:ident)=>{pub enum $n { One }} } }
+pub macro named($n:ident) { pub struct $n; }`,
+    "src/after.rs":"declare!(After); named!(NotTextual);",
+    "src/last.rs":"macro_rules! declare { ($n:ident)=>{42} } declare!(NotAnItem);",
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    for (const reverse of [false,true]) {
+      const m=moduleIndex(src,out);
+      const cases=[
+        ["before::Absent",undefined],["first::First","struct"],["inline::Inline","struct"],
+        ["inline::nested::Nested","struct"],["definitions::Inherited","struct"],["after::After","enum"],
+        ["after::NotTextual",undefined],["last::NotAnItem",undefined],["Root","const"],
+      ] as const;
+      for (const [name,kind] of reverse ? [...cases].reverse() : cases)
+        expect(m.resolvePath(file,["crate",...name.split("::")])?.kind).toBe(kind);
+    }
+  });
+});
+
+test("rustc_public inherits both crate_def macros through ty and reexports their structs",()=>{
+  const base=join(process.cwd(),"compiler/rustc_public/src");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex("compiler","output",hostCfg(arch));
+    for (const name of ["AdtDef","CoroutineClosureDef","FnDef","FieldDef"]) {
+      const item=index.resolvePath(join(base,"lib.rs"),["crate","ty",name]);
+      expect(item?.kind).toBe("struct");
+      expect(item?.file).toBe(join(base,"ty/def.rs"));
+    }
+  }
 });
 
 test("explicit test features, include! and inner macro_use are scoped to their crate",async()=>{

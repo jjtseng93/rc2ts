@@ -78,7 +78,12 @@ type Crate = {
   sourceRules:(crate:Crate,path:string[],implicit?:boolean)=>Rule[]|undefined;
   macroSources: ReadonlyMap<string,Map<string,Rule[]>>;
 };
+// Child files are read lazily. Keep the macro_rules chain that was visible
+// at their declaration without copying every rule into every child.
+type TextualMacro = {name:string; rules:Rule[]; previous?:TextualMacro};
 type Scope = Directives & {
+  textual?:TextualMacro;
+  moduleMacros?:Map<string,TextualMacro>;
   unitImpls?:Map<string,Set<string>>;
   slotImpls?:NonNullable<ReturnType<typeof slotImpl>>[];
   symbolValues?:ReadonlyMap<string,string>;
@@ -99,7 +104,7 @@ type Scope = Directives & {
   rules: Map<string,Rule[]>;
   localMacros: Map<string,SymbolDef>;
   localEnums: {def:SymbolDef;frame:Directives["uses"]}[];
-  localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope}[];
+  localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope;textual?:TextualMacro}[];
   inputs: Map<string,ProcInput>;
   calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string}[];
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
@@ -306,10 +311,17 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           (scope.macroImports??=[]).unshift({crate:imported.path.at(-1)!,only:macroList});
       }
       if (scope.modules.length > count) {
-        const sub = child(scope,scope.modules[count].name,!macroUse);
+        const module=scope.modules[count].name;
+        if (scope.textual) (scope.moduleMacros??=new Map()).set(module,scope.textual);
+        const sub = child(scope,module,!macroUse);
         if (!sub) { macroUse=false; i=next; continue; }
-        for (const [name,def] of sub.localMacros) scope.localMacros.set(name,def);
-        for (const [name,rules] of sub.rules) scope.rules.set(name,rules);
+        scope.textual=sub.textual;
+        for (const [name,def] of sub.localMacros) {
+          scope.localMacros.set(name,def);
+          const rules=sub.rules.get(name);
+          if (rules) scope.rules.set(name,rules);
+          else scope.rules.delete(name);
+        }
       }
       macroUse = false;
       i = next;
@@ -715,7 +727,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (exported) scope.crate.macros.set(macro,def);
       exported = false;
       const rules = importRules(tokens.slice(end+4,groupEnd(tokens,end+3)-1));
+      scope.textual={name:macro,rules,previous:scope.textual};
       if (rules.length) scope.rules.set(macro,rules);
+      else scope.rules.delete(macro);
       continue;
     }
     if (kind === "macro") {
@@ -734,17 +748,20 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     let invocation = end;
     while (tokens[invocation+1] === "::") invocation+=2;
     if (tokens[invocation+1] === "!") {
-      let owner: Scope | undefined = scope;
       const macro = tokens[invocation];
       const path = invocation === end ? scope.uses.find(u=>u.local===macro && !u.extern)?.path : tokens.slice(end,invocation+1).filter(t=>t!=="::");
       const external = path && (externAvailable(scope.crate,path[0]) || scope.crate.dependencies.has(path[0]))
         ? scope.crate.macroSources.get(path[0])?.get(path.slice(1).join("::")) ?? scope.crate.sourceRules(scope.crate,path)
         : undefined;
       let rules = external;
-      if (invocation === end || (kind === "crate" && invocation === end+2)) {
-        if (kind === "crate") while (owner.parent) owner = owner.parent;
-        while (owner && !owner.rules.has(macro)) owner = owner.parent;
-        rules = owner?.rules.get(macro) ?? rules;
+      if (invocation === end) {
+        let binding=scope.textual;
+        while (binding && binding.name!==macro) binding=binding.previous;
+        rules = binding?.rules ?? scope.rules.get(macro) ?? rules;
+      } else if (kind === "crate" && invocation === end+2) {
+        let root=scope;
+        while (root.parent) root=root.parent;
+        rules=root.rules.get(macro) ?? rules;
       }
       if (rules) {
         const args = tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
@@ -785,7 +802,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (frames.length && tokens[j] === "mod" && tokens[j+2] === "{" && tokens[j-1] !== "::") {
         const end = groupEnd(tokens,j+2);
-        scope.localModules.push({name:tokens[j+1],body:tokens.slice(j+3,end-1),frame:frames[0]});
+        scope.localModules.push({name:tokens[j+1],body:tokens.slice(j+3,end-1),frame:frames[0],textual:scope.textual});
         j=end-1;
         continue;
       }
@@ -1271,11 +1288,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function scopeKey(crate:Crate,file:string,inline:string[]=[]) {
     return [crate.target ?? "normal",crate.name,crate.entry,file,...inline].join("::");
   }
-  function scopeFor(file: string, crate: Crate, dir: string, parent?: Scope, inline: string[] = [], body?: string[]): Scope {
+  function scopeFor(file: string, crate: Crate, dir: string, parent?: Scope, inline: string[] = [], body?: string[], textual?:TextualMacro): Scope {
     const key=scopeKey(crate,file,inline);
     const cached = scopes.get(key);
     if (cached) return cached;
     const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, noImplicitPrelude:parent?.noImplicitPrelude, typePrelude:parent?.typePrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:[], localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
+    scope.textual=textual;
     if (body) scan(scope,body,child);
     else {
       const parts=!parent && crate.fragments ? crate.fragments : [file];
@@ -1290,7 +1308,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const [n,mod] of scope.localModules.entries()) {
       // Different functions can each have their own `mod inner`. Their
       // parent for super:: is this module, not a synthetic block module.
-      mod.scope=scopeFor(file,crate,join(dir,mod.name),scope,[...inline,"#"+n,mod.name],mod.body);
+      mod.scope=scopeFor(file,crate,join(dir,mod.name),scope,[...inline,"#"+n,mod.name],mod.body,mod.textual);
     }
     scopes.set(key, scope);
     return scope;
@@ -1315,7 +1333,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (decl.body) {
       if (innerOnly && !innerMacroUse(decl.body)) return;
       const dir = decl.path ? resolve(scope.dir, decl.path) : stem;
-      const sub = scopeFor(scope.file,scope.crate,dir,scope,[...scope.inline,name],decl.body);
+      const sub = scopeFor(scope.file,scope.crate,dir,scope,[...scope.inline,name],decl.body,scope.moduleMacros?.get(name));
       const expansion=expandedModules.get(scope);
       if (expansion) markExpansion(sub,expansion);
       scope.children.set(name, sub);
@@ -1333,7 +1351,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (let s: Scope | undefined = scope; s; s=s.parent) {
       if (s.file === found[0]) throw new SyntaxError("循環 mod 宣告 " + name);
     }
-    const sub = scopeFor(found[0], scope.crate, decl.path ? dirname(found[0]) : stem, scope);
+    const sub = scopeFor(found[0], scope.crate, decl.path ? dirname(found[0]) : stem, scope,[],undefined,scope.moduleMacros?.get(name));
     if (sub.parent !== scope) throw new SyntaxError("同一來源對應多個模組 " + name);
     scope.children.set(name, sub);
     return sub;
@@ -1576,7 +1594,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         expandCallback(scope,local,args,seen);
         continue;
       }
-      if (!source && local?.kind!=="macro" && !scope.localMacros.has(path[0])) {
+      // In-scope textual macros were already handled by scan, even when
+      // their bodies emit no items. A later macro_rules cannot hide this call.
+      if (!source && local?.kind!=="macro") {
         const imported=importedMacro(scope,path[0]);
         if (!imported && scope.typePrelude===false) continue;
         const origin=imported?.origin ?? (scope.typePrelude || "std");

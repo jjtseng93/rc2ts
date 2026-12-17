@@ -2174,3 +2174,13 @@ rustc_errors 的部分參數直接寫 rustc_lint_defs::Level。這類完整路�
 擷取 rustc_codegen_ssa/src/lib.rs 的 MemFlags，測試時把 bitflags::bitflags! 改成 bitflags!，並將 #[macro_use(bitflags)] extern crate bitflags; 放在呼叫之後。用實際 bitflags 2.13.2 原始碼驗證，巨集呼叫與產出的旗標模組相似度 60.00%，六個測試函式連同 use 相似度 62.90%。兩架構 strict 通過，Bun、ARM64 原生程式、QEMU x64 Bun 均得到 0、1、2，逐一驗證 256 個 u8 值的三種 contains 判斷，ARM64 AOT causes 0。未修改上游。
 
 完整測試 292 項通過。補上 Rust 2018 對照後，另跑四項相關測試共 1,589 個斷言通過。嚴格檢查 279 檔通過，兩架構各完整翻譯 31 檔，整樹輸出與三組匯入稽核結果均與上版一致。
+
+### macro_rules 與 macro_use mod 的宣告順序（部分解決）
+
+原本延後讀入子模組時會沿著父模組最後的巨集表往上找，讓較早的 mod before; 誤用檔案末尾的同名巨集。對照 rustc_resolve/src/build_reduced_graph.rs 的 MacroRulesScope，每個 mod 現在保存宣告當下可見的 macro_rules，透過鏈結共用既有規則。#[macro_use] mod 會把子模組結尾的文字作用域帶回父模組，普通 pub macro 仍須走路徑查找。即使新巨集不產生項目，也能遮蔽原來同名的規則。晚於呼叫的 macro_rules 不會遮蔽較早呼叫當下可見的 prelude 巨集。這次涵蓋原始碼直接宣告的模組，尚未涵蓋所有由程序巨集延後產生的模組。
+
+測試在不同順序查找外部檔、內嵌與巢狀子模組，另在 ARM64 和 x64 的 rustc_public 中沿著 ty 的 pub use def::*，確認 crate_def! 和 crate_def_with_ty! 產生的 AdtDef、CoroutineClosureDef、FnDef、FieldDef 均來自 ty/def.rs。沒有完整翻譯該檔。
+
+另在測試 crate 依次讓同名巨集展開成空內容、列舉、結構。中間模組從 #[macro_use] mod definitions 取得列舉。兩個比較函式與匯入的相似度 62.96%，兩架構 strict 通過。Bun、ARM64 原生程式和 QEMU x64 Bun 都輸出 0、2、1、0，ARM64 AOT causes 0。
+
+完整測試 293 項通過，補上 rustc_public 對照後重跑五項相關測試共 75 個斷言通過。嚴格檢查 279 檔通過，兩架構各完整翻譯 31 檔，整樹輸出和三組匯入稽核與上版一致。
