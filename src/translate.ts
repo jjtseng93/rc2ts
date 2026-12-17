@@ -5,6 +5,17 @@ import { translateItems } from "./items";
 
 // Only accept the small Rust grammar that this version can translate completely.
 export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse): string {
+  // Crate-level language gates don't introduce bindings. Only consume a
+  // leading list here when it precedes an import or module declaration.
+  if (source.includes("#![feature")) {
+    const prefix=/\s+|\/\/[^\n]*\n|#!\[feature\(\s*\w+(?:\s*,\s*\w+)*\s*,?\s*\)\]/y;
+    let at=0,head="";
+    for (let part=prefix.exec(source);part;part=prefix.exec(source)) {
+      at=prefix.lastIndex;
+      if (!part[0].startsWith("#")) head+=part[0];
+    }
+    if (/^(?:use|mod)\s/.test(source.slice(at))) source=head+source.slice(at);
+  }
   if (/^(?:\s|\/\/[^\n]*\n)*(?:include!|cfg_select!|(?:\w+\s*::\s*)+\w+\s*!|(?:pub|const)\b|(?:use|mod|extern\s+crate)\s+|#!?\[(?:allow|deny|warn|expect|forbid|derive|path|cfg|cfg_attr|doc)\b)/.test(source)) {
     const path = modulePath(target, resolve(import.meta.dir, "compat"));
     return translateItems(source, path, resolveUse);

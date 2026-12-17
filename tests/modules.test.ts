@@ -11111,3 +11111,49 @@ test("MIR parent imports forward the actual query table to a visible child funct
     expect(()=>render(source+"\nmod unrelated;")).toThrow();
   });
 });
+
+test("ty_utils resolves every Rust child signature before loading implementations in module order",async()=>{
+  const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_ty_utils/src");
+  const file=join(dir,"lib.rs"),rs=readFileSync(file,"utf8");
+  const modules=[...rs.matchAll(/^mod (\w+);/gm)].map(m=>m[1]);
+  const calls=[...rs.matchAll(/(\w+)::provide\(providers\)/g)].map(m=>m[1]);
+  expect(calls.length).toBe(13);
+  expect(modules.filter(m=>!calls.includes(m))).toEqual(["diagnostics"]);
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex(root,out),target=index.target(file);
+    const entries=new Map(modules.map(name=>[join(dir,name+".rs"),name]));
+    const render=(text:string,load:(path:string)=>string|undefined)=>
+      translate(text,target,index.resolver(file,target,load,true));
+    expect(()=>render(rs,()=>undefined)).toThrow("子模組尚未翻譯 "+modules.join(", "));
+    let reads=0;
+    expect(()=>render(rs.replace("nested_bodies::provide(","nested_bodies::missing("),
+      ()=>{ reads++; return undefined; })).toThrow("可變參照函式");
+    expect(reads).toBe(0);
+    // Only the child implementations are stand-ins. Visibility, parameter
+    // identity and the parent's entire source come from the compiler tree.
+    const outputs=new Map<string,string>();
+    for (const [path,name] of entries) {
+      outputs.set(path,name==="diagnostics" ? readFileSync("output/rustc_ty_utils/src/diagnostics.ts","utf8") :
+        'export function provide(providers: Providers) { providers.calls.push("'+name+'"); }');
+    }
+    expect(()=>render(rs,path=>path.endsWith("/diagnostics.rs") ? undefined : outputs.get(path)))
+      .toThrow("子模組尚未翻譯 diagnostics");
+    expect(()=>render(rs,path=>path.endsWith("/ty.rs") ? "export {};" : outputs.get(path)))
+      .toThrow("簽名不符 ty::provide");
+    const ts=render(rs,path=>outputs.get(path));
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('import type { Providers } from "type:rustc_middle::queries::Providers";');
+    outputs.set(file,ts);
+    for (const [path,code] of outputs) await Bun.write(index.target(path),code);
+    await index.writePaths(outputs);
+    const helper=readFileSync(index.target(join(dir,"@lib.modules.rs")),"utf8");
+    expect([...helper.matchAll(/"\.\/(\w+)"/g)].map(m=>m[1])).toEqual(modules);
+    expect(helper).toContain('import "./diagnostics";');
+    const api=await import(target);
+    const table={calls:[] as string[]};
+    api.provide(table);
+    expect(table.calls).toEqual(calls);
+    expect(()=>render(rs.replace("feature(deref_patterns)","feature(deref_patterns = false)"),
+      path=>outputs.get(path))).toThrow();
+  });
+});

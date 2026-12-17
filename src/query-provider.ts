@@ -243,6 +243,6 @@ function borrowedCalls(tokens:string[]) {
     lines.push("    "+module+"."+method+"("+[arg,...fields].join(".")+");");
     i=end+1;
   }
-  if (new Set(calls.map(c=>c.module)).size!==modules.size) return;
+  if (!calls.length) return;
   return {calls,modules,type,body:[...lines,"}",""].join("\n")};
 }

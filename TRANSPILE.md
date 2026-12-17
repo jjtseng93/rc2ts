@@ -2580,3 +2580,13 @@ rustc_mir_transform/src/lib.rs 匯入 rustc_middle::util::Providers。子模組�
 從上游抽取 use、mod、函式頭和 body_is_nounwind 的註冊呼叫，相似度為 60.51%。以已翻譯的子模組和模擬的查詢環境測試，確認回呼寫入原本的 queries 物件。ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 均得到 false 0 false true 2，ARM64 原生 AOT causes 為 0。負向測試涵蓋 hooks、extern_queries、缺少欄位、錯誤函式與簽名不符。完整 lib.rs 還包含其他子模組、回呼指定和結構更新，尚未產生該檔案。
 
 完整測試 353 項、嚴格型別檢查 301 檔通過。五組匯入稽核的合併報告與上一版相同。ARM64 與 x64 重建均完成 41 檔，各自的整樹輸出和剩餘 2,236 檔的錯誤清單均未改變。
+
+### 多個子模組共用查詢表
+
+rustc_ty_utils/src/lib.rs 宣告 14 個私有子模組，只有 13 個有 provide 呼叫，呼叫順序也與宣告順序不同。現在先沿 Rust 的重新匯出解析巨集產生的 Providers 型別及所有子函式參數，再載入各子模組。任一實作缺少時列出缺件，不會產生不完整的父模組。透過自動產生的 @lib.modules.ts 按宣告順序匯出命名空間，保留沒有直接呼叫的 diagnostics 匯入。父模組依 Rust 本文順序傳入同一個物件。
+
+以完整上游父模組、真實子模組 Rust 簽名和已翻譯的 diagnostics.ts 測試。其餘 13 個子模組的測試實作僅記錄呼叫順序。直接匯入的父模組相似度 60.08%，集中匯入為 69.74%，採用後者。兩種寫法均通過嚴格型別檢查，ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 的 13 次呼叫順序均符合上游，兩者的 ARM64 AOT causes 均為 0。這項結果只驗證模組連接，正式輸出仍缺少這 13 個實作。
+
+匯入或模組宣告前的 crate 層 #![feature(...)] 會先略過，保留行註解。兩架構各有 11 檔從開頭的「預期 fn」推進到後續語法或依賴檢查，包括 rustc/src/main.rs。曾嘗試全域處理 feature，rustc_codegen_cranelift/example/issue-72793.rs 的短 trait T 轉成泛型介面只有 30.56%，已停止，未採用全域處理，也未修改 60% 門檻。
+
+完整測試 354 項、嚴格型別檢查 301 檔通過。五組匯入稽核合併報告未變。ARM64 與 x64 重建各完成 41 檔，整樹輸出一致，剩餘 2,236 檔。

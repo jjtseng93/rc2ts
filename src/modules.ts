@@ -5429,21 +5429,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if ("calls" in plan) {
         const input=record(scope,plan.type.path,0),provider=input.owner;
-        const source=load(provider.file);
-        if (!source || !recordHeader(source,"export declare class "+input.name+" {"))
-          throw new SyntaxError("缺少結構宣告 "+input.name);
-        const spec=rustPath(provider,input.name);
-        const alias=input.name===plan.type.local ? "" : " as "+plan.type.local;
-        const imports=["import type { "+input.name+alias+" } from "+JSON.stringify(spec)+";"];
+        const called=new Set(plan.calls.map(c=>c.module));
         const children=new Map<string,Scope>();
         for (const name of plan.modules) {
           const child=follow(scope,[name])?.def.module;
           if (!child || child.parent!==scope || child.inline.length || child.crate!==scope.crate)
             throw new SyntaxError("找不到子模組 "+name);
           children.set(name,child);
-          imports.push("import * as "+name+" from "+JSON.stringify(modulePath(dest,target(child.file)))+";");
         }
-        for (const {module,method,fields} of plan.calls) {
+        const signatures=plan.calls.map(({module,method,fields})=>{
           const child=children.get(module)!,fn=follow(scope,[module,method]);
           const expected=fn?.def.mutableInput;
           if (!fn || !expected || fn.def.owner!==child || !visible(fn,scope) || fn.def.name!==method)
@@ -5451,12 +5445,47 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const actual=walkFields(input,fields);
           if (!actual || actual.path.length!==fields.length || record(child,expected.path,0)!==actual.def)
             throw new SyntaxError("可變參照型別不符 "+module+"::"+method);
-          const ts=load(child.file);
           const header="export function "+method+"("+expected.arg+": "+expected.path.join(".")+") {";
-          if (!ts || !hasRuntimeExport(ts,method) || !recordHeader(ts,header))
+          return {module,method,header};
+        });
+        // Resolve every Rust signature before requesting implementations.
+        // Declaration order controls imports, call order controls mutation.
+        const outputs=new Map<string,string>(),missing:string[]=[];
+        for (const [name,child] of children) {
+          const ts=load(child.file);
+          if (ts) outputs.set(name,ts);
+          else missing.push(name);
+        }
+        if (missing.length) throw new SyntaxError("子模組尚未翻譯 "+missing.join(", "));
+        for (const {module,method,header} of signatures) {
+          const ts=outputs.get(module)!;
+          if (!hasRuntimeExport(ts,method) || !recordHeader(ts,header))
             throw new SyntaxError("缺少子模組函式或簽名不符 "+module+"::"+method);
         }
-        register(resolve(file),spec,provider.file);
+        const key=rustPath(provider,input.name);
+        let spec=key;
+        if (input.expansion) spec=requestTypes(provider,declaredTypes(provider),key);
+        else {
+          const source=load(provider.file);
+          if (!source || !recordHeader(source,"export declare class "+input.name+" {"))
+            throw new SyntaxError("缺少結構宣告 "+input.name);
+          register(resolve(file),spec,provider.file);
+        }
+        const alias=input.name===plan.type.local ? "" : " as "+plan.type.local;
+        const imports=["import type { "+input.name+alias+" } from "+JSON.stringify(spec)+";"];
+        const grouped=called.size>1;
+        const lines:string[]=[];
+        for (const [name,child] of children) {
+          const path=JSON.stringify(modulePath(dest,target(child.file)));
+          lines.push(!called.has(name) ? "import "+path+";" :
+            (grouped ? "export" : "import")+" * as "+name+" from "+path+";");
+        }
+        if (grouped) {
+          const base="@"+basename(dest,".ts")+".modules";
+          dependencyPaths.request(resolve(file),rustPath(scope,"@modules"),join(dirname(dest),base+".ts"),
+            ()=>lines.join("\n")+"\n");
+          imports.push("import { "+[...called].join(", ")+" } from "+JSON.stringify("./"+base)+";");
+        } else imports.push(...lines);
         return imports.join("\n");
       }
       const {path,fields}=plan.update;
