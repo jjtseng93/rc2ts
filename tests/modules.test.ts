@@ -710,6 +710,42 @@ wrap![pub struct Wrapped;];`,
   });
 });
 
+test("no_std selects core declaration macros and respects explicit and local overrides",async()=>{
+  const core="#[macro_export] macro_rules! declare { ($n:ident)=>{pub enum $n { On }} }";
+  const std="#[macro_export] macro_rules! declare { ($n:ident)=>{pub struct $n;} }";
+  const prelude="pub mod prelude { pub mod rust_2024 { pub use crate::declare; } }";
+  await fixture({
+    "bare/Cargo.toml":manifest,
+    "bare/src/lib.rs":`#![no_std]
+extern crate std;
+declare!(Root);
+mod nested;
+mod disabled { #![no_implicit_prelude] declare!(Absent); }
+mod local { macro_rules! declare { ($n:ident)=>{pub struct $n;} } declare!(Local); }`,
+    "bare/src/nested.rs":"declare!(Child);",
+    "empty/Cargo.toml":'[package]\nname="empty"\nedition="2024"',
+    "empty/src/lib.rs":"#![no_core] declare!(Absent);",
+    "explicit/Cargo.toml":'[package]\nname="explicit"\nedition="2024"',
+    "explicit/src/lib.rs":"#![no_std] #[macro_use(declare)] extern crate std; declare!(Explicit);",
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/core/src/lib.rs":prelude+core,
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"',
+    "../sys/std/src/lib.rs":prelude+std,
+    "core.rs":core, "std.rs":std,
+  },async(src,out)=>{
+    const files=new Map(["core","std"].map(name=>[name,{file:join(src,name+".rs")}]));
+    for (const m of [moduleIndex(src,out,undefined,files),moduleIndex(src,out,undefined,undefined,join(src,"../sys"))]) {
+      const file=join(src,"bare/src/lib.rs");
+      expect(m.resolvePath(file,["crate","Root"])?.kind).toBe("enum");
+      expect(m.resolvePath(file,["crate","nested","Child"])?.kind).toBe("enum");
+      expect(m.resolvePath(file,["crate","local","Local"])?.kind).toBe("struct");
+      expect(m.resolvePath(file,["crate","disabled","Absent"])).toBeUndefined();
+      expect(m.resolvePath(join(src,"empty/src/lib.rs"),["crate","Absent"])).toBeUndefined();
+      expect(m.resolvePath(join(src,"explicit/src/lib.rs"),["crate","Explicit"])?.kind).toBe("struct");
+    }
+  });
+});
+
 test("automatic macro discovery follows edition preludes and renamed package helpers",async()=>{
   await fixture({
     "Cargo.toml":manifest+'\n[dependencies]\nprovider={package="make-items",version="0.2"}',

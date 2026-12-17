@@ -2126,3 +2126,11 @@ rustc_errors 的部分參數直接寫 rustc_lint_defs::Level。這類完整路�
 在 rustc_codegen_gcc/example/alloc_example.rs 中，extern crate alloc 可追到 library/alloc/src/boxed.rs 的 Box，std 不可見。在 rustc_codegen_cranelift/example/mini_core_hello_world.rs 中，Option 來自 mini_core.rs，未自動引入 std 或 core。兩架構都核對了實際來源檔。另於 alloc_example 的模組上下文翻譯測試用的兩個 core::cmp::Ordering 函式，片段相似度 61.67%，嚴格檢查通過。Bun、ARM64 原生程式和 QEMU x64 Bun 均輸出 -1、1、0、-1，ARM64 AOT causes 0。尚未完整翻譯這兩個上游範例。
 
 完整測試 287 項通過，補上上游獨立入口斷言後另跑該測試 60 個斷言通過。嚴格檢查 279 檔通過，兩個架構各完整翻譯 31 檔，整樹輸出及三組匯入稽核 JSON 與上版一致。
+
+### no_std 的宣告巨集（部分解決）
+
+對照 compiler/rustc_builtin_macros/src/standard_library_imports.rs，預設巨集來源依 crate 屬性選 std 或 core。原本 no_std 連 core 都略過，現在 --library 會查對應 edition 的 prelude。以 --macro-source 單獨提供規則時，會分開記錄兩者的 macro_export。僅宣告 extern crate std 不會取代 core 的預設巨集，明列 #[macro_use(declare)] 才會引入指定巨集。本地 macro_rules 優先，no_core 和 no_implicit_prelude 會關閉自動查找。
+
+在測試用的 no_std crate 中，提供給 core 的測試巨集在子模組宣告三個無資料變體的列舉。使用端兩個函式與匯入合計相似度 62.96%，兩架構 strict 通過，Bun、ARM64 原生程式與 QEMU x64 Bun 都輸出 0、2、1、0，ARM64 AOT causes 0。這裡量的是使用端，巨集規則為測試資料。改讓巨集重新匯出真正的 core::cmp::Ordering 時，解析已能找到 cmp.rs，但輸出 TS 仍被來源樹外實作檢查擋下。
+
+完整測試 288 項通過，嚴格檢查 279 檔通過。兩個架構各完整翻譯 31 檔，輸出與三組匯入稽核結果均與上版一致。
