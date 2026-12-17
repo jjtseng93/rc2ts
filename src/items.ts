@@ -5132,6 +5132,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   if (privateConstants && !nested.length && !hoisted.length &&
       !items.some(item=>/^(?:import|export) /m.test(item))) items.push("export {};");
   const output=items.join("\n\n") + "\n";
+  // A Rust {self, T} group may use both paths in type positions. A
+  // type-only barrel can forward the namespace and its named members.
+  if (directives.signatureGroup && source && declarations.length===2 && !prelude.size &&
+      !hoisted.length && similarity(source,output)<0.6) {
+    const named=/^import type \{ (\w+(?:, \w+)*) \} from ("crate-types\/[^"]+");$/.exec(declarations[0]);
+    const ns=/^import type \* as (\w+) from ("crate-types\/[^"]+");$/.exec(declarations[1]);
+    if (named && ns && named[2]===ns[2]) {
+      const names=[ns[1],...named[1].split(", ")];
+      const binding=uses.find(u=>u.selfImport && u.local===ns[1]);
+      if (binding?.group!==undefined && names.every(name=>uses.some(u=>u.group===binding.group && u.local===name))) {
+        const group=directives.signatureGroup(declarations.map(line=>line.replace(/^import /,"export ")).join("\n")+"\n");
+        const candidate="import type { "+names.join(", ")+" } from "+JSON.stringify(group.path)+";\n\n"+
+          items.slice(1).join("\n\n")+"\n";
+        const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+        if (similarity(source,candidate)>=0.6 && bun.transformSync(candidate)===bun.transformSync(output)) {
+          group.write();
+          return candidate;
+        }
+      }
+    }
+  }
   const group=directives.localTypeGroup;
   const typeImport=/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/;
   // Preserve explicit external use paths in Rust order. Local crate and

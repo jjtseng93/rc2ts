@@ -10630,3 +10630,64 @@ test("transparent integer tables verify expanded constants and restricted glob r
     expect(()=>emit(rs+"\nfn hidden() {}")).toThrow();
   });
 });
+
+test("crate-local named and qualified LLVM handles follow two restricted reexports",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_llvm/src/value.rs");
+  const names=["Value","Type","Module","Context","Attribute","FunctionSignature"];
+  const rs="use crate::llvm::{self, "+names.join(", ")+"};\n"+names.map(id=>
+    "pub fn identity_"+id+"(handle: "+id+"<'_>) -> llvm::"+id+"<'_> { handle }").join("\n");
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex("compiler",out,hostCfg("arm64"),undefined,undefined,undefined,undefined,
+      undefined,undefined,sourceOptions(["--compiler-targets"]).targets);
+    const target=index.target(file);
+    const render=(source:string)=>translate(source,target,index.resolver(file,target,()=>undefined,true));
+    const ts=render(rs);
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain("import type { llvm, "+names.join(", ")+" }");
+    await Bun.write(target,ts);
+    await index.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const read=(key:string)=>readFileSync(join(out,paths[key][0]),"utf8");
+    const exports=read("crate-types/rustc_codegen_llvm/llvm");
+    const api=await import(target);
+    for (const id of names) {
+      const key="rustc_codegen_llvm::llvm::ffi::branded::"+id;
+      expect(exports).toContain('export type { '+id+' } from "type:'+key+'"');
+      expect(read("type:"+key)).toContain('["'+key+'", $L0]');
+      const handle={};
+      expect(api["identity_"+id](handle)).toBe(handle);
+    }
+    expect(paths["types/rustc_codegen_llvm/llvm"]).toBeUndefined();
+    expect(()=>render(rs.replace("handle: Value<'_>","handle: Value"))).toThrow("型別參數");
+    expect(()=>render(rs.replace("llvm::Value<'_>","llvm::Value"))).toThrow("生命週期");
+    expect(()=>render(rs.replace("use crate","pub use crate"))).toThrow();
+  });
+});
+
+test("a restricted facade forwards renamed types without leaking siblings or constructors",async()=>{
+  const source="use crate::facade::Alias as Local; pub fn identity(v: Local) -> Local { v }";
+  const other="use renamed::facade::Alias; pub fn identity(v: Alias) -> Alias { v }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod facade; mod consumer;",
+    "library/src/facade/mod.rs":"mod inner; pub(crate) use inner::Hidden as Alias;",
+    "library/src/facade/inner.rs":"pub(crate) struct Hidden; pub(crate) struct Secret;",
+    "library/src/consumer.rs":source,
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":other,
+  },async(src,out)=>{
+    const index=moduleIndex(src,out);
+    const file=join(src,"library/src/consumer.rs");
+    const render=(rs:string,f=file)=>translate(rs,index.target(f),index.resolver(f,index.target(f),()=>undefined,true));
+    const ts=render(source);
+    expect(ts).toContain('import type { Alias as Local } from "crate-types/library/facade"');
+    await index.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const exports=readFileSync(join(out,paths["crate-types/library/facade"][0]),"utf8");
+    expect(exports).toContain('export type { Hidden as Alias } from "type:library::facade::inner::Hidden"');
+    expect(exports).not.toContain("Secret");
+    expect(()=>render(other,join(src,"app/src/lib.rs"))).toThrow("不可見");
+    expect(()=>render(source.replace("Alias","Secret"))).toThrow();
+    expect(()=>render(source.replace("{ v }","{ Local }"))).toThrow();
+  });
+});

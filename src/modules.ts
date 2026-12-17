@@ -3001,7 +3001,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     function compilerType(item:Resolved,nestedRoute:boolean,route:"types"|"crate-types"|"public"="types") {
       const {def,via}=item;
       const provider=def.owner;
-      const restricted=route==="crate-types" && def.vis==="crate" && provider===via;
+      // Forward only the resolved name. The declaration itself stays at
+      // the defining module so all crate-local routes share one brand.
+      const restricted=route==="crate-types" && def.vis==="crate" && provider.crate===via.crate &&
+        (provider===via || (item.vis==="crate" && !via.inline.length));
       if (item.variant || (item.route && !nestedRoute) || (!restricted && (item.vis!=="pub" || def.vis!=="pub")) ||
           via.crate.sourceRoot!==root || provider.crate.sourceRoot!==root || provider.inline.length ||
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) || load(via.file)!==undefined ||
@@ -4025,7 +4028,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           typePaths.request(resolve(file),rustPath(scope,dynamic ? "@use."+dynamic.name : "@use"),join(dirname(dest),base+".d.ts"),()=>body);
         }};
       }
-      if (signatureGroups.size) directives.signatureGroup=body=>{
+      if (signatureGroups.size || (!block && !nested.length && resolved.some(({u,item})=>
+          u.selfImport && !u.vis && packageModules.get(u.local)?.spec.startsWith("crate-types/") &&
+          item.def.module?.crate===scope.crate))) directives.signatureGroup=body=>{
         // Keep the same local path across consumers of the same type exports.
         // A short digest is only a filename. Check the entire body before reuse.
         const hash=Bun.CryptoHasher.hash("sha256",body,"hex");
@@ -4173,7 +4178,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             return true;
           }
         }
-        if (arities && def.vis==="crate" && def.owner.crate===scope.crate && via===def.owner &&
+        if (arities && def.vis==="crate" && def.owner.crate===scope.crate && via.crate===scope.crate &&
             via!==scope && !u.vis && !u.extern && !block && !nested.length && aliases && managed &&
             !directives.valueUses?.has(u.local) && !directives.payloadTypes?.has(u.local) &&
             !directives.fieldReads?.has(u.local)) {
