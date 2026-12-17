@@ -139,6 +139,7 @@ type SymbolDef = {
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
   publicNames?:Map<string,string|null>;
+  genericFields?:Map<string,{type:string;optional:boolean}>;
   scalarFields?:Map<string,string>;
   borrowedFields?:Map<string,NonNullable<ReturnType<typeof borrowedField>>>;
   external?: string[];
@@ -350,6 +351,18 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           const body=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
           def.traitHeader={parent,region:lifetimeOnly ? tokens[end+4] : undefined,body};
           if (brace===end+2 && body[0]==="type") def.associatedBody=body;
+        }
+      }
+      if (kind==="struct" && vis==="pub" && !foreign && !depth && def.parameters?.length===1 &&
+          tokens.slice(end+2,end+6).join(" ")==="< "+def.parameters[0]+" > {") {
+        const stop=groupEnd(tokens,end+5)-1;
+        for (let j=end+6;j<stop;j++) {
+          if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+          if (tokens[j]!=="pub" || tokens[j+2]!==":" || !/^[a-zA-Z_]\w*$/.test(tokens[j+1])) continue;
+          const optional=tokens[j+3]==="Option" && tokens[j+4]==="<" && tokens[j+6]===">";
+          const type=tokens[j+(optional ? 5 : 3)];
+          if (/^[a-zA-Z_]\w*$/.test(type) && [",","}"].includes(tokens[j+(optional ? 7 : 4)]))
+            (def.genericFields ??= new Map()).set(tokens[j+1],{type,optional});
         }
       }
       if (kind==="struct" && vis==="pub" && !foreign && !depth && tokens[open]==="{") {
@@ -1589,8 +1602,39 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return cow==="std::borrow::Cow" || cow==="alloc::borrow::Cow";
   }
 
+  // Resolve public fields in the defining module, never against a consumer's
+  // imports. A bare type parameter and Option<T> carry the same parameter.
+  type FieldType={parameter:string;optional:boolean}|{definition:SymbolDef};
+  const fieldCache=new Map<SymbolDef,Map<string,FieldType>>();
+  function genericFields(def:SymbolDef) {
+    const prior=fieldCache.get(def);
+    if (prior) return prior;
+    const fields=new Map<string,FieldType>(),owner=def.owner;
+    for (const [field,{type,optional}] of def.genericFields ?? []) {
+      if (def.parameters?.includes(type)) {
+        if (optional && (owner.typePrelude===false || def.parameters.includes("Option") ||
+            lookup(owner,"Option",new Set()))) continue;
+        fields.set(field,{parameter:type,optional});
+      } else if (!optional && owner.uses.some(u=>!u.glob && u.local===type)) {
+        const item=lookup(owner,type,new Set()),dep=item?.def;
+        if (item && !item.variant && dep?.kind==="struct" && dep.owner.crate.sourceRoot===root &&
+            !dep.owner.inline.length && dep.vis==="pub" && !dep.lifetimes && dep.parameters?.length===0 &&
+            visible(item,owner) && declaredTypes(dep.owner).has(dep.name)) fields.set(field,{definition:dep});
+      }
+    }
+    fieldCache.set(def,fields);
+    return fields;
+  }
   function publicFields(def:SymbolDef) {
     const result=new Map<string,string>();
+    if (def.genericFields) for (const [field,type] of genericFields(def)) {
+      if ("parameter" in type) result.set(field,type.parameter+(type.optional ? " | null" : ""));
+      else {
+        const dep=type.definition;
+        const path=modulePath(target(def.owner.file),target(dep.owner.file).replace(/\.ts$/,".types.ts"));
+        result.set(field,(dep.owner===def.owner ? "" : "import("+JSON.stringify(path)+").")+dep.name);
+      }
+    }
     for (const [field,ty] of def.scalarFields ?? []) {
       if (!def.owner.names.has(ty) && !def.owner.uses.some(u=>u.glob || u.local===ty))
         result.set(field,ty==="bool" ? "boolean" : "number");
@@ -1765,6 +1809,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function createResolver(file:string,dest:string,load:(dep:string,probe?:"type-only")=>string|undefined,aliases:boolean,
                           typePaths:ReturnType<typeof generatedImports>,externalTypes:ReturnType<typeof packageTypes>,aliasScope?:Scope):ResolveUse {
+    // Register transitive declaration files for each consumer, even when a
+    // previous consumer has already rendered the shared declaration body.
+    const registered=new Set<Scope>();
+    function requestTypes(provider:Scope,types:Map<string,string[]>,name:string,alias?:string) {
+      const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
+      const spec=typePaths.request(resolve(file),name,output,()=>compilerTypes(provider,types),alias);
+      if (!registered.has(provider)) {
+        registered.add(provider);
+        for (const id of types.keys()) {
+          const def=provider.names.get(id)!;
+          if (!def.genericFields) continue;
+          for (const field of genericFields(def).values()) {
+            if (!("definition" in field)) continue;
+            const dep=field.definition.owner;
+            if (!registered.has(dep)) requestTypes(dep,declaredTypes(dep),rustPath(dep,field.definition.name));
+          }
+        }
+      }
+      return spec;
+    }
     function moduleName(scope:Scope,name:string) {
       const kind=scope.names.get(name)?.kind;
       return kind && ["fn","const","static"].includes(kind) ? "$"+name : tsName(name);
@@ -1872,8 +1936,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             dep.generated || dep.inferred || dep.expansion || dep.foreign) break;
         const types=declaredTypes(dep.owner);
         if (!types.has(dep.name)) break;
-        const output=target(dep.owner.file).replace(/\.ts$/,".types.d.ts");
-        const spec=typePaths.request(resolve(file),rustPath(dep.owner,dep.name),output,()=>compilerTypes(dep.owner,types));
+        const spec=requestTypes(dep.owner,types,rustPath(dep.owner,dep.name));
         defaults.set(id,"import("+JSON.stringify(spec)+")."+dep.name);
       }
       if (!defaults.size) return;
@@ -1898,9 +1961,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const params=types.get(def.name);
       if (!params && !generic) return;
       const output=target(provider.file).replace(/\.ts$/,restricted ? ".crate.types.d.ts" : ".types.d.ts");
-      const source=generic?.spec ?? typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
-        restricted ? opaqueDeclarations(rustPath(provider),types,undefined,undefined,
-          id=>provider.names.get(id)?.lifetimes ?? 0) : compilerTypes(provider,types));
+      const source=generic?.spec ?? (restricted ? typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
+        opaqueDeclarations(rustPath(provider),types,undefined,undefined,
+          id=>provider.names.get(id)?.lifetimes ?? 0)) : requestTypes(provider,types,rustPath(provider,def.name)));
       const spec=(route==="public" ? "" : route+"/")+rustPath(via).replaceAll("::","/");
       externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
       return {spec,compiler:true,arity:generic?.arity ?? params!.length,minimum:generic?.minimum ?? params!.length,lifetimes:def.lifetimes ?? 0};
@@ -2632,8 +2695,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             return item.def.name+(item.def.name===u.local ? "" : " as "+u.local);
           });
           const origin=rustPath(provider);
-          const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
-          const base=typePaths.request(resolve(file),origin,output,()=>compilerTypes(provider,types));
+          const base=requestTypes(provider,types,origin);
           const key=origin+"::{"+fields.join(",")+"}";
           const digest=Bun.CryptoHasher.hash("sha256",key,"hex").slice(0,20);
           const projection=target(provider.file).replace(/\.ts$/,"."+digest+".types.d.ts");
@@ -2848,14 +2910,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             other.u!==u && other.u.group===u.group && other.item.via===via && other.item.def.owner===via &&
             !other.item.route && !other.u.vis && directives.typeUses?.has(other.u.local));
           const name=item.route ?? rustPath(via,grouped ? undefined : item.name);
-          const output=target(def.owner.file).replace(/\.ts$/,".types.d.ts");
           const members=grouped ? resolved.filter(other=>other.u.group===u.group && other.item.via===via &&
             other.item.def.owner===via && !other.item.route && !other.u.vis && directives.typeUses?.has(other.u.local))
             .map(other=>other.item.name) : [item.name];
           const alias=directives.traitTypes?.has(u.local) && !grouped && !item.route && !def.expansion &&
               item.name===def.name && item.vis==="pub" ? name :
             compactTypes && !item.route ? rustPath(via)+"::{"+members.join(", ")+"}" : undefined;
-          const spec=typePaths.request(resolve(file),name,output,()=>compilerTypes(def.owner,types),alias);
+          const spec=requestTypes(def.owner,types,name,alias);
           const group=erasedGroups.get(spec) ?? [];
           group.push(def.name+(def.name===local ? "" : " as "+local));
           erasedGroups.set(spec,group);
@@ -2873,8 +2934,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             throw new SyntaxError("同模組型別不能當作值使用 "+u.local);
           validateDeclaration(localDef,u.local,arities);
           const output=target(scope.file).replace(/\.ts$/,".types.d.ts");
-          typePaths.request(resolve(file),rustPath(scope,localDef.name),output,
-            ()=>compilerTypes(scope,declaredTypes(scope)));
+          requestTypes(scope,declaredTypes(scope),rustPath(scope,localDef.name));
           const path=modulePath(dest,output.replace(/\.d\.ts$/,""));
           const group=erasedGroups.get(path) ?? [];
           group.push(u.local);
@@ -2980,7 +3040,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             if (!types.has(record.name)) throw new SyntaxError("無法確認結構宣告 "+identity);
             const path=target(owner.file).replace(/\.ts$/,"."+record.name+".constants.ts");
             const declarations=target(owner.file).replace(/\.ts$/,".types.d.ts");
-            typePaths.request(resolve(file),identity,declarations,()=>compilerTypes(owner,types));
+            requestTypes(owner,types,identity);
             const spec=dependencyPaths.request(resolve(file),identity,path,()=>
               recordModule(record.name,storage,members,modulePath(path,declarations.replace(/\.d\.ts$/,".ts"))),
               rustPath(item.via,item.name).replaceAll("::","/"));
@@ -3375,6 +3435,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return;
       }
       return "accessor";
+    };
+    if (aliases && managed) resolveItems.genericField=(binding,field,argument,expected)=>{
+      const scope=scopeAt([]),item=imported(scope,binding),def=item?.def;
+      if (!item || !visible(item,scope) || item.variant || !def?.genericFields ||
+          def.owner.crate.sourceRoot!==root || def.owner.inline.length || load(def.owner.file)!==undefined) return false;
+      const type=genericFields(def).get(field);
+      if (!type) return false;
+      if ("parameter" in type) return type.optional ? expected===undefined : expected===argument;
+      if (!expected || typeof expected==="string") return false;
+      const ref=imported(scope,expected);
+      return !!ref && !ref.variant && visible(ref,scope) && ref.def===type.definition;
     };
     if (aliases && managed) resolveItems.hasRecordConstants=binding=>{
       const def=imported(scopeAt([]),binding)?.def;

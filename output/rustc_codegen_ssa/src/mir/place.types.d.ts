@@ -2,4 +2,4 @@
 // Opaque Rust types. Representations and trait bounds are not translated.
 declare const $rustType: unique symbol;
 export type PlaceRef<$L0, V> = { readonly [$rustType]: readonly ["rustc_codegen_ssa::mir::place::PlaceRef", $L0, V] };
-export type PlaceValue<V> = { readonly [$rustType]: readonly ["rustc_codegen_ssa::mir::place::PlaceValue", V] };
+export type PlaceValue<V> = { readonly [$rustType]: readonly ["rustc_codegen_ssa::mir::place::PlaceValue", V]; readonly llval: V; readonly llextra: V | null; readonly align: import("../../../rustc_abi/src/lib.types").Align; };

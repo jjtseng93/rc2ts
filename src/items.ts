@@ -2444,9 +2444,32 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         }
         // Keep the parent intersection intact. Only the forwarded methods
         // and their abstract targets need an executable base class.
-        if (!canMove || generic || docs.size || bindings.has("Base") || !["self","if"].includes(peek()))
+        if (!canMove || generic || docs.size || bindings.has("Base") || !["self","if","assert_eq"].includes(peek()))
           throw new SyntaxError("尚未支援複合 trait 預設方法 "+method);
         const prefix:string[]=bodyComments;
+        function projected(arg:string,expected?:string) {
+          const field=ident(),param=params.find(p=>p.startsWith(arg+": "));
+          const match=param?.slice(arg.length+2).match(/^(\w+)<(Self\["\w+"\])>$/);
+          const named=(id:string)=>uses.find(u=>!u.glob && !u.vis && u.local===id);
+          const binding=match && named(match[1]);
+          if (!match || !binding || !resolveUse.genericField?.(binding,field,match[2],
+              expected && named(expected) || expected))
+            throw new SyntaxError("無法確認泛型欄位 "+arg+"."+field);
+          return tsName(arg)+"."+field;
+        }
+        if (take("assert_eq")) {
+          const names=["assert_eq","None","Option"];
+          if (names.some(id=>bindings.has(id) || params.some(p=>p.startsWith(id+": "))) ||
+              !resolveUse.standardPrelude?.(nested,names,privateGlobs))
+            throw new SyntaxError("無法確認 Option 斷言 "+method);
+          sequence("!","(");
+          const arg=ident();
+          expect(".");
+          const read=projected(arg);
+          sequence(",","None",")",";");
+          imports.add("assert_eq");
+          prefix.push("        assert_eq("+read+", null);",...comments("        "));
+        }
         if (take("if")) {
           sequence("let","Some","(");
           const inner=ident();
@@ -2482,7 +2505,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           if (!param) throw new SyntaxError("無法確認轉送方法 "+callee);
           const expected=param.slice(param.indexOf(": ")+2);
           if (take(".")) {
-            args.push(iteratorMap(arg,params,expected));
+            args.push(peek()==="map" && tokens[pos+1]==="(" ? iteratorMap(arg,params,expected) : projected(arg,expected));
           } else {
             if (!params.includes(arg+": "+expected)) throw new SyntaxError("無法確認轉送方法 "+callee);
             args.push(tsName(arg));

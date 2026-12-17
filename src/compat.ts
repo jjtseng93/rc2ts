@@ -221,6 +221,11 @@ export function loop(body:()=>boolean|null):boolean {
   }
 }
 
+// Only lowered for Option comparisons with None. Some(0) is still present.
+export function assert_eq(value: unknown, expected: null): void {
+  if (value !== expected) throw new Error("assertion failed: expected None");
+}
+
 export function debug_assert(condition: bool): void {
   if (!condition) throw new Error("Rust debug assertion failed");
 }

@@ -5991,9 +5991,29 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(extendedTs).toContain("return this.unchecked_sadd(lhs, rhs);");
       expect(()=>render(file,extended.replace("unchecked_suadd(&mut self","unchecked_suadd(&self"))).toThrow("轉送方法");
       expect(()=>render(file,extended.replace("self.unchecked_sadd(lhs, rhs)","self.unchecked_sadd(rhs)"))).toThrow("轉送方法");
-      outputs.set(file,extendedTs);
-      await Bun.write(index.target(file),extendedTs);
+      const withFields="use crate::mir::place::{PlaceRef, PlaceValue};\nuse crate::mir::operand::OperandRef;\n"+
+        extended.replace("    fn store(",upstream.slice(upstream.indexOf("    fn load_from_place("),
+          upstream.indexOf("    /// Emits an `assume`"))+"    fn store(");
+      const withFieldsTs=render(file,withFields);
+      expect(similarity(withFields,withFieldsTs)).toBeGreaterThanOrEqual(.6);
+      expect(withFieldsTs).toContain("assert_eq(place.llextra, null);");
+      expect(withFieldsTs).toContain("return this.load(ty, place.llval, place.align);");
+      expect(()=>render(file,withFields.replace("place.llextra","place.llval"))).toThrow("泛型欄位");
+      expect(()=>render(file,withFields.replace("place.llval","place.llextra"))).toThrow("泛型欄位");
+      expect(()=>render(file,withFields.replace("place.align","place.bad"))).toThrow("泛型欄位");
+      expect(()=>render(file,withFields.replace("fn load(&mut self, ty: Self::Type, ptr: Self::Value, align: Align)",
+        "fn load(&mut self, ty: Self::Type, ptr: Self::Value, align: Size)"))).toThrow("泛型欄位");
+      expect(()=>render(file,withFields.replace("place.align","place.llval"))).toThrow("泛型欄位");
+      expect(()=>render(file,withFields.replace("PlaceValue<Self::Value>","PlaceValue<Self::Type>"))).toThrow("泛型欄位");
+      expect(()=>render(file,"use rustc_span::Span as None;\n"+withFields)).toThrow("Option 斷言");
+      expect(render(file,withFields.replaceAll("PlaceValue","Location").replace("PlaceRef, Location","PlaceRef, PlaceValue as Location")))
+        .toContain("place.align");
+      outputs.set(file,withFieldsTs);
+      await Bun.write(index.target(file),withFieldsTs);
       await index.writePaths(outputs);
+      const placeTypes=readFileSync(join(dest,"rustc_codegen_ssa/src/mir/place.types.d.ts"),"utf8");
+      expect(placeTypes).toContain("readonly llval: V; readonly llextra: V | null;");
+      expect(placeTypes).toContain('readonly align: import("../../../rustc_abi/src/lib.types").Align;');
       // A fresh runtime picks up the updated tsconfig paths.
       const run=Bun.spawnSync([process.execPath,"-e",`
       import * as updated from "./rustc_codegen_ssa/src/traits/builder";
@@ -6010,6 +6030,14 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         store(v:number,ptr:number,align:{pow2:number}) { calls.push([v,ptr,align.pow2].join(",")); }
       }
       new ContextBranch().unreachable_nonterminator();
+      class Reader extends updated.Base {
+        load(ty:number,ptr:number,align:{pow2:number}) { calls.push(ty+ptr+align.pow2); }
+      }
+      const reader=new Reader();
+      const place={llval:40,llextra:null,align:{pow2:2}};
+      reader.load_from_place(1,place);
+      try { reader.load_from_place(1,{...place,llextra:0}); }
+      catch (e) { calls.push(e.message); }
       class Arithmetic extends updated.Base {
         add(a:number,b:number){return a+b}
         sub(a:number,b:number){return a-b}
@@ -6025,7 +6053,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       `],{cwd:dest});
       expect(run.stderr.toString()).toBe("");
       const calls=JSON.parse(run.stdout.toString());
-      expect(calls).toEqual(["cx","deref","cx","1,-64,0",13,7,30,113]);
+      expect(calls).toEqual(["cx","deref","cx","1,-64,0",43,"assertion failed: expected None",13,7,30,113]);
     }
   });
 },30000);
@@ -6094,4 +6122,36 @@ test("record constants follow public aliases and validate unsigned storage",asyn
       expect((await import(target)).LIMIT.pow2).toBe(255);
     });
   }
+});
+
+test("generic record declarations retain transitive imports across incremental consumers",async()=>{
+  const consumer=`use renamed::items::Packet;
+pub type ExternalPacket<T> = Packet<T>;
+pub enum PacketState { MissingPacket, PartialPacket, SuccessfullyResolved }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod items; pub mod ids;",
+    "library/src/ids.rs":"pub struct Identifier { value: u32 }",
+    "library/src/items.rs":`use crate::ids::Identifier as Key;
+pub struct Packet<T> { pub key: Key, pub body: T, pub previous: Option<T>, private: T }`,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"pub mod first; pub mod second;",
+    "client/src/first.rs":consumer,
+    "client/src/second.rs":consumer,
+  },async(src,out)=>{
+    const build=(name:string)=>translateFile(join(src,"client/src/"+name+".rs"),undefined,{source:src,dest:out});
+    const paths=async()=>(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    await build("first");
+    await build("second");
+    const packet=await Bun.file(join(out,"library/src/items.types.d.ts")).text();
+    expect(packet).toContain('readonly key: import("./ids.types").Identifier;');
+    expect(packet).toContain("readonly body: T; readonly previous: T | null;");
+    expect(packet).not.toContain("private");
+    expect(await Bun.file(join(out,"library/src/ids.types.d.ts")).text()).toContain("export type Identifier");
+    for (const id of ["first","second"]) {
+      await Bun.write(join(src,"client/src/"+id+".rs"),"pub enum PacketState { MissingPacket, PartialPacket, SuccessfullyResolved }");
+      await build(id);
+      expect(!!(await paths())["type:library::ids::Identifier"]).toBe(id==="first");
+    }
+  });
 });

@@ -33,6 +33,6 @@ export type SourceFileHashAlgorithm = { readonly [$rustType]: readonly ["rustc_s
 export type SourceFileLines = { readonly [$rustType]: readonly ["rustc_span::SourceFileLines"] };
 export type SpanData = { readonly [$rustType]: readonly ["rustc_span::SpanData"] };
 export type SpanLinesError = { readonly [$rustType]: readonly ["rustc_span::SpanLinesError"] };
-export type Spanned<T> = { readonly [$rustType]: readonly ["rustc_span::Spanned", T] };
+export type Spanned<T> = { readonly [$rustType]: readonly ["rustc_span::Spanned", T]; readonly node: T; readonly span: import("./span_encoding.types").Span; };
 export type SpanSnippetError = { readonly [$rustType]: readonly ["rustc_span::SpanSnippetError"] };
 export type StableSourceFileId = { readonly [$rustType]: readonly ["rustc_span::StableSourceFileId"] };

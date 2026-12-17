@@ -1640,3 +1640,11 @@ rustc_abi 的 Align 宣告及四個常數片段相似度 62.24%，以四個 pub 
 已驗證的預設方法也可成為後續方法的呼叫目標。保留 this.unchecked_sadd(lhs, rhs) 讓後端能覆寫中間方法，並沿用接收者可變性和參數檢查。測試將 10 和 3 傳給 unchecked_suadd，預設結果為 13，覆寫中間方法後得到 113。
 
 builder.rs 片段延伸至 atomic_load，包含 rustc_abi 群組中的 Align 常數和 Scalar、Size 型別，以及 rustc_middle::ty 的 AtomicOrdering、Instance、Ty。相似度 62.14%，兩架構各通過 346 個檔案的嚴格檢查。ARM64 Native AOT 為 proven 36、guarded 0、unknown 0、causes 0，Bun、原生執行檔和 QEMU x64 的結果一致。測試中的算術由測試後端執行，尚未產生 LLVM IR。
+
+### 泛型結構的公開欄位與 Option 斷言
+
+已支援單一型別參數的公開結構中直接使用 T、Option<T> 或具名匯入的非泛型公開結構作為欄位。宣告依定義端的 use 綁定解析具名型別，保留跨 crate 的型別識別。增量生成時，使用同份宣告的每一個檔案都會登記遞移依賴，最後一個使用者移除後才會清理路徑。重新生成的宣告涵蓋 PlaceValue、ModuleCodegen、RetagInfo 和 Spanned 的部分欄位。
+
+複合 trait 預設方法可以將公開欄位轉送給另一個方法，檢查型別參數、欄位可見性和實際宣告來源。只支援對 Option 欄位與 None 的 assert_eq!，以 null 表示 None。node:assert 的 strictEqual 產生一項 many-functions，直接比較及相容函式均為 causes 0。選用保留 assert_eq 呼叫的版本，測試確認 Some(0) 也會觸發斷言。
+
+builder.rs 片段延伸至 write_operand_repeatedly，相似度 62.17%，兩架構各有 346 個檔案通過嚴格檢查。ARM64 Native AOT 為 proven 39、guarded 0、unknown 0、causes 0。Bun、原生執行檔和 QEMU x64 的測試後端都得到 43 並拒絕非空的額外資料。完整檔案接著停在 assume_integer_range。

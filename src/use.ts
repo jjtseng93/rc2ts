@@ -61,6 +61,7 @@ export type ResolveUse = {
   standardBound?:(path:string[],binding?:Use,kind?:"iterator")=>{spec:string;name:string;empty:boolean}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
+  genericField?:(binding:Use,field:string,argument:string,expected?:string|Use)=>boolean;
   hasRecordConstants?:(binding:Use)=>boolean;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;
   tupleDispatch?:(binding:Use,uses:Use[])=>Map<string,string[]>|undefined;
