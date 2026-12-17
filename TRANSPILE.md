@@ -1684,3 +1684,9 @@ cast_float_to_int 方法相似度 64.92%，從上游取到 fcmp 的 builder.rs �
 提供 Rust library 來源時，可從標準庫解析公開的無資料列舉。std::cmp::Ordering 與 core::cmp::Ordering 共用定義，顯式匯入、完整路徑和純型別匯入都指向同一份數字列舉。辨識標準庫的 stable 版本屬性，保留明示負值。區域 use 經核對可共用同名且同來源的外層匯入。只有在名稱不會影響其他區塊時，才將區域列舉匯入直接提升成具名 import。外部列舉的 as i8 轉型會先驗證變體數值，在範圍內保留 as i8，超出範圍則用位移截斷並保留符號。原子操作的 Ordering 維持原本的來源檢查。
 
 實際 core/src/cmp.rs 的 Ordering 投影相似度 89.13%，Less、Equal、Greater 分別為 -1、0、1。測試用的具名與區域匯入組合為 61.76%，完整路徑版本為 60.84%。單獨只包含一個短區域匯入函式的人工測例為 40.82%，仍受整檔門檻阻擋。兩架構各通過含測試程式的 257 個檔案嚴格檢查。Bun、ARM64 原生和 QEMU x64 都得到相同結果，Native AOT 為 proven 1、guarded 0、unknown 0、causes 0。另以 compiler 中直接寫 use std::cmp::Ordering; 的 26 個來源檔測試解析，兩架構都能處理 23 個模組匯入和 3 個區塊匯入。這只驗證各檔案的匯入環境及簡短呼叫，three_way_compare 的完整方法仍待翻譯。
+
+### 比較運算的列舉 match 與跨檔函式
+
+已能翻譯 base.rs 的 bin_op_to_icmp_predicate 和 bin_op_to_fcmp_predicate。支援以一個無資料列舉或兩個列舉的元組為輸入、直接回傳列舉變體的 match。第二欄可用 _，拒絕與其他分支重疊。最後一個分支須將完整輸入綁定給已驗證的 rustc_span::bug，訊息限單一 {:?} 且輸入列舉須派生 Debug。跨模組的具名 use 及 crate:: 路徑在原始檔尚未完整翻譯時，可依定義模組的匯入和可見性產生單一函式模組。輸入與回傳型別共用原本的數字列舉。增量重建更新 tsconfig 的路徑，整樹重建才清理不再使用的產物。
+
+含必要匯入的兩函式片段相似度 65.75%。雙層 switch 約 56%，改用載入時建立的 Map。個別投影模組的整數版本為 62.66%，浮點版本為 63.33%。以 Reflect.get 在錯誤路徑讀取列舉名稱後，ARM64 Native AOT 為 proven 20、guarded 0、unknown 0、causes 0。含兩個轉送函式的人工短呼叫端只有 48.02%，僅作跨檔測試，不能通過整檔輸出門檻。兩架構各通過跨檔探針的 260 個檔案嚴格檢查。Bun、ARM64 原生和 QEMU x64 的六種有號、無號與浮點比較結果一致，錯誤輸入保留 (Add, Unsigned) 及 Cmp。完整 base.rs 已推進到泛型 compare_simd_types，builder.rs 仍待接上 three_way_compare。

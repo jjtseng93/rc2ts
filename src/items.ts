@@ -1,3 +1,4 @@
+import { enumDispatch, renderDispatch } from "./enum-dispatch";
 import { traitIntersection } from "./associated-types";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
@@ -2164,6 +2165,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   function functionItem(): string {
+    const dispatch=enumDispatch(tokens,pos-1);
     const name = ident();
     if (tokens.slice(pos+2,pos+5).join(" ")===": & mut" && tokens[pos+9]==="Option") return enumSlot(name);
     if (tokens.slice(pos+2,pos+7).join(" ")===": Vec < String >") return vectorParser(name);
@@ -2172,6 +2174,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect("->");
     const result = type();
     const args = params.length ? "\n    " + params.join(",\n    ") + trailing + "\n" : "";
+    if (dispatch) {
+      const {macro}=dispatch;
+      const binding=(id:string)=>uses.find(u=>!u.vis && !u.glob && u.local===id);
+      if (nested.length || !binding(macro) || bindings.has("Reflect") || result!==dispatch.result)
+        throw new SyntaxError("無法確認列舉轉換 "+name);
+      const {helper,code}=renderDispatch(dispatch,type=>{
+        const source=binding(type);
+        if (!source) throw new SyntaxError("缺少列舉來源 "+type);
+        return resolveUse.dispatchVariants?.(source,dispatch.params.some(p=>p.type===type));
+      });
+      if (bindings.has(helper)) throw new SyntaxError("列舉轉換名稱衝突 "+helper);
+      imports.add(helper);
+      (directives.bugCalls ??= new Set()).add(macro);
+      pos=dispatch.end;
+      return code;
+    }
     const body=block("");
     // A constant projection has no eager initializer. Keep a hoisted
     // declaration when a call could run before this definition.

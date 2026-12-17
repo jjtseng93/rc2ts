@@ -255,10 +255,10 @@ export function configure(tokens: string[], flags: ReadonlySet<string>, discover
         const end=groupEnd(attrs,k+1);
         const macro = ["prelude_import","macro_use","macro_export","proc_macro_derive","proc_macro","proc_macro_attribute"].includes(attrs[k+2]);
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
-        const enumDefault=!braces && tokens[j]==="enum" && ["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
-          attrs.slice(k+4,end-2).some((name,index)=>name==="Default" &&
+        const enumDerive=!braces && tokens[j]==="enum" && ["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
+          attrs.slice(k+4,end-2).some((name,index)=>["Default","Debug"].includes(name) &&
             ["(",","].includes(attrs[k+3+index]) && [")",","].includes(attrs[k+5+index]));
-        if (attrs[k+2] === "path" || (discovery && (macro || declaration || enumDefault))) out.push(...attrs.slice(k,end));
+        if (attrs[k+2] === "path" || (discovery && (macro || declaration || enumDerive))) out.push(...attrs.slice(k,end));
         k=end;
       }
     } else out.push(...attrs);

@@ -1,3 +1,4 @@
+import { enumDispatch, renderDispatch, type EnumDispatch } from "./enum-dispatch";
 import { flagInfo, flagName, type FlagInvocation } from "./bitflags";
 import { checkedConstructors, type CheckedConstructor, scalarRecord, recordConstants, recordModule, type RecordConstant } from "./record-constants";
 import { BoundReader, contextBinding, contextResult, methodOffset } from "./trait-bounds";
@@ -126,6 +127,8 @@ type SymbolDef = {
   recordVariants?: Set<string>;
   unitOnly?:boolean;
   deriveDefault?:boolean;
+  deriveDebug?:boolean;
+  dispatch?:EnumDispatch & {source:string};
   integer?:IntegerLiteral;
   indexConstant?:{type:string;member:string};
   enumBody?:string[];
@@ -176,7 +179,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
 
 
   let exported = false, macroUse = false;
-  let defaultAt=-1;
+  let defaultAt=-1,debugAt=-1;
   let macroList:string[]|undefined;
   let procMacro: string | undefined;
   let deriveHelpers:string[]|undefined;
@@ -204,8 +207,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       continue;
     }
     if (tokens[i] === "#" && tokens[i+1] === "[" && tokens[i+2] !== "path") {
-      // Discovery keeps derive on enums only for a bare Default entry.
-      if (defaultAt===i || tokens[i+2]==="derive" || tokens[i+2]==="derive_const") defaultAt=groupEnd(tokens,i+1);
+      const after=groupEnd(tokens,i+1);
+      const derived=(name:string)=>["derive","derive_const"].includes(tokens[i+2]) &&
+        tokens.slice(i+4,after-2).some((id,j)=>id===name && ["(",","].includes(tokens[i+3+j]) && [")",","].includes(tokens[i+5+j]));
+      if (defaultAt===i || derived("Default")) defaultAt=after;
+      if (debugAt===i || derived("Debug")) debugAt=after;
       // #[prelude_import] supplies implicit fallback names. It is not
       // a normal glob and must not shadow an explicit module or crate.
       if (tokens[i+2]==="prelude_import" && tokens[groupEnd(tokens,i+1)]==="use") {
@@ -301,6 +307,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       } else if (!earlier || kind!=="const") {
         if (earlier?.kind==="macro" && kind==="trait") def.companionMacro=earlier;
         scope.names.set(name,def);
+      }
+      if (kind==="fn" && !depth && !foreign && (vis==="crate" || vis==="pub") && tokens[end+2]==="(" &&
+          tokens[end+4]===":" && tokens[groupEnd(tokens,end+2)+3]==="match") {
+        const dispatch=enumDispatch(tokens,end);
+        if (dispatch) def.dispatch={...dispatch,source:tokens.slice(i,dispatch.end).join(" ")};
       }
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
       if (kind==="const" && vis==="pub" && !foreign && !depth && tokens[end+2]===":" &&
@@ -402,6 +413,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (kind === "enum") {
         def.deriveDefault=defaultAt===i;
+        def.deriveDebug=debugAt===i;
         def.variants = [];
         def.unitOnly=true;
         let fields=0,tuples=false;
@@ -2532,9 +2544,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
         }
       }
-      const resolved=uses.map(u=>{
-        let item=imported(scope,u,block ? [uses,...(directives.outer ?? [])] : []);
+      // Discover function input and result enums before erasing any
+      // type-only uses. Rust use declarations are independent of order.
+      const importedItems=uses.map(u=>{
+        const item=imported(scope,u,block ? [uses,...(directives.outer ?? [])] : []);
         if (!item) throw new SyntaxError("尚未解析匯入 " + u.path.join("::"));
+        const {def,via}=item;
+        if (aliases && managed && !u.glob && !u.vis && def.dispatch && via===def.owner &&
+            via!==scope && !nested.length && visible(item,scope)) {
+          const spec=dispatchSpec(def);
+          if (spec) providers.set(def,JSON.stringify(spec));
+        }
+        return item;
+      });
+      const resolved=uses.map((u,index)=>{
+        let item=importedItems[index];
         // A public alias changes the visible path, not the enum identity.
         // Only substitute after Rust resolution and both module loads failed.
         const original=item;
@@ -2579,7 +2603,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // A private use of a variant needs the runtime enum even when
         // only the public reexport is visible to the consumer.
         const runtime=!!(!u.vis && def.enumBody && def.unitOnly &&
-          (u.glob || item.variant || directives.valueUses?.has(u.local) ||
+          (dispatchTypes.has(def) || u.glob || item.variant || directives.valueUses?.has(u.local) ||
            (scope.qualified.has(u.local) && !(directives.methodImpl && directives.typeUses?.has(u.local)))));
         let publicPath:string|undefined;
         if ((def.expandedEnum || runtime) && via!==def.owner && via!==scope && def.owner.file!==scope.file &&
@@ -2731,7 +2755,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         for (const entry of resolved) {
           const {u,item,original}=entry;
           if (u.group===undefined || u.vis || u.glob || u.local==="_" || item.variant || directives.enumDefaults?.has(u.local) ||
-              tupleProviders.has(item.def) || !providers.has(item.def) || item.via!==item.def.owner || item.def.owner.inline.length) continue;
+              item.def.kind!=="enum" || tupleProviders.has(item.def) || !providers.has(item.def) || item.via!==item.def.owner || item.def.owner.inline.length) continue;
           const scopes=groups.get(u.group) ?? new Map<Scope,typeof resolved>();
           const entries=scopes.get(original.via) ?? [];
           entries.push(entry);
@@ -3418,6 +3442,47 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".enum.ts");
       return enumPaths.request(resolve(file),id,output,()=>projectUnit(def,def.enumBody!,id));
     }
+    // Register dependencies on behalf of every consumer, even if another
+    // consumer has already requested this function's generated module.
+    const dispatchTypes=new Set<SymbolDef>();
+    function dispatchSpec(def:SymbolDef) {
+      const fn=def.dispatch,owner=def.owner;
+      if (!fn || owner.inline.length || owner.crate.sourceRoot!==root || def.inferred ||
+          def.generated || def.expansion || load(owner.file)!==undefined) return;
+      const imports:string[]=[],source:string[]=[];
+      const types=new Map<string,SymbolDef>();
+      const requested=new Set([...fn.params.map(p=>p.type),fn.result,fn.macro]);
+      for (const u of owner.uses) {
+        if (u.glob || u.vis || !requested.has(u.local)) continue;
+        const item=imported(owner,u);
+        if (!item || item.variant || !visible(item,owner)) return;
+        const target=item.def;
+        if (u.local===fn.macro) {
+          if (target.kind!=="macro" || rustPath(target.owner,target.name)!=="rustc_span::macros::bug" ||
+              target.owner.crate.sourceRoot!==root || target.inferred || target.generated) return;
+        } else {
+          if (fn.params.some(p=>p.type===u.local) && !target.deriveDebug) return;
+          const spec=ordinalSpec(target);
+          if (!spec) return;
+          types.set(u.local,target);
+          const alias=target.name===u.local ? "" : " as "+u.local;
+          imports.push("import { "+target.name+alias+" } from "+JSON.stringify(spec)+";");
+        }
+        source.push("use "+u.path.join("::")+(u.path.at(-1)===u.local ? "" : " as "+u.local)+";");
+        requested.delete(u.local);
+      }
+      if (requested.size) return;
+      const {helper,code}=renderDispatch(fn,id=>types.get(id)?.variants);
+      const macro=fn.macro==="bug" ? "bug" : "bug as "+fn.macro;
+      imports.push('import { '+helper+', '+macro+' } from "'+compatSpecifier+'";');
+      const ts=imports.join("\n")+"\n\n"+code+"\n";
+      for (const type of types.values()) dispatchTypes.add(type);
+      const key=rustPath(owner,fn.name);
+      checkSimilarity(key,[...source,fn.source].join("\n"),ts);
+      runtimeCompatUsers.add(resolve(file));
+      const output=target(owner.file).replace(/\.ts$/,"."+fn.name+".fn.ts");
+      return dependencyPaths.request(resolve(file),key,output,()=>ts,key.replaceAll("::","/"));
+    }
     const tupleTypes=new Map<SymbolDef,string>();
     const enumMethods=new Map<SymbolDef,Map<string,string>>();
     if (aliases && managed) resolveItems.tupleDispatch=(binding,uses)=>{
@@ -3755,6 +3820,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return {name:name+(item.variant ? "."+item.variant : "")};
         }
         wholeModules.add(first);
+      }
+      if (!type && !local && !nested.length && aliases && managed && def.dispatch && item.via===def.owner &&
+          def.owner!==scope && load(def.owner.file)===undefined) {
+        const alias="$"+path.filter(Boolean).join("$");
+        return {name:alias,binding:{...use,path,local:alias}};
       }
       if (!local && !nested.length && aliases && managed && def.kind==="enum" &&
           (def.expandedEnum || (def.enumBody && def.unitOnly)) && def.owner.file!==scope.file &&
@@ -4356,6 +4426,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (item.via.file===scope.file || load(item.via.file)===undefined) &&
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;
+    };
+    if (aliases && managed) resolveItems.dispatchVariants=(binding,debug)=>{
+      const scope=scopeAt([]),ref=imported(scope,binding);
+      if (ref && !ref.variant && visible(ref,scope) && ref.def.unitOnly && (!debug || ref.def.deriveDebug))
+        return ref.def.variants;
     };
     if (aliases && managed) resolveItems.discriminant=(name,member,nested,uses,frames)=>{
       const scope=scopeAt(nested),binding=uses.find(u=>!u.glob && u.local===name);

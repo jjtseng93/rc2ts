@@ -5933,6 +5933,89 @@ test("integer TryInto preserves exact u64 bounds and rejects lossy numbers",()=>
   for (const n of [-1,-1n,0.25,2**53,1n<<64n]) expect(()=>unwrap(n)).toThrow(RangeError);
 });
 
+test("SSA comparison helpers project imported match arms and keep the actual enum types",async()=>{
+  const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src");
+  const base=join(dir,"base.rs"),client=join(dir,"traits/builder.rs"),source=readFileSync(base,"utf8");
+  const imports="use rustc_abi::Signedness;\nuse rustc_middle::mir::BinOp;\nuse rustc_span::bug;\nuse crate::common::{IntPredicate, RealPredicate};\n";
+  const start=source.indexOf("pub(crate) fn bin_op_to_icmp"),end=source.indexOf("pub fn compare_simd_types");
+  const rs=imports+source.slice(start,end);
+  const consumer=`use rustc_abi::Signedness;
+use rustc_middle::mir::BinOp;
+use crate::common::{IntPredicate, RealPredicate};
+use crate::base::bin_op_to_fcmp_predicate;
+pub fn integer(op: BinOp, signedness: Signedness) -> IntPredicate {
+    crate::base::bin_op_to_icmp_predicate(op, signedness)
+}
+pub fn float(op: BinOp) -> RealPredicate {
+    bin_op_to_fcmp_predicate(op)
+}`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex(root,dest,hostCfg(arch));
+      const render=(file:string,s:string)=>translate(s,index.target(file),index.resolver(file,index.target(file),()=>undefined,true));
+      const ts=render(base,rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain("[BinOp.Eq, null, IntPredicate.IntEQ]");
+      expect(ts).toContain("[BinOp.Le, Signedness.Unsigned, IntPredicate.IntULE]");
+      for (const invalid of [
+        rs.replace("BinOp::Ne, _","BinOp::Eq, Signedness::Signed"),
+        rs.replace("BinOp::Lt, Signedness::Unsigned","BinOp::Lt, Signedness::Signed"),
+        rs.replace("IntPredicate::IntEQ","IntPredicate::NotAPredicate"),
+        rs.replace("BinOp::Ne =>","BinOp::Invalid =>"),
+        rs.replace("Signedness::Signed","Signedness::Missing"),
+        rs.replace("rustc_span::bug","rustc_span::span_bug as bug"),
+        rs.replace("found {:?}","found {}"),
+      ]) expect(()=>render(base,invalid)).toThrow();
+
+      // Keep the synthetic caller in memory. Only the checked projections
+      // are written. Loading base.rs in full would be a false dependency.
+      const calls=render(client,consumer);
+      expect(calls).toContain('from "rustc_codegen_ssa/base/bin_op_to_icmp_predicate"');
+      expect(calls).toContain('from "rustc_codegen_ssa/base/bin_op_to_fcmp_predicate"');
+      expect(calls).toContain('import { IntPredicate, RealPredicate } from "rustc_codegen_ssa/common"');
+      await index.writePaths(new Map([[client,calls]]));
+      expect(await Bun.file(index.target(base)).exists()).toBe(false);
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const load=async(key:string)=>import(join(dest,paths[key][0]));
+      const key="rustc_codegen_ssa/base/bin_op_to_";
+      const {bin_op_to_icmp_predicate:int}=await load(key+"icmp_predicate");
+      const {bin_op_to_fcmp_predicate:float}=await load(key+"fcmp_predicate");
+      const {BinOp}=await load("enum:rustc_middle::mir::BinOp");
+      const {Signedness}=await load("enum:rustc_abi::Signedness");
+      const {IntPredicate:I,RealPredicate:F}=await load("rustc_codegen_ssa/common");
+      const names=["Eq","Ne","Lt","Le","Gt","Ge"];
+      expect(names.map(n=>int(BinOp[n],Signedness.Signed))).toEqual([I.IntEQ,I.IntNE,I.IntSLT,I.IntSLE,I.IntSGT,I.IntSGE]);
+      expect(names.map(n=>int(BinOp[n],Signedness.Unsigned))).toEqual([I.IntEQ,I.IntNE,I.IntULT,I.IntULE,I.IntUGT,I.IntUGE]);
+      expect(names.map(n=>float(BinOp[n]))).toEqual([F.RealOEQ,F.RealUNE,F.RealOLT,F.RealOLE,F.RealOGT,F.RealOGE]);
+      expect(()=>int(BinOp.Add,Signedness.Unsigned)).toThrow("found (Add, Unsigned)");
+      expect(()=>float(BinOp.Cmp)).toThrow("found Cmp");
+      const foreign=join(root,"rustc_codegen_llvm/src/builder.rs");
+      expect(()=>render(foreign,consumer.replaceAll("crate::","rustc_codegen_ssa::"))).toThrow();
+      const icmpPath=join(dest,paths[key+"icmp_predicate"][0]);
+      const fcmpPath=join(dest,paths[key+"fcmp_predicate"][0]);
+      for (const [kind,path] of [["icmp",icmpPath],["fcmp",fcmpPath]]) {
+        const begin=source.indexOf("pub(crate) fn bin_op_to_"+kind);
+        const fn=source.slice(begin,source.indexOf("\n}",begin)+2);
+        const prefix=kind==="icmp" ? imports.replace("{IntPredicate, RealPredicate}","IntPredicate") :
+          imports.replace("use rustc_abi::Signedness;","").replace("{IntPredicate, RealPredicate}","RealPredicate");
+        expect(similarity(prefix+fn,readFileSync(path,"utf8"))).toBeGreaterThanOrEqual(.6);
+      }
+      const next=moduleIndex(root,dest,hostCfg(arch));
+      const one=consumer.replace("use rustc_abi::Signedness;","").replace("{IntPredicate, RealPredicate}","RealPredicate")
+        .replace(/pub fn integer[^}]*}/,"");
+      const updated=translate(one,next.target(client),next.resolver(client,next.target(client),()=>undefined,true));
+      await next.writePaths(new Map([[client,updated]]),true);
+      // Incremental builds drop aliases. Only translateTree prunes files.
+      const live=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(live[key+"icmp_predicate"]).toBeUndefined();
+      expect(live[key+"fcmp_predicate"]).toEqual(paths[key+"fcmp_predicate"]);
+      expect(live["enum:rustc_abi::Signedness"]).toBeUndefined();
+      expect(live["enum:rustc_middle::mir::syntax::BinOp"]).toBeDefined();
+      expect(await Bun.file(fcmpPath).exists()).toBe(true);
+    }
+  });
+},30000);
+
 test("SSA builder context resolves all backend slots, shared query bounds and Deref through the parent alias",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
   const file=join(dir,"builder.rs"),parent=join(dir,"mod.rs"),upstream=readFileSync(file,"utf8");

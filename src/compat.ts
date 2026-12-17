@@ -132,8 +132,27 @@ type Exclusive<T, K extends PropertyKey = Keys<T>> =
   T extends object ? T & Partial<Record<Exclude<K, keyof T>, never>> : never;
 export type Match<T> = Exclusive<Variant<T>>;
 
-export function bug(message:string):never {
-  throw new Error(message);
+export function matchOne<A extends number,R extends number>(arms:readonly [NoInfer<A>,R][],fallback:(a:A)=>never) {
+  const values=new Map(arms);
+  return (a:A):R=>values.get(a) ?? fallback(a);
+}
+
+export function matchPair<A extends number,B extends number,R extends number>(
+  arms:readonly [NoInfer<A>,NoInfer<B>|null,R][],fallback:(a:A,b:B)=>never) {
+  const wildcards=new Map<A,R>(),rows=new Map<A,Map<B,R>>();
+  for (const [a,b,value] of arms) {
+    if (b===null) wildcards.set(a,value);
+    else {
+      const row=rows.get(a) ?? new Map<B,R>();
+      row.set(b,value);
+      rows.set(a,row);
+    }
+  }
+  return (a:A,b:B):R=>wildcards.get(a) ?? rows.get(a)?.get(b) ?? fallback(a,b);
+}
+
+export function bug(message:string,debug?:string):never {
+  throw new Error(debug===undefined ? message : message.replace("{:?}",()=>debug));
 }
 
 export class Chars {
