@@ -3739,7 +3739,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         for (const [local,kind] of [[name,"trait"],[receiver,"struct"]]) {
           if (kind==="struct" && localReceiver) continue;
           const found=resolved.find(({u})=>!u.glob && u.local===local) ?? globs.get(local);
-          if (!found || (found.item.def.kind!==kind && !(kind==="struct" && found.item.def.kind==="enum" && found.item.def.unitOnly)) || found.item.variant)
+          const def=found?.item.def;
+          const receiverType=def && (def.kind==="struct" || def.kind==="type" || (def.kind==="enum" && def.unitOnly));
+          if (!found || found.item.variant || (kind==="trait" ? def?.kind!=="trait" : !receiverType))
             throw new SyntaxError("需要匯入 "+kind+" "+local);
         }
       }
@@ -4277,7 +4279,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!item || item.variant || !visible(item,scope))
         throw new SyntaxError("無法解析實作路徑 "+path.join("::"));
       const {def}=item;
-      if ((kind==="trait" ? def.kind!=="trait" : !["struct","enum"].includes(def.kind)) ||
+      if (kind==="inherent" && def.owner.crate!==scope.crate)
+        throw new SyntaxError("固有實作需要本 crate 型別 "+path.join("::"));
+      if ((kind==="trait" ? def.kind!=="trait" : !["struct","enum","type"].includes(def.kind)) ||
           !def.parameters || def.inferred || def.generated || def.external)
         throw new SyntaxError("無法確認實作"+(kind==="trait" ? " trait " : "型別 ")+path.join("::"));
       return {arity:def.parameters.length,lifetimes:def.lifetimes ?? 0,local:def.owner===scope};

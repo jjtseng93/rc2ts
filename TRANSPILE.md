@@ -1920,3 +1920,11 @@ lattice.rs 可產生 JoinSemiLattice<Self>，但 framework/mod.rs 的 pub use �
 兩架構整樹輸出和基準相同，各完整翻譯 26 檔。「需要匯入 trait」作為首個錯誤的檔案由 15 減為 4。MirPass 和 QueryTypeOp 已能解析到方法或關聯型別。尚未處理一般方法本體、關聯型別實作、帶預設泛型的 DefId，以及沒有 for 的固有實作。ty::AliasTyKind 是型別別名，目前在接收者檢查時被拒絕。
 
 完整測試 262 項通過。合併稽核結果與前一版逐位元組相同，覆蓋 2,277 檔、零失敗。
+
+### 沒有泛型的 impl、型別別名與固有實作辨識
+
+`impl crate::traits::BuilderMethods for Backend` 和 `impl Trait for Type` 原本會把 trait 名稱當成本地 struct。現在沿用帶生命週期的實作解析，延後到解析完所有匯入才組合方法表，保留文件註解。接收者也接受已核對的型別別名。rustc_public 的 ty::AliasTyKind 已推進到關聯型別。遇到 crate::AttributeParser 和 crate::MirBorrowckCtxt 時，先檢查是否屬於本 crate 及其泛型參數，並指出尚未支援跨模組固有實作，不會當成 trait。
+
+以 SSA 的五個方法名建立無泛型縮小測資，trait 與本地 enum 實作相似度為 61.86% 和 60.08%。兩架構各 252 檔通過嚴格檢查。ARM64 Native AOT causes 0，Bun、ARM64 原生及 QEMU x64 下的 Bun 都得到 true true。前一階段的 GCC 測資也重跑通過。兩架構各有 22 個上游檔案的首個錯誤改變，仍各完整翻譯 26 檔。新辨識出的 ToJson 和 PartialEq 分別涉及本地 trait 和標準前置匯入，仍未翻譯。
+
+完整測試 263 項通過。合併稽核仍為 2,277 檔、零失敗，報告與上一階段一致。

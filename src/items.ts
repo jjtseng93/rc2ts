@@ -3709,11 +3709,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const start=pos,path=segments();
     for (let i=start;i<pos;i++) erasedPositions.add(i);
-    const ref=resolveUse.implPath?.(path,nested,kind);
-    if (!ref) throw new SyntaxError("需要模組解析器 "+path.join("::"));
     const {args,regions}=typeArguments(path.join("::"));
+    const inherent=kind==="trait" && (peek()==="{" || peek()==="where");
+    const ref=resolveUse.implPath?.(path,nested,inherent ? "inherent" : kind);
+    if (!ref) throw new SyntaxError("需要模組解析器 "+path.join("::"));
     if (args.length!==ref.arity || regions.length!==ref.lifetimes)
       throw new SyntaxError("無法確認型別參數 "+path.join("::"));
+    if (inherent) throw new SyntaxError("尚未支援跨模組固有實作 "+path.join("::"));
     let name=path.at(-1)!;
     if (ref.local) {
       if (kind==="trait" || !localTypes.has(name) || layouts.has(name))
@@ -3740,7 +3742,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   // A separate impl module exports a method table. ThisType contextualizes
   // the receiver without requiring a runtime constructor for the Rust type.
-  function methodImpl() {
+  function methodImpl(docs:string[]) {
     if (bindings.has("impl") || implementations.has("impl")) throw new SyntaxError("實作名稱衝突 impl");
     implementations.add("impl");
     const generics=regionParameters();
@@ -3757,8 +3759,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const ref=({name,code}:typeof trait)=>inline.has(name)
       ? inline.get(name)!+code.slice(tsName(name).length) : code;
     const header=()=>"export const impl = "+generics+"(): "+ref(trait)+" & ThisType<"+ref(target)+"> => ({";
-    const lines=[header()];
-    renderImpl=()=>{items[index]=items[index].replace(lines[0],header)};
+    const lines:string[]=[];
+    renderImpl=()=>{items[index]=[...docs,header(),...lines,"});"].join("\n");};
     while (true) {
       lines.push(...comments("    "));
       if (take("}")) break;
@@ -3773,7 +3775,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (!methods.size) throw new SyntaxError("未支援空 impl");
     inSignature=false;
-    return [...lines,"});"].join("\n");
+    items.push("");
   }
   function conversionImpl() {
     const trait=ident(),method=conversions.get(trait)!;
@@ -3897,11 +3899,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (name==="<" && tokens[pos+1]==="'") {
         const blanket=tokens[pos+3]==="," && tokens[pos+4]!=="'" && tokens[pos+5]===">" &&
           traitBounds.has(tokens[pos+6]);
-        items.push([...docs,blanket ? blanketImpl() : methodImpl()].join("\n"));
+        if (blanket) items.push([...docs,blanketImpl()].join("\n"));
+        else methodImpl(docs);
         continue;
       }
       if (conversions.has(name)) {
         items.push([...docs,conversionImpl()].join("\n"));
+        continue;
+      }
+      if (name==="::" || tokens[pos+1]==="::" || tokens[pos+1]==="for") {
+        methodImpl(docs);
         continue;
       }
       if (!structs.delete(name)) throw new SyntaxError("需要同模組已宣告的 struct "+name);

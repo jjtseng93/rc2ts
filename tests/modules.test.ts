@@ -4278,6 +4278,32 @@ test("SSA method traits share erased imports and resolve through public reexport
   });
 },30000);
 
+test("non-generic impl paths use the defining module and the local enum receiver",async()=>{
+  const methods=["clear_dbg_loc","insert_reference_to_gdb_debug_scripts_section_global","abort_immediate","ret_void","unreachable"];
+  const trait="pub trait BuilderMethods {\n"+methods.map(m=>"    fn "+m+"(&mut self);").join("\n")+"\n}";
+  const input="pub enum Backend { Llvm, Gcc, Cranelift }\nimpl crate::traits::BuilderMethods for Backend {\n"+
+    methods.map(m=>"    fn "+m+"(&mut self) {}").join("\n")+"\n}";
+  await fixture({
+    "Cargo.toml":manifest,"src/lib.rs":"pub mod traits; pub mod backend;",
+    "src/traits.rs":trait,"src/backend.rs":input,
+  },async(root,out)=>{
+    const provider=join(root,"src/traits.rs"),file=join(root,"src/backend.rs");
+    const m=moduleIndex(root,out),target=m.target(file);
+    const api=translate(trait,m.target(provider),m.resolver(provider,m.target(provider),()=>undefined,true));
+    const run=(s:string)=>translate(s,target,m.resolver(file,target,p=>p===provider ? api : undefined,true));
+    const ts=run(input);
+    expect(similarity(trait,api)).toBeGreaterThanOrEqual(0.6);
+    expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('import("./traits").BuilderMethods & ThisType<Backend>');
+    expect(run(input.replace("impl ","/// Methods\nimpl "))).toContain("/// Methods\nexport const impl");
+    expect(()=>run(input.replace("crate::traits","crate::unknown"))).toThrow();
+    expect(()=>run(input.replace("ret_void","wrong_method"))).toThrow("trait 方法");
+    await Bun.write(target,ts);
+    const {impl}=await import(target);
+    expect(impl().ret_void()).toBeUndefined();
+  });
+});
+
 test("qualified impl headers resolve public traits and crate-relative receivers without runtime imports",async()=>{
   const root=join(process.cwd(),"compiler");
   const provider=join(root,"rustc_codegen_ssa/src/traits/coverageinfo.rs");
@@ -4304,6 +4330,15 @@ test("qualified impl headers resolve public traits and crate-relative receivers 
       expect(()=>run(src.replace("rustc_codegen_ssa::traits::CoverageInfoBuilderMethods","crate::builder::Builder"))).toThrow("trait");
       expect(()=>run(src.replace("Builder<'a, 'gcc, 'tcx>","Builder<'a, 'gcc>"))).toThrow("型別參數");
       expect(()=>run(src.replace("add_coverage","wrong_method"))).toThrow("trait 方法");
+      expect(()=>run(src.replace(" for crate::builder::Builder<'a, 'gcc, 'tcx>",""))).toThrow("本 crate 型別");
+      for (const path of ["rustc_borrowck/src/borrowck_errors.rs","rustc_attr_parsing/src/attributes/diagnostic/mod.rs"]) {
+        const f=join(root,path);
+        expect(()=>translate(readFileSync(f,"utf8"),m.target(f),m.resolver(f,m.target(f),()=>undefined,true)))
+          .toThrow("跨模組固有實作");
+      }
+      const alias=join(root,"rustc_public/src/unstable/convert/stable/ty.rs");
+      expect(m.resolver(alias,m.target(alias),()=>undefined,true).implPath!(["ty","AliasTyKind"],[],"receiver"))
+        .toEqual({arity:0,lifetimes:1,local:false});
       const ts=run(src);
       await m.writePaths(new Map([[provider,trait],[file,ts]]),true);
       const {compilerOptions:{paths}}=await Bun.file(join(dest,"tsconfig.json")).json();
