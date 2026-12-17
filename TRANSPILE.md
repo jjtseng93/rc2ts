@@ -2921,3 +2921,15 @@ rustc_span 的 Span 在 lib.rs、span_encoding.rs 和 hygiene.rs 都有 impl。�
 在 ARM64 和 x64 驗證 rustc_ast 與 rustc_resolve 的 Span::to、rustc_hir_typeck 的 Span::lo_hi、rustc_trait_selection 的 Span::from_expansion。四處原先只能查到 Span，現在都能找到實作檔。五個相關測試共 132 項斷言通過，Bun check --strict 通過 305 檔。整樹輸出與診斷在兩種架構均不變。此階段只改名稱解析，沒有新增方法本體的 TS 產生規則。
 
 五組匯入稽核報告與上一版一致。
+
+### 經過泛型 type 別名查詢方法
+
+已支援別名右側為具名型別路徑的情況。查詢方法時從每層別名定義所在的模組解析下一層，保留原本的可見性檢查，遇到循環或由泛型參數決定的路徑就停止。單獨查詢別名仍回傳別名本身。這項功能不會將方法加入 use 的候選項，也不會替特化 impl 選擇泛型實參。
+
+抽查 compiler 中傳入 map、filter、and_then、reduce、is_some_and、flat_map、filter_map、any、all 的雙段大寫型別路徑。以未指定外部依賴的預設 moduleIndex，先前 ARM64 可定位 197／388 處，修改後 ARM64 和 x64 均可定位 261／388 處。Unnormalized 的 85 處全部能定位，其中 skip_norm_wip 有 82 處。這是原始碼抽查，未依 cfg 排除測試檔或分支，與五組 use 稽核分開計算。
+
+其餘 127 處中，101 處未找到第一段名稱，包含 Self、泛型參數和標準前置匯入。6 處所在檔案未納入預設模組樹。20 處已找到型別或 trait，但仍缺方法，包含巨集產生的索引建構函式與 trait 方法。
+
+六個相關測試共 152 項斷言通過，Bun check --strict 通過 305 檔。
+
+加入別名追蹤前的完整測試 397 項通過。加入後重跑 modules.test.ts 中使用 resolvePath 的 64 項測試，1,220 項斷言通過。五組匯入稽核報告與前版一致，兩種架構的整樹重建均完成 42 檔，輸出和診斷沒有變化。

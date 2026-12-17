@@ -12707,3 +12707,44 @@ pub fn read_only_argument_attributes() -> ArgAttributeFlags {
     expect(result.errors.some(e=>e.includes("關聯函式定義不明確 ArgAttributeFlags::new"))).toBe(true);
   });
 });
+
+test("method paths follow generic type aliases in their defining module only",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod data;
+use data as local;
+pub type View<'a,T> = local::Value<Context<'a>,T>;
+pub type Handle<'a,T> = View<'a,T>;
+pub type CycleA = CycleB;
+pub type CycleB = CycleA;
+pub type Shadow<local> = local::Value;
+pub struct Context<'a>(&'a ());`,
+    "library/src/data.rs":`pub struct Value<I,T>(I,T);
+impl<I,T> Value<I,T> {
+    pub fn take(self) -> T { self.1 }
+    pub fn make(i:I,t:T) -> Self { Self(i,t) }
+    fn private(&self) {}
+}`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":"use renamed::Handle as Imported; mod local { pub struct Value; }",
+  },async(root,out)=>{
+    const caller=join(root,"demo/src/lib.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(root,join(out,arch),hostCfg(arch));
+      for (const name of ["take","make"])
+        expect(m.resolvePath(caller,["Imported",name])?.file).toBe(join(root,"library/src/data.rs"));
+      expect(()=>m.resolvePath(caller,["Imported","private"])).toThrow("不可見");
+      for (const alias of ["CycleA","Shadow"]) expect(m.resolvePath(caller,["renamed",alias,"take"])).toBeUndefined();
+      expect(()=>translate("use renamed::Handle::take; pub enum Marker { Item }",
+        m.target(caller),m.resolver(caller,m.target(caller),()=>undefined,true))).toThrow("尚未解析");
+      const compiler=join(process.cwd(),"compiler");
+      const index=moduleIndex(compiler,join(out,arch,"rust"),hostCfg(arch));
+      for (const file of ["rustc_ty_walk/src/lib.rs","rustc_ty_utils/src/implied_bounds.rs"]) {
+        const source=join(compiler,file);
+        expect(index.resolvePath(source,["Unnormalized"])?.kind).toBe("type");
+        expect(index.resolvePath(source,["Unnormalized","skip_norm_wip"])?.file)
+          .toBe(join(compiler,"rustc_type_ir/src/unnormalized.rs"));
+      }
+    }
+  });
+},30000);

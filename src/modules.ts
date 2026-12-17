@@ -1,4 +1,4 @@
-import {hasStaticMethod,indexInherentFunctions,type InherentFunctions} from "./associated-functions";
+import {aliasReceiver,hasStaticMethod,indexInherentFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -147,6 +147,7 @@ type SymbolDef = {
   mutableInput?:{arg:string;path:string[]};
   builtinMacro?:boolean;
   applied?:ReturnType<typeof appliedAlias>;
+  receiverPath?:string[];
   aliasHeader?:string;
   slots?:Set<string>;
   genericTuple?:ReturnType<typeof genericTuple>;
@@ -434,6 +435,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const dispatch=enumDispatch(tokens,end);
         if (dispatch) def.dispatch={...dispatch,source:tokens.slice(i,dispatch.end).join(" ")};
       }
+      if (kind==="type" && !foreign && !depth) def.receiverPath=aliasReceiver(tokens,end+2);
       if (kind==="type" && vis==="pub" && !foreign && !depth && tokens[end+2]==="=" && tokens[end+3]==="dyn")
         def.dynamicBounds=tokens.slice(end+4,itemEnd(tokens,end)-1);
       if (kind==="struct" && !depth && !foreign && tokens[end+2]===";") def.unitStruct=true;
@@ -2211,6 +2213,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     implScopes.set(crate,index);
     return index;
   }
+  function receiverType(scope:Scope,path:string[]) {
+    if (path.length===1) return lookup(scope,path[0],new Set());
+    const local=scope.crate.edition==="2015" && !["self","super","crate"].includes(path[0]);
+    return follow(scope,local ? ["self",...path] : path);
+  }
   function inherentFunction(from:Scope,item:Resolved,name:string,allowSelf=false) {
     const {def}=item;
     if (item.variant || !["struct","enum"].includes(def.kind) || def.owner.names.get(def.name)!==def ||
@@ -2221,9 +2228,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const scope of scopes ?? []) {
       for (const entry of scope.inherentFunctions?.get(name) ?? []) {
         if (entry.hasSelf && !allowSelf) continue;
-        const path=entry.path;
-        const receiver=path.length===1 ? lookup(scope,path[0],new Set()) :
-          follow(scope,scope.crate.edition==="2015" && !["self","super","crate"].includes(path[0]) ? ["self",...path] : path);
+        const receiver=receiverType(scope,entry.path);
         if (receiver?.def!==def || receiver.variant || !visible(receiver,scope)) continue;
         if (found) throw new SyntaxError("關聯函式定義不明確 "+key);
         found={...reference({name,kind:"fn",owner:scope,vis:entry.vis}),arity:entry.arity};
@@ -7187,7 +7192,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const from=locate(resolve(file));
     let item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
     if (!item && !namespace && path.length>=2) {
-      const receiver=follow(from,path.slice(0,-1),new Set(),false,true);
+      let receiver=follow(from,path.slice(0,-1),new Set(),false,true);
+      const seen=new Set<SymbolDef>();
+      while (receiver?.def.receiverPath) {
+        const def=receiver.def;
+        if (seen.has(def)) return;
+        seen.add(def);
+        receiver=receiverType(def.owner,receiver.def.receiverPath);
+        if (!receiver || !visible(receiver,def.owner)) return;
+      }
       if (receiver) item=inherentFunction(from,receiver,path.at(-1)!,true);
     }
     if (!item) return;

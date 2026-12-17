@@ -22,6 +22,24 @@ function list(t:string[],open:number) {
   }
 }
 
+// Only follow a named RHS. A type parameter or an associated projection
+// must not be looked up as a module in the alias's defining scope.
+export function aliasReceiver(t:string[],start:number) {
+  const params=t[start]==="<" ? list(t,start) : {next:start,parts:[]};
+  if (!params || t[params.next]!=="=") return;
+  let i=params.next+1;
+  const path=[t[i++]];
+  if (params.parts.some(p=>p[0]===path[0])) return;
+  while (t[i]==="::") { i++; path.push(t[i++]); }
+  if (path.some(id=>!/^\w+$/.test(id))) return;
+  if (t[i]==="<") {
+    const args=list(t,i);
+    if (!args) return;
+    i=args.next;
+  }
+  if (t[i]===";") return path;
+}
+
 // A specialized impl (e.g. impl Pool<u8>) cannot supply a method for
 // arbitrary Pool<T>. Require a one-to-one binding of the impl parameters.
 function receiver(t:string[],i:number,end:number) {
