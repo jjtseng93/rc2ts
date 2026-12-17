@@ -2348,15 +2348,31 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return rustPath(parent).replaceAll("::","/")+"/@"+moduleRef(child).name;
   }
   const runtimeExports=new Map<string,Set<string>>();
+  function traitSources(via:Scope,link:Resolved,aliases:boolean) {
+    const next=link.via;
+    if (next.crate.sourceRoot!==root) return [];
+    if (via.crate===next.crate || !managed || !aliases)
+      return [modulePath(target(via.file),target(next.file))];
+    // A dependency alias is local to Cargo.toml. The emitted module key
+    // uses the public Rust route, shared by siblings or scoped to one item.
+    if (!publicScope(next)) return [];
+    return [rustPath(next,link.name),rustPath(next)].filter(spec=>{
+      const current=requested.get(via.file)?.get(spec);
+      if (current!==undefined) return current===next.file;
+      const previous=priorPaths?.[spec];
+      return Array.isArray(previous) && previous.length===1 && typeof previous[0]==="string" &&
+        resolve(out,previous[0])===target(next.file);
+    });
+  }
   // The emitter uses either a direct reexport or a separate import
   // and export when another item also needs the local binding.
-  function forwardsTrait(ts:string,local:string,original:string,path:string) {
+  function forwardsTrait(ts:string,local:string,original:string,paths:string[]) {
     // Generated type imports use double-quoted paths. Only consider
     // top-level statements, outside comments and quoted examples.
     const offsets:number[]=[];
     const tokens=rustTokens(ts,false,offsets);
     if (tokens.includes("`")) return false;
-    const from=JSON.stringify(path);
+    const sources=paths.map(path=>JSON.stringify(path));
     const member=original+(original===local ? "" : " as "+local);
     let imported=false,exported=false;
     for (let i=0;i<tokens.length;i++) {
@@ -2367,7 +2383,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const match=/^(export|import) (type )?\{ (.+) \}(?: from ("[^"]+"))?;$/.exec(line);
       if (!match) continue;
       const names=match[3].split(", "),prefix=match[2] ? "" : "type ";
-      if (match[4]===from && names.includes(prefix+member)) {
+      if (sources.includes(match[4]) && names.includes(prefix+member)) {
         if (match[1]==="export") return true;
         imported=true;
       }
@@ -3230,14 +3246,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           while (via!==item.def.owner) {
             // Check every Rust pub use and its emitted TS edge. Never follow
             // a filename supplied by the generated text itself.
-            if (visited.has(via) || via.inline.length || via.crate!==item.def.owner.crate)
+            if (visited.has(via) || via.inline.length || via.crate.sourceRoot!==root)
               throw new SyntaxError("無法確認 trait 轉送 "+rustName);
             visited.add(via);
             const links=via.uses.filter(u=>u.vis==="pub" && !u.glob && !u.extern && u.local===exported)
               .map(u=>imported(via,u)).filter((r):r is Resolved=>r?.def===item.def && r.vis==="pub");
             const link=links[0];
             if (links.length!==1 || link.via.inline.length ||
-                !forwardsTrait(provider,exported,link.name,modulePath(target(via.file),target(link.via.file))))
+                !forwardsTrait(provider,exported,link.name,traitSources(via,link,aliases)))
               throw new SyntaxError("無法確認 trait 轉送 "+rustName);
             via=link.via;
             exported=link.name;

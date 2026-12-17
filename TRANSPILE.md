@@ -2238,3 +2238,11 @@ rustc_target/src/lib.rs 先宣告 mod spec，後面才透過 use target_spec_enu
 在暫存的 compiler 副本加入 SSA relay.rs，先把 CoverageInfoBuilderMethods 轉為 Via，再由 traits/mod.rs 的測試片段轉回原名。GCC coverageinfo.rs 使用未改動的原始檔，兩架構相似度都是 60.78%。兩架構各 257 檔通過嚴格檢查，Bun、ARM64 原生和 QEMU x64 Bun 均輸出 true，ARM64 AOT causes 0。暫存的轉送片段只用來驗證路徑，不列為完整翻譯的上游檔案。另重測把 GCC 具名匯入改成萬用匯入的實驗，原輸出 55.05%，試排模組路徑仍未達 60%，未改變該輸出。
 
 完整測試 303 項通過，嚴格檢查 279 檔通過。三組匯入稽核、兩架構整樹翻譯輸出和錯誤清單與上版一致，各完整翻譯 31 檔。
+
+### 跨 crate 具名轉匯出的 trait 實作（已接通）
+
+舊的實作檢查要求每層 pub use 和 trait 定義都屬於同一個 crate，跨套件轉匯出會在讀到原始 interface 前被拒絕。現在逐層核對來源樹內的公開模組、Rust 改名和 TS 匯出項目。使用自動產生的 tsconfig 時，單一項目與同模組群組的路徑都必須在本次登記或前次 paths 對應到正確的 TS 檔案。關閉路徑別名時核對相對路徑。測試包含相依套件改名、單一與群組匯入、增量重讀、錯誤模組、錯誤路徑對應和方法改名。
+
+在暫存的 compiler 副本把 SSA 的 coverageinfo.rs 原文放入獨立的 coverage_api 套件，SSA 透過改名的相依套件及中間模組轉匯出原始 trait，使用端保留 GCC 的 coverageinfo.rs。兩份原文相似度分別為 64.43% 和 60.78%。中間的測試轉送片段只驗證路徑，不計入上游完整檔數。兩架構各 257 檔嚴格檢查通過，Bun、ARM64 原生和 QEMU x64 Bun 均輸出 true，ARM64 AOT causes 0。
+
+完整測試 304 項通過，嚴格檢查 279 檔通過。三組匯入稽核與整樹輸出和上版一致，兩架構各完整翻譯 31 檔。

@@ -9375,3 +9375,49 @@ test("impl signatures follow renamed trait reexports through multiple translated
     expect(()=>render(file)).toThrow("trait 方法");
   });
 });
+
+test("trait impl follows a renamed cross-crate reexport in fresh and incremental outputs",async()=>{
+  for (const grouped of [false,true]) await fixture({
+    "base/Cargo.toml":manifest.replace("demo","base"),
+    "base/src/lib.rs":"pub trait Source { fn call(&self); } pub trait Other { fn other(&self); }",
+    "library/Cargo.toml":library+'\n[dependencies]\nupstream={package="base",path="../base"}',
+    "library/src/lib.rs":grouped ? "pub use upstream::{Source as Api, Other};" : "pub use upstream::Source as Api;",
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed::Api; pub enum Target { One, Two } impl Api for Target { fn call(&self) {} }",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),outputs=new Map<string,string>();
+    const [base,facade,file]=["base","library","client"].map(dir=>join(src,dir,"src/lib.rs"));
+    const render=(f:string,index=m)=>translate(readFileSync(f,"utf8"),index.target(f),
+      index.resolver(f,index.target(f),p=>outputs.get(p),true));
+    const spec=grouped ? "base" : "base::Source";
+    for (const f of [base,facade,file]) {
+      const ts=render(f);
+      outputs.set(f,ts);
+      await Bun.write(m.target(f),ts);
+    }
+    expect(outputs.get(file)).toContain("ThisType<Target>");
+    const route=outputs.get(facade)!;
+    expect(route).toContain('from "'+spec+'"');
+    await m.writePaths(outputs);
+    const config=await Bun.file(join(out,"tsconfig.json")).json();
+    expect(config.compilerOptions.paths[spec]).toEqual(["./base/src/lib.ts"]);
+    const next=moduleIndex(src,out);
+    expect(render(file,next)).toBe(outputs.get(file)!);
+    for (const bad of ["upstream","base::Other","fake::Source"]) {
+      outputs.set(facade,route.replace('"'+spec+'"','"'+bad+'"'));
+      expect(()=>render(file,next)).toThrow("trait 轉送");
+    }
+    outputs.set(facade,route);
+    config.compilerOptions.paths[spec]=["./library/src/lib.ts"];
+    await Bun.write(join(out,"tsconfig.json"),JSON.stringify(config,null,2)+"\n");
+    expect(()=>render(file,moduleIndex(src,out))).toThrow("trait 轉送");
+    const relativeIndex=moduleIndex(src,join(out,"relative"));
+    const relativeRender=(f:string)=>translate(readFileSync(f,"utf8"),relativeIndex.target(f),
+      relativeIndex.resolver(f,relativeIndex.target(f),p=>outputs.get(p)));
+    outputs.set(facade,relativeRender(facade));
+    expect(relativeRender(file)).toContain("ThisType<Target>");
+    outputs.set(facade,route);
+    outputs.set(base,outputs.get(base)!.replace("call(","wrong("));
+    expect(()=>render(file,next)).toThrow("trait 方法");
+  });
+});
