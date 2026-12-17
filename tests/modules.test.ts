@@ -5810,18 +5810,75 @@ const codegenSources={
   `,
 };
 
-test("SSA CodegenObject preserves standard bounds with five private modules and public reexports",async()=>{
+const writeSources={
+  ...codegenSources,
+  "../sys/alloc/Cargo.toml":manifest.replace("demo","alloc"),
+  "../sys/alloc/src/lib.rs":"pub mod boxed { pub struct Box<T>(T); }",
+  "../sys/core/src/lib.rs":codegenSources["../sys/core/src/lib.rs"].replace("pub trait Copy {}",
+    "pub trait Copy {} pub unsafe auto trait Send {} pub unsafe auto trait Sync {}")+ `
+    pub mod any { pub trait Any: 'static {} }
+    pub mod convert { pub type Infallible = !; }
+    pub mod clone { pub trait Clone {} }`,
+  "../sys/std/Cargo.toml":codegenSources["../sys/std/Cargo.toml"]+'\nalloc={path="../alloc"}',
+  "../sys/std/src/lib.rs":codegenSources["../sys/std/src/lib.rs"].replace("pub use crate::String;",
+    "pub use crate::String; pub use core::marker::{Send,Sync}; pub use core::clone::Clone; pub use alloc::boxed::Box;")+`
+    pub use core::{any,convert};
+    pub mod path { pub struct PathBuf {} }`,
+};
+
+test("SSA write backend resolves static signatures and only eliminates a verified empty match",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/traits/write.rs");
+  const src=readFileSync(file,"utf8");
+  await fixture(writeSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),lib=join(out,"../sys");
+      const m=moduleIndex("compiler",dest,hostCfg(arch),undefined,lib);
+      const target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("abstract class WriteBackendMethods extends Clone");
+      expect(ts).toContain("export namespace WriteBackendMethods {");
+      expect(ts).toContain("interface Static<Self extends WriteBackendMethods>");
+      expect(ts).toContain('mut<ModuleCodegen<Self["Module"]>>');
+      expect(ts).toContain('abstract ModuleBuffer: ModuleBufferMethods;');
+      expect(ts).toContain('Vec<ThinModule<Self>>');
+      expect(ts).toContain("type Infallible = never;");
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const read=(id:string)=>readFileSync(join(dest,paths[id][0]),"utf8");
+      expect(read("traits/std/prelude/rust_2024")).toContain("export abstract class Clone");
+      expect(read("traits/std/prelude/rust_2024")).toContain("core::marker::Send");
+      expect(read("type:rustc_codegen_ssa::back::write")).toContain("type ThinLtoInput<B>");
+      const {WriteBackendMethods}=await import(target);
+      class Backend extends WriteBackendMethods {}
+      expect(new Backend().supports_parallel()).toBe(true);
+      expect(Backend.thread_profiler()).toBeNull();
+      expect(run(src.replaceAll("Infallible","Empty").replace("convert::Empty","convert::Infallible as Empty"))).toContain("type Empty = never;");
+      expect(()=>run(src.replace("std::convert::Infallible","std::path::PathBuf as Infallible"))).toThrow("空型別");
+      expect(()=>run(src.replace("std::any::Any","std::marker::Send as Any"))).toThrow("裝箱型別");
+      expect(()=>run(src.replace("Box::new(())","Box::new(true)"))).toThrow();
+      expect(()=>run(src.replace("match *self {}","match *self { _ => panic!() }"))).toThrow();
+      expect(()=>run(src.replace("Self::ModuleBuffer;","Self::Other;"))).toThrow("關聯型別");
+      expect(()=>run(src.replace("type ModuleBuffer: ModuleBufferMethods","type ModuleBuffer: Unknown"))).toThrow();
+      expect(()=>run(src.replace("fn data(&self) -> &[u8] {","fn data(&self) -> &[u32] {"))).toThrow("簽名不符");
+    }
+  });
+},30000);
+
+test("SSA CodegenObject preserves standard bounds with six private modules and public reexports",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits"),file=join(dir,"mod.rs");
   const src=readFileSync(file,"utf8");
   const rs=src.slice(0,src.indexOf("pub trait CodegenMethods"))
-    .replace(/^(?:pub use self::|mod )(?:builder|backend|write|abi|asm|coverageinfo|declare|intrinsic)\b[^;]*;\n/gm,"")
+    .replace(/^(?:pub use self::|mod )(?:builder|backend|abi|asm|coverageinfo|declare|intrinsic)\b[^;]*;\n/gm,"")
     .replace(/^use rustc_.*\n/gm,"");
-  await fixture(codegenSources,async(_,out)=>{
+  await fixture(writeSources,async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
       const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
       const outputs=new Map<string,string>();
-      for (const name of ["consts","debuginfo","misc","statics","type_","mod"]) {
+      for (const name of ["consts","debuginfo","misc","statics","type_","write","mod"]) {
         const f=join(dir,name+".rs"),target=m.target(f),source=f===file ? rs : readFileSync(f,"utf8");
         const ts=translate(source,target,m.resolver(f,target,p=>outputs.get(p),true));
         expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
@@ -5838,6 +5895,8 @@ test("SSA CodegenObject preserves standard bounds with five private modules and 
       expect(read("traits/std/fmt")).toContain("type:trait:core::fmt::Debug");
       expect(read("traits/std/prelude/rust_2024")).toContain("type:trait:core::marker::Copy");
       const api=await import(m.target(file));
+      expect(api.WriteBackendMethods.thread_profiler()).toBeNull();
+      expect(api.ModuleBufferMethods).toBeUndefined();
       expect(api.CodegenObject).toBeUndefined();
       expect(api.DerivedTypeCodegenMethods).toBe((await import(m.target(join(dir,"type_.rs")))).DerivedTypeCodegenMethods);
     }
@@ -5847,8 +5906,8 @@ test("SSA CodegenObject preserves standard bounds with five private modules and 
 test("SSA CodegenMethods checks inherited results against imports and projects query methods",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits"),file=join(dir,"mod.rs");
   const rs=readFileSync(file,"utf8")
-    .replace(/^(?:pub use self::|mod )(?:builder|backend|write)\b[^;]*;\n/gm,"");
-  await fixture(codegenSources,async(_,out)=>{
+    .replace(/^(?:pub use self::|mod )(?:builder|backend)\b[^;]*;\n/gm,"");
+  await fixture(writeSources,async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
       const m=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
@@ -5861,7 +5920,7 @@ test("SSA CodegenMethods checks inherited results against imports and projects q
         if (p===file && f!==file && !outputs.has(file)) throw new Error("type-only import loaded unfinished parent "+f);
         return outputs.get(p);
       },true));
-      for (const name of ["abi","asm","consts","coverageinfo","debuginfo","declare","intrinsic","misc","statics","type_","mod"]) {
+      for (const name of ["abi","asm","consts","coverageinfo","debuginfo","declare","intrinsic","misc","statics","type_","write","mod"]) {
         const f=join(dir,name+".rs"),source=f===file ? rs : readFileSync(f,"utf8");
         if (f===file) {
           const project=(src:string)=>translate(src,m.target(builder),m.resolver(builder,m.target(builder),(p,probe)=>{

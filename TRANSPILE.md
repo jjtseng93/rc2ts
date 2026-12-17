@@ -1994,3 +1994,11 @@ entry.rs 改名匯入測資中 C、f、d 的相似度各 68.78%，kw::MacroRules
 ### 待決定的列舉靜態符號切片
 
 暫存實驗只比較 DiffMode、DiffActivity 的宣告、Symbol 和 sym 匯入與 all_modes、all_activities 兩個關聯函式。使用 sym 輔助模組時，共用凍結陣列的主片段相似度 61.59%。模擬 expected_specific_argument 接收切片並核對 JSON，ARM64 AOT causes 0。額外在兩個回傳值直接呼叫 join() 會出現 4 個 causes，位置在呼叫端。每次凍結新陣列為 61.02% 和 2 個 causes，僅用 as const 為 56.34% 和 0 個 causes，但後者沒有執行時凍結。這些寫法都還沒有套用到翻譯器。
+
+### SSA write.rs 的標準庫匯入、關聯函式與重新匯出
+
+rustc_codegen_ssa/src/traits/write.rs 同時有接收 self 的實例方法和 B::run_thin_lto 這類關聯函式。TS 沒有 abstract static 方法，因此產生抽象類別和同名的純型別 namespace。實作端可用 WriteBackendMethods.Static<Self> 核對靜態簽名。透過上層 pub use 仍可讀到這個型別，也可直接呼叫靜態預設方法。ModuleBufferMethods 僅在型別空間轉送。
+
+Clone、Send、Sync 以及 PathBuf 沿標準庫路徑解析。Box<dyn Any> 先驗證 Box 和 Any 的來源，輸出 unknown，預設的 Box::new(()) 用 null 表示。這不模擬裝箱配置、釋放或動態向下轉型。只有在來源定義確為 ! 的型別別名、方法簽名相符且空 match 完整時，才允許轉成 never 接收者。LTO 的外部結構和泛型別名保留型別身分，尚未包含其運算實作。
+
+整檔相似度 62.02%。另外從 traits/mod.rs 只移除未完成的 backend 和 builder 兩組宣告及轉送，保留其餘 11 個子模組，該片段相似度 60.00%。直接匯入和經上層重新匯出的兩種測試都通過嚴格檢查，ARM64 Native AOT causes 0。Bun、ARM64 原生及 QEMU x64 Bun 均確認 supports_parallel() 為 true，thread_profiler() 為 null。兩架構完整依賴整樹各成功 30 / 2,277 檔。

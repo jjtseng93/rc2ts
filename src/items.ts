@@ -258,7 +258,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   let inSignature=false;
   let associated:Set<string>|undefined;
-  let standardSelf:{used:boolean;slots:Set<string>}|undefined;
+  let standardSelf:{used:boolean;slots:Set<string>;dispatch?:boolean;associatedFn?:boolean}|undefined;
+  let neverImpl=false;
+  const simpleTraits=new Map<string,Map<string,string>>();
+  const localBounds=new Set<string>();
   let associatedOwner="Self";
   const genericRecords=new Map<string,number>();
   const choices=new Set<string>();
@@ -305,8 +308,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (take("::")) {
         const slot=ident();
         standardSelf.slots.add(slot);
-        return 'this["'+slot+'"]';
+        return (standardSelf.associatedFn ? "Self" : "this")+'["'+slot+'"]';
       }
+      if (standardSelf.dispatch) return standardSelf.associatedFn ? "Self" : "this";
       standardSelf.used=true;
       return "Self";
     }
@@ -407,6 +411,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         imports.add("type mut");
         return "mut<"+type()+">";
       }
+      if (standardSelf?.dispatch && take("mut")) {
+        if (bindings.has("mut") || !importedTypeName(peek())) throw new SyntaxError("未支援的可變借用");
+        imports.add("type mut");
+        return "mut<"+type()+">";
+      }
       if (take("[")) {
         sliceDepth++;
         const element=type();
@@ -475,7 +484,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("Vec");
       return "Vec<"+element+">";
     }
-    if (recordMethodsActive && ["String","Vec"].includes(name) && !bindings.has(name) &&
+    if ((recordMethodsActive || standardSelf?.dispatch) && ["String","Vec"].includes(name) && !bindings.has(name) &&
         resolveUse.standardPrelude?.(nested,[name],privateGlobs)) {
       if (name==="String") return "string";
       expect("<");
@@ -2779,9 +2788,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const boundAliases=new Set<string>();
   type StandardBound=NonNullable<ReturnType<NonNullable<ResolveUse["standardBound"]>>>;
   const boundLines=new Map<string,string>();
-  function standardBounds(name:string,first?:StandardBound) {
+  function standardBounds(name:string,first?:StandardBound,allowStatic=false) {
     const parts:string[]=[];
     do {
+      if (allowStatic && parts.length && take("'")) { expect("static"); break; }
       erasedPositions.add(pos);
       const path=[ident()];
       while (take("::")) path.push(ident());
@@ -2815,22 +2825,40 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // sysroot identities and use the trait's own slots for Self:: projections.
   function standardMethods(name:string,first:StandardBound) {
     expect(":");
-    const bounds=standardBounds(name,first);
+    const bounds=standardBounds(name,first,true);
+    // A lifetime bound alone does not imply a static method. Inspect only
+    // top-level method headers, never a nested function in a default body.
+    let dispatch=false;
+    for (let i=pos+1;tokens[i] && tokens[i]!=="}";i++) {
+      if (tokens[i]==="fn" && tokens[i+2]==="(" && !["self","&"].includes(tokens[i+3])) dispatch=true;
+      if (["(","[","{"].includes(tokens[i])) i=groupEnd(tokens,i)-1;
+    }
     expect("{");
     const fields=new Set<string>(),methods=new Set<string>(),lines:string[]=[];
     const required:number[]=[];
     let defaults=false;
     const regions=[...regionsInScope].map(id=>"$"+id);
-    const self={used:false,slots:new Set<string>()};
+    const self={used:false,slots:new Set<string>(),dispatch,associatedFn:false};
+    const statics:string[]=[];
+    const signatures=new Map<string,string>();
     standardSelf=self;
     for (;;) {
-      lines.push(...comments("    "));
-      if (take("}")) break;
+      const docs=comments("    ");
+      if (take("}")) { lines.push(...docs); break; }
       if (take("type")) {
+        lines.push(...docs);
         const id=ident();
         if (fields.has(id) || methods.has(id)) throw new SyntaxError("重複的 trait 成員 "+id);
         fields.add(id);
-        const constraint=take(":") ? standardBounds(name).join(" & ") : "unknown";
+        let constraint="unknown";
+        if (take(":")) {
+          if (dispatch && tokens[pos+1]===";" && !bindings.has(peek()) &&
+              tokens.some((t,i)=>t==="trait" && tokens[i+1]===peek() && tokens[i+2]===":" && tokens[i-1]==="pub")) {
+            constraint=ident();
+            localBounds.add(constraint);
+          } else constraint=standardBounds(name).join(" & ");
+        }
+        if (dispatch) required.push(lines.length);
         expect(";");
         lines.push("    "+id+": "+constraint+";");
         continue;
@@ -2840,8 +2868,24 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (methods.has(id) || fields.has(id)) throw new SyntaxError("重複的 trait 成員 "+id);
       methods.add(id);
       inSignature=true;
-      const params=parameters(true);
-      const result=take("->") ? type("result") : "void";
+      const shared=tokens.slice(pos,pos+4).join(" ")==="( & self )";
+      const receiver=tokens[pos+1]==="&" || tokens[pos+1]==="self";
+      self.associatedFn=dispatch && !receiver;
+      const params=parameters(!dispatch || receiver);
+      let result="void",boxed=false;
+      if (take("->")) {
+        if (dispatch && peek()==="Box" && tokens[pos+2]==="dyn") {
+          sequence("Box","<","dyn");
+          erasedPositions.add(pos);
+          const id=ident(),binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
+          if (!binding || resolveUse.standardIdentity?.(binding)!=="boxedAny" || bindings.has("Box") ||
+              !resolveUse.standardPrelude?.(nested,["Box"],privateGlobs)) throw new SyntaxError("無法確認裝箱型別 "+id);
+          expect(">");
+          boundImports.add(id);
+          boxed=true;
+          result="unknown";
+        } else result=type("result");
+      }
       inSignature=false;
       if (self.used) {
         params.unshift("this: Self");
@@ -2849,7 +2893,26 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         self.used=false;
       }
       const signature=id+"("+params.join(", ")+"): "+result;
+      if (shared && !params.length) signatures.set(id,result);
+      // Associated functions belong to the constructor side. TS has no
+      // abstract static members, so check that side with a second interface.
+      if (self.associatedFn) {
+        statics.push(...docs,"    "+signature+";");
+        if (take(";")) continue;
+        if (/\bSelf\b/.test(signature) || ["name","length","prototype"].includes(id))
+          throw new SyntaxError("不支援的靜態預設方法 "+id);
+      } else lines.push(...docs);
+      const prefix=self.associatedFn ? "    static " : "    ";
       if (take("{")) {
+        if (dispatch && (boxed || result==="bool")) {
+          if (boxed) sequence("Box","::","new","(","(",")",")");
+          else if (!["true","false"].includes(peek())) throw new SyntaxError("預期布林常值");
+          const value=boxed ? "null" : tokens[pos++];
+          expect("}");
+          defaults=true;
+          lines.push(prefix+signature+" {","        return "+value+";","    }");
+          continue;
+        }
         const owner=ident();
         expect("::");
         const member=ident();
@@ -2858,7 +2921,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           throw new SyntaxError("無法確認預設方法列舉變體 "+owner+"::"+member);
         expect("}");
         defaults=true;
-        lines.push("    "+signature+" {","        return "+owner+"."+member+";","    }");
+        lines.push(prefix+signature+" {","        return "+owner+"."+member+";","    }");
       } else {
         expect(";");
         required.push(lines.length);
@@ -2868,20 +2931,33 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     standardSelf=undefined;
     for (const slot of self.slots) if (!fields.has(slot)) throw new SyntaxError("未知的關聯型別 "+slot);
     const params=regions.length ? "<"+regions.join(", ")+">" : "";
+    if (!defaults && !fields.size && !regions.length && methods.size===signatures.size) simpleTraits.set(name,signatures);
+    // A type-only namespace follows ordinary Rust trait reexports. No
+    // extra runtime export is needed for the constructor-side contract.
+    function withStatics(output:string[]) {
+      if (statics.length) {
+        if (methods.has("Static") || name==="Static" || name==="Self" || regions.includes("Self"))
+          throw new SyntaxError("關聯函式型別衝突 "+name);
+        const args=[...regions,"Self extends "+name+params].join(", ");
+        output.push("","export namespace "+name+" {","    export interface Static<"+args+"> {",
+          ...statics.map(line=>"    "+line),"    }","}");
+      }
+      return output.join("\n");
+    }
     if (defaults) {
-      if (fields.size || bounds.length!==1 || !first.asBase || methods.has("constructor"))
+      if ((!dispatch && fields.size) || bounds.length!==1 || !first.asBase || methods.has("constructor"))
         throw new SyntaxError("未支援的預設方法父約束 "+name);
       first.asBase();
       const line=boundLines.get(bounds[0])!;
       prelude.delete(line.replace("import ","import type "));
       prelude.add(line);
       for (const i of required) lines[i]="    abstract "+lines[i].trimStart();
-      return ["export abstract class "+name+params+" extends "+bounds[0]+" {",...lines,"}"].join("\n");
+      return withStatics(["export abstract class "+name+params+" extends "+bounds[0]+" {",...lines,"}"]);
     }
-    if (!lines.length) return "export type "+name+params+" = "+bounds.join(" & ")+";";
-    const head=self.slots.size ? "interface "+name+params+" extends "+bounds.join(", ") :
+    if (!lines.length) return withStatics(["export type "+name+params+" = "+bounds.join(" & ")+";"]);
+    const head=self.slots.size || dispatch ? "interface "+name+params+" extends "+bounds.join(", ") :
       "type "+name+params+" = "+bounds.join(" & ")+" &";
-    return ["export "+head+" {",...lines,"}"].join("\n");
+    return withStatics(["export "+head+" {",...lines,"}"]);
   }
   // Only tuple projections preserve the audited source and destination
   // element types without translating an arbitrary Rust closure.
@@ -4141,6 +4217,32 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (take("impl")) {
       const name=peek();
+      if (simpleTraits.has(name) && tokens[pos+1]==="for" && !nested.length) {
+        const signatures=simpleTraits.get(name)!;
+        sequence(name,"for");
+        erasedPositions.add(pos);
+        const ty=ident(),binding=uses.find(u=>!u.vis && !u.glob && u.local===ty);
+        if (!binding || resolveUse.standardIdentity?.(binding)!=="never" || bindings.has("impl") || neverImpl)
+          throw new SyntaxError("無法確認空型別 "+ty);
+        neverImpl=true;
+        boundImports.add(ty);
+        prelude.add("type "+ty+" = never;");
+        const lines=["export const impl = {"],remaining=new Map(signatures);
+        expect("{");
+        while (!take("}")) {
+          expect("fn");
+          const id=ident();
+          sequence("(","&","self",")","->");
+          const result=type();
+          if (remaining.get(id)!==result) throw new SyntaxError("空型別實作簽名不符 "+id);
+          remaining.delete(id);
+          sequence("{","match","*","self","{","}","}");
+          lines.push("    "+id+"(this: "+ty+"): "+result+" { return this; },");
+        }
+        if (remaining.size) throw new SyntaxError("空型別實作不完整");
+        items.push([...docs,...lines,"};"].join("\n"));
+        continue;
+      }
       const index=localIndexes.get(name);
       if (index && tokens[pos+1]==="{") {
         // The generated provider already owns this namespace. Account for
@@ -4270,6 +4372,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.globReferences=directives.inheritedEnums;
     directives.valueUses=directives.inheritedEnums;
   }
+  for (const bound of localBounds) if (!simpleTraits.has(bound)) throw new SyntaxError("無法確認本地 trait "+bound);
   if (boundAliases.size || contextImports || boundImports.size) {
     // Only consume imports proven to be type-only. A second, executable
     // reference to the module still requires a runtime provider.

@@ -138,6 +138,7 @@ type SymbolDef = {
   deriveDebug?:boolean;
   dispatch?:EnumDispatch & {source:string};
   integer?:IntegerLiteral;
+  neverType?:boolean;
   charSymbol?:{fn:string;char:string};
   symbolRanges?:SymbolRange[];
   indexConstant?:{type:string;member:string};
@@ -341,6 +342,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const dispatch=enumDispatch(tokens,end);
         if (dispatch) def.dispatch={...dispatch,source:tokens.slice(i,dispatch.end).join(" ")};
       }
+      if (kind==="type" && !foreign && !depth && tokens.slice(end+2,end+5).join(" ")==="= ! ;") def.neverType=true;
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
       if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end-1]==="const" && tokens[end+5]==="char")
         def.symbolRanges=symbolRanges(tokens,end);
@@ -5131,6 +5133,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return [...matches.values()][0];
       };
       return {imports,project:projectContext,predicateSpec,contextProviders,contextCall,parentTransform,boundTypes,consumed:new Set(paths.keys()),slot,alias,region,fields,parts};
+    };
+    resolveItems.standardIdentity=binding=>{
+      const scope=scopeAt([]),item=imported(scope,binding);
+      if (!item || item.variant || !visible(item,scope) || item.def.owner.crate!==sysroot.get("core")) return;
+      const def=item.def,id=rustPath(def.owner,def.name);
+      if (def.kind==="type" && def.neverType) return "never";
+      if (def.kind==="trait" && id==="core::any::Any") {
+        const box=follow(scope,["","std","prelude","rust_"+scope.crate.edition,"Box"]);
+        if (box && box.def.owner.crate===sysroot.get("alloc") && box.def.kind==="struct" &&
+            rustPath(box.def.owner,box.def.name)==="alloc::boxed::Box") return "boxedAny";
+      }
     };
     if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind)=>{
       const scope=scopeAt([]);

@@ -173,6 +173,9 @@
       "rustc_codegen_llvm/llvm/ffi/debuginfo": [
         "./rustc_codegen_llvm/src/llvm/ffi.debuginfo.enums.ts"
       ],
+      "rustc_codegen_ssa::back::lto::ThinModule": [
+        "./rustc_codegen_ssa/src/back/lto.types.d.ts"
+      ],
       "rustc_codegen_ssa::mir::debuginfo::VariableKind": [
         "./rustc_codegen_ssa/src/mir/debuginfo.types.d.ts"
       ],
@@ -236,6 +239,9 @@
       "rustc_codegen_ssa::traits::MiscCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/misc.ts"
       ],
+      "rustc_codegen_ssa::traits::ModuleBufferMethods": [
+        "./rustc_codegen_ssa/src/traits/write.ts"
+      ],
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/declare.ts"
       ],
@@ -251,14 +257,23 @@
       "rustc_codegen_ssa::traits::TypeMembershipCodegenMethods": [
         "./rustc_codegen_ssa/src/traits/type_.ts"
       ],
+      "rustc_codegen_ssa::traits::WriteBackendMethods": [
+        "./rustc_codegen_ssa/src/traits/write.ts"
+      ],
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
       ],
       "rustc_data_structures::fx::{FxIndexMap}": [
         "./rustc_data_structures/src/fx.types.d.ts"
       ],
+      "rustc_data_structures::profiling::SelfProfilerRef": [
+        "./rustc_data_structures/src/profiling.types.d.ts"
+      ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
+      ],
+      "rustc_middle::dep_graph::IncrCompSession": [
+        "./rustc_middle/src/dep_graph/mod.types.d.ts"
       ],
       "rustc_middle::middle::dependency_format": [
         "./rustc_middle/src/middle/dependency_format.ts"
@@ -332,6 +347,9 @@
       "rustc_session::PointerAuthSchema": [
         "./rustc_session/src/session.types.d.ts"
       ],
+      "rustc_session::Session": [
+        "./rustc_session/src/session.types.d.ts"
+      ],
       "rustc_span::{Symbol}": [
         "./rustc_span/src/symbol.types.d.ts"
       ],
@@ -389,11 +407,17 @@
       "sysroot-core/ops": [
         "./@deps/sysroot-core/sysroot-core/ops.exports.d.ts"
       ],
+      "sysroot-std/path": [
+        "./@deps/sysroot-std/sysroot-std/path.exports.d.ts"
+      ],
       "sysroot-std/prelude/rust_2024": [
         "./@deps/sysroot-std/sysroot-std/prelude/rust_2024.exports.d.ts"
       ],
       "traits/rustc_middle/ty/layout": [
         "./@deps/compiler/traits/rustc_middle/ty/layout.exports.d.ts"
+      ],
+      "traits/std/prelude/rust_2024": [
+        "./@deps/sysroot-std/traits/std/prelude/rust_2024.exports.ts"
       ],
       "type:rustc_abi::AddressSpace": [
         "./rustc_abi/src/lib.types.d.ts"
@@ -424,6 +448,12 @@
       ],
       "type:rustc_ast::ast::InlineAsmTemplatePiece": [
         "./rustc_ast/src/ast.types.d.ts"
+      ],
+      "type:rustc_codegen_ssa": [
+        "./rustc_codegen_ssa/src/lib.types.d.ts"
+      ],
+      "type:rustc_codegen_ssa::back::write": [
+        "./rustc_codegen_ssa/src/back/write.types.d.ts"
       ],
       "type:rustc_codegen_ssa::traits::backend::BackendTypes": [
         "./rustc_codegen_ssa/src/traits/BackendTypes.d.ts"
@@ -551,6 +581,18 @@
       "type:sysroot-core::ops::range::Range": [
         "./@deps/sysroot-core/ops/range/Range.types.d.ts"
       ],
+      "type:sysroot-std::path::PathBuf": [
+        "./@deps/sysroot-std/path/PathBuf.types.d.ts"
+      ],
+      "type:trait:core::clone::Clone": [
+        "./@deps/sysroot-core/clone/Clone.trait.d.ts"
+      ],
+      "type:trait:core::marker::Send": [
+        "./@deps/sysroot-core/marker/Send.trait.d.ts"
+      ],
+      "type:trait:core::marker::Sync": [
+        "./@deps/sysroot-core/marker/Sync.trait.d.ts"
+      ],
       "types/rustc_abi": [
         "./@deps/compiler/types/rustc_abi.exports.d.ts"
       ],
@@ -597,11 +639,13 @@
       "rustc_codegen_ssa::traits::IntrinsicCallBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::LayoutTypeCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::MiscCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::ModuleBufferMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::PreDefineCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::StaticCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::TypeCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::TypeMembershipCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_codegen_ssa::traits::WriteBackendMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
@@ -732,6 +776,19 @@
         "type:rustc_middle::ty::layout::HasTypingEnv",
         "type:rustc_session::session::Session",
         "type:rustc_target::callconv"
+      ],
+      "./rustc_codegen_ssa/src/traits/write.ts": [
+        "rustc_codegen_ssa::back::lto::ThinModule",
+        "rustc_data_structures::profiling::SelfProfilerRef",
+        "rustc_middle::dep_graph::IncrCompSession",
+        "rustc_session::Session",
+        "type:rustc_abi::Size",
+        "type:rustc_codegen_ssa",
+        "type:rustc_codegen_ssa::back::write",
+        "type:sysroot-std::path::PathBuf",
+        "type:trait:core::clone::Clone",
+        "type:trait:core::marker::Send",
+        "type:trait:core::marker::Sync"
       ],
       "./rustc_middle/src/middle/dependency_format.ts": [
         "type:rustc_data_structures::fx::FxIndexMap",
@@ -1030,6 +1087,44 @@
           "local": "HasTypingEnv"
         }
       ],
+      "./rustc_codegen_ssa/src/traits/write.ts": [
+        {
+          "module": "traits/std/prelude/rust_2024",
+          "pkg": "sysroot-std",
+          "source": "type:trait:core::clone::Clone",
+          "name": "Clone",
+          "local": "Clone"
+        },
+        {
+          "module": "traits/std/prelude/rust_2024",
+          "pkg": "sysroot-std",
+          "source": "type:trait:core::marker::Send",
+          "name": "Send",
+          "local": "Send"
+        },
+        {
+          "module": "traits/std/prelude/rust_2024",
+          "pkg": "sysroot-std",
+          "source": "type:trait:core::marker::Sync",
+          "name": "Sync",
+          "local": "Sync"
+        },
+        {
+          "module": "traits/std/prelude/rust_2024",
+          "pkg": "sysroot-std",
+          "source": "type:trait:core::clone::Clone",
+          "name": "Clone",
+          "local": "Clone",
+          "base": true
+        },
+        {
+          "module": "sysroot-std/path",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-std::path::PathBuf",
+          "name": "PathBuf",
+          "local": "PathBuf"
+        }
+      ],
       "./rustc_middle/src/util/mod.ts": [
         {
           "module": "crate-types/rustc_middle/queries",
@@ -1167,6 +1262,7 @@
       "./rustc_codegen_ssa/src/traits/debuginfo.ts",
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_codegen_ssa/src/traits/type_.ts",
+      "./rustc_codegen_ssa/src/traits/write.ts",
       "./rustc_target/src/spec/base/avr.ts"
     ]
   }
