@@ -112,7 +112,9 @@ export function cfgMatches(predicate: string[], flags: ReadonlySet<string>): boo
 
 // Return the end of an item without looking through its body.
 export function itemEnd(tokens: string[], start: number): number {
-  const semicolon = tokens[start] === "use" || tokens[start+1] === "use";
+  // Struct patterns, block initializers and let-else can each contain
+  // braces before the semicolon that terminates the whole statement.
+  const semicolon = tokens[start] === "let" || tokens[start] === "use" || tokens[start+1] === "use";
   for (let i=start; i<tokens.length; i++) {
     if (tokens[i] === ";") return i+1;
     if (tokens[i] === "}") return i;
@@ -270,8 +272,8 @@ export function configure(tokens: string[], flags: ReadonlySet<string>, discover
     let last=j;
     while (tokens[last+1]==="::") last+=2;
     const invocation=discovery && !braces && tokens[last+1]==="!" && closers.has(tokens[last+2]);
-    if (braces && (tokens[j]==="if" || tokens[j]==="{")) {
-      if (!enabled) i=tokens[j]==="{" ? groupEnd(tokens,j) : conditionalEnd(tokens,j);
+    if (braces && (tokens[j]==="if" || tokens[j]==="{" || tokens[j]==="let")) {
+      if (!enabled) i=tokens[j]==="if" ? conditionalEnd(tokens,j) : itemEnd(tokens,j);
       else if (!discovery) out.push(...attrs);
     } else if (!invocation && !["mod","use","fn","struct","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
       out.push(...tokens.slice(start,i));

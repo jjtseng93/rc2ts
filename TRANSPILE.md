@@ -2610,3 +2610,13 @@ rustc/src/main.rs 呼叫 rustc_driver::override_c_allocator_in_binary!()。rustc
 在暫存來源樹加入 ../rust/tests/ui-fulldeps/rustc_public 的 36 份原始範例，逐檔比對 run! 與 run_with_tcx! 呼叫次數和成功解析 rustc_driver::compiler_entrypoint 的次數。ARM64 從 13 次提升至 41/41 次，x64 為 42/42 次，差異來自 check_abi_cast.rs 只適用 x86_64。全用 2024、以及依檔案指定的 edition（未指定者另測 2015），兩輪都得到相同結果。ARM64 範例共 778 筆匯入，x64 共 800 筆，沒有未解析項目。測試只執行匯入稽核，沒有執行這些範例或產生 rustc_driver 的 TS 實作。
 
 完整測試 357 項、嚴格型別檢查 301 檔通過。原有五組匯入稽核合併報告不變。雙架構各完成 41 檔，TS 輸出和其餘 2,236 檔的錯誤清單不變。
+
+### 查詢巨集內受 cfg 控制的 let
+
+rustc_middle/src/query/query_api.rs 的 define_query_api! 為每個查詢建立子模組。provided_to_erased 只有在 arena_cache 為真時才需要匯入 ArenaCached。先前 cfg 處理會保留 let 的兩個版本，讓 332 個查詢都被計為使用該 trait。
+
+現在停用的 let 會略過整條敘述直到外層分號，包括結構解構、巨集、區塊初始化、閉包與 let-else。啟用時繼續解析內部匯入。測試從上游擷取 provided_to_erased，依 queries.rs 的每個查詢修飾詞建立測試輸入，另外驗證 cfg_attr 和後續 use 的範圍。
+
+以實際巨集展開的整樹稽核逐一比對查詢名稱。332 個子模組均保留 super::*，只有 53 個匯入 ArenaCached。ARM64 和 x64 各移除 558 筆誤計（一般和單元測試目標各 279 筆），fallback 移除 279 筆。兩組 solver 沒有變化。五組報告移除上述紀錄後，其餘匯入逐筆相同。這次沒有新增 TS 執行期程式碼。
+
+完整測試 359 項、嚴格型別檢查 301 檔通過。雙架構整樹各完成 41 檔，輸出與剩下 2,236 檔的錯誤清單不變。

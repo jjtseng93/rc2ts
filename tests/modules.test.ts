@@ -11250,3 +11250,50 @@ test("expression captures separate turbofish arguments from comparisons and macr
   }
   expect(expandImports(rules,rustTokens("foo::<A, Item"))).toBeUndefined();
 });
+
+test("cfg on let selects imports from the active query provider initializer",async()=>{
+  const source=readFileSync("compiler/rustc_middle/src/query/query_api.rs","utf8");
+  const body=source.slice(source.indexOf("pub fn provided_to_erased"),source.indexOf("// Ensure that keys grow"));
+  expect(body).toContain("use $crate::query::arena_cached::ArenaCached;");
+  const queries=readFileSync("compiler/rustc_middle/src/queries.rs","utf8");
+  const entries=[...queries.matchAll(/^    query (\w+)\([\s\S]*?^    \}/gm)];
+  const names=entries.map(m=>m[1]);
+  const cached=entries.filter(m=>/^        arena_cache$/m.test(m[0])).map(m=>m[1]);
+  expect(cached).toContain("registered_attr_tools");
+  expect(cached).not.toContain("derive_macro_expansion");
+  const inputs=names.map(name=>name+", "+cached.includes(name));
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`pub mod query { pub mod arena_cached { pub trait ArenaCached {} } }
+      macro_rules! declare {
+        ($name:ident, $arena_cache:literal) => { pub mod $name { use super::*; ${body} } };
+      }
+      ${inputs.map(args=>"declare!("+args+");").join("\n")}`,
+  },async(src,out)=>{
+    const records=moduleIndex(src,out).audit().records;
+    expect(records.filter(r=>r.path==="super::*").map(r=>r.scope))
+      .toEqual(names);
+    expect(records.filter(r=>r.path==="crate::query::arena_cached::ArenaCached").map(r=>[r.scope,r.status]))
+      .toEqual(cached.map(name=>[name,"resolved"]));
+  });
+});
+
+test("disabled let skips the whole pattern, initializer and else block but keeps the next use",()=>{
+  const rs=`fn example() {
+    #[cfg_attr(unix, cfg(feature="active"))]
+    let Some(Item { field }) = (make!({ use a::First; 1; }) + {
+      use b::Second;
+      [value; 3]
+    }) else { use c::Third; return; };
+    #[cfg(false)] let _ = || { use d::Disabled; };
+    use e::Last;
+  }`;
+  for (const discovery of [false,true]) {
+    const tokens=rustTokens(rs);
+    expect(configure(tokens,new Set(["unix"]),discovery)).toEqual(rustTokens("fn example() { use e::Last; }"));
+    const active=configure(tokens,new Set(["unix","feature=active"]),discovery);
+    expect(active.filter(t=>t==="use")).toHaveLength(4);
+    expect(active).not.toContain("Disabled");
+    expect(active).not.toContain("cfg_attr");
+  }
+});
