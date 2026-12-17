@@ -2672,3 +2672,13 @@ rustc_middle/src/ty/mod.rs 的 `pub use self::list::{List, ListWithCachedTypeInf
 上游轉出片段相似度 63.64%，在 rustc_query_impl 位置測試兩個接收 QuerySystem 或回傳 QueryMode 的函式，相似度 60.90%。ARM64 Bun、ARM64 原生 AOT 與 QEMU x64 Bun 的結果一致，EnsureOk 為 1，Get 為 0，列舉值比對與物件身分檢查通過，原生 AOT causes 為 0。這些函式是測試輸入，未翻譯完整的 query_vtables.rs 或查詢引擎。
 
 完整測試 370 項與嚴格型別檢查 301 檔通過。五組匯入稽核合併報告不變，ARM64 和 x64 的完整輸出各 41 檔，其餘 2,236 檔失敗清單不變。
+
+### 跨模組的混合轉出與公開萬用匯入
+
+原本混合群組只能透過同目錄的 self 子模組轉出，改名或使用 crate 路徑時會回到要求完整依賴的分支。現在也能為單一來源的公開群組生成具名輔助模組，依原始名稱找出每個列舉或型別，保留 as 別名。短相對路徑仍沿用原格式，其他路徑以 dep:mixed: 加上完整來源與成員清單交給自動產生的 tsconfig 解析。初版共用 dep: 時誤認了 newtype_index! 的常數群組，改用獨立前綴後 DUMMY_NODE_ID 相關的兩個回歸測試都通過。
+
+以 rustc_session/src/session.rs 轉出 code_stats 的五個名稱為例，lib.rs 以 pub use session::* 對外公開。當 lib.rs 尚未產生時，翻譯器核對公開群組與私有子模組的實際定義，確認每個成員都能從父模組取得，才讓 rustc_ty_utils/src/layout.rs 的相同群組共用 rustc_session/@session。一般的 rustc_session::session 路徑仍然不可見。這部分限於有可驗證輸出的直接子模組。增量設定保留單一路徑的舊格式，同一檔案同時用到多組時改用陣列。測試包含移除部分匯入、錯誤來源、成員遺失、額外未公開成員及兩組改名。
+
+上游 session.rs 的轉出片段相似度 70.75%，layout.rs 原始匯入加上五個測試函式為 67.08%。另測兩組改名，轉出相似度 72.04% 和 73.20%，使用端 60.05%。兩組測試的 ARM64 Bun、原生 AOT、QEMU x64 Bun 結果一致，兩次 ARM64 原生 AOT causes 都是 0。驗證涵蓋數字列舉和傳回相同的物件參照，未翻譯完整的 session.rs、layout.rs 或 FieldKind 的 Display 實作。
+
+完整測試 372 項、嚴格型別檢查 301 檔通過。五組匯入稽核合併報告不變，ARM64 和 x64 各完成 41 檔，輸出和其餘 2,236 檔的失敗清單不變。

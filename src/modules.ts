@@ -2563,7 +2563,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   // Only a direct child gets a grouped route. The @ segment cannot be
   // mistaken for a Rust module name or used to resolve private items.
-  function traitGroup(parent:Scope,child:Scope) {
+  function childGroup(parent:Scope,child:Scope) {
     if (child.parent!==parent || child.inline.length || parent.inline.length) return;
     return rustPath(parent).replaceAll("::","/")+"/@"+moduleRef(child).name;
   }
@@ -3749,11 +3749,59 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         return item;
       });
+      // A public glob may expose a translated group from a private child
+      // before the parent can be emitted. Keep the public binding identity
+      // and load only a checked projection of that child.
+      const forwardedGroups=new Map<Use,Resolved>();
+      if (managed && aliases && !nested.length && !block) {
+        const candidates=new Map<number,number[]>();
+        for (const [index,u] of uses.entries()) if (u.group!==undefined) {
+          const group=candidates.get(u.group) ?? [];
+          group.push(index);
+          candidates.set(u.group,group);
+        }
+        for (const indexes of candidates.values()) {
+          if (indexes.length<2) continue;
+          const bindings=indexes.map(i=>importedItems[i]),group=indexes.map(i=>uses[i]);
+          const parent=bindings[0].via;
+          if (parent.crate===scope.crate || parent.crate.sourceRoot!==root || !publicScope(parent) ||
+              !bindings.some(item=>projectableUnit(item.def)) || !bindings.some(item=>projectableType(item.def)) ||
+              !group.every((u,i)=>!u.vis && !u.glob && !u.selfImport && !u.extern && u.local!=="_" &&
+                !directives.enumCalls?.has(u.local) && !directives.enumDefaults?.has(u.local) &&
+                bindings[i].via===parent && bindings[i].vis==="pub" && !bindings[i].route && !bindings[i].variant) ||
+              load(parent.file) !== undefined) continue;
+          for (const glob of parent.uses) {
+            if (!glob.glob || glob.vis!=="pub") continue;
+            const child=imported(parent,glob)?.def.module;
+            const route=child && childGroup(parent,child);
+            if (!child || !route || !bindings.every(item=>{
+              const found=lookup(child,item.name,new Set());
+              return found?.vis==="pub" && found.def===item.def && !found.variant;
+            })) continue;
+            const ts=load(child.file,"type-only"),projection=ts && projectedTypes(ts);
+            if (!projection || !projection.mixed) continue;
+            if (!bindings.every(item=>projection.names.get(item.name)===item.def.name &&
+                (projection.relative ? rustPath(child,projection.origin) : projection.origin)===rustPath(item.def.owner)))
+              throw new SyntaxError("群組轉送與來源不符 "+route);
+            // A sibling shadowing any member makes the child namespace
+            // unsuitable even when the consumer asks for only a subset.
+            if (![...projection.names.keys()].every(name=>{
+              const exposed=lookup(parent,name,new Set()),direct=lookup(child,name,new Set());
+              return exposed?.vis==="pub" && direct?.vis==="pub" && sameBinding(exposed,direct);
+            })) continue;
+            forwardedBy.set(route,parent.file);
+            group.forEach((u,i)=>forwardedGroups.set(u,{...bindings[i],via:child,route}));
+            break;
+          }
+        }
+      }
       const resolved=uses.map((u,index)=>{
         let item=importedItems[index];
         // A public alias changes the visible path, not the enum identity.
         // Only substitute after Rust resolution and both module loads failed.
         const original=item;
+        const forwarded=forwardedGroups.get(u);
+        if (forwarded) return {u,item:forwarded,original};
         const {def,via}=item;
         if (!u.vis && !u.glob && appliedValues.get(u.local)===def) return {u,item,original};
         // A synthesized full path was checked segment by segment in
@@ -3853,7 +3901,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             u.group===head.group && u.vis==="pub" && !u.glob && !u.extern && u.local!=="_" &&
             item.def.kind==="trait" && item.via===first.via && (!first.route || item.def.owner===first.via) &&
             source.via===original.via && !!item.route===!!first.route)) {
-          const route=first.route && resolved.length>1 && traitGroup(original.via,first.via);
+          const route=first.route && resolved.length>1 && childGroup(original.via,first.via);
           if (route) forwardedBy.set(route,original.via.file);
           for (const {item} of resolved) {
             directExports.add(item);
@@ -4063,7 +4111,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (mixed || resolved.some(({item})=>item.def.kind==="type"))
           ? head.path[1]+".{"+resolved.map(({u})=>u.local).join(",")+"}" : undefined;
         const short=local && local.length<=200 ? local : undefined;
-        if ((!mixed || (short && resolved.some(({item})=>projectableType(item.def)))) &&
+        if ((!mixed || resolved.some(({item})=>projectableType(item.def))) &&
             head.group!==undefined && provider!==scope && provider.crate.sourceRoot===root &&
             !provider.inline.length && resolved.every(({u,item})=>
               u.vis==="pub" && u.group===head.group && !u.glob && !u.extern && !u.selfImport &&
@@ -4082,21 +4130,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const origin=rustPath(provider);
           const base=requestTypes(provider,types,origin);
           const key=origin+"::{"+fields.join(",")+"}";
-          if (mixed && short) {
+          const digest=Bun.CryptoHasher.hash("sha256",key,"hex").slice(0,20);
+          if (mixed) {
             const lines:string[]=[],erased:string[]=[];
-            for (const {item} of resolved) {
+            for (const [i,{item}] of resolved.entries()) {
               const def=item.def;
-              if (!projectableUnit(def)) { erased.push(def.name); continue; }
+              if (!projectableUnit(def)) { erased.push(fields[i]); continue; }
               const spec=provideEnum(def,rustPath(provider,def.name),def.enumBody,undefined);
-              lines.push('export { '+def.name+' } from '+JSON.stringify(spec)+';');
+              lines.push('export { '+fields[i]+' } from '+JSON.stringify(spec)+';');
             }
             lines.push('export type { '+erased.join(", ")+' } from '+JSON.stringify(base)+';');
-            const name=short+".exports";
-            dependencyPaths.request(resolve(file),key+"::@exports",join(dirname(dest),name+".ts"),()=>lines.join("\n")+"\n");
+            const output=short ? join(dirname(dest),short+".exports.ts") :
+              target(provider.file).replace(/\.ts$/,"."+digest+".exports.ts");
+            const spec=dependencyPaths.request(resolve(file),short ? key+"::@exports" : "mixed:"+key,output,()=>lines.join("\n")+"\n");
             if (publicScope(scope)) for (const local of locals) register(resolve(file),rustPath(scope,local),resolve(file));
-            return ["export * from "+JSON.stringify("./"+name)+";"];
+            return ["export * from "+JSON.stringify(short ? "./"+short+".exports" : spec)+";"];
           }
-          const digest=Bun.CryptoHasher.hash("sha256",key,"hex").slice(0,20);
           const projection=short ? join(dirname(dest),short+".d.ts") :
             target(provider.file).replace(/\.ts$/,"."+digest+".types.d.ts");
           const spec=typePaths.request(resolve(file),short ? key+"::@self" : key,projection,()=>
@@ -6946,7 +6995,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const disk = (file:string) => "./" + relative(out,target(file)).split(sep).join("/");
     const compatUsers=new Set<string>();
     const fallbackOwners=new Map<string,string>();
-    const traitGroupUsers=new Map<string,string>();
+    // Older configs store one group per consumer as a single string.
+    const traitGroupUsers=new Map<string,string|string[]>();
     let previousDerives:Record<string,string[]>|undefined;
     let previousPackageTypes:PackageTypeUsers|undefined;
     let previousTypes:Record<string,string[]>|undefined;
@@ -6966,11 +7016,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const updated = new Set([...outputs.keys()].map(disk));
       // Rebuilding the facade and its consumer can happen in separate
       // passes. Keep the group working until the last old import is gone.
-      for (const [user,key] of Object.entries(old.rc2ts?.traitGroupUsers ?? {}) as [string,string][]) {
+      for (const [user,key] of Object.entries(old.rc2ts?.traitGroupUsers ?? {}) as [string,string|string[]][]) {
         if (!updated.has(user) && existsSync(resolve(out,user))) traitGroupUsers.set(user,key);
       }
-      const liveGroups=new Set(traitGroupUsers.values());
-      const priorGroups=new Set(Object.values(old.rc2ts?.traitGroupUsers ?? {}));
+      const liveGroups=new Set([...traitGroupUsers.values()].flat());
+      const priorGroups=new Set(Object.values(old.rc2ts?.traitGroupUsers ?? {}).flat());
       for (const path of old.rc2ts?.compatUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) compatUsers.add(path);
       }
@@ -7022,7 +7072,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const facade=forwardedBy.get(spec);
         if (facade) {
           fallbackOwners.set(spec,disk(facade));
-          if (spec.includes("/@")) traitGroupUsers.set(disk(file),spec);
+          if (spec.includes("/@")) {
+            const user=disk(file),prior=traitGroupUsers.get(user);
+            traitGroupUsers.set(user,prior ? [prior,spec].flat().sort() : spec);
+          }
         }
       }
       const crate = owner(file);

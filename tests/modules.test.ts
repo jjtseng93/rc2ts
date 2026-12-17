@@ -11576,3 +11576,102 @@ pub struct QueryVTable<'a, T> { value: &'a T }`,
     expect(()=>render(input.replaceAll("Table<'_,bool>","Table<'_,bool,bool>"))).toThrow("型別參數");
   });
 });
+
+test("session code_stats mixed exports reach layout through a private module and public glob",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_session/src/session.rs");
+  const client=join(root,"rustc_ty_utils/src/layout.rs");
+  const source=readFileSync(file,"utf8").match(/pub use crate::code_stats::\{[^}]+\};/)![0];
+  const rs=readFileSync(client,"utf8").match(/use rustc_session::\{DataTypeKind,[^}]+\};/)![0]+`
+pub fn data_type_kind(coroutine: bool) -> DataTypeKind {
+    if coroutine { DataTypeKind::Coroutine } else { DataTypeKind::Closure }
+}
+pub fn field_kind(local: bool) -> FieldKind {
+    if local { FieldKind::CoroutineLocal } else { FieldKind::Upvar }
+}
+pub fn size_kind(unsized_layout: bool) -> SizeKind {
+    if unsized_layout { SizeKind::Min } else { SizeKind::Exact }
+}
+pub fn field_information(field: &FieldInfo) -> &FieldInfo { field }
+pub fn variant_information(variant: &VariantInfo) -> &VariantInfo { variant }`;
+  await fixture({},async(_,out)=>{
+    const m=moduleIndex(root,out),target=m.target(file),dest=m.target(client);
+    const ts=translate(source,target,m.resolver(file,target,()=>undefined,true));
+    const render=(input:string,provider=ts)=>translate(input,dest,m.resolver(client,dest,p=>p===file ? provider : undefined,true));
+    const body=render(rs);
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(similarity(rs,body)).toBeGreaterThanOrEqual(0.6);
+    expect(body).toContain('import { DataTypeKind, type FieldInfo, FieldKind, SizeKind, type VariantInfo } from "rustc_session/@session";');
+    await Bun.write(target,ts);
+    await Bun.write(dest,body);
+    await m.writePaths(new Map([[file,ts],[client,body]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(paths["rustc_session/@session"]).toEqual(["./rustc_session/src/session.ts"]);
+    expect(paths["rustc_session::session"]).toBeUndefined();
+    expect(paths["rustc_session"]).toBeUndefined();
+    const probe=join(out,"probe.ts");
+    await Bun.write(probe,`import * as api from "./rustc_ty_utils/src/layout";
+const field={},variant={};
+console.log(api.data_type_kind(true),api.data_type_kind(false),api.field_kind(true),api.field_kind(false),
+  api.size_kind(true),api.size_kind(false),api.field_information(field)===field,api.variant_information(variant)===variant);`);
+    const run=Bun.spawnSync([process.execPath,probe]);
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("4 3 2 1 1 0 true true");
+    expect(()=>render(rs,ts.replace("code_stats","other"))).toThrow("群組轉送與來源不符");
+    expect(()=>render(rs,ts.replace("FieldInfo,",""))).toThrow("群組轉送與來源不符");
+    const extra=render(rs,ts.replace("FieldInfo,","FieldInfo,TypeSizeInfo,"));
+    expect(extra).not.toContain("rustc_session/@session");
+    expect(()=>render(rs.replace("rustc_session::","rustc_session::session::"))).toThrow();
+  });
+},30000);
+
+test("renamed mixed groups retain multiple private child routes across incremental builds",async()=>{
+  const source=(id:string)=>`pub use crate::definitions::{${id}Choice as ${id}Mode, ${id}Record as ${id}Info};`;
+  const defs=(id:string)=>`pub enum ${id}Choice { First, Second }
+pub struct ${id}Record { pub enabled: bool }`;
+  const use=(id:string)=>`use renamed::{${id}Mode, ${id}Info};`;
+  const methods=(id:string)=>`pub fn get_${id}_mode() -> ${id}Mode { ${id}Mode::Second }
+pub fn pass_${id}_info(input: &${id}Info) -> &${id}Info { input }`;
+  const consumer=use("First")+use("Second")+methods("First")+methods("Second");
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"mod definitions; mod first; mod second; pub use first::*; pub use second::*;",
+    "library/src/definitions.rs":defs("First")+defs("Second"),
+    "library/src/first.rs":source("First"),"library/src/second.rs":source("Second"),
+    "app/Cargo.toml":client,"app/src/lib.rs":consumer,
+  },async(src,out)=>{
+    let m=moduleIndex(src,out);
+    const app=join(src,"app/src/lib.rs"),outputs=new Map<string,string>();
+    const emit=async(f:string,rs:string)=>{
+      const target=m.target(f),ts=translate(rs,target,m.resolver(f,target,p=>outputs.get(p),true));
+      await Bun.write(target,ts);
+      outputs.set(f,ts);
+      return ts;
+    };
+    for (const id of ["First","Second"]) {
+      const ts=await emit(join(src,"library/src/"+id.toLowerCase()+".rs"),source(id));
+      expect(similarity(source(id),ts)).toBeGreaterThanOrEqual(0.6);
+    }
+    const body=await emit(app,consumer);
+    expect(similarity(consumer,body)).toBeGreaterThanOrEqual(0.6);
+    expect(body).toContain('from "library/@first"');
+    expect(body).toContain('from "library/@second"');
+    await m.writePaths(outputs);
+    const config=()=>Bun.file(join(out,"tsconfig.json")).json();
+    expect((await config()).rc2ts.traitGroupUsers["./app/src/lib.ts"]).toEqual(["library/@first","library/@second"]);
+    const probe=join(out,"probe.ts");
+    await Bun.write(probe,`import * as api from "./app/src/lib";
+const x={};
+console.log(api.get_First_mode(),api.get_Second_mode(),api.pass_First_info(x)===x,api.pass_Second_info(x)===x);`);
+    const run=Bun.spawnSync([process.execPath,probe]);
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("1 1 true true");
+    m=moduleIndex(src,out);
+    await m.writePaths(new Map(),true);
+    for (const key of ["library/@first","library/@second"]) expect((await config()).compilerOptions.paths[key]).toBeDefined();
+    m=moduleIndex(src,out);
+    const next=await emit(app,use("Second")+methods("Second"));
+    await m.writePaths(new Map([[app,next]]),true);
+    const last=await config();
+    expect(last.compilerOptions.paths["library/@first"]).toBeUndefined();
+    expect(last.compilerOptions.paths["library/@second"]).toBeDefined();
+  });
+});
