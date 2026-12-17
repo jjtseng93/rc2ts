@@ -121,7 +121,9 @@ console.log(index.resolvePath(file, ["crate", "registry", "Registry", "current_n
 console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]));
 ```
 
-目前支援與型別同一模組中的 `impl Type`，以及參數逐一對應的 `impl<T> Type<T>`。例如 [WorkerLocal](compiler/rustc_data_structures/src/sync/worker_local.rs) 的 `new<F>` 可以透過 `["WorkerLocal", "new"]` 查詢。只針對特定型別的 `impl Type<u8>`、帶 `where` 的實作和接收 `self` 的方法仍需額外解析。
+目前支援 `impl Type`、參數逐一對應的 `impl<T> Type<T>` 和附帶 `where` 子句的實作。索引可辨認 [RangeSet](compiler/rustc_data_structures/src/range_set.rs) 的 `new` 及 [WorkerLocal](compiler/rustc_data_structures/src/sync/worker_local.rs) 的 `new<F>`。只針對特定型別的 `impl Type<u8>` 和接收 `self` 的方法仍需額外解析。
+
+在 `compiler/` 裡，同一個型別的實作可以分散在同一 crate 的不同模組。索引依每個 `impl` 所在模組的匯入、別名和可見性查找型別。例如從 `compiler/rustc_ast/src/ast.rs` 查詢 `rustc_span::Span::new` 會找到 [span_encoding.rs](compiler/rustc_span/src/span_encoding.rs)，查詢 `rustc_span::Span::with_root_ctxt` 則會找到 [lib.rs](compiler/rustc_span/src/lib.rs)。查詢結果指向函式實作的位置。執行呼叫前仍須由翻譯後的 class 提供對應方法。
 
 可見性依定義所在模組檢查。Rust 可以匯入 `Registry` 再呼叫 `Registry::current_num_threads()`，不能直接用 `use` 匯入這個關聯函式。目前執行緒池的 `registry.rs` 尚未翻譯完成。
 

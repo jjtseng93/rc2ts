@@ -12467,13 +12467,19 @@ impl Trait for Pool { fn other() {} }`,
 
 test("generic inherent function paths respect receiver bindings and nested parameter lists",async()=>{
   const calls=`use renamed::Handle;
-pub fn combine_inputs(left: bool, right: bool) -> bool { Handle::combine(left, right) }`;
+pub fn combine_inputs(left: bool, right: bool) -> bool { Handle::combine(left, right) }
+pub fn combine_three_inputs(left: bool, middle: bool, right: bool) -> bool {
+    Handle::combine(Handle::combine(left, middle), right)
+}`;
   await fixture({
     "library/Cargo.toml":library,
-    "library/src/lib.rs":"mod inner; pub use inner::Pool as Handle;",
+    "library/src/lib.rs":"mod inner; pub use inner::Pool as Handle; mod operations;",
+    "library/src/operations.rs":`use crate::Handle as Local;
+impl<T> Local<T> where T: Copy {
+    pub fn combine<U: Into<T>>(a: T, b: U) -> T { b.into() }
+}`,
     "library/src/inner.rs":`pub struct Pool<T>(T);
 impl<T> Pool<T> {
-    pub fn combine<U: Into<T>>(a: T, b: U) -> T { b.into() }
     pub fn borrowed<U>(&self, arg: U) {}
     pub fn typed(self: Box<Self>) {}
 }
@@ -12488,7 +12494,7 @@ impl<'a, T: Clone, const N: usize> Buffer<'a, T, N> {
   },async(root,out)=>{
     const file=join(root,"demo/src/lib.rs"),lib=join(root,"library/src/lib.rs"),inner=join(root,"library/src/inner.rs");
     const m=moduleIndex(root,out),target=m.target(file);
-    expect(m.resolvePath(file,["Handle","combine"])?.file).toBe(inner);
+    expect(m.resolvePath(file,["Handle","combine"])?.file).toBe(join(root,"library/src/operations.rs"));
     expect(m.resolvePath(inner,["Buffer","visit"])?.kind).toBe("fn");
     for (const name of ["borrowed","typed","special","other"])
       expect(m.resolvePath(file,["Handle",name])).toBeUndefined();
@@ -12497,6 +12503,7 @@ impl<'a, T: Clone, const N: usize> Buffer<'a, T, N> {
     const emit=(ts:string,via=facade)=>translate(calls,target,m.resolver(file,target,
       dep=>dep===lib ? via : dep===inner ? ts : undefined,true));
     const code=emit(provider);
+    expect(similarity(calls,code)).toBeGreaterThanOrEqual(.6);
     expect(code).toContain("Handle.combine(left, right)");
     expect(code).toContain("import { Handle }");
     const outputs=new Map([[file,code],[inner,provider],[lib,facade]]);
@@ -12505,6 +12512,7 @@ impl<'a, T: Clone, const N: usize> Buffer<'a, T, N> {
     const api=await import(target);
     expect(api.combine_inputs(true,false)).toBe(false);
     expect(api.combine_inputs(false,true)).toBe(true);
+    expect(api.combine_three_inputs(false,false,true)).toBe(true);
     expect(()=>emit(provider.replace(", b: B",""))).toThrow("缺少靜態方法");
     expect(()=>emit(provider,facade.replace("export {","export type {"))).toThrow("結構轉送");
     expect(()=>emit(provider,facade.replace("Pool","Other"))).toThrow("結構轉送");
@@ -12527,3 +12535,53 @@ impl<'a, T: Clone, const N: usize> Buffer<'a, T, N> {
     }
   });
 });
+
+test("inherent impl paths resolve in the defining impl scope with where clauses and reexports",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod model; pub use model::Pool as Handle; mod operations; mod unrelated;",
+    "library/src/model.rs":"pub struct Pool<T>(pub T);",
+    "library/src/operations/mod.rs":`use crate::Handle as Local;
+mod nested;
+impl<T> Local<T> where T: Clone + Into<Result<T,T>> {
+    pub fn make(value: T) -> Self { Self(value) }
+}
+impl<T> crate::model::Pool<T> where T: for<'a> Fn(&'a T) -> T {
+    pub fn from_fn(value: T) -> Self { Self(value) }
+}
+impl<T> Trait for Local<T> where T: Clone { fn trait_only() {} }`,
+    "library/src/operations/nested.rs":`impl<T> super::Local<T> where T: Copy {
+    pub(super) fn limited(value: T) -> Self { Self(value) }
+    #[cfg(target_arch="x86_64")] pub fn platform() {}
+}
+#[cfg(target_arch="aarch64")]
+impl<T> crate::Handle<T> { pub fn platform() {} }`,
+    "library/src/unrelated.rs":"pub struct Pool<T>(T); impl<T> Pool<T> { pub fn make(value:T)->Self { Self(value) } pub fn different() {} }",
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":"use renamed::Handle as Imported;",
+  },async(root,out)=>{
+    const demo=join(root,"demo/src/lib.rs"),lib=join(root,"library/src/lib.rs");
+    const ops=join(root,"library/src/operations/mod.rs"),nested=join(root,"library/src/operations/nested.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(root,join(out,arch),hostCfg(arch));
+      // The first query starts outside the provider crate, before loading its private siblings.
+      expect(m.resolvePath(demo,["Imported","make"])?.file).toBe(ops);
+      expect(m.resolvePath(demo,["renamed","Handle","from_fn"])?.file).toBe(ops);
+      expect(m.resolvePath(ops,["Local","limited"])?.file).toBe(nested);
+      expect(()=>m.resolvePath(lib,["Handle","limited"])).toThrow("不可見");
+      expect(()=>m.resolvePath(demo,["Imported","limited"])).toThrow("不可見");
+      expect(m.resolvePath(demo,["Imported","platform"])?.file).toBe(nested);
+      for (const method of ["different","trait_only"])
+        expect(m.resolvePath(demo,["Imported",method])).toBeUndefined();
+      expect(m.resolvePath(lib,["unrelated","Pool","make"])?.file).toBe(join(root,"library/src/unrelated.rs"));
+      const compiler=join(process.cwd(),"compiler");
+      const index=moduleIndex(compiler,join(out,arch,"rust"),hostCfg(arch));
+      const ast=join(compiler,"rustc_ast/src/ast.rs");
+      expect(index.resolvePath(ast,["rustc_span","Span","with_root_ctxt"])?.file).toBe(join(compiler,"rustc_span/src/lib.rs"));
+      expect(index.resolvePath(ast,["rustc_span","Span","new"])?.file).toBe(join(compiler,"rustc_span/src/span_encoding.rs"));
+      const data=join(compiler,"rustc_data_structures/src/lib.rs");
+      for (const [mod,name] of [["range_set","RangeSet"],["tagged_ptr","TaggedRef"]])
+        expect(index.resolvePath(data,["crate",mod,name,"new"])?.file).toBe(join(compiler,"rustc_data_structures/src",mod+".rs"));
+    }
+  });
+},30000);

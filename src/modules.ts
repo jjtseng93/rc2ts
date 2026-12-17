@@ -1516,17 +1516,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const units=new Map(testRoots.filter(t=>t.target==="unit").map(t=>[t.entry,t]));
   const secondary=testRoots.filter(t=>t.target==="integration" || t.target==="standalone" || t.target==="fragments");
   const memberships=new Map<string,Set<Crate>>();
-  const indexedTargets=new Set<Crate>();
-  function indexTarget(crate:Crate) {
-    if (indexedTargets.has(crate) || !existsSync(crate.entry)) return;
-    indexedTargets.add(crate);
+  function visitTarget(crate:Crate,record:(scope:Scope)=>void) {
     const seen=new Set<Scope>();
     function visit(scope:Scope) {
       if (seen.has(scope)) return;
       seen.add(scope);
-      const set=memberships.get(scope.file) ?? new Set<Crate>();
-      set.add(crate);
-      memberships.set(scope.file,set);
+      record(scope);
       for (const decl of scope.modules) {
         try { visit(child(scope,decl.name)!); }
         catch (e) {
@@ -1541,6 +1536,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // locate() reports the original failure for its own root.
       if (!(e instanceof SyntaxError)) throw e;
     }
+  }
+  const indexedTargets=new Set<Crate>();
+  function indexTarget(crate:Crate) {
+    if (indexedTargets.has(crate) || !existsSync(crate.entry)) return;
+    indexedTargets.add(crate);
+    visitTarget(crate,scope=>{
+      const set=memberships.get(scope.file) ?? new Set<Crate>();
+      set.add(crate);
+      memberships.set(scope.file,set);
+    });
   }
   function owner(file:string) {
     const inactive=inactiveEntries.get(file);
@@ -2182,17 +2187,45 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if (!item.variant && item.def.variants?.includes(name)) return {...item, variant:name, name: item.name + "." + name};
   }
+  // An inherent impl can live in a sibling module. Only resolve receivers
+  // for the requested function, in the crate that owns the nominal type.
+  const implScopes=new Map<Crate,Map<string,Scope[]>>();
+  function methodScopes(owner:Scope,name:string) {
+    if (owner.crate.sourceRoot!==root) return [owner];
+    let methods=implScopes.get(owner.crate);
+    if (!methods) {
+      const index=new Map<string,Scope[]>();
+      visitTarget(owner.crate,scope=>{
+        if (!scope.staticFunctions) return;
+        for (const id of scope.staticFunctions.keys()) {
+          const scopes=index.get(id) ?? [];
+          scopes.push(scope);
+          index.set(id,scopes);
+        }
+      });
+      methods=index;
+      implScopes.set(owner.crate,index);
+    }
+    return methods.get(name) ?? [];
+  }
   function staticFunction(from:Scope,item:Resolved,name:string) {
     const {def}=item;
     if (item.variant || !["struct","enum"].includes(def.kind) || def.owner.names.get(def.name)!==def ||
         def.variants?.includes(name)) return;
     const key=def.name+"::"+name;
-    const entry=def.owner.staticFunctions?.get(key);
-    if (entry===undefined) return;
-    if (entry===null) throw new SyntaxError("關聯函式定義不明確 "+key);
-    const fn=reference({name,kind:"fn",owner:def.owner,vis:entry.vis});
-    if (!visible(fn,from)) throw new SyntaxError("項目不可見 "+key);
-    return {...fn,arity:entry.arity};
+    let found:(Resolved & {arity:number})|undefined;
+    for (const scope of methodScopes(def.owner,name)) {
+      for (const entry of scope.staticFunctions?.get(name) ?? []) {
+        const path=entry.path;
+        const receiver=path.length===1 ? lookup(scope,path[0],new Set()) :
+          follow(scope,scope.crate.edition==="2015" && !["self","super","crate"].includes(path[0]) ? ["self",...path] : path);
+        if (receiver?.def!==def || receiver.variant || !visible(receiver,scope)) continue;
+        if (found) throw new SyntaxError("關聯函式定義不明確 "+key);
+        found={...reference({name,kind:"fn",owner:scope,vis:entry.vis}),arity:entry.arity};
+      }
+    }
+    if (found && !visible(found,from)) throw new SyntaxError("項目不可見 "+key);
+    return found;
   }
   function follow(scope: Scope, path: string[], seen = new Set<string>(), isExtern = false, asPrefix=false): Resolved | undefined {
     const parts = [...path];

@@ -2879,3 +2879,15 @@ ARM64 和 x64 均能解析 WithTokens::new、Sccs::new_with_annotation、WorkerL
 五組匯入稽核報告與前版相同。整樹重建兩架構都完成 42 檔，輸出內容未變。各有 17 檔的首個診斷改為依賴未翻譯，其中 11 檔指向 rustc_target/src/spec/mod.rs。TargetOptions::link_args 可由 spec 的子模組呼叫，從 crate 根模組呼叫會被拒絕。
 
 完整測試 394 項通過，0 項失敗。補上跨模組可見性斷言後，兩個相關測試的 65 項斷言皆通過。Bun check --strict 通過 304 檔。
+
+### 帶 where 的關聯函式與分散在不同模組的 impl
+
+原本只會在結構或列舉的定義模組找關聯函式，因此查得到 Span::new，卻漏掉 Span::with_root_ctxt。現在按需建立 compiler 內各 crate 的函式名稱索引，在每個 impl 所在的模組解析接收型別路徑並比對原始型別。別名、重新匯出和同名的其他結構不會混在一起。可見性以 impl 所在的模組為準，use 仍然不能直接匯入關聯函式。
+
+解析器辨認型別後面的 where 子句，也能略過巢狀泛型、函式型別和 for<'a> 約束。兩架構都能從 rustc_ast 找到 rustc_span/src/lib.rs 中的 Span::with_root_ctxt 和 span_encoding.rs 中的 Span::new，亦能查到 RangeSet::new 及 TaggedRef::new。這一步沒有求解 where 約束，也未實作把多個 Rust 檔案的 impl 本體合併成同一個 TS class。外部套件的關聯函式仍只搜尋型別的原始模組。
+
+跨模組測試用預先提供的 TS class，經轉匯出和改名後翻譯兩個呼叫函式，含巢狀呼叫，相似度 68.61%。兩架構各通過 253 檔 strict 檢查。另以實際翻譯的 TypeTree 驗證，定義端與使用端分別為 60.20% 和 61.99%，各通過 256 檔 strict 檢查。兩組在 ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 的結果一致，ARM64 AOT causes 均為 0。
+
+五組匯入稽核報告與前版相同。ARM64 和 x64 整樹重建各完成 42 檔，已輸出的內容沒有變化。唯一的診斷差異是 rustc_parse/src/parser/tokenstream/tests.rs 已能辨認 Span::with_root_ctxt，接著需要尚未翻譯的 rustc_span/src/lib.rs。
+
+完整測試 395 項通過，0 項失敗。新增巢狀呼叫斷言後，兩個相關測試的 53 項斷言全數通過。Bun check --strict 通過 304 檔。
