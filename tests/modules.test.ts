@@ -13701,3 +13701,35 @@ test("builtin derives follow the macro namespace independently of trait aliases"
     expect(query("off","Qualified")?.traitDeclaration).toBe("Make");
   });
 });
+
+test("block types keep same-block impls separate from module and sibling definitions",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`struct Slot;
+      impl Slot { fn outer() {} }
+      union Raw<T: Copy> { value:T }
+      impl<T: Copy> Raw<T> { pub fn create() {} }
+      fn run() {
+        let a = Slot::outer;
+        {
+          let b = Slot::<u8>::new;
+          let c = Slot::<u8>::outer;
+          struct Slot<T>(T);
+          impl<T> Slot<T> {
+            fn new() {}
+            fn inner() { use crate::Slot; let d = Self::new; }
+          }
+          { let e = Slot::<u8>::new; }
+        }
+        { struct Slot; let f = Slot::new; }
+        let g = Slot::new;
+        let h = Raw::<u32>::create;
+        { union Raw { byte:u8 } let i = Raw::create; }
+      }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = ")+4);
+    for (const id of ["a","b","d","e","h"]) expect(at(id)?.kind).toBe("fn");
+    for (const id of ["c","f","g","i"]) expect(at(id)).toBeUndefined();
+  });
+});

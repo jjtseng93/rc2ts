@@ -115,7 +115,7 @@ type Scope = Directives & {
   rules: Map<string,Rule[]>;
   blockCalls?:{path:string[];args:string[];frames:Use[][];textual?:TextualMacro;depth:number}[];
   localMacros: Map<string,SymbolDef>;
-  localEnums: WeakMap<Use[],Map<string,SymbolDef>>;
+  localTypes: WeakMap<Use[],Map<string,SymbolDef>>;
   localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope;textual?:TextualMacro}[];
   inputs: Map<string,ProcInput>;
   calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string}[];
@@ -171,6 +171,7 @@ type SymbolDef = {
   traitAlias?:{region:string;members:string[]};
   resultTrait?:{region:string;parent?:string;body:string[]};
   traitValues?:Map<string,"fn"|"const">;
+  localMethods?:InherentFunctions;
   providedValues?:Set<string>;
   traitDeclaration?:string;
   traitHeader?:{parent?:string;region?:string;body:string[]};
@@ -976,10 +977,12 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
     if (tokens[j] === "}") { frames.shift(); textual=bindings.pop(); }
     const local=frames.length && localEnumAt(tokens,j,i);
     if (local) {
-      recordLocalEnum(scope,frames[0],local.name,local.variants);
+      recordLocalType(scope,frames[0],local.name,"enum",local.variants);
       j=local.last;
       continue;
     }
+    if (frames.length && (tokens[j]==="struct" || tokens[j]==="union") && /^[a-zA-Z_]\w*$/.test(tokens[j+1] ?? ""))
+      recordLocalType(scope,frames[0],tokens[j+1],tokens[j]);
     if (frames.length && tokens[j] === "mod" && tokens[j+2] === "{" && tokens[j-1] !== "::") {
       const end = groupEnd(tokens,j+2);
       scope.localModules.push({name:tokens[j+1],body:tokens.slice(j+3,end-1),frame:frames[0],textual});
@@ -1003,10 +1006,10 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
 }
 
 
-function recordLocalEnum(scope:Scope,frame:Use[],name:string,variants:string[]) {
-  const enums=scope.localEnums.get(frame) ?? new Map<string,SymbolDef>();
-  enums.set(name,{owner:scope,name,kind:"enum",variants,vis:""});
-  scope.localEnums.set(frame,enums);
+function recordLocalType(scope:Scope,frame:Use[],name:string,kind:string,variants?:string[],localMethods?:InherentFunctions) {
+  const types=scope.localTypes.get(frame) ?? new Map<string,SymbolDef>();
+  types.set(name,{owner:scope,name,kind,variants,vis:"",localMethods});
+  scope.localTypes.set(frame,types);
 }
 
 function ancestor(scope: Scope, vis: Visibility): Scope | undefined {
@@ -1504,7 +1507,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const key=scopeKey(crate,file,inline);
     const cached = scopes.get(key);
     if (cached) return cached;
-    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, noImplicitPrelude:parent?.noImplicitPrelude, typePrelude:parent?.typePrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localEnums:new WeakMap(), localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
+    const scope: Scope = {file, crate, noPrelude:parent?.noPrelude, noImplicitPrelude:parent?.noImplicitPrelude, typePrelude:parent?.typePrelude, dir, parent, inline, uses: [], modules: [], names: new Map(), children: new Map(), locals: [], localTypes:new WeakMap(), localModules:[], inputs:new Map(), calls:[], rules:new Map(), localMacros:new Map(), qualified: new Set(), references: new Set()};
     scope.textual=textual;
     if (body) scan(scope,body,child);
     else {
@@ -2283,17 +2286,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function inherentFunction(from:Scope,item:Resolved,name:string,valuePath=false,
       explicit?:{args:string[][];lookup:(path:string[])=>Resolved|undefined}) {
     const {def}=item;
-    if (item.variant || !["struct","enum"].includes(def.kind) || def.owner.names.get(def.name)!==def ||
-        def.variants?.includes(name)) return;
+    if (item.variant || !["struct","enum","union"].includes(def.kind) ||
+        (!def.localMethods && def.owner.names.get(def.name)!==def) || def.variants?.includes(name)) return;
     const key=def.name+"::"+name;
     let found:(Resolved & {arity:number})|undefined;
-    const scopes=def.owner.crate.sourceRoot===root ? implIndex(def.owner.crate).methods.get(name) : [def.owner];
+    const scopes=!def.localMethods && def.owner.crate.sourceRoot===root ? implIndex(def.owner.crate).methods.get(name) : [def.owner];
     for (const scope of scopes ?? []) {
-      for (const entry of scope.inherentFunctions?.get(name) ?? []) {
+      for (const entry of (def.localMethods ?? scope.inherentFunctions)?.get(name) ?? []) {
         if (!valuePath && (entry.hasSelf || entry.kind==="const")) continue;
         if (entry.pattern && !explicit) continue;
-        const receiver=receiverType(scope,entry.path);
-        if (receiver?.def!==def || receiver.variant || !visible(receiver,scope)) continue;
+        if (def.localMethods) {
+          // Only same-block, unqualified impls bind to this local item.
+          if (entry.path.length!==1 || entry.path[0]!==def.name || entry.pattern) continue;
+        } else {
+          const receiver=receiverType(scope,entry.path);
+          if (receiver?.def!==def || receiver.variant || !visible(receiver,scope)) continue;
+        }
         if (entry.pattern && (!explicit || !matchesReceiver(entry.pattern,explicit.args,(expected,actual)=>{
           const left=headerType(scope,expected),right=explicit.lookup(actual);
           return !!left && !left.variant && !right?.variant && left.def===right?.def &&
@@ -2403,8 +2411,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (let i=0;i<frames.length;i++) {
       const frame=frames[i];
-      const localEnum=scope.localEnums.get(frame)?.get(first);
-      if (localEnum) return reference(localEnum);
+      const localType=scope.localTypes.get(frame)?.get(first);
+      if (localType) return reference(localType);
       const mod=scope.localModules.find(m=>m.frame===frame && m.name===first)?.scope;
       if (mod) return moduleRef(mod);
       const binding=frame.find(v=>v.local===first && v.local!=="_" && v!==u && !v.glob);
@@ -7470,7 +7478,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!next) return;
       from=next;
     }
-    for (const local of context.enums) recordLocalEnum(from,local.frame,local.name,local.variants);
+    for (const local of context.types)
+      recordLocalType(from,local.frame,local.name,local.kind,local.variants,local.methods);
     const {path,owner,fn,frames}=context;
     const bounds=parameterBounds(path[0],owner,fn);
     if (bounds) {
@@ -7487,7 +7496,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if (path[0]!=="Self") return resolveInScope(from,path,undefined,frames,false,context);
     const receiver=owner && selfType(owner);
-    if (receiver) return resolveInScope(from,[...receiver,...path.slice(1)],undefined,frames,true);
+    if (receiver) return resolveInScope(from,[...receiver,...path.slice(1)],undefined,frames,true,context);
   }
 
   function resolveInScope(from:Scope,path:string[],namespace?:"macro",frames:Use[][]=[],self=false,context?:ReturnType<typeof pathContext>) {
@@ -7495,8 +7504,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     function lookupPath(parts:string[],prefix=false) {
       // A use inside the method can introduce a trait, but cannot change
       // the receiver named in the enclosing impl header.
-      if (self || !frames.length) return follow(from,parts,new Set(),false,prefix);
-      return imported(from,{path:parts,local:parts[0],vis:"",glob:false},frames,cache,prefix);
+      const bindings=self ? context?.ownerFrames : frames;
+      if (!bindings?.length) return follow(from,parts,new Set(),false,prefix);
+      return imported(from,{path:parts,local:parts[0],vis:"",glob:false},bindings,cache,prefix);
     }
     let item = namespace==="macro" ? macroPath(from,path,new Set()) : lookupPath(path);
     if (!item && !namespace && path.length===1) item=preludeItem(from,path[0]);

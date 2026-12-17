@@ -3091,3 +3091,11 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 宣告掃描保留結構上啟用的 derive 路徑，包括行內模組、重新命名和限定路徑。只有巨集命名空間解析到 core 內建巨集、且它與作用域可見的 trait 是同一宣告模組中的同名項目，才回報該 trait 的宣告。這不會執行自訂 derive，也不會證明所有欄位符合 trait 約束。自訂同名巨集及停用預設匯入都會阻止錯誤的推斷。
 
 兩架構都新增 `LifetimeSyntaxCategories::<Vec<_>>::default`，泛型定位達到 193／203，其中 62 處是 trait 宣告。
+
+### 區塊型別與 union 的固有方法
+
+`Foo::<dyn Send>::new` 出現在同區塊的 struct 和 impl 前。查詢現在先收集該區塊內的型別和固有方法，依區塊作用域解析。查詢 `Self` 會保留 impl 宣告處的綁定，方法內的同名匯入不能改變它。區塊內的特定泛型實作及跨區塊 impl 尚未涵蓋。模組中宣告的 union 也能查詢固有方法，因而能定位 `MaybeUninit::<&Struct>::uninit`。
+
+逐筆核對後，未定位的八處泛型路徑有五處在 macro_rules! 的展開樣板內，分屬 attribute_parsers、check、into_diag_arg_for_number 和 top_level_options。另三處在 rustc_macros 與 rustc_type_ir_macros 的 quote! 內。這些來源位置仍計入分母，必須有實際展開上下文才能判定呼叫端的名稱。
+
+內建 derive 階段重跑完整測試，425 項、18,642 項斷言全數通過。區塊型別改動後另跑相關測試 75 項、1,038 項斷言通過，Bun check --strict 通過 307 檔。兩架構逐筆比對一致，泛型定位 195／203，含 62 處 trait 宣告。一般回呼維持 382／388。五組匯入稽核合計涵蓋 2,277 檔，零失敗。兩架構整樹各輸出 42 檔，輸出和 2,235 筆診斷與改動前相同。本輪未重跑 Native AOT。

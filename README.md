@@ -133,6 +133,10 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 函式內宣告的 enum 也遵守區塊作用域，例如 [print_inline_asm](compiler/rustc_ast_pretty/src/pprust/state.rs) 裡的 `AsmArg::Operand`。區塊之外無法直接找到該型別。泛型 enum 會先套用變體上的 `cfg`，再進行路徑與萬用匯入查詢。
 
+區塊裡的 struct、enum 和 union 在宣告前也能查詢。若同一區塊有直接以型別名稱撰寫的固有 impl，查詢會依所在區塊選擇方法。巢狀區塊的同名宣告不會改變外層綁定。像 [std_example.rs](compiler/rustc_codegen_cranelift/example/std_example.rs) 的 `Foo::<dyn Send>::new` 就在同一區塊宣告並實作。這項支援尚未涵蓋區塊內只適用於特定泛型引數的 impl。
+
+結構上使用內建 derive 時，解析器會查詢巨集命名空間，核對該巨集與 core 中同名的 trait，再回報方法宣告。若自訂巨集覆蓋了內建巨集，便不會套用這項規則。
+
 當路徑以泛型參數開頭，`resolvePathAt` 會查詢函式、`impl` 和 trait 標頭直接宣告的約束，也會讀取 `where`。例如 [IndexVec](compiler/rustc_index/src/vec.rs) 的 `I::new` 指向 [Idx 的方法宣告](compiler/rustc_index/src/idx.rs)。若兩個不同的約束都提供同名方法，查詢會回報歧義。
 
 若方法經過 `type` 別名，查詢會逐層回到別名定義處解析右側的型別路徑。例如 [sty.rs](compiler/rustc_middle/src/ty/sty.rs) 的 `Unnormalized<'tcx, T>` 指向 `ir::Unnormalized<TyCtxt<'tcx>, T>`。`resolvePath` 查詢 `Unnormalized` 時保留別名，查詢 `Unnormalized::skip_norm_wip` 時則回傳 [rustc_type_ir 中的方法](compiler/rustc_type_ir/src/unnormalized.rs)。這一步只用於定位定義，尚未檢查泛型引數是否滿足約束。

@@ -1,5 +1,5 @@
-import {turbofish} from "./associated-functions";
-import {configure,enumBody,groupEnd,rustTokens} from "./rust";
+import {indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
+import {configure,enumBody,groupEnd,itemEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
 // Collect only groups enclosing the requested token. Completed items in
@@ -58,17 +58,25 @@ export function localEnumAt(t:string[],i:number,end:number) {
   return {name:t[i+1],variants,last};
 }
 
-type LocalEnum={frame:Use[];name:string;variants:string[]};
+type LocalType={frame:Use[];name:string;kind:"struct"|"union"|"enum";variants?:string[];methods:InherentFunctions};
 
 // A block-level use is in scope before its textual declaration too.
 // Skip sibling blocks and macro argument groups, including captures use<T>.
-function blockUses(t:string[],open:number,end:number,enums:LocalEnum[]) {
+function blockUses(t:string[],open:number,end:number,types:LocalType[]) {
   const d:Directives={uses:[],modules:[]};
+  const methods:InherentFunctions=new Map();
   for (let i=open+1;i<end-1;) {
     const local=localEnumAt(t,i,end);
     if (local) {
-      enums.push({frame:d.uses,name:local.name,variants:local.variants});
+      types.push({frame:d.uses,name:local.name,kind:"enum",variants:local.variants,methods});
       i=local.last+1;
+    } else if ((t[i]==="struct" || t[i]==="union") && /^[a-zA-Z_]\w*$/.test(t[i+1] ?? "")) {
+      types.push({frame:d.uses,name:t[i+1],kind:t[i]==="struct" ? "struct" : "union",methods});
+      i=itemEnd(t,i);
+    } else if (t[i]==="impl" && ["{",";","}","]","unsafe"].includes(t[i-1])) {
+      const next=itemEnd(t,i);
+      indexInherentFunctions(t,i,next,methods);
+      i=next;
     } else if (["(","[","{"].includes(t[i])) i=groupEnd(t,i);
     else if (t[i]==="use" && t[i+1]!=="<" && ["{",";","}"].includes(t[i-1]))
       i=readDirective(t,i,d);
@@ -103,19 +111,20 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   }
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
-  const modules:string[]=[],frames:Use[][]=[],enums:LocalEnum[]=[];
-  let owner:string[]|undefined,fn:string[]|undefined;
+  const modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[];
+  let owner:string[]|undefined,fn:string[]|undefined,ownerFrames:Use[][]=[];
   for (const {tokens:header,open,end} of headers) {
     const i=headerStart(header);
     switch (header[i]) {
       case "macro": case "use": return;
       case "mod":
         modules.push(header[i+1]);
-        frames.length=enums.length=0;
+        frames.length=types.length=0;
         owner=fn=undefined;
         break;
       case "trait": case "impl":
         owner=header.slice(i);
+        ownerFrames=frames.slice();
         fn=undefined;
         break;
       case "fn":
@@ -124,10 +133,10 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
         break;
     }
     if (fn) {
-      const count=enums.length;
-      const uses=blockUses(t,open,end,enums);
-      if (uses.length || enums.length>count) frames.unshift(uses);
+      const count=types.length;
+      const uses=blockUses(t,open,end,types);
+      if (uses.length || types.length>count) frames.unshift(uses);
     }
   }
-  return {path,modules,owner,fn,frames,enums,receiverArgs};
+  return {path,modules,owner,ownerFrames,fn,frames,types,receiverArgs};
 }
