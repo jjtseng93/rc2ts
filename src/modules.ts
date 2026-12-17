@@ -3160,6 +3160,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const names = new Set(block ? [] : [...scope.names.keys(), ...modules.map(m => m.name)]);
       const explicit = new Set(uses.filter(u => !u.glob).map(u => u.local));
       const globs = new Map<string, {item: Resolved; vis: Visibility}>();
+      const emittedTables=new Set<string>();
       const globSources=new Map<Resolved,Scope>();
       const hiddenGlobNames=new Set<string>();
       const ambiguous = new Set<string>();
@@ -4271,6 +4272,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (names.has(local)) throw new SyntaxError("常數模組名稱衝突 "+local);
           names.add(local);
           rebind(scope,u.local,u.vis,item);
+          emittedTables.add(u.local);
           declarations.push("import * as "+local+" from "+JSON.stringify(modulePath(dest,target(table.provider.file)))+";");
           continue;
         }
@@ -4555,6 +4557,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (binding.def.unitStruct && !vis && directives.globReferences &&
             !directives.globReferences.has(name) && !directives.signatureArities?.has(name)) continue;
         const via=globSources.get(binding);
+        const projected=!block && !nested.length && tableGlobs.get(name);
+        if (projected) {
+          if (vis || binding.def!==projected.def || !emittedTables.has(projected.local))
+            throw new SyntaxError("常數模組來源衝突 "+name);
+          continue;
+        }
         const item=via && (binding.def.kind==="trait" || directives.payloadTypes?.has(name))
           ? availableProvider(binding) : binding;
         // A public glob can import a restricted name locally, but cannot
@@ -5241,6 +5249,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // Follow a crate-local reexport only to a complete, current table.
     // A sibling module cannot substitute a similarly named constant.
     const tableModules=new Map<string,{via:Scope;provider:Scope}>();
+    const tableGlobs=new Map<string,{def:SymbolDef;local:string}>();
+    function bindTable(local:string,via:Scope,provider:Scope) {
+      const prior=tableModules.get(local);
+      if (prior && (prior.via!==via || prior.provider!==provider))
+        throw new SyntaxError("常數模組來源衝突 "+local);
+      tableModules.set(local,{via,provider});
+    }
     const checkedTables=new Map<Scope,ConstantTable|null>();
     function tableProvider(scope:Scope,def:SymbolDef) {
       const provider=def.kind==="const" && def.owner.inline.length===1 ? def.owner.parent :
@@ -5526,10 +5541,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             (type ? def.kind==="struct" : def.kind==="const") && def.vis==="crate") {
           const provider=tableProvider(scope,def);
           if (provider && load(origin.def.module.file)===undefined) {
-            const prior=tableModules.get(first);
-            if (prior && (prior.via!==origin.def.module || prior.provider!==provider))
-              throw new SyntaxError("常數模組來源衝突 "+first);
-            tableModules.set(first,{via:origin.def.module,provider});
+            bindTable(first,origin.def.module,provider);
             return {name:moduleName(scope,first)+"."+item.name};
           }
         }
@@ -6298,6 +6310,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!item?.def.unitStruct) return false;
       checkUnitProvider(item.def);
       return true;
+    };
+    // A grouped self and glob can share the same namespace. Resolve the
+    // bare value before rendering it, while lexical shadows are known.
+    resolveItems.globConstant=(name,uses)=>{
+      if (!aliases || !managed) return;
+      const scope=scopeAt([]);
+      const globs=uses.filter(u=>u.glob && !u.vis);
+      for (const u of uses) {
+        if (!u.selfImport || u.vis || u.local==="_" || !globs.some(g=>g.path.join("::")===u.path.join("::"))) continue;
+        const source=imported(scope,u),via=source?.def.module;
+        if (!source || !via || via===scope || via.crate!==scope.crate || load(via.file)!==undefined) continue;
+        const item=member(source,name,new Set());
+        if (!item || item.variant || item.vis!=="crate" || !visible(item,scope) ||
+            item.def.kind!=="const" || item.def.name!==name) continue;
+        const provider=tableProvider(scope,item.def);
+        if (!provider) continue;
+        bindTable(u.local,via,provider);
+        tableGlobs.set(name,{def:item.def,local:u.local});
+        return moduleName(scope,u.local);
+      }
     };
     resolveItems.globType=(name,nested,globs)=>{
       const scope=scopeAt(nested);

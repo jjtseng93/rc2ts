@@ -224,6 +224,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return parts;
   }
   const privateGlobs=uses.filter(u=>u.glob && !u.vis);
+  const mixedGlobs=privateGlobs.length && !nested.length && uses.some(u=>u.selfImport && !u.vis);
   const implicitTypes=new Set<string>();
   function importedTypeName(name:string) {
     if (implicitTypes.has(name)) return true;
@@ -785,6 +786,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return parts.map((part,i)=>i===parts.length-1 ? part : tsName(part)).join(".");
     }
     const first=parts[0], owner=variantOwner(first);
+    if (expression && mixedGlobs && !owner && !bindings.has(first) && !paramsByName.has(first) &&
+        !locals.has(first) && !frames.some(frame=>frame.length)) {
+      const namespace=resolveUse.globConstant?.(first,uses);
+      if (namespace) {
+        if (paramsByName.has(namespace) || locals.has(namespace))
+          throw new SyntaxError("常數模組名稱衝突 "+namespace);
+        return namespace+"."+first;
+      }
+    }
     if (expression && !owner && !paramsByName.has(first) && !locals.has(first) &&
         (unitStructs.has(first) || resolveUse.unitValue?.(first,nested,uses,frames))) {
       return constructUnit(tsName(first));

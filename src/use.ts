@@ -72,6 +72,7 @@ export type ResolveUse = {
   primitiveStr?:(nested:string[],binding?:Use)=>boolean;
   stringValue?:(name:string,nested:string[],uses:Use[],frames:Use[][])=>boolean;
   unitValue?:(name:string,nested:string[],uses:Use[],frames:Use[][])=>boolean;
+  globConstant?:(name:string,uses:Use[])=>string|undefined;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
   compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>;providers:Set<string>;
     queries:Map<string,{field:string;key:string;spec:string;name:string}>;fields:Set<string>;basis:string};

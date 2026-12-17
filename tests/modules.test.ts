@@ -10553,6 +10553,8 @@ test("transparent integer tables verify expanded constants and restricted glob r
   const ids=["MD_dbg","MD_kcfi_type","MD_alias_scope","MD_noalias_addrspace"];
   const client="use crate::llvm;\n"+ids.map(id=>
     "pub fn get_"+id+"() -> llvm::MetadataKindId { llvm::"+id+" }").join("\n");
+  const mixed=client.replace("llvm;","llvm::{self, *};").replaceAll("{ llvm::","{ ");
+  const aliased=mixed.replace("{self,","{self as ll,").replaceAll("-> llvm::","-> ll::");
   const direct="use crate::llvm::{MetadataKindId, MD_dbg as DebugKind, MD_type};\n"+
     "pub fn debug_kind() -> MetadataKindId { DebugKind }\npub fn type_kind() -> MetadataKindId { MD_type }";
   await fixture({
@@ -10563,7 +10565,7 @@ test("transparent integer tables verify expanded constants and restricted glob r
     "libc/Cargo.toml":manifest.replace("demo","libc"),
     "libc/src/lib.rs":"pub use core::ffi::c_uint; pub type Other = u32;",
     "app/Cargo.toml":manifest+'\n[dependencies]\nlibc={path="../libc"}',
-    "app/src/lib.rs":"pub mod llvm; mod client; mod direct; mod other;",
+    "app/src/lib.rs":"pub mod llvm; mod client; mod direct; mod other; mod mixed; mod aliased;",
     "foreign/Cargo.toml":manifest.replace("demo","foreign")+'\n[dependencies]\ndemo={path="../app"}',
     "foreign/src/lib.rs":"use demo::llvm::MD_dbg;",
     "app/src/other.rs":rs.replaceAll("MetadataKindId","OtherId").replaceAll("fixed_kinds","values")
@@ -10572,6 +10574,8 @@ test("transparent integer tables verify expanded constants and restricted glob r
     "app/src/llvm/mod.rs":"mod metadata_kind; pub(crate) use self::metadata_kind::*;",
     "app/src/llvm/metadata_kind.rs":rs,
     "app/src/client.rs":client,
+    "app/src/mixed.rs":mixed,
+    "app/src/aliased.rs":aliased,
     "app/src/direct.rs":direct,
   },async(src,out)=>{
     const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
@@ -10601,6 +10605,18 @@ test("transparent integer tables verify expanded constants and restricted glob r
     expect(similarity(client,linked)).toBeGreaterThanOrEqual(0.6);
     const named=consumer("direct",direct);
     expect(named).toContain("MD_dbg as DebugKind");
+    for (const [name,source,alias] of [["mixed",mixed,"llvm"],["aliased",aliased,"ll"]]) {
+      const projected=consumer(name,source);
+      expect(projected.match(/^import .*$/gm)).toEqual(['import * as '+alias+' from "./llvm/metadata_kind";']);
+      expect(similarity(source,projected)).toBeGreaterThanOrEqual(0.6);
+      const path=join(out,"app/src/"+name+".ts");
+      await Bun.write(path,projected);
+      const getters=await import(path);
+      for (const id of ids) expect(getters["get_"+id]()).toBe(api[id]);
+    }
+    expect(consumer("mixed",mixed.replace("self, *","self, *, MD_type as MD_dbg"))).toContain("return MD_dbg;");
+    expect(()=>consumer("mixed","use crate::other::*;\n"+mixed)).toThrow("萬用匯入名稱衝突");
+    expect(()=>consumer("mixed",mixed,ts.replace("FIXED_MD_KIND(0)","FIXED_MD_KIND(1)"))).toThrow("常數表與來源不符");
     for (const [name,text] of [["client",linked],["direct",named]]) await Bun.write(join(out,"app/src/"+name+".ts"),text);
     const calls=await import(join(out,"app/src/client.ts"));
     for (const id of ids) expect(calls["get_"+id]()).toBe(api[id]);
