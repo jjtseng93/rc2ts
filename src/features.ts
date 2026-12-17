@@ -71,4 +71,5 @@ export function activatePackages(packages:Map<string,PackageFeatures>,roots:stri
       }
     }
   }
+  return new Set(seen.keys());
 }

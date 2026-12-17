@@ -2543,11 +2543,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function cursorBody(): string[] {
     const lines = ["const self = this;", ...comments("")];
     if (peek() === "let" && tokens[pos + 1] === "Some") return [...lines, ...tokenBlock("")];
-    if (peek() === "#") {
-      debugCfg();
+    if (peek() === "{") {
       expect("{");
       lines.push("return " + cursorExpr() + ";");
-      sequence("}", "#", "[", "cfg", "(", "not", "(", "debug_assertions", ")", ")", "]", "{", "EOF_CHAR", "}");
+      expect("}");
       return lines;
     }
     while (take("let")) {
@@ -2560,9 +2559,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       lines.push(`${mutable ? "let" : "const"} ${name} = ${value};`);
       if (optional) {
         // next()? followed by a debug-only update and Some(c).
-        debugCfg();
-        sequence("{", "self", ".", "prev", "=", name, ";", "}", "Some", "(", name, ")");
-        lines.push(`if (${name} !== null) self._prev = ${name};`, "return " + name + ";");
+        if (take("{")) {
+          sequence("self", ".", "prev", "=", name, ";", "}");
+          lines.push(`if (${name} !== null) self._prev = ${name};`);
+        }
+        sequence("Some", "(", name, ")");
+        lines.push("return " + name + ";");
         return lines;
       }
     }

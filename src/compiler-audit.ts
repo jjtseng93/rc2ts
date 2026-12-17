@@ -1,10 +1,13 @@
 import { resolve } from "node:path";
 
+const solver=["--crate-root=rustc_next_trait_solver","--no-default-features=rustc_next_trait_solver"];
 const profiles = {
   arm64: ["--arch=arm64", "--compiler-targets"],
   x64: ["--arch=x64", "--compiler-targets"],
   // Exercise the fallback implementation separately from both Linux profiles.
   fallback: ["--arch=arm64","--without-cfg=rustc_data_structures:unix","--no-default-features=rustc_codegen_gcc"],
+  solverArm64: ["--arch=arm64",...solver],
+  solverX64: ["--arch=x64",...solver],
 };
 
 if (import.meta.main) {

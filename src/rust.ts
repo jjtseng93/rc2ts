@@ -270,8 +270,8 @@ export function configure(tokens: string[], flags: ReadonlySet<string>, discover
     let last=j;
     while (tokens[last+1]==="::") last+=2;
     const invocation=discovery && !braces && tokens[last+1]==="!" && closers.has(tokens[last+2]);
-    if (braces && tokens[j]==="if") {
-      if (!enabled) i=conditionalEnd(tokens,j);
+    if (braces && (tokens[j]==="if" || tokens[j]==="{")) {
+      if (!enabled) i=tokens[j]==="{" ? groupEnd(tokens,j) : conditionalEnd(tokens,j);
       else if (!discovery) out.push(...attrs);
     } else if (!invocation && !["mod","use","fn","struct","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
       out.push(...tokens.slice(start,i));

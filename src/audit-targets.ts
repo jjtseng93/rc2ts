@@ -10,6 +10,7 @@ export type AuditTargets={
   editions?:readonly string[];
   fragments?:readonly string[];
   roots?:readonly string[];
+  crateRoots?:readonly string[];
   externs?:readonly string[];
   features?:readonly string[];
   noDefaultFeatures?:readonly string[];

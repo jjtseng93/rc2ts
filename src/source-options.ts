@@ -45,7 +45,7 @@ export function lockedDependencies(paths:readonly string[]) {
 
 export function isSourceOption(arg:string) {
   return arg==="--tests" || arg==="--compiler-targets" || [
-    "--test-entry=","--feature=","--no-default-features=","--without-cfg=","--root=","--edition=","--extern=","--fragments=",
+    "--test-entry=","--feature=","--no-default-features=","--without-cfg=","--root=","--crate-root=","--edition=","--extern=","--fragments=",
     "--library=","--macro-source=","--crate-source=","--registry=","--lockfile=",
   ].some(key=>arg.startsWith(key));
 }
@@ -83,6 +83,7 @@ export function sourceOptions(args:string[]) {
     tests:args.includes("--tests") || entries.length>0,testEntry:entries.at(0),
     features:options("--feature="),withoutCfg:options("--without-cfg="),
     noDefaultFeatures:options("--no-default-features="),
+    crateRoots:options("--crate-root="),
     roots:options("--root="),editions:options("--edition="),externs:options("--extern="),
     fragments:options("--fragments="),
   };

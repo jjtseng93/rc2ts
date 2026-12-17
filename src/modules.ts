@@ -1157,6 +1157,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const requestedFeatures=new Set(targets.features);
   const noDefaults=new Set(targets.noDefaultFeatures);
   const featureRoots:string[]=[];
+  const selected=new Set(targets.crateRoots);
+  const missingRoots=new Set(selected);
   const manifests=[...new Bun.Glob("**/Cargo.toml").scanSync({cwd:root,absolute:true})];
   const sysroot=new Map<string,Crate>();
   if (libraryRoot) for (const name of ["core","alloc","std","proc_macro","test"]) {
@@ -1247,7 +1249,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     collect("dependencies",dependencies,external);
     const initial=[...flags].filter(f=>f.startsWith("feature=")).map(f=>f.slice(8));
-    if (!suppliedPackage) {
+    const entryRoot=sourceRoot===root && (!selected.size || selected.has(name));
+    if (entryRoot && existsSync(entry)) missingRoots.delete(name);
+    if (!suppliedPackage && (entryRoot || sourceRoot!==root)) {
       featureRoots.push(dir);
       // Suppress only the root request. A dependency can still activate
       // default through the normal feature unification rules.
@@ -1263,7 +1267,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
     }
     const crate:Crate = {name, entry, sourceRoot, conditional, procMacro:spec.lib?.["proc-macro"], edition: spec.package?.edition ?? "2015", dependencies, cfg, external, macroSources, prelude, sourceRules, imports:new Map<string,string>(), macros:new Map<string,SymbolDef>()};
-    if (targets.tests && sourceRoot===root) {
+    if (targets.tests && entryRoot) {
       const testDeps=new Map<string,string>(),testExternal=new Set<string>();
       collect("dev-dependencies",testDeps,testExternal);
       setupTests.push(()=>{
@@ -1302,8 +1306,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     crates.set(name, crate);
   }
 
+  if (missingRoots.size) throw new SyntaxError("未知 --crate-root 目標 "+[...missingRoots].join(", "));
   if (noDefaults.size) throw new SyntaxError("未知 --no-default-features 目標 "+[...noDefaults].join(", "));
-  activatePackages(featurePackages,featureRoots);
+  const activePackages=activatePackages(featurePackages,featureRoots);
+  // Build scripts share their package's cfg. Keep inactive owners in the
+  // directory index so nested packages cannot fall back to a parent crate.
+  const inactiveCfg=new Set<Set<string>>();
+  if (selected.size) for (const [dir,crate] of owners) {
+    if (crate.sourceRoot===root && !activePackages.has(dir)) inactiveCfg.add(crate.cfg);
+  }
   // Only versions actually bound by compiler dependencies need distinct
   // specifiers. Extra registry entries must not change an existing import.
   const usedPackages=new Map<string,Set<string>>();
@@ -1411,6 +1422,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return scope;
   }
   function rootScope(crate: Crate): Scope {
+    if (inactiveCfg.has(crate.cfg)) throw new SyntaxError("不在所選 crate 的依賴中 "+crate.name);
     return scopeFor(crate.entry, crate, dirname(crate.entry));
   }
   function innerMacroUse(tokens:string[]) {
@@ -1493,6 +1505,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const inactive=inactiveEntries.get(file);
     if (inactive) throw new SyntaxError(inactive);
     const normal=manifestOwner(file);
+    if (normal && inactiveCfg.has(normal.cfg)) throw new SyntaxError("不在所選 crate 的依賴中 "+normal.name);
     if (!testRoots.length || normal?.target || builds.has(file)) return normal;
     // Auditing visits each target independently. Only translation needs to
     // assign one owner to each physical file, including #[path] children.
@@ -6333,7 +6346,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
       current=crate;
-      if (crate.sourceRoot!==root || !existsSync(crate.entry)) continue;
+      if (crate.sourceRoot!==root || inactiveCfg.has(crate.cfg) || !existsSync(crate.entry)) continue;
       try { visit(rootScope(crate)); }
       catch (e) {
         if (!(e instanceof SyntaxError)) throw e;
@@ -6563,5 +6576,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const json = {$comment:marker,compilerOptions:{paths:Object.fromEntries(entries)},rc2ts};
     await Bun.write(config, JSON.stringify(json,null,2) + "\n");
   }
-  return {target, resolver, writePaths, resolvePath, audit};
+  function includesFile(file:string) {
+    if (!selected.size) return true;
+    const crate=manifestOwner(file);
+    return !!crate && !inactiveCfg.has(crate.cfg);
+  }
+  return {target, resolver, writePaths, resolvePath, audit, includesFile};
 }

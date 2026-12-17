@@ -2380,3 +2380,15 @@ rustc_codegen_gcc/build_system/src/test.rs 在 GCC master 設定下分別為 all
 停用預設 feature 後由 core 匯入 Ordering 的測資相似度 62.56%。ARM64 Bun、ARM64 原生 AOT 及 QEMU x64 Bun 均輸出兩行 -1 0 1，ARM64 AOT causes 為 0。另加一段停用的條件式及區域萬用匯入時，短測資相似度降至 57.60%，未輸出。評分仍包含未啟用分支的 Rust 程式碼。尚未執行 GCC SIMD 函式。
 
 完整測試 330 項通過，嚴格型別檢查 283 檔通過。兩架構預設整樹輸出和錯誤清單均與前版一致。
+
+### 隔離 crate 入口與區塊條件匯入（部分解決）
+
+rustc_trait_selection 依賴 rustc_next_trait_solver 時要求預設功能，導致整樹即使對求解器指定 --no-default-features，仍會啟用 nightly。現在可重複指定 --crate-root，先從列出的本地入口計算實際啟用的依賴，再解析匯入。依賴可用 default-features = false 避免要求下游的預設功能。批次翻譯採增量更新，保留未選取的輸出與路徑設定。局部執行不會清理上游已刪除的檔案。
+
+單獨選取 rustc_next_trait_solver 並停用預設 feature 後，solver_region_constraints.rs 的 TransitiveRelationBuilder 指向 rustc_type_ir/src/region_constraint.rs。首次稽核另有兩筆 rand 匯入無法解析，來自 rustc_abi/src/layout.rs 內停用的 randomize 區塊。現在先依 cfg 選擇區塊，再查找其中的匯入。外層 cfg! 仍是布林表達式。Cursor 翻譯也改為讀取已選出的區塊，UTF-8 與 emoji 測試通過。
+
+五組稽核合計走訪 2,277 檔，未解析紀錄為零。ARM64 和 x64 預設稽核紀錄與 b61c64f 完全相同。fallback 唯一移除的 OpenOptionsExt 位於 flock.rs 的 #[cfg(unix)] 區塊。新增的兩組非 nightly 求解器稽核各走訪 97 檔、1,881 筆匯入，包含 572 筆依賴、1,278 筆直接解析及 31 筆展開。
+
+兩架構預設整樹輸出和錯誤皆未變，仍為 34 / 2,277 檔。單獨翻譯求解器與本地依賴時，按套件目錄嘗試 105 個來源檔，包含目前條件下模組樹未讀取的檔案。其中只有 rustc_type_ir/src/lang_items.rs 完整通過，相似度 97.65%。測資取用 select_assoc_candidate.rs 的原始群組匯入和七個變體路徑，以測試函式取值，相似度 73.27%。ARM64 Bun、原生 AOT 與 QEMU x64 Bun 均輸出 8 2 3 1 10 0 30，ARM64 AOT causes 為 0。未執行完整的求解器。
+
+完整測試 333 項通過，嚴格型別檢查 283 檔通過。

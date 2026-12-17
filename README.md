@@ -330,6 +330,16 @@ bun test tests/modules.test.ts -t 'CPU-specific|optional imports|architecture|ta
 
 [依賴啟用規則](src/features.ts) 支援 `dep:name`、隱含的可選依賴 feature、`name/feature` 和 `name?/feature`。最後一種只在依賴已啟用時轉送，宣告順序不影響結果。外部快取只啟用實際需要的套件，並遵守 `default-features = false`。本地各 crate 和指定的標準庫預設各自作為稽核入口。翻譯或稽核時可重複指定 `--no-default-features=crate` 取消本地入口對 default 的請求，例如 `--no-default-features=rustc_codegen_gcc`。其他依賴仍能要求該 crate 的預設功能，也可以用 `--feature=crate:name` 個別啟用。同一套件的建置、測試和一般依賴請求會合併，尚未完整模擬 Cargo 的 resolver 隔離規則。翻譯器僅用 Bun 讀取清單，不執行 Cargo。
 
+要單獨檢查某個 crate 和它啟用的依賴，可重複指定 `--crate-root=crate`。只有選中的本地入口會主動要求預設功能。依賴則依各自的清單設定啟用，另行指定的標準庫仍會載入。例如只選取求解器，就能避免 rustc_trait_selection 重新啟用它的 nightly 功能。
+
+```sh
+bun src/import-audit.ts --arch=x64 --crate-root=rustc_next_trait_solver \
+  --no-default-features=rustc_next_trait_solver --library=../rust/library \
+  --registry="$cache" --lockfile=../rust/Cargo.lock
+```
+
+同樣的參數也適用於翻譯。指定 `--crate-root` 時批次翻譯只更新選取範圍內成功的輸出及其路徑對照，會保留舊檔。上游刪除檔案後，可執行不帶 `--crate-root` 的整樹翻譯清理過期輸出。獨立的 .rs 入口仍由 `--root` 指定。
+
 沿用上一節的快取，可以同時檢查兩個架構及獨立的備援分支。
 
 ```sh
@@ -343,7 +353,7 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/architectures.json"
 ```
 
-[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次移除 rustc_data_structures 的 unix 條件，並關閉 rustc_codegen_gcc 入口的預設功能，檢查備援實作和非 master 分支。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在 [compiler 入口設定](src/compiler-targets.ts)，通用解析器不依檔名猜測匯入。
+[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次移除 rustc_data_structures 的 unix 條件，並關閉 rustc_codegen_gcc 入口的預設功能，檢查備援實作和非 master 分支。最後分別在 ARM64 和 x64 單獨檢查未啟用 nightly 的 rustc_next_trait_solver。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在 [compiler 入口設定](src/compiler-targets.ts)，通用解析器不依檔名猜測匯入。
 
 ### 核對已發布的生成宣告
 

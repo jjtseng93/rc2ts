@@ -91,7 +91,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
       const path = join(dir, entry.name);
       if (entry.isDirectory()) {
         await visit(path);
-      } else if (entry.isFile() && path.endsWith(".rs")) {
+      } else if (entry.isFile() && path.endsWith(".rs") && modules.includesFile(resolve(source,path))) {
         try {
           compile(resolve(source, path));
         } catch (error) {
@@ -142,8 +142,9 @@ export async function translateTree(source: string, dest: string, arch?:string,s
     await Bun.write(path, header + result);
     files.add(relative(dest, path));
   }
-  await prune("");
-  await modules.writePaths(outputs);
+  const partial=!!sources?.targets.crateRoots?.length;
+  if (!partial) await prune("");
+  await modules.writePaths(outputs,partial);
   return { written: files.size, errors };
 }
 
@@ -162,7 +163,7 @@ if (import.meta.main) {
     } else if (args.length <= 2) {
       await translateFile(args[0], args[1],undefined,arch,sources);
     } else {
-      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--tests] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
+      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--tests] [--crate-root=crate] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
     }
   } catch (error) {
     console.error("rc2ts:", error instanceof Error ? error.message : error);
