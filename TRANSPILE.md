@@ -1758,3 +1758,9 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 延伸 AST 片段至第一個 impl Type 結束。驗證向量及元素的 Clone、無資料列舉的 Copy，以及工廠函式逐欄複製、僅替換一個整數欄位的完整語法。把原值傳回同一個工廠即可遞迴複製，保留 Type.from_ty 與 child.clone() 呼叫和新子樹的方法。跨 crate 的 Type 同時匯出 interface 和 const，消費端保留 Type 的執行時綁定。未涵蓋任意 Clone 派生。
 
 直接用 Array.map 的原型相似度 58.40%。改用 Vec.Box 後，Array.map 仍有一個 builtin-result cause，改成逐項 push 後實際片段相似度 60.75%，ARM64 Native AOT proven 8、unknown 0、guarded 0、causes 0。兩架構各 254 個檔案通過嚴格檢查。Bun、ARM64 原生及 QEMU x64 都驗證新位置 18、修改複本後子項位置 9、原值 0、兩層子樹身分獨立及方法可用。下一個未翻譯的實作是 add_offset。另發現增量輸出若先前已註冊 FncTree 的不透明宣告，後來加入實作會遇到路徑衝突。
+
+### 公開型別從不透明宣告切換到實作（已解決）
+
+重現先翻譯 SSA builder 片段，再補上 AST 型別樹時，rustc_ast::expand::typetree::FncTree 同時指向 typetree.types.d.ts 與 typetree.ts 的衝突。現在只允許同一來源模組的公開型別接替它自己的自動宣告。同步移除對應 typeUsers 記錄，其他仍需宣告的型別保留原映射。測試涵蓋同批、分批、再次更新及手寫宣告保護。
+
+實際增量重建讓舊 builder 的 FncTree 匯入直接指向 typetree.ts。新舊消費端一起嚴格檢查，兩架構各 356 檔通過。TS 片段不變，相似度 60.75%，ARM64 Native AOT proven 8、guarded 0、unknown 0、causes 0，Bun、原生及 QEMU x64 輸出一致。全樹重建兩架構仍各 25 個完整檔案，既有輸出一致。

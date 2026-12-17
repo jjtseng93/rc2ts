@@ -6930,3 +6930,52 @@ test("AST vector constructors retain their nested record types and cross-crate r
     }
   });
 });
+
+test("public definitions take over only their own opaque trait imports during incremental translation",async()=>{
+  const source="pub struct Record { pub id: usize, }\npub struct Deferred { pub index: usize, }";
+  const use=`use data::Record;
+use data::Deferred;
+pub trait Reader<'tcx> {
+    fn read(&mut self, value: Record, extra: &Deferred);
+}`;
+  await fixture({
+    "data/Cargo.toml":manifest.replace("demo","data"),
+    "data/src/lib.rs":source,
+    "reader/Cargo.toml":manifest+'\n[dependencies]\ndata={path="../data"}',
+    "reader/src/lib.rs":use,
+  },async(src,out)=>{
+    const lib=join(src,"data/src/lib.rs"),reader=join(src,"reader/src/lib.rs");
+    for (const incremental of [true,false]) {
+      const dest=join(out,String(incremental)),config=join(dest,"tsconfig.json");
+      const start=moduleIndex(src,dest);
+      const consumer=translate(use,start.target(reader),start.resolver(reader,start.target(reader),()=>undefined,true));
+      await Bun.write(start.target(reader),consumer);
+      const paths=async()=>await Bun.file(config).json();
+      const decl=["./data/src/lib.types.d.ts"];
+      if (incremental) {
+        await start.writePaths(new Map([[reader,consumer]]));
+        expect((await paths()).compilerOptions.paths["data::Record"]).toEqual(decl);
+      }
+      const next=incremental ? moduleIndex(src,dest) : start;
+      const ts=translate(source.split("\n")[0],next.target(lib),next.resolver(lib,next.target(lib),()=>undefined,true));
+      await Bun.write(next.target(lib),ts);
+      const outputs=new Map([[lib,ts]]);
+      if (!incremental) outputs.set(reader,consumer);
+      else {
+        const path=join(dest,decl[0]),original=readFileSync(path,"utf8");
+        await Bun.write(path,"export interface Record {}");
+        await expect(next.writePaths(outputs,true)).rejects.toThrow("Rust 路徑衝突");
+        expect(readFileSync(path,"utf8")).toBe("export interface Record {}");
+        await Bun.write(path,original);
+      }
+      await next.writePaths(outputs,incremental);
+      const result=await paths();
+      expect(result.compilerOptions.paths["data::Record"]).toEqual(["./data/src/lib.ts"]);
+      expect(result.compilerOptions.paths["data::Deferred"]).toEqual(decl);
+      expect(result.rc2ts.typeUsers["./reader/src/lib.ts"]).toEqual(["data::Deferred"]);
+      const last=moduleIndex(src,dest);
+      await last.writePaths(new Map(),true);
+      expect((await paths()).compilerOptions.paths).toEqual(result.compilerOptions.paths);
+    }
+  });
+});

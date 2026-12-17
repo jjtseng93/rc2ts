@@ -20,23 +20,27 @@ export function generatedImports(out:string,prefix:string) {
     return spec;
   }
   async function write(paths:Map<string,string>,outputs:ReadonlyMap<string,string>,disk:(file:string)=>string,
-                       previous?:Record<string,string[]>) {
+                       previous?:Record<string,string[]>,implementations?:ReadonlyMap<string,string>) {
     const users=new Map<string,string[]>();
     const updated=new Set([...outputs.keys()].map(disk));
     for (const [file,specs] of Object.entries(previous ?? {})) {
-      if (!updated.has(file) && existsSync(resolve(out,file))) users.set(file,specs);
+      if (updated.has(file) || !existsSync(resolve(out,file))) continue;
+      const retained=specs.filter(spec=>!implementations?.has(spec));
+      if (retained.length) users.set(file,retained);
     }
     const active=new Set<string>();
     for (const file of outputs.keys()) {
       const specs=consumers.get(file);
       if (!specs?.size) continue;
-      users.set(disk(file),[...specs].sort());
-      for (const spec of specs) active.add(spec);
+      const retained=[...specs].filter(spec=>implementations?.get(spec)!==providers.get(spec)!.target);
+      if (retained.length) users.set(disk(file),retained.sort());
+      for (const spec of retained) active.add(spec);
     }
     const used=new Set([...users.values()].flat());
     const owned=new Set(Object.values(previous ?? {}).flat());
     for (const name of paths.keys()) {
-      if ((name.startsWith(prefix) || owned.has(name)) && !used.has(name)) paths.delete(name);
+      if ((name.startsWith(prefix) || owned.has(name)) && !used.has(name) && !implementations?.has(name))
+        paths.delete(name);
     }
     for (const spec of active) {
       const {target:path,body}=providers.get(spec)!;
