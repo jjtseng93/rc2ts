@@ -10075,3 +10075,27 @@ test("derive helper constants follow public reexports and aliases without erasin
     expect(()=>render(rs+"\npub fn number() -> u32 { E0799 }")).toThrow("常數");
   });
 });
+
+test("standalone feature flags select imports only for the requested file and CPU",async()=>{
+  const header=readFileSync("compiler/rustc_codegen_gcc/example/std_example.rs","utf8").split("\n").slice(3,6).join("\n");
+  expect(header).toContain("use std::arch::x86_64::*;");
+  await fixture({
+    "tools/stdlib.rs":"pub mod arch { pub mod x86_64 { pub struct Vector; } }",
+    "tools/demo.rs":header,
+    "tools/other.rs":header,
+    "tools/x86.rs":"//@ only-x86_64\n"+header,
+  },async(src,out)=>{
+    const args=["--root=tools/*.rs","--extern=tools:std=tools/stdlib.rs"];
+    const options=sourceOptions([...args,"--feature=tools/demo.rs:master","--feature=tools/demo.rs:extra","--feature=tools/x86.rs:master"]);
+    for (const arch of ["arm64","x64"]) {
+      const report=await auditTargets(src,{...options.targets,arch});
+      expect(report.records.map(r=>[r.file,r.path,r.status])).toEqual(arch==="arm64" ? [] :
+        ["demo","x86"].map(name=>["tools/"+name+".rs","std::arch::x86_64::*","resolved"]));
+      const index=moduleIndex(src,out,hostCfg(arch),undefined,undefined,undefined,undefined,undefined,undefined,options.targets);
+      const flags=(file:string)=>index.resolver(join(src,file),join(out,file+".ts"),()=>undefined,true).cfg!;
+      expect(flags("tools/demo.rs").has("feature=extra")).toBe(true);
+      expect(flags("tools/other.rs").has("feature=master")).toBe(false);
+    }
+    await expect(auditTargets(src,{...options.targets,features:["tools/missing.rs:extra"]})).rejects.toThrow("未知 feature 目標");
+  });
+});

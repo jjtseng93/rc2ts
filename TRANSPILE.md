@@ -2358,3 +2358,13 @@ rustc_hir_analysis/src/diagnostics/precise_captures.rs 的 E0799 只出現在 #[
 原檔相似度 61.55%。另在測資將首行替換成 use rustc_errors::codes::*;，解析器先處理具名匯入造成輸出順序改變，相似度只有 58.66%。保留 Rust 原始匯入順序後為 61.06%。兩種測資均檢查常數來源型別及結構欄位，ARM64 Bun、原生 AOT 和 QEMU x64 Bun 均輸出 rustc_errors::codes::E0799 true 型別 🧑🏽‍💻，兩次 ARM64 AOT causes 均為 0。
 
 兩架構整樹輸出一致，各產生 34 / 2,277 檔，剩餘 2,243 檔。嚴格型別檢查 283 檔通過，完整測試 325 項通過。
+
+### 獨立入口的 feature 與 x64 匯入（已修正）
+
+rustc_codegen_gcc/build_system/src/test.rs 在 GCC master 設定下分別為 alloc_system.rs 和 std_example.rs 傳入 cfg(feature = "master")。先前獨立入口只套用架構等共用條件，造成 std_example.rs 遺漏同時需要 master 和 x86_64 的萬用匯入。現在 --feature 也能以已登記的獨立入口路徑為目標，翻譯和稽核共用同一份條件。測試涵蓋多 feature、同目錄不同入口、僅 x64 啟用的入口，以及未登記的檔案。
+
+逐筆比對修改前後的稽核，x64 新增一筆 rustc_codegen_gcc/example/std_example.rs 的 std::arch::x86_64::*，指向 library/stdarch/crates/core_arch/src/mod.rs。ARM64 和 fallback 無變動，三組合計走訪 2,277 檔，無未解析紀錄。兩架構的完整翻譯仍各為 34 / 2,277 檔，整樹輸出和錯誤清單均未改變。std_example.rs 本身仍停在檔案層級屬性，尚未執行其 SIMD 程式碼。
+
+另用獨立入口的 feature 切換 std 與 core 的 Ordering 匯入。啟用 feature 的測資相似度 62.56%，在 ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 都輸出兩行 -1 0 1，ARM64 AOT causes 為 0。嚴格型別檢查 283 檔通過，完整測試 326 項通過。
+
+另行試算 rustc_codegen_gcc/src/diagnostics.rs 的生命週期與 std::io::Error 型別表示，行內型別匯入搭配 declare class 的測試版本仍只有 56.89%，未套用。

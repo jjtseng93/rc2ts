@@ -116,6 +116,8 @@ bun run rc2ts --arch=x64 --tests \
 
 可重複使用 `--feature=crate:name`。獨立範例也能使用稽核工具的 `--root`、`--edition`、`--extern`，或用 `--without-cfg=crate:flag` 測試條件分支。這些選項決定模組歸屬和名稱解析。整樹翻譯仍逐一嘗試所有 Rust 檔案，未支援的語法會列入錯誤。
 
+獨立入口可用 `--root=tools/demo.rs --feature=tools/demo.rs:master`。路徑相對於來源根目錄，必須符合已指定的入口。這會為該入口及其子模組設定 `cfg(feature = "master")`，同目錄的其他入口維持原設定。可重複指定多個 feature。`--compiler-targets` 依照上游 GCC 測試腳本，為 `alloc_system.rs` 和 `std_example.rs` 啟用 `master`。後者的 `std::arch::x86_64::*` 仍只在 x64 啟用。
+
 `--compiler-targets` 讓翻譯與稽核共用 [compiler 入口設定](src/compiler-targets.ts)，涵蓋測試、JIT、獨立腳本、範例、舊版 edition、外部 crate 對應和多檔片段。切換架構只需將下例的 `x64` 改成 `arm64`。
 
 ```sh

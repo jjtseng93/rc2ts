@@ -1299,7 +1299,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     crates.set(name, crate);
   }
 
-  if (requestedFeatures.size) throw new SyntaxError("未知 feature 目標 "+[...requestedFeatures].join(", "));
   activatePackages(featurePackages,featureRoots);
   // Only versions actually bound by compiler dependencies need distinct
   // specifiers. Extra registry entries must not change an existing import.
@@ -1321,6 +1320,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   for (const setup of setupTests) setup();
   for (const {entry,externs,edition} of standaloneTargets(root,targets)) {
+    // Standalone files receive --cfg feature flags directly, without a
+    // package feature graph. Validate the entry even on an inactive CPU.
+    const cfg=new Set(flags);
+    for (const rule of requestedFeatures) {
+      const match=/^(.+\.rs):([\w.+-]+)$/.exec(rule);
+      if (!match || resolve(root,match[1])!==entry) continue;
+      cfg.add("feature="+match[2]);
+      requestedFeatures.delete(rule);
+    }
     const only=/^\s*\/\/@\s+only-(x86_64|aarch64)\b/m.exec(readFileSync(entry,"utf8"));
     if (only && !flags.has("target_arch="+only[1])) {
       inactiveEntries.set(entry,"獨立入口僅支援 "+only[1]);
@@ -1328,11 +1336,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if (extra.has(entry)) throw new SyntaxError("入口重複 "+entry);
     const crate:Crate={name:entry.split(sep).at(-1)!.slice(0,-3).replaceAll("-","_"),entry,target:"standalone",
-      sourceRoot:root,edition,cfg:new Set(flags),dependencies:externs,external:new Set<string>(),
+      sourceRoot:root,edition,cfg,dependencies:externs,external:new Set<string>(),
       macroSources,prelude,sourceRules,imports:new Map(),macros:new Map()};
     extra.set(entry,crate);
     testRoots.push(crate);
   }
+  if (requestedFeatures.size) throw new SyntaxError("未知 feature 目標 "+[...requestedFeatures].join(", "));
   for (const group of targets.fragments ?? []) {
     const fragments=group.split(",").map(file=>resolve(root,file));
     if (fragments.length<2 || fragments.some(file=>!file.endsWith(".rs") || !within(root,file)) ||

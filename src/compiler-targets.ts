@@ -3,6 +3,9 @@ const program = "rustc_codegen_gcc/build_system/src/unwinding_difftest/program";
 export const compilerTargets = [
   "--tests", "--feature=rustc_codegen_cranelift:jit",
   "--root=rustc_codegen_*/example/*.rs",
+  // Match the GCC master branch invocations in build_system/src/test.rs.
+  "--feature=rustc_codegen_gcc/example/alloc_system.rs:master",
+  "--feature=rustc_codegen_gcc/example/std_example.rs:master",
   "--root=rustc_codegen_cranelift/scripts/*.rs",
   "--root=rustc_codegen_gcc/tests/{asm,compile,run,no_builtins}/**/*.rs",
   "--edition=rustc_codegen_gcc/example/alloc_system.rs:2015",
