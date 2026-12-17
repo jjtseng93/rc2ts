@@ -1864,3 +1864,13 @@ rustc_codegen_llvm/src/back/write.rs 的 to_llvm_opt_level 與 to_pass_builder_o
 原始兩函式分別為 63.17% 與 65.48%，合併兩個函式及必要模組匯入為 60.90%。這是上游片段，整份 write.rs 仍未翻譯完成。兩架構各 256 檔通過嚴格檢查。依 No、Less、More、Aggressive、Size、SizeMin 順序，CodeGenOptLevel 結果為 0、1、2、3、2、2，PassBuilderOptLevel 為 0、1、2、3、4、5。Bun、ARM64 原生、QEMU x64 下的 Bun 一致，ARM64 Native AOT proven 8、guarded 0、unknown 0、causes 0。
 
 完整測試 254 項通過。合併稽核 2,277 檔、兩架構整樹輸出與基準相同，各完整翻譯 26 檔。
+
+### MIR 運算子區塊匯入與布林 match（四個上游函式已驗證）
+
+rustc_const_eval/src/util/mod.rs 的 binop_left_homogeneous、binop_right_homogeneous 和 rustc_ty_utils/src/consts.rs 的 check_binop、check_unop 從 mir::BinOp 或 mir::UnOp 萬用匯入。逐一列出 switch 標籤會拉低相似度，且原先不接受單一布林值外的區塊括號。曾試驗陣列 includes，三個二元函式配合輔助函式約 66%。最後沿用專案的 cases，在模組初始化時建立查表，並保留參數、回傳型別與分組。只有確認參數和匯入指向相同列舉、所有變體各出現一次、分支為布林常值且宣告達門檻時才套用。若有 const 或 static 可能提早呼叫，保留原本函式翻譯。
+
+四個函式依序為 85.71%、85.71%、86.79%、62.35%。依原檔分組加入必要的 mir 匯入後為 77.29% 與 68.62%。最短的 check_unop 若單獨負擔匯入只有 40%，未單獨輸出。這些都是上游片段，尚未通過整檔翻譯。
+
+兩架構測試各 257 檔通過嚴格檢查。測試程式以 mir.BinOp[i]、mir.UnOp[i] 反查名稱時 AOT 報兩處 computed-name，兩處都在測試程式。逐一使用具名變體呼叫相同的翻譯結果後 ARM64 Native AOT proven 12、guarded 0、unknown 0、causes 0。兩種測法輸出完全一致，Bun、ARM64 原生和 QEMU x64 下的 Bun 都通過 26 個二元與 3 個一元運算子驗證。重複、遺漏、匯入其他列舉的測試也按預期拒絕。
+
+完整測試 255 項通過，合併稽核覆蓋 2,277 檔且報告未變。兩架構整樹各完整翻譯 26 檔。唯一改變的錯誤是 rustc_const_eval/src/util/mod.rs 已推進至 context_spans 的 if let Some(sp) 綁定。

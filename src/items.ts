@@ -6,7 +6,7 @@ import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
 import { integerText } from "./package-constants";
-import { unitEnum } from "./unit-enum";
+import { literalArms, unitEnum } from "./unit-enum";
 import { constSliceElement, configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
 import { bootstrapUse } from "./modules";
 import { readDirective, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
@@ -2336,8 +2336,37 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [...lines,"    else return false;","    return true;","}"].join("\n");
   }
 
+  // Only construct a lookup when the parameter and the block glob name
+  // the same imported enum and the entire body has literal, disjoint arms.
+  function importedCases(startFn:number,name:string,params:string[],result:string) {
+    if (nested.length || result!=="bool" || params.length!==1 || tokens[pos]!=="{" || tokens[pos+1]!=="use" ||
+        tokens.includes("cases") || tokens.includes("const") || tokens.includes("static") || bindings.has("bool")) return;
+    const [param,owner]=params[0].split(": ");
+    if (!owner.includes(".") || paramsByName.get(param)!==owner || param===owner.split(".")[0]) return;
+    const local:Directives={uses:[],modules:[]};
+    const start=readDirective(tokens,pos+1,local),glob=local.uses[0];
+    if (local.uses.length!==1 || !glob.glob || glob.vis ||
+        tokens.slice(start,start+3).join(" ")!=="match "+param+" {") return;
+    const parsed=literalArms(tokens,start+3,true);
+    if (!parsed || !parsed.arms.some(a=>a.names.length>1)) return;
+    const members=resolveUse.unitVariants?.(owner,nested,glob);
+    if (!members || members.includes(param) || members.includes("__proto__")) return;
+    const remaining=new Set(members);
+    const entries=[];
+    for (const {names,value} of parsed.arms) {
+      if (!names.every(n=>remaining.delete(n))) return;
+      entries.push("    "+JSON.stringify(names.join("|"))+": "+value);
+    }
+    if (remaining.size) return;
+    const code="const "+name+": ("+params[0]+") => bool = cases("+owner+", {\n"+entries.join(",\n")+"\n});";
+    if (similarity(tokens.slice(startFn,parsed.end).join(" "),code)<.6) return;
+    imports.add("cases");
+    pos=parsed.end;
+    return "export "+code;
+  }
+
   function functionItem(): string {
-    const dispatch=enumDispatch(tokens,pos-1);
+    const startFn=pos-1,dispatch=enumDispatch(tokens,startFn);
     const name = ident();
     if (tokens.slice(pos+2,pos+5).join(" ")===": & mut" && tokens[pos+9]==="Option") return enumSlot(name);
     if (tokens.slice(pos+2,pos+7).join(" ")===": Vec < String >") return vectorParser(name);
@@ -2362,6 +2391,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       pos=dispatch.end;
       return code;
     }
+    const lookup=importedCases(startFn,name,params,result);
+    if (lookup) return lookup;
     const body=block("");
     // A constant projection has no eager initializer. Keep a hoisted
     // declaration when a call could run before this definition.

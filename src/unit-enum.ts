@@ -110,20 +110,29 @@ export function literalMatch(tokens:string[],start:number,name:string):LiteralMa
   else if (tokens.slice(i,i+4).join(" ")==="& ' static str") i+=4;
   else return;
   if (tokens.slice(i,i+9).join(" ")!=="{ use "+name+" :: * ; match self {") return;
-  i+=9;
+  const parsed=literalArms(tokens,i+9,bool);
+  if (!parsed) return;
+  return {id,source:tokens.slice(start,parsed.end).join(" "),arms:parsed.arms};
+}
+
+// Read a complete match followed by the closing brace of its function.
+export function literalArms(tokens:string[],i:number,bool:boolean) {
   const arms:LiteralMatch["arms"]=[];
   while (tokens[i]!=="}") {
     const names=[tokens[i++]];
     while (tokens[i]==="|") { i++; names.push(tokens[i++]); }
     if (tokens[i++]!=="=>") return;
+    const block=tokens[i]==="{";
+    if (block) i++;
     const value=tokens[i++];
     if (bool ? !["true","false"].includes(value) : !/^"[^"\\\r\n]*"$/.test(value)) return;
+    if (block && tokens[i++]!=="}") return;
     arms.push({names,value});
-    if (tokens[i]!=="," && tokens[i]!=="}") return;
+    if (!block && tokens[i]!=="," && tokens[i]!=="}") return;
     if (tokens[i]===",") i++;
   }
   if (tokens[i+1]!=="}" || !arms.length) return;
-  return {id,source:tokens.slice(start,i+2).join(" "),arms};
+  return {arms,end:i+2};
 }
 
 export function enumWithMatches(name:string,body:string[],ts:string,variants:string[],methods:LiteralMatch[],compat:string) {

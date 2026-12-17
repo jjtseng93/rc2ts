@@ -7529,3 +7529,53 @@ test("LLVM backend reuses the qualified OptLevel enum for self and module block 
     expect(()=>render(input.replace("self::config::OptLevel::*","llvm::CodeGenOptLevel::*"))).toThrow();
   });
 }, 20000);
+
+test("MIR operator globs retain exhaustive boolean groups and validate the imported enum",async()=>{
+  const root=join(process.cwd(),"compiler");
+  await fixture({},async(_,out)=>{
+    const m=moduleIndex(root,out),outputs=new Map<string,string>();
+    for (const [path,pattern] of [
+      ["rustc_const_eval/src/util/mod.rs",/^pub fn binop_\w+_homogeneous[^]+?^}/gm],
+      ["rustc_ty_utils/src/consts.rs",/^fn check_\w+op\b[^]+?^}/gm],
+    ] as const) {
+      const file=join(root,path),target=m.target(file);
+      const parts=readFileSync(file,"utf8").match(pattern)!;
+      expect(parts).toHaveLength(2);
+      const input="use rustc_middle::mir;\n"+parts.join("\n");
+      const render=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=render(input);
+      expect(similarity(input,ts)).toBeGreaterThanOrEqual(.6);
+      const items=ts.match(/^(?:export )?const \w+: [^]+?^}\);/gm)!;
+      expect(items).toHaveLength(2);
+      for (const [i,fn] of parts.entries()) expect(similarity(fn,items[i])).toBeGreaterThanOrEqual(.6);
+      if (input.includes("check_unop")) {
+        expect(()=>render(input.replace("Not | Neg","Not | Not | Neg"))).toThrow("重複");
+        expect(()=>render(input.replace("Not | Neg","Not"))).toThrow("缺少變體");
+        expect(()=>render(input.replace("use mir::UnOp::*","use mir::BinOp::*"))).toThrow();
+      }
+      const code=ts+(input.includes("check_unop") ? "\nexport {check_binop,check_unop};" : "");
+      await Bun.write(target,code);
+      outputs.set(file,code);
+    }
+    await m.writePaths(outputs);
+    const probe=join(out,"probe.ts");
+    await Bun.write(probe,`import {check_binop,check_unop} from "./rustc_ty_utils/src/consts";
+      import {binop_left_homogeneous,binop_right_homogeneous} from "./rustc_const_eval/src/util/mod";
+      import * as mir from "rustc_middle/mir/syntax";
+      for (const [key,op] of Object.entries(mir.BinOp)) if (typeof op==="number")
+        console.log(key,binop_left_homogeneous(op),binop_right_homogeneous(op),check_binop(op));
+      for (const [key,op] of Object.entries(mir.UnOp)) if (typeof op==="number") console.log(key,check_unop(op));`);
+    const run=Bun.spawnSync([process.execPath,probe]);
+    expect(run.stderr.toString()).toBe("");
+    const rows=run.stdout.toString().trim().split("\n");
+    expect(rows).toHaveLength(29);
+    for (const row of rows) {
+      const [name,...answers]=row.split(" ");
+      if (["Not","Neg","PtrMetadata"].includes(name)) expect(answers).toEqual(["true"]);
+      else expect(answers).toEqual([
+        String(!/WithOverflow$|^(Eq|Ne|Lt|Le|Gt|Ge|Cmp)$/.test(name)),
+        String(!/^(Offset|Shl|Shr)/.test(name)),String(name!=="Offset"),
+      ]);
+    }
+  });
+}, 20000);
