@@ -19,6 +19,7 @@ export type Directives = {
   localTypeGroup?: {path:string; write:(body:string)=>void};
   tupleConstructors?:boolean;
   vectorWrapper?:boolean;
+  displayRecord?:import("./record-display").DisplayRecord;
   flagCalls?:Set<string>;
   bugCalls?:Set<string>;
   payloadTypes?:Set<string>;

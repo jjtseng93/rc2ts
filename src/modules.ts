@@ -1,3 +1,4 @@
+import {deriveDisplay} from "./record-display";
 import { builderActions } from "./field-method";
 import { pairedRecord, recordMethods, renderRecordMethod, type RecordMethod } from "./record-method";
 import { borrowedTarget, genericHeader, inherentPredicates, regionAlias } from "./borrowed-target";
@@ -2258,6 +2259,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const groups = new Map<string,string[]>();
       const defaultImports=new Map<string,string>();
       const erasedGroups=new Map<string,string[]>();
+      const displayDerives=new Map<string,string[]>();
       const typeExports=new Map<string,string[]>();
       const forwarded = new Map<string,string[]>();
       const directExports = new Set<Resolved>();
@@ -3230,6 +3232,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
+          if (directives.displayRecord && u.local==="fmt") {
+            if (!managed || !aliases || nested.length || block || u.vis || item.name!=="fmt" ||
+                !item.def.module || !standardCrate(item.def.owner.crate) ||
+                !["Formatter","Result","Debug","Display"].every(id=>{
+                  const ref=member(item,id,new Set());
+                  return ref && standardCrate(ref.def.owner.crate) && visible(ref,scope);
+                })) throw new SyntaxError("無法確認標準格式化模組 "+u.path.join("::"));
+            continue;
+          }
           const projection=parentTypes.get(u);
           if (projection) {
             const arities=directives.typeUses?.get(u.local);
@@ -3317,9 +3328,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               return "// Rust derive identities only. No runtime implementation.\n"+names.map(name=>
                 "export type "+name+" = { readonly derive: "+JSON.stringify(provider.name+"::"+name)+" };").join("\n")+"\n";
             },alias);
-            const group=erasedGroups.get(spec) ?? [];
+            const table=directives.displayRecord ? displayDerives : erasedGroups;
+            const group=table.get(spec) ?? [];
             group.push(item.def.name+(item.def.name===key ? "" : " as "+tsName(key)));
-            erasedGroups.set(spec,group);
+            table.set(spec,group);
             continue;
           }
           if (emitType(item,u)) continue;
@@ -3476,6 +3488,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           groups.set(spec,bindings);
           directives.mixedImport=true;
         }
+      }
+      if (directives.displayRecord) {
+        const model=directives.displayRecord;
+        const source="./"+basename(dest,".ts");
+        const derived=[...displayDerives].map(([spec,names])=>"import type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+        dependencyPaths.request(resolve(file),rustPath(scope,"@derive"),dest.replace(/\.ts$/,".derive.ts"),
+          ()=>deriveDisplay(model,source,derived));
+        declarations.push("import * as fmt from "+JSON.stringify(source+".derive")+";");
       }
       const bindings=[...groups];
       // Bun removes imports referenced only in the impl signature.

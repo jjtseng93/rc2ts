@@ -1764,3 +1764,13 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 重現先翻譯 SSA builder 片段，再補上 AST 型別樹時，rustc_ast::expand::typetree::FncTree 同時指向 typetree.types.d.ts 與 typetree.ts 的衝突。現在只允許同一來源模組的公開型別接替它自己的自動宣告。同步移除對應 typeUsers 記錄，其他仍需宣告的型別保留原映射。測試涵蓋同批、分批、再次更新及手寫宣告保護。
 
 實際增量重建讓舊 builder 的 FncTree 匯入直接指向 typetree.ts。新舊消費端一起嚴格檢查，兩架構各 356 檔通過。TS 片段不變，相似度 60.75%，ARM64 Native AOT proven 8、guarded 0、unknown 0、causes 0，Bun、原生及 QEMU x64 輸出一致。全樹重建兩架構仍各 25 個完整檔案，既有輸出一致。
+
+### AST typetree.rs 整檔與 std::fmt 匯入（已解決目前檔案）
+
+完整依賴設定下，兩架構都能輸出 [typetree.ts](output/rustc_ast/src/expand/typetree.ts)。以未裁切的 [上游檔案](compiler/rustc_ast/src/expand/typetree.rs) 對應主輸出，相似度 60.20%。另外自動產生 [typetree.derive.ts](output/rustc_ast/src/expand/typetree.derive.ts)，和其他派生輔助檔一樣未併入主檔相似度。整樹完整翻譯從 25 增至 26 份，剩餘 2,251 份。這個檔案屬於 rustc_ast，rustc_middle 的 typetree_from_ty 還在處理範圍內。
+
+解析器核對 sysroot 的 fmt 模組及其公開 Formatter、Result、Display、Debug。只有明確委託 Debug 的 Display 實作會使用這個轉換。由具名欄位順序、向量元素、無資料列舉與 derive 產生建構、遞迴複製和一般文字格式化程式碼。依序檢查 match 的 -1 特例、相加分支與回傳的欄位，再保留實例的 add_offset 呼叫。測試涵蓋 LLVM 的 TypeTree as RustTypeTree 別名以及 middle 的群組匯入。數值限 JS 安全整數，格式化限普通輸出，未實作美化旗標、可失敗的寫入器或任意 derive。
+
+輔助檔若直接匯入主檔的執行時物件，先載入輔助檔會在建立父類別前讀取它。延遲 require 的試作有 45 個 AOT causes。改用 import type，主檔在定義後透過 fmt.implDisplay 註冊類別、列舉與實作，兩種載入順序都通過。列舉名稱由 switch 產生，避免動態索引。
+
+最終兩架構探針各 255 檔嚴格檢查通過，Bun、ARM64 原生及 QEMU x64 的深層複製、偏移和巢狀文字完全一致。ARM64 Native AOT proven 21、guarded 0、unknown 2、causes 0。兩個 unknown 分別來自兩個衍生類別的隱含建構式，逐一明寫時各消除一個。早期原型兩者都明寫可達 unknown 0，但相似度降至 56.31%。保留通過兩項門檻的隱含建構式。

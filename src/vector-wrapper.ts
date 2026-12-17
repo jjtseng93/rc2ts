@@ -3,7 +3,7 @@ import {groupEnd,tsName} from "./rust";
 // A public tuple field maps to the same named slot as a one-value variant.
 // Validate record literals against the definition, including forward references.
 export function vectorMethods(tokens:string[],start:number,name:string,element:string,
-    variants:Map<string,string[]>,bindings:Set<string>,standard:(names:string[])=>boolean) {
+    variants:Map<string,string[]>,bindings:Set<string>,standard:(names:string[])=>boolean,construct=false) {
   let pos=start;
   function take(t:string) {
     if (tokens[pos]!==t) return false;
@@ -79,7 +79,8 @@ export function vectorMethods(tokens:string[],start:number,name:string,element:s
       if (!take(",")) {expect("}");break;}
     }
     if (fields.size) throw new SyntaxError("向量元素缺少欄位");
-    return "{ "+values.join(", ")+" }";
+    const literal="{ "+values.join(", ")+" }";
+    return construct ? "new "+element+"("+literal+")" : literal;
   }
   const methods=new Set<string>(),lines:string[]=[];
   let usesSize=false;
@@ -156,12 +157,13 @@ export function vectorCopy(tokens:string[],start:number,wrapper:string,fields:Ma
   const item=record==="t" ? "entry" : "t";
   const expected=record+" { pub fn "+method+" ( "+args+" ) -> Self { Self { "+parts.join(" , ")+" } } }";
   if (!recursive || tokens.slice(start,end).join(" ")!==expected) return;
+  const signature=method+"("+key+": "+scalar+", "+other+": "+record+"): "+record;
   return {
-    end,
+    end,key,method,signature,values,
     clone:"    clone() { return this.map("+wrapper+", "+item+" => "+record+"."+method+"("+item+"."+key+", "+item+")); }",
     factory:[
       "export const "+record+" = {",
-      "    "+method+"("+key+": "+scalar+", "+other+": "+record+"): "+record+" {",
+      "    "+signature+" {",
       "        return { "+values.join(", ")+" };",
       "    }",
       "};",

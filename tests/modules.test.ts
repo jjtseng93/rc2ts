@@ -6979,3 +6979,63 @@ pub trait Reader<'tcx> {
     }
   });
 });
+
+test("whole AST typetree implements Display and remains usable through grouped and aliased imports",async()=>{
+  const raw=readFileSync("compiler/rustc_ast/src/expand/typetree.rs","utf8");
+  const group=readFileSync("compiler/rustc_middle/src/ty/typetree.rs","utf8").split("\n")[0];
+  const alias=readFileSync("compiler/rustc_codegen_llvm/src/typetree.rs","utf8").match(/^use rustc_ast::.*$/m)![0];
+  await fixture({
+    "../sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "../sys/std/src/lib.rs":"pub mod fmt { pub struct Formatter; pub type Result = (); pub trait Debug {} pub trait Display {} }",
+    "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":["Decodable","Encodable","StableHash"].map(n=>"#[proc_macro_derive("+n+")] pub fn derive_"+n+"() {}").join("\n"),
+    "ast/Cargo.toml":manifest.replace("demo","rustc_ast")+'\n[dependencies]\nrustc_macros={path="../macros"}',
+    "ast/src/lib.rs":"pub mod expand;",
+    "ast/src/expand/mod.rs":"use rustc_macros::{Decodable, Encodable, StableHash}; pub mod typetree; pub mod fmt {}",
+    "ast/src/expand/typetree.rs":raw,
+    "middle/Cargo.toml":manifest+'\n[dependencies]\nrustc_ast={path="../ast"}',
+    "middle/src/lib.rs":group,
+  },async(src,out)=>{
+    const lib=join(src,"ast/src/expand/typetree.rs"),file=join(src,"middle/src/lib.rs");
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(src,dest,hostCfg(arch),undefined,join(src,"../sys"));
+      const render=(s:string)=>translate(s,m.target(lib),m.resolver(lib,m.target(lib),()=>undefined,true));
+      for (const [before,after] of [
+        ["std::fmt","crate::expand::fmt"],["-1 => add","0 => add"],["add + x","add - x"],
+        ["self.size","self.offset"],["fmt::Debug>::fmt","fmt::Display>::fmt"],
+        ["::fmt(self, f)","::fmt(self, other)"],["Decodable, Debug","Decodable"],
+      ]) expect(()=>render(raw.replace(before,after))).toThrow();
+      const ts=render(raw);
+      expect(similarity(raw,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain('import * as fmt from "./typetree.derive";');
+      expect(ts).toContain("add_offset(add: isize): Type");
+      const consume=(source:string)=>translate(source,m.target(file),m.resolver(file,m.target(file),p=>p===lib ? ts : undefined,true));
+      expect(consume(alias)).toContain("TypeTree as RustTypeTree");
+      const client=consume(group);
+      await Bun.write(m.target(lib),ts);
+      await m.writePaths(new Map([[lib,ts],[file,client]]),true);
+      const probe=join(dest,"probe.ts");
+      // Load the generated base classes first to catch static import cycles.
+      await Bun.write(probe,'import "./ast/src/expand/typetree.derive";\n'+client+`
+        const ints=TypeTree.int(2), pointer=ints.add_indirection().v[0];
+        const copied=Type.from_ty(7,pointer);
+        copied.child.v[0].offset=5;
+        const moved=copied.add_offset(-2);
+        console.log(moved.offset,copied.offset,moved.child===copied.child,ints.v[0].offset);
+        console.log(moved.toString());
+        console.log(String(TypeTree.all_ints().v[0].add_offset(4)));
+        for (let kind=Kind.Anything;kind<=Kind.Unknown;kind++) {
+          const item=new Type({size:1,offset:0,kind,child:TypeTree.new()});
+          if (!item.toString().includes("kind: "+Kind[kind]+",")) throw Error("kind");
+        }
+      `);
+      const run=Bun.spawnSync([process.execPath,probe]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe([
+        "5 7 true 0",
+        "Type { offset: 5, size: 1, kind: Pointer, child: TypeTree([Type { offset: 5, size: 1, kind: Integer, child: TypeTree([]) }, Type { offset: 1, size: 1, kind: Integer, child: TypeTree([]) }]) }",
+        "Type { offset: 4, size: 1, kind: Integer, child: TypeTree([]) }",
+      ].join("\n"));
+    }
+  });
+});

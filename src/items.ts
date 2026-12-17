@@ -1,3 +1,4 @@
+import {displayRecord} from "./record-display";
 import { vectorCopy, vectorMethods } from "./vector-wrapper";
 import { enumDispatch, renderDispatch } from "./enum-dispatch";
 import { traitIntersection } from "./associated-types";
@@ -1273,8 +1274,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return fields;
   }
 
-  const cloneTypes=new Set<string>(),copyEnums=new Set<string>();
-  const vectors=new Map<string,{name:string;fields:Map<string,string>;emit:(clone:string)=>void}>();
+  const cloneTypes=new Set<string>(),copyEnums=new Set<string>(),debugTypes=new Set<string>();
+  const vectors=new Map<string,{name:string;fields:Map<string,string>;emit:(clone:string)=>void;display:()=>void}>();
   let vectorSize=false;
   function vectorWrapper():string {
     const name=ident();
@@ -1289,7 +1290,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     take(",");
     sequence(")",";");
     const units=new Map([...variants].filter(([id])=>!layouts.has(id)));
-    const methods=vectorMethods(tokens,pos,name,element,units,bindings,standard);
+    const start=pos;
+    const methods=vectorMethods(tokens,start,name,element,units,bindings,standard);
     if (methods.usesSize) vectorSize=true;
     pos=methods.end;
     const head="export class "+name+" {\n    constructor(public v: "+field+") {}";
@@ -1298,6 +1300,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       vectors.set(element,{name,fields:methods.elementFields,emit(clone) {
         const base="export class "+name+" extends Vec.Box<"+element+"> {";
         items[index]=items[index].replace(head,base+"\n"+clone);
+      },display() {
+        const {lines}=vectorMethods(tokens,start,name,element,units,bindings,standard,true);
+        const base="export class "+name+" extends fmt."+name+" {";
+        items[index]=items[index].split(head)[0]+[base,...lines,"}"].join("\n");
       }});
     }
     return [head,...methods.lines,"}"].join("\n");
@@ -3629,6 +3635,25 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const copy=vectorCopy(tokens,pos,vector.name,vector.fields,copyEnums);
         if (copy) {
           pos=copy.end;
+          if (peek()==="impl" && !nested.length && !directives.displayRecord &&
+              uses.some(u=>!u.glob && !u.vis && u.local==="fmt") && !bindings.has("Debug") &&
+              [name,vector.name].every(id=>debugTypes.has(id) &&
+                !["Display","Debug","Formatter","Result","Vec","ast","bindings","display","Bindings","implDisplay"].includes(id))) {
+            const enums=new Map<string,string[]>();
+            for (const ty of vector.fields.values()) if (copyEnums.has(ty)) {
+              if (!debugTypes.has(ty)) throw new SyntaxError("列舉缺少 Debug "+ty);
+              enums.set(ty,variants.get(ty)!);
+            }
+            const model={record:name,wrapper:vector.name,fields:vector.fields,copy,enums};
+            const display=displayRecord(tokens,pos,model);
+            if (display) {
+              directives.displayRecord=model;
+              vector.display();
+              pos=display.end;
+              items.push([...docs,display.code].join("\n"));
+              continue;
+            }
+          }
           vector.emit(copy.clone);
           items.push([...docs,copy.factory].join("\n"));
           continue;
@@ -3641,6 +3666,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (!access.scope) throw new SyntaxError("預期公開項目");
     pos = access.end;
     let item: string;
+    if (itemDerives.includes("Debug") && (peek()==="enum" || peek()==="struct")) debugTypes.add(tokens[pos+1]);
     if (take("enum")) {
       if (itemDerives.includes("Copy") && !layouts.has(peek())) copyEnums.add(peek());
       recordDefinition(peek());

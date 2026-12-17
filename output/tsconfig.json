@@ -11,6 +11,12 @@
       "dep:object-0.39.1::elf::@4d615ed5f3e39a13": [
         "./@deps/object-0.39.1/elf/constants.4d615ed5f3e39a13.ts"
       ],
+      "dep:rustc_ast::expand::typetree::@derive": [
+        "./rustc_ast/src/expand/typetree.derive.ts"
+      ],
+      "derive:rustc_macros": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
       "derive:rustc_macros::StableHash": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
@@ -79,6 +85,21 @@
       ],
       "rustc_ast::entry::EntryPointType": [
         "./rustc_ast/src/entry.ts"
+      ],
+      "rustc_ast::expand::typetree": [
+        "./rustc_ast/src/expand/typetree.ts"
+      ],
+      "rustc_ast::expand::typetree::FncTree": [
+        "./rustc_ast/src/expand/typetree.ts"
+      ],
+      "rustc_ast::expand::typetree::Kind": [
+        "./rustc_ast/src/expand/typetree.ts"
+      ],
+      "rustc_ast::expand::typetree::Type": [
+        "./rustc_ast/src/expand/typetree.ts"
+      ],
+      "rustc_ast::expand::typetree::TypeTree": [
+        "./rustc_ast/src/expand/typetree.ts"
       ],
       "rustc_ast::util::case": [
         "./rustc_ast/src/util/case.ts"
@@ -518,6 +539,9 @@
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts"
     },
     "deriveUsers": {
+      "./rustc_ast/src/expand/typetree.ts": [
+        "derive:rustc_macros"
+      ],
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "derive:rustc_macros::StableHash"
       ],
@@ -1018,11 +1042,15 @@
       ]
     },
     "dependencyUsers": {
+      "./rustc_ast/src/expand/typetree.ts": [
+        "dep:rustc_ast::expand::typetree::@derive"
+      ],
       "./rustc_target/src/spec/base/avr.ts": [
         "dep:object-0.39.1::elf::@4d615ed5f3e39a13"
       ]
     },
     "compatUsers": [
+      "./rustc_ast/src/expand/typetree.ts",
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_borrowck/src/def_use.ts",
       "./rustc_codegen_ssa/src/traits/asm.ts",
