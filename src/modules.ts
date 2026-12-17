@@ -1,3 +1,4 @@
+import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
 import {querySignature,inherentSignature,providerContext} from "./query-provider";
 import { appliedAlias, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
@@ -3589,6 +3590,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       let star:Scope|undefined;
       const dependencyNamespaces=new Map<Use,string>();
       function availableProvider(item:Resolved):Resolved {
+        if (aliases && managed && item.vis==="crate" && !item.variant && !item.route && item.via!==scope) {
+          const provider=tableProvider(scope,item.def);
+          if (provider && (provider===item.via || load(item.via.file)===undefined))
+            return {...item,via:provider,name:item.def.name};
+        }
         if (item.route || item.via===scope || !directProvider(item) || load(item.via.file)!==undefined) return item;
         const ts=load(item.def.owner.file);
         if (!ts || !hasExport(ts,item.def,load)) {
@@ -4256,6 +4262,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           group.push(u.local);
           erasedGroups.set(path,group);
           enableLocalTypeGroup();
+          continue;
+        }
+        const table=tableModules.get(u.local);
+        if (table && item.def.module===table.via && !block && !nested.length && !u.vis && !u.glob &&
+            !wholeModules.has(u.local) && !enumModules.has(u.local) && !packageModules.has(u.local) && !stringModules.has(u.local)) {
+          const local=moduleName(scope,u.local);
+          if (names.has(local)) throw new SyntaxError("常數模組名稱衝突 "+local);
+          names.add(local);
+          rebind(scope,u.local,u.vis,item);
+          declarations.push("import * as "+local+" from "+JSON.stringify(modulePath(dest,target(table.provider.file)))+";");
           continue;
         }
         const strings=stringModules.get(u.local);
@@ -5193,6 +5209,57 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (["rustc_span::symbol::sym","rustc_span::symbol::kw"].includes(rustPath(mod.def.module)))
         throw new SyntaxError("無法確認符號常數 "+binding.local+"::"+id);
     };
+    function renderTable(scope:Scope,{scalar,module,name,tag,rows}:ConstantTable) {
+      const item=imported(scope,scalar),def=item?.def;
+      if (!item || !def || !visible(item,scope) || item.variant || def.kind!=="type" ||
+          def.owner.crate!==sysroot.get("core") || rustPath(def.owner,def.name)!=="core::ffi::primitives::c_uint" ||
+          !(scope.crate.cfg.has("target_arch=aarch64") || scope.crate.cfg.has("target_arch=x86_64")))
+        throw new SyntaxError("無法確認無號整數來源 "+scalar.path.join("::")+(def ? " "+rustPath(def.owner,def.name) : ""));
+      const sub=child(scope,module),record=scope.names.get(name);
+      if (!sub || sub.file!==scope.file || record?.kind!=="struct" || record.vis!=="crate" ||
+          lookup(sub,name,new Set())?.def!==record) throw new SyntaxError("無法確認常數型別 "+name);
+      const entries:string[]=[];
+      for (const [id,value] of rows) {
+        const binding=lookup(scope,id,new Set());
+        if (!binding || binding.vis!=="crate" || binding.def.owner!==sub || binding.def.kind!=="const" ||
+            binding.def.name!==id || binding.def.vis!=="crate") throw new SyntaxError("無法確認常數轉出 "+id);
+        entries.push(id+" = "+tag+"("+value+")");
+      }
+      const local=scalar.local;
+      return [
+        "import type { c_uint"+(local==="c_uint" ? "" : " as "+local)+" } from "+JSON.stringify(compatSpecifier)+";",
+        "export type "+name+" = "+local+" & { readonly "+name+": unique symbol };",
+        "function "+tag+"(value: "+local+"): "+name+" { return value as "+name+"; }",
+        "export const "+entries.join(",\n    ")+";","",
+      ].join("\n");
+    }
+    if (aliases && managed) resolveItems.constantTable=plan=>{
+      const result=renderTable(scopeAt([]),plan);
+      runtimeCompatUsers.add(resolve(file));
+      return result;
+    };
+    // Follow a crate-local reexport only to a complete, current table.
+    // A sibling module cannot substitute a similarly named constant.
+    const tableModules=new Map<string,{via:Scope;provider:Scope}>();
+    const checkedTables=new Map<Scope,ConstantTable|null>();
+    function tableProvider(scope:Scope,def:SymbolDef) {
+      const provider=def.kind==="const" && def.owner.inline.length===1 ? def.owner.parent :
+        def.kind==="struct" && !def.owner.inline.length ? def.owner : undefined;
+      if (!provider || provider.file===scope.file || provider.crate!==scope.crate || def.vis!=="crate" ||
+          def.generated || def.inferred || def.foreign || def.expansion) return;
+      if (!provider.uses.some(u=>u.glob && u.vis==="crate" && u.path[0]==="self")) return;
+      if (!checkedTables.has(provider)) {
+        const table=constantTable(configure(rustTokens(readFileSync(provider.file,"utf8")),provider.crate.cfg));
+        const ts=table && load(provider.file);
+        if (table && !ts) return;
+        if (table && ts && ts.replace(/^\/\/ Generated by rc2ts\.\n/,"")!==renderTable(provider,table))
+          throw new SyntaxError("常數表與來源不符 "+def.name);
+        checkedTables.set(provider,table ?? null);
+      }
+      const table=checkedTables.get(provider);
+      if (table && (def.kind==="struct" ? table.name===def.name :
+          table.module===def.owner.inline[0] && table.rows.has(def.name))) return provider;
+    }
     if (aliases && managed) resolveItems.providerTypes=plan=>{
       const scope=scopeAt([]),{path,fields}=plan.update;
       function record(from:Scope,parts:string[],regions:number) {
@@ -5455,6 +5522,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const variantSuffix=item.variant && !forwarded ? "."+item.variant : "";
       if (local && !inBlock && !nested.length && aliases && managed &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first) && origin.def.module.crate.sourceRoot===root) {
+        if (path.length===2 && !item.variant && item.name===path[1] && def.name===item.name &&
+            (type ? def.kind==="struct" : def.kind==="const") && def.vis==="crate") {
+          const provider=tableProvider(scope,def);
+          if (provider && load(origin.def.module.file)===undefined) {
+            const prior=tableModules.get(first);
+            if (prior && (prior.via!==origin.def.module || prior.provider!==provider))
+              throw new SyntaxError("常數模組來源衝突 "+first);
+            tableModules.set(first,{via:origin.def.module,provider});
+            return {name:moduleName(scope,first)+"."+item.name};
+          }
+        }
         if (!type && path.length===2 && !item.variant && item.name===path[1] && item.name!=="__proto__" && validString(def) &&
             visible(item,scope) && (def.vis!=="crate" || def.owner.crate===scope.crate) &&
             load(origin.def.module.file)===undefined && load(def.owner.file)===undefined) {

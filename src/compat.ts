@@ -20,6 +20,7 @@ export const u128 = {
 };
 export type f64 = number;
 export type u32 = number;
+export type c_uint = u32;
 export type u64 = bigint;
 export type TryInto<T> = T | number;
 // Only the checked integer conversion followed by ok().unwrap() is lowered.

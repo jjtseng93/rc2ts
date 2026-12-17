@@ -2474,3 +2474,17 @@ pass_manager.rs 從 rustc_middle::mir 一次匯入 AnalysisPhase、Body、MirDum
 ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 的測試結果一致。測試核對 AnalysisPhase 與原定義的物件身分、兩個列舉值，以及可變借用寫回中文和 🧑🏽‍💻 的效果。ARM64 AOT causes 為 0。Body、MirDumper 和 MirPhase 尚未提供完整的執行期實作。
 
 完整測試 339 項和嚴格型別檢查 295 檔通過。五組匯入稽核合計涵蓋 2,277 / 2,277 檔，沒有未解析紀錄。結果與上一版稽核一致，仍使用指定的外部原始碼快取及 Cranelift 發布文件。兩架構各完整翻譯 38 檔，其餘 2,239 檔的第一個錯誤也與上一版相同。
+
+### LLVM 中繼資料識別碼的常數表與受限轉出
+
+rustc_codegen_llvm/src/llvm/metadata_kind.rs 以 repr(transparent) 包裝 libc::c_uint。區域 macro_rules 在私有模組中宣告 42 個常數，再由兩層 pub(crate) use 轉出。先前只追得到名稱，無法產生可執行的常數表。
+
+翻譯器現在讀取透明包裝型別、匯入及巨集定義，用既有的純 Bun 巨集展開器核對每列的名稱、常值和建構式。巨集名、列標記、模組名和型別名均來自來源。解析器沿 libc 的轉出核對 core::ffi::primitives::c_uint。在目前的 ARM64 和 x64 組態，僅接受 0 到 4294967295 的十進位整數。TS 的 MetadataKindId 用 unique symbol 標記，JS 保留數字。把普通 number 指派回 MetadataKindId 時，嚴格型別檢查回報 TS2322。
+
+整檔相似度為 65.65%。所有名稱和數值都與 RustWrapper.cpp 的 FIXED_MD_KIND 清單一致。原始巨集呼叫的列標記保留為函式，展開後的每個常數都有具名匯出。此規則目前只處理單一透明無號整數型別、單一私有模組和逐列對應的常數表。沒有載入 LLVM 或呼叫其 C 介面。
+
+當 llvm 父模組尚未翻譯，使用端仍可透過 use crate::llvm 和 llvm::MD_dbg 取得常數。解析器核對 Rust 的可見性及實際輸出，僅在所需成員都由同一份已驗證的常數表提供時使用該路徑。測試包含改名、過期的 TS、跨 crate 存取、重複名稱、溢位、錯誤來源和展開式改變。模組匯入測試片段相似度 63.99%，含 MD_dbg as DebugKind 的群組匯入片段為 68.39%。兩者都在 ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 得到相同結果，兩次 ARM64 AOT causes 都是 0。
+
+兩架構整樹各完成 39 / 2,277 檔，剩下 2,238 檔。輸出相同，單檔增量與整樹重建僅相容層的相對路徑因輸出目錄而異。嚴格型別檢查 297 檔通過。
+
+完整測試 340 項通過。五組稽核報告與上一版逐位元組一致，合計涵蓋 compiler 的 2,277 份 Rust 檔案，沒有未解析紀錄。

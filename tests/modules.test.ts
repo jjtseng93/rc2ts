@@ -10544,3 +10544,73 @@ test("MIR signature imports keep the complete mixed group and type-only companio
     expect(Object.keys(await import(target))).toEqual([]);
   });
 });
+
+test("transparent integer tables verify expanded constants and restricted glob reexports",async()=>{
+  const rs=readFileSync("compiler/rustc_codegen_llvm/src/llvm/metadata_kind.rs","utf8");
+  const rows=[...rs.matchAll(/FIXED_MD_KIND\((\w+), (\d+)\)/g)];
+  const wrapper=readFileSync("compiler/rustc_llvm/llvm-wrapper/RustWrapper.cpp","utf8");
+  expect(rows.map(row=>row[0])).toEqual(wrapper.match(/^FIXED_MD_KIND\(MD_\w+, \d+\)/gm)!);
+  const ids=["MD_dbg","MD_kcfi_type","MD_alias_scope","MD_noalias_addrspace"];
+  const client="use crate::llvm;\n"+ids.map(id=>
+    "pub fn get_"+id+"() -> llvm::MetadataKindId { llvm::"+id+" }").join("\n");
+  const direct="use crate::llvm::{MetadataKindId, MD_dbg as DebugKind, MD_type};\n"+
+    "pub fn debug_kind() -> MetadataKindId { DebugKind }\npub fn type_kind() -> MetadataKindId { MD_type }";
+  await fixture({
+    "../sys/core/Cargo.toml":manifest.replace("demo","core"),
+    "../sys/core/src/lib.rs":"pub mod ffi;",
+    "../sys/core/src/ffi/mod.rs":"mod primitives; pub use primitives::*;",
+    "../sys/core/src/ffi/primitives.rs":"pub type c_uint = u32;",
+    "libc/Cargo.toml":manifest.replace("demo","libc"),
+    "libc/src/lib.rs":"pub use core::ffi::c_uint; pub type Other = u32;",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nlibc={path="../libc"}',
+    "app/src/lib.rs":"pub mod llvm; mod client; mod direct; mod other;",
+    "foreign/Cargo.toml":manifest.replace("demo","foreign")+'\n[dependencies]\ndemo={path="../app"}',
+    "foreign/src/lib.rs":"use demo::llvm::MD_dbg;",
+    "app/src/other.rs":rs.replaceAll("MetadataKindId","OtherId").replaceAll("fixed_kinds","values")
+      .replaceAll("declare_fixed_metadata_kinds","constants").replaceAll("FIXED_MD_KIND","ROW")
+      .replace("MD_dbg, 0","First, 4294967295").replace("libc::c_uint","libc::c_uint as Scalar").replace("(c_uint)","(Scalar)"),
+    "app/src/llvm/mod.rs":"mod metadata_kind; pub(crate) use self::metadata_kind::*;",
+    "app/src/llvm/metadata_kind.rs":rs,
+    "app/src/client.rs":client,
+    "app/src/direct.rs":direct,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const file=join(src,"app/src/llvm/metadata_kind.rs"),target=m.target(file);
+    const emit=(source:string)=>translate(source,target,m.resolver(file,target,()=>undefined,true));
+    const ts=emit(rs);
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain("MD_tbaa = FIXED_MD_KIND(1)");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const api=await import(target);
+    expect(Object.keys(api).length).toBe(rows.length);
+    for (const [,id,n] of rows) expect(api[id]).toBe(Number(n));
+    const consumer=(name:string,body:string,provider=ts)=>{
+      const f=join(src,"app/src/"+name+".rs");
+      return translate(body,m.target(f),m.resolver(f,m.target(f),dep=>dep===file ? provider : undefined,true));
+    };
+    const other=join(src,"app/src/other.rs");
+    const renamed=translate(readFileSync(other,"utf8"),m.target(other),m.resolver(other,m.target(other),()=>undefined,true));
+    expect(renamed).toContain("export const First = ROW(4294967295)");
+    expect(renamed).toContain("export type OtherId = Scalar");
+    const foreign=join(src,"foreign/src/lib.rs");
+    expect(()=>translate(readFileSync(foreign,"utf8"),m.target(foreign),
+      m.resolver(foreign,m.target(foreign),dep=>dep===file ? ts : undefined,true))).toThrow("不可見");
+    const linked=consumer("client",client);
+    expect(linked).toContain('import * as llvm from "./llvm/metadata_kind"');
+    expect(similarity(client,linked)).toBeGreaterThanOrEqual(0.6);
+    const named=consumer("direct",direct);
+    expect(named).toContain("MD_dbg as DebugKind");
+    for (const [name,text] of [["client",linked],["direct",named]]) await Bun.write(join(out,"app/src/"+name+".ts"),text);
+    const calls=await import(join(out,"app/src/client.ts"));
+    for (const id of ids) expect(calls["get_"+id]()).toBe(api[id]);
+    const methods=await import(join(out,"app/src/direct.ts"));
+    expect([methods.debug_kind(),methods.type_kind()]).toEqual([0,19]);
+    expect(()=>consumer("client",client,ts.replace("FIXED_MD_KIND(0)","FIXED_MD_KIND(1)"))).toThrow("常數表與來源不符");
+    expect(()=>emit(rs.replace("libc::c_uint","libc::Other as c_uint"))).toThrow("無號整數來源");
+    expect(()=>emit(rs.replace("MD_dbg, 0","MD_dbg, 4294967296"))).toThrow();
+    expect(()=>emit(rs.replace("MD_dbg, 0","MD_prof, 0"))).toThrow();
+    expect(()=>emit(rs.replace("MetadataKindId($value)","MetadataKindId(1)"))).toThrow();
+    expect(()=>emit(rs+"\nfn hidden() {}")).toThrow();
+  });
+});

@@ -1,3 +1,4 @@
+import {constantTable} from "./constant-table";
 import {providerModule} from "./query-provider";
 import {displayRecord} from "./record-display";
 import { vectorCopy, vectorMethods } from "./vector-wrapper";
@@ -93,6 +94,8 @@ function enumLayouts(tokens: string[]) {
 export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse): string {
   const configured = configure(rustTokens(source,true),resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
+  const table=resolveUse.constantTable && constantTable(tokens);
+  if (table) return resolveUse.constantTable!(table);
   const plan=resolveUse.providerTypes && providerModule(tokens);
   if (plan) return resolveUse.providerTypes!(plan)+"\n\n"+plan.body;
   const hoisted: string[] = [];
