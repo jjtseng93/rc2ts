@@ -1808,3 +1808,13 @@ Variance 宣告相似度 92.19%，glb 函式 62.80%，連同匯入為 61.41%。�
 這個階段沒有翻譯完整 solve.rs。typetree_from_ty_impl_inner 使用的 ty::Slice 與 ty::IntVar 也能解析到 rustc_type_ir/src/ty_kind.rs，但泛型 TyKind 和 InferTy 的資料變體尚需相應的執行期表示。
 
 完整測試 245 項通過。兩架構整樹仍各產生 26 個完整檔案，合併匯入稽核報告與前版相同。solve.rs 接下來停在私有 SolveContext，rustc_codegen_cranelift/src/linkage.rs 使用異型列舉配對和守衛條件，仍未支援。
+
+### InferTy 的索引資料變體（建構與重匯出已驗證）
+
+rustc_type_ir/src/ty_kind.rs 的 InferTy 有六個單欄位變體。解析器在宣告端查找每個型別，先核對 rustc_index_macros::newtype_index 的實際展開與既有的索引表示，保留 TyVid、IntVid 和 FloatVid 各自的型別身分。未被遮蔽的 u32 可以重複作為另外三個變體的欄位。相同數值依原始順序分別放在 v0 到 v5，經過 rustc_middle::ty 與 rustc_type_ir 的重匯出後仍共用原始建構函式。支援以模組、完整路徑、群組和改名匯入。
+
+第一版在建構函式表用數字選取函式。ARM64 Native AOT 回報 17 個 causes，包含 unknown-object 與 unknown-callee。改成在 tuple.ts 產生靜態具名函式，對相同欄位型別以原始位置區別名稱，讓 Bun 能直接追蹤每個呼叫。上游 InferTy 宣告與生成的列舉模組（含匯入）相似度 60.53%。型別與建構函式輔助檔另計。六個測試用的合成包裝函式加上 Variant 型別和匯入為 52.00%，只用於探針，不列入 compiler 翻譯成果。
+
+實際依賴與鎖定檔下，兩架構各 261 檔嚴格檢查通過。另測得 FloatVar(IntVid.from_u32(2)) 與 TyVar(3) 都會在型別檢查被拒絕。Bun、ARM64 原生、QEMU x64 的六種值與函式身分一致。ARM64 Native AOT proven 17、guarded 0、unknown 3、causes 0。只建立三種索引的對照組也有 unknown 3、causes 0。這一階段尚未處理 InferTy 的格式化、雜湊與外層泛型 TyKind 的建構和解構。
+
+完整測試 246 項通過。ARM64 與 x64 的輸出樹、未完成清單和合併匯入稽核均與前版相同，各有 26 份完整檔案。

@@ -7224,3 +7224,47 @@ test("module paths preserve reexported enum variants in exhaustive single and pa
     }
   });
 });
+
+test("InferTy preserves six index and u32 constructors across glob reexports and aliases",async()=>{
+  const root=join(process.cwd(),"compiler"),ty=join(root,"rustc_middle/src/ty");
+  const raw=readFileSync(join(root,"rustc_type_ir/src/ty_kind.rs"),"utf8");
+  const declaration=raw.match(/pub enum InferTy \{[^]+?\n\}/)![0];
+  const data=join(ty,"typetree.rs"),named=join(ty,"sty.rs"),direct=join(ty,"cast.rs");
+  const moduleUse=`use crate::ty;
+    pub fn ty_var(n: ty::TyVid) -> ty::InferTy { ty::TyVar(n) }
+    pub fn int_var(n: ty::IntVid) -> ty::InferTy { ty::IntVar(n) }
+    pub fn float_var(n: ty::FloatVid) -> ty::InferTy { ty::FloatVar(n) }
+    pub fn fresh(n: u32) -> ty::InferTy { ty::FreshTy(n) }`;
+  const aliasUse=`use rustc_type_ir::{InferTy as State, FreshIntTy as Fresh};
+    pub fn fresh(n: u32) -> State { Fresh(n) }`;
+  const full=`pub fn fresh(n: u32) -> rustc_type_ir::InferTy { rustc_type_ir::FreshFloatTy(n) }`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch));
+      const outputs=new Map<string,string>();
+      for (const [file,src] of [[data,moduleUse],[named,aliasUse],[direct,full]]) {
+        const ts=translate(src,m.target(file),m.resolver(file,m.target(file),()=>undefined,true));
+        outputs.set(file,ts);
+        await Bun.write(m.target(file),ts);
+      }
+      expect(outputs.get(data)).toContain("return ty.IntVar(n);");
+      expect(outputs.get(named)).toContain("const Fresh = State.FreshIntTy;");
+      expect(outputs.get(direct)).toContain("return rustc_type_ir.FreshFloatTy(n);");
+      await m.writePaths(outputs);
+      const paths=JSON.parse(readFileSync(join(dest,"tsconfig.json"),"utf8")).compilerOptions.paths;
+      const provider=join(dest,paths["enum:rustc_type_ir::ty_kind::InferTy"][0]);
+      expect(similarity(declaration,readFileSync(provider,"utf8"))).toBeGreaterThanOrEqual(.6);
+      const probe=join(dest,"probe.ts");
+      await Bun.write(probe,`import * as ty from "crate/rustc_middle/ty";
+        import { InferTy } from "rustc_type_ir";
+        import { ty_var, int_var, float_var, fresh } from "./rustc_middle/src/ty/typetree";
+        import { fresh as integer } from "./rustc_middle/src/ty/sty";
+        import { fresh as float } from "./rustc_middle/src/ty/cast";
+        console.log(ty.InferTy === InferTy, ty.IntVar === InferTy.IntVar);
+        console.log(JSON.stringify([ty_var(7),int_var(7),float_var(7),fresh(7),integer(7),float(7)]));`);
+      const run=Bun.spawnSync([process.execPath,probe]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe('true true\n[{"v0":7},{"v1":7},{"v2":7},{"v3":7},{"v4":7},{"v5":7}]');
+    }
+  });
+});

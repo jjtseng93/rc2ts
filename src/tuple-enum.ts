@@ -118,3 +118,25 @@ export function genericChoice(tokens:string[],start:number) {
   }
   return {end,method,code:[...lines,"}"].join("\n")};
 }
+
+// Each payload gets a statically named constructor. Looking up a function
+// by numeric index here obscures the callee across reexports in Bun AOT.
+export function indexedTuple(name:string,items:{name:string;type:string}[],
+                             types:Map<string,{name:string;spec:string}>,key:string,body:string[]) {
+  const lines=['import * as v from "./tuple";',"","export const "+name+" = {"];
+  const helpers:string[]=[],counts=new Map<string,number>();
+  for (const [type,{name,spec}] of types)
+    helpers.push("import type { "+name+" as $"+type+" } from "+JSON.stringify(spec)+";");
+  helpers.push("");
+  for (const {type} of items) counts.set(type,(counts.get(type) ?? 0)+1);
+  items.forEach(({name:member,type},i)=>{
+    // A dollar is not a Rust identifier character, so a synthetic suffix
+    // can never collide with a different payload type.
+    const ctor=counts.get(type)===1 ? type : type+"$"+i;
+    helpers.push(`export function ${ctor}(v: $${type}) { return { v${i}: v }; }`);
+    lines.push(`    ${member}: v.${ctor},`);
+  });
+  const code=[...lines,"};",""].join("\n");
+  checkSimilarity(key,"pub enum "+name+" { "+body.join(" ")+" }",code);
+  return {code,helper:helpers.join("\n")+"\n"};
+}
