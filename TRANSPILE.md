@@ -2054,3 +2054,15 @@ rustc_codegen_ssa/src/back/metadata.rs 的 METADATA_FILENAME 由 rustc_metadata/
 METADATA_FILENAME 宣告相似度 81.25%，DefaultMetadataLoader 和私有 static 兩個宣告合計 73.96%。在原始宣告與匯入後加入兩個測試用長度函式，Buffer.byteLength 直接改寫為 53.51%，保留 str(value).as_bytes().length 為 62.69%，但兩次 Buffer 屬性存取造成 2 個 ARM64 AOT causes。採用 str(value).as_bytes_len() 轉呼叫既有的 UTF-8 長度方法，避免配置暫存 Buffer，相似度 62.12%、causes 0。需要實際位元組時仍使用 str(value).as_bytes()。加入 memchr 尋找 lib.rmeta 的句點後為 62.04%，偏移 3，兩個長度為 9 和 19。ARM64 AOT proven 9、unknown 0、guarded 0、causes 0。另以轉送和改名的原始字串「路徑🦀」驗證 UTF-8 長度 10、emoji 位元組偏移 6。
 
 整樹重建仍為每個架構 30 檔。allocator.rs 的字串常數標註改為 string，整檔相似度 66.56%、ARM64 causes 0。上述長度、搜尋及 allocator 探針均通過 strict，Bun、ARM64 Native AOT 和 QEMU x64 Bun 的結果一致。metadata.rs 下一處為 load_metadata_with 使用的 impl for<'a> FnOnce，讀取檔案和解析封存格式尚未完成。
+
+### 模組限定的字串與 pub(crate)（部分解決）
+
+link.rs 同時使用跨 crate 的 METADATA_FILENAME 和同 crate 的 rmeta_link::FILENAME。現在會在解析每個成員時檢查可見性，保留模組別名，並在使用端的 @link.str.ts 只轉送用到的字串。使用端若也需要該模組未翻譯的函式，仍會要求完整依賴。跨 crate 讀取及公開轉送 crate 內限定常數都會失敗。這一項只涵蓋字串，和 query/modifiers.rs 的無欄位結構分開處理。
+
+rmeta_link.rs 的 FILENAME、SECTION 宣告相似度各為 73.91%、71.43%。測試取用 link.rs 的檔名判斷，另以測試函式檢查 SECTION.to_string() 與位元組長度。使用端相似度 60.36%，接受 lib.rmeta 和 lib.rmeta-link，拒絕 lib.rmeta🦀，傳回 .rmeta-link 和長度 14。兩架構通過 strict，Bun、ARM64 Native AOT、QEMU x64 Bun 輸出相同，ARM64 proven 6、unknown 0、guarded 0、causes 0。兩架構整樹均完成 30 檔，link.rs 尚未完整翻譯。
+
+### load_metadata_with 讀檔與 FnOnce（實驗，未套用）
+
+用手寫 TS 比較 metadata.rs 中 File、Path、Mmap、OwnedSlice、try_slice_owned 匯入與 DefaultMetadataLoader 到 load_metadata_with 的片段。保留 map_err、and_then 和 path.display()，以型別別名表示 FnOnce 和 Result，片段相似度 64.49%。這個數字不含相容層，也不代表翻譯器已支援該函式。
+
+測試中的 Bun.mmap 使用 shared: false，但仍以讀寫模式開檔，0444 檔案實測得到 EACCES。只使用 mmap、單一回呼時 ARM64 causes 0，加入另一個回呼後有 1 個 many-functions。改為 readFileSync 或在 mmap 失敗時使用 readFileSync，兩種回呼合計都有 2 個 causes，另一個來自 fs 呼叫。備援版覆蓋成功切片、回呼錯誤、空檔、缺檔、目錄、唯讀檔與含 emoji 的路徑，Bun、ARM64 Native AOT、QEMU x64 Bun 輸出相同。未放寬門檻。仍須處理唯讀開檔、回呼分派及 Rust 所有權和生命週期語義。

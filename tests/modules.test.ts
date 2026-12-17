@@ -8492,3 +8492,66 @@ test("string items allow module paths named str but reject shadowing types",asyn
     expect(()=>run("pub type str = u8; "+decl)).toThrow("無法確認字串宣告");
   });
 });
+
+test("link metadata names keep crate-qualified visibility and UTF-8 byte operations",async()=>{
+  const root=join(process.cwd(),"compiler"),back=join(root,"rustc_codegen_ssa/src/back");
+  const file=join(back,"link.rs"),raw=readFileSync(file,"utf8"),provider=join(back,"rmeta_link.rs");
+  const cond=raw.match(/if (fname == METADATA_FILENAME .*rmeta_link::FILENAME) \{/)![1];
+  const source=`use rustc_metadata::fs::METADATA_FILENAME;
+use super::rmeta_link;
+pub fn is_metadata_filename(fname: &str) -> bool {
+    if ${cond} { true } else { false }
+}
+pub fn metadata_section_name() -> String { rmeta_link::SECTION.to_string() }
+pub fn metadata_link_filename_size() -> usize { rmeta_link::FILENAME.as_bytes().len() }`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch)),target=m.target(file);
+      const run=(s:string,loaded?:string)=>translate(s,target,m.resolver(file,target,dep=>dep===provider ? loaded : undefined,true));
+      const ts=run(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("fname === rmeta_link.FILENAME");
+      expect(ts).toContain("return rmeta_link.SECTION;");
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      for (const name of ["lib.rmeta","lib.rmeta-link"]) expect(api.is_metadata_filename(name)).toBe(true);
+      expect(api.is_metadata_filename("lib.rmeta🦀")).toBe(false);
+      expect(api.metadata_section_name()).toBe(".rmeta-link");
+      expect(api.metadata_link_filename_size()).toBe(14);
+      const fields=readFileSync(provider,"utf8").match(/^pub\(crate\) const .*;/gm)!;
+      for (const field of fields) expect(similarity(field,translate(field))).toBeGreaterThanOrEqual(0.6);
+      const direct=run(source,translate(fields.join("\n")));
+      expect(direct).toContain('import * as rmeta_link from "./rmeta_link";');
+      expect(direct).toContain("return rmeta_link.SECTION;");
+      expect(()=>run(source+"pub fn read() -> bool { rmeta_link::read() }")).toThrow("依賴未翻譯");
+    }
+  });
+},30000);
+
+test("projecting renamed string modules never widens pub(crate) or leaks siblings",async()=>{
+  const user="use crate::names as internal; pub fn name() -> String { internal::INTERNAL_FILENAME.to_string() }";
+  const outside="use renamed::names as public_names; pub fn name() -> String { public_names::PUBLIC_FILENAME.to_string() }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod names; pub mod user;",
+    "library/src/names.rs":`pub(crate) const INTERNAL_FILENAME: &str = "內部🦀";
+pub const PUBLIC_FILENAME: &str = "visible";
+pub fn incomplete() {}`,
+    "library/src/user.rs":user,
+    "client/Cargo.toml":client,"client/src/lib.rs":outside,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),inside=join(src,"library/src/user.rs"),file=join(src,"client/src/lib.rs");
+    const run=(f:string,s:string)=>translate(s,m.target(f),m.resolver(f,m.target(f),()=>undefined,true));
+    const built=new Map([[inside,run(inside,user)],[file,run(file,outside)]]);
+    for(const [f,code] of built) await Bun.write(m.target(f),code);
+    await m.writePaths(built);
+    expect((await import(m.target(inside))).name()).toBe("內部🦀");
+    expect((await import(m.target(file))).name()).toBe("visible");
+    expect(readFileSync(join(out,"client/src/@lib.str.ts"),"utf8")).not.toContain("INTERNAL_FILENAME");
+    expect(()=>run(file,outside.replace("PUBLIC_FILENAME","INTERNAL_FILENAME"))).toThrow("不可見");
+    expect(()=>run(file,"use renamed::names::INTERNAL_FILENAME;")).toThrow("不可見");
+    expect(()=>run(inside,"pub use crate::names::INTERNAL_FILENAME;")).toThrow("可見性");
+    expect(run(inside,"use crate::names::INTERNAL_FILENAME as ITEM; pub fn value() -> String { ITEM.to_string() }")).toContain("return ITEM;");
+  });
+});

@@ -719,10 +719,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (peek()==="(") throw new SyntaxError("無欄位結構不接受呼叫 "+name);
     return "new "+name+"()";
   }
+  const qualifiedStrings=new Set<number>();
   function path(expression=false): string {
-    const parts=segments();
+    const start=pos,parts=segments();
     if (parts.length>1) {
       const ref=qualified(parts,false);
+      if (expression && ref?.stringValue) qualifiedStrings.add(start);
       if (expression && ref?.unitStruct) return constructUnit(ref.name);
       if (ref) return ref.name;
       return parts.map((part,i)=>i===parts.length-1 ? part : tsName(part)).join(".");
@@ -903,8 +905,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         continue;
       }
       if (member === "all" && !iterators.has(name)) throw new SyntaxError("預期字元迭代器");
-      if (member==="as_bytes" && value===name && !paramType && !locals.has(value) &&
-          (stringItems.has(name) || resolveUse.stringValue?.(name,nested,uses,frames))) {
+      if ((member==="as_bytes" || member==="to_string") && value===name && !paramType && !locals.has(value) &&
+          (qualifiedStrings.has(start) || stringItems.has(name) || resolveUse.stringValue?.(name,nested,uses,frames))) {
+        if (member==="to_string") {
+          sequence("(",")");
+          continue;
+        }
         if (bindings.has("str") || paramsByName.has("str") || locals.has("str") ||
             frames.some(frame=>frame.some(u=>u.local==="str" || u.glob)))
           throw new SyntaxError("str 名稱被遮蔽");
@@ -2764,7 +2770,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       return "export function "+name+"("+params.join(", ")+"): string {\n    return `"+value+escape(text.slice(start))+"`;\n}";
     }
-    const result = type();
+    const result = peek()==="String" && !bindings.has("String") &&
+      resolveUse.standardPrelude?.(nested,["String"],privateGlobs) && take("String") ? "string" : type();
     const args = params.length ? "\n    " + params.join(",\n    ") + trailing + "\n" : "";
     if (dispatch) {
       const {macro}=dispatch;
@@ -4706,6 +4713,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   for (const [name,methods] of constructors) items.unshift(constructorObject(tsName(name),methods));
   items.push(...after);
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
+  if (directives.stringImports) {
+    const helpers=[...imports].filter(n=>["str","type str","type usize","type bool","type char"].includes(n));
+    for (const name of helpers) imports.delete(name);
+    if (prelude.delete("type bool = boolean;")) helpers.push("type bool");
+    declarations.push(directives.stringImports(helpers));
+  }
   if (imports.size) {
     if ((directives.associated || imports.has("Some") || imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
     if (prelude.delete("type bool = boolean;")) imports.add("type bool");

@@ -356,9 +356,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         def.dynamicBounds=tokens.slice(end+4,itemEnd(tokens,end)-1);
       if (kind==="struct" && !depth && !foreign && tokens[end+2]===";") def.unitStruct=true;
       if (kind==="type" && !foreign && !depth && tokens.slice(end+2,end+5).join(" ")==="= ! ;") def.neverType=true;
-      if ((kind==="const" || kind==="static") && vis==="pub" && !foreign && !depth) {
+      if ((kind==="const" || kind==="static") && (vis==="pub" || vis==="crate") && !foreign && !depth) {
         const last=stringItemEnd(tokens,end);
-        if (last) def.stringSource="pub "+tokens.slice(end,last).join(" ");
+        if (last) def.stringSource=tokens.slice(i,last).join(" ");
       }
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
       if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end-1]==="const" && tokens[end+5]==="char")
@@ -2622,7 +2622,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     type EnumView={via:Scope; members:Map<string,{def:SymbolDef;variant?:string}>};
     const enumModules=new Map<string,Map<string,EnumView>>();
     const appliedValues=new Map<string,SymbolDef>();
+    const stringModules=new Map<string,{via:Scope;members:Map<string,SymbolDef>}>();
     const wholeModules=new Set<string>();
+    function stringProvider(def:SymbolDef) {
+      const id=rustPath(def.owner,def.name),source=def.stringSource!;
+      const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".ts");
+      return dependencyPaths.request(resolve(file),id,output,()=>{
+        const code=translateItems(source,compatSpecifier);
+        checkSimilarity(id,source,code);
+        return code;
+      });
+    }
     const namespaceImports = new Map<string, string>();
     const constants=new Map<Scope,Map<string,IntegerLiteral>>();
     const qualifiedConstants=new Set<Scope>();
@@ -2680,6 +2690,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const hiddenGlobNames=new Set<string>();
       const ambiguous = new Set<string>();
       const groups = new Map<string,string[]>();
+      const stringBindings=new Map<string,string>();
       const defaultImports=new Map<string,string>();
       const erasedGroups=new Map<string,string[]>();
       const displayDerives=new Map<string,string[]>();
@@ -2938,13 +2949,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw new SyntaxError("缺少字串值匯出 "+item.name);
         if (literal && ts===undefined && aliases && managed && !block && !nested.length &&
             !item.variant && local!=="_" && item.def.owner.file!==scope.file && validString(item.def)) {
-          const def=item.def,id=rustPath(def.owner,def.name);
-          const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".ts");
-          const spec=dependencyPaths.request(resolve(file),id,output,()=>{
-            const code=translateItems(literal,compatSpecifier);
-            checkSimilarity(id,literal,code);
-            return code;
-          });
+          if (item.def.vis==="crate" && item.def.owner.crate!==scope.crate)
+            throw new SyntaxError("項目不可見 "+item.name);
+          const def=item.def,spec=stringProvider(def);
+          if (!vis && stringModules.size) {
+            const member=def.name+(def.name===local ? "" : " as "+local);
+            stringBindings.set(local,"export { "+member+" } from "+JSON.stringify(spec)+";");
+            return;
+          }
           const direct=directExports.has(item),table=direct ? forwarded : groups;
           const key=JSON.stringify(spec),entries=table.get(key) ?? [];
           entries.push(def.name+(local===def.name ? "" : " as "+local));
@@ -3652,8 +3664,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           enableLocalTypeGroup();
           continue;
         }
+        const strings=stringModules.get(u.local);
+        if (strings && !block && !nested.length && !u.vis && !u.glob && item.def.module===strings.via &&
+            !wholeModules.has(u.local) && !enumModules.has(u.local) && !packageModules.has(u.local)) {
+          const local=moduleName(scope,u.local);
+          if (names.has(local)) throw new SyntaxError("字串模組名稱衝突 "+local);
+          names.add(local);
+          rebind(scope,u.local,u.vis,item);
+          // Keep each consumer's subset separate. A crate-only binding must
+          // never be added to the namespace used by a downstream crate.
+          const lines:string[]=[],fields:string[]=[];
+          for (const [name,def] of strings.members) {
+            const key="$"+local+"$"+name;
+            lines.push("import { "+def.name+" as "+key+" } from "+JSON.stringify(stringProvider(def))+";");
+            fields.push(name+": "+key);
+          }
+          lines.push("export const "+local+" = { "+fields.join(", ")+" } as const;");
+          stringBindings.set(local,lines.join("\n"));
+          continue;
+        }
         const projected=enumModules.get(u.local);
-        if (projected && item.def.module && !u.vis && !u.glob && !block && !nested.length &&
+        if (projected && !strings && item.def.module && !u.vis && !u.glob && !block && !nested.length &&
             !wholeModules.has(u.local)) {
           rebind(scope,u.local,u.vis,item);
           const typeModule=packageModules.get(u.local);
@@ -4067,6 +4098,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       for (const [spec,names] of forwarded) declarations.push("export { "+names.join(", ")+" } from "+spec+";");
       if (exports.length) declarations.push("export { " + exports.join(", ") + " };");
+      if (stringBindings.size) {
+        directives.stringImports=(helpers:string[])=>{
+          const base="@"+basename(dest,".ts")+".str",lines=[...stringBindings.values()];
+          if (helpers.length) {
+            runtimeCompatUsers.add(resolve(file));
+            lines.push("export { "+helpers.join(", ")+" } from "+JSON.stringify(compatSpecifier)+";");
+          }
+          dependencyPaths.request(resolve(file),rustPath(scope,base),join(dirname(dest),base+".ts"),()=>lines.join("\n")+"\n");
+          const members=[...stringBindings.keys(),...helpers];
+          return "import { "+members.join(", ")+" } from "+JSON.stringify("./"+base)+";";
+        };
+      }
       return [...imports,...associatedImports, ...declarations];
     };
     if (aliases && managed) resolveItems.compatPath=compatSpecifier;
@@ -4783,7 +4826,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return {name:namespace+"."+item.name,packageType:{...ref,namespace}};
         }
       }
-      // Only bind the verified enum subset when the enclosing module is
+      // Only bind verified members when the enclosing module is
       // unavailable. Keep the full Rust path for visibility and identity.
       const def=item.def;
       // A module may expose a variant directly through pub use Enum::* or
@@ -4792,6 +4835,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const variantSuffix=item.variant && !forwarded ? "."+item.variant : "";
       if (local && !inBlock && !nested.length && aliases && managed &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first) && origin.def.module.crate.sourceRoot===root) {
+        if (!type && path.length===2 && !item.variant && item.name===path[1] && item.name!=="__proto__" && validString(def) &&
+            visible(item,scope) && (def.vis!=="crate" || def.owner.crate===scope.crate) &&
+            load(origin.def.module.file)===undefined && load(def.owner.file)===undefined) {
+          const view=stringModules.get(first) ?? {via:origin.def.module,members:new Map<string,SymbolDef>()};
+          if (view.via!==origin.def.module) throw new SyntaxError("字串模組名稱衝突 "+first);
+          view.members.set(item.name,def);
+          stringModules.set(first,view);
+          return {name:moduleName(scope,first)+"."+item.name,stringValue:true};
+        }
         const last=path.length-(variantSuffix ? 2 : 1);
         if (((def.kind==="enum" && (projectable(def) || (def.unitOnly && def.expandedEnum))) || (def.applied && variantSuffix)) &&
             last>0 && item.name.split(".")[0]===path[last] && !def.inferred && !def.generated && !def.expansion &&
@@ -4840,7 +4892,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       const suffix=path.slice(count).map((part,i)=>i+count===path.length-1 ? part : tsName(part));
       if (!type && item.def.unitStruct) checkUnitProvider(item.def);
-      return {name:[base,...suffix].filter(Boolean).join("."),layout:item.def.layout,unitStruct:item.def.unitStruct,binding};
+      return {name:[base,...suffix].filter(Boolean).join("."),layout:item.def.layout,unitStruct:item.def.unitStruct,
+        stringValue:!type && validString(item.def),binding};
     };
     resolveItems.isDerive=(name,nested,helper)=>{
       const scope=scopeAt(nested);
