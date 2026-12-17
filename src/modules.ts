@@ -2355,12 +2355,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return Array.isArray(previous) && previous.length===1 && typeof previous[0]==="string" &&
       resolve(out,previous[0])===target(next.file);
   }
-  function traitLink(via:Scope,name:string,def:SymbolDef,ts:string,aliases:boolean,
+  function forwardingLink(via:Scope,name:string,def:SymbolDef,ts:string,aliases:boolean,
                      load:(file:string)=>string|undefined) {
     // Different glob paths may carry the same Rust definition. Follow only
     // the binding the TS module actually emitted, after checking Rust priority.
-    const route=forwardedTrait(ts,name);
-    if (!route && !starTrait(via,ts,def,load)) return;
+    const route=forwardedBinding(ts,name,def.kind==="trait");
+    if (!route && !starExport(via,ts,def,load)) return;
     for (const glob of [false,true]) {
       let selected:Resolved|undefined;
       let found=false;
@@ -2371,7 +2371,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!link || link.def!==def || link.vis!=="pub" || link.variant) continue;
         found=true;
         if (route && (link.name!==route.original ||
-            !traitSources(via,link,aliases).some(path=>JSON.stringify(path)===route.source))) continue;
+            !forwardingSources(via,link,aliases).some(path=>JSON.stringify(path)===route.source))) continue;
         if (selected && (link.via!==selected.via || link.name!==selected.name)) return;
         selected=link;
       }
@@ -2385,7 +2385,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   // Pure crate facades may emit a single export-star. Recheck the
   // complete upstream export set, including type-only names erased by Bun.
-  function starTrait(via:Scope,ts:string,def:SymbolDef,load:(file:string)=>string|undefined) {
+  function starExport(via:Scope,ts:string,def:SymbolDef,load:(file:string)=>string|undefined) {
     if (via.parent || via.uses.length!==1 || via.names.size || via.modules.length ||
         def.owner.parent || via.crate===def.owner.crate || def.owner.crate.sourceRoot!==root ||
         def.vis!=="pub" || !ts.includes("export *")) return false;
@@ -2394,8 +2394,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const source=imported(via,u);
     if (source?.def.module!==def.owner || rustTokens(ts).join(" ")!=='export * from '+JSON.stringify(spec)+' ;') return false;
     const body=load(def.owner.file);
-    if (!body || !/^\w+$/.test(def.name) ||
-        !new RegExp("^export interface "+def.name+"\\b","m").test(body)) return false;
+    if (!body || !/^\w+$/.test(def.name)) return false;
+    if (def.kind==="fn") {
+      if (!hasExport(body,def,load)) return false;
+    } else if (def.kind!=="trait" || !new RegExp("^export interface "+def.name+"\\b","m").test(body)) return false;
     const bindings=new Map<string,{item:Resolved}>();
     for (const name of globNames(source)) {
       const item=member(source,name,new Set());
@@ -2405,7 +2407,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return bindings.get(def.name)?.item.def===def && completeExports(body,bindings);
   }
-  function traitSources(via:Scope,link:Resolved,aliases:boolean) {
+  function forwardingSources(via:Scope,link:Resolved,aliases:boolean) {
     const next=link.via;
     if (next.crate.sourceRoot!==root) return [];
     if (via.crate===next.crate || !managed || !aliases)
@@ -2417,8 +2419,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   // The emitter uses either a direct reexport or a separate import
   // and export when another item also needs the local binding.
-  function forwardedTrait(ts:string,local:string) {
-    // Generated type imports use double-quoted paths. Only consider
+  function forwardedBinding(ts:string,local:string,typeOnly:boolean) {
+    // Generated imports use double-quoted paths. Only consider
     // top-level statements, outside comments and quoted examples.
     const offsets:number[]=[];
     const tokens=rustTokens(ts,false,offsets);
@@ -2433,7 +2435,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const match=/^(export|import) (type )?\{ (.+) \}(?: from ("[^"]+"))?;$/.exec(line);
       if (!match) continue;
       for (const entry of match[3].split(", ")) {
-        if (!match[2] && !entry.startsWith("type ")) continue;
+        if (typeOnly!==(!!match[2] || entry.startsWith("type "))) continue;
         const [original,alias=original]=entry.replace(/^type /,"").split(" as ");
         if (alias!==local) continue;
         if (match[4]) {
@@ -2899,6 +2901,33 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const namespaceImports = new Map<string, string>();
     const constants=new Map<Scope,Map<string,IntegerLiteral>>();
     const qualifiedConstants=new Set<Scope>();
+    function verifiedProvider(item:Resolved,ts:string,rustName:string) {
+      const error=(item.def.kind==="fn" ? "無法確認函式轉送 " : "無法確認 trait 轉送 ")+rustName;
+      let provider=ts,via=item.via,exported=item.name;
+      const visited=new Set<Scope>();
+      while (via!==item.def.owner) {
+        // Check every Rust pub use and its emitted TS edge. Never follow
+        // a filename supplied by the generated text itself.
+        if (visited.has(via) || via.inline.length || via.crate.sourceRoot!==root)
+          throw new SyntaxError(error);
+        visited.add(via);
+        const link=forwardingLink(via,exported,item.def,provider,aliases,load);
+        if (!link || link.via.inline.length)
+          throw new SyntaxError(error);
+        via=link.via;
+        exported=link.name;
+        provider=load(via.file) ?? "";
+      }
+      if (item.def.kind==="fn" && (!provider || !hasExport(provider,item.def,load)))
+        throw new SyntaxError(error);
+      return provider;
+    }
+    function checkForwardedFunction(item:Resolved,code?:string) {
+      if (item.def.kind!=="fn" || item.vis!=="pub" || item.via===item.def.owner || item.via.inline.length ||
+          item.via.crate.sourceRoot!==root || item.def.owner.crate.sourceRoot!==root) return;
+      const ts=code ?? load(item.via.file);
+      if (ts) verifiedProvider(item,ts,item.name);
+    }
     function scopeAt(nested:string[]) {
       let scope=dynamic?.owner ?? locate(resolve(file));
       for (const name of nested) {
@@ -3292,27 +3321,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         const [name, variant] = exportName.split(".");
         const value = new RegExp("^export ((?:abstract )?class|enum|const|function) " + name + "\\b", "m").test(ts);
+        checkForwardedFunction(item,ts);
         if (ts && item.def.kind === "fn" && !value && item.via === item.def.owner) {
           throw new SyntaxError("函式尚未匯出 " + name);
         }
         if (directives.methodImpl?.name===rustName) {
           // TS allows callbacks with fewer parameters. Check the exact
           // argument counts from our generated interface before erasure.
-          let provider=ts,via=dep,exported=name;
-          const visited=new Set<Scope>();
-          while (via!==item.def.owner) {
-            // Check every Rust pub use and its emitted TS edge. Never follow
-            // a filename supplied by the generated text itself.
-            if (visited.has(via) || via.inline.length || via.crate.sourceRoot!==root)
-              throw new SyntaxError("無法確認 trait 轉送 "+rustName);
-            visited.add(via);
-            const link=traitLink(via,exported,item.def,provider,aliases,load);
-            if (!link || link.via.inline.length)
-              throw new SyntaxError("無法確認 trait 轉送 "+rustName);
-            via=link.via;
-            exported=link.name;
-            provider=load(via.file) ?? "";
-          }
+          const provider=verifiedProvider(item,ts,rustName);
           const body=new RegExp("^export interface "+item.def.name+"(?:<[^\\n]+>)? \\{([\\s\\S]*?)^\\}$","m").exec(provider)?.[1];
           if (!body) throw new SyntaxError("未翻譯的 trait "+rustName);
           const methods=new Map(directives.methodImpl.methods);
@@ -3328,7 +3344,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // Once the facade itself is translated, preserve the erasure
         // markers across named reexports and verified export-star modules.
         const forwardedType=item.def.kind==="trait" && item.via!==item.def.owner &&
-          (starTrait(item.via,ts,item.def,load) || ts.split("\n").some(line=>{
+          (starExport(item.via,ts,item.def,load) || ts.split("\n").some(line=>{
             const match=/^export (type )?\{ (.+) \}(?: from "[^"]+")?;$/.exec(line);
             return match && match[2].split(", ").some(entry=>
               (match[1] || entry.startsWith("type ")) && entry.split(" ").at(-1)===name);
@@ -5070,6 +5086,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           count=i+1;
         }
       }
+      if (!type && dep!==scope && item.via===dep) checkForwardedFunction(item);
       const compatCall=!type && !nested.length && !inBlock && !anchored && path.length===count+1 &&
         dep===origin.def.module && item.def.kind==="fn" && !item.def.foreign && !item.def.generated &&
         !item.def.inferred && item.def.owner.crate===dep.crate &&

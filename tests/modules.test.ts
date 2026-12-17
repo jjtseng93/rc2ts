@@ -9528,3 +9528,68 @@ test("an emitted trait route cannot override Rust glob ambiguity or an explicit 
     }
   });
 });
+
+test("driver-style function calls validate the runtime export through a crate glob",async()=>{
+  const upstream=(file:string)=>readFileSync("compiler/"+file,"utf8");
+  const driver=upstream("rustc_driver/src/lib.rs");
+  const compilation=upstream("rustc_driver_impl/src/lib.rs").match(/pub enum Compilation \{[^}]+\}/)![0];
+  const implementation=compilation+`
+pub fn main() -> Compilation { Compilation::Continue }
+pub fn check(success: bool) -> Compilation { if success { Compilation::Continue } else { Compilation::Stop } }`;
+  const consumer=`pub fn run_compiler(should_continue: bool) -> rustc_driver::Compilation {
+    if should_continue { rustc_driver::main() } else { rustc_driver::Compilation::Stop }
+}
+pub fn check_compiler(success: bool) -> rustc_driver::Compilation { rustc_driver::check(success) }`;
+  await fixture({
+    "rustc_driver/Cargo.toml":upstream("rustc_driver/Cargo.toml"),
+    "rustc_driver/src/lib.rs":driver,
+    "rustc_driver_impl/Cargo.toml":manifest.replace("demo","rustc_driver_impl"),
+    "rustc_driver_impl/src/lib.rs":implementation,
+    "client/Cargo.toml":manifest+'\n[dependencies]\nrustc_driver={path="../rustc_driver"}',
+    "client/src/lib.rs":consumer,
+  },async(src,out)=>{
+    const [provider,facade,file]=["rustc_driver_impl","rustc_driver","client"].map(dir=>join(src,dir,"src/lib.rs"));
+    expect(await translateTree(src,out)).toEqual({written:3,errors:[]});
+    const m=moduleIndex(src,out);
+    const body=readFileSync(m.target(provider),"utf8"),route=readFileSync(m.target(facade),"utf8");
+    const render=(base:string,bridge:string,source=consumer)=>translate(source,m.target(file),
+      m.resolver(file,m.target(file),p=>p===provider ? base : p===facade ? bridge : undefined,true));
+    expect(render(body,route)).toContain("return rustc_driver.main();");
+    const api=await import(m.target(file));
+    expect([api.run_compiler(true),api.run_compiler(false),api.check_compiler(true),api.check_compiler(false)]).toEqual([1,0,1,0]);
+    for (const source of [consumer,"use rustc_driver::main; pub fn start() -> rustc_driver::Compilation { main() }"]) {
+      expect(()=>render(body,route.replace("rustc_driver_impl::","wrong::"),source)).toThrow("函式轉送");
+      expect(()=>render(body.replace("export function main","function main"),route,source)).toThrow("函式轉送");
+      expect(()=>render(body.replace("export function main","export type main = number; function hidden"),route,source)).toThrow("函式轉送");
+      expect(()=>render(body,"/*\n"+route+"*/",source)).toThrow("函式轉送");
+    }
+  });
+});
+
+test("qualified calls follow renamed function exports without accepting type-only bindings",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod inner; pub use self::inner::run as start;",
+    "library/src/inner.rs":"pub fn run(success: bool) -> bool { success }",
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed as driver; pub fn execute(success: bool) -> bool { driver::start(success) }",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),outputs=new Map<string,string>();
+    const [base,facade,file]=["library/src/inner.rs","library/src/lib.rs","client/src/lib.rs"].map(p=>join(src,p));
+    const render=(f:string)=>translate(readFileSync(f,"utf8"),m.target(f),
+      m.resolver(f,m.target(f),p=>outputs.get(p),true));
+    for (const f of [base,facade]) outputs.set(f,render(f));
+    const ts=render(file);
+    expect(ts).toContain("return driver.start(success);");
+    const route=outputs.get(facade)!;
+    for (const bad of [route.replace("run as start","type run as start"),route.replace("./inner","./fake"),
+                       route.replace("run as start","other as start")]) {
+      outputs.set(facade,bad);
+      expect(()=>render(file)).toThrow("函式轉送");
+    }
+    outputs.set(facade,'import { run as start } from "./inner";\nexport { start };');
+    expect(render(file)).toBe(ts);
+    outputs.set(base,"export type run = boolean;");
+    expect(()=>render(file)).toThrow("函式轉送");
+  });
+});

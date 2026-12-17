@@ -2266,3 +2266,15 @@ pub use upstream::* 可能只轉送一部分公開名稱，也可能在純轉送
 另以未改動的 rustc_codegen_ssa/src/traits/backend.rs 為查詢起點，兩架構從 rustc_middle::ty 經 rustc_type_ir 的萬用轉匯出找到 fold.rs 內的 TypeFolder、TypeSuperFoldable、TypeFoldable、FallibleTypeFolder。這只核對實際來源樹的多層解析，雙路徑的 TS 驗證使用上述暫存測資。
 
 完整測試 307 項通過，嚴格檢查 279 檔通過。三組匯入稽核、兩架構整樹輸出與錯誤清單和上版一致，各完整翻譯 31 檔。
+
+### 跨模組函式轉送的執行期檢查（部分解決）
+
+原本即使產生的 TS 已把 export * 指向錯誤套件，Rust 路徑查找仍能成功並輸出 rustc_driver.main()。現在來源樹中公開函式經由檔案模組轉送時，具名匯入和模組限定呼叫共用轉送檢查。逐層核對 Rust 定義、TS 路徑和改名，並用 Bun 掃描最終模組的執行期匯出。拒絕註解掉的轉送、只有型別的宣告、已移除的匯出和錯誤路徑。這項檢查不涵蓋行內模組、尚在編譯中的循環相依或函式參數和回傳型別是否相符。
+
+測試保留原始 rustc_driver/src/lib.rs 和 rustc_driver_impl 的 Compilation 列舉，另寫兩個測試函式與使用端，分別驗證 main 呼叫、Stop 分支和有參數的呼叫。使用端 64.20%、原始轉送檔 63.64%、縮小的實作檔 67.10%。兩架構各 253 檔嚴格檢查通過，Bun、ARM64 原生與 QEMU x64 Bun 都輸出 1、0、1、0，ARM64 AOT causes 0。只轉送兩個呼叫的短測資在既有輸出下為 57.26%，未寫入 output。此階段沒有修改輸出語法，也未翻譯完整 rustc_driver_impl 或執行真正的 rustc。
+
+完整測試 309 項通過，嚴格檢查 279 檔通過，三組匯入稽核、兩架構整樹輸出及錯誤清單與前版一致，各完整翻譯 31 檔。
+
+### 含 feature 屬性的 crate 入口（實驗暫停）
+
+rustc/src/main.rs 開頭的 #![feature(rustc_private)] 使翻譯器走到簡易 main 解析。以暫存副本嘗試讓 #![feature(...)] 開頭的檔案走一般項目翻譯，保留模組探索時的屬性。整樹試跑在 rustc_codegen_cranelift/example/issue-72793.rs 的 pub trait T { type Item; } 停下，現有關聯型別輸出相似度 30.56%。未採用此實驗，也未調降門檻。
