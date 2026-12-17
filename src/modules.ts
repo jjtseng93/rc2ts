@@ -2784,11 +2784,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function resolver(file: string, dest: string, load: (dep: string, probe?:"type-only") => string | undefined,
                     aliases = false): ResolveUse {
-    return createResolver(file,dest,load,aliases,typePaths,externalTypes);
+    return createResolver(file,dest,load,aliases,typePaths,externalTypes,undefined,undefined,moduleAliases);
   }
 
   function createResolver(file:string,dest:string,load:(dep:string,probe?:"type-only")=>string|undefined,aliases:boolean,
-                          typePaths:ReturnType<typeof generatedImports>,externalTypes:ReturnType<typeof packageTypes>,aliasScope?:Scope,dynamic?:SymbolDef):ResolveUse {
+                          typePaths:ReturnType<typeof generatedImports>,externalTypes:ReturnType<typeof packageTypes>,aliasScope?:Scope,dynamic?:SymbolDef,
+                          publishedModules?:typeof moduleAliases):ResolveUse {
     // Register transitive declaration files for each consumer, even when a
     // previous consumer has already rendered the shared declaration body.
     const registered=new Set<Scope>();
@@ -3222,6 +3223,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!entry || !load(entry)) return bootstrapUse(directives, after);
       }
       const scope=scopeAt(nested);
+      const pendingAliases=new Map<string,{dep:Scope;via?:string}>();
       const declarations: string[] = [];
       const names = new Set(block ? [] : [...scope.names.keys(), ...modules.map(m => m.name)]);
       const explicit = new Set(uses.filter(u => !u.glob).map(u => u.local));
@@ -3447,8 +3449,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const spec=rustPath(scope,rustName);
           if (!item.def.module) register(scope.file,spec,scope.file);
           else if (!dep.inline.length && spec!==rustPath(dep)) {
-            if (!moduleAliases.has(scope.file)) moduleAliases.set(scope.file,new Map());
-            moduleAliases.get(scope.file)!.set(spec,{dep,via:item.route});
+            pendingAliases.set(spec,{dep,via:item.route});
           }
         }
         if (block && local!=="_" && !vis && enumAlias && standardCrate(dep.crate) && item.def.unitOnly) {
@@ -4965,6 +4966,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (block) for (const [base,{index,fields}] of blockConstants) {
         if (fields.length>1) block[index]="const { "+fields.join(", ")+" } = "+base+";";
       }
+      // A failed public reexport must not leave a path behind when a later
+      // translation uses the same source file with a private module alias.
+      if (publishedModules && aliases && managed && !nested.length && !block) {
+        if (pendingAliases.size) publishedModules.set(scope.file,pendingAliases);
+        else publishedModules.delete(scope.file);
+      }
       return [...imports,...associatedImports, ...declarations];
     };
     if (aliases && managed) resolveItems.compatPath=compatSpecifier;
@@ -5763,6 +5770,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const explicit=!inBlock && !absolute && !anchored && explicitUse
         ? imported(scope,explicitUse,[],new Map(),true) : undefined;
       const moduleBinding=explicit?.def.module ? explicit : undefined;
+      // Projection is legal only for a private binding. Prefer the visibility
+      // of the actual use over an indexed binding with the same local name.
+      const privateModule=explicitUse ? !!moduleBinding && !explicitUse.vis :
+        scope.uses.some(u=>!u.vis && !u.glob && u.local===first);
       const local=!absolute && !anchored && (inBlock || moduleBinding || scope.modules.some(m=>m.name===first) ||
         scope.uses.some(u=>u.local===first) || (scope.uses.some(u=>u.glob) && !!lookup(scope,first,new Set())));
       // Ordinary paths in a 2015 module can reference local imports, even
@@ -5875,7 +5886,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             binding:{...use,path:enumPath,local:namespace,enumNamespace:true}};
         }
         if (type && local && !inBlock && !nested.length && path.length===2 &&
-            scope.uses.some(u=>!u.vis && (u.glob || u.local===first))) {
+            (privateModule || (!explicitUse && scope.uses.some(u=>!u.vis && u.glob)))) {
           const ref=packageType(item);
           if (ref) {
             const prior=packageModules.get(first);
@@ -5912,8 +5923,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ref) return {name:path.join("."),packageType:{...ref,crateModule:path[1]}};
       }
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
-          !scalarEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
-          scope.uses.some(u=>!u.vis && !u.glob && u.local===first)))) {
+          !scalarEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 && privateModule))) {
         // Keep crate-visible names out of the public type namespace. All
         // members of one local module path must select the same namespace.
         const internal=!!local && origin.def.module.crate===scope.crate;
@@ -5945,7 +5955,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const forwarded=item.variant && !item.name.includes(".") ? item.variant : undefined;
       const variantSuffix=item.variant && !forwarded ? "."+item.variant : "";
       if (local && !inBlock && !nested.length && aliases && managed &&
-          scope.uses.some(u=>!u.vis && !u.glob && u.local===first) && origin.def.module.crate.sourceRoot===root) {
+          privateModule && origin.def.module.crate.sourceRoot===root) {
         if (path.length===2 && !item.variant && item.name===path[1] && def.name===item.name &&
             (type ? def.kind==="struct" : def.kind==="const") && def.vis==="crate") {
           const provider=tableProvider(scope,def);

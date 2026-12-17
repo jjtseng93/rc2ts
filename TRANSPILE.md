@@ -2720,3 +2720,13 @@ rustc_codegen_llvm/src/coverageinfo/ffi.rs 原本遇到 repr(C) 就停止。現�
 兩個來源模組相似度 81.82%、83.78%，使用端從 51.68% 提升到 60.23%。ARM64 原生 AOT causes 為 0，ARM64 Bun、原生程式和 QEMU x64 Bun 均輸出 1 0 1。重測五組 LLVM coverage 片段，相似度為 67.30% 至 75.69%，原生 AOT causes 均為 0。
 
 完整測試 378 項及嚴格型別檢查 303 檔通過。五組 import 稽核結果與前版一致。ARM64、x64 完整重建仍各成功 42 檔，所有輸出和其餘 2,235 檔的失敗清單不變。
+
+### 尚未整檔翻譯的模組也支援片段別名
+
+在 rustc_codegen_ssa/src/mir/mod.rs 的位置把 use rustc_middle::mir 改為 use rustc_middle::mir as body，原本雖能解析成員，建立輔助模組時仍會查原檔的 mir 名稱，因而要求完整的 rustc_middle/src/mir/mod.rs。現在依目前具名匯入的來源與可見性判定能否只取需要的型別或列舉。公開轉出仍須有完整來源，不能用部分成員代替。
+
+同一個 moduleIndex 先嘗試公開轉出再改回私有匯入時，失敗的公開別名曾污染 tsconfig.json。現在先暫存別名，等最外層匯入解析成功後才更新該檔的公開路徑。內部核對型別與產生輔助模組的解析器不會改寫這份資料。
+
+四函式測試片段涵蓋 CallSource、Mutability、UnOp 和 LocalKind，橫跨 mir、mir::syntax 與 rustc_ast_ir。相似度 66.03%，產生的路徑為 rustc_middle/mir，body 只在檔案內使用。增量重建時把 body 改為 ir 並移除 CallSource，確認舊成員從 tsconfig.json 清除，片段相似度 64.07%。兩次 ARM64 原生 AOT causes 都為 0，ARM64 Bun、原生程式和 QEMU x64 Bun 的結果一致，分別為 3 0 1 1 及 0 1 1。這些結果僅涵蓋匯入測試片段。
+
+完整測試 379 項、嚴格型別檢查 303 檔通過。五組匯入稽核報告不變。ARM64 與 x64 的完整重建各完成 42 檔，輸出與其餘 2,235 檔的失敗清單沒有變動。

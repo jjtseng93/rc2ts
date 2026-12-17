@@ -11853,3 +11853,33 @@ pub fn locally_selected_value(keep_previous: bool) -> crate::previous::Choice {
     }
   });
 });
+
+test("a renamed MIR module in an excerpt projects only its verified enum members",async()=>{
+  const f=join(process.cwd(),"compiler/rustc_codegen_ssa/src/mir/mod.rs");
+  const source=`use rustc_middle::mir as body;
+pub fn direct_call_source() -> body::CallSource { body::CallSource::Use }
+pub fn immutable_place_mutability() -> body::Mutability { body::Mutability::Not }
+pub fn negate_unary_operation() -> body::UnOp { body::UnOp::Neg }
+pub fn argument_local_kind() -> body::LocalKind { body::LocalKind::Arg }
+`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch);
+      const m=moduleIndex("compiler",dest,hostCfg(arch)),target=m.target(f);
+      const emit=(rs:string)=>translate(rs,target,m.resolver(f,target,()=>undefined,true));
+      expect(()=>emit(source.replace("::Arg","::Missing"))).toThrow("無法解析路徑");
+      expect(()=>emit(source.replace("use ","pub use "))).toThrow();
+      const body=emit(source);
+      expect(similarity(source,body)).toBeGreaterThanOrEqual(0.6);
+      expect(body).toContain('import * as body from "rustc_middle/mir";');
+      await Bun.write(target,body);
+      await m.writePaths(new Map([[f,body]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["rustc_middle/mir"]).toEqual(["./rustc_middle/src/mir/mod.enums.ts"]);
+      expect(paths["body"]).toBeUndefined();
+      const api=await import(target);
+      expect([api.direct_call_source(),api.immutable_place_mutability(),api.negate_unary_operation(),
+        api.argument_local_kind()]).toEqual([3,0,1,1]);
+    }
+  });
+},120000);
