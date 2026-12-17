@@ -12846,3 +12846,45 @@ test("ordinary paths fall back to edition preludes for types, variants and trait
     expect(query("app/src/lib","crate","Into")).toBeUndefined();
   });
 });
+
+test("concrete trait impl paths require the same trait in scope and prefer inherent methods",async()=>{
+  const ids=["alias","blank","glob","reexport","shadow","wrong","ambiguous","absent"];
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod api; pub mod model; mod ops;
+      pub mod bridge { pub use crate::api::Build as Factory; }`,
+    "library/src/api.rs":`pub trait Build { fn build() -> Self; fn priority(self); }
+      pub trait Other { fn build() -> Self; }`,
+    "library/src/model.rs":"pub struct Item; impl Item { pub fn priority(self) {} }",
+    "library/src/ops.rs":`use crate::model::Item as Local;
+      impl crate::api::Build for Local { fn build() -> Self { Local } fn priority(self) {} }
+      impl crate::api::Other for Local { fn build() -> Self { Local } }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":ids.map(id=>"mod "+id+";").join("\n"),
+    ...Object.fromEntries([
+      ["alias","use renamed::api::Build as Factory;"],
+      ["blank","use renamed::api::Build as _;"],
+      ["glob","use renamed::api::*; struct Other;"],
+      ["reexport","use renamed::bridge::*;"],
+      ["shadow","use renamed::bridge::*; struct Factory;"],
+      ["wrong","trait Build { fn build(); }"],
+      ["ambiguous","use renamed::api::*;"],
+      ["absent",""],
+    ].map(([id,code])=>["demo/src/"+id+".rs","use renamed::model::Item; "+code])),
+  },async(root,out)=>{
+    const index=moduleIndex(root,out);
+    const method=(id:string,name="build")=>index.resolvePath(join(root,"demo/src/"+id+".rs"),["Item",name]);
+    for (const id of ["alias","blank","glob","reexport"])
+      expect(method(id)?.file).toBe(join(root,"library/src/ops.rs"));
+    for (const id of ["shadow","wrong","absent"]) expect(method(id)).toBeUndefined();
+    expect(()=>method("ambiguous")).toThrow("trait 方法不明確");
+    expect(method("alias","priority")?.file).toBe(join(root,"library/src/model.rs"));
+    const compiler=join(process.cwd(),"compiler"),mir=join(compiler,"rustc_middle/src/mir/mod.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(compiler,out,hostCfg(arch));
+      expect(m.resolvePath(mir,["Local","new"])?.file).toBe(mir);
+      expect(m.resolvePath(join(compiler,"rustc_mir_transform/src/simplify.rs"),["BasicBlock","new"])?.file).toBe(mir);
+      expect(m.resolvePath(join(compiler,"rustc_mir_transform/src/prettify.rs"),["Local","new"])).toBeUndefined();
+    }
+  });
+},30000);

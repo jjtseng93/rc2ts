@@ -171,3 +171,20 @@ export function traitFunctions(t:string[],start:number) {
   }
   if (names.size) return names;
 }
+
+// A concrete impl can supply a method only when its trait is in scope.
+// Leave parameterized and conditional impls to type-directed selection.
+export function concreteTraitImpl(t:string[],start:number) {
+  let i=start+1;
+  function path() {
+    const ids=[t[i++]];
+    while (t[i]==="::") { i++; ids.push(t[i++]); }
+    if (ids.every(id=>/^[a-zA-Z_]\w*$/.test(id))) return ids;
+  }
+  const trait=path();
+  if (!trait || t[i++]!=="for") return;
+  const receiver=path();
+  if (!receiver || t[i]!=="{") return;
+  const methods=traitFunctions(t,start);
+  if (methods) return {trait,receiver,methods};
+}

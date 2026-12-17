@@ -1,4 +1,4 @@
-import {aliasReceiver,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
+import {aliasReceiver,concreteTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -75,7 +75,7 @@ type Crate = {
   fragments?:string[];
   cfg: Set<string>;
   macros: Map<string,SymbolDef>;
-  implIndex?:{methods:Map<string,Scope[]>;factories:Scope[]};
+  implIndex?:{methods:Map<string,Scope[]>;factories:Scope[];traits:Map<string,{scope:Scope;impl:ConcreteImpl}[]>};
   dependencies: Map<string,string>;
   external: Set<string>;
   imports: Map<string,string>;
@@ -86,7 +86,9 @@ type Crate = {
 // Child files are read lazily. Keep the macro_rules chain that was visible
 // at their declaration without copying every rule into every child.
 type TextualMacro = {name:string; rules:Rule[]; local?:boolean; previous?:TextualMacro};
+type ConcreteImpl=NonNullable<ReturnType<typeof concreteTraitImpl>>;
 type Scope = Directives & {
+  concreteImpls?:ConcreteImpl[];
   textual?:TextualMacro;
   moduleMacros?:Map<string,TextualMacro>;
   macroUses?:Map<Use,SymbolDef>;
@@ -675,6 +677,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     if (kind==="impl") {
       if (!depth && !foreign) {
         // A proc macro may add impls after the first lookup in this crate.
+        const impl=concreteTraitImpl(tokens,end);
+        if (impl) {
+          (scope.concreteImpls ??= []).push(impl);
+          scope.crate.implIndex=undefined;
+        }
         const count=scope.inherentFunctions?.size ?? 0;
         scope.inherentFunctions=indexInherentFunctions(tokens,end,i,scope.inherentFunctions);
         if ((scope.inherentFunctions?.size ?? 0)>count) scope.crate.implIndex=undefined;
@@ -2206,8 +2213,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function implIndex(crate:Crate) {
     if (crate.implIndex) return crate.implIndex;
     const methods=new Map<string,Scope[]>(),factories:Scope[]=[];
+    const traits=new Map<string,{scope:Scope;impl:ConcreteImpl}[]>();
     visitTarget(crate,scope=>{
       if (scope.factoryImpl) factories.push(scope);
+      for (const impl of scope.concreteImpls ?? []) {
+        for (const method of impl.methods) {
+          const entries=traits.get(method) ?? [];
+          entries.push({scope,impl});
+          traits.set(method,entries);
+        }
+      }
       if (!scope.inherentFunctions) return;
       for (const id of scope.inherentFunctions.keys()) {
         const scopes=methods.get(id) ?? [];
@@ -2215,7 +2230,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         methods.set(id,scopes);
       }
     });
-    return crate.implIndex={methods,factories};
+    return crate.implIndex={methods,factories,traits};
   }
   function receiverType(scope:Scope,path:string[]) {
     if (path.length===1) return lookup(scope,path[0],new Set());
@@ -7202,6 +7217,46 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (item && item.vis==="pub" && item.via.crate===lib && standardCrate(item.def.owner.crate)) return item;
   }
 
+  function traitInScope(from:Scope,trait:SymbolDef) {
+    const binding=lookup(from,trait.name,new Set()) ?? preludeItem(from,trait.name);
+    if (binding?.def===trait && visible(binding,from)) return true;
+    // Renames may be inherited through globs. Check the final binding
+    // in the caller as well, because an explicit item can shadow a glob.
+    const seen=new Set<Scope>();
+    function aliases(scope:Scope):boolean {
+      if (seen.has(scope)) return false;
+      seen.add(scope);
+      for (const u of scope.uses) {
+        if (scope!==from && !u.vis) continue;
+        if (u.glob) {
+          const provider=imported(scope,u)?.def.module;
+          if (provider && aliases(provider)) return true;
+        } else if (u.local!==trait.name) {
+          const item=imported(scope,u);
+          if (item?.def!==trait || !visible(item,scope)) continue;
+          if (scope===from || (u.local!=="_" && lookup(from,u.local,new Set())?.def===trait)) return true;
+        }
+      }
+      return false;
+    }
+    return aliases(from);
+  }
+
+  function concreteMethod(from:Scope,receiver:Resolved,name:string) {
+    const {def}=receiver;
+    if (receiver.variant || !["struct","enum"].includes(def.kind) || def.owner.crate.sourceRoot!==root) return;
+    let found:Resolved|undefined;
+    for (const {scope,impl} of implIndex(def.owner.crate).traits.get(name) ?? []) {
+      const target=receiverType(scope,impl.receiver);
+      if (target?.def!==def || target.variant || !visible(target,scope)) continue;
+      const trait=receiverType(scope,impl.trait) ?? (impl.trait.length===1 ? preludeItem(scope,impl.trait[0]) : undefined);
+      if (!trait?.def.traitFunctions?.has(name) || !visible(trait,scope) || !traitInScope(from,trait.def)) continue;
+      if (found) throw new SyntaxError("trait 方法不明確 "+def.name+"::"+name);
+      found=reference({name,kind:"fn",owner:scope,vis:"pub"});
+    }
+    return found;
+  }
+
   function resolvePath(file: string, path: string[], namespace?:"macro") {
     const from=locate(resolve(file));
     let item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
@@ -7225,7 +7280,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const {def}=receiver;
         if (def.kind==="trait" && def.traitFunctions?.has(name))
           item=reference({name,kind:"fn",owner:def.owner,vis:"pub"});
-        else item=inherentFunction(from,receiver,name,true);
+        else item=inherentFunction(from,receiver,name,true) ?? concreteMethod(from,receiver,name);
       }
     }
     if (!item) return;
