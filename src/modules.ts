@@ -145,6 +145,7 @@ type SymbolDef = {
   unitOnly?:boolean;
   deriveDefault?:boolean;
   deriveDebug?:boolean;
+  deriveCopy?:boolean;
   dispatch?:EnumDispatch & {source:string};
   integer?:IntegerLiteral;
   stringSource?:string;
@@ -210,7 +211,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
 
 
   let exported = false, macroUse = false;
-  let defaultAt=-1,debugAt=-1;
+  let defaultAt=-1,debugAt=-1,copyAt=-1;
   let macroList:string[]|undefined;
   let procMacro: string | undefined;
   let deriveHelpers:string[]|undefined;
@@ -242,6 +243,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const derived=(name:string)=>["derive","derive_const"].includes(tokens[i+2]) &&
         tokens.slice(i+4,after-2).some((id,j)=>id===name && ["(",","].includes(tokens[i+3+j]) && [")",","].includes(tokens[i+5+j]));
       if (defaultAt===i || derived("Default")) defaultAt=after;
+      if (copyAt===i || derived("Copy")) copyAt=after;
       if (debugAt===i || derived("Debug")) debugAt=after;
       // #[prelude_import] supplies implicit fallback names. It is not
       // a normal glob and must not shadow an explicit module or crate.
@@ -530,6 +532,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (kind === "enum") {
         def.deriveDefault=defaultAt===i;
         def.deriveDebug=debugAt===i;
+        def.deriveCopy=copyAt===i;
         def.variants = [];
         def.unitOnly=true;
         let fields=0,tuples=false;
@@ -5291,6 +5294,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const scope=scopeAt([]),item=imported(scope,binding);
       if (!item || item.variant || !visible(item,scope)) return;
       const def=item.def,id=rustPath(def.owner,def.name),core=def.owner.crate===sysroot.get("core");
+      if (def.kind==="struct" && def.owner.crate===sysroot.get("alloc") && follow(scope,["","std","sync","Arc"])?.def===def) return "sharedBytes";
+      if (def.unitOnly && def.deriveCopy) return "copyEnum";
       if (core && def.kind==="type" && def.neverType) return "never";
       if (scope.noPrelude || (scope.typePrelude ?? "std")!=="std" || lookup(scope,"Box",new Set())) return;
       const box=follow(scope,["","std","prelude","rust_"+scope.crate.edition,"Box"]);

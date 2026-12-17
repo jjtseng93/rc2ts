@@ -2066,3 +2066,13 @@ rmeta_link.rs 的 FILENAME、SECTION 宣告相似度各為 73.91%、71.43%。測
 用手寫 TS 比較 metadata.rs 中 File、Path、Mmap、OwnedSlice、try_slice_owned 匯入與 DefaultMetadataLoader 到 load_metadata_with 的片段。保留 map_err、and_then 和 path.display()，以型別別名表示 FnOnce 和 Result，片段相似度 64.49%。這個數字不含相容層，也不代表翻譯器已支援該函式。
 
 測試中的 Bun.mmap 使用 shared: false，但仍以讀寫模式開檔，0444 檔案實測得到 EACCES。只使用 mmap、單一回呼時 ARM64 causes 0，加入另一個回呼後有 1 個 many-functions。改為 readFileSync 或在 mmap 失敗時使用 readFileSync，兩種回呼合計都有 2 個 causes，另一個來自 fs 呼叫。備援版覆蓋成功切片、回呼錯誤、空檔、缺檔、目錄、唯讀檔與含 emoji 的路徑，Bun、ARM64 Native AOT、QEMU x64 Bun 輸出相同。未放寬門檻。仍須處理唯讀開檔、回呼分派及 Rust 所有權和生命週期語義。
+
+### Arc 位元組切片與結構方法（部分解決）
+
+rustc_middle/src/middle/debugger_visualizer.rs 使用 std::sync::Arc。此版標準庫的實際定義在 alloc::rcs::arc::Arc。解析匯入時比對 std::sync::Arc 指向的定義及 alloc 的來源，讓別名和多層重新匯出共用相同規則。測試另有一個同名的非標準庫實作，必須拒絕。
+
+Arc<[u8]> 以 Uint8Array 共用資料。翻譯器檢查建構時的欄位與參數型別，支援 Some、None、Arc::clone(&self.field) 和已確認衍生 Copy 的無資料列舉欄位。保留 Type.new(...) 和物件方法呼叫。第一版把結構名稱再寫一次作為基底泛型，整檔相似度 58.80%。改用 protected 建構子，欄位檢查由翻譯器負責，整檔達 60.79%。兩版 ARM64 Native AOT 均為 0 causes。
+
+Bun、ARM64 Native AOT、QEMU x64 Bun 的探針均確認 path_erased() 回傳新物件，清除新物件路徑且保留原始 emoji 路徑、列舉值及相同的位元組陣列。探針使用代入值測試尚未完整翻譯的 PathBuf 和 DebuggerVisualizerType。JS 端仍可修改 Uint8Array，尚未支援一般 Arc<T> 的可變性、跨執行緒原子操作或 Rust 引用計數。
+
+兩架構整樹各完成 31 / 2,277 檔，新增 debugger_visualizer.ts 與自動產生的 tsconfig 對應。三組設定合併的匯入稽核與上版一致。完整測試 280 項通過，嚴格檢查 279 檔通過。

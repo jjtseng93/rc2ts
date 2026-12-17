@@ -312,6 +312,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const tupleFields=new Map<string,string[]>();
   const iteratorTuples=new Map<string,string[]>();
   const crateFields=new Map<string,string>();
+  const sharedBytes=new Set<string>();
   function type(context?:"recordField"|"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
     if (inSignature && peek()==="Box" && tokens[pos+1]==="<" && !bindings.has("Box")) {
       sequence("Box","<");
@@ -506,6 +507,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (name===constLength?.name) throw new SyntaxError("常數不可用作型別 "+name);
     if (typeParams.has(name)) return name;
     globReferences.add(name);
+    if (!nested.length && peek()==="<" && tokens.slice(pos,pos+5).join(" ")==="< [ u8 ] >") {
+      const binding=uses.find(u=>u.local===name && !u.glob && !u.vis);
+      if (binding && resolveUse.standardIdentity?.(binding)==="sharedBytes") {
+        if (tsName(name)!==name || bindings.has("u8") || !resolveUse.standardPrelude?.([],["u8"],privateGlobs))
+          throw new SyntaxError("無法確認共享位元組型別 "+name);
+        sequence("<","[","u8","]",">");
+        sharedBytes.add(name);
+        boundImports.add(name);
+        imports.add("Arc"+(name==="Arc" ? "" : " as "+name));
+        imports.add("type u8");
+        return name+"<[u8]>";
+      }
+    }
     if (directives.vectorWrapper && name==="Vec" && !bindings.has(name) && !inSignature && !aliasBody &&
         resolveUse.standardPrelude?.(nested,[name],privateGlobs)) {
       expect("<");
@@ -2008,7 +2022,77 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   // A field-shorthand constructor can keep Rust's Type.new(...) call sites.
+  function sharedRecordImpl(name:string,fields:Map<string,string>):string {
+    const helpers=["Some","None","Option","Struct"];
+    if (helpers.some(id=>bindings.has(id)) || !resolveUse.standardPrelude?.([],helpers,privateGlobs) ||
+        fields.has("__proto__") || fields.has("constructor"))
+      throw new SyntaxError("共享結構名稱衝突 "+name);
+    imports.add("Struct");
+    sequence(name,"{","pub","fn","new");
+    const params=parameters();
+    const args=new Map(params.map(p=>[p.split(": ")[0],p.split(": ")[1]]));
+    if (args.size!==params.length || args.has(name) || args.has("Some"))
+      throw new SyntaxError("建構參數衝突 "+name);
+    function literal(init:boolean):string {
+      sequence("->","Self","{");
+      if (!take("Self")) expect(name);
+      expect("{");
+      const entries:string[]=[],remaining=new Map(fields);
+      while (!take("}")) {
+        const field=ident(),ty=remaining.get(field);
+        if (!ty) throw new SyntaxError("未知或重複欄位 "+field);
+        remaining.delete(field);
+        if (init && peek()!==":" && args.get(field)===ty) entries.push(field);
+        else {
+          expect(":");
+          if (init && take("Some")) {
+            expect("(");
+            const arg=ident();
+            expect(")");
+            if (!args.has(arg) || ty!=="Option<"+args.get(arg)+">") throw new SyntaxError("Some 型別不符 "+field);
+            imports.add("Some");
+            entries.push(field+": Some("+arg+")");
+          } else if (!init && ty.startsWith("Option<") && take("None")) {
+            imports.add("None");
+            entries.push(field+": None");
+          } else if (!init && sharedBytes.has(peek()) && ty===peek()+"<[u8]>") {
+            erasedPositions.add(pos);
+            const arc=ident();
+            sequence("::","clone","(","&","self",".",field,")");
+            entries.push(field+": "+arc+".clone(this."+field+")");
+          } else {
+            const binding=uses.find(u=>u.local===ty && !u.glob);
+            if (init || !binding || resolveUse.standardIdentity?.(binding)!=="copyEnum")
+              throw new SyntaxError("無法確認 Copy 欄位 "+field);
+            sequence("self",".",field);
+            entries.push(field+": this."+field);
+          }
+        }
+        if (!take(",")) { expect("}"); break; }
+      }
+      if (remaining.size) throw new SyntaxError("缺少結構欄位 "+name);
+      expect("}");
+      return "        return new "+name+"({ "+entries.join(", ")+" });";
+    }
+    const lines=["export class "+name+" extends Struct {",
+      "    public static new("+params.join(", ")+") {",literal(true),"    }"];
+    const methods=new Set([...fields.keys(),"constructor","__proto__"]);
+    while (!take("}")) {
+      lines.push(...comments("    "));
+      sequence("pub","fn");
+      const method=ident();
+      if (methods.has(method)) throw new SyntaxError("方法名稱衝突 "+method);
+      methods.add(method);
+      sequence("(","&","self",")");
+      lines.push("    public "+method+"() {",literal(false),"    }");
+    }
+    return [...lines,"}"].join("\n");
+  }
+
   function constructorItem(name: string): string {
+    const record=recordFields.get(name);
+    if (record && sharedBytes.size && [...sharedBytes].some(id=>[...record.values()].includes(id+"<[u8]>")))
+      return sharedRecordImpl(name,record);
     sequence(name,"{");
     pos=readVisibility(tokens,pos).end;
     take("const");

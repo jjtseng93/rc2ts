@@ -334,3 +334,16 @@ export function cases<E extends Record<string,string|number>, T extends boolean|
     return value;
   };
 }
+
+// Arc<[u8]> shares the same storage. JS keeps it alive for every holder.
+export type Arc<T extends [u8]> = T extends [u8] ? Uint8Array : never;
+export const Arc = {
+  clone(value: Uint8Array): Uint8Array { return value; }
+};
+
+// The translator verifies every field before emitting a record literal.
+export abstract class Struct {
+  protected constructor(fields: object) {
+    Object.assign(this, fields);
+  }
+}

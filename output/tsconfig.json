@@ -275,6 +275,12 @@
       "rustc_middle::dep_graph::IncrCompSession": [
         "./rustc_middle/src/dep_graph/mod.types.d.ts"
       ],
+      "rustc_middle::middle::debugger_visualizer": [
+        "./rustc_middle/src/middle/debugger_visualizer.ts"
+      ],
+      "rustc_middle::middle::debugger_visualizer::DebuggerVisualizerFile": [
+        "./rustc_middle/src/middle/debugger_visualizer.ts"
+      ],
       "rustc_middle::middle::dependency_format": [
         "./rustc_middle/src/middle/dependency_format.ts"
       ],
@@ -448,6 +454,9 @@
       ],
       "type:rustc_ast::ast::InlineAsmTemplatePiece": [
         "./rustc_ast/src/ast.types.d.ts"
+      ],
+      "type:rustc_attr_ir::DebuggerVisualizerType": [
+        "./rustc_attr_ir/src/data_structures.types.d.ts"
       ],
       "type:rustc_codegen_ssa": [
         "./rustc_codegen_ssa/src/lib.types.d.ts"
@@ -661,6 +670,9 @@
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "derive:rustc_macros::StableHash"
       ],
+      "./rustc_middle/src/middle/debugger_visualizer.ts": [
+        "@rc2ts/derive/rustc_macros"
+      ],
       "./rustc_middle/src/middle/dependency_format.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
@@ -789,6 +801,10 @@
         "type:trait:core::clone::Clone",
         "type:trait:core::marker::Send",
         "type:trait:core::marker::Sync"
+      ],
+      "./rustc_middle/src/middle/debugger_visualizer.ts": [
+        "type:rustc_attr_ir::DebuggerVisualizerType",
+        "type:sysroot-std::path::PathBuf"
       ],
       "./rustc_middle/src/middle/dependency_format.ts": [
         "type:rustc_data_structures::fx::FxIndexMap",
@@ -1125,6 +1141,15 @@
           "local": "PathBuf"
         }
       ],
+      "./rustc_middle/src/middle/debugger_visualizer.ts": [
+        {
+          "module": "sysroot-std/path",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-std::path::PathBuf",
+          "name": "PathBuf",
+          "local": "PathBuf"
+        }
+      ],
       "./rustc_middle/src/util/mod.ts": [
         {
           "module": "crate-types/rustc_middle/queries",
@@ -1263,6 +1288,7 @@
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
+      "./rustc_middle/src/middle/debugger_visualizer.ts",
       "./rustc_target/src/spec/base/avr.ts"
     ]
   }

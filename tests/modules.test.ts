@@ -8555,3 +8555,43 @@ pub fn incomplete() {}`,
     expect(run(inside,"use crate::names::INTERNAL_FILENAME as ITEM; pub fn value() -> String { ITEM.to_string() }")).toContain("return ITEM;");
   });
 });
+
+test("shared byte records resolve Arc reexports and preserve data when erasing paths",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_middle/src/middle/debugger_visualizer.rs");
+  const src=readFileSync(file,"utf8");
+  await fixture({
+    ...writeSources,
+    "../syn.rs":`#[macro_export] macro_rules! decl_derive {
+      ([$name:ident $($extra:tt)*] => $inner:path) => {
+        #[proc_macro_derive($name $($extra)*)] pub fn $name() {}
+      };
+    }`,
+    "../sys/alloc/src/lib.rs":"mod storage { pub struct Arc<T>(T); } pub mod sync { pub use crate::storage::Arc; }",
+    "../sys/std/src/lib.rs":writeSources["../sys/std/src/lib.rs"]+
+      "pub mod sync { pub use alloc::sync::Arc; } pub mod fake { pub struct Arc<T>(T); }",
+  },async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex("compiler",join(out,arch),hostCfg(arch),new Map([["synstructure",{file:join(out,"../syn.rs")}]]),join(out,"../sys"));
+      const target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      expect(()=>run(src.replace("std::sync","std::fake"))).toThrow();
+      expect(()=>run(src.replace("path: None,",""))).toThrow();
+      expect(()=>run(src.replace("Arc::clone(&self.src)","self.src"))).toThrow();
+      const alias=src.replaceAll("Arc","Shared").replace("sync::Shared","sync::Arc as Shared");
+      expect(run(alias)).toContain("Shared.clone(this.src)");
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const {DebuggerVisualizerFile}=await import(target);
+      const bytes=new Uint8Array([0,255,32]);
+      const original=DebuggerVisualizerFile.new(bytes,1,"目錄/🦀");
+      const erased=original.path_erased();
+      expect(erased).not.toBe(original);
+      expect(erased.src).toBe(bytes);
+      expect(erased.visualizer_type).toBe(1);
+      expect(erased.path).toBeNull();
+      expect(original.path).toBe("目錄/🦀");
+    }
+  });
+});
