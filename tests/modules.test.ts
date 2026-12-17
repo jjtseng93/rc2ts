@@ -8595,3 +8595,45 @@ test("shared byte records resolve Arc reexports and preserve data when erasing p
     }
   });
 });
+
+test("glob diamonds retain the widest effective visibility across crates in either order",async()=>{
+  const upstream=readFileSync("compiler/rustc_structures/src/crate_type.rs","utf8");
+  const start=upstream.indexOf("pub enum CrateType {");
+  const declaration=upstream.slice(start,upstream.indexOf("\n}",start)+2);
+  const check=readFileSync("compiler/rustc_resolve/src/late/weak_lang_items.rs","utf8");
+  const arms=check.match(/match \*kind \{[^}]+\}/)![0].replace("*kind","kind");
+  const consumer="use rustc_structures::api::CrateType;\npub fn needs_check(kind: CrateType) -> bool { "+arms+" }";
+  for (const arch of ["arm64","x64"]) for (const reverse of [false,true]) {
+    const routes=["pub use crate::wide::*;","pub use crate::limited::*;","use crate::wide::*;"];
+    if (reverse) routes.reverse();
+    await fixture({
+      "library/Cargo.toml":library.replace("library","rustc_structures"),
+      "library/src/lib.rs":`${declaration}
+pub mod wide { pub use crate::CrateType; pub use crate::CrateType::*; }
+pub mod limited { pub(crate) use crate::CrateType; pub(crate) use crate::CrateType::*; }
+pub mod api;
+pub mod internal { pub use crate::limited::*; use crate::wide::*; }`,
+      "demo/Cargo.toml":manifest+'\n[dependencies]\nrustc_structures={path="../library"}',
+      "library/src/api.rs":routes.join("\n"),
+      "demo/src/lib.rs":consumer,
+    },async(src,out)=>{
+      const m=moduleIndex(src,out,hostCfg(arch));
+      const file=join(src,"demo/src/lib.rs"),provider=join(src,"library/src/lib.rs");
+      expect(m.resolvePath(file,["rustc_structures","api","CrateType"])?.name).toBe("CrateType");
+      expect(m.resolvePath(file,["rustc_structures","api","ProcMacro"])?.variant).toBe("ProcMacro");
+      expect(m.resolvePath(provider,["crate","internal","Executable"])?.variant).toBe("Executable");
+      expect(()=>m.resolvePath(file,["rustc_structures","internal","CrateType"])).toThrow("不可見");
+      const target=m.target(file),ts=translate(consumer,target,m.resolver(file,target,()=>undefined,true));
+      expect(similarity(consumer,ts)).toBeGreaterThanOrEqual(0.6);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const config=await Bun.file(join(out,"tsconfig.json")).json();
+      const paths=config.compilerOptions.paths;
+      expect(paths["enum:rustc_structures::api::CrateType"]).toEqual(["./library/src/lib.CrateType.enum.ts"]);
+      expect(paths["enum:rustc_structures::internal::CrateType"]).toBeUndefined();
+      const {needs_check}=await import(target);
+      expect(needs_check(5)).toBe(true);
+      expect(needs_check(2)).toBe(false);
+    });
+  }
+});

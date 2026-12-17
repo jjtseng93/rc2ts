@@ -1438,6 +1438,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return {def:item.def, via:scope, name:local, vis,route,variant:item.variant};
   }
 
+  // As in rustc_resolve, two globs of the same definition contribute
+  // their maximum effective visibility. Both limits enclose the importer,
+  // so they are ordered even when the routes have different owners.
+  function globBinding(scope:Scope,name:string,vis:Visibility,item:Resolved) {
+    return restrictedGlob(scope,vis,item) ? item : rebind(scope,name,vis,item);
+  }
+  function widerBinding(previous:Resolved,next:Resolved) {
+    const limit=ancestor(next.via,next.vis);
+    return limit ? !visible(previous,limit) : previous.vis!=="pub";
+  }
+
   // #[macro_export] makes a nested declaration visible at the crate root.
   // Discover those definitions on demand even before a whole-tree audit.
   const indexed = new Set<Crate>();
@@ -1743,13 +1754,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!source || source.def.external) continue;
       const item = member(source, name, next,prefix);
       if (!item || !visible(item, scope)) continue;
-      const restricted=restrictedGlob(scope,u.vis,item);
+      const binding=globBinding(scope,name,u.vis,item);
       if (item.def.kind === "macro") {
-        macro ??= restricted ? item : rebind(scope,name,u.vis,item);
+        if (!macro || (!explicit.length && sameBinding(macro,item) && widerBinding(macro,binding))) macro=binding;
         continue;
       }
       if (candidate && !sameBinding(candidate,item)) throw new SyntaxError("萬用匯入名稱衝突 " + name);
-      candidate = restricted ? item : rebind(scope, name, u.vis, item);
+      if (!candidate || widerBinding(candidate,binding)) candidate=binding;
     }
     return candidate ?? macro;
   }
@@ -1773,7 +1784,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!binding || !visible(binding,scope) || binding.def.module || binding.def.kind==="macro" ||
             (!binding.variant && ["trait","enum","union"].includes(binding.def.kind))) continue;
         if (candidate && !sameBinding(candidate,binding)) throw new SyntaxError("值名稱衝突 "+name);
-        candidate=glob && restrictedGlob(scope,u.vis,binding) ? binding : rebind(scope,name,u.vis,binding);
+        const found=glob ? globBinding(scope,name,u.vis,binding) : rebind(scope,name,u.vis,binding);
+        if (!candidate || !glob || widerBinding(candidate,found)) candidate=found;
       }
       if (candidate) return candidate;
     }
@@ -3757,7 +3769,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             if (requested && dep) globSources.set(found,dep);
             const previous = globs.get(name);
             if (previous && !sameBinding(previous.item,found)) ambiguous.add(name);
-            else if (!previous || u.vis === "pub") globs.set(name, {item:found, vis:u.vis});
+            else if (!previous || widerBinding(globBinding(scope,name,previous.vis,previous.item),
+                                                globBinding(scope,name,u.vis,found))) {
+              globs.set(name, {item:found, vis:u.vis});
+            }
           }
         } else {
           const pair=paired.has(u.local);

@@ -2076,3 +2076,9 @@ Arc<[u8]> 以 Uint8Array 共用資料。翻譯器檢查建構時的欄位與參�
 Bun、ARM64 Native AOT、QEMU x64 Bun 的探針均確認 path_erased() 回傳新物件，清除新物件路徑且保留原始 emoji 路徑、列舉值及相同的位元組陣列。探針使用代入值測試尚未完整翻譯的 PathBuf 和 DebuggerVisualizerType。JS 端仍可修改 Uint8Array，尚未支援一般 Arc<T> 的可變性、跨執行緒原子操作或 Rust 引用計數。
 
 兩架構整樹各完成 31 / 2,277 檔，新增 debugger_visualizer.ts 與自動產生的 tsconfig 對應。三組設定合併的匯入稽核與上版一致。完整測試 280 項通過，嚴格檢查 279 檔通過。
+
+### 同一項目的多條萬用匯入路徑（已修正）
+
+對照 compiler/rustc_resolve/src/imports.rs 和 lib.rs 的 DeclData::vis。原先名稱查找會取最後一條路徑，TS 輸出則偏好寫有 pub 的路徑，兩者都可能遺失可見性更廣的轉送。現在先取每條路徑受來源和 use 共同限制的可見範圍，再對同一定義保留其中最廣的一條。不同變體仍按名稱衝突處理，明確匯入仍優先。
+
+測試取用 rustc_structures 的 CrateType 和 rustc_resolve/src/late/weak_lang_items.rs 的 match，在測試 crate 加入三條轉送路徑。兩種順序都能跨 crate 使用公開項目，只有 pub(crate) 和私有路徑時則拒絕跨 crate 存取。自動產生的 tsconfig 指向原始列舉。使用端片段相似度 60.88%，七個變體在 Bun、ARM64 Native AOT、QEMU x64 Bun 結果相同，ARM64 causes 0。另以 rustc_lint_defs 的 Level::is_error 改成獨立函式試譯，switch 寫法只有 51.87%，沒有套用到輸出。兩架構整樹各 31 檔，原輸出沒有改動。
