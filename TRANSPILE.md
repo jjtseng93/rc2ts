@@ -2867,3 +2867,15 @@ rustc_thread_pool/src/lib.rs 的 crate::registry::Registry::current_num_threads(
 兩個達標版本在 ARM64 和 x64 的 strict 檢查各通過 260 檔。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 都得到 true、false，兩個版本的 ARM64 Native AOT 均為 proven 2、causes 0。整樹重建各完成 42 檔，已輸出內容完全相同。唯一改變的錯誤是執行緒池入口已找到關聯函式，但 registry.rs 本身仍無法翻譯，尚未執行這個函式。泛型 impl、其他模組新增的 impl、帶引數的函式和完整的方法解析仍待處理。
 
 完整測試 393 項通過，0 項失敗。Bun check --strict 通過 303 檔。五組匯入稽核與前版報告完全一致。
+
+### 帶參數和泛型的關聯函式
+
+模組索引現在可以處理同一模組內的一般 impl，以及型別、生命週期和 const 引數逐一對應的泛型 impl。解析函式參數時會略過巢狀泛型、tuple 和函式簽名內的逗號。含 self 的方法、trait impl、針對特定型別的實作不會當成通用的靜態函式。呼叫時檢查 Rust 宣告、生成的 class 靜態方法和呼叫端三者的引數數量。轉匯出會核對每一層的執行期來源，避免把 class 當成 type 匯入。
+
+ARM64 和 x64 均能解析 WithTokens::new、Sccs::new_with_annotation、WorkerLocal::new，包含經 sync 轉匯出的 WorkerLocal。另用測試用的泛型 TS class 驗證重新命名和跨 crate 呼叫。這些測試尚未翻譯三個泛型函式的 Rust 本體。帶 where 子句的 impl、泛型約束求解、顯式 turbofish 呼叫和跨模組新增的實作仍待處理。
+
+用整份 rustc_ast/src/expand/typetree.rs 翻譯出 TypeTree 和 Type，定義檔相似度 60.20%。在 rustc_middle 以三個測試函式呼叫 TypeTree::int(size)、Type::from_ty(offset, other) 和 TypeTree::all_ints()，相似度 61.99%。兩架構各通過 256 檔 strict 檢查。ARM64 Bun、ARM64 Native AOT 與 QEMU x64 Bun 都輸出 2 7 -1。ARM64 AOT 的 calls 為 proven 9、unknown 1、guarded 0，causes 為 0。
+
+五組匯入稽核報告與前版相同。整樹重建兩架構都完成 42 檔，輸出內容未變。各有 17 檔的首個診斷改為依賴未翻譯，其中 11 檔指向 rustc_target/src/spec/mod.rs。TargetOptions::link_args 可由 spec 的子模組呼叫，從 crate 根模組呼叫會被拒絕。
+
+完整測試 394 項通過，0 項失敗。補上跨模組可見性斷言後，兩個相關測試的 65 項斷言皆通過。Bun check --strict 通過 304 檔。

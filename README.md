@@ -110,7 +110,7 @@ import * as token from "rustc_ast::token";
 
 ### 查詢關聯函式
 
-可用模組索引查詢無參數的關聯函式。例如在專案根目錄執行以下 TypeScript，兩條路徑都會指向 [registry.rs](compiler/rustc_thread_pool/src/registry.rs) 裡的 `current_num_threads`。
+可用模組索引查詢關聯函式。例如在專案根目錄執行以下 TypeScript，兩條路徑都會指向 [registry.rs](compiler/rustc_thread_pool/src/registry.rs) 裡的 `current_num_threads`。
 
 ```ts
 import { moduleIndex } from "./src/modules";
@@ -121,7 +121,11 @@ console.log(index.resolvePath(file, ["crate", "registry", "Registry", "current_n
 console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]));
 ```
 
-目前支援與型別同一模組中的 `impl Type`，並依定義所在模組檢查 `pub(super)` 等可見性。Rust 可以匯入 `Registry` 再呼叫 `Registry::current_num_threads()`，不能直接用 `use` 匯入這個關聯函式。翻譯跨模組呼叫時還要確認產生的 class 確實提供對應靜態方法。目前執行緒池的 `registry.rs` 尚未翻譯完成。
+目前支援與型別同一模組中的 `impl Type`，以及參數逐一對應的 `impl<T> Type<T>`。例如 [WorkerLocal](compiler/rustc_data_structures/src/sync/worker_local.rs) 的 `new<F>` 可以透過 `["WorkerLocal", "new"]` 查詢。只針對特定型別的 `impl Type<u8>`、帶 `where` 的實作和接收 `self` 的方法仍需額外解析。
+
+可見性依定義所在模組檢查。Rust 可以匯入 `Registry` 再呼叫 `Registry::current_num_threads()`，不能直接用 `use` 匯入這個關聯函式。目前執行緒池的 `registry.rs` 尚未翻譯完成。
+
+跨模組呼叫例如 `Type::from_ty(offset, other)` 會翻成 `Type.from_ty(offset, other)`。翻譯器會核對 Rust 宣告、產生的 class 靜態方法和呼叫端的引數數量，並確認轉匯出保留了執行期的值。泛型路徑可查詢的範圍大於目前能翻譯的函式本體，仍未實作完整的 trait 約束檢查。
 
 ### 選擇測試入口和 feature
 

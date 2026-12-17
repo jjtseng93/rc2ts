@@ -1,3 +1,4 @@
+import {hasStaticMethod,indexStaticFunctions,type StaticFunctions} from "./associated-functions";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
@@ -113,7 +114,7 @@ type Scope = Directives & {
   calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string}[];
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
-  staticFunctions?:Map<string,Visibility|null>;
+  staticFunctions?:StaticFunctions;
   derefs?:Map<string,{field:string;target:string;borrowed?:boolean}>;
   enumMatches?:Map<string,LiteralMatch[]>;
   enumResults?:{receiver:string;method:string;result:string}[];
@@ -665,24 +666,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
-      // Keep inherent functions separate from importable module members.
-      // Only a plain impl on a local type can be keyed by its spelling.
-      if (!depth && !foreign && tokens[end+2]==="{" && /^\w+$/.test(tokens[end+1])) {
-        for (let j=end+3;j<i-1;) {
-          if (tokens[j]==="#" && tokens[j+1]==="[") { j=groupEnd(tokens,j+1); continue; }
-          const vis=visibility(tokens,j);
-          let k=vis.end;
-          while (["const","async","unsafe"].includes(tokens[k])) k++;
-          if (tokens[k]==="fn" && tokens[k+2]==="(" && tokens[k+3]===")") {
-            const key=tokens[end+1]+"::"+tokens[k+1];
-            const table=scope.staticFunctions ??= new Map();
-            table.set(key,table.has(key) ? null : vis.scope);
-          }
-          const next=itemEnd(tokens,j);
-          if (next<=j) break;
-          j=next;
-        }
-      }
+      if (!depth && !foreign) scope.staticFunctions=indexStaticFunctions(tokens,end,i,scope.staticFunctions);
       if (!foreign && !depth && tokens[end+2]==="for" && tokens[end+4]==="{") {
         const impls=scope.unitImpls ??= new Map(),unit=tokens[end+3];
         const traits=impls.get(unit) ?? new Set<string>();
@@ -2203,12 +2187,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (item.variant || !["struct","enum"].includes(def.kind) || def.owner.names.get(def.name)!==def ||
         def.variants?.includes(name)) return;
     const key=def.name+"::"+name;
-    const vis=def.owner.staticFunctions?.get(key);
-    if (vis===undefined) return;
-    if (vis===null) throw new SyntaxError("關聯函式定義不明確 "+key);
-    const fn=reference({name,kind:"fn",owner:def.owner,vis});
+    const entry=def.owner.staticFunctions?.get(key);
+    if (entry===undefined) return;
+    if (entry===null) throw new SyntaxError("關聯函式定義不明確 "+key);
+    const fn=reference({name,kind:"fn",owner:def.owner,vis:entry.vis});
     if (!visible(fn,from)) throw new SyntaxError("項目不可見 "+key);
-    return fn;
+    return {...fn,arity:entry.arity};
   }
   function follow(scope: Scope, path: string[], seen = new Set<string>(), isExtern = false, asPrefix=false): Resolved | undefined {
     const parts = [...path];
@@ -2614,10 +2598,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       resolve(out,previous[0])===target(next.file);
   }
   function forwardingLink(via:Scope,name:string,def:SymbolDef,ts:string,aliases:boolean,
-                     load:(file:string)=>string|undefined) {
+                     load:(file:string)=>string|undefined,runtime:boolean) {
     // Different glob paths may carry the same Rust definition. Follow only
     // the binding the TS module actually emitted, after checking Rust priority.
-    const route=forwardedBinding(ts,name,def.kind==="trait" || def.kind==="struct");
+    const route=forwardedBinding(ts,name,!runtime && (def.kind==="trait" || def.kind==="struct"));
     if (!route && !starExport(via,ts,def,load)) return;
     for (const glob of [false,true]) {
       let selected:Resolved|undefined;
@@ -3244,7 +3228,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const blockNamespaces=new WeakMap<Use[],Map<Scope,string>>();
     const constants=new Map<Scope,Map<string,IntegerLiteral>>();
     const qualifiedConstants=new Set<Scope>();
-    function verifiedProvider(item:Resolved,ts:string,rustName:string) {
+    function verifiedProvider(item:Resolved,ts:string,rustName:string,runtime=false) {
       const error=(item.def.kind==="fn" ? "無法確認函式轉送 " : item.def.kind==="struct" ? "無法確認結構轉送 " : "無法確認 trait 轉送 ")+rustName;
       let provider=ts,via=item.via,exported=item.name;
       const visited=new Set<Scope>();
@@ -3254,7 +3238,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (visited.has(via) || via.inline.length || via.crate.sourceRoot!==root)
           throw new SyntaxError(error);
         visited.add(via);
-        const link=forwardingLink(via,exported,item.def,provider,aliases,load);
+        const link=forwardingLink(via,exported,item.def,provider,aliases,load,runtime);
         if (!link || link.via.inline.length)
           throw new SyntaxError(error);
         via=link.via;
@@ -3706,7 +3690,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return;
         }
         const [name, variant] = exportName.split(".");
-        const value = new RegExp("^export ((?:abstract )?class|enum|const|function) " + name + "\\b", "m").test(ts);
+        const value = new RegExp("^export ((?:abstract )?class|enum|const|function) " + name + "\\b", "m").test(ts) ||
+          (item.def.kind==="struct" && item.via!==item.def.owner && hasRuntimeExport(ts,name));
         checkForwardedFunction(item,ts);
         if (ts && item.def.kind === "fn" && !value && item.via === item.def.owner) {
           throw new SyntaxError("函式尚未匯出 " + name);
@@ -5846,25 +5831,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     function staticCall(scope:Scope,item:Resolved,name:string) {
       const {def}=item;
-      if (def.kind!=="struct" || def.owner.crate.sourceRoot!==root ||
-          !staticFunction(scope,item,name)) return false;
-      const ts=load(def.owner.file);
-      if (ts===undefined) throw new SyntaxError("依賴未翻譯 "+relative(root,def.owner.file));
-      // An interface, a method on another class or an instance method
-      // cannot supply a Rust associated function at runtime.
-      if (!def.owner.inline.length && hasRuntimeExport(ts,def.name)) {
-        const tokens=rustTokens(ts,false);
-        for (let i=0;i<tokens.length;i++) {
-          if (["{","(","["].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
-          if (tokens[i]!=="export" || tokens[i+1]!=="class" || tokens[i+2]!==def.name || tokens[i+3]!=="{") continue;
-          const stop=groupEnd(tokens,i+3)-1;
-          for (let j=i+4;j<stop;j++) {
-            if (["{","(","["].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
-            if (tokens[j]==="static" && tokens[j+1]===name && tokens[j+2]==="(" && tokens[j+3]===")" &&
-                !["private","protected"].includes(tokens[j-1])) return true;
-          }
-        }
-      }
+      if (def.kind!=="struct" || def.owner.crate.sourceRoot!==root) return;
+      const fn=staticFunction(scope,item,name);
+      if (!fn) return;
+      const via=load(item.via.file);
+      if (via===undefined) throw new SyntaxError("依賴未翻譯 "+relative(root,item.via.file));
+      const ts=verifiedProvider(item,via,item.name,true);
+      if (!def.owner.inline.length && hasRuntimeExport(ts,def.name) &&
+          hasStaticMethod(ts,def.name,name,fn.arity)) return fn;
       throw new SyntaxError("缺少靜態方法 "+def.name+"::"+name);
     }
     resolveItems.recordLiteral=(path,nested,uses,frames)=>{
@@ -5925,8 +5899,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (!type && !nested.length && !inBlock && managed && aliases && explicitUse && path.length===2) {
         const item=imported(scope,explicitUse);
-        if (item && visible(item,scope) && path[1]!=="new" && staticCall(scope,item,path[1]))
-          return {name:tsName(first)+"."+path[1]};
+        const fn=item && visible(item,scope) && staticCall(scope,item,path[1]);
+        if (fn) return {name:tsName(first)+"."+path[1],staticArity:fn.arity};
         if (item && visible(item,scope) && recordMember(item.def,path[1]))
           return {name:tsName(first)+"."+path[1]};
         if (item && appliedVariant(item,path[1])) {
@@ -5962,6 +5936,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return;
       }
       let item:Resolved=origin;
+      let staticArity:number|undefined;
       let dep=origin.def.module;
       const typeParents:{scope:Scope;local:string}[]=[];
       for (let i=count;i<path.length;i++) {
@@ -5970,8 +5945,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           item={...item,variant:path[i],name:item.name+"."+path[i]};
           break;
         }
-        if (!type && item.def.kind==="struct" && item.def.hasConstructor && path[i]==="new" && i===path.length-1) break;
-        if (!type && i===path.length-1 && staticCall(scope,item,path[i])) break;
+        if (!type && i===path.length-1) {
+          const fn=staticCall(scope,item,path[i]);
+          if (fn) { staticArity=fn.arity; break; }
+          if (item.def.kind==="struct" && item.def.hasConstructor && path[i]==="new") break;
+        }
         if (!type && i===path.length-1 && item.def.kind==="struct" && item.def.owner===dep && recordMember(item.def,path[i])) break;
         let found=member(item,path[i],new Set(),i+1<path.length);
         if (found && !type && i+1===path.length) found=valueVariant(found,scope);
@@ -6168,7 +6146,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ts && hasExport(ts,def)) qualifiedUnits.set(base+"."+item.name,def);
       }
       if (!type && item.def.unitStruct) checkUnitProvider(item.def);
-      return {name:[base,...suffix].filter(Boolean).join("."),layout:item.def.layout,unitStruct:item.def.unitStruct,
+      return {name:[base,...suffix].filter(Boolean).join("."),staticArity,layout:item.def.layout,unitStruct:item.def.unitStruct,
         recordRegions:type && recordField ? recordRegionCount(item,path.join("::")) : undefined,
         stringValue:!type && validString(item.def),binding};
     };

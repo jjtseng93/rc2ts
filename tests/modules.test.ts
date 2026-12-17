@@ -7564,8 +7564,32 @@ test("whole AST typetree implements Display and remains usable through grouped a
       expect(similarity(raw,ts)).toBeGreaterThanOrEqual(.6);
       expect(ts).toContain('import * as fmt from "./typetree.derive";');
       expect(ts).toContain("add_offset(add: isize): Type");
-      const consume=(source:string)=>translate(source,m.target(file),m.resolver(file,m.target(file),p=>p===lib ? ts : undefined,true));
+      const consume=(source:string,provider=ts)=>translate(source,m.target(file),m.resolver(file,m.target(file),p=>p===lib ? provider : undefined,true));
       expect(consume(alias)).toContain("TypeTree as RustTypeTree");
+      const calls=`use rustc_ast::expand::typetree::{Type, TypeTree};
+pub fn integer_type_tree(size: usize) -> TypeTree {
+    TypeTree::int(size)
+}
+pub fn copy_type_with_offset(offset: isize, other: &Type) -> Type {
+    Type::from_ty(offset, other)
+}
+pub fn all_integers() -> TypeTree {
+    TypeTree::all_ints()
+}`;
+      const runtime=consume(calls);
+      expect(similarity(calls,runtime)).toBeGreaterThanOrEqual(.6);
+      expect(consume(calls.replace("Type, TypeTree","Type, TypeTree as Tree")
+        .replaceAll("-> TypeTree","-> Tree").replaceAll("TypeTree::","Tree::"))).toContain("Tree.int(size)");
+      expect(()=>consume(calls.replace("int(size)","int()"))).toThrow("關聯函式引數數量");
+      expect(()=>consume(calls.replace("offset, other)","offset, other, other)"))).toThrow("關聯函式引數數量");
+      expect(()=>consume(calls,ts.replace("static int(size: usize)","static int()"))).toThrow("缺少靜態方法");
+      expect(()=>consume(calls,ts.replace("static from_ty(","from_ty("))).toThrow("缺少靜態方法");
+      await Bun.write(m.target(file),runtime);
+      await Bun.write(m.target(lib),ts);
+      await m.writePaths(new Map([[lib,ts],[file,runtime]]),true);
+      const api=await import(m.target(file));
+      const sample=api.integer_type_tree(3).v[2];
+      expect([sample.offset,api.copy_type_with_offset(7,sample).offset,api.all_integers().v[0].offset]).toEqual([2,7,-1]);
       const client=consume(group);
       await Bun.write(m.target(lib),ts);
       await m.writePaths(new Map([[lib,ts],[file,client]]),true);
@@ -12437,6 +12461,69 @@ impl Trait for Pool { fn other() {} }`,
       const target=index.target(file);
       const body=readFileSync(file,"utf8").match(/pub fn current_num_threads\(\)[^]*?\n}/)![0];
       expect(()=>translate(body,target,index.resolver(file,target,()=>undefined,true))).toThrow("依賴未翻譯");
+    }
+  });
+});
+
+test("generic inherent function paths respect receiver bindings and nested parameter lists",async()=>{
+  const calls=`use renamed::Handle;
+pub fn combine_inputs(left: bool, right: bool) -> bool { Handle::combine(left, right) }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod inner; pub use inner::Pool as Handle;",
+    "library/src/inner.rs":`pub struct Pool<T>(T);
+impl<T> Pool<T> {
+    pub fn combine<U: Into<T>>(a: T, b: U) -> T { b.into() }
+    pub fn borrowed<U>(&self, arg: U) {}
+    pub fn typed(self: Box<Self>) {}
+}
+impl Pool<u8> { pub fn special() {} }
+impl<T> Trait<T> for Pool<T> { fn other() {} }
+pub struct Buffer<'a, T, const N: usize>(&'a [T; N]);
+impl<'a, T: Clone, const N: usize> Buffer<'a, T, N> {
+    pub fn visit<F: Fn(T, T) -> Result<T, T>>(a: (T,T), b: Result<T,T>, f: F) -> bool { true }
+}`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":calls,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),lib=join(root,"library/src/lib.rs"),inner=join(root,"library/src/inner.rs");
+    const m=moduleIndex(root,out),target=m.target(file);
+    expect(m.resolvePath(file,["Handle","combine"])?.file).toBe(inner);
+    expect(m.resolvePath(inner,["Buffer","visit"])?.kind).toBe("fn");
+    for (const name of ["borrowed","typed","special","other"])
+      expect(m.resolvePath(file,["Handle",name])).toBeUndefined();
+    const provider="export class Pool<T> { static combine<A, B extends A>(a: A, b: B): A { return b; } }";
+    const facade='export { Pool as Handle } from "./inner";';
+    const emit=(ts:string,via=facade)=>translate(calls,target,m.resolver(file,target,
+      dep=>dep===lib ? via : dep===inner ? ts : undefined,true));
+    const code=emit(provider);
+    expect(code).toContain("Handle.combine(left, right)");
+    expect(code).toContain("import { Handle }");
+    const outputs=new Map([[file,code],[inner,provider],[lib,facade]]);
+    for (const [source,ts] of outputs) await Bun.write(m.target(source),ts);
+    await m.writePaths(outputs);
+    const api=await import(target);
+    expect(api.combine_inputs(true,false)).toBe(false);
+    expect(api.combine_inputs(false,true)).toBe(true);
+    expect(()=>emit(provider.replace(", b: B",""))).toThrow("缺少靜態方法");
+    expect(()=>emit(provider,facade.replace("export {","export type {"))).toThrow("結構轉送");
+    expect(()=>emit(provider,facade.replace("Pool","Other"))).toThrow("結構轉送");
+    for (const arch of ["arm64","x64"]) {
+      const index=moduleIndex("compiler",join(out,arch),hostCfg(arch));
+      for (const [path,owner,method] of [
+        ["rustc_ast/src/tokenstream.rs","WithTokens","new"],
+        ["rustc_data_structures/src/graph/scc/mod.rs","Sccs","new_with_annotation"],
+        ["rustc_data_structures/src/sync/worker_local.rs","WorkerLocal","new"],
+      ]) {
+        const source=join(process.cwd(),"compiler",path);
+        expect(index.resolvePath(source,[owner,method])?.file).toBe(source);
+      }
+      const compiler=join(process.cwd(),"compiler");
+      expect(index.resolvePath(join(compiler,"rustc_data_structures/src/lib.rs"),
+        ["crate","sync","WorkerLocal","new"])?.file).toBe(join(compiler,"rustc_data_structures/src/sync/worker_local.rs"));
+      const args=["crate","spec","TargetOptions","link_args"];
+      expect(index.resolvePath(join(compiler,"rustc_target/src/spec/base/msvc.rs"),args)?.kind).toBe("fn");
+      expect(()=>index.resolvePath(join(compiler,"rustc_target/src/lib.rs"),args)).toThrow("不可見");
     }
   });
 });

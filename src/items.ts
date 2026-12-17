@@ -810,11 +810,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return "new "+name+"()";
   }
   const qualifiedStrings=new Set<number>();
+  const staticArities=new Map<number,number>();
   function path(expression=false): string {
     const start=pos,parts=segments();
     if (parts.length>1) {
       const ref=qualified(parts,false);
       if (expression && ref?.stringValue) qualifiedStrings.add(start);
+      if (expression && ref?.staticArity!==undefined) staticArities.set(start,ref.staticArity);
       if (expression && ref?.unitStruct) return constructUnit(ref.name);
       if (ref) return ref.name;
       return parts.map((part,i)=>i===parts.length-1 ? part : tsName(part)).join(".");
@@ -836,7 +838,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return owner ? tsName(owner)+"."+first : tsName(first);
   }
 
-  function callArgs(): string {
+  function callArgs(arity?:number): string {
     const args: string[] = [];
     while (!take(")")) {
       args.push(atom());
@@ -845,6 +847,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         break;
       }
     }
+    if (arity!==undefined && args.length!==arity) throw new SyntaxError("關聯函式引數數量不符");
     return "(" + args.join(", ") + ")";
   }
 
@@ -966,7 +969,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (!bindings.has("unicode_ident") && (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue")) {
         imports.add("unicode_ident");
       }
-      value += callArgs();
+      value += callArgs(staticArities.get(start));
     }
     while (peek() === "." || peek() === "[") {
       if (take("[")) {

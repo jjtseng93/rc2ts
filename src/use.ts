@@ -70,7 +70,7 @@ export type ResolveUse = {
   implPath?:(path:string[],nested:string[],kind:"trait"|"receiver"|"inherent")=>{arity:number;lifetimes:number;local:boolean};
   appliedAlias?:(name:string,source:string,uses:Use[])=>string|undefined;
   qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use,recordField?:boolean,regionAlias?:boolean)=>
-    {name:string; layout?:EnumLayout; unitStruct?:boolean; stringValue?:boolean; generic?:boolean; recordRegions?:number; binding?:Use; packageType?:{spec:string;crateModule?:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
+    {name:string; staticArity?:number; layout?:EnumLayout; unitStruct?:boolean; stringValue?:boolean; generic?:boolean; recordRegions?:number; binding?:Use; packageType?:{spec:string;crateModule?:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   primitiveStr?:(nested:string[],binding?:Use)=>boolean;
   stringValue?:(name:string,nested:string[],uses:Use[],frames:Use[][])=>boolean;
