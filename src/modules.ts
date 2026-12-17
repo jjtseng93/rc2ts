@@ -2758,7 +2758,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return def.vis==="pub" && !def.sharedName && !def.owner.localMacros.has(def.name) &&
       !!def.parameters && !def.generated && !def.inferred && !def.expansion &&
       !def.foreign && !def.external && !def.hasConstructor &&
-      (def.namedStruct || (def.kind==="type" && !def.applied && !def.dynamicBounds && !def.regionAlias));
+      (def.namedStruct || (def.braced && !!def.genericHeader) || (def.kind==="type" && !def.applied && !def.dynamicBounds && !def.regionAlias));
+  }
+
+  function projectableUnit(def:SymbolDef) {
+    return def.kind==="enum" && def.vis==="pub" && def.unitOnly && !!def.enumBody &&
+      def.parameters?.length===0 && !def.lifetimes && !def.sharedName && !def.owner.localMacros.has(def.name) &&
+      !def.generated && !def.inferred && !def.expansion && !def.external;
   }
 
   function completeExports(ts:string,bindings:ReadonlyMap<string,{item:Resolved}>) {
@@ -3567,14 +3573,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const projection=projectedTypes(ts);
         if (projection && !item.def.module) {
           const origin=projection.relative ? rustPath(dep,projection.origin) : projection.origin;
-          if (!projectableType(item.def) || origin!==rustPath(item.def.owner) ||
+          const runtime=projection.mixed && projectableUnit(item.def);
+          if ((!runtime && !projectableType(item.def)) || origin!==rustPath(item.def.owner) ||
               projection.names.get(exportName)!==item.def.name)
             throw new SyntaxError("型別轉送與來源不符 "+exportName);
-          if (!vis) {
+          if (!vis && !runtime) {
             const arities=directives.typeUses?.get(rustName);
             if (!arities) throw new SyntaxError("轉送項目只有型別 "+rustName);
             validateDeclaration(item.def,rustName,arities);
-            if (aliases && managed && dep.crate!==scope.crate && !item.route && publicScope(dep) &&
+            if (!projection.mixed && aliases && managed && dep.crate!==scope.crate && !item.route && publicScope(dep) &&
                 (siblings.get(dep)?.size ?? 0)>1) {
               const path=rustPath(dep).replaceAll("::","/");
               register(resolve(file),path,dep.file);
@@ -4044,23 +4051,30 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
         }
       }
-      // Named structs and type aliases can forward types even while
-      // the defining file is incomplete. Never forward a tuple constructor,
-      // a value, or the rest of the provider through an export-star.
+      // Restrict export-star to an exact list of checked type declarations
+      // and, for mixed groups, independently translated unit enums.
       if (aliases && managed && !nested.length && !block && directives.onlyUses && resolved.length>1) {
         const {item:first,u:head}=resolved[0];
         const provider=first.def.owner;
-        if (head.group!==undefined && provider!==scope && provider.crate.sourceRoot===root &&
+        const mixed=resolved.some(({item})=>projectableUnit(item.def));
+        const sibling=provider.parent===scope && head.path[0]==="self" && head.path.length===3 &&
+          modulePath(dest,target(provider.file))==="./"+head.path[1] && /^[A-Za-z_]\w*$/.test(head.path[1]);
+        const local=sibling && resolved.every(({u,item})=>u.local===item.def.name && /^\w+$/.test(u.local)) &&
+          (mixed || resolved.some(({item})=>item.def.kind==="type"))
+          ? head.path[1]+".{"+resolved.map(({u})=>u.local).join(",")+"}" : undefined;
+        const short=local && local.length<=200 ? local : undefined;
+        if ((!mixed || (short && resolved.some(({item})=>projectableType(item.def)))) &&
+            head.group!==undefined && provider!==scope && provider.crate.sourceRoot===root &&
             !provider.inline.length && resolved.every(({u,item})=>
               u.vis==="pub" && u.group===head.group && !u.glob && !u.extern && !u.selfImport &&
               u.local!=="_" && tsName(u.local)===u.local && !item.variant && !item.route &&
               item.via===provider && item.def.owner===provider && item.vis==="pub" &&
-              projectableType(item.def)) &&
+              ((projectableType(item.def) && !asValue(item)) || projectableUnit(item.def))) &&
             load(provider.file)===undefined) {
           const types=declaredTypes(provider);
           const locals=new Set<string>();
           const fields=resolved.map(({item,u})=>{
-            if (!types.has(item.def.name)) throw new SyntaxError("無法宣告型別 "+item.def.name);
+            if (!projectableUnit(item.def) && !types.has(item.def.name)) throw new SyntaxError("無法宣告型別 "+item.def.name);
             if (locals.has(u.local)) throw new SyntaxError("重複名稱 "+u.local);
             locals.add(u.local);
             return item.def.name+(item.def.name===u.local ? "" : " as "+u.local);
@@ -4068,14 +4082,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const origin=rustPath(provider);
           const base=requestTypes(provider,types,origin);
           const key=origin+"::{"+fields.join(",")+"}";
+          if (mixed && short) {
+            const lines:string[]=[],erased:string[]=[];
+            for (const {item} of resolved) {
+              const def=item.def;
+              if (!projectableUnit(def)) { erased.push(def.name); continue; }
+              const spec=provideEnum(def,rustPath(provider,def.name),def.enumBody,undefined);
+              lines.push('export { '+def.name+' } from '+JSON.stringify(spec)+';');
+            }
+            lines.push('export type { '+erased.join(", ")+' } from '+JSON.stringify(base)+';');
+            const name=short+".exports";
+            dependencyPaths.request(resolve(file),key+"::@exports",join(dirname(dest),name+".ts"),()=>lines.join("\n")+"\n");
+            if (publicScope(scope)) for (const local of locals) register(resolve(file),rustPath(scope,local),resolve(file));
+            return ["export * from "+JSON.stringify("./"+name)+";"];
+          }
           const digest=Bun.CryptoHasher.hash("sha256",key,"hex").slice(0,20);
-          // A child module can use a relative path without putting a
-          // crate-specific meaning of "self" in the global tsconfig.
-          const local=provider.parent===scope && head.path[0]==="self" && head.path.length===3 &&
-            modulePath(dest,target(provider.file))==="./"+head.path[1] &&
-            fields.every(id=>/^\w+$/.test(id)) && resolved.some(({item})=>item.def.kind==="type")
-            ? head.path[1]+".{"+fields.join(",")+"}" : undefined;
-          const short=local && /^[a-zA-Z_]\w*\./.test(local) && local.length<=200 ? local : undefined;
           const projection=short ? join(dirname(dest),short+".d.ts") :
             target(provider.file).replace(/\.ts$/,"."+digest+".types.d.ts");
           const spec=typePaths.request(resolve(file),short ? key+"::@self" : key,projection,()=>
@@ -6725,12 +6746,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!recordHeader(provider,header)) throw new SyntaxError("無法確認結構生命週期 "+name);
       return def.recordRegions.length;
     }
-    resolveItems.regionType=(name,nested,regions,args)=>{
+    resolveItems.regionType=(name,nested,regions,args,binding)=>{
       const scope=scopeAt(nested);
-      const use=scope.uses.find(u=>!u.glob && u.local===name);
+      const use=binding ?? scope.uses.find(u=>!u.glob && u.local===name);
       let item=use ? imported(scope,use) : lookup(scope,name,new Set());
       if (!item || item.def.owner.crate.sourceRoot!==root || !item.def.lifetimes) return false;
       const def=item.def;
+      // A projected module has a TS output, but its type declarations
+      // still carry the original Rust lifetime slots before type arguments.
+      if (item.via!==def.owner && projectableType(def)) {
+        const ts=load(item.via.file,"type-only");
+        if (ts && projectedTypes(ts)) return true;
+      }
       if (def.recordRegions && !def.expansion) {
         // lookup rebinds a glob to its consumer. Check the actual export chain.
         if (!use && item.via===scope && def.owner!==scope) {

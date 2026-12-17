@@ -247,7 +247,8 @@ export function borrowedField(tokens:string[],start:number,lifetime:string) {
 export function projectedTypes(ts:string) {
   const match=/^export type \* from "type:([^"]+)::\{([^"}]+)\}";$/m.exec(ts);
   const child=/^export type \* from "\.\/(\w+)\.\{([^"}]+)\}";$/m.exec(ts);
-  const group=match ?? child;
+  const mixed=/^export \* from "\.\/(\w+)\.\{([^"}]+)\}\.exports";$/m.exec(ts);
+  const group=match ?? child ?? mixed;
   if (!group) return;
   const names=new Map<string,string>();
   for (const member of group[2].split(",")) {
@@ -256,5 +257,5 @@ export function projectedTypes(ts:string) {
       throw new SyntaxError("無效的型別轉送 "+member);
     names.set(local,source);
   }
-  return {origin:group[1],relative:!!child,names};
+  return {origin:group[1],relative:!!child || !!mixed,mixed:!!mixed,names};
 }

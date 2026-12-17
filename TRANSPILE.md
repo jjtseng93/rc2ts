@@ -2662,3 +2662,13 @@ rustc_middle/src/ty/mod.rs 的 `pub use self::list::{List, ListWithCachedTypeInf
 取上游的 list 群組單獨翻譯，相似度 66.67%。另用兩個傳回原參照的測試函式從 LLVM crate 匯入，相似度 65.63%。ARM64 Bun、原生 AOT 與 QEMU x64 Bun 都保留兩個物件的身分，原生 AOT causes 為 0。兩架構的 Bun 嚴格檢查都拒絕未轉出的 RawList、混用兩個型別和多傳泛型參數。這是群組和呼叫端測試，尚未完成 ty/mod.rs 全檔。
 
 完整測試 368 項通過，嚴格型別檢查 301 檔通過。五組匯入稽核結果與前版一致，兩架構各完成 41 檔，輸出和其餘 2,236 檔的失敗清單不變。
+
+### 同一個 pub use 群組轉出型別和無資料列舉
+
+以 rustc_middle/src/query/mod.rs 的 `pub use self::system::{QueryMode, QuerySystem, QueryVTable};` 驗證。system.rs 尚未整檔翻譯時，翻譯器會核對公開性、來源、同名值、建構式和列舉資料，再為同目錄的具名子模組群組建立 .exports.ts。這個檔案明列轉出項目，QueryMode 連到依 Rust 宣告產生的數字列舉，QuerySystem 與 QueryVTable 連到 .d.ts。執行期只看得到 QueryMode。混合轉出目前限單一、未改名的 self 子模組群組，尚未涵蓋整份 query/mod.rs 的其他群組。
+
+先前只要轉出端已有 TS，型別解析就可能遺失原本的生命週期位置。例如 QueryVTable<'tcx, C> 的宣告需要兩個型別參數。現在用呼叫端實際的 use 找出提供者，在型別宣告仍由翻譯器補齊時保留生命週期參數。以改名的泛型結構測試，另確認兩架構的 Bun 嚴格檢查會拒絕 new QuerySystem()、QueryMode.Disabled 與只提供一個參數的 QueryVTable。
+
+上游轉出片段相似度 63.64%，在 rustc_query_impl 位置測試兩個接收 QuerySystem 或回傳 QueryMode 的函式，相似度 60.90%。ARM64 Bun、ARM64 原生 AOT 與 QEMU x64 Bun 的結果一致，EnsureOk 為 1，Get 為 0，列舉值比對與物件身分檢查通過，原生 AOT causes 為 0。這些函式是測試輸入，未翻譯完整的 query_vtables.rs 或查詢引擎。
+
+完整測試 370 項與嚴格型別檢查 301 檔通過。五組匯入稽核合併報告不變，ARM64 和 x64 的完整輸出各 41 檔，其餘 2,236 檔失敗清單不變。

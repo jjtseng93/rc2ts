@@ -11516,3 +11516,63 @@ test("alias groups preserve renamed types and refuse same-name value exports in 
       await expect(render(declaration)).rejects.toThrow();
   });
 });
+
+test("mixed query reexports expose QueryMode at runtime and keep the two generic records erased",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_middle/src/query/mod.rs");
+  const client=join(root,"rustc_query_impl/src/query_vtables.rs");
+  const source=readFileSync(file,"utf8").match(/pub use self::system::\{[^}]+\};/)![0];
+  const consumer=`use rustc_middle::query::{QueryMode, QuerySystem};
+pub fn query_mode_for_execution(ensure: bool) -> QueryMode {
+    if ensure { QueryMode::EnsureOk } else { QueryMode::Get }
+}
+pub fn query_system_for_execution(system: &QuerySystem<'_>) -> &QuerySystem<'_> { system }`;
+  await fixture({},async(_,out)=>{
+    const index=moduleIndex(root,out),target=index.target(file),dest=index.target(client);
+    const ts=translate(source,target,index.resolver(file,target,()=>undefined,true));
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    const render=(input:string,provider=ts)=>translate(input,dest,
+      index.resolver(client,dest,p=>p===file ? provider : undefined,true));
+    const result=render(consumer);
+    expect(result).toContain('import { QueryMode, type QuerySystem } from "rustc_middle::query";');
+    expect(similarity(consumer,result)).toBeGreaterThanOrEqual(0.6);
+    await Bun.write(target,ts);
+    await Bun.write(dest,result);
+    await index.writePaths(new Map([[file,ts],[client,result]]));
+    const group=readFileSync(join(out,"rustc_middle/src/query/system.{QueryMode,QuerySystem,QueryVTable}.exports.ts"),"utf8");
+    expect(group).toContain('export { QueryMode } from "enum:rustc_middle::query::system::QueryMode";');
+    expect(group).toContain('export type { QuerySystem, QueryVTable } from "type:rustc_middle::query::system";');
+    const probe=join(out,"probe.ts");
+    await Bun.write(probe,`import * as query from "rustc_middle::query";
+import {query_mode_for_execution as mode,query_system_for_execution as pass} from "./rustc_query_impl/src/query_vtables";
+const system={};
+console.log(Object.keys(query).join(","),mode(false),mode(true),mode(true)===query.QueryMode.EnsureOk,pass(system)===system);`);
+    const run=Bun.spawnSync([process.execPath,probe]);
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("QueryMode 0 1 true true");
+    expect(()=>render(consumer,ts.replace("./system.","./other."))).toThrow("型別轉送與來源不符");
+    expect(()=>render(consumer,ts.replace("QueryMode,",""))).toThrow("型別轉送與來源不符");
+    expect(()=>render(consumer.replace("{ system }","{ QuerySystem() }"))).toThrow();
+  });
+},30000);
+
+test("projected generic records retain lifetime slots through renamed imports",async()=>{
+  const source="pub use self::system::{QueryMode, QuerySystem, QueryVTable};";
+  const input=`use renamed::{QueryMode, QueryVTable as Table};
+pub fn mode_for_cache() -> QueryMode { QueryMode::Get }
+pub fn borrow_table(table: &Table<'_,bool>) -> &Table<'_,bool> { table }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"mod system; "+source,
+    "library/src/system.rs":`pub enum QueryMode { Get, EnsureOk }
+pub struct QuerySystem<'a> { name: &'a str }
+pub struct QueryVTable<'a, T> { value: &'a T }`,
+    "app/Cargo.toml":client,"app/src/lib.rs":input,
+  },async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"library/src/lib.rs"),consumer=join(src,"app/src/lib.rs");
+    const ts=translate(source,index.target(file),index.resolver(file,index.target(file),()=>undefined,true));
+    const render=(body:string)=>translate(body,index.target(consumer),
+      index.resolver(consumer,index.target(consumer),p=>p===file ? ts : undefined,true));
+    expect(render(input)).toContain("Table<unknown, bool>");
+    expect(()=>render(input.replaceAll("Table<'_,bool>","Table<bool>"))).toThrow("型別參數");
+    expect(()=>render(input.replaceAll("Table<'_,bool>","Table<'_,bool,bool>"))).toThrow("型別參數");
+  });
+});

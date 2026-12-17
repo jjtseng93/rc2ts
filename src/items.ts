@@ -641,7 +641,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       payloadTypes.add(name);
       return withRegions(name+"Value",regions,args,true);
     }
-    if (importedType && regions.length && (inSignature || args.length) && resolveUse.regionType?.(name,nested,regions,args.length)) {
+    if (importedType && regions.length && (inSignature || args.length) && resolveUse.regionType?.(name,nested,regions,args.length,uses.find(u=>!u.glob && u.local===name))) {
       return withRegions(name,regions,args);
     }
     if (args.length) return name+"<"+args.join(", ")+">";
