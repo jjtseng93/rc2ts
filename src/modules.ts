@@ -103,6 +103,7 @@ type Scope = Directives & {
   children: Map<string, Scope>;
   locals: {use:Directives["uses"][number]; frames:Directives["uses"][]}[];
   rules: Map<string,Rule[]>;
+  blockCalls?:{path:string[];args:string[];frames:Use[][];textual?:TextualMacro;depth:number}[];
   localMacros: Map<string,SymbolDef>;
   localEnums: {def:SymbolDef;frame:Directives["uses"]}[];
   localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope;textual?:TextualMacro}[];
@@ -376,13 +377,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const earlier = scope.names.get(name);
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
-      // The trait and the built-in macro (e.g. Copy) occupy different
-      // namespaces. Keep the type binding independent of source order.
-      if (earlier?.kind==="trait" && kind==="macro") {
+      // A macro may share a name with a trait or function in either order.
+      if ((earlier?.kind==="trait" || earlier?.kind==="fn") && kind==="macro") {
         if (earlier.companionMacro) throw new SyntaxError("重複宣告 "+name);
         earlier.companionMacro=def;
       } else if (!earlier || kind!=="const") {
-        if (earlier?.kind==="macro" && kind==="trait") def.companionMacro=earlier;
+        if (earlier?.kind==="macro" && (kind==="trait" || kind==="fn")) def.companionMacro=earlier;
         scope.names.set(name,def);
       }
       if (kind==="fn" && !depth && !foreign && tokens[end+2]==="<" && tokens[end+3]==="'" &&
@@ -796,48 +796,87 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       continue;
     }
     if (i <= start) throw new SyntaxError("非預期的模組結尾");
-    const frames: Directives["uses"][] = [];
-    for (let j=start; j<i; j++) {
-      if (tokens[j] === "{") frames.unshift([]);
-      if (tokens[j] === "}") frames.shift();
-      if (frames.length && tokens[j]==="enum" && /^[a-zA-Z_]\w*$/.test(tokens[j+1] ?? "")) {
-        const brace=tokens.indexOf("{",j+2);
-        if (brace>0 && brace<i) {
-          const variants:string[]=[];
-          const last=groupEnd(tokens,brace)-1;
-          for (let k=brace+1;k<last;) {
-            if (tokens[k]==="#") { k=groupEnd(tokens,k+1); continue; }
-            variants.push(tokens[k++]);
-            while (k<last && tokens[k]!==",") k=["{","[","("].includes(tokens[k]) ? groupEnd(tokens,k) : k+1;
-            k++;
-          }
-          scope.localEnums.push({frame:frames[0],def:{owner:scope,name:tokens[j+1],kind:"enum",variants,vis:""}});
-          j=last;
-          continue;
-        }
-      }
-      if (frames.length && tokens[j] === "mod" && tokens[j+2] === "{" && tokens[j-1] !== "::") {
-        const end = groupEnd(tokens,j+2);
-        scope.localModules.push({name:tokens[j+1],body:tokens.slice(j+3,end-1),frame:frames[0],textual:scope.textual});
-        j=end-1;
-        continue;
-      }
-      if (tokens[j] === "use" && tokens[j+1] !== "$" && tokens[j+1] !== "<" && tokens[j-1] !== "$" && tokens[j-1] !== "::" &&
-          ["{",";","}"].includes(tokens[j-1])) {
-        const local: Directives = {uses:[],modules:[]};
-        const next = readDirective(tokens,j,local);
-        if (next > j) {
-          frames[0]?.push(...local.uses);
-          for (const use of local.uses) scope.locals.push({use,frames:[...frames]});
-          j = next-1;
-          continue;
-        }
-      }
-      if (tokens[j-1] !== "::" || tokens[j-2]==="self") scope.references.add(tokens[j]);
-      if (tokens[j+1] === "::") scope.qualified.add(tokens[j]);
-    }
+    scanLocals(scope,tokens,start,i,[],scope.textual);
   }
 }
+
+function blockRules(rules:Rule[],args:string[]) {
+  return rules.some(({expansion:e})=>
+    (e[0]==="{" && (e.includes("use") || args.includes("use"))) || (e[0]==="$" && e[1]==="crate" && e.includes("!")));
+}
+
+function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use[][],textual?:TextualMacro,depth=0) {
+  let opaqueUntil=start;
+  const bindings:(TextualMacro|undefined)[]=[];
+  for (let j=start; j<i; j++) {
+    if (frames.length && j>=opaqueUntil && tokens[j]==="macro_rules" && tokens[j+1]==="!" &&
+        ["(","[","{"].includes(tokens[j+3])) {
+      const end=groupEnd(tokens,j+3);
+      textual={name:tokens[j+2],rules:importRules(tokens.slice(j+4,end-1)),previous:textual};
+      j=end-1;
+      continue;
+    }
+    if (frames.length && j>=opaqueUntil && tokens[j+1]==="!" &&
+        ["(","[","{"].includes(tokens[j+2]) && /^[a-zA-Z_]\w*$/.test(tokens[j])) {
+      const end=groupEnd(tokens,j+2);
+      opaqueUntil=end;
+      let first=j;
+      while (first>=start+2 && tokens[first-1]==="::" &&
+          (/^[a-zA-Z_]\w*$/.test(tokens[first-2]) || tokens[first-2].startsWith("$crate:"))) first-=2;
+      const path=tokens.slice(first,j+1).filter(t=>t!=="::");
+      let binding=path.length===1 ? textual : undefined;
+      while (binding && binding.name!==tokens[j]) binding=binding.previous;
+      const args=tokens.slice(j+3,end-1);
+      if (!binding || blockRules(binding.rules,args))
+        (scope.blockCalls??=[]).push({path,args,frames:[...frames],textual,depth});
+    }
+    // An invocation's argument trees are not independent Rust blocks.
+    // Only scan their imports if the selected rule expands them.
+    if (j<opaqueUntil) {
+      if (tokens[j-1]!=="::" || tokens[j-2]==="self") scope.references.add(tokens[j]);
+      if (tokens[j+1]==="::") scope.qualified.add(tokens[j]);
+      continue;
+    }
+    if (tokens[j] === "{") { frames.unshift([]); bindings.push(textual); }
+    if (tokens[j] === "}") { frames.shift(); textual=bindings.pop(); }
+    if (frames.length && tokens[j]==="enum" && /^[a-zA-Z_]\w*$/.test(tokens[j+1] ?? "")) {
+      const brace=tokens.indexOf("{",j+2);
+      if (brace>0 && brace<i) {
+        const variants:string[]=[];
+        const last=groupEnd(tokens,brace)-1;
+        for (let k=brace+1;k<last;) {
+          if (tokens[k]==="#") { k=groupEnd(tokens,k+1); continue; }
+          variants.push(tokens[k++]);
+          while (k<last && tokens[k]!==",") k=["{","[","("].includes(tokens[k]) ? groupEnd(tokens,k) : k+1;
+          k++;
+        }
+        scope.localEnums.push({frame:frames[0],def:{owner:scope,name:tokens[j+1],kind:"enum",variants,vis:""}});
+        j=last;
+        continue;
+      }
+    }
+    if (frames.length && tokens[j] === "mod" && tokens[j+2] === "{" && tokens[j-1] !== "::") {
+      const end = groupEnd(tokens,j+2);
+      scope.localModules.push({name:tokens[j+1],body:tokens.slice(j+3,end-1),frame:frames[0],textual});
+      j=end-1;
+      continue;
+    }
+    if (tokens[j] === "use" && tokens[j+1] !== "$" && tokens[j+1] !== "<" && tokens[j-1] !== "$" && tokens[j-1] !== "::" &&
+        ["{",";","}"].includes(tokens[j-1])) {
+      const local: Directives = {uses:[],modules:[]};
+      const next = readDirective(tokens,j,local);
+      if (next > j) {
+        frames[0]?.push(...local.uses);
+        for (const use of local.uses) scope.locals.push({use,frames:[...frames]});
+        j = next-1;
+        continue;
+      }
+    }
+    if (tokens[j-1] !== "::" || tokens[j-2]==="self") scope.references.add(tokens[j]);
+    if (tokens[j+1] === "::") scope.qualified.add(tokens[j]);
+  }
+}
+
 
 function ancestor(scope: Scope, vis: Visibility): Scope | undefined {
   if (vis === "pub") return;
@@ -1735,6 +1774,46 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       cursor=end;
     }
+  }
+
+  // An expression macro can add imports to its own block. Keep the
+  // caller's enclosing frames and never install these as module imports.
+  function expandBlockCalls(scope:Scope) {
+    const calls=scope.blockCalls;
+    if (!calls) return;
+    // scanLocals appends nested invocations to the same work list.
+    for (const call of calls) {
+      let {path,args}=call;
+      let binding=path.length===1 ? call.textual : undefined;
+      while (binding && binding.name!==path[0]) binding=binding.previous;
+      for (let depth=call.depth; ;depth++) {
+        if (depth>=128) throw new SyntaxError("巨集展開過深");
+        const local=depth===call.depth && !binding && call.frames.some(frame=>frame.some(u=>u.glob || u.local===path[0]))
+          ? imported(scope,{path,local:path.at(-1)!,glob:false,vis:""},call.frames) : undefined;
+        if (!local && !binding && path.length===1 && !scope.uses.some(u=>u.glob || u.local===path[0])) break;
+        const def=binding ? undefined : (local ?? macroPath(scope,path,new Set()))?.def;
+        if (def && def.kind!=="macro") break;
+        const rules=binding?.rules ?? def?.macroRules ?? def?.owner.rules.get(def.name);
+        if (!rules || !blockRules(rules,args)) break;
+        const origin=def ? macroOrigin(def.owner.crate,scope.crate) : "crate";
+        const expanded=expandImports(rules,args,origin);
+        if (!expanded) break;
+        if (expanded[0]==="{" && groupEnd(expanded,0)===expanded.length) {
+          const body=configure(expanded,scope.crate.cfg,true);
+          scanLocals(scope,body,0,body.length,[...call.frames],call.textual,depth+1);
+          break;
+        }
+        if (expanded[0]!==origin || expanded[1]!=="::") break;
+        let last=2;
+        while (expanded[last+1]==="::") last+=2;
+        if (expanded[last+1]!=="!" || !["(","[","{"].includes(expanded[last+2]) ||
+            groupEnd(expanded,last+2)!==expanded.length) break;
+        path=expanded.slice(0,last+1).filter(t=>t!=="::");
+        args=expanded.slice(last+3,-1);
+        binding=undefined;
+      }
+    }
+    scope.blockCalls=undefined;
   }
 
   function markExpansion(scope:Scope,expansion:NonNullable<SymbolDef["expansion"]>) {
@@ -6115,7 +6194,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (seen.has(scope)) return;
       seen.add(scope);
       expandDeclarations(scope,new Set());
-      for (const local of scope.localModules) if (local.scope) visit(local.scope);
+      expandBlockCalls(scope);
+      for (const [n,local] of scope.localModules.entries()) {
+        local.scope??=scopeFor(scope.file,scope.crate,join(scope.dir,local.name),scope,
+          [...scope.inline,"#"+n,local.name],local.body,local.textual);
+        visit(local.scope);
+      }
       for (const mod of scope.modules) {
         try { visit(child(scope,mod.name)!); }
         catch (e) {

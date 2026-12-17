@@ -9593,3 +9593,130 @@ test("qualified calls follow renamed function exports without accepting type-onl
     expect(()=>render(file)).toThrow("函式轉送");
   });
 });
+
+test("block macro imports stay in the expansion and resolve at the invocation",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Shared;
+#[macro_export] macro_rules! within {
+    ($name:ident) => {{ use $crate::Shared as $name; use super::Parent; }}
+}
+#[macro_export] macro_rules! delegate {
+    ($name:ident) => { $crate::within!($name) }
+}`,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":`pub struct Parent;
+macro_rules! bind { ($n:ident) => {{ use super::$n; }} }
+mod child;`,
+    "client/src/child.rs":`fn run() {
+    bind!(Parent);
+    renamed::delegate!(Alias);
+    renamed::within!(Other);
+}
+fn untouched() { use self::Alias; }`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const rows=m.audit().records.filter(r=>r.file==="client/src/child.rs");
+    expect(rows.filter(r=>r.path==="super::Parent" && r.status==="resolved")).toHaveLength(3);
+    expect(rows.filter(r=>r.detail==="library/src/lib.rs" && r.path==="library::Shared")).toHaveLength(2);
+    expect(rows.filter(r=>r.status==="unresolved").map(r=>r.path)).toEqual(["self::Alias"]);
+    expect(m.resolvePath(join(src,"client/src/child.rs"),["self","Other"])).toBeUndefined();
+    expect(m.audit().records.filter(r=>r.file==="client/src/child.rs")).toEqual(rows);
+  });
+});
+
+test("asm types macro expands nested expression lists and audits its block use",async()=>{
+  const asm=readFileSync("compiler/rustc_target/src/asm/mod.rs","utf8");
+  const definition=asm.match(/macro_rules! types \{[^]+?\n\}/)![0];
+  const rules=importRules(rustTokens(definition).slice(4,-1));
+  const expanded=expandImports(rules,rustTokens("_: I8, I16; neon: VecI8(8), I64; sve: SveVecI8;"));
+  expect(expanded).toEqual(rustTokens(`{ use super::InlineAsmType::*;
+    &[(I8,None),(I16,None),(VecI8(8),Some(rustc_span::sym::neon)),
+    (I64,Some(rustc_span::sym::neon)),(SveVecI8,Some(rustc_span::sym::sve)),] }`));
+  const files:Record<string,string>={"Cargo.toml":manifest,"src/lib.rs":`pub enum InlineAsmType { I8, I16 }
+${definition}
+mod x86; mod aarch64;`};
+  for (const arch of ["x86","aarch64"]) {
+    const rs=readFileSync("compiler/rustc_target/src/asm/"+arch+".rs","utf8");
+    files["src/"+arch+".rs"]="fn supported() {"+rs.match(/types! \{[^}]*\}/g)!.join(";")+"}";
+  }
+  await fixture(files,async(src,out)=>{
+    const rows=moduleIndex(src,out).audit().records;
+    for (const [arch,count] of [["x86",7],["aarch64",4]] as const)
+      expect(rows.filter(r=>r.file==="src/"+arch+".rs" && r.path==="super::InlineAsmType::*" && r.status==="resolved")).toHaveLength(count);
+  });
+});
+
+test("rustc_public run and run_with_tcx import driver names in the caller's block",async()=>{
+  const original=readFileSync("compiler/rustc_public/src/rustc_internal/mod.rs","utf8");
+  const sources:Record<string,string>={
+    "rustc_public/src/lib.rs":"pub mod rustc_internal; pub enum CompilerError { Skipped }",
+    "rustc_public/src/rustc_internal.rs":original.slice(original.indexOf("#[macro_export]\nmacro_rules! run {")),
+    "rustc_driver/src/lib.rs":"pub trait Callbacks {} pub enum Compilation { Stop, Continue } pub fn compiler_entrypoint() {}",
+    "rustc_middle/src/lib.rs":"pub mod ty { pub struct TyCtxt; }",
+    "rustc_interface/src/lib.rs":"pub mod interface {}",
+    "client/src/lib.rs":`fn one() { start!(args, callback); use rustc_public::run as start; }
+fn two() { rustc_public::run_with_tcx!(args, callback); }`,
+    "../sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "../sys/std/src/lib.rs":"pub mod ops { pub enum ControlFlow { Break, Continue } }",
+  };
+  const deps=["rustc_driver","rustc_middle","rustc_interface","rustc_public"];
+  for (const name of deps) sources[name+"/Cargo.toml"]=manifest.replace("demo",name);
+  sources["client/Cargo.toml"]=manifest+"\n[dependencies]\n"+deps.map(n=>n+'={path="../'+n+'"}').join("\n");
+  await fixture(sources,async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const rows=m.audit().records.filter(r=>r.file==="client/src/lib.rs");
+    expect(rows.filter(r=>r.status!=="resolved" && r.status!=="dependency")).toEqual([]);
+    for (const path of ["rustc_driver::Callbacks","rustc_driver::Compilation","rustc_driver::compiler_entrypoint",
+        "rustc_middle::ty::TyCtxt","rustc_interface::interface","rustc_public::rustc_internal",
+        "rustc_public::CompilerError","std::ops::ControlFlow"])
+      expect(rows.filter(r=>r.path===path)).toHaveLength(2);
+    expect(m.audit().records.filter(r=>r.file==="client/src/lib.rs")).toEqual(rows);
+  });
+});
+
+test("block macro uses keep enclosing aliases, skip unused definitions and stay repeatable",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod source { pub struct Value; }
+macro_rules! inner { () => {{ use imported::Value; }} }
+macro_rules! outer { () => {{ use crate::source as imported; inner!(); }} }
+fn example() {
+    macro_rules! unused { () => {{ use missing::Wrong; }} }
+    stringify!({ use missing::NotAnImport; });
+    { macro_rules! inner { () => {{ use crate::source::Value as Local; }} } inner!(); }
+    outer!();
+}`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const rows=m.audit().records;
+    expect(rows.map(r=>r.path).sort()).toEqual(["crate::source","crate::source::Value","imported::Value"]);
+    expect(rows.every(r=>r.status==="resolved")).toBe(true);
+    expect(m.audit().records).toEqual(rows);
+  });
+});
+
+test("expression wrappers can share a name with a function and forward a block with imports",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod source { pub struct Value; }
+mod print {
+    mod pretty {
+        macro_rules! define_helper {
+            ($name:ident) => {
+                pub macro $name($e:expr) {{ let _guard = (); $e }}
+                pub fn $name() -> bool { true }
+            }
+        }
+        define_helper!(guard);
+    }
+    pub use self::pretty::*;
+}
+fn example() {
+    print::guard!({ use crate::source::Value; });
+}`,
+  },async(src,out)=>{
+    const rows=moduleIndex(src,out).audit().records;
+    expect(rows.filter(r=>r.path==="crate::source::Value").map(r=>r.status)).toEqual(["resolved"]);
+  });
+});

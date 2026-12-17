@@ -2278,3 +2278,15 @@ pub use upstream::* 可能只轉送一部分公開名稱，也可能在純轉送
 ### 含 feature 屬性的 crate 入口（實驗暫停）
 
 rustc/src/main.rs 開頭的 #![feature(rustc_private)] 使翻譯器走到簡易 main 解析。以暫存副本嘗試讓 #![feature(...)] 開頭的檔案走一般項目翻譯，保留模組探索時的屬性。整樹試跑在 rustc_codegen_cranelift/example/issue-72793.rs 的 pub trait T { type Item; } 停下，現有關聯型別輸出相似度 30.56%。未採用此實驗，也未調降門檻。
+
+### 表達式巨集的區塊匯入（已補入稽核，函式本體翻譯仍待完成）
+
+直接掃描巨集參數會把 stringify! 和 quote! 的內容誤認成當前作用域的程式碼，也看不到巨集展開才引入的 use。現在記住呼叫點的外層區塊、別名和當時有效的 macro_rules!，選到規則後才掃描展開的區塊。支援以分號結束的巢狀 expr 重複，以及透過 $crate 委派給下一個巨集。尚未支援的巨集若在參數內帶有匯入，仍有漏查的可能。
+
+rustc_target/src/asm/mod.rs 的 types! 會在區塊內匯入 super::InlineAsmType::*，讓呼叫處可以寫 I8 等變體短名。整樹找到 65 處，包含 x86 的 7 處和 aarch64 的 4 處。rustc_middle 的 define_helper! 同時產生同名函式和巨集，分開保留後，rustc_codegen_llvm/src/builder.rs 傳給 with_no_trimmed_paths! 的區塊內兩處 std::fmt::Write 都能解析。
+
+與前版逐筆比較，ARM64 和 x64 各新增 24,622 筆匯入紀錄，包含一般和單元測試目標，主要來自 tracing。各移除 6 筆，均為 rustc_macros 中 quote! 模板的 _analyzer_hints、kw_generated、sym_generated。fallback 新增 12,783 筆、移除 3 筆。三組稽核均無未解析紀錄。
+
+巢狀巨集測資相似度 62.96%，函式轉匯出回歸測資為 67.10%、63.64%、64.20%。兩組 ARM64 原生 AOT causes 均為 0，與 ARM64 Bun、QEMU x64 Bun 執行結果一致。這些測資驗證既有輸出路徑，尚未執行完整的 rustc 巨集本體。兩架構整樹輸出和錯誤清單與前版一致，各完整翻譯 31 / 2,277 檔。
+
+完整測試 314 項通過，嚴格型別檢查 279 檔通過。

@@ -95,7 +95,9 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       else if (kind === "expr" && (i+4 === pattern.length || [",",";"].includes(pattern[i+4]) ||
                ["$(,","$(;"].includes(pattern.slice(i+4,i+7).join("")))) {
         const stop = pattern[i+4] === "$" ? pattern[i+6] : pattern[i+4] ?? separator;
-        while (pos < args.length && args[pos] !== stop) {
+        // In $( $value:expr ),+ ; the last expression ends at the
+        // enclosing semicolon. A semicolon inside a group stays opaque.
+        while (pos < args.length && args[pos] !== stop && args[pos]!==";") {
           pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
         }
         if (start === pos) return -1;
