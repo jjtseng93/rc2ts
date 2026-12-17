@@ -18,6 +18,8 @@ export type Directives = {
   mixedImport?:boolean;
   localTypeGroup?: {path:string; write:(body:string)=>void};
   tupleConstructors?:boolean;
+  groupedVariants?:Set<string>;
+  emptyVectors?:Set<string>;
   vectorWrapper?:boolean;
   displayRecord?:import("./record-display").DisplayRecord;
   flagCalls?:Set<string>;
@@ -102,6 +104,7 @@ export type ResolveUse = {
   regionType?: (name:string,nested:string[])=>boolean;
   enumLayout?: (name:string,nested:string[],signature?:boolean,uses?:Use[])=>EnumLayout|undefined;
   dispatchVariants?:(binding:Use,debug:boolean)=>readonly string[]|undefined;
+  unitMember?:(binding:Use,id:string)=>boolean;
   discriminant?:(name:string,member:string,nested:string[],uses:Use[],frames:Use[][])=>number|undefined;
   unitVariants?: (name:string,nested:string[],use?:Use,globs?:Use[])=>readonly string[]|undefined;
   unitPattern?: (name:string,parts:string[],nested:string[],frames:Use[][])=>string|undefined;

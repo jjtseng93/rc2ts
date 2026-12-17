@@ -1976,3 +1976,11 @@ ARM64 Native AOT causes 0。Bun、ARM64 原生程式與 QEMU x64 Bun 的四筆�
 把 allocator 的 ALLOC_ERROR_HANDLER 傳入 rustc_span::{Symbol}、經 types/rustc_span 轉送後再呼叫 global_fn_name，原先嚴格檢查會報 TS2322 和 TS2345。現在透過定義來源辨別 rustc_span::symbol::Symbol，讓型別宣告產生器與符號常數使用同一判斷。ByteSymbol 等其他型別仍保留原本的獨立身分。
 
 兩架構整樹重建只變動 symbol.types.d.ts，完整翻譯仍各 29 檔。diagnostic_items.rs 相似度 60.06%，allocator.rs 維持 66.65%。跨模組測試通過嚴格檢查，ARM64 Native AOT causes 0，Bun、ARM64 原生程式和 QEMU x64 Bun 皆輸出 __rust_alloc_error_handler。合併匯入稽核與上版一致。
+
+### 讓群組匯入的列舉同時提供型別與建構函式
+
+以 rustc_attr_ir/src/data_structures.rs 的 RustcAutodiff、兩個 impl 及 AutoDiffItem 為消費端，取用原始碼中這段需要的匯入和 derive。在 rustc_ast/src/expand/autodiff_attrs.rs 整檔尚未翻譯時，也能經原本的群組 use 取得 DiffMode 和 DiffActivity。後者混合無資料變體與帶 Option<u32> 的變體，建構函式保留原始位置，Some(0) 和 None 分別保留 0 和 null。解析時檢查定義端的 Option 與純量是否被遮蔽。
+
+只匯出建構函式物件會讓欄位反覆出現 Variant<typeof ...>。省略工廠回傳型別又會把可變欄位限縮到初始變體，嚴格檢查無法通過。現在由自動產生的群組模組同名轉送值和型別，保留 class 呼叫位置和明確的工廠回傳型別。只有在確認 thin-vec 來源與空建構函式簽名後，才會用相容層的 Vec.new() 建立獨立空陣列。這不涵蓋 ThinVec 的記憶體佈局或其他方法。
+
+DiffMode 宣告相似度 89.80%，DiffActivity 宣告 66.67%，消費端片段 62.45%。兩架構探針嚴格檢查通過，ARM64 Native AOT causes 0。Bun、ARM64 原生與 QEMU x64 Bun 的判斷方法、向量、TypeTree 及中文與 emoji 名稱結果一致。增量輸出保留同名型別。兩個來源檔都尚未完整翻譯，整樹完整輸出仍各 29 檔，合併匯入稽核與上版一致。DiffMode::all_modes 所需的列舉 impl 及符號切片仍待處理。

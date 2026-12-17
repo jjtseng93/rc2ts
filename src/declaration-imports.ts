@@ -128,7 +128,7 @@ export function opaqueDeclarations(module:string,items:ReadonlyMap<string,string
 // Aggregate verified enum exports without claiming the complete Rust module.
 // Rebuild from all live consumers so incremental runs retain sibling imports.
 export type ForwardMember={name:string;from:string;typeOnly:boolean;namespace?:boolean};
-export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; variant?:string; types?:string; indexName?:string; extra?:ForwardMember[]};
+export type EnumNamespace = string | {spec:string; key:string; target:string; local:string; variant?:string; variantType?:boolean; types?:string; indexName?:string; extra?:ForwardMember[]};
 
 export async function enumNamespaces(out:string,paths:Map<string,string>,users:Record<string,string[]>|undefined,
                                      active:Map<string,EnumNamespace[]>,previous?:Record<string,EnumNamespace[]>,
@@ -142,6 +142,9 @@ export async function enumNamespaces(out:string,paths:Map<string,string>,users:R
       users?.[file]?.includes(source(request)) || dependencies?.[file]?.includes(source(request)));
     if (live.length) namespaces.set(file,live);
   }
+  const typed=new Set<string>();
+  for (const requests of namespaces.values()) for (const r of requests)
+    if (typeof r!=="string" && r.variantType) typed.add(JSON.stringify([r.key,r.local,r.spec]));
   for (const request of [...namespaces.values()].flat().sort((a,b)=>source(a).localeCompare(source(b)))) {
     const spec=source(request);
     const path=paths.get(spec);
@@ -187,8 +190,10 @@ export async function enumNamespaces(out:string,paths:Map<string,string>,users:R
       throw new SyntaxError("無效的列舉變體 "+spec);
     // Forward the actual member (including constructor identity), never an
     // ordinal guessed from the subset of variants visible to this consumer.
-    const line=variant===undefined
-      ? "export { "+name+(name===local ? "" : " as "+local)+" } from "+JSON.stringify(spec)+";"
+    const binding="{ "+name+(name===local ? "" : " as "+local)+" } from "+JSON.stringify(spec)+";";
+    const line=variant===undefined && typed.has(JSON.stringify([key,local,spec]))
+      ? "import "+binding+"\nexport { "+local+" };\nexport type "+local+' = import("@rc2ts/compat").Variant<typeof '+local+">;"
+      : variant===undefined ? "export "+binding
       : "import { "+name+" as $"+local+" } from "+JSON.stringify(spec)+";\nexport const "+local+" = $"+local+"."+variant+";";
     if (group.exports.has(local) && group.exports.get(local)!==line)
       throw new SyntaxError("列舉轉送衝突 "+key+"::"+local);

@@ -106,6 +106,7 @@ type Scope = Directives & {
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
   emptyBits?:Set<string>;
+  emptyConstructors?:Set<string>;
   constructors?:Map<string,CheckedConstructor>;
   recordMembers?:Map<string,Map<string,RecordConstant>>;
   qualified: Set<string>;
@@ -527,6 +528,16 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
+      if (!foreign && !depth && tokens[end+1]==="<" && tokens[end+3]===">" &&
+          tokens.slice(end+5,end+9).join(" ")==="< "+tokens[end+2]+" > {") {
+        const type=tokens[end+4],param=tokens[end+2];
+        for (let j=end+9;j<i-1;j++) {
+          if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+          if (tokens[j]==="pub" && tokens.slice(j,j+12).join(" ")===
+              "pub const fn new ( ) -> "+type+" < "+param+" > {")
+            (scope.emptyConstructors ??= new Set()).add(type);
+        }
+      }
       // Record only implementations that actually survived cfg and expansion.
       if (!foreign && name==="Bits" && tokens[end+2]==="for" &&
           tokens.slice(end+4,end+12).join(" ")==="{ const EMPTY : "+tokens[end+3]+" = 0 ;")
@@ -869,8 +880,25 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     stringEnums.set(def,code);
     return code;
   }
-  function projectString(def:SymbolDef,key:string) {
-    const code=stringEnum(def)!;
+  // Option reserves null, so only accept scalar payloads that cannot
+  // themselves be null. Check bindings in the enum's defining module.
+  const scalars=new Map([["u32","number"],["i32","number"],["bool","boolean"],["u64","bigint"],["i64","bigint"]]);
+  const optionalScalars=new Set(scalars.keys());
+  function scalarEnum(def:SymbolDef) {
+    const string=stringEnum(def);
+    if (string) return string;
+    if (def.layout!=="tuple" || !def.enumBody?.includes("Option") || def.recordVariants || def.choice ||
+        def.parameters?.length!==0 || def.lifetimes || def.owner.crate.sourceRoot!==root || tsName(def.name)!==def.name) return;
+    const items=tupleMembers(def.enumBody,optionalScalars);
+    if (!items?.some(m=>m.path)) return;
+    const owner=def.owner;
+    if (owner.typePrelude===false || owner.uses.some(u=>u.glob) ||
+        ["Option",...items.flatMap(m=>m.path ?? [])].some(id=>owner.names.has(id) ||
+          owner.uses.some(u=>u.local===id))) return;
+    return tupleObject(def.name,items,([type])=>scalars.get(type)!+" | null")+"\n";
+  }
+  function projectScalar(def:SymbolDef,key:string) {
+    const code=scalarEnum(def)!;
     checkSimilarity(key,"pub enum "+def.name+" { "+def.enumBody!.join(" ")+" }",code);
     return code;
   }
@@ -930,7 +958,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return shape;
   }
   function projectable(def:SymbolDef) {
-    return !!genericShape(def) || (!!def.enumBody && (def.unitOnly || !!stringEnum(def) || !!indexEnum(def)));
+    return !!genericShape(def) || (!!def.enumBody && (def.unitOnly || !!scalarEnum(def) || !!indexEnum(def)));
   }
   function projectUnit(def:SymbolDef,body:string[],key:string) {
     const projection=numericEnum(def.name,body,key,def.deriveDefault);
@@ -2245,7 +2273,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!body) throw new SyntaxError("缺少列舉內容 "+key);
         if (def.unitOnly) return projectUnit(def,body,key);
         if (def.expandedEnum) return macroEnum(def.name,body,key,path=>staticCow(via,path));
-        return projectString(def,key);
+        return projectScalar(def,key);
       });
     }
     function appliedType(def:SymbolDef,runtime=false) {
@@ -2580,13 +2608,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function namespaceFile(via:Scope,internal=false) {
         return target(via.file).replace(/\.ts$/,via.inline.map(id=>"."+id).join("")+(internal ? ".crate.enums.ts" : ".enums.ts"));
       }
-      function requestNamespace(spec:string,view?:{via:Scope;local:string;variant?:string;types?:string;indexName?:string;extra?:ForwardMember[];internal?:boolean}) {
+      function requestNamespace(spec:string,view?:{via:Scope;local:string;variant?:string;types?:string;indexName?:string;extra?:ForwardMember[];internal?:boolean;variantType?:boolean}) {
         const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
         if (view) {
           const internal=view.internal || view.types?.startsWith("crate-types/");
           const path=namespaceFile(view.via,internal);
           const key=(internal ? "crate/" : "")+rustPath(view.via).replaceAll("::","/");
-          requests.add({spec,key,local:view.local,variant:view.variant,types:view.types,indexName:view.indexName,extra:view.extra,
+          requests.add({spec,key,local:view.local,variantType:view.variantType,variant:view.variant,types:view.types,indexName:view.indexName,extra:view.extra,
             target:"./"+relative(out,path).split(sep).join("/")});
         } else requests.add(spec);
         namespaceRequests.set(resolve(file),requests);
@@ -3204,10 +3232,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         for (const scopes of groups.values()) for (const [via,entries] of scopes) {
           if (entries.length<2) continue;
           const spec=JSON.stringify(rustPath(via).replaceAll("::","/"));
-          for (const {item,original} of entries) {
+          for (const {item,original,u} of entries) {
             const name=original.name;
             const view=via===item.def.owner && name===item.def.name ? undefined : {via,local:name};
-            enumProvider(item,{qualified:true,view});
+            if (directives.groupedVariants && item.def.layout==="tuple" && scalarEnum(item.def)) {
+              const spec=providers.get(item.def)!;
+              requestNamespace(JSON.parse(spec),{via,local:name,variantType:true});
+              runtimeCompatUsers.add(resolve(file));
+              directives.groupedVariants.add(u.local);
+            } else enumProvider(item,{qualified:true,view});
             groupedEnums.set(item,{spec,name});
           }
         }
@@ -3566,6 +3599,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
+          if (directives.emptyVectors?.has(u.local)) {
+            const def=item.def,crate=def.owner.crate;
+            if (u.vis || block || nested.length || item.variant || def.kind!=="struct" || def.name!=="ThinVec" ||
+                def.parameters?.length!==1 || crate.name!=="thin_vec" || def.owner!==rootScope(crate) ||
+                !def.owner.emptyConstructors?.has(def.name) || !packages.get("thin-vec")?.some(p=>p.dir===crate.sourceRoot) ||
+                !directives.compat || tsName(key)!==key)
+              throw new SyntaxError("無法確認空向量 "+u.local);
+            validateDeclaration(def,key,directives.signatureArities?.get(u.local) ?? new Set([1]));
+            directives.compat.add(key==="Vec" ? "Vec" : "Vec as "+key);
+            continue;
+          }
           if (!u.vis && !block && !nested.length && appliedValues.get(u.local)===item.def) {
             const spec=appliedType(item.def,true);
             if (!spec) throw new SyntaxError("無法載入列舉別名 "+u.local);
@@ -4118,7 +4162,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const ref=(t:SymbolDef)=>'import("'+requestTypes(t.owner,declaredTypes(t.owner),rustPath(t.owner,t.name))+'").'+t.name+'<R>';
       const enumKey=rustPath(def.owner,def.name);
       const spec=enumPaths.request(resolve(file),enumKey,target(def.owner.file).replace(/\.ts$/,"."+def.name+".enum.ts"),
-        ()=>projectString(def,enumKey));
+        ()=>projectScalar(def,enumKey));
       const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
       requests.add(spec);
       namespaceRequests.set(resolve(file),requests);
@@ -4579,7 +4623,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ref) return {name:path.join("."),packageType:{...ref,crateModule:path[1]}};
       }
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
-          !stringEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
+          !scalarEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first)))) {
         // Keep crate-visible names out of the public type namespace. All
         // members of one local module path must select the same namespace.
@@ -5278,10 +5322,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Without a runtime provider, an erased declaration is already the
       // value type. Variant<typeof E> requires the constructor object.
       if ((item?.def.layout==="tuple" || (signature && item?.def.layout==="payload")) && !item.def.expandedEnum &&
-          !(aliases && managed && item.def.owner.file!==scope.file && (stringEnum(item.def) || indexEnum(item.def))) &&
+          !(aliases && managed && item.def.owner.file!==scope.file && (scalarEnum(item.def) || indexEnum(item.def))) &&
           (item.via.file===scope.file || load(item.via.file)===undefined) &&
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;
+    };
+    resolveItems.unitMember=(binding,id)=>{
+      const owner=scopeAt([]),item=imported(owner,binding);
+      if (!item || item.variant || !visible(item,owner)) return false;
+      const def=item.def;
+      if (def.unitOnly) return !!def.variants?.includes(id);
+      return !!(scalarEnum(def) && tupleMembers(def.enumBody!,optionalScalars)?.some(m=>m.name===id && !m.path));
     };
     if (aliases && managed) resolveItems.dispatchVariants=(binding,debug)=>{
       const scope=scopeAt([]),ref=imported(scope,binding);

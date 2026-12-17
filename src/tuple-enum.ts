@@ -10,7 +10,7 @@ export type TuplePattern=Map<string,TupleBranch>;
 
 // Unlike a nested single-payload pattern, a branch can bind several
 // fields. Retain their paths separately even when a pattern uses "_".
-export function tupleFields(body:string[]) {
+export function tupleFields(body:string[],optionalScalars?:Set<string>) {
   const fields=new Map<string,string[][]>();
   const id=(s:string)=>!!s && /^[a-zA-Z_]\w*$/.test(s) && tsName(s)===s && s!=="__proto__";
   for (let i=0;i<body.length;) {
@@ -21,7 +21,11 @@ export function tupleFields(body:string[]) {
       i++;
       do {
         const path=[body[i++]];
-        while (body[i]==="::") { i++; path.push(body[i++]); }
+        if (optionalScalars) {
+          if (path[0]!=="Option" || body[i++]!=="<" || !optionalScalars.has(body[i]) || body[i+1]!==">") return;
+          path[0]=body[i];
+          i+=2;
+        } else while (body[i]==="::") { i++; path.push(body[i++]); }
         if (!path.every(id)) return;
         paths.push(path);
         if (body[i]!==",") break;
@@ -35,8 +39,8 @@ export function tupleFields(body:string[]) {
   if (fields.size) return fields;
 }
 
-export function tupleMembers(body:string[]):Member[]|undefined {
-  const fields=tupleFields(body);
+export function tupleMembers(body:string[],optionalScalars?:Set<string>):Member[]|undefined {
+  const fields=tupleFields(body,optionalScalars);
   if (!fields || [...fields.values()].some(paths=>paths.length>1)) return;
   return [...fields].map(([name,paths])=>({name,path:paths[0]}));
 }

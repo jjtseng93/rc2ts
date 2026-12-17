@@ -475,6 +475,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("Vec");
       return "Vec<"+element+">";
     }
+    if (recordMethodsActive && ["String","Vec"].includes(name) && !bindings.has(name) &&
+        resolveUse.standardPrelude?.(nested,[name],privateGlobs)) {
+      if (name==="String") return "string";
+      expect("<");
+      const element=type();
+      expect(">");
+      imports.add("type Vec");
+      return "Vec<"+element+">";
+    }
     const importedType=importedTypeName(name);
     if (name==="str" && !bindings.has(name) && !importedType) {
       imports.add("str");
@@ -1774,6 +1783,126 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
     }
     return params;
+  }
+
+  // Keep Rust's field and method names on a class. Only accept predicates
+  // over verified unit variants, complete factories and record conversions.
+  let recordMethodsActive=false;
+  const conversionsToCheck:{target:string;fields:Map<string,string>}[]=[];
+  function predicateClass(name:string,definition:string) {
+    const fields=recordFields.get(name)!;
+    const used=new Set([...fields.keys(),"constructor","prototype","__proto__","name","length"]);
+    if (bindings.has("Object") || fields.has("__proto__") || fields.has("constructor"))
+      throw new SyntaxError("類別名稱衝突 "+name);
+    const lines=[definition.replace("export interface ","export class ").replace(/\n}$/,"")
+      .replace(/^    (\w+): (.*?),?$/gm,"    public $1!: $2;"),"    private constructor() {}"];
+    const binding=(id:string)=>uses.find(u=>!u.glob && !u.vis && u.local===id);
+    function variant(ty?:string) {
+      const owner=ident(),u=binding(owner);
+      expect("::");
+      const id=ident();
+      if ((ty!==owner && ty!=="Variant<typeof "+owner+">") || !u || !resolveUse.unitMember?.(u,id))
+        throw new SyntaxError("無效的單元變體 "+owner+"::"+id);
+      return owner+"."+id;
+    }
+    function predicate() {
+      const negated=take("!"),matches=take("matches");
+      if (matches) sequence("!","(");
+      else if (negated) throw new SyntaxError("預期 matches!");
+      sequence("self",".");
+      const field=ident(),ty=fields.get(field),value="this."+field;
+      if (!matches) {
+        const op=take("!=") ? "!==" : (expect("=="),"===");
+        return value+" "+op+" "+variant(ty);
+      }
+      expect(",");
+      take("|");
+      const cases:string[]=[];
+      do cases.push(value+" === "+variant(ty)); while (take("|"));
+      take(",");
+      expect(")");
+      const test=cases.join(" || ");
+      return negated ? "!("+test+")" : test;
+    }
+    function factory() {
+      if (!take("Self")) expect(name);
+      expect("{");
+      const remaining=new Map(fields),values:string[]=[];
+      while (!take("}")) {
+        const field=ident(),ty=remaining.get(field);
+        if (!ty) throw new SyntaxError("未知或重複的建構欄位 "+field);
+        remaining.delete(field);
+        expect(":");
+        let value:string;
+        if (ty==="u32" && !bindings.has(ty) && take("0")) value="0";
+        else if (ty.startsWith(peek()+"<") && tokens[pos+2]==="new") {
+          const id=ident(),u=binding(id);
+          if (!u) throw new SyntaxError("無法確認空向量 "+id);
+          sequence("::","new","(",")");
+          (directives.emptyVectors ??= new Set()).add(id);
+          value=id+".new()";
+        } else value=variant(ty);
+        values.push("            "+field+": "+value+",");
+        if (!take(",")) { expect("}"); break; }
+      }
+      if (remaining.size) throw new SyntaxError("缺少建構欄位 "+[...remaining.keys()]);
+      return ["Object.assign(new "+name+"(), {",...values,"        })"].join("\n");
+    }
+    while (peek()==="impl" && tokens[pos+1]===name && tokens[pos+2]==="{") {
+      pos+=3;
+      while (!take("}")) {
+        lines.push(...comments("    "));
+        if (take("}")) break;
+        sequence("pub","fn");
+        const method=ident();
+        if (used.has(method) || tsName(method)!==method) throw new SyntaxError("方法名稱衝突 "+method);
+        used.add(method);
+        expect("(");
+        const borrowed=take("&"),receiver=take("self");
+        const args=new Map<string,string>();
+        if (receiver && take(",")) while (peek()!==")") {
+          const arg=ident();
+          if (args.has(arg) || tsName(arg)!==arg) throw new SyntaxError("無效的參數 "+arg);
+          expect(":");
+          args.set(arg,type());
+          if (!take(",")) break;
+        }
+        sequence(")","->");
+        const result=ident();
+        expect("{");
+        let body:string;
+        if (borrowed && receiver && !args.size && result==="bool") {
+          prelude.add("type bool = boolean;");
+          body=predicate();
+        } else if (!receiver && !borrowed && result==="Self") body=factory();
+        else if (receiver && !borrowed && localTypes.has(result) && result!==name) {
+          sequence(result,"{");
+          const target=new Map<string,string>(),values:string[]=[];
+          while (!take("}")) {
+            const id=ident();
+            if (target.has(id) || id==="__proto__") throw new SyntaxError("無效的轉換欄位 "+id);
+            if (take(":")) {
+              expect("self");
+              target.set(id,name);
+              values.push(id+": this");
+            } else {
+              const ty=args.get(id);
+              if (!ty) throw new SyntaxError("無法確認轉換欄位 "+id);
+              target.set(id,ty);
+              values.push(id);
+            }
+            if (!take(",")) { expect("}"); break; }
+          }
+          conversionsToCheck.push({target:result,fields:target});
+          body="{ "+values.join(", ")+" }";
+        } else throw new SyntaxError("未支援的結構方法 "+method);
+        expect("}");
+        const params=[...args].map(([id,ty])=>id+": "+ty).join(", ");
+        lines.push("    public "+(receiver ? "" : "static ")+method+"("+params+"): "+
+          (receiver ? result : name)+" {","        return "+body+";","    }");
+      }
+    }
+    return [...lines,"}"].join("\n");
   }
 
   // A field-shorthand constructor can keep Rust's Type.new(...) call sites.
@@ -4103,7 +4232,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         item=cursorItem();
       } else {
         structs.add(name);
+        recordMethodsActive=conversionsToCheck.some(c=>c.target===name);
         item=structItem(itemDerives);
+        recordMethodsActive=false;
+        if (!nested.length && peek()==="impl" && tokens[pos+1]===name && tokens[pos+2]==="{" &&
+            tokens.slice(pos+3,pos+5).join(" ")==="pub fn" &&
+            tokens.slice(pos+6,pos+13).join(" ")==="( & self ) -> bool {" &&
+            tokens[pos+13]==="matches" && resolveUse.standardPrelude?.([],["bool","matches"],privateGlobs)) {
+          structs.delete(name);
+          recordMethodsActive=true;
+          item=predicateClass(name,item);
+          recordMethodsActive=false;
+          directives.groupedVariants ??= new Set();
+        }
       }
     }
     else if (take("trait")) item = tokens[pos+1]==="<" && tokens[pos+2]!=="'" ? conversionTrait() : methodTrait();
@@ -4136,6 +4277,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       throw new SyntaxError("trait 約束匯入仍有其他用途 "+tokens[i]);
     directives.onlyBoundAliases=items.length===boundAliases.size && !implicit.size;
     directives.uses=directives.uses.filter(u=>!boundImports.has(u.local));
+  }
+  for (const {target,fields} of conversionsToCheck) {
+    const actual=recordFields.get(target);
+    if (actual?.size!==fields.size || [...fields].some(([id,ty])=>actual.get(id)!==ty))
+      throw new SyntaxError("轉換欄位不符 "+target);
   }
   if (direct) directives.uses=directives.uses.filter(u=>!u.glob);
   directives.uses.push(...implicit.values());
@@ -4170,6 +4316,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   if (directives.associated && imports.delete("type usize")) directives.associatedIndex=true;
   const after: string[] = [];
   const declarations = directives.uses.length || directives.modules.length ? resolveUse(directives, after, nested, undefined, hoisted) : [];
+  // The grouped module can supply both a constructor object and its
+  // value type. Keep explicit Variant types for all other import routes.
+  const grouped=directives.groupedVariants;
+  if (grouped?.size) {
+    for (let i=0;i<items.length;i++) items[i]=items[i].replace(
+      /^(    public \w+!: .+)$/gm,line=>line.replace(/Variant<typeof (\w+)>/g,
+        (text,id)=>grouped.has(id) ? id : text));
+    if (!items.some(item=>item.includes("Variant<"))) imports.delete("type Variant");
+  }
   renderImpl?.();
   for (const {index} of indexCalls.values())
     declarations.push("import { "+index.name+" } from "+JSON.stringify(index.emit())+";");

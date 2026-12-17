@@ -8045,3 +8045,80 @@ test("allocator symbols feed nested frozen static records and backend import gro
     }
   });
 },30000);
+
+test("autodiff record impls share constructor and type imports across grouped enum paths",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_attr_ir/src/data_structures.rs");
+  const raw=readFileSync(file,"utf8");
+  const imports=raw.match(/^use rustc_ast::expand::.*;/gm)!;
+  const derives=raw.match(/use rustc_macros::\{[^}]+\};/)![0].replace(/\w+_NoContext, /g,"");
+  const input=[...imports,derives,"use thin_vec::ThinVec;",raw.slice(
+    raw.lastIndexOf("#[derive(Clone",raw.indexOf("pub struct RustcAutodiff {")),
+    raw.indexOf("impl fmt::Display for AutoDiffItem"))].join("\n");
+  await fixture({
+    "../sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "../sys/std/src/lib.rs":"pub mod fmt { pub struct Formatter; pub type Result = (); pub trait Debug {} pub trait Display {} }",
+    "../syn.rs":`#[macro_export] macro_rules! decl_derive {
+      ([$name:ident $($extra:tt)*] => $inner:path) => {
+        #[proc_macro_derive($name $($extra)*)] pub fn $name() {}
+      };
+    }`,
+    "../thin/Cargo.toml":manifest.replace("demo","thin-vec")+'\nversion="0.2.21"',
+    "../thin/src/lib.rs":"pub struct ThinVec<T> { data: T } impl<T> ThinVec<T> { pub const fn new() -> ThinVec<T> { todo!() } }",
+  },async(_,out)=>{
+    const macros=new Map([["synstructure",{file:join(out,"../syn.rs")}]]);
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex("compiler",dest,hostCfg(arch),macros,join(out,"../sys"),[join(out,"../thin")]);
+      const target=m.target(file);
+      const tree=join(process.cwd(),"compiler/rustc_ast/src/expand/typetree.rs");
+      const provider=translate(readFileSync(tree,"utf8"),m.target(tree),m.resolver(tree,m.target(tree),()=>undefined,true));
+      await Bun.write(m.target(tree),provider);
+      const run=(rs:string)=>translate(rs,target,m.resolver(file,target,p=>p===tree ? provider : undefined,true));
+      const ts=run(input);
+      expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import { DiffActivity, DiffMode } from "rustc_ast/expand/autodiff_attrs"');
+      expect(ts).toContain("public ret_activity!: DiffActivity;");
+      expect(ts).toContain("public input_activity!: ThinVec<DiffActivity>;");
+      await Bun.write(target,ts);
+      const outputs=new Map([[file,ts],[tree,provider]]);
+      await m.writePaths(outputs,true);
+      const config=await Bun.file(join(dest,"tsconfig.json")).json();
+      const paths=config.compilerOptions.paths;
+      const group=join(dest,paths["rustc_ast/expand/autodiff_attrs"][0]);
+      expect(readFileSync(group,"utf8")).toContain("export type DiffActivity =");
+      const {RustcAutodiff}=await import(target);
+      const {DiffMode,DiffActivity}=await import(group);
+      const {TypeTree}=await import(m.target(tree));
+      const s=RustcAutodiff.source(),e=RustcAutodiff.error();
+      expect([e.is_active(),s.is_source(),s.apply_autodiff(),e.has_ret_activity()]).toEqual([false,true,false,false]);
+      s.mode=DiffMode.Forward;
+      s.input_activity.push(DiffActivity.FakeActivitySize(0),DiffActivity.FakeActivitySize(null));
+      expect(s.input_activity).toEqual([{v10:0},{v10:null}]);
+      expect(e.input_activity).toEqual([]);
+      expect(s.apply_autodiff()).toBe(true);
+      for (const [key,value] of Object.entries(DiffActivity)) {
+        if (typeof value!=="number") continue;
+        s.ret_activity=value;
+        expect(s.has_primal_ret()).toBe(key==="Active" || key==="Dual");
+        expect(s.has_active_only_ret()).toBe(key==="ActiveOnly");
+        expect(s.has_ret_activity()).toBe(key!=="None");
+      }
+      const inputs=[TypeTree.new()],output=TypeTree.all_ints();
+      const item=s.into_item("中文","🦀",inputs,output);
+      expect(item).toEqual({source:"中文",target:"🦀",inputs,output,attrs:s});
+      expect(item.attrs).toBe(s);
+      expect(item.output).toBe(output);
+      const incremental=moduleIndex("compiler",dest,hostCfg(arch),macros,join(out,"../sys"),[join(out,"../thin")]);
+      await incremental.writePaths(new Map(),true);
+      expect(readFileSync(group,"utf8")).toContain("export type DiffActivity =");
+      const renamed=input.replaceAll("DiffActivity","Activity").replace("{Activity,","{DiffActivity as Activity,")
+        .replaceAll("ThinVec","List").replace("thin_vec::List","thin_vec::ThinVec as List");
+      expect(run(renamed)).toContain("public input_activity!: List<Activity>;");
+      expect(()=>run(input.replace("use thin_vec::ThinVec;","use rustc_span::Symbol as ThinVec;"))).toThrow("空向量");
+      expect(()=>run(input.replace("DiffActivity::Dual","DiffActivity::FakeActivitySize"))).toThrow("單元變體");
+      expect(()=>run(input.replace("DiffMode::Error","DiffActivity::None"))).toThrow("單元變體");
+      expect(()=>run(input.replace("width: 0,",""))).toThrow("缺少建構欄位");
+      expect(()=>run(input.replace("attrs: self","bad: self"))).toThrow("轉換欄位");
+    }
+  });
+},30000);
