@@ -13943,3 +13943,48 @@ test("quote paths bind Self in the caller only for emitted branches",()=>{
     expect(index.resolveQuotePathsAt(file,source.indexOf("ParseStream"),span)).toEqual([]);
   }
 });
+
+test("block quote expansions provide local constants and imported trait methods",()=>{
+  const base=join(process.cwd(),"compiler");
+  const file=join(base,"rustc_mir_dataflow/src/framework/mod.rs");
+  const template=join(base,"rustc_index_macros/src/newtype.rs");
+  const source=readFileSync(file,"utf8"),quoted=readFileSync(template,"utf8");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(base,join(process.cwd(),"output"),hostCfg(arch));
+    const paths=index.resolveQuotePathsAt(template,quoted.indexOf(".map(Self::from_usize")+5,file);
+    expect(paths.map(p=>p.receiver)).toEqual(["BasicBlockRank"]);
+    expect(paths[0].item).toMatchObject({file,kind:"fn",name:"from_usize"});
+    for (const [name,kind] of [["ZERO","const"],["new","fn"]])
+      expect(index.resolvePathAt(file,source.indexOf("BasicBlockRank::"+name))).toMatchObject({file,kind,name});
+    expect(index.resolvePath(file,["BasicBlockRank"])).toBeUndefined();
+  }
+});
+
+test("a block trait impl uses its defining frame and stays local",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`mod traits { pub trait Build { fn make() -> Self; } }
+      fn run() {
+        use crate::traits::Build as Construct;
+        struct Local;
+        impl Construct for Local { fn make() -> Self { Local } }
+        { let a = Local::make; }
+      }
+      fn other() {
+        use crate::traits::Build as Construct;
+        struct Local;
+        let b = Local::make;
+      }
+      fn hidden() {
+        struct Local;
+        impl crate::traits::Build for Local { fn make() -> Self { Local } }
+        let c = Local::make;
+        { use crate::traits::Build as _; let d = Local::make; }
+      }`,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8"),index=moduleIndex(root,out);
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = ")+4);
+    for (const id of ["a","d"]) expect(at(id)).toMatchObject({file,name:"make",kind:"fn"});
+    for (const id of ["b","c"]) expect(at(id)).toBeUndefined();
+  });
+});

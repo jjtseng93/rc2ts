@@ -3131,3 +3131,9 @@ Windows MSVC ARM64、x64 各自的 rustc_driver 依賴圖都涵蓋 1,881 檔，�
 ### 跨檔案查詢 quote! 樣板中的 Self
 
 已支援在呼叫端解讀模組層級的程序巨集展開。查詢會比對原始展開結果，條件未啟用時不建立記錄。`impl ::std::iter::Step for T` 這類絕對路徑現在也能取得接收型別。Windows、Linux 各以 ARM64 和 x64 重跑，原始回呼記錄逐筆不變。兩處 from_usize 各有 90 筆命中，加上原有兩筆 macro_rules!，已收集的 182 筆全部定位。對照原始碼另發現函式內宣告的 BasicBlockRank 尚未收集。相關 18 項測試、367 項斷言與 308 檔嚴格檢查通過。
+
+### 區塊中的程序巨集與 trait 實作
+
+函式區塊裡的宣告巨集原本只查 macro_rules!，漏掉 rustc_mir_dataflow 的 BasicBlockRank。現在會將支援的程序巨集展開放回當地作用域，依 impl 所在區塊解析 trait 名稱，再檢查呼叫位置能否使用該 trait。BasicBlockRank::ZERO、透過 Idx 提供的 BasicBlockRank::new 都可定位。另以同名區塊型別、trait 別名與匿名匯入測試隔離。
+
+Linux、Windows 的 ARM64 與 x64 各有 186／186 筆回呼展開可定位。兩處 quote! 樣板各 92 筆，涵蓋原始碼中 47 個帶有 orderable 屬性的型別，一般與單元測試目標分開計數。另有兩處 macro_rules! 展開。直接查詢仍為 Linux 382／388、Windows 383／388。Linux 五組設定的匯入稽核 JSON 保持相同，相關測試 25 項、297 項斷言與 308 檔嚴格型別檢查通過。本階段只修改解析與查詢，未新增 TS 輸出或重跑 Native AOT。

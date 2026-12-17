@@ -1,5 +1,5 @@
 import {macroPathContexts} from "./macro-path-context";
-import {localEnumAt,pathContext,tokenPathContext} from "./path-context";
+import {expandedBlockTypes,localEnumAt,pathContext,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -173,6 +173,7 @@ type SymbolDef = {
   resultTrait?:{region:string;parent?:string;body:string[]};
   traitValues?:Map<string,"fn"|"const">;
   localMethods?:InherentFunctions;
+  localImpls?:{frame:Use[];items:NamedImpl[]};
   providedValues?:Set<string>;
   traitDeclaration?:string;
   traitHeader?:{parent?:string;region?:string;body:string[]};
@@ -1025,9 +1026,9 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
 }
 
 
-function recordLocalType(scope:Scope,frame:Use[],name:string,kind:string,variants?:string[],localMethods?:InherentFunctions) {
+function recordLocalType(scope:Scope,frame:Use[],name:string,kind:string,variants?:string[],localMethods?:InherentFunctions,impls?:NamedImpl[]) {
   const types=scope.localTypes.get(frame) ?? new Map<string,SymbolDef>();
-  types.set(name,{owner:scope,name,kind,variants,vis:"",localMethods});
+  types.set(name,{owner:scope,name,kind,variants,vis:"",localMethods,localImpls:impls?.length ? {frame,items:impls} : undefined});
   scope.localTypes.set(frame,types);
 }
 
@@ -1843,7 +1844,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   // Expand after scanning imports, as a use alias may follow the invocation.
-  type QuoteCall={macro:SymbolDef;args:string[];tokens:string[]};
+  type QuoteCall={macro:SymbolDef;args:string[];tokens:string[];frames?:Use[][]};
   const quoteCalls=new WeakMap<Scope,QuoteCall[]>();
   function expandDeclarations(scope:Scope,seen:Set<string>) {
     const calls=scope.calls;
@@ -2026,6 +2027,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const localMacro=local?.def.companionMacro ?? (local?.def.kind==="macro" ? local.def : undefined);
         const def=binding ? undefined : localMacro ?? macroPath(scope,path,new Set())?.def ??
           (implicit ? preludeMacro(scope,path[0],nested) : undefined);
+        if (def?.proc?.delegate && !def.proc.attribute) {
+          const tokens=procInfo(def)?.expand?.(args);
+          if (tokens) {
+            const list=quoteCalls.get(scope) ?? [];
+            list.push({macro:def,args,tokens,frames:call.frames});
+            quoteCalls.set(scope,list);
+            const body=configure(tokens,scope.crate.cfg,true);
+            scanLocals(scope,body,0,body.length,[...call.frames],call.textual,depth+1);
+            for (const type of expandedBlockTypes(body))
+              recordLocalType(scope,call.frames[0],type.name,type.kind,type.variants,type.methods,type.impls);
+            break;
+          }
+        }
         const core=def && def.owner.crate===sysroot.get("core") && nested;
         if (core && def?.builtinMacro && def.name==="assert") {
           // The compiler evaluates the condition and formatting arguments.
@@ -7472,11 +7486,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         } else if (inherited) entries.push({scope,impl});
       }
     }
+    const local=def.localImpls;
+    if (local) for (const impl of local.items)
+      if (impl.receiver.length===1 && impl.receiver[0]===def.name && (impl.values.has(name) || inherited))
+        entries.push({scope:def.owner,impl});
     let found:Resolved|undefined,provider:SymbolDef|undefined;
     for (const {scope,impl} of entries) {
-      const target=headerType(scope,impl.receiver);
-      if (target?.def!==def || target.variant || !visible(target,scope)) continue;
-      const trait=headerType(scope,impl.trait);
+      // Resolve a local impl header in its defining block, even when a
+      // nested use shadows the trait name at the method call.
+      const frame=local?.items.includes(impl) ? frames.indexOf(local.frame) : -1;
+      if (frame<0) {
+        const target=headerType(scope,impl.receiver);
+        if (target?.def!==def || target.variant || !visible(target,scope)) continue;
+      }
+      const trait=frame<0 ? headerType(scope,impl.trait) :
+        imported(scope,{path:impl.trait,local:impl.trait.at(-1)!,vis:"",glob:false},frames.slice(frame),new Map(),true)
+          ?? (impl.trait.length===1 ? preludeItem(scope,impl.trait[0]) : undefined);
       if (!trait || !visible(trait,scope) || !available.includes(trait.def)) continue;
       const kind=impl.values.get(name);
       if (kind ? trait.def.traitValues?.get(name)!==kind : !trait.def.providedValues?.has(name)) continue;
@@ -7526,13 +7551,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const calls:{scope:Scope;call:QuoteCall;invocation:number}[]=[];
     function collect(scope:Scope) {
       expandDeclarations(scope,new Set());
+      expandBlockCalls(scope);
       quoteCalls.get(scope)?.forEach((call,invocation)=>calls.push({scope,call,invocation}));
     }
     if (caller) collect(locate(resolve(caller)));
     else for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
       if (crate.sourceRoot===root && !inactiveCfg.has(crate.cfg) && existsSync(crate.entry)) visitTarget(crate,collect);
     }
-    for (const {scope,call:{macro,args,tokens},invocation} of calls) {
+    for (const {scope,call:{macro,args,tokens,frames},invocation} of calls) {
       if (!replay.has(macro)) {
         const delegate=macro.proc?.delegate;
         const body=delegate && child(macro.owner,delegate.module);
@@ -7547,6 +7573,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (let i=0;i<body.length;i++) if (body[i]===marker) { positions.push(i); body[i]=first; }
       for (const [occurrence,at] of positions.entries()) {
         const context=tokenPathContext(body,at);
+        if (context && frames && !context.modules.length) {
+          context.frames.push(...frames);
+          context.ownerFrames.push(...frames);
+        }
         const site={macro:macro.owner.crate.name+"::"+macro.name,caller:scope.file,inline:scope.inline,
           target:scope.crate.entry,targetKind:scope.crate.target ?? "primary",invocation,occurrence,receiver:context?.owner && selfType(context.owner)?.join("::")};
         try {
@@ -7582,8 +7612,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       from=next;
     }
     for (const local of context.types)
-      recordLocalType(from,local.frame,local.name,local.kind,local.variants,local.methods);
+      recordLocalType(from,local.frame,local.name,local.kind,local.variants,local.methods,local.impls);
     const {path,owner,fn,frames}=context;
+    for (const call of context.calls) {
+      const input=procInput(call.path,false,call.args);
+      if (!input || input.name!==path[0]) continue;
+      const outer=frames.slice(frames.indexOf(call.frame));
+      const local=imported(from,{path:call.path,local:call.path.at(-1)!,vis:"",glob:false},outer)?.def;
+      const macro=local?.companionMacro ?? (local?.kind==="macro" ? local : macroPath(from,call.path,new Set())?.def);
+      const tokens=macro && procInfo(macro)?.expand?.(call.args);
+      if (!tokens) continue;
+      for (const type of expandedBlockTypes(configure(tokens,from.crate.cfg,true)))
+        recordLocalType(from,call.frame,type.name,type.kind,type.variants,type.methods,type.impls);
+    }
     const bounds=parameterBounds(path[0],owner,fn);
     if (bounds) {
       if (path.length!==2) return;

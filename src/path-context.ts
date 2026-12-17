@@ -1,4 +1,4 @@
-import {indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
+import {namedTraitImpl,indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
 import {configure,enumBody,groupEnd,itemEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
@@ -58,25 +58,46 @@ export function localEnumAt(t:string[],i:number,end:number) {
   return {name:t[i+1],variants,last};
 }
 
-type LocalType={frame:Use[];name:string;kind:"struct"|"union"|"enum";variants?:string[];methods:InherentFunctions};
+type LocalCall={frame:Use[];path:string[];args:string[]};
+type LocalType={impls:NonNullable<ReturnType<typeof namedTraitImpl>>[];frame:Use[];name:string;kind:"struct"|"union"|"enum";variants?:string[];methods:InherentFunctions};
+
+export function expandedBlockTypes(tokens:string[]) {
+  const types:LocalType[]=[];
+  blockUses(["{",...tokens,"}"],0,tokens.length+2,types);
+  return types;
+}
 
 // A block-level use is in scope before its textual declaration too.
 // Skip sibling blocks and macro argument groups, including captures use<T>.
-function blockUses(t:string[],open:number,end:number,types:LocalType[]) {
+function blockUses(t:string[],open:number,end:number,types:LocalType[],calls?:LocalCall[]) {
   const d:Directives={uses:[],modules:[]};
-  const methods:InherentFunctions=new Map();
+  // The same frame owns declarations and impls regardless of item order.
+  const methods:InherentFunctions=new Map(),impls:LocalType["impls"]=[];
+  const shadowed=new Set<string>();
   for (let i=open+1;i<end-1;) {
     const local=localEnumAt(t,i,end);
     if (local) {
-      types.push({frame:d.uses,name:local.name,kind:"enum",variants:local.variants,methods});
+      types.push({impls,frame:d.uses,name:local.name,kind:"enum",variants:local.variants,methods});
       i=local.last+1;
     } else if ((t[i]==="struct" || t[i]==="union") && /^[a-zA-Z_]\w*$/.test(t[i+1] ?? "")) {
-      types.push({frame:d.uses,name:t[i+1],kind:t[i]==="struct" ? "struct" : "union",methods});
+      types.push({impls,frame:d.uses,name:t[i+1],kind:t[i]==="struct" ? "struct" : "union",methods});
       i=itemEnd(t,i);
     } else if (t[i]==="impl" && ["{",";","}","]","unsafe"].includes(t[i-1])) {
       const next=itemEnd(t,i);
-      indexInherentFunctions(t,i,next,methods);
+      const impl=namedTraitImpl(t,i);
+      if (impl) impls.push(impl);
+      else indexInherentFunctions(t,i,next,methods);
       i=next;
+    } else if (calls && t[i]==="macro_rules" && t[i+1]==="!" && ["(","[","{"].includes(t[i+3])) {
+      shadowed.add(t[i+2]);
+      i=groupEnd(t,i+3);
+    } else if (calls && t[i]==="!" && ["(","[","{"].includes(t[i+1]) && /^\w+$/.test(t[i-1])) {
+      let start=i-1;
+      while (start>open+2 && t[start-1]==="::" && /^\w+$/.test(t[start-2])) start-=2;
+      const end=groupEnd(t,i+1);
+      if (["{",";","}"].includes(t[start-1]) && (start<i-1 || !shadowed.has(t[start])))
+        calls.push({frame:d.uses,path:t.slice(start,i).filter(x=>x!=="::"),args:t.slice(i+2,end-1)});
+      i=end;
     } else if (["(","[","{"].includes(t[i])) i=groupEnd(t,i);
     else if (t[i]==="use" && t[i+1]!=="<" && ["{",";","}"].includes(t[i-1]))
       i=readDirective(t,i,d);
@@ -117,7 +138,7 @@ export function tokenPathContext(t:string[],at:number) {
   }
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
-  const modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[];
+  const modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[],calls:LocalCall[]=[];
   let owner:string[]|undefined,fn:string[]|undefined,ownerFrames:Use[][]=[];
   for (const {tokens:header,open,end} of headers) {
     const i=headerStart(header);
@@ -125,7 +146,7 @@ export function tokenPathContext(t:string[],at:number) {
       case "macro": case "use": return;
       case "mod":
         modules.push(header[i+1]);
-        frames.length=types.length=0;
+        frames.length=types.length=calls.length=0;
         owner=fn=undefined;
         break;
       case "trait": case "impl":
@@ -139,10 +160,10 @@ export function tokenPathContext(t:string[],at:number) {
         break;
     }
     if (fn) {
-      const count=types.length;
-      const uses=blockUses(t,open,end,types);
-      if (uses.length || types.length>count) frames.unshift(uses);
+      const count=types.length,previous=calls.length;
+      const uses=blockUses(t,open,end,types,calls);
+      if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
     }
   }
-  return {path,modules,owner,ownerFrames,fn,frames,types,receiverArgs};
+  return {path,modules,owner,ownerFrames,fn,frames,types,calls,receiverArgs};
 }

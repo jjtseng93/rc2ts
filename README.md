@@ -206,6 +206,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 `--expansions` 也會呼叫 `index.resolveQuotePathsAt(file, offset)`，追蹤已支援的 syn 解析器和 `quote! { … }` 樣板。查詢會重播已建立索引的呼叫，核對展開 token，套用呼叫端 cfg 後再解析路徑。可傳入第三個參數指定呼叫端檔案的外層模組。報告中的 `caller`、`inline`、`receiver` 指出呼叫檔、行內模組和接收型別，`invocation` 是作用域內從零開始的呼叫序號。一般與單元測試目標可能使用同一入口檔，請一併查看 `targetKind`。目前只涵蓋解析器能展開的宣告式輸出，無法執行任意程序巨集。
 
+函式裡的宣告巨集會保留區塊作用域。例如 [資料流分析](compiler/rustc_mir_dataflow/src/framework/mod.rs) 在函式內用 `newtype_index!` 建立 `BasicBlockRank`。查詢 `BasicBlockRank::ZERO` 會找到該型別的常數，查詢 `BasicBlockRank::new` 則需要當地可見的 `Idx` trait。這兩個名稱都不會因此出現在模組頂層。
+
 若已準備好下方說明的套件快取，可指定標準庫、鎖檔和測試入口重跑兩個架構。以下的 `$cache` 指向含有各套件版本子目錄的快取。
 
 ```sh
