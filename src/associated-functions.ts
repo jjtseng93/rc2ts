@@ -22,6 +22,14 @@ function list(t:string[],open:number) {
   }
 }
 
+// Generic arguments do not introduce new segments in a value path.
+// Leave type selection to the caller, including specialized impls.
+export function turbofishEnd(t:string[],open:number) {
+  if (t[open]!=="<") return;
+  const args=list(t,open);
+  if (args?.parts.length) return args.next;
+}
+
 // Only follow a named RHS. A type parameter or an associated projection
 // must not be looked up as a module in the alias's defining scope.
 export function aliasReceiver(t:string[],start:number) {

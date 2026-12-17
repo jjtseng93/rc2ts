@@ -1,3 +1,4 @@
+import {turbofishEnd} from "./associated-functions";
 import {configure,enumBody,groupEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
@@ -90,6 +91,12 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   t[at]=first;
   const path=[first];
   for (let i=at+1;t[i]==="::";i+=2) {
+    if (t[i+1]==="<") {
+      const end=turbofishEnd(t,i+1);
+      if (!end) return;
+      i=end;
+      if (t[i]!=="::") break;
+    }
     if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+1] ?? "")) return;
     path.push(t[i+1]);
   }

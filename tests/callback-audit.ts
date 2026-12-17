@@ -1,14 +1,16 @@
-// Read-only sample of two-segment function items passed to common methods.
+// Read-only samples of callbacks or paths with explicit receiver arguments.
 // Count occurrences, including inactive source, so changes remain visible.
 import {relative,resolve} from "node:path";
+import {turbofishEnd} from "../src/associated-functions";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-options";
 
 const methods=new Set(["map","filter","and_then","reduce","is_some_and","flat_map","filter_map","any","all"]);
 const args=Bun.argv.slice(2);
+const turbofish=args.includes("--turbofish");
 for (const arg of args)
-  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json")
+  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && arg!=="--turbofish")
     throw new Error("未知選項 "+arg);
 const arch=args.find(arg=>arg.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
@@ -20,11 +22,18 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();
   if (!body.includes("::")) continue;
   const offsets:number[]=[],t=rustTokens(body,false,offsets);
-  for (let i=3;i+3<t.length;i++) {
-    if (t[i-3]!=="." || !methods.has(t[i-2]) || t[i-1]!=="(" || !/^[A-Z]\w*$/.test(t[i]) ||
-        t[i+1]!=="::" || !/^\w+$/.test(t[i+2]) || t[i+3]!==")") continue;
-    const offset=offsets[i],line=body.slice(0,offset).split("\n").length;
-    const site={file,line,offset,path:t[i]+"::"+t[i+2]};
+  for (let i=0;i+2<t.length;i++) {
+    if (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i])) continue;
+    let start=i,end=i+2;
+    if (turbofish) {
+      while (t[start-1]==="::" && /^\w+$/.test(t[start-2] ?? "")) start-=2;
+      const next=turbofishEnd(t,i+2);
+      if (!next || t[next]!=="::" || !/^\w+$/.test(t[next+1])) continue;
+      end=next+1;
+    } else if (t[i-3]!=="." || !methods.has(t[i-2]) || t[i-1]!=="(" ||
+               !/^\w+$/.test(t[i+2]) || t[i+3]!==")") continue;
+    const offset=offsets[start],line=body.slice(0,offset).split("\n").length;
+    const site={file,line,offset,path:turbofish ? body.slice(offset,offsets[end]+t[end].length) : t.slice(i,end+1).join("")};
     try {
       const item=index.resolvePathAt(src,offset);
       if (!item?.file) records.push(site);

@@ -13327,3 +13327,36 @@ test("blanket methods require a visible trait and matching source bounds",async(
     expect(index.resolvePath(file,["Bad","special"])).toBeUndefined();
   });
 });
+
+test("positioned paths keep imported receivers through nested turbofish arguments",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Pool<T>(T);
+      impl<T> Pool<T> { pub fn make<U>() {} }
+      impl Pool<u8> { pub fn special() {} }
+      pub enum Choice<T> { Some(T), None }
+      pub trait Encode<E> { fn encode(&self, e:E); }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::{Pool,Choice};
+      fn sample() {
+        use renamed::Encode as Write;
+        let a = Pool::<fn() -> Vec<Vec<u8>>>::make::<[u8; 2]>;
+        let b = Choice::<&'static str>::None;
+        let c = Write::<[u8; { 8 >> 2 }]>::encode;
+        let d = Pool::<u16>::special;
+        let e = Pool::<u8>::<u16>::make;
+        let f = Pool::make::<u8>;
+        let g = renamed::Choice::<Vec<u8>>::Some;
+      }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = ")+4);
+    expect(at("a")?.name).toBe("make");
+    expect(at("b")?.variant).toBe("None");
+    expect(at("c")?.traitDeclaration).toBe("Encode");
+    expect(at("d")).toBeUndefined();
+    expect(at("e")).toBeUndefined();
+    expect(at("f")?.name).toBe("make");
+    expect(at("g")?.variant).toBe("Some");
+  });
+});

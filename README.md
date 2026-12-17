@@ -184,6 +184,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 [回呼抽查](tests/callback-audit.ts) 掃描 `compiler/` 裡傳給 `map`、`filter`、`and_then`、`reduce`、`is_some_and`、`flat_map`、`filter_map`、`any`、`all` 的雙段大寫開頭路徑，例如 `map(Local::new)`。每個呼叫位置分開計算。執行 `bun tests/callback-audit.ts` 可看摘要和未定位的位置，不會寫入 `output/`。
 
+在同一指令加上 `--turbofish` 可改查大寫名稱後跟 `::<…>::項目` 的路徑，例如 `rustc_serialize::Encodable::<E>::encode`。這組樣本會保留前面的模組名稱，與一般回呼分開計算。定位成功只代表找到來源，尚未檢查泛型實參是否滿足約束。
+
 若已準備好下方說明的套件快取，可指定標準庫、鎖檔和測試入口重跑兩個架構。以下的 `$cache` 指向含有各套件版本子目錄的快取。
 
 ```sh
