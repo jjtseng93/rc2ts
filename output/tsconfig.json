@@ -718,6 +718,9 @@
       "./rustc_mir_dataflow/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
       ],
+      "./rustc_monomorphize/src/diagnostics.ts": [
+        "rustc_macros::Diagnostic"
+      ],
       "./rustc_privacy/src/diagnostics.ts": [
         "derive:rustc_macros"
       ],
@@ -886,6 +889,12 @@
       ],
       "./rustc_mir_dataflow/src/diagnostics.ts": [
         "rustc_span::Span"
+      ],
+      "./rustc_monomorphize/src/diagnostics.ts": [
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::instance::Instance",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_privacy/src/diagnostics.ts": [
         "rustc_errors::codes::E0446",
@@ -1271,6 +1280,36 @@
           "local": "Providers"
         }
       ],
+      "./rustc_monomorphize/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::instance::Instance",
+          "name": "Instance",
+          "local": "Instance"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        }
+      ],
       "./rustc_privacy/src/diagnostics.ts": [
         {
           "module": "types/rustc_errors",
@@ -1450,6 +1489,7 @@
       "./rustc_codegen_ssa/src/traits/write.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
+      "./rustc_monomorphize/src/diagnostics.ts",
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
       "./rustc_target/src/spec/base/avr.ts",

@@ -3,7 +3,8 @@ export { AtomicU64, Ordering } from "./atomics";
 // Rust char is one Unicode scalar, which can span two UTF-16 code units.
 export type char = string;
 export type bool = boolean;
-export type str = string;
+declare const strRegion: unique symbol;
+export type str<L = unknown> = string & { readonly [strRegion]?: L };
 export type Symbol = string;
 // Keep static strings unchanged and borrow [T] as a read-only slice.
 export type $static<T> = T extends [infer E] ? readonly E[] : T;

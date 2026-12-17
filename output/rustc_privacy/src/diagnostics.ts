@@ -60,7 +60,7 @@ export interface ItemIsPrivate<$a = unknown> {
     // #[primary_span]
     // #[label("private {$kind}")]
     span: Span,
-    kind: string,
+    kind: str<$a>,
     descr: DiagArgFromDisplay<$a>,
 }
 
@@ -79,7 +79,7 @@ export interface InPublicInterface<$a = unknown> {
     // #[label("can't leak {$vis_descr} {$kind}")]
     span: Span,
     vis_descr: string,
-    kind: string,
+    kind: str<$a>,
     descr: DiagArgFromDisplay<$a>,
     // #[label("`{$descr}` declared as {$vis_descr}")]
     vis_span: Span,
@@ -96,7 +96,7 @@ export interface ReportEffectiveVisibility {
 // #[derive(Diagnostic)]
 // #[diag("{$kind} `{$descr}` from private dependency '{$krate}' in public interface")]
 export interface FromPrivateDependencyInPublicInterface<$a = unknown> {
-    kind: string,
+    kind: str<$a>,
     descr: DiagArgFromDisplay<$a>,
     krate: Symbol,
 }
@@ -106,10 +106,10 @@ export interface FromPrivateDependencyInPublicInterface<$a = unknown> {
 export interface UnnameableTypesLint<$a = unknown> {
     // #[label("reachable at visibility `{$reachable_vis}`, but can only be named at visibility `{$reexported_vis}`")]
     span: Span,
-    kind: string,
+    kind: str<$a>,
     descr: DiagArgFromDisplay<$a>,
-    reachable_vis: string,
-    reexported_vis: string,
+    reachable_vis: str<$a>,
+    reexported_vis: str<$a>,
 }
 
 // Used for `private_interfaces` and `private_bounds` lints.
@@ -120,12 +120,12 @@ export interface UnnameableTypesLint<$a = unknown> {
 export interface PrivateInterfacesOrBoundsLint<$a = unknown> {
     // #[label("{$item_kind} `{$item_descr}` is reachable at visibility `{$item_vis_descr}`")]
     item_span: Span,
-    item_kind: string,
+    item_kind: str<$a>,
     item_descr: DiagArgFromDisplay<$a>,
-    item_vis_descr: string,
+    item_vis_descr: str<$a>,
     // #[note("but {$ty_kind} `{$ty_descr}` is only usable at visibility `{$ty_vis_descr}`")]
     ty_span: Span,
-    ty_kind: string,
+    ty_kind: str<$a>,
     ty_descr: DiagArgFromDisplay<$a>,
-    ty_vis_descr: string,
+    ty_vis_descr: str<$a>,
 }

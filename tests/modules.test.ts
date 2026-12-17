@@ -10346,3 +10346,41 @@ pub fn derive_sub() {}`,
     expect([api.Alias.Ty,api.Alias.Trait,api.StackCount.Single,api.StackCount.Multiple]).toEqual([0,1,0,1]);
   });
 });
+
+test("borrowed strings share regions with imported types and sibling fields",async()=>{
+  const rs=readFileSync("compiler/rustc_monomorphize/src/diagnostics.rs","utf8");
+  const pkg=(name:string)=>manifest.replace("demo",name);
+  await fixture({
+    "macros/Cargo.toml":pkg("rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`#[proc_macro_derive(Diagnostic, attributes(diag, primary_span, note, help, label))]
+pub fn derive_diag() {}`,
+    "span/Cargo.toml":pkg("rustc_span"),
+    "span/src/lib.rs":"pub struct Span(u64); pub struct Symbol(u32);",
+    "middle/Cargo.toml":pkg("rustc_middle"),
+    "middle/src/lib.rs":"pub mod ty;",
+    "middle/src/ty.rs":"pub struct Ty<'tcx>(&'tcx str); pub struct Instance<'tcx>(&'tcx str);",
+    "../sys/alloc/Cargo.toml":pkg("alloc"),
+    "../sys/alloc/src/lib.rs":"pub mod string { pub struct String {} } pub mod vec { pub struct Vec<T>(T); }",
+    "../sys/std/Cargo.toml":pkg("std")+'\n[dependencies]\nalloc={path="../alloc"}',
+    "../sys/std/src/lib.rs":"pub mod prelude { pub mod rust_2024 { pub use alloc::string::String; pub use alloc::vec::Vec; } }",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_span={path="../span"}\nrustc_macros={path="../macros"}\nrustc_middle={path="../middle"}',
+    "app/src/lib.rs":"mod diagnostics;",
+    "app/src/diagnostics.rs":rs,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const file=join(src,"app/src/diagnostics.rs"),target=m.target(file);
+    const render=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+    const ts=render(rs);
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain("required_feature: str<$a>");
+    expect(ts).toContain("ty: Ty<$a>");
+    expect(ts).toContain("head: str<$a>,\n    target: str<$a>");
+    expect(()=>render(rs.replace("head: &'a str","head: &'other str"))).toThrow("未宣告的生命週期");
+    expect(()=>render(rs.replace("head: &'a str","head: String"))).toThrow("未保留生命週期");
+    expect(()=>render("use rustc_span::Span as str;\n"+rs)).toThrow("借用字串");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const {StartNotFound}=await import(target);
+    expect(new StartNotFound()).not.toBe(new StartNotFound());
+  });
+});

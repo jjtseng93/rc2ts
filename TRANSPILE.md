@@ -2418,3 +2418,15 @@ rustc_query_impl 和 rustc_privacy 的 diagnostics.rs 都從同一組 use 匯入
 整樹在兩架構各完成 37 / 2,277 檔，剩下 2,240 檔。兩架構輸出一致，單檔增量重建的產物也只在 tsconfig 的相容層相對路徑因目錄位置而異。
 
 完整測試 335 項通過，嚴格型別檢查 294 檔通過。
+
+### 診斷結構的借用字串與匯入型別共用生命週期
+
+rustc_monomorphize 的 AbiErrorDisabledVectorType 讓 required_feature 和 Ty 共用 'a，StaticInitializerCyclic 則讓兩個借用字串共用 'a。現在結構欄位會先核對 str 沒有被其他型別遮蔽，再輸出 str<$a>。相容層以選用的 unique symbol 屬性區分顯式標記，JS 仍使用原生字串。嚴格型別檢查會拒絕將明確標記為 "a" 的 StaticInitializerCyclic 指派給 "b"，但無法檢查實際的借用期限。
+
+整檔相似度為 rustc_monomorphize 61.97%、rustc_privacy 60.14%。僅單一字串欄位使用生命週期的情況仍未開放。rustc_codegen_gcc 的診斷檔在暫存目錄試譯為 48.60%，試算縮短及合併匯入的候選最高為 59.13%，未寫入 output。
+
+取用 collector.rs 和 rustc_privacy/src/lib.rs 原始群組匯入的測試片段分別為 66.89% 和 73.53%。測試包含結構傳遞、中文、🧑🏽‍💻 和單元結構建構。ARM64 Bun、ARM64 原生 AOT、QEMU x64 Bun 的輸出一致，ARM64 AOT causes 為 0。尚未執行完整的 collector 或診斷方法。
+
+兩架構各完整翻譯 38 / 2,277 檔，其餘 2,239 檔仍有翻譯錯誤。兩份整樹輸出一致，嚴格型別檢查 295 檔通過。
+
+完整測試 336 項通過。
