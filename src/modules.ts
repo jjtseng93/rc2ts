@@ -1,3 +1,4 @@
+import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
 import { builderActions } from "./field-method";
 import { pairedRecord, recordMethods, renderRecordMethod, type RecordMethod } from "./record-method";
@@ -104,7 +105,7 @@ type Scope = Directives & {
   calls: {path:string[]; args:string[]; impl?:string[]}[];
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
-  derefs?:Map<string,{field:string;target:string}>;
+  derefs?:Map<string,{field:string;target:string;borrowed?:boolean}>;
   enumMatches?:Map<string,LiteralMatch[]>;
   enumResults?:{receiver:string;method:string;result:string}[];
   recordMethods?:RecordMethod[];
@@ -161,6 +162,10 @@ type SymbolDef = {
   directFields?:Map<string,string|null>;
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
+  guarded?:GuardedCall;
+  innerHeader?:string;
+  borrowedTargetField?:{field:string;target:string};
+  vectors?:Map<string,string[]>;
   publicNames?:Map<string,string[]|null>;
   genericFields?:Map<string,{type:string;optional:boolean}>;
   scalarFields?:Map<string,string>;
@@ -322,6 +327,14 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (earlier?.kind==="macro" && kind==="trait") def.companionMacro=earlier;
         scope.names.set(name,def);
       }
+      if (kind==="fn" && !depth && !foreign && tokens[end+2]==="<" && tokens[end+3]==="'" &&
+          tokens[end+5]===">" && tokens[end+6]==="(") {
+        if (vis==="pub") def.guarded=guardedCall(tokens,end);
+        if (!vis) {
+          const close=groupEnd(tokens,end+6);
+          if (tokens[close]==="->" && tokens[close+2]==="{") def.innerHeader=tokens.slice(end,close+2).join(" ");
+        }
+      }
       if (kind==="fn" && !depth && !foreign && (vis==="crate" || vis==="pub") && tokens[end+2]==="(" &&
           tokens[end+4]===":" && tokens[groupEnd(tokens,end+2)+3]==="match") {
         const dispatch=enumDispatch(tokens,end);
@@ -424,6 +437,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           def.scalarRecord=scalarRecord(tokens,end,stop);
           // An exhaustive shorthand pattern cannot skip private fields.
           const record=tokens.slice(open+1,stop).join(" ");
+          if (lifetimeOnly) {
+            const field=/^(\w+) : & ' (\w+) (\w+) < ' \2 >(?: ,)?$/.exec(record);
+            if (field && field[2]===tokens[end+4]) def.borrowedTargetField={field:field[1],target:field[3]};
+          }
           if (!def.lifetimes && def.parameters?.length===0 && /^(pub \w+ : u128 , )*pub \w+ : u128( ,)?$/.test(record))
             def.integerPattern=Array.from(record.matchAll(/pub (\w+) :/g),m=>m[1]);
         }
@@ -433,10 +450,15 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           const ty=tokens[j+3];
           // Expanded declarations can provide field types too. Unsupported
           // fields still shadow Deref, so keep their names with a null path.
-          const path=[ty];
-          let k=j+4;
+          const vec=ty==="Vec" && tokens[j+4]==="<";
+          const borrow=lifetimeOnly && ty==="&" && tokens[j+4]==="'" && tokens[j+5]===tokens[end+4];
+          let k=j+(vec ? 5 : borrow ? 6 : 3);
+          const path=[tokens[k++]];
           while (tokens[k]==="::") { path.push(tokens[k+1]); k+=2; }
-          const valid=path.every(id=>/^[a-zA-Z_]\w*$/.test(id)) && [",","}","="].includes(tokens[k]);
+          const named=path.every(id=>/^[a-zA-Z_]\w*$/.test(id));
+          if (vec && named && tokens[k]===">" && [",","}","="].includes(tokens[k+1]))
+            (def.vectors ??= new Map()).set(tokens[j+1],path);
+          const valid=!vec && named && [",","}","="].includes(tokens[k]);
           (def.publicNames ??= new Map()).set(tokens[j+1],valid ? path : null);
           if (depth) continue;
           if (lifetimeOnly && (ty==="Option" || ty==="&")) {
@@ -506,6 +528,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (m) (scope.derefs ??= new Map()).set(tokens[end+3],{target:m[1],field:m[2]});
       }
       if (!depth && !foreign && name==="<") {
+        if (tokens[end+5]==="Deref" && tokens[end+6]==="for" && tokens[end+12]==="{") {
+          const body=tokens.slice(end,groupEnd(tokens,end+12)).join(" ");
+          const m=/^impl < ' (\w+) > Deref for (\w+) < ' \1 > \{ type Target = & ' \1 (\w+) < ' \1 > ; (?:# \[ inline \( always \) \] )?fn deref \( & self \) -> & Self :: Target \{ & self \. (\w+) \} \}$/.exec(body);
+          if (m) (scope.derefs ??= new Map()).set(m[2],{target:m[3],field:m[4],borrowed:true});
+        }
         for (const action of builderActions(tokens,end,i)) (scope.builderActions ??= []).push(action);
         for (const method of recordMethods(tokens,end,i)) (scope.recordMethods ??= []).push(method);
         const target=borrowedTarget(tokens,end,i);
@@ -829,6 +856,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     const code=tupleObject(def.name,items,()=>"string")+"\n";
     stringEnums.set(def,code);
+    return code;
+  }
+  function projectString(def:SymbolDef,key:string) {
+    const code=stringEnum(def)!;
+    checkSimilarity(key,"pub enum "+def.name+" { "+def.enumBody!.join(" ")+" }",code);
     return code;
   }
   function projectable(def:SymbolDef) {
@@ -2343,9 +2375,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const spec=enumPaths.request(resolve(file),key,output,()=>{
           if (def.unitOnly) return projectUnit(def,body,key);
           if (def.expandedEnum) return macroEnum(def.name,body,key,path=>staticCow(via,path));
-          const code=stringEnum(def)!;
-          checkSimilarity(key,"pub enum "+def.name+" { "+body.join(" ")+" }",code);
-          return code;
+          return projectString(def,key);
         });
         if (!qualified) providers.set(def,JSON.stringify(spec));
         if (qualified) requestNamespace(spec,view);
@@ -3724,20 +3754,33 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const spec=dispatchSpec(item.def);
       if (spec) return {spec,parameter,captured,result,variants:[...input.variants]};
     };
-    if (aliases && managed) resolveItems.fieldPath=(parents,method,fields,binding)=>{
-      const start=accessor(parents,method);
-      if (!start) return;
+    function standardVec(owner:Scope) {
+      if (owner.noPrelude || owner.typePrelude || lookup(owner,"Vec",new Set())) return false;
+      const vec=follow(owner,["","std","vec","Vec"])?.def;
+      return vec?.kind==="struct" && standardCrate(vec.owner.crate) &&
+        vec===follow(owner,["","std","prelude","rust_"+owner.crate.edition,"Vec"])?.def;
+    }
+    function walkFields(start:SymbolDef,fields:string[],vectorEnd=false) {
       const path:string[]=[];
       let def:SymbolDef=start;
-      for (const field of fields) {
+      for (const [index,field] of fields.entries()) {
         const seen=new Set<SymbolDef>();
         for (;;) {
-          if (!def.publicNames || def.generated || def.inferred || def.owner.crate.sourceRoot!==root || seen.has(def)) return;
+          if ((!def.publicNames && !def.borrowedTargetField) || def.generated || def.inferred || def.owner.crate.sourceRoot!==root || seen.has(def)) return;
           seen.add(def);
           const owner:Scope=def.owner;
           const deref=def.publicNames?.has(field) ? undefined : owner.derefs?.get(def.name);
           if (deref && !owner.uses.some(u=>u.local==="Deref" && /^(std|core)::ops::Deref$/.test(u.path.join("::")))) return;
-          const key=deref?.field ?? field,ty=def.publicNames?.get(key);
+          if (deref && vectorEnd) {
+            const trait=follow(owner,["Deref"])?.def;
+            if (!trait || trait.kind!=="trait" || !standardCrate(trait.owner.crate)) return;
+          }
+          const key=deref?.field ?? field;
+          const vector=vectorEnd && index===fields.length-1 && !deref;
+          if (vector && !standardVec(owner)) return;
+          const borrowed=def.borrowedTargetField;
+          const ty=deref?.borrowed ? (borrowed?.field===key ? [borrowed.target] : undefined)
+            : vector ? def.vectors?.get(key) : def.publicNames?.get(key);
           if (!ty || (deref && (ty.length!==1 || deref.target!==ty[0]))) return;
           const item=follow(owner,ty);
           if (!item || !visible(item,owner)) return;
@@ -3746,6 +3789,62 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (!deref) break;
         }
       }
+      return {def,path};
+    }
+    if (aliases && managed) resolveItems.guardedCall=binding=>{
+      const scope=scopeAt([]),item=imported(scope,binding),fn=item?.def.guarded;
+      if (!item || !fn || item.variant || !visible(item,scope) || item.def.generated || item.def.inferred) return;
+      const owner=item.def.owner,inner=owner.names.get(fn.inner);
+      if (owner.crate.sourceRoot!==root || owner.inline.length || !inner?.innerHeader ||
+          !matchesInner(fn,inner.innerHeader) || !standardVec(owner)) return;
+      const uses=[fn.result,fn.context,fn.input].map(id=>owner.uses.find(u=>u.local===id && u.path.at(-1)===id));
+      if (uses.some(u=>!u)) return;
+      const [tree,ctx,arg]=uses.map(u=>{
+        const item=imported(owner,u!);
+        if (item && !item.variant && visible(item,owner) && item.def.name===u!.local) return item.def;
+      });
+      if (!tree || !ctx || !arg || !tree.hasConstructor || tree.lifetimes || ![tree,ctx,arg].every(t=>
+          t.kind==="struct" && t.vis==="pub" && t.owner.crate.sourceRoot===root && !t.owner.inline.length &&
+          !t.generated && !t.inferred && t.parameters?.length===0) || ctx.lifetimes!==1 || arg.lifetimes!==1) return;
+      const found=walkFields(ctx,fn.fields,true),def=found?.def;
+      const enumeration=follow(owner,fn.path);
+      if (!found || !def || def.inferred || def.generated || def.owner.inline.length || !stringEnum(def) ||
+          rustPath(def.owner,def.name)!==fn.path.join("::") || enumeration?.def!==def || !visible(enumeration,owner)) return;
+      const members=tupleMembers(def.enumBody!)!;
+      if (fn.guards.some(g=>!members.some(m=>!m.path && m.name===g.variant))) return;
+      const treeCode=load(tree.owner.file);
+      const body=treeCode?.split("export class "+tree.name+" ")[1]?.split("\n}")[0];
+      if (!treeCode || !hasExport(treeCode,tree) || !body || !/^    static new\(\) \{/m.test(body)) return;
+      const treeKey=rustPath(tree.owner,tree.name),key=rustPath(owner,fn.name)+"::guarded";
+      const {code,sidecar}=renderGuarded(fn,found.path,treeKey);
+      const source=[...uses.map(u=>"use "+u!.path.join("::")+";"),fn.source].join("\n");
+      checkSimilarity(key,source,code);
+      const directory=target(owner.file).replace(/\.ts$/,"."+fn.name+".guarded");
+      const ref=(t:SymbolDef)=>'import("'+requestTypes(t.owner,declaredTypes(t.owner),rustPath(t.owner,t.name))+'").'+t.name+'<R>';
+      const enumKey=rustPath(def.owner,def.name);
+      const spec=enumPaths.request(resolve(file),enumKey,target(def.owner.file).replace(/\.ts$/,"."+def.name+".enum.ts"),
+        ()=>projectString(def,enumKey));
+      const requests=namespaceRequests.get(resolve(file)) ?? new Set<EnumNamespace>();
+      requests.add(spec);
+      namespaceRequests.set(resolve(file),requests);
+      register(resolve(file),treeKey,tree.owner.file);
+      runtimeCompatUsers.add(resolve(file));
+      const vector='readonly import("'+compatSpecifier+'").Variant<typeof import("'+spec+'").'+def.name+'>[]';
+      const shape=found.path.reduceRight((ty,id)=>"{ readonly "+id+": "+ty+" }",vector);
+      const declarations=[
+        `export type ${ctx.name}<R> = ${ref(ctx)} & ${shape};`,
+        `export type ${arg.name}<R> = ${ref(arg)};`,
+        `export type Recur<R> = (ctx: ${ctx.name}<R>, arg: ${arg.name}<R>, depth: number, visited: ${arg.name}<R>[], target: boolean) => import("${treeKey}").${tree.name};`,
+      ].join("\n")+"\n";
+      typePaths.request(resolve(file),key,join(directory,sidecar+".d.ts"),()=>declarations);
+      return {spec:dependencyPaths.request(resolve(file),key,join(directory,"index.ts"),()=>code),source,code};
+    };
+    if (aliases && managed) resolveItems.fieldPath=(parents,method,fields,binding)=>{
+      const start=accessor(parents,method);
+      if (!start) return;
+      const found=walkFields(start,fields);
+      if (!found) return;
+      const {def,path}=found;
       if (!def.unitOnly || !def.enumBody || def.enumBody.includes("=") || def!==imported(scopeAt([]),binding)?.def) return;
       const ref=compilerType(reference(start),false);
       if (!ref || ref.arity || ref.lifetimes) return;

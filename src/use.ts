@@ -83,6 +83,7 @@ export type ResolveUse = {
   enumClosure?:(path:string[],receiver:Use,method:string,uses:Use[])=>{
     spec:string;parameter:string;captured:string;result:string;variants:string[]
   }|undefined;
+  guardedCall?:(binding:Use)=>{spec:string;code:string;source:string}|undefined;
   fieldPath?:(parents:Use[],method:string,fields:string[],binding:Use)=>{path:string[];name:string;type:string}|undefined;
   predicate?:(parents:Use[],receiver:Use,method:string,args:string[])=>string[]|undefined;
   supertrait?:(binding:Use,basis:Use)=>"translated"|"accessor"|undefined;

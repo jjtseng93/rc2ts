@@ -1786,3 +1786,13 @@ rustc_middle/src/ty/typetree.rs 透過 rustc_session::config::AutoDiff::Enable �
 比對定義端的 String 和 sysroot 的 std::string::String，拒絕同名自訂型別、前導項目停用時未匯入的 String、多欄位及明寫判別值。與現有 tuple 投影共用輸出邏輯。上游 AutoDiff 列舉宣告相似度 72.20%。兩架構探針各 255 檔嚴格檢查通過，Bun、ARM64 原生及 QEMU x64 結果一致，ARM64 Native AOT proven 3、guarded 0、unknown 0、causes 0。另測試中文和包含膚色、零寬連接符的 emoji。
 
 此分數只涵蓋實際列舉宣告。測試用三個合成取值函式加入 Variant 型別與匯入後相似度 51.70%，未輸出為 compiler 檔案。探針中的 includes 判斷為手寫驗證，尚未翻譯 typetree_from_ty、parse_autodiff 或 Enzyme 操作。全樹兩架構各 26 份完整檔案，與本階段之前的輸出及匯入稽核一致。
+
+### 跨 crate 解析 typetree_from_ty 的兩個條件（外層已驗證，遞迴待處理）
+
+從 SSA builder 原始 use 解析到 rustc_middle 的函式。現在可以透過 ResolveUse.guardedCall 按需產生外層函式、型別宣告和 tsconfig 路徑。依定義端的欄位、生命週期及 Deref 實作追蹤 TyCtxt.gcx 和 Session.early_sess，包含巨集展開後的 Options 與 UnstableOptions。核對標準庫 Vec、元素宣告與條件中的 AutoDiff 為同一列舉，只有無資料變體的 contains 才轉成 includes。PrintTAFn(String) 可與數值變體並存，資料變體的結構相等比較仍待處理。
+
+對上游外層函式和三個實際使用的匯入項目計算相似度為 60.20%。分數包含生成函式的 TS 匯入，另產生的型別宣告不在比較範圍。私有函式 typetree_from_ty_impl_inner 只核對簽名，暫時要求呼叫端明確傳入第三個參數。輔助模組使用獨立的 ::guarded 路徑。一般 use 仍不能藉此取得完整的雙參數函式，整樹翻譯也尚未接入 builder 的這一行。
+
+測試用帶有型別標記的模擬上下文和回傳兩個整數欄位的測試函式。缺少 Enable、開啟 Enable 並帶有中文及 emoji、同時指定 Enable 和 NoTT 時，結果長度依序為 0、2、0。Bun、ARM64 原生與 QEMU x64 一致，兩架構各 262 檔嚴格檢查通過。ARM64 Native AOT proven 14、guarded 0、unknown 2、causes 0。單獨呼叫 TypeTree.new() 和 TypeTree.int(2) 的對照組也有 unknown 2、causes 0。
+
+完整測試 244 項通過。使用鎖定檔和實際依賴重跑兩架構探針與整樹翻譯，兩邊仍各產生 26 份完整檔案。輸出樹、未翻譯清單與涵蓋 2,277 檔的合併稽核報告均與上版一致。

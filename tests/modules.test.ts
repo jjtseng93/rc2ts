@@ -1,3 +1,4 @@
+import { guardedCall, matchesInner } from "../src/guarded-call";
 import { builderActions } from "../src/field-method";
 import { pairedRecord, recordMethods } from "../src/record-method";
 import { u64, ArrayIter, type ExactSizeIterator, type Fixed, type Pair, type mut } from "../src/compat";
@@ -6125,7 +6126,9 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
     "../sys/core/src/lib.rs":codegenSources["../sys/core/src/lib.rs"].replace("pub trait Debug {}",
       "pub trait Debug {} pub trait Display {} pub struct Formatter; pub type Result = ();")+
       "pub mod cmp { pub enum Ordering { Less = -1, Equal = 0, Greater = 1 } }",
-    "../sys/std/src/lib.rs":codegenSources["../sys/std/src/lib.rs"]+"pub use core::cmp;",
+    "../sys/std/src/lib.rs":codegenSources["../sys/std/src/lib.rs"]
+      .replace("pub use crate::String;", "pub use crate::String; pub use crate::vec::Vec;")+
+      "pub use core::cmp; pub mod string { pub use crate::String; } pub mod vec { pub struct Vec<T> {} }",
   },async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
@@ -6517,7 +6520,38 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         expect(()=>render(file,withGuard.replace("layout.is_zst()",bad))).toThrow("欄位判斷方法");
       outputs.set(file,guarded);
       await Bun.write(index.target(file),guarded);
+      const functions=index.resolver(file,index.target(file),p=>outputs.get(p),true);
+      const call=binding(upstream.match(/^use (rustc_middle::ty::typetree::typetree_from_ty);/m)![1]);
+      expect(scope.guardedCall?.(call)).toBeUndefined(); // no translated constructor
+      expect(functions.guardedCall?.(binding("rustc_middle::ty::typetree::fnc_typetrees"))).toBeUndefined();
+      const helper=functions.guardedCall!(call)!;
+      expect(helper).toBeDefined();
+      expect(similarity(helper.source,helper.code)).toBeGreaterThanOrEqual(.6);
+      expect(helper.code).toContain("tcx.gcx.sess.early_sess.opts.unstable_opts.autodiff.includes(");
+      expect(helper.code).toContain("typetree_from_ty_impl_inner: Recur<$tcx>");
       await index.writePaths(outputs);
+      const probe=join(dest,"guarded.ts");
+      await Bun.write(probe,`
+        import { typetree_from_ty } from "${helper.spec}";
+        import { AutoDiff } from "rustc_session/config";
+        import { TypeTree } from "rustc_ast::expand::typetree::TypeTree";
+        const ty={};
+        let calls=0;
+        function run(autodiff) {
+          const ctx={gcx:{sess:{early_sess:{opts:{unstable_opts:{autodiff}}}}}};
+          return typetree_from_ty(ctx,ty,(c,t,d,v,b)=>{
+            if (c!==ctx || ty!==t || d!==0 || v.length || b) throw Error("arguments");
+            calls++;
+            v.push(t);
+            return TypeTree.int(2);
+          }).v.length;
+        }
+        console.log(run([]),run([AutoDiff.PrintTAFn("中文👩🏽‍💻"),AutoDiff.Enable]),
+          run([AutoDiff.Enable,AutoDiff.NoTT]),run([AutoDiff.Enable]),calls);
+      `);
+      const result=Bun.spawnSync([process.execPath,probe]);
+      expect(result.stderr.toString()).toBe("");
+      expect(result.stdout.toString().trim()).toBe("0 2 0 2 2");
       const placeSource=readFileSync(join(dir,"../mir/place.rs"),"utf8");
       const withType=placeSource.slice(placeSource.indexOf("    pub fn with_type"),placeSource.indexOf("    /// Gets the pointer"));
       const withTypeProvider=readFileSync(join(dest,"rustc_codegen_ssa/src/mir/@place.PlaceValue/with_type.ts"),"utf8");
@@ -7116,4 +7150,19 @@ pub fn selected() -> config::AutoDiff { config::AutoDiff::PrintTA }`;
       expect(()=>translate(qualified,m.target(file),m.resolver(file,m.target(file),()=>undefined,true))).toThrow();
     }
   });
+});
+
+test("guarded wrappers require the same receiver, vector, result and private continuation signature",()=>{
+  const source=readFileSync("compiler/rustc_middle/src/ty/typetree.rs","utf8");
+  const raw=source.slice(source.indexOf("pub fn typetree_from_ty"),source.indexOf("/// Maximum"));
+  const parse=(rs:string)=>guardedCall(rustTokens(rs),1);
+  const fn=parse(raw)!;
+  const inner=source.slice(source.indexOf("fn typetree_from_ty_impl_inner")).split("{")[0];
+  expect(matchesInner(fn,rustTokens(inner).join(" "))).toBe(true);
+  for (const bad of ["&Vec<Ty<'tcx>>","&mut Vec<TyCtxt<'tcx>>","&mut Vec<Ty<'other>>"])
+    expect(matchesInner(fn,rustTokens(inner.replace("&mut Vec<Ty<'tcx>>",bad)).join(" "))).toBe(false);
+  for (const bad of [raw.replace("tcx.sess","ty.sess"),raw.replace("opts.autodiff","opts.other"),
+    raw.replace("TypeTree::new","Other::new"),raw.replace("0, &mut visited","1, &mut visited"),
+    raw.replace("let mut visited","other(); let mut visited"),raw.replace("visited, false","visited, true")])
+    expect(parse(bad)).toBeUndefined();
 });
