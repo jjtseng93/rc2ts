@@ -147,7 +147,7 @@ type SymbolDef = {
   integerPattern?:string[];
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
-  publicNames?:Map<string,string|null>;
+  publicNames?:Map<string,string[]|null>;
   genericFields?:Map<string,{type:string;optional:boolean}>;
   scalarFields?:Map<string,string>;
   borrowedFields?:Map<string,NonNullable<ReturnType<typeof borrowedField>>>;
@@ -382,19 +382,28 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             (def.genericFields ??= new Map()).set(tokens[j+1],{type,optional});
         }
       }
-      if (kind==="struct" && vis==="pub" && !foreign && !depth && tokens[open]==="{") {
-        def.namedStruct=true;
+      if (kind==="struct" && vis==="pub" && !foreign && tokens[open]==="{") {
         const stop=groupEnd(tokens,open)-1;
-        def.scalarRecord=scalarRecord(tokens,end,stop);
-        // An exhaustive shorthand pattern cannot skip private fields.
-        const record=tokens.slice(open+1,stop).join(" ");
-        if (!def.lifetimes && def.parameters?.length===0 && /^(pub \w+ : u128 , )*pub \w+ : u128( ,)?$/.test(record))
-          def.integerPattern=Array.from(record.matchAll(/pub (\w+) :/g),m=>m[1]);
+        if (!depth) {
+          def.namedStruct=true;
+          def.scalarRecord=scalarRecord(tokens,end,stop);
+          // An exhaustive shorthand pattern cannot skip private fields.
+          const record=tokens.slice(open+1,stop).join(" ");
+          if (!def.lifetimes && def.parameters?.length===0 && /^(pub \w+ : u128 , )*pub \w+ : u128( ,)?$/.test(record))
+            def.integerPattern=Array.from(record.matchAll(/pub (\w+) :/g),m=>m[1]);
+        }
         for (let j=open+1;j<stop;j++) {
           if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
           if (tokens[j]!=="pub" || tokens[j+2]!==":" || !/^[A-Za-z_]\w*$/.test(tokens[j+1])) continue;
           const ty=tokens[j+3];
-          (def.publicNames ??= new Map()).set(tokens[j+1],[",","}","="].includes(tokens[j+4]) ? ty : null);
+          // Expanded declarations can provide field types too. Unsupported
+          // fields still shadow Deref, so keep their names with a null path.
+          const path=[ty];
+          let k=j+4;
+          while (tokens[k]==="::") { path.push(tokens[k+1]); k+=2; }
+          const valid=path.every(id=>/^[a-zA-Z_]\w*$/.test(id)) && [",","}","="].includes(tokens[k]);
+          (def.publicNames ??= new Map()).set(tokens[j+1],valid ? path : null);
+          if (depth) continue;
           if (lifetimeOnly && (ty==="Option" || ty==="&")) {
             const field=borrowedField(tokens,j+3,tokens[end+4]);
             if (field) (def.borrowedFields ??= new Map()).set(tokens[j+1],field);
@@ -3539,14 +3548,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const field of fields) {
         const seen=new Set<SymbolDef>();
         for (;;) {
-          if (!def.namedStruct || def.generated || def.inferred || def.owner.crate.sourceRoot!==root || seen.has(def)) return;
+          if (!def.publicNames || def.generated || def.inferred || def.owner.crate.sourceRoot!==root || seen.has(def)) return;
           seen.add(def);
           const owner:Scope=def.owner;
           const deref=def.publicNames?.has(field) ? undefined : owner.derefs?.get(def.name);
           if (deref && !owner.uses.some(u=>u.local==="Deref" && /^(std|core)::ops::Deref$/.test(u.path.join("::")))) return;
           const key=deref?.field ?? field,ty=def.publicNames?.get(key);
-          if (!ty || (deref && deref.target!==ty)) return;
-          const item=follow(owner,[ty]);
+          if (!ty || (deref && (ty.length!==1 || deref.target!==ty[0]))) return;
+          const item=follow(owner,ty);
           if (!item || !visible(item,owner)) return;
           path.push(key);
           def=item.def;

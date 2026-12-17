@@ -1690,3 +1690,7 @@ cast_float_to_int 方法相似度 64.92%，從上游取到 fcmp 的 builder.rs �
 已能翻譯 base.rs 的 bin_op_to_icmp_predicate 和 bin_op_to_fcmp_predicate。支援以一個無資料列舉或兩個列舉的元組為輸入、直接回傳列舉變體的 match。第二欄可用 _，拒絕與其他分支重疊。最後一個分支須將完整輸入綁定給已驗證的 rustc_span::bug，訊息限單一 {:?} 且輸入列舉須派生 Debug。跨模組的具名 use 及 crate:: 路徑在原始檔尚未完整翻譯時，可依定義模組的匯入和可見性產生單一函式模組。輸入與回傳型別共用原本的數字列舉。增量重建更新 tsconfig 的路徑，整樹重建才清理不再使用的產物。
 
 含必要匯入的兩函式片段相似度 65.75%。雙層 switch 約 56%，改用載入時建立的 Map。個別投影模組的整數版本為 62.66%，浮點版本為 63.33%。以 Reflect.get 在錯誤路徑讀取列舉名稱後，ARM64 Native AOT 為 proven 20、guarded 0、unknown 0、causes 0。含兩個轉送函式的人工短呼叫端只有 48.02%，僅作跨檔測試，不能通過整檔輸出門檻。兩架構各通過跨檔探針的 260 個檔案嚴格檢查。Bun、ARM64 原生和 QEMU x64 的六種有號、無號與浮點比較結果一致，錯誤輸入保留 (Add, Unsigned) 及 Cmp。完整 base.rs 已推進到泛型 compare_simd_types，builder.rs 仍待接上 three_way_compare。
+
+### Session 的跨模組欄位
+
+欄位解析能沿公開型別路徑及已展開的巨集宣告查找欄位。兩種架構都從 sess() 驗證到 early_sess.opts.optimize，最終型別必須是匯入的 OptLevel。找不到欄位或列舉來源不同時拒絕產生型別。既有 builder 片段相似度維持 60.68%，ARM64 Native AOT causes 0。此階段只驗證欄位解析，尚未輸出比較方法。

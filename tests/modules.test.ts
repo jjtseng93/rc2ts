@@ -6032,6 +6032,15 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
       const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash"),join(out,"../flags")]);
+      const scope=index.resolver(file,index.target(file),()=>undefined,true);
+      const binding=(path:string)=>({path:path.split("::"),local:path.split("::").at(-1)!,vis:"" as const,glob:false});
+      const parents=[binding("super::misc::MiscCodegenMethods")];
+      const level=binding("rustc_session::config::OptLevel");
+      const options=scope.fieldPath?.(parents,"sess",["opts","optimize"],level);
+      expect(options?.path).toEqual(["early_sess","opts","optimize"]);
+      expect(options?.type).toContain('readonly optimize: import("enum:rustc_session::config::OptLevel").OptLevel');
+      expect(scope.fieldPath?.(parents,"sess",["opts","unknown"],level)).toBeUndefined();
+      expect(scope.fieldPath?.(parents,"sess",["opts","optimize"],binding("rustc_abi::Signedness"))).toBeUndefined();
       const outputs=new Map<string,string>();
       const render=(f:string,src:string)=>translate(src,index.target(f),index.resolver(f,index.target(f),(p,probe)=>{
         if (p===parent && f!==client && !probe) throw new Error("unexpected parent cycle");
