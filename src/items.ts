@@ -20,6 +20,7 @@ function enumLayouts(tokens: string[]) {
   const recordVariants=new Set<string>();
   const bindings=new Set<string>();
   const localTypes=new Set<string>(),unitStructs=new Set<string>(),stringItems=new Set<string>();
+  const regionAliases=new Set<string>();
   const directives:Directives={uses:[],modules:[]};
   const code = tokens.filter(token => !token.startsWith("//"));
   let blockGlob=false;
@@ -47,6 +48,7 @@ function enumLayouts(tokens: string[]) {
     }
     if (["enum","fn","struct","type","mod","const"].includes(word) || (word==="static" && code[i-1]!=="'")) bindings.add(code[i+1]);
     if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
+    if (word==="type" && code[i+2]==="<" && code[i+3]==="'") regionAliases.add(code[i+1]);
     if (word==="struct" && code[i+2]===";") unitStructs.add(code[i+1]);
     if ((word==="const" || word==="static") && stringItemEnd(code,i)) stringItems.add(code[i+1]);
     if (word !== "enum" || code[i+2] !== "{") continue;
@@ -88,7 +90,7 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,unitStructs,stringItems,uses:directives.uses};
+  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,regionAliases,unitStructs,stringItems,uses:directives.uses};
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
@@ -163,7 +165,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const prelude = new Set<string>();
   const iterators = new Set<string>();
-  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,unitStructs,stringItems,uses} = enumLayouts(tokens);
+  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,regionAliases,unitStructs,stringItems,uses} = enumLayouts(tokens);
   // Rust permits references to an index before the invocation declaring it.
   // Discover at module depth only and defer provider writes until parsing succeeds.
   type LocalIndex=NonNullable<ReturnType<NonNullable<ResolveUse["localIndex"]>>>;
@@ -302,6 +304,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       throw new SyntaxError("關聯型別名稱衝突");
   }
   const regionsInScope=new Set<string>();
+  const aliasArities=new Map<string,{regions:number;minimum:number;maximum:number}>();
+  const aliasReferences:{name:string;regions:number;args:number}[]=[];
   let signatureRegions:Set<string>|undefined;
   let borrowedStrings:Map<string,number>|undefined;
   const mutableTargets=new Set<string>();
@@ -642,6 +646,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (peek()==="<" && !importedType && !aliasBody && !(bindings.has(name) && tokens[pos+1]==="'"))
       throw new SyntaxError("未支援的泛型 "+name);
     const {args,lifetimes:lifetimeArg,regions}=typeArguments(name);
+    if (regionAliases.has(name)) {
+      // The definition may appear later in this module.
+      aliasReferences.push({name,regions:lifetimeArg,args:args.length});
+      return withRegions(name,regions,args,true);
+    }
     const arity=genericRecords.get(name);
     if (arity!==undefined) {
       if (lifetimeArg!==1 || args.length!==arity) throw new SyntaxError("無法確認列舉泛型參數 "+name);
@@ -1760,6 +1769,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const name=ident();
     const parameters:string[]=[];
     const defaults=new Set<string>();
+    let required=0;
     regionsInScope.clear();
     if (take("<")) {
       do {
@@ -1783,6 +1793,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         } else {
           if (defaults.size) throw new SyntaxError("預設型別參數必須在最後");
           parameters.push(param);
+          required++;
         }
         typeParams.add(param);
       } while (take(",") && peek()!==">");
@@ -1809,6 +1820,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       throw new SyntaxError("別名型別未保留生命週期 "+id);
     const params=parameters.length ? "<"+parameters.join(", ")+">" : "";
     const head="export type "+name+params+" = ";
+    if (regionsInScope.size) aliasArities.set(name,{
+      regions:regionsInScope.size,minimum:required,maximum:typeParams.size,
+    });
     if (!nested.length && regionsInScope.size===1 && !typeParams.size && resolveUse.appliedAlias) {
       // A specialized enum needs its own generated module. Request it only
       // once the entire consumer has parsed and its imports have resolved.
@@ -4978,6 +4992,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       throw new SyntaxError("未支援的父模組轉送");
     directives.globReferences=directives.inheritedEnums;
     directives.valueUses=directives.inheritedEnums;
+  }
+  for (const ref of aliasReferences) {
+    const def=aliasArities.get(ref.name);
+    if (!def || def.regions!==ref.regions || ref.args<def.minimum || ref.args>def.maximum)
+      throw new SyntaxError("別名泛型參數數量不符 "+ref.name);
   }
   for (const bound of localBounds) if (!simpleTraits.has(bound)) throw new SyntaxError("無法確認本地 trait "+bound);
   if (boundAliases.size || contextImports || boundImports.size) {

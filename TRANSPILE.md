@@ -2811,3 +2811,13 @@ binder.rs 中的 BoundTyKind 單獨產生欄位宣告時只有 48.86%。同一�
 sty.rs 開頭 26 個型別別名的相似度 72.68%，solve.rs 的 7 個為 68.56%。六種變體的測試函式合計 61.18%。ARM64 Bun、ARM64 原生程式與 QEMU x64 Bun 輸出相同，ARM64 原生 AOT causes 0，兩架構 strict check 各通過 305 檔。完整重建各為 42 檔，輸出和錯誤清單與前版相同。
 
 完整測試 387 項通過，0 項失敗。Bun check --strict 通過 303 檔。
+
+### 同檔別名與型別命名空間共用 Binder
+
+原先別名若引用同檔的其他別名，內層的生命週期會遺失。現在預先辨識帶生命週期的別名，保留每一層的引數，等整個模組解析完才核對生命週期和必填、選填泛型數量。倒序宣告的 Binder 和 FnSig 也能正確套用。
+
+合併輸出時，直接使用的 Binder 與經 crate::ty 轉匯出的 ty::Binder 曾分別指向已翻譯的型別和不透明宣告，導致 strict check 拒絕互相賦值。現在比對定義檔、完整 Rust 路徑、可見性與 TS 匯出標頭，再連結 type: 路徑。先翻譯 predicate.rs 片段時對應 sty.types.d.ts，補上 sty.rs 片段後改指向 sty.ts，重建使用端仍維持同一個型別。提供端缺少該別名或型別參數變更時會退回產生的宣告。此對照目前適用於同時有生命週期和一般型別參數的公開別名，只有生命週期的宣告仍允許省略引數。
+
+從 sty.rs 取出 FnSig、Binder、PolyFnSig 和 CanonicalPolyFnSig，片段相似度 63.35%。predicate.rs 取出六個 OutlivesClause 相關別名，相似度 71.06%。這些片段包含需要的匯入，沒有翻譯整份原始檔。另試 RegionConstraint 欄位模組只有 46.08%，未納入。兩種架構整批和分批輸出都通過 263 檔的 strict check，驗證型別可相互賦值且不同的引數仍可區分。別名會在執行前移除，測試程式只載入兩個模組並印出中文和 emoji。ARM64 原生 AOT causes 0，結果與 ARM64 Bun、QEMU x64 Bun 一致。
+
+Bun.Transpiler 確認兩架構、整批與增量輸出的兩個型別模組均無執行期程式碼。完整測試 388 項通過，0 項失敗。Bun check --strict 通過 303 檔。兩個架構完整重建各 42 檔，輸出和錯誤清單維持不變。

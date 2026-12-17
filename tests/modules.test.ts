@@ -12172,3 +12172,46 @@ test("sharing binder declarations does not load sibling constructors",async()=>{
     expect(await Bun.file(join(out,"rustc_type_ir/src/binder.BoundTyKind/types.ts")).exists()).toBe(false);
   });
 });
+
+test("local lifetime aliases and type namespace reexports share the emitted Binder",async()=>{
+  const root=join(process.cwd(),"compiler/rustc_middle/src/ty");
+  const sty=join(root,"sty.rs"),predicate=join(root,"predicate.rs");
+  const sig=readFileSync(sty,"utf8").split("\n").filter(line=>/^pub type (FnSig|Binder|PolyFnSig|CanonicalPolyFnSig)</.test(line));
+  const imports="use rustc_type_ir::{self as ir};\nuse crate::infer::canonical::Canonical;\nuse crate::ty::{TyCtxt};\n";
+  const provider=imports+sig.join("\n");
+  const consumer="use rustc_type_ir as ir;\nuse crate::ty::{self, Ty, TyCtxt};\n"+
+    readFileSync(predicate,"utf8").split("\n").filter(line=>/^pub type (Poly)?(Arg|Type|Region)?OutlivesClause</.test(line)).join("\n");
+  const key="type:rustc_middle::ty::sty::Binder";
+  const stub="./rustc_middle/src/ty/sty.types.d.ts",implementation="./rustc_middle/src/ty/sty.ts";
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch);
+      const build=async(entries:string[][],incremental:boolean)=>{
+        const m=moduleIndex("compiler",dest,hostCfg(arch)),outputs=new Map<string,string>();
+        for (const [file,source] of entries) {
+          const target=m.target(file);
+          const emit=(rs:string)=>translate(rs,target,m.resolver(file,target,dep=>outputs.get(dep),true));
+          const ts=emit(source);
+          if (source===provider || source===consumer) expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+          if (source===provider) {
+            expect(ts).toContain("Canonical<$tcx, Binder<$tcx, FnSig<$tcx>>>");
+            expect(emit(imports+sig.toReversed().join("\n"))).toContain("PolyFnSig<$tcx> = Binder<$tcx, FnSig<$tcx>>");
+            expect(()=>emit(source.replace("Binder<'tcx, FnSig<'tcx>>","Binder<'tcx>"))).toThrow("別名泛型參數數量不符");
+            expect(()=>emit(source.replace("FnSig<'tcx>>","FnSig<'other>>"))).toThrow("未宣告的生命週期");
+          }
+          if (source===consumer) expect(ts).toContain("ty.Binder<$tcx, TypeOutlivesClause<$tcx>>");
+          outputs.set(file,ts);
+          await Bun.write(target,ts);
+        }
+        await m.writePaths(outputs,incremental);
+        return (await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths[key]?.[0];
+      };
+      expect(await build([[predicate,consumer]],false)).toBe(stub);
+      expect(await build([[sty,provider]],true)).toBe(implementation);
+      expect(await build([[predicate,consumer]],true)).toBe(implementation);
+      expect(await build([[sty,"pub type Binder<T> = T;"]],true)).toBe(stub);
+      expect(await build([[sty,"pub type Other = bool;"]],true)).toBe(stub);
+      expect(await build([[sty,provider],[predicate,consumer]],false)).toBe(implementation);
+    }
+  });
+},60000);
