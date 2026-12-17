@@ -63,6 +63,7 @@ export type ResolveUse = {
   isSymbol?:(binding:Use)=>boolean;
   symbolValue?:(binding:Use,id:string)=>string|undefined;
   constantTable?:(table:import("./constant-table").ConstantTable)=>string;
+  checkedConstants?:(plan:import("./constant-table").CheckedConstants)=>string;
   providerTypes?:(plan:import("./query-provider").ProviderModule)=>string;
   crateFields?:(modules:ReadonlyMap<string,string>)=>string;
   implPath?:(path:string[],nested:string[],kind:"trait"|"receiver"|"inherent")=>{arity:number;lifetimes:number;local:boolean};

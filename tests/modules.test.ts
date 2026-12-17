@@ -10827,3 +10827,72 @@ test("a restricted reexport shares a public type identity without publishing the
     expect(()=>render(own,local.replace("use crate","pub use crate"))).toThrow();
   });
 });
+
+test("checked tuple constants expand both macros and preserve exact unsigned casts",async()=>{
+  const rs=readFileSync("compiler/rustc_codegen_llvm/src/debuginfo/dwarf_const.rs","utf8");
+  const entries=[
+    ["DW_TAG_const_type","0x26"],["DW_LANG_Rust","0x001c"],["DW_ATE_boolean","0x02"],
+    ["DW_ATE_float","0x04"],["DW_ATE_signed_char","0x06"],["DW_ATE_signed","0x05"],
+    ["DW_ATE_unsigned","0x07"],["DW_ATE_UTF","0x10"],["DW_OP_deref","0x06"],["DW_OP_plus_uconst","0x23"],
+  ];
+  const dependency=`macro_rules! rows {
+    ($ty:ident($width:ty) { $($id:ident = $n:expr),+ }) => {
+      pub struct $ty(pub $width);
+      $(pub const $id: $ty = $ty($n);)+
+    };
+  }
+  rows!(Code(u16) { ${entries.map(([name,n])=>name+" = "+n).join(", ")} });`;
+  const consumer="use crate::codes::{DW_LANG_Rust as Language, DW_OP_deref};\n"+
+    "pub fn language() -> u32 { Language }\npub fn operation() -> u64 { DW_OP_deref }";
+  await fixture({
+    "../sys/core/Cargo.toml":manifest.replace("demo","core"),
+    "../sys/core/src/lib.rs":"pub mod ffi;",
+    "../sys/core/src/ffi/mod.rs":"mod primitives; pub use primitives::*;",
+    "../sys/core/src/ffi/primitives.rs":"pub type c_uint = u32;",
+    "libc/Cargo.toml":manifest.replace("demo","libc"),
+    "libc/src/lib.rs":"pub use core::ffi::c_uint;",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nlibc={path="../libc"}\ngimli={package="codes",version="1"}',
+    "app/src/lib.rs":"mod codes; mod client;",
+    "app/src/codes.rs":rs,
+    "app/src/client.rs":consumer,
+    "../pkg/Cargo.toml":manifest.replace("demo","codes")+'\nversion="1.0.0"',
+    "../pkg/src/lib.rs":"pub mod constants;",
+    "../pkg/src/constants.rs":dependency,
+  },async(src,out)=>{
+    const file=join(src,"app/src/codes.rs"),client=join(src,"app/src/client.rs");
+    const make=()=>moduleIndex(src,out,undefined,undefined,join(src,"../sys"),[join(src,"../pkg")]);
+    const index=make(),target=index.target(file);
+    const render=(body:string,m=index)=>translate(body,target,m.resolver(file,target,()=>undefined,true));
+    const ts=render(rs);
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    await Bun.write(target,ts);
+    await index.writePaths(new Map([[file,ts]]));
+    const api=await import(target);
+    expect(Object.keys(api).length).toBe(16);
+    for (const [id,n] of entries) expect(api[id]).toBe(id.startsWith("DW_OP_") ? BigInt(n) : Number(n));
+    expect(api.DW_OP_LLVM_fragment).toBe(4096n);
+    expect(api.DW_OP_stack_value).toBe(159n);
+    const linked=translate(consumer,index.target(client),index.resolver(client,index.target(client),f=>f===file ? ts : undefined,true));
+    await Bun.write(index.target(client),linked);
+    const calls=await import(index.target(client));
+    expect(calls.language()).toBe(28);
+    expect(calls.operation()).toBe(6n);
+    expect(render(rs.replaceAll("declare_constant","import_code"))).toContain("import_code(0x001c)");
+    expect(()=>render(rs.replace("==","!="))).toThrow();
+    expect(()=>render(rs.replace("::$name.0","::$name.1"))).toThrow();
+    expect(()=>render(rs.replace("0x1000","18446744073709551616"))).toThrow();
+    expect(()=>render(rs+"\nfn hidden() {}")).toThrow();
+    const replace=async(body:string)=>{
+      await Bun.write(join(src,"../pkg/src/constants.rs"),body);
+      return make();
+    };
+    for (const bad of [dependency.replace("pub $width","$width"),dependency.replace("0x001c","65536"),
+        dependency.replace("Code(u16)","Code(u64)").replace("0x001c","4294967296"),
+        dependency.replace("$ty($n)","$ty($n + 1)")]) {
+      const m=await replace(bad);
+      expect(()=>render(rs,m)).toThrow();
+    }
+    const large=await replace(dependency.replace("Code(u16)","Code(u64)").replace("0x23","18446744073709551615u64"));
+    expect(render(rs,large)).toContain("declare_constant(18446744073709551615n)");
+  });
+});

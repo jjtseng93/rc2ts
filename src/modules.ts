@@ -16,7 +16,7 @@ import { associatedTypes, traitIntersection } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
 import { genericChoice, tupleFields, tupleMembers, tupleObject, indexedTuple, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
-import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
+import { constantModule, integerLiteral, integerText, type IntegerLiteral } from "./package-constants";
 import { macroEnum } from "./macro-enum";
 import { literalMatch, enumWithMatches, type LiteralMatch, numericEnum, packageEnum } from "./unit-enum";
 import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type EnumNamespace, type ForwardMember } from "./declaration-imports";
@@ -163,6 +163,8 @@ type SymbolDef = {
   deriveCopy?:boolean;
   dispatch?:EnumDispatch & {source:string};
   integer?:IntegerLiteral;
+  tupleScalar?:string;
+  tupleInteger?:{type:string;literal:string};
   stringSource?:string;
   neverType?:boolean;
   charSymbol?:{fn:string;char:string};
@@ -419,6 +421,14 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (last) def.stringSource=tokens.slice(i,last).join(" ");
       }
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
+      // Retain the scalar and constructor separately. Both may be generated
+      // by a dependency's macro, so verify their identities at the use site.
+      if (!foreign && vis==="pub" && kind==="struct" && tokens[end+2]==="(" && tokens[end+3]==="pub" &&
+          /^u(8|16|32|64)$/.test(tokens[end+4]) && tokens[end+5]===")" && tokens[end+6]===";")
+        def.tupleScalar=tokens[end+4];
+      if (!foreign && vis==="pub" && kind==="const" && tokens[end+2]===":" && tokens[end+4]==="=" &&
+          tokens[end+3]===tokens[end+5] && tokens[end+6]==="(" && tokens[end+8]===")" && tokens[end+9]===";")
+        def.tupleInteger={type:tokens[end+3],literal:tokens[end+7]};
       if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end-1]==="const" && tokens[end+5]==="char")
         def.symbolRanges=symbolRanges(tokens,end);
       if (!foreign && !depth && vis==="pub" && kind==="const" && tokens[end+3]==="Symbol" &&
@@ -5258,12 +5268,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (["rustc_span::symbol::sym","rustc_span::symbol::kw"].includes(rustPath(mod.def.module)))
         throw new SyntaxError("無法確認符號常數 "+binding.local+"::"+id);
     };
-    function renderTable(scope:Scope,{scalar,module,name,tag,rows}:ConstantTable) {
+    function checkUnsignedInt(scope:Scope,scalar:Use) {
       const item=imported(scope,scalar),def=item?.def;
       if (!item || !def || !visible(item,scope) || item.variant || def.kind!=="type" ||
           def.owner.crate!==sysroot.get("core") || rustPath(def.owner,def.name)!=="core::ffi::primitives::c_uint" ||
           !(scope.crate.cfg.has("target_arch=aarch64") || scope.crate.cfg.has("target_arch=x86_64")))
         throw new SyntaxError("無法確認無號整數來源 "+scalar.path.join("::")+(def ? " "+rustPath(def.owner,def.name) : ""));
+    }
+    function renderTable(scope:Scope,{scalar,module,name,tag,rows}:ConstantTable) {
+      checkUnsignedInt(scope,scalar);
       const sub=child(scope,module),record=scope.names.get(name);
       if (!sub || sub.file!==scope.file || record?.kind!=="struct" || record.vis!=="crate" ||
           lookup(sub,name,new Set())?.def!==record) throw new SyntaxError("無法確認常數型別 "+name);
@@ -5286,6 +5299,39 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const result=renderTable(scopeAt([]),plan);
       runtimeCompatUsers.add(resolve(file));
       return result;
+    };
+    if (aliases && managed) resolveItems.checkedConstants=({scalar,macro,casts,literals})=>{
+      const scope=scopeAt([]),local=scalar.local;
+      checkUnsignedInt(scope,scalar);
+      if (!resolveItems.standardPrelude?.([],["u64","i128","assert"]))
+        throw new SyntaxError("無法確認整數轉型或斷言");
+      function constant(name:string,type:string,raw:string) {
+        const def=scope.names.get(name);
+        const text=integerText(raw,type===local ? "u32" : "u64");
+        if (!text || def?.kind!=="const" || def.vis!=="crate" || def.owner!==scope)
+          throw new SyntaxError("無法確認整數常數 "+name);
+        return text;
+      }
+      const rows=casts.map(({path,name,type})=>{
+        const item=follow(scope,path),def=item?.def,pair=def?.tupleInteger;
+        const tuple=pair && def.owner.names.get(pair.type);
+        if (!item || !def || !pair || item.variant || !visible(item,scope) || !packageRoots.has(def.owner.crate.sourceRoot) ||
+            !tuple?.tupleScalar || tuple.owner!==def.owner || def.owner.names.has(tuple.tupleScalar) ||
+            def.owner.uses.some(u=>u.glob || u.local===tuple.tupleScalar) || !integerText(pair.literal,tuple.tupleScalar))
+          throw new SyntaxError("無法確認套件整數常數 "+path.join("::"));
+        // A valid source and destination literal proves the i128 equality
+        // assertion for these unsigned widths, without rounding through JS.
+        const value=constant(name,type,pair.literal.replace(/u(?:8|16|32|64)$/,""));
+        return name+": "+type+" = "+macro+"("+value+")";
+      });
+      const param=local==="T" ? "$T" : "T";
+      runtimeCompatUsers.add(resolve(file));
+      return [
+        "import type { c_uint"+(local==="c_uint" ? "" : " as "+local)+", u64 } from "+JSON.stringify(compatSpecifier)+";",
+        "function "+macro+"<"+param+" extends "+local+" | u64>(value: "+param+"): "+param+" { return value; }",
+        "export const "+rows.join(",\n    ")+";",
+        ...literals.map(({name,type,literal})=>"export const "+name+": "+type+" = "+constant(name,type,literal)+";"),"",
+      ].join("\n");
     };
     // Follow a crate-local reexport only to a complete, current table.
     // A sibling module cannot substitute a similarly named constant.
