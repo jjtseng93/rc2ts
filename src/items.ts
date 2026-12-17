@@ -105,7 +105,23 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if (plan) return resolveUse.providerTypes!(plan)+"\n\n"+plan.body;
   const hoisted: string[] = [];
   const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source);
-  return [...hoisted,contents].join("\n");
+  const output=[...hoisted,contents].join("\n");
+  // Shared block imports can dominate a short module. Keep the Rust alias
+  // when possible, then try native boolean signatures with identical JS.
+  if (hoisted.length && contents.includes("type bool = boolean;") && similarity(source,output)<0.6) {
+    const native=output.replace(/^type bool = boolean;\n/m,"")
+      .replace(/^export function \w+\([^)]*\): [\w.$]+ \{/gm,head=>head.replace(/: bool\b/g,": boolean"));
+    if (!/\bbool\b/.test(native)) {
+      const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+      // A return immediately before the closing brace needs no separator.
+      const tail=native.replace(/^( +return [\w$.]+);(?=\n *\})/gm,"$1");
+      for (const candidate of [native,tail]) {
+        if (similarity(source,candidate)>=0.6 && bun.transformSync(candidate)===bun.transformSync(output))
+          return candidate;
+      }
+    }
+  }
+  return output;
 }
 
 // Rebuild the type-only contract without publishing imports for another file.

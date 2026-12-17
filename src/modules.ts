@@ -3145,6 +3145,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       });
     }
     const namespaceImports = new Map<string, string>();
+    const anchoredModules=new Map<Scope,string>();
     const blockNamespaces=new WeakMap<Use[],Map<Scope,string>>();
     const constants=new Map<Scope,Map<string,IntegerLiteral>>();
     const qualifiedConstants=new Set<Scope>();
@@ -3485,7 +3486,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             }
             if (!base) {
               if (!namespaceImports.has(spec)) {
-                const alias = "$use" + namespaceImports.size;
+                // A crate-relative signature can already require this module.
+                // Its synthetic name cannot collide with Rust identifiers.
+                const shared=block && !nested.length && item.def.module===dep && !dep.inline.length
+                  ? anchoredModules.get(dep) : undefined;
+                const alias = shared ?? "$use" + namespaceImports.size;
                 namespaceImports.set(spec,alias);
                 hoisted.push("import * as " + alias + " from " + spec + ";");
               }
@@ -3598,7 +3603,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const unused = !scope.qualified.has(rustName);
           if (vis && unused) declarations.push("export * as " + local + " from " + spec + ";");
           else {
-            declarations.push("import * as " + local + " from " + spec + ";");
+            if (namespaceImports.get(spec)!==local)
+              declarations.push("import * as " + local + " from " + spec + ";");
             if (vis) exports.push(local);
           }
           return;
@@ -6001,9 +6007,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const root=absolute ? "$extern_"+prefix[1] : first;
         base=anchored ? "$"+modulePath.join("$") : [root,...modulePath.slice(prefix.length)].join("__");
         binding={...use,path:modulePath,local:base};
+        if (anchored && !nested.length && !inBlock && dep.crate===scope.crate && !dep.inline.length)
+          anchoredModules.set(dep,base);
         base=tsName(base);
       }
       const suffix=path.slice(count).map((part,i)=>i+count===path.length-1 ? part : tsName(part));
+      if (type && local && !nested.length && !inBlock && explicitUse && path.length===2 &&
+          def.unitOnly && def.owner===dep && item.name===path[1] && def.name===item.name) {
+        const ts=load(dep.file);
+        if (ts && hasExport(ts,def)) qualifiedUnits.set(base+"."+item.name,def);
+      }
       if (!type && item.def.unitStruct) checkUnitProvider(item.def);
       return {name:[base,...suffix].filter(Boolean).join("."),layout:item.def.layout,unitStruct:item.def.unitStruct,
         recordRegions:type && recordField ? recordRegionCount(item,path.join("::")) : undefined,

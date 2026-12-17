@@ -11819,3 +11819,37 @@ test("explicit excerpt aliases override indexed modules but yield to nearer bloc
     expect(()=>r.qualified!(selection,[],true,[[previous]],current)).toThrow();
   });
 });
+
+test("block module shadows an outer alias and shares its import with a crate-relative signature",async()=>{
+  const rs=`use crate::current as values;
+pub fn current_selected_value() -> values::Selection {
+    values::Selection::Current
+}
+pub fn locally_selected_value(keep_previous: bool) -> crate::previous::Choice {
+    use crate::previous as values;
+    if keep_previous { values::Choice::Previous } else { values::Choice::Other }
+}`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":"pub mod previous; pub mod current; pub mod consumer;",
+    "src/previous.rs":"pub enum Choice { Previous, Other }","src/current.rs":"pub enum Selection { Default, Current }",
+    "src/consumer.rs":rs},async(src,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(src,join(out,arch),hostCfg(arch)),outputs=new Map<string,string>();
+      for (const id of ["previous","current","consumer"]) {
+        const file=join(src,"src/"+id+".rs"),source=readFileSync(file,"utf8");
+        const ts=translate(source,m.target(file),m.resolver(file,m.target(file),p=>outputs.get(p),true));
+        expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+        outputs.set(file,ts);
+        await Bun.write(m.target(file),ts);
+      }
+      await m.writePaths(outputs);
+      const file=join(src,"src/consumer.rs"),ts=outputs.get(file)!;
+      expect(ts.match(/from "\.\/previous"/g)).toHaveLength(1);
+      expect(ts).toContain('import * as values from "./current";');
+      expect(ts).toContain('const values = $crate$previous;');
+      const api=await import(m.target(file));
+      expect(api.current_selected_value()).toBe(1);
+      expect(api.locally_selected_value(true)).toBe(0);
+      expect(api.locally_selected_value(false)).toBe(1);
+    }
+  });
+});
