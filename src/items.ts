@@ -298,6 +298,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return name+"<"+[...params,...args].join(", ")+">";
   }
   const factories=new Map<string,string>();
+  let needsPair=false;
+  type UnitTree=Map<string,UnitTree|string>;
+  const units:UnitTree=new Map(),unitImports=new Map<string,string>();
+  function unitNamespace(tree:UnitTree):string {
+    return "{ "+[...tree].map(([key,value])=>key+": "+(typeof value==="string" ? value : unitNamespace(value))).join(", ")+" }";
+  }
   const traitTypes=new Set<string>();
   let sliceDepth=0;
   let constLength:{name:string;used:boolean;imports:Set<string>}|undefined;
@@ -310,7 +316,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const dyn=take("dyn"),id=peek(),binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
       if (!binding || tsName(id)!==id || resolveUse.standardIdentity?.(binding)!==(dyn ? "boxedAny" : "boxedTrait") ||
           !resolveUse.standardPrelude?.(nested,["Box"],privateGlobs)) throw new SyntaxError("無法確認裝箱型別 "+id);
-      imports.add("type Box");
+      if (!imports.has("Box")) imports.add("type Box");
       if (dyn) {
         erasedPositions.add(pos);
         sequence(id,">");
@@ -2878,6 +2884,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const record=matches.length===1 && resolveUse.recordFactory(matches[0],derived);
       if (!record || paramsByName.has(name) || name==="Set" || name==="Pair" || (factories.has(name) && factories.get(name)!==record.source))
         throw new SyntaxError("無法確認結構初始值 "+name);
+      needsPair=true;
       factories.set(name,record.source);
       boundImports.add(name);
       if (derived) {
@@ -3000,6 +3007,36 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       } else lines.push(...docs);
       const prefix=self.associatedFn ? "    static " : "    ";
       if (take("{")) {
+        if (!first && !boxed && /^Box<\w+>$/.test(result) && peek()==="Box") {
+          sequence("Box","::","new","(");
+          const path=segments();
+          sequence(")","}");
+          const alias=result.slice(4,-1),matches=uses.filter(u=>!u.glob && !u.vis && u.local===alias);
+          const root=path[0];
+          if (matches.length!==1 || path.length<2 || bindings.has("Box") || paramsByName.has("Box") || bindings.has(root) ||
+              paramsByName.has(root) || path.some(part=>!/^\w+$/.test(part) || part==="__proto__") ||
+              tsName(root)!==root || factories.has(root))
+            throw new SyntaxError("無法確認裝箱建構式 "+path.join("::"));
+          let branch=units;
+          for (const part of path.slice(0,-1)) {
+            const child=branch.get(part) ?? new Map<string,UnitTree|string>();
+            if (typeof child==="string") throw new SyntaxError("裝箱路徑衝突 "+part);
+            branch.set(part,child);
+            branch=child;
+          }
+          const leaf=path.at(-1)!,key=branch.get(leaf) ?? "$unit"+unitImports.size;
+          if (typeof key!=="string") throw new SyntaxError("裝箱路徑衝突 "+leaf);
+          const source=resolveUse.boxedUnit?.(path,matches[0],key);
+          if (!source || (unitImports.has(key) && unitImports.get(key)!==source))
+            throw new SyntaxError("無法確認裝箱建構式 "+path.join("::"));
+          unitImports.set(key,source);
+          branch.set(leaf,key);
+          imports.delete("type Box");
+          imports.add("Box");
+          lines.push(prefix+signature+" {","        return Box.new(new "+path.join(".")+"());","    }");
+          defaults=true;
+          continue;
+        }
         if (!first && peek()==="(") {
           const pair=recordTuple(result);
           lines.push(prefix+signature.slice(0,-result.length)+pair.type+" {",...pair.lines,"    }");
@@ -3128,7 +3165,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       // Dispatch on the shape of a method body, independent of trait or file name.
       const end=groupEnd(tokens,pos);
       for (let i=pos+1;i<end-1;i++) if (tokens[i]==="{") {
-        if (tokens.slice(i+1,i+8).join(" ")==="( Default :: default ( ) ,") return standardMethods(name);
+        if (tokens.slice(i+1,i+8).join(" ")==="( Default :: default ( ) ," ||
+            tokens.slice(i+1,i+5).join(" ")==="Box :: new (") return standardMethods(name);
         i=groupEnd(tokens,i)-1;
       }
     }
@@ -4574,8 +4612,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   if (directives.associated && imports.delete("type usize")) directives.associatedIndex=true;
   const after: string[] = [];
   const declarations = directives.uses.length || directives.modules.length ? resolveUse(directives, after, nested, undefined, hoisted) : [];
-  if (factories.size) {
-    const names=["Pair",...factories.keys()],body=[...factories.values()];
+  if (factories.size || units.size) {
+    const names=needsPair ? ["Pair",...factories.keys()] : [...factories.keys()];
+    const body=[...factories.values(),...unitImports.values()];
+    for (const [root,tree] of units) {
+      if (typeof tree==="string") throw new SyntaxError("裝箱路徑缺少模組");
+      names.push(root);
+      body.push("export const "+root+" = "+unitNamespace(tree)+";");
+    }
     for (let i=0;i<declarations.length;) {
       const line=declarations[i],match=/^import type \{ (\w+(?:, \w+)*) \} from "[^"]+";$/.exec(line);
       if (!match) { i++; continue; }
@@ -4583,7 +4627,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       body.push(line.replace(/^import type /,"export type "));
       declarations.splice(i,1);
     }
-    const spec=resolveUse.factoryModule!(body.join("\n")+"\n");
+    const spec=resolveUse.factoryModule!(body.join("\n")+"\n",needsPair);
     declarations.unshift("import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
   }
   // The grouped module can supply both a constructor object and its

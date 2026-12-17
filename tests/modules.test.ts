@@ -8312,11 +8312,11 @@ test("dyn loader aliases preserve the defining scope, Result signatures and name
   const decl="use std::path::Path;\nuse rustc_data_structures::owned_slice::OwnedSlice;\n"+
     "use rustc_data_structures::sync::{self};\nuse rustc_target::spec::Target;\n"+
     raw.slice(raw.indexOf("pub trait MetadataLoader"),raw.indexOf("pub struct CStore"));
-  // The constructor and linker still require their runtime providers.
-  const client=methods.split("\n").filter(l=>/^use .*\b(Any|MetadataLoaderDyn|IncrCompSession|TyCtxt|Providers|OutputFilenames|CodegenBackendInit|CrateType|CompiledModules)\b/.test(l))
+  const withBody=methods.split("\n").filter(l=>/^use .*\b(Any|MetadataLoaderDyn|IncrCompSession|TyCtxt|Providers|OutputFilenames|CodegenBackendInit|CrateType|CompiledModules)\b/.test(l))
     .join("\n").replace("CrateInfo, ModuleCodegen,","CrateInfo,")+"\n"+
     methods.slice(methods.indexOf("pub trait CodegenBackend"),methods.indexOf("    /// This is called on the returned [`CompiledModules`]"))
-    .replace(/Box<MetadataLoaderDyn> \{[^}]+\}/,"Box<MetadataLoaderDyn>;")+"}\n";
+    +"}\n";
+  const client=withBody.replace(/Box<MetadataLoaderDyn> \{[^}]+\}/,"Box<MetadataLoaderDyn>;");
   await fixture({
     ...initSources,
     "../sys/core/src/lib.rs":initSources["../sys/core/src/lib.rs"]+"pub mod result { pub enum Result<T,E> {Ok(T),Err(E)} }",
@@ -8349,6 +8349,30 @@ test("dyn loader aliases preserve the defining scope, Result signatures and name
       expect(()=>run(reader,decl.replace("sync::DynSync","sync::DynSend"))).toThrow("重複的動態 trait");
       expect(()=>run(reader,decl.replace("dyn MetadataLoader","dyn Target"))).toThrow("無法確認動態 trait");
       expect(()=>run(backend,client.replace("Box<MetadataLoaderDyn>","Box<Session>"))).toThrow("裝箱型別");
+      const metadata=join(root,"rustc_codegen_ssa/src/back/metadata.rs");
+      const provider=`export class DefaultMetadataLoader {
+        get_rlib_metadata(_target:unknown,_path:unknown){return {ok:false,error:"🦀"};}
+        get_dylib_metadata(_target:unknown,_path:unknown){return {ok:false,error:"測試"};}
+      }`;
+      const linked=moduleIndex("compiler",join(dest,"linked"),hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const target=linked.target(backend);
+      const construct=(source:string)=>translate(withBody,target,linked.resolver(backend,target,dep=>dep===metadata ? source : undefined,true));
+      expect(()=>run(backend,withBody)).toThrow("依賴未翻譯 rustc_codegen_ssa/src/back/metadata.rs");
+      expect(()=>construct("export declare class DefaultMetadataLoader {}")).toThrow("裝箱建構式");
+      expect(()=>construct(provider.replace("get_rlib","static get_rlib"))).toThrow("裝箱建構式");
+      expect(()=>construct(provider.replace("_target:unknown,",""))).toThrow("裝箱建構式");
+      expect(()=>construct(provider.replace("get_dylib","missing"))).toThrow("裝箱建構式");
+      const concrete=construct(provider);
+      expect(similarity(withBody,concrete)).toBeGreaterThanOrEqual(0.6);
+      expect(concrete).toContain("return Box.new(new crate.back.metadata.DefaultMetadataLoader());");
+      await Bun.write(target,concrete);
+      await Bun.write(linked.target(metadata),provider);
+      await linked.writePaths(new Map([[backend,concrete],[metadata,provider]]));
+      const {CodegenBackend}=await import(target);
+      const instance=new CodegenBackend(),loader=instance.metadata_loader();
+      expect(loader).not.toBe(instance.metadata_loader());
+      expect(loader.get_rlib_metadata({},{}).error).toBe("🦀");
+      expect(loader.get_dylib_metadata({},{}).error).toBe("測試");
     }
   });
 },30000);

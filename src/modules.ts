@@ -76,6 +76,7 @@ type Crate = {
   macroSources: ReadonlyMap<string,Map<string,Rule[]>>;
 };
 type Scope = Directives & {
+  unitImpls?:Map<string,Set<string>>;
   slotImpls?:NonNullable<ReturnType<typeof slotImpl>>[];
   symbolValues?:ReadonlyMap<string,string>;
   symbolBases?:ReadonlyMap<string,string>;
@@ -129,6 +130,7 @@ type SymbolDef = {
   defaultTraitArgs?:boolean;
   autoTrait?:boolean;
   dynamicBounds?:string[];
+  unitStruct?:boolean;
   initializerBody?:string[];
   setField?:string;
   plainBounds?:string[];
@@ -351,6 +353,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (kind==="type" && vis==="pub" && !foreign && !depth && tokens[end+2]==="=" && tokens[end+3]==="dyn")
         def.dynamicBounds=tokens.slice(end+4,itemEnd(tokens,end)-1);
+      if (kind==="struct" && !depth && !foreign && tokens[end+2]===";") def.unitStruct=true;
       if (kind==="type" && !foreign && !depth && tokens.slice(end+2,end+5).join(" ")==="= ! ;") def.neverType=true;
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
       if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end-1]==="const" && tokens[end+5]==="char")
@@ -562,6 +565,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
+      if (!foreign && !depth && tokens[end+2]==="for" && tokens[end+4]==="{") {
+        const impls=scope.unitImpls ??= new Map(),unit=tokens[end+3];
+        const traits=impls.get(unit) ?? new Set<string>();
+        traits.add(tokens[end+1]);
+        impls.set(unit,traits);
+      }
       if (!foreign && !depth && tokens[end+1]==="<" && tokens[end+3]===">" &&
           tokens.slice(end+5,end+9).join(" ")==="< "+tokens[end+2]+" > {") {
         const type=tokens[end+4],param=tokens[end+2];
@@ -5245,11 +5254,40 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const spec=requestTypes(owner,types,rustPath(owner,def.name));
         return recordFactory(binding.local,"import("+JSON.stringify(spec)+")."+def.name,fields,derived);
       };
-      resolveItems.factoryModule=source=>{
+      resolveItems.boxedUnit=(path,binding,key)=>{
+        if (!["crate","super","self"].includes(path[0])) return;
+        const scope=scopeAt([]),item=follow(scope,path),alias=imported(scope,binding);
+        if (!item || item.variant || !visible(item,scope) || !alias || !visible(alias,scope) || alias.variant) return;
+        const {def}=item,{owner,name}=def,bounds=alias.def.dynamicBounds;
+        if (!def.unitStruct || def.generated || def.expansion || def.inferred || def.vis!=="pub" ||
+            owner.inline.length || owner.file===file || owner.crate!==scope.crate || !bounds) return;
+        const primary=alias.def.owner.names.get(bounds[0]),body=primary?.traitHeader?.body;
+        if (!primary || !body || ![...owner.unitImpls?.get(name) ?? []].some(id=>follow(owner,[id])?.def===primary)) return;
+        const ts=load(owner.file);
+        if (ts===undefined) throw new SyntaxError("依賴未翻譯 "+relative(root,owner.file));
+        // Check the runtime surface after erasure, without executing the dependency.
+        const transpiler=new Bun.Transpiler({loader:"ts"}),js=transpiler.transformSync(ts);
+        const methods=new RegExp("^export class "+name+" \\{\\n([\\s\\S]*?)^\\}","m").exec(js)?.[1];
+        if (!methods || !transpiler.scan(js).exports.includes(name) || /^  constructor\([^)]+\)/m.test(methods)) return;
+        for (let i=0;i<body.length;i++) if (body[i]==="fn") {
+          const args=body.slice(i+3,groupEnd(body,i+2)-1);
+          if (args.at(-1)===",") args.pop();
+          const params=new RegExp("^  "+body[i+1]+"\\(([^)]*)\\) \\{","m").exec(methods)?.[1];
+          if (params===undefined || (params ? params.split(",").length : 0)!==args.filter(t=>t===",").length) return;
+        }
+        const spec=load(alias.def.owner.file)===undefined ? dynamicType(alias.def) : modulePath(dest,target(alias.def.owner.file));
+        const ctor="new () => import("+JSON.stringify(spec)+").";
+        return [
+          "import { "+name+" as "+key+"Impl } from "+JSON.stringify(modulePath(dest,target(owner.file)))+";",
+          "const "+key+"Checked: "+ctor+primary.name+" = "+key+"Impl;",
+          "const "+key+" = "+key+"Checked as "+ctor+alias.def.name+";",
+        ].join("\n");
+      };
+      resolveItems.factoryModule=(source,pair)=>{
         const base="@"+basename(dest,".ts")+".defaults";
         runtimeCompatUsers.add(resolve(file));
         dependencyPaths.request(resolve(file),rustPath(scopeAt([]),"@defaults"),join(dirname(dest),base+".ts"),
-          ()=>'export type { Pair } from "'+compatSpecifier+'";\n'+source);
+          ()=>(pair ? 'export type { Pair } from "'+compatSpecifier+'";\n' : '')+source);
         return "./"+base;
       };
     }

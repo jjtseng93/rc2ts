@@ -2030,3 +2030,11 @@ rustc_metadata/src/creader.rs 的 MetadataLoaderDyn 由本地 MetadataLoader 與
 Box<dyn Any> 現在保留為 Box<Any>，包含方法引數和回傳型別。Box<T> 只表示 JS 中持有的值，Any 為 unknown。這次也核對了 Option<&mut IncrCompSession>。creader.rs 宣告與所用匯入片段相似度 60.92%。CodegenBackend 從 name 到 post_codegen_metrics 的測試片段保留 metadata_loader 簽名、移除其方法本體，相似度 60.81%。這組測試使用回傳 Err 的測試載入器，尚未翻譯 Box::new(crate::back::metadata::DefaultMetadataLoader) 或實際讀取 rlib、dylib，也未包含 link。不能計為 backend.rs 整檔完成。
 
 write.rs 整檔重建後相似度 62.01%，經由 11 個子模組的 traits/mod.rs 片段仍為 60.00%。上面四組均通過 strict、ARM64 Native AOT causes 0，Bun、ARM64 原生與 QEMU x64 Bun 的各組結果一致。
+
+### Box::new 的無欄位結構匯入（部分解決）
+
+保留 CodegenBackend 從 name 到 post_codegen_metrics 的方法本體及所用匯入。直接匯入 DefaultMetadataLoader 並以短名稱建構的相似度為 59.72%。改由翻譯器在 @backend.defaults.ts 依路徑建立巢狀物件，產生 `return Box.new(new crate.back.metadata.DefaultMetadataLoader());`，相似度提高至 60.72%。Box.new 保留傳入物件，沒有模擬 Rust 配置器或所有權。
+
+目前處理同 crate、檔案頂層的公開無欄位結構，要求定義模組有可解析的 `impl Trait for Unit`。藉由 Bun 消去型別後的 JS 檢查匯出類別、簡單的實例方法及參數數量，另產生主 trait 的建構式型別檢查。auto trait 標記沿用動態別名，尚未推導負向 impl。
+
+實驗提供端僅供測試，兩個方法分別回傳含 🦀 和「測試」的錯誤。兩個架構均通過 strict，Bun、ARM64 Native AOT 和 QEMU x64 Bun 輸出相同，ARM64 AOT proven 8、unknown 0、guarded 0、causes 0。整樹重建仍各完成 30 個檔案。backend.rs 已定位到缺少的 back/metadata.rs，仍須翻譯實際讀取 rlib、dylib 的程式碼和後續 link 方法。

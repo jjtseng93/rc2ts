@@ -75,7 +75,8 @@ export type ResolveUse = {
     consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[];
   };
   recordFactory?:(binding:Use,derived:boolean)=>import("./record-defaults").RecordFactory|undefined;
-  factoryModule?:(source:string)=>string;
+  boxedUnit?:(path:string[],binding:Use,key:string)=>string|undefined;
+  factoryModule?:(source:string,pair:boolean)=>string;
   associatedBound?:(name:string,binding?:Use)=>boolean;
   stringResult?:(nested:string[])=>boolean;
   standardIdentity?:(binding:Use)=>"never"|"boxedAny"|"boxedTrait"|undefined;
