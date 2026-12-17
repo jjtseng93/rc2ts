@@ -10245,3 +10245,58 @@ test("cfg on a block controls its imports independently of cfg! in the outer exp
     expect(configure(tokens,new Set(["feature=randomize"]),discovery).filter(t=>t==="use")).toHaveLength(3);
   }
 });
+
+test("diagnostic tuple variants validate derive helpers and preserve imported field lifetimes",async()=>{
+  const rs=readFileSync("compiler/rustc_ty_utils/src/diagnostics.rs","utf8");
+  const group=readFileSync("compiler/rustc_ty_utils/src/consts.rs","utf8").split("\n")
+    .find(line=>line.startsWith("use crate::diagnostics::{"))!;
+  const examples=["BorrowNotSupported","BlockNotSupported","ArrayNotSupported","OperationNotSupported"];
+  const consumer=["use rustc_span::Span;",group,"pub struct SharedDiagnostic { pub diagnostic: GenericConstantTooComplex }",
+    ...examples.map(v=>`pub fn build_${v}(span: Span) -> GenericConstantTooComplexSub { GenericConstantTooComplexSub::${v}(span) }`)].join("\n");
+  const pkg=(name:string)=>manifest.replace("demo",name);
+  await fixture({
+    "errors/Cargo.toml":pkg("rustc_errors"),
+    "errors/src/lib.rs":"pub mod codes;",
+    "errors/src/codes.rs":"pub const E0792: u32 = 792;",
+    "macros/Cargo.toml":pkg("rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`#[proc_macro_derive(Diagnostic, attributes(diag, primary_span, label, note, help, subdiagnostic))]
+pub fn derive_diag() {}
+#[proc_macro_derive(Subdiagnostic, attributes(label, primary_span))]
+pub fn derive_sub() {}`,
+    "span/Cargo.toml":pkg("rustc_span"),
+    "span/src/lib.rs":"pub struct Span(u64);",
+    "middle/Cargo.toml":pkg("rustc_middle"),
+    "middle/src/lib.rs":"pub mod ty;",
+    "middle/src/ty.rs":"pub struct Ty<'tcx>(&'tcx str); pub struct GenericArg<'tcx>(&'tcx str);",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_span={path="../span"}\nrustc_macros={path="../macros"}\nrustc_errors={path="../errors"}\nrustc_middle={path="../middle"}',
+    "app/src/lib.rs":"mod diagnostics; mod consts;",
+    "app/src/consts.rs":consumer,
+    "app/src/diagnostics.rs":rs,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),f=join(src,"app/src/diagnostics.rs"),target=m.target(f);
+    const render=(body:string)=>translate(body,target,m.resolver(f,target,()=>undefined,true));
+    const ts=render(rs);
+    expect(ts).toContain("query_ty: Ty<$tcx>");
+    expect(ts).toContain("arg: GenericArg<$tcx>");
+    expect(ts).toContain('// #[label("borrowing is not supported in generic constants")]');
+    expect(ts).toContain("// #[primary_span]\n    BorrowNotSupported: (v: Span) => ({ v0: v })");
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    await Bun.write(target,ts);
+    const variants=(await import(target)).GenericConstantTooComplexSub;
+    const span={text:"型別 🧑🏽‍💻"};
+    const names=[...rs.matchAll(/(\w+)\(#\[primary_span\] Span\)/g)].map(m=>m[1]);
+    expect(Object.keys(variants)).toEqual(names);
+    for (const [i,name] of names.entries()) expect(variants[name](span)).toEqual({["v"+i]:span});
+    const file=join(src,"app/src/consts.rs"),dest=m.target(file);
+    const body=translate(consumer,dest,m.resolver(file,dest,dep=>dep===f ? ts : undefined,true));
+    expect(body).toContain('import { type GenericConstantTooComplex, GenericConstantTooComplexSub } from "./diagnostics";');
+    expect(similarity(consumer,body)).toBeGreaterThanOrEqual(0.6);
+    await Bun.write(dest,body);
+    const api=await import(dest);
+    for (const name of examples) expect(api["build_"+name](span)).toEqual(variants[name](span));
+    expect(()=>render(rs.replace('#[label("borrowing','#[help("borrowing'))).toThrow("欄位屬性");
+    expect(()=>render(rs.replace("Supported(#[primary_span]","Supported(#[missing]"))).toThrow("欄位屬性");
+    expect(()=>render(rs.replace("query_ty: Ty<'tcx>","query_ty: Ty<'other>"))).toThrow("未宣告的生命週期");
+    expect(()=>render(rs.replace("query_ty: Ty<'tcx>","query_ty: &'tcx str"))).toThrow("未保留生命週期");
+  });
+});

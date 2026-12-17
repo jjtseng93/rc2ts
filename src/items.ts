@@ -52,6 +52,7 @@ function enumLayouts(tokens: string[]) {
     let units = false, fields = false, tuples=false;
     i += 3;
     while (i < code.length && code[i] !== "}") {
+      if (code[i]==="#" && code[i+1]==="[") { i=groupEnd(code,i+1); continue; }
       members.push(code[i++]);
       if (code[i] === "(" || code[i] === "{") {
         if (code[i]==="(") tuples=true;
@@ -1503,6 +1504,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       .replaceAll("\u2028","\\u{2028}").replaceAll("\u2029","\\u{2029}");
   }
 
+  function memberHelper(itemDerives:readonly string[]) {
+    const start=pos;
+    sequence("#","[");
+    const helper=ident();
+    const owner=itemDerives.find(name=>resolveUse.isDerive?.(name,nested,helper));
+    if (!owner) throw new SyntaxError("未由目前 derive 宣告的欄位屬性 "+helper);
+    if (take("(")) {
+      if (/^(?:r#*)?"/.test(peek())) stringLiteral();
+      else ident();
+      expect(")");
+    }
+    expect("]");
+    return helperComment(start);
+  }
+
   function namedFields(isStruct: boolean,itemDerives:readonly string[]=[],constructor=false,record?:Map<string,string>): string[] {
     const indent = isStruct ? "    " : "        ";
     const fields: string[] = [];
@@ -1512,20 +1528,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         continue;
       }
       if (peek()==="#") {
-        const start=pos;
-        sequence("#","[");
-        const helper=ident();
-        if (!itemDerives.some(name=>resolveUse.isDerive?.(name,nested,helper)))
-          throw new SyntaxError("未由目前 derive 宣告的欄位屬性 "+helper);
-        if (take("(")) {
-          if (/^(?:r#*)?"/.test(peek())) stringLiteral();
-          else ident();
-          expect(")");
-        }
-        expect("]");
-        // Preserve helper metadata. It does not remove the field from
-        // the Rust type and cannot provide the derived trait's methods.
-        fields.push(indent+helperComment(start));
+        fields.push(indent+memberHelper(itemDerives));
         if (peek()==="}") throw new SyntaxError("欄位屬性後缺少欄位");
         continue;
       }
@@ -1586,10 +1589,25 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   function structItem(itemDerives:readonly string[]): string {
     const name = ident();
+    const params=regionParameters(true);
     expect("{");
     const record=new Map<string,string>();
     recordFields.set(name,record);
-    return [`export interface ${name} {`, ...namedFields(true,itemDerives,false,record), "}"].join("\n");
+    if (params) {
+      signatureRegions=new Set();
+      inSignature=true;
+    }
+    const fields=namedFields(true,itemDerives,false,record);
+    if (params) {
+      // A plain reference such as &'a str loses its region when lowered.
+      // Only expose parameters actually carried by the field types.
+      for (const id of regionsInScope) if (!signatureRegions?.has("$"+id))
+        throw new SyntaxError("欄位型別未保留生命週期 "+id);
+      signatureRegions=undefined;
+      inSignature=false;
+      regionsInScope.clear();
+    }
+    return [`export interface ${name}${params} {`, ...fields, "}"].join("\n");
   }
 
   const objectTraits=new Set<string>();
@@ -1772,14 +1790,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   // The property name discriminates the payload without an indexed
   // access. Variant<typeof E> recovers the union of constructor results.
-  function tupleEnum(name:string):string {
+  function tupleEnum(name:string,itemDerives:readonly string[]):string {
     directives.tupleConstructors=true;
     const lines=["export const "+name+" = {"];
     const seen=new Set<string>();
+    function helpers() {
+      while (peek()==="#") lines.push("    "+memberHelper(itemDerives),...comments("    "));
+    }
     expect("{");
     while (true) {
       lines.push(...comments("    "));
       if (take("}")) break;
+      helpers();
       const member=ident(),index=seen.size;
       if (member==="__proto__" || seen.has(member)) throw new SyntaxError("無效的列舉成員 "+member);
       seen.add(member);
@@ -1787,22 +1809,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const result=") => ({ v"+index+": v }),";
       if (take("(")) {
         lines.push(...comments("    "));
+        helpers();
         const field=constructorField();
         take(",");
         lines.push(...comments("    "));
         expect(")");
         lines.push(prefix+"(v: "+field+result);
       } else if (take("{")) {
-        lines.push(prefix+"(v: {",...namedFields(false,[],true),"    }"+result);
+        lines.push(prefix+"(v: {",...namedFields(false,itemDerives,true),"    }"+result);
       } else lines.push(prefix+index+",");
       if (!take(",")) { expect("}"); break; }
     }
     return [...lines,"} as const;"].join("\n");
   }
 
-  function enumItem(): string {
+  function enumItem(itemDerives:readonly string[]): string {
     const name = ident();
-    if (layouts.get(name)==="tuple") return tupleEnum(name);
+    if (layouts.get(name)==="tuple") return tupleEnum(name,itemDerives);
     const choice=genericChoice(tokens,pos-1);
     if (choice) {
       if (choices.has(name) || bindings.has("matches")) throw new SyntaxError("泛型列舉名稱衝突 "+name);
@@ -4708,7 +4731,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (take("enum")) {
       if (itemDerives.includes("Copy") && !layouts.has(peek())) copyEnums.add(peek());
       recordDefinition(peek());
-      item = enumItem();
+      item = enumItem(itemDerives);
     }
     else if (take("struct")) {
       const name = peek();

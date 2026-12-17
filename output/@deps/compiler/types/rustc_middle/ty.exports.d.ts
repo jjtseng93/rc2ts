@@ -2,6 +2,7 @@
 export type * as layout from "types/rustc_middle/ty/layout";
 export type { ExistentialProjection } from "type:rustc_middle::ty::predicate::ExistentialProjection";
 export type { ExistentialTraitRef } from "type:rustc_middle::ty::predicate::ExistentialTraitRef";
+export type { GenericArg } from "type:rustc_middle::ty::generic_args::GenericArg";
 export type { GenericArgs } from "type:rustc_middle::ty::generic_args::GenericArgs";
 export type { Instance } from "type:rustc_middle::ty::instance::Instance";
 export type { Intrinsic } from "type:rustc_middle::ty::intrinsic::Intrinsic";

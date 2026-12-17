@@ -269,6 +269,9 @@
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
       ],
+      "rustc_errors::codes::E0792": [
+        "./rustc_errors/src/codes.E0792.const.d.ts"
+      ],
       "rustc_errors::E0799": [
         "./rustc_errors/src/codes.E0799.const.d.ts"
       ],
@@ -276,6 +279,9 @@
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
       ],
       "rustc_macros::Diagnostic": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
+      "rustc_macros::Subdiagnostic": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
       "rustc_middle::dep_graph::IncrCompSession": [
@@ -512,6 +518,9 @@
       "type:rustc_middle::ty::context::TyCtxt": [
         "./rustc_middle/src/ty/context.types.d.ts"
       ],
+      "type:rustc_middle::ty::generic_args::GenericArg": [
+        "./rustc_middle/src/ty/generic_args.types.d.ts"
+      ],
       "type:rustc_middle::ty::generic_args::GenericArgs": [
         "./rustc_middle/src/ty/generic_args.types.d.ts"
       ],
@@ -693,6 +702,10 @@
       ],
       "./rustc_structures/src/collapse_macro_debug_info.ts": [
         "@rc2ts/derive/rustc_macros"
+      ],
+      "./rustc_ty_utils/src/diagnostics.ts": [
+        "rustc_macros::Diagnostic",
+        "rustc_macros::Subdiagnostic"
       ]
     },
     "typeUsers": {
@@ -868,6 +881,12 @@
       "./rustc_trait_selection/src/traits/query/method_autoderef.ts": [
         "type:rustc_middle::traits::query",
         "type:rustc_middle::traits::query::{CandidateStep,MethodAutoderefBadTy,MethodAutoderefStepsResult}"
+      ],
+      "./rustc_ty_utils/src/diagnostics.ts": [
+        "rustc_errors::codes::E0792",
+        "rustc_span::Span",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::generic_args::GenericArg"
       ]
     },
     "packageTypeUsers": {
@@ -1267,6 +1286,22 @@
           "name": "TraitRef",
           "local": "TraitRef"
         }
+      ],
+      "./rustc_ty_utils/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::generic_args::GenericArg",
+          "name": "GenericArg",
+          "local": "GenericArg"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        }
       ]
     },
     "macroEnumUsers": {
@@ -1332,7 +1367,8 @@
       "./rustc_codegen_ssa/src/traits/write.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
-      "./rustc_target/src/spec/base/avr.ts"
+      "./rustc_target/src/spec/base/avr.ts",
+      "./rustc_ty_utils/src/diagnostics.ts"
     ]
   }
 }

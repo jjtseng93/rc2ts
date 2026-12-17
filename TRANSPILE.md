@@ -2392,3 +2392,15 @@ rustc_trait_selection 依賴 rustc_next_trait_solver 時要求預設功能，導
 兩架構預設整樹輸出和錯誤皆未變，仍為 34 / 2,277 檔。單獨翻譯求解器與本地依賴時，按套件目錄嘗試 105 個來源檔，包含目前條件下模組樹未讀取的檔案。其中只有 rustc_type_ir/src/lang_items.rs 完整通過，相似度 97.65%。測資取用 select_assoc_candidate.rs 的原始群組匯入和七個變體路徑，以測試函式取值，相似度 73.27%。ARM64 Bun、原生 AOT 與 QEMU x64 Bun 均輸出 8 2 3 1 10 0 30，ARM64 AOT causes 為 0。未執行完整的求解器。
 
 完整測試 333 項通過，嚴格型別檢查 283 檔通過。
+
+### 診斷列舉的變體屬性與結構欄位的生命週期（部分解決）
+
+rustc_ty_utils/src/diagnostics.rs 同時依賴 Diagnostic、Subdiagnostic、E0792、Ty、GenericArg 和 Span。翻譯器先跳過變體前的屬性來判斷列舉布局，再依該列舉實際匯入的 derive 檢查變體和欄位上的輔助屬性。#[label(...)] 和 #[primary_span] 保留在對應建構函式前的註解。沒有註冊該屬性的 derive 會拒絕翻譯。
+
+結構的 'tcx 對應 TS 型別參數 $tcx，傳給已解析的 Ty 和 GenericArg。預設參數 unknown 允許省略生命週期。這只保留型別關聯，沒有借用檢查。若欄位轉換後沒有任何型別使用指定的生命週期，會停止翻譯。試圖直接放行此情況時，rustc_codegen_gcc/src/diagnostics.rs 的借用字串版本只有 52.55%，未輸出。
+
+整份 rustc_ty_utils/src/diagnostics.rs 相似度 60.90%。consts.rs 原始群組匯入搭配測試結構及四個建構函式呼叫為 66.40%，產生同一行的 type GenericConstantTooComplex 與執行期 GenericConstantTooComplexSub 匯入。驗證所有 21 個變體的欄位編號與傳入值，另以中文和 🧑🏽‍💻 測試物件傳遞。ARM64 Bun、原生 AOT 和 QEMU x64 Bun 結果一致，ARM64 AOT causes 為 0。實際的 consts.rs 運算和診斷巨集產生的方法尚未翻譯。
+
+兩架構各完成 35 / 2,277 檔，剩下 2,242 檔。整樹輸出相同，與增量輸出比對只有相容層相對路徑因目錄位置而異。既有 34 份 TS 均未修改。
+
+初版將欄位輔助屬性也視為項目屬性，影響既有 Symbol 匯入路徑。分開處理後完整測試 334 項通過，嚴格型別檢查 285 檔通過。
