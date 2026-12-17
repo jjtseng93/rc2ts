@@ -38,7 +38,7 @@ export type Directives = {
   lifetimeUses?:Map<string,Set<number>>;
   typeUses?:Map<string,Set<number>>;
   signatureArities?:Map<string,Set<number>>;
-  methodImpl?:{name:string;receiver:string;methods:Map<string,number>};
+  methodImpl?:{name:string;receiver:string;localReceiver:boolean;inline:Map<string,string>;methods:Map<string,number>};
   enumDefaults?:Set<string>;
   inheritedEnums?:Set<string>;
   associatedIndex?:boolean;
@@ -50,6 +50,7 @@ export type Directives = {
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
+  implPath?:(path:string[],nested:string[],kind:"trait"|"receiver")=>{arity:number;lifetimes:number;local:boolean};
   qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use)=>
     {name:string; layout?:EnumLayout; generic?:boolean; binding?:Use; packageType?:{spec:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;

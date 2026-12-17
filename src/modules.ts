@@ -2857,6 +2857,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (arities) validateDeclaration(item.def,rustName,arities);
         }
         const typeOnly = !value && !constructor && (trait || item.def.kind === "type" || item.def.kind === "struct");
+        const impl=directives.methodImpl;
+        if (typeOnly && impl?.inline.has(rustName) && !vis && !variant && !payload) {
+          let path=spec;
+          if (trait && aliases && managed && dep.crate!==scope.crate && item.route) {
+            // Only forward the verified member, never the whole private provider.
+            const source:string=JSON.parse(spec);
+            const module="traits/"+source.split("::").slice(0,-1).join("/");
+            externalTypes.request(resolve(file),{module,pkg:"compiler",source,name,local:name});
+            path=JSON.stringify(module);
+          }
+          impl.inline.set(rustName,"import("+path+")."+name);
+          return;
+        }
         const alias = variant ? enumBinding(spec,name) : local;
         const binding = (typeOnly ? "type " : "") + name + (alias === name ? "" : " as " + alias);
         const direct=directExports.has(item);
@@ -3407,6 +3420,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               item.name===def.name && item.vis==="pub" ? name :
             compactTypes && !item.route ? rustPath(via)+"::{"+members.join(", ")+"}" : undefined;
           const spec=appliedType(def) ?? requestTypes(def.owner,types,name,alias);
+          if (directives.methodImpl?.inline.has(u.local) && !valueType) {
+            directives.methodImpl.inline.set(u.local,"import("+JSON.stringify(spec)+")."+def.name);
+            return true;
+          }
           const group=erasedGroups.get(spec) ?? [];
           group.push(def.name+(def.name===local ? "" : " as "+local));
           erasedGroups.set(spec,group);
@@ -3718,10 +3735,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw new SyntaxError("無法確認父模組列舉 "+name);
       }
       if (directives.methodImpl) {
-        const {name,receiver}=directives.methodImpl;
+        const {name,receiver,localReceiver}=directives.methodImpl;
         for (const [local,kind] of [[name,"trait"],[receiver,"struct"]]) {
+          if (kind==="struct" && localReceiver) continue;
           const found=resolved.find(({u})=>!u.glob && u.local===local) ?? globs.get(local);
-          if (!found || found.item.def.kind!==kind || found.item.variant)
+          if (!found || (found.item.def.kind!==kind && !(kind==="struct" && found.item.def.kind==="enum" && found.item.def.unitOnly)) || found.item.variant)
             throw new SyntaxError("需要匯入 "+kind+" "+local);
         }
       }
@@ -4252,6 +4270,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (publicScope(scope)) register(resolve(file),rustPath(scope,index.name),resolve(file));
         return spec;
       }};
+    };
+    resolveItems.implPath=(path,nested,kind)=>{
+      const scope=scopeAt(nested);
+      const item=follow(scope,path);
+      if (!item || item.variant || !visible(item,scope))
+        throw new SyntaxError("無法解析實作路徑 "+path.join("::"));
+      const {def}=item;
+      if ((kind==="trait" ? def.kind!=="trait" : !["struct","enum"].includes(def.kind)) ||
+          !def.parameters || def.inferred || def.generated || def.external)
+        throw new SyntaxError("無法確認實作"+(kind==="trait" ? " trait " : "型別 ")+path.join("::"));
+      return {arity:def.parameters.length,lifetimes:def.lifetimes ?? 0,local:def.owner===scope};
     };
     // A path in a signature or expression may name a module without a
     // separate use. Feed any missing binding through the same import pass.

@@ -1910,3 +1910,13 @@ lattice.rs 可產生 JoinSemiLattice<Self>，但 framework/mod.rs 的 pub use �
 兩架構各 256 檔通過嚴格檢查。手寫的測試實作以 Object.assign 建立接收者時，ARM64 Native AOT 在測試檔報 1 個 builtin-result。改為等價的物件字面值，proven 3、guarded 0、unknown 0、causes 0。兩種寫法均在 Bun、ARM64 原生及 QEMU x64 下的 Bun 得到 true false 7。這是對轉送後型別的使用測試，未翻譯上游 join 的具體實作。
 
 完整測試 261 項通過。合併稽核 2,277 檔和整樹輸出維持不變，兩架構各完整翻譯 26 檔。
+
+### impl 標頭的完整路徑與型別轉送
+
+原本 `impl<'tcx> crate::MirPass<'tcx> for InstSimplify` 只會讀到 crate。現在對帶生命週期參數的 trait 實作使用模組索引解析兩側路徑，檢查可見性、定義種類、型別和生命週期參數數量。行內路徑沿用既有匯入驗證，在 TS 型別位置用 import 表示，跨 crate 的公開轉送只輸出已驗證的成員。既有具名 use 保持原樣。
+
+以 GCC coverage 實作改寫兩個 use 為完整路徑，最初額外產生兩條匯入時相似度只有 50.46%。改用行內型別後，crate 版本 60.43%，super 版本 60.16%。原始 GCC 和 SSA 檔仍為 60.78% 和 64.43%。兩架構各 256 檔通過嚴格檢查，Bun 移除型別後沒有執行期匯入。ARM64 Native AOT 在測試程式讀取函式 length 時有 1 個 unknown-object，改為直接呼叫後 causes 0，參數數量另由測試驗證。Bun、ARM64 原生和 QEMU x64 下的 Bun 均得到 true。
+
+兩架構整樹輸出和基準相同，各完整翻譯 26 檔。「需要匯入 trait」作為首個錯誤的檔案由 15 減為 4。MirPass 和 QueryTypeOp 已能解析到方法或關聯型別。尚未處理一般方法本體、關聯型別實作、帶預設泛型的 DefId，以及沒有 for 的固有實作。ty::AliasTyKind 是型別別名，目前在接收者檢查時被拒絕。
+
+完整測試 262 項通過。合併稽核結果與前一版逐位元組相同，覆蓋 2,277 檔、零失敗。

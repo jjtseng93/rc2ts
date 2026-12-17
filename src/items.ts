@@ -3698,6 +3698,46 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     conversions.set(name,method);
     return "export type "+name+"<"+param+", Self> = { "+method+"("+arg+": "+param+"): Self };";
   }
+  let renderImpl:(()=>void)|undefined;
+  function implType(inline:Map<string,string>,kind:"trait"|"receiver") {
+    const qualified=peek()==="::" || tokens[pos+1]==="::";
+    const local=!qualified && kind==="receiver" && localTypes.has(peek());
+    if (!qualified && !local) {
+      const name=peek();
+      if (!importedTypeName(name)) throw new SyntaxError((kind==="trait" ? "需要匯入 trait " : "需要匯入實作型別 ")+name);
+      return {name,code:type(),local:false};
+    }
+    const start=pos,path=segments();
+    for (let i=start;i<pos;i++) erasedPositions.add(i);
+    const ref=resolveUse.implPath?.(path,nested,kind);
+    if (!ref) throw new SyntaxError("需要模組解析器 "+path.join("::"));
+    const {args,regions}=typeArguments(path.join("::"));
+    if (args.length!==ref.arity || regions.length!==ref.lifetimes)
+      throw new SyntaxError("無法確認型別參數 "+path.join("::"));
+    let name=path.at(-1)!;
+    if (ref.local) {
+      if (kind==="trait" || !localTypes.has(name) || layouts.has(name))
+        throw new SyntaxError("不支援的本地實作路徑 "+path.join("::"));
+    } else {
+      const prior=uses.find(u=>!u.glob && !u.vis && u.local!=="_" && u.path.join("::")===path.join("::"));
+      if (prior) name=prior.local;
+      else {
+        if (bindings.has(name) || implicit.has(name) || tokens.some((t,i)=>t===name && tokens[i-1]!=="::"))
+          name="$"+path.filter(Boolean).join("$");
+        if (implicit.has(name)) throw new SyntaxError("隱含匯入名稱衝突 "+name);
+        implicit.set(name,{path,local:name,vis:"",glob:false});
+        inline.set(name,tsName(name));
+      }
+      traitTypes.add(name);
+      const arities=typeUses.get(name) ?? new Set<number>();
+      arities.add(args.length);
+      typeUses.set(name,arities);
+      const lifetimes=lifetimeUses.get(name) ?? new Set<number>();
+      lifetimes.add(regions.length);
+      lifetimeUses.set(name,lifetimes);
+    }
+    return {name,code:withRegions(tsName(name),regions,args,regions.length>0),local:ref.local};
+  }
   // A separate impl module exports a method table. ThisType contextualizes
   // the receiver without requiring a runtime constructor for the Rust type.
   function methodImpl() {
@@ -3705,17 +3745,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     implementations.add("impl");
     const generics=regionParameters();
     inSignature=true;
-    const name=peek();
-    if (!importedTypeName(name)) throw new SyntaxError("需要匯入 trait "+name);
-    const trait=type();
+    const inline=new Map<string,string>();
+    const trait=implType(inline,"trait");
     expect("for");
-    const receiver=peek();
-    if (!importedTypeName(receiver)) throw new SyntaxError("需要匯入實作型別 "+receiver);
-    const target=type();
+    const target=implType(inline,"receiver");
     const methods=new Map<string,number>();
-    directives.methodImpl={name,receiver,methods};
+    directives.methodImpl={name:trait.name,receiver:target.name,localReceiver:target.local,inline,methods};
     expect("{");
-    const lines=["export const impl = "+generics+"(): "+trait+" & ThisType<"+target+"> => ({"];
+    // Import providers are verified after all method signatures are parsed.
+    const index=items.length;
+    const ref=({name,code}:typeof trait)=>inline.has(name)
+      ? inline.get(name)!+code.slice(tsName(name).length) : code;
+    const header=()=>"export const impl = "+generics+"(): "+ref(trait)+" & ThisType<"+ref(target)+"> => ({";
+    const lines=[header()];
+    renderImpl=()=>{items[index]=items[index].replace(lines[0],header)};
     while (true) {
       lines.push(...comments("    "));
       if (take("}")) break;
@@ -3984,6 +4027,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   if (directives.associated && imports.delete("type usize")) directives.associatedIndex=true;
   const after: string[] = [];
   const declarations = directives.uses.length || directives.modules.length ? resolveUse(directives, after, nested, undefined, hoisted) : [];
+  renderImpl?.();
   for (const {index} of indexCalls.values())
     declarations.push("import { "+index.name+" } from "+JSON.stringify(index.emit())+";");
   const boolReturn=/^((?:export )?function \w+\([^)]*\)): bool \{/m;

@@ -4278,6 +4278,51 @@ test("SSA method traits share erased imports and resolve through public reexport
   });
 },30000);
 
+test("qualified impl headers resolve public traits and crate-relative receivers without runtime imports",async()=>{
+  const root=join(process.cwd(),"compiler");
+  const provider=join(root,"rustc_codegen_ssa/src/traits/coverageinfo.rs");
+  const file=join(root,"rustc_codegen_gcc/src/coverageinfo.rs");
+  const src=readFileSync(file,"utf8")
+    .replace("use rustc_codegen_ssa::traits::CoverageInfoBuilderMethods;","")
+    .replace("use crate::builder::Builder;","")
+    .replace(" CoverageInfoBuilderMethods<"," rustc_codegen_ssa::traits::CoverageInfoBuilderMethods<")
+    .replace("for Builder<","for crate::builder::Builder<");
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch)),target=m.target(file);
+      const trait=translate(readFileSync(provider,"utf8"),m.target(provider),m.resolver(provider,m.target(provider),()=>undefined,true));
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,p=>p===provider ? trait : undefined,true));
+      for (const prefix of ["crate","super"]) {
+        const input=src.replace("crate::",prefix+"::"),ts=run(input);
+        expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+        expect(ts).toContain('import("traits/rustc_codegen_ssa/traits").CoverageInfoBuilderMethods<$tcx>');
+        expect(ts).toContain('ThisType<import("rustc_codegen_gcc::builder::Builder").Builder<$a, $gcc, $tcx>>');
+        const js=new Bun.Transpiler({loader:"ts",trimUnusedImports:true}).transformSync(ts);
+        expect(new Bun.Transpiler({loader:"js"}).scan(js).imports).toEqual([]);
+      }
+      expect(()=>run(src.replace("traits::","traits::coverageinfo::"))).toThrow();
+      expect(()=>run(src.replace("rustc_codegen_ssa::traits::CoverageInfoBuilderMethods","crate::builder::Builder"))).toThrow("trait");
+      expect(()=>run(src.replace("Builder<'a, 'gcc, 'tcx>","Builder<'a, 'gcc>"))).toThrow("型別參數");
+      expect(()=>run(src.replace("add_coverage","wrong_method"))).toThrow("trait 方法");
+      const ts=run(src);
+      await m.writePaths(new Map([[provider,trait],[file,ts]]),true);
+      const {compilerOptions:{paths}}=await Bun.file(join(dest,"tsconfig.json")).json();
+      expect(paths["rustc_codegen_ssa::traits::CoverageInfoBuilderMethods"]).toEqual(["./rustc_codegen_ssa/src/traits/coverageinfo.ts"]);
+      const forward=readFileSync(join(dest,paths["traits/rustc_codegen_ssa/traits"][0]),"utf8");
+      expect(forward).toContain('export type { CoverageInfoBuilderMethods } from "rustc_codegen_ssa::traits::CoverageInfoBuilderMethods";');
+      for (const [path,name] of [
+        ["rustc_mir_transform/src/instsimplify.rs","crate::MirPass"],
+        ["rustc_trait_selection/src/traits/query/type_op/prove_predicate.rs","super::QueryTypeOp"],
+        ["rustc_codegen_llvm/src/builder.rs","ty::layout::HasTyCtxt"],
+      ]) {
+        const f=join(root,path);
+        expect(m.resolver(f,m.target(f),()=>undefined,true).implPath!(name.split("::"),[],"trait"))
+          .toEqual({arity:0,lifetimes:1,local:false});
+      }
+    }
+  });
+},30000);
+
 test("GCC coverage impl consumes the SSA trait through its public path",async()=>{
   const root=join(process.cwd(),"compiler");
   const provider=join(root,"rustc_codegen_ssa/src/traits/coverageinfo.rs");
