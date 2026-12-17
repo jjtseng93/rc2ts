@@ -2692,3 +2692,11 @@ rustc_codegen_llvm/src/coverageinfo/ffi.rs 原本遇到 repr(C) 就停止。現�
 整份 ffi.rs 相似度 62.67%。在 mapgen/covfun.rs 的模組位置測試三個函式，以模組匯入後使用 ffi::Counter::ZERO 的相似度 67.97%，直接具名匯入後使用 Counter::ZERO 為 67.30%。兩種寫法的 ARM64 原生 AOT causes 都是 0，ARM64 Bun、原生程式與 QEMU x64 Bun 同樣輸出 7 0 0 1 2 1。這些使用端是測試片段，covfun.rs 整檔仍未完成。這一步只建立 TS 資料模型，尚未實作 C 記憶體布局、原生函式連結或 derive 產生的 trait 方法。
 
 完整測試 375 項、嚴格型別檢查 303 檔通過。五組匯入稽核合併結果不變。ARM64 和 x64 各完成 42 檔，較前版新增 ffi.rs，剩餘 2,235 檔的錯誤不變。增量輸出與乾淨重建的 TS 檔一致，tsconfig.json 只有因目錄位置不同而變動的 compat.ts 相對路徑。
+
+### 跨模組建構 LLVM coverage 結構
+
+匯入 repr(C) 結構後，函式現在能用具名欄位、同名變數簡寫或巢狀結構建立值。解析器沿用 Rust 模組與區塊匯入規則，從相同的來源和已翻譯輸出核對欄位及關聯常數。一次翻譯內重用同一份宣告。拒絕缺少、重複、未知欄位、無來源的簡寫、超出整數寬度的常值與過期的結構宣告。
+
+最初為每個物件加上 satisfies 的測試片段相似度 59.15%，未採用。現在回傳型別與結構名稱一致時，直接由 TS 的回傳型別檢查物件，其餘建構式保留 satisfies。取用上游 spans.rs 的 CoverageSpan 和 covfun.rs 的 CodeRegion、BranchRegion 建構式，另測巢狀 CounterExpression、Counter::ZERO 和 Counter as C。四個測試函式以模組匯入時相似度 68.93%，具名匯入加改名為 75.69%。兩者的 ARM64 原生 AOT causes 均為 0，ARM64 Bun、原生程式和 QEMU x64 Bun 皆輸出 4 5 17 2 0 1。測試使用上游建構式搭配測試函式，未完成兩個使用端整檔翻譯，也未模擬 Rust 的所有權及 Copy 語意。
+
+完整測試 376 項、嚴格型別檢查 303 檔通過。五組匯入稽核結果與前版相同，兩種架構的完整重建仍各成功 42 檔，其他 2,235 檔的失敗清單和所有已產生的檔案內容都沒有變動。

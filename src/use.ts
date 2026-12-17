@@ -121,6 +121,7 @@ export type ResolveUse = {
     name:string; constants:Map<string,string>; associated:ReadonlyMap<string,IndexConstant>; emit:()=>string;
   }|undefined;
   sliceElement?: (name:string,nested:string[],uses:Use[],frames:Use[][])=>"char"|"str"|undefined;
+  recordLiteral?:(path:string[],nested:string[],uses:Use[],frames:Use[][])=>ReadonlyMap<string,string>|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
   tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;
   regionType?: (name:string,nested:string[],regions:string[],args:number,binding?:Use)=>boolean;

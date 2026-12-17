@@ -11740,3 +11740,64 @@ test("a public module cannot expose crate-only coverage records to another crate
       .toThrow(/不可見/);
   });
 });
+
+test("coverage record literals follow module and renamed imports with nested checked fields",async()=>{
+  const base="rustc_codegen_llvm/src/coverageinfo/";
+  const f=join(process.cwd(),"compiler",base,"ffi.rs"),c=join(process.cwd(),"compiler",base,"mapgen/covfun.rs");
+  const rs=readFileSync(f,"utf8");
+  const spans=readFileSync(join(process.cwd(),"compiler",base,"mapgen/spans.rs"),"utf8");
+  const covfun=readFileSync(c,"utf8");
+  const literal=(source:string,name:string)=>source.match(new RegExp("ffi::"+name+" \\{ [a-z_, ]+ \\}"))![0];
+  const use=`use crate::coverageinfo::ffi;
+pub fn make_coverage_span(file_id: u32, start_line: u32, start_col: u32, end_line: u32, end_col: u32) -> ffi::CoverageSpan {
+    ${literal(spans,"CoverageSpan")}
+}
+pub fn make_code_region(cov_span: ffi::CoverageSpan, counter: ffi::Counter) -> ffi::CodeRegion {
+    ${literal(covfun,"CodeRegion")}
+}
+pub fn make_branch_region(cov_span: ffi::CoverageSpan, true_counter: ffi::Counter, false_counter: ffi::Counter) -> ffi::BranchRegion {
+    ${literal(covfun,"BranchRegion")}
+}
+pub fn make_counter_expression(id: u32) -> ffi::CounterExpression {
+    ffi::CounterExpression {
+        lhs: ffi::Counter { kind: ffi::CounterKind::Expression, id },
+        kind: ffi::ExprKind::Add,
+        rhs: ffi::Counter::ZERO,
+    }
+}
+`;
+  const named=use.replaceAll("ffi::","").replace(/\bCounter\b/g,"C")
+    .replace("ffi;","ffi::{CoverageSpan, CodeRegion, BranchRegion, CounterExpression, ExprKind, CounterKind, Counter as C};");
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch),m=moduleIndex("compiler",dest,hostCfg(arch));
+      const ts=translate(rs,m.target(f),m.resolver(f,m.target(f),()=>undefined,true));
+      await Bun.write(m.target(f),ts);
+      const emit=(source:string,provider=ts)=>translate(source,m.target(c),
+        m.resolver(c,m.target(c),p=>p===f ? provider : undefined,true));
+      for (const source of [use,named]) {
+        for (const invalid of ["","id, id","missing","id: 4294967296","id: -1"])
+          expect(()=>emit(source.replace(", id }",", "+invalid+" }"))).toThrow();
+        expect(()=>emit(source.replace("::Expression,","::Unknown,"))).toThrow();
+        expect(()=>emit(source.replace("id: u32) ->","other: u32) ->"))).toThrow();
+        expect(()=>emit(source,ts.replace("declare id: u32","declare id: u16"))).toThrow();
+        const body=emit(source);
+        expect(similarity(source,body)).toBeGreaterThanOrEqual(0.6);
+        expect(body).toContain("return { cov_span, true_counter, false_counter };");
+        expect(body).toContain(source===use ? "satisfies ffi.Counter" : "satisfies C");
+        await Bun.write(m.target(c),body);
+        await m.writePaths(new Map([[f,ts],[c,body]]));
+        const probe=join(dest,"probe.ts");
+        await Bun.write(probe,`import * as api from "./${base}mapgen/covfun";
+const span=api.make_coverage_span(4,1,2,3,5);
+const expr=api.make_counter_expression(17);
+const branch=api.make_branch_region(span,expr.lhs,expr.rhs);
+const code=api.make_code_region(span,branch.true_counter);
+console.log(branch.cov_span.file_id,code.cov_span.end_col,code.counter.id,code.counter.kind,branch.false_counter.id,expr.kind);`);
+        const run=Bun.spawnSync([process.execPath,probe]);
+        expect(run.stderr.toString()).toBe("");
+        expect(run.stdout.toString().trim()).toBe("4 5 17 2 0 1");
+      }
+    }
+  });
+});

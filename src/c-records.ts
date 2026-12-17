@@ -6,6 +6,7 @@ export function cRecords(tokens:string[],compat:string) {
   if (!tokens.includes("repr") || !tokens.includes("struct")) return;
   const scalars=new Set<string>(),names=new Set<string>();
   const enums=new Map<string,Map<string,number>>();
+  const layouts=new Map<string,Map<string,string>>();
   const constants=new Map<string,Set<string>>();
   const lines:string[]=[];
   let i=0,records=0;
@@ -68,6 +69,7 @@ export function cRecords(tokens:string[],compat:string) {
       if (!take(",") && tokens[i]!=="}") return;
     }
     if (!fields.size) return;
+    layouts.set(id,fields);
     names.add(id);
     if (take("impl",id,"{")) {
       const members=new Set<string>();
@@ -106,5 +108,5 @@ export function cRecords(tokens:string[],compat:string) {
   }
   if (!records) return;
   if (scalars.size) lines.unshift("import type { "+[...scalars].join(", ")+" } from "+JSON.stringify(compat)+";","");
-  return {ts:lines.join("\n"),constants};
+  return {ts:lines.join("\n"),constants,layouts};
 }

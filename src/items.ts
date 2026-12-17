@@ -819,7 +819,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return "(" + args.join(", ") + ")";
   }
 
-  function atom(): string {
+  function atom(expected?:string): string {
     if (take("|")) {
       const arg = ident();
       expect("|");
@@ -894,7 +894,32 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     let value = name;
     const parts=name.split(".");
-    if (peek()==="{" && parts.length===2 && (variants.has(parts[0])
+    const layout=peek()==="{" && !paramsByName.has(tokens[start]) && !locals.has(tokens[start]) &&
+      resolveUse.recordLiteral?.(tokens.slice(start,pos).join("").split("::"),nested,uses,frames);
+    if (layout) {
+      expect("{");
+      const fields:string[]=[],remaining=new Map(layout);
+      while (!take("}")) {
+        const field=ident(),type=remaining.get(field);
+        if (!type) throw new SyntaxError("無效或重複的結構欄位 "+name+"."+field);
+        remaining.delete(field);
+        if (!take(":")) {
+          if (!paramsByName.has(field) && !locals.has(field)) throw new SyntaxError("找不到同名變數 "+field);
+          fields.push(field);
+        } else if (/^[ui](8|16|32)$/.test(type) && (/^\d/.test(peek()) || peek()==="-")) {
+          const signed=type.startsWith("i"),negative=take("-");
+          const literal=integerText(tokens[pos++],signed ? undefined : type);
+          const limit=2**(Number(type.slice(1))-(signed ? 1 : 0));
+          if (literal===undefined || (negative && !signed) || Number(literal.replaceAll("_",""))>=limit+Number(negative))
+            throw new SyntaxError("結構整數欄位超出範圍 "+field);
+          fields.push(field+": "+(negative ? "-" : "")+literal);
+        } else fields.push(field+": "+atom());
+        if (!take(",")) { expect("}"); break; }
+      }
+      if (remaining.size) throw new SyntaxError("缺少結構欄位 "+[...remaining.keys()].join(", "));
+      const literal="{ "+fields.join(", ")+" }";
+      value=expected===name ? literal : "("+literal+" satisfies "+name+")";
+    } else if (peek()==="{" && parts.length===2 && (variants.has(parts[0])
         ? layouts.get(parts[0])==="tuple" && recordVariants.has(name)
         : resolveUse.recordVariant?.(parts[0],parts[1],nested))) {
       expect("{");
@@ -1018,7 +1043,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return value;
   }
 
-  function condition(bindings?: string[]): string {
+  function condition(bindings?: string[],expected?:string): string {
     let result: string;
     if (take("let")) {
       expect("Some");
@@ -1040,7 +1065,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       result = binding + " !== null";
     } else {
-      result = atom();
+      result = atom(expected);
       if (take("==")) result += " === " + atom();
       else if (take("!=")) result += " !== " + atom();
     }
@@ -1319,7 +1344,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [...out, fallback].join("\n" + indent);
   }
 
-  function tail(indent: string): string {
+  function tail(indent: string,expected?:string): string {
     if (peek() === "std" && tokens[pos + 1] === "::" && tokens[pos+2]==="iter") {
       for (const token of ["std", "::", "iter", "::", "from_fn", "(", "move", "||"]) expect(token);
       imports.add("std");
@@ -1335,12 +1360,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return "unreachable();";
     }
     if (take("matches")) return matchesChars();
-    if (!take("if")) return "return " + condition() + ";";
+    if (!take("if")) return "return " + condition(undefined,expected) + ";";
     const conditions: string[] = [];
     const test = condition(conditions);
-    const yes = block(indent);
+    const yes = block(indent,expected);
     expect("else");
-    const no = peek() === "if" ? tail(indent) : block(indent);
+    const no = peek() === "if" ? tail(indent,expected) : block(indent,expected);
     if (no.startsWith("const ")) throw new SyntaxError("不支援 else if 中的迭代器綁定");
     return [...conditions, `if (${test}) ${yes} else ${no}`].join("\n" + indent);
   }
@@ -1475,7 +1500,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       indent+"        return null;",indent+"    },",indent+"    None() { return false; }",indent+"}));"];
   }
 
-  function block(indent: string): string {
+  function block(indent: string,expected?:string): string {
     expect("{");
     const inner = indent + "    ";
     const lines = ["{",...enterBlock(inner)];
@@ -1522,7 +1547,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         return lines.join("\n");
       }
     }
-    lines.push(inner + tail(inner), indent + "}");
+    lines.push(inner + tail(inner,expected), indent + "}");
     expect("}");
     frames.shift();
     return lines.join("\n");
@@ -3002,7 +3027,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const lookup=importedCases(startFn,name,params,result);
     if (lookup) return lookup;
-    const body=block("");
+    const body=block("",result);
     // A constant projection has no eager initializer. Keep a hoisted
     // declaration when a call could run before this definition.
     const projection=/^\{\s*return ([\w$.]+)\.(\w+);\s*\}$/.exec(body);

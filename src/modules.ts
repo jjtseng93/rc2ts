@@ -5710,22 +5710,34 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       typePaths.request(resolve(file),rustPath(scopeAt([]),"@fields"),join(dirname(dest),name+".d.ts"),()=>body.join("\n")+"\n");
       return "./"+name;
     };
-    // Only accept associated constants from a complete, current record module.
-    // A stale getter can have the right name but the wrong value or visibility.
-    function recordMember(def:SymbolDef,member:string) {
+    // Check source and output together. Reuse the same layout for every
+    // literal and associated constant from this module within one translation.
+    const recordModules=new Map<Scope,ReturnType<typeof cRecords>>();
+    function recordModuleFor(def:SymbolDef) {
       const dep=def.owner;
-      if (!managed || !aliases || def.kind!=="struct" || dep.crate.sourceRoot!==root || dep.inline.length) return false;
+      if (!managed || !aliases || !["struct","enum"].includes(def.kind) || dep.crate.sourceRoot!==root || dep.inline.length) return;
+      if (recordModules.has(dep)) return recordModules.get(dep);
       const ts=load(dep.file);
-      if (!ts || !existsSync(dep.file)) return false;
+      if (!ts || !existsSync(dep.file)) return;
       const source=readFileSync(dep.file,"utf8");
-      if (!source.includes("repr")) return false;
-      const tokens=configure(rustTokens(source,true),dep.crate.cfg);
-      const records=cRecords(tokens,compatSpecifier);
+      const records=source.includes("repr") ? cRecords(configure(rustTokens(source,true),dep.crate.cfg),compatSpecifier) : undefined;
+      if (records && records.ts!==ts) throw new SyntaxError("結構模組與來源不符 "+def.name);
+      recordModules.set(dep,records);
+      return records;
+    }
+    function recordMember(def:SymbolDef,member:string) {
+      const records=recordModuleFor(def);
       if (!records) return false;
-      if (records.ts!==ts || !records.constants.get(def.name)?.has(member))
-        throw new SyntaxError("未匯出結構常數 "+def.name+"::"+member);
+      const valid=def.kind==="enum" ? def.variants?.includes(member) : records.constants.get(def.name)?.has(member);
+      if (!valid) throw new SyntaxError("未匯出結構常數或列舉成員 "+def.name+"::"+member);
       return true;
     }
+    resolveItems.recordLiteral=(path,nested,uses,frames)=>{
+      const scope=scopeAt(nested);
+      const item=imported(scope,{path,local:path.at(-1)!,vis:"",glob:false},[...frames,uses]);
+      if (!item || item.variant || !visible(item,scope)) return;
+      return recordModuleFor(item.def)?.layouts.get(item.def.name);
+    };
     // A path in a signature or expression may name a module without a
     // separate use. Feed any missing binding through the same import pass.
     resolveItems.qualified=(path,nested,type,frames,explicitUse,recordField)=>{
@@ -5800,7 +5812,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           item={...item,variant:path[i],name:item.name+"."+path[i]};
           break;
         }
-        if (!type && i===path.length-1 && item.def.owner===dep && recordMember(item.def,path[i])) break;
+        if (!type && i===path.length-1 && item.def.kind==="struct" && item.def.owner===dep && recordMember(item.def,path[i])) break;
         if (!type && item.def.kind==="struct" && item.def.hasConstructor && path[i]==="new" && i===path.length-1) break;
         let found=member(item,path[i],new Set(),i+1<path.length);
         if (found && !type && i+1===path.length) found=valueVariant(found,scope);
