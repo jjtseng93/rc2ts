@@ -9985,3 +9985,53 @@ pub fn diagnostic() {}`,
     expect(()=>render(source.replace("#[derive(Diagnostic)]",""))).toThrow();
   });
 });
+
+test("derived crate unit structs keep their constructor in mixed rustc_peek imports",async()=>{
+  const dir="compiler/rustc_mir_dataflow/src/";
+  const diagnostics=readFileSync(dir+"diagnostics.rs","utf8");
+  const imports=readFileSync(dir+"rustc_peek.rs","utf8").match(/use crate::diagnostics::\{[^}]+\};/)![0];
+  const source=imports+`
+pub struct PeekDiagnostics {
+    pub local: PeekArgumentNotALocal,
+    pub untracked: PeekArgumentUntracked,
+    pub bit: PeekBitNotSet,
+    pub temporary: PeekMustBeNotTemporary,
+    pub place: PeekMustBePlaceOrRefPlace,
+}
+pub fn stop_after_dataflow() -> StopAfterDataFlowEndedCompilation {
+    StopAfterDataFlowEndedCompilation
+}`;
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":"#[proc_macro_derive(Diagnostic, attributes(diag, primary_span))] pub fn derive_diag() {}",
+    "span/Cargo.toml":manifest.replace("demo","rustc_span"),
+    "span/src/lib.rs":"pub struct Span(u64);",
+    "flow/Cargo.toml":manifest+'\n[dependencies]\nrustc_span={path="../span"}\nrustc_macros={path="../macros"}',
+    "flow/src/lib.rs":"pub mod diagnostics; mod rustc_peek;",
+    "flow/src/diagnostics.rs":diagnostics,
+    "flow/src/rustc_peek.rs":source,
+    "client/Cargo.toml":manifest.replace("demo","client")+'\n[dependencies]\ndemo={path="../flow"}',
+    "client/src/lib.rs":"use demo::diagnostics::StopAfterDataFlowEndedCompilation;",
+  },async(src,out)=>{
+    const index=moduleIndex(src,out);
+    const def=join(src,"flow/src/diagnostics.rs"),file=join(src,"flow/src/rustc_peek.rs");
+    const provider=translate(diagnostics,index.target(def),index.resolver(def,index.target(def),()=>undefined,true));
+    const resolver=index.resolver(file,index.target(file),dep=>dep===def ? provider : undefined,true);
+    const ts=translate(source,index.target(file),resolver);
+    expect(similarity(diagnostics,provider)).toBeGreaterThanOrEqual(0.6);
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain("type PeekBitNotSet");
+    expect(ts).toContain("return new StopAfterDataFlowEndedCompilation();");
+    await Bun.write(index.target(def),provider);
+    await Bun.write(index.target(file),ts);
+    const api=await import(index.target(file));
+    const {StopAfterDataFlowEndedCompilation}=await import(index.target(def));
+    const value=api.stop_after_dataflow();
+    expect(value).toBeInstanceOf(StopAfterDataFlowEndedCompilation);
+    expect(api.stop_after_dataflow()).not.toBe(value);
+    expect(()=>translate("pub use crate::diagnostics::StopAfterDataFlowEndedCompilation;",index.target(file),resolver))
+      .toThrow("可見性");
+    expect(()=>index.resolvePath(join(src,"client/src/lib.rs"),["demo","diagnostics","StopAfterDataFlowEndedCompilation"]))
+      .toThrow("不可見");
+  });
+});

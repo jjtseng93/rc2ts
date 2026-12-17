@@ -682,6 +682,9 @@
       "./rustc_middle/src/middle/dependency_format.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
+      "./rustc_mir_dataflow/src/diagnostics.ts": [
+        "rustc_macros::Diagnostic"
+      ],
       "./rustc_structures/src/collapse_macro_debug_info.ts": [
         "@rc2ts/derive/rustc_macros"
       ]
@@ -833,6 +836,9 @@
         "type:rustc_middle::queries::ExternProviders",
         "type:rustc_middle::queries::Providers",
         "type:rustc_middle::util::@fields"
+      ],
+      "./rustc_mir_dataflow/src/diagnostics.ts": [
+        "rustc_span::Span"
       ],
       "./rustc_public_bridge/src/context/helpers.ts": [
         "rustc_middle::mir::interpret::AllocRange",

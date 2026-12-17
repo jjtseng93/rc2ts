@@ -2338,3 +2338,13 @@ rustc_infer/src/diagnostics.rs 原本停在 #[diag(...)]。翻譯器現在從當
 兩架構整樹輸出一致，成功產生 TS 的來源檔從 31 增為 32 / 2,277，剩餘 2,245 檔。增量與整樹輸出比對，只有相容層相對路徑隨暫存目錄位置調整。
 
 完整測試 323 項通過，嚴格型別檢查 280 檔通過。重跑單檔翻譯後，TS 和 tsconfig 的 SHA-256 均未改變。
+
+### 同 crate 匯入 derive 無欄位結構（部分解決）
+
+rustc_mir_dataflow/src/diagnostics.rs 同時匯入 Diagnostic 和 Span。頂層 pub(crate) 無欄位結構若帶有已解析的 derive，現在能在有模組索引的鏡像輸出中產生可建構的 class。可見性由 Rust 模組索引檢查，測試確認跨 crate 存取和擴大為 pub use 均被拒絕。直接使用 TS 檔案時，TS 的 export 本身不會限制 crate 邊界。
+
+整檔相似度 61.87%。取用 rustc_peek.rs 的六項原始匯入，搭配測試結構與函式，五個介面只在型別位置使用，StopAfterDataFlowEndedCompilation 在值位置保留建構子。消費端相似度 77.45%。ARM64 Bun、原生 AOT 和 QEMU x64 Bun 都確認兩次建構得到同一類別的不同實例，ARM64 AOT causes 為 0。尚未實作 rustc_peek.rs 的分析及診斷流程。
+
+整樹兩架構各產生 33 / 2,277 檔，剩下 2,244 檔。未套用全面放行 pub(crate) 無欄位結構的實驗，未帶 derive 的 rustc_middle/src/query/modifiers.rs 在該實驗中仍只有 46.83%。
+
+完整測試 324 項通過，嚴格型別檢查 281 檔通過。

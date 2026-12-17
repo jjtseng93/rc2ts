@@ -4699,7 +4699,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const name = peek();
       if (itemDerives.includes("Clone")) cloneTypes.add(name);
       if (tokens[pos+1]===";") {
-        if (access.scope!=="pub") throw new SyntaxError("尚未支援限制可見性的無欄位結構 "+name);
+        // A derived unit record needs a runtime constructor for sibling
+        // modules. Only the indexed crate can enforce its Rust visibility.
+        const crateRecord=access.scope==="crate" && !nested.length && resolveUse.compatPath &&
+          itemDerives.some(id=>resolveUse.isDerive?.(id,nested));
+        if (access.scope!=="pub" && !crateRecord) throw new SyntaxError("尚未支援限制可見性的無欄位結構 "+name);
         if (tsName(name)!==name) throw new SyntaxError("無欄位結構名稱衝突 "+name);
         recordDefinition(name);
         sequence(name,";");
