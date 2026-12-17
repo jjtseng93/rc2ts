@@ -2600,3 +2600,13 @@ rustc/src/main.rs 呼叫 rustc_driver::override_c_allocator_in_binary!()。rustc
 這次只修改原始碼索引與匯入稽核，沒有把 jemalloc 連結進 Bun，也沒有新增 TS 執行期程式碼。入口函式本身仍待翻譯。
 
 以 --crate-root=rustc_main 分別測試 ARM64 和 x64。開啟 --feature=rustc_main:jemalloc 後兩者皆新增 ::tikv_jemalloc_sys，指向依 ../rust/Cargo.lock 核對 SHA-256 的 tikv-jemalloc-sys 0.6.1 原始碼。關閉時兩者都只有 ExitCode。五組既有稽核合併報告不變。完整測試 355 項、嚴格型別檢查 301 檔通過。雙架構重建各完成 41 檔，輸出和其餘 2,236 檔的錯誤清單與前版相同。
+
+### rustc_public 的 run! 與 run_with_tcx! 區塊匯入
+
+在函式裡用 #[macro_use] extern crate 帶入的巨集，即使引數只有兩個名稱，也可能展開出 use。原本 run!(args, test_stable_mir) 會在查找前被略過。現在依 extern crate 所指的來源查找巨集，保留選定的巨集清單、區域遮蔽、edition 和 no_implicit_prelude 等限制。跨 crate 委派到 $crate::run_driver! 後，八個匯入項目都在呼叫端區塊解析。
+
+當回呼包含 ControlFlow::Continue::<(), bool>(true) 時，舊的 expr 匹配器把泛型參數的逗號誤判成可選的第三個巨集引數。現在遇到 ::< 後會追蹤巢狀泛型深度，並跳過括號及常數區塊。一般比較式中的 < 和 > 不會啟動泛型解析。這是匯入用的片段匹配，尚未涵蓋完整的 Rust 表達式語法。
+
+在暫存來源樹加入 ../rust/tests/ui-fulldeps/rustc_public 的 36 份原始範例，逐檔比對 run! 與 run_with_tcx! 呼叫次數和成功解析 rustc_driver::compiler_entrypoint 的次數。ARM64 從 13 次提升至 41/41 次，x64 為 42/42 次，差異來自 check_abi_cast.rs 只適用 x86_64。全用 2024、以及依檔案指定的 edition（未指定者另測 2015），兩輪都得到相同結果。ARM64 範例共 778 筆匯入，x64 共 800 筆，沒有未解析項目。測試只執行匯入稽核，沒有執行這些範例或產生 rustc_driver 的 TS 實作。
+
+完整測試 357 項、嚴格型別檢查 301 檔通過。原有五組匯入稽核合併報告不變。雙架構各完成 41 檔，TS 輸出和其餘 2,236 檔的錯誤清單不變。

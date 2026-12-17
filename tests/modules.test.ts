@@ -11194,3 +11194,59 @@ macro_rules! ignored { () => { #[cfg(any())] extern crate absent as _; } }`,
     }
   });
 });
+
+test("macro_use driver wrappers expand plain callbacks and nested generic arguments in caller blocks",async()=>{
+  const rs=readFileSync("compiler/rustc_public/src/rustc_internal/mod.rs","utf8");
+  const macros=rs.slice(rs.indexOf("#[macro_export]",rs.indexOf("/// Instantiate and run")));
+  expect(macros).toContain("macro_rules! run {");
+  const pkg=(name:string)=>manifest.replace("demo",name);
+  await fixture({
+    "public/Cargo.toml":pkg("rustc_public"),
+    "public/src/lib.rs":"pub mod rustc_internal; pub enum CompilerError { Failed }",
+    "public/src/rustc_internal.rs":macros,
+    "driver/Cargo.toml":pkg("rustc_driver"),
+    "driver/src/lib.rs":"pub trait Callbacks {} pub enum Compilation { Stop } pub fn compiler_entrypoint() {}",
+    "middle/Cargo.toml":pkg("rustc_middle"),
+    "middle/src/lib.rs":"pub mod ty { pub struct TyCtxt; }",
+    "interface/Cargo.toml":pkg("rustc_interface"),
+    "interface/src/lib.rs":"pub mod interface {}",
+    "../sys/std/Cargo.toml":pkg("std"),
+    "../sys/std/src/lib.rs":"pub mod ops { pub enum ControlFlow { Continue } }",
+    "app/Cargo.toml":manifest+`\n[dependencies]
+rustc_public={path="../public"}
+rustc_driver={path="../driver"}
+rustc_middle={path="../middle"}
+rustc_interface={path="../interface"}`,
+    "app/src/lib.rs":`mod before;
+#[macro_use(run,run_with_tcx)] extern crate rustc_public as api;
+fn direct() { run_with_tcx!(args, test_translation); }
+fn filtered() { run_driver!(args, callback); }
+mod disabled { #![no_implicit_prelude] fn check() { run!(args, callback); } }
+mod shadow { macro_rules! run { ($a:expr, $b:expr) => {{}} } fn f() { run!(args, callback); } }`,
+    "app/src/before.rs":`fn call() {
+      run!(args, test_stable_mir);
+      run!(args, || ControlFlow::Continue::<(), bool>(true));
+      run_with_tcx!(&args, |tcx| f::<Result<A, B>, C>(tcx));
+    }`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const rows=m.audit().records.filter(r=>r.file.startsWith("app/"));
+    expect(rows.filter(r=>r.status!=="resolved" && r.status!=="dependency")).toEqual([]);
+    for (const path of ["rustc_driver::Callbacks","rustc_driver::Compilation","rustc_driver::compiler_entrypoint",
+          "rustc_middle::ty::TyCtxt","rustc_interface::interface","rustc_public::rustc_internal",
+          "rustc_public::CompilerError","std::ops::ControlFlow"]) {
+      expect(rows.filter(r=>r.file==="app/src/lib.rs" && r.path===path)).toHaveLength(1);
+      expect(rows.filter(r=>r.file==="app/src/before.rs" && r.path===path)).toHaveLength(3);
+    }
+    expect(m.resolvePath(join(src,"app/src/before.rs"),["self","Callbacks"])).toBeUndefined();
+  });
+});
+
+test("expression captures separate turbofish arguments from comparisons and macro separators",()=>{
+  const rules=importRules(rustTokens("($a:expr, $b:ident) => { use crate::$b; };"));
+  for (const arg of ["x < y", "x > y", "foo::<A, B>()", "foo::<A, fn(B, C) -> D, Vec<E>>()",
+      "foo::<{ if x < y { 1 } else { 2 } }, T>()"]) {
+    expect(expandImports(rules,rustTokens(arg+", Item"))).toEqual(rustTokens("use crate::Item;"));
+  }
+  expect(expandImports(rules,rustTokens("foo::<A, Item"))).toBeUndefined();
+});

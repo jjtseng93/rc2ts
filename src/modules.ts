@@ -1861,17 +1861,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
   }
 
-  function preludeMacro(scope:Scope,name:string) {
+  function preludeMacro(scope:Scope,name:string,standard:boolean) {
     let root=scope;
     while (root.parent) root=root.parent;
     if (!scope.noImplicitPrelude || scope.crate.edition==="2015") {
       for (const {crate,only} of root.macroImports ?? []) {
         if (only && !only.includes(name)) continue;
-        const item=macroPath(scope,[crate,name],new Set());
-        if (item) return item.def;
+        // The extern declaration identifies the supplying crate, even
+        // when renamed or shadowed by a module at the invocation site.
+        const provider=follow(root,["",crate],new Set(),true)?.def.module;
+        const item=provider && lookup(provider,name,new Set(),"macro");
+        if (item?.vis==="pub") return item.def;
       }
     }
-    if (scope.typePrelude===false) return;
+    if (!standard || scope.typePrelude===false) return;
     const library=sysroot.get(scope.typePrelude || "std");
     const prelude=library && child(rootScope(library),"prelude");
     const edition=prelude && child(prelude,"rust_"+scope.crate.edition);
@@ -1884,6 +1887,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function expandBlockCalls(scope:Scope) {
     const calls=scope.blockCalls;
     if (!calls) return;
+    let root=scope;
+    while (root.parent) root=root.parent;
     // scanLocals appends nested invocations to the same work list.
     for (const call of calls) {
       let {path,args}=call;
@@ -1894,11 +1899,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const local=depth===call.depth && !binding && call.frames.some(frame=>frame.some(u=>u.glob || u.local===path[0]))
           ? imported(scope,{path,local:path.at(-1)!,glob:false,vis:""},call.frames) : undefined;
         const nested=args.includes("!") || args.includes("use");
-        const implicit=path.length===1 && !binding && nested;
+        // A macro_use crate can introduce block imports even when the
+        // invocation arguments themselves contain no use or nested macro.
+        const implicit=path.length===1 && !binding && (nested || !!root.macroImports?.length);
         if (!implicit && !local && !binding && path.length===1 && !scope.uses.some(u=>u.glob || u.local===path[0])) break;
         const localMacro=local?.def.companionMacro ?? (local?.def.kind==="macro" ? local.def : undefined);
         const def=binding ? undefined : localMacro ?? macroPath(scope,path,new Set())?.def ??
-          (implicit ? preludeMacro(scope,path[0]) : undefined);
+          (implicit ? preludeMacro(scope,path[0],nested) : undefined);
         const core=def && def.owner.crate===sysroot.get("core") && nested;
         if (core && def?.builtinMacro && def.name==="assert") {
           // The compiler evaluates the condition and formatting arguments.
