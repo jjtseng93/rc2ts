@@ -811,6 +811,14 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
   }
 }
 
+// Item macros inside a function can emit local functions of their own.
+// Keep their imports in the generated function body.
+function functionItem(tokens:string[]) {
+  let i=visibility(tokens,0).end;
+  while (["const","async","unsafe"].includes(tokens[i])) i++;
+  return tokens[i]==="fn";
+}
+
 function blockRules(rules:Rule[],args:string[],binding?:TextualMacro) {
   // A function-local wrapper can forward an expression containing another
   // invocation. Match the wrapper first so discarded arguments stay opaque.
@@ -822,7 +830,7 @@ function blockRules(rules:Rule[],args:string[],binding?:TextualMacro) {
     return false;
   }))) return true;
   return rules.some(({expansion:e})=>
-    (e[0]==="{" && (e.includes("use") || args.includes("use"))) || (e[0]==="$" && e[1]==="crate" && e.includes("!")));
+    ((e.includes("use") || args.includes("use")) && (e[0]==="{" || functionItem(e))) || (e[0]==="$" && e[1]==="crate" && e.includes("!")));
 }
 
 function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use[][],textual?:TextualMacro,depth=0) {
@@ -1846,7 +1854,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const origin=def ? macroOrigin(def.owner.crate,scope.crate) : "crate";
         const expanded=expandImports(rules,args,origin);
         if (!expanded) break;
-        if (expanded[0]==="{" && groupEnd(expanded,0)===expanded.length) {
+        if ((expanded[0]==="{" && groupEnd(expanded,0)===expanded.length) || functionItem(expanded)) {
           const body=configure(expanded,scope.crate.cfg,true);
           scanLocals(scope,body,0,body.length,[...call.frames],call.textual,depth+1);
           break;

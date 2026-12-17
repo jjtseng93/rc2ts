@@ -9894,3 +9894,24 @@ fn check() { use renamed::instrument as local; }`,
     expect(m.audit().records.filter(r=>r.file==="client/src/lib.rs")).toEqual(rows);
   });
 });
+
+test("rustc_metadata provider macros import DepKind in every generated local function",async()=>{
+  const source=readFileSync("compiler/rustc_metadata/src/rmeta/decoder/cstore_impl.rs","utf8");
+  const macros=source.slice(source.indexOf("macro_rules! provide_one"),source.indexOf("// small trait"));
+  const start=source.indexOf("provide! { tcx");
+  const calls=source.slice(start,source.indexOf("\n}",start)+2);
+  const count=calls.match(/^    \w+ => \{/gm)?.length;
+  expect(count).toBe(118);
+  await fixture({
+    "middle/Cargo.toml":manifest.replace("demo","rustc_middle"),
+    "middle/src/lib.rs":"pub mod dep_graph { pub enum DepKind { crate_hash } }",
+    "metadata/Cargo.toml":manifest+'\n[dependencies]\nrustc_middle={path="../middle"}',
+    "metadata/src/lib.rs":macros+calls,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const deps=m.audit().records.filter(r=>r.path==="rustc_middle::dep_graph::DepKind");
+    expect(deps).toHaveLength(count!);
+    expect(deps.every(r=>r.status==="resolved" && r.detail==="middle/src/lib.rs")).toBe(true);
+    expect(m.audit().records.filter(r=>r.path==="rustc_middle::dep_graph::DepKind")).toEqual(deps);
+  });
+});

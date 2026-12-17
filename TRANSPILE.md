@@ -2308,3 +2308,11 @@ find_attr! 的六種規則依賴 pat、可選的 if 條件和 =>，原本無法�
 與 c16c463 逐筆比較，ARM64 和 x64 各新增 555 筆，含上述兩處 find_attr! 在一般與單元測試目標的 4 筆。fallback 新增 288 筆。三組均無舊紀錄遺失或未解析錯誤。兩架構整樹輸出與錯誤清單未變。以同名的 exports 模組與巨集搭配實際標準庫測試，確認三個求值位置都解析到 Ordering。消費端相似度 62.96%，ARM64 原生 AOT causes 為 0，與 ARM64 Bun、QEMU x64 Bun 均輸出 0 2 1 0。
 
 完整測試 320 項通過，嚴格型別檢查 279 檔通過。
+
+### 函式裡由巨集產生的區域函式（已補入稽核）
+
+rustc_metadata/src/rmeta/decoder/cstore_impl.rs 的 provide! 產生 provide_extern，裡面的 provide_one! 再依查詢形式產生 118 個區域函式。先前只會掃描巨集展開的區塊，這些函式內的 use rustc_middle::dep_graph::DepKind 全部漏查。現在辨認區域函式宣告並在函式的作用域內檢查匯入，包含委派到另一條規則才產生函式的情況。
+
+以原始巨集與完整呼叫測試，118 處均解析成功。整樹的 DepKind 指向 rustc_middle/src/dep_graph/dep_node.rs 中從查詢表產生的宣告。相較 54f4046，ARM64 與 x64 各新增 236 筆，fallback 新增 118 筆，無舊紀錄遺失。兩架構輸出和錯誤清單均未改變。用區域函式匯入 Ordering 的測資驗證解析，消費端相似度 62.96%，ARM64 原生 AOT causes 為 0，與 ARM64 Bun、QEMU x64 Bun 均輸出 0 2 1 0。這項測試未執行完整的查詢函式。
+
+完整測試 321 項通過，嚴格型別檢查 279 檔通過。
