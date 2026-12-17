@@ -14,7 +14,7 @@ import type { AuditTargets } from "../src/audit-targets";
 import { auditTree, lockedSources, lockedDependencies } from "../src/import-audit";
 import { cacheSource } from "../src/cache-sources";
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { translateFile, translateTree } from "../src/main";
@@ -13987,4 +13987,57 @@ test("a block trait impl uses its defining frame and stays local",async()=>{
     for (const id of ["a","d"]) expect(at(id)).toMatchObject({file,name:"make",kind:"fn"});
     for (const id of ["b","c"]) expect(at(id)).toBeUndefined();
   });
+});
+
+test("map callback receivers track variant parameter positions and constructor identity",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub enum Outcome<E,T> { Pass(T), Fail(E) }
+      pub enum Maybe<T> { Full(T), Empty }
+      impl<E,T> Outcome<E,Maybe<T>> {
+        pub fn unpack(self) {}
+        pub fn other(self, n: usize) {}
+        pub fn static_fn(value: Self) {}
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::{Outcome as Response, Maybe::Full as Found};
+      enum Maybe<T> { Full(T), Empty }
+      fn run() {
+        use renamed::Outcome::{Pass, Fail};
+        use renamed::Maybe::Empty;
+        let a = xs.map(|x| Pass(Found(x))).map(Response::unpack);
+        let b = xs.map(move |x| match x {
+          A(y) if good(y) => { Pass(Found(y)) }
+          B => Pass(Empty),
+          C(e) => { Fail(e) }
+        }).flat_map(Response::unpack);
+        let c = xs.map(|x| Pass(Maybe::Full(x))).map(Response::unpack);
+        let d = xs.map(|x| match x { A => Pass(Empty), B => Pass(Maybe::Empty) }).map(Response::unpack);
+        let e = xs.map(|x| Fail(Found(x))).map(Response::unpack);
+        let f = xs.map(|x| Pass(Found(x))).enumerate().map(Response::unpack);
+        let g = xs.map(|x| Pass(Found(x).unwrap())).map(Response::unpack);
+        let h = xs.map(|x| Pass(Found(x))).map(Response::other);
+        let i = xs.map(|x| Pass(Found(x))).map(Response::static_fn);
+        let j = xs.map(|x| Response::Pass(renamed::Maybe::Full(x))).filter_map(Response::unpack);
+        let k = xs.map(|x| Pass(Found(x))).map(Response::unpack(x));
+        let l = xs.map(|_| Pass(Found)).map(Response::unpack);
+        let m = xs.map(|x| Pass(Empty(x))).map(Response::unpack);
+      }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf("(Response::",source.indexOf("let "+id+" ="))+1);
+    for (const id of ["a","b","j"]) expect(at(id)).toMatchObject({file:join(root,"library/src/lib.rs"),name:"unpack"});
+    for (const id of ["c","d","e","f","g","h","i","k","l","m"]) expect(at(id)).toBeUndefined();
+  });
+});
+
+test.skipIf(!existsSync("../rust/library/core/src/result.rs"))("compiler mapped Result callback resolves the specialized core impl",()=>{
+  const root=join(process.cwd(),"compiler"),lib=join(root,"../../rust/library");
+  const file=join(root,"rustc_trait_selection/src/traits/select/mod.rs");
+  const at=readFileSync(file,"utf8").indexOf("Result::transpose");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(root,join(process.cwd(),"output"),hostCfg(arch),undefined,lib);
+    expect(index.resolvePathAt(file,at)).toMatchObject({file:join(lib,"core/src/result.rs"),name:"transpose",kind:"fn"});
+    expect(index.resolvePath(file,["Result","transpose"])).toBeUndefined();
+  }
 });

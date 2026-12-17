@@ -1,3 +1,4 @@
+import {mappedValues} from "./callback-shape";
 import {namedTraitImpl,indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
 import {configure,enumBody,groupEnd,itemEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
@@ -165,5 +166,6 @@ export function tokenPathContext(t:string[],at:number) {
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
     }
   }
-  return {path,modules,owner,ownerFrames,fn,frames,types,calls,receiverArgs};
+  return {path,modules,owner,ownerFrames,fn,frames,types,calls,receiverArgs,
+    mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

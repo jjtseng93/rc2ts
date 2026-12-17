@@ -1,3 +1,4 @@
+import {variantExpression} from "./callback-shape";
 import {macroPathContexts} from "./macro-path-context";
 import {expandedBlockTypes,localEnumAt,pathContext,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
@@ -179,6 +180,8 @@ type SymbolDef = {
   traitHeader?:{parent?:string;region?:string;body:string[]};
   variants?: string[];
   recordVariants?: Set<string>;
+  // Tuple variant → direct type parameter index, or -1 for other payloads.
+  variantParameter?:Map<string,number>;
   unitOnly?:boolean;
   deriveDefault?:boolean;
   derivePaths?:string[][];
@@ -724,7 +727,16 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             fields++;
             (def.recordVariants ??= new Set()).add(tokens[j-1]);
           }
-          if (tokens[j]==="(") tuples=true;
+          if (tokens[j]==="(") {
+            tuples=true;
+            if (def.parameters?.length && !def.lifetimes) {
+              let field=j+1;
+              while (tokens[field]==="#" && tokens[field+1]==="[") field=groupEnd(tokens,field+1);
+              const index=def.parameters.indexOf(tokens[field]);
+              const single=tokens[field+1]===")" || tokens[field+1]==="," && tokens[field+2]===")";
+              (def.variantParameter ??= new Map()).set(tokens[j-1],single ? index : -1);
+            }
+          }
           while (j<tokens.length && ![",","}"].includes(tokens[j])) {
             if (["{","(","["].includes(tokens[j])) j=groupEnd(tokens,j);
             else j++;
@@ -2334,7 +2346,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return follow(scope,local ? ["self",...path] : path);
   }
   function inherentFunction(from:Scope,item:Resolved,name:string,valuePath=false,
-      explicit?:{args:string[][];lookup:(path:string[])=>Resolved|undefined}) {
+      explicit?:{args:string[][];lookup:(path:string[])=>Resolved|undefined},
+      mapped?:(index:number)=>SymbolDef|undefined) {
     const {def}=item;
     if (item.variant || !["struct","enum","union"].includes(def.kind) ||
         (!def.localMethods && def.owner.names.get(def.name)!==def) || def.variants?.includes(name)) return;
@@ -2344,7 +2357,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const scope of scopes ?? []) {
       for (const entry of (def.localMethods ?? scope.inherentFunctions)?.get(name) ?? []) {
         if (!valuePath && (entry.hasSelf || entry.kind==="const")) continue;
-        if (entry.pattern && !explicit) continue;
         if (def.localMethods) {
           // Only same-block, unqualified impls bind to this local item.
           if (entry.path.length!==1 || entry.path[0]!==def.name || entry.pattern) continue;
@@ -2352,7 +2364,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const receiver=receiverType(scope,entry.path);
           if (receiver?.def!==def || receiver.variant || !visible(receiver,scope)) continue;
         }
-        if (entry.pattern && (!explicit || !matchesReceiver(entry.pattern,explicit.args,(expected,actual)=>{
+        if (entry.pattern && !explicit) {
+          if (!mapped || !entry.hasSelf || entry.arity!==1) continue;
+          if (!entry.pattern.every((part,i)=>{
+            if (part.kind==="param") return true;
+            if (part.kind!=="named" || !part.args.every(a=>a.kind==="param")) return false;
+            const expected=headerType(scope,part.path);
+            return !!expected && !expected.variant && expected.def===mapped(i) &&
+              expected.def.parameters?.length===part.args.length && visible(expected,scope);
+          })) continue;
+        }
+        if (entry.pattern && explicit && !matchesReceiver(entry.pattern,explicit.args,(expected,actual)=>{
           const left=headerType(scope,expected),right=explicit.lookup(actual);
           return !!left && !left.variant && !right?.variant && left.def===right?.def &&
             ["struct","enum"].includes(left.def.kind) && visible(left,scope) && visible(right,from);
@@ -2365,7 +2387,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const left=headerType(scope,expected),right=headerType(def.owner,[id]);
           return !!left && left.def===right?.def && !left.variant && !right.variant &&
             ["struct","enum"].includes(left.def.kind) && visible(left,scope) && visible(right,def.owner);
-        }))) continue;
+        })) continue;
         if (found) throw new SyntaxError("關聯函式定義不明確 "+key);
         found={...reference({name,kind:entry.kind,owner:scope,vis:entry.vis}),arity:entry.arity};
       }
@@ -7682,7 +7704,35 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const {def}=receiver;
         if (def.kind==="trait" && def.traitValues?.has(name))
           item=traitDeclaration(def,name);
-        else item=inherentFunction(from,receiver,name,true,explicit) ?? traitValue(from,receiver,name,frames);
+        else {
+          const mapped=context?.mapped;
+          item=inherentFunction(from,receiver,name,true,explicit,mapped && !seen.size ? slot=>{
+            let inferred:SymbolDef|undefined;
+            function variant(tokens:string[]) {
+              const expr=variantExpression(tokens);
+              if (!expr) return;
+              const item=lookupPath(expr.path) ?? (expr.path.length===1 ? preludeItem(from,expr.path[0]) : undefined);
+              if (!item?.variant || !visible(item,from) || item.def.recordVariants?.has(item.variant)) return;
+              // A bare tuple variant denotes a constructor function.
+              if (!!expr.value!==!!item.def.variantParameter?.has(item.variant)) return;
+              return {def:item.def,name:item.variant,value:expr.value};
+            }
+            for (const tokens of mapped) {
+              const outer=variant(tokens);
+              if (!outer || outer.def!==def) return;
+              if (!outer.value) continue;
+              const index=def.variantParameter?.get(outer.name);
+              if (index===undefined || index<0) return;
+              // Other slots can hold arbitrary expressions, e.g. Err(e)
+              // in a Result<Option<T>, E> callback.
+              if (index!==slot) continue;
+              const inner=variant(outer.value);
+              if (!inner || (inferred && inferred!==inner.def)) return;
+              inferred=inner.def;
+            }
+            return inferred;
+          } : undefined) ?? traitValue(from,receiver,name,frames);
+        }
       }
     }
     if (item) return pathResult(item);
