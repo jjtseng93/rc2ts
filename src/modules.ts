@@ -4415,7 +4415,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               directives.derives?.has(u.local) && (pair || !scope.references.has(u.local))) {
             const provider=item.def.owner.crate;
             if (!aliases || !managed || provider.sourceRoot!==root) throw new SyntaxError("需要可產生 derive 宣告的鏡像輸出");
+            // Keep grouped derives together only when their resolved
+            // declarations share the same proc-macro crate.
+            const grouped=directives.helperDerives?.size && u.group!==undefined && resolved.some(other=>other.u!==u && other.u.group===u.group &&
+              other.item.def.derive && other.item.def.owner.crate===provider && directives.derives?.has(other.u.local));
             const alias=pair ? "@rc2ts/derive/"+provider.name+"::"+item.def.name :
+              grouped ? "derive:"+provider.name :
               (directives.tupleConstructors || directives.helperDerives?.has(u.local)) && !item.def.owner.parent && !load(provider.entry) ?
                 rustPath(item.def.owner,item.def.name) :
               directives.vectorWrapper ? "derive:"+provider.name :
@@ -5852,6 +5857,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return !!t && standardCrate(t.owner.crate) && rustPath(t.owner,t.name)===identity;
       }
       resolveItems.stringField=nested=>preludeIdentity(scopeAt(nested),"String","alloc::string::String");
+      resolveItems.vectorField=nested=>preludeIdentity(scopeAt(nested),"Vec","alloc::vec::Vec");
       resolveItems.stringResult=nested=>{
         const scope=scopeAt(nested);
         return preludeIdentity(scope,"Result","core::result::Result") && preludeIdentity(scope,"String","alloc::string::String");

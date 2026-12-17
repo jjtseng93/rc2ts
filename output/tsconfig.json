@@ -269,6 +269,15 @@
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
       ],
+      "rustc_errors::codes::E0391": [
+        "./rustc_errors/src/codes.E0391.const.d.ts"
+      ],
+      "rustc_errors::codes::E0446": [
+        "./rustc_errors/src/codes.E0446.const.d.ts"
+      ],
+      "rustc_errors::codes::E0451": [
+        "./rustc_errors/src/codes.E0451.const.d.ts"
+      ],
       "rustc_errors::codes::E0792": [
         "./rustc_errors/src/codes.E0792.const.d.ts"
       ],
@@ -279,9 +288,6 @@
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
       ],
       "rustc_macros::Diagnostic": [
-        "./rustc_macros/src/lib.derive.d.ts"
-      ],
-      "rustc_macros::Subdiagnostic": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
       "rustc_middle::dep_graph::IncrCompSession": [
@@ -382,6 +388,9 @@
       ],
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
+      ],
+      "rustc_structures::Limit": [
+        "./rustc_structures/src/limit.types.d.ts"
       ],
       "rustc_target::asm::InlineAsmRegOrRegClass": [
         "./rustc_target/src/asm/mod.types.d.ts"
@@ -487,6 +496,12 @@
       ],
       "type:rustc_data_structures::fx::FxIndexMap": [
         "./rustc_data_structures/src/fx.types.d.ts"
+      ],
+      "type:rustc_error_messages::diagnostic_impls::DiagArgFromDisplay": [
+        "./rustc_error_messages/src/diagnostic_impls.types.d.ts"
+      ],
+      "type:rustc_error_messages::MultiSpan": [
+        "./rustc_error_messages/src/lib.types.d.ts"
       ],
       "type:rustc_hir::def_id::CrateNum": [
         "./rustc_span/src/def_id.types.d.ts"
@@ -623,6 +638,9 @@
       "types/rustc_ast": [
         "./@deps/compiler/types/rustc_ast.exports.d.ts"
       ],
+      "types/rustc_errors": [
+        "./@deps/compiler/types/rustc_errors.exports.d.ts"
+      ],
       "types/rustc_middle/ty": [
         "./@deps/compiler/types/rustc_middle/ty.exports.d.ts"
       ],
@@ -700,12 +718,17 @@
       "./rustc_mir_dataflow/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
       ],
+      "./rustc_privacy/src/diagnostics.ts": [
+        "derive:rustc_macros"
+      ],
+      "./rustc_query_impl/src/diagnostics.ts": [
+        "derive:rustc_macros"
+      ],
       "./rustc_structures/src/collapse_macro_debug_info.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
       "./rustc_ty_utils/src/diagnostics.ts": [
-        "rustc_macros::Diagnostic",
-        "rustc_macros::Subdiagnostic"
+        "derive:rustc_macros"
       ]
     },
     "typeUsers": {
@@ -864,6 +887,14 @@
       "./rustc_mir_dataflow/src/diagnostics.ts": [
         "rustc_span::Span"
       ],
+      "./rustc_privacy/src/diagnostics.ts": [
+        "rustc_errors::codes::E0446",
+        "rustc_errors::codes::E0451",
+        "type:rustc_error_messages::MultiSpan",
+        "type:rustc_error_messages::diagnostic_impls::DiagArgFromDisplay",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_public_bridge/src/context/helpers.ts": [
         "rustc_middle::mir::interpret::AllocRange",
         "rustc_middle::ty::Ty",
@@ -877,6 +908,12 @@
         "type:rustc_middle::ty::predicate::ExistentialTraitRef",
         "type:rustc_middle::ty::predicate::TraitRef",
         "type:rustc_span::def_id::DefId"
+      ],
+      "./rustc_query_impl/src/diagnostics.ts": [
+        "rustc_errors::codes::E0391",
+        "rustc_structures::Limit",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_trait_selection/src/traits/query/method_autoderef.ts": [
         "type:rustc_middle::traits::query",
@@ -1234,6 +1271,36 @@
           "local": "Providers"
         }
       ],
+      "./rustc_privacy/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_error_messages::diagnostic_impls::DiagArgFromDisplay",
+          "name": "DiagArgFromDisplay",
+          "local": "DiagArgFromDisplay"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_error_messages::MultiSpan",
+          "name": "MultiSpan",
+          "local": "MultiSpan"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        }
+      ],
       "./rustc_public_bridge/src/context/helpers.ts": [
         {
           "module": "types/rustc_abi",
@@ -1285,6 +1352,22 @@
           "source": "type:rustc_middle::ty::predicate::TraitRef",
           "name": "TraitRef",
           "local": "TraitRef"
+        }
+      ],
+      "./rustc_query_impl/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
         }
       ],
       "./rustc_ty_utils/src/diagnostics.ts": [
@@ -1367,6 +1450,8 @@
       "./rustc_codegen_ssa/src/traits/write.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
+      "./rustc_privacy/src/diagnostics.ts",
+      "./rustc_query_impl/src/diagnostics.ts",
       "./rustc_target/src/spec/base/avr.ts",
       "./rustc_ty_utils/src/diagnostics.ts"
     ]

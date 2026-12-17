@@ -2,7 +2,7 @@
 import type { E0799 } from "rustc_errors::E0799";
 import type { Diagnostic } from "rustc_macros::Diagnostic";
 import type { Span, Symbol } from "types/rustc_span";
-import { str } from "@rc2ts/compat";
+import type { str } from "@rc2ts/compat";
 
 // #[derive(Diagnostic)]
 // #[diag("`impl Trait` must mention all {$kind} parameters in scope in `use<...>`")]

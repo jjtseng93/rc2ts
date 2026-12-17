@@ -363,6 +363,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       constLength.imports.add("Fixed");
       return "Fixed<"+element+", "+constLength.name+">";
     }
+    if (context==="recordField" && peek()==="(" && tokens[pos+1]===")") {
+      pos+=2;
+      return "undefined";
+    }
     if ((sliceDepth || inSignature) && take("(")) {
       const first=type();
       if (take(")")) return first;
@@ -463,7 +467,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       expect("str");
       if (inSignature && !bindings.has("str")) return "string";
-      imports.add("str");
+      imports.add(context==="recordField" ? "type str" : "str");
       return "str";
     }
     if (peek()==="::" || tokens[pos+1]==="::") {
@@ -541,7 +545,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (context==="recordField" && name==="String" && !bindings.has(name) &&
         resolveUse.stringField?.(nested)) return "string";
-    if ((recordMethodsActive || standardSelf?.dispatch || standardSelf?.plain) && ["String","Vec"].includes(name) && !bindings.has(name) &&
+    if ((recordMethodsActive || standardSelf?.dispatch || standardSelf?.plain ||
+        (context==="recordField" && name==="Vec" && resolveUse.vectorField?.(nested))) &&
+        ["String","Vec"].includes(name) && !bindings.has(name) &&
         resolveUse.standardPrelude?.(nested,[name],privateGlobs)) {
       if (name==="String") return "string";
       expect("<");
@@ -1504,6 +1510,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       .replaceAll("\u2028","\\u{2028}").replaceAll("\u2029","\\u{2029}");
   }
 
+  // The lexer has already delimited this Rust string. Preserve its spelling
+  // in a comment, including multiline messages and line continuations.
+  function helperString() {
+    if (!/^(?:"[\s\S]*"|r(#{0,255})"[\s\S]*"\1)$/.test(peek())) throw new SyntaxError("預期屬性字串常值");
+    pos++;
+  }
+
   function memberHelper(itemDerives:readonly string[]) {
     const start=pos;
     sequence("#","[");
@@ -1511,7 +1524,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const owner=itemDerives.find(name=>resolveUse.isDerive?.(name,nested,helper));
     if (!owner) throw new SyntaxError("未由目前 derive 宣告的欄位屬性 "+helper);
     if (take("(")) {
-      if (/^(?:r#*)?"/.test(peek())) stringLiteral();
+      if (/^(?:r#*)?"/.test(peek())) helperString();
       else ident();
       expect(")");
     }
@@ -1537,7 +1550,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (!isStruct && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
       expect(":");
       const start=pos;
-      const ty = constructor ? constructorField() : type(isStruct ? "recordField" : undefined);
+      const ty = constructor ? constructorField() : type(isStruct || itemDerives.length ? "recordField" : undefined);
       if (isStruct) recordStaticField(field,start,ty);
       if (record?.has(field)) throw new SyntaxError("重複結構欄位 "+field);
       record?.set(field,ty);
@@ -1864,8 +1877,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const docs: string[] = [];
       while (peek()?.startsWith("//")) docs.push("    " + tokens[pos++]);
       if (take("}")) { trailingDocs.push(...docs); break; }
+      while (peek()==="#") docs.push("    "+memberHelper(itemDerives),...comments("    "));
       const variant = ident();
-      const fields = take("{") ? namedFields(false) : [];
+      const fields = take("{") ? namedFields(false,itemDerives) : [];
       let value: string | undefined;
       if (take("=")) {
         const negative=take("-");
@@ -4575,7 +4589,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const owner=itemDerives.find(name=>resolveUse.isDerive?.(name,nested,helper));
         if (!owner) throw new SyntaxError("未由目前 derive 宣告的項目屬性 "+helper);
         expect("(");
-        stringLiteral();
+        helperString();
         if (take(",")) {
           ident();
           expect("=");
@@ -4885,6 +4899,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   for (const [name,methods] of constructors) items.unshift(constructorObject(tsName(name),methods));
   items.push(...after);
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
+  // A runtime import also supplies the matching type in TypeScript.
+  for (const name of ["Vec","str"]) if (imports.has(name)) imports.delete("type "+name);
   if (directives.stringImports) {
     const helpers=[...imports].filter(n=>["str","type str","type usize","type bool","type char"].includes(n));
     for (const name of helpers) imports.delete(name);

@@ -2404,3 +2404,17 @@ rustc_ty_utils/src/diagnostics.rs 同時依賴 Diagnostic、Subdiagnostic、E079
 兩架構各完成 35 / 2,277 檔，剩下 2,242 檔。整樹輸出相同，與增量輸出比對只有相容層相對路徑因目錄位置而異。既有 34 份 TS 均未修改。
 
 初版將欄位輔助屬性也視為項目屬性，影響既有 Symbol 匯入路徑。分開處理後完整測試 334 項通過，嚴格型別檢查 285 檔通過。
+
+### 群組 derive 匯入、具名變體與多行診斷（部分解決）
+
+rustc_query_impl 和 rustc_privacy 的 diagnostics.rs 都從同一組 use 匯入 Diagnostic 和 Subdiagnostic。兩者解析到同一個程序巨集 crate 時，現在共用 derive:rustc_macros 和自動產生的路徑對照。翻譯器會檢查無欄位或具名變體及其欄位的屬性是否由該項目的 derive 宣告。多行訊息和反斜線續行保留在註解，每行都加上註解符號。執行期字串仍使用既有轉義檢查。
+
+結構欄位的 Vec 先核對標準庫 prelude 和 alloc::vec::Vec，空元組欄位用 undefined。具名變體用數字 enum 搭配 Tagged 表示，包含 StackCountValue 和 FieldIsPrivateLabelValue。rustc_privacy 的型別匯入省略 type 前會比對 Bun 轉出來的 JS，確認型別不會成為執行期依賴。尚未產生 Diagnostic 的執行期方法，E0391、E0446 和 E0451 仍是宣告來源的型別記錄。
+
+兩份新增的整檔相似度分別為 rustc_query_impl 61.30%、rustc_privacy 60.54%。既有 rustc_ty_utils 的診斷檔改用同一組 derive 後為 61.87%。只在欄位型別使用 str 的 allocator.rs 和 precise_captures.rs 改為明列型別匯入，分別為 66.48% 和 61.17%。
+
+取用 execution.rs 和 rustc_privacy/src/lib.rs 的原始群組匯入，搭配測試結構與函式，相似度各為 72.40% 和 73.53%。測試傳遞查詢深度、可見性描述、含中文與 🧑🏽‍💻 的字串，並檢查向量中的兩種欄位標記、空元組和列舉值。ARM64 Bun、ARM64 原生 AOT、QEMU x64 Bun 的結果一致，ARM64 AOT causes 為 0。這兩份消費端僅測試匯入與資料傳遞，未執行查詢或隱私檢查流程。
+
+整樹在兩架構各完成 37 / 2,277 檔，剩下 2,240 檔。兩架構輸出一致，單檔增量重建的產物也只在 tsconfig 的相容層相對路徑因目錄位置而異。
+
+完整測試 335 項通過，嚴格型別檢查 294 檔通過。

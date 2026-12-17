@@ -10300,3 +10300,49 @@ pub fn derive_sub() {}`,
     expect(()=>render(rs.replace("query_ty: Ty<'tcx>","query_ty: &'tcx str"))).toThrow("未保留生命週期");
   });
 });
+
+test("grouped derive imports preserve multiline enum helpers, unit fields and standard vectors",async()=>{
+  const rs=readFileSync("compiler/rustc_query_impl/src/diagnostics.rs","utf8");
+  const pkg=(name:string)=>manifest.replace("demo",name);
+  await fixture({
+    "errors/Cargo.toml":pkg("rustc_errors"),
+    "errors/src/lib.rs":"pub mod codes;",
+    "errors/src/codes.rs":"pub const E0391: u32 = 391;",
+    "macros/Cargo.toml":pkg("rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`#[proc_macro_derive(Diagnostic, attributes(diag, primary_span, note, help, subdiagnostic))]
+pub fn derive_diag() {}
+#[proc_macro_derive(Subdiagnostic, attributes(help, note, primary_span))]
+pub fn derive_sub() {}`,
+    "span/Cargo.toml":pkg("rustc_span"),
+    "span/src/lib.rs":"pub struct Span(u64); pub struct Symbol(u32);",
+    "structures/Cargo.toml":pkg("rustc_structures"),
+    "structures/src/lib.rs":"pub struct Limit(pub usize);",
+    "../sys/alloc/Cargo.toml":pkg("alloc"),
+    "../sys/alloc/src/lib.rs":"pub mod string { pub struct String {} } pub mod vec { pub struct Vec<T>(T); }",
+    "../sys/std/Cargo.toml":pkg("std")+'\n[dependencies]\nalloc={path="../alloc"}',
+    "../sys/std/src/lib.rs":"pub mod prelude { pub mod rust_2024 { pub use alloc::string::String; pub use alloc::vec::Vec; } }",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_span={path="../span"}\nrustc_macros={path="../macros"}\nrustc_errors={path="../errors"}\nrustc_structures={path="../structures"}',
+    "app/src/lib.rs":"mod diagnostics;",
+    "app/src/diagnostics.rs":rs,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const file=join(src,"app/src/diagnostics.rs"),target=m.target(file);
+    const render=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+    const ts=render(rs);
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('import type { Diagnostic, Subdiagnostic } from "derive:rustc_macros";');
+    expect(ts).toContain("cycle_stack: Vec<CycleStack>");
+    expect(ts).toContain("stack_count: StackCountValue");
+    expect(ts).toContain("note_span: undefined");
+    expect(ts).toContain("//          and <https://rustc-dev-guide");
+    expect(()=>render(rs.replace('#[note("type aliases','#[diag("type aliases'))).toThrow("欄位屬性");
+    expect(()=>render(rs.replace("Vec<CycleStack>","Unknown<CycleStack>"))).toThrow("泛型");
+    expect(()=>render(rs.replace('diag("queries overflow the depth limit!")','diag(missing)'))).toThrow("屬性字串");
+    const unicode=render(rs.replace("type aliases cannot be recursive","多行\n🧑🏽‍💻\u2028alert(1)"));
+    expect(unicode).toContain("// 🧑🏽‍💻\\u{2028}alert(1)");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const api=await import(target);
+    expect([api.Alias.Ty,api.Alias.Trait,api.StackCount.Single,api.StackCount.Multiple]).toEqual([0,1,0,1]);
+  });
+});

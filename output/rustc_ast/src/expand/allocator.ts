@@ -2,7 +2,7 @@
 import type { StableHash } from "derive:rustc_macros::StableHash";
 type Symbol = string;
 const sym = { alloc_error_handler: "alloc_error_handler", alloc: "alloc", dealloc: "dealloc", realloc: "realloc", alloc_zeroed: "alloc_zeroed" } as const;
-import { str, Some, type Option } from "@rc2ts/compat";
+import { type str, Some, type Option } from "@rc2ts/compat";
 
 // #[derive(Clone, Debug, Copy, Eq, PartialEq, StableHash)]
 export enum AllocatorKind {
