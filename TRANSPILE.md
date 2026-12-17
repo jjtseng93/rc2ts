@@ -2038,3 +2038,11 @@ write.rs 整檔重建後相似度 62.01%，經由 11 個子模組的 traits/mod.
 目前處理同 crate、檔案頂層的公開無欄位結構，要求定義模組有可解析的 `impl Trait for Unit`。藉由 Bun 消去型別後的 JS 檢查匯出類別、簡單的實例方法及參數數量，另產生主 trait 的建構式型別檢查。auto trait 標記沿用動態別名，尚未推導負向 impl。
 
 實驗提供端僅供測試，兩個方法分別回傳含 🦀 和「測試」的錯誤。兩個架構均通過 strict，Bun、ARM64 Native AOT 和 QEMU x64 Bun 輸出相同，ARM64 AOT proven 8、unknown 0、guarded 0、causes 0。整樹重建仍各完成 30 個檔案。backend.rs 已定位到缺少的 back/metadata.rs，仍須翻譯實際讀取 rlib、dylib 的程式碼和後續 link 方法。
+
+### 公開無欄位結構的型別與值（部分解決）
+
+`pub struct DefaultMetadataLoader;` 產生 `export class DefaultMetadataLoader {}`。型別位置沿用原名，值位置建構新實例。匯入時沿 Rust 路徑檢查提供端，拒絕只有 declare class 的值。空類別可以建構，但無法通過上一階段要求兩個讀取方法的 Box::new 檢查。這次沒有為 metadata.rs 補上假的讀取方法。
+
+metadata.rs、archive.rs 中兩個原始宣告各為 64.71%、66.67%。跨 crate 測試提供端合併這兩個宣告，為 67.14%。使用端透過 as、萬用匯入及完整路徑建立實例，將同模組的匯入合併並去除未使用的萬用匯入後，由 54.49% 提高到 65.67%。兩架構通過 strict，Bun、ARM64 Native AOT 和 QEMU x64 Bun 均驗證類別身分及不同實例，ARM64 causes 0。另重跑原有的 CodegenBackend 測試片段，60.72%、causes 0。兩架構整樹產物相同，各完成 30 檔。純轉送的合成測試中，單行 pub use 改寫成 export from 僅 45.71%，仍受相似度門檻限制。
+
+限制可見性的無欄位結構尚待決定。rustc_middle/src/query/modifiers.rs 整檔包含十個供文件與查詢巨集使用的 pub(crate) 標記。直接 export class 為 46.83%、ARM64 causes 0。以 @pub(crate) 裝飾器保留可見性資訊為 60.10%、causes 10。Bun 指出裝飾器可替換類別，每項於模組載入時觸發一次。兩種方案均未套用至限制可見性的結構。保留整檔 60% 門檻，新增短名稱 X 未達門檻時不寫入的測試。

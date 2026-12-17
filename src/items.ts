@@ -17,7 +17,7 @@ function enumLayouts(tokens: string[]) {
   const variants=new Map<string,string[]>();
   const recordVariants=new Set<string>();
   const bindings=new Set<string>();
-  const localTypes=new Set<string>();
+  const localTypes=new Set<string>(),unitStructs=new Set<string>();
   const directives:Directives={uses:[],modules:[]};
   const code = tokens.filter(token => !token.startsWith("//"));
   let blockGlob=false;
@@ -45,6 +45,7 @@ function enumLayouts(tokens: string[]) {
     }
     if (["enum","fn","struct","type","mod","const"].includes(word) || (word==="static" && code[i-1]!=="'")) bindings.add(code[i+1]);
     if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
+    if (word==="struct" && code[i+2]===";") unitStructs.add(code[i+1]);
     if (word !== "enum" || code[i+2] !== "{") continue;
     const name = code[i+1], members:string[]=[];
     let units = false, fields = false, tuples=false;
@@ -83,7 +84,7 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,uses:directives.uses};
+  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,unitStructs,uses:directives.uses};
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
@@ -136,7 +137,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const prelude = new Set<string>();
   const iterators = new Set<string>();
-  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,uses} = enumLayouts(tokens);
+  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,unitStructs,uses} = enumLayouts(tokens);
   // Rust permits references to an index before the invocation declaring it.
   // Discover at module depth only and defer provider writes until parsing succeeds.
   type LocalIndex=NonNullable<ReturnType<NonNullable<ResolveUse["localIndex"]>>>;
@@ -713,14 +714,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     records.set(name,ids);
     return tsName(name)+"."+member;
   }
-  function path(): string {
+  function constructUnit(name:string) {
+    if (peek()==="(") throw new SyntaxError("無欄位結構不接受呼叫 "+name);
+    return "new "+name+"()";
+  }
+  function path(expression=false): string {
     const parts=segments();
     if (parts.length>1) {
       const ref=qualified(parts,false);
+      if (expression && ref?.unitStruct) return constructUnit(ref.name);
       if (ref) return ref.name;
       return parts.map((part,i)=>i===parts.length-1 ? part : tsName(part)).join(".");
     }
     const first=parts[0], owner=variantOwner(first);
+    if (expression && !owner && !paramsByName.has(first) && !locals.has(first) &&
+        (unitStructs.has(first) || resolveUse.unitValue?.(first,nested,uses,frames))) {
+      return constructUnit(tsName(first));
+    }
     return owner ? tsName(owner)+"."+first : tsName(first);
   }
 
@@ -788,7 +798,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(")");
       return member+"("+argument+")";
     }
-    const start=pos,name=path();
+    const start=pos,name=path(true);
     if (pos===start+3 && tokens[start+1]==="::" && peek()==="as" && tokens[pos+1]==="i8") {
       const owner=tokens[start],member=tokens[start+2];
       if (paramsByName.has(owner) || locals.has(owner) || typeParams.has("i8") || bindings.has("i8") ||
@@ -2097,7 +2107,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (tokens[pos + 1] === "{" || (tokens[pos + 1] === "::" && tokens[pos + 3] === "{")) {
       return taggedLiteral();
     }
-    return path();
+    return path(true);
   }
 
   function guard(): string {
@@ -4519,7 +4529,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     else if (take("struct")) {
       const name = peek();
       if (itemDerives.includes("Clone")) cloneTypes.add(name);
-      if (tokens[pos+1]==="(" && tokens[pos+2]==="pub" && tokens[pos+3]==="Vec") {
+      if (tokens[pos+1]===";") {
+        if (access.scope!=="pub") throw new SyntaxError("尚未支援限制可見性的無欄位結構 "+name);
+        if (tsName(name)!==name) throw new SyntaxError("無欄位結構名稱衝突 "+name);
+        recordDefinition(name);
+        sequence(name,";");
+        item="export class "+name+" {}";
+      } else if (tokens[pos+1]==="(" && tokens[pos+2]==="pub" && tokens[pos+3]==="Vec") {
         recordDefinition(name);
         item=vectorWrapper();
       } else if (name==="Cursor" && tokens[pos+1]==="<") {

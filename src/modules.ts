@@ -2231,7 +2231,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         throw error;
       }
     }
-    if (def.kind==="struct" && !def.hasConstructor) return declaration("(?:interface|declare class)");
+    if (def.kind==="struct" && !def.hasConstructor && !def.unitStruct) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
     // satisfy a value import. Ask Bun which exports survive TS erasure.
     let values=runtimeExports.get(ts);
@@ -2246,7 +2246,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return declaration("function") ||
         new RegExp("^export const "+name+" = \\(\\): (\\w+(?:\\.\\w+)+) => \\1\\.\\w+;$","m").test(ts);
     }
-    if (def.kind==="struct") return declaration("(?:abstract )?class");
+    if (def.kind==="struct") return declaration(def.unitStruct ? "class" : "(?:abstract )?class");
     if (def.choice) {
       const code=(s:string)=>s.split("\n").filter(line=>!line.trimStart().startsWith("//")).join("\n");
       return ("\n"+code(ts)+"\n").includes("\n"+code(def.choice.code)+"\n");
@@ -2765,7 +2765,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           // Use the exported binding before local "as" renaming. Re-exports
           // point to the module providing that binding, including its alias.
           const name = item.def.module ? undefined : item.name.split(".")[0];
-          const grouped=(siblings.get(dep)?.size ?? 0)>1;
+          const grouped=item.def.unitStruct || (siblings.get(dep)?.size ?? 0)>1;
           const spec = traitRoutes.get(item) ?? item.route ?? rustPath(dep,grouped ? undefined : name);
           if (record) register(resolve(file),spec,dep.file);
           return JSON.stringify(spec);
@@ -2827,7 +2827,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (item.def.foreign) throw new SyntaxError("需要外部 ABI 繫結 " + item.name);
         if (item.def.inferred) throw new SyntaxError((item.def.inferred.startsWith("build.rs") ? "需要建置產物 " : "需要程序巨集展開 ") + item.def.inferred);
         if (item.def.kind === "macro") throw new SyntaxError("需要巨集展開 " + item.name);
-        const constructor=item.def.kind==="struct" && item.def.hasConstructor;
+        const constructor=item.def.kind==="struct" && (item.def.hasConstructor || item.def.unitStruct);
         const enumAlias=item.def.kind==="enum" && !item.variant;
         const payload=enumAlias && item.def.layout==="payload" && (vis || directives.payloadTypes?.has(rustName));
         if (payload && (occupied.has(local+"Value") || globs.has(rustName+"Value"))) {
@@ -3873,6 +3873,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         // Forward only requested private bindings after Rust has settled
         // shadowing and ambiguity. A public glob still needs the whole API.
+        if (binding.def.unitStruct && !vis && directives.globReferences &&
+            !directives.globReferences.has(name) && !directives.signatureArities?.has(name)) continue;
         const via=globSources.get(binding);
         const item=via && (binding.def.kind==="trait" || directives.payloadTypes?.has(name))
           ? availableProvider(binding) : binding;
@@ -4812,7 +4814,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         base=tsName(base);
       }
       const suffix=path.slice(count).map((part,i)=>i+count===path.length-1 ? part : tsName(part));
-      return {name:[base,...suffix].filter(Boolean).join("."),layout:item.def.layout,binding};
+      if (!type && item.def.unitStruct) checkUnitProvider(item.def);
+      return {name:[base,...suffix].filter(Boolean).join("."),layout:item.def.layout,unitStruct:item.def.unitStruct,binding};
     };
     resolveItems.isDerive=(name,nested,helper)=>{
       const scope=scopeAt(nested);
@@ -5476,6 +5479,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!source || source.def.external || source.def.inferred || source.def.generated) return;
       }
       return element;
+    };
+    function checkUnitProvider(def:SymbolDef) {
+      if (def.owner.file===file) return;
+      const ts=load(def.owner.file);
+      if (ts===undefined) throw new SyntaxError("依賴未翻譯 "+relative(root,def.owner.file));
+      if (def.owner.inline.length || !hasExport(ts,def))
+        throw new SyntaxError("缺少無欄位結構建構式 "+def.name);
+    }
+    resolveItems.unitValue=(name,nested,uses,frames)=>{
+      if (!uses.some(u=>u.glob || u.local===name) && !frames.some(frame=>frame.some(u=>u.glob || u.local===name))) return false;
+      const scope=scopeAt(nested);
+      const local=blockBinding(scope,{path:[name],local:name,vis:"",glob:false},frames,new Map(),false);
+      const binding=uses.find(u=>!u.glob && u.local===name);
+      const item=local ?? (binding ? imported(scope,binding) : lookup(scope,name,new Set()));
+      if (!item?.def.unitStruct || item.variant || !visible(item,scope)) return false;
+      checkUnitProvider(item.def);
+      return true;
     };
     resolveItems.globType=(name,nested,globs)=>{
       const scope=scopeAt(nested);

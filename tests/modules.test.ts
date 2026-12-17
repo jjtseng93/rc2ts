@@ -8359,6 +8359,7 @@ test("dyn loader aliases preserve the defining scope, Result signatures and name
       const construct=(source:string)=>translate(withBody,target,linked.resolver(backend,target,dep=>dep===metadata ? source : undefined,true));
       expect(()=>run(backend,withBody)).toThrow("依賴未翻譯 rustc_codegen_ssa/src/back/metadata.rs");
       expect(()=>construct("export declare class DefaultMetadataLoader {}")).toThrow("裝箱建構式");
+      expect(()=>construct(translate("pub struct DefaultMetadataLoader;"))).toThrow("裝箱建構式");
       expect(()=>construct(provider.replace("get_rlib","static get_rlib"))).toThrow("裝箱建構式");
       expect(()=>construct(provider.replace("_target:unknown,",""))).toThrow("裝箱建構式");
       expect(()=>construct(provider.replace("get_dylib","missing"))).toThrow("裝箱建構式");
@@ -8376,3 +8377,40 @@ test("dyn loader aliases preserve the defining scope, Result signatures and name
     }
   });
 },30000);
+
+test("unit structs retain their class identity across aliases, globs and qualified values",async()=>{
+  const back=join(process.cwd(),"compiler/rustc_codegen_ssa/src/back");
+  const loader=readFileSync(join(back,"metadata.rs"),"utf8").match(/#\[derive\(Debug\)\]\npub struct DefaultMetadataLoader;/)![0];
+  const archive=readFileSync(join(back,"archive.rs"),"utf8").match(/pub struct ArArchiveBuilderBuilder;/)![0];
+  for (const decl of [loader,archive]) expect(similarity(decl,translate(decl))).toBeGreaterThanOrEqual(0.6);
+  const source=`use demo::DefaultMetadataLoader as SelectedMetadataLoader;
+use demo::*;
+pub fn make_metadata_loader() -> SelectedMetadataLoader { SelectedMetadataLoader }
+pub fn make_archive_builder() -> ArArchiveBuilderBuilder { ArArchiveBuilderBuilder }
+pub fn make_default_loader() -> SelectedMetadataLoader { demo::DefaultMetadataLoader }`;
+  await fixture({
+    "demo/Cargo.toml":manifest,"demo/src/lib.rs":loader+"\n"+archive,
+    "client/Cargo.toml":'[package]\nname="client"\nedition="2024"\n[dependencies]\ndemo={path="../demo"}',
+    "client/src/lib.rs":source,
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      expect(await translateTree(src,dest,arch)).toEqual({written:2,errors:[]});
+      const target=join(dest,"client/src/lib.ts"),ts=readFileSync(target,"utf8");
+      expect(ts).toContain('import { DefaultMetadataLoader as SelectedMetadataLoader, ArArchiveBuilderBuilder } from "demo";');
+      expect(ts).toContain("new demo.DefaultMetadataLoader()");
+      const {DefaultMetadataLoader,ArArchiveBuilderBuilder}=await import(join(dest,"demo/src/lib.ts"));
+      const api=await import(target),first=api.make_metadata_loader(),second=api.make_default_loader();
+      expect(first).toBeInstanceOf(DefaultMetadataLoader);
+      expect(second).toBeInstanceOf(DefaultMetadataLoader);
+      expect(first).not.toBe(second);
+      expect(api.make_archive_builder()).toBeInstanceOf(ArArchiveBuilderBuilder);
+      const file=join(src,"client/src/lib.rs"),m=moduleIndex(src,dest,hostCfg(arch));
+      const ambient=m.resolver(file,target,()=>"export declare class DefaultMetadataLoader {}",true);
+      expect(()=>translate(source,target,ambient)).toThrow("缺少無欄位結構建構式");
+    }
+  });
+  expect(()=>translate("pub(crate) struct PrivateMarker;")).toThrow("限制可見性");
+  expect(translate("pub fn make() -> DefaultMetadataLoader { DefaultMetadataLoader } "+loader)).toContain("return new DefaultMetadataLoader();");
+  expect(()=>translate(loader+" pub fn bad() -> DefaultMetadataLoader { DefaultMetadataLoader() }")).toThrow("無欄位結構不接受呼叫");
+});
