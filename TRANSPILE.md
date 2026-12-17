@@ -2014,3 +2014,11 @@ Clone、Send、Sync 以及 PathBuf 沿標準庫路徑解析。Box<dyn Any> 先�
 ExtraBackendMethods 從 rustc_data_structures::sync 匯入 DynSend、DynSync。sync 透過 pub use crate::marker::* 轉送這兩個空的 unsafe auto trait。現在確認可見性、宣告種類和參數後，依定義路徑產生各自的 unique symbol，並由公開的群組路徑轉送。型別身分可區分，尚未推導 Rust 自動實作、負實作或平行安全性。方法宣告的生命週期只在該方法的簽名內有效。
 
 取 backend.rs 的 ExtraBackendMethods 與其使用的匯入，九條分開的 TS 匯入相似度為 40.20%。保留外部群組路徑和順序、本地與隱含型別共用 @backend.d.ts，Bun 確認消除型別後的 JS 相同才採用，片段相似度 60.70%。直接載入產生的模組並驗證兩個方法的回傳型別，嚴格檢查通過，ARM64 Native AOT 為 0 causes，Bun、ARM64 原生、QEMU x64 Bun 均印出 true true 🦀。這是介面與匯入測試，未執行 codegen_allocator 或 compile_codegen_unit 的實作。backend.rs 整檔仍需處理 CodegenBackend 的預設方法。
+
+### CodegenBackend 初始化與列舉向量（部分解決）
+
+對沒有父 trait、以 Default::default() 和結構常值組成二元組的預設方法，按 use 路徑解析回傳型別。探索階段保留 struct 的 derive(Default)，核對完整公開欄位和 prelude 來源。CodegenBackendInit 的 thin_lto_supported 明寫為 true，不能套用 bool 的一般預設值 false。TargetConfig 的空集合會核對單欄包裝、Default 實作以及 FxHashSet、FxBuildHasher 來源，使用新的 JS Set。這只涵蓋目前的空集合建構，尚未實作 UnordSet 的完整 API。建構函式和型別轉送由翻譯器產生在同目錄的 @backend.defaults.ts。
+
+呼叫 init 兩次，解構後寫入第一組的向量和集合，再讀第二組。陣列版有 24 個 ARM64 AOT causes，來源是取出欄位後無法確認物件與方法。改用既有 Pair 的 first 和 second 後降到 0。這項選擇限於這類回傳兩個結構的預設方法，後續 rustc_interface 的解構呼叫端也要對應，尚未翻譯該檔。
+
+保留使用到的匯入，name 到 init 片段相似度 62.12%，延伸到 has_mnemonic 為 63.16%。透過 rustc_structures 的公開路徑取得 CrateType，vec! 產生的七個變體順序為 0 到 6。兩組測試皆通過 strict，Bun、ARM64 Native AOT 和 QEMU x64 Bun 回傳相同結果，含 🦀。兩次 ARM64 AOT 皆 proven 6、unknown 0、guarded 0、causes 0。backend.rs 整檔仍停在 metadata_loader 的 Box::new，尚未取得可執行的 DefaultMetadataLoader。

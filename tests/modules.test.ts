@@ -8256,3 +8256,51 @@ test("SSA extra backend methods retain glob-reexported auto traits and method-lo
     }
   });
 },30000);
+
+const initSources={
+  ...writeSources,
+  "../hash/src/lib.rs":"pub type FxHashSet<V> = HashSet<V, FxBuildHasher>; pub struct FxBuildHasher;",
+  "../sys/core/src/lib.rs":writeSources["../sys/core/src/lib.rs"]+"pub mod default { pub trait Default {} }",
+  "../sys/alloc/src/lib.rs":writeSources["../sys/alloc/src/lib.rs"]+
+    "pub mod vec { pub struct Vec<T>(T); } pub mod string { pub struct String {} }",
+  "../sys/std/src/lib.rs":writeSources["../sys/std/src/lib.rs"].replace("pub use crate::String;",
+    "pub use alloc::string::String; pub use alloc::vec::Vec; pub use core::default::Default;"),
+};
+
+test("SSA backend default records resolve field initializers and reexported enum vectors",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/traits/backend.rs");
+  const raw=readFileSync(file,"utf8");
+  const src="use rustc_session::config::PrintRequest;\nuse rustc_session::{CodegenBackendInit, EarlySession, Session};\n"+
+    "use rustc_structures::CrateType;\nuse crate::TargetConfig;\n"+
+    raw.slice(raw.indexOf("pub trait CodegenBackend"),raw.indexOf("    /// The metadata loader"))+"}\n";
+  await fixture(initSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch);
+      const m=moduleIndex("compiler",dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash")]);
+      const target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("Pair<CodegenBackendInit, TargetConfig>");
+      expect(ts).toContain('from "enum:rustc_structures::CrateType"');
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const {CodegenBackend}=await import(target);
+      const backend=new CodegenBackend();
+      const {first:init,second:targetConfig}=backend.init({});
+      const {first:other,second:secondConfig}=backend.init({});
+      init.backend_target_features.push("🦀");
+      targetConfig.rust_target_features.add("🦀");
+      expect(other).toEqual({backend_target_features:[],replaced_rustc_intrinsics:[],fallback_rustc_intrinsics:[],thin_lto_supported:true});
+      expect(secondConfig.rust_target_features.size).toBe(0);
+      expect(secondConfig.has_reliable_f16b).toBe(true);
+      expect(backend.supported_crate_types({})).toEqual([0,1,2,3,4,5,6]);
+      expect(backend.has_zstd()).toBe(false);
+      expect(backend.has_mnemonic({},"測試")).toBe(false);
+      expect(()=>run(src.replace("has_reliable_f16: true,",""))).toThrow("缺少初始欄位");
+      expect(()=>run(src.replace("has_reliable_f16b:","has_reliable_f16:"))).toThrow("重複的初始欄位");
+      expect(()=>run(src.replace("CrateType::Rlib","CrateType::Missing"))).toThrow("無效的列舉變體");
+      expect(()=>run(src.replace("CodegenBackendInit, EarlySession","Session as CodegenBackendInit, EarlySession"))).toThrow("結構初始值");
+    }
+  });
+},30000);

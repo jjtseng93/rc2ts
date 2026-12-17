@@ -1,3 +1,4 @@
+import { defaultFields, recordFactory } from "./record-defaults";
 import {querySignature,inherentSignature,providerContext} from "./query-provider";
 import { appliedAlias, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
@@ -107,6 +108,7 @@ type Scope = Directives & {
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
   emptyBits?:Set<string>;
+  emptySets?:Map<string,string>;
   emptyConstructors?:Set<string>;
   constructors?:Map<string,CheckedConstructor>;
   recordMembers?:Map<string,Map<string,RecordConstant>>;
@@ -126,6 +128,8 @@ type SymbolDef = {
   associatedBody?:string[];
   defaultTraitArgs?:boolean;
   autoTrait?:boolean;
+  initializerBody?:string[];
+  setField?:string;
   plainBounds?:string[];
   boundedTrait?:string[];
   compositeAlias?:{region:string;body:string[]};
@@ -382,6 +386,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           def.applied=appliedAlias(tokens,open);
         }
         if (kind==="struct" && def.parameters?.length) {
+          if (def.parameters.length===1 && tokens[end+12]==="FxHashSet") {
+            const field=/^< (\w+) : Eq \+ Hash > \{ (\w+) : FxHashSet < \1 > , \}$/.exec(tokens.slice(end+2,end+18).join(" "));
+            if (field) def.setField=field[2];
+          }
           const header=genericHeader(tokens,end+2);
           def.genericHeader=header?.args;
           if (def.lifetimes===1) def.pairedRecord=pairedRecord(tokens,end+2);
@@ -461,6 +469,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const stop=groupEnd(tokens,open)-1;
         if (!depth) {
           def.namedStruct=true;
+          if (def.parameters?.length===0 && !def.lifetimes) {
+            def.deriveDefault=defaultAt===i;
+            def.initializerBody=tokens.slice(open+1,stop);
+          }
           def.scalarRecord=scalarRecord(tokens,end,stop);
           // An exhaustive shorthand pattern cannot skip private fields.
           const record=tokens.slice(open+1,stop).join(" ");
@@ -567,6 +579,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (m) (scope.derefs ??= new Map()).set(tokens[end+3],{target:m[1],field:m[2]});
       }
       if (!depth && !foreign && name==="<") {
+        if (tokens[end+8]==="Default" && tokens[end+9]==="for") {
+          const init=/^impl < (\w+) : Eq \+ Hash > Default for (\w+) < \1 > \{ (?:# \[ inline \] )?fn default \( \) -> Self \{ Self \{ (\w+) : FxHashSet :: with_hasher \( FxBuildHasher \) \} \} \}$/.exec(tokens.slice(end,i).join(" "));
+          if (init) (scope.emptySets ??= new Map()).set(init[2],init[3]);
+        }
         const impl=slotImpl(tokens,end);
         if (impl) (scope.slotImpls ??= []).push(impl);
         if (tokens[end+5]==="Deref" && tokens[end+6]==="for" && tokens[end+12]==="{") {
@@ -5154,6 +5170,46 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             rustPath(box.def.owner,box.def.name)==="alloc::boxed::Box") return "boxedAny";
       }
     };
+    if (aliases && managed && sysroot.size) {
+      resolveItems.recordFactory=(binding,derived)=>{
+        const scope=scopeAt([]),item=imported(scope,binding);
+        if (!item || !visible(item,scope) || item.variant || binding.vis || binding.glob) return;
+        const {def}=item,owner=def.owner;
+        if (def.kind!=="struct" || def.vis!=="pub" || !def.initializerBody || def.generated || def.inferred ||
+            def.expansion || owner.inline.length || owner.crate.sourceRoot!==root || (derived && !def.deriveDefault)) return;
+        function preludeIdentity(s:Scope,id:string,identity:string) {
+          if (s.noPrelude || s.typePrelude===false || lookup(s,id,new Set())) return false;
+          const t=follow(s,["",s.typePrelude ?? "std","prelude","rust_"+s.crate.edition,id])?.def;
+          return !!t && standardCrate(t.owner.crate) && rustPath(t.owner,t.name)===identity;
+        }
+        if (!preludeIdentity(scope,"Default","core::default::Default") ||
+            (derived && !preludeIdentity(owner,"Default","core::default::Default"))) return;
+        const fields=defaultFields(def.initializerBody,(id,element)=>{
+          const arg=follow(owner,[element])?.def;
+          if (!(arg && spanSymbol(arg)) && !preludeIdentity(owner,element,"alloc::string::String")) return;
+          if (preludeIdentity(owner,id,"alloc::vec::Vec")) return {type:"string[]",value:"[]"};
+          const set=follow(owner,[id])?.def;
+          if (!set || set.owner.crate.sourceRoot!==root || set.kind!=="struct" || set.owner.inline.length ||
+              set.generated || set.inferred || set.expansion || !preludeIdentity(set.owner,"Default","core::default::Default")) return;
+          const hashSet=follow(set.owner,["FxHashSet"])?.def,hasher=follow(set.owner,["FxBuildHasher"])?.def;
+          if (!hashSet || !hasher || hashSet.owner.crate!==hasher.owner.crate || hashSet.owner.crate.name!=="rustc_hash" ||
+              hashSet.kind!=="type" || hashSet.name!=="FxHashSet" || hasher.kind!=="struct" || hasher.name!=="FxBuildHasher") return;
+          if (!set.setField || set.owner.emptySets?.get(set.name)!==set.setField) return;
+          return {type:"Set<string>",value:"new Set()"};
+        });
+        const types=declaredTypes(owner);
+        if (!fields || !types.has(def.name)) return;
+        const spec=requestTypes(owner,types,rustPath(owner,def.name));
+        return recordFactory(binding.local,"import("+JSON.stringify(spec)+")."+def.name,fields,derived);
+      };
+      resolveItems.factoryModule=source=>{
+        const base="@"+basename(dest,".ts")+".defaults";
+        runtimeCompatUsers.add(resolve(file));
+        dependencyPaths.request(resolve(file),rustPath(scopeAt([]),"@defaults"),join(dirname(dest),base+".ts"),
+          ()=>'export type { Pair } from "'+compatSpecifier+'";\n'+source);
+        return "./"+base;
+      };
+    }
     if (aliases && managed) resolveItems.associatedBound=(name,binding)=>{
       const scope=scopeAt([]);
       const item=binding ? imported(scope,binding) :

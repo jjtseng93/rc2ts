@@ -74,6 +74,8 @@ export type ResolveUse = {
     boundTypes:Map<string,{arity:number;minimum:number;lifetimes:number}>;
     consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[];
   };
+  recordFactory?:(binding:Use,derived:boolean)=>import("./record-defaults").RecordFactory|undefined;
+  factoryModule?:(source:string)=>string;
   associatedBound?:(name:string,binding?:Use)=>boolean;
   standardIdentity?:(binding:Use)=>"never"|"boxedAny"|undefined;
   standardBound?:(path:string[],binding?:Use,kind?:"iterator",siblings?:Use[])=>{spec:string;name:string;empty:boolean;marker?:boolean;asBase?:()=>void}|undefined;
