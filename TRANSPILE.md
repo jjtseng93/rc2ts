@@ -2779,3 +2779,15 @@ rustc_const_eval/src/interpret/operator.rs 則使用區塊內的 use rustc_middl
 以上僅驗證判斷式。若將同一組函式改用 num.rs 的 use crate::prelude::*，相似度為 58.18%，改成相對路徑也只有 58.81%。另一種 operator.rs 的區塊匯入 use rustc_middle::mir::BinOp::* 仍未解決，兩個判斷式合併成單一函式共用區域別名的試驗只有 48.79%。均未採用低於門檻的輸出。
 
 完整測試通過 385 項，失敗 0 項，Bun check --strict 通過 303 檔。五組匯入稽核報告與前版一致。ARM64 與 x64 重建各完成 42 檔，輸出及錯誤清單不變。
+
+### 跨 crate 泛型別名、生命週期與關聯型別
+
+rustc_middle 的別名會透過 ir 指向 rustc_type_ir，並把 TyCtxt<'tcx> 當成泛型引數。現在可以保留生命週期和後續的型別參數，接受由明列匯入提供的預設型別，拒絕未宣告、重複或未保留的生命週期。只出現在這些型別別名中的泛型列舉可走型別宣告。先前 CandidateSource 會要求產生未使用的建構子，該版本相似度僅 54.41%，未採用。
+
+直接把一般 TyCtxt 傳給 TyKind 時，strict 檢查發現缺少 Interner 的 13 個關聯型別。現在比對別名原文、模組與上下文的來源，確認相同後與匯入端共用已解析的 .applied.d.ts。只有整檔解析和匯入成功才要求產生這份宣告，避免未完成的檔案預先建立執行期依賴。ty/predicate.rs 曾在這一步碰到 ExistentialPredicate 的 50.21% 門檻，該輸出未採用。
+
+從 traits/solve.rs 擷取前 7 個別名，包含 PredefinedOpaques 的借用串列與 tuple，相似度 68.56%。從 ty/sty.rs 擷取前 24 個別名，相似度 76.86%。兩組都保留其使用的匯入，未翻譯整份來源。Bun strict 驗證兩個架構的合併輸出、預設型別、不同生命週期及 Slice 欄位。ARM64 Bun、ARM64 原生程式與 QEMU x64 Bun 都能透過 Slice 保留中文與 emoji。原生 AOT 測試 causes 0，沒有剩餘的動態呼叫。未具體化的型別沿用不透明宣告。
+
+接續的 BoundRegionKind 欄位模組相似度只有 43.59%，尚未納入。兩個架構整樹輸出維持 42 檔，各有 22 檔的第一個錯誤改變，包括 fast_reject.rs 的 const 泛型及 solve.rs 的 tuple struct。
+
+完整測試通過 386 項，失敗 0 項。Bun check --strict 通過 303 檔，兩個架構的輸出測試各通過 292 檔。

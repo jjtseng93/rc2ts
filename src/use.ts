@@ -68,7 +68,8 @@ export type ResolveUse = {
   providerTypes?:(plan:import("./query-provider").ProviderModule)=>string;
   crateFields?:(modules:ReadonlyMap<string,string>)=>string;
   implPath?:(path:string[],nested:string[],kind:"trait"|"receiver"|"inherent")=>{arity:number;lifetimes:number;local:boolean};
-  qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use,recordField?:boolean)=>
+  appliedAlias?:(name:string,source:string,uses:Use[])=>string|undefined;
+  qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use,recordField?:boolean,regionAlias?:boolean)=>
     {name:string; layout?:EnumLayout; unitStruct?:boolean; stringValue?:boolean; generic?:boolean; recordRegions?:number; binding?:Use; packageType?:{spec:string;crateModule?:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   primitiveStr?:(nested:string[],binding?:Use)=>boolean;

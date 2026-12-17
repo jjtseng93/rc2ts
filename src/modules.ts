@@ -5760,9 +5760,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!item || item.variant || !visible(item,scope)) return;
       return recordModuleFor(item.def)?.layouts.get(item.def.name);
     };
+    // Share the same associated types as consumers of this alias. Verify
+    // that an excerpt hasn't rebound either name in the indexed definition.
+    if (aliases && managed) resolveItems.appliedAlias=(name,source,uses)=>{
+      const scope=scopeAt([]),def=scope.names.get(name),a=def?.applied;
+      if (!def || !a || a.source!==source) return;
+      for (const id of [a.module,a.context]) {
+        const binding=uses.find(u=>!u.glob && u.local===id);
+        const found=binding && imported(scope,binding),expected=follow(scope,[id]);
+        if (!found || !expected || !sameBinding(found,expected)) return;
+      }
+      return appliedType(def);
+    };
     // A path in a signature or expression may name a module without a
     // separate use. Feed any missing binding through the same import pass.
-    resolveItems.qualified=(path,nested,type,frames,explicitUse,recordField)=>{
+    resolveItems.qualified=(path,nested,type,frames,explicitUse,recordField,regionAlias)=>{
       const first=path[0];
       const absolute=first==="";
       const anchored=["crate","self","super"].includes(first);
@@ -5932,7 +5944,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ref) return {name:path.join("."),packageType:{...ref,crateModule:path[1]}};
       }
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
-          !scalarEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope &&
+          !scalarEnum(item.def) && !indexEnum(item.def) && (regionAlias || !genericShape(item.def)) && item.via!==scope &&
           item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 && privateModule && !typedMacro(item.def)))) {
         // Keep crate-visible names out of the public type namespace. All
         // members of one local module path must select the same namespace.

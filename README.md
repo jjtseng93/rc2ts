@@ -92,6 +92,8 @@ import * as token from "rustc_ast::token";
 
 同一個萬用匯入也能提供 `matches!` 需要的列舉值。例如參數 `op: BinOp` 搭配 `matches!(op, BinOp::Shr | BinOp::Shl)` 會產生 `import { BinOp } from "rustc_middle/mir";` 和 `matches(op, BinOp.Shr, BinOp.Shl)`。兩個萬用匯入提供不同的同名列舉時，使用該名稱會報錯。目前這種模式需要保留變體前面的列舉名。
 
+型別別名可透過 `use rustc_type_ir as ir;` 引用另一個 crate 的泛型。例如 `pub type Goal<'tcx, P> = ir::solve::Goal<TyCtxt<'tcx>, P>;` 會翻成 `export type Goal<$tcx, P> = ir.solve.Goal<TyCtxt<$tcx>, P>;`。翻譯器會把 `'tcx` 保留為 TS 型別參數，並檢查匯入的預設型別，例如 `S = MayBeErased`。這些型別參數沒有執行期成本，也不會執行 Rust 的借用檢查。
+
 函式內的 `use Shade::*;` 可以從同一區塊或外層的 `use crate::palette::*;` 找到列舉，即使同一區塊的宣告順序相反也能解析。解析器會檢查可見性和名稱衝突。路徑接著 `::*` 時會優先尋找同名模組，例如 `syn::parse::*` 指向 parse 模組。群組內的 `self` 只匯入型別命名空間中的名稱，例如 `std::panic::{self, AssertUnwindSafe}` 會引入 panic 模組。
 
 當區塊只從已知的無資料列舉匯入變體時，可把 `use BinOp::*;` 和 `use IntCC::*;` 分別翻譯成 `const B = BinOp;` 和 `const I = IntCC;`，使用時寫成 `case B.Eq: return I.Equal;`。翻譯器會避開既有名稱。單一變體的巢狀 match 可以使用最後一個萬用分支，也可以列舉所有變體。

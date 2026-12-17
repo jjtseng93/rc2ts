@@ -217,7 +217,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const frames: Directives["uses"][] = [];
   function qualified(parts:string[],asType:boolean,recordField=false) {
     const binding=uses.find(u=>!u.glob && u.local===parts[0]);
-    const resolved=resolveUse.qualified?.(parts,nested,asType,frames,binding,recordField);
+    const resolved=resolveUse.qualified?.(parts,nested,asType,frames,binding,recordField,aliasBody && inSignature);
     if (resolved?.binding) {
       const binding=resolved.binding;
       // A translated excerpt may include a use absent from the indexed
@@ -467,7 +467,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           imports.add("type str");
           return "str<$"+region+">";
         }
-        if (contextImports && inSignature && region!=="_" && region!=="static" && !regionsInScope.has(region))
+        if ((aliasBody || contextImports && inSignature) && region!=="_" && region!=="static" && !regionsInScope.has(region))
           throw new SyntaxError("未宣告的生命週期 "+region);
       }
       if (constLength && inSignature && associated && peek()==="mut" && tokens[pos+1]==="Self" && tokens[pos+2]==="::") {
@@ -1754,18 +1754,42 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   const objectTraits=new Set<string>();
-  function aliasItem():string {
+  const appliedAliases:(()=>void)[]=[];
+  function aliasItem(docs:string[]):string {
+    const start=pos-2;
     const name=ident();
+    const parameters:string[]=[];
+    const defaults=new Set<string>();
+    regionsInScope.clear();
     if (take("<")) {
       do {
+        if (take("'")) {
+          const id=ident();
+          if (typeParams.size || regionsInScope.has(id) || id==="static" || id==="_")
+            throw new SyntaxError("無效的生命週期 "+id);
+          regionsInScope.add(id);
+          parameters.push("$"+id);
+          continue;
+        }
         const param=ident();
         if (param==="const" || typeParams.has(param)) throw new SyntaxError("不支援的型別參數 "+param);
+        if (defaults.has(param)) throw new SyntaxError("預設型別被參數遮蔽 "+param);
+        if (take("=")) {
+          if (![",",">"].includes(tokens[pos+1]) || !uses.some(u=>!u.glob && u.local===peek()) ||
+              typeParams.has(peek()) || param===peek())
+            throw new SyntaxError("無法確認預設型別 "+peek());
+          defaults.add(peek());
+          parameters.push(param+" = "+type());
+        } else {
+          if (defaults.size) throw new SyntaxError("預設型別參數必須在最後");
+          parameters.push(param);
+        }
         typeParams.add(param);
       } while (take(",") && peek()!==">");
       expect(">");
     }
     expect("=");
-    if (!nested.length && !typeParams.size && take("dyn")) {
+    if (!nested.length && !typeParams.size && !regionsInScope.size && take("dyn")) {
       const base=ident();
       if (!objectTraits.has(base)) throw new SyntaxError("無法確認動態 trait "+base);
       const bounds=take("+") ? standardBounds(name,undefined,false,true) : [];
@@ -1774,12 +1798,31 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return "export type "+name+" = "+[base,...bounds].join(" & ")+";";
     }
     aliasBody=true;
+    if (regionsInScope.size) {
+      inSignature=true;
+      signatureRegions=new Set();
+    }
     const value=type();
     aliasBody=false;
     expect(";");
-    const params=typeParams.size ? "<"+[...typeParams].join(", ")+">" : "";
+    for (const id of regionsInScope) if (!signatureRegions?.has("$"+id))
+      throw new SyntaxError("別名型別未保留生命週期 "+id);
+    const params=parameters.length ? "<"+parameters.join(", ")+">" : "";
+    const head="export type "+name+params+" = ";
+    if (!nested.length && regionsInScope.size===1 && !typeParams.size && resolveUse.appliedAlias) {
+      // A specialized enum needs its own generated module. Request it only
+      // once the entire consumer has parsed and its imports have resolved.
+      const index=items.length,source=tokens.slice(start,pos).join(" "),resolveAlias=resolveUse.appliedAlias;
+      appliedAliases.push(()=>{
+        const spec=resolveAlias(name,source,uses);
+        if (spec) items[index]=[...docs,head+"import("+JSON.stringify(spec)+")."+name+params+";"].join("\n");
+      });
+    }
+    regionsInScope.clear();
+    signatureRegions=undefined;
+    inSignature=false;
     typeParams.clear();
-    return "export type "+name+params+" = "+value+";";
+    return head+value+";";
   }
 
   function assertMessage() {
@@ -4914,7 +4957,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
     }
     else if (take("trait")) item = tokens[pos+1]==="<" && tokens[pos+2]!=="'" ? conversionTrait() : methodTrait();
-    else if (take("type")) item = aliasItem();
+    else if (take("type")) item = aliasItem(docs);
     else if (take("static")) item = staticItem();
     else if (take("const")) item = constItem();
     else if (take("fn")) item = functionItem();
@@ -4988,6 +5031,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   if (directives.associated && imports.delete("type usize")) directives.associatedIndex=true;
   const after: string[] = [];
   const declarations = directives.uses.length || directives.modules.length ? resolveUse(directives, after, nested, undefined, hoisted) : [];
+  for (const apply of appliedAliases) apply();
   if (factories.size || units.size) {
     const names=needsPair ? ["Pair",...factories.keys()] : [...factories.keys()];
     const body=[...factories.values(),...unitImports.values()];

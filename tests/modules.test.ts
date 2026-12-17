@@ -12077,3 +12077,47 @@ test("matches! rejects ambiguous glob origins even if both enums have the same v
     expect(()=>translate(source,target,m.resolver(file,target,()=>undefined,true))).toThrow("萬用匯入名稱衝突 BinOp");
   });
 });
+
+test("rustc_middle lifetime aliases share type IR namespaces, imported defaults and applied slots",async()=>{
+  const root=join(process.cwd(),"compiler/rustc_middle/src");
+  const sty=join(root,"ty/sty.rs"),solve=join(root,"traits/solve.rs");
+  function aliases(file:string,until:string) {
+    const rs=readFileSync(file,"utf8");
+    return rs.slice(rs.indexOf("pub type "),rs.indexOf(until));
+  }
+  const types="use rustc_type_ir::{self as ir, MayBeErased};\nuse crate::ty::{TyCtxt};\n"+aliases(sty,"pub type BoundRegionKind<");
+  const goals="use rustc_type_ir as ir;\nuse crate::ty::{self, Ty, TyCtxt};\n"+aliases(solve,"// Interning CanonicalInput");
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch),m=moduleIndex("compiler",dest,hostCfg(arch));
+      const emit=(file:string,rs:string)=>translate(rs,m.target(file),m.resolver(file,m.target(file),()=>undefined,true));
+      const outputs=new Map<string,string>();
+      for (const [file,source] of [[sty,types],[solve,goals]]) {
+        const ts=emit(file,source);
+        expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+        expect(ts.match(/^export type /gm)).toHaveLength(file===sty ? 24 : 7);
+        expect(ts).toContain('import type * as ir from "types/rustc_type_ir";');
+        outputs.set(file,ts);
+        await Bun.write(m.target(file),ts);
+      }
+      expect(outputs.get(sty)).toContain("TypingMode<$tcx, S = MayBeErased> = ir.TypingMode<TyCtxt<$tcx>, S>");
+      expect(outputs.get(sty)).toContain('import("type:rustc_middle::ty::sty::TyKind::applied").TyKind<$tcx>');
+      expect(outputs.get(solve)).toContain("Goal<$tcx, P> = ir.solve.Goal<TyCtxt<$tcx>, P>");
+      expect(outputs.get(solve)).toContain("ty.List<readonly [ty.OpaqueTypeKey<$tcx>, Ty<$tcx>]>");
+      await m.writePaths(outputs);
+      const applied=readFileSync(join(dest,"rustc_middle/src/ty/sty.TyKind.applied.d.ts"),"utf8");
+      expect(applied.match(/readonly /g)).toHaveLength(13);
+      expect(applied).toContain('readonly Ty: import("type:rustc_middle::ty::Ty").Ty<$tcx>');
+      const paths=JSON.parse(readFileSync(join(dest,"tsconfig.json"),"utf8")).compilerOptions.paths;
+      expect(paths["enum:rustc_type_ir::solve::CandidateSource"]).toBeUndefined();
+      for (const file of outputs.keys()) expect(Object.keys(await import(m.target(file)))).toEqual([]);
+      expect(()=>emit(solve,goals.replace("TyCtxt<'tcx>","TyCtxt<'other>"))).toThrow("未宣告的生命週期");
+      expect(()=>emit(solve,goals.replace("&'tcx","&'other"))).toThrow("未宣告的生命週期");
+      expect(()=>emit(solve,goals.replace("Goal<'tcx, P>","Goal<P, 'tcx>"))).toThrow("無效的生命週期");
+      expect(()=>emit(solve,goals.replace("Goal<'tcx, P>","Goal<'tcx, 'tcx, P>"))).toThrow("無效的生命週期");
+      expect(()=>emit(sty,types.replace("S = MayBeErased","S = Missing"))).toThrow("無法確認預設型別");
+      expect(()=>emit(sty,types.replace("S = MayBeErased","S = MayBeErased, T"))).toThrow("預設型別參數必須在最後");
+      expect(()=>emit(solve,goals.replace("solve::Goal","solve::Missing"))).toThrow();
+    }
+  });
+},60000);
