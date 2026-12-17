@@ -8,8 +8,7 @@ import { constructorObject, type CheckedConstructor } from "./record-constants";
 import { integerText } from "./package-constants";
 import { literalArms, unitEnum } from "./unit-enum";
 import { constSliceElement, configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
-import { bootstrapUse } from "./modules";
-import { readDirective, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
+import { bootstrapUse, readDirective, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
 
 // Resolve forward references such as TokenKind::Literal.kind before rendering.
 function enumLayouts(tokens: string[]) {
@@ -93,6 +92,26 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const hoisted: string[] = [];
   const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source);
   return [...hoisted,contents].join("\n");
+}
+
+// Rebuild the type-only contract without publishing imports for another file.
+export function matchesTraitType(ts:string,trait:string[],uses:Use[],resolver:ResolveUse) {
+  const {standardBound,standardPrelude,implicitType,regionType,enumLayout}=resolver;
+  const check:ResolveUse=Object.assign(()=>[],{standardBound,standardPrelude,implicitType,regionType,enumLayout});
+  const prefix:string[]=[];
+  for (const u of uses) {
+    if (u.glob || u.vis || u.local==="_" || !trait.includes(u.local)) continue;
+    prefix.push("use",...rustTokens(u.path.join("::")),"as",u.local,";");
+  }
+  const rendered=renderItems([...prefix,"pub",...trait],"@rc2ts/compat",check,[],[],new Set());
+  const start=rendered.indexOf("export type ");
+  if (start<0) return false;
+  const lines=(text:string)=>text.split("\n").filter(line=>!line.trimStart().startsWith("//"));
+  const output=lines(ts);
+  for (const line of rendered.slice(0,start).split("\n")) {
+    if (line.startsWith("import type ") && !output.includes(line) && !output.includes(line.replace("import type ","import "))) return false;
+  }
+  return ("\n"+output.join("\n")+"\n").includes("\n"+lines(rendered.slice(start)).join("\n").trim()+"\n");
 }
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,

@@ -1900,3 +1900,13 @@ rustc_const_eval/src/check_consts/ops.rs 的 NonConstOp 需要 std::fmt::Debug�
 只有 class 繼承時才讓對應的標準庫路徑載入執行期模組。只剩下型別使用者時，增量建置會把 tsconfig 路徑切回 .d.ts。NonConstOp 宣告相似度 62.26%，合併兩個本地列舉宣告為 65.24%。片段單獨負擔額外匯入為 51.60%，僅在暫存目錄執行。兩架構測試各 262 檔通過嚴格檢查，Bun、ARM64 原生和 QEMU x64 下的 Bun 均通過兩個預設方法與子類別覆寫測試。ARM64 Native AOT causes 0。整份 ops.rs 已通過這段宣告，接著遇到 FnCallIndirect 的單元結構。
 
 完整測試 260 項通過。2,277 檔匯入稽核維持不變，兩架構整樹各完整翻譯 26 檔。
+
+### 由公開模組轉送標準庫父 trait 的型別宣告（JoinSemiLattice 已驗證）
+
+lattice.rs 可產生 JoinSemiLattice<Self>，但 framework/mod.rs 的 pub use 原本只認得 interface、abstract class 和部分後端型別，因而回報未匯出 trait。現在會在原定義的作用域中用同一套宣告翻譯邏輯重新核對型別和標準庫匯入。驗證用的宣告與套件登記單獨建立，不會把檢查時的匯入寫進輸出。變更參數型別、父約束、標準庫匯入來源的舊輸出均被拒絕。這一步涵蓋不含預設實作、最多一個生命週期且不帶型別參數的公開 trait，尚未包含一般泛型 trait 或行內模組。
+
+以原始 JoinSemiLattice 宣告測試 framework、crate 根模組及 rustc_borrowck 端的改名轉送。三層均使用 type，Bun 掃描確認無執行期依賴。只完成定義時，tsconfig 公開路徑指向 lattice.ts，增量加入公開模組後改指向 lib.ts。原始宣告相似度仍為 60.87%。三份縮小的匯入測資分別是 34%、12.96%、37.18%，只用於暫存驗證，沒有輸出整個上游檔案。
+
+兩架構各 256 檔通過嚴格檢查。手寫的測試實作以 Object.assign 建立接收者時，ARM64 Native AOT 在測試檔報 1 個 builtin-result。改為等價的物件字面值，proven 3、guarded 0、unknown 0、causes 0。兩種寫法均在 Bun、ARM64 原生及 QEMU x64 下的 Bun 得到 true false 7。這是對轉送後型別的使用測試，未翻譯上游 join 的具體實作。
+
+完整測試 261 項通過。合併稽核 2,277 檔和整樹輸出維持不變，兩架構各完整翻譯 26 檔。

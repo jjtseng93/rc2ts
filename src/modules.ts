@@ -31,7 +31,8 @@ import { type Rule, importRules, expandImports } from "./macro-imports";
 import { constSliceElement, cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Visibility } from "./use";
+import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Visibility } from "./use";
+import { matchesTraitType } from "./items";
 
 // Match the external declaration reached by Rust resolution. Local modules
 // and arbitrary crates with the same final identifier are not builtins.
@@ -47,20 +48,7 @@ const compatBindings = new Map([
 ]);
 const compatFunctions = new Set(["memchr::memchr","unicode_ident::is_xid_start","unicode_ident::is_xid_continue"]);
 
-const bootstrap = new Map([
-  ["rustc_span::Symbol", "type Symbol = string;"],
-  ["rustc_span::sym", 'const sym = { main: "main" } as const;'],
-]);
-
-export const bootstrapUse: ResolveUse = ({uses, modules}) => {
-  if (modules.length) throw new SyntaxError("mod 需要來源模組索引");
-  return uses.map(({path, local, vis, glob}) => {
-    const key = path.join("::");
-    const decl = bootstrap.get(key);
-    if (!decl || glob || vis || local !== path.at(-1)) throw new SyntaxError("尚未解析匯入 " + key);
-    return decl;
-  });
-};
+export { bootstrapUse } from "./use";
 
 export function modulePath(target: string, dependency: string): string {
   const path = relative(dirname(resolve(target)), resolve(dependency)).replace(/\.ts$/, "");
@@ -133,6 +121,7 @@ type SymbolDef = {
   genericTuple?:ReturnType<typeof genericTuple>;
   associatedBody?:string[];
   plainBounds?:string[];
+  boundedTrait?:string[];
   compositeAlias?:{region:string;body:string[]};
   firstParent?:string;
   traitAlias?:{region:string;members:string[]};
@@ -394,8 +383,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         def.slots=traitSlots(tokens,end+2);
         if (!lifetimeOnly && tokens[open]==="=") {
           const parts=tokens.slice(open+1,itemEnd(tokens,end)-1).join(" ").split(" + ");
-          if (parts.every(path=>/^\w+( :: \w+)?$/.test(path)))
-            def.plainBounds=parts.map(path=>path.replace(" :: ","."));
+          if (parts.every(path=>/^\w+( :: \w+)*$/.test(path)))
+            def.plainBounds=parts.map(path=>path.replaceAll(" :: ","."));
         }
         if (lifetimeOnly && tokens[open]==="=") {
           const region=tokens[end+4],members:string[]=[];
@@ -412,6 +401,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             def.compositeAlias={region,body:tokens.slice(open+1,itemEnd(tokens,end)-1)};
         }
         const parent=tokens[open]===":" ? tokens[open+1] : undefined;
+        if (parent && def.parameters?.length===0 && (def.lifetimes ?? 0)<=1) {
+          const declaration=tokens.slice(end,itemEnd(tokens,end));
+          const brace=declaration.indexOf("{");
+          if (brace>=0 && brace===declaration.lastIndexOf("{")) def.boundedTrait=declaration;
+        }
         if (parent && tokens[open+2]==="+") def.firstParent=parent;
         if (parent && lifetimeOnly) {
           const region=tokens[end+4],stop=itemEnd(tokens,end);
@@ -2104,7 +2098,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return lines.includes(traitIntersection(name,region,members,bound));
     }
-    if (def.kind==="trait") return declaration("abstract class") || declaration("interface") || ts.split("\n").some(line=>line.startsWith("export type "+name+"<") && line.endsWith("Self extends Types> = {"));
+    if (def.kind==="trait") {
+      if (declaration("abstract class") || declaration("interface") || ts.split("\n").some(line=>
+          line.startsWith("export type "+name+"<") && line.endsWith("Self extends Types> = {"))) return true;
+      if (!def.boundedTrait || !declaration("type") || def.owner.inline.length) return false;
+      const file=def.owner.file;
+      const check=createResolver(file,target(file),()=>undefined,true,generatedImports(out,"type:"),packageTypes(out));
+      try { return matchesTraitType(ts,def.boundedTrait,def.owner.uses,check); }
+      catch (error) {
+        if (error instanceof SyntaxError) return false;
+        throw error;
+      }
+    }
     if (def.kind==="struct" && !def.hasConstructor) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
     // satisfy a value import. Ask Bun which exports survive TS erasure.
@@ -2843,7 +2848,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const trait=item.def.kind==="trait" && (forwardedType || hasExport(ts,item.def,load));
         if ((item.def.traitAlias || item.def.plainBounds || item.def.compositeAlias) && item.via===item.def.owner && !trait)
           throw new SyntaxError("未翻譯的 trait 別名 "+rustName);
-        if (item.def.kind==="trait" && directExports.has(item) && item.via===item.def.owner && !trait)
+        if (item.def.kind==="trait" && item.via===item.def.owner && !trait &&
+            (directExports.has(item) || (item.def.boundedTrait && new RegExp("^export type "+name+"\\b","m").test(ts))))
           throw new SyntaxError("未匯出 trait "+rustName);
         if (trait) {
           if (directives.valueUses?.has(rustName)) throw new SyntaxError("trait 只能用於型別 "+rustName);

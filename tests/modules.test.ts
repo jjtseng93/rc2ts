@@ -7732,3 +7732,44 @@ test("only active standard trait bases require runtime namespace exports",async(
     expect(await write("active",active.replace("{ State::Ready }",";"))).toEqual(["std.exports.d.ts","fmt.exports.d.ts"]);
   });
 });
+
+test("JoinSemiLattice reexports validate the original type-only signature through both module levels",async()=>{
+  const root=join(process.cwd(),"compiler"),base=join(root,"rustc_mir_dataflow/src");
+  const file=join(base,"framework/lattice.rs"),framework=join(base,"framework/mod.rs");
+  const lib=join(base,"lib.rs"),consumer=join(root,"rustc_borrowck/src/dataflow.rs");
+  const source=readFileSync(file,"utf8").match(/^pub trait JoinSemiLattice[^]+?^}/m)![0];
+  await fixture(parentSources,async(_,out)=>{
+    const outputs=new Map<string,string>();
+    const index=()=>moduleIndex(root,out,hostCfg("arm64"),undefined,join(out,"../sys"));
+    let m=index();
+    const render=(f:string,s:string)=>translate(s,m.target(f),m.resolver(f,m.target(f),dep=>outputs.get(dep),true));
+    const provider=render(file,source);
+    const inner="mod lattice; pub use self::lattice::{JoinSemiLattice};";
+    const outer="mod framework; pub use self::framework::{JoinSemiLattice};";
+    const renamed="pub use rustc_mir_dataflow::{JoinSemiLattice as Lattice};";
+    for (const stale of [
+      provider.replace("other: Self","other: bool"),
+      provider.replace(" = Eq &"," = Copy &"),
+      provider.replace("traits/std/prelude/rust_2024","traits/nonexistent"),
+    ]) {
+      outputs.set(file,stale);
+      expect(()=>render(framework,inner)).toThrow("未匯出 trait");
+    }
+    outputs.set(file,provider);
+    await Bun.write(m.target(file),provider);
+    await m.writePaths(outputs);
+    const route=async()=> (await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths["rustc_mir_dataflow::JoinSemiLattice"];
+    expect(await route()).toEqual(["./rustc_mir_dataflow/src/framework/lattice.ts"]);
+    m=index();
+    for (const [f,s] of [[framework,inner],[lib,outer],[consumer,renamed]]) {
+      const ts=render(f,s);
+      expect(ts).toContain("export { type JoinSemiLattice");
+      expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+      outputs.set(f,ts);
+      await Bun.write(m.target(f),ts);
+    }
+    expect(outputs.get(consumer)).toContain("JoinSemiLattice as Lattice");
+    await m.writePaths(new Map([...outputs].filter(([f])=>f!==file)),true);
+    expect(await route()).toEqual(["./rustc_mir_dataflow/src/lib.ts"]);
+  });
+},20000);

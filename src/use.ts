@@ -209,3 +209,18 @@ export function visibility(tokens: string[], i: number): {scope: Visibility; end
   if (scope[0] === "in") return {scope: `in ${scope.slice(1).join("")}`, end: end+1};
   throw new SyntaxError("不支援的可見性");
 }
+
+export const bootstrap = new Map([
+  ["rustc_span::Symbol", "type Symbol = string;"],
+  ["rustc_span::sym", 'const sym = { main: "main" } as const;'],
+]);
+
+export const bootstrapUse: ResolveUse = ({uses, modules}) => {
+  if (modules.length) throw new SyntaxError("mod 需要來源模組索引");
+  return uses.map(({path, local, vis, glob}) => {
+    const key = path.join("::");
+    const decl = bootstrap.get(key);
+    if (!decl || glob || vis || local !== path.at(-1)) throw new SyntaxError("尚未解析匯入 " + key);
+    return decl;
+  });
+};
