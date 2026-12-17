@@ -12959,3 +12959,57 @@ test("compiler Self callbacks resolve methods and variants but leave quote templ
     }
   }
 },30000);
+
+test("positioned generic method paths resolve only the parameter's declared trait bounds",async()=>{
+  const source=`use crate::api::Build as Make;
+mod api {
+    pub trait Build<A> { fn new() -> Self; }
+    pub trait Also { fn new() -> Self; }
+}
+struct T;
+impl T { fn new() -> Self { T } }
+struct Holder<I>(I);
+impl<I> Holder<I> where I: Make<Result<u8,u8>> {
+    fn direct() { let _ = I::new; }
+    fn nested() { fn free() { let _ = I::new; } }
+}
+impl<J> Holder<J> {
+    fn conditional() where J: crate::api::Also { let _ = J::new; }
+    fn unbound() { let _ = J::new; }
+}
+fn bounded<T: Copy + Make<Option<u8>>>() { let _ = T::new; }
+fn unbounded<T>() { let _ = T::new; }
+fn local() { let _ = T::new; }
+fn ambiguous<X: Make<u8> + api::Also>() { let _ = X::new; }`;
+  await fixture({"library/Cargo.toml":library,"library/src/lib.rs":source},async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"library/src/lib.rs");
+    const method=(name:string)=>{
+      const start=source.search(new RegExp("fn "+name+"[(<]"));
+      expect(start).toBeGreaterThanOrEqual(0);
+      const call=source.indexOf("let _ = ",start);
+      return index.resolvePathAt(file,call+"let _ = ".length);
+    };
+    for (const id of ["direct","conditional","bounded"]) expect(method(id)?.inline).toEqual(["api"]);
+    for (const id of ["free","unbound","unbounded"]) expect(method(id)).toBeUndefined();
+    expect(method("local")?.inline).toEqual([]);
+    expect(()=>method("ambiguous")).toThrow("trait 方法不明確");
+  });
+});
+
+test("compiler index callbacks point to the imported Idx trait across impl and where bounds",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"] as const) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,param] of [
+      ["rustc_index/src/slice.rs","I"],["rustc_index/src/vec.rs","I"],
+      ["rustc_index/src/bit_set.rs","R"],["rustc_data_structures/src/graph/scc/mod.rs","S"],
+      ["rustc_mir_dataflow/src/framework/fmt.rs","T"],
+    ]) {
+      const file=join(root,path),source=readFileSync(file,"utf8");
+      const matches=[...source.matchAll(new RegExp("map\\("+param+"::new\\)","g"))];
+      expect(matches.length).toBe(param==="T" ? 2 : 1);
+      for (const match of matches)
+        expect(index.resolvePathAt(file,match.index+4)?.file).toBe(join(root,"rustc_index/src/idx.rs"));
+    }
+  }
+},30000);

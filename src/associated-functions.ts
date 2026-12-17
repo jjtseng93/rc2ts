@@ -213,3 +213,54 @@ export function selfType(header:string[]) {
   if (params.parts.some(p=>p[0]===names[0])) return;
   return names;
 }
+
+// A bound names the trait whose declaration a generic function item can
+// refer to. Nested arguments (e.g. Iterator<Item = A<B>>) are not bounds.
+function boundPaths(tokens:string[],paths:string[][]) {
+  let i=0;
+  while (i<tokens.length) {
+    if (tokens[i]==="'") i+=2;
+    else {
+      if (tokens[i]==="for" && tokens[i+1]==="<") {
+        const binders=list(tokens,i+1);
+        if (!binders) return;
+        i=binders.next;
+      }
+      const optional=tokens[i]==="?";
+      if (optional) i++;
+      const path=[tokens[i++]];
+      while (tokens[i]==="::") { i++; path.push(tokens[i++]); }
+      if (path.some(id=>!id || !/^\w+$/.test(id))) return;
+      if (tokens[i]==="<") {
+        const args=list(tokens,i);
+        if (!args) return;
+        i=args.next;
+      }
+      if (!optional) paths.push(path);
+    }
+    if (tokens[i++]!=="+") return;
+  }
+}
+
+// An empty result still shadows a module-level type of the same name.
+export function parameterBounds(name:string,owner?:string[],fn?:string[]) {
+  let paths:string[][]|undefined;
+  for (const header of [owner,fn]) {
+    if (!header) continue;
+    const start=header[0]==="impl" ? 1 : 2;
+    if (header[start]==="<") {
+      const param=list(header,start)?.parts.find(p=>p[0]===name);
+      if (param) {
+        paths=[];
+        if (param[1]===":") boundPaths(param.slice(2),paths);
+      }
+    }
+    const where=header.indexOf("where");
+    if (paths && where>=0) {
+      const clauses=list(["<",...header.slice(where+1),">"],0);
+      for (const part of clauses?.parts ?? [])
+        if (part[0]===name && part[1]===":") boundPaths(part.slice(2),paths);
+    }
+  }
+  return paths;
+}

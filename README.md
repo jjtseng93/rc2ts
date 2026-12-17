@@ -129,6 +129,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 同一個檔案可能有多個 `impl`。要定位 `Self::from_tree`，使用 `index.resolvePathAt(file, source.indexOf("Self::from_tree"))`。第二個引數是路徑第一個字元在 JS 字串中的 UTF-16 索引，和 `String.indexOf` 一致。查詢會依所在的行內模組、`impl` 或 trait 決定 `Self`，並排除未啟用的 cfg 分支、字串、註解與巨集樣板。沒有接收型別的情況會回傳 `undefined`。
 
+當路徑以泛型參數開頭，`resolvePathAt` 會查詢函式、`impl` 和 trait 標頭直接宣告的約束，也會讀取 `where`。例如 [IndexVec](compiler/rustc_index/src/vec.rs) 的 `I::new` 指向 [Idx 的方法宣告](compiler/rustc_index/src/idx.rs)。若兩個不同的約束都提供同名方法，查詢會回報歧義。
+
 若方法經過 `type` 別名，查詢會逐層回到別名定義處解析右側的型別路徑。例如 [sty.rs](compiler/rustc_middle/src/ty/sty.rs) 的 `Unnormalized<'tcx, T>` 指向 `ir::Unnormalized<TyCtxt<'tcx>, T>`。`resolvePath` 查詢 `Unnormalized` 時保留別名，查詢 `Unnormalized::skip_norm_wip` 時則回傳 [rustc_type_ir 中的方法](compiler/rustc_type_ir/src/unnormalized.rs)。這一步只用於定位定義，尚未檢查泛型引數是否滿足約束。
 
 透過 trait 名稱查詢時，`Provenance::get_alloc_id` 會指向 [pointer.rs 的 trait 宣告](compiler/rustc_middle/src/mir/interpret/pointer.rs)。提供 `../rust/library` 後，一般路徑還能查到各 edition 的前置匯入，例如 `Into::into` 和 `Option::is_some`。本地宣告和明確匯入優先，`#![no_std]` 改查 core，`#![no_implicit_prelude]` 停用前置匯入。這些方法仍不能直接用 `use` 匯入。

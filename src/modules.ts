@@ -1,5 +1,5 @@
 import {pathContext} from "./path-context";
-import {selfType,aliasReceiver,concreteTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
+import {parameterBounds,selfType,aliasReceiver,concreteTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -7271,7 +7271,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!next) return;
       from=next;
     }
-    const {path,owner}=context;
+    const {path,owner,fn}=context;
+    const bounds=parameterBounds(path[0],owner,fn);
+    if (bounds) {
+      if (path.length!==2) return;
+      let found:SymbolDef|undefined;
+      for (const bound of bounds) {
+        const item=receiverType(from,bound) ?? (bound.length===1 ? preludeItem(from,bound[0]) : undefined);
+        if (!item?.def.traitFunctions?.has(path[1]) || !visible(item,from)) continue;
+        if (found && found!==item.def) throw new SyntaxError("trait 方法不明確 "+path.join("::"));
+        found=item.def;
+      }
+      if (found) return pathResult(reference({name:path[1],kind:"fn",owner:found.owner,vis:"pub"}));
+      return;
+    }
     if (path[0]!=="Self") return resolveInScope(from,path);
     const receiver=owner && selfType(owner);
     if (receiver) return resolveInScope(from,[...receiver,...path.slice(1)]);
@@ -7302,7 +7315,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         else item=inherentFunction(from,receiver,name,true) ?? concreteMethod(from,receiver,name);
       }
     }
-    if (!item) return;
+    if (item) return pathResult(item);
+  }
+
+  function pathResult(item:Resolved) {
     const scope = item.def.module ?? item.def.owner;
     return {file:item.def.external ? undefined : scope.file, inline:scope.inline, name:item.def.name, kind:item.def.kind, variant:item.variant, external:item.def.external, inferred:item.def.inferred, expansion:item.def.expansion, foreign:item.def.foreign};
   }

@@ -2969,3 +2969,11 @@ rustc_middle/src/mir/mod.rs 兩次使用 Local::new，rustc_mir_transform/src/si
 對同一批 388 處回呼全部改用帶位置查詢，並提供 ../rust/library。舊查詢可定位 323 處。帶位置查詢額外定位 14 處 Self，同時排除先前只依檔案名稱查到的 5 處，包含 macro_rules 樣板中的兩處 AstFragment、Windows 分支一處和 cfg(test) 分支兩處。因此本次能定位 332 處。一般巨集引數中的名稱依呼叫端查詢，未執行巨集展開。
 
 兩個相關測試共 52 項斷言通過，ARM64 與 x64 抽查結果一致。Bun check --strict 通過 306 檔。
+
+### 泛型參數的 trait 方法查詢
+
+resolvePathAt 現在會查找函式、impl、trait 標頭中的直接約束與 where 子句。泛型參數遮蔽模組裡的同名型別。不同 trait 都提供該方法時回報歧義。方法定位到 trait 的宣告，後續若要挑選特定實作，仍需知道實際型別。
+
+兩個測試共 38 項斷言，涵蓋遮蔽、同名方法衝突、內層函式和跨 crate 的 Idx。六處 I、R、S、T 的 new 均能找到 rustc_index/src/idx.rs。傳入標準庫後 B::into 可找到 core 的 Into 宣告，再提供快取與 ../rust/Cargo.lock，V::from_index 也能找到 ena 0.14.4 的 UnifyKey。未提供 ena 原始碼時保持未解析。
+
+ARM64 和 x64 的 388 處回呼抽查結果完全一致。提供標準庫能定位 339 處，加上鎖定版本的依賴後可定位 340 處。Bun check --strict 通過 306 檔。
