@@ -189,6 +189,7 @@ type SymbolDef = {
   directFields?:Map<string,string|null>;
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
+  recordRegions?:string[];
   guarded?:GuardedCall;
   innerHeader?:string;
   borrowedTargetField?:{field:string;target:string};
@@ -440,7 +441,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           def.explicitParameters=params?.names;
           if (defaults.size) def.defaults=defaults;
         }
-        if (params?.lifetimes) def.lifetimes=params.lifetimes;
+        if (params?.lifetimes) {
+          def.lifetimes=params.lifetimes;
+          if (kind==="struct" && def.parameters?.length===0) def.recordRegions=params.regions;
+        }
       }
       const lifetimeOnly=tokens[end+2]==="<" && tokens[end+3]==="'" &&
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
@@ -2535,7 +2539,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
                      load:(file:string)=>string|undefined) {
     // Different glob paths may carry the same Rust definition. Follow only
     // the binding the TS module actually emitted, after checking Rust priority.
-    const route=forwardedBinding(ts,name,def.kind==="trait");
+    const route=forwardedBinding(ts,name,def.kind==="trait" || def.kind==="struct");
     if (!route && !starExport(via,ts,def,load)) return;
     for (const glob of [false,true]) {
       let selected:Resolved|undefined;
@@ -3078,7 +3082,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const constants=new Map<Scope,Map<string,IntegerLiteral>>();
     const qualifiedConstants=new Set<Scope>();
     function verifiedProvider(item:Resolved,ts:string,rustName:string) {
-      const error=(item.def.kind==="fn" ? "無法確認函式轉送 " : "無法確認 trait 轉送 ")+rustName;
+      const error=(item.def.kind==="fn" ? "無法確認函式轉送 " : item.def.kind==="struct" ? "無法確認結構轉送 " : "無法確認 trait 轉送 ")+rustName;
       let provider=ts,via=item.via,exported=item.name;
       const visited=new Set<Scope>();
       while (via!==item.def.owner) {
@@ -6226,11 +6230,38 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const item=lookup(scopeAt(nested),name,new Set());
       return !!item && !item.variant && item.def.layout==="tuple" && !!item.def.recordVariants?.has(variant);
     };
-    resolveItems.regionType=(name,nested)=>{
+    function recordHeader(provider:string,header:string) {
+      const offsets:number[]=[];
+      const tokens=rustTokens(provider,false,offsets);
+      if (tokens.includes("`")) return false;
+      for (let i=0;i<tokens.length;i++) {
+        if (["{","(","["].includes(tokens[i])) i=groupEnd(tokens,i)-1;
+        else if (tokens[i]==="export" && provider.startsWith(header,offsets[i])) return true;
+      }
+      return false;
+    }
+    resolveItems.regionType=(name,nested,regions,args)=>{
       const scope=scopeAt(nested);
       const use=scope.uses.find(u=>!u.glob && u.local===name);
-      const item=use ? imported(scope,use) : lookup(scope,name,new Set());
+      let item=use ? imported(scope,use) : lookup(scope,name,new Set());
       if (!item || item.def.owner.crate.sourceRoot!==root || !item.def.lifetimes) return false;
+      const def=item.def;
+      if (def.recordRegions && !def.expansion) {
+        // lookup rebinds a glob to its consumer. Check the actual export chain.
+        if (!use && item.via===scope && def.owner!==scope) {
+          const source=globMember(scope,name,scope.uses.filter(u=>u.glob));
+          if (!source || source.def!==def) return false;
+          item=source;
+        }
+        const ts=load(item.via.file,"type-only");
+        if (ts===undefined) return true;
+        const provider=verifiedProvider(item,ts,name);
+        const params=def.recordRegions.map(id=>"$"+id+" = unknown").join(", ");
+        const header="export interface "+def.name+"<"+params+"> {";
+        if (regions.length!==def.lifetimes || args || !recordHeader(provider,header))
+          throw new SyntaxError("無法確認結構生命週期 "+name);
+        return regions.some(id=>id!=="_" && id!=="static");
+      }
       return item.def.kind==="trait" || (["type","struct","enum"].includes(item.def.kind) &&
         (item.def.expansion!==undefined || load(item.via.file)===undefined));
     };

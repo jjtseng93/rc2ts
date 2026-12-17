@@ -2430,3 +2430,13 @@ rustc_monomorphize 的 AbiErrorDisabledVectorType 讓 required_feature 和 Ty �
 兩架構各完整翻譯 38 / 2,277 檔，其餘 2,239 檔仍有翻譯錯誤。兩份整樹輸出一致，嚴格型別檢查 295 檔通過。
 
 完整測試 336 項通過。
+
+### 透過 use 取得已翻譯結構的生命週期
+
+先前產生型別宣告時能保留 Rust 的生命週期，但來源模組一旦已有 TS，匯入端就可能遺失參數。現在掃描結構時保留生命週期順序。對於只有生命週期參數的結構，解析器會沿著重新命名、公開轉出和萬用匯入核對來源，確認頂層介面宣告及其參數順序。註解中的宣告、轉出路徑不符和參數錯序都有負向測試。若來源仍在編譯，型別查詢沿用 Rust 宣告，避免把循環依賴當成空的 TS 檔。混用 'static 和具名生命週期時，前者用 unknown 保留參數位置。
+
+測試模組直接匯入 rustc_monomorphize 診斷檔的 AbiErrorDisabledVectorType 和 StaticInitializerCyclic，兩個欄位共用同一參數，片段相似度 64.85%。使用完整 compiler 輸出的診斷檔驗證，ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 傳遞中文與 🧑🏽‍💻 的結果一致，AOT causes 為 0。嚴格型別檢查拒絕傳入其他顯式標記的 ItemDiagnostics。重新命名和轉出的短小合成測試只用於檢查解析規則，沒有匯入 output。
+
+整樹兩架構仍各完成 38 / 2,277 檔，輸出一致。rustc_mir_transform/src/promote_consts.rs 的 Body<'tcx> 經 mir 模組萬用匯入後能保留參數，下一個錯誤在可變借用。嚴格型別檢查 295 檔通過。
+
+完整測試 337 項通過。

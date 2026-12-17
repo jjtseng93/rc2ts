@@ -10349,6 +10349,11 @@ pub fn derive_sub() {}`,
 
 test("borrowed strings share regions with imported types and sibling fields",async()=>{
   const rs=readFileSync("compiler/rustc_monomorphize/src/diagnostics.rs","utf8");
+  const consumer=`use crate::diagnostics::{AbiErrorDisabledVectorType, StaticInitializerCyclic};
+pub struct ItemDiagnostics<'a> {
+    pub first: AbiErrorDisabledVectorType<'a>,
+    pub second: StaticInitializerCyclic<'a>,
+}`;
   const pkg=(name:string)=>manifest.replace("demo",name);
   await fixture({
     "macros/Cargo.toml":pkg("rustc_macros")+'\n[lib]\nproc-macro=true',
@@ -10364,7 +10369,8 @@ pub fn derive_diag() {}`,
     "../sys/std/Cargo.toml":pkg("std")+'\n[dependencies]\nalloc={path="../alloc"}',
     "../sys/std/src/lib.rs":"pub mod prelude { pub mod rust_2024 { pub use alloc::string::String; pub use alloc::vec::Vec; } }",
     "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_span={path="../span"}\nrustc_macros={path="../macros"}\nrustc_middle={path="../middle"}',
-    "app/src/lib.rs":"mod diagnostics;",
+    "app/src/lib.rs":"mod diagnostics; mod consumer;",
+    "app/src/consumer.rs":consumer,
     "app/src/diagnostics.rs":rs,
   },async(src,out)=>{
     const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
@@ -10380,7 +10386,60 @@ pub fn derive_diag() {}`,
     expect(()=>render("use rustc_span::Span as str;\n"+rs)).toThrow("借用字串");
     await Bun.write(target,ts);
     await m.writePaths(new Map([[file,ts]]));
+    const other=join(src,"app/src/consumer.rs");
+    const body=translate(consumer,m.target(other),m.resolver(other,m.target(other),dep=>dep===file ? ts : undefined,true));
+    expect(similarity(consumer,body)).toBeGreaterThanOrEqual(0.6);
+    expect(body).toContain("first: AbiErrorDisabledVectorType<$a>");
     const {StartNotFound}=await import(target);
     expect(new StartNotFound()).not.toBe(new StartNotFound());
+  });
+});
+
+test("renamed record imports verify forwarded lifetime order and reject stale providers",async()=>{
+  const source=`pub struct RelatedBorrowedStrings<'left, 'right> {
+    pub left_head: &'left str,
+    pub left_tail: &'left str,
+    pub right_head: &'right str,
+    pub right_tail: &'right str,
+}`;
+  const facade="pub use crate::source::RelatedBorrowedStrings as BorrowedPair;";
+  const consumer=`use crate::facade::BorrowedPair as Pair;
+pub struct SharedBorrowedStrings<'a, 'b> {
+    pub first: Pair<'a, 'b>,
+    pub second: Pair<'b, 'a>,
+    pub fixed: Pair<'static, 'b>,
+}`;
+  const glob=consumer.replace("BorrowedPair as Pair","*").replaceAll("Pair<","BorrowedPair<");
+  await fixture({
+    "app/Cargo.toml":manifest,
+    "app/src/lib.rs":"mod source; mod facade; mod consumer; mod glob;",
+    "app/src/source.rs":source,
+    "app/src/facade.rs":facade,
+    "app/src/consumer.rs":consumer,
+    "app/src/glob.rs":glob,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),files=new Map<string,string>();
+    const path=(name:string)=>join(src,"app/src/"+name+".rs");
+    function render(name:string,rs:string) {
+      const file=path(name),target=m.target(file);
+      return translate(rs,target,m.resolver(file,target,dep=>files.get(dep),true));
+    }
+    const ts=render("source",source);
+    files.set(path("source"),ts);
+    const forwarded=render("facade",facade);
+    files.set(path("facade"),forwarded);
+    const result=render("consumer",consumer);
+    expect(result).toContain("first: Pair<$a, $b>");
+    expect(result).toContain("second: Pair<$b, $a>");
+    expect(result).toContain("fixed: Pair<unknown, $b>");
+    expect(render("glob",glob)).toContain("first: BorrowedPair<$a, $b>");
+    expect(()=>render("consumer",consumer.replace("Pair<'a, 'b>","Pair<'a>"))).toThrow("結構生命週期");
+    files.set(path("source"),"/*\n"+ts+"\n*/");
+    expect(()=>render("consumer",consumer)).toThrow("結構生命週期");
+    files.set(path("source"),ts.replace("$left = unknown, $right = unknown","$right = unknown, $left = unknown"));
+    expect(()=>render("consumer",consumer)).toThrow("結構生命週期");
+    files.set(path("source"),ts);
+    files.set(path("facade"),forwarded.replace("./source","./unrelated"));
+    expect(()=>render("consumer",consumer)).toThrow("結構轉送");
   });
 });

@@ -294,7 +294,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function withRegions(name:string,regions:string[],args:string[],required=false) {
     if (!required && !args.length && regions.every(id=>id==="_")) return name;
     const params=regions.map(id=>{
-      if (!inSignature || id==="_") return "unknown";
+      if (!inSignature || id==="_" || id==="static") return "unknown";
       if (!regionsInScope.has(id)) throw new SyntaxError("未宣告的生命週期 "+id);
       signatureRegions?.add("$"+id);
       return "$"+id;
@@ -616,7 +616,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       payloadTypes.add(name);
       return withRegions(name+"Value",regions,args,true);
     }
-    if (importedType && regions.length && (inSignature || args.length) && resolveUse.regionType?.(name,nested)) {
+    if (importedType && regions.length && (inSignature || args.length) && resolveUse.regionType?.(name,nested,regions,args.length)) {
       return withRegions(name,regions,args);
     }
     if (args.length) return name+"<"+args.join(", ")+">";

@@ -70,7 +70,7 @@ export function typeParameters(tokens:string[],start:number,defaults?:Map<string
   for (let i=start+1;i<tokens.length;i++) {
     const word=tokens[i];
     if (word===">") {
-      if (!--depth) return names.length || lifetimes.size ? {names,lifetimes:lifetimes.size} : undefined;
+      if (!--depth) return names.length || lifetimes.size ? {names,lifetimes:lifetimes.size,regions:[...lifetimes]} : undefined;
     } else if (expectName) {
       if (word==="#" && tokens[i+1]==="[") {
         i=groupEnd(tokens,i+1)-1;
