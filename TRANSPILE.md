@@ -2290,3 +2290,11 @@ rustc_target/src/asm/mod.rs 的 types! 會在區塊內匯入 super::InlineAsmTyp
 巢狀巨集測資相似度 62.96%，函式轉匯出回歸測資為 67.10%、63.64%、64.20%。兩組 ARM64 原生 AOT causes 均為 0，與 ARM64 Bun、QEMU x64 Bun 執行結果一致。這些測資驗證既有輸出路徑，尚未執行完整的 rustc 巨集本體。兩架構整樹輸出和錯誤清單與前版一致，各完整翻譯 31 / 2,277 檔。
 
 完整測試 314 項通過，嚴格型別檢查 279 檔通過。
+
+### 模式參數與區域巨集轉交的匯入（部分解決）
+
+find_attr! 的六種規則依賴 pat、可選的 if 條件和 =>，原本無法選中對應規則。現在匹配時跳過成組的 token，保留 pat 頂層的 |，在 pat_param 則以 | 分隔各模式。受委派的巨集後面可以接方法呼叫，例如 .is_some()。函式內的巨集先選規則再檢查實際展開內容，避免處理已捨棄的參數。這是匯入探索用的模式邊界判斷，未實作完整 Rust 模式語法和所有 edition 差異。
+
+使用上游 find_attr!、stat!、try_validation!、throw_validation_failure! 的規則測試。與 7c35d17 比較，ARM64 和 x64 各新增 559 筆，含一般及測試目標的 AttributeKind::* 477 筆、ValidationErrorKind::* 66 筆、tracing 依賴 16 筆。fallback 新增 301 筆，三組均無移除或未解析紀錄。逐檔比對 find_attr! 後仍找到兩處未進入稽核，分別是 const_to_pat.rs 的 matches! 條件及 naked_functions.rs 的 debug_assert! 參數。
+
+模式含 | 和 if 的巨集產生 Ordering，匯入該型別的消費端相似度 62.96%。ARM64 原生 AOT causes 為 0，與 ARM64 Bun、QEMU x64 Bun 均輸出 0 2 1 0。完整測試 317 項通過，嚴格檢查 279 檔通過。兩架構整樹輸出及錯誤清單與前版一致，完整翻譯仍為 31 / 2,277 檔。

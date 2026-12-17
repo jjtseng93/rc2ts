@@ -8,7 +8,7 @@ export type Rule = {pattern: string[]; expansion: string[]};
 const opener = (s: string) => ["(","[","{"].includes(s);
 const repeats = (s: string) => ["*","+","?"].includes(s);
 
-export function importRules(tokens: string[]): Rule[] {
+export function importRules(tokens: string[], local = false): Rule[] {
   const arms: Rule[] = [];
   for (let i = 0; i < tokens.length;) {
     if (!opener(tokens[i])) return [];
@@ -18,7 +18,7 @@ export function importRules(tokens: string[]): Rule[] {
     arms.push({pattern:tokens.slice(i+1,arrow-1), expansion:tokens.slice(arrow+2,end-1)});
     i = end + Number([";",","].includes(tokens[end]));
   }
-  return arms.some(({pattern,expansion}) =>
+  return local || arms.some(({pattern,expansion}) =>
     pattern.some((t,i)=>t==="item" && pattern[i-1]===":") ||
     expansion.some((t,i)=>t==="!" && opener(expansion[i+1]) ||
       ["mod","use","proc_macro_derive","struct","enum","trait","type","static","fn","const"].includes(t))
@@ -92,12 +92,21 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         if (pos===start) return -1;
       }
       else if (kind === "block" && args[pos]==="{") pos=groupEnd(args,pos);
-      else if (kind === "expr" && (i+4 === pattern.length || [",",";"].includes(pattern[i+4]) ||
+      else if (kind==="pat" || kind==="pat_param") {
+        // Guards and arm separators belong to the enclosing matcher.
+        // A top-level alternative belongs to pat, but separates pat_param.
+        while (pos<args.length && ![",",";","=","=>","if","in"].includes(args[pos]) &&
+               !(kind==="pat_param" && args[pos]==="|")) {
+          pos=opener(args[pos]) ? groupEnd(args,pos) : pos+1;
+        }
+        if (pos===start) return -1;
+      }
+      else if (kind === "expr" && (i+4 === pattern.length || [",",";","=>"].includes(pattern[i+4]) ||
                ["$(,","$(;"].includes(pattern.slice(i+4,i+7).join("")))) {
         const stop = pattern[i+4] === "$" ? pattern[i+6] : pattern[i+4] ?? separator;
         // In $( $value:expr ),+ ; the last expression ends at the
         // enclosing semicolon. A semicolon inside a group stays opaque.
-        while (pos < args.length && args[pos] !== stop && args[pos]!==";") {
+        while (pos < args.length && args[pos] !== stop && args[pos]!==";" && args[pos]!=="=>") {
           pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
         }
         if (start === pos) return -1;

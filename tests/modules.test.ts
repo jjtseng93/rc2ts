@@ -9720,3 +9720,65 @@ fn example() {
     expect(rows.filter(r=>r.path==="crate::source::Value").map(r=>r.status)).toEqual(["resolved"]);
   });
 });
+
+test("rustc_attr_ir find_attr delegates guarded patterns and imports variants from its defining crate",async()=>{
+  const original=readFileSync("compiler/rustc_attr_ir/src/lib.rs","utf8");
+  const macro=original.slice(original.indexOf("#[macro_export]\nmacro_rules! find_attr"),original.indexOf('include!("attribute_docs.rs")'));
+  await fixture({
+    "rustc_attr_ir/Cargo.toml":manifest.replace("demo","rustc_attr_ir"),
+    "rustc_attr_ir/src/lib.rs":macro+"\npub enum AttributeKind { NoCore, NoStd, Doc(bool), Inline(bool, bool) }",
+    "client/Cargo.toml":manifest+'\n[dependencies]\nrustc_attr_ir={path="../rustc_attr_ir"}',
+    "client/src/lib.rs":`use rustc_attr_ir::find_attr as find;
+fn example() {
+    find!(cx.tcx, crate, NoCore);
+    find!(cx.tcx, crate, NoStd => 1);
+    find!(tcx, def_id, Doc(doc) if doc.hidden.is_none());
+    find!(tcx, def_id, Doc(doc) => doc);
+    find!(attrs, NoCore | NoStd);
+    find!(attrs, Inline(i, span) if !matches!(i, InlineAttr::Force{..}) => *span);
+}`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const rows=m.audit().records.filter(r=>r.file==="client/src/lib.rs" && r.path.endsWith("AttributeKind::*"));
+    expect(rows.map(r=>[r.status,r.detail])).toEqual(Array(6).fill(["resolved","rustc_attr_ir/src/lib.rs"]));
+  });
+});
+
+test("local expression wrappers scan only forwarded arguments and preserve helper imports",async()=>{
+  const original=readFileSync("compiler/rustc_metadata/src/rmeta/encoder.rs","utf8");
+  const stat=original.slice(original.indexOf("macro_rules! stat {"),original.indexOf("// We have already encoded"));
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod source { pub struct Value; }
+macro_rules! nested { () => {{ use crate::source::Value; }} }
+fn example() {
+    ${stat}
+    macro_rules! discard { ($e:expr) => {{ true }} }
+    macro_rules! fetch { ($id:ident) => {{ nested!() }} }
+    stat!("root", || (nested!(), nested!()));
+    discard!(nested!());
+    fetch!(Name);
+}`,
+  },async(src,out)=>{
+    const rows=moduleIndex(src,out).audit().records;
+    expect(rows.map(r=>[r.path,r.status])).toEqual(Array(3).fill(["crate::source::Value","resolved"]));
+  });
+});
+
+test("validation macros split pat_param alternatives while keeping nested patterns grouped",async()=>{
+  const original=readFileSync("compiler/rustc_const_eval/src/interpret/validity.rs","utf8");
+  const start=original.indexOf("macro_rules! err_validation_failure");
+  const macros=original.slice(start,original.indexOf("#[derive(",start));
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`enum ValidationErrorKind { Invalid, Missing }
+${macros}
+fn example() {
+    try_validation!(read(), path, Ub(A | B) | Unsup(C) => Invalid, Ub(D) => Missing,);
+    throw_validation_failure!(path, Invalid);
+}`,
+  },async(src,out)=>{
+    const rows=moduleIndex(src,out).audit().records;
+    expect(rows.map(r=>[r.path,r.status])).toEqual(Array(3).fill(["ValidationErrorKind::*","resolved"]));
+  });
+});

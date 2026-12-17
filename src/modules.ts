@@ -80,7 +80,7 @@ type Crate = {
 };
 // Child files are read lazily. Keep the macro_rules chain that was visible
 // at their declaration without copying every rule into every child.
-type TextualMacro = {name:string; rules:Rule[]; previous?:TextualMacro};
+type TextualMacro = {name:string; rules:Rule[]; local?:boolean; previous?:TextualMacro};
 type Scope = Directives & {
   textual?:TextualMacro;
   moduleMacros?:Map<string,TextualMacro>;
@@ -800,7 +800,16 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
   }
 }
 
-function blockRules(rules:Rule[],args:string[]) {
+function blockRules(rules:Rule[],args:string[],binding?:TextualMacro) {
+  // A function-local wrapper can forward an expression containing another
+  // invocation. Match the wrapper first so discarded arguments stay opaque.
+  if (binding?.local && rules.some(({expansion:e})=>e[0]==="{" && (e.includes("!") || args.includes("!")))) return true;
+  if (binding && rules.some(({expansion:e})=>e.some((t,i)=>{
+    if (t!=="!" || e[i-2]==="::") return false;
+    for (let prev=binding.previous;prev;prev=prev.previous)
+      if (prev.name===e[i-1]) return prev.rules.some(r=>r.expansion.includes("use"));
+    return false;
+  }))) return true;
   return rules.some(({expansion:e})=>
     (e[0]==="{" && (e.includes("use") || args.includes("use"))) || (e[0]==="$" && e[1]==="crate" && e.includes("!")));
 }
@@ -812,7 +821,7 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
     if (frames.length && j>=opaqueUntil && tokens[j]==="macro_rules" && tokens[j+1]==="!" &&
         ["(","[","{"].includes(tokens[j+3])) {
       const end=groupEnd(tokens,j+3);
-      textual={name:tokens[j+2],rules:importRules(tokens.slice(j+4,end-1)),previous:textual};
+      textual={name:tokens[j+2],local:true,rules:importRules(tokens.slice(j+4,end-1),true),previous:textual};
       j=end-1;
       continue;
     }
@@ -827,7 +836,7 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
       let binding=path.length===1 ? textual : undefined;
       while (binding && binding.name!==tokens[j]) binding=binding.previous;
       const args=tokens.slice(j+3,end-1);
-      if (!binding || blockRules(binding.rules,args))
+      if (!binding || blockRules(binding.rules,args,binding))
         (scope.blockCalls??=[]).push({path,args,frames:[...frames],textual,depth});
     }
     // An invocation's argument trees are not independent Rust blocks.
@@ -1794,7 +1803,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const def=binding ? undefined : (local ?? macroPath(scope,path,new Set()))?.def;
         if (def && def.kind!=="macro") break;
         const rules=binding?.rules ?? def?.macroRules ?? def?.owner.rules.get(def.name);
-        if (!rules || !blockRules(rules,args)) break;
+        if (!rules || !blockRules(rules,args,binding)) break;
         const origin=def ? macroOrigin(def.owner.crate,scope.crate) : "crate";
         const expanded=expandImports(rules,args,origin);
         if (!expanded) break;
@@ -1803,13 +1812,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           scanLocals(scope,body,0,body.length,[...call.frames],call.textual,depth+1);
           break;
         }
-        if (expanded[0]!==origin || expanded[1]!=="::") break;
+        if (expanded[0]!==origin || expanded[1]!=="::") {
+          if (binding && expanded.includes("!")) {
+            const body=configure(expanded,scope.crate.cfg,true);
+            scanLocals(scope,body,0,body.length,[[],...call.frames],call.textual,depth+1);
+          }
+          break;
+        }
         let last=2;
         while (expanded[last+1]==="::") last+=2;
-        if (expanded[last+1]!=="!" || !["(","[","{"].includes(expanded[last+2]) ||
-            groupEnd(expanded,last+2)!==expanded.length) break;
+        if (expanded[last+1]!=="!" || !["(","[","{"].includes(expanded[last+2])) break;
+        const after=groupEnd(expanded,last+2);
+        // A delegated macro can be the receiver of a method call.
+        if (after!==expanded.length && expanded[after]!==".") break;
         path=expanded.slice(0,last+1).filter(t=>t!=="::");
-        args=expanded.slice(last+3,-1);
+        args=expanded.slice(last+3,after-1);
         binding=undefined;
       }
     }
