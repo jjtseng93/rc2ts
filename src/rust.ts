@@ -151,6 +151,53 @@ function attribute(body: string[], flags: ReadonlySet<string>): string[] | null 
   return result;
 }
 
+// Ignore non-binding crate metadata only for an import-led module.
+// Evaluate cfg_attr before inspecting the list and reject unknown active
+// inner attributes rather than losing prelude or macro semantics.
+export function importHeader(tokens:string[],flags:ReadonlySet<string>):string[] {
+  let i=0;
+  const skipComments=()=>{ while (tokens[i]?.startsWith("//")) i++; };
+  skipComments();
+  if (tokens[i]!=="#" || tokens[i+1]!=="!") return tokens;
+  const prefix=tokens.slice(0,i);
+  let needsHeader=false;
+  while (tokens[i]==="#" && tokens[i+1]==="!" && tokens[i+2]==="[") {
+    const end=groupEnd(tokens,i+2);
+    const body=tokens.slice(i+3,end-1).filter(t=>!t.startsWith("//"));
+    if (["feature","register_tool","recursion_limit","rustc_diagnostic_item","cfg_attr"].includes(body[0])) needsHeader=true;
+    const attrs=attribute(body,flags);
+    if (attrs===null) return tokens;
+    for (let j=0;j<attrs.length;) {
+      const after=groupEnd(attrs,j+1);
+      const [name,...args]=attrs.slice(j+2,after-1);
+      if (name==="feature" || name==="register_tool") {
+        if (!/^\( \w+(?: , \w+)*(?: ,)? \)$/.test(args.join(" "))) return tokens;
+      } else if (name==="recursion_limit") {
+        if (args.length!==2 || args[0]!=="=" || !/^"\d+"$/.test(args[1])) return tokens;
+      } else if (name==="rustc_diagnostic_item") {
+        if (args.length!==2 || args[0]!=="=" || !/^"\w+"$/.test(args[1])) return tokens;
+      } else if (!["allow","deny","warn","expect","forbid","doc"].includes(name)) return tokens;
+      j=after;
+    }
+    prefix.push(...tokens.slice(i,end).filter(t=>t.startsWith("//")));
+    i=end;
+    while (tokens[i]?.startsWith("//")) prefix.push(tokens[i++]);
+  }
+  // Ordinary lint and doc attributes already go through configureAt.
+  if (!needsHeader) return tokens;
+  const start=i;
+  while (tokens[i]==="#" && tokens[i+1]==="[") {
+    i=groupEnd(tokens,i+1);
+    skipComments();
+  }
+  if (tokens[i]==="pub") {
+    i++;
+    if (tokens[i]==="(") i=groupEnd(tokens,i);
+  }
+  if (tokens[i]!=="use" && tokens[i]!=="mod" && !(tokens[i]==="extern" && tokens[i+1]==="crate")) return tokens;
+  return prefix.concat(tokens.slice(start));
+}
+
 // Select fields and variants before lookup. Only field types may contain
 // top-level generic argument lists with commas between arguments.
 function configuredMembers(tokens:string[],start:number,end:number,flags:ReadonlySet<string>,fields:boolean) {

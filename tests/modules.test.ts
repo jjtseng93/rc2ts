@@ -9,7 +9,7 @@ import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
 import { isSourceOption, sourceOptions } from "../src/source-options";
 import { similarity } from "../src/similarity";
-import { configure, CoreCfg, hostCfg, rustTokens, targetTriple } from "../src/rust";
+import { configure, CoreCfg, hostCfg, importHeader, rustTokens, targetTriple } from "../src/rust";
 import type { AuditTargets } from "../src/audit-targets";
 import { auditTree, lockedSources, lockedDependencies } from "../src/import-audit";
 import { cacheSource } from "../src/cache-sources";
@@ -11397,4 +11397,61 @@ test("core C aliases follow the target ABI even under a local cfg_select macro",
     expect(result).toContain("type c_char = "+char+" ; type c_long = "+long+" ;");
     expect(result).toContain("fn f ( ) { use crate :: Integer ; cfg_select ! ( ) ; }");
   }
+});
+
+test("compiler crate headers reach the first import across comments, cfg_attr and tool declarations",()=>{
+  for (const [pkg,first] of [
+    ["rustc_codegen_llvm","pub use crate :: back :: llvm_backend"],
+    ["rustc_codegen_gcc","extern crate rustc_abi"],
+    ["rustc_hir_analysis","pub mod check"],
+    ["rustc_type_ir","extern crate self as rustc_type_ir"],
+    ["rustc_mir_transform","use hir :: ConstContext"],
+    ["rustc_serialize","extern crate self as rustc_serialize"],
+  ]) {
+    const tokens=rustTokens(readFileSync("compiler/"+pkg+"/src/lib.rs","utf8"),true);
+    for (const nightly of [false,true]) {
+      const flags=hostCfg();
+      if (nightly) flags.add("feature=nightly");
+      if (pkg==="rustc_serialize") flags.add("test");
+      const body=configure(importHeader(tokens,flags),flags).filter(t=>!t.startsWith("//"));
+      expect(body.slice(0,first.split(" ").length).join(" ")).toBe(first);
+    }
+  }
+  const flags=hostCfg();
+  for (const source of [
+    "#![feature(deref_patterns = false)] use crate::Item;",
+    "#![feature(foo)] #![no_implicit_prelude] mod lib;",
+    "#![cfg_attr(true,no_std)] pub use crate::Item;",
+    "#![feature(foo)] pub trait T {}",
+    "#![recursion_limit = x] extern crate library;",
+  ]) {
+    const tokens=rustTokens(source);
+    expect(importHeader(tokens,flags)).toBe(tokens);
+  }
+});
+
+test("mixed inner attributes keep comments and outer cfg on the actual use statement",async()=>{
+  const rs=`/* leading /* nested */ comment */
+    //! 中文 🦀
+    # ! [feature(a, /* comment */ b,)]
+    #![cfg_attr(all(true,not(false)), feature(c), allow(dead_code))]
+    #![cfg_attr(false, no_std)]
+    #![doc = "bracket ]"]
+    #![recursion_limit = "128"]
+    // preserve me
+    #[cfg(false)] use missing::Direction;
+    use crate::types::Direction;
+    pub fn choose() -> Direction { Direction::North }`;
+  const types="pub enum Direction { North, South, East, West }";
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":"mod types; mod client;","src/types.rs":types,"src/client.rs":rs},async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const f=join(src,"src/client.rs"),provider=join(src,"src/types.rs");
+    const code=translate(types,m.target(provider));
+    const ts=translate(rs,m.target(f),m.resolver(f,m.target(f),p=>p===provider ? code : undefined,true));
+    expect(ts).toContain("//! 中文 🦀");
+    expect(ts).toContain("// preserve me");
+    expect(ts).toContain('from "./types"');
+    expect(ts).not.toContain("missing");
+    expect(ts).toContain("return Direction.North");
+  });
 });

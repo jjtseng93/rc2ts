@@ -91,8 +91,8 @@ function enumLayouts(tokens: string[]) {
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
-export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse): string {
-  const configured = configure(rustTokens(source,true),resolveUse.cfg ?? hostCfg());
+export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true)): string {
+  const configured = configure(input,resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
   const table=resolveUse.constantTable && constantTable(tokens);
   if (table) return resolveUse.constantTable!(table);

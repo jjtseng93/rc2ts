@@ -2640,3 +2640,15 @@ macro name(...) { ... } 的參數與本文都要等到代入後才處理 cfg。�
 用 Linux ARM64 和 x64 設定分別處理上游 core/src/ffi/va_list.rs、ffi/primitives.rs、hint.rs，三檔共 20 處 crate::cfg_select! 都完成選擇。ARM64 的 c_char 是 u8，VaListInner 含 gr_top，x64 則是 i8 和 gp_offset。這裡驗證的是條件展開，尚未把這三檔翻成 TS。
 
 五組稽核合併結果與上一版相同，涵蓋 2,277 檔。兩架構各產生 41 檔，其餘 2,236 檔失敗清單不變。完整測試 364 項通過，另在更新 c_uint 寬度檢查後重跑相關 8 項，嚴格型別檢查 301 檔通過。dwarf_const.rs 整檔相似度 60.60%，metadata.rs 衍生的匯入測試片段 62.13%。ARM64 Bun、ARM64 原生 AOT 與 QEMU x64 Bun 的 11 個結果一致，原生 AOT causes 為 0。
+
+### crate 入口的混合內層屬性與匯入
+
+先前只略過直接接 use 或 mod 的連續 #![feature(...)]。像 rustc_codegen_llvm 的 expect、feature、register_tool 和 pub use 交錯時，翻譯器在讀取匯入前便停止。現在共用 Rust 分詞器和 cfg_attr 條件判斷，確認後面是 use、mod 或 extern crate 才略過已辨識的檔頭設定。保留可見性、項目外層屬性及檔頭行註解。未辨識的啟用中屬性、no_std、no_implicit_prelude 和非匯入開頭的 feature 仍交由既有流程處理。recursion_limit 僅辨識其宣告，未調整巨集展開深度。
+
+測試直接讀取 LLVM、GCC、HIR 分析、type_ir、MIR 轉換、序列化六個上游 crate 入口。另測巢狀註解、中文與 emoji、無效 feature、條件式 no_std 和未啟用的 use。早期版本也接管了只有 deny 的 rustc_lexer 檔頭，將註解移到第一行 import 前，導致 3 項測試失敗。限縮適用範圍後 20 項 lexer 測試全數通過。
+
+ARM64 與 x64 分別有 64 檔通過原本出錯的檔頭，其中 54 檔是 src/lib.rs。14 檔接下來需要子模組實作，包含 rustc_codegen_llvm 的 back/llvm_backend.rs。其餘仍受後續語法與名稱解析限制。兩邊完整輸出都維持 41 檔，與前版逐檔一致。
+
+以 rustc_codegen_llvm/src/lib.rs 的檔頭搭配 metadata.rs 的 DWARF 匯入測試，片段相似度 62.13%，dwarf_const.rs 整檔 60.60%。ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 共 11 個結果一致，原生 AOT causes 為 0。未翻譯完整的 lib.rs 或 metadata.rs。
+
+完整測試 366 項通過，嚴格型別檢查 301 檔通過。五組匯入稽核合併結果與前版一致，共涵蓋 2,277 檔。
