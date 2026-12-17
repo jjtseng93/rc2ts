@@ -2730,3 +2730,20 @@ rustc_codegen_llvm/src/coverageinfo/ffi.rs 原本遇到 repr(C) 就停止。現�
 四函式測試片段涵蓋 CallSource、Mutability、UnOp 和 LocalKind，橫跨 mir、mir::syntax 與 rustc_ast_ir。相似度 66.03%，產生的路徑為 rustc_middle/mir，body 只在檔案內使用。增量重建時把 body 改為 ir 並移除 CallSource，確認舊成員從 tsconfig.json 清除，片段相似度 64.07%。兩次 ARM64 原生 AOT causes 都為 0，ARM64 Bun、原生程式和 QEMU x64 Bun 的結果一致，分別為 3 0 1 1 及 0 1 1。這些結果僅涵蓋匯入測試片段。
 
 完整測試 379 項、嚴格型別檢查 303 檔通過。五組匯入稽核報告不變。ARM64 與 x64 的完整重建各完成 42 檔，輸出與其餘 2,235 檔的失敗清單沒有變動。
+
+### 帶字串變體的巨集列舉與模組別名
+
+在 rustc_codegen_ssa/src/back/metadata.rs 的位置測試 use rustc_target::spec as target。原本 target::Os 會先被當成只有型別的宣告，後續 target::Os::Other 需要值時便與同名命名空間衝突。現在會檢查展開後的列舉能否建立數值成員與單一尾端 StaticCow<str> 建構子。符合條件時沿用共用的列舉轉出檔，同時匯出常數物件和 Variant 型別，使用端可保留 target.Os 和 target.Os.Other。型別引用仍可在無法生成值時使用不透明宣告。
+
+上游 Os、Arch、CfgAbi、LlvmAbi 與 RelocModel 的五個測試函式相似度 67.47%。兩個架構確認增量重建會保留仍使用的列舉，並在最後的使用端移除後清掉相關路徑。ARM64 原生 AOT causes 0，ARM64 Bun、原生程式和 QEMU x64 Bun 均輸出「外部🧑‍💻 0 1 0 0 28 30 新🦀」。僅傳遞 target::Env 的型別測試相似度 61.38%，原生 AOT causes 0。這些是使用端片段，尚未翻譯整份 metadata.rs。
+
+Env 的值匯入仍受阻。以下測試把五個列舉中的 Arch 換成 Env，對同一個跨模組使用端呼叫 Env.Other("新🦀")。列舉相似度以展開後的 Rust 宣告為基準。
+
+| Env 的候選表示 | 相似度 | ARM64 原生 AOT causes |
+| --- | ---: | ---: |
+| 常數物件與箭頭建構子 | 57.80% | 0 |
+| 私有數字 enum 加 Object.assign | 62.31% | 2 |
+
+兩者在三個執行環境都輸出「外部🧑‍💻 0 1 0 0 18 19 新🦀」。Object.assign 單獨執行時為 0，但在跨模組測試中，Bun 的 explain=json 指出無法辨識 Other 屬性所指的函式及其回傳物件。兩案都未達雙門檻，未啟用 Env 的值輸出。
+
+完整測試 381 項、嚴格型別檢查 303 檔通過。額外的反例 Arch.Other(42) 由 Bun 回報 TS2345。五組匯入稽核報告與前版相同。ARM64 與 x64 整樹各 42 檔完成，輸出及其餘 2,235 檔的錯誤清單不變。

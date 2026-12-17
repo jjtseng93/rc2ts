@@ -11883,3 +11883,60 @@ pub fn argument_local_kind() -> body::LocalKind { body::LocalKind::Arg }
     }
   });
 },120000);
+
+test("a target module alias keeps macro enum types and string constructors in one namespace",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/back/metadata.rs");
+  const source=`use rustc_target::spec as target;
+pub fn choose_operating_system() -> target::Os { target::Os::Other("外部🧑‍💻") }
+pub fn choose_target_architecture() -> target::Arch { target::Arch::AArch64 }
+pub fn choose_configuration_abi() -> target::CfgAbi { target::CfgAbi::AbiV2 }
+pub fn choose_llvm_architecture_abi() -> target::LlvmAbi { target::LlvmAbi::Ilp32 }
+pub fn choose_relocation_model() -> target::RelocModel { target::RelocModel::Static }
+`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch),m=moduleIndex("compiler",dest,hostCfg(arch)),entry=m.target(file);
+      const render=(rs:string)=>translate(rs,entry,m.resolver(file,entry,()=>undefined,true));
+      expect(()=>render(source.replace("::AArch64","::Missing"))).toThrow();
+      const ts=render(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain('import * as target from "rustc_target/spec";');
+      expect(ts).toContain("choose_operating_system(): target.Os");
+      expect(ts).not.toContain("Variant<typeof");
+      await Bun.write(entry,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const config=async()=>(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const paths=await config();
+      const module=join(dest,paths["rustc_target/spec"][0]);
+      expect(readFileSync(module,"utf8")).toContain('export type Arch = import("@rc2ts/compat").Variant<typeof Arch>;');
+      const api=await import(entry),spec=await import(module);
+      expect(api.choose_operating_system()).toEqual({tag:54,v:"外部🧑‍💻"});
+      expect([api.choose_target_architecture(),api.choose_configuration_abi(),
+        api.choose_llvm_architecture_abi(),api.choose_relocation_model(),spec.Arch.X86_64]).toEqual([0,1,0,0,28]);
+      expect(spec.Arch.Other("新🦀")).toEqual({tag:30,v:"新🦀"});
+      await moduleIndex("compiler",dest,hostCfg(arch)).writePaths(new Map(),true);
+      expect((await config())["rustc_target/spec"]).toEqual(paths["rustc_target/spec"]);
+      await moduleIndex("compiler",dest,hostCfg(arch)).writePaths(new Map([[file,"export {};"]]),true);
+      const after=await config();
+      expect(after["rustc_target/spec"]).toBeUndefined();
+      expect(after["enum:rustc_target::spec::Arch"]).toBeUndefined();
+    }
+  });
+},120000);
+
+test("unsupported macro enum constructors do not prevent a private type-only namespace",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/back/metadata.rs");
+  const source=`use rustc_target::spec as target;
+pub fn preserve_target_environment(environment: target::Env) -> target::Env { environment }`;
+  await fixture({},async(_,out)=>{
+    const m=moduleIndex("compiler",out),target=m.target(file);
+    const ts=translate(source,target,m.resolver(file,target,()=>undefined,true));
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('import type * as target from "types/rustc_target/spec";');
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    await m.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(paths["enum:rustc_target::spec::Env"]).toBeUndefined();
+    expect(paths["rustc_target/spec"]).toBeUndefined();
+  });
+});

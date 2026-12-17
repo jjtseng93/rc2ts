@@ -18,7 +18,7 @@ import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant 
 import { genericChoice, tupleFields, tupleMembers, tupleObject, indexedTuple, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, integerText, type IntegerLiteral } from "./package-constants";
-import { macroEnum } from "./macro-enum";
+import { canProjectMacroEnum, macroEnum } from "./macro-enum";
 import { literalMatch, enumWithMatches, type LiteralMatch, numericEnum, packageEnum } from "./unit-enum";
 import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type EnumNamespace, type ForwardMember } from "./declaration-imports";
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
@@ -3133,6 +3133,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // reached through it. Never substitute a partial module for other uses.
     type EnumView={via:Scope; members:Map<string,{def:SymbolDef;variant?:string}>};
     const enumModules=new Map<string,Map<string,EnumView>>();
+    const macroTypes=new Map<SymbolDef,boolean>();
+    function typedMacro(def:SymbolDef) {
+      if (!def.expandedEnum || def.layout!=="tuple") return false;
+      if (!macroTypes.has(def)) macroTypes.set(def,canProjectMacroEnum(def.name,def.expandedEnum,
+        rustPath(def.owner,def.name),path=>staticCow(def.owner,path)));
+      return macroTypes.get(def)!;
+    }
     const appliedValues=new Map<string,SymbolDef>();
     const stringModules=new Map<string,{via:Scope;members:Map<string,SymbolDef>}>();
     const wholeModules=new Set<string>();
@@ -3288,7 +3295,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (!methods?.some(m=>m.id===id)) throw new SyntaxError("未知的列舉方法 "+name+"::"+id);
       }
       function enumProvider(item:Resolved,options:{
-        qualified?:boolean; callPath?:string; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string;variant?:string;types?:string}
+        qualified?:boolean; callPath?:string; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string;variant?:string;types?:string;variantType?:boolean}
       }):string|undefined {
         const {qualified,runtime,publicPath,view}=options;
         const {def,via}=item;
@@ -4535,7 +4542,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
                 requestNamespace(spec,{via,local,types});
                 continue;
               }
-              const view=direct ? undefined : {via,local,variant,types};
+              const variantType=!!def.expandedEnum && def.layout==="tuple" && !variant;
+              const view=direct && !variantType ? undefined : {via:direct ? owner : via,local,variant,types,variantType};
+              if (variantType) runtimeCompatUsers.add(resolve(file));
               if (!enumProvider(reference(def),{qualified:true,view,callPath:alias+"."+local}))
                 throw new SyntaxError("無法載入列舉 "+def.name);
             }
@@ -5923,7 +5932,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ref) return {name:path.join("."),packageType:{...ref,crateModule:path[1]}};
       }
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
-          !scalarEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 && privateModule))) {
+          !scalarEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope &&
+          item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 && privateModule && !typedMacro(item.def)))) {
         // Keep crate-visible names out of the public type namespace. All
         // members of one local module path must select the same namespace.
         const internal=!!local && origin.def.module.crate===scope.crate;
@@ -5974,7 +5984,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return {name:moduleName(scope,first)+"."+item.name,stringValue:true};
         }
         const last=path.length-(variantSuffix ? 2 : 1);
-        if (((def.kind==="enum" && (projectable(def) || (def.unitOnly && def.expandedEnum))) || (def.applied && variantSuffix)) &&
+        if (((def.kind==="enum" && (projectable(def) || def.expandedEnum)) || (def.applied && variantSuffix)) &&
             last>0 && item.name.split(".")[0]===path[last] && !def.inferred && !def.generated && !def.expansion &&
             def.owner.crate.sourceRoot===root && def.owner.file!==scope.file &&
             load(origin.def.module.file)===undefined && load(def.owner.file)===undefined) {
@@ -5987,7 +5997,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           enumModules.set(first,modules);
           const name=alias+"."+path[last];
           if (!forwarded && def.unitOnly) qualifiedUnits.set(name,def);
-          return {name:name+variantSuffix,layout:def.layout,generic:!!def.applied || !!genericShape(def)};
+          // The namespace exports the constructor object and its Variant type.
+          const typed=type && def.expandedEnum && def.layout==="tuple" && !forwarded;
+          return {name:name+variantSuffix,layout:typed ? undefined : def.layout,generic:!!def.applied || !!genericShape(def)};
         }
         wholeModules.add(first);
       }

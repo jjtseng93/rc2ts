@@ -1,10 +1,10 @@
 import { groupEnd, tsName } from "./rust";
-import { checkSimilarity } from "./similarity";
+import { checkSimilarity, similarity } from "./similarity";
 import { unitEnum } from "./unit-enum";
 
 // Only accept implicit discriminants and at most one final single-field variant.
 // A serde rename changes the wire spelling, never the discriminant.
-export function macroEnum(name:string,body:string[],key:string,isCow:(path:string[])=>boolean) {
+function renderMacroEnum(name:string,body:string[],key:string,isCow:(path:string[])=>boolean) {
   const members=new Set<string>();
   let constructor:string|undefined;
   const invalid=()=>new SyntaxError("尚未支援的巨集列舉 "+key);
@@ -37,6 +37,23 @@ export function macroEnum(name:string,body:string[],key:string,isCow:(path:strin
     "    "+constructor+": (v: string) => ({ tag: "+members.size+" as const, v })",
     "} as const;",
   ].join("\n") : unitEnum(name,[...members].map(name=>({name,docs:[]})));
-  checkSimilarity(key,"pub enum "+name+" { "+body.join(" ")+" }",ts);
+  return {source:"pub enum "+name+" { "+body.join(" ")+" }",ts};
+}
+
+// A type-only reference may still use an opaque declaration when the
+// runtime representation is unavailable. Value uses must pass the gate.
+export function canProjectMacroEnum(...args:Parameters<typeof renderMacroEnum>) {
+  try {
+    const {source,ts}=renderMacroEnum(...args);
+    return similarity(source,ts)>=0.6;
+  } catch (error) {
+    if (error instanceof SyntaxError) return false;
+    throw error;
+  }
+}
+
+export function macroEnum(...args:Parameters<typeof renderMacroEnum>) {
+  const {source,ts}=renderMacroEnum(...args);
+  checkSimilarity(args[2],source,ts);
   return ts+"\n";
 }
