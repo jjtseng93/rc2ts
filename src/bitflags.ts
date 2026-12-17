@@ -54,5 +54,10 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
     seen.add(id);
     lines.push("export const "+id+" = 1 << "+shift+";");
   }
-  return {members:seen,ts:lines.join("\n")+"\n"};
+  // The public method forwards to the internal representation. Only
+  // enable subset tests when both expanded bodies have this meaning.
+  const signature="pub const fn contains ( & self , other : Self ) -> bool { ";
+  const contains=forward.includes(signature+"self . 0 . contains ( other . 0 ) }") &&
+    methods.includes(signature+"self . 0 & other . 0 == other . 0 }");
+  return {members:seen,contains,ts:lines.join("\n")+"\n"};
 }

@@ -3653,9 +3653,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const ref=imported(scope,expected);
       return !!ref && !ref.variant && visible(ref,scope) && ref.def===type.definition;
     };
-    if (aliases && managed) resolveItems.flagMembers=binding=>{
+    if (aliases && managed) resolveItems.flags=binding=>{
       const item=imported(scopeAt([]),binding);
-      return item && !item.variant ? verifiedFlags(item.def)?.members : undefined;
+      return item && !item.variant && visible(item,scopeAt([])) ? verifiedFlags(item.def) : undefined;
     };
     if (aliases && managed) resolveItems.checkedConstructor=(binding,method)=>{
       const scope=scopeAt([]),item=imported(scope,binding);

@@ -536,7 +536,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const name=peek();
     if (nested.length || tokens[pos+1]!=="::") return;
     const binding=uses.find(u=>!u.glob && !u.vis && u.local===name);
-    const members=binding && resolveUse.flagMembers?.(binding);
+    const members=binding && resolveUse.flags?.(binding)?.members;
     if (!members) return;
     if (paramsByName.has(name) || locals.has(name) || frames.some(frame=>frame.some(u=>u.glob || u.local===name)))
       throw new SyntaxError("旗標名稱被遮蔽 "+name);
@@ -547,6 +547,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (["(","::",".","["].includes(peek())) throw new SyntaxError("不支援的旗標存取 "+name);
     (directives.flagCalls ??= new Set()).add(name);
     return tsName(name)+"."+member+(member==="empty" ? "()" : "");
+  }
+  function flagContains(receiver:string,owner:string,shadowed:(name:string)=>boolean) {
+    const binding=uses.find(u=>!u.glob && !u.vis && u.local===owner);
+    const info=binding && resolveUse.flags?.(binding);
+    if (!info) return;
+    if (!info.contains || shadowed(owner) || shadowed("Flags") || bindings.has("Flags") ||
+        frames.some(frame=>frame.some(u=>u.glob || u.local==="Flags")))
+      throw new SyntaxError("無法確認旗標方法 "+owner+"::contains");
+    expect("(");
+    const mask=peek()===owner && flagValue();
+    if (!mask) throw new SyntaxError("旗標引數型別不符 "+owner);
+    take(",");
+    expect(")");
+    imports.add("Flags");
+    return "Flags.contains("+tsName(receiver)+", "+mask+")";
   }
   function recordConstant(inFunction=true) {
     const name=peek();
@@ -705,6 +720,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           value=tsName(paramType)+"."+member+"("+value+")";
           continue;
         }
+      }
+      if (member==="contains" && paramType && !nested.length && value===name) {
+        const expr=flagContains(value,paramType,id=>locals.has(value) || locals.has(id) || paramsByName.has(id));
+        if (expr) { value=expr; continue; }
       }
       if (member==="contains" && tokens[pos+1]==="&" && peek()==="(") {
         const element=resolveUse.sliceElement?.(name,nested,uses,frames);
@@ -2529,6 +2548,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             if (!local.has(id) && tokens[pos+1]==="::" && tokens[pos+3]==="as" && tokens[pos+4]==="i8")
               return {code:atom(),type:"i8"};
+            if (local.has(id) && tokens[pos+1]==="." && tokens[pos+2]==="contains") {
+              sequence(id,".","contains");
+              const code=flagContains(id,local.get(id)!,name=>local.has(name));
+              if (!code) throw new SyntaxError("無法確認旗標來源 "+id);
+              return {code,type:"bool"};
+            }
             if (local.has(id)) { pos++; return {code:tsName(id),type:local.get(id)!}; }
             if (id==="u128" && tokens[pos+1]==="::") {
               if (bindings.has(id) || !resolveUse.standardPrelude?.(nested,[id],privateGlobs))

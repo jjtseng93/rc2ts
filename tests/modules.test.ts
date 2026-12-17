@@ -5894,16 +5894,19 @@ impl_bits!(u8,i8,);
   }
 }
 #[macro_export] macro_rules! __impl_public_bitflags_forward {
-  ($name:ident) => { $crate::__impl_bitflags! { $name { Self(InternalBitFlags::empty()) } } }
+  ($name:ident) => { $crate::__impl_bitflags! { $name { Self(InternalBitFlags::empty()) } { self.0.contains(other.0) } } }
 }
 #[macro_export] macro_rules! __impl_internal_bitflags {
   ($ty:ty) => { $crate::__impl_public_bitflags! { $ty } }
 }
 #[macro_export] macro_rules! __impl_public_bitflags {
-  ($ty:ty) => { $crate::__impl_bitflags! { InternalBitFlags { Self(<$ty as $crate::Bits>::EMPTY) } } }
+  ($ty:ty) => { $crate::__impl_bitflags! { InternalBitFlags { Self(<$ty as $crate::Bits>::EMPTY) } { self.0 & other.0 == other.0 } } }
 }
 #[macro_export] macro_rules! __impl_bitflags {
-  ($name:ident $body:block) => { impl $name { pub const fn empty() -> Self $body } }
+  ($name:ident $body:block $contains:block) => { impl $name {
+    pub const fn empty() -> Self $body
+    pub const fn contains(&self, other: Self) -> bool $contains
+  } }
 }`
 };
 
@@ -6584,12 +6587,17 @@ test("flag values require verified package rules, widths and constants",async()=
   const consumer=`use crate::MemFlags as Options;
 pub fn default_flags_for_memory_operations() -> Options { Options::empty() }
 pub fn volatile_memory_operations() -> Options { Options::VOLATILE }
-pub fn nontemporal_memory_operations() -> Options { Options::NONTEMPORAL }`;
-  for (const change of ["none","width","empty","missing","unknown","local","shortAlias"]) {
+pub fn nontemporal_memory_operations() -> Options { Options::NONTEMPORAL }
+pub fn is_volatile_memory_operation(flags: Options) -> bool { flags.contains(Options::VOLATILE) }
+pub fn is_temporal_memory_operation(flags: Options) -> bool { !flags.contains(Options::NONTEMPORAL) }
+pub fn contains_empty_mask(flags: Options) -> bool { flags.contains(Options::empty()) }`;
+  for (const change of ["none","width","empty","missing","unknown","local","shortAlias","subset","forward","wrongMask","shadow"]) {
     const dep=change==="shortAlias" ? "bits" : "bitflags";
     await fixture({...flagSources,
       "../flags/src/lib.rs":flagSources["../flags/src/lib.rs"].replace("impl_bits!(u8,i8,);",change==="missing" ? "" : "impl_bits!(u8,i8,);")
-        .replace("EMPTY: $t = 0","EMPTY: $t = "+(change==="empty" ? "1" : "0")),
+        .replace("EMPTY: $t = 0","EMPTY: $t = "+(change==="empty" ? "1" : "0"))
+        .replace("self.0 & other.0",change==="subset" ? "self.0 | other.0" : "self.0 & other.0")
+        .replace("contains(other.0)",change==="forward" ? "contains(self.0)" : "contains(other.0)"),
       "demo/Cargo.toml":manifest+'\n[dependencies]\n'+dep+'={package="bitflags",version="2"}',
       "demo/src/lib.rs":"pub mod use_flags; "+(change==="local" ? "pub struct MemFlags;" :
         flags.replace("bits::",dep+"::").replace("1 << 3",change==="width" ? "1 << 8" : "1 << 3")),
@@ -6597,7 +6605,9 @@ pub fn nontemporal_memory_operations() -> Options { Options::NONTEMPORAL }`;
     },async(src,out)=>{
       const m=moduleIndex(src,out,hostCfg(),undefined,undefined,[join(out,"../flags")]);
       const file=join(src,"demo/src/use_flags.rs"),target=m.target(file);
-      const run=()=>translate(change==="unknown" ? consumer.replace("::VOLATILE","::INVALID") : consumer,
+      const run=()=>translate(change==="unknown" ? consumer.replace("::VOLATILE","::INVALID") :
+        change==="wrongMask" ? consumer.replace("contains(Options::VOLATILE)","contains(Other::VOLATILE)") :
+        change==="shadow" ? consumer.replace("flags: Options","flags: Options, Flags: Options") : consumer,
         target,m.resolver(file,target,()=>undefined,true));
       if (change==="shortAlias") { expect(run).toThrow("低於 60%"); return; }
       if (change!=="none") { expect(run).toThrow(); return; }
@@ -6609,6 +6619,11 @@ pub fn nontemporal_memory_operations() -> Options { Options::NONTEMPORAL }`;
       expect(api.default_flags_for_memory_operations()).toBe(0);
       expect(api.volatile_memory_operations()).toBe(1);
       expect(api.nontemporal_memory_operations()).toBe(2);
+      for (let flags=0;flags<256;flags++) {
+        expect(api.is_volatile_memory_operation(flags)).toBe(Boolean(flags&1));
+        expect(api.is_temporal_memory_operation(flags)).toBe(!(flags&2));
+        expect(api.contains_empty_mask(flags)).toBe(true);
+      }
     });
   }
 });

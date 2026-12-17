@@ -43,6 +43,12 @@ type SingleLength<N,All=N> = N extends unknown ? [All] extends [N] ? unknown : n
 // A tuple context lets TS infer the literal length even for [].
 export type Fixed<T,N extends usize> = (readonly [] | readonly [T, ...T[]])
   & { readonly length:N } & (number extends N ? never : unknown) & SingleLength<N>;
+export class Flags {
+  static contains(flags:number,other:number):boolean {
+    return (flags & other)===other;
+  }
+}
+
 export function assert(condition:boolean):void {
   if (!condition) throw new RangeError("assertion failed");
 }
