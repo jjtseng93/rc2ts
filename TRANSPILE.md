@@ -1734,3 +1734,7 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 支援由單一泛型欄位呼叫 pub(crate) 方法，接收者與呼叫端必須在同一 crate。從方法定義所在模組解析 glob 匯入的 BuilderMethods、PlaceRef 與 MemFlags，核對可變借用、生命週期與 Value 關聯型別。把必要的欄位及方法宣告放進 load_operand 的回傳型別後，可直接保留 temp.val.store_with_flags 的呼叫位置。呼叫式相似度 80%，完整第二分支 73.80%，含相依宣告的 builder 片段 61.59%。
 
 兩架構各通過 360 個檔案嚴格檢查。使用模擬 load_operand 和 OperandValue.store_with_flags，兩端的 with_type 都是實際翻譯的函式。Bun、ARM64 原生及 QEMU x64 都確認來源位址 40，目的位址 40、90，旗標 0、1，以及同一個 builder 和 layout。ARM64 Native AOT proven 117、guarded 0、unknown 0、causes 0。尚未翻譯 OperandValue 的完整儲存實作，完整 builder.rs 在下一個 !layout.is_zst() 條件停下。
+
+### Builder 的零大小判斷（條件已解決）
+
+條件與 && 右側共用區域變數的方法解析，支援直接呼叫、單層欄位和前置 !。由匯入來源及解參照目標核對布林方法，拒絕未知方法、一般欄位及錯誤接收者。取上游至 !layout.is_zst() 的片段，第三分支保留空區塊，相似度 61.64%。模擬 layout 驗證 true、false 兩種回傳及前兩分支的短路順序。兩架構各 360 檔嚴格檢查通過，ARM64 原生、Bun 及 QEMU x64 輸出一致。ARM64 Native AOT proven 118、guarded 0、unknown 0、causes 0。第三分支內的 typetree_from_ty 與 memcpy 尚未翻譯。

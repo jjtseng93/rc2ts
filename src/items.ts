@@ -2814,7 +2814,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             sequence(")",";");
           }
+          function localPredicate() {
+            const prefix=take("!") ? "!" : "";
+            const arg=ident(),type=local.get(arg);
+            expect(".");
+            const first=ident(),field=take(".") ? first : undefined;
+            const method=field ? ident() : first;
+            sequence("(",")");
+            const source=type && binding(type.split("<")[0]);
+            const call=tsName(arg)+"."+(field ? field+"." : "")+method+"()";
+            if (!source || !resolveUse.borrowedPredicate?.(source,method,field))
+              throw new SyntaxError("無法確認欄位判斷方法 "+call);
+            return prefix+call;
+          }
           function contextCondition() {
+            if (peek()!=="self") return localPredicate();
             sequence("self",".");
             const first=ident(),implicit=tokens[pos+4]!=="(";
             if (!implicit) contextAccessor(first);
@@ -2834,18 +2848,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             contextViews.set(view.name,view.type);
             const receiver=implicit ? "this.deref()" : "this."+first+"()";
             let test="("+receiver+"."+accessor+"() as "+view.name+")."+view.path.join(".")+" === "+owner+"."+variant;
-            if (take("&&")) {
-              const arg=ident(),type=local.get(arg);
-              expect(".");
-              const field=ident();
-              expect(".");
-              const method=ident();
-              sequence("(",")");
-              const source=type && binding(type.split("<")[0]);
-              if (!source || !resolveUse.borrowedPredicate?.(source,method,field))
-                throw new SyntaxError("無法確認欄位判斷方法 "+field+"."+method);
-              test+=" && "+tsName(arg)+"."+field+"."+method+"()";
-            }
+            if (take("&&")) test+=" && "+localPredicate();
             return test;
           }
           function fieldAction(producers:Map<string,string>) {

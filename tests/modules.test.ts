@@ -6494,8 +6494,16 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         scalarBranch.replace("dst.with_type(layout)","dst"),
         scalarBranch.replace("dst.with_type(layout), flags","dst.with_type(layout), layout"),
       ]) expect(()=>render(file,withStore.replace(scalarBranch,bad))).toThrow("欄位方法");
-      outputs.set(file,stored);
-      await Bun.write(index.target(file),stored);
+      const guard=upstream.slice(upstream.indexOf("else if !layout.is_zst()"),
+        upstream.indexOf("            let tt = typetree_from_ty(self.tcx(), layout.ty);"))+"        }";
+      const withGuard=withStore.replace(scalarBranch,scalarBranch+" "+guard);
+      const guarded=render(file,withGuard);
+      expect(similarity(withGuard,guarded)).toBeGreaterThanOrEqual(.6);
+      expect(guarded).toContain("else if (!layout.is_zst()) {");
+      for (const bad of ["layout.unknown()","layout.ty()","src.is_zst()"])
+        expect(()=>render(file,withGuard.replace("layout.is_zst()",bad))).toThrow("欄位判斷方法");
+      outputs.set(file,guarded);
+      await Bun.write(index.target(file),guarded);
       await index.writePaths(outputs);
       const placeSource=readFileSync(join(dir,"../mir/place.rs"),"utf8");
       const withType=placeSource.slice(placeSource.indexOf("    pub fn with_type"),placeSource.indexOf("    /// Gets the pointer"));
@@ -6643,7 +6651,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       const wide={...place,llextra:0};
       let sized=true;
       let uninhabited=false;
-      const layout={is_sized(){return sized},is_unsized(){return !sized},is_uninhabited(){return uninhabited},backend_repr:{is_scalar_or_simd(){calls.push("repr");return true}}};
+      const layout={is_zst(){calls.push("zst");return false},is_sized(){return sized},is_unsized(){return !sized},is_uninhabited(){return uninhabited},backend_repr:{is_scalar_or_simd(){calls.push("repr");return true}}};
       copier.typed_place_copy(place,place,layout);
       optimize=OptLevel.No;
       copier.typed_place_copy_with_flags({...place,llval:80},place,layout,3);
@@ -6669,7 +6677,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         "cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false,
         -1,0,1,6,1,0,-1,6,-1,0,1,6,1,0,-1,6,
-        "sess","backend_type","load",[52,80,2,3],"sess","repr",["operand",true,true],["store",true,true,40,0],
+        "sess","zst","backend_type","load",[52,80,2,3],"sess","repr",["operand",true,true],["store",true,true,40,0],
         "sess","repr",["operand",true,true],["store",true,true,90,1],
         'RangeError: Had pointer metadata 0 for sized type {"backend_repr":{}}',true,true,
         "RangeError: cannot directly copy from unsized values","RangeError: cannot directly copy into unsized values",
