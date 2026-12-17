@@ -13595,3 +13595,65 @@ test("explicit prelude imports survive stacked attributes and stay out of use pa
     expect(m.resolvePathAt(file("child"),pos)?.traitDeclaration).toBe("Create");
   });
 });
+
+test("omitted receiver arguments use declaration defaults and preserve type identity",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Alloc;
+      pub struct Table<T, A = Alloc>(T,A);
+      pub struct Pair<T, A = T>(T,A);
+      mod methods {
+        use super::{Alloc as Backing, Pair, Table};
+        impl<T> Table<T, Backing> { pub fn create() {} }
+        impl<T> Table<T, crate::Alloc> { pub fn qualified() {} }
+        impl<T> Pair<T, T> { pub fn repeated() {} }
+      }
+      mod wrong {
+        use super::Table;
+        struct Alloc;
+        impl<T> Table<T, Alloc> { pub fn other() {} }
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::Table;
+      struct Alloc;
+      fn run() {
+        use renamed::Alloc as Backing;
+        let a = Table::<u8>::create;
+        let b = Table::<u8, Backing>::create;
+        let c = Table::<u8, renamed::Alloc>::create;
+        let d = Table::<u8, Alloc>::create;
+        let e = Table::<u8>::other;
+        let f = Table::<u8, _>::create;
+        let g = renamed::Pair::<u8>::repeated;
+        let h = Table::create;
+        let i = Table::<u8>::qualified;
+      }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = ")+4);
+    for (const id of ["a","b","c","i"]) expect(at(id)?.inline).toEqual(["methods"]);
+    for (const id of ["d","e","f","g","h"]) expect(at(id)).toBeUndefined();
+  });
+});
+
+test("an inactive optional dependency does not mask an explicit sysroot extern",async()=>{
+  const pkg=(name:string)=>manifest.replace("demo",name);
+  const dep='\n[dependencies]\nalloc={package="workspace-alloc",path="../shim",optional=true}';
+  await fixture({
+    "../sys/alloc/Cargo.toml":pkg("alloc"),
+    "../sys/alloc/src/lib.rs":"pub struct Global;",
+    "shim/Cargo.toml":pkg("workspace-alloc"),
+    "shim/src/lib.rs":"pub struct Global;",
+    "bare/Cargo.toml":pkg("bare")+dep,
+    "bare/src/lib.rs":"#![no_std] extern crate alloc as heap; mod child;",
+    "bare/src/child.rs":"use heap::Global;",
+    "enabled/Cargo.toml":pkg("enabled")+dep+'\n[features]\ndefault=["dep:alloc"]',
+    "enabled/src/lib.rs":"extern crate alloc as heap; use heap::Global;",
+  },async(root,out)=>{
+    const index=moduleIndex(root,out,hostCfg(),undefined,join(root,"../sys"));
+    const child=join(root,"bare/src/child.rs");
+    expect(index.resolvePath(child,["Global"])?.file).toBe(join(root,"../sys/alloc/src/lib.rs"));
+    expect(index.resolvePath(child,["alloc","Global"])).toBeUndefined();
+    expect(index.resolvePath(join(root,"enabled/src/lib.rs"),["Global"])?.file).toBe(join(root,"shim/src/lib.rs"));
+  });
+});

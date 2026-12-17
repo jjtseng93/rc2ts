@@ -2281,6 +2281,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const left=headerType(scope,expected),right=explicit.lookup(actual);
           return !!left && !left.variant && !right?.variant && left.def===right?.def &&
             ["struct","enum"].includes(left.def.kind) && visible(left,scope) && visible(right,from);
+        },(expected,index)=>{
+          // Defaults belong to the declaration, not to the calling scope.
+          const params=def.explicitParameters;
+          if (!params || def.lifetimes || params.length!==entry.pattern?.length) return false;
+          const id=def.defaults?.get(params[index]);
+          if (!id || params.includes(id)) return false;
+          const left=headerType(scope,expected),right=headerType(def.owner,[id]);
+          return !!left && left.def===right?.def && !left.variant && !right.variant &&
+            ["struct","enum"].includes(left.def.kind) && visible(left,scope) && visible(right,def.owner);
         }))) continue;
         if (found) throw new SyntaxError("關聯函式定義不明確 "+key);
         found={...reference({name,kind:entry.kind,owner:scope,vis:entry.vis}),arity:entry.arity};
@@ -2335,7 +2344,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const declared = isExtern ? first : scope.crate.imports.get(first);
         const name = declared ?? first;
         const dir = scope.crate.dependencies.get(name);
-        if (declared && !dir && scope.crate.conditional?.has(name) && !externAvailable(scope.crate,name)) return;
+        if (declared && !dir && scope.crate.conditional?.has(name) && !sysroot.has(name) && !externAvailable(scope.crate,name)) return;
         const shipped=declared && scope.crate.rustcPrivate ? privateDeps.get(name) : undefined;
         const dep = dir ? owners.get(dir) ?? extra.get(dir) : declared ? crates.get(name) ?? (shipped?.size===1 ? [...shipped][0] : undefined) :
           externAvailable(scope.crate,name) ? sysroot.get(name) : undefined;

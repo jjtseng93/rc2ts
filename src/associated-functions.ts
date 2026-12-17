@@ -1,7 +1,7 @@
 import {groupEnd,itemEnd,rustTokens} from "./rust";
 import {visibility,type Visibility} from "./use";
 
-type Pattern={kind:"param"} | {kind:"slice";element:Pattern} | {kind:"named";path:string[];args:Pattern[]};
+type Pattern={kind:"param"} | {kind:"exact";path:string[]} | {kind:"slice";element:Pattern} | {kind:"named";path:string[];args:Pattern[]};
 export type InherentFunctions=Map<string,{kind:"fn"|"const";pattern?:Pattern[];path:string[];vis:Visibility;arity:number;hasSelf:boolean}[]>;
 
 // Split only at top-level commas. Bounds can contain nested type arguments,
@@ -67,25 +67,36 @@ function sliceElement(t:string[]) {
   return t.slice(1,-1);
 }
 
+function nominalPath(t:string[]) {
+  if (t.length%2===1 && t.every((id,i)=>i%2 ? id==="::" : id!=="_" && /^[A-Za-z_]\w*$/.test(id)))
+    return t.filter((_,i)=>i%2===0);
+}
+
 // Only match independent parameters. A repeated variable would require
 // proving the two actual arguments denote the same type.
-function patterns(parts:string[][],names:Set<string>):Pattern[]|undefined {
+function patterns(parts:string[][],names:Set<string>,declared=new Set(names)):Pattern[]|undefined {
   const result:Pattern[]=[];
   for (const arg of parts) {
     if (arg.length===(arg[0]==="'" ? 2 : 1) && names.delete(arg.join(""))) {
       result.push({kind:"param"});
       continue;
     }
+    if (declared.has(arg[0])) return;
+    const path=nominalPath(arg);
+    if (path) {
+      result.push({kind:"exact",path});
+      continue;
+    }
     const element=sliceElement(arg);
     if (element) {
-      const nested=patterns([element],names);
+      const nested=patterns([element],names,declared);
       if (!nested) return;
       result.push({kind:"slice",element:nested[0]});
       continue;
     }
     const named=appliedType(arg);
     if (!named) return;
-    const args=patterns(named.parts,names);
+    const args=patterns(named.parts,names,declared);
     if (!args) return;
     result.push({kind:"named",path:named.path,args});
   }
@@ -93,9 +104,15 @@ function patterns(parts:string[][],names:Set<string>):Pattern[]|undefined {
 }
 
 export function matchesReceiver(pattern:Pattern[],actual:string[][],
-    sameType:(expected:string[],actual:string[])=>boolean):boolean {
-  if (pattern.length!==actual.length) return false;
+    sameType:(expected:string[],actual:string[])=>boolean,
+    isDefault?:(path:string[],index:number)=>boolean):boolean {
+  if (pattern.length<actual.length) return false;
   return pattern.every((part,i)=>{
+    if (i>=actual.length) return part.kind==="exact" && !!isDefault?.(part.path,i);
+    if (part.kind==="exact") {
+      const path=nominalPath(actual[i]);
+      return !!path && sameType(part.path,path);
+    }
     if (part.kind==="param") return actual[i].length>0;
     if (part.kind==="slice") {
       const element=sliceElement(actual[i]);
