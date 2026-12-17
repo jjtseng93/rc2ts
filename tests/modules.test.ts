@@ -9345,3 +9345,33 @@ test("rustc_session imports AllVariants as both a trait and a derive macro",()=>
     });
   }
 });
+
+test("impl signatures follow renamed trait reexports through multiple translated modules",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod relay; pub use self::relay::Via as Api;",
+    "library/src/relay.rs":"mod inner; pub use self::inner::Source as Via;",
+    "library/src/relay/inner.rs":"pub trait Source { fn call(&self); }",
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed::Api; pub enum Target { One, Two } impl Api for Target { fn call(&self) {} }",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),outputs=new Map<string,string>();
+    const inner=join(src,"library/src/relay/inner.rs"),relay=join(src,"library/src/relay.rs");
+    const facade=join(src,"library/src/lib.rs"),file=join(src,"client/src/lib.rs");
+    const render=(f:string)=>translate(readFileSync(f,"utf8"),m.target(f),
+      m.resolver(f,m.target(f),p=>outputs.get(p),true));
+    for (const f of [inner,relay,facade]) outputs.set(f,render(f));
+    expect(render(file)).toContain("ThisType<Target>");
+    const route=outputs.get(relay)!;
+    const split='import { type Source as Via } from "./relay/inner";\nexport { type Via };';
+    outputs.set(relay,"// `Source`\n/* a comment */\n"+split);
+    expect(render(file)).toContain("ThisType<Target>");
+    for (const invalid of [split.split("\n")[0],split.split("\n")[1],route.replace("./relay/inner","./other"),route.replace("Source as Via","Other as Via"),"// "+route,"/*\n"+route+"*/"]) {
+      outputs.set(relay,invalid);
+      expect(()=>render(file)).toThrow("trait 轉送");
+    }
+    outputs.set(relay,route);
+    outputs.set(inner,outputs.get(inner)!.replace("call(","other("));
+    expect(()=>render(file)).toThrow("trait 方法");
+  });
+});

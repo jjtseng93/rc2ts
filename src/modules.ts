@@ -2348,6 +2348,33 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return rustPath(parent).replaceAll("::","/")+"/@"+moduleRef(child).name;
   }
   const runtimeExports=new Map<string,Set<string>>();
+  // The emitter uses either a direct reexport or a separate import
+  // and export when another item also needs the local binding.
+  function forwardsTrait(ts:string,local:string,original:string,path:string) {
+    // Generated type imports use double-quoted paths. Only consider
+    // top-level statements, outside comments and quoted examples.
+    const offsets:number[]=[];
+    const tokens=rustTokens(ts,false,offsets);
+    if (tokens.includes("`")) return false;
+    const from=JSON.stringify(path);
+    const member=original+(original===local ? "" : " as "+local);
+    let imported=false,exported=false;
+    for (let i=0;i<tokens.length;i++) {
+      if (["{","(","["].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
+      if (tokens[i]!=="import" && tokens[i]!=="export") continue;
+      const end=ts.indexOf("\n",offsets[i]);
+      const line=ts.slice(offsets[i],end<0 ? undefined : end);
+      const match=/^(export|import) (type )?\{ (.+) \}(?: from ("[^"]+"))?;$/.exec(line);
+      if (!match) continue;
+      const names=match[3].split(", "),prefix=match[2] ? "" : "type ";
+      if (match[4]===from && names.includes(prefix+member)) {
+        if (match[1]==="export") return true;
+        imported=true;
+      }
+      if (!match[4] && match[1]==="export" && names.includes(prefix+local)) exported=true;
+    }
+    return imported && exported;
+  }
   function hasExport(ts:string,def:SymbolDef,load?:(dep:string)=>string|undefined) {
     const name=def.name;
     if (!/^\w+$/.test(name)) return false;
@@ -3198,20 +3225,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (directives.methodImpl?.name===rustName) {
           // TS allows callbacks with fewer parameters. Check the exact
           // argument counts from our generated interface before erasure.
-          let provider=ts;
-          if (dep!==item.def.owner) {
-            // A completed public module replaces the fallback path in tsconfig.
-            // Its reexport does not contain the signatures used by the impl.
-            const owner=item.def.owner;
-            const from=JSON.stringify(modulePath(target(dep.file),target(owner.file)));
-            const member=item.def.name+(item.def.name===name ? "" : " as "+name);
-            const forwarded=ts.split("\n").some(line=>{
-              const exp=/^export (type )?\{ (.+) \} from (".+");$/.exec(line);
-              return exp && exp[3]===from && exp[2].split(", ").includes((exp[1] ? "" : "type ")+member);
-            });
-            if (!forwarded || owner.inline.length || owner.crate!==dep.crate)
+          let provider=ts,via=dep,exported=name;
+          const visited=new Set<Scope>();
+          while (via!==item.def.owner) {
+            // Check every Rust pub use and its emitted TS edge. Never follow
+            // a filename supplied by the generated text itself.
+            if (visited.has(via) || via.inline.length || via.crate!==item.def.owner.crate)
               throw new SyntaxError("無法確認 trait 轉送 "+rustName);
-            provider=load(owner.file) ?? "";
+            visited.add(via);
+            const links=via.uses.filter(u=>u.vis==="pub" && !u.glob && !u.extern && u.local===exported)
+              .map(u=>imported(via,u)).filter((r):r is Resolved=>r?.def===item.def && r.vis==="pub");
+            const link=links[0];
+            if (links.length!==1 || link.via.inline.length ||
+                !forwardsTrait(provider,exported,link.name,modulePath(target(via.file),target(link.via.file))))
+              throw new SyntaxError("無法確認 trait 轉送 "+rustName);
+            via=link.via;
+            exported=link.name;
+            provider=load(via.file) ?? "";
           }
           const body=new RegExp("^export interface "+item.def.name+"(?:<[^\\n]+>)? \\{([\\s\\S]*?)^\\}$","m").exec(provider)?.[1];
           if (!body) throw new SyntaxError("未翻譯的 trait "+rustName);
