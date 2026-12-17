@@ -1884,3 +1884,11 @@ rustc_const_eval/src/util/mod.rs 的 binop_left_homogeneous、binop_right_homoge
 以實際標準庫在兩架構各嚴格檢查 266 檔。Clone 不能單獨滿足 Copy，收窄後的 true 也不能指派為 false。五個片段只產生型別，沒有執行期匯入。測試程式在 Bun、ARM64 原生、QEMU x64 下的 Bun 輸出相同，ARM64 Native AOT proven 0、guarded 0、unknown 0、causes 0。這只驗證型別擦除。標準庫 trait 的唯一標記仍未實作其所有方法和傳遞性父約束。含預設方法、泛型方法、生命週期約束或混用專案 trait 的完整宣告仍需支援。
 
 257 項測試通過。2,277 檔合併匯入稽核與前一版一致。ARM64、x64 各完整翻譯 26 檔。兩架構的首個錯誤為「需要匯入父 trait」的檔案都從 15 個減為 1 個，剩下 rustc_const_eval/src/check_consts/ops.rs 的 std::fmt::Debug 路徑。
+
+### 父 trait 的完整標準庫路徑（已接通）
+
+rustc_type_ir/src/region_constraint.rs 的 ConstraintSpan 同時使用 Clone、std::fmt::Debug、Eq 與 std::hash::Hash。翻譯器現在會沿完整路徑逐段檢查可見性及定義來源，將 fmt、hash 的型別宣告轉送到同一個 traits/std，再由自動產生的 tsconfig 對應到輸出檔案。std.fmt.Debug 和 std.hash.Hash 的最終型別仍指向 core 的定義。測試涵蓋 std 的改名匯入、本地同名模組、停用 prelude 與多個子模組共用根路徑。
+
+原始 ConstraintSpan 宣告轉為 export type ConstraintSpan = Clone & std.fmt.Debug & Eq & std.hash.Hash;，宣告相似度 66.15%。若單獨負擔所有型別匯入則為 22.96%，未單獨輸出到 output。空 trait 的交集目前僅表達父約束，尚不檢查是否明確實作該空 trait。兩架構嚴格檢查各 268 檔，確認 ConstraintSpan 同時滿足四個約束。Bun、ARM64 原生與 QEMU x64 下的 Bun 輸出一致，ARM64 Native AOT causes 0，僅驗證型別擦除。
+
+完整測試 258 項通過。合併匯入稽核 2,277 檔與前一版相同。ARM64、x64 各完整翻譯 26 檔，唯一改變的首個錯誤是 rustc_const_eval/src/check_consts/ops.rs 的 NonConstOp 已解析 std::fmt::Debug，接著停在 status_in_item 預設方法。兩架構均無檔案再以「需要匯入父 trait」為第一個錯誤。

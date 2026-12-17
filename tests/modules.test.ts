@@ -7644,3 +7644,37 @@ test("supertraits respect renamed imports, shadowing, disabled prelude and missi
     expect(()=>render("plain","pub trait Plain: Copy { fn test(&self) -> Self::Missing; }")).toThrow("未知的關聯型別");
   });
 });
+
+test("qualified standard bounds share a type-only root and keep the defining trait identity",async()=>{
+  const source=readFileSync("compiler/rustc_type_ir/src/region_constraint.rs","utf8")
+    .match(/^pub trait ConstraintSpan: .*$/m)![0];
+  await fixture({...parentSources,"app/Cargo.toml":manifest,
+    "app/src/lib.rs":"pub mod plain; pub mod shadow; pub mod disabled; pub mod renamed;",
+    "app/src/plain.rs":source,
+    "app/src/renamed.rs":"use std as lib; pub trait View: lib::fmt::Debug {}",
+    "app/src/shadow.rs":"mod std { pub mod fmt { pub trait Debug {} } } pub trait View: std::fmt::Debug {}",
+    "app/src/disabled.rs":"#![no_implicit_prelude] pub trait View: std::fmt::Debug {}",
+  },async(root,out)=>{
+    const m=moduleIndex(root,out,hostCfg("arm64"),undefined,join(out,"../sys"));
+    const outputs=new Map<string,string>();
+    const render=(id:string,input?:string)=>{
+      const file=join(root,"app/src/"+id+".rs"),target=m.target(file);
+      const ts=translate(input??readFileSync(file,"utf8"),target,m.resolver(file,target,()=>undefined,true));
+      outputs.set(file,ts);
+      return ts;
+    };
+    const ts=render("plain");
+    expect(ts.match(/import type \* as std from "traits\/std";/g)).toHaveLength(1);
+    expect(ts).toContain("export type ConstraintSpan = Clone & std.fmt.Debug & Eq & std.hash.Hash;");
+    expect(similarity(source,ts.slice(ts.indexOf("export ")))).toBeGreaterThanOrEqual(.6);
+    expect(render("renamed")).toContain('import type * as lib from "traits/std";');
+    for (const id of ["shadow","disabled"]) expect(()=>render(id,"pub trait View: std::fmt::Debug {}")).toThrow();
+    for (const [file,body] of outputs) await Bun.write(m.target(file),body);
+    await m.writePaths(outputs);
+    const read=(part:string)=>readFileSync(join(out,"@deps/sysroot-std/traits/std"+part+".exports.d.ts"),"utf8");
+    expect(read("")).toContain('export type * as fmt from "traits/std/fmt";');
+    expect(read("")).toContain('export type * as hash from "traits/std/hash";');
+    expect(read("/fmt")).toContain("type:trait:core::fmt::Debug");
+    expect(read("/hash")).toContain("type:trait:core::hash::Hash");
+  });
+});

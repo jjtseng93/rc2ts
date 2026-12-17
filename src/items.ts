@@ -2505,7 +2505,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const match=uses.filter(u=>u.local===root && !u.glob);
       const binding=match[0];
       if (match.length>1 || binding?.vis || (!binding && bindings.has(root)) || name===root ||
-          path.length>2 || path.some(id=>tsName(id)!==id) ||
+          path.some(id=>tsName(id)!==id) ||
           (!binding && !resolveUse.standardPrelude?.(nested,[root],privateGlobs)))
         throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
       const ref=first ?? resolveUse.standardBound?.(path,binding);
@@ -2566,6 +2566,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     standardSelf=undefined;
     for (const slot of self.slots) if (!fields.has(slot)) throw new SyntaxError("未知的關聯型別 "+slot);
     const params=regions.length ? "<"+regions.join(", ")+">" : "";
+    if (!lines.length) return "export type "+name+params+" = "+bounds.join(" & ")+";";
     const head=self.slots.size ? "interface "+name+params+" extends "+bounds.join(", ") :
       "type "+name+params+" = "+bounds.join(" & ")+" &";
     return ["export "+head+" {",...lines,"}"].join("\n");
@@ -2608,7 +2609,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (selfArgs.length===2 && take("=")) return traitAlias(name,selfArgs[0].slice(1));
     if (peek()===":" && !nested.length && regionsInScope.size<=1 && resolveUse.standardBound) {
       const root=tokens[pos+1],binding=uses.find(u=>!u.glob && u.local===root);
-      const path=tokens[pos+2]==="::" ? [root,tokens[pos+3]] : [root];
+      const path=[root];
+      for (let i=pos+2;tokens[i]==="::";i+=2) path.push(tokens[i+1]);
       if (!localTraits.has(root) && !binding?.vis && (binding || !bindings.has(root))) {
         const first=resolveUse.standardBound(path,binding);
         if (first) return standardMethods(name,first);

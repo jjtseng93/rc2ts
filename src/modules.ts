@@ -4870,8 +4870,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           item=member(item,name,new Set());
           if (!item || !visible(item,scope)) return;
         }
+      } else if (path.length>1) {
+        // A written crate prefix must resolve to the sysroot crate itself.
+        // In particular, a local module named std is not the extern prelude.
+        const lib=sysroot.get(path[0]);
+        if (!lib || scope.noPrelude || scope.typePrelude===false ||
+            follow(scope,[path[0]],undefined,false,true)?.def.module!==rootScope(lib)) return;
+        item=follow(scope,path);
+        if (!item || !visible(item,scope)) return;
       } else {
-        if (path.length!==1 || scope.noPrelude || scope.typePrelude===false || lookup(scope,path[0],new Set())) return;
+        if (scope.noPrelude || scope.typePrelude===false || lookup(scope,path[0],new Set())) return;
         const origin=scope.typePrelude ?? "std";
         item=follow(scope,["",origin,"prelude","rust_"+scope.crate.edition,path[0]]);
         if (!item || item.via.crate!==sysroot.get(origin)) return;
@@ -4897,10 +4905,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         "declare const $trait: unique symbol;\nexport type "+def.name+" = { readonly [$trait]: "+JSON.stringify(identity)+" };\n");
       // Keep the public sysroot route (std::fmt may reexport alloc::fmt)
       // while the unique type identity follows the original core trait.
-      const route=binding && sysroot.has(binding.path[0]) && binding.path.every(id=>/^\w+$/.test(id))
-        ? (path.length===1 ? binding.path.slice(0,-1) : binding.path) : rustPath(via).split("::");
-      const spec="traits/"+route.join("/");
-      externalTypes.request(resolve(file),{module:spec,pkg:"sysroot-"+route[0],source,name:def.name,local:item.name});
+      const prefix=binding?.path[0]==="" ? binding.path.slice(1) : binding?.path;
+      const direct=prefix && sysroot.has(prefix[0]) && prefix.every(id=>/^\w+$/.test(id));
+      const route=!binding && path.length>1 ? path.slice(0,-1) :
+        direct ? [...prefix,...path.slice(1)].slice(0,-1) : rustPath(via).split("::");
+      const namespaceDepth=Math.max(0,path.length-2);
+      const baseDepth=route.length-namespaceDepth;
+      if (baseDepth<1 || !route.slice(baseDepth).every((id,i)=>id===path[i+1])) return;
+      let spec="traits/"+route.join("/");
+      const provider="sysroot-"+route[0];
+      externalTypes.request(resolve(file),{module:spec,pkg:provider,source,name:def.name,local:item.name});
+      for (let i=route.length-1;i>=baseDepth;i--) {
+        const name=route[i],parent="traits/"+route.slice(0,i).join("/");
+        externalTypes.request(resolve(file),{module:parent,pkg:provider,source:spec,name,local:name,namespace:true});
+        spec=parent;
+      }
       return {spec,name:item.name,empty:def.traitHeader?.body.length===0};
     };
     resolveItems.standardPrelude=(nested,names,globs=[])=>{
