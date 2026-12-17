@@ -192,6 +192,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 翻譯、`src/import-audit.ts` 及 `tests/callback-audit.ts` 都接受 `--target-os=windows` 或 `--target-os=linux`，可搭配 `--arch=arm64` 或 `--arch=x64`。省略時沿用執行 Bun 的系統。Windows 使用 MSVC 設定，Linux 沿用本機 Linux 的 libc，從其他系統指定 Linux 時選用 GNU。此選項用來選擇 Rust 的 cfg 分支、目標 ABI 及依賴。執行 Windows 系統呼叫仍需要對應的執行環境。
 
+在 `src/import-audit.ts` 的稽核指令中，搭配 `--target-os=windows --arch=x64` 或 `--target-os=windows --arch=arm64`，並透過 `--registry` 提供鎖檔對應的 Windows 套件。只查編譯器入口時使用 `--crate-root=rustc_driver`。改用 `--compiler-targets` 會額外檢查 GCC 工具與測試，目前這些目標直接引用 Unix 專用 API，Windows 下會回報 3 筆未解析匯入。
+
 ### 重跑回呼路徑抽查
 
 [回呼抽查](tests/callback-audit.ts) 掃描 `compiler/` 裡傳給 `map`、`filter`、`and_then`、`reduce`、`is_some_and`、`flat_map`、`filter_map`、`any`、`all` 的雙段大寫開頭路徑，例如 `map(Local::new)`。每個呼叫位置分開計算。執行 `bun tests/callback-audit.ts` 可看摘要和未定位的位置，不會寫入 `output/`。

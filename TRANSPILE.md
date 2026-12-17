@@ -3121,3 +3121,9 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 `windows` 的 lib.rs 用 `include!("Windows/mod.rs")` 引入 `pub mod Win32;`。先前展平 token 後失去來源目錄，會錯查 src/Win32。現在只為被引入的 mod 記錄來源檔，按照 rustc_builtin_macros/src/source_util.rs 的目錄規則定位。邏輯模組不變，巢狀 include!、行內模組、#[path] 與引入結束後的外層模組分別驗證。三項測試、14 項斷言通過。
 
 使用上游鎖檔校驗的 windows、windows-core、windows-strings 等套件重跑 Windows ARM64 稽核，45 筆 Win32 模組搜尋錯誤已消失，仍有一筆因不同架構的同名 union 被同時讀入而失敗。
+
+### Windows 同名 union 的架構選擇（已解決）
+
+`windows 0.61.3` 依架構宣告不同的 `CONTEXT_0`。先前 cfg 過濾漏掉 union，造成同名衝突。現在對 union 宣告及其具名欄位套用 cfg。32 項相關測試通過，Linux 五組設定合併的稽核 JSON 與修正前逐位元組相同。
+
+Windows MSVC ARM64、x64 各自的 rustc_driver 依賴圖都涵蓋 1,881 檔，匯入零錯誤。擴大到 compiler-targets 後，每種架構的 48 筆 windows 匯入（24 條不同路徑）全部定位。仍有 3 筆未解析，來自 rustc_codegen_gcc/build_system/src/build.rs 第 4 行的 Unix symlink（一般與測試各一筆）及 tests/lang_tests.rs 第 4 行的 Unix CommandExt。保留診斷。Windows 回呼來源另計，兩種架構各定位 383/388。

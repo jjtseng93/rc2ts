@@ -13889,3 +13889,34 @@ test("included mod declarations use their own source directory without changing 
     expect(at("after::Value")).toBe(join(base,"after.rs"));
   });
 });
+
+test("cfg selects a single union declaration and its enabled fields for each Windows architecture",async()=>{
+  const body=`#[repr(C)] #[cfg(any(target_arch="arm64ec",target_arch="x86_64"))] #[derive(Clone, Copy)]
+    pub union Context { pub x64:u64 }
+    #[repr(C)] #[cfg(target_arch="aarch64")] #[derive(Clone, Copy)]
+    pub union Context { pub arm:u64 }
+    pub union Flags {
+      #[cfg(target_arch="aarch64")] pub arm_only: u32,
+      #[cfg(target_arch="x86_64")] pub x64_only: u32,
+      pub common:u64,
+    }`;
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":'include!("platform/mod.rs"); pub use bindings::Context;',
+    "demo/src/platform/mod.rs":'#[cfg(windows)] pub mod bindings;',
+    "demo/src/platform/bindings.rs":body,
+  },async(root,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const cfg=hostCfg(arch,"windows"),index=moduleIndex(root,out,cfg);
+      const def=index.resolvePath(join(root,"demo/src/lib.rs"),["Context"]);
+      expect(def?.kind).toBe("union");
+      expect(def?.file).toBe(join(root,"demo/src/platform/bindings.rs"));
+      const tokens=configure(rustTokens(body),cfg,true);
+      expect(tokens.filter(id=>id==="Context")).toHaveLength(1);
+      expect(tokens.includes("arm")).toBe(arch==="arm64");
+      expect(tokens.includes("arm_only")).toBe(arch==="arm64");
+      expect(tokens.includes("x64_only")).toBe(arch==="x64");
+      expect(tokens).toContain("common");
+    }
+  });
+});

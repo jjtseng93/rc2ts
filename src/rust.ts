@@ -310,10 +310,10 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     if (shadow===undefined && tokens[i]==="macro_rules" && tokens[i+1]==="!" && tokens[i+2]==="cfg_select")
       shadow=braces;
     const brace=tokens[i]==="enum" ? enumBody(tokens,i) :
-      tokens[i]==="struct" && tokens[i+2]==="{" ? i+2 : -1;
+      (tokens[i]==="struct" || tokens[i]==="union") && tokens[i+2]==="{" ? i+2 : -1;
     if (brace>=0) {
       const after=groupEnd(tokens,brace);
-      out.push(...tokens.slice(i,brace+1),...configuredMembers(tokens,brace+1,after-1,flags,tokens[i]==="struct"),"}");
+      out.push(...tokens.slice(i,brace+1),...configuredMembers(tokens,brace+1,after-1,flags,tokens[i]!=="enum"),"}");
       i=after;
       continue;
     }
@@ -388,7 +388,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     if (braces && (tokens[j]==="if" || tokens[j]==="{" || tokens[j]==="let")) {
       if (!enabled) i=tokens[j]==="if" ? conditionalEnd(tokens,j) : itemEnd(tokens,j);
       else if (!discovery) out.push(...attrs);
-    } else if (!invocation && !["mod","use","fn","struct","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
+    } else if (!invocation && !["mod","use","fn","struct","union","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
       out.push(...tokens.slice(start,i));
     } else if (!enabled) i = invocation ? groupEnd(tokens,last+2) : itemEnd(tokens,j);
     else if (discovery || tokens[j] === "mod" || tokens[j] === "use" || tokens[j] === "include" || (tokens[j] === "extern" && tokens[j+1] === "crate")) {
