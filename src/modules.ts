@@ -113,6 +113,7 @@ type Scope = Directives & {
   calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string}[];
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
+  staticFunctions?:Map<string,Visibility|null>;
   derefs?:Map<string,{field:string;target:string;borrowed?:boolean}>;
   enumMatches?:Map<string,LiteralMatch[]>;
   enumResults?:{receiver:string;method:string;result:string}[];
@@ -664,6 +665,24 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
+      // Keep inherent functions separate from importable module members.
+      // Only a plain impl on a local type can be keyed by its spelling.
+      if (!depth && !foreign && tokens[end+2]==="{" && /^\w+$/.test(tokens[end+1])) {
+        for (let j=end+3;j<i-1;) {
+          if (tokens[j]==="#" && tokens[j+1]==="[") { j=groupEnd(tokens,j+1); continue; }
+          const vis=visibility(tokens,j);
+          let k=vis.end;
+          while (["const","async","unsafe"].includes(tokens[k])) k++;
+          if (tokens[k]==="fn" && tokens[k+2]==="(" && tokens[k+3]===")") {
+            const key=tokens[end+1]+"::"+tokens[k+1];
+            const table=scope.staticFunctions ??= new Map();
+            table.set(key,table.has(key) ? null : vis.scope);
+          }
+          const next=itemEnd(tokens,j);
+          if (next<=j) break;
+          j=next;
+        }
+      }
       if (!foreign && !depth && tokens[end+2]==="for" && tokens[end+4]==="{") {
         const impls=scope.unitImpls ??= new Map(),unit=tokens[end+3];
         const traits=impls.get(unit) ?? new Set<string>();
@@ -2178,6 +2197,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return reference({...item.def, name, external:[...item.def.external,name]});
     }
     if (!item.variant && item.def.variants?.includes(name)) return {...item, variant:name, name: item.name + "." + name};
+  }
+  function staticFunction(from:Scope,item:Resolved,name:string) {
+    const {def}=item;
+    if (item.variant || !["struct","enum"].includes(def.kind) || def.owner.names.get(def.name)!==def ||
+        def.variants?.includes(name)) return;
+    const key=def.name+"::"+name;
+    const vis=def.owner.staticFunctions?.get(key);
+    if (vis===undefined) return;
+    if (vis===null) throw new SyntaxError("關聯函式定義不明確 "+key);
+    const fn=reference({name,kind:"fn",owner:def.owner,vis});
+    if (!visible(fn,from)) throw new SyntaxError("項目不可見 "+key);
+    return fn;
   }
   function follow(scope: Scope, path: string[], seen = new Set<string>(), isExtern = false, asPrefix=false): Resolved | undefined {
     const parts = [...path];
@@ -5813,6 +5844,29 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!valid) throw new SyntaxError("未匯出結構常數或列舉成員 "+def.name+"::"+member);
       return true;
     }
+    function staticCall(scope:Scope,item:Resolved,name:string) {
+      const {def}=item;
+      if (def.kind!=="struct" || def.owner.crate.sourceRoot!==root ||
+          !staticFunction(scope,item,name)) return false;
+      const ts=load(def.owner.file);
+      if (ts===undefined) throw new SyntaxError("依賴未翻譯 "+relative(root,def.owner.file));
+      // An interface, a method on another class or an instance method
+      // cannot supply a Rust associated function at runtime.
+      if (!def.owner.inline.length && hasRuntimeExport(ts,def.name)) {
+        const tokens=rustTokens(ts,false);
+        for (let i=0;i<tokens.length;i++) {
+          if (["{","(","["].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
+          if (tokens[i]!=="export" || tokens[i+1]!=="class" || tokens[i+2]!==def.name || tokens[i+3]!=="{") continue;
+          const stop=groupEnd(tokens,i+3)-1;
+          for (let j=i+4;j<stop;j++) {
+            if (["{","(","["].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+            if (tokens[j]==="static" && tokens[j+1]===name && tokens[j+2]==="(" && tokens[j+3]===")" &&
+                !["private","protected"].includes(tokens[j-1])) return true;
+          }
+        }
+      }
+      throw new SyntaxError("缺少靜態方法 "+def.name+"::"+name);
+    }
     resolveItems.recordLiteral=(path,nested,uses,frames)=>{
       const scope=scopeAt(nested);
       const item=imported(scope,{path,local:path.at(-1)!,vis:"",glob:false},[...frames,uses]);
@@ -5871,6 +5925,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (!type && !nested.length && !inBlock && managed && aliases && explicitUse && path.length===2) {
         const item=imported(scope,explicitUse);
+        if (item && visible(item,scope) && path[1]!=="new" && staticCall(scope,item,path[1]))
+          return {name:tsName(first)+"."+path[1]};
         if (item && visible(item,scope) && recordMember(item.def,path[1]))
           return {name:tsName(first)+"."+path[1]};
         if (item && appliedVariant(item,path[1])) {
@@ -5914,8 +5970,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           item={...item,variant:path[i],name:item.name+"."+path[i]};
           break;
         }
-        if (!type && i===path.length-1 && item.def.kind==="struct" && item.def.owner===dep && recordMember(item.def,path[i])) break;
         if (!type && item.def.kind==="struct" && item.def.hasConstructor && path[i]==="new" && i===path.length-1) break;
+        if (!type && i===path.length-1 && staticCall(scope,item,path[i])) break;
+        if (!type && i===path.length-1 && item.def.kind==="struct" && item.def.owner===dep && recordMember(item.def,path[i])) break;
         let found=member(item,path[i],new Set(),i+1<path.length);
         if (found && !type && i+1===path.length) found=valueVariant(found,scope);
         if (!found) throw new SyntaxError("無法解析路徑 "+path.join("::"));
@@ -7042,7 +7099,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function resolvePath(file: string, path: string[], namespace?:"macro") {
     const from=locate(resolve(file));
-    const item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
+    let item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
+    if (!item && !namespace && path.length>=2) {
+      const receiver=follow(from,path.slice(0,-1),new Set(),false,true);
+      if (receiver) item=staticFunction(from,receiver,path.at(-1)!);
+    }
     if (!item) return;
     const scope = item.def.module ?? item.def.owner;
     return {file:item.def.external ? undefined : scope.file, inline:scope.inline, name:item.def.name, kind:item.def.kind, variant:item.variant, external:item.def.external, inferred:item.def.inferred, expansion:item.def.expansion, foreign:item.def.foreign};

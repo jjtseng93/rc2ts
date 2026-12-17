@@ -108,6 +108,21 @@ import * as token from "rustc_ast::token";
 
 執行 `bun test tests/lexer.test.ts` 可驗證原始 rustc_lexer 的五條 use、兩組 enum 變體及 Hello World 的分詞結果。這是從原始檔擷取多段合併的測試，完整 lexer 仍有缺口。
 
+### 查詢關聯函式
+
+可用模組索引查詢無參數的關聯函式。例如在專案根目錄執行以下 TypeScript，兩條路徑都會指向 [registry.rs](compiler/rustc_thread_pool/src/registry.rs) 裡的 `current_num_threads`。
+
+```ts
+import { moduleIndex } from "./src/modules";
+
+const index = moduleIndex("compiler", "output");
+const file = "compiler/rustc_thread_pool/src/lib.rs";
+console.log(index.resolvePath(file, ["crate", "registry", "Registry", "current_num_threads"]));
+console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]));
+```
+
+目前支援與型別同一模組中的 `impl Type`，並依定義所在模組檢查 `pub(super)` 等可見性。Rust 可以匯入 `Registry` 再呼叫 `Registry::current_num_threads()`，不能直接用 `use` 匯入這個關聯函式。翻譯跨模組呼叫時還要確認產生的 class 確實提供對應靜態方法。目前執行緒池的 `registry.rs` 尚未翻譯完成。
+
 ### 選擇測試入口和 feature
 
 單檔和整樹翻譯都可以傳入下列選項。這個例子啟用測試、選定一個共用測試模組的父入口，並開啟 Cranelift 的 JIT 模組。
@@ -228,7 +243,7 @@ bun run rc2ts --macro-source=synstructure:proc-macro="$cache/synstructure-0.14.0
 
 ### 整樹翻譯進度
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在 [TRANSPILE.md](TRANSPILE.md)。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在 [TRANSPILE.md](TRANSPILE.md)。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各完成 42／2,277 檔。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
 | --- | ---: | --- |

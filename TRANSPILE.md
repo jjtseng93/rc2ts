@@ -2857,3 +2857,13 @@ Bun check --strict 通過 303 檔。第一輪完整測試有 390 項通過，原
 以 rustc_middle 為使用端的三個測試別名，定義先翻譯相似度 62.23%，使用端先翻譯為 63.48%。兩種順序的 strict 檢查分別通過 258 和 259 檔，確認三種別名與原始定義可互相對應。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 載入測試一致，兩種順序的 ARM64 Native AOT causes 都是 0。兩架構整樹重建結果與前一階段相同。
 
 完整測試 392 項通過，0 項失敗。Bun check --strict 通過 303 檔。另確認 ARM64、x64 的 crate::registry::Registry 和 crate::Registry 都能解析到 rustc_thread_pool/src/registry.rs，但接續的 current_num_threads 關聯函式路徑仍未支援。
+
+### 區分關聯函式路徑和 use 匯入
+
+rustc_thread_pool/src/lib.rs 的 crate::registry::Registry::current_num_threads() 先前只能解析到結構。模組索引現在分開記錄同一模組中 impl Type 的無參數關聯函式，依原本的模組和可見性判斷能否呼叫。直接路徑和 crate::Registry 轉匯出都能找到 registry.rs 裡的 pub(super) fn current_num_threads。測試也驗證跨 crate 不能讀取 pub(super)，use 不能直接匯入這種函式，帶 self 的方法、停用的 cfg 分支和 trait impl 不會誤入索引。
+
+執行期呼叫需確認翻譯後的結構有匯出 class，且對應方法為公開靜態方法。以 rustc_attr_ir 的 RustcAutodiff 片段實測，定義端相似度 62.38%。使用端以兩個測試函式分別呼叫 source 和 error，兩者都用具名匯入時為 61.54%，都用完整路徑時為 60.94%。混用兩種路徑產生額外命名空間匯入，只有 54.95%，改為共用具名匯入也只有 54.87%，兩個混用版本均未採用。
+
+兩個達標版本在 ARM64 和 x64 的 strict 檢查各通過 260 檔。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 都得到 true、false，兩個版本的 ARM64 Native AOT 均為 proven 2、causes 0。整樹重建各完成 42 檔，已輸出內容完全相同。唯一改變的錯誤是執行緒池入口已找到關聯函式，但 registry.rs 本身仍無法翻譯，尚未執行這個函式。泛型 impl、其他模組新增的 impl、帶引數的函式和完整的方法解析仍待處理。
+
+完整測試 393 項通過，0 項失敗。Bun check --strict 通過 303 檔。五組匯入稽核與前版報告完全一致。

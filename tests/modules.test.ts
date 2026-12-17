@@ -8492,12 +8492,32 @@ test("autodiff record impls share constructor and type imports across grouped en
       expect(ts).toContain("public input_activity!: ThinVec<DiffActivity>;");
       await Bun.write(target,ts);
       const outputs=new Map([[file,ts],[tree,provider]]);
+      for (const direct of [true,false]) {
+        const consumer=join(process.cwd(),"compiler/rustc_attr_ir/src",direct ? "lang_items.rs" : "diagnostic.rs");
+        const owner=direct ? "crate::data_structures::RustcAutodiff" : "RustcAutodiff";
+        const source=(direct ? "" : "use crate::data_structures::RustcAutodiff;\n")+
+          ["source","error"].map(id=>"pub fn autodiff_"+id+"() -> "+owner+" { "+owner+"::"+id+"() }").join("\n");
+        const path=m.target(consumer);
+        const emit=(provider:string)=>translate(source,path,m.resolver(consumer,path,
+          dep=>dep===file ? provider : outputs.get(dep),true));
+        const code=emit(ts);
+        expect(similarity(source,code)).toBeGreaterThanOrEqual(.6);
+        expect(()=>emit(ts.replace("public static source()","public source()"))).toThrow("缺少靜態方法");
+        expect(()=>emit(ts.replace("public static source()","private static source()"))).toThrow("缺少靜態方法");
+        await Bun.write(path,code);
+        outputs.set(consumer,code);
+      }
       await m.writePaths(outputs,true);
       const config=await Bun.file(join(dest,"tsconfig.json")).json();
       const paths=config.compilerOptions.paths;
       const group=join(dest,paths["rustc_ast/expand/autodiff_attrs"][0]);
       expect(readFileSync(group,"utf8")).toContain("export type DiffActivity =");
       const {RustcAutodiff}=await import(target);
+      for (const consumer of ["lang_items","diagnostic"]) {
+        const api=await import(join(dest,"rustc_attr_ir/src/"+consumer+".ts"));
+        expect(api.autodiff_source().is_source()).toBe(true);
+        expect(api.autodiff_error().is_active()).toBe(false);
+      }
       const {DiffMode,DiffActivity}=await import(group);
       const {TypeTree}=await import(m.target(tree));
       const s=RustcAutodiff.source(),e=RustcAutodiff.error();
@@ -12379,5 +12399,44 @@ pub type Occupied<'a, K, V> = IndexOccupiedEntry<'a, K, V>;`;
     expect(partial[other]).toEqual(stub);
     expect((await build([[fx,provider]],true))[other]).toEqual(actual);
     await build([[fx,provider],[demo,consumer]]);
+  });
+});
+
+test("inherent functions resolve through type reexports without becoming use targets",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod inner; pub use inner::Pool as Threads;",
+    "library/src/inner.rs":`pub struct Pool {}
+impl Pool {
+  pub(super) fn count() -> usize { 1 }
+  fn private() {}
+  pub fn instance(&self) {}
+  pub fn available() {}
+  #[cfg(any())] pub fn disabled() {}
+}
+impl Trait for Pool { fn other() {} }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":"use renamed::Threads as Local;",
+  },async(root,out)=>{
+    const m=moduleIndex(root,out),lib=join(root,"library/src/lib.rs"),demo=join(root,"demo/src/lib.rs");
+    expect(m.resolvePath(lib,["Threads","count"])?.kind).toBe("fn");
+    expect(m.resolvePath(demo,["Local","available"])?.file).toBe(join(root,"library/src/inner.rs"));
+    expect(()=>m.resolvePath(demo,["Local","count"])).toThrow("不可見");
+    expect(()=>m.resolvePath(lib,["Threads","private"])).toThrow("不可見");
+    for (const name of ["instance","other","disabled"]) expect(m.resolvePath(lib,["Threads",name])).toBeUndefined();
+    const path=m.target(demo);
+    expect(()=>translate("use renamed::Threads::available; pub enum Marker { Item }",
+      path,m.resolver(demo,path,()=>undefined,true))).toThrow("尚未解析");
+    for (const arch of ["arm64","x64"]) {
+      const index=moduleIndex("compiler",join(out,arch),hostCfg(arch));
+      const file=join(process.cwd(),"compiler/rustc_thread_pool/src/lib.rs");
+      const direct=index.resolvePath(file,["crate","registry","Registry","current_num_threads"]);
+      expect(direct?.file).toBe(join(process.cwd(),"compiler/rustc_thread_pool/src/registry.rs"));
+      expect(direct?.kind).toBe("fn");
+      expect(index.resolvePath(file,["crate","Registry","current_num_threads"])).toEqual(direct);
+      const target=index.target(file);
+      const body=readFileSync(file,"utf8").match(/pub fn current_num_threads\(\)[^]*?\n}/)![0];
+      expect(()=>translate(body,target,index.resolver(file,target,()=>undefined,true))).toThrow("依賴未翻譯");
+    }
   });
 });
