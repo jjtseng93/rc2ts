@@ -12787,7 +12787,10 @@ test("trait function paths follow the trait binding without importing members or
       for (const method of ["required","provided"])
         expect(index.resolvePath(file,["Walk",method])?.file).toBe(inner);
       expect(index.resolvePath(file,["Walk","only_x64"])?.kind).toBe(arch==="x64" ? "fn" : undefined);
-      for (const id of ["Value","TAG","local","hidden"])
+      expect(index.resolvePath(file,["Walk","TAG"])).toMatchObject({file:inner,kind:"const",traitDeclaration:"Visit"});
+      expect(()=>translate("use renamed::Traverse::TAG; pub enum Marker { Item }",
+        index.target(file),index.resolver(file,index.target(file),()=>undefined,true))).toThrow("尚未解析");
+      for (const id of ["Value","local","hidden"])
         expect(index.resolvePath(file,["Walk",id])).toBeUndefined();
       expect(index.resolvePath(inner,["Hidden","hidden"])?.kind).toBe("fn");
       expect(()=>translate("use renamed::Traverse::required; pub enum Marker { Item }",

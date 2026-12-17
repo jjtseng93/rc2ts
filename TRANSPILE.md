@@ -3083,3 +3083,5 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 `HashTable<T, A = Global>` 將 `with_capacity` 放在 `impl<T> HashTable<T, Global>`。若呼叫端只寫出第一個引數，現在會在宣告模組解析尾端的具名預設型別，與實作端比對定義。呼叫端若有提供引數，則依其作用域查詢。同名但定義不同的型別、無法證明相等的重複參數，或完全省略接收型別引數的路徑，均不套用這項補全。
 
 `hashbrown` 另有一個未啟用的選用依賴名為 `alloc`，使 `extern crate alloc as stdalloc` 被錯誤攔截。現在明確的 extern 可查詢已提供的 sysroot。啟用的依賴仍優先，且別名不會自動引入原名。兩架構的泛型路徑都定位 192／203 處，新增一處 `HashTable::<SerializedDepNodeIndex>::with_capacity`。一般回呼、整樹 TS 與診斷不變。49 項相關測試與 307 檔嚴格型別檢查通過，擴充限定路徑後另跑 3 項測試，26 項斷言通過。
+
+完整測試發現一條舊斷言仍預期無法定位 trait 關聯常數。現在分別驗證普通路徑能取得 const 宣告，直接用 use 匯入該常數仍失敗。兩項相關測試、36 項斷言通過，五組匯入稽核報告不變。
