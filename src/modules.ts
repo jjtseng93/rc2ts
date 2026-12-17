@@ -7218,12 +7218,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (item && item.vis==="pub" && item.via.crate===lib && standardCrate(item.def.owner.crate)) return item;
   }
 
-  function traitInScope(from:Scope,trait:SymbolDef) {
-    const binding=lookup(from,trait.name,new Set()) ?? preludeItem(from,trait.name);
+  function traitInScope(from:Scope,trait:SymbolDef,frames:Use[][]) {
+    const cache=new Map<Use,Resolved|undefined>();
+    const named=(name:string)=>frames.length
+      ? imported(from,{path:[name],local:name,vis:"",glob:false},frames,cache,true)
+      : lookup(from,name,new Set());
+    const binding=named(trait.name) ?? preludeItem(from,trait.name);
     if (binding?.def===trait && visible(binding,from)) return true;
+    const seen=new Set<Scope>();
+    for (let i=0;i<frames.length;i++) {
+      for (const u of frames[i]) {
+        if (u.glob) {
+          const provider=imported(from,u,frames.slice(i),cache,true)?.def.module;
+          if (provider && aliases(provider)) return true;
+          continue;
+        }
+        if (u.local===trait.name) continue;
+        const item=u.local==="_" ? imported(from,u,frames.slice(i),cache,true) : named(u.local);
+        if (item?.def===trait && visible(item,from)) return true;
+      }
+    }
     // Renames may be inherited through globs. Check the final binding
     // in the caller as well, because an explicit item can shadow a glob.
-    const seen=new Set<Scope>();
     function aliases(scope:Scope):boolean {
       if (seen.has(scope)) return false;
       seen.add(scope);
@@ -7235,7 +7251,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         } else if (u.local!==trait.name) {
           const item=imported(scope,u);
           if (item?.def!==trait || !visible(item,scope)) continue;
-          if (scope===from || (u.local!=="_" && lookup(from,u.local,new Set())?.def===trait)) return true;
+          if (u.local==="_" ? scope===from : named(u.local)?.def===trait) return true;
         }
       }
       return false;
@@ -7243,7 +7259,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return aliases(from);
   }
 
-  function concreteMethod(from:Scope,receiver:Resolved,name:string) {
+  function concreteMethod(from:Scope,receiver:Resolved,name:string,frames:Use[][]) {
     const {def}=receiver;
     if (receiver.variant || !["struct","enum"].includes(def.kind) || def.owner.crate.sourceRoot!==root) return;
     let found:Resolved|undefined;
@@ -7251,7 +7267,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const target=receiverType(scope,impl.receiver);
       if (target?.def!==def || target.variant || !visible(target,scope)) continue;
       const trait=receiverType(scope,impl.trait) ?? (impl.trait.length===1 ? preludeItem(scope,impl.trait[0]) : undefined);
-      if (!trait?.def.traitFunctions?.has(name) || !visible(trait,scope) || !traitInScope(from,trait.def)) continue;
+      if (!trait?.def.traitFunctions?.has(name) || !visible(trait,scope) || !traitInScope(from,trait.def,frames)) continue;
       if (found) throw new SyntaxError("trait 方法不明確 "+def.name+"::"+name);
       found=reference({name,kind:"fn",owner:scope,vis:"pub"});
     }
@@ -7271,7 +7287,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!next) return;
       from=next;
     }
-    const {path,owner,fn}=context;
+    const {path,owner,fn,frames}=context;
     const bounds=parameterBounds(path[0],owner,fn);
     if (bounds) {
       if (path.length!==2) return;
@@ -7285,16 +7301,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (found) return pathResult(reference({name:path[1],kind:"fn",owner:found.owner,vis:"pub"}));
       return;
     }
-    if (path[0]!=="Self") return resolveInScope(from,path);
+    if (path[0]!=="Self") return resolveInScope(from,path,undefined,frames);
     const receiver=owner && selfType(owner);
-    if (receiver) return resolveInScope(from,[...receiver,...path.slice(1)]);
+    if (receiver) return resolveInScope(from,[...receiver,...path.slice(1)],undefined,frames,true);
   }
 
-  function resolveInScope(from:Scope,path:string[],namespace?:"macro") {
-    let item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
+  function resolveInScope(from:Scope,path:string[],namespace?:"macro",frames:Use[][]=[],self=false) {
+    const cache=new Map<Use,Resolved|undefined>();
+    function lookupPath(parts:string[],prefix=false) {
+      // A use inside the method can introduce a trait, but cannot change
+      // the receiver named in the enclosing impl header.
+      if (self || !frames.length) return follow(from,parts,new Set(),false,prefix);
+      return imported(from,{path:parts,local:parts[0],vis:"",glob:false},frames,cache,prefix);
+    }
+    let item = namespace==="macro" ? macroPath(from,path,new Set()) : lookupPath(path);
     if (!item && !namespace && path.length===1) item=preludeItem(from,path[0]);
     if (!item && !namespace && path.length>=2) {
-      let receiver=follow(from,path.slice(0,-1),new Set(),false,true);
+      let receiver=lookupPath(path.slice(0,-1),true);
       if (!receiver && path.length===2) {
         receiver=preludeItem(from,path[0]);
         if (receiver?.def.kind==="enum") item=member(receiver,path[1],new Set());
@@ -7312,7 +7335,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const {def}=receiver;
         if (def.kind==="trait" && def.traitFunctions?.has(name))
           item=reference({name,kind:"fn",owner:def.owner,vis:"pub"});
-        else item=inherentFunction(from,receiver,name,true) ?? concreteMethod(from,receiver,name);
+        else item=inherentFunction(from,receiver,name,true) ?? concreteMethod(from,receiver,name,frames);
       }
     }
     if (item) return pathResult(item);

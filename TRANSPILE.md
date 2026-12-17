@@ -2977,3 +2977,13 @@ resolvePathAt 現在會查找函式、impl、trait 標頭中的直接約束與 w
 兩個測試共 38 項斷言，涵蓋遮蔽、同名方法衝突、內層函式和跨 crate 的 Idx。六處 I、R、S、T 的 new 均能找到 rustc_index/src/idx.rs。傳入標準庫後 B::into 可找到 core 的 Into 宣告，再提供快取與 ../rust/Cargo.lock，V::from_index 也能找到 ena 0.14.4 的 UnifyKey。未提供 ena 原始碼時保持未解析。
 
 ARM64 和 x64 的 388 處回呼抽查結果完全一致。提供標準庫能定位 339 處，加上鎖定版本的依賴後可定位 340 處。Bun check --strict 通過 306 檔。
+
+### 在原始碼位置查詢區塊匯入
+
+已讓 resolvePathAt 依詞法作用域收集函式內的 use，交由既有的區塊名稱解析器處理。支援稍後宣告的匯入、群組、改名、萬用匯入、內層遮蔽和匿名 trait 匯入。方法內的 use 可讓 trait 生效，但不會改變 impl 標頭中 Self 所代表的型別。
+
+驗證 rustc_mir_build 的 Reason::ConstantParameter、rustc_codegen_llvm 的 Dk::InlineAsm 和 rustc_ast 的 AssocOp::*。使用標準庫和鎖定版本依賴時，新找到 rustc_lint/src/non_ascii_idents.rs 的 GeneralSecurityProfile::identifier_allowed，對應 unicode-security 0.1.3 的 trait 宣告。兩個架構的回呼定位結果均從 340／388 增至 341／388。
+
+此階段重跑 78 項路徑與區塊測試，1,428 項斷言全部通過。新增的 compiler 實例另通過 18 項斷言。Bun check --strict 通過 306 檔。
+
+區塊查詢改動前的完整測試共 406 項通過，0 項失敗。五組匯入稽核報告與前版完全一致，兩個架構的整樹重建各完成 42 檔，輸出及診斷沒有變化。

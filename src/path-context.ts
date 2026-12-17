@@ -1,10 +1,10 @@
 import {configure,groupEnd,rustTokens} from "./rust";
-import {visibility} from "./use";
+import {readDirective,visibility,type Directives,type Use} from "./use";
 
 // Collect only groups enclosing the requested token. Completed items in
 // sibling blocks must not contribute a receiver or an inline module.
 function enclosingHeaders(t:string[],at:number) {
-  const headers:string[][]=[];
+  const headers:{tokens:string[];open:number;end:number}[]=[];
   let start=0;
   for (let i=0;i<at;i++) {
     if (t[i]===";") start=i+1;
@@ -19,7 +19,7 @@ function enclosingHeaders(t:string[],at:number) {
     // Ordinary names inside macro arguments can be looked up at the
     // invocation. Self needs an actual impl, not a generated template.
     if (t[i-1]==="!" && t[at]==="Self") return;
-    if (t[i]==="{") headers.push(t.slice(start,i));
+    if (t[i]==="{") headers.push({tokens:t.slice(start,i),open:i,end});
     start=i+1;
   }
   if (t.slice(start,at).includes("use")) return;
@@ -42,6 +42,19 @@ function headerStart(t:string[]) {
   return i;
 }
 
+// A block-level use is in scope before its textual declaration too.
+// Skip sibling blocks and macro argument groups, including captures use<T>.
+function blockUses(t:string[],open:number,end:number) {
+  const d:Directives={uses:[],modules:[]};
+  for (let i=open+1;i<end-1;) {
+    if (["(","[","{"].includes(t[i])) i=groupEnd(t,i);
+    else if (t[i]==="use" && t[i+1]!=="<" && ["{",";","}"].includes(t[i-1]))
+      i=readDirective(t,i,d);
+    else i++;
+  }
+  return d.uses;
+}
+
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   const index=offsets.indexOf(offset);
@@ -61,14 +74,15 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   }
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
-  const modules:string[]=[];
+  const modules:string[]=[],frames:Use[][]=[];
   let owner:string[]|undefined,fn:string[]|undefined;
-  for (const header of headers) {
+  for (const {tokens:header,open,end} of headers) {
     const i=headerStart(header);
     switch (header[i]) {
       case "macro": case "use": return;
       case "mod":
         modules.push(header[i+1]);
+        frames.length=0;
         owner=fn=undefined;
         break;
       case "trait": case "impl":
@@ -80,6 +94,10 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
         fn=header.slice(i);
         break;
     }
+    if (fn) {
+      const uses=blockUses(t,open,end);
+      if (uses.length) frames.unshift(uses);
+    }
   }
-  return {path,modules,owner,fn};
+  return {path,modules,owner,fn,frames};
 }

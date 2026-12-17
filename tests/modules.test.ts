@@ -13013,3 +13013,81 @@ test("compiler index callbacks point to the imported Idx trait across impl and w
     }
   }
 },30000);
+
+test("positioned queries resolve late, grouped and shadowed block imports in their lexical frame",async()=>{
+  const source=`pub mod model {
+    pub enum Item { First }
+    impl Item { pub fn value() {} }
+    pub trait Build { fn make(); }
+    impl Build for Item { fn make() {} }
+}
+pub mod other { pub enum Item { Second } }
+pub mod bridge { pub use crate::model::Build as Factory; }
+impl model::Item {
+    fn test() {
+        use crate::other as model;
+        use crate::bridge::*;
+        let via_self = Self::make;
+    }
+}
+use crate::other::Item as Kind;
+fn pick() {
+    let before = Kind::First;
+    use crate::model::{self as m, Item as Kind};
+    let method = Kind::value;
+    let grouped = m::Item::First;
+    let absent = Kind::make;
+    {
+        let active = Kind::make;
+        use m::Build as _;
+    }
+    {
+        use crate::other::*;
+        let inner = Item::Second;
+    }
+    {
+        use crate::other::Item as Kind;
+        let renamed = Kind::Second;
+        let hidden = Kind::First;
+    }
+    let after = Kind::First;
+    let outside = Kind::make;
+}
+fn sibling() { let sibling = Kind::Second; }
+fn ambiguous() {
+    use crate::model::*;
+    use crate::other::*;
+    let conflict = Item::First;
+}`;
+  await fixture({"library/Cargo.toml":library,"library/src/lib.rs":source},async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"library/src/lib.rs");
+    const at=(name:string)=>{
+      const prefix="let "+name+" = ";
+      return index.resolvePathAt(file,source.indexOf(prefix)+prefix.length);
+    };
+    for (const id of ["before","grouped","after"]) expect(at(id)?.variant).toBe("First");
+    for (const id of ["inner","renamed","sibling"]) expect(at(id)?.variant).toBe("Second");
+    for (const id of ["hidden","absent","outside"]) expect(at(id)).toBeUndefined();
+    for (const id of ["method","active","via_self"]) expect(at(id)?.inline).toEqual(["model"]);
+    expect(()=>at("conflict")).toThrow("萬用匯入名稱衝突");
+  });
+});
+
+test("compiler block imports locate aliases and enum globs at the use site",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"] as const) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [caller,expr,variant,provider] of [
+      ["rustc_mir_build/src/builder/scope.rs","Reason::ConstantParameter","ConstantParameter","rustc_mir_build/src/diagnostics.rs"],
+      ["rustc_codegen_llvm/src/llvm/diagnostic.rs","Dk::InlineAsm","InlineAsm","rustc_codegen_llvm/src/llvm/ffi.rs"],
+      ["rustc_ast/src/util/parser.rs","Some(Assign)","Assign","rustc_ast/src/util/parser.rs"],
+    ]) {
+      const file=join(root,caller),source=readFileSync(file,"utf8");
+      const offset=source.indexOf(expr);
+      expect(offset).toBeGreaterThanOrEqual(0);
+      const found=index.resolvePathAt(file,offset+(expr.startsWith("Some(") ? 5 : 0));
+      expect(found?.file).toBe(join(root,provider));
+      expect(found?.variant).toBe(variant);
+    }
+  }
+},30000);
