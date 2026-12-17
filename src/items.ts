@@ -185,9 +185,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const packageNamespaces=new Map<string,string>();
   const globReferences=new Set<string>();
   const frames: Directives["uses"][] = [];
-  function qualified(parts:string[],asType:boolean) {
+  function qualified(parts:string[],asType:boolean,recordField=false) {
     const binding=!asType && parts.length===2 ? uses.find(u=>!u.vis && !u.glob && u.local===parts[0]) : undefined;
-    const resolved=resolveUse.qualified?.(parts,nested,asType,frames,binding);
+    const resolved=resolveUse.qualified?.(parts,nested,asType,frames,binding,recordField);
     if (resolved?.binding) {
       const binding=resolved.binding;
       // A translated excerpt may include a use absent from the indexed
@@ -296,7 +296,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   let constLength:{name:string;used:boolean;imports:Set<string>}|undefined;
   const tupleFields=new Map<string,string[]>();
   const iteratorTuples=new Map<string,string[]>();
-  function type(context?:"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
+  const crateFields=new Map<string,string>();
+  function type(context?:"recordField"|"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
     if (standardSelf && take("Self")) {
       if (take("::")) {
         const slot=ident();
@@ -422,10 +423,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (peek()==="::" || tokens[pos+1]==="::") {
       const start=pos;
       const parts=segments();
-      const ref=qualified(parts,true);
+      const ref=qualified(parts,true,context==="recordField");
       if (!ref) throw new SyntaxError("需要模組解析器 "+parts.join("::"));
       if (ref.packageType) {
-        const {spec,namespace,arity}=ref.packageType;
+        const {spec,namespace,arity,crateModule}=ref.packageType;
+        if (crateModule) {
+          if (bindings.has("crate") || (crateFields.has(crateModule) && crateFields.get(crateModule)!==spec))
+            throw new SyntaxError("crate 型別命名空間衝突 "+crateModule);
+          crateFields.set(crateModule,spec);
+        }
         // Qualified type members do not read same-named local values.
         for (let i=start;i<pos;i++) erasedPositions.add(i);
         if ((namespace && bindings.has(namespace)) || typeParams.has(namespace ?? parts[0])) throw new SyntaxError("套件型別名稱衝突 "+(namespace ?? parts[0]));
@@ -1372,7 +1378,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (!isStruct && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
       expect(":");
       const start=pos;
-      const ty = constructor ? constructorField() : type();
+      const ty = constructor ? constructorField() : type(isStruct ? "recordField" : undefined);
       if (isStruct) recordStaticField(field,start,ty);
       const comma = take(",");
       fields.push(`${indent}${field}: ${ty}${comma ? "," : ""}`);
@@ -4074,6 +4080,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         prelude.add(spec + " } from " + JSON.stringify(compatPath) + ";");
       }
     }
+  }
+  if (crateFields.size) {
+    if (!resolveUse.crateFields || directives.localTypeGroup || directives.payloadExports)
+      throw new SyntaxError("無法合併 crate 欄位宣告");
+    const spec=resolveUse.crateFields(crateFields);
+    const line="import type * as crate from "+JSON.stringify(spec)+";";
+    if (source && !hoisted.length && !prelude.size && items.length===1 &&
+        /^export interface /m.test(items[0]) && declarations.every(d=>d.startsWith("export * as "))) {
+      const normal=[[...declarations,line].join("\n"),items[0]].join("\n\n")+"\n";
+      if (similarity(source,normal)<0.6) {
+        const record=items[0].replace(/^export interface /m,"export declare class ")
+          .replace(/^    (\w+): (.+?),?$/gm,"    public $1: $2;");
+        const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+        for (const binding of [line,line.replace("import type ","import ")]) {
+          const candidate=[[...declarations,binding].join("\n"),record].join("\n\n")+"\n";
+          if (similarity(source,candidate)>=0.6 && bun.transformSync(candidate)===bun.transformSync(normal))
+            return candidate;
+        }
+      }
+    }
+    prelude.add(line);
   }
   if (source && resolveUse.compatPath && !hoisted.length && items.length===1 && staticFields.size &&
       /^export interface /m.test(items[0]) && !bindings.has("$static") && !bindings.has("str") &&

@@ -7880,3 +7880,34 @@ test("JoinSemiLattice reexports validate the original type-only signature throug
     expect(await route()).toEqual(["./rustc_mir_dataflow/src/lib.ts"]);
   });
 },20000);
+
+test("crate-relative record fields keep same-named query and hook providers distinct",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_middle/src/util/mod.rs");
+  const src=readFileSync(file,"utf8"),child=join(root,"rustc_middle/src/util/bug.rs");
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch)),target=m.target(file);
+      const outputs=new Map([[child,"export function provide() {}"]]);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,p=>outputs.get(p),true));
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("public queries: crate.queries.Providers;");
+      expect(ts).toContain("public hooks: crate.hooks.Providers;");
+      const js=new Bun.Transpiler({loader:"ts",trimUnusedImports:true}).transformSync(ts);
+      expect(new Bun.Transpiler({loader:"js"}).scan(js).imports.map(i=>i.path)).toEqual(["./bug"]);
+      outputs.set(file,ts);
+      await m.writePaths(outputs,true);
+      const types=readFileSync(join(dest,"rustc_middle/src/util/@mod.d.ts"),"utf8");
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      for (const mod of ["queries","hooks"]) {
+        const key="crate-types/rustc_middle/"+mod;
+        expect(types).toContain('export type * as '+mod+' from "'+key+'";');
+        expect(readFileSync(join(dest,paths[key][0]),"utf8")).toContain('"type:rustc_middle::'+mod+'::Providers"');
+      }
+      expect(()=>run(src.replace("hooks::Providers","hooks::Missing"))).toThrow();
+      expect(()=>run(src.replace("hooks::Providers","hooks::Providers<bool>"))).toThrow("型別參數");
+      outputs.delete(child);
+      expect(()=>run(src)).toThrow("依賴未翻譯");
+    }
+  });
+},30000);

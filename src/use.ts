@@ -50,9 +50,10 @@ export type Directives = {
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
+  crateFields?:(modules:ReadonlyMap<string,string>)=>string;
   implPath?:(path:string[],nested:string[],kind:"trait"|"receiver"|"inherent")=>{arity:number;lifetimes:number;local:boolean};
-  qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use)=>
-    {name:string; layout?:EnumLayout; generic?:boolean; binding?:Use; packageType?:{spec:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
+  qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use,recordField?:boolean)=>
+    {name:string; layout?:EnumLayout; generic?:boolean; binding?:Use; packageType?:{spec:string;crateModule?:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
   compositeAlias?:(name:string,region:string,body:string[],uses:Use[])=>{code:string;namespace:string;imports:string[];consumed:Set<string>;path:string;members:Set<string>;providers:Set<string>;

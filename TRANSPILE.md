@@ -1936,3 +1936,11 @@ lattice.rs 可產生 JoinSemiLattice<Self>，但 framework/mod.rs 的 pub use �
 最小轉送測資只有 mod 和一條 pub use，相似度 24.64%，僅在暫存測試中使用。另用 SSA 十個完整子模組和排除 builder、backend、write 的 traits/mod.rs 片段驗證，十檔均達 60%，片段為 60.14%。原始 GCC coverageinfo.rs 仍為 60.78%，改用 crate 和 super 行內路徑的測資分別為 60.43% 和 60.16%。兩架構各 340 檔通過嚴格檢查，ARM64 Native AOT causes 0，Bun、ARM64 原生和 QEMU x64 下的 Bun 皆得到 true。x64 尚未驗證原生 AOT。
 
 完整測試 263 項通過，另以擴充後的 SSA CodegenMethods 測試驗證原始 GCC 消費端及錯誤轉送。合併稽核 2,277 檔、零失敗。兩架構整樹各完整翻譯 26 檔，各有 34 檔以「依賴未翻譯」為首個錯誤。
+
+### 結構欄位的 crate 相對型別匯入
+
+`crate::queries::Providers` 和 `crate::hooks::Providers` 同名但來自不同的巨集展開。現在直接寫在公開 struct 欄位上的 `crate::模組::型別` 可從原模組驗證可見性、型別及泛型參數，透過當前檔案的宣告檔轉送型別命名空間。每個 crate 都有自己的相對路徑，不會把 crate 放到全域 tsconfig 共用。來源為已翻譯的模組時仍走原本的模組匯入。
+
+rustc_middle/src/util/mod.rs 首先用 interface、明確 type 匯入產生 57.53% 的版本。改用 declare class 的 public 欄位，加上由 Bun 確認擦除後 JS 完全相同的命名空間匯入，達到 60.10%。測試提供暫時的 bug 子模組，確認執行期只引用它，並拒絕不存在的欄位型別、錯誤泛型數量和缺少子模組。兩架構各 257 檔通過嚴格檢查，ARM64 Native AOT causes 0，Bun、ARM64 原生及 QEMU x64 下的 Bun 皆得到 true true。尚未翻譯實際的 bug.rs，整樹仍各完整翻譯 26 檔。
+
+完整測試 264 項通過。2,277 檔合併稽核和整樹輸出與前一版相同。

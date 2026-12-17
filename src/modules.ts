@@ -4302,9 +4302,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         throw new SyntaxError("無法確認實作"+(kind==="trait" ? " trait " : "型別 ")+path.join("::"));
       return {arity:def.parameters.length,lifetimes:def.lifetimes ?? 0,local:def.owner===scope};
     };
+    if (aliases && managed) resolveItems.crateFields=modules=>{
+      const name="@"+basename(dest,".ts");
+      const body=[...modules].map(([id,spec])=>"export type * as "+id+" from "+JSON.stringify(spec)+";");
+      typePaths.request(resolve(file),rustPath(scopeAt([]),"@fields"),join(dirname(dest),name+".d.ts"),()=>body.join("\n")+"\n");
+      return "./"+name;
+    };
     // A path in a signature or expression may name a module without a
     // separate use. Feed any missing binding through the same import pass.
-    resolveItems.qualified=(path,nested,type,frames,explicitUse)=>{
+    resolveItems.qualified=(path,nested,type,frames,explicitUse,recordField)=>{
       const first=path[0];
       const absolute=first==="";
       const anchored=["crate","self","super"].includes(first);
@@ -4438,6 +4444,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (type && (item.variant || !["struct","enum","type"].includes(item.def.kind))) {
         throw new SyntaxError("路徑不是型別 "+path.join("::"));
+      }
+      // Crate-qualified fields name a namespace relative to this crate.
+      // Do not publish a global "crate" alias shared by unrelated crates.
+      if (recordField && type && first==="crate" && path.length===3 && !nested.length && !inBlock &&
+          managed && aliases && dep!==scope && dep===item.via && item.name===path[2] &&
+          tsName(path[1])===path[1] && ["struct","type"].includes(item.def.kind)) {
+        const ref=compilerType(item,false,"crate-types");
+        if (ref) return {name:path.join("."),packageType:{...ref,crateModule:path[1]}};
       }
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
           !stringEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
