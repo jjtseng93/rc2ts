@@ -106,8 +106,28 @@ export function matchesReceiver(pattern:Pattern[],actual:string[][],
   });
 }
 
+// In `impl<D: Delegate<Cx = X>, X> Graph<D>`, D determines X.
+// A plain bound such as D: Delegate<X> doesn't constrain X this way.
+// Follow only direct equalities on parameters already tied to the receiver.
+function constrainedParameters(clauses:string[][],missing:Set<string>) {
+  const edges=new Map<string,string[]>();
+  for (const clause of clauses) {
+    if (clause[1]!==":") continue;
+    const bound=appliedType(clause.slice(2));
+    if (!bound || !bound.parts.every(arg=>arg.length===3 && arg[1]==="=")) continue;
+    const outputs=edges.get(clause[0]) ?? [];
+    for (const arg of bound.parts) outputs.push(arg[2]);
+    edges.set(clause[0],outputs);
+  }
+  const queue=[...edges.keys()].filter(name=>!missing.has(name));
+  for (const name of queue) {
+    for (const output of edges.get(name) ?? []) if (missing.delete(output)) queue.push(output);
+  }
+  return !missing.size;
+}
+
 // A specialized impl (e.g. impl Pool<u8>) cannot supply a method for
-// arbitrary Pool<T>. Only lifetime parameters may be absent from the receiver.
+// arbitrary Pool<T>. Check parameters missing from the receiver below.
 function receiver(t:string[],i:number,end:number) {
   const params=t[i]==="<" ? list(t,i) : {next:i,parts:[]};
   if (!params) return;
@@ -115,7 +135,7 @@ function receiver(t:string[],i:number,end:number) {
   const path=[t[i++]];
   while (t[i]==="::") { i++; path.push(t[i++]); }
   if (path.some(part=>!/^\w+$/.test(part))) return;
-  let pattern:Pattern[]|undefined;
+  let pattern:Pattern[]|undefined,missing:Set<string>|undefined;
   if (params.parts.length) {
     const args=t[i]==="<" ? list(t,i) : {next:i,parts:[]};
     if (!args) return;
@@ -123,11 +143,13 @@ function receiver(t:string[],i:number,end:number) {
     const parsed=patterns(args.parts,names);
     if (!parsed) return;
     if (parsed.some(arg=>arg.kind!=="param")) pattern=parsed;
-    if ([...names].some(id=>!id.startsWith("'"))) return;
+    for (const name of names) if (name.startsWith("'")) names.delete(name);
+    if (names.size) missing=names;
     i=args.next;
   }
   // Only accept a where clause after the complete type. In particular,
   // "impl Trait for Type where ..." must never contribute inherent items.
+  const where=i;
   if (t[i]==="where") {
     while (++i<end && t[i]!=="{") {
       if (t[i]==="(" || t[i]==="[") i=groupEnd(t,i)-1;
@@ -138,7 +160,18 @@ function receiver(t:string[],i:number,end:number) {
       }
     }
   }
-  if (i<end && t[i]==="{") return {path,body:i,pattern};
+  if (i>=end || t[i]!=="{") return;
+  if (missing) {
+    const clauses=[...params.parts];
+    if (where<i) {
+      const extra=list(["<",...t.slice(where+1,i),">"],0);
+      if (!extra) return;
+      const declared=new Set(params.parts.map(p=>p[0]));
+      for (const part of extra.parts) if (declared.has(part[0])) clauses.push(part);
+    }
+    if (!constrainedParameters(clauses,missing)) return;
+  }
+  return {path,body:i,pattern};
 }
 
 function selfParameter(p?:string[]) {

@@ -3057,3 +3057,11 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 原先只對方法建立索引，漏掉了 `HasBottom` 的 `BOTTOM`。索引現在區分 `const` 與 `fn`，依型別固有項目、可見 trait 的順序查詢，泛型實作仍只標示 trait 宣告。函式轉譯流程不會把常數當作零參數函式。
 
 兩架構的泛型抽查都定位到 186／203 處，其中 58 處為 trait 宣告。新增兩處 `FlatSet::<Scalar>::BOTTOM`。原有 388 筆回呼的結果不變。相關測試 36 項、616 項斷言通過，Bun check --strict 通過 307 檔。兩架構的整樹輸出和診斷與前版完全一致，未重跑 Native AOT。
+
+### impl 標頭的關聯型別等式
+
+`impl<D: Delegate<Cx = X>, X: Cx> SearchGraph<D>` 的接收型別未直接寫出 `X`。舊索引把這種標頭視為缺少約束。現在會從接收型別中出現的參數出發，沿著標頭和 where 子句中的直接關聯型別等式追蹤其他參數。只有普通泛型引數、反向等式、無起點循環或仍有參數未受約束時都會略過。這項檢查只用於索引 impl 宣告，不會求解任意 trait 條件或推導具體關聯型別。
+
+兩個架構都新增 `SearchGraph::<D>::new` 和經由別名查詢的 `SearchGraph::<D>::evaluate_root_goal_for_proof_tree`。泛型路徑定位達到 188／203，兩份記錄逐筆相同。尚有 15 處未定位，包含巨集樣板和外部依賴中的路徑。
+
+巢狀泛型階段的完整測試 418 項通過。加入關聯常數和等式後重跑相關測試 37 項、624 項斷言通過，Bun check --strict 通過 307 檔。兩架構的一般回呼報告、整樹 TS 輸出和診斷與前版相同，未重跑 Native AOT。

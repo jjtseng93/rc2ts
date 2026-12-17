@@ -13480,3 +13480,29 @@ test("associated constants use trait visibility and prefer inherent values",asyn
     expect(()=>at("g")).toThrow("trait 關聯常數不明確");
   });
 });
+
+test("inherent impls can bind omitted parameters through associated type equalities",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub trait Link { type Next; }
+      pub trait Input<T> {}
+      pub struct Graph<D>(D);
+      impl<D: Link<Next = X>, X> Graph<D> { pub fn direct() {} }
+      impl<D, X> Graph<D> where D: crate::Link<Next = X> { pub fn clause() {} }
+      impl<D, X: Link<Next = Y>, Y> Graph<D> where D: Link<Next = X> { pub fn chain() {} }
+      impl<D: Input<X>, X> Graph<D> { pub fn loose() {} }
+      impl<D, X: Link<Next = Y>, Y: Link<Next = X>> Graph<D> { pub fn cycle() {} }
+      impl<D, X> Graph<D> where X: Link<Next = D> { pub fn reverse() {} }
+      impl<D: Link<Next = X>, X, Y> Graph<D> { pub fn incomplete() {} }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::Graph as Network;
+      fn run<D: renamed::Link>() { Network::<D>::direct(); }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    expect(index.resolvePathAt(file,source.indexOf("Network::<"))?.name).toBe("direct");
+    for (const name of ["direct","clause","chain"])
+      expect(index.resolvePath(file,["Network",name])?.file).toBe(join(root,"library/src/lib.rs"));
+    for (const name of ["loose","cycle","reverse","incomplete"])
+      expect(index.resolvePath(file,["Network",name])).toBeUndefined();
+  });
+});
