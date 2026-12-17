@@ -8,7 +8,7 @@ import { genericChoice, tupleFields, tupleMembers, tupleProjection, type TuplePa
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
 import { macroEnum } from "./macro-enum";
-import { numericEnum, packageEnum } from "./unit-enum";
+import { literalMatch, enumWithMatches, type LiteralMatch, numericEnum, packageEnum } from "./unit-enum";
 import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type EnumNamespace, type ForwardMember } from "./declaration-imports";
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
 import { containsAlias, projectAliases, type ModuleAlias } from "./module-paths";
@@ -98,6 +98,7 @@ type Scope = Directives & {
   inputs: Map<string,ProcInput>;
   calls: {path:string[]; args:string[]; impl?:string[]}[];
   derefs?:Map<string,{field:string;target:string}>;
+  enumMatches?:Map<string,LiteralMatch[]>;
   enumAccessors?:Map<string,string>;
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
@@ -474,6 +475,13 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (!foreign && (!scope.names.has(name) || scope.names.get(name)?.kind==="enum")) {
           for (let j=end+3;j<i-1;j++) {
             if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+            if (tokens[j]==="pub" && tokens[j+1]==="fn" && tokens[j+4]==="self") {
+              const method=literalMatch(tokens,j,name);
+              if (method) {
+                const table=scope.enumMatches ??= new Map();
+                table.set(name,[...table.get(name) ?? [],method]);
+              }
+            }
             if (tokens[j]==="pub" && tokens[j+1]==="fn" && tokens.slice(j+3,j+8).join(" ")==="( & self ) ->" &&
                 tokens[j+9]==="{") (scope.enumAccessors ??= new Map()).set(name+"::"+tokens[j+2],tokens[j+8]);
           }
@@ -734,6 +742,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function projectUnit(def:SymbolDef,body:string[],key:string) {
     const projection=numericEnum(def.name,body,key,def.deriveDefault);
     if (projection.selected) enumDefaults.set(def,{exported:projection.hasDefault,member:projection.selected});
+    const methods=def.owner.enumMatches?.get(def.name);
+    if (methods && projection.variants && def.enumBody===body && !def.expansion && !projection.selected)
+      return enumWithMatches(def.name,body,projection.ts,projection.variants,methods,compatSpecifier);
     return projection.ts;
   }
   const dependencyPaths=generatedImports(out,"dep:");
@@ -4470,7 +4481,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       paths.set(name,path);
     }
     for (const [file,ts] of outputs) {
-      if (runtimeCompatUsers.has(file) || ts.includes(' from "'+compatSpecifier+'";') ||
+      if (runtimeCompatUsers.has(file) || enumPaths.imports(file,compatSpecifier) || ts.includes(' from "'+compatSpecifier+'";') ||
           [...namespaceRequests.get(file) ?? []].some(r=>typeof r!=="string" && r.extra?.some(e=>e.from===compatSpecifier)))
         compatUsers.add(disk(file));
       for (const [name,{dep,via}] of moduleAliases.get(file) ?? []) {

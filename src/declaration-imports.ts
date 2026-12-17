@@ -49,7 +49,11 @@ export function generatedImports(out:string,prefix:string) {
     }
     return users.size ? Object.fromEntries([...users].sort(([a],[b])=>a.localeCompare(b))) : undefined;
   }
-  return {request,write};
+  function imports(file:string,specifier:string) {
+    const from=' from "'+specifier+'";';
+    return [...consumers.get(file) ?? []].some(spec=>providers.get(spec)?.body.includes(from));
+  }
+  return {request,write,imports};
 }
 
 // Rust places lifetime parameters before types. Keep their arity separate

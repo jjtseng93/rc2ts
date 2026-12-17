@@ -1,5 +1,6 @@
 import { u64, ArrayIter, type ExactSizeIterator, type Fixed, type Pair, type mut } from "../src/compat";
 import { checkedConstructors, constructorObject } from "../src/record-constants";
+import { literalMatch, enumWithMatches, numericEnum } from "../src/unit-enum";
 import { indexType } from "../src/index-type";
 import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
@@ -5291,6 +5292,29 @@ test("SSA base types group imported declarations and project the two vector defa
   });
 });
 
+test("numeric enum methods require complete disjoint literal arms and preserve source order",()=>{
+  const source=readFileSync("compiler/rustc_abi/src/lib.rs","utf8");
+  const start=source.indexOf("pub enum Float {");
+  const declaration=source.slice(start,source.indexOf("\n}",start)+2);
+  const methods=source.slice(source.indexOf("pub fn ty_str(self)",start),source.indexOf("\n}",source.indexOf("pub fn is_ieee(self)",start)));
+  const body=rustTokens(declaration).slice(4,-1);
+  const {ts,variants}=numericEnum("Float",body,"Float");
+  function render(source:string) {
+    const tokens=rustTokens(source);
+    const matches=[0,tokens.lastIndexOf("pub")].map(i=>literalMatch(tokens,i,"Float")!);
+    return enumWithMatches("Float",body,ts,variants!,matches,"@rc2ts/compat");
+  }
+  const output=render(methods);
+  expect(output).toContain('export const is_ieee = cases(Float,');
+  expect(similarity(declaration+"impl Float {"+methods+"}",output)).toBeGreaterThanOrEqual(.6);
+  for (const pattern of ["F16","F16 | F16","F16 | F32 | Other","F16 | F32 | F16B"])
+    expect(render(methods.replace("F16 | F32",pattern))).toBe(ts);
+  const predicate=methods.slice(methods.indexOf("pub fn is_ieee"));
+  for (const invalid of ["use Other::*","use Float::*; let x = 0","use Float::F16"])
+    expect(literalMatch(rustTokens(predicate.replace("use Float::*",invalid)),0,"Float")).toBeUndefined();
+  expect(literalMatch(rustTokens(predicate.replace("=> true","=> test()")),0,"Float")).toBeUndefined();
+});
+
 test("SSA derived methods verify local and imported parents before dispatching ABI variants",async()=>{
   const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/traits/type_.rs");
   const misc=join(root,"rustc_codegen_ssa/src/traits/misc.rs");
@@ -5331,6 +5355,11 @@ use super::misc::MiscCodegenMethods;
       }
       const b=new Backend();
       const {Integer,Float}=await import(join(dest,paths.rustc_abi[0]));
+      const {ty_str,is_ieee}=await import(join(dest,paths["enum:rustc_abi::Float"][0]));
+      const variants=[Float.F16,Float.F16B,Float.F32,Float.F64,Float.X87F80,Float.F128,Float.PpcF128];
+      expect(variants.map(ty_str)).toEqual(["f16","f16b","f32","f64","x87_f80","f128","ppcf128"]);
+      expect(variants.map(is_ieee)).toEqual([true,false,true,true,false,true,false]);
+      expect(()=>is_ieee(-1)).toThrow(RangeError);
       expect(["I8","I16","I32","I64","I128"].map(id=>b.type_from_integer(Integer[id]))).toEqual([8,16,32,64,128]);
       expect(["F16","F16B","F32","F64","X87F80","F128","PpcF128"].map(id=>b.type_from_float(Float[id])))
         .toEqual([16,17,32,64,80,128,129]);

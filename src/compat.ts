@@ -251,3 +251,21 @@ export function debug_assert(condition: bool): void {
 export function unreachable(): never {
   throw new Error("internal error: entered unreachable code");
 }
+
+// Build once at module initialization. Calls use numeric discriminants.
+export function cases<E extends Record<string,string|number>, T extends boolean|string>(variants:E, arms:Record<string,T>) {
+  const table=new Map<number,T>();
+  const ids=new Map(Object.entries(variants));
+  for (const [pattern,value] of Object.entries(arms)) {
+    for (const name of String(pattern).split("|")) {
+      const key=ids.get(String(name));
+      if (typeof key!=="number" || table.has(key)) throw new Error("invalid enum pattern");
+      table.set(key,value);
+    }
+  }
+  return (self:Extract<E[keyof E],number>):T=>{
+    const value=table.get(self);
+    if (value===undefined) throw new RangeError("unknown enum variant");
+    return value;
+  };
+}

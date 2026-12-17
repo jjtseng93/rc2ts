@@ -8,3 +8,18 @@ export enum Float {
     F128,
     PpcF128,
 }
+
+import { cases } from "@rc2ts/compat";
+export const ty_str = cases(Float, {
+    F16: "f16",
+    F16B: "f16b",
+    F32: "f32",
+    F64: "f64",
+    X87F80: "x87_f80",
+    F128: "f128",
+    PpcF128: "ppcf128"
+});
+export const is_ieee = cases(Float, {
+    "F16|F32|F64|F128": true,
+    "F16B|X87F80|PpcF128": false
+});

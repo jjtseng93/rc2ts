@@ -85,5 +85,52 @@ export function numericEnum(name:string,body:string[],identity:string,deriveDefa
     const extended=ts+"\nexport default () => "+name+"."+selected+";";
     if (similarity(source,extended)>=0.6) return {ts:extended+"\n",hasDefault:true,selected};
   }
-  return {ts:ts+"\n",hasDefault:false,selected};
+  return {ts:ts+"\n",hasDefault:false,selected,variants:variants.map(v=>v.name)};
+}
+
+export type LiteralMatch={id:string;source:string;arms:{names:string[];value:string}[]};
+
+// Only inherent, consuming methods whose entire body is a local variant
+// glob and an exhaustive literal match can be reduced to a lookup.
+export function literalMatch(tokens:string[],start:number,name:string):LiteralMatch|undefined {
+  const id=tokens[start+2];
+  if (tokens.slice(start+3,start+7).join(" ")!=="( self ) ->" ||
+      !/^[a-zA-Z_]\w*$/.test(id) || tsName(id)!==id || [name,"cases","__proto__"].includes(id)) return;
+  let i=start+7;
+  const bool=tokens[i]==="bool";
+  if (bool) i++;
+  else if (tokens.slice(i,i+4).join(" ")==="& ' static str") i+=4;
+  else return;
+  if (tokens.slice(i,i+9).join(" ")!=="{ use "+name+" :: * ; match self {") return;
+  i+=9;
+  const arms:LiteralMatch["arms"]=[];
+  while (tokens[i]!=="}") {
+    const names=[tokens[i++]];
+    while (tokens[i]==="|") { i++; names.push(tokens[i++]); }
+    if (tokens[i++]!=="=>") return;
+    const value=tokens[i++];
+    if (bool ? !["true","false"].includes(value) : !/^"[^"\\\r\n]*"$/.test(value)) return;
+    arms.push({names,value});
+    if (tokens[i]!=="," && tokens[i]!=="}") return;
+    if (tokens[i]===",") i++;
+  }
+  if (tokens[i+1]!=="}" || !arms.length) return;
+  return {id,source:tokens.slice(start,i+2).join(" "),arms};
+}
+
+export function enumWithMatches(name:string,body:string[],ts:string,variants:string[],methods:LiteralMatch[],compat:string) {
+  if (name==="cases" || !methods.length) return ts;
+  const lines=[ts,'import { cases } from '+JSON.stringify(compat)+';'];
+  const source=["pub enum "+name+" { "+body.join(" ")+" }","impl "+name+" {"];
+  const seen=new Set<string>();
+  for (const {id,arms,source:method} of methods) {
+    const remaining=new Set(variants);
+    if (seen.has(id) || !arms.every(arm=>arm.names.every(n=>remaining.delete(n))) || remaining.size) return ts;
+    seen.add(id);
+    source.push(method);
+    const entries=arms.map(({names,value})=>"    "+(names.length===1 ? names[0] : JSON.stringify(names.join("|")))+": "+value);
+    lines.push("export const "+id+" = cases("+name+", {",entries.join(",\n"),"});");
+  }
+  const candidate=lines.join("\n")+"\n";
+  return similarity([...source,"}"].join("\n"),candidate)>=0.6 ? candidate : ts;
 }

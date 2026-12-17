@@ -1666,3 +1666,9 @@ u128.wrapping_sub 在相容層使用 BigInt.asUintN(128, lhs - rhs)。用 namesp
 已支援 trait 轉送參數中的 Size::from_bytes(1)。從匯入來源核對公開固有方法、單一 u64 欄位、TryInto 的前置匯入和完整的 try_into().ok().unwrap() 後，將用到的方法合併成呼叫端的同名 const 物件，保留 Size.from_bytes(1)。同一檔案只產生一次。型別沿用原始模組的宣告，私有欄位限建構時使用。現階段只接受非負、符合 i32 範圍的無後綴整數或明示 u64 的常值。相容層只支援這條連續轉換，沒有實作一般 Result 或自訂 TryInto。測試涵蓋改名、改變方法本體、最大 u64、溢位、負值和不精確的 number。
 
 Size 的 impl 建構方法片段相似度 62.69%。builder.rs 片段延伸至 pointercast，另保留後方的 icmp 簽名，相似度 60.86%。兩架構各通過 349 個檔案的嚴格檢查。Bun、ARM64 Native AOT 和 QEMU x64 的測試後端都收到兩次 1n 的步幅，ptradd(7, 4) 與 inbounds_ptradd(11, 5) 分別回傳 11 和 16。Native AOT 為 proven 56、guarded 0、unknown 0、causes 0。完整 builder.rs 下一個待處理的是 cast_float_to_int 的連鎖 if let、元組解構、斷言與 match。
+
+### 無資料列舉的字面值 match 方法
+
+已能從固有 impl 讀取公開的 self 方法，支援函式內 use 列舉名::* 後，直接 match self 回傳布林或無跳脫的靜態字串。每個變體都要明確覆蓋一次，含 | 的分支一併檢查。保留 enum 的數值與原始順序，方法以具名匯出放在同一個模組。cases 在載入時將分支對應到數字，之後每次呼叫只查一次 Map。若整組方法無法驗證或相似度不足，現有的列舉宣告仍可用，不提供這些方法。
+
+rustc_abi 的 Float 宣告加上 is_ieee 單獨轉成 switch 約 47.72%。一起翻譯同樣結構的 ty_str 與 is_ieee，整個投影模組相似度為 60.58%。初版動態讀取屬性有 3 個 causes，改用 Object.entries、Map 並明確轉換字串後，ARM64 Native AOT 為 proven 10、guarded 0、unknown 0、causes 0。兩架構各通過含測試程式的 253 個檔案嚴格檢查。Bun、ARM64 原生與 QEMU x64 對七個變體的字串和布林結果一致，F16B、X87F80、PpcF128 都回傳 false。下一步要讓上下文方法回傳的 Option 能找到同一個列舉模組。
