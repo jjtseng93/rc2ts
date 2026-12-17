@@ -2246,3 +2246,13 @@ rustc_target/src/lib.rs 先宣告 mod spec，後面才透過 use target_spec_enu
 在暫存的 compiler 副本把 SSA 的 coverageinfo.rs 原文放入獨立的 coverage_api 套件，SSA 透過改名的相依套件及中間模組轉匯出原始 trait，使用端保留 GCC 的 coverageinfo.rs。兩份原文相似度分別為 64.43% 和 60.78%。中間的測試轉送片段只驗證路徑，不計入上游完整檔數。兩架構各 257 檔嚴格檢查通過，Bun、ARM64 原生和 QEMU x64 Bun 均輸出 true，ARM64 AOT causes 0。
 
 完整測試 304 項通過，嚴格檢查 279 檔通過。三組匯入稽核與整樹輸出和上版一致，兩架構各完整翻譯 31 檔。
+
+### 萬用轉匯出的 trait 實作（部分解決）
+
+pub use upstream::* 可能只轉送一部分公開名稱，也可能在純轉送 crate 產生 export *。實作端原先只查具名 pub use，且下一層模組可能把 export * 轉送的 interface 當成執行期值。現在先核對具名來源，再查可見的萬用來源。純轉送 crate 會比對完整的公開匯出集合、原始介面和 tsconfig 模組對應。若上游 TS 多出一個 Rust 未公開的值，實作驗證會拒絕這條路徑。兩個不同的中間模組轉送同一定義時，尚未支援自動選擇 TS 實際使用的路徑。
+
+在前一組暫存的 SSA 和 GCC 測資分別加入轉送所有公開項目的 bridge crate，以及只轉送具名型別的中間模組。SSA 原始 trait 相似度 64.43%，GCC 原始實作 60.78%，兩種測資各有 258 和 257 檔通過兩架構嚴格檢查。兩組 ARM64 AOT causes 0，Bun、ARM64 原生及 QEMU x64 Bun 都輸出 true。
+
+另在未改動的 compiler 以 rustc/src/main.rs 為查找起點，兩架構透過 rustc_driver 的 pub use rustc_driver_impl::* 找到 main、Callbacks、Compilation、compiler_entrypoint 和 override_c_allocator_in_binary 巨集。後三個一般項目是額外查詢，未展開 rustc_public 的 run_driver! 函式區塊，也未翻譯完整 rustc_driver_impl。
+
+完整測試 305 項通過，嚴格檢查 279 檔通過。三組匯入稽核、兩架構整樹輸出與錯誤清單皆與上版一致，各完整翻譯 31 檔。

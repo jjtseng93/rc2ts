@@ -9421,3 +9421,47 @@ test("trait impl follows a renamed cross-crate reexport in fresh and incremental
     expect(()=>render(file,next)).toThrow("trait 方法");
   });
 });
+
+test("cross-crate glob trait reexports preserve type erasure and validate the exporting module",async()=>{
+  for (const star of [false,true]) await fixture({
+    "base/Cargo.toml":manifest.replace("demo","base"),
+    "base/src/lib.rs":"pub trait Source { fn call(&self); }",
+    "bridge/Cargo.toml":manifest.replace("demo","bridge")+'\n[dependencies]\nupstream={package="base",path="../base"}',
+    "bridge/src/lib.rs":(star ? "" : "pub enum Another { A, B } ")+"pub use upstream::*;",
+    "library/Cargo.toml":library+'\n[dependencies]\nbridge={path="../bridge"}',
+    "library/src/lib.rs":"pub use bridge::Source as Api;",
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed::Api; pub enum Target { One, Two } impl Api for Target { fn call(&self) {} }",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),outputs=new Map<string,string>();
+    const [base,bridge,facade,file]=["base","bridge","library","client"].map(dir=>join(src,dir,"src/lib.rs"));
+    const render=(f:string,index=m)=>translate(readFileSync(f,"utf8"),index.target(f),
+      index.resolver(f,index.target(f),p=>outputs.get(p),true));
+    for (const f of [base,bridge,facade,file]) {
+      const ts=render(f);
+      outputs.set(f,ts);
+      await Bun.write(m.target(f),ts);
+    }
+    const route=outputs.get(bridge)!;
+    expect(route.includes("export *")).toBe(star);
+    expect(outputs.get(facade)).toContain("type Source as Api");
+    expect(outputs.get(file)).toContain("type Api");
+    expect(outputs.get(file)).toContain("ThisType<Target>");
+    await m.writePaths(outputs);
+    const next=moduleIndex(src,out);
+    expect(render(file,next)).toBe(outputs.get(file)!);
+    for (const bad of [route.replace("base::","other::"),"/*\n"+route+"*/"]) {
+      outputs.set(bridge,bad);
+      expect(()=>render(file,next)).toThrow("trait 轉送");
+    }
+    outputs.set(bridge,route);
+    if (star) {
+      const original=outputs.get(base)!;
+      outputs.set(base,original+"\nexport const Unrelated = 1;\n");
+      expect(()=>render(file,next)).toThrow("trait 轉送");
+      outputs.set(base,original);
+    }
+    outputs.set(base,outputs.get(base)!.replace("call(","wrong("));
+    expect(()=>render(file,next)).toThrow("trait 方法");
+  });
+});
