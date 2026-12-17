@@ -3946,6 +3946,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }};
       }
       if (directives.markerBounds && !block && !nested.length) enableLocalTypeGroup();
+      // Retain the defining path of a constant used by a derive helper.
+      // A type declaration cannot substitute for its value in executable code.
+      const helperNames=new Set(directives.helperConstants);
+      function helperConstant(item:Resolved,local:string,vis:Visibility) {
+        if (!helperNames.has(local)) return false;
+        const {def}=item;
+        if (!aliases || !managed || block || nested.length || vis || item.variant ||
+            def.kind!=="const" || def.inferred || def.external || def.foreign || def.owner.inline.length ||
+            def.owner.crate.sourceRoot!==root || tsName(def.name)!==def.name || !directives.valueUses ||
+            directives.valueUses.has(local) || directives.typeUses?.has(local))
+          throw new SyntaxError("無法確認僅供屬性使用的常數 "+local);
+        const id=rustPath(def.owner,def.name);
+        const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".const.d.ts");
+        const spec=typePaths.request(resolve(file),id,output,()=>
+          "export type "+def.name+" = "+JSON.stringify(id)+";\n",rustPath(item.via,item.name));
+        const group=erasedGroups.get(spec) ?? [];
+        group.push(def.name+(local===def.name ? "" : " as "+tsName(local)));
+        erasedGroups.set(spec,group);
+        helperNames.delete(local);
+        return true;
+      }
       function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
         const arities=directives.typeUses?.get(u.local);
         const {def,via}=item;
@@ -4234,7 +4255,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               if (requested) hiddenGlobNames.add(name);
               continue;
             }
-            if (requested && dep) globSources.set(found,dep);
+            if (dep && (requested || helperNames.has(name))) globSources.set(found,dep);
             const previous = globs.get(name);
             if (previous && !sameBinding(previous.item,found)) ambiguous.add(name);
             else if (!previous || widerBinding(globBinding(scope,name,previous.vis,previous.item),
@@ -4361,6 +4382,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             continue;
           }
           if (u.extern && !u.vis && !scope.references.has(u.local)) continue;
+          if (helperConstant(item,u.local,u.vis)) continue;
           // Verify the definition and the use site before erasing a
           // compile-time binding. Never turn a runtime use into a type.
           if (item.def.derive && !u.vis && !block && !nested.length && !u.extern &&
@@ -4422,6 +4444,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const exported=restrictedGlob(scope,vis,item) ? "" : vis;
         rebind(scope, name, exported, item);
 
+        if (helperConstant(item,name,vis)) continue;
         if (allowIndexes && !vis && directives.globReferences?.has(name)) {
           bindIndex(item.def,binding,{local:name,vis});
           if (emitIndex(item.def,name,name,vis,via)) continue;
@@ -4455,6 +4478,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             emitType(item,{local:name,vis:""})) continue;
         emit(item, name, exported);
       }
+      for (const name of helperNames) throw new SyntaxError("缺少屬性常數匯入 "+name);
       for (const [name,calls] of directives.enumCalls ?? []) {
         if (forwardedCalls.has(name)) continue;
         const item=(resolved.find(({u})=>!u.glob && u.local===name) ?? globs.get(name))?.item;
@@ -4561,7 +4585,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Bun removes imports referenced only in the impl signature.
       const erased=[...erasedGroups].map(([spec,names]):[string,string[]]=>[JSON.stringify(spec),names]);
       if (directives.methodImpl) bindings.push(...erased);
-      if (directives.methodImpl || projectedSelf.size) {
+      if (directives.methodImpl || projectedSelf.size || directives.helperConstants?.size) {
         // Restore Rust use order after resolving explicit imports before globs.
         const rank=([,names]:[string,string[]])=>{
           const local=(names.find(n=>!n.startsWith("type ")) ?? names[0]).split(" ").at(-1)!;
@@ -4569,7 +4593,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return resolved.findIndex(({u,item})=>u.glob
             ? source && item.def.module===globSources.get(source.item) : u.local===local);
         };
-        bindings.sort((a,b)=>rank(a)-rank(b));
+        if (directives.methodImpl || projectedSelf.size) bindings.sort((a,b)=>rank(a)-rank(b));
+        if (directives.helperConstants?.size) erased.sort((a,b)=>rank(a)-rank(b));
       }
       const imports=bindings.map(([spec,names])=>{
         const method=defaultImports.get(spec);
@@ -5800,6 +5825,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const t=follow(s,["",s.typePrelude ?? "std","prelude","rust_"+s.crate.edition,id])?.def;
         return !!t && standardCrate(t.owner.crate) && rustPath(t.owner,t.name)===identity;
       }
+      resolveItems.stringField=nested=>preludeIdentity(scopeAt(nested),"String","alloc::string::String");
       resolveItems.stringResult=nested=>{
         const scope=scopeAt(nested);
         return preludeIdentity(scope,"Result","core::result::Result") && preludeIdentity(scope,"String","alloc::string::String");

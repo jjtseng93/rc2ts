@@ -269,6 +269,9 @@
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
       ],
+      "rustc_errors::E0799": [
+        "./rustc_errors/src/codes.E0799.const.d.ts"
+      ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
       ],
@@ -673,6 +676,9 @@
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "derive:rustc_macros::StableHash"
       ],
+      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
+        "rustc_macros::Diagnostic"
+      ],
       "./rustc_infer/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
       ],
@@ -810,6 +816,11 @@
         "type:trait:core::clone::Clone",
         "type:trait:core::marker::Send",
         "type:trait:core::marker::Sync"
+      ],
+      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
+        "rustc_errors::E0799",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_infer/src/diagnostics.ts": [
         "rustc_span::Span"
@@ -1156,6 +1167,22 @@
           "local": "PathBuf"
         }
       ],
+      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        }
+      ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         {
           "module": "sysroot-std/path",
@@ -1303,6 +1330,7 @@
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
+      "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
       "./rustc_target/src/spec/base/avr.ts"
     ]

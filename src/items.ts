@@ -538,6 +538,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("type Result");
       return "Result<"+ok+", string>";
     }
+    if (context==="recordField" && name==="String" && !bindings.has(name) &&
+        resolveUse.stringField?.(nested)) return "string";
     if ((recordMethodsActive || standardSelf?.dispatch || standardSelf?.plain) && ["String","Vec"].includes(name) && !bindings.has(name) &&
         resolveUse.standardPrelude?.(nested,[name],privateGlobs)) {
       if (name==="String") return "string";
@@ -4549,6 +4551,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (!owner) throw new SyntaxError("未由目前 derive 宣告的項目屬性 "+helper);
         expect("(");
         stringLiteral();
+        if (take(",")) {
+          ident();
+          expect("=");
+          erasedPositions.add(pos);
+          const name=ident();
+          if (!uses.some(u=>!u.glob && u.local===name)) {
+            if (!privateGlobs.length || bindings.has(name)) throw new SyntaxError("缺少屬性常數匯入 "+name);
+            globReferences.add(name);
+          }
+          (directives.helperConstants??=new Set()).add(name);
+        }
         expect(")");
         expect("]");
         (directives.helperDerives??=new Set()).add(owner);

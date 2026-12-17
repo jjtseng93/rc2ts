@@ -2348,3 +2348,13 @@ rustc_mir_dataflow/src/diagnostics.rs 同時匯入 Diagnostic 和 Span。頂層 
 整樹兩架構各產生 33 / 2,277 檔，剩下 2,244 檔。未套用全面放行 pub(crate) 無欄位結構的實驗，未帶 derive 的 rustc_middle/src/query/modifiers.rs 在該實驗中仍只有 46.83%。
 
 完整測試 324 項通過，嚴格型別檢查 281 檔通過。
+
+### derive 輔助屬性中的常數匯入（部分解決）
+
+rustc_hir_analysis/src/diagnostics/precise_captures.rs 的 E0799 只出現在 #[diag(..., code = E0799)]。rustc_error_codes 提供數字 0799，rustc_errors 的 codes 模組透過巨集產生常數，再由 pub use codes::* 公開轉匯出。翻譯器沿來源路徑檢查可見性與宣告種類，支援具名、別名和私有萬用匯入。若常數另有執行期用途，會停止翻譯，避免移除需要的值。
+
+產生的 import type 透過 tsconfig 指向 codes.E0799.const.d.ts，字串字面型別記錄原始宣告路徑。屬性留在註解中，尚未產生 ErrCode 的值或 Diagnostic 的診斷方法。結構欄位的 String 確認來自 alloc::string::String 後才轉成 string。
+
+原檔相似度 61.55%。另在測資將首行替換成 use rustc_errors::codes::*;，解析器先處理具名匯入造成輸出順序改變，相似度只有 58.66%。保留 Rust 原始匯入順序後為 61.06%。兩種測資均檢查常數來源型別及結構欄位，ARM64 Bun、原生 AOT 和 QEMU x64 Bun 均輸出 rustc_errors::codes::E0799 true 型別 🧑🏽‍💻，兩次 ARM64 AOT causes 均為 0。
+
+兩架構整樹輸出一致，各產生 34 / 2,277 檔，剩餘 2,243 檔。嚴格型別檢查 283 檔通過，完整測試 325 項通過。

@@ -10035,3 +10035,43 @@ pub fn stop_after_dataflow() -> StopAfterDataFlowEndedCompilation {
       .toThrow("不可見");
   });
 });
+
+test("derive helper constants follow public reexports and aliases without erasing runtime references",async()=>{
+  const rs=readFileSync("compiler/rustc_hir_analysis/src/diagnostics/precise_captures.rs","utf8");
+  await fixture({
+    "errors/Cargo.toml":manifest.replace("demo","rustc_errors"),
+    "errors/src/lib.rs":"mod codes; pub use codes::*;",
+    "errors/src/codes.rs":"pub const E0799: u32 = 799; pub struct Other; const Hidden: u32 = 0;",
+    "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":"#[proc_macro_derive(Diagnostic, attributes(diag, primary_span, label, note))] pub fn derive_diag() {}",
+    "span/Cargo.toml":manifest.replace("demo","rustc_span"),
+    "span/src/lib.rs":"mod encoding; pub use encoding::Span; pub struct Symbol(u32);",
+    "span/src/encoding.rs":"pub struct Span(u64);",
+    "../sys/alloc/Cargo.toml":manifest.replace("demo","alloc"),
+    "../sys/alloc/src/lib.rs":"pub mod string { pub struct String {} }",
+    "../sys/std/Cargo.toml":manifest.replace("demo","std")+'\n[dependencies]\nalloc={path="../alloc"}',
+    "../sys/std/src/lib.rs":"pub mod prelude { pub mod rust_2024 { pub use alloc::string::String; } }",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_span={path="../span"}\nrustc_macros={path="../macros"}\nrustc_errors={path="../errors"}',
+    "app/src/lib.rs":rs,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const f=join(src,"app/src/lib.rs"),target=m.target(f);
+    const render=(body:string)=>translate(body,target,m.resolver(f,target,()=>undefined,true));
+    const ts=render(rs);
+    expect(ts).toContain('import type { E0799 } from "rustc_errors::E0799";');
+    expect(ts).toContain("found: string,");
+    expect(ts).toContain("code=E0799)]");
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    await m.writePaths(new Map([[f,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const decl=readFileSync(join(out,paths["rustc_errors::E0799"][0]),"utf8");
+    expect(decl).toContain('export type E0799 = "rustc_errors::codes::E0799";');
+    expect(render(rs.replace("rustc_errors::E0799","rustc_errors::*")).startsWith('import type { E0799 } from "rustc_errors::E0799";')).toBe(true);
+    expect(()=>render(rs.replace("rustc_errors::E0799","rustc_errors::*").replace("code = E0799","code = Missing"))).toThrow("缺少屬性常數匯入");
+    expect(render(rs.replace("E0799;","E0799 as Code;").replace("= E0799","= Code"))).toContain("E0799 as Code");
+    expect(()=>render(rs.replaceAll("E0799","Other"))).toThrow("常數");
+    expect(()=>render(rs.replaceAll("E0799","Hidden"))).toThrow();
+    expect(()=>render(rs.replace("code = E0799","code = Missing"))).toThrow("缺少屬性常數匯入");
+    expect(()=>render(rs+"\npub fn number() -> u32 { E0799 }")).toThrow("常數");
+  });
+});

@@ -28,6 +28,7 @@ export type Directives = {
   payloadTypes?:Set<string>;
   derives?:Set<string>;
   helperDerives?:Set<string>;
+  helperConstants?:Set<string>;
   fieldReads?:Map<string,Set<string>>;
   onlyUses?:boolean;
   onlyBoundAliases?:boolean;
@@ -84,6 +85,7 @@ export type ResolveUse = {
   boxedUnit?:(path:string[],binding:Use,key:string)=>string|undefined;
   factoryModule?:(source:string,pair:boolean)=>string;
   associatedBound?:(name:string,binding?:Use)=>boolean;
+  stringField?:(nested:string[])=>boolean;
   stringResult?:(nested:string[])=>boolean;
   standardIdentity?:(binding:Use)=>"sharedBytes"|"copyEnum"|"never"|"boxedAny"|"boxedTrait"|undefined;
   standardBound?:(path:string[],binding?:Use,kind?:"iterator"|"auto",siblings?:Use[])=>{spec:string;name:string;empty:boolean;marker?:boolean;asBase?:()=>void}|undefined;
