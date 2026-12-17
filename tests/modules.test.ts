@@ -12748,3 +12748,20 @@ impl<I,T> Value<I,T> {
     }
   });
 },30000);
+
+test("late newtype_index expansion updates a previously queried crate's inherent methods",()=>{
+  const root=join(process.cwd(),"compiler");
+  const ty=join(root,"rustc_trait_selection/src/error_reporting/traits/suggestions.rs");
+  const local=join(root,"rustc_mir_transform/src/prettify.rs");
+  for (const arch of ["arm64","x64"] as const) {
+    for (const early of [true,false]) {
+      const index=moduleIndex(root,"output",hostCfg(arch));
+      const checkTy=()=>expect(index.resolvePath(ty,["Ty","kind"])?.file).toBe(join(root,"rustc_middle/src/ty/sty.rs"));
+      if (early) checkTy();
+      for (const method of ["from_usize","from_u32","index"])
+        expect(index.resolvePath(local,["Local",method])?.file).toBe(join(root,"rustc_middle/src/mir/mod.rs"));
+      expect(index.resolvePath(local,["Local","new"])).toBeUndefined();
+      checkTy();
+    }
+  }
+},30000);

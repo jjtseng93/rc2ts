@@ -2933,3 +2933,9 @@ rustc_span 的 Span 在 lib.rs、span_encoding.rs 和 hygiene.rs 都有 impl。�
 六個相關測試共 152 項斷言通過，Bun check --strict 通過 305 檔。
 
 加入別名追蹤前的完整測試 397 項通過。加入後重跑 modules.test.ts 中使用 resolvePath 的 64 項測試，1,220 項斷言通過。五組匯入稽核報告與前版一致，兩種架構的整樹重建均完成 42 檔，輸出和診斷沒有變化。
+
+### 延後展開的巨集與 impl 快取
+
+已修正先查 Ty::kind 再查 Local::from_usize 時遺漏後者的問題。第一次查詢會建立 crate 的方法索引，後續 newtype_index 展開可能再加入新的方法名稱。現在只要模組新增方法名稱就讓該 crate 的索引失效。已存在的同名方法繼續透過模組的即時資料查找。
+
+ARM64 和 x64 均驗證兩種查詢順序，共 22 項斷言。Bun check --strict 通過 305 檔。預設 ARM64 回呼抽查從 261 增至 266／388。Idx trait 提供的 new 仍需另外解析。

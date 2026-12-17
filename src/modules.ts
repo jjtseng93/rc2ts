@@ -75,6 +75,7 @@ type Crate = {
   fragments?:string[];
   cfg: Set<string>;
   macros: Map<string,SymbolDef>;
+  implIndex?:{methods:Map<string,Scope[]>;factories:Scope[]};
   dependencies: Map<string,string>;
   external: Set<string>;
   imports: Map<string,string>;
@@ -670,7 +671,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
-      if (!depth && !foreign) scope.inherentFunctions=indexInherentFunctions(tokens,end,i,scope.inherentFunctions);
+      if (!depth && !foreign) {
+        // A proc macro may add impls after the first lookup in this crate.
+        const count=scope.inherentFunctions?.size ?? 0;
+        scope.inherentFunctions=indexInherentFunctions(tokens,end,i,scope.inherentFunctions);
+        if ((scope.inherentFunctions?.size ?? 0)>count) scope.crate.implIndex=undefined;
+      }
       if (!foreign && !depth && tokens[end+2]==="for" && tokens[end+4]==="{") {
         const impls=scope.unitImpls ??= new Map(),unit=tokens[end+3];
         const traits=impls.get(unit) ?? new Set<string>();
@@ -2195,10 +2201,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   // An inherent impl can live in a sibling module. Only resolve receivers
   // for the requested function, in the crate that owns the nominal type.
-  const implScopes=new Map<Crate,{methods:Map<string,Scope[]>;factories:Scope[]}>();
   function implIndex(crate:Crate) {
-    const prior=implScopes.get(crate);
-    if (prior) return prior;
+    if (crate.implIndex) return crate.implIndex;
     const methods=new Map<string,Scope[]>(),factories:Scope[]=[];
     visitTarget(crate,scope=>{
       if (scope.factoryImpl) factories.push(scope);
@@ -2209,9 +2213,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         methods.set(id,scopes);
       }
     });
-    const index={methods,factories};
-    implScopes.set(crate,index);
-    return index;
+    return crate.implIndex={methods,factories};
   }
   function receiverType(scope:Scope,path:string[]) {
     if (path.length===1) return lookup(scope,path[0],new Set());
