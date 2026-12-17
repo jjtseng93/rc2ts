@@ -8270,6 +8270,38 @@ test("autodiff record impls share constructor and type imports across grouped en
   });
 },30000);
 
+test("no_std resolves SSA associated type bounds in the inherited core prelude",async()=>{
+  const raw=readFileSync("compiler/rustc_codegen_ssa/src/traits/backend.rs","utf8");
+  const rs="use core::hash::Hash;\nuse super::CodegenObject;\n"+
+    raw.slice(raw.indexOf("pub trait BackendTypes"),raw.indexOf("pub trait CodegenBackend"));
+  await fixture({
+    ...parentSources,
+    "../sys/core/src/lib.rs":parentSources["../sys/core/src/lib.rs"]
+      .replace("pub trait Eq {}","pub trait PartialEq<Rhs = Self> {} pub trait Eq {}")
+      .replace("pub use crate::cmp::Eq;","pub use crate::cmp::{Eq,PartialEq};"),
+    "app/Cargo.toml":manifest,
+    "app/src/lib.rs":"#![no_std] pub trait CodegenObject = Copy + core::fmt::Debug; mod backend; mod disabled; mod shadow;",
+    "app/src/backend.rs":rs,
+    "app/src/disabled.rs":"#![no_implicit_prelude]\n"+rs,
+    "app/src/shadow.rs":"pub struct Copy;\n"+rs,
+  },async(root,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const m=moduleIndex(root,join(out,arch),hostCfg(arch),undefined,join(out,"../sys"));
+      const render=(id:string,source=rs)=>{
+        const file=join(root,"app/src/"+id+".rs"),target=m.target(file);
+        return translate(source,target,m.resolver(file,target,()=>undefined,true));
+      };
+      const ts=render("backend");
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain("DIScope: Copy & Hash & PartialEq & Eq;");
+      expect(new Bun.Transpiler({loader:"ts"}).transformSync(ts).trim()).toBe("");
+      for (const id of ["disabled","shadow"])
+        expect(()=>render(id)).toThrow("無法確認關聯型別約束 Copy");
+      expect(()=>render("backend",rs.replace("core::hash","std::hash"))).toThrow();
+    }
+  });
+});
+
 test("direct SSA BackendTypes resolves imported and prelude bounds, including defaulted trait arguments",async()=>{
   const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/traits/backend.rs");
   const raw=readFileSync(file,"utf8");

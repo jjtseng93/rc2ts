@@ -2142,3 +2142,13 @@ rustc_errors 的部分參數直接寫 rustc_lint_defs::Level。這類完整路�
 以測試巨集重新匯出 ../rust/library/core/src/cmp.rs 的 Ordering，使用端保留 use crate::exports::Ordering 和兩個比較函式。相似度 60.33%，兩架構 strict 通過，Bun、ARM64 原生程式及 QEMU x64 Bun 都輸出 -1、1、0、-1，ARM64 AOT causes 0。兩架構各完整翻譯 31 檔，整樹輸出與三組匯入稽核和上一版一致。
 
 完整測試 289 項通過，嚴格檢查 279 檔通過。
+
+### no_std 關聯型別的 trait 約束（部分解決）
+
+原先 no_std 會跳過所有隱式 trait 約束。現在關聯型別會查 core 對應 edition 的 prelude，並保留遮蔽、no_implicit_prelude、no_core 和來源檢查。從 rustc_codegen_ssa/src/traits/backend.rs 擷取 BackendTypes 及相關 use，在 no_std 測試 crate 將 std::hash 改成 core::hash，保留 super::CodegenObject。使用 ../rust/library 時含匯入相似度 67.38%。兩架構 strict、Bun、QEMU x64 Bun 和 ARM64 原生程式通過，AOT causes 0。輸出是純型別介面，執行時沒有 trait 實作或方法呼叫。
+
+### no_std 父 trait（實驗，未套用）
+
+將 JoinSemiLattice、MayLeak、Erasable 和 ConstraintSpan 四段上游宣告放入 no_std 測試 crate，將 std:: 路徑改為 core::。例如 pub trait MayLeak: Copy { fn may_leak(self) -> bool; } 產生 export type MayLeak = Copy & { may_leak(): bool; }。宣告部分 62.33%，但每個 trait 分開 import type 時整段 32.86%，改為 import type { Eq, Copy, Clone } from "traits/core/prelude/rust_2024" 時整段 42.02%。兩者均保留 core::fmt 和 core::hash 的型別身分，兩架構 strict 通過，純型別模組 ARM64 AOT 均為 0 causes。兩個候選都低於整段 60%，建議繼續保留門檻。
+
+關聯型別修改通過 290 項測試和 279 檔嚴格檢查。兩架構各完整翻譯 31 檔，整樹輸出和三組匯入稽核與上版相同。

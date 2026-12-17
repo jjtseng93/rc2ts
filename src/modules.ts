@@ -5455,7 +5455,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (aliases && managed) resolveItems.associatedBound=(name,binding)=>{
       const scope=scopeAt([]);
       const item=binding ? imported(scope,binding) :
-        !scope.noPrelude && scope.typePrelude!==false && !lookup(scope,name,new Set()) ?
+        scope.typePrelude!==false && !lookup(scope,name,new Set()) ?
           follow(scope,["",scope.typePrelude ?? "std","prelude","rust_"+scope.crate.edition,name]) : undefined;
       if (!item || item.variant || !visible(item,scope)) return false;
       const {def}=item;
