@@ -7977,3 +7977,62 @@ test("span symbol namespaces resolve macro literals, aliases, and deferred envir
     }
   });
 },30000);
+
+test("allocator symbols feed nested frozen static records and backend import groups",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_ast/src/expand/allocator.rs");
+  const src=readFileSync(file,"utf8");
+  await fixture({"../syn.rs":`#[macro_export] macro_rules! decl_derive {
+    ([$name:ident $($extra:tt)*] => $inner:path) => {
+      #[proc_macro_derive($name $($extra)*)] pub fn $name() {}
+    };
+  }`},async(_,out)=>{
+    const macros=new Map([["synstructure",{file:join(out,"../syn.rs")}]]);
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch),macros),target=m.target(file);
+      const outputs=new Map<string,string>();
+      const render=(f:string,s:string)=>translate(s,m.target(f),m.resolver(f,m.target(f),p=>outputs.get(p),true));
+      const run=(s:string)=>render(file,s);
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(run(src.replaceAll("sym::","names::").replace("Symbol, sym","Symbol, sym as names")))
+        .toContain("name: names.alloc_zeroed");
+      expect(()=>run(src.replace("sym::alloc,","sym::bad_member,"))).toThrow("符號常數");
+      expect(()=>run(src.replace('name: "ptr",','name: "ptr", name: "ptr",'))).toThrow("靜態欄位");
+      expect(()=>run(src.replace('name: "ptr",',''))).toThrow("缺少靜態欄位");
+      expect(()=>run(src.replace("AllocatorTy::Layout","AllocatorTy::Bad"))).toThrow("靜態列舉");
+      expect(()=>run(src.replace("Some(SpecialAllocatorMethod::Alloc)","Some(AllocatorTy::Unit)"))).toThrow();
+      expect(()=>run(src.replace("{base}","{unknown}"))).toThrow("格式化參數");
+      expect(()=>run(src.replace("{base}","{base:?}"))).toThrow("格式化欄位");
+      expect(()=>run(src.replace("pub static","pub static mut"))).toThrow();
+      outputs.set(file,ts);
+      await Bun.write(target,ts);
+      for (const backend of ["llvm","gcc"]) {
+        const f=join(root,"rustc_codegen_"+backend+"/src/allocator.rs");
+        const group=readFileSync(f,"utf8").match(/use rustc_ast::expand::allocator::\{[^}]+\};/)![0];
+        const imports=render(f,group);
+        expect(imports).toContain("type AllocatorMethod, AllocatorTy, NO_ALLOC_SHIM_IS_UNSTABLE");
+        expect(imports).toContain('from "rustc_ast::expand::allocator"');
+        outputs.set(f,imports);
+      }
+      await m.writePaths(outputs,true);
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["rustc_ast::expand::allocator"]).toEqual(["./rustc_ast/src/expand/allocator.ts"]);
+      const api=await import(target);
+      expect(api.global_fn_name("配置🦀")).toBe("__rust_配置🦀");
+      expect(api.default_fn_name("🧑🏽‍💻")).toBe("__rdl_🧑🏽‍💻");
+      expect(api.ALLOC_ERROR_HANDLER).toBe("alloc_error_handler");
+      expect(api.NO_ALLOC_SHIM_IS_UNSTABLE).toBe("__rust_no_alloc_shim_is_unstable_v2");
+      const methods=api.ALLOCATOR_METHODS;
+      expect(Object.isFrozen(methods)).toBe(true);
+      expect(methods.map((v:any)=>[v.name,v.special,v.output,v.inputs.map((i:any)=>[i.name,i.ty])])).toEqual([
+        ["alloc",0,3,[["layout",0]]],["dealloc",2,4,[["ptr",2],["layout",0]]],
+        ["realloc",3,3,[["ptr",2],["layout",0],["new_size",5]]],["alloc_zeroed",1,3,[["layout",0]]],
+      ]);
+      for (const method of methods) {
+        expect(Object.isFrozen(method)).toBe(true);
+        expect(Object.isFrozen(method.inputs)).toBe(true);
+        for (const input of method.inputs) expect(Object.isFrozen(input)).toBe(true);
+      }
+    }
+  });
+},30000);

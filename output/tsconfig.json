@@ -92,6 +92,39 @@
       "rustc_ast::entry::EntryPointType": [
         "./rustc_ast/src/entry.ts"
       ],
+      "rustc_ast::expand::allocator": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::ALLOC_ERROR_HANDLER": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::ALLOCATOR_METHODS": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::AllocatorKind": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::AllocatorMethod": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::AllocatorMethodInput": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::AllocatorTy": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::default_fn_name": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::global_fn_name": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::NO_ALLOC_SHIM_IS_UNSTABLE": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
+      "rustc_ast::expand::allocator::SpecialAllocatorMethod": [
+        "./rustc_ast/src/expand/allocator.ts"
+      ],
       "rustc_ast::expand::typetree": [
         "./rustc_ast/src/expand/typetree.ts"
       ],
@@ -575,6 +608,9 @@
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts"
     },
     "deriveUsers": {
+      "./rustc_ast/src/expand/allocator.ts": [
+        "derive:rustc_macros::StableHash"
+      ],
       "./rustc_ast/src/expand/typetree.ts": [
         "derive:rustc_macros"
       ],
@@ -1122,6 +1158,7 @@
       ]
     },
     "compatUsers": [
+      "./rustc_ast/src/expand/allocator.ts",
       "./rustc_ast/src/expand/typetree.ts",
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_borrowck/src/def_use.ts",

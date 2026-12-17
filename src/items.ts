@@ -43,7 +43,7 @@ function enumLayouts(tokens: string[]) {
       i=readDirective(code,i,directives)-1;
       continue;
     }
-    if (["enum","fn","struct","type","mod","const"].includes(word)) bindings.add(code[i+1]);
+    if (["enum","fn","struct","type","mod","const"].includes(word) || (word==="static" && code[i-1]!=="'")) bindings.add(code[i+1]);
     if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
     if (word !== "enum" || code[i+2] !== "{") continue;
     const name = code[i+1], members:string[]=[];
@@ -1376,7 +1376,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return type();
   }
 
-  function namedFields(isStruct: boolean,itemDerives:readonly string[]=[],constructor=false): string[] {
+  const recordFields=new Map<string,Map<string,string>>();
+  function namedFields(isStruct: boolean,itemDerives:readonly string[]=[],constructor=false,record?:Map<string,string>): string[] {
     const indent = isStruct ? "    " : "        ";
     const fields: string[] = [];
     while (!take("}")) {
@@ -1405,6 +1406,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const start=pos;
       const ty = constructor ? constructorField() : type(isStruct ? "recordField" : undefined);
       if (isStruct) recordStaticField(field,start,ty);
+      if (record?.has(field)) throw new SyntaxError("重複結構欄位 "+field);
+      record?.set(field,ty);
       const comma = take(",");
       fields.push(`${indent}${field}: ${ty}${comma ? "," : ""}`);
       if (!comma) {
@@ -1454,7 +1457,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function structItem(itemDerives:readonly string[]): string {
     const name = ident();
     expect("{");
-    return [`export interface ${name} {`, ...namedFields(true,itemDerives), "}"].join("\n");
+    const record=new Map<string,string>();
+    recordFields.set(name,record);
+    return [`export interface ${name} {`, ...namedFields(true,itemDerives,false,record), "}"].join("\n");
   }
 
   function aliasItem():string {
@@ -1495,6 +1500,74 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return token;
   }
 
+  // Borrowed statics are shared by all importers. Freeze each record and
+  // slice, including nested values, after checking their declared types.
+  function staticValue(ty:string,indent:string):string {
+    const inner=indent+"    ";
+    const slice=/^readonly (\w+)\[\]$/.exec(ty);
+    if (slice) {
+      sequence("&","[");
+      const entries:string[]=[];
+      while (!take("]")) {
+        entries.push(...comments(inner));
+        if (take("]")) break;
+        entries.push(inner+staticValue(slice[1],inner)+",");
+        if (!take(",")) { expect("]"); break; }
+      }
+      return ["Object.freeze([",...entries,indent+"] as const)"].join("\n");
+    }
+    const fields=recordFields.get(ty);
+    if (fields) {
+      sequence(ty,"{");
+      const remaining=new Map(fields),lines=["Object.freeze<"+ty+">({"];
+      while (!take("}")) {
+        lines.push(...comments(inner));
+        if (take("}")) break;
+        const field=ident(),expected=remaining.get(field);
+        if (!expected || field==="__proto__") throw new SyntaxError("無效的靜態欄位 "+ty+"."+field);
+        remaining.delete(field);
+        expect(":");
+        lines.push(inner+field+": "+staticValue(expected,inner)+",");
+        if (!take(",")) { expect("}"); break; }
+      }
+      if (remaining.size) throw new SyntaxError("缺少靜態欄位 "+[...remaining.keys()].join(", "));
+      return [...lines,indent+"})"].join("\n");
+    }
+    const optional=/^Option<(\w+)>$/.exec(ty);
+    if (optional && !bindings.has("Option") && !bindings.has(peek()) &&
+        resolveUse.standardPrelude?.(nested,["Option","Some","None"],privateGlobs)) {
+      if (take("None")) return "null";
+      sequence("Some","(");
+      const value=staticValue(optional[1],indent);
+      take(",");
+      expect(")");
+      imports.add("Some");
+      return "Some("+value+")";
+    }
+    if (ty==="str" && !bindings.has("str")) return stringLiteral();
+    if (ty==="bool" && ["true","false"].includes(peek())) return tokens[pos++];
+    if (variants.has(ty) && !layouts.has(ty)) {
+      sequence(ty,"::");
+      const id=ident();
+      if (!variants.get(ty)!.includes(id)) throw new SyntaxError("無效的靜態列舉變體 "+ty+"::"+id);
+      return ty+"."+id;
+    }
+    const value=symbolConstant(ty);
+    if (value) return value;
+    throw new SyntaxError("尚未支援的靜態欄位型別 "+ty);
+  }
+
+  function staticItem() {
+    const name=ident();
+    expect(":");
+    const ty=type();
+    if (bindings.has("Object") || !/^readonly \w+\[\]$/.test(ty)) throw new SyntaxError("需要不可變的靜態切片 "+name);
+    expect("=");
+    const value=staticValue(ty,"");
+    expect(";");
+    return "export const "+name+": "+ty+" = "+value+";";
+  }
+
   function constItem():string {
     const name=ident();
     expect(":");
@@ -1506,6 +1579,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (constant) {
       expect(";");
       return "export const "+name+": "+scalar+" = "+constant+";";
+    }
+    if (scalar==="str" && tokens[start]==="&" && !bindings.has("str")) {
+      const text=stringLiteral();
+      expect(";");
+      return "export const "+name+": str = "+text+";";
     }
     const associated=peek()===scalar && tokens[pos+1]==="::" && indexMembers(scalar);
     if (associated && (["MAX","ZERO"].includes(tokens[pos+2]) || associated.has(tokens[pos+2]))) {
@@ -2435,6 +2513,32 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const params = parameters();
     const trailing=tokens[pos-2]==="," ? "," : "";
     expect("->");
+    if (peek()==="String" && tokens[pos+1]==="{" && tokens[pos+2]==="format" &&
+        !bindings.has("String") && !bindings.has("format") &&
+        resolveUse.standardPrelude?.(nested,["String","format"],privateGlobs)) {
+      sequence("String","{","format","!","(");
+      const literal=stringLiteral();
+      let text:string;
+      try { text=JSON.parse(literal); }
+      catch { throw new SyntaxError("不支援的格式字串跳脫"); }
+      take(",");
+      sequence(")","}");
+      const escape=(s:string)=>JSON.stringify(s).slice(1,-1).replace(/[`$]/g,"\\$&");
+      let value="",start=0;
+      for (const part of text.matchAll(/\{\{|\}\}|\{(\w+)\}|[{}]/g)) {
+        value+=escape(text.slice(start,part.index));
+        const arg=part[1];
+        if (arg) {
+          const ty=paramsByName.get(arg);
+          if (!ty || !isSymbol(ty) || tsName(arg)!==arg) throw new SyntaxError("無法確認格式化參數 "+arg);
+          directives.symbols ??= new Map();
+          value+="${"+arg+"}";
+        } else if (part[0].length===2) value+=part[0][0];
+        else throw new SyntaxError("不支援的格式化欄位");
+        start=part.index+part[0].length;
+      }
+      return "export function "+name+"("+params.join(", ")+"): string {\n    return `"+value+escape(text.slice(start))+"`;\n}";
+    }
     const result = type();
     const args = params.length ? "\n    " + params.join(",\n    ") + trailing + "\n" : "";
     if (dispatch) {
@@ -4004,6 +4108,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     else if (take("trait")) item = tokens[pos+1]==="<" && tokens[pos+2]!=="'" ? conversionTrait() : methodTrait();
     else if (take("type")) item = aliasItem();
+    else if (take("static")) item = staticItem();
     else if (take("const")) item = constItem();
     else if (take("fn")) item = functionItem();
     else throw new SyntaxError("目前僅支援 pub enum、pub struct、pub const 或 pub fn");
@@ -4081,7 +4186,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   items.push(...after);
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
   if (imports.size) {
-    if ((directives.associated || imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
+    if ((directives.associated || imports.has("Some") || imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
     if (prelude.delete("type bool = boolean;")) imports.add("type bool");
     if (prelude.delete("type char = string;")) imports.add("type char");
     if (!nested.length) {

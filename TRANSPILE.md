@@ -1964,3 +1964,9 @@ rustc_middle/src/util/mod.rs 首先用 interface、明確 type 匯入產生 57.5
 原始 entry.rs 輸出不變，相似度 68.19%。改名匯入並讀取 proc_dash_macro 的測資為 67.07%，值為 proc-macro。另檢查 kw::Match、錯誤型別、未知符號以及明確傳入的中文與 emoji 版本字串。兩架構嚴格檢查通過，ARM64 Native AOT causes 0，Bun、ARM64 原生與 QEMU x64 的 Bun 皆得到 1 1 0 0。整樹兩架構仍各完整翻譯 28 檔，2,277 檔合併稽核與上版一致。
 
 完整測試 266 項通過，專案嚴格檢查 265 檔通過。
+
+### 翻譯 allocator 靜態表並驗證兩個後端的匯入
+
+新增對共享切片中巢狀結構常值、&str 常數及以 Symbol 參數插值的簡單 format! 支援。翻譯器核對欄位與型別，保留 Some 呼叫，逐層用 Object.freeze 保護靜態資料。型別斷言版本相似度達 75.70%，但執行時仍可修改資料，因此採用相似度 66.65% 的凍結版本。此階段只翻譯配置器的介面資料和名稱函式。LLVM 與 GCC 後端各取原始 allocator 匯入群組測試，兩個後端本身仍待翻譯。
+
+ARM64 Native AOT causes 0。Bun、ARM64 原生程式與 QEMU x64 Bun 的四筆配置器資料、七個輸入參數及中文和 emoji 名稱一致。完整測試 267 項通過，嚴格檢查 266 檔通過。兩架構各完整翻譯 29 / 2,277 檔，合併匯入稽核與上版一致。expand/mod.rs 下一個未翻譯依賴是 autodiff_attrs.rs，其 DiffMode 為 enum，目前 impl 翻譯只接受 struct。
