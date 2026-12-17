@@ -968,6 +968,78 @@ mod late;`,
   });
 });
 
+test("macro globs follow visible reexports independently of type and value names",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod defs {
+  macro_rules! make { ($n:ident) => { pub enum $n { One, Two } } }
+  pub(crate) use make as declare;
+  use make as hidden;
+}
+mod mirror { pub(crate) use crate::defs::*; }
+mod via { pub(crate) use crate::mirror::declare; }
+mod client {
+  fn declare() {}
+  declare!(Generated);
+  hidden!(Private);
+  use crate::via::*;
+  use crate::mirror::*;
+}
+mod different { pub macro declare($n:ident) { pub struct $n; } }
+mod both {
+  declare!(Before);
+  pub trait declare {}
+  pub macro declare($n:ident) { pub struct $n; }
+}
+mod typed { pub(crate) use crate::both::*; declare!(FromMacro); }
+mod explicit_type {
+  use crate::defs::*;
+  pub(crate) use crate::typed::FromMacro as declare;
+  declare!(FromGlob);
+}
+mod priority {
+  use crate::different::*;
+  use crate::defs::declare;
+  declare!(Chosen);
+}
+mod cyclic { pub(crate) use crate::cycle::*; pub(crate) use crate::defs::*; }
+mod cycle { pub(crate) use crate::cyclic::*; }
+mod nested { use crate::cycle::*; declare!(Cycle); }
+mod collision {
+  use crate::different::*;
+  use crate::defs::*;
+  declare!(Ambiguous);
+}`,
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs"),m=moduleIndex(src,out);
+    const kind=(path:string)=>m.resolvePath(file,["crate",...path.split("::")])?.kind;
+    expect(kind("client::Generated")).toBe("enum");
+    expect(kind("client::Private")).toBeUndefined();
+    expect(kind("typed::FromMacro")).toBe("struct");
+    expect(kind("both::Before")).toBe("struct");
+    expect(kind("typed::declare")).toBe("trait");
+    expect(kind("explicit_type::FromGlob")).toBe("enum");
+    expect(kind("explicit_type::declare")).toBe("struct");
+    expect(kind("priority::Chosen")).toBe("enum");
+    expect(kind("nested::Cycle")).toBe("enum");
+    expect(()=>kind("collision::Ambiguous")).toThrow("萬用匯入名稱衝突 declare");
+  });
+});
+
+test("a renamed dependency glob discovers nested macro_export before visiting its module",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod definitions; pub fn declare() {}",
+    "library/src/definitions.rs":"#[macro_export] macro_rules! declare { ($n:ident)=>{pub struct $n;} }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":"use ::renamed::*; declare!(Generated);",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),file=join(src,"app/src/lib.rs");
+    expect(m.resolvePath(file,["crate","Generated"])?.kind).toBe("struct");
+    expect(m.resolvePath(file,["crate","declare"])?.kind).toBe("fn");
+  });
+});
+
 test("rustc_target resolves crate::target_spec_enum through its root use after mod spec",()=>{
   const base=join(process.cwd(),"compiler/rustc_target/src");
   const spec=join(base,"spec/mod.rs");
@@ -3837,6 +3909,8 @@ test("upstream unit, integration and JIT module paths resolve in translation pro
       .toBe(join(clif,"example/mini_core.rs"));
     const hello=join(clif,"example/mini_core_hello_world.rs");
     expect(index.resolvePath(hello,["mini_core","Option"])?.file).toBe(join(clif,"example/mini_core.rs"));
+    expect(index.resolvePath(hello,["global_asm"])?.kind).toBe("macro");
+    expect(index.resolvePath(hello,["global_asm"])?.file).toBe(join(clif,"example/mini_core.rs"));
     for (const name of ["core","std","alloc"]) expect(index.resolvePath(hello,["",name])).toBeUndefined();
     const allocExample=join(root,"rustc_codegen_gcc/example/alloc_example.rs");
     expect(index.resolvePath(allocExample,["alloc","boxed","Box"])?.external).toEqual(["alloc","boxed","Box"]);

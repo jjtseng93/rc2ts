@@ -1612,7 +1612,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       // In-scope textual macros were already handled by scan, even when
       // their bodies emit no items. A later macro_rules cannot hide this call.
-      if (!source && local?.kind!=="macro") {
+      const declared=local?.companionMacro ?? (local?.kind==="macro" ? local : undefined);
+      let def=declared ? reference(declared) : undefined;
+      if (!def && path.length===1 && scope.uses.some(u=>u.glob)) def=lookup(scope,path[0],seen,"macro");
+      if (!source && !def) {
         const imported=importedMacro(scope,path[0]);
         if (!imported && scope.typePrelude===false) continue;
         const origin=imported?.origin ?? (scope.typePrelude || "std");
@@ -1624,11 +1627,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (flagSource && imported) recordFlags(scope,[origin,path[0]],args,flagSource);
         }
       }
-      if (!source || !source.length) continue;
-      const provider=source.length===1 ? scope : follow(scope,source.slice(0,-1),seen)?.def.module;
-      if (!provider) continue;
-      const name=source.length===1 ? path[0] : source.at(-1)!;
-      const def=lookup(provider,name,seen);
+      if (!def && source?.length) {
+        const provider=source.length===1 ? scope : follow(scope,source.slice(0,-1),seen)?.def.module;
+        if (!provider) continue;
+        const name=source.length===1 ? path[0] : source.at(-1)!;
+        def=lookup(provider,name,seen,"macro");
+      }
       if (!def || def.def.kind!=="macro" || !visible(def,scope)) continue;
       if (def.def.callback) {
         expandCallback(scope,def.def,args,seen);
@@ -1776,8 +1780,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!pending) pendingRoutes.set(path,pending=new Set());
     pending.add(key);
   }
-  function lookup(scope: Scope, name: string, seen: Set<string>,prefix=false): Resolved | undefined {
-    const key=scopeKey(scope.crate,scope.file,scope.inline)+"::"+name+(prefix ? "::*" : "");
+  function lookup(scope: Scope, name: string, seen: Set<string>,prefix:boolean|"macro"=false): Resolved | undefined {
+    const key=scopeKey(scope.crate,scope.file,scope.inline)+"::"+name+(prefix==="macro" ? "!" : prefix ? "::*" : "");
     if (seen.has(key)) {
       deferRoute(seen,key);
       return;
@@ -1785,13 +1789,48 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const prior = known.get(key);
     if (prior) return prior;
     const next = new Set(seen).add(key);
-    const result = lookupName(scope,name,next,prefix);
+    const result = prefix==="macro" ? lookupMacro(scope,name,next) : lookupName(scope,name,next,prefix);
     const pending=pendingRoutes.get(next);
     pending?.delete(key);
     if (pending?.size) {
       for (const ancestor of pending) deferRoute(seen,ancestor);
     } else if (result) known.set(key,result);
     return result;
+  }
+  // Globs can bring in a macro alongside a function or a type of the
+  // same name. Select only the macro namespace, including on reexports.
+  function lookupMacro(scope:Scope,name:string,seen:Set<string>):Resolved|undefined {
+    expandDeclarations(scope,seen);
+    const local=scope.names.get(name);
+    const direct=local?.companionMacro ?? (local?.kind==="macro" ? local : undefined);
+    if (direct) return reference(direct);
+    if (!scope.parent) {
+      if (!scope.crate.macros.has(name) && (scope.crate.sourceRoot===root || packageRoots.has(scope.crate.sourceRoot)))
+        indexMacros(scope.crate);
+      const exported=scope.crate.macros.get(name);
+      if (exported) return {def:exported,via:scope,name,vis:"pub"};
+    }
+    let selected:Resolved|undefined;
+    for (const u of scope.uses) {
+      if (u.glob || u.extern || u.selfImport || u.local!==name || name==="_") continue;
+      const local=scope.macroUses?.get(u);
+      const owner=u.path.length===1 ? scope : follow(scope,u.path.slice(0,-1),seen)?.def.module;
+      const item=local ? reference(local) : owner && lookup(owner,u.path.at(-1)!,seen,"macro");
+      if (!item || !visible(item,scope)) continue;
+      if (selected) throw new SyntaxError("重複名稱 "+name);
+      selected=rebind(scope,name,u.vis,item);
+    }
+    if (selected) return selected;
+    for (const u of scope.uses) {
+      if (!u.glob) continue;
+      const owner=follow(scope,u.path,seen,false,true)?.def.module;
+      const item=owner && lookup(owner,name,seen,"macro");
+      if (!item || !visible(item,scope)) continue;
+      const binding=globBinding(scope,name,u.vis,item);
+      if (selected && !sameBinding(selected,binding)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+      if (!selected || widerBinding(selected,binding)) selected=binding;
+    }
+    return selected;
   }
   function lookupName(scope: Scope, name: string, next: Set<string>,prefix:boolean): Resolved | undefined {
     expandDeclarations(scope,next);

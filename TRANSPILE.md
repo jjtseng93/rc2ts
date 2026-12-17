@@ -2194,3 +2194,11 @@ rustc_target/src/lib.rs 先宣告 mod spec，後面才透過 use target_spec_enu
 以 rustc_driver_impl 的模組環境匯入實際的 SplitDebuginfo，兩個測試函式和 use 相似度 70.18%，輸出 1、0、2、0。另以三層別名從先宣告的子模組產生測試列舉，使用端相似度 62.96%，輸出 0、2、1、0。兩例均通過兩架構 strict，Bun、ARM64 原生程式和 QEMU x64 Bun 的結果相同，ARM64 AOT causes 0。以上皆為片段，尚未完整翻譯 rustc_target 或 rustc_driver_impl。
 
 最終完整測試 296 項通過，嚴格檢查 279 檔通過，兩架構各完整翻譯 31 檔，整樹輸出與三組匯入稽核皆與上版一致。
+
+### 萬用匯入中的巨集名稱（部分解決）
+
+原先未限定路徑的巨集呼叫只找具名匯入和 prelude，use module::* 引入的宣告巨集可能被略過。現在巨集查找有獨立的快取鍵，從目前模組沿著具名和萬用重新匯出查找。函式、型別及 trait 可以和巨集同名。明確匯入巨集優先於萬用匯入，兩條路徑指向同一定義時共用該定義，呼叫兩個不同萬用來源的同名巨集時回報衝突。另測試私有匯入、循環路徑，以及 use ::renamed::* 在尚未造訪相依套件子模組時查找 #[macro_export]。
+
+在 Cranelift 的 mini_core_hello_world.rs 驗證 global_asm 經 mini_core::* 指向 mini_core.rs 的巨集宣告。此處只核對宣告，未實作內建組合語言巨集。另以測試 crate 的兩條萬用匯入路徑帶入同一巨集，讓它和本地函式同名並產生列舉。兩個比較函式含匯入相似度 62.96%，輸出 0、2、1、0。重測 rustc_target 的 SplitDebuginfo 使用端，為 70.18%，輸出 1、0、2、0。兩例均通過兩架構嚴格檢查，Bun、ARM64 原生程式和 QEMU x64 Bun 執行一致，ARM64 AOT causes 0。
+
+完整測試 298 項通過，嚴格檢查 279 檔通過。兩架構各完整翻譯 31 檔，整樹輸出和三組匯入稽核與上版一致。
