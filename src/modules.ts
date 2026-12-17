@@ -2644,6 +2644,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if (exported) return route;
   }
+  // Bun sees every binding in a multi-declarator const, but ignores type
+  // aliases and ambient declarations that disappear during TS erasure.
+  function hasRuntimeExport(ts:string,name:string) {
+    let values=runtimeExports.get(ts);
+    if (!values) {
+      try { values=new Set(new Bun.Transpiler({loader:"ts"}).scan(ts).exports); }
+      catch { return false; }
+      runtimeExports.set(ts,values);
+    }
+    return values.has(name);
+  }
   function hasExport(ts:string,def:SymbolDef,load?:(dep:string)=>string|undefined) {
     const name=def.name;
     if (!/^\w+$/.test(name)) return false;
@@ -2698,13 +2709,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (def.kind==="struct" && !def.hasConstructor && !def.unitStruct) return declaration("(?:interface|declare class)");
     // A type alias, ambient declaration or text inside a template cannot
     // satisfy a value import. Ask Bun which exports survive TS erasure.
-    let values=runtimeExports.get(ts);
-    if (!values) {
-      try { values=new Set(new Bun.Transpiler({loader:"ts"}).scan(ts).exports); }
-      catch { return false; }
-      runtimeExports.set(ts,values);
-    }
-    if (!values.has(name)) return false;
+    if (!hasRuntimeExport(ts,name)) return false;
     if (def.kind==="fn") {
       // functionItem also emits zero-argument enum projections as constants.
       return declaration("function") ||
@@ -3184,6 +3189,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const hiddenGlobNames=new Set<string>();
       const ambiguous = new Set<string>();
       const groups = new Map<string,string[]>();
+      const blockConstants=new Map<string,{index:number;fields:string[]}>();
       const stringBindings=new Map<string,string>();
       const defaultImports=new Map<string,string>();
       const erasedGroups=new Map<string,string[]>();
@@ -3417,7 +3423,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (local === "_") return;
           let base = "";
           if (dep.file !== scope.file) {
-            if (!fromPackage && !providers.has(item.def) && load(dep.file) === undefined) throw new SyntaxError("依賴未翻譯 " + relative(root, dep.file));
+            if (!fromPackage && !providers.has(item.def)) {
+              const ts=load(dep.file);
+              if (ts===undefined) throw new SyntaxError("依賴未翻譯 " + relative(root, dep.file));
+              if (block && dep===item.def.owner && !dep.inline.length && item.def.kind==="const" &&
+                  !hasRuntimeExport(ts,exportName)) throw new SyntaxError("常數尚未匯出 "+exportName);
+            }
             const spec = specifier(dep,item);
             if (!namespaceImports.has(spec)) {
               const alias = "$use" + namespaceImports.size;
@@ -3425,6 +3436,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               hoisted.push("import * as " + alias + " from " + spec + ";");
             }
             base = namespaceImports.get(spec)!;
+          }
+          // Share the module import, but destructure constants in this
+          // lexical block only. A sibling can rename the same keys freely.
+          if (block && base && !vis && !fromPackage && dep===item.def.owner && !dep.inline.length &&
+              item.def.kind==="const" && !item.variant && !providers.has(item.def)) {
+            const group=blockConstants.get(base) ?? {index:block.length,fields:[]};
+            group.fields.push(exportName+(exportName===local ? "" : ": "+local));
+            blockConstants.set(base,group);
+            if (group.fields.length===1) block.push("const "+local+" = "+base+"."+exportName+";");
+            return;
           }
           const source = [base,...(fromPackage ? [] : dep.inline.map(tsName)),item.def.module ? "" : exportName].filter(Boolean).join(".");
           if (!source) throw new SyntaxError("無法綁定根模組命名空間");
@@ -4803,6 +4824,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const members=[...stringBindings.keys(),...helpers];
           return "import { "+members.join(", ")+" } from "+JSON.stringify("./"+base)+";";
         };
+      }
+      if (block) for (const [base,{index,fields}] of blockConstants) {
+        if (fields.length>1) block[index]="const { "+fields.join(", ")+" } = "+base+";";
       }
       return [...imports,...associatedImports, ...declarations];
     };

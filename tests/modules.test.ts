@@ -10896,3 +10896,66 @@ test("checked tuple constants expand both macros and preserve exact unsigned cas
     expect(render(rs,large)).toContain("declare_constant(18446744073709551615n)");
   });
 });
+
+test("LLVM block imports share the module but destructure only their own constants",async()=>{
+  const dir="compiler/rustc_codegen_llvm/src/debuginfo/";
+  const input=readFileSync(dir+"mod.rs","utf8");
+  const uses=[...input.matchAll(/use dwarf_const::\{DW_OP_LLVM_fragment,.*?\};/g)].map(m=>m[0]);
+  expect(uses.length).toBe(2);
+  const rs=uses.map((u,i)=>"pub fn "+(i?"fragment_op":"indirect_op")+"(direct: bool, offset: bool"+
+    (i?", stack: bool":"")+") -> u64 {\n    "+u+
+    "\n    if direct { DW_OP_LLVM_fragment } else if offset { DW_OP_plus_uconst } "+
+    (i?"else if stack { DW_OP_stack_value } ":"")+"else { DW_OP_deref }\n}").join("\n");
+  await fixture({
+    "src/lib.rs":"mod dwarf_const;\n"+rs,
+    "src/dwarf_const.rs":readFileSync(dir+"dwarf_const.rs","utf8"),
+    "Cargo.toml":manifest,
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs"),dep=join(src,"src/dwarf_const.rs");
+    const index=moduleIndex(src,out),target=index.target(file);
+    const provider="export const DW_OP_deref=6n, DW_OP_plus_uconst=35n, DW_OP_LLVM_fragment=4096n, DW_OP_stack_value=159n;";
+    const render=(body:string,ts=provider)=>translate(body,target,index.resolver(file,target,f=>f===dep ? ts : undefined,true));
+    const ts=render(rs);
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts.match(/import \* as /g)).toHaveLength(1);
+    expect(ts.match(/const \{ DW_OP_LLVM_fragment, /g)).toHaveLength(2);
+    expect(ts.split("export function fragment_op")[0]).not.toContain("DW_OP_stack_value");
+    await Bun.write(index.target(dep),provider);
+    await Bun.write(target,ts);
+    const api=await import(target);
+    expect([api.indirect_op(true,false),api.indirect_op(false,true),api.indirect_op(false,false)]).toEqual([4096n,35n,6n]);
+    expect(api.fragment_op(false,false,true)).toBe(159n);
+    const stale=provider.replace("DW_OP_deref=6n, ","");
+    for (const suffix of ["","export type DW_OP_deref=bigint;","export declare const DW_OP_deref: bigint;"])
+      expect(()=>render(rs,stale+suffix)).toThrow("常數尚未匯出 DW_OP_deref");
+  });
+});
+
+test("sibling blocks can rename different constant pairs to the same local names",async()=>{
+  const rs=`pub fn select(first: bool, direct: bool) -> u32 {
+    if first {
+        use crate::values::{Start as Code, Next as Other};
+        if direct { Code } else { Other }
+    } else {
+        use crate::values::{Next as Code, Start as Other};
+        if direct { Code } else { Other }
+    }
+}`;
+  await fixture({
+    "Cargo.toml":manifest,"src/lib.rs":"mod values;\n"+rs,
+    "src/values.rs":"pub(crate) const Start: u32 = 1; pub(crate) const Next: u32 = 2; const Hidden: u32 = 3;",
+  },async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"src/lib.rs"),dep=join(src,"src/values.rs");
+    const values="export const Start=1, Next=2, Hidden=3;";
+    const render=(body:string)=>translate(body,index.target(file),index.resolver(file,index.target(file),f=>f===dep ? values : undefined,true));
+    const ts=render(rs);
+    expect(ts).toContain("const { Start: Code, Next: Other }");
+    expect(ts).toContain("const { Next: Code, Start: Other }");
+    await Bun.write(index.target(dep),values);
+    await Bun.write(index.target(file),ts);
+    const {select}=await import(index.target(file));
+    expect([select(true,true),select(true,false),select(false,true),select(false,false)]).toEqual([1,2,2,1]);
+    expect(()=>render(rs.replace("Start as Code","Hidden as Code"))).toThrow("不可見");
+    expect(()=>render(rs.replace("Next as Other","Next as Code"))).toThrow();
+  });
+});

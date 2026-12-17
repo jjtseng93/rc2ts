@@ -2538,3 +2538,15 @@ rustc_codegen_llvm/src/debuginfo/dwarf_const.rs 以區域巨集從 gimli::consta
 ARM64 和 x64 各完整翻譯 40 / 2,277 檔，輸出一致。其餘 2,237 檔首個錯誤與前版相同。增量輸出和整樹重建只有相容層的相對路徑因輸出位置而異。嚴格型別檢查 298 檔通過。
 
 完整測試 347 項通過。五組稽核合計涵蓋 2,277 檔，報告與上版逐位元組一致。
+
+### 函式內群組匯入 DWARF 常數
+
+rustc_codegen_llvm/src/debuginfo/mod.rs 的兩個函式使用同一個 dwarf_const 模組，其中一個多匯入 DW_OP_stack_value。原先每個常數都會重複寫一次模組和成員名稱。翻譯器現在保留單一模組匯入，並在每個區塊內依該層解析到的常數解構。只有一個成員時仍用直接取值。Bun.Transpiler.scan 核對執行期匯出，包括同一條 export const 中的後續宣告。型別別名和 declare const 無法代替缺失的值。
+
+擷取原來兩條 use 搭配測試函式，逐項宣告的相似度為 53.39%，解構為 67.29%，將 DW_OP_deref 改名為 Dereference 時為 67.93%。使用上游 dwarf_const.rs 的實際翻譯結果驗證，兩組測試在 ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 都分別得到 4096、35、6 和 4096、35、159、6，都是 bigint。兩次 ARM64 AOT causes 均為 0。回歸測試涵蓋兄弟區塊重用別名、同名衝突、私有常數和過期的 TS 匯出。尚未翻譯原函式內建立 SmallVec 及排列位址運算子的邏輯。
+
+完整測試 349 項、嚴格型別檢查 298 檔通過。五組稽核合計涵蓋 2,277 檔，報告和前版逐位元組一致。兩架構整樹輸出相同，各完成 40 檔，其餘 2,237 檔首個錯誤不變。
+
+### 獨立實驗：Bun 載入 LLVM 的 AOT 診斷
+
+以 bun:ffi 的 dlopen 載入 LLVM，透過 LLVMInt32Type、LLVMConstNull、LLVMTypeOf 和 LLVMGetIntTypeWidth 驗證值和型別。Linux ARM64 Bun 使用 LLVM 19，Termux ARM64 Bun 和原生 AOT 使用 LLVM 21。三者都取得相同型別及 32 位元寬度。ARM64 原生編譯的 --explain=json 在 dlopen 那一行回報兩個 causes，分別為 unknown-object（call-result）與 unknown-callee（property-read），均標記 runs once。這是獨立手寫測試，未併入翻譯器，也沒有驗證 x64 LLVM。依目前 causes 0 門檻保留待決。
