@@ -506,6 +506,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (ref.packageType.compiler && regions.length && (inSignature || args.length)) return withRegions(ref.name,regions,args);
         return ref.name+(args.length ? "<"+args.join(", ")+">" : "");
       }
+      if (ref.recordRegions && peek()==="<") {
+        const {args,regions}=typeArguments(ref.name);
+        if (regions.length!==ref.recordRegions || args.length)
+          throw new SyntaxError("無法確認結構生命週期 "+ref.name);
+        return withRegions(ref.name,regions,args);
+      }
       if (ref.generic) {
         const {args,regions}=typeArguments(ref.name);
         if (args.length!==1 || regions.length) throw new SyntaxError("無法確認泛型列舉參數 "+ref.name);

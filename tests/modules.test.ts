@@ -10354,6 +10354,8 @@ pub struct ItemDiagnostics<'a> {
     pub first: AbiErrorDisabledVectorType<'a>,
     pub second: StaticInitializerCyclic<'a>,
 }`;
+  const qualified=consumer.replace("diagnostics::{AbiErrorDisabledVectorType, StaticInitializerCyclic}","diagnostics")
+    .replace("first: AbiError","first: diagnostics::AbiError").replace("second: Static","second: diagnostics::Static");
   const pkg=(name:string)=>manifest.replace("demo",name);
   await fixture({
     "macros/Cargo.toml":pkg("rustc_macros")+'\n[lib]\nproc-macro=true',
@@ -10369,7 +10371,8 @@ pub fn derive_diag() {}`,
     "../sys/std/Cargo.toml":pkg("std")+'\n[dependencies]\nalloc={path="../alloc"}',
     "../sys/std/src/lib.rs":"pub mod prelude { pub mod rust_2024 { pub use alloc::string::String; pub use alloc::vec::Vec; } }",
     "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_span={path="../span"}\nrustc_macros={path="../macros"}\nrustc_middle={path="../middle"}',
-    "app/src/lib.rs":"mod diagnostics; mod consumer;",
+    "app/src/lib.rs":"mod diagnostics; mod consumer; mod qualified;",
+    "app/src/qualified.rs":qualified,
     "app/src/consumer.rs":consumer,
     "app/src/diagnostics.rs":rs,
   },async(src,out)=>{
@@ -10390,6 +10393,13 @@ pub fn derive_diag() {}`,
     const body=translate(consumer,m.target(other),m.resolver(other,m.target(other),dep=>dep===file ? ts : undefined,true));
     expect(similarity(consumer,body)).toBeGreaterThanOrEqual(0.6);
     expect(body).toContain("first: AbiErrorDisabledVectorType<$a>");
+    const q=join(src,"app/src/qualified.rs");
+    const project=(s:string)=>translate(s,m.target(q),m.resolver(q,m.target(q),dep=>dep===file ? ts : undefined,true));
+    const projected=project(qualified);
+    expect(similarity(qualified,projected)).toBeGreaterThanOrEqual(0.6);
+    expect(projected).toContain("second: diagnostics.StaticInitializerCyclic<$a>");
+    expect(()=>project(qualified.replace("Cyclic<'a>","Cyclic<'a, 'a>"))).toThrow("結構生命週期");
+    expect(()=>project(qualified.replace("Cyclic<'a>","Cyclic<'other>"))).toThrow("未宣告的生命週期");
     const {StartNotFound}=await import(target);
     expect(new StartNotFound()).not.toBe(new StartNotFound());
   });

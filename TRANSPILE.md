@@ -2440,3 +2440,11 @@ rustc_monomorphize 的 AbiErrorDisabledVectorType 讓 required_feature 和 Ty �
 整樹兩架構仍各完成 38 / 2,277 檔，輸出一致。rustc_mir_transform/src/promote_consts.rs 的 Body<'tcx> 經 mir 模組萬用匯入後能保留參數，下一個錯誤在可變借用。嚴格型別檢查 295 檔通過。
 
 完整測試 337 項通過。
+
+### 結構欄位透過模組路徑帶入生命週期
+
+使用 use crate::diagnostics 後，原先 diagnostics::StaticInitializerCyclic<'a> 只讀到型別名稱，留下未解析的角括號。現在直接匯入和模組路徑共用來源介面核對。對已翻譯的結構欄位，輸出 diagnostics.StaticInitializerCyclic<$a>，並檢查參數數量和作用域。這項支援限於只有生命週期參數的結構，尚未涵蓋同時含一般型別參數的結構。
+
+同一測試模組改用模組路徑後片段相似度為 68.89%。ARM64 Bun、ARM64 原生 AOT、QEMU x64 Bun 的字串與結構檢查結果一致，ARM64 AOT causes 為 0。嚴格型別檢查 295 檔通過，兩架構各完成 38 / 2,277 檔，輸出和上一階段相同。
+
+與模組路徑、生命週期、命名空間和轉出相關的 46 項回歸測試全部通過。

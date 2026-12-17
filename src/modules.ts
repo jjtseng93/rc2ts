@@ -5446,6 +5446,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const suffix=path.slice(count).map((part,i)=>i+count===path.length-1 ? part : tsName(part));
       if (!type && item.def.unitStruct) checkUnitProvider(item.def);
       return {name:[base,...suffix].filter(Boolean).join("."),layout:item.def.layout,unitStruct:item.def.unitStruct,
+        recordRegions:type && recordField ? recordRegionCount(item,path.join("::")) : undefined,
         stringValue:!type && validString(item.def),binding};
     };
     resolveItems.isDerive=(name,nested,helper)=>{
@@ -6240,6 +6241,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return false;
     }
+    function recordRegionCount(item:Resolved,name:string) {
+      const def=item.def;
+      if (!def.recordRegions || def.expansion || def.owner.crate.sourceRoot!==root) return;
+      const ts=load(item.via.file,"type-only");
+      if (ts===undefined) return;
+      const provider=verifiedProvider(item,ts,name);
+      const params=def.recordRegions.map(id=>"$"+id+" = unknown").join(", ");
+      const header="export interface "+def.name+"<"+params+"> {";
+      if (!recordHeader(provider,header)) throw new SyntaxError("無法確認結構生命週期 "+name);
+      return def.recordRegions.length;
+    }
     resolveItems.regionType=(name,nested,regions,args)=>{
       const scope=scopeAt(nested);
       const use=scope.uses.find(u=>!u.glob && u.local===name);
@@ -6253,12 +6265,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (!source || source.def!==def) return false;
           item=source;
         }
-        const ts=load(item.via.file,"type-only");
-        if (ts===undefined) return true;
-        const provider=verifiedProvider(item,ts,name);
-        const params=def.recordRegions.map(id=>"$"+id+" = unknown").join(", ");
-        const header="export interface "+def.name+"<"+params+"> {";
-        if (regions.length!==def.lifetimes || args || !recordHeader(provider,header))
+        const count=recordRegionCount(item,name);
+        if (count===undefined) return true;
+        if (regions.length!==count || args)
           throw new SyntaxError("無法確認結構生命週期 "+name);
         return regions.some(id=>id!=="_" && id!=="static");
       }
