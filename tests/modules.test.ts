@@ -10959,3 +10959,67 @@ test("sibling blocks can rename different constant pairs to the same local names
     expect(()=>render(rs.replace("Next as Other","Next as Code"))).toThrow();
   });
 });
+
+test("DWARF block imports can reuse a file namespace without hoisting local constant names",async()=>{
+  const dir="compiler/rustc_codegen_llvm/src/debuginfo/";
+  const source=readFileSync(dir+"metadata.rs","utf8");
+  const ops=source.match(/use dwarf_const::\{DW_OP_bregx,.*?\};/)![0];
+  const attrs=source.match(/use dwarf_const::\{\s+DW_ATE_UTF,[^}]+\};/)![0];
+  const rs=`use crate::debuginfo::dwarf_const;
+pub fn language() -> u32 { dwarf_const::DW_LANG_Rust }
+pub fn address_op(reg: bool, literal: bool, minus: bool) -> u64 {
+    ${ops}
+    if reg { DW_OP_bregx } else if literal { DW_OP_constu } else if minus { DW_OP_minus } else { DW_OP_mul }
+}
+pub fn encoding(utf: bool, flag: bool, float: bool, signed: bool, byte: bool) -> u32 {
+    ${attrs}
+    if utf { DW_ATE_UTF } else if flag { DW_ATE_boolean } else if float { DW_ATE_float } else if signed { DW_ATE_signed } else if byte { DW_ATE_signed_char } else { DW_ATE_unsigned }
+}`;
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"mod debuginfo;",
+    "src/debuginfo/mod.rs":"mod dwarf_const; mod metadata;",
+    "src/debuginfo/metadata.rs":rs,
+    "src/debuginfo/dwarf_const.rs":readFileSync(dir+"dwarf_const.rs","utf8"),
+  },async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"src/debuginfo/metadata.rs"),dep=join(src,"src/debuginfo/dwarf_const.rs");
+    const provider="export const DW_LANG_Rust=28, DW_OP_bregx=146n, DW_OP_constu=16n, DW_OP_minus=28n, DW_OP_mul=30n, "+
+      "DW_ATE_UTF=16, DW_ATE_boolean=2, DW_ATE_float=4, DW_ATE_signed=5, DW_ATE_signed_char=6, DW_ATE_unsigned=7;";
+    const ts=translate(rs,index.target(file),index.resolver(file,index.target(file),f=>f===dep ? provider : undefined,true));
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts.match(/^import \* as .*$/gm)).toEqual(['import * as dwarf_const from "./dwarf_const";']);
+    expect(ts.match(/\} = dwarf_const;/g)).toHaveLength(2);
+    await Bun.write(index.target(dep),provider);
+    await Bun.write(index.target(file),ts);
+    const api=await import(index.target(file));
+    expect(api.language()).toBe(28);
+    expect(api.address_op(false,false,true)).toBe(28n);
+    expect(api.encoding(false,false,false,false,true)).toBe(6);
+  });
+});
+
+test("a namespace renamed at file scope remains safe around parameter, let and import shadows",async()=>{
+  const rs=`use crate::numbers as data;
+pub fn outer() -> u32 { data::First }
+pub fn plain() -> u32 { use data::{First, Second}; Second }
+pub fn param(data: u32) -> u32 { use data::{First, Second}; data::First }
+pub fn later() -> u32 { use data::{First, Second}; let data = Second; data }
+pub fn inner() -> u32 { use crate::other as data; use data::{First, Second}; Second }
+pub fn renamed() -> u32 { use data::{First as data, Second}; data::First }`;
+  await fixture({
+    "Cargo.toml":manifest,"src/lib.rs":"mod numbers; mod other; mod client;",
+    "src/client.rs":rs,
+    "src/numbers.rs":"pub const First: u32 = 1; pub const Second: u32 = 2;",
+    "src/other.rs":"pub const First: u32 = 3; pub const Second: u32 = 4;",
+  },async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"src/client.rs");
+    const sources=new Map([[join(src,"src/numbers.rs"),"export const First=1, Second=2;"],
+      [join(src,"src/other.rs"),"export const First=3, Second=4;"]]);
+    const ts=translate(rs,index.target(file),index.resolver(file,index.target(file),f=>sources.get(f),true));
+    expect(ts.match(/\} = data;/g)).toHaveLength(1);
+    for (const [f,body] of sources) await Bun.write(index.target(f),body);
+    await Bun.write(index.target(file),ts);
+    const api=await import(index.target(file));
+    expect([api.outer(),api.plain(),api.param(999),api.later(),api.inner(),api.renamed()]).toEqual([1,2,1,2,4,1]);
+  });
+});

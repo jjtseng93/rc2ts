@@ -14,6 +14,7 @@ export type Directives = {
   outer?: Use[][];
   isolatedNames?:Set<string>;
   enclosingImports?:Use[];
+  enclosingModules?:Map<string,Use>;
   compat?:Set<string>;
   mixedImport?:boolean;
   markerBounds?:boolean;

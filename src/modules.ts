@@ -2242,14 +2242,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (mod) return moduleRef(mod);
       const binding=frame.find(v=>v.local===first && v.local!=="_" && v!==u && !v.glob);
       const explicit=binding && source(binding,i);
-      if (explicit && (!prefix || explicit.def.kind!=="macro")) return explicit;
+      // A value-only alias can shadow a value, but cannot replace the
+      // module at the start of another path in the same use tree.
+      if (explicit && (!prefix || hasTypeName(explicit))) return explicit;
       let candidate:Resolved|undefined;
       for (const glob of frame) {
         if (!glob.glob || glob===u) continue;
         const base=source(glob,i);
         if (!base || base.def.external) continue;
         const item=member(base,first,new Set(),prefix);
-        if (!item || !visible(item,scope) || (item.def.kind==="macro" && prefix)) continue;
+        if (!item || !visible(item,scope) || (prefix && !hasTypeName(item))) continue;
         if (candidate && !sameBinding(candidate,item)) throw new SyntaxError("萬用匯入名稱衝突 "+first);
         candidate=item;
       }
@@ -3105,6 +3107,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       });
     }
     const namespaceImports = new Map<string, string>();
+    const blockNamespaces=new WeakMap<Use[],Map<Scope,string>>();
     const constants=new Map<Scope,Map<string,IntegerLiteral>>();
     const qualifiedConstants=new Set<Scope>();
     function verifiedProvider(item:Resolved,ts:string,rustName:string) {
@@ -3315,7 +3318,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (field!==method && !fields.has(field)) throw new SyntaxError("無法確認公開欄位 "+local+"."+field);
         }
       }
-      function emit(item: Resolved, rustName: string, vis: Visibility) {
+      function emit(item: Resolved, rustName: string, vis: Visibility, sourceUse?:Use) {
         const local = item.def.module && !block && !vis ? moduleName(scope,rustName) : tsName(rustName);
         const atomic=atomicBinding(item);
         if (atomic) {
@@ -3421,26 +3424,44 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         if (block || nested.length || (!fromPackage && dep.inline.length)) {
           if (local === "_") return;
+          const blockConstant=block && !vis && !fromPackage && dep===item.def.owner && !dep.inline.length &&
+            item.def.kind==="const" && !item.variant && !providers.has(item.def);
           let base = "";
           if (dep.file !== scope.file) {
             if (!fromPackage && !providers.has(item.def)) {
               const ts=load(dep.file);
               if (ts===undefined) throw new SyntaxError("依賴未翻譯 " + relative(root, dep.file));
-              if (block && dep===item.def.owner && !dep.inline.length && item.def.kind==="const" &&
-                  !hasRuntimeExport(ts,exportName)) throw new SyntaxError("常數尚未匯出 "+exportName);
+              if (blockConstant && !hasRuntimeExport(ts,exportName)) throw new SyntaxError("常數尚未匯出 "+exportName);
             }
             const spec = specifier(dep,item);
-            if (!namespaceImports.has(spec)) {
-              const alias = "$use" + namespaceImports.size;
-              namespaceImports.set(spec,alias);
-              hoisted.push("import * as " + alias + " from " + spec + ";");
+            // A block's path may start with a file-level module alias. Check
+            // the resolved module and emitted path before reusing that alias.
+            if (blockConstant && sourceUse && dep.crate===scope.crate && directives.enclosingModules?.size) {
+              const outer=directives.enclosingModules.get(sourceUse.path[0]);
+              const prior=outer && imported(scope,outer);
+              if (outer && prior?.def.module===dep && moduleName(scope,outer.local)===outer.local &&
+                  specifier(dep,prior,false)===spec) {
+                base=outer.local;
+                wholeModules.add(base);
+              }
             }
-            base = namespaceImports.get(spec)!;
+            if (!base) {
+              if (!namespaceImports.has(spec)) {
+                const alias = "$use" + namespaceImports.size;
+                namespaceImports.set(spec,alias);
+                hoisted.push("import * as " + alias + " from " + spec + ";");
+              }
+              base = namespaceImports.get(spec)!;
+              if (blockConstant) {
+                const views=blockNamespaces.get(uses) ?? new Map<Scope,string>();
+                views.set(dep,base);
+                blockNamespaces.set(uses,views);
+              }
+            }
           }
           // Share the module import, but destructure constants in this
           // lexical block only. A sibling can rename the same keys freely.
-          if (block && base && !vis && !fromPackage && dep===item.def.owner && !dep.inline.length &&
-              item.def.kind==="const" && !item.variant && !providers.has(item.def)) {
+          if (blockConstant && base) {
             const group=blockConstants.get(base) ?? {index:block.length,fields:[]};
             group.fields.push(exportName+(exportName===local ? "" : ": "+local));
             blockConstants.set(base,group);
@@ -4598,7 +4619,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             continue;
           }
           if ((!variantModules.has(item.def) || u.vis) && emitType(item,u)) continue;
-          emit(item, u.local, u.vis);
+          emit(item, u.local, u.vis, u);
         }
       }
       // A pure facade can forward the complete ES module only when every
@@ -5557,6 +5578,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
       }
       if (!type && dep!==scope && item.via===dep) checkForwardedFunction(item);
+      // A value binding may shadow the JS spelling of the module even
+      // though Rust still accepts a qualified path in the type namespace.
+      if (!type && local && !inBlock && path.length===2 && item.def.kind==="const" &&
+          item.def.owner===dep && item.via===dep && !item.variant) {
+        for (const frame of frames) {
+          const alias=blockNamespaces.get(frame)?.get(dep);
+          if (alias) {
+            const ts=load(dep.file);
+            if (!ts || !hasRuntimeExport(ts,item.name)) throw new SyntaxError("常數尚未匯出 "+item.name);
+            return {name:alias+"."+item.name,stringValue:validString(item.def)};
+          }
+        }
+      }
       const compatCall=!type && !nested.length && !inBlock && !anchored && path.length===count+1 &&
         dep===origin.def.module && item.def.kind==="fn" && !item.def.foreign && !item.def.generated &&
         !item.def.inferred && item.def.owner.crate===dep.crate &&

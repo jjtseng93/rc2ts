@@ -2550,3 +2550,13 @@ rustc_codegen_llvm/src/debuginfo/mod.rs 的兩個函式使用同一個 dwarf_con
 ### 獨立實驗：Bun 載入 LLVM 的 AOT 診斷
 
 以 bun:ffi 的 dlopen 載入 LLVM，透過 LLVMInt32Type、LLVMConstNull、LLVMTypeOf 和 LLVMGetIntTypeWidth 驗證值和型別。Linux ARM64 Bun 使用 LLVM 19，Termux ARM64 Bun 和原生 AOT 使用 LLVM 21。三者都取得相同型別及 32 位元寬度。ARM64 原生編譯的 --explain=json 在 dlopen 那一行回報兩個 causes，分別為 unknown-object（call-result）與 unknown-callee（property-read），均標記 runs once。這是獨立手寫測試，未併入翻譯器，也沒有驗證 x64 LLVM。依目前 causes 0 門檻保留待決。
+
+### 檔案與區塊共用模組匯入
+
+rustc_codegen_llvm/src/debuginfo/metadata.rs 會以 dwarf_const::DW_LANG_Rust 讀取單一常數，也會在函式內分別 use 同模組的位址運算子與編碼常數。先前會同時產生 dwarf_const 和 $use0。現在對函式最外層的具名常數匯入，先核對同 crate 的模組身分、輸出路徑和區域名稱，安全時沿用檔案層的命名空間。常數仍在原區塊中解構。
+
+`use data::{First as data, Second}` 的第一個別名屬於值命名空間，不會取代第二個項目的模組前綴。當 JS 的參數、let 或區塊匯入會遮蔽外層名稱，保留獨立模組別名，該區塊的限定常數路徑也會使用它，避免初始化前讀取區域變數。測試包含同名的兩個來源和匯入改名。
+
+兩條原始 use 搭配測試函式的相似度從 67.17% 提高到 68.42%，另加同名參數和 let 的版本為 67.48%。兩個片段都讀取了實際翻譯的 dwarf_const.ts。ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 回傳的 11 個值相同，兩次 ARM64 AOT causes 均為 0。尚未翻譯整份 metadata.rs。
+
+完整測試 351 項、嚴格型別檢查 298 檔通過。五組匯入稽核合計涵蓋 2,277 檔，報告不變。兩架構整樹各完成 40 檔，輸出相同，剩下 2,237 檔的第一個錯誤不變。

@@ -1380,7 +1380,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   function enterBlock(indent: string): string[] {
     const local: Directives = {uses:[],modules:[],outer:[...frames]};
+    const blockBindings=new Set<string>();
     for (let i=pos; i<tokens.length && tokens[i]!=="}";) {
+      // JS let/const shadow the whole block, even before the initializer.
+      if (tokens[i]==="let") blockBindings.add(tokens[i+(tokens[i+1]==="mut" ? 2 : 1)]);
       if (tokens[i]==="use" && tokens[i+1]!=="<") {
         const end=readDirective(tokens,i,local);
         ends.set(i,end);
@@ -1397,6 +1400,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (!nested.length && !privateGlobs.length && tokens[pos-1]==="{") {
       const end=groupEnd(tokens,pos-1);
       if (frames.length===1) local.enclosingImports=uses.filter(u=>!u.vis && !u.glob && !paramsByName.has(u.local) && !locals.has(u.local));
+      if (local.enclosingImports && !local.uses.some(u=>u.glob)) {
+        for (const u of local.uses) blockBindings.add(u.local);
+        const roots=new Set(local.uses.map(u=>u.path[0]));
+        local.enclosingModules=new Map(local.enclosingImports.filter(u=>roots.has(u.local) &&
+          !blockBindings.has(u.local)).map(u=>[u.local,u]));
+      }
       local.isolatedNames=new Set(local.uses.filter(u=>!u.glob && !bindings.has(u.local) && tsName(u.local)===u.local &&
         !tokens.some((t,i)=>t===u.local && (i<pos || i>=end))).map(u=>u.local));
     }
