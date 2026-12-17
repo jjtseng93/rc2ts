@@ -2094,3 +2094,13 @@ Bun、ARM64 Native AOT、QEMU x64 Bun 的探針均確認 path_erased() 回傳新
 rustc_middle/src/mir/mod.rs 以 pub use terminator::* 轉送名稱，terminator.rs 也有 use super::*。以同類結構建立三個互相轉送的測試模組，加入同一定義的私有路徑後，先查 bridge 會使後續的 api::Choice 被誤判為不可見。現在追蹤查找途中被循環截斷的路徑，在回到該路徑的起點之前，不快取部分結果。兩種查找順序的型別和變體均正確，缺少的名稱仍回傳未解析，重複查找互相衝突的變體也不會誤用快取。
 
 將上一階段的 CrateType 測試改用循環轉送並預先查找 bridge，使用端相似度 60.88%。兩架構通過嚴格檢查，Bun、ARM64 原生程式及 QEMU x64 Bun 的七筆結果一致，ARM64 AOT causes 0。兩架構完整輸出與三組匯入稽核皆與上版相同。
+
+### 匯入數字列舉的常值方法（部分解決）
+
+延續前次 Level::is_error 試譯。這次從定義端擷取 rustc_lint_defs 的 Level 宣告及 as_str、is_error 兩個原始方法。除了區塊內 use Enum::*，也解析明寫 Enum::Variant 或 Self::Variant 的分支。只接受完整且不重複的變體，回傳值限布林或簡單字串常值。對應的 TS 在模組載入時以實際判別值建表。第一次以巢狀 for of 走訪，Bun AOT 指出陣列迭代器結果未知，causes 1。改用索引讀取後兩個方法合併宣告的相似度為 60.87%，causes 0。
+
+在 rustc_lint/src/levels.rs 的上下文，依 insert_spec 裡 Forbid 允許內層 Deny 的條件建立獨立測試函式。Level 為數值，沒有 JS 實例方法，所以 level.is_error() 轉為匯入的 Level$is_error(level)。直接匯入的測試函式相似度 64.37%。在 rustc_driver_impl 中經 rustc_lint 的 pub use rustc_lint_defs::Level::{self, *} 轉送，再以 LintLevel 為別名，測試函式為 60.98%。兩條路徑的 tsconfig 指向同一個 lib.Level.enum.ts。Bun、ARM64 Native AOT、QEMU x64 Bun 的六個字串、錯誤判斷及降級條件相符，兩版 ARM64 均 proven 6、unknown 0、guarded 0、causes 0。
+
+數字僅涵蓋上述宣告與測試函式。以 rustc_errors 的 unused_externs 邏輯試作兩個短包裝函式，改寫呼叫及增加匯入後合計只有 46.65%，合併為單一條件函式為 41.36%，均未寫入 output。帶參數的方法、額外語句、守衛及 unreachable! 分支仍未納入此規則。
+
+完整套件 284 項通過。補上轉送別名後另外重跑該測試，34 個斷言通過。嚴格檢查 279 檔通過。兩架構各完成 31 檔，整樹輸出及三組設定的稽核 JSON 與上版一致。

@@ -3387,7 +3387,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const groups=new Map<number,Map<Scope,typeof resolved>>();
         for (const entry of resolved) {
           const {u,item,original}=entry;
-          if (u.group===undefined || u.vis || u.glob || u.local==="_" || item.variant || directives.enumDefaults?.has(u.local) ||
+          if (u.group===undefined || u.vis || u.glob || u.local==="_" || item.variant || directives.enumDefaults?.has(u.local) || directives.enumCalls?.has(u.local) ||
               item.def.kind!=="enum" || tupleProviders.has(item.def) || !providers.has(item.def) || item.via!==item.def.owner || item.def.owner.inline.length) continue;
           const scopes=groups.get(u.group) ?? new Map<Scope,typeof resolved>();
           const entries=scopes.get(original.via) ?? [];
@@ -4004,6 +4004,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!vis && directives.typeUses?.has(name) &&
             emitType(item,{local:name,vis:""})) continue;
         emit(item, name, exported);
+      }
+      for (const [name,calls] of directives.enumCalls ?? []) {
+        const item=resolved.find(({u})=>!u.glob && u.local===name)?.item;
+        const spec=item && providers.get(item.def);
+        const group=spec && groups.get(spec);
+        if (!item || item.variant || !group || !matchedEnums.has(item.def))
+          throw new SyntaxError("無法匯入列舉方法 "+name);
+        const methods=item.def.owner.enumMatches?.get(item.def.name);
+        for (const id of calls) {
+          if (!methods?.some(m=>m.id===id)) throw new SyntaxError("未知的列舉方法 "+name+"::"+id);
+          group.push(id+" as "+tsName(name)+"$"+id);
+        }
       }
       for (const name of directives.enumDefaults ?? []) {
         const entry=resolved.find(({u})=>!u.glob && u.local===name) ?? globs.get(name);

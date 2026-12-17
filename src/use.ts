@@ -45,6 +45,7 @@ export type Directives = {
   signatureArities?:Map<string,Set<number>>;
   methodImpl?:{name:string;receiver:string;localReceiver:boolean;inline:Map<string,string>;methods:Map<string,number>};
   enumDefaults?:Set<string>;
+  enumCalls?:Map<string,Set<string>>;
   inheritedEnums?:Set<string>;
   associatedIndex?:boolean;
   associated?:Map<string,Set<string>>;

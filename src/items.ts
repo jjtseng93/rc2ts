@@ -904,6 +904,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         value+=".includes("+c+")";
         continue;
       }
+      if (paramType && value===name && !nested.length && peek()==="(" && tokens[pos+1]===")") {
+        const binding=uses.find(u=>!u.vis && !u.glob && u.local===paramType);
+        if (binding && resolveUse.unitVariants?.(paramType,nested,binding)) {
+          if (locals.has(value) || frames.some(frame=>frame.some(u=>u.glob || u.local===paramType)))
+            throw new SyntaxError("列舉方法的匯入可能被遮蔽 "+paramType);
+          sequence("(",")");
+          const calls=directives.enumCalls ??= new Map<string,Set<string>>();
+          const methods=calls.get(paramType) ?? new Set<string>();
+          methods.add(member);
+          calls.set(paramType,methods);
+          value=tsName(paramType)+"$"+member+"("+value+")";
+          continue;
+        }
+      }
       if (paramType && typeUses.has(paramType)) {
         const fields=fieldReads.get(paramType) ?? new Set<string>();
         fields.add(member);
@@ -4744,6 +4758,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     for (let j=0;j<tokens.length;j++) if (!erasedPositions.has(j)) {
       typeUses.delete(tokens[j]);
       if (bindings.has(tokens[j]) || globReferences.has(tokens[j])) referenced.add(tokens[j]);
+    }
+    for (const name of directives.enumCalls?.keys() ?? []) {
+      typeUses.delete(name);
+      referenced.add(name);
     }
     directives.valueUses=referenced;
     if (privateGlobs.length) directives.globReferences=globReferences;

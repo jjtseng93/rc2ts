@@ -8693,3 +8693,58 @@ pub mod other { pub enum Another { First } pub use self::Another::*; }`,
     expect(records.map(r=>r.status)).toEqual(["resolved","resolved"]);
   });
 });
+
+test("imported lint levels share qualified literal methods with their numeric enum",async()=>{
+  const upstream=readFileSync("compiler/rustc_lint_defs/src/lib.rs","utf8");
+  const declaration=upstream.match(/pub enum Level \{[\s\S]*?\n\}/)![0];
+  const methods=["as_str","is_error"].map(name=>
+    upstream.match(new RegExp("pub fn "+name+"\\(self\\) [^}]+\\}\\s*\\}"))![0]);
+  const projected=declaration+"impl Level {"+methods.join("\n")+"}";
+  const file=join(process.cwd(),"compiler/rustc_lint/src/levels.rs");
+  // The two checks in insert_spec exempt Deny inside Forbid.
+  const source=`use rustc_lint_defs::Level;
+pub fn lowers_forbidden_lint_level(lint_added_lints: bool, level: Level, old_level: Level) -> bool {
+    lint_added_lints && old_level == Level::Forbid && !level.is_error()
+}`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex("compiler",dest,hostCfg(arch));
+      const target=index.target(file);
+      const run=(input:string)=>translate(input,target,index.resolver(file,target,()=>undefined,true));
+      expect(()=>run(source.replace("is_error()","missing()"))).toThrow("未知的列舉方法");
+      expect(()=>run(source.replace("    lint_added_lints","    let level = old_level; lint_added_lints"))).toThrow("遮蔽");
+      const ts=run(source);
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain('import { Level, is_error as Level$is_error } from "enum:rustc_lint_defs::Level"');
+      await Bun.write(target,ts);
+
+      // rustc_lint forwards the type via pub use rustc_lint_defs::Level::{self, *}.
+      const driver=join(process.cwd(),"compiler/rustc_driver_impl/src/lib.rs");
+      const alias=source.replaceAll("Level","LintLevel").replace("rustc_lint_defs::LintLevel","rustc_lint::Level as LintLevel");
+      const entry=index.target(driver);
+      const forwarded=translate(alias,entry,index.resolver(driver,entry,()=>undefined,true));
+      expect(similarity(alias,forwarded)).toBeGreaterThanOrEqual(.6);
+      expect(forwarded).toContain('is_error as LintLevel$is_error } from "enum:rustc_lint::Level"');
+      await Bun.write(entry,forwarded);
+      await index.writePaths(new Map([[file,ts],[driver,forwarded]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["enum:rustc_lint::Level"]).toEqual(paths["enum:rustc_lint_defs::Level"]);
+      const provider=join(dest,paths["enum:rustc_lint_defs::Level"][0]);
+      expect(similarity(projected,readFileSync(provider,"utf8"))).toBeGreaterThanOrEqual(.6);
+      const {Level,as_str,is_error}=await import(provider);
+      const {lowers_forbidden_lint_level:lowers}=await import(target);
+      const levels=[Level.Allow,Level.Expect,Level.Warn,Level.ForceWarn,Level.Deny,Level.Forbid];
+      expect(levels.map(as_str)).toEqual(["allow","expect","warn","force-warn","deny","forbid"]);
+      expect(levels.map(is_error)).toEqual([false,false,false,false,true,true]);
+      expect(levels.map(level=>lowers(true,level,Level.Forbid))).toEqual([true,true,true,true,false,false]);
+      expect(lowers(false,Level.Warn,Level.Forbid)).toBe(false);
+      expect(lowers(true,Level.Warn,Level.Deny)).toBe(false);
+      expect(()=>is_error(6)).toThrow("unknown enum variant");
+      expect((await import(entry)).lowers_forbidden_lint_level(true,Level.Warn,Level.Forbid)).toBe(true);
+    }
+  });
+  const predicate=methods[1];
+  expect(literalMatch(rustTokens(predicate.replaceAll("Level::","Self::")),0,"Level")?.qualified).toBe(true);
+  for (const pattern of ["Other::Warn","Warn","Level::Warn if enabled"])
+    expect(literalMatch(rustTokens(predicate.replace("Level::Warn",pattern)),0,"Level")).toBeUndefined();
+});

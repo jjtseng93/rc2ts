@@ -335,6 +335,21 @@ export function cases<E extends Record<string,string|number>, T extends boolean|
   };
 }
 
+// Qualified patterns already carry their numeric discriminants. Index the
+// nested arrays directly so native Bun can prove the reads at module load.
+export function arms<K extends number,T extends boolean|string>(patterns:readonly [readonly K[],T][]) {
+  const table=new Map<K,T>();
+  for (let i=0;i<patterns.length;i++) {
+    const pair=patterns[i];
+    for (let j=0;j<pair[0].length;j++) table.set(pair[0][j],pair[1]);
+  }
+  return (self:K):T=>{
+    const value=table.get(self);
+    if (value===undefined) throw new RangeError("unknown enum variant");
+    return value;
+  };
+}
+
 // Arc<[u8]> shares the same storage. JS keeps it alive for every holder.
 export type Arc<T extends [u8]> = T extends [u8] ? Uint8Array : never;
 export const Arc = {
