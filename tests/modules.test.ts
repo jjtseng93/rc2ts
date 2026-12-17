@@ -7678,3 +7678,57 @@ test("qualified standard bounds share a type-only root and keep the defining tra
     expect(read("/hash")).toContain("type:trait:core::hash::Hash");
   });
 });
+
+test("NonConstOp imports a runtime base and uses the upstream enum defaults",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_const_eval/src/check_consts/ops.rs");
+  const src=readFileSync(file,"utf8");
+  const body=src.slice(src.indexOf("#[derive"),src.indexOf("/// A function call where"));
+  const input="use rustc_errors::Diag;\nuse rustc_span::{Span, Symbol};\nuse super::ConstCx;\n"+body;
+  await fixture(parentSources,async(_,out)=>{
+    const m=moduleIndex(root,out,hostCfg("arm64"),undefined,join(out,"../sys")),target=m.target(file);
+    const render=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+    const ts=render(input);
+    expect(ts).toContain('import * as std from "traits/std";');
+    expect(ts).toContain("export abstract class NonConstOp<$tcx> extends std.fmt.Debug {");
+    expect(ts).toContain("abstract build_error(");
+    expect(similarity(body,ts.slice(ts.indexOf("export ")))).toBeGreaterThanOrEqual(.6);
+    expect(similarity(body.slice(body.indexOf("pub trait")),ts.slice(ts.indexOf("export abstract class")))).toBeGreaterThanOrEqual(.6);
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const probe=join(out,"probe.ts");
+    await Bun.write(probe,`import {NonConstOp,Status,DiagImportance} from "./rustc_const_eval/src/check_consts/ops";
+      class Concrete extends NonConstOp { build_error(){throw new Error("unused")} }
+      class Specialized extends Concrete { importance(){return DiagImportance.Secondary} }
+      const a=new Concrete(),b=new Specialized();
+      console.log(a.status_in_item({})===Status.Forbidden,a.importance()===DiagImportance.Primary,
+        b.importance()===DiagImportance.Secondary);`);
+    const run=Bun.spawnSync([process.execPath,probe]);
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("true true true");
+    for (const invalid of ["Status::Unstable","DiagImportance::Primary","Status::Missing"])
+      expect(()=>render(input.replace("Status::Forbidden",invalid))).toThrow("無法確認預設方法列舉變體");
+  });
+},20000);
+
+test("only active standard trait bases require runtime namespace exports",async()=>{
+  const plain="pub trait Plain: std::fmt::Debug { fn test(&self) -> bool; }";
+  const active="pub enum State { Ready, Waiting } pub trait Active: std::fmt::Debug { fn state(&self) -> State { State::Ready } }";
+  await fixture({...parentSources,"app/Cargo.toml":manifest,
+    "app/src/lib.rs":"pub mod plain; pub mod active;",
+    "app/src/plain.rs":plain,"app/src/active.rs":active,
+  },async(root,out)=>{
+    async function write(id:string,src:string) {
+      const m=moduleIndex(root,out,hostCfg("arm64"),undefined,join(out,"../sys"));
+      const f=join(root,"app/src/"+id+".rs"),t=m.target(f);
+      const ts=translate(src,t,m.resolver(f,t,()=>undefined,true));
+      await Bun.write(t,ts);
+      await m.writePaths(new Map([[f,ts]]),true);
+      const paths=JSON.parse(readFileSync(join(out,"tsconfig.json"),"utf8")).compilerOptions.paths;
+      return ["traits/std","traits/std/fmt"].map(spec=>paths[spec][0].split("/").at(-1));
+    }
+    expect(await write("plain",plain)).toEqual(["std.exports.d.ts","fmt.exports.d.ts"]);
+    expect(await write("active",active)).toEqual(["std.exports.ts","fmt.exports.ts"]);
+    expect(await write("plain",plain)).toEqual(["std.exports.ts","fmt.exports.ts"]);
+    expect(await write("active",active.replace("{ State::Ready }",";"))).toEqual(["std.exports.d.ts","fmt.exports.d.ts"]);
+  });
+});

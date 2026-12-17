@@ -4914,13 +4914,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (baseDepth<1 || !route.slice(baseDepth).every((id,i)=>id===path[i+1])) return;
       let spec="traits/"+route.join("/");
       const provider="sysroot-"+route[0];
-      externalTypes.request(resolve(file),{module:spec,pkg:provider,source,name:def.name,local:item.name});
+      const leaf={module:spec,pkg:provider,source,name:def.name,local:item.name};
+      externalTypes.request(resolve(file),leaf);
       for (let i=route.length-1;i>=baseDepth;i--) {
         const name=route[i],parent="traits/"+route.slice(0,i).join("/");
         externalTypes.request(resolve(file),{module:parent,pkg:provider,source:spec,name,local:name,namespace:true});
         spec=parent;
       }
-      return {spec,name:item.name,empty:def.traitHeader?.body.length===0};
+      return {spec,name:item.name,empty:def.traitHeader?.body.length===0,
+        asBase:exact ? undefined : ()=>externalTypes.request(resolve(file),{...leaf,base:true})};
     };
     resolveItems.standardPrelude=(nested,names,globs=[])=>{
       const scope=scopeAt(nested);

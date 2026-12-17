@@ -2495,6 +2495,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   let contextImports=false,contextDefaults=false;
   const boundAliases=new Set<string>();
   type StandardBound=NonNullable<ReturnType<NonNullable<ResolveUse["standardBound"]>>>;
+  const boundLines=new Map<string,string>();
   function standardBounds(name:string,first?:StandardBound) {
     const parts:string[]=[];
     do {
@@ -2513,7 +2514,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (!ref) throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
       if (binding) boundImports.add(root);
       const imported=member ? "* as "+root : "{ "+ref.name+(root===ref.name ? "" : " as "+root)+" }";
-      prelude.add("import type "+imported+" from "+JSON.stringify(ref.spec)+";");
+      const line="import "+imported+" from "+JSON.stringify(ref.spec)+";";
+      boundLines.set(path.join("."),line);
+      if (!prelude.has(line)) prelude.add(line.replace("import ","import type "));
       parts.push(path.join("."));
     } while (take("+"));
     return parts;
@@ -2532,6 +2535,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const bounds=standardBounds(name,first);
     expect("{");
     const fields=new Set<string>(),methods=new Set<string>(),lines:string[]=[];
+    const required:number[]=[];
+    let defaults=false;
     const regions=[...regionsInScope].map(id=>"$"+id);
     const self={used:false,slots:new Set<string>()};
     standardSelf=self;
@@ -2555,17 +2560,41 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const params=parameters(true);
       const result=take("->") ? type("result") : "void";
       inSignature=false;
-      expect(";");
       if (self.used) {
         params.unshift("this: Self");
         if (!regions.includes("Self")) regions.push("Self");
         self.used=false;
       }
-      lines.push("    "+id+"("+params.join(", ")+"): "+result+";");
+      const signature=id+"("+params.join(", ")+"): "+result;
+      if (take("{")) {
+        const owner=ident();
+        expect("::");
+        const member=ident();
+        if (owner!==result || paramsByName.has(owner) || !variants.get(owner)?.includes(member) ||
+            recordVariants.has(owner+"."+member) || layouts.get(owner)==="tuple")
+          throw new SyntaxError("無法確認預設方法列舉變體 "+owner+"::"+member);
+        expect("}");
+        defaults=true;
+        lines.push("    "+signature+" {","        return "+owner+"."+member+";","    }");
+      } else {
+        expect(";");
+        required.push(lines.length);
+        lines.push("    "+signature+";");
+      }
     }
     standardSelf=undefined;
     for (const slot of self.slots) if (!fields.has(slot)) throw new SyntaxError("未知的關聯型別 "+slot);
     const params=regions.length ? "<"+regions.join(", ")+">" : "";
+    if (defaults) {
+      if (fields.size || bounds.length!==1 || !first.asBase || methods.has("constructor"))
+        throw new SyntaxError("未支援的預設方法父約束 "+name);
+      first.asBase();
+      const line=boundLines.get(bounds[0])!;
+      prelude.delete(line.replace("import ","import type "));
+      prelude.add(line);
+      for (const i of required) lines[i]="    abstract "+lines[i].trimStart();
+      return ["export abstract class "+name+params+" extends "+bounds[0]+" {",...lines,"}"].join("\n");
+    }
     if (!lines.length) return "export type "+name+params+" = "+bounds.join(" & ")+";";
     const head=self.slots.size ? "interface "+name+params+" extends "+bounds.join(", ") :
       "type "+name+params+" = "+bounds.join(" & ")+" &";

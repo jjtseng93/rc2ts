@@ -1892,3 +1892,11 @@ rustc_type_ir/src/region_constraint.rs 的 ConstraintSpan 同時使用 Clone、s
 原始 ConstraintSpan 宣告轉為 export type ConstraintSpan = Clone & std.fmt.Debug & Eq & std.hash.Hash;，宣告相似度 66.15%。若單獨負擔所有型別匯入則為 22.96%，未單獨輸出到 output。空 trait 的交集目前僅表達父約束，尚不檢查是否明確實作該空 trait。兩架構嚴格檢查各 268 檔，確認 ConstraintSpan 同時滿足四個約束。Bun、ARM64 原生與 QEMU x64 下的 Bun 輸出一致，ARM64 Native AOT causes 0，僅驗證型別擦除。
 
 完整測試 258 項通過。合併匯入稽核 2,277 檔與前一版相同。ARM64、x64 各完整翻譯 26 檔，唯一改變的首個錯誤是 rustc_const_eval/src/check_consts/ops.rs 的 NonConstOp 已解析 std::fmt::Debug，接著停在 status_in_item 預設方法。兩架構均無檔案再以「需要匯入父 trait」為第一個錯誤。
+
+### 標準庫父 trait 與列舉預設方法（NonConstOp 宣告已驗證）
+
+rustc_const_eval/src/check_consts/ops.rs 的 NonConstOp 需要 std::fmt::Debug，且兩個方法分別回傳 Status::Forbidden 與 DiagImportance::Primary。先試過在使用端合併 class 與 interface，宣告相似度只有 46.55%。改成 export abstract class NonConstOp<$tcx> extends std.fmt.Debug，保留 build_error 為抽象方法。只有已驗證回傳型別、變體名稱且不帶欄位的本地列舉常數能走這條路徑。單一父 trait 的抽象基底沿用標準庫的型別標記，不提供 Debug 格式化實作。仍不支援在這類預設方法內呼叫其他方法或建立帶資料的變體。
+
+只有 class 繼承時才讓對應的標準庫路徑載入執行期模組。只剩下型別使用者時，增量建置會把 tsconfig 路徑切回 .d.ts。NonConstOp 宣告相似度 62.26%，合併兩個本地列舉宣告為 65.24%。片段單獨負擔額外匯入為 51.60%，僅在暫存目錄執行。兩架構測試各 262 檔通過嚴格檢查，Bun、ARM64 原生和 QEMU x64 下的 Bun 均通過兩個預設方法與子類別覆寫測試。ARM64 Native AOT causes 0。整份 ops.rs 已通過這段宣告，接著遇到 FnCallIndirect 的單元結構。
+
+完整測試 260 項通過。2,277 檔匯入稽核維持不變，兩架構整樹各完整翻譯 26 檔。
