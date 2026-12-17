@@ -54,13 +54,14 @@ export type ResolveUse = {
   contextTrait?:(body:string[],regions:string[],uses:Use[])=>{
     imports:string[];project:(helpers:string[])=>string[];
     contextCall:(name:string,args:string[],implicit:boolean)=>string;
-    parentTransform:(name:string,field:string,mutable:boolean)=>string;
+    parentTransform:(name:string,field:string,mutable:boolean,effect?:boolean)=>string;
     boundTypes:Map<string,{arity:number;minimum:number;lifetimes:number}>;
     consumed:Set<string>;slot:string;alias:string;region:string;fields:Set<string>;parts:string[];
   };
   standardBound?:(path:string[],binding?:Use,kind?:"iterator")=>{spec:string;name:string;empty:boolean}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
+  integerPattern?:(binding:Use,fields:string[])=>boolean;
   genericField?:(binding:Use,field:string,argument:string,expected?:string|Use)=>boolean;
   hasRecordConstants?:(binding:Use)=>boolean;
   indexType?: (name:string,binding:Use|undefined,globs:Use[])=>ReadonlyMap<string,IndexConstant>|undefined;

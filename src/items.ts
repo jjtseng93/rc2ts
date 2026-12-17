@@ -2326,7 +2326,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const targets=new Map<string,{mutable:boolean;move?:{start:number;index:number;regions:Set<string>}}>();
     const baseRegions=new Set<string>();
     const receivers=new Map<string,boolean>(),dereferenced=new Set<string>();
-    const pending:{callee:string;mutable:boolean;args:string[]}[]=[];
+    const pending:{callee:string;mutable:boolean;args:string[];result:string}[]=[];
+    // Distinguish direct calls from autoderef even when the trait declares
+    // the method later. Check the full signature once the body is parsed.
+    let needsContext=false;
+    const directResults=new Map<string,string>();
+    if (context) for (let i=pos;i<tokens.length && tokens[i]!=="}";i++) {
+      if (["(","{","["].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
+      if (tokens[i]!=="fn" || tokens[i+2]!=="(") continue;
+      const end=groupEnd(tokens,i+2);
+      if (tokens.slice(end,end+3).join(" ")==="-> Self ::" && [";","{"].includes(tokens[end+4]))
+        directResults.set(tokens[i+1],'Self["'+tokens[end+3]+'"]');
+      else if ([";","{"].includes(tokens[end])) directResults.set(tokens[i+1],"void");
+    }
     const defaults:string[]=[];
     const parentMethods=new Map<string,string>();
     const helpers=new Set<string>();
@@ -2385,8 +2397,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         !signature("").includes('Self["'+context.slot+'"]');
       if (context && take("{")) {
         const bodyComments=comments("        ");
-        if (peek()==="let" && canMove && !generic && !docs.size && !params.length && result==="void" && !bindings.has("Base")) {
-          const local=new Map<string,string>();
+        if (peek()==="let" && canMove && !generic && !docs.size && result==="void" && !bindings.has("Base")) {
+          needsContext=true;
+          let local=new Map(params.map(p=>[p.slice(0,p.indexOf(": ")),p.slice(p.indexOf(": ")+2)]));
           const ctx=context;
           const body=[...bodyComments];
           function value():{code:string;type:string} {
@@ -2401,14 +2414,34 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
                 sequence("(",")",".");
                 receiver="this."+call+"()";
                 call=ident();
-              } else dereferenced.add(call);
+              }
               const args=argumentsList();
+              const direct=implicit && directResults.get(call);
+              if (direct && direct!=="void") {
+                pending.push({callee:call,mutable,args:args.map(a=>a.type),result:direct});
+                return {code:"this."+call+"("+args.map(a=>a.code).join(", ")+")",type:direct};
+              }
+              if (implicit) dereferenced.add(call);
               return {code:receiver+"."+call+"("+args.map(a=>a.code).join(", ")+")",
                 type:ctx.contextCall(call,args.map(a=>a.type),implicit)};
             }
             const id=peek();
             if (take("true") || take("false")) return {code:id,type:"bool"};
-            if (local.has(id)) { pos++; return {code:id,type:local.get(id)!}; }
+            if (local.has(id)) { pos++; return {code:tsName(id),type:local.get(id)!}; }
+            if (id==="u128" && tokens[pos+1]==="::") {
+              if (bindings.has(id) || !resolveUse.standardPrelude?.(nested,[id],privateGlobs))
+                throw new SyntaxError("無法確認 u128 來源");
+              sequence("u128","::","wrapping_sub");
+              const args=argumentsList();
+              if (args.length!==2 || args.some(a=>a.type!=="u128")) throw new SyntaxError("無效的 wrapping_sub 引數");
+              imports.add("u128");
+              return {code:"u128.wrapping_sub("+args.map(a=>a.code).join(", ")+")",type:id};
+            }
+            const source=binding(id);
+            if (source && tokens[pos+1]==="::" && resolveUse.unitVariants?.(id,nested,source)?.includes(tokens[pos+2])) {
+              pos+=2;
+              return {code:tsName(id)+"."+ident(),type:id};
+            }
             const code=recordConstant(false);
             if (!code) throw new SyntaxError("無法確認上下文引數 "+id);
             return {code,type:id};
@@ -2422,20 +2455,72 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             return args;
           }
-          while (take("let")) {
+          function variable() {
             const id=ident();
-            if (id==="_" || tsName(id)!==id || bindings.has(id) || local.has(id))
+            if (id==="_" || bindings.has(id) || local.has(id) || id==="u128" || id==="self")
               throw new SyntaxError("無效的上下文變數 "+id);
+            return id;
+          }
+          function binding(id:string) {
+            return uses.find(u=>!u.vis && !u.glob && u.local===id);
+          }
+          function initLocal(id:string,indent:string) {
             expect("=");
             const init=value();
             expect(";");
             local.set(id,init.type);
-            body.push("        let "+id+" = "+init.code+";",...comments("        "));
+            body.push(indent+"let "+tsName(id)+" = "+init.code+";",...comments(indent));
+          }
+          while (take("let")) {
+            if (tokens[pos+1]==="{") {
+              erasedPositions.add(pos);
+              const record=ident(),source=binding(record),fields:string[]=[];
+              expect("{");
+              while (!take("}")) {
+                const field=variable();
+                if (tsName(field)!==field) throw new SyntaxError("無效的解構欄位 "+field);
+                fields.push(field);
+                if (!take(",")) { expect("}"); break; }
+              }
+              expect("=");
+              const arg=ident();
+              expect(";");
+              if (!source || local.get(arg)!==record || !resolveUse.integerPattern?.(source,fields))
+                throw new SyntaxError("無法確認整數結構解構 "+record);
+              for (const field of fields) local.set(field,"u128");
+              body.push("        let { "+fields.join(", ")+" } = "+tsName(arg)+";",...comments("        "));
+              continue;
+            }
+            const id=variable();
+            if (tokens[pos+1]!=="if") { initLocal(id,"        "); continue; }
+            sequence("=","if");
+            const test=ident();
+            if (local.get(test)!=="u128") throw new SyntaxError("無法確認整數條件 "+test);
+            sequence("==","0","{");
+            const yes=value();
+            sequence("}","else","{");
+            const output=tsName(id);
+            body.push("        let "+output+": "+yes.type+";",
+              "        if ("+tsName(test)+" === 0n) {","            "+output+" = "+yes.code+";","        } else {");
+            const scope=new Map(local);
+            while (take("let")) initLocal(variable(),"            ");
+            const no=value();
+            sequence("}",";");
+            if (yes.type!==no.type) throw new SyntaxError("條件分支型別不符 "+id);
+            body.push("            "+output+" = "+no.code+";","        }",...comments("        "));
+            local=scope;
+            local.set(id,yes.type);
           }
           sequence("self",".");
           const callee=ident(),args=argumentsList();
           sequence(";","}");
-          pending.push({callee,mutable,args:args.map(a=>a.type)});
+          const field=args.length===1 && args[0].type.match(/^Self\["(\w+)"\]$/)?.[1];
+          if (!directResults.has(callee) && field) {
+            const declaration=ctx.parentTransform(callee,field,mutable,true);
+            if (parentMethods.has(callee) && parentMethods.get(callee)!==declaration)
+              throw new SyntaxError("父方法型別不一致 "+callee);
+            parentMethods.set(callee,declaration);
+          } else pending.push({callee,mutable,args:args.map(a=>a.type),result:"void"});
           for (const region of regionsInScope) baseRegions.add("$"+region);
           const self="this: Self & "+name+"<"+selfArgs.join(", ")+">";
           defaults.push(...lines.splice(start),"    "+signature(self)+" {",...body,
@@ -2770,10 +2855,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     for (const id of dereferenced) if (methods.has(id) || parentMethods.has(id))
       throw new SyntaxError("本地方法遮蔽解參照 "+id);
-    for (const {callee,mutable,args} of pending) {
+    for (const {callee,mutable,args,result} of pending) {
       const target=methods.get(callee);
       if (!target || !receivers.has(callee) || (receivers.get(callee) && !mutable) ||
-          target.result!=="void" || target.params.length!==args.length ||
+          target.result!==result || target.params.length!==args.length ||
           target.params.some((param,i)=>param.slice(param.indexOf(": ")+2)!==args[i]))
         throw new SyntaxError("無法確認後續方法 "+callee);
     }
@@ -2794,7 +2879,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (prelude.delete("type Option<T> = T | null;")) helpers.add("Option");
       if (prelude.delete("type bool = boolean;")) helpers.add("bool");
       for (const entry of imports) if (entry.startsWith("type ")) {
-        helpers.add(entry.slice(5));
+        if (!imports.has(entry.slice(5))) helpers.add(entry.slice(5));
         imports.delete(entry);
       }
       for (const line of context.project([...helpers])) prelude.add(line);
@@ -2806,7 +2891,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       // Forward only lifetimes used as type arguments in the extracted methods.
       const regions=selfArgs.filter(id=>baseRegions.has(id));
       const args=["Self",...regions].join(", ");
-      const params=[pending.length ? "Self extends Context<$"+context.region+", Self>" : "Self extends Types",...regions.map(id=>id+" = unknown")].join(", ");
+      const params=[needsContext ? "Self extends Context<$"+context.region+", Self>" : "Self extends Types",...regions.map(id=>id+" = unknown")].join(", ");
       lines.length=0;
       lines.push(...rest,"} & Base<"+args+">","","export abstract class Base<"+params+"> {",...body);
     }

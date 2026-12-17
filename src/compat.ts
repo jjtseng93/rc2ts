@@ -12,6 +12,11 @@ export type i16 = number;
 export type i32 = number;
 export type i64 = bigint;
 export type u128 = bigint;
+export const u128 = {
+  wrapping_sub(lhs: u128, rhs: u128): u128 {
+    return BigInt.asUintN(128, lhs - rhs);
+  },
+};
 export type f64 = number;
 export type u32 = number;
 export type u64 = bigint;

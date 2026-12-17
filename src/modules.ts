@@ -136,6 +136,7 @@ type SymbolDef = {
   explicitParameters?:string[];
   defaults?:Map<string,string>;
   namedStruct?:boolean;
+  integerPattern?:string[];
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
   publicNames?:Map<string,string|null>;
@@ -369,6 +370,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         def.namedStruct=true;
         const stop=groupEnd(tokens,open)-1;
         def.scalarRecord=scalarRecord(tokens,end,stop);
+        // An exhaustive shorthand pattern cannot skip private fields.
+        const record=tokens.slice(open+1,stop).join(" ");
+        if (!def.lifetimes && def.parameters?.length===0 && /^(pub \w+ : u128 , )*pub \w+ : u128( ,)?$/.test(record))
+          def.integerPattern=Array.from(record.matchAll(/pub (\w+) :/g),m=>m[1]);
         for (let j=open+1;j<stop;j++) {
           if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
           if (tokens[j]!=="pub" || tokens[j+2]!==":" || !/^[A-Za-z_]\w*$/.test(tokens[j+1])) continue;
@@ -378,7 +383,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             const field=borrowedField(tokens,j+3,tokens[end+4]);
             if (field) (def.borrowedFields ??= new Map()).set(tokens[j+1],field);
           }
-          if (["bool","u8","u32","usize"].includes(ty) && [",","}"].includes(tokens[j+4])) {
+          if (["bool","u8","u32","usize","u128"].includes(ty) && [",","}"].includes(tokens[j+4])) {
             (def.scalarFields ??= new Map()).set(tokens[j+1],ty);
           }
           if (tokens.slice(j+4,j+7).join(" ")==="< str >" && [",","}"].includes(tokens[j+7])) {
@@ -1637,7 +1642,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (const [field,ty] of def.scalarFields ?? []) {
       if (!def.owner.names.has(ty) && !def.owner.uses.some(u=>u.glob || u.local===ty))
-        result.set(field,ty==="bool" ? "boolean" : "number");
+        result.set(field,ty==="bool" ? "boolean" : ty==="u128" ? "bigint" : "number");
     }
     for (const [field,{name,optional,slice}] of def.borrowedFields ?? []) {
       const sibling=def.owner.names.get(name);
@@ -3436,6 +3441,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return "accessor";
     };
+    if (aliases && managed) resolveItems.integerPattern=(binding,fields)=>{
+      const scope=scopeAt([]),item=imported(scope,binding),def=item?.def;
+      const names=def?.integerPattern;
+      if (!item || !def || !names || item.variant || !visible(item,scope) || def.vis!=="pub" ||
+          def.owner.crate.sourceRoot!==root || def.owner.inline.length || load(def.owner.file)!==undefined ||
+          names.length!==fields.length || new Set(fields).size!==fields.length) return false;
+      const exposed=publicFields(def);
+      return fields.every(id=>names.includes(id) && exposed.get(id)==="bigint");
+    };
     if (aliases && managed) resolveItems.genericField=(binding,field,argument,expected)=>{
       const scope=scopeAt([]),item=imported(scope,binding),def=item?.def;
       if (!item || !visible(item,scope) || item.variant || !def?.genericFields ||
@@ -3928,11 +3942,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const projectContext=(helpers:string[])=>{
         const local="@"+basename(dest,".ts"),parent=JSON.stringify(view.path);
         const content=[
-          "import type { Types, Backend, Context as Parent } from "+parent+";",
+          "import type { Types, Backend, "+def.name+" as Parent } from "+parent+";",
           "export type { Types };",
           ...markers.map(id=>"export type { "+id+" } from "+JSON.stringify(paths.get(id))+";"),
+          // Project slots both ways so a method can pass S[K] directly to
+          // its context and a wider or narrower implementation is rejected.
           'export type Context<R, S extends Types & { '+slot+': Backend<R, S["'+slot+'"]> }> = Types & {',
-          '    '+slot+': Parent<R, S, S["'+slot+'"]>;',
+          '    [K in keyof Types]: S["'+slot+'"][K];',
+          '} & {',
+          '    '+slot+': Parent<R, S["'+slot+'"]> & Backend<R, S["'+slot+'"]> & { [K in keyof Types]: S[K] };',
           "};",
         ];
         if (helpers.length) {
@@ -3944,7 +3962,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       };
       // Only a unique direct supertrait can supply this method. Check its
       // Rust receiver and associated slots as well as the emitted signature.
-      const parentTransform=(name:string,field:string,mutable:boolean)=>{
+      const parentTransform=(name:string,field:string,mutable:boolean,effect=false)=>{
         const matches:string[]=[];
         for (const source of sources) {
           const {body,ts,parent,region}=source;
@@ -3960,13 +3978,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               throw new SyntaxError("無法確認父方法 "+name);
             reader.expect("self",",");
             const first=reader.id();
-            reader.expect(":","Self","::",field,",");
-            const second=reader.id();
-            reader.expect(":","bool");
-            reader.take(",");
-            reader.expect(")","->","Self","::",field,";");
+            reader.expect(":","Self","::",field);
             const ty='Self["'+field+'"]';
-            const signature=name+"(this: Self, "+first+": "+ty+", "+second+": bool): "+ty+";";
+            let signature=name+"(this: Self, "+first+": "+ty;
+            if (effect) {
+              reader.take(",");
+              reader.expect(")",";");
+              signature+="): void;";
+            } else {
+              reader.expect(",");
+              const second=reader.id();
+              reader.expect(":","bool");
+              reader.take(",");
+              reader.expect(")","->","Self","::",field,";");
+              signature+=", "+second+": bool): "+ty+";";
+            }
             if (!lines.slice(start,stop).includes("    "+signature))
               throw new SyntaxError("父方法匯出不符 "+name);
             matches.push(signature);

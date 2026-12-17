@@ -1648,3 +1648,9 @@ builder.rs 片段延伸至 atomic_load，包含 rustc_abi 群組中的 Align 常
 複合 trait 預設方法可以將公開欄位轉送給另一個方法，檢查型別參數、欄位可見性和實際宣告來源。只支援對 Option 欄位與 None 的 assert_eq!，以 null 表示 None。node:assert 的 strictEqual 產生一項 many-functions，直接比較及相容函式均為 causes 0。選用保留 assert_eq 呼叫的版本，測試確認 Some(0) 也會觸發斷言。
 
 builder.rs 片段延伸至 write_operand_repeatedly，相似度 62.17%，兩架構各有 346 個檔案通過嚴格檢查。ARM64 Native AOT 為 proven 39、guarded 0、unknown 0、causes 0。Bun、原生執行檔和 QEMU x64 的測試後端都得到 43 並拒絕非空的額外資料。完整檔案接著停在 assume_integer_range。
+
+### WrappingRange、u128 與跨 trait 的 assume
+
+已能從 rustc_abi 的重新匯出解析 WrappingRange，將公開 u128 欄位宣告為 bigint。結構解構目前限完整列出所有公開 u128 欄位的簡寫，檢查重複、遺漏及型別來源。let 的條件運算會限定分支區域變數的範圍，並檢查兩邊回傳型別。對定義在後方的直接方法，先辨識回傳的關聯型別，等整個 trait 解析後再核對接收者與參數。父 trait 的 assume、同 crate 的 IntPredicate 和透過 Deref 找到的 const_uint_big 分別驗證來源。預設方法用雙向映射檢查後端和上下文的關聯型別，嚴格檢查已確認較窄、較寬和不同的 Type 都被拒絕。
+
+u128.wrapping_sub 在相容層使用 BigInt.asUintN(128, lhs - rhs)。用 namespace 匯出時 Native AOT 有一個 unknown，改成同名型別與 const 物件後保留原有呼叫形式，proven 49、guarded 0、unknown 0、causes 0。含 assume_integer_range、assume_nonnull、range_metadata 和 nonnull_metadata 的片段相似度為 62.26%，兩架構各通過 348 個檔案的嚴格檢查。Bun、ARM64 原生執行檔和 QEMU x64 確認 0 減 1 得到 2 的 128 次方減 1，2 減該最大值得到 3。測試使用原始 icmp、store 簽名和測試後端，完整 builder.rs 接著停在 store 轉送給 store_with_flags。

@@ -133,7 +133,7 @@ export function contextResult(body:string[],offset:number,fields:Set<string>,ts:
   while (reader.take(",") && body[reader.i]!==")") {
     const param=reader.id();
     reader.expect(":");
-    const type=reader.take("bool") ? "bool" : slot();
+    const type=reader.take("bool") ? "bool" : reader.take("u128") ? "u128" : slot();
     if (args[params.length-1]!==type) throw new SyntaxError("上下文引數型別不符 "+name);
     params.push(param+": "+type);
   }

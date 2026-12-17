@@ -6008,9 +6008,31 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       expect(()=>render(file,"use rustc_span::Span as None;\n"+withFields)).toThrow("Option 斷言");
       expect(render(file,withFields.replaceAll("PlaceValue","Location").replace("PlaceRef, Location","PlaceRef, PlaceValue as Location")))
         .toContain("place.align");
-      outputs.set(file,withFieldsTs);
-      await Bun.write(index.target(file),withFieldsTs);
+      const ranges="use crate::common::IntPredicate;\n"+withFields.replace("Scalar, Size};","Scalar, Size, WrappingRange};")
+        .replace("    fn store(",upstream.slice(upstream.indexOf("    /// Emits an `assume`"),store)+
+          upstream.match(/    fn icmp[^;]+;/)![0]+"\n    fn store(");
+      const rangeTs=render(file,ranges);
+      expect(similarity(ranges,rangeTs)).toBeGreaterThanOrEqual(.6);
+      expect(rangeTs).toContain('import type { Scalar, Size, WrappingRange } from "types/rustc_abi"');
+      expect(rangeTs).toContain("this.icmp(IntPredicate.IntULE, shifted, width)");
+      expect(rangeTs).toContain("u128.wrapping_sub(end, start)");
+      expect(rangeTs).toContain("let $null = this.deref().const_null(this.deref().type_ptr());");
+      expect(render(file,ranges.replaceAll("WrappingRange","Bounds").replace("Size, Bounds","Size, WrappingRange as Bounds")))
+        .toContain("let { start, end } = range;");
+      expect(()=>render(file,ranges.replace("{ start, end }","{ start }"))).toThrow("整數結構解構");
+      expect(()=>render(file,ranges.replace("{ start, end }","{ start, start }"))).toThrow("整數結構解構");
+      expect(()=>render(file,ranges.replace("wrapping_sub(end, start)","wrapping_sub(imm, start)"))).toThrow("wrapping_sub");
+      expect(()=>render(file,ranges.replace("const_uint_big(ty, start)","const_uint_big(ty, imm)"))).toThrow("上下文引數");
+      expect(()=>render(file,ranges.replace("IntPredicate::IntULE","IntPredicate::Bad"))).toThrow();
+      expect(()=>render(file,ranges.replace("self.icmp(IntPredicate::IntULE, shifted","self.icmp(IntPredicate::IntULE, ty"))).toThrow("後續方法");
+      expect(()=>render(file,ranges.replace("self.assume(cmp)","self.assume(ty)"))).toThrow();
+      expect(()=>render(file,ranges.replace("self.sub(imm, low)","ty"))).toThrow("條件分支型別");
+      expect(()=>render(file,ranges.replace("shifted, width","low, width"))).toThrow();
+      outputs.set(file,rangeTs);
+      await Bun.write(index.target(file),rangeTs);
       await index.writePaths(outputs);
+      expect(readFileSync(join(dest,"rustc_abi/src/wrapping_range.types.d.ts"),"utf8"))
+        .toContain("readonly start: bigint; readonly end: bigint;");
       const placeTypes=readFileSync(join(dest,"rustc_codegen_ssa/src/mir/place.types.d.ts"),"utf8");
       expect(placeTypes).toContain("readonly llval: V; readonly llextra: V | null;");
       expect(placeTypes).toContain('readonly align: import("../../../rustc_abi/src/lib.types").Align;');
@@ -6049,11 +6071,33 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       const arithmetic=new Arithmetic();
       calls.push(arithmetic.unchecked_suadd(10,3),arithmetic.unchecked_susub(10,3),
         arithmetic.unchecked_sumul(10,3),new Overridden().unchecked_suadd(10,3));
+      class RangeBuilder extends updated.Base {
+        deref(){return this}
+        const_uint_big(_ty:number,n:bigint){calls.push(String(n));return n}
+        type_ptr(){return 64}
+        const_null(){return 0n}
+        sub(a:bigint,b:bigint){return BigInt.asUintN(128,a-b)}
+        icmp(op:number,a:bigint,b:bigint) {
+          if(op===5) return a<=b;
+          if(op===1) return a!==b;
+          throw new Error("unexpected predicate");
+        }
+        assume(v:boolean){calls.push(v)}
+      }
+      const r=new RangeBuilder(),max=(1n<<128n)-1n;
+      r.assume_integer_range(11n,128,{start:0n,end:10n});
+      r.assume_integer_range(1n,128,{start:max,end:2n});
+      r.assume_integer_range(3n,128,{start:max,end:2n});
+      r.assume_integer_range(0n,128,{start:1n,end:0n});
+      r.assume_nonnull(1n);
+      r.assume_nonnull(0n);
       console.log(JSON.stringify(calls));
       `],{cwd:dest});
       expect(run.stderr.toString()).toBe("");
       const calls=JSON.parse(run.stdout.toString());
-      expect(calls).toEqual(["cx","deref","cx","1,-64,0",43,"assertion failed: expected None",13,7,30,113]);
+      const max=String((1n<<128n)-1n);
+      expect(calls).toEqual(["cx","deref","cx","1,-64,0",43,"assertion failed: expected None",13,7,30,113,
+        "10",false,max,"3",true,max,"3",false,"1",max,true,true,false]);
     }
   });
 },30000);
