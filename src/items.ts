@@ -167,7 +167,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const globReferences=new Set<string>();
   const frames: Directives["uses"][] = [];
   function qualified(parts:string[],asType:boolean) {
-    const resolved=resolveUse.qualified?.(parts,nested,asType,frames);
+    const binding=!asType && parts.length===2 ? uses.find(u=>!u.vis && !u.glob && u.local===parts[0]) : undefined;
+    const resolved=resolveUse.qualified?.(parts,nested,asType,frames,binding);
     if (resolved?.binding) {
       const binding=resolved.binding;
       // A translated excerpt may include a use absent from the indexed

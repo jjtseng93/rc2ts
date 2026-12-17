@@ -7445,3 +7445,52 @@ test("TyKind alias binds the Interner slots for module and renamed imports",asyn
     }
   });
 }, 20000);
+
+test("applied enum aliases qualify values without adding a module to Rust use resolution",async()=>{
+  const root=join(process.cwd(),"compiler");
+  const external=join(root,"rustc_public/src/unstable/convert/internal.rs");
+  const original=readFileSync(external,"utf8");
+  const named=join(root,"rustc_middle/src/ty/generics.rs");
+  await fixture({},async(_,out)=>{
+    const m=moduleIndex(root,out),outputs=new Map<string,string>();
+    const render=(file:string,src:string)=>{
+      const target=m.target(file);
+      return translate(src,target,m.resolver(file,target,()=>undefined,true));
+    };
+    const source=`use rustc_middle::ty::{self as rustc_ty};
+      pub fn boolean() -> rustc_ty::TyKind<'static> { rustc_ty::TyKind::Bool }
+      pub fn slice(value: rustc_ty::Ty<'_>) -> rustc_ty::TyKind<'_> { rustc_ty::TyKind::Slice(value) }`;
+    const ts=render(external,source);
+    const resolver=m.resolver(external,m.target(external),()=>undefined,true);
+    const paths=new Set(original.match(/rustc_ty::TyKind::\w+/g));
+    expect(paths.size).toBeGreaterThan(20);
+    for (const path of paths) {
+      const ref=resolver.qualified!(path.split("::"),[],false,[]);
+      expect(ref?.name).toBe(path.replaceAll("::","."));
+      expect(similarity(path,ref!.name)).toBeGreaterThanOrEqual(.6);
+    }
+    for (const variant of ["Bool","Slice"]) {
+      const path="rustc_ty::TyKind::"+variant;
+      expect(original).toContain(path);
+      const translated=path.replaceAll("::",".");
+      expect(ts).toContain(translated);
+    }
+    outputs.set(external,ts);
+    outputs.set(named,render(named,`use crate::ty::{TyKind as Kind, Ty};
+      pub fn renamed(value: Ty<'_>) -> Kind<'_> { Kind::Slice(value) }`));
+    for (const [file,body] of outputs) await Bun.write(m.target(file),body);
+    await m.writePaths(outputs);
+    const probe=join(out,"probe.ts");
+    await Bun.write(probe,`import {boolean,slice} from "./rustc_public/src/unstable/convert/internal";
+      import {renamed} from "./rustc_middle/src/ty/generics";
+      import {TyKind} from "enum:rustc_type_ir::ty_kind::TyKind";
+      import * as ty from "rustc_middle/ty";
+      const value={};
+      console.log(ty.TyKind===TyKind,boolean()===TyKind.Bool,slice(value).v10===value,renamed(value).v10===value);`);
+    const run=Bun.spawnSync([process.execPath,probe]);
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("true true true true");
+    expect(m.resolvePath(named,["crate","ty","TyKind","Slice"])).toBeUndefined();
+    expect(()=>render(named,"use crate::ty::TyKind as Kind; pub fn bad() -> Kind<'static> { Kind::Missing }")).toThrow("無法解析列舉別名變體");
+  });
+}, 20000);

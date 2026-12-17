@@ -2222,7 +2222,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return projectString(def,key);
       });
     }
-    function appliedType(def:SymbolDef) {
+    function appliedType(def:SymbolDef,runtime=false) {
       const a=def.applied;
       if (!a || !managed || !aliases || def.owner.inline.length || def.owner.crate.sourceRoot!==root) return;
       const ref=follow(def.owner,[a.module,a.name]),ctx=follow(def.owner,[a.context]);
@@ -2266,9 +2266,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const spec=provideEnum(en,rustPath(en.owner,en.name),undefined,shape);
       const base=fieldRef(context);
       for (const [t,id] of deps) requestTypes(t.owner,declaredTypes(t.owner),id);
-      const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".applied.d.ts");
-      return typePaths.request(resolve(file),key,output,()=>[
-        `import type * as ${a.module} from "${spec}";`,
+      const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+(runtime ? ".enum.ts" : ".applied.d.ts"));
+      return (runtime ? enumPaths : typePaths).request(resolve(file),runtime ? rustPath(def.owner,def.name) : key,output,()=>[
+        `import ${runtime ? "" : "type "}* as ${a.module} from "${spec}";`,
+        ...(runtime ? [`export const ${def.name} = ${a.module}.${a.name};`] : []),
         `type ${a.context}<${region}> = ${base}<${region}> & {`,...fields,"};",declaration,"",
       ].join("\n"));
     }
@@ -2488,6 +2489,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // reached through it. Never substitute a partial module for other uses.
     type EnumView={via:Scope; members:Map<string,{def:SymbolDef;variant?:string}>};
     const enumModules=new Map<string,Map<string,EnumView>>();
+    const appliedValues=new Map<string,SymbolDef>();
     const wholeModules=new Set<string>();
     const namespaceImports = new Map<string, string>();
     const constants=new Map<Scope,Map<string,IntegerLiteral>>();
@@ -2941,6 +2943,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // Only substitute after Rust resolution and both module loads failed.
         const original=item;
         const {def,via}=item;
+        if (!u.vis && !u.glob && appliedValues.get(u.local)===def) return {u,item,original};
         // A synthesized full path was checked segment by segment in
         // qualified(). Keep its public spelling and bind the definition
         // separately, even when a reexport changed the enum's name.
@@ -3447,6 +3450,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             const direct=!types && [...members].every(([name,{def,variant}])=>!variant && name===def.name && def.owner===owner);
             const spec=(types?.startsWith("crate-types/") ? "crate/" : "")+rustPath(direct ? owner : via).replaceAll("::","/");
             for (const [local,{def,variant}] of members) {
+              if (def.applied) {
+                const spec=appliedType(def,true);
+                if (!spec) throw new SyntaxError("無法載入列舉別名 "+local);
+                requestNamespace(spec,{via,local,types});
+                continue;
+              }
               const view=direct ? undefined : {via,local,variant,types};
               if (!enumProvider(reference(def),{qualified:true,view}))
                 throw new SyntaxError("無法載入列舉 "+def.name);
@@ -3497,6 +3506,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
+          if (!u.vis && !block && !nested.length && appliedValues.get(u.local)===item.def) {
+            const spec=appliedType(item.def,true);
+            if (!spec) throw new SyntaxError("無法載入列舉別名 "+u.local);
+            const arities=directives.signatureArities?.get(u.local);
+            if (arities) validateDeclaration(item.def,u.local,arities);
+            const name=item.def.name;
+            declarations.push("import { "+name+(name===key ? "" : " as "+tsName(key))+" } from "+JSON.stringify(spec)+";");
+            continue;
+          }
           if (directives.displayRecord && u.local==="fmt") {
             if (!managed || !aliases || nested.length || block || u.vis || item.name!=="fmt" ||
                 !item.def.module || !standardCrate(item.def.owner.crate) ||
@@ -4231,7 +4249,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     };
     // A path in a signature or expression may name a module without a
     // separate use. Feed any missing binding through the same import pass.
-    resolveItems.qualified=(path,nested,type,frames)=>{
+    resolveItems.qualified=(path,nested,type,frames,explicitUse)=>{
       const first=path[0];
       const absolute=first==="";
       const anchored=["crate","self","super"].includes(first);
@@ -4248,6 +4266,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Ordinary paths in a 2015 module can reference local imports, even
       // though a use declaration itself defaults to the crate root.
       const origin=inBlock ?? follow(scope,local ? ["self",first] : prefix,undefined,false,true);
+      // An alias can qualify a constructor in an expression. It does not
+      // introduce a module for use declarations or glob imports.
+      function appliedVariant(item:Resolved,name:string) {
+        const a=item.def.applied;
+        if (!a || item.variant || !visible(item,scope)) return false;
+        const en=follow(item.def.owner,[a.module,a.name]);
+        if (en?.def.kind!=="enum" || !genericShape(en.def)) return false;
+        if (!en.def.variants?.includes(name)) throw new SyntaxError("無法解析列舉別名變體 "+path.join("::"));
+        return true;
+      }
+      if (!type && !nested.length && !inBlock && managed && aliases && explicitUse && path.length===2) {
+        const item=imported(scope,explicitUse);
+        if (item && appliedVariant(item,path[1])) {
+          appliedValues.set(first,item.def);
+          return {name:tsName(first)+"."+path[1],generic:true};
+        }
+      }
       // Resolve fully qualified standard paths through the same definition
       // check as a use. An imported alias already has its own local binding.
       if (!nested.length && !inBlock && !anchored) {
@@ -4279,6 +4314,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       let dep=origin.def.module;
       const typeParents:{scope:Scope;local:string}[]=[];
       for (let i=count;i<path.length;i++) {
+        if (!type && local && !nested.length && !inBlock && managed && aliases && i===path.length-1 &&
+            appliedVariant(item,path[i])) {
+          item={...item,variant:path[i],name:item.name+"."+path[i]};
+          break;
+        }
         if (!type && item.def.kind==="struct" && item.def.hasConstructor && path[i]==="new" && i===path.length-1) break;
         let found=member(item,path[i],new Set(),i+1<path.length);
         if (found && !type && i+1===path.length) found=valueVariant(found,scope);
@@ -4380,7 +4420,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (local && !inBlock && !nested.length && aliases && managed &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first) && origin.def.module.crate.sourceRoot===root) {
         const last=path.length-(variantSuffix ? 2 : 1);
-        if (def.kind==="enum" && (projectable(def) || (def.unitOnly && def.expandedEnum)) &&
+        if (((def.kind==="enum" && (projectable(def) || (def.unitOnly && def.expandedEnum))) || (def.applied && variantSuffix)) &&
             last>0 && item.name.split(".")[0]===path[last] && !def.inferred && !def.generated && !def.expansion &&
             def.owner.crate.sourceRoot===root && def.owner.file!==scope.file &&
             load(origin.def.module.file)===undefined && load(def.owner.file)===undefined) {
@@ -4393,7 +4433,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           enumModules.set(first,modules);
           const name=alias+"."+path[last];
           if (!forwarded && def.unitOnly) qualifiedUnits.set(name,def);
-          return {name:name+variantSuffix,layout:def.layout,generic:!!genericShape(def)};
+          return {name:name+variantSuffix,layout:def.layout,generic:!!def.applied || !!genericShape(def)};
         }
         wholeModules.add(first);
       }

@@ -1846,3 +1846,13 @@ rustc_type_ir 明確匯出 Alias 與 Placeholder 結構，同時透過 TyKind::*
 原始別名與輸出別名宣告相似度 69.09%，未計入額外的型別輔助宣告。驗證用的短函式只在暫存目錄測試，沒有把它們當成通過整檔門檻的上游程式。兩架構測試各 290 檔通過嚴格檢查。另測試以數字充當 Ty 或 IntVid，以及把 Ty<2> 的 Slice 指派給 TyKind<1>，三者皆按預期被拒絕。Bun、ARM64 原生與 QEMU x64 下的 Bun 輸出相同。ARM64 Native AOT proven 8、guarded 0、unknown 1、causes 0。x64 僅驗證執行結果。
 
 完整測試 252 項通過。合併匯入稽核覆蓋 2,277 檔，三組設定均無失敗。兩架構整樹各完整翻譯 26 檔，輸出及稽核報告與上一版一致。
+
+### 透過型別別名取得列舉變體（明確匯入已驗證）
+
+rustc_public/src/unstable/convert/internal.rs 將 rustc_middle::ty 匯入為 rustc_ty，再以 rustc_ty::TyKind::Bool 等路徑建立值。原先解析器在遇到 TyKind 別名後無法繼續。現在運算式會查證別名對應的泛型列舉及變體，再由同一個模組匯出具體型別和指向原列舉的 const。直接把 TyKind 改名成 Kind 也能保留 Kind.Slice(value)。use 路徑解析維持原規則，不能把型別別名當模組匯入其變體。
+
+上述上游檔案 22 條不同的 rustc_ty::TyKind 變體路徑皆解析成功，路徑片段最低相似度 80.95%，別名宣告仍為 69.09%。三份人工短函式測資含匯入的整體分數為 49.16%、36.09%、54.63%，僅用於暫存測試。未將這些片段視為上游整檔通過或寫入 output。尚未涵蓋模式比對及區塊內別名。
+
+兩架構測試各 293 檔通過嚴格檢查。Bun、ARM64 原生、QEMU x64 下的 Bun 均保留 Slice 實參物件，Bool 為 0，巢狀 IntVar 取值為 42。ARM64 Native AOT proven 8、guarded 0、unknown 1、causes 0。
+
+完整測試 253 項通過，擴充 22 條上游路徑後另跑該項測試通過。2,277 檔合併匯入稽核與基準相同，兩架構各完整翻譯 26 檔。

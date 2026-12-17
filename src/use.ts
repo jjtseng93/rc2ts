@@ -50,7 +50,7 @@ export type Directives = {
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
-  qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][])=>
+  qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use)=>
     {name:string; layout?:EnumLayout; generic?:boolean; binding?:Use; packageType?:{spec:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   globType?: (name:string,nested:string[],globs:Use[])=>boolean;
