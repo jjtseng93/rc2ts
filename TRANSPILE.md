@@ -2560,3 +2560,13 @@ rustc_codegen_llvm/src/debuginfo/metadata.rs 會以 dwarf_const::DW_LANG_Rust �
 兩條原始 use 搭配測試函式的相似度從 67.17% 提高到 68.42%，另加同名參數和 let 的版本為 67.48%。兩個片段都讀取了實際翻譯的 dwarf_const.ts。ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 回傳的 11 個值相同，兩次 ARM64 AOT causes 均為 0。尚未翻譯整份 metadata.rs。
 
 完整測試 351 項、嚴格型別檢查 298 檔通過。五組匯入稽核合計涵蓋 2,277 檔，報告不變。兩架構整樹各完成 40 檔，輸出相同，剩下 2,237 檔的第一個錯誤不變。
+
+### MIR 查詢的區域鍵與註冊函式
+
+rustc_mir_transform/src/body_is_nounwind.rs 直接在傳入的 Providers 上指定回呼。查詢宣告用 DefId，但回呼收到 LocalDefId。翻譯器沿著 rustc_hir 與 rustc_middle 的重新匯出找到原始型別，再從展開後的 LocalKey 和 QueryKey 實作確認區域鍵。解析方法參數中的 maybe_into_query_key! 時，保留產生 impl 約束的巨集規則，核對 IntoQueryKey 的實作及兩個查詢的回傳型別。
+
+目前支援先判斷查詢是否可用、再對借用結果呼叫布林方法並取反的回呼形式。測試涵蓋改名、鍵型別錯誤、缺少欄位及方法簽名不符。產生的型別宣告只描述這個模組需要的介面，查詢引擎尚未翻譯。
+
+整檔相似度 67.17%。測試傳入模擬的 TyCtxt，沒有 MIR 時回傳 false 且不讀取 optimized_mir，有 MIR 時依 can_unwind 的結果分別回傳 false 和 true。ARM64 Bun、ARM64 原生 AOT 與 QEMU x64 Bun 的結果一致，ARM64 AOT 的四個呼叫均已確認，causes 為 0。
+
+完整測試 352 項、嚴格型別檢查 301 檔通過。五組匯入稽核合計涵蓋 2,277 檔，報告不變。ARM64 與 x64 整樹重建輸出一致，各完成 41 檔，其餘 2,236 檔的第一個錯誤不變。

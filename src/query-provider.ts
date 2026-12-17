@@ -4,7 +4,8 @@ import {readDirective,type Directives} from "./use";
 // A provider update mutates the borrowed table in place. Shorthand fields
 // refer to module functions, so no initializer can observe a partial update.
 export function providerModule(tokens:string[]) {
-  if (!tokens.includes("..") || !tokens.includes("mut")) return;
+  if (!tokens.includes("mut")) return;
+  if (!tokens.includes("..")) return predicateProvider(tokens);
   const directives:Directives={uses:[],modules:[]};
   const functions=new Map<string,{ctx:string;context:string;key:string;input:string[];calls:DiagnosticCall[]}>();
   let update:{table:string;path:string[];fields:string[]}|undefined;
@@ -106,4 +107,104 @@ export function providerContext(tokens:string[],table:string,name:string) {
       return;
     }
   }
+}
+
+// Register a local predicate via an imported provider table. The callback
+// first guards a query, then negates a method on the borrowed result.
+function predicateProvider(tokens:string[]) {
+  if (!tokens.includes("false") || !tokens.includes("bool")) return;
+  const directives:Directives={uses:[],modules:[]};
+  let i=0;
+  while (tokens[i]==="use") i=readDirective(tokens,i,directives);
+  if (directives.uses.length!==3 || directives.uses.some(u=>u.glob || u.vis || u.local==="_")) return;
+  const docs=()=>{
+    const lines:string[]=[];
+    while (tokens[i]?.startsWith("//")) lines.push(tokens[i++]);
+    return lines;
+  };
+  function take(...parts:string[]) {
+    if (!parts.every((part,j)=>tokens[i+j]===part)) return false;
+    i+=parts.length;
+    return true;
+  }
+  const head=docs();
+  if (!take("pub","(","super",")","fn")) return;
+  const provide=tokens[i++];
+  if (!take("(")) return;
+  const table=tokens[i++];
+  if (!take(":","&","mut")) return;
+  const kind=tokens[i++];
+  if (!take(")","{",table,".")) return;
+  const slot=tokens[i++];
+  if (!take("=")) return;
+  const callback=tokens[i++];
+  if (!take(";","}")) return;
+  const comments=docs();
+  if (!take("fn",callback,"(")) return;
+  const ctx=tokens[i++];
+  if (!take(":")) return;
+  const context=tokens[i++];
+  if (!take("<","'","_",">",",")) return;
+  const id=tokens[i++];
+  if (!take(":")) return;
+  const key=tokens[i++];
+  if (!take(")","->","bool","{")) return;
+  const inner=docs();
+  if (!take("if","!",ctx,".")) return;
+  const guard=tokens[i++];
+  if (!take("(",id,")","{","return","false",";","}","!",ctx,".")) return;
+  const query=tokens[i++];
+  if (!take("(",id,")",".")) return;
+  const method=tokens[i++];
+  if (!take("(",")","}") || i!==tokens.length) return;
+  if ([provide,table,kind,slot,callback,ctx,context,id,key,guard,query,method].some(n=>
+    !n || !/^[A-Za-z_]\w*$/.test(n) || tsName(n)!==n || n==="_")) return;
+  if (table===callback || ctx===id || new Set([kind,context,key,provide,callback,"bool"]).size!==6 ||
+      ![kind,context,key].every(n=>directives.uses.some(u=>u.local===n))) return;
+  const body=[...head,"export function "+provide+"("+table+": "+kind+") {",
+    "    "+table+"."+slot+" = "+callback+";","}","",...comments,
+    "function "+callback+"("+ctx+": "+context+", "+id+": "+key+"): bool {",
+    ...inner.map(s=>"    "+s),"    if (!"+ctx+"."+guard+"("+id+")) {","        return false;","    }","",
+    "    return !"+ctx+"."+query+"("+id+")."+method+"();","}",""].join("\n");
+  return {predicate:true as const,uses:directives.uses,update:{path:directives.uses.find(u=>u.local===kind)!.path,fields:[slot]},
+    kind,slot,context,key,guard,query,method,body};
+}
+
+export function localQuery(tokens:string[],cfg:ReadonlySet<string>,name:string) {
+  for (let i=tokens.indexOf(name);i>=0;i=tokens.indexOf(name,i+1)) {
+    if (tokens[i-2]!=="pub" || tokens[i-1]!=="mod" || tokens[i+1]!=="{") continue;
+    const body=configure(tokens.slice(i+2,groupEnd(tokens,i+1)-1),cfg).join(" ");
+    const key=/pub type Key < ' tcx > = (\w+) ;/.exec(body)?.[1];
+    const local=/pub type LocalKey < ' tcx > = < Key < ' tcx > as (crate(?: :: \w+)+) > :: (\w+) ;/.exec(body);
+    if (key && local && body.includes("pub type Value < ' tcx > = bool ;") &&
+        body.includes("pub type ProvidedValue < ' tcx > = Value < ' tcx > ;"))
+      return {key,trait:local[1].split(" :: "),associated:local[2]};
+    return;
+  }
+}
+
+// Match an associated type only inside the selected impl, never inside a
+// different impl or a nested function that happens to use the same names.
+export function localKeyType(tokens:string[],trait:string,key:string,associated:string) {
+  for (let i=0;i<tokens.length;i++) {
+    if (["(","[","{"].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
+    if (tokens[i]!=="impl" || tokens.slice(i+1,i+5).join(" ")!==trait+" for "+key+" {") continue;
+    const stop=groupEnd(tokens,i+4);
+    for (let j=i+5;j<stop-1;j++) {
+      if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+      if (tokens[j]==="type" && tokens[j+1]===associated && tokens[j+2]==="=" && tokens[j+4]===";")
+        return tokens[j+3];
+    }
+    return;
+  }
+}
+
+// A nested impl or a same-named type in another module cannot establish
+// the conversion required by a generated query method.
+export function hasKeyConversion(tokens:string[],trait:string,global:string,local:string) {
+  for (let i=0;i<tokens.length;i++) {
+    if (["(","[","{"].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
+    if (tokens[i]==="impl" && tokens.slice(i+1,i+8).join(" ")===trait+" < "+global+" > for "+local+" {") return true;
+  }
+  return false;
 }

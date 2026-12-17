@@ -515,6 +515,9 @@
       "type:rustc_middle::hooks::Providers": [
         "./rustc_middle/src/hooks.types.d.ts"
       ],
+      "type:rustc_middle::mir::Body": [
+        "./rustc_middle/src/mir/mod.types.d.ts"
+      ],
       "type:rustc_middle::mir::interpret::pointer::CtfeProvenance": [
         "./rustc_middle/src/mir/interpret/pointer.types.d.ts"
       ],
@@ -581,6 +584,9 @@
       "type:rustc_middle::util::bug::@providers": [
         "./rustc_middle/src/util/@bug.d.ts"
       ],
+      "type:rustc_mir_transform::body_is_nounwind::@providers": [
+        "./rustc_mir_transform/src/@body_is_nounwind.d.ts"
+      ],
       "type:rustc_session::session::PointerAuthSchema": [
         "./rustc_session/src/session.types.d.ts"
       ],
@@ -591,6 +597,9 @@
         "./rustc_span/src/lib.types.d.ts"
       ],
       "type:rustc_span::def_id::DefId": [
+        "./rustc_span/src/def_id.types.d.ts"
+      ],
+      "type:rustc_span::def_id::LocalDefId": [
         "./rustc_span/src/def_id.types.d.ts"
       ],
       "type:rustc_span::SourceFile": [
@@ -889,6 +898,13 @@
       ],
       "./rustc_mir_dataflow/src/diagnostics.ts": [
         "rustc_span::Span"
+      ],
+      "./rustc_mir_transform/src/body_is_nounwind.ts": [
+        "type:rustc_middle::mir::Body",
+        "type:rustc_middle::queries::Providers",
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_mir_transform::body_is_nounwind::@providers",
+        "type:rustc_span::def_id::LocalDefId"
       ],
       "./rustc_monomorphize/src/diagnostics.ts": [
         "type:rustc_middle::ty::Ty",

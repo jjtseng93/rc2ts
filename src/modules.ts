@@ -1,6 +1,6 @@
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
-import {querySignature,inherentSignature,providerContext} from "./query-provider";
+import {querySignature,inherentSignature,providerContext,localQuery,localKeyType,hasKeyConversion} from "./query-provider";
 import { appliedAlias, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
@@ -137,6 +137,7 @@ type SymbolDef = {
   companionMacro?:SymbolDef;
   macroRules?:Rule[];
   expressionRules?:Rule[];
+  boundRules?:Rule[];
   builtinMacro?:boolean;
   applied?:ReturnType<typeof appliedAlias>;
   slots?:Set<string>;
@@ -766,6 +767,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const rules = importRules(body);
       if (builtinAt===start) def.builtinMacro=true;
       if (def.vis==="pub" && !rules.length && body.includes("expr")) def.expressionRules=importRules(body,true);
+      if (!rules.length && body.includes("impl")) def.boundRules=importRules(body,true);
       def.macroRules=rules;
       scope.textual={name:macro,rules,previous:scope.textual};
       if (rules.length) scope.rules.set(macro,rules);
@@ -5430,6 +5432,56 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const spec=requestTypes(def.owner,declaredTypes(def.owner),rustPath(def.owner,def.name));
         return "import("+JSON.stringify(spec)+")."+def.name;
       };
+      if ("predicate" in plan) {
+        const {slot,kind,context,key,guard,query,method}=plan;
+        const binding=(id:string)=>plan.uses.find(u=>u.local===id)!.path;
+        const ctx=record(scope,binding(context),1),input=record(scope,binding(key),0);
+        const receiver=providerContext(api,table.name,slot),q=localQuery(api,owner.crate.cfg,slot);
+        if (!table.publicNames?.has(slot) || !receiver || !q || record(owner,[receiver],1)!==ctx ||
+            !resolveItems.standardPrelude?.([],["bool"])) throw new SyntaxError("查詢提供者簽名不符 "+slot);
+        const global=record(owner,[q.key],0);
+        const trait=follow(owner,q.trait)?.def;
+        const local=trait?.kind==="trait" && localKeyType(body(trait.owner),trait.name,q.key,q.associated);
+        if (!trait || !local || record(trait.owner,[q.key],0)!==global || record(trait.owner,[local],0)!==input)
+          throw new SyntaxError("查詢區域鍵不符 "+key);
+        // Follow the macro used by both generated context methods to the
+        // actual conversion trait, then verify the local-to-global impl.
+        const result=(id:string)=>{
+          const sig=inherentSignature(api,ctx.name,id);
+          const call=sig && /^\( self , key : (\w+) ! \( (\w+) \) \) -> (.+)$/.exec(sig);
+          if (!call || call[2]!==q.key) throw new SyntaxError("無法確認查詢參數 "+id);
+          const macro=follow(owner,[call[1]])?.def;
+          const rules=macro?.boundRules ?? macro?.macroRules;
+          const bound=macro?.owner.crate===owner.crate && rules && expandImports(rules,[call[2]])?.join(" ");
+          const match=bound && /^impl (crate(?: :: \w+)+) < (\w+) >$/.exec(bound);
+          const conversion=match && follow(owner,match[1].split(" :: "))?.def;
+          if (!match || match[2]!==q.key || !conversion || conversion.kind!=="trait" ||
+              record(conversion.owner,[q.key],0)!==global || record(conversion.owner,[local],0)!==input ||
+              !hasKeyConversion(body(conversion.owner),conversion.name,q.key,local))
+            throw new SyntaxError("無法確認查詢鍵轉換 "+id);
+          return call[3];
+        };
+        if (result(guard)!=="bool") throw new SyntaxError("查詢條件不是布林值 "+guard);
+        const borrowed=/^& ' tcx (\w+(?: :: \w+)*) < ' tcx >$/.exec(result(query));
+        if (!borrowed) throw new SyntaxError("查詢缺少借用結果 "+query);
+        const value=record(owner,borrowed[1].split(" :: "),1);
+        if (inherentSignature(body(value.owner),value.name,method)!=="( & self ) -> bool")
+          throw new SyntaxError("無法確認查詢結果方法 "+method);
+        const base="@"+basename(dest,".ts");
+        const lines=[
+          "export type bool = boolean;",
+          "export type "+key+" = "+source(input)+";",
+          "export type "+context+" = "+source(ctx)+" & {",
+          "    "+guard+"(key: "+key+"): bool;",
+          "    "+query+"(key: "+key+"): "+source(value)+" & { "+method+"(): bool };",
+          "};",
+          "export type "+kind+" = "+source(table)+" & {",
+          "    "+slot+"?: (context: "+context+", key: "+key+") => bool;",
+          "};","",
+        ];
+        typePaths.request(resolve(file),rustPath(scope,"@providers"),join(dirname(dest),base+".d.ts"),()=>lines.join("\n"));
+        return "import type { "+[...plan.uses.map(u=>u.local),"bool"].join(", ")+" } from \"./"+base+"\";";
+      }
       const imports=new Set<string>(),types=new Set<string>(),methods=new Set<string>(),slots:string[]=[];
       const namespace=path[1],kind=path[2];
       let ctx="",context:SymbolDef|undefined;

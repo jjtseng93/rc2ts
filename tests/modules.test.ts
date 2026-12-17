@@ -11023,3 +11023,52 @@ pub fn renamed() -> u32 { use data::{First as data, Second}; data::First }`;
     expect([api.outer(),api.plain(),api.param(999),api.later(),api.inner(),api.renamed()]).toEqual([1,2,1,2,4,1]);
   });
 });
+
+test("MIR local predicate providers check the query key conversion and lazy borrowed result",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_mir_transform/src/body_is_nounwind.rs");
+  const rs=readFileSync(file,"utf8");
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),index=moduleIndex(root,dest,hostCfg(arch)),target=index.target(file);
+      const render=(body:string)=>translate(body,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("providers.body_is_nounwind = body_is_nounwind;");
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const types=readFileSync(join(dest,"rustc_mir_transform/src/@body_is_nounwind.d.ts"),"utf8");
+      expect(types).toContain('import("type:rustc_span::def_id::LocalDefId").LocalDefId');
+      expect(types).toContain('import("type:rustc_middle::queries::Providers").Providers');
+      expect(types).toContain('import("type:rustc_middle::mir::Body").Body & { can_unwind(): bool }');
+      const api=await import(target);
+      expect(Object.keys(api)).toEqual(["provide"]);
+      const untouched=()=>42;
+      const table={untouched,body_is_nounwind:(_tcx:unknown,_key:unknown):boolean=>{throw Error("unregistered")}};
+      api.provide(table);
+      expect(table.untouched).toBe(untouched);
+      const missing={},unwinds={},normal={},reads:unknown[]=[];
+      const context={
+        is_mir_available(key:unknown){return key!==missing;},
+        optimized_mir(key:unknown){reads.push(key);return {can_unwind(){return key===unwinds;}};},
+      };
+      expect(table.body_is_nounwind(context,missing)).toBe(false);
+      expect(reads).toHaveLength(0);
+      expect(table.body_is_nounwind(context,unwinds)).toBe(false);
+      expect(table.body_is_nounwind(context,normal)).toBe(true);
+      expect(reads).toEqual([unwinds,normal]);
+      if (arch==="x64") continue;
+      const renamed=rs.replaceAll("LocalDefId","Key").replace("def_id::Key;","def_id::LocalDefId as Key;")
+        .replaceAll("TyCtxt","Context").replace("ty::Context;","ty::TyCtxt as Context;")
+        .replace("= body_is_nounwind;","= check;").replace("fn body_is_nounwind(","fn check(");
+      expect(render(renamed)).toContain("function check(tcx: Context, def_id: Key)");
+      expect(()=>render(rs.replaceAll("LocalDefId","DefId"))).toThrow("區域鍵");
+      expect(()=>render(rs.replace("providers.body_is_nounwind","providers.missing"))).toThrow("提供者簽名");
+      expect(()=>render(rs.replace("tcx.is_mir_available","tcx.optimized_mir"))).toThrow("布林值");
+      expect(()=>render(rs.replace("tcx.optimized_mir","tcx.is_mir_available"))).toThrow("借用結果");
+      expect(()=>render(rs.replace(".can_unwind()",".nonexistent()"))).toThrow("結果方法");
+      expect(()=>render(rs.replace("tcx.optimized_mir(def_id)","tcx.optimized_mir(other)"))).toThrow();
+      expect(()=>render(rs.replace("query::Providers","query::ExternProviders"))).toThrow();
+      expect(()=>render(rs+"\nfn hidden() {}")).toThrow();
+    }
+  });
+});
