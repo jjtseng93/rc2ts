@@ -17,6 +17,8 @@ export type Directives = {
   compat?:Set<string>;
   mixedImport?:boolean;
   markerBounds?:boolean;
+  signatureOnly?:boolean;
+  signatureGroup?: (body:string)=>{path:string; write:()=>void};
   localTypeGroup?: {path:string; write:(body:string)=>void};
   tupleConstructors?:boolean;
   groupedVariants?:Set<string>;

@@ -10461,14 +10461,20 @@ pub struct SharedBorrowedStrings<'a, 'b> {
   });
 });
 
-test("MIR pass and lint imports distinguish mutable slots from shared bodies",async()=>{
+function mirSignatures(grouped:boolean) {
   const rs=readFileSync("compiler/rustc_mir_transform/src/pass_manager.rs","utf8");
   const signatures=["MirPass","MirLint"].map(name=>{
     const head=rs.match(new RegExp("^pub\\(super\\) trait "+name+".*$","m"))![0];
     const method=rs.slice(rs.indexOf(head)).match(/^    fn run_\w+\(.*;$/m)![0];
     return head+"\n"+method+"\n}";
   });
-  const input=["use rustc_middle::mir::Body;","use rustc_middle::ty::TyCtxt;",...signatures].join("\n");
+  const uses=grouped ? rs.match(/^use rustc_middle::mir::.*\nuse rustc_middle::ty::TyCtxt;/m)![0]
+    : "use rustc_middle::mir::Body;\nuse rustc_middle::ty::TyCtxt;";
+  return [uses,...signatures].join("\n");
+}
+
+test("MIR pass and lint imports distinguish mutable slots from shared bodies",async()=>{
+  const input=mirSignatures(false);
   await fixture({
     "middle/Cargo.toml":manifest.replace("demo","rustc_middle"),
     "middle/src/lib.rs":"pub mod mir; pub mod ty;",
@@ -10489,6 +10495,52 @@ test("MIR pass and lint imports distinguish mutable slots from shared bodies",as
     expect(()=>render(input.replace("&mut Body","&'other mut Body"))).toThrow("未宣告的生命週期");
     await Bun.write(target,ts);
     await m.writePaths(new Map([[file,ts]]));
+    expect(Object.keys(await import(target))).toEqual([]);
+  });
+});
+
+test("MIR signature imports keep the complete mixed group and type-only companion",async()=>{
+  const input=mirSignatures(true);
+  await fixture({
+    "middle/Cargo.toml":manifest.replace("demo","rustc_middle"),
+    "middle/src/lib.rs":"pub mod mir; pub mod ty;",
+    "middle/src/mir/mod.rs":"mod syntax; mod pretty; pub use syntax::*; pub use pretty::MirDumper; pub struct Body<'tcx>(&'tcx str);",
+    "middle/src/mir/syntax.rs":"pub enum AnalysisPhase { Initial = 0, PostCleanup = 1 } pub enum RuntimePhase { Initial = 0, Optimized = 1 } pub enum MirPhase { Analysis(AnalysisPhase), Runtime(RuntimePhase) }",
+    "middle/src/mir/pretty.rs":"pub struct MirDumper<'a,'tcx>(&'a str,&'tcx str);",
+    "middle/src/ty.rs":"pub struct TyCtxt<'tcx>(&'tcx str);",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_middle={path="../middle"}',
+    "app/src/lib.rs":"mod pass_manager;",
+    "app/src/pass_manager.rs":input,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),file=join(src,"app/src/pass_manager.rs"),target=m.target(file);
+    const ts=translate(input,target,m.resolver(file,target,()=>undefined,true));
+    expect(ts).toContain('import type { AnalysisPhase, Body, MirDumper, MirPhase, RuntimePhase } from "rustc_middle/mir"');
+    expect(ts).toContain("body: mut<Body<$tcx>>");
+    expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const config=join(out,"tsconfig.json");
+    const paths=()=>JSON.parse(readFileSync(config,"utf8")).compilerOptions.paths;
+    const moduleText=(name:string)=>readFileSync(join(out,paths()[name][0]),"utf8");
+    expect(moduleText("rustc_middle/mir")).toContain('export type * from "types/rustc_middle/mir"');
+    expect(moduleText("types/rustc_middle/mir")).toContain("MirDumper");
+    const companion=join(out,"app/src",ts.match(/from "(\.\/@[a-f0-9]+)"/)![1]+".d.ts");
+    expect(readFileSync(companion,"utf8")).toContain('export type { mut } from "@rc2ts/compat"');
+    const rebuild=async()=>{
+      const next=moduleIndex(src,out);
+      const output=translate(input,target,next.resolver(file,target,()=>undefined,true));
+      await Bun.write(target,output);
+      await next.writePaths(new Map([[file,output]]),true);
+      return output;
+    };
+    expect(await rebuild()).toBe(ts);
+    await Bun.write(companion,"// manually maintained");
+    const collision=moduleIndex(src,out);
+    const alternate=translate(input,target,collision.resolver(file,target,()=>undefined,true));
+    expect(alternate).not.toBe(ts);
+    expect(readFileSync(companion,"utf8")).toBe("// manually maintained");
+    expect(()=>translate(input.replace("Body<'tcx>","Body<'tcx, 'tcx>"),target,
+      m.resolver(file,target,()=>undefined,true))).toThrow("型別參數");
     expect(Object.keys(await import(target))).toEqual([]);
   });
 });

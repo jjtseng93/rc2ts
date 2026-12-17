@@ -4882,6 +4882,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.lifetimeUses=lifetimeUses;
     directives.typeUses=typeUses;
     directives.traitTypes=traitTypes;
+    directives.signatureOnly=items.length>0 && items.every(item=>/^export interface /m.test(item));
     directives.fieldReads=fieldReads;
   }
   if (directives.associated && imports.delete("type usize")) directives.associatedIndex=true;
@@ -5074,6 +5075,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const required=output.replace(/^(export interface \w+<\$\w+) = unknown>/gm,"$1>");
       for (const candidate of [required,required.replace(/^import type \{/gm,"import {")])
         if (similarity(source,candidate)>=0.6) return candidate;
+      if (directives.signatureGroup && declarations.length>1 && prelude.size) {
+        const shared=declarations.filter(line=>/^import type \{ [^}]*, /.test(line));
+        const local=[...declarations.filter(line=>!shared.includes(line)),...prelude];
+        if (shared.length && local.every(line=>/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/.test(line))) {
+          const names=local.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", "));
+          const group=directives.signatureGroup(local.map(line=>line.replace(/^import /,"export ")).join("\n")+"\n");
+          const head=shared.map(line=>line.slice(0,-1)).join("\n")+"\n";
+          const body=required.slice(required.indexOf("\n\n")).replace(/^(    \w+\(.*\): .+);$/gm,"$1");
+          const candidate=head+"import type { "+names.join(", ")+" } from "+JSON.stringify(group.path)+body;
+          const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+          if (similarity(source,candidate)>=0.6 && bun.transformSync(candidate)===bun.transformSync(output)) {
+            group.write();
+            return candidate;
+          }
+        }
+      }
       // An unlabelled mutable slot has the same shape as its inline form.
       // Keep named borrow markers and unrelated compatibility types intact.
       if (mutableTargets.size && imports.size===1 && imports.has("type mut") && prelude.size===1) {
