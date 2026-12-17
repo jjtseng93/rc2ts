@@ -2700,3 +2700,13 @@ rustc_codegen_llvm/src/coverageinfo/ffi.rs 原本遇到 repr(C) 就停止。現�
 最初為每個物件加上 satisfies 的測試片段相似度 59.15%，未採用。現在回傳型別與結構名稱一致時，直接由 TS 的回傳型別檢查物件，其餘建構式保留 satisfies。取用上游 spans.rs 的 CoverageSpan 和 covfun.rs 的 CodeRegion、BranchRegion 建構式，另測巢狀 CounterExpression、Counter::ZERO 和 Counter as C。四個測試函式以模組匯入時相似度 68.93%，具名匯入加改名為 75.69%。兩者的 ARM64 原生 AOT causes 均為 0，ARM64 Bun、原生程式和 QEMU x64 Bun 皆輸出 4 5 17 2 0 1。測試使用上游建構式搭配測試函式，未完成兩個使用端整檔翻譯，也未模擬 Rust 的所有權及 Copy 語意。
 
 完整測試 376 項、嚴格型別檢查 303 檔通過。五組匯入稽核結果與前版相同，兩種架構的完整重建仍各成功 42 檔，其他 2,235 檔的失敗清單和所有已產生的檔案內容都沒有變動。
+
+### 翻譯片段中的模組別名
+
+原本解析多段路徑和型別時只查原檔索引。在 covfun.rs 的位置翻譯帶有 use crate::coverageinfo::ffi as cov 的片段時，索引只認得上游原本的 ffi。現在傳入片段中實際的具名 use，先查區塊內的匯入，再查片段明確指定的模組，最後才回到原檔索引。crate、self、super 和絕對路徑仍使用各自的起點。測試另行確認同名模組來源改變時能拒絕舊來源的項目，區塊內的同名匯入仍可遮蔽外層。
+
+以 cov::CoverageSpan、cov::CounterKind::Expression 和 cov::Counter::ZERO 驗證型別與值。模組別名版本的四個函式相似度 69.44%，ARM64 原生 AOT causes 為 0，ARM64 Bun、原生程式和 QEMU x64 Bun 的結果均為 4 5 17 2 0 1。
+
+未解決的短片段案例：模組別名在區塊內被同名模組遮蔽，同時函式簽名透過 crate::previous::Choice 指向區塊內的來源。既有輸出為區塊與簽名分別產生命名空間匯入，兩函式測試片段相似度 51.68%。文字試算共用命名空間為 56.56%，改短本地名稱並用 boolean 為 58.61%，再把無參數的列舉投影改成箭頭函式為 59.13%。這些替代輸出都未達門檻，沒有採用或測試其 AOT。解析優先順序有單獨測試。
+
+完整測試 377 項、嚴格型別檢查 303 檔通過。ARM64 和 x64 整樹重建各 42 檔，與上一版的輸出及其餘 2,235 檔失敗清單一致。

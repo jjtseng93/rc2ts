@@ -5752,11 +5752,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const prefix=path.slice(0,count);
       const use:Use={path:prefix,local:prefix.at(-1)!,vis:"",glob:false};
       const inBlock=blockBinding(scope,use,frames,new Map(),true);
-      const local=!absolute && !anchored && (inBlock || scope.modules.some(m=>m.name===first) ||
+      // A translated excerpt can rename a module or introduce a use absent
+      // from the indexed file. A nearer block binding still wins.
+      const explicit=!inBlock && !absolute && !anchored && explicitUse
+        ? imported(scope,explicitUse,[],new Map(),true) : undefined;
+      const moduleBinding=explicit?.def.module ? explicit : undefined;
+      const local=!absolute && !anchored && (inBlock || moduleBinding || scope.modules.some(m=>m.name===first) ||
         scope.uses.some(u=>u.local===first) || (scope.uses.some(u=>u.glob) && !!lookup(scope,first,new Set())));
       // Ordinary paths in a 2015 module can reference local imports, even
       // though a use declaration itself defaults to the crate root.
-      const origin=inBlock ?? follow(scope,local ? ["self",first] : prefix,undefined,false,true);
+      const origin=inBlock ?? moduleBinding ?? follow(scope,local ? ["self",first] : prefix,undefined,false,true);
       // An alias can qualify a constructor in an expression. It does not
       // introduce a module for use declarations or glob imports.
       function appliedVariant(item:Resolved,name:string) {

@@ -200,7 +200,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const globReferences=new Set<string>();
   const frames: Directives["uses"][] = [];
   function qualified(parts:string[],asType:boolean,recordField=false) {
-    const binding=!asType && parts.length===2 ? uses.find(u=>!u.vis && !u.glob && u.local===parts[0]) : undefined;
+    const binding=uses.find(u=>!u.glob && u.local===parts[0]);
     const resolved=resolveUse.qualified?.(parts,nested,asType,frames,binding,recordField);
     if (resolved?.binding) {
       const binding=resolved.binding;

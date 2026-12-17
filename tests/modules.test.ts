@@ -11775,7 +11775,8 @@ pub fn make_counter_expression(id: u32) -> ffi::CounterExpression {
       await Bun.write(m.target(f),ts);
       const emit=(source:string,provider=ts)=>translate(source,m.target(c),
         m.resolver(c,m.target(c),p=>p===f ? provider : undefined,true));
-      for (const source of [use,named]) {
+      const alias=use.replaceAll("ffi::","cov::").replace("ffi;","ffi as cov;");
+      for (const source of [use,named,alias]) {
         for (const invalid of ["","id, id","missing","id: 4294967296","id: -1"])
           expect(()=>emit(source.replace(", id }",", "+invalid+" }"))).toThrow();
         expect(()=>emit(source.replace("::Expression,","::Unknown,"))).toThrow();
@@ -11784,7 +11785,7 @@ pub fn make_counter_expression(id: u32) -> ffi::CounterExpression {
         const body=emit(source);
         expect(similarity(source,body)).toBeGreaterThanOrEqual(0.6);
         expect(body).toContain("return { cov_span, true_counter, false_counter };");
-        expect(body).toContain(source===use ? "satisfies ffi.Counter" : "satisfies C");
+        expect(body).toContain(source===use ? "satisfies ffi.Counter" : source===alias ? "satisfies cov.Counter" : "satisfies C");
         await Bun.write(m.target(c),body);
         await m.writePaths(new Map([[f,ts],[c,body]]));
         const probe=join(dest,"probe.ts");
@@ -11799,5 +11800,22 @@ console.log(branch.cov_span.file_id,code.cov_span.end_col,code.counter.id,code.c
         expect(run.stdout.toString().trim()).toBe("4 5 17 2 0 1");
       }
     }
+  });
+});
+
+test("explicit excerpt aliases override indexed modules but yield to nearer block imports",async()=>{
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":"pub mod previous; pub mod current; pub mod consumer;",
+    "src/previous.rs":"pub enum Choice { Previous, Other }","src/current.rs":"pub enum Selection { Default, Current }",
+    "src/consumer.rs":"use crate::previous as values;"},async(src,out)=>{
+    const m=moduleIndex(src,out),c=join(src,"src/consumer.rs");
+    const r=m.resolver(c,m.target(c),()=>undefined,true);
+    const binding=(id:string)=>({path:["crate",id],local:"values",vis:"" as const,glob:false});
+    const current=binding("current"),previous=binding("previous");
+    const choice=["values","Choice"],selection=["values","Selection"];
+    expect(m.resolver(c,m.target(c),()=>undefined,true).qualified!(choice,[],true,[])?.name).toBe("values.Choice");
+    expect(r.qualified!(selection,[],true,[],current)?.name).toBe("values.Selection");
+    expect(()=>r.qualified!(choice,[],true,[],current)).toThrow();
+    expect(r.qualified!(choice,[],true,[[previous]],current)?.name).toBe("values.Choice");
+    expect(()=>r.qualified!(selection,[],true,[[previous]],current)).toThrow();
   });
 });
