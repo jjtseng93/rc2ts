@@ -11991,3 +11991,40 @@ pub fn builtin_llvm_abi(llvm_abiname: LlvmAbi) -> bool {
     }
   });
 },120000);
+
+test("linker matches! resolves reexported unit enums and renamed imports",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/back/link.rs");
+  const patterns=readFileSync(file,"utf8").match(/matches!\(crate_type, CrateType::\w+ \| CrateType::\w+\)/g)!;
+  expect(patterns).toHaveLength(2);
+  const body=`pub fn links_static_library(crate_type: CrateType) -> bool {
+    ${patterns[0]}
+}
+pub fn links_dynamic_rust_library(crate_type: CrateType) -> bool {
+    ${patterns[1]}
+}`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      for (const [binding,name] of [["::CrateType","CrateType"],["::CrateType as Kind","Kind"],[" as s","s::CrateType"]]) {
+        const dest=join(out,arch,name.replaceAll("::",".")),m=moduleIndex("compiler",dest,hostCfg(arch)),target=m.target(file);
+        const source="use rustc_structures"+binding+";\n"+body.replaceAll("CrateType",name);
+        const emit=(rs:string)=>translate(rs,target,m.resolver(file,target,()=>undefined,true));
+        expect(()=>emit(source.replace("::Rlib","::Missing"))).toThrow("未知的列舉成員");
+        expect(()=>emit(source.replace("::Rlib","::Rlib(_)"))).toThrow();
+        expect(()=>emit(source.replace(name+"::Rlib","NativeLibKind::Rlib"))).toThrow("模式不屬於");
+        const ts=emit(source);
+        expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+        const owner=name.replaceAll("::",".");
+        expect(ts).toContain(`matches(crate_type, ${owner}.Rlib, ${owner}.StaticLib)`);
+        await Bun.write(target,ts);
+        await m.writePaths(new Map([[file,ts]]));
+        const api=await import(target);
+        const {CrateType}=await import(join(dest,"rustc_structures/src/crate_type.CrateType.enum.ts"));
+        for (const [id,value] of Object.entries(CrateType)) {
+          if (typeof value!=="number") continue;
+          expect(api.links_static_library(value)).toBe(["Rlib","StaticLib"].includes(id));
+          expect(api.links_dynamic_rust_library(value)).toBe(["Dylib","ProcMacro"].includes(id));
+        }
+      }
+    }
+  });
+},120000);

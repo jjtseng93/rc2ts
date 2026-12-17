@@ -2759,3 +2759,13 @@ Env 的值匯入仍受阻。以下測試把五個列舉中的 Arch 換成 Env，
 另試 Env 數字 enum 搭配 namespace，跨模組測試回報 19 個 computed-name causes。其他 Object.assign 變形也沒有同時通過門檻，未套用。
 
 完整測試通過 382 項，失敗 0 項。Bun check --strict 通過 303 個檔案。
+
+### 跨 crate 的無資料列舉與 matches!
+
+rustc_codegen_ssa/src/back/link.rs 透過 rustc_structures 重新匯出的 CrateType 判斷連結方式。現在 matches! 共用匯入解析器查找來源與可見性，對全為無資料變體的列舉檢查成員名稱，沿用數字列舉與 matches 呼叫。未知成員、錯用其他列舉、對無資料變體使用 (_) 都會被拒絕。
+
+抽取 link.rs 的兩個判斷式放入測試函式，驗證七種 CrateType。具名匯入相似度 65.63%，改名為 Kind 為 61.93%，模組別名 s 為 63.10%。產出的 CrateType 宣告包含預設值，相似度 66.06%。三組 ARM64 原生 AOT 皆為 2 個 proven calls，unknown、guarded、causes 皆為 0。ARM64 Bun、原生程式和 QEMU x64 Bun 執行結果一致。兩個架構整樹輸出都維持 42 檔，尚未完成整份 link.rs。
+
+rustc_const_eval/src/interpret/operator.rs 則使用區塊內的 use rustc_middle::mir::BinOp::* 和無前綴的變體。暫存實驗以兩個判斷式各自包成函式。若為所有變體產生區域常數，相似度只有 11.55%。改用 const B = mir.BinOp 為 51.31%，只解構用到的成員為 52.55%。這些方案都未達 60%，未套用。
+
+完整測試 383 項通過，0 項失敗。補入模組別名後，單獨重跑該測試的 115 個斷言全部通過，Bun check --strict 通過 303 檔。

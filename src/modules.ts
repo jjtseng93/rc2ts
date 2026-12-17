@@ -6909,11 +6909,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;
     };
-    if (aliases && managed) resolveItems.macroPattern=(path,uses)=>{
+    if (aliases && managed) resolveItems.enumPattern=(path,uses)=>{
       const scope=scopeAt([]);
       const item=imported(scope,{path,local:path.at(-1)!,glob:false,vis:""},[uses]);
       if (!item || item.variant || !visible(item,scope) || item.def.owner===scope ||
-          item.def.owner.crate.sourceRoot!==root || load(item.def.owner.file)!==undefined) return;
+          item.def.owner.crate.sourceRoot!==root) return;
+      if (item.def.unitOnly && item.def.variants) return {constructor:undefined,members:new Set(item.def.variants)};
+      if (load(item.def.owner.file)!==undefined) return;
       return typedMacro(item.def);
     };
     resolveItems.unitMember=(binding,id)=>{
