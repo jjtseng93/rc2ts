@@ -1,4 +1,4 @@
-import { genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
+import { appliedAlias, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
 import { builderActions } from "./field-method";
@@ -86,6 +86,7 @@ type Crate = {
   macroSources: ReadonlyMap<string,Map<string,Rule[]>>;
 };
 type Scope = Directives & {
+  slotImpls?:NonNullable<ReturnType<typeof slotImpl>>[];
   inferred?: string;
   noPrelude?: boolean;
   typePrelude?: "core" | false;
@@ -127,6 +128,7 @@ type SymbolDef = {
   kind: string;
   module?: Scope;
   companionMacro?:SymbolDef;
+  applied?:ReturnType<typeof appliedAlias>;
   slots?:Set<string>;
   genericTuple?:ReturnType<typeof genericTuple>;
   associatedBody?:string[];
@@ -365,7 +367,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
       if (!depth && !foreign && vis==="pub") {
-        if (kind==="type" && lifetimeOnly) def.regionAlias=regionAlias(tokens,open);
+        if (kind==="type" && lifetimeOnly) {
+          def.regionAlias=regionAlias(tokens,open);
+          def.applied=appliedAlias(tokens,open);
+        }
         if (kind==="struct" && def.parameters?.length) {
           const header=genericHeader(tokens,end+2);
           def.genericHeader=header?.args;
@@ -536,6 +541,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (m) (scope.derefs ??= new Map()).set(tokens[end+3],{target:m[1],field:m[2]});
       }
       if (!depth && !foreign && name==="<") {
+        const impl=slotImpl(tokens,end);
+        if (impl) (scope.slotImpls ??= []).push(impl);
         if (tokens[end+5]==="Deref" && tokens[end+6]==="for" && tokens[end+12]==="{") {
           const body=tokens.slice(end,groupEnd(tokens,end+12)).join(" ");
           const m=/^impl < ' (\w+) > Deref for (\w+) < ' \1 > \{ type Target = & ' \1 (\w+) < ' \1 > ; (?:# \[ inline \( always \) \] )?fn deref \( & self \) -> & Self :: Target \{ & self \. (\w+) \} \}$/.exec(body);
@@ -2166,6 +2173,105 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return spec;
     }
+    function provideEnum(def:SymbolDef,key:string,body:string[]|undefined,shape:TupleShape|undefined):string {
+      const via=def.owner;
+      const indexed=indexEnum(def);
+      const base=target(via.file).replace(/\.ts$/,"."+[...via.inline,def.name].join("."));
+      const output=indexed || shape ? join(base,basename(base)+".enum.ts") : base+".enum.ts";
+      let projection:ReturnType<typeof indexedTuple>|undefined;
+      if (indexed) {
+        const types=new Map<string,{name:string;spec:string}>();
+        for (const [id,payload] of indexed.types) {
+          if (payload) {
+            const {record,index}=payload;
+            types.set(id,{name:record.name,spec:indexProvider(file,record,index,"named").spec});
+          } else {
+            runtimeCompatUsers.add(resolve(file));
+            types.set(id,{name:id,spec:compatSpecifier});
+          }
+        }
+        projection=indexedTuple(def.name,indexed.items,types,key,body!);
+        const helper=projection.helper;
+        dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::tuple",join(base,"tuple.ts"),()=>helper);
+      }
+      if (shape) {
+        const imports:string[]=[];
+        for (const [local,dep] of shape.deps) {
+          const id=rustPath(dep.owner,dep.name),binding=local===dep.name ? local : dep.name+" as "+local;
+          if (indexEnum(dep)) {
+            const spec=provideEnum(dep,id,dep.enumBody,undefined);
+            if (!spec) throw new SyntaxError("無法載入列舉欄位 "+id);
+            runtimeCompatUsers.add(resolve(file));
+            imports.push(`export type ${local} = import("${compatSpecifier}").Variant<typeof import("${spec}").${dep.name}>;`);
+            continue;
+          }
+          const types=declaredTypes(dep.owner);
+          const spec=dep.unitOnly ? ordinalSpec(dep) : types.has(dep.name) && requestTypes(dep.owner,types,id);
+          if (!spec) throw new SyntaxError("無法載入泛型欄位 "+id);
+          imports.push(`export type { ${binding} } from "${spec}";`);
+        }
+        const helper=tupleConstructors(def.genericTuple!,key,shape.code,basename(output,".ts"),imports);
+        dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::fields",join(base,"types.ts"),()=>helper);
+      }
+      return enumPaths.request(resolve(file),key,output,()=>{
+        if (shape) return shape.code;
+        if (projection) return projection.code;
+        if (!body) throw new SyntaxError("缺少列舉內容 "+key);
+        if (def.unitOnly) return projectUnit(def,body,key);
+        if (def.expandedEnum) return macroEnum(def.name,body,key,path=>staticCow(via,path));
+        return projectString(def,key);
+      });
+    }
+    function appliedType(def:SymbolDef) {
+      const a=def.applied;
+      if (!a || !managed || !aliases || def.owner.inline.length || def.owner.crate.sourceRoot!==root) return;
+      const ref=follow(def.owner,[a.module,a.name]),ctx=follow(def.owner,[a.context]);
+      if (!ref || ref.variant || !visible(ref,def.owner) || !ctx || ctx.variant || !visible(ctx,def.owner)) return;
+      const en=ref.def,context=ctx.def,shape=genericShape(en);
+      if (!shape || !en.genericTuple || en.name!==a.name || context.kind!=="struct" ||
+          context.lifetimes!==1 || context.parameters?.length!==0 || context.owner.crate.sourceRoot!==root ||
+          context.owner.inline.length || context.vis!=="pub" || load(en.owner.file)!==undefined) return;
+      const trait=follow(en.owner,[en.genericTuple.bound])!.def;
+      const scopes=[context.owner,...context.owner.modules.map(m=>child(context.owner,m.name))];
+      const matches=[];
+      for (const owner of scopes) if (owner) for (const impl of owner.slotImpls ?? []) {
+        if (follow(owner,[impl.trait])?.def===trait && follow(owner,[impl.context])?.def===context)
+          matches.push({owner,impl});
+      }
+      if (matches.length!==1) return;
+      const {owner,impl}=matches[0],region="$"+a.region;
+      const deps=new Map<SymbolDef,string>();
+      function fieldRef(t:SymbolDef) {
+        const key=rustPath(t.owner,t.name);
+        deps.set(t,key);
+        return `import("type:${key}").${t.name}`;
+      }
+      const fields:string[]=[];
+      for (const slot of en.genericTuple.slots) {
+        const tokens=impl.fields.get(slot);
+        if (!tokens) return;
+        const ty=slotType(tokens,impl.region,(path,arity,lifetime)=>{
+          const item=follow(owner,path),t=item?.def;
+          if (!item || !t || item.variant || !visible(item,owner) || t.owner.crate.sourceRoot!==root ||
+              t.owner.inline.length || t.parameters?.length!==arity || (t.lifetimes ?? 0)!==Number(lifetime) ||
+              !declaredTypes(t.owner).has(t.name) || t===def) return;
+          return fieldRef(t)+(lifetime ? "<"+region+">" : "");
+        });
+        if (!ty) return;
+        fields.push(`    readonly ${slot}: ${ty};`);
+      }
+      const key=rustPath(def.owner,def.name)+"::applied";
+      const declaration=`export type ${def.name}<${region} = unknown> = ${a.module}.${a.name}<${a.context}<${region}>>;`;
+      checkSimilarity(key,a.source,declaration);
+      const spec=provideEnum(en,rustPath(en.owner,en.name),undefined,shape);
+      const base=fieldRef(context);
+      for (const [t,id] of deps) requestTypes(t.owner,declaredTypes(t.owner),id);
+      const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".applied.d.ts");
+      return typePaths.request(resolve(file),key,output,()=>[
+        `import type * as ${a.module} from "${spec}";`,
+        `type ${a.context}<${region}> = ${base}<${region}> & {`,...fields,"};",declaration,"",
+      ].join("\n"));
+    }
     function moduleName(scope:Scope,name:string) {
       const kind=scope.names.get(name)?.kind;
       return kind && ["fn","const","static"].includes(kind) ? "$"+name : tsName(name);
@@ -2325,7 +2431,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const params=types.get(def.name);
       if (!params && !generic) return;
       const output=target(provider.file).replace(/\.ts$/,restricted ? ".crate.types.d.ts" : ".types.d.ts");
-      const source=generic?.spec ?? (restricted ? typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
+      const source=appliedType(def) ?? generic?.spec ?? (restricted ? typePaths.request(resolve(file),rustPath(provider,def.name),output,()=>
         opaqueDeclarations(rustPath(provider),types,undefined,undefined,
           id=>provider.names.get(id)?.lifetimes ?? 0)) : requestTypes(provider,types,rustPath(provider,def.name)));
       const spec=(route==="public" ? "" : route+"/")+rustPath(via).replaceAll("::","/");
@@ -2468,54 +2574,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             via.crate.sourceRoot!==root || (via.inline.length && !qualified) || item.route || def.inferred ||
             def.generated || def.expansion || def.external || load(via.file)!==undefined) return;
         const key=publicPath ?? rustPath(via,def.name);
-        const indexed=indexEnum(def);
-        const base=target(via.file).replace(/\.ts$/,"."+[...via.inline,def.name].join("."));
-        const output=indexed || shape ? join(base,basename(base)+".enum.ts") : base+".enum.ts";
-        let projection:ReturnType<typeof indexedTuple>|undefined;
-        if (indexed) {
-          const types=new Map<string,{name:string;spec:string}>();
-          for (const [id,payload] of indexed.types) {
-            if (payload) {
-              const {record,index}=payload;
-              types.set(id,{name:record.name,spec:indexProvider(file,record,index,"named").spec});
-            } else {
-              runtimeCompatUsers.add(resolve(file));
-              types.set(id,{name:id,spec:compatSpecifier});
-            }
-          }
-          projection=indexedTuple(def.name,indexed.items,types,key,body!);
-          const helper=projection.helper;
-          dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::tuple",join(base,"tuple.ts"),()=>helper);
-        }
-        if (shape) {
-          const imports:string[]=[];
-          for (const [local,dep] of shape.deps) {
-            const id=rustPath(dep.owner,dep.name),binding=local===dep.name ? local : dep.name+" as "+local;
-            if (indexEnum(dep)) {
-              const spec=enumProvider(reference(dep),{runtime:true});
-              if (!spec) throw new SyntaxError("無法載入列舉欄位 "+id);
-              runtimeCompatUsers.add(resolve(file));
-              imports.push(`export type ${local} = import("${compatSpecifier}").Variant<typeof import("${spec}").${dep.name}>;`);
-              continue;
-            }
-            const types=declaredTypes(dep.owner);
-            const spec=dep.unitOnly ? ordinalSpec(dep) : types.has(dep.name) && requestTypes(dep.owner,types,id);
-            if (!spec) throw new SyntaxError("無法載入泛型欄位 "+id);
-            imports.push(`export type { ${binding} } from "${spec}";`);
-          }
-          const helper=tupleConstructors(def.genericTuple!,key,shape.code,basename(output,".ts"),imports);
-          dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::fields",join(base,"types.ts"),()=>helper);
-        }
-        const spec=enumPaths.request(resolve(file),key,output,()=>{
-          if (shape) return shape.code;
-          if (projection) return projection.code;
-          if (!body) throw new SyntaxError("缺少列舉內容 "+key);
-          if (def.unitOnly) return projectUnit(def,body,key);
-          if (def.expandedEnum) return macroEnum(def.name,body,key,path=>staticCow(via,path));
-          return projectString(def,key);
-        });
+        const spec=provideEnum(def,key,body,shape || undefined);
         if (!qualified) providers.set(def,JSON.stringify(spec));
-        if (qualified) requestNamespace(spec,view ?? (indexed || shape ? {via,local:def.name} : undefined));
+        if (qualified) requestNamespace(spec,view ?? (indexEnum(def) || shape ? {via,local:def.name} : undefined));
         return spec;
       }
       function specifier(dep: Scope, item: Resolved,record=true): string {
@@ -3336,7 +3397,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const alias=directives.traitTypes?.has(u.local) && !grouped && !item.route && !def.expansion &&
               item.name===def.name && item.vis==="pub" ? name :
             compactTypes && !item.route ? rustPath(via)+"::{"+members.join(", ")+"}" : undefined;
-          const spec=requestTypes(def.owner,types,name,alias);
+          const spec=appliedType(def) ?? requestTypes(def.owner,types,name,alias);
           const group=erasedGroups.get(spec) ?? [];
           group.push(def.name+(def.name===local ? "" : " as "+local));
           erasedGroups.set(spec,group);

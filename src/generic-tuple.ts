@@ -111,11 +111,66 @@ export function tupleConstructors(input:GenericTuple,key:string,code:string,modu
     if (!n) ctors.push(`    ${branch.name}: ${i},`);
     else {
       const args=branch.fields.map((_,j)=>"a"+j);
-      const params=args.map((arg,j)=>arg+": "+field+"["+j+"]");
+      // Infer each argument before widening to the trait slot. Otherwise
+      // inferring I from I["Ty"] alone loses the concrete argument type.
+      const inputs=args.map((_,j)=>"$A"+j);
+      const bounds=inputs.map((arg,j)=>arg+" extends "+field+"["+j+"] = "+field+"["+j+"]");
+      const params=args.map((arg,j)=>arg+": "+inputs[j]);
       const value=n===1 ? args[0] : "["+args.join(", ")+"]";
-      ctors.push(`    ${branch.name}${generic}(${params.join(", ")}): { v${i}: ${payload} } { return { v${i}: ${value} }; },`);
+      const result=n===1 ? inputs[0] : "["+inputs.join(", ")+"]";
+      ctors.push(`    ${branch.name}<${param} extends ${bound}, ${bounds.join(", ")}>(${params.join(", ")}): { v${i}: ${result} } { return { v${i}: ${value} }; },`);
     }
   }
   lines[lines.length-1]+=";";
   return [...lines,"",...ctors,"} as const;",""].join("\n");
+}
+
+// An applied alias E<'r> = module::Enum<Context<'r>> gets its type
+// arguments from the implementation in the context's defining module.
+export function appliedAlias(t:string[],open:number) {
+  if (t[open]!=="=" || t[open+2]!=="::" || t[open+4]!=="<" || t[open+6]!=="<" ||
+      t[open+7]!=="'" || t[open+8]!==t[open-2] || t.slice(open+9,open+12).join(" ")!=="> > ;") return;
+  const module=t[open+1],name=t[open+3],context=t[open+5],region=t[open-2];
+  if (![module,name,context].every(id) || new Set([module,t[open-5],context]).size!==3) return;
+  return {module,name,context,region,source:t.slice(open-7,open+12).join(" ")};
+}
+
+export function slotImpl(t:string[],start:number) {
+  if (t[start+6]!=="for" || t[start+12]!=="{" || !id(t[start+5]) || !id(t[start+7])) return;
+  const region=t[start+3];
+  if (t.slice(start+1,start+5).join(" ")!=="< ' "+region+" >" ||
+      t.slice(start+8,start+12).join(" ")!=="< ' "+region+" >") return;
+  const fields=new Map<string,string[]>(),end=groupEnd(t,start+12)-1;
+  for (let i=start+13;i<end;i++) {
+    if (["(","[","{"].includes(t[i])) { i=groupEnd(t,i)-1; continue; }
+    if (t[i]!=="type" || t[i+2]!=="=") continue;
+    const stop=t.indexOf(";",i+3);
+    if (stop<0 || stop>=end || fields.has(t[i+1])) return;
+    fields.set(t[i+1],t.slice(i+3,stop));
+    i=stop;
+  }
+  if (fields.size) return {trait:t[start+5],context:t[start+7],region,fields};
+}
+
+// Simple named types, lifetime applications and single-argument wrappers.
+// A borrow of the same region is represented by the shared TS value.
+export function slotType(t:string[],region:string,resolve:(path:string[],arity:number,lifetime:boolean)=>string|undefined) {
+  let i=0;
+  if (t.slice(0,3).join(" ")==="& ' "+region) i=3;
+  function read():string|undefined {
+    const path=[t[i++]];
+    while (t[i]==="::") { i++; path.push(t[i++]); }
+    if (!path.every(id)) return;
+    if (t[i]!=="<") return resolve(path,0,false);
+    i++;
+    if (t[i]==="'") {
+      if (t[++i]!==region || t[++i]!==">") return;
+      i++;
+      return resolve(path,0,true);
+    }
+    const inner=read(),outer=resolve(path,1,false);
+    if (inner && outer && t[i++]===">") return outer+"<"+inner+">";
+  }
+  const type=read();
+  if (i===t.length) return type;
 }

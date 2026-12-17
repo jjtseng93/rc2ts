@@ -7408,3 +7408,40 @@ test("all TyKind constructors resolve through the original ty module in value po
     expect(run.stdout.toString().trim()).toBe("30 true");
   });
 });
+
+test("TyKind alias binds the Interner slots for module and renamed imports",async()=>{
+  const root=join(process.cwd(),"compiler"),dir="rustc_middle/src/ty";
+  const alias=readFileSync(join(root,dir,"sty.rs"),"utf8").match(/^pub type TyKind.*$/m)![0];
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch));
+      const outputs=new Map<string,string>();
+      for (const [name,src] of [
+        ["typetree.rs",`use crate::ty;
+          pub fn slice(value: ty::Ty<'_>) -> ty::TyKind<'_> { ty::Slice(value) }
+          pub fn integer(id: ty::IntVid) -> ty::TyKind<'static> { ty::Infer(ty::IntVar(id)) }`],
+        ["cast.rs",`use crate::ty::{TyKind as Kind, Ty, Slice};
+          pub fn renamed(value: Ty<'_>) -> Kind<'_> { Slice(value) }`],
+      ]) {
+        const file=join(root,dir,name),target=m.target(file);
+        const ts=translate(src,target,m.resolver(file,target,()=>undefined,true));
+        await Bun.write(target,ts);
+        outputs.set(file,ts);
+      }
+      await m.writePaths(outputs);
+      const decl=readFileSync(join(dest,dir,"sty.TyKind.applied.d.ts"),"utf8");
+      expect(decl.match(/readonly /g)).toHaveLength(13);
+      expect(decl).toContain('readonly Ty: import("type:rustc_middle::ty::Ty").Ty<$tcx>;');
+      expect(decl).toContain('readonly Tys: import("type:rustc_middle::ty::list::List").List<import("type:rustc_middle::ty::Ty").Ty<$tcx>>;');
+      expect(similarity(alias,decl.match(/^export type TyKind.*$/m)![0])).toBeGreaterThanOrEqual(.6);
+      const probe=join(dest,"probe.ts");
+      await Bun.write(probe,`import {slice,integer} from "./rustc_middle/src/ty/typetree";
+        import {renamed} from "./rustc_middle/src/ty/cast";
+        const value={};
+        console.log(slice(value).v10===value,renamed(value).v10===value,integer(42).v28.v1);`);
+      const run=Bun.spawnSync([process.execPath,probe]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("true true 42");
+    }
+  });
+}, 20000);

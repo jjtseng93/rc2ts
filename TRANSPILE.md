@@ -1838,3 +1838,11 @@ rustc_type_ir 明確匯出 Alias 與 Placeholder 結構，同時透過 TyKind::*
 尚待處理的型別問題來自 rustc_middle/src/ty/sty.rs 的 TyKind<'tcx> = ir::TyKind<TyCtxt<'tcx>>。測試函式回傳 ty::Slice(value) 或 ty::Infer(ty::IntVar(id)) 時，回傳型別仍會使用不透明的 TyKind 宣告，嚴格檢查報 TS2741。實驗中改用具體的泛型別名，並讓 Slice 保留實參型別後可通過，也能拒絕把數字當作 Ty。這個實驗只改動暫存的輸出，尚未整合到翻譯器。
 
 完整測試 251 項通過。兩架構整樹輸出與合併匯入稽核維持不變，完整翻譯 26 份。
+
+### TyKind 別名與 Interner 關聯型別（已解決前述 TS2741）
+
+翻譯器從 sty.rs 的 TyKind 別名追蹤到泛型列舉與 TyCtxt，按 trait 和結構的實際定義比對 impl_interner.rs 中的實作。產生的型別宣告綁定 13 個關聯型別，包含 Tys 使用的 List<Ty>。建構函式保留實參型別，因此透過 ty 模組或改名匯入的 Slice 都能回傳對應的 TyKind。這條路徑支援單一生命週期、同生命週期的共享參考和單參數包裝型別，僅在結構所在模組或直接子模組找到唯一符合的實作時套用。
+
+原始別名與輸出別名宣告相似度 69.09%，未計入額外的型別輔助宣告。驗證用的短函式只在暫存目錄測試，沒有把它們當成通過整檔門檻的上游程式。兩架構測試各 290 檔通過嚴格檢查。另測試以數字充當 Ty 或 IntVid，以及把 Ty<2> 的 Slice 指派給 TyKind<1>，三者皆按預期被拒絕。Bun、ARM64 原生與 QEMU x64 下的 Bun 輸出相同。ARM64 Native AOT proven 8、guarded 0、unknown 1、causes 0。x64 僅驗證執行結果。
+
+完整測試 252 項通過。合併匯入稽核覆蓋 2,277 檔，三組設定均無失敗。兩架構整樹各完整翻譯 26 檔，輸出及稽核報告與上一版一致。
