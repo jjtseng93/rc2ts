@@ -7052,3 +7052,68 @@ test("whole AST typetree implements Display and remains usable through grouped a
     }
   });
 });
+
+test("AutoDiff paths share a runtime enum without shifting flags after a String variant",async()=>{
+  const config=readFileSync("compiler/rustc_session/src/config.rs","utf8");
+  const declaration=config.match(/pub enum AutoDiff \{[^}]+\}/)![0];
+  const source=readFileSync("compiler/rustc_middle/src/ty/typetree.rs","utf8");
+  const [enable,noTT]=source.slice(source.indexOf("pub fn typetree_from_ty")).match(/rustc_session::config::AutoDiff::\w+/g)!;
+  const qualified=`pub fn enabled() -> rustc_session::config::AutoDiff { ${enable} }
+pub fn no_tt() -> rustc_session::config::AutoDiff { ${noTT} }`;
+  const named=`use rustc_session::config::AutoDiff as Mode;
+pub fn selected() -> Mode { Mode::PrintModAfter }`;
+  const local=`use rustc_session::config;
+pub fn selected() -> config::AutoDiff { config::AutoDiff::PrintTA }`;
+  await fixture({
+    "../sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "../sys/std/src/lib.rs":`pub mod string { pub struct String {} }
+      pub mod prelude { pub mod rust_2024 { pub use crate::string::String; } }`,
+    "session/Cargo.toml":manifest.replace("demo","rustc_session"),
+    "session/src/lib.rs":"pub mod config;",
+    "session/src/config.rs":declaration,
+    "consumer/Cargo.toml":manifest+'\n[dependencies]\nrustc_session={path="../session"}',
+    "consumer/src/lib.rs":"pub mod named; pub mod local;\n"+qualified,
+    "consumer/src/named.rs":named,
+    "consumer/src/local.rs":local,
+  },async(src,out)=>{
+    const root=join(src,"consumer/src"),config=join(src,"session/src/config.rs");
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(src,dest,hostCfg(arch),undefined,join(src,"../sys"));
+      const outputs=new Map<string,string>();
+      for (const [id,input] of [["lib",qualified],["named",named],["local",local]]) {
+        const f=join(root,id+".rs");
+        const ts=translate(input,m.target(f),m.resolver(f,m.target(f),()=>undefined,true));
+        expect(ts).toContain("Variant<typeof ");
+        outputs.set(f,ts);
+        await Bun.write(m.target(f),ts);
+      }
+      await m.writePaths(outputs);
+      const provider=readFileSync(join(dest,"session/src/config.AutoDiff.enum.ts"),"utf8");
+      expect(similarity(declaration,provider)).toBeGreaterThanOrEqual(.6);
+      expect(provider).toContain("PrintTAFn: (v: string) => ({ v2: v })");
+      expect(provider).toContain("PrintAA: 3,");
+      const probe=join(dest,"probe.ts");
+      await Bun.write(probe,`import {AutoDiff} from "rustc_session/config";
+        import {enabled,no_tt} from "./consumer/src/lib";
+        import {selected as named} from "./consumer/src/named";
+        import {selected as local} from "./consumer/src/local";
+        console.log(enabled(),no_tt(),named(),local(),AutoDiff.PrintTAFn("中文👩🏽‍💻").v2);`);
+      const run=Bun.spawnSync([process.execPath,probe]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("0 13 7 1 中文👩🏽‍💻");
+    }
+    const file=join(root,"lib.rs");
+    for (const source of [
+      "pub struct String {}\n"+declaration,
+      "#![no_implicit_prelude]\n"+declaration,
+      "#![no_std]\n"+declaration,
+      declaration.replace("PrintTAFn(String)","PrintTAFn(String, String)"),
+      declaration.replace("PrintTAFn(String)","PrintTAFn(u32)"),
+      declaration.replace("Enable,","Enable = 42,"),
+    ]) {
+      await Bun.write(config,source);
+      const m=moduleIndex(src,out,hostCfg(),undefined,join(src,"../sys"));
+      expect(()=>translate(qualified,m.target(file),m.resolver(file,m.target(file),()=>undefined,true))).toThrow();
+    }
+  });
+});

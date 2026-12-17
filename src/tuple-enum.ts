@@ -41,6 +41,19 @@ export function tupleMembers(body:string[]):Member[]|undefined {
   return [...fields].map(([name,paths])=>({name,path:paths[0]}));
 }
 
+export function tupleObject(name:string,items:Member[],resolve:(path:string[])=>string) {
+  const lines=["export const "+name+" = {"];
+  items.forEach(({name:member,path},index)=>{
+    let value=String(index);
+    if (path) {
+      const type=resolve(path);
+      value="(v: "+type+") => ({ v"+index+": v })";
+    }
+    lines.push("    "+member+": "+value+",");
+  });
+  return [...lines,"} as const;"].join("\n");
+}
+
 export function tupleProjection(key:string,outer:string,group:Map<string,Member[]>,source:string,
                                 resolve:(path:string[])=>string) {
   const lines:string[]=[];
@@ -50,17 +63,10 @@ export function tupleProjection(key:string,outer:string,group:Map<string,Member[
       lines.push(unitEnum(name,items.map(m=>({name:m.name,docs:[]}))));
       continue;
     }
-    lines.push("export const "+name+" = {");
-    items.forEach(({name:member,path},index)=>{
-      let value=String(index);
-      if (path) {
-        const field=resolve(path);
-        const type=variants.has(field) ? "Variant<typeof "+field+">" : field;
-        value="(v: "+type+") => ({ v"+index+": v })";
-      }
-      lines.push("    "+member+": "+value+",");
-    });
-    lines.push("} as const;");
+    lines.push(tupleObject(name,items,path=>{
+      const field=resolve(path);
+      return variants.has(field) ? "Variant<typeof "+field+">" : field;
+    }));
   }
   lines.push("export type "+outer+" = Match<typeof "+outer+">;");
   return (imports:string[])=>{

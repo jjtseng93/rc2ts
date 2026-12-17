@@ -1778,3 +1778,11 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 ### SSA builder 採用原始 TypeTree 群組匯入（已驗證）
 
 回歸測試在空的輸出樹中翻譯完整 AST typetree.rs，再從 builder.rs 原文讀取 use rustc_ast::expand::typetree::{FncTree, TypeTree}。以小型 synstructure 巨集與 sysroot 測試資料驗證跨 crate 路徑和綁定，另以實際依賴重跑兩架構探針。FncTree 保留為型別，TypeTree 保留為值。到 !layout.is_zst() 的 builder 片段相似度 61.73%，兩架構各 362 檔嚴格檢查通過。Bun、ARM64 原生和 QEMU x64 結果一致，ARM64 Native AOT proven 118、guarded 0、unknown 0、causes 0。此處 TypeTree 尚未在函式內被呼叫，第三分支仍需 rustc_middle 的 typetree_from_ty。
+
+### AutoDiff 與列舉中間的 String 變體（匯入已解決）
+
+rustc_middle/src/ty/typetree.rs 透過 rustc_session::config::AutoDiff::Enable 和 NoTT 判斷是否產生資料。config.rs 尚無法整檔翻譯，現在可以依使用端的需要從原始宣告產生 config.AutoDiff.enum.ts，並透過自動產生的 config.enums.ts 支援完整路徑、模組匯入與別名。保留原來的 14 個位置。PrintTAFn(String) 位於索引 2，建構式把字串放入 v2，PrintAA 從 3 開始，NoTT 是 13。資料型別使用 Variant<typeof ...>，避免把建構物件當作 TS 型別。
+
+比對定義端的 String 和 sysroot 的 std::string::String，拒絕同名自訂型別、前導項目停用時未匯入的 String、多欄位及明寫判別值。與現有 tuple 投影共用輸出邏輯。上游 AutoDiff 列舉宣告相似度 72.20%。兩架構探針各 255 檔嚴格檢查通過，Bun、ARM64 原生及 QEMU x64 結果一致，ARM64 Native AOT proven 3、guarded 0、unknown 0、causes 0。另測試中文和包含膚色、零寬連接符的 emoji。
+
+此分數只涵蓋實際列舉宣告。測試用三個合成取值函式加入 Variant 型別與匯入後相似度 51.70%，未輸出為 compiler 檔案。探針中的 includes 判斷為手寫驗證，尚未翻譯 typetree_from_ty、parse_autodiff 或 Enzyme 操作。全樹兩架構各 26 份完整檔案，與本階段之前的輸出及匯入稽核一致。

@@ -9,7 +9,7 @@ import { BoundReader, contextBinding, contextResult, methodOffset } from "./trai
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
-import { genericChoice, tupleFields, tupleMembers, tupleProjection, type TuplePattern } from "./tuple-enum";
+import { genericChoice, tupleFields, tupleMembers, tupleObject, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, type IntegerLiteral } from "./package-constants";
 import { macroEnum } from "./macro-enum";
@@ -806,6 +806,34 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const enumPaths=generatedImports(out,"enum:");
   const enumDefaults=new WeakMap<SymbolDef,{exported:boolean;member:string}>();
   const matchedEnums=new WeakSet<SymbolDef>();
+  // A String constructor can occur between unit variants. Resolve its
+  // field in the defining crate, independently of the consumer's prelude.
+  const stringEnums=new WeakMap<SymbolDef,string|null>();
+  function stringEnum(def:SymbolDef) {
+    if (def.layout!=="tuple" || !def.enumBody || def.recordVariants || def.choice ||
+        def.owner.crate.sourceRoot!==root || tsName(def.name)!==def.name) return;
+    if (stringEnums.has(def)) return stringEnums.get(def);
+    const items=tupleMembers(def.enumBody);
+    if (!items || !items.some(m=>m.path)) return;
+    const scope=def.owner;
+    const string=follow(scope,["","std","string","String"]);
+    if (!string || string.def.kind!=="struct" || sysroot.get(string.def.owner.crate.name)!==string.def.owner.crate) return;
+    for (const {path} of items) if (path) {
+      let item=follow(scope,path);
+      if (!item && path.length===1 && path[0]==="String" && !scope.noPrelude && !scope.typePrelude)
+        item=follow(scope,["","std","prelude","rust_"+scope.crate.edition,"String"]);
+      if (!item || item.variant || item.def!==string.def || !visible(item,scope)) {
+        stringEnums.set(def,null);
+        return;
+      }
+    }
+    const code=tupleObject(def.name,items,()=>"string")+"\n";
+    stringEnums.set(def,code);
+    return code;
+  }
+  function projectable(def:SymbolDef) {
+    return !!def.enumBody && (def.unitOnly || !!stringEnum(def));
+  }
   function projectUnit(def:SymbolDef,body:string[],key:string) {
     const projection=numericEnum(def.name,body,key,def.deriveDefault);
     if (projection.selected) enumDefaults.set(def,{exported:projection.hasDefault,member:projection.selected});
@@ -2306,15 +2334,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }) {
         const {qualified,runtime,publicPath,view}=options;
         const {def,via}=item;
-        const body=def.expandedEnum ?? ((qualified || runtime) && def.unitOnly ? def.enumBody : undefined);
+        const body=def.expandedEnum ?? ((qualified || runtime) && projectable(def) ? def.enumBody : undefined);
         if (!aliases || !managed || !body || via!==def.owner || via===scope ||
             via.crate.sourceRoot!==root || (via.inline.length && !qualified) || item.route || def.inferred ||
             def.generated || def.expansion || def.external || load(via.file)!==undefined) return;
         const key=publicPath ?? rustPath(via,def.name);
         const output=target(via.file).replace(/\.ts$/,"."+[...via.inline,def.name].join(".")+".enum.ts");
-        const spec=enumPaths.request(resolve(file),key,output,()=>def.unitOnly
-          ? projectUnit(def,body,key)
-          : macroEnum(def.name,body,key,path=>staticCow(via,path)));
+        const spec=enumPaths.request(resolve(file),key,output,()=>{
+          if (def.unitOnly) return projectUnit(def,body,key);
+          if (def.expandedEnum) return macroEnum(def.name,body,key,path=>staticCow(via,path));
+          const code=stringEnum(def)!;
+          checkSimilarity(key,"pub enum "+def.name+" { "+body.join(" ")+" }",code);
+          return code;
+        });
         if (!qualified) providers.set(def,JSON.stringify(spec));
         if (qualified) requestNamespace(spec,view);
         return spec;
@@ -2717,8 +2749,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         // A private use of a variant needs the runtime enum even when
         // only the public reexport is visible to the consumer.
-        const runtime=!!(!u.vis && def.enumBody && def.unitOnly &&
+        const runtime=!!(!u.vis && projectable(def) &&
           (dispatchTypes.has(def) || u.glob || item.variant || directives.valueUses?.has(u.local) ||
+           (def.layout==="tuple" && directives.typeUses?.has(u.local)) ||
            (scope.qualified.has(u.local) && !(directives.methodImpl && directives.typeUses?.has(u.local)))));
         let publicPath:string|undefined;
         if ((def.expandedEnum || runtime) && via!==def.owner && via!==scope && def.owner.file!==scope.file &&
@@ -3932,7 +3965,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
       }
       if (origin?.def.kind==="enum" && (origin.def.expandedEnum || packageRoots.has(origin.def.owner.crate.sourceRoot) ||
-          (aliases && managed && origin.def.enumBody && origin.def.unitOnly && origin.def.owner.file!==scope.file &&
+          (aliases && managed && projectable(origin.def) && origin.def.owner.file!==scope.file &&
            load(origin.def.owner.file)===undefined)) &&
           (origin.variant || path.length!==count+1 || !origin.def.variants?.includes(path[count]))) {
         throw new SyntaxError("外部列舉尚未實作 "+path.join("::"));
@@ -4010,7 +4043,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         throw new SyntaxError("路徑不是型別 "+path.join("::"));
       }
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
-          item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
+          !stringEnum(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first)))) {
         // Keep crate-visible names out of the public type namespace. All
         // members of one local module path must select the same namespace.
@@ -4041,7 +4074,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (local && !inBlock && !nested.length && aliases && managed &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first) && origin.def.module.crate.sourceRoot===root) {
         const last=path.length-(item.variant ? 2 : 1);
-        if (def.kind==="enum" && def.unitOnly && (def.enumBody || def.expandedEnum) &&
+        if (def.kind==="enum" && (projectable(def) || (def.unitOnly && def.expandedEnum)) &&
             last>0 && item.name.split(".")[0]===path[last] && !def.inferred && !def.generated && !def.expansion &&
             def.owner.crate.sourceRoot===root && def.owner.file!==scope.file &&
             load(origin.def.module.file)===undefined && load(def.owner.file)===undefined) {
@@ -4053,8 +4086,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           modules.set(alias,view);
           enumModules.set(first,modules);
           const name=alias+"."+path[last];
-          qualifiedUnits.set(name,def);
-          return {name:name+(item.variant ? "."+item.variant : "")};
+          if (def.unitOnly) qualifiedUnits.set(name,def);
+          return {name:name+(item.variant ? "."+item.variant : ""),layout:def.layout};
         }
         wholeModules.add(first);
       }
@@ -4064,7 +4097,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return {name:alias,binding:{...use,path,local:alias}};
       }
       if (!local && !nested.length && aliases && managed && def.kind==="enum" &&
-          (def.expandedEnum || (def.enumBody && def.unitOnly)) && def.owner.file!==scope.file &&
+          (def.expandedEnum || projectable(def)) && def.owner.file!==scope.file &&
           item.via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root &&
           load(def.owner.file)===undefined && (item.via===def.owner || load(item.via.file)===undefined)) {
         const enumPath=path.slice(0,path.length-(item.variant ? 1 : 0));
@@ -4684,6 +4717,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Without a runtime provider, an erased declaration is already the
       // value type. Variant<typeof E> requires the constructor object.
       if ((item?.def.layout==="tuple" || (signature && item?.def.layout==="payload")) && !item.def.expandedEnum &&
+          !(aliases && managed && item.def.owner.file!==scope.file && stringEnum(item.def)) &&
           (item.via.file===scope.file || load(item.via.file)===undefined) &&
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;
