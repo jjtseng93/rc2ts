@@ -1494,6 +1494,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   const recordFields=new Map<string,Map<string,string>>();
+  // Helper attributes belong to the derive on this item. Preserve their
+  // spelling without treating their arguments as runtime expressions.
+  function helperComment(start:number) {
+    return "// "+tokens.slice(start,pos).join("").replace(/\r\n?|\n/g,"\n// ")
+      .replaceAll("\u2028","\\u{2028}").replaceAll("\u2029","\\u{2029}");
+  }
+
   function namedFields(isStruct: boolean,itemDerives:readonly string[]=[],constructor=false,record?:Map<string,string>): string[] {
     const indent = isStruct ? "    " : "        ";
     const fields: string[] = [];
@@ -1508,11 +1515,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const helper=ident();
         if (!itemDerives.some(name=>resolveUse.isDerive?.(name,nested,helper)))
           throw new SyntaxError("未由目前 derive 宣告的欄位屬性 "+helper);
-        if (take("(")) { ident(); expect(")"); }
+        if (take("(")) {
+          if (/^(?:r#*)?"/.test(peek())) stringLiteral();
+          else ident();
+          expect(")");
+        }
         expect("]");
         // Preserve helper metadata. It does not remove the field from
         // the Rust type and cannot provide the derived trait's methods.
-        fields.push(indent+"// "+tokens.slice(start,pos).join(""));
+        fields.push(indent+helperComment(start));
         if (peek()==="}") throw new SyntaxError("欄位屬性後缺少欄位");
         continue;
       }
@@ -4531,6 +4542,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     while (take("#")) {
       expect("[");
       if (take("inline")) { expect("]"); docs.push("// #[inline]"); continue; }
+      if (peek()!=="derive" && itemDerives.length) {
+        const start=pos-2;
+        const helper=ident();
+        const owner=itemDerives.find(name=>resolveUse.isDerive?.(name,nested,helper));
+        if (!owner) throw new SyntaxError("未由目前 derive 宣告的項目屬性 "+helper);
+        expect("(");
+        stringLiteral();
+        expect(")");
+        expect("]");
+        (directives.helperDerives??=new Set()).add(owner);
+        docs.push(helperComment(start));
+        continue;
+      }
       expect("derive");
       expect("(");
       const traits: string[] = [];
@@ -4939,9 +4963,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (similarity(source,compact)>=0.6 && bun.transformSync(compact)===bun.transformSync(normal)) return compact;
     }
   }
-  // Generic payloads keep numeric tags at runtime. Shorten type imports
+  // Preserve derive and field imports in Rust order. Shorten type imports
   // only when Bun proves that the resulting JS is unchanged.
-  if (genericRecords.size && source && resolveUse.compatPath && !hoisted.length &&
+  if ((genericRecords.size || directives.helperDerives?.size) && source && resolveUse.compatPath && !hoisted.length &&
       declarations.every(line=>line.startsWith("import type ")) &&
       [...prelude].every(line=>line.startsWith("import type "))) {
     const output=[[...declarations,...prelude].join("\n"),...items].join("\n\n")+"\n";

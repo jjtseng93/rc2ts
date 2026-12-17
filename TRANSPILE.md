@@ -2326,3 +2326,15 @@ rustc_hir/src/arena.rs 和 rustc_middle/src/arena.rs 都呼叫 rustc_arena::decl
 以跨 crate 巨集產生 impl 並在方法內匯入 Ordering 的測資驗證解析，消費端相似度 62.96%，ARM64 原生 AOT causes 為 0，與 ARM64 Bun、QEMU x64 Bun 均輸出 0 2 1 0。兩架構整樹的 TS 及錯誤清單均與 c16c463 一致，完整翻譯仍為 31 / 2,277 檔。
 
 完整測試 322 項通過，嚴格型別檢查 279 檔通過。
+
+### derive 的字串屬性和公開型別路徑（已支援結構宣告）
+
+rustc_infer/src/diagnostics.rs 原本停在 #[diag(...)]。翻譯器現在從當前項目的 derive 找出宣告該輔助屬性的巨集，保留單一字串引數，未註冊的屬性仍會報錯。欄位也接受字串標記，原始字串的每個換行都繼續置於註解中。中文、emoji 及 Unicode 行分隔符另有測試。
+
+產生的 output/rustc_infer/src/diagnostics.ts 保留兩條具名匯入。tsconfig 將 rustc_macros::Diagnostic 指向巨集型別宣告，rustc_span::Span 沿公開轉匯出指向 span_encoding 的型別宣告。Bun 確認 JS 與顯式 import type 相同才縮短匯入。整檔相似度 61.82%。OpaqueHiddenTypeDiag 是包含三個 Span 的介面，保留診斷文字與欄位註解。尚未實作 Diagnostic 產生的執行期方法或 Span 的內部編碼。
+
+用 rustc_infer/src/infer/opaque_types/mod.rs 的原始 use 搭配測試結構，在同一 crate 內匯入新介面，消費端相似度 62.79%。從 rustc_hir_analysis 跨 crate 存取該私有路徑會報錯。執行測資使用三個相異的測試值驗證欄位傳遞，ARM64 Bun、原生 AOT、QEMU x64 Bun 均輸出 true true true，ARM64 AOT causes 為 0。測資未執行整份 opaque_types/mod.rs。
+
+兩架構整樹輸出一致，成功產生 TS 的來源檔從 31 增為 32 / 2,277，剩餘 2,245 檔。增量與整樹輸出比對，只有相容層相對路徑隨暫存目錄位置調整。
+
+完整測試 323 項通過，嚴格型別檢查 280 檔通過。重跑單檔翻譯後，TS 和 tsconfig 的 SHA-256 均未改變。

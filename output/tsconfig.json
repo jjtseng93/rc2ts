@@ -272,6 +272,9 @@
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
       ],
+      "rustc_macros::Diagnostic": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
       "rustc_middle::dep_graph::IncrCompSession": [
         "./rustc_middle/src/dep_graph/mod.types.d.ts"
       ],
@@ -670,6 +673,9 @@
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "derive:rustc_macros::StableHash"
       ],
+      "./rustc_infer/src/diagnostics.ts": [
+        "rustc_macros::Diagnostic"
+      ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
@@ -801,6 +807,9 @@
         "type:trait:core::clone::Clone",
         "type:trait:core::marker::Send",
         "type:trait:core::marker::Sync"
+      ],
+      "./rustc_infer/src/diagnostics.ts": [
+        "rustc_span::Span"
       ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         "type:rustc_attr_ir::DebuggerVisualizerType",

@@ -278,6 +278,8 @@ bun -e 'import {ef_avr_arch} from "./output/rustc_target/src/spec/base/avr"; con
 
 在只需要型別的模組中，若私有 `use` 指向已確認的公開型別，而提供端尚未翻譯完成，翻譯器可產生 `import type`、對應的 `.d.ts` 和 tsconfig 路徑。例如 `type:rustc_hir::def_id::CrateNum` 經由公開轉送指向 rustc_span 的定義。這些宣告保留型別身分和泛型參數順序，尚未展開底層型別別名或實作泛型限制、方法和建構子。
 
+[rustc_infer 的診斷結構](output/rustc_infer/src/diagnostics.ts) 保留了 `rustc_macros::Diagnostic` 和 `rustc_span::Span` 兩條匯入路徑。翻譯器確認 `derive` 宣告了對應的輔助屬性，將診斷文字和欄位標記保留在 TS 註解中。只有在 Bun 確認兩種寫法產生相同 JS 時，才會為了相似度省略匯入的 `type`。目前可在同一 crate 內引用結構的三個 `Span` 欄位，尚未產生發送診斷訊息的方法。
+
 同一組 `use` 中直接定義於同一模組的型別可共用一行匯入。例如 `use rustc_span::def_id::{DefId, DefIdMap};` 會產生 `import type { DefId, DefIdMap } from "type:rustc_span::def_id";`。分開寫的單項匯入保留各自的路徑。兩者由 tsconfig 指向同一份 `.types.d.ts`，由定義模組決定可宣告的公開型別。Rust 可見性仍由翻譯器在產生匯入前檢查。
 
 當整份 Rust 檔案只用一組 `pub use` 轉送同一來源的具名欄位結構，原模組還無法翻譯時，翻譯器會建立只匯出所選型別的宣告檔。以 [method_autoderef.ts](output/rustc_trait_selection/src/traits/query/method_autoderef.ts) 為例，tsconfig 將 `type:rustc_middle::traits::query::{CandidateStep,MethodAutoderefBadTy,MethodAutoderefStepsResult}` 對應到這份宣告檔。TS 的 `export type *` 只轉送這三個型別，與直接匯入共用型別身分，Bun 執行時會消去整條型別依賴。

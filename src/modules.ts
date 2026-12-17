@@ -4114,7 +4114,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const members=grouped ? resolved.filter(other=>other.u.group===u.group && other.item.via===via &&
             other.item.def.owner===via && !other.item.route && !other.u.vis && directives.typeUses?.has(other.u.local))
             .map(other=>other.item.name) : [item.name];
-          const alias=directives.traitTypes?.has(u.local) && !grouped && !item.route && !def.expansion &&
+          const alias=(directives.traitTypes?.has(u.local) || directives.helperDerives?.size) && !grouped && !item.route && !def.expansion &&
               item.name===def.name && item.vis==="pub" ? name :
             compactTypes && !item.route ? rustPath(via)+"::{"+members.join(", ")+"}" : undefined;
           const spec=appliedType(def) ?? requestTypes(def.owner,types,name,alias);
@@ -4368,7 +4368,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             const provider=item.def.owner.crate;
             if (!aliases || !managed || provider.sourceRoot!==root) throw new SyntaxError("需要可產生 derive 宣告的鏡像輸出");
             const alias=pair ? "@rc2ts/derive/"+provider.name+"::"+item.def.name :
-              directives.tupleConstructors && !item.def.owner.parent && !load(provider.entry) ?
+              (directives.tupleConstructors || directives.helperDerives?.has(u.local)) && !item.def.owner.parent && !load(provider.entry) ?
                 rustPath(item.def.owner,item.def.name) :
               directives.vectorWrapper ? "derive:"+provider.name :
               compactTypes ? "derive:"+provider.name+"::"+item.def.name : undefined;

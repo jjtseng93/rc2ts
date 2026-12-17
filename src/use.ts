@@ -27,6 +27,7 @@ export type Directives = {
   bugCalls?:Set<string>;
   payloadTypes?:Set<string>;
   derives?:Set<string>;
+  helperDerives?:Set<string>;
   fieldReads?:Map<string,Set<string>>;
   onlyUses?:boolean;
   onlyBoundAliases?:boolean;

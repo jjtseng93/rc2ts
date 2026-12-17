@@ -9944,3 +9944,44 @@ test("declare_arena keeps the generated methods' OsStr and Path imports in their
     }
   });
 });
+
+test("diagnostic records preserve registered string helpers and import reexported Span by its public path",async()=>{
+  const source=readFileSync("compiler/rustc_infer/src/diagnostics.rs","utf8");
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","rustc_macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`#[proc_macro_derive(Diagnostic, attributes(diag, primary_span, note, label))]
+pub fn diagnostic() {}`,
+    "span/Cargo.toml":manifest.replace("demo","rustc_span"),
+    "span/src/lib.rs":"mod encoding; pub use encoding::Span;",
+    "span/src/encoding.rs":"pub struct Span(u64);",
+    "infer/Cargo.toml":manifest+'\n[dependencies]\nrustc_span={path="../span"}\nrustc_macros={path="../macros"}',
+    "infer/src/lib.rs":"mod diagnostics;",
+    "infer/src/diagnostics.rs":source,
+  },async(src,out)=>{
+    const file=join(src,"infer/src/diagnostics.rs");
+    const m=moduleIndex(src,out),target=m.target(file);
+    const render=(body:string)=>translate(body,target,m.resolver(file,target,()=>undefined,true));
+    const ts=render(source);
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain('import { Diagnostic } from "rustc_macros::Diagnostic";');
+    expect(ts).toContain('import { Span } from "rustc_span::Span";');
+    expect(ts).toContain('export interface OpaqueHiddenTypeDiag');
+    expect(ts).toContain('// #[primary_span]');
+    expect(ts).toContain('// #[note("opaque type being used as hidden type")]');
+    const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+    expect(bun.scan(ts).imports).toEqual([]);
+    expect(bun.transformSync(ts)).toBe(bun.transformSync(ts.replaceAll("import {","import type {")));
+    await m.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(paths["rustc_span::Span"]).toEqual(["./span/src/encoding.types.d.ts"]);
+    expect(paths["rustc_macros::Diagnostic"]).toEqual(["./macros/src/lib.derive.d.ts"]);
+    const unicode=render(source.replace("opaque type's hidden type","🦀 中文\u2028續行"));
+    expect(unicode).toContain("🦀 中文\\u{2028}續行");
+    const raw=render(source.replace(/#\[diag\(.*?\)\]/,'#[diag(r#"first\nexport const extra = 1;"#)]'));
+    expect(raw).toContain('first\n// export const extra = 1;');
+    expect(bun.transformSync(raw)).toBe(bun.transformSync(ts));
+    expect(()=>render(source.replace("#[diag(","#[bogus("))).toThrow("未由目前 derive");
+    expect(()=>render(source.replace("#[label(","#[bogus("))).toThrow("未由目前 derive");
+    expect(()=>render(source.replace("#[derive(Diagnostic)]",""))).toThrow();
+  });
+});
