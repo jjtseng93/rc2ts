@@ -9782,3 +9782,115 @@ fn example() {
     expect(rows.map(r=>[r.path,r.status])).toEqual(Array(3).fill(["ValidationErrorKind::*","resolved"]));
   });
 });
+
+test("edition preludes forward nested imports through core match guards and builtin assertions",async()=>{
+  const core=`
+mod builtin {
+    #[rustc_builtin_macro]
+    #[macro_export]
+    macro_rules! assert { ($cond:expr $(,)?) => {{}} }
+}
+#[macro_export]
+macro_rules! debug_assert {
+    ($($arg:tt)*) => { if $crate::cfg!(debug_assertions) { $crate::assert!($($arg)*); } };
+}
+#[macro_export]
+macro_rules! matches {
+    ($expression:expr, $pattern:pat $(if $guard:expr)? $(,)?) => {
+        match $expression { $pattern $(if $guard)? => true, _ => false }
+    };
+}
+pub mod prelude { pub mod rust_2024 { pub use crate::{assert, debug_assert, matches}; } }`;
+  const nested=`mod source { pub struct Mark; }
+macro_rules! nested { () => {{ use crate::source::Mark; true }} }`;
+  await fixture({
+    "../sys/core/Cargo.toml":manifest.replace("demo","core"),
+    "../sys/core/src/lib.rs":core,
+    "../sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "../sys/std/src/lib.rs":"pub mod prelude { pub mod rust_2024 { pub use core::prelude::rust_2024::*; } }",
+    "normal/Cargo.toml":manifest,
+    "normal/src/lib.rs":nested+`
+fn run() {
+    matches!(value, A | B if nested!());
+    debug_assert!(nested!());
+    assert!(nested!());
+    stringify!(nested!());
+    macro_rules! assert { ($cond:expr) => {{ true }} }
+    assert!(nested!());
+    macro_rules! matches { ($($arg:tt)*) => {{ false }} }
+    matches!(value, A if nested!());
+    core::matches!(value, A if nested!());
+}`,
+    "bare/Cargo.toml":manifest.replace("demo","bare"),
+    "bare/src/lib.rs":"#![no_std] "+nested+" fn run() { debug_assert!(nested!()); }",
+    "shadow/Cargo.toml":manifest.replace("demo","shadow")+'\n[dependencies]\ncustom={path="../custom"}',
+    "custom/Cargo.toml":manifest.replace("demo","custom"),
+    "custom/src/lib.rs":"#[macro_export] macro_rules! debug_assert { ($cond:expr) => {{ false }} }",
+    "shadow/src/lib.rs":"#[macro_use] extern crate custom; "+nested+" fn run() { debug_assert!(nested!()); }",
+    "disabled/Cargo.toml":manifest.replace("demo","disabled"),
+    "disabled/src/lib.rs":"#![no_implicit_prelude] "+nested+" fn run() { debug_assert!(nested!()); }",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const rows=m.audit().records.filter(r=>r.path==="crate::source::Mark");
+    expect(rows.map(r=>r.file).sort()).toEqual(["bare/src/lib.rs",...Array(4).fill("normal/src/lib.rs")]);
+    expect(rows.every(r=>r.status==="resolved")).toBe(true);
+  });
+});
+
+test("a module and reexported inline macro keep independent bindings like std::env",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod builtin {
+    #[macro_export] macro_rules! env { () => {{ true }} }
+    #[macro_export] macro_rules! helper { () => {{ true }} }
+    #[macro_export] macro_rules! exported { () => {{ false }} }
+}
+mod helper {}
+pub mod env;
+pub mod facade {
+    mod implementation {}
+    pub use crate::exported as implementation;
+    pub mod env;
+    pub use crate::exported as env;
+    pub use crate::env as env_name;
+}`,
+    "src/env.rs":"pub struct Value;",
+    "src/facade/env.rs":"pub struct Other;",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),file=join(src,"src/lib.rs");
+    expect(m.resolvePath(file,["crate","helper"])?.kind).toBe("macro");
+    expect(m.resolvePath(file,["crate","facade","implementation"])?.kind).toBe("macro");
+    expect(m.resolvePath(file,["crate","env"])?.file).toBe(join(src,"src/env.rs"));
+    expect(m.resolvePath(file,["crate","env"],"macro")?.inline).toEqual(["builtin"]);
+    expect(m.resolvePath(file,["crate","facade","env"])?.file).toBe(join(src,"src/facade/env.rs"));
+    expect(m.resolvePath(file,["crate","facade","env"],"macro")?.name).toBe("exported");
+    expect(m.resolvePath(file,["crate","facade","env_name"],"macro")?.inline).toEqual(["builtin"]);
+    expect(m.resolvePath(file,["crate","facade","env_name","Value"])?.kind).toBe("struct");
+  });
+});
+
+test("named imports retain both public module and macro routes while grouped self stays type-only",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`mod definitions;
+pub mod instrument;
+pub mod api { pub use crate::instrument as track; }`,
+    "library/src/definitions.rs":"#[macro_export] macro_rules! instrument { () => {{ true }} }",
+    "library/src/instrument.rs":"pub struct Span;",
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":`use renamed::api::track as trace;
+use renamed::instrument::{self as module_only};
+use renamed::instrument::*;
+fn check() { use renamed::instrument as local; }`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out);
+    const rows=m.audit().records.filter(r=>r.file==="client/src/lib.rs");
+    const details=(path:string)=>rows.filter(r=>r.path===path).map(r=>r.detail).sort();
+    const mod="library/src/instrument.rs",macro="library/src/definitions.rs";
+    expect(details("renamed::api::track")).toEqual([macro,mod]);
+    expect(details("renamed::instrument")).toEqual([macro,mod,mod]);
+    expect(details("renamed::instrument::*")).toEqual([mod]);
+    expect(rows.every(r=>r.status==="resolved")).toBe(true);
+    expect(m.audit().records.filter(r=>r.file==="client/src/lib.rs")).toEqual(rows);
+  });
+});

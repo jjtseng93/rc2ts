@@ -135,6 +135,8 @@ type SymbolDef = {
   module?: Scope;
   companionMacro?:SymbolDef;
   macroRules?:Rule[];
+  expressionRules?:Rule[];
+  builtinMacro?:boolean;
   applied?:ReturnType<typeof appliedAlias>;
   slots?:Set<string>;
   genericTuple?:ReturnType<typeof genericTuple>;
@@ -236,7 +238,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
 
 
   let exported = false, macroUse = false;
-  let defaultAt=-1,debugAt=-1,copyAt=-1;
+  let defaultAt=-1,debugAt=-1,copyAt=-1,builtinAt=-1;
   let macroList:string[]|undefined;
   let procMacro: string | undefined;
   let deriveHelpers:string[]|undefined;
@@ -270,6 +272,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const after=groupEnd(tokens,i+1);
       const derived=(name:string)=>["derive","derive_const"].includes(tokens[i+2]) &&
         tokens.slice(i+4,after-2).some((id,j)=>id===name && ["(",","].includes(tokens[i+3+j]) && [")",","].includes(tokens[i+5+j]));
+      if (builtinAt===i || tokens[i+2]==="rustc_builtin_macro") builtinAt=after;
       if (defaultAt===i || derived("Default")) defaultAt=after;
       if (copyAt===i || derived("Copy")) copyAt=after;
       if (debugAt===i || derived("Debug")) debugAt=after;
@@ -326,7 +329,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const module=scope.modules[count].name;
         if (scope.textual) (scope.moduleMacros??=new Map()).set(module,scope.textual);
         const sub = child(scope,module,!macroUse);
-        if (!sub) { macroUse=false; i=next; continue; }
+        if (!sub) {
+          // An exported macro in an inline module is visible at the crate
+          // root even when its parent does not opt into textual macro_use.
+          if (scope.modules[count].body?.includes("macro_export")) child(scope,module);
+          macroUse=false; i=next; continue;
+        }
         scope.textual=sub.textual;
         for (const [name,def] of sub.localMacros) {
           scope.localMacros.set(name,def);
@@ -737,7 +745,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       scope.localMacros.set(macro,def);
       if (exported) scope.crate.macros.set(macro,def);
       exported = false;
-      const rules = importRules(tokens.slice(end+4,groupEnd(tokens,end+3)-1));
+      const body=tokens.slice(end+4,groupEnd(tokens,end+3)-1);
+      const rules = importRules(body);
+      if (builtinAt===start) def.builtinMacro=true;
+      if (def.vis==="pub" && !rules.length && body.includes("expr")) def.expressionRules=importRules(body,true);
       def.macroRules=rules;
       scope.textual={name:macro,rules,previous:scope.textual};
       if (rules.length) scope.rules.set(macro,rules);
@@ -1785,6 +1796,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
   }
 
+  function preludeMacro(scope:Scope,name:string) {
+    let root=scope;
+    while (root.parent) root=root.parent;
+    if (!scope.noImplicitPrelude || scope.crate.edition==="2015") {
+      for (const {crate,only} of root.macroImports ?? []) {
+        if (only && !only.includes(name)) continue;
+        const item=macroPath(scope,[crate,name],new Set());
+        if (item) return item.def;
+      }
+    }
+    if (scope.typePrelude===false) return;
+    const library=sysroot.get(scope.typePrelude || "std");
+    const prelude=library && child(rootScope(library),"prelude");
+    const edition=prelude && child(prelude,"rust_"+scope.crate.edition);
+    const item=edition && lookup(edition,name,new Set(),"macro");
+    if (item?.vis==="pub") return item.def;
+  }
+
   // An expression macro can add imports to its own block. Keep the
   // caller's enclosing frames and never install these as module imports.
   function expandBlockCalls(scope:Scope) {
@@ -1799,11 +1828,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (depth>=128) throw new SyntaxError("巨集展開過深");
         const local=depth===call.depth && !binding && call.frames.some(frame=>frame.some(u=>u.glob || u.local===path[0]))
           ? imported(scope,{path,local:path.at(-1)!,glob:false,vis:""},call.frames) : undefined;
-        if (!local && !binding && path.length===1 && !scope.uses.some(u=>u.glob || u.local===path[0])) break;
-        const def=binding ? undefined : (local ?? macroPath(scope,path,new Set()))?.def;
-        if (def && def.kind!=="macro") break;
-        const rules=binding?.rules ?? def?.macroRules ?? def?.owner.rules.get(def.name);
-        if (!rules || !blockRules(rules,args,binding)) break;
+        const nested=args.includes("!") || args.includes("use");
+        const implicit=path.length===1 && !binding && nested;
+        if (!implicit && !local && !binding && path.length===1 && !scope.uses.some(u=>u.glob || u.local===path[0])) break;
+        const localMacro=local?.def.companionMacro ?? (local?.def.kind==="macro" ? local.def : undefined);
+        const def=binding ? undefined : localMacro ?? macroPath(scope,path,new Set())?.def ??
+          (implicit ? preludeMacro(scope,path[0]) : undefined);
+        const core=def && def.owner.crate===sysroot.get("core") && nested;
+        if (core && def?.builtinMacro && def.name==="assert") {
+          // The compiler evaluates the condition and formatting arguments.
+          // The library declaration only contains an empty placeholder.
+          scanLocals(scope,args,0,args.length,[[],...call.frames],call.textual,depth+1);
+          break;
+        }
+        const rules=binding?.rules ?? def?.expressionRules ?? def?.macroRules ?? def?.owner.rules.get(def.name);
+        if (!rules || (!core && !blockRules(rules,args,binding))) break;
         const origin=def ? macroOrigin(def.owner.crate,scope.crate) : "crate";
         const expanded=expandImports(rules,args,origin);
         if (!expanded) break;
@@ -1813,7 +1852,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           break;
         }
         if (expanded[0]!==origin || expanded[1]!=="::") {
-          if (binding && expanded.includes("!")) {
+          if ((binding || core) && (expanded.includes("!") || expanded.includes("use"))) {
             const body=configure(expanded,scope.crate.cfg,true);
             scanLocals(scope,body,0,body.length,[[],...call.frames],call.textual,depth+1);
           }
@@ -1971,7 +2010,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         !sub && !def && !explicit.length && !scope.crate.macros.has(name)) {
       indexMacros(scope.crate);
     }
-    if (!scope.parent && scope.crate.macros.has(name) && !def && !explicit.length) {
+    // A public module can share its spelling with an exported macro. A
+    // private helper module must not hide the public macro from consumers.
+    if (!scope.parent && (!sub || moduleRef(sub).vis!=="pub") && scope.crate.macros.has(name) && !def && !explicit.length) {
       return {def:scope.crate.macros.get(name)!,via:scope,name,vis:"pub"};
     }
     if (sub && !def && !explicit.length) return moduleRef(sub);
@@ -1992,7 +2033,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if (value) return value;
     if (def) return reference(def);
-    if (sub && !macro) return moduleRef(sub);
+    if (sub) {
+      const module=moduleRef(sub);
+      if (!macro || !widerBinding(module,macro)) return module;
+    }
     let candidate: Resolved | undefined;
     for (const u of scope.uses.filter(u => u.glob)) {
       const source = follow(scope, u.path, next, u.extern,true);
@@ -6207,6 +6251,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const target=current.target ? current.target+":"+relative(root,current.entry) : undefined;
       records.push({file:relative(root,file),scope:scope.join("::"),path,status,detail,target});
     }
+    function recordBinding(scope:Scope,path:string,item:Resolved) {
+      const def = item.def.module ?? item.def.owner;
+      if (item.def.inferred) record(scope.file,scope.inline,path,"inferred",relative(def.crate.sourceRoot,def.file)+" ("+item.def.inferred+")");
+      else if (item.def.expansion) record(scope.file,scope.inline,path,"expanded",relative(def.crate.sourceRoot,def.file)+" ("+item.def.expansion.origin+")");
+      else if (item.def.published) record(scope.file,scope.inline,path,
+        item.def.published.shared ? "shared-published" : "published",item.def.published.detail);
+      else if (item.def.generated) record(scope.file,scope.inline,path,"dependency",def.crate.name+"/OUT_DIR/"+item.def.generated);
+      else if (def.crate.sourceRoot!==root) {
+        const origin=packageRoots.get(def.crate.sourceRoot) ?? "library";
+        record(scope.file,scope.inline,path,"dependency",origin+"/"+relative(def.crate.sourceRoot,def.file));
+      }
+      else record(scope.file,scope.inline,path,"resolved",relative(root,def.file));
+    }
     function visit(scope: Scope) {
       if (seen.has(scope)) return;
       seen.add(scope);
@@ -6254,17 +6311,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             record(scope.file,scope.inline,path,"external",item.def.external.join("::"));
             continue;
           }
-          const def = item.def.module ?? item.def.owner;
-          if (item.def.inferred) record(scope.file,scope.inline,path,"inferred",relative(def.crate.sourceRoot,def.file)+" ("+item.def.inferred+")");
-          else if (item.def.expansion) record(scope.file,scope.inline,path,"expanded",relative(def.crate.sourceRoot,def.file)+" ("+item.def.expansion.origin+")");
-          else if (item.def.published) record(scope.file,scope.inline,path,
-            item.def.published.shared ? "shared-published" : "published",item.def.published.detail);
-          else if (item.def.generated) record(scope.file,scope.inline,path,"dependency",def.crate.name+"/OUT_DIR/"+item.def.generated);
-          else if (def.crate.sourceRoot!==root) {
-            const origin=packageRoots.get(def.crate.sourceRoot) ?? "library";
-            record(scope.file,scope.inline,path,"dependency",origin+"/"+relative(def.crate.sourceRoot,def.file));
+          recordBinding(scope,path,item);
+          // A named use can import both a module and a macro. A grouped
+          // self, a glob source and an extern crate only name the module.
+          if (item.def.module?.parent && !u.glob && !u.selfImport && !u.extern && item.name===u.path.at(-1)) {
+            const macro=lookup(item.via,item.name,new Set(),"macro");
+            if (macro && visible(macro,scope)) recordBinding(scope,path,macro);
           }
-          else record(scope.file,scope.inline,path,"resolved",relative(root,def.file));
         } catch (e) {
           if (!(e instanceof SyntaxError)) throw e;
           record(scope.file,scope.inline,path,"resolution-error",e.message);

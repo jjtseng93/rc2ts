@@ -2298,3 +2298,13 @@ find_attr! 的六種規則依賴 pat、可選的 if 條件和 =>，原本無法�
 使用上游 find_attr!、stat!、try_validation!、throw_validation_failure! 的規則測試。與 7c35d17 比較，ARM64 和 x64 各新增 559 筆，含一般及測試目標的 AttributeKind::* 477 筆、ValidationErrorKind::* 66 筆、tracing 依賴 16 筆。fallback 新增 301 筆，三組均無移除或未解析紀錄。逐檔比對 find_attr! 後仍找到兩處未進入稽核，分別是 const_to_pat.rs 的 matches! 條件及 naked_functions.rs 的 debug_assert! 參數。
 
 模式含 | 和 if 的巨集產生 Ordering，匯入該型別的消費端相似度 62.96%。ARM64 原生 AOT causes 為 0，與 ARM64 Bun、QEMU x64 Bun 均輸出 0 2 1 0。完整測試 317 項通過，嚴格檢查 279 檔通過。兩架構整樹輸出及錯誤清單與前版一致，完整翻譯仍為 31 / 2,277 檔。
+
+### 標準庫巨集內的匯入與同名模組（已修正）
+
+上一版漏查的 find_attr! 位於 matches! 的條件及 debug_assert! 的參數。依呼叫端 edition 從標準庫 prelude 查找巨集，保留區域宣告與 macro_use 的優先順序，遵守 no_std 和 no_implicit_prelude。從 core 原始碼辨認 rustc_builtin_macro 標記，補查 assert! 空殼宣告所代表的條件和格式化參數。stringify! 中的文字不列入。此處只處理匯入探索，沒有執行 assert!。
+
+內嵌模組的 macro_export 可以從 crate 根找到。公開模組與巨集同名時，具名 use 會記錄兩條可見路徑，例如 tracing::instrument 和 std::env。群組中的 self 只匯入型別命名空間。私有模組不會遮蔽公開巨集，路徑前綴仍可選取模組。
+
+與 c16c463 逐筆比較，ARM64 和 x64 各新增 555 筆，含上述兩處 find_attr! 在一般與單元測試目標的 4 筆。fallback 新增 288 筆。三組均無舊紀錄遺失或未解析錯誤。兩架構整樹輸出與錯誤清單未變。以同名的 exports 模組與巨集搭配實際標準庫測試，確認三個求值位置都解析到 Ordering。消費端相似度 62.96%，ARM64 原生 AOT causes 為 0，與 ARM64 Bun、QEMU x64 Bun 均輸出 0 2 1 0。
+
+完整測試 320 項通過，嚴格型別檢查 279 檔通過。

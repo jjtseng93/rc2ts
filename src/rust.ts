@@ -253,7 +253,7 @@ export function configure(tokens: string[], flags: ReadonlySet<string>, discover
       for (let k=0;k<attrs.length;) {
         if (attrs[k]?.startsWith("//")) { k++; continue; }
         const end=groupEnd(attrs,k+1);
-        const macro = ["prelude_import","macro_use","macro_export","proc_macro_derive","proc_macro","proc_macro_attribute"].includes(attrs[k+2]);
+        const macro = ["prelude_import","macro_use","macro_export","rustc_builtin_macro","proc_macro_derive","proc_macro","proc_macro_attribute"].includes(attrs[k+2]);
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
         const recordDerive=!braces && ["enum","struct"].includes(tokens[j]) && ["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
           attrs.slice(k+4,end-2).some((name,index)=>(name==="Default" || (tokens[j]==="enum" && name==="Debug")) &&
