@@ -7219,58 +7219,61 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (item && item.vis==="pub" && item.via.crate===lib && standardCrate(item.def.owner.crate)) return item;
   }
 
-  function traitInScope(from:Scope,trait:SymbolDef,frames:Use[][]) {
+  // An extension trait may be defined in a crate other than the type
+  // or the caller. Follow imports to those crates, including renamed globs.
+  function methodTraits(from:Scope,name:string,frames:Use[][]) {
     const cache=new Map<Use,Resolved|undefined>();
-    const named=(name:string)=>frames.length
-      ? imported(from,{path:[name],local:name,vis:"",glob:false},frames,cache,true)
-      : lookup(from,name,new Set());
-    const binding=named(trait.name) ?? preludeItem(from,trait.name);
-    if (binding?.def===trait && visible(binding,from)) return true;
-    const seen=new Set<Scope>();
-    for (let i=0;i<frames.length;i++) {
-      for (const u of frames[i]) {
-        if (u.glob) {
-          const provider=imported(from,u,frames.slice(i),cache,true)?.def.module;
-          if (provider && aliases(provider)) return true;
-          continue;
-        }
-        if (u.local===trait.name) continue;
-        const item=u.local==="_" ? imported(from,u,frames.slice(i),cache,true) : named(u.local);
-        if (item?.def===trait && visible(item,from)) return true;
-      }
+    const named=(id:string)=>frames.length
+      ? imported(from,{path:[id],local:id,vis:"",glob:false},frames,cache,true)
+      : lookup(from,id,new Set());
+    const seen=new Set<Scope>(),traits=new Set<SymbolDef>();
+    function consider(def:SymbolDef,id:string) {
+      if (!def.traitFunctions?.has(name)) return;
+      const binding=named(id);
+      if (binding?.def===def && visible(binding,from)) traits.add(def);
     }
-    // Renames may be inherited through globs. Check the final binding
-    // in the caller as well, because an explicit item can shadow a glob.
-    function aliases(scope:Scope):boolean {
-      if (seen.has(scope)) return false;
+    function collect(scope:Scope) {
+      if (seen.has(scope)) return;
       seen.add(scope);
-      for (const u of scope.uses) {
-        if (scope!==from && !u.vis) continue;
-        if (u.glob) {
-          const provider=imported(scope,u)?.def.module;
-          if (provider && aliases(provider)) return true;
-        } else if (u.local!==trait.name) {
-          const item=imported(scope,u);
-          if (item?.def!==trait || !visible(item,scope)) continue;
-          if (u.local==="_" ? scope===from : named(u.local)?.def===trait) return true;
-        }
-      }
-      return false;
+      for (const def of scope.names.values()) consider(def,def.name);
+      imports(scope,scope.uses,[]);
     }
-    return aliases(from);
+    function imports(scope:Scope,uses:Use[],blocks:Use[][]) {
+      for (const u of uses) {
+        if (scope!==from && !u.vis) continue;
+        const item=imported(scope,u,blocks,cache);
+        if (!item || !visible(item,scope)) continue;
+        if (u.glob) {
+          if (item.def.module) collect(item.def.module);
+        } else if (u.local==="_") {
+          if (scope===from && item.def.traitFunctions?.has(name)) traits.add(item.def);
+        } else consider(item.def,u.local);
+      }
+    }
+    for (let i=0;i<frames.length;i++) imports(from,frames[i],frames.slice(i));
+    collect(from);
+    return {traits,includes:(def:SymbolDef)=>traits.has(def) ||
+      (!named(def.name) && preludeItem(from,def.name)?.def===def)};
   }
 
   function traitMethod(from:Scope,receiver:Resolved,name:string,frames:Use[][]) {
     const {def}=receiver;
     if (receiver.variant || !["struct","enum"].includes(def.kind)) return;
-    const entries=def.owner.crate.sourceRoot===root ? implIndex(def.owner.crate).traits.get(name) :
-      def.owner.namedImpls?.filter(impl=>impl.methods.has(name)).map(impl=>({scope:def.owner,impl}));
+    const available=methodTraits(from,name,frames);
+    const crates=new Set([def.owner.crate]);
+    for (const trait of available.traits) {
+      if (trait.owner.crate.sourceRoot===root) crates.add(trait.owner.crate);
+    }
+    const entries=Array.from(crates).flatMap(crate=>crate.sourceRoot===root
+      ? implIndex(crate).traits.get(name) ?? []
+      : def.owner.namedImpls?.filter(impl=>impl.methods.has(name)).map(impl=>({scope:def.owner,impl})) ?? []);
     let found:Resolved|undefined,provider:SymbolDef|undefined;
-    for (const {scope,impl} of entries ?? []) {
+    for (const {scope,impl} of entries) {
       const target=receiverType(scope,impl.receiver);
       if (target?.def!==def || target.variant || !visible(target,scope)) continue;
       const trait=receiverType(scope,impl.trait) ?? (impl.trait.length===1 ? preludeItem(scope,impl.trait[0]) : undefined);
-      if (!trait?.def.traitFunctions?.has(name) || !visible(trait,scope) || !traitInScope(from,trait.def,frames)) continue;
+      if (!trait?.def.traitFunctions?.has(name) || !visible(trait,scope) || !available.includes(trait.def)) continue;
+      if (scope.crate!==def.owner.crate && scope.crate!==trait.def.owner.crate) continue;
       if (provider && (provider!==trait.def || (!impl.conditional && !found?.def.traitDeclaration)))
         throw new SyntaxError("trait 方法不明確 "+def.name+"::"+name);
       provider=trait.def;

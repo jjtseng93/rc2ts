@@ -2995,3 +2995,11 @@ ARM64 和 x64 的 388 處回呼抽查結果完全一致。提供標準庫能定�
 提供標準庫與鎖定依賴後，回呼抽查新增 13 處，包括 PathBuf::from、Place::from、String::from、String::clone 及 PoloniusRegionVid::from。定位宣告不代表已完成型別推導或能執行這些方法。兩項相關測試共 24 項斷言通過，Bun check --strict 通過 306 檔。
 
 ARM64 和 x64 抽查結果相同，均定位 354／388 處。
+
+### 從匯入的 trait 找到外部型別的實作
+
+已支援型別、trait 和呼叫端分屬不同 crate。沿著呼叫端的匯入和萬用轉匯出找出提供指定方法的 trait，只檢索型別及可見 trait 所在的來源 crate。測試涵蓋 as _、轉匯出後改名、遮蔽和缺少匯入。
+
+曾將所有匯入當成路徑前綴查詢，使 rand::rng 指向私有模組而遮蔽同名公開函式，連帶影響不相關的 String::clone。修正後以一般 use 規則查找末段，並加入同名模組與函式的回歸案例。
+
+提供標準庫及鎖定依賴後，新增 rustc_mir_build 的 BasicBlock::unit，原先定位的 354 處全部保留。ARM64 和 x64 均定位 355／388 處。兩項測試共 15 項斷言通過，Bun check --strict 通過 306 檔。

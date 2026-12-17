@@ -13133,3 +13133,32 @@ test("parameterized trait implementations identify the declaration without selec
     expect(direct?.traitDeclaration).toBeUndefined();
   });
 });
+
+test("extension methods follow imported trait owners across three crates",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub struct Item; mod helper {} mod values { pub fn helper() {} } pub use values::helper;",
+    "ext/Cargo.toml":client.replace('name="demo"','name="ext"'),
+    "ext/src/lib.rs":`pub trait Attach { fn attach(self); }
+      mod methods;
+      pub mod prelude { pub use crate::Attach as Tools; }`,
+    "ext/src/methods.rs":"use renamed::Item; impl crate::Attach for Item { fn attach(self) {} }",
+    "demo/Cargo.toml":client+'\next={path="../ext"}',
+    "demo/src/lib.rs":`use renamed::{Item,helper};
+      fn absent() { let a = Item::attach; }
+      fn direct() { use ext::Attach as _; let b = Item::attach; }
+      fn star() { use ext::prelude::*; let c = Item::attach; }
+      fn hidden() { use ext::prelude::*; use renamed::Item as Tools; let d = Item::attach; }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = Item::")+4);
+    for (const id of ["a","d"]) expect(at(id)).toBeUndefined();
+    for (const id of ["b","c"]) expect(at(id)?.file).toBe(join(root,"ext/src/methods.rs"));
+    const compiler=join(process.cwd(),"compiler");
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(compiler,out,hostCfg(arch));
+      const caller=join(compiler,"rustc_mir_build/src/builder/scope.rs");
+      expect(m.resolvePath(caller,["BasicBlock","unit"])?.file).toBe(join(compiler,"rustc_mir_build/src/builder/mod.rs"));
+    }
+  });
+},30000);

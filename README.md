@@ -139,6 +139,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 對 `impl Trait for Type` 中明確實作的方法，查詢 `Type::method` 會先找型別自身的方法，再核對呼叫端可見的 trait。比對時依據定義位置，支援改名、`as _` 和經過轉匯出的萬用匯入。例如 [simplify.rs](compiler/rustc_mir_transform/src/simplify.rs) 匯入 `Idx` 後，`BasicBlock::new` 可找到 [mir/mod.rs](compiler/rustc_middle/src/mir/mod.rs) 裡由 `newtype_index!` 產生的實作。當實作包含泛型參數或條件時，查詢結果中的 `traitDeclaration` 標明提供該方法的 trait，`file` 指向宣告。例如 `PathBuf::from` 會找到 `core::convert::From` 的 `from`。要選出接受 `String`、`OsString` 或借用值的實作，還需要呼叫端的型別資訊。
 
+型別、trait、呼叫端可以分屬三個 crate。查詢會依匯入追到 trait 定義所在的 crate，再檢查對應實作。例如 [scope.rs](compiler/rustc_mir_build/src/builder/scope.rs) 的 `BasicBlock::unit` 會找到 [BlockAndExtension 的實作](compiler/rustc_mir_build/src/builder/mod.rs)。
+
 可見性依定義所在模組檢查。Rust 可以匯入 `Registry` 再呼叫 `Registry::current_num_threads()`，不能直接用 `use` 匯入這個關聯函式。目前執行緒池的 `registry.rs` 尚未翻譯完成。
 
 跨模組呼叫例如 `Type::from_ty(offset, other)` 會翻成 `Type.from_ty(offset, other)`。翻譯器會核對 Rust 宣告、產生的靜態方法和呼叫端的引數數量，並確認轉匯出保留了執行期的值。泛型路徑可查詢的範圍大於目前能翻譯的函式本體，仍未實作完整的 trait 約束檢查。
