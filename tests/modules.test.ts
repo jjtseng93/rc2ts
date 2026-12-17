@@ -7969,6 +7969,16 @@ test("span symbol namespaces resolve macro literals, aliases, and deferred envir
       expect(run(renamed)).toContain('const renamed = { proc_dash_macro: "proc-macro" } as const;');
       const key="use rustc_span::{Symbol as Id, kw as keys}; pub const MATCH: Id = keys::Match;";
       expect(run(key)).toContain('const keys = { Match: "match" } as const;');
+      const expanded=index(new Map([["CFG_RELEASE","測試🦀"]]));
+      for (const id of ["C","f","d","macro_rules"]) {
+        const input=renamed.replace("proc_dash_macro",id);
+        for (const index of [m,expanded]) {
+          const ts=run(input,index);
+          expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+          expect(ts).toContain('const renamed = { '+id+': "'+id+'" } as const;');
+        }
+      }
+      expect(()=>run(src.replace("sym::main","sym::Z"))).toThrow("符號常數");
       expect(()=>run(key.replace(": Id =",": bool ="))).toThrow("符號型別不符");
       expect(()=>run(src.replace("sym::main","sym::missing_name"))).toThrow("符號常數");
       const release=src.replace("sym::main","sym::env_CFG_RELEASE");

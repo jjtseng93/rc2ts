@@ -21,7 +21,7 @@ import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaque
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
 import { containsAlias, projectAliases, type ModuleAlias } from "./module-paths";
 import { integrationTests, standaloneTargets, type AuditTargets } from "./audit-targets";
-import { symbolTokens } from "./symbol-imports";
+import { symbolTokens, symbolRanges, type SymbolRange } from "./symbol-imports";
 import { queryArguments } from "./query-imports";
 import { traitExpander } from "./trait-imports";
 import { quoteExpander, tryTemplate } from "./quote-imports";
@@ -77,6 +77,7 @@ type Crate = {
 type Scope = Directives & {
   slotImpls?:NonNullable<ReturnType<typeof slotImpl>>[];
   symbolValues?:ReadonlyMap<string,string>;
+  symbolBases?:ReadonlyMap<string,string>;
   inferred?: string;
   noPrelude?: boolean;
   typePrelude?: "core" | false;
@@ -137,6 +138,8 @@ type SymbolDef = {
   deriveDebug?:boolean;
   dispatch?:EnumDispatch & {source:string};
   integer?:IntegerLiteral;
+  charSymbol?:{fn:string;char:string};
+  symbolRanges?:SymbolRange[];
   indexConstant?:{type:string;member:string};
   enumBody?:string[];
   choice?:ReturnType<typeof genericChoice>;
@@ -339,6 +342,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (dispatch) def.dispatch={...dispatch,source:tokens.slice(i,dispatch.end).join(" ")};
       }
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
+      if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end-1]==="const" && tokens[end+5]==="char")
+        def.symbolRanges=symbolRanges(tokens,end);
+      if (!foreign && !depth && vis==="pub" && kind==="const" && tokens[end+3]==="Symbol" &&
+          /^'[a-zA-Z0-9]'$/.test(tokens[end+7]) && tokens.slice(end+2,end+14).join(" ")===
+            ": Symbol = "+tokens[end+5]+" ( "+tokens[end+7]+" ) . unwrap ( ) ;")
+        def.charSymbol={fn:tokens[end+5],char:tokens[end+7][1]};
       if (kind==="const" && vis==="pub" && !foreign && !depth && tokens[end+2]===":" &&
           tokens[end+4]==="=" && tokens[end+3]===tokens[end+5] && tokens[end+6]==="::" &&
           ["MAX","ZERO"].includes(tokens[end+7]) && tokens[end+8]===";")
@@ -1507,9 +1516,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (def.def.proc?.delegate && def.def.proc.attribute===!!impl) {
         const info=procInfo(def.def);
         const literals=new Map<string,Map<string,string>>();
+        const bases=new Map<string,string>();
         const tokens=info && tryTemplate(()=>impl
           ? info.trait?.(args,impl)
-          : info.expand?.(args) ?? symbolTokens(info.source,info.sections,args,macroEnv,literals));
+          : info.expand?.(args) ?? symbolTokens(info.source,info.sections,args,macroEnv,literals,bases));
+        if (bases.size) scope.symbolBases=bases;
         if (tokens) {
           const origin=def.def.owner.crate.name+"::"+def.def.name;
           const expansion={origin,tokens};
@@ -2036,6 +2047,29 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return def.kind==="struct" && def.owner.crate.sourceRoot===root &&
       def.parameters?.length===0 && !def.lifetimes && !def.generated && !def.inferred &&
       rustPath(def.owner,def.name)==="rustc_span::symbol::Symbol";
+  }
+
+  function characterValue(def:SymbolDef) {
+    const {owner,charSymbol}=def;
+    if (!charSymbol || !owner.parent || owner.typePrelude===false) return;
+    expandDeclarations(owner.parent,new Set());
+    const bases=owner.parent.symbolBases;
+    if (!bases) return;
+    // sym_generated::* also exports constants named Option, char and u32.
+    // Value bindings do not shadow the types used in the const function.
+    for (const id of ["Option","char","u32"]) {
+      const binding=lookup(owner,id,new Set());
+      if (binding && !["const","static","fn","macro"].includes(binding.def.kind)) return;
+    }
+    const ranges=owner.names.get(charSymbol.fn)?.symbolRanges;
+    const symbol=lookup(owner,"Symbol",new Set());
+    if (!ranges || !symbol || !spanSymbol(symbol.def) || !visible(symbol,owner)) return;
+    const n=charSymbol.char.charCodeAt(0);
+    const range=ranges.find(r=>r.first<=n && n<=r.last);
+    if (!range) return;
+    const table=bases.get(range.base);
+    if (table && table.charCodeAt(0)===range.first && table.length>range.last-range.first)
+      return table[n-range.first];
   }
 
   function compilerTypes(owner:Scope,types:Map<string,string[]>) {
@@ -4387,7 +4421,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const scope=scopeAt([]),mod=imported(scope,binding);
       if (!mod?.def.module || mod.def.module.crate.sourceRoot!==root || mod.def.module.crate.name!=="rustc_span") return;
       const item=member(mod,id,new Set());
-      const value=item?.def.owner.symbolValues?.get(item.def.name);
+      const value=item && (item.def.owner.symbolValues?.get(item.def.name) ?? characterValue(item.def));
       if (value!==undefined && item && item.def.kind==="const" && !item.variant && visible(item,scope) &&
           item.def.owner.parent && rustPath(item.def.owner.parent)==="rustc_span::symbol") {
         if (id==="__proto__") throw new SyntaxError("無效的符號成員 "+id);

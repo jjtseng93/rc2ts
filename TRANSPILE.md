@@ -1984,3 +1984,13 @@ ARM64 Native AOT causes 0。Bun、ARM64 原生程式與 QEMU x64 Bun 的四筆�
 只匯出建構函式物件會讓欄位反覆出現 Variant<typeof ...>。省略工廠回傳型別又會把可變欄位限縮到初始變體，嚴格檢查無法通過。現在由自動產生的群組模組同名轉送值和型別，保留 class 呼叫位置和明確的工廠回傳型別。只有在確認 thin-vec 來源與空建構函式簽名後，才會用相容層的 Vec.new() 建立獨立空陣列。這不涵蓋 ThinVec 的記憶體佈局或其他方法。
 
 DiffMode 宣告相似度 89.80%，DiffActivity 宣告 66.67%，消費端片段 62.45%。兩架構探針嚴格檢查通過，ARM64 Native AOT causes 0。Bun、ARM64 原生與 QEMU x64 Bun 的判斷方法、向量、TypeTree 及中文與 emoji 名稱結果一致。增量輸出保留同名型別。兩個來源檔都尚未完整翻譯，整樹完整輸出仍各 29 檔，合併匯入稽核與上版一致。DiffMode::all_modes 所需的列舉 impl 及符號切片仍待處理。
+
+### 解析透過字元索引建立的 Symbol 常數
+
+sym::C、sym::f 和 sym::d 的值由 const fn 建立。翻譯器從 symbols! 的預填順序與展開後的基準索引取得連續字元表，再核對來源函式的參數、範圍、位移、失敗分支及常數呼叫。沒有宣告的 sym::Z 仍會拒絕。sym_generated::* 匯入的 Option、char、u32 常數屬於值命名空間，不會遮蔽同名型別。此功能只涵蓋已驗證的字元表查詢，尚未通用求值 const fn。
+
+entry.rs 改名匯入測資中 C、f、d 的相似度各 68.78%，kw::MacroRules 經 sym::macro_rules 轉送為 67.21%。測試涵蓋有無 CFG_RELEASE、錯誤位移與預填順序變動。Bun、ARM64 原生和 QEMU x64 Bun 皆輸出 1 1 1 1 1 0 0，ARM64 Native AOT causes 0。兩架構完整翻譯仍各 29 檔，合併匯入稽核與上版相同。
+
+### 待決定的列舉靜態符號切片
+
+暫存實驗只比較 DiffMode、DiffActivity 的宣告、Symbol 和 sym 匯入與 all_modes、all_activities 兩個關聯函式。使用 sym 輔助模組時，共用凍結陣列的主片段相似度 61.59%。模擬 expected_specific_argument 接收切片並核對 JSON，ARM64 AOT causes 0。額外在兩個回傳值直接呼叫 join() 會出現 4 個 causes，位置在呼叫端。每次凍結新陣列為 61.02% 和 2 個 causes，僅用 as const 為 56.34% 和 0 個 causes，但後者沒有執行時凍結。這些寫法都還沒有套用到翻譯器。

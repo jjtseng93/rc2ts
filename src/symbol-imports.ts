@@ -2,11 +2,33 @@ import { groupEnd } from "./rust";
 import { interpolate } from "./quote-imports";
 import type { procSections } from "./proc-imports";
 
+export type SymbolRange={first:number;last:number;base:string};
+
+// Recognize a complete char -> Option<Symbol> conversion. Keep the base
+// identifiers until the defining module has expanded its symbols! table.
+export function symbolRanges(tokens:string[],start:number) {
+  const param=tokens[start+3],index=tokens[start+14];
+  if (tokens.slice(start+2,start+19).join(" ")!==
+      "( "+param+" : char ) -> Option < Symbol > { let "+index+" = "+param+" as u32") return;
+  let i=start+19;
+  if (tokens.slice(i,i+12).join(" ")!=="; Option :: Some ( Symbol :: new ( match "+param+" {") return;
+  i+=12;
+  const ranges:SymbolRange[]=[];
+  while (tokens[i]!=="_") {
+    const a=tokens[i],b=tokens[i+3],base=tokens[i+7];
+    if (!/^'[a-zA-Z0-9]'$/.test(a) || !/^'[a-zA-Z0-9]'$/.test(b) || a>b ||
+        tokens.slice(i,i+17).join(" ")!==a+" .. = "+b+" => super :: "+base+" + ( "+index+" - "+a+" as u32 ) ,") return;
+    ranges.push({first:a.charCodeAt(1),last:b.charCodeAt(1),base});
+    i+=17;
+  }
+  if (ranges.length && tokens.slice(i,i+10).join(" ")==="_ => return Option :: None , } ) )" && tokens[i+10]==="}") return ranges;
+}
+
 // Literal symbol declarations are assigned indices in insertion order.
 // Environment-dependent values come last and can reuse an existing spelling.
 // Only use explicitly provided values, never the translator's process.env.
 export function symbolTokens(source:string[],sections:ReturnType<typeof procSections>,args:string[],env:ReadonlyMap<string,string>,
-                             literals?:Map<string,Map<string,string>>) {
+                             literals?:Map<string,Map<string,string>>,bases?:Map<string,string>) {
   if (sections.length!==2) return;
   const code=source.join(" ");
   if (!code.includes("let idx = self . len ( ) ; self . map . insert") ||
@@ -81,12 +103,29 @@ export function symbolTokens(source:string[],sections:ReturnType<typeof procSect
     for (let n=letters[i].charCodeAt(0);n<=letters[i+1].charCodeAt(0);n++) insert(String.fromCharCode(n));
   }
   for (const {name,value} of deferred) emit(sections[1],name,value,true);
-  for (const [,variable,key] of code.matchAll(/let (\w+) = entries \. map \[ "(.)" \] \. idx ;/g)) {
+  const indices=[...code.matchAll(/let (\w+) = entries \. map \[ "(.)" \] \. idx ;/g)];
+  for (const [,variable,key] of indices) {
     if (!values.has(key)) return;
     bindings.set(variable,[String(values.get(key))]);
   }
   bindings.set(count[1],[String(values.size)]);
   const output=interpolate(sections[0].output,bindings);
+  // The macro appends decimal digits and then both letter ranges before
+  // environment values. Verify the generated base indices against that order.
+  if (output && bases && code.includes("for s in "+digits[1]+" . map ( | n | n . to_string ( ) ) . chain ( "+
+      letters[1]+" . map ( | c | c . to_string ( ) ) ) { entries . insert ( Span :: call_site ( ) , & s , & mut errors ) ; "+
+      prefill[1]+" . extend ( quote ! { # s , } ) ; }")) {
+    const declarations=output.join(" ");
+    for (const [,name,key] of indices) {
+      const id=values.get(key)!;
+      const declaration=new RegExp("const (\\w+) : u32 = # "+name+" ;").exec(code);
+      if (!declaration || !declarations.includes("const "+declaration[1]+" : u32 = "+id+" ;")) continue;
+      let range="";
+      for (let n=key.charCodeAt(0);n<128 && values.get(String.fromCharCode(n))===id+range.length;n++)
+        range+=String.fromCharCode(n);
+      bases.set(declaration[1],range);
+    }
+  }
   // Literal spellings are independent of the deferred environment entries.
   // Never publish incomplete indices or an incomplete expansion.
   if (output && literals) for (const [module,members] of known) literals.set(module,members);
