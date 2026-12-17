@@ -33,7 +33,7 @@ import { type Rule, importRules, expandImports } from "./macro-imports";
 import { stringItemEnd, constSliceElement, cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
-import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Visibility } from "./use";
+import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
 import { matchesTraitType, translateItems } from "./items";
 
 // Match the external declaration reached by Rust resolution. Local modules
@@ -84,6 +84,7 @@ type TextualMacro = {name:string; rules:Rule[]; previous?:TextualMacro};
 type Scope = Directives & {
   textual?:TextualMacro;
   moduleMacros?:Map<string,TextualMacro>;
+  macroUses?:Map<Use,SymbolDef>;
   unitImpls?:Map<string,Set<string>>;
   slotImpls?:NonNullable<ReturnType<typeof slotImpl>>[];
   symbolValues?:ReadonlyMap<string,string>;
@@ -132,6 +133,7 @@ type SymbolDef = {
   kind: string;
   module?: Scope;
   companionMacro?:SymbolDef;
+  macroRules?:Rule[];
   applied?:ReturnType<typeof appliedAlias>;
   slots?:Set<string>;
   genericTuple?:ReturnType<typeof genericTuple>;
@@ -303,8 +305,17 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       continue;
     }
     const count = scope.modules.length;
+    const previousUses=scope.uses.length;
     const next = readDirective(tokens, i, scope);
     if (next !== i) {
+      // A path alias keeps the macro that was in scope at the use item,
+      // even when a later macro_rules has the same name.
+      for (let j=previousUses;j<scope.uses.length;j++) {
+        const u=scope.uses[j];
+        if (u.path.length!==1 || u.selfImport || u.glob) continue;
+        const macro=scope.localMacros.get(u.path[0]);
+        if (macro) (scope.macroUses??=new Map()).set(u,macro);
+      }
       if (macroUse && tokens[visibility(tokens,i).end]==="extern") {
         const imported=scope.uses.at(-1);
         if (!scope.parent && imported?.extern && imported.path[0]!=="crate")
@@ -727,6 +738,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (exported) scope.crate.macros.set(macro,def);
       exported = false;
       const rules = importRules(tokens.slice(end+4,groupEnd(tokens,end+3)-1));
+      def.macroRules=rules;
       scope.textual={name:macro,rules,previous:scope.textual};
       if (rules.length) scope.rules.set(macro,rules);
       else scope.rules.delete(macro);
@@ -759,9 +771,13 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         while (binding && binding.name!==macro) binding=binding.previous;
         rules = binding?.rules ?? scope.rules.get(macro) ?? rules;
       } else if (kind === "crate" && invocation === end+2) {
+        // A plain macro_rules is not a crate member. Expand known root
+        // bindings now (including their impls), defer other paths to lookup.
         let root=scope;
         while (root.parent) root=root.parent;
-        rules=root.rules.get(macro) ?? rules;
+        const binding=root.uses.find(u=>u.local===macro && root.macroUses?.has(u));
+        const def=binding ? root.macroUses?.get(binding) : scope.crate.macros.get(macro);
+        rules=def?.macroRules ?? rules;
       }
       if (rules) {
         const args = tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
@@ -1518,7 +1534,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     const macro=item?.def.companionMacro ?? item?.def;
     if (macro?.kind==="macro" && macro.vis==="pub" && item?.vis==="pub" && macro.owner.crate===origin) {
-      return macro.owner.rules.get(macro.name);
+      return macro.macroRules ?? macro.owner.rules.get(macro.name);
     }
   }
 
@@ -1608,11 +1624,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (flagSource && imported) recordFlags(scope,[origin,path[0]],args,flagSource);
         }
       }
-      if (!source || source.length<2) continue;
-      const base=source.slice(0,-1);
-      const provider=follow(scope,base,seen)?.def.module;
+      if (!source || !source.length) continue;
+      const provider=source.length===1 ? scope : follow(scope,source.slice(0,-1),seen)?.def.module;
       if (!provider) continue;
-      const name=source.at(-1)!;
+      const name=source.length===1 ? path[0] : source.at(-1)!;
       const def=lookup(provider,name,seen);
       if (!def || def.def.kind!=="macro" || !visible(def,scope)) continue;
       if (def.def.callback) {
@@ -1665,7 +1680,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         continue;
       }
-      const rules=def.def.owner.rules.get(def.def.name);
+      const rules=def.def.macroRules ?? def.def.owner.rules.get(def.def.name);
       if (!rules) continue;
       const origin=def.def.owner.crate;
       const expanded=expandImports(rules,args,origin===scope.crate ? "crate" : "$crate:"+origin.name);
@@ -1680,7 +1695,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (end<=cursor) break;
         if ((body[start+1]==="!" && scope.rules.has(body[start])) ||
             ["type","struct","enum","trait","union","const","static","fn","use"].includes(body[start])) {
-          scan(scope,body.slice(cursor,end),child);
+          scan(scope,body.slice(cursor,end),child,1);
         }
         cursor=end;
       }
@@ -1800,7 +1815,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // Keep the macro as a fallback while looking for a type/value binding.
     let macro: Resolved | undefined, value: Resolved | undefined;
     for (const u of explicit) {
-      const local = !prefix && !u.selfImport && u.path.length === 1 && scope.localMacros.get(u.path[0]);
+      const local = !prefix && scope.macroUses?.get(u);
       const item = local ? reference(local) : follow(scope,u.path,next,u.extern,prefix || u.selfImport);
       if (!item || (u.selfImport && !hasTypeName(item))) continue;
       const isMacro = item.def.kind === "macro";
@@ -1937,7 +1952,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   // Block imports are visible throughout their own block, including to
   // earlier use items. Explicit self:: still starts at the enclosing module.
-  type Use = Directives["uses"][number];
   // A grouped self imports only the type namespace (rust-lang/rust#38293).
   // Unavailable external sources are reported separately by the audit.
   function hasTypeName(item:Resolved) {

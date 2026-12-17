@@ -941,6 +941,49 @@ pub macro named($n:ident) { pub struct $n; }`,
   });
 });
 
+test("crate macro paths and chained use aliases retain their own macro definition",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod early;
+second!(Forward);
+macro_rules! hidden { ($id:ident)=>{pub struct $id;} }
+macro_rules! declare { ($id:ident)=>{pub enum $id { On, Off }} }
+use declare as expose;
+use expose as first;
+use first as second;
+second!(Aliased);
+macro_rules! declare { ($id:ident)=>{pub struct $id;} }
+declare!(Local);
+#[macro_export] macro_rules! exported { ($id:ident)=>{pub enum $id { One }} }
+macro_rules! exported { ($id:ident)=>{pub struct $id;} }
+mod late;`,
+    "src/early.rs":"crate::expose!(Early); crate::hidden!(Wrong);",
+    "src/late.rs":"crate::second!(Late); hidden!(Visible); crate::exported!(ByPath); exported!(ByText);",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),file=join(src,"src/lib.rs");
+    const kind=(path:string)=>m.resolvePath(file,["crate",...path.split("::")])?.kind;
+    expect(kind("early::Wrong")).toBeUndefined();
+    for (const name of ["early::Early","Forward","Aliased","late::Late","late::ByPath"]) expect(kind(name)).toBe("enum");
+    for (const name of ["Local","late::Visible","late::ByText"]) expect(kind(name)).toBe("struct");
+  });
+});
+
+test("rustc_target resolves crate::target_spec_enum through its root use after mod spec",()=>{
+  const base=join(process.cwd(),"compiler/rustc_target/src");
+  const spec=join(base,"spec/mod.rs");
+  const calls=readFileSync(spec,"utf8").split(/^crate::target_spec_enum! \{/m).slice(1);
+  expect(calls.length).toBeGreaterThanOrEqual(22);
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex("compiler","output",hostCfg(arch));
+    for (const call of calls) {
+      const name=call.split("\n}")[0].match(/pub enum (\w+)/)![1];
+      const item=index.resolvePath(join(base,"lib.rs"),["crate","spec",name]);
+      expect(item?.kind).toBe("enum");
+      expect(item?.file).toBe(spec);
+    }
+  }
+});
+
 test("rustc_public inherits both crate_def macros through ty and reexports their structs",()=>{
   const base=join(process.cwd(),"compiler/rustc_public/src");
   for (const arch of ["arm64","x64"]) {

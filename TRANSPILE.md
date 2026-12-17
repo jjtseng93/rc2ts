@@ -2184,3 +2184,13 @@ rustc_errors 的部分參數直接寫 rustc_lint_defs::Level。這類完整路�
 另在測試 crate 依次讓同名巨集展開成空內容、列舉、結構。中間模組從 #[macro_use] mod definitions 取得列舉。兩個比較函式與匯入的相似度 62.96%，兩架構 strict 通過。Bun、ARM64 原生程式和 QEMU x64 Bun 都輸出 0、2、1、0，ARM64 AOT causes 0。
 
 完整測試 293 項通過，補上 rustc_public 對照後重跑五項相關測試共 75 個斷言通過。嚴格檢查 279 檔通過，兩架構各完整翻譯 31 檔，整樹輸出和三組匯入稽核與上版一致。
+
+### crate:: 巨集路徑與連續 use 別名（部分解決）
+
+原本 crate::hidden! 會直接讀取根模組最後同名的 macro_rules，即使該巨集沒有匯出或透過 use 取得路徑名稱。現在根模組透過 use 引入巨集時保留當下的定義，往後同名宣告只影響文字查找。#[macro_export] 的定義也保留自己的規則。多層別名可在呼叫之後才宣告。測試涵蓋未匯出的私有巨集、同名遮蔽、連續三層 use 及顯式 crate:: 呼叫。
+
+rustc_target/src/lib.rs 先宣告 mod spec，後面才透過 use target_spec_enum 取得巨集路徑。兩個架構都驗證了 spec/mod.rs 內的 22 個 crate::target_spec_enum! 產生的列舉。第一次改為延後查找時，兩個 metadata 測試顯示 Os 等列舉失去了展開來源。修正後，立即可見的根模組綁定直接展開並保留 impl，延後查找產生的宣告也保留巨集展開深度。延後展開仍只讀取匯入所需的項目。
+
+以 rustc_driver_impl 的模組環境匯入實際的 SplitDebuginfo，兩個測試函式和 use 相似度 70.18%，輸出 1、0、2、0。另以三層別名從先宣告的子模組產生測試列舉，使用端相似度 62.96%，輸出 0、2、1、0。兩例均通過兩架構 strict，Bun、ARM64 原生程式和 QEMU x64 Bun 的結果相同，ARM64 AOT causes 0。以上皆為片段，尚未完整翻譯 rustc_target 或 rustc_driver_impl。
+
+最終完整測試 296 項通過，嚴格檢查 279 檔通過，兩架構各完整翻譯 31 檔，整樹輸出與三組匯入稽核皆與上版一致。
