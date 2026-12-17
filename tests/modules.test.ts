@@ -13506,3 +13506,53 @@ test("inherent impls can bind omitted parameters through associated type equalit
       expect(index.resolvePath(file,["Network",name])).toBeUndefined();
   });
 });
+
+test("provided trait items need a matching impl and an in-scope trait",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Header<T>(T);
+      pub struct Custom;
+      pub struct Other;
+      pub mod read {
+        pub trait Read {
+          fn parse() -> u8 { 1 }
+          fn required();
+          const WORD: u8 = 4;
+          const MISSING: u8;
+        }
+        impl<T> Read for super::Header<T> {}
+        pub trait Another { fn parse() {} }
+        impl<T> Another for super::Header<T> {}
+      }
+      mod overrides {
+        impl crate::read::Read for crate::Custom {
+          fn parse() -> u8 { 2 }
+          fn required() {}
+          const MISSING: u8 = 0;
+        }
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::{Header,Custom,Other};
+      fn absent() { let a = Header::<u8>::parse; }
+      fn visible() {
+        use renamed::read::Read as _;
+        let b = Header::<u8>::parse;
+        let c = Header::<u8>::required;
+        let d = Header::<u8>::WORD;
+        let e = Header::<u8>::MISSING;
+        let f = Custom::parse;
+        let g = Other::parse;
+      }
+      fn both() { use renamed::read::*; let h = Header::<u8>::parse; }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = ")+4);
+    for (const id of ["a","c","e","g"]) expect(at(id)).toBeUndefined();
+    expect(at("b")?.traitDeclaration).toBe("Read");
+    expect(at("d")?.kind).toBe("const");
+    expect(at("d")?.traitDeclaration).toBe("Read");
+    expect(at("f")?.inline).toEqual(["overrides"]);
+    expect(at("f")?.traitDeclaration).toBeUndefined();
+    expect(()=>at("h")).toThrow("trait 方法不明確");
+  });
+});

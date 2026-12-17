@@ -170,6 +170,7 @@ type SymbolDef = {
   traitAlias?:{region:string;members:string[]};
   resultTrait?:{region:string;parent?:string;body:string[]};
   traitValues?:Map<string,"fn"|"const">;
+  providedValues?:Set<string>;
   traitDeclaration?:string;
   traitHeader?:{parent?:string;region?:string;body:string[]};
   variants?: string[];
@@ -544,7 +545,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           }
         }
       }
-      if (kind==="trait" && !foreign) def.traitValues=traitValues(tokens,end);
+      if (kind==="trait" && !foreign) {
+        const provided=new Set<string>();
+        def.traitValues=traitValues(tokens,end,undefined,provided);
+        if (provided.size) def.providedValues=provided;
+      }
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
         if (tokens[end-1]==="auto") def.autoTrait=true;
         def.slots=traitSlots(tokens,end+2);
@@ -7333,26 +7338,40 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const {def}=receiver;
     if (receiver.variant || !["struct","enum"].includes(def.kind)) return;
     const available=valueTraits(from,name,frames);
-    const crates=new Set([def.owner.crate]);
-    for (const trait of available.traits) {
-      if (trait.owner.crate.sourceRoot===root) crates.add(trait.owner.crate);
+    // An external trait can supply both the impl and the method body
+    // in its own module, separate from the receiver's definition.
+    const scopes=new Set<Scope>([def.owner]);
+    const crates=new Set<Crate>();
+    const inherited=[...available.traits].some(trait=>trait.providedValues?.has(name));
+    for (const symbol of [def,...available.traits]) {
+      if (symbol.owner.crate.sourceRoot===root) {
+        crates.add(symbol.owner.crate);
+        if (inherited) for (const scope of traitScopes(symbol)) scopes.add(scope);
+      } else scopes.add(symbol.owner);
     }
-    const entries=Array.from(crates).flatMap(crate=>crate.sourceRoot===root
-      ? implIndex(crate).traits.get(name) ?? []
-      : def.owner.namedImpls?.filter(impl=>impl.values.has(name)).map(impl=>({scope:def.owner,impl})) ?? []);
+    const entries=[...crates].flatMap(crate=>implIndex(crate).traits.get(name) ?? []);
+    for (const scope of scopes) {
+      for (const impl of scope.namedImpls ?? []) {
+        if (impl.values.has(name)) {
+          if (!crates.has(scope.crate)) entries.push({scope,impl});
+        } else if (inherited) entries.push({scope,impl});
+      }
+    }
     let found:Resolved|undefined,provider:SymbolDef|undefined;
     for (const {scope,impl} of entries) {
       const target=headerType(scope,impl.receiver);
       if (target?.def!==def || target.variant || !visible(target,scope)) continue;
       const trait=headerType(scope,impl.trait);
-      if (!trait || trait.def.traitValues?.get(name)!==impl.values.get(name) || !visible(trait,scope) || !available.includes(trait.def)) continue;
+      if (!trait || !visible(trait,scope) || !available.includes(trait.def)) continue;
+      const kind=impl.values.get(name);
+      if (kind ? trait.def.traitValues?.get(name)!==kind : !trait.def.providedValues?.has(name)) continue;
       if (scope.crate!==def.owner.crate && scope.crate!==trait.def.owner.crate) continue;
-      const conditional=impl.conditional || impl.defaults.has(name);
+      const conditional=!kind || impl.conditional || impl.defaults.has(name);
       if (provider && (provider!==trait.def || (!conditional && !found?.def.traitDeclaration)))
         throw traitConflict(provider,name,def.name+"::"+name);
       provider=trait.def;
       found=conditional || found ? traitDeclaration(provider,name) :
-        reference({name,kind:impl.values.get(name)!,owner:scope,vis:"pub"});
+        reference({name,kind:kind!,owner:scope,vis:"pub"});
     }
     for (const trait of available.traits) {
       if (provider===trait || !blanketValue(def,trait,name)) continue;

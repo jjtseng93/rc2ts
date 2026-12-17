@@ -252,7 +252,7 @@ export function hasStaticMethod(ts:string,owner:string,name:string,arity:number)
 
 // Required methods end in a semicolon. Provided methods have a body that
 // must be skipped as a unit so local functions don't become trait members.
-export function traitValues(t:string[],start:number,defaults?:Set<string>) {
+export function traitValues(t:string[],start:number,defaults?:Set<string>,provided?:Set<string>) {
   const end=itemEnd(t,start);
   if (t[end-1]!=="}") return;
   let body=start+2;
@@ -266,7 +266,17 @@ export function traitValues(t:string[],start:number,defaults?:Set<string>) {
     if (t[i]==="#" && t[i+1]==="[") { i=groupEnd(t,i+1); continue; }
     let j=i;
     if (t[start]==="impl" && t[j]==="default") j++;
+    const next=itemEnd(t,i);
+    if (next<=i || next>end-1) return;
     if (t[j]==="const" && t[j+2]===":") {
+      if (provided) {
+        // An equality inside the declared type is not an initializer.
+        for (let k=j+3;k<next;k++) {
+          if (t[k]==="=") { provided.add(t[j+1]); break; }
+          if (["(","[","{"].includes(t[k])) k=groupEnd(t,k)-1;
+          else if (t[k]==="<") k=(list(t,k)?.next ?? next)-1;
+        }
+      }
       names.set(t[j+1],"const");
       if (t[i]==="default") defaults?.add(t[j+1]);
     }
@@ -276,11 +286,10 @@ export function traitValues(t:string[],start:number,defaults?:Set<string>) {
       if (t[j]?.startsWith('"')) j++;
     }
     if (t[j]==="fn" && ["(","<"].includes(t[j+2])) {
+      if (t[next-1]==="}") provided?.add(t[j+1]);
       names.set(t[j+1],"fn");
       if (t[i]==="default") defaults?.add(t[j+1]);
     }
-    const next=itemEnd(t,i);
-    if (next<=i || next>end-1) return;
     i=next;
   }
   if (names.size) return names;

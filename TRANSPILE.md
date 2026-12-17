@@ -3065,3 +3065,9 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 兩個架構都新增 `SearchGraph::<D>::new` 和經由別名查詢的 `SearchGraph::<D>::evaluate_root_goal_for_proof_tree`。泛型路徑定位達到 188／203，兩份記錄逐筆相同。尚有 15 處未定位，包含巨集樣板和外部依賴中的路徑。
 
 巢狀泛型階段的完整測試 418 項通過。加入關聯常數和等式後重跑相關測試 37 項、624 項斷言通過，Bun check --strict 通過 307 檔。兩架構的一般回呼報告、整樹 TS 輸出和診斷與前版相同，未重跑 Native AOT。
+
+### trait 提供的預設項目
+
+外部套件 `object` 的 ELF 檔頭型別和 `FileHeader` 在不同模組。32 位元及 64 位元的 impl 都沿用 trait 提供的 `parse`，所以只索引 impl 明寫的方法會漏查。現在會核對作用域內的 trait、接收型別與相符的具名 impl。只有 trait 已提供方法本體或常數初始值時，才能從省略該項目的 impl 回查宣告。明確覆寫仍優先，缺少必要方法時不會推測實作。
+
+兩架構都定位 190／203 處泛型路徑，其中 60 處為 trait 宣告，原有回呼的 JSON 逐位元組不變。38 項相關測試、634 項斷言及 307 檔嚴格型別檢查通過。這一步不涉及 TS 產生，未重跑 Native AOT。
