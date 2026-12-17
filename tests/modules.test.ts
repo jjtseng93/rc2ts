@@ -1,3 +1,4 @@
+import { pairedRecord, recordMethods } from "../src/record-method";
 import { u64, ArrayIter, type ExactSizeIterator, type Fixed, type Pair, type mut } from "../src/compat";
 import { checkedConstructors, constructorObject } from "../src/record-constants";
 import { literalMatch, enumWithMatches, numericEnum } from "../src/unit-enum";
@@ -6019,6 +6020,26 @@ pub fn float(op: BinOp) -> RealPredicate {
   });
 },30000);
 
+test("projected record methods retain the original assertion and both result fields",()=>{
+  const src=readFileSync("compiler/rustc_codegen_ssa/src/mir/place.rs","utf8");
+  const impl=src.slice(src.indexOf("impl<V: CodegenObject> PlaceValue"),src.indexOf("    /// Gets the pointer"))+"}";
+  const methods=(source:string)=>{
+    const tokens=rustTokens(source);
+    return recordMethods(tokens,0,tokens.length);
+  };
+  expect(methods(impl)[0]?.predicates).toEqual(["is_unsized","is_uninhabited"]);
+  for (const bad of [
+    impl.replace("|| layout.is_uninhabited()","&& layout.is_uninhabited()"),
+    impl.replace("self.llextra.is_none()","self.llextra.is_some()"),
+    impl.replace("self.llextra,","self.llval,"),
+    impl.replace("val: self, layout","val: self, other"),
+    impl.replace("layout:?","other:?"),
+  ]) expect(methods(bad)).toHaveLength(0);
+  const pair=src.slice(src.indexOf("pub struct PlaceRef"),src.indexOf("impl<'a, 'tcx, V: CodegenObject> PlaceRef"));
+  expect(pairedRecord(rustTokens(pair),3)?.field).toBe("val");
+  expect(pairedRecord(rustTokens(pair.replace("pub layout:","layout:")),3)).toBeUndefined();
+});
+
 test("borrowed targets resolve both alias paths and respect inherent method precedence",async()=>{
   const provider=`use std::ops::Deref;
 pub struct Index;
@@ -6432,9 +6453,22 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         condition.replace("is_scalar_or_simd","signedness"),
         condition.replace("layout.backend_repr","src.backend_repr"),
       ]) expect(()=>render(file,conditional.replace(condition,bad))).toThrow("欄位判斷方法");
-      outputs.set(file,condTs);
-      await Bun.write(index.target(file),condTs);
+      const loadStatement=upstream.match(/let temp = self\.load_operand\(src\.with_type\(layout\)\);/)![0];
+      const withLoad=conditional.replace(condition,condition.slice(0,-1)+loadStatement+"\n        }");
+      const loaded=render(file,withLoad);
+      expect(similarity(withLoad,loaded)).toBeGreaterThanOrEqual(.6);
+      expect(loaded).toContain("let temp = this.load_operand(with_type(src, layout));");
+      for (const bad of ["src.unknown(layout)","src.with_type(flags)","layout.with_type(src)"])
+        expect(()=>render(file,withLoad.replace("src.with_type(layout)",bad))).toThrow("結構方法");
+      outputs.set(file,loaded);
+      await Bun.write(index.target(file),loaded);
       await index.writePaths(outputs);
+      const placeSource=readFileSync(join(dir,"../mir/place.rs"),"utf8");
+      const withType=placeSource.slice(placeSource.indexOf("    pub fn with_type"),placeSource.indexOf("    /// Gets the pointer"));
+      const withTypeProvider=readFileSync(join(dest,"rustc_codegen_ssa/src/mir/@place.PlaceValue/with_type.ts"),"utf8");
+      expect(similarity(withType,withTypeProvider.slice(withTypeProvider.indexOf("export function with_type")))).toBeGreaterThanOrEqual(.6);
+      expect(similarity("use rustc_middle::ty::layout::TyAndLayout;impl<V: CodegenObject> PlaceValue<V> {"+withType+"}",withTypeProvider))
+        .toBeGreaterThanOrEqual(.6);
       const flagSource=readFileSync(join(dir,"../lib.rs"),"utf8");
       const begin=flagSource.indexOf("bitflags::bitflags! {");
       const flags=readFileSync(join(dest,"rustc_codegen_ssa/src/lib.MemFlags.flags.ts"),"utf8");
@@ -6556,22 +6590,31 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
           calls.push(cmp.three_way_compare(ty,-1,1),cmp.three_way_compare(ty,1,1),cmp.three_way_compare(ty,1,-1),reads);
         }
       }
+      import {with_type} from "rustc_codegen_ssa/mir/place/PlaceValue/with_type";
       let optimize=OptLevel.Aggressive;
       class Copy extends updated.Base {
         deref(){return this}
         sess(){calls.push("sess");return {early_sess:{opts:{optimize}}}}
         backend_type(layout){calls.push("backend_type");return 10}
+        load_operand(p){calls.push(["operand",p.val===place,p.layout===layout]);return {}}
         load(ty,ptr,align){calls.push("load");return ty+ptr+align.pow2}
         store_with_flags(value,ptr,align,flags){calls.push([value,ptr,align.pow2,flags])}
       }
       const copier=new Copy();
       const wide={...place,llextra:0};
       let sized=true;
-      const layout={is_sized(){return sized},backend_repr:{is_scalar_or_simd(){calls.push("repr");return true}}};
+      let uninhabited=false;
+      const layout={is_sized(){return sized},is_unsized(){return !sized},is_uninhabited(){return uninhabited},backend_repr:{is_scalar_or_simd(){calls.push("repr");return true}}};
       copier.typed_place_copy(place,place,layout);
       optimize=OptLevel.No;
       copier.typed_place_copy_with_flags({...place,llval:80},place,layout,3);
       copier.typed_place_copy(place,place,layout);
+      try {with_type(wide,layout)} catch(e){calls.push(String(e))}
+      uninhabited=true;
+      calls.push(with_type(wide,layout).val===wide);
+      uninhabited=false;
+      sized=false;
+      calls.push(with_type(wide,layout).layout===layout);
       for (const [dst,src,valid] of [[place,wide,true],[wide,place,true],[wide,wide,false]]) {
         sized=valid;
         try { copier.typed_place_copy(dst,src,layout); } catch (e) { calls.push(String(e)); }
@@ -6586,7 +6629,8 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         "cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false,
         -1,0,1,6,1,0,-1,6,-1,0,1,6,1,0,-1,6,
-        "sess","backend_type","load",[52,80,2,3],"sess","repr",
+        "sess","backend_type","load",[52,80,2,3],"sess","repr",["operand",true,true],
+        'RangeError: Had pointer metadata 0 for sized type {"backend_repr":{}}',true,true,
         "RangeError: cannot directly copy from unsized values","RangeError: cannot directly copy into unsized values",
         "RangeError: cannot typed-copy an unsigned type"]);
     }

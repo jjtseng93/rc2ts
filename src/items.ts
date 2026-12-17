@@ -2551,7 +2551,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
                 call=ident();
               }
               const args=argumentsList();
-              const direct=implicit && directResults.get(call);
+              const direct=implicit && (directResults.get(call) ?? methods.get(call)?.result);
               if (direct && direct!=="void") {
                 pending.push({callee:call,mutable,args:args.map(a=>a.type),result:direct});
                 return {code:"this."+call+"("+args.map(a=>a.code).join(", ")+")",type:direct};
@@ -2578,6 +2578,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
               const code=flagContains(id,local.get(id)!,name=>local.has(name));
               if (!code) throw new SyntaxError("無法確認旗標來源 "+id);
               return {code,type:"bool"};
+            }
+            if (local.has(id) && tokens[pos+1]==="." && tokens[pos+3]==="(") {
+              sequence(id,".");
+              const method=ident();
+              expect("(");
+              const arg=ident();
+              expect(")");
+              const receiver=local.get(id)?.match(/^(\w+)<(Self\["\w+"\])>$/);
+              const actual=local.get(arg)?.match(/^(\w+)<(\$\w+)>$/);
+              const source=receiver && binding(receiver[1]),argument=actual && binding(actual[1]);
+              const ref=source && argument && resolveUse.recordMethod?.(source,method,argument,uses);
+              if (!ref || !receiver || !actual || bindings.has(method) || local.has(method) ||
+                  [...prelude].some(s=>s.startsWith("import { "+method+" } from ") && !s.endsWith(JSON.stringify(ref.spec)+";")))
+                throw new SyntaxError("無法確認結構方法 "+id+"."+method);
+              prelude.add("import { "+method+" } from "+JSON.stringify(ref.spec)+";");
+              return {code:method+"("+tsName(id)+", "+tsName(arg)+")",type:ref.result+"<"+actual[2]+", "+receiver[2]+">"};
             }
             if (local.has(id)) { pos++; return {code:tsName(id),type:local.get(id)!}; }
             if (id==="u128" && tokens[pos+1]==="::") {

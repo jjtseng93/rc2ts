@@ -1722,3 +1722,9 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 ### Deref 目標上的列舉欄位與短路條件
 
 已能從 TyAndLayout 的 Deref 目標 LayoutData 查找公開欄位 backend_repr，再解析其列舉 BackendRepr 的公開無參數布林方法。私有或複合的同名包裝欄位仍會遮蔽目標欄位。支援 self.sess() 與 self.cx().sess() 兩種存取路徑。第二個 else if 條件片段相似度 70%，含相依宣告的 builder 片段為 61.70%。兩架構各通過 356 個檔案嚴格檢查。Bun、ARM64 原生與 QEMU x64 都只在未走 NONTEMPORAL 且 OptLevel 為 No 時呼叫判斷方法，ARM64 Native AOT proven 100、causes 0。測試擷取到第二個分支的條件，is_scalar_or_simd 仍為測試替身，尚未翻譯其 matches! 本體。完整方法繼續在 src.with_type(layout) 停下。
+
+### 跨模組呼叫 PlaceValue::with_type
+
+對單一型別參數的結構，核對 impl 約束、參數生命週期、Option 欄位、布林方法、斷言引數及回傳結構的兩個公開欄位後，可以單獨輸出有檢查的結構建構方法。原始提供者檔案尚未整檔翻譯時，以模組和接收型別分隔同名方法，透過自動產生的 tsconfig 路徑匯入。原始 src.with_type(layout) 產生 with_type(src, layout)，回傳物件保留 val 和 layout 兩個參考。
+
+方法相似度 73.38%，投影模組含匯入為 60.43%，builder 片段 61.58%。兩架構各通過 358 個檔案嚴格檢查。測試涵蓋無額外指標、未定大小、不可居住型別及不合法指標。Bun.inspect 造成 unknown-callee，帶 replacer 的 JSON.stringify 造成 exposed-object。改成只在失敗時直接序列化物件後，ARM64 Native AOT proven 113、guarded 0、unknown 0、causes 0。診斷使用 JSON 顯示物件，無法序列化時使用提示字串，尚未實作 Rust 自訂 Debug。Bun、ARM64 原生與 QEMU x64 的結果一致。load_operand 仍使用後端測試替身。

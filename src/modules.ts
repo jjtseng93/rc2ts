@@ -1,3 +1,4 @@
+import { pairedRecord, recordMethods, renderRecordMethod, type RecordMethod } from "./record-method";
 import { borrowedTarget, genericHeader, inherentPredicates, regionAlias } from "./borrowed-target";
 import { enumDispatch, renderDispatch, type EnumDispatch } from "./enum-dispatch";
 import { flagInfo, flagName, type FlagInvocation } from "./bitflags";
@@ -104,6 +105,7 @@ type Scope = Directives & {
   derefs?:Map<string,{field:string;target:string}>;
   enumMatches?:Map<string,LiteralMatch[]>;
   enumResults?:{receiver:string;method:string;result:string}[];
+  recordMethods?:RecordMethod[];
   enumAccessors?:Map<string,string>;
   predicates?:{receiver:string;name:string;args:string[][]}[];
   indexMembers?:Map<string,Map<string,IndexConstant>>;
@@ -151,6 +153,7 @@ type SymbolDef = {
   integerPattern?:string[];
   regionAlias?:ReturnType<typeof regionAlias>;
   genericHeader?:string;
+  pairedRecord?:ReturnType<typeof pairedRecord>;
   directFields?:Map<string,string|null>;
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
@@ -345,6 +348,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (kind==="struct" && def.parameters?.length) {
           const header=genericHeader(tokens,end+2);
           def.genericHeader=header?.args;
+          if (def.lifetimes===1) def.pairedRecord=pairedRecord(tokens,end+2);
           if (header && tokens[header.next]==="{") {
             const stop=groupEnd(tokens,header.next)-1;
             for (let j=header.next+1;j<stop;j++) {
@@ -495,6 +499,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (m) (scope.derefs ??= new Map()).set(tokens[end+3],{target:m[1],field:m[2]});
       }
       if (!depth && !foreign && name==="<") {
+        for (const method of recordMethods(tokens,end,i)) (scope.recordMethods ??= []).push(method);
         const target=borrowedTarget(tokens,end,i);
         if (target) (scope.borrowedTargets ??= new Map()).set(target.name,target);
         const predicates=inherentPredicates(tokens,end,i);
@@ -3730,6 +3735,49 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           names.length!==fields.length || new Set(fields).size!==fields.length) return false;
       const exposed=publicFields(def);
       return fields.every(id=>names.includes(id) && exposed.get(id)==="bigint");
+    };
+    if (aliases && managed) resolveItems.recordMethod=(receiver,method,argument,uses)=>{
+      const scope=scopeAt([]),item=imported(scope,receiver),arg=imported(scope,argument);
+      if (!item || !arg || item.variant || arg.variant || !visible(item,scope) || !visible(arg,scope)) return;
+      const def=item.def,owner=def.owner;
+      if (owner.crate.sourceRoot!==root || owner.inline.length || owner===scope || load(owner.file)!==undefined ||
+          def.kind!=="struct" || def.vis!=="pub" || def.lifetimes || def.parameters?.length!==1 ||
+          owner.noPrelude || owner.localMacros.has("assert") || lookup(owner,"assert",new Set())) return;
+      const matches=owner.recordMethods?.filter(m=>m.owner===def.name && m.name===method);
+      if (matches?.length!==1) return;
+      const m=matches[0],bound=follow(owner,[m.bound]),ty=follow(owner,[m.type]);
+      if (!bound || !visible(bound,owner) || bound.def.plainBounds?.join(" + ")!=="Copy + fmt.Debug" ||
+          !ty || !visible(ty,owner) || ty.def!==arg.def || ty.def.name!==m.type ||
+          m.predicates.some(id=>!borrowedPredicates(ty.def)?.methods.has(id))) return;
+      const optional=genericFields(def).get(m.optional);
+      if (!optional || !("parameter" in optional) || !optional.optional || optional.parameter!==def.parameters[0]) return;
+      const result=owner.names.get(m.result),fields=result?.pairedRecord;
+      if (!result || !fields || fields.value!==def.name || fields.arg!==m.arg ||
+          fields.type!==m.type || fields.field!==m.field) return;
+      const local=uses.find(u=>!u.glob && !u.vis && imported(scope,u)?.def===result);
+      if (!local || !visible(imported(scope,local)!,scope) || tsName(local.local)!==local.local) return;
+      const ref=compilerType(reference(ty.def),false);
+      if (!ref || ref.arity || ref.lifetimes!==1) return;
+      const types=declaredTypes(owner);
+      if (!types.has(def.name) || !types.has(result.name)) return;
+      const key=rustPath(owner,def.name)+"::"+m.name,base=target(owner.file).replace(/\.ts$/,"");
+      // Scope helpers by both module and receiver. Unrelated impls can
+      // define identically named methods in the same source directory.
+      const directory=join(dirname(base),"@"+basename(base)+"."+def.name);
+      const view="@"+m.name,ts=renderRecordMethod(m,"./"+view,compatSpecifier);
+      checkSimilarity(key,"use "+rustPath(ty.def.owner,m.type)+"; "+m.source,ts);
+      requestTypes(owner,types,rustPath(owner,result.name));
+      const declaration=[
+        'import type { '+def.name+', '+result.name+' as RecordType } from "../'+basename(base)+'.types";',
+        'import type { '+m.type+' } from '+JSON.stringify(ref.spec)+';',
+        'export type { '+def.name+', '+m.type+' };',
+        'export type '+result.name+'<R, V> = RecordType<R, V> & { readonly '+m.field+': '+def.name+
+          '<V>; readonly '+m.arg+': '+m.type+'<R> };',
+      ].join("\n")+"\n";
+      typePaths.request(resolve(file),key+"::@types",join(directory,view+".d.ts"),()=>declaration);
+      runtimeCompatUsers.add(resolve(file));
+      const spec=dependencyPaths.request(resolve(file),key,join(directory,m.name+".ts"),()=>ts,key.replaceAll("::","/"));
+      return {spec,result:local.local};
     };
     if (aliases && managed) resolveItems.borrowedPredicate=(binding,method,field)=>{
       const scope=scopeAt([]),item=imported(scope,binding);

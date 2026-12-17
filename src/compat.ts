@@ -49,8 +49,24 @@ export class Flags {
   }
 }
 
-export function assert(condition:boolean,message="assertion failed"):void {
-  if (!condition) throw new RangeError(message);
+// Format diagnostic arguments only on the failure path. Preserve scalar bigint
+// precision and keep a cyclic backend object from masking the assertion.
+function debugValue(value:unknown):string {
+  if (typeof value!=="object" || value===null) return String(value);
+  try {
+    return JSON.stringify(value) ?? String(value);
+  } catch {
+    return "[circular or non-serializable value]";
+  }
+}
+
+export function assert(condition:boolean,message="assertion failed",...debug:[]|[unknown,unknown]):void {
+  if (condition) return;
+  if (debug.length) {
+    let i=0;
+    message=message.replace(/\{\w*:\?\}/g,()=>debugValue(debug[i++]));
+  }
+  throw new RangeError(message);
 }
 export function u32(value:number):u32 {
   assert(Number.isInteger(value) && value>=0 && value<=0xffff_ffff);
