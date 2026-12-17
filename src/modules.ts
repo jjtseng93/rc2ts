@@ -1684,25 +1684,48 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         continue;
       }
-      const rules=def.def.macroRules ?? def.def.owner.rules.get(def.def.name);
-      if (!rules) continue;
-      const origin=def.def.owner.crate;
-      const expanded=expandImports(rules,args,origin===scope.crate ? "crate" : "$crate:"+origin.name);
-      if (!expanded) continue;
-      const body=configure(expanded,scope.crate.cfg,true);
-      // Extract only complete top-level declarations. An impl, a nested
-      // macro invocation or its arguments must not become a module binding.
-      for (let cursor=0;cursor<body.length;) {
-        if (body[cursor]==="#" && body[cursor+1]==="[") { cursor=groupEnd(body,cursor+1); continue; }
-        const start=visibility(body,cursor).end;
-        const end=itemEnd(body,start);
-        if (end<=cursor) break;
-        if ((body[start+1]==="!" && scope.rules.has(body[start])) ||
-            ["type","struct","enum","trait","union","const","static","fn","use"].includes(body[start])) {
-          scan(scope,body.slice(cursor,end),child,1);
+      expandMacroItems(scope,def.def,args,seen,1);
+    }
+  }
+
+  const macroOrigins=new Map<string,Crate>();
+  function macroOrigin(origin:Crate,caller:Crate) {
+    if (origin===caller) return "crate";
+    const token="$crate:"+(packageRoots.get(origin.sourceRoot) ?? origin.name);
+    macroOrigins.set(token,origin);
+    return token;
+  }
+
+  function expandMacroItems(scope:Scope,def:SymbolDef,args:string[],seen:Set<string>,depth:number) {
+    if (depth>128) throw new SyntaxError("巨集展開過深");
+    const rules=def.macroRules ?? def.owner.rules.get(def.name);
+    if (!rules) return;
+    const expanded=expandImports(rules,args,macroOrigin(def.owner.crate,scope.crate));
+    if (!expanded) return;
+    const body=configure(expanded,scope.crate.cfg,true);
+    // Only follow complete item invocations rooted at the defining crate.
+    // Never scan the arguments or an impl body as module declarations.
+    for (let cursor=0;cursor<body.length;) {
+      if (body[cursor]==="#" && body[cursor+1]==="[") { cursor=groupEnd(body,cursor+1); continue; }
+      const start=visibility(body,cursor).end;
+      const end=itemEnd(body,start);
+      if (end<=cursor) break;
+      if (body[start]==="crate" || body[start]?.startsWith("$crate:")) {
+        let last=start;
+        while (body[last+1]==="::") last+=2;
+        if (last>start && body[last+1]==="!" && ["(","[","{"].includes(body[last+2])) {
+          const path=body.slice(start,last-1).filter(t=>t!=="::");
+          const provider=follow(scope,path,seen)?.def.module;
+          const helper=provider && lookup(provider,body[last],seen,"macro");
+          if (helper && visible(helper,scope)) {
+            expandMacroItems(scope,helper.def,body.slice(last+3,groupEnd(body,last+2)-1),seen,depth+1);
+          }
         }
-        cursor=end;
+      } else if ((body[start+1]==="!" && scope.rules.has(body[start])) ||
+          ["type","struct","enum","trait","union","const","static","fn","use"].includes(body[start])) {
+        scan(scope,body.slice(cursor,end),child,depth);
       }
+      cursor=end;
     }
   }
 
@@ -1717,7 +1740,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const rules=callback.owner.rules.get(callback.name);
     if (rules?.length!==1) return;
     if (producer.callbackArgs) {
-      const tokens=expandImports(rules,producer.callbackArgs,callback.owner.crate===scope.crate ? "crate" : "$crate:"+callback.owner.crate.name);
+      const tokens=expandImports(rules,producer.callbackArgs,macroOrigin(callback.owner.crate,scope.crate));
       if (tokens) {
         const expansion={origin:producer.inferred+" -> "+producer.name+" -> "+callback.name,tokens};
         const existing=new Set(scope.names.keys());
@@ -1934,7 +1957,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (parts[0]?.startsWith("$crate:")) {
       // A compiler-generated token. Even through a re-export, $crate
       // refers to the defining crate, independent of the caller's imports.
-      const origin=crates.get(parts.shift()!.slice(7));
+      const origin=macroOrigins.get(parts.shift()!);
       if (!origin) return;
       current=moduleRef(rootScope(origin));
     } else if (!absolute && ["crate","self","super"].includes(parts[0])) {

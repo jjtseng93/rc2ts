@@ -9247,3 +9247,30 @@ test("extern prelude honors crate attributes, explicit sysroot aliases and proc 
       .map(r=>r.path)).toEqual(["::std::Item","::core::Item"]);
   });
 });
+
+test("reexported macros keep the defining package for $crate helpers and imports",async()=>{
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nsupplier={package="make-items",version="0.2"}',
+    "src/lib.rs":`mod gateway { pub use supplier::generate as make; }
+mod client {
+  use crate::gateway::*;
+  macro_rules! helper { ($n:ident)=>{pub struct $n;} }
+  make!(Generated);
+}`,
+    "../pkg/Cargo.toml":'[package]\nname="make-items"\nversion="0.2.9"\nedition="2024"',
+    "../pkg/src/lib.rs":`mod helpers;
+pub struct Shared;
+macro_rules! private { () => { pub struct Hidden; } }
+pub(crate) use private as internal;
+#[macro_export] macro_rules! generate { ($n:ident)=>{ $crate::helper!($n); $crate::internal!(); } }`,
+    "../pkg/src/helpers.rs":`#[macro_export] macro_rules! helper {
+  ($n:ident)=>{pub enum $n { One } pub use $crate::Shared as Alias; }
+}`,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../pkg")]);
+    const file=join(src,"src/lib.rs");
+    expect(m.resolvePath(file,["crate","client","Generated"])?.kind).toBe("enum");
+    expect(m.resolvePath(file,["crate","client","Hidden"])).toBeUndefined();
+    expect(m.resolvePath(file,["crate","client","Alias"])?.file).toBe(join(src,"../pkg/src/lib.rs"));
+  });
+});
