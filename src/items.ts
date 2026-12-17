@@ -2802,9 +2802,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           path.some(id=>tsName(id)!==id) ||
           (!binding && !resolveUse.standardPrelude?.(nested,[root],privateGlobs)))
         throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
-      const ref=first ?? resolveUse.standardBound?.(path,binding);
+      const ref=first ?? resolveUse.standardBound?.(path,binding,undefined,uses);
       first=undefined;
       if (!ref) throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
+      if (ref.marker) directives.markerBounds=true;
       if (binding) boundImports.add(root);
       const imported=member ? "* as "+root : "{ "+ref.name+(root===ref.name ? "" : " as "+root)+" }";
       const line="import "+imported+" from "+JSON.stringify(ref.spec)+";";
@@ -2830,7 +2831,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     // top-level method headers, never a nested function in a default body.
     let dispatch=false;
     for (let i=pos+1;tokens[i] && tokens[i]!=="}";i++) {
-      if (tokens[i]==="fn" && tokens[i+2]==="(" && !["self","&"].includes(tokens[i+3])) dispatch=true;
+      if (tokens[i]==="fn") {
+        // Accepted method generics are lifetimes only, so the first
+        // parenthesis always opens the parameter list.
+        const start=tokens.indexOf("(",i+2);
+        if (start>=0 && !["self","&"].includes(tokens[start+1])) dispatch=true;
+      }
       if (["(","[","{"].includes(tokens[i])) i=groupEnd(tokens,i)-1;
     }
     expect("{");
@@ -2868,7 +2874,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (methods.has(id) || fields.has(id)) throw new SyntaxError("重複的 trait 成員 "+id);
       methods.add(id);
       inSignature=true;
-      const shared=tokens.slice(pos,pos+4).join(" ")==="( & self )";
+      const lifetimes:string[]=[];
+      if (take("<")) {
+        do {
+          expect("'");
+          const region=ident();
+          if (region==="static" || region==="_" || regionsInScope.has(region)) throw new SyntaxError("無效的生命週期 "+region);
+          regionsInScope.add(region);
+          lifetimes.push(region);
+        } while (take(",") && peek()!==">");
+        expect(">");
+      }
+      const shared=!lifetimes.length && tokens.slice(pos,pos+4).join(" ")==="( & self )";
       const receiver=tokens[pos+1]==="&" || tokens[pos+1]==="self";
       self.associatedFn=dispatch && !receiver;
       const params=parameters(!dispatch || receiver);
@@ -2892,7 +2909,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (!regions.includes("Self")) regions.push("Self");
         self.used=false;
       }
-      const signature=id+"("+params.join(", ")+"): "+result;
+      for (const region of lifetimes) regionsInScope.delete(region);
+      const generic=lifetimes.length ? "<"+lifetimes.map(r=>"$"+r).join(", ")+">" : "";
+      const signature=id+generic+"("+params.join(", ")+"): "+result;
       if (shared && !params.length) signatures.set(id,result);
       // Associated functions belong to the constructor side. TS has no
       // abstract static members, so check that side with a second interface.
@@ -3015,7 +3034,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const path=[root];
       for (let i=pos+2;tokens[i]==="::";i+=2) path.push(tokens[i+1]);
       if (!localTraits.has(root) && !binding?.vis && (binding || !bindings.has(root))) {
-        const first=resolveUse.standardBound(path,binding);
+        const first=resolveUse.standardBound(path,binding,undefined,uses);
         if (first) return standardMethods(name,first);
       }
     }
@@ -4608,6 +4627,35 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const output=items.join("\n\n") + "\n";
   const group=directives.localTypeGroup;
   const typeImport=/^import type \{ \w+(?:, \w+)* \} from "[^"]+";$/;
+  // Preserve explicit external use paths in Rust order. Local crate and
+  // implicit prelude types can share the existing per-file declaration.
+  if (directives.markerBounds && group && source && !hoisted.length &&
+      items.slice(1).every(item=>/^export interface /m.test(item)) && similarity(source,output)<0.6) {
+    const lines=[...declarations,...prelude].map(line=>line.replace(/^import \{ type (\w+) \}/,"import type { $1 }"));
+    if (lines.every(line=>typeImport.test(line))) {
+      const external=new Map<string,string[]>(),local:string[]=[];
+      const order=(id:string)=>uses.findIndex(u=>u.local===id);
+      for (const line of lines) {
+        const [head,from]=line.split(" } from ");
+        const names=head.slice("import type { ".length).split(", ");
+        const index=order(names[0]);
+        if (index<0 || ["crate","super","self"].includes(uses[index].path[0])) local.push(line);
+        else external.set(from,[...external.get(from) ?? [],...names]);
+      }
+      const names=local.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", "));
+      const ordered=[...external].sort((a,b)=>order(a[1][0])-order(b[1][0]))
+        .map(([from,ids])=>"import { "+ids.join(", ")+" } from "+from);
+      if (names.length && new Set(names).size===names.length) {
+        ordered.push("import { "+names.join(", ")+" } from "+JSON.stringify(group.path)+";");
+        const candidate=ordered.join("\n")+"\n\n"+items.slice(1).join("\n\n")+"\n";
+        const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+        if (similarity(source,candidate)>=0.6 && bun.transformSync(candidate)===bun.transformSync(output)) {
+          group.write(local.map(line=>line.replace(/^import type /,"export type ")).join("\n")+"\n");
+          return candidate;
+        }
+      }
+    }
+  }
   const projected=views.size || predicates.size;
   if (group && !contextDefaults && source && !hoisted.length && declarations.length>1 &&
       declarations.every(line=>typeImport.test(line) || (directives.supertraits && /^import \{ .* \} from "/.test(line))) &&

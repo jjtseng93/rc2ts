@@ -8221,3 +8221,38 @@ test("direct SSA BackendTypes resolves imported and prelude bounds, including de
     }
   });
 },30000);
+
+test("SSA extra backend methods retain glob-reexported auto traits and method-local lifetimes",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/traits/backend.rs");
+  const raw=readFileSync(file,"utf8");
+  const src=raw.split("\n").filter(line=>/^use .*\b(AllocatorMethod|DynSend|TyCtxt|Symbol)\b/.test(line)).join("\n")+
+    "\nuse crate::ModuleCodegen;\n"+raw.slice(raw.indexOf("pub trait ExtraBackendMethods"));
+  await fixture(writeSources,async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),lib=join(out,"../sys");
+      const m=moduleIndex("compiler",dest,hostCfg(arch),undefined,lib);
+      const target=m.target(file);
+      const run=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
+      const ts=run(src);
+      expect(similarity(src,ts)).toBeGreaterThanOrEqual(0.6);
+      const route="rustc_data_structures::sync::{DynSend, DynSync}";
+      expect(ts).toContain('import { DynSend, DynSync } from "'+route+'";');
+      expect(ts).toContain("codegen_allocator<$tcx>(tcx: TyCtxt<$tcx>");
+      expect(ts).toContain('ModuleCodegen<this["Module"]>');
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const markers=readFileSync(join(dest,paths[route][0]),"utf8");
+      for (const id of ["DynSend","DynSync"]) {
+        const key="type:trait:rustc_data_structures::marker::"+id;
+        expect(markers).toContain('export type { '+id+' } from "'+key+'";');
+        expect(readFileSync(join(dest,paths[key][0]),"utf8")).toContain("unique symbol");
+      }
+      expect(Object.keys(await import(target))).toEqual([]);
+      expect(()=>run(src.replace("TyCtxt<'_>","TyCtxt<'tcx>"))).toThrow("未宣告的生命週期");
+      expect(()=>run(src.replace("<'tcx>","<'tcx,'tcx>"))).toThrow("無效的生命週期");
+      expect(()=>run(src.replace("DynSync}","Lock as DynSync}"))).toThrow("無法確認 trait 約束 DynSync");
+      expect(()=>run(src.replace("DynSend,","Missing as DynSend,"))).toThrow();
+    }
+  });
+},30000);

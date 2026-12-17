@@ -16,6 +16,7 @@ export type Directives = {
   enclosingImports?:Use[];
   compat?:Set<string>;
   mixedImport?:boolean;
+  markerBounds?:boolean;
   localTypeGroup?: {path:string; write:(body:string)=>void};
   tupleConstructors?:boolean;
   groupedVariants?:Set<string>;
@@ -75,7 +76,7 @@ export type ResolveUse = {
   };
   associatedBound?:(name:string,binding?:Use)=>boolean;
   standardIdentity?:(binding:Use)=>"never"|"boxedAny"|undefined;
-  standardBound?:(path:string[],binding?:Use,kind?:"iterator")=>{spec:string;name:string;empty:boolean;asBase?:()=>void}|undefined;
+  standardBound?:(path:string[],binding?:Use,kind?:"iterator",siblings?:Use[])=>{spec:string;name:string;empty:boolean;marker?:boolean;asBase?:()=>void}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   integerPattern?:(binding:Use,fields:string[])=>boolean;

@@ -2008,3 +2008,9 @@ Clone、Send、Sync 以及 PathBuf 沿標準庫路徑解析。Box<dyn Any> 先�
 原本只在其他模組使用關聯型別時產生 Types，直接讀取宣告時卻要求第一項是 fn。現在頂層純關聯型別 trait 共用同一套投影，直接輸出保留原名。顯式 use、as 別名和版本對應的 prelude 會確認約束指向可見的 trait，允許 PartialEq<Rhs = Self> 這類所有型別參數都有預設值的宣告。泛型欄位只表示型別關係，沒有檢查 Rust trait 的實作。
 
 取 backend.rs 的 BackendTypes 和原本 Hash、CodegenObject 兩條 use，片段相似度 67.28%（只計 trait 為 64.22%）。嚴格檢查驗證與既有 Types 雙向相容，ARM64 Native AOT 測試為 0 causes，Bun、ARM64 原生及 QEMU x64 Bun 的欄位型別使用範例輸出一致。介面本身會在執行前消除。整檔仍卡在 CodegenBackend::init 的預設方法，未計入完整翻譯檔數。
+
+### compiler 內的 auto trait 與方法生命週期（部分解決）
+
+ExtraBackendMethods 從 rustc_data_structures::sync 匯入 DynSend、DynSync。sync 透過 pub use crate::marker::* 轉送這兩個空的 unsafe auto trait。現在確認可見性、宣告種類和參數後，依定義路徑產生各自的 unique symbol，並由公開的群組路徑轉送。型別身分可區分，尚未推導 Rust 自動實作、負實作或平行安全性。方法宣告的生命週期只在該方法的簽名內有效。
+
+取 backend.rs 的 ExtraBackendMethods 與其使用的匯入，九條分開的 TS 匯入相似度為 40.20%。保留外部群組路徑和順序、本地與隱含型別共用 @backend.d.ts，Bun 確認消除型別後的 JS 相同才採用，片段相似度 60.70%。直接載入產生的模組並驗證兩個方法的回傳型別，嚴格檢查通過，ARM64 Native AOT 為 0 causes，Bun、ARM64 原生、QEMU x64 Bun 均印出 true true 🦀。這是介面與匯入測試，未執行 codegen_allocator 或 compile_codegen_unit 的實作。backend.rs 整檔仍需處理 CodegenBackend 的預設方法。

@@ -125,6 +125,7 @@ type SymbolDef = {
   genericTuple?:ReturnType<typeof genericTuple>;
   associatedBody?:string[];
   defaultTraitArgs?:boolean;
+  autoTrait?:boolean;
   plainBounds?:string[];
   boundedTrait?:string[];
   compositeAlias?:{region:string;body:string[]};
@@ -400,6 +401,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         }
       }
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
+        if (tokens[end-1]==="auto") def.autoTrait=true;
         def.slots=traitSlots(tokens,end+2);
         if (!lifetimeOnly && tokens[open]==="=") {
           const parts=tokens.slice(open+1,itemEnd(tokens,end)-1).join(" ").split(" + ");
@@ -3368,6 +3370,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           typePaths.request(resolve(file),rustPath(scope,"@use"),join(dirname(dest),base+".d.ts"),()=>body);
         }};
       }
+      if (directives.markerBounds && !block && !nested.length) enableLocalTypeGroup();
       function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
         const arities=directives.typeUses?.get(u.local);
         const {def,via}=item;
@@ -5162,7 +5165,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         (def.parameters?.length===0 || !!def.defaultTraitArgs) &&
         (standardCrate(def.owner.crate) || (!!binding && def.owner.crate.sourceRoot===root));
     };
-    if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind)=>{
+    if (aliases && managed && sysroot.size) resolveItems.standardBound=(path,binding,kind,siblings)=>{
       const scope=scopeAt([]);
       let item:Resolved|undefined;
       if (binding) {
@@ -5189,8 +5192,42 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const {def,via}=item;
       if (item.vis!=="pub" || def.vis!=="pub" || def.kind!=="trait" || def.parameters?.length!==0 ||
           def.lifetimes || def.generated || def.inferred || def.expansion || def.foreign || item.variant ||
-          !standardCrate(via.crate) || !standardCrate(def.owner.crate) || tsName(def.name)!==def.name) return;
+          tsName(def.name)!==def.name) return;
       const identity=rustPath(def.owner,def.name);
+      if (!standardCrate(via.crate) || !standardCrate(def.owner.crate)) {
+        if (!binding || kind || path.length!==1 || !def.autoTrait || def.traitHeader?.body.length!==0 ||
+            def.traitHeader.parent || via.crate.sourceRoot!==root || def.owner.crate.sourceRoot!==root) return;
+        // Keep the public route, but brand each auto trait at its definition
+        // so different glob reexports refer to the same type.
+        const group=binding.group===undefined ? [] : siblings?.filter(u=>u.group===binding.group) ?? [];
+        const members=new Map<string,SymbolDef>();
+        for (const u of group.length>1 ? group : [binding]) {
+          const m=imported(scope,u);
+          if (!m || m.via!==via || m.vis!=="pub" || !visible(m,scope) ||
+              !m.def.autoTrait || m.def.vis!=="pub" || m.def.traitHeader?.body.length!==0 ||
+              m.def.traitHeader.parent || m.def.generated || m.def.inferred || m.def.expansion ||
+              m.def.foreign || m.def.lifetimes || m.def.parameters?.length!==0 ||
+              m.def.owner.crate.sourceRoot!==root || tsName(m.def.name)!==m.def.name) {
+            // Other members of a grouped use can occupy different namespaces.
+            members.clear();
+            members.set(item.name,def);
+            break;
+          }
+          members.set(m.name,m.def);
+        }
+        const names=[...members.keys()];
+        const route=rustPath(via,names.length===1 ? names[0] : "{"+names.join(", ")+"}");
+        const exports=[...members].map(([name,d])=>{
+          const id=rustPath(d.owner,d.name);
+          const output=target(d.owner.file).replace(/\.ts$/,"."+[...d.owner.inline,d.name].join(".")+".trait.d.ts");
+          const source=typePaths.request(resolve(file),"trait:"+id,output,()=>
+            "declare const $trait: unique symbol;\nexport type "+d.name+" = { readonly [$trait]: "+JSON.stringify(id)+" };\n");
+          return "export type { "+d.name+(d.name===name ? "" : " as "+name)+" } from "+JSON.stringify(source)+";";
+        });
+        const output=target(via.file).replace(/\.ts$/,"."+[...via.inline,...names].join(".")+".bounds.d.ts");
+        const spec=typePaths.request(resolve(file),route,output,()=>exports.join("\n")+"\n",route);
+        return {spec,name:item.name,empty:true,marker:true};
+      }
       const pkg="sysroot-"+def.owner.crate.name;
       const output=join(out,"@deps",pkg,...identity.split("::").slice(1))+".trait.d.ts";
       const exact=def.name==="ExactSizeIterator" && def.owner.crate===sysroot.get("core");
