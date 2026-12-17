@@ -7278,8 +7278,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       (!named(def.name) && preludeItem(from,def.name)?.def===def)};
   }
 
+  // Each impl header uses the prelude of its defining module. An alias
+  // in the calling crate must not change either side of that impl.
+  function headerType(scope:Scope,path:string[]) {
+    return receiverType(scope,path) ?? (path.length===1 ? preludeItem(scope,path[0]) : undefined);
+  }
+
   function implTrait(scope:Scope,path:string[]) {
-    const item=receiverType(scope,path) ?? (path.length===1 ? preludeItem(scope,path[0]) : undefined);
+    const item=headerType(scope,path);
     if (item?.def.kind==="trait" && visible(item,scope)) return item.def;
   }
 
@@ -7302,7 +7308,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         for (const scope of traitScopes(def)) {
           for (const impl of scope.namedImpls ?? []) {
             if (impl.parameterizedTrait) continue;
-            const target=receiverType(scope,impl.receiver);
+            const target=headerType(scope,impl.receiver);
             if (target?.def===def && !target.variant && visible(target,scope) && implTrait(scope,impl.trait)===bound) return true;
           }
         }
@@ -7324,15 +7330,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       : def.owner.namedImpls?.filter(impl=>impl.methods.has(name)).map(impl=>({scope:def.owner,impl})) ?? []);
     let found:Resolved|undefined,provider:SymbolDef|undefined;
     for (const {scope,impl} of entries) {
-      const target=receiverType(scope,impl.receiver);
+      const target=headerType(scope,impl.receiver);
       if (target?.def!==def || target.variant || !visible(target,scope)) continue;
-      const trait=receiverType(scope,impl.trait) ?? (impl.trait.length===1 ? preludeItem(scope,impl.trait[0]) : undefined);
+      const trait=headerType(scope,impl.trait);
       if (!trait?.def.traitFunctions?.has(name) || !visible(trait,scope) || !available.includes(trait.def)) continue;
       if (scope.crate!==def.owner.crate && scope.crate!==trait.def.owner.crate) continue;
-      if (provider && (provider!==trait.def || (!impl.conditional && !found?.def.traitDeclaration)))
+      const conditional=impl.conditional || impl.defaults.has(name);
+      if (provider && (provider!==trait.def || (!conditional && !found?.def.traitDeclaration)))
         throw new SyntaxError("trait 方法不明確 "+def.name+"::"+name);
       provider=trait.def;
-      found=impl.conditional || found ? traitDeclaration(provider,name) :
+      found=conditional || found ? traitDeclaration(provider,name) :
         reference({name,kind:"fn",owner:scope,vis:"pub"});
     }
     for (const trait of available.traits) {
@@ -7368,7 +7375,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (path.length!==2) return;
       let found:SymbolDef|undefined;
       for (const bound of bounds) {
-        const item=receiverType(from,bound) ?? (bound.length===1 ? preludeItem(from,bound[0]) : undefined);
+        const item=headerType(from,bound);
         if (!item?.def.traitFunctions?.has(path[1]) || !visible(item,from)) continue;
         if (found && found!==item.def) throw new SyntaxError("trait 方法不明確 "+path.join("::"));
         found=item.def;

@@ -154,7 +154,7 @@ export function hasStaticMethod(ts:string,owner:string,name:string,arity:number)
 
 // Required methods end in a semicolon. Provided methods have a body that
 // must be skipped as a unit so local functions don't become trait members.
-export function traitFunctions(t:string[],start:number) {
+export function traitFunctions(t:string[],start:number,defaults?:Set<string>) {
   const end=itemEnd(t,start);
   if (t[end-1]!=="}") return;
   let body=start+2;
@@ -167,12 +167,16 @@ export function traitFunctions(t:string[],start:number) {
   for (let i=body+1;i<end-1;) {
     if (t[i]==="#" && t[i+1]==="[") { i=groupEnd(t,i+1); continue; }
     let j=i;
+    if (t[start]==="impl" && t[j]==="default") j++;
     while (["const","async","unsafe"].includes(t[j])) j++;
     if (t[j]==="extern") {
       j++;
       if (t[j]?.startsWith('"')) j++;
     }
-    if (t[j]==="fn" && ["(","<"].includes(t[j+2])) names.add(t[j+1]);
+    if (t[j]==="fn" && ["(","<"].includes(t[j+2])) {
+      names.add(t[j+1]);
+      if (t[i]==="default") defaults?.add(t[j+1]);
+    }
     const next=itemEnd(t,i);
     if (next<=i || next>end-1) return;
     i=next;
@@ -208,8 +212,9 @@ export function namedTraitImpl(t:string[],start:number) {
     if (id!=="'_" && !names.delete(id)) return;
   }
   const conditional=!!(params.parts.length || trait.args.length || target.args.length || t[i]==="where");
-  const methods=traitFunctions(t,start);
-  return {trait:trait.ids,receiver:target.ids,methods:methods ?? new Set<string>(),conditional,parameterizedTrait:!!trait.args.length};
+  const defaults=new Set<string>();
+  const methods=traitFunctions(t,start,defaults);
+  return {defaults,trait:trait.ids,receiver:target.ids,methods:methods ?? new Set<string>(),conditional,parameterizedTrait:!!trait.args.length};
 }
 
 // The impl header is used only inside its own lexical body. A trait impl

@@ -13360,3 +13360,43 @@ test("positioned paths keep imported receivers through nested turbofish argument
     expect(at("g")?.variant).toBe("Some");
   });
 });
+
+test("trait impl receivers use the defining module's prelude across crates",async()=>{
+  await fixture({
+    "../sys/std/Cargo.toml":library.replace('name="library"','name="std"'),
+    "../sys/std/src/lib.rs":`pub struct Buffer<T>(T);
+      pub mod prelude { pub mod rust_2021 { pub use crate::Buffer; } }`,
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub trait Read { fn read(); }
+      impl<T> Read for Buffer<T> { default fn read() {} }
+      pub struct Item;
+      pub trait Mixed { fn fallback(); fn direct(); }
+      impl Mixed for Item { default fn fallback() {} fn direct() {} }
+      pub mod hidden {
+        pub struct Buffer<T>(T);
+        pub trait Local { fn local(); }
+        impl<T> Local for Buffer<T> { fn local() {} }
+      }
+      pub mod off {
+        #![no_implicit_prelude]
+        pub trait Off { fn off(); }
+        impl<T> Off for Buffer<T> { fn off() {} }
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::{Read,Item,Mixed,hidden::{Buffer,Local},off::Off};
+      use std::Buffer as Shared;
+      fn run() { Shared::<u8>::read(); }`,
+  },async(root,out)=>{
+    const m=moduleIndex(root,out,hostCfg(),undefined,join(root,"../sys"));
+    const file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    expect(m.resolvePathAt(file,source.indexOf("Shared::<"))?.traitDeclaration).toBe("Read");
+    expect(m.resolvePath(file,["Buffer","read"])).toBeUndefined();
+    expect(m.resolvePath(file,["Buffer","local"])?.traitDeclaration).toBe("Local");
+    expect(m.resolvePath(file,["Shared","local"])).toBeUndefined();
+    expect(m.resolvePath(file,["Shared","off"])).toBeUndefined();
+    expect(m.resolvePath(file,["Item","fallback"])?.traitDeclaration).toBe("Mixed");
+    const direct=m.resolvePath(file,["Item","direct"]);
+    expect(direct?.kind).toBe("fn");
+    expect(direct?.traitDeclaration).toBeUndefined();
+  });
+});

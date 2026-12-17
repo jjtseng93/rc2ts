@@ -3039,3 +3039,9 @@ ARM64 和 x64 抽查結果相同，均定位 354／388 處。
 `resolvePathAt` 原先把每個 `::` 後的 token 都當成名稱，遇到 `Encodable::<E>::encode` 便中止。現在依括號層次越過泛型參數，保留前面的模組路徑和後續方法或 variant。這一步只定位名稱，仍排除僅適用於特定型別的 impl。測試包含函式指標、巢狀泛型、生命週期、const 區塊、方法本身的泛型和錯誤的重複參數。
 
 兩架構各定位 177／203 處，其中 52 處為 trait 宣告。23 處 Encodable::<E>::encode 都能定位。路徑相關測試 9 項、116 項斷言通過，Bun check --strict 通過 307 檔。
+
+### impl 定義處的預設匯入與 default fn
+
+`rustc_serialize` 在 impl 標頭直接寫 `Vec<T>` 和 `Option<T>`。查詢端與實作端可能使用不同的名稱或 edition，因此實作端需要獨立查詢自己的預設匯入，並尊重區域遮蔽及 `no_implicit_prelude`。這一步補上 `Option::<LocalDefId>::decode`。其餘三處 `Vec` 的解碼還需要辨認 `default fn`。索引逐個方法記錄能否被更特定的實作覆寫，遇到這類方法只回報 trait 宣告，避免誤選方法本體。
+
+兩架構的泛型路徑各定位 181／203 處，逐筆一致，其中 56 處為 trait 宣告。原本回呼抽查維持 382／388，兩份 JSON 均與前版完全相同。相關測試 25 項通過，補充同一 impl 內混合方法測試後單獨重跑該項，8 項斷言通過。Bun check --strict 通過 307 檔。兩階段均未更動 TS 輸出邏輯，未重跑 Native AOT。
