@@ -180,6 +180,24 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 `--fragments=head.rs,tail.rs` 指定上游按順序拼接的來源，所有片段都從第一份檔案的 crate 根解析名稱。輸出仍維持一份來源對應一份 TS。翻譯器能為後段引用的外部型別補上前段的匯入，目前尚未串接跨片段的執行期狀態。
 
+### 重跑回呼路徑抽查
+
+[回呼抽查](tests/callback-audit.ts) 掃描 `compiler/` 裡傳給 `map`、`filter`、`and_then`、`reduce`、`is_some_and`、`flat_map`、`filter_map`、`any`、`all` 的雙段大寫開頭路徑，例如 `map(Local::new)`。每個呼叫位置分開計算。執行 `bun tests/callback-audit.ts` 可看摘要和未定位的位置，不會寫入 `output/`。
+
+若已準備好下方說明的套件快取，可指定標準庫、鎖檔和測試入口重跑兩個架構。以下的 `$cache` 指向含有各套件版本子目錄的快取。
+
+```sh
+for arch in arm64 x64; do
+  bun tests/callback-audit.ts --arch="$arch" --json --compiler-targets \
+    --test-entry=rustc_codegen_gcc/build_system/src/main.rs \
+    --library=../rust/library --registry="$cache" --lockfile=../rust/Cargo.lock \
+    --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+    --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/callbacks-$arch.json"
+done
+```
+
+`located` 計算找到來源檔的次數，其中 `traitDeclarations` 是定位到 trait 宣告的次數。未啟用的條件分支及巨集樣板仍計入樣本總數。`records` 可逐一檢查檔名、行號、字串索引、路徑與定義位置。這項抽查衡量名稱解析，無法推算整個編譯器的翻譯完成率。
+
 ### 稽核匯入
 
 可解析行內模組、區塊內的 `use`、`extern crate`、部分 `cfg`、`cfg_attr`、`cfg_select!`、字串路徑的 `include!` 和部分 `macro_rules!` 產生的名稱。能定位宣告的項目仍須有對應的 TS 實作才能執行。程序巨集、外部套件、trait 方法查找和 Rust 命名空間仍有缺口。

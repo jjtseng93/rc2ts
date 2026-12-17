@@ -3019,3 +3019,7 @@ ARM64 和 x64 抽查結果相同，均定位 354／388 處。
 提供標準庫和鎖定的依賴時，兩個架構都定位到 370／388 處回呼。再提供兩個後端的鎖檔、--compiler-targets 及 --test-entry=rustc_codegen_gcc/build_system/src/main.rs 後，另有 8 處測試路徑生效，完整抽查在兩架構都定位到 378／388 處。其餘 10 處包括 4 處巨集樣板、1 處 Windows 分支、Result::transpose、Region::to_string、Vec::into 和兩處 Cow::from。
 
 區域 enum 改動前完整測試 412 項通過，改動後重跑路徑、enum、cfg 及區塊相關測試 155 項，共 3,143 項斷言通過。Bun check --strict 通過 306 檔。兩輪的五組匯入稽核報告均與前版一致，兩個架構的整樹重建各完成 42 檔，輸出與診斷不變。
+
+### 可重跑的回呼抽查
+
+將回呼抽查整理為 tests/callback-audit.ts。工具直接分析每個檔案的 Rust token，依來源位置呼叫 resolvePathAt，並在 JSON 中標記只有 trait 宣告的結果。README.md 記錄兩個架構的驗證指令。依該設定重跑後，兩份報告的 388 筆 records 完全相同，378 筆能定位，其中 68 筆為 trait 宣告，10 筆未定位。Bun check --strict 通過 307 檔。
