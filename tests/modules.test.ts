@@ -13091,3 +13091,45 @@ test("compiler block imports locate aliases and enum globs at the use site",()=>
     }
   }
 },30000);
+
+test("parameterized trait implementations identify the declaration without selecting an overload",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod traits; pub mod model; mod conversions;`,
+    "library/src/traits.rs":`pub trait Convert<T> { fn convert(v:T)->Self; }
+      pub trait Other<T> { fn convert(v:T)->Self; }
+      pub trait CopyValue { fn copy_value(&self)->Self; }`,
+    "library/src/model.rs":`pub struct Buffer; pub struct Container<T>(T); pub struct Only<T>(T);`,
+    "library/src/conversions.rs":`use crate::traits::{Convert, CopyValue};
+      use crate::model::{Buffer, Container, Only};
+      impl Convert<u8> for Buffer { fn convert(v:u8)->Self { Buffer } }
+      impl<T: Clone> Convert<&T> for Buffer { fn convert(v:&T)->Self { Buffer } }
+      impl CopyValue for Buffer { fn copy_value(&self)->Self { Buffer } }
+      impl<T> Convert<Option<T>> for Container<T> where T: Copy { fn convert(v:Option<T>)->Self { todo!() } }
+      impl Convert<bool> for Only<u8> { fn convert(v:bool)->Self { todo!() } }
+      impl crate::traits::Other<bool> for Buffer { fn convert(v:bool)->Self { Buffer } }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::model::{Buffer,Container,Only};
+      use renamed::traits::CopyValue;
+      fn test() { use renamed::traits::Convert as _;
+        let call=Buffer::convert;
+        let generic=Container::convert;
+        let specialized=Only::convert;
+      }
+      fn ambiguous() { use renamed::traits::*; let both=Buffer::convert; }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const text=readFileSync(file,"utf8");
+    const at=(name:string)=>index.resolvePathAt(file,text.indexOf(name+"=")+name.length+1);
+    for (const id of ["call","generic"]) {
+      expect(at(id)?.file).toBe(join(root,"library/src/traits.rs"));
+      expect(at(id)?.traitDeclaration).toBe("Convert");
+    }
+    expect(at("specialized")).toBeUndefined();
+    expect(()=>at("both")).toThrow("trait 方法不明確");
+    expect(index.resolvePath(file,["Buffer","convert"])).toBeUndefined();
+    const direct=index.resolvePath(file,["Buffer","copy_value"]);
+    expect(direct?.file).toBe(join(root,"library/src/conversions.rs"));
+    expect(direct?.traitDeclaration).toBeUndefined();
+  });
+});

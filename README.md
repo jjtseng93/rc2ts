@@ -137,7 +137,7 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 透過 trait 名稱查詢時，`Provenance::get_alloc_id` 會指向 [pointer.rs 的 trait 宣告](compiler/rustc_middle/src/mir/interpret/pointer.rs)。提供 `../rust/library` 後，一般路徑還能查到各 edition 的前置匯入，例如 `Into::into` 和 `Option::is_some`。本地宣告和明確匯入優先，`#![no_std]` 改查 core，`#![no_implicit_prelude]` 停用前置匯入。這些方法仍不能直接用 `use` 匯入。
 
-對 `impl Trait for Type` 中明確實作的方法，查詢 `Type::method` 會先找型別自身的方法，再核對呼叫端可見的 trait。比對時依據定義位置，支援改名、`as _` 和經過轉匯出的萬用匯入。例如 [simplify.rs](compiler/rustc_mir_transform/src/simplify.rs) 匯入 `Idx` 後，`BasicBlock::new` 可找到 [mir/mod.rs](compiler/rustc_middle/src/mir/mod.rs) 裡由 `newtype_index!` 產生的實作。這項查詢目前支援型別所在 crate 中不帶泛型參數和條件的實作。
+對 `impl Trait for Type` 中明確實作的方法，查詢 `Type::method` 會先找型別自身的方法，再核對呼叫端可見的 trait。比對時依據定義位置，支援改名、`as _` 和經過轉匯出的萬用匯入。例如 [simplify.rs](compiler/rustc_mir_transform/src/simplify.rs) 匯入 `Idx` 後，`BasicBlock::new` 可找到 [mir/mod.rs](compiler/rustc_middle/src/mir/mod.rs) 裡由 `newtype_index!` 產生的實作。當實作包含泛型參數或條件時，查詢結果中的 `traitDeclaration` 標明提供該方法的 trait，`file` 指向宣告。例如 `PathBuf::from` 會找到 `core::convert::From` 的 `from`。要選出接受 `String`、`OsString` 或借用值的實作，還需要呼叫端的型別資訊。
 
 可見性依定義所在模組檢查。Rust 可以匯入 `Registry` 再呼叫 `Registry::current_num_threads()`，不能直接用 `use` 匯入這個關聯函式。目前執行緒池的 `registry.rs` 尚未翻譯完成。
 

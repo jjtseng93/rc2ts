@@ -2987,3 +2987,11 @@ ARM64 和 x64 的 388 處回呼抽查結果完全一致。提供標準庫能定�
 此階段重跑 78 項路徑與區塊測試，1,428 項斷言全部通過。新增的 compiler 實例另通過 18 項斷言。Bun check --strict 通過 306 檔。
 
 區塊查詢改動前的完整測試共 406 項通過，0 項失敗。五組匯入稽核報告與前版完全一致，兩個架構的整樹重建各完成 42 檔，輸出及診斷沒有變化。
+
+### 帶泛型參數的 trait 方法來源
+
+已支援從具名接收型別及作用域中的 trait 查找方法宣告。泛型實作可能有多個輸入型別，例如 PathBuf 的 From 有多個版本。查詢結果用 traitDeclaration 標明 trait 名稱，file 指向宣告。對於 String::clone 這類可核對的單一具體實作，file 仍指向實作。不同 trait 提供同名方法時維持歧義診斷，針對 Only<u8> 的特化實作不會推廣到任意 Only<T>。
+
+提供標準庫與鎖定依賴後，回呼抽查新增 13 處，包括 PathBuf::from、Place::from、String::from、String::clone 及 PoloniusRegionVid::from。定位宣告不代表已完成型別推導或能執行這些方法。兩項相關測試共 24 項斷言通過，Bun check --strict 通過 306 檔。
+
+ARM64 和 x64 抽查結果相同，均定位 354／388 處。

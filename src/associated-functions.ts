@@ -172,21 +172,36 @@ export function traitFunctions(t:string[],start:number) {
   if (names.size) return names;
 }
 
-// A concrete impl can supply a method only when its trait is in scope.
-// Leave parameterized and conditional impls to type-directed selection.
-export function concreteTraitImpl(t:string[],start:number) {
-  let i=start+1;
+// Only a named receiver identifies a nominal type without inference.
+// A parameterized impl provides evidence for the trait declaration, but
+// selecting its body also requires the caller's argument types.
+export function namedTraitImpl(t:string[],start:number) {
+  const params=t[start+1]==="<" ? list(t,start+1) : {next:start+1,parts:[]};
+  if (!params) return;
+  let i=params.next;
   function path() {
     const ids=[t[i++]];
     while (t[i]==="::") { i++; ids.push(t[i++]); }
-    if (ids.every(id=>/^[a-zA-Z_]\w*$/.test(id))) return ids;
+    if (ids.some(id=>!id || !/^[a-zA-Z_]\w*$/.test(id))) return;
+    if (params!.parts.some(p=>p[0]===ids[0])) return;
+    const args=t[i]==="<" ? list(t,i) : {next:i,parts:[]};
+    if (!args) return;
+    i=args.next;
+    return {ids,args:args.parts};
   }
   const trait=path();
   if (!trait || t[i++]!=="for") return;
-  const receiver=path();
-  if (!receiver || t[i]!=="{") return;
+  const target=path();
+  if (!target || !["{","where"].includes(t[i])) return;
+  // A specialized receiver such as Wrapper<u8> cannot stand for Wrapper<T>.
+  const names=new Set(params.parts.map(p=>p[0]==="const" ? p[1] : p[0]==="'" ? "'"+p[1] : p[0]));
+  for (const arg of target.args) {
+    const id=arg.join("");
+    if (id!=="'_" && !names.delete(id)) return;
+  }
+  const conditional=!!(params.parts.length || trait.args.length || target.args.length || t[i]==="where");
   const methods=traitFunctions(t,start);
-  if (methods) return {trait,receiver,methods};
+  if (methods) return {trait:trait.ids,receiver:target.ids,methods,conditional};
 }
 
 // The impl header is used only inside its own lexical body. A trait impl
