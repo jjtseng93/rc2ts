@@ -8,7 +8,7 @@ import { similarity } from "./similarity";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
 import { integerText } from "./package-constants";
 import { literalArms, unitEnum } from "./unit-enum";
-import { constSliceElement, configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
+import { stringItemEnd, constSliceElement, configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
 import { bootstrapUse, readDirective, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
 
 // Resolve forward references such as TokenKind::Literal.kind before rendering.
@@ -17,7 +17,7 @@ function enumLayouts(tokens: string[]) {
   const variants=new Map<string,string[]>();
   const recordVariants=new Set<string>();
   const bindings=new Set<string>();
-  const localTypes=new Set<string>(),unitStructs=new Set<string>();
+  const localTypes=new Set<string>(),unitStructs=new Set<string>(),stringItems=new Set<string>();
   const directives:Directives={uses:[],modules:[]};
   const code = tokens.filter(token => !token.startsWith("//"));
   let blockGlob=false;
@@ -46,6 +46,7 @@ function enumLayouts(tokens: string[]) {
     if (["enum","fn","struct","type","mod","const"].includes(word) || (word==="static" && code[i-1]!=="'")) bindings.add(code[i+1]);
     if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
     if (word==="struct" && code[i+2]===";") unitStructs.add(code[i+1]);
+    if ((word==="const" || word==="static") && stringItemEnd(code,i)) stringItems.add(code[i+1]);
     if (word !== "enum" || code[i+2] !== "{") continue;
     const name = code[i+1], members:string[]=[];
     let units = false, fields = false, tuples=false;
@@ -84,7 +85,7 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,unitStructs,uses:directives.uses};
+  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,unitStructs,stringItems,uses:directives.uses};
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
@@ -137,7 +138,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const prelude = new Set<string>();
   const iterators = new Set<string>();
-  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,unitStructs,uses} = enumLayouts(tokens);
+  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,unitStructs,stringItems,uses} = enumLayouts(tokens);
   // Rust permits references to an index before the invocation declaring it.
   // Discover at module depth only and defer provider writes until parsing succeeds.
   type LocalIndex=NonNullable<ReturnType<NonNullable<ResolveUse["localIndex"]>>>;
@@ -902,6 +903,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         continue;
       }
       if (member === "all" && !iterators.has(name)) throw new SyntaxError("預期字元迭代器");
+      if (member==="as_bytes" && value===name && !paramType && !locals.has(value) &&
+          (stringItems.has(name) || resolveUse.stringValue?.(name,nested,uses,frames))) {
+        if (bindings.has("str") || paramsByName.has("str") || locals.has("str") ||
+            frames.some(frame=>frame.some(u=>u.local==="str" || u.glob)))
+          throw new SyntaxError("str 名稱被遮蔽");
+        sequence("(",")");
+        imports.add("str");
+        const count=tokens.slice(pos,pos+4).join(" ")===". len ( )";
+        if (count) pos+=4;
+        value="str("+value+")"+(count ? ".as_bytes_len()" : ".as_bytes()");
+        continue;
+      }
       if (member === "as_bytes" && (value.endsWith(".as_str()") || paramsByName.get(value) === "&")) {
         imports.add("str");
         value = `str(${value})`;
@@ -1632,7 +1645,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     throw new SyntaxError("尚未支援的靜態欄位型別 "+ty);
   }
 
+  function stringItem() {
+    const end=stringItemEnd(tokens,pos-1);
+    if (!end) return;
+    const name=ident();
+    const binding=uses.find(u=>!u.glob && u.local==="str");
+    if (localTypes.has("str") || tsName(name)!==name ||
+        !(resolveUse.primitiveStr?.(nested,binding) ?? !bindings.has("str")))
+      throw new SyntaxError("無法確認字串宣告 "+name);
+    pos=end-2;
+    const text=stringLiteral();
+    expect(";");
+    return "export const "+name+": string = "+text+";";
+  }
   function staticItem() {
+    const textItem=stringItem();
+    if (textItem) return textItem;
     const name=ident();
     expect(":");
     const ty=type();
@@ -1644,6 +1672,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   function constItem():string {
+    const textItem=stringItem();
+    if (textItem) return textItem;
     const name=ident();
     expect(":");
     const hadStr=imports.has("str");
@@ -4409,6 +4439,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(")");
       expect("]");
       docs.push(`// #[derive(${traits.join(", ")})]`);
+    }
+    if (peek()==="static" && stringItemEnd(tokens,pos)) {
+      pos++;
+      privateConstants=true;
+      items.push([...docs,staticItem().replace(/^export /,"")].join("\n"));
+      continue;
     }
     if (peek()==="fn" || peek()==="const") {
       const constant=take("const");

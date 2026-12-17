@@ -2046,3 +2046,11 @@ write.rs 整檔重建後相似度 62.01%，經由 11 個子模組的 traits/mod.
 metadata.rs、archive.rs 中兩個原始宣告各為 64.71%、66.67%。跨 crate 測試提供端合併這兩個宣告，為 67.14%。使用端透過 as、萬用匯入及完整路徑建立實例，將同模組的匯入合併並去除未使用的萬用匯入後，由 54.49% 提高到 65.67%。兩架構通過 strict，Bun、ARM64 Native AOT 和 QEMU x64 Bun 均驗證類別身分及不同實例，ARM64 causes 0。另重跑原有的 CodegenBackend 測試片段，60.72%、causes 0。兩架構整樹產物相同，各完成 30 檔。純轉送的合成測試中，單行 pub use 改寫成 export from 僅 45.71%，仍受相似度門檻限制。
 
 限制可見性的無欄位結構尚待決定。rustc_middle/src/query/modifiers.rs 整檔包含十個供文件與查詢巨集使用的 pub(crate) 標記。直接 export class 為 46.83%、ARM64 causes 0。以 @pub(crate) 裝飾器保留可見性資訊為 60.10%、causes 10。Bun 指出裝飾器可替換類別，每項於模組載入時觸發一次。兩種方案均未套用至限制可見性的結構。保留整檔 60% 門檻，新增短名稱 X 未達門檻時不寫入的測試。
+
+### 未完成模組的字串常數與私有 static（部分解決）
+
+rustc_codegen_ssa/src/back/metadata.rs 的 METADATA_FILENAME 由 rustc_metadata/src/fs.rs 匯入。定義檔尚未翻譯時，從 Rust 宣告擷取完整的公開、不可變字串常值，沿用同一套字串跳脫檢查和相似度門檻。輔助模組由 tsconfig 指到 fs.METADATA_FILENAME.ts。已有正式輸出時直接向原模組匯入。私有 AIX_METADATA_SYMBOL_NAME 留在檔案內。拒絕私有匯入、只有宣告的提供端、無法求值的 concat! 及遮蔽原生 str 的同名型別。std::str 模組可以和原生 str 並存。
+
+METADATA_FILENAME 宣告相似度 81.25%，DefaultMetadataLoader 和私有 static 兩個宣告合計 73.96%。在原始宣告與匯入後加入兩個測試用長度函式，Buffer.byteLength 直接改寫為 53.51%，保留 str(value).as_bytes().length 為 62.69%，但兩次 Buffer 屬性存取造成 2 個 ARM64 AOT causes。採用 str(value).as_bytes_len() 轉呼叫既有的 UTF-8 長度方法，避免配置暫存 Buffer，相似度 62.12%、causes 0。需要實際位元組時仍使用 str(value).as_bytes()。加入 memchr 尋找 lib.rmeta 的句點後為 62.04%，偏移 3，兩個長度為 9 和 19。ARM64 AOT proven 9、unknown 0、guarded 0、causes 0。另以轉送和改名的原始字串「路徑🦀」驗證 UTF-8 長度 10、emoji 位元組偏移 6。
+
+整樹重建仍為每個架構 30 檔。allocator.rs 的字串常數標註改為 string，整檔相似度 66.56%、ARM64 causes 0。上述長度、搜尋及 allocator 探針均通過 strict，Bun、ARM64 Native AOT 和 QEMU x64 Bun 的結果一致。metadata.rs 下一處為 load_metadata_with 使用的 impl for<'a> FnOnce，讀取檔案和解析封存格式尚未完成。

@@ -236,6 +236,8 @@ class Str {
 
   is_empty(): bool { return this.text.length === 0; }
   as_bytes(): Buffer { return Buffer.from(this.text); }
+  // Fuse Rust as_bytes().len() without allocating a temporary Buffer.
+  as_bytes_len(): usize { return this.len(); }
   len(): usize { return Buffer.byteLength(this.text); }
 
   chars(): Chars {

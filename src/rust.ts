@@ -273,6 +273,15 @@ export function tsName(name: string) {
   return reserved.has(name) ? "$" + name : name;
 }
 
+// Match a complete immutable string item. Keep the literal token intact so
+// projected imports use exactly the same escape checks as full translation.
+export function stringItemEnd(tokens:string[],start:number):number|undefined {
+  if (!["const","static"].includes(tokens[start]) || tokens[start+2]!==":" || tokens[start+3]!=="&") return;
+  let i=start+4;
+  if (tokens[i]==="'" && tokens[i+1]==="static") i+=2;
+  if (tokens[i]==="str" && tokens[i+1]==="=" && /^(?:r#*)?"/.test(tokens[i+2]) && tokens[i+3]===";") return i+4;
+}
+
 // Match the complete primitive slice type of a constant, including the
 // assignment boundary so an array or a user-defined type cannot match.
 export function constSliceElement(tokens:string[],start:number):"char"|"str"|undefined {

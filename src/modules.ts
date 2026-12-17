@@ -30,7 +30,7 @@ import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
 import { type Rule, importRules, expandImports } from "./macro-imports";
-import { constSliceElement, cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
+import { stringItemEnd, constSliceElement, cfgMatches, configure, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Visibility } from "./use";
@@ -147,6 +147,7 @@ type SymbolDef = {
   deriveDebug?:boolean;
   dispatch?:EnumDispatch & {source:string};
   integer?:IntegerLiteral;
+  stringSource?:string;
   neverType?:boolean;
   charSymbol?:{fn:string;char:string};
   symbolRanges?:SymbolRange[];
@@ -355,6 +356,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         def.dynamicBounds=tokens.slice(end+4,itemEnd(tokens,end)-1);
       if (kind==="struct" && !depth && !foreign && tokens[end+2]===";") def.unitStruct=true;
       if (kind==="type" && !foreign && !depth && tokens.slice(end+2,end+5).join(" ")==="= ! ;") def.neverType=true;
+      if ((kind==="const" || kind==="static") && vis==="pub" && !foreign && !depth) {
+        const last=stringItemEnd(tokens,end);
+        if (last) def.stringSource="pub "+tokens.slice(end,last).join(" ");
+      }
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
       if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end-1]==="const" && tokens[end+5]==="char")
         def.symbolRanges=symbolRanges(tokens,end);
@@ -2247,6 +2252,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         new RegExp("^export const "+name+" = \\(\\): (\\w+(?:\\.\\w+)+) => \\1\\.\\w+;$","m").test(ts);
     }
     if (def.kind==="struct") return declaration(def.unitStruct ? "class" : "(?:abstract )?class");
+    if (def.stringSource) return declaration("const");
     if (def.choice) {
       const code=(s:string)=>s.split("\n").filter(line=>!line.trimStart().startsWith("//")).join("\n");
       return ("\n"+code(ts)+"\n").includes("\n"+code(def.choice.code)+"\n");
@@ -2927,6 +2933,25 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return;
         }
         const ts = fromPackage || providers.has(item.def) ? "" : load(dep.file);
+        const literal=item.def.stringSource;
+        if (literal && ts && item.via===item.def.owner && !hasExport(ts,item.def))
+          throw new SyntaxError("缺少字串值匯出 "+item.name);
+        if (literal && ts===undefined && aliases && managed && !block && !nested.length &&
+            !item.variant && local!=="_" && item.def.owner.file!==scope.file && validString(item.def)) {
+          const def=item.def,id=rustPath(def.owner,def.name);
+          const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+".ts");
+          const spec=dependencyPaths.request(resolve(file),id,output,()=>{
+            const code=translateItems(literal,compatSpecifier);
+            checkSimilarity(id,literal,code);
+            return code;
+          });
+          const direct=directExports.has(item),table=direct ? forwarded : groups;
+          const key=JSON.stringify(spec),entries=table.get(key) ?? [];
+          entries.push(def.name+(local===def.name ? "" : " as "+local));
+          table.set(key,entries);
+          if (vis && !direct) exports.push(local);
+          return;
+        }
         if (ts === undefined) throw new SyntaxError("依賴未翻譯 " + relative(root, dep.file));
         if (local === "_") return;
         if (item.def.choice && ts) {
@@ -5487,13 +5512,34 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (def.owner.inline.length || !hasExport(ts,def))
         throw new SyntaxError("缺少無欄位結構建構式 "+def.name);
     }
-    resolveItems.unitValue=(name,nested,uses,frames)=>{
-      if (!uses.some(u=>u.glob || u.local===name) && !frames.some(frame=>frame.some(u=>u.glob || u.local===name))) return false;
+    // Modules such as std::str can qualify paths without replacing the
+    // primitive in a type position. A type alias named str does replace it.
+    function primitiveStr(scope:Scope,binding?:Use) {
+      const item=binding ? imported(scope,binding) : lookup(scope,"str",new Set());
+      return item ? !!item.def.module : !binding && !scope.uses.some(u=>!u.glob && u.local==="str");
+    }
+    resolveItems.primitiveStr=(nested,binding)=>primitiveStr(scopeAt(nested),binding);
+    function validString(def:SymbolDef) {
+      const owner=def.owner;
+      return !!def.stringSource && owner.crate.sourceRoot===root && !owner.inline.length &&
+        !def.generated && !def.inferred && !def.expansion && !def.foreign &&
+        primitiveStr(owner);
+    }
+    function valueBinding(name:string,nested:string[],uses:Use[],frames:Use[][]) {
+      if (!uses.some(u=>u.glob || u.local===name) && !frames.some(frame=>frame.some(u=>u.glob || u.local===name))) return;
       const scope=scopeAt(nested);
       const local=blockBinding(scope,{path:[name],local:name,vis:"",glob:false},frames,new Map(),false);
       const binding=uses.find(u=>!u.glob && u.local===name);
       const item=local ?? (binding ? imported(scope,binding) : lookup(scope,name,new Set()));
-      if (!item?.def.unitStruct || item.variant || !visible(item,scope)) return false;
+      if (item && !item.variant && visible(item,scope)) return item;
+    }
+    resolveItems.stringValue=(name,nested,uses,frames)=>{
+      const item=valueBinding(name,nested,uses,frames);
+      return !!item && validString(item.def);
+    };
+    resolveItems.unitValue=(name,nested,uses,frames)=>{
+      const item=valueBinding(name,nested,uses,frames);
+      if (!item?.def.unitStruct) return false;
       checkUnitProvider(item.def);
       return true;
     };
