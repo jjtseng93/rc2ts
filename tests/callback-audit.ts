@@ -15,7 +15,7 @@ for (const arg of args)
     throw new Error("未知選項 "+arg);
 const arch=args.find(arg=>arg.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
-const index=moduleIndex("compiler","output",hostCfg(arch),sources.macroFiles,sources.library,
+const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetOS),sources.macroFiles,sources.library,
   sources.crateSources,lockedDependencies(sources.locks),undefined,undefined,sources.targets);
 type Site={file:string;line:number;offset:number;path:string;provider?:string;traitDeclaration?:string;error?:string};
 const records:Site[]=[];
@@ -53,7 +53,7 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   }
 }
 const missing=records.filter(r=>!r.provider);
-const summary={arch,total:records.length,located:records.length-missing.length,
+const summary={arch,targetOS:sources.targets.targetOS,total:records.length,located:records.length-missing.length,
   traitDeclarations:records.filter(r=>r.traitDeclaration).length,missing:missing.length};
 const templates=new Set(expanded.map(r=>r.file+"@"+r.offset));
 const expansionSummary=expansions ? {templates:templates.size,total:expanded.length,located:expanded.filter(r=>r.provider).length} : undefined;

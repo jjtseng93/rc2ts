@@ -56,10 +56,10 @@ export async function auditTree(source: string, macroFiles?: Parameters<typeof m
     for (const key of ["externs","macroInputs","statements","leaves","templates","modules","inline"] as const) syntax[key]+=report[key];
     failures.push(...report.errors);
   }
-  const {files,scopes,records,outside,included,targets} = moduleIndex(source,resolve(source,"../output"),hostCfg(profile.arch),macroFiles,library,crateSources,lockedDependencies(locks),outDirs,macroEnv,profile).audit();
+  const {files,scopes,records,outside,included,targets} = moduleIndex(source,resolve(source,"../output"),hostCfg(profile.arch,profile.targetOS),macroFiles,library,crateSources,lockedDependencies(locks),outDirs,macroEnv,profile).audit();
   const counts: Record<string,number> = {};
   for (const r of records) counts[r.status] = (counts[r.status] ?? 0)+1;
-  return {arch:targetArchitecture(profile.arch),syntax,failures,graph:{files,scopes,counts,outside:outside.length,includes:included.length,extraTargets:targets.length},records,outside,included,targets};
+  return {arch:targetArchitecture(profile.arch),targetOS:profile.targetOS,syntax,failures,graph:{files,scopes,counts,outside:outside.length,includes:included.length,extraTargets:targets.length},records,outside,included,targets};
 }
 
 export {lockedSources,lockedDependencies} from "./source-options";

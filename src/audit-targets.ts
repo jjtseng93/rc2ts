@@ -7,6 +7,7 @@ export type AuditTargets={
   published?:readonly string[];
   sharedOutputs?:readonly string[];
   arch?:string;
+  targetOS?:string;
   editions?:readonly string[];
   fragments?:readonly string[];
   roots?:readonly string[];

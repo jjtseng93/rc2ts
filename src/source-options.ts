@@ -45,7 +45,7 @@ export function lockedDependencies(paths:readonly string[]) {
 
 export function isSourceOption(arg:string) {
   return arg==="--tests" || arg==="--compiler-targets" || [
-    "--test-entry=","--feature=","--no-default-features=","--without-cfg=","--root=","--crate-root=","--edition=","--extern=","--fragments=",
+    "--target-os=","--test-entry=","--feature=","--no-default-features=","--without-cfg=","--root=","--crate-root=","--edition=","--extern=","--fragments=",
     "--library=","--macro-source=","--crate-source=","--registry=","--lockfile=",
   ].some(key=>arg.startsWith(key));
 }
@@ -79,7 +79,10 @@ export function sourceOptions(args:string[]) {
   if (libraries.length>1 || libraries[0]==="") throw new SyntaxError("需要單一 --library=path");
   const entries=options("--test-entry=");
   if (entries.length>1 || entries[0]==="") throw new SyntaxError("需要單一 --test-entry=path");
+  const operatingSystems=options("--target-os=");
+  if (operatingSystems.length>1) throw new SyntaxError("每次只能指定一個目標作業系統");
   const targets={
+    targetOS:operatingSystems.at(0),
     tests:args.includes("--tests") || entries.length>0,testEntry:entries.at(0),
     features:options("--feature="),withoutCfg:options("--without-cfg="),
     noDefaultFeatures:options("--no-default-features="),

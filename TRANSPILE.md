@@ -3109,3 +3109,9 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 目前只追蹤同檔案直接呼叫的宣告式巨集，並沿用既有的片段比對能力。其餘五處 quote! 樣板、Windows 分支及需要型別推導的 Result::transpose 尚未定位。這次僅新增查詢與抽查，沒有更動 TS 產生流程，未重跑 Native AOT。
 
 相關測試 32 項、335 項斷言通過，Bun check --strict 通過 308 檔。
+
+### 指定匯入目標的作業系統
+
+新增 `--target-os=windows|linux`，由翻譯、匯入稽核和回呼查詢共用。Windows MSVC 依目標設定 C 型別寬度、原子操作、目標架構及條件依賴。兩架構都能在 Windows 分支定位 `String::from_utf16_lossy`，一般回呼從 Linux 的 382／388 變成 Windows 的 383／388。這項檢查只在 Bun 模擬目標條件，沒有在 Windows 原生執行。目標相關兩項測試與 308 檔嚴格型別檢查通過。
+
+初次 Windows 稽核遇到 48 筆需補外部套件的路徑，以及 3 筆 GCC 後端工具或測試直接匯入 Unix API 的路徑。補入鎖定的 windows 套件後發現其中 45 筆需修正 include! 的模組搜尋目錄。

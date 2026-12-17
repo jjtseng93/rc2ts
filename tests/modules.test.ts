@@ -13810,3 +13810,44 @@ test("macro path queries keep ambiguity local to the invoking block",async()=>{
     expect(sites[1].item?.variant).toBe("A");
   });
 });
+
+test("Windows MSVC targets select the correct ABI, cfg imports and per-architecture dependencies",async()=>{
+  expect(isSourceOption("--target-os=windows")).toBe(true);
+  expect(()=>sourceOptions(["--target-os=windows","--target-os=linux"])).toThrow("一個目標作業系統");
+  expect(()=>hostCfg("arm64","invalid")).toThrow("不支援");
+  const windows=sourceOptions(["--target-os=windows"]).targets.targetOS;
+  await fixture({
+    "demo/Cargo.toml":manifest+`
+[target.'cfg(windows)'.dependencies]
+winapi="1"
+[target.'cfg(unix)'.dependencies]
+posix="1"
+[target.aarch64-pc-windows-msvc.dependencies]
+arm_sdk="1"
+[target.x86_64-pc-windows-msvc.dependencies]
+x64_sdk="1"`,
+    "demo/src/lib.rs":`#[cfg(windows)] mod win { pub struct Name; }
+      #[cfg(unix)] mod unix { pub struct Name; }
+      #[cfg(target_env="msvc")] use win::Name;
+      #[cfg(not(windows))] use unix::Name;`,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs");
+    for (const arch of ["x64","arm64"]) {
+      const flags=hostCfg(arch,windows),linux=hostCfg(arch,"linux");
+      expect(targetTriple(flags)).toBe((arch==="x64" ? "x86_64" : "aarch64")+"-pc-windows-msvc");
+      for (const name of ["target_family=windows","target_vendor=pc","target_c_char=i8","target_c_long=i32","target_has_atomic=128"])
+        expect(flags.has(name)).toBe(true);
+      expect(flags.has("unix")).toBe(false);
+      expect(linux.has("windows")).toBe(false);
+      expect(linux.has("target_c_long=i64")).toBe(true);
+      const query=(id:string)=>index.resolvePath(file,[id]);
+      const index=moduleIndex(root,out,flags);
+      expect(query("Name")?.inline).toEqual(["win"]);
+      expect(query("winapi")?.kind).toBe("external");
+      expect(query("posix")).toBeUndefined();
+      expect(query("arm_sdk")?.kind).toBe(arch==="arm64" ? "external" : undefined);
+      expect(query("x64_sdk")?.kind).toBe(arch==="x64" ? "external" : undefined);
+      expect(moduleIndex(root,out,linux).resolvePath(file,["Name"])?.inline).toEqual(["unix"]);
+    }
+  });
+});

@@ -188,6 +188,10 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 `--fragments=head.rs,tail.rs` 指定上游按順序拼接的來源，所有片段都從第一份檔案的 crate 根解析名稱。輸出仍維持一份來源對應一份 TS。翻譯器能為後段引用的外部型別補上前段的匯入，目前尚未串接跨片段的執行期狀態。
 
+### 跨作業系統查詢
+
+翻譯、`src/import-audit.ts` 及 `tests/callback-audit.ts` 都接受 `--target-os=windows` 或 `--target-os=linux`，可搭配 `--arch=arm64` 或 `--arch=x64`。省略時沿用執行 Bun 的系統。Windows 使用 MSVC 設定，Linux 沿用本機 Linux 的 libc，從其他系統指定 Linux 時選用 GNU。此選項用來選擇 Rust 的 cfg 分支、目標 ABI 及依賴。執行 Windows 系統呼叫仍需要對應的執行環境。
+
 ### 重跑回呼路徑抽查
 
 [回呼抽查](tests/callback-audit.ts) 掃描 `compiler/` 裡傳給 `map`、`filter`、`and_then`、`reduce`、`is_some_and`、`flat_map`、`filter_map`、`any`、`all` 的雙段大寫開頭路徑，例如 `map(Local::new)`。每個呼叫位置分開計算。執行 `bun tests/callback-audit.ts` 可看摘要和未定位的位置，不會寫入 `output/`。

@@ -19,7 +19,7 @@ function translationIndex(source:string,dest:string,cfg:Set<string>,sources?:Sou
 }
 
 export async function translateFile(input: string, target?: string, roots = {source: compiler, dest: output}, arch?:string,sources?:SourceOptions) {
-  const cfg=hostCfg(arch);
+  const cfg=hostCfg(arch,sources?.targets.targetOS);
   const inTree = inside(roots.source, input);
   const modules = inTree ? translationIndex(roots.source,roots.dest,cfg,sources) : undefined;
   const dest = target ?? modules?.target(input) ?? input.replace(/\.rs$/, ".ts");
@@ -44,7 +44,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   const dirs = new Set<string>();
 
   // Resolve dependencies on demand, including those visited later in the tree.
-  const modules = translationIndex(source,dest,hostCfg(arch),sources);
+  const modules = translationIndex(source,dest,hostCfg(arch,sources?.targets.targetOS),sources);
   const cache = new Map<string, string | SyntaxError>();
   const active = new Set<string>();
   const dependencies = new Map<string, Set<string>>();
@@ -163,7 +163,7 @@ if (import.meta.main) {
     } else if (args.length <= 2) {
       await translateFile(args[0], args[1],undefined,arch,sources);
     } else {
-      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--tests] [--crate-root=crate] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
+      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--target-os=linux|windows] [--tests] [--crate-root=crate] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
     }
   } catch (error) {
     console.error("rc2ts:", error instanceof Error ? error.message : error);

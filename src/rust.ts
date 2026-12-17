@@ -67,21 +67,25 @@ export function targetArchitecture(value:string=process.arch) {
   throw new SyntaxError("未知架構 "+value);
 }
 
-export function hostCfg(targetArch?:string): Set<string> {
-  const os = process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : process.platform;
+export function hostCfg(targetArch?:string,targetOS?:string): Set<string> {
+  if (targetOS!==undefined && !["windows","linux"].includes(targetOS)) throw new SyntaxError("不支援的目標作業系統 "+targetOS);
+  const os = targetOS ?? (process.platform === "win32" ? "windows" : process.platform === "darwin" ? "macos" : process.platform);
+  const env=os==="windows" ? "msvc" : os==="linux" && process.platform!=="linux" ? "gnu" : hostEnv;
   const family = os === "windows" ? "windows" : "unix";
   const arch = targetArchitecture(targetArch);
   const atomics = ["8","16","32","ptr"];
   if (["x86_64","aarch64"].includes(arch)) atomics.push("64");
-  if (arch==="aarch64") atomics.push("128");
+  if (arch==="aarch64" || (os==="windows" && arch==="x86_64")) atomics.push("128");
   const features=arch==="x86_64" ? ["fxsr","sse","sse2"] : arch==="aarch64" ? ["neon"] : [];
+  if (os==="windows" && arch==="x86_64") features.push("cmpxchg16b","sse3","lahfsahf");
+  if (os==="windows" && arch==="aarch64") features.push("outline-atomics");
   // rustc_session::config::cfg and Target::infer_c_{char,long} for the supported hosts.
   const width=["ia32","arm"].includes(arch) ? 32 : 64;
   const unsignedChar=["aarch64","arm"].includes(arch) && os!=="windows" && os!=="macos";
   const cTypes=["target_c_char="+(unsignedChar ? "u8" : "i8"),"target_c_short=i16","target_c_int=i32",
     "target_c_long="+(width===64 && os!=="windows" ? "i64" : "i32"),"target_c_longlong=i64","target_c_float=f32","target_c_double=f64"];
-  return new Set([...cTypes,...features.map(f=>"target_feature="+f),"target_has_atomic","target_has_atomic_load_store",...atomics.flatMap(width=>["target_has_atomic="+width,"target_has_atomic_load_store="+width]),family, "target_env=" + hostEnv, "debug_assertions", "panic=unwind", "target_endian=little",
-    "target_family=" + family, "target_arch=" + arch, "target_os=" + os,
+  return new Set([...cTypes,...features.map(f=>"target_feature="+f),"target_has_atomic","target_has_atomic_load_store",...atomics.flatMap(width=>["target_has_atomic="+width,"target_has_atomic_load_store="+width]),family, "target_env=" + env, "debug_assertions", "panic=unwind", "target_endian=little",
+    ...(os==="windows" ? ["target_vendor=pc"] : []), "target_family=" + family, "target_arch=" + arch, "target_os=" + os,
     "target_pointer_width=" + width]);
 }
 
