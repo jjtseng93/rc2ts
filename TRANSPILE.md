@@ -1944,3 +1944,15 @@ lattice.rs 可產生 JoinSemiLattice<Self>，但 framework/mod.rs 的 pub use �
 rustc_middle/src/util/mod.rs 首先用 interface、明確 type 匯入產生 57.53% 的版本。改用 declare class 的 public 欄位，加上由 Bun 確認擦除後 JS 完全相同的命名空間匯入，達到 60.10%。測試提供暫時的 bug 子模組，確認執行期只引用它，並拒絕不存在的欄位型別、錯誤泛型數量和缺少子模組。兩架構各 257 檔通過嚴格檢查，ARM64 Native AOT causes 0，Bun、ARM64 原生及 QEMU x64 下的 Bun 皆得到 true true。尚未翻譯實際的 bug.rs，整樹仍各完整翻譯 26 檔。
 
 完整測試 264 項通過。2,277 檔合併稽核和整樹輸出與前一版相同。
+
+### 查詢提供者的跨模組匯入與原地註冊（rustc_middle/src/util 兩檔）
+
+原本 bug.rs 的無回傳值函式會卡在預期箭頭，util/mod.rs 則因缺少 bug 子模組停止。現在會從展開後的查詢表函式指標取得上下文型別，核對 cfg 選定的 Key、LocalKey、Value、ProvidedValue。透過 reexport 匯入的 rustc_hir::def_id::DefId 與查詢定義都指向同一個 rustc_span 型別。診斷方法從上下文實作的回傳型別解析，並檢查查詢結果可轉入接收端的參數型別。子模組的 crate::query::Providers 和父模組的 crate::queries::Providers 共用型別，同名的 hooks::Providers 仍保持獨立。
+
+支援範圍是模組內的公開、無回傳值查詢函式及一個透過可變參照更新函式表的註冊函式。函式本體目前支援由上下文取得接收者、查詢結果和字串訊息的呼叫。只有欄位簡寫對應本模組函式、且更新基底是同一個借用時才改成逐欄位賦值。宣告中待安裝的欄位允許尚未註冊。查詢快取、診斷系統及其他 provider 的實作尚未翻譯。
+
+兩份完整上游原檔相似度為 bug.rs 63.64%、mod.rs 60.10%。嚴格檢查通過，改傳 hooks 或 extern_queries 的負向測試各得到 TS2345。以測試物件提供上下文、鍵及診斷接收者，安裝後呼叫原本的欄位，確認同一個鍵、span 與原始訊息，其他欄位仍為 123。兩架構各 261 檔通過測試程式的嚴格檢查。Bun、ARM64 Native AOT 和 QEMU x64 下的 Bun 結果相同。ARM64 causes 0，unknown 3，guarded 0，proven 0。x64 尚未測試原生 AOT。
+
+兩架構整樹輸出相同，完整翻譯由 26 增為 28 檔，剩下 2,249 檔。「依賴未翻譯」作為首個錯誤由 34 降為 33 檔。單檔增量輸出與完整重建的差異僅為不同目的目錄至 src/compat.ts 的相對路徑。
+
+完整測試 265 項通過，專案嚴格檢查 265 檔通過。2,277 檔合併匯入稽核維持零失敗。

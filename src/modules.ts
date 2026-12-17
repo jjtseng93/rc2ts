@@ -1,3 +1,4 @@
+import {querySignature,inherentSignature,providerContext} from "./query-provider";
 import { appliedAlias, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
@@ -4301,6 +4302,81 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           !def.parameters || def.inferred || def.generated || def.external)
         throw new SyntaxError("無法確認實作"+(kind==="trait" ? " trait " : "型別 ")+path.join("::"));
       return {arity:def.parameters.length,lifetimes:def.lifetimes ?? 0,local:def.owner===scope};
+    };
+    if (aliases && managed) resolveItems.providerTypes=plan=>{
+      const scope=scopeAt([]),{path,fields}=plan.update;
+      function record(from:Scope,parts:string[],regions:number) {
+        const item=follow(from,parts),def=item?.def;
+        if (!item || !def || !visible(item,from) || item.variant || def.kind!=="struct" ||
+            def.owner.crate.sourceRoot!==root || def.owner.inline.length || def.vis!=="pub" ||
+            def.inferred || def.generated || def.foreign || def.external || def.parameters?.length!==0 ||
+            (def.lifetimes ?? 0)!==regions) throw new SyntaxError("無法確認查詢型別 "+parts.join("::"));
+        return def;
+      }
+      const table=record(scope,path,0),api=table.expansion?.tokens;
+      if (!api)
+        throw new SyntaxError("無法確認查詢表 "+path.join("::"));
+      const owner=table.owner;
+      const tokenCache=new Map<Scope,string[]>();
+      function body(scope:Scope) {
+        if (!tokenCache.has(scope)) tokenCache.set(scope,configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg));
+        return tokenCache.get(scope)!;
+      }
+      const source=(def:SymbolDef)=>{
+        const spec=requestTypes(def.owner,declaredTypes(def.owner),rustPath(def.owner,def.name));
+        return "import("+JSON.stringify(spec)+")."+def.name;
+      };
+      const imports=new Set<string>(),types=new Set<string>(),methods=new Set<string>(),slots:string[]=[];
+      const namespace=path[1],kind=path[2];
+      let ctx="",context:SymbolDef|undefined;
+      for (const name of fields) {
+        const fn=plan.functions.get(name)!;
+        const binding=plan.uses.filter(u=>u.local===fn.context);
+        const key=record(scope,fn.input,0);
+        const receiver=providerContext(api,table.name,name);
+        if (!receiver) throw new SyntaxError("無法確認查詢欄位 "+name);
+        context ??= record(owner,[receiver],1);
+        if (binding.length!==1 || record(scope,binding[0].path,1)!==context || record(owner,[receiver],1)!==context ||
+            (ctx && ctx!==fn.context))
+          throw new SyntaxError("查詢上下文不符 "+name);
+        ctx=fn.context;
+        const q=querySignature(api,owner.crate.cfg,name,true);
+        if (!table.publicNames?.has(name) || !q || q.value!=="( )" || record(owner,[q.key],0)!==key)
+          throw new SyntaxError("查詢提供者簽名不符 "+name);
+        if (fn.input.length!==3 || fn.input[0]==="crate" || fn.input[0]===namespace)
+          throw new SyntaxError("無法轉送查詢鍵 "+fn.input.join("::"));
+        const [rootName,mod,local]=fn.input;
+        imports.add(ctx);
+        imports.add(rootName);
+        types.add("export namespace "+rootName+" { namespace "+mod+" { type "+local+" = "+source(key)+" } }");
+        slots.push(name+"?: (context: "+ctx+", key: "+fn.input.join(".")+") => void;");
+        for (const {accessor,method,query} of fn.calls) {
+          const result=querySignature(api,owner.crate.cfg,query,false);
+          if (!result || result.value==="( )" || record(owner,[result.key],0)!==key)
+            throw new SyntaxError("查詢參數不符 "+query);
+          const value=record(owner,[result.value],0);
+          const get=inherentSignature(body(context.owner),context.name,accessor);
+          const target=get && /^\( self \) -> (\w+) < ' \w+ >$/.exec(get);
+          if (!target) throw new SyntaxError("無法確認上下文方法 "+accessor);
+          const handle=record(context.owner,[target[1]],1);
+          const signature=inherentSignature(body(handle.owner),handle.name,method);
+          const sink=signature && /^\( self , \w+ : impl Into < (\w+) > , \w+ : impl Into < Cow < ' static , str > > ,? ?\) -> \w+$/.exec(signature);
+          if (!sink) throw new SyntaxError("無法確認診斷方法 "+method);
+          const param=record(handle.owner,[sink[1]],0);
+          const conversions=body(param.owner);
+          if (!conversions.join(" ").includes("impl From < "+value.name+" > for "+param.name+" {") ||
+              record(param.owner,[value.name],0)!==value) throw new SyntaxError("查詢結果無法轉換 "+method);
+          methods.add(query+"(key: "+fn.input.join(".")+"): "+source(value)+";");
+          methods.add(accessor+"(): { "+method+"(span: "+source(value)+", message: string): void };");
+        }
+      }
+      if (!context || imports.has(namespace) || imports.size!==2) throw new SyntaxError("查詢匯入名稱衝突");
+      imports.add(namespace);
+      types.add("export type "+ctx+" = "+source(context)+" & { "+[...methods].join(" ")+" };");
+      types.add("export namespace "+namespace+" { type "+kind+" = "+source(table)+" & { "+slots.join(" ")+" } }");
+      const base="@"+basename(dest,".ts");
+      typePaths.request(resolve(file),rustPath(scope,"@providers"),join(dirname(dest),base+".d.ts"),()=>[...types].join("\n")+"\n");
+      return "import type { "+[...imports].join(", ")+" } from \"./"+base+"\";";
     };
     if (aliases && managed) resolveItems.crateFields=modules=>{
       const name="@"+basename(dest,".ts");

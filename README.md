@@ -78,6 +78,8 @@ import * as token from "rustc_ast::token";
 
 在 `impl Trait for Type` 和 `impl<'tcx> crate::Trait<'tcx> for Type` 中，trait 和接收者都能直接寫模組路徑。翻譯器會驗證路徑、可見性和參數數量，並在 TS 的型別位置使用 `import("…").Name`。公開模組若直接轉送 trait，會從原始定義讀取方法名稱和參數數量。這條翻譯路徑目前只輸出單一方法表，支援有 `&self` 或 `&mut self`、沒有回傳值且方法本體為空的實作。含關聯型別或一般方法本體的實作仍會報錯。
 
+[rustc_middle 的 util 模組](output/rustc_middle/src/util/mod.ts) 示範了同名型別與實際子模組的匯入。結構欄位中的 `crate::queries::Providers` 會保留為 `crate.queries.Providers`，由同目錄的 [@mod.d.ts](output/rustc_middle/src/util/@mod.d.ts) 提供命名空間。[bug.ts](output/rustc_middle/src/util/bug.ts) 的 `provide` 可註冊查詢函式，註冊前會在翻譯期間核對 Rust 巨集展開的函式指標及型別。查詢上下文與診斷接收者仍需呼叫端提供。
+
 整個 crate 也能透過 `pub use rustc_type_ir as ir;` 改名後公開。若下一層再寫 `pub use canonical::ir as types;`，消費端可直接使用 `import { Direction } from "bridge::types::Direction";`。路徑表把別名和子項目對應到實際的 TS 檔案。若有這種匯出，生成的設定會在 `rc2ts.moduleAliases` 記下宣告別名的檔案與目的地，供單檔更新移除舊路徑。改名後仍需重新翻譯使用舊名稱的消費端。
 
 若 crate 入口只公開轉送另一個 crate 的全部項目，並且翻譯器能核對兩側的公開名稱，就可以將 `pub use rustc_driver_impl::*;` 翻成 `export * from "rustc_driver_impl::";`。結尾的 `::` 是指向整個模組的精確路徑，星號留在 export 子句。詳細驗證和範例依賴的範圍見 [TRANSPILE.md](TRANSPILE.md)。

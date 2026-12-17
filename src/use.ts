@@ -50,6 +50,7 @@ export type Directives = {
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
+  providerTypes?:(plan:import("./query-provider").ProviderModule)=>string;
   crateFields?:(modules:ReadonlyMap<string,string>)=>string;
   implPath?:(path:string[],nested:string[],kind:"trait"|"receiver"|"inherent")=>{arity:number;lifetimes:number;local:boolean};
   qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use,recordField?:boolean)=>

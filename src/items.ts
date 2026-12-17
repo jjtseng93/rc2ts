@@ -1,3 +1,4 @@
+import {providerModule} from "./query-provider";
 import {displayRecord} from "./record-display";
 import { vectorCopy, vectorMethods } from "./vector-wrapper";
 import { enumDispatch, renderDispatch } from "./enum-dispatch";
@@ -89,6 +90,8 @@ function enumLayouts(tokens: string[]) {
 export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse): string {
   const configured = configure(rustTokens(source,true),resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
+  const plan=resolveUse.providerTypes && providerModule(tokens);
+  if (plan) return resolveUse.providerTypes!(plan)+"\n\n"+plan.body;
   const hoisted: string[] = [];
   const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source);
   return [...hoisted,contents].join("\n");

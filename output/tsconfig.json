@@ -8,6 +8,12 @@
       "@rc2ts/derive/rustc_macros": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
+      "crate-types/rustc_middle/hooks": [
+        "./@deps/compiler/crate-types/rustc_middle/hooks.exports.d.ts"
+      ],
+      "crate-types/rustc_middle/queries": [
+        "./@deps/compiler/crate-types/rustc_middle/queries.exports.d.ts"
+      ],
       "dep:object-0.39.1::elf::@4d615ed5f3e39a13": [
         "./@deps/object-0.39.1/elf/constants.4d615ed5f3e39a13.ts"
       ],
@@ -254,6 +260,21 @@
       "rustc_middle::ty::Ty": [
         "./rustc_middle/src/ty/mod.types.d.ts"
       ],
+      "rustc_middle::util": [
+        "./rustc_middle/src/util/mod.ts"
+      ],
+      "rustc_middle::util::bug": [
+        "./rustc_middle/src/util/bug.ts"
+      ],
+      "rustc_middle::util::bug::provide": [
+        "./rustc_middle/src/util/bug.ts"
+      ],
+      "rustc_middle::util::bug::trigger_delayed_bug": [
+        "./rustc_middle/src/util/bug.ts"
+      ],
+      "rustc_middle::util::Providers": [
+        "./rustc_middle/src/util/mod.ts"
+      ],
       "rustc_public_bridge::context::AllocRangeHelpers": [
         "./rustc_public_bridge/src/context/helpers.ts"
       ],
@@ -392,8 +413,17 @@
       "type:rustc_index::IndexVec": [
         "./rustc_index/src/vec.types.d.ts"
       ],
+      "type:rustc_middle::hooks::Providers": [
+        "./rustc_middle/src/hooks.types.d.ts"
+      ],
       "type:rustc_middle::mir::interpret::pointer::CtfeProvenance": [
         "./rustc_middle/src/mir/interpret/pointer.types.d.ts"
+      ],
+      "type:rustc_middle::queries::ExternProviders": [
+        "./rustc_middle/src/queries.types.d.ts"
+      ],
+      "type:rustc_middle::queries::Providers": [
+        "./rustc_middle/src/queries.types.d.ts"
       ],
       "type:rustc_middle::traits::query": [
         "./rustc_middle/src/traits/query.types.d.ts"
@@ -442,6 +472,12 @@
       ],
       "type:rustc_middle::ty::TypingEnv": [
         "./rustc_middle/src/ty/mod.types.d.ts"
+      ],
+      "type:rustc_middle::util::@fields": [
+        "./rustc_middle/src/util/@mod.d.ts"
+      ],
+      "type:rustc_middle::util::bug::@providers": [
+        "./rustc_middle/src/util/@bug.d.ts"
       ],
       "type:rustc_session::session::PointerAuthSchema": [
         "./rustc_session/src/session.types.d.ts"
@@ -666,6 +702,19 @@
         "type:rustc_hir::def_id::CrateNum",
         "type:rustc_index::IndexVec",
         "type:rustc_structures::CrateType"
+      ],
+      "./rustc_middle/src/util/bug.ts": [
+        "type:rustc_middle::queries::Providers",
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_middle::util::bug::@providers",
+        "type:rustc_span::def_id::DefId",
+        "type:rustc_span::span_encoding::Span"
+      ],
+      "./rustc_middle/src/util/mod.ts": [
+        "type:rustc_middle::hooks::Providers",
+        "type:rustc_middle::queries::ExternProviders",
+        "type:rustc_middle::queries::Providers",
+        "type:rustc_middle::util::@fields"
       ],
       "./rustc_public_bridge/src/context/helpers.ts": [
         "rustc_middle::mir::interpret::AllocRange",
@@ -943,6 +992,29 @@
           "source": "type:rustc_middle::ty::layout::HasTypingEnv",
           "name": "HasTypingEnv",
           "local": "HasTypingEnv"
+        }
+      ],
+      "./rustc_middle/src/util/mod.ts": [
+        {
+          "module": "crate-types/rustc_middle/queries",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::queries::Providers",
+          "name": "Providers",
+          "local": "Providers"
+        },
+        {
+          "module": "crate-types/rustc_middle/queries",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::queries::ExternProviders",
+          "name": "ExternProviders",
+          "local": "ExternProviders"
+        },
+        {
+          "module": "crate-types/rustc_middle/hooks",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::hooks::Providers",
+          "name": "Providers",
+          "local": "Providers"
         }
       ],
       "./rustc_public_bridge/src/context/helpers.ts": [

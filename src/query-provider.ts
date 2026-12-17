@@ -1,0 +1,109 @@
+import {configure,groupEnd,tsName} from "./rust";
+import {readDirective,type Directives} from "./use";
+
+// A provider update mutates the borrowed table in place. Shorthand fields
+// refer to module functions, so no initializer can observe a partial update.
+export function providerModule(tokens:string[]) {
+  if (!tokens.includes("..") || !tokens.includes("mut")) return;
+  const directives:Directives={uses:[],modules:[]};
+  const functions=new Map<string,{ctx:string;context:string;key:string;input:string[];calls:DiagnosticCall[]}>();
+  let update:{table:string;path:string[];fields:string[]}|undefined;
+  const lines:string[]=[];
+  const names=new Set<string>();
+  for (let i=0;i<tokens.length;) {
+    if (tokens[i].startsWith("//")) { lines.push(tokens[i++]); continue; }
+    if (tokens[i]==="use") { i=readDirective(tokens,i,directives); continue; }
+    if (tokens[i]!=="pub" || tokens[i+1]!=="fn" || tokens[i+3]!=="(") return;
+    const name=tokens[i+2],open=groupEnd(tokens,i+3);
+    if (tokens[open]!=="{" || tsName(name)!==name || names.has(name) || !/^[A-Za-z_]\w*$/.test(name)) return;
+    names.add(name);
+    const args=tokens.slice(i+4,open-1).join(" "),end=groupEnd(tokens,open);
+    const body=tokens.slice(open+1,end-1);
+    const mut=/^(\w+) : & mut (\w+(?: :: \w+)+)$/.exec(args);
+    if (mut) {
+      const [,table,ty]=mut,path=ty.split(" :: ");
+      const rhs=/^\* (\w+) = (\w+(?: :: \w+)+) \{ ((?:\w+ , )+)\.\. \* \1 \} ;$/.exec(body.join(" "));
+      if (path[0]!=="crate" || path.length!==3 || path.slice(1).some(n=>tsName(n)!==n) ||
+          update || !rhs || rhs[1]!==table || rhs[2]!==ty || tsName(table)!==table) return;
+      const fields=rhs[3].match(/\w+/g)!;
+      if (new Set(fields).size!==fields.length || fields.includes(table) || fields.includes(name)) return;
+      update={table,path,fields};
+      lines.push("export function "+name+"("+table+": "+path.slice(1).join(".")+") {",
+        ...fields.map(field=>"    "+table+"."+field+" = "+field+";"),"}","");
+    } else {
+      const pair=/^(\w+) : (\w+) < ' _ > , (\w+) : (\w+(?: :: \w+)+)$/.exec(args);
+      if (!pair) return;
+      const [,ctx,context,key,ty]=pair,input=ty.split(" :: ");
+      if (ctx===key || [ctx,context,key,...input].some(n=>tsName(n)!==n)) return;
+      const calls:DiagnosticCall[]=[];
+      lines.push("export function "+name+"("+ctx+": "+context+", "+key+": "+input.join(".")+") {");
+      for (let j=0;j<body.length;) {
+        const stop=body.indexOf(";",j);
+        if (stop<0) return;
+        const call=/^(\w+) \. (\w+) \( \) \. (\w+) \( \1 \. (\w+) \( (\w+) \) , ("[^"\\]*") (?:, )?\)$/.exec(body.slice(j,stop).join(" "));
+        if (!call || call[1]!==ctx || call[5]!==key || /[\r\n]/.test(call[6])) return;
+        const [,,accessor,method,query,,message]=call;
+        calls.push({accessor,method,query});
+        lines.push("    "+ctx+"."+accessor+"()."+method+"(","        "+ctx+"."+query+"("+key+"),","        "+message+",","    );");
+        j=stop+1;
+      }
+      lines.push("}","");
+      functions.set(name,{ctx,context,key,input,calls});
+    }
+    i=end;
+  }
+  if (!update || update.fields.length!==functions.size || !update.fields.every(f=>functions.has(f)) ||
+      directives.uses.some(u=>u.vis || u.glob || ![...functions.values()].some(f=>f.context===u.local))) return;
+  return {functions,update,uses:directives.uses,body:lines.join("\n")};
+}
+
+type DiagnosticCall={accessor:string;method:string;query:string};
+export type ProviderModule=NonNullable<ReturnType<typeof providerModule>>;
+
+// Read the expanded query API, including cfg-selected local/extern keys.
+// Only a direct LocalKey and ProvidedValue can use the public signature.
+export function querySignature(tokens:string[],cfg:ReadonlySet<string>,name:string,provider:boolean) {
+  for (let i=tokens.indexOf(name);i>=0;i=tokens.indexOf(name,i+1)) {
+    if (tokens[i-2]!=="pub" || tokens[i-1]!=="mod" || tokens[i+1]!=="{") continue;
+    const end=groupEnd(tokens,i+1);
+    const body=configure(tokens.slice(i+2,end-1),cfg).join(" ");
+    const key=/pub type Key < ' tcx > = (\w+) ;/.exec(body)?.[1];
+    const value=/pub type Value < ' tcx > = (\w+|\( \)) ;/.exec(body)?.[1];
+    if (!key || !value || (provider && (!body.includes("pub type LocalKey < ' tcx > = Key < ' tcx > ;") ||
+        !body.includes("pub type ProvidedValue < ' tcx > = Value < ' tcx > ;")))) return;
+    return {key,value};
+  }
+}
+
+export function inherentSignature(tokens:string[],receiver:string,method:string) {
+  for (let i=0;i<tokens.length;i++) {
+    if (["(","[","{"].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
+    if (tokens[i]!=="impl" || tokens[i+5]!==receiver || tokens[i+10]!=="{" ||
+        tokens.slice(i+1,i+5).join(" ")!==tokens.slice(i+6,i+10).join(" ")) continue;
+    const stop=groupEnd(tokens,i+10);
+    for (let j=i+11;j<stop-1;j++) {
+      if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+      if (tokens[j]!=="pub" || tokens[j+1]!=="fn" || tokens[j+2]!==method || tokens[j+3]!=="(") continue;
+      const open=tokens.indexOf("{",j+3);
+      if (open>0 && open<stop) return tokens.slice(j+3,open).join(" ");
+    }
+    i=stop-1;
+  }
+}
+
+// Resolve the context from the function-pointer field of this table, since
+// other tables in the same expansion can select a different key or value.
+export function providerContext(tokens:string[],table:string,name:string) {
+  for (let i=tokens.indexOf(table);i>=0;i=tokens.indexOf(table,i+1)) {
+    if (tokens[i-2]!=="pub" || tokens[i-1]!=="struct" || tokens[i+1]!=="{") continue;
+    const stop=groupEnd(tokens,i+1);
+    for (let j=i+2;j<stop-1;j++) {
+      if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+      if (tokens[j]!=="pub" || tokens[j+1]!==name || tokens[j+2]!==":") continue;
+      const ctx=tokens[j+10];
+      const expected="for < ' tcx > fn ( "+ctx+" < ' tcx > , "+name+" :: LocalKey < ' tcx > , ) -> "+name+" :: ProvidedValue < ' tcx > ,";
+      if (tokens.slice(j+3,j+3+expected.split(" ").length).join(" ")===expected) return ctx;
+      return;
+    }
+  }
+}
