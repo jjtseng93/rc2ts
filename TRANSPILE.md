@@ -2448,3 +2448,17 @@ rustc_monomorphize 的 AbiErrorDisabledVectorType 讓 required_feature 和 Ty �
 同一測試模組改用模組路徑後片段相似度為 68.89%。ARM64 Bun、ARM64 原生 AOT、QEMU x64 Bun 的字串與結構檢查結果一致，ARM64 AOT causes 為 0。嚴格型別檢查 295 檔通過，兩架構各完成 38 / 2,277 檔，輸出和上一階段相同。
 
 與模組路徑、生命週期、命名空間和轉出相關的 46 項回歸測試全部通過。
+
+### 已匯入型別的可變借用
+
+trait、impl 簽名和帶生命週期的結構欄位現在能辨認直接匯入或帶模組路徑的可變借用。具名借用用 mut<T, L> 保留外層生命週期，與 T 自己的泛型分開。執行時仍透過 value 寫回。這不會檢查 Rust 的獨佔借用，也沒有自動翻譯任意方法內的解參考或寫入。
+
+對只有介面、且只需要 mut 相容型別的短簽名，若原寫法未達門檻，可將無具名標記的參數展開為 { value: T }。只有相似度通過並且 Bun 轉出的 JS 相同時才採用。從 rustc_mir_transform/src/pass_manager.rs 擷取 MirPass::run_pass 和 MirLint::run_lint 原簽名，use 僅保留所需的 Body 和 TyCtxt。這份片段從 53.82% 提升至 60.52%。還原 mir 的五項群組匯入後，試算候選最高 58.39%，未採用。單獨的 run_pass 和完整 pass_manager.rs 都沒有列為成功輸出。
+
+測試實作透過 run_pass 更換 value，run_lint 讀到更新後的中文及 🧑🏽‍💻。直接把 Body 傳給 run_pass 時嚴格檢查報 TS2741。另一份測試結構透過模組路徑借用四個 rustc_monomorphize 診斷型別，共用生命週期的片段相似度 65.07%。分開命名兩個生命週期的版本只有 58.79%，僅作解析測試。不同的顯式借用標記會觸發 TS2322。
+
+測試程式使用物件展開時，Bun 的 changed-shape 原因指向展開位置。改成明列欄位後，產物執行結果相同。兩組測試都在 ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 得到一致結果，最後 ARM64 AOT causes 都是 0。這是測試程式的寫法選擇，不會改寫一般 Rust 結構更新語法。
+
+兩個架構仍各完成 38 / 2,277 檔，輸出一致。原本停在 mut 的 84 檔中有 15 檔推進到下一個錯誤。promote_consts.rs 現在停在 run_pass 方法內的 if，LLVM value.rs 則停在 fmt 的回傳型別。嚴格型別檢查 295 檔通過。
+
+完整測試 338 項通過。

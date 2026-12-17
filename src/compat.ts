@@ -85,7 +85,8 @@ export type Any = unknown;
 export type Option<T> = T | null;
 export const None = null;
 export function Some<T extends {}>(value:T): Option<T> { return value; }
-export type mut<T> = { value:T };
+declare const mutRegion: unique symbol;
+export type mut<T,L = unknown> = { value:T; readonly [mutRegion]?: L };
 export type Vec<T> = T[];
 export const Vec = {
   Box: class<T> {

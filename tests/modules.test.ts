@@ -10398,6 +10398,13 @@ pub fn derive_diag() {}`,
     const projected=project(qualified);
     expect(similarity(qualified,projected)).toBeGreaterThanOrEqual(0.6);
     expect(projected).toContain("second: diagnostics.StaticInitializerCyclic<$a>");
+    const mutable=qualified.replace("ItemDiagnostics<'a>","ItemDiagnostics<'slot, 'a>")
+      .replaceAll(": diagnostics::",": &'slot mut diagnostics::");
+    const slots=project(mutable);
+    expect(slots).toContain("first: mut<diagnostics.AbiErrorDisabledVectorType<$a>, $slot>");
+    expect(slots).toContain("second: mut<diagnostics.StaticInitializerCyclic<$a>, $slot>");
+    expect(slots).toContain('import type { mut } from "@rc2ts/compat"');
+    expect(()=>project(mutable.replace("Cyclic<'a>","Cyclic<'other>"))).toThrow("未宣告的生命週期");
     expect(()=>project(qualified.replace("Cyclic<'a>","Cyclic<'a, 'a>"))).toThrow("結構生命週期");
     expect(()=>project(qualified.replace("Cyclic<'a>","Cyclic<'other>"))).toThrow("未宣告的生命週期");
     const {StartNotFound}=await import(target);
@@ -10451,5 +10458,37 @@ pub struct SharedBorrowedStrings<'a, 'b> {
     files.set(path("source"),ts);
     files.set(path("facade"),forwarded.replace("./source","./unrelated"));
     expect(()=>render("consumer",consumer)).toThrow("結構轉送");
+  });
+});
+
+test("MIR pass and lint imports distinguish mutable slots from shared bodies",async()=>{
+  const rs=readFileSync("compiler/rustc_mir_transform/src/pass_manager.rs","utf8");
+  const signatures=["MirPass","MirLint"].map(name=>{
+    const head=rs.match(new RegExp("^pub\\(super\\) trait "+name+".*$","m"))![0];
+    const method=rs.slice(rs.indexOf(head)).match(/^    fn run_\w+\(.*;$/m)![0];
+    return head+"\n"+method+"\n}";
+  });
+  const input=["use rustc_middle::mir::Body;","use rustc_middle::ty::TyCtxt;",...signatures].join("\n");
+  await fixture({
+    "middle/Cargo.toml":manifest.replace("demo","rustc_middle"),
+    "middle/src/lib.rs":"pub mod mir; pub mod ty;",
+    "middle/src/mir.rs":"pub struct Body<'tcx>(&'tcx str);",
+    "middle/src/ty.rs":"pub struct TyCtxt<'tcx>(&'tcx str);",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_middle={path="../middle"}',
+    "app/src/lib.rs":"mod pass_manager;",
+    "app/src/pass_manager.rs":input,
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),file=join(src,"app/src/pass_manager.rs"),target=m.target(file);
+    const render=(rs:string)=>translate(rs,target,m.resolver(file,target,()=>undefined,true));
+    const ts=render(input);
+    expect(similarity(input,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain("body: { value: Body<$tcx> }");
+    expect(ts).toContain("body: Body<$tcx>");
+    expect(ts).not.toContain("@rc2ts/compat");
+    expect(()=>render(input.replace("&mut Body","&mut Missing"))).toThrow();
+    expect(()=>render(input.replace("&mut Body","&'other mut Body"))).toThrow("未宣告的生命週期");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    expect(Object.keys(await import(target))).toEqual([]);
   });
 });

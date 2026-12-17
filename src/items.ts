@@ -279,6 +279,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const regionsInScope=new Set<string>();
   let signatureRegions:Set<string>|undefined;
   let borrowedStrings:Map<string,number>|undefined;
+  const mutableTargets=new Set<string>();
   function regionParameters(defaults=false) {
     regionsInScope.clear();
     if (!take("<")) return "";
@@ -428,8 +429,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return `FromFn<${item}>`;
     }
     if (take("&")) {
+      let borrowRegion:string|undefined;
       if (take("'")) {
         const region=ident();
+        if (region!=="_" && region!=="static") borrowRegion=region;
         if (context==="recordField" && borrowedStrings && peek()==="str" && region!=="_" && region!=="static") {
           if (!regionsInScope.has(region)) throw new SyntaxError("未宣告的生命週期 "+region);
           if (localTypes.has("str") || bindings.has("str") || resolveUse.primitiveStr?.(nested)===false)
@@ -459,10 +462,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         imports.add("type mut");
         return "mut<string>";
       }
-      if ((standardSelf?.dispatch || standardSelf?.plain) && take("mut")) {
-        if (bindings.has("mut") || !importedTypeName(peek())) throw new SyntaxError("未支援的可變借用");
+      if ((inSignature || standardSelf?.dispatch || standardSelf?.plain) && take("mut")) {
+        if (bindings.has("mut") || typeParams.has("mut") ||
+            !(peek()==="::" || tokens[pos+1]==="::" || importedTypeName(peek())))
+          throw new SyntaxError("未支援的可變借用 "+peek());
+        if (borrowRegion && !regionsInScope.has(borrowRegion))
+          throw new SyntaxError("未宣告的生命週期 "+borrowRegion);
         imports.add("type mut");
-        return "mut<"+type()+">";
+        const target=type(context==="recordField" ? context : undefined);
+        if (!borrowRegion) {
+          mutableTargets.add(target);
+          return "mut<"+target+">";
+        }
+        signatureRegions?.add("$"+borrowRegion);
+        return "mut<"+target+", $"+borrowRegion+">";
       }
       if (take("[")) {
         sliceDepth++;
@@ -5061,6 +5074,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const required=output.replace(/^(export interface \w+<\$\w+) = unknown>/gm,"$1>");
       for (const candidate of [required,required.replace(/^import type \{/gm,"import {")])
         if (similarity(source,candidate)>=0.6) return candidate;
+      // An unlabelled mutable slot has the same shape as its inline form.
+      // Keep named borrow markers and unrelated compatibility types intact.
+      if (mutableTargets.size && imports.size===1 && imports.has("type mut") && prelude.size===1) {
+        const lines=items.join("\n\n").split("\n").map(line=>{
+          if (line.trimStart().startsWith("//")) return line;
+          for (const target of mutableTargets) line=line.replaceAll(": mut<"+target+">",": { value: "+target+" }");
+          return line;
+        });
+        const body=lines.join("\n");
+        if (!body.includes("mut<")) {
+          const inline=declarations.join("\n")+"\n\n"+body+"\n";
+          const explicit=inline.replace(/^(export interface \w+<\$\w+) = unknown>/gm,"$1>");
+          const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+          for (const candidate of [inline,explicit,explicit.replace(/^import type \{/gm,"import {")])
+            if (similarity(source,candidate)>=0.6 && bun.transformSync(candidate)===bun.transformSync(output)) return candidate;
+        }
+      }
     }
   }
   if (prelude.size || declarations.length) {
