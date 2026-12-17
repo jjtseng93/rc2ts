@@ -13440,3 +13440,43 @@ test("nested inherent receivers require matching imported constructors or slices
     expect(index.resolvePath(file,["Handle","get"])).toBeUndefined();
   });
 });
+
+test("associated constants use trait visibility and prefer inherent values",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub trait Limit { const MAX: u8; fn value(); }
+      pub trait Other { const MAX: u8; }
+      pub struct Size<T>(T);
+      pub struct Native;
+      impl<T> Limit for Size<T> { const MAX: u8 = 1; fn value() {} }
+      impl<T> Other for Size<T> { const MAX: u8 = 2; }
+      impl Limit for Native { const MAX: u8 = 3; fn value() {} }
+      impl Native { pub const MAX: u8 = 4; pub const fn read() -> u8 { Self::MAX } }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::{Size,Native};
+      fn absent() { let a = Size::<u8>::MAX; }
+      fn local() {
+        use renamed::Limit as Bound;
+        let b = Size::<u8>::MAX;
+        let c = Bound::MAX;
+        let d = Native::MAX;
+        let e = Native::read;
+        let f = Size::<u8>::value;
+      }
+      fn both() { use renamed::{Limit,Other}; let g = Size::<u8>::MAX; }
+      fn generic<T: renamed::Limit>() { let h = T::MAX; }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = ")+4);
+    expect(at("a")).toBeUndefined();
+    for (const id of ["b","c","h"]) {
+      expect(at(id)?.kind).toBe("const");
+      expect(at(id)?.traitDeclaration).toBe("Limit");
+    }
+    expect(at("d")?.kind).toBe("const");
+    expect(at("d")?.traitDeclaration).toBeUndefined();
+    expect(at("e")?.kind).toBe("fn");
+    expect(at("f")?.kind).toBe("fn");
+    expect(()=>at("g")).toThrow("trait 關聯常數不明確");
+  });
+});

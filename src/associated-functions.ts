@@ -2,7 +2,7 @@ import {groupEnd,itemEnd,rustTokens} from "./rust";
 import {visibility,type Visibility} from "./use";
 
 type Pattern={kind:"param"} | {kind:"slice";element:Pattern} | {kind:"named";path:string[];args:Pattern[]};
-export type InherentFunctions=Map<string,{pattern?:Pattern[];path:string[];vis:Visibility;arity:number;hasSelf:boolean}[]>;
+export type InherentFunctions=Map<string,{kind:"fn"|"const";pattern?:Pattern[];path:string[];vis:Visibility;arity:number;hasSelf:boolean}[]>;
 
 // Split only at top-level commas. Bounds can contain nested type arguments,
 // function signatures and const blocks in both Rust and generated TS.
@@ -162,6 +162,12 @@ export function indexInherentFunctions(t:string[],start:number,end:number,table?
     if (t[j]==="#" && t[j+1]==="[") { j=groupEnd(t,j+1); continue; }
     const vis=visibility(t,j);
     let k=vis.end;
+    if (t[k]==="const" && t[k+2]===":") {
+      table ??= new Map();
+      const entries=table.get(t[k+1]) ?? [];
+      entries.push({kind:"const",pattern:target.pattern,path:target.path,vis:vis.scope,arity:0,hasSelf:false});
+      table.set(t[k+1],entries);
+    }
     while (["const","async","unsafe"].includes(t[k])) k++;
     if (t[k]==="fn") {
       const open=t[k+2]==="<" ? list(t,k+2)?.next : k+2;
@@ -173,7 +179,7 @@ export function indexInherentFunctions(t:string[],start:number,end:number,table?
         const name=t[k+1];
         table ??= new Map();
         const entries=table.get(name) ?? [];
-        entries.push({pattern:target.pattern,path:target.path,vis:vis.scope,arity:args.parts.length,hasSelf});
+        entries.push({kind:"fn",pattern:target.pattern,path:target.path,vis:vis.scope,arity:args.parts.length,hasSelf});
         table.set(name,entries);
       }
     }
@@ -213,7 +219,7 @@ export function hasStaticMethod(ts:string,owner:string,name:string,arity:number)
 
 // Required methods end in a semicolon. Provided methods have a body that
 // must be skipped as a unit so local functions don't become trait members.
-export function traitFunctions(t:string[],start:number,defaults?:Set<string>) {
+export function traitValues(t:string[],start:number,defaults?:Set<string>) {
   const end=itemEnd(t,start);
   if (t[end-1]!=="}") return;
   let body=start+2;
@@ -222,18 +228,22 @@ export function traitFunctions(t:string[],start:number,defaults?:Set<string>) {
     else body++;
   }
   if (body>=end || groupEnd(t,body)!==end) return;
-  const names=new Set<string>();
+  const names=new Map<string,"fn"|"const">();
   for (let i=body+1;i<end-1;) {
     if (t[i]==="#" && t[i+1]==="[") { i=groupEnd(t,i+1); continue; }
     let j=i;
     if (t[start]==="impl" && t[j]==="default") j++;
+    if (t[j]==="const" && t[j+2]===":") {
+      names.set(t[j+1],"const");
+      if (t[i]==="default") defaults?.add(t[j+1]);
+    }
     while (["const","async","unsafe"].includes(t[j])) j++;
     if (t[j]==="extern") {
       j++;
       if (t[j]?.startsWith('"')) j++;
     }
     if (t[j]==="fn" && ["(","<"].includes(t[j+2])) {
-      names.add(t[j+1]);
+      names.set(t[j+1],"fn");
       if (t[i]==="default") defaults?.add(t[j+1]);
     }
     const next=itemEnd(t,i);
@@ -272,8 +282,8 @@ export function namedTraitImpl(t:string[],start:number) {
   }
   const conditional=!!(params.parts.length || trait.args.length || target.args.length || t[i]==="where");
   const defaults=new Set<string>();
-  const methods=traitFunctions(t,start,defaults);
-  return {defaults,trait:trait.ids,receiver:target.ids,methods:methods ?? new Set<string>(),conditional,parameterizedTrait:!!trait.args.length};
+  const values=traitValues(t,start,defaults);
+  return {defaults,trait:trait.ids,receiver:target.ids,values:values ?? new Map<string,"fn"|"const">(),conditional,parameterizedTrait:!!trait.args.length};
 }
 
 // The impl header is used only inside its own lexical body. A trait impl
@@ -388,6 +398,6 @@ export function blanketImpl(t:string[],start:number) {
     }
   }
   if (t[i]!=="{" || bound?.some(id=>!id || !/^\w+$/.test(id))) return;
-  const methods=traitFunctions(t,start);
-  if (methods) return {trait,methods,bound,inverse:!!second,reflexive:arg===first[0] && !bound};
+  const values=traitValues(t,start);
+  if (values) return {trait,values,bound,inverse:!!second,reflexive:arg===first[0] && !bound};
 }

@@ -139,6 +139,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 透過 trait 名稱查詢時，`Provenance::get_alloc_id` 會指向 [pointer.rs 的 trait 宣告](compiler/rustc_middle/src/mir/interpret/pointer.rs)。提供 `../rust/library` 後，一般路徑還能查到各 edition 的前置匯入，例如 `Into::into` 和 `Option::is_some`。本地宣告和明確匯入優先，`#![no_std]` 改查 core，`#![no_implicit_prelude]` 停用前置匯入。對 `Cow::from`、`Vec::into` 及 `Region::to_string` 這類由泛型實作提供的方法，查詢結果的 `traitDeclaration` 會標明 trait 名稱。這能定位宣告，選擇實際方法本體仍需要呼叫端的型別。這些方法仍不能直接用 `use` 匯入。
 
+查詢 `FlatSet::<Scalar>::BOTTOM` 時，會先查型別自身的關聯常數，再查作用域內的 trait。這裡的 `kind` 是 `const`，`traitDeclaration` 是 [HasBottom](compiler/rustc_mir_dataflow/src/framework/lattice.rs)。`const fn` 仍回報 `fn`。這項查詢不會把關聯常數加入模組的 `use` 清單。
+
 對 `impl Trait for Type` 中明確實作的方法，查詢 `Type::method` 會先找型別自身的方法，再核對呼叫端可見的 trait。比對時依據定義位置，支援改名、`as _` 和經過轉匯出的萬用匯入。例如 [simplify.rs](compiler/rustc_mir_transform/src/simplify.rs) 匯入 `Idx` 後，`BasicBlock::new` 可找到 [mir/mod.rs](compiler/rustc_middle/src/mir/mod.rs) 裡由 `newtype_index!` 產生的實作。當實作包含泛型參數或條件時，查詢結果中的 `traitDeclaration` 標明提供該方法的 trait，`file` 指向宣告。例如 `PathBuf::from` 會找到 `core::convert::From` 的 `from`。要選出接受 `String`、`OsString` 或借用值的實作，還需要呼叫端的型別資訊。
 
 型別、trait、呼叫端可以分屬三個 crate。查詢會依匯入追到 trait 定義所在的 crate，再檢查對應實作。例如 [scope.rs](compiler/rustc_mir_build/src/builder/scope.rs) 的 `BasicBlock::unit` 會找到 [BlockAndExtension 的實作](compiler/rustc_mir_build/src/builder/mod.rs)。
