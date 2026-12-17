@@ -1,3 +1,4 @@
+import { borrowedTarget, genericHeader, inherentPredicates, regionAlias } from "./borrowed-target";
 import { enumDispatch, renderDispatch, type EnumDispatch } from "./enum-dispatch";
 import { flagInfo, flagName, type FlagInvocation } from "./bitflags";
 import { checkedConstructors, type CheckedConstructor, scalarRecord, recordConstants, recordModule, type RecordConstant } from "./record-constants";
@@ -98,6 +99,8 @@ type Scope = Directives & {
   localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope}[];
   inputs: Map<string,ProcInput>;
   calls: {path:string[]; args:string[]; impl?:string[]}[];
+  borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
+  inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
   derefs?:Map<string,{field:string;target:string}>;
   enumMatches?:Map<string,LiteralMatch[]>;
   enumResults?:{receiver:string;method:string;result:string}[];
@@ -146,6 +149,8 @@ type SymbolDef = {
   namedStruct?:boolean;
   flags?:FlagInvocation;
   integerPattern?:string[];
+  regionAlias?:ReturnType<typeof regionAlias>;
+  genericHeader?:string;
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
   publicNames?:Map<string,string[]|null>;
@@ -334,6 +339,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const lifetimeOnly=tokens[end+2]==="<" && tokens[end+3]==="'" &&
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
+      if (!depth && !foreign && vis==="pub") {
+        if (kind==="type" && lifetimeOnly) def.regionAlias=regionAlias(tokens,open);
+        if (kind==="struct" && def.parameters?.length) def.genericHeader=genericHeader(tokens,end+2)?.args;
+      }
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
         if (!lifetimeOnly && tokens[open]==="=") {
           const parts=tokens.slice(open+1,itemEnd(tokens,end)-1).join(" ").split(" + ");
@@ -470,6 +479,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const body=tokens.slice(end+5,groupEnd(tokens,end+4)-1).join(" ");
         const m=/^type Target = (\w+) ; fn deref \( & self \) -> & (?:Self :: Target|\1) \{ & self \. (\w+) \}$/.exec(body);
         if (m) (scope.derefs ??= new Map()).set(tokens[end+3],{target:m[1],field:m[2]});
+      }
+      if (!depth && !foreign && name==="<") {
+        const target=borrowedTarget(tokens,end,i);
+        if (target) (scope.borrowedTargets ??= new Map()).set(target.name,target);
+        const predicates=inherentPredicates(tokens,end,i);
+        if (predicates) (scope.inherentPredicates ??= []).push(predicates);
       }
       // Index simple public predicates without retaining implementation bodies.
       if (!depth && !foreign && tokens[end+1]==="<" && tokens[end+2]==="'" && tokens[end+4]===">" &&
@@ -1689,6 +1704,42 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     fieldCache.set(def,fields);
     return fields;
   }
+  const aliasMethods=new Map<SymbolDef,ReadonlySet<string>>();
+  function borrowedPredicates(def:SymbolDef) {
+    const alias=def.regionAlias;
+    if (!alias || def.owner.crate.sourceRoot!==root) return;
+    if (aliasMethods.has(def)) return aliasMethods.get(def);
+    function resolveType(scope:Scope,path:string[]) {
+      const item=follow(scope,path);
+      if (item && !item.variant && visible(item,scope) && item.def.owner.crate.sourceRoot===root &&
+          !item.def.generated && !item.def.inferred && item.def.kind==="struct") return item.def;
+    }
+    const wrapper=resolveType(def.owner,alias.wrapper),arg=resolveType(def.owner,alias.argument);
+    if (!wrapper || wrapper.lifetimes!==1 || wrapper.parameters?.length!==1 ||
+        arg?.lifetimes!==1 || arg.parameters?.length!==0) return;
+    const owner=wrapper.owner,target=owner.borrowedTargets?.get(wrapper.name);
+    if (!target || target.args!==wrapper.genericHeader || owner.names.has("Deref") ||
+        !owner.uses.some(u=>u.local==="Deref" && /^(std|core)::ops::Deref$/.test(u.path.join("::")))) return;
+    const data=resolveType(owner,[target.target]);
+    if (!data?.genericHeader || data.lifetimes || data.parameters?.length!==target.params.length ||
+        data.owner.names.has("bool") || data.owner.uses.some(u=>u.local==="bool")) return;
+    for (const id of target.params) {
+      const param=follow(owner,[id]);
+      if (!param || !visible(param,owner) || !["struct","type","enum"].includes(param.def.kind)) return;
+    }
+    const methods=new Set<string>();
+    for (const impl of data.owner.inherentPredicates ?? []) {
+      if (impl.name===data.name && impl.args===data.genericHeader)
+        for (const id of impl.names) if (tsName(id)===id) methods.add(id);
+    }
+    // An inherent method on the wrapper wins before auto-dereferencing.
+    for (const impl of owner.inherentPredicates ?? []) {
+      if (impl.name===wrapper.name) for (const id of impl.methods) methods.delete(id);
+    }
+    aliasMethods.set(def,methods);
+    return methods;
+  }
+
   function publicFields(def:SymbolDef) {
     const result=new Map<string,string>();
     if (def.genericFields) for (const [field,type] of genericFields(def)) {
@@ -1743,7 +1794,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function compilerTypes(owner:Scope,types:Map<string,string[]>) {
-    return opaqueDeclarations(rustPath(owner),types,id=>publicFields(owner.names.get(id)!),undefined,
+    return opaqueDeclarations(rustPath(owner),types,id=>{
+      const def=owner.names.get(id)!,fields=publicFields(def);
+      for (const method of borrowedPredicates(def) ?? []) fields.set(method,"() => boolean");
+      return fields;
+    },undefined,
       id=>owner.names.get(id)?.lifetimes ?? 0,
       id=>verifiedFlags(owner.names.get(id)!) ? "number" : indexType(id,owner.names.get(id)?.expansion) ? "number & "+indexBrand(rustPath(owner,id)) : undefined);
   }
@@ -3641,6 +3696,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           names.length!==fields.length || new Set(fields).size!==fields.length) return false;
       const exposed=publicFields(def);
       return fields.every(id=>names.includes(id) && exposed.get(id)==="bigint");
+    };
+    if (aliases && managed) resolveItems.borrowedPredicate=(binding,method)=>{
+      const scope=scopeAt([]),item=imported(scope,binding);
+      return !!item && !item.variant && visible(item,scope) && load(item.def.owner.file)===undefined &&
+        !!borrowedPredicates(item.def)?.has(method);
     };
     if (aliases && managed) resolveItems.genericField=(binding,field,argument,expected)=>{
       const scope=scopeAt([]),item=imported(scope,binding),def=item?.def;

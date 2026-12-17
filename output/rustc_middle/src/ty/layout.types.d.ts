@@ -7,5 +7,5 @@ export type LayoutCx<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_m
 export type LayoutError<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::layout::LayoutError", $L0] };
 export type SimdLayoutError = { readonly [$rustType]: readonly ["rustc_middle::ty::layout::SimdLayoutError"] };
 export type SizeSkeleton<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::layout::SizeSkeleton", $L0] };
-export type TyAndLayout<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::layout::TyAndLayout", $L0] };
+export type TyAndLayout<$L0 = unknown> = { readonly [$rustType]: readonly ["rustc_middle::ty::layout::TyAndLayout", $L0]; readonly is_aggregate: () => boolean; readonly is_uninhabited: () => boolean; readonly has_trivial_abi: () => boolean; readonly is_unsized: () => boolean; readonly is_sized: () => boolean; readonly is_1zst: () => boolean; readonly is_zst: () => boolean; readonly is_ssa_standalone: () => boolean; };
 export type ValidityRequirement = { readonly [$rustType]: readonly ["rustc_middle::ty::layout::ValidityRequirement"] };

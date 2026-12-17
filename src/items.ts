@@ -1160,10 +1160,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const condition=owner && flagContains(receiver,owner,id=>locals.has(receiver) || locals.has(id) || paramsByName.has(id));
         if (!condition) throw new SyntaxError("無法確認斷言旗標 "+receiver);
         expect(",");
-        const message=stringLiteral();
-        if (/[{}]/.test(message)) throw new SyntaxError("未支援的格式化斷言訊息");
-        take(",");
-        sequence(")",";");
+        const message=assertMessage();
         imports.add("assert");
         lines.push(inner+"assert("+(negate ? "!" : "")+condition+", "+message+");");
         continue;
@@ -1289,6 +1286,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const params=typeParams.size ? "<"+[...typeParams].join(", ")+">" : "";
     typeParams.clear();
     return "export type "+name+params+" = "+value+";";
+  }
+
+  function assertMessage() {
+    const message=stringLiteral();
+    if (/[{}]/.test(message)) throw new SyntaxError("未支援的格式化斷言訊息");
+    take(",");
+    sequence(")",";");
+    return message;
   }
 
   function stringLiteral():string {
@@ -2443,7 +2448,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const pending:{callee:string;mutable:boolean;args:string[];result:string}[]=[];
     // Distinguish direct calls from autoderef even when the trait declares
     // the method later. Check the full signature once the body is parsed.
-    let needsContext=false;
+    const contextMethods=new Set<string>();
+    const forwarding=new Map<string,{callee:string;line:number}>();
     const directResults=new Map<string,string>();
     if (context) for (let i=pos;i<tokens.length && tokens[i]!=="}";i++) {
       if (["(","{","["].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
@@ -2515,8 +2521,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const bodyStart=pos;
         const bodyComments=comments("        ");
         const blockImports=peek()==="use";
-        if ((peek()==="let" || blockImports) && canMove && !generic && !docs.size && !bindings.has("Base")) {
-          needsContext=true;
+        if ((peek()==="let" || peek()==="assert" || blockImports) && canMove && !generic && !docs.size && !bindings.has("Base")) {
+          contextMethods.add(method);
           let local=new Map(params.map(p=>[p.slice(0,p.indexOf(": ")),p.slice(p.indexOf(": ")+2)]));
           const ctx=context;
           const body=[...bodyComments];
@@ -2638,6 +2644,32 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
               if (!type) throw new SyntaxError("無法確認元組欄位 "+id);
               return {type,code:names.has(id) ? "$"+id : tsName(id)};
             });
+          }
+          while (peek()==="assert" && tokens[pos+1]==="!") {
+            standard(["assert"]);
+            sequence("assert","!","(");
+            const arg=ident(),type=local.get(arg);
+            expect(".");
+            const member=ident();
+            const source=type && binding(type.split("<")[0]);
+            if (!source) throw new SyntaxError("無法確認斷言參數 "+arg);
+            let test=tsName(arg)+"."+member;
+            if (take(".")) {
+              const slot=type.match(/^\w+<(Self\["\w+"\])>$/)?.[1];
+              if (!slot || !resolveUse.genericField?.(source,member,slot))
+                throw new SyntaxError("無法確認 Option 欄位 "+test);
+              standard(["Option"]);
+              expect("is_none");
+              test+=" === null";
+            } else {
+              if (!resolveUse.borrowedPredicate?.(source,member))
+                throw new SyntaxError("無法確認解參照方法 "+test);
+              test+="()";
+            }
+            sequence("(",")",",");
+            const message=assertMessage();
+            imports.add("assert");
+            body.push("        assert("+test+", "+message+");",...comments("        "));
           }
           // The generated $ bindings exist only to carry successful matches
           // to the then branch. The else branch still sees the outer locals.
@@ -2765,7 +2797,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             sequence(")",";");
           }
-          if (take("if")) {
+          if (result==="void" && take("}")) {
+            // A guard-only default has no tail expression.
+          } else if (take("if")) {
             sequence("self",".");
             const cx=ident();
             contextAccessor(cx);
@@ -2937,7 +2971,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           for (const id of decl.move.regions) baseRegions.add(id);
         }
         for (const id of usedRegions) baseRegions.add(id);
-        defaults.push(...lines.splice(start),"    "+signature("this: Self & this")+" {",...prefix,
+        const leading=lines.splice(start);
+        forwarding.set(method,{callee,line:defaults.length+leading.length});
+        defaults.push(...leading,"    "+signature("this: Self & this")+" {",...prefix,
           "        "+(result==="void" ? "" : "return ")+"this."+callee+"("+args.join(", ")+");","    }");
         continue;
       }
@@ -3217,11 +3253,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       lines[0]=lines[0].replace(generics,constraint);
       const abstract=lines.filter((_,i)=>moved.has(i)).map(line=>line.trimStart().startsWith("//") ? line : "    abstract "+line.trimStart());
       const rest=lines.filter((_,i)=>!moved.has(i));
+      // A forwarder may precede its target. Propagate the required receiver
+      // through the call chain after all default signatures are known.
+      for (const target of contextMethods) {
+        for (const [method,{callee,line}] of forwarding) {
+          if (callee!==target || contextMethods.has(method)) continue;
+          contextMethods.add(method);
+          defaults[line]=defaults[line].replace("this: Self & this","this: Self & "+name+"<"+selfArgs.join(", ")+">");
+        }
+      }
       const body=[...abstract,...[...parentMethods.values()].map(s=>"    abstract "+s),...defaults];
       // Forward only lifetimes used as type arguments in the extracted methods.
       const regions=selfArgs.filter(id=>baseRegions.has(id));
       const args=["Self",...regions].join(", ");
-      const params=[needsContext ? "Self extends Context<$"+context.region+", Self>" : "Self extends Types",...regions.map(id=>id+" = unknown")].join(", ");
+      const params=[contextMethods.size ? "Self extends Context<$"+context.region+", Self>" : "Self extends Types",...regions.map(id=>id+" = unknown")].join(", ");
       lines.length=0;
       lines.push(...rest,"} & Base<"+args+">","","export abstract class Base<"+params+"> {",...body);
     }

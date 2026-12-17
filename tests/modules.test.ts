@@ -6019,6 +6019,46 @@ pub fn float(op: BinOp) -> RealPredicate {
   });
 },30000);
 
+test("borrowed targets resolve both alias paths and respect inherent method precedence",async()=>{
+  const provider=`use std::ops::Deref;
+pub struct Index;
+pub struct Data<I: Copy> { pub value: I }
+impl<I: Copy> Data<I> {
+    pub fn ready(&self) -> bool { true }
+    pub fn hidden(&self) -> bool { true }
+    fn private(&self) -> bool { true }
+    pub fn needs_arg(&self, x: bool) -> bool { x }
+}
+pub struct Wrapped<'a, T> { pub data: &'a Data<Index>, pub value: T }
+impl<'a, T> Deref for Wrapped<'a, T> {
+    type Target = &'a Data<Index>;
+    fn deref(&self) -> &Self::Target { &self.data }
+}
+impl<'a, T> Wrapped<'a, T> { pub fn hidden(&self) -> u32 { 0 } }`;
+  const source=`pub mod provider;
+pub mod user;
+pub use provider::Wrapped as Outer;
+pub struct Item<'a>(pub &'a str);
+pub type View<'a> = crate::Outer<'a, Item<'a>>;`;
+  for (const change of ["none","trait","index","argument","bounds"]) {
+    await fixture({
+      "Cargo.toml":manifest,
+      "src/lib.rs":change==="argument" ? source.replace(", Item<'a>",", Missing<'a>") : source,
+      "src/provider.rs":provider.replace("std::ops",change==="trait" ? "other::ops" : "std::ops")
+        .replace("Data<Index>;",change==="index" ? "Data<Missing>;" : "Data<Index>;")
+        .replace("impl<I: Copy>",change==="bounds" ? "impl<I: Other>" : "impl<I: Copy>"),
+      "src/user.rs":"use crate::View as Local;",
+    },async(src,out)=>{
+      const m=moduleIndex(src,out),file=join(src,"src/user.rs");
+      const scope=m.resolver(file,m.target(file),()=>undefined,true);
+      const use={path:["crate","View"],local:"Local",glob:false,vis:"" as const};
+      expect(scope.borrowedPredicate?.(use,"ready")).toBe(change==="none");
+      for (const name of ["hidden","private","needs_arg","unknown"])
+        expect(scope.borrowedPredicate?.(use,name)).toBe(false);
+    });
+  }
+});
+
 test("SSA builder context resolves all backend slots, shared query bounds and Deref through the parent alias",async()=>{
   const root=join(process.cwd(),"compiler"),dir=join(root,"rustc_codegen_ssa/src/traits");
   const file=join(dir,"builder.rs"),parent=join(dir,"mod.rs"),upstream=readFileSync(file,"utf8");
@@ -6342,8 +6382,21 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         compare.replace("Ordering::Less","Ordering::Invalid"),
         compare.replace("self.unchecked_ssub(gtext, ltext)","self.type_i8()"),
       ]) expect(()=>render(file,comparison.replace(compare,bad))).toThrow();
-      outputs.set(file,compareTs);
-      await Bun.write(index.target(file),compareTs);
+      // Stop before the first copy branch. Only the argument checks run here.
+      const prefix=upstream.slice(upstream.indexOf("    fn memcpy("),upstream.indexOf("        if flags.contains(MemFlags::NONTEMPORAL)"));
+      const guards="use rustc_ast::expand::typetree::FncTree;\n"+comparison.replace(compare,compare+prefix+"    }\n");
+      const guardTs=render(file,guards);
+      expect(similarity(guards,guardTs)).toBeGreaterThanOrEqual(.6);
+      expect(similarity(prefix.slice(prefix.indexOf("    fn typed_place_copy("))+"}",
+        guardTs.slice(guardTs.indexOf("    typed_place_copy("),guardTs.indexOf("    abstract select(")))).toBeGreaterThanOrEqual(.6);
+      expect(guardTs).toContain("typed_place_copy(this: Self & BuilderMethods<");
+      expect(guardTs).toContain("assert(layout.is_sized(),");
+      expect(guardTs).toContain("assert(dst.llextra === null,");
+      expect(()=>render(file,guards.replace("layout.is_sized()","layout.unknown()"))).toThrow("解參照方法");
+      expect(()=>render(file,guards.replace("src.llextra.is_none()","src.llval.is_none()"))).toThrow("Option 欄位");
+      expect(()=>render(file,guards.replace("dst.llextra.is_none()","dst.llextra.is_some()"))).toThrow("is_none");
+      outputs.set(file,guardTs);
+      await Bun.write(index.target(file),guardTs);
       await index.writePaths(outputs);
       const flagSource=readFileSync(join(dir,"../lib.rs"),"utf8");
       const begin=flagSource.indexOf("bitflags::bitflags! {");
@@ -6466,6 +6519,14 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
           calls.push(cmp.three_way_compare(ty,-1,1),cmp.three_way_compare(ty,1,1),cmp.three_way_compare(ty,1,-1),reads);
         }
       }
+      const wide={...place,llextra:0};
+      let sized=true;
+      const layout={is_sized(){return sized}};
+      caster.typed_place_copy(place,place,layout);
+      for (const [dst,src,valid] of [[place,wide,true],[wide,place,true],[wide,wide,false]]) {
+        sized=valid;
+        try { caster.typed_place_copy(dst,src,layout); } catch (e) { calls.push(String(e)); }
+      }
       console.log(JSON.stringify(calls));
       `],{cwd:dest});
       expect(run.stderr.toString()).toBe("");
@@ -6475,7 +6536,9 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         64,"assertion failed",64,"assertion failed",12,"assertion failed",164,32,"assertion failed",64,"assertion failed",
         "cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false,
-        -1,0,1,6,1,0,-1,6,-1,0,1,6,1,0,-1,6]);
+        -1,0,1,6,1,0,-1,6,-1,0,1,6,1,0,-1,6,
+        "RangeError: cannot directly copy from unsized values","RangeError: cannot directly copy into unsized values",
+        "RangeError: cannot typed-copy an unsigned type"]);
     }
   });
 },30000);

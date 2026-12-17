@@ -1708,3 +1708,9 @@ cast_float_to_int 方法相似度 64.92%，從上游取到 fcmp 的 builder.rs �
 ### LLVM 記憶體操作中的旗標斷言
 
 支援函式區塊內的 assert! 搭配已驗證的旗標 contains、可選的否定和字串訊息。拒絕遮蔽 assert、未知旗標和格式化訊息。從 LLVM builder 的 memcpy、memmove、memset 各抽出原有斷言和 is_volatile 綁定，包成只接受 MemFlags 的測試函式，整組相似度 67.59%。此測試不包含 LLVM FFI 或記憶體操作。兩架構各 253 個檔案嚴格檢查通過。測試程式直接讀取捕捉例外的 message 時有一個 caught-exception，改以 String(e) 比較完整錯誤後 ARM64 Native AOT causes 0，QEMU x64 結果相同。既有 SSA 探針仍為 proven 94、causes 0。
+
+### 透過泛型別名解析借用的 Deref 目標
+
+TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期的型別引數，並經 rustc_abi 的重匯出找到 Deref 目標 LayoutData。對直接借用欄位的實作，核對目標參數與結構和 impl 的泛型約束，補上公開、無參數、以 &self 接收並回傳 bool 的方法宣告。包裝型別自身已宣告的方法會遮蔽同名目標方法，例如 is_scalable_vector。此處依賴 Rust 已檢查過的 Deref 回傳型別，未翻譯內部的 layout.0.0 儲存方式。
+
+已能翻譯 typed_place_copy 的轉送和 typed_place_copy_with_flags 開頭三個斷言。較早的轉送方法會繼承目標需要的 this 約束。兩方法截至斷言的片段相似度 78.68%，含先前方法和相依宣告的 builder 片段為 61.43%。兩架構各通過 356 個檔案嚴格檢查。模擬 layout.is_sized() 並分別傳入來源及目的地的額外指標，Bun、ARM64 原生和 QEMU x64 得到相同三個錯誤。ARM64 Native AOT proven 95、causes 0。此片段不含斷言後的複製分支。

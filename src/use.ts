@@ -67,6 +67,7 @@ export type ResolveUse = {
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   integerPattern?:(binding:Use,fields:string[])=>boolean;
+  borrowedPredicate?:(binding:Use,method:string)=>boolean;
   genericField?:(binding:Use,field:string,argument:string,expected?:string|Use)=>boolean;
   flags?:(binding:Use)=>{members:ReadonlySet<string>;contains:boolean}|undefined;
   checkedConstructor?:(binding:Use,method:string)=>import("./record-constants").CheckedConstructor|undefined;
