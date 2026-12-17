@@ -13286,3 +13286,44 @@ test("generic enum variants are selected before qualified and glob lookup",async
     }
   });
 });
+
+test("blanket methods require a visible trait and matching source bounds",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Good;
+      pub struct Bad;
+      pub trait Mark {}
+      impl Mark for Good {}
+      pub trait Label { fn label(&self); }
+      impl<T: Mark + ?Sized> Label for T { fn label(&self) {} }
+      pub trait Convert<T> { fn convert(x:T)->Self; }
+      impl<T> Convert<T> for T { fn convert(x:T)->Self { x } }
+      pub trait Move<T> { fn send(self)->T; }
+      impl<T,U> Move<U> for T where U: Convert<T> { fn send(self)->U { U::convert(self) } }
+      pub trait Required<T> { fn required(self); }
+      pub trait Pending<T> { fn pending(self); }
+      impl<T,U> Pending<U> for T where U: Required<T> { fn pending(self) {} }
+      pub trait Other { fn label(&self); }
+      mod nested { impl<T> super::Other for T { fn label(&self) {} } }
+      pub trait Special<T> { fn special(self); }
+      impl<T> Special<u8> for T { fn special(self) {} }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::{Good,Bad,Convert,Move,Special,Pending};
+      fn absent() { let a = Good::label; }
+      fn local() { use renamed::Label as _; let b = Good::label; let c = Bad::label; }
+      fn hidden() { use renamed::*; use renamed::{Bad as Label,Bad as Other}; let d = Good::label; }
+      fn conflict() { use renamed::*; let e = Good::label; }
+      fn sibling() { use renamed::Other; let f = Good::label; }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = ")+4);
+    for (const id of ["a","c","d"]) expect(at(id)).toBeUndefined();
+    expect(at("b")?.traitDeclaration).toBe("Label");
+    expect(()=>at("e")).toThrow("trait 方法不明確");
+    expect(at("f")?.traitDeclaration).toBe("Other");
+    expect(index.resolvePath(file,["Good","pending"])).toBeUndefined();
+    expect(index.resolvePath(file,["Bad","convert"])?.traitDeclaration).toBe("Convert");
+    expect(index.resolvePath(file,["Bad","send"])?.traitDeclaration).toBe("Move");
+    expect(index.resolvePath(file,["Bad","special"])).toBeUndefined();
+  });
+});

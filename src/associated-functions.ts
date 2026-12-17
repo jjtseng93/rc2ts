@@ -201,7 +201,7 @@ export function namedTraitImpl(t:string[],start:number) {
   }
   const conditional=!!(params.parts.length || trait.args.length || target.args.length || t[i]==="where");
   const methods=traitFunctions(t,start);
-  if (methods) return {trait:trait.ids,receiver:target.ids,methods,conditional};
+  return {trait:trait.ids,receiver:target.ids,methods:methods ?? new Set<string>(),conditional,parameterizedTrait:!!trait.args.length};
 }
 
 // The impl header is used only inside its own lexical body. A trait impl
@@ -278,4 +278,44 @@ export function parameterBounds(name:string,owner?:string[],fn?:string[]) {
     }
   }
   return paths;
+}
+
+// Keep only blanket impls with a single receiver parameter and a bound
+// whose owner can be checked. A second parameter may be related by an
+// inverse trait, e.g. impl<T,U> Into<U> for T where U: From<T>.
+export function blanketImpl(t:string[],start:number) {
+  if (t[start+1]!=="<") return;
+  const params=list(t,start+1);
+  if (!params || params.parts.length<1 || params.parts.length>2) return;
+  const [first,second]=params.parts;
+  if (!/^[a-zA-Z_]\w*$/.test(first[0]) || first[0]==="const") return;
+  let i=params.next;
+  const trait=[t[i++]];
+  while (t[i]==="::") { i++; trait.push(t[i++]); }
+  if (!trait.every(id=>/^\w+$/.test(id))) return;
+  const arg=t[i]==="<" && t[i+2]===">" ? t[i+1] : undefined;
+  if (arg) i+=3;
+  if (t[i++]!=="for" || t[i++]!==first[0]) return;
+  let bound:string[]|undefined;
+  if (second) {
+    if (first.length!==1 || second.length!==1 || second[0]!==arg || t[i++]!=="where" ||
+        t[i++]!==arg || t[i++]!==":") return;
+    if (t[i]==="[" && t[i+1]==="const" && t[i+2]==="]") i+=3;
+    bound=[t[i++]];
+    while (t[i]==="::") { i++; bound.push(t[i++]); }
+    if (t[i++]!=="<" || t[i++]!==first[0] || t[i++]!==">") return;
+    if (t[i]===",") i++;
+  } else {
+    if (arg && arg!==first[0]) return;
+    if (first.length>1) {
+      if (first[1]!==":") return;
+      let j=2;
+      bound=[first[j++]];
+      while (first[j]==="::") { j++; bound.push(first[j++]); }
+      if (j<first.length && first.slice(j).join(" ")!=="+ ? Sized") return;
+    }
+  }
+  if (t[i]!=="{" || bound?.some(id=>!id || !/^\w+$/.test(id))) return;
+  const methods=traitFunctions(t,start);
+  if (methods) return {trait,methods,bound,inverse:!!second,reflexive:arg===first[0] && !bound};
 }

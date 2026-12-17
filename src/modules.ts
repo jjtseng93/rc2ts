@@ -1,5 +1,5 @@
 import {localEnumAt,pathContext} from "./path-context";
-import {parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
+import {blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -76,7 +76,7 @@ type Crate = {
   fragments?:string[];
   cfg: Set<string>;
   macros: Map<string,SymbolDef>;
-  implIndex?:{methods:Map<string,Scope[]>;factories:Scope[];traits:Map<string,{scope:Scope;impl:NamedImpl}[]>};
+  implIndex?:{methods:Map<string,Scope[]>;factories:Scope[];traitScopes:Scope[];traits:Map<string,{scope:Scope;impl:NamedImpl}[]>};
   dependencies: Map<string,string>;
   external: Set<string>;
   imports: Map<string,string>;
@@ -90,6 +90,7 @@ type TextualMacro = {name:string; rules:Rule[]; local?:boolean; previous?:Textua
 type NamedImpl=NonNullable<ReturnType<typeof namedTraitImpl>>;
 type Scope = Directives & {
   namedImpls?:NamedImpl[];
+  blankets?:NonNullable<ReturnType<typeof blanketImpl>>[];
   textual?:TextualMacro;
   moduleMacros?:Map<string,TextualMacro>;
   macroUses?:Map<Use,SymbolDef>;
@@ -259,6 +260,13 @@ function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
   if (impl) {
     (scope.namedImpls ??= []).push(impl);
     scope.crate.implIndex=undefined;
+  }
+  if (!impl) {
+    const blanket=blanketImpl(tokens,start);
+    if (blanket) {
+      (scope.blankets ??= []).push(blanket);
+      scope.crate.implIndex=undefined;
+    }
   }
   const count=scope.inherentFunctions?.size ?? 0;
   scope.inherentFunctions=indexInherentFunctions(tokens,start,end,scope.inherentFunctions);
@@ -2213,10 +2221,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // for the requested function, in the crate that owns the nominal type.
   function implIndex(crate:Crate) {
     if (crate.implIndex) return crate.implIndex;
-    const methods=new Map<string,Scope[]>(),factories:Scope[]=[];
+    const methods=new Map<string,Scope[]>(),factories:Scope[]=[],traitScopes:Scope[]=[];
     const traits=new Map<string,{scope:Scope;impl:NamedImpl}[]>();
     visitTarget(crate,scope=>{
       if (scope.factoryImpl) factories.push(scope);
+      if (scope.namedImpls || scope.blankets) traitScopes.push(scope);
       for (const impl of scope.namedImpls ?? []) {
         for (const method of impl.methods) {
           const entries=traits.get(method) ?? [];
@@ -2231,7 +2240,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         methods.set(id,scopes);
       }
     });
-    return crate.implIndex={methods,factories,traits};
+    return crate.implIndex={methods,factories,traitScopes,traits};
   }
   function receiverType(scope:Scope,path:string[]) {
     if (path.length===1) return lookup(scope,path[0],new Set());
@@ -7228,7 +7237,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const seen=new Set<Scope>(),traits=new Set<SymbolDef>();
     function consider(def:SymbolDef,id:string) {
       if (!def.traitFunctions?.has(name)) return;
-      const binding=named(id);
+      const binding=named(id) ?? preludeItem(from,id);
       if (binding?.def===def && visible(binding,from)) traits.add(def);
     }
     function collect(scope:Scope) {
@@ -7251,8 +7260,55 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (let i=0;i<frames.length;i++) imports(from,frames[i],frames.slice(i));
     collect(from);
+    if (from.typePrelude!==false && sysroot.has(from.typePrelude ?? "std")) {
+      const edition=follow(from,["",from.typePrelude ?? "std","prelude","rust_"+from.crate.edition]);
+      if (edition?.def.module) for (const id of globNames(edition)) {
+        // Macro-only reexports can hide private modules of the same name.
+        // Probe the type namespace before checking the actual binding.
+        let candidate:Resolved|undefined;
+        try { candidate=lookup(edition.def.module,id,new Set(),true); }
+        catch (error) {
+          if (error instanceof SyntaxError && error.message.startsWith("項目不可見 ")) continue;
+          throw error;
+        }
+        if (candidate?.def.kind==="trait") consider(candidate.def,id);
+      }
+    }
     return {traits,includes:(def:SymbolDef)=>traits.has(def) ||
       (!named(def.name) && preludeItem(from,def.name)?.def===def)};
+  }
+
+  function implTrait(scope:Scope,path:string[]) {
+    const item=receiverType(scope,path) ?? (path.length===1 ? preludeItem(scope,path[0]) : undefined);
+    if (item?.def.kind==="trait" && visible(item,scope)) return item.def;
+  }
+
+  function traitScopes(def:SymbolDef) {
+    return def.owner.crate.sourceRoot===root ? implIndex(def.owner.crate).traitScopes : [def.owner];
+  }
+
+  function blanketMethod(def:SymbolDef,trait:SymbolDef,name:string) {
+    for (const owner of traitScopes(trait)) for (const rule of owner.blankets ?? []) {
+      if (!rule.methods.has(name) || implTrait(owner,rule.trait)!==trait) continue;
+      if (!rule.bound) return true;
+      const bound=implTrait(owner,rule.bound);
+      if (!bound) continue;
+      if (rule.inverse) {
+        // The inverse's reflexive impl witnesses the trait family. The
+        // actual destination type still depends on the calling expression.
+        if (traitScopes(bound).some(scope=>scope.blankets?.some(b=>
+            b.reflexive && implTrait(scope,b.trait)===bound))) return true;
+      } else {
+        for (const scope of traitScopes(def)) {
+          for (const impl of scope.namedImpls ?? []) {
+            if (impl.parameterizedTrait) continue;
+            const target=receiverType(scope,impl.receiver);
+            if (target?.def===def && !target.variant && visible(target,scope) && implTrait(scope,impl.trait)===bound) return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   function traitMethod(from:Scope,receiver:Resolved,name:string,frames:Use[][]) {
@@ -7278,6 +7334,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       provider=trait.def;
       found=impl.conditional || found ? traitDeclaration(provider,name) :
         reference({name,kind:"fn",owner:scope,vis:"pub"});
+    }
+    for (const trait of available.traits) {
+      if (provider===trait || !blanketMethod(def,trait,name)) continue;
+      if (provider) throw new SyntaxError("trait 方法不明確 "+def.name+"::"+name);
+      provider=trait;
+      found=traitDeclaration(trait,name);
     }
     return found;
   }
