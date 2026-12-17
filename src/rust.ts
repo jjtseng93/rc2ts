@@ -199,42 +199,67 @@ function conditionalEnd(tokens:string[],start:number):number {
   return groupEnd(tokens,i);
 }
 
+// Scan an expression fragment up to a macro separator. In a turbofish,
+// commas belong to the generic arguments. A comparison does not open one.
+export function expressionEnd(tokens:string[],pos:number,stop:string):number {
+  let angles=0;
+  while (pos<tokens.length && (angles || tokens[pos]!==stop) && tokens[pos]!==";" && tokens[pos]!=="=>") {
+    if (tokens[pos]==="<" && (angles || tokens[pos-1]==="::")) angles++;
+    else if (tokens[pos]===">" && angles) angles--;
+    pos=closers.has(tokens[pos]) ? groupEnd(tokens,pos) : pos+1;
+  }
+  return angles ? -1 : pos;
+}
+
 // Apply cfg before discovering imports and rendering enabled items.
 export function configure(tokens: string[], flags: ReadonlySet<string>, discovery = false): string[] {
+  return configureAt(tokens,flags,discovery,0);
+}
+
+// cfg_select! splices the selected tokens into the surrounding context.
+// The braces delimiting an arm do not introduce a new scope.
+function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean,braces:number):string[] {
   const out: string[] = [];
-  let braces = 0;
+  let shadow:number|undefined;
   for (let i=0; i<tokens.length;) {
+    if (shadow!==undefined && braces<shadow) shadow=undefined;
+    if (shadow===undefined && tokens[i]==="macro_rules" && tokens[i+1]==="!" && tokens[i+2]==="cfg_select")
+      shadow=braces;
     if ((tokens[i]==="enum" || tokens[i]==="struct") && tokens[i+2]==="{") {
       const after=groupEnd(tokens,i+2);
       out.push(tokens[i],tokens[i+1],"{",...configuredMembers(tokens,i+3,after-1,flags,tokens[i]==="struct"),"}");
       i=after;
       continue;
     }
-    if (!braces && tokens[i] === "cfg_select" && tokens[i+1] === "!" && tokens[i+2] === "{") {
+    if (shadow===undefined && tokens[i] === "cfg_select" && tokens[i-1]!=="::" && tokens[i+1] === "!" && closers.has(tokens[i+2])) {
       const end = groupEnd(tokens,i+2);
       const arms = tokens.slice(i+3,end-1).filter(t=>!t.startsWith("//"));
+      let matched=false;
       for (let j=0;j<arms.length;) {
         const arrow = arms.indexOf("=>",j);
         if (arrow === -1 || arrow+1>=arms.length) throw new SyntaxError("預期 cfg_select 分支");
         const block=arms[arrow+1]==="{";
-        let after=arrow+1;
-        if (block) after=groupEnd(arms,after);
-        else while (after<arms.length && arms[after]!==",") {
-          after=closers.has(arms[after]) ? groupEnd(arms,after) : after+1;
-        }
+        const after=block ? groupEnd(arms,arrow+1) : expressionEnd(arms,arrow+1,",");
+        if (after<=arrow+1 || (!block && after<arms.length && arms[after]!==","))
+          throw new SyntaxError("無效的 cfg_select 分支");
         if (arms[j] === "_" || cfgMatches(arms.slice(j,arrow),flags)) {
           const selected=block ? arms.slice(arrow+2,after-1) : arms.slice(arrow+1,after);
-          for (const token of configure(selected,flags,discovery)) out.push(token);
+          matched=true;
+          for (const token of configureAt(selected,flags,discovery,braces)) out.push(token);
           break;
         }
         j=after+Number(arms[after] === ",");
       }
+      if (!matched) throw new SyntaxError("cfg_select 沒有符合的分支");
       i=end;
       continue;
     }
     // cfg predicates in macro templates can contain unexpanded metavariables.
     if (closers.has(tokens[i]) && (tokens[i-1] === "!" || tokens[i-3] === "macro_rules" || tokens[i-2] === "macro")) {
-      const end = groupEnd(tokens,i);
+      let end = groupEnd(tokens,i);
+      // A macro declaration with a separate parameter list also has an
+      // unexpanded body. Its cfg predicates may reference those parameters.
+      if (tokens[i-2]==="macro" && tokens[i]==="(" && tokens[end]==="{") end=groupEnd(tokens,end);
       while (i < end) out.push(tokens[i++]);
       continue;
     }
@@ -271,7 +296,7 @@ export function configure(tokens: string[], flags: ReadonlySet<string>, discover
     }
     let last=j;
     while (tokens[last+1]==="::") last+=2;
-    const invocation=discovery && !braces && tokens[last+1]==="!" && closers.has(tokens[last+2]);
+    const invocation=((discovery && !braces) || tokens[j]==="cfg_select") && tokens[last+1]==="!" && closers.has(tokens[last+2]);
     if (braces && (tokens[j]==="if" || tokens[j]==="{" || tokens[j]==="let")) {
       if (!enabled) i=tokens[j]==="if" ? conditionalEnd(tokens,j) : itemEnd(tokens,j);
       else if (!discovery) out.push(...attrs);

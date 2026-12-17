@@ -2620,3 +2620,13 @@ rustc_middle/src/query/query_api.rs 的 define_query_api! 為每個查詢建立�
 以實際巨集展開的整樹稽核逐一比對查詢名稱。332 個子模組均保留 super::*，只有 53 個匯入 ArenaCached。ARM64 和 x64 各移除 558 筆誤計（一般和單元測試目標各 279 筆），fallback 移除 279 筆。兩組 solver 沒有變化。五組報告移除上述紀錄後，其餘匯入逐筆相同。這次沒有新增 TS 執行期程式碼。
 
 完整測試 359 項、嚴格型別檢查 301 檔通過。雙架構整樹各完成 41 檔，輸出與剩下 2,236 檔的錯誤清單不變。
+
+### 函式內的 cfg_select! 與巨集模板
+
+以前只有最外層的大括號形式會套用條件選擇。現在也處理函式內的 cfg_select! 及小括號、中括號形式。選中的分支沿用呼叫位置的區塊深度，分支外框不另外建立作用域。沒有符合條件的分支也沒有萬用分支時會報錯。巨集參數與 cfg_select! 共用泛型逗號的掃描邏輯。已辨識的同名區域 macro_rules! 和帶模組前綴的巨集呼叫不直接套用此規則。尚未支援透過任意別名辨識內建巨集。
+
+macro name(...) { ... } 的參數與本文都要等到代入後才處理 cfg。以 Rust 標準庫 sys/env_consts.rs 和 os/unix/io/mod.rs 確認原先誤讀的模板參數不再觸發錯誤。在 thread/id.rs、sync/reentrant_lock.rs 分別驗證 ARM64 與 x64 預設的 AtomicU64 分支，以及拿掉 target_has_atomic="64" 後的替代匯入。
+
+回歸測試涵蓋 rustc_codegen_gcc 的 master、rustc_ast_lowering 和 rustc_data_structures 的 debug_assertions 兩種設定，另測試依架構選擇區塊別名及兄弟函式隔離。取用 metadata.rs 的兩組 DWARF 匯入，在測試函式中加入指標寬度選擇，未啟用的分支指向不存在的依賴。片段相似度 62.13%，上游 dwarf_const.rs 整檔為 60.60%。ARM64 Bun、原生 AOT、QEMU x64 Bun 的 11 個結果一致，ARM64 Native AOT causes 為 0。這個測試未翻譯完整的 metadata.rs。
+
+完整測試 362 項、嚴格型別檢查 301 檔通過。五組匯入稽核合併報告不變。ARM64 與 x64 各完成 41 檔，TS 輸出與其餘 2,236 檔的錯誤清單不變。

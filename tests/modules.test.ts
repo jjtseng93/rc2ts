@@ -11297,3 +11297,60 @@ test("disabled let skips the whole pattern, initializer and else block but keeps
     expect(active).not.toContain("cfg_attr");
   }
 });
+
+test("cfg_select splices block imports in place and preserves the selected local scope",async()=>{
+  const rs=`pub mod arm { pub struct Chosen; }
+pub mod x86 { pub struct Chosen; }
+fn local() {
+    cfg_select! {
+        target_arch = "aarch64" => { use crate::arm as arch; }
+        target_arch = "x86_64" => { use crate::x86 as arch; }
+        _ => { use missing::Bad; }
+    }
+    use arch::Chosen;
+    cfg_select!(true => {
+        #[cfg(false)] let _ = { use missing::Other; };
+        cfg_select![true => { use arch::Chosen as Second; } _ => { use missing::Bad; }];
+    });
+    #[cfg(false)] cfg_select! { true => { use missing::Bad; } }
+}
+fn sibling() { use arch::Chosen; }`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rs},async(src,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const index=moduleIndex(src,out,hostCfg(arch));
+      const chosen=arch==="arm64" ? "arm" : "x86";
+      const rows=index.audit().records;
+      expect(rows.map(r=>[r.path,r.status])).toEqual([
+        ["crate::"+chosen,"resolved"],["arch::Chosen","resolved"],["arch::Chosen","resolved"],["arch::Chosen","unresolved"],
+      ]);
+      expect(index.resolvePath(join(src,"src/lib.rs"),["self","Second"])).toBeUndefined();
+    }
+  });
+});
+
+test("cfg_select inside compiler methods follows the package feature and debug settings",()=>{
+  const gcc=readFileSync("compiler/rustc_codegen_gcc/src/context.rs","utf8");
+  const sharded=readFileSync("compiler/rustc_data_structures/src/sharded.rs","utf8");
+  const delegation=readFileSync("compiler/rustc_ast_lowering/src/delegation/mod.rs","utf8");
+  for (const discovery of [true,false]) for (const enabled of [true,false]) {
+    const flags=new Set(enabled ? ["feature=master","debug_assertions"] : []);
+    const select=(text:string)=>configure(rustTokens(text),flags,discovery).join(" ");
+    const ctx=select(gcc);
+    expect(ctx.includes("let conv = conv_to_fn_attribute")).toBe(enabled);
+    expect(ctx.includes("let conv = None ;")).toBe(!enabled);
+    const body=select(sharded.slice(sharded.indexOf("pub fn insert_unique"),sharded.indexOf("pub fn intern_ref")));
+    expect(body.includes("Entry :: Occupied")).toBe(enabled);
+    expect(body.includes("shard . insert_unique")).toBe(!enabled);
+    expect(select(delegation).includes("let block = crate :: re_lowering :: ReloweringChecker")).toBe(enabled);
+  }
+});
+
+test("cfg_select distinguishes generic commas, shadowing, qualified macros and deferred templates",()=>{
+  const rs=`macro choose($flag:meta) { #[cfg($flag)] use crate::Selected; }
+fn local() { macro_rules! cfg_select { () => {{}} } cfg_select!(); }
+fn other() { custom::cfg_select!(arg); let x = cfg_select!(false => f::<T, U>(), _ => 2); }`;
+  const result=configure(rustTokens(rs),new Set(),true);
+  expect(result).toEqual(rustTokens(rs.replace("cfg_select!(false => f::<T, U>(), _ => 2)","2")));
+  expect(()=>configure(rustTokens("fn f() { cfg_select! { false => { use crate::Bad; } } }"),new Set()))
+    .toThrow("沒有符合的分支");
+});

@@ -1,4 +1,4 @@
-import { groupEnd, itemEnd } from "./rust";
+import { expressionEnd, groupEnd, itemEnd } from "./rust";
 import { visibility } from "./use";
 
 // The import pass only needs macro_rules arms that emit module declarations
@@ -107,15 +107,8 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         const stop = pattern[i+4] === "$" ? pattern[i+6] : pattern[i+4] ?? separator;
         // In $( $value:expr ),+ ; the last expression ends at the
         // enclosing semicolon. A semicolon inside a group stays opaque.
-        // In a turbofish, commas separate generic arguments, not macro
-        // arguments. A bare comparison (a < b) does not start such a list.
-        let angles=0;
-        while (pos < args.length && (angles || args[pos] !== stop) && args[pos]!==";" && args[pos]!=="=>") {
-          if (args[pos]==="<" && (angles || args[pos-1]==="::")) angles++;
-          else if (args[pos]===">" && angles) angles--;
-          pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
-        }
-        if (angles || start === pos) return -1;
+        pos=expressionEnd(args,pos,stop);
+        if (pos<=start) return -1;
       }
       else if ((kind === "ident" || kind === "ty") && /^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(args[pos] ?? "")) pos++;
       else if (kind === "literal" && /^(?:["'0-9]|true$|false$)/.test(args[pos] ?? "")) pos++;
