@@ -2747,3 +2747,15 @@ Env 的值匯入仍受阻。以下測試把五個列舉中的 Arch 換成 Env，
 兩者在三個執行環境都輸出「外部🧑‍💻 0 1 0 0 18 19 新🦀」。Object.assign 單獨執行時為 0，但在跨模組測試中，Bun 的 explain=json 指出無法辨識 Other 屬性所指的函式及其回傳物件。兩案都未達雙門檻，未啟用 Env 的值輸出。
 
 完整測試 381 項、嚴格型別檢查 303 檔通過。額外的反例 Arch.Other(42) 由 Bun 回報 TS2345。五組匯入稽核報告與前版相同。ARM64 與 x64 整樹各 42 檔完成，輸出及其餘 2,235 檔的錯誤清單不變。
+
+### 匯入列舉用於 matches! 的模式
+
+先前 target::Arch::Other 能建構值，卻無法在 matches! 中辨識 Other(_)。現在從通過相似度檢查的巨集展開結果取得數字成員及唯一字串建構子的名稱，檢查參數型別、匯入路徑、區塊遮蔽與每個模式。對具名群組與模組別名皆可保留函式呼叫形式，例如 !matches!(arch, Arch::Other(_)) 產生 !matches(arch, Arch.Other)。編譯期已確認此種列舉只有一個帶資料的變體，因此執行期可區分數字與物件，不需要呼叫建構子或讀取字串內容。
+
+測試取自 rustc_target/src/spec/consistency.rs 的 Arch、Os、LlvmAbi 判斷及 CfgAbi 三選一模式，將 self 欄位改成測試函式參數。逐一驗證四個列舉的所有數字成員和空字串、外部🧑‍💻、新🦀。另測未知名稱、跨列舉模式、萬用字元用錯位置及被同名匯入或區域變數遮蔽。具名群組相似度 63.31%，模組別名 64.63%。兩種輸出的 ARM64 原生 AOT 皆為 14 個 proven calls，unknown、guarded、causes 皆為 0。ARM64 Bun、原生程式及 QEMU x64 Bun 的十個判斷結果一致。
+
+限制仍包含多欄位或多個帶資料變體、綁定字串內容及 guard。此次沒有翻譯整份 consistency.rs。整樹重建兩個架構皆完成 42 檔，輸出不變。剩下 2,235 檔中只有 rustc_codegen_ssa/src/mir/retag.rs 的第一個錯誤改變，現在能進入 !matches!，但 Rvalue::Ref(..) 和 Rvalue::Use(.., WithRetag::No) 需要一般 tuple 模式。五組匯入稽核報告與前版相同。
+
+另試 Env 數字 enum 搭配 namespace，跨模組測試回報 19 個 computed-name causes。其他 Object.assign 變形也沒有同時通過門檻，未套用。
+
+完整測試通過 382 項，失敗 0 項。Bun check --strict 通過 303 個檔案。

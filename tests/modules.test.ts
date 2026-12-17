@@ -11940,3 +11940,54 @@ pub fn preserve_target_environment(environment: target::Env) -> target::Env { en
     expect(paths["rustc_target/spec"]).toBeUndefined();
   });
 });
+
+test("target consistency patterns verify the imported enum before matching a string payload",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_target/src/spec/consistency.rs");
+  const upstream=readFileSync(file,"utf8");
+  const builtin=(field:string)=>[...upstream.matchAll(/!matches!\(self\.(\w+), \w+::Other\(_\)\)/g)]
+    .find(match=>match[1]===field)![0].replace("self.","");
+  const alternatives=upstream.match(/CfgAbi::SoftFloat \| CfgAbi::Unspecified \| CfgAbi::Other\(_\)/)![0];
+  const body=`pub fn builtin_target_architecture(arch: Arch) -> bool {
+    ${builtin("arch")}
+}
+pub fn builtin_operating_system(os: Os) -> bool {
+    ${builtin("os")}
+}
+pub fn supported_configuration_abi(cfg_abi: CfgAbi) -> bool {
+    matches!(cfg_abi, ${alternatives})
+}
+pub fn builtin_llvm_abi(llvm_abiname: LlvmAbi) -> bool {
+    ${builtin("llvm_abiname")}
+}`;
+  const named="use crate::spec::{Arch, CfgAbi, LlvmAbi, Os};\n"+body;
+  const alias="use crate::spec as spec;\n"+body.replace(/\b(Arch|CfgAbi|LlvmAbi|Os)\b/g,"spec::$1");
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      for (const [kind,source] of [["named",named],["alias",alias]]) {
+        const dest=join(out,arch,kind),m=moduleIndex("compiler",dest,hostCfg(arch)),target=m.target(file);
+        const emit=(rs:string)=>translate(rs,target,m.resolver(file,target,()=>undefined,true));
+        expect(()=>emit(source.replace("Arch::Other","Os::Other"))).toThrow("模式不屬於");
+        expect(()=>emit(source.replace("Arch::Other(_)","Arch::Other"))).toThrow();
+        expect(()=>emit(source.replace("Arch::Other","Arch::AArch64"))).toThrow();
+        expect(()=>emit(source.replace("CfgAbi::SoftFloat","CfgAbi::Missing"))).toThrow();
+        expect(()=>emit(source.replace("!matches!(arch","let arch = os; !matches!(arch"))).toThrow();
+        expect(()=>emit(source.replace("!matches!(arch","use crate::spec as matches; !matches!(arch"))).toThrow();
+        const ts=emit(source);
+        expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+        expect(ts).toContain("!matches(arch, "+(kind==="alias"?"spec.":"")+"Arch.Other)");
+        await Bun.write(target,ts);
+        await m.writePaths(new Map([[file,ts]]));
+        const api=await import(target);
+        const spec=await import(join(dest,"rustc_target/src/spec/mod.enums.ts"));
+        for (const [name,fn] of [["Arch","builtin_target_architecture"],["Os","builtin_operating_system"],
+          ["CfgAbi","supported_configuration_abi"],["LlvmAbi","builtin_llvm_abi"]]) {
+          const cfg=name==="CfgAbi";
+          for (const [id,value] of Object.entries(spec[name])) {
+            if (typeof value==="number") expect(api[fn](value)).toBe(!cfg || ["SoftFloat","Unspecified"].includes(id));
+          }
+          for (const s of ["","外部🧑‍💻","新🦀"]) expect(api[fn](spec[name].Other(s))).toBe(cfg);
+        }
+      }
+    }
+  });
+},120000);

@@ -18,7 +18,7 @@ import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant 
 import { genericChoice, tupleFields, tupleMembers, tupleObject, indexedTuple, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, integerText, type IntegerLiteral } from "./package-constants";
-import { canProjectMacroEnum, macroEnum } from "./macro-enum";
+import { macroEnumPattern, macroEnum } from "./macro-enum";
 import { literalMatch, enumWithMatches, type LiteralMatch, numericEnum, packageEnum } from "./unit-enum";
 import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type EnumNamespace, type ForwardMember } from "./declaration-imports";
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
@@ -3133,12 +3133,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // reached through it. Never substitute a partial module for other uses.
     type EnumView={via:Scope; members:Map<string,{def:SymbolDef;variant?:string}>};
     const enumModules=new Map<string,Map<string,EnumView>>();
-    const macroTypes=new Map<SymbolDef,boolean>();
+    const macroTypes=new Map<SymbolDef,ReturnType<typeof macroEnumPattern>>();
     function typedMacro(def:SymbolDef) {
-      if (!def.expandedEnum || def.layout!=="tuple") return false;
-      if (!macroTypes.has(def)) macroTypes.set(def,canProjectMacroEnum(def.name,def.expandedEnum,
+      if (!def.expandedEnum || def.layout!=="tuple") return;
+      if (!macroTypes.has(def)) macroTypes.set(def,macroEnumPattern(def.name,def.expandedEnum,
         rustPath(def.owner,def.name),path=>staticCow(def.owner,path)));
-      return macroTypes.get(def)!;
+      return macroTypes.get(def);
     }
     const appliedValues=new Map<string,SymbolDef>();
     const stringModules=new Map<string,{via:Scope;members:Map<string,SymbolDef>}>();
@@ -4033,7 +4033,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           for (const {item,original,u} of entries) {
             const name=original.name;
             const view=via===item.def.owner && name===item.def.name ? undefined : {via,local:name};
-            if (directives.groupedVariants && item.def.layout==="tuple" && scalarEnum(item.def)) {
+            if (directives.groupedVariants && item.def.layout==="tuple" && (scalarEnum(item.def) || typedMacro(item.def))) {
               const spec=providers.get(item.def)!;
               requestNamespace(JSON.parse(spec),{via,local:name,variantType:true});
               runtimeCompatUsers.add(resolve(file));
@@ -6908,6 +6908,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (item.via.file===scope.file || load(item.via.file)===undefined) &&
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
       return item?.variant ? undefined : item?.def.layout;
+    };
+    if (aliases && managed) resolveItems.macroPattern=(path,uses)=>{
+      const scope=scopeAt([]);
+      const item=imported(scope,{path,local:path.at(-1)!,glob:false,vis:""},[uses]);
+      if (!item || item.variant || !visible(item,scope) || item.def.owner===scope ||
+          item.def.owner.crate.sourceRoot!==root || load(item.def.owner.file)!==undefined) return;
+      return typedMacro(item.def);
     };
     resolveItems.unitMember=(binding,id)=>{
       const owner=scopeAt([]),item=imported(owner,binding);

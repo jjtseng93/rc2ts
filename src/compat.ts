@@ -365,3 +365,13 @@ export abstract class Struct {
     Object.assign(this, fields);
   }
 }
+
+// Only for verified enums with numeric units and one string constructor.
+// A wildcard matches any payload without constructing a comparison object.
+type StringVariant = { tag: number; v: string };
+export function matches(value: number | StringVariant, ...patterns: (number | ((v: string) => StringVariant))[]): boolean {
+  for (const pattern of patterns) {
+    if (typeof pattern === "function" ? typeof value === "object" : value === pattern) return true;
+  }
+  return false;
+}

@@ -841,6 +841,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect("|");
       return arg + " => " + (tokens[pos + 1] === "{" ? "(" + taggedLiteral() + ")" : guard());
     }
+    if (peek()==="matches" && tokens[pos+1]==="!") return matchesExpression();
     if (take("!")) return "!" + atom();
     if (peek()?.startsWith('"') && tokens[pos + 1] !== ".") return tokens[pos++];
     if (take('""')) {
@@ -1090,23 +1091,53 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return result;
   }
 
-  function matchesChars(): string {
-    expect("!");
-    expect("(");
-    const subject = ident();
+  // A projected string enum has exactly one object variant. Its remaining
+  // variants are numeric, so no tag read or constructor call is needed.
+  function matchesExpression() {
+    sequence("matches","!","(");
+    take("&");
+    const subject=ident(),owner=paramsByName.get(subject);
     expect(",");
+    while (peek()?.startsWith("//")) pos++;
+    take("|");
+    if (peek()?.startsWith("'")) return matchesChars(subject);
+    const shadow=(id:string)=>paramsByName.has(id) || locals.has(id) ||
+      frames.some(frame=>frame.some(u=>u.glob || u.local===id));
+    if (nested.length || bindings.has("matches") || shadow("matches") ||
+        !resolveUse.standardPrelude?.([],["matches"],privateGlobs))
+      throw new SyntaxError("無法確認標準 matches 巨集");
+    if (!owner || locals.has(subject)) throw new SyntaxError("需要未遮蔽的列舉參數 "+subject);
+    const path=owner.split(".");
+    const binding=uses.find(u=>!u.glob && !u.vis && u.local===path[0]);
+    const shape=binding && !shadow(path[0]) && resolveUse.macroPattern?.(path,uses);
+    if (!shape) throw new SyntaxError("無法確認巨集列舉 "+owner);
+    const tests:string[]=[];
+    do {
+      const parts=segments(),id=parts.pop()!;
+      if (parts.join(".")!==owner) throw new SyntaxError("模式不屬於 "+owner);
+      if (id===shape.constructor) sequence("(","_",")");
+      else if (!shape.members.has(id)) throw new SyntaxError("未知的列舉成員 "+id);
+      tests.push(owner+"."+id);
+    } while (take("|"));
+    take(",");
+    expect(")");
+    directives.groupedVariants ??= new Set();
+    imports.add("matches");
+    return "matches("+subject+", "+tests.join(", ")+")";
+  }
+
+  function matchesChars(subject:string): string {
     const tests: string[] = [];
     while (true) {
       while (peek()?.startsWith("//")) pos++;
       if (tests.length && take(")")) break;
       if (tests.length) expect("|");
-      else take("|");
       const ch = peek();
       if (!ch?.startsWith("'\\u{")) throw new SyntaxError("matches! 目前只支援 Unicode 字元選項");
       pos++;
       tests.push(ch);
     }
-    return "return [" + tests.join(", ") + "].includes(" + subject + ");";
+    return "[" + tests.join(", ") + "].includes(" + subject + ")";
   }
 
   function stringMatch(subject:string,indent:string) {
@@ -1375,7 +1406,6 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("unreachable");
       return "unreachable();";
     }
-    if (take("matches")) return matchesChars();
     if (!take("if")) return "return " + condition(undefined,expected) + ";";
     const conditions: string[] = [];
     const test = condition(conditions);
@@ -4979,7 +5009,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const grouped=directives.groupedVariants;
   if (grouped?.size) {
     for (let i=0;i<items.length;i++) items[i]=items[i].replace(
-      /^(    public \w+!: .+)$/gm,line=>line.replace(/Variant<typeof (\w+)>/g,
+      /^(    public \w+!: .+|    \w+: Variant<typeof \w+>,?)$/gm,line=>line.replace(/Variant<typeof (\w+)>/g,
         (text,id)=>grouped.has(id) ? id : text));
     if (!items.some(item=>item.includes("Variant<"))) imports.delete("type Variant");
   }

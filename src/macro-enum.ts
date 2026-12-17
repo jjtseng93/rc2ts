@@ -37,17 +37,17 @@ function renderMacroEnum(name:string,body:string[],key:string,isCow:(path:string
     "    "+constructor+": (v: string) => ({ tag: "+members.size+" as const, v })",
     "} as const;",
   ].join("\n") : unitEnum(name,[...members].map(name=>({name,docs:[]})));
-  return {source:"pub enum "+name+" { "+body.join(" ")+" }",ts};
+  return {source:"pub enum "+name+" { "+body.join(" ")+" }",ts,constructor,members};
 }
 
 // A type-only reference may still use an opaque declaration when the
 // runtime representation is unavailable. Value uses must pass the gate.
-export function canProjectMacroEnum(...args:Parameters<typeof renderMacroEnum>) {
+export function macroEnumPattern(...args:Parameters<typeof renderMacroEnum>) {
   try {
-    const {source,ts}=renderMacroEnum(...args);
-    return similarity(source,ts)>=0.6;
+    const {source,ts,members,constructor}=renderMacroEnum(...args);
+    if (constructor && similarity(source,ts)>=0.6) return {members,constructor};
   } catch (error) {
-    if (error instanceof SyntaxError) return false;
+    if (error instanceof SyntaxError) return;
     throw error;
   }
 }
