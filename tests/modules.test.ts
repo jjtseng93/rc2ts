@@ -3242,6 +3242,41 @@ test("external enum namespaces merge erased types and retain only live increment
   });
 });
 
+test("no_std macro reexports preserve sysroot enum identity and visibility",async()=>{
+  const rs=`use crate::exports::Ordering;
+pub fn compare_signed(is_less: bool) -> Ordering {
+    if is_less { Ordering::Less } else { Ordering::Greater }
+}
+pub fn compare_equal(is_equal: bool) -> Ordering {
+    if is_equal { Ordering::Equal } else { Ordering::Less }
+}`;
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"#![no_std]\nmod exports;\n"+rs,
+    "src/exports.rs":"forward!(Ordering); pub use core::cmp::Ordering as Order; use core::cmp::Ordering as Hidden;",
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/core/src/lib.rs":`pub mod cmp { pub enum Ordering { Less = -1, Equal = 0, Greater = 1 } }
+pub mod prelude { pub mod rust_2024 { pub use crate::forward; } }
+#[macro_export] macro_rules! forward { ($n:ident)=>{pub use core::cmp::$n;} }`,
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs");
+    for (const arch of ["arm64","x64"]) {
+      const index=moduleIndex(src,join(out,arch),hostCfg(arch),undefined,join(src,"../sys"));
+      const target=index.target(file);
+      const render=(s:string)=>translate(s,target,index.resolver(file,target,()=>undefined,true));
+      const ts=render(rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain('import { Ordering } from "dep:sysroot-core::cmp::Ordering";');
+      expect(render(rs.replace("exports::Ordering","exports::Order as Ordering"))).toBe(ts);
+      expect(()=>render(rs.replace("exports::Ordering","exports::Hidden as Ordering"))).toThrow();
+      await Bun.write(target,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      expect([api.compare_signed(true),api.compare_signed(false),api.compare_equal(true)]).toEqual([-1,1,0]);
+    }
+  });
+});
+
 test("sysroot numeric enums share type and value identity through std, core and local uses",async()=>{
   const pkg=(name:string)=>'[package]\nname="'+name+'"\nedition="2024"';
   const rs=`use std::cmp::Ordering;

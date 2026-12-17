@@ -3268,6 +3268,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
            (def.layout==="tuple" && directives.typeUses?.has(u.local)) ||
            (scope.qualified.has(u.local) && !(directives.methodImpl && directives.typeUses?.has(u.local)))));
         let publicPath:string|undefined;
+        // A local pub use can forward a sysroot enum even when its module
+        // consists of macro invocations we cannot emit as TypeScript yet.
+        if (!u.vis && !u.glob && !item.variant && via.crate.sourceRoot===root &&
+            standardCrate(def.owner.crate) && item.vis==="pub" && visible(item,scope) &&
+            externalEnum(reference(def),false)) {
+          item=reference(def);
+        }
         if ((def.expandedEnum || runtime) && via!==def.owner && via!==scope && def.owner.file!==scope.file &&
             via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root && !via.inline.length &&
             !def.owner.inline.length && !item.route &&
