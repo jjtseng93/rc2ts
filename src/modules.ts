@@ -1,3 +1,4 @@
+import { genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
 import { builderActions } from "./field-method";
@@ -126,6 +127,8 @@ type SymbolDef = {
   kind: string;
   module?: Scope;
   companionMacro?:SymbolDef;
+  slots?:Set<string>;
+  genericTuple?:ReturnType<typeof genericTuple>;
   associatedBody?:string[];
   plainBounds?:string[];
   compositeAlias?:{region:string;body:string[]};
@@ -382,6 +385,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         }
       }
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
+        def.slots=traitSlots(tokens,end+2);
         if (!lifetimeOnly && tokens[open]==="=") {
           const parts=tokens.slice(open+1,itemEnd(tokens,end)-1).join(" ").split(" + ");
           if (parts.every(path=>/^\w+( :: \w+)?$/.test(path)))
@@ -506,6 +510,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           def.expandedEnum=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
           if (!def.unitOnly) def.layout="tuple";
         }
+        if (tuples && !fields && !depth && !foreign && vis==="pub" && def.parameters?.length===1 && !def.lifetimes)
+          def.genericTuple=genericTuple(tokens,end+1,brace);
         if (tuples && !depth && !foreign && def.parameters?.length===1 && !def.lifetimes)
           def.choice=genericChoice(tokens,end+1);
         if (tuples && !depth && !def.choice) def.layout="tuple";
@@ -893,8 +899,33 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     indexedEnums.set(def,result);
     return result;
   }
+  type TupleShape={code:string;deps:Map<string,SymbolDef>};
+  const tupleShapes=new WeakMap<SymbolDef,TupleShape|null>();
+  function genericShape(def:SymbolDef) {
+    const input=def.genericTuple;
+    if (!input || def.owner.crate.sourceRoot!==root || def.owner.inline.length) return;
+    if (tupleShapes.has(def)) return tupleShapes.get(def);
+    const valid=(item:Resolved|undefined)=>item && !item.variant && visible(item,def.owner) &&
+      item.def.owner.crate.sourceRoot===root && !item.def.owner.inline.length && item.def.vis==="pub" &&
+      !item.def.generated && !item.def.inferred && !item.def.foreign && !item.def.expansion;
+    const trait=follow(def.owner,[input.bound]);
+    if (!trait || !valid(trait) || !trait.def.slots || [...input.slots].some(s=>!trait.def.slots!.has(s))) return;
+    const deps=new Map<string,SymbolDef>();
+    const code=tupleShape(input,(path,arity)=>{
+      const item=follow(def.owner,path),local=path.at(-1)!;
+      if (!item || !valid(item) || [def.name,input.bound,input.param].includes(local)) return false;
+      const dep=item.def;
+      if (dep===def || dep.lifetimes || dep.parameters?.length!==arity ||
+          !["enum","struct","type"].includes(dep.kind) || (deps.has(local) && deps.get(local)!==dep)) return false;
+      deps.set(local,dep);
+      return true;
+    });
+    const shape=code ? {code,deps} : null;
+    tupleShapes.set(def,shape);
+    return shape;
+  }
   function projectable(def:SymbolDef) {
-    return !!def.enumBody && (def.unitOnly || !!stringEnum(def) || !!indexEnum(def));
+    return !!genericShape(def) || (!!def.enumBody && (def.unitOnly || !!stringEnum(def) || !!indexEnum(def)));
   }
   function projectUnit(def:SymbolDef,body:string[],key:string) {
     const projection=numericEnum(def.name,body,key,def.deriveDefault);
@@ -2393,17 +2424,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       function enumProvider(item:Resolved,options:{
         qualified?:boolean; runtime?:boolean; publicPath?:string; view?:{via:Scope;local:string;variant?:string;types?:string}
-      }) {
+      }):string|undefined {
         const {qualified,runtime,publicPath,view}=options;
         const {def,via}=item;
         const body=def.expandedEnum ?? ((qualified || runtime) && projectable(def) ? def.enumBody : undefined);
-        if (!aliases || !managed || !body || via!==def.owner || via===scope ||
+        const shape=(qualified || runtime) && genericShape(def);
+        if (!aliases || !managed || (!body && !shape) || via!==def.owner || via===scope ||
             via.crate.sourceRoot!==root || (via.inline.length && !qualified) || item.route || def.inferred ||
             def.generated || def.expansion || def.external || load(via.file)!==undefined) return;
         const key=publicPath ?? rustPath(via,def.name);
         const indexed=indexEnum(def);
         const base=target(via.file).replace(/\.ts$/,"."+[...via.inline,def.name].join("."));
-        const output=indexed ? join(base,basename(base)+".enum.ts") : base+".enum.ts";
+        const output=indexed || shape ? join(base,basename(base)+".enum.ts") : base+".enum.ts";
         let projection:ReturnType<typeof indexedTuple>|undefined;
         if (indexed) {
           const types=new Map<string,{name:string;spec:string}>();
@@ -2416,18 +2448,39 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               types.set(id,{name:id,spec:compatSpecifier});
             }
           }
-          projection=indexedTuple(def.name,indexed.items,types,key,body);
+          projection=indexedTuple(def.name,indexed.items,types,key,body!);
           const helper=projection.helper;
           dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::tuple",join(base,"tuple.ts"),()=>helper);
         }
+        if (shape) {
+          const imports:string[]=[];
+          for (const [local,dep] of shape.deps) {
+            const id=rustPath(dep.owner,dep.name),binding=local===dep.name ? local : dep.name+" as "+local;
+            if (indexEnum(dep)) {
+              const spec=enumProvider(reference(dep),{runtime:true});
+              if (!spec) throw new SyntaxError("無法載入列舉欄位 "+id);
+              runtimeCompatUsers.add(resolve(file));
+              imports.push(`export type ${local} = import("${compatSpecifier}").Variant<typeof import("${spec}").${dep.name}>;`);
+              continue;
+            }
+            const types=declaredTypes(dep.owner);
+            const spec=dep.unitOnly ? ordinalSpec(dep) : types.has(dep.name) && requestTypes(dep.owner,types,id);
+            if (!spec) throw new SyntaxError("無法載入泛型欄位 "+id);
+            imports.push(`export type { ${binding} } from "${spec}";`);
+          }
+          const helper=tupleConstructors(def.genericTuple!,key,shape.code,basename(output,".ts"),imports);
+          dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::fields",join(base,"types.ts"),()=>helper);
+        }
         const spec=enumPaths.request(resolve(file),key,output,()=>{
+          if (shape) return shape.code;
           if (projection) return projection.code;
+          if (!body) throw new SyntaxError("缺少列舉內容 "+key);
           if (def.unitOnly) return projectUnit(def,body,key);
           if (def.expandedEnum) return macroEnum(def.name,body,key,path=>staticCow(via,path));
           return projectString(def,key);
         });
         if (!qualified) providers.set(def,JSON.stringify(spec));
-        if (qualified) requestNamespace(spec,view ?? (indexed ? {via,local:def.name} : undefined));
+        if (qualified) requestNamespace(spec,view ?? (indexed || shape ? {via,local:def.name} : undefined));
         return spec;
       }
       function specifier(dep: Scope, item: Resolved,record=true): string {
@@ -4192,7 +4245,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         throw new SyntaxError("路徑不是型別 "+path.join("::"));
       }
       if (type && !nested.length && !inBlock && aliases && managed && !absolute && !anchored &&
-          !stringEnum(item.def) && !indexEnum(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
+          !stringEnum(item.def) && !indexEnum(item.def) && !genericShape(item.def) && item.via!==scope && item.name===path.at(-1) && (!local || (path.length===typeParents.length+2 &&
           scope.uses.some(u=>!u.vis && !u.glob && u.local===first)))) {
         // Keep crate-visible names out of the public type namespace. All
         // members of one local module path must select the same namespace.
@@ -4240,7 +4293,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           enumModules.set(first,modules);
           const name=alias+"."+path[last];
           if (!forwarded && def.unitOnly) qualifiedUnits.set(name,def);
-          return {name:name+variantSuffix,layout:def.layout};
+          return {name:name+variantSuffix,layout:def.layout,generic:!!genericShape(def)};
         }
         wholeModules.add(first);
       }
@@ -4259,7 +4312,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!namespace || enumPath.at(-1)!==exported) throw new SyntaxError("無法綁定列舉 "+path.join("::"));
         const name=namespace+"."+exported;
         if (!forwarded && def.unitOnly) qualifiedUnits.set(name,def);
-        return {name:name+variantSuffix,layout:def.layout,
+        return {name:name+variantSuffix,layout:def.layout,generic:!!genericShape(def),
           binding:{...use,path:enumPath,local:namespace,enumNamespace:true}};
       }
       let binding:Use|undefined;

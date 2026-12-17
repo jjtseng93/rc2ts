@@ -7268,3 +7268,74 @@ test("InferTy preserves six index and u32 constructors across glob reexports and
     }
   });
 });
+
+test("TyKind imports keep generic fields, fixed tuple arities and nested InferTy identity",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_middle/src/ty/typetree.rs");
+  const raw=readFileSync(join(root,"rustc_type_ir/src/ty_kind.rs"),"utf8");
+  const declaration=raw.match(/pub enum TyKind<I: Interner> \{[^]+?\n\}/)![0];
+  const names=Array.from(declaration.matchAll(/^    (\w+)(?:\(.*\))?,/gm),m=>m[1]);
+  expect(names).toHaveLength(30);
+  const explicit=["Alias","Placeholder"];
+  const src="use crate::ty::{"+names.filter(n=>!explicit.includes(n)).join(", ")+", IntVar};\n"+
+    "use rustc_type_ir::TyKind::{"+explicit.join(", ")+"};";
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),m=moduleIndex(root,dest,hostCfg(arch));
+      const r=m.resolver(file,m.target(file),()=>undefined,true);
+      const ts=translate(src,m.target(file),r);
+      expect(ts).toContain("const Slice = TyKind.Slice;");
+      expect(ts).toContain("const IntVar = InferTy.IntVar;");
+      await Bun.write(m.target(file),ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const paths=JSON.parse(readFileSync(join(dest,"tsconfig.json"),"utf8")).compilerOptions.paths;
+      const code=readFileSync(join(dest,paths["enum:rustc_type_ir::ty_kind::TyKind"][0]),"utf8");
+      expect(similarity(declaration,code)).toBeGreaterThanOrEqual(.6);
+      expect(code).toContain('Slice: [I["Ty"]]');
+      expect(code).toContain('FnDef: [I["FunctionId"], ty.Binder<I, I["GenericArgs"]>]');
+      expect(code).toContain('Ref: [ty.Region<I>, I["Ty"], ty.Mutability]');
+      const probe=join(dest,"probe.ts");
+      await Bun.write(probe,ts+`
+        const constructors={${names.join(", ")}};
+        const arities=[0,0,1,1,1,2,1,0,2,2,1,2,3,2,2,1,2,2,2,2,2,0,1,3,2,1,2,1,1,1];
+        for (const [i,fn] of Object.values(constructors).entries()) {
+          const n=arities[i];
+          if (!n) { if(fn!==i) throw globalThis.Error("unit "+i); continue; }
+          const args=globalThis.Array.from({length:n},(_,j)=>i*10+j);
+          if (fn.length!==n || JSON.stringify(fn(...args))!==JSON.stringify({["v"+i]:n===1?args[0]:args}))
+            throw globalThis.Error("payload "+i);
+        }
+        console.log(Slice("中文👩🏽‍💻").v10,Infer(IntVar(42)).v28.v1);
+      `);
+      const run=Bun.spawnSync([process.execPath,probe]);
+      expect(run.stderr.toString()).toBe("");
+      expect(run.stdout.toString().trim()).toBe("中文👩🏽‍💻 42");
+    }
+  });
+});
+
+test("generic enum imports verify associated types and nested argument arities at the definition",async()=>{
+  const cases=[
+    "T::Missing", "T::Private", "Wrapper<T, T::Item>", "Wrapper", "T::Item<u32>",
+    "T::Item = 2", "T::Item, Missing", "T::Item, T::Other", "T::Item, other::Hidden",
+  ];
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub trait Context: Copy {
+        type Item;
+        fn unrelated() { type Private = (); }
+        type Other<'a>;
+      }
+      pub struct Wrapper<T>(T);
+      mod other { struct Hidden; }
+      ${cases.map((field,i)=>"pub enum Bad"+i+"<T: Context> { Good(T::Item), Bad("+field+") }").join("\n")}
+    `,
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed::Wrapper;",
+  },async(root,out)=>{
+    const m=moduleIndex(root,out),file=join(root,"client/src/lib.rs");
+    for (const [i] of cases.entries())
+      expect(()=>translate("use renamed::Bad"+i+"::Good;",m.target(file),
+        m.resolver(file,m.target(file),()=>undefined,true))).toThrow();
+  });
+});

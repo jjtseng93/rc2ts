@@ -410,6 +410,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (ref.packageType.compiler && regions.length && (inSignature || args.length)) return withRegions(ref.name,regions,args);
         return ref.name+(args.length ? "<"+args.join(", ")+">" : "");
       }
+      if (ref.generic) {
+        const {args,regions}=typeArguments(ref.name);
+        if (args.length!==1 || regions.length) throw new SyntaxError("無法確認泛型列舉參數 "+ref.name);
+        return ref.name+"<"+args[0]+">";
+      }
       if (ref.layout==="tuple") imports.add("type Variant");
       const ty=ref.layout==="tuple" ? "Variant<typeof "+ref.name+">" : ref.layout==="payload" ? ref.name+"Value" : ref.name;
       if (ref.layout) layouts.set(ref.name,ref.layout);

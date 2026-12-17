@@ -1818,3 +1818,13 @@ rustc_type_ir/src/ty_kind.rs 的 InferTy 有六個單欄位變體。解析器在
 實際依賴與鎖定檔下，兩架構各 261 檔嚴格檢查通過。另測得 FloatVar(IntVid.from_u32(2)) 與 TyVar(3) 都會在型別檢查被拒絕。Bun、ARM64 原生、QEMU x64 的六種值與函式身分一致。ARM64 Native AOT proven 17、guarded 0、unknown 3、causes 0。只建立三種索引的對照組也有 unknown 3、causes 0。這一階段尚未處理 InferTy 的格式化、雜湊與外層泛型 TyKind 的建構和解構。
 
 完整測試 246 項通過。ARM64 與 x64 的輸出樹、未完成清單和合併匯入稽核均與前版相同，各有 26 份完整檔案。
+
+### 泛型 TyKind 建構與匯入（30 個變體已驗證）
+
+從 rustc_type_ir/src/ty_kind.rs 解析只有一個 trait 約束參數的泛型列舉，遞迴核對每個欄位的宣告、可見性和型別參數個數。對 I::Ty 等 13 個關聯型別，只接受 Interner 直接宣告的非泛型成員。產生的 TyKindFields 保留巢狀 Binder 和各個欄位順序，types.ts 提供聯集型別及固定參數個數的建構函式。無資料變體使用原始位置，單一欄位沿用 vN，多欄位放在 vN 的有序 tuple。Infer 欄位與既有 InferTy 模組共用型別。
+
+上游 TyKind 宣告和產生的欄位模組含匯入及重匯出相似度 68.09%，輔助檔 types.ts 另計。測試從 crate::ty 匯入 28 個變體，Alias 與 Placeholder 先以 rustc_type_ir::TyKind 路徑匯入，避免與同名型別混淆。逐一核對 30 個變體的參數個數、位置和資料順序。兩架構各 270 檔嚴格檢查通過，Bun、ARM64 原生和 QEMU x64 結果相同。ARM64 Native AOT proven 7、guarded 0、unknown 1、causes 0。
+
+大部分欄位以數字測試資料搭配 as never 檢查執行期排列。另以具體的字串型別測試 Slice 和 UTF-8 emoji，以實際 IntVid 測試 Infer(IntVar(...))。這些測試不代表已建立完整 TyCtxt。未指定的關聯型別保留 unknown，尚未翻譯 Interner 方法、完整 ty_kind.rs 或 typetree_from_ty_impl_inner 的 match。
+
+完整測試 248 項通過。整樹兩架構各 26 份完整檔案，匯入稽核報告和輸出與上一版相同。
