@@ -137,6 +137,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 若方法經過 `type` 別名，查詢會逐層回到別名定義處解析右側的型別路徑。例如 [sty.rs](compiler/rustc_middle/src/ty/sty.rs) 的 `Unnormalized<'tcx, T>` 指向 `ir::Unnormalized<TyCtxt<'tcx>, T>`。`resolvePath` 查詢 `Unnormalized` 時保留別名，查詢 `Unnormalized::skip_norm_wip` 時則回傳 [rustc_type_ir 中的方法](compiler/rustc_type_ir/src/unnormalized.rs)。這一步只用於定位定義，尚未檢查泛型引數是否滿足約束。
 
+查詢標準庫原始碼時，`#[prelude_import]` 指定的模組提供整個 crate 的預設名稱。它可與其他 attribute 並列。這讓 `core` 即使宣告 `#![no_core]`，仍能從自己指定的 prelude 找到 `Default`。區域明確匯入和同名宣告優先，`#![no_implicit_prelude]` 會停用這層查詢。
+
 透過 trait 名稱查詢時，`Provenance::get_alloc_id` 會指向 [pointer.rs 的 trait 宣告](compiler/rustc_middle/src/mir/interpret/pointer.rs)。提供 `../rust/library` 後，一般路徑還能查到各 edition 的前置匯入，例如 `Into::into` 和 `Option::is_some`。本地宣告和明確匯入優先，`#![no_std]` 改查 core，`#![no_implicit_prelude]` 停用前置匯入。對 `Cow::from`、`Vec::into` 及 `Region::to_string` 這類由泛型實作提供的方法，查詢結果的 `traitDeclaration` 會標明 trait 名稱。這能定位宣告，選擇實際方法本體仍需要呼叫端的型別。這些方法仍不能直接用 `use` 匯入。
 
 查詢 `FlatSet::<Scalar>::BOTTOM` 時，會先查型別自身的關聯常數，再查作用域內的 trait。這裡的 `kind` 是 `const`，`traitDeclaration` 是 [HasBottom](compiler/rustc_mir_dataflow/src/framework/lattice.rs)。`const fn` 仍回報 `fn`。這項查詢不會把關聯常數加入模組的 `use` 清單。

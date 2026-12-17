@@ -3071,3 +3071,9 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 外部套件 `object` 的 ELF 檔頭型別和 `FileHeader` 在不同模組。32 位元及 64 位元的 impl 都沿用 trait 提供的 `parse`，所以只索引 impl 明寫的方法會漏查。現在會核對作用域內的 trait、接收型別與相符的具名 impl。只有 trait 已提供方法本體或常數初始值時，才能從省略該項目的 impl 回查宣告。明確覆寫仍優先，缺少必要方法時不會推測實作。
 
 兩架構都定位 190／203 處泛型路徑，其中 60 處為 trait 宣告，原有回呼的 JSON 逐位元組不變。38 項相關測試、634 項斷言及 307 檔嚴格型別檢查通過。這一步不涉及 TS 產生，未重跑 Native AOT。
+
+### 明確指定的 prelude
+
+標準庫的 `#[prelude_import]` 與萬用匯入之間還有 `#[allow(unused)]`。過去這會讓該匯入變成普通 glob，子模組查詢 `BuildHasherDefault` 的 impl 時便找不到 `Default`。現在按照 rustc_resolve/src/build_reduced_graph.rs 的做法，獨立記錄 prelude 模組，在一般名稱查詢時才用它補足缺少的名稱。測試涵蓋子模組、同名宣告、明確匯入、私有項目及停用預設匯入。
+
+兩架構各定位 191／203 處泛型路徑，含 61 處 trait 宣告。一般回呼報告與前版相同。五組匯入稽核合計涵蓋 2,277 檔且零失敗，報告、整樹輸出及診斷均未改變。307 檔嚴格型別檢查通過，未重跑 Native AOT。

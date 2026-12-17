@@ -70,6 +70,7 @@ type Crate = {
   rustcPrivate?:boolean;
   noStd?:boolean;
   noCore?:boolean;
+  explicitPrelude?:{scope:Scope;path:string[]};
   procMacro?:boolean;
   conditional?:Set<string>;
   target?: "unit"|"integration"|"standalone"|"fragments";
@@ -321,9 +322,19 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (debugAt===i || derived("Debug")) debugAt=after;
       // #[prelude_import] supplies implicit fallback names. It is not
       // a normal glob and must not shadow an explicit module or crate.
-      if (tokens[i+2]==="prelude_import" && tokens[groupEnd(tokens,i+1)]==="use") {
-        i=itemEnd(tokens,groupEnd(tokens,i+1));
-        continue;
+      if (tokens[i+2]==="prelude_import") {
+        let start=after;
+        while (tokens[start]==="#" && tokens[start+1]==="[") start=groupEnd(tokens,start+1);
+        if (tokens[visibility(tokens,start).end]==="use") {
+          const directive:Directives={uses:[],modules:[]};
+          const next=readDirective(tokens,start,directive);
+          const [use]=directive.uses;
+          if (use?.glob && directive.uses.length===1) {
+            scope.crate.explicitPrelude={scope,path:use.path};
+            i=next;
+            continue;
+          }
+        }
       }
       if (tokens[i+2] === "macro_use") {
         macroUse = true;
@@ -7230,9 +7241,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return sysroot.get(crate.name)===crate;
   }
 
+  function explicitPrelude(from:Scope) {
+    const prelude=from.crate.explicitPrelude;
+    if (prelude && !from.noImplicitPrelude)
+      return follow(prelude.scope,prelude.path,new Set(),false,true);
+  }
+
   // This fallback belongs to ordinary paths, never to use declarations.
   function preludeItem(from:Scope,name:string) {
-    if (from.typePrelude===false || !/^\w+$/.test(name) || from.uses.some(u=>!u.glob && u.local===name)) return;
+    if (!/^\w+$/.test(name) || from.noImplicitPrelude || from.uses.some(u=>!u.glob && u.local===name)) return;
+    if (from.crate.explicitPrelude) {
+      const prelude=explicitPrelude(from);
+      const item=prelude && member(prelude,name,new Set());
+      return item && visible(item,from) ? item : undefined;
+    }
+    if (from.typePrelude===false) return;
     const origin=from.typePrelude ?? "std",lib=sysroot.get(origin);
     if (!lib) return;
     const item=follow(from,["",origin,"prelude","rust_"+from.crate.edition,name]);
@@ -7272,8 +7295,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (let i=0;i<frames.length;i++) imports(from,frames[i],frames.slice(i));
     collect(from);
-    if (from.typePrelude!==false && sysroot.has(from.typePrelude ?? "std")) {
-      const edition=follow(from,["",from.typePrelude ?? "std","prelude","rust_"+from.crate.edition]);
+    if (from.crate.explicitPrelude || from.typePrelude!==false && sysroot.has(from.typePrelude ?? "std")) {
+      const edition=from.crate.explicitPrelude ? explicitPrelude(from)
+        : follow(from,["",from.typePrelude || "std","prelude","rust_"+from.crate.edition]);
       if (edition?.def.module) for (const id of globNames(edition)) {
         // Macro-only reexports can hide private modules of the same name.
         // Probe the type namespace before checking the actual binding.

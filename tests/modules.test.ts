@@ -13556,3 +13556,42 @@ test("provided trait items need a matching impl and an in-scope trait",async()=>
     expect(()=>at("h")).toThrow("trait 方法不明確");
   });
 });
+
+test("explicit prelude imports survive stacked attributes and stay out of use paths",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`#![no_core]
+      mod defaults {
+        pub trait Create { fn create() -> Self; }
+        pub struct Value;
+        struct Private;
+      }
+      #[prelude_import]
+      #[allow(unused)]
+      use crate::defaults::*;
+      mod child;
+      mod disabled;
+      mod local;
+      mod other { pub struct Value; }
+      mod imported;`,
+    "library/src/child.rs":`pub struct Item<T>(T);
+      impl<T> Create for Item<T> { fn create() -> Self { loop {} } }
+      fn run() { Item::<u8>::create(); }`,
+    "library/src/disabled.rs":"#![no_implicit_prelude]",
+    "library/src/local.rs":"pub struct Value;",
+    "library/src/imported.rs":"use crate::other::Value;",
+  },async(root,out)=>{
+    const m=moduleIndex(root,out);
+    const file=(id:string)=>join(root,"library/src/"+id+".rs");
+    const query=(id:string,...path:string[])=>m.resolvePath(file(id),path);
+    expect(query("child","Value")?.inline).toEqual(["defaults"]);
+    expect(query("child","Private")).toBeUndefined();
+    expect(query("child","crate","Value")).toBeUndefined();
+    expect(query("child","self","Value")).toBeUndefined();
+    expect(query("disabled","Value")).toBeUndefined();
+    expect(query("local","Value")?.file).toBe(file("local"));
+    expect(query("imported","Value")?.inline).toEqual(["other"]);
+    const pos=readFileSync(file("child"),"utf8").indexOf("Item::<");
+    expect(m.resolvePathAt(file("child"),pos)?.traitDeclaration).toBe("Create");
+  });
+});
