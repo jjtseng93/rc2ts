@@ -253,6 +253,18 @@ function recordFlags(scope:Scope,path:string[],args:string[],source:string) {
   if (def && def.kind==="struct" && def.vis==="pub") def.flags={path,args,source};
 }
 
+function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
+  // A macro may add impls after the first lookup in this crate.
+  const impl=namedTraitImpl(tokens,start);
+  if (impl) {
+    (scope.namedImpls ??= []).push(impl);
+    scope.crate.implIndex=undefined;
+  }
+  const count=scope.inherentFunctions?.size ?? 0;
+  scope.inherentFunctions=indexInherentFunctions(tokens,start,end,scope.inherentFunctions);
+  if ((scope.inherentFunctions?.size ?? 0)>count) scope.crate.implIndex=undefined;
+}
+
 // Read module-level declarations only. Never treat a use inside a function,
 // a string, or a comment as part of the enclosing module.
 function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
@@ -441,7 +453,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const dispatch=enumDispatch(tokens,end);
         if (dispatch) def.dispatch={...dispatch,source:tokens.slice(i,dispatch.end).join(" ")};
       }
-      if (kind==="type" && !foreign && !depth) def.receiverPath=aliasReceiver(tokens,end+2);
+      if (kind==="type" && !foreign) def.receiverPath=aliasReceiver(tokens,end+2);
       if (kind==="type" && vis==="pub" && !foreign && !depth && tokens[end+2]==="=" && tokens[end+3]==="dyn")
         def.dynamicBounds=tokens.slice(end+4,itemEnd(tokens,end)-1);
       if (kind==="struct" && !depth && !foreign && tokens[end+2]===";") def.unitStruct=true;
@@ -677,17 +689,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
-      if (!depth && !foreign) {
-        // A proc macro may add impls after the first lookup in this crate.
-        const impl=namedTraitImpl(tokens,end);
-        if (impl) {
-          (scope.namedImpls ??= []).push(impl);
-          scope.crate.implIndex=undefined;
-        }
-        const count=scope.inherentFunctions?.size ?? 0;
-        scope.inherentFunctions=indexInherentFunctions(tokens,end,i,scope.inherentFunctions);
-        if ((scope.inherentFunctions?.size ?? 0)>count) scope.crate.implIndex=undefined;
-      }
+      if (!foreign) indexImpl(scope,tokens,end,i);
       if (!foreign && !depth && tokens[end+2]==="for" && tokens[end+4]==="{") {
         const impls=scope.unitImpls ??= new Map(),unit=tokens[end+3];
         const traits=impls.get(unit) ?? new Set<string>();
@@ -1892,6 +1894,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
         }
       } else if (body[start]==="impl") {
+        indexImpl(scope,body,start,end);
         scanLocals(scope,body,start,end,[],scope.textual,depth);
       } else if ((body[start]==="extern" && body[start+1]==="crate") ||
           (body[start+1]==="!" && scope.rules.has(body[start])) ||

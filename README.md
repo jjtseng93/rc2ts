@@ -121,7 +121,7 @@ console.log(index.resolvePath(file, ["crate", "registry", "Registry", "current_n
 console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]));
 ```
 
-目前支援 `impl Type`、參數逐一對應的 `impl<T> Type<T>` 和附帶 `where` 子句的實作。索引可辨認 [RangeSet](compiler/rustc_data_structures/src/range_set.rs) 的 `new` 及 [WorkerLocal](compiler/rustc_data_structures/src/sync/worker_local.rs) 的 `new<F>`。只針對特定型別的 `impl Type<u8>` 仍需額外解析。
+目前支援 `impl Type`、參數逐一對應的 `impl<T> Type<T>` 和附帶 `where` 子句的實作。生命週期可只用在方法簽名，例如 [VirtualIndex](compiler/rustc_codegen_ssa/src/meth.rs) 的實作。巨集展開產生的型別別名與方法也會加入索引。索引可辨認 [RangeSet](compiler/rustc_data_structures/src/range_set.rs) 的 `new` 及 [WorkerLocal](compiler/rustc_data_structures/src/sync/worker_local.rs) 的 `new<F>`。只針對特定型別的 `impl Type<u8>` 仍需額外解析。
 
 在 `compiler/` 裡，同一個型別的實作可以分散在同一 crate 的不同模組。索引依每個 `impl` 所在模組的匯入、別名和可見性查找型別。例如從 `compiler/rustc_ast/src/ast.rs` 查詢 `rustc_span::Span::new` 會找到 [span_encoding.rs](compiler/rustc_span/src/span_encoding.rs)，查詢 `rustc_span::Span::with_root_ctxt` 則會找到 [lib.rs](compiler/rustc_span/src/lib.rs)。查詢結果指向函式實作的位置。
 

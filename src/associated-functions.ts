@@ -41,7 +41,7 @@ export function aliasReceiver(t:string[],start:number) {
 }
 
 // A specialized impl (e.g. impl Pool<u8>) cannot supply a method for
-// arbitrary Pool<T>. Require a one-to-one binding of the impl parameters.
+// arbitrary Pool<T>. Only lifetime parameters may be absent from the receiver.
 function receiver(t:string[],i:number,end:number) {
   const params=t[i]==="<" ? list(t,i) : {next:i,parts:[]};
   if (!params) return;
@@ -50,13 +50,13 @@ function receiver(t:string[],i:number,end:number) {
   while (t[i]==="::") { i++; path.push(t[i++]); }
   if (path.some(part=>!/^\w+$/.test(part))) return;
   if (params.parts.length) {
-    if (t[i]!=="<") return;
-    const args=list(t,i);
-    if (!args || args.parts.length!==params.parts.length) return;
+    const args=t[i]==="<" ? list(t,i) : {next:i,parts:[]};
+    if (!args) return;
     const names=new Set(params.parts.map(p=>p[0]==="const" ? p[1] : p[0]==="'" ? "'"+p[1] : p[0]));
     for (const arg of args.parts) {
       if (arg.length!==(arg[0]==="'" ? 2 : 1) || !names.delete(arg.join(""))) return;
     }
+    if ([...names].some(id=>!id.startsWith("'"))) return;
     i=args.next;
   }
   // Only accept a where clause after the complete type. In particular,

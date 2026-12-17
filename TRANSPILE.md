@@ -3003,3 +3003,9 @@ ARM64 和 x64 抽查結果相同，均定位 354／388 處。
 曾將所有匯入當成路徑前綴查詢，使 rand::rng 指向私有模組而遮蔽同名公開函式，連帶影響不相關的 String::clone。修正後以一般 use 規則查找末段，並加入同名模組與函式的回歸案例。
 
 提供標準庫及鎖定依賴後，新增 rustc_mir_build 的 BasicBlock::unit，原先定位的 354 處全部保留。ARM64 和 x64 均定位 355／388 處。兩項測試共 15 項斷言通過，Bun check --strict 通過 306 檔。
+
+### 巨集展開的型別別名、impl 和獨立生命週期
+
+已讓模組內即時與延後展開的 impl 共用同一個索引流程。型別別名也保留展開後的目標路徑。以 rustc_apfloat 為例，Half、Single、Double、Quad 的 from_bits 現在都能透過 IeeeFloat 和 Float 找到 trait 宣告。原有的接收者檢查要求 impl 所有泛型參數都出現在型別上，漏掉 VirtualIndex 在方法使用的生命週期。現在只允許生命週期不出現在接收型別上，保留型別參數檢查。
+
+使用標準庫及鎖定依賴時，兩個架構均從 355 增至 369／388 處，原本能定位的路徑均保留。新增項目包括 8 處浮點數 from_bits、UndoLog::from、VirtualIndex::from_index、RelocModel::desc、TlsModel::desc、Features::cfg_version 和 NonZeroU32::new。兩項測試共 36 項斷言通過。Bun check --strict 通過 306 檔。

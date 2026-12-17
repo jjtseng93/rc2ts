@@ -13162,3 +13162,57 @@ test("extension methods follow imported trait owners across three crates",async(
     }
   });
 },30000);
+
+test("macro-generated type aliases and methods retain their receiver and trait identity",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Number<T>(T);
+      pub trait Float { fn from_bits(bits: u32) -> Self; }
+      macro_rules! kinds { ($($name:ident),*) => { $(pub type $name = Number<u32>;)* } }
+      kinds!(Small, Large);
+      macro_rules! methods { ($ty:ident) => {
+        impl<T> Float for $ty<T> { fn from_bits(bits:u32) -> Self { todo!() } }
+        impl<T> $ty<T> {
+          pub fn bits(self) -> u32 { 0 }
+          #[cfg(target_arch="x86_64")] pub fn platform() {}
+        }
+      } }
+      methods!(Number);
+      pub struct Index;
+      impl<'a, 'b> Index { pub fn from_index(i:usize) -> Self { Index } }
+      impl<T> Index { pub fn unbound() {} }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::{Float as _, Small, Large, Index};`,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),lib=join(root,"library/src/lib.rs");
+    for (const arch of ["arm64","x64"] as const) {
+      const m=moduleIndex(root,out,hostCfg(arch));
+      for (const id of ["Small","Large"]) {
+        expect(m.resolvePath(file,[id])?.kind).toBe("type");
+        expect(m.resolvePath(file,[id,"bits"])?.file).toBe(lib);
+        expect(m.resolvePath(file,[id,"from_bits"])?.traitDeclaration).toBe("Float");
+        expect(m.resolvePath(file,[id,"platform"])?.kind).toBe(arch==="x64" ? "fn" : undefined);
+      }
+      expect(m.resolvePath(file,["Index","from_index"])?.file).toBe(lib);
+      expect(m.resolvePath(file,["Index","unbound"])).toBeUndefined();
+    }
+  });
+});
+
+test("compiler callbacks resolve generated target and feature methods and unused impl lifetimes",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"] as const) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,expr,provider] of [
+      ["rustc_codegen_ssa/src/base.rs","VirtualIndex::from_index","rustc_codegen_ssa/src/meth.rs"],
+      ["rustc_attr_parsing/src/attributes/cfg.rs","Features::cfg_version","rustc_feature/src/unstable.rs"],
+      ["rustc_codegen_llvm/src/back/llvm_backend.rs","RelocModel::desc","rustc_target/src/spec/mod.rs"],
+      ["rustc_codegen_llvm/src/back/llvm_backend.rs","TlsModel::desc","rustc_target/src/spec/mod.rs"],
+    ]) {
+      const file=join(root,path),source=readFileSync(file,"utf8");
+      const offset=source.indexOf(expr+")");
+      expect(offset).toBeGreaterThanOrEqual(0);
+      expect(index.resolvePathAt(file,offset)?.file).toBe(join(root,provider));
+    }
+  }
+},30000);
