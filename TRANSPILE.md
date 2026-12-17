@@ -1874,3 +1874,13 @@ rustc_const_eval/src/util/mod.rs 的 binop_left_homogeneous、binop_right_homoge
 兩架構測試各 257 檔通過嚴格檢查。測試程式以 mir.BinOp[i]、mir.UnOp[i] 反查名稱時 AOT 報兩處 computed-name，兩處都在測試程式。逐一使用具名變體呼叫相同的翻譯結果後 ARM64 Native AOT proven 12、guarded 0、unknown 0、causes 0。兩種測法輸出完全一致，Bun、ARM64 原生和 QEMU x64 下的 Bun 都通過 26 個二元與 3 個一元運算子驗證。重複、遺漏、匯入其他列舉的測試也按預期拒絕。
 
 完整測試 255 項通過，合併稽核覆蓋 2,277 檔且報告未變。兩架構整樹各完整翻譯 26 檔。唯一改變的錯誤是 rustc_const_eval/src/util/mod.rs 已推進至 context_spans 的 if let Some(sp) 綁定。
+
+### 標準庫 prelude 父 trait（宣告解析已接通）
+
+原有 trait 別名可以查詢標準庫，普通 trait 卻一律要求父 trait 有明確的 use。現在提供 Rust library 時，普通 trait 及其關聯型別的約束共用這條解析路徑。依 crate 的 edition 與 prelude 設定找出標準庫定義，保留顯式改名、模組別名及核心型別身分。本地同名項目、萬用匯入遮蔽及 no_implicit_prelude 都不會自動補上標準庫綁定。
+
+以 compiler 的五個原始宣告測試。JoinSemiLattice 的 Eq 和 Self 參數為 60.87%，FnPtrDiscriminatorSource 的 Sized 與生命週期為 83.58%，Erasable 的 Copy 和 Storage 為 65%，MayLeak 的 Copy 和按值接收者為 60%，ForestObligation 的 Clone、Debug、hash::Hash、Eq 與 Self::CacheKey 為 61.54%。當方法引用關聯型別時，輸出 interface 配合 this["CacheKey"]，實作收窄關聯型別後仍能拿到相應回傳型別。這些分數只計宣告，獨立片段加上所有額外型別匯入為 24.77% 至 43.40%，均未當成整檔寫入 output。
+
+以實際標準庫在兩架構各嚴格檢查 266 檔。Clone 不能單獨滿足 Copy，收窄後的 true 也不能指派為 false。五個片段只產生型別，沒有執行期匯入。測試程式在 Bun、ARM64 原生、QEMU x64 下的 Bun 輸出相同，ARM64 Native AOT proven 0、guarded 0、unknown 0、causes 0。這只驗證型別擦除。標準庫 trait 的唯一標記仍未實作其所有方法和傳遞性父約束。含預設方法、泛型方法、生命週期約束或混用專案 trait 的完整宣告仍需支援。
+
+257 項測試通過。2,277 檔合併匯入稽核與前一版一致。ARM64、x64 各完整翻譯 26 檔。兩架構的首個錯誤為「需要匯入父 trait」的檔案都從 15 個減為 1 個，剩下 rustc_const_eval/src/check_consts/ops.rs 的 std::fmt::Debug 路徑。

@@ -7579,3 +7579,68 @@ test("MIR operator globs retain exhaustive boolean groups and validate the impor
     }
   });
 }, 20000);
+
+const parentSources={
+  ...miscSources,
+  "../sys/core/src/lib.rs":`
+    pub mod marker { pub trait Sized {} pub trait Copy: Clone {} }
+    pub mod clone { pub trait Clone { fn clone(&self) -> Self; } }
+    pub mod cmp { pub trait Eq {} }
+    pub mod fmt { pub trait Debug {} }
+    pub mod hash { pub trait Hash {} }
+    pub mod prelude { pub mod rust_2024 { pub use crate::marker::{Copy,Sized}; pub use crate::clone::Clone; pub use crate::cmp::Eq; } }
+  `,
+  "../sys/std/src/lib.rs":`
+    pub use core::{fmt,hash,marker};
+    pub mod prelude { pub mod rust_2024 { pub use core::prelude::rust_2024::*; } }
+  `,
+};
+
+test("standard supertraits preserve the upstream receiver and associated type projections",async()=>{
+  const root=join(process.cwd(),"compiler");
+  await fixture(parentSources,async(_,out)=>{
+    const m=moduleIndex(root,out,hostCfg("arm64"),undefined,join(out,"../sys"));
+    const outputs=new Map<string,string>();
+    for (const [path,name,pre,expected] of [
+      ["rustc_mir_dataflow/src/framework/lattice.rs","JoinSemiLattice","","join(this: Self, other: Self): bool;"],
+      ["rustc_middle/src/ptrauth/discriminator.rs","FnPtrDiscriminatorSource","use rustc_middle::ty::TyCtxt;","discriminator_input(tcx: TyCtxt<$tcx>): Option<FnPtrTypeDiscriminatorInput<$tcx>>;"],
+      ["rustc_middle/src/query/erase.rs","Erasable","","Storage: Copy;"],
+      ["rustc_const_eval/src/interpret/machine.rs","MayLeak","","may_leak(): bool;"],
+      ["rustc_data_structures/src/obligation_forest/mod.rs","ForestObligation","use std::fmt::Debug; use std::hash;",'as_cache_key(): this["CacheKey"];'],
+    ]) {
+      const file=join(root,path),target=m.target(file);
+      const source=readFileSync(file,"utf8").match(new RegExp("^pub trait "+name+"[^]+?^}","m"))![0];
+      const ts=translate(pre+"\n"+source,target,m.resolver(file,target,()=>undefined,true));
+      expect(ts).toContain(expected);
+      expect(ts).toContain('"traits/std/prelude/rust_2024"');
+      expect(similarity(source,ts.slice(ts.indexOf("export ")))).toBeGreaterThanOrEqual(.6);
+      expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+      outputs.set(file,ts);
+      await Bun.write(target,ts);
+    }
+    await m.writePaths(outputs);
+    const prelude=readFileSync(join(out,"@deps/sysroot-std/traits/std/prelude/rust_2024.exports.d.ts"),"utf8");
+    for (const id of ["Copy","Clone","Sized","Eq"]) expect(prelude).toContain(id);
+  });
+}, 20000);
+
+test("supertraits respect renamed imports, shadowing, disabled prelude and missing slots",async()=>{
+  await fixture({...parentSources,"app/Cargo.toml":manifest,
+    "app/src/lib.rs":"pub mod plain; pub mod disabled; pub mod shadow; pub mod hidden;",
+    "app/src/plain.rs":"pub trait Plain: Copy { fn test(self) -> bool; }",
+    "app/src/disabled.rs":"#![no_implicit_prelude] pub trait Plain: Copy { fn test(self) -> bool; }",
+    "app/src/shadow.rs":"pub trait Copy {} pub trait Plain: Copy { fn test(self) -> bool; }",
+    "app/src/hidden.rs":"mod m { pub struct Copy; } use m::*; pub trait Plain: Copy { fn test(self) -> bool; }",
+  },async(root,out)=>{
+    const m=moduleIndex(root,out,hostCfg("arm64"),undefined,join(out,"../sys"));
+    const render=(module:string,s="pub trait Plain: Copy { fn test(self) -> bool; }")=>{
+      const file=join(root,"app/src/"+module+".rs"),target=m.target(file);
+      return translate(s,target,m.resolver(file,target,()=>undefined,true));
+    };
+    expect(render("plain")).toContain("Plain = Copy &");
+    expect(render("plain","use std::marker::Copy as Duplicate; pub trait Plain: Duplicate { fn test(self) -> bool; }"))
+      .toContain('import type { Copy as Duplicate } from "traits/std/marker";');
+    for (const module of ["disabled","shadow","hidden"]) expect(()=>render(module)).toThrow();
+    expect(()=>render("plain","pub trait Plain: Copy { fn test(&self) -> Self::Missing; }")).toThrow("未知的關聯型別");
+  });
+});

@@ -236,6 +236,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
   let inSignature=false;
   let associated:Set<string>|undefined;
+  let standardSelf:{used:boolean;slots:Set<string>}|undefined;
   let associatedOwner="Self";
   const genericRecords=new Map<string,number>();
   const choices=new Set<string>();
@@ -277,6 +278,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const tupleFields=new Map<string,string[]>();
   const iteratorTuples=new Map<string,string[]>();
   function type(context?:"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
+    if (standardSelf && take("Self")) {
+      if (take("::")) {
+        const slot=ident();
+        standardSelf.slots.add(slot);
+        return 'this["'+slot+'"]';
+      }
+      standardSelf.used=true;
+      return "Self";
+    }
     if (associated && take(associatedOwner)) {
       if (associatedOwner==="Self" && peek()!=="::") return "Self";
       expect("::");
@@ -381,7 +391,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         expect("]");
         return element.startsWith("readonly ") ? "readonly ("+element+")[]" : "readonly "+element+"[]";
       }
-      if (inSignature && peek()==="Option" && !bindings.has("Option")) return type();
+      if (inSignature && ((peek()==="Option" && !bindings.has("Option")) || (standardSelf && peek()==="Self"))) return type();
       if (peek()!=="str" && peek()!=="mut" && (peek()==="::" || tokens[pos+1]==="::" || importedTypeName(peek()))) {
         return type();
       }
@@ -1606,8 +1616,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect("(");
     const params: string[] = [];
     if (receiver) {
-      expect("&");
-      take("mut");
+      if (!standardSelf || peek()!=="self") {
+        expect("&");
+        take("mut");
+      }
       expect("self");
       if (!take(",")) {
         expect(")");
@@ -2482,8 +2494,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const boundImports=new Set<string>();
   let contextImports=false,contextDefaults=false;
   const boundAliases=new Set<string>();
-  function standardAlias(name:string) {
-    if (bindings.has(name) || boundAliases.has(name)) throw new SyntaxError("trait 別名衝突 "+name);
+  type StandardBound=NonNullable<ReturnType<NonNullable<ResolveUse["standardBound"]>>>;
+  function standardBounds(name:string,first?:StandardBound) {
     const parts:string[]=[];
     do {
       erasedPositions.add(pos);
@@ -2493,18 +2505,70 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const match=uses.filter(u=>u.local===root && !u.glob);
       const binding=match[0];
       if (match.length>1 || binding?.vis || (!binding && bindings.has(root)) || name===root ||
-          path.length>2 || privateGlobs.length || path.some(id=>tsName(id)!==id))
+          path.length>2 || path.some(id=>tsName(id)!==id) ||
+          (!binding && !resolveUse.standardPrelude?.(nested,[root],privateGlobs)))
         throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
-      const ref=resolveUse.standardBound?.(path,binding);
+      const ref=first ?? resolveUse.standardBound?.(path,binding);
+      first=undefined;
       if (!ref) throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
       if (binding) boundImports.add(root);
       const imported=member ? "* as "+root : "{ "+ref.name+(root===ref.name ? "" : " as "+root)+" }";
       prelude.add("import type "+imported+" from "+JSON.stringify(ref.spec)+";");
       parts.push(path.join("."));
     } while (take("+"));
+    return parts;
+  }
+  function standardAlias(name:string) {
+    if (bindings.has(name) || boundAliases.has(name)) throw new SyntaxError("trait 別名衝突 "+name);
+    const bounds=standardBounds(name).join(" & ");
     expect(";");
     boundAliases.add(name);
-    return "export type "+name+" = "+parts.join(" & ")+";";
+    return "export type "+name+" = "+bounds+";";
+  }
+  // Standard bounds have no backend-specific Types parameter. Keep their
+  // sysroot identities and use the trait's own slots for Self:: projections.
+  function standardMethods(name:string,first:StandardBound) {
+    expect(":");
+    const bounds=standardBounds(name,first);
+    expect("{");
+    const fields=new Set<string>(),methods=new Set<string>(),lines:string[]=[];
+    const regions=[...regionsInScope].map(id=>"$"+id);
+    const self={used:false,slots:new Set<string>()};
+    standardSelf=self;
+    for (;;) {
+      lines.push(...comments("    "));
+      if (take("}")) break;
+      if (take("type")) {
+        const id=ident();
+        if (fields.has(id) || methods.has(id)) throw new SyntaxError("重複的 trait 成員 "+id);
+        fields.add(id);
+        const constraint=take(":") ? standardBounds(name).join(" & ") : "unknown";
+        expect(";");
+        lines.push("    "+id+": "+constraint+";");
+        continue;
+      }
+      expect("fn");
+      const id=ident();
+      if (methods.has(id) || fields.has(id)) throw new SyntaxError("重複的 trait 成員 "+id);
+      methods.add(id);
+      inSignature=true;
+      const params=parameters(true);
+      const result=take("->") ? type("result") : "void";
+      inSignature=false;
+      expect(";");
+      if (self.used) {
+        params.unshift("this: Self");
+        if (!regions.includes("Self")) regions.push("Self");
+        self.used=false;
+      }
+      lines.push("    "+id+"("+params.join(", ")+"): "+result+";");
+    }
+    standardSelf=undefined;
+    for (const slot of self.slots) if (!fields.has(slot)) throw new SyntaxError("未知的關聯型別 "+slot);
+    const params=regions.length ? "<"+regions.join(", ")+">" : "";
+    const head=self.slots.size ? "interface "+name+params+" extends "+bounds.join(", ") :
+      "type "+name+params+" = "+bounds.join(" & ")+" &";
+    return ["export "+head+" {",...lines,"}"].join("\n");
   }
   // Only tuple projections preserve the audited source and destination
   // element types without translating an arbitrary Rust closure.
@@ -2542,6 +2606,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const selfArgs=[...[...regionsInScope].map(id=>"$"+id),"Self"];
     if (!nested.length && selfArgs.length===1 && take("=")) return standardAlias(name);
     if (selfArgs.length===2 && take("=")) return traitAlias(name,selfArgs[0].slice(1));
+    if (peek()===":" && !nested.length && regionsInScope.size<=1 && resolveUse.standardBound) {
+      const root=tokens[pos+1],binding=uses.find(u=>!u.glob && u.local===root);
+      const path=tokens[pos+2]==="::" ? [root,tokens[pos+3]] : [root];
+      if (!localTraits.has(root) && !binding?.vis && (binding || !bindings.has(root))) {
+        const first=resolveUse.standardBound(path,binding);
+        if (first) return standardMethods(name,first);
+      }
+    }
     const parents=new Map<string,boolean>();
     const bounds=["Types"];
     let base="",basis="";
