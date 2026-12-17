@@ -3085,3 +3085,9 @@ ARM64 和 x64 都能找到兩處 `Pointer::<Option<…>>::without_provenance` �
 `hashbrown` 另有一個未啟用的選用依賴名為 `alloc`，使 `extern crate alloc as stdalloc` 被錯誤攔截。現在明確的 extern 可查詢已提供的 sysroot。啟用的依賴仍優先，且別名不會自動引入原名。兩架構的泛型路徑都定位 192／203 處，新增一處 `HashTable::<SerializedDepNodeIndex>::with_capacity`。一般回呼、整樹 TS 與診斷不變。49 項相關測試與 307 檔嚴格型別檢查通過，擴充限定路徑後另跑 3 項測試，26 項斷言通過。
 
 完整測試發現一條舊斷言仍預期無法定位 trait 關聯常數。現在分別驗證普通路徑能取得 const 宣告，直接用 use 匯入該常數仍失敗。兩項相關測試、36 項斷言通過，五組匯入稽核報告不變。
+
+### 結構的內建 derive 與方法來源
+
+宣告掃描保留結構上啟用的 derive 路徑，包括行內模組、重新命名和限定路徑。只有巨集命名空間解析到 core 內建巨集、且它與作用域可見的 trait 是同一宣告模組中的同名項目，才回報該 trait 的宣告。這不會執行自訂 derive，也不會證明所有欄位符合 trait 約束。自訂同名巨集及停用預設匯入都會阻止錯誤的推斷。
+
+兩架構都新增 `LifetimeSyntaxCategories::<Vec<_>>::default`，泛型定位達到 193／203，其中 62 處是 trait 宣告。

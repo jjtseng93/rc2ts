@@ -178,6 +178,7 @@ type SymbolDef = {
   recordVariants?: Set<string>;
   unitOnly?:boolean;
   deriveDefault?:boolean;
+  derivePaths?:string[][];
   deriveDebug?:boolean;
   deriveCopy?:boolean;
   dispatch?:EnumDispatch & {source:string};
@@ -283,6 +284,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
 
   let exported = false, macroUse = false;
   let defaultAt=-1,debugAt=-1,copyAt=-1,builtinAt=-1;
+  let derivesAt=-1,derivePaths:string[][]=[];
   let macroList:string[]|undefined;
   let procMacro: string | undefined;
   let deriveHelpers:string[]|undefined;
@@ -316,6 +318,19 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const after=groupEnd(tokens,i+1);
       const derived=(name:string)=>["derive","derive_const"].includes(tokens[i+2]) &&
         tokens.slice(i+4,after-2).some((id,j)=>id===name && ["(",","].includes(tokens[i+3+j]) && [")",","].includes(tokens[i+5+j]));
+      if (derivesAt!==i) derivePaths=[];
+      if (["derive","derive_const"].includes(tokens[i+2]) && tokens[i+3]==="(") {
+        let start=i+4;
+        for (let j=start;j<after-1;j++) {
+          if (![",",")"].includes(tokens[j])) continue;
+          const path=tokens.slice(start,j);
+          if (path[0]==="::") path.unshift("");
+          if (path.length%2 && path.every((id,k)=>k%2 ? id==="::" : (!k && id==="") || /^\w+$/.test(id)))
+            derivePaths.push(path.filter((_,k)=>k%2===0));
+          start=j+1;
+        }
+      }
+      derivesAt=after;
       if (builtinAt===i || tokens[i+2]==="rustc_builtin_macro") builtinAt=after;
       if (defaultAt===i || derived("Default")) defaultAt=after;
       if (copyAt===i || derived("Copy")) copyAt=after;
@@ -442,6 +457,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const earlier = scope.names.get(name);
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
+      if (kind==="macro" && builtinAt===i) def.builtinMacro=true;
+      if (kind==="struct" && derivesAt===i && derivePaths.length && !foreign) def.derivePaths=derivePaths;
       if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
       // A public use must not silently drop another namespace of the same name.
       if (earlier) earlier.sharedName=def.sharedName=true;
@@ -7256,6 +7273,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return follow(prelude.scope,prelude.path,new Set(),false,true);
   }
 
+  function valuePrelude(scope:Scope) {
+    if (scope.crate.explicitPrelude) return explicitPrelude(scope);
+    const origin=scope.typePrelude ?? "std";
+    if (origin && sysroot.has(origin)) return follow(scope,["",origin,"prelude","rust_"+scope.crate.edition]);
+  }
+
   // This fallback belongs to ordinary paths, never to use declarations.
   function preludeItem(from:Scope,name:string) {
     if (!/^\w+$/.test(name) || from.noImplicitPrelude || from.uses.some(u=>!u.glob && u.local===name)) return;
@@ -7304,20 +7327,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (let i=0;i<frames.length;i++) imports(from,frames[i],frames.slice(i));
     collect(from);
-    if (from.crate.explicitPrelude || from.typePrelude!==false && sysroot.has(from.typePrelude ?? "std")) {
-      const edition=from.crate.explicitPrelude ? explicitPrelude(from)
-        : follow(from,["",from.typePrelude || "std","prelude","rust_"+from.crate.edition]);
-      if (edition?.def.module) for (const id of globNames(edition)) {
-        // Macro-only reexports can hide private modules of the same name.
-        // Probe the type namespace before checking the actual binding.
-        let candidate:Resolved|undefined;
-        try { candidate=lookup(edition.def.module,id,new Set(),true); }
-        catch (error) {
-          if (error instanceof SyntaxError && error.message.startsWith("項目不可見 ")) continue;
-          throw error;
-        }
-        if (candidate?.def.kind==="trait") consider(candidate.def,id);
+    const edition=valuePrelude(from);
+    if (edition?.def.module) for (const id of globNames(edition)) {
+      // Macro-only reexports can hide private modules of the same name.
+      // Probe the type namespace before checking the actual binding.
+      let candidate:Resolved|undefined;
+      try { candidate=lookup(edition.def.module,id,new Set(),true); }
+      catch (error) {
+        if (error instanceof SyntaxError && error.message.startsWith("項目不可見 ")) continue;
+        throw error;
       }
+      if (candidate?.def.kind==="trait") consider(candidate.def,id);
     }
     return {traits,includes:(def:SymbolDef)=>traits.has(def) ||
       (!named(def.name) && preludeItem(from,def.name)?.def===def)};
@@ -7360,6 +7380,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
     }
     return false;
+  }
+
+  // A built-in derive in core shares the defining module and name of
+  // its trait. Resolve the macro separately: a custom derive may shadow
+  // it even when the trait itself remains visible.
+  function derivedTrait(def:SymbolDef,trait:SymbolDef) {
+    const builtin=trait.companionMacro;
+    if (!def.derivePaths || !builtin?.builtinMacro || trait.owner.crate!==sysroot.get("core")) return false;
+    const scope=def.owner;
+    return def.derivePaths.some(path=>{
+      if (path.length===1 && scope.localMacros.has(path[0])) return false;
+      const direct=macroPath(scope,path,new Set());
+      if (direct || path.length!==1) return direct?.def===builtin;
+      if (scope.noImplicitPrelude || path[0]!==trait.name) return false;
+      const prelude=valuePrelude(scope);
+      const item=prelude?.def.module && lookup(prelude.def.module,path[0],new Set(),"macro");
+      return item?.def===builtin && visible(item,scope);
+    });
   }
 
   function traitConflict(def:SymbolDef,name:string,path:string) {
@@ -7407,7 +7445,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         reference({name,kind:kind!,owner:scope,vis:"pub"});
     }
     for (const trait of available.traits) {
-      if (provider===trait || !blanketValue(def,trait,name)) continue;
+      if (provider===trait || !(derivedTrait(def,trait) || blanketValue(def,trait,name))) continue;
       if (provider) throw traitConflict(provider,name,def.name+"::"+name);
       provider=trait;
       found=traitDeclaration(trait,name);

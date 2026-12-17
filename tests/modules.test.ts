@@ -13660,3 +13660,44 @@ test("an inactive optional dependency does not mask an explicit sysroot extern",
     expect(index.resolvePath(join(root,"enabled/src/lib.rs"),["Global"])?.file).toBe(join(root,"shim/src/lib.rs"));
   });
 });
+
+test("builtin derives follow the macro namespace independently of trait aliases",async()=>{
+  const pkg=(name:string)=>library.replace("library",name);
+  await fixture({
+    "../sys/core/Cargo.toml":pkg("core"),
+    "../sys/core/src/lib.rs":`pub mod make {
+        pub trait Make { fn make() -> Self; }
+        #[rustc_builtin_macro(Make)]
+        pub macro Make($item:item) {}
+      }
+      pub mod prelude { pub mod rust_2021 { pub use crate::make::Make; } }`,
+    "app/Cargo.toml":pkg("app"),
+    "app/src/lib.rs":`#![no_std]
+      #[derive(Other,Make)] #[allow(unused)] pub struct Auto<T>(T);
+      pub struct Bare;
+      pub mod alias {
+        use core::make::Make as Build;
+        #[derive(Build)] pub struct Named;
+      }
+      pub mod shadow {
+        pub macro Make($item:item) {}
+        #[derive(Make)] pub struct Custom;
+      }
+      pub mod off {
+        #![no_implicit_prelude]
+        use ::core::make::Make as Bound;
+        #[derive(Make)] pub struct Missing;
+        #[derive(::core::make::Make)] pub struct Qualified;
+      }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out,hostCfg(),undefined,join(root,"../sys"));
+    const file=join(root,"app/src/lib.rs");
+    const query=(...path:string[])=>index.resolvePath(file,[...path,"make"]);
+    expect(query("Auto")?.traitDeclaration).toBe("Make");
+    expect(query("alias","Named")?.traitDeclaration).toBe("Make");
+    expect(query("Bare")).toBeUndefined();
+    expect(query("shadow","Custom")).toBeUndefined();
+    expect(query("off","Missing")).toBeUndefined();
+    expect(query("off","Qualified")?.traitDeclaration).toBe("Make");
+  });
+});

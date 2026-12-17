@@ -393,9 +393,10 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
         const end=groupEnd(attrs,k+1);
         const macro = ["prelude_import","macro_use","macro_export","rustc_builtin_macro","proc_macro_derive","proc_macro","proc_macro_attribute"].includes(attrs[k+2]);
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
-        const recordDerive=!braces && ["enum","struct"].includes(tokens[j]) && ["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
-          attrs.slice(k+4,end-2).some((name,index)=>(name==="Default" || (tokens[j]==="enum" && name==="Debug")) &&
-            ["(",","].includes(attrs[k+3+index]) && [")",","].includes(attrs[k+5+index]));
+        const recordDerive=["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
+          (tokens[j]==="struct" || (!braces && tokens[j]==="enum" &&
+          attrs.slice(k+4,end-2).some((name,index)=>(name==="Default" || name==="Debug") &&
+            ["(",","].includes(attrs[k+3+index]) && [")",","].includes(attrs[k+5+index]))));
         if (attrs[k+2] === "path" || (discovery && (macro || declaration || recordDerive))) out.push(...attrs.slice(k,end));
         k=end;
       }
