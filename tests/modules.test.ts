@@ -7494,3 +7494,38 @@ test("applied enum aliases qualify values without adding a module to Rust use re
     expect(()=>render(named,"use crate::ty::TyKind as Kind; pub fn bad() -> Kind<'static> { Kind::Missing }")).toThrow("無法解析列舉別名變體");
   });
 }, 20000);
+
+test("LLVM backend reuses the qualified OptLevel enum for self and module block globs",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_llvm/src/back/write.rs");
+  const source=readFileSync(file,"utf8");
+  const functions=source.match(/^fn to_(?:llvm|pass_builder)_opt_level[^]+?^}/gm)!;
+  expect(functions).toHaveLength(2);
+  const input="use rustc_session::config;\nuse crate::llvm;\n"+functions.join("\n");
+  await fixture({},async(_,out)=>{
+    const m=moduleIndex(root,out),target=m.target(file);
+    const render=(src:string)=>translate(src,target,m.resolver(file,target,()=>undefined,true));
+    const ts=render(input);
+    expect(ts.match(/const O = config\.OptLevel;/g)).toHaveLength(2);
+    expect(ts).not.toContain("$use");
+    expect(similarity(input,ts)).toBeGreaterThanOrEqual(.6);
+    for (const fn of functions) {
+      const single=render(input.slice(0,input.indexOf("fn "))+fn);
+      expect(similarity(fn,single.slice(single.indexOf("function ")))).toBeGreaterThanOrEqual(.6);
+    }
+    const code=ts+"\nexport { to_llvm_opt_level, to_pass_builder_opt_level };";
+    await Bun.write(target,code);
+    await m.writePaths(new Map([[file,code]]));
+    const probe=join(out,"probe.ts");
+    await Bun.write(probe,`import {to_llvm_opt_level,to_pass_builder_opt_level} from "./rustc_codegen_llvm/src/back/write";
+      import {OptLevel} from "rustc_session/config";
+      for (const key of ["No","Less","More","Aggressive","Size","SizeMin"]) {
+        const cfg=OptLevel[key];
+        console.log(to_llvm_opt_level(cfg),to_pass_builder_opt_level(cfg));
+      }`);
+    const run=Bun.spawnSync([process.execPath,probe]);
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("0 0\n1 1\n2 2\n3 3\n2 4\n2 5");
+    expect(render(input.replaceAll("cfg","O"))).toContain("const $O = config.OptLevel;");
+    expect(()=>render(input.replace("self::config::OptLevel::*","llvm::CodeGenOptLevel::*"))).toThrow();
+  });
+}, 20000);

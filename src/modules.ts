@@ -5083,9 +5083,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return numericEnum(def.name,def.enumBody,rustPath(def.owner,def.name)).discriminants.get(member);
     };
     resolveItems.unitVariants=(name,nested,use,globs)=>{
-      if (qualifiedUnits.has(name)) return qualifiedUnits.get(name)!.variants;
+      const qualified=qualifiedUnits.get(name);
+      if (qualified && !use) return qualified.variants;
       const scope=scopeAt(nested);
       let item=use ? imported(scope,use) : undefined;
+      if (use?.glob && name.includes(".") && (!qualified || item?.def!==qualified || !visible(item,scope))) return;
       if (!use && globs) {
         item=globMember(scope,name,globs);
       } else if (!use) item=lookup(scope,name,new Set());

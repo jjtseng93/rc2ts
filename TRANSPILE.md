@@ -1856,3 +1856,11 @@ rustc_public/src/unstable/convert/internal.rs 將 rustc_middle::ty 匯入為 rus
 兩架構測試各 293 檔通過嚴格檢查。Bun、ARM64 原生、QEMU x64 下的 Bun 均保留 Slice 實參物件，Bool 為 0，巢狀 IntVar 取值為 42。ARM64 Native AOT proven 8、guarded 0、unknown 1、causes 0。
 
 完整測試 253 項通過，擴充 22 條上游路徑後另跑該項測試通過。2,277 檔合併匯入稽核與基準相同，兩架構各完整翻譯 26 檔。
+
+### LLVM 最佳化等級函式中的區塊萬用匯入（已解決）
+
+rustc_codegen_llvm/src/back/write.rs 的 to_llvm_opt_level 與 to_pass_builder_opt_level 使用 self::config::OptLevel::* 及 config::OptLevel::*。原本額外載入一次列舉並為每個變體建立區塊常數，兩函式連同必要模組匯入相似度只有 43.48%。現在確認萬用匯入與已載入的模組列舉指向同一個可見定義後，才在區塊內共用 const O = config.OptLevel。名稱被占用時會自動避讓，變體仍需通過 match 歸屬與完整性檢查。
+
+原始兩函式分別為 63.17% 與 65.48%，合併兩個函式及必要模組匯入為 60.90%。這是上游片段，整份 write.rs 仍未翻譯完成。兩架構各 256 檔通過嚴格檢查。依 No、Less、More、Aggressive、Size、SizeMin 順序，CodeGenOptLevel 結果為 0、1、2、3、2、2，PassBuilderOptLevel 為 0、1、2、3、4、5。Bun、ARM64 原生、QEMU x64 下的 Bun 一致，ARM64 Native AOT proven 8、guarded 0、unknown 0、causes 0。
+
+完整測試 254 項通過。合併稽核 2,277 檔、兩架構整樹輸出與基準相同，各完整翻譯 26 檔。

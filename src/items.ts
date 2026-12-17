@@ -1116,7 +1116,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // Collect this level before rendering statements. Nested blocks do their
   // own pass, with the surrounding imports available for alias resolution.
   const ends = new Map<number,number>();
-  // Compact bare enum globs only when the complete frame is known.
+  // Compact enum globs only when the complete frame is known.
   // Module globs and mixed frames still need normal Rust import resolution.
   function enumGlobs(local:Directives,indent:string) {
     const names=new Set<string>();
@@ -1124,15 +1124,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const owners=new Map<string,VariantBinding|null>();
     const lines:string[]=[];
     for (const u of local.uses) {
-      if (!u.glob || u.path.length!==1 || u.vis) return;
-      const name=u.path[0];
+      if (!u.glob || u.vis) return;
+      const path=u.path[0]==="self" ? u.path.slice(1) : u.path;
+      if (!path.length || path.length>2 || !path[0] || (path.length===2 && tsName(path[0])!==path[0])) return;
+      const root=path[0],name=path.join(".");
+      if (local.outer?.some(level=>level.some(v=>v.glob || v.local===root))) return;
+      const members=u.path.length===1 ? unitVariants(name) :
+        path.length===2 && !paramsByName.has(root) && !locals.has(root) &&
+        resolveUse.unitVariants?.(name,nested,u);
+      if (!members || !members.length) return;
       if (names.has(name)) continue;
-      if (local.outer?.some(level=>level.some(v=>v.glob || v.local===name))) return;
-      const members=unitVariants(name);
-      if (!members?.length) return;
-      globReferences.add(name);
+      globReferences.add(root);
       names.add(name);
-      let alias=name[0];
+      let alias=path.at(-1)![0];
       while (occupied.has(alias)) alias="$"+alias;
       occupied.add(alias);
       lines.push(indent+"const "+alias+" = "+tsName(name)+";");
