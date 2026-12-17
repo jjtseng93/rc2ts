@@ -2,7 +2,7 @@ import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
 import {querySignature,inherentSignature,providerContext,localQuery,localKeyType,hasKeyConversion} from "./query-provider";
-import { appliedAlias, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
+import { appliedAlias, compactShape, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
 import { builderActions } from "./field-method";
@@ -2847,8 +2847,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (!spec) throw new SyntaxError("無法載入泛型欄位 "+id);
           imports.push(`export type { ${binding} } from "${spec}";`);
         }
-        const helper=tupleConstructors(def.genericTuple!,key,shape.code,basename(output,".ts"),imports);
+        const compact=compactShape(def.genericTuple!,shape.code);
+        const helper=tupleConstructors(def.genericTuple!,key,compact ?? shape.code,
+          compact ? "fields" : basename(output,".ts"),imports,!!compact);
         dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::fields",join(base,"types.ts"),()=>helper);
+        if (compact) {
+          dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::slots",join(base,"fields.ts"),()=>compact);
+          return enumPaths.request(resolve(file),key,output,()=>`export { ${def.name} } from "./types";\n`);
+        }
       }
       return enumPaths.request(resolve(file),key,output,()=>{
         if (shape) return shape.code;

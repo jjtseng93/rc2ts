@@ -12085,7 +12085,7 @@ test("rustc_middle lifetime aliases share type IR namespaces, imported defaults 
     const rs=readFileSync(file,"utf8");
     return rs.slice(rs.indexOf("pub type "),rs.indexOf(until));
   }
-  const types="use rustc_type_ir::{self as ir, MayBeErased};\nuse crate::ty::{TyCtxt};\n"+aliases(sty,"pub type BoundRegionKind<");
+  const types="use rustc_type_ir::{self as ir, MayBeErased};\nuse crate::ty::{TyCtxt};\n"+aliases(sty,"pub type BoundTyKind<");
   const goals="use rustc_type_ir as ir;\nuse crate::ty::{self, Ty, TyCtxt};\n"+aliases(solve,"// Interning CanonicalInput");
   await fixture({},async(_,out)=>{
     for (const arch of ["arm64","x64"] as const) {
@@ -12095,7 +12095,7 @@ test("rustc_middle lifetime aliases share type IR namespaces, imported defaults 
       for (const [file,source] of [[sty,types],[solve,goals]]) {
         const ts=emit(file,source);
         expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
-        expect(ts.match(/^export type /gm)).toHaveLength(file===sty ? 24 : 7);
+        expect(ts.match(/^export type /gm)).toHaveLength(file===sty ? 25 : 7);
         expect(ts).toContain('import type * as ir from "types/rustc_type_ir";');
         outputs.set(file,ts);
         await Bun.write(m.target(file),ts);
@@ -12104,13 +12104,36 @@ test("rustc_middle lifetime aliases share type IR namespaces, imported defaults 
       expect(outputs.get(sty)).toContain('import("type:rustc_middle::ty::sty::TyKind::applied").TyKind<$tcx>');
       expect(outputs.get(solve)).toContain("Goal<$tcx, P> = ir.solve.Goal<TyCtxt<$tcx>, P>");
       expect(outputs.get(solve)).toContain("ty.List<readonly [ty.OpaqueTypeKey<$tcx>, Ty<$tcx>]>");
+      const consumer=join(root,"ty/generics.rs");
+      const body=`use crate::ty;
+use rustc_span::Symbol;
+use rustc_hir::def_id::DefId;
+pub fn named_for_printing(name: Symbol) -> ty::BoundRegionKind<'static> { ty::BoundRegionKind::NamedForPrinting(name) }
+pub fn named_region(id: DefId) -> ty::BoundRegionKind<'static> { ty::BoundRegionKind::Named(id) }
+pub fn anonymous_region() -> ty::BoundRegionKind<'static> { ty::BoundRegionKind::Anon }
+pub fn closure_environment() -> ty::BoundRegionKind<'static> { ty::BoundRegionKind::ClosureEnv }`;
+      const js=emit(consumer,body);
+      expect(similarity(body,js)).toBeGreaterThanOrEqual(.6);
+      outputs.set(consumer,js);
+      await Bun.write(m.target(consumer),js);
       await m.writePaths(outputs);
       const applied=readFileSync(join(dest,"rustc_middle/src/ty/sty.TyKind.applied.d.ts"),"utf8");
       expect(applied.match(/readonly /g)).toHaveLength(13);
       expect(applied).toContain('readonly Ty: import("type:rustc_middle::ty::Ty").Ty<$tcx>');
       const paths=JSON.parse(readFileSync(join(dest,"tsconfig.json"),"utf8")).compilerOptions.paths;
       expect(paths["enum:rustc_type_ir::solve::CandidateSource"]).toBeUndefined();
-      for (const file of outputs.keys()) expect(Object.keys(await import(m.target(file)))).toEqual([]);
+      for (const file of [sty,solve]) expect(Object.keys(await import(m.target(file)))).toEqual([]);
+      const binder=readFileSync(join(process.cwd(),"compiler/rustc_type_ir/src/binder.rs"),"utf8");
+      const region=binder.match(/pub enum BoundRegionKind<[^]*?\n}/)![0];
+      const dir=join(dest,"rustc_type_ir/src/binder.BoundRegionKind");
+      expect(similarity(region,readFileSync(join(dir,"fields.ts"),"utf8"))).toBeGreaterThanOrEqual(.6);
+      const api=await import(m.target(consumer));
+      const {BoundRegionKind}=await import(join(dir,"binder.BoundRegionKind.enum.ts"));
+      expect(api.anonymous_region()).toBe(0);
+      expect(api.closure_environment()).toBe(3);
+      expect(api.named_for_printing("符號🦀")).toEqual({v1:"符號🦀"});
+      expect(api.named_region(321)).toEqual({v2:321});
+      expect((await import(join(dest,"rustc_middle/src/ty/mod.crate.enums.ts"))).BoundRegionKind).toBe(BoundRegionKind);
       expect(()=>emit(solve,goals.replace("TyCtxt<'tcx>","TyCtxt<'other>"))).toThrow("未宣告的生命週期");
       expect(()=>emit(solve,goals.replace("&'tcx","&'other"))).toThrow("未宣告的生命週期");
       expect(()=>emit(solve,goals.replace("Goal<'tcx, P>","Goal<P, 'tcx>"))).toThrow("無效的生命週期");

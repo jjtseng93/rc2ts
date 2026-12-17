@@ -2791,3 +2791,13 @@ rustc_middle 的別名會透過 ir 指向 rustc_type_ir，並把 TyCtxt<'tcx> �
 接續的 BoundRegionKind 欄位模組相似度只有 43.59%，尚未納入。兩個架構整樹輸出維持 42 檔，各有 22 檔的第一個錯誤改變，包括 fast_reject.rs 的 const 泛型及 solve.rs 的 tuple struct。
 
 完整測試通過 386 項，失敗 0 項。Bun check --strict 通過 303 檔，兩個架構的輸出測試各通過 292 檔。
+
+### BoundRegionKind 經由型別別名與模組轉送共用建構子
+
+若一般欄位介面低於 60%，而每個變體都是無資料或只帶一個直接的關聯型別，現在會嘗試把欄位直接寫成 I["Symbol"] 之類的型別，省去單元素 tuple。新的 fields.ts 與原始列舉相似度為 61.19%，仍由相同的 checkSimilarity 檢查。types.ts 負責產生判別聯集與建構子，.enum.ts 保留公開入口，避免既有 tsconfig 和轉匯出路徑失效。分數只比較原始列舉和欄位宣告，未納入另產生的建構子及轉送檔。
+
+sty.rs 開頭可連續翻譯 25 個別名，包含 BoundRegionKind，該片段相似度為 74.55%。四種變體的測試函式透過 crate::ty 呼叫，合計相似度 60.46%。直接匯入與模組轉送使用同一個物件，兩個無資料成員序號為 0 和 3，另兩個保留 Symbol 和 DefId 的欄位型別。以「符號🦀」和 321 作為測試值，ARM64 Bun、ARM64 原生程式及 QEMU x64 Bun 結果相同。兩個架構的測試程式 strict check 各通過 300 檔，ARM64 AOT causes 0。
+
+下一個 BoundTyKind 只有兩個變體，這種寫法相似度 48.86%。改用結構約束的 type 為 50.68%，直接參數化 DefId 為 52.83%。仍維持門檻，不輸出未通過的版本。兩個架構整樹重建各完成 42 檔，與前版輸出和錯誤清單相同。
+
+兩個相鄰列舉共用一次 Interner 匯入的試排相似度為 59.43%，未採用。完整測試 386 項通過，0 項失敗，Bun check --strict 通過 303 檔。

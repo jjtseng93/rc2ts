@@ -1,5 +1,5 @@
 import { groupEnd, tsName } from "./rust";
-import { checkSimilarity } from "./similarity";
+import { checkSimilarity, similarity } from "./similarity";
 
 // Collect only direct, non-generic type slots. Associated types inside
 // method bodies, macros or where predicates cannot supply these names.
@@ -94,19 +94,30 @@ export function tupleShape(input:GenericTuple,resolve:(path:string[],arity:numbe
   return [...lines,"}",""].join("\n");
 }
 
+// For single associated fields the constructor already knows the arity.
+// Keep the field itself instead of wrapping it in a one-element tuple.
+export function compactShape(input:GenericTuple,code:string) {
+  const {name,param,bound,branches}=input;
+  if (branches.some(b=>b.fields.length>1 || b.fields.some(f=>f.path[0]!==param || f.path.length!==2)) ||
+      similarity(input.source,code)>=0.6) return;
+  return [`export interface ${name}<${param} extends import("./types").${bound}> {`,
+    ...branches.map(({name,fields},i)=>"    "+name+": "+(fields.length ? param+'["'+fields[0].path[1]+'"]' : i)+","),
+    "}",""].join("\n");
+}
+
 // A type-only import breaks the cycle with the field declaration. Use
 // literal keys and fixed arities so Bun sees each constructor directly.
-export function tupleConstructors(input:GenericTuple,key:string,code:string,module:string,imports:string[]) {
+export function tupleConstructors(input:GenericTuple,key:string,code:string,module:string,imports:string[],compact=false) {
   checkSimilarity(key,input.source,code);
   const {name,param,bound,slots,branches}=input;
-  const lines=[`import type { ${name}Fields as $Fields } from "./${module}";`,...imports,"",
+  const lines=[`import type { ${name}${compact ? "" : "Fields"} as $Fields } from "./${module}";`,...imports,"",
     `export interface ${bound} {`,...[...slots].map(slot=>"    readonly "+slot+": unknown;"),"}",""];
   const generic="<"+param+" extends "+bound+">";
   lines.push(`export type ${name}${generic} =`);
   const ctors=[`export const ${name} = {`];
   for (const [i,branch] of branches.entries()) {
     const n=branch.fields.length,field=`$Fields<${param}>["${branch.name}"]`;
-    const payload=field+(n===1 ? "[0]" : "");
+    const payload=field+(n===1 && !compact ? "[0]" : "");
     lines.push("    | "+(n ? `{ v${i}: ${payload} }` : field));
     if (!n) ctors.push(`    ${branch.name}: ${i},`);
     else {
@@ -114,7 +125,10 @@ export function tupleConstructors(input:GenericTuple,key:string,code:string,modu
       // Infer each argument before widening to the trait slot. Otherwise
       // inferring I from I["Ty"] alone loses the concrete argument type.
       const inputs=args.map((_,j)=>"$A"+j);
-      const bounds=inputs.map((arg,j)=>arg+" extends "+field+"["+j+"] = "+field+"["+j+"]");
+      const bounds=inputs.map((arg,j)=>{
+        const slot=compact ? field : field+"["+j+"]";
+        return arg+" extends "+slot+" = "+slot;
+      });
       const params=args.map((arg,j)=>arg+": "+inputs[j]);
       const value=n===1 ? args[0] : "["+args.join(", ")+"]";
       const result=n===1 ? inputs[0] : "["+inputs.join(", ")+"]";
