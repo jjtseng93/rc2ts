@@ -323,7 +323,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       // even when a later macro_rules has the same name.
       for (let j=previousUses;j<scope.uses.length;j++) {
         const u=scope.uses[j];
-        if (u.path.length!==1 || u.selfImport || u.glob) continue;
+        // Deferred cross-crate expansions can add extern aliases after
+        // scopeFor has returned. Anonymous imports only retain the edge.
+        if (u.extern && !scope.parent && u.local!=="_") scope.crate.imports.set(u.local,u.path.at(-1)!);
+        if (u.path.length!==1 || u.selfImport || u.glob || u.extern) continue;
         const macro=scope.localMacros.get(u.path[0]);
         if (macro) (scope.macroUses??=new Map()).set(u,macro);
       }
@@ -1438,9 +1441,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         scan(scope,includes(part,tokens,crate.cfg,true,crate.sourceRoot),child);
       }
     }
-    if (!parent) for (const u of scope.uses) {
-      if (u.extern && u.local !== "_") crate.imports.set(u.local,u.path.at(-1)!);
-    }
     for (const [n,mod] of scope.localModules.entries()) {
       // Different functions can each have their own `mod inner`. Their
       // parent for super:: is this module, not a synthetic block module.
@@ -1852,7 +1852,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
       } else if (body[start]==="impl") {
         scanLocals(scope,body,start,end,[],scope.textual,depth);
-      } else if ((body[start+1]==="!" && scope.rules.has(body[start])) ||
+      } else if ((body[start]==="extern" && body[start+1]==="crate") ||
+          (body[start+1]==="!" && scope.rules.has(body[start])) ||
           ["type","struct","enum","trait","union","const","static","fn","use"].includes(body[start])) {
         scan(scope,body.slice(cursor,end),child,depth);
       }
@@ -2201,6 +2202,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!current && local && !prefix) current = reference(local);
       }
       if (!current) {
+        // A child or an absolute path can be queried before the root's
+        // deferred macro invocations have populated the extern prelude.
+        if (!isExtern && (scope.parent || absolute)) expandDeclarations(rootScope(scope.crate),seen);
         const declared = isExtern ? first : scope.crate.imports.get(first);
         const name = declared ?? first;
         const dir = scope.crate.dependencies.get(name);

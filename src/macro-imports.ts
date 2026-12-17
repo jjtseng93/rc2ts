@@ -21,6 +21,7 @@ export function importRules(tokens: string[], local = false): Rule[] {
   return local || arms.some(({pattern,expansion}) =>
     pattern.some((t,i)=>t==="item" && pattern[i-1]===":") ||
     expansion.some((t,i)=>t==="!" && opener(expansion[i+1]) ||
+      t==="extern" && expansion[i+1]==="crate" ||
       ["mod","use","proc_macro_derive","struct","enum","trait","type","static","fn","const"].includes(t))
   ) ? arms : [];
 }

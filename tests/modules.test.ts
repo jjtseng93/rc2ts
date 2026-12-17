@@ -11157,3 +11157,40 @@ test("ty_utils resolves every Rust child signature before loading implementation
       path=>outputs.get(path))).toThrow();
   });
 });
+
+test("reexported macros resolve anonymous and named extern crates at the invocation site",async()=>{
+  const pkg=(name:string)=>manifest.replace("demo",name);
+  const allocator=readFileSync("compiler/rustc_driver_impl/src/allocator.rs","utf8");
+  const driver=readFileSync("compiler/rustc_driver/src/lib.rs","utf8");
+  const call=readFileSync("compiler/rustc/src/main.rs","utf8").match(/^rustc_driver::override_c_allocator_in_binary!\(\);/m)![0];
+  await fixture({
+    "sys/Cargo.toml":pkg("tikv-jemalloc-sys"),
+    "sys/src/lib.rs":"pub struct Marker;",
+    "inner/Cargo.toml":pkg("rustc_driver_impl")+'\n[features]\njemalloc=[]',
+    "inner/src/lib.rs":`mod allocator;
+#[macro_export]
+macro_rules! alias { ($name:ident) => { extern crate tikv_jemalloc_sys as $name; } }
+#[macro_export]
+macro_rules! ignored { () => { #[cfg(any())] extern crate absent as _; } }`,
+    "inner/src/allocator.rs":allocator,
+    "driver/Cargo.toml":pkg("rustc_driver")+'\n[dependencies]\nrustc_driver_impl={path="../inner"}',
+    "driver/src/lib.rs":driver,
+    "app/Cargo.toml":manifest+'\n[dependencies]\nrustc_driver={path="../driver"}\ntikv-jemalloc-sys={path="../sys"}',
+    "app/src/lib.rs":call+'\nrustc_driver::ignored!();\nrustc_driver::alias!(heap);\nmod nested;',
+    "app/src/nested.rs":"use heap::Marker;",
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"]) for (const enabled of [true,false]) {
+      const index=moduleIndex(src,out,hostCfg(arch),undefined,undefined,[],undefined,undefined,undefined,
+        {features:enabled ? ["rustc_driver_impl:jemalloc"] : []});
+      const root=join(src,"app/src/lib.rs"),nested=join(src,"app/src/nested.rs");
+      expect(index.resolvePath(nested,["heap","Marker"])?.file).toBe(join(src,"sys/src/lib.rs"));
+      expect(index.resolvePath(root,["_"])).toBeUndefined();
+      const records=index.audit().records;
+      const edges=records.filter(r=>r.file==="app/src/lib.rs" && r.path==="::tikv_jemalloc_sys");
+      expect(edges.length).toBe(enabled ? 2 : 1);
+      expect(edges.every(r=>r.status==="resolved" && r.detail==="sys/src/lib.rs")).toBe(true);
+      expect(records.some(r=>r.path.includes("absent"))).toBe(false);
+      expect(index.audit().records).toEqual(records);
+    }
+  });
+});

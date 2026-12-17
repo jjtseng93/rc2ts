@@ -2590,3 +2590,13 @@ rustc_ty_utils/src/lib.rs 宣告 14 個私有子模組，只有 13 個有 provid
 匯入或模組宣告前的 crate 層 #![feature(...)] 會先略過，保留行註解。兩架構各有 11 檔從開頭的「預期 fn」推進到後續語法或依賴檢查，包括 rustc/src/main.rs。曾嘗試全域處理 feature，rustc_codegen_cranelift/example/issue-72793.rs 的短 trait T 轉成泛型介面只有 30.56%，已停止，未採用全域處理，也未修改 60% 門檻。
 
 完整測試 354 項、嚴格型別檢查 301 檔通過。五組匯入稽核合併報告未變。ARM64 與 x64 重建各完成 41 檔，整樹輸出一致，剩餘 2,236 檔。
+
+### 巨集產生的 extern crate
+
+rustc/src/main.rs 呼叫 rustc_driver::override_c_allocator_in_binary!()。rustc_driver 透過 pub use rustc_driver_impl::* 重新匯出這個巨集。開啟 jemalloc 時，展開結果只有 extern crate tikv_jemalloc_sys as _。先前規則篩選會捨棄這類巨集，跨 crate 延後展開也沒有掃描 extern crate，導致兩架構在開啟此功能時的入口稽核都只列出 std::process::ExitCode。
+
+現在保留會產生 extern crate 的規則，依呼叫端的依賴解析。匿名匯入會記錄依賴，不建立名為 _ 的綁定。具名的根模組匯入在掃描到宣告時就更新 extern prelude。從子模組或絕對路徑開始查詢時，先處理根模組尚未展開的宣告。測試使用上游巨集及重新匯出，加上具名別名、停用的 cfg 分支、先查子模組和重複稽核。
+
+這次只修改原始碼索引與匯入稽核，沒有把 jemalloc 連結進 Bun，也沒有新增 TS 執行期程式碼。入口函式本身仍待翻譯。
+
+以 --crate-root=rustc_main 分別測試 ARM64 和 x64。開啟 --feature=rustc_main:jemalloc 後兩者皆新增 ::tikv_jemalloc_sys，指向依 ../rust/Cargo.lock 核對 SHA-256 的 tikv-jemalloc-sys 0.6.1 原始碼。關閉時兩者都只有 ExitCode。五組既有稽核合併報告不變。完整測試 355 項、嚴格型別檢查 301 檔通過。雙架構重建各完成 41 檔，輸出和其餘 2,236 檔的錯誤清單與前版相同。
