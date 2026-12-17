@@ -3277,6 +3277,63 @@ pub mod prelude { pub mod rust_2024 { pub use crate::forward; } }
   });
 });
 
+test("sysroot variants share one value and type import directly and through a local reexport",async()=>{
+  const body=`pub fn compare_signed(is_less: bool) -> Ordering {
+    if is_less { Less } else { Greater }
+}
+pub fn compare_equal(is_equal: bool) -> Ordering {
+    if is_equal { Equal } else { Less }
+}`;
+  const head="use crate::exports::Ordering; ";
+  const prefix="use crate::exports::Ordering::";
+  await fixture({
+    "Cargo.toml":'[package]\nname="demo"\nedition="2024"',
+    "src/lib.rs":"#![no_std] mod exports; mod glob; mod named; mod direct;",
+    "src/exports.rs":"pub use core::cmp::Ordering; use core::cmp::Ordering as Hidden;",
+    "src/glob.rs":head+prefix+"*;\n"+body,
+    "src/named.rs":head+prefix+"{Less,Greater,Equal};\n"+body,
+    "src/direct.rs":"use core::cmp::Ordering; use core::cmp::Ordering::*;\n"+body,
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/core/src/lib.rs":"pub mod cmp { pub enum Ordering { Less = -1, Equal = 0, Greater = 1 } }",
+  },async(src,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),lib=join(src,"../sys");
+      const index=moduleIndex(src,dest,hostCfg(arch),undefined,lib);
+      const outputs=new Map<string,string>();
+      for (const id of ["glob","named","direct"]) {
+        const file=join(src,"src/"+id+".rs"),target=index.target(file);
+        const rs=readFileSync(file,"utf8");
+        const render=(s:string)=>translate(s,target,index.resolver(file,target,()=>undefined,true));
+        const ts=render(rs);
+        expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
+        expect(ts.match(/^import /gm)).toHaveLength(1);
+        expect(ts).toContain(id==="direct" ? 'Ordering } from "core::cmp::Ordering::";' :
+          'Ordering } from "demo::exports::Ordering::";');
+        expect(()=>render(rs.replace("Ordering::","Hidden::"))).toThrow();
+        if (id==="named") {
+          expect(()=>render(rs.replace("{Less,","{Missing,"))).toThrow();
+          expect(render(rs.replaceAll("Less","Lower").replace("{Lower,","{Less as Lower,"))).toContain("Less as Lower");
+        }
+        outputs.set(file,ts);
+        await Bun.write(target,ts);
+      }
+      await index.writePaths(outputs);
+      const paths=async()=>(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      const key="demo::exports::Ordering::";
+      expect((await paths())[key]).toEqual(["./src/exports.Ordering.variants.ts"]);
+      const direct="core::cmp::Ordering::";
+      expect((await paths())[direct]).toEqual(["./@deps/sysroot-core/cmp/Ordering.variants.ts"]);
+      for (const file of outputs.keys()) {
+        const api=await import(index.target(file));
+        expect([api.compare_signed(true),api.compare_signed(false),api.compare_equal(true)]).toEqual([-1,1,0]);
+        await moduleIndex(src,dest,hostCfg(arch),undefined,lib).writePaths(new Map([[file,"export {};"]]),true);
+        expect(!!(await paths())[key]).toBe(file.endsWith("glob.rs"));
+        expect(!!(await paths())[direct]).toBe(!file.endsWith("direct.rs"));
+      }
+    }
+  });
+});
+
 test("sysroot numeric enums share type and value identity through std, core and local uses",async()=>{
   const pkg=(name:string)=>'[package]\nname="'+name+'"\nedition="2024"';
   const rs=`use std::cmp::Ordering;

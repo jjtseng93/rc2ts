@@ -2152,3 +2152,13 @@ rustc_errors 的部分參數直接寫 rustc_lint_defs::Level。這類完整路�
 將 JoinSemiLattice、MayLeak、Erasable 和 ConstraintSpan 四段上游宣告放入 no_std 測試 crate，將 std:: 路徑改為 core::。例如 pub trait MayLeak: Copy { fn may_leak(self) -> bool; } 產生 export type MayLeak = Copy & { may_leak(): bool; }。宣告部分 62.33%，但每個 trait 分開 import type 時整段 32.86%，改為 import type { Eq, Copy, Clone } from "traits/core/prelude/rust_2024" 時整段 42.02%。兩者均保留 core::fmt 和 core::hash 的型別身分，兩架構 strict 通過，純型別模組 ARM64 AOT 均為 0 causes。兩個候選都低於整段 60%，建議繼續保留門檻。
 
 關聯型別修改通過 290 項測試和 279 檔嚴格檢查。兩架構各完整翻譯 31 檔，整樹輸出和三組匯入稽核與上版相同。
+
+### 標準庫列舉經本地模組匯入變體（部分解決）
+
+測試用的 no_std crate 由 exports 模組重新匯出實際的 core::cmp::Ordering。先寫 use crate::exports::Ordering，再寫 use crate::exports::Ordering::* 或 use crate::exports::Ordering::{Less,Greater,Equal}。原先解析到變體後仍要求本地轉送模組的完整實作。直接改用定義端會產生重複的值和型別匯入。現在兩條路徑先比對同一列舉的定義，再透過自動產生的 demo::exports::Ordering:: 映射，一次匯入變體和原始列舉。轉送檔仍引用原始列舉，沒有另編序號。測試涵蓋可見性、別名、不存在的變體與增量更新最後一個使用端時移除映射。
+
+兩個比較函式連同使用端匯入的相似度，萬用匯入為 61.37%，具名匯入為 61.01%。輔助檔若使用 export const { Less, Equal, Greater } = Ordering，兩者 ARM64 AOT 各有 3 個 unknown-object。改用 export const Less = Ordering.Less 等逐項匯出後，兩者都是 0 causes。兩架構嚴格檢查通過，Bun、ARM64 原生程式和 QEMU x64 Bun 都輸出 -1、1、0、-1。這組測試使用模組層級的 use，函式內 use Ordering::* 的合併仍待處理。
+
+直接使用 core::cmp::Ordering 及其變體時，同一規則把轉送檔寫到 @deps/sysroot-core/cmp/Ordering.variants.ts。直接萬用匯入和具名匯入各 61.54%，兩架構 strict 與執行結果相同，ARM64 AOT causes 0。原子操作用的 Ordering 保留既有相容層。
+
+兩輪並行時較早一輪 SSA builder 測試 30.39 秒逾時。最終版本完整測試 291 項全部通過，該項 13.47 秒，單獨重跑 14.84 秒、548 個斷言通過。嚴格檢查 279 檔通過，兩架構各完整翻譯 31 檔，整樹輸出及三組匯入稽核與上版一致。

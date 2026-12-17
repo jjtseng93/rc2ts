@@ -2749,6 +2749,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Importing Color::Red does not put Color into Rust's local scope.
       // Its TS backing binding must not shadow another enum or user name.
       const enumBindings=new Map<string,string>();
+      const variantModules=new Map<SymbolDef,string>();
       const occupied=new Set([...names,...explicit].map(tsName));
       function enumBinding(spec:string,name:string) {
         const key=spec+"::"+name;
@@ -2903,6 +2904,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (item.def.foreign) throw new SyntaxError("需要外部 ABI 繫結 " + item.name);
         if (item.def.inferred) throw new SyntaxError((item.def.inferred.startsWith("build.rs") ? "需要建置產物 " : "需要程序巨集展開 ") + item.def.inferred);
         if (item.def.kind === "macro") throw new SyntaxError("需要巨集展開 " + item.name);
+        const variants=variantModules.get(item.def);
+        if (variants && !vis && local!=="_") {
+          const name=item.variant ?? item.def.name;
+          const group=groups.get(variants) ?? [];
+          const binding=name+(name===local ? "" : " as "+local);
+          const index=item.variant ? group.findIndex(s=>s.split(" ")[0]===item.def.name) : -1;
+          if (index>=0) group.splice(index,0,binding);
+          else group.push(binding);
+          groups.set(variants,group);
+          return;
+        }
         const constructor=item.def.kind==="struct" && (item.def.hasConstructor || item.def.unitStruct);
         const enumAlias=item.def.kind==="enum" && !item.variant;
         const payload=enumAlias && item.def.layout==="payload" && (vis || directives.payloadTypes?.has(rustName));
@@ -3270,10 +3282,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         let publicPath:string|undefined;
         // A local pub use can forward a sysroot enum even when its module
         // consists of macro invocations we cannot emit as TypeScript yet.
-        if (!u.vis && !u.glob && !item.variant && via.crate.sourceRoot===root &&
+        if (!u.vis && via.crate.sourceRoot===root &&
             standardCrate(def.owner.crate) && item.vis==="pub" && visible(item,scope) &&
             externalEnum(reference(def),false)) {
-          item=reference(def);
+          item=item.variant ? {...reference(def),variant:item.variant,name:def.name+"."+item.variant} : reference(def);
         }
         if ((def.expandedEnum || runtime) && via!==def.owner && via!==scope && def.owner.file!==scope.file &&
             via.crate.sourceRoot===root && def.owner.crate.sourceRoot===root && !via.inline.length &&
@@ -3499,6 +3511,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
       }
       // Resolve the entire group before choosing a backing enum binding.
+      // A sysroot module or local facade can expose an enum in separate
+      // use trees. Keep the original discriminants and import its type once.
+      if (!block && !nested.length) for (const {u,item,original} of resolved) {
+        const {def}=item;
+        const variants=def.variants;
+        const standard=standardCrate(original.via.crate);
+        if (u.vis || u.glob || u.enumNamespace || item.variant || u.local==="_" || atomicBinding(item) ||
+            (!standard && original.via.crate.sourceRoot!==root) ||
+            !standardCrate(def.owner.crate) || !def.unitOnly || !variants?.length || variantModules.has(def) ||
+            !resolved.some(entry=>entry.item.def===def && !entry.u.vis && (entry.u.glob || entry.item.variant)) ||
+            variants.some(v=>v===def.name || tsName(v)!==v) || tsName(def.name)!==def.name) continue;
+        const source=externalEnum(item,true);
+        if (!source) continue;
+        const route=rustPath(original.via,original.name);
+        const key=route+"::";
+        const path=standard ? join(out,"@deps","sysroot-"+route.replaceAll("::","/")+".variants.ts") :
+          target(original.via.file).replace(/\.ts$/,"."+[...original.via.inline,original.name].join(".")+".variants.ts");
+        const spec=dependencyPaths.request(resolve(file),key,path,()=>
+          "import { "+def.name+" } from "+JSON.stringify(source)+";\n"+
+          "export { "+def.name+" };\n"+variants.map(v=>"export const "+v+" = "+def.name+"."+v+";\n").join(""),key);
+        variantModules.set(def,JSON.stringify(spec));
+      }
       for (const {u,item} of resolved) {
         if (!u.enumNamespace && !block && !nested.length && !u.glob && u.local!=="_" && !item.variant &&
             item.def.kind==="enum" && item.via!==scope &&
@@ -3966,7 +4000,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             table.set(spec,group);
             continue;
           }
-          if (emitType(item,u)) continue;
+          if ((!variantModules.has(item.def) || u.vis) && emitType(item,u)) continue;
           emit(item, u.local, u.vis);
         }
       }
