@@ -1718,3 +1718,7 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 ### 帶生命週期的上下文方法與 NONTEMPORAL 分支
 
 解析 LayoutTypeCodegenMethods 的 backend_type 時，分別在 trait 和呼叫端查找 TyAndLayout，確認兩者指向同一定義，並核對生命週期、關聯型別和已輸出的方法簽名。已能翻譯 typed_place_copy_with_flags 的第一個分支。分支相似度 83.53%，含相依宣告的 builder 片段為 61.64%。兩架構各通過 356 個檔案嚴格檢查，ARM64 Native AOT proven 98、guarded 0、unknown 0、causes 0。使用模擬 backend_type、load、store_with_flags，經翻譯後的 load_from_place 和 store_to_place_with_flags 將值 52 傳到位址 80，保留對齊指數 2 和旗標 3。Bun、ARM64 原生和 QEMU x64 結果一致。全檔遇到下一個 else 時仍會拒絕輸出，未省略其餘分支。
+
+### Deref 目標上的列舉欄位與短路條件
+
+已能從 TyAndLayout 的 Deref 目標 LayoutData 查找公開欄位 backend_repr，再解析其列舉 BackendRepr 的公開無參數布林方法。私有或複合的同名包裝欄位仍會遮蔽目標欄位。支援 self.sess() 與 self.cx().sess() 兩種存取路徑。第二個 else if 條件片段相似度 70%，含相依宣告的 builder 片段為 61.70%。兩架構各通過 356 個檔案嚴格檢查。Bun、ARM64 原生與 QEMU x64 都只在未走 NONTEMPORAL 且 OptLevel 為 No 時呼叫判斷方法，ARM64 Native AOT proven 100、causes 0。測試擷取到第二個分支的條件，is_scalar_or_simd 仍為測試替身，尚未翻譯其 matches! 本體。完整方法繼續在 src.with_type(layout) 停下。

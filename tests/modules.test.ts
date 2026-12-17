@@ -6022,14 +6022,16 @@ pub fn float(op: BinOp) -> RealPredicate {
 test("borrowed targets resolve both alias paths and respect inherent method precedence",async()=>{
   const provider=`use std::ops::Deref;
 pub struct Index;
-pub struct Data<I: Copy> { pub value: I }
+pub enum Mode { A, B }
+impl Mode { pub fn active(&self) -> bool { true } }
+pub struct Data<I: Copy> { pub value: I, pub mode: Mode, pub masked: Mode, hidden: Mode }
 impl<I: Copy> Data<I> {
     pub fn ready(&self) -> bool { true }
     pub fn hidden(&self) -> bool { true }
     fn private(&self) -> bool { true }
     pub fn needs_arg(&self, x: bool) -> bool { x }
 }
-pub struct Wrapped<'a, T> { pub data: &'a Data<Index>, pub value: T }
+pub struct Wrapped<'a, T> { pub data: &'a Data<Index>, pub value: T, pub masked: Option<T> }
 impl<'a, T> Deref for Wrapped<'a, T> {
     type Target = &'a Data<Index>;
     fn deref(&self) -> &Self::Target { &self.data }
@@ -6053,6 +6055,9 @@ pub type View<'a> = crate::Outer<'a, Item<'a>>;`;
       const scope=m.resolver(file,m.target(file),()=>undefined,true);
       const use={path:["crate","View"],local:"Local",glob:false,vis:"" as const};
       expect(scope.borrowedPredicate?.(use,"ready")).toBe(change==="none");
+      expect(scope.borrowedPredicate?.(use,"active","mode")).toBe(change==="none" || change==="bounds");
+      for (const field of ["masked","hidden","value"])
+        expect(scope.borrowedPredicate?.(use,"active",field)).toBe(false);
       for (const name of ["hidden","private","needs_arg","unknown"])
         expect(scope.borrowedPredicate?.(use,name)).toBe(false);
     });
@@ -6414,8 +6419,21 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       outputs.set(layoutProvider,layoutTs.replace("backend_type(this: Self, layout: TyAndLayout","backend_type(this: Self, layout: Ty"));
       expect(()=>render(file,copy)).toThrow("上下文方法匯出不符 backend_type");
       outputs.set(layoutProvider,layoutTs);
-      outputs.set(file,copyTs);
-      await Bun.write(index.target(file),copyTs);
+      const condition=upstream.slice(upstream.indexOf("else if self.sess().opts.optimize"),
+        upstream.indexOf("            let temp = self.load_operand(src.with_type(layout));"))+"        }";
+      const conditional=copy.replace(copyBranch,copyBranch.trimEnd()+" "+condition+"\n");
+      const condTs=render(file,conditional);
+      const start=condTs.indexOf("else if ((this.deref().sess()");
+      expect(start).toBeGreaterThan(0);
+      expect(similarity(condition,condTs.slice(start,condTs.indexOf("\n    }",start)))).toBeGreaterThanOrEqual(.6);
+      expect(similarity(conditional,condTs)).toBeGreaterThanOrEqual(.6);
+      for (const bad of [
+        condition.replace("backend_repr","unknown"),
+        condition.replace("is_scalar_or_simd","signedness"),
+        condition.replace("layout.backend_repr","src.backend_repr"),
+      ]) expect(()=>render(file,conditional.replace(condition,bad))).toThrow("欄位判斷方法");
+      outputs.set(file,condTs);
+      await Bun.write(index.target(file),condTs);
       await index.writePaths(outputs);
       const flagSource=readFileSync(join(dir,"../lib.rs"),"utf8");
       const begin=flagSource.indexOf("bitflags::bitflags! {");
@@ -6538,8 +6556,10 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
           calls.push(cmp.three_way_compare(ty,-1,1),cmp.three_way_compare(ty,1,1),cmp.three_way_compare(ty,1,-1),reads);
         }
       }
+      let optimize=OptLevel.Aggressive;
       class Copy extends updated.Base {
         deref(){return this}
+        sess(){calls.push("sess");return {early_sess:{opts:{optimize}}}}
         backend_type(layout){calls.push("backend_type");return 10}
         load(ty,ptr,align){calls.push("load");return ty+ptr+align.pow2}
         store_with_flags(value,ptr,align,flags){calls.push([value,ptr,align.pow2,flags])}
@@ -6547,9 +6567,11 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       const copier=new Copy();
       const wide={...place,llextra:0};
       let sized=true;
-      const layout={is_sized(){return sized}};
+      const layout={is_sized(){return sized},backend_repr:{is_scalar_or_simd(){calls.push("repr");return true}}};
       copier.typed_place_copy(place,place,layout);
+      optimize=OptLevel.No;
       copier.typed_place_copy_with_flags({...place,llval:80},place,layout,3);
+      copier.typed_place_copy(place,place,layout);
       for (const [dst,src,valid] of [[place,wide,true],[wide,place,true],[wide,wide,false]]) {
         sized=valid;
         try { copier.typed_place_copy(dst,src,layout); } catch (e) { calls.push(String(e)); }
@@ -6564,7 +6586,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
         "cx","deref","cx","1,-64,0,0","1","1",11,16,"7,40,2,0","8,40,2,3","9,40,2,8",43,"assertion failed: expected None",13,7,30,113,
         "10",false,max,"3",true,max,"3",false,"1",max,true,true,false,
         -1,0,1,6,1,0,-1,6,-1,0,1,6,1,0,-1,6,
-        "backend_type","load",[52,80,2,3],
+        "sess","backend_type","load",[52,80,2,3],"sess","repr",
         "RangeError: cannot directly copy from unsized values","RangeError: cannot directly copy into unsized values",
         "RangeError: cannot typed-copy an unsigned type"]);
     }

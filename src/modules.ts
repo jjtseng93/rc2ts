@@ -151,6 +151,7 @@ type SymbolDef = {
   integerPattern?:string[];
   regionAlias?:ReturnType<typeof regionAlias>;
   genericHeader?:string;
+  directFields?:Map<string,string|null>;
   scalarRecord?:ReturnType<typeof scalarRecord>;
   lifetimes?:number;
   publicNames?:Map<string,string[]|null>;
@@ -341,7 +342,20 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const open=end+(lifetimeOnly ? 6 : 2);
       if (!depth && !foreign && vis==="pub") {
         if (kind==="type" && lifetimeOnly) def.regionAlias=regionAlias(tokens,open);
-        if (kind==="struct" && def.parameters?.length) def.genericHeader=genericHeader(tokens,end+2)?.args;
+        if (kind==="struct" && def.parameters?.length) {
+          const header=genericHeader(tokens,end+2);
+          def.genericHeader=header?.args;
+          if (header && tokens[header.next]==="{") {
+            const stop=groupEnd(tokens,header.next)-1;
+            for (let j=header.next+1;j<stop;j++) {
+              if (["(","[","{"].includes(tokens[j])) { j=groupEnd(tokens,j)-1; continue; }
+              if (tokens[j+1]!==":" || !/^[a-zA-Z_]\w*$/.test(tokens[j])) continue;
+              // Private and complex fields still hide a same-named target field.
+              const simple=tokens[j-1]==="pub" && [",","}"].includes(tokens[j+3]);
+              (def.directFields ??= new Map()).set(tokens[j],simple ? tokens[j+2] : null);
+            }
+          }
+        }
       }
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
         if (!lifetimeOnly && tokens[open]==="=") {
@@ -1704,7 +1718,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     fieldCache.set(def,fields);
     return fields;
   }
-  const aliasMethods=new Map<SymbolDef,ReadonlySet<string>>();
+  const aliasMethods=new Map<SymbolDef,{methods:Set<string>;fields:Map<string,Set<string>>}>();
   function borrowedPredicates(def:SymbolDef) {
     const alias=def.regionAlias;
     if (!alias || def.owner.crate.sourceRoot!==root) return;
@@ -1736,8 +1750,25 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const impl of owner.inherentPredicates ?? []) {
       if (impl.name===wrapper.name) for (const id of impl.methods) methods.delete(id);
     }
-    aliasMethods.set(def,methods);
-    return methods;
+    // A field of the deref target is looked up in its defining module.
+    // Preserve only public zero-argument predicates on concrete enums.
+    const fields=new Map<string,Set<string>>();
+    for (const [key,id] of data.directFields ?? []) {
+      if (!id || wrapper.directFields?.has(key) || data.parameters.includes(id) || tsName(key)!==key) continue;
+      const ref=follow(data.owner,[id]),type=ref?.def;
+      if (!ref || ref.variant || !visible(ref,data.owner) || type?.kind!=="enum" ||
+          type.vis!=="pub" || type.lifetimes || type.parameters?.length!==0 || type.generated || type.inferred ||
+          type.owner.crate.sourceRoot!==root || type.owner.names.has("bool") || type.owner.uses.some(u=>u.local==="bool")) continue;
+      const names=new Set<string>();
+      for (const [member,result] of type.owner.enumAccessors ?? []) {
+        const [owner,method]=member.split("::");
+        if (owner===type.name && result==="bool" && tsName(method)===method) names.add(method);
+      }
+      if (names.size) fields.set(key,names);
+    }
+    const view={methods,fields};
+    aliasMethods.set(def,view);
+    return view;
   }
 
   function publicFields(def:SymbolDef) {
@@ -1796,7 +1827,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function compilerTypes(owner:Scope,types:Map<string,string[]>) {
     return opaqueDeclarations(rustPath(owner),types,id=>{
       const def=owner.names.get(id)!,fields=publicFields(def);
-      for (const method of borrowedPredicates(def) ?? []) fields.set(method,"() => boolean");
+      const view=borrowedPredicates(def);
+      for (const method of view?.methods ?? []) fields.set(method,"() => boolean");
+      for (const [field,names] of view?.fields ?? [])
+        fields.set(field,"{ "+[...names].map(name=>name+"(): boolean;").join(" ")+" }");
       return fields;
     },undefined,
       id=>owner.names.get(id)?.lifetimes ?? 0,
@@ -3697,10 +3731,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const exposed=publicFields(def);
       return fields.every(id=>names.includes(id) && exposed.get(id)==="bigint");
     };
-    if (aliases && managed) resolveItems.borrowedPredicate=(binding,method)=>{
+    if (aliases && managed) resolveItems.borrowedPredicate=(binding,method,field)=>{
       const scope=scopeAt([]),item=imported(scope,binding);
-      return !!item && !item.variant && visible(item,scope) && load(item.def.owner.file)===undefined &&
-        !!borrowedPredicates(item.def)?.has(method);
+      if (!item || item.variant || !visible(item,scope) || load(item.def.owner.file)!==undefined) return false;
+      const view=borrowedPredicates(item.def);
+      return !!(field ? view?.fields.get(field) : view?.methods)?.has(method);
     };
     if (aliases && managed) resolveItems.genericField=(binding,field,argument,expected)=>{
       const scope=scopeAt([]),item=imported(scope,binding),def=item?.def;

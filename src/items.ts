@@ -2797,26 +2797,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             }
             sequence(")",";");
           }
-          if (result==="void" && peek()==="if") {
-            expect("if");
-            const condition=value();
-            if (condition.type!=="bool") throw new SyntaxError("條件必須是 bool");
-            expect("{");
-            body.push("        if ("+condition.code+") {",...comments("            "));
-            while (take("let")) initLocal(variable(),"            ");
+          function contextCondition() {
             sequence("self",".");
-            const callee=ident(),args=argumentsList();
-            sequence(";","}");
-            pending.push({callee,mutable,args:args.map(a=>a.type),result:"void"});
-            body.push("            this."+callee+"("+args.map(a=>a.code).join(", ")+");","        }");
-            expect("}");
-          } else if (result==="void" && take("}")) {
-            // A guard-only default has no tail expression.
-          } else if (take("if")) {
-            sequence("self",".");
-            const cx=ident();
-            contextAccessor(cx);
-            const accessor=ident();
+            const first=ident(),implicit=tokens[pos+4]!=="(";
+            if (!implicit) contextAccessor(first);
+            const accessor=implicit ? first : ident();
+            if (implicit) dereferenced.add(accessor);
             sequence("(",")",".");
             const fields=[ident()];
             while (take(".")) fields.push(ident());
@@ -2829,8 +2815,52 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
                 bindings.has(view.name) || (contextViews.has(view.name) && contextViews.get(view.name)!==view.type))
               throw new SyntaxError("無法確認上下文欄位 "+fields.join("."));
             contextViews.set(view.name,view.type);
-            body.push("        if ((this."+cx+"()."+accessor+"() as "+view.name+")."+view.path.join(".")+
-              " === "+owner+"."+variant+") {");
+            const receiver=implicit ? "this.deref()" : "this."+first+"()";
+            let test="("+receiver+"."+accessor+"() as "+view.name+")."+view.path.join(".")+" === "+owner+"."+variant;
+            if (take("&&")) {
+              const arg=ident(),type=local.get(arg);
+              expect(".");
+              const field=ident();
+              expect(".");
+              const method=ident();
+              sequence("(",")");
+              const source=type && binding(type.split("<")[0]);
+              if (!source || !resolveUse.borrowedPredicate?.(source,method,field))
+                throw new SyntaxError("無法確認欄位判斷方法 "+field+"."+method);
+              test+=" && "+tsName(arg)+"."+field+"."+method+"()";
+            }
+            return test;
+          }
+          if (result==="void" && take("if")) {
+            const condition=value();
+            if (condition.type!=="bool") throw new SyntaxError("條件必須是 bool");
+            body.push("        if ("+condition.code+") {");
+            do {
+              if (take("else")) {
+                expect("if");
+                body.push("        } else if ("+contextCondition()+") {");
+              }
+              expect("{");
+              const outer=local;
+              local=new Map(local);
+              body.push(...comments("            "));
+              while (take("let")) initLocal(variable(),"            ");
+              if (peek()!=="}") {
+                sequence("self",".");
+                const callee=ident(),args=argumentsList();
+                expect(";");
+                pending.push({callee,mutable,args:args.map(a=>a.type),result:"void"});
+                body.push("            this."+callee+"("+args.map(a=>a.code).join(", ")+");");
+              }
+              expect("}");
+              local=outer;
+            } while (peek()==="else");
+            body.push("        }");
+            expect("}");
+          } else if (result==="void" && take("}")) {
+            // A guard-only default has no tail expression.
+          } else if (take("if")) {
+            body.push("        if ("+contextCondition()+") {");
             for (let i=0;i<2;i++) {
               if (i) { expect("else"); body.push("        } else {"); }
               expect("{");
