@@ -2256,3 +2256,13 @@ pub use upstream::* 可能只轉送一部分公開名稱，也可能在純轉送
 另在未改動的 compiler 以 rustc/src/main.rs 為查找起點，兩架構透過 rustc_driver 的 pub use rustc_driver_impl::* 找到 main、Callbacks、Compilation、compiler_entrypoint 和 override_c_allocator_in_binary 巨集。後三個一般項目是額外查詢，未展開 rustc_public 的 run_driver! 函式區塊，也未翻譯完整 rustc_driver_impl。
 
 完整測試 305 項通過，嚴格檢查 279 檔通過。三組匯入稽核、兩架構整樹輸出與錯誤清單皆與上版一致，各完整翻譯 31 檔。
+
+### 同一 trait 經兩個模組萬用轉匯出（已接通）
+
+原本檢查實作時，看到兩個不同的中間模組會直接拒絕，即使兩條 pub use 路徑通往同一個 trait。現在從產生的 TS 讀出唯一的型別轉送來源，再與 Rust 的定義身分、可見性、具名匯入優先順序和模組路徑逐項比對。兩個不同的 Rust trait 即使方法簽名相同，仍會回報萬用匯入名稱衝突。測試交換兩條路徑順序、改用另一條合法路徑、移除使用中或未使用的分支，並拒絕重複轉送、越過中間模組和違反具名匯入優先順序的輸出。
+
+在暫存的 compiler 副本讓 SSA 的兩個子模組各自轉送同一 CoverageInfoBuilderMethods，父模組透過兩個萬用匯入對外轉送。SSA trait 和 GCC 實作原文的相似度為 64.43% 和 60.78%。兩架構各 257 檔嚴格檢查通過，ARM64 AOT causes 0，Bun、ARM64 原生與 QEMU x64 Bun 均輸出 true。中間模組是測試片段，不計為完整翻譯上游檔案。
+
+另以未改動的 rustc_codegen_ssa/src/traits/backend.rs 為查詢起點，兩架構從 rustc_middle::ty 經 rustc_type_ir 的萬用轉匯出找到 fold.rs 內的 TypeFolder、TypeSuperFoldable、TypeFoldable、FallibleTypeFolder。這只核對實際來源樹的多層解析，雙路徑的 TS 驗證使用上述暫存測資。
+
+完整測試 307 項通過，嚴格檢查 279 檔通過。三組匯入稽核、兩架構整樹輸出與錯誤清單和上版一致，各完整翻譯 31 檔。

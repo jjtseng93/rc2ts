@@ -2355,20 +2355,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return Array.isArray(previous) && previous.length===1 && typeof previous[0]==="string" &&
       resolve(out,previous[0])===target(next.file);
   }
-  function traitLink(via:Scope,name:string,def:SymbolDef) {
-    // Named imports take priority. Two globs of the same source can
-    // expose the same binding, but never guess between distinct routes.
+  function traitLink(via:Scope,name:string,def:SymbolDef,ts:string,aliases:boolean,
+                     load:(file:string)=>string|undefined) {
+    // Different glob paths may carry the same Rust definition. Follow only
+    // the binding the TS module actually emitted, after checking Rust priority.
+    const route=forwardedTrait(ts,name);
+    if (!route && !starTrait(via,ts,def,load)) return;
     for (const glob of [false,true]) {
       let selected:Resolved|undefined;
+      let found=false;
       for (const u of via.uses) {
         if (u.vis!=="pub" || u.extern || u.glob!==glob || (!glob && u.local!==name)) continue;
         const source=imported(via,u);
         const link=glob && source ? member(source,name,new Set()) : source;
         if (!link || link.def!==def || link.vis!=="pub" || link.variant) continue;
+        found=true;
+        if (route && (link.name!==route.original ||
+            !traitSources(via,link,aliases).some(path=>JSON.stringify(path)===route.source))) continue;
         if (selected && (link.via!==selected.via || link.name!==selected.name)) return;
         selected=link;
       }
-      if (selected) return selected;
+      if (found) return selected;
     }
   }
   function starMember(scope:Scope,item:Resolved) {
@@ -2410,15 +2417,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   // The emitter uses either a direct reexport or a separate import
   // and export when another item also needs the local binding.
-  function forwardsTrait(ts:string,local:string,original:string,paths:string[]) {
+  function forwardedTrait(ts:string,local:string) {
     // Generated type imports use double-quoted paths. Only consider
     // top-level statements, outside comments and quoted examples.
     const offsets:number[]=[];
     const tokens=rustTokens(ts,false,offsets);
-    if (tokens.includes("`")) return false;
-    const sources=paths.map(path=>JSON.stringify(path));
-    const member=original+(original===local ? "" : " as "+local);
-    let imported=false,exported=false;
+    if (tokens.includes("`")) return;
+    let route:{original:string;source:string}|undefined;
+    let exported=false;
     for (let i=0;i<tokens.length;i++) {
       if (["{","(","["].includes(tokens[i])) { i=groupEnd(tokens,i)-1; continue; }
       if (tokens[i]!=="import" && tokens[i]!=="export") continue;
@@ -2426,14 +2432,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const line=ts.slice(offsets[i],end<0 ? undefined : end);
       const match=/^(export|import) (type )?\{ (.+) \}(?: from ("[^"]+"))?;$/.exec(line);
       if (!match) continue;
-      const names=match[3].split(", "),prefix=match[2] ? "" : "type ";
-      if (sources.includes(match[4]) && names.includes(prefix+member)) {
-        if (match[1]==="export") return true;
-        imported=true;
+      for (const entry of match[3].split(", ")) {
+        if (!match[2] && !entry.startsWith("type ")) continue;
+        const [original,alias=original]=entry.replace(/^type /,"").split(" as ");
+        if (alias!==local) continue;
+        if (match[4]) {
+          if (route) return;
+          route={original,source:match[4]};
+        } else if (original!==local) return;
+        if (match[1]==="export") {
+          if (exported) return;
+          exported=true;
+        }
       }
-      if (!match[4] && match[1]==="export" && names.includes(prefix+local)) exported=true;
     }
-    return imported && exported;
+    if (exported) return route;
   }
   function hasExport(ts:string,def:SymbolDef,load?:(dep:string)=>string|undefined) {
     const name=def.name;
@@ -3293,10 +3306,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             if (visited.has(via) || via.inline.length || via.crate.sourceRoot!==root)
               throw new SyntaxError("無法確認 trait 轉送 "+rustName);
             visited.add(via);
-            const link=traitLink(via,exported,item.def);
-            if (!link || link.via.inline.length ||
-                (!forwardsTrait(provider,exported,link.name,traitSources(via,link,aliases)) &&
-                 !starTrait(via,provider,item.def,load)))
+            const link=traitLink(via,exported,item.def,provider,aliases,load);
+            if (!link || link.via.inline.length)
               throw new SyntaxError("無法確認 trait 轉送 "+rustName);
             via=link.via;
             exported=link.name;

@@ -9465,3 +9465,66 @@ test("cross-crate glob trait reexports preserve type erasure and validate the ex
     expect(()=>render(file,next)).toThrow("trait 方法");
   });
 });
+
+test("trait impl checks the actual emitted branch of a glob diamond",async()=>{
+  for (const first of ["left","right"]) {
+    const second=first==="left" ? "right" : "left";
+    await fixture({
+      "library/Cargo.toml":library,
+      "library/src/lib.rs":`mod base; mod left; mod right;
+pub use self::${first}::*;
+pub use self::${second}::*;`,
+      "library/src/base.rs":"pub trait Source { fn call(&self); }",
+      "library/src/left.rs":"pub use super::base::Source as Api;",
+      "library/src/right.rs":"pub use super::base::Source as Api;",
+      "client/Cargo.toml":client,
+      "client/src/lib.rs":"use renamed::Api; pub enum Target { One, Two } impl Api for Target { fn call(&self) {} }",
+    },async(src,out)=>{
+      const m=moduleIndex(src,out),outputs=new Map<string,string>();
+      const [base,left,right,facade]=["base","left","right","lib"].map(name=>join(src,"library/src",name+".rs"));
+      const file=join(src,"client/src/lib.rs");
+      const render=(f:string)=>translate(readFileSync(f,"utf8"),m.target(f),
+        m.resolver(f,m.target(f),p=>outputs.get(p),true));
+      for (const f of [base,left,right,facade]) outputs.set(f,render(f));
+      const route=outputs.get(facade)!;
+      expect(route).toContain('from "./'+first+'"');
+      const ts=render(file);
+      expect(ts).toContain("ThisType<Target>");
+      outputs.set(facade,route.replace("./"+first,"./"+second));
+      expect(render(file)).toBe(ts);
+      outputs.set(first==="left" ? right : left,"");
+      expect(()=>render(file)).toThrow("trait 轉送");
+      outputs.set(facade,route);
+      expect(render(file)).toBe(ts);
+      outputs.set(facade,route.replace("./"+first,"./base"));
+      expect(()=>render(file)).toThrow("trait 轉送");
+      outputs.set(facade,route+route.replace("./"+first,"./"+second));
+      expect(()=>render(file)).toThrow("trait 轉送");
+    });
+  }
+});
+
+test("an emitted trait route cannot override Rust glob ambiguity or an explicit import",async()=>{
+  for (const named of [false,true]) await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod left; mod right; pub use self::left::*; pub use self::right::*;"+
+      (named ? " pub use self::right::Api;" : ""),
+    "library/src/left.rs":"pub trait Api { fn call(&self); }",
+    "library/src/right.rs":"pub trait Api { fn call(&self); }",
+    "client/Cargo.toml":client,
+    "client/src/lib.rs":"use renamed::Api; pub enum Target { One, Two } impl Api for Target { fn call(&self) {} }",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out),outputs=new Map<string,string>();
+    const [left,right,facade]=["left","right","lib"].map(name=>join(src,"library/src",name+".rs"));
+    const file=join(src,"client/src/lib.rs");
+    const render=(f:string)=>translate(readFileSync(f,"utf8"),m.target(f),
+      m.resolver(f,m.target(f),p=>outputs.get(p),true));
+    for (const f of [left,right]) outputs.set(f,render(f));
+    outputs.set(facade,'export { type Api } from "./left";');
+    expect(()=>render(file)).toThrow(named ? "trait 轉送" : "萬用匯入名稱衝突");
+    if (named) {
+      outputs.set(facade,render(facade));
+      expect(render(file)).toContain("ThisType<Target>");
+    }
+  });
+});
