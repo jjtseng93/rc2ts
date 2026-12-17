@@ -77,6 +77,9 @@ export function u16(value:number):u16 {
   assert(value<=0xffff);
   return u32(value);
 }
+// Boxed values keep their JS representation. A dyn Any requires narrowing.
+export type Box<T> = T;
+export type Any = unknown;
 export type Option<T> = T | null;
 export const None = null;
 export function Some<T extends {}>(value:T): Option<T> { return value; }

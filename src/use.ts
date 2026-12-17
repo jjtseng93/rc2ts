@@ -77,8 +77,9 @@ export type ResolveUse = {
   recordFactory?:(binding:Use,derived:boolean)=>import("./record-defaults").RecordFactory|undefined;
   factoryModule?:(source:string)=>string;
   associatedBound?:(name:string,binding?:Use)=>boolean;
-  standardIdentity?:(binding:Use)=>"never"|"boxedAny"|undefined;
-  standardBound?:(path:string[],binding?:Use,kind?:"iterator",siblings?:Use[])=>{spec:string;name:string;empty:boolean;marker?:boolean;asBase?:()=>void}|undefined;
+  stringResult?:(nested:string[])=>boolean;
+  standardIdentity?:(binding:Use)=>"never"|"boxedAny"|"boxedTrait"|undefined;
+  standardBound?:(path:string[],binding?:Use,kind?:"iterator"|"auto",siblings?:Use[])=>{spec:string;name:string;empty:boolean;marker?:boolean;asBase?:()=>void}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
   implicitType?: (name:string,nested:string[])=>Use|undefined;
   integerPattern?:(binding:Use,fields:string[])=>boolean;

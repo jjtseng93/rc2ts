@@ -34,7 +34,7 @@ import { constSliceElement, cfgMatches, configure, groupEnd, hostCfg, targetTrip
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Visibility } from "./use";
-import { matchesTraitType } from "./items";
+import { matchesTraitType, translateItems } from "./items";
 
 // Match the external declaration reached by Rust resolution. Local modules
 // and arbitrary crates with the same final identifier are not builtins.
@@ -128,6 +128,7 @@ type SymbolDef = {
   associatedBody?:string[];
   defaultTraitArgs?:boolean;
   autoTrait?:boolean;
+  dynamicBounds?:string[];
   initializerBody?:string[];
   setField?:string;
   plainBounds?:string[];
@@ -348,6 +349,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const dispatch=enumDispatch(tokens,end);
         if (dispatch) def.dispatch={...dispatch,source:tokens.slice(i,dispatch.end).join(" ")};
       }
+      if (kind==="type" && vis==="pub" && !foreign && !depth && tokens[end+2]==="=" && tokens[end+3]==="dyn")
+        def.dynamicBounds=tokens.slice(end+4,itemEnd(tokens,end)-1);
       if (kind==="type" && !foreign && !depth && tokens.slice(end+2,end+5).join(" ")==="= ! ;") def.neverType=true;
       if (kind==="const" && vis==="pub" && !foreign && depth===0) def.integer=integerLiteral(tokens,end+2);
       if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end-1]==="const" && tokens[end+5]==="char")
@@ -2266,7 +2269,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function createResolver(file:string,dest:string,load:(dep:string,probe?:"type-only")=>string|undefined,aliases:boolean,
-                          typePaths:ReturnType<typeof generatedImports>,externalTypes:ReturnType<typeof packageTypes>,aliasScope?:Scope):ResolveUse {
+                          typePaths:ReturnType<typeof generatedImports>,externalTypes:ReturnType<typeof packageTypes>,aliasScope?:Scope,dynamic?:SymbolDef):ResolveUse {
     // Register transitive declaration files for each consumer, even when a
     // previous consumer has already rendered the shared declaration body.
     const registered=new Set<Scope>();
@@ -2609,13 +2612,40 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const constants=new Map<Scope,Map<string,IntegerLiteral>>();
     const qualifiedConstants=new Set<Scope>();
     function scopeAt(nested:string[]) {
-      let scope=locate(resolve(file));
+      let scope=dynamic?.owner ?? locate(resolve(file));
       for (const name of nested) {
         const next=child(scope,name);
         if (!next) throw new SyntaxError("無法解析行內模組 " + name);
         scope=next;
       }
       return scope;
+    }
+    // Rebuild the interface in its defining scope. All generated declarations
+    // belong to the consumer, including transitive package and sysroot imports.
+    function dynamicType(def:SymbolDef) {
+      const owner=def.owner,bounds=def.dynamicBounds!,base=owner.names.get(bounds[0]);
+      const header=base?.traitHeader;
+      if (dynamic || !base || !header || header.parent || base.kind!=="trait" || base.vis!=="pub" ||
+          base.lifetimes || base.parameters?.length!==0 || base.generated || base.expansion || base.inferred ||
+          owner.inline.length || owner.crate.sourceRoot!==root || def.generated || def.expansion || def.inferred ||
+          !/^\w+(?: \+ \w+(?: :: \w+)*)*$/.test(bounds.join(" ")) ||
+          header.body.some(t=>["{","}","!","Self"].includes(t)))
+        throw new SyntaxError("無法投影動態 trait "+def.name);
+      const imports=owner.uses.filter(u=>!u.glob && !u.vis && (bounds.includes(u.local) || header.body.includes(u.local)));
+      const source=[
+        ...imports.map(u=>{
+          const alias=u.path.at(-1)===u.local ? "" : " as "+u.local;
+          return "use "+u.path.join("::")+(u.selfImport ? "::{self"+alias+"}" : alias)+";";
+        }),
+        "pub trait "+base.name+" { "+header.body.join(" ")+" }",
+        "pub type "+def.name+" = dyn "+bounds.join(" ")+";",
+      ].join("\n");
+      const dest=target(owner.file),id=rustPath(owner,def.name);
+      const path=join(dirname(dest),"@"+basename(dest,".ts")+"."+def.name,basename(dest));
+      const project=createResolver(file,path,load,true,typePaths,externalTypes,undefined,def);
+      const ts=translateItems(source,compatSpecifier,project);
+      checkSimilarity(id,source,ts);
+      return typePaths.request(resolve(file),id,path.replace(/\.ts$/,".d.ts"),()=>ts);
     }
     const localDeclarations=new WeakMap<Use,SymbolDef>();
     const resolveItems: ResolveUse = (directives, after, nested = [], block, hoisted = []) => {
@@ -3383,13 +3413,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const base="@"+basename(dest,".ts");
         directives.localTypeGroup={path:"./"+base,write:body=>{
           if (body.includes(' from "'+compatSpecifier+'";')) runtimeCompatUsers.add(resolve(file));
-          typePaths.request(resolve(file),rustPath(scope,"@use"),join(dirname(dest),base+".d.ts"),()=>body);
+          typePaths.request(resolve(file),rustPath(scope,dynamic ? "@use."+dynamic.name : "@use"),join(dirname(dest),base+".d.ts"),()=>body);
         }};
       }
       if (directives.markerBounds && !block && !nested.length) enableLocalTypeGroup();
       function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
         const arities=directives.typeUses?.get(u.local);
         const {def,via}=item;
+        if (def.dynamicBounds && !dynamic && arities && aliases && managed && !block && !nested.length &&
+            !u.vis && !directives.valueUses?.has(u.local) && !item.variant && load(def.owner.file)===undefined) {
+          validateDeclaration(def,u.local,arities);
+          const spec=dynamicType(def),group=erasedGroups.get(spec) ?? [];
+          group.push(def.name+(def.name===u.local ? "" : " as "+tsName(u.local)));
+          erasedGroups.set(spec,group);
+          return true;
+        }
         const tuple=tupleTypes.get(def),methods=enumMethods.get(def);
         if (tuple || methods) {
           if (!arities || block || nested.length || u.vis || directives.valueUses?.has(u.local))
@@ -5161,27 +5199,32 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     };
     resolveItems.standardIdentity=binding=>{
       const scope=scopeAt([]),item=imported(scope,binding);
-      if (!item || item.variant || !visible(item,scope) || item.def.owner.crate!==sysroot.get("core")) return;
-      const def=item.def,id=rustPath(def.owner,def.name);
-      if (def.kind==="type" && def.neverType) return "never";
-      if (def.kind==="trait" && id==="core::any::Any") {
-        const box=follow(scope,["","std","prelude","rust_"+scope.crate.edition,"Box"]);
-        if (box && box.def.owner.crate===sysroot.get("alloc") && box.def.kind==="struct" &&
-            rustPath(box.def.owner,box.def.name)==="alloc::boxed::Box") return "boxedAny";
-      }
+      if (!item || item.variant || !visible(item,scope)) return;
+      const def=item.def,id=rustPath(def.owner,def.name),core=def.owner.crate===sysroot.get("core");
+      if (core && def.kind==="type" && def.neverType) return "never";
+      if (scope.noPrelude || (scope.typePrelude ?? "std")!=="std" || lookup(scope,"Box",new Set())) return;
+      const box=follow(scope,["","std","prelude","rust_"+scope.crate.edition,"Box"]);
+      if (!box || box.def.owner.crate!==sysroot.get("alloc") || box.def.kind!=="struct" ||
+          rustPath(box.def.owner,box.def.name)!=="alloc::boxed::Box") return;
+      if (core && def.kind==="trait" && id==="core::any::Any") return "boxedAny";
+      if (def.kind==="type" && def.dynamicBounds && def.owner.crate.sourceRoot===root) return "boxedTrait";
     };
     if (aliases && managed && sysroot.size) {
+      function preludeIdentity(s:Scope,id:string,identity:string) {
+        if (s.noPrelude || s.typePrelude===false || lookup(s,id,new Set())) return false;
+        const t=follow(s,["",s.typePrelude ?? "std","prelude","rust_"+s.crate.edition,id])?.def;
+        return !!t && standardCrate(t.owner.crate) && rustPath(t.owner,t.name)===identity;
+      }
+      resolveItems.stringResult=nested=>{
+        const scope=scopeAt(nested);
+        return preludeIdentity(scope,"Result","core::result::Result") && preludeIdentity(scope,"String","alloc::string::String");
+      };
       resolveItems.recordFactory=(binding,derived)=>{
         const scope=scopeAt([]),item=imported(scope,binding);
         if (!item || !visible(item,scope) || item.variant || binding.vis || binding.glob) return;
         const {def}=item,owner=def.owner;
         if (def.kind!=="struct" || def.vis!=="pub" || !def.initializerBody || def.generated || def.inferred ||
             def.expansion || owner.inline.length || owner.crate.sourceRoot!==root || (derived && !def.deriveDefault)) return;
-        function preludeIdentity(s:Scope,id:string,identity:string) {
-          if (s.noPrelude || s.typePrelude===false || lookup(s,id,new Set())) return false;
-          const t=follow(s,["",s.typePrelude ?? "std","prelude","rust_"+s.crate.edition,id])?.def;
-          return !!t && standardCrate(t.owner.crate) && rustPath(t.owner,t.name)===identity;
-        }
         if (!preludeIdentity(scope,"Default","core::default::Default") ||
             (derived && !preludeIdentity(owner,"Default","core::default::Default"))) return;
         const fields=defaultFields(def.initializerBody,(id,element)=>{
@@ -5250,9 +5293,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           def.lifetimes || def.generated || def.inferred || def.expansion || def.foreign || item.variant ||
           tsName(def.name)!==def.name) return;
       const identity=rustPath(def.owner,def.name);
+      function markerSource(d:SymbolDef) {
+        const id=rustPath(d.owner,d.name);
+        const output=target(d.owner.file).replace(/\.ts$/,"."+[...d.owner.inline,d.name].join(".")+".trait.d.ts");
+        return typePaths.request(resolve(file),"trait:"+id,output,()=>
+          "declare const $trait: unique symbol;\nexport type "+d.name+" = { readonly [$trait]: "+JSON.stringify(id)+" };\n");
+      }
+      if (kind==="auto" && (!def.autoTrait || def.traitHeader?.body.length!==0 || def.traitHeader.parent)) return;
       if (!standardCrate(via.crate) || !standardCrate(def.owner.crate)) {
-        if (!binding || kind || path.length!==1 || !def.autoTrait || def.traitHeader?.body.length!==0 ||
+        if (!binding || kind==="iterator" || path.length>2 || !def.autoTrait || def.traitHeader?.body.length!==0 ||
             def.traitHeader.parent || via.crate.sourceRoot!==root || def.owner.crate.sourceRoot!==root) return;
+        if (path.length===2) {
+          if (item.name!==path[1] || !imported(scope,binding)?.def.module) return;
+          const source=markerSource(def);
+          const spec="traits/"+rustPath(via).replaceAll("::","/");
+          externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
+          return {spec,name:item.name,empty:true,marker:true};
+        }
         // Keep the public route, but brand each auto trait at its definition
         // so different glob reexports refer to the same type.
         const group=binding.group===undefined ? [] : siblings?.filter(u=>u.group===binding.group) ?? [];
@@ -5274,10 +5331,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const names=[...members.keys()];
         const route=rustPath(via,names.length===1 ? names[0] : "{"+names.join(", ")+"}");
         const exports=[...members].map(([name,d])=>{
-          const id=rustPath(d.owner,d.name);
-          const output=target(d.owner.file).replace(/\.ts$/,"."+[...d.owner.inline,d.name].join(".")+".trait.d.ts");
-          const source=typePaths.request(resolve(file),"trait:"+id,output,()=>
-            "declare const $trait: unique symbol;\nexport type "+d.name+" = { readonly [$trait]: "+JSON.stringify(id)+" };\n");
+          const source=markerSource(d);
           return "export type { "+d.name+(d.name===name ? "" : " as "+name)+" } from "+JSON.stringify(source)+";";
         });
         const output=target(via.file).replace(/\.ts$/,"."+[...via.inline,...names].join(".")+".bounds.d.ts");
@@ -5533,7 +5587,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const found=parts.length===1 ? base : member(base,parts[1],new Set());
       if (found?.def===definition && visible(found,scope)) return found.variant;
     };
-    resolveItems.cfg = owner(resolve(file))?.cfg ?? flags;
+    resolveItems.cfg = dynamic?.owner.crate.cfg ?? owner(resolve(file))?.cfg ?? flags;
     resolveItems.include = tokens => includes(resolve(file),tokens,resolveItems.cfg!,false);
     return resolveItems;
   }

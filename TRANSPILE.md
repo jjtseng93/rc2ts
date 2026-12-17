@@ -2022,3 +2022,11 @@ ExtraBackendMethods 從 rustc_data_structures::sync 匯入 DynSend、DynSync。s
 呼叫 init 兩次，解構後寫入第一組的向量和集合，再讀第二組。陣列版有 24 個 ARM64 AOT causes，來源是取出欄位後無法確認物件與方法。改用既有 Pair 的 first 和 second 後降到 0。這項選擇限於這類回傳兩個結構的預設方法，後續 rustc_interface 的解構呼叫端也要對應，尚未翻譯該檔。
 
 保留使用到的匯入，name 到 init 片段相似度 62.12%，延伸到 has_mnemonic 為 63.16%。透過 rustc_structures 的公開路徑取得 CrateType，vec! 產生的七個變體順序為 0 到 6。兩組測試皆通過 strict，Bun、ARM64 Native AOT 和 QEMU x64 Bun 回傳相同結果，含 🦀。兩次 ARM64 AOT 皆 proven 6、unknown 0、guarded 0、causes 0。backend.rs 整檔仍停在 metadata_loader 的 Box::new，尚未取得可執行的 DefaultMetadataLoader。
+
+### 動態 trait 別名的跨 crate 匯入（部分解決）
+
+rustc_metadata/src/creader.rs 的 MetadataLoaderDyn 由本地 MetadataLoader 與四個 auto trait 組成。透過 sync::{self} 引用的 DynSend 和 DynSync 沿公開路徑轉送，型別身分仍來自 marker 模組。讀取方法的 Result、String 先核對標準庫來源，Path、Target 和 OwnedSlice 在定義端解析。即使整個 creader.rs 尚未翻譯，匯入時也可由原始宣告產生 .d.ts 和 tsconfig 路徑。直接翻譯與經由 SSA 匯入的宣告內容一致。嚴格檢查拒絕缺少 DynSync 的實作，也拒絕交換 Target 和 Path。
+
+Box<dyn Any> 現在保留為 Box<Any>，包含方法引數和回傳型別。Box<T> 只表示 JS 中持有的值，Any 為 unknown。這次也核對了 Option<&mut IncrCompSession>。creader.rs 宣告與所用匯入片段相似度 60.92%。CodegenBackend 從 name 到 post_codegen_metrics 的測試片段保留 metadata_loader 簽名、移除其方法本體，相似度 60.81%。這組測試使用回傳 Err 的測試載入器，尚未翻譯 Box::new(crate::back::metadata::DefaultMetadataLoader) 或實際讀取 rlib、dylib，也未包含 link。不能計為 backend.rs 整檔完成。
+
+write.rs 整檔重建後相似度 62.01%，經由 11 個子模組的 traits/mod.rs 片段仍為 60.00%。上面四組均通過 strict、ARM64 Native AOT causes 0，Bun、ARM64 原生與 QEMU x64 Bun 的各組結果一致。

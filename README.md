@@ -268,6 +268,8 @@ bun -e 'import {ef_avr_arch} from "./output/rustc_target/src/spec/base/avr"; con
 
 完整路徑 `object::elf::GNU_PROPERTY_X86_FEATURE_1_AND` 可以直接指向外部子模組。翻譯器會產生 `object__elf.GNU_PROPERTY_X86_FEATURE_1_AND`，並為這組常數建立 `object/elf@…` 路徑。尾碼是含版本、模組路徑和常數內容的 64 位元摘要，以 Base64URL 表示，供不同匯入集合並存。
 
+匯入 `pub type Alias = dyn Trait + ...` 時，翻譯器可以在定義端解析同模組的簡單 trait 簽名和 auto trait，再提供消費端使用的型別宣告。例如 `MetadataLoaderDyn` 保留兩個讀取方法，以及 `Send`、`Sync`、`sync::DynSend`、`sync::DynSync` 四個約束。這些約束以不同的 TS 型別識別，尚未實作 Rust 的自動推導。`Box<dyn Any>` 在簽名裡寫成 `Box<Any>`，其中 `Any` 為 `unknown`。`Box<T>` 保留 JS 原值，不模擬記憶體分配和釋放。宣告可以檢查方法引數及回傳型別，實際讀取 metadata 仍需要載入器實作。
+
 在只需要型別的模組中，若私有 `use` 指向已確認的公開型別，而提供端尚未翻譯完成，翻譯器可產生 `import type`、對應的 `.d.ts` 和 tsconfig 路徑。例如 `type:rustc_hir::def_id::CrateNum` 經由公開轉送指向 rustc_span 的定義。這些宣告保留型別身分和泛型參數順序，尚未展開底層型別別名或實作泛型限制、方法和建構子。
 
 同一組 `use` 中直接定義於同一模組的型別可共用一行匯入。例如 `use rustc_span::def_id::{DefId, DefIdMap};` 會產生 `import type { DefId, DefIdMap } from "type:rustc_span::def_id";`。分開寫的單項匯入保留各自的路徑。兩者由 tsconfig 指向同一份 `.types.d.ts`，由定義模組決定可宣告的公開型別。Rust 可見性仍由翻譯器在產生匯入前檢查。

@@ -11,7 +11,7 @@ import type { Sync } from "traits/std/prelude/rust_2024";
 type Option<T> = T | null;
 import { Clone } from "traits/std/prelude/rust_2024";
 type Infallible = never;
-import type { Vec, mut, u8, bool } from "@rc2ts/compat";
+import type { Box, Any, Vec, mut, u8, bool } from "@rc2ts/compat";
 
 export abstract class WriteBackendMethods extends Clone {
     abstract Module: Send;
@@ -24,7 +24,7 @@ export abstract class WriteBackendMethods extends Clone {
     supports_parallel(): bool {
         return true;
     }
-    static thread_profiler(): unknown {
+    static thread_profiler(): Box<Any> {
         return null;
     }
     abstract target_machine_factory(sess: Session): TargetMachineFactoryFn<this>;
@@ -32,7 +32,7 @@ export abstract class WriteBackendMethods extends Clone {
 
 export namespace WriteBackendMethods {
     export interface Static<Self extends WriteBackendMethods> {
-        thread_profiler(): unknown;
+        thread_profiler(): Box<Any>;
         /// Performs fat LTO by merging all modules into a single one, running autodiff
         /// if necessary and running any further optimizations
         optimize_and_codegen_fat_lto(sess: Session, cgcx: CodegenContext, shared_emitter: SharedEmitter, tm_factory: TargetMachineFactoryFn<Self>, exported_symbols_for_lto: readonly string[], each_linked_rlib_for_lto: readonly PathBuf[], modules: Vec<FatLtoInput<Self>>): CompiledModule;

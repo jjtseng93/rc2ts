@@ -305,6 +305,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const iteratorTuples=new Map<string,string[]>();
   const crateFields=new Map<string,string>();
   function type(context?:"recordField"|"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
+    if (inSignature && peek()==="Box" && tokens[pos+1]==="<" && !bindings.has("Box")) {
+      sequence("Box","<");
+      const dyn=take("dyn"),id=peek(),binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
+      if (!binding || tsName(id)!==id || resolveUse.standardIdentity?.(binding)!==(dyn ? "boxedAny" : "boxedTrait") ||
+          !resolveUse.standardPrelude?.(nested,["Box"],privateGlobs)) throw new SyntaxError("無法確認裝箱型別 "+id);
+      imports.add("type Box");
+      if (dyn) {
+        erasedPositions.add(pos);
+        sequence(id,">");
+        boundImports.add(id);
+        imports.add("type Any"+(id==="Any" ? "" : " as "+id));
+        return "Box<"+id+">";
+      }
+      const alias=type();
+      expect(">");
+      return "Box<"+alias+">";
+    }
     if (standardSelf && take("Self")) {
       if (take("::")) {
         const slot=ident();
@@ -418,7 +435,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         imports.add("type mut");
         return "mut<string>";
       }
-      if (standardSelf?.dispatch && take("mut")) {
+      if ((standardSelf?.dispatch || standardSelf?.plain) && take("mut")) {
         if (bindings.has("mut") || !importedTypeName(peek())) throw new SyntaxError("未支援的可變借用");
         imports.add("type mut");
         return "mut<"+type()+">";
@@ -490,6 +507,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(">");
       imports.add("Vec");
       return "Vec<"+element+">";
+    }
+    if (inSignature && name==="Result" && !bindings.has(name) && !bindings.has("String") &&
+        resolveUse.stringResult?.(nested) && resolveUse.standardPrelude?.(nested,["Result","String"],privateGlobs)) {
+      expect("<");
+      const ok=type();
+      sequence(",","String",">");
+      imports.add("type Result");
+      return "Result<"+ok+", string>";
     }
     if ((recordMethodsActive || standardSelf?.dispatch || standardSelf?.plain) && ["String","Vec"].includes(name) && !bindings.has(name) &&
         resolveUse.standardPrelude?.(nested,[name],privateGlobs)) {
@@ -1487,6 +1512,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [`export interface ${name} {`, ...namedFields(true,itemDerives,false,record), "}"].join("\n");
   }
 
+  const objectTraits=new Set<string>();
   function aliasItem():string {
     const name=ident();
     if (take("<")) {
@@ -1498,6 +1524,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(">");
     }
     expect("=");
+    if (!nested.length && !typeParams.size && take("dyn")) {
+      const base=ident();
+      if (!objectTraits.has(base)) throw new SyntaxError("無法確認動態 trait "+base);
+      const bounds=take("+") ? standardBounds(name,undefined,false,true) : [];
+      if (new Set(bounds).size!==bounds.length) throw new SyntaxError("重複的動態 trait 約束 "+name);
+      expect(";");
+      return "export type "+name+" = "+[base,...bounds].join(" & ")+";";
+    }
     aliasBody=true;
     const value=type();
     aliasBody=false;
@@ -2795,7 +2829,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const boundAliases=new Set<string>();
   type StandardBound=NonNullable<ReturnType<NonNullable<ResolveUse["standardBound"]>>>;
   const boundLines=new Map<string,string>();
-  function standardBounds(name:string,first?:StandardBound,allowStatic=false) {
+  function standardBounds(name:string,first?:StandardBound,allowStatic=false,auto=false) {
     const parts:string[]=[];
     do {
       if (allowStatic && parts.length && take("'")) { expect("static"); break; }
@@ -2809,7 +2843,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           path.some(id=>tsName(id)!==id) ||
           (!binding && !resolveUse.standardPrelude?.(nested,[root],privateGlobs)))
         throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
-      const ref=first ?? resolveUse.standardBound?.(path,binding,undefined,uses);
+      const ref=first ?? resolveUse.standardBound?.(path,binding,auto ? "auto" : undefined,uses);
       first=undefined;
       if (!ref) throw new SyntaxError("無法確認 trait 約束 "+path.join("::"));
       if (ref.marker) directives.markerBounds=true;
@@ -2943,17 +2977,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const params=parameters(!dispatch || receiver);
       let result="void",boxed=false;
       if (take("->")) {
-        if (dispatch && peek()==="Box" && tokens[pos+2]==="dyn") {
-          sequence("Box","<","dyn");
-          erasedPositions.add(pos);
-          const id=ident(),binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
-          if (!binding || resolveUse.standardIdentity?.(binding)!=="boxedAny" || bindings.has("Box") ||
-              !resolveUse.standardPrelude?.(nested,["Box"],privateGlobs)) throw new SyntaxError("無法確認裝箱型別 "+id);
-          expect(">");
-          boundImports.add(id);
-          boxed=true;
-          result="unknown";
-        } else result=type("result");
+        boxed=peek()==="Box" && !bindings.has("Box") && tokens[pos+2]==="dyn";
+        result=type("result");
       }
       inSignature=false;
       if (self.used) {
@@ -4147,8 +4172,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (basis && selfArgs.length===2 && (!inherited || !required.length))
       traitBounds.set(name,{basis,region:selfArgs[0].slice(1),parents,bounds,index:items.length});
     if (inherited && !hasDefault) throw new SyntaxError("未支援無預設方法的繼承 trait");
-    associated=undefined;
     if (!methods.size) throw new SyntaxError("未支援空 trait");
+    if (!associated && !hasDefault && !generics && !base && !context && !basis) objectTraits.add(name);
+    associated=undefined;
     return [...lines,"}"].join("\n");
   }
 
@@ -4771,12 +4797,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     // A namespace used only as the RHS of an alias can stay inline.
     const forwarded=declarations.filter(line=>typeImport.test(line));
     const runtime=declarations.filter(line=>!typeImport.test(line));
+    const namespaces=new Map<string,string>();
     let body=items.slice(1).join("\n\n")+"\n";
     for (const line of prelude) {
       if (typeImport.test(line)) { forwarded.push(line); continue; }
       const ns=/^import type \* as (\w+) from ("[^"]+");$/.exec(line);
       if (!ns && projected) throw new SyntaxError("無法合併欄位型別宣告");
       if (!ns) return output;
+      if (directives.markerBounds && !projected) {
+        if (namespaces.has(ns[1])) throw new SyntaxError("重複的型別命名空間 "+ns[1]);
+        namespaces.set(ns[1],line.replace(/^import /,"export "));
+        continue;
+      }
       const prefix=" = "+ns[1]+".";
       body=body.replaceAll(prefix," = import("+ns[2]+").");
       if (body.includes(ns[1]+".") && projected) throw new SyntaxError("欄位型別命名空間衝突");
@@ -4784,6 +4816,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const names=forwarded.flatMap(line=>line.split(" }")[0].slice("import type { ".length).split(", "));
     if (projected) names.push(...views.keys());
+    else if (namespaces.size) names.push(...namespaces.keys());
     else names.sort();
     if (!names.length || new Set(names).size!==names.length) {
       if (projected) throw new SyntaxError("合併型別名稱衝突");
@@ -4798,7 +4831,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const spec=providers[idx].split(" from ")[1].slice(0,-1);
         providers[idx]="export type "+id+"<$R> = import("+spec+")."+id+"<$R> & {\n    "+[...methods.values()].join("\n    ")+"\n};";
       }
-      group.write([...providers,...views.values()].join("\n")+"\n");
+      group.write([...providers,...namespaces.values(),...views.values()].join("\n")+"\n");
       return candidate;
     }
   }
