@@ -6911,7 +6911,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     };
     if (aliases && managed) resolveItems.enumPattern=(path,uses)=>{
       const scope=scopeAt([]);
-      const item=imported(scope,{path,local:path.at(-1)!,glob:false,vis:""},[uses]);
+      // A translated excerpt may omit imports present in the indexed file.
+      // Resolve bare glob names only against the globs being emitted.
+      const explicit=uses.some(u=>!u.glob && u.local===path[0]);
+      const item=explicit ? imported(scope,{path,local:path.at(-1)!,glob:false,vis:""},[uses]) :
+        globMember(scope,path[0],uses.filter(u=>u.glob && !u.vis));
       if (!item || item.variant || !visible(item,scope) || item.def.owner===scope ||
           item.def.owner.crate.sourceRoot!==root) return;
       if (item.def.unitOnly && item.def.variants) return {constructor:undefined,members:new Set(item.def.variants)};

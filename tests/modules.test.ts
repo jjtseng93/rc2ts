@@ -12028,3 +12028,52 @@ pub fn links_dynamic_rust_library(crate_type: CrateType) -> bool {
     }
   });
 },120000);
+
+test("matches! resolves MIR enum names from the active module globs only",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_mir_transform/src/known_panics_lint.rs");
+  const lint=readFileSync(file,"utf8"),num=readFileSync("compiler/rustc_codegen_cranelift/src/num.rs","utf8");
+  const source=`use rustc_middle::mir::*;
+pub fn check_shift_overflow(op: BinOp) -> bool {
+    ${lint.match(/matches!\(op, BinOp::Shr \| BinOp::Shl\)/)![0]}
+}
+pub fn binary_op_requires_same_layout(bin_op: BinOp) -> bool {
+    ${num.match(/!matches!\(bin_op, BinOp::Shl [^)]+\)/)![0]}
+}
+`;
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch),m=moduleIndex("compiler",dest,hostCfg(arch)),target=m.target(file);
+      const emit=(rs:string)=>translate(rs,target,m.resolver(file,target,()=>undefined,true));
+      expect(()=>emit("use rustc_public::mir::*;\n"+source)).toThrow("無法確認標準 matches 巨集");
+      expect(()=>emit(source.replace("rustc_middle::mir","rustc_middle::thir"))).toThrow();
+      expect(()=>emit(source.replace("BinOp::Shr","BinOp::Missing"))).toThrow("未知的列舉成員");
+      expect(()=>emit(source.replace("BinOp::Shr","UnOp::Not"))).toThrow("模式不屬於");
+      const ts=emit(source);
+      expect(ts).toContain('import { BinOp } from "rustc_middle/mir";');
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+      await Bun.write(target,ts);
+      await m.writePaths(new Map([[file,ts]]));
+      const api=await import(target);
+      const {BinOp}=await import(join(dest,"rustc_middle/src/mir/mod.enums.ts"));
+      const variants=Object.entries(BinOp).filter(([,v])=>typeof v==="number");
+      expect(variants.length).toBe(26);
+      for (const [id,value] of variants) {
+        expect(api.check_shift_overflow(value)).toBe(["Shr","Shl"].includes(id));
+        expect(api.binary_op_requires_same_layout(value)).toBe(!["Shr","Shl","ShrUnchecked","ShlUnchecked"].includes(id));
+      }
+    }
+  });
+},120000);
+
+test("matches! rejects ambiguous glob origins even if both enums have the same variants",async()=>{
+  const source="use renamed::left::*; use renamed::right::*; pub fn shift(op: BinOp) -> bool { matches!(op, BinOp::Shr | BinOp::Shl) }";
+  await fixture({
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub mod left; pub mod right;",
+    "library/src/left.rs":"pub enum BinOp { Shr, Shl }",
+    "library/src/right.rs":"pub enum BinOp { Shl, Shr }",
+  },async(src,out)=>{
+    const file=join(src,"demo/src/lib.rs"),m=moduleIndex(src,out),target=m.target(file);
+    expect(()=>translate(source,target,m.resolver(file,target,()=>undefined,true))).toThrow("萬用匯入名稱衝突 BinOp");
+  });
+});

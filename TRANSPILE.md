@@ -2769,3 +2769,13 @@ rustc_codegen_ssa/src/back/link.rs 透過 rustc_structures 重新匯出的 Crate
 rustc_const_eval/src/interpret/operator.rs 則使用區塊內的 use rustc_middle::mir::BinOp::* 和無前綴的變體。暫存實驗以兩個判斷式各自包成函式。若為所有變體產生區域常數，相似度只有 11.55%。改用 const B = mir.BinOp 為 51.31%，只解構用到的成員為 52.55%。這些方案都未達 60%，未套用。
 
 完整測試 383 項通過，0 項失敗。補入模組別名後，單獨重跑該測試的 115 個斷言全部通過，Bun check --strict 通過 303 檔。
+
+### 由模組萬用匯入解析 matches! 的列舉
+
+先前只能以具名匯入或模組別名確認列舉。現在參數型別為單一名稱時，也可從當次翻譯的頂層私有萬用匯入查找來源。沿用可見性和同名衝突檢查，避免從索引中取用片段已移除的 use。測試另建兩個都輸出 BinOp 的模組，變體名稱相同但順序相反，確認翻譯器拒絕歧義。
+
+把 rustc_mir_transform/src/known_panics_lint.rs 和 rustc_codegen_cranelift/src/num.rs 各一個判斷式放進兩個測試函式，共用前者的 use rustc_middle::mir::*。相似度 60.95%。兩個架構的測試逐一驗證 26 個 BinOp。全部 52 個判斷在 ARM64 Bun、ARM64 原生程式與 QEMU x64 Bun 結果一致，ARM64 AOT 有 28 個 proven calls，unknown、guarded、causes 皆為 0。
+
+以上僅驗證判斷式。若將同一組函式改用 num.rs 的 use crate::prelude::*，相似度為 58.18%，改成相對路徑也只有 58.81%。另一種 operator.rs 的區塊匯入 use rustc_middle::mir::BinOp::* 仍未解決，兩個判斷式合併成單一函式共用區域別名的試驗只有 48.79%。均未採用低於門檻的輸出。
+
+完整測試通過 385 項，失敗 0 項，Bun check --strict 通過 303 檔。五組匯入稽核報告與前版一致。ARM64 與 x64 重建各完成 42 檔，輸出及錯誤清單不變。

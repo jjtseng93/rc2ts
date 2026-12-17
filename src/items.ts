@@ -1109,7 +1109,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (!owner || locals.has(subject)) throw new SyntaxError("需要未遮蔽的列舉參數 "+subject);
     const path=owner.split(".");
     const binding=uses.find(u=>!u.glob && !u.vis && u.local===path[0]);
-    const shape=binding && !shadow(path[0]) && resolveUse.enumPattern?.(path,uses);
+    const fromGlob=path.length===1 && privateGlobs.length>0 && !bindings.has(owner);
+    const shape=(binding || fromGlob) && !shadow(path[0]) && !typeParams.has(path[0]) &&
+      resolveUse.enumPattern?.(path,uses);
     if (!shape) throw new SyntaxError("無法確認匯入列舉 "+owner);
     const tests:string[]=[];
     do {
