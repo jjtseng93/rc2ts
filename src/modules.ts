@@ -1,5 +1,5 @@
 import {localEnumAt,pathContext} from "./path-context";
-import {blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
+import {matchesReceiver,blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -2247,7 +2247,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const local=scope.crate.edition==="2015" && !["self","super","crate"].includes(path[0]);
     return follow(scope,local ? ["self",...path] : path);
   }
-  function inherentFunction(from:Scope,item:Resolved,name:string,allowSelf=false) {
+  function inherentFunction(from:Scope,item:Resolved,name:string,allowSelf=false,
+      explicit?:{args:string[][];lookup:(path:string[])=>Resolved|undefined}) {
     const {def}=item;
     if (item.variant || !["struct","enum"].includes(def.kind) || def.owner.names.get(def.name)!==def ||
         def.variants?.includes(name)) return;
@@ -2256,9 +2257,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const scopes=def.owner.crate.sourceRoot===root ? implIndex(def.owner.crate).methods.get(name) : [def.owner];
     for (const scope of scopes ?? []) {
       for (const entry of scope.inherentFunctions?.get(name) ?? []) {
-        if (entry.hasSelf && !allowSelf) continue;
+        if ((entry.hasSelf && !allowSelf) || (entry.pattern && !explicit)) continue;
         const receiver=receiverType(scope,entry.path);
         if (receiver?.def!==def || receiver.variant || !visible(receiver,scope)) continue;
+        if (entry.pattern && (!explicit || !matchesReceiver(entry.pattern,explicit.args,(expected,actual)=>{
+          const left=headerType(scope,expected),right=explicit.lookup(actual);
+          return !!left && !left.variant && !right?.variant && left.def===right?.def &&
+            ["struct","enum"].includes(left.def.kind) && visible(left,scope) && visible(right,from);
+        }))) continue;
         if (found) throw new SyntaxError("關聯函式定義不明確 "+key);
         found={...reference({name,kind:"fn",owner:scope,vis:entry.vis}),arity:entry.arity};
       }
@@ -7383,12 +7389,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (found) return pathResult(traitDeclaration(found,path[1]));
       return;
     }
-    if (path[0]!=="Self") return resolveInScope(from,path,undefined,frames);
+    if (path[0]!=="Self") return resolveInScope(from,path,undefined,frames,false,context);
     const receiver=owner && selfType(owner);
     if (receiver) return resolveInScope(from,[...receiver,...path.slice(1)],undefined,frames,true);
   }
 
-  function resolveInScope(from:Scope,path:string[],namespace?:"macro",frames:Use[][]=[],self=false) {
+  function resolveInScope(from:Scope,path:string[],namespace?:"macro",frames:Use[][]=[],self=false,context?:ReturnType<typeof pathContext>) {
     const cache=new Map<Use,Resolved|undefined>();
     function lookupPath(parts:string[],prefix=false) {
       // A use inside the method can introduce a trait, but cannot change
@@ -7404,6 +7410,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         receiver=preludeItem(from,path[0]);
         if (receiver?.def.kind==="enum") item=member(receiver,path[1],new Set());
       }
+      // An alias can rearrange its arguments. Only use explicit shapes
+      // when the receiver itself is a nominal type.
+      const explicit=context?.receiverArgs && !receiver?.def.receiverPath ? {
+        args:context.receiverArgs,
+        lookup:(parts:string[])=>{
+          if (parameterBounds(parts[0],context.owner,context.fn)) return;
+          return lookupPath(parts,true) ?? (parts.length===1 ? preludeItem(from,parts[0]) : undefined);
+        },
+      } : undefined;
       const seen=new Set<SymbolDef>();
       while (receiver?.def.receiverPath) {
         const def=receiver.def;
@@ -7417,7 +7432,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const {def}=receiver;
         if (def.kind==="trait" && def.traitFunctions?.has(name))
           item=traitDeclaration(def,name);
-        else item=inherentFunction(from,receiver,name,true) ?? traitMethod(from,receiver,name,frames);
+        else item=inherentFunction(from,receiver,name,true,explicit) ?? traitMethod(from,receiver,name,frames);
       }
     }
     if (item) return pathResult(item);

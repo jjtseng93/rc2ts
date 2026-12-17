@@ -1,7 +1,8 @@
 import {groupEnd,itemEnd,rustTokens} from "./rust";
 import {visibility,type Visibility} from "./use";
 
-export type InherentFunctions=Map<string,{path:string[];vis:Visibility;arity:number;hasSelf:boolean}[]>;
+type Pattern={kind:"param"} | {kind:"slice";element:Pattern} | {kind:"named";path:string[];args:Pattern[]};
+export type InherentFunctions=Map<string,{pattern?:Pattern[];path:string[];vis:Visibility;arity:number;hasSelf:boolean}[]>;
 
 // Split only at top-level commas. Bounds can contain nested type arguments,
 // function signatures and const blocks in both Rust and generated TS.
@@ -24,10 +25,10 @@ function list(t:string[],open:number) {
 
 // Generic arguments do not introduce new segments in a value path.
 // Leave type selection to the caller, including specialized impls.
-export function turbofishEnd(t:string[],open:number) {
+export function turbofish(t:string[],open:number) {
   if (t[open]!=="<") return;
   const args=list(t,open);
-  if (args?.parts.length) return args.next;
+  if (args?.parts.length) return args;
 }
 
 // Only follow a named RHS. A type parameter or an associated projection
@@ -48,6 +49,63 @@ export function aliasReceiver(t:string[],start:number) {
   if (t[i]===";") return path;
 }
 
+function appliedType(t:string[]) {
+  let i=1;
+  const path=[t[0]];
+  while (t[i]==="::") { i++; path.push(t[i++]); }
+  if (t[i]!=="<" || path.some(id=>!id || !/^\w+$/.test(id))) return;
+  const args=list(t,i);
+  if (args?.next===t.length && args.parts.length) return {path,parts:args.parts};
+}
+
+function sliceElement(t:string[]) {
+  if (t[0]!=="[" || groupEnd(t,0)!==t.length) return;
+  for (let i=1;i<t.length-1;i++) {
+    if (t[i]===";") return;
+    if (["(","[","{"].includes(t[i])) i=groupEnd(t,i)-1;
+  }
+  return t.slice(1,-1);
+}
+
+// Only match independent parameters. A repeated variable would require
+// proving the two actual arguments denote the same type.
+function patterns(parts:string[][],names:Set<string>):Pattern[]|undefined {
+  const result:Pattern[]=[];
+  for (const arg of parts) {
+    if (arg.length===(arg[0]==="'" ? 2 : 1) && names.delete(arg.join(""))) {
+      result.push({kind:"param"});
+      continue;
+    }
+    const element=sliceElement(arg);
+    if (element) {
+      const nested=patterns([element],names);
+      if (!nested) return;
+      result.push({kind:"slice",element:nested[0]});
+      continue;
+    }
+    const named=appliedType(arg);
+    if (!named) return;
+    const args=patterns(named.parts,names);
+    if (!args) return;
+    result.push({kind:"named",path:named.path,args});
+  }
+  return result;
+}
+
+export function matchesReceiver(pattern:Pattern[],actual:string[][],
+    sameType:(expected:string[],actual:string[])=>boolean):boolean {
+  if (pattern.length!==actual.length) return false;
+  return pattern.every((part,i)=>{
+    if (part.kind==="param") return actual[i].length>0;
+    if (part.kind==="slice") {
+      const element=sliceElement(actual[i]);
+      return !!element && matchesReceiver([part.element],[element],sameType);
+    }
+    const named=appliedType(actual[i]);
+    return !!named && sameType(part.path,named.path) && matchesReceiver(part.args,named.parts,sameType);
+  });
+}
+
 // A specialized impl (e.g. impl Pool<u8>) cannot supply a method for
 // arbitrary Pool<T>. Only lifetime parameters may be absent from the receiver.
 function receiver(t:string[],i:number,end:number) {
@@ -57,13 +115,14 @@ function receiver(t:string[],i:number,end:number) {
   const path=[t[i++]];
   while (t[i]==="::") { i++; path.push(t[i++]); }
   if (path.some(part=>!/^\w+$/.test(part))) return;
+  let pattern:Pattern[]|undefined;
   if (params.parts.length) {
     const args=t[i]==="<" ? list(t,i) : {next:i,parts:[]};
     if (!args) return;
     const names=new Set(params.parts.map(p=>p[0]==="const" ? p[1] : p[0]==="'" ? "'"+p[1] : p[0]));
-    for (const arg of args.parts) {
-      if (arg.length!==(arg[0]==="'" ? 2 : 1) || !names.delete(arg.join(""))) return;
-    }
+    const parsed=patterns(args.parts,names);
+    if (!parsed) return;
+    if (parsed.some(arg=>arg.kind!=="param")) pattern=parsed;
     if ([...names].some(id=>!id.startsWith("'"))) return;
     i=args.next;
   }
@@ -79,7 +138,7 @@ function receiver(t:string[],i:number,end:number) {
       }
     }
   }
-  if (i<end && t[i]==="{") return {path,body:i};
+  if (i<end && t[i]==="{") return {path,body:i,pattern};
 }
 
 function selfParameter(p?:string[]) {
@@ -114,7 +173,7 @@ export function indexInherentFunctions(t:string[],start:number,end:number,table?
         const name=t[k+1];
         table ??= new Map();
         const entries=table.get(name) ?? [];
-        entries.push({path:target.path,vis:vis.scope,arity:args.parts.length,hasSelf});
+        entries.push({pattern:target.pattern,path:target.path,vis:vis.scope,arity:args.parts.length,hasSelf});
         table.set(name,entries);
       }
     }

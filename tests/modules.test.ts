@@ -13400,3 +13400,43 @@ test("trait impl receivers use the defining module's prelude across crates",asyn
     expect(direct?.traitDeclaration).toBeUndefined();
   });
 });
+
+test("nested inherent receivers require matching imported constructors or slices",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Handle<T: ?Sized>(T);
+      pub enum Wrap<T> { Value(T) }
+      pub struct Other<T>(T);
+      impl<T> Handle<Wrap<T>> { pub fn get() {} }
+      impl<T> Handle<Other<T>> { pub fn get() {} }
+      impl<T> Handle<[T]> { pub fn slice() {} }
+      impl<T> Handle<Wrap<Other<T>>> { pub fn nested() {} }
+      impl<T> Handle<(T,T)> { pub fn repeated() {} }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::{Handle,Other,Wrap as Imported};
+      struct Wrap<T>(T);
+      type Alias<T> = Handle<Other<T>>;
+      fn run() {
+        use renamed::Wrap as Local;
+        let a = Handle::<Imported<u8>>::get;
+        let b = Handle::<Wrap<u8>>::get;
+        let c = Handle::<Local<Other<u8>>>::nested::<u16>;
+        let d = Handle::<Local<Wrap<u8>>>::nested;
+        let e = Handle::<[u8]>::slice;
+        let f = Handle::<[u8; 4]>::slice;
+        let g = Handle::<_>::get;
+        let h = Handle::<(u8,u16)>::repeated;
+        let i = Alias::<Imported<u8>>::get;
+        let j = Handle::<renamed::Wrap<u8>>::get;
+        let k = Handle::<Other<u8>>::get;
+        let l = Handle::get::<Imported<u8>>;
+      }
+      fn shadow<Imported>() { let m = Handle::<Imported<u8>>::get; }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),source=readFileSync(file,"utf8");
+    const at=(id:string)=>index.resolvePathAt(file,source.indexOf(id+" = ")+4);
+    for (const id of ["a","c","e","j","k"]) expect(at(id)?.file).toBe(join(root,"library/src/lib.rs"));
+    for (const id of ["b","d","f","g","h","i","l","m"]) expect(at(id)).toBeUndefined();
+    expect(index.resolvePath(file,["Handle","get"])).toBeUndefined();
+  });
+});

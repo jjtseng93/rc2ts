@@ -1,7 +1,7 @@
 // Read-only samples of callbacks or paths with explicit receiver arguments.
 // Count occurrences, including inactive source, so changes remain visible.
 import {relative,resolve} from "node:path";
-import {turbofishEnd} from "../src/associated-functions";
+import {turbofish as explicitArgs} from "../src/associated-functions";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-options";
@@ -27,7 +27,7 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
     let start=i,end=i+2;
     if (turbofish) {
       while (t[start-1]==="::" && /^\w+$/.test(t[start-2] ?? "")) start-=2;
-      const next=turbofishEnd(t,i+2);
+      const next=explicitArgs(t,i+2)?.next;
       if (!next || t[next]!=="::" || !/^\w+$/.test(t[next+1])) continue;
       end=next+1;
     } else if (t[i-3]!=="." || !methods.has(t[i-2]) || t[i-1]!=="(" ||

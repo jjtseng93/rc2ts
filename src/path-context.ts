@@ -1,4 +1,4 @@
-import {turbofishEnd} from "./associated-functions";
+import {turbofish} from "./associated-functions";
 import {configure,enumBody,groupEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
@@ -90,13 +90,14 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   if (at<0) return;
   t[at]=first;
   const path=[first];
+  let receiverArgs:string[][]|undefined;
   for (let i=at+1;t[i]==="::";i+=2) {
-    if (t[i+1]==="<") {
-      const end=turbofishEnd(t,i+1);
-      if (!end) return;
-      i=end;
+    const args=turbofish(t,i+1);
+    if (args) {
+      i=args.next;
       if (t[i]!=="::") break;
     }
+    receiverArgs=args?.parts;
     if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+1] ?? "")) return;
     path.push(t[i+1]);
   }
@@ -128,5 +129,5 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
       if (uses.length || enums.length>count) frames.unshift(uses);
     }
   }
-  return {path,modules,owner,fn,frames,enums};
+  return {path,modules,owner,fn,frames,enums,receiverArgs};
 }
