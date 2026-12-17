@@ -75,35 +75,50 @@ export function genericTuple(t:string[],start:number,brace:number) {
 }
 
 type GenericTuple=NonNullable<ReturnType<typeof genericTuple>>;
+function fieldType(f:Field,param:string):string {
+  if (f.path[0]===param) return f.path.length===1 ? param : param+'["'+f.path[1]+'"]';
+  const args=f.args.map(arg=>fieldType(arg,param));
+  return "ty."+f.path.at(-1)+(args.length ? "<"+args.join(", ")+">" : "");
+}
 export function tupleShape(input:GenericTuple,resolve:(path:string[],arity:number)=>boolean) {
   const {name,param,bound,branches}=input;
-  function render(f:Field):string|undefined {
-    if (f.path[0]===param) return f.path.length===1 ? param : param+'["'+f.path[1]+'"]';
-    if (!resolve(f.path,f.args.length)) return;
-    const args=f.args.map(render);
-    if (args.includes(undefined)) return;
-    return "ty."+f.path.at(-1)+(args.length ? "<"+args.join(", ")+">" : "");
+  function valid(f:Field):boolean {
+    return f.path[0]===param || (resolve(f.path,f.args.length) && f.args.every(valid));
   }
   const lines=['import type * as ty from "./types";',`export { ${name} } from "./types";`,"",
     `export interface ${name}Fields<${param} extends ty.${bound}> {`];
   for (const [i,branch] of branches.entries()) {
-    const fields=branch.fields.map(render);
-    if (fields.includes(undefined)) return;
+    if (!branch.fields.every(valid)) return;
+    const fields=branch.fields.map(f=>fieldType(f,param));
     lines.push("    "+branch.name+": "+(fields.length ? "["+fields.join(", ")+"]" : i)+",");
   }
   return [...lines,"}",""].join("\n");
 }
 
 function directFields({param,branches}:GenericTuple) {
-  return branches.map(({name,fields},i)=>"    "+name+": "+(fields.length ? param+'["'+fields[0].path[1]+'"]' : i)+",");
+  return branches.map(({name,fields},i)=>"    "+name+": "+(fields.length ? fieldType(fields[0],param) : i)+",");
 }
 
-// For single associated fields the constructor already knows the arity.
+// A generic field such as Clause<I, I::Arg> needs both the original
+// context I and the associated slot I::Arg. Only the first argument can
+// refer to the whole context in this projection.
+export function contextFields(input:GenericTuple) {
+  const {param,branches}=input;
+  const fields=branches.flatMap(b=>b.fields).filter(f=>f.path[0]!==param);
+  return fields.length>0 && fields.every(f=>f.args[0]?.path.length===1 && f.args[0].path[0]===param &&
+    f.args.slice(1).every(a=>a.path.length===2 && a.path[0]===param));
+}
+
+// For single fields the constructor already knows the arity.
 // Keep the field itself instead of wrapping it in a one-element tuple.
 export function compactShape(input:GenericTuple,code:string) {
   const {name,param,bound,branches}=input;
-  if (branches.some(b=>b.fields.length>1 || b.fields.some(f=>f.path[0]!==param || f.path.length!==2)) ||
-      similarity(input.source,code)>=0.6) return;
+  if (branches.some(b=>b.fields.length>1) || similarity(input.source,code)>=0.6) return;
+  if (branches.some(b=>b.fields.some(f=>f.path[0]!==param))) {
+    if (!contextFields(input)) return;
+    return ['import type * as ty from "./ty";',"",`export type ${name}<${param} extends ty.${bound}> = {`,
+      ...directFields(input),"}",""].join("\n");
+  }
   return [`export interface ${name}<${param} extends import("./types").${bound}> {`,
     ...directFields(input),
     "}",""].join("\n");
@@ -129,8 +144,11 @@ export function sharedFields(input:GenericTuple,inputs:GenericTuple[]) {
 // literal keys and fixed arities so Bun sees each constructor directly.
 export function tupleConstructors(input:GenericTuple,module:string,imports:string[],compact:boolean) {
   const {name,param,bound,slots,branches}=input;
+  const context=compact && contextFields(input);
   const lines=[`import type { ${name}${compact ? "" : "Fields"} as $Fields } from "${module}";`,...imports,"",
-    `export interface ${bound} {`,...[...slots].map(slot=>"    readonly "+slot+": unknown;"),"}",""];
+    ...(context ? [`type $Context<I extends ${bound}> = "$context" extends keyof I ? I["$context"] : I;`] : []),
+    `export interface ${bound} {`,...(context ? ["    readonly $context?: unknown;"] : []),
+    ...[...slots].map(slot=>"    readonly "+slot+": unknown;"),"}",""];
   const generic="<"+param+" extends "+bound+">";
   lines.push(`export type ${name}${generic} =`);
   const ctors=[`export const ${name} = {`];

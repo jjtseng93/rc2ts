@@ -12215,3 +12215,52 @@ test("local lifetime aliases and type namespace reexports share the emitted Bind
     }
   });
 },60000);
+
+test("predicate constructors share generic payloads through crate::ty across build orders",async()=>{
+  const root=join(process.cwd(),"compiler/rustc_middle/src/ty");
+  const predicate=join(root,"predicate.rs"),consumer=join(root,"generics.rs");
+  const aliases=readFileSync(predicate,"utf8").split("\n").filter(line=>
+    /^pub type (Existential|RegionConstraint|RegionEqPredicate|OutlivesClause|ArgOutlivesClause)/.test(line));
+  expect(aliases).toHaveLength(7);
+  const provider="use rustc_type_ir as ir;\nuse crate::ty::{self, TyCtxt};\n"+aliases.join("\n");
+  const calls=`use crate::ty;
+use rustc_hir::def_id::DefId;
+pub fn region_equal(value: ty::RegionEqPredicate<'_>) -> ty::RegionConstraint<'_> { ty::RegionConstraint::Eq(value) }
+pub fn region_outlives(value: ty::ArgOutlivesClause<'_>) -> ty::RegionConstraint<'_> { ty::RegionConstraint::Outlives(value) }
+pub fn existential_trait(value: ty::ExistentialTraitRef<'_>) -> ty::ExistentialPredicate<'_> { ty::ExistentialPredicate::Trait(value) }
+pub fn existential_projection(value: ty::ExistentialProjection<'_>) -> ty::ExistentialPredicate<'_> { ty::ExistentialPredicate::Projection(value) }
+pub fn existential_auto_trait(id: DefId) -> ty::ExistentialPredicate<'static> { ty::ExistentialPredicate::AutoTrait(id) }`;
+  const ir=readFileSync("compiler/rustc_type_ir/src/predicate.rs","utf8");
+  await fixture({},async(_,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const dest=join(out,arch);
+      const build=async(entries:string[][],incremental=false)=>{
+        const m=moduleIndex("compiler",dest,hostCfg(arch)),outputs=new Map<string,string>();
+        for (const [file,source] of entries) {
+          const target=m.target(file);
+          const ts=translate(source,target,m.resolver(file,target,dep=>outputs.get(dep),true));
+          expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+          outputs.set(file,ts);
+          await Bun.write(target,ts);
+        }
+        await m.writePaths(outputs,incremental);
+        return readFileSync(join(dest,"@deps/compiler/crate-types/rustc_middle/ty.exports.d.ts"),"utf8");
+      };
+      const forwarding='import("rustc_middle::ty::RegionEqPredicate").RegionEqPredicate<$L0>';
+      expect(await build([[consumer,calls]])).not.toContain(forwarding);
+      expect(await build([[predicate,provider]],true)).toContain(forwarding);
+      expect(await build([[predicate,provider],[consumer,calls]])).toContain(forwarding);
+      for (const name of ["RegionConstraint","ExistentialPredicate"]) {
+        const source=ir.match(new RegExp("pub enum "+name+"<[^]*?\\n}"))![0];
+        const fields=readFileSync(join(dest,"rustc_type_ir/src/predicate."+name,"fields.ts"),"utf8");
+        expect(similarity(source,fields)).toBeGreaterThanOrEqual(.6);
+      }
+      const api=await import(join(dest,"rustc_middle/src/ty/generics.ts"));
+      expect(api.region_equal("a")).toEqual({v1:"a"});
+      expect(api.region_outlives("b")).toEqual({v0:"b"});
+      expect(api.existential_trait("c")).toEqual({v0:"c"});
+      expect(api.existential_projection("d")).toEqual({v1:"d"});
+      expect(api.existential_auto_trait("🦀")).toEqual({v2:"🦀"});
+    }
+  });
+},60000);

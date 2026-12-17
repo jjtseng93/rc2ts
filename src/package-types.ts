@@ -15,7 +15,7 @@ export function packageTypes(out:string) {
     requests.set(file,pending);
   }
   async function write(paths:Map<string,string>,outputs:ReadonlyMap<string,string>,disk:(file:string)=>string,
-                       previous?:PackageTypeUsers) {
+                       previous?:PackageTypeUsers,alias?:(binding:Binding)=>string|undefined) {
     const users=new Map<string,Binding[]>();
     const updated=new Set([...outputs.keys()].map(disk));
     for (const [file,items] of Object.entries(previous ?? {})) {
@@ -45,7 +45,8 @@ export function packageTypes(out:string) {
       size=runtime.size;
       for (const b of bindings) if (b.namespace && runtime.has(b.source)) runtime.add(b.module);
     } while (runtime.size!==size);
-    for (const {module,pkg,source,name,local,namespace} of bindings) {
+    for (const binding of bindings) {
+      const {module,pkg,source,name,local,namespace}=binding;
       if ((namespace ? !modules.has(source) : !paths.has(source)) || !/^[\w.+-]+$/.test(pkg) || !/^[\w.+-]+(?:\/\w+)*$/.test(module) ||
           ![name,local].every(id=>/^[A-Za-z_]\w*$/.test(id))) throw new SyntaxError("無效的套件型別路徑 "+module);
       const target="./@deps/"+pkg+"/"+module+(runtime.has(module) ? ".exports.ts" : ".exports.d.ts");
@@ -54,7 +55,7 @@ export function packageTypes(out:string) {
         bases.has(JSON.stringify([module,source,name,local])) ?
         "import type { "+name+" as $"+local+" } from "+JSON.stringify(source)+";\n"+
         "export interface "+local+" extends $"+local+" {}\nexport abstract class "+local+" {}" :
-        "export type { "+name+(local===name ? "" : " as "+local)+" } from "+JSON.stringify(source)+";";
+        alias?.(binding) ?? "export type { "+name+(local===name ? "" : " as "+local)+" } from "+JSON.stringify(source)+";";
       if (paths.has(module) || target!==group.target || (group.members.has(local) && group.members.get(local)!==line))
         throw new SyntaxError("套件型別路徑衝突 "+module+"::"+local);
       group.members.set(local,line);

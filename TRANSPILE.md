@@ -2821,3 +2821,13 @@ sty.rs 開頭 26 個型別別名的相似度 72.68%，solve.rs 的 7 個為 68.5
 從 sty.rs 取出 FnSig、Binder、PolyFnSig 和 CanonicalPolyFnSig，片段相似度 63.35%。predicate.rs 取出六個 OutlivesClause 相關別名，相似度 71.06%。這些片段包含需要的匯入，沒有翻譯整份原始檔。另試 RegionConstraint 欄位模組只有 46.08%，未納入。兩種架構整批和分批輸出都通過 263 檔的 strict check，驗證型別可相互賦值且不同的引數仍可區分。別名會在執行前移除，測試程式只載入兩個模組並印出中文和 emoji。ARM64 原生 AOT causes 0，結果與 ARM64 Bun、QEMU x64 Bun 一致。
 
 Bun.Transpiler 確認兩架構、整批與增量輸出的兩個型別模組均無執行期程式碼。完整測試 388 項通過，0 項失敗。Bun check --strict 通過 303 檔。兩個架構完整重建各 42 檔，輸出和錯誤清單維持不變。
+
+### 經 crate::ty 呼叫帶泛型欄位的列舉建構子
+
+RegionConstraint 和 ExistentialPredicate 的欄位包含 OutlivesClause<I, I::GenericArg> 這類泛型。原先逐一包成單元素 tuple 的欄位宣告相似度只有 46.08% 和 50.21%。現在先解析並核對欄位路徑和泛型數量，若每個變體最多一個欄位，且外部泛型欄位的第一個引數是 I、其餘都是 I 的關聯型別，就能直接保留欄位型別。兩個 Rust enum 分別對照產生的 fields.ts，排除註解、空白和 attribute 後為 61.07% 和 66.09%，不含獨立的建構子輔助檔。
+
+套用 TyCtxt 時，型別層的 $context 保留原始上下文，讓欄位的 I 與 I::GenericArg 各自對應正確的型別。公開路徑經私有模組轉匯出時會核對別名宣告，再為可省略的生命週期提供預設引數。回歸測試涵蓋先翻譯使用端再增量加入定義，以及同一批先翻譯定義再翻譯使用端。
+
+rustc_middle/src/ty/predicate.rs 的七個別名加匯入相似度 60.21%，五個測試呼叫函式 68.72%。兩架構的測試輸出各通過 273 檔 strict 檢查。傳錯欄位型別和混用不同生命週期標記分別觸發 TS2345 和 TS2322。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 的五種建構子結果相同，包含 🦀。ARM64 Native AOT 的 causes 為 0。
+
+完整測試 389 項通過，0 項失敗。Bun check --strict 通過 303 檔。五組匯入稽核合計涵蓋 2,277 檔，報告未變。ARM64 和 x64 整樹各完成 42 檔，輸出與其餘 2,235 檔的錯誤清單未變。

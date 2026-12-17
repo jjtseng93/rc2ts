@@ -2,7 +2,7 @@ import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
 import {querySignature,inherentSignature,providerContext,localQuery,localKeyType,hasKeyConversion} from "./query-provider";
-import { appliedAlias, compactShape, sharedFields, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
+import { appliedAlias, compactShape, contextFields, sharedFields, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
 import { builderActions } from "./field-method";
@@ -474,7 +474,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (params?.lifetimes) {
           def.lifetimes=params.lifetimes;
           if (kind==="struct" && def.parameters?.length===0) def.recordRegions=params.regions;
-          if (kind==="type" && params.names.length && params.regions)
+          if (kind==="type" && params.regions)
             def.aliasHeader="export type "+name+"<"+[...params.regions.map(r=>"$"+r),...params.names].join(", ")+"> = ";
         }
       }
@@ -2846,6 +2846,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (shape) {
         const imports:string[]=[];
+        const input=def.genericTuple!,compact=compactShape(input,shape.code);
+        const context=compact && contextFields(input);
         for (const [local,dep] of shape.deps) {
           const id=rustPath(dep.owner,dep.name),binding=local===dep.name ? local : dep.name+" as "+local;
           if (indexEnum(dep)) {
@@ -2858,27 +2860,30 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const types=declaredTypes(dep.owner);
           const spec=dep.unitOnly ? ordinalSpec(dep) : types.has(dep.name) && requestTypes(dep.owner,types,id);
           if (!spec) throw new SyntaxError("無法載入泛型欄位 "+id);
-          imports.push(`export type { ${binding} } from "${spec}";`);
+          if (context) {
+            const args=dep.parameters!.slice(1).map((_,i)=>", T"+i).join("");
+            imports.push(`export type ${local}<I extends ${input.bound}${args}> = import("${spec}").${dep.name}<$Context<I>${args}>;`);
+          } else imports.push(`export type { ${binding} } from "${spec}";`);
         }
-        const input=def.genericTuple!,compact=compactShape(input,shape.code);
-        const group=compact ? sharedFields(input,[...via.names.values()].flatMap(sibling=>{
+        const group=compact && !shape.deps.size ? sharedFields(input,[...via.names.values()].flatMap(sibling=>{
           const other=sibling.genericTuple;
           if (sibling.owner!==via || !other || other.bound!==input.bound) return [];
           const verified=genericShape(sibling);
-          return verified && compactShape(other,verified.code) ? [other] : [];
+          return verified && !verified.deps.size && compactShape(other,verified.code) ? [other] : [];
         })) : undefined;
         checkSimilarity(key,group?.source ?? input.source,group?.code ?? compact ?? shape.code);
         const directory=group ? target(via.file).replace(/\.ts$/,"."+input.bound+".fields") : base;
         const fields=compact ? join(directory,"fields.ts") : output;
-        const helper=tupleConstructors(input,modulePath(join(base,"types.ts"),fields),imports,!!compact);
-        dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::fields",join(base,"types.ts"),()=>helper);
+        const companion=join(base,compact && shape.deps.size ? "ty.ts" : "types.ts");
+        const helper=tupleConstructors(input,modulePath(companion,fields),imports,!!compact);
+        dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::fields",companion,()=>helper);
         if (compact) {
           if (group) {
             const shared=rustPath(via,input.bound)+"::@fields";
             dependencyPaths.request(resolve(file),shared,fields,()=>group.code);
             dependencyPaths.request(resolve(file),shared+"::trait",join(directory,"ty.ts"),()=>group.trait);
           } else dependencyPaths.request(resolve(file),rustPath(via,def.name)+"::slots",fields,()=>compact);
-          return enumPaths.request(resolve(file),key,output,()=>`export { ${def.name} } from "./types";\n`);
+          return enumPaths.request(resolve(file),key,output,()=>`export { ${def.name} } from "${modulePath(output,companion)}";\n`);
         }
       }
       return enumPaths.request(resolve(file),key,output,()=>{
@@ -2889,6 +2894,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (def.expandedEnum) return macroEnum(def.name,body,key,path=>staticCow(via,path));
         return projectScalar(def,key);
       });
+    }
+    function canProjectAlias(def:SymbolDef) {
+      const ts=load(def.owner.file);
+      if (ts===undefined) return true;
+      if (!def.applied || !def.aliasHeader) return false;
+      const spec="type:"+rustPath(def.owner,def.name)+"::applied";
+      return recordHeader(ts,def.aliasHeader+`import("${spec}").${def.name}<$${def.applied.region}>;`);
     }
     function appliedType(def:SymbolDef,runtime=false) {
       const a=def.applied;
@@ -2933,6 +2945,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       checkSimilarity(key,a.source,declaration);
       const spec=provideEnum(en,rustPath(en.owner,en.name),undefined,shape);
       const base=fieldRef(context);
+      if (contextFields(en.genericTuple) && compactShape(en.genericTuple,shape.code))
+        fields.unshift(`    readonly $context: ${base}<${region}>;`);
       for (const [t,id] of deps) requestTypes(t.owner,declaredTypes(t.owner),id);
       const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+(runtime ? ".enum.ts" : ".applied.d.ts"));
       return (runtime ? enumPaths : typePaths).request(resolve(file),runtime ? rustPath(def.owner,def.name) : key,output,()=>[
@@ -3103,7 +3117,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) ||
           tsName(item.name)!==item.name || load(via.file)!==undefined) return;
       const existing=load(provider.file);
-      if (existing!==undefined && !(def.aliasHeader && publicScope(provider) && recordHeader(existing,def.aliasHeader))) return;
+      if (existing!==undefined && !(def.aliasHeader && (publicScope(provider) || !def.parameters?.length) &&
+          recordHeader(existing,def.aliasHeader))) return;
       const types=declaredTypes(provider,restricted ? "crate" : "pub");
       const generic=defaultedType(def);
       const params=types.get(def.name);
@@ -6032,7 +6047,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (((def.kind==="enum" && (projectable(def) || def.expandedEnum)) || (def.applied && variantSuffix)) &&
             last>0 && item.name.split(".")[0]===path[last] && !def.inferred && !def.generated && !def.expansion &&
             def.owner.crate.sourceRoot===root && def.owner.file!==scope.file &&
-            load(origin.def.module.file)===undefined && load(def.owner.file)===undefined) {
+            load(origin.def.module.file)===undefined && canProjectAlias(def)) {
           const alias=[moduleName(scope,first),...path.slice(1,last)].join("__");
           const modules=enumModules.get(first) ?? new Map<string,EnumView>();
           const view:EnumView=modules.get(alias) ?? {via:item.via,members:new Map()};
@@ -7294,12 +7309,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const file=resolve(root,path.replace(/\.ts$/,".rs"));
       if (!owner(file) || !existsSync(file)) continue;
       const def=locate(file).names.get(name);
-      if (!def?.aliasHeader || def.vis!=="pub" || "type:"+rustPath(def.owner,name)!==spec) continue;
+      if (!def?.aliasHeader || !def.parameters?.length || def.vis!=="pub" || "type:"+rustPath(def.owner,name)!==spec) continue;
       const ts=outputs.get(file) ?? readFileSync(resolve(out,path),"utf8");
       if (recordHeader(ts,def.aliasHeader)) paths.set(spec,path);
     }
     const dependencyUsers=await dependencyPaths.write(paths,outputs,disk,previousDependencies);
-    const packageTypeUsers=await externalTypes.write(paths,outputs,disk,previousPackageTypes);
+    const packageTypeUsers=await externalTypes.write(paths,outputs,disk,previousPackageTypes,binding=>{
+      // Preserve elided lifetimes at the namespace boundary. A public
+      // reexport can expose an alias defined in a private Rust module.
+      const {pkg,module,name,local,source}=binding;
+      if (pkg!=="compiler" || !source.startsWith("type:")) return;
+      const spec=module.replace(/^(?:crate-)?types\//,"").replaceAll("/","::")+"::"+local;
+      const path=paths.get(spec);
+      if (!path || path.endsWith(".d.ts") || paths.get(source)!==path.replace(/\.ts$/,".types.d.ts")) return;
+      const file=resolve(root,path.replace(/\.ts$/,".rs"));
+      if (!owner(file) || !existsSync(file)) return;
+      const def=locate(file).names.get(name);
+      if (!def?.aliasHeader || def.parameters?.length || def.vis!=="pub" || "type:"+rustPath(def.owner,name)!==source) return;
+      const ts=outputs.get(file) ?? readFileSync(resolve(out,path),"utf8");
+      if (!recordHeader(ts,def.aliasHeader)) return;
+      const args=Array.from({length:def.lifetimes!},(_,i)=>"$L"+i);
+      return `export type ${local}<${args.map(x=>x+" = unknown").join(", ")}> = import("${spec}").${name}<${args.join(", ")}>;`;
+    });
     const macroEnumUsers=await enumPaths.write(paths,outputs,disk,previousEnums);
     const activeNamespaces=new Map<string,EnumNamespace[]>();
     for (const file of outputs.keys()) activeNamespaces.set(disk(file),[...namespaceRequests.get(file) ?? []]
