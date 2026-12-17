@@ -8716,13 +8716,25 @@ pub fn lowers_forbidden_lint_level(lint_added_lints: bool, level: Level, old_lev
       const ts=run(source);
       expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
       expect(ts).toContain('import { Level, is_error as Level$is_error } from "enum:rustc_lint_defs::Level"');
+      const glob=source.replace("::Level;","::*;");
+      expect(run(glob)).toBe(ts);
+      expect(similarity(glob,ts)).toBeGreaterThanOrEqual(.6);
       await Bun.write(target,ts);
 
       // rustc_lint forwards the type via pub use rustc_lint_defs::Level::{self, *}.
       const driver=join(process.cwd(),"compiler/rustc_driver_impl/src/lib.rs");
       const alias=source.replaceAll("Level","LintLevel").replace("rustc_lint_defs::LintLevel","rustc_lint::Level as LintLevel");
       const entry=index.target(driver);
-      const forwarded=translate(alias,entry,index.resolver(driver,entry,()=>undefined,true));
+      const fromDriver=(input:string)=>translate(input,entry,index.resolver(driver,entry,()=>undefined,true));
+      const wildcard=glob.replace("rustc_lint_defs","rustc_lint");
+      const both="use rustc_errors::*; "+wildcard;
+      expect(()=>fromDriver(both)).toThrow("萬用匯入名稱衝突 Level");
+      expect(fromDriver("use rustc_lint_defs::Level; "+both)).toBe(ts);
+      const viaGlob=fromDriver(wildcard);
+      expect(similarity(wildcard,viaGlob)).toBeGreaterThanOrEqual(.6);
+      expect(viaGlob).toBe(ts.replace("enum:rustc_lint_defs::","enum:rustc_lint::"));
+      expect(fromDriver("use rustc_lint_defs::*; "+wildcard)).toBe(ts);
+      const forwarded=fromDriver(alias);
       expect(similarity(alias,forwarded)).toBeGreaterThanOrEqual(.6);
       expect(forwarded).toContain('is_error as LintLevel$is_error } from "enum:rustc_lint::Level"');
       await Bun.write(entry,forwarded);

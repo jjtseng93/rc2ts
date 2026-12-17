@@ -3979,13 +3979,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (via && !vis && item.def.unitOnly && !item.variant && !item.def.inferred &&
             !item.def.generated && !item.def.expansion && !item.def.foreign) {
           const definition=reference(item.def);
-          if (directives.enumDefaults?.has(name)) {
-            // The derived function belongs to the individual projection.
-            // A namespace reexport would lose its default export.
+          if (directives.enumDefaults?.has(name) || directives.enumCalls?.has(name)) {
+            // The namespace only forwards the enum. Its companion functions
+            // must come from the same individual projection as the value.
             const publicPath=publicScope(via) && item.vis==="pub" && name===item.def.name
               ? rustPath(via,name) : undefined;
             if (!enumProvider(definition,{runtime:true,publicPath}))
-              throw new SyntaxError("無法載入列舉預設方法 "+name);
+              throw new SyntaxError("無法載入列舉方法 "+name);
             emit(definition,name,"");
             continue;
           }
@@ -4006,7 +4006,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         emit(item, name, exported);
       }
       for (const [name,calls] of directives.enumCalls ?? []) {
-        const item=resolved.find(({u})=>!u.glob && u.local===name)?.item;
+        const item=(resolved.find(({u})=>!u.glob && u.local===name) ?? globs.get(name))?.item;
         const spec=item && providers.get(item.def);
         const group=spec && groups.get(spec);
         if (!item || item.variant || !group || !matchedEnums.has(item.def))

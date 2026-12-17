@@ -2104,3 +2104,9 @@ rustc_middle/src/mir/mod.rs 以 pub use terminator::* 轉送名稱，terminator.
 數字僅涵蓋上述宣告與測試函式。以 rustc_errors 的 unused_externs 邏輯試作兩個短包裝函式，改寫呼叫及增加匯入後合計只有 46.65%，合併為單一條件函式為 41.36%，均未寫入 output。帶參數的方法、額外語句、守衛及 unreachable! 分支仍未納入此規則。
 
 完整套件 284 項通過。補上轉送別名後另外重跑該測試，34 個斷言通過。嚴格檢查 279 檔通過。兩架構各完成 31 檔，整樹輸出及三組設定的稽核 JSON 與上版一致。
+
+### 萬用匯入的數字列舉方法（已修正）
+
+將上次的 lint 等級判斷改成 use rustc_lint_defs::* 後，原輸出只引入列舉，卻保留了數字上的 level.is_error()。Bun 嚴格檢查報 TS2339。現在沿用函式簽名所在模組的萬用匯入查找，從同一份列舉檔載入方法和判別值。區塊內的 use 不會改變參數的型別，局部變數遮蔽接收者時仍會拒絕。
+
+測試函式經 rustc_lint_defs::* 匯入為 62.45%，經 rustc_lint::* 轉送為 61.72%。同時從 rustc_errors::* 引入不同的 Level 時會拒絕，另有明確匯入則以其為準。兩種路徑的六個等級在 Bun、ARM64 原生程式與 QEMU x64 Bun 的結果一致，ARM64 均 proven 6、unknown 0、guarded 0、causes 0。兩架構整樹輸出及三組匯入稽核皆與上版相同。
