@@ -1704,17 +1704,32 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
   // Prefer explicit bindings over globs. A visited pair cuts off cycles.
   const known = new Map<string, Resolved>();
+  // A back edge cuts off one route. Results inside the cycle may still
+  // lack a wider reexport or a conflicting definition from that route.
+  const pendingRoutes=new WeakMap<Set<string>,Set<string>>();
+  function deferRoute(path:Set<string>,key:string) {
+    let pending=pendingRoutes.get(path);
+    if (!pending) pendingRoutes.set(path,pending=new Set());
+    pending.add(key);
+  }
   function lookup(scope: Scope, name: string, seen: Set<string>,prefix=false): Resolved | undefined {
     const key=scopeKey(scope.crate,scope.file,scope.inline)+"::"+name+(prefix ? "::*" : "");
-    if (seen.has(key)) return;
+    if (seen.has(key)) {
+      deferRoute(seen,key);
+      return;
+    }
     const prior = known.get(key);
     if (prior) return prior;
-    const result = lookupName(scope,name,seen,key,prefix);
-    if (result) known.set(key,result);
+    const next = new Set(seen).add(key);
+    const result = lookupName(scope,name,next,prefix);
+    const pending=pendingRoutes.get(next);
+    pending?.delete(key);
+    if (pending?.size) {
+      for (const ancestor of pending) deferRoute(seen,ancestor);
+    } else if (result) known.set(key,result);
     return result;
   }
-  function lookupName(scope: Scope, name: string, seen: Set<string>, key: string,prefix:boolean): Resolved | undefined {
-    const next = new Set(seen).add(key);
+  function lookupName(scope: Scope, name: string, next: Set<string>,prefix:boolean): Resolved | undefined {
     expandDeclarations(scope,next);
     const sub = child(scope, name);
     if (sub && prefix) return moduleRef(sub);

@@ -8664,3 +8664,32 @@ pub mod api {
     ]);
   });
 });
+
+test("cyclic glob lookups never cache a partial route or hide an ambiguity",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod source { pub enum Choice { First, Second } }
+pub mod bridge { pub use crate::api::*; pub use crate::source::*; }
+pub mod api { pub use crate::relay::*; use crate::source::*; }
+pub mod relay { pub use crate::bridge::*; }
+pub mod left { pub use crate::right::*; pub use crate::source::Choice::*; }
+pub mod right { pub use crate::left::*; pub use crate::other::*; }
+pub mod other { pub enum Another { First } pub use self::Another::*; }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":"use renamed::bridge::Choice as Direct; use renamed::api::Choice;",
+  },async(src,out)=>{
+    const file=join(src,"demo/src/lib.rs");
+    for (const order of [["bridge","api","relay"],["api","relay","bridge"]]) {
+      const index=moduleIndex(src,out);
+      for (const via of order) {
+        expect(index.resolvePath(file,["renamed",via,"Choice"])?.name).toBe("Choice");
+        expect(index.resolvePath(file,["renamed",via,"Choice","Second"])?.variant).toBe("Second");
+        expect(index.resolvePath(file,["renamed",via,"Missing"])).toBeUndefined();
+      }
+      for (const side of ["left","right","left"])
+        expect(()=>index.resolvePath(file,["renamed",side,"First"])).toThrow("萬用匯入名稱衝突");
+    }
+    const records=moduleIndex(src,out).audit().records.filter(r=>r.file==="demo/src/lib.rs");
+    expect(records.map(r=>r.status)).toEqual(["resolved","resolved"]);
+  });
+});
