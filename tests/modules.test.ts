@@ -12765,3 +12765,84 @@ test("late newtype_index expansion updates a previously queried crate's inherent
     }
   }
 },30000);
+
+test("trait function paths follow the trait binding without importing members or nested helpers",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod inner; pub use inner::Visit as Traverse;",
+    "library/src/inner.rs":`pub trait Visit<T>: Sized where T: Clone {
+      type Value;
+      const TAG: usize;
+      fn required(self) -> T;
+      fn provided<F: Fn(T)>(self, f:F) { fn local() {} f(self.required()) }
+      #[cfg(target_arch="x86_64")] unsafe fn only_x64();
+    }
+    trait Hidden { fn hidden(); }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":"use renamed::Traverse as Walk;",
+  },async(root,out)=>{
+    for (const arch of ["arm64","x64"] as const) {
+      const index=moduleIndex(root,out,hostCfg(arch));
+      const file=join(root,"demo/src/lib.rs"),inner=join(root,"library/src/inner.rs");
+      for (const method of ["required","provided"])
+        expect(index.resolvePath(file,["Walk",method])?.file).toBe(inner);
+      expect(index.resolvePath(file,["Walk","only_x64"])?.kind).toBe(arch==="x64" ? "fn" : undefined);
+      for (const id of ["Value","TAG","local","hidden"])
+        expect(index.resolvePath(file,["Walk",id])).toBeUndefined();
+      expect(index.resolvePath(inner,["Hidden","hidden"])?.kind).toBe("fn");
+      expect(()=>translate("use renamed::Traverse::required; pub enum Marker { Item }",
+        index.target(file),index.resolver(file,index.target(file),()=>undefined,true))).toThrow("尚未解析");
+      const compiler=join(process.cwd(),"compiler");
+      const m=moduleIndex(compiler,out,hostCfg(arch));
+      for (const caller of ["eval_context","stack"]) {
+        const src=join(compiler,"rustc_const_eval/src/interpret",caller+".rs");
+        expect(m.resolvePath(src,["Provenance","get_alloc_id"])?.file)
+          .toBe(join(compiler,"rustc_middle/src/mir/interpret/pointer.rs"));
+      }
+    }
+  });
+},30000);
+
+test("ordinary paths fall back to edition preludes for types, variants and trait functions",async()=>{
+  const pkg=(name:string,edition="2024")=>'[package]\nname="'+name+'"\nedition="'+edition+'"';
+  await fixture({
+    "app/Cargo.toml":pkg("app"),
+    "app/src/lib.rs":"mod shadow; mod off; mod renamed;",
+    "app/src/shadow.rs":"pub struct Into; pub enum Option { Local }",
+    "app/src/renamed.rs":"use crate::shadow::Into;",
+    "app/src/off.rs":"#![no_implicit_prelude]",
+    "bare/Cargo.toml":pkg("bare"),
+    "bare/src/lib.rs":"#![no_std] mod child;",
+    "bare/src/child.rs":"",
+    "old/Cargo.toml":pkg("old","2018"),
+    "old/src/lib.rs":"",
+    "../sys/core/Cargo.toml":pkg("core"),
+    "../sys/core/src/lib.rs":`pub enum Option<T> { None, Some(T) }
+      impl<T> Option<T> { pub fn is_some(&self) -> bool { true } }
+      pub trait Into<T> { fn into(self) -> T; }
+      pub mod prelude { pub mod rust_2024 { pub use crate::{Into, Option}; } }`,
+    "../sys/std/Cargo.toml":pkg("std"),
+    "../sys/std/src/lib.rs":`pub struct String;
+      pub mod prelude {
+        pub mod rust_2018 { pub use core::Option; }
+        pub mod rust_2024 { pub use core::{Into, Option}; pub use crate::String; }
+      }`,
+  },async(root,out)=>{
+    const m=moduleIndex(root,out,hostCfg(),undefined,join(root,"../sys"));
+    const query=(file:string,...path:string[])=>m.resolvePath(join(root,file+".rs"),path);
+    for (const f of ["app/src/lib","bare/src/child"]) {
+      expect(query(f,"Into","into")?.file).toBe(join(root,"../sys/core/src/lib.rs"));
+      expect(query(f,"Option","Some")?.variant).toBe("Some");
+      expect(query(f,"Option","is_some")?.kind).toBe("fn");
+    }
+    expect(query("app/src/lib","String")?.kind).toBe("struct");
+    expect(query("bare/src/child","String")).toBeUndefined();
+    expect(query("old/src/lib","Into","into")).toBeUndefined();
+    expect(query("old/src/lib","Option","is_some")?.kind).toBe("fn");
+    for (const f of ["shadow","renamed","off"])
+      expect(query("app/src/"+f,"Into","into")).toBeUndefined();
+    expect(query("app/src/shadow","Option","Some")).toBeUndefined();
+    expect(query("app/src/lib","self","Into")).toBeUndefined();
+    expect(query("app/src/lib","crate","Into")).toBeUndefined();
+  });
+});

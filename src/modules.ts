@@ -1,4 +1,4 @@
-import {aliasReceiver,hasStaticMethod,indexInherentFunctions,type InherentFunctions} from "./associated-functions";
+import {aliasReceiver,hasStaticMethod,indexInherentFunctions,traitFunctions,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -165,6 +165,7 @@ type SymbolDef = {
   firstParent?:string;
   traitAlias?:{region:string;members:string[]};
   resultTrait?:{region:string;parent?:string;body:string[]};
+  traitFunctions?:Set<string>;
   traitHeader?:{parent?:string;region?:string;body:string[]};
   variants?: string[];
   recordVariants?: Set<string>;
@@ -519,6 +520,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           }
         }
       }
+      if (kind==="trait" && !foreign) def.traitFunctions=traitFunctions(tokens,end);
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
         if (tokens[end-1]==="auto") def.autoTrait=true;
         def.slots=traitSlots(tokens,end+2);
@@ -3029,11 +3031,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (!priorPaths?.[name] || priorPaths[name][0]==="./@deps/"+pkg+"/"+name+".exports.d.ts")) return name;
       const base=versions?.size===1 && versions.has(via.crate.sourceRoot) && !crates.has(name) ? name : pkg;
       return [base,...rustPath(via).split("::").slice(1)].join("/");
-    }
-    // Several sysroot crates live under one library root. Key declarations
-    // by the defining crate, including when std reexports core through alloc.
-    function standardCrate(crate:Crate) {
-      return sysroot.get(crate.name)===crate;
     }
     // Supplying the locked sources turns an opaque external into a real
     // definition. Match the provider and its public API, even via a facade.
@@ -7190,11 +7187,31 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return resolveItems;
   }
 
+  // Several sysroot crates live under one library root. Key declarations
+  // by the defining crate, including when std reexports core through alloc.
+  function standardCrate(crate:Crate) {
+    return sysroot.get(crate.name)===crate;
+  }
+
+  // This fallback belongs to ordinary paths, never to use declarations.
+  function preludeItem(from:Scope,name:string) {
+    if (from.typePrelude===false || !/^\w+$/.test(name) || from.uses.some(u=>!u.glob && u.local===name)) return;
+    const origin=from.typePrelude ?? "std",lib=sysroot.get(origin);
+    if (!lib) return;
+    const item=follow(from,["",origin,"prelude","rust_"+from.crate.edition,name]);
+    if (item && item.vis==="pub" && item.via.crate===lib && standardCrate(item.def.owner.crate)) return item;
+  }
+
   function resolvePath(file: string, path: string[], namespace?:"macro") {
     const from=locate(resolve(file));
     let item = namespace==="macro" ? macroPath(from,path,new Set()) : follow(from,path);
+    if (!item && !namespace && path.length===1) item=preludeItem(from,path[0]);
     if (!item && !namespace && path.length>=2) {
       let receiver=follow(from,path.slice(0,-1),new Set(),false,true);
+      if (!receiver && path.length===2) {
+        receiver=preludeItem(from,path[0]);
+        if (receiver?.def.kind==="enum") item=member(receiver,path[1],new Set());
+      }
       const seen=new Set<SymbolDef>();
       while (receiver?.def.receiverPath) {
         const def=receiver.def;
@@ -7203,7 +7220,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         receiver=receiverType(def.owner,receiver.def.receiverPath);
         if (!receiver || !visible(receiver,def.owner)) return;
       }
-      if (receiver) item=inherentFunction(from,receiver,path.at(-1)!,true);
+      if (!item && receiver) {
+        const name=path.at(-1)!;
+        const {def}=receiver;
+        if (def.kind==="trait" && def.traitFunctions?.has(name))
+          item=reference({name,kind:"fn",owner:def.owner,vis:"pub"});
+        else item=inherentFunction(from,receiver,name,true);
+      }
     }
     if (!item) return;
     const scope = item.def.module ?? item.def.owner;

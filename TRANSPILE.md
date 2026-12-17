@@ -2939,3 +2939,13 @@ rustc_span 的 Span 在 lib.rs、span_encoding.rs 和 hygiene.rs 都有 impl。�
 已修正先查 Ty::kind 再查 Local::from_usize 時遺漏後者的問題。第一次查詢會建立 crate 的方法索引，後續 newtype_index 展開可能再加入新的方法名稱。現在只要模組新增方法名稱就讓該 crate 的索引失效。已存在的同名方法繼續透過模組的即時資料查找。
 
 ARM64 和 x64 均驗證兩種查詢順序，共 22 項斷言。Bun check --strict 通過 305 檔。預設 ARM64 回呼抽查從 261 增至 266／388。Idx trait 提供的 new 仍需另外解析。
+
+### trait 方法宣告和 edition 前置匯入
+
+已支援透過 trait 查詢必要方法及有預設實作的方法。跳過方法本體內的區域函式、關聯常數和型別。rustc_const_eval 的 eval_context.rs 和 stack.rs 兩處 Provenance::get_alloc_id 現在能找到 rustc_middle/src/mir/interpret/pointer.rs 的 trait 宣告。
+
+提供標準庫原始碼時，resolvePath 對一般未限定路徑使用所在 edition 的前置匯入，保留本地遮蔽與 no_std、no_implicit_prelude 行為。use 解析仍獨立處理。這項改動只定位定義，尚未產生方法的 TS 本體。
+
+兩架構的回呼抽查結果一致。未提供標準庫時定位 268／388 處。提供 ../rust/library 時由本輪開始前 ARM64 的 245／388 增至兩架構各 320／388。兩種設定不能直接比較，未提供原始碼時部分外部路徑只有名稱，提供後則會檢查實際定義。新增兩個測試共 38 項斷言，Bun check --strict 通過 305 檔。
+
+五組匯入稽核和前版完全一致。兩種架構的整樹重建各完成 42 檔，輸出和診斷均無變化。

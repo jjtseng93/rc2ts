@@ -143,3 +143,31 @@ export function hasStaticMethod(ts:string,owner:string,name:string,arity:number)
   }
   return false;
 }
+
+// Required methods end in a semicolon. Provided methods have a body that
+// must be skipped as a unit so local functions don't become trait members.
+export function traitFunctions(t:string[],start:number) {
+  const end=itemEnd(t,start);
+  if (t[end-1]!=="}") return;
+  let body=start+2;
+  while (body<end && t[body]!=="{") {
+    if (t[body]==="(" || t[body]==="[") body=groupEnd(t,body);
+    else body++;
+  }
+  if (body>=end || groupEnd(t,body)!==end) return;
+  const names=new Set<string>();
+  for (let i=body+1;i<end-1;) {
+    if (t[i]==="#" && t[i+1]==="[") { i=groupEnd(t,i+1); continue; }
+    let j=i;
+    while (["const","async","unsafe"].includes(t[j])) j++;
+    if (t[j]==="extern") {
+      j++;
+      if (t[j]?.startsWith('"')) j++;
+    }
+    if (t[j]==="fn" && ["(","<"].includes(t[j+2])) names.add(t[j+1]);
+    const next=itemEnd(t,i);
+    if (next<=i || next>end-1) return;
+    i=next;
+  }
+  if (names.size) return names;
+}

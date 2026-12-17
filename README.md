@@ -129,6 +129,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 若方法經過 `type` 別名，查詢會逐層回到別名定義處解析右側的型別路徑。例如 [sty.rs](compiler/rustc_middle/src/ty/sty.rs) 的 `Unnormalized<'tcx, T>` 指向 `ir::Unnormalized<TyCtxt<'tcx>, T>`。`resolvePath` 查詢 `Unnormalized` 時保留別名，查詢 `Unnormalized::skip_norm_wip` 時則回傳 [rustc_type_ir 中的方法](compiler/rustc_type_ir/src/unnormalized.rs)。這一步只用於定位定義，尚未檢查泛型引數是否滿足約束。
 
+透過 trait 名稱查詢時，`Provenance::get_alloc_id` 會指向 [pointer.rs 的 trait 宣告](compiler/rustc_middle/src/mir/interpret/pointer.rs)。提供 `../rust/library` 後，一般路徑還能查到各 edition 的前置匯入，例如 `Into::into` 和 `Option::is_some`。本地宣告和明確匯入優先，`#![no_std]` 改查 core，`#![no_implicit_prelude]` 停用前置匯入。這些方法仍不能直接用 `use` 匯入。
+
 可見性依定義所在模組檢查。Rust 可以匯入 `Registry` 再呼叫 `Registry::current_num_threads()`，不能直接用 `use` 匯入這個關聯函式。目前執行緒池的 `registry.rs` 尚未翻譯完成。
 
 跨模組呼叫例如 `Type::from_ty(offset, other)` 會翻成 `Type.from_ty(offset, other)`。翻譯器會核對 Rust 宣告、產生的靜態方法和呼叫端的引數數量，並確認轉匯出保留了執行期的值。泛型路徑可查詢的範圍大於目前能翻譯的函式本體，仍未實作完整的 trait 約束檢查。
