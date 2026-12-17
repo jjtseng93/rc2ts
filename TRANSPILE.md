@@ -2508,3 +2508,13 @@ rustc_codegen_llvm/src/llvm/metadata_kind.rs 以 repr(transparent) 包裝 libc::
 兩架構的 context.rs 和 builder/gpu_offload.rs 都已通過原先出錯的欄位，分別停在方法回傳型別和 OffloadGlobals 的 impl。只擷取 SCx 並精簡 use 至 self 和 Type 的實驗相似度為 38.14%，未輸出。兩架構整樹輸出相同，各完成 39 / 2,277 檔。
 
 完整測試 342 項、嚴格型別檢查 297 檔通過。五組稽核涵蓋 2,277 檔，結果與前版逐位元組一致。
+
+### 保留 SCx 的完整 use 和外部不透明型別
+
+先前只解析 extern 區塊裡的名稱，現在辨識以分號結尾的外部型別宣告，依 Rust 可見性提供有獨立身分的 TS 型別。外部函式和靜態變數仍需 ABI 繫結。只有型別用途的群組可保留同一份 use 中尚未讀取的結構與型別。已翻譯的常數表直接提供原始型別，缺少或過期時拒絕使用。
+
+採用 rustc_codegen_llvm/src/context.rs 未修改的 LLVM use 和 SCx 結構，保留完整群組後相似度為 64.58%。Metadata 經 ffi 的外部宣告取得，MetadataKindId 連回 metadata_kind.ts。Module、Context 和 Type 都保留同一個生命週期參數。兩架構產生的 TS 都能通過嚴格檢查。分別將 Context 當成 Module、一般數字當成 MetadataKindId、Type 當成 Metadata 時，檢查均會拒絕。
+
+SCx 測試以物件檢查欄位身分並讀取兩個常數。另用五個借用函式測試 MCSubtargetInfo、DiagnosticInfo、DiagnosticHandler、SMDiagnostic 和 Metadata，片段相似度 66.22%。兩組測試的 ARM64 Bun、ARM64 原生 AOT 和 QEMU x64 Bun 結果一致，兩次 ARM64 AOT causes 均為 0。上述測試未配置真實 LLVM 物件。context.rs 的其他內容仍未完成。
+
+完整測試 344 項、嚴格型別檢查 297 檔通過。五組稽核合計涵蓋 2,277 檔，結果不變。兩架構整樹輸出一致，各完成 39 檔，2,238 檔的第一個錯誤也與上版相同。

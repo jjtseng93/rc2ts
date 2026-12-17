@@ -207,6 +207,7 @@ type SymbolDef = {
   callback?: string[];
   callbackArgs?: string[];
   foreign?: boolean;
+  foreignType?: boolean;
   generated?: string;
   published?: {detail:string;shared:boolean};
   expansion?: {origin:string; tokens:string[]};
@@ -387,6 +388,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const earlier = scope.names.get(name);
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
+      if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
       // A macro may share a name with a trait or function in either order.
       if ((earlier?.kind==="trait" || earlier?.kind==="fn") && kind==="macro") {
         if (earlier.companionMacro) throw new SyntaxError("重複宣告 "+name);
@@ -2405,7 +2407,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function declaredTypes(owner:Scope,visibility:"pub"|"crate"="pub") {
     const types=new Map<string,string[]>();
     for (const def of owner.names.values()) {
-      if (def.owner!==owner || def.vis!==visibility || def.inferred || def.generated || def.foreign || def.external ||
+      if (def.owner!==owner || def.vis!==visibility || def.inferred || def.generated || (def.foreign && !def.foreignType) || def.external ||
           !["struct","enum","type"].includes(def.kind) || !def.parameters) continue;
       if ([def.name,...def.parameters].some(name=>tsName(name)!==name ||
           ["any","unknown","string","number","boolean","bigint","symbol","never","object","undefined"].includes(name))) continue;
@@ -3886,6 +3888,35 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // A signature can use only part of a private group. Keep unused
       // enum tags and their sibling types on the same verified public path.
       const signatureGroups=new Map<Use,string>();
+      // Preserve the complete type-only group when a record uses a subset
+      // of its imports. The namespace and the named imports share a route.
+      if (aliases && managed && !block && !nested.length && directives.valueUses) {
+        for (const {u:self,item:origin} of resolved) {
+          const via=origin.def.module,view=packageModules.get(self.local);
+          if (!self.selfImport || self.vis || self.group===undefined || !via || via===scope ||
+              via.crate!==scope.crate || view?.source!==via || !view.spec.startsWith("crate-types/") ||
+              directives.valueUses.has(self.local)) continue;
+          const siblings=resolved.filter(({u})=>u!==self && u.group===self.group);
+          if (!siblings.every(({u,original})=>!u.vis && !u.glob && !u.extern && u.local!=="_" &&
+              !original.variant && !original.route && original.via===via && original.vis==="crate" &&
+              original.def.vis==="crate" && original.def.owner.crate===scope.crate &&
+              ["struct","type"].includes(original.def.kind) && !original.def.expansion &&
+              !directives.valueUses!.has(u.local) && !directives.fieldReads?.has(u.local) &&
+              !directives.payloadTypes?.has(u.local) && tsName(u.local)===u.local)) continue;
+          for (const {u,item,original} of siblings) {
+            const def=original.def,arities=directives.typeUses?.get(u.local);
+            if (arities) validateDeclaration(def,u.local,arities);
+            // A translated constant table already supplies a branded type.
+            // A second opaque declaration would break assignability.
+            if (item.via===def.owner && tableProvider(scope,def)===def.owner) {
+              const source=rustPath(def.owner,def.name);
+              register(resolve(file),source,def.owner.file);
+              externalTypes.request(resolve(file),{module:view.spec,pkg:"compiler",source,name:def.name,local:original.name});
+            } else if (compilerType(original,false,"crate-types")?.spec!==view.spec) continue;
+            signatureGroups.set(u,view.spec);
+          }
+        }
+      }
       if (aliases && managed && !block && !nested.length && directives.signatureOnly && directives.valueUses) {
         const candidates=new Map<number,typeof resolved>();
         for (const entry of resolved) {
@@ -4196,7 +4227,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (arities && !providers.has(def) && !u.vis && !u.extern && !block && !nested.length && !item.variant &&
             aliases && managed && via!==scope && !def.owner.inline.length &&
             def.owner.crate.sourceRoot===root && def.vis==="pub" && !def.inferred &&
-            !def.generated && !def.foreign && !def.external && !directives.valueUses?.has(u.local) &&
+            !def.generated && (!def.foreign || def.foreignType) && !def.external && !directives.valueUses?.has(u.local) &&
             ["struct","enum","type"].includes(def.kind) && (def.expansion || load(via.file)===undefined)) {
           const generic=defaultedType(def,directives.traitTypes?.has(u.local) && !item.route &&
             item.name===def.name && item.vis==="pub" ? rustPath(via,item.name) : undefined);
@@ -5271,7 +5302,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!checkedTables.has(provider)) {
         const table=constantTable(configure(rustTokens(readFileSync(provider.file,"utf8")),provider.crate.cfg));
         const ts=table && load(provider.file);
-        if (table && !ts) return;
+        if (table && !ts) throw new SyntaxError("依賴未翻譯 "+relative(root,provider.file));
         if (table && ts && ts.replace(/^\/\/ Generated by rc2ts\.\n/,"")!==renderTable(provider,table))
           throw new SyntaxError("常數表與來源不符 "+def.name);
         checkedTables.set(provider,table ?? null);

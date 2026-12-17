@@ -10691,3 +10691,82 @@ test("a restricted facade forwards renamed types without leaking siblings or con
     expect(()=>render(source.replace("{ v }","{ Local }"))).toThrow();
   });
 });
+
+test("SCx keeps its original grouped import across foreign types, structures and a translated table",async()=>{
+  const llvm=(file:string)=>readFileSync("compiler/rustc_codegen_llvm/src/"+file+".rs","utf8");
+  const context=llvm("context");
+  const source=context.match(/^use crate::llvm::.*;$/m)![0]+"\n"+context.match(/pub\(crate\) struct SCx[^}]*}/)![0];
+  const table=llvm("llvm/metadata_kind");
+  await fixture({
+    "../sys/core/Cargo.toml":manifest.replace("demo","core"),
+    "../sys/core/src/lib.rs":"pub mod ffi;",
+    "../sys/core/src/ffi/mod.rs":"mod primitives; pub use primitives::*;",
+    "../sys/core/src/ffi/primitives.rs":"pub type c_uint = u32;",
+    "libc/Cargo.toml":manifest.replace("demo","libc"),
+    "libc/src/lib.rs":"pub use core::ffi::c_uint;",
+    "app/Cargo.toml":manifest+'\n[dependencies]\nlibc={path="../libc"}',
+    "app/src/lib.rs":"mod llvm; mod context;",
+    "app/src/llvm/mod.rs":"mod ffi; mod metadata_kind; pub(crate) use self::ffi::*; pub(crate) use self::metadata_kind::*;",
+    "app/src/llvm/ffi.rs":llvm("llvm/ffi"),
+    "app/src/llvm/ffi/branded.rs":llvm("llvm/ffi/branded"),
+    "app/src/llvm/metadata_kind.rs":table,
+    "app/src/context.rs":source,
+  },async(src,out)=>{
+    const file=join(src,"app/src/context.rs"),provider=join(src,"app/src/llvm/metadata_kind.rs");
+    const index=moduleIndex(src,out,undefined,undefined,join(src,"../sys"));
+    const target=index.target(file);
+    const ts=translate(table,index.target(provider),index.resolver(provider,index.target(provider),()=>undefined,true));
+    const render=(rs:string,body=ts)=>translate(rs,target,index.resolver(file,target,dep=>dep===provider ? body : undefined,true));
+    expect(()=>render(source,"")).toThrow("依賴未翻譯");
+    expect(()=>render(source,ts.replace("FIXED_MD_KIND(0)","FIXED_MD_KIND(1)"))).toThrow("常數表與來源不符");
+    const scx=render(source);
+    expect(similarity(source,scx)).toBeGreaterThanOrEqual(0.6);
+    expect(scx).toContain("import type { llvm, FunctionSignature, Metadata, MetadataKindId, Module, Type, Value }");
+    expect(scx).toContain("llmod: llvm.Module<$ll>");
+    expect(scx).toContain("llcx: llvm.Context<$ll>");
+    expect(scx).toContain("isize_ty: Type<$ll>");
+    await Bun.write(index.target(provider),ts);
+    await Bun.write(target,scx);
+    await index.writePaths(new Map([[file,scx],[provider,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const read=(spec:string)=>readFileSync(join(out,paths[spec][0]),"utf8");
+    const exports=read("crate-types/demo/llvm");
+    expect(exports).toContain('export type { Metadata } from "type:demo::llvm::ffi::Metadata"');
+    expect(exports).not.toContain("BasicBlock");
+    expect(exports).toContain('export type { MetadataKindId } from "demo::llvm::metadata_kind::MetadataKindId"');
+    expect(read("demo::llvm::metadata_kind::MetadataKindId")).toContain("unique symbol");
+    expect(paths["type:demo::llvm::metadata_kind::MetadataKindId"]).toBeUndefined();
+    expect(Object.keys(await import(target))).toEqual([]);
+  });
+});
+
+test("extern type imports never supply a function, static, hidden type or runtime constructor",async()=>{
+  const rs="use crate::api::Node; pub fn borrow(node: &Node) -> &Node { node }";
+  const external="use renamed::api::Handle; pub fn borrow(handle: &Handle) -> &Handle { handle }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod api; mod local;",
+    "library/src/api.rs":'unsafe extern "C" { pub type Handle; pub(crate) type Node; type Hidden; pub fn read(); pub static STATUS: u32; }',
+    "library/src/local.rs":rs,
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":external,
+  },async(src,out)=>{
+    const own=join(src,"library/src/local.rs"),app=join(src,"app/src/lib.rs");
+    const index=moduleIndex(src,out);
+    const render=(f:string,s:string)=>translate(s,index.target(f),index.resolver(f,index.target(f),()=>undefined,true));
+    const local=render(own,rs),foreign=render(app,external);
+    expect(local).toContain('import type { Node } from "crate-types/library/api"');
+    expect(foreign).toContain("import type { Handle }");
+    await index.writePaths(new Map([[own,local],[app,foreign]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const types=readFileSync(join(out,paths["type:library::api::Handle"][0]),"utf8");
+    expect(types).toContain("library::api::Handle");
+    expect(types).not.toContain("Node");
+    expect(types).not.toContain("Hidden");
+    expect(()=>render(app,external.replaceAll("Handle","Node"))).toThrow("不可見");
+    expect(()=>render(own,rs.replaceAll("Node","Hidden"))).toThrow("不可見");
+    expect(()=>render(own,rs.replace("&Node","&Node<u32>"))).toThrow("型別參數");
+    expect(()=>render(own,rs.replace("{ node }","{ Node }"))).toThrow("ABI");
+    for (const id of ["read","STATUS"]) expect(()=>render(own,"use crate::api::"+id+";")).toThrow("ABI");
+  });
+});
