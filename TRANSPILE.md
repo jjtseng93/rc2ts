@@ -1774,3 +1774,7 @@ TyAndLayout 的型別別名從定義模組解析外層包裝與同生命週期�
 輔助檔若直接匯入主檔的執行時物件，先載入輔助檔會在建立父類別前讀取它。延遲 require 的試作有 45 個 AOT causes。改用 import type，主檔在定義後透過 fmt.implDisplay 註冊類別、列舉與實作，兩種載入順序都通過。列舉名稱由 switch 產生，避免動態索引。
 
 最終兩架構探針各 255 檔嚴格檢查通過，Bun、ARM64 原生及 QEMU x64 的深層複製、偏移和巢狀文字完全一致。ARM64 Native AOT proven 21、guarded 0、unknown 2、causes 0。兩個 unknown 分別來自兩個衍生類別的隱含建構式，逐一明寫時各消除一個。早期原型兩者都明寫可達 unknown 0，但相似度降至 56.31%。保留通過兩項門檻的隱含建構式。
+
+### SSA builder 採用原始 TypeTree 群組匯入（已驗證）
+
+回歸測試在空的輸出樹中翻譯完整 AST typetree.rs，再從 builder.rs 原文讀取 use rustc_ast::expand::typetree::{FncTree, TypeTree}。以小型 synstructure 巨集與 sysroot 測試資料驗證跨 crate 路徑和綁定，另以實際依賴重跑兩架構探針。FncTree 保留為型別，TypeTree 保留為值。到 !layout.is_zst() 的 builder 片段相似度 61.73%，兩架構各 362 檔嚴格檢查通過。Bun、ARM64 原生和 QEMU x64 結果一致，ARM64 Native AOT proven 118、guarded 0、unknown 0、causes 0。此處 TypeTree 尚未在函式內被呼叫，第三分支仍需 rustc_middle 的 typetree_from_ty。

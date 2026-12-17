@@ -6117,13 +6117,20 @@ pub fn direct() -> ReturnSlot<u32> { ReturnSlot::Direct }
 pub fn indirect(value: u32) -> ReturnSlot<u32> { ReturnSlot::Indirect(value) }
 pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indirect() }`;
   await fixture({...codegenSources,...flagSources,
-    "../sys/core/src/lib.rs":codegenSources["../sys/core/src/lib.rs"]+
+    "../synstructure.rs":`#[macro_export] macro_rules! decl_derive {
+      ([$name:ident $($extra:tt)*] => $inner:path) => {
+        #[proc_macro_derive($name $($extra)*)] pub fn $name() {}
+      };
+    }`,
+    "../sys/core/src/lib.rs":codegenSources["../sys/core/src/lib.rs"].replace("pub trait Debug {}",
+      "pub trait Debug {} pub trait Display {} pub struct Formatter; pub type Result = ();")+
       "pub mod cmp { pub enum Ordering { Less = -1, Equal = 0, Greater = 1 } }",
     "../sys/std/src/lib.rs":codegenSources["../sys/std/src/lib.rs"]+"pub use core::cmp;",
   },async(_,out)=>{
     for (const arch of ["arm64","x64"]) {
       const dest=join(out,arch);
-      const index=moduleIndex(root,dest,hostCfg(arch),undefined,join(out,"../sys"),[join(out,"../hash"),join(out,"../flags")]);
+      const macros=new Map([["synstructure",{file:join(out,"../synstructure.rs")}]]);
+      const index=moduleIndex(root,dest,hostCfg(arch),macros,join(out,"../sys"),[join(out,"../hash"),join(out,"../flags")]);
       const scope=index.resolver(file,index.target(file),()=>undefined,true);
       const binding=(path:string)=>({path:path.split("::"),local:path.split("::").at(-1)!,vis:"" as const,glob:false});
       const parents=[binding("super::misc::MiscCodegenMethods")];
@@ -6429,7 +6436,12 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       ]) expect(()=>render(file,comparison.replace(compare,bad))).toThrow();
       // Stop before the first copy branch. Only the argument checks run here.
       const prefix=upstream.slice(upstream.indexOf("    fn memcpy("),upstream.indexOf("        if flags.contains(MemFlags::NONTEMPORAL)"));
-      const guards="use rustc_ast::expand::typetree::FncTree;\n"+comparison.replace(compare,compare+prefix+"    }\n");
+      const ast=join(root,"rustc_ast/src/expand/typetree.rs");
+      const trees=readFileSync(ast,"utf8"),treeTs=render(ast,trees);
+      expect(similarity(trees,treeTs)).toBeGreaterThanOrEqual(.6);
+      outputs.set(ast,treeTs);
+      await Bun.write(index.target(ast),treeTs);
+      const guards=upstream.match(/^use rustc_ast::expand::typetree::.*$/m)![0]+"\n"+comparison.replace(compare,compare+prefix+"    }\n");
       const guardTs=render(file,guards);
       expect(similarity(guards,guardTs)).toBeGreaterThanOrEqual(.6);
       expect(similarity(prefix.slice(prefix.indexOf("    fn typed_place_copy("))+"}",
@@ -6500,6 +6512,7 @@ pub fn is_indirect(return_slot: ReturnSlot<u32>) -> bool { return_slot.is_indire
       const guarded=render(file,withGuard);
       expect(similarity(withGuard,guarded)).toBeGreaterThanOrEqual(.6);
       expect(guarded).toContain("else if (!layout.is_zst()) {");
+      expect(guarded).toContain('import { type FncTree, TypeTree } from "rustc_ast::expand::typetree";');
       for (const bad of ["layout.unknown()","layout.ty()","src.is_zst()"])
         expect(()=>render(file,withGuard.replace("layout.is_zst()",bad))).toThrow("欄位判斷方法");
       outputs.set(file,guarded);
