@@ -20,9 +20,10 @@ const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetO
 type Result=ReturnType<typeof index.resolveMacroInvocationImportsAt>;
 function describe(result:Result,callOffset?:number,error?:string) {
   const imports=result?.imports.map(r=>({...r,provider:r.provider && relative(process.cwd(),r.provider)}));
+  const patterns=result?.patterns.map(r=>({...r,provider:r.provider && relative(process.cwd(),r.provider)}));
   const located=!!result?.selected.length && !result.unresolved.length && !error &&
     !!imports?.every(r=>r.provider && !r.error);
-  return {callOffset,error,located,selected:result?.selected,unresolved:result?.unresolved,imports};
+  return {callOffset,error,located,selected:result?.selected,unresolved:result?.unresolved,imports,patterns};
 }
 type Site={file:string;offset:number;line:number;path:string;template:boolean;calls:ReturnType<typeof describe>[]};
 const records:Site[]=[];
@@ -53,8 +54,10 @@ for(const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
 }
 const missing=records.filter(r=>!r.calls.length || r.calls.some(c=>!c.located));
 const calls=records.flatMap(r=>r.calls),imports=calls.flatMap(c=>c.imports ?? []);
+const patterns=calls.flatMap(c=>c.patterns ?? []);
 const summary={arch,positions:records.length,templates:records.filter(r=>r.template).length,
   missing:missing.length,calls:calls.length,located:calls.filter(c=>c.located).length,
+  patternPaths:patterns.length,variants:patterns.filter(r=>r.variant).length,
   imports:imports.length,providers:imports.filter(r=>r.provider).length};
 if(args.includes("--json")) console.log(JSON.stringify({...summary,records}));
 else {

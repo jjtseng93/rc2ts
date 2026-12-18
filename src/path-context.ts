@@ -140,6 +140,43 @@ function blockUses(t:string[],open:number,end:number,types:LocalType[],calls?:Lo
   return d.uses;
 }
 
+// A pattern capture may be forwarded to another macro, discarded by cfg,
+// or expanded in several blocks. Inspect only the imports enclosing this
+// substitution. Skip sibling scopes and opaque macro arguments.
+export function expandedPatternPaths(output:string[],start:number,length:number,flags:ReadonlySet<string>) {
+  const tokens=output.map(s=>s==="$crate" ? "crate" : s);
+  const pattern=tokens.slice(start,start+length);
+  tokens.splice(start,length,pathMarker);
+  const t=configure(tokens,flags,true,true),at=t.indexOf(pathMarker);
+  if(at<0) return;
+  const frames:Use[][]=[];
+  for(let i=0;i<at;i++) {
+    if(!["(","[","{"].includes(t[i])) continue;
+    const end=groupEnd(t,i);
+    if(end<=at) { i=end-1; continue; }
+    if(t[i-1]==="!" || t[i-3]==="macro_rules") return;
+    if(t[i]==="{") {
+      const uses=blockUses(t,i,end,[]);
+      if(uses.length) frames.unshift(uses);
+    }
+  }
+  if(!frames.length) return;
+  const paths:string[][]=[];
+  let i=Number(pattern[0]==="|");
+  while(i<pattern.length) {
+    if(!pathIdentifier(pattern[i]) || ["ref","mut"].includes(pattern[i])) return;
+    const path=[identifierName(pattern[i++])];
+    while(pattern[i]==="::" && pathIdentifier(pattern[i+1])) {
+      path.push(identifierName(pattern[i+1]));
+      i+=2;
+    }
+    if(["(","{"].includes(pattern[i])) i=groupEnd(pattern,i);
+    paths.push(path);
+    if(i<pattern.length && pattern[i++]!=="|") return;
+  }
+  return {paths,frames};
+}
+
 // In <Receiver as Trait<Args>>::member the explicit trait determines the
 // declaration. Skip nested projections, const blocks and function types.
 export function qualifiedMember(t:string[],open:number) {

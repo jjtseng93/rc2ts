@@ -4,7 +4,7 @@ import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveP
 import {variantExpression} from "./callback-shape";
 import {attributeFieldRoute,attributeRule} from "./attribute-fields";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {pathIdentifier,leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {pathIdentifier,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importContext,localEnumAt,pathContext,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -8089,7 +8089,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const scope=contextScope(base,context);
     if(!scope) return;
     const root=invocationDefinition(base,scope,context);
-    if(root?.kind==="macro") return invocationImports(scope,root,context.invocation.args);
+    if(root?.kind==="macro") return invocationImports(scope,root,context.invocation.args,context.frames);
   }
 
   // Concrete arguments can select a different arm on each recursive call.
@@ -8099,7 +8099,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if(root?.def.kind==="macro") return invocationImports(scope,root.def,args);
   }
 
-  function invocationImports(scope:Scope,root:SymbolDef,args:string[]) {
+  function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[]) {
+    const patterns:{macro:string;rule:number;path:string[];provider?:string;enumName?:string;variant?:string;error?:string}[]=[];
     const imports:ReturnType<typeof importRows>=[];
     const selected:{macro:string;rule:number}[]=[];
     const unresolved=new Set<string>();
@@ -8113,11 +8114,31 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       seen.add(key);
       const rules=def.macroRules?.length ? def.macroRules : def.expressionRules ?? [];
       const origin=macroOrigin(def.owner.crate,scope.crate);
-      const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin);
+      const captures:{name:string;start:number;length:number}[]=[];
+      const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin,
+        (name,start,length)=>captures.push({name,start,length}));
       if(!choice) { unresolved.add(macro); return; }
       selected.push({macro,rule:choice.rule});
       const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true);
       imports.push(...importRows(scope,macro,choice.rule,uses));
+      const p=rules[choice.rule-1].pattern;
+      if(uses.length) for(const {name,start,length} of captures) {
+        if(!p.some((s,i)=>s==="$" && p[i+1]===name && p[i+2]===":" && ["pat","pat_param"].includes(p[i+3]))) continue;
+        const site=expandedPatternPaths(choice.tokens,start,length,scope.crate.cfg);
+        if(!site) continue;
+        for(const path of site.paths) {
+          const row={macro,rule:choice.rule,path};
+          try {
+            const item=imported(scope,{path,local:path[0],vis:"",glob:false},[...site.frames,...outer]);
+            if(item?.variant && visible(item,scope) && !item.def.inferred)
+              patterns.push({...row,provider:pathResult(item).file,enumName:item.def.name,variant:item.variant});
+            else patterns.push(row);
+          } catch(e) {
+            if(!(e instanceof SyntaxError)) throw e;
+            patterns.push({...row,error:e.message});
+          }
+        }
+      }
       active.add(key);
       for(const call of calls) {
         const helper=macroPath(scope,[call.origin,call.name],new Set());
@@ -8128,7 +8149,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       active.delete(key);
     }
     visit(root,args,0);
-    return {selected,imports,unresolved:[...unresolved]};
+    return {selected,imports,patterns,unresolved:[...unresolved]};
   }
 
   function resolveMacroRuleImports(file:string,path:string[]) {

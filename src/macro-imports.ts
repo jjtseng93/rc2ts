@@ -287,7 +287,8 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
   return pos;
 }
 
-function expand(body:string[], env:Captures, out:string[], origin:string, index = 0) {
+type Substitution=(name:string,start:number,length:number)=>void;
+function expand(body:string[], env:Captures, out:string[], origin:string, index = 0,record?:Substitution) {
   for (let i=0;i<body.length;) {
     if (body[i] !== "$") { out.push(body[i++]); continue; }
     if (body[i+1] !== "(") {
@@ -323,6 +324,7 @@ function expand(body:string[], env:Captures, out:string[], origin:string, index 
       if (!value && body[i+2] === ":") { out.push("$",body[i+1]); i+=2; continue; }
       if (!value && (out.includes("macro") || out.includes("macro_rules"))) { out.push("$",body[i+1]); i+=2; continue; }
       if (!Array.isArray(value)) throw new SyntaxError("未綁定的巨集參數 " + body[i+1]);
+      record?.(body[i+1],out.length,value.length);
       out.push(...value);
       i+=2;
       continue;
@@ -345,7 +347,7 @@ function expand(body:string[], env:Captures, out:string[], origin:string, index 
       if (n && rep.sep) out.push(rep.sep);
       const row=new Map(env);
       for (const rows of groups) for (const [key,value] of rows[n]) row.set(key,value);
-      expand(rep.body,row,out,origin,n);
+      expand(rep.body,row,out,origin,n,record);
     }
     i=rep.next;
   }
@@ -355,13 +357,13 @@ export function expandImports(rules: Rule[], args: string[], origin = "crate"): 
   return selectImportRule(rules,args,origin)?.tokens;
 }
 
-export function selectImportRule(rules: Rule[], args: string[], origin:string) {
+export function selectImportRule(rules: Rule[], args: string[], origin:string,record?:Substitution) {
   for (let i=0;i<rules.length;i++) {
     const rule=rules[i];
     const env: Captures = new Map();
     if (match(rule.pattern,args,0,env) !== args.length) continue;
     const out: string[] = [];
-    expand(rule.expansion,env,out,origin);
+    expand(rule.expansion,env,out,origin,0,record);
     return {rule:i+1,tokens:out};
   }
 }

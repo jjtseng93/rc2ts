@@ -18097,3 +18097,53 @@ test("macro import audit separates unresolved calls, missing providers and templ
     expect(report.records[0].calls[0].imports[0]).toMatchObject({glob:true,provider:"compiler/library/src/lib.rs"});
   });
 });
+
+test("expanded pattern captures use only enclosing imports and preserve qualified caller paths",async()=>{
+  const source=`
+    use renamed::{check,Kind as Explicit};
+    enum Caller { Alpha }
+    fn f() {
+      use Caller::*;
+      check!(Alpha | Beta(..) | Gamma { .. });
+      check!(Explicit::Beta(_));
+      check!(Unknown);
+      check!(shadow Alpha);
+      check!(ambiguous Alpha);
+      check!(repeat Alpha, Gamma { .. });
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub enum Kind { Alpha, Beta(u8), Gamma { a: u8 } }
+      pub enum Other { Alpha }
+      #[macro_export] macro_rules! check {
+        (ambiguous $p:pat) => {{ use $crate::Other::*; use $crate::Kind::*; match value { $p => {} } }};
+        (shadow $p:pat) => {{
+          use $crate::Kind::*;
+          { use $crate::Other::*; match value { $p => {} } }
+          discard!($p);
+        }};
+        (repeat $($pat:pat),*) => {{ use $crate::Kind::*; $(match value { $pat => {} })* }};
+        ($pattern:pat) => {{
+          { use $crate::Other::*; }
+          #[cfg(any())] { use $crate::Other::*; match value { $pattern => {} } }
+          use $crate::Kind::*;
+          match value { $pattern => {} }
+        }};
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const patterns=(s:string)=>idx.resolveMacroInvocationImportsAt(file,source.indexOf("check!("+s))?.patterns;
+    const rows=patterns("Alpha");
+    expect(rows?.map(r=>r.variant)).toEqual(["Alpha","Beta","Gamma"]);
+    expect(rows?.every(r=>r.provider===join(root,"library/src/lib.rs"))).toBeTrue();
+    expect(patterns("Explicit")?.[0]).toMatchObject({variant:"Beta",path:["Explicit","Beta"]});
+    expect(patterns("Unknown")?.[0]?.provider).toBeUndefined();
+    expect(rows?.every(r=>r.enumName==="Kind")).toBeTrue();
+    expect(patterns("shadow")?.map(r=>r.enumName)).toEqual(["Other"]);
+    expect(patterns("ambiguous")?.[0]?.error).toBeDefined();
+    expect(patterns("repeat")?.map(r=>r.variant)).toEqual(["Alpha","Gamma"]);
+  });
+});

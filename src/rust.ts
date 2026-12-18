@@ -135,6 +135,7 @@ export function cfgMatches(predicate: string[], flags: ReadonlySet<string>): boo
 
 // Return the end of an item without looking through its body.
 export function itemEnd(tokens: string[], start: number): number {
+  if (tokens[start]==="{") return groupEnd(tokens,start);
   if (tokens[start]==="enum") {
     const body=enumBody(tokens,start);
     if (body>=0) return groupEnd(tokens,body);
