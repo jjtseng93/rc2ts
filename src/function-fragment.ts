@@ -10,7 +10,7 @@ function check(ok:unknown,t:Tokens):asserts ok {
   if(!ok)throw SyntaxError("不支援的函式宣告 "+t.slice(0,35).join(" "));
 }
 
-function expr(t:Tokens):string {
+export function expr(t:Tokens):string {
   const raw=t.join("");
   if(t[0]==="&")return expr(t.slice(t[1]==="mut"?2:1));
   if(t[0]==="!")return "!"+expr(t.slice(1));
@@ -19,6 +19,11 @@ function expr(t:Tokens):string {
   if(raw==="self.prev_token.span.shrink_to_hi()")return "Span.shrink_to_hi(self.prev_token.span)";
   if(raw==="self.token==TokenKind::Semi")return "self.token.kind === TokenKind.Semi";
   if(raw==="sig_lo.to(sig_hi)")return "Span.to(sig_lo, sig_hi)";
+  if(raw==="lo.to(self.prev_token.span)" || raw==="lo.to(this.prev_token.span)")return "Span.to(lo, "+t[4]+".prev_token.span)";
+  if(raw==="post_attr_lo.with_hi(post_attr_lo.lo())")return "Span.with_hi(post_attr_lo, post_attr_lo.lo)";
+  if(raw==="ThinVec::new()")return "ThinVec.new()";
+  if(raw==="def==&Defaultness::Implicit")return "def === Defaultness.Implicit";
+  if(t[0]==="ast" && t[1]==="::" && t[3]==="{")return expr(t.slice(2));
   if(t[0]==="if") {
     const open=top(t,"{"),after=groupEnd(t,open);
     check(t[after]==="else" && groupEnd(t,after+1)===t.length,t);

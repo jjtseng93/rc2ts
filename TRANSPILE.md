@@ -4221,3 +4221,11 @@ ast.rs 片段 60.37%，加入 Const、Safety、CoroutineKind、CoroutineMarker�
 ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的 FieldDef 和相關欄位型別由不透明宣告換成上游結構後為 60.67%。parser/mod.rs 片段 60.41%，支援繼承可見性與普通 pub，遇 pub(crate) 等限制路徑先拒絕。function.rs 的 check_fn_front_matter 支援區分大小寫的 fn、單修飾語及兩個修飾語前瞻，片段 60.23%。尚未翻譯外部模組、async gen 區塊、trait 和 impl 的排除分支，這些輸入會在後續解析失敗。
 
 新增回呼使原生前瞻呼叫有一個 unknown-callee。共用閉包入口後 ARM64 原生 causes 0、unknown 0、guarded 0、proven 483。126 檔 strict，17 個測試檔 102 項通過，五組跨架構輸出一致。
+
+### 從整份檔案建立 Crate AST
+
+`bun src/item-fragment.ts` 在 item.rs 的多個 impl 區塊中翻譯 parse_crate_mod、parse_mod、parse_item、parse_item_、parse_item_common、parse_item_kind 和 parse_defaultness，片段 62.99%。由上游設定自由函式的 FnParseMode，建立 ItemKind.Fn、Item、ModSpans 和 Crate。測試入口不再建立可見性或逐一解析函式。hello.rs 的根模組範圍和 main 項目皆為 [0,44)，額外消耗 EOF，使 bump 次數從 11 增至 12。空檔案得到空項目陣列，文字尾端有未支援項目時拒絕整份輸入。
+
+目前支援無屬性的自由函式與分號原型。強制收集 token、限制可見性、顯式 default 或 final、非函式項目及大部分錯誤復原尚未實作。測試仍直接建構 Lexer 和 Parser，尚未翻譯 rustc_parse 的來源檔載入流程。這個 AST 仍包含 println! 巨集呼叫，尚未展開。
+
+原生 AOT 初測 causes 3，均來自測試讀取回傳型別。先以 lo 欄位區分 Span 與 Ty，再檢查 tag 及位置，ARM64 原生 causes 0、unknown 0、guarded 0、proven 500。129 檔 strict，18 個測試檔 106 項通過。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 六組輸出一致，新增的雙函式案例包含 pub 函式、顯式 unit 回傳和兩個不同巨集。
