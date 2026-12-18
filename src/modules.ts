@@ -7854,9 +7854,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return receiverType(scope,path) ?? (path.length===1 ? preludeItem(scope,path[0]) : undefined);
   }
 
-  function implTrait(scope:Scope,path:string[]) {
-    const item=headerType(scope,path);
-    if (item?.def.kind==="trait" && visible(item,scope)) return item.def;
+  function implTrait(scope:Scope,path:string[],frames?:Use[][]) {
+    const item=frames?.length ?
+      imported(scope,{path,local:path.at(-1)!,vis:"",glob:false},frames,new Map(),true)
+        ?? (path.length===1 ? preludeItem(scope,path[0]) : undefined) :
+      headerType(scope,path);
+    if (item?.def.kind==="trait" && !item.variant && visible(item,scope)) return item.def;
   }
 
   function traitScopes(def:SymbolDef) {
@@ -8199,22 +8202,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   // Associated bindings can name a supertrait's type. Resolve each edge
   // at its declaration site and coalesce diamonds by definition identity.
-  function associatedOwner(trait:SymbolDef,name:string) {
+  function visitTraitBounds(trait:SymbolDef,consider:(def:SymbolDef)=>void) {
     const seen=new Set<SymbolDef>();
-    let found:SymbolDef|undefined;
     function visit(def:SymbolDef) {
       if (seen.has(def)) return;
       seen.add(def);
-      if (def.associatedBounds?.has(name)) {
-        if (found && found!==def) throw new SyntaxError("關聯型別不明確 "+name);
-        found=def;
-      }
+      consider(def);
       for (const path of def.supertraitPaths ?? []) {
         const parent=implTrait(def.owner,path);
         if (parent) visit(parent);
       }
     }
     visit(trait);
+  }
+
+  function associatedOwner(trait:SymbolDef,name:string) {
+    let found:SymbolDef|undefined;
+    visitTraitBounds(trait,def=>{
+      if (!def.associatedBounds?.has(name)) return;
+      if (found && found!==def) throw new SyntaxError("關聯型別不明確 "+name);
+      found=def;
+    });
     return found;
   }
 
@@ -8327,17 +8335,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       let projection:SymbolDef|undefined;
       for (const bound of bounds ?? [[owner![1]]]) {
-        const trait=implTrait(from,bound);
+        const trait=implTrait(from,bound,context.ownerFrames);
         if (!trait) continue;
-        if (path.length===2) consider(trait);
-        const declared=associatedOwner(trait,path[1]);
-        if (!declared) continue;
-        if (projection && projection!==declared) throw new SyntaxError("關聯型別不明確 "+path[1]);
-        projection=declared;
+        visitTraitBounds(trait,declared=>{
+          if (path.length===2) consider(declared);
+          if (!declared.associatedBounds?.has(path[1])) return;
+          if (projection && projection!==declared) throw new SyntaxError("關聯型別不明確 "+path[1]);
+          projection=declared;
+        });
       }
       if (projection && path.length===2) return typeDeclaration(projection,name);
-      if (projection) for (const bound of projection.associatedBounds!.get(path[1])!)
-        consider(implTrait(projection.owner,bound));
+      if (projection) for (const bound of projection.associatedBounds!.get(path[1])!) {
+        const trait=implTrait(projection.owner,bound);
+        if (trait) visitTraitBounds(trait,consider);
+      }
       if (found) return pathResult(traitDeclaration(found,name));
       return;
     }

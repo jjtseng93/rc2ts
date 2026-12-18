@@ -643,6 +643,9 @@ export function tokenPathContext(t:string[],at:number) {
         break;
       case "fn":
         if (fn) owner=undefined;
+        // Imports in the enclosing block can supply a nested function's
+        // trait bounds. Imports in its body cannot change those bounds.
+        if (!owner) ownerFrames=frames.slice();
         fn=header.slice(i);
         shadowDepth=value && parameterShadow(fn,first) ? frames.length : undefined;
         break;

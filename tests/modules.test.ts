@@ -17285,3 +17285,55 @@ test("OUT_DIR imports and associated declarations retain the generating source a
     expect(normal?.generatedSource).toBeUndefined();
   });
 });
+
+test("generic trait members follow supertraits in their defining scopes and nested function imports",async()=>{
+  const source=`use renamed::api::{Child as Bound, Other, Parent};
+    trait Holder { type Item: Bound; fn defaulted() { Self::Item::make(); } }
+    trait Derived: Bound { fn other() { Self::SIZE; } }
+    fn f<T: Bound>() { use renamed::api::Other as Bound; T::make(); T::SIZE; }
+    fn ambiguous<A: Bound + Other>() { A::make(); A::SIZE; }
+    fn qualified<Q: Bound>() { <Q as Bound>::make(); }
+    fn outer() {
+      use renamed::api::Child as Local;
+      fn nested<N>() where N: Local { use renamed::api::Other as Local; N::make(); N::SIZE; }
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod api; mod base;",
+    "library/src/base.rs":"pub trait Origin { fn make(); const SIZE: usize; }",
+    "library/src/api.rs":`pub use crate::base::Origin as Parent;
+      pub trait Left: Parent {}
+      pub trait Right: crate::base::Origin {}
+      pub trait Child: Left + Right {}
+      pub trait Other { fn make(); const SIZE: usize; }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>idx.resolvePathAt(file,source.indexOf(text));
+    const base={file:join(root,"library/src/base.rs"),traitDeclaration:"Origin"};
+    for(const expr of ["T::make","N::make","Self::Item::make"])
+      expect(at(expr)).toMatchObject({...base,name:"make",kind:"fn"});
+    for(const expr of ["T::SIZE","N::SIZE","Self::SIZE"])
+      expect(at(expr)).toMatchObject({...base,name:"SIZE",kind:"const"});
+    expect(()=>at("A::make")).toThrow("trait 方法不明確");
+    expect(()=>at("A::SIZE")).toThrow("trait 關聯常數不明確");
+    expect(at("<Q as Bound>")).toBeUndefined();
+  });
+});
+
+test("rustc generic members trace imported supertraits and trait aliases on both architectures",async()=>{
+  const root=join(process.cwd(),"compiler");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    for(const [client,expr,kind,traitDeclaration,provider] of [
+      ["rustc_trait_selection/src/traits/query/type_op/custom.rs","E::try_report_errors","fn","EngineError","rustc_infer/src/traits/engine.rs"],
+      ["rustc_parse/src/parser/attr_wrapper.rs","R::SUPPORTS_CUSTOM_INNER_ATTRS","const","HasAttrs","rustc_ast/src/ast_traits.rs"],
+      ["rustc_public_bridge/src/lib.rs","V::to_val","fn","IndexedVal","rustc_public_bridge/src/lib.rs"]
+    ]) {
+      const file=join(root,client),offset=(await Bun.file(file).text()).indexOf(expr);
+      expect(idx.resolvePathAt(file,offset)).toMatchObject({
+        name:expr.split("::")[1],kind,traitDeclaration,file:join(root,provider)
+      });
+    }
+  }
+});

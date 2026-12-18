@@ -3660,3 +3660,9 @@ Cranelift 的 Block、FuncRef 與 Inst 是公開結構，內部 u32 欄位未公
 先前查詢 InstBuilder::iadd 只看到呼叫 include! 的 builder.rs。現在解析結果和回呼稽核另列 generatedSource，保留本機生成檔位置或已驗證的發布文件範圍。別名、trait 方法與關聯型別也會沿用來源。實測 InstBuilder、iadd、iconst 和 return_ 均可追溯到 inst_builder.rs，x64 使用發布文件，ARM64 使用明確允許共用的文件。這些資料只供定位，仍缺少可翻譯的生成方法實作。
 
 23 項測試、272 個斷言及 313 檔嚴格型別檢查通過。ARM64 和 x64 各重建 43 個完整 TS，輸出樹和 2,234 筆診斷均與前次一致。未重跑 Native AOT。
+
+## 2026-12-18 · 泛型路徑沿父 trait 查找方法與關聯常數（已解決）
+
+原本 T::method 只看直接約束。現在沿各層 trait 宣告模組解析匯入和別名，同一宣告去重，多個來源報歧義。巢狀函式的約束使用簽名外層的區塊匯入。明寫 <T as Child>::method 時仍只查 Child 自己宣告的項目。
+
+抽樣比對 1,148 個候選位置，新增定位 EngineError::try_report_errors、HasAttrs::SUPPORTS_CUSTOM_INNER_ATTRS、IndexedVal::to_val，均加入 ARM64 和 x64 測試。95 項相關測試通過，擴充後的兩項測試另跑 15 個斷言通過。313 檔嚴格型別檢查通過。兩架構整樹各 43 個完整 TS 和 2,234 筆診斷，逐檔比對未改變，未重跑 Native AOT。方法 where 子句另外約束關聯型別的情況仍待處理。
