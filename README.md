@@ -587,6 +587,8 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
 
 `published` 表示與發布文件的 CPU、作業系統和環境相符。`shared-published` 則表示明確指定共用來源。此版本的兩份檔案由 Cranelift 的共享指令定義產生，詳見 [TRANSPILE.md](TRANSPILE.md)。預設禁止跨目標採用，更新版本時請重新核對。提供 `--out-dir` 時優先使用本地生成檔。這些證據均不會授權直接產生 TS 匯入。
 
+查詢生成項目時，`file` 保留呼叫 `include!` 的 Rust 模組位置，`generatedSource` 另列檔名、來源種類及位置。來源可以是本機 `out-dir` 檔案、`published` 或 `shared-published` 的發布文件連結。透過別名查詢 trait 方法或關聯型別時也會帶入這份資訊。文件行號可能涵蓋整個 trait。僅推斷出名稱時不提供來源。回呼稽核也接受 `--published` 與 `--shared-output`。
+
 ### 程序巨集與名稱解析
 
 翻譯與稽核共用 `--macro-env=NAME=value`，只把明列的值提供給巨集解析器。上面的指令使用上游版本號當作稽核範例。若有實際建置使用的 CFG_RELEASE，請改用該值。未提供時，依賴環境變數的符號表仍列為推斷。工具不會自行讀取同名的主機環境變數。

@@ -17263,3 +17263,25 @@ pub fn borrowed_compilation_context(compilation_context: &GeneratedContext) -> &
     await expect(translateFile(file,undefined,{source:src,dest:out},"arm64",sourceOptions([args[0]]))).rejects.toThrow();
   });
 });
+
+test("OUT_DIR imports and associated declarations retain the generating source across aliases",async()=>{
+  const source="use crate::api::Builder as Operations; fn probe<T: Operations>() { let _: <T as Operations>::Inst; Operations::add(); }";
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"mod api; mod client;",
+    "src/api.rs":'include!(concat!(env!("OUT_DIR"), "/builder.rs")); pub trait Normal { fn add(); }',
+    "src/client.rs":source,
+    "../generated/builder.rs":"pub trait Builder { type Inst; fn add(); }",
+  },async(src,out)=>{
+    const generated=join(src,"../generated");
+    const idx=moduleIndex(src,out,undefined,undefined,undefined,[],undefined,new Map([["demo",generated]]));
+    const file=join(src,"src/client.rs"),owner=join(src,"src/api.rs");
+    const generatedSource={kind:"out-dir",filename:"builder.rs",location:join(generated,"builder.rs")};
+    expect(idx.resolveImportAt(file,source.indexOf("Builder"))).toMatchObject({file:owner,generatedSource});
+    expect(idx.resolvePathAt(file,source.indexOf("Operations::"))).toMatchObject({file:owner,name:"add",traitDeclaration:"Builder",generatedSource});
+    expect(idx.resolvePathAt(file,source.indexOf("<T as Operations>::Inst"))).toMatchObject({file:owner,name:"Inst",traitDeclaration:"Builder",generatedSource});
+    const normal=idx.resolvePath(file,["crate","api","Normal","add"]);
+    expect(normal?.traitDeclaration).toBe("Normal");
+    expect(normal?.generatedSource).toBeUndefined();
+  });
+});

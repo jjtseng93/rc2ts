@@ -56,6 +56,11 @@ test("generated imports need matching generator, package, path, kind, source and
     expect(index(cfg).audit().records.map(r=>r.status)).toEqual(["published","published"]);
     expect(index(arm).audit().records.map(r=>r.status)).toEqual(["inferred","unresolved"]);
     const shared=index(arm,[key]);
+    const span={filename:"codes.rs",location:data.files["codes.rs"].url+"#1-1"};
+    const selected=["data","codes","Code","Open"];
+    expect(index(cfg).resolvePath(main,selected)?.generatedSource).toEqual({...span,kind:"published"});
+    expect(shared.resolvePath(main,selected)?.generatedSource).toEqual({...span,kind:"shared-published"});
+    expect(index(arm).resolvePath(main,["data","codes","Code"])?.generatedSource).toBeUndefined();
     expect(shared.audit().records.map(r=>r.status)).toEqual(["shared-published","shared-published"]);
     expect(()=>translate("use data::codes::Code;",shared.target(main),shared.resolver(main,shared.target(main),()=>""))).toThrow("生成檔");
     await Bun.write(join(writer,"src/gen.rs"),"");

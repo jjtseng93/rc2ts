@@ -3654,3 +3654,9 @@ Cranelift 的 Block、FuncRef 與 Inst 是公開結構，內部 u32 欄位未公
 原本只有匯入稽核能傳入 --out-dir 與 --macro-env。現在單檔、整樹翻譯及回呼稽核都從 sourceOptions 讀取相同選項。明確提供的外部套件生成結構可產生純型別宣告。推斷、發布文件與需要執行期提供端的項目仍不適用。本機缺少 Cranelift 的實際 inst_builder.rs，生成 trait 方法的 TS 實作也仍需處理。
 
 測試以外部套件 include! 載入 GeneratedContext，ARM64 單檔和 x64 整樹輸出一致，移除目錄後會拒絕使用舊宣告。範例相似度 71.86%。ARM64 Bun Native AOT 編譯範例及含呼叫的測試均為 causes 0，呼叫報告 proven 1。Bun 與原生執行檔都驗證回傳同一物件。18 項測試、1,741 個斷言與 313 檔嚴格型別檢查通過。預設兩架構各重建 43 個完整 TS，輸出樹和 2,234 筆診斷均未改變。
+
+## 2026-12-18 · 追蹤生成項目的實際來源（已解決）
+
+先前查詢 InstBuilder::iadd 只看到呼叫 include! 的 builder.rs。現在解析結果和回呼稽核另列 generatedSource，保留本機生成檔位置或已驗證的發布文件範圍。別名、trait 方法與關聯型別也會沿用來源。實測 InstBuilder、iadd、iconst 和 return_ 均可追溯到 inst_builder.rs，x64 使用發布文件，ARM64 使用明確允許共用的文件。這些資料只供定位，仍缺少可翻譯的生成方法實作。
+
+23 項測試、272 個斷言及 313 檔嚴格型別檢查通過。ARM64 和 x64 各重建 43 個完整 TS，輸出樹和 2,234 筆診斷均與前次一致。未重跑 Native AOT。

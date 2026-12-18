@@ -259,6 +259,7 @@ type SymbolDef = {
   foreign?: boolean;
   foreignType?: boolean;
   generated?: string;
+  generatedFile?: string;
   published?: {detail:string;shared:boolean};
   expansion?: {origin:string; tokens:string[]};
 };
@@ -1934,7 +1935,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const tokens=configure(rustTokens(readFileSync(file,"utf8")),crate.cfg,true);
       const existing=new Set(scope.names.keys());
       scan(scope,tokens,child);
-      for (const [name,item] of scope.names) if (!existing.has(name)) item.generated=filename;
+      for (const [name,item] of scope.names) if (!existing.has(name) && !item.generated) {
+        item.generated=filename;
+        item.generatedFile=file;
+      }
       return;
     }
     const generator=generators.get(crate);
@@ -7965,8 +7969,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return found;
   }
 
+  function generatedOrigin(def:SymbolDef) {
+    return {generated:def.generated,generatedFile:def.generatedFile,published:def.published};
+  }
   function traitDeclaration(def:SymbolDef,name:string) {
-    return reference({name,kind:def.traitValues!.get(name)!,owner:def.owner,vis:"pub",traitDeclaration:def.name});
+    return reference({name,kind:def.traitValues!.get(name)!,owner:def.owner,vis:"pub",traitDeclaration:def.name,...generatedOrigin(def)});
   }
 
   function resolvePath(file: string, path: string[], namespace?:"macro") {
@@ -8212,7 +8219,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function typeDeclaration(trait:SymbolDef,name:string) {
-    return pathResult(reference({name,kind:"type",owner:trait.owner,vis:"pub",traitDeclaration:trait.name}));
+    return pathResult(reference({name,kind:"type",owner:trait.owner,vis:"pub",traitDeclaration:trait.name,...generatedOrigin(trait)}));
   }
 
   function qualifiedDeclaration(from:Scope,path:string[],name:string,frames:Use[][],binding=false) {
@@ -8443,7 +8450,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function pathResult(item:Resolved) {
     const scope = item.def.module ?? item.def.owner;
-    return {...(item.def.traitDeclaration ? {traitDeclaration:item.def.traitDeclaration} : {}),file:item.def.external ? undefined : scope.file, inline:scope.inline, name:item.def.name, kind:item.def.kind, variant:item.variant, external:item.def.external, inferred:item.def.inferred, expansion:item.def.expansion, foreign:item.def.foreign};
+    // Keep file as the owning Rust module. The source of an included
+    // declaration is separate, and may be a verified rustdoc span.
+    const {generated,generatedFile,published}=item.def;
+    const generatedSource=generated && (generatedFile || published) ? {
+      filename:generated,
+      kind:generatedFile ? "out-dir" : published?.shared ? "shared-published" : "published",
+      location:generatedFile ?? published!.detail,
+    } : undefined;
+    return {...(generatedSource && {generatedSource}),
+      ...(item.def.traitDeclaration ? {traitDeclaration:item.def.traitDeclaration} : {}),file:item.def.external ? undefined : scope.file, inline:scope.inline, name:item.def.name, kind:item.def.kind, variant:item.variant, external:item.def.external, inferred:item.def.inferred, expansion:item.def.expansion, foreign:item.def.foreign};
   }
 
   // Resolve imports without requiring the rest of each item to be translatable.
