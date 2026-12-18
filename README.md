@@ -325,7 +325,7 @@ bun tests/macro-import-audit.ts --import-macros --arch=arm64 --json \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock
 ```
 
-`--import-macros` 從含有 `use` 的 `macro_rules!` 和具名 `macro` 開始，依原始碼拼寫反查直接呼叫、轉送及 `producer! { callback! }`。同一呼叫由外層及內層樣板重複回報時，只計一次。`unobservedTemplates` 是 `missing` 中沒有找到具體呼叫的樣板數。這個數量無法單獨區分未使用的分支與目前無法展開的分支。自動盤點仍可能漏掉改名、動態產生的名稱及任意程序巨集。
+`--import-macros` 從含有 `use` 的 `macro_rules!` 和具名 `macro` 開始，依原始碼拼寫反查直接呼叫、轉送及 `producer! { callback! }`。同一呼叫由外層及內層樣板重複回報時，只計一次。`unobservedTemplates` 是 `missing` 中沒有找到具體呼叫的樣板數。這個數量無法單獨區分未使用的分支與目前無法展開的分支。自動盤點會解析固定的 use 別名，包含巢狀群組和跨檔案重新匯出。別名只用來找候選拼寫，來源仍依呼叫位置判定。尚未涵蓋動態產生的名稱及任意程序巨集。
 
 巨集樣板內的呼叫可用 `resolveMacroPathsAt(file, offset, undefined, true)` 查詢。每個呼叫位置的 `invocationImports` 會保留該次具體參數所選的規則。執行 `bun tests/macro-import-audit.ts --macro=find_attr --arch=x64 --json` 並附上來源參數，可按呼叫名稱抽查整棵 compiler。這項抽查按原始碼拼寫搜尋，不追蹤改名後的其他拼寫。`$crate` 輔助呼叫由外層追蹤。未定位的呼叫或匯入都會計入 `missing`，無匯入的有效規則會獨立計入呼叫數。
 

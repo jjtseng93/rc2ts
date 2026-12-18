@@ -1,6 +1,7 @@
 // Sample calls by their spelling, including qualified paths and calls inside
 // active macro_rules templates. A missing result is never a successful lookup.
 import {relative,resolve} from "node:path";
+import {readDirective,type Directives} from "../src/use";
 import {moduleIndex} from "../src/modules";
 import {leadingSeparator,macroTemplateAt,pathIdentifier} from "../src/path-context";
 import {groupEnd,hostCfg,identifierName,rustTokens} from "../src/rust";
@@ -24,8 +25,25 @@ if(inventory) {
   }
   for(const file of files) {
     const source=await Bun.file(resolve("compiler",file)).text();
-    if(!source.includes("macro") && !source.includes("!")) continue;
+    if(!source.includes("macro") && !source.includes("!") && !source.includes("use")) continue;
     const t=rustTokens(source);
+    // Alias-only reexports may be in files with no macro definitions
+    // or calls. Parse the whole use tree so groups and raw names work.
+    for(let i=0;i<t.length;i++) {
+      if(t[i]!=="use" || t[i+1]==="<") continue;
+      const directives:Directives={uses:[],modules:[]};
+      try {
+        const end=readDirective(t,i,directives);
+        for(const use of directives.uses) {
+          const name=use.path.at(-1);
+          if(!use.selfImport && name && name!==use.local && pathIdentifier(use.local)) forward(name,use.local);
+        }
+        if(end>i) i=end-1;
+      } catch(error) {
+        // A template with unsubstituted metavariables has no fixed alias.
+        if(!(error instanceof SyntaxError)) throw error;
+      }
+    }
     for(let i=0;i<t.length;i++) {
       // A producer invocation can supply a bare callback name, as in
       // producer! { define_queries! }. The callback has no argument group.

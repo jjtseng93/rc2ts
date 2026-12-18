@@ -18638,3 +18638,30 @@ test("macro import inventory includes named macros and transitive wrappers",asyn
     expect(report.providers).toBe(2);
   });
 });
+
+test("macro inventory follows grouped and chained aliases through a reexport-only module",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Tag;
+      #[macro_export] macro_rules! inspect { () => {{ use $crate::Tag; }} }
+    `,
+    "demo/Cargo.toml":client,
+    "demo/src/facade.rs":"pub use renamed::{inspect as renamed_inspect, inspect as _};",
+    "demo/src/lib.rs":`
+      mod facade;
+      use facade::{renamed_inspect as r#type};
+      fn f() {
+        r#type!();
+        use facade::renamed_inspect as check;
+        check!();
+      }
+    `
+  },async root=>{
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"macro-import-audit.ts"),"--import-macros","--json"],
+      {cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report.names).toEqual(["check","inspect","renamed_inspect","type"]);
+    expect(report).toMatchObject({positions:2,calls:2,located:2,missing:0,providers:2});
+  });
+});
