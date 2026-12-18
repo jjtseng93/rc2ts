@@ -1,7 +1,11 @@
 {
   "name": "rc2ts",
+  "version": "0.1.0",
   "license": "MIT",
-  "private": true,
+  "private": false,
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "scripts": {
     "rc2ts": "bun src/main.ts"
