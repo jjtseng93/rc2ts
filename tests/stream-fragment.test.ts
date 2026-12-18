@@ -1,0 +1,49 @@
+import { expect,test } from "bun:test";
+import { streamFragment } from "../src/stream-fragment";
+import { Vec,Pair,Quad } from "../src/stream";
+import { TokenKind as K,Delimiter } from "../output/rustc_ast/src/token.partial";
+import { TokenTree,TokenStream,TokenTreeCursor,DelimSpacing,DelimSpan,Spacing } from "../output/rustc_ast/src/tokenstream.partial";
+
+test("tokenstream definitions regenerate from Rust",async()=>{
+  const {target,ts}=await streamFragment();
+  expect(await Bun.file(target).text()).toBe(ts);
+});
+
+test("the shared empty stream remains empty and newly shared vectors stop accepting writes",()=>{
+  const empty=TokenStream.new(Vec.new());
+  expect(empty).toBe(TokenStream.default());
+  expect(empty.is_empty()).toBe(true);
+  expect(empty.get(0)).toBeNull();
+  const v=Vec.of<TokenTree>(TokenTree.token_alone(K.Eq,{lo:0,hi:1}));
+  const stream=TokenStream.new(v);
+  expect(()=>v.push(TokenTree.token_joint(K.Gt,{lo:1,hi:2}))).toThrow("shared vector");
+  expect(stream.len()).toBe(1);
+  expect(stream.get(1)).toBeNull();
+});
+
+test("cursor lookahead stays within the current stream and leaves the position unchanged",()=>{
+  const open={lo:1,hi:2},close={lo:3,hi:4};
+  const span=DelimSpan.from_pair(open,close);
+  expect(span.entire()).toEqual({lo:1,hi:4});
+  expect(DelimSpan.from_single(open).entire()).toEqual(open);
+  const spacing=DelimSpacing.new(Spacing.Joint,Spacing.JointHidden);
+  const nested=TokenStream.token_alone(K.Eq,{lo:2,hi:3});
+  const group=TokenTree.Delimited(span,spacing,Delimiter.Bracket,nested);
+  const leaf=TokenTree.token_joint_hidden(K.Bang,{lo:0,hi:1});
+  expect(group).toBeInstanceOf(Quad);
+  expect(leaf).toBeInstanceOf(Pair);
+  const trees=Vec.of<TokenTree>(leaf);
+  trees.push(group);
+  const cursor=TokenTreeCursor.new(TokenStream.new(trees));
+  expect(()=>cursor.curr()).toThrow();
+  expect(()=>cursor.look_ahead(0)).toThrow();
+  expect(cursor.look_ahead(2)).toBe(group);
+  expect(cursor.next()).toBe(leaf);
+  cursor.bump();
+  expect(cursor.curr()).toBe(leaf);
+  expect(cursor.next()).toBe(group);
+  expect(cursor.look_ahead(2)).toBeNull();
+  cursor.bump_to_end();
+  expect(cursor.curr()).toBe(group);
+  expect(cursor.next()).toBeNull();
+});

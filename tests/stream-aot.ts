@@ -1,0 +1,18 @@
+import {TokenTree,TokenStream,TokenTreeCursor,Spacing,DelimSpan,DelimSpacing} from "../output/rustc_ast/src/tokenstream.partial";
+import {TokenKind as K,Delimiter} from "../output/rustc_ast/src/token.partial";
+import {Vec,Pair,Quad} from "../src/stream";
+const a={lo:3,hi:4},b={lo:8,hi:9};
+const span=DelimSpan.from_pair(a,b);
+const spacing=DelimSpacing.new(Spacing.Joint,Spacing.Alone);
+const inner=TokenStream.token_alone(K.Bang,a);
+const group=TokenTree.Delimited(span,spacing,Delimiter.Parenthesis,inner);
+const stream=TokenStream.new(Vec.of<TokenTree>(group));
+const c=TokenTreeCursor.new(stream);
+const t=c.look_ahead(1);
+if (!t || !(t instanceof Quad)) throw Error("group");
+const v=t.fourth.get(0);
+if(!v||!(v instanceof Pair))throw Error("leaf");
+c.bump();
+if(c.curr()!==t || c.next()!==null) throw Error("end");
+if(!TokenStream.new(Vec.new()).is_empty())throw Error("empty");
+console.log(t.first.entire().hi,t.third,v.first.kind,v.second);

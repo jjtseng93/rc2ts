@@ -4071,3 +4071,9 @@ D 保留 Lexer class 與 self 方法呼叫。最終候選的相似度為 **60.60
 擴充 token.rs 片段後相似度 61.18%。翻譯 Delimiter、open_delim、close_delim、is_punct 和 glue，從上游 match 的先後順序建立一次性查表，保留特定右側符號先於萬用分支的行為。雙欄位識別字的合併規則從上游 format! 取得字首。初版將閉包放進 Map，Bun 無法追蹤回傳物件，改存目標變體及字首。測試讀取不同形狀的變體時另以 in 確認欄位。
 
 四項測試通過，包含 47 × 47 組標點配對、三種可見分隔符及識別字形成 lifetime。75 檔 strict 通過。使用 output/tsconfig.json 的 ARM64 Native AOT，tests/token-methods-aot.ts 與 tests/parse-aot.ts 均為 causes 0、unknown 0，與 QEMU x64 Bun 的輸出一致。位置合併限根上下文。尚未在游標中套用相鄰標點的合併。
+
+### TokenStream、TokenTree 與同層游標
+
+`bun src/stream-fragment.ts` 從 tokenstream.rs 取得 TokenTree、Spacing、TokenStream、初始空串流、TokenTreeCursor、DelimSpan 和 DelimSpacing 的選定宣告及方法。具名位置欄位透過 Pair 和 Quad 類別保留，分支可用 instanceof。這個宣告群組只允許每一種欄位數量有唯一的變體。Vec 一旦交給非空共享串流，原本的 builder 就不能再 push。尚未實作 Arc 的寫入時複製或跨執行緒同步。輸出為了單獨測試也匯出 TokenTreeCursor，Rust 模組索引中的原始可見性不變。
+
+實際相似度 60.10%。最初物件加索引版本 causes 7。改為 class、以唯讀共享檢查代替凍結底層陣列後，tests/stream-aot.ts 使用 output/tsconfig.json 的 ARM64 原生 AOT causes 0、unknown 0，QEMU x64 Bun 與 ARM64 原生輸出同為 9 0 9 0。80 檔 strict 與三個測試檔 12 項通過。這次測試由建構子組出巢狀範例。仍需翻譯 rustc_parse 的遞迴呼叫，才能從 hello.rs 直接建立這個結構。
