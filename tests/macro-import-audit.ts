@@ -173,7 +173,7 @@ for(const file of files) {
         for(const row of index.resolveMacroPathsAt(src,offset,undefined,true))
           site.calls.push(describe(row.invocationImports,row.callOffset,row.error));
       } else {
-        const result=index.resolveMacroInvocationImportsAt(src,offset,externalOnly);
+        const result=index.resolveMacroInvocationImportsAt(src,offset,{externalOnly});
         if(externalOnly && !result) { records.pop(); continue; }
         site.calls.push(describe(result));
       }

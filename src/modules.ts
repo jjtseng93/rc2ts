@@ -8202,10 +8202,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return !!from && importsFromDependency(invocationDefinition(base,from,context));
   }
 
-  function resolveMacroInvocationImportsAt(file:string,offset:number,externalOnly=false) {
+  function resolveMacroInvocationImportsAt(file:string,offset:number,
+    {externalOnly=false,args}:{externalOnly?:boolean;args?:string[]}={}) {
     const source=resolve(file),base=locate(source);
     const context=pathContext(readFileSync(source,"utf8"),offset,base.crate.cfg,true);
-    if(context) return invocationAtContext(base,context,externalOnly);
+    if(!context?.invocation) return;
+    if(args) {
+      // Probe a different argument list in the same lexical environment.
+      // A bare callback must be looked up again under its new spelling.
+      const invocation=context.invocation;
+      const callback=args.length===2 && pathIdentifier(args[0]) && args[1]==="!" ?
+        invocation.textualAt(identifierName(args[0])) : undefined;
+      return invocationAtContext(base,{...context,invocation:{...invocation,args,callback}},externalOnly);
+    }
+    return invocationAtContext(base,context,externalOnly);
   }
 
   function invocationAtContext(base:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>,externalOnly=false) {

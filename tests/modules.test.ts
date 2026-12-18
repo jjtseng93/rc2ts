@@ -18715,28 +18715,35 @@ test("textual helpers use the active binding at the outer invocation",async()=>{
   });
 });
 
-test("compiler pattern helpers reach the numeric field arm with an explicit index",async()=>{
-  const common=readFileSync("compiler/rustc_pattern_analysis/tests/common/mod.rs","utf8");
-  const macros=common.slice(common.indexOf("macro_rules! pat {"));
-  const source="#[macro_use] mod common; fn run() { pat!(ty; Struct { .0: true }); }";
-  await fixture({
-    "demo/Cargo.toml":manifest+'\n[dependencies]\nrustc_pattern_analysis={path="../analysis"}',
-    "demo/src/lib.rs":source,"demo/src/common.rs":macros,
-    "analysis/Cargo.toml":manifest.replace("demo","rustc_pattern_analysis"),
-    "analysis/src/lib.rs":`pub mod constructor {
-      pub struct Constructor; pub struct IntRange; pub struct MaybeInfiniteInt; pub struct RangeEnd;
-    } pub mod pat { pub struct DeconstructedPat; pub struct IndexedPat; }`
-  },async(root,out)=>{
-    for(const arch of ["arm64","x64"]) {
-      const idx=moduleIndex(root,out,hostCfg(arch,"linux"));
-      const result=idx.resolveMacroInvocationImportsAt(join(root,"demo/src/lib.rs"),source.indexOf("pat!"));
+test("compiler pattern helpers probe the numeric field arm with the original test crate and providers",()=>{
+  const root=join(process.cwd(),"compiler"),fixture="rustc_pattern_analysis/tests/complexity.rs";
+  const file=join(root,fixture),common=join(root,"rustc_pattern_analysis/tests/common/mod.rs");
+  const macros=readFileSync(common,"utf8"),source=readFileSync(file,"utf8");
+  const at=source.indexOf("pat!(struct_ty; Struct { .i: true })");
+  const numeric=macros.indexOf("pats!(@ctor",macros.indexOf(".$idx:literal"));
+  const named=macros.indexOf("pats!(@ctor",macros.indexOf(".$idx:ident"));
+  expect(at).toBeGreaterThan(0);
+  expect(numeric).toBeGreaterThan(0);
+  expect(named).toBeGreaterThan(numeric);
+  const targets=sourceOptions(["--compiler-targets","--test-entry="+fixture]).targets;
+  const constructor=join(root,"rustc_pattern_analysis/src/constructor.rs");
+  const pat=join(root,"rustc_pattern_analysis/src/pat.rs");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch,"linux"),undefined,undefined,[],undefined,undefined,undefined,targets);
+    const paths=(args?:string[])=>{
+      const result=idx.resolveMacroInvocationImportsAt(file,at,{args});
       expect(result?.unresolved).toEqual([]);
-      expect(result?.imports.filter(r=>r.provider)).toHaveLength(6);
-      const numeric=macros.indexOf("pats!(@ctor",macros.indexOf(".$idx:literal"));
-      expect(numeric).toBeGreaterThan(0);
-      expect(result?.recursiveCalls?.some(c=>c.offset===numeric)).toBeTrue();
-    }
-  });
+      expect(result?.imports.map(r=>[r.local,r.provider])).toEqual([
+        ["Constructor",constructor],["IntRange",constructor],["MaybeInfiniteInt",constructor],
+        ["RangeEnd",constructor],["DeconstructedPat",pat],["IndexedPat",pat]
+      ]);
+      return result!.recursiveCalls!.filter(c=>c.file===common && (c.offset===numeric || c.offset===named)).map(c=>c.offset);
+    };
+    expect(paths()).toEqual([named]);
+    expect(paths(rustTokens("struct_ty; Struct { .0: true }"))).toEqual([numeric]);
+    expect(paths()).toEqual([named]);
+    expect(idx.resolveMacroInvocationImportsAt(file,at,{args:[]})?.unresolved.length).toBeGreaterThan(0);
+  }
 });
 
 test("macro import inventory includes named macros and transitive wrappers",async()=>{
