@@ -1,5 +1,6 @@
 import {groupEnd,identifierToken} from "./rust";
 import {quoteOutput,callOutput} from "./attribute-output";
+import {attributeSignature} from "./attribute-signature";
 import {checkedExits,syncFlag} from "./attribute-exits";
 import {fieldWrites} from "./attribute-rewrite";
 import {turbofish} from "./associated-functions";
@@ -281,11 +282,8 @@ function optionTokens(t:string[],type:string,options:Options,method:string,input
 // set excludes every named function argument. Destructuring, receivers
 // and unknown transformations stay symbolic.
 function excludedParams(parser:string[],options:Options,body:string[],arg:string,list:string,field:Field,fn:string[]) {
-  const open=fn[2]==="<" ? turbofish(fn,2)?.next : 2;
-  if(!open || fn[open]!=="(") return;
-  const params=args(fn,open);
-  if(params.some(p=>!identifierToken(p[0]) || p[1]!==":")) return;
-  const names=params.map(p=>p[0]);
+  const names=attributeSignature(fn);
+  if(!names) return;
   if(field.expression.some(name=>names.includes(name) || name==="Self")) return;
   const decl=body.findIndex((_,i)=>matches(body,i,"let",list,":"));
   const end=body.indexOf(";",decl);
@@ -308,7 +306,7 @@ function excludedParams(parser:string[],options:Options,body:string[],arg:string
   if(items.length!==names.length || !names.every(n=>items.some(a=>a.length===1 && a[0]===n))) return;
   const equal=body.indexOf("=",decl);
   if(equal<0 || equal>=filter) return;
-  return {option,key,list:body[equal+1]};
+  return {option,key,list:body[equal+1],parameters:names};
 }
 
 function concreteArguments(parser:string[],type:string,options:Options,body:string[],arg:string,field:Field,
@@ -385,7 +383,7 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
   const slot=options.schema.slot;
   const ctx={ordinary,tail,load,module:[] as string[],stream:input.params[1]?.[0] as string|undefined};
   type Route={checks:string[]|undefined;chain:string[];path:string[];shape:Shape|undefined;visitors:string[]|undefined;
-    output:string[]|undefined;replayArgs:string[]|undefined;emitter:string};
+    parameters?:string[];output:string[]|undefined;replayArgs:string[]|undefined;emitter:string};
   const routes:Route[]=[];
   const initial=checkedExits(t.slice(0,start-3),ctx,t[start-2],new Set(),false);
   const work=[{checks:initial,ctx,flags:new Set<string>(),seen:new Set<string>(),output:[] as string[]|undefined,
@@ -417,7 +415,7 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
         concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape) : undefined;
       const checked=checkedExits(body,step.ctx,arg,step.flags,false,concrete && {...concrete.skip,module:load(module)!.tokens,none});
       const checks=step.checks && checked && [...step.checks,...checked];
-      routes.push({output,checks,emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
+      routes.push({output,checks,parameters:concrete?.skip.parameters,emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
         replayArgs:checks && concrete?.args});
       continue;
     }

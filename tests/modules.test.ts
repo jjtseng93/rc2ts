@@ -1,3 +1,4 @@
+import { attributeSignature } from "../src/attribute-signature";
 import { genericParameterNames } from "../src/associated-functions";
 import { associatedBinding, pathContext } from "../src/path-context";
 import { guardedCall, matchesInner } from "../src/guarded-call";
@@ -18017,7 +18018,7 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       }
     }`;
   const parserCases=["token-body","wrong-input","wrong-buffer","parser-return","unknown-parser","wrong-signature","parser-shadow"];
-  for(const change of [...parserCases,"complete","discarded","opaque","partial","extra","async","unknown","renamed",
+  for(const change of [...parserCases,"incomplete-type","incomplete-return","complete","discarded","opaque","partial","extra","async","unknown","renamed",
       "identity","mutated","remapped","receiver","shadowed","removed","taken","early-write","disabled",
       "lost-quote","lost-call","wrapped","missing-arm","lost-stream","both","lost-fallback","different-fallback",
       "prelude-return","call-return","sink-return","after-return","fallible","recover","bad-recover","other-stream","quote-return"]) {
@@ -18069,7 +18070,9 @@ test("attribute field evidence follows the parsed option and resolves the quoted
         let name=input.sig.ident.to_string();
         ${change==="lost-fallback" ? direct+"; quote!()" : change==="different-fallback" ? direct.replace("name.as_str()",'"other"') : direct}
       }` : "";
-    const client=change==="partial" ? example.replace("omit(x,y)","omit(x)") :
+    const client=change==="incomplete-type" ? example.replace("y: u32","y: &mut") :
+      change==="incomplete-return" ? example.replace("y: u32) {}","y: u32) -> {}") :
+      change==="partial" ? example.replace("omit(x,y)","omit(x)") :
       change==="extra" ? example.replace("omit(x,y)","omit(x,y,z)") :
       change==="async" ? example.replace("fn inspect","async fn inspect") :
       change==="unknown" ? example.replace("Urgent","other") :
@@ -18106,6 +18109,7 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       if(change==="recover") expect(route?.checks).toEqual(["parse-fallback","non-const"]);
       if(change==="token-body") expect(route?.returnPaths[1].checks).toEqual(["token-body-parser"]);
       if(["token-body","complete","discarded","opaque","identity","disabled","wrapped","both","recover","quote-return"].includes(change)) {
+        expect(route?.parameters).toEqual(["x","y"]);
         expect(route?.visitors,change).toEqual(change==="identity"?["Remap"]:[]);
         expect(route?.replayArgs).toEqual(["::","runtime","::","HIGH",",",'"inspect"',",","message","=","?","T","::","label","(",")"]);
         expect(route?.replay?.selected.map(s=>s.rule)).toEqual([2,1]);
@@ -18968,4 +18972,20 @@ test("forwarded qualified expressions use block aliases only when emitted",async
       expect(result?.imports.map(r=>r.local)).toEqual(action==="pass" ? ["type","Value"] : ["type"]);
     }
   });
+});
+
+test("attribute signatures consume the entire generic header and return type",()=>{
+  const read=(s:string)=>attributeSignature(rustTokens(s));
+  expect(read("fn f<'a, T: Record<'a> + Send>(ctx: &Ctx, rows: &'a [T], out: &mut T,) -> Result<(usize, Value), Error>"))
+    .toEqual(["ctx","rows","out"]);
+  expect(read("fn f<T>(值: crate::Data<T>, r#type: &T) -> () where T: Trait + 'static,"))
+    .toEqual(["值","r#type"]);
+  expect(read("fn f()")).toEqual([]);
+  expect(read("fn f(x: T) -> Result<T,>")).toEqual(["x"]);
+  for(const sig of ["fn f(try: T)", "fn f(x:)", "fn f(x: &mut)", "fn f(x: [A, B])", "fn f(x: A,, y: B)",
+    "fn f(x: A, x: B)", "fn f<T:>(x: T)", "fn f(x: T) ->",
+    "fn f(x: T) -> Result<T,,E>", "fn f(x: T) -> T trailing", "fn f(x: T) where",
+    "fn f((x,y): (u8,u8))", "fn f(&self)", "fn f(x: T) where T: Send +"]) {
+    expect(read(sig),sig).toBeUndefined();
+  }
 });

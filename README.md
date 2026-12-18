@@ -287,7 +287,7 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 `forwarding.visitors` 列出已檢查的 `VisitMut` 實作。空陣列表示沿途未偵測到需要檢查的訪客。對無參數的路徑呼叫，只有確認識別字對照表保留原名、改名分支不會執行，且訪客只依該表替換識別字，才會繼續重播。若發現欄位被移除、對照表改名或無法判定的欄位寫入，就保留候選紀錄並省略重播。
 
-`forwarding.returnPaths` 分別記錄正常回傳與 `unwrap_or_else` 備援路徑。每條路徑包含函式名稱 `chain` 與追蹤到的輸出方式 `output`。例如 `surround` 表示將結果寫進回傳的 token stream，`match:4` 表示四個分支都插入同一份內容。只有兩路都能追到相同的巨集與參數時，才會重播含備援的呼叫。每條路徑的 `checks` 列出已核對的提前回傳條件。遇到未能排除的 `return` 或 `?` 時，查詢會保留路徑並停止重播。寫在 `quote!` 中的回傳語句屬於產物。若備援路徑使用自訂的 `syn::parse_macro_input!` 解析器，`token-body-parser` 表示已確認它讀取原始 item、依序解析函式標頭，並以 token stream 保留大括號內的內容。這項檢查尚未驗證每一種 syn 簽名語法。
+`forwarding.returnPaths` 分別記錄正常回傳與 `unwrap_or_else` 備援路徑。每條路徑包含函式名稱 `chain` 與追蹤到的輸出方式 `output`。例如 `surround` 表示將結果寫進回傳的 token stream，`match:4` 表示四個分支都插入同一份內容。只有兩路都能追到相同的巨集與參數時，才會重播含備援的呼叫。每條路徑的 `checks` 列出已核對的提前回傳條件。遇到未能排除的 `return` 或 `?` 時，查詢會保留路徑並停止重播。寫在 `quote!` 中的回傳語句屬於產物。若備援路徑使用自訂的 `syn::parse_macro_input!` 解析器，`token-body-parser` 表示已確認它讀取原始 item、依序解析函式標頭，並以 token stream 保留大括號內的內容。另外會讀完整個函式簽名，核對具名參數與排除清單，並把名稱依順序記在 `forwarding.parameters`。支援生命週期、泛型限制、路徑、借用、切片、元組及簡單的 where 條件。遇到解構參數、接收者或無法解析的剩餘語法，保留候選並停止重播。
 
 | 檢查 | 意義 |
 | --- | --- |
