@@ -163,7 +163,7 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
     }
     check(values.size===required.size,body);
     projection=[...body.slice(0,start+1),...fields.slice(0,-1),...body.slice(close-1)];
-    code.push("let "+body[start-3]+" = new Parser("+[...required.keys()].map(k=>values.get(k)).join(", ")+");",
+    code.push("let "+body[start-3]+" = new this("+[...required.keys()].map(k=>values.get(k)).join(", ")+");",
       ...statements(body.slice(close+1),true));
   } else {
     check(["&self","&mutself"].includes(params.shift()!.join("")),head);
@@ -191,7 +191,7 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
   }
   source.push(head.join(" ")+" { "+projection.join(" ")+" }");
   const signature=(head[0]==="pub"?"public ":"")+(name==="new"?"static ":"")+name+
-    "("+params.map(parameter).join(", ")+")"+(result && result!=="Self"?": "+result:"");
+    (name==="new"?"<P extends Parser>(this: Ctor<typeof Parser, P>, ":"(")+params.map(parameter).join(", ")+")"+(result && result!=="Self"?": "+result:"");
   return ["    "+signature+" {",...code.map(l=>"        "+l),"    }"].join("\n");
 }
 
@@ -213,7 +213,7 @@ export async function parserFragment(input?:string) {
     'import { Spacing, TokenCursor, TokenStream, TokenTree } from "'+path("TokenCursor","TokenStream","Spacing","TokenTree")+'";',
     'import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
     'import { Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, token_eq } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
-    'import { Pair, Quad, Vec, Option, Ok, debug_assert, assert, Box, Delimited, unexpected_any } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
+    'import { Ctor, Pair, Quad, Vec, Option, Ok, debug_assert, assert, Box, Delimited, unexpected_any } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
   ];
   const capturing=item(t,"enum","Capturing"),state=item(t,"struct","CaptureState");
   const active=parts(state.body).find(p=>p[0]==="capturing");

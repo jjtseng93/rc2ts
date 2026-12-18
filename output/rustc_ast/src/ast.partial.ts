@@ -1,6 +1,6 @@
-import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, Attribute,
-    BlockCheckMode, StmtKind, ItemKind, Visibility, Const, CoroutineMarker, Safety, Extern, Ty, Pat, FnRetTy,
-    Defaultness, Generics, FnContract, EiiImpl } from "../../../src/ast";
+import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,
+    variant, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, TyKind, PatKind, FnRetTy,
+    Defaultness, GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "../../../src/ast";
 import { Delimiter } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
 const kw = { PathRoot: "{{root}}" };
@@ -67,10 +67,134 @@ export class DelimArgs {
     }
 }
 
-export interface Stmt {
-    id: NodeId,
-    kind: StmtKind,
+export const StmtKind = {
+    Let: variant<Box<Local>>()("Let"),
+    Item: variant<Box<Item>>()("Item"),
+    Expr: variant<Box<Expr>>()("Expr"),
+    Semi: variant<Box<Expr>>()("Semi"),
+    Empty: { tag: "Empty" as const },
+    MacCall: variant<Box<MacCallStmt>>()("MacCall"),
+};
+export type StmtKind = Variant<typeof StmtKind>;
+
+export const BlockCheckMode = {
+    Default: { tag: "Default" as const },
+    Unsafe: variant<UnsafeSource>()("Unsafe"),
+};
+export type BlockCheckMode = Variant<typeof BlockCheckMode>;
+
+export enum UnsafeSource {
+    CompilerGenerated,
+    UserProvided,
+}
+
+export class Stmt {
+    constructor(public id: NodeId, public kind: StmtKind, public span: Span) {}
+    public has_trailing_semicolon(): bool {
+        let self = this;
+        if (self.kind.tag === "Semi") return true;
+        if (self.kind.tag === "MacCall") return self.kind.data.style === MacStmtStyle.Semicolon;
+        return false;
+    }
+    public add_trailing_semicolon(): Stmt {
+        let self = this;
+        if (self.kind.tag === "Expr") self.kind = StmtKind.Semi(self.kind.data);
+        else if (self.kind.tag === "MacCall") {
+            let mac = self.kind.data;
+            mac.style = MacStmtStyle.Semicolon;
+        }
+        return self;
+    }
+}
+
+export interface Attribute {
+    kind: AttrKind,
+    id: AttrId,
+    style: AttrStyle,
     span: Span,
+}
+
+export interface GenericParam {
+    id: NodeId,
+    ident: Ident,
+    attrs: AttrVec,
+    bounds: GenericBounds,
+    is_placeholder: bool,
+    kind: GenericParamKind,
+    colon_span: Option<Span>,
+}
+
+export interface Expr {
+    id: NodeId,
+    kind: ExprKind,
+    span: Span,
+    attrs: AttrVec,
+    tokens: Option<LazyTokenStream>,
+}
+
+export interface Local {
+    id: NodeId,
+    super_: Option<Span>,
+    pat: Box<Pat>,
+    ty: Option<Box<Ty>>,
+    kind: LocalKind,
+    span: Span,
+    colon_sp: Option<Span>,
+    attrs: AttrVec,
+    tokens: Option<LazyTokenStream>,
+}
+
+export interface Pat {
+    id: NodeId,
+    kind: PatKind,
+    span: Span,
+}
+
+export interface Ty {
+    id: NodeId,
+    kind: TyKind,
+    span: Span,
+}
+
+export interface Visibility {
+    kind: VisibilityKind,
+    span: Span,
+}
+
+export interface WherePredicate {
+    attrs: AttrVec,
+    kind: WherePredicateKind,
+    id: NodeId,
+    span: Span,
+    is_placeholder: bool,
+}
+
+export interface WhereClause {
+    has_where_token: bool,
+    predicates: ThinVec<WherePredicate>,
+    span: Span,
+}
+
+export interface Generics {
+    params: ThinVec<GenericParam>,
+    where_clause: WhereClause,
+    span: Span,
+}
+
+export interface FnContract {
+    declarations: ThinVec<Stmt>,
+    requires: Option<Box<Expr>>,
+    ensures: Option<Box<Expr>>,
+}
+
+export interface EiiImpl {
+    node_id: NodeId,
+    eii_macro_path: Path,
+    known_eii_macro_resolution: Option<Path>,
+    impl_safety: Safety,
+    span: Span,
+    inner_span: Span,
+    is_default: bool,
 }
 
 export interface Block {

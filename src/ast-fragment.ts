@@ -1,5 +1,5 @@
 import {resolve} from "node:path";
-import {item,parts,top} from "./fragment";
+import {item,matchArms,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
 import {groupEnd,rustTokens} from "./rust";
 import {unitEnum} from "./unit-enum";
@@ -12,6 +12,8 @@ function check(ok:unknown,t:Tokens):asserts ok {
 }
 
 function field(t:Tokens) {
+  // This attribute describes traversal by the visitor derive, not the field type.
+  if(t[0]==="#" && t.slice(0,groupEnd(t,1)).join("")==="#[visitable(extra=BoundKind::Bound)]") t=t.slice(groupEnd(t,1));
   const [vis,name,colon,...ty]=t;
   check(vis==="pub" && colon===":" && ty.every(v=>/^(?:\w+|[(),<>])$/.test(v)),t);
   return name+": "+ty.join("").replace(/\((\w+),(\w+)\)/g,"[$1, $2]");
@@ -34,15 +36,72 @@ function expr(t:Tokens):string {
     .replace(/\.then\(\|\|(.+)\)$/," ? $1 : null");
 }
 
+function kindMatch(body:Tokens) {
+  const start=top(body,"{"),end=groupEnd(body,start),assign=body[0]!=="match";
+  check(body.slice(0,start).join("")===(assign?"self.kind=matchself.kind":"match&self.kind"),body);
+  check(body.slice(end).join("")===(assign?";self":""),body);
+  const lines:string[]=[];
+  for(const {pattern,value} of matchArms(body.slice(start+1,end-1))) {
+    const raw=value.join("");
+    if(pattern.length===1) {
+      if(assign) check(pattern[0]===raw,pattern);
+      else lines.push("return "+expr(value)+";");
+      continue;
+    }
+    const match=/^StmtKind::(\w+)\((?:mut)?(\w+)\)$/.exec(pattern.join(""));
+    check(match,pattern);
+    const [,tag,binding]=match;
+    const condition='self.kind.tag === "'+tag+'"';
+    if(!assign) {
+      const test=/^matches!\((\w+)\.(\w+),(\w+)::(\w+)\)$/.exec(raw);
+      if(test) check(test[1]===binding,value);
+      const result=test?"self.kind.data."+test[2]+" === "+test[3]+"."+test[4]:expr(value);
+      lines.push("if ("+condition+") return "+result+";");
+    } else {
+      const block=value[0]==="{";
+      const partsOfArm=block?parts(value.slice(1,-1),";"):[value];
+      const call=partsOfArm.pop()!;
+      check(call[0]==="StmtKind" && call.slice(3).join("")==="("+binding+")",value);
+      const target=call[2];
+      const replace=target!==tag;
+      const prefix=(lines.length?"else ":"")+"if ("+condition+") ";
+      if(!block) lines.push(prefix+"self.kind = StmtKind."+target+"(self.kind.data);");
+      else {
+        lines.push(prefix+"{","    let "+binding+" = self.kind.data;");
+        for(const s of partsOfArm) {
+          const at=top(s,"=");
+          check(at<s.length,s);
+          lines.push("    "+expr(s.slice(0,at))+" = "+expr(s.slice(at+1))+";");
+        }
+        if(replace) lines.push("    self.kind = StmtKind."+target+"("+binding+");");
+        lines.push("}");
+      }
+    }
+  }
+  if(assign) lines.push("return self;");
+  return lines;
+}
+
+function dataEnum(name:string,body:Tokens) {
+  const fields=parts(body).map(p=>{
+    const tag=JSON.stringify(p[0]);
+    if(p.length===1) return "    "+p[0]+": { tag: "+tag+" as const },";
+    check(p[1]==="(" && groupEnd(p,1)===p.length && parts(p.slice(2,-1)).length===1,p);
+    return "    "+p[0]+": variant<"+p.slice(2,-1).join("")+">()("+tag+"),";
+  });
+  return ["export const "+name+" = {",...fields,"};","export type "+name+" = Variant<typeof "+name+">;",""];
+}
+
 function method(name:string,fields:string[],m:ReturnType<typeof item>) {
   const {head,body}=m;
-  const end=groupEnd(head,3),params=head.slice(4,end-1),receiver=params.join("")==="&self";
+  const end=groupEnd(head,3),params=head.slice(4,end-1),receiver=["&self","mutself"].includes(params.join(""));
   check(head[0]==="pub" && head[1]==="fn" && head[end]==="->",head);
   const result=head.slice(end+1).join("");
   const lines=["    public "+(receiver?"":"static ")+head[2]+"("+
     (receiver?"":params.join("").replaceAll(":",": "))+"): "+(result==="Self"?name:result)+" {"];
   if(receiver) lines.push("        let self = this;");
-  if(body[0]===name && body[1]==="{") {
+  if(body.includes("match")) lines.push(...kindMatch(body).map(l=>"        "+l));
+  else if(body[0]===name && body[1]==="{") {
     check(groupEnd(body,1)===body.length,body);
     const init=new Map(parts(body.slice(2,-1)).map(f=>[f[0],expr(f.length===1?f:f.slice(2))]));
     check(init.size===fields.length && fields.every(k=>init.has(k)),body);
@@ -74,12 +133,12 @@ export async function astFragment(input?:string) {
   const rootName=symbols(rustTokens(await Bun.file(sym.file).text())).get("kw.PathRoot");
   check(rootName,["PathRoot"]);
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["use rustc_span::{Ident,Span,kw};use thin_vec::{ThinVec,thin_vec};use crate::token::Delimiter;",
+  const source=["pub use rustc_span::AttrId;use rustc_span::{Ident,Span,kw};use thin_vec::{ThinVec,thin_vec};use crate::token::Delimiter;",
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
   const out=[
-    'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, Attribute,',
-    '    BlockCheckMode, StmtKind, ItemKind, Visibility, Const, CoroutineMarker, Safety, Extern, Ty, Pat, FnRetTy,',
-    '    Defaultness, Generics, FnContract, EiiImpl } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,',
+    '    variant, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, TyKind, PatKind, FnRetTy,',
+    '    Defaultness, GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { Delimiter } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
     'const kw = { PathRoot: '+rootName+' };',"",
@@ -118,7 +177,17 @@ export async function astFragment(input?:string) {
   })),"");
   record("MacCall",["span"]);
   record("DelimArgs",["need_semicolon"]);
-  for(const name of ["Stmt","Block","Param","FnDecl","FnHeader","FnSig","Fn","Item","ModSpans","Crate"]) record(name);
+  for(const name of ["StmtKind","BlockCheckMode","UnsafeSource"]) {
+    const def=item(t,"enum",name);
+    source.push(def.tokens.join(" "));
+    if(name==="UnsafeSource") out.push(unitEnum(name,parts(def.body).map(p=>{
+      check(p.length===1,p);
+      return {name:p[0],docs:[]};
+    })),"");
+    else out.push(...dataEnum(name,def.body));
+  }
+  record("Stmt",["has_trailing_semicolon","add_trailing_semicolon"]);
+  for(const name of ["Attribute","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnHeader","FnSig","Fn","Item","ModSpans","Crate"]) record(name);
   const ts=out.join("\n");
   const report=checkSimilarity("rustc_ast/src/ast.rs 片段",source.join("\n"),ts);
   return {target,report,ts};

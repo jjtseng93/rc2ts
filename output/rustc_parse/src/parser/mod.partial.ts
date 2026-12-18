@@ -3,7 +3,7 @@ import { Token, TokenKind as K, open_delim, close_delim, skip, TokenKindValue as
 import { Spacing, TokenCursor, TokenStream, TokenTree } from "../../../rustc_ast/src/tokenstream.partial";
 import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
 import { Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, token_eq } from "../../../../src/parse-compat";
-import { Pair, Quad, Vec, Option, Ok, debug_assert, assert, Box, Delimited, unexpected_any } from "../../../../src/stream";
+import { Ctor, Pair, Quad, Vec, Option, Ok, debug_assert, assert, Box, Delimited, unexpected_any } from "../../../../src/stream";
 
 export enum Capturing {
     No,
@@ -40,8 +40,8 @@ export class Parser {
     public fn_body_missing_semi_guar: Option<ErrorGuaranteed> = null;
     constructor(public psess: ParseSess, public token_cursor: TokenCursor, public subparser_name: Option<str>, public capture_state: CaptureState) {}
 
-    public static new(psess: ParseSess, stream: TokenStream, subparser_name: Option<str>) {
-        let parser = new Parser(psess, TokenCursor.new(stream), subparser_name, { capturing: Capturing.No });
+    public static new<P extends Parser>(this: Ctor<typeof Parser, P>, psess: ParseSess, stream: TokenStream, subparser_name: Option<str>) {
+        let parser = new this(psess, TokenCursor.new(stream), subparser_name, { capturing: Capturing.No });
         parser.bump();
         parser.num_bump_calls = 0;
         return parser;

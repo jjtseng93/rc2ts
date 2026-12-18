@@ -4147,3 +4147,11 @@ ARM64 原生預檢起初 causes 6。把 clone 改成靜態呼叫的候選讓 tok
 `bun src/parser-fragment.ts` 加入 parse_delim_args、parse_delim_args_inner、clear_expected_token_types 和 approx_token_stream_pos。直接展開 tuple 檢查的初版為 58.79%。改用共用 Delimited 解構函式，保留惰性求值及 Ok(Box.new(args))，片段為 **60.46%**。缺少括號時記錄預期項目，外層以 SyntaxError 回報，尚未移植 unexpected_any 的診斷復原。
 
 100 檔 strict 及 11 個測試檔 69 項通過。parser 測試 ARM64 原生 causes 0、unknown 0、guarded 0、proven 326。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 都讀到 main、println、Hello, world!，呼叫範圍 [16,41)。中文名稱及中👩🏽‍💻 的呼叫範圍為 [13,42)。三種括號、巢狀參數及分號規則已測。MacCall 仍由測試組裝，下一步是由 stmt.rs 的 parse_stmt_mac 建立陳述式。
+
+### Parser 建立巨集陳述式
+
+`bun src/stmt-fragment.ts` 產生 stmt.rs 的 parse_stmt_mac 陳述式分支、mk_stmt 與 mk_block。stmt.rs 片段 62.03%。保留 Box.new 的泛型和 MacCallStmt 宣告，讓型別檢查涵蓋建立的物件。Parser.new 改用具型別的子類別建構子，讓其他檔案的 Parser impl 能沿用 self 呼叫。mod.rs 片段 60.17%。
+
+ast.rs 增加 StmtKind、BlockCheckMode、Stmt 的分號方法和函式、屬性、區塊依賴的欄位。初版 59.23%。保留資料型別宣告並讓 variant 從標籤引數推論字面值型別。AST 和 token 都使用 value 時，整合後 ARM64 AOT 出現 20 個 causes，包含 stmt.kind.value.mac 後續操作。將 AST 變體改用 data 欄位後，ast.rs 片段 60.16%，parser 的 causes 0、unknown 0、guarded 0、proven 331。
+
+103 檔 strict、12 個測試檔 72 項通過。ARM64 Bun、原生程式與 QEMU x64 Bun 在 hello.rs 及中文與 emoji 測資各產生一個巨集陳述式。測試仍負責把名稱轉成 Path、吃掉驚嘆號與分號、呼叫 add_trailing_semicolon 和 mk_block。parse_stmt_mac 保留分號給呼叫者，parse_full_stmt 尚未翻譯。範圍限於原始檔可見的括號，不含隱形 metavariable、屬性收集與巨集後接運算子的運算式分支，遇到不支援的接續語法會拋出 SyntaxError。

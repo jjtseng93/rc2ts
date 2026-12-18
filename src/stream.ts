@@ -98,3 +98,7 @@ export function Delimited<A,B,C,D>(tree:Quad<A,B,C,D>|Pair<unknown,unknown>) {
 
 export {assert,Box} from "./compat";
 export function unexpected_any():never { throw new SyntaxError("unexpected token"); }
+
+// Rust impl blocks in sibling modules can extend the same parser via subclasses.
+export type Ctor<Base extends abstract new (...args:never[])=>unknown,T> =
+  new (...args:ConstructorParameters<Base>)=>T;
