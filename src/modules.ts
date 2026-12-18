@@ -1380,6 +1380,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const target = (file: string) => join(out, relative(root, file)).replace(/\.rs$/, ".ts");
 
   const featurePackages=new Map<string,PackageFeatures>();
+  const cfgChanges=new Map<string,Map<string,boolean>>();
+  for (const enable of [true,false]) {
+    for (const rule of (enable ? targets.cfg : targets.withoutCfg) ?? []) {
+      const match=/^(\w+):([A-Za-z_]\w*(?:=.*)?)$/.exec(rule);
+      if (!match) throw new SyntaxError("未知 cfg 目標 "+rule);
+      const [,pkg,flag]=match;
+      let changes=cfgChanges.get(pkg);
+      if (!changes) cfgChanges.set(pkg,changes=new Map());
+      if (changes.has(flag) && changes.get(flag)!==enable) throw new SyntaxError("cfg 設定衝突 "+rule);
+      changes.set(flag,enable);
+    }
+  }
   const requestedFeatures=new Set(targets.features);
   const noDefaults=new Set(targets.noDefaultFeatures);
   const featureRoots:string[]=[];
@@ -1465,9 +1477,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const dependencies = new Map<string,string>();
     const external = new Set<string>();
     const cfg=standard && name==="core" ? new CoreCfg(flags) : new Set(flags);
-    if (sourceRoot===root) for (const rule of targets.withoutCfg ?? []) {
-      const [pkg,flag]=rule.split(":");
-      if (pkg===name) cfg.delete(flag);
+    // Apply the same crate-local flags to target dependencies and source items.
+    if (sourceRoot===root) for (const [flag,enable] of cfgChanges.get(name) ?? []) {
+      if (enable) cfg.add(flag);
+      else cfg.delete(flag);
     }
     const tables:DependencyTables[]=[spec];
     const triple=targetTriple(cfg);
@@ -1575,11 +1588,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       usedPackages.set(name,versions);
     }
   }
-  for (const rule of targets.withoutCfg ?? []) {
-    const [pkg,flag]=rule.split(":");
-    const target=crates.get(pkg);
-    if (!target || target.sourceRoot!==root || !flag) throw new SyntaxError("未知 cfg 目標 "+rule);
-    target.cfg.delete(flag);
+  for (const pkg of cfgChanges.keys()) {
+    if (crates.get(pkg)?.sourceRoot!==root) throw new SyntaxError("未知 cfg 目標 "+pkg);
   }
   for (const setup of setupTests) setup();
   for (const {entry,externs,edition} of standaloneTargets(root,targets)) {

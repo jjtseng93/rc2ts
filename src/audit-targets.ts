@@ -15,6 +15,7 @@ export type AuditTargets={
   externs?:readonly string[];
   features?:readonly string[];
   noDefaultFeatures?:readonly string[];
+  cfg?:readonly string[];
   withoutCfg?:readonly string[];
 };
 

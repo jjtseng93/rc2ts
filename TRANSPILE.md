@@ -3580,3 +3580,9 @@ compiler/rustc_data_structures/src/profiling.rs 的 macOS 分支使用 std::mem 
 rustc_data_structures/src/sync.rs 在沒有 target_has_atomic="64" 時引用 portable_atomic::AtomicU64。portable-atomic 1.15.0 透過 cfg_has_atomic_64! 原樣轉送多個 atomic_int!，再由 doc_comment! 包裝結構宣告。舊篩選器略過只有重複 token 的外層規則，連帶造成三筆匯入失敗。現在會辨認展開式頂層直接轉送的 tt 重複擷取，依匹配的分支展開。測試也涵蓋空輸入、丟棄輸入與 cfg 排除的宣告。
 
 雙架構稽核加入 atomicArm64、atomicX64。僅對 rustc_data_structures 移除該條件，兩組各走訪 116 檔、1,095 筆匯入，均無未解析項。Linux ARM64 一般整樹報告逐位元組相同。90 項測試、857 個斷言與 313 檔嚴格型別檢查通過。兩架構各重建 43 個完整 TS，輸出樹和 2,234 筆診斷均未改變，未重跑 Native AOT。
+
+## 2026-12-18 · 單一 crate 的 cfg 與 Miri 分支（已解決）
+
+rustc_data_structures/src/memmap.rs 在 miri 或 wasm32 分支透過區域 use 引入 std::io::Read。新增 --cfg=crate:flag 和 --cfg=crate:key=value，與 --without-cfg 共用同一組驗證。先對指定 crate 套用，再選取條件依賴與宣告，避免把旗標帶到依賴套件。衝突、格式錯誤與未知 crate 都會回報。
+
+加入 miriArm64 和 miriX64 兩組稽核。兩架構各查驗 116 檔、1,096 筆匯入，Read 均來自 library/alloc/src/io/read.rs，未解析數為零。40 項測試與 359 個斷言通過，313 檔嚴格型別檢查通過。這是來源條件解析，未執行 Miri，未新增 compiler TS 或重跑 Native AOT。

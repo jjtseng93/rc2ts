@@ -16877,3 +16877,24 @@ test("cfg wrappers forward complete item streams through nested macro_use module
     for (const name of ["Hidden","Skipped"]) expect(path(name)).toBeUndefined();
   });
 });
+
+test("crate cfg selects manifest dependencies and local imports without leaking into dependencies",async()=>{
+  const flag="--cfg=demo:miri",value="--cfg=demo:mode=read";
+  expect(isSourceOption(flag)).toBe(true);
+  await fixture({
+    "demo/Cargo.toml":manifest+`
+[target.'cfg(all(miri,mode="read"))'.dependencies]
+renamed={package="library",path="../library"}`,
+    "demo/src/lib.rs":`#[cfg(all(miri, mode="read"))] fn load() { use renamed::Read; }`,
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":'#[cfg(not(any(miri,mode="read")))] pub trait Read {}'
+  },async(src)=>{
+    const audit=(...args:string[])=>auditTargets(src,sourceOptions(["--crate-root=demo",...args]).targets);
+    for (const args of [[],[flag],[value]]) expect((await audit(...args)).records).toEqual([]);
+    const report=await audit(flag,value);
+    expect(report.records.map(r=>[r.path,r.status,r.detail])).toEqual([["renamed::Read","resolved","library/src/lib.rs"]]);
+    await expect(audit(flag,"--without-cfg=demo:miri")).rejects.toThrow("cfg 設定衝突");
+    for (const arg of ["--cfg=absent:miri","--cfg=demo:","--cfg=demo:bad:flag","--without-cfg=absent:unix"])
+      await expect(audit(arg)).rejects.toThrow("未知 cfg 目標");
+  });
+});

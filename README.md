@@ -241,6 +241,10 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 `--fragments=head.rs,tail.rs` 指定上游按順序拼接的來源，所有片段都從第一份檔案的 crate 根解析名稱。輸出仍維持一份來源對應一份 TS。翻譯器能為後段引用的外部型別補上前段的匯入，目前尚未串接跨片段的執行期狀態。
 
+### 指定單一 crate 的 cfg
+
+`--cfg=rustc_data_structures:miri` 會在選擇 Cargo.toml 的條件依賴和解析 Rust 來源時啟用該 crate 的 `miri` 分支，其他 crate 沿用原設定。這只模擬條件編譯，不會執行 Miri。帶值的條件可寫成 `--cfg=demo:mode=read`。用 `--without-cfg=rustc_data_structures:target_has_atomic=64` 移除條件。同一條件不能同時加入與移除。要啟用 Cargo 功能與其依賴，使用 `--feature=crate:name`。
+
 ### 跨作業系統查詢
 
 翻譯、`src/import-audit.ts` 及 `tests/callback-audit.ts` 都接受 `--target-os=macos`、`--target-os=windows` 或 `--target-os=linux`，可搭配 `--arch=arm64` 或 `--arch=x64`。省略時沿用執行 Bun 的系統。macOS 使用 Apple Darwin 目標與空的 target_env，Windows 使用 MSVC 設定，Linux 沿用本機 Linux 的 libc，從其他系統指定 Linux 時選用 GNU。此選項用來選擇 Rust 的 cfg 分支、目標 ABI 及依賴。執行 macOS 或 Windows 系統呼叫仍需要對應的執行環境。
@@ -551,7 +555,7 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/architectures.json"
 ```
 
-[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次移除 rustc_data_structures 的 unix 條件，並關閉 rustc_codegen_gcc 入口的預設功能，檢查備援實作和非 master 分支。接著分別在 ARM64 和 x64 單獨檢查未啟用 nightly 的 rustc_next_trait_solver。最後在兩架構各自移除 rustc_data_structures 的 `target_has_atomic="64"`，驗證 portable-atomic 的巨集宣告與再匯出。這只切換該 crate 的條件，依賴仍沿用各架構設定。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在 [compiler 入口設定](src/compiler-targets.ts)，通用解析器不依檔名猜測匯入。
+[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次移除 rustc_data_structures 的 unix 條件，並關閉 rustc_codegen_gcc 入口的預設功能，檢查備援實作和非 master 分支。接著分別在 ARM64 和 x64 單獨檢查未啟用 nightly 的 rustc_next_trait_solver。另在兩架構各自移除 rustc_data_structures 的 `target_has_atomic="64"`，驗證 portable-atomic 的巨集宣告與再匯出。這只切換該 crate 的條件，依賴仍沿用各架構設定。最後兩組以 miri 條件檢查 memmap.rs 內的區域匯入。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在 [compiler 入口設定](src/compiler-targets.ts)，通用解析器不依檔名猜測匯入。
 
 ### 核對已發布的生成宣告
 
