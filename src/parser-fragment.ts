@@ -1,6 +1,6 @@
 import {lookPredicate} from "./lookahead";
 import {resolve} from "node:path";
-import {item,parts,top} from "./fragment";
+import {item,matchArms,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
 import {groupEnd,rustTokens} from "./rust";
 import {unitEnum} from "./unit-enum";
@@ -86,6 +86,10 @@ function expr(t:Tokens):string {
   const raw=t.join("");
   if(raw==="Err(self.unexpected_err(&exp.tok))")return "unexpected_any()";
   if(raw==="self.token==exp.tok")return "self.check_noexpect(exp.tok)";
+  if(raw==="self.psess.source_map().start_point(self.token.span)")return "Span.start_point(self.token.span)";
+  if(raw==="self.token.span.with_lo(first_span.hi())")return "Span.with_lo(self.token.span, first_span.hi)";
+  if(raw==="self.bump_with((Token::new(second,second_span),self.token_spacing))")
+    return "self.bump_with(new Pair(Token.new(second, second_span), self.token_spacing))";
   if(raw==="Ok(Recovered::No)")return "Recovered.No";
   if(raw==="ThinVec::new()")return "new Array<T>()";
   if(raw==="self.current_closure.take()")return "self.current_closure = null";
@@ -136,7 +140,7 @@ function expr(t:Tokens):string {
   const lt=top(t,"<");
   if(lt<t.length) return expr(t.slice(0,lt))+" < "+expr(t.slice(lt+1));
   if(t[0]==="self" && t[1]==="." && t[3]==="(" && groupEnd(t,3)===t.length &&
-    ["look_ahead","check_path_sep_and_look_ahead","check"].includes(t[2]))
+    ["look_ahead","check_path_sep_and_look_ahead","check","break_and_eat"].includes(t[2]))
     return "self."+t[2]+"("+parts(t.slice(4,-1)).map(expr).join(", ")+")";
   if(raw==="Vec::new()") return "Vec.new<TokenTree>()";
   if(raw==="self.token.kind.is_close_delim_or_eof()")
@@ -322,7 +326,22 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
         if(type(types[i])==="Token") code.push('if (!('+binding[0]+' instanceof Token)) throw Error("token");');
       }
     }
-    if(name==="look_ahead<R>") {
+    if(name==="break_and_eat") {
+      const start=top(body,"match"),open=top(body,"{",start);
+      const [yes,no]=matchArms(body.slice(open+1,-1));
+      check(body.slice(start+1,open).join("")==="self.token.kind.break_two_token_op(1)" &&
+        yes.pattern.join("")==="Some((first,second))iffirst==exp.tok" && no.pattern.join("")==="_",body);
+      code.push(...statements(body.slice(0,start),false),
+        "let pair = break_two_token_op(self.token.kind, 1);",
+        "if (pair !== null && pair[0] === exp.tok) {","    let [first, second] = pair;",
+        ...statements(yes.value.slice(1,-1),true).map(line=>"    "+line),"}",
+        ...statements(no.value.slice(1,-1),true));
+    } else if(name==="eat_lt") {
+      const debug=body.indexOf("debug");
+      check(debug>0 && body[debug+1]==="!",body);
+      projection=[...body.slice(0,debug),...body.slice(top(body,";",debug)+1)];
+      code.push(...statements(projection,true));
+    } else if(name==="look_ahead<R>") {
       // Keep the general cursor-clone path for every nonzero distance.
       const first=groupEnd(body,top(body,"{"));
       const second=groupEnd(body,top(body,"{",first));
@@ -366,7 +385,7 @@ export async function parserFragment(input?:string) {
   const out=[
     'import { clone, looks } from "'+modulePath(target,resolve(import.meta.dir,"parse-cursor"))+'";',
     'import { DelimArgs } from "'+path("DelimArgs")+'";',
-    'import { IdentKind, Token, TokenKind as K, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind","IdentKind","token::ident_of_kind_is_reserved")+'";',
+    'import { IdentKind, Token, TokenKind as K, break_two_token_op, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind","IdentKind","token::ident_of_kind_is_reserved")+'";',
     'import { Spacing, TokenCursor, TokenStream, TokenTree } from "'+path("TokenCursor","TokenStream","Spacing","TokenTree")+'";',
     'import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
     'import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, token_eq } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
@@ -407,7 +426,7 @@ export async function parserFragment(input?:string) {
   check(fields.size===0,[...fields]);
   out.push("    constructor("+Array.from(required,([field,ty])=>"public "+field+": "+ty).join(", ")+") {}");
   source.push("}",impl.head.join(" ")+" {");
-  for(const name of ["new","may_recover","parse_ident","parse_ident_common","ident_or_err","check","check_noexpect","eat_noexpect","eat","check_keyword",
+  for(const name of ["new","may_recover","parse_ident","parse_ident_common","ident_or_err","check","check_noexpect","eat_noexpect","eat","break_and_eat","eat_lt","check_keyword",
     "eat_keyword","eat_keyword_noexpect","eat_forced_keyword_noexpect","check_or_expected","check_ident","check_path",
     "bump_with","inlined_bump_with","bump","parse_delim_args","parse_delim_args_inner","parse_token_tree","clone_enclosing_delim","parse_tokens","look_ahead","check_path_sep_and_look_ahead","is_import_coupler","clear_expected_token_types","approx_token_stream_pos"]) {
     const start=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);

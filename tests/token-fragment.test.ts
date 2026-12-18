@@ -2,7 +2,7 @@ import { Ident } from "../src/parse-compat";
 import { expect,test } from "bun:test";
 import { dataFragment,tokenFragment } from "../src/token-fragment";
 import { rustTokens } from "../src/rust";
-import { TokenKind as K,Token,IdentKind,Lit,LitKind,type TokenKindValue,InvisibleOrigin,skip,as_open_token_kind,as_close_token_kind,is_delim,Delimiter,open_delim,close_delim,is_punct,glue } from "../output/rustc_ast/src/token.partial";
+import { TokenKind as K,Token,IdentKind,Lit,LitKind,type TokenKindValue,InvisibleOrigin,skip,as_open_token_kind,as_close_token_kind,is_delim,Delimiter,open_delim,close_delim,is_punct,glue,break_two_token_op } from "../output/rustc_ast/src/token.partial";
 
 test("AST token declarations and constructors regenerate from Rust",async()=>{
   const {target,ts}=await tokenFragment();
@@ -108,4 +108,14 @@ test("keyword checks distinguish raw, normal and forced identifiers",()=>{
   expect(Token.dummy().kind).toBe(K.Question);
   expect(Token.dummy().is_ident()).toBe(false);
   expect(Token.dummy().is_keyword("fn")).toBe(false);
+});
+
+test("compound operators retain the split width and direction from TokenKind",()=>{
+  expect(break_two_token_op(K.ShlEq,1)).toEqual([K.Lt,K.Le]);
+  expect(break_two_token_op(K.ShlEq,2)).toEqual([K.Shl,K.Eq]);
+  expect(break_two_token_op(K.DotDotEq,1)).toBeNull();
+  expect(break_two_token_op(K.DotDotEq,2)).toEqual([K.DotDot,K.Eq]);
+  expect(break_two_token_op(K.PathSep,1)).toEqual([K.Colon,K.Colon]);
+  expect(break_two_token_op(K.Lt,1)).toBeNull();
+  expect(()=>break_two_token_op(K.Le,3)).toThrow(RangeError);
 });

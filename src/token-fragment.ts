@@ -88,7 +88,7 @@ export async function tokenFragment() {
     if (!def || !expected || def.file!==expected.file || def.inline.join("::")!==expected.inline.join("::"))
       throw new SyntaxError("無法確認來源 "+path.join("::"));
     return def.name;
-  },["match","matchBool","flag","Some","None","tag","cases","variants","pairRules","_","returnNone","Span","Ident","DUMMY_SP","id","lt","is_some","is_some_and","test","type bool"],new Set(["Token"]));
+  },["match","matchBool","flag","Some","None","tag","cases","variants","splitRules","pairRules","_","returnNone","Span","Ident","DUMMY_SP","id","lt","is_some","is_some_and","test","type bool"],new Set(["Token"]));
   const methods=tokenMethods(tokens);
   const ids=identifierMethods(tokens);
   const start=fragment.ts.indexOf("export class Token {");

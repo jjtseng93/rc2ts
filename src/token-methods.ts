@@ -115,6 +115,20 @@ export function tokenMethods(tokens:string[]) {
     }
   }
 
+  const [split]=methods("TokenKind",["break_two_token_op"]);
+  const start=split.body.indexOf("{");
+  requirePattern(split.body.slice(0,start).join("")==="assert!(n==1||n==2);Some(match(self,n)" &&
+    split.body.slice(-2).join("")==="})",split.body);
+  const splits=matchArms(split.body.slice(start+1,-2));
+  requirePattern(splits.pop()?.tokens.join("")==="_=>returnNone,",split.body);
+  lines.push("","export const break_two_token_op = splitRules<TokenKindValue>(K, [");
+  for(const {pattern:p,value} of splits) {
+    requirePattern(p.join("")==="("+p[1]+","+p[3]+")" && ["1","2"].includes(p[3]) &&
+      value.join("")==="("+value[1]+","+value[3]+")" &&
+      [p[1],value[1],value[3]].every(k=>members.get(k)?.length===0),p);
+    lines.push('    "'+p.join("")+" => "+value.join("")+'",');
+  }
+  lines.push("]);");
   const [predicate,join]=methods("Token",["is_punct","glue"]);
   const remaining=new Set(members.keys());
   lines.push("","const punct = cases(K, {");

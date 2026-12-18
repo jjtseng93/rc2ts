@@ -1,6 +1,6 @@
 import { clone, looks } from "../../../../src/parse-cursor";
 import { DelimArgs } from "../../../rustc_ast/src/ast.partial";
-import { IdentKind, Token, TokenKind as K, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
+import { IdentKind, Token, TokenKind as K, break_two_token_op, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
 import { Spacing, TokenCursor, TokenStream, TokenTree } from "../../../rustc_ast/src/tokenstream.partial";
 import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
 import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, token_eq } from "../../../../src/parse-compat";
@@ -133,6 +133,35 @@ export class Parser {
             self.bump();
         }
         return is_present;
+    }
+
+    break_and_eat(exp: ExpTokenPair): boolean {
+        let self = this;
+        if (self.check_noexpect(exp.tok)) {
+            self.bump();
+            return true;
+        }
+        let pair = break_two_token_op(self.token.kind, 1);
+        if (pair !== null && pair[0] === exp.tok) {
+            let [first, second] = pair;
+            let first_span = Span.start_point(self.token.span);
+            let second_span = Span.with_lo(self.token.span, first_span.hi);
+            self.token = Token.new(first, first_span);
+            self.break_last_token += 1;
+            self.bump_with(new Pair(Token.new(second, second_span), self.token_spacing));
+            return true;
+        }
+        self.expected_token_types.insert(exp.token_type);
+        return false;
+    }
+
+    eat_lt(): boolean {
+        let self = this;
+        let ate = self.break_and_eat(exp.Lt);
+        if (ate) {
+            self.unmatched_angle_bracket_count += 1;
+        }
+        return ate;
     }
 
     check_keyword(exp: ExpKeywordPair): boolean {

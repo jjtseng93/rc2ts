@@ -35,6 +35,10 @@ export const Span = {
     return span;
   },
   shrink_to_lo(span:Span):Span { return Span.with_hi(span,span.lo); },
+  shrink_to_hi(span:Span):Span { return {...span,lo:span.hi}; },
+  with_lo(span:Span,lo:number):Span { return {...span,lo}; },
+  // Called only for ASCII punctuation in a compound operator.
+  start_point(span:Span):Span { return Span.with_hi(span,span.lo+1); },
   edition(span:Span) {
     return "edition" in span && span.edition!==undefined ? span.edition : DEFAULT_EDITION;
   },
@@ -220,3 +224,25 @@ export function token_eq(a:Tagged,b:Tagged):boolean {
 // Keep parser results separate from the token stream's Ok call sites so
 // native code can retain the concrete identifier and delimiter fields.
 export function Ok<T>(value:T):T { return value; }
+
+// Resolve unit-variant pair patterns once. The hot path indexes by tag and split width.
+export function splitRules<K extends Tagged>(kinds:Record<string,string|number>,arms:string[]) {
+  const table=new Map<number,readonly [Extract<K,number>,Extract<K,number>]>();
+  const ids=new Map(Object.entries(kinds));
+  function unit(name:string) {
+    const value=ids.get(name);
+    if(typeof value!=="number")throw Error("unknown variant "+name);
+    return value as Extract<K,number>;
+  }
+  for(const arm of arms) {
+    const m=/^\((\w+),([12])\) => \((\w+),(\w+)\)$/.exec(arm);
+    if(!m)throw SyntaxError(arm);
+    const key=unit(m[1])*2+Number(m[2]);
+    if(table.has(key))throw Error("duplicate split "+arm);
+    table.set(key,[unit(m[3]),unit(m[4])]);
+  }
+  return (kind:Tagged,n:number)=>{
+    if(n!==1 && n!==2)throw RangeError("invalid split width");
+    return typeof kind==="number"?table.get(kind*2+n)??null:null;
+  };
+}

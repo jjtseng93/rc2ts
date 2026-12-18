@@ -149,3 +149,22 @@ test("missing separator or opening delimiter is rejected without recovery",()=>{
     expect(()=>p.parse_paren_comma_seq(parser=>parser.parse_ident())).toThrow(SyntaxError);
   }
 });
+
+test("eat_lt splits glued tokens in place without advancing the cursor",()=>{
+  const p=parse("名字<<=x");
+  p.parse_ident();
+  expect(p.eat_lt()).toBe(true);
+  expect(p.prev_token.span).toEqual({lo:6,hi:7});
+  expect(p.token.span).toEqual({lo:7,hi:9});
+  expect(p.token.kind).toBe(K.Le);
+  expect(p.eat_lt()).toBe(true);
+  expect(p.unmatched_angle_bracket_count).toBe(2);
+  expect(p.token.kind).toBe(K.Eq);
+  expect(p.token.span).toEqual({lo:8,hi:9});
+  expect(p.break_last_token).toBe(2);
+  expect(p.eat_lt()).toBe(false);
+  expect(p.expected_token_types.contains(T.Lt)).toBe(true);
+  p.bump();
+  expect(p.break_last_token).toBe(0);
+  expect(p.parse_ident().name).toBe("x");
+});

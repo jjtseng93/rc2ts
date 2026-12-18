@@ -1,5 +1,5 @@
 // Partial translation by rc2ts. Token data, constructors and token operations.
-import { match, matchBool, flag, Some, None, tag, cases, variants, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, test, type bool, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/parse-compat";
+import { match, matchBool, flag, Some, None, tag, cases, variants, splitRules, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, test, type bool, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/parse-compat";
 
 export enum CommentKind {
     Line,
@@ -267,6 +267,37 @@ export function as_close_token_kind(self: DelimiterValue) {
         Delimiter.Bracket, K.CloseBracket,
     ], Delimiter.Invisible, K.CloseInvisible, None)!;
 }
+
+export const break_two_token_op = splitRules<TokenKindValue>(K, [
+    "(Le,1) => (Lt,Eq)",
+    "(EqEq,1) => (Eq,Eq)",
+    "(Ne,1) => (Bang,Eq)",
+    "(Ge,1) => (Gt,Eq)",
+    "(AndAnd,1) => (And,And)",
+    "(OrOr,1) => (Or,Or)",
+    "(Shl,1) => (Lt,Lt)",
+    "(Shr,1) => (Gt,Gt)",
+    "(PlusEq,1) => (Plus,Eq)",
+    "(MinusEq,1) => (Minus,Eq)",
+    "(StarEq,1) => (Star,Eq)",
+    "(SlashEq,1) => (Slash,Eq)",
+    "(PercentEq,1) => (Percent,Eq)",
+    "(CaretEq,1) => (Caret,Eq)",
+    "(AndEq,1) => (And,Eq)",
+    "(OrEq,1) => (Or,Eq)",
+    "(ShlEq,1) => (Lt,Le)",
+    "(ShlEq,2) => (Shl,Eq)",
+    "(ShrEq,1) => (Gt,Ge)",
+    "(ShrEq,2) => (Shr,Eq)",
+    "(DotDot,1) => (Dot,Dot)",
+    "(DotDotDot,1) => (Dot,DotDot)",
+    "(DotDotDot,2) => (DotDot,Dot)",
+    "(DotDotEq,2) => (DotDot,Eq)",
+    "(PathSep,1) => (Colon,Colon)",
+    "(RArrow,1) => (Minus,Gt)",
+    "(LArrow,1) => (Lt,Minus)",
+    "(FatArrow,1) => (Eq,Gt)",
+]);
 
 const punct = cases(K, {
     "Eq|Lt|Le|EqEq|Ne|Ge|Gt|AndAnd|OrOr|Bang|Tilde|Plus|Minus|Star|Slash|Percent|Caret|And|Or|Shl|Shr|PlusEq|MinusEq|StarEq|SlashEq|PercentEq|CaretEq|AndEq|OrEq|ShlEq|ShrEq|At|Dot|DotDot|DotDotDot|DotDotEq|Comma|Semi|Colon|PathSep|RArrow|LArrow|FatArrow|Pound|Dollar|Question|SingleQuote": true,

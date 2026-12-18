@@ -4185,3 +4185,9 @@ stmt.rs 現在由 parse_block 經 parse_inner_attrs_and_block、parse_block_comm
 `bun src/parser-fragment.ts` 從 parser/mod.rs 翻譯 SeqSep、expect 系列和 parse_paren_comma_seq 到 parse_seq_to_before_tokens 的呼叫鏈。以具名物件承接 tuple 的候選片段 59.26%。保留 PResult、FnMut、ThinVec 型別與 tuple 後 60.81%，原生 AOT 在 token_eq 讀取兩個 tag 時有 2 個 unknown-object。透過現有 check_noexpect 比較 token，最終片段 60.51%，ARM64 原生 causes 0、unknown 0、guarded 0、proven 409。
 
 PResult 以成功值表示，失敗拋出 SyntaxError，尚未翻譯錯誤復原。測試涵蓋空清單、多個識別字、尾端逗號、缺逗號和錯誤括號。114 檔 strict、14 個測試檔 84 項通過。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 在 hello.rs、根路徑及含中文與 emoji 的五陳述式輸入上輸出一致。測試入口已交給共用解析器處理空括號，仍自行處理 fn 和名稱，遇非空函式參數會拒絕。尚未接上 function.rs 的 parse_fn_params。
+
+### 泛型起點和複合運算子拆分
+
+從 token.rs 的 break_two_token_op 讀出所有拆分規則，保留 Rust 模式字串並在模組載入時轉為數字查表。直接展開為帶 K 前綴的陣列只有 58.77%，保留模式後片段 61.57%。列舉以動態鍵查找使原生 AOT 有一個 unknown-object，改為 Map 後消除。parser/mod.rs 加入 break_and_eat 和 eat_lt，片段 60.82%。只在拆 ASCII 運算子時使用一位元組的 start_point。名字後的 <<= 可依序拆出兩個 <，保留各自的 UTF-8 位置與游標狀態。
+
+114 檔 strict，4 個測試檔 31 項通過。ARM64 原生 causes 0、unknown 0、guarded 0、proven 425。QEMU x64 Bun 的 hello.rs 結果一致。此步僅檢查泛型起點，還沒翻譯泛型參數。
