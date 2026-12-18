@@ -1,5 +1,6 @@
 import {Pair} from "../src/stream";
-import {BlockCheckMode,Path} from "../output/rustc_ast/src/ast.partial";
+import {BlockCheckMode} from "../output/rustc_ast/src/ast.partial";
+import {PathStyle} from "../output/rustc_parse/src/parser/path.partial";
 import {Token,TokenKindValue} from "../output/rustc_ast/src/token.partial";
 import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
@@ -19,9 +20,9 @@ const name=p.parse_ident();
 if(!p.eat(exp.OpenParen) || !p.eat_noexpect(K.CloseParen))throw Error("parameters");
 const lo=p.token.span;
 if(!p.eat(exp.OpenBrace))throw Error("body");
-const mac=p.parse_ident();
+const path=p.parse_path(PathStyle.Expr);
 if(!p.eat(exp.Bang))throw Error("bang");
-const stmt=p.parse_stmt_mac(mac.span,[],Path.from_ident(mac));
+const stmt=p.parse_stmt_mac(path.span,[],path);
 if(stmt.kind.tag!=="MacCall" || stmt.has_trailing_semicolon())throw Error("stmt");
 const call=stmt.kind.data.mac;
 if(!call.args.need_semicolon() || !p.check(exp.Semi))throw Error("args");
@@ -33,8 +34,9 @@ function readLiteral(k:TokenKindValue){
  if(typeof k==="object" && "value" in k && k.tag===K.Literal) return k.value.symbol;
  throw Error("literal");
 }
-const id=call.path.as_single_argless_ident();
-if(!id || call.path.is_global())throw Error("path");
+const segments=call.path.segments;
+const id=segments[segments.length-1].ident;
+if(!id)throw Error("path");
 const span=call.span();
 console.log(name.name,id.name,readLiteral(tok.kind),span.lo,span.hi);
 if(!p.eat(exp.Semi))throw Error("semi");

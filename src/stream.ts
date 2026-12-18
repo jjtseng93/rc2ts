@@ -85,6 +85,7 @@ export class Stack<T> {
   private readonly values:T[]=[];
   static new<T>() { return new Stack<T>(); }
   len() { return this.values.length; }
+  get(i:number) { return this.values[i]; }
   last() { return new Last(this.values[this.len()-1]??null); }
   pop() { return this.values.pop()??null; }
   push(value:T) { this.values.push(value); }

@@ -29,6 +29,12 @@ export type { str, usize, u32 } from "./compat";
 export type BytePos = u32;
 export const BytePos = u32;
 export const Span = {
+  ctxt(_span:Span) { return 0; },
+  with_ctxt(span:Span,ctxt:number) {
+    if(ctxt!==0) throw Error("unsupported syntax context");
+    return span;
+  },
+  shrink_to_lo(span:Span):Span { return Span.with_hi(span,span.lo); },
   edition(span:Span) {
     return "edition" in span && span.edition!==undefined ? span.edition : DEFAULT_EDITION;
   },

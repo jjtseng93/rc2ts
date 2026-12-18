@@ -1,9 +1,10 @@
+import { clone, looks } from "../../../../src/parse-cursor";
 import { DelimArgs } from "../../../rustc_ast/src/ast.partial";
 import { IdentKind, Token, TokenKind as K, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
 import { Spacing, TokenCursor, TokenStream, TokenTree } from "../../../rustc_ast/src/tokenstream.partial";
 import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
 import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, token_eq } from "../../../../src/parse-compat";
-import { Ctor, Pair, Quad, Vec, Option, Err, debug_assert, assert, Box, Delimited, unexpected_any } from "../../../../src/stream";
+import { Ctor, usize, Pair, Quad, Vec, Option, Err, debug_assert, assert, Box, Delimited, unexpected_any } from "../../../../src/stream";
 
 export enum Capturing {
     No,
@@ -183,6 +184,7 @@ export class Parser {
             let fallback_span = self.token.span;
             next = new Pair(Token.new(next.first.kind, fallback_span), next.second);
         }
+        if (!(next.first instanceof Token)) throw Error("token");
         let kind = next.first.kind;
         let delim = open_delim(kind) ?? close_delim(kind);
         debug_assert(delim === null || !skip(delim));
@@ -250,6 +252,45 @@ export class Parser {
             }
         }
         return TokenStream.new(result);
+    }
+
+    public look_ahead<R>(dist: usize, looker: (token: Token) => R): R {
+        let self = this;
+        if (dist === 0) {
+            return looker(self.token);
+        }
+        let cursor = clone(self.token_cursor);
+        let i = 0;
+        let token = Token.dummy();
+        while (i < dist) {
+            token = cursor.next_and_bump().first;
+            if (!(token instanceof Token)) throw Error("token");
+            let delim = open_delim(token.kind) ?? close_delim(token.kind);
+            if (delim !== null && skip(delim)) {
+                continue;
+            }
+            i += 1;
+        }
+        return looker(token);
+    }
+
+    check_path_sep_and_look_ahead(looker: (token: Token) => boolean): boolean {
+        let self = this;
+        if (self.check(exp.PathSep)) {
+            if (self.may_recover() && self.look_ahead(1, looks(K.Colon))) {
+                debug_assert(!self.look_ahead(1, looker), "Looker must not match on colon");
+                return self.look_ahead(2, looker);
+            } else {
+                return self.look_ahead(1, looker);
+            }
+        } else {
+            return false;
+        }
+    }
+
+    is_import_coupler(): boolean {
+        let self = this;
+        return self.check_path_sep_and_look_ahead(looks(K.OpenBrace, K.Star));
     }
 
     public clear_expected_token_types() {

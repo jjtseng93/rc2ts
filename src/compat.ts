@@ -312,8 +312,8 @@ export function assert_eq(value: unknown, expected: null): void {
   if (value !== expected) throw new Error("assertion failed: expected None");
 }
 
-export function debug_assert(condition: bool): void {
-  if (!condition) throw new Error("Rust debug assertion failed");
+export function debug_assert(condition: bool, message = "Rust debug assertion failed"): void {
+  if (!condition) throw new Error(message);
 }
 
 export function unreachable(): never {

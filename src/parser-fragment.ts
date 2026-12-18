@@ -1,3 +1,4 @@
+import {lookPredicate} from "./lookahead";
 import {resolve} from "node:path";
 import {item,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
@@ -18,6 +19,9 @@ function type(t:Tokens) {
 function expr(t:Tokens):string {
   check(t.length,t);
   const raw=t.join("");
+  const predicate=lookPredicate(t);
+  if(predicate) return predicate;
+  if(t.length===1 && raw.startsWith('"')) return raw;
   if(t.at(-1)==="?") return expr(t.slice(0,-1));
   if(raw==="Err(err)") return "Err(err.error)";
   if(raw==="self.expected_ident_found_err()") return "self.psess.expected_ident_found_err(self.token.span)";
@@ -28,6 +32,24 @@ function expr(t:Tokens):string {
     const index=top(t,op);
     if(index<t.length) return expr(t.slice(0,index))+(op==="&&"?" && ":" !== ")+expr(t.slice(index+1));
   }
+  if(t[1]==="(" && t[2]==="&" && groupEnd(t,1)===t.length) return t[0]+"("+parts(t.slice(3,-1)).map(expr).join(", ")+")";
+  if(t[0]==="&") return expr(t.slice(1));
+  if(t[0]==="|" && t[2]==="|") return t[1]+" => "+expr(t.slice(3));
+  if(raw.endsWith(".clone()")) return "clone("+expr(t.slice(0,-4))+")";
+  if(t[0]==="token" && t[1]==="::") return "K."+t[2];
+  if(t[0]==="exp" && t[1]==="!") return "exp."+t[3];
+  if(raw.endsWith(".0")) return expr(t.slice(0,-2))+".first";
+  if(raw.startsWith("lettoken::")) {
+    const match=/^lettoken::OpenInvisible\(origin\)\|token::CloseInvisible\(origin\)=(\w+\.kind)$/.exec(raw);
+    check(match,t);
+    return "invisible("+match[1]+")";
+  }
+  if(raw==="origin.skip()") return "skip(delim)";
+  const lt=top(t,"<");
+  if(lt<t.length) return expr(t.slice(0,lt))+" < "+expr(t.slice(lt+1));
+  if(t[0]==="self" && t[1]==="." && t[3]==="(" && groupEnd(t,3)===t.length &&
+    ["look_ahead","check_path_sep_and_look_ahead","check"].includes(t[2]))
+    return "self."+t[2]+"("+parts(t.slice(4,-1)).map(expr).join(", ")+")";
   if(raw==="Vec::new()") return "Vec.new<TokenTree>()";
   if(raw==="self.token.kind.is_close_delim_or_eof()")
     return "(close_delim(self.token.kind) !== null || self.token.kind === K.Eof)";
@@ -41,7 +63,7 @@ function expr(t:Tokens):string {
     return expr(t.slice(5))+" === "+expr(t.slice(1,4));
   if(t[0]==="!" && t[1]!=="matches") return "!"+expr(t.slice(1));
   if((t[0]==="assert" || t[0]==="debug_assert") && t[3]!=="matches" && !raw.includes("matches!"))
-    return t[0]+"("+expr(t.slice(3,-1))+")";
+    return t[0]+"("+parts(t.slice(3,-1)).map(expr).join(", ")+")";
   const delim=/^([.\w]+)\.(open_delim|close_delim)\(\)\.is_some\(\)$/.exec(raw);
   if(delim) return delim[2]+"("+delim[1]+") !== null";
   const minus=top(t,"-");
@@ -50,12 +72,14 @@ function expr(t:Tokens):string {
     const m=/^debug_assert!\(!matches!\((\w+)\.0.kind,token::(\w+)\(origin\)\|token::(\w+)\(origin\)iforigin.skip\(\)\)\)$/.exec(t.join(""));
     check(m,t);
     check(m[2]==="OpenInvisible" && m[3]==="CloseInvisible",t);
-    return "let kind = "+m[1]+".first.kind;\nlet delim = open_delim(kind) ?? close_delim(kind);\n"+
+    return "if (!("+m[1]+'.first instanceof Token)) throw Error("token");\n'+
+      "let kind = "+m[1]+".first.kind;\nlet delim = open_delim(kind) ?? close_delim(kind);\n"+
       "debug_assert(delim === null || !skip(delim))";
   }
   if(t[0]==="matches") {
     check(t.slice(0,3).join("")==="matches!(" && t.at(-1)===")",t);
-    return parts(t.slice(3,-1)).map(expr).join(" === ");
+    const [value,patterns]=parts(t.slice(3,-1));
+    return parts(patterns,"|").map(p=>expr(value)+" === "+expr(p)).join(" || ");
   }
   const eq=top(t,"==");
   if(eq<t.length && t.slice(0,eq).join("")==="self.token")
@@ -71,11 +95,17 @@ function expr(t:Tokens):string {
 function statements(t:Tokens,tail:boolean,tuple=new Map<string,string>()):string[] {
   const lines:string[]=[];
   for(let i=0;i<t.length;) {
-    if(t[i]==="if" || t[i]==="loop") {
+    if(t[i]==="if" || t[i]==="loop" || t[i]==="while") {
       const start=top(t,"{",i),end=groupEnd(t,start);
       const other=t[end]==="else",after=other?groupEnd(t,end+1):end;
       const returns=other && tail && after===t.length;
-      lines.push(t[i]==="loop"?"for (;;) {":"if ("+expr(t.slice(i+1,start))+") {",
+      let cond=t[i]==="loop"?"":expr(t.slice(i+1,start));
+      if(cond.startsWith("invisible(")) {
+        const kind=cond.slice(10,cond.indexOf(")"));
+        lines.push("let delim = open_delim("+kind+") ?? close_delim("+kind+");");
+        cond=cond.replace("invisible("+kind+")","delim !== null");
+      }
+      lines.push(t[i]==="loop"?"for (;;) {":t[i]+" ("+cond+") {",
         ...statements(t.slice(start+1,end-1),returns,tuple).map(l=>"    "+l));
       if(other) lines.push("} else {",...statements(t.slice(end+2,after-1),returns,tuple).map(l=>"    "+l));
       lines.push("}");
@@ -101,6 +131,8 @@ function statements(t:Tokens,tail:boolean,tuple=new Map<string,string>()):string
       } else if(tuple.get(rhs)==="Spacing") {
         lines.push(lhs+" = Number("+rhs+");");
       } else lines.push((letBinding?"let ":"")+lhs+(add?" += ":" = ")+rhs+";");
+      if(rhs.endsWith(".next_and_bump().first"))
+        lines.push('if (!('+lhs+' instanceof Token)) throw Error("token");');
       if(rhs.endsWith(".inlined_next_and_bump()"))
         lines.push('if (!('+lhs+'.first instanceof Token)) throw Error("token");');
     } else if(s[0]==="return") lines.push("return "+expr(s.slice(1))+";");
@@ -118,7 +150,9 @@ function parameter(p:Tokens) {
     check(names.length===2 && names.every(a=>a.length===1),p);
     binding="{ first: "+names[0][0]+", second: "+names[1][0]+" }";
   } else check(colon===1,p);
-  return binding+": "+type(p.slice(colon+1));
+  const ty=type(p.slice(colon+1));
+  const callback=/^implFn(?:Once)?\((\w+)\)->(\w+)$/.exec(ty);
+  return binding+": "+(callback?"(token: "+callback[1]+") => "+type([callback[2]]):ty);
 }
 
 // Lower a lazy bool::then closure without allocating a callback. The failed
@@ -149,8 +183,8 @@ function thenBlock(t:Tokens) {
 
 function render(m:ReturnType<typeof item>,source:string[],required:Map<string,string>) {
   const {head,body}=m;
-  const fn=head.indexOf("fn"),name=head[fn+1],end=groupEnd(head,fn+2);
-  const params=parts(head.slice(fn+3,end-1));
+  const fn=head.indexOf("fn"),open=top(head,"(",fn+2),name=head.slice(fn+1,open).join(""),end=groupEnd(head,open);
+  const params=parts(head.slice(open+1,end-1));
   const result=type(head.slice(end+1)).replace(/^PResult<'a,(.*)>$/,"$1")
     .replace("(Ident,IdentKind)","{ id: Ident, kind: IdentKind }");
   const code:string[]=[];
@@ -191,7 +225,14 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
         if(type(types[i])==="Token") code.push('if (!('+binding[0]+' instanceof Token)) throw Error("token");');
       }
     }
-    if(body[0]==="match") {
+    if(name==="look_ahead<R>") {
+      // Keep the general cursor-clone path for every nonzero distance.
+      const first=groupEnd(body,top(body,"{"));
+      const second=groupEnd(body,top(body,"{",first));
+      check(body.slice(first,first+4).join("")==="ifdist==1" && body[second]==="let",body);
+      projection=[...body.slice(0,first),...body.slice(second)];
+      code.push(...statements(projection,true,tuple));
+    } else if(body[0]==="match") {
       const start=top(body,"{"),arms=parts(body.slice(start+1,-1));
       check(arms.length===2 && arms[0].slice(0,5).join("")==="Some(ident)=>" &&
         arms[1].slice(0,2).join("")==="None=>",body);
@@ -226,12 +267,13 @@ export async function parserFragment(input?:string) {
   const source=["use rustc_ast::DelimArgs;use rustc_errors::PResult;use crate::exp;","use rustc_ast::token::{self,IdentKind,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
     "use rustc_session::parse::ParseSess;use rustc_span::{ErrorGuaranteed,Ident,Span,Symbol};use token_type::TokenTypeSet;pub use token_type::{ExpKeywordPair,ExpTokenPair,TokenType};"];
   const out=[
+    'import { clone, looks } from "'+modulePath(target,resolve(import.meta.dir,"parse-cursor"))+'";',
     'import { DelimArgs } from "'+path("DelimArgs")+'";',
     'import { IdentKind, Token, TokenKind as K, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind","IdentKind","token::ident_of_kind_is_reserved")+'";',
     'import { Spacing, TokenCursor, TokenStream, TokenTree } from "'+path("TokenCursor","TokenStream","Spacing","TokenTree")+'";',
     'import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
     'import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, token_eq } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
-    'import { Ctor, Pair, Quad, Vec, Option, Err, debug_assert, assert, Box, Delimited, unexpected_any } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
+    'import { Ctor, usize, Pair, Quad, Vec, Option, Err, debug_assert, assert, Box, Delimited, unexpected_any } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
   ];
   const capturing=item(t,"enum","Capturing"),state=item(t,"struct","CaptureState");
   const active=parts(state.body).find(p=>p[0]==="capturing");
@@ -264,7 +306,7 @@ export async function parserFragment(input?:string) {
   source.push("}",impl.head.join(" ")+" {");
   for(const name of ["new","may_recover","parse_ident","parse_ident_common","ident_or_err","check","check_noexpect","eat_noexpect","eat","check_keyword",
     "eat_keyword","eat_keyword_noexpect","eat_forced_keyword_noexpect","check_or_expected","check_ident",
-    "bump_with","inlined_bump_with","bump","parse_delim_args","parse_delim_args_inner","parse_token_tree","clone_enclosing_delim","parse_tokens","clear_expected_token_types","approx_token_stream_pos"]) {
+    "bump_with","inlined_bump_with","bump","parse_delim_args","parse_delim_args_inner","parse_token_tree","clone_enclosing_delim","parse_tokens","look_ahead","check_path_sep_and_look_ahead","is_import_coupler","clear_expected_token_types","approx_token_stream_pos"]) {
     const start=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);
     if(impl.body.slice(start-4,start).join("")==="pub(crate)") source.push("pub(crate)");
     out.push("",render(item(impl.body,"fn",name),source,required));

@@ -1,7 +1,7 @@
 import { TokenKind as token, Delimiter } from "../../../rustc_ast/src/token.partial";
 import { Path, AttrVec, Block, BlockCheckMode, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "../../../rustc_ast/src/ast.partial";
 import { DUMMY_NODE_ID, Span, ThinVec, Box, Ok, matches, unsupported } from "../../../../src/ast";
-import { Parser as Base } from "./mod.partial";
+import { Parser as Base } from "./path.partial";
 
 export class Parser extends Base {
     parse_stmt_mac(lo: Span, attrs: AttrVec, path: Path): Stmt {

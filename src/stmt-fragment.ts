@@ -107,7 +107,7 @@ export async function stmtFragment(input?:string) {
     'import { Path, AttrVec, Block, BlockCheckMode, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "'+
       path("MacCall","MacCallStmt","Block","Stmt","StmtKind","MacStmtStyle","BlockCheckMode")+'";',
     'import { DUMMY_NODE_ID, Span, ThinVec, Box, Ok, matches, unsupported } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
-    'import { Parser as Base } from "'+path("Parser")+'";',"","export class Parser extends Base {",
+    'import { Parser as Base } from "'+path("PathStyle")+'";',"","export class Parser extends Base {",
   ];
   for(const name of ["parse_stmt_mac","mk_block","mk_stmt"]) {
     const i=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);

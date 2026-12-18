@@ -4163,3 +4163,11 @@ ast.rs 增加 StmtKind、BlockCheckMode、Stmt 的分號方法和函式、屬性
 token.rs 加入 ident_of_kind_is_reserved 與 Token 的關鍵字判斷。實例回呼初版 59.68%，改用 Ident 靜態轉接函式、保留 bool 並分開處理識別字和配對的回呼。mod.rs 加入 parse_ident、parse_ident_common 和 ident_or_err。一般保留字在允許復原時寫入 ParseSess.diagnostics，禁止復原或 ForcedKeyword 則拋錯且不推進。非識別字目前只回報 SyntaxError，尚未移植完整的 expected_ident_found 建議與復原。
 
 原生整合初測 causes 28。診斷物件改為持有 SyntaxError，將 Parser 的 Ok 與 token stream 分開，避免 Bun 合併識別字和 DelimArgs 回傳型別。Span.edition 顯式檢查可選欄位。最終 edition.rs 75.00%、symbol.rs 61.33%、token.rs 60.09%、parser/mod.rs 60.17%。107 檔 strict、13 個測試檔 75 項通過。parser、identifier 的 ARM64 原生 causes、unknown、guarded 皆為 0。hello.rs 及中文與 emoji 測資在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 結果相同。函式名和巨集名由 parse_ident 讀取，仍需翻譯 path.rs 以取代測試中的 Path.from_ident。
+
+### 路徑分段與 Parser 前瞻
+
+`bun src/parser-fragment.ts` 增加 look_ahead、check_path_sep_and_look_ahead 及 is_import_coupler。非零距離採用上游複製游標的一般分支，逐層複製位置並共用唯讀串流。尚未翻譯距離為 1 的快速分支。初測 59.99%，保留 debug_assert 訊息後通過。原生初測 causes 3，改以單一閉包工廠產生前瞻條件、檢查取出的 Token、以索引取得最後一段，最終 mod.rs 片段 60.03%。
+
+`bun src/path-fragment.ts` 選取 PathStyle、八個 Parser 方法和 chain_span。一般識別字由 parse_ident 讀取，路徑關鍵字另走 non_raw_ident 分支。保留根路徑、:: 分段、::: 診斷和 ::{ 或 ::* 前停止的行為。只涵蓋無泛型參數的原始碼路徑，遇到泛型參數分支拋錯，不含巨集替換、單冒號及角括號復原。path.rs 片段 64.51%。`bun src/stmt-fragment.ts` 改從 path 的 Parser 繼承，stmt.rs 片段 61.97%。
+
+113 檔 strict，14 個測試檔 79 項通過。parser ARM64 原生 causes 0、unknown 0、guarded 0、proven 387。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 對 hello.rs、::std::println! 和 crate::模組::印出! 的輸出一致，含 emoji 的中文呼叫範圍為 [14,58)。這是路徑解析測試，尚未進行名稱解析或巨集展開。測試仍自行吃掉驚嘆號、分號及函式大括號。
