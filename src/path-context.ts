@@ -1,6 +1,6 @@
 import {mappedValues} from "./callback-shape";
 import {namedTraitImpl,indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
-import {configure,enumBody,groupEnd,itemEnd,rustTokens} from "./rust";
+import {configure,enumBody,expressionEnd,groupEnd,itemEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
 // Collect only groups enclosing the requested token. Completed items in
@@ -440,20 +440,56 @@ function letShadow(t:string[],open:number,at:number,name:string) {
   return false;
 }
 
+function parameterBinds(header:string[],open:number,end:number,name:string,at?:number) {
+  let start=open+1,pattern=true;
+  for (let i=start;i<=end;i++) {
+    if (i===end || header[i]==="," || header[i]===":") {
+      if (pattern && bindsName(header,start,i,name,at)) return true;
+      pattern=header[i]===",";
+      start=i+1;
+      continue;
+    }
+    if (["(","[","{"].includes(header[i])) { i=groupEnd(header,i)-1; continue; }
+    if (header[i]==="<") { i=(turbofish(header,i)?.next ?? i+1)-1; continue; }
+  }
+  return false;
+}
+
 function parameterShadow(header:string[],name:string) {
   let open=2;
   if (header[open]==="<") open=turbofish(header,open)?.next ?? open;
-  if (header[open]!=="(") return false;
-  const end=groupEnd(header,open)-1;
-  let start=open+1,pattern=true;
-  for (let i=start;i<end;i++) {
-    if (["(","[","{"].includes(header[i])) { i=groupEnd(header,i)-1; continue; }
-    if (header[i]==="<") { i=(turbofish(header,i)?.next ?? i+1)-1; continue; }
-    if (pattern && header[i]===":") {
-      if (bindsName(header,start,i,name)) return true;
-      pattern=false;
+  return header[open]==="(" && parameterBinds(header,open,groupEnd(header,open)-1,name);
+}
+
+// Descend only into argument lists containing the query. Nested braces
+// have their own use frames and are inspected by tokenPathContext.
+function closureShadow(t:string[],open:number,at:number,name:string):boolean {
+  for (let i=open+1;i<at;i++) {
+    if (["(","[","{"].includes(t[i])) {
+      const end=groupEnd(t,i);
+      if (end>at) return t[i]!=="{" && closureShadow(t,i,at,name);
+      i=end-1;
+      continue;
     }
-    if (header[i]===",") { start=i+1; pattern=true; }
+    if (t[i]!=="|" || !["(","[","{","=",",",";",":","=>","move","async","return","|","&","mut"].includes(t[i-1])) continue;
+    const close=patternEnd(t,i+1,t.length,["|",";","=>",")","]","}"]);
+    if (t[close]!=="|") continue;
+    if (parameterBinds(t,i,close,name,at<close ? at : undefined)) {
+      if (at<close) return true;
+      let body=close+1;
+      // A nested closure's parameter commas are not argument separators.
+      while (t[body]==="|" || t[body]==="move" && t[body+1]==="|") {
+        if (t[body]==="move") body++;
+        const next=patternEnd(t,body+1,t.length,["|",";","=>",")","]","}"]);
+        if (t[next]!=="|") break;
+        body=next+1;
+      }
+      if (t[body]==="->") {
+        while (body<t.length && t[body]!=="{") body++;
+      }
+      if (body<=at && at<(t[body]==="{" ? groupEnd(t,body) : expressionEnd(t,body,","))) return true;
+    }
+    i=close;
   }
   return false;
 }
@@ -518,7 +554,7 @@ export function tokenPathContext(t:string[],at:number) {
       const count=types.length,previous=calls.length;
       const uses=blockUses(t,open,end,types,calls);
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
-      if (value && letShadow(t,open,at,first)) shadowDepth=frames.length;
+      if (value && (letShadow(t,open,at,first) || closureShadow(t,open,at,first))) shadowDepth=frames.length;
     }
   }
   const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;

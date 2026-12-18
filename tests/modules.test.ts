@@ -15650,3 +15650,54 @@ test("driver ice_path let chain keeps the function call and uses the binding in 
     expect(at("ice_path)\n")).toBeUndefined();
   }
 });
+
+test("closure patterns hide imported values only within the selected argument and body",async()=>{
+  const source=`use renamed::parse;
+    fn read() {
+      send(|parse| consume(parse), parse());
+      send(parse(), |(ref parse, _)| { consume(parse); parse::helper(); });
+      let _ = move |x: Result<u8, u8>, mut parse: usize| -> usize {
+        { use renamed::other as parse; parse(); }
+        consume(parse)
+      };
+      let _ = || parse();
+      let _ = |other| other | parse() | other;
+      let _ = |parse| move |a, b| consume(parse);
+      let _ = Callbacks { callback: |parse| consume(parse), fallback: parse() };
+      send(&|parse| consume(parse), parse());
+      parse();
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub fn parse() {} pub mod parse { pub fn helper() {} } pub fn other() {}",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const site of source.matchAll(/parse\(\)/g)) {
+      const inner=source.slice(0,site.index).endsWith("as parse; ");
+      expect(idx.resolvePathAt(file,site.index)?.name).toBe(inner ? "other" : "parse");
+    }
+    expect(idx.resolvePathAt(file,source.indexOf("parse::helper"))?.name).toBe("helper");
+    for (const site of source.matchAll(/consume\(parse\)/g)) expect(idx.resolvePathAt(file,site.index+8)).toBeUndefined();
+    for (const site of ["parse|", "parse, _", "parse: usize"]) expect(idx.resolvePathAt(file,source.indexOf(site))).toBeUndefined();
+  });
+});
+
+test("compiler closure parameters named ty hide the imported module inside expressions and blocks",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,opening,body] of [
+      ["rustc_hir_typeck/src/pat.rs","|ty| {","ty);"],
+      ["rustc_mir_build/src/thir/constant.rs","|ty| ty.kind()","ty.kind()"]
+    ]) {
+      const file=join(root,path),source=readFileSync(file,"utf8");
+      const start=source.indexOf(opening),read=source.indexOf(body,start+4);
+      expect(start).toBeGreaterThan(0);
+      expect(read).toBeGreaterThan(start);
+      expect(idx.resolvePath(file,["ty"])?.kind).toBe("mod");
+      expect(idx.resolvePathAt(file,start+1)).toBeUndefined();
+      expect(idx.resolvePathAt(file,read)).toBeUndefined();
+    }
+  }
+});
