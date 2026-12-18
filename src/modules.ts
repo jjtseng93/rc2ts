@@ -162,6 +162,7 @@ type SymbolDef = {
   kind: string;
   module?: Scope;
   companionMacro?:SymbolDef;
+  companionValue?:SymbolDef;
   sharedName?:boolean;
   macroRules?:Rule[];
   deriveRules?:Rule[];
@@ -332,6 +333,35 @@ function recordItemReplay(rules:Rule[],entry:ItemReplay) {
   entries.push(entry);
   itemReplays.set(rules,entries);
 }
+// Store the nominal declaration for impls, with separate value and macro
+// slots. A braced struct leaves the value slot free for a constant or fn.
+function registerDeclaration(scope:Scope,def:SymbolDef,earlier?:SymbolDef) {
+  const {name,kind}=def;
+  if (!earlier) { scope.names.set(name,def); return; }
+  earlier.sharedName=def.sharedName=true;
+  if (kind==="macro") {
+    if (earlier.companionMacro) throw new SyntaxError("重複宣告 "+name);
+    earlier.companionMacro=def;
+    return;
+  }
+  if (earlier.kind==="macro") def.companionMacro=earlier;
+  else {
+    const valueKinds=["fn","const","static"];
+    const isValue=valueKinds.includes(kind);
+    if (isValue!==valueKinds.includes(earlier.kind)) {
+      const type=isValue ? earlier : def;
+      if (type.companionValue || type.kind==="struct" && !type.braced)
+        throw new SyntaxError("重複宣告 "+name);
+      type.companionValue=isValue ? def : earlier;
+      type.companionMacro=earlier.companionMacro;
+      scope.names.set(name,type);
+      return;
+    }
+    if (kind==="const") return;
+  }
+  scope.names.set(name,def);
+}
+
 function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
   if (depth > 128) throw new SyntaxError("巨集展開過深");
 
@@ -534,16 +564,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (shape) def.deriveInput={paths:derivePaths,tokens:deriveAttrs.concat(tokens.slice(i,itemEnd(tokens,end))),...shape};
       }
       if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
-      // A public use must not silently drop another namespace of the same name.
-      if (earlier) earlier.sharedName=def.sharedName=true;
-      // An item macro lives in its own namespace regardless of declaration order.
-      if (earlier && kind==="macro") {
-        if (earlier.companionMacro) throw new SyntaxError("重複宣告 "+name);
-        earlier.companionMacro=def;
-      } else if (!earlier || kind!=="const" || earlier.kind==="macro") {
-        if (earlier?.kind==="macro") def.companionMacro=earlier;
-        scope.names.set(name,def);
-      }
+      if (kind==="struct" && !foreign && tokens[itemEnd(tokens,end)-1]==="}") def.braced=true;
+      registerDeclaration(scope,def,earlier);
       if (kind==="fn" && !depth && !foreign && tokens[end+2]==="(" && tokens[end+5]==="&" &&
           tokens[end+6]==="mut" && tokens[end-1]!=="unsafe" && tokens[end-1]!=="async") {
         const close=groupEnd(tokens,end+2);
@@ -711,7 +733,6 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             (def.genericFields ??= new Map()).set(tokens[j+1],{type,optional});
         }
       }
-      if (kind==="struct" && !foreign && tokens[itemEnd(tokens,end)-1]==="}") def.braced=true;
       if (kind==="struct" && vis==="pub" && !foreign && tokens[open]==="{") {
         const stop=groupEnd(tokens,open)-1;
         if (!depth) {
@@ -2394,6 +2415,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const sub = child(scope, name);
     if (sub && prefix) return moduleRef(sub);
     const def = scope.names.get(name) ?? inferred(scope,name,next);
+    if (!prefix && def?.companionValue) return reference(def.companionValue);
     const explicit = scope.uses.filter(u => !u.glob && u.local === name && name !== "_");
     // A direct use and a macro invocation must both see #[macro_export]
     // even when a sibling module hasn't been visited by an audit yet.
@@ -2430,7 +2452,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const u of scope.uses.filter(u => u.glob)) {
       const source = follow(scope, u.path, next, u.extern,true);
       if (!source || source.def.external) continue;
-      const item = member(source, name, next,prefix);
+      const item = member(source, name, next,prefix,scope);
       if (!item || !visible(item, scope)) continue;
       const binding=globBinding(scope,name,u.vis,item);
       if (item.def.kind === "macro") {
@@ -2476,9 +2498,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!visible(value,scope)) throw new SyntaxError("變體不可見 "+item.name);
     return value;
   }
-  function member(item: Resolved, name: string, seen: Set<string>,prefix=false): Resolved | undefined {
+  function member(item: Resolved, name: string, seen: Set<string>,prefix=false,from?:Scope): Resolved | undefined {
     if (item.def.module) {
-      const result=lookup(item.def.module,name,seen,prefix);
+      let result=lookup(item.def.module,name,seen,prefix);
+      // A private value cannot hide its public type from another module.
+      if (!prefix && from && result && !visible(result,from) &&
+          item.def.module.names.get(name)?.companionValue===result.def) {
+        const type=lookup(item.def.module,name,seen,true);
+        if (type && visible(type,from)) result=type;
+      }
       return result && item.route ? {...result,route:item.route+"::"+name} : result;
     }
     if (item.def.external) {
@@ -2632,7 +2660,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (let i=0;i<parts.length;i++) {
       if (!current) return;
       const name = parts[i];
-      current = member(current,name,seen,asPrefix || i+1<parts.length);
+      current = member(current,name,seen,asPrefix || i+1<parts.length,scope);
       if (current && !visible(current, scope)) throw new InvisiblePath("項目不可見 " + path.join("::"));
     }
     return current;
@@ -2680,7 +2708,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!glob.glob || glob===u) continue;
         const base=source(glob,i);
         if (!base || base.def.external) continue;
-        const item=member(base,first,new Set(),prefix);
+        const item=member(base,first,new Set(),prefix,scope);
         if (!item || !visible(item,scope) || (prefix && !hasTypeName(item))) continue;
         bindName(globs,first,item,"glob");
       }
@@ -2693,7 +2721,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     let item=frames.length ? blockBinding(scope,u,frames,cache,prefix || u.path.length>1) : undefined;
     if (!item) item=follow(scope,u.path,undefined,u.extern,prefix);
     else for (let i=1;i<u.path.length;i++) {
-      item=member(item,u.path[i],new Set(),prefix || i+1<u.path.length);
+      item=member(item,u.path[i],new Set(),prefix || i+1<u.path.length,scope);
       if (!item) return;
       if (!visible(item,scope)) throw new SyntaxError("項目不可見 "+u.path.join("::"));
     }

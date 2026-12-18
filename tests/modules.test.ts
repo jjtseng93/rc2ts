@@ -15291,6 +15291,76 @@ test("a named import reports a function, module and macro across reexports witho
   });
 });
 
+test("rustc_public imports ThreadLocalIndex as both a constant and a braced struct",()=>{
+  const base=join(process.cwd(),"compiler/rustc_public/src");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex("compiler","output",hostCfg(arch));
+    for (const file of ["compiler_interface.rs","crate_def.rs","abi.rs","ty/tys.rs","mir/alloc.rs","mir/mono.rs"]) {
+      const path=join(base,file),rs=readFileSync(path,"utf8");
+      const at=rs.indexOf("ThreadLocalIndex");
+      const provider={name:"ThreadLocalIndex",file:join(base,"lib.rs")};
+      expect(index.resolveImportAt(path,at)).toMatchObject({...provider,kind:"const",typeBinding:{...provider,kind:"struct"}});
+      const use=rs.indexOf("ThreadLocalIndex",at+1);
+      expect(index.resolvePathAt(path,use)).toMatchObject({...provider,kind:file==="compiler_interface.rs" ? "const" : "struct"});
+    }
+  }
+});
+
+test("type, value and macro declarations survive renaming in either declaration order",async()=>{
+  for (const reverse of [false,true]) {
+    const pair=["pub struct Tag { n: u8 }","pub const Tag: Tag = Tag { n: 1 };"];
+    const source=`use renamed::api::Marker as M;
+      use renamed::Tag::{self as TypeOnly};
+      use renamed::{Hidden, Visible};
+      fn f() { let m: M = M; M!(); }
+      fn block() { use renamed as dep; use dep::Hidden as Local; }
+      mod glob { use renamed::*; use self::Hidden as Other; }`;
+    await fixture({
+      "library/Cargo.toml":library,"library/src/lib.rs":`
+        ${reverse ? pair[1] : pair[0]} pub macro Tag() {} ${reverse ? pair[0] : pair[1]}
+        pub mod api { pub use crate::Tag as Marker; }
+        pub type Hidden = u8; const Hidden: u8 = 3;
+        pub fn Visible() {} type Visible = u8;`,
+      "demo/Cargo.toml":client,"demo/src/lib.rs":source
+    },async(root,out)=>{
+      const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+      const at=(s:string)=>idx.resolveImportAt(file,source.indexOf(s));
+      expect(at("Marker")).toMatchObject({kind:"const",typeBinding:{kind:"struct"},macro:{kind:"macro"}});
+      expect(at("TypeOnly")?.kind).toBe("struct");
+      expect(at("Hidden")?.kind).toBe("type");
+      expect(at("Local")?.kind).toBe("type");
+      expect(at("Other")?.kind).toBe("type");
+      expect(at("Visible")?.kind).toBe("fn");
+      expect(at("Visible")?.typeBinding).toBeUndefined();
+      for (const [site,kind] of [["M =","struct"],["M; M","const"],["M!","macro"]])
+        expect(idx.resolvePathAt(file,source.indexOf(site))?.kind).toBe(kind);
+    });
+  }
+});
+
+test("macro-generated lookahead functions retain their namesake enum and struct",async()=>{
+  const source=`use renamed::{Lit, LitStr};
+    struct Field { value: LitStr }
+    fn parse() { peek(LitStr); peek(Lit); let x = Lit::Str; }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":`
+      pub struct LitStr { repr: u8 }
+      pub enum Lit { Str }
+      macro_rules! lookahead { ($ty:ident) => { pub fn $ty() -> $ty { loop {} } } }
+      lookahead!(Lit);
+      lookahead!(LitStr);`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const [name,kind] of [["Lit","enum"],["LitStr","struct"]]) {
+      expect(idx.resolveImportAt(file,source.indexOf(name))).toMatchObject({kind:"fn",typeBinding:{kind}});
+      expect(idx.resolvePathAt(file,source.indexOf(name+")"))?.kind).toBe("fn");
+    }
+    expect(idx.resolvePathAt(file,source.indexOf("LitStr }"))?.kind).toBe("struct");
+    expect(idx.resolvePathAt(file,source.indexOf("Lit::"))?.variant).toBe("Str");
+  });
+});
+
 test("separate imports may share an alias across disjoint namespaces in either order",async()=>{
   for (const reverse of [false,true]) {
     const pair=["use renamed::call as p;","use renamed::tools as p;"];
