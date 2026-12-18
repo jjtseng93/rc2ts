@@ -277,6 +277,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `direct`。加上 `--expansions` 後，至少展開一次且每次都有來源的樣板列為 `expanded`。只有屬性輸入證據的列為 `attributeCandidates`。其餘列為 `unresolved`，包含只成功展開一部分的樣板。最外層 `missing` 仍代表未直接定位的數量。
 
+若屬性由 syn 解析具名欄位、以 ToTokens 轉交欄位值，再由 quote 呼叫另一個巨集，`attributeInputs[].forwarding` 可記錄欄位、剖析來源、函式路徑、輸出樣板和接收巨集。這份靜態證據不判定控制流程、識別字重寫或最終輸出，仍保留原本的候選分類。
+
 對於 `synstructure` 的 `bound_impl` 與 `gen_impl`，`resolveQuotePathsAt` 會依產生的方法或 impl 所宣告的泛型約束，在每個使用 derive 的模組查找關聯型別。約束需要插入動態 token 時會保留未確認狀態。
 
 若外層項目巨集把程式區塊傳入另一個本地 `macro_rules!`，位置查詢會依呼叫時可見的定義展開接收 `block` 的內層巨集，並比對標記前後的 token。內層捨棄的輸入不會被計為已定位。

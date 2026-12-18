@@ -1,4 +1,5 @@
 import {mappedValues} from "./callback-shape";
+import {attributeField} from "./attribute-fields";
 import {namedTraitImpl,indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
 import {identifierName,identifierToken,conditionalEnd,configure,enumBody,expressionEnd,groupEnd,itemEnd,pathMarker,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
@@ -362,7 +363,7 @@ export function attributeInputContext(source:string,offset:number,flags:Readonly
     const owner=macro.fn ? undefined : macro.owner;
     const context={...macro,path,attribute:undefined,owner,fn:t.slice(fn,body),
       ownerFrames:macro.frames,receiverArgs:undefined,mapped:undefined,valueCall:true};
-    return {macro,context};
+    return {macro,context,field:attributeField(t,open,at,next)};
   }
 }
 

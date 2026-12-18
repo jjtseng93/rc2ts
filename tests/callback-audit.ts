@@ -30,7 +30,8 @@ const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetO
   sources.crateSources,lockedDependencies(sources.locks),sources.outDirs,sources.macroEnv,{...sources.targets,published,sharedOutputs});
 type Site={file:string;line:number;offset:number;path:string;provider?:string;generatedSource?:NonNullable<ReturnType<typeof index.resolvePath>>["generatedSource"];traitDeclaration?:string;error?:string};
 const records:Site[]=[];
-const inputs:(Site & {attribute:string;macroFile?:string;fn:string;candidate:string})[]=[];
+type AttributeInput=NonNullable<ReturnType<typeof index.resolveAttributeInputAt>>;
+const inputs:(Site & {attribute:string;macroFile?:string;fn:string;candidate:string;forwarding?:AttributeInput["forwarding"]})[]=[];
 const expanded:(Site & {macro:string;bindingName?:string;producer?:string;callOffset?:number;occurrence:number;caller?:string;receiver?:string;parameter?:string;target?:string;targetKind?:string;inline?:string[];invocation?:number})[]=[];
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
@@ -78,9 +79,14 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
       const item=anonymous ? directive : index.resolvePathAt(src,offset);
       if (!item?.file) {
         const input=generic && index.resolveAttributeInputAt(src,offset);
-        if (input && input.candidate.file) inputs.push({...site,fn:input.fn,attribute:input.attribute.name,
-          macroFile:input.attribute.file && relative(process.cwd(),input.attribute.file),
-          candidate:relative(process.cwd(),input.candidate.file),traitDeclaration:input.candidate.traitDeclaration});
+        if (input && input.candidate.file) {
+          const route=input.forwarding;
+          inputs.push({...site,fn:input.fn,attribute:input.attribute.name,
+            macroFile:input.attribute.file && relative(process.cwd(),input.attribute.file),
+            candidate:relative(process.cwd(),input.candidate.file),traitDeclaration:input.candidate.traitDeclaration,
+            forwarding:route && {...route,parser:relative(process.cwd(),route.parser),emitter:relative(process.cwd(),route.emitter),
+              consumer:{...route.consumer,file:route.consumer.file && relative(process.cwd(),route.consumer.file)}}});
+        }
         if (expansions) for (const {macro,callOffset,occurrence,item:result,error,caller,producer,invocation,receiver} of index.resolveMacroPathsAt(src,offset))
           expanded.push({...site,macro,bindingName:anonymous || binding?.name.startsWith("$") ? result?.name : undefined,callOffset,occurrence,error,producer,invocation,receiver,caller:caller && relative(process.cwd(),caller),provider:result?.file && relative(process.cwd(),result.file),
             generatedSource:result?.generatedSource,traitDeclaration:result?.traitDeclaration});

@@ -17803,3 +17803,86 @@ test("generic member reports keep partial template failures and attribute candid
     expect(report.attributeInputs[0]).toMatchObject({attribute:"audit",fn:"direct",traitDeclaration:"Work"});
   });
 });
+
+test("attribute field evidence follows the parsed option and resolves the quoted macro in the consuming crate",async()=>{
+  const source=`use attrs::record as log;
+    trait Query { fn label(); }
+    #[log(tags(other = "🦀", display = %T::label()))] fn inspect<T: Query>() {}
+    #[log(tags(display = wrap(U::label())))] fn nested<U: Query>() {}`;
+  const parser=`pub struct Options { pub tags: Option<Tags> }
+    impl Parse for Options {
+      fn parse(input: ParseStream) -> Result<Self> {
+        let mut data = Self::default();
+        data.tags = Some(input.parse()?);
+        Ok(data)
+      }
+    }
+    pub struct Tags(Punctuated<Tag, Token![,]>);
+    impl Parse for Tags {
+      fn parse(input: ParseStream) -> Result<Self> {
+        let _ = input.parse::<kw::tags>();
+        let content;
+        syn::parenthesized!(content in input);
+        let entries = content.parse_terminated(Tag::parse, Token![,])?;
+        Ok(Self(entries))
+      }
+    }
+    impl ToTokens for Tags { fn to_tokens(&self, tokens: &mut TokenStream) { self.0.to_tokens(tokens) } }
+    struct Tag { name: Ident, expr: Option<Expr>, mode: Kind }
+    impl Parse for Tag {
+      fn parse(input: ParseStream) -> Result<Self> {
+        let name=input.parse()?;
+        let expr=if input.peek(Token![=]) {
+          input.parse::<Token![=]>()?;
+          if input.peek(Token![%]) { input.parse::<Token![%]>()?; }
+          Some(input.parse()?)
+        } else { None };
+        Ok(Self { name, expr, mode: Kind::Display })
+      }
+    }
+    impl ToTokens for Tag {
+      fn to_tokens(&self, tokens: &mut TokenStream) {
+        if let Some(ref v)=self.expr {
+          let key=&self.name;
+          let mode=&self.mode;
+          tokens.extend(quote! { #key = #mode #v })
+        }
+      }
+    }`;
+  const emitter=`use crate::options::Options;
+    pub fn emit(data: Options) -> TokenStream {
+      let meta=&data.tags;
+      quote!(::runtime::capture!(#meta))
+    }`;
+  for(const change of ["original","discard","other","ordinary","wrong-key","wrong-type"]) {
+    await fixture({
+      "attrs/Cargo.toml":manifest.replace("demo","attrs")+'\n[lib]\nproc-macro=true',
+      "attrs/src/lib.rs":`mod options; mod render;
+        #[proc_macro_attribute] pub fn record(data: TokenStream, item: TokenStream) -> TokenStream {
+          let data=syn::parse_macro_input!(data as options::Options);
+          render::emit(data)
+        }`,
+      "attrs/src/options.rs":change==="discard" ? parser.replace("#v }","0 }") : parser,
+      "attrs/src/render.rs":change==="other" ? emitter.replace("#meta","#unused") :
+        change==="wrong-key" ? emitter.replace("data.tags","data.unknown") :
+        change==="wrong-type" ? emitter.replace("use crate::options::Options;","struct Options;") : emitter,
+      "library/Cargo.toml":library,
+      "library/src/lib.rs":change==="ordinary" ? "pub fn capture() {}" : "#[macro_export] macro_rules! capture { ($($t:tt)*) => {} }",
+      "demo/Cargo.toml":manifest+'\n[dependencies]\nattrs={path="../attrs"}\nruntime={package="library",path="../library"}',
+      "demo/src/lib.rs":source
+    },async(root,out)=>{
+      const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+      const at=(name:string)=>idx.resolveAttributeInputAt(file,source.indexOf(name));
+      const input=at("T::label");
+      expect(input?.candidate.traitDeclaration).toBe("Query");
+      expect(at("U::label")?.forwarding).toBeUndefined();
+      if(change==="original") expect(input?.forwarding).toMatchObject({
+        parser:join(root,"attrs/src/options.rs"),emitter:join(root,"attrs/src/render.rs"),
+        group:"tags",key:"display",sigil:"%",expression:["T","::","label","(",")"],
+        list:"Tags",entry:"Tag",slot:"expr",path:["","runtime","capture"],chain:["record","emit"],
+        consumer:{file:join(root,"library/src/lib.rs"),name:"capture",kind:"macro"}
+      });
+      else expect(input?.forwarding,change).toBeUndefined();
+    });
+  }
+});
