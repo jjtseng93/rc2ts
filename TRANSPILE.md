@@ -3630,3 +3630,9 @@ ARM64 與 x64 分別核對 rustc_target/src/spec/tuple.rs、rustc_codegen_llvm/s
 rustc_data_structures 的 obligation_forest/tests.rs 使用 impl<'a> super::ForestObligation for &'a str，stable_hash/tests.rs 使用 impl StableHashCtxt for ()。舊邏輯把 & 和 ( 當成需要匯入的名稱。現在讓型別解析器處理引用與元組，只為具名組成型別查找來源。支援以 impl 開頭的檔案，並讓實作內的私有萬用匯入只查詢使用到的名稱，避免載入無關的子模組。
 
 測試涵蓋字串生命週期、空元組、元組內的匯入別名、缺失型別與未宣告的生命週期。33 項測試、589 個斷言和 313 檔嚴格型別檢查通過。ARM64 和 x64 各 43 個完整 TS，輸出樹不變。2,234 筆診斷只改變上述兩筆，接下來分別停在關聯型別 CacheKey 與 panic!，未重跑 Native AOT。
+
+## 2026-12-18 · 內嵌模組轉送外部套件結構（已解決具名欄位結構的型別轉送）
+
+rustc_codegen_cranelift/src/lib.rs 內的 prelude 透過 pub(crate) use cranelift_codegen::Context 轉送外部套件的結構。在純匯入的內嵌模組，現在可把具有具名欄位且無同名值或巨集的結構轉成 namespace 裡的 export type，連回鎖定套件的型別宣告。保留別名和生命週期、泛型順序。遇到單元結構、元組建構子或需要執行期實作的程式碼，仍需可執行的來源。
+
+22 項測試、1,817 個斷言與 313 檔嚴格型別檢查通過。雙架構重建各 43 檔完整 TS，輸出樹不變。2,234 筆診斷只改變一筆，通過 Context 後遇到 ir::function::Function 中的保留字模組路徑。未重跑 Native AOT。

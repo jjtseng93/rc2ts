@@ -5097,7 +5097,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     directives.packageNamespaces=packageNamespaces;
     prelude.delete("import type * as "+binding.local+" from "+JSON.stringify(spec)+";");
   }
-  if (!nested.length && !items.length && !implicit.size && directives.modules.every(m=>!m.vis && !m.body))
+  if (!items.length && !implicit.size && directives.modules.every(m=>!m.vis && !m.body))
     directives.onlyUses=true;
   // Prove erasure per binding. A function can read an imported type in
   // its signature and still call a different import from the same group.

@@ -17154,3 +17154,35 @@ test("unit, borrowed and tuple impl receivers import only their component types"
     expect(()=>render("pairs",s=>s.replace("(Entry,","(Missing,"))).toThrow("無法解析型別 Missing");
   });
 });
+
+test("inline reexports of named-field package structs preserve aliases without a runtime constructor",async()=>{
+  const source="pub mod bridge { pub(crate) use dep::{Config as Settings, Record}; }";
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\ndep={package="support",version="1"}',
+    "src/lib.rs":source,
+    "../support/Cargo.toml":'[package]\nname="support"\nversion="1.0.0"\nedition="2021"',
+    "../support/src/lib.rs":`mod data { pub struct Config { id: u32 } pub struct Record<'a,T> { value: &'a T } }
+      pub use crate::data::{Config,Record};
+      pub struct Constructor(pub u32);
+      pub struct Unit;`,
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../support")]);
+    const file=join(src,"src/lib.rs"),target=idx.target(file);
+    const render=(rs:string)=>translate(rs,target,idx.resolver(file,target,()=>undefined,true));
+    const ts=render(source);
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    expect(ts).toContain('export type Settings = import("support").Config;');
+    expect(ts).toContain('export type Record<$T0, $T1> = import("support").Record<$T0, $T1>;');
+    for (const id of ["Unit","Constructor"]) expect(()=>render(source.replace("{Config as Settings, Record}",id))).toThrow();
+    expect(()=>render(source.replace("; }","; pub fn construct() -> Settings { Settings::new() } }"))).toThrow();
+    await idx.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    const surface=readFileSync(join(out,paths.support[0]),"utf8");
+    for (const id of ["Config","Record"]) {
+      const key="type:support-1.0.0::data::"+id;
+      expect(surface).toContain(key);
+      expect(readFileSync(join(out,paths[key][0]),"utf8")).toContain("export type "+id);
+    }
+    expect(paths["demo::bridge::Settings"]).toBeUndefined();
+  });
+});

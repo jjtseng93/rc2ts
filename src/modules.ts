@@ -4954,6 +4954,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw new SyntaxError("匯入項目不是型別 "+u.local);
         }
         if (!u.vis && compatPath(def)) return false;
+        // An inline Rust facade becomes a TS namespace. Named-field
+        // structs have no value constructor binding to forward here.
+        if (nested.length && !block && directives.onlyUses && u.vis && !u.extern && u.local!=="_" &&
+            def.braced && !def.companionValue && !def.companionMacro && !def.defaults && !def.appliedDefaults &&
+            packageRoots.has(def.owner.crate.sourceRoot)) {
+          const ref=packageType(item);
+          if (ref) {
+            const args=Array.from({length:ref.lifetimes+ref.arity},(_,i)=>"$T"+i);
+            const generics=args.length ? "<"+args.join(", ")+">" : "";
+            declarations.push("export type "+tsName(u.local)+generics+" = import("+JSON.stringify(ref.spec)+")."+item.name+generics+";");
+            return true;
+          }
+        }
         const exportAlias=u.vis==="pub" && def.kind==="type" && directives.valueUses &&
           !directives.valueUses.has(u.local) && u.local!=="_";
         if ((!u.vis || exportAlias) && (arities?.size || exportAlias) &&
