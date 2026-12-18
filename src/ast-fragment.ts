@@ -88,9 +88,9 @@ function dataEnum(name:string,body:Tokens) {
     if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
     check(p[1]==="(" && groupEnd(p,1)===p.length,p);
     const args=parts(p.slice(2,-1));
-    if(args.length===2) return "    "+p[0]+": "+(p[0]==="Call"?"call":"dual")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
+    if(args.length===2) return "    "+p[0]+": "+(p[0]==="Call"?"call":p[0]==="Unary"?"unary":"dual")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     check(args.length===1,p);
-    const make=name==="StmtKind" && ["Expr","Semi"].includes(p[0])?"expr":name==="ExprKind" && p[0]==="MacCall"?"mac":name==="ItemKind"?"entry":p.slice(2,-1).join("")==="Span" && name!=="FnRetTy"?"marked":name==="FnRetTy"?"ret":name==="TyKind"?"arg":"variant";
+    const make=name==="ExprKind" && p[0]==="Lit"?"lit":name==="StmtKind" && ["Expr","Semi"].includes(p[0])?"expr":name==="ExprKind" && p[0]==="MacCall"?"mac":name==="ItemKind"?"entry":p.slice(2,-1).join("")==="Span" && name!=="FnRetTy"?"marked":name==="FnRetTy"?"ret":name==="TyKind"?"arg":"variant";
     return "    "+p[0]+": "+make+"<"+p.slice(2,-1).join("").replace(/^token::Lit$/,"Lit")+">()("+tag+"),";
   });
   return ["export const "+name+" = {",...fields,"};","export type "+name+" = Variant<typeof "+name+">;",""];
@@ -142,7 +142,7 @@ export async function astFragment(input?:string) {
   const out=[
     'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrKind, AttrStyle, AttrId,',
     '    unit, variant, arg, ret, marked, Variant, entry, PatKind,',
-    '    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, mac, expr, usize } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    '    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, expr, usize } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { Delimiter, Lit } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
     'const kw = { PathRoot: '+rootName+' };',"",
@@ -188,16 +188,16 @@ export async function astFragment(input?:string) {
   })),"");
   record("MacCall",["span"]);
   record("DelimArgs",["need_semicolon"]);
-  for(const name of ["StmtKind","BlockCheckMode","UnsafeSource","CoroutineKind","FnRetTy","Const","Safety"]) {
+  for(const name of ["StmtKind","BlockCheckMode","UnsafeSource","UnOp","CoroutineKind","FnRetTy","Const","Safety"]) {
     const def=item(t,"enum",name);
     source.push(def.tokens.join(" "));
-    if(name==="UnsafeSource" || name==="CoroutineKind") out.push(unitEnum(name,parts(def.body).map(p=>{
+    if(name==="UnsafeSource" || name==="UnOp" || name==="CoroutineKind") out.push(unitEnum(name,parts(def.body).map(p=>{
       check(p.length===1,p);
       return {name:p[0],docs:[]};
     })),"");
     else out.push(...dataEnum(name,def.body));
   }
-  for(const [name,tags] of [["ExprKind",["Array","Call","MethodCall","Tup","Lit","Block","Path","MacCall","Paren"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder"]],["ItemKind",["Fn"]]] as const) {
+  for(const [name,tags] of [["ExprKind",["Array","Call","MethodCall","Unary","Tup","Lit","Block","Path","MacCall","Paren"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder"]],["ItemKind",["Fn"]]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);

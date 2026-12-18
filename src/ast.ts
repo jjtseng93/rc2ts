@@ -38,16 +38,22 @@ export function entry<T>() {
   return <K extends string>(tag:K)=>(item:T)=>({tag,item});
 }
 export function dual<A,B>() {
-  return <K extends string>(tag:K)=>(first:A,second:B)=>({tag,fun:null,args:null,mac:null,first,second});
+  return <K extends string>(tag:K)=>(first:A,second:B)=>({tag,fun:null,args:null,mac:null,lit:null,first,second,op:null,operand:null});
 }
 export type PResult<T>=T;
 // Keep distinct payload types at a fixed offset for native inference.
 export function call<A,B>() {
-  return <K extends string>(tag:K)=>(fun:A,args:B)=>({tag,fun,args,mac:null,first:null,second:null});
+  return <K extends string>(tag:K)=>(fun:A,args:B)=>({tag,fun,args,mac:null,lit:null,first:null,second:null,op:null,operand:null});
 }
 export function mac<A>() {
-  return <K extends string>(tag:K)=>(mac:A)=>({tag,fun:null,args:null,mac,first:null,second:null});
+  return <K extends string>(tag:K)=>(mac:A)=>({tag,fun:null,args:null,mac,lit:null,first:null,second:null,op:null,operand:null});
 }
 export function expr<A>() {
   return <K extends string>(tag:K)=>(expr:A)=>({tag,data:null,expr});
+}
+export function lit<T>() {
+  return <K extends string>(tag:K)=>(lit:T)=>({tag,fun:null,args:null,mac:null,lit,first:null,second:null,op:null,operand:null});
+}
+export function unary<A,B>() {
+  return <K extends string>(tag:K)=>(op:A,operand:B)=>({tag,fun:null,args:null,mac:null,lit:null,first:null,second:null,op,operand});
 }

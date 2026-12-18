@@ -2,7 +2,11 @@ import {expect,test} from "bun:test";
 import {exprFragment} from "../src/expr-fragment";
 import {Session,CompilerInput,StripTokens,new_parser_from_source_str} from "../src/interface";
 import {exp} from "../src/quoted";
-import {Expr} from "../output/rustc_ast/src/ast.partial";
+import {Parser} from "../src/quoted";
+import {TokenStream,TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
+import {Vec} from "../src/stream";
+import {LitKind,Lit,TokenKind} from "../output/rustc_ast/src/token.partial";
+import {Expr,UnOp} from "../output/rustc_ast/src/ast.partial";
 import {Pair} from "../src/stream";
 import {literal} from "../src/matcher";
 
@@ -47,4 +51,45 @@ test("calls can be chained, terminated or left as a tail expression",()=>{
   expect(tail.kind.expr.kind.fun.kind.tag).toBe("Call");
   for(const text of ["{a(b c);}","{a.b();}","{f(x) + y;}","{a(,);}"])
     expect(()=>parser(text).parse_block()).toThrow();
+});
+
+test("string parsing keeps the original spelling and UTF-8 byte span",()=>{
+  for(const [text,symbol] of [['"中👩🏽‍💻\\n"','中👩🏽‍💻\\n'],['"中文字🙂"','中文字🙂']]){
+    const p=parser("  "+text+",");
+    const expr=p.parse_literal_maybe_minus();
+    expect(expr.span).toEqual({lo:2,hi:2+Buffer.byteLength(text)});
+    if(expr.kind.tag!=="Lit")throw Error("literal");
+    expect(expr.kind.lit.symbol).toBe(symbol);
+    expect(expr.kind.lit.kind).toEqual(LitKind.Str);
+    expect(p.check(exp.Comma)).toBe(true);
+    expect(parser(text).parse_expr().kind).toEqual(expr.kind);
+  }
+});
+
+test("a minus has its own span and missing literals leave the next token untouched",()=>{
+  const trees=new Vec<TokenTree>();
+  trees.push(TokenTree.token_alone(TokenKind.Minus,{lo:0,hi:1}));
+  trees.push(TokenTree.token_alone({tag:TokenKind.Literal,value:Lit.new(LitKind.Integer,"42",null)},{lo:1,hi:3}));
+  const expr=Parser.new(parser("").psess,TokenStream.new(trees),null).parse_literal_maybe_minus();
+  if(expr.kind.tag!=="Unary")throw Error("unary");
+  expect(expr.kind.op).toBe(UnOp.Neg);
+  expect(expr.span).toEqual({lo:0,hi:3});
+  expect(expr.kind.operand.span).toEqual({lo:1,hi:3});
+  expect(expr.kind.operand.kind.tag).toBe("Lit");
+  const p=parser("f()");
+  expect(p.parse_opt_token_lit()).toBeNull();
+  expect(()=>p.parse_token_lit()).toThrow();
+  expect(p.parse_expr().kind.tag).toBe("Call");
+});
+
+test("a raw string token retains the delimiter count and symbol through the parser",()=>{
+  const value=Lit.new({tag:LitKind.StrRaw,value:2},'a"#中🙂',null);
+  const span={lo:0,hi:Buffer.byteLength('r##"a"#中🙂"##')};
+  const stream=TokenStream.token_alone({tag:TokenKind.Literal,value},span);
+  const p=Parser.new(parser("").psess,stream,null);
+  const expr=p.parse_literal_maybe_minus();
+  if(expr.kind.tag!=="Lit")throw Error("literal");
+  expect(expr.kind.lit).toEqual(value);
+  expect(expr.span).toEqual(span);
+  expect(p.check(exp.Eof)).toBe(true);
 });

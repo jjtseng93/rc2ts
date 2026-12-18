@@ -6,8 +6,7 @@ import {Session,CompilerInput,StripTokens,new_parser_from_file} from "../src/int
 import {Parser,Edition,token,exp} from "../src/quoted";
 import {Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
 import {parse} from "../output/rustc_interface/src/passes.partial";
-import {Pair} from "../src/stream";
-import {Token} from "../src/mbe";
+import {MACRO_ARGUMENTS} from "../output/rustc_parse/src/lib.partial";
 
 const [,,path,inputPath]=process.argv;
 const file=String(path??"examples/rules.rs");
@@ -60,11 +59,10 @@ for(const item of krate.items){
           const mac=arg.kind.mac;
           if(!(mac instanceof MacCall))throw Error("mac");
           for(const segment of mac.path.segments)console.log(segment.ident.name);
-          const tt=mac.args.tokens.get(0);
-          if(!(tt instanceof Pair) || !(tt.first instanceof Token))throw Error("token");
-          const k=tt.first.kind;
-          if(typeof k!=="object" || !("value" in k) || k.tag!==token.Literal)throw Error("literal");
-          console.log(k.value.symbol);
+          const input=Parser.new(code.psess,mac.args.tokens,MACRO_ARGUMENTS);
+          const fmtstr=input.parse_literal_maybe_minus();
+          if(fmtstr.kind.tag!=="Lit" || !input.check(exp.Eof))throw Error("literal");
+          console.log(fmtstr.kind.lit.symbol);
         }
       }
     }

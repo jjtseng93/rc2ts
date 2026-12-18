@@ -19,3 +19,6 @@ export type {Option} from "./compat";
 export interface BlockParser {
   parse_block_common(lo:SourceSpan,mode:Mode,header:SourceSpan|null):{attrs:AttrVec,block:Block};
 }
+export {literal} from "./token-literal";
+export {type Lit} from "../output/rustc_ast/src/token.partial";
+export {UnOp} from "../output/rustc_ast/src/ast.partial";

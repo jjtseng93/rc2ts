@@ -1,3 +1,5 @@
+import {literal} from "./token-literal";
+export {literal};
 import {Token, TokenKind as K, close_delim} from "../output/rustc_ast/src/token.partial";
 import type {TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
 import type {Parser} from "./quoted";
@@ -93,7 +95,3 @@ export const ControlFlow={
   Break<T>(result:T):T{return result;},
   Continue():undefined{return undefined;}
 };
-export function literal(k:Token["kind"]){
- if(typeof k==="object" && "value" in k && k.tag===K.Literal)return k.value;
- return null;
-}

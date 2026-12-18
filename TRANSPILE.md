@@ -4361,3 +4361,11 @@ bun tests/expr-aot.ts /tmp/rc2ts-println.rs examples/hello.rs
 區塊運算式沿用 parse_block_common。這個方法由繼承運算式 parser 的陳述式 parser 提供，BlockParser 介面描述兩者之間的依賴。無屬性、無運算子的陳述式分支簡化為 parse_expr。巨集路徑用 Ident::with_span_pos 套用呼叫位置，目前只處理根語境。
 
 新片段相似度為 expand.rs 60.74%、macro_rules.rs 61.89%、expr.rs 62.37%、stmt.rs 60.41%、symbol.rs 61.42%。最初共用所有片段的資料欄位時出現 12 個 causes，分離 stmts 與 ast 欄位後能保留 for…of，八個 ARM64 原生入口都是 causes 0。expr 的 calls 為 unknown 2、guarded 0、proven 742。184 檔嚴格型別檢查和 28 檔 152 項測試通過。重測標準庫 println、自訂 forward、空參數及 emoji，ARM64 Bun、ARM64 原生、QEMU x64 Bun 結果一致，尚未測 x64 原生 AOT。內層 format_args_nl 尚待展開。
+
+### 格式字串的字面值解析（部分解決）
+
+expr 測試入口把內層巨集的 TokenStream 交給 Parser::new，呼叫從 rustc 翻譯出的 parse_literal_maybe_minus，從 ExprKind::Lit 取得 symbol 並檢查 EOF。parse_expr_bottom 也能辨識 literal token。此時保留原始跳脫拼法，尚待翻譯 format.rs 的 parse_args、字串解碼、附加換行以及格式模板處理。此測試入口只接受一個字面值。
+
+ast.rs 片段相似度 60.34%、expr.rs 片段 63.29%。Unary 與 Block、Path 共用欄位時產生 5 個 causes。把運算子和運算元移到獨立欄位後，8 個 ARM64 原生入口都是 causes 0，expr 的 calls 為 unknown 2、guarded 0、proven 751。185 檔嚴格型別檢查與 28 檔 155 項測試通過。Hello World、forward、空參數及 emoji 在 ARM64 Bun、ARM64 原生、QEMU x64 Bun 結果一致，未測 x64 原生 AOT。
+
+測試也確認 rustc_lexer 的 raw_double_quoted_string 與 number 仍會拋出 untranslated，rustc_parse 的 lexer 目前只轉換一般字串。原始字串及負數僅以手動建立的 token 測試 parser，從 .rs 輸入這兩種語法仍待支援。一般字串已從原始碼驗證中文、複合 emoji、跳脫字元和 UTF-8 位元組位置。
