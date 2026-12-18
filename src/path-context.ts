@@ -12,13 +12,21 @@ export function pathIdentifier(token:string|undefined) {
 // sibling blocks must not contribute a receiver or an inline module.
 function enclosingHeaders(t:string[],at:number) {
   const headers:{tokens:string[];open:number;end:number}[]=[];
-  let start=0,signatureStart=0;
+  let start=0,signatureStart=0,inSignatureGroup=false;
   for (let i=0;i<at;i++) {
-    if (t[i]===";") start=signatureStart=i+1;
+    if (t[i]===";") {
+      start=i+1;
+      if (!inSignatureGroup) signatureStart=start;
+    }
     if (!["(","[","{"].includes(t[i])) continue;
     const end=groupEnd(t,i);
     if (end<=at) {
-      if (t[i]==="{") start=signatureStart=end;
+      // A destructuring pattern in an earlier parameter does not end
+      // the signature. Nor does the separator in an array length.
+      if (t[i]==="{") {
+        start=end;
+        if (!inSignatureGroup) signatureStart=end;
+      }
       i=end-1;
       continue;
     }
@@ -29,7 +37,8 @@ function enclosingHeaders(t:string[],at:number) {
     if (t[i]==="{") {
       headers.push({tokens:t.slice(start,i),open:i,end});
       signatureStart=i+1;
-    }
+      inSignatureGroup=false;
+    } else inSignatureGroup=true;
     start=i+1;
   }
   if (t.slice(start,at).includes("use")) return;

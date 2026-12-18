@@ -412,9 +412,12 @@ function boundPaths(tokens:string[],paths:string[][]) {
       if (tokens[i]==="[" && tokens[i+1]==="const" && tokens[i+2]==="]") i+=3;
       const optional=tokens[i]==="?";
       if (optional) i++;
+      const absolute=tokens[i]==="::";
+      if (absolute) i++;
       const path=[tokens[i++]];
       while (tokens[i]==="::") { i++; path.push(tokens[i++]); }
       if (path.some(id=>!id || !/^\w+$/.test(id))) return;
+      if (absolute) path.unshift("");
       if (tokens[i]==="<") {
         const args=list(tokens,i);
         if (!args) return;

@@ -45,8 +45,7 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
     if (parameters) {
       if (t[i+1]!=="::" || t[i-1]==="::" || !parameters.has(identifierName(t[i]))) continue;
       if (t[end+1]==="::" && identifierToken(t[end]) && identifierToken(t[end+2])) end+=2;
-      const member=identifierName(t[end]);
-      if (!identifierToken(member) || !/^(?:[\p{Ll}_]|[\p{Lu}_0-9]+$)/u.test(member)) continue;
+      if (!identifierToken(t[end])) continue;
     } else if (absolute) {
       if (t[i]!=="::" || !leadingSeparator(t,i) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+1]) ||
           importKeyword(t,i+1)!==undefined) continue;

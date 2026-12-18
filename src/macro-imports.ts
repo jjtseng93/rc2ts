@@ -154,7 +154,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         pos=adjacentTypeEnd(args,pos);
         if (pos<=start) return -1;
       }
-      else if (kind === "ty" && ([",",";","=>","=",">","[","{"].includes(pattern[i+4]) ||
+      else if (kind === "ty" && ([",",";",":","=>","=",">","[","{"].includes(pattern[i+4]) ||
                (i+4 === pattern.length && ["",",",";"].includes(separator)))) {
         const stop = pattern[i+4] ?? (separator || ",");
         let depth = 0;

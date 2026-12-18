@@ -17683,3 +17683,47 @@ test("compiler trait arguments and higher-ranked impl predicates retain generic 
     }
   }
 });
+
+test("bounds survive destructured arguments and absolute trait paths in forwarded item macros",async()=>{
+  const source=`mod renamed { pub trait Read { type Value; } }
+    struct Pair { a: u8, b: u8 }
+    fn inspect<T: ::renamed::Read>(Pair { a, b }: Pair, x: T::Value) {}
+    fn length<U: ::renamed::Read>(values: [u8; U::SIZE]) {}
+    mod helpers;
+    crate::helpers::emit!(Vec<(u8,u16)> : decode);`;
+  const helpers=`macro_rules! emit {
+    ($ty:ty : $method:ident) => {
+      impl $ty {
+        fn $method<D>() -> D::Value where D: ::renamed::Read { loop {} }
+      }
+    };
+  }
+  pub(crate) use emit;`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub trait Read { type Value; const SIZE: usize; }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,"demo/src/helpers.rs":helpers
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const provider={file:join(root,"library/src/lib.rs"),traitDeclaration:"Read"};
+    expect(idx.resolvePathAt(file,source.indexOf("T::Value"))).toMatchObject({...provider,name:"Value"});
+    expect(idx.resolvePathAt(file,source.indexOf("U::SIZE"))).toMatchObject({...provider,name:"SIZE"});
+    const rows=idx.resolveMacroPathsAt(join(root,"demo/src/helpers.rs"),helpers.indexOf("D::Value"));
+    expect(rows.length).toBe(1);
+    expect(rows[0].item).toMatchObject({...provider,name:"Value"});
+  });
+});
+
+test("compiler generic projections retain solver parameters and list_fold type captures",()=>{
+  const root=join(process.cwd(),"compiler");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    const solver=join(root,"rustc_next_trait_solver/src/solve/eval_ctxt/mod.rs");
+    const input=readFileSync(solver,"utf8");
+    const offset=input.indexOf("I::Ty",input.indexOf("fn should_rerun_after_erased_canonicalization"));
+    expect(idx.resolvePathAt(solver,offset)).toMatchObject({name:"Ty",traitDeclaration:"Interner"});
+    const fold=join(root,"rustc_middle/src/ty/structural_impls.rs"),s=readFileSync(fold,"utf8");
+    const rows=idx.resolveMacroPathsAt(fold,s.indexOf("F::Error",s.indexOf("macro_rules! list_fold")));
+    expect(rows.length).toBe(6);
+    expect(rows.every(row=>row.item?.name==="Error" && row.item.traitDeclaration==="FallibleTypeFolder")).toBe(true);
+  }
+});

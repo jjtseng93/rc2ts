@@ -273,11 +273,11 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 查詢 [metadata 解碼](compiler/rustc_metadata/src/rmeta/decoder.rs) 的 `T::Value::decode` 時，解析器也會讀取方法與 impl 的 `where` 子句。此處 `T::Value<'tcx>: Decodable<M::Context>` 指向 [Decodable](compiler/rustc_serialize/src/serialize.rs)。省略引數時，僅採用無引數或 lifetime 寫法唯一的約束。
 
-使用 `bun tests/callback-audit.ts --generic-members --expansions --json` 搭配上述來源參數，按位置抽查泛型成員。先從每個檔案收集型別參數名稱，再找同名開頭的方法和常數路徑，因此也可能列出關聯型別或不同作用域的同名項目。結果分開列出直接定位、巨集展開及 `attributeInputs`。後者可透過 `resolveAttributeInputAt(file, offset)` 查詢屬性巨集及函式簽名中的候選宣告，不能證明巨集會保留該輸入，仍算在 missing 內。
+使用 `bun tests/callback-audit.ts --generic-members --expansions --json` 搭配上述來源參數，按位置抽查泛型成員。先從每個檔案收集型別參數名稱，再找同名開頭的方法、常數和關聯型別路徑，因此也可能列出不同作用域的同名項目。結果分開列出直接定位、巨集展開及 `attributeInputs`。後者可透過 `resolveAttributeInputAt(file, offset)` 查詢屬性巨集及函式簽名中的候選宣告，不能證明巨集會保留該輸入，仍算在 missing 內。
 
 若外層項目巨集把程式區塊傳入另一個本地 `macro_rules!`，位置查詢會依呼叫時可見的定義展開接收 `block` 的內層巨集，並比對標記前後的 token。內層捨棄的輸入不會被計為已定位。
 
-泛型成員查詢也會讀取 trait、impl、struct、enum 和 union 標頭的參數約束。例如 `trait HttpService<F: Framing>: Service<S = F::F>` 的 `F::F` 會指向 `Framing` 所宣告的關聯型別。
+泛型成員查詢也會讀取 trait、impl、struct、enum 和 union 標頭的參數約束。例如 `trait HttpService<F: Framing>: Service<S = F::F>` 的 `F::F` 會指向 `Framing` 所宣告的關聯型別。 解構參數和陣列長度不會截斷簽名。約束若以 `::` 開頭，會保留絕對路徑。
 
 若關聯型別的方法來自通用實作，例如 [查詢快取](compiler/rustc_query_impl/src/execution.rs) 的 `C::Key::try_recover_key`，解析器會核對呼叫端可見的 trait 和實作要求的每個約束。此例經由 `QueryKeyBounds` 同時取得 `StableHash` 和 `Debug`，因此可定位到 `DepNodeKey` 的方法宣告。需提供 `--library=../rust/library` 以解析標準庫。
 

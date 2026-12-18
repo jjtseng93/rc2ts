@@ -331,14 +331,24 @@ function macroInvocationPath(tokens:string[],start:number,last:number) {
 function hasAbsolutePath(t:string[]) {
   return t.some((v,i)=>v==="::" && leadingSeparator(t,i));
 }
-function recordItemReplay(rules:Rule[],entry:ItemReplay) {
-  if (!rules.some(({expansion:t})=>t.some((v,i)=>{
-    if (v==="::" && leadingSeparator(t,i)) return true;
+function replayableItem({expansion:t}:Rule) {
+  // A candidate receiver can also appear before its where clause. This
+  // filter retains tokens only. Resolution still checks the actual binder.
+  const parameters=new Set<string>();
+  for (let k=1;k<t.length;k++)
+    if (["<",","].includes(t[k-1]) && [":",">",","].includes(t[k+1])) parameters.add(t[k]);
+  return t.some((v,i)=>{
+    if (v==="::" && (leadingSeparator(t,i) || parameters.has(t[i-1]))) return true;
     if (v==="use" || v==="extern" && t[i+1]==="crate") return true;
     if (v===">" && t[i+1]==="::") return t.includes("as");
     if (v!=="=" && v!==":") return false;
     return ["<",","].includes(t[i-2]) || t[i-2]==="$" && ["<",",","("].includes(t[i-3]);
-  }))) return;
+  });
+}
+const replayableRules=new WeakMap<Rule[],boolean>();
+function recordItemReplay(rules:Rule[],entry:ItemReplay) {
+  if (!replayableRules.has(rules)) replayableRules.set(rules,rules.some(replayableItem));
+  if (!replayableRules.get(rules)) return;
   const entries=itemReplays.get(rules) ?? [];
   entries.push(entry);
   itemReplays.set(rules,entries);
