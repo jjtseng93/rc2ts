@@ -101,7 +101,7 @@ export type ResolveUse = {
   standardIdentity?:(binding:Use)=>"sharedBytes"|"copyEnum"|"never"|"boxedAny"|"boxedTrait"|undefined;
   standardBound?:(path:string[],binding?:Use,kind?:"iterator"|"auto",siblings?:Use[])=>{spec:string;name:string;empty:boolean;marker?:boolean;asBase?:()=>void}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;
-  implicitType?: (name:string,nested:string[])=>Use|undefined;
+  implicitType?: (name:string,nested:string[],trait?:boolean)=>Use|undefined;
   integerPattern?:(binding:Use,fields:string[])=>boolean;
   fieldAction?:(receiver:Use,field:string,method:string,trait:string,slot:string,dest:Use,flags:Use)=>
     {name:string;type:string}|undefined;

@@ -17075,3 +17075,57 @@ test("generic inherent impls distinguish local receivers, imports and trait obje
     expect(()=>render("child","dyn Action<'a> + '_")).toThrow("動態 trait 固有實作");
   });
 });
+
+test("impl trait lookup uses the edition prelude only for implicit names",async()=>{
+  const body="pub enum Target { A, B } impl Action for Target { fn call(&self) {} }";
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"pub mod auto; pub mod disabled; pub mod explicit; pub mod wrong;",
+    "src/auto.rs":body,
+    "src/disabled.rs":"#![no_implicit_prelude] "+body,
+    "src/explicit.rs":"use Action;",
+    "src/wrong.rs":"pub struct Action;",
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"',
+    "../sys/std/src/lib.rs":"pub mod prelude { pub mod rust_2024 { pub trait Action { fn call(&self); } } }",
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out,hostCfg("arm64"),undefined,join(src,"../sys"));
+    const resolver=(mod:string)=>{
+      const file=join(src,"src",mod+".rs");
+      return idx.resolver(file,idx.target(file),()=>undefined,true);
+    };
+    expect(resolver("auto").implicitType!("Action",[],true)?.path).toEqual(["","std","prelude","rust_2024","Action"]);
+    expect(resolver("auto").implicitType!("Action",[])).toBeUndefined();
+    for (const mod of ["disabled","wrong"]) expect(resolver(mod).implicitType!("Action",[],true)).toBeUndefined();
+    expect(idx.audit().records.find(r=>r.file.endsWith("explicit.rs"))?.status).toBe("unresolved");
+  });
+});
+
+test("a custom prelude supplies a local trait to an impl in another module",async()=>{
+  const body="pub enum Target { A, B } impl Action for Target { fn call(&self) {} }";
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"pub mod api; #[prelude_import] use crate::api::*; pub mod consumer;",
+    "src/api.rs":"pub trait Action { fn call(&self); }",
+    "src/consumer.rs":body,
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out),api=join(src,"src/api.rs"),file=join(src,"src/consumer.rs");
+    const ts=translate(readFileSync(api,"utf8"),idx.target(api),idx.resolver(api,idx.target(api),()=>undefined,true));
+    const impl=translate(body,idx.target(file),idx.resolver(file,idx.target(file),p=>p===api?ts:undefined,true));
+    expect(impl).toContain("Action & ThisType<Target>");
+    expect(impl).toContain("type Action");
+  });
+});
+
+test.skipIf(!existsSync("../rust/library/std/src/prelude/mod.rs"))("compiler impls select From and PartialEq from the Rust 2024 prelude",()=>{
+  const root=join(process.cwd(),"compiler"),lib=join(root,"../../rust/library");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,join(process.cwd(),"output"),hostCfg(arch,"linux"),undefined,lib);
+    for (const [path,name] of [["rustc_infer/src/infer/unify_key.rs","From"],
+        ["rustc_target/src/spec/tuple.rs","PartialEq"],["rustc_codegen_llvm/src/debuginfo/metadata.rs","PartialEq"]]) {
+      const file=join(root,path),resolve=idx.resolver(file,idx.target(file),()=>undefined,true);
+      const binding=resolve.implicitType!(name,[],true);
+      expect(binding?.path).toEqual(["","std","prelude","rust_2024",name]);
+      expect(idx.resolvePath(file,binding!.path)).toMatchObject({kind:"trait",name});
+    }
+  }
+},60000);

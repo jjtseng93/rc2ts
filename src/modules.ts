@@ -7387,7 +7387,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     };
     const joined=owner(resolve(file))?.fragments?.includes(resolve(file));
     const prelude=aliases && managed && sysroot.size>0;
-    if (joined || prelude || (aliases && managed)) resolveItems.implicitType=(name,nested)=>{
+    if (joined || prelude || (aliases && managed)) resolveItems.implicitType=(name,nested,trait)=>{
       if (nested.length) return;
       const standardName=prelude && name!=="Option" && /^[A-Z]/.test(name);
       const scope=scopeAt(nested);
@@ -7396,17 +7396,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // Reuse the same declaration as external consumers, never a value.
       if (aliases && managed) expandDeclarations(scope,new Set());
       const def=scope.names.get(name);
-      if (aliases && managed && def?.kind==="struct" &&
+      if (!trait && aliases && managed && def?.kind==="struct" &&
           !scope.inline.length && scope.crate.sourceRoot===root && declaredTypes(scope).has(name)) {
         const binding:Use={path:["self",name],local:name,vis:"",glob:false};
         localDeclarations.set(binding,def);
         return binding;
       }
-      if (!joined && !standardName) return;
+      if (!joined && !standardName && !trait) return;
       const existing=lookup(scope,name,new Set());
       // A use in another fragment is in scope in Rust, but the current
       // output still needs its own import. Do not duplicate public exports.
-      if (joined && existing && !existing.variant && !existing.def.module && hasTypeName(existing)) {
+      if (joined && existing && (!trait || existing.def.kind==="trait") && !existing.variant && !existing.def.module && hasTypeName(existing)) {
         for (const u of scope.uses) {
           if (!u.glob && u.local!==name) continue;
           const path=u.glob ? [...u.path,name] : u.path;
@@ -7414,6 +7414,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const candidate=imported(scope,binding);
           if (candidate && sameBinding(candidate,existing)) return binding;
         }
+      }
+      if (trait && !existing) {
+        // Only an impl header may request a prelude trait here. Rust use
+        // declarations never fall back to the prelude.
+        const provider=preludeItem(scope,name);
+        if (!provider || provider.variant || provider.def.kind!=="trait") return;
+        const custom=scope.crate.explicitPrelude;
+        const path=custom ? provider.via.crate===scope.crate
+          ? ["crate",...rustPath(provider.via,name).split("::").slice(1)]
+          : [...custom.path,name]
+          : ["",scope.typePrelude || "std","prelude","rust_"+scope.crate.edition,name];
+        const binding:Use={path,local:name,glob:false,vis:""};
+        const candidate=imported(scope,binding);
+        if (candidate && sameBinding(candidate,provider)) return binding;
+        return;
       }
       if (!standardName || scope.typePrelude===false || existing) return;
       const origin=scope.typePrelude ?? "std";

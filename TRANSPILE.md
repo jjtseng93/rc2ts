@@ -3618,3 +3618,9 @@ rustc_trait_selection/src/traits/mod.rs 透過 rustc_infer::traits::* 引入 Pre
 rustc_trait_selection 的 FulfillmentError、rustc_middle 的 Adjustment 等已改由固有實作查詢，仍未翻譯泛型固有實作和 dyn 方法。rustc_target/src/json.rs 能辨認本地 ToJson，停在有回傳值的方法。rustc_data_structures/src/stable_hash.rs 能辨認本地 StableHashCtxt，停在 panic 呼叫。尚未支援完整的方法本體或泛型本地 trait。
 
 兩架構各 43 檔完整 TS，輸出樹相同。2,234 筆診斷中 117 筆改變，仍有三筆來自標準 prelude 的 PartialEq 與 From。定稿後 18 項測試、279 個斷言及 313 檔嚴格型別檢查通過。未重跑 Native AOT。
+
+## 2026-12-18 · impl 標頭的預設 trait 匯入（已解決查找）
+
+impl 標頭現在查詢作用域的 prelude，要求名稱指向 trait 並核對產生的匯入路徑是否回到同一宣告。一般 use 不套用這項後備查詢。測試涵蓋自訂 prelude、停用隱含匯入、同名本地結構與明確 use。
+
+ARM64 與 x64 分別核對 rustc_target/src/spec/tuple.rs、rustc_codegen_llvm/src/debuginfo/metadata.rs 的 PartialEq，以及 rustc_infer/src/infer/unify_key.rs 的 From，均指向 Rust 2024 prelude 匯出的 trait。兩架構各 43 檔完整 TS 的輸出樹不變，2,234 筆診斷只改變這三筆，接著分別停在 TargetTuple、&Self 和不帶 self 的方法。25 項測試、215 個斷言與 313 檔嚴格型別檢查通過，未重跑 Native AOT。

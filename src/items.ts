@@ -268,12 +268,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const privateGlobs=typeGlobs.filter(u=>!u.vis);
   const mixedGlobs=privateGlobs.length && !nested.length && uses.some(u=>u.selfImport && !u.vis);
   const implicitTypes=new Set<string>();
-  function importedTypeName(name:string) {
+  function importedTypeName(name:string,trait=false) {
     if (implicitTypes.has(name)) return true;
     if (bindings.has(name)) return uses.some(u=>!u.glob && u.local===name);
     if (typeGlobs.length && resolveUse.globType?.(name,nested,typeGlobs)) return true;
     if (typeParams.has(name) || !/^[A-Za-z_]\w*$/.test(name)) return false;
-    const binding=resolveUse.implicitType?.(name,nested);
+    const binding=resolveUse.implicitType?.(name,nested,trait);
     if (!binding) return false;
     if (implicit.has(name)) throw new SyntaxError("隱含匯入名稱衝突 "+name);
     implicit.set(name,binding);
@@ -4668,7 +4668,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const local=!qualified && kind==="receiver" && localTypes.has(peek());
     if (!qualified && !local) {
       const name=peek();
-      if (!importedTypeName(name)) throw new SyntaxError((kind==="trait" ? "需要匯入 trait " : "需要匯入實作型別 ")+name);
+      if (!importedTypeName(name,kind==="trait")) throw new SyntaxError((kind==="trait" ? "需要匯入 trait " : "需要匯入實作型別 ")+name);
       return {name,code:type(),local:false};
     }
     const start=pos,path=segments();
