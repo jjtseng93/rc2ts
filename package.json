@@ -1,7 +1,7 @@
 {
   "name": "@drxiaozhi/rustc",
   "version": "0.1.0",
-  "description": "Experimental Bun-based Rust compiler. Currently supports Hello World only.",
+  "description": "A TypeScript port of the Rust compiler, powered by Bun.",
   "license": "(MIT AND (Apache-2.0 OR MIT))",
   "private": false,
   "publishConfig": {
