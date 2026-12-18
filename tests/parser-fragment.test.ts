@@ -1,0 +1,92 @@
+import {expect,test} from "bun:test";
+import {parserFragment} from "../src/parser-fragment";
+import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
+import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {ParseSess} from "../src/parse-compat";
+import {TokenKind as K,Token,IdentKind,LitKind,Lit} from "../output/rustc_ast/src/token.partial";
+import {Spacing,TokenStream,TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
+import {Parser,Recovery} from "../output/rustc_parse/src/parser/mod.partial";
+import {exp,TokenType as T} from "../output/rustc_parse/src/parser/token_type.partial";
+import {Pair,Vec} from "../src/stream";
+
+function parse(text:string) {
+  const psess=new ParseSess();
+  const lexer=new Lexer(psess,0,0,text,Cursor.new(text,FrontmatterAllowed.Yes),null);
+  return Parser.new(psess,lexer.lex_token_trees(false).tts,null);
+}
+
+test("selected Parser fields and expressions regenerate from upstream",async()=>{
+  const {target,ts}=await parserFragment();
+  expect(await Bun.file(target).text()).toBe(ts);
+  const source=await Bun.file("compiler/rustc_parse/src/parser/mod.rs").text();
+  const changed=await parserFragment(source.replace("parser.num_bump_calls = 0","parser.num_bump_calls = 3")
+    .replace("self.num_bump_calls += 1","self.num_bump_calls += 2")
+    .replace("in_fn_body: bool = false","in_fn_body: bool = true"));
+  expect(changed.ts).toContain("parser.num_bump_calls = 3");
+  expect(changed.ts).toContain("self.num_bump_calls += 2");
+  expect(changed.ts).toContain("in_fn_body: boolean = true");
+},20000);
+
+test("parser tracks failed expectations until a successful bump",async()=>{
+  const p=parse(await Bun.file("examples/hello.rs").text());
+  expect(p.num_bump_calls).toBe(0);
+  expect(p.prev_token.kind).toBe(K.Question);
+  expect(p.token.is_keyword("fn")).toBe(true);
+  expect(p.may_recover()).toBe(true);
+  p.recovery=Recovery.Forbidden;
+  expect(p.may_recover()).toBe(false);
+  expect(p.check_keyword(exp.Let)).toBe(false);
+  expect(p.eat(exp.OpenParen)).toBe(false);
+  expect(p.eat_noexpect(K.Eq)).toBe(false);
+  expect(p.expected_token_types.contains(T.Eq)).toBe(false);
+  expect(p.expected_token_types.contains(T.OpenParen)).toBe(true);
+  expect(p.expected_token_types.contains(T.KwLet)).toBe(true);
+  expect(p.eat_keyword(exp.Fn)).toBe(true);
+  expect(p.expected_token_types.is_empty()).toBe(true);
+  expect(p.prev_token.span).toEqual({lo:0,hi:2});
+  expect(p.token.is_ident_named("main")).toBe(true);
+  expect(p.token_spacing).toBe(Spacing.JointHidden);
+  p.bump();
+  expect(p.check_ident()).toBe(false);
+  expect(p.expected_token_types.contains(T.Ident)).toBe(true);
+  for(const expected of [exp.OpenParen,exp.CloseParen,exp.OpenBrace]) expect(p.eat(expected)).toBe(true);
+  expect(p.check_ident()).toBe(true);
+  expect(p.token.is_ident_named("println")).toBe(true);
+  p.bump();
+  expect(p.eat(exp.Bang)).toBe(true);
+  expect(p.eat(exp.OpenParen)).toBe(true);
+  expect(p.check_noexpect({tag:K.Literal,value:Lit.new(LitKind.Str,"Hello, world!",null)})).toBe(true);
+  p.bump();
+  for(const expected of [exp.CloseParen,exp.Semi,exp.CloseBrace]) expect(p.eat(expected)).toBe(true);
+  expect(p.check(exp.Eof)).toBe(true);
+  expect(p.num_bump_calls).toBe(12);
+  expect(p.token.span).toEqual({lo:43,hi:44});
+});
+
+test("dummy span fallback preserves the source stream and split-token accounting",()=>{
+  const v=Vec.new<TokenTree>();
+  v.push(TokenTree.token_joint(K.Bang,{lo:5,hi:6}));
+  const dummy=Token.dummy();
+  v.push(TokenTree.Token(dummy,Spacing.Alone));
+  const p=Parser.new(new ParseSess(),TokenStream.new(v),"test");
+  p.break_last_token=1;
+  p.bump();
+  expect(p.token.span).toEqual({lo:5,hi:6});
+  expect(dummy.span).toEqual({lo:0,hi:0});
+  expect(p.break_last_token).toBe(0);
+  p.bump_with(new Pair(Token.new({tag:K.Ident,first:"fn",second:IdentKind.ForcedKeyword},dummy.span),Spacing.Joint));
+  expect(p.num_bump_calls).toBe(1);
+  expect(p.eat_forced_keyword_noexpect("fn")).toBe(true);
+  expect(p.check(exp.Eof)).toBe(true);
+});
+
+test("Unicode names compare by token value and empty streams start at EOF",()=>{
+  const empty=parse("");
+  expect(empty.check(exp.Eof)).toBe(true);
+  expect(empty.num_bump_calls).toBe(0);
+  const p=parse("fn 名字(){}");
+  expect(p.eat_keyword_noexpect("fn")).toBe(true);
+  expect(p.token.span).toEqual({lo:3,hi:9});
+  expect(p.check_noexpect({tag:K.Ident,first:"名字",second:IdentKind.Raw})).toBe(false);
+  expect(p.eat_noexpect({tag:K.Ident,first:"名字",second:IdentKind.Normal})).toBe(true);
+});

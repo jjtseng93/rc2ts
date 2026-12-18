@@ -4123,3 +4123,11 @@ rustc_lexer 片段 61.30%。重建五個片段，86 檔 strict 和 55 項測試�
 初版跨過 Lit 宣告插入方法造成順序錯位，為 56.99%。同步調整兩邊的宣告順序，改用 this 及分開的 id、lt 配對函式後為 60.09%。這兩個呼叫位置刻意獨立，以免 Bun 合併兩組閉包。識別字和 exp.Fn 串接時也揭露兩種配對回傳物件欄位不同，現在共用 tok、kw、token_type 三個欄位，未使用的欄位為 undefined。token_type.rs 片段 60.03%。
 
 92 檔 strict 與四個測試檔 23 項通過。identifier、token-type、cursor 的 ARM64 原生 AOT 皆為 causes 0、unknown 0、guarded 0。identifier 在 ARM64 原生程式與 QEMU x64 Bun 對 hello.rs 的結果一致。
+
+### rustc_parse::Parser 初始化與 token 消耗
+
+`bun src/parser-fragment.ts` 選取 parser/mod.rs 的 Parser 欄位、Recovery、ClosureSpans 及 15 個方法。初始化讀入第一個 token 再將 num_bump_calls 歸零。比對失敗保留預期項目，成功推進時清空，並追蹤上一個 token 和間距。EOF 的 dummy span 以當前 token 的 span 補上，不變更共享串流。Span 僅支援根語法上下文，尚未處理 capture_state、restrictions 或完整診斷復原。相等比較涵蓋目前翻譯的 token 和常值，未展開的 MetaVarKind 等不透明值仍依物件身分比較。
+
+原生預檢最初 causes 39。通用物件比較會讓 Bun 假設物件可能在外部被改寫。以欄位比較取代後，另外在轉移 tuple 時驗證 Token、依 Rust 的複製語意重建 token，將兩種布林 match 分開編譯。保留角括號、閉包與函式狀態的初始宣告後，parser/mod.rs 片段 60.27%，token.rs 片段 60.02%。兩個檔案皆含匯入。
+
+重新生成七個片段，96 檔 strict 及十個測試檔共 63 項通過。parser、token-methods、identifier、cursor、tree 的 ARM64 Native AOT 皆為 causes 0、unknown 0、guarded 0。parser 在 ARM64 Bun、原生檔與 QEMU x64 Bun 上讀取 hello.rs 結果為 main 12 43 44 50，中文函式名和 emoji 字串測資為 名字 12 46 47 50。測試呼叫 Parser 方法，尚未翻譯 parse_item 或產生 AST。

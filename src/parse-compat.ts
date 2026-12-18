@@ -1,4 +1,4 @@
-export type { u8, Option } from "./compat";
+export type { u8, u16, Option } from "./compat";
 export type Symbol = string;
 
 // Root-context spans for the initial, unexpanded input file.
@@ -26,6 +26,7 @@ export type { str, usize, u32 } from "./compat";
 export type BytePos = u32;
 export const BytePos = u32;
 export const Span = {
+  is_dummy(s:Span) { return s.lo===0 && s.hi===0; },
   with_hi(start:Span,hi:number):Span { return {lo:start.lo,hi}; },
   to(start:Span,end:Span):Span { return {lo:start.lo,hi:end.hi}; },
   with_root_ctxt(lo: BytePos, hi: BytePos): Span {
@@ -113,18 +114,20 @@ export function pairRules<R extends Tagged>(
   };
 }
 
-// Exhaustive two-arm matches with either a constant or a unary payload handler.
-export function matchBool<T extends Tagged>(value:T, first:number|number[], yes:boolean,
-    last:number,no:boolean|((arg:Extract<T,{value:unknown}>["value"])=>boolean)):boolean {
-  // The generator verifies that there is exactly one payload variant.
-  // A callback consumes it in the last arm, a wildcard matches it in the first.
-  if (typeof value==="number") {
-    if (typeof first==="number" ? value===first : first.includes(value)) return yes;
-    if (value===last && typeof no==="boolean") return no;
-    throw Error("unmatched variant");
+// Keep constant and payload arms at separate call sites. Each generated
+// two-arm match has exactly one non-numeric variant.
+export function flag(value:Tagged,first:number,yes:boolean,last:number,no:boolean) {
+  if(typeof value!=="number") return yes;
+  if(value===last) return no;
+  throw Error("unmatched variant "+first);
+}
+export function matchBool<T extends Tagged>(value:T,first:number[],yes:boolean,last:number,
+    no:(arg:Extract<T,{value:unknown}>["value"])=>boolean):boolean {
+  if(typeof value==="number") {
+    if(first.includes(value)) return yes;
+    throw Error("unmatched variant "+last);
   }
-  if (typeof no==="boolean") return yes;
-  if (typeof value!=="object" || !("value" in value)) throw Error("missing payload");
+  if(typeof value!=="object" || !("value" in value)) throw Error("missing payload");
   return no(value.value as Extract<T,{value:unknown}>["value"]);
 }
 
@@ -173,4 +176,23 @@ export function lt<T extends Tagged,A extends number,B extends number,R>(
   if(value.tag===b && value.first instanceof Ident)
     return keep(Ident.new(value.first.name,value.first.span),value.second as Extract<T,{tag:B,second:number}>["second"]);
   return fallback;
+}
+
+// The current root-context representation of Ident compares names only.
+// Numeric variants need no allocation, even on a failed expectation.
+export function token_eq(a:Tagged,b:Tagged):boolean {
+  if(a===b) return true;
+  if(typeof a!=="object" || typeof b!=="object" || a.tag!==b.tag) return false;
+  if("first" in a && "first" in b && "second" in a && "second" in b) {
+    const same=a.first===b.first || (a.first instanceof Ident && b.first instanceof Ident && a.first.name===b.first.name);
+    return same && a.second===b.second && ("third" in a ? "third" in b && a.third===b.third : !("third" in b));
+  }
+  if(!("value" in a) || !("value" in b)) return false;
+  const x=a.value,y=b.value;
+  if(x===y) return true;
+  if(!x || !y || typeof x!=="object" || typeof y!=="object") return false;
+  if("kind" in x && "kind" in y && "symbol" in x && "symbol" in y && "suffix" in x && "suffix" in y)
+    return x.symbol===y.symbol && x.suffix===y.suffix && token_eq(x.kind as Tagged,y.kind as Tagged);
+  if("tag" in x && "tag" in y) return token_eq(x as Tagged,y as Tagged);
+  return false;
 }

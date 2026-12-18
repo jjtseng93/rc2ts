@@ -1,5 +1,5 @@
 // Partial translation by rc2ts. Token data, constructors and token operations.
-import { match, matchBool, Some, None, tag, cases, variants, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/parse-compat";
+import { match, matchBool, flag, Some, None, tag, cases, variants, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/parse-compat";
 
 export enum CommentKind {
     Line,
@@ -209,7 +209,7 @@ export function is_delim(self: TokenKindValue) {
 }
 
 function skip_origin(self: InvisibleOriginValue) {
-    return matchBool(self, InvisibleOrigin.MetaVar, false, InvisibleOrigin.ProcMacro, true);
+    return flag(self, InvisibleOrigin.MetaVar, false, InvisibleOrigin.ProcMacro, true);
 }
 
 export function skip(self: DelimiterValue) {

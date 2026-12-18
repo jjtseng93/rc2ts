@@ -55,7 +55,17 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 /tmp/rc2ts-cursor < examples/hello.rs
 ```
 
-這個游標提供 parser 所需的線性 token。尚未解析函式或展開巨集。
+用上述結果測試 Parser 的初始化、關鍵字和標點比對、錯誤預期集合與逐步推進。
+
+```sh
+bun src/token-type-fragment.ts
+bun src/parser-fragment.ts
+bun tests/parser-aot.ts < examples/hello.rs
+bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json tests/parser-aot.ts --outfile /tmp/rc2ts-parser
+/tmp/rc2ts-parser < examples/hello.rs
+```
+
+測試程式用翻譯後的 Parser 方法檢查 `fn`、名稱和空參數列表，再推進至 EOF。範例輸出 `main 12 43 44 50`，依序是名稱、推進次數、Parser 回填給 EOF 的起訖位置，以及前一個 token 的編號。這一步尚未建立函式 AST 或展開巨集。
 
 ## 更新與重新翻譯 rustc
 

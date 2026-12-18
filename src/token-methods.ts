@@ -110,7 +110,7 @@ export function tokenMethods(tokens:string[]) {
       requirePattern(!pending.size && (predicate || forward),body);
       lines.push("",(owner==="Delimiter"?"export function "+name:"function "+name+"_origin")+
         "(self: "+owner+"Value) {",
-        predicate?"    return matchBool(self, "+[...pairs,...(forward?[forward]:[])].join(", ")+");":
+        predicate?"    return "+(forward?"matchBool":"flag")+"(self, "+[...pairs,...(forward?[forward]:[])].join(", ")+");":
           "    return match(self, [\n        "+pairs.join(",\n        ")+",\n    ], "+forward+", None)!;","}");
     }
   }
