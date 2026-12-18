@@ -8024,6 +8024,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return reference({name,kind:def.traitValues!.get(name)!,owner:def.owner,vis:"pub",traitDeclaration:def.name,...generatedOrigin(def)});
   }
 
+  // Resolve a literal $crate path in a sysroot macro from its defining crate.
+  function resolveSysrootPath(name:string,segments:string[],namespace?:"macro"){
+    const crate=sysroot.get(name);
+    if(!crate || !segments.length)return;
+    const from=rootScope(crate),path=["crate",...segments.map(identifierName)];
+    const resolved=namespace==="macro"?macroPath(from,path,new Set()):follow(from,path);
+    if(!resolved || resolved.def.external || resolved.def.inferred)return;
+    const {def}=resolved;
+    return {...pathResult(resolved),canonical:rustPath(def.owner,def.name)};
+  }
+
   function resolvePath(file: string, path: string[], namespace?:"macro") {
     return resolveInScope(locate(resolve(file)),path.map(identifierName),namespace);
   }
@@ -9459,5 +9470,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, importMacroKind, externalImportMacro, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveFileImports, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolveSysrootPath, resolvePath, resolvePathAt, resolveAttributeInputAt, importMacroKind, externalImportMacro, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveFileImports, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }

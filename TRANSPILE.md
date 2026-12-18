@@ -4458,3 +4458,13 @@ tests/expr-aot.ts 將展開結果放回 _print 的引數，巨集名稱目前由
 Body 使用 interface 和 Body.id(self)，class 寫法最高測得 59.99%。初版 lower_body 將參數和運算式放在同一陣列，整合入口有 251 個 causes。改為具名欄位、在 owner 內循序查詢、分開配置參數後降為 0。限無參數、無合約且有本體的普通函式。未實作參數模式、協程與 intrinsic。try/finally 確保拒絕不支援輸入後也會還原 task_context。
 
 238 檔嚴格型別檢查、33 檔 184 項測試通過，含不同 owner 使用相同 local_id、錯誤 owner、還原狀態和上游變動。11 個 ARM64 原生入口 causes 均為 0，五組 expr 輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。尚未驗證 x64 原生 AOT。
+
+### 單檔前端和標準庫巨集定義
+
+`bun tests/expr-aot.ts examples/hello.rs` 現在呼叫 src/driver.ts 的 lowerCrate，回傳具備函式名稱、BodyId 和 HIR 本體的 LoweredCrate。測試遍歷 HIR 輸出診斷。用兩個檔案呼叫時仍保留自訂巨集測試，避免把任意巨集中的同名函式綁成 std 定義。
+
+`bun src/sysroot-macros.ts ../rust/library` 用現有 moduleIndex 從定義巨集的 crate 根解析 $crate 路徑，追蹤 std::io 的 pub use 到 std::io::stdio，並辨認 core::macros::builtin 的格式巨集。輸出到 output/@deps/sysroot-std/macros.data.ts 的是 Rust 原文與解析資料，沒有將標準庫函式本體翻成 TS，因此本步沒有新增 rustc 相似度分數。只支援指定的四個輸出巨集、固定路徑和一層轉送。現在能將空參數 println!() 展開為 print!("\\n")，也支援對應的 stderr 路徑。數字 DefId、完整 hygiene、任意名稱遮蔽和使用者巨集解析尚未實作，HIR 以已解析的符號路徑表示外部定義。
+
+原生 AOT 直接匯入 JSON 的測試有 14 個 causes。改用 TS 資料模組和翻譯的 RealFileLoader，將前端結果包在 LoweredCrate class，整合入口達 causes 0。未翻譯 checker，後續 THIR 需要用已解析的定義、呼叫和字面值建立所需的型別資訊。
+
+243 檔嚴格型別檢查、34 檔 187 項測試及另選的 4 項 modules 匯入測試通過。11 個 ARM64 原生入口均為 causes 0。四組單檔輸入和五組自訂巨集輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致，含混合 stdout/stderr 呼叫、空參數、Unicode 跳脫和複合 emoji。尚未測試 x64 原生 AOT。
