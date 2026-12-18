@@ -1,11 +1,11 @@
 import {mappedValues} from "./callback-shape";
 import {namedTraitImpl,indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
-import {conditionalEnd,configure,enumBody,expressionEnd,groupEnd,itemEnd,rustTokens} from "./rust";
+import {identifierName,identifierToken,conditionalEnd,configure,enumBody,expressionEnd,groupEnd,itemEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
 // A leading underscore is valid in a Rust name. A lone _ is a placeholder.
 export function pathIdentifier(token:string|undefined) {
-  return token!==undefined && token!=="_" && /^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(token);
+  return token!=="_" && identifierToken(token);
 }
 
 // Collect only groups enclosing the requested token. Completed items in
@@ -64,17 +64,17 @@ function headerStart(t:string[]) {
 
 // The module audit and positioned queries must see the same variant set.
 export function localEnumAt(t:string[],i:number,end:number) {
-  if (t[i]!=="enum" || !/^[a-zA-Z_]\w*$/.test(t[i+1] ?? "")) return;
+  if (t[i]!=="enum" || !pathIdentifier(t[i+1])) return;
   const brace=enumBody(t,i);
   if (brace<0 || brace>=end) return;
   const variants:string[]=[],last=groupEnd(t,brace)-1;
   for (let k=brace+1;k<last;) {
     if (t[k]==="#") { k=groupEnd(t,k+1); continue; }
-    variants.push(t[k++]);
+    variants.push(identifierName(t[k++]));
     while (k<last && t[k]!==",") k=["{","[","("].includes(t[k]) ? groupEnd(t,k) : k+1;
     k++;
   }
-  return {name:t[i+1],variants,last};
+  return {name:identifierName(t[i+1]),variants,last};
 }
 
 type LocalCall={frame:Use[];path:string[];args:string[]};
@@ -98,12 +98,12 @@ function blockUses(t:string[],open:number,end:number,types:LocalType[],calls?:Lo
     if (local) {
       types.push({impls,frame:d.uses,name:local.name,kind:"enum",variants:local.variants,methods});
       i=local.last+1;
-    } else if ((t[i]==="struct" || t[i]==="union") && /^[a-zA-Z_]\w*$/.test(t[i+1] ?? "")) {
-      types.push({impls,frame:d.uses,name:t[i+1],kind:t[i]==="struct" ? "struct" : "union",methods});
+    } else if ((t[i]==="struct" || t[i]==="union") && pathIdentifier(t[i+1])) {
+      types.push({impls,frame:d.uses,name:identifierName(t[i+1]),kind:t[i]==="struct" ? "struct" : "union",methods});
       i=itemEnd(t,i);
     } else if (constants && t[i]==="const" && pathIdentifier(t[i+1]) && t[i+2]===":" &&
         ["{",";","}","]"].includes(t[i-1])) {
-      constants.add(t[i+1]);
+      constants.add(identifierName(t[i+1]));
       i+=3;
     } else if (t[i]==="impl" && ["{",";","}","]","unsafe"].includes(t[i-1])) {
       const next=itemEnd(t,i);
@@ -154,7 +154,7 @@ export function qualifiedMember(t:string[],open:number) {
   do {
     const name=t[i++];
     if (!name?.startsWith("$crate:") && !pathIdentifier(name)) return;
-    trait.push(name);
+    trait.push(identifierName(name));
     if (t[i]!=="::") break;
     i++;
   } while (i<t.length);
@@ -164,7 +164,7 @@ export function qualifiedMember(t:string[],open:number) {
     i=args.next;
   }
   if (t[i]!==">" || t[i+1]!=="::" || !pathIdentifier(t[i+2])) return;
-  return {trait,name:t[i+2],end:i+2};
+  return {trait,name:identifierName(t[i+2]),end:i+2};
 }
 
 // A capture such as Table<$T:ty> in a matcher declares a fragment.
@@ -224,7 +224,7 @@ export function associatedBinding(t:string[],at:number) {
   if (open<1) return;
   let start=open-1;
   if (t[start]==="::") start--;
-  const id=(s:string)=>s?.startsWith("$crate:") || /^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(s ?? "");
+  const id=(s:string)=>s?.startsWith("$crate:") || pathIdentifier(s);
   if (!id(t[start])) return;
   const trait=[t[start]];
   while (t[start-1]==="::") {
@@ -242,7 +242,7 @@ export function associatedBinding(t:string[],at:number) {
   if (["fn","struct","enum","union","type","trait"].includes(t[before])) return;
   const args=turbofish(t,open);
   if (!args || args.next<=name+3 || variable && macroTemplateAt(t,at)===undefined) return;
-  return {trait,name:variable ? "$"+t[name] : t[name],start,operator};
+  return {trait:trait.map(identifierName),name:variable ? "$"+t[name] : identifierName(t[name]),start,operator};
 }
 
 // Select the leaf rather than resolving a local spelling a second time.
@@ -252,7 +252,7 @@ export function importContext(source:string,offset:number,flags:ReadonlySet<stri
   const index=offsets.indexOf(offset);
   if (index<0) return;
   const first=raw[index],marker="\0import";
-  if (first!=="*" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(first)) return;
+  if (first!=="*" && !identifierToken(first)) return;
   raw[index]=marker;
   const t=configure(raw,flags,true,true),at=t.indexOf(marker);
   if (at<0) return;
@@ -297,7 +297,7 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   let index=offsets.indexOf(offset);
   const separator=raw[index]==="::";
   if (separator) index++;
-  if (index<0 || raw[index]!=="<" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(raw[index] ?? "")) return;
+  if (index<0 || raw[index]!=="<" && !identifierToken(raw[index])) return;
   // Keep the source position through cfg filtering, even when two arms
   // contain identical expressions. This marker cannot be a Rust token.
   const first=raw[index],marker="\0path";
@@ -334,7 +334,7 @@ function implProjection(t:string[],open:number,end:number,name:string) {
 function textualDepth(t:string[],at:number,modules:number[]) {
   let depth=0,found:number|undefined;
   for (let i=0;i<at;i++) {
-    if (t[i]==="macro_rules" && t[i+1]==="!" && t[i+2]===t[at]) found=depth;
+    if (t[i]==="macro_rules" && t[i+1]==="!" && identifierName(t[i+2])===identifierName(t[at])) found=depth;
     if (!["(","[","{"].includes(t[i])) continue;
     const end=groupEnd(t,i);
     if (end<=at) i=end-1;
@@ -348,7 +348,7 @@ function textualDepth(t:string[],at:number,modules:number[]) {
 export function definingMacroCall(t:string[],at:number) {
   if (t[at]!=="$" || t[at+1]!=="crate" || t[at+2]!=="::") return false;
   let i=at+2;
-  while (t[i]==="::" && /^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(t[i+1] ?? "")) i+=2;
+  while (t[i]==="::" && pathIdentifier(t[i+1])) i+=2;
   return t[i]==="!" && ["(","[","{"].includes(t[i+1]);
 }
 
@@ -412,7 +412,7 @@ function annotatedType(t:string[],at:number,headers:NonNullable<ReturnType<typeo
 // constructors, qualified paths and labels in destructuring patterns.
 function bindsName(t:string[],start:number,end:number,name:string,at?:number) {
   for (let i=start;i<end;i++) {
-    if (t[i]!==name || at!==undefined && i!==at) continue;
+    if (identifierName(t[i])!==name || at!==undefined && i!==at) continue;
     if (t[i-1]==="::" || ["::","(","{",":","!"].includes(t[i+1]) && i+1<end) continue;
     return true;
   }
@@ -585,7 +585,7 @@ export function leadingSeparator(t:string[],sep:number) {
 }
 
 export function tokenPathContext(t:string[],at:number) {
-  const first=t[at];
+  const first=identifierName(t[at]);
   if (t[at-1]==="." || t[at-1]==="'") return;
   const qualified=qualifiedMember(t,at);
   const absolute=t[at-1]==="::";
@@ -595,7 +595,7 @@ export function tokenPathContext(t:string[],at:number) {
   const path=qualified?.trait ?? binding?.trait ?? [first];
   let receiverArgs:string[][]|undefined;
   let afterPath=at+1;
-  while (first!=="use" && !qualified && t[afterPath]==="::") {
+  while (t[at]!=="use" && !qualified && t[afterPath]==="::") {
     const args=turbofish(t,afterPath+1);
     if (args) {
       afterPath=args.next;
@@ -604,7 +604,7 @@ export function tokenPathContext(t:string[],at:number) {
     receiverArgs=args?.parts;
     const segment=t[afterPath+1];
     if (!pathIdentifier(segment)) return;
-    path.push(segment);
+    path.push(identifierName(segment));
     afterPath+=2;
   }
   if (absolute) path.unshift("");
@@ -629,7 +629,7 @@ export function tokenPathContext(t:string[],at:number) {
       case "mod":
         shadowDepth=undefined;
         moduleBraces.push(open);
-        modules.push(header[i+1]);
+        modules.push(identifierName(header[i+1]));
         frames.length=types.length=calls.length=0;
         constantFrame=undefined;
         owner=fn=undefined;

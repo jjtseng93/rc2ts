@@ -1,4 +1,4 @@
-import {groupEnd,itemEnd,rustTokens} from "./rust";
+import {identifierName,groupEnd,itemEnd,rustTokens} from "./rust";
 import {visibility,type Visibility} from "./use";
 
 type Pattern={kind:"param"} | {kind:"exact";path:string[]} | {kind:"slice";element:Pattern} | {kind:"named";path:string[];args:Pattern[]};
@@ -226,7 +226,7 @@ export function indexInherentFunctions(t:string[],start:number,end:number,table?
       // the first explicit argument when the function is used that way.
       const hasSelf=!!args && selfParameter(args.parts[0]);
       if (args && args.parts.every((p,i)=>i===0 && hasSelf || p.includes(":") && !p.slice(0,p.indexOf(":")).includes("self"))) {
-        const name=t[k+1];
+        const name=identifierName(t[k+1]);
         table ??= new Map();
         const entries=table.get(name) ?? [];
         entries.push({kind:"fn",pattern:target.pattern,path:target.path,vis:vis.scope,arity:args.parts.length,hasSelf});
@@ -290,19 +290,19 @@ export function traitValues(t:string[],start:number,defaults?:Set<string>,provid
       // can be overridden, and a where clause can constrain other types.
       const paths:string[][]=[];
       if (t[j+2]===":") boundPaths(t.slice(j+3,next-1),paths);
-      associated.set(t[j+1],paths);
+      associated.set(identifierName(t[j+1]),paths);
     }
     if (t[j]==="const" && t[j+2]===":") {
       if (provided) {
         // An equality inside the declared type is not an initializer.
         for (let k=j+3;k<next;k++) {
-          if (t[k]==="=") { provided.add(t[j+1]); break; }
+          if (t[k]==="=") { provided.add(identifierName(t[j+1])); break; }
           if (["(","[","{"].includes(t[k])) k=groupEnd(t,k)-1;
           else if (t[k]==="<") k=(list(t,k)?.next ?? next)-1;
         }
       }
-      names.set(t[j+1],"const");
-      if (t[i]==="default") defaults?.add(t[j+1]);
+      names.set(identifierName(t[j+1]),"const");
+      if (t[i]==="default") defaults?.add(identifierName(t[j+1]));
     }
     while (["const","async","unsafe"].includes(t[j])) j++;
     if (t[j]==="extern") {
@@ -310,9 +310,9 @@ export function traitValues(t:string[],start:number,defaults?:Set<string>,provid
       if (t[j]?.startsWith('"')) j++;
     }
     if (t[j]==="fn" && ["(","<"].includes(t[j+2])) {
-      if (t[next-1]==="}") provided?.add(t[j+1]);
-      names.set(t[j+1],"fn");
-      if (t[i]==="default") defaults?.add(t[j+1]);
+      if (t[next-1]==="}") provided?.add(identifierName(t[j+1]));
+      names.set(identifierName(t[j+1]),"fn");
+      if (t[i]==="default") defaults?.add(identifierName(t[j+1]));
     }
     i=next;
   }

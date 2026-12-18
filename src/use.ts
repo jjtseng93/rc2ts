@@ -1,6 +1,6 @@
 import type { TuplePattern } from "./tuple-enum";
 import type { IndexConstant } from "./index-type";
-import { groupEnd } from "./rust";
+import { groupEnd, identifierName, identifierToken } from "./rust";
 
 // Keep the Rust path until name resolution. A glob imports names into scope,
 // whereas a grouped self imports the module under its own name.
@@ -160,8 +160,8 @@ export function readDirective(tokens: string[], start: number, output: Directive
     skipComments();
     // Only the macro expander can produce this single synthetic token.
     if (tokens[i]?.startsWith("$crate:")) return tokens[i++];
-    if (!/^(?:r#)?[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(tokens[i] ?? "")) throw new SyntaxError("預期模組或項目名稱");
-    return tokens[i++].replace(/^r#/, "");
+    if (!identifierToken(tokens[i])) throw new SyntaxError("預期模組或項目名稱");
+    return identifierName(tokens[i++]);
   }
   let file: string | undefined;
   if (tokens[i] === "#" && tokens[i + 2] === "path") {

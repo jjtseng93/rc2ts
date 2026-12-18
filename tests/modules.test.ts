@@ -15637,6 +15637,56 @@ test("generic arguments and casts select types while lookahead and const express
   });
 });
 
+test("rustc_transmute imports inside mod r#ref resolve at both the declaration and use",()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_transmute/src/maybe_transmutable/tests.rs");
+  const rs=readFileSync(file,"utf8"),start=rs.indexOf("mod r#ref"),leaf=rs.indexOf("Reference;",start);
+  expect(start).toBeGreaterThan(0);
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch).add("test"));
+    const provider={name:"Reference",kind:"struct",file:join(root,"rustc_transmute/src/layout/mod.rs")};
+    expect(idx.resolveImportAt(file,leaf)).toMatchObject(provider);
+    expect(idx.resolvePathAt(file,rs.indexOf("Reference {",leaf))).toMatchObject(provider);
+    expect(idx.resolveImportAt(file,rs.indexOf("*;",start))).toMatchObject({glob:true,file,inline:[]});
+  }
+});
+
+test("raw names preserve their source spelling while lookup compares identifier names",async()=>{
+  const source=`use renamed::r#mod::{self as r#use, r#type as r#match, 選項};
+    use renamed::r#mod::選項::r#fn as 項目;
+    use renamed::r#mod::r#read as r#讀;
+    fn f() {
+      let text = r#"r#use::r#type()"#;
+      r#match();
+      r#use::r#type();
+      r#讀();
+      let _ = 選項::r#fn;
+      let _ = 項目;
+      let 讀 = 3;
+      let _ = r#讀;
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod r#mod;",
+    "library/src/mod.rs":"pub fn r#type() {} pub fn read() {} pub enum 選項 { r#fn }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(s:string)=>idx.resolvePathAt(file,source.lastIndexOf(s));
+    expect(idx.resolveImportAt(file,source.indexOf("r#match"))).toMatchObject({
+      name:"type",path:["renamed","mod","type"],local:"match",file:join(root,"library/src/mod.rs")
+    });
+    for (const s of ["r#match()","r#use::r#type()"]) expect(at(s)).toMatchObject({name:"type",kind:"fn"});
+    for (const s of ["選項::r#fn;","項目;"]) expect(at(s)).toMatchObject({name:"選項",variant:"fn"});
+    expect(at("r#讀()")).toMatchObject({name:"read"});
+    expect(at("r#讀;")).toBeUndefined();
+    expect(idx.resolvePathAt(file,source.indexOf("r#use::r#type"))).toBeUndefined();
+    expect(idx.resolvePath(file,["r#use","r#read"])).toMatchObject({name:"read"});
+    expect(idx.audit().records.every(r=>r.status==="resolved")).toBeTrue();
+  });
+  for (const word of ["self","Self","super","crate","_"])
+    expect(()=>readDirective(rustTokens("use r#"+word+" as alias;"),0,{uses:[],modules:[]})).toThrow("原始識別字");
+});
+
 test("looking up an imported macro first never consumes its pending use expansion",async()=>{
   const source=`use renamed::export_item as expose;
     expose!();
@@ -15659,6 +15709,30 @@ test("looking up an imported macro first never consumes its pending use expansio
       expect(records.map(r=>r.status)).toEqual(["resolved","resolved"]);
       expect(idx.audit().records.filter(r=>r.file==="demo/src/lib.rs")).toEqual(records);
     }
+  });
+});
+
+test("raw trait and macro names resolve through aliases and generated use items",async()=>{
+  const source=`use renamed::r#trait as r#impl;
+    use renamed::r#macro as r#match;
+    r#match!(renamed::r#async, r#loop);
+    fn f<T: r#impl<r#type = u8>>() {
+      <T as r#impl>::r#fn();
+      r#loop();
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub trait r#trait { type r#type; fn r#fn(); }
+      pub fn r#async() {}
+      #[macro_export] macro_rules! r#macro { ($path:path, $alias:ident) => { use $path as $alias; } }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(name:string)=>idx.resolvePathAt(file,source.indexOf(name));
+    expect(at("r#match!")).toMatchObject({name:"macro",kind:"macro"});
+    expect(at("r#loop()")).toMatchObject({name:"async",kind:"fn"});
+    expect(at("r#type =")).toMatchObject({name:"type",traitDeclaration:"trait"});
+    expect(at("<T as")).toMatchObject({name:"fn",traitDeclaration:"trait"});
   });
 });
 

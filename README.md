@@ -63,6 +63,8 @@ import { ParserToken as Token, TokenKind, type Span } from "api";
 
 這裡的 Token 有可執行的建構函式，Span 只有資料欄位。即使經過 `pub use` 改名也會保留這項差異。若只有轉送且不需要本地綁定，翻譯器可產生 `export { ... } from "..."`。不同提供模組會分開匯入，透過公開模組別名取得的項目仍沿用各自的完整路徑。
 
+Rust 的原始識別字可以用關鍵字命名，例如 [rustc_transmute 的測試](compiler/rustc_transmute/src/maybe_transmutable/tests.rs) 使用 `mod r#ref`。解析器保留原始 token 與位置，建立索引和比對名稱時才取出 `ref`。因此 `use r#mod::r#type as r#match;` 可用 `r#match()` 查到來源，`r#use` 仍會被辨認為名稱。查詢原始碼時請傳入 `r#` 開頭的 UTF-16 位置。
+
 空群組 `use api::Item::{};` 仍會檢查 `Item` 的來源和可見性。解析器依 rustc 規則將它視為私有的 `use api::Item::{self as _};`，不建立具名綁定。單獨的 `use {};` 和 `use ::{};` 沒有要檢查的項目。
 
 依目前上游的規則，`use api::inner::self;` 和 `use api::inner::{self};` 都從型別命名空間匯入 `inner`。可用 `use self as here;` 指向目前模組。只有 Rust 2015 可用 `use ::self as root;` 指向 crate 根，較新 edition 可寫 `use crate as root;`。

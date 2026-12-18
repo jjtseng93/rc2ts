@@ -26,6 +26,19 @@ export function rustTokens(source: string, keepComments = false, offsets?: numbe
   return result;
 }
 
+export function identifierToken(token:string|undefined) {
+  return token!==undefined && /^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(token);
+}
+
+// Keep raw tokens through parsing so r#use cannot start a directive.
+// Strip the prefix only when comparing or storing identifier names.
+export function identifierName(token:string) {
+  if (!token?.startsWith("r#") || !identifierToken(token)) return token;
+  const name=token.slice(2);
+  if (["_","crate","self","Self","super"].includes(name)) throw new SyntaxError("不可使用原始識別字 "+token);
+  return name;
+}
+
 const closers = new Map([["{","}"], ["[","]"], ["(",")"]]);
 export function groupEnd(tokens: string[], start: number): number {
   const expected = closers.get(tokens[start]);

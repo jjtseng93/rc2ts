@@ -1,5 +1,5 @@
 import {turbofish} from "./associated-functions";
-import { configure, expressionEnd, groupEnd, itemEnd } from "./rust";
+import { identifierToken, configure, expressionEnd, groupEnd, itemEnd } from "./rust";
 import { readDirective, visibility, type Directives } from "./use";
 
 // The import pass only needs macro_rules arms that emit module declarations
@@ -42,7 +42,7 @@ function repetition(tokens:string[], i:number) {
 // Delimiters and generic arguments belong to the current path, while the
 // next unconnected identifier begins a new capture.
 function adjacentTypeEnd(t:string[],i:number):number {
-  const id=(s:string)=>/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(s ?? "");
+  const id=identifierToken;
   while (t[i]==="&" || t[i]==="*") {
     const pointer=t[i++]==="*";
     if (!pointer && t[i]==="'" && id(t[i+1])) i+=2;
@@ -122,7 +122,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       else if (kind === "path") {
         if (args[pos] === "::") pos++;
         while (true) {
-          if (!/^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(args[pos] ?? "")) return -1;
+          if (!identifierToken(args[pos])) return -1;
           pos++;
           if (args[pos] !== "::") break;
           pos++;
@@ -158,7 +158,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         pos=expressionEnd(args,pos,stop,adjacent && i+4===pattern.length);
         if (pos<=start) return -1;
       }
-      else if ((kind === "ident" || kind === "ty") && /^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(args[pos] ?? "")) pos++;
+      else if ((kind === "ident" || kind === "ty") && identifierToken(args[pos])) pos++;
       else if (kind === "literal" && /^(?:["'0-9]|true$|false$)/.test(args[pos] ?? "")) pos++;
       else if (kind === "tt" && pos < args.length) pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
       else return -1;

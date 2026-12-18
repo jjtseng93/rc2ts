@@ -40,7 +40,7 @@ import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
 import { type Rule, importRules, expandImports } from "./macro-imports";
-import { enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
+import { identifierName, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
@@ -314,7 +314,7 @@ const includedModules=new WeakMap<string[],Map<number,string>>();
 type ItemReplay={scope:Scope;args:string[];tokens:string[];origin:string;depth:number};
 const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
 function macroInvocationPath(tokens:string[],start:number,last:number) {
-  const path=tokens.slice(start,last+1).filter(t=>t!=="::");
+  const path=tokens.slice(start,last+1).filter(t=>t!=="::").map(identifierName);
   if (tokens[start]==="::") path.unshift("");
   return path;
 }
@@ -374,7 +374,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
   let deriveHelpers:string[]|undefined;
   let attribute = false;
   function capture(start:number, end:number, attr:boolean) {
-    const path = tokens.slice(start,attr ? end : end-1).filter(t=>t!=="::");
+    const path = tokens.slice(start,attr ? end : end-1).filter(t=>t!=="::").map(identifierName);
     const args = tokens.slice(end+1,groupEnd(tokens,end)-1);
     const input = procInput(path,attr,args);
     if (!input) return;
@@ -542,8 +542,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
     }
     if (foreign && tokens[end]==="safe") end++;
-    const kind = tokens[end], name = tokens[end+(kind==="static" && tokens[end+1]==="mut" ? 2 : 1)];
-    if (["fn","struct","enum","type","const","trait","static","union","macro"].includes(kind) && name !== "_" && /^\w+$/.test(name ?? "")) {
+    const kind = tokens[end], name = identifierName(tokens[end+(kind==="static" && tokens[end+1]==="mut" ? 2 : 1)]);
+    if (["fn","struct","enum","type","const","trait","static","union","macro"].includes(kind) && pathIdentifier(name)) {
       if (kind === "fn" && procMacro !== undefined) {
         const id = procMacro || name;
         i = itemEnd(tokens,end);
@@ -795,11 +795,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (brace < 0) throw new SyntaxError("缺少列舉內容 " + name);
         for (let j=brace+1; j<tokens.length && tokens[j] !== "}";) {
           if (tokens[j] === "#") { j=close(j+1, "]"); continue; }
-          def.variants.push(tokens[j++]);
+          const variant=identifierName(tokens[j++]);
+          def.variants.push(variant);
           if (tokens[j]==="{" || tokens[j]==="(") def.unitOnly=false;
           if (tokens[j]==="{") {
             fields++;
-            (def.recordVariants ??= new Set()).add(tokens[j-1]);
+            (def.recordVariants ??= new Set()).add(variant);
           }
           if (tokens[j]==="(") {
             tuples=true;
@@ -808,7 +809,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
               while (tokens[field]==="#" && tokens[field+1]==="[") field=groupEnd(tokens,field+1);
               const index=def.parameters.indexOf(tokens[field]);
               const single=tokens[field+1]===")" || tokens[field+1]==="," && tokens[field+2]===")";
-              (def.variantParameter ??= new Map()).set(tokens[j-1],single ? index : -1);
+              (def.variantParameter ??= new Map()).set(variant,single ? index : -1);
             }
           }
           while (j<tokens.length && ![",","}"].includes(tokens[j])) {
@@ -953,7 +954,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
     }
     if (kind === "macro_rules" && name === "!") {
-      const macro = tokens[end+2];
+      const macro = identifierName(tokens[end+2]);
       const def: SymbolDef = {owner:scope,kind:"macro",vis:exported ? "pub" : "crate",name:macro};
       scope.localMacros.set(macro,def);
       if (exported) scope.crate.macros.set(macro,def);
@@ -981,7 +982,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     let invocation = end + Number(kind==="::");
     while (tokens[invocation+1] === "::") invocation+=2;
     if (tokens[invocation+1] === "!") {
-      const macro = tokens[invocation];
+      const macro = identifierName(tokens[invocation]);
       const path = invocation === end ? scope.uses.find(u=>u.local===macro && !u.extern)?.path : macroInvocationPath(tokens,end,invocation);
       const external = path && (path[0].startsWith("$crate:") || externAvailable(scope.crate,path[0]) || scope.crate.dependencies.has(path[0]))
         ? scope.crate.sourceRules(scope.crate,path)
@@ -1090,11 +1091,11 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
       j=local.last;
       continue;
     }
-    if (frames.length && (tokens[j]==="struct" || tokens[j]==="union") && /^[a-zA-Z_]\w*$/.test(tokens[j+1] ?? ""))
-      recordLocalType(scope,frames[0],tokens[j+1],tokens[j]);
+    if (frames.length && (tokens[j]==="struct" || tokens[j]==="union") && pathIdentifier(tokens[j+1]))
+      recordLocalType(scope,frames[0],identifierName(tokens[j+1]),tokens[j]);
     if (frames.length && tokens[j] === "mod" && tokens[j+2] === "{" && tokens[j-1] !== "::") {
       const end = groupEnd(tokens,j+2);
-      scope.localModules.push({name:tokens[j+1],body:tokens.slice(j+3,end-1),frame:frames[0],textual});
+      scope.localModules.push({name:identifierName(tokens[j+1]),body:tokens.slice(j+3,end-1),frame:frames[0],textual});
       j=end-1;
       continue;
     }
@@ -1168,7 +1169,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (tokens[i] === "#" && tokens[i+1] === "[") {
           const end = groupEnd(tokens,i+1);
           if (tokens[i+2] === "macro_export" && tokens[end] === "macro_rules" && tokens[end+1] === "!") {
-            const id = tokens[end+2];
+            const id = identifierName(tokens[end+2]);
             if (rules.has(id)) throw new SyntaxError("重複匯出巨集 " + name + "::" + id);
             const arms = importRules(tokens.slice(end+4,groupEnd(tokens,end+3)-1));
             if (arms.length) {
@@ -1178,7 +1179,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
           i=end;
         } else if (tokens[i]==="pub" && tokens[i+1]==="macro" && tokens[i+3]==="{") {
-          const id=[...modules,tokens[i+2]].join("::");
+          const id=[...modules,identifierName(tokens[i+2])].join("::");
           const end=groupEnd(tokens,i+3);
           const arms=importRules(tokens.slice(i+4,end-1));
           if (rules.has(id)) throw new SyntaxError("重複匯出巨集 " + name + "::" + id);
@@ -7865,7 +7866,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function resolvePath(file: string, path: string[], namespace?:"macro") {
-    return resolveInScope(locate(resolve(file)),path,namespace);
+    return resolveInScope(locate(resolve(file)),path.map(identifierName),namespace);
   }
 
   function resolvePathAt(file:string,offset:number) {
