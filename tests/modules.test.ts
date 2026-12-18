@@ -14438,17 +14438,18 @@ test("synstructure final impl quotes refer to one declaration per derived type, 
     pub fn entry(input: TokenStream) -> TokenStream {
       helper::MacroResult::into_stream(visit(input))
     }
-    fn visit(mut shape: synstructure::Structure<'_>) -> TokenStream {
+    fn visit(input: synstructure::Structure<'_>) -> TokenStream { implement(input, Mode::Standard) }
+    fn implement(mut shape: synstructure::Structure<'_>, mode: Mode) -> TokenStream {
       let unrelated=quote! { <A as ::api::Factory>::make() };
-      shape.bound_impl(quote!(Walk),quote! {
-        fn walk() { <B as ::api::Factory>::make() }
+      shape.bound_impl(quote!(::api::Walk<::api::Context>),quote! {
+        fn walk(input: &::api::Value) { <B as ::api::Factory>::make() }
       })
     }`;
   await fixture({
     "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
     "macros/src/lib.rs":source,
     "library/Cargo.toml":library,
-    "library/src/lib.rs":"pub trait Factory { fn make(); }",
+    "library/src/lib.rs":"pub trait Factory { fn make(); } pub trait Walk<T> {} pub struct Context; pub struct Value;",
     "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\napi={path="../library",package="library"}',
     "demo/src/lib.rs":`use macros::Walk as Walkable;
       #[derive(Walkable)] struct Empty;
@@ -14459,6 +14460,12 @@ test("synstructure final impl quotes refer to one declaration per derived type, 
     const index=moduleIndex(root,out),file=join(root,"macros/src/lib.rs");
     const paths=(needle:string)=>index.resolveQuotePathsAt(file,source.indexOf(needle),join(root,"demo/src/lib.rs"));
     expect(paths("<A as")).toEqual([]);
+    expect(paths("::api::Factory")).toEqual([]);
+    for (const name of ["Walk","Context","Value"]) {
+      const direct=paths("::api::"+name);
+      expect(direct.map(x=>x.receiver)).toEqual(["Empty","Pair","Either"]);
+      for (const result of direct) expect(result.item).toMatchObject({name,file:join(root,"library/src/lib.rs")});
+    }
     const calls=paths("<B as");
     expect(calls.map(x=>x.receiver)).toEqual(["Empty","Pair","Either"]);
     for (const call of calls) expect(call.item).toMatchObject({file:join(root,"library/src/lib.rs"),traitDeclaration:"Factory"});

@@ -3426,3 +3426,11 @@ Linux、Windows 的 ARM64 和 x64 各抽查 53 處 `::std::`，17 處直接引�
 上輪 36 處 `::std` 樣板在 Linux 和 Windows 的 ARM64、x64 各以指定呼叫端驗證，合併 rustc_index 預設及 rustc_randomized_layouts 設定，每組 121 筆均找到標準庫來源。涵蓋 rustc_span 的 hygiene.rs、rustc_target 的 wasm.rs、rustc_pattern_analysis 的 intersection.rs 等。141 項測試與 1,731 項斷言通過，313 檔嚴格型別檢查通過。
 
 新增 `--absolute --expansions` 擴及其他 crate。Linux ARM64 在預設功能、compiler-targets 與 intersection.rs 測試入口下共掃到 148 處，26 處直接定位，58 處樣板展開 8,748 筆均有來源。其餘 64 處包含未啟用的分支和未支援的程序巨集。這項抽查只統計可辨識的路徑開頭。
+
+### synstructure 最終實作的絕對路徑（已支援字面路徑）
+
+`bound_impl` 的第一個 quote 會提供 trait 及其泛型引數，第二個提供實作內容。現在兩者可各自定位字面絕對路徑，並沿著傳遞 Structure 和模式參數的尾端呼叫找到共用實作。未輸出的輔助 quote 不計入。這項支援尚未涵蓋任意插值與依欄位屬性篩選的程式碼。
+
+前一階段整樹稽核與先前 Linux 五組、Windows 雙架構結果逐位元組相同。ARM64、x64 各重建的 43 檔和 2,234 筆診斷相同，未重跑 Native AOT。這一階段只調整位置查詢，56 項相關測試、872 項斷言及 313 檔嚴格型別檢查通過。
+
+相同 Linux ARM64 設定的 148 處中，26 處直接定位，84 處樣板產生 21,011 筆展開結果，均有來源。剩餘 38 處在這組設定下未取得來源。這是按查詢紀錄計數，同一個型別在不同編譯目標出現時可重複計入。

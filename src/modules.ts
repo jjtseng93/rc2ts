@@ -1,6 +1,6 @@
 import type {DependencyPins,LockWorkspace} from "./source-options";
 import { renderMarkers } from "./marker-trait";
-import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
+import {literalQuotePath,deriveHandlers,deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
 import {leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
@@ -7836,9 +7836,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
     }
     const qualified=qualifiedMember(raw,pos);
-    const handler=qualified && deriveImplQuote(raw,pos);
+    const absolute=raw[pos-1]==="::";
+    if (absolute && !leadingSeparator(raw,pos-1)) return results;
+    const handler=(qualified || absolute) && deriveImplQuote(raw,pos);
     const parsed=qualified && raw[pos-3]==="parse_quote";
-    if (raw[pos-1]==="::" && !leadingSeparator(raw,pos-1)) return results;
     if (handler || parsed || deriveQuote(raw,pos)) {
       raw[pos]=marker;
       const active=configure(raw,locate(source).crate.cfg,true,true);
@@ -7846,8 +7847,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (at<0) return results;
       active[at]=first;
       const parameters=parsed && deriveParameterQuote(active,at);
-      const quote=parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
-        handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:new Set([handler])} :
+      const literal=handler && absolute ? literalQuotePath(active,at) : undefined;
+      const quote=literal && handler ? {mode:"impl",path:literal,handlers:deriveHandlers(active,handler)} :
+        parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
+        handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:deriveHandlers(active,handler)} :
         deriveQuote(active,at);
       if (!quote) return results;
       const matches=new Map<SymbolDef,boolean>();
@@ -7872,7 +7875,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             let item:ReturnType<typeof resolveContext>,error:string|undefined;
             try {
               item=qualified ? qualifiedDeclaration(scope,qualified.trait,qualified.name,[]) : resolveInScope(scope,quote.path);
-              if (!item?.traitDeclaration) item=undefined;
+              if (!literal && !item?.traitDeclaration) item=undefined;
             } catch (e) {
               if (!(e instanceof SyntaxError)) throw e;
               error=e.message;

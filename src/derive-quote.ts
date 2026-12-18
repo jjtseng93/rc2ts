@@ -78,15 +78,19 @@ export function deriveQuote(t:string[],pos:number) {
   if (!body) return;
   const mode=fieldIteration(t,body.open,body.param,pos,value);
   if (!mode) return;
-  const handlers=new Set([body.name]);
+  return {path,handlers:deriveHandlers(t,body.name,functions),mode};
+}
+
+export function deriveHandlers(t:string[],handler:string,functions=deriveFunctions(t)) {
+  const handlers=new Set([handler]);
   // A derive handler can forward its structure to a shared body.
   for (const {name,param,open,end} of functions) {
     for (let k=open+1;k<end;k++) {
-      if (t[k]===body.name && t[k+1]==="(" && t[k+2]===param && groupEnd(t,k+1)===end)
+      if (t[k]===handler && t[k+1]==="(" && t[k+2]===param && [",",")"].includes(t[k+3]) && groupEnd(t,k+1)===end)
         handlers.add(name);
     }
   }
-  return {path,handlers,mode};
+  return handlers;
 }
 
 // Track the binding of the variant and then the field through nested
@@ -119,6 +123,18 @@ function fieldIteration(t:string[],open:number,structure:string,pos:number,value
   }
 }
 
+// Ignore interpolated path segments. Generic arguments and their own
+// absolute paths are independent queries.
+export function literalQuotePath(t:string[],pos:number) {
+  if (t[pos-1]!=="::") return;
+  const path=[""];
+  for (let i=pos;;i+=2) {
+    if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i] ?? "")) return;
+    path.push(t[i]);
+    if (t[i+1]!=="::") return path;
+  }
+}
+
 // A method in the final bound_impl/gen_impl quote is emitted once per
 // derived type, including unit structs. Do not count helper or field quotes.
 export function deriveImplQuote(t:string[],pos:number) {
@@ -139,6 +155,11 @@ export function deriveImplQuote(t:string[],pos:number) {
           if (t[start]!=="quote" || t[start+1]!=="!" || !["(","{","["].includes(t[start+2])) return;
           const separator=groupEnd(t,start+2);
           if (t[separator]!==",") return;
+          if (start+2<pos && pos<separator) {
+            // The trait argument is emitted once, like the impl body.
+            if (t.slice(start+3,pos).includes("#")) return;
+            return t[i+1];
+          }
           q=separator+1;
         }
         if (t[q]!=="quote" || t[q+1]!=="!" || t[q+2]!=="{" || q+2>=pos || groupEnd(t,q+2)<=pos) return;

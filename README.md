@@ -251,7 +251,7 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 加上 `--qualified --expansions` 可改查 `<型別 as Trait>::成員`。例如 [SSA 後端](compiler/rustc_codegen_ssa/src/back/write.rs) 使用的 `<B as WriteBackendMethods>::TargetMachine` 會指向 [WriteBackendMethods 的宣告](compiler/rustc_codegen_ssa/src/traits/write.rs)。使用 `resolvePathAt` 時傳入開頭 `<` 的位置。查詢會依匯入、別名、可見性與 prelude 尋找明寫的 trait，回傳關聯型別、常數或方法的宣告。它不檢查接收型別是否符合全部約束，也不選擇實作。樣板裡的 `$crate` 會在展開時指向定義巨集的 crate，呼叫端匯入的同名 trait 不會取代它。
 
-`resolveQuotePathsAt` 可追蹤 synstructure 的 `bound_impl` 與 `gen_impl` 尾端直接產生的限定路徑。在產生的方法裡，每個套用 derive 的型別計一次，包含無欄位的 struct。對逐欄位產生的呼叫，仍依實際欄位數計算。
+`resolveQuotePathsAt` 可追蹤 synstructure 的 `bound_impl` 與 `gen_impl` 尾端直接產生的限定路徑。例如 [type_foldable.rs](compiler/rustc_macros/src/type_foldable.rs) 的 `quote!(::rustc_middle::ty::TypeFoldable<::rustc_middle::ty::TyCtxt<'tcx>>)`，可從兩個開頭的 `::` 分別查詢 trait 和泛型引數的來源。對 trait 路徑和產生的方法，每個套用 derive 的型別計一次，包含無欄位的 struct。對逐欄位產生的呼叫，仍依實際欄位數計算。
 
 對 [Lift_Generic](compiler/rustc_type_ir_macros/src/lib.rs) 使用的 `parse_quote! { <#param as ::rustc_type_ir::lift::Lift<J>>::Lifted }`，查詢器會追蹤產生的關聯型別，並在展開紀錄中提供 `receiver` 和 `parameter`。例如 [Binder<I, T>](compiler/rustc_type_ir/src/binder.rs) 會記錄 `Binder` 和 `T`。`I` 由訪問器的另一個分支處理。宣告帶預設值的型別參數仍會保留，生命週期與 const 參數則不列入。這項支援限於可追蹤到 `split_for_impl`、型別參數訪問器和最終 `bound_impl` 的樣板。
 
