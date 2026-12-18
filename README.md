@@ -20,9 +20,34 @@ rc2ts 是用 TypeScript 寫的 Rust → TypeScript 原始碼翻譯器。
 
 執行 `bun run rc2ts compiler/rustc_ast/src/entry.rs` 會產生 [entry.ts](output/rustc_ast/src/entry.ts)。這個模組可以判斷函式是否為入口候選。翻譯限制、處理狀態和驗證指令見 [TRANSPILE.md](TRANSPILE.md)。
 
-第一階段的編譯目標是讓翻譯後的 rustc 以 `hello.rs` 為輸入，產生 LLVM IR，再用現成工具產生機器碼。下方單檔測試的 `hello.ts` 僅用於驗證翻譯器。
+已完成第一階段的 Hello World 編譯路徑。下方單檔測試的 `hello.ts` 僅用於驗證翻譯器。
 
-## 用翻譯後的 rustc 讀取 Hello World
+## 用翻譯後的 rustc 編譯 Hello World
+
+從專案根目錄執行。倉庫已包含翻譯後的 TypeScript。第一行只需要 Bun，後續組譯和連結使用 LLVM 19 及 Clang。
+
+```sh
+bun src/rustc.ts examples/hello.rs > hello.ll
+llvm-as-19 hello.ll -o hello.bc
+clang hello.bc -o hello
+./hello
+```
+
+預期印出 `Hello, world!` 並換行。也可以直接執行 `clang hello.ll -o hello`。IR 留空目標架構，由 LLVM 工具選擇，Clang 可能提示正在覆寫目標架構。若 LLVM 指令沒有版本後綴，可將 `llvm-as-19` 換成 `llvm-as`。
+
+[編譯入口](src/rustc.ts) 將單一 `fn main()` 的 Rust 原始碼交給既有前端和 MIR 建構器。翻譯後的 [SSA 基本區塊](output/rustc_codegen_ssa/src/mir/block.partial.ts) 合併可合併的後繼區塊、處理呼叫和回傳，再由 [LLVM builder](output/rustc_codegen_llvm/src/builder.partial.ts) 透過 [LLVM 文字介面](src/llvm.ts) 產生 IR。執行 `bun src/codegen-fragment.ts` 可從 `compiler/` 重建這兩個後端片段。
+
+此路徑限於無參數、回傳單元型別的單一 main 和下方列出的輸出巨集。相容層用私有的 `{ ptr, i64 }` 表示字串與純字面值的格式化引數，提供 `Arguments::from_str`、`_print`、`_eprint` 和 C 入口。目標環境為 64 位元 POSIX，使用 `write` 依 UTF-8 位元組長度輸出。尚未實作完整 Rust ABI、標準庫、一般格式化參數或 unwind。
+
+`bun test tests/codegen-fragment.test.ts` 檢查重新生成、SSA 資料流和實際執行結果。缺少 Clang 或 LLVM 組譯器時，機器碼測試會標記為跳過。支援原生 AOT 的 Bun 版本還可以執行以下指令。
+
+```sh
+bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json src/rustc.ts --outfile ./rc2ts-rustc
+./rc2ts-rustc examples/hello.rs > native.ll
+cmp hello.ll native.ll
+```
+
+### 檢查 HIR
 
 直接讀取單一 Rust 檔案並檢查 HIR，可執行以下指令。
 
@@ -30,7 +55,7 @@ rc2ts 是用 TypeScript 寫的 Rust → TypeScript 原始碼翻譯器。
 bun tests/expr-aot.ts examples/hello.rs
 ```
 
-[前端入口](src/driver.ts) 用翻譯後的 rustc 解析函式、展開標準庫輸出巨集並登記函式本體。測試從 HIR 印出 `std::io::stdio::_print`、路徑各段、`format_arguments from_str` 和字串。這是檢查編譯中間結果的輸出，目前尚未產生 LLVM IR 或執行目標程式。
+[前端入口](src/driver.ts) 用翻譯後的 rustc 解析函式、展開標準庫輸出巨集並登記函式本體。測試從 HIR 印出 `std::io::stdio::_print`、路徑各段、`format_arguments from_str` 和字串。這個測試只顯示 HIR，完整的編譯指令見上方。
 
 上游標準庫更新時，用 `bun src/sysroot-macros.ts ../rust/library` 重建[標準庫巨集資料](output/@deps/sysroot-std/macros.data.ts)。資料包含原始 Rust 巨集和解析後的符號路徑，平時執行不需要另外讀取標準庫。目前支援無參數普通函式內以分號結尾的 `print!`、`println!`、`eprint!`、`eprintln!`，限字面值格式，另支援兩個換行巨集的空參數形式。
 
@@ -54,7 +79,7 @@ bun tests/mir-aot.ts examples/hello.rs
 | bb1 | `_2 = std::io::stdio::_print(move _3)` | bb2 |
 | bb2 | `Return` | 結束 |
 
-呼叫與引數由翻譯後的 `expr_into_dest`、`as_operand` 等方法建立。[相容層](src/mir-builder.ts) 提供單元型別區塊的走訪、暫存值、字串和函式常數以及最終 Return。這裡顯示的字串是 MIR 常數，尚未產生 LLVM IR 或執行目標程式。
+呼叫與引數由翻譯後的 `expr_into_dest`、`as_operand` 等方法建立。[相容層](src/mir-builder.ts) 提供單元型別區塊的走訪、暫存值、字串和函式常數以及最終 Return。這個測試停在 MIR，顯示的字串是 MIR 常數。
 
 ### 單獨檢查 MIR 基本區塊
 

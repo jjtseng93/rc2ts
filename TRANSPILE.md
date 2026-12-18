@@ -4506,3 +4506,22 @@ ARM64 整合入口初測 285 個 causes。動態索引和測試程式直接輸�
 限制仍有符號型別、單元型別區塊和直接呼叫。相容層負責走訪區塊、常數與暫存值，記錄可能發散的區塊，沒有產生析構、清理、覆蓋率或儲存期指令。只支援翻譯後的 THIR 建構器所產生的安全區塊。尚未進入 LLVM 後端。
 
 268 檔嚴格檢查、37 檔 195 項測試通過。15 個 ARM64 原生入口均為 0 causes。Hello World、混合輸出、Unicode 跳脫與內嵌 NUL、空參數轉送四組 MIR 輸出在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。x64 原生 AOT 尚未驗證。
+
+### Hello World 從 MIR 到機器碼
+
+已完成最小路徑。執行 `bun src/rustc.ts examples/hello.rs > hello.ll` 後，LLVM 19 可以直接組譯、驗證及產生機器碼。翻譯器和 TypeScript 版編譯入口都只用 Bun。外部 LLVM 工具只處理已經產生的 IR。重建與執行方式見 [README](README.md#用翻譯後的-rustc-編譯-hello-world)。
+
+| 上游來源 | 選取範圍 | 片段相似度 |
+|---|---|---|
+| rustc_codegen_ssa/src/mir/block.rs | codegen_block、codegen_terminator、普通呼叫、回傳與後繼區塊合併 | 64.05% |
+| rustc_codegen_llvm/src/builder.rs | SBuilder 的呼叫、GenericBuilder 的建構和回傳、Builder 的基本區塊操作 | 61.33% |
+
+以上比較使用選取的 Rust 方法簽名與分支，未涵蓋兩個完整檔案。初版 builder 省略型別和引數轉換，只達 54.30%，未寫入正式輸出。保留 funclet bundle 的建構、基本區塊操作、SmallCStr 和 Value<ll>、FunctionSignature<ll> 等型別後通過。片段生成器會檢查選取的上游運算式與先後順序，未選取的其他分支在更新上游時仍需人工確認。
+
+Hello World 的三個 MIR 基本區塊合併成一個 LLVM 基本區塊。第一個 call 接收 14 個 UTF-8 位元組的字串，結果 %v0 經由 MIR 暫存值交給第二個 call。相容層負責直接呼叫的 ABI、符號解析、文字化 LLVM builder API、C 入口和三個純字面值標準庫函式。%slice 包含指標與 i64 長度。write 使用檔案描述符 1 或 2，遇到短寫入繼續輸出，失敗則以狀態 1 結束。尚未實作完整標準庫、Rust ABI、格式參數、異常清理、一般控制流程和多函式程式。
+
+ARM64 入口第一次有 193 個 causes。改用明確的數字索引和字串型別，並用 encodeURIComponent 將 UTF-8 轉為 %HH，再將百分號換成 LLVM 的反斜線跳脫前綴。這樣不用走訪 Buffer.from 的動態結果。長度由 Buffer.byteLength 計算。最終原生入口的 causes 為 0，另有 3 個 unknown calls，與先前 MIR 入口相同。相似度與 AOT 門檻均通過。
+
+五組輸入涵蓋 Hello World、混合 stdout 與 stderr、Unicode 跳脫與內嵌 NUL、空參數轉送和空 main。ARM64 Bun、ARM64 原生 AOT 及 QEMU x64 Bun 的 IR 逐位元組相同。每組都用 llvm-as-19、opt-19 驗證，再以 llc-19 為兩個架構產生物件檔。ARM64 用 Clang 連結後直接執行，x64 用 ld.lld 和 musl 靜態連結後以 QEMU 執行，兩者的 stdout、stderr 與預期位元組一致，結束狀態均為 0。另測試關閉 stdout，ARM64 程式回傳 1。現有 x64 Bun 未提供 compile 子命令，未驗證 x64 版編譯器的原生 AOT。
+
+嚴格型別檢查涵蓋 275 檔，16 個 ARM64 AOT 入口均為 0 causes。分組執行 44 檔測試共 801 項。編譯路徑的 199 項通過，其他 602 項中有三項大型匯入測試超過預設 5 秒，保留原測試內容並以 `bun test --timeout 120000` 重跑這三項後全部通過。

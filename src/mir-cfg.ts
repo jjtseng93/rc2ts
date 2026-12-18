@@ -10,8 +10,9 @@ export class BlockVec<I extends number,T>{
     return idx as I;
   }
   get(i:I):T{
-    if(i<0 || i>=this.raw.length)throw RangeError("BlockVec");
-    return this.raw[i];
+    const idx=Number(i);
+    if(idx<0 || idx>=this.raw.length)throw RangeError("BlockVec");
+    return this.raw[idx];
   }
 }
 export class FinalVec<I extends number,T>{
@@ -24,7 +25,8 @@ export class FinalVec<I extends number,T>{
     return idx as I;
   }
   get(i:I):T{
-    if(i<0 || i>=this.raw.length)throw RangeError("FinalVec");
-    return this.raw[i];
+    const idx=Number(i);
+    if(idx<0 || idx>=this.raw.length)throw RangeError("FinalVec");
+    return this.raw[idx];
   }
 }
