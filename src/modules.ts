@@ -40,7 +40,7 @@ import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
 import { type Rule, importRules, expandImports } from "./macro-imports";
-import { identifierName, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
+import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
@@ -3590,8 +3590,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         throw new SyntaxError("無法確認套件型別參數 "+item.name);
       const path=rustPath(provider,def.name).split("::").slice(1);
       const route=rustPath(via).split("::").slice(1);
-      if (!/^[\w.+-]+$/.test(pkg) || ![...path,...route,item.name,...parameters].every(id=>
-          /^[A-Za-z_]\w*$/.test(id) && tsName(id)===id)) throw new SyntaxError("不支援的套件型別名稱 "+item.name);
+      // Module names occur only in path strings. Reserve TS binding checks
+      // for identifiers emitted in declarations, including the original name.
+      if (!/^[\w.+-]+$/.test(pkg) || ![...path.slice(0,-1),...route].every(identifierToken) ||
+          ![def.name,item.name,...parameters].every(id=>/^[A-Za-z_]\w*$/.test(id) && tsName(id)===id))
+        throw new SyntaxError("不支援的套件型別名稱 "+item.name);
       const surface=standard ? "sysroot-"+via.crate.name : pkg;
       const spec=packageModule(via,surface);
       const key=[pkg,...path].join("::");

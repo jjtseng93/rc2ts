@@ -3636,3 +3636,9 @@ rustc_data_structures 的 obligation_forest/tests.rs 使用 impl<'a> super::Fore
 rustc_codegen_cranelift/src/lib.rs 內的 prelude 透過 pub(crate) use cranelift_codegen::Context 轉送外部套件的結構。在純匯入的內嵌模組，現在可把具有具名欄位且無同名值或巨集的結構轉成 namespace 裡的 export type，連回鎖定套件的型別宣告。保留別名和生命週期、泛型順序。遇到單元結構、元組建構子或需要執行期實作的程式碼，仍需可執行的來源。
 
 22 項測試、1,817 個斷言與 313 檔嚴格型別檢查通過。雙架構重建各 43 檔完整 TS，輸出樹不變。2,234 筆診斷只改變一筆，通過 Context 後遇到 ir::function::Function 中的保留字模組路徑。未重跑 Native AOT。
+
+## 2026-12-18 · 外部型別路徑的保留字與 Unicode（已解決）
+
+cranelift_codegen::ir::function::Function 中的 function 只出現在路徑字串。現在模組路徑按 Rust 識別字驗證，TS 宣告名稱另行檢查。測試確認 support/編譯/function 保留原文、別名 function 轉成 $function，並讀回 tsconfig 的路徑與生成宣告。
+
+11 項測試、1,624 個斷言與 313 檔嚴格型別檢查通過。兩架構各 43 檔完整 TS，輸出樹未變。2,234 筆診斷只有 Cranelift 入口改變，接著遇到外部元組結構 Block。未重跑 Native AOT。

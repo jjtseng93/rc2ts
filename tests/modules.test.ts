@@ -17186,3 +17186,22 @@ test("inline reexports of named-field package structs preserve aliases without a
     expect(paths["demo::bridge::Settings"]).toBeUndefined();
   });
 });
+
+test("package type paths retain reserved and Unicode module segments without unescaping bindings",async()=>{
+  const source="pub mod bridge { pub(crate) use dep::編譯::function::Function as function; }";
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\ndep={package="support",version="1"}',
+    "src/lib.rs":source,
+    "../support/Cargo.toml":'[package]\nname="support"\nversion="1.0.0"\nedition="2021"',
+    "../support/src/lib.rs":"pub mod 編譯 { pub mod function { pub struct Function { id: u32 } } }",
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../support")]);
+    const file=join(src,"src/lib.rs"),target=idx.target(file);
+    const ts=translate(source,target,idx.resolver(file,target,()=>undefined,true));
+    expect(ts).toContain('export type $function = import("support/編譯/function").Function;');
+    await idx.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(paths["support/編譯/function"]).toEqual(["./@deps/support-1.0.0/support/編譯/function.exports.d.ts"]);
+    expect(readFileSync(join(out,paths["support/編譯/function"][0]),"utf8")).toContain("type:support-1.0.0::編譯::function::Function");
+  });
+});

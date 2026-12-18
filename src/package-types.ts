@@ -47,7 +47,7 @@ export function packageTypes(out:string) {
     } while (runtime.size!==size);
     for (const binding of bindings) {
       const {module,pkg,source,name,local,namespace}=binding;
-      if ((namespace ? !modules.has(source) : !paths.has(source)) || !/^[\w.+-]+$/.test(pkg) || !/^[\w.+-]+(?:\/\w+)*$/.test(module) ||
+      if ((namespace ? !modules.has(source) : !paths.has(source)) || !/^[\w.+-]+$/.test(pkg) || !/^[\w.+-]+(?:\/[\p{ID_Start}_]\p{ID_Continue}*)*$/u.test(module) ||
           ![name,local].every(id=>/^[A-Za-z_]\w*$/.test(id))) throw new SyntaxError("無效的套件型別路徑 "+module);
       const target="./@deps/"+pkg+"/"+module+(runtime.has(module) ? ".exports.ts" : ".exports.d.ts");
       const group=groups.get(module) ?? {target,members:new Map<string,string>()};
