@@ -189,6 +189,39 @@ function deriveFunctions(t:string[]) {
   return functions;
 }
 
+// A generic bound belongs to the handler adding it, even if several
+// handlers forward their Structure to the same implementation builder.
+export function deriveGenericQuote(t:string[],pos:number) {
+  if (t[pos-1]!=="::" || ![":","+"].includes(t[pos-2])) return;
+  const functions=deriveFunctions(t);
+  const fn=functions.find(f=>f.open<pos && pos<f.end);
+  if (!fn) return;
+  const arg=fn.start+(t[fn.start+3]==="mut" ? 4 : 3);
+  if (t.slice(arg+1,arg+5).join(" ")!==": synstructure :: Structure") return;
+  for (let i=fn.open+1;i<pos;i++) {
+    if (["(","{","["].includes(t[i])) { i=groupEnd(t,i)-1; continue; }
+    if (t[i]!==fn.param || t.slice(i+1,i+6).join(" ")!==". add_impl_generic ( parse_quote !" ||
+        !["(","{","["].includes(t[i+6]) || i+6>=pos) continue;
+    const end=groupEnd(t,i+6);
+    if (pos>=end || t[end]!==")" || t[end+1]!==";") continue;
+    // Require an actual return of the augmented structure's implementation.
+    for (let j=end+2;j<fn.end;j++) {
+      if (["(","{","["].includes(t[j])) { j=groupEnd(t,j)-1; continue; }
+      const direct=t[j]===fn.param && t[j+1]==="." && ["bound_impl","gen_impl"].includes(t[j+2]);
+      const open=direct ? j+3 : j+1;
+      if (t[open]!=="(" || groupEnd(t,open)!==fn.end) continue;
+      if (direct) return fn.name;
+      if (t[open+1]!==fn.param || ![",",")"].includes(t[open+2])) continue;
+      const helper=functions.find(f=>f.name===t[j]);
+      if (!helper) continue;
+      for (let k=helper.open+1;k<helper.end;k++) {
+        if (t[k]===helper.param && t[k+1]==="." && ["bound_impl","gen_impl"].includes(t[k+2]) &&
+            t[k+3]==="(" && groupEnd(t,k+3)===helper.end) return fn.name;
+      }
+    }
+  }
+}
+
 // Match token sequences, binding identifier slots consistently across
 // statements. A failed match must not leak partial bindings into the next.
 function findTokens(t:string[],start:number,end:number,pattern:string,known:Record<string,string>={}) {

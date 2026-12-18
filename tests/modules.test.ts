@@ -15934,3 +15934,42 @@ test("block calls see named module macros before declaration and alongside a fun
     for (const call of calls) expect(call.item).toMatchObject({name:"run",kind:"fn",file:join(root,"library/src/lib.rs")});
   });
 });
+
+test("derive generic bounds follow only the handler adding them before delegation",async()=>{
+  const source=`#[proc_macro_derive(Read)]
+    pub fn read(i: TokenStream) -> TokenStream { helper::MacroResult::into_stream(first(i)) }
+    #[proc_macro_derive(Write)]
+    pub fn write(i: TokenStream) -> TokenStream { helper::MacroResult::into_stream(second(i)) }
+    fn first(mut s: synstructure::Structure<'_>) -> TokenStream {
+      let unused=parse_quote! { X: ::api::Unused };
+      s.add_impl_generic(parse_quote! { #ty: ::api::Reader });
+      common(s, ty)
+    }
+    fn second(mut input: synstructure::Structure<'_>) -> TokenStream {
+      input.add_impl_generic(parse_quote!(T: ::api::Writer));
+      common(input, ty)
+    }
+    fn common(s: synstructure::Structure<'_>, ty: TokenStream) -> TokenStream {
+      s.bound_impl(quote!(Trait<#ty>),quote! {})
+    }`;
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":source,
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub trait Reader {} pub trait Writer {} pub trait Unused {}",
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\napi={path="../library",package="library"}',
+    "demo/src/lib.rs":`use macros::{Read as Load, Write};
+      #[derive(Load)] struct Empty;
+      #[derive(Write)] struct Pair(u8,u8);
+      #[derive(Load,Write)] enum Both { Left, Right(u8) }`,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"macros/src/lib.rs");
+    const paths=(name:string)=>idx.resolveQuotePathsAt(file,source.indexOf("::api::"+name),join(root,"demo/src/lib.rs"));
+    expect(paths("Unused")).toEqual([]);
+    for (const [name,receiver] of [["Reader","Empty"],["Writer","Pair"]]) {
+      const rows=paths(name);
+      expect(rows.map(x=>x.receiver)).toEqual([receiver,"Both"]);
+      for (const row of rows) expect(row.item).toMatchObject({name,kind:"trait",file:join(root,"library/src/lib.rs")});
+    }
+  });
+});

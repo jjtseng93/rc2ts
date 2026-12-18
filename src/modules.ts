@@ -1,6 +1,6 @@
 import type {DependencyPins,LockWorkspace} from "./source-options";
 import { renderMarkers } from "./marker-trait";
-import {literalQuotePath,deriveHandlers,deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
+import {deriveGenericQuote,literalQuotePath,deriveHandlers,deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
 import {leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
@@ -7844,15 +7844,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (absolute && !leadingSeparator(raw,pos-1)) return results;
     const handler=(qualified || absolute) && deriveImplQuote(raw,pos);
     const parsed=qualified && raw[pos-3]==="parse_quote";
-    if (handler || parsed || deriveQuote(raw,pos)) {
+    if (handler || parsed || absolute && deriveGenericQuote(raw,pos) || deriveQuote(raw,pos)) {
       raw[pos]=marker;
       const active=configure(raw,locate(source).crate.cfg,true,true);
       const at=active.indexOf(marker);
       if (at<0) return results;
       active[at]=first;
       const parameters=parsed && deriveParameterQuote(active,at);
-      const literal=handler && absolute ? literalQuotePath(active,at) : undefined;
-      const quote=literal && handler ? {mode:"impl",path:literal,handlers:deriveHandlers(active,handler)} :
+      const generic=absolute && !handler && deriveGenericQuote(active,at);
+      const literal=(handler || generic) && absolute ? literalQuotePath(active,at) : undefined;
+      const quote=literal && generic ? {mode:"impl",path:literal,handlers:new Set([generic])} :
+        literal && handler ? {mode:"impl",path:literal,handlers:deriveHandlers(active,handler)} :
         parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
         handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:deriveHandlers(active,handler)} :
         deriveQuote(active,at);

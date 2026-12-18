@@ -3442,3 +3442,9 @@ Linux、Windows 的 ARM64 和 x64 各抽查 53 處 `::std::`，17 處直接引�
 73 項相關測試、685 項斷言與 313 檔嚴格型別檢查通過。
 
 Linux ARM64 的 compiler-targets 匯入稽核與修改前完整 JSON 一致。本次未重跑其他整樹設定、翻譯或 Native AOT。
+
+### derive 加入的泛型約束（已支援直接加入後產生或轉交實作）
+
+從 add_impl_generic 中的 parse_quote 追蹤絕對路徑，檢查接收 Structure 的函式是否直接產生實作，或將它傳給尾端呼叫的共用實作函式。不同 derive 共用實作時，約束仍只計入各自的呼叫端。未使用的 parse_quote 不產生紀錄。
+
+Linux ARM64、compiler-targets 和 intersection.rs 入口下，serialize.rs 的七個約束共 3,130 筆，均定位到宣告。57 項相關測試、879 項斷言、313 檔嚴格型別檢查通過。這次只改查詢，未重建 TS 或重跑 Native AOT。
