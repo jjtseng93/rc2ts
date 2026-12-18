@@ -122,6 +122,22 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   return tokenPathContext(t,at);
 }
 
+// Only a direct, concrete associated type in the current impl supplies
+// a receiver. Skip nested function bodies, defaults and generic aliases.
+function implProjection(t:string[],open:number,end:number,name:string) {
+  for (let i=open+1;i<end-1;) {
+    if (t[i]==="#" && t[i+1]==="[") { i=groupEnd(t,i+1); continue; }
+    const next=itemEnd(t,i);
+    if (next<=i || next>=end) return;
+    if (t[i]==="type" && t[i+1]===name && t[i+2]==="=" && t[next-1]===";") {
+      const target=t.slice(i+3,next-1);
+      if (target[0]!=="Self" && /^\w+( :: \w+)*$/.test(target.join(" ")))
+        return target.filter(id=>id!=="::");
+    }
+    i=next;
+  }
+}
+
 export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
   if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(first) || t[at-1]==="::") return;
@@ -140,6 +156,7 @@ export function tokenPathContext(t:string[],at:number) {
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
   const modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[],calls:LocalCall[]=[];
+  let projection:string[]|undefined;
   let owner:string[]|undefined,fn:string[]|undefined,ownerFrames:Use[][]=[];
   for (const {tokens:header,open,end} of headers) {
     const i=headerStart(header);
@@ -152,6 +169,8 @@ export function tokenPathContext(t:string[],at:number) {
         break;
       case "trait": case "impl":
         owner=header.slice(i);
+        projection=header[i]==="impl" && first==="Self" && path.length===3 && owner.includes("for")
+          ? implProjection(t,open,end,path[1]) : undefined;
         ownerFrames=frames.slice();
         fn=undefined;
         break;
@@ -166,6 +185,6 @@ export function tokenPathContext(t:string[],at:number) {
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
     }
   }
-  return {path,modules,owner,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

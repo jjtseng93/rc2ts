@@ -14303,3 +14303,69 @@ test("marker impls check associated constants and the context lifetime against t
     }
   } finally { rmSync(root,{recursive:true,force:true}); }
 });
+
+test("associated type paths use the trait's imports and the impl's concrete binding",async()=>{
+  const source=`use renamed::api::Visitor;
+    trait Bound { fn output(); }
+    trait Extra { type Result; }
+    trait Ambiguous {
+      type Item: Bound + renamed::api::Bound;
+      fn call() { Self::Item::output(); }
+    }
+    fn run<T: Visitor>() { T::Result::output(); }
+    fn conflict<U: Visitor + Extra>() { U::Result::output(); }
+    struct Local;
+    struct Wrong;
+    impl Wrong { pub fn new() {} }
+    use renamed::Item as Concrete;
+    impl Visitor for Local {
+      fn call() { use crate::Wrong as Concrete; Self::Result::new(); }
+      type Result = Concrete;
+    }
+    trait Defaulted {
+      type Item = Wrong;
+      fn run() { Self::Item::new(); }
+    }
+    fn outside() { Self::Result::new(); }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod api; pub struct Item; impl Item { pub fn new() {} }`,
+    "library/src/api.rs":`pub trait Bound { fn output(); }
+      use self::Bound as Output;
+      pub trait Visitor { type Result: Output; fn call(); }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>index.resolvePathAt(file,source.indexOf(text));
+    expect(at("T::Result::output")).toMatchObject({traitDeclaration:"Bound",file:join(root,"library/src/api.rs")});
+    expect(()=>at("U::Result::output")).toThrow("關聯型別不明確");
+    expect(()=>at("Self::Item::output")).toThrow("trait 方法不明確");
+    expect(at("Self::Result::new")?.file).toBe(join(root,"library/src/lib.rs"));
+    expect(at("Self::Item::new")).toBeUndefined();
+    expect(index.resolvePathAt(file,source.lastIndexOf("Self::Result::new"))).toBeUndefined();
+  });
+});
+
+test("compiler projections resolve visitor and dataflow bounds, macro output and concrete receivers",async()=>{
+  for (const arch of ["arm64","x64"]) {
+    const root=join(process.cwd(),"compiler"),index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [file,path,provider,trait] of [
+      ["rustc_hir/src/intravisit.rs","Self::NestedFilter::INTER","rustc_hir/src/intravisit.rs","NestedFilter"],
+      ["rustc_hir/src/intravisit.rs","Self::Result::output","rustc_ast_ir/src/visit.rs","VisitorResult"],
+      ["rustc_mir_dataflow/src/framework/mod.rs","Self::Direction::IS_FORWARD","rustc_mir_dataflow/src/framework/direction.rs","Direction"],
+      ["rustc_expand/src/proc_macro_server.rs","Self::TokenStream::new","rustc_ast/src/tokenstream.rs"]
+    ]) {
+      const src=join(root,file),offset=(await Bun.file(src).text()).indexOf(path);
+      const item=index.resolvePathAt(src,offset);
+      expect(item?.file).toBe(join(root,provider));
+      expect(item?.traitDeclaration).toBe(trait);
+    }
+    const file=join(root,"rustc_ast/src/visit.rs");
+    const sites=[...(await Bun.file(file).text()).matchAll(/Self::Result::output/g)];
+    expect(sites.length).toBe(2);
+    for (const site of sites) {
+      expect(index.resolvePathAt(file,site.index)).toBeUndefined();
+      expect(index.resolveMacroPathsAt(file,site.index).map(s=>s.item?.traitDeclaration)).toEqual(["VisitorResult"]);
+    }
+  }
+});

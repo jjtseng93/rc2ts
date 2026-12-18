@@ -184,6 +184,7 @@ type SymbolDef = {
   traitAlias?:{region:string;members:string[]};
   resultTrait?:{region:string;parent?:string;body:string[]};
   traitValues?:Map<string,"fn"|"const">;
+  associatedBounds?:Map<string,string[][]>;
   localMethods?:InherentFunctions;
   localImpls?:{frame:Use[];items:NamedImpl[]};
   providedValues?:Set<string>;
@@ -617,7 +618,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (kind==="trait" && !foreign) {
         const provided=new Set<string>();
-        def.traitValues=traitValues(tokens,end,undefined,provided);
+        const associated=new Map<string,string[][]>();
+        def.traitValues=traitValues(tokens,end,undefined,provided,associated);
+        if (associated.size) def.associatedBounds=associated;
         if (provided.size) def.providedValues=provided;
       }
       if (kind==="trait" && vis==="pub" && !foreign && !depth) {
@@ -7746,20 +7749,38 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const type of expandedBlockTypes(configure(tokens,from.crate.cfg,true)))
         recordLocalType(from,call.frame,type.name,type.kind,type.variants,type.methods,type.impls);
     }
+    // Self::Item::method and T::Item::method use bounds declared by
+    // the defining trait. Imports in the caller cannot change those bounds.
     const bounds=parameterBounds(path[0],owner,fn);
-    if (bounds) {
-      if (path.length!==2) return;
+    const traitSelf=path[0]==="Self" && owner?.[0]==="trait" && path.length===3;
+    if (bounds || traitSelf) {
+      if (path.length!==2 && path.length!==3) return;
+      const name=path.at(-1)!;
       let found:SymbolDef|undefined;
-      for (const bound of bounds) {
-        const item=headerType(from,bound);
-        if (!item?.def.traitValues?.has(path[1]) || !visible(item,from)) continue;
-        if (found && found!==item.def) throw traitConflict(found,path[1],path.join("::"));
-        found=item.def;
+      function consider(def:SymbolDef|undefined) {
+        if (!def?.traitValues?.has(name)) return;
+        if (found && found!==def) throw traitConflict(found,name,path.join("::"));
+        found=def;
       }
-      if (found) return pathResult(traitDeclaration(found,path[1]));
+      let projection:SymbolDef|undefined;
+      for (const bound of bounds ?? [[owner![1]]]) {
+        const trait=implTrait(from,bound);
+        if (path.length===2) consider(trait);
+        else if (trait?.associatedBounds?.has(path[1])) {
+          if (projection && projection!==trait) throw new SyntaxError("關聯型別不明確 "+path[1]);
+          projection=trait;
+        }
+      }
+      if (projection) for (const bound of projection.associatedBounds!.get(path[1])!)
+        consider(implTrait(projection.owner,bound));
+      if (found) return pathResult(traitDeclaration(found,name));
       return;
     }
     if (path[0]!=="Self") return resolveInScope(from,path,undefined,frames,false,context);
+    if (owner && context.projection) {
+      if (parameterBounds(context.projection[0],owner)) return;
+      return resolveInScope(from,[...context.projection,path[2]],undefined,frames,true,context);
+    }
     const receiver=owner && selfType(owner);
     if (receiver) return resolveInScope(from,[...receiver,...path.slice(1)],undefined,frames,true,context);
   }

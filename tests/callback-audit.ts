@@ -9,9 +9,11 @@ import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-opt
 const methods=new Set(["map","filter","and_then","reduce","is_some_and","flat_map","filter_map","any","all"]);
 const args=Bun.argv.slice(2);
 const turbofish=args.includes("--turbofish");
+const projections=args.includes("--projections");
+if (projections && turbofish) throw new Error("--projections 與 --turbofish 需分開執行");
 const expansions=args.includes("--expansions");
 for (const arg of args)
-  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && arg!=="--turbofish" && arg!=="--expansions")
+  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && arg!=="--turbofish" && arg!=="--projections" && arg!=="--expansions")
     throw new Error("未知選項 "+arg);
 const arch=args.find(arg=>arg.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
@@ -28,7 +30,10 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   for (let i=0;i+2<t.length;i++) {
     if (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i])) continue;
     let start=i,end=i+2;
-    if (turbofish) {
+    if (projections) {
+      if (t[i]!=="Self" || !/^\w+$/.test(t[i+2]) || t[i+3]!=="::" || !/^\w+$/.test(t[i+4] ?? "")) continue;
+      end=i+4;
+    } else if (turbofish) {
       while (t[start-1]==="::" && /^\w+$/.test(t[start-2] ?? "")) start-=2;
       const next=explicitArgs(t,i+2)?.next;
       if (!next || t[next]!=="::" || !/^\w+$/.test(t[next+1])) continue;

@@ -269,7 +269,7 @@ export function hasStaticMethod(ts:string,owner:string,name:string,arity:number)
 
 // Required methods end in a semicolon. Provided methods have a body that
 // must be skipped as a unit so local functions don't become trait members.
-export function traitValues(t:string[],start:number,defaults?:Set<string>,provided?:Set<string>) {
+export function traitValues(t:string[],start:number,defaults?:Set<string>,provided?:Set<string>,associated?:Map<string,string[][]>) {
   const end=itemEnd(t,start);
   if (t[end-1]!=="}") return;
   let body=start+2;
@@ -285,6 +285,13 @@ export function traitValues(t:string[],start:number,defaults?:Set<string>,provid
     if (t[start]==="impl" && t[j]==="default") j++;
     const next=itemEnd(t,i);
     if (next<=i || next>end-1) return;
+    if (associated && t[j]==="type" && t[next-1]===";") {
+      // Only bounds constrain every implementation. A default after '='
+      // can be overridden, and a where clause can constrain other types.
+      const paths:string[][]=[];
+      if (t[j+2]===":") boundPaths(t.slice(j+3,next-1),paths);
+      associated.set(t[j+1],paths);
+    }
     if (t[j]==="const" && t[j+2]===":") {
       if (provided) {
         // An equality inside the declared type is not an initializer.

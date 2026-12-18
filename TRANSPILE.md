@@ -3183,3 +3183,11 @@ Windows ARM64 和 x64 的整樹稽核各有 3 筆 unresolved，兩個架構皆�
 已支援兩個同名匯入、單一生命週期、一個有 trait 約束的關聯型別及依宣告順序列出的布林常數。namespace 內的私有 `impl` 型別用來檢查常數形狀。尚未涵蓋建立實例、任意泛型約束或 trait 方法。
 
 使用完整路徑後相似度 60.34%。ARM64、x64 的 Linux 整樹輸出一致，各 43 檔、2,234 筆未支援診斷，既有 42 檔內容不變。Bun 和 ARM64 Native AOT 依序讀取 OnlyBodies 和 All 的 INTER、INTRA，皆印出 `false true true true`。AOT 四次存取均為 free，causes 和 unknown calls 皆為 0。x64 驗證翻譯結果，尚未在 x64 主機實跑原生檔。
+
+## 關聯型別上的常數與方法路徑
+
+原本遇到 `Self::NestedFilter::INTER` 時，查詢器會把中間的關聯型別當作一般模組成員，找不到 HIR 訪問器使用的旗標。現在會在宣告 trait 的作用域解析關聯型別上的直接約束，保留從其他 crate 重新匯出的 trait 身分。多個約束提供同名成員時回報歧義。實作內直接指定的具體型別則沿 impl 所在作用域查詢，函式內的同名匯入不會改變它。尚未推導一般泛型關聯型別或任意 where 條件。
+
+`tests/callback-audit.ts --projections --expansions` 掃描到 26 處。Linux 和 Windows 的 ARM64、x64 四組設定都直接定位 24 處，其中 23 處指向 trait 宣告，另 1 處指向 rustc_ast 中 TokenStream 的 new。剩餘 2 處來自 common_visitor_and_walkers 的樣板，在展開 Visitor 後皆指向 rustc_ast_ir 的 VisitorResult::output。這次只改路徑查詢，沒有新增 TS 產物或重跑 Native AOT。42 項相關測試、596 項斷言與 313 檔嚴格型別檢查通過。
+
+Linux 五組設定的整樹匯入稽核結果與前版逐位元組相同，合計涵蓋 2,277 檔，零失敗。
