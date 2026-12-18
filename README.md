@@ -496,6 +496,8 @@ import type { CandidateStep, MethodAutoderefBadTy, MethodAutoderefStepsResult } 
 
 `pub use module::*` 與 `pub(crate) use module::*` 引入的型別和 trait 可直接用於本模組的型別簽名與 `impl`。產生 TS 時仍保留再匯出。不同萬用匯入帶入同名型別時，明確的具名匯入優先，若使用時仍有歧義則回報衝突。
 
+本地宣告的簡單 trait 可搭配從其他模組匯入的實作型別，trait 可以宣告在 `impl` 前後。這條路徑支援沒有回傳值且方法本體為空的實作。只有型別用途的接收者使用 `import type`，不會再匯入本地 trait。
+
 使用既有的轉送檔時，翻譯器會比對來源模組、原始名稱和轉送名稱。若其中一項與目前 Rust 定義不符，翻譯器會停止這次匯入，避免引用舊名稱。
 
 目前支援的欄位包括部分公開純量、靜態字串及同一模組內共用單一生命週期的結構借用。例如 `&'tcx [CandidateStep<'tcx>]` 對應 `readonly CandidateStep[]`，可選借用對應 `T | null`。未支援的欄位會省略，尚未檢查 Rust 的借用規則。

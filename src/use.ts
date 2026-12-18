@@ -48,7 +48,7 @@ export type Directives = {
   lifetimeUses?:Map<string,Set<number>>;
   typeUses?:Map<string,Set<number>>;
   signatureArities?:Map<string,Set<number>>;
-  methodImpl?:{name:string;receiver:string;localReceiver:boolean;inline:Map<string,string>;methods:Map<string,number>};
+  methodImpl?:{name:string;localTrait:boolean;receiver:string;localReceiver:boolean;inline:Map<string,string>;methods:Map<string,number>};
   enumDefaults?:Set<string>;
   enumCalls?:Map<string,Set<string>>;
   inheritedEnums?:Set<string>;

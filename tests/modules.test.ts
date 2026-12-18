@@ -17035,3 +17035,43 @@ test("glob lifetime aliases inspect the provider while the consumer is compiling
     expect(ts).toContain("Obligation<$a>");
   });
 });
+
+test("a local trait can implement methods on an imported receiver without importing itself",async()=>{
+  const source=`use renamed::Target;
+pub trait Action { fn call(&self); fn clear(&mut self); }
+impl Action for Target { fn call(&self) {} fn clear(&mut self) {} }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub struct Target { pub id: u32 }",
+    "app/Cargo.toml":client,"app/src/lib.rs":source,
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out),file=join(src,"app/src/lib.rs");
+    const render=(body:string)=>translate(body,idx.target(file),idx.resolver(file,idx.target(file),()=>undefined,true));
+    const ts=render(source);
+    expect(ts.match(/^import .* from .*;$/gm)).toEqual(['import type { Target } from "library::Target";']);
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    const [imports,trait,impl]=source.split("\n");
+    expect(render([imports,impl,trait].join("\n"))).toContain("Action & ThisType<Target>");
+    expect(()=>render(source.replace("fn clear(&mut self) {}","fn clear(&self) {}"))).toThrow("實作與 trait 方法不符");
+    expect(ts).toContain("Action & ThisType<Target>");
+    expect(()=>render(source.replace("fn clear(&mut self) {}",""))).toThrow("實作與 trait 方法不符");
+    expect(()=>render(source.replace("fn call(&self) {}","fn wrong(&self) {}"))).toThrow("實作與 trait 方法不符");
+  });
+});
+
+test("generic inherent impls distinguish local receivers, imports and trait objects",async()=>{
+  const source="pub struct Wrapper<'a> { pub left: &'a str, pub right: &'a str }";
+  await fixture({
+    "Cargo.toml":manifest,"src/lib.rs":"pub mod base; pub mod child;",
+    "src/base.rs":source,"src/child.rs":"use crate::base::Wrapper;",
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out);
+    function render(mod:string,header:string) {
+      const f=join(src,"src",mod+".rs");
+      return translate(readFileSync(f,"utf8")+" impl<'a> "+header+" {}",idx.target(f),idx.resolver(f,idx.target(f),()=>undefined,true));
+    }
+    expect(()=>render("base","Wrapper<'a>")).toThrow("本地泛型固有實作 Wrapper");
+    expect(()=>render("child","Wrapper<'a>")).toThrow("跨模組固有實作 Wrapper");
+    expect(()=>render("child","Missing<'a>")).toThrow("無法解析實作路徑 Missing");
+    expect(()=>render("child","dyn Action<'a> + '_")).toThrow("動態 trait 固有實作");
+  });
+});

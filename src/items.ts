@@ -1,3 +1,4 @@
+import { turbofish } from "./associated-functions";
 import { markerPlan } from "./marker-trait";
 import {expandUseMacros} from "./macro-imports";
 import { cRecords } from "./c-records";
@@ -21,6 +22,7 @@ function enumLayouts(tokens: string[]) {
   const variants=new Map<string,string[]>();
   const recordVariants=new Set<string>();
   const bindings=new Set<string>();
+  const traitNames=new Set<string>();
   const localTypes=new Set<string>(),unitStructs=new Set<string>(),stringItems=new Set<string>();
   const regionAliases=new Set<string>();
   const directives:Directives={uses:[],modules:[]};
@@ -54,6 +56,7 @@ function enumLayouts(tokens: string[]) {
       continue;
     }
     if (["enum","fn","struct","type","mod","const"].includes(word) || (word==="static" && code[i-1]!=="'")) bindings.add(code[i+1]);
+    if (word==="trait") traitNames.add(code[i+1]);
     if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
     if (word==="type" && code[i+2]==="<" && code[i+3]==="'") regionAliases.add(code[i+1]);
     if (word==="struct" && code[i+2]===";") unitStructs.add(code[i+1]);
@@ -97,7 +100,7 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,regionAliases,unitStructs,stringItems,uses:directives.uses};
+  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses:directives.uses};
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
@@ -180,7 +183,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const prelude = new Set<string>();
   const iterators = new Set<string>();
-  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,regionAliases,unitStructs,stringItems,uses} = enumLayouts(tokens);
+  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses} = enumLayouts(tokens);
   // Rust permits references to an index before the invocation declaring it.
   // Discover at module depth only and defer provider writes until parsing succeeds.
   type LocalIndex=NonNullable<ReturnType<NonNullable<ResolveUse["localIndex"]>>>;
@@ -1786,7 +1789,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [`export interface ${name}${params} {`, ...fields, "}",...(namespace ? [namespace] : [])].join("\n");
   }
 
-  const objectTraits=new Set<string>();
+  const objectTraits=new Map<string,Map<string,TraitMethod>>();
   const appliedAliases:(()=>void)[]=[];
   function aliasItem(docs:string[]):string {
     const start=pos-2;
@@ -3170,7 +3173,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   // TS this parameters are erased and do not change method call arity.
-  type TraitMethod={params:string[];result:string};
+  type TraitMethod={params:string[];result:string;mutable:boolean};
   const localTraits=new Map<string,{basis:string;methods:Map<string,TraitMethod>}>();
   const views=new Map<string,string>();
   const predicates=new Map<string,Map<string,string>>();
@@ -3729,7 +3732,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         generic="const "+constLength.name+" extends usize";
         constLength=undefined;
       } else if (generic) typeParams.delete(generic);
-      methods.set(method,{params,result});
+      methods.set(method,{params,result,mutable});
       if (context && receiver && !generic) receivers.set(method,mutable);
       const captures=new Map<string,string>();
       const signature=(self:string)=>{
@@ -4623,7 +4626,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       traitBounds.set(name,{basis,region:selfArgs[0].slice(1),parents,bounds,index:items.length});
     if (inherited && !hasDefault) throw new SyntaxError("未支援無預設方法的繼承 trait");
     if (!methods.size) throw new SyntaxError("未支援空 trait");
-    if (!associated && !hasDefault && !generics && !base && !context && !basis) objectTraits.add(name);
+    if (!associated && !hasDefault && !generics && !base && !context && !basis) objectTraits.set(name,methods);
     associated=undefined;
     return [...lines,"}"].join("\n");
   }
@@ -4646,6 +4649,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   let renderImpl:(()=>void)|undefined;
   function implType(inline:Map<string,string>,kind:"trait"|"receiver") {
     const qualified=peek()==="::" || tokens[pos+1]==="::";
+    // An unqualified inherent impl names its receiver directly. Avoid
+    // looking up that receiver (or the dyn keyword) as an imported trait.
+    if (!qualified && kind==="trait") {
+      if (peek()==="dyn") throw new SyntaxError("尚未支援動態 trait 固有實作");
+      const after=tokens[pos+1]==="<" ? turbofish(tokens,pos+1)?.next : pos+1;
+      if (after && ["{","where"].includes(tokens[after])) {
+        const name=peek();
+        const ref=resolveUse.implPath?.([name],nested,"inherent");
+        if (!ref && !localTypes.has(name)) throw new SyntaxError("無法解析實作路徑 "+name);
+        throw new SyntaxError((ref?.local || localTypes.has(name) ? "尚未支援本地泛型固有實作 " : "尚未支援跨模組固有實作 ")+name);
+      }
+      if (traitNames.has(peek())) {
+        const name=ident();
+        return {name,code:tsName(name),local:true};
+      }
+    }
     const local=!qualified && kind==="receiver" && localTypes.has(peek());
     if (!qualified && !local) {
       const name=peek();
@@ -4697,7 +4716,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     expect("for");
     const target=implType(inline,"receiver");
     const methods=new Map<string,number>();
-    directives.methodImpl={name:trait.name,receiver:target.name,localReceiver:target.local,inline,methods};
+    const signatures=new Map<string,{mutable:boolean;params:string[]}>();
+    directives.methodImpl={name:trait.name,localTrait:trait.local,receiver:target.name,localReceiver:target.local,inline,methods};
     expect("{");
     // Import providers are verified after all method signatures are parsed.
     const index=items.length;
@@ -4705,14 +4725,32 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       ? inline.get(name)!+code.slice(tsName(name).length) : code;
     const header=()=>"export const impl = "+generics+"(): "+ref(trait)+" & ThisType<"+ref(target)+"> => ({";
     const lines:string[]=[];
-    renderImpl=()=>{items[index]=[...docs,header(),...lines,"});"].join("\n");};
+    renderImpl=()=>{
+      // A local trait can be declared after its impl.
+      if (trait.local) {
+        const required=objectTraits.get(trait.name);
+        if (!required) throw new SyntaxError("尚未支援本地 trait 實作 "+trait.name);
+        const typeOf=(param:string)=>param.slice(param.indexOf(":")+1);
+        for (const [method,{params,mutable}] of signatures) {
+          const decl=required.get(method);
+          if (!decl || decl.mutable!==mutable || decl.result!=="void" || decl.params.length!==params.length ||
+              params.some((param,i)=>typeOf(param)!==typeOf(decl.params[i])))
+            throw new SyntaxError("實作與 trait 方法不符 "+trait.name);
+        }
+        if (methods.size!==required.size) throw new SyntaxError("實作與 trait 方法不符 "+trait.name);
+      }
+      items[index]=[...docs,header(),...lines,"});"].join("\n");
+    };
     while (true) {
       lines.push(...comments("    "));
       if (take("}")) break;
       expect("fn");
       const method=ident();
       if (methods.has(method)) throw new SyntaxError("重複的 trait 方法 "+method);
+      const receiverMutable=tokens[pos+2]==="mut";
       const params=parameters(true);
+      if (trait.local) signatures.set(method,{mutable:receiverMutable,params});
+      if (peek()==="->") throw new SyntaxError("尚未支援有回傳值的 trait 實作 "+trait.name+"::"+method);
       methods.set(method,params.length);
       expect("{");
       lines.push("    "+method+"("+params.join(", ")+") {",...comments("        "),"    },");

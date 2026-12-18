@@ -3610,3 +3610,11 @@ ARM64 和 x64 重建後都通過 Relate 與 rustc_trait_selection/src/traits/mod
 rustc_trait_selection/src/traits/mod.rs 透過 rustc_infer::traits::* 引入 PredicateObligation<'tcx>。查詢結果在使用端重新綁定，翻譯器因此誤讀正在產生的 TS，把空的循環載入結果當成型別定義。現在別名和結構共用來源驗證，追到實際匯出端後才判斷是否保留生命週期。測試查驗 import type、使用端型別參數、tsconfig 路徑及對應 .d.ts 的生命週期槽，並拒絕多餘的參數。
 
 26 項測試、424 個斷言及 313 檔嚴格型別檢查通過。兩架構都通過該欄位，下一處是把 FulfillmentError 的固有實作當作 trait 匯入。各 43 個完整 TS 的輸出樹不變，2,234 筆診斷只改變一筆，未重跑 Native AOT。
+
+## 2026-12-18 · 區分本地 trait、匯入的實作型別與固有實作（部分解決）
+
+翻譯器原本把 impl 後第一個短名一律當成外部 trait。現在可以把本地簡單 trait 套用在匯入的型別上，並在整個模組解析後比對方法名稱、接收者是否可變、參數與回傳型別。trait 放在 impl 之後也能處理。未完成的提供端只需型別時使用 import type，測試確認沒有執行期匯入。
+
+rustc_trait_selection 的 FulfillmentError、rustc_middle 的 Adjustment 等已改由固有實作查詢，仍未翻譯泛型固有實作和 dyn 方法。rustc_target/src/json.rs 能辨認本地 ToJson，停在有回傳值的方法。rustc_data_structures/src/stable_hash.rs 能辨認本地 StableHashCtxt，停在 panic 呼叫。尚未支援完整的方法本體或泛型本地 trait。
+
+兩架構各 43 檔完整 TS，輸出樹相同。2,234 筆診斷中 117 筆改變，仍有三筆來自標準 prelude 的 PartialEq 與 From。定稿後 18 項測試、279 個斷言及 313 檔嚴格型別檢查通過。未重跑 Native AOT。

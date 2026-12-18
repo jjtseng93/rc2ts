@@ -5451,9 +5451,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw new SyntaxError("無法確認父模組列舉 "+name);
       }
       if (directives.methodImpl) {
-        const {name,receiver,localReceiver}=directives.methodImpl;
+        const {name,receiver,localReceiver,localTrait}=directives.methodImpl;
         for (const [local,kind] of [[name,"trait"],[receiver,"struct"]]) {
-          if (kind==="struct" && localReceiver) continue;
+          if (kind==="struct" ? localReceiver : localTrait) continue;
           const found=resolved.find(({u})=>!u.glob && u.local===local) ?? globs.get(local);
           const def=found?.item.def;
           const receiverType=def && (def.kind==="struct" || def.kind==="type" || (def.kind==="enum" && def.unitOnly));
@@ -5525,7 +5525,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const bindings=[...groups];
       // Bun removes imports referenced only in the impl signature.
       const erased=[...erasedGroups].map(([spec,names]):[string,string[]]=>[JSON.stringify(spec),names]);
-      if (directives.methodImpl) bindings.push(...erased);
+      const mixedImplImports=directives.methodImpl && !directives.methodImpl.localTrait;
+      if (mixedImplImports) bindings.push(...erased);
       if (directives.methodImpl || projectedSelf.size || directives.helperConstants?.size) {
         // Restore Rust use order after resolving explicit imports before globs.
         const rank=([,names]:[string,string[]])=>{
@@ -5543,7 +5544,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return "import type { "+names.map(n=>n.slice(5)).join(", ")+" } from "+spec+";";
         return "import "+(method ? method+", " : "")+"{ "+names.join(", ")+" } from "+spec+";";
       });
-      if (!directives.methodImpl) for (const [spec,names] of erased)
+      if (!mixedImplImports) for (const [spec,names] of erased)
         imports.push("import type { "+names.join(", ")+" } from "+spec+";");
       for (const [spec,names] of typeExports) declarations.push("export type { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
       // The Rust name already forwards the enum tag. Keep its extra TS
