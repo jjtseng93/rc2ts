@@ -1,6 +1,7 @@
 import { resolve } from "node:path";
 
 const solver=["--crate-root=rustc_next_trait_solver","--no-default-features=rustc_next_trait_solver"];
+const atomic=["--crate-root=rustc_data_structures","--without-cfg=rustc_data_structures:target_has_atomic=64"];
 const profiles = {
   arm64: ["--arch=arm64", "--compiler-targets"],
   x64: ["--arch=x64", "--compiler-targets"],
@@ -8,6 +9,8 @@ const profiles = {
   fallback: ["--arch=arm64","--without-cfg=rustc_data_structures:unix","--no-default-features=rustc_codegen_gcc"],
   solverArm64: ["--arch=arm64",...solver],
   solverX64: ["--arch=x64",...solver],
+  atomicArm64: ["--arch=arm64",...atomic],
+  atomicX64: ["--arch=x64",...atomic],
 };
 
 if (import.meta.main) {

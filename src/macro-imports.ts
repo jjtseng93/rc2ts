@@ -23,11 +23,26 @@ export function importRules(tokens: string[], local = false, derive = false): Ru
     i = end + Number([";",","].includes(tokens[end]));
   }
   return local || arms.some(({pattern,expansion}) =>
+    forwardsTokens(pattern,expansion) ||
     pattern.some((t,i)=>t==="item" && pattern[i-1]===":") ||
     expansion.some((t,i)=>t==="!" && opener(expansion[i+1]) ||
       t==="extern" && expansion[i+1]==="crate" ||
       ["mod","use","proc_macro_derive","struct","enum","trait","type","static","fn","const"].includes(t))
   ) ? arms : [];
+}
+
+// A cfg wrapper can forward entire declarations without naming any item
+// keyword. Only count a bare token stream at item level, never a capture
+// inside an attribute, expression group or discarded arm.
+function forwardsTokens(pattern:string[],expansion:string[]) {
+  if (!pattern.includes("tt")) return false;
+  for (let i=0;i<expansion.length;) {
+    if (expansion[i]==="$" && expansion[i+1]==="(" && expansion[i+2]==="$" &&
+        expansion[i+4]===")" && repeats(expansion[i+5]) &&
+        pattern.some((t,j)=>t==="tt" && pattern[j-1]===":" && pattern[j-2]===expansion[i+3] && pattern[j-3]==="$")) return true;
+    i=opener(expansion[i]) ? groupEnd(expansion,i) : i+1;
+  }
+  return false;
 }
 
 function repetition(tokens:string[], i:number) {

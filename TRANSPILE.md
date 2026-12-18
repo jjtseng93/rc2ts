@@ -3574,3 +3574,9 @@ macOS 的 profiling.rs 查找 libc::PROC_PIDTASKINFO 時，libc 0.2.191 的多�
 compiler/rustc_data_structures/src/profiling.rs 的 macOS 分支使用 std::mem 及六個 libc 名稱。現在可明確指定 --target-os=macos 選取 Apple Darwin 依賴、Unix 分支、Apple vendor 與空的 target_env，並補上 x64 的原子操作與 CPU 條件。
 
 --compiler-targets 稽核在 ARM64 走訪 2,264 檔，在 x64 走訪 2,275 檔，兩邊失敗數皆為 0。測試篩選通過 126 項、2,298 個斷言，嚴格型別檢查通過 313 檔。本次只驗證來源解析，未完整模擬 Apple CPU 特性，未執行 macOS 二進位檔或新增 compiler TS 產物。
+
+## 2026-12-18 · 條件巨集原樣轉送宣告（已解決）
+
+rustc_data_structures/src/sync.rs 在沒有 target_has_atomic="64" 時引用 portable_atomic::AtomicU64。portable-atomic 1.15.0 透過 cfg_has_atomic_64! 原樣轉送多個 atomic_int!，再由 doc_comment! 包裝結構宣告。舊篩選器略過只有重複 token 的外層規則，連帶造成三筆匯入失敗。現在會辨認展開式頂層直接轉送的 tt 重複擷取，依匹配的分支展開。測試也涵蓋空輸入、丟棄輸入與 cfg 排除的宣告。
+
+雙架構稽核加入 atomicArm64、atomicX64。僅對 rustc_data_structures 移除該條件，兩組各走訪 116 檔、1,095 筆匯入，均無未解析項。Linux ARM64 一般整樹報告逐位元組相同。90 項測試、857 個斷言與 313 檔嚴格型別檢查通過。兩架構各重建 43 個完整 TS，輸出樹和 2,234 筆診斷均未改變，未重跑 Native AOT。

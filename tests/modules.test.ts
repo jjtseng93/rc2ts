@@ -16840,3 +16840,40 @@ test("one macro variable can name either an import leaf or a module prefix",asyn
     expect(rows[1].item).toMatchObject({kind:"mod",local:"",path:["renamed","right"],prefix:true});
   });
 });
+
+test("cfg wrappers forward complete item streams through nested macro_use modules",async()=>{
+  const flags=`
+    #[macro_use]
+    mod selected {
+      #[macro_export]
+      macro_rules! enabled { ($($stream:tt)*) => { $($stream)* }; }
+      #[macro_export]
+      macro_rules! disabled { ($($stream:tt)*) => {}; }
+    }`;
+  const source=`
+    #[macro_use] mod flags;
+    macro_rules! documented {
+      ($description:expr, $($body:tt)*) => { #[doc = $description] $($body)* };
+    }
+    macro_rules! integer {
+      ($name:ident) => { documented!(concat!("Type ",stringify!($name)), pub struct $name {}); };
+    }
+    enabled! {
+      integer!(Signed);
+      integer!(Unsigned);
+      #[cfg(any())] integer!(Hidden);
+      pub use self::Unsigned as Counter;
+    }
+    disabled! { integer!(Skipped); }
+    enabled! {}`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":source,"library/src/flags.rs":flags,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":"use renamed::{Signed,Unsigned,Counter};"
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const path=(name:string)=>idx.resolvePath(file,["renamed",name]);
+    for (const name of ["Signed","Unsigned","Counter"]) expect(path(name)?.kind).toBe("struct");
+    expect(path("Counter")?.name).toBe("Unsigned");
+    for (const name of ["Hidden","Skipped"]) expect(path(name)).toBeUndefined();
+  });
+});

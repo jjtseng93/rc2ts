@@ -544,14 +544,14 @@ bun src/import-audit.ts --arch=x64 --crate-root=rustc_next_trait_solver \
 bun src/cache-sources.ts "$cache" "$cache/imports.json" \
   ../rust/Cargo.lock compiler/rustc_codegen_gcc/Cargo.lock \
   compiler/rustc_codegen_cranelift/Cargo.lock \
-  --include=cranelift-jit,wasmtime-internal-jit-debug,expect-test,lang_tester,rand_xorshift
+  --include=cranelift-jit,wasmtime-internal-jit-debug,expect-test,lang_tester,rand_xorshift,portable-atomic
 bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
   --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock > "$cache/architectures.json"
 ```
 
-[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次移除 rustc_data_structures 的 unix 條件，並關閉 rustc_codegen_gcc 入口的預設功能，檢查備援實作和非 master 分支。最後分別在 ARM64 和 x64 單獨檢查未啟用 nightly 的 rustc_next_trait_solver。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在 [compiler 入口設定](src/compiler-targets.ts)，通用解析器不依檔名猜測匯入。
+[雙架構稽核](src/compiler-audit.ts) 依序啟動獨立的 Bun 程序。兩個架構都包含單元測試、整合測試、JIT、範例與獨立測試入口。第三次移除 rustc_data_structures 的 unix 條件，並關閉 rustc_codegen_gcc 入口的預設功能，檢查備援實作和非 master 分支。接著分別在 ARM64 和 x64 單獨檢查未啟用 nightly 的 rustc_next_trait_solver。最後在兩架構各自移除 rustc_data_structures 的 `target_has_atomic="64"`，驗證 portable-atomic 的巨集宣告與再匯出。這只切換該 crate 的條件，依賴仍沿用各架構設定。`covered` 計算至少讀入一次的 .rs 數量。`profiles` 保留各次結果與推斷項目，有推斷或缺漏仍回傳 1。上游測試目錄、舊版 edition、外部 crate 對應和產生器片段的設定集中在 [compiler 入口設定](src/compiler-targets.ts)，通用解析器不依檔名猜測匯入。
 
 ### 核對已發布的生成宣告
 
