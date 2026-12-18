@@ -8556,7 +8556,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return value && visible(value,from) ? pathResult(value) : undefined;
     }
     if (!item && !namespace && path.length===1) item=preludeItem(from,path[0]);
-    if (!item && !namespace && path.length>=2) {
+    if (!item && !namespace && path.length>=2 && !(path.length===2 && path[0]==="")) {
       let receiver=lookupPath(path.slice(0,-1),true);
       if (!receiver && path.length===2) {
         receiver=preludeItem(from,path[0]);

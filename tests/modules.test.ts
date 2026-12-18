@@ -9410,6 +9410,8 @@ test("extern prelude honors crate attributes, explicit sysroot aliases and proc 
     expect(path("minimal/src/child.rs","runtime")).toBe(sys("std"));
     expect(path("minimal/src/child.rs","core")).toBeUndefined();
     expect(path("minimal/src/child.rs","std")).toBeUndefined();
+    expect(m.resolvePath(join(src,"minimal/src/child.rs"),["","std"])).toBeUndefined();
+    expect(m.resolvePath(join(src,"minimal/src/child.rs"),["","runtime"])?.file).toBe(sys("std"));
     expect(path("manual/src/child.rs","std")).toBe(sys("std"));
     expect(path("manual/src/child.rs","test")).toBe(sys("test"));
     expect(path("derive/src/lib.rs","proc_macro")).toBe(sys("proc_macro"));
