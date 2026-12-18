@@ -4215,3 +4215,9 @@ ast.rs 片段 60.37%，加入 Const、Safety、CoroutineKind、CoroutineMarker�
 `bun src/function-fragment.ts` 翻譯 function.rs 的 parse_fn、parse_fn_front_matter、parse_fn_decl、parse_fn_params 與 parse_fn_body，片段 65.06%。parse_fn 以具名欄位傳回 ident、sig、generics、contract 及 body。簽名與區塊使用不同範圍，分號原型會延長簽名，進入區塊後用 finally 還原 in_fn_body。測試入口只呼叫一次 parse_fn，目前仍由測試提供自由函式設定和繼承可見性，尚未接上 item.rs。非空參數、屬性、巨集替換和大部分錯誤診斷仍未翻譯。測試函式內失敗路徑時發現數字字面值會先在部分 lexer 報錯，改用識別字運算式確認確實到達區塊解析器。
 
 展開陣列呼叫 attrs.push 時原生 AOT causes 6。改成按順序逐項 push 後 causes 0、unknown 0、guarded 0、proven 468。126 檔 strict，17 個測試檔 101 項通過，含連續函式、簽名、原型與失敗還原測試。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 五組輸出一致。hello.rs 的 fn 簽名 [0,9)，函式區塊 [10,44)，目前只取得巨集 AST。
+
+### 函式項目起點
+
+ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的 FieldDef 和相關欄位型別由不透明宣告換成上游結構後為 60.67%。parser/mod.rs 片段 60.41%，支援繼承可見性與普通 pub，遇 pub(crate) 等限制路徑先拒絕。function.rs 的 check_fn_front_matter 支援區分大小寫的 fn、單修飾語及兩個修飾語前瞻，片段 60.23%。尚未翻譯外部模組、async gen 區塊、trait 和 impl 的排除分支，這些輸入會在後續解析失敗。
+
+新增回呼使原生前瞻呼叫有一個 unknown-callee。共用閉包入口後 ARM64 原生 causes 0、unknown 0、guarded 0、proven 483。126 檔 strict，17 個測試檔 102 項通過，五組跨架構輸出一致。

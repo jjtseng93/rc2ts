@@ -1,5 +1,5 @@
 import { clone, looks } from "../../../../src/parse-cursor";
-import { DelimArgs, Const, Safety, CoroutineMarker, CoroutineKind, Extern } from "../../../rustc_ast/src/ast.partial";
+import { DelimArgs, Const, Safety, CoroutineMarker, CoroutineKind, Extern, Visibility, VisibilityKind } from "../../../rustc_ast/src/ast.partial";
 import { IdentKind, Token, TokenKind as K, break_two_token_op, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
 import { Spacing, TokenCursor, TokenStream, TokenTree } from "../../../rustc_ast/src/tokenstream.partial";
 import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
@@ -25,6 +25,17 @@ export enum ForceCollect {
 export enum Trailing {
     No,
     Yes,
+}
+
+export enum AllowConstBlockItems {
+    Yes,
+    No,
+    DoesNotMatter,
+}
+
+export enum FollowedByType {
+    Yes,
+    No,
 }
 
 type PResult<T> = T;
@@ -95,6 +106,16 @@ export class Parser {
         }
         self.bump();
         return Ok(ident);
+    }
+
+    public parse_visibility(fbt: FollowedByType): Visibility {
+        let self = this;
+        if (!self.eat_keyword(exp.Pub)) {
+            return { span: Span.shrink_to_lo(self.token.span), kind: VisibilityKind.Inherited };
+        }
+        let lo = self.prev_token.span;
+        if (self.check(exp.OpenParen)) return unexpected_any();
+        return { span: lo, kind: VisibilityKind.Public };
     }
 
     ident_or_err(recover: boolean): { id: Ident, kind: IdentKind } {

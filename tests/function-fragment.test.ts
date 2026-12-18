@@ -1,3 +1,4 @@
+import {FollowedByType} from "../output/rustc_parse/src/parser/mod.partial";
 import {test,expect} from "bun:test";
 import {functionFragment} from "../src/function-fragment";
 import {Parser,FnContext} from "../output/rustc_parse/src/parser/function.partial";
@@ -82,4 +83,20 @@ test("failure restores the caller's function scope and rejects unsupported synta
   p.in_fn_body=true;
   parse(p);
   expect(p.in_fn_body).toBe(true);
+});
+
+test("visibility and function lookahead leave the first qualifier in place",()=>{
+  for(const text of ["fn x() {}", "pub fn x() {}", "pub const unsafe fn x() {}"]) {
+    const p=parser(text);
+    const vis=p.parse_visibility(FollowedByType.No);
+    const explicit=text.startsWith("pub");
+    expect(vis.kind).toBe(explicit?VisibilityKind.Public:VisibilityKind.Inherited);
+    expect(vis.span).toEqual({lo:0,hi:explicit?3:0});
+    const before=p.token;
+    expect(p.check_fn_front_matter(true,Case.Sensitive)).toBe(true);
+    expect(p.token).toBe(before);
+    expect(parse(p).ident.name).toBe("x");
+  }
+  expect(parser("const x: ()").check_fn_front_matter(true,Case.Sensitive)).toBe(false);
+  expect(()=>parser("pub(crate) fn f() {}").parse_visibility(FollowedByType.No)).toThrow(SyntaxError);
 });

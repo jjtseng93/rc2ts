@@ -1,6 +1,7 @@
-import {Case,Span} from "../src/parse-compat";
+import {FollowedByType} from "../output/rustc_parse/src/parser/mod.partial";
+import {Case} from "../src/parse-compat";
 import {Pair} from "../src/stream";
-import {Stmt,PathSegment,VisibilityKind} from "../output/rustc_ast/src/ast.partial";
+import {Stmt,PathSegment} from "../output/rustc_ast/src/ast.partial";
 import {Token,TokenKindValue} from "../output/rustc_ast/src/token.partial";
 import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
@@ -15,7 +16,8 @@ const lexer=new Lexer(psess,0,0,text,Cursor.new(text,FrontmatterAllowed.Yes),nul
 const p=Parser.new(psess,lexer.lex_token_trees(false).tts,null);
 if (p.num_bump_calls!==0 || p.check(exp.Semi) || !p.expected_token_types.contains(TokenType.Semi)) throw Error("initial");
 const mode={req_name:()=>true,context:FnContext.Free,req_body:true,allow_const_params:true};
-const vis={kind:VisibilityKind.Inherited,span:Span.shrink_to_lo(p.token.span)};
+const vis=p.parse_visibility(FollowedByType.No);
+if(!p.check_fn_front_matter(true,Case.Sensitive))throw Error("function");
 const {ident:name,sig,body:block}=p.parse_fn([],mode,p.token.span,vis,Case.Sensitive);
 if(!block || p.in_fn_body)throw Error("body");
 const output=sig.decl.output;

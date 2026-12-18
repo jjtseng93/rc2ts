@@ -1,5 +1,5 @@
-import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,
-    unit, variant, arg, ret, marked, Variant, ItemKind, PatKind,
+import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrKind, AttrStyle, AttrId,
+    unit, variant, arg, ret, marked, Variant, entry, PatKind,
     GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "../../../src/ast";
 import { Delimiter } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
@@ -123,6 +123,11 @@ export const TyKind = {
 };
 export type TyKind = Variant<typeof TyKind>;
 
+export const ItemKind = {
+    Fn: entry<Box<Fn>>()("Fn"),
+};
+export type ItemKind = Variant<typeof ItemKind>;
+
 export enum Extern {
     None,
 }
@@ -167,6 +172,33 @@ export interface Attribute {
     id: AttrId,
     style: AttrStyle,
     span: Span,
+}
+
+export interface FieldDef {
+    attrs: AttrVec,
+    id: NodeId,
+    span: Span,
+    vis: Visibility,
+    extras: Option<Box<FieldDefExtras>>,
+    ident: Option<Ident>,
+    ty: Box<Ty>,
+    is_placeholder: bool,
+}
+
+export interface FieldDefExtras {
+    safety: Safety,
+    mut_restriction: MutRestriction,
+    default: Option<AnonConst>,
+}
+
+export interface MutRestriction {
+    kind: RestrictionKind,
+    span: Span,
+}
+
+export interface AnonConst {
+    id: NodeId,
+    value: Box<Expr>,
 }
 
 export interface GenericParam {

@@ -92,6 +92,9 @@ function expr(t:Tokens):string {
   if(raw==="self.bump_with((Token::new(second,second_span),self.token_spacing))")
     return "self.bump_with(new Pair(Token.new(second, second_span), self.token_spacing))";
   if(raw==="Ok(Recovered::No)")return "Recovered.No";
+  if(raw==="self.token.span.shrink_to_lo()")return "Span.shrink_to_lo(self.token.span)";
+  if(t.slice(0,4).join("")==="Ok(Visibility{" && t.slice(-2).join("")==="})")
+    return "{ "+parts(t.slice(4,-2)).map(p=>p[0]+": "+expr(p.slice(2))).join(", ")+" }";
   if(raw==="ThinVec::new()")return "new Array<T>()";
   if(raw==="self.current_closure.take()")return "self.current_closure = null";
   if(raw==="matches!(recovered,Recovered::No)")return "recovered === Recovered.No";
@@ -141,7 +144,7 @@ function expr(t:Tokens):string {
   const lt=top(t,"<");
   if(lt<t.length) return expr(t.slice(0,lt))+" < "+expr(t.slice(lt+1));
   if(t[0]==="self" && t[1]==="." && t[3]==="(" && groupEnd(t,3)===t.length &&
-    ["look_ahead","check_path_sep_and_look_ahead","check","break_and_eat"].includes(t[2]))
+    ["look_ahead","check_path_sep_and_look_ahead","check","eat_keyword","break_and_eat"].includes(t[2]))
     return "self."+t[2]+"("+parts(t.slice(4,-1)).map(expr).join(", ")+")";
   if(raw==="Vec::new()") return "Vec.new<TokenTree>()";
   if(raw==="self.token.kind.is_close_delim_or_eof()")
@@ -327,7 +330,18 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
         if(type(types[i])==="Token") code.push('if (!('+binding[0]+' instanceof Token)) throw Error("token");');
       }
     }
-    if(name==="break_and_eat") {
+    if(name==="parse_visibility") {
+      // Unexpanded input, inherited visibility and plain pub. Do not swallow
+      // pub(crate) or pub(in path) until restricted paths are translated.
+      const start=groupEnd(body,top(body,"{")),first=top(body,"{",start);
+      const restricted=top(body,"if",groupEnd(body,first)),open=top(body,"{",restricted);
+      check(body.slice(start,first).join("")==="if!self.eat_keyword(exp!(Pub))" &&
+        body.slice(restricted,open).join("")==="ifself.check(exp!(OpenParen))",body);
+      projection=[...body.slice(start,open+1),...body.slice(groupEnd(body,open)-1)];
+      code.push(...statements(body.slice(start,restricted),false),
+        "if ("+expr(body.slice(restricted+1,open))+") return unexpected_any();",
+        ...statements(body.slice(groupEnd(body,open)),true));
+    } else if(name==="break_and_eat") {
       const start=top(body,"match"),open=top(body,"{",start);
       const [yes,no]=matchArms(body.slice(open+1,-1));
       check(body.slice(start+1,open).join("")==="self.token.kind.break_two_token_op(1)" &&
@@ -382,11 +396,11 @@ export async function parserFragment(input?:string) {
   }
   check(path("Case")===modulePath(target,resolve(output,"rustc_ast/src/util/case.partial.ts")),["Case"]);
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["use rustc_ast::{DelimArgs,Const,Safety,CoroutineMarker,CoroutineKind,Extern};use rustc_ast::util::case::Case;use rustc_errors::PResult;use crate::exp;","use rustc_ast::token::{self,IdentKind,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
+  const source=["use rustc_ast::{DelimArgs,Const,Safety,CoroutineMarker,CoroutineKind,Extern,Visibility,VisibilityKind};use rustc_ast::util::case::Case;use rustc_errors::PResult;use crate::exp;","use rustc_ast::token::{self,IdentKind,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
     "use rustc_session::parse::ParseSess;use rustc_span::{ErrorGuaranteed,Ident,Span,Symbol};use token_type::TokenTypeSet;pub use token_type::{ExpKeywordPair,ExpTokenPair,TokenType};"];
   const out=[
     'import { clone, looks } from "'+modulePath(target,resolve(import.meta.dir,"parse-cursor"))+'";',
-    'import { DelimArgs, Const, Safety, CoroutineMarker, CoroutineKind, Extern } from "'+path("DelimArgs","Const","Safety","CoroutineMarker","CoroutineKind","Extern")+'";',
+    'import { DelimArgs, Const, Safety, CoroutineMarker, CoroutineKind, Extern, Visibility, VisibilityKind } from "'+path("DelimArgs","Const","Safety","CoroutineMarker","CoroutineKind","Extern","Visibility","VisibilityKind")+'";',
     'import { IdentKind, Token, TokenKind as K, break_two_token_op, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind","IdentKind","token::ident_of_kind_is_reserved")+'";',
     'import { Spacing, TokenCursor, TokenStream, TokenTree } from "'+path("TokenCursor","TokenStream","Spacing","TokenTree")+'";',
     'import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
@@ -399,7 +413,7 @@ export async function parserFragment(input?:string) {
   source.push(capturing.tokens.join(" "),state.head.join(" ")+" { "+active.join(" ")+", }");
   out.push(unitEnum("Capturing",parts(capturing.body).map(p=>({name:p[0],docs:[]}))),
     "interface CaptureState { "+parameter(active)+", }","");
-  for(const name of ["Recovery","ForceCollect","Trailing"]) {
+  for(const name of ["Recovery","ForceCollect","Trailing","AllowConstBlockItems","FollowedByType"]) {
     const def=item(t,"enum",name);
     source.push(def.tokens.join(" "));
     out.push(unitEnum(name,parts(def.body).map(p=>{
@@ -428,7 +442,7 @@ export async function parserFragment(input?:string) {
   check(fields.size===0,[...fields]);
   out.push("    constructor("+Array.from(required,([field,ty])=>"public "+field+": "+ty).join(", ")+") {}");
   source.push("}",impl.head.join(" ")+" {");
-  for(const name of ["new","may_recover","parse_ident","parse_ident_common","ident_or_err","check","check_noexpect","eat_noexpect","eat","break_and_eat","eat_lt","check_keyword",
+  for(const name of ["new","may_recover","parse_ident","parse_ident_common","parse_visibility","ident_or_err","check","check_noexpect","eat_noexpect","eat","break_and_eat","eat_lt","check_keyword",
     "eat_keyword","eat_keyword_noexpect","eat_forced_keyword_noexpect","check_or_expected","check_ident","check_path",
     "bump_with","inlined_bump_with","bump","parse_delim_args","parse_delim_args_inner","parse_token_tree","clone_enclosing_delim","parse_tokens","look_ahead","check_path_sep_and_look_ahead","is_import_coupler","clear_expected_token_types","approx_token_stream_pos"]) {
     const start=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);

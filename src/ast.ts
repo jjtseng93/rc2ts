@@ -1,6 +1,6 @@
 export {Ident,Span} from "./parse-compat";
 export {type bool,Box,type Option} from "./compat";
-export type {AttrKind,AttrStyle,GenericArgs,ItemKind,
+export type {AttrKind,AttrStyle,GenericArgs,RestrictionKind,
   ExprKind,LocalKind,PatKind,GenericParamKind,GenericBounds,WherePredicateKind} from "../output/rustc_ast/src/ast.types";
 export type {Variant} from "./compat";
 
@@ -33,4 +33,7 @@ export function ret<T>() {
 }
 export function marked<T>() {
   return <K extends string>(tag:K)=>(span:T)=>({tag,span});
+}
+export function entry<T>() {
+  return <K extends string>(tag:K)=>(item:T)=>({tag,item});
 }

@@ -1,7 +1,7 @@
 // Shared parser imports for the partial AST, token vocabulary and fallible calls.
 export * as ast from "../output/rustc_ast/src/ast.partial";
 export type {WhereClause} from "../output/rustc_ast/src/ast.partial";
-export type {FieldDef} from "../output/rustc_ast/src/ast.types";
+export type {FieldDef} from "../output/rustc_ast/src/ast.partial";
 export {TokenKind as token} from "../output/rustc_ast/src/token.partial";
 export {Parser} from "../output/rustc_parse/src/parser/stmt.partial";
 export {exp} from "../output/rustc_parse/src/parser/token_type.partial";

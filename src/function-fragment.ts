@@ -64,6 +64,29 @@ function fnBody(b:Tokens) {
 
 function project(name:string,b:Tokens) {
   if(name==="parse_fn_body")return fnBody(b);
+  if(name==="check_fn_front_matter") {
+    const first=top(b,";"),second=top(b,";",first+1),cond=top(b,"||",second+1);
+    const and=top(b,"&&",cond+1),open=top(b,"(",and+1),block=b.indexOf("{",open);
+    const pair=top(b,"||",block+1),start=pair+3;
+    const insensitive=top(b,"||",start);
+    check(b.slice(0,10).join("")==="constALL_QUALS:&[ExpKeywordPair]=&[" &&
+      b.slice(cond+1,and).join("")==="quals.iter().any(|&exp|self.check_keyword_case(exp,case))" &&
+      b.slice(block+1,pair).join("")==="t.is_keyword_case(kw::Fn,case)" &&
+      b.slice(start,insensitive).join("")==="t.non_raw_ident().is_some_and(|i|quals.iter().any(|exp|exp.kw==i.name)&&i.is_reserved())",b);
+    const all=parts(b.slice(10,first-1)).map(expr);
+    const alt=top(b,"else",first+1);
+    const other=parts(b.slice(alt+4,second-2)).map(expr);
+    check(all.slice(1).join()===other.join() && all[0]==="exp.Pub",b);
+    // The caller requests a strict function item. Foreign modules, async
+    // blocks and traits still fail in parse_fn, before creating an item.
+    const body=[...b.slice(0,insensitive),")",")","}",")"];
+    const code=["if ($case !== Case.Sensitive) return err();",
+      "const ALL_QUALS = ["+all.join(", ")+"];",
+      "let quals = check_pub ? ALL_QUALS : ["+other.join(", ")+"];",
+      "return "+expr(b.slice(second+1,cond))+" ||",
+      "    quals.some(q => self.check_keyword_case(q, $case)) && self.look_ahead(1, looksFn(quals));"];
+    return {body,code};
+  }
   if(name==="parse_fn_decl")return {body:b,code:["return "+expr(b)+";"]};
   if(name==="parse_fn_params") {
     const start=top(b,"let",1),open=b.indexOf("{",start),end=groupEnd(b,open);
@@ -148,6 +171,7 @@ export async function functionFragment(input?:string) {
     'import { Case } from "'+from("Case",false)+'";',
     'import { Edition } from "'+from("Edition")+'";',
     'import { Parser as Base, AllowPlus, RecoverQPath, RecoverReturnSign } from "'+from("AllowPlus")+'";',
+    'import { looksFn } from "'+modulePath(target,resolve(import.meta.dir,"parse-cursor"))+'";',
     'import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, parseElement } from "'+modulePath(target,resolve(import.meta.dir,"parser"))+'";',""
   ];
   const req=top(t,"ReqName"),alias=t.slice(req-1,top(t,";",req)+1);
@@ -168,7 +192,7 @@ export async function functionFragment(input?:string) {
   }
   source.push(impl.head.join(" ")+" {");
   out.push("export class Parser extends Base {");
-  for(const name of ["parse_fn","parse_fn_body","parse_fn_front_matter","parse_fn_decl","parse_fn_params"]) {
+  for(const name of ["parse_fn","parse_fn_body","check_fn_front_matter","parse_fn_front_matter","parse_fn_decl","parse_fn_params"]) {
     const m=item(impl.body,"fn",name),{head}=m;
     const open=top(head,"("),end=groupEnd(head,open);
     const args=parts(head.slice(open+1,end-1));
