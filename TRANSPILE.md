@@ -3229,3 +3229,14 @@ AST 的 Visitable 與 MutVisitable 各增加 16 個 Extra。rustc_middle 透過�
 四組平台的限定路徑抽查各有 25 處樣板、2,132 筆展開，全部定位。與前版逐筆比較只增加上述 12 筆。Linux 直接找到 285 處，加上樣板共 310／310。Windows 直接找到 284 處，加上樣板共 309／310，剩下的 from_vec 在 cfg(unix) 下停用。這組數字只涵蓋限定路徑抽查。
 
 Linux 兩架構另查 `--turbofish --expansions`，各有 6,290 筆展開可定位。與早期 6,124 筆的紀錄比對，增加的 166 筆均來自先前支援的 LazyTables 兩組各 83 個欄位。忽略呼叫序號後其餘紀錄不變。相關測試通過 81 項、891 項斷言，嚴格型別檢查通過 313 檔。本次僅修改查詢與分析，未重跑 Native AOT。
+
+## Interned 關聯型別的相似度（待決定）
+
+`rustc_type_ir/src/intern/mod.rs` 只有一個顯式匯入 Hash。TS 若將 Copy、Hash、Eq、PartialEq 放在同一個 `import { Hash, Copy, Eq, PartialEq } from "./types";`，再用第二個泛型參數保留 Value，則下列兩種寫法都低於 60% 門檻。原始碼中的 `type Value;` 移至泛型列表，且方法的 self 改由 TS 隱含接收，對這個短檔案影響很大。
+
+| 試算寫法 | 相似度 |
+| --- | ---: |
+| `export type Interned<I, Value> = Copy & Hash & Eq & PartialEq & { get(): Value; }` | 25.69% |
+| `export interface Interned<I, Value> extends Copy, Hash, Eq, PartialEq { get(): Value; }` | 25.21% |
+
+僅試算字串，未產生 TS 或輔助檔，未跑 AOT。維持現行門檻。
