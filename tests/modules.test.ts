@@ -17953,6 +17953,7 @@ test("attribute field evidence follows the parsed option and resolves the quoted
     impl Options { fn rank(&self) -> Rank { self.rank.clone().unwrap_or(Rank::Low) } }
     impl Parse for Rank { fn parse(input: ParseStream) -> Result<Self> {
       let _=input.parse::<kw::rank>()?;
+      let _=input.parse::<Token![=]>()?;
       match input.parse::<LitStr>()?.value() {
         s if s.eq_ignore_ascii_case("urgent") => Ok(Rank::High),
         _ => Err(error())
@@ -17963,6 +17964,7 @@ test("attribute field evidence follows the parsed option and resolves the quoted
     } }
     impl Parse for Excluded { fn parse(input: ParseStream) -> Result<Self> {
       let _=input.parse::<kw::omit>();
+      let content; syn::parenthesized!(content in input);
       let names=content.parse_terminated(Ident::parse_any,Token![,])?;
       Ok(Self(names.into_iter().collect()))
     } }`;
@@ -18039,6 +18041,14 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       Ok(data)`);
   const optionCases=new Map([
     ["loop",optionLoop],
+    ["missing-equals",optionLoop.replace("let _=input.parse::<Token![=]>()?;","")],
+    ["wrong-rank-source",optionLoop.replace("match input.parse::<LitStr>", "match other.parse::<LitStr>")],
+    ["shadow-rank",optionLoop.replace('s if s.eq_ignore_ascii_case("urgent")','_ => Err(error()), s if s.eq_ignore_ascii_case("urgent")')],
+    ["wrong-skip-buffer",optionLoop.replace("let names=content.", "let names=other.")],
+    ["missing-skip-group",optionLoop.replace("let content; syn::parenthesized!(content in input);","")],
+    ["lost-skip",optionLoop.replace("names.into_iter().collect()", "other.into_iter().collect()")],
+    ["field-return",optionLoop.replace("let entries = content.", "return Err(error()); let entries = content.")],
+    ["wrong-field-result",optionLoop.replace("Ok(Self(entries))","Ok(Self(other))")],
     ["wrong-keyword",optionLoop.replace("peek(kw::rank)", "peek(kw::other)")],
     ["wrong-guard",optionLoop.replace("if data.tags.is_some()", "if data.rank.is_some()")],
     ["unknown-default",optionLoop.replace("#[derive(Default)]", "")],

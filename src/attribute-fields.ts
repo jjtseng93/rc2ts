@@ -1,6 +1,7 @@
 import {groupEnd,identifierToken} from "./rust";
 import {quoteOutput,callOutput} from "./attribute-output";
 import {derivedDefault,optionWrites} from "./attribute-options";
+import {stringVariant,parsedList} from "./attribute-values";
 import {attributeSignature} from "./attribute-signature";
 import {checkedExits,syncFlag} from "./attribute-exits";
 import {fieldWrites} from "./attribute-rewrite";
@@ -266,17 +267,11 @@ function optionTokens(t:string[],type:string,options:Options,method:string,input
   }
   if(value.length!==3 || value[1]!=="=" || !/^"[a-zA-Z]+"$/.test(value[2]) ||
     !matches(access,0,"self",".",key,".","clone","(",")",".","unwrap_or","(")) return;
-  const enumType=options.structure[decl+4],parse=implementation(t,"Parse",enumType);
-  if(!parse.some((_,i)=>matches(parse,i,"parse","::","<","kw","::",key,">")) ||
-     !options.parse.some((_,i)=>matches(options.parse,i,".",key,"=","Some","(") && matches(options.parse,i+6,".","parse","(",")","?",")"))) return;
-  const text=value[2].slice(1,-1).toLowerCase();
-  for(let i=0;i<parse.length;i++) {
-    if(!matches(parse,i,"if",parse[i-1],".","eq_ignore_ascii_case","(") ||
-       !/^"[a-zA-Z]+"$/.test(parse[i+5]) || parse[i+5].slice(1,-1).toLowerCase()!==text ||
-       !matches(parse,i+6,")","=>","Ok","(",enumType,"::")) continue;
-    used.add(key);
-    return enumQuote(t,enumType,parse[i+12]);
-  }
+  const enumType=options.structure[decl+4];
+  const variant=stringVariant(functionParts(implementation(t,"Parse",enumType),"parse"),key,enumType,value[2]);
+  if(!variant) return;
+  used.add(key);
+  return enumQuote(t,enumType,variant);
 }
 
 // Replay a zero-length quote repetition only when the parsed identifier
@@ -305,6 +300,7 @@ function excludedParams(parser:string[],options:Options,body:string[],arg:string
   if(!values || values[1]!=="(" || groupEnd(values,1)!==values.length) return;
   const items=args(values,1);
   if(items.length!==names.length || !names.every(n=>items.some(a=>a.length===1 && a[0]===n))) return;
+  if(!parsedList(functionParts(parse,"parse"),option)) return;
   const equal=body.indexOf("=",decl);
   if(equal<0 || equal>=filter) return;
   return {option,key,wrapper:p[unpack+1],list:body[equal+1],parameters:names};
@@ -316,6 +312,7 @@ function concreteArguments(parser:string[],type:string,options:Options,body:stri
   if(!assignment || !shape.repeated || shape.options.some(o=>o.present)) return;
   const group=field.arguments.find(a=>a[0]===field.group);
   if(!group || group[1]!=="(" || args(group,1).length!==1 || group.at(-2)===",") return;
+  if(!parsedList(functionParts(implementation(parser,"Parse",options.schema.list),"parse"),field.group,options.schema.entry)) return;
   const skip=excludedParams(parser,options,body,arg,shape.repeated,field,fn);
   if(!skip) return;
   const used=new Set([field.group,skip.option]),output:string[]=[];
