@@ -277,6 +277,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 若外層項目巨集把程式區塊傳入另一個本地 `macro_rules!`，位置查詢會依呼叫時可見的定義展開接收 `block` 的內層巨集，並比對標記前後的 token。內層捨棄的輸入不會被計為已定位。
 
+泛型成員查詢也會讀取 trait、impl、struct、enum 和 union 標頭的參數約束。例如 `trait HttpService<F: Framing>: Service<S = F::F>` 的 `F::F` 會指向 `Framing` 所宣告的關聯型別。
+
 若關聯型別的方法來自通用實作，例如 [查詢快取](compiler/rustc_query_impl/src/execution.rs) 的 `C::Key::try_recover_key`，解析器會核對呼叫端可見的 trait 和實作要求的每個約束。此例經由 `QueryKeyBounds` 同時取得 `StableHash` 和 `Debug`，因此可定位到 `DepNodeKey` 的方法宣告。需提供 `--library=../rust/library` 以解析標準庫。
 
 若關聯型別名稱來自巨集參數，可傳入 `$` 的位置給 `resolveMacroPathsAt`。例如 [declare_lift_into!](compiler/rustc_type_ir/src/interner.rs) 的 `Interner<$($assoc: crate::lift::Lift<J, Lifted = J::$assoc>,)*>` 會依照呼叫端的順序，先查 `BoundVarKinds`、`DefId` 等宣告。`--bindings --expansions --json` 會在每筆成功定位的展開紀錄中以 `bindingName` 標示代入的名稱。巨集匹配規則中用來接收參數的 `Table<$T:ty>` 不列入統計。

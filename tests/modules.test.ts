@@ -17637,3 +17637,49 @@ test("nested AST visitor macros retain the immutable and mutable caller's Visito
     }
   }
 });
+
+test("generic declaration headers resolve imported projections before the body begins",async()=>{
+  const source=`use renamed::Source as Input;
+    trait Parent { type Kind; }
+    trait Child<F: Input>: Parent<Kind=F::Item> {}
+    struct Tuple<T: Input>(T::Item);
+    struct Named<U> where U: Input { member: U::Item }
+    enum Either<V: Input> { One(V::Item), None }
+    struct W;
+    impl<X> Parent for Wrapper<X> where X: Input, X::Item: Clone {
+      type Kind = X::Item;
+    }
+    struct Wrapper<X>(X);
+    struct Y;
+    impl Y { fn make() {} }
+    struct Shadow<Y> { field: Y::make }
+    fn nested() {
+      use renamed::Source as Here;
+      trait Inner<A: Here>: Parent<Kind=A::Item> {}
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub trait Source { type Item; }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    for(const expr of ["F::Item","T::Item","U::Item","V::Item","X::Item","A::Item"])
+      expect(idx.resolvePathAt(file,source.indexOf(expr)),expr).toMatchObject({
+        file:join(root,"library/src/lib.rs"),name:"Item",kind:"type",traitDeclaration:"Source"
+      });
+    expect(idx.resolvePathAt(file,source.indexOf("Y::make"))).toBeUndefined();
+  });
+});
+
+test("compiler trait arguments and higher-ranked impl predicates retain generic receivers",()=>{
+  const root=join(process.cwd(),"compiler");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch,"linux"),undefined,undefined,[],undefined,undefined,undefined,sourceOptions(["--compiler-targets"]).targets);
+    for(const [path,expr,traitDeclaration,name] of [
+      ["rustc_codegen_cranelift/example/issue-59326.rs","F::F","Framing","F"],
+      ["rustc_public/src/unstable/convert/internal.rs","T::T<'tcx>:","RustcInternal","T"]
+    ]) {
+      const file=join(root,path),offset=readFileSync(file,"utf8").indexOf(expr);
+      expect(idx.resolvePathAt(file,offset),path).toMatchObject({name,kind:"type",traitDeclaration});
+    }
+  }
+});

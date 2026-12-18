@@ -33,12 +33,13 @@ function enclosingHeaders(t:string[],at:number) {
     start=i+1;
   }
   if (t.slice(start,at).includes("use")) return;
-  // A method's generic parameters are already in scope in its signature,
-  // but imports inside the body are not. Keep the entire where clause.
+  // Generic parameters are in scope in the declaration itself, including
+  // supertrait arguments and where clauses. Exclude body-local imports.
   const prefix=t.slice(signatureStart,at);
   const first=headerStart(prefix);
-  if (prefix[first]==="fn" && /^\w+$/.test(prefix[first+1] ?? "")) {
-    let end=signatureStart+first+2;
+  const impl=prefix[first]==="impl";
+  if (impl || ["fn","trait","struct","enum","union"].includes(prefix[first]) && pathIdentifier(prefix[first+1])) {
+    let end=signatureStart+first+(impl ? 1 : 2);
     while (end<t.length && ![";","{","}"].includes(t[end]))
       end=["(","["].includes(t[end]) ? groupEnd(t,end) : end+1;
     if (at<end) headers.push({tokens:t.slice(signatureStart,end),open:-1,end});
@@ -695,9 +696,9 @@ export function tokenPathContext(t:string[],at:number) {
         constantFrame=undefined;
         owner=fn=undefined;
         break;
-      case "trait": case "impl":
+      case "trait": case "impl": case "struct": case "enum": case "union":
         owner=header.slice(i);
-        projection=header[i]==="impl" && first==="Self" && path.length===3 && owner.includes("for")
+        projection=open>=0 && header[i]==="impl" && first==="Self" && path.length===3 && owner.includes("for")
           ? implProjection(t,open,end,path[1]) : undefined;
         ownerFrames=frames.slice();
         fn=undefined;
