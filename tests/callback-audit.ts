@@ -23,7 +23,7 @@ const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetO
   sources.crateSources,lockedDependencies(sources.locks),undefined,undefined,sources.targets);
 type Site={file:string;line:number;offset:number;path:string;provider?:string;traitDeclaration?:string;error?:string};
 const records:Site[]=[];
-const expanded:(Site & {macro:string;producer?:string;callOffset?:number;occurrence:number;caller?:string;receiver?:string;target?:string;targetKind?:string;inline?:string[];invocation?:number})[]=[];
+const expanded:(Site & {macro:string;producer?:string;callOffset?:number;occurrence:number;caller?:string;receiver?:string;parameter?:string;target?:string;targetKind?:string;inline?:string[];invocation?:number})[]=[];
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();

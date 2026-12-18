@@ -1,5 +1,5 @@
 import { renderMarkers } from "./marker-trait";
-import {deriveHandler,deriveImplQuote,deriveQuote,deriveShape} from "./derive-quote";
+import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts} from "./macro-path-context";
 import {expandedBlockTypes,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
@@ -244,7 +244,7 @@ type SymbolDef = {
   derive?:boolean;
   deriveHelpers?:string[];
   deriveHandler?:string[];
-  deriveInput?:{paths:string[][];fields:number;variants:number};
+  deriveInput?:{paths:string[][];fields:number;variants:number;typeParams:string[]};
   proc?: {attribute:boolean; delegate:ReturnType<typeof forwarded>};
   inferred?: string;
   callback?: string[];
@@ -7645,7 +7645,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const source=resolve(file),offsets:number[]=[],raw=rustTokens(readFileSync(source,"utf8"),false,offsets);
     const pos=offsets.indexOf(offset),first=raw[pos],marker="\0quote";
     const results:{macro:string;caller:string;inline:string[];invocation:number;occurrence:number;
-      target:string;targetKind:string;receiver?:string;item?:ReturnType<typeof resolveContext>;error?:string}[]=[];
+      target:string;targetKind:string;receiver?:string;parameter?:string;item?:ReturnType<typeof resolveContext>;error?:string}[]=[];
     function visitCallers(visit:(scope:Scope)=>void) {
       if (caller) visit(locate(resolve(caller)));
       else for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
@@ -7654,14 +7654,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     const qualified=qualifiedMember(raw,pos);
     const handler=qualified && deriveImplQuote(raw,pos);
-    if (handler || (pos>=0 && raw[pos-1]==="::")) {
-      if (!handler && (raw[pos-2]!=="{" || raw[pos-3]!=="!" || raw[pos-4]!=="quote")) return results;
+    const parsed=qualified && raw[pos-3]==="parse_quote";
+    if (handler || parsed || (pos>=0 && raw[pos-1]==="::")) {
+      if (!handler && !parsed && (raw[pos-2]!=="{" || raw[pos-3]!=="!" || raw[pos-4]!=="quote")) return results;
       raw[pos]=marker;
       const active=configure(raw,locate(source).crate.cfg,true,true);
       const at=active.indexOf(marker);
       if (at<0) return results;
       active[at]=first;
-      const quote=handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:new Set([handler])} :
+      const parameters=parsed && deriveParameterQuote(active,at);
+      const quote=parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
+        handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:new Set([handler])} :
         deriveQuote(active,at);
       if (!quote) return results;
       const matches=new Map<SymbolDef,boolean>();
@@ -7670,7 +7673,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         let invocation=0;
         for (const def of scope.names.values()) {
           const input=def.deriveInput;
-          if (!input || (quote.mode!=="impl" && !input.fields) || (quote.mode==="single" && input.variants!==1) ||
+          if (!input || (!parameters && quote.mode!=="impl" && !input.fields) || (quote.mode==="single" && input.variants!==1) ||
               (quote.mode==="multiple" && input.variants<2)) continue;
           for (const path of input.paths) {
             const id=invocation++;
@@ -7691,10 +7694,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               if (!(e instanceof SyntaxError)) throw e;
               error=e.message;
             }
-            for (let occurrence=0;occurrence<(quote.mode==="impl" ? 1 : input.fields);occurrence++) {
+            const ordinary=parameters ? input.typeParams.filter(id=>id!==parameters.excluded) : undefined;
+            const count=ordinary?.length ?? (quote.mode==="impl" ? 1 : input.fields);
+            for (let occurrence=0;occurrence<count;occurrence++) {
               results.push({macro:macro.owner.crate.name+"::"+macro.name,caller:scope.file,inline:scope.inline,
                 target:scope.crate.entry,targetKind:scope.crate.target ?? "primary",receiver:def.name,
-                invocation:id,occurrence,item,error});
+                invocation:id,occurrence,...(ordinary ? {parameter:ordinary[occurrence]} : {}),item,error});
             }
           }
         }

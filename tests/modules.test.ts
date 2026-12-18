@@ -14568,3 +14568,53 @@ test("compiler forwarded visitor macros resolve both AST variants and type trave
     expect(sites.every(s=>s.item?.traitDeclaration==="VisitorResult" && s.item.name==="output")).toBe(true);
   }
 });
+
+test("derive parse_quote follows ordinary self type arguments through the emitted associated type",async()=>{
+  const original=readFileSync("compiler/rustc_type_ir_macros/src/lib.rs","utf8");
+  const source=original.replaceAll("lift_derive","convert_derive").replace("fn convert_derive(", "pub(super) fn convert_derive(")
+    .replaceAll('"I"','"Context"').replaceAll("::rustc_type_ir::lift::Lift<","::api::Convert<")
+    .replaceAll("Lifted","Converted");
+  const provider="pub trait Convert<J> { type Converted; }";
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`mod body;
+      #[proc_macro_derive(Transform)]
+      pub fn entry(input: TokenStream) -> TokenStream {
+        helper::MacroResult::into_stream(body::convert_derive(input))
+      }`,
+    "macros/src/body.rs":source,
+    "library/Cargo.toml":library,"library/src/lib.rs":provider,
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\napi={path="../library",package="library"}',
+    "demo/src/lib.rs":`use macros::Transform as Derive;
+      mod api { pub trait Convert<J> { type Converted; } }
+      #[derive(Derive)] struct Input<'a, I, Context, const N: usize, U = Vec<(I, Context)>> {
+        field: &'a [I; N], nested: Option<U>, again: U, context: Context
+      }
+      #[derive(Derive)] enum Maybe<Context, Value> { Some(Context,Value), None }
+      #[derive(Derive)] struct Plain<Context>(Context);
+      #[cfg(any())] #[derive(Derive)] struct Disabled<T>(T);
+      struct Unrelated<T>(T);`,
+  },async(root,out)=>{
+    const file=join(root,"macros/src/body.rs"),caller=join(root,"demo/src/lib.rs");
+    const paths=(text:string)=>moduleIndex(root,out).resolveQuotePathsAt(file,text.indexOf("<#param as"),caller);
+    const calls=paths(source);
+    expect(calls.map(c=>[c.receiver,c.parameter,c.occurrence])).toEqual([
+      ["Input","I",0],["Input","U",1],["Maybe","Value",0],
+    ]);
+    for (const c of calls) expect(c.item).toMatchObject({
+      file:join(root,"library/src/lib.rs"),traitDeclaration:"Convert",kind:"type",name:"Converted"
+    });
+    for (const changed of [
+      source.replace("type Converted = #lifted_ty;", "type Converted = Self;"),
+      source.replace("lift(self_ty, &generic_parameters)","lift(other, &generic_parameters)"),
+      source.replace("GenericParameter(param) =>", "GenericParameter(other) =>"),
+      source.replace("self.generic_parameters.contains(&first.ident)", "true"),
+      source.replace("transform_type_parameters(ty, generic_parameters, |path, ty,", "transform_type_parameters(ty, other, |path, ty,"),
+      source.replace("visitor.visit_type_mut(&mut ty);", "visitor.visit_type_mut(&mut other);")
+    ]) {
+      expect(changed).not.toBe(source);
+      await Bun.write(file,changed);
+      expect(paths(changed)).toEqual([]);
+    }
+  });
+});

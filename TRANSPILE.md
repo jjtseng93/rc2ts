@@ -3219,3 +3219,13 @@ Linux 和 Windows 的 ARM64、x64 抽查各掃到 310 處，21 個樣板產生�
 AST 的 Visitable 與 MutVisitable 各增加 16 個 Extra。rustc_middle 透過型別走訪巨集產生 51 個 VisitorResult::output 呼叫，來源為 mir/basic_blocks.rs 和 ty/structural_impls.rs。Linux 與 Windows 在 ARM64、x64 都能定位 24 個樣板的 2,120 筆展開，兩架構逐筆一致。310 個原始位置中，Linux 直接定位 285 個，Windows 284 個。Windows 少的是 cfg(unix) 停用的 from_vec。尚缺 parse_quote! 內依泛型參數產生的 Lifted 路徑。
 
 上一階段的完整 Bun 測試通過 454 項、18,963 項斷言，Linux 五組匯入稽核 JSON 與前版相同。巢狀追蹤改動後另跑相關測試 11 項、115 項斷言及 313 檔嚴格型別檢查，均通過。未變更 TS 產生邏輯或重跑 Native AOT。
+
+## parse_quote 產生的關聯型別
+
+原先查不到 `<#param as ::rustc_type_ir::lift::Lift<J>>::Lifted`。這個樣板位於 derive 呼叫的輔助函式。現在從型別訪問器找出另行處理的參數名稱，追蹤 `split_for_impl` 取得的 Self 泛型引數，並確認轉換結果出現在最終 `bound_impl` 的關聯型別中。只用來建立欄位約束的中間型別不另計。這是針對上述語法結構的靜態解析，尚無法執行任意 Rust 程序巨集。
+
+第一次只找到 5 個型別。逐一比對 derive 宣告後發現 SelectAssocCandidate 的 K 有預設值。現在直接從宣告收集型別參數，不依賴預設值能否輸出 TS。排除特殊分支的 I、生命週期和 const 參數後，得到 Goal 的 P、Binder 和 Placeholder 的 T、OutlivesClause 的 A、SelectAssocCandidate 和 Alias 的 K。一般與單元測試入口各 6 筆，都指向 rustc_type_ir/src/lift.rs。
+
+四組平台的限定路徑抽查各有 25 處樣板、2,132 筆展開，全部定位。與前版逐筆比較只增加上述 12 筆。Linux 直接找到 285 處，加上樣板共 310／310。Windows 直接找到 284 處，加上樣板共 309／310，剩下的 from_vec 在 cfg(unix) 下停用。這組數字只涵蓋限定路徑抽查。
+
+Linux 兩架構另查 `--turbofish --expansions`，各有 6,290 筆展開可定位。與早期 6,124 筆的紀錄比對，增加的 166 筆均來自先前支援的 LazyTables 兩組各 83 個欄位。忽略呼叫序號後其餘紀錄不變。相關測試通過 81 項、891 項斷言，嚴格型別檢查通過 313 檔。本次僅修改查詢與分析，未重跑 Native AOT。

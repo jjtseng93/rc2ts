@@ -27,15 +27,24 @@ function countFields(t:string[],open:number,flags:ReadonlySet<string>) {
 
 // A struct is a single variant in synstructure, including a tuple struct.
 export function deriveShape(t:string[],start:number,flags:ReadonlySet<string>) {
-  if (t[start]==="struct") {
-    let i=start+2;
-    if (t[i]==="<") {
-      const args=turbofish(t,i);
-      if (!args) return;
-      i=args.next;
+  // syn::Generics::type_params retains defaulted types, but neither
+  // lifetimes nor const parameters. Defaults need not be translatable.
+  let i=start+2;
+  const typeParams:string[]=[];
+  if (t[i]==="<") {
+    const args=turbofish(t,i);
+    if (!args) return;
+    for (const part of args.parts) {
+      let j=0;
+      while (part[j]==="#" && part[j+1]==="[") j=groupEnd(part,j+1);
+      if (part[j]!=="'" && part[j]!=="const" && /^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(part[j] ?? ""))
+        typeParams.push(part[j]);
     }
+    i=args.next;
+  }
+  if (t[start]==="struct") {
     if (t[i]!=="(") i=enumBody(t,start);
-    return {variants:1,fields:i<0 ? 0 : countFields(t,i,flags)};
+    return {typeParams,variants:1,fields:i<0 ? 0 : countFields(t,i,flags)};
   }
   const open=enumBody(t,start);
   if (open<0) return;
@@ -49,7 +58,7 @@ export function deriveShape(t:string[],start:number,flags:ReadonlySet<string>) {
     if (i>=t.length) return;
     if (t[i]===",") i++;
   }
-  return {variants,fields};
+  return {typeParams,variants,fields};
 }
 
 // Recognize an absolute trait call whose interpolations affect only
@@ -64,16 +73,7 @@ export function deriveQuote(t:string[],pos:number) {
   if (!next || t[next]!=="::" || !/^\w+$/.test(t[next+1]) || t[next+2]!=="(" || t[next+3]!=="#") return;
   path.push(t[next+1]);
   const value=t[next+4];
-  const functions:{name:string;param:string;open:number;end:number}[]=[];
-  for (let j=0;j<t.length;j++) {
-    if (t[j]!=="fn" || t[j+2]!=="(") continue;
-    const param=t[j+3]==="mut" ? t[j+4] : t[j+3];
-    const open=t.indexOf("{",groupEnd(t,j+2));
-    if (open<0) continue;
-    const end=groupEnd(t,open)-1;
-    functions.push({name:t[j+1],param,open,end});
-    j=end;
-  }
+  const functions=deriveFunctions(t);
   const body=functions.find(f=>f.open<pos && f.end>pos);
   if (!body) return;
   const mode=fieldIteration(t,body.open,body.param,pos,value);
@@ -152,4 +152,92 @@ export function deriveImplQuote(t:string[],pos:number) {
     }
     return;
   }
+}
+
+function deriveFunctions(t:string[]) {
+  const functions:{name:string;param:string;start:number;open:number;end:number}[]=[];
+  for (let j=0;j<t.length;j++) {
+    if (t[j]!=="fn" || t[j+2]!=="(") continue;
+    const param=t[j+3]==="mut" ? t[j+4] : t[j+3];
+    const open=t.indexOf("{",groupEnd(t,j+2));
+    if (open<0) continue;
+    const end=groupEnd(t,open)-1;
+    functions.push({name:t[j+1],param,start:j,open,end});
+    j=end;
+  }
+  return functions;
+}
+
+// Match token sequences, binding identifier slots consistently across
+// statements. A failed match must not leak partial bindings into the next.
+function findTokens(t:string[],start:number,end:number,pattern:string,known:Record<string,string>={}) {
+  const words=pattern.split(" ");
+  next: for (let i=start;i+words.length<=end;i++) {
+    if (words[0]!==t[i]) continue;
+    const ids={...known};
+    for (let j=0;j<words.length;j++) {
+      const word=words[j],value=t[i+j];
+      if (!word.startsWith("@")) {
+        if (value!==word) continue next;
+      } else {
+        const key=word.slice(1);
+        if (!/^\w+$/.test(value) || (ids[key] && ids[key]!==value)) continue next;
+        ids[key]=value;
+      }
+    }
+    return {ids,start:i,next:i+words.length};
+  }
+}
+
+// Trace a parse_quote projection back to the type parameters of the
+// derived Self. Field transforms can supply bounds without emitting the
+// transformed field type, so only follow the value used in the final impl.
+export function deriveParameterQuote(t:string[],pos:number) {
+  if (t[pos-3]!=="parse_quote" || t[pos-2]!=="!" || t[pos-1]!=="{" ||
+      t[pos+1]!=="#" || t[pos+3]!=="as" || t[pos+4]!=="::") return;
+  const functions=deriveFunctions(t);
+  const helper=functions.find(f=>f.open<pos && pos<f.end);
+  if (!helper) return;
+  const visit=helper.open+1;
+  const transformer=functions.find(f=>f.name===t[visit]);
+  if (!transformer || t[visit+1]!=="(" || t[visit+2]!==helper.param || groupEnd(t,visit+1)!==helper.end) return;
+  const args=findTokens(t,helper.start,helper.open,", @params : & [ syn :: Ident ]");
+  if (!args || t[visit+3]!=="," || t[visit+4]!==args.ids.params || t[visit+5]!==",") return;
+  const closure=findTokens(t,visit+6,pos,"| @path , @ty , @bounds | { match @path {");
+  if (!closure || t[pos-6]!=="*" || t[pos-5]!==closure.ids.ty || t[pos-4]!=="=") return;
+  const arm=findTokens(t,closure.next,pos,":: @variant ( @param ) => {",{param:t[pos+2]});
+  if (!arm || groupEnd(t,arm.next-1)<=pos) return;
+  // Infer which identifier has a separate transformation from the
+  // visitor's dispatch. Do not assume that it is the first parameter.
+  const dispatch=findTokens(t,transformer.open,transformer.end,"if @first . ident ==");
+  if (!dispatch) return;
+  const excluded=/^"(\w+)"$/.exec(t[dispatch.next])?.[1];
+  const selection=findTokens(t,dispatch.next,transformer.end,
+    "contains ( & @first . ident ) { Some ( @kind :: @variant ( @first . ident . clone ( ) ) ) }",
+    {...dispatch.ids,kind:t[arm.start-1],variant:arm.ids.variant});
+  if (!excluded || !selection || !findTokens(t,dispatch.next,selection.start,
+      "{ Some ( @kind :: @special ) } else if @len == 1",selection.ids)) return;
+  const result=findTokens(t,selection.next,transformer.end,
+    ". visit_type_mut ( & mut @input ) ; @record { @input ,",{input:transformer.param});
+  if (!result) return;
+  const handlers=new Set<string>();
+  for (const fn of functions) {
+    const params=findTokens(t,fn.open,fn.end,
+      "let @params = @s . ast ( ) . generics . type_params ( ) . map ( | @p | @p . ident . clone ( ) )",{s:fn.param});
+    if (!params) continue;
+    const generics=findTokens(t,params.next,fn.end,
+      "let ( _ , @args , _ ) = @s . ast ( ) . generics . split_for_impl ( ) ;",params.ids);
+    if (!generics) continue;
+    const input=findTokens(t,generics.next,fn.end,
+      "let @name = @s . ast ( ) . ident . clone ( ) ; let @input : syn :: Type = parse_quote ! { # @name # @args } ;",
+      generics.ids);
+    if (!input) continue;
+    const call=findTokens(t,input.next,fn.end,
+      "let @result = @helper ( @input , & @params ) ; let @output = @result . @ty ;",
+      {...input.ids,helper:helper.name,ty:result.ids.input});
+    if (!call) continue;
+    const emitted=findTokens(t,call.next,fn.end,"type @assoc = # @output ;",call.ids);
+    if (emitted && deriveImplQuote(t,emitted.start)===fn.name) handlers.add(fn.name);
+  }
+  if (handlers.size) return {handlers,excluded};
 }
