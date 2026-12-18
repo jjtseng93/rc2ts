@@ -7883,7 +7883,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               error=e.message;
             }
             const ordinary=parameters ? input.typeParams.filter(id=>id!==parameters.excluded) : undefined;
-            const count=direct?.reference!==undefined ? (direct.reference ? input.references : input.fields-input.references) :
+            const count=direct?.exclude ? input.fields-(input.attributes.get(direct.exclude) ?? 0) :
+              direct?.reference!==undefined ? (direct.reference ? input.references : input.fields-input.references) :
               ordinary?.length ?? (quote.mode==="impl" ? 1 : input.fields);
             for (let occurrence=0;occurrence<count;occurrence++) {
               results.push({macro:macro.owner.crate.name+"::"+macro.name,caller:scope.file,inline:scope.inline,

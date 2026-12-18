@@ -16040,3 +16040,45 @@ test("derive field paths distinguish outer references from tuples and nested typ
     }
   });
 });
+
+test("folding and visiting count only fields selected by each derive's attribute predicate",async()=>{
+  const templates=["type_foldable","type_visitable"].map(name=>readFileSync("compiler/rustc_macros/src/"+name+".rs","utf8")
+    .replaceAll("type_foldable","fold_marker").replaceAll("type_visitable","visit_marker"));
+  const derive=(name:string,mod:string)=>`#[proc_macro_derive(${name},attributes(${mod}))]
+    pub fn entry_${mod}(input: TokenStream) -> TokenStream {
+      helper::MacroResult::into_stream(${mod}::${mod}_derive(input))
+    }`;
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":"mod fold_marker; mod visit_marker;"+derive("Fold","fold_marker")+derive("Visit","visit_marker"),
+    "macros/src/fold_marker.rs":templates[0],
+    "macros/src/visit_marker.rs":templates[1],
+    "library/Cargo.toml":library.replace("library","rustc_middle"),
+    "library/src/lib.rs":`pub mod ty {
+      pub trait TypeFoldable { fn fold_with(); fn try_fold_with(); }
+      pub trait TypeVisitable { fn visit_with(); }
+    }`,
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\nrustc_middle={path="../library"}',
+    "demo/src/lib.rs":`use macros::{Fold,Visit};
+      #[derive(Fold,Visit)] struct Record {
+        plain: u8,
+        #[fold_marker(identity)] #[fold_marker(identity)] kept: u8,
+        #[cfg_attr(all(),visit_marker(ignore))] hidden: u8,
+        #[fold_marker(identity)] #[visit_marker(ignore)] both: u8,
+        #[cfg(any())] disabled: u8,
+      }
+      #[derive(Fold,Visit)] enum Choice { A(#[fold_marker(identity)] u8), B { x: u8 } }
+      #[derive(Fold,Visit)] struct Tuple(#[visit_marker(ignore)] u8);
+      #[derive(Fold,Visit)] struct None(#[fold_marker(identity)] #[visit_marker(ignore)] u8);`,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),caller=join(root,"demo/src/lib.rs");
+    for (const method of ["fold_with","try_fold_with","visit_with"]) {
+      const visit=method==="visit_with",trait=visit?"TypeVisitable":"TypeFoldable";
+      const file=join(root,"macros/src",visit?"visit_marker.rs":"fold_marker.rs");
+      const offset=templates[Number(visit)].indexOf("::rustc_middle::ty::"+trait+"::"+method);
+      const calls=idx.resolveQuotePathsAt(file,offset,caller);
+      expect(calls.map(x=>x.receiver)).toEqual(["Record","Record","Choice",visit?"Choice":"Tuple"]);
+      for (const row of calls) expect(row.item).toMatchObject({traitDeclaration:trait,name:method});
+    }
+  });
+});

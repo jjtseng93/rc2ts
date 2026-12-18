@@ -14,14 +14,28 @@ export function deriveHandler(t:string[]) {
   }
 }
 
-function countFields(t:string[],open:number,flags:ReadonlySet<string>,shape:{fields:number;references:number}) {
+function countFields(t:string[],open:number,flags:ReadonlySet<string>,shape:{fields:number;references:number;attributes:Map<string,number>}) {
   const fields=configuredMembers(t,open+1,groupEnd(t,open)-1,flags,true);
   let depth=0;
   for (let i=0;i<fields.length;i++) {
     if (!depth && (!i || fields[i-1]===",")) {
       shape.fields++;
       let j=i;
-      while (fields[j]==="#" && fields[j+1]==="[") j=groupEnd(fields,j+1);
+      if (fields[j]==="#") {
+        const seen=new Set<string>();
+        while (fields[j]==="#" && fields[j+1]==="[") {
+          const end=groupEnd(fields,j+1);
+          if (fields[j+3]==="(") {
+            for (let k=j+4;k<end-2;k++) {
+              if (["(","[","{"].includes(fields[k])) { k=groupEnd(fields,k)-1; continue; }
+              if ((k===j+4 || fields[k-1]===",") && [",",")"].includes(fields[k+1]))
+                seen.add(fields[j+2]+"("+fields[k]+")");
+            }
+          }
+          j=end;
+        }
+        for (const key of seen) shape.attributes.set(key,(shape.attributes.get(key) ?? 0)+1);
+      }
       // In a tuple struct, pub (T, U) is a public tuple-typed field.
       if (fields[j]==="pub") j=fields[j+1]==="(" && ["crate","self","super","in"].includes(fields[j+2])
         ? visibility(fields,j).end : j+1;
@@ -51,7 +65,7 @@ export function deriveShape(t:string[],start:number,flags:ReadonlySet<string>) {
     }
     i=args.next;
   }
-  const shape={typeParams,variants:0,fields:0,references:0};
+  const shape={typeParams,variants:0,fields:0,references:0,attributes:new Map<string,number>()};
   if (t[start]==="struct") {
     if (t[i]!=="(") i=enumBody(t,start);
     shape.variants=1;
@@ -260,6 +274,7 @@ type LiteralQuote={
   mode:string;
   literal?:boolean;
   reference?:boolean;
+  exclude?:string;
   accepts?:(variants:number)=>boolean;
 };
 
@@ -270,7 +285,72 @@ export function absoluteDeriveQuote(t:string[],pos:number):LiteralQuote|undefine
   if (handler) return {path,handlers:deriveHandlers(t,handler),mode:"impl",literal:true};
   const generic=deriveGenericQuote(t,pos);
   if (generic) return {path,handlers:new Set([generic]),mode:"impl",literal:true};
-  return deriveVariantQuote(t,pos) ?? deriveFieldQuote(t,pos) ?? deriveQuote(t,pos);
+  return deriveVariantQuote(t,pos) ?? deriveFieldQuote(t,pos) ?? filteredFieldQuote(t,pos,path) ?? deriveQuote(t,pos);
+}
+
+// Read the two arguments to the attribute predicate from the macro body.
+// The predicate's name and the names of the attributes are caller-defined.
+function ignoredAttribute(t:string[],start:number,end:number,binding:string) {
+  const test=findTokens(t,start,end,"@helper ( & @binding . ast ( ) . attrs ,",{binding});
+  if (!test) return;
+  const [attr,comma,meta,close]=t.slice(test.next,test.next+4);
+  if (comma!=="," || close!==")" || !/^"\w+"$/.test(attr) || !/^"\w+"$/.test(meta)) return;
+  const helper=deriveFunctions(t).find(f=>f.name===test.ids.helper);
+  if (!helper) return;
+  const args=findTokens(t,helper.start,helper.open,", @name : & ' static str , @flag : & ' static str");
+  if (!args || !findTokens(t,helper.open,helper.end,". path ( ) . is_ident ( @name )",args.ids) ||
+      !findTokens(t,helper.open,helper.end,". path . is_ident ( @flag )",args.ids)) return;
+  return {key:attr.slice(1,-1)+"("+meta.slice(1,-1)+")",start:test.start,end:test.next+4};
+}
+
+// Follow the token stream saved by each_variant/each into the final impl.
+// Only the quoted branch of the field callback contributes paths.
+function filteredFieldQuote(t:string[],pos:number,path:string[]):LiteralQuote|undefined {
+  const functions=deriveFunctions(t);
+  const fn=functions.find(f=>f.open<pos && pos<f.end);
+  if (!fn) return;
+  for (let i=fn.open+1;i<pos;i++) {
+    if (t[i]!=="let" || t[i+3]!==fn.param || !["each","each_variant"].includes(t[i+5])) continue;
+    const iter=findTokens(t,i,i+11,"let @body = @s . @method ( | @arg | {",{s:fn.param});
+    if (!iter || iter.start!==i) continue;
+    const end=groupEnd(t,iter.next-1);
+    if (end<=pos) continue;
+    const emitted=findTokens(t,end,fn.end,"# @body",iter.ids);
+    if (!emitted || deriveImplQuote(t,emitted.start)!==fn.name) continue;
+    let key:string|undefined,open=iter.next-1,binding=iter.ids.arg;
+    if (iter.ids.method==="each_variant") {
+      const construct=findTokens(t,iter.next,pos,
+        "let @list = @arg . bindings ( ) ; @arg . construct ( | _ , @idx | { let @bind = & @list [ @idx ] ; if",iter.ids);
+      if (!construct) continue;
+      binding=construct.ids.bind;
+      const skip=ignoredAttribute(t,construct.next,pos,binding);
+      if (!skip || skip.start!==construct.next || t[skip.end]!=="{") continue;
+      const otherwise=groupEnd(t,skip.end);
+      if (t[otherwise]!=="else" || t[otherwise+1]!=="{") continue;
+      key=skip.key;
+      open=otherwise+1;
+    } else {
+      const filter=findTokens(t,fn.open,i,"@s . filter ( | @field |",iter.ids);
+      if (!filter) continue;
+      const after=groupEnd(t,filter.start+3);
+      if (t[filter.next]==="!") {
+        const skip=ignoredAttribute(t,filter.next+1,after,filter.ids.field);
+        if (skip?.start===filter.next+1 && skip.end===after-1) key=skip.key;
+      } else {
+        const attr=findTokens(t,filter.next,after,". path ( ) . is_ident (");
+        const flag=attr && findTokens(t,attr.next,after,". path . is_ident (");
+        const result=flag && findTokens(t,flag.next,after,"@ignored = true ;");
+        if (attr && flag && result && findTokens(t,result.next,after,"! @ignored }",result.ids) &&
+            /^"\w+"$/.test(t[attr.next]) && /^"\w+"$/.test(t[flag.next]))
+          key=t[attr.next].slice(1,-1)+"("+t[flag.next].slice(1,-1)+")";
+      }
+    }
+    if (!key) continue;
+    const quote=findTokens(t,open+1,pos,"quote ! {");
+    if (!quote || groupEnd(t,quote.next-1)!==groupEnd(t,open)-1 ||
+        !findTokens(t,quote.next,groupEnd(t,open),"# @binding",{binding})) continue;
+    return {path,mode:"fields",handlers:deriveHandlers(t,fn.name,functions),exclude:key,literal:true};
+  }
 }
 
 // A construct callback can select a different method for a syntactic

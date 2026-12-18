@@ -3460,3 +3460,9 @@ serialize.rs 在多變體分支用 variants.len() 或 each_variant 計數。查�
 synstructure 的 construct 回呼將欄位交給輔助函式，再用 quote_spanned! 呼叫選定的方法。現在查詢會辨識 syn::Type::Reference 的分支，按保留的欄位分別計數。測試涵蓋命名欄位、元組結構、混合列舉、受限可見性、停用欄位和巢狀參考。Linux ARM64、x64 各定位 10 筆 RefDecodable::decode、5,586 筆 Decodable::decode。63 項測試共 941 項斷言，嚴格型別檢查修正測試的 readonly 陣列後通過 313 檔。未變更翻譯輸出邏輯，未重跑 Native AOT。
 
 Linux ARM64 的 --absolute --expansions 重跑結果為 148 處中 26 處直接定位、97 處樣板共 31,401 筆展開均有來源。前一輪 21,011 筆紀錄逐筆一致。25 處沒有產生紀錄，包含此設定未使用的 size_of、read_usize、emit_usize 分支。
+
+### 逐欄位產生的折疊與走訪路徑（已支援上游兩套過濾形式）
+
+追蹤 each_variant 的 construct 分支與 each 前面的 filter，從輔助函式或內嵌的屬性檢查讀取要略過的標記。按啟用欄位計算，重複標記同一欄位只扣一次。測試包含更名的巨集處理函式與屬性、cfg_attr、兩種標記同時出現，以及全數略過的結構。這裡支援可辨識的條件與插值，沒有執行任意程序巨集。
+
+Linux ARM64 的 --absolute --expansions 共 148 處，26 處直接定位、111 處樣板展開 41,906 筆均有來源。原有 31,401 筆逐筆一致，新增 14 個樣板、10,505 筆。CanonicalUserTypeAnnotation 在 primary 和 unit 目標各自有兩筆 visit_with。64 項相關測試、956 項斷言、313 檔嚴格型別檢查通過。只變更查詢與欄位統計，未重跑 Native AOT。
