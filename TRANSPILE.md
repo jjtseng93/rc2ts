@@ -3490,3 +3490,11 @@ Linux ARM64、x64 的 --absolute --expansions 逐筆相同，148 處中 26 處�
 Windows ARM64、x64 的直接引用與展開紀錄也逐筆相同。148 處中 25 處直接定位、117 處樣板共 42,686 筆均有來源。比 Linux 另少的三處是 link.rs 的 Unix 專用 E2BIG 和 signal_handler.rs 的兩處 Write 呼叫。這份位置稽核掃描所有原始檔，因 Windows 根模組不載入該 signal_handler.rs，後兩筆在原始紀錄會顯示未由 mod 宣告。這與整樹匯入稽核的三筆 GCC Unix API 診斷是不同項目。
 
 完整模組測試 483 項和其他八份測試 41 項均通過，合計 19,672 項斷言。313 檔嚴格型別檢查通過。四組稽核均以 Bun 在目前主機套用目標設定，未在四台原生機器執行。此次只變更來源查詢，沒有新增翻譯產物，未重跑 Native AOT。
+
+### use 的共用前綴及絕對路徑（已支援直接查詢）
+
+readDirective 會在進入下一段前提供當下的完整前綴。resolvePathAt 可依型別命名空間查詢各段模組或列舉，保留群組外層路徑、區塊別名、條件編譯和同名函式的區別。resolveImportAt 仍只查詢實際匯入的末段與別名。同時修正將 use 當作絕對路徑第一段的錯誤，解決 `use ::syn::*` 和 `use ::renamed::api::{Build, Flag}` 的末段定位。
+
+Linux、Windows 的 ARM64、x64 各查詢 rustc_macros/src/query.rs 的十個位置，兩個 syn 萬用匯入及 core::fmt::Write 各段的來源均一致。rustc_codegen_ssa 的 retag.rs 已能定位 mir 前綴和 Rvalue、WithRetag 宣告。完整翻譯仍受 matches! 對多資料變體的表示限制，這項修改未新增 TS 產物。
+
+136 項相關測試、2,148 項斷言及 313 檔嚴格型別檢查通過。只變更位置查詢，未重跑 Native AOT。

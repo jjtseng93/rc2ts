@@ -141,7 +141,8 @@ export type ResolveUse = {
 };
 
 export function readDirective(tokens: string[], start: number, output: Directives,
-  onBinding?:(use:Use,leaf:number,alias?:number)=>void): number {
+  onBinding?:(use:Use,leaf:number,alias?:number)=>void,
+  onPrefix?:(path:string[],segment:number)=>void): number {
   let i = start;
   function skipComments() {
     while (tokens[i]?.startsWith("//")) i++;
@@ -225,6 +226,7 @@ export function readDirective(tokens: string[], start: number, output: Directive
       const name = ident(),leaf=i-1;
       if (take("::")) {
         path.push(name);
+        onPrefix?.([...path],leaf);
         continue;
       }
       if (name === "self") {

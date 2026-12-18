@@ -144,7 +144,9 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 同一個檔案可能有多個 `impl`。要定位 `Self::from_tree`，使用 `index.resolvePathAt(file, source.indexOf("Self::from_tree"))`。第二個引數是路徑第一個字元在 JS 字串中的 UTF-16 索引，和 `String.indexOf` 一致。查詢會依所在的行內模組、`impl` 或 trait 決定 `Self`，並排除未啟用的 cfg 分支、字串、註解與巨集樣板。沒有接收型別的情況會回傳 `undefined`。
 
-要查匯入宣告本身，使用 `index.resolveImportAt(file, offset)`。傳入末段名稱、別名、群組內的 `self` 或 `*` 的 UTF-16 起始位置。例如 [layout.rs](compiler/rustc_ty_utils/src/layout.rs) 的 `use rustc_index::{Idx as _, IndexVec};`，選取 `Idx` 或 `_` 都會指向 [idx.rs](compiler/rustc_index/src/idx.rs)，並保留 `path`、`local`、`glob`。同組的 `IndexVec` 則指向 [vec.rs](compiler/rustc_index/src/vec.rs)。共用前綴、未啟用的條件分支及尚未展開的巨集不會回傳單一來源。
+要查匯入宣告本身，使用 `index.resolveImportAt(file, offset)`。傳入末段名稱、別名、群組內的 `self` 或 `*` 的 UTF-16 起始位置。例如 [layout.rs](compiler/rustc_ty_utils/src/layout.rs) 的 `use rustc_index::{Idx as _, IndexVec};`，選取 `Idx` 或 `_` 都會指向 [idx.rs](compiler/rustc_index/src/idx.rs)，並保留 `path`、`local`、`glob`。同組的 `IndexVec` 則指向 [vec.rs](compiler/rustc_index/src/vec.rs)。未啟用的條件分支及尚未展開的巨集不會回傳單一來源。
+
+查詢共用前綴時用 `resolvePathAt`。例如 [retag.rs](compiler/rustc_codegen_ssa/src/mir/retag.rs) 的 `use rustc_middle::mir::{Rvalue, WithRetag};`，選取 `rustc_middle` 會找到 crate 入口，選取 `mir` 會找到 [mir/mod.rs](compiler/rustc_middle/src/mir/mod.rs)。兩個列舉的末段則用 `resolveImportAt` 查到 [syntax.rs](compiler/rustc_middle/src/mir/syntax.rs)。`pub use` 的前綴可以是私有模組，只有實際重新匯出的項目需要符合公開範圍。
 
 一條具名匯入可以同時引入函式、模組和巨集。例如 `use lib::parse as p` 同時匯入函式和模組時，`resolveImportAt` 以函式為主要宣告，另用 `typeBinding` 保留模組，整樹稽核會為模組增加一筆帶有 `namespace: "type"` 的紀錄。`p()` 會找到函式，`p::Kind` 則從模組查找。
 

@@ -262,7 +262,7 @@ export function importKeyword(t:string[],at:number) {
   return keyword;
 }
 
-export function tokenImportContext(t:string[],at:number) {
+export function tokenImportContext(t:string[],at:number,prefix=false) {
   const keyword=importKeyword(t,at);
   if (keyword===undefined) return;
   const context=tokenPathContext(t,keyword);
@@ -275,16 +275,20 @@ export function tokenImportContext(t:string[],at:number) {
   }
   let selected:Use|undefined;
   readDirective(t,start,{uses:[],modules:[]},(use,leaf,alias)=>{
-    if (at===leaf || at===alias) selected=use;
-  });
+    if (!prefix && (at===leaf || at===alias)) selected=use;
+  },prefix ? (path,segment)=>{
+    // A prefix is a type-namespace lookup, not a reexport of that module.
+    if (at===segment) selected={path,local:"",vis:"",glob:false,selfImport:true};
+  } : undefined);
   if (selected) return {...context,directive:selected};
 }
 
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   let index=offsets.indexOf(offset);
-  if (raw[index]==="::") index++;
-  if (index<0 || raw[index]!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(raw[index] ?? "")) return;
+  const separator=raw[index]==="::";
+  if (separator) index++;
+  if (index<0 || raw[index]!=="<" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(raw[index] ?? "")) return;
   // Keep the source position through cfg filtering, even when two arms
   // contain identical expressions. This marker cannot be a Rust token.
   const first=raw[index],marker="\0path";
@@ -293,6 +297,10 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   const at=t.indexOf(marker);
   if (at<0) return;
   t[at]=first;
+  if (t[at+1]==="::" && (!separator || leadingSeparator(t,at-1) || t[at-2]==="use")) {
+    const prefix=tokenImportContext(t,at,true);
+    if (prefix) return {...prefix,path:prefix.directive.path,importPrefix:true};
+  }
   return tokenPathContext(t,at);
 }
 
@@ -572,7 +580,7 @@ export function tokenPathContext(t:string[],at:number) {
   const binding=associatedBinding(t,at);
   const path=qualified?.trait ?? binding?.trait ?? [first];
   let receiverArgs:string[][]|undefined;
-  for (let i=at+1;!qualified && t[i]==="::";i+=2) {
+  for (let i=at+1;first!=="use" && !qualified && t[i]==="::";i+=2) {
     const args=turbofish(t,i+1);
     if (args) {
       i=args.next;

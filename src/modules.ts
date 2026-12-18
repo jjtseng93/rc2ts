@@ -8115,6 +8115,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const from=contextScope(base,context);
     if (!from) return;
     const {path,owner,fn,frames}=context;
+    if ("importPrefix" in context) {
+      const item=imported(from,context.directive,frames);
+      return item && pathResult(item);
+    }
     if (context.macroCall) {
       const name=path.at(-1)!;
       if (context.textual!==undefined) {

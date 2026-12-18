@@ -16224,3 +16224,50 @@ test("derive bounds deduplicate nested generic parameters per field or per type 
     }
   });
 });
+
+test("use prefix queries follow the type namespace without reexporting the prefix",async()=>{
+  const source=`// 🦀
+    mod hidden { pub mod inner { pub enum Kind { A, B } } }
+    fn hidden() {}
+    pub use crate::hidden::{inner::{Kind::{A, B}}};
+    pub use ::renamed::api::{Build, Flag};
+    #[cfg(any())] use crate::hidden::inner as Disabled;
+    fn run() {
+      use local::{Kind::{A as First, B as Second}};
+      use crate::hidden::inner as local;
+      { use ::renamed::api as local; use local::Flag as Other; }
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub mod api;",
+    "library/src/api.rs":"pub trait Build {} pub struct Flag;",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),api=join(root,"library/src/api.rs");
+    const at=(text:string)=>idx.resolvePathAt(file,source.indexOf(text));
+    expect(at("crate::hidden")).toMatchObject({kind:"mod",file,inline:[]});
+    expect(at("hidden::{")).toMatchObject({kind:"mod",file,inline:["hidden"]});
+    expect(at("inner::{")).toMatchObject({kind:"mod",file,inline:["hidden","inner"]});
+    for (const site of ["Kind::{A,","Kind::{A as"]) expect(at(site)).toMatchObject({kind:"enum",name:"Kind",inline:["hidden","inner"]});
+    expect(at("local::{")).toMatchObject({kind:"mod",file,inline:["hidden","inner"]});
+    expect(at("local::Flag")).toMatchObject({kind:"mod",file:api});
+    for (const site of ["::renamed::api","renamed::api"]) expect(at(site)).toMatchObject({kind:"mod",file:join(root,"library/src/lib.rs")});
+    expect(at("api::{")).toMatchObject({kind:"mod",file:api});
+    expect(idx.resolveImportAt(file,source.indexOf("Build, Flag"))).toMatchObject({kind:"trait",file:api,path:["","renamed","api","Build"]});
+    expect(at("::hidden::{")).toBeUndefined();
+    expect(at("hidden::inner as Disabled")).toBeUndefined();
+    expect(idx.resolveImportAt(file,source.indexOf("inner::{"))).toBeUndefined();
+    expect(idx.resolveImportAt(file,source.indexOf("First"))).toMatchObject({variant:"A",local:"First"});
+  });
+});
+
+test("compiler use prefixes locate the MIR module independently of its imported members",()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_codegen_ssa/src/mir/retag.rs");
+  const source=readFileSync(file,"utf8");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    expect(idx.resolvePathAt(file,source.indexOf("rustc_middle::mir"))).toMatchObject({file:join(root,"rustc_middle/src/lib.rs"),kind:"mod"});
+    expect(idx.resolvePathAt(file,source.indexOf("mir::{Rvalue"))).toMatchObject({file:join(root,"rustc_middle/src/mir/mod.rs"),kind:"mod"});
+    for (const symbol of ["Rvalue","WithRetag"])
+      expect(idx.resolveImportAt(file,source.indexOf(symbol))).toMatchObject({name:symbol,file:join(root,"rustc_middle/src/mir/syntax.rs"),kind:"enum"});
+  }
+});
