@@ -24,7 +24,7 @@ for (const arg of args)
 const arch=args.find(arg=>arg.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
 const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetOS),sources.macroFiles,sources.library,
-  sources.crateSources,lockedDependencies(sources.locks),undefined,undefined,sources.targets);
+  sources.crateSources,lockedDependencies(sources.locks),sources.outDirs,sources.macroEnv,sources.targets);
 type Site={file:string;line:number;offset:number;path:string;provider?:string;traitDeclaration?:string;error?:string};
 const records:Site[]=[];
 const expanded:(Site & {macro:string;bindingName?:string;producer?:string;callOffset?:number;occurrence:number;caller?:string;receiver?:string;parameter?:string;target?:string;targetKind?:string;inline?:string[];invocation?:number})[]=[];

@@ -3570,7 +3570,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const parameters=def.parameters ?? def.explicitParameters;
       if (!aliases || !managed || !pkg || (!standard && (via.crate!==provider.crate || item.route)) || item.variant ||
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && (standard || !!def.lifetimes))) || def.vis!=="pub" || item.vis!=="pub" || def.foreign || def.inferred ||
-          def.generated || def.external || def.expansion || !parameters) return;
+          // Explicit OUT_DIR sources provide a complete struct declaration.
+          // Published evidence and inferred names cannot authorize TS output.
+          (def.generated && (def.published || def.kind!=="struct")) || def.external || def.expansion || !parameters) return;
       // A bare default such as the allocator in Vec<T, A = Global> must
       // share the very same declaration as an explicit type argument.
       const defaults=new Map<string,string>();

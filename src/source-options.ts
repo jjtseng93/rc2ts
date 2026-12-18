@@ -54,7 +54,7 @@ export function lockedDependencies(paths:readonly string[]) {
 export function isSourceOption(arg:string) {
   return arg==="--tests" || arg==="--compiler-targets" || [
     "--target-os=","--test-entry=","--feature=","--no-default-features=","--cfg=","--without-cfg=","--root=","--crate-root=","--edition=","--extern=","--fragments=",
-    "--library=","--macro-source=","--crate-source=","--registry=","--lockfile=",
+    "--out-dir=","--macro-env=","--library=","--macro-source=","--crate-source=","--registry=","--lockfile=",
   ].some(key=>arg.startsWith(key));
 }
 
@@ -71,6 +71,18 @@ export function sourceOptions(args:string[]) {
     macroFiles.set(match[1],entry);
   }
   const options=(key:string)=>args.filter(s=>s.startsWith(key)).map(s=>s.slice(key.length));
+  const outDirs=new Map<string,string>();
+  for (const value of options("--out-dir=")) {
+    const split=value.indexOf("=");
+    if (split<1 || split===value.length-1) throw new SyntaxError("需要 --out-dir=package-version=path");
+    outDirs.set(value.slice(0,split),value.slice(split+1));
+  }
+  const macroEnv=new Map<string,string>();
+  for (const pair of options("--macro-env=")) {
+    const split=pair.indexOf("=");
+    if (split<1) throw new SyntaxError("需要 --macro-env=NAME=value");
+    macroEnv.set(pair.slice(0,split),pair.slice(split+1));
+  }
   const crateSources=options("--crate-source=");
   const registries=options("--registry=");
   const locks=options("--lockfile=");
@@ -98,7 +110,7 @@ export function sourceOptions(args:string[]) {
     roots:options("--root="),editions:options("--edition="),externs:options("--extern="),
     fragments:options("--fragments="),
   };
-  return {macroFiles,crateSources,locks,library:libraries.at(0),targets};
+  return {macroFiles,crateSources,locks,library:libraries.at(0),outDirs,macroEnv,targets};
 }
 
 export type SourceOptions=ReturnType<typeof sourceOptions>;

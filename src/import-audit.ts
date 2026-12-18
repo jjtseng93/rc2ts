@@ -108,19 +108,7 @@ export {lockedSources,lockedDependencies} from "./source-options";
 
 if (import.meta.main) {
   const options=(key:string)=>Bun.argv.slice(2).filter(s=>s.startsWith(key)).map(s=>s.slice(key.length));
-  const {library,macroFiles,crateSources,locks,targets:selection}=sourceOptions(Bun.argv.slice(2));
-  const outDirs=new Map<string,string>();
-  for (const value of options("--out-dir=")) {
-    const split=value.indexOf("=");
-    if (split<1 || split===value.length-1) throw new SyntaxError("需要 --out-dir=package-version=path");
-    outDirs.set(value.slice(0,split),value.slice(split+1));
-  }
-  const macroEnv=new Map<string,string>();
-  for (const pair of options("--macro-env=")) {
-    const split=pair.indexOf("=");
-    if (split<1) throw new SyntaxError("需要 --macro-env=NAME=value");
-    macroEnv.set(pair.slice(0,split),pair.slice(split+1));
-  }
+  const {library,macroFiles,crateSources,locks,outDirs,macroEnv,targets:selection}=sourceOptions(Bun.argv.slice(2));
   const arch=options("--arch=")[0];
   if (options("--arch=").length>1) throw new SyntaxError("每次稽核只能指定一個架構");
   const profile:AuditTargets={...selection,arch,published:options("--published="),sharedOutputs:options("--shared-output=")};

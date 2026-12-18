@@ -411,7 +411,7 @@ bun src/import-audit.ts --json --library=../rust/library --registry="$cache" \
 
 同時提供多份 `--lockfile` 時，解析器會依匯入端的套件名稱與版本找出所屬工作區，再沿該工作區的鎖檔追蹤間接依賴。多個工作區可以共用同一份套件原始碼，各自保留依賴版本與 feature。例如 [print_attribute.rs](compiler/rustc_macros/src/print_attribute.rs) 匯入的 `syn::Ident` 同時包含 syn 的函式與 proc-macro2 的型別。缺少鎖定版本的原始碼時，稽核會把缺少的來源列為 `external`。
 
-若已有建置產物，可在稽核時加入 `--out-dir=cranelift-codegen-0.138.0=/path/to/out`。解析器會讀取 `include!(concat!(env!("OUT_DIR"), "/檔名.rs"))` 指向的檔案。沒有提供目錄時，能從建置腳本與產生器追蹤到的宣告只列為推斷。
+若已有建置產物，單檔翻譯、整樹翻譯、匯入與回呼稽核都可加入 `--out-dir=cranelift-codegen-0.138.0=/path/to/out`。解析器會讀取 `include!(concat!(env!("OUT_DIR"), "/檔名.rs"))` 指向的檔案。明確提供的生成結構可用於純型別匯入。外部套件以套件名稱和版本指定目錄，compiler 內部用 crate 名稱。這些工具不會執行 build.rs。沒有提供目錄時，能從建置腳本與產生器追蹤到的宣告只列為推斷。
 
 ### 翻譯時提供巨集來源
 
@@ -589,7 +589,7 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
 
 ### 程序巨集與名稱解析
 
-`--macro-env=NAME=value` 只把明列的值提供給巨集解析器。上面的指令使用上游版本號當作稽核範例。若有實際建置使用的 CFG_RELEASE，請改用該值。未提供時，依賴環境變數的符號表仍列為推斷。工具不會自行讀取同名的主機環境變數。
+翻譯與稽核共用 `--macro-env=NAME=value`，只把明列的值提供給巨集解析器。上面的指令使用上游版本號當作稽核範例。若有實際建置使用的 CFG_RELEASE，請改用該值。未提供時，依賴環境變數的符號表仍列為推斷。工具不會自行讀取同名的主機環境變數。
 
 解析器支援部分 syn 輸入語法、quote 插值和查詢回呼。透過 `moduleIndex(...).resolvePath(...)` 查詢展開產生的名稱時，`expansion.origin` 記錄來源，`expansion.tokens` 保留這次展開用於匯入解析的 Rust token。以查詢為例，工具會先將簽名和修飾詞交給上游的 macro_rules 規則，再解析規則產生的模組和 use。報告的路徑總數因此可能增加。這些 token 用於定位名稱，尚未完整處理原始碼位置、文件註解、巨集衛生和型別檢查。
 

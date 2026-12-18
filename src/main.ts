@@ -15,7 +15,7 @@ function inside(root: string, path: string) {
 }
 
 function translationIndex(source:string,dest:string,cfg:Set<string>,sources?:SourceOptions) {
-  return moduleIndex(source,dest,cfg,sources?.macroFiles,sources?.library,sources?.crateSources,lockedDependencies(sources?.locks ?? []),undefined,undefined,sources?.targets);
+  return moduleIndex(source,dest,cfg,sources?.macroFiles,sources?.library,sources?.crateSources,lockedDependencies(sources?.locks ?? []),sources?.outDirs,sources?.macroEnv,sources?.targets);
 }
 
 export async function translateFile(input: string, target?: string, roots = {source: compiler, dest: output}, arch?:string,sources?:SourceOptions) {
@@ -163,7 +163,7 @@ if (import.meta.main) {
     } else if (args.length <= 2) {
       await translateFile(args[0], args[1],undefined,arch,sources);
     } else {
-      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--target-os=linux|windows|macos] [--tests] [--crate-root=crate] [--cfg=crate:flag] [--without-cfg=crate:flag] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
+      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--target-os=linux|windows|macos] [--tests] [--crate-root=crate] [--out-dir=package-version=path] [--macro-env=NAME=value] [--cfg=crate:flag] [--without-cfg=crate:flag] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
     }
   } catch (error) {
     console.error("rc2ts:", error instanceof Error ? error.message : error);

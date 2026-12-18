@@ -17232,3 +17232,34 @@ test("private tuple fields limit constructor visibility across dependency reexpo
     for (const id of ["Public","Empty","AllPublic"]) expect(()=>render(source.replace("{Id, Pair, Restricted}",id))).toThrow("需要來源樹外的實作");
   });
 });
+
+test("explicit OUT_DIR declarations supply type-only package imports to both translation modes",async()=>{
+  const source=`use support::GeneratedContext;
+pub fn borrowed_compilation_context(compilation_context: &GeneratedContext) -> &GeneratedContext {
+    compilation_context
+}`;
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\nsupport="1"',
+    "src/lib.rs":source,
+    "../support/Cargo.toml":'[package]\nname="support"\nversion="1.0.0"\nedition="2021"',
+    "../support/src/lib.rs":'include!(concat!(env!("OUT_DIR"), "/context.rs"));',
+    "../generated=one/context.rs":"pub struct GeneratedContext { id: u32 }",
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs"),dest=join(out,"src/lib.ts");
+    const args=["--crate-source="+join(src,"../support"),"--out-dir=support-1.0.0="+join(src,"../generated=one"),"--macro-env=VERSION=a=b"];
+    for (const arg of args) expect(isSourceOption(arg)).toBe(true);
+    const sources=sourceOptions(args);
+    expect(sources.macroEnv.get("VERSION")).toBe("a=b");
+    for (const arg of ["--out-dir==bad","--out-dir=support=","--macro-env=VERSION"]) expect(()=>sourceOptions([arg])).toThrow();
+    await translateFile(file,undefined,{source:src,dest:out},"arm64",sources);
+    const ts=readFileSync(dest,"utf8");
+    expect(ts).toContain('import type { GeneratedContext } from "support";');
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    const tree=await translateTree(src,out,"x64",sources);
+    expect(tree.errors).toEqual([]);
+    expect(readFileSync(dest,"utf8")).toBe(ts);
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(readFileSync(join(out,paths.support[0]),"utf8")).toContain("type:support-1.0.0::GeneratedContext");
+    await expect(translateFile(file,undefined,{source:src,dest:out},"arm64",sourceOptions([args[0]]))).rejects.toThrow();
+  });
+});
