@@ -2312,6 +2312,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return selected;
   }
+  type ExplicitNames={macro?:Resolved;type?:Resolved;value?:Resolved};
+  function bindExplicit(names:ExplicitNames,name:string,item:Resolved,selfImport=false) {
+    function bind(slot:keyof ExplicitNames) {
+      if (names[slot]) throw new SyntaxError("重複名稱 "+name);
+      names[slot]=item;
+    }
+    if (item.def.kind==="macro") return bind("macro");
+    if (selfImport) return bind("type");
+    if (!item.variant && hasTypeName(item)) {
+      bind("type");
+      // A unit or tuple struct also introduces a constructor.
+      if (item.def.kind!=="struct" || item.def.braced) return;
+    }
+    bind("value");
+  }
   function lookupName(scope: Scope, name: string, next: Set<string>,prefix:boolean): Resolved | undefined {
     expandDeclarations(scope,next);
     const sub = child(scope, name);
@@ -2334,17 +2349,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (def && !(prefix && valueOnly && explicit.length)) return reference(def);
     // A derive macro and a trait can be in scope under the same spelling.
     // Keep the macro as a fallback while looking for a type/value binding.
-    let macro: Resolved | undefined, value: Resolved | undefined;
+    const names:ExplicitNames={};
     for (const u of explicit) {
       const local = !prefix && scope.macroUses?.get(u);
       const item = local ? reference(local) : follow(scope,u.path,next,u.extern,prefix || u.selfImport);
       if (!item || (u.selfImport && !hasTypeName(item))) continue;
-      const isMacro = item.def.kind === "macro";
-      if (isMacro ? macro : value) throw new SyntaxError("重複名稱 " + name);
-      const binding = rebind(scope,name,u.vis,item);
-      if (isMacro) macro=binding;
-      else value=binding;
+      bindExplicit(names,name,rebind(scope,name,u.vis,item),u.selfImport);
     }
+    let macro=names.macro;
+    const value=prefix ? names.type ?? names.value : names.value ?? names.type;
     if (value) return value;
     if (def) return reference(def);
     if (sub) {
@@ -2491,6 +2504,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (found && !visible(found,from)) throw new SyntaxError("項目不可見 "+key);
     return found;
   }
+  class InvisiblePath extends SyntaxError {}
   function follow(scope: Scope, path: string[], seen = new Set<string>(), isExtern = false, asPrefix=false): Resolved | undefined {
     const parts = [...path];
     const absolute = parts[0] === "";
@@ -2552,7 +2566,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!current) return;
       const name = parts[i];
       current = member(current,name,seen,asPrefix || i+1<parts.length);
-      if (current && !visible(current, scope)) throw new SyntaxError("項目不可見 " + path.join("::"));
+      if (current && !visible(current, scope)) throw new InvisiblePath("項目不可見 " + path.join("::"));
     }
     return current;
   }
@@ -2584,8 +2598,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (localType) return reference(localType);
       const mod=scope.localModules.find(m=>m.frame===frame && m.name===first)?.scope;
       if (mod) return moduleRef(mod);
-      const binding=frame.find(v=>v.local===first && v.local!=="_" && v!==u && !v.glob);
-      const explicit=binding && source(binding,i);
+      const names:ExplicitNames={};
+      for (const binding of frame) {
+        if (binding.local!==first || first==="_" || binding===u || binding.glob) continue;
+        const item=source(binding,i);
+        if (item) bindExplicit(names,first,item,binding.selfImport);
+      }
+      const explicit=prefix ? names.type : names.value ?? names.type ?? names.macro;
       // A value-only alias can shadow a value, but cannot replace the
       // module at the start of another path in the same use tree.
       if (explicit && (!prefix || hasTypeName(explicit))) return explicit;
@@ -2639,8 +2658,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function companionType(scope:Scope,u:Use,item:Resolved) {
     if (u.glob || u.selfImport || u.extern || item.variant || item.def.external ||
         !["fn","const","static"].includes(item.def.kind) || item.name!==u.path.at(-1)) return;
-    const type=lookup(item.via,item.name,new Set(),true);
-    if (type && type.def!==item.def && hasTypeName(type) && visible(type,scope)) return type;
+    try {
+      const type=lookup(item.via,item.name,new Set(),true);
+      if (type && type.def!==item.def && hasTypeName(type) && visible(type,scope)) return type;
+    } catch (error) {
+      // std::iter::once reexports a function through a module that
+      // cannot itself be reached from the next reexporting scope.
+      if (!(error instanceof InvisiblePath)) throw error;
+    }
   }
 
   function checkGlob(item:Resolved) {

@@ -15186,3 +15186,79 @@ test("a named import reports a function, module and macro across reexports witho
     expect(rows.every(r=>r.detail==="library/src/parse.rs")).toBeTrue();
   });
 });
+
+test("separate imports may share an alias across disjoint namespaces in either order",async()=>{
+  for (const reverse of [false,true]) {
+    const pair=["use renamed::call as p;","use renamed::tools as p;"];
+    const aliases=(reverse ? pair.reverse() : pair).join("\n");
+    const source=`${aliases}
+    fn run() { p(); let _ = p::Kind::First; }
+    mod nested { fn other() { ${aliases} p(); let _ = p::Kind::First; } }`;
+    await fixture({
+      "library/Cargo.toml":library,"library/src/lib.rs":"pub fn call() {} pub mod tools;",
+      "library/src/tools.rs":"pub enum Kind { First }",
+      "demo/Cargo.toml":client,"demo/src/lib.rs":source
+    },async(root,out)=>{
+      const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+      for (const site of source.matchAll(/p\(\)|p::Kind::First/g)) {
+        expect(idx.resolvePathAt(file,site.index)).toMatchObject(site[0]==="p()" ?
+          {kind:"fn",name:"call"} : {kind:"enum",variant:"First"});
+      }
+    });
+  }
+});
+
+test("explicit imports still conflict within a namespace including tuple constructors",async()=>{
+  for (const other of ["other","Tuple","Unit"]) {
+    const aliases=`use renamed::call as p; use renamed::${other} as p;`;
+    const source=`${aliases} fn run() { p(); }
+      mod nested { fn run() { ${aliases} p(); } }`;
+    await fixture({
+      "library/Cargo.toml":library,
+      "library/src/lib.rs":"pub fn call() {} pub fn other() {} pub struct Tuple(pub u8); pub struct Unit;",
+      "demo/Cargo.toml":client,"demo/src/lib.rs":source
+    },async(root,out)=>{
+      const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+      for (const site of source.matchAll(/p\(\)/g)) {
+        expect(()=>idx.resolvePathAt(file,site.index)).toThrow("重複名稱 p");
+      }
+    });
+  }
+});
+
+test("private modules behind public function reexports are absent only from the optional type lookup",async()=>{
+  const source="use renamed::iter::once; use renamed::iter::once::Secret;";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod iter {
+      mod sources {
+        mod once { pub fn once() {} pub struct Secret; }
+        pub use self::once::once;
+      }
+      pub use self::sources::once;
+    }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const once=idx.resolveImportAt(file,source.indexOf("once;"));
+    expect(once?.kind).toBe("fn");
+    expect(once?.typeBinding).toBeUndefined();
+    expect(()=>idx.resolveImportAt(file,source.indexOf("Secret"))).toThrow("項目不可見");
+    expect(idx.audit().records.filter(r=>r.file==="demo/src/lib.rs").map(r=>r.status))
+      .toEqual(["resolved","resolution-error"]);
+  });
+});
+
+test("compiler find_anon_type imports the module and calls its reexported function",()=>{
+  const root=join(process.cwd(),"compiler");
+  const dir=join(root,"rustc_trait_selection/src/error_reporting/infer");
+  const file=join(dir,"region.rs"),source=readFileSync(file,"utf8");
+  const provider=join(dir,"nice_region_error/find_anon_type.rs");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    expect(idx.resolveImportAt(file,source.indexOf("find_anon_type;"))).toMatchObject({
+      kind:"fn",file:provider,typeBinding:{kind:"mod",file:provider}
+    });
+    expect(idx.resolvePathAt(file,source.indexOf("find_anon_type("))).toMatchObject({kind:"fn",file:provider});
+  }
+});
