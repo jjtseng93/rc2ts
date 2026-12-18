@@ -15159,6 +15159,14 @@ test("import queries select individual leaves, globs and aliases in the active s
     "demo/Cargo.toml":client,"demo/src/lib.rs":source
   },async(root,out)=>{
     const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const {bindings,skipped}=idx.resolveFileImports(file);
+    expect(bindings.map(row=>row.directive.local)).toEqual(["dep","api_alias","_","F","","LocalFlag","local","local","OtherFlag"]);
+    for(const {offset,aliasOffset,item} of bindings) {
+      expect(item).toBeDefined();
+      expect(idx.resolveImportAt(file,offset)).toEqual(item);
+      if(aliasOffset!==undefined) expect(idx.resolveImportAt(file,aliasOffset)).toEqual(item);
+    }
+    expect(skipped).toEqual(["Template","Input"].map(name=>source.indexOf("use dep::api::Build as "+name)));
     const at=(text:string)=>idx.resolveImportAt(file,source.indexOf(text));
     const api=join(root,"library/src/api.rs");
     expect(at("dep;")).toMatchObject({kind:"mod",local:"dep",file:join(root,"library/src/lib.rs")});
@@ -19324,5 +19332,82 @@ test("procedure macro inventory resolves interpolated use paths through aliases 
       expect(query(pos)).toEqual(rows);
       expect(query(template.indexOf("#name;"))).toEqual([]);
     }
+  });
+});
+
+test("file import positions follow emitted macro arguments, including aliases and selected cfg arms",async()=>{
+  const source=`// 🦀
+    pub mod api { pub trait Read {} pub trait Write {} }
+    macro_rules! keep { ($body:expr) => {{ $body }} }
+    macro_rules! relay { ($body:expr) => { keep!($body) } }
+    macro_rules! discard { ($body:expr) => { () } }
+    fn demo() {
+      cfg_select! {
+        target_arch = "aarch64" => { use crate::api::Read as Arch; }
+        _ => { use crate::api::Write as Arch; }
+      }
+      use crate::api as input;
+      relay!({ use input::{Read as R, Write as _}; });
+      discard!({ use input::Read as Lost; });
+      discard!(keep!({ use input::Read as NestedLost; }));
+      keep!({ #[cfg(any())] use input::Read as Disabled; });
+    }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs");
+    for (const arch of ["arm64","x64"]) {
+      const idx=moduleIndex(root,out,hostCfg(arch));
+      const {bindings,skipped}=idx.resolveFileImports(file);
+      expect(bindings.map(r=>r.item?.local)).toEqual(["Arch","input","R","_"]);
+      expect(bindings[0].item?.name).toBe(arch==="arm64"?"Read":"Write");
+      for (const row of bindings) {
+        expect(idx.resolveImportAt(file,row.offset)).toEqual(row.item);
+        expect(idx.resolveImportAt(file,row.aliasOffset!)).toEqual(row.item);
+      }
+      expect(skipped).toEqual([source.indexOf("use input::Read as Lost"),
+        source.indexOf("use input::Read as NestedLost"),source.indexOf("use input::Read as Disabled")]);
+      expect(idx.resolveImportAt(file,source.indexOf("Lost"))).toBeUndefined();
+      expect(idx.resolveImportAt(file,source.indexOf("NestedLost"))).toBeUndefined();
+      expect(idx.resolveImportAt(file,source.indexOf("Disabled"))).toBeUndefined();
+    }
+  });
+});
+
+test("LLVM builder imports both fmt traits through the generated path guard macro",()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_llvm/src/builder.rs");
+  const source=readFileSync(file,"utf8");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex("compiler","output",hostCfg(arch),undefined,"../rust/library");
+    const {bindings,skipped}=idx.resolveFileImports(file);
+    expect(skipped).toEqual([]);
+    const writes=bindings.filter(row=>row.directive.local==="Write");
+    expect(writes).toHaveLength(2);
+    for (const {offset,item} of writes) {
+      expect(source.slice(offset,offset+6)).toBe("Write;");
+      expect(idx.resolvePathAt(file,offset-"fmt::".length)).toMatchObject({name:"fmt",kind:"mod"});
+      expect(idx.resolvePathAt(file,offset-"std::fmt::".length)).toMatchObject({name:"std",kind:"mod"});
+      expect(item).toMatchObject({name:"Write",kind:"trait",path:["std","fmt","Write"]});
+      expect(idx.resolveImportAt(file,offset)).toEqual(item);
+    }
+  }
+});
+
+test("import replay respects aliases introduced by the transcriber and refuses inconsistent repetition",async()=>{
+  const source=`
+    mod left { pub struct Thing; }
+    mod right { pub struct Thing; }
+    macro_rules! scoped { ($e:expr) => {{ use crate::left as chosen; $e }} }
+    macro_rules! both { ($e:expr) => {{
+      { use crate::left as chosen; $e }
+      { use crate::right as chosen; $e }
+    }} }
+    fn demo() {
+      use crate::right as chosen;
+      scoped!({ use chosen::Thing as Single; });
+      both!({ use chosen::Thing as Mixed; });
+    }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    expect(idx.resolveImportAt(file,source.indexOf("Single"))).toMatchObject({name:"Thing",inline:["left"]});
+    expect(idx.resolveImportAt(file,source.indexOf("Mixed"))).toBeUndefined();
   });
 });

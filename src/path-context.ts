@@ -315,7 +315,7 @@ export function associatedBinding(t:string[],at:number) {
 
 // Select the leaf rather than resolving a local spelling a second time.
 // Grouped self, aliases, globs and anonymous imports need their own tree path.
-export function importContext(source:string,offset:number,flags:ReadonlySet<string>) {
+export function importPosition(source:string,offset:number,flags:ReadonlySet<string>) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   const index=offsets.indexOf(offset);
   if (index<0) return;
@@ -325,7 +325,16 @@ export function importContext(source:string,offset:number,flags:ReadonlySet<stri
   const t=configure(raw,flags,true,true),at=t.indexOf(marker);
   if (at<0) return;
   t[at]=first;
-  return tokenImportContext(t,at);
+  const context=tokenImportContext(t,at);
+  if (context) return {context};
+  const keyword=importKeyword(t,at);
+  if (keyword===undefined) return;
+  const argument=enclosingInvocation(t,keyword,true);
+  if (argument) return {argument:{call:argument.call,index:argument.index+at-keyword}};
+}
+
+export function importContext(source:string,offset:number,flags:ReadonlySet<string>) {
+  return importPosition(source,offset,flags)?.context;
 }
 
 export function importKeyword(t:string[],at:number) {
@@ -344,12 +353,7 @@ export function tokenImportContext(t:string[],at:number,prefix=false) {
   if (keyword===undefined) return;
   const context=tokenPathContext(t,keyword);
   if (!context) return;
-  let start=keyword;
-  if (t[keyword-1]==="pub") start--;
-  else if (t[keyword-1]===")") {
-    const visibilityStart=t.lastIndexOf("pub",keyword-1);
-    if (visibilityStart>=0 && visibility(t,visibilityStart).end===keyword) start=visibilityStart;
-  }
+  const start=importStart(t,keyword);
   let selected:Use|undefined;
   readDirective(t,start,{uses:[],modules:[]},(use,leaf,alias)=>{
     if (!prefix && (at===leaf || at===alias)) selected=use;
@@ -360,9 +364,61 @@ export function tokenImportContext(t:string[],at:number,prefix=false) {
   if (selected) return {...context,directive:selected,importPrefix:prefix};
 }
 
+function importStart(t:string[],keyword:number) {
+  let start=keyword;
+  if (t[keyword-1]==="pub") start--;
+  else if (t[keyword-1]===")") {
+    const visibilityStart=t.lastIndexOf("pub",keyword-1);
+    if (visibilityStart>=0 && visibility(t,visibilityStart).end===keyword) start=visibilityStart;
+  }
+  return start;
+}
+
+// Configure once for the entire file. A marker just after each keyword
+// survives the same cfg selection as the directive, even in cfg_select!.
+// Remove markers before parsing and map the unchanged use tree back to source.
+export function fileImportContexts(raw:string[],offsets:number[],flags:ReadonlySet<string>) {
+  const marked:string[]=[];
+  const marker="\0directive";
+  for (let i=0;i<raw.length;i++) {
+    marked.push(raw[i]);
+    if (raw[i]==="use" && raw[i+1]!=="<" && raw[i-1]!=="$" && raw[i-1]!=="::")
+      marked.push(marker+i);
+    if (raw[i]==="crate" && raw[i-1]==="extern") marked.push(marker+(i-1));
+  }
+  const t:string[]=[],sites=new Map<number,number>();
+  for (const token of configure(marked,flags,true,true)) {
+    if (!token.startsWith(marker)) { t.push(token); continue; }
+    const original=Number(token.slice(marker.length));
+    sites.set(t.length-(raw[original]==="extern" ? 2 : 1),original);
+  }
+  type Selection=NonNullable<ReturnType<typeof importPosition>>;
+  const rows:{keywordOffset:number;offset:number;aliasOffset?:number;directive:Use;selection:Selection}[]=[];
+  const skipped=new Set<number>();
+  for (const [keyword,original] of sites) {
+    const context=tokenPathContext(t,keyword);
+    const argument=context ? undefined : enclosingInvocation(t,keyword,true);
+    const keywordOffset=offsets[original];
+    if (!context && !argument) { skipped.add(keywordOffset); continue; }
+    const start=importStart(t,keyword);
+    try {
+      readDirective(t,start,{uses:[],modules:[]},(directive,leaf,alias)=>{
+        const selection:Selection=context ? {context:{...context,directive,importPrefix:false}} :
+          {argument:{call:argument!.call,index:argument!.index+leaf-keyword}};
+        rows.push({keywordOffset,offset:offsets[original+leaf-keyword],
+          aliasOffset:alias===undefined ? undefined : offsets[original+alias-keyword],directive,selection});
+      });
+    } catch (error) {
+      if(context || !(error instanceof SyntaxError)) throw error;
+      skipped.add(keywordOffset);
+    }
+  }
+  return {rows,skipped};
+}
+
 // Find the innermost invocation containing the selected identifier. Raw
 // macro input is opaque until the matching transcriber re-emits it.
-export function enclosingInvocation(t:string[],at:number) {
+export function enclosingInvocation(t:string[],at:number,outermost=false) {
   if(!pathIdentifier(t[at])) return;
   let open=-1;
   for(let i=0;i<at;i++) {
@@ -370,7 +426,7 @@ export function enclosingInvocation(t:string[],at:number) {
     const end=groupEnd(t,i);
     if(end<=at) { i=end-1; continue; }
     if(t[i-3]==="macro_rules" || t[i-2]==="macro") return;
-    if(t[i-1]==="!" && pathIdentifier(t[i-2])) open=i;
+    if(t[i-1]==="!" && pathIdentifier(t[i-2]) && (!outermost || open<0)) open=i;
   }
   if(open<0) return;
   let head=open-2;
@@ -383,7 +439,9 @@ export function positionedPath(source:string,offset:number,flags:ReadonlySet<str
   const position=pathPosition(source,offset,flags,true);
   if(!position) return;
   const {t,at}=position;
-  return {context:lookupPosition(position,false),argument:()=>enclosingInvocation(t,at)};
+  const context=lookupPosition(position,false);
+  const prefix=!context && t[at+1]==="::" && importKeyword(t,at)!==undefined;
+  return {context,prefix,argument:()=>enclosingInvocation(t,at,prefix)};
 }
 
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>,includeInvocation=false):ReturnType<typeof lookupPosition> {

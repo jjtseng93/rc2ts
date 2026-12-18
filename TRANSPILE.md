@@ -3982,3 +3982,15 @@ Linux arm64、x64 各增加 36 次 parse_quote 呼叫，逐一確認從 syn 進�
 動態路徑驗證使用測試目錄中的修改版 syn 解析器。位置查詢保留原插值鍵，在兩側標記範圍並核對完整展開，避免同名插值誤配。測試涵蓋不同呼叫端、重複項目、空集合、別名、停用分支及同名區塊巨集。這些測試資料未計入上游數字。
 
 146 項相關測試、2,538 個斷言及 321 檔嚴格型別檢查通過。未變更 compiler 或 TS 產物，未重跑 Native AOT。
+
+## 2026-12-18 · 逐檔核對匯入與呼叫端參數（已解決 LLVM builder 漏項）
+
+之前檢查匯入位置只抽樣特定語法。新增 resolveFileImports 和 tests/import-position-audit.ts，從啟用中的實體檔案逐一定位 use、extern crate 的末段和別名。條件選擇後保留原始 UTF-16 索引。每檔只選一個目標，共用的測試模組以 complexity.rs 為入口。模組圖仍按各目標獨立檢查。
+
+第一輪發現 rustc_codegen_llvm/src/builder.rs 兩處 std::fmt::Write 位在 with_no_trimmed_paths! 的引數中。現在從外層巨集開始沿著捕獲的 token 重播規則，保留原始和展開產生的區塊別名。兩處都能查到 core::fmt::Write，前綴 std 和 fmt 也可單獨查詢。巨集捨棄引數或重複產生不同來源時，不會推定單一宣告。
+
+Linux arm64 的 2,264 檔確認 40,581 筆，x64 的 2,275 檔確認 40,584 筆，各含 712 個別名。兩份報告的位置與模組圖錯誤數皆為零。每份另列 48 個樣板位置，45 個屬於巨集盤點涵蓋的 21 個宣告式巨集，3 個位於 query.rs 和 symbols.rs 的 quote 樣板。這些位置的來源由具體展開判斷，未計入上述筆數。
+
+整檔翻譯遇到的 retag.rs 診斷已確認能定位 Rvalue 和 WithRetag。剩餘問題是 matches! 對多種帶資料變體的表示。本次未改動 compiler 或 TS 產物，未重跑 Native AOT。
+
+43 項相關測試、697 個斷言及 322 檔嚴格型別檢查通過。

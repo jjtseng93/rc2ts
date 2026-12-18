@@ -4,7 +4,7 @@ import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveP
 import {variantExpression} from "./callback-shape";
 import {attributeFieldRoute,attributeRule} from "./attribute-fields";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {importKeyword,tokenImportContext,pathIdentifier,retainsFunctionScope,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importContext,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {fileImportContexts,importKeyword,tokenImportContext,pathIdentifier,retainsFunctionScope,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importPosition,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -8034,6 +8034,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const {context}=position;
     if(!context?.attribute && !context?.macroCall && !context?.typePosition) {
       const argument=position.argument();
+      if(argument && position.prefix) return resolveImportArgument(from,argument.call,argument.index,true);
       const resolved=argument && resolvePatternArgument(from,argument.call,argument.index);
       if(resolved) return resolved.item;
     }
@@ -8052,7 +8053,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         r.expansion.some((s,i)=>s==="!" && identifierToken(r.expansion[i-1]) &&
           ["(","[","{"].includes(r.expansion[i+1])))) return;
     const input=call.invocation.args.slice();
-    const query:PatternQuery={original:input[index],matches:[]};
+    const query:ArgumentQuery={original:input[index],matches:[]};
     input[index]=argumentMarker;
     const result=invocationImports(scope,root,input,call.frames,{query,textual:textualHelpers(base,scope,call)});
     if(!query.matches.length) return;
@@ -8270,7 +8271,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return invocationImports(scope,root.def,args,[],{receiver});
   }
 
-  type PatternQuery={original:string;matches:(Resolved|undefined)[]};
+  type ArgumentQuery={original:string;matches:(Resolved|undefined)[];
+    directives?:ReturnType<typeof resolveDirective>[];inFunction?:boolean;prefix?:boolean};
   // Match the complete source arm, never just the macro spelling. If
   // two definitions are indistinguishable, leave the source offset unknown.
   const armOffsets=new Map<string,number[]|undefined>();
@@ -8299,7 +8301,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[],
-    {query,receiver,expression,textual,attribute}:{attribute?:NonNullable<ReturnType<typeof attributeInputContext>>;query?:PatternQuery;receiver?:SymbolDef;expression?:string[];textual?:(name:string)=>SymbolDef|undefined}={}) {
+    {query,receiver,expression,textual,attribute}:{attribute?:NonNullable<ReturnType<typeof attributeInputContext>>;query?:ArgumentQuery;receiver?:SymbolDef;expression?:string[];textual?:(name:string)=>SymbolDef|undefined}={}) {
     const recursiveCalls:{file:string;offset?:number;macro:string;rule:number}[]=[];
     type Position={tokenIndex:number;provider?:string;traitDeclaration?:string};
     const emitted:{macro:string;rule:number;count:number;tokens:string[];positions:Position[]}[]=[];
@@ -8354,6 +8356,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if(!query) for(const row of importRows(scope,macro,choice.rule,uses,frames,useFrames)) {
         if(modules.length) row.modules=[...modules,...(row.modules ?? [])];
         imports.push(row);
+      }
+      if (query?.directives && choice.tokens.includes(argumentMarker)) {
+        // A block expression retains the enclosing function scope. Give
+        // the context parser that boundary so it collects generated aliases.
+        const emitted=configure(choice.tokens,scope.crate.cfg,true,true);
+        const body=query.inFunction ? ["fn","_","(",")","{",...emitted,"}"] : emitted;
+        const positions:number[]=[];
+        for(let i=0;i<body.length;i++) if(body[i]===argumentMarker) {
+          body[i]=query.original;
+          positions.push(i);
+        }
+        for(const at of positions) {
+          const context=tokenImportContext(body,at,query.prefix);
+          if(!context) continue;
+          if(!context.modules.length) context.frames.push(...frames);
+          query.directives.push(resolveDirective(scope,context));
+        }
       }
       const p=rules[choice.rule-1].pattern;
       const output=original ? choice.tokens.map(t=>t===argumentMarker ? original : t) : choice.tokens;
@@ -8820,14 +8839,55 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return from;
   }
 
-  function resolveImportAt(file:string,offset:number) {
-    const source=resolve(file),base=locate(source);
-    const selected=importContext(readFileSync(source,"utf8"),offset,base.crate.cfg);
-    if (!selected) return;
-    return resolveDirective(base,selected);
+  function resolveImportArgument(base:Scope,call:NonNullable<ReturnType<typeof tokenPathContext>>,index:number,prefix=false) {
+    const scope=contextScope(base,call);
+    if(!scope || !call.invocation) return;
+    const root=invocationDefinition(base,scope,call);
+    if(!root || !invocationRules(root).length) return;
+    const input=call.invocation.args.slice();
+    const directives:ReturnType<typeof resolveDirective>[]=[];
+    const query:ArgumentQuery={original:input[index],matches:[],directives,inFunction:!!call.fn,prefix};
+    input[index]=argumentMarker;
+    const result=invocationImports(scope,root,input,call.frames,{query,textual:textualHelpers(base,scope,call)});
+    const first=directives[0];
+    if (!first || result.unresolved.length) return;
+    // Repetition can emit the same token under unrelated aliases.
+    if (directives.length===1) return first;
+    const identity=JSON.stringify(first);
+    if (directives.every(item=>JSON.stringify(item)===identity)) return first;
   }
 
-  function resolveDirective(base:Scope,context:NonNullable<ReturnType<typeof importContext>>) {
+  function resolveSelection(base:Scope,selected:NonNullable<ReturnType<typeof importPosition>>) {
+    if (selected.context) return resolveDirective(base,selected.context);
+    return resolveImportArgument(base,selected.argument.call,selected.argument.index);
+  }
+
+  function resolveFileImports(file:string) {
+    const source=resolve(file),offsets:number[]=[],raw=rustTokens(readFileSync(source,"utf8"),false,offsets);
+    const bindings:{offset:number;aliasOffset?:number;directive:Use;item?:ReturnType<typeof resolveDirective>;error?:string}[]=[];
+    if(!raw.some((t,i)=>t==="use" || t==="extern" && raw[i+1]==="crate")) return {bindings,skipped:[] as number[]};
+    const base=locate(source);
+    const {rows,skipped}=fileImportContexts(raw,offsets,base.crate.cfg);
+    for(const {keywordOffset,selection,...site} of rows) {
+      try {
+        const item=resolveSelection(base,selection);
+        if(!item && selection.argument) { skipped.add(keywordOffset); continue; }
+        bindings.push({...site,item});
+      } catch (e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        bindings.push({...site,error:e.message});
+      }
+    }
+    return {bindings,skipped:[...skipped].sort((a,b)=>a-b)};
+  }
+
+  function resolveImportAt(file:string,offset:number) {
+    const source=resolve(file),base=locate(source);
+    const selected=importPosition(readFileSync(source,"utf8"),offset,base.crate.cfg);
+    return selected && resolveSelection(base,selected);
+  }
+
+  function resolveDirective(base:Scope,context:NonNullable<ReturnType<typeof tokenImportContext>>) {
     const scope=contextScope(base,context);
     if (!scope) return;
     const {directive,frames}=context;
@@ -9384,5 +9444,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, importMacroKind, externalImportMacro, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, importMacroKind, externalImportMacro, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveFileImports, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }

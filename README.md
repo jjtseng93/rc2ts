@@ -152,6 +152,10 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 要查匯入宣告本身，使用 `index.resolveImportAt(file, offset)`。傳入末段名稱、別名、群組內的 `self` 或 `*` 的 UTF-16 起始位置。例如 [layout.rs](compiler/rustc_ty_utils/src/layout.rs) 的 `use rustc_index::{Idx as _, IndexVec};`，選取 `Idx` 或 `_` 都會指向 [idx.rs](compiler/rustc_index/src/idx.rs)，並保留 `path`、`local`、`glob`。同組的 `IndexVec` 則指向 [vec.rs](compiler/rustc_index/src/vec.rs)。未啟用的條件分支及尚未展開的巨集不會回傳單一來源。
 
+要逐檔檢查可使用 `index.resolveFileImports(file)`。同一棵匯入樹只套用一次條件設定。`bindings` 按原始碼順序列出每個匯入的 `offset`、`aliasOffset`、`directive` 和解析結果 `item`，語法或可見性錯誤會記在 `error`。`skipped` 保留無法從原文確認單一來源的巨集樣板或輸入，位置指向 `use` 或 `extern`。
+
+[LLVM builder](compiler/rustc_codegen_llvm/src/builder.rs) 在 `with_no_trimmed_paths!` 的參數裡兩次匯入 `std::fmt::Write`。兩種查詢都會依實際引數重播選到的規則，追到 `core::fmt::Write`。當巨集丟棄引數，或同一個引數在不同區塊解析到不同宣告，查詢不會指定單一來源。
+
 查詢共用前綴時用 `resolvePathAt`。例如 [retag.rs](compiler/rustc_codegen_ssa/src/mir/retag.rs) 的 `use rustc_middle::mir::{Rvalue, WithRetag};`，選取 `rustc_middle` 會找到 crate 入口，選取 `mir` 會找到 [mir/mod.rs](compiler/rustc_middle/src/mir/mod.rs)。兩個列舉的末段則用 `resolveImportAt` 查到 [syntax.rs](compiler/rustc_middle/src/mir/syntax.rs)。`pub use` 的前綴可以是私有模組，只有實際重新匯出的項目需要符合公開範圍。
 
 一條具名匯入可以同時引入函式、模組和巨集。例如 `use lib::parse as p` 同時匯入函式和模組時，`resolveImportAt` 以函式為主要宣告，另用 `typeBinding` 保留模組，整樹稽核會為模組增加一筆帶有 `namespace: "type"` 的紀錄。`p()` 會找到函式，`p::Kind` 則從模組查找。
@@ -679,6 +683,22 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
   --shared-output=cranelift-codegen-0.138.0/opcodes.rs \
   --shared-output=cranelift-codegen-0.138.0/inst_builder.rs > "$cache/verified.json"
 ```
+
+也可以沿用相同快取，核對每個啟用檔案的匯入位置。每個實體檔案只選一個入口。共用測試模組由 `--test-entry` 指定入口，多個目標的名稱解析仍由整樹稽核分別檢查。
+
+```sh
+bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --json \
+  --test-entry=rustc_pattern_analysis/tests/complexity.rs \
+  --library=../rust/library --registry="$cache" \
+  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
+  --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
+  --published="$cache/cranelift-docs.json" \
+  --shared-output=cranelift-codegen-0.138.0/opcodes.rs \
+  --shared-output=cranelift-codegen-0.138.0/inst_builder.rs
+```
+
+`located` 計算已確認來源的匯入，別名和原名共用一筆。`deferred` 另列未直接解析的原文位置，其中 `template` 表示宣告式巨集樣板。用前面的巨集盤點核對實際呼叫。`failures` 和 `graphErrors` 分別列出位置及模組圖的問題。將架構改成 `x64` 可核對另一個目標。
 
 只有本地產生器可追蹤到的名稱，且版本、檔名、完整 Rust 路徑、公開宣告種類、行號與啟用條件均符合，才採用這份證據。稽核會重算來源 SHA-256 檢查快取內容，這個雜湊由下載工具計算，沒有來自鎖定檔的獨立簽章。請只使用可信來源建立的快取。
 
