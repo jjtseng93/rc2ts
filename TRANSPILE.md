@@ -4095,3 +4095,11 @@ token.rs 片段相似度 60.69%。80 檔 strict 和 15 項測試通過。ast-tok
 ### 從 Delimiter 還原開閉 token
 
 翻譯 InvisibleOrigin、兩個 skip、is_delim 和 as_open_token_kind、as_close_token_kind。MetaVarKind 暫作不透明型別。直接 switch 使 token.rs 片段降到 55.51%。沿用 match 並把 glue 長串聯集模式保留為以 | 分隔的名稱，啟動時解析為數字，達 60.55%。以列舉物件動態取值會出現一筆原因，用 Map 對應後消除。涵蓋三組可見分隔符、ProcMacro 隱形分隔符、EOF 和原有標點合併。五項測試與 84 檔 strict 通過。token-methods 與 tree 的 ARM64 Native AOT causes 0，與 QEMU x64 Bun 結果相同。
+
+### TokenCursor 逐層還原 parser 所需的 token
+
+擴充 tokenstream.rs，包含 TokenCursor 的九個方法與 DelimSpan.dummy。從兩種 TokenTree 的 match 分支取得欄位、分隔符、間距和 EOF。以 Stack 存放父層游標，獨立於共享的 Vec。TokenStream.clone 共用唯讀內容。Pair 和 Quad 的 clone 只複製外層，尚未支援修改巢狀內容。InvisibleOrigin 的 MetaVarKind 仍為不透明型別。
+
+初版片段 55.40%。恢復 public 簽名、具名型別、clone 和 unwrap 後達 60.16%。通用 mem.replace 動態欄位寫入產生 40 筆 AOT 原因。分拆壓入堆疊和更新 curr，並區分 Stack、Vec 及檢查 Token 類別後清零。處理關閉分隔符時，先將父層游標還原到 self.curr 再呼叫 curr()，消除最後一個 unknown。若堆疊內部狀態損壞而觸發 panic，這項賦值會比 Rust 提早發生。正常輸入不受影響。
+
+最終 tokenstream.rs 片段 60.03%。86 檔 strict 和 8 檔 53 項測試通過。token-methods、stream、tree、cursor 的 ARM64 Native AOT 均為 causes 0、unknown 0、guarded 0。cursor 逐行讀出 12 個 token 與 EOF，在 ARM64 Bun、原生程式和 QEMU x64 Bun 對 Hello World 和中文 emoji 範例結果相同。另測跳過隱形分隔符、跳到同層結尾、父層查詢和修改上游間距與 span 的翻譯結果。既有的 c_or_byte_string 尚未翻譯，會阻擋 b、c 開頭的識別字。

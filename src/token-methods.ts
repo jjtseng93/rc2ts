@@ -72,6 +72,13 @@ export function tokenMethods(tokens:string[]) {
       const name=head[2],predicate=name==="skip";
       const pending=new Set(variants.keys());
       const arms=tailMatch(body,body[1]==="*"?"match*self":"matchself");
+      if (predicate) {
+        const payloads=[...variants].filter(([,fields])=>fields.length);
+        requirePattern(arms.length===2 && payloads.length===1 &&
+          arms[1].pattern.length>=3 && arms[1].pattern[2]!==undefined &&
+          (arms[0].pattern[4]==="_" ? arms[0].pattern[2]===payloads[0][0] :
+           arms[1].pattern[2]===payloads[0][0] && arms[1].pattern[4]!=="_"),body);
+      }
       const pairs:string[]=[];
       let forward="";
       for (const arm of arms) {

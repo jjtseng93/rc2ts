@@ -37,8 +37,12 @@ export class LazyLock<T extends object> {
   static new<T extends object>(init:()=>T) { return new LazyLock(init); }
   clone() { return this.value ??= this.init(); }
 }
-export class Pair<A,B>{constructor(readonly first:A,readonly second:B){}}
-export class Quad<A,B,C,D>{constructor(readonly first:A,readonly second:B,readonly third:C,readonly fourth:D){}}
+export class Pair<A,B>{
+  clone(){return new Pair(this.first,this.second)}
+  constructor(readonly first:A,readonly second:B){}}
+export class Quad<A,B,C,D>{
+  clone(){return new Quad(this.first,this.second,this.third,this.fourth)}
+  constructor(readonly first:A,readonly second:B,readonly third:C,readonly fourth:D){}}
 
 // The string lexer propagates errors immediately, with no recovery branches.
 export function Ok<T>(value:T):T { return value; }
@@ -48,3 +52,25 @@ export const Diag={
   close_delim_err(_delimiter:unknown) { return new SyntaxError("unexpected closing delimiter"); },
   eof_err() { return new SyntaxError("unclosed delimiter"); },
 };
+
+export { Some, None } from "./compat";
+export const DUMMY_SP={lo:0,hi:0};
+
+class Last<T> {
+  constructor(readonly value:T|null) {}
+  unwrap() {
+    if(this.value===null) throw Error("empty stack");
+    return this.value;
+  }
+}
+
+// Keep the mutable cursor stack separate from the shared tree vector.
+// Otherwise Bun merges the element shapes at Vec.pop and loses curr.next.
+export class Stack<T> {
+  private readonly values:T[]=[];
+  static new<T>() { return new Stack<T>(); }
+  len() { return this.values.length; }
+  last() { return new Last(this.values[this.len()-1]??null); }
+  pop() { return this.values.pop()??null; }
+  push(value:T) { this.values.push(value); }
+}

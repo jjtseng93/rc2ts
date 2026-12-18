@@ -27,6 +27,7 @@ export type { str, usize, u32 } from "./compat";
 export type BytePos = u32;
 export const BytePos = u32;
 export const Span = {
+  with_hi(start:Span,hi:number):Span { return {lo:start.lo,hi}; },
   to(start:Span,end:Span):Span { return {lo:start.lo,hi:end.hi}; },
   with_root_ctxt(lo: BytePos, hi: BytePos): Span {
     return {lo:u32(lo),hi:u32(hi)};
@@ -116,10 +117,14 @@ export function pairRules<R extends Tagged>(
 // Exhaustive two-arm matches with either a constant or a unary payload handler.
 export function matchBool<T extends Tagged>(value:T, first:number|number[], yes:boolean,
     last:number,no:boolean|((arg:Extract<T,{value:unknown}>["value"])=>boolean)):boolean {
-  const key=tag(value);
-  if (typeof first==="number" ? key===first : first.includes(key)) return yes;
-  if (key!==last) throw Error("unmatched variant");
-  if (typeof no==="boolean") return no;
+  // The generator verifies that there is exactly one payload variant.
+  // A callback consumes it in the last arm, a wildcard matches it in the first.
+  if (typeof value==="number") {
+    if (typeof first==="number" ? value===first : first.includes(value)) return yes;
+    if (value===last && typeof no==="boolean") return no;
+    throw Error("unmatched variant");
+  }
+  if (typeof no==="boolean") return yes;
   if (typeof value!=="object" || !("value" in value)) throw Error("missing payload");
   return no(value.value as Extract<T,{value:unknown}>["value"]);
 }

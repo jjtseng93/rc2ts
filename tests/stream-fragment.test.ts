@@ -47,3 +47,11 @@ test("cursor lookahead stays within the current stream and leaves the position u
   expect(cursor.curr()).toBe(group);
   expect(cursor.next()).toBeNull();
 });
+
+test("cursor lowering reads its spacing and span choices from Rust",async()=>{
+  const rs=await Bun.file("compiler/rustc_ast/src/tokenstream.rs").text();
+  const {ts}=await streamFragment(rs.replace("token::Eof, DUMMY_SP), Spacing::Alone","token::Eof, DUMMY_SP), Spacing::Joint")
+    .replace("as_open_token_kind(), sp.open","as_open_token_kind(), sp.close"));
+  expect(ts).toContain("Token.new(token.TokenKind.Eof, DUMMY_SP), Spacing.Joint");
+  expect(ts).toContain("as_open_token_kind(delim), sp.close");
+});

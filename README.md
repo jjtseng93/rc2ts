@@ -45,7 +45,17 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 /tmp/rc2ts-tree < examples/hello.rs
 ```
 
-測試從位移 0 開始，依範例的樹結構讀取函式本體和巨集參數，輸出 `2 4 4 Hello, world! 40`。前三個數字依序是起始間距的列舉值、最外層節點數、函式本體的節點數。最後一個數字是字串結束後的 UTF-8 位元組位置。分隔符錯誤會立即停止。下一步是讓 parser 的游標依序取出 token。
+測試從位移 0 開始，依範例的樹結構讀取函式本體和巨集參數，輸出 `2 4 4 Hello, world! 40`。前三個數字依序是起始間距的列舉值、最外層節點數、函式本體的節點數。最後一個數字是字串結束後的 UTF-8 位元組位置。分隔符錯誤會立即停止。
+
+使用翻譯後的 TokenCursor 走訪整棵樹。每行印出 token 的編號或內容、起點、終點、間距編號和取出後的巢狀深度。游標依上游使用 DUMMY_SP 作為 EOF 的位置。
+
+```sh
+bun tests/cursor-aot.ts < examples/hello.rs
+bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json tests/cursor-aot.ts --outfile /tmp/rc2ts-cursor
+/tmp/rc2ts-cursor < examples/hello.rs
+```
+
+這個游標提供 parser 所需的線性 token。尚未解析函式或展開巨集。
 
 ## 更新與重新翻譯 rustc
 

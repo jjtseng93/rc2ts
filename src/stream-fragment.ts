@@ -1,3 +1,4 @@
+import { nextToken, enclosing } from "./linear-cursor";
 import { resolve } from "node:path";
 import { groups, item, parts, top } from "./fragment";
 import { moduleIndex, modulePath } from "./modules";
@@ -36,6 +37,7 @@ function expression(tokens:string[],receiver:string):string {
     const t=tokens[i];
     if (t==="vec" && tokens[i+1]==="!" && tokens[i+2]==="[") {
       const end=groupEnd(tokens,i+2);
+      if(end===i+4) { s+="Stack.new()";i=end-1;continue; }
       ensure(parts(tokens.slice(i+3,end-1)).length===1,tokens);
       s+="Vec.of("+expression(tokens.slice(i+3,end-1),receiver)+")";
       i=end-1;
@@ -54,13 +56,20 @@ function expression(tokens:string[],receiver:string):string {
   return s;
 }
 
-function record(name:string,body:string[],methods:Method[]) {
+function record(name:string,body:string[],methods:Method[],stack=false) {
   const fields=params(body);
+  if(stack) for(const f of fields) f.type=f.type.replace(/^Vec</,"Stack<");
   const lines=["export class "+name+" {","    constructor("+fields.map(f=>"public "+f.name+": "+f.type).join(", ")+") {}"];
   for (const method of methods) {
     const {signature,receiver,result}=methodHead(method);
     const t=method.body;
-    if (!receiver) {
+    const prefix=method.head[0]==="pub"?"public ":"";
+    const type=result==="(Token,Spacing)"?"Pair<Token, Spacing>":
+      result==="Option<(Delimiter,DelimSpan)>"?"Option<{ delim: Delimiter, span: DelimSpan }>":result;
+    const header="    "+prefix+signature+(type?": "+type:"")+" {";
+    if(!receiver && t[0]==="Self" && t[1]==="::") {
+      lines.push("    public static "+signature+" { return this."+expression(t.slice(2),"this")+" }");
+    } else if (!receiver) {
       ensure(t[0]===name && t[1]==="{" && groupEnd(t,1)===t.length,t);
       const init=new Map(parts(t.slice(2,-1)).map(f=>[f[0],f.length===1?f[0]:expression(f.slice(2),"this")]));
       ensure(init.size===fields.length && fields.every(f=>init.has(f.name)),t);
@@ -68,13 +77,19 @@ function record(name:string,body:string[],methods:Method[]) {
       lines.push("    public static "+signature+(result==="Self"?"":": "+result)+" {",
         "        return new "+name+"("+args+")","    }");
     } else if (t.join("")==="self.open.with_hi(self.close.hi())") {
-      lines.push("    "+signature+" { return Span.to(this.open, this.close) }");
+      lines.push(header,"        let self = this;","        return Span.with_hi(self.open, self.close.hi);","    }");
+    } else if(t[0]==="loop" || t[0]==="if") {
+      const body=t[0]==="loop"?nextToken(t):enclosing(t);
+      lines.push(header,"        let self = this;",body.replace(/^./gm,c=>"        "+c),"    }");
+    } else if(stack && result && (t[2]!=="stack" || t.includes("unwrap"))) {
+      const value=expression(t,"this").replace(".curr().unwrap()",".curr()!");
+      lines.push(header,"        return "+value,"    }");
     } else {
-      lines.push("    "+signature+(result?": "+result:"")+" {","        let self = this;");
+      lines.push(header,"        let self = this;");
       const stmts=parts(t,";");
       for (const [index,part] of stmts.entries()) {
         const tail=index===stmts.length-1;
-        lines.push("        "+(tail && result?"return ":"")+expression(part,"self")+(tail?"":";"));
+        lines.push("        "+(tail && result?"return ":"")+expression(part,"self")+(tail && t.at(-1)!==";"?"":";"));
       }
       lines.push("    }");
     }
@@ -102,7 +117,7 @@ function dataEnum(name:string,body:string[],methods:Method[]) {
 }
 
 function sharedVector(name:string,field:string,methods:Method[]) {
-  const lines=["export class "+name+" {","    constructor(readonly _0: "+field+") {}"];
+  const lines=["export class "+name+" {","    clone() { return this }","    constructor(readonly _0: "+field+") {}"];
   for (const method of methods) {
     const {signature,result,receiver}=methodHead(method);
     const t=method.body;
@@ -113,25 +128,25 @@ function sharedVector(name:string,field:string,methods:Method[]) {
       value=expression(t.slice(1,open),"this")+" ? "+expression(t.slice(open+1,end-1),"this")+
         " : new "+expression(t.slice(end+2,-1),"this");
     } else value=expression(t,"this");
-    const prefix=receiver?"":"public static ";
+    const prefix=receiver?"public ":"public static ";
     lines.push("    "+prefix+signature+": "+result+" {","        return "+value,"    }");
   }
   return [...lines,"}"].join("\n");
 }
 
-export async function streamFragment() {
+export async function streamFragment(input?:string) {
   const root=resolve(import.meta.dir,"../compiler"),output=resolve(import.meta.dir,"../output");
   const file=resolve(root,"rustc_ast/src/tokenstream.rs"),target=resolve(output,"rustc_ast/src/tokenstream.partial.ts");
   const index=moduleIndex(root,output);
-  const t=rustTokens(await Bun.file(file).text());
+  const t=rustTokens(input??await Bun.file(file).text());
   const token=index.resolvePath(file,["Token"]);
   ensure(token?.file && ["Delimiter","TokenKind"].every(id=>index.resolvePath(file,[id])?.file===token.file),["Token"]);
   const path=modulePath(target,index.target(token.file).replace(/\.ts$/,".partial.ts"));
   const compat=modulePath(target,resolve(import.meta.dir,"stream"));
-  const source=["use std::sync::{Arc,LazyLock};use rustc_span::Span;use crate::token::{Delimiter,Token,TokenKind};"];
+  const source=["use std::sync::{Arc,LazyLock};use rustc_span::{DUMMY_SP,Span};use std::mem;use crate::token::{self,Delimiter,Token,TokenKind};"];
   const out=[
-    'import { Span, type Option, type usize, debug_assert, assert_ne, type Variant, Vec, pair, quad, LazyLock, Arc } from "'+compat+'";',
-    'import { Token, type TokenKindValue as TokenKind, type DelimiterValue as Delimiter } from "'+path+'";',
+    'import { Arc, Stack, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad } from "'+compat+'";',
+    'import * as token from "'+path+'";\nimport { Token, DelimiterValue as Delimiter, TokenKindValue as TokenKind } from "'+path+'";',
   ];
   function select(name:string,methods:string[],keyword="struct") {
     const def=item(t,keyword,name);
@@ -176,12 +191,15 @@ export async function streamFragment() {
 
   for (const [name,methods] of [
     ["TokenTreeCursor",["new","curr","next","look_ahead","bump","bump_to_end"]],
-    ["DelimSpan",["from_single","from_pair","entire"]],
+    ["DelimSpan",["from_single","from_pair","dummy","entire"]],
     ["DelimSpacing",["new"]],
   ] as const) {
     const selected=select(name,[...methods]);
     out.push(record(name,selected.body,selected.methods));
   }
+  const cursor=select("TokenCursor",["new","next_and_bump","look_ahead","look_ahead_past_close_delim",
+    "clone_enclosing_delim","bump_to_end","depth","parent_delim_and_span","inlined_next_and_bump"]);
+  out.push(record("TokenCursor",cursor.body,cursor.methods,true));
   const ts=out.join("\n\n")+"\n";
   const report=checkSimilarity("rustc_ast/src/tokenstream.rs 片段",source.join("\n"),ts);
   return {target,report,ts:"// Partial translation by rc2ts. Token streams and tree cursor.\n"+ts};

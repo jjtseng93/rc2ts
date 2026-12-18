@@ -2,10 +2,10 @@ import {expect,test} from "bun:test";
 import {treeFragment} from "../src/tree-fragment";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
-import {TokenKind as K,Delimiter} from "../output/rustc_ast/src/token.partial";
-import {Spacing,type TokenStream} from "../output/rustc_ast/src/tokenstream.partial";
+import {TokenKind as K,Delimiter,InvisibleOrigin} from "../output/rustc_ast/src/token.partial";
+import {Spacing,TokenStream,TokenCursor,TokenTree,DelimSpacing,DelimSpan} from "../output/rustc_ast/src/tokenstream.partial";
 import {ParseSess} from "../src/parse-compat";
-import {Pair,Quad} from "../src/stream";
+import {Pair,Quad,Vec} from "../src/stream";
 
 function read(text:string) {
   const lexer=new Lexer(new ParseSess(),0,0,text,Cursor.new(text,FrontmatterAllowed.Yes),null);
@@ -76,4 +76,57 @@ test("unmatched, mismatched and missing delimiters reject input",()=>{
   expect(()=>read(")")).toThrow("unexpected closing");
   expect(()=>read("([)]")).toThrow("mismatched");
   expect(()=>read("{(")).toThrow("unclosed");
+});
+
+test("linear cursor restores delimiters, spacing and byte positions",async()=>{
+  const text=await Bun.file("examples/hello.rs").text();
+  const c=TokenCursor.new(read(text));
+  const items=[];
+  for(let i=0;i<13;i++) {
+    const {first:tok,second:space}=c.next_and_bump();
+    items.push([text.slice(tok.span.lo,tok.span.hi),c.depth(),space]);
+  }
+  const {Alone:A,Joint:J,JointHidden:H}=Spacing;
+  expect(items).toEqual([
+    ["fn",0,A],["main",0,H],["(",1,H],[")",0,A],["{",1,A],["println",1,J],
+    ["!",1,H],["(",2,H],['"Hello, world!"',2,H],[")",1,J],[";",1,A],["}",0,A],["",0,A],
+  ]);
+  expect(c.next_and_bump().first.kind).toBe(K.Eof);
+  expect(c.depth()).toBe(0);
+});
+
+test("the parent cursor stays just past the current group",()=>{
+  const c=TokenCursor.new(read("{[x] y} z"));
+  expect(c.parent_delim_and_span()).toBeNull();
+  expect(()=>c.clone_enclosing_delim()).toThrow();
+  const original=c.look_ahead(1);
+  if(!original) throw Error("missing group");
+  expect(c.next_and_bump().first.kind).toBe(K.OpenBrace);
+  const copy=c.clone_enclosing_delim();
+  expect(copy).toEqual(original);
+  expect(copy).not.toBe(original);
+  expect(c.parent_delim_and_span()?.delim).toBe(Delimiter.Brace);
+  const y=c.look_ahead(2);
+  expect(c.next_and_bump().first.kind).toBe(K.OpenBracket);
+  expect(c.look_ahead_past_close_delim()).toBe(y);
+  expect(c.parent_delim_and_span()?.span.entire()).toEqual({lo:1,hi:4});
+  c.bump_to_end();
+  expect(c.next_and_bump().first.kind).toBe(K.CloseBracket);
+  expect(c.look_ahead(1)).toBe(y);
+  expect(c.depth()).toBe(1);
+  c.bump_to_end();
+  expect(c.next_and_bump().first.kind).toBe(K.CloseBrace);
+  expect(c.next_and_bump().first.kind).toMatchObject({tag:K.Ident,first:"z"});
+});
+
+test("proc macro groups skip both delimiters and preserve the inner stream",()=>{
+  const d={tag:Delimiter.Invisible,value:InvisibleOrigin.ProcMacro} as const;
+  const inner=read("a >>= 名字");
+  const group=TokenTree.Delimited(DelimSpan.dummy(),DelimSpacing.new(Spacing.Alone,Spacing.Alone),d,inner);
+  const cursor=TokenCursor.new(TokenStream.new(Vec.of<TokenTree>(group)));
+  expect(cursor.next_and_bump().first.kind).toMatchObject({first:"a"});
+  expect(cursor.next_and_bump().first.kind).toBe(K.ShrEq);
+  expect(cursor.next_and_bump().first.kind).toMatchObject({first:"名字"});
+  expect(cursor.next_and_bump().first.kind).toBe(K.Eof);
+  expect(cursor.depth()).toBe(0);
 });
