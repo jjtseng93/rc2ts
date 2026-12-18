@@ -68,8 +68,8 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
       if (directive) site.path=directive.path.join("::")+" as _";
       const item=anonymous ? directive : index.resolvePathAt(src,offset);
       if (!item?.file) {
-        if (expansions) for (const {macro,callOffset,occurrence,item:result,error,caller,producer,invocation} of index.resolveMacroPathsAt(src,offset))
-          expanded.push({...site,macro,bindingName:anonymous || binding?.name.startsWith("$") ? result?.name : undefined,callOffset,occurrence,error,producer,invocation,caller:caller && relative(process.cwd(),caller),provider:result?.file && relative(process.cwd(),result.file),
+        if (expansions) for (const {macro,callOffset,occurrence,item:result,error,caller,producer,invocation,receiver} of index.resolveMacroPathsAt(src,offset))
+          expanded.push({...site,macro,bindingName:anonymous || binding?.name.startsWith("$") ? result?.name : undefined,callOffset,occurrence,error,producer,invocation,receiver,caller:caller && relative(process.cwd(),caller),provider:result?.file && relative(process.cwd(),result.file),
             traitDeclaration:result?.traitDeclaration});
         if (expansions && !anonymous) for (const {item:result,caller,target,...details} of index.resolveQuotePathsAt(src,offset))
           expanded.push({...site,...details,caller:relative(process.cwd(),caller),target:relative(process.cwd(),target),

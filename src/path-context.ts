@@ -173,6 +173,7 @@ export function macroTemplateAt(t:string[],at:number) {
     }
     if (end<=at) { i=end-1; continue; }
     for (let j=open+1;j<at;) {
+      if (t[j]==="derive" && t[j+1]==="(" && t[j+2]===")") j+=3;
       if (!["(","[","{"].includes(t[j])) break;
       const arrow=groupEnd(t,j);
       if (t[arrow]!=="=>" || arrow>=at || !["(","[","{"].includes(t[arrow+1])) break;

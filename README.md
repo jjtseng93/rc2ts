@@ -273,6 +273,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 同一模組中的具名 `macro` 可以在宣告之前使用，也可和同名函式並存。以 [signal_handler.rs](compiler/rustc_driver_impl/src/signal_handler.rs) 為例，Linux GNU 目標下的 `raw_errln!` 可直接沿模組找到宣告，再追蹤巨集內的 `::core::fmt::Write::write_fmt`。
 
+宣告式巨集的 `derive() (...)` 規則與一般 `name!(...)` 呼叫分開匹配。例如 [TryFromU32](compiler/rustc_codegen_llvm/src/macros.rs) 的 `::core::convert::TryFrom` 會對每個套用 derive 的列舉產生一筆紀錄，`receiver` 顯示列舉名稱。[AllVariantsDerive](compiler/rustc_session/src/macros.rs) 經 `pub(crate) use` 改名後仍可從 `$crate` 查到原本的 trait。
+
 對跨檔案的查詢回呼、產生限定路徑的巢狀項目巨集，以及使用 `$crate` 限定 trait 的區塊巨集，查詢器會依已解析的呼叫參數重播，核對展開 token 後再套用呼叫端 cfg。預設檢查定義所在 crate。查詢具名 `macro`，或從 `#[macro_export]` 樣板追蹤匯入及 `$crate` 限定的巨集呼叫時，也會查直接與間接依賴它的本地 crate。可傳入 `caller` 指定另一個呼叫檔案。這類紀錄會給出 `caller` 與 `invocation`，由巨集產生的回呼另有 `producer`。例如 [define_query_api](compiler/rustc_middle/src/query/query_api.rs) 的 `ArenaCached::Allocated` 只在 [查詢清單](compiler/rustc_middle/src/queries.rs) 啟用 `arena_cache` 的欄位出現。沒有回傳紀錄時，無法據此推斷巨集從未執行。
 
 例如 [with_no_queries!](compiler/rustc_middle/src/ty/print/pretty.rs) 內有四個 `$crate::ty::print::…!` 呼叫。將其中一個 `$` 的位置傳給 `resolveMacroPathsAt`，可以分別查到 [查詢清單](compiler/rustc_middle/src/queries.rs) 與 [介面層](compiler/rustc_interface/src/interface.rs) 展開的呼叫。即使外層巨集經過重新命名，`$crate` 仍指向定義巨集的 crate。

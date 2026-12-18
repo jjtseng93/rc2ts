@@ -15,15 +15,16 @@ function markedMacro(source:string,offset:number) {
   const absolute=raw[index-1]==="::" && leadingSeparator(raw,index-1);
   const directive=importKeyword(raw,index)!==undefined;
   const forwarded=definingMacroCall(raw,index);
-  const variable=first==="$" && (directive || forwarded || associatedBinding(raw,index));
+  const start=macroTemplateAt(raw,index);
+  if (start===undefined) return;
+  const derivePath=first==="$" && raw[index+1]==="crate" && raw[start]==="macro_rules" && raw.slice(start+4,index).includes("derive");
+  const variable=first==="$" && (directive || forwarded || derivePath || associatedBinding(raw,index));
   if (directive) {
     if (!variable && first!=="*" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(first)) return;
   } else if (raw[index-1]==="::" && !absolute || !variable && first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return;
-  const start=macroTemplateAt(raw,index);
-  if (start===undefined) return;
   const named=raw[start]==="macro";
   const macro=raw[start+(named ? 1 : 2)],marker="\0template",calls=new Map<string,number>();
-  const definingCrate=forwarded || qualifiedMember(raw,index)?.trait[0]==="$crate";
+  const definingCrate=derivePath || forwarded || qualifiedMember(raw,index)?.trait[0]==="$crate";
   if (variable) {
     raw.splice(index,0,marker);
     offsets.splice(index,0,offset);
@@ -119,9 +120,12 @@ export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<s
   for (let i=0;i<pos;i++) {
     if (marked.named ? active[i]!=="macro" || active[i+1]!==macro :
         active[i]!=="macro_rules" || active[i+1]!=="!" || active[i+2]!==macro) continue;
-    const rules=marked.named ? namedRules(active,i+2) : importRules(active.slice(i+4,groupEnd(active,i+3)-1),true);
+    const body=marked.named ? [] : active.slice(i+4,groupEnd(active,i+3)-1);
+    const derives=body.includes("derive") ? importRules(body,true,true) : [];
+    const derive=derives.some(rule=>rule.expansion.includes(marker));
+    const rules=derive ? derives : marked.named ? namedRules(active,i+2) : importRules(body,true);
     if (!rules.some(rule=>rule.expansion.includes(marker))) continue;
-    return {macro,named:marked.named,absolute:marked.absolute,directive:marked.directive,forwarded:marked.forwarded,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
+    return {macro,derive,named:marked.named,absolute:marked.absolute,directive:marked.directive,forwarded:marked.forwarded,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
       const output=expandImports(rules,args,origin);
       if (!output) return [];
       const original=first==="$" ? output.filter(t=>t!==marker) : output;

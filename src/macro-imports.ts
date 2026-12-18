@@ -10,14 +10,16 @@ export type Rule = {pattern: string[]; expansion: string[]};
 const opener = (s: string) => ["(","[","{"].includes(s);
 const repeats = (s: string) => ["*","+","?"].includes(s);
 
-export function importRules(tokens: string[], local = false): Rule[] {
+export function importRules(tokens: string[], local = false, derive = false): Rule[] {
   const arms: Rule[] = [];
   for (let i = 0; i < tokens.length;) {
+    const isDerive=tokens[i]==="derive" && tokens[i+1]==="(" && tokens[i+2]===")";
+    if (isDerive) i+=3;
     if (!opener(tokens[i])) return [];
     const arrow = groupEnd(tokens,i);
     if (tokens[arrow] !== "=>" || !opener(tokens[arrow+1])) return [];
     const end = groupEnd(tokens,arrow+1);
-    arms.push({pattern:tokens.slice(i+1,arrow-1), expansion:tokens.slice(arrow+2,end-1)});
+    if (derive===isDerive) arms.push({pattern:tokens.slice(i+1,arrow-1), expansion:tokens.slice(arrow+2,end-1)});
     i = end + Number([";",","].includes(tokens[end]));
   }
   return local || arms.some(({pattern,expansion}) =>
@@ -81,7 +83,9 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         const row: Captures = new Map();
         let cursor = pos;
         if (rows.length && rep.sep && args[cursor++] !== rep.sep) break;
-        const end = match(rep.body,args,cursor,row,rep.sep,!rep.sep && rep.op!=="?");
+        // A trailing optional discriminant ends at the outer row separator.
+        const stop=rep.op==="?" && rep.next===pattern.length ? separator : rep.sep;
+        const end = match(rep.body,args,cursor,row,stop,!rep.sep && rep.op!=="?");
         if (end <= cursor) break;
         rows.push(row);
         pos = end;

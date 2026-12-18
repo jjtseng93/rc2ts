@@ -405,6 +405,10 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
       out.push(...tokens.slice(start,i));
     } else if (!enabled) i = invocation ? groupEnd(tokens,last+2) : itemEnd(tokens,j);
     else if (discovery || tokens[j] === "mod" || tokens[j] === "use" || tokens[j] === "include" || (tokens[j] === "extern" && tokens[j+1] === "crate")) {
+      // A declarative derive matches the configured item including its
+      // remaining outer attributes, even those before the derive.
+      const derived=discovery && blockMacros && (tokens[j]==="struct" || tokens[j]==="enum") &&
+        attrs.some((t,k)=>t==="#" && ["derive","derive_const"].includes(attrs[k+2]));
       for (let k=0;k<attrs.length;) {
         if (attrs[k]?.startsWith("//")) { k++; continue; }
         const end=groupEnd(attrs,k+1);
@@ -412,7 +416,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
         const recordDerive=["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
           (tokens[j]==="struct" || tokens[j]==="enum");
-        if (attrs[k+2] === "path" || (discovery && (macro || declaration || recordDerive))) out.push(...attrs.slice(k,end));
+        if (derived || attrs[k+2] === "path" || (discovery && (macro || declaration || recordDerive))) out.push(...attrs.slice(k,end));
         k=end;
       }
     } else out.push(...attrs);

@@ -164,6 +164,7 @@ type SymbolDef = {
   companionMacro?:SymbolDef;
   sharedName?:boolean;
   macroRules?:Rule[];
+  deriveRules?:Rule[];
   expressionRules?:Rule[];
   boundRules?:Rule[];
   mutableInput?:{arg:string;path:string[]};
@@ -248,7 +249,7 @@ type SymbolDef = {
   derive?:boolean;
   deriveHelpers?:string[];
   deriveHandler?:string[];
-  deriveInput?:{paths:string[][]} & NonNullable<ReturnType<typeof deriveShape>>;
+  deriveInput?:{paths:string[][];tokens:string[]} & NonNullable<ReturnType<typeof deriveShape>>;
   proc?: {attribute:boolean; delegate:ReturnType<typeof forwarded>};
   inferred?: string;
   callback?: string[];
@@ -337,7 +338,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
 
   let exported = false, macroUse = false;
   let defaultAt=-1,debugAt=-1,copyAt=-1,builtinAt=-1;
-  let derivesAt=-1,derivePaths:string[][]=[];
+  let derivesAt=-1,derivePaths:string[][]=[],deriveAttrs:string[]=[];
   let macroList:string[]|undefined;
   let procMacro: string | undefined;
   let deriveHelpers:string[]|undefined;
@@ -371,7 +372,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const after=groupEnd(tokens,i+1);
       const derived=(name:string)=>["derive","derive_const"].includes(tokens[i+2]) &&
         tokens.slice(i+4,after-2).some((id,j)=>id===name && ["(",","].includes(tokens[i+3+j]) && [")",","].includes(tokens[i+5+j]));
-      if (derivesAt!==i) derivePaths=[];
+      if (derivesAt!==i) { derivePaths=[]; deriveAttrs=[]; }
+      if (!["derive","derive_const"].includes(tokens[i+2])) deriveAttrs.push(...tokens.slice(i,after));
       if (["derive","derive_const"].includes(tokens[i+2]) && tokens[i+3]==="(") {
         let start=i+4;
         for (let j=start;j<after-1;j++) {
@@ -529,7 +531,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if ((kind==="struct" || kind==="enum") && derivesAt===i && derivePaths.length && !foreign) {
         if (kind==="struct") def.derivePaths=derivePaths;
         const shape=deriveShape(tokens,end,scope.crate.cfg);
-        if (shape) def.deriveInput={paths:derivePaths,...shape};
+        if (shape) def.deriveInput={paths:derivePaths,tokens:deriveAttrs.concat(tokens.slice(i,itemEnd(tokens,end))),...shape};
       }
       if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
       // A public use must not silently drop another namespace of the same name.
@@ -937,6 +939,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       exported = false;
       const body=tokens.slice(end+4,groupEnd(tokens,end+3)-1);
       const rules = importRules(body);
+      if (body.includes("derive")) {
+        const derives=importRules(body,true,true);
+        if (derives.length) def.deriveRules=derives;
+      }
       if (builtinAt===start) def.builtinMacro=true;
       if (!rules.length && (hasAbsolutePath(body) || def.vis==="pub" && (body.includes("expr") || definingTrait(body)))) def.expressionRules=importRules(body,true);
       if (!rules.length && body.includes("impl")) def.boundRules=importRules(body,true);
@@ -7946,14 +7952,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const from=locate(resolve(file));
     const source=readFileSync(resolve(file),"utf8");
     type Site={macro:string;callOffset?:number;occurrence:number;context:MacroContext;
-      caller?:string;producer?:string;invocation?:number;scope:Scope};
+      caller?:string;producer?:string;invocation?:number;receiver?:string;scope:Scope};
     const requested=caller && resolve(caller);
     const contexts:Site[]=requested && requested!==from.file ? [] :
       macroPathContexts(source,offset,from.crate.cfg).map(site=>({...site,scope:from}));
     const template=callbackTemplate(source,offset,from.crate.cfg);
-    const rules=template && (template.named ? from.rules.get(template.macro) : from.localMacros.get(template.macro)?.macroRules);
+    const local=template && from.localMacros.get(template.macro);
+    const rules=template && (template.named ? from.rules.get(template.macro) : template.derive ? local?.deriveRules : local?.macroRules);
     const targets=new Set([requested ? locate(requested).crate : from.crate]);
-    const exported=template && (template.directive || template.forwarded || template.absolute) && from.localMacros.get(template.macro)?.vis==="pub";
+    const exported=template && (template.derive || template.directive || template.forwarded || template.absolute) && from.localMacros.get(template.macro)?.vis==="pub";
     if ((template?.named || exported) && !requested) {
       // Reexports can hide the defining crate from the caller's manifest.
       // Walk reverse dependency edges, then match by actual rule identity.
@@ -7975,22 +7982,39 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         visitTarget(target,scope=>expandDeclarations(scope,new Set()));
         callbackTargets.add(target);
       }
-      if ((template.definingCrate || template.absolute) && !blockTargets.has(target)) {
+      if (!template.derive && (template.definingCrate || template.absolute) && !blockTargets.has(target)) {
         visitTarget(target,expandBlockCalls);
         blockTargets.add(target);
       }
       let invocation=0;
-      const replay=(scope:Scope,args:string[],tokens:string[],origin:string,producer?:string,frames?:Use[][])=>{
+      const replay=(scope:Scope,args:string[],tokens:string[],origin:string,producer?:string,frames?:Use[][],receiver?:string)=>{
         const paths=template.replay(args,origin,tokens,scope.crate.cfg);
         for (const [occurrence,context] of paths.entries()) {
           if (context && frames) {
             context.frames.push(...frames);
             context.ownerFrames.push(...frames);
           }
-          contexts.push({macro:template.macro,scope,caller:scope.file,producer,invocation,occurrence,context});
+          contexts.push({macro:template.macro,scope,caller:scope.file,producer,invocation,occurrence,context,...(receiver ? {receiver} : {})});
         }
         invocation++;
       };
+      if (template.derive) {
+        visitTarget(target,scope=>{
+          if (requested && scope.file!==requested) return;
+          for (const def of scope.names.values()) {
+            const input=def.deriveInput;
+            if (!input) continue;
+            for (const path of input.paths) {
+              const provider=(path.length===1 && scope.localMacros.get(path[0])) || macroPath(scope,path,new Set())?.def;
+              if (provider!==local) continue;
+              const origin=macroOrigin(from.crate,scope.crate);
+              const tokens=expandImports(rules,input.tokens,origin);
+              if (tokens) replay(scope,input.tokens,tokens,origin,undefined,undefined,def.name);
+            }
+          }
+        });
+        continue;
+      }
       for (const {scope,args,tokens,depth,origin} of itemReplays.get(rules) ?? []) {
         if (scope.crate!==target || (requested && scope.file!==requested)) continue;
         // Direct calls in this file already have precise source offsets.

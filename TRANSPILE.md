@@ -3472,3 +3472,11 @@ Linux ARM64 的 --absolute --expansions 共 148 處，26 處直接定位、111 �
 支援 add_where_predicate 直接加入的條件、unsafe_bound_impl 的 trait 引數、欄位約束解析回傳 None 時的預設條件。投影內的絕對 trait 路徑也能依產生投影的普通泛型參數定位。自訂約束只取消預設條件，不取消走訪。泛型參數從多個欄位蒐集再加入的條件仍需另外處理。
 
 Linux ARM64 的 148 處中，26 處直接定位、115 處樣板產生 42,660 筆，全部有來源。原先 41,906 筆逐筆相同，新增 754 筆。65 項測試、969 項斷言及 313 檔嚴格型別檢查通過。此階段只變更查詢，未重跑 Native AOT。
+
+### macro_rules 的 derive() 規則（已支援 compiler 中兩個宣告式 derive）
+
+將 derive() 規則與一般呼叫分開匹配，保留條件編譯後的項目及其非 derive 屬性。尾端可選的判別值運算式沿用外層重複的分隔符，避免吞掉後面的列舉變體。按呼叫端的匯入與定義端的規則身分追蹤別名，紀錄附上 receiver。支援這裡使用的空括號 derive()，未涵蓋任意附加參數。
+
+TryFromU32 在 llvm/ffi.rs 和 coverageinfo/mapgen.rs 共有五個列舉，TryFrom 和 Result 各定位五次。AllVariantsDerive 經別名 AllVariants 找到 PrintKind 和 PrintCategory 的兩次呼叫。Linux ARM64 --absolute --expansions 在加入外層屬性保留前掃出 26 處直接引用、117 處樣板，42,670 筆都有來源，原有 42,660 筆逐筆一致。另以原版巨集與混合規則驗證外層屬性匹配。
+
+修正屬性保留後，154 項測試、1,825 項斷言和 313 檔嚴格型別檢查通過。Linux ARM64 的 compiler-targets 匯入稽核與先前 JSON 相同。ARM64、x64 重建的 43 個 TS 和 2,234 筆診斷逐一相同，未重跑 Native AOT。

@@ -16128,3 +16128,55 @@ test("unsafe derive impls and default field predicates respect empty and explici
       .toEqual(["Recursive","Recursive","Recursive"]);
   });
 });
+
+test("declarative derive arms match active enum rows separately from bang invocations",async()=>{
+  const definition=`#[macro_export] macro_rules! convert {
+    ($item:item) => { pub fn ordinary() {} };
+    derive() (#[repr(u8)] $vis:vis enum $name:ident {
+      $($(#[$meta:meta])* $variant:ident $(= $value:expr)?),* $(,)?
+    }) => {
+      impl $crate::Convert for $name {
+        fn check() { $( ::renamed::accept($name::$variant); )* }
+      }
+    };
+  }`;
+  const input=`use renamed::convert as Check;
+    #[repr(u8)] #[derive(Check)] pub enum Selected {
+      Zero = 0, #[deprecated] One, Two = f(1,2), #[cfg(any())] Disabled, Last = 7,
+    }
+    #[derive(Check)] enum NoRepr { X }
+    #[cfg(any())] #[repr(u8)] #[derive(Check)] enum Gone { X }
+    renamed::convert!(enum Ordinary { Plain });`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":definition+" pub trait Convert {} pub fn accept<T>(_:T) {}",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":input
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"library/src/lib.rs"),caller=join(root,"demo/src/lib.rs");
+    const paths=idx.resolveMacroPathsAt(file,definition.indexOf("::renamed"));
+    expect(paths.map(x=>[x.receiver,x.occurrence])).toEqual([0,1,2,3].map(i=>["Selected",i]));
+    for (const row of paths) expect(row.item).toMatchObject({file,name:"accept",kind:"fn"});
+    const trait=idx.resolveMacroPathsAt(file,definition.indexOf("$crate"),caller);
+    expect(trait).toHaveLength(1);
+    expect(trait[0].item).toMatchObject({file,name:"Convert",kind:"trait"});
+    expect(idx.resolvePath(caller,["ordinary"])).toMatchObject({kind:"fn"});
+  });
+});
+
+test("compiler derive rules trace TryFromU32 and the reexported AllVariants macro",async()=>{
+  await fixture({
+    "../sys/core/Cargo.toml":'[package]\nname="core"\nedition="2024"',
+    "../sys/core/src/lib.rs":"pub mod convert { pub trait TryFrom<T> {} } pub mod result { pub enum Result<T,E> {} }"
+  },async(root,out)=>{
+    const base=join(process.cwd(),"compiler"),idx=moduleIndex(base,out,hostCfg("arm64"),new Map(),join(root,"../sys"));
+    const llvm=join(base,"rustc_codegen_llvm/src/macros.rs"),session=join(base,"rustc_session/src/macros.rs");
+    for (const [path,name] of [["::core::convert","TryFrom"],["::core::result","Result"]]) {
+      const rows=idx.resolveMacroPathsAt(llvm,readFileSync(llvm,"utf8").indexOf(path));
+      expect(rows.map(r=>r.receiver).sort()).toEqual(["CallConv","CovmapVersion","Linkage","TypeKind","Visibility"]);
+      for (const row of rows) expect(row.item).toMatchObject({name,file:join(root,"../sys/core/src/lib.rs")});
+    }
+    const rows=idx.resolveMacroPathsAt(session,readFileSync(session,"utf8").indexOf("$crate::macros"));
+    expect(rows.map(r=>r.receiver)).toEqual(["PrintKind","PrintCategory"]);
+    for (const row of rows) expect(row.item).toMatchObject({file:session,name:"AllVariants",kind:"trait"});
+  });
+});
