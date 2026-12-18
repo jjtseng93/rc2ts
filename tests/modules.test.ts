@@ -18558,3 +18558,52 @@ test("macro audit links executed recursion without counting unselected templates
     expect(report.records[1].via).toBeUndefined();
   });
 });
+
+test("textual helpers use the active binding at the outer invocation",async()=>{
+  const source=`
+    pub struct Earlier;
+    pub struct Later;
+    #[macro_use] mod shared;
+    fn run() {
+      outer!();
+      macro_rules! inner { () => {{ use crate::Later; }} }
+      outer![];
+    }`;
+  await fixture({
+    "demo/Cargo.toml":manifest,"demo/src/lib.rs":source,
+    "demo/src/shared.rs":`
+      macro_rules! outer { () => {{ inner!() }} }
+      macro_rules! inner { () => {{ use crate::Earlier; }} }`
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    for(const [call,local] of [["outer!()","Earlier"],["outer![]","Later"]]) {
+      const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf(call));
+      expect(result?.imports.map(r=>[r.local,r.provider])).toEqual([[local,file]]);
+      expect(result?.selected.map(r=>r.macro.split("::").at(-1))).toEqual(["outer","inner"]);
+    }
+  });
+});
+
+test("compiler pattern helpers reach the numeric field arm with an explicit index",async()=>{
+  const common=readFileSync("compiler/rustc_pattern_analysis/tests/common/mod.rs","utf8");
+  const macros=common.slice(common.indexOf("macro_rules! pat {"));
+  const source="#[macro_use] mod common; fn run() { pat!(ty; Struct { .0: true }); }";
+  await fixture({
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nrustc_pattern_analysis={path="../analysis"}',
+    "demo/src/lib.rs":source,"demo/src/common.rs":macros,
+    "analysis/Cargo.toml":manifest.replace("demo","rustc_pattern_analysis"),
+    "analysis/src/lib.rs":`pub mod constructor {
+      pub struct Constructor; pub struct IntRange; pub struct MaybeInfiniteInt; pub struct RangeEnd;
+    } pub mod pat { pub struct DeconstructedPat; pub struct IndexedPat; }`
+  },async(root,out)=>{
+    for(const arch of ["arm64","x64"]) {
+      const idx=moduleIndex(root,out,hostCfg(arch,"linux"));
+      const result=idx.resolveMacroInvocationImportsAt(join(root,"demo/src/lib.rs"),source.indexOf("pat!"));
+      expect(result?.unresolved).toEqual([]);
+      expect(result?.imports.filter(r=>r.provider)).toHaveLength(6);
+      const numeric=macros.indexOf("pats!(@ctor",macros.indexOf(".$idx:literal"));
+      expect(numeric).toBeGreaterThan(0);
+      expect(result?.recursiveCalls?.some(c=>c.offset===numeric)).toBeTrue();
+    }
+  });
+});

@@ -8109,7 +8109,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return result;
   }
 
-  function invocationDefinition(base:Scope,from:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>):SymbolDef|undefined {
+  function invocationDefinition(base:Scope,from:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>,textualOnly=false):SymbolDef|undefined {
     const {path,frames}=context;
     const name=path.at(-1)!;
     // A #[macro_use] module exports its textual macros only after the
@@ -8133,6 +8133,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (let binding=inherited;binding;binding=binding.previous)
         if (binding.name===name && binding.def) return binding.def;
     }
+    if(textualOnly) return;
     return scopedMacro(from,path,frames) ??
       (path.length===1 ? preludeMacro(from,name,!from.noImplicitPrelude) : undefined);
   }
@@ -8153,9 +8154,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const receiver=root.callback && args.length===2 && args[1]==="!" ?
       invocationDefinition(base,scope,{...context,path:[identifierName(args[0])],textual:callback?.depth,
         preceding:callback?.preceding,invocation:{...context.invocation,body:callback?.body}}) : undefined;
-    const textual=context.path.length===1 && (context.textual!==undefined ||
-      scope.localMacros.get(context.path[0])===root || context.preceding?.some(entry=>
-        scope.macroUseModules?.get(entry.name)?.localMacros.get(root.name)===root));
+    const bindings=new Map<string,SymbolDef|undefined>();
+    const invocation=context.invocation;
+    const textual=(name:string)=>{
+      if(!bindings.has(name)) {
+        const local=invocation.textualAt(name);
+        const def=invocationDefinition(base,scope,{...context,path:[name],textual:local.depth,
+          preceding:local.preceding,invocation:{...invocation,body:local.body}},true);
+        bindings.set(name,def);
+      }
+      return bindings.get(name);
+    };
     return invocationImports(scope,root,args,context.frames,{receiver,textual});
   }
 
@@ -8198,7 +8207,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[],
-    {query,receiver,expression,textual}:{query?:PatternQuery;receiver?:SymbolDef;expression?:string[];textual?:boolean}={}) {
+    {query,receiver,expression,textual}:{query?:PatternQuery;receiver?:SymbolDef;expression?:string[];textual?:(name:string)=>SymbolDef|undefined}={}) {
     const recursiveCalls:{file:string;offset?:number;macro:string;rule:number}[]=[];
     const emitted:{macro:string;rule:number;count:number}[]=[];
     const original=query?.original ?? expression?.[0];
@@ -8218,7 +8227,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const origin=macroOrigin(def.owner.crate,scope.crate);
       const captures:{name:string;start:number;length:number}[]=[];
       const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin,
-        (name,start,length)=>captures.push({name,start,length}),original,textual && def===root ? def.name : undefined);
+        (name,start,length)=>captures.push({name,start,length}),original,textual && (name=>!!textual(name)));
       if(!choice) { unresolved.add(macro); return; }
       selected.push({macro,rule:choice.rule});
       if(expression) {
@@ -8258,7 +8267,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const file=def.owner.file;
           const offset=ruleOffsets(file,def.name,rules[choice.rule-1])?.[call.recursive];
           recursiveCalls.push({file,offset,macro,rule:choice.rule});
-          visit(def,call.args,depth+1);
+          visit(textual!(call.name)!,call.args,depth+1);
           continue;
         }
         const helper=macroPath(scope,[call.origin,call.name],new Set());

@@ -460,11 +460,11 @@ function implProjection(t:string[],open:number,end:number,name:string) {
 
 // Only an earlier macro_rules in an enclosing token tree can shadow an
 // imported macro. Skip completed sibling groups, including unused arms.
-function textualBinding(t:string[],at:number,modules:number[]) {
+function textualBinding(t:string[],at:number,modules:number[],name=identifierName(t[at])) {
   let depth=0,found:{depth:number;open:number}|undefined;
   const preceding:{depth:number;name:string}[]=[];
   for (let i=0;i<at;i++) {
-    if (t[i]==="macro_rules" && t[i+1]==="!" && identifierName(t[i+2])===identifierName(t[at])) {
+    if (t[i]==="macro_rules" && t[i+1]==="!" && identifierName(t[i+2])===name) {
       found={depth,open:i+3};
       preceding.length=0;
     }
@@ -828,6 +828,10 @@ export function tokenPathContext(t:string[],at:number,includeInvocation=false) {
     t[afterPath+3]==="!" && groupEnd(t,afterPath+1)===afterPath+5
     ? textualBinding(t,afterPath+2,moduleBraces) : undefined;
   const invocation=includeInvocation && macroCall ? {
+    textualAt:(name:string)=>{
+      const {found,preceding}=textualBinding(t,at,moduleBraces,name);
+      return {depth:found?.depth,preceding,body:found && t.slice(found.open+1,groupEnd(t,found.open)-1)};
+    },
     callback:callback && {depth:callback.found?.depth,preceding:callback.preceding,
       body:callback.found && t.slice(callback.found.open+1,groupEnd(t,callback.found.open)-1)},
     args:t.slice(afterPath+2,groupEnd(t,afterPath+1)-1),

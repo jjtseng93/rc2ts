@@ -16,7 +16,7 @@ export type RuleUse=Use & {modules?:string[];blockModule?:string[];ordinary?:boo
 // Inventory potential imports in a rule without inventing values for
 // metavariables. Never inspect tokens consumed by a different macro.
 export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string,
-  recursive?:{name:string;tokens:string[]}) {
+  recursive?:{body:string[];tokens:string[]}) {
   const modules:{name:string;end:number;body?:string[]}[]=[];
   const uses:RuleUse[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[];recursive?:number}[]=[];
   const input=recursive?.tokens ?? rule.expansion;
@@ -83,9 +83,10 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     }
     if(tokens[i]==="!" && opener(tokens[i+1])) {
       const end=groupEnd(tokens,i+1);
-      const args=()=>tokens.slice(i+2,end-1).map(t=>recursive && t.startsWith(recursiveMarker) ? recursive.name : t);
+      const args=()=>tokens.slice(i+2,end-1).map(t=>recursive && t.startsWith(recursiveMarker) ? recursive.body[Number(t.slice(recursiveMarker.length))] : t);
       if(recursive && tokens[i-1]?.startsWith(recursiveMarker)) {
-        calls.push({origin,recursive:Number(tokens[i-1].slice(recursiveMarker.length)),name:recursive.name,args:args()});
+        const index=Number(tokens[i-1].slice(recursiveMarker.length));
+        calls.push({origin,recursive:index,name:recursive.body[index],args:args()});
       } else if(expanded && site(tokens[i-3]) && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         calls.push({origin:site(tokens[i-3])!,name:tokens[i-1],args:args()});
       } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
@@ -406,7 +407,7 @@ export function expandImports(rules: Rule[], args: string[], origin = "crate"): 
 // Always match the original spelling. A positioned lookup tags just one
 // captured token so repeated equal names can be distinguished after replay.
 export const argumentMarker="\0argument";
-export function selectImportRule(rules: Rule[], args: string[], origin:string,record?:Substitution,original?:string,textualName?:string) {
+export function selectImportRule(rules: Rule[], args: string[], origin:string,record?:Substitution,original?:string,textualName?:(name:string)=>boolean) {
   const input=original ? args.map(t=>t===argumentMarker ? original : t) : args;
   for (let i=0;i<rules.length;i++) {
     const rule=rules[i];
@@ -416,12 +417,12 @@ export function selectImportRule(rules: Rule[], args: string[], origin:string,re
     // Tag literal calls before substitution. An ident captured from the
     // caller can have the same spelling without being a recursive call.
     const body=rule.expansion;
-    if(textualName && body.includes(textualName) && !body.includes("macro_rules") && !body.includes("macro")) {
-      const marked=body.map((t,j)=>t===textualName && body[j-1]!=="$" && body[j-1]!=="::" &&
-        body[j+1]==="!" && opener(body[j+2]) ? recursiveMarker+j : t);
+    if(textualName && body.includes("!") && !body.includes("macro_rules") && !body.includes("macro")) {
+      const marked=body.map((t,j)=>body[j-1]!=="$" && body[j-1]!=="::" &&
+        body[j+1]==="!" && opener(body[j+2]) && identifierToken(t) && textualName(t) ? recursiveMarker+j : t);
       expand(marked,env,out,origin,0,record);
-      const tokens=out.map(t=>t.startsWith(recursiveMarker) ? textualName : t);
-      return {rule:i+1,tokens,recursive:{name:textualName,tokens:out}};
+      const tokens=out.map(t=>t.startsWith(recursiveMarker) ? body[Number(t.slice(recursiveMarker.length))] : t);
+      return {rule:i+1,tokens,recursive:{body,tokens:out}};
     }
     expand(body,env,out,origin,0,record);
     return {rule:i+1,tokens:out};
