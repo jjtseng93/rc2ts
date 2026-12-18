@@ -14519,3 +14519,52 @@ test("query callback paths retain the producer, selected modifiers and generated
     }
   }
 });
+
+test("nested item macro paths use the active inner binding and skip discarded calls",async()=>{
+  const source=`pub trait Origin { type Output; }
+    macro_rules! inner {
+      ($id:ident) => { type $id = <u8 as Origin>::Output; };
+    }
+    macro_rules! outer {
+      (skip) => {};
+      ($id:ident) => { inner!($id); };
+    }
+    inner!(Direct);
+    outer!(Nested);
+    outer!(skip);
+    #[cfg(any())] outer!(Inactive);
+    mod child;`;
+  await fixture({
+    "demo/Cargo.toml":manifest,"demo/src/lib.rs":source,
+    "demo/src/child.rs":`trait Origin { type Output; }
+      outer!(Forwarded);
+      macro_rules! inner { ($id:ident) => { type $id = (); }; }
+      outer!(Shadowed);`
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const pos=source.indexOf("<u8 as"),child=join(root,"demo/src/child.rs");
+    const sites=index.resolveMacroPathsAt(file,pos);
+    expect(sites.map(s=>s.item?.file)).toEqual([file,file,child]);
+    expect(sites[0].callOffset).toBe(source.indexOf("inner!(Direct)"));
+    expect(sites.slice(1).map(s=>s.caller)).toEqual([file,child]);
+    expect(index.resolveMacroPathsAt(file,pos,child).map(s=>s.item?.file)).toEqual([child]);
+  });
+});
+
+test("compiler forwarded visitor macros resolve both AST variants and type traversal",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [module,trait] of [["visit","Visitable"],["mut_visit","MutVisitable"]]) {
+      const file=join(root,"rustc_ast/src",module+".rs");
+      const paths=index.resolveMacroPathsAt(file,readFileSync(file,"utf8").indexOf("<T as "+trait+"<"));
+      expect(paths.length).toBeGreaterThan(0);
+      expect(paths.every(s=>s.item?.file===file && s.item.traitDeclaration===trait && s.item.name==="Extra")).toBe(true);
+    }
+    const file=join(root,"rustc_middle/src/macros.rs");
+    const sites=index.resolveMacroPathsAt(file,readFileSync(file,"utf8").indexOf("<F::Result as"));
+    expect(new Set(sites.map(s=>s.caller))).toEqual(new Set(["mir/basic_blocks","ty/structural_impls"]
+      .map(name=>join(root,"rustc_middle/src",name+".rs"))));
+    expect(sites.every(s=>s.item?.traitDeclaration==="VisitorResult" && s.item.name==="output")).toBe(true);
+  }
+});

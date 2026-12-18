@@ -302,6 +302,10 @@ function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
 // uses the directory of the file in which its tokens were written.
 const includedModules=new WeakMap<string[],Map<number,string>>();
 
+// Retain arguments only for item templates containing qualified members.
+// Rules are keyed by identity so a shadowing definition cannot claim a call.
+type ItemReplay={scope:Scope;args:string[];tokens:string[];origin:string;depth:number};
+const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
 function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
   if (depth > 128) throw new SyntaxError("巨集展開過深");
 
@@ -953,8 +957,15 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (rules) {
         const args = tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
-        const expanded = expandImports(rules,args,rules===external?.rules ? external.origin : undefined);
+        const origin=rules===external?.rules ? external.origin : "crate";
+        const expanded = expandImports(rules,args,origin);
         if (expanded) {
+          if (rules.some(r=>r.expansion.includes("as") &&
+              r.expansion.some((t,i)=>t===">" && r.expansion[i+1]==="::"))) {
+            const entries=itemReplays.get(rules) ?? [];
+            entries.push({scope,args,tokens:expanded,depth,origin});
+            itemReplays.set(rules,entries);
+          }
           scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
           if (!depth && path && rules===external?.rules && path.at(-1)==="bitflags")
             recordFlags(scope,path,args,tokens.slice(end,groupEnd(tokens,invocation+2)).join(" "));
@@ -7755,19 +7766,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         blockTargets.add(target);
       }
       let invocation=0;
-      for (const {scope,callback,producer,args,tokens,frames} of callbackCalls.get(from.crate) ?? []) {
-        if (scope.crate!==target || (requested && scope.file!==requested) || (!producer && scope.file===from.file)) continue;
-        if (callback.owner!==from || callback.name!==template.macro) continue;
-        const origin=macroOrigin(from.crate,scope.crate);
-        const replay=template.replay(args,origin,tokens,scope.crate.cfg);
-        for (const [occurrence,context] of replay.entries()) {
+      const replay=(scope:Scope,args:string[],tokens:string[],origin:string,producer?:string,frames?:Use[][])=>{
+        const paths=template.replay(args,origin,tokens,scope.crate.cfg);
+        for (const [occurrence,context] of paths.entries()) {
           if (context && frames) {
             context.frames.push(...frames);
             context.ownerFrames.push(...frames);
           }
-          contexts.push({macro:template.macro,scope,caller:scope.file,producer:producer?.name,invocation,occurrence,context});
+          contexts.push({macro:template.macro,scope,caller:scope.file,producer,invocation,occurrence,context});
         }
         invocation++;
+      };
+      const rules=from.localMacros.get(template.macro)?.macroRules;
+      if (rules) for (const {scope,args,tokens,depth,origin} of itemReplays.get(rules) ?? []) {
+        if (scope.crate!==target || (requested && scope.file!==requested)) continue;
+        // Direct calls in this file already have precise source offsets.
+        if (!depth && scope.file===from.file) continue;
+        replay(scope,args,tokens,origin);
+      }
+      for (const {scope,callback,producer,args,tokens,frames} of callbackCalls.get(from.crate) ?? []) {
+        if (scope.crate!==target || (requested && scope.file!==requested) || (!producer && scope.file===from.file)) continue;
+        if (callback.owner!==from || callback.name!==template.macro) continue;
+        replay(scope,args,tokens,macroOrigin(from.crate,scope.crate),producer?.name,frames);
       }
     }
     return contexts.map(({context,scope,...site})=>{

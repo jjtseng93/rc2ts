@@ -3211,3 +3211,11 @@ Linux 五組整樹匯入稽核 JSON 與前版相同，涵蓋 2,277 檔。兩架�
 初次重播發現泛型結構的欄位 cfg 未生效，導致 QueryArenas 的 Allocated 多算 279 筆。修正後，332 個查詢中有 120 個使用 LocalQueryKey，53 個使用 arena_cache。Provided、Allocated 和 alloc_in_arena 三處各出現 53 次。另有 21 個 enter_trace_span 呼叫和 34 個型別走訪呼叫可定位。這些數量來自實際展開。
 
 Linux 和 Windows 的 ARM64、x64 抽查各掃到 310 處，21 個樣板產生的 2,037 筆路徑均可定位。每個系統兩種架構的結果逐筆一致。兩架構各自重建的 43 個 TS 輸出和 2,234 筆未支援診斷均不變，沒有重跑 Native AOT。
+
+## 巢狀項目巨集的限定路徑
+
+只看同檔案的直接呼叫會漏掉外層巨集產生的呼叫。現在按實際匹配的巨集規則記錄參數與展開 token，再用呼叫端的作用域解析。同名規則分開保存，已記錄位置的直接呼叫不再重複計數。
+
+AST 的 Visitable 與 MutVisitable 各增加 16 個 Extra。rustc_middle 透過型別走訪巨集產生 51 個 VisitorResult::output 呼叫，來源為 mir/basic_blocks.rs 和 ty/structural_impls.rs。Linux 與 Windows 在 ARM64、x64 都能定位 24 個樣板的 2,120 筆展開，兩架構逐筆一致。310 個原始位置中，Linux 直接定位 285 個，Windows 284 個。Windows 少的是 cfg(unix) 停用的 from_vec。尚缺 parse_quote! 內依泛型參數產生的 Lifted 路徑。
+
+上一階段的完整 Bun 測試通過 454 項、18,963 項斷言，Linux 五組匯入稽核 JSON 與前版相同。巢狀追蹤改動後另跑相關測試 11 項、115 項斷言及 313 檔嚴格型別檢查，均通過。未變更 TS 產生邏輯或重跑 Native AOT。
