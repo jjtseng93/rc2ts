@@ -3256,3 +3256,9 @@ Linux、Windows 各自的 ARM64 與 x64 抽查逐筆一致。1,065 處中直接�
 - Linux、Windows 各自的 ARM64、x64 報告逐筆一致。預設設定直接定位 1,049 處，另 15 處樣板的 163 筆展開全部定位。對 region_constraint.rs 第 26 行另用 `--crate-root=rustc_next_trait_solver --no-default-features=rustc_next_trait_solver` 查詢，四組平台都找到 core 的 Iterator。合併設定後，這組抽查共定位 1,065／1,065 處。
 
 Linux ARM64 的限定路徑抽查 JSON 與前版完全相同，含 2,132 筆展開。嚴格型別檢查通過 313 檔。本階段只追蹤名稱來源，未重建 TS 或重跑 AOT。
+
+### 關聯型別的冒號約束
+
+`--bindings` 現在同時辨識 `Item: Bound` 和 `Item = T`，排除一般宣告與巨集樣板中的泛型參數。Linux 和 Windows 各自的 ARM64、x64 掃描新增 41 處，其中 37 處直接定位，另 4 處在 generate_arg_methods 巨集內。6 項測試與 313 檔嚴格檢查通過。未產生 TS，未重跑 AOT。
+
+核對呼叫端發現該巨集傳入 8 個相鄰的型別，現有展開器卻把它們視為單一參數。4 處來源均能找到 IntoIterator 的 Item，但展開次數偏低，需修正無分隔符號的重複匹配。

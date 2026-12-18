@@ -28,7 +28,7 @@ const expanded:(Site & {macro:string;producer?:string;callOffset?:number;occurre
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();
-  if (!body.includes(bindings ? "=" : "::")) continue;
+  if (!bindings && !body.includes("::")) continue;
   const offsets:number[]=[],t=rustTokens(body,false,offsets);
   for (let i=0;i+2<t.length;i++) {
     if (!bindings && !qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
@@ -52,7 +52,7 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
     } else if (t[i-3]!=="." || !methods.has(t[i-2]) || t[i-1]!=="(" ||
                !/^\w+$/.test(t[i+2]) || t[i+3]!==")") continue;
     const offset=offsets[start],line=body.slice(0,offset).split("\n").length;
-    const site={file,line,offset,path:binding ? binding.trait.join("::")+"<"+binding.name+" = …>" : qualified || turbofish ? body.slice(offset,offsets[end]+t[end].length) : t.slice(i,end+1).join("")};
+    const site={file,line,offset,path:binding ? binding.trait.join("::")+"<"+binding.name+(binding.operator===":" ? ": …>" : " = …>") : qualified || turbofish ? body.slice(offset,offsets[end]+t[end].length) : t.slice(i,end+1).join("")};
     try {
       const item=index.resolvePathAt(src,offset);
       if (!item?.file) {

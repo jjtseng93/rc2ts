@@ -1,3 +1,4 @@
+import { associatedBinding } from "../src/path-context";
 import { guardedCall, matchesInner } from "../src/guarded-call";
 import { builderActions } from "../src/field-method";
 import { pairedRecord, recordMethods } from "../src/record-method";
@@ -14705,4 +14706,28 @@ test("visitor result binding is emitted only by the mutable visitor invocation",
   const sites=idx.resolveMacroPathsAt(file,readFileSync(file,"utf8").indexOf("Result = ()"));
   expect(sites).toHaveLength(1);
   expect(sites[0]).toMatchObject({caller,item:{file:caller,name:"Result",traitDeclaration:"MutVisitorResult"}});
+});
+
+test("associated bounds resolve nested constraints and ignore generic parameter declarations",async()=>{
+  const source=`trait Source<T> { type Entry; }
+    trait Inner { type Output; }
+    fn f(x: impl Source<(u8, u16), Entry: Inner<Output = u8> + Clone>) {}`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const [query,traitDeclaration] of [["Entry:","Source"],["Output =","Inner"]]) {
+      expect(idx.resolvePathAt(file,source.indexOf(query))).toMatchObject({file,traitDeclaration,kind:"type"});
+    }
+  });
+  for (const decl of ["impl<V: Clone>", "fn $walk<'a, V: Visitor<'a>>", "pub trait $name<V: Bridge>", "struct S<V: Bound>"]) {
+    const t=rustTokens(decl);
+    expect(associatedBinding(t,t.indexOf("V"))).toBeUndefined();
+  }
+});
+
+test("compiler associated bounds locate declared output types across modules",()=>{
+  const root=join(process.cwd(),"compiler"),idx=moduleIndex(root,"output");
+  const file=join(root,"rustc_index/src/slice.rs");
+  expect(idx.resolvePathAt(file,readFileSync(file,"utf8").indexOf("Output: RangeBounds"))).toMatchObject({
+    file:join(root,"rustc_index/src/idx.rs"),name:"Output",traitDeclaration:"IntoSliceIdx"
+  });
 });

@@ -309,7 +309,7 @@ type ItemReplay={scope:Scope;args:string[];tokens:string[];origin:string;depth:n
 const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
 function recordItemReplay(rules:Rule[],entry:ItemReplay) {
   if (!rules.some(({expansion:t})=>t.some((v,i)=>
-    v==="=" && ["<",","].includes(t[i-2]) || v===">" && t[i+1]==="::" && t.includes("as")))) return;
+    (v==="=" || v===":") && ["<",","].includes(t[i-2]) || v===">" && t[i+1]==="::" && t.includes("as")))) return;
   const entries=itemReplays.get(rules) ?? [];
   entries.push(entry);
   itemReplays.set(rules,entries);

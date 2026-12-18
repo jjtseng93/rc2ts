@@ -158,10 +158,10 @@ export function qualifiedMember(t:string[],open:number) {
   return {trait,name:t[i+2],end:i+2};
 }
 
-// A name to the left of '=' in a trait argument list belongs to that
+// A name to the left of '=' or ':' in a trait argument list belongs to that
 // trait. Work back to the nearest enclosing '<', skipping earlier arguments.
 export function associatedBinding(t:string[],at:number) {
-  if (t[at+1]!=="=" || !["<",","].includes(t[at-1]) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[at])) return;
+  if ((t[at+1]!=="=" && t[at+1]!==":") || !["<",","].includes(t[at-1]) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[at])) return;
   let open=at-1,depth=0;
   const groups:string[]=[];
   for (;open>=0;open--) {
@@ -182,7 +182,7 @@ export function associatedBinding(t:string[],at:number) {
   if (open<1) return;
   let start=open-1;
   if (t[start]==="::") start--;
-  const id=(s:string)=>/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(s ?? "");
+  const id=(s:string)=>s?.startsWith("$crate:") || /^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(s ?? "");
   if (!id(t[start])) return;
   const trait=[t[start]];
   while (t[start-1]==="::") {
@@ -194,11 +194,13 @@ export function associatedBinding(t:string[],at:number) {
     start-=2;
     trait.unshift(t[start]);
   }
-  // Generic defaults in a declaration have the same punctuation.
-  if (["fn","struct","enum","union","type","trait"].includes(t[start-1])) return;
+  // Generic defaults and parameter bounds use the same punctuation.
+  if (["impl","for","fn"].includes(t[start])) return;
+  const before=t[start-1]==="$" ? start-2 : start-1;
+  if (["fn","struct","enum","union","type","trait"].includes(t[before])) return;
   const args=turbofish(t,open);
   if (!args || args.next<=at+3) return;
-  return {trait,name:t[at],start};
+  return {trait,name:t[at],start,operator:t[at+1]};
 }
 
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
