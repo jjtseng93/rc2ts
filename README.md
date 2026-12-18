@@ -81,7 +81,14 @@ bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
 
 ## Native AOT 建立獨立的 rustc
 
-使用支援 Native AOT 的 Bun，在希望存放執行檔的目錄執行以下指令。請先確認該目錄沒有需要保留的同名 `rustc` 檔案。
+`--build-aot` 使用 Bun 的 [Native AOT](https://bun.com/docs/compiler/aot)（`bun compile --aot`），目前仍是實驗功能。本專案已在以下兩個 **Bun 1.4.6 Canary** 版本驗證建置與執行。可用 `bun --revision` 查看完整版本。其他版本尚未確認相容性。
+
+| 建置環境 | 已驗證的 Bun 版本 |
+|---|---|
+| Linux ARM64 | `1.4.6-canary.1+25c4fca9e` |
+| Android ARM64（Termux） | `1.4.6-canary.1+eaeb8564c` |
+
+在希望存放執行檔的目錄執行以下指令。請先確認該目錄沒有需要保留的同名 `rustc` 檔案。
 
 ```sh
 bunx @drxiaozhi/rustc --build-aot
