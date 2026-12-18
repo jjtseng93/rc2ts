@@ -3666,3 +3666,11 @@ Cranelift 的 Block、FuncRef 與 Inst 是公開結構，內部 u32 欄位未公
 原本 T::method 只看直接約束。現在沿各層 trait 宣告模組解析匯入和別名，同一宣告去重，多個來源報歧義。巢狀函式的約束使用簽名外層的區塊匯入。明寫 <T as Child>::method 時仍只查 Child 自己宣告的項目。
 
 抽樣比對 1,148 個候選位置，新增定位 EngineError::try_report_errors、HasAttrs::SUPPORTS_CUSTOM_INNER_ATTRS、IndexedVal::to_val，均加入 ARM64 和 x64 測試。95 項相關測試通過，擴充後的兩項測試另跑 15 個斷言通過。313 檔嚴格型別檢查通過。兩架構整樹各 43 個完整 TS 和 2,234 筆診斷，逐檔比對未改變，未重跑 Native AOT。方法 where 子句另外約束關聯型別的情況仍待處理。
+
+## 2026-12-18 · 在 where 子句補充關聯型別的 trait 約束（部分解決）
+
+rustc_metadata 的 LazyValue<T> 由 ParameterizedOverTcx 宣告 Value<'tcx>，decode 方法另外要求 T::Value<'tcx>: Decodable<M::Context>。現在先確認關聯型別來源，再從 impl 和函式的 where 子句收集同一接收型別的約束。每條約束都在其簽名作用域解析。兩種架構都能將 T::Value::decode 指向 rustc_serialize/src/serialize.rs。
+
+明寫泛型引數時比對 token。省略時只採用沒有型別參數且 lifetime 寫法唯一的約束，尚未做完整 lifetime 或泛型推導。12 項測試、115 個斷言、313 檔嚴格型別檢查通過。
+
+兩架構重建各 43 個完整 TS，輸出樹和 2,234 筆診斷逐檔比對未改變，未重跑 Native AOT。

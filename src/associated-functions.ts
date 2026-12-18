@@ -463,6 +463,36 @@ export function parameterBounds(name:string,owner?:string[],fn?:string[]) {
   return paths;
 }
 
+// A method can add bounds to an associated type declared by the impl's
+// parameter. Only infer omitted lifetime arguments for a single spelling.
+export function projectionBounds(receiver:string,member:string,args:string[][]|undefined,owner?:string[],fn?:string[]) {
+  const paths:string[][]=[];
+  let inferred:string|undefined;
+  for (const header of [owner,fn]) {
+    if (!header) continue;
+    const where=header.indexOf("where");
+    if (where<0) continue;
+    const clauses=list(["<",...header.slice(where+1),">"],0);
+    for (const part of clauses?.parts ?? []) {
+      if (part[0]!==receiver || part[1]!=="::" || part[2]!==member) continue;
+      const generic=part[3]==="<" ? list(part,3) : undefined;
+      const colon=generic?.next ?? 3;
+      if (part[colon]!==":") continue;
+      const parameters=generic?.parts ?? [];
+      if (args) {
+        if (args.length!==parameters.length || args.some((arg,i)=>arg.join(" ")!==parameters[i].join(" "))) continue;
+      } else {
+        if (parameters.some(p=>p.length!==2 || p[0]!=="'")) continue;
+        const key=part.slice(3,colon).join(" ");
+        if (inferred!==undefined && inferred!==key) return [];
+        inferred=key;
+      }
+      boundPaths(part.slice(colon+1),paths);
+    }
+  }
+  return paths;
+}
+
 // Keep only blanket impls with a single receiver parameter and a bound
 // whose owner can be checked. A second parameter may be related by an
 // inverse trait, e.g. impl<T,U> Into<U> for T where U: From<T>.

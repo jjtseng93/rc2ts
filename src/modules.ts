@@ -4,7 +4,7 @@ import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveP
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
 import {pathIdentifier,leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
-import {restrictedTupleConstructor,matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
+import {restrictedTupleConstructor,matchesReceiver,blanketImpl,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -8347,6 +8347,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (projection && path.length===2) return typeDeclaration(projection,name);
       if (projection) for (const bound of projection.associatedBounds!.get(path[1])!) {
         const trait=implTrait(projection.owner,bound);
+        if (trait) visitTraitBounds(trait,consider);
+      }
+      if (projection) for (const bound of projectionBounds(path[0],path[1],context.receiverArgs,owner,fn)) {
+        const trait=implTrait(from,bound,context.ownerFrames);
         if (trait) visitTraitBounds(trait,consider);
       }
       if (found) return pathResult(traitDeclaration(found,name));

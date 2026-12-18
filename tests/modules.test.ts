@@ -17337,3 +17337,47 @@ test("rustc generic members trace imported supertraits and trait aliases on both
     }
   }
 });
+
+test("associated where clauses use the signature imports and match the projected receiver",async()=>{
+  const source=`use renamed::{Slot,Decode as Reader,Other};
+    struct Wrapper<T>(T);
+    impl<T: Slot> Wrapper<T> where T::Plain: Reader {
+      fn run<'a>() where T::Item<'a>: Reader {
+        use renamed::Other as Reader;
+        T::Item::read();
+        T::Plain::read();
+        T::Missing::read();
+      }
+    }
+    fn conflict<A: Slot>() where A::Plain: Reader + Other { A::Plain::read(); }
+    fn unrelated<B: Slot,C: Slot>() where B::Plain: Reader { C::Plain::read(); }
+    fn multiple<'a,'b,D: Slot>() where D::Item<'a>: Reader, D::Item<'b>: Other {
+      D::Item::read(); D::Item::<'a>::read();
+    }
+    fn typed<E: Slot>() where E::Typed<u8>: Reader { E::Typed::read(); E::Typed::<u16>::read(); E::Typed::<u8>::read(); }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub trait Slot { type Plain; type Item<'a>; type Typed<T>; }
+      pub trait Decode { fn read(); } pub trait Other { fn read(); }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>idx.resolvePathAt(file,source.indexOf(text));
+    for(const expr of ["T::Item::read","T::Plain::read","D::Item::<'a>","E::Typed::<u8>"])
+      expect(at(expr),expr).toMatchObject({file:join(root,"library/src/lib.rs"),traitDeclaration:"Decode",name:"read"});
+    for(const expr of ["T::Missing","C::Plain","D::Item::read","E::Typed::read","E::Typed::<u16>"])
+      expect(at(expr),expr).toBeUndefined();
+    expect(()=>at("A::Plain::read")).toThrow("trait 方法不明確");
+  });
+});
+
+test("rustc metadata resolves a lifetime-dependent Value decoder through the method where clause",async()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_metadata/src/rmeta/decoder.rs");
+  const offset=(await Bun.file(file).text()).indexOf("T::Value::decode");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    expect(idx.resolvePathAt(file,offset)).toMatchObject({
+      name:"decode",kind:"fn",traitDeclaration:"Decodable",file:join(root,"rustc_serialize/src/serialize.rs")
+    });
+  }
+});
