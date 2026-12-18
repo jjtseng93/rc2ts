@@ -1,7 +1,7 @@
 import {ExtCtxt} from "../src/expand";
 import {DUMMY_NODE_ID} from "../src/ast";
 import {compile_declarative_macro,expand} from "../output/rustc_expand/src/mbe/macro_rules.partial";
-import {span} from "../src/rules";
+import {span,AstFragmentKind} from "../src/rules";
 import {Session,CompilerInput,StripTokens,new_parser_from_file} from "../src/interface";
 import {Parser,Edition,token,exp} from "../src/quoted";
 import {Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
@@ -33,9 +33,16 @@ for(const item of krate.items){
     if(!(last instanceof PathSegment) || last.ident.name!==expander.name.name)throw Error("name");
     const cx=new ExtCtxt(code,{id:1,lint_node_id:DUMMY_NODE_ID,is_trailing_mac:false});
     const result=expand(expander,cx,call.span(),call.args.tokens);
-    const parser=result.parser;
-    if(parser.check(exp.OpenBrace)){
-      const block=parser.parse_block();
+    const fragment=result.make(AstFragmentKind.Stmts);
+    if(fragment.tag!=="Stmts")throw Error("fragment");
+    for(const outer of fragment.stmts){
+      if(!(outer instanceof Stmt))throw Error("outer");
+      if(outer.kind.tag==="MacCall"){
+        console.log(outer.kind.data.mac.path.segments[0].ident.name);
+        continue;
+      }
+      if(outer.kind.tag!=="Expr" || outer.kind.expr.kind.tag!=="Block")throw Error("block");
+      const block=outer.kind.expr.kind.first;
       for(const statement of block.stmts){
         if(!(statement instanceof Stmt))throw Error("stmt");
         if(statement.kind.tag==="MacCall"){
@@ -60,11 +67,6 @@ for(const item of krate.items){
           console.log(k.value.symbol);
         }
       }
-    }else{
-      const expr=parser.parse_expr();
-      if(expr.kind.tag!=="MacCall")throw Error("macro");
-      console.log(expr.kind.mac.path.segments[0].ident.name);
     }
-    if(!parser.check(exp.Eof))throw Error("trailing tokens");
   }
 }

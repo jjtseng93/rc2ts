@@ -61,3 +61,4 @@ export type Transparency=import("../output/rustc_span/src/hygiene.partial").Tran
 export const Transparency={fallback};
 
 export type {ExtCtxt} from "./expand";
+export {AstFragment,AstFragmentKind,ensure_complete_parse,parse_ast_fragment,name} from "../output/rustc_expand/src/expand.partial";

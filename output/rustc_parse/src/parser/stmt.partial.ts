@@ -21,7 +21,8 @@ export class Parser extends Base {
             if (attrs.length) unsupported();
             return self.mk_stmt(lo, StmtKind.Empty);
         }
-        return unsupported();
+        let e = self.parse_expr();
+        return self.mk_stmt(Span.to(lo, e.span), StmtKind.Expr(e));
     }
     parse_stmt_path_start(lo: Span, attrs: AttrVec): PResult<Stmt> {
         let self = this;
@@ -81,7 +82,7 @@ export class Parser extends Base {
     public parse_full_stmt(recover: AttemptLocalParseRecovery): PResult<Stmt> {
         let self = this;
         let stmt = self.parse_stmt_without_recovery(true, ForceCollect.No, false);
-        if (stmt.kind.tag === "Expr" && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();
+        if (stmt.kind.tag === "Expr" && stmt.kind.expr.kind.tag !== "Block" && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();
         let eat_semi = true;
         let add_semi_to_stmt = false;
         if (stmt.kind.tag === "Empty" || stmt.kind.tag === "Item" || stmt.kind.tag === "Semi") eat_semi = false;

@@ -1,4 +1,4 @@
-import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser } from "../../../../src/rules";
+import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser, AstFragment, AstFragmentKind, ensure_complete_parse, parse_ast_fragment, name } from "../../../../src/rules";
 
 export class MacroRule {
     constructor(public tag: "Func", public lhs: Locs<MatcherLoc>, public lhs_span: Span, public rhs: mbe.TokenTree) {}
@@ -43,6 +43,7 @@ export class NoopTracker implements Tracker {
 }
 
 export interface ParserAnyMacro {
+    make(kind: AstFragmentKind): AstFragment;
     parser: Parser,
     site_span: Span,
     macro_ident: Ident,
@@ -54,9 +55,21 @@ export interface ParserAnyMacro {
     matched_rule_bindings: Locs<MatcherLoc>,
 }
 
+function make(this: ParserAnyMacro, kind: AstFragmentKind): AstFragment {
+    let { site_span, macro_ident, parser } = this;
+    let fragment = parse_ast_fragment(parser,kind);
+    if (kind === AstFragmentKind.Expr && parser.token.kind === token.Semi) {
+        parser.bump();
+    }
+    let path = ast.Path.from_ident(macro_ident.with_span_pos(site_span));
+    ensure_complete_parse(parser, path, name(kind), site_span);
+    return fragment;
+}
+
 export const ParserAnyMacro = {
     from_tts(cx: ExtCtxt, tts: TokenStream, site_span: Span, arm_span: Span, is_local: boolean, macro_ident: Ident, bindings: Vec<MacroRule>, matched_rule_bindings: Locs<MatcherLoc>): ParserAnyMacro {
         return {
+            make,
             parser: Parser.new(cx.sess.psess, tts, None),
             site_span,
             macro_ident,

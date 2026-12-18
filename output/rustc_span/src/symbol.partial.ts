@@ -127,6 +127,9 @@ export class Ident {
         if (name === "") throw Error("called `Ident::new` with empty symbol");
         return new Ident(name, span);
     }
+    public with_span_pos(span: Span): Ident {
+        return Ident.new(this.name, Span.with_ctxt(span, Span.ctxt(this.span)));
+    }
     public is_special(): boolean {
         return new Symbol(this.name).is_special();
     }

@@ -129,8 +129,14 @@ function project(name:string,b:Tokens) {
     check(closure.slice(inner+1,inner+6).join("")==="Ok((this.",closure);
     const call=closure.slice(inner+4,top(closure,",",inner+4));
     check(call[2]==="parse_stmt_path_start",call);
+    const fallback=b.slice(blockEnd(semi)+2,groupEnd(b,blockEnd(semi)+1)-1);
+    const mk=fallback.lastIndexOf("mk_stmt")-2;
+    const at=fallback.indexOf("parse_expr_res_after_attrs");
+    const parse=fallback.slice(at-2,groupEnd(fallback,at+1)+1);
+    check(parse.join("")==="this.parse_expr_res_after_attrs(restrictions,attrs)?" && mk>0,fallback);
+    const block=["let","e","=",...parse,";",...fallback.slice(mk)];
     return [...b.slice(0,top(b,";")+1),...b.slice(attrs,first),...b.slice(guard,top(b,"&&",top(b,"&&",guard)+1)),
-      "{",...call,"}","else",...b.slice(semi,blockEnd(semi))];
+      "{",...call,"}","else",...b.slice(semi,blockEnd(semi)),"else","{",...block,"}"];
   }
   return b;
 }
@@ -152,7 +158,14 @@ export function blockLines(t:Tokens,tail=true):string[] {
       const body=blockLines(t.slice(start+1,end-1),tail);
       out.push(t[i]+" ("+expression(t.slice(i+1,start))+") {",...body.map(v=>"    "+v),"}");
       i=end;
-      if(t[i]==="else") i++;
+      if(t[i]==="else") {
+        i++;
+        if(t[i]==="{"){
+          const last=groupEnd(t,i);
+          out.push(...blockLines(t.slice(i+1,last-1)));
+          i=last;
+        }
+      }
       continue;
     }
     const end=top(t,";",i),stmt=t.slice(i,end);
@@ -166,7 +179,9 @@ export function blockLines(t:Tokens,tail=true):string[] {
         out.push("let "+lhs[0]+" = (() => {",...blockLines(closure.slice(open+1,-1)).map(l=>"    "+l),"})();");
         continue;
       }
-      if(lhs[0]==="expr" && rhs[2]==="parse_expr_dot_or_call_with") out.push("expr = "+expression(rhs)+";");
+      // No outer attributes or operators are supported in this subset.
+      if(rhs[2]==="parse_expr_res_after_attrs") out.push("let "+lhs[0]+" = self.parse_expr();");
+      else if(lhs[0]==="expr" && rhs[2]==="parse_expr_dot_or_call_with") out.push("expr = "+expression(rhs)+";");
       else if(lhs.join("")==="(attrs,block)") out.push("let { block } = "+expression(rhs)+";");
       else if(rhs.join("")==="ThinVec::new()") out.push("let "+lhs.join("")+" = [];");
       else if(["self.parse_outer_attributes()?","self.parse_inner_attributes()?"].includes(rhs.join("")))
@@ -203,8 +218,8 @@ function render(fn:ReturnType<typeof item>,source:string[],visible:boolean) {
   if(body.includes("self") || body.includes("this")) lines.push("let self = this;");
   if(name==="parse_stmt_without_recovery") lines.push("if (self.capture_cfg || force_collect === ForceCollect.Yes) unsupported();");
   lines.push(...blockLines(body));
-  if(name==="parse_stmt_without_recovery") lines.push("return unsupported();");
-  if(name==="parse_full_stmt") lines.splice(3,0,'if (stmt.kind.tag === "Expr" && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();');
+
+  if(name==="parse_full_stmt") lines.splice(3,0,'if (stmt.kind.tag === "Expr" && stmt.kind.expr.kind.tag !== "Block" && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();');
   source.push(head.join(" ")+" { "+body.join(" ")+" }");
   return [lines[0],...lines.slice(1).map(l=>"    "+l),"}"].join("\n").replace(/^/gm,"    ");
 }

@@ -89,6 +89,11 @@ export async function symbolFragment(input?:string) {
         "    public static new(name: string, span: Span): Ident {",
         '        if (name === "") throw Error("called `Ident::new` with empty symbol");',
         "        return new Ident(name, span);","    }");
+      const pos=item(impls[0].body,"fn","with_span_pos");
+      check(pos.body.join("")==="Ident::new(self.name,span.with_ctxt(self.span.ctxt()))",pos.body);
+      source.push(pos.tokens.join(" "));
+      out.push("    public with_span_pos(span: Span): Ident {",
+        "        return Ident.new(this.name, Span.with_ctxt(span, Span.ctxt(this.span)));","    }");
     } else {
       source.push("impl Symbol {");
       out.push("class Symbol {","    readonly index: number;",

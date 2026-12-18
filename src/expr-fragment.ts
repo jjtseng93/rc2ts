@@ -68,7 +68,20 @@ function project(name:string,b:Tokens) {
     const call=b.indexOf("parse_expr_path_start");
     const start=b.lastIndexOf("if",call),branch=b.slice(start,groupEnd(b,top(b,"{",start)));
     check(branch.join("")==="ifthis.check_path(){this.parse_expr_path_start()}",branch);
-    return {body:branch,code:[...blockLines(branch),"return unsupported();"]};
+    const block=b.indexOf("parse_expr_block"),guard=b.lastIndexOf("OpenBrace",block);
+    const first=b.lastIndexOf("if",guard),open=top(b,"{",first);
+    const lo=b.lastIndexOf("lo",first)-1;
+    check(b.slice(lo,top(b,";",lo)+1).join("")==="letlo=this.token.span;" &&
+      b.slice(first,open).join("")==="ifthis.check(exp!(OpenBrace))",b.slice(lo,open));
+    const body=[...b.slice(lo,top(b,";",lo)+1),...b.slice(first,open+1),
+      ...b.slice(block-2,groupEnd(b,block+1)),"}","else",...branch];
+    return {body,code:[...blockLines(body),"return unsupported();"]};
+  }
+  if(name==="parse_expr_block"){
+    const body=b.slice(groupEnd(b,top(b,"{"))),end=top(body,";");
+    check(body.slice(0,end).join("")==="let(attrs,blk)=self.parse_block_common(lo,blk_mode,None)?",body);
+    return {body,code:["let { attrs, block: blk } = "+expression(body.slice(top(body,"=")+1,end))+";",
+      ...blockLines(body.slice(end+1))]};
   }
   if(name==="parse_expr"){
     check(b.join("")==="self.current_closure.take();self.parse_expr_res(Restrictions::empty())",b);
@@ -91,10 +104,10 @@ export async function exprFragment(input?:string) {
   const source=["use rustc_ast::{AttrVec,DUMMY_NODE_ID,Expr,ExprKind,MacCall};use rustc_ast::token;use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::{Parser,AttrWrapper,Restrictions};use super::path::PathStyle;",impl.head.join(" ")+" {"];
   for(const name of ["ExprKind","TokenKind","PathStyle","exp"])path(name);
   const out=[
-    'import { AttrVec, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement } from "'+modulePath(target,resolve(import.meta.dir,"expr"))+'";',
-    "","export class Parser extends Base {",
+    'import { AttrVec, BlockCheckMode, Label, Option, BlockParser, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement } from "'+modulePath(target,resolve(import.meta.dir,"expr"))+'";',
+    "","export interface Parser extends BlockParser {}","export class Parser extends Base {",
   ];
-  for(const name of ["parse_expr","parse_expr_paren_seq","parse_expr_dot_or_call","parse_expr_dot_or_call_with","parse_expr_fn_call","parse_expr_bottom","parse_expr_path_start","mk_call","mk_expr_with_attrs","mk_expr","mk_unit_expr"]){
+  for(const name of ["parse_expr","parse_expr_paren_seq","parse_expr_dot_or_call","parse_expr_dot_or_call_with","parse_expr_fn_call","parse_expr_bottom","parse_expr_path_start","parse_expr_block","mk_call","mk_expr_with_attrs","mk_expr","mk_unit_expr"]){
     const fn=item(impl.body,"fn",name),h=fn.head,start=h.indexOf("fn")+2,end=groupEnd(h,start);
     const params=parts(h.slice(start+1,end-1));
     check(["&self","&mutself"].includes(params.shift()!.join("")),h);

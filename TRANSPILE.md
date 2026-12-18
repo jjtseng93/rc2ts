@@ -4353,3 +4353,11 @@ bun tests/expr-aot.ts /tmp/rc2ts-println.rs examples/hello.rs
 目前得到的 AST 是分號陳述式，內容為 `$crate::io::_print($crate::format_args_nl!("Hello, world!"))`。接下來還須接上 ParserAnyMacro::make、parse_ast_fragment 與內建 format_args_nl 展開，尚未進入 LLVM IR 產生階段。
 
 180 檔嚴格型別檢查通過，相關 27 個測試檔共 148 項通過。
+
+### 由 ParserAnyMacro::make 解析展開片段（部分解決）
+
+沿用上一節的指令，現在測試入口直接呼叫 `result.make(AstFragmentKind.Stmts)`。翻譯器從 expand.rs 的 ast_fragments! 讀出型別及名稱，選取 parse_ast_fragment 支援的七個分支。Stmts 會反覆呼叫 parse_full_stmt，遇到 EOF 或右大括號停止。Expr 允許結尾有一個分號，ensure_complete_parse 拒絕殘留 token。目前省略 lint、診斷快照、錯誤復原及未支援的片段種類。
+
+區塊運算式沿用 parse_block_common。這個方法由繼承運算式 parser 的陳述式 parser 提供，BlockParser 介面描述兩者之間的依賴。無屬性、無運算子的陳述式分支簡化為 parse_expr。巨集路徑用 Ident::with_span_pos 套用呼叫位置，目前只處理根語境。
+
+新片段相似度為 expand.rs 60.74%、macro_rules.rs 61.89%、expr.rs 62.37%、stmt.rs 60.41%、symbol.rs 61.42%。最初共用所有片段的資料欄位時出現 12 個 causes，分離 stmts 與 ast 欄位後能保留 for…of，八個 ARM64 原生入口都是 causes 0。expr 的 calls 為 unknown 2、guarded 0、proven 742。184 檔嚴格型別檢查和 28 檔 152 項測試通過。重測標準庫 println、自訂 forward、空參數及 emoji，ARM64 Bun、ARM64 原生、QEMU x64 Bun 結果一致，尚未測 x64 原生 AOT。內層 format_args_nl 尚待展開。

@@ -1,4 +1,5 @@
-import {Expr} from "../output/rustc_ast/src/ast.partial";
+import type {Span as SourceSpan} from "./parse-compat";
+import {Expr,type Block,type BlockCheckMode as Mode,type AttrVec} from "../output/rustc_ast/src/ast.partial";
 export {type AttrVec,Expr,ExprKind,MacCall} from "../output/rustc_ast/src/ast.partial";
 export {DUMMY_NODE_ID,Span,type ThinVec,Ok,unsupported,type PResult} from "./ast";
 export {TokenKind as token} from "../output/rustc_ast/src/token.partial";
@@ -11,3 +12,10 @@ export const Box=class {
     return new Expr(value.id,value.kind,value.span,value.attrs,value.tokens);
   }
 };
+export {BlockCheckMode,type Label} from "../output/rustc_ast/src/ast.partial";
+export type {Option} from "./compat";
+// rustc splits impl Parser across siblings. The statement parser provides
+// this method when the concrete parser is constructed.
+export interface BlockParser {
+  parse_block_common(lo:SourceSpan,mode:Mode,header:SourceSpan|null):{attrs:AttrVec,block:Block};
+}

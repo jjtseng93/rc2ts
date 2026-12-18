@@ -20,10 +20,28 @@ function expansion(t:Tokens,source:string[]){
     return parts(head.slice(start+1,groupEnd(head,start)-1));
   };
   check(from.body.slice(0,2).join("")==="Self{" && init.length===parts(def.body).length,from.body);
-  source.push(def.tokens.join(" "),impl.head.join(" ")+" { "+from.tokens.join(" ")+" }");
-  const out=["export interface ParserAnyMacro {",...parts(def.body).map(f=>"    "+expandType(f)+","),"}","",
+  const make=item(impl.body,"fn","make"),bmake=make.body;
+  const atMake=top(bmake,"match"),openMake=top(bmake,"{",atMake);
+  const guard=top(bmake,"if"),brace=top(bmake,"{",guard),last=groupEnd(bmake,brace);
+  const advance=bmake.slice(last-7,last-1),condition=bmake.slice(guard+1,brace);
+  const callMake=bmake.slice(atMake+1,openMake);
+  check(callMake.join("")==="parse_ast_fragment(parser,kind)" && advance.join("")==="parser.bump();" &&
+    condition.join("")==="kind==AstFragmentKind::Expr&&parser.token==token::Semi" &&
+    bmake.slice(last).join("")==="letpath=ast::Path::from_ident(macro_ident.with_span_pos(site_span));ensure_complete_parse(parser,&path,kind.name(),site_span);fragment",bmake);
+  const projected=[...bmake.slice(0,top(bmake,";")+1),...bmake.slice(atMake-3,atMake),...callMake,";",
+    ...bmake.slice(guard,brace+1),...advance,"}",...bmake.slice(last)];
+  source.push(def.tokens.join(" "),impl.head.join(" ")+" { "+make.head.join(" ")+" { "+projected.join(" ")+" } "+from.tokens.join(" ")+" }");
+  const out=["export interface ParserAnyMacro {","    make(kind: AstFragmentKind): AstFragment;",...parts(def.body).map(f=>"    "+expandType(f)+","),"}","",
+    "function make(this: ParserAnyMacro, kind: AstFragmentKind): AstFragment {",
+    "    let { site_span, macro_ident, parser } = this;",
+    "    let fragment = "+callMake.join("")+";",
+    "    if ("+condition.join("").replace("::",".").replaceAll("=="," === ").replace("&&parser.token"," && parser.token.kind").replace("::",".")+") {",
+    "        "+advance.join(""),"    }",
+    "    let path = ast.Path.from_ident(macro_ident.with_span_pos(site_span));",
+    "    ensure_complete_parse(parser, path, name(kind), site_span);",
+    "    return fragment;","}","",
     "export const ParserAnyMacro = {","    from_tts("+args(from.head).map(expandType).join(", ")+"): ParserAnyMacro {",
-    "        return {",...init.map(row=>"            "+(row.length===1?row[0]:row[0]+": "+expr(row.slice(2)))+","),
+    "        return {","            make,",...init.map(row=>"            "+(row.length===1?row[0]:row[0]+": "+expr(row.slice(2)))+","),
     "        };","    }","};",""];
   const implTT=item(t,"impl","TTMacroExpander"),method=item(implTT.body,"fn","expand");
   check(implTT.head.at(-1)==="MacroRulesMacroExpander" && method.body.slice(0,6).join("")==="ExpandResult::Ready(expand_macro(",method.body);
@@ -269,12 +287,12 @@ function compile(t:Tokens,source:string[]) {
 export async function macroRulesFragment(input?:string) {
   const path="rustc_expand/src/mbe/macro_rules",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text()),def=item(t,"enum","MacroRule"),expander=item(t,"struct","MacroRulesMacroExpander");
-  const source=macroUses(t,["Cow","ExtCtxt","DUMMY_NODE_ID","Transparency","transcribe","NamedParseResult","Recovery","ParseSess","TokenStream","TtParser","NodeId","Features","exp","Parser","Session","Edition","Ident","Span","MatcherLoc","RulePart","parse_one_tt"]);
+  const source=macroUses(t,["AstFragment","AstFragmentKind","ensure_complete_parse","parse_ast_fragment","Cow","ExtCtxt","DUMMY_NODE_ID","Transparency","transcribe","NamedParseResult","Recovery","ParseSess","TokenStream","TtParser","NodeId","Features","exp","Parser","Session","Edition","Ident","Span","MatcherLoc","RulePart","parse_one_tt"]);
   const func=parts(def.body).find(p=>p[0]==="Func");
   check(func && func[1]==="{",def.body);
   const members=parts(expander.body).filter(p=>["node_id","name","span","transparency","rules","macro_rules"].includes(p[0])).flatMap(p=>[...p,","]);
   source.push(def.head.join(" ")+" { "+func.join(" ")+" }",expander.head.join(" ")+" { "+members.join(" ")+" }");
-  const out=['import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser } from "'+modulePath(target,resolve(import.meta.dir,"rules"))+'";',"",
+  const out=['import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser, AstFragment, AstFragmentKind, ensure_complete_parse, parse_ast_fragment, name } from "'+modulePath(target,resolve(import.meta.dir,"rules"))+'";',"",
     'export class MacroRule {','    constructor(public tag: "Func", public '+fields(func.slice(2,-1)).join(", public ")+') {}','}',"",
     "export interface MacroRulesMacroExpander {",...fields(members).map(f=>"    "+f.replace(": bool",": boolean")+","),"}","",
     ...tracker(t,source),...expansion(t,source),...matching(t,source),...compile(t,source),""];

@@ -1,5 +1,6 @@
-import { AttrVec, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement } from "../../../../src/expr";
+import { AttrVec, BlockCheckMode, Label, Option, BlockParser, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement } from "../../../../src/expr";
 
+export interface Parser extends BlockParser {}
 export class Parser extends Base {
     parse_expr(): PResult<Box<Expr>> {
         this.current_closure = null;
@@ -27,8 +28,13 @@ export class Parser extends Base {
         return self.mk_expr(Span.to(lo, self.prev_token.span), self.mk_call(fun, args));
     }
     parse_expr_bottom(): PResult<Box<Expr>> {
-        if (this.check_path()) {
-            return this.parse_expr_path_start();
+        let self = this;
+        let lo = self.token.span;
+        if (self.check(exp.OpenBrace)) {
+            return self.parse_expr_block(null, lo, BlockCheckMode.Default);
+        }
+        if (self.check_path()) {
+            return self.parse_expr_path_start();
         }
         return unsupported();
     }
@@ -48,6 +54,10 @@ export class Parser extends Base {
         }
         let expr = self.mk_expr(span, kind);
         return expr;
+    }
+    parse_expr_block(opt_label: Option<Label>, lo: Span, blk_mode: BlockCheckMode): PResult<Box<Expr>> {
+        let { attrs, block: blk } = this.parse_block_common(lo, blk_mode, null);
+        return Ok(this.mk_expr_with_attrs(blk.span, ExprKind.Block(blk, opt_label), attrs));
     }
     mk_call(f: Box<Expr>, args: ThinVec<Box<Expr>>): ExprKind {
         return ExprKind.Call(f, args);
