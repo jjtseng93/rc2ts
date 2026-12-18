@@ -303,7 +303,7 @@ export function tokenImportContext(t:string[],at:number,prefix=false) {
   if (selected) return {...context,directive:selected,importPrefix:prefix};
 }
 
-export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
+export function pathContext(source:string,offset:number,flags:ReadonlySet<string>,includeInvocation=false) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   let index=offsets.indexOf(offset);
   const separator=raw[index]==="::";
@@ -313,7 +313,7 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   // contain identical expressions. This marker cannot be a Rust token.
   const first=raw[index],marker=pathMarker;
   raw[index]=marker;
-  const t=configure(raw,flags,true);
+  const t=configure(raw,flags,true,includeInvocation);
   const at=t.indexOf(marker);
   if (at<0) return;
   t[at]=first;
@@ -321,7 +321,7 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
     const prefix=tokenImportContext(t,at,true);
     if (prefix) return {...prefix,path:prefix.directive.path,importPrefix:true as const};
   }
-  return tokenPathContext(t,at);
+  return tokenPathContext(t,at,includeInvocation);
 }
 
 // Attribute arguments are tokens, not necessarily expressions. Expose their
@@ -385,10 +385,10 @@ function implProjection(t:string[],open:number,end:number,name:string) {
 
 // Only an earlier macro_rules in an enclosing token tree can shadow an
 // imported macro. Skip completed sibling groups, including unused arms.
-function textualDepth(t:string[],at:number,modules:number[]) {
-  let depth=0,found:number|undefined;
+function textualBinding(t:string[],at:number,modules:number[]) {
+  let depth=0,found:{depth:number;open:number}|undefined;
   for (let i=0;i<at;i++) {
-    if (t[i]==="macro_rules" && t[i+1]==="!" && identifierName(t[i+2])===identifierName(t[at])) found=depth;
+    if (t[i]==="macro_rules" && t[i+1]==="!" && identifierName(t[i+2])===identifierName(t[at])) found={depth,open:i+3};
     if (!["(","[","{"].includes(t[i])) continue;
     const end=groupEnd(t,i);
     if (end<=at) i=end-1;
@@ -655,7 +655,7 @@ function attributePosition(t:string[],start:number,end:number) {
     return {kind:"derive" as const,hash:i-3};
 }
 
-export function tokenPathContext(t:string[],at:number) {
+export function tokenPathContext(t:string[],at:number,includeInvocation=false) {
   const first=identifierName(t[at]);
   if (t[at-1]==="." || t[at-1]==="'") return;
   const qualified=qualifiedMember(t,at);
@@ -738,8 +738,13 @@ export function tokenPathContext(t:string[],at:number) {
           matchShadow(t,open,end,at,first))) shadowDepth=frames.length;
     }
   }
-  const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;
+  const definition=macroCall && path.length===1 ? textualBinding(t,at,moduleBraces) : undefined;
+  const textual=definition?.depth;
+  const invocation=includeInvocation && macroCall ? {
+    args:t.slice(afterPath+2,groupEnd(t,afterPath+1)-1),
+    body:definition && t.slice(definition.open+1,groupEnd(t,definition.open)-1),
+  } : undefined;
   const valueFrames=shadowDepth===undefined ? undefined : frames.length-shadowDepth;
-  return {path,qualified,binding,macroCall,attribute:attribute && attribute.kind,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,qualified,binding,macroCall,invocation,attribute:attribute && attribute.kind,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

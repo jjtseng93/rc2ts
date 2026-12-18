@@ -8060,11 +8060,42 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return result;
   }
 
+  function invocationDefinition(base:Scope,from:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>):SymbolDef|undefined {
+    const {path,frames}=context;
+    const name=path.at(-1)!;
+    if (context.textual!==undefined) {
+      let owner=from;
+      for (let depth=context.modules.length;depth>context.textual;depth--) owner=owner.parent!;
+      const body=context.invocation?.body;
+      return {owner,name,kind:"macro",vis:"",macroRules:body && importRules(body,true)};
+    }
+    if (path.length===1 && base.parent) {
+      const inherited=base.parent.moduleMacros?.get(moduleRef(base).name);
+      for (let binding=inherited;binding;binding=binding.previous)
+        if (binding.name===name && binding.def) return binding.def;
+    }
+    return scopedMacro(from,path,frames) ??
+      (path.length===1 ? preludeMacro(from,name,!from.noImplicitPrelude) : undefined);
+  }
+
+  function resolveMacroInvocationImportsAt(file:string,offset:number) {
+    const source=resolve(file),base=locate(source);
+    const context=pathContext(readFileSync(source,"utf8"),offset,base.crate.cfg,true);
+    if(!context?.invocation) return;
+    const scope=contextScope(base,context);
+    if(!scope) return;
+    const root=invocationDefinition(base,scope,context);
+    if(root?.kind==="macro") return invocationImports(scope,root,context.invocation.args);
+  }
+
   // Concrete arguments can select a different arm on each recursive call.
   // Keep the definition-site marker distinct from a caller-supplied crate.
   function resolveMacroInvocationImports(file:string,path:string[],args:string[]) {
     const scope=locate(resolve(file)),root=macroPath(scope,path.map(identifierName),new Set());
-    if(!root || root.def.kind!=="macro") return;
+    if(root?.def.kind==="macro") return invocationImports(scope,root.def,args);
+  }
+
+  function invocationImports(scope:Scope,root:SymbolDef,args:string[]) {
     const imports:ReturnType<typeof importRows>=[];
     const selected:{macro:string;rule:number}[]=[];
     const unresolved=new Set<string>();
@@ -8092,7 +8123,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       active.delete(key);
     }
-    visit(root.def,args,0);
+    visit(root,args,0);
     return {selected,imports,unresolved:[...unresolved]};
   }
 
@@ -8472,20 +8503,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return;
     }
     if (context.macroCall) {
-      const name=path.at(-1)!;
-      if (context.textual!==undefined) {
-        let owner=from;
-        for (let depth=context.modules.length;depth>context.textual;depth--) owner=owner.parent!;
-        return pathResult(reference({owner,name,kind:"macro",vis:""}));
-      }
-      if (path.length===1 && base.parent) {
-        const inherited=base.parent.moduleMacros?.get(moduleRef(base).name);
-        for (let binding=inherited;binding;binding=binding.previous)
-          if (binding.name===name && binding.def) return pathResult(reference(binding.def));
-      }
-      const def=scopedMacro(from,path,frames) ??
-        (path.length===1 ? preludeMacro(from,name,!from.noImplicitPrelude) : undefined);
-      if (def) return pathResult(reference(def));
+      const def=invocationDefinition(base,from,context);
+      if(def) return pathResult(reference(def));
       return;
     }
     for (const call of context.calls) {
@@ -9008,5 +9027,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, resolveMacroRuleImports, resolveMacroInvocationImports, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }

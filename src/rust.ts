@@ -413,7 +413,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
       j++;
       if (tokens[j] === "(") j=groupEnd(tokens,j);
     }
-    let last=j;
+    let last=j+Number(tokens[j]==="::");
     while (tokens[last+1]==="::") last+=2;
     const invocation=((discovery && (!braces || blockMacros)) || cfgSelectIndex(tokens,j,flags,shadow!==undefined)===last) && tokens[last+1]==="!" && closers.has(tokens[last+2]);
     if (braces && (tokens[j]==="if" || tokens[j]==="{" || tokens[j]==="let")) {

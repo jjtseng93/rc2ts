@@ -17977,3 +17977,53 @@ test("macro invocation imports preserve defining crates across forwarded blocks 
     expect(run("Front, 1, 2")?.unresolved).toHaveLength(1);
   });
 });
+
+test("positioned macro imports honor block aliases, textual order, cfg and inherited definitions",async()=>{
+  const source=`
+    pub struct Earlier; pub struct Later; pub struct Nested;
+    macro_rules! inherited { () => {{ use $crate::Earlier; }} }
+    mod separate;
+    macro_rules! inherited { () => {{ use $crate::Later; }} }
+    mod inline {
+      fn inspect() {
+        use renamed::capture as take;
+        take!("🦀", f(1, 2));
+        {
+          macro_rules! take { () => {{ use $crate::Nested; }} }
+          take![];
+          macro_rules! take { () => {{ use $crate::Later; }} }
+          take!{}
+        }
+        take!("after", f(3, 4));
+        ::renamed::capture!("qualified", f(5, 6));
+        #[cfg(any())] take!("excluded", f(7, 8));
+        #[cfg(any())] ::renamed::capture!("off", f(9, 10));
+      }
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Remote;
+      #[macro_export] macro_rules! capture {
+        ($name:literal) => {{}};
+        ($name:literal, $arg:expr) => {{ use $crate::Remote; }};
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":source,
+    "demo/src/separate.rs":"fn separate() { inherited!(); }",
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(s:string)=>idx.resolveMacroInvocationImportsAt(file,source.indexOf(s));
+    for(const call of ['take!("🦀"','take!("after"','::renamed::capture!']) {
+      const result=at(call);
+      expect(result?.selected.map(s=>s.rule),call).toEqual([2]);
+      expect(result?.imports.map(r=>r.provider),call).toEqual([join(root,"library/src/lib.rs")]);
+    }
+    expect(at("take![]")?.imports.map(r=>r.local)).toEqual(["Nested"]);
+    expect(at("take!{}")?.imports.map(r=>r.local)).toEqual(["Later"]);
+    expect(at('take!("excluded"')).toBeUndefined();
+    expect(at('::renamed::capture!("off"')).toBeUndefined();
+    expect(at("inspect()")).toBeUndefined();
+    const child=join(root,"demo/src/separate.rs");
+    expect(idx.resolveMacroInvocationImportsAt(child,"fn separate() { ".length)?.imports.map(r=>r.local)).toEqual(["Earlier"]);
+  });
+});
