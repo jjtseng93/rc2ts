@@ -4131,3 +4131,11 @@ rustc_lexer 片段 61.30%。重建五個片段，86 檔 strict 和 55 項測試�
 原生預檢最初 causes 39。通用物件比較會讓 Bun 假設物件可能在外部被改寫。以欄位比較取代後，另外在轉移 tuple 時驗證 Token、依 Rust 的複製語意重建 token，將兩種布林 match 分開編譯。保留角括號、閉包與函式狀態的初始宣告後，parser/mod.rs 片段 60.27%，token.rs 片段 60.02%。兩個檔案皆含匯入。
 
 重新生成七個片段，96 檔 strict 及十個測試檔共 63 項通過。parser、token-methods、identifier、cursor、tree 的 ARM64 Native AOT 皆為 causes 0、unknown 0、guarded 0。parser 在 ARM64 Bun、原生檔與 QEMU x64 Bun 上讀取 hello.rs 結果為 main 12 43 44 50，中文函式名和 emoji 字串測資為 名字 12 46 47 50。測試呼叫 Parser 方法，尚未翻譯 parse_item 或產生 AST。
+
+### Parser 讀取巨集參數的 token tree
+
+從 parser/mod.rs 增加 parse_token_tree、clone_enclosing_delim、parse_tokens 與 CaptureState 的 capturing 欄位。一般模式跳過整組內容，捕捉模式逐個前進，兩者都消耗右括號並保留後面的分號。尚未翻譯屬性捕捉的替換紀錄。parse_tokens 遇到外層右括號或 EOF 即停止。片段含匯入相似度 60.29%。
+
+ARM64 原生預檢起初 causes 6。把 clone 改成靜態呼叫的候選讓 tokenstream.rs 降至 59.71%，未採用。直接共用唯讀 tuple 會違反既有副本測試。最終 Pair 和 Quad 共用 cloneTuple 入口並各自建立副本，Vec.get 先檢查範圍，測試讀取常值時確認 value 欄位與 tag。原始 tokenstream 翻譯不變。
+
+96 檔 strict、10 個測試檔 65 項通過。parser、cursor、tree 在 ARM64 Native AOT 都是 causes 0、unknown 0、guarded 0。ARM64 Bun、原生執行檔與 QEMU x64 Bun 對 hello.rs 均讀到 main、println、Hello, world!，另驗證中文名稱和 emoji。測試程式依序呼叫 Parser 方法並印出讀取結果，仍需翻譯 DelimArgs、巨集與函式語法樹及後續編譯流程。

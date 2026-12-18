@@ -17,6 +17,25 @@ function type(t:Tokens) {
 
 function expr(t:Tokens):string {
   check(t.length,t);
+  const raw=t.join("");
+  if(raw==="Vec::new()") return "Vec.new<TokenTree>()";
+  if(raw==="self.token.kind.is_close_delim_or_eof()")
+    return "(close_delim(self.token.kind) !== null || self.token.kind === K.Eof)";
+  if(raw==="debug_assert_matches!(tree,TokenTree::Delimited(..))") return "debug_assert(tree instanceof Quad)";
+  if(raw.startsWith("debug_assert_eq!(")) {
+    const args=parts(t.slice(3,-1));
+    check(args.length===2,t);
+    return "debug_assert("+args.map(expr).join(" === ")+")";
+  }
+  if(t[0]==="let" && t[2]==="::" && t[4]==="=")
+    return expr(t.slice(5))+" === "+expr(t.slice(1,4));
+  if(t[0]==="!" && t[1]!=="matches") return "!"+expr(t.slice(1));
+  if((t[0]==="assert" || t[0]==="debug_assert") && t[3]!=="matches" && !raw.includes("matches!"))
+    return t[0]+"("+expr(t.slice(3,-1))+")";
+  const delim=/^([.\w]+)\.(open_delim|close_delim)\(\)\.is_some\(\)$/.exec(raw);
+  if(delim) return delim[2]+"("+delim[1]+") !== null";
+  const minus=top(t,"-");
+  if(minus<t.length) return expr(t.slice(0,minus))+" - "+expr(t.slice(minus+1));
   if(t[0]==="debug_assert") {
     const m=/^debug_assert!\(!matches!\((\w+)\.0.kind,token::(\w+)\(origin\)\|token::(\w+)\(origin\)iforigin.skip\(\)\)\)$/.exec(t.join(""));
     check(m,t);
@@ -31,6 +50,7 @@ function expr(t:Tokens):string {
   const eq=top(t,"==");
   if(eq<t.length && t.slice(0,eq).join("")==="self.token")
     return "token_eq(self.token.kind, "+expr(t.slice(eq+1))+")";
+  if(eq<t.length) return expr(t.slice(0,eq))+" === "+expr(t.slice(eq+1));
   check(t.every(v=>/^(?:\w+|::|[.*!(),])$/.test(v)),t);
   const value=t.join("").replace(/^\*/,"").replaceAll("::",".").replaceAll(",",", ").replaceAll(".0.",".first.");
   if(value==="None") return "null";
@@ -41,11 +61,15 @@ function expr(t:Tokens):string {
 function statements(t:Tokens,tail:boolean,tuple=new Map<string,string>()):string[] {
   const lines:string[]=[];
   for(let i=0;i<t.length;) {
-    if(t[i]==="if") {
+    if(t[i]==="if" || t[i]==="loop") {
       const start=top(t,"{",i),end=groupEnd(t,start);
-      lines.push("if ("+expr(t.slice(i+1,start))+") {",
-        ...statements(t.slice(start+1,end-1),false,tuple).map(l=>"    "+l),"}");
-      i=end;
+      const other=t[end]==="else",after=other?groupEnd(t,end+1):end;
+      const returns=other && tail && after===t.length;
+      lines.push(t[i]==="loop"?"for (;;) {":"if ("+expr(t.slice(i+1,start))+") {",
+        ...statements(t.slice(start+1,end-1),returns,tuple).map(l=>"    "+l));
+      if(other) lines.push("} else {",...statements(t.slice(end+2,after-1),returns,tuple).map(l=>"    "+l));
+      lines.push("}");
+      i=after;
       continue;
     }
     const end=top(t,";",i),s=t.slice(i,end);
@@ -98,7 +122,14 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
     check(body[start-1]==="Parser" && body[start-2]==="=",body);
     const values=new Map<string,string>(),fields:Tokens=[];
     for(const f of parts(body.slice(start+1,close-1))) {
-      if(f[0]==="capture_state") continue;
+      if(f[0]==="capture_state") {
+        check(f[2]==="CaptureState" && f[3]==="{",f);
+        const active=parts(f.slice(4,-1)).find(p=>p[0]==="capturing");
+        check(active,f);
+        fields.push(...f.slice(0,4),...active,",","}",",");
+        values.set(f[0],"{ capturing: "+expr(active.slice(2))+" }");
+        continue;
+      }
       fields.push(...f,",");
       if(f[0]==="..") continue;
       check(required.has(f[0]),f);
@@ -140,20 +171,27 @@ export async function parserFragment(input?:string) {
     return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
   }
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["use rustc_ast::token::{self,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream};",
+  const source=["use rustc_ast::token::{self,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
     "use rustc_session::parse::ParseSess;use rustc_span::{ErrorGuaranteed,Span,Symbol};use token_type::TokenTypeSet;pub use token_type::{ExpKeywordPair,ExpTokenPair,TokenType};"];
   const out=[
-    'import { Token, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind")+'";',
-    'import { Spacing, TokenCursor, TokenStream } from "'+path("TokenCursor","TokenStream","Spacing")+'";',
+    'import { Token, TokenKind as K, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind")+'";',
+    'import { Spacing, TokenCursor, TokenStream, TokenTree } from "'+path("TokenCursor","TokenStream","Spacing","TokenTree")+'";',
     'import { TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
     'import { Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, token_eq } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
-    'import { Pair, Option, debug_assert } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
+    'import { Pair, Quad, Vec, Option, debug_assert } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
   ];
+  out.push('import { assert } from "'+modulePath(target,resolve(import.meta.dir,"compat"))+'";',"");
+  const capturing=item(t,"enum","Capturing"),state=item(t,"struct","CaptureState");
+  const active=parts(state.body).find(p=>p[0]==="capturing");
+  check(active,state.body);
+  source.push(capturing.tokens.join(" "),state.head.join(" ")+" { "+active.join(" ")+", }");
+  out.push(unitEnum("Capturing",parts(capturing.body).map(p=>({name:p[0],docs:[]}))),
+    "interface CaptureState { "+parameter(active)+", }","");
   const recovery=item(t,"enum","Recovery");
   source.push(recovery.tokens.join(" "));
   out.push(unitEnum("Recovery",parts(recovery.body).map(p=>({name:p[0],docs:[]}))),"");
   const def=item(t,"struct","Parser"),impl=item(t,"impl","Parser");
-  const fields=new Set(["psess","token","token_spacing","prev_token","capture_cfg","expected_token_types",
+  const fields=new Set(["psess","token","token_spacing","prev_token","capture_cfg","capture_state","expected_token_types",
     "token_cursor","num_bump_calls","break_last_token","subparser_name","recovery","in_fn_body",
     "unmatched_angle_bracket_count","angle_bracket_nesting","parsing_generics","last_unexpected_token_span",
     "current_closure","fn_body_missing_semi_guar"]);
@@ -174,7 +212,7 @@ export async function parserFragment(input?:string) {
   source.push("}",impl.head.join(" ")+" {");
   for(const name of ["new","may_recover","check","check_noexpect","eat_noexpect","eat","check_keyword",
     "eat_keyword","eat_keyword_noexpect","eat_forced_keyword_noexpect","check_or_expected","check_ident",
-    "bump_with","inlined_bump_with","bump"]) {
+    "bump_with","inlined_bump_with","bump","parse_token_tree","clone_enclosing_delim","parse_tokens"]) {
     const start=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);
     if(impl.body.slice(start-4,start).join("")==="pub(crate)") source.push("pub(crate)");
     out.push("",render(item(impl.body,"fn",name),source,required));

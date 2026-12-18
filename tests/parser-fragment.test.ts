@@ -5,9 +5,9 @@ import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
 import {ParseSess} from "../src/parse-compat";
 import {TokenKind as K,Token,IdentKind,LitKind,Lit} from "../output/rustc_ast/src/token.partial";
 import {Spacing,TokenStream,TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
-import {Parser,Recovery} from "../output/rustc_parse/src/parser/mod.partial";
+import {Parser,Recovery,Capturing} from "../output/rustc_parse/src/parser/mod.partial";
 import {exp,TokenType as T} from "../output/rustc_parse/src/parser/token_type.partial";
-import {Pair,Vec} from "../src/stream";
+import {Pair,Quad,Vec} from "../src/stream";
 
 function parse(text:string) {
   const psess=new ParseSess();
@@ -89,4 +89,41 @@ test("Unicode names compare by token value and empty streams start at EOF",()=>{
   expect(p.token.span).toEqual({lo:3,hi:9});
   expect(p.check_noexpect({tag:K.Ident,first:"名字",second:IdentKind.Raw})).toBe(false);
   expect(p.eat_noexpect({tag:K.Ident,first:"名字",second:IdentKind.Normal})).toBe(true);
+});
+
+test("parse_token_tree skips or walks nested groups and leaves the semicolon",()=>{
+  for(const mode of [Capturing.No,Capturing.Yes]) {
+    const p=parse('(["中👩🏽‍💻"]);');
+    p.capture_state.capturing=mode;
+    const enclosing=p.clone_enclosing_delim();
+    const args=p.parse_token_tree();
+    expect(args).toEqual(enclosing);
+    if(!(args instanceof Quad)) throw Error("args");
+    const nested=args.fourth.get(0);
+    if(!(nested instanceof Quad)) throw Error("nested");
+    const literal=nested.fourth.get(0);
+    if(!(literal instanceof Pair)) throw Error("literal");
+    expect(literal.first.kind).toEqual({tag:K.Literal,value:Lit.new(LitKind.Str,"中👩🏽‍💻",null)});
+    expect(p.num_bump_calls).toBe(mode===Capturing.No?2:5);
+    expect(p.check(exp.Semi)).toBe(true);
+    expect(p.parse_tokens().len()).toBe(1);
+    expect(p.parse_tokens().is_empty()).toBe(true);
+    expect(()=>p.parse_token_tree()).toThrow();
+  }
+});
+
+test("parse_tokens stops before the enclosing delimiter and preserves spacing",()=>{
+  const p=parse("{a!();}");
+  expect(p.eat(exp.OpenBrace)).toBe(true);
+  const stream=p.parse_tokens();
+  expect(stream.len()).toBe(4);
+  const first=stream.get(0);
+  if(!(first instanceof Pair)) throw Error("identifier");
+  expect(first.first.is_ident_named("a")).toBe(true);
+  expect(first.second).toBe(Spacing.Joint);
+  expect(stream.get(2)).toBeInstanceOf(Quad);
+  expect(p.check(exp.CloseBrace)).toBe(true);
+  expect(()=>p.parse_token_tree()).toThrow();
+  expect(p.eat(exp.CloseBrace)).toBe(true);
+  expect(()=>p.clone_enclosing_delim()).toThrow();
 });

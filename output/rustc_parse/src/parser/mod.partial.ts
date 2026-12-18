@@ -1,8 +1,16 @@
-import { Token, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
-import { Spacing, TokenCursor, TokenStream } from "../../../rustc_ast/src/tokenstream.partial";
+import { Token, TokenKind as K, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
+import { Spacing, TokenCursor, TokenStream, TokenTree } from "../../../rustc_ast/src/tokenstream.partial";
 import { TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
 import { Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, token_eq } from "../../../../src/parse-compat";
-import { Pair, Option, debug_assert } from "../../../../src/stream";
+import { Pair, Quad, Vec, Option, debug_assert } from "../../../../src/stream";
+
+import { assert } from "../../../../src/compat";
+
+export enum Capturing {
+    No,
+    Yes,
+}
+interface CaptureState { capturing: Capturing, }
 
 export enum Recovery {
     Allowed,
@@ -31,10 +39,10 @@ export class Parser {
     recovery: Recovery = Recovery.Allowed;
     in_fn_body: boolean = false;
     public fn_body_missing_semi_guar: Option<ErrorGuaranteed> = null;
-    constructor(public psess: ParseSess, public token_cursor: TokenCursor, public subparser_name: Option<str>) {}
+    constructor(public psess: ParseSess, public token_cursor: TokenCursor, public subparser_name: Option<str>, public capture_state: CaptureState) {}
 
     public static new(psess: ParseSess, stream: TokenStream, subparser_name: Option<str>) {
-        let parser = new Parser(psess, TokenCursor.new(stream), subparser_name);
+        let parser = new Parser(psess, TokenCursor.new(stream), subparser_name, { capturing: Capturing.No });
         parser.bump();
         parser.num_bump_calls = 0;
         return parser;
@@ -154,5 +162,52 @@ export class Parser {
         let delim = open_delim(kind) ?? close_delim(kind);
         debug_assert(delim === null || !skip(delim));
         self.inlined_bump_with(next);
+    }
+
+    public parse_token_tree(): TokenTree {
+        let self = this;
+        if (open_delim(self.token.kind) !== null) {
+            let tree = self.token_cursor.clone_enclosing_delim();
+            debug_assert(tree instanceof Quad);
+            let target_depth = self.token_cursor.depth() - 1;
+            if (self.capture_state.capturing === Capturing.No) {
+                self.token_cursor.bump_to_end();
+                self.bump();
+                debug_assert(self.token_cursor.depth() === target_depth);
+            } else {
+                for (;;) {
+                    self.bump();
+                    if (self.token_cursor.depth() === target_depth) {
+                        break;
+                    }
+                }
+            }
+            debug_assert(close_delim(self.token.kind) !== null);
+            self.bump();
+            return tree;
+        } else {
+            assert(!(close_delim(self.token.kind) !== null || self.token.kind === K.Eof));
+            let prev_spacing = self.token_spacing;
+            self.bump();
+            return TokenTree.Token(self.prev_token, prev_spacing);
+        }
+    }
+
+    public clone_enclosing_delim(): TokenTree {
+        let self = this;
+        return self.token_cursor.clone_enclosing_delim();
+    }
+
+    public parse_tokens(): TokenStream {
+        let self = this;
+        let result = Vec.new<TokenTree>();
+        for (;;) {
+            if ((close_delim(self.token.kind) !== null || self.token.kind === K.Eof)) {
+                break;
+            } else {
+                result.push(self.parse_token_tree());
+            }
+        }
+        return TokenStream.new(result);
     }
 }

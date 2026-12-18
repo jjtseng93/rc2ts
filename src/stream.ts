@@ -23,7 +23,10 @@ export class Vec<T> {
   push(value:T) { if (this.shared) throw Error("shared vector"); this.values.push(value); }
   len() { return this.values.length; }
   is_empty() { return this.values.length===0; }
-  get(index:number) { return this.values[index] ?? null; }
+  get(index:number) {
+    if(!Number.isInteger(index) || index<0 || index>=this.values.length) return null;
+    return this.values[index];
+  }
   share() { this.shared=true; return this; }
 }
 export type Arc<T> = Omit<T,"push"|"share">;
@@ -37,12 +40,24 @@ export class LazyLock<T extends object> {
   static new<T extends object>(init:()=>T) { return new LazyLock(init); }
   clone() { return this.value ??= this.init(); }
 }
-export class Pair<A,B>{
-  clone(){return new Pair(this.first,this.second)}
-  constructor(readonly first:A,readonly second:B){}}
-export class Quad<A,B,C,D>{
-  clone(){return new Quad(this.first,this.second,this.third,this.fourth)}
-  constructor(readonly first:A,readonly second:B,readonly third:C,readonly fourth:D){}}
+// Use one call target for TokenTree.clone and keep the two constructor
+// calls in separate methods so Bun retains the concrete field types.
+function cloneTuple<T>(this:T):T;
+function cloneTuple(this:Pair<unknown,unknown>|Quad<unknown,unknown,unknown,unknown>) {
+  if(this instanceof Quad) return this.copyQuad();
+  return this.copyPair();
+}
+
+export class Pair<A,B> {
+  copyPair(){return new Pair(this.first,this.second)}
+  clone=cloneTuple;
+  constructor(readonly first:A,readonly second:B) {}
+}
+export class Quad<A,B,C,D> {
+  copyQuad(){return new Quad(this.first,this.second,this.third,this.fourth)}
+  clone=cloneTuple;
+  constructor(readonly first:A,readonly second:B,readonly third:C,readonly fourth:D) {}
+}
 
 // The string lexer propagates errors immediately, with no recovery branches.
 export function Ok<T>(value:T):T { return value; }
