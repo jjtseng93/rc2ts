@@ -4103,3 +4103,9 @@ token.rs 片段相似度 60.69%。80 檔 strict 和 15 項測試通過。ast-tok
 初版片段 55.40%。恢復 public 簽名、具名型別、clone 和 unwrap 後達 60.16%。通用 mem.replace 動態欄位寫入產生 40 筆 AOT 原因。分拆壓入堆疊和更新 curr，並區分 Stack、Vec 及檢查 Token 類別後清零。處理關閉分隔符時，先將父層游標還原到 self.curr 再呼叫 curr()，消除最後一個 unknown。若堆疊內部狀態損壞而觸發 panic，這項賦值會比 Rust 提早發生。正常輸入不受影響。
 
 最終 tokenstream.rs 片段 60.03%。86 檔 strict 和 8 檔 53 項測試通過。token-methods、stream、tree、cursor 的 ARM64 Native AOT 均為 causes 0、unknown 0、guarded 0。cursor 逐行讀出 12 個 token 與 EOF，在 ARM64 Bun、原生程式和 QEMU x64 Bun 對 Hello World 和中文 emoji 範例結果相同。另測跳過隱形分隔符、跳到同層結尾、父層查詢和修改上游間距與 span 的翻譯結果。既有的 c_or_byte_string 尚未翻譯，會阻擋 b、c 開頭的識別字。
+
+### 修復 b、c 開頭識別字
+
+rustc_lexer 會先由 c_or_byte_string 檢查兩個預讀字元和可選的字元常值回呼，再決定是否交給 ident_or_unknown_prefix。加入三欄位 match 的字元、萬用、Some 同名綁定和聯集模式翻譯。個別產生 byte 與 C 字串建構閉包時，mk_kind 呼叫出現一筆 unknown-callee。改為每個同名欄位共用一個泛型建構函式，維持原本的函式參數與呼叫位置。
+
+rustc_lexer 片段 61.30%。重建五個片段，86 檔 strict 和 55 項測試通過。lexer、parse、tree、cursor 的 ARM64 Native AOT 均為 causes 0、unknown 0、guarded 0。ARM64 原生檔與 QEMU x64 Bun 對 b、c中文、emoji 與初階 byte/C 字串切詞結果相同。byte/C 字串僅完成 rustc_lexer 的普通雙引號分支，rustc_parse 尚未支援其常值。單引號和 raw 字串仍在未翻譯方法處停止。

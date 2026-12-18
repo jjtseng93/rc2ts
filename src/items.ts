@@ -898,6 +898,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (take("|")) {
       const arg = ident();
       expect("|");
+      // One closure body per shorthand payload field keeps a single native
+      // call target when two variants are passed to the same fn parameter.
+      if (partialMethods && tokens[pos+1]==="{" && tokens[pos+2]===arg && tokens[pos+3]==="}") {
+        const tag=path();
+        sequence("{",arg,"}");
+        if (arg==="tag") throw new SyntaxError("變體欄位與 tag 衝突");
+        const factory="$make_"+arg;
+        prelude.add(`function ${factory}<T extends number>(tag: T) { return <V>(${arg}: V) => ({ tag, ${arg} }); }`);
+        return factory+"("+tag+")";
+      }
       return arg + " => " + (tokens[pos + 1] === "{" ? "(" + taggedLiteral() + ")" : guard());
     }
     if (peek()==="matches" && tokens[pos+1]==="!") return matchesExpression();
@@ -2615,6 +2625,45 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [indent + "const " + name + " = " + value + ";", indent + "if (" + name + " === null) " + exit + ";"];
   }
 
+  // Two character lookaheads and an optional callback. Only accept
+  // Some bindings that narrow the existing callback without renaming it.
+  function lookaheadMatch(indent:string):string[] {
+    expect("(");
+    const first=atom();
+    expect(",");
+    const second=atom();
+    expect(",");
+    const callback=ident();
+    sequence(")","{");
+    const lines=[indent+"const first = "+first+", second = "+second+";"];
+    while (!take("_")) {
+      const patterns:string[]=[];
+      do {
+        expect("(");
+        const tests:string[]=[];
+        for (const name of ["first","second"]) {
+          if (!take("_")) tests.push(name+" === "+character());
+          expect(",");
+        }
+        if (!take("_")) {
+          sequence("Some","(",callback,")");
+          tests.push(callback+" !== null");
+        }
+        expect(")");
+        if (!tests.length) throw new SyntaxError("空的游標條件");
+        patterns.push(tests.join(" && "));
+      } while (take("|"));
+      sequence("=>","{");
+      lines.push(indent+"if ("+patterns.join(" || ")+") {",...tokenBlock(indent+"    "),indent+"}");
+      expect("}");
+      take(",");
+    }
+    expect("=>");
+    lines.push(indent+"return "+tokenValue()+";");
+    sequence(",","}");
+    return lines;
+  }
+
   // Scalar patterns in statement matches and tail matches. Bind the subject
   // once so that peek/consume expressions are never repeated by the guards.
   function scalarMatch(indent: string): string[] {
@@ -2678,7 +2727,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push(indent + (peek() === ";" ? "return;" : "return " + atom() + ";"));
         expect(";");
       } else if (take("match")) {
-        lines.push(...scalarMatch(indent));
+        lines.push(...(peek()==="("?lookaheadMatch(indent):scalarMatch(indent)));
       } else if (take("let")) {
         if (peek() === "Some") {
           lines.push(...letSomeElse(indent));
@@ -2927,11 +2976,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (access === "public") visibility();
       expect("fn");
       const method = ident();
-      partialSignature = partialMethods?.has(method) ?? false;
+      const declaration = partialMethods?.has(method) ?? false;
+      partialSignature = true;
       const params = parameters(true);
       const result = take("->") ? ": " + type() : "";
-      if (partialSignature) {
-        partialSignature = false;
+      partialSignature = false;
+      if (declaration) {
         expect(";");
         lines.push(`    ${access} ${method}(${params.join(", ")})${result} { throw Error("untranslated: ${method}"); }`);
         continue;

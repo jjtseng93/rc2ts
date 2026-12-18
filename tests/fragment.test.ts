@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { functionFragment } from "../src/fragment";
 import { lexerFragment } from "../src/lexer-fragment";
-import { FrontmatterAllowed, TokenKind, tokenize } from "../output/rustc_lexer/src/lib.partial";
+import { FrontmatterAllowed, TokenKind, LiteralKind, tokenize } from "../output/rustc_lexer/src/lib.partial";
 
 test("fragment selection follows named definitions and retains method signatures", () => {
   const source = `#[inline]
@@ -24,7 +24,7 @@ test("the checked-in partial lexer regenerates from compiler and rejects missing
   expect(await Bun.file(target).text()).toBe(ts);
   const scan = (s: string) => [...tokenize(s, FrontmatterAllowed.Yes)];
   for (const [input, method] of [["---", "frontmatter"], ["//", "line_comment"], ["/*", "block_comment"],
-    ["b", "c_or_byte_string"], ["0", "number"], ["'a", "lifetime_or_char"], ['r""', "raw_double_quoted_string"]]) {
+    ["b'x'", "single_quoted_string"], ['br""', "raw_double_quoted_string"], ["0", "number"], ["'a", "lifetime_or_char"], ['r""', "raw_double_quoted_string"]]) {
     expect(() => scan(input)).toThrow("untranslated: " + method);
   }
   const input = await Bun.file(import.meta.dir + "/../examples/hello.rs").text();
@@ -34,4 +34,17 @@ test("the checked-in partial lexer regenerates from compiler and rejects missing
   expect(tokens[11].kind).toMatchObject({tag: TokenKind.Literal});
   expect(tokens[11].len).toBe(Buffer.byteLength('"你好👩🏽‍💻"'));
   expect(tokens.reduce((n, t) => n + t.len, 0)).toBe(Buffer.byteLength(source));
+});
+
+test("lookahead distinguishes b/c identifiers from byte and C string constructors",()=>{
+  const scan=(s:string)=>[...tokenize(s,FrontmatterAllowed.Yes)];
+  for(const text of ["b","c","crab","bravo","c中文","b變數"]) {
+    expect(scan(text)).toEqual([{kind:TokenKind.Ident,len:Buffer.byteLength(text)}]);
+  }
+  for(const [prefix,tag] of [["b",LiteralKind.ByteStr],["c",LiteralKind.CStr]] as const) {
+    for(const terminated of [true,false]) {
+      const text=prefix+'"abc'+(terminated?'"':"");
+      expect(scan(text)).toEqual([{kind:{tag:TokenKind.Literal,kind:{tag,terminated},suffix_start:text.length},len:text.length}]);
+    }
+  }
 });

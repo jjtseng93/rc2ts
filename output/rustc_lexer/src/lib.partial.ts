@@ -1,4 +1,6 @@
 // Partial translation by rc2ts. Unsupported methods throw.
+function $make_terminated<T extends number>(tag: T) { return <V>(terminated: V) => ({ tag, terminated }); }
+function $make_n_hashes<T extends number>(tag: T) { return <V>(n_hashes: V) => ({ tag, n_hashes }); }
 import { type u32, type Tag, type Variant, type u8, type Tagged, str, type FromFn, std, type usize, memchr, match, debug_assert, UnicodeEmoji, type Chars, unicode_ident, unicode_properties, type Option, type bool, type char } from "../../../src/compat";
 
 /// Parsed token.
@@ -532,9 +534,9 @@ export class Cursor {
                 return self.ident_or_unknown_prefix(false);
             }
             // Byte literal, byte string literal, raw byte string literal or identifier.
-            if (c === 'b') return self.c_or_byte_string(terminated => ({ tag: LiteralKind.ByteStr, terminated }), n_hashes => ({ tag: LiteralKind.RawByteStr, n_hashes }), terminated => ({ tag: LiteralKind.Byte, terminated }));
+            if (c === 'b') return self.c_or_byte_string($make_terminated(LiteralKind.ByteStr), $make_n_hashes(LiteralKind.RawByteStr), $make_terminated(LiteralKind.Byte));
             // c-string literal, raw c-string literal or identifier.
-            if (c === 'c') return self.c_or_byte_string(terminated => ({ tag: LiteralKind.CStr, terminated }), n_hashes => ({ tag: LiteralKind.RawCStr, n_hashes }), null);
+            if (c === 'c') return self.c_or_byte_string($make_terminated(LiteralKind.CStr), $make_n_hashes(LiteralKind.RawCStr), null);
             // Identifier (this should be checked after other variant that can
             // start as identifier).
             if (is_id_start(c)) return self.ident_or_unknown_prefix(false);
@@ -643,11 +645,47 @@ export class Cursor {
         return TokenKind.InvalidIdent;
     }
 
-    private c_or_byte_string(mk_kind: (x: bool) => LiteralKindValue, mk_kind_raw: (x: Option<u8>) => LiteralKindValue, single_quoted: Option<(x: bool) => LiteralKindValue>): TokenKind { throw Error("untranslated: c_or_byte_string"); }
+    private c_or_byte_string(mk_kind: (x: bool) => LiteralKindValue, mk_kind_raw: (x: Option<u8>) => LiteralKindValue, single_quoted: Option<(x: bool) => LiteralKindValue>): TokenKind {
+        const self = this;
+        const first = self.first(), second = self.second();
+        if (first === '\'' && single_quoted !== null) {
+            self.bump();
+            const terminated = self.single_quoted_string();
+            const suffix_start = self.pos_within_token();
+            if (terminated) {
+                self.eat_literal_suffix();
+            }
+            const kind = single_quoted(terminated);
+            return { tag: TokenKind.Literal, kind, suffix_start };
+        }
+        if (first === '"') {
+            self.bump();
+            const terminated = self.double_quoted_string();
+            const suffix_start = self.pos_within_token();
+            if (terminated) {
+                self.eat_literal_suffix();
+            }
+            const kind = mk_kind(terminated);
+            return { tag: TokenKind.Literal, kind, suffix_start };
+        }
+        if (first === 'r' && second === '"' || first === 'r' && second === '#') {
+            self.bump();
+            const res = self.raw_double_quoted_string(2);
+            const suffix_start = self.pos_within_token();
+            if (res.is_ok()) {
+                self.eat_literal_suffix();
+            }
+            const kind = mk_kind_raw(res.ok());
+            return { tag: TokenKind.Literal, kind, suffix_start };
+        }
+        return self.ident_or_unknown_prefix(false);
+    }
 
     private number(first_digit: char): LiteralKindValue { throw Error("untranslated: number"); }
 
     private lifetime_or_char(): TokenKind { throw Error("untranslated: lifetime_or_char"); }
+
+    private single_quoted_string(): bool { throw Error("untranslated: single_quoted_string"); }
 
     /// Eats double-quoted string and returns true
     /// if string is terminated.

@@ -130,3 +130,12 @@ test("proc macro groups skip both delimiters and preserve the inner stream",()=>
   expect(cursor.next_and_bump().first.kind).toBe(K.Eof);
   expect(cursor.depth()).toBe(0);
 });
+
+test("ordinary b and c identifiers survive token cursor traversal",()=>{
+  const cursor=TokenCursor.new(read("a >>= b c中文"));
+  expect(cursor.next_and_bump().first.kind).toMatchObject({first:"a"});
+  expect(cursor.next_and_bump().first.kind).toBe(K.ShrEq);
+  expect(cursor.next_and_bump().first.kind).toMatchObject({first:"b"});
+  expect(cursor.next_and_bump().first.kind).toMatchObject({first:"c中文"});
+  expect(cursor.next_and_bump().first.kind).toBe(K.Eof);
+});

@@ -10,10 +10,10 @@ export async function lexerFragment() {
   const file = resolve(root, "rustc_lexer/src/lib.rs");
   const target = resolve(output, "rustc_lexer/src/lib.partial.ts");
   const resolver = moduleIndex(root, output).resolver(file, target, () => undefined);
-  const declarations = ["frontmatter", "line_comment", "block_comment", "c_or_byte_string",
+  const declarations = ["frontmatter", "line_comment", "block_comment", "single_quoted_string",
     "number", "lifetime_or_char", "raw_double_quoted_string"];
   const fragment = functionFragment(await Bun.file(file).text(), [
-    "strip_shebang", "validate_raw_str", "single_quoted_string", "guarded_double_quoted_string",
+    "strip_shebang", "validate_raw_str", "guarded_double_quoted_string",
     "raw_string_unvalidated", "eat_decimal_digits", "eat_hexadecimal_digits", "eat_float_exponent",
   ], declarations);
   const ts = translate(fragment, target, resolver, new Set(declarations));
