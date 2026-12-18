@@ -89,3 +89,12 @@ export class Stack<T> {
   pop() { return this.values.pop()??null; }
   push(value:T) { this.values.push(value); }
 }
+
+// Destructure a visible TokenTree::Delimited after the opening token check.
+export function Delimited<A,B,C,D>(tree:Quad<A,B,C,D>|Pair<unknown,unknown>) {
+  if(!(tree instanceof Quad) || typeof tree.third!=="number") throw Error("expected visible delimiter");
+  return {dspan:tree.first,delim:tree.third,tokens:tree.fourth};
+}
+
+export {assert,Box} from "./compat";
+export function unexpected_any():never { throw new SyntaxError("unexpected token"); }

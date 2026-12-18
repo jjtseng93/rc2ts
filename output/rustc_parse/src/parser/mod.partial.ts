@@ -1,10 +1,9 @@
+import { DelimArgs } from "../../../rustc_ast/src/ast.partial";
 import { Token, TokenKind as K, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
 import { Spacing, TokenCursor, TokenStream, TokenTree } from "../../../rustc_ast/src/tokenstream.partial";
-import { TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
+import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
 import { Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, token_eq } from "../../../../src/parse-compat";
-import { Pair, Quad, Vec, Option, debug_assert } from "../../../../src/stream";
-
-import { assert } from "../../../../src/compat";
+import { Pair, Quad, Vec, Option, Ok, debug_assert, assert, Box, Delimited, unexpected_any } from "../../../../src/stream";
 
 export enum Capturing {
     No,
@@ -164,6 +163,22 @@ export class Parser {
         self.inlined_bump_with(next);
     }
 
+    parse_delim_args(): Box<DelimArgs> {
+        let self = this;
+        let args = self.parse_delim_args_inner();
+        if (args !== null) {
+            return Ok(Box.new(args));
+        } else { return unexpected_any(); }
+    }
+
+    parse_delim_args_inner(): Option<DelimArgs> {
+        let self = this;
+        let delimited = self.check(exp.OpenParen) || self.check(exp.OpenBracket) || self.check(exp.OpenBrace);
+        if (!delimited) return null;
+        let { dspan, delim, tokens } = Delimited(self.parse_token_tree());
+        return new DelimArgs(dspan, delim, tokens);
+    }
+
     public parse_token_tree(): TokenTree {
         let self = this;
         if (open_delim(self.token.kind) !== null) {
@@ -209,5 +224,15 @@ export class Parser {
             }
         }
         return TokenStream.new(result);
+    }
+
+    public clear_expected_token_types() {
+        let self = this;
+        self.expected_token_types.clear();
+    }
+
+    public approx_token_stream_pos(): u32 {
+        let self = this;
+        return self.num_bump_calls;
     }
 }

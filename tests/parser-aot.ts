@@ -1,4 +1,5 @@
-import {Pair,Quad} from "../src/stream";
+import {Pair} from "../src/stream";
+import {MacCall,Path} from "../output/rustc_ast/src/ast.partial";
 import {Token,TokenKindValue} from "../output/rustc_ast/src/token.partial";
 import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
@@ -23,9 +24,9 @@ const mac=p.token.ident();
 if(!mac)throw Error("macro");
 p.bump();
 if(!p.eat(exp.Bang))throw Error("bang");
-const args=p.parse_token_tree();
-if(!(args instanceof Quad) || !p.check(exp.Semi))throw Error("args");
-const token=args.fourth.get(0);
+const call=new MacCall(Path.from_ident(mac.id),p.parse_delim_args());
+if(!call.args.need_semicolon() || !p.check(exp.Semi))throw Error("args");
+const token=call.args.tokens.get(0);
 if(!(token instanceof Pair))throw Error();
 const tok=token.first;
 if(!(tok instanceof Token))throw Error("literal");
@@ -33,7 +34,10 @@ function readLiteral(k:TokenKindValue){
  if(typeof k==="object" && "value" in k && k.tag===K.Literal) return k.value.symbol;
  throw Error("literal");
 }
-console.log(name.id.name,mac.id.name,readLiteral(tok.kind));
+const id=call.path.as_single_argless_ident();
+if(!id || call.path.is_global())throw Error("path");
+const span=call.span();
+console.log(name.id.name,id.name,readLiteral(tok.kind),span.lo,span.hi);
 const rest=p.parse_tokens();
 if(rest.len()!==1 || !p.eat(exp.CloseBrace) || !p.check(exp.Eof))throw Error("end");
-console.log(p.num_bump_calls,p.token.span.lo,p.token.span.hi);
+console.log(p.approx_token_stream_pos(),p.token.span.lo,p.token.span.hi);

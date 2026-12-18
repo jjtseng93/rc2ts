@@ -110,11 +110,37 @@ function parameter(p:Tokens) {
   return binding+": "+type(p.slice(colon+1));
 }
 
+// Lower a lazy bool::then closure without allocating a callback. The failed
+// destructuring branch is unreachable once the opening token was checked.
+function thenBlock(t:Tokens) {
+  const end=top(t,";"),guard=t[1];
+  check(t[0]==="let" && t[2]==="=" && t.slice(end+1,end+7).join("")===guard+".then(||{" && t.slice(-2).join("")==="})",t);
+  const conditions=parts(t.slice(3,end),"||").map(c=>{
+    const call=/^(\w+)\.(\w+)\(exp!\((\w+)\)\)$/.exec(c.join(""));
+    check(call,c);
+    return call[1]+"."+call[2]+"(exp."+call[3]+")";
+  });
+  const block=t.slice(end+7,-2),otherwise=top(block,"else"),semi=top(block,";");
+  check(block.slice(0,5).join("")==="letTokenTree::Delimited(" && block.slice(otherwise,semi).join("")==="else{unreachable!()}",block);
+  const close=groupEnd(block,4),names=parts(block.slice(5,close-1)).map(n=>n.join(""));
+  check(names.length===4 && names[1]==="_" && block[close]==="=",block);
+  const init=block.slice(semi+1);
+  check(init[1]==="{" && init.slice(2,-1).join("")===[names[0],names[2],names[3]].join(","),init);
+  return ["let "+guard+" = "+conditions.join(" || ")+";",
+    "if (!"+guard+") return null;",
+    "let { "+["dspan","delim","tokens"].map((field,i)=>{
+      const name=names[[0,2,3][i]];
+      return name===field?field:field+": "+name;
+    }).join(", ")+" } = Delimited("+
+      expr(block.slice(close+1,otherwise))+");",
+    "return new "+init[0]+"("+init.slice(2,-1).join("").replaceAll(",",", ")+");"];
+}
+
 function render(m:ReturnType<typeof item>,source:string[],required:Map<string,string>) {
   const {head,body}=m;
   const fn=head.indexOf("fn"),name=head[fn+1],end=groupEnd(head,fn+2);
   const params=parts(head.slice(fn+3,end-1));
-  const result=type(head.slice(end+1));
+  const result=type(head.slice(end+1)).replace(/^PResult<'a,(.*)>$/,"$1");
   const code:string[]=[];
   let projection=body;
   if(name==="new") {
@@ -153,7 +179,15 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
         if(type(types[i])==="Token") code.push('if (!('+binding[0]+' instanceof Token)) throw Error("token");');
       }
     }
-    code.push(...statements(body,!!result,tuple));
+    if(body.slice(0,3).join("")==="ifletSome") {
+      const open=top(body,"{"),close=groupEnd(body,open);
+      check(body[3]==="(" && body[5]===")" && body[6]==="=" &&
+        body.slice(close).join("")==="else{self.unexpected_any()}",body);
+      code.push("let "+body[4]+" = "+expr(body.slice(7,open))+";",
+        "if ("+body[4]+" !== null) {","    return "+expr(body.slice(open+1,close-1))+";",
+        '} else { return unexpected_any(); }');
+    } else if(body.includes("then")) code.push(...thenBlock(body));
+    else code.push(...statements(body,!!result,tuple));
   }
   source.push(head.join(" ")+" { "+projection.join(" ")+" }");
   const signature=(head[0]==="pub"?"public ":"")+(name==="new"?"static ":"")+name+
@@ -171,16 +205,16 @@ export async function parserFragment(input?:string) {
     return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
   }
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["use rustc_ast::token::{self,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
+  const source=["use rustc_ast::DelimArgs;use rustc_errors::PResult;use crate::exp;","use rustc_ast::token::{self,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
     "use rustc_session::parse::ParseSess;use rustc_span::{ErrorGuaranteed,Span,Symbol};use token_type::TokenTypeSet;pub use token_type::{ExpKeywordPair,ExpTokenPair,TokenType};"];
   const out=[
+    'import { DelimArgs } from "'+path("DelimArgs")+'";',
     'import { Token, TokenKind as K, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind")+'";',
     'import { Spacing, TokenCursor, TokenStream, TokenTree } from "'+path("TokenCursor","TokenStream","Spacing","TokenTree")+'";',
-    'import { TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
+    'import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
     'import { Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, token_eq } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
-    'import { Pair, Quad, Vec, Option, debug_assert } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
+    'import { Pair, Quad, Vec, Option, Ok, debug_assert, assert, Box, Delimited, unexpected_any } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
   ];
-  out.push('import { assert } from "'+modulePath(target,resolve(import.meta.dir,"compat"))+'";',"");
   const capturing=item(t,"enum","Capturing"),state=item(t,"struct","CaptureState");
   const active=parts(state.body).find(p=>p[0]==="capturing");
   check(active,state.body);
@@ -212,7 +246,7 @@ export async function parserFragment(input?:string) {
   source.push("}",impl.head.join(" ")+" {");
   for(const name of ["new","may_recover","check","check_noexpect","eat_noexpect","eat","check_keyword",
     "eat_keyword","eat_keyword_noexpect","eat_forced_keyword_noexpect","check_or_expected","check_ident",
-    "bump_with","inlined_bump_with","bump","parse_token_tree","clone_enclosing_delim","parse_tokens"]) {
+    "bump_with","inlined_bump_with","bump","parse_delim_args","parse_delim_args_inner","parse_token_tree","clone_enclosing_delim","parse_tokens","clear_expected_token_types","approx_token_stream_pos"]) {
     const start=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);
     if(impl.body.slice(start-4,start).join("")==="pub(crate)") source.push("pub(crate)");
     out.push("",render(item(impl.body,"fn",name),source,required));

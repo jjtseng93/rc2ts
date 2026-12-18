@@ -10,7 +10,7 @@ function verify(ok:unknown,t:Tokens):asserts ok {
   if(!ok) throw SyntaxError("不支援的 token_type 語法 "+t.slice(0,24).join(" "));
 }
 
-function symbols(source:Tokens) {
+export function symbols(source:Tokens) {
   const body=item(source,"symbols","!").body;
   const table=new Map<string,string>();
   for(const [group,ns] of [["Keywords","kw"],["Symbols","sym"]]) {

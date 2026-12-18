@@ -4139,3 +4139,11 @@ rustc_lexer 片段 61.30%。重建五個片段，86 檔 strict 和 55 項測試�
 ARM64 原生預檢起初 causes 6。把 clone 改成靜態呼叫的候選讓 tokenstream.rs 降至 59.71%，未採用。直接共用唯讀 tuple 會違反既有副本測試。最終 Pair 和 Quad 共用 cloneTuple 入口並各自建立副本，Vec.get 先檢查範圍，測試讀取常值時確認 value 欄位與 tag。原始 tokenstream 翻譯不變。
 
 96 檔 strict、10 個測試檔 65 項通過。parser、cursor、tree 在 ARM64 Native AOT 都是 causes 0、unknown 0、guarded 0。ARM64 Bun、原生執行檔與 QEMU x64 Bun 對 hello.rs 均讀到 main、println、Hello, world!，另驗證中文名稱和 emoji。測試程式依序呼叫 Parser 方法並印出讀取結果，仍需翻譯 DelimArgs、巨集與函式語法樹及後續編譯流程。
+
+### 語法樹的路徑與巨集參數
+
+`bun src/ast-fragment.ts` 從 ast.rs 翻譯 Path、PathSegment、MacCall、DelimArgs 的欄位與選取的方法，並產生 MacCallStmt、MacStmtStyle、Stmt、Block、函式簽名與 Crate 等結構宣告。PathRoot 由上游 symbols! 取得。NodeId 採 newtype_index 的預設最大值作為 DUMMY_NODE_ID。未翻譯的欄位型別仍使用不透明宣告。只選取路徑及巨集節點的早期手寫候選為 56.80%。含函式和區塊資料結構的生成版為 61.21%，在 MacCall.span 呼叫 entire 前確認 DelimSpan 後為 **60.23%**，AOT 的 unknown 由 1 降至 0。
+
+`bun src/parser-fragment.ts` 加入 parse_delim_args、parse_delim_args_inner、clear_expected_token_types 和 approx_token_stream_pos。直接展開 tuple 檢查的初版為 58.79%。改用共用 Delimited 解構函式，保留惰性求值及 Ok(Box.new(args))，片段為 **60.46%**。缺少括號時記錄預期項目，外層以 SyntaxError 回報，尚未移植 unexpected_any 的診斷復原。
+
+100 檔 strict 及 11 個測試檔 69 項通過。parser 測試 ARM64 原生 causes 0、unknown 0、guarded 0、proven 326。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 都讀到 main、println、Hello, world!，呼叫範圍 [16,41)。中文名稱及中👩🏽‍💻 的呼叫範圍為 [13,42)。三種括號、巢狀參數及分號規則已測。MacCall 仍由測試組裝，下一步是由 stmt.rs 的 parse_stmt_mac 建立陳述式。
