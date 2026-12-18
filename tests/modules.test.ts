@@ -17919,6 +17919,44 @@ test("macro rule imports follow defining crates and forwarded tokens without sel
       expect(rows?.[2]).toMatchObject({provider,kind:"trait",path:["$crate","inner","Action"]});
       expect(rows?.at(-1)?.provider).toBeUndefined();
       expect(rows?.at(-1)?.error).toBeDefined();
+      const cycle=idx.resolveMacroInvocationImports(file,["imported"],["arg"]);
+      expect(cycle?.unresolved).toHaveLength(1);
+      expect(cycle?.selected.map(r=>r.rule)).toEqual([2,1]);
+      expect(cycle?.imports.map(r=>r.local)).toEqual(arch==="aarch64"?["_","Kind","Secret"]:["_","Secret"]);
     }
+  });
+});
+
+test("macro invocation imports preserve defining crates across forwarded blocks and distinguish a trailing comma",async()=>{
+  await fixture({
+    "backend/Cargo.toml":library.replace("library","backend"),
+    "backend/src/lib.rs":`
+      pub struct Backend;
+      #[macro_export] macro_rules! relay {
+        ($b:block, $e:expr) => { $crate::relay!($b,$e,) };
+        ($b:block, $e:expr,) => {{ use $crate::Backend; $b }};
+      }`,
+    "library/Cargo.toml":library+'\n[dependencies]\nbackend={path="../backend"}',
+    "library/src/lib.rs":`
+      pub use backend::relay;
+      pub struct Front;
+      #[macro_export] macro_rules! entry {
+        (skip) => {{}};
+        ($name:ident, $e:expr) => { $crate::relay!({ use $crate::$name; }, $e) };
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":"use renamed::entry as invoke; pub struct Front; pub struct Backend;"
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const run=(s:string)=>idx.resolveMacroInvocationImports(file,["invoke"],rustTokens(s));
+    const result=run("Front, f(1, 2)");
+    expect(result?.selected.map(s=>s.rule)).toEqual([2,1,2]);
+    expect(result?.unresolved).toEqual([]);
+    expect(result?.imports.map(r=>[r.local,r.provider])).toEqual([
+      ["Backend",join(root,"backend/src/lib.rs")],["Front",join(root,"library/src/lib.rs")]
+    ]);
+    expect(run("skip")?.imports).toEqual([]);
+    expect(run("Front, move |x,y| f(x,y)")?.selected.map(s=>s.rule)).toEqual([2,1,2]);
+    expect(run("Front, 1, 2")?.unresolved).toHaveLength(1);
   });
 });

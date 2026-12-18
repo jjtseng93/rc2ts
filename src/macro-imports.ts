@@ -12,9 +12,10 @@ const repeats = (s: string) => ["*","+","?"].includes(s);
 
 // Inventory potential imports in a rule without inventing values for
 // metavariables. Never inspect tokens consumed by a different macro.
-export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>) {
-  const uses:Use[]=[],helpers=new Set<string>();
-  const tokens=rule.expansion;
+export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false) {
+  const uses:Use[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[]}[]=[];
+  const tokens=expanded ? configure(rule.expansion,flags,true) : rule.expansion;
+  const site=(token:string)=>token==="$crate" ? "crate" : token?.startsWith("$crate:") ? token : undefined;
   const forwarded=new Set<string>();
   for(let i=0;i<rule.pattern.length;i++) {
     const p=rule.pattern;
@@ -27,11 +28,11 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
       i=groupEnd(tokens,i+1);
       continue;
     }
-    if(tokens[i]==="use" && tokens[i+1]==="$" && tokens[i+2]==="crate") {
+    if(tokens[i]==="use" && (expanded ? site(tokens[i+1]) : tokens[i+1]==="$" && tokens[i+2]==="crate")) {
       const end=itemEnd(tokens,i);
-      const tail=tokens.slice(i+3,end);
+      const tail=tokens.slice(i+(expanded?2:3),end);
       if(!tail.includes("$") && tokens[end-1]===";") {
-        const statement=[...tokens.slice(attrs ?? i,i),"use",origin,...tail];
+        const statement=[...tokens.slice(attrs ?? i,i),"use",expanded ? site(tokens[i+1])! : origin,...tail];
         const configured=configure(statement,flags,true);
         if(configured[0]==="use") readDirective(configured,0,{uses,modules:[]});
       }
@@ -46,7 +47,9 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     }
     if(tokens[i]==="!" && opener(tokens[i+1])) {
       const end=groupEnd(tokens,i+1);
-      if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
+      if(expanded && site(tokens[i-3]) && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
+        calls.push({origin:site(tokens[i-3])!,name:tokens[i-1],args:tokens.slice(i+2,end-1)});
+      } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         for(let j=i+2;j<end-1;j++)
           if(tokens[j]==="$" && forwarded.has(tokens[j+1])) helpers.add(tokens[i-1]);
       }
@@ -55,7 +58,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     }
     i++;
   }
-  return {uses,helpers};
+  return {uses,helpers,calls};
 }
 
 // The sysroot declares built-ins with the same signature for attributes
@@ -251,8 +254,19 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         const stop = pattern[i+4] === "$" ? pattern[i+6] : pattern[i+4] ?? separator;
         // In $( $value:expr ),+ ; the last expression ends at the
         // enclosing semicolon. A semicolon inside a group stays opaque.
-        pos=expressionEnd(args,pos,stop,adjacent && i+4===pattern.length);
-        if (pos<=start) return -1;
+        // Even the final expr must leave a trailing comma for a different
+        // arm. Skip a closure's parameters before looking for that comma.
+        let body=pos;
+        if(args[body]==="async") body++;
+        if(args[body]==="move") body++;
+        if(args[body]==="|") {
+          body++;
+          while(body<args.length && args[body]!=="|") body=opener(args[body]) ? groupEnd(args,body) : body+1;
+          if(body>=args.length) return -1;
+          body++;
+        } else body=pos;
+        pos=expressionEnd(args,body,stop || ",",adjacent && i+4===pattern.length);
+        if (pos<=body) return -1;
       }
       else if ((kind === "ident" || kind === "ty") && identifierToken(args[pos])) pos++;
       else if (kind === "literal" && /^(?:["'0-9]|true$|false$)/.test(args[pos] ?? "")) pos++;
@@ -338,12 +352,17 @@ function expand(body:string[], env:Captures, out:string[], origin:string, index 
 }
 
 export function expandImports(rules: Rule[], args: string[], origin = "crate"): string[] | undefined {
-  for (const rule of rules) {
+  return selectImportRule(rules,args,origin)?.tokens;
+}
+
+export function selectImportRule(rules: Rule[], args: string[], origin:string) {
+  for (let i=0;i<rules.length;i++) {
+    const rule=rules[i];
     const env: Captures = new Map();
     if (match(rule.pattern,args,0,env) !== args.length) continue;
     const out: string[] = [];
     expand(rule.expansion,env,out,origin);
-    return out;
+    return {rule:i+1,tokens:out};
   }
 }
 

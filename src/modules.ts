@@ -40,7 +40,7 @@ import { quoteExpander, tryTemplate } from "./quote-imports";
 import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
-import { type Rule, importRules, expandImports, builtinMacroKinds, definingCrateImports } from "./macro-imports";
+import { type Rule, importRules, expandImports, builtinMacroKinds, definingCrateImports, selectImportRule } from "./macro-imports";
 import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -8021,30 +8021,36 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   // These are conditional on the selected arm. Keep them separate from
   // the resolved imports of the caller until actual arguments are known.
-  function ruleImports(scope:Scope,root:SymbolDef) {
+  function importRows(scope:Scope,macro:string,rule:number,uses:Use[]) {
     type Entry={macro:string;rule:number;path:string[];local:string;glob:boolean;
       provider?:string;kind?:string;error?:string};
     const result:Entry[]=[];
+    for(const use of uses) {
+      const row:Entry={macro,rule,path:["$crate",...use.path.slice(1)],local:use.local,glob:use.glob};
+      try {
+        const target=checkedImport(scope,use,[]);
+        if(target && !target.def.inferred) {
+          row.provider=pathResult(target).file;
+          row.kind=target.def.kind;
+        }
+      } catch(e) {
+        if (!(e instanceof SyntaxError)) throw e;
+        row.error=e.message;
+      }
+      result.push(row);
+    }
+    return result;
+  }
+
+  function ruleImports(scope:Scope,root:SymbolDef) {
+    const result:ReturnType<typeof importRows>=[];
     const pending=new Set([root]);
     for (const def of pending) {
       const origin=macroOrigin(def.owner.crate,scope.crate);
       const macro=rustPath(def.owner,def.name);
       for(const [i,rule] of (def.macroRules?.length ? def.macroRules : def.expressionRules ?? []).entries()) {
         const {uses,helpers}=definingCrateImports(rule,origin,scope.crate.cfg);
-        for(const use of uses) {
-          const row:Entry={macro,rule:i+1,path:["$crate",...use.path.slice(1)],local:use.local,glob:use.glob};
-          try {
-            const target=checkedImport(scope,use,[]);
-            if(target && !target.def.inferred) {
-              row.provider=pathResult(target).file;
-              row.kind=target.def.kind;
-            }
-          } catch(e) {
-            if (!(e instanceof SyntaxError)) throw e;
-            row.error=e.message;
-          }
-          result.push(row);
-        }
+        result.push(...importRows(scope,macro,i+1,uses));
         for(const name of helpers) {
           const next=macroPath(scope,[origin,name],new Set());
           if(next?.def.kind==="macro" && next.def.owner.crate===def.owner.crate) pending.add(next.def);
@@ -8052,6 +8058,42 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
     }
     return result;
+  }
+
+  // Concrete arguments can select a different arm on each recursive call.
+  // Keep the definition-site marker distinct from a caller-supplied crate.
+  function resolveMacroInvocationImports(file:string,path:string[],args:string[]) {
+    const scope=locate(resolve(file)),root=macroPath(scope,path.map(identifierName),new Set());
+    if(!root || root.def.kind!=="macro") return;
+    const imports:ReturnType<typeof importRows>=[];
+    const selected:{macro:string;rule:number}[]=[];
+    const unresolved=new Set<string>();
+    const seen=new Set<string>(),active=new Set<string>();
+    function visit(def:SymbolDef,input:string[],depth:number) {
+      const macro=rustPath(def.owner,def.name);
+      const key=JSON.stringify([def.owner.file,macro,input]);
+      if(active.has(key)) { unresolved.add(macro); return; }
+      if(seen.has(key)) return;
+      if(depth>=128 || seen.size>=4096) { unresolved.add(macro); return; }
+      seen.add(key);
+      const rules=def.macroRules?.length ? def.macroRules : def.expressionRules ?? [];
+      const origin=macroOrigin(def.owner.crate,scope.crate);
+      const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin);
+      if(!choice) { unresolved.add(macro); return; }
+      selected.push({macro,rule:choice.rule});
+      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true);
+      imports.push(...importRows(scope,macro,choice.rule,uses));
+      active.add(key);
+      for(const call of calls) {
+        const helper=macroPath(scope,[call.origin,call.name],new Set());
+        if(helper?.def.kind==="macro")
+          visit(helper.def,call.args,depth+1);
+        else unresolved.add(call.origin+"::"+call.name);
+      }
+      active.delete(key);
+    }
+    visit(root.def,args,0);
+    return {selected,imports,unresolved:[...unresolved]};
   }
 
   function resolveMacroRuleImports(file:string,path:string[]) {
@@ -8965,5 +9007,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, resolveMacroRuleImports, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, resolveMacroRuleImports, resolveMacroInvocationImports, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }

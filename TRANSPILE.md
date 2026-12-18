@@ -3740,3 +3740,9 @@ ARM64 與 x64 各三處屬性輸入都找到五筆可能的匯入。span 第 2�
 ## 2026-12-18 · 未引入的絕對 crate 路徑（已解決）
 
 在 no_core 下查詢 ::std 等單段絕對路徑失敗後，關聯成員查找曾把空前綴當作獨立的 :: 匯入，導致例外。現在只有具備接收者的路徑才會進入這一步。已用 Cranelift 的 mini_core_hello_world.rs 與明確替標準庫改名的測試確認，保留原有非法 use 的診斷。
+
+## 2026-12-18 · 依實參追蹤巨集內匯入（部分解決）
+
+新增依實際參數選擇第一條符合規則的查詢，跨 crate 重新匯出和轉交區塊時保留每個 $crate 的來源。原先最末 expr 會吞掉結尾逗號，讓 metadata 巨集重複選到同一條規則。現在區分結尾逗號、群組和閉包參數中的逗號，並回報循環。
+
+使用 rustc_expand/src/mbe/macro_rules.rs 的 trace_span!("Matching arm", %i) 在 ARM64、x64 驗證。兩邊從 trace_span 第 7 條進入 span 第 3 條，定位 Callsite、debug、display、Value 並找到 tracing_core 的 metadata 第 2 條。這是直接呼叫的結果。三處 instrument 的參數還需要由程序巨集產生。4 項相關測試共 55 個斷言及 314 檔嚴格檢查通過。兩架構重建各 43 個 TS，輸出與未支援檔案診斷皆與先前相同，未新增 AOT 結果。
