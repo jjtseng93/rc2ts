@@ -253,7 +253,7 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 `resolveQuotePathsAt` 可追蹤 synstructure 的 `bound_impl` 與 `gen_impl` 尾端直接產生的限定路徑。例如 [type_foldable.rs](compiler/rustc_macros/src/type_foldable.rs) 的 `quote!(::rustc_middle::ty::TypeFoldable<::rustc_middle::ty::TyCtxt<'tcx>>)`，可從兩個開頭的 `::` 分別查詢 trait 和泛型引數的來源。對 trait 路徑和產生的方法，每個套用 derive 的型別計一次，包含無欄位的 struct。對逐欄位產生的呼叫，仍依實際欄位數計算。
 
-在 [serialize.rs](compiler/rustc_macros/src/serialize.rs) 中，`add_impl_generic(parse_quote! { #decoder_ty: ::rustc_span::BlobDecoder })` 的約束只屬於 `BlobDecodable`。即使不同 derive 都把結構傳給同一個實作函式，`resolveQuotePathsAt` 仍按加入約束的函式分開查詢。
+在 [serialize.rs](compiler/rustc_macros/src/serialize.rs) 中，`add_impl_generic(parse_quote! { #decoder_ty: ::rustc_span::BlobDecoder })` 的約束只屬於 `BlobDecodable`。即使不同 derive 都把結構傳給同一個實作函式，`resolveQuotePathsAt` 仍按加入約束的函式分開查詢。列舉標籤則依啟用的變體數選擇方法，2 至 254 個使用 `read_u8` 和 `emit_u8`，255 個以上使用 `read_usize` 和 `emit_usize`。
 
 對 [Lift_Generic](compiler/rustc_type_ir_macros/src/lib.rs) 使用的 `parse_quote! { <#param as ::rustc_type_ir::lift::Lift<J>>::Lifted }`，查詢器會追蹤產生的關聯型別，並在展開紀錄中提供 `receiver` 和 `parameter`。例如 [Binder<I, T>](compiler/rustc_type_ir/src/binder.rs) 會記錄 `Binder` 和 `T`。`I` 由訪問器的另一個分支處理。宣告帶預設值的型別參數仍會保留，生命週期與 const 參數則不列入。這項支援限於可追蹤到 `split_for_impl`、型別參數訪問器和最終 `bound_impl` 的樣板。
 

@@ -15973,3 +15973,39 @@ test("derive generic bounds follow only the handler adding them before delegatio
     }
   });
 });
+
+test("compiler derive tag paths select the actual variant count including the u8 boundary",async()=>{
+  const source=readFileSync("compiler/rustc_macros/src/serialize.rs","utf8");
+  const entry=(name:string,handler:string)=>`#[proc_macro_derive(${name})]
+    pub fn derive_${name}(input: TokenStream) -> TokenStream {
+      helper::MacroResult::into_stream(serialize::${handler}(input))
+    }`;
+  const variants=(n:number)=>Array.from({length:n},(_,i)=>"V"+i).join(",");
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":"mod serialize;"+entry("Read","decodable_derive")+entry("Write","encodable_derive"),
+    "macros/src/serialize.rs":source,
+    "library/Cargo.toml":library.replace("library","rustc_serialize"),
+    "library/src/lib.rs":`pub trait Decoder { fn read_u8(); fn read_usize(); }
+      pub trait Encoder { fn emit_u8(); fn emit_usize(); }`,
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\nrustc_serialize={path="../library"}',
+    "demo/src/lib.rs":`use macros::{Read,Write};
+      #[derive(Read,Write)] struct Unit;
+      #[derive(Read,Write)] enum Never {}
+      #[derive(Read,Write)] enum One { A(u8) }
+      #[derive(Read,Write)] enum Two { A,B }
+      #[derive(Read,Write)] enum Small { ${variants(254)}, #[cfg(any())] Disabled }
+      #[derive(Read,Write)] enum Large { ${variants(255)} }`,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"macros/src/serialize.rs");
+    for (const [trait,method] of [["Decoder","read"],["Encoder","emit"]]) {
+      for (const width of ["u8","usize"]) {
+        const name=method+"_"+width;
+        const offset=source.indexOf("::rustc_serialize::"+trait+"::"+name);
+        const calls=idx.resolveQuotePathsAt(file,offset,join(root,"demo/src/lib.rs"));
+        expect(calls.map(x=>x.receiver)).toEqual(width==="u8" ? ["Two","Small"] : ["Large"]);
+        for (const call of calls) expect(call.item).toMatchObject({name,traitDeclaration:trait,file:join(root,"library/src/lib.rs")});
+      }
+    }
+  });
+});

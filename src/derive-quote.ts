@@ -227,7 +227,7 @@ export function deriveGenericQuote(t:string[],pos:number) {
 function findTokens(t:string[],start:number,end:number,pattern:string,known:Record<string,string>={}) {
   const words=pattern.split(" ");
   next: for (let i=start;i+words.length<=end;i++) {
-    if (words[0]!==t[i]) continue;
+    if (!words[0].startsWith("@") && words[0]!==t[i]) continue;
     const ids={...known};
     for (let j=0;j<words.length;j++) {
       const word=words[j],value=t[i+j];
@@ -241,6 +241,47 @@ function findTokens(t:string[],start:number,end:number,pattern:string,known:Reco
     }
     return {ids,start:i,next:i+words.length};
   }
+}
+
+// Trace the discriminator through a variants() match. The wildcard arm
+// can count variants by incrementing a local once per each_variant call.
+export function deriveVariantQuote(t:string[],pos:number) {
+  const path=literalQuotePath(t,pos);
+  if (!path || t[pos+2*path.length-3]!=="(") return;
+  const functions=deriveFunctions(t);
+  const fn=functions.find(f=>f.open<pos && pos<f.end);
+  if (!fn) return;
+  const match=findTokens(t,fn.open,pos,"let @body = match @s . variants ( ) {",{s:fn.param});
+  if (!match || groupEnd(t,match.next-1)<=pos) return;
+  const zero=findTokens(t,match.next,pos,"[ ] =>");
+  const one=zero && findTokens(t,zero.next,pos,"[ @single ] =>");
+  if (!one) return;
+  // Only the last, catch-all arm emits a tag. The preceding arm can
+  // itself contain closures, so skip nested groups while finding it.
+  let arm=one.next;
+  while (arm<pos && !(t[arm+1]==="=>" && t[arm+2]==="{"))
+    arm=["(","[","{"].includes(t[arm]) ? groupEnd(t,arm) : arm+1;
+  if (arm>=pos || groupEnd(t,arm+2)<=pos) return;
+  const length=findTokens(t,arm+3,pos,"if @variants . len ( ) < u8 :: MAX as usize {",{variants:t[arm]});
+  const counter=!length && findTokens(t,arm+3,pos,"let mut @idx = 0usize ;");
+  const loop=counter && findTokens(t,counter.next,pos,"@s . each_variant ( | _ | {",{s:fn.param});
+  const step=loop && findTokens(t,loop.next,groupEnd(t,loop.next-1),"@idx + = 1 ;",counter.ids);
+  const test=length || (step && findTokens(t,step.next,pos,"if @idx < u8 :: MAX as usize {",counter.ids));
+  if (!test) return;
+  // Check that the chosen quote is used in the arm's returned tokens.
+  const assignment=length ? test.start : counter && counter.start-1;
+  if (!assignment || t[assignment-3]!=="let" || t[assignment-1]!=="=") return;
+  const otherwise=groupEnd(t,test.next-1);
+  if (t[otherwise]!=="else" || t[otherwise+1]!=="{") return;
+  const small=pos<otherwise;
+  const open=small ? test.next-1 : otherwise+1;
+  if (pos<=open+3 || t.slice(open+1,open+4).join(" ")!=="quote ! {" || pos>=groupEnd(t,open+3)) return;
+  const end=groupEnd(t,otherwise+1);
+  if (!findTokens(t,end,groupEnd(t,arm+2),"# @tag",{tag:t[assignment-2]})) return;
+  const emitted=findTokens(t,groupEnd(t,match.next-1),fn.end,"# @body",match.ids);
+  if (!emitted || deriveImplQuote(t,emitted.start)!==fn.name) return;
+  return {path,mode:"impl",handlers:deriveHandlers(t,fn.name,functions),
+    accepts:(variants:number)=>variants>=2 && (variants<0xff)===small};
 }
 
 // Trace a parse_quote projection back to the type parameters of the
