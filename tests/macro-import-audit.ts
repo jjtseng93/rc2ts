@@ -14,6 +14,7 @@ for(const arg of args)
 const names=new Set(args.filter(a=>a.startsWith("--macro=")).map(a=>identifierName(a.slice(8))));
 const files=[...new Bun.Glob("**/*.rs").scanSync("compiler")].sort();
 const inventory=args.includes("--import-macros");
+const externalNames=new Set<string>();
 const arch=args.find(a=>a.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
 const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetOS),sources.macroFiles,sources.library,
@@ -29,7 +30,7 @@ function callStart(t:string[],i:number) {
 if(inventory) {
   // Discover by spelling, then let the module index check each concrete
   // binding. Walk reverse call edges to include forwarding wrappers.
-  const wrappers=new Map<string,Set<string>>();
+  const wrappers=new Map<string,Set<string>>(),aliases=new Map<string,Set<string>>();
   function forward(target:string,name:string) {
     const parents=wrappers.get(target) ?? new Set<string>();
     parents.add(name);
@@ -39,6 +40,20 @@ if(inventory) {
     const source=await Bun.file(resolve("compiler",file)).text();
     if(!source.includes("macro") && !source.includes("!") && !source.includes("use")) continue;
     const t=rustTokens(source);
+    const checked=new Set<string>(),called=new Set<string>();
+    for(let i=1;i<t.length;i++) if(t[i]==="!" && ["(","[","{"].includes(t[i+1]) && pathIdentifier(t[i-1]))
+      called.add(identifierName(t[i-1]));
+    function discover(path:string[],local=path.at(-1)!) {
+      if(!pathIdentifier(local) || externalNames.has(local)) return;
+      const key=JSON.stringify([path,local]);
+      if(checked.has(key)) return;
+      checked.add(key);
+      try {
+        if(index.externalImportMacro(resolve("compiler",file),path)) externalNames.add(local);
+      } catch(error) {
+        if(!(error instanceof SyntaxError)) throw error;
+      }
+    }
     // Alias-only reexports may be in files with no macro definitions
     // or calls. Parse the whole use tree so groups and raw names work.
     for(let i=0;i<t.length;i++) {
@@ -48,7 +63,17 @@ if(inventory) {
         const end=readDirective(t,i,directives);
         for(const use of directives.uses) {
           const name=use.path.at(-1);
-          if(!use.selfImport && name && name!==use.local && pathIdentifier(use.local)) forward(name,use.local);
+          if(use.selfImport || use.extern) continue;
+          if(use.glob) {
+            for(const local of called) discover([...use.path,local],local);
+          } else if(name) {
+            if(name!==use.local || called.has(name)) discover(use.path,use.local);
+            if(name!==use.local && pathIdentifier(use.local)) {
+              const locals=aliases.get(name) ?? new Set<string>();
+              locals.add(use.local);
+              aliases.set(name,locals);
+            }
+          }
         }
         if(end>i) i=end-1;
       } catch(error) {
@@ -62,6 +87,14 @@ if(inventory) {
       if(t[i+1]==="!" && ["(","[","{"].includes(t[i+2]) && t[i+4]==="!" &&
           [")","]","}"].includes(t[i+5]) && pathIdentifier(t[i]) && pathIdentifier(t[i+3]))
         forward(identifierName(t[i+3]),identifierName(t[i]));
+      if(t[i+1]==="!" && pathIdentifier(t[i]) && ["(","[","{"].includes(t[i+2])) {
+        const start=callStart(t,i);
+        if(t[start-1]!=="$") {
+          const path=t.slice(start,i+1).filter(s=>s!=="::").map(identifierName);
+          if(t[start]==="::") path.unshift("");
+          discover(path);
+        }
+      }
       const named=t[i]==="macro";
       if(!named && !(t[i]==="macro_rules" && t[i+1]==="!")) continue;
       const open=i+(named ? 2 : 3);
@@ -76,9 +109,11 @@ if(inventory) {
         // An external helper's definition is outside the inventory tree.
         // Include its caller if the available source declares imports.
         const start=callStart(t,j);
-        if(start<j && t[start-1]!=="$" && !names.has(name)) {
+        if(t[start-1]!=="$" && !names.has(name)) {
           const path=t.slice(start,j+1).filter(s=>s!=="::").map(identifierName);
           if(t[start]==="::") path.unshift("");
+          discover(path);
+          if(start===j) continue;
           try {
             if(index.resolveMacroRuleImports(resolve("compiler",file),path)?.length) names.add(name);
           } catch(error) {
@@ -90,7 +125,14 @@ if(inventory) {
       i=end-1;
     }
   }
-  for(const name of names) for(const parent of wrappers.get(name) ?? []) names.add(parent);
+  for(const external of externalNames) {
+    for(const alias of aliases.get(external) ?? []) externalNames.add(alias);
+    for(const parent of wrappers.get(external) ?? []) names.add(parent);
+  }
+  for(const name of names) {
+    for(const alias of aliases.get(name) ?? []) names.add(alias);
+    for(const parent of wrappers.get(name) ?? []) names.add(parent);
+  }
 }
 if(!inventory && !names.size || ![...names].every(pathIdentifier)) throw new Error("需要 --macro=巨集名稱");
 type Result=ReturnType<typeof index.resolveMacroInvocationImportsAt>;
@@ -106,21 +148,30 @@ type Site={file:string;offset:number;line:number;path:string;template:boolean;vi
 const records:Site[]=[];
 for(const file of files) {
   const src=resolve("compiler",file),source=await Bun.file(src).text();
-  if(![...names].some(name=>source.includes(name))) continue;
+  if(![...names,...externalNames].some(name=>source.includes(name))) continue;
   const offsets:number[]=[],t=rustTokens(source,false,offsets);
   for(let i=0;i<t.length;i++) {
-    if(t[i+1]!=="!" || !names.has(identifierName(t[i])) || !["(","[","{"].includes(t[i+2])) continue;
+    if(t[i+1]!=="!" || !["(","[","{"].includes(t[i+2])) continue;
+    const name=identifierName(t[i]),externalOnly=!names.has(name);
+    if(externalOnly && !externalNames.has(name)) continue;
     const start=callStart(t,i);
     // $crate helper calls are already traced from the enclosing invocation.
     if(t[start-1]==="$") continue;
     const offset=offsets[start],template=macroTemplateAt(t,start)!==undefined;
+    // External calls inside templates are accounted for by the enclosing
+    // rule. Counting them again would duplicate each generated module.
+    if(externalOnly && template) continue;
     const site:Site={file,offset,line:source.slice(0,offset).split("\n").length,path:t.slice(start,i+1).join(""),template,calls:[]};
     records.push(site);
     try {
       if(template) {
         for(const row of index.resolveMacroPathsAt(src,offset,undefined,true))
           site.calls.push(describe(row.invocationImports,row.callOffset,row.error));
-      } else site.calls.push(describe(index.resolveMacroInvocationImportsAt(src,offset)));
+      } else {
+        const result=index.resolveMacroInvocationImportsAt(src,offset,externalOnly);
+        if(externalOnly && !result) { records.pop(); continue; }
+        site.calls.push(describe(result));
+      }
     } catch(e) {
       if(!(e instanceof SyntaxError)) throw e;
       site.calls.push(describe(undefined,undefined,e.message));
@@ -142,7 +193,7 @@ const missing=records.filter(r=>(!r.calls.length && !r.via?.length) || r.calls.s
 const calls=records.flatMap(r=>r.calls.filter(c=>c.callOffset===undefined ||
   !r.via?.some(v=>v.file===r.file && v.offset===c.callOffset && v.located && c.located))),imports=calls.flatMap(c=>c.imports ?? []);
 const patterns=calls.flatMap(c=>c.patterns ?? []);
-const summary={arch,...(inventory && {names:[...names].sort()}),
+const summary={arch,...(inventory && {names:[...names].sort(),externalNames:[...externalNames].sort()}),
   unobservedTemplates:missing.filter(r=>r.template && !r.calls.length && !r.via?.length).length,
   recursiveTemplates:records.filter(r=>r.via?.length).length,positions:records.length,templates:records.filter(r=>r.template).length,
   missing:missing.length,calls:calls.length,located:calls.filter(c=>c.located).length,

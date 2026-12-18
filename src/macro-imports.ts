@@ -46,7 +46,9 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     if(expanded && tokens[i]==="}") blocks.shift();
     if(expanded && tokens[i]==="mod" && identifierToken(tokens[i+1]) && tokens[i+2]==="{") {
       const end=groupEnd(tokens,i+2);
-      const block=!modules.length && tokens[0]==="{" && groupEnd(tokens,0)===tokens.length;
+      // A function body or const initializer may own a module even
+      // when the expansion emits several top-level items.
+      const block=!modules.length && blocks.length>1;
       const body=block ? tokens.slice(i+3,end-1).map(t=>t==="$crate" ? "crate" : restore(t)) : undefined;
       modules.push({name:identifierName(tokens[i+1]),end,body,depth:blocks.length});
     }

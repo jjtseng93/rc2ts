@@ -170,6 +170,7 @@ type SymbolDef = {
   macroRules?:Rule[];
   deriveRules?:Rule[];
   expressionRules?:Rule[];
+  invocationOnlyRules?:Rule[];
   boundRules?:Rule[];
   mutableInput?:{arg:string;path:string[]};
   builtinMacro?:boolean;
@@ -995,6 +996,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (builtinAt===start) def.builtinMacro=true;
       if (!rules.length && (hasAbsolutePath(body) || def.vis==="pub" && (body.includes("expr") || body.includes("pat") || body.includes("pat_param") || definingTrait(body)))) def.expressionRules=importRules(body,true);
       if (!rules.length && body.includes("impl")) def.boundRules=importRules(body,true);
+      // A leaf helper that emits only bindings still needs to match
+      // when selected by an exported macro. Keep it out of item scanning.
+      if(!rules.length && !def.expressionRules && !def.builtinMacro)
+        def.invocationOnlyRules=def.boundRules ?? importRules(body,true);
       def.macroRules=rules;
       scope.textual={name:macro,rules,def,previous:scope.textual};
       if (rules.length) scope.rules.set(macro,rules);
@@ -8104,7 +8109,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if(def.macroRules?.length) return def.macroRules;
     // Named macro items store their rules on the declaring module.
     // An empty macro_rules definition must not pick up a namesake.
-    return def.expressionRules ?? def.macroRules ?? def.owner.rules.get(def.name) ?? [];
+    return def.expressionRules ?? def.invocationOnlyRules ?? def.macroRules ?? def.owner.rules.get(def.name) ?? [];
   }
 
   function ruleImports(scope:Scope,root:SymbolDef) {
@@ -8154,18 +8159,55 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       (path.length===1 ? preludeMacro(from,name,!from.noImplicitPrelude) : undefined);
   }
 
-  function resolveMacroInvocationImportsAt(file:string,offset:number) {
-    const source=resolve(file),base=locate(source);
-    const context=pathContext(readFileSync(source,"utf8"),offset,base.crate.cfg,true);
-    if(context) return invocationAtContext(base,context);
+  // Inspect the dependency definition once, without resolving conditional
+  // imports against a hypothetical caller. The chosen arm is checked later
+  // at each real invocation, including aliases and textual shadowing.
+  const externalImports=new WeakMap<SymbolDef,boolean>();
+  function importsFromDependency(def:SymbolDef|undefined) {
+    if(!def || def.kind!=="macro" || def.owner.crate.sourceRoot===root) return false;
+    const cached=externalImports.get(def);
+    if(cached!==undefined) return cached;
+    const pending=new Set([def]);
+    for(const item of pending) for(const rule of invocationRules(item)) {
+      const body=rule.expansion;
+      if(body.includes("use")) {
+        externalImports.set(def,true);
+        return true;
+      }
+      for(let i=0;i<body.length;i++) {
+        if(body[i]!=="$" || body[i+1]!=="crate" || body[i+2]!=="::") continue;
+        const path=["crate"];
+        let j=i+3;
+        while(identifierToken(body[j])) {
+          path.push(identifierName(body[j++]));
+          if(body[j]!=="::") break;
+          j++;
+        }
+        if(body[j]!=="!" || path.length<2) continue;
+        const helper=macroPath(item.owner,path,new Set())?.def;
+        if(helper?.kind==="macro" && helper.owner.crate===def.owner.crate) pending.add(helper);
+      }
+    }
+    externalImports.set(def,false);
+    return false;
   }
 
-  function invocationAtContext(base:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>) {
+  function externalImportMacro(file:string,path:string[]) {
+    return importsFromDependency(macroPath(locate(resolve(file)),path,new Set())?.def);
+  }
+
+  function resolveMacroInvocationImportsAt(file:string,offset:number,externalOnly=false) {
+    const source=resolve(file),base=locate(source);
+    const context=pathContext(readFileSync(source,"utf8"),offset,base.crate.cfg,true);
+    if(context) return invocationAtContext(base,context,externalOnly);
+  }
+
+  function invocationAtContext(base:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>,externalOnly=false) {
     if(!context.invocation) return;
     const scope=contextScope(base,context);
     if(!scope) return;
     const root=invocationDefinition(base,scope,context);
-    if(root?.kind!=="macro") return;
+    if(root?.kind!=="macro" || externalOnly && !importsFromDependency(root)) return;
     const {args,callback}=context.invocation;
     const receiver=root.callback && args.length===2 && args[1]==="!" ?
       invocationDefinition(base,scope,{...context,path:[identifierName(args[0])],textual:callback?.depth,
@@ -8344,6 +8386,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         const path=call.path ?? [call.origin,call.name];
         const helper=scopedMacro(consumer,path,inner);
+        // Built-ins have no Rust transcriber. Their input is opaque.
+        if(helper?.builtinMacro) continue;
         if(helper?.kind==="macro")
           visit(helper,call.args,depth+1,inner,consumer,nested,keep);
         else unresolved.add(path.join("::"));
@@ -9276,5 +9320,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, externalImportMacro, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }

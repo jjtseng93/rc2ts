@@ -19065,3 +19065,74 @@ test("attribute signatures consume the entire generic header and return type",()
     expect(read(sig),sig).toBeUndefined();
   }
 });
+
+test("macro inventory follows direct dependency calls and excludes shadowing local macros",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nrenamed={package="library",version="1"}',
+    "demo/src/lib.rs":`
+      use renamed::send;
+      macro_rules! relay { () => {{ send!() }} }
+      fn f() {
+        renamed::send!();
+        send!();
+        relay!();
+        { use renamed::send as r#type; r#type!(); }
+        { macro_rules! send { () => {} } send!(); }
+        { macro_rules! r#type { () => {} } r#type!(); }
+        { use renamed::other; other!(); }
+        { use renamed::nested::*; report!(); }
+        renamed::quiet!();
+      }
+    `,
+    "../external/Cargo.toml":library+'\nversion="1.0.0"',
+    "../external/src/lib.rs":`
+      pub struct Tag;
+      pub mod nested { pub use crate::inner as report; }
+      #[macro_export] macro_rules! inner { () => {{ use $crate::Tag; }} }
+      #[macro_export] macro_rules! send { () => {{ $crate::inner!() }} }
+      #[macro_export] macro_rules! other { () => {{ $crate::nested::report!() }} }
+      #[macro_export] macro_rules! quiet { () => {{ stringify!("use"); }} }
+    `
+  },async root=>{
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"macro-import-audit.ts"),"--import-macros",
+      "--crate-source=external","--json"],{cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report.records.map((r:{path:string})=>r.path)).toEqual(["renamed::send","send","relay","r#type","other","report"]);
+    expect(report).toMatchObject({calls:6,located:6,missing:0,providers:6});
+  });
+});
+
+test("macro imports follow binding-only callbacks and block modules inside generated items",async()=>{
+  const source=`
+    pub struct Value;
+    mod hidden { pub struct Existing; }
+    #[rustc_builtin_macro] #[macro_export] macro_rules! opaque { () => {} }
+    #[macro_export] macro_rules! bind { ($name:ident) => { let $name = 1; } }
+    #[macro_export] macro_rules! dispatch { ($cb:ident! $arg:tt) => { $crate::$cb!($arg); } }
+    macro_rules! generate { () => {
+      fn f() {
+        mod hidden {
+          use super::Value;
+          fn local() { $crate::dispatch!(bind! entry); }
+        }
+      }
+      const DATA: () = {
+        mod hidden {
+          use super::*;
+          const NAME: &str = $crate::opaque!(unknown!());
+        }
+      };
+    } }
+    generate!();
+    fn run() { dispatch!(bind! 1); }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf("generate!()"));
+    expect(result?.imports.map(i=>[i.modules,i.provider])).toEqual([[["hidden"],file],[["hidden"],file]]);
+    expect(result?.unresolved).toEqual([]);
+    expect(result?.selected.map(s=>s.macro.split("::").at(-1))).toEqual(["generate","dispatch","bind"]);
+    expect(idx.resolvePath(file,["hidden","Existing"])?.file).toBe(file);
+    expect(idx.resolveMacroInvocationImportsAt(file,source.indexOf("dispatch!(bind! 1)"))?.unresolved).toEqual(["demo::bind"]);
+  });
+});
