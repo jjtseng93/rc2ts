@@ -152,6 +152,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 多條萬用匯入也能分別提供同名函式和模組。若兩個模組都叫 `parse`，只有查詢 `parse::Kind` 時才會報模組衝突，唯一的函式 `parse()` 仍可定位。巨集別名也沿用模組前綴規則，例如 `use parser::make as build` 會先找到 `parser` 模組，再從巨集命名空間找出 `build!()` 對應的 `make`。
 
+查詢 `::std::process::abort()` 時，`resolvePathAt` 可接受開頭的 `::` 或 `std` 的起始位置。Rust 2018 以後從外部 crate 查找，避開同名的區域別名。Rust 2015 則從目前的 crate 根查找。路徑中段的 `::` 不會被當成新起點。
+
 查詢單一名稱時，`resolvePathAt` 會考慮函式參數、一般 `let` 和條件式綁定。例如 [precise_liveness.rs](compiler/rustc_mir_dataflow/src/impls/precise_liveness.rs) 的 `let borrowed_locals = borrowed_locals(body);`，右側會找到匯入的函式，後續引用區域變數則回傳 `undefined`。在 [rustc_driver_impl](compiler/rustc_driver_impl/src/lib.rs) 的 `if let Some(ice_path) = ice_path() && …` 中，第一個條件的函式呼叫仍可定位，後續條件的 `open(ice_path)` 則使用剛綁定的值。這項查詢不提供區域變數的宣告位置。
 
 閉包參數和 `match` 樣式也能遮蔽同名匯入。例如 [constant.rs](compiler/rustc_mir_build/src/thir/constant.rs) 的 `|ty| ty.kind()` 使用閉包參數，[place.rs](compiler/rustc_mir_build/src/thir/cx/place.rs) 的 `Some(ty) => …` 則只在該分支及其守衛條件中綁定 `ty`。兩者都保留 `ty::` 作為模組前綴的解析能力。
@@ -382,7 +384,7 @@ bun run rc2ts --macro-source=synstructure:proc-macro="$cache/synstructure-0.14.0
 
 ### 整樹翻譯進度
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在 [TRANSPILE.md](TRANSPILE.md)。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各完成 42／2,277 檔。下表記錄先前分階段加入依賴時的結果。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在 [TRANSPILE.md](TRANSPILE.md)。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各完成 43／2,277 檔。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
 | --- | ---: | --- |

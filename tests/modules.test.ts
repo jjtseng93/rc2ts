@@ -15804,3 +15804,66 @@ test("compiler THIR field access and destructuring labels do not refer to rustc_
     }
   }
 });
+
+test("absolute positioned paths bypass local aliases and preserve macro and type namespaces",async()=>{
+  const source=`mod local { pub fn run() {} }
+    fn read() -> ::renamed::Kind {
+      use crate::local as renamed;
+      renamed::run();
+      ::renamed::run();
+      ::renamed::emit!();
+      return ::renamed::Kind::First;
+    }
+    impl<T> ::renamed::Visit<T> for Holder<T> {}
+    struct Holder<T>(T);`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub fn run() {} pub enum Kind { First } pub trait Visit<T> {} #[macro_export] macro_rules! emit { () => {} }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),provider=join(root,"library/src/lib.rs");
+    const at=(offset:number)=>idx.resolvePathAt(file,offset);
+    expect(at(source.indexOf("renamed::run()"))).toMatchObject({kind:"fn",file,inline:["local"]});
+    for (const [text,kind] of [["::renamed::run","fn"],["::renamed::emit","macro"],["::renamed::Visit","trait"],
+      ["::renamed::Kind {","enum"],["::renamed::Kind::First","enum"]]) {
+      const off=source.indexOf(text);
+      expect(at(off)).toMatchObject({kind,file:provider});
+      expect(at(off+2)).toEqual(at(off));
+      expect(at(off+9)).toBeUndefined();
+      expect(at(off+11)).toBeUndefined();
+    }
+    expect(at(source.indexOf("::renamed::Kind::First"))?.variant).toBe("First");
+  });
+});
+
+test("absolute path positions honor Rust 2015 crate roots and reject interior separators",async()=>{
+  const source=`pub mod local { pub fn run() {} }
+    mod child {
+      mod local { pub fn run() {} }
+      fn read() { ::local::run(); self::local::run(); }
+    }`;
+  await fixture({"Cargo.toml":'[package]\nname="old"\nedition="2015"',"src/lib.rs":source},async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"src/lib.rs");
+    expect(idx.resolvePathAt(file,source.indexOf("::local::run"))).toMatchObject({kind:"fn",inline:["local"]});
+    expect(idx.resolvePathAt(file,source.lastIndexOf("::local::run"))).toBeUndefined();
+    expect(idx.resolvePathAt(file,source.lastIndexOf("local::run"))).toBeUndefined();
+    expect(idx.resolvePathAt(file,source.indexOf("self::local"))).toMatchObject({kind:"fn",inline:["child","local"]});
+  });
+});
+
+test("compiler absolute paths in calls, conditions and generic impl headers", () => {
+  for (const [file, name] of [
+    ["rustc_thread_pool/src/unwind.rs", "::std::process::abort"],
+    ["rustc_codegen_cranelift/src/lib.rs", "::std::thread::panicking"],
+    ["rustc_hir/src/def.rs", "::std::ops::Index"],
+  ] as const) {
+    const source=readFileSync(join("compiler",file),"utf8");
+    const start=source.indexOf(name);
+    expect(start).toBeGreaterThanOrEqual(0);
+    for (const arch of ["arm64","x64"] as const) {
+      for (const offset of [start,start+2]) {
+        expect(pathContext(source,offset,hostCfg(arch))?.path).toEqual(name.split("::"));
+      }
+    }
+  }
+});

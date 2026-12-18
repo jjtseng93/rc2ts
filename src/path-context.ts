@@ -281,8 +281,9 @@ export function tokenImportContext(t:string[],at:number) {
 
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
-  const index=offsets.indexOf(offset);
-  if (index<0 || raw[index]!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(raw[index]) || raw[index-1]==="::") return;
+  let index=offsets.indexOf(offset);
+  if (raw[index]==="::") index++;
+  if (index<0 || raw[index]!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(raw[index] ?? "")) return;
   // Keep the source position through cfg filtering, even when two arms
   // contain identical expressions. This marker cannot be a Rust token.
   const first=raw[index],marker="\0path";
@@ -542,11 +543,31 @@ function fieldLabel(t:string[],at:number,open:number) {
   return visibility(t,field).end===at;
 }
 
+// Distinguish a leading :: from an interior separator. In particular
+// impl<T> ::dep::Trait is absolute, but <T as Trait>::item is not.
+function leadingSeparator(t:string[],sep:number) {
+  const before=t[sep-1];
+  if (sep===0 || ["as","for","impl","dyn","if","while","match","return","in","else","mut","const","let","yield","break"].includes(before)) return true;
+  if (before===">") {
+    let depth=1;
+    for (let i=sep-2;i>=0;i--) {
+      if (t[i]===">") depth++;
+      if (t[i]==="<" && --depth===0) return t[i-1]==="impl" || t[i-1]==="for";
+      if ([";","{"].includes(t[i])) break;
+    }
+    return false;
+  }
+  return ![".",")","]","::","$"].includes(before) &&
+    !/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(before) && !before.startsWith("$crate:");
+}
+
 export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
   if (t[at-1]==="." || t[at-1]==="'") return;
   const qualified=qualifiedMember(t,at);
-  if ((!qualified && !first?.startsWith("$crate:") && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) || t[at-1]==="::") return;
+  const absolute=t[at-1]==="::";
+  if (absolute && (qualified || !leadingSeparator(t,at-1))) return;
+  if (!qualified && !first?.startsWith("$crate:") && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return;
   const binding=associatedBinding(t,at);
   const path=qualified?.trait ?? binding?.trait ?? [first];
   let receiverArgs:string[][]|undefined;
@@ -561,11 +582,12 @@ export function tokenPathContext(t:string[],at:number) {
     path.push(t[i+1]);
   }
   const bang=at+2*path.length-1;
+  if (absolute) path.unshift("");
   const macroCall=!qualified && !binding && !receiverArgs && t[bang]==="!" && ["(","[","{"].includes(t[bang+1]);
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
   if (!binding && fieldLabel(t,at,headers.at(-1)?.open ?? -1)) return;
-  const typePosition=annotatedType(t,at,headers);
+  const typePosition=annotatedType(t,absolute ? at-1 : at,headers);
   const value=path.length===1 && !macroCall && !qualified && !binding && !typePosition;
   let shadowDepth:number|undefined;
   const moduleBraces:number[]=[],modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[],calls:LocalCall[]=[];
