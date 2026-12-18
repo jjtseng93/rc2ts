@@ -283,7 +283,7 @@ export function hasStaticMethod(ts:string,owner:string,name:string,arity:number)
 
 // Required methods end in a semicolon. Provided methods have a body that
 // must be skipped as a unit so local functions don't become trait members.
-export function traitValues(t:string[],start:number,defaults?:Set<string>,provided?:Set<string>,associated?:Map<string,string[][]>) {
+export function traitValues(t:string[],start:number,defaults?:Set<string>,provided?:Set<string>,associated?:Map<string,string[][]>,sized?:Set<string>) {
   const end=itemEnd(t,start);
   if (t[end-1]!=="}") return;
   let body=start+2;
@@ -304,6 +304,7 @@ export function traitValues(t:string[],start:number,defaults?:Set<string>,provid
       // can be overridden, and a where clause can constrain other types.
       const paths:string[][]=[];
       if (t[j+2]===":") boundPaths(t.slice(j+3,next-1),paths);
+      if (t[j+2]===":" && !t.slice(j+3,next-1).includes("?")) sized?.add(identifierName(t[j+1]));
       associated.set(identifierName(t[j+1]),paths);
     }
     if (t[j]==="const" && t[j+2]===":") {
@@ -491,6 +492,45 @@ export function projectionBounds(receiver:string,member:string,args:string[][]|u
     }
   }
   return paths;
+}
+
+// For an associated type, prove every predicate before using a blanket
+// implementation. Reject predicates with arguments or additional clauses
+// that would require substitution or type inference.
+export function constrainedBlanket(t:string[],start:number) {
+  if (t[start+1]!=="<") return;
+  const params=list(t,start+1);
+  if (!params) return;
+  const receiver=params.parts.at(-1);
+  if (receiver?.length!==1 || !/^[a-zA-Z_]\w*$/.test(receiver[0])) return;
+  const regions=params.parts.slice(0,-1);
+  if (regions.some(p=>p[0]!=="'" || p.length!==2)) return;
+  let i=params.next;
+  function path() {
+    const ids=[t[i++]];
+    while (t[i]==="::") { i++; ids.push(t[i++]); }
+    if (ids.every(id=>id && /^[a-zA-Z_]\w*$/.test(id)) && ids[0]!==receiver![0]) return ids;
+  }
+  const trait=path();
+  if (!trait) return;
+  if (regions.length) {
+    const args=t[i]==="<" && list(t,i);
+    if (!args || args.parts.length!==regions.length || args.parts.some((p,k)=>p.join(" ")!==regions[k].join(" "))) return;
+    i=args.next;
+  }
+  if (t[i++]!=="for" || t[i++]!==receiver[0] || t[i++]!=="where" || t[i++]!==receiver[0] || t[i++]!==":") return;
+  const requirements:string[][]=[];
+  for (;;) {
+    const bound=path();
+    if (!bound) return;
+    requirements.push(bound);
+    if (t[i]!=="+") break;
+    i++;
+  }
+  if (t[i]===",") i++;
+  if (t[i]!=="{") return;
+  const values=traitValues(t,start);
+  if (values?.size) return {trait,requirements,values};
 }
 
 // Keep only blanket impls with a single receiver parameter and a bound

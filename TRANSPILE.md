@@ -3674,3 +3674,9 @@ rustc_metadata 的 LazyValue<T> 由 ParameterizedOverTcx 宣告 Value<'tcx>，de
 明寫泛型引數時比對 token。省略時只採用沒有型別參數且 lifetime 寫法唯一的約束，尚未做完整 lifetime 或泛型推導。12 項測試、115 個斷言、313 檔嚴格型別檢查通過。
 
 兩架構重建各 43 個完整 TS，輸出樹和 2,234 筆診斷逐檔比對未改變，未重跑 Native AOT。
+
+## 2026-12-18 · 關聯型別與帶多項約束的通用實作（部分解決）
+
+C::Key::try_recover_key 透過 QueryCache、QueryKey、QueryKeyBounds 提供 StableHash 和 Debug。兩個約束都符合且呼叫位置能看見 DepNodeKey 時，才採用方法宣告。通用實作的約束按宣告身分比對，支援重新命名、匿名匯入和 lifetime 參數。目前只接收單一型別參數、明確列出的無引數 trait 條件和可確認預設 Sized 的關聯型別。未選定特化實作。
+
+ARM64 和 x64 的 execution.rs 及 incremental.rs 皆定位成功。16 項測試、141 個斷言及 313 檔嚴格型別檢查通過。兩架構各 43 個完整 TS，逐檔輸出和 2,234 筆診斷未改變，未重跑 Native AOT。ARM64 抽查 317 個泛型候選位置，直接定位增加兩處。其餘四處有三處透過巨集展開找到來源，另有一處在 instrument 屬性內。

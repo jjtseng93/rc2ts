@@ -4,7 +4,7 @@ import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveP
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
 import {pathIdentifier,leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
-import {restrictedTupleConstructor,matchesReceiver,blanketImpl,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
+import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -108,6 +108,7 @@ type NamedImpl=NonNullable<ReturnType<typeof namedTraitImpl>>;
 type Scope = Directives & {
   namedImpls?:NamedImpl[];
   blankets?:NonNullable<ReturnType<typeof blanketImpl>>[];
+  constrained?:NonNullable<ReturnType<typeof constrainedBlanket>>[];
   textual?:TextualMacro;
   moduleMacros?:Map<string,TextualMacro>;
   macroUses?:Map<Use,SymbolDef>;
@@ -190,6 +191,7 @@ type SymbolDef = {
   resultTrait?:{region:string;parent?:string;body:string[]};
   traitValues?:Map<string,"fn"|"const">;
   associatedBounds?:Map<string,string[][]>;
+  sizedAssociated?:Set<string>;
   supertraitPaths?:string[][];
   localMethods?:InherentFunctions;
   localImpls?:{frame:Use[];items:NamedImpl[]};
@@ -298,6 +300,12 @@ function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
     if (blanket) {
       (scope.blankets ??= []).push(blanket);
       scope.crate.implIndex=undefined;
+    } else {
+      const constrained=constrainedBlanket(tokens,start);
+      if (constrained) {
+        (scope.constrained ??= []).push(constrained);
+        scope.crate.implIndex=undefined;
+      }
     }
   }
   const count=scope.inherentFunctions?.size ?? 0;
@@ -677,7 +685,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const provided=new Set<string>();
         def.supertraitPaths=supertraitPaths(tokens,end);
         const associated=new Map<string,string[][]>();
-        def.traitValues=traitValues(tokens,end,undefined,provided,associated);
+        const sized=new Set<string>();
+        def.traitValues=traitValues(tokens,end,undefined,provided,associated,sized);
+        if (sized.size) def.sizedAssociated=sized;
         if (associated.size) def.associatedBounds=associated;
         if (provided.size) def.providedValues=provided;
       }
@@ -2608,7 +2618,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const traits=new Map<string,{scope:Scope;impl:NamedImpl}[]>();
     visitTarget(crate,scope=>{
       if (scope.factoryImpl) factories.push(scope);
-      if (scope.namedImpls || scope.blankets) traitScopes.push(scope);
+      if (scope.namedImpls || scope.blankets || scope.constrained) traitScopes.push(scope);
       for (const impl of scope.namedImpls ?? []) {
         for (const method of impl.values.keys()) {
           const entries=traits.get(method) ?? [];
@@ -8345,13 +8355,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         });
       }
       if (projection && path.length===2) return typeDeclaration(projection,name);
+      const known=new Set<SymbolDef>();
+      function record(def:SymbolDef) { known.add(def); consider(def); }
       if (projection) for (const bound of projection.associatedBounds!.get(path[1])!) {
         const trait=implTrait(projection.owner,bound);
-        if (trait) visitTraitBounds(trait,consider);
+        if (trait) visitTraitBounds(trait,record);
       }
       if (projection) for (const bound of projectionBounds(path[0],path[1],context.receiverArgs,owner,fn)) {
         const trait=implTrait(from,bound,context.ownerFrames);
-        if (trait) visitTraitBounds(trait,consider);
+        if (trait) visitTraitBounds(trait,record);
+      }
+      if (!found && known.size && projection?.sizedAssociated?.has(path[1])) {
+        for (const trait of valueTraits(from,name,frames).traits) {
+          for (const scope of traitScopes(trait)) for (const rule of scope.constrained ?? []) {
+            if (!rule.values.has(name) || implTrait(scope,rule.trait)!==trait) continue;
+            if (rule.requirements.every(path=>{
+              const required=implTrait(scope,path);
+              return required && known.has(required);
+            })) consider(trait);
+          }
+        }
       }
       if (found) return pathResult(traitDeclaration(found,name));
       return;

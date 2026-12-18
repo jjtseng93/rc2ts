@@ -17381,3 +17381,62 @@ test("rustc metadata resolves a lifetime-dependent Value decoder through the met
     });
   }
 });
+
+test("projected blanket methods require every bound, implicit Sized and a visible extension trait",async()=>{
+  const source=`use renamed::Cache;
+    fn hidden<A: Cache>() { A::Key::recover(); }
+    fn check<B: Cache>() {
+      use renamed::Recover as _;
+      B::Key::recover();
+      B::Partial::recover();
+      B::Wrong::recover();
+      B::Unsized::recover();
+      B::Key::unproven();
+    }
+    fn conflict<C: Cache>() {
+      use renamed::{Recover as R,Another};
+      C::Key::recover();
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub trait Debug {} pub trait Hash {}
+      mod other { pub trait Hash {} }
+      pub trait Combined = Debug + Hash;
+      pub trait Key: Combined {}
+      pub trait Cache {
+        type Key: Key;
+        type Partial: Debug;
+        type Wrong: Debug + other::Hash;
+        type Unsized: ?Sized + Combined;
+      }
+      pub trait Recover<'a> { fn recover(); fn unproven(); }
+      pub trait Another { fn recover(); }
+      mod rules {
+        use crate::{Hash as H, Debug as D, Recover, Another};
+        impl<'a, T> Recover<'a> for T where T: H + D, { default fn recover() {} }
+        impl<T> Another for T where T: D { fn recover() {} }
+      }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>idx.resolvePathAt(file,source.indexOf(text));
+    expect(at("B::Key::recover")).toMatchObject({file:join(root,"library/src/lib.rs"),traitDeclaration:"Recover",name:"recover"});
+    for(const expr of ["A::Key","B::Partial","B::Wrong","B::Unsized","B::Key::unproven"])
+      expect(at(expr),expr).toBeUndefined();
+    expect(()=>at("C::Key")).toThrow("trait 方法不明確");
+  });
+});
+
+test.skipIf(!existsSync("../rust/library/std/src/prelude/mod.rs"))("rustc query keys satisfy both blanket bounds on DepNodeKey",async()=>{
+  const root=join(process.cwd(),"compiler"),lib=join(root,"../../rust/library");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch,"linux"),undefined,lib);
+    for(const module of ["execution","incremental"]) {
+      const file=join(root,"rustc_query_impl/src/"+module+".rs");
+      const offset=(await Bun.file(file).text()).indexOf("C::Key::try_recover_key");
+      expect(idx.resolvePathAt(file,offset)).toMatchObject({
+        name:"try_recover_key",kind:"fn",traitDeclaration:"DepNodeKey",file:join(root,"rustc_middle/src/dep_graph/dep_node_key.rs")
+      });
+    }
+  }
+});
