@@ -85,6 +85,8 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
             macroFile:input.attribute.file && relative(process.cwd(),input.attribute.file),
             candidate:relative(process.cwd(),input.candidate.file),traitDeclaration:input.candidate.traitDeclaration,
             forwarding:route && {...route,parser:relative(process.cwd(),route.parser),emitter:relative(process.cwd(),route.emitter),
+              replay:route.replay && {...route.replay,imports:route.replay.imports.map(row=>({...row,provider:row.provider && relative(process.cwd(),row.provider)})),
+                patterns:route.replay.patterns.map(row=>({...row,provider:row.provider && relative(process.cwd(),row.provider)}))},
               ruleImports:route.ruleImports.map(row=>({...row,provider:row.provider && relative(process.cwd(),row.provider)})),
               consumer:{...route.consumer,file:route.consumer.file && relative(process.cwd(),route.consumer.file)}}});
         }

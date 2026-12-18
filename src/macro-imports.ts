@@ -445,3 +445,29 @@ export function expandUseMacros(tokens:string[],flags:ReadonlySet<string>) {
   }
   return result;
 }
+
+// A captured expression passed to another macro may still be discarded.
+// Count it only in the output of a rule that emits the call directly.
+export function emittedArgument(tokens:string[],expression:string[],flags:ReadonlySet<string>) {
+  if(!tokens.includes(argumentMarker)) return 0;
+  const t=configure(tokens,flags,true,true);
+  let count=0;
+  for(let i=0;i<t.length;i++) {
+    if(t[i]==="macro_rules" && t[i+1]==="!" && opener(t[i+3])) {
+      i=groupEnd(t,i+3)-1;
+      continue;
+    }
+    if(t[i]==="macro" && identifierToken(t[i+1]) && opener(t[i+2])) {
+      const after=groupEnd(t,i+2);
+      i=(t[i+2]==="(" && t[after]==="{" ? groupEnd(t,after) : after)-1;
+      continue;
+    }
+    if((t[i]==="!" && identifierToken(t[i-1]) || t[i]==="#") && opener(t[i+1])) {
+      i=groupEnd(t,i+1)-1;
+      continue;
+    }
+    if(t[i]===argumentMarker && ![".","::","$"].includes(t[i-1]) &&
+        expression.every((token,j)=>!j || t[i+j]===token)) count++;
+  }
+  return count;
+}

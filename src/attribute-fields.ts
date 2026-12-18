@@ -175,7 +175,7 @@ function functionParts(t:string[],name:string) {
 // Match only the shape of quote!(...!(key: #expr, #(other: #optional,)*
 // #expr, #(#more,)* #fields)). Keep interpolations symbolic. In particular,
 // do not run the token matcher on fabricated values for unknown expressions.
-type Shape={prefix:{label?:string;expression:string}[];options:{key:string;present:boolean}[];tail:string};
+type Shape={prefix:{label?:string;expression:string}[];options:{key:string;present:boolean}[];tail:string;repeated?:string};
 
 type Options=NonNullable<ReturnType<typeof fieldList>>;
 
@@ -190,7 +190,7 @@ function quoteShape(body:string[],arg:string,open:number,options:Options,field:F
       if(body[after]!=="*") return;
       // A variable-length list before the selected field belongs to the
       // trailing token stream, never an assumed number of expressions.
-      if(after+1===end && body[i+2]==="#" && identifierToken(body[i+3]) && matches(body,i+4,",",")")) break;
+      if(after+1===end && body[i+2]==="#" && identifierToken(body[i+3]) && matches(body,i+4,",",")")) { shape.repeated=body[i+3]; break; }
       if(!identifierToken(body[i+2]) || !matches(body,i+3,":","#") || !identifierToken(body[i+5]) || !matches(body,i+6,",",")")) return;
       const name=body[i+5],label=body[i+2];
       const binding=body.findLastIndex((_,j)=>j<i && matches(body,j,"let",name,"="));
@@ -240,6 +240,111 @@ export function attributeRule(shape:Shape,rules:{pattern:string[]}[]) {
   }
 }
 
+// Evaluate an option accessor backed by a parsed string enum. Follow the
+// parser's mapping rather than assuming casing or deriving a constant name.
+function optionTokens(t:string[],type:string,options:Options,method:string,input:string[][],used:Set<string>) {
+  const start=t.findIndex((_,i)=>matches(t,i,"impl",type,"{"));
+  if(start<0) return;
+  const access=functionParts(t.slice(start+3,groupEnd(t,start+2)-1),method)?.body;
+  if(!access) return;
+  const self=access.findIndex((_,i)=>matches(access,i,"self","."));
+  if(self<0) return;
+  const key=access[self+2],value=input.find(a=>a[0]===key);
+  const decl=options.structure.findIndex((_,i)=>matches(options.structure,i,key,":","Option","<"));
+  if(decl<0) return;
+  if(!value) {
+    const fallback=access.findIndex((_,i)=>matches(access,i,"else","{","quote","!","("));
+    if(fallback<0 || !matches(access,0,"if","let","Some","(","ref") || !matches(access,self-2,")","=")) return;
+    const literal=access.slice(fallback+5,groupEnd(access,fallback+4)-1);
+    if(!literal.includes("#")) return literal;
+    return;
+  }
+  if(value.length!==3 || value[1]!=="=" || !/^"[a-zA-Z]+"$/.test(value[2]) ||
+    !matches(access,0,"self",".",key,".","clone","(",")",".","unwrap_or","(")) return;
+  const enumType=options.structure[decl+4],parse=implementation(t,"Parse",enumType);
+  if(!parse.some((_,i)=>matches(parse,i,"parse","::","<","kw","::",key,">")) ||
+     !options.parse.some((_,i)=>matches(options.parse,i,".",key,"=","Some","(") && matches(options.parse,i+6,".","parse","(",")","?",")"))) return;
+  const text=value[2].slice(1,-1).toLowerCase();
+  for(let i=0;i<parse.length;i++) {
+    if(!matches(parse,i,"if",parse[i-1],".","eq_ignore_ascii_case","(") ||
+       !/^"[a-zA-Z]+"$/.test(parse[i+5]) || parse[i+5].slice(1,-1).toLowerCase()!==text ||
+       !matches(parse,i+6,")","=>","Ok","(",enumType,"::")) continue;
+    used.add(key);
+    return enumQuote(t,enumType,parse[i+12]);
+  }
+}
+
+// Replay a zero-length quote repetition only when the parsed identifier
+// set excludes every named function argument. Destructuring, receivers
+// and unknown transformations stay symbolic.
+function excludedParams(parser:string[],options:Options,body:string[],arg:string,list:string,field:Field,fn:string[]) {
+  const open=fn[2]==="<" ? turbofish(fn,2)?.next : 2;
+  if(!open || fn[open]!=="(") return;
+  const params=args(fn,open);
+  if(params.some(p=>!identifierToken(p[0]) || p[1]!==":")) return;
+  const names=params.map(p=>p[0]);
+  if(field.expression.some(name=>names.includes(name) || name==="Self")) return;
+  const decl=body.findIndex((_,i)=>matches(body,i,"let",list,":"));
+  const end=body.indexOf(";",decl);
+  const filter=body.findIndex((_,i)=>i>decl && i<end && matches(body,i,".","filter","(","|","("));
+  if(decl<0 || filter<0) return;
+  const predicate=body.slice(filter+3,groupEnd(body,filter+2)-1);
+  const member=predicate.findIndex((_,i)=>matches(predicate,i,arg,".") &&
+    matches(predicate,i+3,".","contains","(",predicate[2],")","{","return","false",";","}"));
+  if(member<0) return;
+  const key=predicate[member+2],p=options.parse;
+  const assign=p.findIndex((_,i)=>matches(p,i,".",key,"="));
+  const unpack=p.findLastIndex((_,i)=>i<assign && matches(p,i,"let") && matches(p,i+2,"(",p[assign+3],")","="));
+  if(unpack<0 || !matches(p,unpack+7,".","parse","(",")","?",";")) return;
+  const parse=implementation(parser,"Parse",p[unpack+1]);
+  const kw=parse.findIndex((_,i)=>matches(parse,i,"parse","::","<","kw","::"));
+  if(kw<0 || !parse.some((_,i)=>matches(parse,i,"parse_terminated","(","Ident","::","parse_any",","))) return;
+  const option=parse[kw+5],values=field.arguments.find(a=>a[0]===option);
+  if(!values || values[1]!=="(" || groupEnd(values,1)!==values.length) return;
+  const items=args(values,1);
+  if(items.length!==names.length || !names.every(n=>items.some(a=>a.length===1 && a[0]===n))) return;
+  return option;
+}
+
+function concreteArguments(parser:string[],type:string,options:Options,body:string[],arg:string,field:Field,
+                           fn:string[],names:Set<string>,shape:Shape) {
+  const {assignment}=options.schema;
+  if(!assignment || !shape.repeated || shape.options.some(o=>o.present)) return;
+  const group=field.arguments.find(a=>a[0]===field.group);
+  if(!group || group[1]!=="(" || args(group,1).length!==1 || group.at(-2)===",") return;
+  const skip=excludedParams(parser,options,body,arg,shape.repeated,field,fn);
+  if(!skip) return;
+  const used=new Set([field.group,skip]),output:string[]=[];
+  for(const part of shape.prefix) {
+    let name=part.expression;
+    let binding=body.findIndex((_,i)=>matches(body,i,"let",name,"="));
+    if(binding<0) return;
+    if(matches(body,binding+4,".","clone","(",")",";")) {
+      name=body[binding+3];
+      binding=body.findIndex((_,i)=>matches(body,i,"let",name,"="));
+      if(binding<0) return;
+    }
+    const rhs=binding+3;
+    if(!matches(body,rhs,arg,".")) return;
+    const key=body[rhs+2];
+    if(part.label) output.push(part.label,":");
+    if(matches(body,rhs+3,"(",")",";")) {
+      const tokens=optionTokens(parser,type,options,key,field.arguments,used);
+      if(!tokens) return;
+      output.push(...tokens);
+    } else {
+      const end=body.indexOf(";",rhs);
+      const fallback=body.findIndex((_,i)=>i>rhs && i<end && matches(body,i,"unwrap_or_else","(","||","quote","!","(","#"));
+      if(fallback<0 || !names.has(body[fallback+7]) || !matches(body,fallback+8,")",")",";") ||
+        field.arguments.some(a=>a[0]===key)) return;
+      output.push(JSON.stringify(fn[1]));
+    }
+    output.push(",");
+  }
+  if(field.arguments.length!==used.size || ![...used].every(k=>field.arguments.some(a=>a[0]===k))) return;
+  return [...output,...assignment];
+}
+
 function destination(t:string[],arg:string,options:Options,field:Field) {
   for(let i=0;i<t.length;i++) {
     if(t[i]!=="let" || !matches(t,i+2,"=","&",arg,".",field.group,";","quote","!","(","::")) continue;
@@ -259,7 +364,7 @@ function destination(t:string[],arg:string,options:Options,field:Field) {
 
 // Follow a parsed options argument through named functions, matching the
 // position and type at each hop. Only local modules are opened by the caller.
-export function attributeFieldRoute(load:Load,fn:string,field:Field) {
+export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:string[]) {
   const root=load([]);
   const input=root && functionParts(root.tokens,fn);
   if(!input) return;
@@ -272,13 +377,18 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field) {
   if(!options) return;
   const start=t[at-1]==="::" ? at-2 : at;
   if(t[start-1]!=="=" || t[start-3]!=="let") return;
-  const work=[{module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn]}];
+  const work=[{module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn],names:new Set<string>()}];
   const seen=new Set<string>();
   for(const step of work) {
-    const {module,body,arg,chain}=step;
+    const {module,body,arg,chain,names}=step;
     const sink=destination(body,arg,options,field);
-    if(sink) return {...options.schema,parser:parser.file,emitter:load(module)!.file,chain,...sink};
+    if(sink) return {...options.schema,parser:parser.file,emitter:load(module)!.file,chain,...sink,
+      replayArgs:sink.shape && concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape)};
     for(let i=0;i<body.length;i++) {
+      if(body[i]==="let" && matches(body,i+2,"=")) {
+        names.delete(body[i+1]);
+        if(matches(body,i+4,".","sig",".","ident",".","to_string","(",")",";")) names.add(body[i+1]);
+      }
       if(!identifierToken(body[i]) || body[i+1]!=="(" || body[i-1]==="." || body[i-1]==="!") continue;
       const actual=args(body,i+1);
       const index=actual.findIndex(p=>p[0]===arg && (p.length===1 || p.length===5 && matches(p,1,".","clone","(",")")));
@@ -295,7 +405,13 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field) {
       const declared=param.slice(param.indexOf(":")+1);
       if(!declared.every((p,k)=>k%2 ? p==="::" : identifierToken(p)) ||
           source.typeOwner(declared.filter(p=>p!=="::"))!==parser.file) continue;
-      work.push({module:sub,body:next.body,arg:param[param.indexOf(":")-1],chain:[...chain,body[i]]});
+      const forwarded=new Set<string>();
+      for(const [j,a] of actual.entries()) {
+        if(!names.has(a[0]) || a.length!==1 && !(a.length===5 && matches(a,1,".","as_str","(",")"))) continue;
+        const dest=next.params[j];
+        if(dest && dest.indexOf(":")>0) forwarded.add(dest[dest.indexOf(":")-1]);
+      }
+      work.push({module:sub,body:next.body,arg:param[param.indexOf(":")-1],chain:[...chain,body[i]],names:forwarded});
     }
   }
 }

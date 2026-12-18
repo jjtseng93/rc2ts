@@ -436,7 +436,9 @@ export function attributeInputContext(source:string,offset:number,flags:Readonly
     const owner=macro.fn ? undefined : macro.owner;
     const context={...macro,path,attribute:undefined,owner,fn:t.slice(fn,body),
       ownerFrames:macro.frames,receiverArgs:undefined,mapped:undefined,valueCall:true};
-    return {macro,context,field:attributeField(t,open,at,next)};
+    const ordinary=!t.slice(end,fn).some(x=>x==="async" || x==="const") &&
+      !t.slice(body,groupEnd(t,body)).includes("async");
+    return {macro,context,ordinary,field:attributeField(t,open,at,next)};
   }
 }
 

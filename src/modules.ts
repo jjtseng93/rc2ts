@@ -40,7 +40,7 @@ import { quoteExpander, tryTemplate } from "./quote-imports";
 import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
-import { type Rule, type RuleUse, importRules, expandImports, builtinMacroKinds, definingCrateImports, selectImportRule, argumentMarker } from "./macro-imports";
+import { type Rule, type RuleUse, importRules, expandImports, builtinMacroKinds, definingCrateImports, selectImportRule, argumentMarker, emittedArgument } from "./macro-imports";
 import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -8037,7 +8037,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const input=call.invocation.args.slice();
     const query:PatternQuery={original:input[index],matches:[]};
     input[index]=argumentMarker;
-    const result=invocationImports(scope,root,input,call.frames,query);
+    const result=invocationImports(scope,root,input,call.frames,{query});
     if(!query.matches.length) return;
     const first=query.matches[0];
     const same=first && !result.unresolved.length &&
@@ -8130,7 +8130,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const receiver=root.callback && args.length===2 && args[1]==="!" ?
       invocationDefinition(base,scope,{...context,path:[identifierName(args[0])],textual:callback?.depth,
         invocation:{...context.invocation,body:callback?.body}}) : undefined;
-    return invocationImports(scope,root,args,context.frames,undefined,receiver);
+    return invocationImports(scope,root,args,context.frames,{receiver});
   }
 
   // Concrete arguments can select a different arm on each recursive call.
@@ -8140,11 +8140,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if(root?.def.kind!=="macro") return;
     const receiver=root.def.callback && args.length===2 && args[1]==="!" ?
       scope.localMacros.get(identifierName(args[0])) ?? macroPath(scope,[identifierName(args[0])],new Set())?.def : undefined;
-    return invocationImports(scope,root.def,args,[],undefined,receiver);
+    return invocationImports(scope,root.def,args,[],{receiver});
   }
 
   type PatternQuery={original:string;matches:(Resolved|undefined)[]};
-  function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[],query?:PatternQuery,receiver?:SymbolDef) {
+  function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[],
+    {query,receiver,expression}:{query?:PatternQuery;receiver?:SymbolDef;expression?:string[]}={}) {
+    const emitted:{macro:string;rule:number;count:number}[]=[];
+    const original=query?.original ?? expression?.[0];
     const patterns:{macro:string;rule:number;path:string[];provider?:string;enumName?:string;variant?:string;error?:string}[]=[];
     const imports:ReturnType<typeof importRows>=[];
     const selected:{macro:string;rule:number}[]=[];
@@ -8161,13 +8164,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const origin=macroOrigin(def.owner.crate,scope.crate);
       const captures:{name:string;start:number;length:number}[]=[];
       const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin,
-        (name,start,length)=>captures.push({name,start,length}),query?.original);
+        (name,start,length)=>captures.push({name,start,length}),original);
       if(!choice) { unresolved.add(macro); return; }
       selected.push({macro,rule:choice.rule});
-      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,query?.original);
+      if(expression) {
+        const count=emittedArgument(choice.tokens,expression,scope.crate.cfg);
+        if(count) emitted.push({macro,rule:choice.rule,count});
+      }
+      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original);
       if(!query) imports.push(...importRows(scope,macro,choice.rule,uses,outer));
       const p=rules[choice.rule-1].pattern;
-      const output=query ? choice.tokens.map(t=>t===argumentMarker ? query.original : t) : choice.tokens;
+      const output=original ? choice.tokens.map(t=>t===argumentMarker ? original : t) : choice.tokens;
       if(uses.length) for(const {name,start,length} of captures) {
         if(!p.some((s,i)=>s==="$" && p[i+1]===name && p[i+2]===":" && ["pat","pat_param"].includes(p[i+3]))) continue;
         const site=expandedPatternPaths(output,start,length,scope.crate.cfg);
@@ -8204,7 +8211,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if(!producer) visit(root,args,0);
     else if(root.callbackArgs && receiver?.kind==="macro") visit(receiver,root.callbackArgs,0);
     else unresolved.add(producer);
-    return {selected,imports,patterns,unresolved:[...unresolved],...(producer && {producer})};
+    return {selected,imports,patterns,unresolved:[...unresolved],...(producer && {producer}),...(expression && {emitted})};
   }
 
   function resolveMacroRuleImports(file:string,path:string[]) {
@@ -8240,11 +8247,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         typeOwner:(path:string[])=>headerType(current,path)?.def.owner.file};
       modules.set(key,result);
       return result;
-    },def.name,field);
+    },def.name,field,context.fn);
     const sink=route && macroPath(scope,route.path,new Set());
+    let replay:ReturnType<typeof invocationImports>|undefined;
+    if(input.ordinary && route?.replayArgs && field && sink?.def.kind==="macro" && !sink.def.inferred && !sink.def.external) {
+      const args=route.replayArgs.slice();
+      const start=args.length-field.expression.length;
+      if(start>=0 && field.expression.every((token,i)=>args[start+i]===token)) {
+        args[start]=argumentMarker;
+        replay=invocationImports(scope,sink.def,args,macro.frames,{expression:field.expression});
+      }
+    }
     const forwarding=route && sink?.def.kind==="macro" && !sink.def.derive && !sink.def.proc?.attribute &&
       !sink.def.external && !sink.def.inferred ?
-        {...field,...route,consumer:pathResult(sink),ruleImports:ruleImports(scope,sink.def),
+        {...field,...route,replay,consumer:pathResult(sink),ruleImports:ruleImports(scope,sink.def),
           candidateRule:route.shape && attributeRule(route.shape,sink.def.macroRules?.length ? sink.def.macroRules : sink.def.expressionRules ?? [])} : undefined;
     return {attribute:pathResult(reference(def)),fn:context.fn[1],path:context.path,candidate,forwarding};
   }

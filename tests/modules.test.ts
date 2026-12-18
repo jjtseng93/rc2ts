@@ -17937,6 +17937,80 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       } else expect(input?.forwarding,change).toBeUndefined();
     });
   }
+  const parsed=formatted.replace("struct Options {","struct Options { rank: Option<Rank>, title: Option<String>, exclude: HashSet<Ident>,")
+    .replace("data.tags =",`data.rank = Some(input.parse()?);
+      let Excluded(ids)=input.parse()?;
+      data.exclude=ids;
+      data.tags =`)+`
+    impl Options { fn rank(&self) -> Rank { self.rank.clone().unwrap_or(Rank::Low) } }
+    impl Parse for Rank { fn parse(input: ParseStream) -> Result<Self> {
+      let _=input.parse::<kw::rank>()?;
+      match input.parse::<LitStr>()?.value() {
+        s if s.eq_ignore_ascii_case("urgent") => Ok(Rank::High),
+        _ => Err(error())
+      }
+    } }
+    impl ToTokens for Rank { fn to_tokens(&self, out: &mut TokenStream) {
+      match self { Rank::High => out.extend(quote!(::runtime::HIGH)), _ => {} }
+    } }
+    impl Parse for Excluded { fn parse(input: ParseStream) -> Result<Self> {
+      let _=input.parse::<kw::omit>();
+      let names=content.parse_terminated(Ident::parse_any,Token![,])?;
+      Ok(Self(names.into_iter().collect()))
+    } }`;
+  const renderer=`use crate::options::Options;
+    pub fn emit(data: Options, label: &str) -> TokenStream {
+      let importance=data.rank();
+      let title=data.title.as_ref().map(|n|quote!(#n)).unwrap_or_else(||quote!(#label));
+      let pairs: Vec<_>=params.iter().filter(|(param,_)| {
+        if data.exclude.contains(param) { return false; } true
+      }).collect();
+      let meta=&data.tags;
+      quote!(::runtime::capture!(#importance,#title,#(#pairs,)* #meta))
+    }`;
+  const example=`use attrs::record;
+    trait Query { fn label(); }
+    #[record(rank="Urgent", omit(x,y), tags(message = %T::label()))]
+    fn inspect<T:Query>(x: T, y: u32) {}`;
+  for(const change of ["complete","discarded","opaque","partial","extra","async","unknown","renamed"]) {
+    const body=change==="discarded" ? "0" : change==="opaque" ? "stringify!($value)" : "$value";
+    const client=change==="partial" ? example.replace("omit(x,y)","omit(x)") :
+      change==="extra" ? example.replace("omit(x,y)","omit(x,y,z)") :
+      change==="async" ? example.replace("fn inspect","async fn inspect") :
+      change==="unknown" ? example.replace("Urgent","other") :
+      change==="renamed" ? example.replace("x: T","label: T").replace("omit(x,y)","omit(label,y)") : example;
+    await fixture({
+      "attrs/Cargo.toml":manifest.replace("demo","attrs")+'\n[lib]\nproc-macro=true',
+      "attrs/src/lib.rs":`mod options; mod render;
+        #[proc_macro_attribute] pub fn record(data: TokenStream, item: TokenStream) -> TokenStream {
+          let data=syn::parse_macro_input!(data as options::Options);
+          let input=syn::parse_macro_input!(item as ItemFn);
+          let name=input.sig.ident.to_string();
+          render::emit(data,name.as_str())
+        }`,
+      "attrs/src/options.rs":parsed,
+      "attrs/src/render.rs":renderer,
+      "library/Cargo.toml":library,
+      "library/src/lib.rs":`pub trait Show {}
+        #[macro_export] macro_rules! capture {
+          ($l:expr,$name:literal,$k:ident = %$v:expr) => {{}};
+          ($l:expr,$name:literal,$k:ident = ?$v:expr) => {{ use $crate::Show as _; $crate::forward!($v) }};
+        }
+        #[macro_export] macro_rules! forward { ($value:expr) => {{ ${body} }}; }`,
+      "demo/Cargo.toml":manifest+'\n[dependencies]\nattrs={path="../attrs"}\nruntime={package="library",path="../library"}',
+      "demo/src/lib.rs":client
+    },async(root,out)=>{
+      const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+      const route=idx.resolveAttributeInputAt(file,client.indexOf("T::label"))?.forwarding;
+      expect(route,change).toBeDefined();
+      if(["complete","discarded","opaque"].includes(change)) {
+        expect(route?.replayArgs).toEqual(["::","runtime","::","HIGH",",",'"inspect"',",","message","=","?","T","::","label","(",")"]);
+        expect(route?.replay?.selected.map(s=>s.rule)).toEqual([2,1]);
+        expect(route?.replay?.imports[0]?.provider).toBe(join(root,"library/src/lib.rs"));
+        expect(route?.replay?.emitted?.length).toBe(change==="complete" ? 1 : 0);
+      } else expect(route?.replay,change).toBeUndefined();
+    });
+  }
 });
 
 test("macro rule imports follow defining crates and forwarded tokens without selecting sibling arms",async()=>{
