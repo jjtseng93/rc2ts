@@ -25,7 +25,7 @@ export function cmp(a:number,b:number) { return a-b; }
 export class Vec<T> {
   private values:T[]=[];
   push(value:T) { this.values.push(value); }
-  last() { return this.values[this.values.length-1]; }
+  last():T|undefined { return this.values[this.values.length-1]; }
   at(i:number) { return this.values[i]; }
   binary_search_by(compare:(value:T)=>number) {
     let lo=0,hi=this.values.length;
@@ -59,3 +59,82 @@ function analyze_multibyte_chars(src:string) {
 export const analyze_source_file={analyze_source_file:analyze_multibyte_chars};
 export type usize=number;
 export const CharPos=u32.try_from;
+
+// Current compilation uses local paths with no --remap-path-prefix rules.
+export class FilePathMapping {
+  to_real_filename(working_dir:string,path:string):FileName {
+    return path.startsWith("/") ? path : working_dir+"/"+path;
+  }
+}
+
+export type SourceFileAndBytePos={sf:import("../output/rustc_span/src/lib.partial").SourceFile,pos:BytePos};
+export type OffsetOverflowError=typeof OffsetOverflowError;
+export type Result<T,E>=T; // Error path throws, including file offset overflow.
+export type Option<T>=T|undefined;
+export type Arc<T>=T;
+export const Arc={clone<T>(value:T){return value;}};
+export function Ok<T>(value:T):T { return value; }
+export const FileName={Real(path:string) {return path;}};
+export function debug_assert_eq(a:string,b:string) {
+  if(a!==b)throw Error("source file identity mismatch");
+}
+
+// The local SourceMap is owned by one Bun thread.
+export class RwLock<T> {
+  constructor(private value:T) {}
+  borrow(){return this.value;}
+  borrow_mut(){return this.value;}
+}
+export const UnhashMap=Map;
+export class MonotonicVec<T> {
+  private values:T[]=[];
+  push(value:T) {this.values.push(value);}
+  last():T|undefined {return this.values[this.values.length-1];}
+  at(index:number) {
+    if(index<0 || index>=this.values.length)throw RangeError("source file index");
+    return this.values[index];
+  }
+  partition_point(test:(value:T)=>boolean) {
+    let lo=0,hi=this.values.length;
+    while(lo<hi) {
+      const mid=lo+Math.floor((hi-lo)/2);
+      if(test(this.values[mid]))lo=mid+1;
+      else hi=mid;
+    }
+    return lo;
+  }
+}
+
+class CheckedSum {
+  constructor(private value:number) {}
+  ok_or(message:string) {
+    if(this.value>u32.MAX)return Err(message);
+    return this.value;
+  }
+}
+export function checked_add(a:number,b:number){return new CheckedSum(a+b);}
+
+export class File {
+  constructor(private bytes:Uint8Array<ArrayBuffer>) {}
+  static async open(path:string) {
+    return new File(new Uint8Array(await new Response(Bun.file(path)).arrayBuffer()));
+  }
+  metadata() {return this;}
+  len() {return this.bytes.length;}
+  async read_to_string() {
+    const b=this.bytes;
+    let text=String(await new Response(b).text());
+    // Response consumes a UTF-8 BOM and replaces malformed sequences.
+    // Restore the BOM and confirm every replacement character was literal.
+    if(b[0]===239 && b[1]===187 && b[2]===191)text="\uFEFF"+text;
+    let offset=0,start=0;
+    for(let i=text.indexOf("\uFFFD");i>=0;i=text.indexOf("\uFFFD",start)) {
+      offset+=Buffer.byteLength(text.slice(start,i));
+      if(b[offset]!==239 || b[offset+1]!==191 || b[offset+2]!==189)throw Error("invalid UTF-8");
+      offset+=3;
+      start=i+1;
+    }
+    return text;
+  }
+}
+export type RealFileName=string;

@@ -1,3 +1,4 @@
+import {SourceMap} from "../output/rustc_span/src/source_map.partial";
 import {Pair} from "../src/stream";
 import {Stmt,PathSegment} from "../output/rustc_ast/src/ast.partial";
 import {Token,TokenKindValue} from "../output/rustc_ast/src/token.partial";
@@ -9,11 +10,15 @@ import { Parser } from "../output/rustc_parse/src/parser/item.partial";
 import { exp,TokenType } from "../output/rustc_parse/src/parser/token_type.partial";
 
 import {SourceFile} from "../output/rustc_span/src/lib.partial";
-const file=SourceFile.new("<stdin>",String(await new Response(Bun.stdin).text()));
+const sm=new SourceMap();
+const [,,path]=process.argv;
+const file=path ? await sm.load_file(String(path)) : sm.new_source_file("<stdin>",String(await new Response(Bun.stdin).text()));
+if(!(file instanceof SourceFile))throw Error();
+if(sm.lookup_source_file(file.start_pos)!==file || sm.lookup_byte_offset(file.end_position()).pos!==file.normalized_source_len)throw Error("lookup");
 const text=file.src;
 if(file.bytepos_to_file_charpos(file.normalized_source_len)<0 || file.normalized_byte_pos(file.original_relative_byte_pos(file.end_position()))!==file.end_position())throw Error("positions");
 const psess=new ParseSess();
-const lexer=new Lexer(psess,0,0,text,Cursor.new(text,FrontmatterAllowed.Yes),null);
+const lexer=new Lexer(psess,file.start_pos,file.start_pos,text,Cursor.new(text,FrontmatterAllowed.Yes),null);
 const p=Parser.new(psess,lexer.lex_token_trees(false).tts,null);
 if (p.num_bump_calls!==0 || p.check(exp.Semi) || !p.expected_token_types.contains(TokenType.Semi)) throw Error("initial");
 const krate=p.parse_crate_mod();

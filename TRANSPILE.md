@@ -4237,3 +4237,11 @@ ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的
 直接繼承 Array 並操作 Buffer 時，ARM64 原生整合測試出現 136 個 causes。改用包裝陣列、字串切片、Buffer.byteLength 和 replaceAll，將靜態常數轉為 getter。結果 causes 0、unknown 0、guarded 0、proven 531。133 檔 strict，19 個測試檔 109 項通過。七組輸入在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 結果一致，包含 CRLF 加中文及 emoji。未測 x64 原生 AOT。
 
 目前相容層只掃描多位元組字元並以檔名代表單一 crate 內的識別碼，尚未翻譯完整 analyze_source_file、行索引、雜湊和跨 crate 識別。下一步接入 SourceMap 的檔案讀取和註冊。
+
+### SourceMap 讀取 Rust 檔案
+
+`bun src/source-map-fragment.ts` 產生 rustc_span/src/source_map.rs 片段，包含 RealFileLoader.read_file、SourceMap.load_file、同一檔案 ID 查重、註冊和全域位置查詢。用 `bun tests/parser-aot.ts examples/hello.rs` 可透過翻譯的 SourceMap 解析磁碟上的檔案。沒有參數時仍接受標準輸入。測試入口仍自行建構 Lexer、Parser，下一步接 rustc_parse 的 new_parser_from_file。
+
+第一版 45.72%，整合 AOT causes 120。保留上游 Arc、Result、checked_add 和 borrow 呼叫，翻譯 lookup_source_file、lookup_byte_offset 和 lookup_source_file_idx，最終片段 60.23%。Bun.argv 解構和 Buffer.from 即使在單獨讀檔測試通過，加入解析器後仍產生未知呼叫。改用 process.argv、Bun.file 和 Response。還原 Response 消耗的 BOM，僅遇到 U+FFFD 時檢查對應的 UTF-8 位元組，拒絕無效編碼並允許真正的 U+FFFD。MonotonicVec 獨立保存 SourceFile，避免和正規化位移向量的元素型別混合。
+
+目前僅單執行緒本地路徑，無前綴重映射，檔案大小在讀入記憶體後檢查。136 檔 strict、20 個測試檔 113 項通過。ARM64 原生 causes 0、unknown 0、guarded 0、proven 562。七組路徑輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 結果相同，未測 x64 原生 AOT。
