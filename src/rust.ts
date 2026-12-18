@@ -309,8 +309,9 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     if (shadow!==undefined && braces<shadow) shadow=undefined;
     if (shadow===undefined && tokens[i]==="macro_rules" && tokens[i+1]==="!" && tokens[i+2]==="cfg_select")
       shadow=braces;
-    const brace=tokens[i]==="enum" ? enumBody(tokens,i) :
-      (tokens[i]==="struct" || tokens[i]==="union") && tokens[i+2]==="{" ? i+2 : -1;
+    const record=tokens[i]==="struct" || tokens[i]==="union";
+    const brace=tokens[i]==="enum" || (record && tokens[i+2]==="<") ? enumBody(tokens,i) :
+      record && tokens[i+2]==="{" ? i+2 : -1;
     if (brace>=0) {
       const after=groupEnd(tokens,brace);
       out.push(...tokens.slice(i,brace+1),...configuredMembers(tokens,brace+1,after-1,flags,tokens[i]!=="enum"),"}");

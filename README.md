@@ -217,7 +217,7 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 當 `map` 緊接著把結果交給 `map`、`flat_map`、`filter_map` 或 `and_then` 的回呼時，查詢會檢查前一個閉包直接回傳的 enum 建構式或 `match` 分支。例如 [候選項篩選](compiler/rustc_trait_selection/src/traits/select/mod.rs) 的 `Ok(Some(...))` 與 `Ok(None)` 都指出成功值是 `Option`，因此能定位 `Result<Option<T>, E>` 上的 `transpose`。這項推斷假設上述方法採用標準的回呼語意，僅檢查單層泛型 enum 與名稱來源，尚未驗證完整型別或自訂同名方法的行為。
 
-加上 `--qualified --expansions` 可改查 `<型別 as Trait>::成員`。例如 [SSA 後端](compiler/rustc_codegen_ssa/src/back/write.rs) 使用的 `<B as WriteBackendMethods>::TargetMachine` 會指向 [WriteBackendMethods 的宣告](compiler/rustc_codegen_ssa/src/traits/write.rs)。使用 `resolvePathAt` 時傳入開頭 `<` 的位置。查詢會依匯入、別名、可見性與 prelude 尋找明寫的 trait，回傳關聯型別、常數或方法的宣告。它不檢查接收型別是否符合全部約束，也不選擇實作。這組抽查只計算具名 trait 路徑，尚未計入樣板裡以 `$crate` 開頭的路徑。
+加上 `--qualified --expansions` 可改查 `<型別 as Trait>::成員`。例如 [SSA 後端](compiler/rustc_codegen_ssa/src/back/write.rs) 使用的 `<B as WriteBackendMethods>::TargetMachine` 會指向 [WriteBackendMethods 的宣告](compiler/rustc_codegen_ssa/src/traits/write.rs)。使用 `resolvePathAt` 時傳入開頭 `<` 的位置。查詢會依匯入、別名、可見性與 prelude 尋找明寫的 trait，回傳關聯型別、常數或方法的宣告。它不檢查接收型別是否符合全部約束，也不選擇實作。樣板裡的 `$crate` 會在展開時指向定義巨集的 crate，呼叫端匯入的同名 trait 不會取代它。
 
 `resolveQuotePathsAt` 可追蹤 synstructure 的 `bound_impl` 與 `gen_impl` 尾端直接產生的限定路徑。在產生的方法裡，每個套用 derive 的型別計一次，包含無欄位的 struct。對逐欄位產生的呼叫，仍依實際欄位數計算。
 
@@ -227,7 +227,9 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 加上 `--expansions`，工具會再檢查直接查詢未定位的路徑。JSON 的 `expansions.templates` 計算實際產生路徑的樣板位置，`expansions.total` 與 `expansions.located` 分別計算展開後的路徑數與定位成功數。這些數字獨立於原始位置統計，可和 `--turbofish` 一起使用。
 
-用 `index.resolveMacroPathsAt(file, offset)` 查詢同檔案 `macro_rules!` 樣板裡的路徑。傳入路徑開頭的 UTF-16 索引，回傳每筆呼叫位置 `callOffset`、該次展開中從零開始的序號 `occurrence`、查詢結果 `item` 和可能的名稱衝突 `error`。例如 [check!](compiler/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.rs) 只寫了一次 `NonZero::<$ty>::new`，但會得到六個呼叫位置。此 API 只追蹤同檔案中直接以巨集名稱呼叫的展開。沒有回傳記錄時，無法據此推斷巨集從未執行。
+用 `index.resolveMacroPathsAt(file, offset, caller?)` 查詢 `macro_rules!` 樣板裡的路徑。傳入樣板檔名與路徑開頭的 UTF-16 索引，回傳該次展開中從零開始的序號 `occurrence`、查詢結果 `item` 和可能的名稱衝突 `error`。同檔直接呼叫有 `callOffset`。例如 [check!](compiler/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.rs) 只寫了一次 `NonZero::<$ty>::new`，但會得到六個呼叫位置。
+
+對跨檔案的查詢回呼與使用 `$crate` 限定 trait 的區塊巨集，查詢器會依已解析的呼叫參數重播，核對展開 token 後再套用呼叫端 cfg。預設檢查定義所在 crate，可傳入 `caller` 指定另一個呼叫檔案。這類紀錄會給出 `caller` 與 `invocation`，由巨集產生的回呼另有 `producer`。例如 [define_query_api](compiler/rustc_middle/src/query/query_api.rs) 的 `ArenaCached::Allocated` 只在 [查詢清單](compiler/rustc_middle/src/queries.rs) 啟用 `arena_cache` 的欄位出現。沒有回傳紀錄時，無法據此推斷巨集從未執行。
 
 `--expansions` 也會呼叫 `index.resolveQuotePathsAt(file, offset)`，追蹤已支援的 syn 解析器和 `quote! { … }` 樣板。一般宣告巨集的查詢會重播已建立索引的呼叫，核對展開 token，套用呼叫端 cfg 後再解析路徑。可傳入第三個參數指定呼叫端檔案的外層模組。報告中的 `caller`、`inline`、`receiver` 指出呼叫檔、行內模組和接收型別，`invocation` 是作用域內從零開始的呼叫序號。一般與單元測試目標可能使用同一入口檔，請一併查看 `targetKind`。目前只涵蓋解析器能展開的宣告式輸出，無法執行任意程序巨集。
 

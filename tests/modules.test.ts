@@ -14460,3 +14460,62 @@ test("SSA qualified paths identify the original associated type declarations",as
     }
   }
 });
+
+test("qualified macro receivers follow the defining crate through cross-crate imports",async()=>{
+  const source=`pub trait Factory { fn make(); }
+    #[macro_export] macro_rules! construct {
+      (skip) => { () };
+      ($ty:ty) => { <$ty as $crate::Factory>::make() };
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":source,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`use renamed::construct as build;
+      pub trait Factory { fn make(); }
+      fn run() { build!(u8); build!(skip); #[cfg(any())] build!(i32); }
+      mod child;`,
+    "demo/src/child.rs":"fn run() { renamed::construct!(u16); }"
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"library/src/lib.rs"),pos=source.indexOf("<$ty");
+    for (const name of ["lib","child"]) {
+      const caller=join(root,"demo/src/"+name+".rs");
+      const paths=index.resolveMacroPathsAt(file,pos,caller);
+      expect(paths.length).toBe(1);
+      expect(paths[0].caller).toBe(caller);
+      expect(paths[0].item).toMatchObject({file,traitDeclaration:"Factory",name:"make"});
+    }
+    expect(index.resolveMacroPathsAt(file,pos)).toEqual([]);
+  });
+});
+
+test("query callback paths retain the producer, selected modifiers and generated module imports",()=>{
+  const root=join(process.cwd(),"compiler");
+  const file=join(root,"rustc_middle/src/query/query_api.rs");
+  const source=readFileSync(file,"utf8");
+  const queries=join(root,"rustc_middle/src/queries.rs");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    const expansion=index.resolvePath(queries,["Providers"])!.expansion!.tokens;
+    const flags=(name:string)=>expansion.filter((token,i)=>token==="cfg" && expansion[i+2]==="true" &&
+      expansion.slice(i+4,i+13).includes(name)).length;
+    const total=expansion.filter((t,i)=>t==="mod" && expansion[i-1]==="pub").length;
+    const arena=flags("ProvidedValue"),local=flags("LocalKey");
+    expect(total).toBeGreaterThan(0);
+    expect(arena).toBeGreaterThan(0);
+    expect(arena).toBeLessThan(total);
+    expect(local).toBeGreaterThan(0);
+    for (const [path,name,count,provider] of [
+      ["<Key<'tcx> as $crate::query::QueryKey>::LocalQueryKey","LocalQueryKey",local,"keys"],
+      ["<Key<'tcx> as $crate::query::QueryKey>::Cache","Cache",total,"keys"],
+      ["<Value<'tcx> as $crate::query::arena_cached::ArenaCached","Provided",arena,"arena_cached"],
+      ["<$V as $crate::query::arena_cached::ArenaCached","Allocated",arena,"arena_cached"],
+      ["<Value<'tcx> as ArenaCached>::alloc_in_arena","alloc_in_arena",arena,"arena_cached"]
+    ] as const) {
+      const calls=index.resolveMacroPathsAt(file,source.indexOf(path));
+      expect(calls.length).toBe(count);
+      expect(calls.every((call,i)=>call.producer==="rustc_with_all_queries" && call.occurrence===i &&
+        call.caller===queries && call.item?.name===name &&
+        call.item.file===join(root,"rustc_middle/src/query",provider+".rs"))).toBe(true);
+    }
+  }
+});

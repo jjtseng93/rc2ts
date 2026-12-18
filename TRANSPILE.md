@@ -3203,3 +3203,11 @@ Linux 五組設定的整樹匯入稽核結果與前版逐位元組相同，合�
 仍有 5 個樣板缺乏展開證據，包括兩個巢狀 AST 清單巨集、型別走訪的轉送巨集、查詢產生的 ArenaCached 與 parse_quote 的 Lifted。這組抽查另未計入以 $crate 開頭的 trait 名稱。
 
 Linux 五組整樹匯入稽核 JSON 與前版相同，涵蓋 2,277 檔。兩架構整樹重建的 43 個 TS 產物及 2,234 筆未支援診斷均不變，未重跑 Native AOT。75 項相關測試、816 項斷言及 313 檔嚴格型別檢查通過。
+
+## 查詢回呼與區塊巨集中的 $crate
+
+限定路徑抽查現在涵蓋 6 處以 $crate 起頭的 trait。解析器保留已確認的巨集參數、定義端與呼叫端，重播時逐 token 核對展開結果。跨 crate 的同名 trait 不會取代定義端的 trait。停用的區塊巨集也會在建索引時移除。
+
+初次重播發現泛型結構的欄位 cfg 未生效，導致 QueryArenas 的 Allocated 多算 279 筆。修正後，332 個查詢中有 120 個使用 LocalQueryKey，53 個使用 arena_cache。Provided、Allocated 和 alloc_in_arena 三處各出現 53 次。另有 21 個 enter_trace_span 呼叫和 34 個型別走訪呼叫可定位。這些數量來自實際展開。
+
+Linux 和 Windows 的 ARM64、x64 抽查各掃到 310 處，21 個樣板產生的 2,037 筆路徑均可定位。每個系統兩種架構的結果逐筆一致。兩架構各自重建的 43 個 TS 輸出和 2,234 筆未支援診斷均不變，沒有重跑 Native AOT。

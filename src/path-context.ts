@@ -124,9 +124,14 @@ export function qualifiedMember(t:string[],open:number) {
   if (i===open+1 || t[i++]!=="as") return;
   const trait:string[]=[];
   if (t[i]==="::") { trait.push(""); i++; }
+  // Keep a literal $crate distinct from a caller's crate until expansion.
+  if (t[i]==="$" && t[i+1]==="crate" && t[i+2]==="::") {
+    trait.push("$crate");
+    i+=3;
+  }
   do {
     const name=t[i++];
-    if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(name ?? "")) return;
+    if (!name?.startsWith("$crate:") && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(name ?? "")) return;
     trait.push(name);
     if (t[i]!=="::") break;
     i++;

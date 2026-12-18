@@ -1,7 +1,7 @@
 import { renderMarkers } from "./marker-trait";
 import {deriveHandler,deriveImplQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
-import {macroPathContexts} from "./macro-path-context";
+import {callbackTemplate,macroPathContexts} from "./macro-path-context";
 import {expandedBlockTypes,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
@@ -908,7 +908,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const body=tokens.slice(end+4,groupEnd(tokens,end+3)-1);
       const rules = importRules(body);
       if (builtinAt===start) def.builtinMacro=true;
-      if (def.vis==="pub" && !rules.length && body.includes("expr")) def.expressionRules=importRules(body,true);
+      if (def.vis==="pub" && !rules.length && (body.includes("expr") || definingTrait(body))) def.expressionRules=importRules(body,true);
       if (!rules.length && body.includes("impl")) def.boundRules=importRules(body,true);
       def.macroRules=rules;
       scope.textual={name:macro,rules,previous:scope.textual};
@@ -978,6 +978,10 @@ function functionItem(tokens:string[]) {
   let i=visibility(tokens,0).end;
   while (["const","async","unsafe"].includes(tokens[i])) i++;
   return tokens[i]==="fn";
+}
+
+function definingTrait(tokens:string[]) {
+  return tokens.some((t,i)=>t==="as" && tokens[i+1]==="$" && tokens[i+2]==="crate");
 }
 
 function blockRules(rules:Rule[],args:string[],binding?:TextualMacro) {
@@ -1150,7 +1154,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw new SyntaxError("無法讀取 include! " + path);
         }
         if (discovery && sourceRoot===root) included.add(relative(root,path));
-        const body = configure(rustTokens(readFileSync(path,"utf8"),!discovery),cfg,discovery);
+        const body = configure(rustTokens(readFileSync(path,"utf8"),!discovery),cfg,discovery,discovery);
         const expanded=includes(path,body,cfg,discovery,sourceRoot,[...stack,file]);
         const nested=includedModules.get(expanded);
         for (let j=0;j<expanded.length;j++) {
@@ -1575,7 +1579,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     else {
       const parts=!parent && crate.fragments ? crate.fragments : [file];
       for (const part of parts) {
-        const tokens=configure(rustTokens(readFileSync(part,"utf8")),crate.cfg,true);
+        const tokens=configure(rustTokens(readFileSync(part,"utf8")),crate.cfg,true,true);
         const configured=includes(part,tokens,crate.cfg,true,crate.sourceRoot);
         scan(scope,configured,child);
         if (parts.length===1 && crate.sourceRoot===root) scope.factoryImpl=factoryModule(configured);
@@ -2081,10 +2085,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           break;
         }
         const rules=binding?.rules ?? def?.expressionRules ?? def?.macroRules ?? def?.owner.rules.get(def.name);
-        if (!rules || (!core && !blockRules(rules,args,binding))) break;
+        const projected=def && rules?.some(r=>definingTrait(r.expansion));
+        if (!rules || (!core && !projected && !blockRules(rules,args,binding))) break;
         const origin=def ? macroOrigin(def.owner.crate,scope.crate) : "crate";
         const expanded=expandImports(rules,args,origin);
         if (!expanded) break;
+        if (projected && def && expanded.includes("as") && expanded.includes(origin))
+          recordMacroCall({scope,callback:def,args,tokens:expanded,frames:call.frames});
         if ((expanded[0]==="{" && groupEnd(expanded,0)===expanded.length) || functionItem(expanded)) {
           const body=configure(expanded,scope.crate.cfg,true);
           scanLocals(scope,body,0,body.length,[...call.frames],call.textual,depth+1);
@@ -2115,6 +2122,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     expandedModules.set(scope,expansion);
     for (const item of scope.names.values()) item.expansion=expansion;
   }
+  type CallbackCall={scope:Scope;callback:SymbolDef;producer?:SymbolDef;args:string[];tokens:string[];frames?:Use[][]};
+  const callbackCalls=new WeakMap<Crate,CallbackCall[]>();
+  function recordMacroCall(call:CallbackCall) {
+    const owner=call.callback.owner.crate;
+    const calls=callbackCalls.get(owner) ?? [];
+    calls.push(call);
+    callbackCalls.set(owner,calls);
+  }
+  const callbackTargets=new Set<Crate>();
+  const blockTargets=new Set<Crate>();
   function expandCallback(scope:Scope,producer:SymbolDef,args:string[],seen:Set<string>) {
     if (!producer.callback || args.length!==2 || args[1]!=="!") return;
     const callback=scope.localMacros.get(args[0]) ?? follow(scope,[args[0]],seen)?.def;
@@ -2124,6 +2141,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (producer.callbackArgs) {
       const tokens=expandImports(rules,producer.callbackArgs,macroOrigin(callback.owner.crate,scope.crate));
       if (tokens) {
+        recordMacroCall({scope,callback,producer,args:producer.callbackArgs,tokens});
         const expansion={origin:producer.inferred+" -> "+producer.name+" -> "+callback.name,tokens};
         const existing=new Set(scope.names.keys());
         const oldMacros=new Set(scope.localMacros.keys());
@@ -7717,12 +7735,44 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return results;
   }
 
-  function resolveMacroPathsAt(file:string,offset:number) {
+  function resolveMacroPathsAt(file:string,offset:number,caller?:string) {
     const from=locate(resolve(file));
-    const contexts=macroPathContexts(readFileSync(resolve(file),"utf8"),offset,from.crate.cfg);
-    return contexts.map(({context,...site})=>{
+    const source=readFileSync(resolve(file),"utf8");
+    type Site={macro:string;callOffset?:number;occurrence:number;context:ReturnType<typeof tokenPathContext>;
+      caller?:string;producer?:string;invocation?:number;scope:Scope};
+    const requested=caller && resolve(caller);
+    const contexts:Site[]=requested && requested!==from.file ? [] :
+      macroPathContexts(source,offset,from.crate.cfg).map(site=>({...site,scope:from}));
+    const template=callbackTemplate(source,offset,from.crate.cfg);
+    if (template && from.localMacros.has(template.macro)) {
+      const target=requested ? locate(requested).crate : from.crate;
+      if (!callbackTargets.has(target)) {
+        visitTarget(target,scope=>expandDeclarations(scope,new Set()));
+        callbackTargets.add(target);
+      }
+      if (template.definingCrate && !blockTargets.has(target)) {
+        visitTarget(target,expandBlockCalls);
+        blockTargets.add(target);
+      }
+      let invocation=0;
+      for (const {scope,callback,producer,args,tokens,frames} of callbackCalls.get(from.crate) ?? []) {
+        if (scope.crate!==target || (requested && scope.file!==requested) || (!producer && scope.file===from.file)) continue;
+        if (callback.owner!==from || callback.name!==template.macro) continue;
+        const origin=macroOrigin(from.crate,scope.crate);
+        const replay=template.replay(args,origin,tokens,scope.crate.cfg);
+        for (const [occurrence,context] of replay.entries()) {
+          if (context && frames) {
+            context.frames.push(...frames);
+            context.ownerFrames.push(...frames);
+          }
+          contexts.push({macro:template.macro,scope,caller:scope.file,producer:producer?.name,invocation,occurrence,context});
+        }
+        invocation++;
+      }
+    }
+    return contexts.map(({context,scope,...site})=>{
       try {
-        return {...site,item:context && resolveContext(from,context),error:undefined};
+        return {...site,item:context && resolveContext(scope,context),error:undefined};
       } catch (error) {
         // An ambiguous binding at one invocation does not invalidate
         // results from other callers of the same macro.
