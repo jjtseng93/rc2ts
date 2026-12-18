@@ -15154,3 +15154,35 @@ test("block aliases of a module and function keep independent call and prefix bi
     expect(idx.resolveImportAt(file,source.indexOf("Kind;"))).toMatchObject({file:sub,name:"Kind"});
   });
 });
+
+test("a named import reports a function, module and macro across reexports without leaking private modules",async()=>{
+  const source=`use renamed::facade::parser as p;
+    use renamed::hidden;
+    use renamed::parse::{self as reader};
+    fn f() { use renamed::parse as local; }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod parse; pub fn parse() {}
+      #[macro_export] macro_rules! parse { () => {} }
+      mod hidden {} pub fn hidden() {}
+      pub mod facade { pub use crate::parse as parser; }`,
+    "library/src/parse.rs":"pub struct Kind;",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>idx.resolveImportAt(file,source.indexOf(text));
+    for (const name of ["p;","local;"]) {
+      expect(at(name)).toMatchObject({kind:"fn",name:"parse",
+        typeBinding:{kind:"mod",file:join(root,"library/src/parse.rs")},
+        macro:{kind:"macro",name:"parse"}});
+    }
+    expect(at("hidden")).toMatchObject({kind:"fn"});
+    expect(at("hidden")?.typeBinding).toBeUndefined();
+    expect(at("reader")).toMatchObject({kind:"mod"});
+    expect(at("reader")?.typeBinding).toBeUndefined();
+    expect(at("reader")?.macro).toBeUndefined();
+    const rows=idx.audit().records.filter(r=>r.file==="demo/src/lib.rs" && r.namespace==="type");
+    expect(rows.map(r=>r.path).sort()).toEqual(["renamed::facade::parser","renamed::parse"]);
+    expect(rows.every(r=>r.detail==="library/src/parse.rs")).toBeTrue();
+  });
+});

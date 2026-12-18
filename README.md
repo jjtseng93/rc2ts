@@ -146,7 +146,9 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 要查匯入宣告本身，使用 `index.resolveImportAt(file, offset)`。傳入末段名稱、別名、群組內的 `self` 或 `*` 的 UTF-16 起始位置。例如 [layout.rs](compiler/rustc_ty_utils/src/layout.rs) 的 `use rustc_index::{Idx as _, IndexVec};`，選取 `Idx` 或 `_` 都會指向 [idx.rs](compiler/rustc_index/src/idx.rs)，並保留 `path`、`local`、`glob`。同組的 `IndexVec` 則指向 [vec.rs](compiler/rustc_index/src/vec.rs)。共用前綴、未啟用的條件分支及尚未展開的巨集不會回傳單一來源。
 
-一條具名匯入可以同時引入巨集。若可見的巨集和主要宣告同名，`resolveImportAt` 會另附 `macro` 欄位，整樹稽核也會新增一筆帶有 `namespace: "macro"` 的紀錄。例如 [vec.rs](compiler/rustc_index/src/vec.rs) 的 `use std::{fmt, slice, vec};` 會同時引入 vec 模組與 `vec!`。查詢群組內的 `self` 時只會看到型別命名空間的來源。
+一條具名匯入可以同時引入函式、模組和巨集。例如 `use lib::parse as p` 同時匯入函式和模組時，`resolveImportAt` 以函式為主要宣告，另用 `typeBinding` 保留模組，整樹稽核會為模組增加一筆帶有 `namespace: "type"` 的紀錄。`p()` 會找到函式，`p::Kind` 則從模組查找。
+
+若可見的巨集和主要宣告同名，`resolveImportAt` 會另附 `macro` 欄位，整樹稽核也會新增一筆帶有 `namespace: "macro"` 的紀錄。例如 [vec.rs](compiler/rustc_index/src/vec.rs) 的 `use std::{fmt, slice, vec};` 會同時引入 vec 模組與 `vec!`。查詢群組內的 `self` 時只會看到型別命名空間的來源。
 
 查詢呼叫位置時，`resolvePathAt` 依 `!` 選擇巨集命名空間。例如 [select/mod.rs](compiler/rustc_trait_selection/src/traits/select/mod.rs) 的 `with_no_trimmed_paths!(…)` 指向 [pretty.rs](compiler/rustc_middle/src/ty/print/pretty.rs) 產生的巨集，同名的 `with_no_trimmed_paths()` 則指向函式。查詢會檢查區塊內的別名、萬用匯入和呼叫之前生效的 `macro_rules!`。
 
