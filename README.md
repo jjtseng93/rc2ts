@@ -498,7 +498,7 @@ import type { CandidateStep, MethodAutoderefBadTy, MethodAutoderefStepsResult } 
 
 本地宣告的簡單 trait 可搭配從其他模組匯入的實作型別，trait 可以宣告在 `impl` 前後。這條路徑支援沒有回傳值且方法本體為空的實作。只有型別用途的接收者使用 `import type`，不會再匯入本地 trait。
 
-只包含匯入的內嵌模組可用 `export type` 轉送套件的具名欄位結構。這會保留泛型與別名，建構函式和靜態方法仍需要執行期實作。
+只包含匯入的內嵌模組可用 `export type` 轉送套件的具名欄位結構，以及有私有或受限欄位的元組結構。這會保留泛型與別名，建構函式和靜態方法仍需要執行期實作。
 
 `impl` 的接收者若為 `()`、借用字串或元組，翻譯器會解析組成型別，保留其中的匯入別名。空元組使用 `undefined`，具名生命週期的借用字串使用 `str<$a>`。
 

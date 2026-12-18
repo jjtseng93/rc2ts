@@ -23,6 +23,20 @@ function list(t:string[],open:number) {
   }
 }
 
+// A tuple constructor cannot be public outside its crate if any field
+// is restricted. Ignore conditional fields unless another field proves it.
+export function restrictedTupleConstructor(t:string[],start:number) {
+  const open=t[start]==="<" ? list(t,start)?.next : start;
+  if (open===undefined || t[open]!=="(") return false;
+  return list(t,open)?.parts.some(field=>{
+    if (field[0]==="#" || field[0]?.startsWith("//")) return false;
+    if (field[0]!=="pub") return true;
+    // pub (T, U) is a public field whose type is a tuple.
+    return field[1]==="(" && (field[2]==="in" ||
+      (["crate","self","super"].includes(field[2]) && field[3]===")"));
+  }) ?? false;
+}
+
 // Generic arguments do not introduce new segments in a value path.
 // Leave type selection to the caller, including specialized impls.
 export function turbofish(t:string[],open:number) {

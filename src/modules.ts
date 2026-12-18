@@ -4,7 +4,7 @@ import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveP
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
 import {pathIdentifier,leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
-import {matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
+import {restrictedTupleConstructor,matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -228,6 +228,7 @@ type SymbolDef = {
   appliedDefaults?:Map<string,AppliedDefault>;
   namedStruct?:boolean;
   braced?:boolean;
+  restrictedConstructor?:boolean;
   flags?:FlagInvocation;
   integerPattern?:string[];
   regionAlias?:ReturnType<typeof regionAlias>;
@@ -565,6 +566,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
       if (kind==="struct" && !foreign && tokens[itemEnd(tokens,end)-1]==="}") def.braced=true;
+      if (kind==="struct" && vis==="pub" && !def.braced && !foreign && restrictedTupleConstructor(tokens,end+2))
+        def.restrictedConstructor=true;
       registerDeclaration(scope,def,earlier);
       if (kind==="fn" && !depth && !foreign && tokens[end+2]==="(" && tokens[end+5]==="&" &&
           tokens[end+6]==="mut" && tokens[end-1]!=="unsafe" && tokens[end-1]!=="async") {
@@ -4957,10 +4960,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw new SyntaxError("匯入項目不是型別 "+u.local);
         }
         if (!u.vis && compatPath(def)) return false;
-        // An inline Rust facade becomes a TS namespace. Named-field
-        // structs have no value constructor binding to forward here.
+        // An inline facade can forward a struct as a type when no
+        // constructor is visible outside the dependency crate.
         if (nested.length && !block && directives.onlyUses && u.vis && !u.extern && u.local!=="_" &&
-            def.braced && !def.companionValue && !def.companionMacro && !def.defaults && !def.appliedDefaults &&
+            (def.braced || def.restrictedConstructor) && !def.companionValue && !def.companionMacro && !def.defaults && !def.appliedDefaults &&
             packageRoots.has(def.owner.crate.sourceRoot)) {
           const ref=packageType(item);
           if (ref) {

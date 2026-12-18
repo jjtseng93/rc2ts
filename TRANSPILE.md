@@ -3642,3 +3642,9 @@ rustc_codegen_cranelift/src/lib.rs 內的 prelude 透過 pub(crate) use cranelif
 cranelift_codegen::ir::function::Function 中的 function 只出現在路徑字串。現在模組路徑按 Rust 識別字驗證，TS 宣告名稱另行檢查。測試確認 support/編譯/function 保留原文、別名 function 轉成 $function，並讀回 tsconfig 的路徑與生成宣告。
 
 11 項測試、1,624 個斷言與 313 檔嚴格型別檢查通過。兩架構各 43 檔完整 TS，輸出樹未變。2,234 筆診斷只有 Cranelift 入口改變，接著遇到外部元組結構 Block。未重跑 Native AOT。
+
+## 2026-12-18 · 外部元組結構的建構子可見性（已解決明確受限的欄位）
+
+Cranelift 的 Block、FuncRef 與 Inst 是公開結構，內部 u32 欄位未公開。現在確認至少一個欄位限制建構子可見性後，可在純轉送的內嵌模組產生型別宣告。遇到附帶屬性而無法確認的欄位時，不以該欄位作為限制證據。所有欄位公開、空元組結構與公開元組型別欄位仍保留建構子需求。
+
+35 項測試、2,021 個斷言與 313 檔嚴格型別檢查通過。雙架構各 43 檔完整 TS，輸出樹未變。2,234 筆診斷只有 Cranelift 入口改變，接著需要建置產物 inst_builder.rs。未重跑 Native AOT。

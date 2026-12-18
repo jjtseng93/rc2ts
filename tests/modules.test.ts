@@ -17205,3 +17205,30 @@ test("package type paths retain reserved and Unicode module segments without une
     expect(readFileSync(join(out,paths["support/編譯/function"][0]),"utf8")).toContain("type:support-1.0.0::編譯::function::Function");
   });
 });
+
+test("private tuple fields limit constructor visibility across dependency reexports",async()=>{
+  const source="mod api { pub(crate) use dep::{Id, Pair, Restricted}; }";
+  await fixture({
+    "Cargo.toml":manifest+'\n[dependencies]\ndep={package="support",version="1"}',
+    "src/lib.rs":source,
+    "../support/Cargo.toml":'[package]\nname="support"\nversion="1.0.0"\nedition="2021"',
+    "../support/src/lib.rs":`mod data {
+      pub struct Id(u32);
+      pub struct Pair<T>(pub Result<T, u32>, u8);
+      pub struct Restricted(pub(crate) u32);
+      pub struct Public(pub (u32, u32));
+      pub struct Empty();
+      pub struct AllPublic<T>(pub Result<T, u32>, pub u8);
+    }
+    pub use data::*;`,
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out,undefined,undefined,undefined,[join(src,"../support")]);
+    const file=join(src,"src/lib.rs"),target=idx.target(file);
+    const render=(rs:string)=>translate(rs,target,idx.resolver(file,target,()=>undefined,true));
+    const ts=render(source);
+    expect(ts).toContain('export type Id = import("support").Id;');
+    expect(ts).toContain('export type Pair<$T0> = import("support").Pair<$T0>;');
+    expect(ts).toContain('export type Restricted = import("support").Restricted;');
+    for (const id of ["Public","Empty","AllPublic"]) expect(()=>render(source.replace("{Id, Pair, Restricted}",id))).toThrow("需要來源樹外的實作");
+  });
+});
