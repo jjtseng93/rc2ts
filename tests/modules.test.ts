@@ -14791,3 +14791,83 @@ test("macro fragment declarations inside type arguments are not associated bound
   expect(associatedBinding(t,t.indexOf("$"))).toBeUndefined();
   expect(associatedBinding(t,t.lastIndexOf("$"))).toMatchObject({trait:["Set"],name:"$id"});
 });
+
+test("anonymous trait imports propagate through visible globs without introducing a name",async()=>{
+  const source=`mod check; use renamed::Item;
+    fn via_block() { use renamed::bridge::*; let a = Item::make; }
+    fn missing() { let b = Item::make; }
+    mod parent {
+      use renamed::Item;
+      use renamed::Build as _;
+      use renamed::Extra as Alias;
+      mod child { use super::*; fn f() { let c = Item::make; let d = Item::extra; } }
+    }
+    mod outside { use super::parent::*; use renamed::Item; fn f() { let e = Item::make; } }
+    mod bridge { pub use renamed::bridge::*; }
+    mod consumer {
+      use super::bridge::*; use renamed::Item;
+      struct Build;
+      fn f() { let f = Item::make; let g = Item::extra; }
+    }
+    mod denied { use renamed::limited::*; use renamed::Item; fn f() { let h = Item::make; } }
+    mod private { use renamed::hidden::*; use renamed::Item; fn f() { let i = Item::make; } }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Item;
+      pub trait Build { fn make() -> Self; }
+      pub trait Extra { fn extra(self); }
+      impl Build for Item { fn make() -> Self { Item } }
+      impl Extra for Item { fn extra(self) {} }
+      pub mod api {
+        pub use crate::bridge::*;
+        pub use crate::{Build as _, Extra as _};
+      }
+      pub mod bridge { pub use crate::api::*; pub use crate::Build as _; }
+      mod restricted { pub(crate) use crate::Build as _; }
+      pub mod limited { pub use crate::restricted::*; }
+      pub mod hidden { use crate::Build as _; }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+    "demo/src/check.rs":"use renamed::api::*;"
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const method=(id:string)=>idx.resolvePathAt(file,source.indexOf("let "+id+" = Item::")+8);
+    const check=join(root,"demo/src/check.rs");
+    for (const id of ["Build","Extra","_"]) expect(idx.resolvePath(check,[id])).toBeUndefined();
+    for (const id of ["a","c","d","f","g"]) expect(method(id)?.file).toBe(join(root,"library/src/lib.rs"));
+    for (const id of ["b","e","h","i"]) expect(method(id)).toBeUndefined();
+  });
+});
+
+test("anonymous trait globs respect private intermediate edges and custom preludes",async()=>{
+  const source=`mod origin { pub use crate::api::Build as _; }
+    mod outer {
+      use crate::origin::*;
+      pub mod child {
+        use crate::api::Item;
+        use crate::relay::*;
+        fn f() { let blocked = Item::make; }
+      }
+    }
+    mod relay { pub use crate::outer::*; }
+    mod api { pub struct Item; pub trait Build { fn make() -> Self; }
+      impl Build for Item { fn make() -> Self { Item } }
+    }`;
+  await fixture({
+    "demo/Cargo.toml":manifest,"demo/src/lib.rs":source,
+    "library/Cargo.toml":library,"library/src/lib.rs":`
+      #[prelude_import] use crate::custom::*;
+      mod custom { pub use crate::ops::Make as _; }
+      mod ops { pub trait Make { fn build() -> Self; } }
+      pub struct Item;
+      impl ops::Make for Item { fn build() -> Self { Item } }
+      mod on; mod off;`,
+    "library/src/on.rs":"use crate::Item;",
+    "library/src/off.rs":"#![no_implicit_prelude] use crate::Item;"
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out);
+    expect(idx.resolvePathAt(join(root,"demo/src/lib.rs"),source.indexOf("Item::make"))).toBeUndefined();
+    const query=(id:string)=>idx.resolvePath(join(root,"library/src/"+id+".rs"),["Item","build"]);
+    expect(query("on")?.file).toBe(join(root,"library/src/lib.rs"));
+    expect(query("off")).toBeUndefined();
+  });
+});

@@ -1096,7 +1096,7 @@ function ancestor(scope: Scope, vis: Visibility): Scope | undefined {
   return chain[i];
 }
 
-function visible(item: Resolved, from: Scope): boolean {
+function visible(item: Pick<Resolved,"via"|"vis">, from: Scope): boolean {
   const limit = ancestor(item.via, item.vis);
   if (!limit) return true;
   for (let s: Scope | undefined = from; s; s = s.parent) if (s === limit) return true;
@@ -7464,6 +7464,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       ? imported(from,{path:[id],local:id,vis:"",glob:false},frames,cache,true)
       : lookup(from,id,new Set());
     const seen=new Set<Scope>(),traits=new Set<SymbolDef>();
+    // A glob forwards each anonymous trait independently. There is no name
+    // to look up, so keep the actual importing edges for visibility checks.
+    const consumers=new Map<Scope,{scope:Scope;vis:Visibility}[]>();
+    const anonymous:{scope:Scope;item:Resolved}[]=[];
     function consider(def:SymbolDef,id:string) {
       if (!def.traitValues?.has(name)) return;
       const binding=named(id) ?? preludeItem(from,id);
@@ -7475,21 +7479,45 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const def of scope.names.values()) consider(def,def.name);
       imports(scope,scope.uses,[]);
     }
+    function glob(source:Scope,scope:Scope,vis:Visibility) {
+      const targets=consumers.get(source) ?? [];
+      targets.push({scope,vis});
+      consumers.set(source,targets);
+      collect(source);
+    }
     function imports(scope:Scope,uses:Use[],blocks:Use[][]) {
       for (const u of uses) {
-        if (scope!==from && !u.vis) continue;
+        if (scope!==from && !visible({via:scope,vis:u.vis},from)) continue;
         const item=imported(scope,u,blocks,cache);
         if (!item || !visible(item,scope)) continue;
         if (u.glob) {
-          if (item.def.module) collect(item.def.module);
+          if (item.def.module) glob(item.def.module,scope,u.vis);
         } else if (u.local==="_") {
-          if (scope===from && item.def.traitValues?.has(name)) traits.add(item.def);
+          if (item.def.traitValues?.has(name)) anonymous.push({scope,item:rebind(scope,"_",u.vis,item)});
         } else consider(item.def,u.local);
       }
     }
     for (let i=0;i<frames.length;i++) imports(from,frames[i],frames.slice(i));
     collect(from);
     const edition=valuePrelude(from);
+    if (from.crate.explicitPrelude && edition?.def.module) glob(edition.def.module,from,"");
+    for (const {scope,item} of anonymous) {
+      // Stop cycles, but revisit a module if another glob widens the binding.
+      const reached=new Map([[scope,item]]);
+      const pending=[scope];
+      while (pending.length) {
+        const source=pending.pop()!;
+        if (source===from) { traits.add(item.def); break; }
+        const binding=reached.get(source)!;
+        for (const {scope:target,vis} of consumers.get(source) ?? []) {
+          if (!visible(binding,target)) continue;
+          const next=globBinding(target,"_",vis,binding),prior=reached.get(target);
+          if (prior && !widerBinding(prior,next)) continue;
+          reached.set(target,next);
+          pending.push(target);
+        }
+      }
+    }
     if (edition?.def.module) for (const id of globNames(edition)) {
       // Macro-only reexports can hide private modules of the same name.
       // Probe the type namespace before checking the actual binding.

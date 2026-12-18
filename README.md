@@ -152,6 +152,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 結構上使用內建 derive 時，解析器會查詢巨集命名空間，核對該巨集與 core 中同名的 trait，再回報方法宣告。若自訂巨集覆蓋了內建巨集，便不會套用這項規則。
 
+匿名 trait 也能經由 `use super::*` 和跨 crate 的 `pub use …::*` 進入作用域。查詢器會逐層檢查匯入可見性。即使多條路徑繞回同一個模組，同一個 trait 仍只算一次。`as _` 只讓方法可用，不會引入原本的名稱或名為 `_` 的項目。
+
 當路徑以泛型參數開頭，`resolvePathAt` 會查詢函式、`impl` 和 trait 標頭直接宣告的約束，也會讀取 `where`。例如 [IndexVec](compiler/rustc_index/src/vec.rs) 的 `I::new` 指向 [Idx 的方法宣告](compiler/rustc_index/src/idx.rs)。若兩個不同的約束都提供同名方法，查詢會回報歧義。
 
 若方法經過 `type` 別名，查詢會逐層回到別名定義處解析右側的型別路徑。例如 [sty.rs](compiler/rustc_middle/src/ty/sty.rs) 的 `Unnormalized<'tcx, T>` 指向 `ir::Unnormalized<TyCtxt<'tcx>, T>`。`resolvePath` 查詢 `Unnormalized` 時保留別名，查詢 `Unnormalized::skip_norm_wip` 時則回傳 [rustc_type_ir 中的方法](compiler/rustc_type_ir/src/unnormalized.rs)。這一步只用於定位定義，尚未檢查泛型引數是否滿足約束。
