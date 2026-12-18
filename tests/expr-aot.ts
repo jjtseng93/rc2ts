@@ -6,7 +6,7 @@ import {Session,CompilerInput,StripTokens,new_parser_from_file} from "../src/int
 import {Parser,Edition,token,exp} from "../src/quoted";
 import {Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
 import {parse} from "../output/rustc_interface/src/passes.partial";
-import {MACRO_ARGUMENTS} from "../output/rustc_parse/src/lib.partial";
+import {parse_args} from "../output/rustc_builtin_macros/src/format.partial";
 
 const [,,path,inputPath]=process.argv;
 const file=String(path??"examples/rules.rs");
@@ -59,10 +59,11 @@ for(const item of krate.items){
           const mac=arg.kind.mac;
           if(!(mac instanceof MacCall))throw Error("mac");
           for(const segment of mac.path.segments)console.log(segment.ident.name);
-          const input=Parser.new(code.psess,mac.args.tokens,MACRO_ARGUMENTS);
-          const fmtstr=input.parse_literal_maybe_minus();
-          if(fmtstr.kind.tag!=="Lit" || !input.check(exp.Eof))throw Error("literal");
+          const input=parse_args(cx,mac.span(),mac.args.tokens);
+          const fmtstr=input.fmtstr;
+          if(fmtstr.kind.tag!=="Lit" || !input.is_direct_literal)throw Error("literal");
           console.log(fmtstr.kind.lit.symbol);
+          for(const item of input.args.all_args())console.log(item.kind.tag,item.original_span.lo,item.original_span.hi);
         }
       }
     }

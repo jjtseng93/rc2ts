@@ -1,3 +1,4 @@
+import {ExtCtxt as Base,type ExpansionData} from "../output/rustc_expand/src/base.partial";
 import type {Session} from "./interface";
 import type {NodeId} from "./ast";
 import {transcribe} from "../output/rustc_expand/src/mbe/transcribe.partial";
@@ -9,9 +10,9 @@ class RuleUsage {
     indices.add(rule_index);
   }
 }
-export class ExtCtxt {
+export class ExtCtxt extends Base {
   // Keep the transcription runtime out of match-only consumers.
   readonly transcribe=transcribe;
   readonly resolver=new RuleUsage();
-  constructor(readonly sess:Session,readonly current_expansion:{id:number,lint_node_id:NodeId,is_trailing_mac:boolean}){}
+  constructor(sess:Session,current_expansion:ExpansionData){super(sess,current_expansion);}
 }

@@ -1,0 +1,81 @@
+import {test,expect} from "bun:test";
+import {baseFragment} from "../src/base-fragment";
+import {formatAstFragment} from "../src/format-ast-fragment";
+import {formatFragment} from "../src/format-fragment";
+import {ExtCtxt} from "../src/expand";
+import {Session,CompilerInput,StripTokens,new_parser_from_source_str} from "../src/interface";
+import {Ident} from "../src/ast";
+import {span} from "../src/rules";
+import {MacEager} from "../output/rustc_expand/src/base.partial";
+import {FormatArgumentKind} from "../output/rustc_ast/src/format.partial";
+import {parse_args} from "../output/rustc_builtin_macros/src/format.partial";
+
+function parse(args:string){
+  const input="("+args+")";
+  const sess=new Session({input:CompilerInput.Str("input",input)});
+  const parser=new_parser_from_source_str(sess.psess,"input",input,StripTokens.Nothing);
+  const cx=new ExtCtxt(sess,{id:1,lint_node_id:1,is_trailing_mac:false});
+  const body=parser.parse_delim_args();
+  return parse_args(cx,span(body.dspan),body.tokens);
+}
+
+test("format AST, context and macro code regenerate from upstream",async()=>{
+  for(const run of [baseFragment,formatAstFragment,formatFragment]){
+    const {target,ts}=await run();
+    expect(await Bun.file(target).text()).toBe(ts);
+  }
+  const ast=await Bun.file("compiler/rustc_ast/src/format.rs").text();
+  expect((await formatAstFragment(ast.replace("pub alternate: bool","pub different: bool"))).ts).toContain("different: bool");
+  const source=await Bun.file("compiler/rustc_builtin_macros/src/format.rs").text();
+  expect((await formatFragment(source.replace("FormatDuplicateArg","DuplicateName"))).ts).toContain('invalid("DuplicateName")');
+});
+
+test("direct format strings preserve escaped text and UTF-8 positions",()=>{
+  const text='"嗨👩🏽‍💻\\n"';
+  const input=parse(text+",");
+  expect(input.is_direct_literal).toBe(true);
+  expect(input.fmtstr.span).toEqual({lo:1,hi:1+Buffer.byteLength(text)});
+  if(input.fmtstr.kind.tag!=="Lit")throw Error("literal");
+  expect(input.fmtstr.kind.lit.symbol).toBe("嗨👩🏽‍💻\\n");
+  expect(input.args.all_args()).toEqual([]);
+  expect(parse('other!("abc")').is_direct_literal).toBe(false);
+});
+
+test("argument lookup keeps positional, named and captured boundaries",()=>{
+  const text='"{} {名字}", "🙂", 名字 = f(x)';
+  const {args,fmtstr}=parse(text);
+  expect(args.unnamed_args()).toHaveLength(1);
+  expect(args.named_args()).toHaveLength(1);
+  expect(args.by_index(0)).toBe(args.unnamed_args()[0]);
+  expect(args.by_name("名字")).toEqual([1,args.by_index(1)!]);
+  expect(args.by_name("missing")).toBeNull();
+  const start=text.lastIndexOf("名字");
+  expect(args.named_args()[0].original_span).toEqual({lo:1+Buffer.byteLength(text.slice(0,start)),hi:1+Buffer.byteLength(text)});
+  const ident=Ident.new("captured",fmtstr.span);
+  const captured={original_span:fmtstr.span,expr:fmtstr,kind:FormatArgumentKind.Captured(ident)};
+  expect(args.add(captured)).toBe(2);
+  expect(args.explicit_args()).toHaveLength(2);
+  expect(args.all_args()).toHaveLength(3);
+  expect(args.by_index(2)).toBeNull();
+  expect(args.by_name("captured")).toEqual([2,captured]);
+  expect(()=>args.add({...captured,kind:FormatArgumentKind.Normal})).toThrow("captured arguments must be added last");
+});
+
+test("malformed format argument lists cannot silently drop input",()=>{
+  expect(()=>parse("")).toThrow("FormatRequiresString");
+  expect(()=>parse('"a" "b"')).toThrow();
+  expect(()=>parse('"", x=a, x=b')).toThrow("FormatDuplicateArg");
+  expect(()=>parse('"", x=a, b')).toThrow("PositionalAfterNamed");
+  expect(()=>parse('"", x=')).toThrow();
+});
+
+test("MacEager turns the result expression into a statement retaining its span",()=>{
+  const {fmtstr}=parse('"text"');
+  const result=MacEager.expr(fmtstr);
+  expect(result.make_expr()).toBe(fmtstr);
+  expect(result.make_ty()).toBeNull();
+  expect(result.make_items()).toBeNull();
+  const stmt=result.make_stmts()![0];
+  expect(stmt.span).toEqual(fmtstr.span);
+  expect(stmt.kind.tag).toBe("Expr");
+});

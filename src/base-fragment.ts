@@ -1,0 +1,74 @@
+import {resolve} from "node:path";
+import {groups,item,parts,top} from "./fragment";
+import {rustTokens,groupEnd} from "./rust";
+import {macroUses} from "./mbe-fragment";
+import {modulePath} from "./modules";
+import {checkSimilarity} from "./similarity";
+
+export async function baseFragment(input?:string){
+  const path="rustc_expand/src/base",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
+  const t=rustTokens(input??await Bun.file(file).text());
+  const source=macroUses(t,["TokenStream","NodeId","LocalExpnId","SmallVec","DiagCtxtHandle","MACRO_ARGUMENTS","Parser","Session","ParseSess","SourceMap"]);
+  const def=item(t,"struct","ExtCtxt"),impl=item(t,"impl","ExtCtxt");
+  const out=['import { TokenStream, NodeId, DiagCtxtHandle, MACRO_ARGUMENTS, Parser, Session, ParseSess, LocalExpnId, SourceMap, SmallVec, ast, Option, Box, Some, None, bool } from "'+modulePath(target,resolve(import.meta.dir,"expand-base"))+'";',""];
+  const ty=(p:string[])=>p.join("").replaceAll("::",".").replace(";1]",", 1]").replace("Box<dynMacResult>","Box<MacResult>");
+  const eager=item(t,"struct","MacEager"),methods=item(t,"impl","MacEager"),result=groups(t,"impl","MacResult").find(m=>m.head.at(-1)==="MacEager")!;
+  const fallback=item(t,"fn","make_stmts_default"),trait=item(t,"trait","MacResult");
+  if(fallback.body.join("")!=="expr.map(|e|{smallvec![ast::Stmt{id:ast::DUMMY_NODE_ID,span:e.span,kind:ast::StmtKind::Expr(e)}]})")throw SyntaxError("make_stmts_default");
+  source.push(fallback.tokens.join(" "),trait.tokens.join(" "));
+  out.push("function make_stmts_default(expr: Option<Box<ast.Expr>>): Option<SmallVec<[ast.Stmt, 1]>> {",
+    "    return expr ? [new ast.Stmt(ast.DUMMY_NODE_ID, ast.StmtKind.Expr(expr), expr.span)] : None;",
+    "}","","type Self = MacResult;","export class MacResult {");
+  for(let i=0;i<trait.body.length;){
+    const name=trait.body[i+1],fn=item(trait.body,"fn",name);
+    i+=fn.tokens.length;
+    const value=fn.body.join("");
+    if(!["None","make_stmts_default(self.make_expr())","unreachable!()"].includes(value))throw SyntaxError(name);
+    const line=value==="unreachable!()"?"throw Error()":"return "+value.replace("self.","this.");
+    out.push("    "+name+"(this: Box<Self>): "+ty(fn.head.slice(top(fn.head,"->")+1))+" { "+line+" }");
+  }
+  out.push("}","");
+  const fields=parts(eager.body);
+  source.push(eager.tokens.join(" "),methods.head.join(" ")+" {");
+  out.push("export class MacEager extends MacResult {",...fields.map(p=>"    public "+p[1]+": "+ty(p.slice(3))+" = None;"));
+  for(const [,name] of fields){
+    const fn=item(methods.body,"fn",name),open=top(fn.head,"("),end=groupEnd(fn.head,open);
+    if(fn.body.join("")!=="Box::new(MacEager{"+name+":Some(v),..Default::default()})")throw SyntaxError(name);
+    source.push(fn.tokens.join(" "));
+    out.push("    static "+name+"(v: "+ty(fn.head.slice(open+3,end-1))+"): "+ty(fn.head.slice(end+1))+" {",
+      "        let value = new MacEager();","        value."+name+" = Some(v);","        return Box.new(value);","    }");
+  }
+  source.push("}",result.head.join(" ")+" {");
+  for(const [,name] of fields){
+    const fn=item(result.body,"fn","make_"+name);
+    if(fn.body.join("")!=="self."+name)throw SyntaxError(name);
+    source.push(fn.tokens.join(" "));
+    out.push("    make_"+name+"(): "+ty(fn.head.slice(top(fn.head,"->")+1))+" { return this."+name+"; }");
+  }
+  source.push("}");
+  const data=item(t,"struct","ExpansionData");
+  const context=parts(data.body).filter(p=>["id","lint_node_id","is_trailing_mac"].includes(p[1]));
+  const attrs=parts(def.body).filter(p=>["sess","current_expansion"].includes(p[1]));
+  source.push(data.head.join(" ")+" { "+context.map(p=>p.join(" ")).join(",")+", }",
+    def.head.join(" ")+" { "+attrs.map(p=>p.join(" ")).join(",")+", }",impl.head.join(" ")+" {");
+  out.push("}","","export interface ExpansionData {",...context.map(p=>"    "+p[1]+": "+ty(p.slice(3))+","),"}","",
+    "export class ExtCtxt {","    constructor("+attrs.map(p=>"readonly "+p[1]+": "+ty(p.slice(3)).replace("&'a","")).join(", ")+") {}");
+  for(const name of ["dcx","new_parser_from_tts","source_map","psess"]){
+    const {tokens,head,body}=item(impl.body,"fn",name);
+    source.push(tokens.join(" "));
+    const start=top(head,"("),end=groupEnd(head,start),args=parts(head.slice(start+1,end-1));
+    if(args.shift()?.join("")!=="&self" || !body.every(v=>/^(\w+|::|[.,&()])$/.test(v)))throw SyntaxError(name);
+    const result=head.slice(end+1).join("").replace(/^&'a/,"").replace(/<'a>$/,"");
+    const value=body.join("").replaceAll("&","").replaceAll("::",".").replaceAll("self.","this.").replaceAll(",",", ");
+    out.push("    public "+name+"("+args.map(p=>p.join("").replace(":",": ")).join(", ")+"): "+result+" {","        return "+value+";","    }");
+  }
+  source.push("}");
+  const ts=[...out,"}",""].join("\n");
+  const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
+  return {target,report,ts};
+}
+if(import.meta.main){
+  const {target,report,ts}=await baseFragment();
+  console.log(report);
+  await Bun.write(target,ts);
+}

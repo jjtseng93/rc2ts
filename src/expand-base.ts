@@ -1,0 +1,12 @@
+export type {TokenStream} from "../output/rustc_ast/src/tokenstream.partial";
+export {MACRO_ARGUMENTS} from "../output/rustc_parse/src/lib.partial";
+export {Parser} from "./quoted";
+export type {Session} from "./interface";
+export type {ParseSess} from "./parse-compat";
+export type {SourceMap} from "../output/rustc_span/src/source_map.partial";
+export type DiagCtxtHandle=ReturnType<import("./interface").Session["dcx"]>;
+export * as ast from "./expand-ast";
+export {type NodeId} from "./ast";
+export {Box,Some,None,type Option,type bool} from "./compat";
+export type LocalExpnId=number;
+export type SmallVec<T extends [unknown,number]>=T[0][];

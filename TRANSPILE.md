@@ -4369,3 +4369,11 @@ expr 測試入口把內層巨集的 TokenStream 交給 Parser::new，呼叫從 r
 ast.rs 片段相似度 60.34%、expr.rs 片段 63.29%。Unary 與 Block、Path 共用欄位時產生 5 個 causes。把運算子和運算元移到獨立欄位後，8 個 ARM64 原生入口都是 causes 0，expr 的 calls 為 unknown 2、guarded 0、proven 751。185 檔嚴格型別檢查與 28 檔 155 項測試通過。Hello World、forward、空參數及 emoji 在 ARM64 Bun、ARM64 原生、QEMU x64 Bun 結果一致，未測 x64 原生 AOT。
 
 測試也確認 rustc_lexer 的 raw_double_quoted_string 與 number 仍會拋出 untranslated，rustc_parse 的 lexer 目前只轉換一般字串。原始字串及負數僅以手動建立的 token 測試 parser，從 .rs 輸入這兩種語法仍待支援。一般字串已從原始碼驗證中文、複合 emoji、跳脫字元和 UTF-8 位元組位置。
+
+### 格式巨集引數與展開結果（部分解決）
+
+依序執行 `bun src/format-ast-fragment.ts`、`bun src/base-fragment.ts`、`bun src/format-fragment.ts`。rustc_ast/src/format.rs 以整檔計算相似度 60.25%，包含格式模板型別、引數索引、具名及隱式擷取查詢。輸出沿用 .partial.ts 命名，derive 產生的 visitor 與序列化仍未實作。rustc_expand/src/base.rs 片段 61.36%，保留 SmallVec 的行內容量型別、MacResult 預設方法及 MacEager 的 expr、items、ty，尚未翻譯 make_pat 的覆寫。rustc_builtin_macros/src/format.rs 的 parse_args 片段為 60.42%。
+
+expr 入口改用 parse_args。翻譯出的 ExtCtxt::new_parser_from_tts 建立 parser，接著區分直接字串與一般運算式，記錄位置引數和具名引數的原始 span。允許尾端逗號。遇到重名或順序錯誤直接拒絕，尚未提供完整診斷復原。引數查詢使用陣列 at，Normal 改用靜態 getter，解決索引讀取與類別靜態欄位的兩個 AOT causes。
+
+196 個檔案嚴格型別檢查通過，29 個測試檔共 160 項通過。8 個 ARM64 原生入口均為 causes 0，expr 的 calls 為 unknown 2、guarded 0、proven 769。Hello World、forward、空參數、emoji、具名及位置引數在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 結果一致，未測 x64 原生 AOT。parse_args 回傳 MacroInput，仍待處理字串解碼、換行和格式模板。
