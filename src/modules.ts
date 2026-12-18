@@ -8457,6 +8457,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (context && frames) {
             context.frames.push(...frames);
             context.ownerFrames.push(...frames);
+            if("argumentIndex" in context && context.original) {
+              context.original.frames.push(...frames);
+              context.original.ownerFrames.push(...frames);
+            }
           }
           contexts.push({macro:template.macro,scope,caller:scope.file,producer,invocation,occurrence,context,...(receiver ? {receiver} : {})});
         }
@@ -8493,9 +8497,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return contexts.map(({context,scope,...site})=>{
       try {
-        const item=context && ("directive" in context ? resolveDirective(scope,context) : resolveContext(scope,context));
-        const invocationImports=includeInvocation && context && !("directive" in context)
-          ? invocationAtContext(scope,context) : undefined;
+        const nested=context && "argumentIndex" in context;
+        const pattern=nested && resolvePatternArgument(scope,context,context.argumentIndex);
+        const original=nested ? context.original : context;
+        const item=context && "directive" in context ? resolveDirective(scope,context) :
+          pattern ? pattern.item : original && resolveContext(scope,original);
+        const invocationImports=includeInvocation && original && !("directive" in original)
+          ? invocationAtContext(scope,original) : undefined;
         return {...site,item,...(invocationImports && {invocationImports}),error:undefined};
       } catch (error) {
         // An ambiguous binding at one invocation does not invalidate

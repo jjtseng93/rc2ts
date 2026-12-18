@@ -18322,9 +18322,13 @@ test("positioned pattern lookup follows a specific argument through recursion an
   const source=`
     use renamed::route as select;
     enum Local { Same }
+    macro_rules! wrapped { ($v:expr) => { select!($v, Same | Tuple(_)) } }
     fn f() {
       use Local::*;
       select!(Same, Same | Record { .. });
+      wrapped!(Same);
+      { use renamed::other_route as select; wrapped!(Same); }
+      #[cfg(any())] wrapped!(Same);
       select!(repeat (Same), (Tuple(_)));
       select!(ambiguous Same);
       select!(twice Same);
@@ -18335,7 +18339,10 @@ test("positioned pattern lookup follows a specific argument through recursion an
     "library/Cargo.toml":library,
     "library/src/lib.rs":`
       pub enum Kind { Same, Record { n: u8 }, Tuple(u8), Hidden }
-      pub enum Other { Same }
+      pub enum Other { Same, Tuple(u8) }
+      #[macro_export] macro_rules! other_route {
+        ($v:expr, $pat:pat) => {{ use $crate::Other::*; match $v { $pat => {} } }};
+      }
       #[macro_export] macro_rules! route {
         (literal Same) => {{}};
         (literal $p:pat) => {{ use $crate::Kind::*; match x { $p => {} } }};
@@ -18354,9 +18361,17 @@ test("positioned pattern lookup follows a specific argument through recursion an
   },async(root,out)=>{
     const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
     const at=(prefix:string)=>idx.resolvePathAt(file,source.indexOf(prefix)+prefix.length);
-    expect(at("select!(")).toMatchObject({name:"Local",variant:"Same"});
+    for(const variant of ["Same","Tuple"]) {
+      const offset=source.indexOf(variant,source.indexOf("select!($v,"));
+      const sites=idx.resolveMacroPathsAt(file,offset);
+      expect(sites).toHaveLength(2);
+      for(const [i,site] of sites.entries()) {
+        expect(site.item).toMatchObject({name:i===0?"Kind":"Other",variant,file:join(root,"library/src/lib.rs")});
+      }
+    }
+    expect(at("use Local::*;\n      select!(")).toMatchObject({name:"Local",variant:"Same"});
     expect(at("select!(Same, ")).toMatchObject({name:"Kind",variant:"Same",file:join(root,"library/src/lib.rs")});
-    expect(at("Same | ")).toMatchObject({name:"Kind",variant:"Record"});
+    expect(at("select!(Same, Same | ")).toMatchObject({name:"Kind",variant:"Record"});
     expect(at("repeat (")).toMatchObject({name:"Kind",variant:"Same"});
     expect(at("(Same), (")).toMatchObject({name:"Kind",variant:"Tuple"});
     expect(()=>at("ambiguous ")).toThrow();

@@ -343,7 +343,7 @@ export function tokenImportContext(t:string[],at:number,prefix=false) {
 
 // Find the innermost invocation containing the selected identifier. Raw
 // macro input is opaque until the matching transcriber re-emits it.
-function enclosingInvocation(t:string[],at:number) {
+export function enclosingInvocation(t:string[],at:number) {
   if(!pathIdentifier(t[at]) || t[at-1]==="::") return;
   let open=-1;
   for(let i=0;i<at;i++) {

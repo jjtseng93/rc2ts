@@ -299,6 +299,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 巨集樣板內的呼叫可用 `resolveMacroPathsAt(file, offset, undefined, true)` 查詢。每個呼叫位置的 `invocationImports` 會保留該次具體參數所選的規則。執行 `bun tests/macro-import-audit.ts --macro=find_attr --arch=x64 --json` 並附上來源參數，可按呼叫名稱抽查整棵 compiler。這項抽查按原始碼拼寫搜尋，不追蹤改名後的其他拼寫。`$crate` 輔助呼叫由外層追蹤。未定位的呼叫或匯入都會計入 `missing`，無匯入的有效規則會獨立計入呼叫數。
 
+若樣板內的識別字是另一個巨集的模式引數，`resolveMacroPathsAt` 會追到接收方展開後的作用域。相同的樣板在兩處呼叫，可能因各自的區塊別名而對應到不同列舉。單次呼叫若將同一引數展開為多個互相衝突的變體，查詢會保留未決結果。
+
 若選中的規則含 `use $crate::…`，`patterns` 會列出可辨識的 `pat` 和 `pat_param` 最外層路徑，分開查詢 `|` 串接的模式。只讀取該次替換所在區塊的匯入和外層作用域。報告的 `patternPaths` 為辨識出的路徑數，`variants` 為已確認的列舉變體次數。變數綁定、巢狀欄位與其他模式不保證涵蓋，這兩個計數與匯入來源的 `missing` 分開。
 
 `resolvePathAt(file, offset)` 也會依實際的巨集呼叫追蹤模式路徑。查詢 [GPU kernel lint](compiler/rustc_lint/src/gpukernel_abi.rs) 裡 `NoMangle(..) | ExportName { .. }` 的兩個識別字，都能定位到 `rustc_attr_ir` 的 `AttributeKind`。同一個參數若在多處展開，僅在模式解析結果一致時回傳宣告。

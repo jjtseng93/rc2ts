@@ -1,8 +1,17 @@
 import {expandImports,importRules,type Rule} from "./macro-imports";
-import {associatedBinding,pathIdentifier,leadingSeparator,definingMacroCall,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
+import {enclosingInvocation,associatedBinding,pathIdentifier,leadingSeparator,definingMacroCall,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
 import {identifierName,identifierToken,configure,groupEnd,itemEnd,rustTokens} from "./rust";
 
-export type MacroContext=ReturnType<typeof tokenPathContext> | ReturnType<typeof tokenImportContext>;
+// A token emitted inside another invocation can be a pattern whose
+// variants only become visible in the inner macro's expansion.
+function expandedPath(t:string[],at:number,includeInvocation=false) {
+  const original=tokenPathContext(t,at,includeInvocation);
+  if(original?.attribute || original?.macroCall || original?.typePosition) return original;
+  const argument=enclosingInvocation(t,at);
+  return argument ? {...argument.call,argumentIndex:argument.index,original} : original;
+}
+
+export type MacroContext=ReturnType<typeof expandedPath> | ReturnType<typeof tokenImportContext>;
 type Binding={name:string;rules:Rule[];previous?:Binding};
 
 // An outer item macro can hand a block to another macro which supplies
@@ -68,7 +77,7 @@ function markedMacro(source:string,offset:number) {
     raw.splice(index,0,marker);
     offsets.splice(index,0,offset);
   } else raw[index]=marker;
-  return {named,macro,marker,raw,offsets,start,first,calls,absolute,definingCrate,directive,forwarded,contextAt:directive ? expandedImport : tokenPathContext};
+  return {named,macro,marker,raw,offsets,start,first,calls,absolute,definingCrate,directive,forwarded,contextAt:directive ? expandedImport : expandedPath};
 }
 
 // Keep angle brackets balanced while cfg removes fields. The marker
