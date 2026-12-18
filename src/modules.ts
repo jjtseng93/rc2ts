@@ -2148,7 +2148,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         // A macro_use crate can introduce block imports even when the
         // invocation arguments themselves contain no use or nested macro.
         const implicit=path.length===1 && !binding && (nested || !!root.macroImports?.length);
-        if (!implicit && !local && !binding && path.length===1 && !scope.uses.some(u=>u.glob || u.local===path[0])) break;
+        // Named macros are module items and need no use in their own module.
+        if (!implicit && !local && !binding && path.length===1) {
+          const item=scope.names.get(path[0]);
+          if (item?.kind!=="macro" && !item?.companionMacro && !scope.uses.some(u=>u.glob || u.local===path[0])) break;
+        }
         const def=binding ? undefined : scopedMacro(scope,path,local ? call.frames : []) ??
           (implicit ? preludeMacro(scope,path[0],nested) : undefined);
         if (def?.proc?.delegate && !def.proc.attribute) {

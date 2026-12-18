@@ -15918,3 +15918,19 @@ test("compiler absolute paths replay quote branches and inherited textual macros
     for (const row of emitted.flat()) expect(row.item).toMatchObject({kind:"enum",name:"Cow",variant:"Borrowed"});
   });
 });
+
+test("block calls see named module macros before declaration and alongside a function",async()=>{
+  const source=`fn build(){ emit!(); emit(); }
+    fn emit() {}
+    macro emit() { let _ = ::renamed::run(); }
+    fn after(){ emit!(); }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub fn run() {}",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs");
+    const calls=moduleIndex(root,out).resolveMacroPathsAt(file,source.indexOf("::renamed"),file);
+    expect(calls).toHaveLength(2);
+    for (const call of calls) expect(call.item).toMatchObject({name:"run",kind:"fn",file:join(root,"library/src/lib.rs")});
+  });
+});
