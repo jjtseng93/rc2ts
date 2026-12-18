@@ -4057,3 +4057,11 @@ D 保留 Lexer class 與 self 方法呼叫。最終候選的相似度為 **60.60
 執行 `bun src/token-fragment.ts` 產生 output/rustc_ast/src/token.partial.ts。依上游宣告順序保留數字列舉，Tuple 型別把帶資料的變體分別對應到一至三個具名欄位。透過模組索引核對外部欄位來源，沿用既有結構和建構方法翻譯。未進入解析路徑的 InvisibleOrigin、Ident、AttrStyle、ErrorGuaranteed 只提供不透明型別。
 
 以四份 enum、兩份 struct 與兩個 new 的原始 token 比對含 TS 匯入的輸出，相似度 64.32%。Bun strict 通過 68 檔，含三種應拒絕的變體組合。新增兩項測試通過。tests/ast-token-aot.ts 在 ARM64 原生程式和 QEMU x64 Bun 皆讀回「中👩🏽‍💻」與 18 bytes，ARM64 causes 0。尚未翻譯完整 token.rs。
+
+### 採用 D，從上游來源重新產生語法分析器的詞法片段
+
+`bun src/parse-fragment.ts` 依序驗證並寫入三個模組。rustc_lexer 61.50%、rustc_ast token 64.32%、rustc_parse lexer 60.51%。第三個分數含實際輸出目的地的相對匯入。從原始方法取得各分支、字串前後綴長度與欄位運算。測試另改動分號的目標變體和字串前綴長度，確認產物隨來源改變。
+
+使用 README 的 Native AOT 指令，指定翻譯器產生的 output/tsconfig.json，ARM64 causes 0、unknown 0、guarded 0。省略設定時，本機 Bun 1.4.6 顯示三個檔案未載入型別，在測試讀取字串和識別字時有兩筆原因。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 1.4.5 對兩份輸入的逐行輸出相同。七個測試檔共 39 項通過，strict 73 檔通過。測試包含非零起點、NFC、全部單一標點、覆蓋 span、無效字串和所有 UTF-8 切片端點組合。
+
+目前是選定的片段翻譯，沒有處理完整 Lexer。符號以字串表示，Span 限根上下文，省略跳脫診斷與 lint。接下來需要組合 token tree 和處理分隔符。

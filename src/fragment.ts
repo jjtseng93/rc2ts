@@ -73,3 +73,38 @@ export function item(tokens: string[], keyword: string, name: string) {
   if (matches.length !== 1) throw new SyntaxError(`預期唯一的 ${keyword} ${name}`);
   return matches[0];
 }
+
+export function top(tokens:string[],needle:string,start=0) {
+  for (let i=start;i<tokens.length;i++) {
+    if (tokens[i]===needle) return i;
+    if (["(","[","{"].includes(tokens[i])) i=groupEnd(tokens,i)-1;
+  }
+  return tokens.length;
+}
+
+export function parts(tokens:string[],delimiter=",") {
+  const result:string[][]=[];
+  for (let i=0;i<tokens.length;) {
+    const end=top(tokens,delimiter,i);
+    result.push(tokens.slice(i,end));
+    i=end+1;
+  }
+  return result;
+}
+
+// Match arms may omit the comma after a block. Skip complete nested token
+// trees when finding the arrow, including record patterns and guard calls.
+export function matchArms(body:string[]) {
+  const arms:{pattern:string[];value:string[];tokens:string[]}[]=[];
+  for (let i=0;i<body.length;) {
+    const arrow=top(body,"=>",i);
+    if (arrow===body.length || arrow===i) throw new SyntaxError("缺少 match 分支");
+    const from=arrow+1;
+    let end=body[from]==="{" ? groupEnd(body,from) : top(body,",",from);
+    const value=body.slice(from,end);
+    if (body[end]===",") end++;
+    arms.push({pattern:body.slice(i,arrow),value,tokens:body.slice(i,end)});
+    i=end;
+  }
+  return arms;
+}

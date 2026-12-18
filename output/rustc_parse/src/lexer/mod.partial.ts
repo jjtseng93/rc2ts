@@ -1,0 +1,128 @@
+// Partial translation by rc2ts. Plain identifiers, punctuation and quoted strings.
+import { TokenKind as token, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "../../../rustc_ast/src/token.partial";
+import * as rustc_lexer from "../../../rustc_lexer/src/lib.partial";
+import { lookup, BytePos, Span, Symbol, Mode, utf8, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
+
+export class Lexer {
+    constructor(public psess: ParseSess, public start_pos: BytePos, public pos: BytePos, public src: str, public cursor: rustc_lexer.Cursor, public override_span: Option<Span>) {}
+
+    mk_sp(lo: BytePos, hi: BytePos): Span {
+        const self = this;
+        return self.override_span ?? Span.with_root_ctxt(lo, hi);
+    }
+
+    next_token_from_cursor(): { tok: Token, space: boolean } {
+        const self = this;
+        let preceded_by_whitespace = false;
+        for (;;) {
+            const token0 = self.cursor.advance_token();
+            const t = token0.kind;
+            const start = self.pos;
+            self.pos = self.pos + BytePos(token0.len);
+            if (t === rustc_lexer.TokenKind.Whitespace) {
+                preceded_by_whitespace = true;
+                continue;
+            }
+            let kind: TokenKindValue;
+            if (t === rustc_lexer.TokenKind.Ident) kind = self.ident(start);
+            else if (typeof t !== "number") {
+                if (t.tag !== rustc_lexer.TokenKind.Literal) throw Error("token");
+                const suffix_start = start + BytePos(t.suffix_start);
+                const { kind: lit, symbol } = self.cook_lexer_literal(start, suffix_start, t.kind);
+                let suffix = null;
+                if (suffix_start < self.pos) {
+                    const string = self.str_from(suffix_start);
+                    suffix = Symbol.intern(string);
+                }
+                kind = { tag: token.Literal, value: { kind: lit, symbol, suffix } };
+            } else {
+                kind = lookup(t, [
+                    rustc_lexer.TokenKind.Semi, token.Semi,
+                    rustc_lexer.TokenKind.Comma, token.Comma,
+                    rustc_lexer.TokenKind.Dot, token.Dot,
+                    rustc_lexer.TokenKind.OpenParen, token.OpenParen,
+                    rustc_lexer.TokenKind.CloseParen, token.CloseParen,
+                    rustc_lexer.TokenKind.OpenBrace, token.OpenBrace,
+                    rustc_lexer.TokenKind.CloseBrace, token.CloseBrace,
+                    rustc_lexer.TokenKind.OpenBracket, token.OpenBracket,
+                    rustc_lexer.TokenKind.CloseBracket, token.CloseBracket,
+                    rustc_lexer.TokenKind.At, token.At,
+                    rustc_lexer.TokenKind.Pound, token.Pound,
+                    rustc_lexer.TokenKind.Tilde, token.Tilde,
+                    rustc_lexer.TokenKind.Question, token.Question,
+                    rustc_lexer.TokenKind.Colon, token.Colon,
+                    rustc_lexer.TokenKind.Dollar, token.Dollar,
+                    rustc_lexer.TokenKind.Eq, token.Eq,
+                    rustc_lexer.TokenKind.Bang, token.Bang,
+                    rustc_lexer.TokenKind.Lt, token.Lt,
+                    rustc_lexer.TokenKind.Gt, token.Gt,
+                    rustc_lexer.TokenKind.Minus, token.Minus,
+                    rustc_lexer.TokenKind.And, token.And,
+                    rustc_lexer.TokenKind.Or, token.Or,
+                    rustc_lexer.TokenKind.Plus, token.Plus,
+                    rustc_lexer.TokenKind.Star, token.Star,
+                    rustc_lexer.TokenKind.Slash, token.Slash,
+                    rustc_lexer.TokenKind.Caret, token.Caret,
+                    rustc_lexer.TokenKind.Percent, token.Percent,
+                    rustc_lexer.TokenKind.Eof, token.Eof,
+                ]);
+            }
+            const span = self.mk_sp(start, self.pos);
+            return { tok: Token.new(kind, span), space: preceded_by_whitespace };
+        }
+    }
+
+    ident(start: BytePos): TokenKindValue {
+        const self = this;
+        const sym = nfc_normalize(self.str_from(start));
+        const span = self.mk_sp(start, self.pos);
+        self.psess.symbol_gallery.set(sym, span);
+        return { tag: token.Ident, first: sym, second: IdentKind.Normal };
+    }
+
+    cook_lexer_literal(start: BytePos, end: BytePos, kind: rustc_lexer.LiteralKindValue): { kind: LitKindValue, symbol: Symbol } {
+        const self = this;
+        if (kind.tag !== rustc_lexer.LiteralKind.Str) throw Error("literal");
+        if (!kind.terminated) throw Error("unterminated double quote string");
+        return self.cook_quoted(LitKind.Str, Mode.Str, start, end, 1, 1);
+    }
+
+    src_index(pos: BytePos): usize {
+        const self = this;
+        return pos - self.start_pos;
+    }
+
+    str_from(start: BytePos): str {
+        const self = this;
+        return self.str_from_to(start, self.pos);
+    }
+
+    symbol_from_to(start: BytePos, end: BytePos): Symbol {
+        const self = this;
+        return Symbol.intern(self.str_from_to(start, end));
+    }
+
+    str_from_to(start: BytePos, end: BytePos): str {
+        const self = this;
+        return utf8(self.src, self.src_index(start), self.src_index(end));
+    }
+
+    str_from_to_end(start: BytePos): str {
+        const self = this;
+        return utf8(self.src, self.src_index(start));
+    }
+
+    cook_quoted(kind: LitKindValue, mode: Mode, start: BytePos, end: BytePos, prefix_len: u32, postfix_len: u32): { kind: LitKindValue, symbol: Symbol } {
+        const self = this;
+        const content_start = start + BytePos(prefix_len);
+        const content_end = end - BytePos(postfix_len);
+        const lit_content = self.str_from_to(content_start, content_end);
+        const sym = typeof kind === "number" || kind.tag !== LitKind.Err ? Symbol.intern(lit_content) : self.symbol_from_to(start, end);
+        return { kind, symbol: sym };
+    }
+}
+
+export function nfc_normalize(string: str): Symbol {
+    const normalized_str = String(string.normalize("NFC"));
+    return normalized_str === string ? Symbol.intern(string) : Symbol.intern(normalized_str);
+}

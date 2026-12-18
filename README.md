@@ -22,6 +22,19 @@ rc2ts 是用 TypeScript 寫的 Rust → TypeScript 原始碼翻譯器。
 
 第一階段的編譯目標是讓翻譯後的 rustc 以 `hello.rs` 為輸入，產生 LLVM IR，再用現成工具產生機器碼。下方單檔測試的 `hello.ts` 僅用於驗證翻譯器。
 
+## 用翻譯後的 rustc 讀取 Hello World
+
+執行第一行會從 `compiler/` 的上游原始碼重新產生三個 `.partial.ts` 模組。第二行透過翻譯後的 rustc_lexer 和 rustc_parse 讀取標準輸入，印出識別字、字串內容、其他 token 的數字編號、UTF-8 位元組範圍和前置空白標記。測試將來源起點設為 8，以核對非零位移。
+
+```sh
+bun src/parse-fragment.ts
+bun tests/parse-aot.ts < examples/hello.rs
+bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json tests/parse-aot.ts --outfile /tmp/rc2ts-parse
+/tmp/rc2ts-parse < examples/hello.rs
+```
+
+這個階段能讀取範例的 12 個非空白 token 和 EOF。只選取普通識別字、雙引號字串和標點需要的路徑，尚未建立語法樹或產生 LLVM IR。字串保留原始跳脫文字。未翻譯的診斷、lint 和巨集不在這項測試範圍。
+
 ## 更新與重新翻譯 rustc
 
 頂層的 `compiler/` 原樣保留上游 Rust 的整個 `compiler/` 目錄。上游更新時，整包替換這個目錄，再從專案根目錄執行：
