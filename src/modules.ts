@@ -2333,6 +2333,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       deferRoute(seen,key);
       return;
     }
+    // A pending invocation may need this very macro to introduce imports.
+    // Drain it before marking the macro lookup as a recursive path.
+    if (prefix==="macro") expandDeclarations(scope,seen);
     const prior = known.get(key);
     if (prior) return prior;
     const next = new Set(seen).add(key);
@@ -2347,7 +2350,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // Globs can bring in a macro alongside a function or a type of the
   // same name. Select only the macro namespace, including on reexports.
   function lookupMacro(scope:Scope,name:string,seen:Set<string>):Resolved|undefined {
-    expandDeclarations(scope,seen);
     const local=scope.names.get(name);
     const direct=local?.companionMacro ?? (local?.kind==="macro" ? local : undefined);
     if (direct) return reference(direct);

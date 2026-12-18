@@ -15637,6 +15637,31 @@ test("generic arguments and casts select types while lookahead and const express
   });
 });
 
+test("looking up an imported macro first never consumes its pending use expansion",async()=>{
+  const source=`use renamed::export_item as expose;
+    expose!();
+    fn run() { call(); }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub fn original() {}
+      #[macro_export] macro_rules! export_item { () => { use $crate::original as call; } }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs");
+    for (const first of ["expose!","call()","audit"]) {
+      const idx=moduleIndex(root,out);
+      const at=(name:string)=>idx.resolvePathAt(file,source.indexOf(name));
+      if (first==="audit") idx.audit();
+      else expect(at(first)).toBeDefined();
+      expect(at("expose!")).toMatchObject({name:"export_item",kind:"macro"});
+      expect(at("call()")).toMatchObject({name:"original",kind:"fn"});
+      const records=idx.audit().records.filter(r=>r.file==="demo/src/lib.rs");
+      expect(records.map(r=>r.status)).toEqual(["resolved","resolved"]);
+      expect(idx.audit().records.filter(r=>r.file==="demo/src/lib.rs")).toEqual(records);
+    }
+  });
+});
+
 test("bare generic arguments prefer types and fall back to imported or block constants",async()=>{
   const source=`use renamed::_api::*;
     fn f() {
