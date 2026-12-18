@@ -148,6 +148,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 一條具名匯入可以同時引入巨集。若可見的巨集和主要宣告同名，`resolveImportAt` 會另附 `macro` 欄位，整樹稽核也會新增一筆帶有 `namespace: "macro"` 的紀錄。例如 [vec.rs](compiler/rustc_index/src/vec.rs) 的 `use std::{fmt, slice, vec};` 會同時引入 vec 模組與 `vec!`。查詢群組內的 `self` 時只會看到型別命名空間的來源。
 
+查詢呼叫位置時，`resolvePathAt` 依 `!` 選擇巨集命名空間。例如 [select/mod.rs](compiler/rustc_trait_selection/src/traits/select/mod.rs) 的 `with_no_trimmed_paths!(…)` 指向 [pretty.rs](compiler/rustc_middle/src/ty/print/pretty.rs) 產生的巨集，同名的 `with_no_trimmed_paths()` 則指向函式。查詢會檢查區塊內的別名、萬用匯入和呼叫之前生效的 `macro_rules!`。
+
 查詢函式本體時，`resolvePathAt` 會讀取所在區塊及外層區塊的 `use`。匯入可以寫在呼叫之後，內層改名只影響該區塊。支援群組、萬用匯入和以 `as _` 引入的 trait。例如 [LLVM 診斷](compiler/rustc_codegen_llvm/src/llvm/diagnostic.rs) 在方法內使用 `use super::DiagnosticKind as Dk;`，因此 `Dk::InlineAsm` 會定位到 [ffi.rs](compiler/rustc_codegen_llvm/src/llvm/ffi.rs)。
 
 函式內宣告的 enum 也遵守區塊作用域，例如 [print_inline_asm](compiler/rustc_ast_pretty/src/pprust/state.rs) 裡的 `AsmArg::Operand`。區塊之外無法直接找到該型別。泛型 enum 會先套用變體上的 `cfg`，再進行路徑與萬用匯入查詢。

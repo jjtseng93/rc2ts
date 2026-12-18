@@ -101,7 +101,7 @@ type Crate = {
 };
 // Child files are read lazily. Keep the macro_rules chain that was visible
 // at their declaration without copying every rule into every child.
-type TextualMacro = {name:string; rules:Rule[]; local?:boolean; previous?:TextualMacro};
+type TextualMacro = {name:string; rules:Rule[]; def?:SymbolDef; local?:boolean; previous?:TextualMacro};
 type NamedImpl=NonNullable<ReturnType<typeof namedTraitImpl>>;
 type Scope = Directives & {
   namedImpls?:NamedImpl[];
@@ -929,7 +929,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (def.vis==="pub" && !rules.length && (body.includes("expr") || definingTrait(body))) def.expressionRules=importRules(body,true);
       if (!rules.length && body.includes("impl")) def.boundRules=importRules(body,true);
       def.macroRules=rules;
-      scope.textual={name:macro,rules,previous:scope.textual};
+      scope.textual={name:macro,rules,def,previous:scope.textual};
       if (rules.length) scope.rules.set(macro,rules);
       else scope.rules.delete(macro);
       continue;
@@ -1887,7 +1887,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function macroPath(scope:Scope,path:string[],seen:Set<string>) {
     if (!path.length) return;
-    const provider=path.length===1 ? scope : follow(scope,path.slice(0,-1),seen)?.def.module;
+    const provider=path.length===1 ? scope : follow(scope,path.slice(0,-1),seen,false,true)?.def.module;
     const item=provider && lookup(provider,path.at(-1)!,seen,"macro");
     if (item && visible(item,scope)) return item;
   }
@@ -2046,12 +2046,52 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (item?.vis==="pub") return item.def;
       }
     }
-    if (!standard || scope.typePrelude===false) return;
+    if (!standard || scope.noImplicitPrelude) return;
+    if (scope.crate.explicitPrelude) {
+      const source=explicitPrelude(scope)?.def.module;
+      const item=source && lookup(source,name,new Set(),"macro");
+      return item && visible(item,scope) ? item.def : undefined;
+    }
+    if (scope.typePrelude===false) return;
     const library=sysroot.get(scope.typePrelude || "std");
     const prelude=library && child(rootScope(library),"prelude");
     const edition=prelude && child(prelude,"rust_"+scope.crate.edition);
     const item=edition && lookup(edition,name,new Set(),"macro");
     if (item?.vis==="pub") return item.def;
+  }
+
+  // Resolve the final segment in the macro namespace, even when the
+  // spelling also denotes a function or a type in this block.
+  function scopedMacro(scope:Scope,path:string[],frames:Use[][]) {
+    if (!frames.length) return macroPath(scope,path,new Set())?.def;
+    const cache=new Map<Use,Resolved|undefined>();
+    const name=path.at(-1)!;
+    if (path.length>1) {
+      const prefix=path.slice(0,-1);
+      const base=imported(scope,{path:prefix,local:"",glob:false,vis:""},frames,cache,true);
+      const item=base?.def.module && lookup(base.def.module,name,new Set(),"macro");
+      if (item && visible(item,scope)) return item.def;
+      return;
+    }
+    for (let i=0;i<frames.length;i++) {
+      const outer=frames.slice(i);
+      for (const glob of [false,true]) {
+        let selected:SymbolDef|undefined;
+        for (const u of frames[i]) {
+          if (u.glob!==glob || u.selfImport || u.extern || !glob && u.local!==name) continue;
+          const base=imported(scope,u,outer,cache);
+          if (!base || !visible(base,scope)) continue;
+          const macro=glob ? base.def.module && lookup(base.def.module,name,new Set(),"macro")
+            : base.def.kind==="macro" ? base : companionImport(scope,u,base);
+          if (!macro || !visible(macro,scope)) continue;
+          if (selected && (!glob || selected!==macro.def))
+            throw new SyntaxError((glob ? "萬用匯入名稱衝突 " : "重複名稱 ")+name);
+          selected=macro.def;
+        }
+        if (selected) return selected;
+      }
+    }
+    return macroPath(scope,path,new Set())?.def;
   }
 
   // An expression macro can add imports to its own block. Keep the
@@ -2068,15 +2108,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       while (binding && binding.name!==path[0]) binding=binding.previous;
       for (let depth=call.depth; ;depth++) {
         if (depth>=128) throw new SyntaxError("巨集展開過深");
-        const local=depth===call.depth && !binding && call.frames.some(frame=>frame.some(u=>u.glob || u.local===path[0]))
-          ? imported(scope,{path,local:path.at(-1)!,glob:false,vis:""},call.frames) : undefined;
+        const local=depth===call.depth && call.frames.some(frame=>frame.some(u=>u.glob || u.local===path[0]));
         const nested=args.includes("!") || args.includes("use");
         // A macro_use crate can introduce block imports even when the
         // invocation arguments themselves contain no use or nested macro.
         const implicit=path.length===1 && !binding && (nested || !!root.macroImports?.length);
         if (!implicit && !local && !binding && path.length===1 && !scope.uses.some(u=>u.glob || u.local===path[0])) break;
-        const localMacro=local?.def.companionMacro ?? (local?.def.kind==="macro" ? local.def : undefined);
-        const def=binding ? undefined : localMacro ?? macroPath(scope,path,new Set())?.def ??
+        const def=binding ? undefined : scopedMacro(scope,path,local ? call.frames : []) ??
           (implicit ? preludeMacro(scope,path[0],nested) : undefined);
         if (def?.proc?.delegate && !def.proc.attribute) {
           const tokens=procInfo(def)?.expand?.(args);
@@ -7948,12 +7986,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const from=contextScope(base,context);
     if (!from) return;
     const {path,owner,fn,frames}=context;
+    if (context.macroCall) {
+      const name=path.at(-1)!;
+      if (context.textual!==undefined) {
+        let owner=from;
+        for (let depth=context.modules.length;depth>context.textual;depth--) owner=owner.parent!;
+        return pathResult(reference({owner,name,kind:"macro",vis:""}));
+      }
+      if (path.length===1 && base.parent) {
+        const inherited=base.parent.moduleMacros?.get(moduleRef(base).name);
+        for (let binding=inherited;binding;binding=binding.previous)
+          if (binding.name===name && binding.def) return pathResult(reference(binding.def));
+      }
+      const def=scopedMacro(from,path,frames) ??
+        (path.length===1 ? preludeMacro(from,name,!from.noImplicitPrelude) : undefined);
+      if (def) return pathResult(reference(def));
+      return;
+    }
     for (const call of context.calls) {
       const input=procInput(call.path,false,call.args);
       if (!input || input.name!==path[0]) continue;
       const outer=frames.slice(frames.indexOf(call.frame));
-      const local=imported(from,{path:call.path,local:call.path.at(-1)!,vis:"",glob:false},outer)?.def;
-      const macro=local?.companionMacro ?? (local?.kind==="macro" ? local : macroPath(from,call.path,new Set())?.def);
+      const macro=scopedMacro(from,call.path,outer);
       const tokens=macro && procInfo(macro)?.expand?.(call.args);
       if (!tokens) continue;
       for (const type of expandedBlockTypes(configure(tokens,from.crate.cfg,true)))

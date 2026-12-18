@@ -310,6 +310,20 @@ function implProjection(t:string[],open:number,end:number,name:string) {
   }
 }
 
+// Only an earlier macro_rules in an enclosing token tree can shadow an
+// imported macro. Skip completed sibling groups, including unused arms.
+function textualDepth(t:string[],at:number,modules:number[]) {
+  let depth=0,found:number|undefined;
+  for (let i=0;i<at;i++) {
+    if (t[i]==="macro_rules" && t[i+1]==="!" && t[i+2]===t[at]) found=depth;
+    if (!["(","[","{"].includes(t[i])) continue;
+    const end=groupEnd(t,i);
+    if (end<=at) i=end-1;
+    else if (modules[depth]===i) depth++;
+  }
+  return found;
+}
+
 export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
   const qualified=qualifiedMember(t,at);
@@ -327,9 +341,11 @@ export function tokenPathContext(t:string[],at:number) {
     if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+1] ?? "")) return;
     path.push(t[i+1]);
   }
+  const bang=at+2*path.length-1;
+  const macroCall=!qualified && !binding && !receiverArgs && t[bang]==="!" && ["(","[","{"].includes(t[bang+1]);
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
-  const modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[],calls:LocalCall[]=[];
+  const moduleBraces:number[]=[],modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[],calls:LocalCall[]=[];
   let projection:string[]|undefined;
   let owner:string[]|undefined,fn:string[]|undefined,ownerFrames:Use[][]=[];
   for (const {tokens:header,open,end} of headers) {
@@ -337,6 +353,7 @@ export function tokenPathContext(t:string[],at:number) {
     switch (header[i]) {
       case "macro": case "use": return;
       case "mod":
+        moduleBraces.push(open);
         modules.push(header[i+1]);
         frames.length=types.length=calls.length=0;
         owner=fn=undefined;
@@ -359,6 +376,7 @@ export function tokenPathContext(t:string[],at:number) {
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
     }
   }
-  return {path,qualified,binding,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;
+  return {path,qualified,binding,macroCall,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

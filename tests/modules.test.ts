@@ -15043,9 +15043,44 @@ test("compiler print helpers import both a generated function and its macro",()=
   for (const arch of ["arm64","x64"]) {
     const index=moduleIndex(root,"output",hostCfg(arch));
     const provider=join(root,"rustc_middle/src/ty/print/pretty.rs");
+    const call=readFileSync(file,"utf8").indexOf("with_no_trimmed_paths!");
+    expect(index.resolvePathAt(file,call)).toMatchObject({file:provider,name:"with_no_trimmed_paths",kind:"macro"});
     expect(index.resolveImportAt(file,offset)).toMatchObject({
       file:provider,name:"with_no_trimmed_paths",kind:"fn",
       macro:{file:provider,name:"with_no_trimmed_paths",kind:"macro"}
     });
   }
+});
+
+test("positioned bang calls select imported macros independently of ordinary functions",async()=>{
+  const source=`use renamed::api::work;
+    fn f() {
+      work();
+      work!(first);
+      { use renamed::api::work as local; local!(renamed); }
+      { use renamed::api as module; module::work!(qualified); }
+      { use renamed::api::*; work!(glob); }
+      { use renamed::api::Tag::{self as absent}; absent!(bad); }
+      { macro_rules! work { () => {} } work!(local); }
+      work!(after);
+    }
+    macro_rules! work { () => {} }
+    mod child { fn f() { work!(inherited); } }
+    mod external;`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub mod api; mod provider;",
+    "library/src/api.rs":"pub fn work() {} pub use crate::perform as work; pub struct Tag; pub macro Tag() {}",
+    "library/src/provider.rs":"#[macro_export] macro_rules! perform { ($x:ident) => {{ use $crate::api::work as hidden; }} }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+    "demo/src/external.rs":"fn f() { work!(); }"
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>idx.resolvePathAt(file,source.indexOf(text));
+    expect(at("work();")).toMatchObject({kind:"fn",file:join(root,"library/src/api.rs")});
+    for (const text of ["work!(first)","local!(renamed)","module::work!","work!(glob)","work!(after)"])
+      expect(at(text)).toMatchObject({kind:"macro",name:"perform",file:join(root,"library/src/provider.rs")});
+    expect(at("absent!(bad)")).toBeUndefined();
+    for (const text of ["work!(local)","work!(inherited)"]) expect(at(text)).toMatchObject({kind:"macro",file,inline:[]});
+    expect(idx.resolvePathAt(join(root,"demo/src/external.rs"),9)).toMatchObject({kind:"macro",file});
+  });
 });
