@@ -1,4 +1,4 @@
-import { Either, UnrollAttr, ThinVec, IndexVec, CFGBlock, UnterminatedBlockData, BasicBlock, BlockVec, BasicBlockData, SourceInfo, Terminator, TerminatorKind } from "../../../../src/mir-cfg";
+import { Either, UnrollAttr, ThinVec, IndexVec, CFGBlock, UnterminatedBlockData, BasicBlock, BlockVec, FinalVec, BasicBlockData, SourceInfo, Terminator, TerminatorKind } from "../../../../src/mir-cfg";
 
 export class CFG<tcx> {
     basic_blocks = new BlockVec<BasicBlock, CFGBlock<tcx>>();
@@ -20,7 +20,7 @@ export class CFG<tcx> {
     }
 
     into_basic_blocks(): IndexVec<BasicBlock, BasicBlockData<tcx>> {
-        const blocks = new IndexVec<BasicBlock, BasicBlockData<tcx>>();
+        const blocks = new FinalVec<BasicBlock, BasicBlockData<tcx>>();
         for (const bb of this.basic_blocks.raw) blocks.push(bb.left());
         return blocks;
     }

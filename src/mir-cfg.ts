@@ -14,3 +14,17 @@ export class BlockVec<I extends number,T>{
     return this.raw[i];
   }
 }
+export class FinalVec<I extends number,T>{
+  readonly raw:T[]=[];
+  static new<I extends number,T>(){return new FinalVec<I,T>();}
+  push(d:T):I{
+    const idx=this.raw.length;
+    if(idx>0xffff_ff00)throw RangeError("FinalVec");
+    this.raw.push(d);
+    return idx as I;
+  }
+  get(i:I):T{
+    if(i<0 || i>=this.raw.length)throw RangeError("FinalVec");
+    return this.raw[i];
+  }
+}

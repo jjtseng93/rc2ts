@@ -21,8 +21,9 @@ export class IndexVec<I extends number,T>{
     return idx as I;
   }
   get(i:I):T{
-    if(i<0 || i>=this.raw.length)throw RangeError("IndexVec");
-    return this.raw[i];
+    const idx=Number(i);
+    if(idx<0 || idx>=this.raw.length)throw RangeError("IndexVec");
+    return this.raw[idx];
   }
 }
 export type FxIndexMap<K,V>=Map<K,V>;
@@ -41,7 +42,23 @@ export class ExprVec<I extends number,T>{
     return idx as I;
   }
   get(i:I):T{
-    if(i<0 || i>=this.raw.length)throw RangeError("ExprVec");
-    return this.raw[i];
+    const idx=Number(i);
+    if(idx<0 || idx>=this.raw.length)throw RangeError("ExprVec");
+    return this.raw[idx];
+  }
+}
+export class StmtVec<I extends number,T>{
+  readonly raw:T[]=[];
+  static new<I extends number,T>(){return new StmtVec<I,T>();}
+  push(d:T):I{
+    const idx=this.raw.length;
+    if(idx>0xffff_ff00)throw RangeError("StmtVec");
+    this.raw.push(d);
+    return idx as I;
+  }
+  get(i:I):T{
+    const idx=Number(i);
+    if(idx<0 || idx>=this.raw.length)throw RangeError("StmtVec");
+    return this.raw[idx];
   }
 }

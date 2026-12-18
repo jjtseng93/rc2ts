@@ -79,7 +79,7 @@ function cfgExpression(tokens:string[]){
 export async function mirCfg(input?:string){
   const {t,source,out,finish}=await fragment("rustc_mir_build/src/builder/cfg",
     ["Either","UnrollAttr","ThinVec","IndexVec","CFGBlock","UnterminatedBlockData"],
-    ["BasicBlock","BlockVec","BasicBlockData","SourceInfo","Terminator","TerminatorKind"],input);
+    ["BasicBlock","BlockVec","FinalVec","BasicBlockData","SourceInfo","Terminator","TerminatorKind"],input);
   const impl=item(t,"impl","CFG");
   source.push(impl.head.join(" ")+" {");
   out.push("export class CFG<tcx> {","    basic_blocks = new BlockVec<BasicBlock, CFGBlock<tcx>>();","");
@@ -99,7 +99,7 @@ export async function mirCfg(input?:string){
         "            statements, { source_info, kind }, is_cleanup,","        )));","        return "+cfgExpression(ret)+";");
     }else if(method==="into_basic_blocks"){
       if(body.join("")!=="self.basic_blocks.into_iter().map(|bb|bb.left().unwrap()).collect()")throw SyntaxError(method);
-      out.push("        const blocks = new IndexVec<BasicBlock, BasicBlockData<tcx>>();",
+      out.push("        const blocks = new FinalVec<BasicBlock, BasicBlockData<tcx>>();",
         "        for (const bb of this.basic_blocks.raw) blocks.push(bb.left());","        return blocks;");
     }else out.push("        return "+cfgExpression(body)+";");
     out.push("    }","");

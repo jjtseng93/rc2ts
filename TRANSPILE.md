@@ -4494,3 +4494,15 @@ Body 使用 interface 和 Body.id(self)，class 寫法最高測得 59.99%。初�
 獨立 CFG 入口初測 9 個 causes。以靜態方法保留 new 呼叫，讓建構中的 Either 和完成的 BasicBlockData 各自使用獨立的向量寫入位置。共用 IndexVec 的對照版本仍有 8 個 causes，分開後為 0。262 檔嚴格型別檢查與 36 檔 192 項測試通過。14 個 ARM64 原生入口均為 0 causes。CFG 範例在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 的輸出一致，尚未驗證 x64 原生 AOT。
 
 這個階段只驗證 CFG 操作。Statement 和 PlaceElem 仍為未支援型別，尚未從 THIR 產生呼叫或輸出 LLVM IR。
+
+### THIR 到 MIR 的普通函式呼叫
+
+已接上翻譯後的 rustc_mir_build/src/builder/expr/into.rs 和 as_operand.rs。選取普通呼叫、作用域、區塊、無需析構的常數和有固定大小的引數路徑。相似度分別為 62.29% 和 65.70%。重測 builder/cfg.rs 為 61.61%，rustc_middle/src/thir.rs 展開後為 63.19%。
+
+第一版以迴圈展開引數，into.rs 片段只有 50.71%，未寫入 output。改用 map 並保留 unpack 的更新順序。每次求值完成都把傳回的基本區塊編號寫回 block。外層呼叫在內層呼叫的成功區塊終止。Hello World 實測為 bb0 將格式化結果存入 _3，bb1 移動 _3 給 _print，bb2 回傳。多次輸出測試檢查每一對呼叫的引數、目的地、後繼區塊和來源範圍。
+
+ARM64 整合入口初測 285 個 causes。動態索引和測試程式直接輸出混合型別欄位會讓推論失去上游物件的型別。改為先取得數字索引，範圍檢查與讀取共用同一變數。陳述式和完成的 MIR 區塊各有獨立向量。各遞迴入口分開呼叫作用域回呼，常數、移動值及帶範圍的引數用 class 區別。測試入口只輸出明確的字串和數字。最終 causes 為 0。
+
+限制仍有符號型別、單元型別區塊和直接呼叫。相容層負責走訪區塊、常數與暫存值，記錄可能發散的區塊，沒有產生析構、清理、覆蓋率或儲存期指令。只支援翻譯後的 THIR 建構器所產生的安全區塊。尚未進入 LLVM 後端。
+
+268 檔嚴格檢查、37 檔 195 項測試通過。15 個 ARM64 原生入口均為 0 causes。Hello World、混合輸出、Unicode 跳脫與內嵌 NUL、空參數轉送四組 MIR 輸出在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。x64 原生 AOT 尚未驗證。

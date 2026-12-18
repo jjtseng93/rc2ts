@@ -79,7 +79,7 @@ export abstract class Base<tcx>{
   user_args_applied_to_res(_id:HirId,_res:Res){return null;}
 }
 export const BlockSafety={
-  get Safe():Safety{return {tag:"Safe"};},
+  Safe:{tag:"Safe"} as const,
   get BuiltinUnsafe():Safety{return {tag:"BuiltinUnsafe"};},
   ExplicitUnsafe(data:HirId):Safety{return {tag:"ExplicitUnsafe",data};}
 };

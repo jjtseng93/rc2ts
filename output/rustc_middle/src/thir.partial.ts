@@ -1,4 +1,4 @@
-import { hir, ExprVec, IndexVec, UnrollAttr, HirId, Span, region, FnSig, Ty, FxIndexMap, ThinVec, CanonicalUserType, Option, Box, Pat, bool, Id } from "../../../src/thir";
+import { hir, ExprVec, StmtVec, IndexVec, UnrollAttr, HirId, Span, region, FnSig, Ty, FxIndexMap, ThinVec, CanonicalUserType, Option, Box, Pat, bool, Id } from "../../../src/thir";
 
 export type ArmId = Id<"ArmId">;
 export type BlockId = Id<"BlockId">;
@@ -24,7 +24,7 @@ export const Thir = {
             arms: IndexVec.new(),
             blocks: IndexVec.new(),
             exprs: ExprVec.new(),
-            stmts: IndexVec.new(),
+            stmts: StmtVec.new(),
             params: IndexVec.new(),
         };
     }

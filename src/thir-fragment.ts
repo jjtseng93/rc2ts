@@ -14,7 +14,7 @@ export async function thirFragment(input?:string){
   const path="rustc_middle/src/thir",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
   const source=macroUses(t,["hir","IndexVec","UnrollAttr","HirId","Span","region","FnSig","Ty","FxIndexMap","ThinVec","CanonicalUserType"]);
-  const out=['import { hir, ExprVec, IndexVec, UnrollAttr, HirId, Span, region, FnSig, Ty, FxIndexMap, ThinVec, CanonicalUserType, Option, Box, Pat, bool, Id } from "'+modulePath(target,resolve(import.meta.dir,"thir"))+'";',""];
+  const out=['import { hir, ExprVec, StmtVec, IndexVec, UnrollAttr, HirId, Span, region, FnSig, Ty, FxIndexMap, ThinVec, CanonicalUserType, Option, Box, Pat, bool, Id } from "'+modulePath(target,resolve(import.meta.dir,"thir"))+'";',""];
   const macro=item(t,"macro_rules","!"),rule=macro.body;
   check(macro.head.includes("thir_with_elements"),macro.head);
   const expansion=rule.slice(rule.indexOf("=>",groupEnd(rule,0))+2,-1);
@@ -52,7 +52,7 @@ export async function thirFragment(input?:string){
   for(const value of values){
     check(value.length===1 || /^\w+:(FxIndexMap::default|IndexVec::new)\(\)$/.test(value.join("")),value);
     const init=value.join("").replace(":",": ").replace("::",".");
-    out.push("            "+(value[0]==="exprs"?init.replace("IndexVec.new","ExprVec.new"):init)+",");
+    out.push("            "+(value[0]==="exprs"?init.replace("IndexVec.new","ExprVec.new"):value[0]==="stmts"?init.replace("IndexVec.new","StmtVec.new"):init)+",");
   }
   out.push("        };","    }","};","");
   const {record,enumeration}=irTypes(t,source,out);

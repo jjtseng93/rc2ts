@@ -36,9 +36,27 @@ bun tests/expr-aot.ts examples/hello.rs
 
 ### 檢查 THIR
 
-`bun tests/thir-aot.ts examples/hello.rs` 將上述 HIR 交給翻譯後的 `rustc_mir_build::thir::cx::thir_body`。第一行依序列出函式名稱、根運算式編號、區塊數和陳述式數。其後列出字面值和呼叫的型別。這條路徑用符號名稱表示已解析的函式，限於前述無參數函式和標準庫輸出巨集。完整型別推導與 THIR 到 MIR 的串接尚待實作。
+`bun tests/thir-aot.ts examples/hello.rs` 將上述 HIR 交給翻譯後的 `rustc_mir_build::thir::cx::thir_body`。第一行依序列出函式名稱、根運算式編號、區塊數和陳述式數。其後列出字面值和呼叫的型別。這條路徑用符號名稱表示已解析的函式，限於前述無參數函式和標準庫輸出巨集。完整型別推導尚待實作。
 
-### 檢查 MIR 基本區塊
+### 檢查 Hello World 的 MIR
+
+```sh
+bun src/mir-fragment.ts
+bun src/mir-expr-fragment.ts
+bun tests/mir-aot.ts examples/hello.rs
+```
+
+前兩行從 rustc 重新產生 MIR 定義、控制流程圖及運算式翻譯片段。第三行從 Rust 原始碼一路建立 MIR，列出函式名稱、基本區塊數和區域變數數量。每個呼叫依序顯示函式路徑、結果寫入的區域變數編號、成功後前往的區塊編號，再列出引數。
+
+| 區塊 | 終止指令 | 成功後 |
+|---|---|---|
+| bb0 | `_3 = core::fmt::Arguments::from_str("Hello, world!\n")` | bb1 |
+| bb1 | `_2 = std::io::stdio::_print(move _3)` | bb2 |
+| bb2 | `Return` | 結束 |
+
+呼叫與引數由翻譯後的 `expr_into_dest`、`as_operand` 等方法建立。[相容層](src/mir-builder.ts) 提供單元型別區塊的走訪、暫存值、字串和函式常數以及最終 Return。這裡顯示的字串是 MIR 常數，尚未產生 LLVM IR 或執行目標程式。
+
+### 單獨檢查 MIR 基本區塊
 
 `bun src/mir-fragment.ts` 重新產生 MIR 型別、區塊資料和控制流程圖的三個片段。`bun tests/cfg-aot.ts` 單獨建立一般區塊與清理區塊，列出各區塊的終止指令和清理旗標。這個測試使用自行建立的區塊，尚未讀取 Hello World。
 
