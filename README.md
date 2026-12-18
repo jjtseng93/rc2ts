@@ -65,6 +65,8 @@ import { ParserToken as Token, TokenKind, type Span } from "api";
 
 空群組 `use api::Item::{};` 仍會檢查 `Item` 的來源和可見性。解析器依 rustc 規則將它視為私有的 `use api::Item::{self as _};`，不建立具名綁定。單獨的 `use {};` 和 `use ::{};` 沒有要檢查的項目。
 
+依目前上游的規則，`use api::inner::self;` 和 `use api::inner::{self};` 都從型別命名空間匯入 `inner`。可用 `use self as here;` 指向目前模組。只有 Rust 2015 可用 `use ::self as root;` 指向 crate 根，較新 edition 可寫 `use crate as root;`。
+
 群組裡的 `self` 可在函式參數、回傳型別和運算式中使用。以下節錄自 rustc_parse 的 diagnostics.rs。
 
 ```rust

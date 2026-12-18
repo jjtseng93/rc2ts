@@ -2571,6 +2571,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const parts = [...path];
     const absolute = parts[0] === "";
     if (absolute) parts.shift();
+    // The prefix of `use ::self as alias` denotes the crate root only in 2015.
+    if (absolute && !parts.length) {
+      if (scope.crate.edition==="2015") return moduleRef(rootScope(scope.crate));
+      throw new SyntaxError("不能匯入 extern prelude");
+    }
     let current: Resolved | undefined;
     if (parts[0]?.startsWith("$crate:")) {
       // A compiler-generated token. Even through a re-export, $crate
@@ -8336,7 +8341,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       current=scope.crate;
       for (const {use:u,frames} of [...scope.uses.map(use=>({use,frames:[]})),...scope.locals]) {
         const start=records.length;
-        const path = u.path.join("::").replace(/^\$crate:/,"") + (u.glob ? "::*" : "");
+        const path = u.selfImport && u.path.length===1 && u.path[0]==="" ? "::self" :
+          u.path.join("::").replace(/^\$crate:/,"") + (u.glob ? "::*" : "");
         try {
           const item=checkedImport(scope,u,frames);
           if (!item) {

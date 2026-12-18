@@ -231,16 +231,16 @@ export function readDirective(tokens: string[], start: number, output: Directive
       }
       const name = ident(),leaf=i-1;
       if (take("::")) {
+        if (name==="self" && path.length) throw new SyntaxError("self 只能位於路徑開頭或末端");
         path.push(name);
         onPrefix?.([...path],leaf);
         continue;
       }
-      if (name === "self") {
-        if (!grouped || !path.at(-1)) throw new SyntaxError("self 匯入需要有前綴的群組");
-      } else path.push(name);
+      // A terminal self selects the prefix, or the current module if bare.
+      if (name !== "self" || !path.length) path.push(name);
       const renamed=take("as");
       const local = renamed ? ident() : path.at(-1)!;
-      if (["crate","self","super"].includes(local)) throw new SyntaxError("路徑關鍵字需要別名");
+      if (!local || local.startsWith("$crate:") || ["crate","self","super"].includes(local)) throw new SyntaxError("路徑關鍵字需要別名");
       const use={path, local, vis: vis.scope, glob: false, group:grouped ? start : undefined, selfImport:name==="self"};
       output.uses.push(use);
       onBinding?.(use,leaf,renamed ? i-1 : undefined);

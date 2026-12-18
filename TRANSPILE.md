@@ -3510,3 +3510,9 @@ Linux 和 Windows 的 ARM64、x64 設定下，declare_passes! 的 68 筆 $mod_na
 先前 use api::missing::{} 會直接消失。依 compiler/rustc_resolve/src/build_reduced_graph.rs 的空群組規則，只有含來源的群組才建立私有的 self as _。模組與區塊都會驗證型別命名空間和可見性，位置查詢不會多出虛構的末段。測試涵蓋不存在的項目、私有模組、同名空間限制與匿名 trait 的作用域。
 
 206 項測試、13,219 項斷言和 313 檔嚴格型別檢查通過。Linux ARM64 的整樹匯入稽核與修改前逐位元組相同。本階段未新增 compiler 的 TS 產物，未重跑 Native AOT。
+
+### 路徑末段 self 與目前模組的別名（已解決）
+
+原先解析器和一項測試都要求末段 self 必須放在大括號中。對照上游 tests/ui/use/use-self-at-end.rs 後，改為同時接受兩種寫法，保留型別命名空間和原始位置。裸 self 需要別名，路徑中段的 self 仍拒絕。絕對路徑 ::self 的稽核保留原名，依 edition 選擇 crate 根或回報不能匯入 extern prelude。
+
+38 項相關測試、451 項斷言和 313 檔嚴格型別檢查通過。Linux ARM64 整樹匯入稽核與前版逐位元組相同，之後另補 ::self 的稽核顯示名稱與對應測試。本階段沒有新增 compiler 的 TS 產物，未重跑 Native AOT。

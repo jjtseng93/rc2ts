@@ -178,7 +178,8 @@ test("undeclared files, inaccessible paths and conflicts fail closed", async () 
     expect(() => parse("use renamed::Limited;")).toThrow("不可見");
     expect(() => parse("use renamed::left::Shared as Local;")).toThrow("重複名稱");
     expect(() => parse("use renamed::left::*; use renamed::right::*;")).toThrow("衝突");
-    expect(() => parse("use renamed::left::self;")).toThrow("self");
+    expect(parse("use renamed::left::self;")).toEqual(parse("use renamed::left::{self};"));
+    expect(() => parse("use renamed::self::left;")).toThrow("self");
     expect(() => parse("use super::Missing;")).toThrow("超出");
     expect(() => parse("use library::left::Shared;")).toThrow("尚未解析");
     expect(parse("use renamed::left::*; use renamed::right::Shared;")).toContain('from "../../library/src/right"');
@@ -2153,6 +2154,46 @@ fn read_again() { use reader::*; }
     }
     expect(records.find(r=>r.path==="renamed::parse")?.detail).toBe("library/src/parse.rs");
   });
+});
+
+test("terminal self selects a module with or without braces and keeps its type namespace",async()=>{
+  const rs=`pub mod api { pub mod inner { pub enum Kind { A } } pub fn inner() {} }
+    pub mod child {
+      use self as here;
+      use {self as also_here};
+      use self::self as again;
+      use super::self as parent;
+      use crate::self as root;
+      use crate::api::inner::self;
+      use crate::api::{inner::self as renamed};
+      pub struct Local;
+    }`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rs},async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"src/lib.rs");
+    expect(index.audit().records.map(r=>r.status)).toEqual(Array(7).fill("resolved"));
+    for (const local of ["here","also_here","again","parent","root","inner","renamed"]) {
+      const offset=local==="inner" ? rs.indexOf("inner::self;")+7 : rs.indexOf("as "+local)+3;
+      const item=index.resolveImportAt(file,offset);
+      expect(item?.local).toBe(local);
+      expect(item?.kind).toBe("mod");
+      expect(item?.name).toBe(["parent","root"].includes(local) ? "demo" :
+        ["inner","renamed"].includes(local) ? "inner" : "child");
+    }
+  });
+});
+
+test("absolute self aliases select the crate root only in edition 2015",async()=>{
+  const rs="mod child { use ::self as root; use ::{self as other}; }";
+  for (const edition of ["2015","2018","2024"]) {
+    await fixture({"Cargo.toml":manifest.replace("2024",edition),"src/lib.rs":rs},async(src,out)=>{
+      const index=moduleIndex(src,out),records=index.audit().records;
+      expect(records.map(r=>r.path)).toEqual(["::self","::self"]);
+      expect(records.map(r=>r.status)).toEqual(Array(2).fill(edition==="2015" ? "resolved" : "resolution-error"));
+      if (edition==="2015") {
+        expect(index.resolveImportAt(join(src,"src/lib.rs"),rs.indexOf("root"))?.name).toBe("demo");
+      } else expect(records.every(r=>r.detail.includes("extern prelude"))).toBeTrue();
+    });
+  }
 });
 
 test("empty use groups check type prefixes privately without introducing a name",async()=>{
