@@ -599,6 +599,8 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
 
 用 `resolvePathAt` 查詢 `#[instrument(...)]` 時傳入 `instrument` 的起點。查詢 `#[derive(...)]` 或 `#[derive_const(...)]` 時傳入清單內個別路徑的起點。解析器先套用 cfg，再依巨集種類、匯入和作用域尋找宣告。一般屬性內部的參數由巨集自行解讀，不直接視為 Rust 路徑。
 
+內建 derive 與屬性巨集需要提供 `--library=../rust/library`。解析器依匯入與目前 edition 的 prelude 找到 core 中的宣告，再讀取 `rustc_builtin_macros` 入口的 `register_derive!` 和 `register_attr!`，區分兩種巨集。明確的同名匯入會遮蔽 prelude，停用隱式 prelude 時也不自動補入。
+
 翻譯與稽核共用 `--macro-env=NAME=value`，只把明列的值提供給巨集解析器。上面的指令使用上游版本號當作稽核範例。若有實際建置使用的 CFG_RELEASE，請改用該值。未提供時，依賴環境變數的符號表仍列為推斷。工具不會自行讀取同名的主機環境變數。
 
 解析器支援部分 syn 輸入語法、quote 插值和查詢回呼。透過 `moduleIndex(...).resolvePath(...)` 查詢展開產生的名稱時，`expansion.origin` 記錄來源，`expansion.tokens` 保留這次展開用於匯入解析的 Rust token。以查詢為例，工具會先將簽名和修飾詞交給上游的 macro_rules 規則，再解析規則產生的模組和 use。報告的路徑總數因此可能增加。這些 token 用於定位名稱，尚未完整處理原始碼位置、文件註解、巨集衛生和型別檢查。

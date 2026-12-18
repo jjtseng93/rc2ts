@@ -10,6 +10,36 @@ export type Rule = {pattern: string[]; expansion: string[]};
 const opener = (s: string) => ["(","[","{"].includes(s);
 const repeats = (s: string) => ["*","+","?"].includes(s);
 
+// The sysroot declares built-ins with the same signature for attributes
+// and derives. Read the upstream registration tables to distinguish them.
+export function builtinMacroKinds(t:string[]) {
+  const kinds=new Map<string,"derive"|"attribute">();
+  for (let i=0;i<t.length;i++) {
+    if (opener(t[i])) { i=groupEnd(t,i)-1; continue; }
+    if (t[i]!=="fn" || t[i+1]!=="register_builtin_macros" || t[i+2]!=="(") continue;
+    const body=groupEnd(t,i+2);
+    if (t[body]!=="{") continue;
+    const end=groupEnd(t,body)-1;
+    for (let j=body+1;j<end;j++) {
+      if (opener(t[j])) { j=groupEnd(t,j)-1; continue; }
+      const kind=t[j]==="register_derive" ? "derive" : t[j]==="register_attr" ? "attribute" : undefined;
+      if (!kind || t[j+1]!=="!" || !opener(t[j+2])) continue;
+      const close=groupEnd(t,j+2)-1;
+      for (let k=j+3;k<close;) {
+        if (!identifierToken(t[k]) || t[k+1]!==":") break;
+        const name=t[k];
+        k+=2;
+        while (k<close && t[k]!==",") k=opener(t[k]) ? groupEnd(t,k) : k+1;
+        kinds.set(name,kind);
+        k++;
+      }
+      j=close;
+    }
+    break;
+  }
+  return kinds;
+}
+
 export function importRules(tokens: string[], local = false, derive = false): Rule[] {
   const arms: Rule[] = [];
   for (let i = 0; i < tokens.length;) {

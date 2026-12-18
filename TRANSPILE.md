@@ -3686,3 +3686,9 @@ ARM64 和 x64 的 execution.rs 及 incremental.rs 皆定位成功。16 項測試
 先前 cfg 掃描會丟掉一般屬性，導致已匯入的屬性巨集在使用位置無法追蹤。現在只額外保留含定位標記的有效屬性，區分 proc_macro_attribute、程序 derive 和宣告式 derive。支援 cfg_attr、清單中的多段路徑和區塊別名。巨集自訂參數仍需展開才能判斷，例如 instrument 內的 T::description() 仍未確認。
 
 使用鎖定依賴在 ARM64、x64 各查四處，rustc_expand 和 LLVM builder 的 instrument 均指向 tracing-attributes 0.1.31，LLVM TryFromU32 指向本 crate 的 macros.rs，SSA Diagnostic 指向 rustc_macros。Diagnostic 需要 synstructure 的 decl_derive 展開。25 項測試、276 個斷言及 313 檔嚴格型別檢查通過。兩架構重建各 43 個完整 TS，輸出樹及 2,234 筆診斷未變。最後補上的宣告式 derive 辨識只影響位置查詢，未重跑 Native AOT。
+
+## 2026-12-18 · 依 rustc 內建註冊表定位 derive 與屬性巨集（部分解決）
+
+core 的內建屬性和 derive 可能使用相同的宣告形式。現在以巨集命名空間解析匯入、別名和 prelude，再對照 compiler 內 register_builtin_macros 的註冊表，只有 core 的 rustc_builtin_macro 宣告才可採用。缺少來源或不在兩張表中的直接註冊項目仍不判定種類。
+
+LLVM coverageinfo/mapgen.rs 的 derive、七個標準 derive 及本地 TryFromU32 在 ARM64、x64 都能定位。另測同名遮蔽、停用 prelude、誤用巨集種類和註冊函式外的同名呼叫。14 項測試、243 個斷言、313 檔嚴格型別檢查通過。只改位置查詢，沒有產生新 TS 或重跑 Native AOT。

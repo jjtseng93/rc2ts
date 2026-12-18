@@ -15,7 +15,7 @@ import type { AuditTargets } from "../src/audit-targets";
 import { auditTree, lockedSources, lockedDependencies } from "../src/import-audit";
 import { cacheSource } from "../src/cache-sources";
 import { expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { translateFile, translateTree } from "../src/main";
@@ -17495,4 +17495,58 @@ test("LLVM declarative derives and SSA proc derives resolve in the macro namespa
       }
     }
   });
+});
+
+test("builtin attribute and derive macros follow the active registry, prelude and import shadows",async()=>{
+  const source=`#![no_std]
+    use core::Build as Make;
+    #[derive(Build, Make, Mark, Unknown)] struct Item;
+    #[Mark] fn marked() {}
+    #[Build] fn invalid() {}
+    mod hidden {
+      #![no_implicit_prelude]
+      #[derive(Build)] struct Hidden;
+    }
+    mod shadow {
+      use crate::ordinary as Build;
+      #[derive(Build)] struct Shadow;
+    }
+    pub macro ordinary() {}`;
+  await fixture({
+    "app/Cargo.toml":manifest,"app/src/lib.rs":source,
+    "registry/Cargo.toml":manifest.replace("demo","rustc_builtin_macros"),
+    "registry/src/lib.rs":`fn unrelated() { register_derive! { Unknown: other, } }
+      fn register_builtin_macros() {
+        register_attr! { Mark: handler::Attr { flag: true, other: false }, }
+        register_derive! { Build: handler::build, }
+      }`,
+    "../sys/core/Cargo.toml":manifest.replace("demo","core"),
+    "../sys/core/src/lib.rs":`pub mod prelude { pub mod rust_2024 { pub use crate::{Build, Mark, Unknown}; } }
+      #[rustc_builtin_macro] pub macro Build($item:item) {}
+      #[rustc_builtin_macro] pub macro Mark($item:item) {}
+      #[rustc_builtin_macro] pub macro Unknown($item:item) {}`
+  },async(root,out)=>{
+    const file=join(root,"app/src/lib.rs"),lib=join(root,"../sys");
+    const index=moduleIndex(root,out,hostCfg("arm64"),undefined,lib);
+    const at=(text:string)=>index.resolvePathAt(file,source.indexOf(text));
+    for (const expr of ["Build, Make","Make, Mark"])
+      expect(at(expr),expr).toMatchObject({name:"Build",kind:"macro",file:join(lib,"core/src/lib.rs")});
+    expect(at("Mark] fn")).toMatchObject({name:"Mark",kind:"macro"});
+    for(const expr of ["Mark, Unknown","Unknown)]","Build] fn","Build)] struct Hidden","Build)] struct Shadow"])
+      expect(at(expr),expr).toBeUndefined();
+  });
+});
+
+test.skipIf(!existsSync("../rust/library/core/src/clone.rs"))("LLVM mixed derive list resolves standard and local macros on ARM64 and x64",async()=>{
+  const root=join(process.cwd(),"compiler"),lib=join(root,"../../rust/library");
+  const file=join(root,"rustc_codegen_llvm/src/coverageinfo/mapgen.rs"),source=readFileSync(file,"utf8");
+  const start=source.indexOf("#[derive(");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch,"linux"),undefined,lib);
+    for(const [name,provider] of Object.entries({derive:"macros/mod.rs",Clone:"clone.rs",Copy:"marker.rs",Debug:"fmt/mod.rs",PartialEq:"cmp.rs",Eq:"cmp.rs",PartialOrd:"cmp.rs",Ord:"cmp.rs",TryFromU32:""})) {
+      const offset=start+source.slice(start).search(new RegExp("\\b"+name+"\\b"));
+      expect(idx.resolvePathAt(file,offset),name).toMatchObject({name,kind:"macro",
+        file:provider ? realpathSync(join(lib,"core/src",provider)) : join(root,"rustc_codegen_llvm/src/macros.rs")});
+    }
+  }
 });

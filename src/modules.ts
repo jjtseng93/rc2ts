@@ -39,7 +39,7 @@ import { quoteExpander, tryTemplate } from "./quote-imports";
 import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
-import { type Rule, importRules, expandImports } from "./macro-imports";
+import { type Rule, importRules, expandImports, builtinMacroKinds } from "./macro-imports";
 import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -2138,6 +2138,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       cursor=end;
     }
+  }
+
+  let builtinKinds:ReturnType<typeof builtinMacroKinds>|undefined;
+  function builtinKind(def:SymbolDef) {
+    if (!def.builtinMacro || def.owner.crate!==sysroot.get("core")) return;
+    const registry=crates.get("rustc_builtin_macros");
+    if (!registry || registry.sourceRoot!==root) return;
+    builtinKinds ??= builtinMacroKinds(configure(rustTokens(readFileSync(registry.entry,"utf8")),registry.cfg,true));
+    return builtinKinds.get(def.name);
   }
 
   function preludeMacro(scope:Scope,name:string,standard:boolean) {
@@ -8297,8 +8306,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return item && pathResult(item);
     }
     if (context.attribute) {
-      const def=scopedMacro(from,path,frames);
-      if (def && (context.attribute==="derive" ? def.derive || def.deriveRules : def.proc?.attribute))
+      const def=scopedMacro(from,path,frames) ??
+        (path.length===1 ? preludeMacro(from,path[0],true) : undefined);
+      if (def && (builtinKind(def)===context.attribute ||
+          (context.attribute==="derive" ? def.derive || def.deriveRules : def.proc?.attribute)))
         return pathResult(reference(def));
       return;
     }
