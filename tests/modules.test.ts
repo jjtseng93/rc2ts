@@ -19210,3 +19210,24 @@ test("rule inventory follows fixed defining paths across crates without inspecti
     expect(actual?.imports.map(r=>r.local)).toEqual(["Hidden","Tag"]);
   });
 });
+
+test("quoted section imports resolve only from a complete symbols macro expansion",async()=>{
+  const file=join(process.cwd(),"compiler/rustc_macros/src/symbols.rs");
+  const caller=join(process.cwd(),"compiler/rustc_span/src/symbol.rs");
+  const uses=[...readFileSync(file,"utf8").matchAll(/use super::Symbol;/g)];
+  expect(uses).toHaveLength(2);
+  await fixture({"empty.rs":""},async(_,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const partial=moduleIndex("compiler",out,hostCfg(arch));
+      const full=moduleIndex("compiler",out,hostCfg(arch),undefined,undefined,[],undefined,undefined,new Map([["CFG_RELEASE","測試🦀"]]));
+      for (const use of uses) {
+        const offset=use.index+"use super::".length;
+        expect(partial.resolveQuotePathsAt(file,offset,caller)).toEqual([]);
+        const rows=full.resolveQuotePathsAt(file,offset,caller);
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({caller,macro:"rustc_macros::symbols",
+          item:{file:caller,name:"Symbol",kind:"struct",path:["super","Symbol"],local:"Symbol",glob:false}});
+      }
+    }
+  });
+});

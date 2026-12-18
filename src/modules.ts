@@ -4,7 +4,7 @@ import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveP
 import {variantExpression} from "./callback-shape";
 import {attributeFieldRoute,attributeRule} from "./attribute-fields";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {pathIdentifier,retainsFunctionScope,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importContext,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {importKeyword,tokenImportContext,pathIdentifier,retainsFunctionScope,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importContext,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -2069,7 +2069,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (tokens) {
           const origin=def.def.owner.crate.name+"::"+def.def.name;
           const expansion={origin,tokens};
-          if (info?.expand && !impl) {
+          if (!impl) {
             const list=quoteCalls.get(scope) ?? [];
             list.push({macro:def.def,args,tokens});
             quoteCalls.set(scope,list);
@@ -8492,7 +8492,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (raw[pos]==="::") pos++;
     const first=raw[pos],marker="\0quote";
     const results:{macro:string;caller:string;inline:string[];invocation:number;occurrence:number;
-      target:string;targetKind:string;receiver?:string;parameter?:string;item?:ReturnType<typeof resolveContext>;error?:string}[]=[];
+      target:string;targetKind:string;receiver?:string;parameter?:string;item?:ReturnType<typeof resolveContext>|ReturnType<typeof resolveDirective>;error?:string}[]=[];
     function visitCallers(visit:(scope:Scope)=>void) {
       if (caller) visit(locate(resolve(caller)));
       else for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
@@ -8501,7 +8501,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     const qualified=qualifiedMember(raw,pos);
     const absolute=raw[pos-1]==="::";
-    if (absolute && !leadingSeparator(raw,pos-1)) return results;
+    const inImport=importKeyword(raw,pos)!==undefined;
+    if (absolute && !inImport && !leadingSeparator(raw,pos-1)) return results;
     const handler=qualified && deriveImplQuote(raw,pos);
     const projection=!absolute && !qualified && deriveProjection(raw,pos);
     const parsed=qualified && raw[pos-3]==="parse_quote";
@@ -8563,11 +8564,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       visitCallers(collectDerives);
       return results;
     }
-    if (pos<0 || first!=="<" && !pathIdentifier(first)) return results;
+    if (pos<0 || first!=="<" && !pathIdentifier(first) && !(inImport && first==="*")) return results;
     if (!raw.some((t,i)=>i<pos && t==="quote" && raw[i+1]==="!" && raw[i+2]==="{" &&
         i+2<pos && pos<groupEnd(raw,i+2))) return results;
     raw[pos]=marker;
-    const replay=new Map<SymbolDef,ReturnType<typeof quoteExpander>>();
+    const replay=new Map<SymbolDef,((args:string[])=>string[]|undefined)|undefined>();
     const calls:{scope:Scope;call:QuoteCall;invocation:number}[]=[];
     function collect(scope:Scope) {
       expandDeclarations(scope,new Set());
@@ -8579,8 +8580,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!replay.has(macro)) {
         const delegate=macro.proc?.delegate;
         const body=delegate && child(macro.owner,delegate.module);
-        replay.set(macro,delegate && body?.file===source ?
-          quoteExpander(configure(raw,body.crate.cfg,true),delegate.fn) : undefined);
+        if (delegate && body?.file===source) {
+          const marked=configure(raw,body.crate.cfg,true);
+          const expand=quoteExpander(marked,delegate.fn);
+          const sections=procSections(marked,delegate.fn);
+          replay.set(macro,input=>tryTemplate(()=>expand?.(input) ?? symbolTokens(marked,sections,input,macroEnv)));
+        } else replay.set(macro,undefined);
       }
       const output=replay.get(macro)?.(args);
       if (!output?.includes(marker) || output.length!==tokens.length ||
@@ -8589,7 +8594,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const positions:number[]=[];
       for (let i=0;i<body.length;i++) if (body[i]===marker) { positions.push(i); body[i]=first; }
       for (const [occurrence,at] of positions.entries()) {
-        const context=tokenPathContext(body,at);
+        const directive=tokenImportContext(body,at) ?? tokenImportContext(body,at,true);
+        const context=directive ?? tokenPathContext(body,at);
         if (context && frames && !context.modules.length) {
           context.frames.push(...frames);
           context.ownerFrames.push(...frames);
@@ -8597,7 +8603,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const site={macro:macro.owner.crate.name+"::"+macro.name,caller:scope.file,inline:scope.inline,
           target:scope.crate.entry,targetKind:scope.crate.target ?? "primary",invocation,occurrence,receiver:context?.owner && selfType(context.owner)?.join("::")};
         try {
-          results.push({...site,item:context && resolveContext(scope,context)});
+          results.push({...site,item:directive ? resolveDirective(scope,directive) : context && resolveContext(scope,context)});
         } catch (error) {
           if (!(error instanceof SyntaxError)) throw error;
           results.push({...site,error:error.message});

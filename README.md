@@ -395,6 +395,8 @@ bun tests/macro-import-audit.ts --import-macros --arch=arm64 --json \
 
 `--expansions` 也會呼叫 `index.resolveQuotePathsAt(file, offset)`，追蹤已支援的 syn 解析器和 `quote! { … }` 樣板。一般宣告巨集的查詢會重播已建立索引的呼叫，核對展開 token，套用呼叫端 cfg 後再解析路徑。可傳入第三個參數指定呼叫端檔案的外層模組。報告中的 `caller`、`inline`、`receiver` 指出呼叫檔、行內模組和接收型別，`invocation` 是作用域內從零開始的呼叫序號。一般與單元測試目標可能使用同一入口檔，請一併查看 `targetKind`。目前只涵蓋解析器能展開的宣告式輸出，無法執行任意程序巨集。
 
+對已完整展開的 `symbols!`，提供 `--macro-env=CFG_RELEASE=…` 後，可在 [symbols.rs](compiler/rustc_macros/src/symbols.rs) 兩處 `use super::Symbol` 的 `Symbol` 位置查詢呼叫端宣告。缺少環境值時不會把推測的名稱當成已確認的展開。
+
 加上 `--turbofish --expansions` 可檢查由 synstructure 產生的欄位呼叫。請透過 `--registry` 提供鎖檔對應的 synstructure 原始碼。以 [序列化樣板](compiler/rustc_macros/src/serialize.rs) 為例，查詢 `::rustc_serialize::Encodable::<#encoder_ty>::encode` 時，把 `rustc_serialize` 開頭的 UTF-16 索引傳給 `resolveQuotePathsAt`。解析器沿著 `#[derive]` 的匯入、已展開的 `#[proc_macro_derive]` 登記函式及其處理函式找到樣板，依呼叫端啟用的 variant 和欄位計算次數，再從該 crate 解析絕對路徑。每個欄位各算一次，`receiver` 指套用 derive 的型別，`occurrence` 指該型別內的欄位序號。
 
 這項靜態分析支援 `each` 及依單一或多個 variant 分支的 `bindings().iter().map(...)`。只有泛型參數內的插值可略過。模組或 trait 名稱來自插值、實作自行篩選欄位等情況仍需額外處理。定位結果指向 trait 宣告，尚未驗證各欄位是否實作該 trait。
