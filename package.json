@@ -9,7 +9,7 @@
   },
   "type": "module",
   "bin": {
-    "rustc": "./rustc.ts"
+    "rustc": "rustc.ts"
   },
   "scripts": {
     "rustc": "bun ./rustc.ts",
