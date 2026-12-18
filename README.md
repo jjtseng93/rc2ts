@@ -317,6 +317,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 `resolveMacroInvocationImportsAt(file, offset)` 可直接傳入巨集路徑起點的 JavaScript 字串索引。它會從 Rust 原始碼擷取參數，依區塊內的 use 別名、macro_rules 宣告順序、子模組宣告時可見的巨集和 cfg 選擇定義。 `#[macro_use]` 模組帶出的名稱只從該模組宣告後開始可見，後續的同名 macro_rules 可以再覆蓋它。
 
+對已建立索引的模組層級程序巨集，`resolveMacroInvocationImportsAt` 會核對巨集定義和完整輸入。例如在 [queries.rs](compiler/rustc_middle/src/queries.rs) 的 `rustc_queries!` 查詢會列出 `_analyzer_hints` 的 `use super::*`。從 [query.rs](compiler/rustc_macros/src/query.rs) 的星號位置用 `resolveQuotePathsAt` 也能反查同一個來源。程序巨集沒有編號的宣告式規則，匯入列以 `rule: 0` 表示。只追蹤可確認的固定匯入，未展開的插值內容仍不列入。
+
 要在原呼叫位置試另一組引數，可傳入第三個參數，例如 `resolveMacroInvocationImportsAt(file, offset, {args: rustTokens("struct_ty; Struct { .0: true }")})`。這會沿用現有的 crate 和作用域，不會寫入來源。這類測試與上游實際呼叫分開統計。
 
 若巨集展開為區塊，區塊內宣告的模組使用獨立作用域。`self` 從該模組查找，`super` 回到外層模組。同名區塊模組不會覆蓋呼叫端既有的子模組。輔助巨集會沿用實際呼叫位置的模組與區塊匯入，回傳的匯入記錄以 `modules` 標示所在的子模組。不同模組即使傳入相同參數，也會分開解析。

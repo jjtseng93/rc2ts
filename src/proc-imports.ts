@@ -87,7 +87,7 @@ export function procShape(tokens:string[], fn:string):ProcShape|undefined {
 // A proc macro can return a new macro which forwards named token groups
 // to a callback. Only retain the envelope. The groups contain unexecuted
 // quote! interpolations, so their contents and cardinality are unknown.
-export type Callback = {name:string; vis:Visibility; groups:string[]};
+export type Callback = {name:string; vis:Visibility; groups:string[]; imports:string[]};
 
 function groupNames(tokens:string[]):string[]|undefined {
   const names:string[]=[];
@@ -119,7 +119,35 @@ export function procCallback(tokens:string[],fn:string):Callback|undefined {
   if (arm.slice(0,2).join("")!=="($" || arm.slice(3,10).join("")!==":ident!)=>{$") return;
   if (arm[10]!==arm[2] || arm[11]!=="!" || arm[12]!=="{" || groupEnd(arm,12)+1!==arm.length) return;
   const groups=groupNames(body(arm,12));
-  if (groups) return {name,vis,groups};
+  if (groups) return {name,vis,groups,imports:callbackImports(output,groupEnd(output,end+2))};
+}
+
+// Only retain fixed imports in sibling modules of the returned macro.
+// A standalone stream can emit more items, but cannot supply a path here.
+function callbackImports(output:string[],i:number) {
+  const imports:string[]=[];
+  while (i<output.length) {
+    const {end}=visibility(output,i);
+    if (output[end]!=="mod" || !identifier.test(output[end+1]) || output[end+2]!=="{") break;
+    const close=groupEnd(output,end+2)-1;
+    const fixed:string[]=[];
+    for (let j=end+3;j<close;) {
+      if (output[j]==="#" && identifier.test(output[j+1])) {
+        j+=2;
+        continue;
+      }
+      const use=visibility(output,j).end;
+      if (output[use]!=="use") break;
+      const next=itemEnd(output,use);
+      if (next>close || output[next-1]!==";") break;
+      const directive=output.slice(j,next);
+      if (!directive.includes("#") && !directive.includes("$")) fixed.push(...directive);
+      j=next;
+    }
+    if (fixed.length) imports.push(...output.slice(i,end+3),...fixed,"}");
+    i=close+1;
+  }
+  return imports;
 }
 
 // A single matching arm can have fixed declarations alongside repetitions.

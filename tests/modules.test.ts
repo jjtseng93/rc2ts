@@ -1,3 +1,4 @@
+import { procCallback } from "../src/proc-imports";
 import { attributeSignature } from "../src/attribute-signature";
 import { genericParameterNames } from "../src/associated-functions";
 import { associatedBinding, pathContext } from "../src/path-context";
@@ -12,7 +13,7 @@ import { translateItems } from "../src/items";
 import { readDirective, type Directives } from "../src/use";
 import { isSourceOption, sourceOptions } from "../src/source-options";
 import { similarity } from "../src/similarity";
-import { configure, CoreCfg, hostCfg, importHeader, rustTokens, targetTriple } from "../src/rust";
+import { configure, CoreCfg, groupEnd, hostCfg, importHeader, rustTokens, targetTriple } from "../src/rust";
 import type { AuditTargets } from "../src/audit-targets";
 import { auditTree, lockedSources, lockedDependencies } from "../src/import-audit";
 import { cacheSource } from "../src/cache-sources";
@@ -14687,6 +14688,25 @@ test("qualified macro receivers follow the defining crate through cross-crate im
   });
 });
 
+test("callback imports retain only fixed directives in sibling modules of the returned quote",()=>{
+  const source=`fn produce(input: TokenStream) -> TokenStream {
+    let unused=quote! { mod unused { use super::Unused; } };
+    TokenStream::from(quote! {
+      pub macro dispatch { ($cb:ident!) => { $cb! { names { #names } other { #others } } } }
+      mod first { use super::{Alpha as A,Beta}; use #variable::Thing; #items }
+      pub(crate) mod second { #more pub use crate::api::*; }
+      #[cfg(any())] mod omitted { use super::*; }
+      #errors
+    })
+  }`;
+  const callback=procCallback(rustTokens(source),"produce");
+  expect(callback?.imports).toEqual(rustTokens(`
+    mod first { use super::{Alpha as A,Beta}; }
+    pub(crate) mod second { pub use crate::api::*; }
+  `));
+  expect(procCallback(rustTokens(source.replace("from(quote!", "from(other!")),"produce")).toBeUndefined();
+});
+
 test("query callback paths retain the producer, selected modifiers and generated module imports",()=>{
   const root=join(process.cwd(),"compiler");
   const file=join(root,"rustc_middle/src/query/query_api.rs");
@@ -14694,6 +14714,12 @@ test("query callback paths retain the producer, selected modifiers and generated
   const queries=join(root,"rustc_middle/src/queries.rs");
   for (const arch of ["arm64","x64"]) {
     const index=moduleIndex(root,"output",hostCfg(arch));
+    const producer=join(root,"rustc_macros/src/query.rs");
+    const offset=readFileSync(producer,"utf8").indexOf("use super::*;")+"use super::".length;
+    const hints=index.resolveQuotePathsAt(producer,offset,queries);
+    expect(hints).toHaveLength(1);
+    expect(hints[0]).toMatchObject({macro:"rustc_macros::rustc_queries",caller:queries,
+      item:{file:queries,name:"queries",kind:"mod",path:["super"],glob:true}});
     const expansion=index.resolvePath(queries,["Providers"])!.expansion!.tokens;
     const flags=(name:string)=>expansion.filter((token,i)=>token==="cfg" && expansion[i+2]==="true" &&
       expansion.slice(i+4,i+13).includes(name)).length;
@@ -14704,10 +14730,27 @@ test("query callback paths retain the producer, selected modifiers and generated
     expect(arena).toBeLessThan(total);
     expect(local).toBeGreaterThan(0);
     const text=readFileSync(queries,"utf8");
+    const bang=text.indexOf("rustc_queries!");
+    const direct=index.resolveMacroInvocationImportsAt(queries,bang);
+    expect(direct?.unresolved).toEqual([]);
+    expect(direct?.imports).toEqual([{macro:"rustc_macros::rustc_queries",rule:0,path:["super"],local:"",
+      glob:true,modules:["_analyzer_hints"],provider:queries,kind:"mod"}]);
+    expect(index.resolveMacroInvocationImportsAt(queries,bang,{args:[]})?.unresolved).toEqual(["rustc_macros::rustc_queries"]);
     const call=index.resolveMacroInvocationImportsAt(queries,text.indexOf("rustc_with_all_queries!"));
     expect(call?.producer).toBe("rustc_middle::queries::rustc_with_all_queries");
     expect(call?.unresolved).toEqual([]);
-    expect(call?.selected).toEqual([
+    // Repeated key types share one invocation in this scope. DefId and
+    // LocalDefId select the two literal arms, all other types use $K:ty.
+    const keyMacro="rustc_middle::query::query_api::maybe_into_query_key";
+    const keysByRule=call!.selected.filter(row=>row.macro===keyMacro).map(row=>row.rule);
+    const keyTypes=new Set<string>();
+    for (let i=0;i<expansion.length;i++) {
+      if (expansion[i]!=="maybe_into_query_key" || expansion[i+1]!=="!") continue;
+      keyTypes.add(expansion.slice(i+3,groupEnd(expansion,i+2)-1).join(" "));
+    }
+    expect(keyTypes.has("DefId") && keyTypes.has("LocalDefId")).toBeTrue();
+    expect(keysByRule.sort()).toEqual([1,2,...Array(keyTypes.size-2).fill(3)]);
+    expect(call!.selected.filter(row=>row.macro!==keyMacro)).toEqual([
       {macro:"rustc_middle::query::query_api::define_query_api",rule:1},
       ...["with_no_queries","with_reduced_queries","with_forced_impl_filename_line",
         "with_no_trimmed_paths","with_no_visible_paths"].map(name=>({macro:"rustc_middle::ty::print::pretty::"+name,rule:1})),
@@ -19220,6 +19263,14 @@ test("quoted section imports resolve only from a complete symbols macro expansio
     for (const arch of ["arm64","x64"]) {
       const partial=moduleIndex("compiler",out,hostCfg(arch));
       const full=moduleIndex("compiler",out,hostCfg(arch),undefined,undefined,[],undefined,undefined,new Map([["CFG_RELEASE","測試🦀"]]));
+      const offset=readFileSync(caller,"utf8").indexOf("symbols! {");
+      const direct=full.resolveMacroInvocationImportsAt(caller,offset);
+      expect(direct?.unresolved).toEqual([]);
+      expect(direct?.imports).toEqual(["kw_generated","sym_generated"].map(module=>({
+        macro:"rustc_macros::symbols",rule:0,path:["super","Symbol"],local:"Symbol",glob:false,
+        modules:[module],provider:caller,kind:"struct",
+      })));
+      expect(partial.resolveMacroInvocationImportsAt(caller,offset)?.unresolved).toEqual(["rustc_macros::symbols"]);
       for (const use of uses) {
         const offset=use.index+"use super::".length;
         expect(partial.resolveQuotePathsAt(file,offset,caller)).toEqual([]);

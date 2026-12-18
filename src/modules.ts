@@ -2103,9 +2103,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           for (const name of names) sub.names.set(name,{owner:sub,name,kind:"const",vis:"pub",inferred:sub.inferred});
         }
         if (callback && !scope.names.has(callback.name)) {
+          const callbackArgs=tryTemplate(()=>queryArguments(info.source,info.fn,args,callback.groups));
+          if (callbackArgs && callback.imports.length) {
+            const list=quoteCalls.get(scope) ?? [];
+            list.push({macro:def.def,args,tokens:callback.imports});
+            quoteCalls.set(scope,list);
+            scan(scope,configure(callback.imports,scope.crate.cfg,true),child);
+          }
           scope.names.set(callback.name,{owner:scope,name:callback.name,vis:callback.vis,kind:"macro",
             inferred:def.def.owner.crate.name+"::"+def.def.name,callback:callback.groups,
-            callbackArgs:tryTemplate(()=>queryArguments(info.source,info.fn,args,callback.groups))});
+            callbackArgs});
         }
         continue;
       }
@@ -8404,7 +8411,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       active.delete(invocation);
     }
     const producer=root.callback && rustPath(root.owner,root.name);
-    if(!producer) visit(root,args,0);
+    if(root.proc?.delegate && !root.proc.attribute && !outer.length && !query && !expression) {
+      // Only use an indexed item expansion with identical input. A proc
+      // macro has no numbered declarative arm, so reserve rule zero.
+      expandDeclarations(scope,new Set());
+      const call=quoteCalls.get(scope)?.find(c=>c.macro===root && !c.frames &&
+        c.args.length===args.length && c.args.every((token,i)=>token===args[i]));
+      const macro=rustPath(root.owner,root.name);
+      if(call) {
+        const origin=macroOrigin(root.owner.crate,scope.crate);
+        const {uses,useFrames}=definingCrateImports({pattern:[],expansion:call.tokens},origin,scope.crate.cfg,true);
+        imports.push(...importRows(scope,macro,0,uses,outer,useFrames));
+      } else unresolved.add(macro);
+    } else if(!producer) visit(root,args,0);
     else if(root.callbackArgs && receiver?.kind==="macro") visit(receiver,root.callbackArgs,0);
     else unresolved.add(producer);
     return {selected,imports,patterns,...(recursiveCalls.length && {recursiveCalls}),unresolved:[...unresolved],...(producer && {producer}),...(expression && {emitted})};
@@ -8584,7 +8603,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const marked=configure(raw,body.crate.cfg,true);
           const expand=quoteExpander(marked,delegate.fn);
           const sections=procSections(marked,delegate.fn);
-          replay.set(macro,input=>tryTemplate(()=>expand?.(input) ?? symbolTokens(marked,sections,input,macroEnv)));
+          const callback=procCallback(marked,delegate.fn);
+          replay.set(macro,input=>tryTemplate(()=>expand?.(input) ?? symbolTokens(marked,sections,input,macroEnv)
+            ?? callback?.imports));
         } else replay.set(macro,undefined);
       }
       const output=replay.get(macro)?.(args);
