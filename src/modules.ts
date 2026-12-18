@@ -308,8 +308,11 @@ const includedModules=new WeakMap<string[],Map<number,string>>();
 type ItemReplay={scope:Scope;args:string[];tokens:string[];origin:string;depth:number};
 const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
 function recordItemReplay(rules:Rule[],entry:ItemReplay) {
-  if (!rules.some(({expansion:t})=>t.some((v,i)=>
-    (v==="=" || v===":") && ["<",","].includes(t[i-2]) || v===">" && t[i+1]==="::" && t.includes("as")))) return;
+  if (!rules.some(({expansion:t})=>t.some((v,i)=>{
+    if (v===">" && t[i+1]==="::") return t.includes("as");
+    if (v!=="=" && v!==":") return false;
+    return ["<",","].includes(t[i-2]) || t[i-2]==="$" && ["<",",","("].includes(t[i-3]);
+  }))) return;
   const entries=itemReplays.get(rules) ?? [];
   entries.push(entry);
   itemReplays.set(rules,entries);

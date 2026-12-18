@@ -219,6 +219,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 使用 `bun tests/callback-audit.ts --bindings --expansions` 可查關聯型別約束。整樹抽查沿用上述來源和鎖檔設定，並加上 `--library=../rust/library --compiler-targets --test-entry=rustc_pattern_analysis/tests/intersection.rs` 來指定標準庫與共用測試模組的入口。對 `Interned<Self, Value = RegionKind<Self>>`，傳入 `Value` 的位置即可查到 `Interned` 的 `type Value;` 宣告。也可查詢 `IntoSliceIdx<I, [T], Output: RangeBounds<usize>>` 的 `Output`。查詢會沿 trait 別名與父 trait 找出唯一來源，不驗證等號右側的型別或冒號後的條件。
 
+若關聯型別名稱來自巨集參數，可傳入 `$` 的位置給 `resolveMacroPathsAt`。例如 [declare_lift_into!](compiler/rustc_type_ir/src/interner.rs) 的 `Interner<$($assoc: crate::lift::Lift<J, Lifted = J::$assoc>,)*>` 會依照呼叫端的順序，先查 `BoundVarKinds`、`DefId` 等宣告。`--bindings --expansions --json` 會在每筆成功定位的展開紀錄中以 `bindingName` 標示代入的名稱。巨集匹配規則中用來接收參數的 `Table<$T:ty>` 不列入統計。
+
 加上 `--qualified --expansions` 可改查 `<型別 as Trait>::成員`。例如 [SSA 後端](compiler/rustc_codegen_ssa/src/back/write.rs) 使用的 `<B as WriteBackendMethods>::TargetMachine` 會指向 [WriteBackendMethods 的宣告](compiler/rustc_codegen_ssa/src/traits/write.rs)。使用 `resolvePathAt` 時傳入開頭 `<` 的位置。查詢會依匯入、別名、可見性與 prelude 尋找明寫的 trait，回傳關聯型別、常數或方法的宣告。它不檢查接收型別是否符合全部約束，也不選擇實作。樣板裡的 `$crate` 會在展開時指向定義巨集的 crate，呼叫端匯入的同名 trait 不會取代它。
 
 `resolveQuotePathsAt` 可追蹤 synstructure 的 `bound_impl` 與 `gen_impl` 尾端直接產生的限定路徑。在產生的方法裡，每個套用 derive 的型別計一次，包含無欄位的 struct。對逐欄位產生的呼叫，仍依實際欄位數計算。
@@ -231,9 +233,9 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 加上 `--expansions`，工具會再檢查直接查詢未定位的路徑。JSON 的 `expansions.templates` 計算實際產生路徑的樣板位置，`expansions.total` 與 `expansions.located` 分別計算展開後的路徑數與定位成功數。這些數字獨立於原始位置統計，可和 `--turbofish` 一起使用。
 
-用 `index.resolveMacroPathsAt(file, offset, caller?)` 查詢 `macro_rules!` 樣板裡的路徑。傳入樣板檔名與路徑開頭的 UTF-16 索引，回傳該次展開中從零開始的序號 `occurrence`、查詢結果 `item` 和可能的名稱衝突 `error`。同檔直接呼叫有 `callOffset`。例如 [check!](compiler/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.rs) 只寫了一次 `NonZero::<$ty>::new`，但會得到六個呼叫位置。
+用 `index.resolveMacroPathsAt(file, offset, caller?)` 查詢 `macro_rules!` 或具名 `macro` 樣板裡的路徑。傳入樣板檔名與路徑開頭的 UTF-16 索引，回傳該次展開中從零開始的序號 `occurrence`、查詢結果 `item` 和可能的名稱衝突 `error`。同檔直接呼叫有 `callOffset`。例如 [check!](compiler/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.rs) 只寫了一次 `NonZero::<$ty>::new`，但會得到六個呼叫位置。
 
-對跨檔案的查詢回呼、產生限定路徑的巢狀項目巨集，以及使用 `$crate` 限定 trait 的區塊巨集，查詢器會依已解析的呼叫參數重播，核對展開 token 後再套用呼叫端 cfg。預設檢查定義所在 crate，可傳入 `caller` 指定另一個呼叫檔案。這類紀錄會給出 `caller` 與 `invocation`，由巨集產生的回呼另有 `producer`。例如 [define_query_api](compiler/rustc_middle/src/query/query_api.rs) 的 `ArenaCached::Allocated` 只在 [查詢清單](compiler/rustc_middle/src/queries.rs) 啟用 `arena_cache` 的欄位出現。沒有回傳紀錄時，無法據此推斷巨集從未執行。
+對跨檔案的查詢回呼、產生限定路徑的巢狀項目巨集，以及使用 `$crate` 限定 trait 的區塊巨集，查詢器會依已解析的呼叫參數重播，核對展開 token 後再套用呼叫端 cfg。預設檢查定義所在 crate，具名 `macro` 另查直接依賴它的本地 crate。可傳入 `caller` 指定另一個呼叫檔案。這類紀錄會給出 `caller` 與 `invocation`，由巨集產生的回呼另有 `producer`。例如 [define_query_api](compiler/rustc_middle/src/query/query_api.rs) 的 `ArenaCached::Allocated` 只在 [查詢清單](compiler/rustc_middle/src/queries.rs) 啟用 `arena_cache` 的欄位出現。沒有回傳紀錄時，無法據此推斷巨集從未執行。
 
 當外層巨集呼叫另一個項目巨集時，索引會記錄當下選用的內層規則。例如 [visit.rs](compiler/rustc_ast/src/visit.rs) 和 [mut_visit.rs](compiler/rustc_ast/src/mut_visit.rs) 共用外層的 `common_visitor_and_walkers!`，但各自定義了 `impl_visitable_list!`。查詢兩個樣板的 `Extra` 時，會分別找到 `Visitable` 和 `MutVisitable` 的宣告。
 

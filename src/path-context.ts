@@ -158,11 +158,43 @@ export function qualifiedMember(t:string[],open:number) {
   return {trait,name:t[i+2],end:i+2};
 }
 
+// A capture such as Table<$T:ty> in a matcher declares a fragment.
+// Only a transcriber (the body after =>) can emit a name at this position.
+export function macroTemplateAt(t:string[],at:number) {
+  for (let i=0;i<at;i++) {
+    const named=t[i]==="macro";
+    if (!named && (t[i]!=="macro_rules" || t[i+1]!=="!")) continue;
+    const open=i+(named ? 2 : 3);
+    if (!["(","[","{"].includes(t[open])) continue;
+    const end=groupEnd(t,open);
+    if (named && t[open]==="(") {
+      if (t[end]==="{" && end<at && at<groupEnd(t,end)) return i;
+      continue;
+    }
+    if (end<=at) { i=end-1; continue; }
+    for (let j=open+1;j<at;) {
+      if (!["(","[","{"].includes(t[j])) break;
+      const arrow=groupEnd(t,j);
+      if (t[arrow]!=="=>" || arrow>=at || !["(","[","{"].includes(t[arrow+1])) break;
+      j=groupEnd(t,arrow+1);
+      if (at<j) return i;
+      if (t[j]===";" || t[j]===",") j++;
+    }
+  }
+}
+
 // A name to the left of '=' or ':' in a trait argument list belongs to that
 // trait. Work back to the nearest enclosing '<', skipping earlier arguments.
 export function associatedBinding(t:string[],at:number) {
-  if ((t[at+1]!=="=" && t[at+1]!==":") || !["<",","].includes(t[at-1]) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[at])) return;
+  // A macro can supply both the identifier and the surrounding repetition.
+  // Locate its trait here, but defer the actual name lookup until expansion.
+  const variable=t[at]==="$";
+  const name=at+Number(variable);
+  const operator=t[name+1];
+  if (operator!=="=" && operator!==":") return;
   let open=at-1,depth=0;
+  while (variable && t[open]==="(" && t[open-1]==="$") open-=2;
+  if (!["<",","].includes(t[open]) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[name])) return;
   const groups:string[]=[];
   for (;open>=0;open--) {
     const token=t[open];
@@ -199,8 +231,8 @@ export function associatedBinding(t:string[],at:number) {
   const before=t[start-1]==="$" ? start-2 : start-1;
   if (["fn","struct","enum","union","type","trait"].includes(t[before])) return;
   const args=turbofish(t,open);
-  if (!args || args.next<=at+3) return;
-  return {trait,name:t[at],start,operator:t[at+1]};
+  if (!args || args.next<=name+3 || variable && macroTemplateAt(t,at)===undefined) return;
+  return {trait,name:variable ? "$"+t[name] : t[name],start,operator};
 }
 
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {

@@ -24,7 +24,7 @@ const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetO
   sources.crateSources,lockedDependencies(sources.locks),undefined,undefined,sources.targets);
 type Site={file:string;line:number;offset:number;path:string;provider?:string;traitDeclaration?:string;error?:string};
 const records:Site[]=[];
-const expanded:(Site & {macro:string;producer?:string;callOffset?:number;occurrence:number;caller?:string;receiver?:string;parameter?:string;target?:string;targetKind?:string;inline?:string[];invocation?:number})[]=[];
+const expanded:(Site & {macro:string;bindingName?:string;producer?:string;callOffset?:number;occurrence:number;caller?:string;receiver?:string;parameter?:string;target?:string;targetKind?:string;inline?:string[];invocation?:number})[]=[];
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();
@@ -57,7 +57,7 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
       const item=index.resolvePathAt(src,offset);
       if (!item?.file) {
         if (expansions) for (const {macro,callOffset,occurrence,item:result,error,caller,producer,invocation} of index.resolveMacroPathsAt(src,offset))
-          expanded.push({...site,macro,callOffset,occurrence,error,producer,invocation,caller:caller && relative(process.cwd(),caller),provider:result?.file && relative(process.cwd(),result.file),
+          expanded.push({...site,macro,bindingName:binding?.name.startsWith("$") ? result?.name : undefined,callOffset,occurrence,error,producer,invocation,caller:caller && relative(process.cwd(),caller),provider:result?.file && relative(process.cwd(),result.file),
             traitDeclaration:result?.traitDeclaration});
         if (expansions) for (const {item:result,caller,target,...details} of index.resolveQuotePathsAt(src,offset))
           expanded.push({...site,...details,caller:relative(process.cwd(),caller),target:relative(process.cwd(),target),

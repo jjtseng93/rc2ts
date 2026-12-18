@@ -14755,3 +14755,39 @@ test("linker macro expands every associated bound once per receiver",()=>{
     expect(sites.map(site=>site.occurrence)).toEqual([0,1,2,3,4,5,6,7]);
   }
 });
+
+test("macro binding names are substituted in order before trait lookup across crates",async()=>{
+  const source=`pub trait Source { type Left; type Right; }
+    pub macro bind($($slot:ident),*) { fn f(_: impl $crate::Source<$($slot: Clone,)*>) {} }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":source,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":`
+      trait Source { type Missing; }
+      renamed::bind!(Right, Missing, Left);
+      #[cfg(any())] renamed::bind!(Left);`
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"library/src/lib.rs");
+    const sites=idx.resolveMacroPathsAt(file,source.indexOf("$slot: Clone"));
+    expect(sites.map(s=>s.item?.name)).toEqual(["Right",undefined,"Left"]);
+    expect(sites.map(s=>s.item?.file)).toEqual([file,undefined,file]);
+  });
+});
+
+test("both lift interner templates resolve each of their actual associated types",()=>{
+  const file=join(process.cwd(),"compiler/rustc_type_ir/src/interner.rs");
+  const source=readFileSync(file,"utf8"),idx=moduleIndex("compiler","output");
+  const expected=source.match(/declare_lift_into!\s*\{([^}]*)\}/)![1].match(/\w+/g)!;
+  const sites=[...source.matchAll(/\$assoc: crate::lift::Lift/g)];
+  expect(sites).toHaveLength(2);
+  for (const site of sites) {
+    const results=idx.resolveMacroPathsAt(file,site.index);
+    expect(results.map(s=>s.item?.name)).toEqual(expected);
+    expect(results.every(s=>s.item?.file===file && s.item.traitDeclaration==="Interner")).toBeTrue();
+  }
+});
+
+test("macro fragment declarations inside type arguments are not associated bounds",()=>{
+  const t=rustTokens("macro_rules! tables { (Table<$T:ty>) => {}; ($id:ident) => { fn f(_: impl Set<$id: Clone>) {} } }");
+  expect(associatedBinding(t,t.indexOf("$"))).toBeUndefined();
+  expect(associatedBinding(t,t.lastIndexOf("$"))).toMatchObject({trait:["Set"],name:"$id"});
+});
