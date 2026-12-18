@@ -14198,3 +14198,60 @@ test("target comparison errors do not replace the selected target's import diagn
     expect(report.records.map(r=>[r.status,r.path])).toEqual([["unresolved","crate::missing"]]);
   });
 });
+
+test("local use macros lower a glob before enum layout and preserve executable phase values",async()=>{
+  const rust=`macro_rules! variants { ($ty:ident) => { use $ty::*; }; }
+variants!(CompilationPhase);
+pub enum CompilationPhase {
+    Parsing, Expansion, NameResolution, TypeChecking, BorrowChecking,
+    Monomorphization, CodeGeneration, Linking, Finished,
+}
+pub fn initial_phase() -> CompilationPhase { Parsing }
+pub fn final_phase() -> CompilationPhase { Finished }`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rust},async(src,out)=>{
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(out,arch),file=join(dest,"src/lib.ts");
+      expect(await translateTree(src,dest,arch)).toEqual({written:1,errors:[]});
+      const ts=readFileSync(file,"utf8");
+      expect(similarity(rust,ts)).toBeGreaterThanOrEqual(.6);
+      expect(ts).toContain("return CompilationPhase.Parsing;");
+      expect(ts).not.toContain("macro_rules");
+      const m=await import(file);
+      expect(m.initial_phase()).toBe(m.CompilationPhase.Parsing);
+      expect(m.final_phase()).toBe(m.CompilationPhase.Finished);
+    }
+  });
+});
+
+test("local use macros feed aliases and reexports to the ordinary module resolver",async()=>{
+  const original=`macro_rules! expose {
+    ($($name:ident as $local:ident),+) => { $(pub use $crate::source::$name as $local;)+ }
+  }
+  pub mod source;
+  expose! { Left as First, Right as Second }
+  expose!(Third as Last);`;
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":original,
+    "src/source.rs":"pub enum Left { A, B } pub enum Right { C, D } pub enum Third { E, F }",
+  },async(src,out)=>{
+    const file=join(src,"src/lib.rs"),index=moduleIndex(src,out);
+    const target=index.target(file);
+    const ts=translate(original,target,index.resolver(file,target,dep=>translate(readFileSync(dep,"utf8"))));
+    for (const [name,local] of [["Left","First"],["Right","Second"],["Third","Last"]]) {
+      expect(ts).toContain(name+" as "+local);
+      expect(index.resolvePath(file,[local])?.name).toBe(name);
+    }
+  });
+});
+
+test("unexpanded macro inputs cannot supply block globs or bypass item checks",()=>{
+  for (const file of ["rustc_query_impl/src/query_vtables.rs","rustc_middle/src/query/query_api.rs","rustc_metadata/src/rmeta/table.rs"]) {
+    const rust=readFileSync(join("compiler",file),"utf8");
+    expect(()=>translate(rust)).toThrow(/預期 fn|預期公開項目|需要同模組已宣告的 struct|需要匯入父 trait/);
+  }
+  const macro="macro_rules! imports { () => { use Direction::*; pub fn side_effect() {} }; }";
+  expect(()=>translate(macro+" imports!(); pub enum Direction { East, West }")).toThrow();
+  expect(()=>translate("pub enum Direction { East, West } imports!(); "+macro)).toThrow();
+  expect(()=>translate("#[macro_export] "+macro+" imports!();")).toThrow();
+});

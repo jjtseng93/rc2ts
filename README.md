@@ -88,6 +88,21 @@ import * as token from "rustc_ast::token";
 
 同一模組的私有 enum 萬用匯入可在使用處直接補上 enum 名稱。例如 `use LiteralKind::*;` 使 `RawStr` 指向 `LiteralKind.RawStr`。同名變體在實際使用時才檢查衝突，明列的匯入優先。公開重新匯出或混有其他來源的萬用匯入仍走一般名稱解析。
 
+同一模組內，若 `macro_rules!` 的直接呼叫只展開成 `use`，翻譯器會在原位置套用展開結果，再按一般規則處理別名、群組、萬用匯入與重新匯出。例如以下寫法能讓 `Parsing` 指向 `CompilationPhase.Parsing`。
+
+```rust
+macro_rules! variants { ($ty:ident) => { use $ty::*; }; }
+variants!(CompilationPhase);
+pub enum CompilationPhase {
+    Parsing, Expansion, NameResolution, TypeChecking, BorrowChecking,
+    Monomorphization, CodeGeneration, Linking, Finished,
+}
+pub fn initial_phase() -> CompilationPhase { Parsing }
+pub fn final_phase() -> CompilationPhase { Finished }
+```
+
+這個例子翻譯後保留兩個函式宣告。直接標註回傳型別會讓相似度低於 60%，因此用回傳的 enum 成員推斷型別，並檢查 Bun 轉出的 JS 完全相同。尚未支援把這種巨集跨檔匯出，或把同時產生函式及匯入的巨集只翻譯一部分。
+
 頂層私有的 `use rustc_middle::mir::*;` 可以依簽名找出 `Body<'_>` 和 `Local` 等型別。當來源模組尚未翻譯，且能確認這些名稱只用於型別時，翻譯器會產生 `import type`，讓 tsconfig 指向原始定義所在的宣告檔。透過別名轉出的型別仍共用同一份宣告。呼叫建構函式或方法仍需對應的執行期實作。
 
 同一個萬用匯入也能提供 `matches!` 需要的列舉值。例如參數 `op: BinOp` 搭配 `matches!(op, BinOp::Shr | BinOp::Shl)` 會產生 `import { BinOp } from "rustc_middle/mir";` 和 `matches(op, BinOp.Shr, BinOp.Shl)`。兩個萬用匯入提供不同的同名列舉時，使用該名稱會報錯。目前這種模式需要保留變體前面的列舉名。

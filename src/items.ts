@@ -1,3 +1,4 @@
+import {expandUseMacros} from "./macro-imports";
 import { cRecords } from "./c-records";
 import {constantTable,checkedConstants} from "./constant-table";
 import {providerModule} from "./query-provider";
@@ -23,6 +24,10 @@ function enumLayouts(tokens: string[]) {
   const regionAliases=new Set<string>();
   const directives:Directives={uses:[],modules:[]};
   const code = tokens.filter(token => !token.startsWith("//"));
+  // Unexpanded token trees may contain placeholders such as use $ty::*.
+  // They do not contribute a local glob until the invocation is expanded.
+  const opaque=(i:number)=>code[i-1]==="!" && /^\w+$/.test(code[i-2]) ||
+    code[i-3]==="macro_rules" || code[i-2]==="macro";
   let blockGlob=false;
   for (let i = 0; i < code.length; i++) {
     const word=code[i];
@@ -30,8 +35,9 @@ function enumLayouts(tokens: string[]) {
       const end=groupEnd(code,i);
       // A block-local glob may shadow any variant. Leave its resolution
       // to the normal import pass, which sees each lexical scope.
-      if (word==="{") {
+      if (word==="{" && !opaque(i)) {
         for (let j=i+1;j<end;j++) {
+          if (["(","[","{"].includes(code[j]) && opaque(j)) { j=groupEnd(code,j)-1; continue; }
           if (code[j]==="use" && code[j+1]!=="<" && [";","{","}"].includes(code[j-1])) {
             const local:Directives={uses:[],modules:[]};
             j=readDirective(code,j,local)-1;
@@ -152,6 +158,8 @@ export function matchesTraitType(ts:string,trait:string[],uses:Use[],resolver:Re
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
                      nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives): string {
+  const input=tokens;
+  if (tokens.includes("macro_rules")) tokens=expandUseMacros(tokens,resolveUse.cfg ?? hostCfg());
   let pos = 0;
   const peek = () => tokens[pos];
   const take = (s: string) => {
@@ -5393,5 +5401,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
   }
   if (projected) throw new SyntaxError("需要合併的欄位型別宣告");
+  // A macro glob becomes an explicit enum qualifier. Bun can infer the
+  // result from the same local unit variant without changing hoisting.
+  if (source && input!==tokens && direct && !hoisted.length && similarity(source,output)<0.6) {
+    const inferred=output.replace(/^(export function \w+\(\)): (\w+)( \{\n    return \2\.(\w+);\n\})/gm,
+      (original,head,type,body,variant)=>!layouts.has(type) && imported.get(variant)===type ? head+body : original);
+    if (similarity(source,inferred)>=0.6) {
+      const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+      if (bun.transformSync(inferred)===bun.transformSync(output)) return inferred;
+    }
+  }
   return output;
 }

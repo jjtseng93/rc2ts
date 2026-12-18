@@ -1,5 +1,5 @@
-import { expressionEnd, groupEnd, itemEnd } from "./rust";
-import { visibility } from "./use";
+import { configure, expressionEnd, groupEnd, itemEnd } from "./rust";
+import { readDirective, visibility, type Directives } from "./use";
 
 // The import pass only needs macro_rules arms that emit module declarations
 // or use trees. Match token trees, never text inside literals or comments.
@@ -193,4 +193,60 @@ export function expandImports(rules: Rule[], args: string[], origin = "crate"): 
     expand(rule.expansion,env,out,origin);
     return out;
   }
+}
+
+// Only lower module-level invocations whose selected arm produces use
+// items. Leave unsupported declarations in place for the normal diagnostic.
+export function expandUseMacros(tokens:string[],flags:ReadonlySet<string>) {
+  if (!tokens.includes("macro_rules")) return tokens;
+  const text=(t:string)=>!t.startsWith("//");
+  const bindings=new Map<string,{rules:Rule[];start:number;end:number}>();
+  const edits=new Map<number,{end:number;body:string[]}>();
+  let boundary=true;
+  for (let i=0;i<tokens.length;) {
+    const name=tokens[i];
+    if (!text(name)) { i++; continue; }
+    if (boundary && name==="macro_rules" && tokens[i+1]==="!" && opener(tokens[i+3])) {
+      const end=groupEnd(tokens,i+3),id=tokens[i+2];
+      const rules=importRules(tokens.slice(i+4,end-1).filter(text),true);
+      const after=end+Number(tokens[end]===";");
+      bindings.set(id,{rules,start:i,end:after});
+      i=after;
+      continue;
+    }
+    const def=boundary && tokens[i+1]==="!" && opener(tokens[i+2]) && bindings.get(name);
+    if (def) {
+      const end=groupEnd(tokens,i+2);
+      if (tokens[i+2]!=="{" && tokens[end]!==";") return tokens;
+      const output=expandImports(def.rules,tokens.slice(i+3,end-1).filter(text));
+      if (!output) return tokens;
+      const body=configure(output,flags);
+      const directives:Directives={uses:[],modules:[]};
+      for (let j=0;j<body.length;) {
+        if (body[visibility(body,j).end]!=="use") return tokens;
+        j=readDirective(body,j,directives);
+      }
+      if (!directives.uses.length) return tokens;
+      edits.set(def.start,{end:def.end,body:[]});
+      const after=end+Number(tokens[end]===";");
+      edits.set(i,{end:after,body});
+      i=after;
+      continue;
+    }
+    if (opener(name)) {
+      boundary=name==="{";
+      i=groupEnd(tokens,i);
+    } else {
+      boundary=name===";";
+      i++;
+    }
+  }
+  if (!edits.size) return tokens;
+  const result:string[]=[];
+  for (let i=0;i<tokens.length;) {
+    const edit=edits.get(i);
+    if (!edit) result.push(tokens[i++]);
+    else { result.push(...edit.body); i=edit.end; }
+  }
+  return result;
 }
