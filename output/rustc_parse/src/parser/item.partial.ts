@@ -9,7 +9,7 @@ export class Parser extends Base {
     public parse_crate_mod(): PResult<Crate> {
         let self = this;
         let { attrs, items, spans } = self.parse_mod(exp.Eof);
-        return { attrs, items, spans, id: DUMMY_NODE_ID, is_placeholder: false };
+        return new Crate({ attrs, items, spans, id: DUMMY_NODE_ID, is_placeholder: false });
     }
 
     public parse_mod(term: ExpTokenPair): PResult<{ attrs: AttrVec, items: ThinVec<Box<Item>>, spans: ModSpans }> {

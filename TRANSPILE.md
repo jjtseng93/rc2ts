@@ -4257,3 +4257,11 @@ ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的
 `bun src/parse-library-fragment.ts` 翻譯 rustc_parse/src/lib.rs 的 new_parser_from_file、new_parser_from_source_str、new_parser_from_source_file、source_file_to_stream 和 source_str_to_stream，片段 62.90%。ParseSess 持有 SourceMap。測試入口改由 rustc_parse 建立解析器，檔案與記憶體字串得到相同 Crate AST。沒有 token 時依照 source_file.end_position() 設定 EOF，涵蓋同一個工作階段內的空檔案、純空白與只有 shebang 的檔案。I/O 錯誤直接拋出，尚無上游的檔名建議、錯誤 span 標示和外部來源補載。
 
 140 檔 strict，21 個測試檔 119 項通過。ARM64 原生 causes 0、unknown 0、guarded 0、proven 574。八組檔案在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 輸出一致。
+
+### rustc_interface 的 parse 階段
+
+`bun src/passes-fragment.ts` 從 rustc_interface/src/passes.rs 翻譯 parse 的檔案和記憶體字串分支，片段 60.85%。使用 `bun tests/passes-aot.ts examples/hello.rs` 可走 Session → parse → new_parser_from_file → parse_crate_mod，印出 main 和範圍 [0,44)。Session 相容層只提供這條路徑所需的輸入、計時和空的命令列屬性，未翻譯完整 rustc_session。非空 -Zcrate-attr 直接拒絕，尚無 doctest、巨集展開或 IR 產生。
+
+原生 AOT 起初因非同步回傳後存取 krate.items 有 3 個 causes。Crate 使用宣告合併保留欄位初始化並提供類別檢查，ast.rs 片段 60.06%，item.rs 片段 63.14%。145 檔 strict，22 個測試檔 122 項通過。ARM64 原生 parser 和 passes 兩個入口皆為 causes 0、unknown 0、guarded 0，proven 分別為 574 和 552。八組檔案在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 的項目名稱和範圍相同。
+
+手動檢查 ../rust/library/std/src/macros.rs 的 println 定義，source_str_to_stream 已能將完整 macro_rules! println 區塊讀成四個頂層 token tree，主體八個 token tree。下一步需接 rustc_expand 的宣告式巨集解析、比對及轉錄。

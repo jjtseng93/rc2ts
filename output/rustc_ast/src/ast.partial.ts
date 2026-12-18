@@ -389,3 +389,7 @@ export interface Crate {
     spans: ModSpans,
     is_placeholder: bool,
 }
+
+export class Crate {
+    constructor(fields: Crate) { Object.assign(this, fields); }
+}

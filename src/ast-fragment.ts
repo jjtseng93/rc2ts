@@ -149,11 +149,12 @@ export async function astFragment(input?:string) {
   const alias=t.slice(start,top(t,";",start)+1).join("");
   source.push("pub type "+alias);
   out.push("export type "+alias,"");
-  function record(name:string,methods:string[]=[]) {
+  function record(name:string,methods:string[]=[],runtime=false) {
     const def=item(t,"struct",name),fields=parts(def.body).map(field);
     source.push(def.tokens.join(" "));
     if(!methods.length) {
       out.push("export interface "+def.head.slice(2).join("")+" {",...fields.map(f=>"    "+f+","),"}","");
+      if(runtime)out.push("export class "+name+" {","    constructor(fields: "+name+") { Object.assign(this, fields); }","}","");
       return;
     }
     const impl=item(t,"impl",name);
@@ -205,7 +206,9 @@ export async function astFragment(input?:string) {
   }
   record("CoroutineMarker",["new"]);
   record("Stmt",["has_trailing_semicolon","add_trailing_semicolon"]);
-  for(const name of ["Attribute","FieldDef","FieldDefExtras","MutRestriction","AnonConst","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnPtrTy","UnsafeBinderTy","TyAlias","ConstItem","TraitAlias","FnHeader","FnSig","Fn","Item","ModSpans","Crate"]) record(name);
+  for(const name of ["Attribute","FieldDef","FieldDefExtras","MutRestriction","AnonConst","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnPtrTy","UnsafeBinderTy","TyAlias","ConstItem","TraitAlias","FnHeader","FnSig","Fn","Item","ModSpans"]) record(name);
+  // Preserve a runtime type across the asynchronous parse phase.
+  record("Crate",[],true);
   const ts=out.join("\n");
   const report=checkSimilarity("rustc_ast/src/ast.rs 片段",source.join("\n"),ts);
   return {target,report,ts};

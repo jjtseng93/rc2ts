@@ -22,7 +22,7 @@ function bindings(b:Tokens) {
 function project(name:string,b:Tokens) {
   if(name==="parse_crate_mod") {
     const end=top(b,";");
-    return {body:b,code:[...bindings(b.slice(0,end)),"return "+expr(b.slice(end+1))+";"]};
+    return {body:b,code:[...bindings(b.slice(0,end)),"return new Crate("+expr(b.slice(end+1))+");"]};
   }
   if(name==="parse_mod") {
     const loop=top(b,"loop"),start=loop+1,after=groupEnd(b,start);
