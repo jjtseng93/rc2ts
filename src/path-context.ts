@@ -143,7 +143,7 @@ function blockUses(t:string[],open:number,end:number,types:LocalType[],calls?:Lo
 // A pattern capture may be forwarded to another macro, discarded by cfg,
 // or expanded in several blocks. Inspect only the imports enclosing this
 // substitution. Skip sibling scopes and opaque macro arguments.
-export function expandedPatternPaths(output:string[],start:number,length:number,flags:ReadonlySet<string>) {
+export function expandedPatternPaths(output:string[],start:number,length:number,flags:ReadonlySet<string>,inherited=false) {
   const tokens=output.map(s=>s==="$crate" ? "crate" : s);
   const pattern=tokens.slice(start,start+length);
   tokens.splice(start,length,pathMarker);
@@ -160,7 +160,7 @@ export function expandedPatternPaths(output:string[],start:number,length:number,
       if(uses.length) frames.unshift(uses);
     }
   }
-  if(!frames.length) return;
+  if(!frames.length && !inherited) return;
   const paths:string[][]=[],heads:number[]=[];
   let i=Number(pattern[0]==="|");
   while(i<pattern.length) {

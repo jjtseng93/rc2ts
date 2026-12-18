@@ -18,9 +18,15 @@ export type RuleUse=Use & {modules?:string[];blockModule?:string[];ordinary?:boo
 export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string,
   recursive?:{body:string[];tokens:string[]}) {
   const modules:{name:string;end:number;body?:string[]}[]=[];
-  const uses:RuleUse[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[];recursive?:number}[]=[];
+  const uses:RuleUse[]=[],helpers=new Set<string>();
+  const calls:{origin:string;name:string;args:string[];recursive?:number;frames:Use[][]}[]=[];
+  // Hold references to live block frames. A later use is visible to
+  // earlier statements in this block, but not in a sibling block.
+  const blocks:Use[][]=[[]];
+  const useFrames=new Map<RuleUse,Use[][]>();
   const input=recursive?.tokens ?? rule.expansion;
   const tokens=expanded ? configure(input,flags,true,true) : input;
+  const restore=(t:string)=>recursive && t.startsWith(recursiveMarker) ? recursive.body[Number(t.slice(recursiveMarker.length))] : t;
   const site=(token:string)=>token==="$crate" ? "crate" : token?.startsWith("$crate:") ? token : undefined;
   const forwarded=new Set<string>();
   for(let i=0;i<rule.pattern.length;i++) {
@@ -30,10 +36,12 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
   let attrs:number|undefined;
   for(let i=0;i<tokens.length;) {
     while(modules.length && modules.at(-1)!.end<=i) modules.pop();
+    if(expanded && tokens[i]==="{") blocks.unshift([]);
+    if(expanded && tokens[i]==="}") blocks.shift();
     if(expanded && tokens[i]==="mod" && identifierToken(tokens[i+1]) && tokens[i+2]==="{") {
       const end=groupEnd(tokens,i+2);
       const block=!modules.length && tokens[0]==="{" && groupEnd(tokens,0)===tokens.length;
-      const body=block ? tokens.slice(i+3,end-1).map(t=>t==="$crate" ? "crate" : t) : undefined;
+      const body=block ? tokens.slice(i+3,end-1).map(t=>t==="$crate" ? "crate" : restore(t)) : undefined;
       modules.push({name:identifierName(tokens[i+1]),end,body});
     }
     if(tokens[i]==="#" && tokens[i+1]==="[") {
@@ -64,7 +72,12 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
           const root=site(item.path[0]);
           if(!expanded && !root) continue;
           if(root===local) item.path[0]="crate";
-          uses.push({...item,ordinary:!root,blockModule:modules[0]?.body,modules:modules.length ? modules.map(m=>m.name) : undefined});
+          const use={...item,ordinary:!root,blockModule:modules[0]?.body,modules:modules.length ? modules.map(m=>m.name) : undefined};
+          if(expanded && !modules.length) {
+            blocks[0].push(use);
+            useFrames.set(use,blocks.slice());
+          }
+          uses.push(use);
         }
       }
       i=end;
@@ -83,12 +96,12 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     }
     if(tokens[i]==="!" && opener(tokens[i+1])) {
       const end=groupEnd(tokens,i+1);
-      const args=()=>tokens.slice(i+2,end-1).map(t=>recursive && t.startsWith(recursiveMarker) ? recursive.body[Number(t.slice(recursiveMarker.length))] : t);
+      const args=()=>tokens.slice(i+2,end-1).map(restore);
       if(recursive && tokens[i-1]?.startsWith(recursiveMarker)) {
         const index=Number(tokens[i-1].slice(recursiveMarker.length));
-        calls.push({origin,recursive:index,name:recursive.body[index],args:args()});
+        calls.push({frames:modules.length ? [] : blocks.slice(),origin,recursive:index,name:recursive.body[index],args:args()});
       } else if(expanded && site(tokens[i-3]) && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
-        calls.push({origin:site(tokens[i-3])!,name:tokens[i-1],args:args()});
+        calls.push({frames:modules.length ? [] : blocks.slice(),origin:site(tokens[i-3])!,name:tokens[i-1],args:args()});
       } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         for(let j=i+2;j<end-1;j++)
           if(tokens[j]==="$" && forwarded.has(tokens[j+1])) helpers.add(tokens[i-1]);
@@ -98,7 +111,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     }
     i++;
   }
-  return {uses,helpers,calls};
+  return {uses,helpers,calls,useFrames};
 }
 
 // The sysroot declares built-ins with the same signature for attributes
@@ -407,7 +420,7 @@ export function expandImports(rules: Rule[], args: string[], origin = "crate"): 
 // Always match the original spelling. A positioned lookup tags just one
 // captured token so repeated equal names can be distinguished after replay.
 export const argumentMarker="\0argument";
-export function selectImportRule(rules: Rule[], args: string[], origin:string,record?:Substitution,original?:string,textualName?:(name:string)=>boolean) {
+export function selectImportRule(rules: Rule[], args: string[], origin:string,record?:Substitution,original?:string,traceCalls=false) {
   const input=original ? args.map(t=>t===argumentMarker ? original : t) : args;
   for (let i=0;i<rules.length;i++) {
     const rule=rules[i];
@@ -417,9 +430,9 @@ export function selectImportRule(rules: Rule[], args: string[], origin:string,re
     // Tag literal calls before substitution. An ident captured from the
     // caller can have the same spelling without being a recursive call.
     const body=rule.expansion;
-    if(textualName && body.includes("!") && !body.includes("macro_rules") && !body.includes("macro")) {
+    if(traceCalls && body.includes("!") && !body.includes("macro_rules") && !body.includes("macro")) {
       const marked=body.map((t,j)=>body[j-1]!=="$" && body[j-1]!=="::" &&
-        body[j+1]==="!" && opener(body[j+2]) && identifierToken(t) && textualName(t) ? recursiveMarker+j : t);
+        body[j+1]==="!" && opener(body[j+2]) && identifierToken(t) ? recursiveMarker+j : t);
       expand(marked,env,out,origin,0,record);
       const tokens=out.map(t=>t.startsWith(recursiveMarker) ? body[Number(t.slice(recursiveMarker.length))] : t);
       return {rule:i+1,tokens,recursive:{body,tokens:out}};

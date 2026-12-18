@@ -993,7 +993,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (derives.length) def.deriveRules=derives;
       }
       if (builtinAt===start) def.builtinMacro=true;
-      if (!rules.length && (hasAbsolutePath(body) || def.vis==="pub" && (body.includes("expr") || definingTrait(body)))) def.expressionRules=importRules(body,true);
+      if (!rules.length && (hasAbsolutePath(body) || def.vis==="pub" && (body.includes("expr") || body.includes("pat") || body.includes("pat_param") || definingTrait(body)))) def.expressionRules=importRules(body,true);
       if (!rules.length && body.includes("impl")) def.boundRules=importRules(body,true);
       def.macroRules=rules;
       scope.textual={name:macro,rules,def,previous:scope.textual};
@@ -8039,7 +8039,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const input=call.invocation.args.slice();
     const query:PatternQuery={original:input[index],matches:[]};
     input[index]=argumentMarker;
-    const result=invocationImports(scope,root,input,call.frames,{query});
+    const result=invocationImports(scope,root,input,call.frames,{query,textual:textualHelpers(base,scope,call)});
     if(!query.matches.length) return;
     const first=query.matches[0];
     const same=first && !result.unresolved.length &&
@@ -8050,7 +8050,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // These are conditional on the selected arm. Keep them separate from
   // the resolved imports of the caller until actual arguments are known.
   const blockModuleIds=new Map<string,number>();
-  function importRows(scope:Scope,macro:string,rule:number,uses:RuleUse[],outer:Use[][]=[]) {
+  function importRows(scope:Scope,macro:string,rule:number,uses:RuleUse[],outer:Use[][]=[],useFrames?:Map<RuleUse,Use[][]>) {
     type Entry={macro:string;rule:number;path:string[];local:string;glob:boolean;modules?:string[];
       provider?:string;kind?:string;error?:string};
     const result:Entry[]=[];
@@ -8077,7 +8077,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             consumer=sub;
           }
         }
-        const target=checkedImport(consumer,use,use.ordinary && consumer===scope ? outer : []);
+        const frames=use.ordinary && consumer===scope ? [...(useFrames?.get(use) ?? []),...outer] : [];
+        const target=checkedImport(consumer,use,frames);
         if(target && !target.def.inferred) {
           row.provider=pathResult(target).file;
           row.kind=target.def.kind;
@@ -8161,9 +8162,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const receiver=root.callback && args.length===2 && args[1]==="!" ?
       invocationDefinition(base,scope,{...context,path:[identifierName(args[0])],textual:callback?.depth,
         preceding:callback?.preceding,invocation:{...context.invocation,body:callback?.body}}) : undefined;
+    const textual=textualHelpers(base,scope,context);
+    return invocationImports(scope,root,args,context.frames,{receiver,textual});
+  }
+
+  function textualHelpers(base:Scope,scope:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>) {
     const bindings=new Map<string,SymbolDef|undefined>();
-    const invocation=context.invocation;
-    const textual=(name:string)=>{
+    const invocation=context.invocation!;
+    return (name:string)=>{
       if(!bindings.has(name)) {
         const local=invocation.textualAt(name);
         const def=invocationDefinition(base,scope,{...context,path:[name],textual:local.depth,
@@ -8172,7 +8178,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return bindings.get(name);
     };
-    return invocationImports(scope,root,args,context.frames,{receiver,textual});
   }
 
   // Concrete arguments can select a different arm on each recursive call.
@@ -8223,10 +8228,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const selected:{macro:string;rule:number}[]=[];
     const unresolved=new Set<string>();
     const seen=new Set<string>(),active=new Set<string>();
-    function visit(def:SymbolDef,input:string[],depth:number) {
+    function visit(def:SymbolDef,input:string[],depth:number,frames=outer) {
       const macro=rustPath(def.owner,def.name);
-      const key=JSON.stringify([def.owner.file,macro,input]);
-      if(active.has(key)) { unresolved.add(macro); return; }
+      const invocation=JSON.stringify([def.owner.file,macro,input]);
+      // Two identical calls can resolve a path through different block
+      // aliases. Cycle detection still ignores frames added by recursion.
+      const key=JSON.stringify([invocation,frames.map(f=>f.map(u=>[u.path,u.local,u.glob,u.selfImport]))]);
+      if(active.has(invocation)) { unresolved.add(macro); return; }
       if(seen.has(key)) return;
       if(depth>=128 || seen.size>=4096) { unresolved.add(macro); return; }
       seen.add(key);
@@ -8234,26 +8242,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const origin=macroOrigin(def.owner.crate,scope.crate);
       const captures:{name:string;start:number;length:number}[]=[];
       const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin,
-        (name,start,length)=>captures.push({name,start,length}),original,textual && (name=>!!textual(name)));
+        (name,start,length)=>captures.push({name,start,length}),original,true);
       if(!choice) { unresolved.add(macro); return; }
       selected.push({macro,rule:choice.rule});
       if(expression) {
         const count=emittedArgument(choice.tokens,expression,scope.crate.cfg);
         if(count) emitted.push({macro,rule:choice.rule,count});
       }
-      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original,choice.recursive);
-      if(!query) imports.push(...importRows(scope,macro,choice.rule,uses,outer));
+      const {uses,calls,useFrames}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original,choice.recursive);
+      if(!query) imports.push(...importRows(scope,macro,choice.rule,uses,frames,useFrames));
       const p=rules[choice.rule-1].pattern;
       const output=original ? choice.tokens.map(t=>t===argumentMarker ? original : t) : choice.tokens;
-      if(uses.length) for(const {name,start,length} of captures) {
+      const inherited=frames.length>outer.length;
+      if(uses.length || inherited) for(const {name,start,length} of captures) {
         if(!p.some((s,i)=>s==="$" && p[i+1]===name && p[i+2]===":" && ["pat","pat_param"].includes(p[i+3]))) continue;
-        const site=expandedPatternPaths(output,start,length,scope.crate.cfg);
+        const site=expandedPatternPaths(output,start,length,scope.crate.cfg,inherited);
         if(!site) continue;
         for(const [i,path] of site.paths.entries()) {
           if(query && choice.tokens[site.heads[i]]!==argumentMarker) continue;
           const row={macro,rule:choice.rule,path};
           try {
-            const item=imported(scope,{path,local:path[0],vis:"",glob:false},[...site.frames,...outer]);
+            const item=imported(scope,{path,local:path[0],vis:"",glob:false},[...site.frames,...frames]);
             if(item?.variant && visible(item,scope) && !item.def.inferred) {
               query?.matches.push(item);
               patterns.push({...row,provider:pathResult(item).file,enumName:item.def.name,variant:item.variant});
@@ -8267,22 +8276,33 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
         }
       }
-      active.add(key);
+      active.add(invocation);
       for(const call of calls) {
         if(query && !call.args.includes(argumentMarker)) continue;
+        const inner=[...call.frames.filter(f=>f.length),...frames];
         if(call.recursive!==undefined) {
+          const name=identifierName(call.name);
+          let helper=textual?.(name);
+          if(!helper) {
+            // Resolve imported helpers in the expansion's lexical scope.
+            // Do not turn unrelated built-ins into dependency failures.
+            const binds=(u:Use)=>!u.selfImport && !u.extern && (u.local===name || u.glob);
+            if(!inner.some(f=>f.some(binds)) && !scope.uses.some(binds)) continue;
+            helper=scopedMacro(scope,[name],inner);
+            if(!helper || helper.kind!=="macro" || !invocationRules(helper).length) continue;
+          }
           const file=def.owner.file;
           const offset=ruleOffsets(file,def.name,rules[choice.rule-1])?.[call.recursive];
           recursiveCalls.push({file,offset,macro,rule:choice.rule});
-          visit(textual!(call.name)!,call.args,depth+1);
+          visit(helper,call.args,depth+1,inner);
           continue;
         }
         const helper=macroPath(scope,[call.origin,call.name],new Set());
         if(helper?.def.kind==="macro")
-          visit(helper.def,call.args,depth+1);
+          visit(helper.def,call.args,depth+1,inner);
         else unresolved.add(call.origin+"::"+call.name);
       }
-      active.delete(key);
+      active.delete(invocation);
     }
     const producer=root.callback && rustPath(root.owner,root.name);
     if(!producer) visit(root,args,0);

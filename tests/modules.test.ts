@@ -18242,6 +18242,10 @@ test("nested macro import queries use each active caller's alias and concrete te
     expect(rows.map(r=>r.invocationImports?.imports[0]?.local)).toEqual(["Alpha","Beta",undefined,"Other"]);
     expect(rows.map(r=>r.invocationImports?.unresolved.length)).toEqual([0,0,1,0]);
     expect(idx.resolveMacroPathsAt(file,offset).every(r=>!r.invocationImports)).toBeTrue();
+    // Starting from the outer invocation must reach the same helpers.
+    const outer=rows.map(row=>idx.resolveMacroInvocationImportsAt(file,row.callOffset!));
+    expect(outer.map(r=>r?.imports[0]?.local)).toEqual(["Alpha","Beta",undefined,"Other"]);
+    expect(outer.map(r=>r?.unresolved.length)).toEqual([0,0,1,0]);
   });
 });
 
@@ -18663,5 +18667,85 @@ test("macro inventory follows grouped and chained aliases through a reexport-onl
     const report=JSON.parse(run.stdout.toString());
     expect(report.names).toEqual(["check","inspect","renamed_inspect","type"]);
     expect(report).toMatchObject({positions:2,calls:2,located:2,missing:0,providers:2});
+  });
+});
+
+test("expanded imports retain late and shadowed aliases for sibling helper calls",async()=>{
+  const source=`
+    use renamed::read as lookup;
+    fn f() {
+      use renamed::right as api;
+      renamed::outer!();
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub mod left;
+      pub mod right;
+      #[macro_export] macro_rules! read { () => {{ use api::Item; }} }
+      #[macro_export] macro_rules! outer { () => {{
+        {
+          use api::Item as Direct;
+          lookup!();
+          use $crate::left as api;
+        }
+        { lookup!(); }
+        { use $crate::right as api; lookup!(); }
+      }} }
+    `,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+    "library/src/left.rs":"pub struct Item;",
+    "library/src/right.rs":"pub struct Item;",
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf("renamed::outer!"));
+    expect(result?.unresolved).toEqual([]);
+    expect(result?.imports.filter(r=>r.local==="Direct").map(r=>r.provider)).toEqual([join(root,"library/src/left.rs")]);
+    expect(result?.imports.filter(r=>r.local==="Item").map(r=>r.provider)).toEqual(
+      ["left","right","right"].map(n=>join(root,"library/src/"+n+".rs")));
+  });
+});
+
+test("an imported pattern helper sees aliases in its expansion block and not its siblings",async()=>{
+  const source=`
+    use renamed::outer;
+    fn f() { outer!(single First); outer!(glob First); outer!(both First); }
+  `;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub enum Kind { First }
+      pub enum Another { First }
+      #[macro_export] macro_rules! consume {
+        ($p:pat) => {{ match x { $p => () } }};
+      }
+      #[macro_export] macro_rules! outer {
+        (single $p:pat) => {{
+          { use $crate::Another::*; }
+          take!($p);
+          use $crate::{consume as take, Kind::*};
+        }};
+        (glob $p:pat) => {{
+          use $crate::*;
+          use $crate::Kind::*;
+          consume!($p);
+        }};
+        (both $p:pat) => {{
+          { use $crate::Kind::*; $crate::consume!($p); }
+          { use $crate::Another::*; $crate::consume!($p); }
+        }};
+      }
+    `,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const first=idx.resolveMacroInvocationImportsAt(file,source.indexOf("outer!("));
+    expect(first?.patterns.map(p=>p.enumName)).toEqual(["Kind"]);
+    expect(idx.resolvePathAt(file,source.indexOf("First"))).toMatchObject({name:"Kind",variant:"First"});
+    const glob=idx.resolveMacroInvocationImportsAt(file,source.indexOf("outer!(glob"));
+    expect(glob?.patterns.map(p=>p.enumName)).toEqual(["Kind"]);
+    const both=idx.resolveMacroInvocationImportsAt(file,source.indexOf("outer!(both"));
+    expect(both?.patterns.map(p=>p.enumName)).toEqual(["Kind","Another"]);
+    expect(idx.resolvePathAt(file,source.lastIndexOf("First"))).toBeUndefined();
   });
 });
