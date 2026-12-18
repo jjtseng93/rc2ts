@@ -8326,9 +8326,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           continue;
         }
         const path=call.path ?? [call.origin,call.name];
-        const helper=macroPath(consumer,path,new Set());
-        if(helper?.def.kind==="macro")
-          visit(helper.def,call.args,depth+1,inner,consumer,nested);
+        const helper=scopedMacro(consumer,path,inner);
+        if(helper?.kind==="macro")
+          visit(helper,call.args,depth+1,inner,consumer,nested);
         else unresolved.add(path.join("::"));
       }
       active.delete(invocation);

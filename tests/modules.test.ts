@@ -14720,8 +14720,8 @@ test("query callback paths retain the producer, selected modifiers and generated
     const uses=index.resolveMacroInvocationImportsAt(vtables,readFileSync(vtables,"utf8").indexOf("rustc_middle::queries::rustc_with_all_queries!"));
     expect(uses?.selected[0].macro).toBe("rustc_query_impl::query_vtables::define_queries");
     // hostCfg enables debug assertions. No tracing source was supplied
-    // here, so both active span sites must report the missing dependency.
-    expect(uses?.unresolved).toEqual(["tracing::span"]);
+    // here, so both direct and forwarded calls lack their dependency.
+    expect(uses?.unresolved).toEqual(["tracing::span","tracing::trace"]);
     expect(uses?.selected.filter(s=>s.macro.endsWith("::with_reduced_queries")).length).toBe(total);
     const keys=uses!.imports.filter(r=>r.local==="Key");
     expect(keys.length).toBeGreaterThan(total);
@@ -18921,5 +18921,29 @@ test("nested macro definitions do not hide qualified calls or execute dormant bo
     const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf("wrap!()"));
     expect(result?.imports.map(r=>[r.local,r.provider])).toEqual([["Item",file]]);
     expect(result?.unresolved).toEqual([]);
+  });
+});
+
+test("forwarded qualified expressions use block aliases only when emitted",async()=>{
+  const source=`
+    pub struct Value;
+    #[macro_export] macro_rules! read { () => {{ use crate::Value; }} }
+    mod api { pub use crate::read; }
+    macro_rules! relay {
+      (pass $e:expr) => {{ $e }};
+      (drop $e:expr) => {{ stringify!($e) }};
+    }
+    macro_rules! wrap { ($action:ident) => {{
+      relay!($action r#type::read!());
+      use crate::api as r#type;
+    }} }
+    fn f() { wrap!(pass); wrap!(drop); }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    for(const action of ["pass","drop"]) {
+      const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf("wrap!("+action));
+      expect(result?.unresolved).toEqual([]);
+      expect(result?.imports.map(r=>r.local)).toEqual(action==="pass" ? ["type","Value"] : ["type"]);
+    }
   });
 });

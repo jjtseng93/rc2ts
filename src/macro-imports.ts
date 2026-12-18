@@ -119,13 +119,18 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
         calls.push({...context(),frames:frames(),origin,recursive:start,
           path:path.length>1 ? path : undefined,name:body[index],args:args()});
       } else if(expanded && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
-        // A captured expression can emit a defining-crate path after
-        // another macro has consumed and forwarded its argument.
+        // Only inspect a forwarded expression once a rule emits it.
+        // A defining-crate marker survives forwarding across crates.
         let start=i-1;
-        while(tokens[start-1]==="::" && identifierToken(tokens[start-2])) start-=2;
-        const root=tokens[start-1]==="::" && site(tokens[start-2]);
-        if(root) calls.push({...context(),frames:frames(),origin:root,
-          path:[root,...tokens.slice(start,i).filter(s=>s!=="::").map(identifierName)],name:tokens[i-1],args:args()});
+        while(tokens[start-1]==="::" && !leadingSeparator(tokens,start-1) && identifierToken(tokens[start-2])) start-=2;
+        const path=tokens.slice(start,i).filter(s=>s!=="::").map(identifierName);
+        if(tokens[start-1]==="::") {
+          const root=site(tokens[start-2]);
+          if(root) path.unshift(root);
+          else if(leadingSeparator(tokens,start-1)) path.unshift("");
+          else { i=end; continue; }
+        }
+        calls.push({...context(),frames:frames(),origin,path,name:tokens[i-1],args:args()});
       } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         for(let j=i+2;j<end-1;j++)
           if(tokens[j]==="$" && forwarded.has(tokens[j+1])) helpers.add(tokens[i-1]);

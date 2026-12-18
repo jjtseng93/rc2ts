@@ -717,7 +717,7 @@ export function leadingSeparator(t:string[],sep:number) {
     return false;
   }
   return ![".",")","]","::","$"].includes(before) &&
-    !/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(before) && !before.startsWith("$crate:");
+    !identifierToken(before) && !before.startsWith("$crate:");
 }
 
 // Only the head and derive list have macro paths defined by Rust.

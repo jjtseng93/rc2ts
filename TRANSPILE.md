@@ -3890,3 +3890,9 @@ Linux arm64 和 x64 各盤點 797 處，760 次具體呼叫、8,658 筆匯入和
 define_queries 同時宣告 for_each_query_vtable 並在查詢模組內呼叫 tracing::span。原本遇到內層巨集宣告就停用整條規則的呼叫追蹤。現在會跳過宣告本體，繼續解析外面的限定路徑。缺少 tracing 原始碼時明確回報 tracing::span。展開時的 4,096 次上限改按模組計算，避免後面的模組被前面的查詢耗盡額度。
 
 提供鎖定版本的相依套件後，Linux arm64、x64 各在 664 個子模組補回 2,656 筆匯入，包含 span 的 664 筆和 valueset_all 的 1,992 筆。各架構共定位 11,314 筆匯入、760 次具體呼叫和 269 個變體。三項測試共 58 個斷言與 318 檔嚴格型別檢查通過。仍需追蹤 with_reduced_queries 轉交的 tracing::trace 呼叫。
+
+## 2026-12-18 · 轉交表達式中的限定路徑與原始識別字（已解決）
+
+with_reduced_queries 把包含 tracing::trace 的區塊放回展開結果。現在可沿用區塊作用域追蹤表達式中的限定路徑，交給 stringify 的引數則不會產生匯入。原先 r#type::read 被誤認為從 ::read 起始的絕對路徑，現在分隔符判斷和詞法器共用識別字檢查。
+
+Linux arm64、x64 各補回 event 的 332 筆和 valueset_all 的 996 筆匯入。巨集盤點各定位 12,642 筆匯入，760 次具體呼叫均成功。單獨稽核 rustc_with_all_queries 的四次呼叫，在預設設定各有 10,014 筆匯入，移除 rustc_query_impl 的 debug_assertions 時各有 7,358 筆，均找到來源。子模組修正後完整測試 572 項通過，後續修改另跑 26 項測試共 208 個斷言與 318 檔嚴格型別檢查通過。未更動 TS 產物。
