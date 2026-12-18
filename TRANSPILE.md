@@ -4407,3 +4407,9 @@ LitError 繼承 SyntaxError 造成 246 個 causes，改為型別別名及錯誤�
 依序執行 `bun src/ast-fragment.ts`、`bun src/base-fragment.ts`、`bun src/build-fragment.ts`、`bun src/format-fragment.ts`，片段相似度依序為 60.16%、61.22%、66.70%、61.09%。build.rs 翻譯 22 個建立 AST 的方法。翻譯出的 expand_format_args 與 expand_format_args_nl 依上游旗標呼叫 expand_format_args_impl，透過 ExtCtxt.expr、MacEager.expr 和 make_expr 取得 ExprKind.FormatArgs。保留巨集定義位置的本地展開編號及字面值來源位置，未實作完整 SyntaxContext 或混合衛生規則。
 
 tests/expr-aot.ts 將展開結果放回 _print 的引數，巨集名稱目前由測試入口選派。帶占位符的引數測試須明確使用 `--parse-only`。寫入陣列索引及共用 data 欄位的初版有 266 個 causes。改用 splice、獨立 fmt 欄位與一致的運算式欄位配置，9 個 ARM64 原生入口均為 causes 0，expr 的 calls 為 unknown 3、guarded 0、proven 830。214 檔嚴格型別檢查與 31 檔 174 項測試通過，ARM64 Bun、ARM64 原生及 QEMU x64 Bun 輸出一致。未測 x64 原生 AOT。仍需把格式運算式降低至 HIR 的 Arguments::from_str 呼叫。
+
+### HIR 型別和節點編號（部分解決）
+
+`bun src/hir-id-fragment.ts` 翻譯 rustc_hir_id/src/lib.rs 片段 62.42%，保留 ItemLocalId.index() 和 owner 判定。相容層採用 rustc_index 的預設上界 0xffff_ff00，靜態 getter 取代三個靜態欄位後 AOT causes 從 3 降到 0。`bun src/hir-fragment.ts` 翻譯 rustc_hir/src/hir.rs 片段 60.21%。保留 hir 型別參數，用 $hir 表示借用及唯讀切片，沒有 Rust 的生命週期檢查。支援字面值路徑使用的空泛型參數、型別相對路徑、呼叫、區塊和陳述式。未翻譯的泛型及約束內容以 never 限制，Res 暫用結構型別。
+
+222 檔嚴格型別檢查與 32 檔 177 項測試通過。10 個 ARM64 原生入口均為 causes 0。hir 入口中文與複合 emoji 在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。未測 x64 原生 AOT。測試手動建立 HIR 呼叫以驗證型別和節點位置，實際 AST 到 HIR 的 lowering 仍待接上。

@@ -1,0 +1,14 @@
+import {HirId} from "../output/rustc_hir_id/src/lib.partial";
+import {ItemLocalId} from "../src/hir-id";
+import {Ident} from "../src/ast";
+import {PathSegment,ExprKind,Generics,type Expr} from "../output/rustc_hir/src/hir.partial";
+import {LitKind,StrStyle} from "../output/rustc_ast/src/ast.partial";
+const text=String(await new Response(Bun.stdin).text());
+const span={lo:0,hi:Buffer.byteLength(text)};
+const owner=HirId.make_owner({local_def_index:1});
+const hir_id={owner:HirId.expect_owner(owner),local_id:new ItemLocalId(1)};
+const segment=PathSegment.new(Ident.new(text,span),hir_id,{tag:"Err"});
+const expr:Expr<unknown>={hir_id,span,kind:ExprKind.Lit({span,node:LitKind.Str(text,StrStyle.Cooked)})};
+if(expr.kind.tag!=="Lit" || HirId.is_owner(expr.hir_id) || HirId.as_owner(expr.hir_id))throw Error("HIR");
+console.log(segment.hir_id.local_id.index(),PathSegment.args(segment).args.length,Generics.empty().params.length);
+console.log(expr.kind.data.node.first);
