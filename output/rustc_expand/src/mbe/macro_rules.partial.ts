@@ -1,11 +1,14 @@
-import { usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser } from "../../../../src/rules";
+import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser } from "../../../../src/rules";
 
-export type MacroRule = { tag: "Func", lhs: Locs<MatcherLoc>, lhs_span: Span, rhs: mbe.TokenTree };
+export class MacroRule {
+    constructor(public tag: "Func", public lhs: Locs<MatcherLoc>, public lhs_span: Span, public rhs: mbe.TokenTree) {}
+}
 
 export interface MacroRulesMacroExpander {
     node_id: NodeId,
     name: Ident,
     span: Span,
+    transparency: Transparency,
     rules: Vec<MacroRule>,
     macro_rules: boolean,
 }
@@ -37,6 +40,63 @@ export class NoopTracker implements Tracker {
     ambiguity(_parser: Cow<Parser>) {}
     description(): string { return "none"; }
     recovery(): Recovery { return Recovery.Forbidden; }
+}
+
+export interface ParserAnyMacro {
+    parser: Parser,
+    site_span: Span,
+    macro_ident: Ident,
+    lint_node_id: NodeId,
+    is_trailing_mac: boolean,
+    arm_span: Span,
+    is_local: boolean,
+    bindings: Vec<MacroRule>,
+    matched_rule_bindings: Locs<MatcherLoc>,
+}
+
+export const ParserAnyMacro = {
+    from_tts(cx: ExtCtxt, tts: TokenStream, site_span: Span, arm_span: Span, is_local: boolean, macro_ident: Ident, bindings: Vec<MacroRule>, matched_rule_bindings: Locs<MatcherLoc>): ParserAnyMacro {
+        return {
+            parser: Parser.new(cx.sess.psess, tts, None),
+            site_span,
+            macro_ident,
+            lint_node_id: cx.current_expansion.lint_node_id,
+            is_trailing_mac: cx.current_expansion.is_trailing_mac,
+            arm_span,
+            is_local,
+            bindings,
+            matched_rule_bindings,
+        };
+    }
+};
+
+export function expand(self: MacroRulesMacroExpander, cx: ExtCtxt, sp: Span, input: TokenStream) {
+    return expand_macro(cx, sp, self.span, self.node_id, self.name, self.transparency, input, self.rules);
+}
+
+function expand_macro(cx: ExtCtxt, sp: Span, def_span: Span, node_id: NodeId, name: Ident, transparency: Transparency, arg: TokenStream, rules: Vec<MacroRule>): ParserAnyMacro {
+    let psess = cx.sess.psess;
+    let try_success_result = try_match_macro(psess, arg, rules, new NoopTracker());
+    if (typeof try_success_result === "number") throw SyntaxError("no matching rule for "+name.name);
+    let { i: rule_index, named_matches } = try_success_result;
+    let rule = rules.at(rule_index);
+    if (!(rule instanceof MacroRule) || rule.tag !== "Func") throw Error("try_match_macro returned non-func rule");
+    let { lhs, rhs: tree } = rule;
+    if (tree.tag !== "Delimited") throw Error("malformed macro rhs");
+    let { dspan: rhs_span, delimited: rhs } = tree;
+    let arm_span = delim_span(rhs_span);
+    let id = cx.current_expansion.id;
+    let { transcribe } = cx;
+    let tts = transcribe(psess, named_matches, rhs, rhs_span, transparency, id);
+    let is_local = is_defined_in_current_crate(node_id);
+    if (is_local) {
+        cx.resolver.record_macro_rule_usage(node_id, rule_index);
+    }
+    return ParserAnyMacro.from_tts(cx, tts, sp, arm_span, is_local, name, rules, lhs);
+}
+
+function is_defined_in_current_crate(node_id: NodeId): boolean {
+    return node_id !== DUMMY_NODE_ID;
 }
 
 export function try_match_macro<T extends Tracker>(psess: ParseSess, arg: TokenStream, rules: Vec<MacroRule>, track: T): Result<MatchResult, CanRetry> {
@@ -79,7 +139,7 @@ export function compile_declarative_macro(sess: Session, features: Features, mac
         let delimited = lhs_tt.delimited;
         check_lhs_no_empty_seq(sess, delimited.tts);
         let lhs = macro_parser.compute_locs(delimited.tts);
-        rules.push({tag: "Func", lhs, lhs_span, rhs});
+        rules.push(new MacroRule("Func", lhs, lhs_span, rhs));
         if (p.check(exp.Eof)) break;
         if (!p.eat(exp_sep)) return dummy_syn_ext();
     }
@@ -87,7 +147,8 @@ export function compile_declarative_macro(sess: Session, features: Features, mac
         let guar = sess.dcx().span_err(span, "macros must contain at least one rule");
         return dummy_syn_ext(guar);
     }
-    let expander: MacroRulesMacroExpander = { name: ident, span, node_id, rules, macro_rules };
+    let transparency = Transparency.fallback(macro_rules);
+    let expander: MacroRulesMacroExpander = { name: ident, span, node_id, transparency, rules, macro_rules };
     return expander;
 }
 

@@ -5,6 +5,7 @@ import type {TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
 import type {DelimiterValue} from "../output/rustc_ast/src/token.partial";
 import {DelimSpan,DelimSpacing} from "../output/rustc_ast/src/tokenstream.partial";
 import type {KleeneOp} from "../output/rustc_expand/src/mbe.partial";
+import {Transparency} from "../output/rustc_span/src/hygiene.partial";
 
 export {Token,TokenKind as token,Delimiter} from "../output/rustc_ast/src/token.partial";
 export {TokenTree,TokenStream,DelimSpacing,DelimSpan,Spacing} from "../output/rustc_ast/src/tokenstream.partial";
@@ -19,12 +20,12 @@ export type FxHashMap<K,V>=Map<K,V>;
 export type PResult<T>=T;
 export function Ok<T>(value:T):T{return value;}
 export type LocalExpnId=number;
-export type Transparency="SemiTransparent";
+export {Transparency};
 export class Marker {
   constructor(readonly expand_id:LocalExpnId,readonly transparency:Transparency){}
   // Only root-context tokens are currently supported. Never mutate the source.
   mark_span(span:Span) {
-    if(!span || this.transparency!=="SemiTransparent")throw Error("unsupported syntax context");
+    if(!span || this.transparency!==Transparency.SemiOpaque)throw Error("unsupported syntax context");
   }
 }
 export function from_ast_ident(ident:Ident){

@@ -4327,4 +4327,12 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 
 初版相似度 58.23%。保留堆疊操作、上游診斷與迭代方法後，最終片段 60.09%。原生整合初測 causes 17。將 frame、重複索引、輸出向量分開儲存，明確判別數字 token 和物件，驗證群組位置並複製間距，避免變更原始規則。七個 ARM64 原生入口 causes 均為 0，transcribe 的 calls 仍有 unknown 2，guarded 0，proven 704。171 檔嚴格型別檢查、26 個測試檔 143 項通過。
 
-限制仍有 MetaVarExpr、非 tt 片段、跨語境 hygiene 和位置衝突回填。此階段保留輸入 tt 的 span，Marker 僅接受根語境路徑使用的 SemiTransparent 模式。尚未遞迴展開 format_args_nl 或產生 LLVM IR。
+限制仍有 MetaVarExpr、非 tt 片段、跨語境 hygiene 和位置衝突回填。此階段保留輸入 tt 的 span，Marker 僅接受根語境路徑使用的 SemiOpaque 模式。尚未遞迴展開 format_args_nl 或產生 LLVM IR。
+
+### 把巨集展開結果交回 rustc Parser（部分解決）
+
+`bun src/hygiene-fragment.ts` 和 `bun src/macro-rules-fragment.ts` 分別產生 hygiene.rs 片段 67.82% 與 macro_rules.rs 片段 62.48%。上游的預設名稱是 SemiOpaque，已修正先前的 SemiTransparent 字串，改由翻譯的 Transparency::fallback 選擇。一般 macro_rules 使用 SemiOpaque，其他宣告選到 Opaque 時，Marker 尚不支援。完整的語境標記仍未實作。
+
+測試入口改呼叫翻譯出的 TTMacroExpander::expand。expand_macro 在成功匹配後呼叫 transcribe，再用 ParserAnyMacro::from_tts 建立新 parser。保留呼叫位置、規則位置與綁定，本地巨集記錄使用過的規則索引。未匹配直接中止，省略 trace、診斷重試和自訂錯誤屬性。此時測試以 parse_tokens 讀回展開結果並驗證 EOF。ParserAnyMacro::make 和 parse_ast_fragment 還要接上區塊、函式呼叫和內層巨集的運算式解析。
+
+原生整合時，enum 與 namespace 合併產生動態存取，改由相容層提供 Transparency.fallback。MacroRule 用 class 保留可檢查的型別。直接匯入 transcribe 時，單獨建置 rules 與 match 出現兩個 token 判別的 unknown-object。改由 ExtCtxt 帶入翻譯出的 transcribe，兩個入口都恢復 causes 0。七個 ARM64 原生入口均為 causes 0，展開入口的 calls 為 unknown 2、guarded 0、proven 716。174 檔嚴格型別檢查、26 檔 145 項測試通過。重跑標準庫 println、自訂 forward、配對重複、空參數與 emoji，ARM64 Bun、ARM64 原生和 QEMU x64 Bun 結果一致，未測 x64 原生 AOT。

@@ -6,6 +6,7 @@ import type {ParseSess,Span} from "./parse-compat";
 import type {TokenStream} from "../output/rustc_ast/src/tokenstream.partial";
 import type {NamedMatches} from "./matcher";
 import type {TokenTree} from "../output/rustc_expand/src/mbe.partial";
+import {fallback} from "../output/rustc_span/src/hygiene.partial";
 
 export * as ast from "../output/rustc_ast/src/ast.partial";
 export {type NodeId} from "./ast";
@@ -54,3 +55,9 @@ export function parser_from_cx(psess:ParseSess,tts:TokenStream,recovery:Recovery
     return p;
   }};
 }
+
+export {DUMMY_NODE_ID} from "./ast";
+export type Transparency=import("../output/rustc_span/src/hygiene.partial").Transparency;
+export const Transparency={fallback};
+
+export type {ExtCtxt} from "./expand";

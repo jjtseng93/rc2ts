@@ -1,7 +1,7 @@
-import {transcribe} from "../output/rustc_expand/src/mbe/transcribe.partial";
+import {ExtCtxt} from "../src/expand";
 import {TokenStream,Delimiter} from "../src/transcribe";
 import {DUMMY_NODE_ID} from "../src/ast";
-import {compile_declarative_macro,try_match_macro,NoopTracker} from "../output/rustc_expand/src/mbe/macro_rules.partial";
+import {compile_declarative_macro,expand} from "../output/rustc_expand/src/mbe/macro_rules.partial";
 import {span} from "../src/rules";
 import {Session,CompilerInput,StripTokens,new_parser_from_file} from "../src/interface";
 import {Parser,Edition,token,exp} from "../src/quoted";
@@ -32,12 +32,10 @@ for(const item of krate.items){
     const segments=call.path.segments;
     const last=segments[segments.length-1];
     if(!(last instanceof PathSegment) || last.ident.name!==expander.name.name)throw Error("name");
-    const result=try_match_macro(code.psess,call.args.tokens,expander.rules,new NoopTracker());
-    if(typeof result==="number")throw Error("unmatched");
-    const rule=expander.rules.at(result.i)!;
-    const rhs=rule.rhs;
-    if(rhs.tag!=="Delimited")throw Error("rhs");
-    const stream=transcribe(code.psess,result.named_matches,rhs.delimited,rhs.dspan,"SemiTransparent",1);
+    const cx=new ExtCtxt(code,{id:1,lint_node_id:DUMMY_NODE_ID,is_trailing_mac:false});
+    const result=expand(expander,cx,call.span(),call.args.tokens);
+    const stream=result.parser.parse_tokens();
+    if(!result.parser.check(exp.Eof))throw Error("trailing tokens");
     console.log(render(stream));
   }
 }

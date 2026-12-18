@@ -6,9 +6,13 @@ import {Edition,token} from "../src/quoted";
 import {span} from "../src/rules";
 import {Pair,Quad} from "../src/stream";
 import {literal} from "../src/matcher";
-import {Delimiter,TokenStream,Spacing} from "../src/transcribe";
+import {Delimiter,TokenStream,Spacing,Transparency} from "../src/transcribe";
 import {compile_declarative_macro,try_match_macro,NoopTracker} from "../output/rustc_expand/src/mbe/macro_rules.partial";
 import {transcribe} from "../output/rustc_expand/src/mbe/transcribe.partial";
+import {hygieneFragment} from "../src/hygiene-fragment";
+import {fallback} from "../output/rustc_span/src/hygiene.partial";
+import {ExtCtxt} from "../src/expand";
+import {expand as expandMacro} from "../output/rustc_expand/src/mbe/macro_rules.partial";
 
 function expand(rules:string,args:string) {
   const input="test {"+rules+"} ("+args+")";
@@ -21,7 +25,7 @@ function expand(rules:string,args:string) {
   if(typeof result==="number")throw Error("unmatched");
   const rhs=expander.rules[result.i].rhs;
   if(rhs.tag!=="Delimited")throw Error("rhs");
-  return transcribe(sess.psess,result.named_matches,rhs.delimited,rhs.dspan,"SemiTransparent",1);
+  return transcribe(sess.psess,result.named_matches,rhs.delimited,rhs.dspan,Transparency.SemiOpaque,1);
 }
 function group(stream:TokenStream,i:number,delim:Delimiter){
   const tree=stream.get(i);
@@ -87,4 +91,45 @@ test("empty and unbound macro bodies retain their source behavior",()=>{
   const unbound=expand("()=>{$inner}","");
   expect(leaf(unbound,0).kind).toBe(token.Dollar);
   expect(leaf(unbound,1).ident()?.id.name).toBe("inner");
+});
+
+test("Transparency fallback comes from rustc_span",async()=>{
+  const {target,ts}=await hygieneFragment();
+  expect(await Bun.file(target).text()).toBe(ts);
+  expect(fallback(true)).toBe(Transparency.SemiOpaque);
+  expect(fallback(false)).toBe(Transparency.Opaque);
+  const input=await Bun.file("compiler/rustc_span/src/hygiene.rs").text();
+  const changed=await hygieneFragment(input.replace("if macro_rules { Transparency::SemiOpaque }","if macro_rules { Transparency::Transparent }"));
+  expect(changed.ts).toContain("macro_rules ? Transparency.Transparent");
+});
+
+test("TTMacroExpander returns a fresh parser with the selected arm and call site",()=>{
+  const input='m {()=>{}; ($a:tt)=>{emit!($a)}} ("嗨") () (a b)';
+  const sess=new Session({input:CompilerInput.Str("input",input)});
+  const p=new_parser_from_source_str(sess.psess,"input",input,StripTokens.Nothing);
+  const ident=p.parse_ident(),body=p.parse_delim_args();
+  const def={body,macro_rules:true,eii_declaration:null};
+  const local=compile_declarative_macro(sess,null,def,ident,span(body.dspan),42,Edition.Edition2024);
+  const external=compile_declarative_macro(sess,null,def,ident,span(body.dspan),DUMMY_NODE_ID,Edition.Edition2024);
+  const cx=new ExtCtxt(sess,{id:1,lint_node_id:3,is_trailing_mac:true});
+  const args=p.parse_delim_args(),site=span(args.dspan);
+  const result=expandMacro(local,cx,site,args.tokens);
+  expect(result.is_local).toBe(true);
+  expect(result.macro_ident.name).toBe("m");
+  expect(result.site_span).toEqual(site);
+  expect(result.lint_node_id).toBe(3);
+  expect(result.is_trailing_mac).toBe(true);
+  expect(result.matched_rule_bindings).toBe(local.rules[1].lhs);
+  expect(result.parser.parse_ident().name).toBe("emit");
+  expect(result.parser.token.kind).toBe(token.Bang);
+  result.parser.bump();
+  expect(literal(leaf(result.parser.parse_delim_args().tokens,0).kind)?.symbol).toBe("嗨");
+  expect(result.parser.token.kind).toBe(token.Eof);
+  const empty=p.parse_delim_args();
+  const first=expandMacro(external,cx,span(empty.dspan),empty.tokens);
+  expect(first.is_local).toBe(false);
+  expect(first.parser.token.kind).toBe(token.Eof);
+  const bad=p.parse_delim_args();
+  expect(()=>expandMacro(local,cx,span(bad.dspan),bad.tokens)).toThrow("no matching rule");
+  expect(cx.resolver.used).toEqual(new Map([[42,new Set([1])]]));
 });

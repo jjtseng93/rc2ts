@@ -6,6 +6,72 @@ import {modulePath} from "./modules";
 import {checkSimilarity} from "./similarity";
 
 type Tokens=string[];
+function expandType(t:Tokens){
+  return t.join("").replace(/&'\w+mutExtCtxt<'\w+>/,"ExtCtxt").replace(/Parser<'\w+>/,"Parser")
+    .replace(/&'\w+\[MatcherLoc\]/,"Locs<MatcherLoc>").replace(/&'\w+\[MacroRule\]/,"Vec<MacroRule>")
+    .replace("bool","boolean").replace(":",": ");
+}
+
+function expansion(t:Tokens,source:string[]){
+  const def=item(t,"struct","ParserAnyMacro"),impl=item(t,"impl","ParserAnyMacro");
+  const from=item(impl.body,"fn","from_tts"),init=parts(from.body.slice(2,-1));
+  const args=(head:Tokens)=>{
+    const start=top(head,"(");
+    return parts(head.slice(start+1,groupEnd(head,start)-1));
+  };
+  check(from.body.slice(0,2).join("")==="Self{" && init.length===parts(def.body).length,from.body);
+  source.push(def.tokens.join(" "),impl.head.join(" ")+" { "+from.tokens.join(" ")+" }");
+  const out=["export interface ParserAnyMacro {",...parts(def.body).map(f=>"    "+expandType(f)+","),"}","",
+    "export const ParserAnyMacro = {","    from_tts("+args(from.head).map(expandType).join(", ")+"): ParserAnyMacro {",
+    "        return {",...init.map(row=>"            "+(row.length===1?row[0]:row[0]+": "+expr(row.slice(2)))+","),
+    "        };","    }","};",""];
+  const implTT=item(t,"impl","TTMacroExpander"),method=item(implTT.body,"fn","expand");
+  check(implTT.head.at(-1)==="MacroRulesMacroExpander" && method.body.slice(0,6).join("")==="ExpandResult::Ready(expand_macro(",method.body);
+  const actual=parts(method.body.slice(6,-2)).filter(p=>!p.includes("on_unmatched_args"));
+  source.push(implTT.head.join(" ")+" { "+method.head.join(" ")+" { "+method.body.slice(0,6).join(" ")+actual.map(p=>p.join(" ")).join(",")+")) } }");
+  out.push("export function expand(self: MacroRulesMacroExpander, "+args(method.head).slice(1).map(expandType).join(", ")+") {",
+    "    return expand_macro("+actual.map(expr).join(", ")+");","}","");
+  const f=item(t,"fn","expand_macro"),b=f.body,params=args(f.head).filter(p=>p[0]!=="on_unmatched_args");
+  const start=top(f.head,"("),end=groupEnd(f.head,start);
+  const first=top(b,";"),attempt=top(b,"let",first),at=top(b,"match",attempt);
+  const arm=matchArms(b.slice(top(b,"{",at)+1,-1))[0],body=arm.value.slice(1,-1);
+  const stmts=parts(body,";"),local=top(body,"let",top(body,"if"));
+  const trans=stmts[5],call=trans.slice(4,top(trans,"{"));
+  const final=top(body,"Box",local);
+  check(arm.pattern.join("")==="Ok((rule_index,named_matches))" && stmts[0].join("")==="letrule=&rules[rule_index]" &&
+    stmts[1].join("").startsWith("letMacroRule::Func{lhs,rhs,..}=ruleelse") &&
+    stmts[2].join("").startsWith("letmbe::TokenTree::Delimited(rhs_span,_,rhs)=rhselse") &&
+    call[0]==="transcribe" && body.slice(final,final+5).join("")==="Box::new(ParserAnyMacro",body);
+  const invalid=stmts[1].find(s=>s.startsWith('"'));
+  const error=stmts[2].find(s=>s.startsWith('"'));
+  check(invalid && error && body.slice(local,final).join("").includes("cx.resolver.record_macro_rule_usage(node_id,rule_index)"),body);
+  const selected=[...b.slice(0,first+1),...b.slice(attempt,top(b,"{",at)+1),...arm.pattern,"=>","{",...body.slice(0,top(body,"let",body.indexOf("id")+1)),
+    ...trans.slice(0,3),...call,";",...body.slice(local),"}","}"];
+  source.push([...f.head.slice(0,start+1),...params.flatMap(p=>[...p,","]),...f.head.slice(end-1),"{",...selected,"}"].join(" "));
+  const isLocal=item(t,"fn","is_defined_in_current_crate");
+  check(isLocal.body.join("")==="node_id!=DUMMY_NODE_ID",isLocal.body);
+  source.push(isLocal.tokens.join(" "));
+  out.push("function expand_macro("+params.map(expandType).join(", ")+"): ParserAnyMacro {",
+    "    "+binding(b.slice(0,first)),
+    "    "+binding(b.slice(attempt,at-1)).replace("NoopTracker","new NoopTracker()"),
+    '    if (typeof try_success_result === "number") throw SyntaxError("no matching rule for "+name.name);',
+    "    let { i: rule_index, named_matches } = try_success_result;",
+    "    let rule = rules.at(rule_index);",
+    '    if (!(rule instanceof MacroRule) || rule.tag !== "Func") throw Error('+invalid+');',
+    "    let { lhs, rhs: tree } = rule;",
+    '    if (tree.tag !== "Delimited") throw Error('+error+');',
+    "    let { dspan: rhs_span, delimited: rhs } = tree;",
+    "    "+binding(stmts[3]).replace("rhs_span.entire()","delim_span(rhs_span)"),
+    "    "+binding(stmts[4]),
+    "    let { transcribe } = cx;",
+    "    let tts = "+expr(call.filter(x=>x!=="*"))+";",
+    "    "+binding(body.slice(local,top(body,";",local))),
+    "    if (is_local) {","        cx.resolver.record_macro_rule_usage(node_id, rule_index);","    }",
+    "    return "+expr(body.slice(final+4,-1))+";","}","",
+    "function is_defined_in_current_crate(node_id: NodeId): boolean {",
+    "    return node_id !== DUMMY_NODE_ID;","}","");
+  return out;
+}
 function tracker(t:Tokens,source:string[]){
   const which=item(t,"enum","WhichMatcher"),aliases=item(t,"impl","WhichMatcher");
   const def=item(t,"trait","Tracker"),impl=item(t,"impl","Tracker");
@@ -157,24 +223,25 @@ function compile(t:Tokens,source:string[]) {
   const check_rhs=top(b,";",rhsEnd+1),span=top(b,"let",check_rhs);
   const argsIf=top(b,"if",span),derive=block(b,argsIf)+1,func=block(b,derive)+1;
   const pushEnd=block(b,func),push=b.slice(func+1,pushEnd-1);
-  const bodyFields=parts(result.slice(5,-1)).filter(p=>["name","span","node_id","rules","macro_rules"].includes(p[0]));
+  const bodyFields=parts(result.slice(5,-1)).filter(p=>["name","span","node_id","transparency","rules","macro_rules"].includes(p[0]));
   check(loop.slice(0,start).join("")==="whilep.token!=token::Eof" &&
     b.slice(arrow,top(b,"{",arrow)).join("")==="ifletErr(e)=p.expect(exp!(FatArrow))" &&
     b.slice(rhsEnd+1,check_rhs).join("")==="check_emission(check_rhs(sess,&rhs))" &&
     b.slice(span,top(b,";",span)).join("")==="letlhs_span=lhs_tt.span()" &&
     push.join("")==="rules.push(MacroRule::Func{lhs,lhs_span,rhs});" &&
     b.slice(pushEnd).join("")==="ifp.token==token::Eof{break;}ifletErr(e)=p.expect(exp_sep){returndummy_syn_ext(e.emit_err());}" &&
-    result.slice(0,5).join("")==="letexp=MacroRulesMacroExpander{" && bodyFields.length===5,b.slice(lhs));
+    result.slice(0,5).join("")==="letexp=MacroRulesMacroExpander{" && bodyFields.length===6,b.slice(lhs));
   const noEof=b.slice(block(b,arrow),rhs);
   const missing=noEof.find(x=>x.startsWith('"'));
   check(missing && noEof.includes("check_no_eof"),noEof);
   const empty=block(loop,after);
   const message=loop[loop.indexOf("span_err",after)+4];
   check(message?.startsWith('"'),loop.slice(after));
+  check(stmts[11].join("").endsWith("unwrap_or(Transparency::fallback(macro_rules))"),stmts[11]);
   const selected=[...loop.slice(0,start+1),...b.slice(lhs,lhsEnd+1),...b.slice(arrow,block(b,block(b,arrow))),
     ...b.slice(rhs,check_rhs+1),...b.slice(span,argsIf),...push,...b.slice(pushEnd),...loop.slice(after-1,empty)];
   source.push(head.slice(0,open+1).join(" ")+args.map(a=>a.join(" ")).join(",")+head.slice(end-1).join(" ")+" {",
-    ...[macro,sep,tokens,parser,rules].map(s=>s.join(" ")+";"),selected.join(" "),
+    ...[macro,sep,tokens,parser,rules].map(s=>s.join(" ")+";"),selected.join(" "),"let transparency = Transparency::fallback(macro_rules);",
     result.slice(0,5).join(" ")+bodyFields.map(p=>p.join(" ")).join(",")+" };",stmts[14].join(" ")," }");
   const params=args.map(p=>p.join("").replace(":&",":").replace("::",".").replace(":",": "));
   const compute=b.slice(top(b,";",top(b,";",span)+1)+1,argsIf-1);
@@ -191,25 +258,26 @@ function compile(t:Tokens,source:string[]) {
     "        let lhs_span = delim_span(lhs_tt.dspan);","        let delimited = lhs_tt.delimited;",
     "        check_lhs_no_empty_seq(sess, delimited.tts);",
     "        "+binding(compute),
-    '        rules.push({tag: "Func", lhs, lhs_span, rhs});',
+    '        rules.push(new MacroRule("Func", lhs, lhs_span, rhs));',
     "        if (p.check(exp.Eof)) break;",
     "        if (!p.eat(exp_sep)) return dummy_syn_ext();","    }",
     "    if (!rules.length) {","        let guar = sess.dcx().span_err(span, "+message+");","        return dummy_syn_ext(guar);","    }",
+    "    let transparency = Transparency.fallback(macro_rules);",
     "    let expander: MacroRulesMacroExpander = { "+fields(bodyFields.flatMap(p=>[...p,","])).join(", ")+" };","    return expander;","}"];
 }
 
 export async function macroRulesFragment(input?:string) {
   const path="rustc_expand/src/mbe/macro_rules",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text()),def=item(t,"enum","MacroRule"),expander=item(t,"struct","MacroRulesMacroExpander");
-  const source=macroUses(t,["Cow","NamedParseResult","Recovery","ParseSess","TokenStream","TtParser","NodeId","Features","exp","Parser","Session","Edition","Ident","Span","MatcherLoc","RulePart","parse_one_tt"]);
+  const source=macroUses(t,["Cow","ExtCtxt","DUMMY_NODE_ID","Transparency","transcribe","NamedParseResult","Recovery","ParseSess","TokenStream","TtParser","NodeId","Features","exp","Parser","Session","Edition","Ident","Span","MatcherLoc","RulePart","parse_one_tt"]);
   const func=parts(def.body).find(p=>p[0]==="Func");
   check(func && func[1]==="{",def.body);
-  const members=parts(expander.body).filter(p=>["node_id","name","span","rules","macro_rules"].includes(p[0])).flatMap(p=>[...p,","]);
+  const members=parts(expander.body).filter(p=>["node_id","name","span","transparency","rules","macro_rules"].includes(p[0])).flatMap(p=>[...p,","]);
   source.push(def.head.join(" ")+" { "+func.join(" ")+" }",expander.head.join(" ")+" { "+members.join(" ")+" }");
-  const out=['import { usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser } from "'+modulePath(target,resolve(import.meta.dir,"rules"))+'";',"",
-    'export type MacroRule = { tag: "Func", '+fields(func.slice(2,-1)).join(", ")+' };',"",
+  const out=['import { ExtCtxt, DUMMY_NODE_ID, Transparency, usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser } from "'+modulePath(target,resolve(import.meta.dir,"rules"))+'";',"",
+    'export class MacroRule {','    constructor(public tag: "Func", public '+fields(func.slice(2,-1)).join(", public ")+') {}','}',"",
     "export interface MacroRulesMacroExpander {",...fields(members).map(f=>"    "+f.replace(": bool",": boolean")+","),"}","",
-    ...tracker(t,source),...matching(t,source),...compile(t,source),""];
+    ...tracker(t,source),...expansion(t,source),...matching(t,source),...compile(t,source),""];
   const eof=item(t,"fn","check_no_eof"),rhs=item(t,"fn","check_rhs");
   const message=eof.body.find(x=>x.startsWith('"')),error=rhs.body.find(x=>x.startsWith('"'));
   check(message && error && eof.body.join("").startsWith("ifp.token==token::Eof{leterr_sp=p.token.span.shrink_to_hi();") &&
