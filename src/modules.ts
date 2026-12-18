@@ -8034,8 +8034,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const scope=contextScope(base,call);
     if(!scope || !call.invocation) return;
     const root=invocationDefinition(base,scope,call);
-    if(!root?.macroRules?.some(r=>r.pattern.includes("pat") || r.pattern.includes("pat_param") ||
-        r.expansion.some((s,i)=>s==="crate" && r.expansion[i-1]==="$" && r.expansion[i+3]==="!"))) return;
+    // A wrapper can capture just an ident and insert it into a pattern
+    // such as Kind::$name before handing the path to another macro.
+    if(!root || !invocationRules(root).some(r=>r.pattern.includes("pat") || r.pattern.includes("pat_param") ||
+        r.expansion.some((s,i)=>s==="!" && identifierToken(r.expansion[i-1]) &&
+          ["(","[","{"].includes(r.expansion[i+1])))) return;
     const input=call.invocation.args.slice();
     const query:PatternQuery={original:input[index],matches:[]};
     input[index]=argumentMarker;
@@ -8259,7 +8262,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const site=expandedPatternPaths(output,start,length,scope.crate.cfg,inherited);
         if(!site) continue;
         for(const [i,path] of site.paths.entries()) {
-          if(query && choice.tokens[site.heads[i]]!==argumentMarker) continue;
+          if(query && choice.tokens[site.leaves[i]]!==argumentMarker) continue;
           const row={macro,rule:choice.rule,path};
           try {
             const item=imported(scope,{path,local:path[0],vis:"",glob:false},[...site.frames,...frames]);

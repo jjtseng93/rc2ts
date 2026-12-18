@@ -333,6 +333,8 @@ bun tests/macro-import-audit.ts --import-macros --arch=arm64 --json \
 
 若樣板內的識別字是另一個巨集的模式引數，`resolveMacroPathsAt` 會追到接收方展開後的作用域。相同的樣板在兩處呼叫，可能因各自的區塊別名而對應到不同列舉。單次呼叫若將同一引數展開為多個互相衝突的變體，查詢會保留未決結果。
 
+若巨集先接收 `ident` 再組成模式路徑，`resolvePathAt` 會追到展開後的最後一段。例如 [stability.rs](compiler/rustc_passes/src/stability.rs) 的 `find_attr_span!(Stability)` 經過 `find_attr!` 後指向 `AttributeKind::Stability`。若識別字只用來組成路徑前綴，查詢仍保留該前綴的來源。
+
 若選中的規則含 `use $crate::…`，`patterns` 會列出可辨識的 `pat` 和 `pat_param` 最外層路徑，分開查詢 `|` 串接的模式。只讀取該次替換所在區塊的匯入和外層作用域。報告的 `patternPaths` 為辨識出的路徑數，`variants` 為已確認的列舉變體次數。變數綁定、巢狀欄位與其他模式不保證涵蓋，這兩個計數與匯入來源的 `missing` 分開。
 
 `resolvePathAt(file, offset)` 也會依實際的巨集呼叫追蹤模式路徑。查詢 [GPU kernel lint](compiler/rustc_lint/src/gpukernel_abi.rs) 裡 `NoMangle(..) | ExportName { .. }` 的兩個識別字，都能定位到 `rustc_attr_ir` 的 `AttributeKind`。同一個參數若在多處展開，僅在模式解析結果一致時回傳宣告。

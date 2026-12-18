@@ -18401,10 +18401,17 @@ test("compiler find_attr pattern alternatives resolve to AttributeKind from thei
   const file=join(root,"rustc_lint/src/gpukernel_abi.rs");
   const source=readFileSync(file,"utf8");
   const target=join(root,"rustc_attr_ir/src/data_structures.rs");
+  const wrapped=join(root,"rustc_passes/src/stability.rs");
+  const calls=[...readFileSync(wrapped,"utf8").matchAll(/find_attr_span!\((\w+)\)/g)];
+  expect(calls).toHaveLength(6);
   for(const arch of ["arm64","x64"]) {
     const idx=moduleIndex(root,join(root,"../output"),hostCfg(arch,"linux"));
     for(const [variant,needle] of [["NoMangle","NoMangle(..)"],["ExportName","ExportName { .. }"]]) {
       expect(idx.resolvePathAt(file,source.indexOf(needle))).toMatchObject({file:target,name:"AttributeKind",variant});
+    }
+    for(const call of calls) {
+      expect(idx.resolvePathAt(wrapped,call.index!+"find_attr_span!(".length))
+        .toMatchObject({file:target,name:"AttributeKind",variant:call[1]});
     }
   }
 });
@@ -18747,5 +18754,39 @@ test("an imported pattern helper sees aliases in its expansion block and not its
     const both=idx.resolveMacroInvocationImportsAt(file,source.indexOf("outer!(both"));
     expect(both?.patterns.map(p=>p.enumName)).toEqual(["Kind","Another"]);
     expect(idx.resolvePathAt(file,source.lastIndexOf("First"))).toBeUndefined();
+  });
+});
+
+test("a forwarded ident is a pattern variant only when it is the leaf of the emitted path",async()=>{
+  const source=`
+    use renamed::{Kind as Alias,Other,inspect as check};
+    struct Entry;
+    macro_rules! wrap {
+      (leaf $name:ident) => {{ check!(Alias::$name) }};
+      (prefix $enum:ident) => {{ check!($enum::Entry) }};
+      (both $name:ident) => {{ check!(Alias::$name); check!(Other::$name); }};
+    }
+    fn run() {
+      wrap!(leaf Entry);
+      wrap!(prefix Alias);
+      wrap!(both Entry);
+      check!(Alias::Entry);
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub enum Kind { Entry }
+      pub enum Other { Entry }
+      #[macro_export] macro_rules! inspect {
+        ($p:pat) => {{ use $crate::Kind::*; match x { $p => () } }};
+      }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(prefix:string)=>idx.resolvePathAt(file,source.lastIndexOf(prefix)+prefix.length);
+    expect(at("wrap!(leaf ")).toMatchObject({name:"Kind",variant:"Entry"});
+    expect(at("wrap!(prefix ")).toMatchObject({name:"Kind",variant:undefined});
+    expect(at("wrap!(both ")).toBeUndefined();
+    expect(at("check!(Alias::")).toMatchObject({name:"Kind",variant:"Entry"});
   });
 });

@@ -161,21 +161,21 @@ export function expandedPatternPaths(output:string[],start:number,length:number,
     }
   }
   if(!frames.length && !inherited) return;
-  const paths:string[][]=[],heads:number[]=[];
+  const paths:string[][]=[],leaves:number[]=[];
   let i=Number(pattern[0]==="|");
   while(i<pattern.length) {
     if(!pathIdentifier(pattern[i]) || ["ref","mut"].includes(pattern[i])) return;
-    heads.push(start+i);
     const path=[identifierName(pattern[i++])];
     while(pattern[i]==="::" && pathIdentifier(pattern[i+1])) {
       path.push(identifierName(pattern[i+1]));
       i+=2;
     }
+    leaves.push(start+i-1);
     if(["(","{"].includes(pattern[i])) i=groupEnd(pattern,i);
     paths.push(path);
     if(i<pattern.length && pattern[i++]!=="|") return;
   }
-  return {paths,heads,frames};
+  return {paths,leaves,frames};
 }
 
 // In <Receiver as Trait<Args>>::member the explicit trait determines the
@@ -344,7 +344,7 @@ export function tokenImportContext(t:string[],at:number,prefix=false) {
 // Find the innermost invocation containing the selected identifier. Raw
 // macro input is opaque until the matching transcriber re-emits it.
 export function enclosingInvocation(t:string[],at:number) {
-  if(!pathIdentifier(t[at]) || t[at-1]==="::") return;
+  if(!pathIdentifier(t[at])) return;
   let open=-1;
   for(let i=0;i<at;i++) {
     if(!["(","[","{"].includes(t[i])) continue;
