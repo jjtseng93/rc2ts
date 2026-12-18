@@ -8,7 +8,10 @@ import { TokenKind as K } from "../output/rustc_ast/src/token.partial";
 import { Parser } from "../output/rustc_parse/src/parser/item.partial";
 import { exp,TokenType } from "../output/rustc_parse/src/parser/token_type.partial";
 
-const text=String(await new Response(Bun.stdin).text());
+import {SourceFile} from "../output/rustc_span/src/lib.partial";
+const file=SourceFile.new("<stdin>",String(await new Response(Bun.stdin).text()));
+const text=file.src;
+if(file.bytepos_to_file_charpos(file.normalized_source_len)<0 || file.normalized_byte_pos(file.original_relative_byte_pos(file.end_position()))!==file.end_position())throw Error("positions");
 const psess=new ParseSess();
 const lexer=new Lexer(psess,0,0,text,Cursor.new(text,FrontmatterAllowed.Yes),null);
 const p=Parser.new(psess,lexer.lex_token_trees(false).tts,null);

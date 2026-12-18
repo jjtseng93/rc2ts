@@ -4229,3 +4229,11 @@ ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的
 目前支援無屬性的自由函式與分號原型。強制收集 token、限制可見性、顯式 default 或 final、非函式項目及大部分錯誤復原尚未實作。測試仍直接建構 Lexer 和 Parser，尚未翻譯 rustc_parse 的來源檔載入流程。這個 AST 仍包含 println! 巨集呼叫，尚未展開。
 
 原生 AOT 初測 causes 3，均來自測試讀取回傳型別。先以 lo 欄位區分 Span 與 Ty，再檢查 tag 及位置，ARM64 原生 causes 0、unknown 0、guarded 0、proven 500。129 檔 strict，18 個測試檔 106 項通過。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 六組輸出一致，新增的雙函式案例包含 pub 函式、顯式 unit 回傳和兩個不同巨集。
+
+### 來源檔正規化與 UTF-8 位置
+
+`bun src/source-file-fragment.ts` 翻譯 rustc_span/src/lib.rs 的 SourceFile 片段，相似度 60.39%。解析器測試從標準輸入建立 SourceFile，移除開頭的 BOM，把 CRLF 轉成 LF，保留單獨的 CR。以 UTF-8 位元組記錄移除位置和累積差值，支援原始與正規化位置雙向查詢。bytepos_to_file_charpos 以 Unicode 純量值計算字元數，拒絕落在多位元組字元內的位置。
+
+直接繼承 Array 並操作 Buffer 時，ARM64 原生整合測試出現 136 個 causes。改用包裝陣列、字串切片、Buffer.byteLength 和 replaceAll，將靜態常數轉為 getter。結果 causes 0、unknown 0、guarded 0、proven 531。133 檔 strict，19 個測試檔 109 項通過。七組輸入在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 結果一致，包含 CRLF 加中文及 emoji。未測 x64 原生 AOT。
+
+目前相容層只掃描多位元組字元並以檔名代表單一 crate 內的識別碼，尚未翻譯完整 analyze_source_file、行索引、雜湊和跨 crate 識別。下一步接入 SourceMap 的檔案讀取和註冊。
