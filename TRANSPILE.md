@@ -4387,3 +4387,9 @@ LitError 繼承 SyntaxError 造成 246 個 causes，改為型別別名及錯誤�
 ### 格式字串的來源位置（部分解決）
 
 `bun src/util-fragment.ts` 翻譯 rustc_builtin_macros/src/util.rs 的 expr_to_spanned_string 直接字面值分支，相似度 61.31%。expr 入口從這個函式取得解碼後的 symbol，另保留 style、span 和 uncooked_symbol。測試驗證 Unicode 跳脫、複合 emoji、原始 token 與 UTF-8 位元組位置。尚未支援內層巨集的 eager expansion 和 Retry，非字面值直接拒絕。206 檔型別檢查和 30 檔 166 項測試通過，9 個 ARM64 原生入口均為 causes 0。下一步是 rustc_parse_format 的字面值與雙大括號解析。
+
+### 格式字串解析器（部分解決）
+
+`bun src/parse-format-fragment.ts` 從 rustc_parse_format/src/lib.rs 產生 Parser 的無 snippet 路徑、格式型別、字面值迭代及未配對右大括號的診斷。相似度 61.03% 為所選片段，含 Argument 和 FormatSpec 等型別宣告。尚未解析占位符，遇到單一左大括號直接拒絕。沒有原始碼 snippet 時，位置依解碼後的 UTF-8 位元組計算，is_source_literal 為 false。
+
+原生入口 `tests/parse-format-aot.ts` 從標準輸入讀取格式字串。陣列 at 回傳型別不明，改用索引仍有 checked-element。以 Map 儲存依序編號的 Unicode 純量，保留 input_vec.get 呼叫後 causes 為 0。Map 的額外記憶體成本未量測。Hello World、中文、複合 emoji、雙大括號及空行在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 逐位元組相同，未測 x64 原生 AOT。211 檔型別檢查、31 檔 169 項測試通過，另 9 個 ARM64 原生入口也均為 causes 0。
