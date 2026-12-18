@@ -4383,3 +4383,7 @@ expr 入口改用 parse_args。翻譯出的 ExtCtxt::new_parser_from_tts 建立 
 執行 `bun src/ast-fragment.ts`、`bun src/literal-fragment.ts`。ast.rs 片段 60.04%，util/literal.rs 片段 61.86%。expr 入口已透過 from_token_lit 解碼格式字串。保留 token 原文與 StrStyle，Raw(0) 和 Cooked 可以區分。原始字串仍只測到 token 層。compiler 樹外的 rustc_literal_escaper 由 src/literal.ts 提供字串相容層，支援十六進位、Unicode、續行，尚未還原完整警告診斷。
 
 LitError 繼承 SyntaxError 造成 246 個 causes，改為型別別名及錯誤工廠。Buffer.findIndex 造成 3 個 causes，改回 as_bytes().iter().position 呼叫。202 檔型別檢查與 30 檔 164 項測試通過，9 個 ARM64 原生入口均為 causes 0。中文、複合 emoji、換行、反斜線和 NUL 在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。未測 x64 原生 AOT。
+
+### 格式字串的來源位置（部分解決）
+
+`bun src/util-fragment.ts` 翻譯 rustc_builtin_macros/src/util.rs 的 expr_to_spanned_string 直接字面值分支，相似度 61.31%。expr 入口從這個函式取得解碼後的 symbol，另保留 style、span 和 uncooked_symbol。測試驗證 Unicode 跳脫、複合 emoji、原始 token 與 UTF-8 位元組位置。尚未支援內層巨集的 eager expansion 和 Retry，非字面值直接拒絕。206 檔型別檢查和 30 檔 166 項測試通過，9 個 ARM64 原生入口均為 causes 0。下一步是 rustc_parse_format 的字面值與雙大括號解析。

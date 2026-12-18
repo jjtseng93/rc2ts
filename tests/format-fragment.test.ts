@@ -1,3 +1,5 @@
+import {utilFragment} from "../src/util-fragment";
+import {expr_to_spanned_string} from "../output/rustc_builtin_macros/src/util.partial";
 import {test,expect} from "bun:test";
 import {baseFragment} from "../src/base-fragment";
 import {formatAstFragment} from "../src/format-ast-fragment";
@@ -16,11 +18,11 @@ function parse(args:string){
   const parser=new_parser_from_source_str(sess.psess,"input",input,StripTokens.Nothing);
   const cx=new ExtCtxt(sess,{id:1,lint_node_id:1,is_trailing_mac:false});
   const body=parser.parse_delim_args();
-  return parse_args(cx,span(body.dspan),body.tokens);
+  return {cx,...parse_args(cx,span(body.dspan),body.tokens)};
 }
 
 test("format AST, context and macro code regenerate from upstream",async()=>{
-  for(const run of [baseFragment,formatAstFragment,formatFragment]){
+  for(const run of [baseFragment,formatAstFragment,formatFragment,utilFragment]){
     const {target,ts}=await run();
     expect(await Bun.file(target).text()).toBe(ts);
   }
@@ -78,4 +80,20 @@ test("MacEager turns the result expression into a statement retaining its span",
   const stmt=result.make_stmts()![0];
   expect(stmt.span).toEqual(fmtstr.span);
   expect(stmt.kind.tag).toBe("Expr");
+});
+
+test("macro conversion retains the original token alongside decoded text",()=>{
+  const raw="嗨👩🏽‍💻\\n\\u{1f600}";
+  const {cx,fmtstr}=parse('"'+raw+'"');
+  const fmt=expr_to_spanned_string(cx,fmtstr,"literal");
+  expect(fmt.symbol).toBe("嗨👩🏽‍💻\n😀");
+  expect(fmt.style).toBeNull();
+  expect(fmt.uncooked_symbol[1]).toBe(raw);
+  expect(fmt.span).toEqual({lo:1,hi:3+Buffer.byteLength(raw)});
+  expect(()=>expr_to_spanned_string(cx,parse('other!("abc")').fmtstr,"literal")).toThrow("literal");
+});
+
+test("macro conversion rejects changes to the upstream literal pattern",async()=>{
+  const source=await Bun.file("compiler/rustc_builtin_macros/src/util.rs").text();
+  await expect(utilFragment(source.replace("Str(s, style)","Other(s, style)"))).rejects.toThrow("不支援");
 });
