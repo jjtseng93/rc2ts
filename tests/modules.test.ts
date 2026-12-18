@@ -14706,7 +14706,11 @@ test("query callback paths retain the producer, selected modifiers and generated
     const call=index.resolveMacroInvocationImportsAt(queries,text.indexOf("rustc_with_all_queries!"));
     expect(call?.producer).toBe("rustc_middle::queries::rustc_with_all_queries");
     expect(call?.unresolved).toEqual([]);
-    expect(call?.selected).toEqual([{macro:"rustc_middle::query::query_api::define_query_api",rule:1}]);
+    expect(call?.selected).toEqual([
+      {macro:"rustc_middle::query::query_api::define_query_api",rule:1},
+      ...["with_no_queries","with_reduced_queries","with_forced_impl_filename_line",
+        "with_no_trimmed_paths","with_no_visible_paths"].map(name=>({macro:"rustc_middle::ty::print::pretty::"+name,rule:1})),
+    ]);
     const generated=call!.imports;
     expect(generated.length).toBe(total*3+arena);
     expect(generated.every(r=>r.provider && r.modules?.length===1)).toBeTrue();
@@ -18788,5 +18792,72 @@ test("a forwarded ident is a pattern variant only when it is the leaf of the emi
     expect(at("wrap!(prefix ")).toMatchObject({name:"Kind",variant:undefined});
     expect(at("wrap!(both ")).toBeUndefined();
     expect(at("check!(Alias::")).toMatchObject({name:"Kind",variant:"Entry"});
+  });
+});
+
+test("qualified helpers distinguish the caller's module alias, the defining crate and an absolute path",async()=>{
+  const source=`
+    use renamed::api as via;
+    mod local { pub use renamed::second as fetch; }
+    fn f() {
+      renamed::wrap!(caller);
+      { use crate::local as via; renamed::wrap!(caller); }
+      renamed::wrap!(origin);
+      renamed::wrap!(absolute);
+      renamed::wrap!(unavailable);
+      renamed::wrap!(forward);
+      renamed::wrap!(discard);
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub struct One; pub struct Two;
+      pub mod api { pub use crate::first as fetch; }
+      #[macro_export] macro_rules! first { () => {{ use $crate::One; }} }
+      #[macro_export] macro_rules! second { () => {{ use $crate::Two; }} }
+      #[macro_export] macro_rules! wrap {
+        (caller) => {{ via::fetch!() }};
+        (origin) => {{ $crate::api::fetch!() }};
+        (absolute) => {{ ::renamed::api::fetch!() }};
+        (unavailable) => {{ via::missing!() }};
+        (forward) => {{ $crate::relay!(pass $crate::api::fetch!()) }};
+        (discard) => {{ $crate::relay!(drop $crate::api::fetch!()) }};
+      }
+      #[macro_export] macro_rules! relay {
+        (pass $e:expr) => { $e };
+        (drop $e:expr) => { () };
+      }
+    `,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const calls=[...source.matchAll(/renamed::wrap!/g)].map(m=>idx.resolveMacroInvocationImportsAt(file,m.index!));
+    expect(calls.map(c=>c?.imports[0]?.local)).toEqual(["One","Two","One","One",undefined,"One",undefined]);
+    expect(calls[4]?.unresolved).toEqual(["via::missing"]);
+    expect(calls.slice(5).map(c=>c?.unresolved)).toEqual([[],[]]);
+    expect(calls.slice(0,4).every(c=>c?.imports[0]?.provider===join(root,"library/src/lib.rs"))).toBeTrue();
+  });
+});
+
+test("macro inventory discovers qualified helpers from external source roots",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nrenamed={package="library",version="1"}',
+    "demo/src/lib.rs":`
+      macro_rules! wrapper { () => {{ renamed::record!() }} }
+      fn f() { wrapper!(); }
+    `,
+    "../external/Cargo.toml":library+'\nversion="1.0.0"',
+    "../external/src/lib.rs":`
+      pub struct Tag;
+      #[macro_export] macro_rules! record { () => {{ use $crate::Tag; }} }
+    `
+  },async root=>{
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"macro-import-audit.ts"),"--import-macros",
+      "--crate-source=external","--json"],{cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report.names).toEqual(["wrapper"]);
+    expect(report).toMatchObject({calls:1,located:1,missing:0,providers:1});
+    expect(report.records[0].calls[0].imports[0].provider).toBe("external/src/lib.rs");
   });
 });

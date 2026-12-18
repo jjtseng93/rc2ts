@@ -8285,25 +8285,30 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const inner=[...call.frames.filter(f=>f.length),...frames];
         if(call.recursive!==undefined) {
           const name=identifierName(call.name);
-          let helper=textual?.(name);
+          let helper=call.path ? scopedMacro(scope,call.path,inner) : textual?.(name);
+          if(call.path && !helper) {
+            unresolved.add(call.path.join("::"));
+            continue;
+          }
           if(!helper) {
             // Resolve imported helpers in the expansion's lexical scope.
             // Do not turn unrelated built-ins into dependency failures.
             const binds=(u:Use)=>!u.selfImport && !u.extern && (u.local===name || u.glob);
             if(!inner.some(f=>f.some(binds)) && !scope.uses.some(binds)) continue;
             helper=scopedMacro(scope,[name],inner);
-            if(!helper || helper.kind!=="macro" || !invocationRules(helper).length) continue;
           }
+          if(!helper || helper.kind!=="macro" || !invocationRules(helper).length) continue;
           const file=def.owner.file;
           const offset=ruleOffsets(file,def.name,rules[choice.rule-1])?.[call.recursive];
           recursiveCalls.push({file,offset,macro,rule:choice.rule});
           visit(helper,call.args,depth+1,inner);
           continue;
         }
-        const helper=macroPath(scope,[call.origin,call.name],new Set());
+        const path=call.path ?? [call.origin,call.name];
+        const helper=macroPath(scope,path,new Set());
         if(helper?.def.kind==="macro")
           visit(helper.def,call.args,depth+1,inner);
-        else unresolved.add(call.origin+"::"+call.name);
+        else unresolved.add(path.join("::"));
       }
       active.delete(invocation);
     }

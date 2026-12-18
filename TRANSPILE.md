@@ -3872,3 +3872,9 @@ Linux arm64、x64 的巨集稽核各定位 8,454 筆匯入與 269 個變體。�
 stability.rs 的 find_attr_span 先取得 ident，再轉交 AttributeKind::$name 模式。先前六處直接查詢中，四處沒有結果，兩處誤指同名型別。現在保留轉送鏈與模式末段的位置。若識別字只作為前綴，不會套用末段的變體來源。衝突的展開仍不推定唯一答案。
 
 Linux arm64、x64 分別在六處確認 Deprecated、Stability 和 RustcConstStability 皆指向 rustc_attr_ir 的 AttributeKind。另把巨集稽核的 269 個變體與原始碼引數逐一比對，每個結果都能配對到不同的原始碼位置，包括同一模式中的兩個 Doc。兩項測試共 21 個斷言及 318 檔嚴格型別檢查通過。未變更翻譯產物。
+
+## 2026-12-18 · 帶模組路徑的輔助巨集（已解決）
+
+先前盤點漏掉透過 tracing 巨集引入的 use。現在依呼叫端別名、外部 crate 絕對路徑或定義端 $crate 解析，並利用提供的相依套件原始碼反查外層巨集。enter_trace_span 與 parse_by_kind 合計補回 51 次呼叫、204 筆匯入。rustc_middle 的 define_query_api 也能沿著 with_no_queries 追完五層，保留原有 1,049 筆匯入。測試同時確認丟棄的引數不會引入名稱。
+
+Linux arm64 和 x64 各盤點 797 處，760 次具體呼叫、8,658 筆匯入和 269 個變體均能定位。37 個樣板中有 36 個可從外層追蹤，rustc_pattern_analysis/tests/common/mod.rs 第 375 行的 pats 仍缺少上游呼叫實例。29 項相關測試共 378 個斷言、318 檔嚴格型別檢查通過。這階段未變更 TS 產物，未重測相似度或 AOT。

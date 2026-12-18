@@ -14,6 +14,18 @@ for(const arg of args)
 const names=new Set(args.filter(a=>a.startsWith("--macro=")).map(a=>identifierName(a.slice(8))));
 const files=[...new Bun.Glob("**/*.rs").scanSync("compiler")].sort();
 const inventory=args.includes("--import-macros");
+const arch=args.find(a=>a.startsWith("--arch="))?.slice(7) ?? process.arch;
+const sources=sourceOptions(args);
+const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetOS),sources.macroFiles,sources.library,
+  sources.crateSources,lockedDependencies(sources.locks),sources.outDirs,sources.macroEnv,sources.targets);
+
+function callStart(t:string[],i:number) {
+  let start=i;
+  while(t[start-1]==="::" && !leadingSeparator(t,start-1) && pathIdentifier(t[start-2])) start-=2;
+  if(t[start-1]==="::" && leadingSeparator(t,start-1)) start--;
+  return start;
+}
+
 if(inventory) {
   // Discover by spelling, then let the module index check each concrete
   // binding. Walk reverse call edges to include forwarding wrappers.
@@ -61,6 +73,19 @@ if(inventory) {
         if(t[j]==="use") names.add(name);
         if(t[j+1]!=="!" || !pathIdentifier(t[j]) || !["(","[","{"].includes(t[j+2])) continue;
         forward(identifierName(t[j]),name);
+        // An external helper's definition is outside the inventory tree.
+        // Include its caller if the available source declares imports.
+        const start=callStart(t,j);
+        if(start<j && t[start-1]!=="$" && !names.has(name)) {
+          const path=t.slice(start,j+1).filter(s=>s!=="::").map(identifierName);
+          if(t[start]==="::") path.unshift("");
+          try {
+            if(index.resolveMacroRuleImports(resolve("compiler",file),path)?.length) names.add(name);
+          } catch(error) {
+            // A template may be in a target disabled by the active cfg.
+            if(!(error instanceof SyntaxError)) throw error;
+          }
+        }
       }
       i=end-1;
     }
@@ -68,11 +93,6 @@ if(inventory) {
   for(const name of names) for(const parent of wrappers.get(name) ?? []) names.add(parent);
 }
 if(!inventory && !names.size || ![...names].every(pathIdentifier)) throw new Error("需要 --macro=巨集名稱");
-const arch=args.find(a=>a.startsWith("--arch="))?.slice(7) ?? process.arch;
-const sources=sourceOptions(args);
-const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetOS),sources.macroFiles,sources.library,
-  sources.crateSources,lockedDependencies(sources.locks),sources.outDirs,sources.macroEnv,sources.targets);
-
 type Result=ReturnType<typeof index.resolveMacroInvocationImportsAt>;
 function describe(result:Result,callOffset?:number,error?:string) {
   const imports=result?.imports.map(r=>({...r,provider:r.provider && relative(process.cwd(),r.provider)}));
@@ -90,9 +110,7 @@ for(const file of files) {
   const offsets:number[]=[],t=rustTokens(source,false,offsets);
   for(let i=0;i<t.length;i++) {
     if(t[i+1]!=="!" || !names.has(identifierName(t[i])) || !["(","[","{"].includes(t[i+2])) continue;
-    let start=i;
-    while(t[start-1]==="::" && !leadingSeparator(t,start-1) && pathIdentifier(t[start-2])) start-=2;
-    if(t[start-1]==="::" && leadingSeparator(t,start-1)) start--;
+    const start=callStart(t,i);
     // $crate helper calls are already traced from the enclosing invocation.
     if(t[start-1]==="$") continue;
     const offset=offsets[start],template=macroTemplateAt(t,start)!==undefined;

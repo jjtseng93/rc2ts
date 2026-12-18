@@ -1,3 +1,4 @@
+import {leadingSeparator} from "./path-context";
 import {turbofish} from "./associated-functions";
 import { identifierName, identifierToken, configure, expressionEnd, groupEnd, itemEnd } from "./rust";
 import { readDirective, visibility, type Directives, type Use } from "./use";
@@ -19,7 +20,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
   recursive?:{body:string[];tokens:string[]}) {
   const modules:{name:string;end:number;body?:string[]}[]=[];
   const uses:RuleUse[]=[],helpers=new Set<string>();
-  const calls:{origin:string;name:string;args:string[];recursive?:number;frames:Use[][]}[]=[];
+  const calls:{origin:string;name:string;args:string[];recursive?:number;path?:string[];frames:Use[][]}[]=[];
   // Hold references to live block frames. A later use is visible to
   // earlier statements in this block, but not in a sibling block.
   const blocks:Use[][]=[[]];
@@ -99,9 +100,27 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
       const args=()=>tokens.slice(i+2,end-1).map(restore);
       if(recursive && tokens[i-1]?.startsWith(recursiveMarker)) {
         const index=Number(tokens[i-1].slice(recursiveMarker.length));
-        calls.push({frames:modules.length ? [] : blocks.slice(),origin,recursive:index,name:recursive.body[index],args:args()});
-      } else if(expanded && site(tokens[i-3]) && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
-        calls.push({frames:modules.length ? [] : blocks.slice(),origin:site(tokens[i-3])!,name:tokens[i-1],args:args()});
+        const body=recursive.body;
+        let start=index;
+        while(body[start-1]==="::" && !leadingSeparator(body,start-1) && identifierToken(body[start-2])) start-=2;
+        const path=body.slice(start,index+1).filter(s=>s!=="::").map(identifierName);
+        if(body[start-1]==="::" && leadingSeparator(body,start-1)) { path.unshift(""); start--; }
+        if(body[start-1]==="$") {
+          // A metavariable prefix is not a literal caller-side path.
+          if(body[start]!=="crate") { i=end; continue; }
+          path[0]=origin;
+          start--;
+        }
+        calls.push({frames:modules.length ? [] : blocks.slice(),origin,recursive:start,
+          path:path.length>1 ? path : undefined,name:body[index],args:args()});
+      } else if(expanded && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
+        // A captured expression can emit a defining-crate path after
+        // another macro has consumed and forwarded its argument.
+        let start=i-1;
+        while(tokens[start-1]==="::" && identifierToken(tokens[start-2])) start-=2;
+        const root=tokens[start-1]==="::" && site(tokens[start-2]);
+        if(root) calls.push({frames:modules.length ? [] : blocks.slice(),origin:root,
+          path:[root,...tokens.slice(start,i).filter(s=>s!=="::").map(identifierName)],name:tokens[i-1],args:args()});
       } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         for(let j=i+2;j<end-1;j++)
           if(tokens[j]==="$" && forwarded.has(tokens[j+1])) helpers.add(tokens[i-1]);
@@ -431,7 +450,8 @@ export function selectImportRule(rules: Rule[], args: string[], origin:string,re
     // caller can have the same spelling without being a recursive call.
     const body=rule.expansion;
     if(traceCalls && body.includes("!") && !body.includes("macro_rules") && !body.includes("macro")) {
-      const marked=body.map((t,j)=>body[j-1]!=="$" && body[j-1]!=="::" &&
+      const marked=body.map((t,j)=>body[j-1]!=="$" &&
+        !(body[j-1]==="::" && body[j-2]==="crate" && body[j-3]==="$") &&
         body[j+1]==="!" && opener(body[j+2]) && identifierToken(t) ? recursiveMarker+j : t);
       expand(marked,env,out,origin,0,record);
       const tokens=out.map(t=>t.startsWith(recursiveMarker) ? body[Number(t.slice(recursiveMarker.length))] : t);
