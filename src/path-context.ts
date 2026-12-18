@@ -851,6 +851,7 @@ export function tokenPathContext(t:string[],at:number,includeInvocation=false) {
   const value=path.length===1 && !macroCall && !qualified && !binding && !typePosition;
   let shadowDepth:number|undefined;
   const moduleBraces:number[]=[],modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[],calls:LocalCall[]=[];
+  let blockModules:Map<number,string[]>|undefined;
   let projection:string[]|undefined;
   let owner:string[]|undefined,fn:string[]|undefined,ownerFrames:Use[][]=[];
   for (const {tokens:header,open,end} of headers) {
@@ -859,6 +860,9 @@ export function tokenPathContext(t:string[],at:number,includeInvocation=false) {
       case "macro": case "use": return;
       case "mod":
         shadowDepth=undefined;
+        // Local modules have their own bodies, even when the surrounding
+        // module already declares a child with the same name.
+        if (fn) (blockModules??=new Map()).set(modules.length,t.slice(open+1,end-1));
         moduleBraces.push(open);
         modules.push(identifierName(header[i+1]));
         frames.length=types.length=calls.length=0;
@@ -915,6 +919,6 @@ export function tokenPathContext(t:string[],at:number,includeInvocation=false) {
     body:definition?.found && t.slice(definition.found.open+1,groupEnd(t,definition.found.open)-1),
   } : undefined;
   const valueFrames=shadowDepth===undefined ? undefined : frames.length-shadowDepth;
-  return {path,qualified,binding,macroCall,invocation,preceding:definition?.preceding,attribute:attribute && attribute.kind,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,qualified,binding,macroCall,invocation,preceding:definition?.preceding,attribute:attribute && attribute.kind,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,blockModules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

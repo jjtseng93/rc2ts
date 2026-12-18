@@ -1052,7 +1052,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       continue;
     }
     if (i <= start) throw new SyntaxError("非預期的模組結尾");
-    scanLocals(scope,tokens,start,i,[],scope.textual);
+    scanLocals(scope,tokens,start,i,[],scope.textual,depth);
   }
 }
 
@@ -1068,14 +1068,14 @@ function definingTrait(tokens:string[]) {
   return tokens.some((t,i)=>t==="as" && tokens[i+1]==="$" && tokens[i+2]==="crate");
 }
 
-function blockRules(rules:Rule[],args:string[],binding?:TextualMacro) {
+function blockRules(rules:Rule[],args:string[],binding?:TextualMacro,textual=binding) {
   // A function-local wrapper can forward an expression containing another
   // invocation. Match the wrapper first so discarded arguments stay opaque.
   if (binding?.local && rules.some(({expansion:e})=>e[0]==="{" && (e.includes("!") || args.includes("!")))) return true;
   if (binding && rules.some(({expansion:e})=>e.some((t,i)=>{
     if (t!=="!" || e[i-2]==="::") return false;
-    for (let prev=binding.previous;prev;prev=prev.previous)
-      if (prev.name===e[i-1]) return prev.rules.some(r=>r.expansion.includes("use"));
+    for (let prev=textual;prev;prev=prev.previous)
+      if (prev.name===e[i-1]) return prev!==binding && prev.rules.some(r=>r.expansion.includes("use"));
     return false;
   }))) return true;
   return rules.some(({expansion:e})=>
@@ -1105,7 +1105,7 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
       let binding=path.length===1 ? textual : undefined;
       while (binding && binding.name!==tokens[j]) binding=binding.previous;
       const args=tokens.slice(j+3,end-1);
-      if (!binding || blockRules(binding.rules,args,binding) || binding.def && (binding.def.expressionRules ?? binding.rules).some(r=>hasAbsolutePath(r.expansion)))
+      if (!binding || blockRules(binding.rules,args,binding,textual) || binding.def && (binding.def.expressionRules ?? binding.rules).some(r=>hasAbsolutePath(r.expansion)))
         (scope.blockCalls??=[]).push({path,args,frames:[...frames],textual,depth});
     }
     // An invocation's argument trees are not independent Rust blocks.
@@ -2285,15 +2285,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!rules) break;
         const projected=def && rules.some(r=>definingTrait(r.expansion));
         const forwarded=def && rules.some(({expansion:t})=>t.some((v,i)=>v==="$" && definingMacroCall(t,i)));
-        const scanBody=core || projected || blockRules(rules,args,binding);
+        const scanBody=core || projected || blockRules(rules,args,binding,call.textual);
         const absolute=(def ?? binding?.def) && rules.some(r=>hasAbsolutePath(r.expansion));
         if (!scanBody && !forwarded && !absolute) break;
         const origin=def ? macroOrigin(def.owner.crate,scope.crate) : "crate";
         const expanded=expandImports(rules,args,origin);
         if (!expanded) break;
         const callback=def ?? binding?.def;
-        if (callback && (absolute || expanded.includes(origin) && (projected && expanded.includes("as") || forwarded && expanded.includes("!"))))
-          recordMacroCall({scope,callback,args,tokens:expanded,frames:call.frames});
+        const imports=expanded.includes("use") && rules.some(r=>r.expansion.includes("use"));
+        if (callback && (imports || absolute || expanded.includes(origin) && (projected && expanded.includes("as") || forwarded && expanded.includes("!"))))
+          recordMacroCall({scope,callback,args,tokens:expanded,frames:call.frames,nested:depth>0});
         if (!scanBody) break;
         if ((expanded[0]==="{" && groupEnd(expanded,0)===expanded.length) || functionItem(expanded)) {
           const body=configure(expanded,scope.crate.cfg,true);
@@ -2325,7 +2326,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     expandedModules.set(scope,expansion);
     for (const item of scope.names.values()) item.expansion=expansion;
   }
-  type CallbackCall={scope:Scope;callback:SymbolDef;producer?:SymbolDef;args:string[];tokens:string[];frames?:Use[][]};
+  type CallbackCall={scope:Scope;callback:SymbolDef;nested?:boolean;producer?:SymbolDef;args:string[];tokens:string[];frames?:Use[][]};
   const callbackCalls=new WeakMap<Crate,CallbackCall[]>();
   function recordMacroCall(call:CallbackCall) {
     const owner=call.callback.owner.crate;
@@ -8700,12 +8701,25 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const dependents=new Map<Crate,Set<Crate>>();
       for (const crate of owners.values()) {
         if (crate.sourceRoot!==root || inactiveCfg.has(crate.cfg)) continue;
-        for (const dir of crate.dependencies.values()) {
-          const dep=owners.get(dir);
-          if (!dep) continue;
+        const link=(dep:Crate|undefined)=>{
+          if (!dep || dep===crate) return;
           const clients=dependents.get(dep) ?? new Set<Crate>();
           clients.add(crate);
           dependents.set(dep,clients);
+        };
+        for (const dir of crate.dependencies.values()) link(owners.get(dir));
+        // Backends can import compiler crates through the sysroot without
+        // a manifest edge. Use active extern declarations and retain the
+        // original crate name when the caller introduces a local alias.
+        if (!existsSync(crate.entry)) continue;
+        try {
+          const scope=rootScope(crate);
+          for(const u of scope.uses) if(u.extern) {
+            const name=u.path.at(-1)!;
+            if(!crate.dependencies.has(name)) link(crates.get(name));
+          }
+        } catch(error) {
+          if(!(error instanceof SyntaxError)) throw error;
         }
       }
       for (const dep of targets) for (const client of dependents.get(dep) ?? []) targets.add(client);
@@ -8715,7 +8729,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         visitTarget(target,scope=>expandDeclarations(scope,new Set()));
         callbackTargets.add(target);
       }
-      if (!template.derive && (template.definingCrate || template.absolute) && !blockTargets.has(target)) {
+      if (!template.derive && (template.directive || template.definingCrate || template.absolute) && !blockTargets.has(target)) {
         visitTarget(target,expandBlockCalls);
         blockTargets.add(target);
       }
@@ -8759,8 +8773,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!template.named && !depth && scope.file===from.file) continue;
         replay(scope,args,tokens,origin,{textual});
       }
-      for (const {scope,callback,producer,args,tokens,frames} of callbackCalls.get(from.crate) ?? []) {
-        if (scope.crate!==target || (requested && scope.file!==requested) || (!template.named && !producer && scope.file===from.file)) continue;
+      for (const {scope,callback,producer,args,tokens,frames,nested} of callbackCalls.get(from.crate) ?? []) {
+        if (scope.crate!==target || (requested && scope.file!==requested) || (!template.named && !producer && scope.file===from.file && !(nested && template.directive))) continue;
         if (callback.owner!==from || callback.name!==template.macro) continue;
         replay(scope,args,tokens,macroOrigin(from.crate,scope.crate),{producer:producer?.name,frames});
       }
@@ -8829,8 +8843,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function contextScope(from:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {
-    for (const name of context.modules) {
-      const next=child(from,name);
+    for (const [depth,name] of context.modules.entries()) {
+      const blockModule=context.blockModules?.get(depth);
+      const next=blockModule ? moduleConsumer(from,"",0,{modules:[name],blockModule}) : child(from,name);
       if (!next) return;
       from=next;
     }

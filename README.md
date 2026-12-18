@@ -271,6 +271,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 查詢巨集內的匯入時，將末段名稱、別名、`self`、`*` 或代入名稱的 `$` 位置傳給 `resolveMacroPathsAt`。例如 [declare_passes!](compiler/rustc_mir_transform/src/lib.rs) 的 `use $mod_name::$pass_name as _;`，選取 `_` 或 `$pass_name` 都能看到各次展開的來源。選取 `$mod_name` 可查詢對應模組，回傳的 `item.prefix` 為 `true`。前綴不會建立新的區域名稱，因此 `local` 為空字串。JSON 的 `bindingName` 會顯示實際名稱，例如 `AbortUnwindingCalls`。
 
+反查區塊內的巨集時，輔助巨集依呼叫位置可見的定義選擇。例如 [pat!](compiler/rustc_pattern_analysis/tests/common/mod.rs) 使用稍後才宣告的 `pats!`。若實際呼叫在兩個宣告之後，查詢 `pats!` 裡的 `Constructor` 可追到 [complexity.rs](compiler/rustc_pattern_analysis/tests/complexity.rs) 的七次呼叫。跨 crate 的查詢也會檢查入口的 `extern crate`，例如 GCC 後端透過它使用 `rustc_attr_ir::find_attr!`。
+
 使用 `bun tests/callback-audit.ts --bindings --expansions` 可查關聯型別約束。整樹抽查沿用上述來源和鎖檔設定，並加上 `--library=../rust/library --compiler-targets --test-entry=rustc_pattern_analysis/tests/intersection.rs` 來指定標準庫與共用測試模組的入口。對 `Interned<Self, Value = RegionKind<Self>>`，傳入 `Value` 的位置即可查到 `Interned` 的 `type Value;` 宣告。也可查詢 `IntoSliceIdx<I, [T], Output: RangeBounds<usize>>` 的 `Output`。查詢會沿 trait 別名與父 trait 找出唯一來源，不驗證等號右側的型別或冒號後的條件。
 
 `resolvePathAt` 也沿泛型約束和父 trait 查詢方法與關聯常數。例如 [收集 token](compiler/rustc_parse/src/parser/attr_wrapper.rs) 的 `R: HasTokens` 讓 `R::SUPPORTS_CUSTOM_INNER_ATTRS` 可追到 [HasAttrs](compiler/rustc_ast/src/ast_traits.rs)。多條路徑指向同一個宣告時只計一次，指向不同宣告時報歧義。巢狀函式採用簽名所在區塊可見的匯入，函式內部的同名匯入不會改變原有約束。
@@ -687,7 +689,7 @@ bun src/compiler-audit.ts --library=../rust/library --registry="$cache" \
 也可以沿用相同快取，核對每個啟用檔案的匯入位置。每個實體檔案只選一個入口。共用測試模組由 `--test-entry` 指定入口，多個目標的名稱解析仍由整樹稽核分別檢查。
 
 ```sh
-bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --json \
+bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions --json \
   --test-entry=rustc_pattern_analysis/tests/complexity.rs \
   --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
@@ -699,6 +701,8 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --json \
 ```
 
 `located` 計算已確認來源的匯入，別名和原名共用一筆。`deferred` 另列未直接解析的原文位置，其中 `template` 表示宣告式巨集樣板。用前面的巨集盤點核對實際呼叫。`failures` 和 `graphErrors` 分別列出位置及模組圖的問題。將架構改成 `x64` 可核對另一個目標。
+
+加上 `--expansions` 會逐一反查樣板內各匯入名稱，包含群組、萬用匯入與代入的名稱。`expansions.calls` 計算各名稱的展開次數，因此同一個呼叫若帶入三個名稱會計三次。`incomplete` 記錄有展開卻未全部定位的項目，並使指令回傳非零狀態。`unobserved` 另計在本次選定的入口未觀察到展開的位置。這些位置不計入成功數。
 
 只有本地產生器可追蹤到的名稱，且版本、檔名、完整 Rust 路徑、公開宣告種類、行號與啟用條件均符合，才採用這份證據。稽核會重算來源 SHA-256 檢查快取內容，這個雜湊由下載工具計算，沒有來自鎖定檔的獨立簽章。請只使用可信來源建立的快取。
 

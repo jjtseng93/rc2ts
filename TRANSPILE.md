@@ -3994,3 +3994,20 @@ Linux arm64 的 2,264 檔確認 40,581 筆，x64 的 2,275 檔確認 40,584 筆�
 整檔翻譯遇到的 retag.rs 診斷已確認能定位 Rvalue 和 WithRetag。剩餘問題是 matches! 對多種帶資料變體的表示。本次未改動 compiler 或 TS 產物，未重跑 Native AOT。
 
 43 項相關測試、697 個斷言及 322 檔嚴格型別檢查通過。
+
+## 2026-12-18 · 逐處反查 compiler 的匯入樣板（已驗證）
+
+原本只比對巨集名稱，無法保證從每個匯入位置都能追到呼叫端。現在 import-position-audit.ts 加入 --expansions。群組匯入依名稱分別計數，宣告式巨集和 quote 樣板都沿實際引數核對。找不到具體呼叫的名稱列為 unobserved。有展開但來源未定位的紀錄列為 incomplete，指令會失敗。
+
+修正以下反查問題。
+
+- 保留產生函式的展開層數，讓函式裡的輔助巨集可以回到原始樣板。兩架構都追到 118 處 DepKind、2 處 DepTrackingHash 和 65 處 InlineAsmType 的萬用匯入。
+- 區塊內的模組使用該次展開的內容。sty_debug_print! 生成的 inner 能查到 ty、TyCtxt 與 InternedInSet。另以不同區塊和外層同名模組驗證隔離。
+- 輔助巨集依呼叫點的文字作用域選擇。complexity.rs 的 pat! 現在會帶入稍後宣告的 pats!。九組 Linux 稽核涵蓋 2,277 檔，arm64、x64 各增加七次呼叫、每次六個名稱，共 42 筆。移除這些新增紀錄與對應計數後，九份報告與上版相同。
+- 跨 crate 反查會讀取啟用中的 extern crate。補上 GCC 後端經由 sysroot 引入的 find_attr!，兩種架構都能從 AttributeKind 的星號回查到 262 筆。
+
+Linux arm64、x64 各有 48 處樣板指令、68 個匯入名稱。兩份逐位置報告一致，60 個名稱在 compiler 內的 8,316 筆展開均定位。其餘 8 個名稱均屬於 run_driver!，未計入 compiler 的展開數。將 ../rust/tests/ui-fulldeps/rustc_public 的原始測試檔放在暫存來源樹中，依各檔 extern crate 提供依賴，使用 2024 edition。arm64 的 35 檔共 41 次呼叫，x64 的 36 檔共 42 次呼叫，每次均反查到全部八個名稱。另核對兩種架構停用 unix 時的 flock/unsupported.rs 三個匯入。Windows 的 rustc_driver 入口各涵蓋 1,881 檔，無匯入錯誤。
+
+兩架構的整樹暫存翻譯仍為 43 份完整檔案，TS 樹與 2,234 筆診斷逐一比對均未改變。生成的 tsconfig 有 225 條路徑，全部有對應檔案。ARM64 和 QEMU x64 的 Bun 均成功載入 67 個非宣告 TS 模組。tests/aot.ts 在 Bun、ARM64 Native AOT 與 QEMU x64 Bun 均印出 entry + case OK。ARM64 的 --explain=json 為 causes 0，這次沒有建置 x64 原生執行檔。
+
+152 項相關測試及 322 檔嚴格檢查通過。補充測試另核對備援模組、匿名匯入、無 manifest 邊的重新命名、程序巨集插值與缺少依賴時的錯誤回報。

@@ -9848,6 +9848,16 @@ fn two() { rustc_public::run_with_tcx!(args, callback); }`,
         "rustc_middle::ty::TyCtxt","rustc_interface::interface","rustc_public::rustc_internal",
         "rustc_public::CompilerError","std::ops::ControlFlow"])
       expect(rows.filter(r=>r.path===path)).toHaveLength(2);
+    const definition="rustc_public/src/rustc_internal.rs";
+    for (const name of ["Callbacks","Compilation","compiler_entrypoint","TyCtxt","interface;","rustc_internal;","CompilerError;","ControlFlow;"]) {
+      const offset=sources[definition].indexOf(name,sources[definition].indexOf("use rustc_driver::"));
+      const hits=m.resolveMacroPathsAt(join(src,definition),offset);
+      expect(hits).toHaveLength(2);
+      for (const hit of hits) {
+        expect(hit.caller).toBe(join(src,"client/src/lib.rs"));
+        expect(hit.item?.name).toBe(name.replace(";",""));
+      }
+    }
     expect(m.audit().records.filter(r=>r.file==="client/src/lib.rs")).toEqual(rows);
   });
 });
@@ -9916,6 +9926,10 @@ fn example() {
 }`,
   },async(src,out)=>{
     const m=moduleIndex(src,out);
+    const file=join(src,"rustc_attr_ir/src/lib.rs"),offset=macro.indexOf("*;",macro.indexOf("use $crate::AttributeKind"));
+    const expanded=m.resolveMacroPathsAt(file,offset);
+    expect(expanded).toHaveLength(6);
+    for (const site of expanded) expect(site.item).toMatchObject({file,name:"AttributeKind",glob:true});
     const rows=m.audit().records.filter(r=>r.file==="client/src/lib.rs" && r.path.endsWith("AttributeKind::*"));
     expect(rows.map(r=>[r.status,r.detail])).toEqual(Array(6).fill(["resolved","rustc_attr_ir/src/lib.rs"]));
   });
@@ -18781,6 +18795,12 @@ test("compiler pattern helpers probe the numeric field arm with the original tes
   const pat=join(root,"rustc_pattern_analysis/src/pat.rs");
   for(const arch of ["arm64","x64"]) {
     const idx=moduleIndex(root,"output",hostCfg(arch,"linux"),undefined,undefined,[],undefined,undefined,undefined,targets);
+    const uses=macros.indexOf("use rustc_pattern_analysis::{",macros.indexOf("macro_rules! pats"));
+    for(const [name,provider] of [["Constructor",constructor],["IndexedPat",pat]]) {
+      const hits=idx.resolveMacroPathsAt(common,macros.indexOf(name,uses),file);
+      expect(hits).toHaveLength(7);
+      for(const hit of hits) expect(hit.item).toMatchObject({name,file:provider});
+    }
     const paths=(args?:string[])=>{
       const result=idx.resolveMacroInvocationImportsAt(file,at,{args});
       expect(result?.unresolved).toEqual([]);
@@ -19319,6 +19339,15 @@ test("procedure macro inventory resolves interpolated use paths through aliases 
     expect(report).toMatchObject({calls:2,located:2,missing:0,providers:4});
     expect(report.records.flatMap((r:{calls:{imports:{path:string[]}[]}[]})=>r.calls[0].imports.map(row=>row.path))).toEqual([
       ["crate","source","Index"],["crate","source","First"],["crate","source","Second"],["crate","source","Other"]]);
+    const positions=Bun.spawnSync([process.execPath,join(import.meta.dir,"import-position-audit.ts"),"--expansions","--json"],
+      {cwd:join(root,"..")});
+    const audit=JSON.parse(positions.stdout.toString());
+    // The fixture has no dependency sources for the parser itself.
+    // Missing providers must remain visible even when replay succeeds.
+    expect(positions.exitCode).toBe(1);
+    expect(audit.failures.map((f:{error:string})=>f.error)).toEqual([
+      "proc_macro2::Span","proc_macro2::TokenStream","quote::quote","syn::parse","syn"]);
+    expect(audit.expansions).toEqual({leaves:3,calls:4,located:4,unobserved:1,incomplete:[]});
     const repeated=template.indexOf("#const_name as _");
     expect(index.resolveQuotePathsAt(file,repeated,caller).map(row=>[row.occurrence,row.item?.name]))
       .toEqual([[0,"First"],[1,"Second"]]);
@@ -19410,4 +19439,103 @@ test("import replay respects aliases introduced by the transcriber and refuses i
     expect(idx.resolveImportAt(file,source.indexOf("Single"))).toMatchObject({name:"Thing",inline:["left"]});
     expect(idx.resolveImportAt(file,source.indexOf("Mixed"))).toBeUndefined();
   });
+});
+
+test("a wrapper resolves its import helper at the call, including later definitions and shadowing",async()=>{
+  const source=`
+    mod left { pub struct Item; }
+    mod right { pub struct Item; }
+    macro_rules! wrap { () => {{ helper!(); }} }
+    macro_rules! helper { () => {{ use crate::left::Item; }} }
+    fn first() { wrap!(); }
+    macro_rules! helper { () => {{ use crate::right::Item; }} }
+    fn second() { wrap!(); }
+    fn hidden() { macro_rules! helper { () => {} } wrap!(); }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for(const name of ["left","right"]) {
+      const offset=source.indexOf("Item;",source.indexOf("use crate::"+name));
+      const hits=idx.resolveMacroPathsAt(file,offset);
+      expect(hits).toHaveLength(1);
+      expect(hits[0].item).toMatchObject({file,inline:[name],name:"Item"});
+    }
+    expect(idx.audit().records.filter(r=>r.path.endsWith("::Item")).map(r=>r.path).sort())
+      .toEqual(["crate::left::Item","crate::right::Item"]);
+  });
+});
+
+test("a macro's block module keeps its own use tree apart from a module of the same name",async()=>{
+  const source=`
+    mod inner { pub struct Existing; }
+    macro_rules! generate { ($ty:ident) => {{
+      mod inner {
+        pub struct $ty;
+        use self::$ty as Local;
+        use super::inner::Existing;
+      }
+    }} }
+    fn first() { generate!(One); }
+    fn second() { generate!(Two); }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const hits=(needle:string)=>idx.resolveMacroPathsAt(file,source.lastIndexOf(needle));
+    expect(hits("Local").map(row=>row.item?.name)).toEqual(["One","Two"]);
+    expect(hits("Existing;").map(row=>row.item?.inline)).toEqual([["inner"],["inner"]]);
+    expect(idx.resolvePath(file,["inner","One"])).toBeUndefined();
+  });
+});
+
+test("compiler macro definitions replay imports from generated functions and block-local modules",()=>{
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex("compiler","output",hostCfg(arch));
+    for(const [file,needle,count] of [
+      ["rustc_metadata/src/rmeta/decoder/cstore_impl.rs","use rustc_middle::dep_graph::DepKind",118],
+      ["rustc_session/src/options.rs","use crate::config::dep_tracking::DepTrackingHash",2],
+      ["rustc_middle/src/ty/context.rs","use crate::ty::context::InternedInSet",1],
+      ["rustc_target/src/asm/mod.rs","use super::InlineAsmType::*",65],
+    ] as const) {
+      const src=join(process.cwd(),"compiler",file);
+      const offset=readFileSync(src,"utf8").indexOf(needle)+needle.lastIndexOf("::")+2;
+      const rows=idx.resolveMacroPathsAt(src,offset);
+      expect(rows.length).toBe(count);
+      expect(rows.every(row=>row.item && !row.error)).toBeTrue();
+    }
+  }
+});
+
+test("exported import templates find renamed extern crate clients without a manifest edge",async()=>{
+  const source=`#[macro_export] macro_rules! choose {
+    () => {{ use $crate::Item; }}
+  }
+  pub struct Item;`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":source,
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`#![feature(rustc_private)]
+      extern crate library as internal;
+      fn active() { internal::choose!(); }
+      #[cfg(any())] fn disabled() { internal::choose!(); }`,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out);
+    const file=join(root,"library/src/lib.rs"),caller=join(root,"demo/src/lib.rs");
+    const hits=idx.resolveMacroPathsAt(file,source.indexOf("Item;"));
+    expect(hits).toHaveLength(1);
+    expect(hits[0]).toMatchObject({caller,item:{name:"Item",file,kind:"struct"}});
+  });
+});
+
+test("import positions include the fallback file-lock module when unix is disabled",()=>{
+  const root=join(process.cwd(),"compiler");
+  const src=join(root,"rustc_data_structures/src/flock.rs"),fallback=join(root,"rustc_data_structures/src/flock/unsupported.rs");
+  const profile=sourceOptions(["--without-cfg=rustc_data_structures:unix"]).targets;
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch,"linux"),undefined,"../rust/library",[],undefined,undefined,undefined,profile);
+    const selected=idx.resolveFileImports(src).bindings.filter(r=>r.directive.local==="fallback");
+    expect(selected).toHaveLength(1);
+    expect(selected[0].item).toMatchObject({name:"unsupported",file:fallback});
+    const {bindings,skipped}=idx.resolveFileImports(fallback);
+    expect(skipped).toEqual([]);
+    expect(bindings.map(r=>r.item?.path.join("::"))).toEqual(["std::fs::File","std::io","std::path::Path"]);
+    for (const row of bindings) expect(idx.resolveImportAt(fallback,row.offset)).toEqual(row.item);
+  }
 });
