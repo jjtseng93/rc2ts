@@ -297,6 +297,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 `resolveMacroInvocationImportsAt(file, offset)` 可直接傳入巨集路徑起點的 JavaScript 字串索引。它會從 Rust 原始碼擷取參數，依區塊內的 use 別名、macro_rules 宣告順序、子模組宣告時可見的巨集和 cfg 選擇定義。 `#[macro_use]` 模組帶出的名稱只從該模組宣告後開始可見，後續的同名 macro_rules 可以再覆蓋它。
 
+若巨集展開為區塊，區塊內宣告的模組使用獨立作用域。`self` 從該模組查找，`super` 回到外層模組。同名區塊模組不會覆蓋呼叫端既有的子模組。
+
 當呼叫形式為 `producer! { callback! }` 且能從程序巨集取得回呼參數，位置查詢會在呼叫端查找回呼並套用該組參數。`producer` 記錄產生參數的巨集，`selected` 列出回呼選到的規則。`imports[].modules` 記錄展開後的相對子模組路徑，讓 `super::*` 及一般匯入使用正確的模組作用域。例如 [query_vtables.rs](compiler/rustc_query_impl/src/query_vtables.rs) 的 `execute_query_incr` 從對應查詢的模組取得 `Key` 和 `Value`。
 
 巨集樣板內的呼叫可用 `resolveMacroPathsAt(file, offset, undefined, true)` 查詢。每個呼叫位置的 `invocationImports` 會保留該次具體參數所選的規則。執行 `bun tests/macro-import-audit.ts --macro=find_attr --arch=x64 --json` 並附上來源參數，可按呼叫名稱抽查整棵 compiler。這項抽查按原始碼拼寫搜尋，不追蹤改名後的其他拼寫。`$crate` 輔助呼叫由外層追蹤。未定位的呼叫或匯入都會計入 `missing`，無匯入的有效規則會獨立計入呼叫數。

@@ -8049,6 +8049,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   // These are conditional on the selected arm. Keep them separate from
   // the resolved imports of the caller until actual arguments are known.
+  const blockModuleIds=new Map<string,number>();
   function importRows(scope:Scope,macro:string,rule:number,uses:RuleUse[],outer:Use[][]=[]) {
     type Entry={macro:string;rule:number;path:string[];local:string;glob:boolean;modules?:string[];
       provider?:string;kind?:string;error?:string};
@@ -8059,7 +8060,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         let consumer=scope;
         if(use.modules?.length) {
           row.modules=use.modules;
-          for(const name of use.modules) {
+          for(const [i,name] of use.modules.entries()) {
+            // A module declared inside a macro block has the caller as
+            // its parent, but is not a child accessible by module path.
+            if(!i && use.blockModule) {
+              const key=JSON.stringify([macro,rule,use.blockModule]);
+              let id=blockModuleIds.get(key);
+              if(id===undefined) blockModuleIds.set(key,id=blockModuleIds.size);
+              consumer=scopeFor(scope.file,scope.crate,join(scope.dir,name),scope,
+                [...scope.inline,"#macro"+id,name],use.blockModule);
+              continue;
+            }
             expandDeclarations(consumer,new Set());
             const sub=child(consumer,name);
             if(!sub) throw new SyntaxError("無法定位巨集產生的模組 "+name);

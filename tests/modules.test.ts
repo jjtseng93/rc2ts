@@ -18479,3 +18479,29 @@ test("positioned invocations follow macro_use modules only after declaration",as
     }
   });
 });
+
+test("block macro modules resolve local siblings without leaking into the parent",async()=>{
+  const source=`
+    pub struct Parent;
+    mod inner { pub struct Unrelated; }
+    macro_rules! wrap {
+      ($member:ident) => {{
+        mod inner {
+          pub struct $member;
+          use super::Parent;
+          use self::$member as Own;
+          mod child { use super::$member; }
+        }
+      }};
+    }
+    fn run() { wrap!(Left); wrap!(Right); }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    for(const member of ["Left","Right"]) {
+      const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf("wrap!("+member));
+      expect(result?.imports.map(r=>[r.local,r.provider])).toEqual([["Parent",file],["Own",file],[member,file]]);
+      expect(idx.resolvePath(file,["inner",member])).toBeUndefined();
+    }
+    expect(idx.resolvePath(file,["inner","Unrelated"])?.file).toBe(file);
+  });
+});

@@ -10,12 +10,12 @@ export type Rule = {pattern: string[]; expansion: string[]};
 const opener = (s: string) => ["(","[","{"].includes(s);
 const repeats = (s: string) => ["*","+","?"].includes(s);
 
-export type RuleUse=Use & {modules?:string[];ordinary?:boolean};
+export type RuleUse=Use & {modules?:string[];blockModule?:string[];ordinary?:boolean};
 
 // Inventory potential imports in a rule without inventing values for
 // metavariables. Never inspect tokens consumed by a different macro.
 export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string) {
-  const modules:{name:string;end:number}[]=[];
+  const modules:{name:string;end:number;body?:string[]}[]=[];
   const uses:RuleUse[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[]}[]=[];
   const tokens=expanded ? configure(rule.expansion,flags,true,true) : rule.expansion;
   const site=(token:string)=>token==="$crate" ? "crate" : token?.startsWith("$crate:") ? token : undefined;
@@ -27,8 +27,12 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
   let attrs:number|undefined;
   for(let i=0;i<tokens.length;) {
     while(modules.length && modules.at(-1)!.end<=i) modules.pop();
-    if(expanded && tokens[i]==="mod" && identifierToken(tokens[i+1]) && tokens[i+2]==="{")
-      modules.push({name:identifierName(tokens[i+1]),end:groupEnd(tokens,i+2)});
+    if(expanded && tokens[i]==="mod" && identifierToken(tokens[i+1]) && tokens[i+2]==="{") {
+      const end=groupEnd(tokens,i+2);
+      const block=!modules.length && tokens[0]==="{" && groupEnd(tokens,0)===tokens.length;
+      const body=block ? tokens.slice(i+3,end-1).map(t=>t==="$crate" ? "crate" : t) : undefined;
+      modules.push({name:identifierName(tokens[i+1]),end,body});
+    }
     if(tokens[i]==="#" && tokens[i+1]==="[") {
       attrs ??= i;
       i=groupEnd(tokens,i+1);
@@ -57,7 +61,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
           const root=site(item.path[0]);
           if(!expanded && !root) continue;
           if(root===local) item.path[0]="crate";
-          uses.push({...item,ordinary:!root,modules:modules.length ? modules.map(m=>m.name) : undefined});
+          uses.push({...item,ordinary:!root,blockModule:modules[0]?.body,modules:modules.length ? modules.map(m=>m.name) : undefined});
         }
       }
       i=end;
