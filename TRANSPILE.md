@@ -4509,7 +4509,7 @@ ARM64 整合入口初測 285 個 causes。動態索引和測試程式直接輸�
 
 ### Hello World 從 MIR 到機器碼
 
-已完成最小路徑。執行 `bun src/rustc.ts examples/hello.rs > hello.ll` 後，LLVM 19 可以直接組譯、驗證及產生機器碼。翻譯器和 TypeScript 版編譯入口都只用 Bun。外部 LLVM 工具只處理已經產生的 IR。重建與執行方式見 [README](README.md#用翻譯後的-rustc-編譯-hello-world)。
+已完成最小路徑。執行 `bun src/rustc.ts examples/hello.rs > hello.ll` 後，LLVM 19 可以直接組譯、驗證及產生機器碼。翻譯器和 TypeScript 版編譯入口都只用 Bun。外部 LLVM 工具只處理已經產生的 IR。重建與執行方式見 [開發指南](DEVELOPMENT.md#用翻譯後的-rustc-編譯-hello-world)。
 
 | 上游來源 | 選取範圍 | 片段相似度 |
 |---|---|---|
@@ -4575,3 +4575,36 @@ clang -Wno-override-module "$root/hello.ll" -o "$root/hello" && "$root/hello"
 Git 的 compiler/ 保存上游快照。整樹翻譯時依相對路徑複製 rustc_error_codes/src/error_codes/E 加四位數字的 Markdown 文件，完整掃描後清除上游已刪除的錯誤碼。局部 crate 翻譯不變更文件。--explain 與 --build-aot 均從 output/ 讀取。npm 以 .npmignore 排除頂層 compiler/，保留 output/@deps/compiler/。
 
 ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT、標準庫及三份鎖檔的快取重新翻譯，43 個完整檔案成功，2,234 個尚未支援。另以片段產生器重建 55 個片段。154 個整樹 TS 產物（含輔助宣告）及 55 個片段皆與原本內容相同。暫存樹的 tsconfig 只有指向 src/compat.ts 的相對位置不同，因此保留專案的相對路徑。另重建標準庫巨集資料，並同步 518 份錯誤碼說明。
+
+## 早期翻譯示範與里程碑
+
+以下保留專案初期的範例與當時的支援範圍。最新使用方式見 [README](README.md#快速開始)。
+
+### 第一個 rustc 模組示範
+
+執行 `bun run rc2ts compiler/rustc_ast/src/entry.rs` 會產生 [entry.ts](output/rustc_ast/src/entry.ts)。這個模組可以判斷函式是否為入口候選。翻譯限制、處理狀態和驗證指令見 [TRANSPILE.md](TRANSPILE.md)。
+
+### 第一階段的 Hello World 與單檔翻譯器
+
+已完成第一階段的 Hello World 編譯路徑。[單檔測試](DEVELOPMENT.md#單檔翻譯器的基本測試)的 `hello.ts` 僅用於驗證翻譯器。
+
+第一版用 TypeScript 解析單一 `fn main()`，函式內可使用多個接受雙引號字串常值的 `println!`。這個範例尚不支援格式化參數或區域變數。遇到不支援的敘述會報錯並停止寫入。
+
+### HIR 訪問器的靜態項目
+
+可查看 [nested_filter.rs](compiler/rustc_middle/src/hir/nested_filter.rs) 與[翻譯結果](output/rustc_middle/src/hir/nested_filter.ts)。這個模組透過跨 crate 的 trait 和本地重新匯出的型別，決定 HIR 訪問器要走訪哪些巢狀項目。翻譯後可用 `OnlyBodies.INTER` 等常數讀取設定，並用 `OnlyBodies.MaybeTyCtxt<T>` 表示關聯型別。這一階段只輸出這些靜態項目，尚未翻譯訪問器本身。
+
+## 整樹翻譯進度
+
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各完成 43／2,277 檔。下表記錄先前分階段加入依賴時的結果。
+
+| 來源設定 | 完整檔案數 | 新增的翻譯 |
+| --- | ---: | --- |
+| 只提供 compiler | 19 | 包含 SSA 後端的六份 trait 和 rustc_middle 的 [util/mod.rs](compiler/rustc_middle/src/util/mod.rs)、[util/bug.rs](compiler/rustc_middle/src/util/bug.rs) |
+| 加入 synstructure 0.14.0 | 23 | [allocator.rs](compiler/rustc_ast/src/expand/allocator.rs)、[diagnostic_items.rs](compiler/rustc_attr_ir/src/diagnostic_items.rs)、[collapse_macro_debug_info.rs](compiler/rustc_structures/src/collapse_macro_debug_info.rs)、[dependency_format.rs](compiler/rustc_middle/src/middle/dependency_format.rs) |
+| 再加入 object 0.39.1 | 24 | [avr.rs](compiler/rustc_target/src/spec/base/avr.rs) |
+| 完整依賴設定，含 library 與 rustc-hash 2.1.4 | 30 | [write.rs](compiler/rustc_codegen_ssa/src/traits/write.rs)、[misc.rs](compiler/rustc_codegen_ssa/src/traits/misc.rs)、[debuginfo.rs](compiler/rustc_codegen_ssa/src/traits/debuginfo.rs)、[asm.rs](compiler/rustc_codegen_ssa/src/traits/asm.rs)、[type_.rs](compiler/rustc_codegen_ssa/src/traits/type_.rs)、[typetree.rs](compiler/rustc_ast/src/expand/typetree.rs) |
+
+目前整樹預設能翻譯 19 個檔案，包含 [rustc_public](compiler/rustc_public/src/unstable/internal_cx/helpers.rs) 和 [rustc_public_bridge](compiler/rustc_public_bridge/src/context/helpers.rs) 的 helpers.rs、GCC 後端的 [coverageinfo.rs](compiler/rustc_codegen_gcc/src/coverageinfo.rs)、SSA 後端的 [intrinsic.rs](compiler/rustc_codegen_ssa/src/traits/intrinsic.rs)、[consts.rs](compiler/rustc_codegen_ssa/src/traits/consts.rs)、[abi.rs](compiler/rustc_codegen_ssa/src/traits/abi.rs)、[statics.rs](compiler/rustc_codegen_ssa/src/traits/statics.rs)、[coverageinfo.rs](compiler/rustc_codegen_ssa/src/traits/coverageinfo.rs) 和 [declare.rs](compiler/rustc_codegen_ssa/src/traits/declare.rs)，以及 [def_use.rs](compiler/rustc_borrowck/src/def_use.rs)、 [unicode.rs](compiler/rustc_ast/src/util/unicode.rs)、[conversions.rs](compiler/rustc_codegen_llvm/src/llvm/conversions.rs) 和只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。
+
+完整依賴設定下，SSA 的 [traits](compiler/rustc_codegen_ssa/src/traits) 有 13 個子模組，其中 11 個已完整翻譯。`backend.rs` 和 `builder.rs` 還沒完成，因此 `traits/mod.rs` 的完整重新匯出也仍在等待。以 [write.ts](output/rustc_codegen_ssa/src/traits/write.ts) 為例，`WriteBackendMethods` 保留預設方法，`WriteBackendMethods.Static<Self>` 描述實作端要提供的關聯函式。這份介面沒有實作 LLVM 或 GCC 的 LTO 演算法。
