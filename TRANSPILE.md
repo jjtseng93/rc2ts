@@ -4191,3 +4191,9 @@ PResult 以成功值表示，失敗拋出 SyntaxError，尚未翻譯錯誤復原
 從 token.rs 的 break_two_token_op 讀出所有拆分規則，保留 Rust 模式字串並在模組載入時轉為數字查表。直接展開為帶 K 前綴的陣列只有 58.77%，保留模式後片段 61.57%。列舉以動態鍵查找使原生 AOT 有一個 unknown-object，改為 Map 後消除。parser/mod.rs 加入 break_and_eat 和 eat_lt，片段 60.82%。只在拆 ASCII 運算子時使用一位元組的 start_point。名字後的 <<= 可依序拆出兩個 <，保留各自的 UTF-8 位置與游標狀態。
 
 114 檔 strict，4 個測試檔 31 項通過。ARM64 原生 causes 0、unknown 0、guarded 0、proven 425。QEMU x64 Bun 的 hello.rs 結果一致。此步僅檢查泛型起點，還沒翻譯泛型參數。
+
+### 無泛型、無契約和無 where 子句的函式宣告
+
+`bun src/generics-fragment.ts` 翻譯 generics.rs 的 parse_generics、parse_contract、parse_contract_requires、parse_contract_ensures、parse_where_clause 及 parse_where_clause_common。只選取缺省分支，遇到泛型、路徑分隔符、契約或 where 會拋出 SyntaxError。尚未支援泛型參數、契約運算式和 where 條件。測試驗證名字後的空泛型範圍和括號後的空條件範圍皆使用前一個 token 結束的位元組位置。
+
+最初片段 49.51%。改由 src/parser.ts 共用匯入，檢查上游模組解析位置，保留 ThinVec.new() 和 PResult，以 this 直接呼叫，片段 60.71%。相似度只計產生的 generics.partial.ts。共用 Some 和 Box.new 使原生推論混合 token 與 AST，causes 3。解析器使用獨立的 Some 和靜態 Box.new 後 ARM64 原生 causes 0、unknown 0、guarded 0、proven 437。118 檔 strict，15 個測試檔 89 項通過。ARM64 Bun、ARM64 原生與 QEMU x64 Bun 在 hello.rs、根路徑和中文 emoji 範例結果一致。測試入口仍負責依序呼叫各解析方法。

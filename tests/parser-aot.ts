@@ -5,7 +5,7 @@ import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
 import { ParseSess } from "../src/parse-compat";
 import { TokenKind as K } from "../output/rustc_ast/src/token.partial";
-import { Parser } from "../output/rustc_parse/src/parser/stmt.partial";
+import { Parser } from "../output/rustc_parse/src/parser/generics.partial";
 import { exp,TokenType } from "../output/rustc_parse/src/parser/token_type.partial";
 
 const text=String(await new Response(Bun.stdin).text());
@@ -16,8 +16,10 @@ if (p.num_bump_calls!==0 || p.check(exp.Semi) || !p.expected_token_types.contain
 if (!p.eat_keyword(exp.Fn) || !p.expected_token_types.is_empty()) throw Error("keyword");
 if (!p.check_ident()) throw Error("name");
 const name=p.parse_ident();
-if(p.eat_lt())throw SyntaxError("unsupported generics");
+const generics=p.parse_generics();
 p.parse_paren_comma_seq<never>(()=>{throw new SyntaxError("unsupported parameter");});
+if(p.parse_contract()!==null)throw Error("contract");
+generics.where_clause=p.parse_where_clause();
 const block=p.parse_block();
 if(!p.check(exp.Eof) || psess.diagnostics.length)throw Error("invalid input");
 function readLiteral(k:TokenKindValue){
