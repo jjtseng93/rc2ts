@@ -5,7 +5,7 @@ import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
 import {ParseSess} from "../src/parse-compat";
 import {TokenKind as K,Token,IdentKind,LitKind,Lit} from "../output/rustc_ast/src/token.partial";
 import {Spacing,TokenStream,TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
-import {Parser,Recovery,Capturing} from "../output/rustc_parse/src/parser/mod.partial";
+import {Parser,Recovery,Capturing,Trailing} from "../output/rustc_parse/src/parser/mod.partial";
 import {exp,TokenType as T} from "../output/rustc_parse/src/parser/token_type.partial";
 import {Pair,Quad,Vec} from "../src/stream";
 
@@ -126,4 +126,26 @@ test("parse_tokens stops before the enclosing delimiter and preserves spacing",(
   expect(()=>p.parse_token_tree()).toThrow();
   expect(p.eat(exp.CloseBrace)).toBe(true);
   expect(()=>p.clone_enclosing_delim()).toThrow();
+});
+
+test("comma sequences consume both delimiters and preserve trailing separators",()=>{
+  for(const [text,names,trailing] of [
+    ["()",[],Trailing.No],
+    ["(one)",["one"],Trailing.No],
+    ["(one,名字)",["one","名字"],Trailing.No],
+    ["(one,名字,)",["one","名字"],Trailing.Yes],
+  ] as const) {
+    const p=parse(text+";");
+    const [values,actual]=p.parse_paren_comma_seq(parser=>parser.parse_ident().name);
+    expect(values).toEqual([...names]);
+    expect(actual).toBe(trailing);
+    expect(p.token.kind).toBe(K.Semi);
+  }
+});
+
+test("missing separator or opening delimiter is rejected without recovery",()=>{
+  for(const text of ["(one two)","[one]"]) {
+    const p=parse(text);
+    expect(()=>p.parse_paren_comma_seq(parser=>parser.parse_ident())).toThrow(SyntaxError);
+  }
 });

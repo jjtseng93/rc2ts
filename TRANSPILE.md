@@ -4179,3 +4179,9 @@ token.rs 加入 ident_of_kind_is_reserved 與 Token 的關鍵字判斷。實例�
 stmt.rs 現在由 parse_block 經 parse_inner_attrs_and_block、parse_block_common、parse_block_tail、parse_full_stmt、parse_stmt_without_recovery 和 parse_stmt_path_start 進入 parse_stmt_mac。測試程式不再讀取區塊內的語法。無屬性且沒有強制收集時，依 attr_wrapper.rs 的 collect_tokens 快速分支取閉包結果的第一個欄位。初版直接展開閉包為 59.60%，保留閉包範圍及 pub(super) 的方法可見性後為 60.14%。未翻譯屬性解析、巨集替換、完整錯誤復原、項目與非巨集運算式。只接受空陳述式與受支援的巨集陳述式，顯式要求收集時拋錯。測試程式仍處理 fn、名稱和空參數，尚未進入 item.rs。
 
 原生初測 causes 6。讓 StmtKind 的空變體和帶資料變體都具有 tag、data，測試中將處理單一陳述式的函式與迴圈分開，驗證 PathSegment 型別。ast.rs 片段 60.29%。114 檔 strict、14 個測試檔 82 項通過。parser ARM64 原生 causes 0、unknown 0、guarded 0、proven 397。hello.rs 區塊 [10,44)，巨集 [16,41)，含分號的陳述式 [16,42)。ARM64 Bun、ARM64 原生與 QEMU x64 Bun 在 hello.rs、根路徑及含中文和 emoji 的五陳述式範例上結果一致。
+
+### 共用逗號序列解析
+
+`bun src/parser-fragment.ts` 從 parser/mod.rs 翻譯 SeqSep、expect 系列和 parse_paren_comma_seq 到 parse_seq_to_before_tokens 的呼叫鏈。以具名物件承接 tuple 的候選片段 59.26%。保留 PResult、FnMut、ThinVec 型別與 tuple 後 60.81%，原生 AOT 在 token_eq 讀取兩個 tag 時有 2 個 unknown-object。透過現有 check_noexpect 比較 token，最終片段 60.51%，ARM64 原生 causes 0、unknown 0、guarded 0、proven 409。
+
+PResult 以成功值表示，失敗拋出 SyntaxError，尚未翻譯錯誤復原。測試涵蓋空清單、多個識別字、尾端逗號、缺逗號和錯誤括號。114 檔 strict、14 個測試檔 84 項通過。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 在 hello.rs、根路徑及含中文與 emoji 的五陳述式輸入上輸出一致。測試入口已交給共用解析器處理空括號，仍自行處理 fn 和名稱，遇非空函式參數會拒絕。尚未接上 function.rs 的 parse_fn_params。

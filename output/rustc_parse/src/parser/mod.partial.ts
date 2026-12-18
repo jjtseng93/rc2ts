@@ -27,6 +27,20 @@ export enum Trailing {
     Yes,
 }
 
+type PResult<T> = T;
+type FnMut<P,T> = (p:P) => T;
+type ThinVec<T> = T[];
+enum Recovered { No }
+class SeqSep {
+    constructor(public sep: Option<ExpTokenPair>, public trailing_sep_allowed: boolean) {}
+    static trailing_allowed(sep: ExpTokenPair): SeqSep {
+        return new SeqSep(sep, true);
+    }
+    static none(): SeqSep {
+        return new SeqSep(null, false);
+    }
+}
+
 interface ClosureSpans {
     whole_closure: Span,
     closing_pipe: Span,
@@ -91,7 +105,7 @@ export class Parser {
 
     public check(exp: ExpTokenPair): boolean {
         let self = this;
-        let is_present = token_eq(self.token.kind, exp.tok);
+        let is_present = self.check_noexpect(exp.tok);
         if (!is_present) {
             self.expected_token_types.insert(exp.token_type);
         }
@@ -316,5 +330,95 @@ export class Parser {
     public approx_token_stream_pos(): u32 {
         let self = this;
         return self.num_bump_calls;
+    }
+
+    public expect(exp: ExpTokenPair): PResult<Recovered> {
+        let self = this;
+        if (self.expected_token_types.is_empty()) {
+            if (self.check_noexpect(exp.tok)) {
+                self.bump();
+                return Recovered.No;
+            } else {
+                return unexpected_any();
+            }
+        } else {
+            return self.expect_one_of([exp], []);
+        }
+    }
+
+    expect_one_of(edible: ExpTokenPair[], inedible: ExpTokenPair[]): PResult<Recovered> {
+        let self = this;
+        if (edible.some(exp => self.check_noexpect(exp.tok))) {
+            self.bump();
+            return Recovered.No;
+        }
+        if (inedible.some(exp => self.check_noexpect(exp.tok))) {
+            return Recovered.No;
+        }
+        return unexpected_any();
+    }
+
+    expect_any_with_type(closes_expected: ExpTokenPair[], closes_not_expected: TokenKind[]): boolean {
+        let self = this;
+        return closes_expected.some(close => self.check(close)) || closes_not_expected.some(k => self.check_noexpect(k));
+    }
+
+    parse_seq_to_before_tokens<T>(closes_expected: ExpTokenPair[], closes_not_expected: TokenKind[], sep: SeqSep, f: FnMut<this, PResult<T>>): PResult<[ThinVec<T>,Trailing,Recovered]> {
+        let self = this;
+        let first = true;
+        let recovered = Recovered.No;
+        let trailing: Trailing = Trailing.No;
+        let v = new Array<T>();
+        while (!self.expect_any_with_type(closes_expected, closes_not_expected)) {
+            if ((close_delim(self.token.kind) !== null || self.token.kind === K.Eof)) {
+                break;
+            }
+            if (sep.sep !== null) {
+                let exp = sep.sep;
+                if (first) {
+                    first = false;
+                } else {
+                    self.expect(exp);
+                    self.current_closure = null;
+                }
+            }
+            if (sep.trailing_sep_allowed && self.expect_any_with_type(closes_expected, closes_not_expected)) {
+                trailing = Trailing.Yes;
+                break;
+            }
+            let t = f(self);
+            v.push(t);
+        }
+        return [v, trailing, recovered];
+    }
+
+    parse_seq_to_before_end<T>(close: ExpTokenPair, sep: SeqSep, f: FnMut<this, PResult<T>>): PResult<[ThinVec<T>,Trailing,Recovered]> {
+        let self = this;
+        return self.parse_seq_to_before_tokens([close], [], sep, f);
+    }
+
+    parse_seq_to_end<T>(close: ExpTokenPair, sep: SeqSep, f: FnMut<this, PResult<T>>): PResult<[ThinVec<T>,Trailing]> {
+        let self = this;
+        let [val, trailing, recovered] = self.parse_seq_to_before_end(close, sep, f);
+        if (recovered === Recovered.No && !self.eat(close)) {
+            unexpected_any();
+        }
+        return [val, trailing];
+    }
+
+    parse_unspanned_seq<T>(open: ExpTokenPair, close: ExpTokenPair, sep: SeqSep, f: FnMut<this, PResult<T>>): PResult<[ThinVec<T>,Trailing]> {
+        let self = this;
+        self.expect(open);
+        return self.parse_seq_to_end(close, sep, f);
+    }
+
+    parse_delim_comma_seq<T>(open: ExpTokenPair, close: ExpTokenPair, f: FnMut<this, PResult<T>>): PResult<[ThinVec<T>,Trailing]> {
+        let self = this;
+        return self.parse_unspanned_seq(open, close, SeqSep.trailing_allowed(exp.Comma), f);
+    }
+
+    public parse_paren_comma_seq<T>(f: FnMut<this, PResult<T>>): PResult<[ThinVec<T>,Trailing]> {
+        let self = this;
+        return self.parse_delim_comma_seq(exp.OpenParen, exp.CloseParen, f);
     }
 }

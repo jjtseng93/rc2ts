@@ -7,6 +7,71 @@ import {unitEnum} from "./unit-enum";
 import {checkSimilarity} from "./similarity";
 
 type Tokens=string[];
+function sequenceTypes(t:Tokens,source:string[]) {
+  const sep=item(t,"struct","SeqSep"),impl=item(t,"impl","SeqSep");
+  const fields=parts(sep.body);
+  check(fields.map(f=>f[0]).join()==="sep,trailing_sep_allowed",sep.body);
+  source.push(sep.tokens.join(" "),impl.head.join(" ")+" {");
+  const lines=["type PResult<T> = T;","type FnMut<P,T> = (p:P) => T;","type ThinVec<T> = T[];","enum Recovered { No }","class SeqSep {",
+    "    constructor("+fields.map(p=>"public "+parameter(p)).join(", ")+") {}"];
+  for(const name of ["trailing_allowed","none"]) {
+    const fn=item(impl.body,"fn",name),open=top(fn.head,"(");
+    const params=parts(fn.head.slice(open+1,groupEnd(fn.head,open)-1));
+    const init=parts(fn.body.slice(2,-1));
+    check(fn.body[0]==="SeqSep" && init.length===fields.length &&
+      init.every((p,i)=>p[0]===fields[i][0] && p[1]===":"),fn.body);
+    source.push(fn.tokens.join(" "));
+    const args=init.map(p=>expr(p.slice(2)).replace(/^Some\((\w+)\)$/,"$1"));
+    lines.push("    static "+name+"("+params.map(parameter).join(", ")+"): SeqSep {",
+      "        return new SeqSep("+args.join(", ")+");","    }");
+  }
+  source.push("}");
+  return [...lines,"}",""];
+}
+
+function sequenceMethods(impl:Tokens,source:string[]) {
+  const lines:string[]=[];
+  for(const name of ["expect","expect_one_of","expect_any_with_type","parse_seq_to_before_tokens",
+    "parse_seq_to_before_end","parse_seq_to_end","parse_unspanned_seq","parse_delim_comma_seq","parse_paren_comma_seq"]) {
+    const {head,body}=item(impl,"fn",name);
+    const open=top(head,"("),end=groupEnd(head,open);
+    const params=head.slice(open+1,end-1),callback=top(params,"f");
+    const args=parts(params.slice(0,params[callback-1]==="mut"?callback-1:callback));
+    check(args.shift()?.join("")==="&mutself",params);
+    const input=args.map(p=>parameter(p).replace(/: \[(\w+)\]$/,": $1[]"));
+    if(callback<params.length) {
+      check(params.slice(callback).join("")==="f:implFnMut(&mutParser<'a>)->PResult<'a,T>,",params);
+      input.push("f: FnMut<this, PResult<T>>");
+    }
+    const result=type(head.slice(end+1)).replace("PResult<'a,", "PResult<").replace("(","[").replace(")","]");
+    const b=body.slice();
+    if(name==="expect_one_of") {
+      // Omit diagnostics and recovery after both token sets failed.
+      const second=top(b,"{",top(b,"else")+1);
+      check(b[groupEnd(b,second)]==="else",b);
+      b.length=groupEnd(b,second);
+    }
+    if(name==="parse_seq_to_before_tokens") {
+      const start=b.indexOf("match"),block=top(b,"{",start),success=block+8;
+      check(b.slice(start,success+1).join("")==="matchself.expect(exp){Ok(Recovered::No)=>{",b.slice(start));
+      b.splice(groupEnd(b,success),groupEnd(b,block)-groupEnd(b,success)-1);
+    }
+    if(name==="parse_seq_to_end") {
+      const start=top(b,"{");
+      check(b[start+1]==="self" && b[start+3]==="dcx",b);
+      b.splice(start+1,groupEnd(b,start)-start-2);
+    }
+    source.push(head.join(" ")+" { "+b.join(" ")+" }");
+    const split=top(b,"else");
+    const code=name==="expect_one_of"?[...statements(b.slice(0,split),true),...statements(b.slice(split+1),true)]:statements(b,true);
+    if(name==="parse_seq_to_end")code.splice(code.length-2,0,"    unexpected_any();");
+    if(name==="expect_one_of")code.push("return unexpected_any();");
+    lines.push("", "    "+(head[0]==="pub"?"public ":"")+name+(callback<params.length?"<T>":"")+
+      "("+input.join(", ")+"): "+result+" {","        let self = this;",
+      ...code.map(line=>"        "+line),"    }");
+  }
+  return lines;
+}
 function check(ok:unknown,t:Tokens):asserts ok {
   if(!ok) throw SyntaxError("不支援的 Parser 語法 "+t.slice(0,30).join(" "));
 }
@@ -19,6 +84,29 @@ function type(t:Tokens) {
 function expr(t:Tokens):string {
   check(t.length,t);
   const raw=t.join("");
+  if(raw==="Err(self.unexpected_err(&exp.tok))")return "unexpected_any()";
+  if(raw==="self.token==exp.tok")return "self.check_noexpect(exp.tok)";
+  if(raw==="Ok(Recovered::No)")return "Recovered.No";
+  if(raw==="ThinVec::new()")return "new Array<T>()";
+  if(raw==="self.current_closure.take()")return "self.current_closure = null";
+  if(raw==="matches!(recovered,Recovered::No)")return "recovered === Recovered.No";
+  if(raw==="letSome(exp)=sep.sep")return "sep.sep !== null";
+  if(raw==="(val,trailing,recovered)")return "[val, trailing, recovered]";
+  if(raw==="Ok((v,trailing,recovered))")return "[v, trailing, recovered]";
+  if(raw==="Ok((val,trailing))")return "[val, trailing]";
+  if(raw==="slice::from_ref(&exp)")return "[exp]";
+  if(raw==="[]" || raw==="[close]")return raw;
+  if(t[0]==="SeqSep" && t[1]==="::" && t[3]==="(")
+    return "SeqSep."+t[2]+"("+expr(t.slice(4,-1))+")";
+  if(t[0]==="self" && t[1]==="." && /^(expect_|parse_)/.test(t[2]) && t[3]==="(" && groupEnd(t,3)===t.length)
+    return "self."+t[2]+"("+parts(t.slice(4,-1)).map(expr).join(", ")+")";
+  if(t[1]==="." && t[2]==="iter" && t[6]==="any" && groupEnd(t,7)===t.length) {
+    const args=t.slice(9,-1),bar=args.indexOf("|");
+    check(t[8]==="|" && bar>0,t);
+    const test=args.slice(bar+1);
+    return t[0]+".some("+args[bar-1]+" => "+(test.join("")==="exp.tok==self.token.kind"?
+      "self.check_noexpect(exp.tok)":expr(test))+")";
+  }
   const predicate=lookPredicate(t);
   if(predicate) return predicate;
   if(t.length===1 && raw.startsWith('"')) return raw;
@@ -28,9 +116,9 @@ function expr(t:Tokens):string {
   if(raw.startsWith("self.expected_ident_found("))
     return "self.psess.expected_ident_found(self.token.span, "+expr(t.slice(4,-1))+")";
   if(raw.startsWith("token::ident_of_kind_is_reserved(")) return expr(t.slice(2));
-  for(const op of ["&&","!="]) {
+  for(const op of ["||","&&","!="]) {
     const index=top(t,op);
-    if(index<t.length) return expr(t.slice(0,index))+(op==="&&"?" && ":" !== ")+expr(t.slice(index+1));
+    if(index<t.length) return expr(t.slice(0,index))+(op==="!="?" !== ":" "+op+" ")+expr(t.slice(index+1));
   }
   if(t[1]==="(" && t[2]==="&" && groupEnd(t,1)===t.length) return t[0]+"("+parts(t.slice(3,-1)).map(expr).join(", ")+")";
   if(t[0]==="&") return expr(t.slice(1));
@@ -95,10 +183,17 @@ function expr(t:Tokens):string {
 function statements(t:Tokens,tail:boolean,tuple=new Map<string,string>()):string[] {
   const lines:string[]=[];
   for(let i=0;i<t.length;) {
+    if(t[i]==="match") {
+      const block=top(t,"{",i),end=groupEnd(t,block);
+      check(t.slice(block+1,block+9).join("")==="Ok(Recovered::No)=>{" && groupEnd(t,block+8)===end-1,t);
+      lines.push(expr(t.slice(i+1,block))+";",...statements(t.slice(block+9,end-2),false));
+      i=end;
+      continue;
+    }
     if(t[i]==="if" || t[i]==="loop" || t[i]==="while") {
       const start=top(t,"{",i),end=groupEnd(t,start);
       const other=t[end]==="else",after=other?groupEnd(t,end+1):end;
-      const returns=other && tail && after===t.length;
+      const returns=tail && after===t.length;
       let cond=t[i]==="loop"?"":expr(t.slice(i+1,start));
       if(cond.startsWith("invisible(")) {
         const kind=cond.slice(10,cond.indexOf(")"));
@@ -106,6 +201,7 @@ function statements(t:Tokens,tail:boolean,tuple=new Map<string,string>()):string
         cond=cond.replace("invisible("+kind+")","delim !== null");
       }
       lines.push(t[i]==="loop"?"for (;;) {":t[i]+" ("+cond+") {",
+        ...(cond==="sep.sep !== null"?["    let exp = sep.sep;"]:[]),
         ...statements(t.slice(start+1,end-1),returns,tuple).map(l=>"    "+l));
       if(other) lines.push("} else {",...statements(t.slice(end+2,after-1),returns,tuple).map(l=>"    "+l));
       lines.push("}");
@@ -120,6 +216,7 @@ function statements(t:Tokens,tail:boolean,tuple=new Map<string,string>()):string
       const lhs=s[1]==="(" && letBinding && s[at+2]==="." && s[at+3]==="ident_or_err"?
         "{ id: "+s[2]+", "+s[4]+" }":expr(s.slice(letBinding?(s[1]==="mut"?2:1):0,at-(add?1:0)));
       const rhs=expr(s.slice(at+1));
+      if(rhs==="Trailing.No") { lines.push("let "+lhs+": Trailing = "+rhs+";"); continue; }
       if(rhs.includes(".with_ctxt(")) {
         const dest=lhs.slice(0,-5);
         check(lhs.endsWith(".span") && rhs.endsWith(".with_ctxt("+lhs+".ctxt())"),s);
@@ -289,6 +386,7 @@ export async function parserFragment(input?:string) {
       return {name:p[0],docs:[]};
     })),"");
   }
+  out.push(...sequenceTypes(t,source));
   const def=item(t,"struct","Parser"),impl=item(t,"impl","Parser");
   const fields=new Set(["psess","token","token_spacing","prev_token","capture_cfg","capture_state","expected_token_types",
     "token_cursor","num_bump_calls","break_last_token","subparser_name","recovery","in_fn_body",
@@ -316,6 +414,7 @@ export async function parserFragment(input?:string) {
     if(impl.body.slice(start-4,start).join("")==="pub(crate)") source.push("pub(crate)");
     out.push("",render(item(impl.body,"fn",name),source,required));
   }
+  out.push(...sequenceMethods(impl.body,source));
   source.push("}");
   const ts=[...out,"}",""].join("\n");
   const report=checkSimilarity("rustc_parse/src/parser/mod.rs 片段",source.join("\n"),ts);

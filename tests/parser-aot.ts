@@ -16,7 +16,7 @@ if (p.num_bump_calls!==0 || p.check(exp.Semi) || !p.expected_token_types.contain
 if (!p.eat_keyword(exp.Fn) || !p.expected_token_types.is_empty()) throw Error("keyword");
 if (!p.check_ident()) throw Error("name");
 const name=p.parse_ident();
-if(!p.eat(exp.OpenParen) || !p.eat_noexpect(K.CloseParen))throw Error("parameters");
+p.parse_paren_comma_seq<never>(()=>{throw new SyntaxError("unsupported parameter");});
 const block=p.parse_block();
 if(!p.check(exp.Eof) || psess.diagnostics.length)throw Error("invalid input");
 function readLiteral(k:TokenKindValue){
