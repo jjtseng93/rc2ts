@@ -18861,3 +18861,43 @@ test("macro inventory discovers qualified helpers from external source roots",as
     expect(report.records[0].calls[0].imports[0].provider).toBe("external/src/lib.rs");
   });
 });
+
+test("helper calls inherit generated modules and isolate sibling and outer aliases",async()=>{
+  const source=`
+    pub struct Parent;
+    mod left { pub struct Unrelated; }
+    #[macro_export] macro_rules! fetch { () => {{ use self::Tag as Found; use super::Parent; }} }
+    #[macro_export] macro_rules! wrong { () => {{ use crate::Parent as Wrong; }} }
+    mod api { pub use crate::fetch; }
+    mod other { pub use crate::wrong as fetch; }
+    macro_rules! wrap { () => {{
+      mod left {
+        pub struct Tag;
+        use super::api as via;
+        fn f() { via::fetch!(); }
+      }
+      mod right {
+        pub use renamed::Kind as Tag;
+        fn f() { self::via::fetch!(); }
+        use super::api as via;
+      }
+      mod third {
+        pub struct Tag;
+        fn f() { via::fetch!(); use super::api as via; }
+      }
+      mod empty { fn f() { via::fetch!(); } }
+    }} }
+    fn run() { use crate::other as via; wrap!(); }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub struct Kind;",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf("wrap!()"));
+    expect(result?.imports.filter(r=>r.local==="Found" || r.local==="Wrong").map(r=>[r.modules,r.provider]))
+      .toEqual([[["left"],file],[["right"],join(root,"library/src/lib.rs")],[["third"],file]]);
+    expect(result?.imports.filter(r=>r.local==="Parent").map(r=>r.provider)).toEqual([file,file,file]);
+    expect(result?.unresolved).toEqual(["via::fetch"]);
+    expect(idx.resolvePath(file,["left","Tag"])).toBeUndefined();
+  });
+});

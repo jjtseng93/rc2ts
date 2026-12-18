@@ -8053,6 +8053,29 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // These are conditional on the selected arm. Keep them separate from
   // the resolved imports of the caller until actual arguments are known.
   const blockModuleIds=new Map<string,number>();
+  function moduleConsumer(scope:Scope,macro:string,rule:number,use:Pick<RuleUse,"modules"|"blockModule">) {
+    let consumer=scope;
+    if(use.modules?.length) {
+      for(const [i,name] of use.modules.entries()) {
+        // A module declared inside a macro block has the caller as
+        // its parent, but is not a child accessible by module path.
+        if(!i && use.blockModule) {
+          const key=JSON.stringify([macro,rule,use.blockModule]);
+          let id=blockModuleIds.get(key);
+          if(id===undefined) blockModuleIds.set(key,id=blockModuleIds.size);
+          consumer=scopeFor(scope.file,scope.crate,join(scope.dir,name),scope,
+            [...scope.inline,"#macro"+id,name],use.blockModule);
+          continue;
+        }
+        expandDeclarations(consumer,new Set());
+        const sub=child(consumer,name);
+        if(!sub) throw new SyntaxError("無法定位巨集產生的模組 "+name);
+        consumer=sub;
+      }
+    }
+    return consumer;
+  }
+
   function importRows(scope:Scope,macro:string,rule:number,uses:RuleUse[],outer:Use[][]=[],useFrames?:Map<RuleUse,Use[][]>) {
     type Entry={macro:string;rule:number;path:string[];local:string;glob:boolean;modules?:string[];
       provider?:string;kind?:string;error?:string};
@@ -8060,27 +8083,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for(const use of uses) {
       const row:Entry={macro,rule,path:use.ordinary ? use.path : ["$crate",...use.path.slice(1)],local:use.local,glob:use.glob};
       try {
-        let consumer=scope;
-        if(use.modules?.length) {
-          row.modules=use.modules;
-          for(const [i,name] of use.modules.entries()) {
-            // A module declared inside a macro block has the caller as
-            // its parent, but is not a child accessible by module path.
-            if(!i && use.blockModule) {
-              const key=JSON.stringify([macro,rule,use.blockModule]);
-              let id=blockModuleIds.get(key);
-              if(id===undefined) blockModuleIds.set(key,id=blockModuleIds.size);
-              consumer=scopeFor(scope.file,scope.crate,join(scope.dir,name),scope,
-                [...scope.inline,"#macro"+id,name],use.blockModule);
-              continue;
-            }
-            expandDeclarations(consumer,new Set());
-            const sub=child(consumer,name);
-            if(!sub) throw new SyntaxError("無法定位巨集產生的模組 "+name);
-            consumer=sub;
-          }
-        }
-        const frames=use.ordinary && consumer===scope ? [...(useFrames?.get(use) ?? []),...outer] : [];
+        if(use.modules) row.modules=use.modules;
+        const consumer=moduleConsumer(scope,macro,rule,use);
+        const frames=use.ordinary ? [...(useFrames?.get(use) ?? []),...(consumer===scope ? outer : [])] : [];
         const target=checkedImport(consumer,use,frames);
         if(target && !target.def.inferred) {
           row.provider=pathResult(target).file;
@@ -8231,12 +8236,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const selected:{macro:string;rule:number}[]=[];
     const unresolved=new Set<string>();
     const seen=new Set<string>(),active=new Set<string>();
-    function visit(def:SymbolDef,input:string[],depth:number,frames=outer) {
+    const caller=scope;
+    function visit(def:SymbolDef,input:string[],depth:number,frames=outer,scope=caller,modules:string[]=[]) {
       const macro=rustPath(def.owner,def.name);
       const invocation=JSON.stringify([def.owner.file,macro,input]);
       // Two identical calls can resolve a path through different block
       // aliases. Cycle detection still ignores frames added by recursion.
-      const key=JSON.stringify([invocation,frames.map(f=>f.map(u=>[u.path,u.local,u.glob,u.selfImport]))]);
+      const key=JSON.stringify([invocation,scope.file,scope.inline,frames.map(f=>f.map(u=>[u.path,u.local,u.glob,u.selfImport]))]);
       if(active.has(invocation)) { unresolved.add(macro); return; }
       if(seen.has(key)) return;
       if(depth>=128 || seen.size>=4096) { unresolved.add(macro); return; }
@@ -8253,7 +8259,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(count) emitted.push({macro,rule:choice.rule,count});
       }
       const {uses,calls,useFrames}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original,choice.recursive);
-      if(!query) imports.push(...importRows(scope,macro,choice.rule,uses,frames,useFrames));
+      if(!query) for(const row of importRows(scope,macro,choice.rule,uses,frames,useFrames)) {
+        if(modules.length) row.modules=[...modules,...(row.modules ?? [])];
+        imports.push(row);
+      }
       const p=rules[choice.rule-1].pattern;
       const output=original ? choice.tokens.map(t=>t===argumentMarker ? original : t) : choice.tokens;
       const inherited=frames.length>outer.length;
@@ -8282,10 +8291,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       active.add(invocation);
       for(const call of calls) {
         if(query && !call.args.includes(argumentMarker)) continue;
-        const inner=[...call.frames.filter(f=>f.length),...frames];
+        let consumer:Scope;
+        try { consumer=moduleConsumer(scope,macro,choice.rule,call); }
+        catch(e) {
+          if(!(e instanceof SyntaxError)) throw e;
+          unresolved.add((call.path ?? [call.name]).join("::"));
+          continue;
+        }
+        const nested=call.modules ? [...modules,...call.modules] : modules;
+        const inner=[...call.frames.filter(f=>f.length),...(consumer===scope ? frames : [])];
         if(call.recursive!==undefined) {
           const name=identifierName(call.name);
-          let helper=call.path ? scopedMacro(scope,call.path,inner) : textual?.(name);
+          let helper=call.path ? scopedMacro(consumer,call.path,inner) : textual?.(name);
           if(call.path && !helper) {
             unresolved.add(call.path.join("::"));
             continue;
@@ -8294,20 +8311,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             // Resolve imported helpers in the expansion's lexical scope.
             // Do not turn unrelated built-ins into dependency failures.
             const binds=(u:Use)=>!u.selfImport && !u.extern && (u.local===name || u.glob);
-            if(!inner.some(f=>f.some(binds)) && !scope.uses.some(binds)) continue;
-            helper=scopedMacro(scope,[name],inner);
+            if(!inner.some(f=>f.some(binds)) && !consumer.uses.some(binds)) continue;
+            helper=scopedMacro(consumer,[name],inner);
           }
           if(!helper || helper.kind!=="macro" || !invocationRules(helper).length) continue;
           const file=def.owner.file;
           const offset=ruleOffsets(file,def.name,rules[choice.rule-1])?.[call.recursive];
           recursiveCalls.push({file,offset,macro,rule:choice.rule});
-          visit(helper,call.args,depth+1,inner);
+          visit(helper,call.args,depth+1,inner,consumer,nested);
           continue;
         }
         const path=call.path ?? [call.origin,call.name];
-        const helper=macroPath(scope,path,new Set());
+        const helper=macroPath(consumer,path,new Set());
         if(helper?.def.kind==="macro")
-          visit(helper.def,call.args,depth+1,inner);
+          visit(helper.def,call.args,depth+1,inner,consumer,nested);
         else unresolved.add(path.join("::"));
       }
       active.delete(invocation);

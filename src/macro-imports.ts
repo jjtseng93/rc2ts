@@ -12,18 +12,23 @@ const opener = (s: string) => ["(","[","{"].includes(s);
 const repeats = (s: string) => ["*","+","?"].includes(s);
 
 const recursiveMarker="\0recursive:";
-export type RuleUse=Use & {modules?:string[];blockModule?:string[];ordinary?:boolean};
+type ModuleContext={modules?:string[];blockModule?:string[]};
+export type RuleUse=Use & ModuleContext & {ordinary?:boolean};
 
 // Inventory potential imports in a rule without inventing values for
 // metavariables. Never inspect tokens consumed by a different macro.
 export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string,
   recursive?:{body:string[];tokens:string[]}) {
-  const modules:{name:string;end:number;body?:string[]}[]=[];
+  const modules:{name:string;end:number;depth:number;body?:string[]}[]=[];
   const uses:RuleUse[]=[],helpers=new Set<string>();
-  const calls:{origin:string;name:string;args:string[];recursive?:number;path?:string[];frames:Use[][]}[]=[];
+  const calls:(ModuleContext & {origin:string;name:string;args:string[];recursive?:number;path?:string[];frames:Use[][]})[]=[];
   // Hold references to live block frames. A later use is visible to
   // earlier statements in this block, but not in a sibling block.
   const blocks:Use[][]=[[]];
+  const context=()=>modules.length ? {modules:modules.map(m=>m.name),blockModule:modules[0].body} : {};
+  // The module itself owns its item imports. Only blocks inside the
+  // innermost module can add lexical aliases to these bindings.
+  const frames=()=>blocks.slice(0,modules.length ? blocks.length-modules.at(-1)!.depth-1 : blocks.length);
   const useFrames=new Map<RuleUse,Use[][]>();
   const input=recursive?.tokens ?? rule.expansion;
   const tokens=expanded ? configure(input,flags,true,true) : input;
@@ -43,7 +48,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
       const end=groupEnd(tokens,i+2);
       const block=!modules.length && tokens[0]==="{" && groupEnd(tokens,0)===tokens.length;
       const body=block ? tokens.slice(i+3,end-1).map(t=>t==="$crate" ? "crate" : restore(t)) : undefined;
-      modules.push({name:identifierName(tokens[i+1]),end,body});
+      modules.push({name:identifierName(tokens[i+1]),end,body,depth:blocks.length});
     }
     if(tokens[i]==="#" && tokens[i+1]==="[") {
       attrs ??= i;
@@ -73,10 +78,10 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
           const root=site(item.path[0]);
           if(!expanded && !root) continue;
           if(root===local) item.path[0]="crate";
-          const use={...item,ordinary:!root,blockModule:modules[0]?.body,modules:modules.length ? modules.map(m=>m.name) : undefined};
-          if(expanded && !modules.length) {
+          const use={...item,ordinary:!root,...context()};
+          if(expanded && (!modules.length || blocks.length>modules.at(-1)!.depth+1)) {
             blocks[0].push(use);
-            useFrames.set(use,blocks.slice());
+            useFrames.set(use,frames());
           }
           uses.push(use);
         }
@@ -111,7 +116,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
           path[0]=origin;
           start--;
         }
-        calls.push({frames:modules.length ? [] : blocks.slice(),origin,recursive:start,
+        calls.push({...context(),frames:frames(),origin,recursive:start,
           path:path.length>1 ? path : undefined,name:body[index],args:args()});
       } else if(expanded && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         // A captured expression can emit a defining-crate path after
@@ -119,7 +124,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
         let start=i-1;
         while(tokens[start-1]==="::" && identifierToken(tokens[start-2])) start-=2;
         const root=tokens[start-1]==="::" && site(tokens[start-2]);
-        if(root) calls.push({frames:modules.length ? [] : blocks.slice(),origin:root,
+        if(root) calls.push({...context(),frames:frames(),origin:root,
           path:[root,...tokens.slice(start,i).filter(s=>s!=="::").map(identifierName)],name:tokens[i-1],args:args()});
       } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         for(let j=i+2;j<end-1;j++)
