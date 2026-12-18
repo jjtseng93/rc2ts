@@ -545,7 +545,7 @@ function fieldLabel(t:string[],at:number,open:number) {
 
 // Distinguish a leading :: from an interior separator. In particular
 // impl<T> ::dep::Trait is absolute, but <T as Trait>::item is not.
-function leadingSeparator(t:string[],sep:number) {
+export function leadingSeparator(t:string[],sep:number) {
   const before=t[sep-1];
   if (sep===0 || ["as","for","impl","dyn","if","while","match","return","in","else","mut","const","let","yield","break"].includes(before)) return true;
   if (before===">") {

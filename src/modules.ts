@@ -3,7 +3,7 @@ import { renderMarkers } from "./marker-trait";
 import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -311,8 +311,17 @@ const includedModules=new WeakMap<string[],Map<number,string>>();
 // Rules are keyed by identity so a shadowing definition cannot claim a call.
 type ItemReplay={scope:Scope;args:string[];tokens:string[];origin:string;depth:number};
 const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
+function macroInvocationPath(tokens:string[],start:number,last:number) {
+  const path=tokens.slice(start,last+1).filter(t=>t!=="::");
+  if (tokens[start]==="::") path.unshift("");
+  return path;
+}
+function hasAbsolutePath(t:string[]) {
+  return t.some((v,i)=>v==="::" && leadingSeparator(t,i));
+}
 function recordItemReplay(rules:Rule[],entry:ItemReplay) {
   if (!rules.some(({expansion:t})=>t.some((v,i)=>{
+    if (v==="::" && leadingSeparator(t,i)) return true;
     if (v==="use" || v==="extern" && t[i+1]==="crate") return true;
     if (v===">" && t[i+1]==="::") return t.includes("as");
     if (v!=="=" && v!==":") return false;
@@ -929,7 +938,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const body=tokens.slice(end+4,groupEnd(tokens,end+3)-1);
       const rules = importRules(body);
       if (builtinAt===start) def.builtinMacro=true;
-      if (def.vis==="pub" && !rules.length && (body.includes("expr") || definingTrait(body))) def.expressionRules=importRules(body,true);
+      if (!rules.length && (hasAbsolutePath(body) || def.vis==="pub" && (body.includes("expr") || definingTrait(body)))) def.expressionRules=importRules(body,true);
       if (!rules.length && body.includes("impl")) def.boundRules=importRules(body,true);
       def.macroRules=rules;
       scope.textual={name:macro,rules,def,previous:scope.textual};
@@ -942,11 +951,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (rules.length) scope.rules.set(name,rules);
       continue;
     }
-    let invocation = end;
+    let invocation = end + Number(kind==="::");
     while (tokens[invocation+1] === "::") invocation+=2;
     if (tokens[invocation+1] === "!") {
       const macro = tokens[invocation];
-      const path = invocation === end ? scope.uses.find(u=>u.local===macro && !u.extern)?.path : tokens.slice(end,invocation+1).filter(t=>t!=="::");
+      const path = invocation === end ? scope.uses.find(u=>u.local===macro && !u.extern)?.path : macroInvocationPath(tokens,end,invocation);
       const external = path && (path[0].startsWith("$crate:") || externAvailable(scope.crate,path[0]) || scope.crate.dependencies.has(path[0]))
         ? scope.crate.sourceRules(scope.crate,path)
         : undefined;
@@ -978,7 +987,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         capture(end,invocation+2,false);
         const args=tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
         const flagSource=!depth && macro==="bitflags" ? tokens.slice(end,groupEnd(tokens,invocation+2)).join(" ") : undefined;
-        scope.calls.push({path:tokens.slice(end,invocation+1).filter(t=>t!=="::"),args,flagSource});
+        scope.calls.push({path:macroInvocationPath(tokens,end,invocation),args,flagSource});
       }
       continue;
     }
@@ -1029,13 +1038,14 @@ function scanLocals(scope:Scope,tokens:string[],start:number,i:number,frames:Use
       const end=groupEnd(tokens,j+2);
       opaqueUntil=end;
       let first=j;
-      while (first>=start+2 && tokens[first-1]==="::" &&
+      while (first>=start+2 && tokens[first-1]==="::" && !leadingSeparator(tokens,first-1) &&
           (/^[a-zA-Z_]\w*$/.test(tokens[first-2]) || tokens[first-2].startsWith("$crate:"))) first-=2;
-      const path=tokens.slice(first,j+1).filter(t=>t!=="::");
+      if (first>start && tokens[first-1]==="::" && leadingSeparator(tokens,first-1)) first--;
+      const path=macroInvocationPath(tokens,first,j);
       let binding=path.length===1 ? textual : undefined;
       while (binding && binding.name!==tokens[j]) binding=binding.previous;
       const args=tokens.slice(j+3,end-1);
-      if (!binding || blockRules(binding.rules,args,binding))
+      if (!binding || blockRules(binding.rules,args,binding) || binding.def && (binding.def.expressionRules ?? binding.rules).some(r=>hasAbsolutePath(r.expansion)))
         (scope.blockCalls??=[]).push({path,args,frames:[...frames],textual,depth});
     }
     // An invocation's argument trees are not independent Rust blocks.
@@ -2161,17 +2171,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           scanLocals(scope,args,0,args.length,[[],...call.frames],call.textual,depth+1);
           break;
         }
-        const rules=binding?.rules ?? def?.expressionRules ?? def?.macroRules ?? def?.owner.rules.get(def.name);
+        const rules=binding?.def?.expressionRules ?? binding?.rules ?? def?.expressionRules ?? def?.macroRules ?? def?.owner.rules.get(def.name);
         if (!rules) break;
         const projected=def && rules.some(r=>definingTrait(r.expansion));
         const forwarded=def && rules.some(({expansion:t})=>t.some((v,i)=>v==="$" && definingMacroCall(t,i)));
         const scanBody=core || projected || blockRules(rules,args,binding);
-        if (!scanBody && !forwarded) break;
+        const absolute=(def ?? binding?.def) && rules.some(r=>hasAbsolutePath(r.expansion));
+        if (!scanBody && !forwarded && !absolute) break;
         const origin=def ? macroOrigin(def.owner.crate,scope.crate) : "crate";
         const expanded=expandImports(rules,args,origin);
         if (!expanded) break;
-        if (def && expanded.includes(origin) && (projected && expanded.includes("as") || forwarded && expanded.includes("!")))
-          recordMacroCall({scope,callback:def,args,tokens:expanded,frames:call.frames});
+        const callback=def ?? binding?.def;
+        if (callback && (absolute || expanded.includes(origin) && (projected && expanded.includes("as") || forwarded && expanded.includes("!"))))
+          recordMacroCall({scope,callback,args,tokens:expanded,frames:call.frames});
         if (!scanBody) break;
         if ((expanded[0]==="{" && groupEnd(expanded,0)===expanded.length) || functionItem(expanded)) {
           const body=configure(expanded,scope.crate.cfg,true);
@@ -7812,7 +7824,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // active fields. Other quote expansions are verified by token replay.
   function resolveQuotePathsAt(file:string,offset:number,caller?:string) {
     const source=resolve(file),offsets:number[]=[],raw=rustTokens(readFileSync(source,"utf8"),false,offsets);
-    const pos=offsets.indexOf(offset),first=raw[pos],marker="\0quote";
+    let pos=offsets.indexOf(offset);
+    if (raw[pos]==="::") pos++;
+    const first=raw[pos],marker="\0quote";
     const results:{macro:string;caller:string;inline:string[];invocation:number;occurrence:number;
       target:string;targetKind:string;receiver?:string;parameter?:string;item?:ReturnType<typeof resolveContext>;error?:string}[]=[];
     function visitCallers(visit:(scope:Scope)=>void) {
@@ -7824,8 +7838,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const qualified=qualifiedMember(raw,pos);
     const handler=qualified && deriveImplQuote(raw,pos);
     const parsed=qualified && raw[pos-3]==="parse_quote";
-    if (handler || parsed || (pos>=0 && raw[pos-1]==="::")) {
-      if (!handler && !parsed && (raw[pos-2]!=="{" || raw[pos-3]!=="!" || raw[pos-4]!=="quote")) return results;
+    if (raw[pos-1]==="::" && !leadingSeparator(raw,pos-1)) return results;
+    if (handler || parsed || deriveQuote(raw,pos)) {
       raw[pos]=marker;
       const active=configure(raw,locate(source).crate.cfg,true,true);
       const at=active.indexOf(marker);
@@ -7931,7 +7945,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const template=callbackTemplate(source,offset,from.crate.cfg);
     const rules=template && (template.named ? from.rules.get(template.macro) : from.localMacros.get(template.macro)?.macroRules);
     const targets=new Set([requested ? locate(requested).crate : from.crate]);
-    const exported=template && (template.directive || template.forwarded) && from.localMacros.get(template.macro)?.vis==="pub";
+    const exported=template && (template.directive || template.forwarded || template.absolute) && from.localMacros.get(template.macro)?.vis==="pub";
     if ((template?.named || exported) && !requested) {
       // Reexports can hide the defining crate from the caller's manifest.
       // Walk reverse dependency edges, then match by actual rule identity.
@@ -7953,7 +7967,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         visitTarget(target,scope=>expandDeclarations(scope,new Set()));
         callbackTargets.add(target);
       }
-      if (template.definingCrate && !blockTargets.has(target)) {
+      if ((template.definingCrate || template.absolute) && !blockTargets.has(target)) {
         visitTarget(target,expandBlockCalls);
         blockTargets.add(target);
       }

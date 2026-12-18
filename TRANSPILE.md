@@ -3418,3 +3418,11 @@ Linux、Windows 的 ARM64 和 x64 各掃描 199 處 `|ty|` 和 25 處 `Some(ty)`
 位置查詢原先跳過所有接在 `::` 後的名稱。現在可從開頭分隔符或 crate 名稱定位，保留 Rust edition 的查找規則。測試涵蓋區域別名、巨集呼叫、列舉成員及 `impl<T> ::std::ops::Index`，也檢查路徑中段不會被當成絕對路徑。
 
 Linux、Windows 的 ARM64 和 x64 各抽查 53 處 `::std::`，17 處直接引用均可解析，另 36 處位於巨集或 quote 樣板，待展開後另驗。58 項相關測試、820 項斷言和 313 檔嚴格型別檢查通過。這次只改位置查詢，未重跑整樹匯入稽核或 Native AOT。
+
+### 絕對路徑的巨集展開（已驗證 ::std 抽樣，其他來源持續補齊）
+
+巨集查詢曾跳過接在 `::` 後面的名稱，也沒有保留部分只產生運算式的呼叫。現在保留絕對路徑的項目和區塊呼叫，依實際呼叫端展開，並支援以 `::` 開頭的巨集呼叫。一般 quote 展開也能定位其中的絕對路徑。
+
+上輪 36 處 `::std` 樣板在 Linux 和 Windows 的 ARM64、x64 各以指定呼叫端驗證，合併 rustc_index 預設及 rustc_randomized_layouts 設定，每組 121 筆均找到標準庫來源。涵蓋 rustc_span 的 hygiene.rs、rustc_target 的 wasm.rs、rustc_pattern_analysis 的 intersection.rs 等。141 項測試與 1,731 項斷言通過，313 檔嚴格型別檢查通過。
+
+新增 `--absolute --expansions` 擴及其他 crate。Linux ARM64 在預設功能、compiler-targets 與 intersection.rs 測試入口下共掃到 148 處，26 處直接定位，58 處樣板展開 8,748 筆均有來源。其餘 64 處包含未啟用的分支和未支援的程序巨集。這項抽查只統計可辨識的路徑開頭。

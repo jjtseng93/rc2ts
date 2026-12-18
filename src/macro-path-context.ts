@@ -1,5 +1,5 @@
 import {expandImports,importRules} from "./macro-imports";
-import {associatedBinding,definingMacroCall,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
+import {associatedBinding,leadingSeparator,definingMacroCall,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
 import {configure,groupEnd,itemEnd,rustTokens} from "./rust";
 
 export type MacroContext=ReturnType<typeof tokenPathContext> | ReturnType<typeof tokenImportContext>;
@@ -8,14 +8,17 @@ export type MacroContext=ReturnType<typeof tokenPathContext> | ReturnType<typeof
 // repetition. A template can yield zero, one or many distinct call sites.
 function markedMacro(source:string,offset:number) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
-  const index=offsets.indexOf(offset),first=raw[index];
-  if (index<0) return;
+  let index=offsets.indexOf(offset);
+  if (raw[index]==="::") index++;
+  const first=raw[index];
+  if (!first) return;
+  const absolute=raw[index-1]==="::" && leadingSeparator(raw,index-1);
   const directive=importKeyword(raw,index)!==undefined;
   const forwarded=definingMacroCall(raw,index);
   const variable=first==="$" && (directive || forwarded || associatedBinding(raw,index));
   if (directive) {
     if (!variable && first!=="*" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(first)) return;
-  } else if (raw[index-1]==="::" || !variable && first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return;
+  } else if (raw[index-1]==="::" && !absolute || !variable && first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return;
   const start=macroTemplateAt(raw,index);
   if (start===undefined) return;
   const named=raw[start]==="macro";
@@ -25,7 +28,7 @@ function markedMacro(source:string,offset:number) {
     raw.splice(index,0,marker);
     offsets.splice(index,0,offset);
   } else raw[index]=marker;
-  return {named,macro,marker,raw,offsets,start,first,calls,definingCrate,directive,forwarded,contextAt:directive ? tokenImportContext : tokenPathContext};
+  return {named,macro,marker,raw,offsets,start,first,calls,absolute,definingCrate,directive,forwarded,contextAt:directive ? tokenImportContext : tokenPathContext};
 }
 
 // Keep angle brackets balanced while cfg removes fields. The marker
@@ -118,7 +121,7 @@ export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<s
         active[i]!=="macro_rules" || active[i+1]!=="!" || active[i+2]!==macro) continue;
     const rules=marked.named ? namedRules(active,i+2) : importRules(active.slice(i+4,groupEnd(active,i+3)-1),true);
     if (!rules.some(rule=>rule.expansion.includes(marker))) continue;
-    return {macro,named:marked.named,directive:marked.directive,forwarded:marked.forwarded,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
+    return {macro,named:marked.named,absolute:marked.absolute,directive:marked.directive,forwarded:marked.forwarded,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
       const output=expandImports(rules,args,origin);
       if (!output) return [];
       const original=first==="$" ? output.filter(t=>t!==marker) : output;

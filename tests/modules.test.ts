@@ -15867,3 +15867,47 @@ test("compiler absolute paths in calls, conditions and generic impl headers", ()
     }
   }
 });
+
+test("absolute macro paths follow the caller's dependencies for item and block calls",async()=>{
+  const macros=`#[macro_export] macro_rules! generate { ($n:ident) => { fn $n(){ ::renamed::run(); } }; }
+    #[macro_export] macro_rules! value { () => { ::renamed::run() }; }`;
+  const source=`mod local { pub fn run() {} }
+    use crate::local as renamed;
+    ::library_macros::generate!(first);
+    fn second(){ use crate::local as library_macros; return ::library_macros::value!(); }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub fn run() {}",
+    "macros/Cargo.toml":library.replace('"library"','"library_macros"'),"macros/src/lib.rs":macros,
+    "demo/Cargo.toml":client+'\nlibrary_macros={path="../macros"}',"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"macros/src/lib.rs"),caller=join(root,"demo/src/lib.rs");
+    for (const site of macros.matchAll(/::renamed/g)) {
+      const paths=idx.resolveMacroPathsAt(file,site.index,caller);
+      expect(paths).toHaveLength(1);
+      expect(paths[0].item).toMatchObject({file:join(root,"library/src/lib.rs"),kind:"fn",name:"run"});
+      expect(idx.resolveMacroPathsAt(file,site.index+2)).toEqual(paths);
+      expect(idx.resolveMacroPathsAt(file,site.index+9,caller)).toEqual([]);
+    }
+  });
+});
+
+test("compiler absolute paths replay quote branches and inherited textual macros",async()=>{
+  await fixture({
+    "../sys/std/Cargo.toml":'[package]\nname="std"\nedition="2024"',
+    "../sys/std/src/lib.rs":"pub mod cmp { pub trait Ord {} } pub mod borrow { pub enum Cow { Borrowed } }",
+  },async(root,out)=>{
+    const base=join(process.cwd(),"compiler"),file=join(base,"rustc_index_macros/src/newtype.rs");
+    const caller=join(base,"rustc_span/src/hygiene.rs"),offset=readFileSync(file,"utf8").indexOf("::std::cmp::Ord");
+    const idx=moduleIndex(base,out,hostCfg("arm64"),new Map(),join(root,"../sys"));
+    const paths=idx.resolveQuotePathsAt(file,offset,caller);
+    expect(paths).toHaveLength(1);
+    expect(paths[0].item).toMatchObject({kind:"trait",name:"Ord",inline:["cmp"]});
+    expect(idx.resolveQuotePathsAt(file,offset+2,caller)).toEqual(paths);
+    expect(idx.resolveQuotePathsAt(file,offset+5,caller)).toEqual([]);
+    const spec=join(base,"rustc_target/src/spec/mod.rs"),wasm=join(base,"rustc_target/src/spec/base/wasm.rs");
+    const sites=[...readFileSync(spec,"utf8").matchAll(/::std::borrow::Cow::Borrowed/g)];
+    const emitted=sites.map(site=>idx.resolveMacroPathsAt(spec,site.index,wasm));
+    expect(emitted.map(rows=>rows.length)).toEqual([1,3,4]);
+    for (const row of emitted.flat()) expect(row.item).toMatchObject({kind:"enum",name:"Cow",variant:"Borrowed"});
+  });
+});

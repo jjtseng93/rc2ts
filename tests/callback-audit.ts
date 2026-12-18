@@ -2,7 +2,7 @@
 // Count occurrences, including inactive source, so changes remain visible.
 import {relative,resolve} from "node:path";
 import {turbofish as explicitArgs} from "../src/associated-functions";
-import {associatedBinding,importKeyword,qualifiedMember} from "../src/path-context";
+import {associatedBinding,importKeyword,leadingSeparator,qualifiedMember} from "../src/path-context";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-options";
@@ -14,7 +14,8 @@ const projections=args.includes("--projections");
 const qualified=args.includes("--qualified");
 const bindings=args.includes("--bindings");
 const anonymous=args.includes("--anonymous");
-const modes=["--anonymous","--bindings","--qualified","--projections","--turbofish"];
+const absolute=args.includes("--absolute");
+const modes=["--absolute","--anonymous","--bindings","--qualified","--projections","--turbofish"];
 if (modes.filter(mode=>args.includes(mode)).length>1) throw new Error(modes.join("、")+" 需分開執行");
 const expansions=args.includes("--expansions");
 for (const arg of args)
@@ -33,10 +34,15 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   if (!anonymous && !bindings && !body.includes("::")) continue;
   const offsets:number[]=[],t=rustTokens(body,false,offsets);
   for (let i=0;i+(anonymous ? 1 : 2)<t.length;i++) {
-    if (!anonymous && !bindings && !qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
+    if (!absolute && !anonymous && !bindings && !qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
     let start=i,end=i+2;
     let binding;
-    if (anonymous) {
+    if (absolute) {
+      if (t[i]!=="::" || !leadingSeparator(t,i) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+1]) ||
+          importKeyword(t,i+1)!==undefined) continue;
+      end=i+1;
+      while (t[end+1]==="::" && /^\p{ID_Start}\p{ID_Continue}*$/u.test(t[end+2] ?? "")) end+=2;
+    } else if (anonymous) {
       if (t[i]!=="_" || t[i-1]!=="as" || importKeyword(t,i)===undefined) continue;
     } else if (bindings) {
       binding=associatedBinding(t,i);
