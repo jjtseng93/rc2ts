@@ -462,14 +462,21 @@ function implProjection(t:string[],open:number,end:number,name:string) {
 // imported macro. Skip completed sibling groups, including unused arms.
 function textualBinding(t:string[],at:number,modules:number[]) {
   let depth=0,found:{depth:number;open:number}|undefined;
+  const preceding:{depth:number;name:string}[]=[];
   for (let i=0;i<at;i++) {
-    if (t[i]==="macro_rules" && t[i+1]==="!" && identifierName(t[i+2])===identifierName(t[at])) found={depth,open:i+3};
+    if (t[i]==="macro_rules" && t[i+1]==="!" && identifierName(t[i+2])===identifierName(t[at])) {
+      found={depth,open:i+3};
+      preceding.length=0;
+    }
+    if(t[i]==="mod" && identifierToken(t[i+1]) &&
+        (t[i+2]===";" || t[i+2]==="{" && groupEnd(t,i+2)<=at))
+      preceding.push({depth,name:identifierName(t[i+1])});
     if (!["(","[","{"].includes(t[i])) continue;
     const end=groupEnd(t,i);
     if (end<=at) i=end-1;
     else if (modules[depth]===i) depth++;
   }
-  return found;
+  return {found,preceding};
 }
 
 // Literal $crate::...::name! paths retain their defining crate even when
@@ -814,16 +821,18 @@ export function tokenPathContext(t:string[],at:number,includeInvocation=false) {
     }
   }
   const definition=macroCall && path.length===1 ? textualBinding(t,at,moduleBraces) : undefined;
-  const textual=definition?.depth;
+  const textual=definition?.found?.depth;
   // A generated producer accepts a callback name followed by a bare !.
   // Its textual binding can differ from the binding of the producer.
   const callback=includeInvocation && macroCall && pathIdentifier(t[afterPath+2]) &&
     t[afterPath+3]==="!" && groupEnd(t,afterPath+1)===afterPath+5
     ? textualBinding(t,afterPath+2,moduleBraces) : undefined;
   const invocation=includeInvocation && macroCall ? {
-    callback:callback && {depth:callback.depth,body:t.slice(callback.open+1,groupEnd(t,callback.open)-1)},
+    preceding:definition?.preceding,
+    callback:callback && {depth:callback.found?.depth,preceding:callback.preceding,
+      body:callback.found && t.slice(callback.found.open+1,groupEnd(t,callback.found.open)-1)},
     args:t.slice(afterPath+2,groupEnd(t,afterPath+1)-1),
-    body:definition && t.slice(definition.open+1,groupEnd(t,definition.open)-1),
+    body:definition?.found && t.slice(definition.found.open+1,groupEnd(t,definition.found.open)-1),
   } : undefined;
   const valueFrames=shadowDepth===undefined ? undefined : frames.length-shadowDepth;
   return {path,qualified,binding,macroCall,invocation,attribute:attribute && attribute.kind,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,

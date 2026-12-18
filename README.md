@@ -295,7 +295,7 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 有具體參數時，使用 `resolveMacroInvocationImports(file, path, rustTokens(args))`。傳入巨集外層括號內的 Rust 原始碼。結果列出選中的規則 `selected`、展開後的匯入 `imports` 和無法繼續解析的輔助巨集 `unresolved`。同一巨集的相同參數只追蹤一次。此查詢追蹤直接的 `$crate::name!` 呼叫，未涵蓋任意程序巨集或所有 Rust 表達式。
 
-`resolveMacroInvocationImportsAt(file, offset)` 可直接傳入巨集路徑起點的 JavaScript 字串索引。它會從 Rust 原始碼擷取參數，依區塊內的 use 別名、macro_rules 宣告順序、子模組宣告時可見的巨集和 cfg 選擇定義。
+`resolveMacroInvocationImportsAt(file, offset)` 可直接傳入巨集路徑起點的 JavaScript 字串索引。它會從 Rust 原始碼擷取參數，依區塊內的 use 別名、macro_rules 宣告順序、子模組宣告時可見的巨集和 cfg 選擇定義。 `#[macro_use]` 模組帶出的名稱只從該模組宣告後開始可見，後續的同名 macro_rules 可以再覆蓋它。
 
 當呼叫形式為 `producer! { callback! }` 且能從程序巨集取得回呼參數，位置查詢會在呼叫端查找回呼並套用該組參數。`producer` 記錄產生參數的巨集，`selected` 列出回呼選到的規則。`imports[].modules` 記錄展開後的相對子模組路徑，讓 `super::*` 及一般匯入使用正確的模組作用域。例如 [query_vtables.rs](compiler/rustc_query_impl/src/query_vtables.rs) 的 `execute_query_incr` 從對應查詢的模組取得 `Key` 和 `Value`。
 

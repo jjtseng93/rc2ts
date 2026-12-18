@@ -112,6 +112,7 @@ type Scope = Directives & {
   constrained?:NonNullable<ReturnType<typeof constrainedBlanket>>[];
   textual?:TextualMacro;
   moduleMacros?:Map<string,TextualMacro>;
+  macroUseModules?:Map<string,Scope>;
   macroUses?:Map<Use,SymbolDef>;
   unitImpls?:Map<string,Set<string>>;
   slotImpls?:NonNullable<ReturnType<typeof slotImpl>>[];
@@ -527,6 +528,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           if (scope.modules[count].body?.includes("macro_export")) child(scope,module);
           macroUse=false; i=next; continue;
         }
+        (scope.macroUseModules??=new Map()).set(module,sub);
         scope.textual=sub.textual;
         for (const [name,def] of sub.localMacros) {
           scope.localMacros.set(name,def);
@@ -8099,6 +8101,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function invocationDefinition(base:Scope,from:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>):SymbolDef|undefined {
     const {path,frames}=context;
     const name=path.at(-1)!;
+    // A #[macro_use] module exports its textual macros only after the
+    // declaration. A later local macro_rules shadows earlier modules.
+    const preceding=context.invocation?.preceding;
+    if(path.length===1 && preceding) for(let i=preceding.length-1;i>=0;i--) {
+      const entry=preceding[i];
+      let owner=from;
+      for(let depth=context.modules.length;depth>entry.depth;depth--) owner=owner.parent!;
+      const def=owner.macroUseModules?.get(entry.name)?.localMacros.get(name);
+      if(def) return def;
+    }
     if (context.textual!==undefined) {
       let owner=from;
       for (let depth=context.modules.length;depth>context.textual;depth--) owner=owner.parent!;
@@ -8129,7 +8141,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const {args,callback}=context.invocation;
     const receiver=root.callback && args.length===2 && args[1]==="!" ?
       invocationDefinition(base,scope,{...context,path:[identifierName(args[0])],textual:callback?.depth,
-        invocation:{...context.invocation,body:callback?.body}}) : undefined;
+        invocation:{...context.invocation,preceding:callback?.preceding,body:callback?.body}}) : undefined;
     return invocationImports(scope,root,args,context.frames,{receiver});
   }
 

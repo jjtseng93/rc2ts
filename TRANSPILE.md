@@ -3812,3 +3812,7 @@ Linux arm64、x64 各抽查 find_attr 和 rustc_with_all_queries，266 次呼叫
 在 compiler 內抽取含 use 的 macro_rules 名稱共 20 個，依呼叫拼寫擴大稽核。原本只看 use 的第一個 token 判斷來源，導致 declare_lint 同 crate 展開時無法解析群組內的 $crate。現在逐一保留每個葉節點的定義端與呼叫端，未展開的規則仍只列固定定義端匯入。
 
 Linux arm64、x64 各 700 個位置中待查數從 210 降至 57，declare_lint 的 260 處都能解析。新增 918 個已定位匯入。其餘涉及 pats、provide_one 與 sty_debug_print，含未觀察到具體呼叫的樣板。6 項測試共 158 個斷言及 317 檔型別檢查通過。未變動 TS 產生器。
+
+## 2026-12-18 · 位置查詢中的 macro_use 模組（已解決）
+
+保留呼叫前各層已宣告的模組，依次核對真正啟用 macro_use 的模組與後續同名 macro_rules。修正跨檔案測試入口從 common 取得 pats 的位置查詢。Linux arm64、x64 各補回 24 處具體呼叫和 144 個匯入，20 個名稱的稽核剩 33 個位置待查。4 項相關測試共 26 個斷言及 317 檔嚴格型別檢查通過。未新增 TS 輸出。

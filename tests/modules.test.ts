@@ -18453,3 +18453,29 @@ test("mixed grouped imports keep each macro leaf's crate origin",async()=>{
     }
   });
 });
+
+test("positioned invocations follow macro_use modules only after declaration",async()=>{
+  const source=`
+    pub struct First;
+    pub struct Second;
+    pub struct Last;
+    macro_rules! take { () => {{ use crate::First; }} }
+    fn before() { take!(); }
+    #[macro_use] mod shared;
+    mod nested { fn check() { take![]; } }
+    mod hidden { macro_rules! take { () => {{ use crate::First; }} } }
+    fn after() { take!{} }
+    macro_rules! take { () => {{ use crate::Last; }} }
+    fn last() { take! (); }`;
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":source,
+    "demo/src/shared.rs":"macro_rules! take { () => {{ use crate::Second; }} }",
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    for(const [call,name] of [["take!()","First"],["take![]","Second"],["take!{}","Second"],["take! ()","Last"]]) {
+      const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf(call));
+      expect(result?.imports.map(r=>[r.local,r.provider]),call).toEqual([[name,file]]);
+    }
+  });
+});
