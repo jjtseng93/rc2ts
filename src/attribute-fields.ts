@@ -1,5 +1,6 @@
 import {groupEnd,identifierToken} from "./rust";
 import {quoteOutput,callOutput} from "./attribute-output";
+import {derivedDefault,optionWrites} from "./attribute-options";
 import {attributeSignature} from "./attribute-signature";
 import {checkedExits,syncFlag} from "./attribute-exits";
 import {fieldWrites} from "./attribute-rewrite";
@@ -143,7 +144,7 @@ function fieldList(t:string[],type:string,field:Field) {
       identifierToken(block[i+10]) && matches(block,i+11,"#",emit[some+5],"}",")"));
   if(quote<0) return;
   const assignment=fieldAssignment(t,field,fields,parser,stream,read,block,quote,slot);
-  return {schema:{list,entry,slot,assignment},parse,structure};
+  return {schema:{list,entry,slot,assignment},parse,structure,defaults:derivedDefault(t,decl),stream:options.params[0][0]};
 }
 
 function args(t:string[],open:number) {
@@ -157,7 +158,7 @@ function args(t:string[],open:number) {
       if(parsed) { i=parsed.next-1; continue; }
     }
     if(i===end || t[i]===",") {
-      if(i>start) parts.push(t.slice(start,i));
+      if(i>start || i<end) parts.push(t.slice(start,i));
       start=i+1;
     }
   }
@@ -306,7 +307,7 @@ function excludedParams(parser:string[],options:Options,body:string[],arg:string
   if(items.length!==names.length || !names.every(n=>items.some(a=>a.length===1 && a[0]===n))) return;
   const equal=body.indexOf("=",decl);
   if(equal<0 || equal>=filter) return;
-  return {option,key,list:body[equal+1],parameters:names};
+  return {option,key,wrapper:p[unpack+1],list:body[equal+1],parameters:names};
 }
 
 function concreteArguments(parser:string[],type:string,options:Options,body:string[],arg:string,field:Field,
@@ -345,7 +346,9 @@ function concreteArguments(parser:string[],type:string,options:Options,body:stri
     output.push(",");
   }
   if(field.arguments.length!==used.size || ![...used].every(k=>field.arguments.some(a=>a[0]===k))) return;
-  return {args:[...output,...assignment],skip};
+  const slots=new Map([...used].map(key=>[key,key===skip.option ? skip : {key}]));
+  const writes=optionWrites(options.parse,options.structure,options.defaults,options.stream,field.arguments,slots);
+  if(writes) return {args:[...output,...assignment],skip,writes};
 }
 
 function destination(t:string[],arg:string,options:Options,field:Field) {
@@ -383,9 +386,13 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
   const slot=options.schema.slot;
   const ctx={ordinary,tail,load,module:[] as string[],stream:input.params[1]?.[0] as string|undefined};
   type Route={checks:string[]|undefined;chain:string[];path:string[];shape:Shape|undefined;visitors:string[]|undefined;
-    parameters?:string[];output:string[]|undefined;replayArgs:string[]|undefined;emitter:string};
+    parameters?:string[];optionWrites?:string[];output:string[]|undefined;replayArgs:string[]|undefined;emitter:string};
   const routes:Route[]=[];
-  const initial=checkedExits(t.slice(0,start-3),ctx,t[start-2],new Set(),false);
+  // Before parsing, neither input may have been replaced or passed to
+  // another operation. The remainder is checked as each call is followed.
+  const prelude=t.slice(0,start-3);
+  const initial=prelude.some(token=>token===input.params[0][0] || token===ctx.stream) ?
+    undefined : checkedExits(prelude,ctx,t[start-2],new Set(),false);
   const work=[{checks:initial,ctx,flags:new Set<string>(),seen:new Set<string>(),output:[] as string[]|undefined,
     module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn],
     names:new Set<string>(),none:new Set<string>(),visitors:[] as string[]|undefined}];
@@ -415,7 +422,8 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
         concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape) : undefined;
       const checked=checkedExits(body,step.ctx,arg,step.flags,false,concrete && {...concrete.skip,module:load(module)!.tokens,none});
       const checks=step.checks && checked && [...step.checks,...checked];
-      routes.push({output,checks,parameters:concrete?.skip.parameters,emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
+      routes.push({output,checks,parameters:concrete?.skip.parameters,optionWrites:concrete?.writes,
+        emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
         replayArgs:checks && concrete?.args});
       continue;
     }

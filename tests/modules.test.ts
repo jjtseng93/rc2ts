@@ -18018,7 +18018,36 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       }
     }`;
   const parserCases=["token-body","wrong-input","wrong-buffer","parser-return","unknown-parser","wrong-signature","parser-shadow"];
-  for(const change of [...parserCases,"incomplete-type","incomplete-return","complete","discarded","opaque","partial","extra","async","unknown","renamed",
+  const optionLoop=parsed.replace("pub struct Options","#[derive(Default)] pub struct Options")
+    .replace(/data.rank = Some[\s\S]*?Ok\(data\)/,`
+      while !input.is_empty() {
+        let look = input.lookahead1();
+        if look.peek(kw::rank) {
+          if data.rank.is_some() { return Err(error()); }
+          data.rank = Some(input.parse()?);
+        } else if look.peek(kw::omit) {
+          if !data.exclude.is_empty() { return Err(error()); }
+          let Excluded(ids)=input.parse()?;
+          data.exclude=ids;
+        } else if look.peek(kw::tags) {
+          if data.tags.is_some() { return Err(error()); }
+          data.tags = Some(input.parse()?);
+        } else if look.peek(Token![,]) {
+          let _ = input.parse::<Token![,]>()?;
+        } else { return Err(error()); }
+      }
+      Ok(data)`);
+  const optionCases=new Map([
+    ["loop",optionLoop],
+    ["wrong-keyword",optionLoop.replace("peek(kw::rank)", "peek(kw::other)")],
+    ["wrong-guard",optionLoop.replace("if data.tags.is_some()", "if data.rank.is_some()")],
+    ["unknown-default",optionLoop.replace("#[derive(Default)]", "")],
+    ["wrong-separator",optionLoop.replace("peek(Token![,])", "peek(Token![;])")],
+    ["early-option-return",optionLoop.replace("data.tags = Some", "return Err(error()); data.tags = Some")],
+    ["wrong-result",optionLoop.replace("Ok(data)", "Ok(other)")],
+    ["shadow-keyword",optionLoop.replace("if look.peek(kw::rank)", "if look.peek(Ident) {} else if look.peek(kw::rank)")],
+  ]);
+  for(const change of [...optionCases.keys(),...parserCases,"options-shadow","item-shadow","empty-skip","leading-field","incomplete-type","incomplete-return","complete","discarded","opaque","partial","extra","async","unknown","renamed",
       "identity","mutated","remapped","receiver","shadowed","removed","taken","early-write","disabled",
       "lost-quote","lost-call","wrapped","missing-arm","lost-stream","both","lost-fallback","different-fallback",
       "prelude-return","call-return","sink-return","after-return","fallible","recover","bad-recover","other-stream","quote-return"]) {
@@ -18070,7 +18099,9 @@ test("attribute field evidence follows the parsed option and resolves the quoted
         let name=input.sig.ident.to_string();
         ${change==="lost-fallback" ? direct+"; quote!()" : change==="different-fallback" ? direct.replace("name.as_str()",'"other"') : direct}
       }` : "";
-    const client=change==="incomplete-type" ? example.replace("y: u32","y: &mut") :
+    const client=change==="empty-skip" ? example.replace("omit(x,y)","omit(x,,y)") :
+      change==="leading-field" ? example.replace("tags(message","tags(,message") :
+      change==="incomplete-type" ? example.replace("y: u32","y: &mut") :
       change==="incomplete-return" ? example.replace("y: u32) {}","y: u32) -> {}") :
       change==="partial" ? example.replace("omit(x,y)","omit(x)") :
       change==="extra" ? example.replace("omit(x,y)","omit(x,y,z)") :
@@ -18082,6 +18113,8 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       "attrs/src/lib.rs":`mod options; mod render;
         #[proc_macro_attribute] pub fn record(data: TokenStream, item: TokenStream) -> TokenStream {
           ${change==="prelude-return"?"return quote!();":""}
+          ${change==="options-shadow"?"let data = unrelated;":""}
+          ${change==="item-shadow"?"let item = unrelated;":""}
           let data=syn::parse_macro_input!(data as options::Options);
           let input=syn::parse_macro_input!(item as ItemFn);
           let name=input.sig.ident.to_string();
@@ -18089,7 +18122,7 @@ test("attribute field evidence follows the parsed option and resolves the quoted
           ${change==="early-write"?"data.tags=None;":""}
           ${caller}
         } ${branches}`,
-      "attrs/src/options.rs":parsed,
+      "attrs/src/options.rs":optionCases.get(change) ?? parsed,
       "attrs/src/render.rs":emit,
       "library/Cargo.toml":library,
       "library/src/lib.rs":`pub trait Show {}
@@ -18108,13 +18141,14 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       if(change==="both") expect(route?.returnPaths.map(p=>p.output)).toEqual([["success","Ok","tail"],["fallback","tail","tail"]]);
       if(change==="recover") expect(route?.checks).toEqual(["parse-fallback","non-const"]);
       if(change==="token-body") expect(route?.returnPaths[1].checks).toEqual(["token-body-parser"]);
-      if(["token-body","complete","discarded","opaque","identity","disabled","wrapped","both","recover","quote-return"].includes(change)) {
+      if(["loop","token-body","complete","discarded","opaque","identity","disabled","wrapped","both","recover","quote-return"].includes(change)) {
         expect(route?.parameters).toEqual(["x","y"]);
+        expect(route?.optionWrites).toEqual(["rank","exclude","tags"]);
         expect(route?.visitors,change).toEqual(change==="identity"?["Remap"]:[]);
         expect(route?.replayArgs).toEqual(["::","runtime","::","HIGH",",",'"inspect"',",","message","=","?","T","::","label","(",")"]);
         expect(route?.replay?.selected.map(s=>s.rule)).toEqual([2,1]);
         expect(route?.replay?.imports[0]?.provider).toBe(join(root,"library/src/lib.rs"));
-        expect(route?.replay?.emitted?.length,change).toBe(["token-body","complete","identity","wrapped","both","recover","quote-return"].includes(change) ? 1 : 0);
+        expect(route?.replay?.emitted?.length,change).toBe(["loop","token-body","complete","identity","wrapped","both","recover","quote-return"].includes(change) ? 1 : 0);
       } else expect(route?.replay,change).toBeUndefined();
     });
   }

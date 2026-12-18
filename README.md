@@ -289,6 +289,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 `forwarding.returnPaths` 分別記錄正常回傳與 `unwrap_or_else` 備援路徑。每條路徑包含函式名稱 `chain` 與追蹤到的輸出方式 `output`。例如 `surround` 表示將結果寫進回傳的 token stream，`match:4` 表示四個分支都插入同一份內容。只有兩路都能追到相同的巨集與參數時，才會重播含備援的呼叫。每條路徑的 `checks` 列出已核對的提前回傳條件。遇到未能排除的 `return` 或 `?` 時，查詢會保留路徑並停止重播。寫在 `quote!` 中的回傳語句屬於產物。若備援路徑使用自訂的 `syn::parse_macro_input!` 解析器，`token-body-parser` 表示已確認它讀取原始 item、依序解析函式標頭，並以 token stream 保留大括號內的內容。另外會讀完整個函式簽名，核對具名參數與排除清單，並把名稱依順序記在 `forwarding.parameters`。支援生命週期、泛型限制、路徑、借用、切片、元組及簡單的 where 條件。遇到解構參數、接收者或無法解析的剩餘語法，保留候選並停止重播。
 
+`forwarding.optionWrites` 依輸入順序列出選項實際寫入的欄位。以 `#[instrument(level = "debug", skip(x), fields(...))]` 為例，`skip` 會寫入 `skips`。查詢會核對關鍵字分支、逗號解析、預設值檢查、欄位賦值及回傳的物件。未知的條件或可能搶先匹配的分支會阻止重播。這些紀錄來自對受支援 Rust 程式碼的靜態分析，未執行原生程序巨集。
+
 | 檢查 | 意義 |
 | --- | --- |
 | `parse-fallback` | 原始函式輸入交給 `syn::parse::<ItemFn>`，錯誤由外層備援分支接收。 |
