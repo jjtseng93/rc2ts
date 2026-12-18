@@ -1,6 +1,6 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,
-    unit, variant, arg, ret, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, PatKind,
-    Defaultness, GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "../../../src/ast";
+    unit, variant, arg, ret, marked, Variant, ItemKind, PatKind,
+    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "../../../src/ast";
 import { Delimiter } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
 const kw = { PathRoot: "{{root}}" };
@@ -88,11 +88,30 @@ export enum UnsafeSource {
     UserProvided,
 }
 
+export enum CoroutineKind {
+    Async,
+    Gen,
+    AsyncGen,
+}
+
 export const FnRetTy = {
     Default: ret<Span>()("Default"),
     Ty: ret<Box<Ty>>()("Ty"),
 };
 export type FnRetTy = Variant<typeof FnRetTy>;
+
+export const Const = {
+    Yes: marked<Span>()("Yes"),
+    No: unit("No"),
+};
+export type Const = Variant<typeof Const>;
+
+export const Safety = {
+    Unsafe: marked<Span>()("Unsafe"),
+    Safe: marked<Span>()("Safe"),
+    Default: unit("Default"),
+};
+export type Safety = Variant<typeof Safety>;
 
 export const TyKind = {
     FnPtr: arg<Box<FnPtrTy>>()("FnPtr"),
@@ -103,6 +122,26 @@ export const TyKind = {
     Infer: unit("Infer"),
 };
 export type TyKind = Variant<typeof TyKind>;
+
+export enum Extern {
+    None,
+}
+
+export enum VisibilityKind {
+    Public,
+    Inherited,
+}
+
+export enum Defaultness {
+    Implicit,
+}
+
+export class CoroutineMarker {
+    constructor(public kind: CoroutineKind, public span: Span, public closure_id: NodeId, public return_impl_trait_id: NodeId) {}
+    public static new(kind: CoroutineKind,span: Span): CoroutineMarker {
+        return new CoroutineMarker(kind, span, DUMMY_NODE_ID, DUMMY_NODE_ID);
+    }
+}
 
 export class Stmt {
     constructor(public id: NodeId, public kind: StmtKind, public span: Span) {}
@@ -255,6 +294,22 @@ export interface TyAlias {
     after_where_clause: WhereClause,
     bounds: GenericBounds,
     ty: Option<Box<Ty>>,
+}
+
+export interface ConstItem {
+    defaultness: Defaultness,
+    ident: Ident,
+    generics: Generics,
+    ty: Box<Ty>,
+    body: Option<Box<Expr>>,
+    define_opaque: Option<ThinVec<[NodeId, Path]>>,
+}
+
+export interface TraitAlias {
+    constness: Const,
+    ident: Ident,
+    generics: Generics,
+    bounds: GenericBounds,
 }
 
 export interface FnHeader {

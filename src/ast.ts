@@ -1,7 +1,7 @@
 export {Ident,Span} from "./parse-compat";
 export {type bool,Box,type Option} from "./compat";
-export type {AttrKind,AttrStyle,Const,CoroutineMarker,Defaultness,Extern,GenericArgs,ItemKind,Safety,
-  ExprKind,LocalKind,PatKind,GenericParamKind,GenericBounds,WherePredicateKind,VisibilityKind} from "../output/rustc_ast/src/ast.types";
+export type {AttrKind,AttrStyle,GenericArgs,ItemKind,
+  ExprKind,LocalKind,PatKind,GenericParamKind,GenericBounds,WherePredicateKind} from "../output/rustc_ast/src/ast.types";
 export type {Variant} from "./compat";
 
 // Unit and payload variants share their field layout in native builds.
@@ -30,4 +30,7 @@ export function arg<T>() {
 }
 export function ret<T>() {
   return <K extends string>(tag:K)=>(ret:T)=>({tag,ret});
+}
+export function marked<T>() {
+  return <K extends string>(tag:K)=>(span:T)=>({tag,span});
 }

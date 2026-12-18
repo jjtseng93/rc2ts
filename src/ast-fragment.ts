@@ -87,7 +87,7 @@ function dataEnum(name:string,body:Tokens) {
     const tag=JSON.stringify(p[0]);
     if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
     check(p[1]==="(" && groupEnd(p,1)===p.length && parts(p.slice(2,-1)).length===1,p);
-    const make=name==="FnRetTy"?"ret":name==="TyKind"?"arg":"variant";
+    const make=p.slice(2,-1).join("")==="Span" && name!=="FnRetTy"?"marked":name==="FnRetTy"?"ret":name==="TyKind"?"arg":"variant";
     return "    "+p[0]+": "+make+"<"+p.slice(2,-1).join("")+">()("+tag+"),";
   });
   return ["export const "+name+" = {",...fields,"};","export type "+name+" = Variant<typeof "+name+">;",""];
@@ -102,7 +102,7 @@ function method(name:string,fields:string[],m:ReturnType<typeof item>) {
     (receiver?"":params.join("").replaceAll(":",": "))+"): "+(result==="Self"?name:result)+" {"];
   if(receiver) lines.push("        let self = this;");
   if(body.includes("match")) lines.push(...kindMatch(body).map(l=>"        "+l));
-  else if(body[0]===name && body[1]==="{") {
+  else if((body[0]===name || body[0]==="Self") && body[1]==="{") {
     check(groupEnd(body,1)===body.length,body);
     const init=new Map(parts(body.slice(2,-1)).map(f=>[f[0],expr(f.length===1?f:f.slice(2))]));
     check(init.size===fields.length && fields.every(k=>init.has(k)),body);
@@ -138,8 +138,8 @@ export async function astFragment(input?:string) {
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
   const out=[
     'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,',
-    '    unit, variant, arg, ret, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, PatKind,',
-    '    Defaultness, GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    '    unit, variant, arg, ret, marked, Variant, ItemKind, PatKind,',
+    '    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { Delimiter } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
     'const kw = { PathRoot: '+rootName+' };',"",
@@ -178,10 +178,10 @@ export async function astFragment(input?:string) {
   })),"");
   record("MacCall",["span"]);
   record("DelimArgs",["need_semicolon"]);
-  for(const name of ["StmtKind","BlockCheckMode","UnsafeSource","FnRetTy"]) {
+  for(const name of ["StmtKind","BlockCheckMode","UnsafeSource","CoroutineKind","FnRetTy","Const","Safety"]) {
     const def=item(t,"enum",name);
     source.push(def.tokens.join(" "));
-    if(name==="UnsafeSource") out.push(unitEnum(name,parts(def.body).map(p=>{
+    if(name==="UnsafeSource" || name==="CoroutineKind") out.push(unitEnum(name,parts(def.body).map(p=>{
       check(p.length===1,p);
       return {name:p[0],docs:[]};
     })),"");
@@ -193,8 +193,17 @@ export async function astFragment(input?:string) {
   check(!selected.size,[...selected]);
   source.push(ty.head.join(" ")+" { "+kinds.join(" ")+" }");
   out.push(...dataEnum("TyKind",kinds));
+  // Only fieldless variants are reachable in unqualified free functions.
+  for(const name of ["Extern","VisibilityKind","Defaultness"]) {
+    const def=item(t,"enum",name);
+    const variants=parts(def.body).filter(p=>p.length===1);
+    check(variants.length>0,def.body);
+    source.push(def.head.join(" ")+" { "+variants.map(p=>p[0]+",").join(" ")+" }");
+    out.push(unitEnum(name,variants.map(p=>({name:p[0],docs:[]}))),"");
+  }
+  record("CoroutineMarker",["new"]);
   record("Stmt",["has_trailing_semicolon","add_trailing_semicolon"]);
-  for(const name of ["Attribute","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnPtrTy","UnsafeBinderTy","TyAlias","FnHeader","FnSig","Fn","Item","ModSpans","Crate"]) record(name);
+  for(const name of ["Attribute","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnPtrTy","UnsafeBinderTy","TyAlias","ConstItem","TraitAlias","FnHeader","FnSig","Fn","Item","ModSpans","Crate"]) record(name);
   const ts=out.join("\n");
   const report=checkSimilarity("rustc_ast/src/ast.rs 片段",source.join("\n"),ts);
   return {target,report,ts};

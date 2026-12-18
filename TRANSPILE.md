@@ -4203,3 +4203,9 @@ PResult 以成功值表示，失敗拋出 SyntaxError，尚未翻譯錯誤復原
 `bun src/ast-fragment.ts` 加入 FnRetTy、部分 TyKind、FnPtrTy、UnsafeBinderTy 和 TyAlias，片段 60.21%。`bun src/ty-fragment.ts` 產生 ty.rs 片段 64.70%。由 parse_ret_ty 建立缺省回傳型別或呼叫 parse_ty_common，支援 ()、!、_、括號及巢狀 tuple。僅為語法解析，尚未驗證型別或翻譯路徑型別、指標和錯誤復原。冒號與胖箭頭在可復原位置先報錯。FnRetTy.Default 的位置為右括號結尾，顯式 () 則有自己的 Ty 和完整範圍。
 
 整合原生初測 causes 145。型別陣列和陳述式資料共用欄位會令 Bun 失去物件形狀資訊。區分 TyKind.arg、FnRetTy.ret 和 StmtKind.data，檢查 tuple 陣列、明確建立 Span 欄位，讓共用逗號清單使用同一個閉包入口。非空函式參數仍會報錯。測試入口驗證回傳型別範圍，ARM64 原生 causes 0、unknown 0、guarded 0、proven 445。121 檔 strict、16 個測試檔 93 項通過。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 在 hello.rs、根路徑、中文 emoji、顯式 unit 和巢狀 tuple 五組輸入上輸出一致。
+
+### 函式修飾語與關鍵字
+
+ast.rs 片段 60.37%，加入 Const、Safety、CoroutineKind、CoroutineMarker、ConstItem、TraitAlias 和 Extern、VisibilityKind、Defaultness 的無資料變體。parser/mod.rs 從 59.87% 改為透過共用相容層匯入既有 Case、以 Span 查版本後 60.09%。支援 const 閉包與區塊的前瞻排除、async、Rust 2024 gen、safe 和 unsafe。顯式 extern 尚未實作，遇到時拋錯。只取未展開 token 的原始 span。大小寫復原限 ASCII，只記簡化診斷。部分 lexer 尚不接受 r#FN，測試直接傳入 Raw token 驗證解析器不會將它當成關鍵字。
+
+原生 AOT 在修飾語和陳述式共用 data 時出現一個 unknown-object，改以 span 欄位保存修飾語位置後 causes 0、unknown 0、guarded 0、proven 463。123 檔 strict、4 個測試檔 24 項通過。五組輸入在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 結果一致。

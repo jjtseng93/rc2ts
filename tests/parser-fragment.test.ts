@@ -1,3 +1,6 @@
+import {Case,eq_ignore_ascii_case} from "../src/parse-compat";
+import {Edition} from "../output/rustc_span/src/edition.partial";
+import {Const,Safety,CoroutineKind,Extern} from "../output/rustc_ast/src/ast.partial";
 import {expect,test} from "bun:test";
 import {parserFragment} from "../src/parser-fragment";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
@@ -167,4 +170,43 @@ test("eat_lt splits glued tokens in place without advancing the cursor",()=>{
   p.bump();
   expect(p.break_last_token).toBe(0);
   expect(p.parse_ident().name).toBe("x");
+});
+
+test("function qualifiers preserve order and leave const closures untouched",()=>{
+  const p=parse("const unsafe fn f()");
+  expect(p.parse_constness(Case.Sensitive)).toEqual(Const.Yes({lo:0,hi:5}));
+  expect(p.parse_coroutine_marker(Case.Sensitive)).toBeNull();
+  expect(p.parse_safety(Case.Sensitive)).toEqual(Safety.Unsafe({lo:6,hi:12}));
+  expect(p.parse_extern(Case.Sensitive)).toBe(Extern.None);
+  expect(p.eat_keyword_case(exp.Fn,Case.Sensitive)).toBe(true);
+  for(const tail of ["{}", "move ||", "static ||", "use ||", "|x|", "||"]) {
+    const q=parse("const "+tail);
+    expect(q.parse_constness(Case.Sensitive)).toBe(Const.No);
+    expect(q.approx_token_stream_pos()).toBe(0);
+  }
+  expect(()=>parse("extern fn f()").parse_extern(Case.Sensitive)).toThrow(SyntaxError);
+});
+
+test("case insensitive recovery checks ASCII keywords without consuming raw identifiers",()=>{
+  const p=parse("FN f()");
+  expect(p.check_keyword_case(exp.Fn,Case.Sensitive)).toBe(false);
+  expect(p.check_keyword_case(exp.Fn,Case.Insensitive)).toBe(true);
+  expect(p.psess.diagnostics).toHaveLength(0);
+  expect(p.eat_keyword_case(exp.Fn,Case.Insensitive)).toBe(true);
+  expect(p.psess.diagnostics).toHaveLength(1);
+  expect(p.parse_ident().name).toBe("f");
+  expect(eq_ignore_ascii_case("K","k")).toBe(false);
+  // Raw identifiers are not yet emitted by the partial lexer.
+  const raw=parse("");
+  raw.token=Token.new({tag:K.Ident,first:"FN",second:IdentKind.Raw},{lo:0,hi:4});
+  expect(raw.eat_keyword_case(exp.Fn,Case.Insensitive)).toBe(false);
+});
+
+test("coroutine marker checks the token edition",()=>{
+  const p=parse("gen fn f()");
+  expect(p.parse_coroutine_marker(Case.Sensitive)).toBeNull();
+  p.token.span.edition=Edition.Edition2024;
+  expect(p.parse_coroutine_marker(Case.Sensitive)?.kind).toBe(CoroutineKind.Gen);
+  expect(p.token.is_keyword("fn")).toBe(true);
+  expect(parse("async fn").parse_coroutine_marker(Case.Sensitive)?.kind).toBe(CoroutineKind.Async);
 });

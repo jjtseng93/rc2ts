@@ -1,9 +1,9 @@
 import { clone, looks } from "../../../../src/parse-cursor";
-import { DelimArgs } from "../../../rustc_ast/src/ast.partial";
+import { DelimArgs, Const, Safety, CoroutineMarker, CoroutineKind, Extern } from "../../../rustc_ast/src/ast.partial";
 import { IdentKind, Token, TokenKind as K, break_two_token_op, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
 import { Spacing, TokenCursor, TokenStream, TokenTree } from "../../../rustc_ast/src/tokenstream.partial";
 import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
-import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, token_eq } from "../../../../src/parse-compat";
+import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, Case, token_eq, eq_ignore_ascii_case } from "../../../../src/parse-compat";
 import { Ctor, usize, Pair, Quad, Vec, Option, Err, debug_assert, assert, Box, Delimited, unexpected_any } from "../../../../src/stream";
 
 export enum Capturing {
@@ -359,6 +359,96 @@ export class Parser {
     public approx_token_stream_pos(): u32 {
         let self = this;
         return self.num_bump_calls;
+    }
+
+    check_keyword_case(exp: ExpKeywordPair, $case: Case): boolean {
+        let self = this;
+        if (self.check_keyword(exp)) return true;
+        if ($case === Case.Insensitive) {
+            let ident = self.token.non_raw_ident();
+            if (ident && eq_ignore_ascii_case(ident.name, exp.kw)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    eat_keyword_case(exp: ExpKeywordPair, $case: Case): boolean {
+        let self = this;
+        if (self.eat_keyword(exp)) return true;
+        if ($case === Case.Insensitive) {
+            let ident = self.token.non_raw_ident();
+            if (ident && eq_ignore_ascii_case(ident.name, exp.kw)) {
+                self.psess.bad_case(self.token.span, exp.kw);
+                self.bump();
+                return true;
+            }
+        }
+        return false;
+    }
+
+    public token_uninterpolated_span(): Span {
+        let self = this;
+        return self.token.span;
+    }
+
+    public prev_token_uninterpolated_span(): Span {
+        let self = this;
+        return self.prev_token.span;
+    }
+
+    check_const_closure(): boolean {
+        let self = this;
+        return self.token.is_keyword(exp.Const.kw) &&
+            self.look_ahead(1, looks(K.OrOr, K.Or, exp.Move.kw, exp.Use.kw, exp.Static.kw));
+    }
+
+    parse_constness($case: Case): Const {
+        let self = this;
+        return self.parse_constness_($case, false);
+    }
+
+    parse_constness_($case: Case, is_closure: boolean): Const {
+        let self = this;
+        if (self.check_const_closure() === is_closure && !self.look_ahead(1, looks(K.OpenBrace)) && self.eat_keyword_case(exp.Const, $case)) {
+            return Const.Yes(self.prev_token_uninterpolated_span());
+        }
+        return Const.No;
+    }
+
+    parse_coroutine_marker($case: Case): Option<CoroutineMarker> {
+        let self = this;
+        let span = self.token_uninterpolated_span();
+        if (self.eat_keyword_case(exp.Async, $case)) {
+            if (Span.at_least_rust_2024(self.token_uninterpolated_span()) && self.eat_keyword_case(exp.Gen, $case)) {
+                let gen_span = self.prev_token_uninterpolated_span();
+                return CoroutineMarker.new(CoroutineKind.AsyncGen, Span.to(span, gen_span));
+            }
+            return CoroutineMarker.new(CoroutineKind.Async, span);
+        }
+        if (Span.at_least_rust_2024(self.token_uninterpolated_span()) && self.eat_keyword_case(exp.Gen, $case)) {
+            return CoroutineMarker.new(CoroutineKind.Gen, span);
+        }
+        return null;
+    }
+
+    parse_safety($case: Case): Safety {
+        let self = this;
+        if (self.eat_keyword_case(exp.Unsafe, $case)) {
+            return Safety.Unsafe(self.prev_token_uninterpolated_span());
+        }
+        if (self.eat_keyword_case(exp.Safe, $case)) {
+            return Safety.Safe(self.prev_token_uninterpolated_span());
+        }
+        return Safety.Default;
+    }
+
+    parse_extern($case: Case): Extern {
+        let self = this;
+        if (self.eat_keyword_case(exp.Extern, $case)) {
+            return unexpected_any();
+        }
+        return Extern.None;
     }
 
     public expect(exp: ExpTokenPair): PResult<Recovered> {

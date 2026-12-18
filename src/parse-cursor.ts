@@ -12,7 +12,11 @@ export function clone(cursor:TokenCursor) {
   return new TokenCursor(copyPosition(cursor.curr),stack);
 }
 
-export function looks(...kinds:number[]|["is_lifetime"]) {
-  return (t:Token)=>kinds[0]==="is_lifetime" ? t.is_lifetime() :
-    typeof t.kind==="number" && (kinds as number[]).includes(t.kind);
+export function looks(...kinds:(number|string)[]) {
+  return (t:Token)=>{
+    if(kinds[0]==="is_lifetime")return t.is_lifetime();
+    if(typeof t.kind==="number")return kinds.includes(t.kind);
+    for(const k of kinds)if(typeof k==="string" && t.is_keyword(k))return true;
+    return false;
+  };
 }

@@ -1,3 +1,4 @@
+import {Case} from "../src/parse-compat";
 import {parseElement} from "../src/parser";
 import {Pair} from "../src/stream";
 import {Stmt,PathSegment} from "../output/rustc_ast/src/ast.partial";
@@ -14,7 +15,11 @@ const psess=new ParseSess();
 const lexer=new Lexer(psess,0,0,text,Cursor.new(text,FrontmatterAllowed.Yes),null);
 const p=Parser.new(psess,lexer.lex_token_trees(false).tts,null);
 if (p.num_bump_calls!==0 || p.check(exp.Semi) || !p.expected_token_types.contains(TokenType.Semi)) throw Error("initial");
-if (!p.eat_keyword(exp.Fn) || !p.expected_token_types.is_empty()) throw Error("keyword");
+p.parse_constness(Case.Sensitive);
+p.parse_coroutine_marker(Case.Sensitive);
+p.parse_safety(Case.Sensitive);
+p.parse_extern(Case.Sensitive);
+if (!p.eat_keyword_case(exp.Fn,Case.Sensitive) || !p.expected_token_types.is_empty()) throw Error("keyword");
 if (!p.check_ident()) throw Error("name");
 const name=p.parse_ident();
 const generics=p.parse_generics();

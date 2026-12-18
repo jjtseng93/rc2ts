@@ -1,3 +1,4 @@
+import {qualifierMethods} from "./qualifier-methods";
 import {lookPredicate} from "./lookahead";
 import {resolve} from "node:path";
 import {item,matchArms,parts,top} from "./fragment";
@@ -379,16 +380,17 @@ export async function parserFragment(input?:string) {
     check(def?.file && names.every(n=>index.resolvePath(file,n.split("::"))?.file===def.file),names);
     return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
   }
+  check(path("Case")===modulePath(target,resolve(output,"rustc_ast/src/util/case.partial.ts")),["Case"]);
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["use rustc_ast::DelimArgs;use rustc_errors::PResult;use crate::exp;","use rustc_ast::token::{self,IdentKind,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
+  const source=["use rustc_ast::{DelimArgs,Const,Safety,CoroutineMarker,CoroutineKind,Extern};use rustc_ast::util::case::Case;use rustc_errors::PResult;use crate::exp;","use rustc_ast::token::{self,IdentKind,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
     "use rustc_session::parse::ParseSess;use rustc_span::{ErrorGuaranteed,Ident,Span,Symbol};use token_type::TokenTypeSet;pub use token_type::{ExpKeywordPair,ExpTokenPair,TokenType};"];
   const out=[
     'import { clone, looks } from "'+modulePath(target,resolve(import.meta.dir,"parse-cursor"))+'";',
-    'import { DelimArgs } from "'+path("DelimArgs")+'";',
+    'import { DelimArgs, Const, Safety, CoroutineMarker, CoroutineKind, Extern } from "'+path("DelimArgs","Const","Safety","CoroutineMarker","CoroutineKind","Extern")+'";',
     'import { IdentKind, Token, TokenKind as K, break_two_token_op, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind","IdentKind","token::ident_of_kind_is_reserved")+'";',
     'import { Spacing, TokenCursor, TokenStream, TokenTree } from "'+path("TokenCursor","TokenStream","Spacing","TokenTree")+'";',
     'import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
-    'import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, token_eq } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
+    'import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, Case, token_eq, eq_ignore_ascii_case } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
     'import { Ctor, usize, Pair, Quad, Vec, Option, Err, debug_assert, assert, Box, Delimited, unexpected_any } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
   ];
   const capturing=item(t,"enum","Capturing"),state=item(t,"struct","CaptureState");
@@ -433,6 +435,7 @@ export async function parserFragment(input?:string) {
     if(impl.body.slice(start-4,start).join("")==="pub(crate)") source.push("pub(crate)");
     out.push("",render(item(impl.body,"fn",name),source,required));
   }
+  out.push(...qualifierMethods(impl.body,source));
   out.push(...sequenceMethods(impl.body,source));
   source.push("}");
   const ts=[...out,"}",""].join("\n");

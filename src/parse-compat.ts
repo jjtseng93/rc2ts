@@ -2,7 +2,7 @@ export type { u8, u16, Option, bool } from "./compat";
 export type Symbol = string;
 
 // Root-context spans for the initial, unexpanded input file.
-import {Edition,DEFAULT_EDITION} from "../output/rustc_span/src/edition.partial";
+import {Edition,DEFAULT_EDITION,at_least_rust_2024} from "../output/rustc_span/src/edition.partial";
 import {Ident} from "../output/rustc_span/src/symbol.partial";
 export {Ident};
 export type Span = {lo:number; hi:number; edition?:Edition};
@@ -45,6 +45,7 @@ export const Span = {
   },
   // Called only for ASCII punctuation in a compound operator.
   start_point(span:Span):Span { return Span.with_hi(span,span.lo+1); },
+  at_least_rust_2024(span:Span) { return at_least_rust_2024(Span.edition(span)); },
   edition(span:Span) {
     return "edition" in span && span.edition!==undefined ? span.edition : DEFAULT_EDITION;
   },
@@ -66,6 +67,7 @@ class IdentError {
 }
 
 export class ParseSess {
+  bad_case(span:Span,kw:Symbol) { this.diagnostics.push(new SyntaxError("expected "+kw+" at byte "+span.lo)); }
   readonly diagnostics:SyntaxError[]=[];
   expected_ident_found_err(span:Span) { return new IdentError(span,this.diagnostics); }
   expected_ident_found(span:Span,_recover:boolean):never { throw this.expected_ident_found_err(span).error; }
@@ -252,3 +254,9 @@ export function splitRules<K extends Tagged>(kinds:Record<string,string|number>,
     return typeof kind==="number"?table.get(kind*2+n)??null:null;
   };
 }
+
+// The expected keyword is ASCII. Never fold a Unicode lookalike into it.
+export function eq_ignore_ascii_case(name:string,kw:string) {
+  return /^[\x00-\x7f]*$/.test(name) && name.toLowerCase()===kw.toLowerCase();
+}
+export {Case} from "../output/rustc_ast/src/util/case";
