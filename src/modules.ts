@@ -4,7 +4,7 @@ import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveP
 import {variantExpression} from "./callback-shape";
 import {attributeFieldRoute,attributeRule} from "./attribute-fields";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {pathIdentifier,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importContext,localEnumAt,pathContext,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {pathIdentifier,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importContext,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -40,7 +40,7 @@ import { quoteExpander, tryTemplate } from "./quote-imports";
 import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
-import { type Rule, importRules, expandImports, builtinMacroKinds, definingCrateImports, selectImportRule } from "./macro-imports";
+import { type Rule, importRules, expandImports, builtinMacroKinds, definingCrateImports, selectImportRule, argumentMarker } from "./macro-imports";
 import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -8015,8 +8015,34 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function resolvePathAt(file:string,offset:number) {
     const from=locate(resolve(file));
-    const context=pathContext(readFileSync(resolve(file),"utf8"),offset,from.crate.cfg);
-    if (context) return resolveContext(from,context);
+    const position=positionedPath(readFileSync(resolve(file),"utf8"),offset,from.crate.cfg);
+    if(!position) return;
+    const {context}=position;
+    if(!context?.attribute && !context?.macroCall && !context?.typePosition) {
+      const argument=position.argument();
+      const resolved=argument && resolvePatternArgument(from,argument.call,argument.index);
+      if(resolved) return resolved.item;
+    }
+    if(context) return resolveContext(from,context);
+  }
+
+  // A single source token can be emitted in multiple different blocks.
+  // Only identify it if all pattern uses agree on the same declaration.
+  function resolvePatternArgument(base:Scope,call:NonNullable<ReturnType<typeof tokenPathContext>>,index:number) {
+    const scope=contextScope(base,call);
+    if(!scope || !call.invocation) return;
+    const root=invocationDefinition(base,scope,call);
+    if(!root?.macroRules?.some(r=>r.pattern.includes("pat") || r.pattern.includes("pat_param") ||
+        r.expansion.some((s,i)=>s==="crate" && r.expansion[i-1]==="$" && r.expansion[i+3]==="!"))) return;
+    const input=call.invocation.args.slice();
+    const query:PatternQuery={original:input[index],matches:[]};
+    input[index]=argumentMarker;
+    const result=invocationImports(scope,root,input,call.frames,query);
+    if(!query.matches.length) return;
+    const first=query.matches[0];
+    const same=first && !result.unresolved.length &&
+      query.matches.every(item=>item?.def===first.def && item.variant===first.variant);
+    return {item:same ? pathResult(first) : undefined};
   }
 
   // These are conditional on the selected arm. Keep them separate from
@@ -8099,7 +8125,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if(root?.def.kind==="macro") return invocationImports(scope,root.def,args);
   }
 
-  function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[]) {
+  type PatternQuery={original:string;matches:(Resolved|undefined)[]};
+  function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[],query?:PatternQuery) {
     const patterns:{macro:string;rule:number;path:string[];provider?:string;enumName?:string;variant?:string;error?:string}[]=[];
     const imports:ReturnType<typeof importRows>=[];
     const selected:{macro:string;rule:number}[]=[];
@@ -8116,31 +8143,38 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const origin=macroOrigin(def.owner.crate,scope.crate);
       const captures:{name:string;start:number;length:number}[]=[];
       const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin,
-        (name,start,length)=>captures.push({name,start,length}));
+        (name,start,length)=>captures.push({name,start,length}),query?.original);
       if(!choice) { unresolved.add(macro); return; }
       selected.push({macro,rule:choice.rule});
-      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true);
-      imports.push(...importRows(scope,macro,choice.rule,uses));
+      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,query?.original);
+      if(!query) imports.push(...importRows(scope,macro,choice.rule,uses));
       const p=rules[choice.rule-1].pattern;
+      const output=query ? choice.tokens.map(t=>t===argumentMarker ? query.original : t) : choice.tokens;
       if(uses.length) for(const {name,start,length} of captures) {
         if(!p.some((s,i)=>s==="$" && p[i+1]===name && p[i+2]===":" && ["pat","pat_param"].includes(p[i+3]))) continue;
-        const site=expandedPatternPaths(choice.tokens,start,length,scope.crate.cfg);
+        const site=expandedPatternPaths(output,start,length,scope.crate.cfg);
         if(!site) continue;
-        for(const path of site.paths) {
+        for(const [i,path] of site.paths.entries()) {
+          if(query && choice.tokens[site.heads[i]]!==argumentMarker) continue;
           const row={macro,rule:choice.rule,path};
           try {
             const item=imported(scope,{path,local:path[0],vis:"",glob:false},[...site.frames,...outer]);
-            if(item?.variant && visible(item,scope) && !item.def.inferred)
+            if(item?.variant && visible(item,scope) && !item.def.inferred) {
+              query?.matches.push(item);
               patterns.push({...row,provider:pathResult(item).file,enumName:item.def.name,variant:item.variant});
-            else patterns.push(row);
+            } else {
+              query?.matches.push(undefined);
+              patterns.push(row);
+            }
           } catch(e) {
-            if(!(e instanceof SyntaxError)) throw e;
+            if(query || !(e instanceof SyntaxError)) throw e;
             patterns.push({...row,error:e.message});
           }
         }
       }
       active.add(key);
       for(const call of calls) {
+        if(query && !call.args.includes(argumentMarker)) continue;
         const helper=macroPath(scope,[call.origin,call.name],new Set());
         if(helper?.def.kind==="macro")
           visit(helper.def,call.args,depth+1);

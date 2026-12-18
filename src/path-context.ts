@@ -161,10 +161,11 @@ export function expandedPatternPaths(output:string[],start:number,length:number,
     }
   }
   if(!frames.length) return;
-  const paths:string[][]=[];
+  const paths:string[][]=[],heads:number[]=[];
   let i=Number(pattern[0]==="|");
   while(i<pattern.length) {
     if(!pathIdentifier(pattern[i]) || ["ref","mut"].includes(pattern[i])) return;
+    heads.push(start+i);
     const path=[identifierName(pattern[i++])];
     while(pattern[i]==="::" && pathIdentifier(pattern[i+1])) {
       path.push(identifierName(pattern[i+1]));
@@ -174,7 +175,7 @@ export function expandedPatternPaths(output:string[],start:number,length:number,
     paths.push(path);
     if(i<pattern.length && pattern[i++]!=="|") return;
   }
-  return {paths,frames};
+  return {paths,heads,frames};
 }
 
 // In <Receiver as Trait<Args>>::member the explicit trait determines the
@@ -340,7 +341,38 @@ export function tokenImportContext(t:string[],at:number,prefix=false) {
   if (selected) return {...context,directive:selected,importPrefix:prefix};
 }
 
-export function pathContext(source:string,offset:number,flags:ReadonlySet<string>,includeInvocation=false) {
+// Find the innermost invocation containing the selected identifier. Raw
+// macro input is opaque until the matching transcriber re-emits it.
+function enclosingInvocation(t:string[],at:number) {
+  if(!pathIdentifier(t[at]) || t[at-1]==="::") return;
+  let open=-1;
+  for(let i=0;i<at;i++) {
+    if(!["(","[","{"].includes(t[i])) continue;
+    const end=groupEnd(t,i);
+    if(end<=at) { i=end-1; continue; }
+    if(t[i-3]==="macro_rules" || t[i-2]==="macro") return;
+    if(t[i-1]==="!" && pathIdentifier(t[i-2])) open=i;
+  }
+  if(open<0) return;
+  let head=open-2;
+  while(t[head-1]==="::" && !leadingSeparator(t,head-1) && pathIdentifier(t[head-2])) head-=2;
+  const call=tokenPathContext(t,head,true);
+  if(call?.invocation) return {call,index:at-open-1};
+}
+
+export function positionedPath(source:string,offset:number,flags:ReadonlySet<string>) {
+  const position=pathPosition(source,offset,flags,true);
+  if(!position) return;
+  const {t,at}=position;
+  return {context:lookupPosition(position,false),argument:()=>enclosingInvocation(t,at)};
+}
+
+export function pathContext(source:string,offset:number,flags:ReadonlySet<string>,includeInvocation=false):ReturnType<typeof lookupPosition> {
+  const position=pathPosition(source,offset,flags,includeInvocation);
+  if(position) return lookupPosition(position,includeInvocation);
+}
+
+function pathPosition(source:string,offset:number,flags:ReadonlySet<string>,includeInvocation:boolean) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   let index=offsets.indexOf(offset);
   const separator=raw[index]==="::";
@@ -354,6 +386,10 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   const at=t.indexOf(marker);
   if (at<0) return;
   t[at]=first;
+  return {t,at,separator};
+}
+
+function lookupPosition({t,at,separator}:NonNullable<ReturnType<typeof pathPosition>>,includeInvocation:boolean) {
   if (t[at+1]==="::" && (!separator || leadingSeparator(t,at-1) || t[at-2]==="use")) {
     const prefix=tokenImportContext(t,at,true);
     if (prefix) return {...prefix,path:prefix.directive.path,importPrefix:true as const};

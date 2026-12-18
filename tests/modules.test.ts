@@ -18147,3 +18147,64 @@ test("expanded pattern captures use only enclosing imports and preserve qualifie
     expect(patterns("repeat")?.map(r=>r.variant)).toEqual(["Alpha","Gamma"]);
   });
 });
+
+test("positioned pattern lookup follows a specific argument through recursion and nested repetitions",async()=>{
+  const source=`
+    use renamed::route as select;
+    enum Local { Same }
+    fn f() {
+      use Local::*;
+      select!(Same, Same | Record { .. });
+      select!(repeat (Same), (Tuple(_)));
+      select!(ambiguous Same);
+      select!(twice Same);
+      select!(literal Same);
+      #[cfg(any())] select!(Same, Hidden);
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub enum Kind { Same, Record { n: u8 }, Tuple(u8), Hidden }
+      pub enum Other { Same }
+      #[macro_export] macro_rules! route {
+        (literal Same) => {{}};
+        (literal $p:pat) => {{ use $crate::Kind::*; match x { $p => {} } }};
+        (repeat $(($p:pat)),*) => {{ use $crate::Kind::*; $(match x { $p => {} })* }};
+        (ambiguous $p:pat) => {{ use $crate::Other::*; use $crate::Kind::*; match x { $p => {} } }};
+        (twice $p:pat) => {{
+          { use $crate::Kind::*; match x { $p => {} } }
+          { use $crate::Other::*; match x { $p => {} } }
+        }};
+        ($value:expr, $p:pat) => { $crate::inner!($value, $p) };
+      }
+      #[macro_export] macro_rules! inner {
+        ($value:expr, $p:pat) => {{ use $crate::Kind::*; match $value { $p => {} } }};
+      }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const at=(prefix:string)=>idx.resolvePathAt(file,source.indexOf(prefix)+prefix.length);
+    expect(at("select!(")).toMatchObject({name:"Local",variant:"Same"});
+    expect(at("select!(Same, ")).toMatchObject({name:"Kind",variant:"Same",file:join(root,"library/src/lib.rs")});
+    expect(at("Same | ")).toMatchObject({name:"Kind",variant:"Record"});
+    expect(at("repeat (")).toMatchObject({name:"Kind",variant:"Same"});
+    expect(at("(Same), (")).toMatchObject({name:"Kind",variant:"Tuple"});
+    expect(()=>at("ambiguous ")).toThrow();
+    expect(at("twice ")).toBeUndefined();
+    expect(at("literal ")?.name).not.toBe("Kind");
+    expect(at("#[cfg(any())] select!(Same, ")).toBeUndefined();
+  });
+});
+
+test("compiler find_attr pattern alternatives resolve to AttributeKind from their source offsets",()=>{
+  const root=join(process.cwd(),"compiler");
+  const file=join(root,"rustc_lint/src/gpukernel_abi.rs");
+  const source=readFileSync(file,"utf8");
+  const target=join(root,"rustc_attr_ir/src/data_structures.rs");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,join(root,"../output"),hostCfg(arch,"linux"));
+    for(const [variant,needle] of [["NoMangle","NoMangle(..)"],["ExportName","ExportName { .. }"]]) {
+      expect(idx.resolvePathAt(file,source.indexOf(needle))).toMatchObject({file:target,name:"AttributeKind",variant});
+    }
+  }
+});

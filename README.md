@@ -291,6 +291,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 若選中的規則含 `use $crate::…`，`patterns` 會列出可辨識的 `pat` 和 `pat_param` 最外層路徑，分開查詢 `|` 串接的模式。只讀取該次替換所在區塊的匯入和外層作用域。報告的 `patternPaths` 為辨識出的路徑數，`variants` 為已確認的列舉變體次數。變數綁定、巢狀欄位與其他模式不保證涵蓋，這兩個計數與匯入來源的 `missing` 分開。
 
+`resolvePathAt(file, offset)` 也會依實際的巨集呼叫追蹤模式路徑。查詢 [GPU kernel lint](compiler/rustc_lint/src/gpukernel_abi.rs) 裡 `NoMangle(..) | ExportName { .. }` 的兩個識別字，都能定位到 `rustc_attr_ir` 的 `AttributeKind`。同一個參數若在多處展開，僅在模式解析結果一致時回傳宣告。
+
 對於 `synstructure` 的 `bound_impl` 與 `gen_impl`，`resolveQuotePathsAt` 會依產生的方法或 impl 所宣告的泛型約束，在每個使用 derive 的模組查找關聯型別。約束需要插入動態 token 時會保留未確認狀態。
 
 若外層項目巨集把程式區塊傳入另一個本地 `macro_rules!`，位置查詢會依呼叫時可見的定義展開接收 `block` 的內層巨集，並比對標記前後的 token。內層捨棄的輸入不會被計為已定位。

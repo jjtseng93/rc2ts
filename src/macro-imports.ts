@@ -12,9 +12,9 @@ const repeats = (s: string) => ["*","+","?"].includes(s);
 
 // Inventory potential imports in a rule without inventing values for
 // metavariables. Never inspect tokens consumed by a different macro.
-export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false) {
+export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string) {
   const uses:Use[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[]}[]=[];
-  const tokens=expanded ? configure(rule.expansion,flags,true) : rule.expansion;
+  const tokens=expanded ? configure(rule.expansion,flags,true,true) : rule.expansion;
   const site=(token:string)=>token==="$crate" ? "crate" : token?.startsWith("$crate:") ? token : undefined;
   const forwarded=new Set<string>();
   for(let i=0;i<rule.pattern.length;i++) {
@@ -33,7 +33,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
       const tail=tokens.slice(i+(expanded?2:3),end);
       if(!tail.includes("$") && tokens[end-1]===";") {
         const statement=[...tokens.slice(attrs ?? i,i),"use",expanded ? site(tokens[i+1])! : origin,...tail];
-        const configured=configure(statement,flags,true);
+        const configured=configure(original ? statement.map(t=>t===argumentMarker ? original : t) : statement,flags,true);
         if(configured[0]==="use") readDirective(configured,0,{uses,modules:[]});
       }
       i=end;
@@ -170,7 +170,7 @@ function adjacentTypeEnd(t:string[],i:number):number {
   }
 }
 
-function match(pattern:string[], args:string[], pos:number, env:Captures, separator = "", adjacent = false): number {
+function match(pattern:string[], args:string[], pos:number, env:Captures, separator = "", adjacent = false, captured=args): number {
   for (let i=0;i<pattern.length;) {
     if (pattern[i] === "$" && pattern[i+1] === "(") {
       const rep = repetition(pattern,i);
@@ -182,7 +182,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         // A trailing optional discriminant ends at the outer row separator.
         const stop=rep.op==="?" && rep.next===pattern.length ? separator :
           rep.op==="?" && [",",";"].includes(pattern[rep.next]) ? pattern[rep.next] : rep.sep;
-        const end = match(rep.body,args,cursor,row,stop,!rep.sep && rep.op!=="?");
+        const end = match(rep.body,args,cursor,row,stop,!rep.sep && rep.op!=="?",captured);
         if (end <= cursor) break;
         rows.push(row);
         pos = end;
@@ -272,14 +272,15 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       else if (kind === "literal" && /^(?:["'0-9]|true$|false$)/.test(args[pos] ?? "")) pos++;
       else if (kind === "tt" && pos < args.length) pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
       else return -1;
-      env.set(pattern[i+1],args.slice(start,pos));
+      env.set(pattern[i+1],captured.slice(start,pos));
       i += 4;
     } else if (opener(pattern[i])) {
       if (args[pos] !== pattern[i]) return -1;
       const end = groupEnd(pattern,i);
       const after = groupEnd(args,pos);
       const inner = args.slice(pos+1,after-1);
-      if (match(pattern.slice(i+1,end-1),inner,0,env) !== inner.length) return -1;
+      const original=captured===args ? inner : captured.slice(pos+1,after-1);
+      if (match(pattern.slice(i+1,end-1),inner,0,env,"",false,original) !== inner.length) return -1;
       i=end;
       pos=after;
     } else if (pattern[i++] !== args[pos++]) return -1;
@@ -357,11 +358,15 @@ export function expandImports(rules: Rule[], args: string[], origin = "crate"): 
   return selectImportRule(rules,args,origin)?.tokens;
 }
 
-export function selectImportRule(rules: Rule[], args: string[], origin:string,record?:Substitution) {
+// Always match the original spelling. A positioned lookup tags just one
+// captured token so repeated equal names can be distinguished after replay.
+export const argumentMarker="\0argument";
+export function selectImportRule(rules: Rule[], args: string[], origin:string,record?:Substitution,original?:string) {
+  const input=original ? args.map(t=>t===argumentMarker ? original : t) : args;
   for (let i=0;i<rules.length;i++) {
     const rule=rules[i];
     const env: Captures = new Map();
-    if (match(rule.pattern,args,0,env) !== args.length) continue;
+    if (match(rule.pattern,input,0,env,"",false,args) !== args.length) continue;
     const out: string[] = [];
     expand(rule.expansion,env,out,origin,0,record);
     return {rule:i+1,tokens:out};
