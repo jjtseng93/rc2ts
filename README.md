@@ -303,7 +303,7 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 這項分析以屬性與函式能成功解析為前提，僅涵蓋支援的 Rust 語法形狀。它沒有執行 syn 或程序巨集，也未檢查所有隱含的錯誤路徑。
 
-`resolveMacroRuleImports(file, path)` 可按規則查詢巨集內固定的 `use $crate::…`，也會跟進直接接收 tt 參數的同 crate 輔助巨集。JSON 的 `attributeInputs[].forwarding.ruleImports` 列出巨集、從 1 開始的規則編號、別名和來源。不同規則可能互斥，因此不會將這些名稱加入呼叫端作用域。
+`resolveMacroRuleImports(file, path)` 可按規則查詢巨集內固定的 `use $crate::…`，也會跟進固定的 `$crate::helper!()` 和 `$crate::api::helper!()`，包含跨套件重新匯出的巨集。路徑含有待代入的名稱時，需要具體引數才能查詢。JSON 的 `attributeInputs[].forwarding.ruleImports` 列出巨集、從 1 開始的規則編號、別名和來源。不同規則可能互斥，因此不會將這些名稱加入呼叫端作用域。
 
 群組匯入會逐項辨認來源，例如 `use { $crate::Item, crate::Local, ::external::Other };`。第一項跟著巨集定義端，第二項跟著呼叫端，第三項從外部套件查找。
 

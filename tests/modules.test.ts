@@ -19177,3 +19177,36 @@ test("dependency wrappers can reexport another crate's helper through a block mo
     for(const r of report.records) expect(r.calls[0].imports[0].provider).toBe("backend/src/lib.rs");
   });
 });
+
+test("rule inventory follows fixed defining paths across crates without inspecting opaque arguments",async()=>{
+  await fixture({
+    "backend/Cargo.toml":library.replace("library","backend"),
+    "backend/src/lib.rs":`
+      pub struct Tag;
+      #[macro_export] macro_rules! fetch { () => {{ use $crate::Tag; }} }
+    `,
+    "library/Cargo.toml":library+'\n[dependencies]\nbackend={path="../backend"}',
+    "library/src/lib.rs":`
+      pub mod api { pub use backend::fetch as r#type; }
+      pub struct Hidden;
+      #[macro_export] macro_rules! hidden { () => {{ use $crate::Hidden; }} }
+      #[macro_export] macro_rules! wrapper {
+        ($name:ident) => {{
+          #[cfg(any())] $crate::hidden!();
+          stringify!($crate::hidden!());
+          $crate::$name!();
+          $crate::api::r#type!();
+          $crate::api::r#type!();
+        }};
+      }
+    `,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":"use renamed::wrapper; pub struct Tag;"
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const rules=idx.resolveMacroRuleImports(file,["wrapper"]);
+    expect(rules?.map(r=>[r.local,r.provider])).toEqual([["Tag",join(root,"backend/src/lib.rs")]]);
+    const actual=idx.resolveMacroInvocationImports(file,["wrapper"],["hidden"]);
+    expect(actual?.unresolved).toEqual([]);
+    expect(actual?.imports.map(r=>r.local)).toEqual(["Hidden","Tag"]);
+  });
+});

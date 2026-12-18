@@ -40,7 +40,7 @@ import { quoteExpander, tryTemplate } from "./quote-imports";
 import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
-import { type Rule, type RuleUse, importRules, expandImports, builtinMacroKinds, definingCrateImports, selectImportRule, argumentMarker, emittedArgument } from "./macro-imports";
+import { type Rule, type RuleUse, importRules, expandImports, builtinMacroKinds, definingHelper, definingCrateImports, selectImportRule, argumentMarker, emittedArgument } from "./macro-imports";
 import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -8121,9 +8121,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for(const [i,rule] of invocationRules(def).entries()) {
         const {uses,helpers}=definingCrateImports(rule,origin,scope.crate.cfg);
         result.push(...importRows(scope,macro,i+1,uses));
-        for(const name of helpers) {
-          const next=macroPath(scope,[origin,name],new Set());
-          if(next?.def.kind==="macro" && next.def.owner.crate===def.owner.crate) pending.add(next.def);
+        for(const path of helpers) {
+          const next=macroPath(scope,path,new Set());
+          if(next?.def.kind==="macro" && !next.def.builtinMacro) pending.add(next.def);
         }
       }
     }
@@ -8175,16 +8175,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return true;
       }
       for(let i=0;i<body.length;i++) {
-        if(body[i]!=="$" || body[i+1]!=="crate" || body[i+2]!=="::") continue;
-        const path=["crate"];
-        let j=i+3;
-        while(identifierToken(body[j])) {
-          path.push(identifierName(body[j++]));
-          if(body[j]!=="::") break;
-          j++;
-        }
-        if(body[j]!=="!" || path.length<2) continue;
-        const helper=macroPath(item.owner,path,new Set())?.def;
+        const call=definingHelper(body,i,"crate");
+        if(!call) continue;
+        const helper=macroPath(item.owner,call.path,new Set())?.def;
         // A public reexport can move the next helper into a different
         // dependency. The next $crate then belongs to that definition.
         if(helper?.kind==="macro" && !helper.builtinMacro) pending.add(helper);

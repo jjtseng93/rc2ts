@@ -15,12 +15,26 @@ const recursiveMarker="\0recursive:";
 type ModuleContext={modules?:string[];blockModule?:string[]};
 export type RuleUse=Use & ModuleContext & {ordinary?:boolean};
 
+// Read a literal definition-relative helper path without substituting
+// captures. A metavariable anywhere in the path requires a concrete call.
+export function definingHelper(t:string[],i:number,origin:string) {
+  if(t[i]!=="$" || t[i+1]!=="crate" || t[i+2]!=="::") return;
+  const path=[origin];
+  let j=i+3;
+  while(identifierToken(t[j])) {
+    path.push(identifierName(t[j++]));
+    if(t[j]!=="::") break;
+    j++;
+  }
+  if(path.length>1 && t[j]==="!" && opener(t[j+1])) return {path,bang:j};
+}
+
 // Inventory potential imports in a rule without inventing values for
 // metavariables. Never inspect tokens consumed by a different macro.
 export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string,
   recursive?:{body:string[];tokens:string[]}) {
   const modules:{name:string;end:number;depth:number;body?:string[]}[]=[];
-  const uses:RuleUse[]=[],helpers=new Set<string>();
+  const uses:RuleUse[]=[],helpers:string[][]=[];
   const calls:(ModuleContext & {origin:string;name:string;args:string[];bang:number;recursive?:number;path?:string[];frames:Use[][]})[]=[];
   // Hold references to live block frames. A later use is visible to
   // earlier statements in this block, but not in a sibling block.
@@ -34,11 +48,6 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
   const tokens=expanded ? configure(input,flags,true,true) : input;
   const restore=(t:string)=>recursive && t.startsWith(recursiveMarker) ? recursive.body[Number(t.slice(recursiveMarker.length))] : t;
   const site=(token:string)=>token==="$crate" ? "crate" : token?.startsWith("$crate:") ? token : undefined;
-  const forwarded=new Set<string>();
-  for(let i=0;i<rule.pattern.length;i++) {
-    const p=rule.pattern;
-    if(p[i]==="$" && p[i+2]===":" && p[i+3]==="tt") forwarded.add(p[i+1]);
-  }
   let attrs:number|undefined;
   for(let i=0;i<tokens.length;) {
     while(modules.length && modules.at(-1)!.end<=i) modules.pop();
@@ -56,6 +65,19 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
       attrs ??= i;
       i=groupEnd(tokens,i+1);
       continue;
+    }
+    if(!expanded && tokens[i]==="$") {
+      const helper=definingHelper(tokens,i,origin);
+      if(helper) {
+        const end=groupEnd(tokens,helper.bang+1);
+        // Before substitution the root is two tokens ($ and crate).
+        // Configure a normal crate path so cfg can recognize the call.
+        if(attrs===undefined || configure([...tokens.slice(attrs,i),...tokens.slice(i+1,end)],flags,true,true).length)
+          helpers.push(helper.path);
+        i=end;
+        attrs=undefined;
+        continue;
+      }
     }
     const start=tokens[i]==="pub" ? visibility(tokens,i).end : i;
     if(tokens[start]==="use" && tokens[start+1]!=="<" &&
@@ -133,9 +155,6 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
           else { i=end; continue; }
         }
         calls.push({...context(),bang:i,frames:frames(),origin,path,name:tokens[i-1],args:args()});
-      } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
-        for(let j=i+2;j<end-1;j++)
-          if(tokens[j]==="$" && forwarded.has(tokens[j+1])) helpers.add(tokens[i-1]);
       }
       i=end;
       continue;
