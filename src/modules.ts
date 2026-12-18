@@ -1,7 +1,7 @@
 import { renderMarkers } from "./marker-trait";
 import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
-import {callbackTemplate,macroPathContexts,namedRules} from "./macro-path-context";
+import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
 import {expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
@@ -303,12 +303,13 @@ function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
 // uses the directory of the file in which its tokens were written.
 const includedModules=new WeakMap<string[],Map<number,string>>();
 
-// Retain arguments only for item templates containing qualified members or bindings.
+// Retain arguments for item templates containing imports, qualified members or bindings.
 // Rules are keyed by identity so a shadowing definition cannot claim a call.
 type ItemReplay={scope:Scope;args:string[];tokens:string[];origin:string;depth:number};
 const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
 function recordItemReplay(rules:Rule[],entry:ItemReplay) {
   if (!rules.some(({expansion:t})=>t.some((v,i)=>{
+    if (v==="use" || v==="extern" && t[i+1]==="crate") return true;
     if (v===">" && t[i+1]==="::") return t.includes("as");
     if (v!=="=" && v!==":") return false;
     return ["<",","].includes(t[i-2]) || t[i-2]==="$" && ["<",",","("].includes(t[i-3]);
@@ -7792,7 +7793,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function resolveMacroPathsAt(file:string,offset:number,caller?:string) {
     const from=locate(resolve(file));
     const source=readFileSync(resolve(file),"utf8");
-    type Site={macro:string;callOffset?:number;occurrence:number;context:ReturnType<typeof tokenPathContext>;
+    type Site={macro:string;callOffset?:number;occurrence:number;context:MacroContext;
       caller?:string;producer?:string;invocation?:number;scope:Scope};
     const requested=caller && resolve(caller);
     const contexts:Site[]=requested && requested!==from.file ? [] :
@@ -7800,9 +7801,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const template=callbackTemplate(source,offset,from.crate.cfg);
     const rules=template && (template.named ? from.rules.get(template.macro) : from.localMacros.get(template.macro)?.macroRules);
     const targets=new Set([requested ? locate(requested).crate : from.crate]);
-    if (template?.named && !requested) for (const crate of owners.values()) {
-      if (crate.sourceRoot===root && !inactiveCfg.has(crate.cfg) &&
-          [...crate.dependencies.values()].some(dir=>owners.get(dir)===from.crate)) targets.add(crate);
+    const exportedImport=template?.directive && from.localMacros.get(template.macro)?.vis==="pub";
+    if ((template?.named || exportedImport) && !requested) {
+      // Reexports can hide the defining crate from the caller's manifest.
+      // Walk reverse dependency edges, then match by actual rule identity.
+      const dependents=new Map<Crate,Set<Crate>>();
+      for (const crate of owners.values()) {
+        if (crate.sourceRoot!==root || inactiveCfg.has(crate.cfg)) continue;
+        for (const dir of crate.dependencies.values()) {
+          const dep=owners.get(dir);
+          if (!dep) continue;
+          const clients=dependents.get(dep) ?? new Set<Crate>();
+          clients.add(crate);
+          dependents.set(dep,clients);
+        }
+      }
+      for (const dep of targets) for (const client of dependents.get(dep) ?? []) targets.add(client);
     }
     if (template && rules) for (const target of targets) {
       if (!callbackTargets.has(target)) {
@@ -7839,7 +7853,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return contexts.map(({context,scope,...site})=>{
       try {
-        return {...site,item:context && resolveContext(scope,context),error:undefined};
+        const item=context && ("directive" in context ? resolveDirective(scope,context) : resolveContext(scope,context));
+        return {...site,item,error:undefined};
       } catch (error) {
         // An ambiguous binding at one invocation does not invalidate
         // results from other callers of the same macro.
@@ -7903,11 +7918,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const source=resolve(file),base=locate(source);
     const selected=importContext(readFileSync(source,"utf8"),offset,base.crate.cfg);
     if (!selected) return;
-    const {context,use}=selected;
+    return resolveDirective(base,selected);
+  }
+
+  function resolveDirective(base:Scope,context:NonNullable<ReturnType<typeof importContext>>) {
     const scope=contextScope(base,context);
     if (!scope) return;
-    const item=checkedImport(scope,use,context.frames);
-    if (item) return {...pathResult(item),path:use.path,local:use.local,glob:use.glob};
+    const {directive,frames}=context;
+    const item=checkedImport(scope,directive,frames);
+    if (item) return {...pathResult(item),path:directive.path,local:directive.local,glob:directive.glob};
   }
 
   function resolveContext(base:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {

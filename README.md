@@ -221,6 +221,10 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 當 `map` 緊接著把結果交給 `map`、`flat_map`、`filter_map` 或 `and_then` 的回呼時，查詢會檢查前一個閉包直接回傳的 enum 建構式或 `match` 分支。例如 [候選項篩選](compiler/rustc_trait_selection/src/traits/select/mod.rs) 的 `Ok(Some(...))` 與 `Ok(None)` 都指出成功值是 `Option`，因此能定位 `Result<Option<T>, E>` 上的 `transpose`。這項推斷假設上述方法採用標準的回呼語意，僅檢查單層泛型 enum 與名稱來源，尚未驗證完整型別或自訂同名方法的行為。
 
+加上 `--anonymous --expansions` 可查 `use … as _` 和 `extern crate … as _`。需要沿用標準庫與鎖檔設定，並加上 `--feature=rustc_main:jemalloc` 才能檢查 [配置器巨集](compiler/rustc_driver_impl/src/allocator.rs) 的非空分支。這個選項只影響 Rust 來源的條件編譯。
+
+查詢巨集內的匯入時，將末段名稱、別名、`self`、`*` 或代入名稱的 `$` 位置傳給 `resolveMacroPathsAt`。例如 [declare_passes!](compiler/rustc_mir_transform/src/lib.rs) 的 `use $mod_name::$pass_name as _;`，選取 `_` 或 `$pass_name` 都能看到各次展開的來源。JSON 的 `bindingName` 會顯示實際名稱，例如 `AbortUnwindingCalls`。
+
 使用 `bun tests/callback-audit.ts --bindings --expansions` 可查關聯型別約束。整樹抽查沿用上述來源和鎖檔設定，並加上 `--library=../rust/library --compiler-targets --test-entry=rustc_pattern_analysis/tests/intersection.rs` 來指定標準庫與共用測試模組的入口。對 `Interned<Self, Value = RegionKind<Self>>`，傳入 `Value` 的位置即可查到 `Interned` 的 `type Value;` 宣告。也可查詢 `IntoSliceIdx<I, [T], Output: RangeBounds<usize>>` 的 `Output`。查詢會沿 trait 別名與父 trait 找出唯一來源，不驗證等號右側的型別或冒號後的條件。
 
 若關聯型別名稱來自巨集參數，可傳入 `$` 的位置給 `resolveMacroPathsAt`。例如 [declare_lift_into!](compiler/rustc_type_ir/src/interner.rs) 的 `Interner<$($assoc: crate::lift::Lift<J, Lifted = J::$assoc>,)*>` 會依照呼叫端的順序，先查 `BoundVarKinds`、`DefId` 等宣告。`--bindings --expansions --json` 會在每筆成功定位的展開紀錄中以 `bindingName` 標示代入的名稱。巨集匹配規則中用來接收參數的 `Table<$T:ty>` 不列入統計。
@@ -239,7 +243,7 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 用 `index.resolveMacroPathsAt(file, offset, caller?)` 查詢 `macro_rules!` 或具名 `macro` 樣板裡的路徑。傳入樣板檔名與路徑開頭的 UTF-16 索引，回傳該次展開中從零開始的序號 `occurrence`、查詢結果 `item` 和可能的名稱衝突 `error`。同檔直接呼叫有 `callOffset`。例如 [check!](compiler/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.rs) 只寫了一次 `NonZero::<$ty>::new`，但會得到六個呼叫位置。
 
-對跨檔案的查詢回呼、產生限定路徑的巢狀項目巨集，以及使用 `$crate` 限定 trait 的區塊巨集，查詢器會依已解析的呼叫參數重播，核對展開 token 後再套用呼叫端 cfg。預設檢查定義所在 crate，具名 `macro` 另查直接依賴它的本地 crate。可傳入 `caller` 指定另一個呼叫檔案。這類紀錄會給出 `caller` 與 `invocation`，由巨集產生的回呼另有 `producer`。例如 [define_query_api](compiler/rustc_middle/src/query/query_api.rs) 的 `ArenaCached::Allocated` 只在 [查詢清單](compiler/rustc_middle/src/queries.rs) 啟用 `arena_cache` 的欄位出現。沒有回傳紀錄時，無法據此推斷巨集從未執行。
+對跨檔案的查詢回呼、產生限定路徑的巢狀項目巨集，以及使用 `$crate` 限定 trait 的區塊巨集，查詢器會依已解析的呼叫參數重播，核對展開 token 後再套用呼叫端 cfg。預設檢查定義所在 crate。具名 `macro` 及從 `#[macro_export]` 樣板查詢匯入時，另查直接與間接依賴它的本地 crate。可傳入 `caller` 指定另一個呼叫檔案。這類紀錄會給出 `caller` 與 `invocation`，由巨集產生的回呼另有 `producer`。例如 [define_query_api](compiler/rustc_middle/src/query/query_api.rs) 的 `ArenaCached::Allocated` 只在 [查詢清單](compiler/rustc_middle/src/queries.rs) 啟用 `arena_cache` 的欄位出現。沒有回傳紀錄時，無法據此推斷巨集從未執行。
 
 當外層巨集呼叫另一個項目巨集時，索引會記錄當下選用的內層規則。例如 [visit.rs](compiler/rustc_ast/src/visit.rs) 和 [mut_visit.rs](compiler/rustc_ast/src/mut_visit.rs) 共用外層的 `common_visitor_and_walkers!`，但各自定義了 `impl_visitable_list!`。查詢兩個樣板的 `Extra` 時，會分別找到 `Visitable` 和 `MutVisitable` 的宣告。
 

@@ -247,10 +247,23 @@ export function importContext(source:string,offset:number,flags:ReadonlySet<stri
   const t=configure(raw,flags,true,true),at=t.indexOf(marker);
   if (at<0) return;
   t[at]=first;
+  return tokenImportContext(t,at);
+}
+
+export function importKeyword(t:string[],at:number) {
   let keyword=at-1;
-  while (keyword>=0 && ![";","use","extern"].includes(t[keyword])) keyword--;
+  while (keyword>=0 && ![";","use","extern"].includes(t[keyword])) {
+    if (["=","!","=>"].includes(t[keyword])) return;
+    keyword--;
+  }
   if (keyword<0 || t[keyword]===";" || t[keyword]==="use" && t[keyword+1]==="<" ||
       t[keyword]==="extern" && t[keyword+1]!=="crate") return;
+  return keyword;
+}
+
+export function tokenImportContext(t:string[],at:number) {
+  const keyword=importKeyword(t,at);
+  if (keyword===undefined) return;
   const context=tokenPathContext(t,keyword);
   if (!context) return;
   let start=keyword;
@@ -263,7 +276,7 @@ export function importContext(source:string,offset:number,flags:ReadonlySet<stri
   readDirective(t,start,{uses:[],modules:[]},(use,leaf,alias)=>{
     if (at===leaf || at===alias) selected=use;
   });
-  if (selected) return {context,use:selected};
+  if (selected) return {...context,directive:selected};
 }
 
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {

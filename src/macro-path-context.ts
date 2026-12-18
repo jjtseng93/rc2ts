@@ -1,14 +1,20 @@
 import {expandImports,importRules} from "./macro-imports";
-import {associatedBinding,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
+import {associatedBinding,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
 import {configure,groupEnd,itemEnd,rustTokens} from "./rust";
+
+export type MacroContext=ReturnType<typeof tokenPathContext> | ReturnType<typeof tokenImportContext>;
 
 // Preserve the selected token through arm selection, substitutions and
 // repetition. A template can yield zero, one or many distinct call sites.
 function markedMacro(source:string,offset:number) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   const index=offsets.indexOf(offset),first=raw[index];
-  const variable=first==="$" && associatedBinding(raw,index);
-  if (index<0 || !variable && first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first) || raw[index-1]==="::") return;
+  if (index<0) return;
+  const directive=importKeyword(raw,index)!==undefined;
+  const variable=first==="$" && (directive || associatedBinding(raw,index));
+  if (directive) {
+    if (!variable && first!=="*" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(first)) return;
+  } else if (raw[index-1]==="::" || !variable && first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return;
   const start=macroTemplateAt(raw,index);
   if (start===undefined) return;
   const named=raw[start]==="macro";
@@ -18,7 +24,7 @@ function markedMacro(source:string,offset:number) {
     raw.splice(index,0,marker);
     offsets.splice(index,0,offset);
   } else raw[index]=marker;
-  return {named,macro,marker,raw,offsets,start,first,calls,definingCrate};
+  return {named,macro,marker,raw,offsets,start,first,calls,definingCrate,directive,contextAt:directive ? tokenImportContext : tokenPathContext};
 }
 
 // Keep angle brackets balanced while cfg removes fields. The marker
@@ -55,7 +61,7 @@ export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<
   }
   const tokens=configure(raw,flags,true,true),target=tokens.indexOf(marker);
   if (target<0) return [];
-  const results:{macro:string;callOffset:number;occurrence:number;context:ReturnType<typeof tokenPathContext>}[]=[];
+  const results:{macro:string;callOffset:number;occurrence:number;context:MacroContext}[]=[];
   // Textual macro bindings start at their declaration and end at the
   // enclosing delimiter. Do not enter another macro's unexpanded input.
   const stack:boolean[]=[];
@@ -79,7 +85,7 @@ export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<
           const {tokens:body,positions}=configureMarked(output,flags,first,marker);
           const expanded=tokens.slice(0,i).concat(body,tokens.slice(end)).map(t=>calls.has(t) ? macro : t);
           for (const [occurrence,at] of positions.entries())
-            results.push({macro,callOffset,occurrence,context:tokenPathContext(expanded,i+at)});
+            results.push({macro,callOffset,occurrence,context:marked.contextAt(expanded,i+at)});
         }
       }
       i=end-1;
@@ -111,14 +117,14 @@ export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<s
         active[i]!=="macro_rules" || active[i+1]!=="!" || active[i+2]!==macro) continue;
     const rules=marked.named ? namedRules(active,i+2) : importRules(active.slice(i+4,groupEnd(active,i+3)-1),true);
     if (!rules.some(rule=>rule.expansion.includes(marker))) continue;
-    return {macro,named:marked.named,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
+    return {macro,named:marked.named,directive:marked.directive,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
       const output=expandImports(rules,args,origin);
       if (!output) return [];
       const original=first==="$" ? output.filter(t=>t!==marker) : output;
       if (original.length!==expected.length ||
           original.some((t,j)=>(t===marker ? first : t)!==expected[j])) return [];
       const {tokens,positions}=configureMarked(output,cfg,first,marker);
-      const contexts:ReturnType<typeof tokenPathContext>[]=[];
+      const contexts:MacroContext[]=[];
       // Generated query lists contain hundreds of independent modules.
       // Bound each lookup to its enclosing item to avoid quadratic scans.
       for (let start=0,k=0;start<tokens.length && k<positions.length;) {
@@ -126,7 +132,7 @@ export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<s
         if (end<=start) break;
         if (positions[k]<end) {
           const item=tokens.slice(start,end);
-          while (positions[k]<end) contexts.push(tokenPathContext(item,positions[k++]-start));
+          while (positions[k]<end) contexts.push(marked.contextAt(item,positions[k++]-start));
         }
         start=end;
       }

@@ -2,7 +2,7 @@
 // Count occurrences, including inactive source, so changes remain visible.
 import {relative,resolve} from "node:path";
 import {turbofish as explicitArgs} from "../src/associated-functions";
-import {associatedBinding,qualifiedMember} from "../src/path-context";
+import {associatedBinding,importKeyword,qualifiedMember} from "../src/path-context";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-options";
@@ -13,10 +13,12 @@ const turbofish=args.includes("--turbofish");
 const projections=args.includes("--projections");
 const qualified=args.includes("--qualified");
 const bindings=args.includes("--bindings");
-if ([bindings,qualified,projections,turbofish].filter(Boolean).length>1) throw new Error("--bindings、--qualified、--projections 與 --turbofish 需分開執行");
+const anonymous=args.includes("--anonymous");
+const modes=["--anonymous","--bindings","--qualified","--projections","--turbofish"];
+if (modes.filter(mode=>args.includes(mode)).length>1) throw new Error(modes.join("、")+" 需分開執行");
 const expansions=args.includes("--expansions");
 for (const arg of args)
-  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && arg!=="--bindings" && arg!=="--qualified" && arg!=="--turbofish" && arg!=="--projections" && arg!=="--expansions")
+  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && !modes.includes(arg) && arg!=="--expansions")
     throw new Error("未知選項 "+arg);
 const arch=args.find(arg=>arg.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
@@ -28,13 +30,15 @@ const expanded:(Site & {macro:string;bindingName?:string;producer?:string;callOf
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();
-  if (!bindings && !body.includes("::")) continue;
+  if (!anonymous && !bindings && !body.includes("::")) continue;
   const offsets:number[]=[],t=rustTokens(body,false,offsets);
-  for (let i=0;i+2<t.length;i++) {
-    if (!bindings && !qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
+  for (let i=0;i+(anonymous ? 1 : 2)<t.length;i++) {
+    if (!anonymous && !bindings && !qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
     let start=i,end=i+2;
     let binding;
-    if (bindings) {
+    if (anonymous) {
+      if (t[i]!=="_" || t[i-1]!=="as" || importKeyword(t,i)===undefined) continue;
+    } else if (bindings) {
       binding=associatedBinding(t,i);
       if (!binding) continue;
     } else if (qualified) {
@@ -52,14 +56,16 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
     } else if (t[i-3]!=="." || !methods.has(t[i-2]) || t[i-1]!=="(" ||
                !/^\w+$/.test(t[i+2]) || t[i+3]!==")") continue;
     const offset=offsets[start],line=body.slice(0,offset).split("\n").length;
-    const site={file,line,offset,path:binding ? binding.trait.join("::")+"<"+binding.name+(binding.operator===":" ? ": …>" : " = …>") : qualified || turbofish ? body.slice(offset,offsets[end]+t[end].length) : t.slice(i,end+1).join("")};
+    const site={file,line,offset,path:anonymous ? t.slice(i-2,i+1).join(" ") : binding ? binding.trait.join("::")+"<"+binding.name+(binding.operator===":" ? ": …>" : " = …>") : qualified || turbofish ? body.slice(offset,offsets[end]+t[end].length) : t.slice(i,end+1).join("")};
     try {
-      const item=index.resolvePathAt(src,offset);
+      const directive=anonymous ? index.resolveImportAt(src,offset) : undefined;
+      if (directive) site.path=directive.path.join("::")+" as _";
+      const item=anonymous ? directive : index.resolvePathAt(src,offset);
       if (!item?.file) {
         if (expansions) for (const {macro,callOffset,occurrence,item:result,error,caller,producer,invocation} of index.resolveMacroPathsAt(src,offset))
-          expanded.push({...site,macro,bindingName:binding?.name.startsWith("$") ? result?.name : undefined,callOffset,occurrence,error,producer,invocation,caller:caller && relative(process.cwd(),caller),provider:result?.file && relative(process.cwd(),result.file),
+          expanded.push({...site,macro,bindingName:anonymous || binding?.name.startsWith("$") ? result?.name : undefined,callOffset,occurrence,error,producer,invocation,caller:caller && relative(process.cwd(),caller),provider:result?.file && relative(process.cwd(),result.file),
             traitDeclaration:result?.traitDeclaration});
-        if (expansions) for (const {item:result,caller,target,...details} of index.resolveQuotePathsAt(src,offset))
+        if (expansions && !anonymous) for (const {item:result,caller,target,...details} of index.resolveQuotePathsAt(src,offset))
           expanded.push({...site,...details,caller:relative(process.cwd(),caller),target:relative(process.cwd(),target),
             provider:result?.file && relative(process.cwd(),result.file),traitDeclaration:result?.traitDeclaration});
         records.push(site);
