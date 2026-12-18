@@ -4468,3 +4468,21 @@ Body 使用 interface 和 Body.id(self)，class 寫法最高測得 59.99%。初�
 原生 AOT 直接匯入 JSON 的測試有 14 個 causes。改用 TS 資料模組和翻譯的 RealFileLoader，將前端結果包在 LoweredCrate class，整合入口達 causes 0。未翻譯 checker，後續 THIR 需要用已解析的定義、呼叫和字面值建立所需的型別資訊。
 
 243 檔嚴格型別檢查、34 檔 187 項測試及另選的 4 項 modules 匯入測試通過。11 個 ARM64 原生入口均為 causes 0。四組單檔輸入和五組自訂巨集輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致，含混合 stdout/stderr 呼叫、空參數、Unicode 跳脫和複合 emoji。尚未測試 x64 原生 AOT。
+
+### 從函式 HIR 建構 THIR
+
+依序執行 `bun src/tree-fragment.ts`、`bun src/thir-fragment.ts`、`bun src/thir-cx-fragment.ts` 重建本批翻譯。`bun tests/thir-aot.ts examples/hello.rs` 讀取原始 Rust 檔案，通過 lowerCrate 和 thir_body 建立 2 個區塊、2 個陳述式與 14 個運算式（含 7 個 Scope 包裝）。根節點編號為 13。測試沿著根節點走到內層字串，驗證每個 Scope 的 owner、暫存作用域、引數順序及呼叫型別。
+
+| 上游檔案 | 範圍 | 相似度 |
+| --- | --- | --- |
+| rustc_middle/src/thir.rs | thir_with_elements 巨集展開後的容器及選取的型別、變體 | 63.74% |
+| rustc_mir_build/src/thir/cx/mod.rs | 普通無參數函式的 thir_body 和建構子 | 60.61% |
+| rustc_mir_build/src/thir/cx/block.rs | 區塊、安全模式及運算式陳述式 | 60.16% |
+| rustc_mir_build/src/thir/cx/expr.rs | 運算式作用域、普通呼叫、區塊、字面值及函式路徑 | 62.10% |
+| rustc_parse/src/lexer/tokentrees.rs | 原有成功解析片段的分隔符判斷 | 60.35% |
+
+初版整合入口 343 個 causes。改用 Map 工廠以避免延伸內建 Map 類別影響原生推論，分開運算式向量和其他向量的寫入位置，統一運算式各變體欄位和 HIR 區塊安全模式的欄位。最後一項 lost-track 在 tokentrees 的關閉分隔符比較。現在對有效的整數標記和物件引用使用 Object.is，和原先嚴格相等比較結果一致。沒有變更 Rust 來源。
+
+目前用相容層提供這條路徑的型別資訊。依照 HIR 路徑和標準庫巨集資料辨認輸出函式，將 format_arguments 的 from_str 解析為 core::fmt::Arguments::from_str。函式型別用符號路徑表示，字串借用省略生命週期，沒有 rustc 的完整 typeck、型別調整、泛型代換、暫存值借用分析或 Steal 的所有權限制。只支援零參數、回傳單元型別的普通函式和這批直接呼叫。尚未建構 MIR 或產生 LLVM IR。
+
+253 檔嚴格型別檢查、35 檔 189 項測試通過。新增 thir 及重測 tree，共 13 個 ARM64 原生入口的 causes 均為 0。THIR 入口的 Hello World、混合輸出巨集、Unicode 跳脫與空參數轉送四組輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 的結果逐位元組一致。尚未驗證 x64 原生 AOT。

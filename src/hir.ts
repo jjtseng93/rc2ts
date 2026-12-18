@@ -2,7 +2,7 @@ export type {HirId,OwnerId} from "../output/rustc_hir_id/src/lib.partial";
 export type {Ident,Span} from "./parse-compat";
 export type {Label,LitKind} from "../output/rustc_ast/src/ast.partial";
 export {None,type Variant as Enum,type bool,type Option} from "./compat";
-export {variant as one,unit} from "./ast";
+export {variant as one} from "./ast";
 export type Spanned<T>={span:import("./parse-compat").Span,node:T};
 export type Res={tag:"Def",kind:string,id:string}|{tag:"Err"};
 // No generic arguments or associated constraints on the literal path.
@@ -29,3 +29,6 @@ export const Kind={
   Resolved<A,B>(){return (selfTy:A,resolved:B)=>({tag:"Resolved" as const,selfTy,resolved,ty:null,segment:null});},
   TypeRelative<A,B>(){return (ty:A,segment:B)=>({tag:"TypeRelative" as const,selfTy:null,resolved:null,ty,segment});}
 };
+// BlockCheckMode is the only mixed HIR enum with a unit variant here.
+// Match UnsafeBlock's field positions for native access to either variant.
+export function unit<K extends string>(tag:K){return {tag,source:null};}

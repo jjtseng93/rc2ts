@@ -38,7 +38,7 @@ export class Lexer extends Base {
         let delim_span = DelimSpan.from_pair(pre_span, self.token.span);
         let close_spacing: Spacing;
         let close_delim = token.close_delim(self.token.kind);
-        if (close_delim !== null && close_delim === open_delim) {
+        if (close_delim !== null && Object.is(close_delim, open_delim)) {
             self.diag_info.open_delimiters.pop();
             close_spacing = self.bump_minimal();
         } else return Err(Diag.mismatch());

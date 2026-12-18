@@ -34,6 +34,10 @@ bun tests/expr-aot.ts examples/hello.rs
 
 上游標準庫更新時，用 `bun src/sysroot-macros.ts ../rust/library` 重建[標準庫巨集資料](output/@deps/sysroot-std/macros.data.ts)。資料包含原始 Rust 巨集和解析後的符號路徑，平時執行不需要另外讀取標準庫。目前支援無參數普通函式內以分號結尾的 `print!`、`println!`、`eprint!`、`eprintln!`，限字面值格式，另支援兩個換行巨集的空參數形式。
 
+### 檢查 THIR
+
+`bun tests/thir-aot.ts examples/hello.rs` 將上述 HIR 交給翻譯後的 `rustc_mir_build::thir::cx::thir_body`。第一行依序列出函式名稱、根運算式編號、區塊數和陳述式數。其後列出字面值和呼叫的型別。這條路徑用符號名稱表示已解析的函式，限於前述無參數函式和標準庫輸出巨集。完整型別推導與 MIR 建構尚待實作。
+
 ### 單獨檢查詞法解析
 
 執行第一行會從 `compiler/` 的上游原始碼重新產生三個 `.partial.ts` 模組。第二行透過翻譯後的 rustc_lexer 和 rustc_parse 讀取標準輸入，印出識別字、字串內容、其他 token 的數字編號、UTF-8 位元組範圍和前置空白標記。測試將來源起點設為 8，以核對非零位移。

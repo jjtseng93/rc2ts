@@ -12,3 +12,4 @@ export class Arena {
     return [];
   }
 }
+export type ImplicitSelfKind=never;

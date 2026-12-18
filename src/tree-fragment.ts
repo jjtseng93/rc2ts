@@ -136,8 +136,12 @@ function statement(t:Tokens,tail:boolean):string {
       const outer=branch(rhs), inner=branch(outer.yes);
       const {name,value}=optional(outer.cond);
       const i=top(inner.yes,";");
+      ensure(inner.cond.length===3 && inner.cond[1]==="==",inner.cond);
+      // Delimiters are integer tags or object references. Object.is also
+      // keeps this comparison statically resolved in the full THIR driver.
+      const equal="Object.is("+inner.cond[0]+", "+inner.cond[2]+")";
       return "let "+t[1]+": Spacing;\nlet "+name+" = "+value+";\n"+
-        block("if ("+name+" !== null && "+expr(inner.cond)+")",
+        block("if ("+name+" !== null && "+equal+")",
           expr(inner.yes.slice(0,i))+";\n"+t[1]+" = "+expr(inner.yes.slice(i+1))+";")+
         " else return Err(Diag.mismatch());";
     }
