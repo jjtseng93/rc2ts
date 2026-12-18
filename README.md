@@ -1,6 +1,18 @@
-# @drxiaozhi/rustc
+# rc2ts — Rust Compiler to TypeScript
+
+A TypeScript port of the Rust compiler, powered by Bun.
 
 > ⚠️ **本專案仍在非常早期的實驗階段，目前只能編譯 Hello World。** 尚無法編譯一般 Rust 程式或 rustc 本身。請保留原有的 Rust 工具鏈。
+
+`rc2ts` 用純 Bun 將 Rust 編譯器的原始碼翻譯成 TypeScript。npm 套件名稱是 `@drxiaozhi/rustc`，指令是 `rustc`。
+
+| 目錄 | 用途 | Git | npm |
+|---|---|---|---|
+| `compiler/` | 從 [Rust 上游](https://github.com/rust-lang/rust/tree/2c3183f9cef74f42992e26affac98c07c2e24ac2/compiler) 原樣引入的原始碼（vendored），更新時整包替換 | ✅ | ❌ |
+| `output/` | 翻譯結果，沿用上游目錄結構，包含完整模組、局部翻譯和執行所需的資料 | ✅ | ✅ |
+| `src/` | 手寫的翻譯器、編譯流程與相容程式碼 | ✅ | ✅ |
+
+例如 `compiler/rustc_codegen_llvm/src/llvm/conversions.rs` 翻譯後是 [`output/rustc_codegen_llvm/src/llvm/conversions.ts`](output/rustc_codegen_llvm/src/llvm/conversions.ts)。安裝 npm 套件後可直接使用翻譯結果，無需下載上游原始碼。
 
 ## 快速開始
 
@@ -42,10 +54,9 @@ bun ./rustc.ts examples/hello.rs
 bun ./rustc.ts examples/hello.rs --emit=llvm-ir -o hello.ll
 bun ./rustc.ts examples/hello.rs --emit=mir,asm,obj --out-dir build
 bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
-bun ./rustc.ts compiler/ --emit=ts --out-dir output
 ```
 
-最後一行會重建整棵翻譯樹並清理舊產物。仍有不支援的檔案時，會回報診斷並以狀態碼 1 結束。完整重建前請看下方整樹翻譯進度與依賴設定。
+需要更新上游時，請見[更新與重新翻譯 rustc](#更新與重新翻譯-rustc)。
 
 | 選項 | 目前行為 |
 |---|---|
@@ -208,11 +219,13 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 
 ## 更新與重新翻譯 rustc
 
-頂層的 `compiler/` 原樣保留上游 Rust 的整個 `compiler/` 目錄。上游更新時，整包替換這個目錄，再從專案根目錄執行：
+頂層的 `compiler/` 原樣保留上游 Rust 的整個 `compiler/` 目錄。上游更新時，整包替換這個目錄。先用另一個目錄檢查翻譯結果，避免清除現有產物。
 
 ```sh
-bun run rc2ts
+bun ./rustc.ts compiler/ --emit=ts --out-dir build/preview
 ```
+
+要寫入 `output/`，請確認下方整樹翻譯的依賴設定後使用 `bun run rc2ts`。完整掃描會把 `compiler/rustc_error_codes/src/error_codes/E*.md` 原樣同步到 `output/` 對應位置，供 `--explain` 和 `--build-aot` 使用。這些文件不計入翻譯成功數。局部翻譯的 `.partial.ts` 和標準庫巨集資料由各自的產生器重建。
 
 `output/` 直接對應 `compiler/` 下的相對路徑。每個翻譯成功的 `.rs` 會產生一個同名 `.ts`。例如：
 

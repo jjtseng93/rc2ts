@@ -4569,3 +4569,9 @@ cp "$HOME/rc2ts/examples/hello.rs" "$root/" &&
 bun "$root/hello.ts"
 clang -Wno-override-module "$root/hello.ll" -o "$root/hello" && "$root/hello"
 ```
+
+### npm 發行內容與錯誤碼同步
+
+Git 的 compiler/ 保存上游快照。整樹翻譯時依相對路徑複製 rustc_error_codes/src/error_codes/E 加四位數字的 Markdown 文件，完整掃描後清除上游已刪除的錯誤碼。局部 crate 翻譯不變更文件。--explain 與 --build-aot 均從 output/ 讀取。npm 以 .npmignore 排除頂層 compiler/，保留 output/@deps/compiler/。
+
+ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT、標準庫及三份鎖檔的快取重新翻譯，43 個完整檔案成功，2,234 個尚未支援。另以片段產生器重建 55 個片段。154 個整樹 TS 產物（含輔助宣告）及 55 個片段皆與原本內容相同。暫存樹的 tsconfig 只有指向 src/compat.ts 的相對位置不同，因此保留專案的相對路徑。另重建標準庫巨集資料，並同步 518 份錯誤碼說明。

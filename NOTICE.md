@@ -1,24 +1,25 @@
 # @drxiaozhi/rustc 授權與來源
 
-本套件是獨立的實驗專案。原創的翻譯器、CLI 和文件採用 [MIT](LICENSE)，Copyright (c) 2026 Dr. John (醫者小智)。套件的 SPDX 表達式涵蓋隨附的各部分，以下按來源列出適用條款。
+本套件是獨立的實驗專案。原創的翻譯器、CLI 和文件採用 [MIT](LICENSE)，Copyright (c) 2026 Dr. John (醫者小智)。npm 套件只收錄翻譯結果與執行所需的上游資料，完整的 compiler/ 原始碼保留在 Git。
 
 ## Rust
 
 Copyright (c) The Rust Project Contributors. The Rust Project Developers (see https://thanks.rust-lang.org).
 
 - `compiler/` 收錄 [Rust 編譯器原始碼](https://github.com/rust-lang/rust/tree/2c3183f9cef74f42992e26affac98c07c2e24ac2/compiler)。`output/` 的整檔或片段翻譯與 `output/@deps/compiler/` 的宣告由 rc2ts 轉成 TypeScript。
+- `output/rustc_error_codes/src/error_codes/` 原樣收錄 Rust 錯誤碼說明。
 - `output/@deps/sysroot-*/` 含來自 Rust 標準函式庫的型別、匯出資訊和 Rust 巨集原文。
 - 除個別標示外，以上上游內容可選 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE) 或 [MIT](LICENSE-RUST/LICENSE-MIT)。詳見 [COPYRIGHT](LICENSE-RUST/COPYRIGHT) 及上游 [REUSE.toml](https://github.com/rust-lang/rust/blob/2c3183f9cef74f42992e26affac98c07c2e24ac2/REUSE.toml)。
 
-## LLVM
+## LLVM（僅 Git 原始碼）
 
 Copyright (c) 2003-2019 University of Illinois at Urbana-Champaign.
 The Rust Project Developers (see https://thanks.rust-lang.org).
 
-以下兩個檔案含 LLVM 衍生程式碼，依上游 REUSE 註記適用 `(Apache-2.0 WITH LLVM-exception) AND (Apache-2.0 OR MIT)`。請一併參閱 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE)、[LLVM 例外](LICENSE-RUST/LLVM-exception.txt) 和各檔案開頭的來源說明。
+以下兩個檔案未納入 npm 套件。它們含 LLVM 衍生程式碼，依上游 REUSE 註記適用 `(Apache-2.0 WITH LLVM-exception) AND (Apache-2.0 OR MIT)`。請一併參閱 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE)、[LLVM 例外](LICENSE-RUST/LLVM-exception.txt) 和各檔案開頭的來源說明。
 
-- [SymbolWrapper.cpp](compiler/rustc_llvm/llvm-wrapper/SymbolWrapper.cpp)
-- [llvm_siphash/tests.rs](compiler/rustc_middle/src/ptrauth/llvm_siphash/tests.rs)
+- [SymbolWrapper.cpp](https://github.com/rust-lang/rust/blob/2c3183f9cef74f42992e26affac98c07c2e24ac2/compiler/rustc_llvm/llvm-wrapper/SymbolWrapper.cpp)
+- [llvm_siphash/tests.rs](https://github.com/rust-lang/rust/blob/2c3183f9cef74f42992e26affac98c07c2e24ac2/compiler/rustc_middle/src/ptrauth/llvm_siphash/tests.rs)
 
 ## 其他 Rust 套件
 

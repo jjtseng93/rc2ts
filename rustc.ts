@@ -7,6 +7,7 @@ import pkg from "./package.json";
 import {hostCfg,targetTriple} from "./src/rust";
 import {depInfo,emitMir} from "./src/rustc-output";
 
+const errorCodes="output/rustc_error_codes/src/error_codes";
 const extensions=new Map(Object.entries({
   asm:".s","llvm-bc":".bc","dep-info":".d",link:process.platform==="win32"?".exe":"",
   "llvm-ir":".ll",metadata:".rmeta",mir:".mir",obj:".o",ts:".ts",
@@ -89,7 +90,7 @@ function buildAot(){
     const file=join(tmp,name);
     const result=Bun.spawnSync([process.execPath,"compile","--no-script","--aot",
       "--tsconfig-override=output/tsconfig.json","--asset","README.md",
-      "--asset","compiler/rustc_error_codes/src/error_codes","./rustc.ts","--outfile",file],
+      "--asset",errorCodes,"./rustc.ts","--outfile",file],
       {cwd:import.meta.dir,stdout:"inherit",stderr:"inherit"});
     if(result.exitCode!==0)throw Error("Native AOT build failed");
     renameSync(file,dest);
@@ -140,7 +141,7 @@ async function cli(argv:string[]){
   if(v.explain!==undefined){
     const code=String(v.explain).replace(/^E/,"");
     if(!/^\d{1,4}$/.test(code))throw Error("invalid error code");
-    const file=Bun.file(join(import.meta.dir,"compiler/rustc_error_codes/src/error_codes/E"+code.padStart(4,"0")+".md"));
+    const file=Bun.file(join(import.meta.dir,errorCodes,"E"+code.padStart(4,"0")+".md"));
     if(!await file.exists())throw Error("unknown error code: "+v.explain);
     console.log((await file.text()).trimEnd());return;
   }

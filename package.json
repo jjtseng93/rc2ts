@@ -2,7 +2,7 @@
   "name": "@drxiaozhi/rustc",
   "version": "0.1.0",
   "description": "Experimental Bun-based Rust compiler. Currently supports Hello World only.",
-  "license": "(MIT AND (Apache-2.0 OR MIT) AND (Apache-2.0 WITH LLVM-exception))",
+  "license": "(MIT AND (Apache-2.0 OR MIT))",
   "private": false,
   "publishConfig": {
     "access": "public"

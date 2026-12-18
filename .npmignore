@@ -19,3 +19,6 @@
 .env.*
 *.pem
 *.key
+
+# Vendored Rust sources stay in Git. Runtime assets are mirrored into output.
+/compiler/
