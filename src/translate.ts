@@ -5,7 +5,7 @@ import { hostCfg, importHeader, rustTokens } from "./rust";
 import { translateItems } from "./items";
 
 // Only accept the small Rust grammar that this version can translate completely.
-export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse): string {
+export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>): string {
   let prepared:string[]|undefined, comments="";
   if (/^(?:\s|\/\/[^\n]*\n)*(?:#\s*!\s*\[|\/\*)/.test(source)) {
     const tokens=rustTokens(source,true);
@@ -19,7 +19,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   }
   if (prepared || /^(?:\s|\/\/[^\n]*\n)*(?:macro_rules\s*!|include!|cfg_select!|(?:\w+\s*::\s*)+\w+\s*!|(?:pub|const|impl)\b|(?:use|mod|extern\s+crate)\s+|#!?\[(?:allow|deny|warn|expect|forbid|derive|repr|path|cfg|cfg_attr|doc)\b)/.test(source)) {
     const path = modulePath(target, resolve(import.meta.dir, "compat"));
-    return comments+translateItems(source, path, resolveUse, prepared);
+    return comments+translateItems(source, path, resolveUse, prepared, declarations);
   }
   let offset = 0;
   const lines = ["function main() {"];

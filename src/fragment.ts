@@ -1,0 +1,38 @@
+import { groupEnd, rustTokens } from "./rust";
+
+// Keep source offsets and comments intact. Only simple named functions can
+// be omitted. Ambiguous names and changed upstream signatures fail closed.
+export function functionFragment(source: string, omit: string[], declarations: string[]) {
+  const wanted = new Set([...omit, ...declarations]);
+  if (wanted.size !== omit.length + declarations.length) throw Error("重複選取函式");
+  const offsets: number[] = [];
+  const tokens = rustTokens(source, true, offsets);
+  const found = new Set<string>();
+  let start = 0, fragment = "";
+  for (let i = 0; i < tokens.length; i++) {
+    if (tokens[i] !== "fn" || !wanted.has(tokens[i + 1])) continue;
+    const name = tokens[i + 1];
+    if (found.has(name)) throw Error("函式名稱不唯一 " + name);
+    found.add(name);
+    const params = groupEnd(tokens, i + 2);
+    const body = tokens.indexOf("{", params);
+    if (body < 0 || tokens.slice(params, body).some(t => [";", "}", "where"].includes(t)))
+      throw Error("不支援的函式簽名 " + name);
+    const end = groupEnd(tokens, body);
+    let first = tokens[i - 1] === "pub" ? i - 1 : i;
+    while (first >= 2 && tokens[first - 1] === "]") {
+      let j = first - 2;
+      while (j > 0 && tokens[j] !== "#") j--;
+      if (tokens[j] !== "#" || groupEnd(tokens, j + 1) !== first) break;
+      first = j;
+    }
+    while (first > 0 && tokens[first - 1].startsWith("//")) first--;
+    if (offsets[first] < start) throw Error("函式範圍重疊 " + name);
+    if (declarations.includes(name)) fragment += source.slice(start, offsets[body]) + ";";
+    else fragment += source.slice(start, offsets[first]);
+    start = offsets[end - 1] + 1;
+    i = end - 1;
+  }
+  for (const name of wanted) if (!found.has(name)) throw Error("找不到函式 " + name);
+  return fragment + source.slice(start);
+}

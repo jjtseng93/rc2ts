@@ -4019,3 +4019,11 @@ Linux arm64、x64 各有 48 處樣板指令、68 個匯入名稱。兩份逐位�
 模組測試 589 項通過，新增的備援測試另跑通過，其他八個測試檔 41 項通過，合計 631 項。最後再跑四個含增補斷言的案例，87 個斷言均通過。工作樹的 322 檔通過嚴格型別檢查。
 
 這裡驗證的是目前 compiler 的匯入來源與已產生的 TS 路徑。完整檔案翻譯仍為 43／2,277，尚無法從翻譯後的 rustc 產出 Hello World 的 LLVM IR。Windows 驗證範圍是 rustc_driver 入口。先前 Windows 整樹額外工具和測試中的三筆 Unix API 匯入仍保留原始診斷。
+
+### 2026-12-18 · Hello World 的可執行詞法片段
+
+`bun src/lexer-fragment.ts` 從原始 rustc_lexer 產生 output/rustc_lexer/src/lib.partial.ts。保留 7 個尚未實作方法的上游簽名，遇到這些分支直接拋出含方法名稱的錯誤。未引用的另外 8 個函式不輸出。片段含簽名對產物含錯誤分支為 61.50%。只保留成功路徑、不保留簽名卻另外補完整方法的初稿為 58.51%，未採用。這是獨立的片段建置，完整檔案計數不變。一般翻譯不接受這些缺少方法本體的 impl。
+
+`bun tests/lexer-aot.ts < examples/hello.rs` 從標準輸入讀取實際檔案。ARM64 Bun 1.4.6 的直接 Bun.stdin.text() 在測試入口產生動態查找。以 new Response(Bun.stdin).text() 讀入，使用 `bun compile --no-script --explain=json tests/lexer-aot.ts --outfile /tmp/rc2ts-lexer` 實測 causes 0、unknown 0。ARM64 原生程式和 QEMU x64 Bun 1.4.5 均得到 17 個 token、45 bytes。另傳入含「中👩🏽‍💻」的緊湊範例，均得到 14 個 token、43 bytes。未測 x64 原生 AOT。
+
+片段、詞法、翻譯、來源樹合計 26 項測試通過。另載本地 @types/bun 通過 63 檔 strict，對 build-imports 的 callee 加上字串註記以消除連鎖 TS7022。尚未進入 rustc_parse 的 token 轉換或 LLVM IR 產生。

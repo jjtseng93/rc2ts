@@ -104,7 +104,7 @@ function enumLayouts(tokens: string[]) {
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
-export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true)): string {
+export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>): string {
   const configured = configure(input,resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
   if (tokens.includes("impl")) {
@@ -122,7 +122,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const plan=resolveUse.providerTypes && providerModule(tokens);
   if (plan) return resolveUse.providerTypes!(plan)+"\n\n"+plan.body;
   const hoisted: string[] = [];
-  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source);
+  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source, undefined, declarations);
   const output=[...hoisted,contents].join("\n");
   // Shared block imports can dominate a short module. Keep the Rust alias
   // when possible, then try native boolean signatures with identical JS.
@@ -163,7 +163,7 @@ export function matchesTraitType(ts:string,trait:string[],uses:Use[],resolver:Re
 }
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
-                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives): string {
+                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>): string {
   const input=tokens;
   if (tokens.includes("macro_rules")) tokens=expandUseMacros(tokens,resolveUse.cfg ?? hostCfg());
   let pos = 0;
@@ -364,7 +364,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const iteratorTuples=new Map<string,string[]>();
   const crateFields=new Map<string,string>();
   const sharedBytes=new Set<string>();
+  let partialSignature = false;
   function type(context?:"implReceiver"|"recordField"|"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
+    if (partialSignature && take("fn")) {
+      expect("(");
+      const argument = type();
+      sequence(")", "->");
+      return "(x: " + argument + ") => " + type();
+    }
+    if (partialSignature && peek() === "Result" && !bindings.has("Result")) {
+      sequence("Result", "<");
+      const ok = type();
+      expect(",");
+      const err = type();
+      expect(">");
+      prelude.add("type Option<T> = T | null;");
+      return "{ is_ok(): boolean; ok(): Option<" + ok + ">; err(): Option<" + err + "> }";
+    }
     if (inSignature && peek()==="Box" && tokens[pos+1]==="<" && !bindings.has("Box")) {
       sequence("Box","<");
       const dyn=take("dyn"),id=peek(),binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
@@ -2897,8 +2913,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (access === "public") visibility();
       expect("fn");
       const method = ident();
+      partialSignature = partialMethods?.has(method) ?? false;
       const params = parameters(true);
       const result = take("->") ? ": " + type() : "";
+      if (partialSignature) {
+        partialSignature = false;
+        expect(";");
+        lines.push(`    ${access} ${method}(${params.join(", ")})${result} { throw Error("untranslated: ${method}"); }`);
+        continue;
+      }
       expect("{");
       const body = access === "private" ? ["const self = this;", ...tokenBlock("")] : cursorBody();
       lines.push(`    ${access} ${method}(${params.join(", ")})${result} {`, ...body.map(line => "        " + line), "    }");

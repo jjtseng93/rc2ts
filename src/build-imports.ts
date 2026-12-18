@@ -53,7 +53,7 @@ export function generatedItems(build:string[],dependency:string,entry:string[],m
       const fields=args(body,i);
       const slot=fields.findIndex(a=>a.length===1 && a[0]===JSON.stringify(filename));
       if (slot<0) continue;
-      const mod=body[i-3], callee=body[i-1];
+      const mod=body[i-3], callee:string=body[i-1];
       if (!entry.some((t,k)=>t==="mod" && entry[k+1]===mod && entry[k+2]===";")) continue;
       const source=module(mod);
       const generator=source && fn(source,callee);
