@@ -1,10 +1,37 @@
 # @drxiaozhi/rustc
 
-以 Bun 執行的 TypeScript 版 Rust 編譯器。頂層 [rustc.ts](rustc.ts) 是套件唯一的 CLI 入口。預設編譯成執行檔，只有 `--emit=ts` 會呼叫 rc2ts 翻譯器。現在支援 Hello World 範圍的 Rust 程式。
+> ⚠️ **本專案仍在非常早期的實驗階段，目前只能編譯 Hello World。** 尚無法編譯一般 Rust 程式或 rustc 本身。請保留原有的 Rust 工具鏈。
 
 ## 快速開始
 
-在專案根目錄使用 `bun ./rustc.ts` 或 `bun run rustc`。安裝套件後的指令名稱為 `rustc`，可能與系統 Rust 工具鏈同名。下列示範明確指定本專案的入口。
+套件入口是 `rustc`，需要 Bun。以下使用專案內的指令路徑，避免呼叫到系統同名的 `rustc`。從 npm 安裝後，在含有 `hello.rs` 的目錄執行以下指令。
+
+```rust
+// hello.rs
+fn main() {
+    println!("Hello, world!");
+}
+```
+
+```sh
+bun add @drxiaozhi/rustc
+./node_modules/.bin/rustc hello.rs --emit=llvm-ir -o hello.ll
+./node_modules/.bin/rustc hello.rs --emit=ts -o hello.ts
+bun hello.ts
+```
+
+輸出 LLVM IR 和 TypeScript 只需 Bun。預設會產生執行檔，還需要 Clang 和系統連結工具。
+
+```sh
+./node_modules/.bin/rustc hello.rs
+./hello
+```
+
+預期輸出為 `Hello, world!`。這是以 Bun 執行的非官方 TypeScript 版 Rust 編譯器。只有 `--emit=ts` 使用 rc2ts 翻譯器，其他編譯輸出由已翻譯的 rustc 處理。
+
+### 從原始碼執行
+
+頂層 [rustc.ts](rustc.ts) 是唯一的 CLI 入口。在專案根目錄使用 `bun ./rustc.ts` 或 `bun run rustc`。
 
 ```sh
 bun ./rustc.ts --help
@@ -926,7 +953,4 @@ rc2ts 翻譯器與本專案原創內容採用 [MIT 授權](LICENSE)，Copyright 
 
 `compiler/` 來自 [Rust 專案](https://github.com/rust-lang/rust)，著作權屬於 The Rust Project Contributors。`output/` 中由這些原始碼翻譯而來的內容也保留上游授權。除個別檔案另有標示外，可選用 [MIT](LICENSE-RUST/LICENSE-MIT) 或 [Apache 2.0](LICENSE-RUST/LICENSE-APACHE)。詳見 [Rust 著作權聲明](LICENSE-RUST/COPYRIGHT)。
 
-下列檔案含有源自 LLVM 的程式碼，另見 [LLVM 授權例外](LICENSE-RUST/LLVM-exception.txt) 及各檔案開頭的聲明。
-
-- `compiler/rustc_llvm/llvm-wrapper/SymbolWrapper.cpp`
-- `compiler/rustc_middle/src/ptrauth/llvm_siphash/tests.rs`
+完整的逐項來源、LLVM 衍生檔案、標準函式庫巨集以及 `object` 和 `rustc-hash` 的授權請見 [NOTICE.md](NOTICE.md)。

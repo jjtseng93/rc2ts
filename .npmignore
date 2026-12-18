@@ -1,0 +1,21 @@
+# Local CLI and Native AOT outputs
+/rustc
+/rustc.exe
+/.rustc-aot-*/
+/hello
+/hello.exe
+/hello.ts
+/hello.ll
+/hello.mir
+/hello.s
+/hello.o
+/hello.bc
+/hello.d
+/libhello.rmeta
+/build/
+/*.tgz
+# Local credentials and configuration
+.env
+.env.*
+*.pem
+*.key

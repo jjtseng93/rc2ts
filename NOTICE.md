@@ -1,0 +1,30 @@
+# @drxiaozhi/rustc 授權與來源
+
+本套件是獨立的實驗專案。原創的翻譯器、CLI 和文件採用 [MIT](LICENSE)，Copyright (c) 2026 Dr. John (醫者小智)。套件的 SPDX 表達式涵蓋隨附的各部分，以下按來源列出適用條款。
+
+## Rust
+
+Copyright (c) The Rust Project Contributors. The Rust Project Developers (see https://thanks.rust-lang.org).
+
+- `compiler/` 收錄 [Rust 編譯器原始碼](https://github.com/rust-lang/rust/tree/2c3183f9cef74f42992e26affac98c07c2e24ac2/compiler)。`output/` 的整檔或片段翻譯與 `output/@deps/compiler/` 的宣告由 rc2ts 轉成 TypeScript。
+- `output/@deps/sysroot-*/` 含來自 Rust 標準函式庫的型別、匯出資訊和 Rust 巨集原文。
+- 除個別標示外，以上上游內容可選 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE) 或 [MIT](LICENSE-RUST/LICENSE-MIT)。詳見 [COPYRIGHT](LICENSE-RUST/COPYRIGHT) 及上游 [REUSE.toml](https://github.com/rust-lang/rust/blob/2c3183f9cef74f42992e26affac98c07c2e24ac2/REUSE.toml)。
+
+## LLVM
+
+Copyright (c) 2003-2019 University of Illinois at Urbana-Champaign.
+The Rust Project Developers (see https://thanks.rust-lang.org).
+
+以下兩個檔案含 LLVM 衍生程式碼，依上游 REUSE 註記適用 `(Apache-2.0 WITH LLVM-exception) AND (Apache-2.0 OR MIT)`。請一併參閱 [Apache-2.0](LICENSE-RUST/LICENSE-APACHE)、[LLVM 例外](LICENSE-RUST/LLVM-exception.txt) 和各檔案開頭的來源說明。
+
+- [SymbolWrapper.cpp](compiler/rustc_llvm/llvm-wrapper/SymbolWrapper.cpp)
+- [llvm_siphash/tests.rs](compiler/rustc_middle/src/ptrauth/llvm_siphash/tests.rs)
+
+## 其他 Rust 套件
+
+| 上游版本 | 隨附內容 | 授權選擇 |
+|---|---|---|
+| [object 0.39.1](https://crates.io/crates/object/0.39.1) · Copyright (c) 2015 The Gimli Developers | `output/@deps/object-0.39.1/` 的 ELF 常數轉寫 | [Apache-2.0](LICENSE-RUST/object-0.39.1/LICENSE-APACHE) 或 [MIT](LICENSE-RUST/object-0.39.1/LICENSE-MIT) |
+| [rustc-hash 2.1.4](https://crates.io/crates/rustc-hash/2.1.4) · The Rust Project Developers | `output/@deps/rustc-hash-2.1.4/` 的 FxHashMap 型別及匯出宣告 | [Apache-2.0](LICENSE-RUST/rustc-hash-2.1.4/LICENSE-APACHE) 或 [MIT](LICENSE-RUST/rustc-hash-2.1.4/LICENSE-MIT) |
+
+npm 套件不內附 Bun、Clang 或預先建置的執行檔。這份清單涵蓋套件內的原始碼及翻譯產物。另行散布 `--build-aot` 產生的執行檔時，還需核對建置所用 Bun 版本的執行環境與第三方元件授權。
