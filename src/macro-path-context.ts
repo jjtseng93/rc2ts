@@ -93,7 +93,7 @@ function configureMarked(output:string[],flags:ReadonlySet<string>,first:string,
   return {tokens,positions};
 }
 
-export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<string>) {
+export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<string>,includeInvocation=false) {
   const marked=markedMacro(source,offset);
   if (!marked || marked.named) return [];
   const {macro,marker,raw,offsets,start,first,calls}=marked;
@@ -132,7 +132,7 @@ export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<
           const {tokens:body,positions}=configureMarked(replayBlocks(output,binding,first,marker),flags,first,marker);
           const expanded=tokens.slice(0,i).concat(body,tokens.slice(end)).map(t=>calls.has(t) ? macro : t);
           for (const [occurrence,at] of positions.entries())
-            results.push({macro,callOffset,occurrence,context:marked.contextAt(expanded,i+at)});
+            results.push({macro,callOffset,occurrence,context:marked.contextAt(expanded,i+at,includeInvocation)});
         }
       }
       i=end-1;
@@ -154,7 +154,7 @@ export function namedRules(tokens:string[],open:number) {
 
 // The callback can be invoked in another module by a generated producer.
 // Replay only the active definition and verify its complete token stream.
-export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<string>) {
+export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<string>,includeInvocation=false) {
   const marked=markedMacro(source,offset);
   if (!marked) return;
   const {macro,marker,raw,first}=marked;
@@ -182,7 +182,7 @@ export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<s
         if (end<=start) break;
         if (positions[k]<end) {
           const item=tokens.slice(start,end);
-          while (positions[k]<end) contexts.push(marked.contextAt(item,positions[k++]-start));
+          while (positions[k]<end) contexts.push(marked.contextAt(item,positions[k++]-start,includeInvocation));
         }
         start=end;
       }

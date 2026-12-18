@@ -287,6 +287,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 `resolveMacroInvocationImportsAt(file, offset)` 可直接傳入巨集路徑起點的 JavaScript 字串索引。它會從 Rust 原始碼擷取參數，依區塊內的 use 別名、macro_rules 宣告順序、子模組宣告時可見的巨集和 cfg 選擇定義。
 
+巨集樣板內的呼叫可用 `resolveMacroPathsAt(file, offset, undefined, true)` 查詢。每個呼叫位置的 `invocationImports` 會保留該次具體參數所選的規則。執行 `bun tests/macro-import-audit.ts --macro=find_attr --arch=x64 --json` 並附上來源參數，可按呼叫名稱抽查整棵 compiler。這項抽查按原始碼拼寫搜尋，不追蹤改名後的其他拼寫。`$crate` 輔助呼叫由外層追蹤。未定位的呼叫或匯入都會計入 `missing`，無匯入的有效規則會獨立計入呼叫數。
+
 對於 `synstructure` 的 `bound_impl` 與 `gen_impl`，`resolveQuotePathsAt` 會依產生的方法或 impl 所宣告的泛型約束，在每個使用 derive 的模組查找關聯型別。約束需要插入動態 token 時會保留未確認狀態。
 
 若外層項目巨集把程式區塊傳入另一個本地 `macro_rules!`，位置查詢會依呼叫時可見的定義展開接收 `block` 的內層巨集，並比對標記前後的 token。內層捨棄的輸入不會被計為已定位。

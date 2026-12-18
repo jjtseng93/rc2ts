@@ -18027,3 +18027,73 @@ test("positioned macro imports honor block aliases, textual order, cfg and inher
     expect(idx.resolveMacroInvocationImportsAt(child,"fn separate() { ".length)?.imports.map(r=>r.local)).toEqual(["Earlier"]);
   });
 });
+
+test("nested macro import queries use each active caller's alias and concrete template arguments",async()=>{
+  const source=`
+    macro_rules! wrap { ($name:ident) => {{ inner!($name) }} }
+    fn outer() {
+      use renamed::capture as inner;
+      wrap!(Alpha);
+      { use renamed::second as inner; wrap!(Beta); }
+      #[cfg(any())] wrap!(Inactive);
+      wrap!(Missing);
+      wrap!(Other);
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub struct Alpha; pub struct Beta; pub struct Other;
+      #[macro_export] macro_rules! capture {
+        (Alpha) => {{ use $crate::Alpha; }};
+        (Other) => {{ use $crate::Other; }};
+      }
+      #[macro_export] macro_rules! second {
+        ($name:ident) => {{ use $crate::$name; }};
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),offset=source.indexOf("inner!");
+    expect(idx.resolveMacroInvocationImportsAt(file,offset)).toBeUndefined();
+    const rows=idx.resolveMacroPathsAt(file,offset,undefined,true);
+    expect(rows.map(r=>r.callOffset)).toEqual(["Alpha","Beta","Missing","Other"].map(s=>source.indexOf("wrap!("+s)));
+    expect(rows.map(r=>r.item?.name)).toEqual(["capture","second","capture","capture"]);
+    expect(rows.map(r=>r.invocationImports?.imports[0]?.local)).toEqual(["Alpha","Beta",undefined,"Other"]);
+    expect(rows.map(r=>r.invocationImports?.unresolved.length)).toEqual([0,0,1,0]);
+    expect(idx.resolveMacroPathsAt(file,offset).every(r=>!r.invocationImports)).toBeTrue();
+  });
+});
+
+test("macro import audit separates unresolved calls, missing providers and template occurrences",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub enum Kind { First }
+      #[macro_export] macro_rules! inspect {
+        (yes) => {{ use $crate::Kind::*; }};
+        (bad) => {{ use $crate::Missing; }};
+        (none) => {{}};
+        (again) => { $crate::inspect!(yes) };
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":`
+      use renamed::inspect;
+      macro_rules! outer { ($arg:ident) => {{ inspect!($arg) }} }
+      fn body(){
+        ::renamed::inspect!(again);
+        renamed::inspect!(bad);
+        inspect!(none);
+        outer!(yes);
+        outer!(unknown);
+        // inspect!(none)
+        let _="inspect!(yes)";
+      }`
+  },async(root)=>{
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"macro-import-audit.ts"),"--macro=inspect","--json"],
+      {cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report).toMatchObject({positions:4,templates:1,missing:2,calls:5,located:3,imports:3,providers:2});
+    expect(report.records.map((r:{path:string})=>r.path)).toEqual(["inspect","::renamed::inspect","renamed::inspect","inspect"]);
+    expect(report.records[0].calls[0].imports[0]).toMatchObject({glob:true,provider:"compiler/library/src/lib.rs"});
+  });
+});

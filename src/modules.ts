@@ -8081,7 +8081,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function resolveMacroInvocationImportsAt(file:string,offset:number) {
     const source=resolve(file),base=locate(source);
     const context=pathContext(readFileSync(source,"utf8"),offset,base.crate.cfg,true);
-    if(!context?.invocation) return;
+    if(context) return invocationAtContext(base,context);
+  }
+
+  function invocationAtContext(base:Scope,context:NonNullable<ReturnType<typeof tokenPathContext>>) {
+    if(!context.invocation) return;
     const scope=contextScope(base,context);
     if(!scope) return;
     const root=invocationDefinition(base,scope,context);
@@ -8315,15 +8319,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return results;
   }
 
-  function resolveMacroPathsAt(file:string,offset:number,caller?:string) {
+  function resolveMacroPathsAt(file:string,offset:number,caller?:string,includeInvocation=false) {
     const from=locate(resolve(file));
     const source=readFileSync(resolve(file),"utf8");
     type Site={macro:string;callOffset?:number;occurrence:number;context:MacroContext;
       caller?:string;producer?:string;invocation?:number;receiver?:string;scope:Scope};
     const requested=caller && resolve(caller);
     const contexts:Site[]=requested && requested!==from.file ? [] :
-      macroPathContexts(source,offset,from.crate.cfg).map(site=>({...site,scope:from}));
-    const template=callbackTemplate(source,offset,from.crate.cfg);
+      macroPathContexts(source,offset,from.crate.cfg,includeInvocation).map(site=>({...site,scope:from}));
+    const template=callbackTemplate(source,offset,from.crate.cfg,includeInvocation);
     const local=template && from.localMacros.get(template.macro);
     const rules=template && (template.named ? from.rules.get(template.macro) : template.derive ? local?.deriveRules : local?.macroRules);
     const targets=new Set([requested ? locate(requested).crate : from.crate]);
@@ -8398,12 +8402,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return contexts.map(({context,scope,...site})=>{
       try {
         const item=context && ("directive" in context ? resolveDirective(scope,context) : resolveContext(scope,context));
-        return {...site,item,error:undefined};
+        const invocationImports=includeInvocation && context && !("directive" in context)
+          ? invocationAtContext(scope,context) : undefined;
+        return {...site,item,...(invocationImports && {invocationImports}),error:undefined};
       } catch (error) {
         // An ambiguous binding at one invocation does not invalidate
         // results from other callers of the same macro.
         if (!(error instanceof SyntaxError)) throw error;
-        return {...site,item:undefined,error:error.message};
+        return {...site,item:undefined,invocationImports:undefined,error:error.message};
       }
     });
   }
