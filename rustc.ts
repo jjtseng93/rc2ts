@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import {existsSync, mkdirSync, mkdtempSync, rmSync, statSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, dirname, join, parse, resolve, sep} from "node:path";
 import {parseArgs} from "node:util";
@@ -17,7 +17,7 @@ Options:
     -h, --help                  Display this message
     -V, --version               Print version, runtime and platform
         --readme, --docs        Render README.md in the terminal and exit
-    -v, --verbose               Use verbose output
+${Bun.isStandaloneExecutable?"":"        --build-aot             Build a native rustc executable in the current directory\n"}    -v, --verbose               Use verbose output
         --explain CODE          Explain a Rust error code
         --emit KIND[=PATH],...  ${[...extensions.keys()].join(", ")} (default: link)
     -o FILENAME                 Write output to FILENAME
@@ -79,6 +79,24 @@ async function translate(input:string,dest:string|undefined,outDir:string|undefi
   }
 }
 
+function buildAot(){
+  if(Bun.isStandaloneExecutable)throw Error("--build-aot requires the Bun source CLI");
+  const name=process.platform==="win32"?"rustc.exe":"rustc";
+  const dest=resolve(name);
+  // Stage on the same filesystem so a failed build leaves any prior binary intact.
+  const tmp=mkdtempSync(resolve(".rustc-aot-"));
+  try{
+    const file=join(tmp,name);
+    const result=Bun.spawnSync([process.execPath,"compile","--no-script","--aot",
+      "--tsconfig-override=output/tsconfig.json","--asset","README.md",
+      "--asset","compiler/rustc_error_codes/src/error_codes","./rustc.ts","--outfile",file],
+      {cwd:import.meta.dir,stdout:"inherit",stderr:"inherit"});
+    if(result.exitCode!==0)throw Error("Native AOT build failed");
+    renameSync(file,dest);
+    console.log(dest);
+  }finally{rmSync(tmp,{recursive:true,force:true});}
+}
+
 async function cli(argv:string[]){
   const options:string[]=[];
   const wantsTS=argv.some((arg,i)=>arg.startsWith("--emit=") ? /(^|,)ts(=|,|$)/.test(arg.slice(7)) :
@@ -93,12 +111,16 @@ async function cli(argv:string[]){
   });
   const {values:v,positionals,tokens}=parseArgs({args,allowPositionals:true,tokens:true,options:{
     help:{type:"boolean",short:"h"},version:{type:"boolean",short:"V"},verbose:{type:"boolean",short:"v"},
-    readme:{type:"boolean"},docs:{type:"boolean"},
+    readme:{type:"boolean"},docs:{type:"boolean"},"build-aot":{type:"boolean"},
     explain:{type:"string"},emit:{type:"string",multiple:true},o:{type:"string"},"out-dir":{type:"string"},
     "crate-name":{type:"string"},"crate-type":{type:"string"},edition:{type:"string"},target:{type:"string"},
     print:{type:"string",multiple:true},O:{type:"boolean"},codegen:{type:"string",multiple:true,short:"C"},
   }});
   if(!argv.length || v.help){console.log(help);return;}
+  if(v["build-aot"]){
+    if(argv.length!==1)throw Error("use --build-aot alone");
+    return buildAot();
+  }
   if(v.version){
     if(v.verbose)console.log("rustc "+pkg.version+" ("+pkg.name+")\nbinary: rustc\nhost: "+host+"\nrelease: "+pkg.version);
     else{

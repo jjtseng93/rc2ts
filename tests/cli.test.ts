@@ -1,5 +1,5 @@
 import {expect,test} from "bun:test";
-import {mkdtempSync,rmSync,symlinkSync} from "node:fs";
+import {mkdtempSync,readdirSync,renameSync,rmSync,symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import pkg from "../package.json";
@@ -84,3 +84,35 @@ test.skipIf(!Bun.which("clang") && !Bun.which("clang-19"))("default link, codege
     }
   }finally{rmSync(cwd,{recursive:true,force:true});}
 },20000);
+
+test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>{
+  const cwd=fixture(),other=fixture();
+  try{
+    expect(run(cwd,["--help"])).toContain("--build-aot");
+    expect(run(cwd,["--build-aot",input],"",false)).toContain("alone");
+    run(cwd,["--build-aot"]);
+    const name=process.platform==="win32"?"rustc.exe":"rustc";
+    expect(readdirSync(cwd)).toEqual([name]);
+    const bin=join(other,name);
+    renameSync(join(cwd,name),bin);
+    const native=(...args:string[])=>{
+      const result=Bun.spawnSync([bin,...args],{cwd:other,env:{...process.env,PATH:""}});
+      if(result.exitCode!==0)throw Error(result.stderr.toString());
+      return result.stdout.toString();
+    };
+    expect(native("--version")).toBe(run(cwd,["--version"]));
+    expect(native("--readme")).toBe(run(cwd,["--readme"]));
+    expect(native("--explain","E0004")).toBe(run(cwd,["--explain","E0004"]));
+    expect(native("--help")).not.toContain("--build-aot");
+    await Bun.write(join(other,"hello.rs"),await Bun.file(input).text());
+    expect(native("hello.rs","--emit=llvm-ir=-")).toBe(await compileRust(input)+"\n");
+    expect(native("hello.rs","--emit=ts=-")).toBe(run(cwd,[input,"--emit=ts=-"]));
+    if(Bun.which("clang") || Bun.which("clang-19")){
+      expect(Bun.spawnSync([bin,"hello.rs"],{cwd:other}).exitCode).toBe(0);
+      expect(Bun.spawnSync([join(other,"hello")]).stdout.toString()).toBe("Hello, world!\n");
+    }
+  }finally{
+    rmSync(cwd,{recursive:true,force:true});
+    rmSync(other,{recursive:true,force:true});
+  }
+},60000);

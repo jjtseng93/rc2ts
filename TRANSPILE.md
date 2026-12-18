@@ -4537,3 +4537,11 @@ ARM64 入口第一次有 193 個 causes。改用明確的數字索引和字串�
 套件的 rustc 指向頂層 rustc.ts。只有 --emit=ts 載入翻譯器。其餘編譯輸出共用 src/rustc.ts 的 MIR 與 LLVM 後端。預設透過 Clang 連結，仍限單一 main 與支援的輸出巨集。README 及錯誤碼說明以入口檔位置定位。
 
 ARM64 編譯核心的 Native AOT 報告為 0 causes，輸出的 LLVM IR 與既有 Hello World 驗證檔逐位元組一致。CLI 及相關回歸共 21 項通過。本機 tarball 首次用 Bun 安裝時缺少 package.json，改用獨立快取及 --backend=copyfile 安裝後，從其他目錄驗證 --readme、--explain、TS、IR 和連結均成功。
+
+### --build-aot 單檔發行
+
+從套件根目錄執行 bun compile --no-script --aot，讀取 output/tsconfig.json，同時嵌入 README 和錯誤碼目錄。先在呼叫者工作目錄的暫存目錄建置，成功後才以 rename 替換 rustc。ARM64 測試將單一檔案移到新目錄，清空 PATH 仍可查詢文件、翻譯 TS、輸出相同 IR。恢復 Clang 後連結並執行得到 Hello, world!。共 22 項測試通過。
+
+含 CLI 和翻譯器的整體 ARM64 報告有 5265 causes，與逐檔審核分開記錄。翻譯產物 98 件及 src/rustc.ts 核心分別編譯仍都是 0 causes。
+
+本環境 Bun 1.4.6-canary.1 預設安裝本機 tgz 與 --backend=copyfile 的檔案清單僅差 package.json。tgz 內有該檔，使用 bun add --backend=copyfile 安裝後可從 node_modules/.bin/rustc --build-aot 完成建置。直接從專案執行不受影響。

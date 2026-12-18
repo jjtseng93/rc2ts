@@ -22,6 +22,7 @@ bun ./rustc.ts compiler/ --emit=ts --out-dir output
 
 | 選項 | 目前行為 |
 |---|---|
+| `--build-aot` | 以 Bun Native AOT 在目前工作目錄建立單一 rustc 執行檔 |
 | `--help`、`-h` | 列出已支援的選項。無參數也顯示說明 |
 | `--readme`、`--docs` | 用 Bun 渲染套件內的 README 和連結 |
 | `--version`、`-V`、`-vV` | 套件版本、執行環境或含 host 的詳細版本 |
@@ -34,6 +35,19 @@ bun ./rustc.ts compiler/ --emit=ts --out-dir output
 支援重複 `--emit`、逗號清單和 `--emit=種類=路徑`。以 `-` 讀標準輸入，以 `-o -` 或 `--emit=llvm-ir=-` 寫標準輸出。預設執行檔位於目前工作目錄，不會自動執行。使用 `-o` 指定檔名，或用 `--out-dir` 指定目錄。
 
 這個 CLI 支援 rustc 的部分參數。限 `--crate-type=bin`，支援 `--crate-name`、`-O`、`-C opt-level` 和 `-C extra-filename`。`--edition` 檢查年份，尚未切換完整語言版本語意。MIR 文字與 cfg 資訊反映此實作支援的子集。指定 `--target` 或最佳化 LLVM IR 時也需要 Clang。跨目標連結需有目標平台的系統函式庫與連結器。未實作的選項會報錯，不呼叫系統 rustc。`bun run rc2ts` 保留原翻譯器用法。
+
+### 建立獨立的 rustc
+
+使用支援 Native AOT 的 Bun，在希望存放執行檔的目錄單獨執行 `rustc --build-aot`。從原始碼操作時可用以下方式。
+
+```sh
+bun ./rustc.ts --build-aot
+./rustc examples/hello.rs --emit=llvm-ir -o hello.ll
+./rustc examples/hello.rs
+./hello
+```
+
+建置使用目前的 `output/`，不會重新翻譯上游。成功後會替換工作目錄的同名 `rustc` 檔案。執行檔適用於建置主機的平台及架構，內含 TS 版 rustc、`--emit=ts` 翻譯器、README 和錯誤碼說明。移走後可獨立產生 LLVM IR，無需另外安裝 Bun。產生機器碼及連結仍需 Clang。重新建置請從原始碼或已安裝的 Bun 套件執行。
 
 ## 專案目標
 
