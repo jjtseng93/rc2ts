@@ -262,7 +262,7 @@ type SymbolDef = {
   expansion?: {origin:string; tokens:string[]};
 };
 type BlockSources={direct?:Resolved;prefix?:Resolved};
-type Resolved = { variant?:string; route?:string; def: SymbolDef; via: Scope; name: string; vis: Visibility };
+type Resolved = { variant?:string; route?:string; def: SymbolDef; via: Scope; name: string; vis: Visibility; blockSelf?:boolean };
 
 // A renamed enum variant still identifies one particular constructor.
 // Module references can be rebuilt on demand, but keep the same scope.
@@ -2706,7 +2706,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const binding of frame) {
         if (binding.local!==first || first==="_" || binding===u || binding.glob) continue;
         const item=source(binding,i);
-        if (item) bindName(names,first,item,binding.selfImport ? "self" : "named");
+        if (item) bindName(names,first,binding.selfImport ? {...item,blockSelf:true} : item,binding.selfImport ? "self" : "named");
       }
       const explicit=prefix ? names.type : names.value ?? names.type ?? names.macro;
       // A value-only alias can shadow a value, but cannot replace the
@@ -8257,6 +8257,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return imported(from,{path:parts,local:parts[0],vis:"",glob:false},bindings,cache,prefix);
     }
     let item = namespace==="macro" ? macroPath(from,path,new Set()) : lookupPath(path,!!context?.typePosition);
+    // Tuple patterns and calls use the value namespace even if an explicit
+    // type alias shadows the type supplied by a glob.
+    if (item && context?.valueCall && !item.variant && (item.def.kind==="type" || item.def.braced)) {
+      const value=!item.blockSelf && asValue(item);
+      return value && visible(value,from) ? pathResult(value) : undefined;
+    }
     if (!item && !namespace && path.length===1) item=preludeItem(from,path[0]);
     if (!item && !namespace && path.length>=2) {
       let receiver=lookupPath(path.slice(0,-1),true);

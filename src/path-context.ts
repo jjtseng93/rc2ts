@@ -580,23 +580,26 @@ export function tokenPathContext(t:string[],at:number) {
   const binding=associatedBinding(t,at);
   const path=qualified?.trait ?? binding?.trait ?? [first];
   let receiverArgs:string[][]|undefined;
-  for (let i=at+1;first!=="use" && !qualified && t[i]==="::";i+=2) {
-    const args=turbofish(t,i+1);
+  let afterPath=at+1;
+  while (first!=="use" && !qualified && t[afterPath]==="::") {
+    const args=turbofish(t,afterPath+1);
     if (args) {
-      i=args.next;
-      if (t[i]!=="::") break;
+      afterPath=args.next;
+      if (t[afterPath]!=="::") break;
     }
     receiverArgs=args?.parts;
-    if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+1] ?? "")) return;
-    path.push(t[i+1]);
+    const segment=t[afterPath+1];
+    if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(segment ?? "")) return;
+    path.push(segment);
+    afterPath+=2;
   }
-  const bang=at+2*path.length-1;
   if (absolute) path.unshift("");
-  const macroCall=!qualified && !binding && !receiverArgs && t[bang]==="!" && ["(","[","{"].includes(t[bang+1]);
+  const macroCall=!qualified && !binding && !receiverArgs && t[afterPath]==="!" && ["(","[","{"].includes(t[afterPath+1]);
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
   if (!binding && fieldLabel(t,at,headers.at(-1)?.open ?? -1)) return;
   const typePosition=annotatedType(t,absolute ? at-1 : at,headers);
+  const valueCall=!qualified && !binding && !typePosition && t[afterPath]==="(";
   const value=path.length===1 && !macroCall && !qualified && !binding && !typePosition;
   let shadowDepth:number|undefined;
   const moduleBraces:number[]=[],modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[],calls:LocalCall[]=[];
@@ -642,6 +645,6 @@ export function tokenPathContext(t:string[],at:number) {
   }
   const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;
   const valueFrames=shadowDepth===undefined ? undefined : frames.length-shadowDepth;
-  return {path,qualified,binding,macroCall,typePosition,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,qualified,binding,macroCall,typePosition,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

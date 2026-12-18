@@ -15291,6 +15291,32 @@ test("a named import reports a function, module and macro across reexports witho
   });
 });
 
+test("calls and tuple patterns select glob values across compiler reexports",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [consumer,needle,name,provider] of [
+      ["rustc_type_ir/src/walk.rs","ty::Alias(","Alias","ty_kind"],
+      ["rustc_middle/src/ty/util.rs","ty::Placeholder(","Placeholder","ty_kind"],
+      ["rustc_infer/src/infer/outlives/verify.rs","ty::OutlivesClause(","OutlivesClause","predicate"],
+      ["rustc_infer/src/infer/outlives/verify.rs","OutlivesClause(p, r)","OutlivesClause","predicate"],
+      ["rustc_middle/src/ty/mod.rs","TypingModeEqWrapper(typing_mode)","TypingModeEqWrapper","infer_ctxt"]
+    ]) {
+      const file=join(root,consumer),rs=readFileSync(file,"utf8");
+      const item=index.resolvePathAt(file,rs.indexOf(needle));
+      expect(item).toMatchObject({file:join(root,"rustc_type_ir/src",provider+".rs"),
+        ...(provider==="ty_kind" ? {name:"TyKind",kind:"enum",variant:name} : {name,kind:"struct"})});
+    }
+    const file=join(root,"rustc_public/src/unstable/convert/stable/ty.rs"),rs=readFileSync(file,"utf8");
+    for (const [call,provider] of [["ty::OutlivesClause::<_, _>(","rustc_type_ir/src/predicate.rs"],
+      ["crate::ty::OutlivesClause(","rustc_public/src/ty/tys.rs"]]) {
+      expect(index.resolvePathAt(file,rs.indexOf(call))).toMatchObject({
+        name:"OutlivesClause",kind:"struct",file:join(root,provider)
+      });
+    }
+  }
+});
+
 test("rustc_type_ir imports a named struct and the same-named TyKind variant",()=>{
   const base=join(process.cwd(),"compiler/rustc_type_ir/src");
   for (const arch of ["arm64","x64"]) {
@@ -15329,7 +15355,15 @@ test("named types can also import a value through a glob without leaking it thro
   const source=`use renamed::api::Tag as T;
     use renamed::api::Tag::{self as TypeOnly};
     use renamed::api::Private;
-    fn f() { use renamed::forward::Label as Local; }`;
+    fn f() {
+      use renamed::forward::Label as Local;
+      use renamed::api::Tag::{self as BlockType};
+      let _: Local = 0;
+      let _ = Local(1);
+      let _ = T(1);
+      let _ = TypeOnly(1);
+      let _ = BlockType(1);
+    }`;
   await fixture({
     "library/Cargo.toml":library,"library/src/lib.rs":`
       pub enum Kind { Tag(u8) }
@@ -15354,6 +15388,10 @@ test("named types can also import a value through a glob without leaking it thro
     }
     const rows=idx.audit().records.filter(r=>r.file==="demo/src/lib.rs" && r.namespace==="value");
     expect(rows.map(r=>r.path)).toEqual(["renamed::api::Tag","renamed::forward::Label"]);
+    const query=(text:string)=>idx.resolvePathAt(file,source.indexOf(text));
+    expect(query("Local =")?.kind).toBe("type");
+    for (const call of ["Local(1)","T(1)"]) expect(query(call)?.variant).toBe("Tag");
+    for (const call of ["TypeOnly(1)","BlockType(1)"]) expect(query(call)).toBeUndefined();
   });
 });
 

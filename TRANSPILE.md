@@ -3532,3 +3532,9 @@ Linux ARM64 整樹稽核新增 23 筆型別紀錄，crate::ThreadLocalIndex 13 �
 具名型別別名或具名欄位結構會遮住萬用匯入的同名型別，仍可保留值命名空間中的建構式或變體。現在 resolveImportAt 的 valueBinding 和整樹稽核共用翻譯階段的值查找，追蹤別名與多層重新匯出。測試也確認不會將私有變體或群組 self 的同名值公開。
 
 Linux ARM64 和 x64 整樹稽核各有 108 筆新增的值來源，兩邊逐筆相同。Region 66 筆、Const 32 筆、OutlivesClause 4 筆、TypingModeEqWrapper 2 筆、Alias 2 筆、Placeholder 2 筆。ARM64 移除新增紀錄後與前版逐筆相同。11 項相關測試、115 項斷言與 313 檔嚴格型別檢查通過。只有查詢與稽核變動，未重跑 Native AOT。
+
+### 呼叫與元組樣式的來源選擇（已解決）
+
+之前 resolvePathAt 查詢 ty::Alias(_, alias) 會選到 Alias 型別。現在按實際路徑末端的左括號辨認呼叫及元組樣式，包括帶有 ::<_, _> 的建構式。若型別別名或具名欄位結構另有同名值，查詢會回傳可見的值。區塊裡只透過群組 self 取得的型別不會帶入原模組的同名值。
+
+以 Rust token 掃描 compiler 中 ty::Alias、ty::Placeholder、ty::TypingModeEqWrapper 和 ty::OutlivesClause 緊接括號或 ::<_, _>( 的位置，遇到 crate::ty 時從 crate 起查。略過註解後 Linux ARM64 和 x64 各 567 處均符合預期來源檔、結構或列舉變體。這項掃描限於上述四個名稱。21 項相關測試、256 項斷言及 313 檔嚴格型別檢查通過。本階段只修改位置查詢，未重跑整樹匯入稽核或 Native AOT。
