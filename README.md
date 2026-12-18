@@ -148,6 +148,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 一條具名匯入可以同時引入函式、模組和巨集。例如 `use lib::parse as p` 同時匯入函式和模組時，`resolveImportAt` 以函式為主要宣告，另用 `typeBinding` 保留模組，整樹稽核會為模組增加一筆帶有 `namespace: "type"` 的紀錄。`p()` 會找到函式，`p::Kind` 則從模組查找。
 
+查詢使用位置時，`resolvePathAt` 會辨識函式簽名、欄位、區域變數及簡單型別別名中的型別標註。例如 [print_attribute.rs](compiler/rustc_macros/src/print_attribute.rs) 的 `name: &Ident` 和 [query.rs](compiler/rustc_macros/src/query.rs) 的 `Option<Ident>` 都會找到 proc-macro2 的結構。這一步依據明確的語法位置選擇來源，尚未做完整型別推導。
+
 若可見的巨集和主要宣告同名，`resolveImportAt` 會另附 `macro` 欄位，整樹稽核也會新增一筆帶有 `namespace: "macro"` 的紀錄。例如 [vec.rs](compiler/rustc_index/src/vec.rs) 的 `use std::{fmt, slice, vec};` 會同時引入 vec 模組與 `vec!`。查詢群組內的 `self` 時只會看到型別命名空間的來源。
 
 查詢呼叫位置時，`resolvePathAt` 依 `!` 選擇巨集命名空間。例如 [select/mod.rs](compiler/rustc_trait_selection/src/traits/select/mod.rs) 的 `with_no_trimmed_paths!(…)` 指向 [pretty.rs](compiler/rustc_middle/src/ty/print/pretty.rs) 產生的巨集，同名的 `with_no_trimmed_paths()` 則指向函式。查詢會檢查區塊內的別名、萬用匯入和呼叫之前生效的 `macro_rules!`。

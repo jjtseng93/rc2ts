@@ -15303,3 +15303,29 @@ version="${version}"`;
     }
   });
 });
+
+test("type annotations select an imported struct alongside a function even through block aliases",async()=>{
+  const source=`use renamed::Ident;
+    type Alias = Ident;
+    struct Nested { nested: Option<Ident>, other: Result<Option<u8>, &'static Ident> }
+    struct Holder { field: Ident }
+    fn show<'a>(x: &'a mut Ident) -> Ident {
+      let _ = Holder { field: Ident() };
+      let _: Ident = Ident();
+      Ident()
+    }
+    fn local() { use renamed::Ident as Id; let _: &Id = &Id(); }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod leaf { pub struct Ident { pub x: u8 } } pub use leaf::Ident; pub fn Ident() -> Ident { Ident { x: 0 } }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const part of ["= Ident;","Option<Ident>","'static Ident>","field: Ident }","mut Ident)","-> Ident","_: Ident","&Id ="]) {
+      const at=source.indexOf(part)+part.indexOf("Id");
+      expect(index.resolvePathAt(file,at)?.kind).toBe("struct");
+    }
+    for (const call of source.matchAll(/\bId(?:ent)?\(\)/g))
+      expect(index.resolvePathAt(file,call.index)?.kind).toBe("fn");
+  });
+});

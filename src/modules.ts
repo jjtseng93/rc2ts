@@ -8133,7 +8133,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!bindings?.length) return follow(from,parts,new Set(),false,prefix);
       return imported(from,{path:parts,local:parts[0],vis:"",glob:false},bindings,cache,prefix);
     }
-    let item = namespace==="macro" ? macroPath(from,path,new Set()) : lookupPath(path);
+    let item = namespace==="macro" ? macroPath(from,path,new Set()) : lookupPath(path,!!context?.typePosition);
     if (!item && !namespace && path.length===1) item=preludeItem(from,path[0]);
     if (!item && !namespace && path.length>=2) {
       let receiver=lookupPath(path.slice(0,-1),true);

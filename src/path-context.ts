@@ -333,6 +333,40 @@ export function definingMacroCall(t:string[],at:number) {
   return t[i]==="!" && ["(","[","{"].includes(t[i+1]);
 }
 
+// A colon in a record literal introduces an expression. Only use the
+// type namespace for recognized declarations and signature annotations.
+function annotatedType(t:string[],at:number,headers:NonNullable<ReturnType<typeof enclosingHeaders>>) {
+  let i=at-1;
+  while (i>=0) {
+    if (t[i]==="mut" || t[i]==="const" && t[i-1]==="*") i--;
+    if (t[i-1]==="'") i-=2;
+    if (["&","&&","*"].includes(t[i])) { i--; continue; }
+    // Walk out of nominal generic arguments, including earlier nested
+    // arguments in Result<Option<T>, Ident>. Stop at expression boundaries.
+    if (t[i]===",") {
+      let depth=0;
+      while (--i>=0 && ![";","{","}","(",")",":","="].includes(t[i])) {
+        if (t[i]===">") depth++;
+        if (t[i]==="<") {
+          if (!depth) break;
+          depth--;
+        }
+      }
+      if (t[i]!=="<") return false;
+    }
+    if (t[i]!=="<" || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i-1] ?? "")) break;
+    i-=2;
+    while (t[i]==="::") i-=2;
+  }
+  if (t[i]==="->") return true;
+  if (t[i]==="=") return t[i-2]==="type";
+  if (t[i]!==":") return false;
+  const header=headers.at(-1);
+  if (header && (header.open===-1 || ["struct","union","enum"].includes(header.tokens[headerStart(header.tokens)]))) return true;
+  if (t[i-2]==="mut") i--;
+  return ["let","const","static"].includes(t[i-2]);
+}
+
 export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
   const qualified=qualifiedMember(t,at);
@@ -386,6 +420,7 @@ export function tokenPathContext(t:string[],at:number) {
     }
   }
   const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;
-  return {path,qualified,binding,macroCall,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  const typePosition=annotatedType(t,at,headers);
+  return {path,qualified,binding,macroCall,typePosition,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }
