@@ -17873,7 +17873,19 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       let meta=&data.tags;
       quote!(::runtime::capture!(#meta))
     }`;
-  for(const change of ["original","discard","other","ordinary","wrong-key","wrong-type","absent","present","ambiguous","overwritten"]) {
+  const formatted=parser.replace("name: Ident","name: Label")
+    .replace("let name=input.parse()?;",`let mut mode=Kind::Plain;
+      let name=if input.peek(syn::token::Brace) { return Err(error()) }
+        else { Label::Dotted(Punctuated::parse_separated_nonempty_with(input, Ident::parse_any)?) };`)
+    .replace("parse::<Token![%]>()?;", "parse::<Token![%]>()?; mode=Kind::Display;")
+    .replace("mode: Kind::Display","mode")+`
+    impl ToTokens for Label { fn to_tokens(&self, out: &mut TokenStream) {
+      match self { Label::Dotted(parts) => parts.to_tokens(out), }
+    } }
+    impl ToTokens for Kind { fn to_tokens(&self, out: &mut TokenStream) {
+      match self { Kind::Display => out.extend(quote! { ? }), _ => {} }
+    } }`;
+  for(const change of ["original","discard","other","ordinary","wrong-key","wrong-type","absent","present","ambiguous","overwritten","format","dynamic"]) {
     const shaped=["absent","present","ambiguous","overwritten"].includes(change);
     const options=parser.replace("struct Options {","struct Options { link: Option<Expr>,")
       .replace("data.tags =",`if input.peek(kw::link) { data.link = Some(input.parse()?); }
@@ -17894,7 +17906,8 @@ test("attribute field evidence follows the parsed option and resolves the quoted
           let data=syn::parse_macro_input!(data as options::Options);
           render::emit(data)
         }`,
-      "attrs/src/options.rs":shaped ? options : change==="discard" ? parser.replace("#v }","0 }") : parser,
+      "attrs/src/options.rs":change==="format" ? formatted : change==="dynamic" ? formatted.replace("{ ? }","{ #unknown }") :
+        shaped ? options : change==="discard" ? parser.replace("#v }","0 }") : parser,
       "attrs/src/render.rs":shaped ? quote : change==="other" ? emitter.replace("#meta","#unused") :
         change==="wrong-key" ? emitter.replace("data.tags","data.unknown") :
         change==="wrong-type" ? emitter.replace("use crate::options::Options;","struct Options;") : emitter,
@@ -17914,7 +17927,10 @@ test("attribute field evidence follows the parsed option and resolves the quoted
         list:"Tags",entry:"Tag",slot:"expr",path:["","runtime","capture"],chain:["record","emit"],
         consumer:{file:join(root,"library/src/lib.rs"),name:"capture",kind:"macro"}
       });
-      else if(shaped) {
+      else if(change==="format" || change==="dynamic") {
+        expect(input?.forwarding).toBeDefined();
+        expect(input?.forwarding?.assignment).toEqual(change==="format" ? ["display","=","?","T","::","label","(",")"] : undefined);
+      } else if(shaped) {
         expect(input?.forwarding).toBeDefined();
         if(change!=="overwritten") expect(input?.forwarding?.shape?.options).toEqual([{key:"link",present:change==="present"}]);
         expect(input?.forwarding?.candidateRule,change).toBe(change==="absent"?2:change==="present"?1:undefined);

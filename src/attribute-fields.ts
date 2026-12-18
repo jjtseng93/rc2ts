@@ -45,6 +45,56 @@ function implementation(t:string[],trait:string,type:string) {
   return [];
 }
 
+// Read the tokens emitted for a concrete enum variant. Restrict this to
+// a literal quote in the matching arm, with no additional interpolation.
+function enumQuote(t:string[],type:string,variant:string) {
+  const emit=implementation(t,"ToTokens",type);
+  const arms=emit.findIndex((_,i)=>matches(emit,i,"match","self","{"));
+  if(arms<0) return;
+  for(let i=arms+3;i<groupEnd(emit,arms+2)-1;) {
+    if(!matches(emit,i,type,"::") || !matches(emit,i+3,"=>")) return;
+    if(emit[i+2]===variant) {
+      if(!matches(emit,i+5,".","extend","(","quote","!") || !opener(emit[i+10])) return;
+      const end=groupEnd(emit,i+10);
+      const tokens=emit.slice(i+11,end-1);
+      if(emit[end]!==")" || tokens.includes("#")) return;
+      return tokens;
+    }
+    while(i<emit.length && emit[i]!==",") i=opener(emit[i]) ? groupEnd(emit,i) : i+1;
+    i++;
+  }
+}
+
+// Verify the key and mode references in the emitted assignment. The
+// formatter can change the original sigil, so read its ToTokens arm.
+function fieldAssignment(t:string[],field:Field,fields:string[],parser:string[],stream:string,read:string[],block:string[],quote:number,slot:string) {
+  if(!field.sigil) return;
+  function reference(name:string) {
+    const at=block.findIndex((_,i)=>matches(block,i,"let",name,"=","&","self","."));
+    if(at<0 || at>=quote || block[at+7]!==";") return;
+    const member=block[at+6];
+    const decl=fields.findIndex((_,i)=>matches(fields,i,member,":"));
+    if(decl>=0) return {member,type:fields[decl+2]};
+  }
+  const key=reference(block[quote+7]),mode=reference(block[quote+10]);
+  if(!key || !mode || !parser.some((_,i)=>matches(parser,i,"Ok","(","Self","{",key.member,",",slot,",",mode.member,"}",")"))) return;
+  const name=parser.findIndex((_,i)=>matches(parser,i,"let",key.member,"=","if"));
+  if(name<0) return;
+  const punct=parser.findIndex((_,i)=>i>name && matches(parser,i,key.type,"::") &&
+    matches(parser,i+3,"(","Punctuated","::","parse_separated_nonempty_with","(",stream,",","Ident","::","parse_any"));
+  if(punct<0) return;
+  const keyEmit=implementation(t,"ToTokens",key.type);
+  if(!keyEmit.some((_,i)=>matches(keyEmit,i,key.type,"::",parser[punct+2],"(") &&
+      matches(keyEmit,i+5,")","=>",keyEmit[i+4],".","to_tokens","("))) return;
+  const branch=read.findIndex((_,i)=>matches(read,i,stream,".","peek","(","Token","!","[",field.sigil,"]",")","{"));
+  if(branch<0) return;
+  const body=read.slice(branch+11,groupEnd(read,branch+10)-1);
+  const set=body.findIndex((_,i)=>matches(body,i,mode.member,"=",mode.type,"::"));
+  if(set<0 || body[set+5]!==";" || !body.some((_,i)=>matches(body,i,"parse","::","<","Token","!","[",field.sigil,"]",">"))) return;
+  const emitted=enumQuote(t,mode.type,body[set+4]);
+  if(emitted) return [field.key,"=",...emitted,...field.expression];
+}
+
 // Require both the syn parse and the ToTokens paths. This is evidence of
 // forwarding, not an interpreter for arbitrary Rust control flow.
 function fieldList(t:string[],type:string,field:Field) {
@@ -84,10 +134,12 @@ function fieldList(t:string[],type:string,field:Field) {
     matches(emit,i+6,")","=","self",".",slot,"{"));
   if(some<0) return;
   const block=emit.slice(some+12,groupEnd(emit,some+11)-1);
-  if(!block.some((_,i)=>matches(block,i,".","extend","(","quote","!","{","#") &&
+  const quote=block.findIndex((_,i)=>matches(block,i,".","extend","(","quote","!","{","#") &&
       identifierToken(block[i+7]) && matches(block,i+8,"=","#") &&
-      identifierToken(block[i+10]) && matches(block,i+11,"#",emit[some+5],"}",")"))) return;
-  return {schema:{list,entry,slot},parse,structure};
+      identifierToken(block[i+10]) && matches(block,i+11,"#",emit[some+5],"}",")"));
+  if(quote<0) return;
+  const assignment=fieldAssignment(t,field,fields,parser,stream,read,block,quote,slot);
+  return {schema:{list,entry,slot,assignment},parse,structure};
 }
 
 function args(t:string[],open:number) {
