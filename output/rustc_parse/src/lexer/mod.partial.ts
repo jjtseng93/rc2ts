@@ -3,7 +3,35 @@ import { TokenKind as token, IdentKind, Token, LitKind, type TokenKindValue, typ
 import * as rustc_lexer from "../../../rustc_lexer/src/lib.partial";
 import { lookup, BytePos, Span, Symbol, Mode, utf8, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
 
+export enum StripTokens { ShebangAndFrontmatter, Shebang, Nothing }
+
 export class Lexer {
+    static lex_token_trees(this: typeof import("./tokentrees.partial").Lexer, psess: ParseSess, src: str, start_pos: BytePos, override_span: Option<Span>, strip_tokens: StripTokens) {
+        switch (strip_tokens) {
+            case StripTokens.Shebang:
+            case StripTokens.ShebangAndFrontmatter: {
+                let shebang_len = rustc_lexer.strip_shebang(src);
+                if (shebang_len !== null) {
+                    src = utf8(src, shebang_len);
+                    start_pos = start_pos + BytePos(shebang_len);
+                }
+                break;
+            }
+            case StripTokens.Nothing: break;
+        }
+        let frontmatter_allowed;
+        switch (strip_tokens) {
+            case StripTokens.ShebangAndFrontmatter: frontmatter_allowed = rustc_lexer.FrontmatterAllowed.Yes; break;
+            case StripTokens.Shebang:
+            case StripTokens.Nothing: frontmatter_allowed = rustc_lexer.FrontmatterAllowed.No; break;
+        }
+        let cursor = rustc_lexer.Cursor.new(src, frontmatter_allowed);
+        let lexer = new this(psess, start_pos, start_pos, src, cursor, override_span);
+        let res = lexer.lex_token_trees(false);
+        let {open_spacing: _open_spacing, tts: stream} = res;
+        return stream;
+    }
+
     constructor(public psess: ParseSess, public start_pos: BytePos, public pos: BytePos, public src: str, public cursor: rustc_lexer.Cursor, public override_span: Option<Span>) {}
 
     mk_sp(lo: BytePos, hi: BytePos): Span {

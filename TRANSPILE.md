@@ -4245,3 +4245,9 @@ ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的
 第一版 45.72%，整合 AOT causes 120。保留上游 Arc、Result、checked_add 和 borrow 呼叫，翻譯 lookup_source_file、lookup_byte_offset 和 lookup_source_file_idx，最終片段 60.23%。Bun.argv 解構和 Buffer.from 即使在單獨讀檔測試通過，加入解析器後仍產生未知呼叫。改用 process.argv、Bun.file 和 Response。還原 Response 消耗的 BOM，僅遇到 U+FFFD 時檢查對應的 UTF-8 位元組，拒絕無效編碼並允許真正的 U+FFFD。MonotonicVec 獨立保存 SourceFile，避免和正規化位移向量的元素型別混合。
 
 目前僅單執行緒本地路徑，無前綴重映射，檔案大小在讀入記憶體後檢查。136 檔 strict、20 個測試檔 113 項通過。ARM64 原生 causes 0、unknown 0、guarded 0、proven 562。七組路徑輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 結果相同，未測 x64 原生 AOT。
+
+### 詞法入口和 shebang
+
+`bun src/parse-fragment.ts` 新增 rustc_lexer 的 strip_shebang（lib.rs 片段 60.20%）和 rustc_parse 的 StripTokens、lex_token_trees（lexer/mod.rs 片段 60.50%）。從上游 match 產生兩個 switch，讓 tokentrees 的 Lexer 子類透過靜態方法建立游標與實例，避免基底類別反向匯入子類別。初版 if 和三元運算子為 59.31%。#! 行以 UTF-8 長度定位，#! 後方第一個非空白 token 為左方括號時保留屬性。尚不支援註解和 frontmatter 本體，分隔符錯誤仍直接拋出。
+
+137 檔 strict，20 個測試檔 115 項通過。ARM64 原生 causes 0、unknown 0、guarded 0、proven 572。八組檔案在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 輸出一致，新增帶中文、emoji 及 CRLF 的 shebang。

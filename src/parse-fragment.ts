@@ -1,3 +1,4 @@
+import {lexerEntry} from "./lexer-entry";
 import { resolve } from "node:path";
 import { item, matchArms, parts, top } from "./fragment";
 import { groupEnd, rustTokens } from "./rust";
@@ -80,7 +81,7 @@ export function parseSource(tokens:string[]) {
 // Reconstruct the subset of use trees from the original groups, preserving
 // the upstream order. Name resolution still runs against the entire module.
 function imports(tokens:string[]) {
-  const wanted=new Set(["token","IdentKind","Token","TokenKind","Cursor","Mode","ParseSess","BytePos","Pos","Span","Symbol"]);
+  const wanted=new Set(["token","IdentKind","Token","TokenKind","Cursor","FrontmatterAllowed","Mode","ParseSess","BytePos","Pos","Span","Symbol"]);
   const use:Directives={uses:[],modules:[]};
   for(let i=0;i<tokens.length && tokens[i]==="use";) i=readDirective(tokens,i,use);
   const groups=new Map<string,string[]>();
@@ -108,7 +109,8 @@ export async function parseFragment() {
     return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
   };
   const astFile=index.resolvePath(file,["Token"])?.file;
-  const ts=renderCursor(source,{
+  const entry=lexerEntry(tokens);
+  const cursor=renderCursor(source,{
     ast:path("Token"),lexer:path("Cursor"),compat:modulePath(target,resolve(import.meta.dir,"parse-compat")),
     variant:segments=>{
       const def=index.resolvePath(file,segments);
@@ -117,7 +119,8 @@ export async function parseFragment() {
       return def.name;
     },
   });
-  const report=checkSimilarity("rustc_parse/src/lexer/mod.rs 片段",imports(tokens)+"\n"+source.join(" "),ts);
+  const ts=cursor.replace("export class Lexer {",entry.decl+"\n\nexport class Lexer {\n"+entry.method+"\n");
+  const report=checkSimilarity("rustc_parse/src/lexer/mod.rs 片段",imports(tokens)+"\n"+entry.rs+"\n"+source.join(" "),ts);
   return {target,report,ts:"// Partial translation by rc2ts. Plain identifiers, punctuation and quoted strings.\n"+ts};
 }
 

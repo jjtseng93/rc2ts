@@ -139,3 +139,33 @@ test("ordinary b and c identifiers survive token cursor traversal",()=>{
   expect(cursor.next_and_bump().first.kind).toMatchObject({first:"c中文"});
   expect(cursor.next_and_bump().first.kind).toBe(K.Eof);
 });
+
+import {StripTokens} from "../output/rustc_parse/src/lexer/mod.partial";
+import {strip_shebang} from "../output/rustc_lexer/src/lib.partial";
+import {lexerEntry} from "../src/lexer-entry";
+import {rustTokens} from "../src/rust";
+
+test("shebang length uses UTF-8, preserves attributes and stops before CRLF",()=>{
+  for(const ending of ["","\n","\r\n"]) {
+    const prefix="#!/bin/測試🙂";
+    expect(strip_shebang(prefix+ending)).toBe(Buffer.byteLength(prefix));
+  }
+  expect(strip_shebang("#!")).toBe(2);
+  expect(strip_shebang("#!\r")).toBe(3);
+  expect(strip_shebang("#!  [cfg(test)]")).toBeNull();
+  expect(strip_shebang(" #!/bin/sh")).toBeNull();
+});
+
+test("lexer entry dispatches strip modes and keeps absolute positions",async()=>{
+  const prefix="#!/bin/測試🙂\n";
+  const read=(mode:StripTokens)=>Lexer.lex_token_trees(new ParseSess(),prefix+"fn",7,null,mode);
+  const lo=7+Buffer.byteLength(prefix);
+  for(const mode of [StripTokens.Shebang,StripTokens.ShebangAndFrontmatter])
+    expect(leaf(read(mode),0).first.span).toEqual({lo,hi:lo+2});
+  expect(()=>read(StripTokens.Nothing)).toThrow("unsupported token");
+  const raw=Lexer.lex_token_trees(new ParseSess(),"#!/bin/測試\nfn",7,null,StripTokens.Nothing);
+  expect(leaf(raw,0).first.kind).toBe(K.Pound);
+  const original=await Bun.file("compiler/rustc_parse/src/lexer/mod.rs").text();
+  const changed=original.replace("/* is_delimited */ false","/* is_delimited */ true");
+  expect(lexerEntry(rustTokens(changed)).method).toContain("lexer.lex_token_trees(true)");
+});

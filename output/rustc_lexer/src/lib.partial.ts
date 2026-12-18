@@ -733,3 +733,21 @@ function is_emoji(
 ): bool {
     return !/^[\x00-\x7f]$/.test(c) && UnicodeEmoji.is_emoji_char(c);
 }
+
+export function strip_shebang(input: str): Option<usize> {
+    if (input.startsWith("#!")) {
+        let input_tail = input.slice("#!".length);
+        let tokens = tokenize(input_tail, FrontmatterAllowed.No);
+        let next_non_whitespace_token = tokens.next()?.kind;
+        while (next_non_whitespace_token === TokenKind.Whitespace) {
+            next_non_whitespace_token = tokens.next()?.kind;
+        }
+        if (next_non_whitespace_token !== TokenKind.OpenBracket) {
+            let end = input_tail.indexOf('\n');
+            if (end === -1) end = input_tail.length;
+            else if (input_tail[end - 1] === '\r') end--;
+            return 2 + Buffer.byteLength(input_tail.slice(0, end));
+        }
+    }
+    return null;
+}
