@@ -1,3 +1,4 @@
+import {parseElement} from "../src/parser";
 import {Pair} from "../src/stream";
 import {Stmt,PathSegment} from "../output/rustc_ast/src/ast.partial";
 import {Token,TokenKindValue} from "../output/rustc_ast/src/token.partial";
@@ -5,7 +6,7 @@ import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
 import { ParseSess } from "../src/parse-compat";
 import { TokenKind as K } from "../output/rustc_ast/src/token.partial";
-import { Parser } from "../output/rustc_parse/src/parser/generics.partial";
+import { Parser, AllowPlus, RecoverQPath, RecoverReturnSign } from "../output/rustc_parse/src/parser/ty.partial";
 import { exp,TokenType } from "../output/rustc_parse/src/parser/token_type.partial";
 
 const text=String(await new Response(Bun.stdin).text());
@@ -17,7 +18,10 @@ if (!p.eat_keyword(exp.Fn) || !p.expected_token_types.is_empty()) throw Error("k
 if (!p.check_ident()) throw Error("name");
 const name=p.parse_ident();
 const generics=p.parse_generics();
-p.parse_paren_comma_seq<never>(()=>{throw new SyntaxError("unsupported parameter");});
+p.parse_paren_comma_seq(parseElement("Param"));
+const paramsEnd=p.prev_token.span.hi;
+const output=p.parse_ret_ty(AllowPlus.Yes, RecoverQPath.Yes, RecoverReturnSign.Yes);
+if(output.tag==="Default" ? output.ret.lo!==paramsEnd || output.ret.hi!==paramsEnd : output.ret.span.hi!==p.prev_token.span.hi)throw Error("return type");
 if(p.parse_contract()!==null)throw Error("contract");
 generics.where_clause=p.parse_where_clause();
 const block=p.parse_block();

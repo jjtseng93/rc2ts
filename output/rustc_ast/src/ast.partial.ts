@@ -1,5 +1,5 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,
-    unit, variant, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, TyKind, PatKind, FnRetTy,
+    unit, variant, arg, ret, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, PatKind,
     Defaultness, GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "../../../src/ast";
 import { Delimiter } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
@@ -87,6 +87,22 @@ export enum UnsafeSource {
     CompilerGenerated,
     UserProvided,
 }
+
+export const FnRetTy = {
+    Default: ret<Span>()("Default"),
+    Ty: ret<Box<Ty>>()("Ty"),
+};
+export type FnRetTy = Variant<typeof FnRetTy>;
+
+export const TyKind = {
+    FnPtr: arg<Box<FnPtrTy>>()("FnPtr"),
+    UnsafeBinder: arg<Box<UnsafeBinderTy>>()("UnsafeBinder"),
+    Never: unit("Never"),
+    Tup: arg<ThinVec<Box<Ty>>>()("Tup"),
+    Paren: arg<Box<Ty>>()("Paren"),
+    Infer: unit("Infer"),
+};
+export type TyKind = Variant<typeof TyKind>;
 
 export class Stmt {
     constructor(public id: NodeId, public kind: StmtKind, public span: Span) {}
@@ -217,6 +233,28 @@ export interface Param {
 export interface FnDecl {
     inputs: ThinVec<Param>,
     output: FnRetTy,
+}
+
+export interface FnPtrTy {
+    safety: Safety,
+    ext: Extern,
+    generic_params: ThinVec<GenericParam>,
+    decl: Box<FnDecl>,
+    decl_span: Span,
+}
+
+export interface UnsafeBinderTy {
+    generic_params: ThinVec<GenericParam>,
+    inner_ty: Box<Ty>,
+}
+
+export interface TyAlias {
+    defaultness: Defaultness,
+    ident: Ident,
+    generics: Generics,
+    after_where_clause: WhereClause,
+    bounds: GenericBounds,
+    ty: Option<Box<Ty>>,
 }
 
 export interface FnHeader {

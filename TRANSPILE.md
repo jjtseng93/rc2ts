@@ -4197,3 +4197,9 @@ PResult 以成功值表示，失敗拋出 SyntaxError，尚未翻譯錯誤復原
 `bun src/generics-fragment.ts` 翻譯 generics.rs 的 parse_generics、parse_contract、parse_contract_requires、parse_contract_ensures、parse_where_clause 及 parse_where_clause_common。只選取缺省分支，遇到泛型、路徑分隔符、契約或 where 會拋出 SyntaxError。尚未支援泛型參數、契約運算式和 where 條件。測試驗證名字後的空泛型範圍和括號後的空條件範圍皆使用前一個 token 結束的位元組位置。
 
 最初片段 49.51%。改由 src/parser.ts 共用匯入，檢查上游模組解析位置，保留 ThinVec.new() 和 PResult，以 this 直接呼叫，片段 60.71%。相似度只計產生的 generics.partial.ts。共用 Some 和 Box.new 使原生推論混合 token 與 AST，causes 3。解析器使用獨立的 Some 和靜態 Box.new 後 ARM64 原生 causes 0、unknown 0、guarded 0、proven 437。118 檔 strict，15 個測試檔 89 項通過。ARM64 Bun、ARM64 原生與 QEMU x64 Bun 在 hello.rs、根路徑和中文 emoji 範例結果一致。測試入口仍負責依序呼叫各解析方法。
+
+### 函式回傳型別
+
+`bun src/ast-fragment.ts` 加入 FnRetTy、部分 TyKind、FnPtrTy、UnsafeBinderTy 和 TyAlias，片段 60.21%。`bun src/ty-fragment.ts` 產生 ty.rs 片段 64.70%。由 parse_ret_ty 建立缺省回傳型別或呼叫 parse_ty_common，支援 ()、!、_、括號及巢狀 tuple。僅為語法解析，尚未驗證型別或翻譯路徑型別、指標和錯誤復原。冒號與胖箭頭在可復原位置先報錯。FnRetTy.Default 的位置為右括號結尾，顯式 () 則有自己的 Ty 和完整範圍。
+
+整合原生初測 causes 145。型別陣列和陳述式資料共用欄位會令 Bun 失去物件形狀資訊。區分 TyKind.arg、FnRetTy.ret 和 StmtKind.data，檢查 tuple 陣列、明確建立 Span 欄位，讓共用逗號清單使用同一個閉包入口。非空函式參數仍會報錯。測試入口驗證回傳型別範圍，ARM64 原生 causes 0、unknown 0、guarded 0、proven 445。121 檔 strict、16 個測試檔 93 項通過。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 在 hello.rs、根路徑、中文 emoji、顯式 unit 和巢狀 tuple 五組輸入上輸出一致。

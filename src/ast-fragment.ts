@@ -87,7 +87,8 @@ function dataEnum(name:string,body:Tokens) {
     const tag=JSON.stringify(p[0]);
     if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
     check(p[1]==="(" && groupEnd(p,1)===p.length && parts(p.slice(2,-1)).length===1,p);
-    return "    "+p[0]+": variant<"+p.slice(2,-1).join("")+">()("+tag+"),";
+    const make=name==="FnRetTy"?"ret":name==="TyKind"?"arg":"variant";
+    return "    "+p[0]+": "+make+"<"+p.slice(2,-1).join("")+">()("+tag+"),";
   });
   return ["export const "+name+" = {",...fields,"};","export type "+name+" = Variant<typeof "+name+">;",""];
 }
@@ -137,7 +138,7 @@ export async function astFragment(input?:string) {
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
   const out=[
     'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,',
-    '    unit, variant, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, TyKind, PatKind, FnRetTy,',
+    '    unit, variant, arg, ret, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, PatKind,',
     '    Defaultness, GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { Delimiter } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
@@ -177,7 +178,7 @@ export async function astFragment(input?:string) {
   })),"");
   record("MacCall",["span"]);
   record("DelimArgs",["need_semicolon"]);
-  for(const name of ["StmtKind","BlockCheckMode","UnsafeSource"]) {
+  for(const name of ["StmtKind","BlockCheckMode","UnsafeSource","FnRetTy"]) {
     const def=item(t,"enum",name);
     source.push(def.tokens.join(" "));
     if(name==="UnsafeSource") out.push(unitEnum(name,parts(def.body).map(p=>{
@@ -186,8 +187,14 @@ export async function astFragment(input?:string) {
     })),"");
     else out.push(...dataEnum(name,def.body));
   }
+  const ty=item(t,"enum","TyKind");
+  const selected=new Set(["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder"]);
+  const kinds=parts(ty.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);
+  check(!selected.size,[...selected]);
+  source.push(ty.head.join(" ")+" { "+kinds.join(" ")+" }");
+  out.push(...dataEnum("TyKind",kinds));
   record("Stmt",["has_trailing_semicolon","add_trailing_semicolon"]);
-  for(const name of ["Attribute","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnHeader","FnSig","Fn","Item","ModSpans","Crate"]) record(name);
+  for(const name of ["Attribute","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnPtrTy","UnsafeBinderTy","TyAlias","FnHeader","FnSig","Fn","Item","ModSpans","Crate"]) record(name);
   const ts=out.join("\n");
   const report=checkSimilarity("rustc_ast/src/ast.rs 片段",source.join("\n"),ts);
   return {target,report,ts};

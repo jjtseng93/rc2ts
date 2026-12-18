@@ -1,7 +1,7 @@
 export {Ident,Span} from "./parse-compat";
 export {type bool,Box,type Option} from "./compat";
-export type {AttrKind,AttrStyle,Const,CoroutineMarker,Defaultness,Extern,FnRetTy,GenericArgs,ItemKind,Safety,
-  ExprKind,LocalKind,PatKind,TyKind,GenericParamKind,GenericBounds,WherePredicateKind,VisibilityKind} from "../output/rustc_ast/src/ast.types";
+export type {AttrKind,AttrStyle,Const,CoroutineMarker,Defaultness,Extern,GenericArgs,ItemKind,Safety,
+  ExprKind,LocalKind,PatKind,GenericParamKind,GenericBounds,WherePredicateKind,VisibilityKind} from "../output/rustc_ast/src/ast.types";
 export type {Variant} from "./compat";
 
 // Unit and payload variants share their field layout in native builds.
@@ -22,3 +22,12 @@ export type LazyTokenStream={readonly [lazy]:true};
 export {Ok} from "./stream";
 export function matches(kind:unknown,a:number,b:number) { return kind===a || kind===b; }
 export function unsupported():never { throw SyntaxError("unsupported statement expression"); }
+
+// Tuple types can carry arrays. Keep those payloads separate from statement
+// records so the native compiler can track their shapes independently.
+export function arg<T>() {
+  return <K extends string>(tag:K)=>(arg:T)=>({tag,arg});
+}
+export function ret<T>() {
+  return <K extends string>(tag:K)=>(ret:T)=>({tag,ret});
+}

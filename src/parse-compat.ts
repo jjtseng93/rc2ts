@@ -35,8 +35,14 @@ export const Span = {
     return span;
   },
   shrink_to_lo(span:Span):Span { return Span.with_hi(span,span.lo); },
-  shrink_to_hi(span:Span):Span { return {...span,lo:span.hi}; },
-  with_lo(span:Span,lo:number):Span { return {...span,lo}; },
+  shrink_to_hi(span:Span):Span {
+    const {hi,edition}=span;
+    return edition===undefined?{lo:hi,hi}:{lo:hi,hi,edition};
+  },
+  with_lo(span:Span,lo:number):Span {
+    const {hi,edition}=span;
+    return edition===undefined?{lo,hi}:{lo,hi,edition};
+  },
   // Called only for ASCII punctuation in a compound operator.
   start_point(span:Span):Span { return Span.with_hi(span,span.lo+1); },
   edition(span:Span) {
