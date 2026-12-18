@@ -454,8 +454,11 @@ export function selectImportRule(rules: Rule[], args: string[], origin:string,re
     // Tag literal calls before substitution. An ident captured from the
     // caller can have the same spelling without being a recursive call.
     const body=rule.expansion;
-    if(traceCalls && body.includes("!") && !body.includes("macro_rules") && !body.includes("macro")) {
-      const marked=body.map((t,j)=>body[j-1]!=="$" &&
+    if(traceCalls && body.includes("!")) {
+      // Local macro declarations can shadow bare helper names, but
+      // qualified calls outside the declarations still have a path.
+      const localMacros=body.includes("macro_rules") || body.includes("macro");
+      const marked=body.map((t,j)=>body[j-1]!=="$" && (!localMacros || body[j-1]==="::") &&
         !(body[j-1]==="::" && body[j-2]==="crate" && body[j-3]==="$") &&
         body[j+1]==="!" && opener(body[j+2]) && identifierToken(t) ? recursiveMarker+j : t);
       expand(marked,env,out,origin,0,record);

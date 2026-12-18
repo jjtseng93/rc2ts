@@ -14719,7 +14719,10 @@ test("query callback paths retain the producer, selected modifiers and generated
     const vtables=join(root,"rustc_query_impl/src/query_vtables.rs");
     const uses=index.resolveMacroInvocationImportsAt(vtables,readFileSync(vtables,"utf8").indexOf("rustc_middle::queries::rustc_with_all_queries!"));
     expect(uses?.selected[0].macro).toBe("rustc_query_impl::query_vtables::define_queries");
-    expect(uses?.unresolved).toEqual([]);
+    // hostCfg enables debug assertions. No tracing source was supplied
+    // here, so both active span sites must report the missing dependency.
+    expect(uses?.unresolved).toEqual(["tracing::span"]);
+    expect(uses?.selected.filter(s=>s.macro.endsWith("::with_reduced_queries")).length).toBe(total);
     const keys=uses!.imports.filter(r=>r.local==="Key");
     expect(keys.length).toBeGreaterThan(total);
     expect(keys.every(r=>r.modules?.length===2 && r.modules[0]===r.path[2] && r.provider===queries)).toBeTrue();
@@ -18899,5 +18902,24 @@ test("helper calls inherit generated modules and isolate sibling and outer alias
     expect(result?.imports.filter(r=>r.local==="Parent").map(r=>r.provider)).toEqual([file,file,file]);
     expect(result?.unresolved).toEqual(["via::fetch"]);
     expect(idx.resolvePath(file,["left","Tag"])).toBeUndefined();
+  });
+});
+
+test("nested macro definitions do not hide qualified calls or execute dormant bodies",async()=>{
+  const source=`
+    pub struct Item;
+    #[macro_export] macro_rules! fetch { () => {{ use crate::Item; }} }
+    mod api { pub use crate::fetch; }
+    macro_rules! wrap { () => {{
+      macro_rules! pending { () => { crate::api::missing!() } }
+      crate::api::fetch!();
+      #[cfg(any())] crate::api::inactive!();
+    }} }
+    fn run() { wrap!(); }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf("wrap!()"));
+    expect(result?.imports.map(r=>[r.local,r.provider])).toEqual([["Item",file]]);
+    expect(result?.unresolved).toEqual([]);
   });
 });

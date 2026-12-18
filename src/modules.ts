@@ -8235,14 +8235,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const imports:ReturnType<typeof importRows>=[];
     const selected:{macro:string;rule:number}[]=[];
     const unresolved=new Set<string>();
-    const seen=new Set<string>(),active=new Set<string>();
+    const byScope=new WeakMap<Scope,Set<string>>(),active=new Set<string>();
     const caller=scope;
     function visit(def:SymbolDef,input:string[],depth:number,frames=outer,scope=caller,modules:string[]=[]) {
       const macro=rustPath(def.owner,def.name);
       const invocation=JSON.stringify([def.owner.file,macro,input]);
       // Two identical calls can resolve a path through different block
       // aliases. Cycle detection still ignores frames added by recursion.
-      const key=JSON.stringify([invocation,scope.file,scope.inline,frames.map(f=>f.map(u=>[u.path,u.local,u.glob,u.selfImport]))]);
+      // Repeated modules (e.g. one per rustc query) have independent
+      // bindings and should not consume one another's expansion budget.
+      let seen=byScope.get(scope);
+      if(!seen) byScope.set(scope,seen=new Set());
+      const key=JSON.stringify([invocation,frames.map(f=>f.map(u=>[u.path,u.local,u.glob,u.selfImport]))]);
       if(active.has(invocation)) { unresolved.add(macro); return; }
       if(seen.has(key)) return;
       if(depth>=128 || seen.size>=4096) { unresolved.add(macro); return; }
