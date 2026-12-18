@@ -11294,6 +11294,21 @@ mod shadow { macro_rules! run { ($a:expr, $b:expr) => {{}} } fn f() { run!(args,
   });
 });
 
+test("separator-free expression repetitions keep each cfg value with its own identifier",()=>{
+  const rules=importRules(rustTokens(`($($name:ident $size:expr)*) => {
+    $(#[cfg(any(fallback, target_has_atomic = $size))] use crate::$name;)*
+  }`));
+  const output=expandImports(rules,rustTokens('Byte "8" Wide "64" Word "ptr"'))!;
+  expect(configure(output,new Set(["target_has_atomic=8","target_has_atomic=ptr"])))
+    .toEqual(rustTokens("use crate::Byte; use crate::Word;"));
+  expect(configure(output,new Set(["fallback"])))
+    .toEqual(rustTokens("use crate::Byte; use crate::Wide; use crate::Word;"));
+  const expressions=importRules(rustTokens("($($name:ident $e:expr)+) => { $(const $name: u8 = $e;)+ }"));
+  expect(expandImports(expressions,rustTokens("A f::<X, Y>(a, b) B 1 + 2 C x as u8")))
+    .toEqual(rustTokens("const A: u8 = f::<X, Y>(a, b); const B: u8 = 1 + 2; const C: u8 = x as u8;"));
+  expect(expandImports(expressions,rustTokens("A 1 B"))).toBeUndefined();
+});
+
 test("expression captures separate turbofish arguments from comparisons and macro separators",()=>{
   const rules=importRules(rustTokens("($a:expr, $b:ident) => { use crate::$b; };"));
   for (const arg of ["x < y", "x > y", "foo::<A, B>()", "foo::<A, fn(B, C) -> D, Vec<E>>()",

@@ -3298,3 +3298,9 @@ Linux 與 Windows 各自的 ARM64、x64 報告逐筆一致。1,108 處裡直接�
 在 Linux、Windows 的 ARM64、x64 各自啟用 `--feature=rustc_main:jemalloc`，`--anonymous --expansions` 各掃到 124 處，直接定位 122 處，兩處樣板的 69 筆展開都找到來源。每個系統兩個架構的記錄逐筆一致。declare_passes 產生 68 筆，配置器巨集從 rustc/src/main.rs 定位到 tikv-jemalloc-sys。停用 jemalloc 時後者不產生匯入。這只涵蓋上述語法的抽查，不代表任意巨集都能展開。
 
 前一階段的 Linux 五組整樹匯入報告與基準完全一致，合計涵蓋 2,277 檔。本階段 Linux ARM64 的關聯型別和限定路徑報告也與基準完全一致。105 項相關測試、1,172 項斷言通過，另跑包含間接依賴的 3 項測試、40 項斷言及 313 檔嚴格檢查通過。未產生 TS 或重跑 Native AOT。
+
+### 無分隔符號的重複運算式
+
+在 rustc_lint_defs 查詢 `serde::Deserialize` 的 derive 巨集時，掃描 serde_core 會遇到 `atomic_impl!`。它使用 `$($ty:ident $size:expr)*` 接收多組識別字與字串。原本第一個 expr 把其餘組一起帶入 `target_has_atomic`，造成「未結束的 cfg」。
+
+現在依相鄰運算元的邊界分組，保留呼叫、泛型引數、運算子和轉型。這項處理只用於無分隔符號的重複尾端，尚未涵蓋任意 Rust 運算式。用實際鎖檔的 serde_core 1.0.229 驗證，cfg 已可解析。4 項相關測試、20 項斷言通過。沒有新增 TS 產物。

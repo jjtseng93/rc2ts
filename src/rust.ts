@@ -275,9 +275,21 @@ function conditionalEnd(tokens:string[],start:number):number {
 
 // Scan an expression fragment up to a macro separator. In a turbofish,
 // commas belong to the generic arguments. A comparison does not open one.
-export function expressionEnd(tokens:string[],pos:number,stop:string):number {
+export function expressionEnd(tokens:string[],pos:number,stop:string,adjacent=false):number {
+  const start=pos;
   let angles=0;
   while (pos<tokens.length && (angles || tokens[pos]!==stop) && tokens[pos]!==";" && tokens[pos]!=="=>") {
+    // In $( $name:ident $value:expr )* there is no separator. A new
+    // identifier or literal after a finished operand starts the next row.
+    // Keep operators, calls, casts and nested generic arguments together.
+    if (adjacent && !angles) {
+      const word=/^[\p{ID_Start}_0-9"']/u;
+      const prev=tokens[pos-1],next=tokens[pos];
+      if (next===",") break;
+      if (pos>start && word.test(next) && !["as","else","in"].includes(next) &&
+          (word.test(prev) || [")","]","}","?"].includes(prev)) &&
+          !["as","if","else","let","match","return","break","yield","move","async","for","in","mut","const","ref","while"].includes(prev)) break;
+    }
     if (tokens[pos]==="<" && (angles || tokens[pos-1]==="::")) angles++;
     else if (tokens[pos]===">" && angles) angles--;
     pos=closers.has(tokens[pos]) ? groupEnd(tokens,pos) : pos+1;

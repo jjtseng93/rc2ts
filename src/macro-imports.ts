@@ -148,7 +148,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         const stop = pattern[i+4] === "$" ? pattern[i+6] : pattern[i+4] ?? separator;
         // In $( $value:expr ),+ ; the last expression ends at the
         // enclosing semicolon. A semicolon inside a group stays opaque.
-        pos=expressionEnd(args,pos,stop);
+        pos=expressionEnd(args,pos,stop,adjacent && i+4===pattern.length);
         if (pos<=start) return -1;
       }
       else if ((kind === "ident" || kind === "ty") && /^[\p{ID_Start}_][\p{ID_Continue}_]*$/u.test(args[pos] ?? "")) pos++;
