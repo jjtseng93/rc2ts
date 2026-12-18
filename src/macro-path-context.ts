@@ -10,16 +10,25 @@ function markedMacro(source:string,offset:number) {
   if (index<0 || first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first) || raw[index-1]==="::") return;
   let start=-1;
   for (let i=0;i<index;i++) {
+    if (raw[i]==="macro" && ["(","{"].includes(raw[i+2])) {
+      const body=raw[i+2]==="(" ? groupEnd(raw,i+2) : i+2;
+      if (raw[body]!=="{") continue;
+      const end=groupEnd(raw,body);
+      if (index>body && index<end) { start=i; break; }
+      i=end-1;
+      continue;
+    }
     if (raw[i]!=="macro_rules" || raw[i+1]!=="!" || !["(","[","{"].includes(raw[i+3])) continue;
     const end=groupEnd(raw,i+3);
     if (index>i+3 && index<end) { start=i; break; }
     i=end-1;
   }
   if (start<0) return;
-  const macro=raw[start+2],marker="\0template",calls=new Map<string,number>();
+  const named=raw[start]==="macro";
+  const macro=raw[start+(named ? 1 : 2)],marker="\0template",calls=new Map<string,number>();
   const definingCrate=qualifiedMember(raw,index)?.trait[0]==="$crate";
   raw[index]=marker;
-  return {macro,marker,raw,offsets,start,first,calls,definingCrate};
+  return {named,macro,marker,raw,offsets,start,first,calls,definingCrate};
 }
 
 // Keep angle brackets balanced while cfg removes fields. The marker
@@ -37,7 +46,7 @@ function configureMarked(output:string[],flags:ReadonlySet<string>,first:string,
 
 export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<string>) {
   const marked=markedMacro(source,offset);
-  if (!marked) return [];
+  if (!marked || marked.named) return [];
   const {macro,marker,raw,offsets,start,first,calls}=marked;
   for (let i=groupEnd(raw,start+3);i<raw.length;i++) {
     if (raw[i]!==macro || raw[i-1]==="::" || raw[i+1]!=="!" || !["(","[","{"].includes(raw[i+2])) continue;
@@ -88,6 +97,14 @@ export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<
   return results;
 }
 
+export function namedRules(tokens:string[],open:number) {
+  if (tokens[open]==="{") return importRules(tokens.slice(open+1,groupEnd(tokens,open)-1));
+  if (tokens[open]!=="(") return [];
+  const after=groupEnd(tokens,open);
+  if (tokens[after]!=="{") return [];
+  return [{pattern:tokens.slice(open+1,after-1),expansion:tokens.slice(after+1,groupEnd(tokens,after)-1)}];
+}
+
 // The callback can be invoked in another module by a generated producer.
 // Replay only the active definition and verify its complete token stream.
 export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<string>) {
@@ -96,11 +113,11 @@ export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<s
   const {macro,marker,raw,first}=marked;
   const active=configure(raw,flags,true,true),pos=active.indexOf(marker);
   for (let i=0;i<pos;i++) {
-    if (active[i]!=="macro_rules" || active[i+1]!=="!" || active[i+2]!==macro) continue;
-    const end=groupEnd(active,i+3);
-    if (end<=pos) continue;
-    const rules=importRules(active.slice(i+4,end-1),true);
-    return {macro,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
+    if (marked.named ? active[i]!=="macro" || active[i+1]!==macro :
+        active[i]!=="macro_rules" || active[i+1]!=="!" || active[i+2]!==macro) continue;
+    const rules=marked.named ? namedRules(active,i+2) : importRules(active.slice(i+4,groupEnd(active,i+3)-1),true);
+    if (!rules.some(rule=>rule.expansion.includes(marker))) continue;
+    return {macro,named:marked.named,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
       const output=expandImports(rules,args,origin);
       if (!output || output.length!==expected.length ||
           output.some((t,j)=>(t===marker ? first : t)!==expected[j])) return [];

@@ -14674,3 +14674,35 @@ test("compiler Interned and CodegenMethods bindings reach their original trait d
     }
   }
 });
+
+test("named item macros resolve associated bindings in their actual callers",async()=>{
+  const source=`pub macro make($t:ty) { fn f(_: impl Bound<Item = $t>) {} }
+    pub macro other { () => { fn g(_: impl Bound<Item = bool>) {} } }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":source,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":`
+      trait Bound { type Item; }
+      renamed::make!(u8);
+      renamed::other!();
+      macro_rules! make { () => { struct Local; } }
+      make!();`
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"library/src/lib.rs"),caller=join(root,"demo/src/lib.rs");
+    for (const query of ["Item = $t","Item = bool"]) {
+      const at=source.indexOf(query);
+      const sites=idx.resolveMacroPathsAt(file,at);
+      expect(sites).toHaveLength(1);
+      expect(sites[0]).toMatchObject({caller,item:{file:caller,name:"Item",traitDeclaration:"Bound"}});
+      expect(idx.resolveMacroPathsAt(file,at,file)).toEqual([]);
+    }
+  });
+});
+
+test("visitor result binding is emitted only by the mutable visitor invocation",()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_ast/src/visit.rs");
+  const caller=join(root,"rustc_ast/src/mut_visit.rs");
+  const idx=moduleIndex(root,"output");
+  const sites=idx.resolveMacroPathsAt(file,readFileSync(file,"utf8").indexOf("Result = ()"));
+  expect(sites).toHaveLength(1);
+  expect(sites[0]).toMatchObject({caller,item:{file:caller,name:"Result",traitDeclaration:"MutVisitorResult"}});
+});

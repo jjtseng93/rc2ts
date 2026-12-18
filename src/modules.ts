@@ -1,7 +1,7 @@
 import { renderMarkers } from "./marker-trait";
 import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
-import {callbackTemplate,macroPathContexts} from "./macro-path-context";
+import {callbackTemplate,macroPathContexts,namedRules} from "./macro-path-context";
 import {expandedBlockTypes,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
@@ -303,10 +303,17 @@ function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
 // uses the directory of the file in which its tokens were written.
 const includedModules=new WeakMap<string[],Map<number,string>>();
 
-// Retain arguments only for item templates containing qualified members.
+// Retain arguments only for item templates containing qualified members or bindings.
 // Rules are keyed by identity so a shadowing definition cannot claim a call.
 type ItemReplay={scope:Scope;args:string[];tokens:string[];origin:string;depth:number};
 const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
+function recordItemReplay(rules:Rule[],entry:ItemReplay) {
+  if (!rules.some(({expansion:t})=>t.some((v,i)=>
+    v==="=" && ["<",","].includes(t[i-2]) || v===">" && t[i+1]==="::" && t.includes("as")))) return;
+  const entries=itemReplays.get(rules) ?? [];
+  entries.push(entry);
+  itemReplays.set(rules,entries);
+}
 function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
   if (depth > 128) throw new SyntaxError("巨集展開過深");
 
@@ -923,16 +930,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       continue;
     }
     if (kind === "macro") {
-      const open=end+2;
-      if (tokens[open]==="(") {
-        const after=groupEnd(tokens,open);
-        if (tokens[after]==="{") scope.rules.set(name,[{
-          pattern:tokens.slice(open+1,after-1),expansion:tokens.slice(after+1,groupEnd(tokens,after)-1)
-        }]);
-      } else if (tokens[open]==="{") {
-        const rules=importRules(tokens.slice(open+1,groupEnd(tokens,open)-1));
-        if (rules.length) scope.rules.set(name,rules);
-      }
+      const rules=namedRules(tokens,end+2);
+      if (rules.length) scope.rules.set(name,rules);
       continue;
     }
     let invocation = end;
@@ -962,12 +961,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const origin=rules===external?.rules ? external.origin : "crate";
         const expanded = expandImports(rules,args,origin);
         if (expanded) {
-          if (rules.some(r=>r.expansion.includes("as") &&
-              r.expansion.some((t,i)=>t===">" && r.expansion[i+1]==="::"))) {
-            const entries=itemReplays.get(rules) ?? [];
-            entries.push({scope,args,tokens:expanded,depth,origin});
-            itemReplays.set(rules,entries);
-          }
+          recordItemReplay(rules,{scope,args,tokens:expanded,depth,origin});
           scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
           if (!depth && path && rules===external?.rules && path.at(-1)==="bitflags")
             recordFlags(scope,path,args,tokens.slice(end,groupEnd(tokens,invocation+2)).join(" "));
@@ -2000,8 +1994,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (depth>128) throw new SyntaxError("巨集展開過深");
     const rules=def.macroRules ?? def.owner.rules.get(def.name);
     if (!rules) return;
-    const expanded=expandImports(rules,args,macroOrigin(def.owner.crate,scope.crate));
+    const origin=macroOrigin(def.owner.crate,scope.crate);
+    const expanded=expandImports(rules,args,origin);
     if (!expanded) return;
+    recordItemReplay(rules,{scope,args,tokens:expanded,depth,origin});
     const body=configure(expanded,scope.crate.cfg,true);
     // Only follow complete item invocations rooted at the defining crate.
     // Never scan the arguments or an impl body as module declarations.
@@ -7762,8 +7758,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const contexts:Site[]=requested && requested!==from.file ? [] :
       macroPathContexts(source,offset,from.crate.cfg).map(site=>({...site,scope:from}));
     const template=callbackTemplate(source,offset,from.crate.cfg);
-    if (template && from.localMacros.has(template.macro)) {
-      const target=requested ? locate(requested).crate : from.crate;
+    const rules=template && (template.named ? from.rules.get(template.macro) : from.localMacros.get(template.macro)?.macroRules);
+    const targets=new Set([requested ? locate(requested).crate : from.crate]);
+    if (template?.named && !requested) for (const crate of owners.values()) {
+      if (crate.sourceRoot===root && !inactiveCfg.has(crate.cfg) &&
+          [...crate.dependencies.values()].some(dir=>owners.get(dir)===from.crate)) targets.add(crate);
+    }
+    if (template && rules) for (const target of targets) {
       if (!callbackTargets.has(target)) {
         visitTarget(target,scope=>expandDeclarations(scope,new Set()));
         callbackTargets.add(target);
@@ -7784,11 +7785,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         invocation++;
       };
-      const rules=from.localMacros.get(template.macro)?.macroRules;
-      if (rules) for (const {scope,args,tokens,depth,origin} of itemReplays.get(rules) ?? []) {
+      for (const {scope,args,tokens,depth,origin} of itemReplays.get(rules) ?? []) {
         if (scope.crate!==target || (requested && scope.file!==requested)) continue;
         // Direct calls in this file already have precise source offsets.
-        if (!depth && scope.file===from.file) continue;
+        if (!template.named && !depth && scope.file===from.file) continue;
         replay(scope,args,tokens,origin);
       }
       for (const {scope,callback,producer,args,tokens,frames} of callbackCalls.get(from.crate) ?? []) {

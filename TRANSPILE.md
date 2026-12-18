@@ -3246,3 +3246,13 @@ Linux 兩架構另查 `--turbofish --expansions`，各有 6,290 筆展開可定�
 已支援在函式簽名與項目內追蹤 `Trait<Item = T>` 的 Item。從各 trait 定義所在的作用域解析父 trait，包含 `[const]` 與 CodegenMethods 這類 trait 別名。多條繼承路徑指向同一宣告時合併，指向不同宣告時保留歧義。
 
 Linux、Windows 各自的 ARM64 與 x64 抽查逐筆一致。1,065 處中直接定位 1,049 處，另有 9 處巨集樣板產生的 87 筆均可定位。剩下 rustc_arena 五處、rustc_ast 一處巨集以及 rustc_type_ir 一處未啟用的非 nightly 分支。相關測試 105 項、1,621 項斷言通過，嚴格型別檢查通過 313 檔。只改查詢與稽核，未產生 TS 或重跑 AOT。
+
+### 跨模組與跨 crate 的巨集約束
+
+已解決上輪剩餘 6 處巨集。查詢器依巨集規則的身分記錄項目展開，核對完整 token 後在呼叫端解析。具名 `pub macro` 支援參數列表與多臂寫法，預設搜尋定義 crate 和直接依賴它的本地 crate。經其他 crate 間接轉出的呼叫仍可指定呼叫檔查詢。
+
+- rustc_arena 的 `declare_arena!` 在 rustc_hir 和 rustc_middle 展開，5 處樣板共 73 筆，均找到 `IntoIterator::Item`。
+- rustc_ast 的 `common_visitor_and_walkers!` 只在 mut_visit.rs 展開 `MutVisitorResult<Result = ()>`。另兩處樣板也各補到一次呼叫。
+- Linux、Windows 各自的 ARM64、x64 報告逐筆一致。預設設定直接定位 1,049 處，另 15 處樣板的 163 筆展開全部定位。對 region_constraint.rs 第 26 行另用 `--crate-root=rustc_next_trait_solver --no-default-features=rustc_next_trait_solver` 查詢，四組平台都找到 core 的 Iterator。合併設定後，這組抽查共定位 1,065／1,065 處。
+
+Linux ARM64 的限定路徑抽查 JSON 與前版完全相同，含 2,132 筆展開。嚴格型別檢查通過 313 檔。本階段只追蹤名稱來源，未重建 TS 或重跑 AOT。
