@@ -21,7 +21,7 @@ export function attributeField(t:string[],open:number,at:number,call:number) {
           j=groupEnd(t,j)-1;
           if(j>=key) return;
         }
-        return {group:t[i],key:t[key],sigil,expression:t.slice(at,after)};
+        return {arguments:args(t,open),group:t[i],key:t[key],sigil,expression:t.slice(at,after)};
       }
     }
     i=opener(t[i]) ? groupEnd(t,i) : i+1;
@@ -87,7 +87,7 @@ function fieldList(t:string[],type:string,field:Field) {
   if(!block.some((_,i)=>matches(block,i,".","extend","(","quote","!","{","#") &&
       identifierToken(block[i+7]) && matches(block,i+8,"=","#") &&
       identifierToken(block[i+10]) && matches(block,i+11,"#",emit[some+5],"}",")"))) return;
-  return {list,entry,slot};
+  return {schema:{list,entry,slot},parse,structure};
 }
 
 function args(t:string[],open:number) {
@@ -120,9 +120,77 @@ function functionParts(t:string[],name:string) {
   }
 }
 
-function destination(t:string[],arg:string,key:string) {
+// Match only the shape of quote!(...!(key: #expr, #(other: #optional,)*
+// #expr, #(#more,)* #fields)). Keep interpolations symbolic. In particular,
+// do not run the token matcher on fabricated values for unknown expressions.
+type Shape={prefix:{label?:string;expression:string}[];options:{key:string;present:boolean}[];tail:string};
+
+type Options=NonNullable<ReturnType<typeof fieldList>>;
+
+function quoteShape(body:string[],arg:string,open:number,options:Options,field:Field):Shape|undefined {
+  const end=groupEnd(body,open)-3;
+  const shape:Shape={prefix:[],options:[],tail:body[end+1]};
+  const {parse:t,structure}=options;
+  const init=t.findIndex((_,i)=>matches(t,i,"let","mut") && matches(t,i+3,"=","Self","::","default","(",")",";"));
+  for(let i=open+1;i<end;) {
+    if(matches(body,i,"#","(")) {
+      const after=groupEnd(body,i+1);
+      if(body[after]!=="*") return;
+      // A variable-length list before the selected field belongs to the
+      // trailing token stream, never an assumed number of expressions.
+      if(after+1===end && body[i+2]==="#" && identifierToken(body[i+3]) && matches(body,i+4,",",")")) break;
+      if(!identifierToken(body[i+2]) || !matches(body,i+3,":","#") || !identifierToken(body[i+5]) || !matches(body,i+6,",",")")) return;
+      const name=body[i+5],label=body[i+2];
+      const binding=body.findLastIndex((_,j)=>j<i && matches(body,j,"let",name,"="));
+      if(binding<0 || !matches(body,binding+3,arg,".") || !matches(body,binding+6,".","iter","(",")",";")) return;
+      const key=body[binding+5];
+      if(init<0 || !structure.some((_,j)=>matches(structure,j,key,":","Option","<","Expr",">"))) return;
+      const writes=t.flatMap((_,j)=>matches(t,j,t[init+2],".",key,"=") ? [j] : []);
+      if(writes.length!==1 || !matches(t,writes[0]+4,"Some","(")) return;
+      const guard=t.findIndex((_,j)=>matches(t,j,"peek","(","kw","::",key,")","{"));
+      if(guard<0 || guard>=writes[0] || groupEnd(t,guard+6)<=writes[0]) return;
+      const attrs=field.arguments.filter(a=>a[0]===key);
+      if(attrs.length>1 || attrs.length && (attrs[0][1]!=="=" || attrs[0].length<3)) return;
+      shape.options.push({key,present:!!attrs.length});
+      if(attrs.length) shape.prefix.push({label,expression:name});
+      i=after+1;
+      continue;
+    }
+    const label=body[i+1]===":" ? body[i] : undefined;
+    if(label) i+=2;
+    if(body[i]!=="#" || !identifierToken(body[i+1]) || body[i+2]!==",") return;
+    shape.prefix.push({label,expression:body[i+1]});
+    i+=3;
+  }
+  if(shape.prefix.length) return shape;
+}
+
+// The tail contains at least the selected field. Stop if an earlier
+// unsupported matcher could take precedence over the compatible rule.
+export function attributeRule(shape:Shape,rules:{pattern:string[]}[]) {
+  outer: for(const [index,{pattern:p}] of rules.entries()) {
+    let i=0;
+    for(const {label} of shape.prefix) {
+      if(identifierToken(p[i]) && p[i+1]===":") {
+        if(label!==p[i]) continue outer;
+        i+=2;
+      } else if(label && matches(p,i,"$") && p[i+3]==="expr") continue outer;
+      if(!p[i]) continue outer;
+      if(p[i]!=="$" || !matches(p,i+2,":","expr")) return;
+      if(!p[i+4]) continue outer;
+      if(p[i+4]!==",") return;
+      i+=5;
+    }
+    if(i===p.length) continue;
+    if(matches(p,i,"$","(","$") && matches(p,i+4,":","tt",")") &&
+        ["*","+"].includes(p[i+7]) && p.length===i+8) return index+1;
+    return;
+  }
+}
+
+function destination(t:string[],arg:string,options:Options,field:Field) {
   for(let i=0;i<t.length;i++) {
-    if(t[i]!=="let" || !matches(t,i+2,"=","&",arg,".",key,";","quote","!","(","::")) continue;
+    if(t[i]!=="let" || !matches(t,i+2,"=","&",arg,".",field.group,";","quote","!","(","::")) continue;
     const path:string[]=[""];
     let j=i+12;
     while(identifierToken(t[j])) {
@@ -132,7 +200,8 @@ function destination(t:string[],arg:string,key:string) {
     }
     if(!matches(t,j,"!","(")) continue;
     const end=groupEnd(t,j+1);
-    if(end===groupEnd(t,i+10)-1 && matches(t,end-3,"#",t[i+1],")")) return path;
+    if(end===groupEnd(t,i+10)-1 && matches(t,end-3,"#",t[i+1],")"))
+      return {path,shape:quoteShape(t,arg,j+1,options,field)};
   }
 }
 
@@ -147,16 +216,16 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field) {
   if(at<0 || t[at+6]!=="::" || t[at+8]!==")") return;
   const parser=load([t[at+5]]),type=t[at+7];
   if(!parser) return;
-  const schema=fieldList(parser.tokens,type,field);
-  if(!schema) return;
+  const options=fieldList(parser.tokens,type,field);
+  if(!options) return;
   const start=t[at-1]==="::" ? at-2 : at;
   if(t[start-1]!=="=" || t[start-3]!=="let") return;
   const work=[{module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn]}];
   const seen=new Set<string>();
   for(const step of work) {
     const {module,body,arg,chain}=step;
-    const path=destination(body,arg,field.group);
-    if(path) return {...schema,parser:parser.file,emitter:load(module)!.file,chain,path};
+    const sink=destination(body,arg,options,field);
+    if(sink) return {...options.schema,parser:parser.file,emitter:load(module)!.file,chain,...sink};
     for(let i=0;i<body.length;i++) {
       if(!identifierToken(body[i]) || body[i+1]!=="(" || body[i-1]==="." || body[i-1]==="!") continue;
       const actual=args(body,i+1);

@@ -17856,7 +17856,20 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       let meta=&data.tags;
       quote!(::runtime::capture!(#meta))
     }`;
-  for(const change of ["original","discard","other","ordinary","wrong-key","wrong-type"]) {
+  for(const change of ["original","discard","other","ordinary","wrong-key","wrong-type","absent","present","ambiguous","overwritten"]) {
+    const shaped=["absent","present","ambiguous","overwritten"].includes(change);
+    const options=parser.replace("struct Options {","struct Options { link: Option<Expr>,")
+      .replace("data.tags =",`if input.peek(kw::link) { data.link = Some(input.parse()?); }
+        ${change==="overwritten"?"data.link = None;":""}
+        data.tags =`);
+    const quote=emitter.replace("let meta", "let opt=data.link.iter(); let meta")
+      .replace("capture!(#meta)", "capture!(name: #name, #(from: #opt,)* #level, #(#extra,)* #meta)");
+    const receiver=`#[macro_export] macro_rules! capture {
+      ${change==="ambiguous"?"($($t:tt)*) => {};":""}
+      (name: $n:expr, from: $o:expr, $l:expr, $($fields:tt)*) => {};
+      (name: $n:expr, $l:expr, $($fields:tt)*) => {};
+    }`;
+    const client=change==="present" ? source.replace("log(tags","log(link = ctx, tags") : source;
     await fixture({
       "attrs/Cargo.toml":manifest.replace("demo","attrs")+'\n[lib]\nproc-macro=true',
       "attrs/src/lib.rs":`mod options; mod render;
@@ -17864,17 +17877,17 @@ test("attribute field evidence follows the parsed option and resolves the quoted
           let data=syn::parse_macro_input!(data as options::Options);
           render::emit(data)
         }`,
-      "attrs/src/options.rs":change==="discard" ? parser.replace("#v }","0 }") : parser,
-      "attrs/src/render.rs":change==="other" ? emitter.replace("#meta","#unused") :
+      "attrs/src/options.rs":shaped ? options : change==="discard" ? parser.replace("#v }","0 }") : parser,
+      "attrs/src/render.rs":shaped ? quote : change==="other" ? emitter.replace("#meta","#unused") :
         change==="wrong-key" ? emitter.replace("data.tags","data.unknown") :
         change==="wrong-type" ? emitter.replace("use crate::options::Options;","struct Options;") : emitter,
       "library/Cargo.toml":library,
-      "library/src/lib.rs":change==="ordinary" ? "pub fn capture() {}" : "#[macro_export] macro_rules! capture { ($($t:tt)*) => {} }",
+      "library/src/lib.rs":shaped ? receiver : change==="ordinary" ? "pub fn capture() {}" : "#[macro_export] macro_rules! capture { ($($t:tt)*) => {} }",
       "demo/Cargo.toml":manifest+'\n[dependencies]\nattrs={path="../attrs"}\nruntime={package="library",path="../library"}',
-      "demo/src/lib.rs":source
+      "demo/src/lib.rs":client
     },async(root,out)=>{
       const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
-      const at=(name:string)=>idx.resolveAttributeInputAt(file,source.indexOf(name));
+      const at=(name:string)=>idx.resolveAttributeInputAt(file,client.indexOf(name));
       const input=at("T::label");
       expect(input?.candidate.traitDeclaration).toBe("Query");
       expect(at("U::label")?.forwarding).toBeUndefined();
@@ -17884,7 +17897,11 @@ test("attribute field evidence follows the parsed option and resolves the quoted
         list:"Tags",entry:"Tag",slot:"expr",path:["","runtime","capture"],chain:["record","emit"],
         consumer:{file:join(root,"library/src/lib.rs"),name:"capture",kind:"macro"}
       });
-      else expect(input?.forwarding,change).toBeUndefined();
+      else if(shaped) {
+        expect(input?.forwarding).toBeDefined();
+        if(change!=="overwritten") expect(input?.forwarding?.shape?.options).toEqual([{key:"link",present:change==="present"}]);
+        expect(input?.forwarding?.candidateRule,change).toBe(change==="absent"?2:change==="present"?1:undefined);
+      } else expect(input?.forwarding,change).toBeUndefined();
     });
   }
 });

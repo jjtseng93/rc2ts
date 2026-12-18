@@ -279,6 +279,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 若屬性由 syn 解析具名欄位、以 ToTokens 轉交欄位值，再由 quote 呼叫另一個巨集，`attributeInputs[].forwarding` 可記錄欄位、剖析來源、函式路徑、輸出樣板和接收巨集。這份靜態證據不判定控制流程、識別字重寫或最終輸出，仍保留原本的候選分類。
 
+若 `quote!` 以 `Option<Expr>` 的迭代器決定是否插入具名參數，`forwarding.shape` 會記錄參數順序、選項是否出現及尾端欄位。假設每個表達式插值各產生一個 Rust 表達式，`candidateRule` 表示符合該形狀的規則編號。遇到可能優先命中的未知規則或多次寫入同一選項時，不推測規則。
+
 `resolveMacroRuleImports(file, path)` 可按規則查詢巨集內固定的 `use $crate::…`，也會跟進直接接收 tt 參數的同 crate 輔助巨集。JSON 的 `attributeInputs[].forwarding.ruleImports` 列出巨集、從 1 開始的規則編號、別名和來源。不同規則可能互斥，因此不會將這些名稱加入呼叫端作用域。
 
 有具體參數時，使用 `resolveMacroInvocationImports(file, path, rustTokens(args))`。傳入巨集外層括號內的 Rust 原始碼。結果列出選中的規則 `selected`、展開後的 `$crate` 匯入 `imports` 和無法繼續解析的輔助巨集 `unresolved`。同一巨集的相同參數只追蹤一次。此查詢追蹤直接的 `$crate::name!` 呼叫，未涵蓋任意程序巨集或所有 Rust 表達式。

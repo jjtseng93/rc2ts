@@ -2,7 +2,7 @@ import type {DependencyPins,LockWorkspace} from "./source-options";
 import { renderMarkers } from "./marker-trait";
 import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveParameterQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
-import {attributeFieldRoute} from "./attribute-fields";
+import {attributeFieldRoute,attributeRule} from "./attribute-fields";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
 import {pathIdentifier,leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
@@ -8133,7 +8133,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const sink=route && macroPath(scope,route.path,new Set());
     const forwarding=route && sink?.def.kind==="macro" && !sink.def.derive && !sink.def.proc?.attribute &&
       !sink.def.external && !sink.def.inferred ?
-        {...field,...route,consumer:pathResult(sink),ruleImports:ruleImports(scope,sink.def)} : undefined;
+        {...field,...route,consumer:pathResult(sink),ruleImports:ruleImports(scope,sink.def),
+          candidateRule:route.shape && attributeRule(route.shape,sink.def.macroRules?.length ? sink.def.macroRules : sink.def.expressionRules ?? [])} : undefined;
     return {attribute:pathResult(reference(def)),fn:context.fn[1],path:context.path,candidate,forwarding};
   }
 
