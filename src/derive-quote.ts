@@ -25,6 +25,7 @@ function countFields(t:string[],open:number,flags:ReadonlySet<string>,shape:{fie
         const seen=new Set<string>();
         while (fields[j]==="#" && fields[j+1]==="[") {
           const end=groupEnd(fields,j+1);
+          seen.add(fields[j+2]);
           if (fields[j+3]==="(") {
             for (let k=j+4;k<end-2;k++) {
               if (["(","[","{"].includes(fields[k])) { k=groupEnd(fields,k)-1; continue; }
@@ -172,11 +173,11 @@ export function deriveImplQuote(t:string[],pos:number) {
     const end=groupEnd(t,body)-1;
     if (end<=pos) { i=end; continue; }
     for (let j=body+1;j<pos;j++) {
-      if (t[j]===t[arg] && t[j+1]==="." && ["bound_impl","gen_impl"].includes(t[j+2]) &&
+      if (t[j]===t[arg] && t[j+1]==="." && ["bound_impl","unsafe_bound_impl","gen_impl"].includes(t[j+2]) &&
           t[j+3]==="(" && groupEnd(t,j+3)===end) {
         const start=j+4;
         let q=start;
-        if (t[j+2]==="bound_impl") {
+        if (t[j+2]!=="gen_impl") {
           if (t[start]!=="quote" || t[start+1]!=="!" || !["(","{","["].includes(t[start+2])) return;
           const separator=groupEnd(t,start+2);
           if (t[separator]!==",") return;
@@ -225,14 +226,15 @@ export function deriveGenericQuote(t:string[],pos:number) {
   if (t.slice(arg+1,arg+5).join(" ")!==": synstructure :: Structure") return;
   for (let i=fn.open+1;i<pos;i++) {
     if (["(","{","["].includes(t[i])) { i=groupEnd(t,i)-1; continue; }
-    if (t[i]!==fn.param || t.slice(i+1,i+6).join(" ")!==". add_impl_generic ( parse_quote !" ||
+    if (t[i]!==fn.param || t[i+1]!=="." || !["add_impl_generic","add_where_predicate"].includes(t[i+2]) ||
+        t.slice(i+3,i+6).join(" ")!=="( parse_quote !" ||
         !["(","{","["].includes(t[i+6]) || i+6>=pos) continue;
     const end=groupEnd(t,i+6);
     if (pos>=end || t[end]!==")" || t[end+1]!==";") continue;
     // Require an actual return of the augmented structure's implementation.
     for (let j=end+2;j<fn.end;j++) {
       if (["(","{","["].includes(t[j])) { j=groupEnd(t,j)-1; continue; }
-      const direct=t[j]===fn.param && t[j+1]==="." && ["bound_impl","gen_impl"].includes(t[j+2]);
+      const direct=t[j]===fn.param && t[j+1]==="." && ["bound_impl","unsafe_bound_impl","gen_impl"].includes(t[j+2]);
       const open=direct ? j+3 : j+1;
       if (t[open]!=="(" || groupEnd(t,open)!==fn.end) continue;
       if (direct) return fn.name;
@@ -240,7 +242,7 @@ export function deriveGenericQuote(t:string[],pos:number) {
       const helper=functions.find(f=>f.name===t[j]);
       if (!helper) continue;
       for (let k=helper.open+1;k<helper.end;k++) {
-        if (t[k]===helper.param && t[k+1]==="." && ["bound_impl","gen_impl"].includes(t[k+2]) &&
+        if (t[k]===helper.param && t[k+1]==="." && ["bound_impl","unsafe_bound_impl","gen_impl"].includes(t[k+2]) &&
             t[k+3]==="(" && groupEnd(t,k+3)===helper.end) return fn.name;
       }
     }
@@ -275,17 +277,52 @@ type LiteralQuote={
   literal?:boolean;
   reference?:boolean;
   exclude?:string;
+  excludedParameter?:string;
   accepts?:(variants:number)=>boolean;
 };
 
 export function absoluteDeriveQuote(t:string[],pos:number):LiteralQuote|undefined {
   const path=literalQuotePath(t,pos);
-  if (!path) return deriveQuote(t,pos);
+  if (!path) return deriveQuote(t,pos) ?? defaultFieldBound(t,pos);
+  if (t[pos-2]==="as" && t[pos-5]==="<") {
+    const projected=deriveParameterQuote(t,pos-5);
+    if (projected) return {path,mode:"parameters",handlers:projected.handlers,excludedParameter:projected.excluded,literal:true};
+  }
   const handler=deriveImplQuote(t,pos);
   if (handler) return {path,handlers:deriveHandlers(t,handler),mode:"impl",literal:true};
   const generic=deriveGenericQuote(t,pos);
   if (generic) return {path,handlers:new Set([generic]),mode:"impl",literal:true};
   return deriveVariantQuote(t,pos) ?? deriveFieldQuote(t,pos) ?? filteredFieldQuote(t,pos,path) ?? deriveQuote(t,pos);
+}
+
+// A default field bound is added only when the attribute parser returns
+// None. An explicit empty list suppresses it just as a nonempty list does.
+function defaultFieldBound(t:string[],pos:number):LiteralQuote|undefined {
+  if (t[pos-2]!==":" || t[pos-4]!=="#" || t[pos-7]!=="parse_quote") return;
+  const path=["",t[pos]];
+  let next=pos+1;
+  while (t[next]==="::" && /^\w+$/.test(t[next+1])) { path.push(t[next+1]); next+=2; }
+  if (t[next]!=="::" || t[next+1]!=="<") return;
+  const functions=deriveFunctions(t);
+  const fn=functions.find(f=>f.open<pos && pos<f.end);
+  if (!fn) return;
+  const branch=findTokens(t,fn.open,pos,
+    "@s . each ( | @bind | { let @field = @bind . ast ( ) ; let @ty = @field . ty . clone ( ) ; match @helper ( @field ) {",
+    {s:fn.param,ty:t[pos-3]});
+  if (!branch) return;
+  const fallback=findTokens(t,branch.next,pos,"Ok ( None ) => { @list . push ( parse_quote ! {");
+  if (!fallback || fallback.next!==pos-4) return;
+  const add=findTokens(t,groupEnd(t,branch.next-1),fn.end,
+    "for @item in @list { @s . add_where_predicate ( @item ) ; }",{...fallback.ids,s:fn.param});
+  const output=add && findTokens(t,add.next,fn.end,"@s . @method ( quote ! (",{s:fn.param});
+  if (!output || deriveImplQuote(t,output.next)!==fn.name) return;
+  const helper=functions.find(f=>f.name===branch.ids.helper);
+  if (!helper) return;
+  const attr=findTokens(t,helper.open,helper.end,
+    "let mut @attrs = @field . attrs . iter ( ) . filter ( | @a | @a . path ( ) . is_ident (",{field:helper.param});
+  if (!attr || !/^"\w+"$/.test(t[attr.next]) || !findTokens(t,attr.next,helper.end,
+      "let Some ( @a ) = @attrs . next ( ) else { return Ok ( None ) ; }",{attrs:attr.ids.attrs})) return;
+  return {path,mode:"fields",handlers:deriveHandlers(t,fn.name,functions),exclude:t[attr.next].slice(1,-1),literal:true};
 }
 
 // Read the two arguments to the attribute predicate from the macro body.

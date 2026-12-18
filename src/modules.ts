@@ -7855,13 +7855,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const quote=direct ?? (parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
         handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:deriveHandlers(active,handler)} : undefined);
       if (!quote) return results;
+      const excluded=parameters ? parameters.excluded : direct?.excludedParameter;
       const matches=new Map<SymbolDef,boolean>();
       const collectDerives=(scope:Scope)=>{
         expandDeclarations(scope,new Set());
         let invocation=0;
         for (const def of scope.names.values()) {
           const input=def.deriveInput;
-          if (!input || (direct?.accepts && !direct.accepts(input.variants)) || (!parameters && quote.mode!=="impl" && !input.fields) || (quote.mode==="single" && input.variants!==1) ||
+          if (!input || (direct?.accepts && !direct.accepts(input.variants)) || (excluded===undefined && quote.mode!=="impl" && !input.fields) || (quote.mode==="single" && input.variants!==1) ||
               (quote.mode==="multiple" && input.variants<2)) continue;
           for (const path of input.paths) {
             const id=invocation++;
@@ -7882,7 +7883,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               if (!(e instanceof SyntaxError)) throw e;
               error=e.message;
             }
-            const ordinary=parameters ? input.typeParams.filter(id=>id!==parameters.excluded) : undefined;
+            const ordinary=excluded!==undefined ? input.typeParams.filter(id=>id!==excluded) : undefined;
             const count=direct?.exclude ? input.fields-(input.attributes.get(direct.exclude) ?? 0) :
               direct?.reference!==undefined ? (direct.reference ? input.references : input.fields-input.references) :
               ordinary?.length ?? (quote.mode==="impl" ? 1 : input.fields);
