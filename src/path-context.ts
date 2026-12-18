@@ -526,8 +526,25 @@ function closureShadow(t:string[],open:number,at:number,name:string):boolean {
   return false;
 }
 
+// A named field to the left of a colon is not a path. Shorthand fields
+// still read a value, and an associated bound belongs to its trait.
+function fieldLabel(t:string[],at:number,open:number) {
+  if (open<0 || t[at+1]!==":") return false;
+  let field=open+1;
+  for (let i=field;i<at;i++) {
+    if (["(","[","{"].includes(t[i])) {
+      i=groupEnd(t,i)-1;
+      if (i>=at) return false;
+    } else if (t[i]==="," || t[i]===";") field=i+1;
+    else if (t[i]==="where") return false;
+  }
+  while (t[field]==="#" && t[field+1]==="[") field=groupEnd(t,field+1);
+  return visibility(t,field).end===at;
+}
+
 export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
+  if (t[at-1]==="." || t[at-1]==="'") return;
   const qualified=qualifiedMember(t,at);
   if ((!qualified && !first?.startsWith("$crate:") && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) || t[at-1]==="::") return;
   const binding=associatedBinding(t,at);
@@ -547,6 +564,7 @@ export function tokenPathContext(t:string[],at:number) {
   const macroCall=!qualified && !binding && !receiverArgs && t[bang]==="!" && ["(","[","{"].includes(t[bang+1]);
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
+  if (!binding && fieldLabel(t,at,headers.at(-1)?.open ?? -1)) return;
   const typePosition=annotatedType(t,at,headers);
   const value=path.length===1 && !macroCall && !qualified && !binding && !typePosition;
   let shadowDepth:number|undefined;

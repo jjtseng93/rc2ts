@@ -15760,3 +15760,47 @@ test("compiler match arm ty bindings hide modules in guarded, unbraced and block
     }
   }
 });
+
+test("member access and field labels do not resolve as same-named imports",async()=>{
+  const source=`use renamed::{parse, end, Record};
+    struct Holder { pub parse: usize }
+    fn read(obj: Holder) {
+      obj.parse();
+      let _ = obj.parse;
+      let _ = Record { parse: parse() };
+      let Record { parse: other } = make();
+      let _ = Record { parse };
+      let _ = 0..end;
+      let _ = parse();
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub fn parse() {} pub const end:usize=2; pub struct Record { pub parse: fn() }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const site of source.matchAll(/\bparse\b/g)) {
+      if (site.index<source.indexOf("struct Holder")) continue;
+      const member=source[site.index-1]==="." || source[site.index+5]===":";
+      expect(idx.resolvePathAt(file,site.index)?.kind).toBe(member ? undefined : "fn");
+    }
+    expect(idx.resolvePathAt(file,source.indexOf("..end")+2)?.kind).toBe("const");
+  });
+});
+
+test("compiler THIR field access and destructuring labels do not refer to rustc_middle::ty",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,text] of [
+      ["cx/expr","trace!(?expr.ty);"],["cx/expr","ty: expr.ty,"],
+      ["cx/place","ty: fun_ty"],["constant","ty: expected_ty"]
+    ]) {
+      const file=join(root,"rustc_mir_build/src/thir",path+".rs"),s=readFileSync(file,"utf8");
+      const start=s.indexOf(text);
+      expect(start).toBeGreaterThan(0);
+      expect(index.resolvePath(file,["ty"])?.kind).toBe("mod");
+      for (const m of text.matchAll(/\bty\b/g)) expect(index.resolvePathAt(file,start+m.index)).toBeUndefined();
+    }
+  }
+});
