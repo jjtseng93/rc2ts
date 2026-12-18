@@ -109,6 +109,7 @@ function compute(body:Tokens) {
       bindings.push("let {span, name: bind, kind} = tt.decl;");
     }
     const name=m?.[1]??"MetaVarDecl";
+    if(name==="Delimited")bindings.push('if (!(span instanceof DelimSpan) || typeof delimited.delim !== "number") throw Error();');
     const code=statements(value.slice(1,-1)).map(l=>l.startsWith("inner(")?"next_metavar = "+l:l);
     out.push('                case "'+name+'": {',...[...bindings,...code].map(l=>"                    "+l),
       "                    break;","                }");
@@ -138,7 +139,7 @@ export async function macroParserFragment(input?:string) {
   const path="rustc_expand/src/mbe/macro_parser",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text()),def=item(t,"enum","MatcherLoc"),locs=item(t,"fn","compute_locs"),decls=item(t,"fn","count_metavar_decls");
   const source=[...macroUses(t,["DocComment","NonterminalKind","Token","TokenKind","Ident","Span","KleeneOp","TokenTree"]),...[def,locs,decls].map(m=>m.tokens.join(" "))];
-  const out=['import { Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, tag, as_open_token_kind, as_close_token_kind } from "'+modulePath(target,resolve(import.meta.dir,"mbe"))+'";',
+  const out=['import { DelimSpan, Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, tag, as_open_token_kind, as_close_token_kind } from "'+modulePath(target,resolve(import.meta.dir,"mbe"))+'";',
     'import { KleeneOp, TokenTree } from "../mbe.partial";',"",...locations(def.body),"",...compute(locs.body),"",...count(decls.body),""];
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);

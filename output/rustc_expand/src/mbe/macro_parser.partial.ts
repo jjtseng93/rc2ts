@@ -1,4 +1,4 @@
-import { Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, tag, as_open_token_kind, as_close_token_kind } from "../../../../src/mbe";
+import { DelimSpan, Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, tag, as_open_token_kind, as_close_token_kind } from "../../../../src/mbe";
 import { KleeneOp, TokenTree } from "../mbe.partial";
 
 export const MatcherLoc = {
@@ -26,6 +26,7 @@ export function compute_locs(matcher: Vec<TokenTree>): Locs<MatcherLoc> {
                 case "Delimited": {
                     let span = tt.dspan;
                     let delimited = tt.delimited;
+                    if (!(span instanceof DelimSpan) || typeof delimited.delim !== "number") throw Error();
                     let open_token = Token.new(as_open_token_kind(delimited.delim), span.open);
                     let close_token = Token.new(as_close_token_kind(delimited.delim), span.close);
                     locs.push(MatcherLoc.Token({ token: open_token }));

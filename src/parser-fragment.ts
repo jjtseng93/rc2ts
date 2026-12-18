@@ -168,7 +168,7 @@ function expr(t:Tokens):string {
     const m=/^debug_assert!\(!matches!\((\w+)\.0.kind,token::(\w+)\(origin\)\|token::(\w+)\(origin\)iforigin.skip\(\)\)\)$/.exec(t.join(""));
     check(m,t);
     check(m[2]==="OpenInvisible" && m[3]==="CloseInvisible",t);
-    return "if (!("+m[1]+'.first instanceof Token)) throw Error("token");\n'+
+    return "if (!("+m[1]+" instanceof Pair) || !("+m[1]+'.first instanceof Token)) throw Error("token");\n'+
       "let kind = "+m[1]+".first.kind;\nlet delim = open_delim(kind) ?? close_delim(kind);\n"+
       "debug_assert(delim === null || !skip(delim))";
   }

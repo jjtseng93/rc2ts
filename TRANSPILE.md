@@ -4271,3 +4271,16 @@ ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的
 `bun src/mbe-fragment.ts` 翻譯 rustc_expand/src/mbe.rs 的 KleeneOp、KleeneToken、SequenceRepetition、Delimited 和五種 TokenTree（60.19%）。`bun src/macro-parser-fragment.ts` 翻譯 macro_parser.rs 的 MatcherLoc、count_metavar_decls 和 compute_locs（61.89%）。遞迴呼叫傳回下一個變數編號，保留上游對深度、分隔符、重複入口和結束後位置的計算。
 
 初版以不同長度元組和物件陣列儲存變體，ARM64 AOT causes 10。改用相同欄位排列和獨立 payload，位置表以有邊界檢查的 Locs 保存，初始測試 `tests/mbe-aot.ts` causes 0、unknown 0、guarded 0、proven 49，ARM64 原生及 QEMU x64 Bun 位置標籤相同。152 檔 strict，23 個測試檔 125 項通過。這一步以手動建立的規則測試，尚未比對實際呼叫。片段類別目前僅支援 tt，不含 MetaVarExpr。
+
+### 從標準庫讀取巨集規則
+
+`bun src/quoted-fragment.ts` 翻譯 rustc_expand/src/mbe/quoted.rs 的 parse_one_tt、parse、parse_delimited、parse_tree、parse_dollar_ident、parse_metavar_decl 與 parse_sep_and_kleene_op，片段 63.05%。支援 tt 宣告、變數引用、$crate、可見分隔符及 *、+、?，可保留分隔符和中文變數的 UTF-8 位置。尚未支援其餘片段類別、不可見群組、功能閘門、MetaVarExpr 與錯誤復原。測試入口目前自行消耗規則間的箭頭與分號，尚未實作呼叫匹配和轉錄。
+
+使用同一版標準庫時可測試實際巨集定義。macro-source 以 Rust token 的範圍取出頂層宣告，保留規則原文，未複製整個 library 目錄。
+
+```sh
+bun src/macro-source.ts ../rust/library/std/src/macros.rs println > /tmp/println.rs
+bun tests/quoted-aot.ts /tmp/println.rs
+```
+
+實際 println 有兩個規則，第一個 matcher 為 Eof，第二個為 Sequence、MetaVarDecl、SequenceKleeneOpNoSep、Eof。初版整合 AOT causes 11。改用具名回傳欄位、共用遞迴閉包入口、檢查 DelimSpan 與 Pair，macro_parser.rs 片段 60.67%，parser/mod.rs 片段 60.36%。158 檔 strict，24 個測試檔 130 項通過。恢復原有 parser.look_ahead 後重跑規則測試 5 項通過。ARM64 原生 quoted 入口 causes 0、unknown 0、guarded 0、proven 433。標準庫 println 和自訂 forward 在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 的規則摘要一致。

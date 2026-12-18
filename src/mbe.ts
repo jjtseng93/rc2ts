@@ -7,7 +7,7 @@ export type Vec<T>=T[];
 // Only the tt fragment is needed by the initial macro patterns.
 export type NonterminalKind="tt";
 export const NonterminalKind={
-  from_symbol(name:string):NonterminalKind {
+  from_symbol(name:string,_edition?:number):NonterminalKind {
     if(name!=="tt")throw SyntaxError("unsupported fragment specifier "+name);
     return name;
   }

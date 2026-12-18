@@ -263,7 +263,7 @@ export class Parser {
             let fallback_span = self.token.span;
             next = new Pair(Token.new(next.first.kind, fallback_span), next.second);
         }
-        if (!(next.first instanceof Token)) throw Error("token");
+        if (!(next instanceof Pair) || !(next.first instanceof Token)) throw Error("token");
         let kind = next.first.kind;
         let delim = open_delim(kind) ?? close_delim(kind);
         debug_assert(delim === null || !skip(delim));
