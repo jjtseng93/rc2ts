@@ -1,6 +1,39 @@
-# rc2ts
+# @drxiaozhi/rustc
 
-rc2ts 是用 TypeScript 寫的 Rust → TypeScript 原始碼翻譯器。
+以 Bun 執行的 TypeScript 版 Rust 編譯器。頂層 [rustc.ts](rustc.ts) 是套件唯一的 CLI 入口。預設編譯成執行檔，只有 `--emit=ts` 會呼叫 rc2ts 翻譯器。現在支援 Hello World 範圍的 Rust 程式。
+
+## 快速開始
+
+在專案根目錄使用 `bun ./rustc.ts` 或 `bun run rustc`。安裝套件後的指令名稱為 `rustc`，可能與系統 Rust 工具鏈同名。下列示範明確指定本專案的入口。
+
+```sh
+bun ./rustc.ts --help
+bun ./rustc.ts --version
+bun ./rustc.ts --readme
+bun ./rustc.ts examples/hello.rs
+./hello
+bun ./rustc.ts examples/hello.rs --emit=llvm-ir -o hello.ll
+bun ./rustc.ts examples/hello.rs --emit=mir,asm,obj --out-dir build
+bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
+bun ./rustc.ts compiler/ --emit=ts --out-dir output
+```
+
+最後一行會重建整棵翻譯樹並清理舊產物。仍有不支援的檔案時，會回報診斷並以狀態碼 1 結束。完整重建前請看下方整樹翻譯進度與依賴設定。
+
+| 選項 | 目前行為 |
+|---|---|
+| `--help`、`-h` | 列出已支援的選項。無參數也顯示說明 |
+| `--readme`、`--docs` | 用 Bun 渲染套件內的 README 和連結 |
+| `--version`、`-V`、`-vV` | 套件版本、執行環境或含 host 的詳細版本 |
+| `--explain E0004` | 讀取上游錯誤碼說明 |
+| `--print` | 支援 `host-tuple`、`target-list`、`cfg`、`crate-name` 和 `file-names` |
+| `--emit=ts` | 沿用翻譯器的單檔與整樹規則，預設寫到來源旁或 compiler 對應的 output 路徑 |
+| `--emit=llvm-ir`、`mir`、`dep-info`、`metadata` | 從 TS 版 rustc 的單一輸入產生 IR、MIR 文字、依賴或 bin crate 的空 metadata 檔 |
+| `--emit=link`、`asm`、`obj`、`llvm-bc` | TS 版 rustc 產生 IR，再用 Clang 連結或產生對應檔案 |
+
+支援重複 `--emit`、逗號清單和 `--emit=種類=路徑`。以 `-` 讀標準輸入，以 `-o -` 或 `--emit=llvm-ir=-` 寫標準輸出。預設執行檔位於目前工作目錄，不會自動執行。使用 `-o` 指定檔名，或用 `--out-dir` 指定目錄。
+
+這個 CLI 支援 rustc 的部分參數。限 `--crate-type=bin`，支援 `--crate-name`、`-O`、`-C opt-level` 和 `-C extra-filename`。`--edition` 檢查年份，尚未切換完整語言版本語意。MIR 文字與 cfg 資訊反映此實作支援的子集。指定 `--target` 或最佳化 LLVM IR 時也需要 Clang。跨目標連結需有目標平台的系統函式庫與連結器。未實作的選項會報錯，不呼叫系統 rustc。`bun run rc2ts` 保留原翻譯器用法。
 
 ## 專案目標
 
@@ -13,6 +46,8 @@ rc2ts 是用 TypeScript 寫的 Rust → TypeScript 原始碼翻譯器。
 - 盡量保留 Rust 的命名、型別與程式結構。優先用 TypeScript 的 `type` 宣告補足型別，保留原有呼叫形式，在 [共用相容層](src/compat.ts) 優先使用 Bun 內建功能補足缺少的行為。只有在語法無法直接保留時，才改用 TypeScript 原生寫法。
 
 ## 翻譯遇到阻礙時
+
+AOT 門檻適用於翻譯產物與翻譯後的 rustc 編譯路徑。翻譯器本身及包含整個翻譯器的 CLI 另行記錄，不要求零 causes。
 
 在語意正確、嚴格型別檢查通過的候選中，自動選擇相似度至少 60% 且 Bun Native AOT `--explain=json` 的 `causes` 為 0 的寫法。優先保留 Rust 結構、原有呼叫位置與跨架構行為。以相同來源和等價測資比較，分開記錄片段與整檔結果。若沒有候選同時達標，暫停該項並主動列出原始碼、候選寫法、分數、AOT 差異、語意限制和推薦理由，記在 [TRANSPILE.md](TRANSPILE.md)，等選定方案後再繼續。未實測的項目需明確標示。每個小階段驗證後提交。
 
@@ -27,7 +62,7 @@ rc2ts 是用 TypeScript 寫的 Rust → TypeScript 原始碼翻譯器。
 從專案根目錄執行。倉庫已包含翻譯後的 TypeScript。第一行只需要 Bun，後續組譯和連結使用 LLVM 19 及 Clang。
 
 ```sh
-bun src/rustc.ts examples/hello.rs > hello.ll
+bun ./rustc.ts examples/hello.rs --emit=llvm-ir -o hello.ll
 llvm-as-19 hello.ll -o hello.bc
 clang hello.bc -o hello
 ./hello

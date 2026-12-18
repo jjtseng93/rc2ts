@@ -53,22 +53,30 @@ define i32 @main() {
   ret i32 0
 }`;
 
-export async function compileRust(input:string){
+export async function buildMir(input:string){
   const krate=await lowerCrate(input);
   if(!(krate instanceof LoweredCrate))throw Error("crate");
   if(krate.functions.length!==1)throw SyntaxError("expected one main function");
   for(const fn of krate.functions){
     if(String(fn.name)!=="main")throw SyntaxError("missing main");
     const {thir,expr}=thir_body(new TyCtxt(fn),fn.id.hir_id.owner.def_id);
-    const mir=new Builder(thir).build(expr);
-    const fx=new FunctionCx(mir);
-    fx.codegen_block(0,fx.llbb(0));
-    for(const status of fx.cached_llbbs.values()){
-      if(status===CachedLlbb.None)throw Error("unvisited basic block");
-    }
-    return fx.cx.llmod.render("@rust_main")+runtime;
+    return new Builder(thir).build(expr);
   }
   throw SyntaxError("missing main");
+}
+
+export type MirBody=Awaited<ReturnType<typeof buildMir>>;
+export function emitLLVM(mir:MirBody){
+  const fx=new FunctionCx(mir);
+  fx.codegen_block(0,fx.llbb(0));
+  for(const status of fx.cached_llbbs.values()){
+    if(status===CachedLlbb.None)throw Error("unvisited basic block");
+  }
+  return fx.cx.llmod.render("@rust_main")+runtime;
+}
+
+export async function compileRust(input:string){
+  return emitLLVM(await buildMir(input));
 }
 if(import.meta.main){
   const [,,input]=process.argv;

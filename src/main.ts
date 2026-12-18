@@ -22,7 +22,8 @@ export async function translateFile(input: string, target?: string, roots = {sou
   const cfg=hostCfg(arch,sources?.targets.targetOS);
   const inTree = inside(roots.source, input);
   const modules = inTree ? translationIndex(roots.source,roots.dest,cfg,sources) : undefined;
-  const dest = target ?? modules?.target(input) ?? input.replace(/\.rs$/, ".ts");
+  const stdout=target==="-";
+  const dest = (stdout?undefined:target) ?? modules?.target(input) ?? input.replace(/\.rs$/, ".ts");
   if (!input.endsWith(".rs") || !dest.endsWith(".ts") || inside(compiler, dest) || inside(roots.source, dest)) {
     throw new Error("請輸入 .rs 檔，輸出須為 compiler/ 以外的 .ts 檔");
   }
@@ -33,7 +34,8 @@ export async function translateFile(input: string, target?: string, roots = {sou
     return existsSync(path) ? readFileSync(path, "utf8") : undefined;
   }, mirrored) ?? Object.assign(bootstrapUse.bind(null),{cfg});
   const result = translate(source, dest, resolveUse);
-  if (inTree) console.log(checkSimilarity(input, source, result));
+  if (inTree) (stdout?console.error:console.log)(checkSimilarity(input, source, result));
+  if(stdout){await Bun.write(Bun.stdout,result);return;}
   await Bun.write(dest, inside(roots.dest, dest) ? header + result : result);
   if (mirrored) await modules.writePaths(new Map([[resolve(input),result]]),true);
 }

@@ -1,0 +1,232 @@
+#!/usr/bin/env bun
+import {existsSync, mkdirSync, mkdtempSync, rmSync, statSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {basename, dirname, join, parse, resolve, sep} from "node:path";
+import {parseArgs} from "node:util";
+import pkg from "./package.json";
+import {hostCfg,targetTriple} from "./src/rust";
+import {depInfo,emitMir} from "./src/rustc-output";
+
+const extensions=new Map(Object.entries({
+  asm:".s","llvm-bc":".bc","dep-info":".d",link:process.platform==="win32"?".exe":"",
+  "llvm-ir":".ll",metadata:".rmeta",mir:".mir",obj:".o",ts:".ts",
+}));
+const help=`Usage: rustc [OPTIONS] INPUT
+
+Options:
+    -h, --help                  Display this message
+    -V, --version               Print version, runtime and platform
+        --readme, --docs        Render README.md in the terminal and exit
+    -v, --verbose               Use verbose output
+        --explain CODE          Explain a Rust error code
+        --emit KIND[=PATH],...  ${[...extensions.keys()].join(", ")} (default: link)
+    -o FILENAME                 Write output to FILENAME
+        --out-dir DIR           Write compiler-named files to DIR
+        --crate-name NAME       Specify the crate name
+        --crate-type bin        Build an executable crate
+        --edition YEAR          2015, 2018, 2021 or 2024
+        --target TARGET         Select a supported target tuple
+        --print INFO            crate-name, file-names, host-tuple, target-list or cfg
+    -O                          Equivalent to -C opt-level=2
+    -C, --codegen OPT[=VALUE]   Use -C help to list options
+
+Use - for standard input. Use --emit=llvm-ir=- to print IR.
+Only --emit=ts uses the Rust-to-TypeScript translator.`;
+const host=targetTriple(hostCfg())??process.arch+"-"+process.platform;
+const targets=["aarch64","x86_64"].flatMap(a=>["gnu","musl"].map(e=>a+"-unknown-linux-"+e));
+if(process.platform==="darwin")targets.push("aarch64-apple-darwin","x86_64-apple-darwin");
+
+function cfg(target:string,level:string){
+  const [arch,vendor,os,env=""]=target.split("-");
+  const values=[...hostCfg(arch,os==="apple"?"macos":os)].filter(x=>
+    !x.startsWith("target_c_") && !x.startsWith("target_has_atomic_load_store") &&
+    x!=="target_has_atomic" && !x.startsWith("target_vendor=") && !x.startsWith("target_env=") &&
+    (level==="0" || x!=="debug_assertions"));
+  values.push("target_abi=","target_vendor="+vendor,"target_env="+env);
+  return values.map(x=>x.replace(/=(.*)$/,'="$1"')).sort().join("\n");
+}
+
+function parseEmits(lists:string[]){
+  const emits=new Map<string,string|undefined>();
+  for(const list of lists)for(const item of list.split(",")){
+    const i=item.indexOf("=");
+    const kind=i<0?item:item.slice(0,i);
+    if(!extensions.has(kind))throw Error("unknown emission type: `"+kind+"`");
+    if(i===item.length-1)throw Error("missing output path for "+kind);
+    emits.set(kind,i<0?undefined:item.slice(i+1));
+  }
+  return emits;
+}
+
+async function translate(input:string,dest:string|undefined,outDir:string|undefined,options:string[],target?:string){
+  const {translateTree,translateFile}=await import("./src/main");
+  const {sourceOptions}=await import("./src/source-options");
+  const sources=sourceOptions(options);
+  const arches=options.filter(x=>x.startsWith("--arch="));
+  if(arches.length>1 || (target && arches.length))throw Error("specify only one target architecture");
+  const arch=arches[0]?.slice(7)??target?.split("-")[0];
+  if(target)sources.targets.targetOS=target.includes("apple")?"macos":"linux";
+  if(statSync(input).isDirectory()){
+    if(dest)throw Error("use --out-dir for a source tree");
+    const root=resolve(input),out=resolve(outDir??"output");
+    if(root===out || out.startsWith(root+sep) || root.startsWith(out+sep))throw Error("source and output trees must be separate");
+    const {written,errors}=await translateTree(root,out,arch,sources);
+    for(const error of errors)console.error(error);
+    console.log(input+" → "+out+" 成功 "+written+"，未支援 "+errors.length);
+    if(errors.length)process.exitCode=1;
+  }else{
+    await translateFile(input,dest,undefined,arch,sources);
+  }
+}
+
+async function cli(argv:string[]){
+  const options:string[]=[];
+  const wantsTS=argv.some((arg,i)=>arg.startsWith("--emit=") ? /(^|,)ts(=|,|$)/.test(arg.slice(7)) :
+    arg==="--emit" && /(^|,)ts(=|,|$)/.test(argv[i+1]??""));
+  const isSourceOption=wantsTS?(await import("./src/source-options")).isSourceOption:undefined;
+  const args=argv.filter(arg=>{
+    if(arg.startsWith("--arch=") || (isSourceOption?.(arg) && !/^--edition=\d+$/.test(arg) &&
+       (!arg.startsWith("--out-dir=") || /^--out-dir=[\w.-]+=/.test(arg)))){
+      options.push(arg);return false;
+    }
+    return true;
+  });
+  const {values:v,positionals,tokens}=parseArgs({args,allowPositionals:true,tokens:true,options:{
+    help:{type:"boolean",short:"h"},version:{type:"boolean",short:"V"},verbose:{type:"boolean",short:"v"},
+    readme:{type:"boolean"},docs:{type:"boolean"},
+    explain:{type:"string"},emit:{type:"string",multiple:true},o:{type:"string"},"out-dir":{type:"string"},
+    "crate-name":{type:"string"},"crate-type":{type:"string"},edition:{type:"string"},target:{type:"string"},
+    print:{type:"string",multiple:true},O:{type:"boolean"},codegen:{type:"string",multiple:true,short:"C"},
+  }});
+  if(!argv.length || v.help){console.log(help);return;}
+  if(v.version){
+    if(v.verbose)console.log("rustc "+pkg.version+" ("+pkg.name+")\nbinary: rustc\nhost: "+host+"\nrelease: "+pkg.version);
+    else{
+      console.log(pkg.name+": "+pkg.description);
+      console.log("Version:",pkg.version);
+      console.log("Runtime: Bun "+Bun.version);
+      console.log("Platform: "+process.platform+"/"+process.arch);
+    }
+    return;
+  }
+  if(v.readme || v.docs){
+    const markdown=await Bun.file(join(import.meta.dir,"README.md")).text();
+    const rendered=Bun.markdown?.ansi?.(markdown,{hyperlinks:true})??markdown;
+    await Bun.write(Bun.stdout,rendered.endsWith("\n")?rendered:rendered+"\n");
+    return;
+  }
+  if(v.explain!==undefined){
+    const code=String(v.explain).replace(/^E/,"");
+    if(!/^\d{1,4}$/.test(code))throw Error("invalid error code");
+    const file=Bun.file(join(import.meta.dir,"compiler/rustc_error_codes/src/error_codes/E"+code.padStart(4,"0")+".md"));
+    if(!await file.exists())throw Error("unknown error code: "+v.explain);
+    console.log((await file.text()).trimEnd());return;
+  }
+  const emits=parseEmits(v.emit??["link"]);
+  const tsOnly=emits.size===1 && emits.has("ts");
+  if(!tsOnly && options.length)throw Error(options[0]+" requires --emit=ts");
+  const seen=new Set<string>();
+  for(const token of tokens){
+    if(token.kind!=="option")continue;
+    if(token.value==="")throw Error("missing argument for "+token.rawName);
+    if(!["emit","print","codegen"].includes(token.name) && seen.has(token.name))throw Error("option given more than once: "+token.rawName);
+    seen.add(token.name);
+  }
+  if(v.o && v["out-dir"])console.error("warning: ignoring --out-dir flag due to -o flag");
+  const dir=v.o?undefined:v["out-dir"];
+  let level=v.O?"2":"0",extra="";
+  for(const opt of v.codegen??[]){
+    if(opt==="help"){console.log("-C opt-level=0|1|2|3|s|z\n-C extra-filename=SUFFIX");return;}
+    if(/^opt-level=[0123sz]$/.test(opt))level=opt.slice(-1);
+    else if(opt.startsWith("extra-filename="))extra=opt.slice(15);
+    else throw Error("unsupported codegen option: "+opt);
+  }
+  if(v.edition && !["2015","2018","2021","2024"].includes(v.edition))throw Error("unsupported edition: "+v.edition);
+  if(v["crate-type"] && v["crate-type"]!=="bin")throw Error("only --crate-type=bin is supported");
+  const target=v.target??host;
+  if(v.target && !targets.includes(v.target))throw Error("unsupported target: "+target);
+  if(positionals.length>1)throw Error("multiple input filenames provided");
+  const input=positionals[0];
+  const stem=input && input!=="-"?parse(input).name:"rust_out";
+  const name=v["crate-name"]??stem.replaceAll("-","_");
+  const base=(v["crate-name"]??stem)+extra;
+  if(v["crate-name"] && !/^[\p{L}\p{N}_]+$/u.test(name))throw Error("invalid crate name: "+name);
+  if(v.print){
+    for(const what of v.print){
+      if(what==="host-tuple")console.log(host);
+      else if(what==="target-list")console.log(targets.slice().sort().join("\n"));
+      else if(what==="cfg")console.log(cfg(target,level));
+      else if(!input)throw Error("no input filename given");
+      else if(what==="crate-name")console.log(name);
+      else if(what==="file-names")console.log(v.o?basename(v.o):base+extensions.get("link"));
+      else throw Error("unsupported print request: "+what);
+    }
+    return;
+  }
+  if(!input)throw Error("no input filename given");
+  const tree=tsOnly && input!=="-" && statSync(input).isDirectory();
+  if(tree)return translate(input,emits.get("ts")??v.o,dir,options,v.target);
+  const adapt=v.o && [...emits.values()].filter(x=>x===undefined).length>1;
+  if(adapt)console.error("warning: output file name will be adapted for each output type");
+  const paths=new Map<string,string>();
+  const used=new Set<string>();
+  const defaultTS=emits.has("ts") && !emits.get("ts") && !dir && !v.o && input!=="-" && !v["crate-name"] && !extra;
+  const inputStat=input==="-"?undefined:statSync(input);
+  for(const [kind,path] of emits){
+    let dest=path;
+    if(dest===undefined && v.o && !adapt)dest=v.o;
+    if(defaultTS && kind==="ts"){
+      dest=input.replace(/\.rs$/,".ts");
+    }
+    const prefix=v.o?parse(v.o).name:kind==="metadata"?name+extra:base;
+    dest??=join(v.o?dirname(v.o):dir??".",(kind==="metadata"?"lib":"")+prefix+extensions.get(kind));
+    if(dest!=="-" && inputStat && existsSync(dest)){
+      const stat=statSync(dest);
+      if(stat.dev===inputStat.dev && stat.ino===inputStat.ino)throw Error("output would overwrite input");
+    }
+    const key=resolve(dest);
+    if(used.has(key))throw Error("multiple outputs share path "+dest);
+    used.add(key);
+    paths.set(kind,dest);
+  }
+  const linkStdout=paths.get("link")==="-";
+  const tmp=input==="-" || linkStdout?mkdtempSync(join(tmpdir(),"rustc-")):undefined;
+  try{
+    const source=input==="-"?join(tmp!,"rust_out.rs"):input;
+    if(input==="-")await Bun.write(source,await Bun.stdin.arrayBuffer());
+    if(dir)mkdirSync(dir,{recursive:true});
+    if(paths.has("ts")){
+      const dest=paths.get("ts")!;
+      await translate(source,defaultTS?undefined:dest,dir,options,v.target);
+      paths.delete("ts");
+    }
+    if(!paths.size)return;
+    const {buildMir,emitLLVM}=await import("./src/rustc");
+    const mir=await buildMir(source);
+    let ir:string|undefined;
+    for(const [kind,path] of paths){
+      const out=path==="-"?Bun.stdout:path;
+      if(kind==="mir"){await Bun.write(out,emitMir(mir));continue;}
+      if(kind==="dep-info"){await Bun.write(out,depInfo(input,[...paths.values()]));continue;}
+      // rustc writes an empty metadata file for a bin crate.
+      if(kind==="metadata"){await Bun.write(out,"");continue;}
+      ir??=emitLLVM(mir);
+      if(kind==="llvm-ir" && level==="0" && !v.target){await Bun.write(out,ir+"\n");continue;}
+      const flags=kind==="llvm-ir"?["-S","-emit-llvm"]:kind==="llvm-bc"?["-c","-emit-llvm"]:
+        kind==="obj"?["-c"]:kind==="asm"?["-S"]:[];
+      const clang=Bun.which("clang")??Bun.which("clang-19");
+      if(!clang)throw Error("clang is required for this output");
+      const dest=kind==="link" && linkStdout?join(tmp!,"bin"):path;
+      const result=Bun.spawnSync([clang,"-x","ir","-","-Wno-override-module","-O"+level,
+        ...(v.target?["--target="+target]:[]),...flags,"-o",dest==="-"?"-":resolve(dest)],
+        {stdin:Buffer.from(ir),stdout:"inherit",stderr:"inherit"});
+      if(result.exitCode!==0)throw Error("clang failed");
+      if(dest!==path)await Bun.write(Bun.stdout,Bun.file(dest));
+    }
+  }finally{if(tmp)rmSync(tmp,{recursive:true,force:true});}
+}
+
+if(import.meta.main){
+  try{await cli(Bun.argv.slice(2));}
+  catch(error){console.error("error:",error instanceof Error?error.message:error);process.exitCode=1;}
+}

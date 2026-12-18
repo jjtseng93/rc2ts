@@ -1,13 +1,18 @@
 {
-  "name": "rc2ts",
+  "name": "@drxiaozhi/rustc",
   "version": "0.1.0",
+  "description": "A Bun-based Rust compiler with TypeScript output",
   "license": "MIT",
   "private": false,
   "publishConfig": {
     "access": "public"
   },
   "type": "module",
+  "bin": {
+    "rustc": "./rustc.ts"
+  },
   "scripts": {
+    "rustc": "bun ./rustc.ts",
     "rc2ts": "bun src/main.ts"
   }
 }

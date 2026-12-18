@@ -4531,3 +4531,9 @@ ARM64 入口第一次有 193 個 causes。改用明確的數字索引和字串�
 逐一編譯 43 個整檔和 55 個片段時，發現 conversions.ts 的六個命名空間別名各產生一個 unknown-object。重測六組共 50 個直接呼叫也得到 6 個 causes、50 個 unknown。把 import Self 改成 const Self 可讓 causes 歸零，相似度 60.82%，但仍有 50 個 unknown。把 Self 放在靜態方法內則只有 58.66%。
 
 共用 conversionImpl 現在產生具名 class，用 static getter 取得目標 enum。方法引用 class 本地名稱，抽出函式單獨呼叫也有效。整檔相似度 60.14%。ARM64 單檔和 tests/conversions-aot.ts 的 causes 都是 0，後者 50 個呼叫全為 proven。ARM64 Bun、ARM64 原生與 QEMU x64 Bun 的結果與預期逐項一致。
+
+### 頂層 rustc CLI 與套件安裝
+
+套件的 rustc 指向頂層 rustc.ts。只有 --emit=ts 載入翻譯器。其餘編譯輸出共用 src/rustc.ts 的 MIR 與 LLVM 後端。預設透過 Clang 連結，仍限單一 main 與支援的輸出巨集。README 及錯誤碼說明以入口檔位置定位。
+
+ARM64 編譯核心的 Native AOT 報告為 0 causes，輸出的 LLVM IR 與既有 Hello World 驗證檔逐位元組一致。CLI 及相關回歸共 21 項通過。本機 tarball 首次用 Bun 安裝時缺少 package.json，改用獨立快取及 --backend=copyfile 安裝後，從其他目錄驗證 --readme、--explain、TS、IR 和連結均成功。
