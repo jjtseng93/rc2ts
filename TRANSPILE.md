@@ -3718,3 +3718,9 @@ ARM64 和 x64 逐次稽核各有 14 個樣板、72 個展開位置，72 個皆�
 --generic-members 現在含一般關聯型別，兩架構各有 3,024 個候選。擴大抽查發現解構參數的括號會讓求解器簽名丟失前段，已修正。另保留 ::serde::Serializer 的絕對路徑，支援 ty 後面的冒號，並讓跨模組項目巨集保存泛型接收者的呼叫證據。
 
 兩架構各確認 28 處 Deserializer、10 處 Serializer、6 處 FallibleTypeFolder 及原本被解構參數截斷的 Interner::Ty。27 項測試、297 個斷言、313 檔嚴格型別檢查通過。各重建 43 個完整 TS，輸出和 2,234 筆診斷逐檔相同，未重跑 Native AOT。synstructure 產生的方法簽名還需查詢外部 trait 的關聯型別。
+
+## 2026-12-18 · 在 derive 呼叫端定位方法與 impl 的泛型關聯型別（部分解決）
+
+synstructure 的 bound_impl 和 gen_impl 會產生方法或實作層級的型別參數。現在先核對最終 quote 與已註冊的處理函式，再用接收 crate 的匯入解析 __V::Result 和 __F::Error。測試中兩個 crate 的同一個 Provider 別名分別指向不同 trait。未使用的 quote 和需插值的限制不提供推測結果。
+
+兩架構各有 3,024 個泛型候選，直接定位 2,968 處、53 個樣板的 2,658 個展開位置全部找到來源，另 3 處是尚未驗證展開的 instrument 輸入。genericCoverage 按原始碼位置分組，保留只有部分展開成功的樣板為未解決。25 項測試、301 個斷言及 313 檔嚴格型別檢查通過。前階段變更後的 Linux 九組稽核結果與基準逐位元相同。此階段僅修改查詢和報告，未重跑 Native AOT。

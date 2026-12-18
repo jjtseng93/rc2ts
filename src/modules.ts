@@ -8032,6 +8032,29 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return {attribute:pathResult(reference(def)),fn:context.fn[1],path:context.path,candidate};
   }
 
+  // A synstructure method's literal parameters are bound by the generated
+  // method or impl. Do not inherit the proc macro handler's own imports.
+  function deriveProjection(t:string[],at:number) {
+    if (!pathIdentifier(t[at]) || t[at+1]!=="::" || t[at-1]==="#" || t[at-1]==="::") return;
+    const handler=deriveImplQuote(t,at);
+    if (!handler) return;
+    for (let i=0;i<at;i++) {
+      if (t[i]!=="quote" || t[i+1]!=="!" || t[i+2]!=="{") continue;
+      const end=groupEnd(t,i+2);
+      if (end<=at) { i=end-1; continue; }
+      const body=t.slice(i+3,end-1);
+      // synstructure's gen_impl template prefixes each impl with "gen".
+      for (let j=0;j<body.length;j++) {
+        if (body[j]==="gen" && body[j+1]==="impl") body[j]=";";
+        if (["(","{","["].includes(body[j])) j=groupEnd(body,j)-1;
+      }
+      const context=tokenPathContext(body,at-i-3);
+      if (!context?.fn || context.path.length!==2 || context.fn.includes("#") ||
+          context.owner?.includes("#") || !parameterBounds(context.path[0],context.owner,context.fn)?.length) return;
+      return {handler,context};
+    }
+  }
+
   // Derive field templates use the registered handler and the caller's
   // active fields. Other quote expansions are verified by token replay.
   function resolveQuotePathsAt(file:string,offset:number,caller?:string) {
@@ -8051,8 +8074,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const absolute=raw[pos-1]==="::";
     if (absolute && !leadingSeparator(raw,pos-1)) return results;
     const handler=qualified && deriveImplQuote(raw,pos);
+    const projection=!absolute && !qualified && deriveProjection(raw,pos);
     const parsed=qualified && raw[pos-3]==="parse_quote";
-    if (handler || parsed || absolute && absoluteDeriveQuote(raw,pos)) {
+    if (handler || projection || parsed || absolute && absoluteDeriveQuote(raw,pos)) {
       raw[pos]=marker;
       const active=configure(raw,locate(source).crate.cfg,true,true);
       const at=active.indexOf(marker);
@@ -8060,7 +8084,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       active[at]=first;
       const parameters=parsed && deriveParameterQuote(active,at);
       const direct=absolute ? absoluteDeriveQuote(active,at) : undefined;
-      const quote=direct ?? (parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
+      const projected=projection && deriveProjection(active,at);
+      const quote=direct ?? (projected ? {mode:"impl",path:projected.context.path,handlers:deriveHandlers(active,projected.handler)} :
+        parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
         handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:deriveHandlers(active,handler)} : undefined);
       if (!quote) return results;
       const excluded=parameters ? parameters.excluded : direct?.excludedParameter;
@@ -8085,7 +8111,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             if (!matches.get(macro)) continue;
             let item:ReturnType<typeof resolveContext>,error:string|undefined;
             try {
-              item=qualified ? qualifiedDeclaration(scope,qualified.trait,qualified.name,[]) : resolveInScope(scope,quote.path);
+              item=projected ? resolveContext(scope,projected.context) :
+                qualified ? qualifiedDeclaration(scope,qualified.trait,qualified.name,[]) : resolveInScope(scope,quote.path);
               if (!direct?.literal && !item?.traitDeclaration) item=undefined;
             } catch (e) {
               if (!(e instanceof SyntaxError)) throw e;

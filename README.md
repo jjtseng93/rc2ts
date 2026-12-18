@@ -275,9 +275,13 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 使用 `bun tests/callback-audit.ts --generic-members --expansions --json` 搭配上述來源參數，按位置抽查泛型成員。先從每個檔案收集型別參數名稱，再找同名開頭的方法、常數和關聯型別路徑，因此也可能列出不同作用域的同名項目。結果分開列出直接定位、巨集展開及 `attributeInputs`。後者可透過 `resolveAttributeInputAt(file, offset)` 查詢屬性巨集及函式簽名中的候選宣告，不能證明巨集會保留該輸入，仍算在 missing 內。
 
+JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `direct`。加上 `--expansions` 後，至少展開一次且每次都有來源的樣板列為 `expanded`。只有屬性輸入證據的列為 `attributeCandidates`。其餘列為 `unresolved`，包含只成功展開一部分的樣板。最外層 `missing` 仍代表未直接定位的數量。
+
+對於 `synstructure` 的 `bound_impl` 與 `gen_impl`，`resolveQuotePathsAt` 會依產生的方法或 impl 所宣告的泛型約束，在每個使用 derive 的模組查找關聯型別。約束需要插入動態 token 時會保留未確認狀態。
+
 若外層項目巨集把程式區塊傳入另一個本地 `macro_rules!`，位置查詢會依呼叫時可見的定義展開接收 `block` 的內層巨集，並比對標記前後的 token。內層捨棄的輸入不會被計為已定位。
 
-泛型成員查詢也會讀取 trait、impl、struct、enum 和 union 標頭的參數約束。例如 `trait HttpService<F: Framing>: Service<S = F::F>` 的 `F::F` 會指向 `Framing` 所宣告的關聯型別。 解構參數和陣列長度不會截斷簽名。約束若以 `::` 開頭，會保留絕對路徑。
+泛型成員查詢也會讀取 trait、impl、struct、enum 和 union 標頭的參數約束。例如 `trait HttpService<F: Framing>: Service<S = F::F>` 的 `F::F` 會指向 `Framing` 所宣告的關聯型別。解構參數和陣列長度不會截斷簽名。約束若以 `::` 開頭，會保留絕對路徑。
 
 若關聯型別的方法來自通用實作，例如 [查詢快取](compiler/rustc_query_impl/src/execution.rs) 的 `C::Key::try_recover_key`，解析器會核對呼叫端可見的 trait 和實作要求的每個約束。此例經由 `QueryKeyBounds` 同時取得 `StableHash` 和 `Debug`，因此可定位到 `DepNodeKey` 的方法宣告。需提供 `--library=../rust/library` 以解析標準庫。
 

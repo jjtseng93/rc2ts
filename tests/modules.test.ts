@@ -17727,3 +17727,79 @@ test("compiler generic projections retain solver parameters and list_fold type c
     expect(rows.every(row=>row.item?.name==="Error" && row.item.traitDeclaration==="FallibleTypeFolder")).toBe(true);
   }
 });
+
+test("derive quote generic projections resolve bound_impl and gen_impl in the receiving crate",async()=>{
+  const source=`#[proc_macro_derive(Walk)]
+    pub fn entry(input: TokenStream) -> TokenStream {
+      helper::MacroResult::into_stream(visit(input))
+    }
+    #[proc_macro_derive(Render)]
+    pub fn render_entry(input: TokenStream) -> TokenStream {
+      helper::MacroResult::into_stream(render(input))
+    }
+    fn visit(s: synstructure::Structure<'_>) -> TokenStream {
+      let unrelated=quote! { fn skip<A: crate::Provider>() -> A::Value {} };
+      s.bound_impl(quote!(crate::Walk), quote! {
+        fn run<V: crate::Provider>(&self) -> V::Value { loop {} }
+        fn skip<X: #unknown>(&self) -> X::Value { loop {} }
+      })
+    }
+    fn render(s: synstructure::Structure<'_>) -> TokenStream {
+      s.gen_impl(quote! {
+        gen impl<W> crate::Render<W> for @Self where W: crate::Provider {
+          fn run(&self) -> W::Value { loop {} }
+        }
+      })
+    }`;
+  const files:Record<string,string>={
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":source
+  };
+  for (const name of ["First","Second"]) {
+    files[name+"/Cargo.toml"]=manifest.replace("demo",name.toLowerCase())+'\n[dependencies]\nmacros={path="../macros"}';
+    files[name+"/src/lib.rs"]=`use macros::{Walk,Render}; pub trait ${name} { type Value; }
+      pub use ${name} as Provider;
+      #[derive(Walk,Render)] struct Example;`;
+  }
+  await fixture(files,async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"macros/src/lib.rs");
+    const at=(expr:string,caller?:string)=>idx.resolveQuotePathsAt(file,source.indexOf(expr),caller);
+    for(const expr of ["V::Value","W::Value"]) {
+      expect(at(expr).map(x=>x.item?.traitDeclaration).sort()).toEqual(["First","Second"]);
+      const caller=join(root,"First/src/lib.rs"),rows=at(expr,caller);
+      expect(rows.length).toBe(1);
+      expect(rows[0]).toMatchObject({caller,receiver:"Example",item:{file:caller,name:"Value",kind:"type",traitDeclaration:"First"}});
+    }
+    expect(at("A::Value")).toEqual([]);
+    expect(at("X::Value")).toEqual([]);
+  });
+});
+
+test("generic member reports keep partial template failures and attribute candidates out of confirmed counts",async()=>{
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":"#[proc_macro_attribute] pub fn audit(args: TokenStream, item: TokenStream) -> TokenStream { item }",
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}',
+    "demo/src/lib.rs":`trait Work { fn go(); } trait Missing {}
+      #[macros::audit(T::go())] fn direct<T: Work>() { T::go(); }
+      macro_rules! partial {
+        ($method:ident, $bound:ident) => { fn $method<T: $bound>() { T::go(); } };
+      }
+      partial!(first, Work);
+      partial!(second, Missing);
+      macro_rules! full {
+        ($method:ident) => { fn $method<T: Work>() { T::go(); } };
+      }
+      full!(third);
+      full!(fourth);`
+  },async(root)=>{
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"callback-audit.ts"),"--generic-members","--expansions","--json"],
+      {cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report).toMatchObject({total:4,located:1,missing:3,
+      genericCoverage:{direct:1,expanded:1,attributeCandidates:1,unresolved:1},
+      expansions:{templates:2,total:4,located:3}});
+    expect(report.attributeInputs[0]).toMatchObject({attribute:"audit",fn:"direct",traitDeclaration:"Work"});
+  });
+});

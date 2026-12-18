@@ -99,14 +99,26 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
 const missing=records.filter(r=>!r.provider);
 const summary={arch,targetOS:sources.targets.targetOS,total:records.length,located:records.length-missing.length,
   traitDeclarations:records.filter(r=>r.traitDeclaration).length,missing:missing.length};
-const templates=new Set(expanded.map(r=>r.file+"@"+r.offset));
+const siteKey=(r:Site)=>r.file+"@"+r.offset;
+const templates=new Set(expanded.map(siteKey));
 const expansionSummary=expansions ? {templates:templates.size,total:expanded.length,located:expanded.filter(r=>r.provider).length} : undefined;
+// One template can expand in several crates. Require every occurrence to
+// have a provider before counting its source position as covered.
+const incomplete=new Set(expanded.filter(r=>!r.provider || r.error).map(siteKey));
+const candidates=new Set(inputs.map(siteKey));
+const complete=(s:Site)=>!s.error && templates.has(siteKey(s)) && !incomplete.has(siteKey(s));
+const pending=generic ? missing.filter(s=>!complete(s)) : missing;
+const inputOnly=pending.filter(s=>candidates.has(siteKey(s))).length;
+const genericCoverage=generic ? {direct:summary.located,expanded:missing.length-pending.length,
+  attributeCandidates:inputOnly,unresolved:pending.length-inputOnly} : undefined;
 if (args.includes("--json")) console.log(JSON.stringify({...summary,records,
+  genericCoverage,
   attributeInputs:generic ? inputs : undefined,
   expansions:expansionSummary && {...expansionSummary,records:expanded}}));
 else {
   console.log(summary);
   if (expansionSummary) console.log("巨集展開",expansionSummary);
-  if (generic) console.log("屬性輸入候選",inputs.length);
-  for (const site of missing) console.log(site.file+":"+site.line,site.path,site.error ?? "");
+  if (genericCoverage) console.log("泛型來源位置",genericCoverage);
+  for (const site of pending) console.log(site.file+":"+site.line,site.path,
+    site.error ?? (candidates.has(siteKey(site)) ? "屬性輸入候選" : ""));
 }
