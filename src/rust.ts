@@ -222,7 +222,7 @@ export function enumBody(tokens:string[],start:number) {
 
 // Select fields and variants before lookup. Only field types may contain
 // top-level generic argument lists with commas between arguments.
-function configuredMembers(tokens:string[],start:number,end:number,flags:ReadonlySet<string>,fields:boolean) {
+export function configuredMembers(tokens:string[],start:number,end:number,flags:ReadonlySet<string>,fields:boolean) {
   const result:string[]=[];
   for (let i=start;i<end;) {
     const attrs:string[]=[];
@@ -398,9 +398,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
         const macro = ["prelude_import","macro_use","macro_export","rustc_builtin_macro","proc_macro_derive","proc_macro","proc_macro_attribute"].includes(attrs[k+2]);
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
         const recordDerive=["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
-          (tokens[j]==="struct" || (!braces && tokens[j]==="enum" &&
-          attrs.slice(k+4,end-2).some((name,index)=>(name==="Default" || name==="Debug") &&
-            ["(",","].includes(attrs[k+3+index]) && [")",","].includes(attrs[k+5+index]))));
+          (tokens[j]==="struct" || tokens[j]==="enum");
         if (attrs[k+2] === "path" || (discovery && (macro || declaration || recordDerive))) out.push(...attrs.slice(k,end));
         k=end;
       }

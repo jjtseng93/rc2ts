@@ -1,3 +1,4 @@
+import {deriveHandler,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {macroPathContexts} from "./macro-path-context";
 import {expandedBlockTypes,localEnumAt,pathContext,tokenPathContext} from "./path-context";
@@ -231,6 +232,8 @@ type SymbolDef = {
   external?: string[];
   derive?:boolean;
   deriveHelpers?:string[];
+  deriveHandler?:string[];
+  deriveInput?:{paths:string[][];fields:number;variants:number};
   proc?: {attribute:boolean; delegate:ReturnType<typeof forwarded>};
   inferred?: string;
   callback?: string[];
@@ -473,7 +476,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const id = procMacro || name;
         i = itemEnd(tokens,end);
         const proc = procMacro === "" ? {attribute,delegate:forwarded(tokens.slice(end,i))} : undefined;
-        scope.crate.macros.set(id,{owner:scope,kind:"macro",vis:"pub",name:id,proc,derive:procMacro!=="",deriveHelpers});
+        scope.crate.macros.set(id,{owner:scope,kind:"macro",vis:"pub",name:id,proc,derive:procMacro!=="",deriveHelpers,
+          deriveHandler:procMacro ? deriveHandler(tokens.slice(end,i)) : undefined});
         procMacro = undefined;
         deriveHelpers=undefined;
         continue;
@@ -482,7 +486,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
       if (kind==="macro" && builtinAt===i) def.builtinMacro=true;
-      if (kind==="struct" && derivesAt===i && derivePaths.length && !foreign) def.derivePaths=derivePaths;
+      if ((kind==="struct" || kind==="enum") && derivesAt===i && derivePaths.length && !foreign) {
+        if (kind==="struct") def.derivePaths=derivePaths;
+        const shape=deriveShape(tokens,end,scope.crate.cfg);
+        if (shape?.fields) def.deriveInput={paths:derivePaths,...shape};
+      }
       if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
       // A public use must not silently drop another namespace of the same name.
       if (earlier) earlier.sharedName=def.sharedName=true;
@@ -7558,14 +7566,67 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (context) return resolveContext(from,context);
   }
 
-  // Replay only successfully indexed quote expansions. Keep the marked
-  // token through interpolation, and verify the replay against the original.
+  // Derive field templates use the registered handler and the caller's
+  // active fields. Other quote expansions are verified by token replay.
   function resolveQuotePathsAt(file:string,offset:number,caller?:string) {
     const source=resolve(file),offsets:number[]=[],raw=rustTokens(readFileSync(source,"utf8"),false,offsets);
     const pos=offsets.indexOf(offset),first=raw[pos],marker="\0quote";
     const results:{macro:string;caller:string;inline:string[];invocation:number;occurrence:number;
       target:string;targetKind:string;receiver?:string;item?:ReturnType<typeof resolveContext>;error?:string}[]=[];
-    if (pos<0 || raw[pos-1]==="::" || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return results;
+    function visitCallers(visit:(scope:Scope)=>void) {
+      if (caller) visit(locate(resolve(caller)));
+      else for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
+        if (crate.sourceRoot===root && !inactiveCfg.has(crate.cfg) && existsSync(crate.entry)) visitTarget(crate,visit);
+      }
+    }
+    if (pos>=0 && raw[pos-1]==="::") {
+      if (raw[pos-2]!=="{" || raw[pos-3]!=="!" || raw[pos-4]!=="quote") return results;
+      raw[pos]=marker;
+      const active=configure(raw,locate(source).crate.cfg,true,true);
+      const at=active.indexOf(marker);
+      if (at<0) return results;
+      active[at]=first;
+      const quote=deriveQuote(active,at);
+      if (!quote) return results;
+      const matches=new Map<SymbolDef,boolean>();
+      const collectDerives=(scope:Scope)=>{
+        expandDeclarations(scope,new Set());
+        let invocation=0;
+        for (const def of scope.names.values()) {
+          const input=def.deriveInput;
+          if (!input || (quote.mode==="single" && input.variants!==1) ||
+              (quote.mode==="multiple" && input.variants<2)) continue;
+          for (const path of input.paths) {
+            const id=invocation++;
+            if (path.length===1 && scope.localMacros.has(path[0])) continue;
+            const macro=macroPath(scope,path,new Set())?.def;
+            if (!macro?.deriveHandler) continue;
+            if (!matches.has(macro)) {
+              const handler=follow(macro.owner,macro.deriveHandler,new Set())?.def;
+              matches.set(macro,!!handler && handler.kind==="fn" && handler.owner.file===source &&
+                quote.handlers.has(handler.name));
+            }
+            if (!matches.get(macro)) continue;
+            let item:ReturnType<typeof resolveContext>,error:string|undefined;
+            try {
+              item=resolveInScope(scope,quote.path);
+              if (!item?.traitDeclaration) item=undefined;
+            } catch (e) {
+              if (!(e instanceof SyntaxError)) throw e;
+              error=e.message;
+            }
+            for (let occurrence=0;occurrence<input.fields;occurrence++) {
+              results.push({macro:macro.owner.crate.name+"::"+macro.name,caller:scope.file,inline:scope.inline,
+                target:scope.crate.entry,targetKind:scope.crate.target ?? "primary",receiver:def.name,
+                invocation:id,occurrence,item,error});
+            }
+          }
+        }
+      };
+      visitCallers(collectDerives);
+      return results;
+    }
+    if (pos<0 || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return results;
     if (!raw.some((t,i)=>i<pos && t==="quote" && raw[i+1]==="!" && raw[i+2]==="{" &&
         i+2<pos && pos<groupEnd(raw,i+2))) return results;
     raw[pos]=marker;
@@ -7576,10 +7637,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       expandBlockCalls(scope);
       quoteCalls.get(scope)?.forEach((call,invocation)=>calls.push({scope,call,invocation}));
     }
-    if (caller) collect(locate(resolve(caller)));
-    else for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
-      if (crate.sourceRoot===root && !inactiveCfg.has(crate.cfg) && existsSync(crate.entry)) visitTarget(crate,collect);
-    }
+    visitCallers(collect);
     for (const {scope,call:{macro,args,tokens,frames},invocation} of calls) {
       if (!replay.has(macro)) {
         const delegate=macro.proc?.delegate;

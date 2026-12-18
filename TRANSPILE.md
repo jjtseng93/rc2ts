@@ -3143,3 +3143,11 @@ Linux、Windows 的 ARM64 與 x64 各有 186／186 筆回呼展開可定位。�
 `rustc_trait_selection/src/traits/select/mod.rs` 的 `Result::transpose` 未明寫接收型別，方法只存在於 `Result<Option<T>, E>`。現在會讀取前一個 map 閉包的直接回傳值或 match 分支，依 enum 宣告找出承載型別參數的位置，再用呼叫端的匯入與 prelude 解析內外層 variant。只在受限制的參數有一致證據時採用對應的單參數實例方法。其他泛型參數可保持未知。此查詢假設標準 map 類方法的資料流，沒有執行完整型別檢查。
 
 ARM64 和 x64 的 Linux 回呼由 382 增至 383／388，Windows 由 383 增至 384／388。逐筆比較只有 transpose 改為指向 core/src/result.rs，四組回呼展開各 186 筆不變。測試含互換泛型參數順序、同名 enum、別名、分支衝突與未呼叫的 tuple variant。16 項測試、219 項斷言和 309 檔嚴格型別檢查通過。本次未變更 TS 產生流程，未重跑 Native AOT。
+
+### synstructure 產生的欄位 trait 呼叫（已定位三個樣板）
+
+原本 `resolveQuotePathsAt` 只會重播支援的 syn 解析器。derive 巨集還需要追蹤 synstructure 產生的登記函式、接收結構的處理函式，以及可能共用的樣板函式。現在依照這些連結與呼叫端的匯入，解析 `quote!` 裡固定的絕對 trait 路徑。單一 variant 和多個 variant 分開處理，每個啟用的欄位各記一次。這是對支援的欄位迭代方式做靜態分析，未執行任意程序巨集或驗證 trait 約束。
+
+測試發現原先只在部分 enum 保留 derive 屬性，造成單獨使用自訂 derive 的 enum 消失。保留所有 enum 的 derive 後，四組平台各增加 1,178 筆。Linux 和 Windows 的 ARM64、x64 展開記錄逐筆一致。Encodable::encode 有 5,394 筆，GenericTypeVisitable::generic_visit_with 有 516 筆，另有 214 筆 macro_rules!，共定位 6,124／6,124。原始泛型路徑仍為 195／203，8 個未直接定位的位置都有展開記錄。一般與單元測試目標分開計算。
+
+41 項相關測試、478 項斷言與 310 檔嚴格型別檢查通過。Linux 五組匯入稽核 JSON 與先前版本逐位元組相同。兩種架構各自的 42 個 TS 輸出和 2,235 筆未支援診斷也與先前相同，未重跑 Native AOT。

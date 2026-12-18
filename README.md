@@ -206,7 +206,11 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 用 `index.resolveMacroPathsAt(file, offset)` 查詢同檔案 `macro_rules!` 樣板裡的路徑。傳入路徑開頭的 UTF-16 索引，回傳每筆呼叫位置 `callOffset`、該次展開中從零開始的序號 `occurrence`、查詢結果 `item` 和可能的名稱衝突 `error`。例如 [check!](compiler/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.rs) 只寫了一次 `NonZero::<$ty>::new`，但會得到六個呼叫位置。此 API 只追蹤同檔案中直接以巨集名稱呼叫的展開。沒有回傳記錄時，無法據此推斷巨集從未執行。
 
-`--expansions` 也會呼叫 `index.resolveQuotePathsAt(file, offset)`，追蹤已支援的 syn 解析器和 `quote! { … }` 樣板。查詢會重播已建立索引的呼叫，核對展開 token，套用呼叫端 cfg 後再解析路徑。可傳入第三個參數指定呼叫端檔案的外層模組。報告中的 `caller`、`inline`、`receiver` 指出呼叫檔、行內模組和接收型別，`invocation` 是作用域內從零開始的呼叫序號。一般與單元測試目標可能使用同一入口檔，請一併查看 `targetKind`。目前只涵蓋解析器能展開的宣告式輸出，無法執行任意程序巨集。
+`--expansions` 也會呼叫 `index.resolveQuotePathsAt(file, offset)`，追蹤已支援的 syn 解析器和 `quote! { … }` 樣板。一般宣告巨集的查詢會重播已建立索引的呼叫，核對展開 token，套用呼叫端 cfg 後再解析路徑。可傳入第三個參數指定呼叫端檔案的外層模組。報告中的 `caller`、`inline`、`receiver` 指出呼叫檔、行內模組和接收型別，`invocation` 是作用域內從零開始的呼叫序號。一般與單元測試目標可能使用同一入口檔，請一併查看 `targetKind`。目前只涵蓋解析器能展開的宣告式輸出，無法執行任意程序巨集。
+
+加上 `--turbofish --expansions` 可檢查由 synstructure 產生的欄位呼叫。請透過 `--registry` 提供鎖檔對應的 synstructure 原始碼。以 [序列化樣板](compiler/rustc_macros/src/serialize.rs) 為例，查詢 `::rustc_serialize::Encodable::<#encoder_ty>::encode` 時，把 `rustc_serialize` 開頭的 UTF-16 索引傳給 `resolveQuotePathsAt`。解析器沿著 `#[derive]` 的匯入、已展開的 `#[proc_macro_derive]` 登記函式及其處理函式找到樣板，依呼叫端啟用的 variant 和欄位計算次數，再從該 crate 解析絕對路徑。每個欄位各算一次，`receiver` 指套用 derive 的型別，`occurrence` 指該型別內的欄位序號。
+
+這項靜態分析支援 `each` 及依單一或多個 variant 分支的 `bindings().iter().map(...)`。只有泛型參數內的插值可略過。模組或 trait 名稱來自插值、實作自行篩選欄位等情況仍需額外處理。定位結果指向 trait 宣告，尚未驗證各欄位是否實作該 trait。
 
 函式裡的宣告巨集會保留區塊作用域。例如 [資料流分析](compiler/rustc_mir_dataflow/src/framework/mod.rs) 在函式內用 `newtype_index!` 建立 `BasicBlockRank`。查詢 `BasicBlockRank::ZERO` 會找到該型別的常數，查詢 `BasicBlockRank::new` 則需要當地可見的 `Idx` trait。這兩個名稱都不會因此出現在模組頂層。
 

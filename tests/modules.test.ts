@@ -14041,3 +14041,82 @@ test.skipIf(!existsSync("../rust/library/core/src/result.rs"))("compiler mapped 
     expect(index.resolvePath(file,["Result","transpose"])).toBeUndefined();
   }
 });
+
+test("derive quote trait references use the caller's absolute paths and active fields",async()=>{
+  const visitor=`#[proc_macro_derive(Walk)]
+    pub fn entry(input: TokenStream) -> TokenStream {
+      helper::MacroResult::into_stream(visit(input))
+    }
+    fn visit(mut shape: Structure) -> TokenStream {
+      shape.each(|field| { quote! { ::api::Walk::<V>::walk(#field, v); } })
+    }
+    #[cfg(any())]
+    fn visit(mut shape: Structure) -> TokenStream {
+      shape.each(|field| { quote! { ::api::Walk::<Disabled>::walk(#field, v); } })
+    }`;
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":visitor,
+    "provider/Cargo.toml":manifest.replace("demo","provider"),
+    "provider/src/lib.rs":"pub trait Walk<V> { fn walk(&self, v: V); }",
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\napi={path="../provider",package="provider"}',
+    "demo/src/lib.rs":`use macros::Walk as Traverse;
+      mod api { pub trait Walk<V> { fn walk(&self, v: V); } }
+      #[derive(Traverse)] struct Data<T> {
+        entry: Map<T, Vec<(u8, u8)>>,
+        #[cfg(any())] inactive: T,
+        another: T,
+      }
+      #[derive(macros::Walk)] enum Message {
+        Unit, Tuple(u8, u8), Named { a: u8 }, #[cfg(any())] Disabled(u8)
+      }
+      #[derive(Traverse)] struct Empty;
+      struct Plain(u8);
+      #[derive(Traverse)] struct Tuple(#[cfg(any())] u8, u32);`,
+    "missing/Cargo.toml":manifest.replace("demo","missing")+'\n[dependencies]\nmacros={path="../macros"}',
+    "missing/src/lib.rs":"#[derive(macros::Walk)] struct Missing(u8);",
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),source=join(root,"macros/src/lib.rs"),offset=visitor.indexOf("api::");
+    const caller=join(root,"demo/src/lib.rs");
+    const paths=index.resolveQuotePathsAt(source,offset,caller);
+    expect(paths.map(p=>[p.receiver,p.occurrence])).toEqual([
+      ["Data",0],["Data",1],["Message",0],["Message",1],["Message",2],["Tuple",0],
+    ]);
+    for (const p of paths)
+      expect(p.item).toMatchObject({file:join(root,"provider/src/lib.rs"),name:"walk",traitDeclaration:"Walk"});
+    const missing=index.resolveQuotePathsAt(source,offset,join(root,"missing/src/lib.rs"));
+    expect(missing.map(p=>p.receiver)).toEqual(["Missing"]);
+    expect(missing[0].item).toBeUndefined();
+    expect(index.resolveQuotePathsAt(source,visitor.indexOf("Walk::<"),caller)).toEqual([]);
+    expect(index.resolveQuotePathsAt(source,visitor.lastIndexOf("api::"),caller)).toEqual([]);
+    expect(index.resolvePathAt(source,offset)).toBeUndefined();
+  });
+});
+
+test("compiler synstructure field templates separate single and multiple variants",async()=>{
+  const source=readFileSync("compiler/rustc_macros/src/serialize.rs","utf8");
+  const sites=[...source.matchAll(/::rustc_serialize::Encodable::<#encoder_ty>::encode/g)];
+  expect(sites).toHaveLength(2);
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`mod body;
+      #[proc_macro_derive(Binary)]
+      pub fn entry(input: TokenStream) -> TokenStream {
+        helper::MacroResult::into_stream(body::encodable_derive(input))
+      }`,
+    "macros/src/body.rs":source,
+    "api/Cargo.toml":manifest.replace("demo","rustc_serialize"),
+    "api/src/lib.rs":"pub trait Encodable<T> { fn encode(&self, t: T); }",
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\nrustc_serialize={path="../api"}',
+    "demo/src/lib.rs":`use macros::Binary;
+      #[derive(Binary)] struct Record(u8, u8);
+      #[derive(Binary)] enum Single { Only(u8) }
+      #[derive(Binary)] enum Mixed { Skip, One(u8), Two(u8, u8) }
+      #[derive(Binary)] enum Units { First, Second }`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"macros/src/body.rs");
+    const paths=sites.map(m=>index.resolveQuotePathsAt(file,m.index+2,join(root,"demo/src/lib.rs")));
+    expect(paths.map(group=>group.map(p=>p.receiver))).toEqual([["Record","Record","Single"],["Mixed","Mixed","Mixed"]]);
+    for (const site of paths.flat()) expect(site.item?.traitDeclaration).toBe("Encodable");
+  });
+});
