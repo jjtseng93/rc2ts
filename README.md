@@ -536,6 +536,8 @@ Rust 會自動執行入口函式，TypeScript 需要在檔案末尾呼叫 `main(
 
 ## 目前進度
 
+可查看 [nested_filter.rs](compiler/rustc_middle/src/hir/nested_filter.rs) 與[翻譯結果](output/rustc_middle/src/hir/nested_filter.ts)。這個模組透過跨 crate 的 trait 和本地重新匯出的型別，決定 HIR 訪問器要走訪哪些巢狀項目。翻譯後可用 `OnlyBodies.INTER` 等常數讀取設定，並用 `OnlyBodies.MaybeTyCtxt<T>` 表示關聯型別。這一階段只輸出這些靜態項目，尚未翻譯訪問器本身。
+
 第一版用 TypeScript 解析單一 `fn main()`，函式內可使用多個接受雙引號字串常值的 `println!`。這個範例尚不支援格式化參數或區域變數。遇到不支援的敘述會報錯並停止寫入。
 
 執行 `bun test` 可檢查翻譯結果。

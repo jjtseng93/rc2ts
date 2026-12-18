@@ -3175,3 +3175,11 @@ Windows ARM64 和 x64 的整樹稽核各有 3 筆 unresolved，兩個架構皆�
 採用第二種。函式宣告保留原來的提升行為，Bun 轉出的 JS 與明寫型別時完全一致。只在原寫法低於門檻且能確認回傳的是同一個本地無資料 enum 的成員時省略標註。ARM64、x64 兩種來源設定的輸出均通過嚴格檢查與原生編譯，兩個原生執行檔都在 ARM64 主機驗證。
 
 兩種架構的整樹輸出均與前版逐檔一致，維持 42 檔、2,235 筆未支援診斷。7 筆診斷文字改變。query_vtables.rs、query_api.rs、rmeta/table.rs 已不再誤報匯入名稱，仍需支援其餘項目。另 4 個以 macro_rules! 開頭的檔案改走項目解析器。完整 Bun 測試通過 445 項、18,857 項斷言，310 檔嚴格型別檢查通過。
+
+## HIR 巢狀走訪設定的跨模組匯入
+
+`rustc_middle/src/hir/nested_filter.rs` 原先卡在私有欄位的 `pub struct OnlyBodies(())`。這類標記型別以 namespace 保留關聯常數和型別。解析器由 `rustc_hir::intravisit::NestedFilter` 讀取 trait 的項目，沿 `crate::ty::TyCtxt` 的重新匯出找到定義，並在實作索引核對 `HirTyCtxt` 和接收型別使用同一個生命週期。翻譯器自動產生 trait 宣告與 tsconfig 路徑，共用既有的 TyCtxt 宣告。
+
+已支援兩個同名匯入、單一生命週期、一個有 trait 約束的關聯型別及依宣告順序列出的布林常數。namespace 內的私有 `impl` 型別用來檢查常數形狀。尚未涵蓋建立實例、任意泛型約束或 trait 方法。
+
+使用完整路徑後相似度 60.34%。ARM64、x64 的 Linux 整樹輸出一致，各 43 檔、2,234 筆未支援診斷，既有 42 檔內容不變。Bun 和 ARM64 Native AOT 依序讀取 OnlyBodies 和 All 的 INTER、INTRA，皆印出 `false true true true`。AOT 四次存取均為 free，causes 和 unknown calls 皆為 0。x64 驗證翻譯結果，尚未在 x64 主機實跑原生檔。

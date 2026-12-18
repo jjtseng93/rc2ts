@@ -342,7 +342,10 @@ export function namedTraitImpl(t:string[],start:number) {
   const conditional=!!(params.parts.length || trait.args.length || target.args.length || t[i]==="where");
   const defaults=new Set<string>();
   const values=traitValues(t,start,defaults);
-  return {defaults,trait:trait.ids,receiver:target.ids,values:values ?? new Map<string,"fn"|"const">(),conditional,parameterizedTrait:!!trait.args.length};
+  const sharedRegion=params.parts.length===1 && params.parts[0].length===2 && params.parts[0][0]==="'" &&
+    trait.args.length===1 && target.args.length===1 && trait.args[0].join("")===params.parts[0].join("") &&
+    target.args[0].join("")===params.parts[0].join("") && t[i]==="{";
+  return {sharedRegion,defaults,trait:trait.ids,receiver:target.ids,values:values ?? new Map<string,"fn"|"const">(),conditional,parameterizedTrait:!!trait.args.length};
 }
 
 // The impl header is used only inside its own lexical body. A trait impl

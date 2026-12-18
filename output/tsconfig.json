@@ -293,6 +293,9 @@
       "rustc_middle::dep_graph::IncrCompSession": [
         "./rustc_middle/src/dep_graph/mod.types.d.ts"
       ],
+      "rustc_middle::hir::nested_filter": [
+        "./rustc_middle/src/hir/nested_filter.ts"
+      ],
       "rustc_middle::middle::debugger_visualizer": [
         "./rustc_middle/src/middle/debugger_visualizer.ts"
       ],
@@ -508,6 +511,9 @@
       ],
       "type:rustc_hir::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
+      ],
+      "type:rustc_hir::intravisit::NestedFilter": [
+        "./rustc_hir/src/intravisit.NestedFilter.trait.d.ts"
       ],
       "type:rustc_index::IndexVec": [
         "./rustc_index/src/vec.types.d.ts"
@@ -872,6 +878,10 @@
       ],
       "./rustc_infer/src/diagnostics.ts": [
         "rustc_span::Span"
+      ],
+      "./rustc_middle/src/hir/nested_filter.ts": [
+        "type:rustc_hir::intravisit::NestedFilter",
+        "type:rustc_middle::ty::context::TyCtxt"
       ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         "type:rustc_attr_ir::DebuggerVisualizerType",

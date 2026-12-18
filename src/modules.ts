@@ -1,3 +1,4 @@
+import { renderMarkers } from "./marker-trait";
 import {deriveHandler,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {macroPathContexts} from "./macro-path-context";
@@ -5272,6 +5273,37 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return [...imports,...associatedImports, ...declarations];
     };
     if (aliases && managed) resolveItems.compatPath=compatSpecifier;
+    if (aliases && managed) resolveItems.markerTrait=plan=>{
+      const scope=scopeAt([]);
+      const binding=(use:Use,kind:"trait"|"struct")=>{
+        const item=imported(scope,use);
+        if (!item || item.variant || !visible(item,scope) || item.def.kind!==kind ||
+            item.def.owner.crate.sourceRoot!==root || item.def.owner.inline.length ||
+            item.def.vis!=="pub" || item.def.name!==use.local || item.def.lifetimes!==1 || item.def.parameters?.length)
+          throw new SyntaxError("無法解析標記型別 "+use.path.join("::"));
+        return item.def;
+      };
+      const trait=binding(plan.trait,"trait"),context=binding(plan.context,"struct");
+      const header=trait.traitHeader;
+      const keys=[...plan.markers[0].flags.keys()];
+      const boundName=header?.body[3];
+      if (!header?.region || header.parent || header.body.join(" ")!==[
+          "type",plan.associated,":",boundName,"<","'",header.region,">",";",
+          ...keys.flatMap(k=>["const",k,":","bool",";"])].join(" "))
+        throw new SyntaxError("標記 trait 項目不符 "+trait.name);
+      const bound=implTrait(trait.owner,[boundName!]);
+      if (!bound || !traitScopes(context).some(owner=>owner.namedImpls?.some(impl=>
+          impl.sharedRegion && implTrait(owner,impl.trait)===bound && headerType(owner,impl.receiver)?.def===context)))
+        throw new SyntaxError("找不到關聯型別的 trait 實作 "+context.name);
+      const types=declaredTypes(context.owner,"pub");
+      if (!types.has(context.name)) throw new SyntaxError("無法宣告關聯型別 "+context.name);
+      const ty=requestTypes(context.owner,types,rustPath(context.owner,context.name));
+      const path=target(trait.owner.file).replace(/\.ts$/,"."+trait.name+".trait.d.ts");
+      const base=typePaths.request(resolve(file),rustPath(trait.owner,trait.name),path,()=>
+        "export type bool = boolean;\nexport type "+trait.name+"<$"+header.region+", Self extends { "+
+        keys.map(k=>"readonly "+k+": bool;").join(" ")+" }> = Self;\n");
+      return renderMarkers(plan,base,ty);
+    };
     function globMember(scope:Scope,name:string,globs:Use[]) {
       let item:Resolved|undefined;
       for (const u of globs) {

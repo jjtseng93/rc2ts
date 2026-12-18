@@ -1,3 +1,4 @@
+import { markerPlan } from "./marker-trait";
 import {expandUseMacros} from "./macro-imports";
 import { cRecords } from "./c-records";
 import {constantTable,checkedConstants} from "./constant-table";
@@ -104,6 +105,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const configured = configure(input,resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
   if (tokens.includes("impl")) {
+    const markers=resolveUse.markerTrait && markerPlan(tokens);
+    if (markers) return resolveUse.markerTrait!(markers);
     const factories=resolveUse.recordImpl?.(tokens);
     if (factories) return factories;
   }

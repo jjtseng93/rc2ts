@@ -69,6 +69,7 @@ export type ResolveUse = {
   checkedConstants?:(plan:import("./constant-table").CheckedConstants)=>string;
   providerTypes?:(plan:import("./query-provider").ProviderModule)=>string;
   crateFields?:(modules:ReadonlyMap<string,string>)=>string;
+  markerTrait?:(plan:import("./marker-trait").MarkerPlan)=>string;
   implPath?:(path:string[],nested:string[],kind:"trait"|"receiver"|"inherent")=>{arity:number;lifetimes:number;local:boolean};
   appliedAlias?:(name:string,source:string,uses:Use[])=>string|undefined;
   qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use,recordField?:boolean,regionAlias?:boolean)=>

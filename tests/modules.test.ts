@@ -14255,3 +14255,51 @@ test("unexpanded macro inputs cannot supply block globs or bypass item checks",(
   expect(()=>translate("pub enum Direction { East, West } imports!(); "+macro)).toThrow();
   expect(()=>translate("#[macro_export] "+macro+" imports!();")).toThrow();
 });
+
+test("marker impls resolve the compiler trait and reexported context on both targets", async()=>{
+  const root=mkdtempSync(join(tmpdir(),"rc2ts-marker-"));
+  const path="rustc_middle/src/hir/nested_filter";
+  const input=join("compiler",path+".rs");
+  try {
+    for (const arch of ["arm64","x64"]) {
+      const dest=join(root,arch);
+      await translateFile(input,undefined,{source:"compiler",dest},arch);
+      const ts=await Bun.file(join(dest,path+".ts")).text();
+      expect(similarity(await Bun.file(input).text(),ts)).toBeGreaterThanOrEqual(0.6);
+      expect(ts).toContain("export type MaybeTyCtxt<$tcx> = TyCtxt<$tcx>");
+      expect(ts).toContain("/// Visits all nested things");
+      const paths=(await Bun.file(join(dest,"tsconfig.json")).json()).compilerOptions.paths;
+      expect(paths["type:rustc_middle::ty::context::TyCtxt"]).toEqual(["./rustc_middle/src/ty/context.types.d.ts"]);
+      expect(paths["type:rustc_hir::intravisit::NestedFilter"]).toEqual(["./rustc_hir/src/intravisit.NestedFilter.trait.d.ts"]);
+      const run=Bun.spawnSync([process.execPath,"-e",`import {OnlyBodies,All} from "./${path}";
+        console.log(OnlyBodies.INTER,OnlyBodies.INTRA,All.INTER,All.INTRA)`],{cwd:dest});
+      expect(run.stdout.toString().trim()).toBe("false true true true");
+    }
+  } finally { rmSync(root,{recursive:true,force:true}); }
+});
+
+test("marker impls check associated constants and the context lifetime against the provider",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"rc2ts-marker-bound-"));
+  const source=join(root,"src"),dest=join(root,"out"),lib=join(source,"demo/src/lib.rs");
+  const input=join(source,"demo/src/flags.rs");
+  try {
+    await Bun.write(join(source,"demo/Cargo.toml"),'[package]\nname="demo"\nedition="2024"');
+    const provider=`pub mod flags;
+      pub trait Bound<'a> {}
+      pub trait Filter<'a> { type Env: Bound<'a>; const ACTIVE: bool; }
+      pub struct State<'a> { value: &'a str }
+      impl<'a> Bound<'a> for State<'a> {}`;
+    await Bun.write(input,`use crate::{Filter,State};
+      pub struct Enabled(());
+      impl<'x> Filter<'x> for Enabled { type Env = State<'x>; const ACTIVE: bool = true; }`);
+    for (const [text,error] of [
+      [provider.replace("ACTIVE","OTHER"),"標記 trait 項目不符"],
+      [provider.replace("Bound<'a> for","Bound<'static> for"),"找不到關聯型別"],
+      [provider.replace("pub struct State","pub enum State"),"無法解析標記型別"]
+    ]) {
+      await Bun.write(lib,text);
+      await expect(translateFile(input,undefined,{source,dest})).rejects.toThrow(error);
+      expect(existsSync(join(dest,"demo/src/flags.ts"))).toBe(false);
+    }
+  } finally { rmSync(root,{recursive:true,force:true}); }
+});
