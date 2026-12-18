@@ -19136,3 +19136,37 @@ test("macro imports follow binding-only callbacks and block modules inside gener
     expect(idx.resolveMacroInvocationImportsAt(file,source.indexOf("dispatch!(bind! 1)"))?.unresolved).toEqual(["demo::bind"]);
   });
 });
+
+test("dependency wrappers can reexport another crate's helper through a block module alias",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nrenamed={package="library",version="1"}',
+    "demo/src/lib.rs":`
+      fn run() {
+        { use renamed::api as via; via::invoke!(); }
+        { use renamed::{api as first}; use first as r#type; r#type::invoke!(); }
+        { use renamed::empty as via; via::invoke!(); }
+      }
+    `,
+    "../facade/Cargo.toml":library+'\nversion="1.0.0"\n[dependencies]\nbackend="1"',
+    "../facade/src/lib.rs":`
+      pub use backend::produce as emit;
+      #[macro_export] macro_rules! wrap { () => {{ $crate::emit!() }} }
+      #[macro_export] macro_rules! ignore { () => {{}} }
+      pub mod api { pub use crate::wrap as invoke; }
+      pub mod empty { pub use crate::ignore as invoke; }
+    `,
+    "../backend/Cargo.toml":library.replace("library","backend")+'\nversion="1.0.0"',
+    "../backend/src/lib.rs":`
+      pub struct Tag;
+      #[macro_export] macro_rules! produce { () => {{ use $crate::Tag; }} }
+    `
+  },async root=>{
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"macro-import-audit.ts"),"--import-macros",
+      "--crate-source=facade","--crate-source=backend","--json"],{cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report).toMatchObject({calls:2,located:2,missing:0,providers:2});
+    expect(report.records.map((r:{path:string})=>r.path)).toEqual(["via::invoke","r#type::invoke"]);
+    for(const r of report.records) expect(r.calls[0].imports[0].provider).toBe("backend/src/lib.rs");
+  });
+});

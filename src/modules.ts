@@ -8185,15 +8185,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         if(body[j]!=="!" || path.length<2) continue;
         const helper=macroPath(item.owner,path,new Set())?.def;
-        if(helper?.kind==="macro" && helper.owner.crate===def.owner.crate) pending.add(helper);
+        // A public reexport can move the next helper into a different
+        // dependency. The next $crate then belongs to that definition.
+        if(helper?.kind==="macro" && !helper.builtinMacro) pending.add(helper);
       }
     }
     externalImports.set(def,false);
     return false;
   }
 
-  function externalImportMacro(file:string,path:string[]) {
-    return importsFromDependency(macroPath(locate(resolve(file)),path,new Set())?.def);
+  function externalImportMacro(file:string,path:string[],offset?:number) {
+    const source=resolve(file),base=locate(source);
+    if(offset===undefined) return importsFromDependency(macroPath(base,path,new Set())?.def);
+    const context=pathContext(readFileSync(source,"utf8"),offset,base.crate.cfg,true);
+    const from=context?.invocation && contextScope(base,context);
+    return !!from && importsFromDependency(invocationDefinition(base,from,context));
   }
 
   function resolveMacroInvocationImportsAt(file:string,offset:number,externalOnly=false) {

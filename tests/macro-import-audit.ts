@@ -39,17 +39,18 @@ if(inventory) {
   for(const file of files) {
     const source=await Bun.file(resolve("compiler",file)).text();
     if(!source.includes("macro") && !source.includes("!") && !source.includes("use")) continue;
-    const t=rustTokens(source);
+    const offsets:number[]=[],t=rustTokens(source,false,offsets);
+    const prefixes=new Set<string>();
     const checked=new Set<string>(),called=new Set<string>();
     for(let i=1;i<t.length;i++) if(t[i]==="!" && ["(","[","{"].includes(t[i+1]) && pathIdentifier(t[i-1]))
       called.add(identifierName(t[i-1]));
-    function discover(path:string[],local=path.at(-1)!) {
+    function discover(path:string[],local=path.at(-1)!,offset?:number) {
       if(!pathIdentifier(local) || externalNames.has(local)) return;
-      const key=JSON.stringify([path,local]);
+      const key=JSON.stringify([path,local,offset]);
       if(checked.has(key)) return;
       checked.add(key);
       try {
-        if(index.externalImportMacro(resolve("compiler",file),path)) externalNames.add(local);
+        if(index.externalImportMacro(resolve("compiler",file),path,offset)) externalNames.add(local);
       } catch(error) {
         if(!(error instanceof SyntaxError)) throw error;
       }
@@ -63,6 +64,7 @@ if(inventory) {
         const end=readDirective(t,i,directives);
         for(const use of directives.uses) {
           const name=use.path.at(-1);
+          if(!use.glob && pathIdentifier(use.local)) prefixes.add(use.local);
           if(use.selfImport || use.extern) continue;
           if(use.glob) {
             for(const local of called) discover([...use.path,local],local);
@@ -93,6 +95,9 @@ if(inventory) {
           const path=t.slice(start,i+1).filter(s=>s!=="::").map(identifierName);
           if(t[start]==="::") path.unshift("");
           discover(path);
+          // The same module alias can refer to different crates in
+          // sibling blocks. Resolve these occurrences at their own use.
+          if(path.length>1 && prefixes.has(path[0])) discover(path,path.at(-1),offsets[start]);
         }
       }
       const named=t[i]==="macro";
