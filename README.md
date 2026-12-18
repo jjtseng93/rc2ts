@@ -359,6 +359,8 @@ bun src/import-audit.ts --json --library=../rust/library --registry="$cache" \
 
 兩次稽核都會在仍有推斷項目時回傳 1，JSON 仍會寫出。只有快取工具連網，使用 Bun 下載套件封存檔、比對鎖定檔 SHA-256、核對名稱與版本，並只寫入 Rust 原始碼和 Cargo.toml。已存在的版本目錄會跳過，建議使用獨立的空目錄。這些檔案可供稽核和翻譯器解析名稱，保留各自的上游授權。
 
+同時提供多份 `--lockfile` 時，解析器會依匯入端的套件名稱與版本找出所屬工作區，再沿該工作區的鎖檔追蹤間接依賴。多個工作區可以共用同一份套件原始碼，各自保留依賴版本與 feature。例如 [print_attribute.rs](compiler/rustc_macros/src/print_attribute.rs) 匯入的 `syn::Ident` 同時包含 syn 的函式與 proc-macro2 的型別。缺少鎖定版本的原始碼時，稽核會把缺少的來源列為 `external`。
+
 若已有建置產物，可在稽核時加入 `--out-dir=cranelift-codegen-0.138.0=/path/to/out`。解析器會讀取 `include!(concat!(env!("OUT_DIR"), "/檔名.rs"))` 指向的檔案。沒有提供目錄時，能從建置腳本與產生器追蹤到的宣告只列為推斷。
 
 ### 翻譯時提供巨集來源

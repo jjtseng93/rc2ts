@@ -15262,3 +15262,44 @@ test("compiler find_anon_type imports the module and calls its reexported functi
     expect(idx.resolvePathAt(file,source.indexOf("find_anon_type("))).toMatchObject({kind:"fn",file:provider});
   }
 });
+
+test("shared registry reexports retain each consumer's transitive lockfile version",async()=>{
+  const pkg=(name:string,version="1.0.0")=>`[package]\nname="${name}"\nversion="${version}"\nedition="2024"`;
+  const lock=(name:string,version:string)=>`[[package]]
+name="${name}"
+version="1.0.0"
+dependencies=["wrapper"]
+[[package]]
+name="wrapper"
+version="1.0.0"
+dependencies=["leaf"]
+[[package]]
+name="leaf"
+version="${version}"`;
+  const source="use wrapper::Ident;";
+  await fixture({
+    "foo/Cargo.toml":pkg("foo")+'\n[dependencies]\nwrapper={version="1",features=["custom"]}',
+    "bar/Cargo.toml":pkg("bar")+'\n[dependencies]\nwrapper="1"',
+    "foo/src/lib.rs":source,"bar/src/lib.rs":source,
+    "../wrapper/Cargo.toml":pkg("wrapper")+'\n[dependencies]\nleaf="1"\n[features]\ncustom=[]',
+    "../wrapper/src/lib.rs":'pub use leaf::Ident; pub fn Ident() {} #[cfg(feature="custom")] pub const CUSTOM:u8=1;',
+    "../a/Cargo.toml":pkg("leaf","1.1.0"),"../a/src/lib.rs":"pub struct Ident { x: u8 }",
+    "../b/Cargo.toml":pkg("leaf","1.2.0"),"../b/src/lib.rs":"pub struct Ident { x: u8 }",
+    "foo/Cargo.lock":lock("foo","1.1.0"),"bar/Cargo.lock":lock("bar","1.2.0")
+  },async(src,out)=>{
+    for (const order of [["foo","bar"],["bar","foo"]]) {
+      const pins=lockedDependencies(order.map(n=>join(src,n,"Cargo.lock")));
+      const m=moduleIndex(src,out,undefined,undefined,undefined,["wrapper","a","b"].map(n=>join(src,"..",n)),pins);
+      const records=m.audit().records;
+      expect(m.resolvePath(join(src,"foo/src/lib.rs"),["wrapper","CUSTOM"])?.kind).toBe("const");
+      expect(m.resolvePath(join(src,"bar/src/lib.rs"),["wrapper","CUSTOM"])).toBeUndefined();
+      for (const [name,version] of [["foo","1.1.0"],["bar","1.2.0"]]) {
+        expect(records.find(r=>r.file===name+"/src/lib.rs" && r.namespace==="type"))
+          .toMatchObject({status:"dependency",detail:"leaf-"+version+"/src/lib.rs"});
+      }
+      const partial=moduleIndex(src,out,undefined,undefined,undefined,["wrapper","a"].map(n=>join(src,"..",n)),pins);
+      const missing=partial.audit().records.find(r=>r.file==="bar/src/lib.rs" && r.namespace==="type");
+      expect(missing).toMatchObject({status:"external",detail:"leaf::Ident"});
+    }
+  });
+});

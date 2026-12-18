@@ -22,12 +22,18 @@ export function lockedSources(registry:string,lockfile:string):string[] {
 // Resolve an unqualified lockfile edge against that same lockfile before
 // combining independent workspaces. Avoid accidentally upgrading a dependency
 // to another backend's compatible but different version.
+export type LockWorkspace={id:number;packages:Set<string>;pins:Map<string,Set<string>>};
+export type DependencyPins=ReadonlyMap<string,ReadonlySet<string>> & {workspaces?:LockWorkspace[]};
 export function lockedDependencies(paths:readonly string[]) {
   const pins=new Map<string,Set<string>>();
-  for (const path of paths) {
+  const workspaces:LockWorkspace[]=[];
+  for (const path of new Set(paths.map(p=>realpathSync(p)))) {
+    const workspace:LockWorkspace={id:workspaces.length,packages:new Set(),pins:new Map()};
+    workspaces.push(workspace);
     const lock=Bun.TOML.parse(readFileSync(path,"utf8")) as {package:{name:string;version:string;dependencies?:string[]}[]};
     const versions=new Map<string,string[]>();
     for (const pkg of lock.package) {
+      workspace.packages.add(pkg.name+"@"+pkg.version);
       const list=versions.get(pkg.name) ?? [];
       list.push(pkg.version);
       versions.set(pkg.name,list);
@@ -35,12 +41,14 @@ export function lockedDependencies(paths:readonly string[]) {
     for (const pkg of lock.package) for (const dep of pkg.dependencies ?? []) {
       const [name,version]=dep.split(" ");
       const key=pkg.name+"@"+pkg.version+"/"+name;
-      const choices=pins.get(key) ?? new Set<string>();
-      for (const v of version ? [version] : versions.get(name) ?? []) choices.add(v);
-      pins.set(key,choices);
+      for (const graph of [pins,workspace.pins]) {
+        const choices=graph.get(key) ?? new Set<string>();
+        for (const v of version ? [version] : versions.get(name) ?? []) choices.add(v);
+        graph.set(key,choices);
+      }
     }
   }
-  return pins;
+  return Object.assign(pins,{workspaces});
 }
 
 export function isSourceOption(arg:string) {

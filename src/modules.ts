@@ -1,3 +1,4 @@
+import type {DependencyPins,LockWorkspace} from "./source-options";
 import { renderMarkers } from "./marker-trait";
 import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
@@ -77,6 +78,7 @@ type AuditTrace={
 };
 
 type Crate = {
+  lockScope?:number;
   name: string;
   entry: string;
   sourceRoot: string;
@@ -1106,7 +1108,7 @@ function visible(item: Pick<Resolved,"via"|"vis">, from: Scope): boolean {
   return false;
 }
 
-export function moduleIndex(source: string, destination: string, flags: ReadonlySet<string> = hostCfg(), macroFiles: ReadonlyMap<string,{file:string|string[]; features?:string[]}> = new Map(), library?: string, crateSources: readonly string[] = [], pins:ReadonlyMap<string,ReadonlySet<string>>=new Map(), outDirs:ReadonlyMap<string,string>=new Map(), macroEnv:ReadonlyMap<string,string>=new Map(), targets:AuditTargets={}) {
+export function moduleIndex(source: string, destination: string, flags: ReadonlySet<string> = hostCfg(), macroFiles: ReadonlyMap<string,{file:string|string[]; features?:string[]}> = new Map(), library?: string, crateSources: readonly string[] = [], pins:DependencyPins=new Map(), outDirs:ReadonlyMap<string,string>=new Map(), macroEnv:ReadonlyMap<string,string>=new Map(), targets:AuditTargets={}) {
   const root = resolve(source);
   // Some manifests under compiler/ point through ../library. Only access
   // that tree if explicitly provided; never write an output for it.
@@ -1369,16 +1371,31 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     packageRoots.set(dir,spec.name+"-"+spec.version);
     manifests.push(path);
   }
-  function supplied(consumer:string,key:string,value:string|{package?:string;version?:string}) {
+  // A shared registry source can have different transitive versions and
+  // enabled features in each workspace. Keep physical paths for file I/O.
+  const contexts=new Map<string,LockWorkspace[]>();
+  if (pins.workspaces && pins.workspaces.length>1) {
+    for (const workspace of pins.workspaces) for (const id of workspace.packages) {
+      const entries=contexts.get(id) ?? [];
+      entries.push(workspace);
+      contexts.set(id,entries);
+    }
+  }
+  function packageKey(dir:string,id:string,workspace?:LockWorkspace) {
+    const all=contexts.get(id);
+    return workspace && all && all.length>1 && all.includes(workspace)
+      ? dir+"\0"+workspace.id : dir;
+  }
+  function supplied(consumer:string,key:string,value:string|{package?:string;version?:string},workspace?:LockWorkspace) {
     const name=typeof value==="string" ? key : value.package ?? key;
     const version=typeof value==="string" ? value : value.version;
     if (!version) return;
     const range=/^\d+(?:\.\d+){0,2}(?:-[-.\w]+)?$/.test(version) ? "^"+version : version;
-    const versions=pins.get(consumer+"/"+name);
+    const versions=(workspace?.pins ?? pins).get(consumer+"/"+name);
     const candidates=packages.get(name)?.filter(e=>(!versions || versions.has(e.version)) && Bun.semver.satisfies(e.version,range));
-    if (candidates?.length===1) return candidates[0].dir;
+    if (candidates?.length===1) return packageKey(candidates[0].dir,name+"@"+candidates[0].version,workspace);
   }
-  for (const manifest of manifests) {
+  const instances=manifests.flatMap(manifest=>{
     const spec = Bun.TOML.parse(readFileSync(manifest, "utf8")) as {
       package?: {name?: string; version?:string; edition?: string; build?: string|boolean; autotests?:boolean}; lib?: {name?: string; path?: string;test?:boolean;"proc-macro"?:boolean};
       test?:Parameters<typeof integrationTests>[1];
@@ -1388,10 +1405,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     } & DependencyTables;
     const consumer=spec.package?.name+"@"+spec.package?.version;
     const dir = dirname(manifest);
+    const suppliedPackage=packageRoots.has(dir);
+    const locks=contexts.get(consumer);
+    const selectedLocks=locks && (suppliedPackage || locks.length===1) ? locks : [undefined];
+    return selectedLocks.map(workspace=>({manifest,spec,consumer,dir,suppliedPackage,workspace}));
+  });
+  for (const {manifest,spec,consumer,dir,suppliedPackage,workspace} of instances) {
     const name = spec.lib?.name ?? spec.package?.name?.replaceAll("-", "_");
     if (!name) continue;
     let lib = resolve(dir, spec.lib?.path ?? "src/lib.rs");
-    const suppliedPackage=packageRoots.has(dir);
+    const instance=suppliedPackage ? packageKey(dir,consumer,workspace) : dir;
     const standard=!suppliedPackage && libraryRoot && manifest.startsWith(libraryRoot+sep);
     let sourceRoot = suppliedPackage ? dir : standard ? libraryRoot : root;
     if (!suppliedPackage && !standard && libraryRoot && lib.startsWith(upstreamLibrary+sep)) {
@@ -1426,7 +1449,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       for (const table of tables) for (const [key,value] of Object.entries(table[kind] ?? {})) {
         const alias=key.replaceAll("-","_");
-        const target=typeof value==="object" && value.path ? resolve(dir,value.path) : standard ? undefined : supplied(consumer,key,value);
+        const target=typeof value==="object" && value.path ? resolve(dir,value.path) : standard ? undefined : supplied(consumer,key,value,workspace);
         edges.push({key,value,target,bind(){
           if (target) local.set(alias,target);
           else other.add(alias);
@@ -1443,7 +1466,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // default through the normal feature unification rules.
       if (sourceRoot!==root || !noDefaults.delete(name)) initial.push("default");
     }
-    featurePackages.set(dir,{cfg,rules,edges,initial});
+    featurePackages.set(instance,{cfg,rules,edges,initial});
     for (const rule of targets.features ?? []) {
       const [pkg,feature]=rule.split(":");
       if (pkg===name && sourceRoot===root) {
@@ -1477,7 +1500,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       });
     }
     if (standard) sysroot.set(name,crate);
-    owners.set(dir, crate);
+    if (instance!==dir) crate.lockScope=workspace?.id;
+    owners.set(instance, crate);
     const build = resolve(dir,typeof spec.package?.build === "string" ? spec.package.build : "build.rs");
     if (spec.package?.build !== false && within(sourceRoot,build)) {
       const buildDeps = new Map<string,string>();
@@ -1506,10 +1530,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const usedPackages=new Map<string,Set<string>>();
   for (const crate of owners.values()) if (crate.sourceRoot===root) {
     for (const dir of crate.dependencies.values()) {
-      const name=owners.get(dir)?.name;
-      if (!name || !packageRoots.has(dir)) continue;
+      const dep=owners.get(dir),name=dep?.name;
+      if (!name || !dep || !packageRoots.has(dep.sourceRoot)) continue;
       const versions=usedPackages.get(name) ?? new Set<string>();
-      versions.add(dir);
+      versions.add(dep.sourceRoot);
       usedPackages.set(name,versions);
     }
   }
@@ -1580,7 +1604,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const scopes = new Map<string, Scope>();
   const expandedModules=new WeakMap<Scope,NonNullable<SymbolDef["expansion"]>>();
   function scopeKey(crate:Crate,file:string,inline:string[]=[]) {
-    return [crate.target ?? "normal",crate.name,crate.entry,file,...inline].join("::");
+    return [crate.target ?? "normal",crate.lockScope ?? "",crate.name,crate.entry,file,...inline].join("::");
   }
   function scopeFor(file: string, crate: Crate, dir: string, parent?: Scope, inline: string[] = [], body?: string[], textual?:TextualMacro): Scope {
     const key=scopeKey(crate,file,inline);
@@ -1991,7 +2015,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function macroOrigin(origin:Crate,caller:Crate) {
     if (origin===caller) return "crate";
-    const token="$crate:"+(packageRoots.get(origin.sourceRoot) ?? origin.name);
+    const token="$crate:"+(packageRoots.get(origin.sourceRoot) ?? origin.name)+(origin.lockScope===undefined ? "" : "@"+origin.lockScope);
     macroOrigins.set(token,origin);
     return token;
   }
@@ -8188,6 +8212,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       records.push({file:relative(root,file),scope:scope.join("::"),path,status,detail,target});
     }
     function recordBinding(scope:Scope,path:string,item:Resolved) {
+      if (item.def.external) return record(scope.file,scope.inline,path,"external",item.def.external.join("::"));
       const def = item.def.module ?? item.def.owner;
       if (item.def.inferred) record(scope.file,scope.inline,path,"inferred",relative(def.crate.sourceRoot,def.file)+" ("+item.def.inferred+")");
       else if (item.def.expansion) record(scope.file,scope.inline,path,"expanded",relative(def.crate.sourceRoot,def.file)+" ("+item.def.expansion.origin+")");
