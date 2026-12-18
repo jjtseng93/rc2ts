@@ -6,3 +6,7 @@ export {variant} from "./ast";
 export type FxHashMap<K,V>=Map<K,V>;
 export {Vec} from "./compat";
 export const FxHashMap={default<K,V>():FxHashMap<K,V>{return new Map<K,V>();}};
+// Keep string payloads separate from the object payload of StmtKind.
+export function literal<T>(){
+  return (text:T)=>({tag:"Literal" as const,text});
+}

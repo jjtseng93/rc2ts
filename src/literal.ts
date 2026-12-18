@@ -18,6 +18,8 @@ export {BufferString as String};
 class BufferString {
   value="";
   static with_capacity(_capacity:number){return new BufferString();}
+  static new(){return new BufferString();}
+  is_empty(){return this.value.length===0;}
   push(ch:string){this.value+=ch;}
   push_str(s:string){this.value+=s;}
   extend(s:string){this.value+=s;}

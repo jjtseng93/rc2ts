@@ -1,4 +1,4 @@
-import { FxHashMap, Ident, Span, Symbol, Expr, LitKind, Option, Result, Vec, Box, usize, u16, char, bool, Variant, variant } from "../../../src/format-ast";
+import { FxHashMap, Ident, Span, Symbol, Expr, LitKind, Option, Result, Vec, Box, usize, u16, char, bool, Variant, variant, literal } from "../../../src/format-ast";
 
 export interface FormatArgs {
     span: Span,
@@ -9,7 +9,7 @@ export interface FormatArgs {
 }
 
 export const FormatArgsPiece = {
-    Literal: variant<Symbol>()("Literal"),
+    Literal: literal<Symbol>(),
     Placeholder: variant<FormatPlaceholder>()("Placeholder"),
 };
 export type FormatArgsPiece = Variant<typeof FormatArgsPiece>;
@@ -140,7 +140,7 @@ export enum FormatAlignment {
 }
 
 export const FormatCount = {
-    Literal: variant<u16>()("Literal"),
+    Literal: literal<u16>(),
     Argument: variant<FormatArgPosition>()("Argument"),
 };
 export type FormatCount = Variant<typeof FormatCount>;

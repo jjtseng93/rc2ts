@@ -4393,3 +4393,11 @@ LitError 繼承 SyntaxError 造成 246 個 causes，改為型別別名及錯誤�
 `bun src/parse-format-fragment.ts` 從 rustc_parse_format/src/lib.rs 產生 Parser 的無 snippet 路徑、格式型別、字面值迭代及未配對右大括號的診斷。相似度 61.03% 為所選片段，含 Argument 和 FormatSpec 等型別宣告。尚未解析占位符，遇到單一左大括號直接拒絕。沒有原始碼 snippet 時，位置依解碼後的 UTF-8 位元組計算，is_source_literal 為 false。
 
 原生入口 `tests/parse-format-aot.ts` 從標準輸入讀取格式字串。陣列 at 回傳型別不明，改用索引仍有 checked-element。以 Map 儲存依序編號的 Unicode 純量，保留 input_vec.get 呼叫後 causes 為 0。Map 的額外記憶體成本未量測。Hello World、中文、複合 emoji、雙大括號及空行在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 逐位元組相同，未測 x64 原生 AOT。211 檔型別檢查、31 檔 169 項測試通過，另 9 個 ARM64 原生入口也均為 causes 0。
+
+### 建立 FormatArgs 的字面值模板（部分解決）
+
+`bun src/format-ast-fragment.ts` 整檔相似度 60.73%，`bun src/format-fragment.ts` 片段相似度 60.30%。make_format_args 依上游的 append_newline 分支附加換行，經過 parse.Parser.new 和 next，將連續的 Lit 合併成 FormatArgsPiece.Literal。測試確認換行旗標、原有換行、空字串、中文、複合 emoji、雙大括號及原始 token。未配對右大括號及多餘引數會產生錯誤，目前只有簡化的診斷。沒有 snippet 時 is_source_literal 為 false。
+
+整合後初版 AOT 有 252 個 causes，原因包括將 span 暴露給錯誤物件、型別未收窄的字串和格式字面值與 StmtKind 共用 data 欄位。改用純文字錯誤、as_str、數值轉換及獨立 text 欄位後，expr 入口的 calls 為 unknown 2、guarded 0、proven 812，causes 0。211 檔嚴格型別檢查和 31 檔 172 項測試通過，10 個 ARM64 原生入口都是 causes 0。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 的 expr 入口輸出逐位元組一致。未測 x64 原生 AOT。
+
+在 tests/expr-aot.ts 用標準庫 println 規則展開 examples/hello.rs，測試入口依巢狀巨集名稱選取換行旗標，模板為單一字面值 `Hello, world!\n`。測試入口的 console.log 另印一個換行。帶引數的範例只驗證 parse_args，尚未支援占位符。下一步需翻譯 expand_format_args_impl、expand_format_args_nl 和 ExprKind::FormatArgs，將模板接回 AST，再進入 lowering。尚未產生 LLVM IR。

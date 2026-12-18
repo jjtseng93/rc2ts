@@ -7,7 +7,7 @@ import {Session,CompilerInput,StripTokens,new_parser_from_file} from "../src/int
 import {Parser,Edition,token,exp} from "../src/quoted";
 import {Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
 import {parse} from "../output/rustc_interface/src/passes.partial";
-import {parse_args} from "../output/rustc_builtin_macros/src/format.partial";
+import {make_format_args,parse_args} from "../output/rustc_builtin_macros/src/format.partial";
 
 const [,,path,inputPath]=process.argv;
 const file=String(path??"examples/rules.rs");
@@ -63,7 +63,12 @@ for(const item of krate.items){
           const input=parse_args(cx,mac.span(),mac.args.tokens);
           const fmtstr=input.fmtstr;
           if(fmtstr.kind.tag!=="Lit" || !input.is_direct_literal)throw Error("literal");
-          console.log(expr_to_spanned_string(cx,fmtstr,"format argument must be a string literal").symbol);
+          if (!input.args.all_args().length){
+            const name=mac.path.segments[mac.path.segments.length-1].ident.name;
+            if(name!=="format_args_nl" && name!=="format_args")throw Error("format");
+            const fmt=make_format_args(cx,input,name==="format_args_nl",mac.span());
+            for(const piece of fmt.template)if(piece.tag==="Literal")console.log(String(piece.text));
+          }else console.log(expr_to_spanned_string(cx,fmtstr,"format argument must be a string literal").symbol);
           for(const item of input.args.all_args())console.log(item.kind.tag,item.original_span.lo,item.original_span.hi);
         }
       }

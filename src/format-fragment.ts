@@ -63,12 +63,78 @@ function parseArgs(t:Tokens,source:string[]){
     '    let is_direct_literal = fmtstr.kind.tag === "Lit";',"    return { fmtstr, args, is_direct_literal };","}",""];
 }
 
+// Select the successful literal branch. Format placeholders and diagnostics
+// requiring source snippets stay outside this projection.
+function makeFormatArgs(t:Tokens,source:string[]){
+  const fn=item(t,"fn","make_format_args"),b=fn.body;
+  const extract=top(b,"ExprToSpannedString"),open=top(b,"=",extract)+1,close=groupEnd(b,open);
+  const call=top(b,"expr_to_spanned_string",open+1),after=groupEnd(b,call+1);
+  const match=top(b,"match",after),arms=top(b,"{",match);
+  const [nl,plain]=matchArms(b.slice(arms+1,groupEnd(b,arms)-1));
+  check(nl.pattern.join("")==="Ok(mutfmt)ifappend_newline" && plain.tokens.join("")==="Ok(fmt)=>fmt," &&
+    b.slice(call+2,after-2).join("")==="ecx,efmt.clone()," && b[after-2].startsWith('"'),b.slice(call,arms));
+  const pattern=nl.value[nl.value.indexOf("!")+2];
+  check(nl.value.join("")==='{'+'fmt.symbol=Symbol::intern(&format!('+pattern+',fmt.symbol));fmt}' &&
+    pattern==='"{}\\n"',nl.value);
+  const fields=parts(b.slice(extract+2,groupEnd(b,extract+1)-1));
+  const parser=top(b,"parser",close),loop=top(b,"while",parser),errors=top(b,"if",loop);
+  const args=parts(b.slice(parser+8,groupEnd(b,parser+7)-1));
+  check(args.length===5 && args[4].join("")==="parse::ParseMode::Format" &&
+    b.slice(loop,errors).join("")==="whileletSome(piece)=parser.next(){if!parser.errors.is_empty(){break;}else{pieces.push(piece);}}letis_source_literal=parser.is_source_literal;",b.slice(parser,errors));
+  const start=top(b,"template",errors)-2,each=top(b,"for",start),block=top(b,"{",each);
+  const variants=top(b,"{",block+1),litEnd=groupEnd(b,top(b,"{",variants+1));
+  const flush=groupEnd(b,block),done=groupEnd(b,top(b,"{",flush)),result=b.lastIndexOf("ExpandResult");
+  check(b.slice(variants+1,litEnd).join("")==="parse::Piece::Lit(s)=>{unfinished_literal.push_str(s);}" &&
+    b.slice(flush,done).join("")==="if!unfinished_literal.is_empty(){template.push(FormatArgsPiece::Literal(Symbol::intern(&unfinished_literal)));}",b.slice(flush,done));
+  check(b.slice(result,result+8).join("")==="ExpandResult::Ready(Ok(FormatArgs{",b.slice(result));
+  const ret=parts(b.slice(result+8,-3));
+  const errorBody=top(b,"{",errors),note=top(b,"if",top(b,";",top(b,"InvalidFormatString",errorBody+1)));
+  const noteEnd=groupEnd(b,top(b,"{",note));
+  const diag=top(b,"InvalidFormatString",errorBody+1);
+  check(b.slice(diag,note).join("")==="InvalidFormatString{span:sp,note_:None,label_:None,sugg_:None,desc:err.description,label1:err.label,};" &&
+    b.slice(note,noteEnd).join("")==="ifletSome(note)=err.note{e.note_=Some(diagnostics::InvalidFormatStringNote{note});}",b.slice(diag,noteEnd));
+  const unused=top(b,"unused",done),has=top(b,"if",unused);
+  check(b.slice(unused,has).join("")==="unused=used.iter().enumerate().filter(|&(_,used)|!used).map(|(i,_)|{letnamed=matches!(args.explicit_args()[i].kind,FormatArgumentKind::Named(_));(args.explicit_args()[i].expr.span,named)}).collect::<Vec<_>>();lethas_unused=!unused.is_empty();",b.slice(unused,has));
+  const used=top(b,"used",errors)-2;
+  const selected=[...b.slice(0,open+1),...b.slice(call-8,after),";",...b.slice(match,arms+1),...nl.tokens,...plain.tokens,"}","}",
+    ...b.slice(close,noteEnd),"}",...b.slice(used,top(b,";",used)+1),...b.slice(start,each-6),...b.slice(each,litEnd),"}","}",...b.slice(flush,done),...b.slice(unused-1,has+3),"}",...b.slice(result)];
+  source.push([...fn.head,"{",...selected,"}"].join(" "));
+  const emit=(p:Tokens)=>p.join("").replaceAll("::",".").replace(":",": ");
+  return ["export function make_format_args(","    ecx: ExtCtxt,","    input: MacroInput,","    append_newline: bool,","    macro_span: Span,",
+    "): ExpandResult<Result<FormatArgs, ErrorGuaranteed>, void> {",
+    "    let unexpanded_fmt_span = input.fmtstr.span;","    let { fmtstr: efmt, args, is_direct_literal } = input;",
+    "    let { "+fields.map(emit).join(", ")+" }: ExprToSpannedString = (() => {",
+    "        let mac = expr_to_spanned_string(ecx, efmt, "+b[after-2]+");",
+    "        let fmt = mac;","        if (append_newline) {",
+    "            fmt.symbol = Symbol.intern(format("+pattern+", fmt.symbol));","        }","        return fmt;","    })();",
+    "    let str_style = fmt_style === null ? null : Number(fmt_style);","    fmt_str = as_str(fmt_str);","    let fmt_snippet = null;",
+    "    let parser = parse.Parser.new("+args.map(emit).join(", ")+");",
+    "    let pieces: Vec<parse.Piece> = [];","    for (let piece; (piece = parser.next());) {",
+    "        if (parser.errors.length) break;","        pieces.push(piece);","    }",
+    "    let is_source_literal = parser.is_source_literal;",
+    "    if (parser.errors.length) {","        let err = parser.errors[0];",
+    "        let sp = is_source_literal ? from_inner(fmt_span, InnerSpan.new(err.span.start, err.span.end)) : fmt_span;",
+    "        let e = diagnostics.InvalidFormatString({","            span: sp, note_: null, label_: null, sugg_: null,",
+    "            desc: err.description, label1: err.label,","        });",
+    "        if (err.note) e.note_ = diagnostics.InvalidFormatStringNote({note: err.note});",
+    "        throw diagnostics.error(e);","    }",
+    "    let used = Array<bool>(args.explicit_args().length).fill(false);",
+    "    let template: Vec<FormatArgsPiece> = [];",'    let unfinished_literal = String.new();',
+    "    for (let piece of pieces) {","        let s = piece.data;","        unfinished_literal.push_str(s);","    }",
+    "    if (!unfinished_literal.is_empty()) {","        template.push(FormatArgsPiece.Literal(Symbol.intern(unfinished_literal)));","    }",
+    "    let unused = [];", "    for (let i = 0; i < used.length; i++) {","        if (used[i]) continue;",
+    '        let named = args.explicit_args()[i].kind.tag === "Named";',
+    "        unused.push({span: args.explicit_args()[i].expr.span, named});","    }",
+    "    let has_unused = unused.length !== 0;","    if (has_unused) report_missing_placeholders(unused, macro_span);",
+    "    return ExpandResult.Ready(Ok({",...ret.map(p=>"        "+emit(p)+","),"    }));","}",""];
+}
+
 export async function formatFragment(input?:string){
   const path="rustc_builtin_macros/src/format",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=macroUses(t,["TokenStream","Expr","ExprKind","FormatArgument","FormatArgumentKind","FormatArguments","token","PResult","exp","Span"]);
-  const out=['import { TokenStream, Expr, FormatArgumentKind, FormatArguments, token, PResult, exp, Span, ExtCtxt, Box, bool, looks, tag, string_literal, invalid } from "'+modulePath(target,resolve(import.meta.dir,"format"))+'";',"",
-    ...parseArgs(t,source)];
+  const source=macroUses(t,["TokenStream","Expr","ExprKind","FormatArgument","FormatArgumentKind","FormatArguments","token","PResult","exp","Span","FormatArgs","FormatArgsPiece","ErrorGuaranteed","Symbol","ExprToSpannedString","expr_to_spanned_string","parse"]);
+  const out=['import { TokenStream, Expr, FormatArgumentKind, FormatArguments, token, PResult, exp, Span, ExtCtxt, Box, bool, looks, tag, string_literal, invalid, FormatArgs, FormatArgsPiece, ErrorGuaranteed, Symbol, ExprToSpannedString, expr_to_spanned_string, parse, Vec, ExpandResult, Result, Ok, String, format, diagnostics, from_inner, InnerSpan, as_str, report_missing_placeholders } from "'+modulePath(target,resolve(import.meta.dir,"format"))+'";',"",
+    ...parseArgs(t,source),...makeFormatArgs(t,source)];
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
   return {target,report,ts};

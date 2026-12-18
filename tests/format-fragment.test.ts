@@ -10,7 +10,7 @@ import {Ident} from "../src/ast";
 import {span} from "../src/rules";
 import {MacEager} from "../output/rustc_expand/src/base.partial";
 import {FormatArgumentKind} from "../output/rustc_ast/src/format.partial";
-import {parse_args} from "../output/rustc_builtin_macros/src/format.partial";
+import {make_format_args,parse_args} from "../output/rustc_builtin_macros/src/format.partial";
 
 function parse(args:string){
   const input="("+args+")";
@@ -96,4 +96,39 @@ test("macro conversion retains the original token alongside decoded text",()=>{
 test("macro conversion rejects changes to the upstream literal pattern",async()=>{
   const source=await Bun.file("compiler/rustc_builtin_macros/src/util.rs").text();
   await expect(utilFragment(source.replace("Str(s, style)","Other(s, style)"))).rejects.toThrow("不支援");
+});
+
+function template(text:string,nl:boolean){
+  const input=parse(text);
+  return make_format_args(input.cx,input,nl,input.fmtstr.span);
+}
+
+test("literal templates add exactly the requested newline after decoding",()=>{
+  const hello=template('"Hello, world!"',true);
+  expect(hello.template).toEqual([{tag:"Literal",text:"Hello, world!\n"}]);
+  expect(hello.uncooked_fmt_str[1]).toBe("Hello, world!");
+  expect(hello.is_source_literal).toBe(false);
+  expect(template('""',false).template).toEqual([]);
+  expect(template('""',true).template).toEqual([{tag:"Literal",text:"\n"}]);
+  const text='嗨👩🏽‍💻{{💡}}$&\\n';
+  for(const nl of [false,true]){
+    const fmt=template('"'+text+'"',nl);
+    expect(fmt.template).toEqual([{tag:"Literal",text:"嗨👩🏽‍💻{💡}$&\n"+(nl?"\n":"")}]);
+    expect(fmt.uncooked_fmt_str[1]).toBe(text);
+    expect(fmt.span).toEqual({lo:1,hi:3+Buffer.byteLength(text)});
+  }
+});
+
+test("template errors cannot silently discard arguments or unmatched braces",()=>{
+  expect(()=>template('"x","extra"',true)).toThrow("unused format argument");
+  expect(()=>template('"x",y="extra"',true)).toThrow("unused format argument");
+  expect(()=>template('"🙂}"',false)).toThrow("unmatched `}` found");
+  expect(()=>template('"{}","extra"',true)).toThrow("argument");
+});
+
+test("template extraction checks the upstream newline and preserves the diagnostic",async()=>{
+  const source=await Bun.file("compiler/rustc_builtin_macros/src/format.rs").text();
+  const {ts}=await formatFragment(source.replace("format argument must be a string literal","expected a literal"));
+  expect(ts).toContain('expr_to_spanned_string(ecx, efmt, "expected a literal")');
+  await expect(formatFragment(source.replace('format!("{}\\n", fmt.symbol)','format!("{}!", fmt.symbol)'))).rejects.toThrow();
 });
