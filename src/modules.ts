@@ -3,7 +3,7 @@ import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveSha
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts} from "./macro-path-context";
 import {expandedBlockTypes,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
-import {matchesReceiver,blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
+import {matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -185,6 +185,7 @@ type SymbolDef = {
   resultTrait?:{region:string;parent?:string;body:string[]};
   traitValues?:Map<string,"fn"|"const">;
   associatedBounds?:Map<string,string[][]>;
+  supertraitPaths?:string[][];
   localMethods?:InherentFunctions;
   localImpls?:{frame:Use[];items:NamedImpl[]};
   providedValues?:Set<string>;
@@ -622,6 +623,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (kind==="trait" && !foreign) {
         const provided=new Set<string>();
+        def.supertraitPaths=supertraitPaths(tokens,end);
         const associated=new Map<string,string[][]>();
         def.traitValues=traitValues(tokens,end,undefined,provided,associated);
         if (associated.size) def.associatedBounds=associated;
@@ -7807,14 +7809,43 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     });
   }
 
-  function qualifiedDeclaration(from:Scope,path:string[],name:string,frames:Use[][]) {
+  // Associated bindings can name a supertrait's type. Resolve each edge
+  // at its declaration site and coalesce diamonds by definition identity.
+  function associatedOwner(trait:SymbolDef,name:string) {
+    const seen=new Set<SymbolDef>();
+    let found:SymbolDef|undefined;
+    function visit(def:SymbolDef) {
+      if (seen.has(def)) return;
+      seen.add(def);
+      if (def.associatedBounds?.has(name)) {
+        if (found && found!==def) throw new SyntaxError("關聯型別不明確 "+name);
+        found=def;
+      }
+      for (const path of def.supertraitPaths ?? []) {
+        const parent=implTrait(def.owner,path);
+        if (parent) visit(parent);
+      }
+    }
+    visit(trait);
+    return found;
+  }
+
+  function typeDeclaration(trait:SymbolDef,name:string) {
+    return pathResult(reference({name,kind:"type",owner:trait.owner,vis:"pub",traitDeclaration:trait.name}));
+  }
+
+  function qualifiedDeclaration(from:Scope,path:string[],name:string,frames:Use[][],binding=false) {
     const item=imported(from,{path,local:path.at(-1)!,vis:"",glob:false},frames,new Map(),true)
       ?? (path.length===1 ? preludeItem(from,path[0]) : undefined);
     if (!item || item.variant || item.def.kind!=="trait" || !visible(item,from)) return;
     const trait=item.def;
+    if (binding) {
+      const parent=associatedOwner(trait,name);
+      if (parent) return typeDeclaration(parent,name);
+      return;
+    }
     if (trait.traitValues?.has(name)) return pathResult(traitDeclaration(trait,name));
-    if (trait.associatedBounds?.has(name))
-      return pathResult(reference({name,kind:"type",owner:trait.owner,vis:"pub",traitDeclaration:trait.name}));
+    if (trait.associatedBounds?.has(name)) return typeDeclaration(trait,name);
   }
 
   function resolveContext(from:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {
@@ -7838,12 +7869,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         recordLocalType(from,call.frame,type.name,type.kind,type.variants,type.methods,type.impls);
     }
     const bounds=parameterBounds(path[0],owner,fn);
+    if (context.binding) {
+      if (bounds) return;
+      return qualifiedDeclaration(from,path,context.binding.name,frames,true);
+    }
     if (context.qualified) {
       if (bounds) return;
       return qualifiedDeclaration(from,path,context.qualified.name,frames);
     }
     // Resolve bounds on associated types in the defining trait’s scope.
-    const traitSelf=path[0]==="Self" && owner?.[0]==="trait" && path.length===3;
+    const traitSelf=path[0]==="Self" && owner?.[0]==="trait" && (path.length===2 || path.length===3);
     if (bounds || traitSelf) {
       if (path.length!==2 && path.length!==3) return;
       const name=path.at(-1)!;
@@ -7856,12 +7891,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       let projection:SymbolDef|undefined;
       for (const bound of bounds ?? [[owner![1]]]) {
         const trait=implTrait(from,bound);
+        if (!trait) continue;
         if (path.length===2) consider(trait);
-        else if (trait?.associatedBounds?.has(path[1])) {
-          if (projection && projection!==trait) throw new SyntaxError("關聯型別不明確 "+path[1]);
-          projection=trait;
-        }
+        const declared=associatedOwner(trait,path[1]);
+        if (!declared) continue;
+        if (projection && projection!==declared) throw new SyntaxError("關聯型別不明確 "+path[1]);
+        projection=declared;
       }
+      if (projection && path.length===2) return typeDeclaration(projection,name);
       if (projection) for (const bound of projection.associatedBounds!.get(path[1])!)
         consider(implTrait(projection.owner,bound));
       if (found) return pathResult(traitDeclaration(found,name));

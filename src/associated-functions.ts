@@ -394,6 +394,7 @@ function boundPaths(tokens:string[],paths:string[][]) {
         if (!binders) return;
         i=binders.next;
       }
+      if (tokens[i]==="[" && tokens[i+1]==="const" && tokens[i+2]==="]") i+=3;
       const optional=tokens[i]==="?";
       if (optional) i++;
       const path=[tokens[i++]];
@@ -408,6 +409,21 @@ function boundPaths(tokens:string[],paths:string[][]) {
     }
     if (tokens[i++]!=="+") return;
   }
+}
+
+export function supertraitPaths(t:string[],start:number) {
+  let i=start+2;
+  if (t[i]==="<") {
+    const args=list(t,i);
+    if (!args) return;
+    i=args.next;
+  }
+  if (t[i]!==":" && t[i]!=="=") return;
+  const paths:string[][]=[];
+  let end=i+1;
+  while (end<t.length && !["{",";","where"].includes(t[end])) end++;
+  boundPaths(t.slice(i+1,end),paths);
+  if (paths.length) return paths;
 }
 
 // An empty result still shadows a module-level type of the same name.

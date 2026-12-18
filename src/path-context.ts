@@ -7,13 +7,13 @@ import {readDirective,visibility,type Directives,type Use} from "./use";
 // sibling blocks must not contribute a receiver or an inline module.
 function enclosingHeaders(t:string[],at:number) {
   const headers:{tokens:string[];open:number;end:number}[]=[];
-  let start=0;
+  let start=0,signatureStart=0;
   for (let i=0;i<at;i++) {
-    if (t[i]===";") start=i+1;
+    if (t[i]===";") start=signatureStart=i+1;
     if (!["(","[","{"].includes(t[i])) continue;
     const end=groupEnd(t,i);
     if (end<=at) {
-      if (t[i]==="{") start=end;
+      if (t[i]==="{") start=signatureStart=end;
       i=end-1;
       continue;
     }
@@ -21,10 +21,23 @@ function enclosingHeaders(t:string[],at:number) {
     // Ordinary names inside macro arguments can be looked up at the
     // invocation. Self needs an actual impl, not a generated template.
     if (t[i-1]==="!" && t[at]==="Self") return;
-    if (t[i]==="{") headers.push({tokens:t.slice(start,i),open:i,end});
+    if (t[i]==="{") {
+      headers.push({tokens:t.slice(start,i),open:i,end});
+      signatureStart=i+1;
+    }
     start=i+1;
   }
   if (t.slice(start,at).includes("use")) return;
+  // A method's generic parameters are already in scope in its signature,
+  // but imports inside the body are not. Keep the entire where clause.
+  const prefix=t.slice(signatureStart,at);
+  const first=headerStart(prefix);
+  if (prefix[first]==="fn" && /^\w+$/.test(prefix[first+1] ?? "")) {
+    let end=signatureStart+first+2;
+    while (end<t.length && ![";","{","}"].includes(t[end]))
+      end=["(","["].includes(t[end]) ? groupEnd(t,end) : end+1;
+    if (at<end) headers.push({tokens:t.slice(signatureStart,end),open:-1,end});
+  }
   return headers;
 }
 
@@ -145,6 +158,49 @@ export function qualifiedMember(t:string[],open:number) {
   return {trait,name:t[i+2],end:i+2};
 }
 
+// A name to the left of '=' in a trait argument list belongs to that
+// trait. Work back to the nearest enclosing '<', skipping earlier arguments.
+export function associatedBinding(t:string[],at:number) {
+  if (t[at+1]!=="=" || !["<",","].includes(t[at-1]) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[at])) return;
+  let open=at-1,depth=0;
+  const groups:string[]=[];
+  for (;open>=0;open--) {
+    const token=t[open];
+    if ([")","]","}"].includes(token)) { groups.push(token); continue; }
+    if (["(","[","{"].includes(token)) {
+      if (!groups.length) return;
+      groups.pop();
+      continue;
+    }
+    if (groups.length) continue;
+    if (token===">") depth++;
+    else if (token==="<") {
+      if (!depth) break;
+      depth--;
+    } else if (!depth && [";","=>"].includes(token)) return;
+  }
+  if (open<1) return;
+  let start=open-1;
+  if (t[start]==="::") start--;
+  const id=(s:string)=>/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(s ?? "");
+  if (!id(t[start])) return;
+  const trait=[t[start]];
+  while (t[start-1]==="::") {
+    if (!id(t[start-2]) || ["impl","dyn","as","for"].includes(t[start-2])) {
+      trait.unshift("");
+      start--;
+      break;
+    }
+    start-=2;
+    trait.unshift(t[start]);
+  }
+  // Generic defaults in a declaration have the same punctuation.
+  if (["fn","struct","enum","union","type","trait"].includes(t[start-1])) return;
+  const args=turbofish(t,open);
+  if (!args || args.next<=at+3) return;
+  return {trait,name:t[at],start};
+}
+
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   const index=offsets.indexOf(offset);
@@ -180,7 +236,8 @@ export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
   const qualified=qualifiedMember(t,at);
   if ((!qualified && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) || t[at-1]==="::") return;
-  const path=qualified?.trait ?? [first];
+  const binding=associatedBinding(t,at);
+  const path=qualified?.trait ?? binding?.trait ?? [first];
   let receiverArgs:string[][]|undefined;
   for (let i=at+1;!qualified && t[i]==="::";i+=2) {
     const args=turbofish(t,i+1);
@@ -218,12 +275,12 @@ export function tokenPathContext(t:string[],at:number) {
         fn=header.slice(i);
         break;
     }
-    if (fn) {
+    if (fn && open>=0) {
       const count=types.length,previous=calls.length;
       const uses=blockUses(t,open,end,types,calls);
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
     }
   }
-  return {path,qualified,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,qualified,binding,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

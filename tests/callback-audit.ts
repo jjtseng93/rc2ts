@@ -2,7 +2,7 @@
 // Count occurrences, including inactive source, so changes remain visible.
 import {relative,resolve} from "node:path";
 import {turbofish as explicitArgs} from "../src/associated-functions";
-import {qualifiedMember} from "../src/path-context";
+import {associatedBinding,qualifiedMember} from "../src/path-context";
 import {moduleIndex} from "../src/modules";
 import {hostCfg,rustTokens} from "../src/rust";
 import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-options";
@@ -12,10 +12,11 @@ const args=Bun.argv.slice(2);
 const turbofish=args.includes("--turbofish");
 const projections=args.includes("--projections");
 const qualified=args.includes("--qualified");
-if ([qualified,projections,turbofish].filter(Boolean).length>1) throw new Error("--qualified、--projections 與 --turbofish 需分開執行");
+const bindings=args.includes("--bindings");
+if ([bindings,qualified,projections,turbofish].filter(Boolean).length>1) throw new Error("--bindings、--qualified、--projections 與 --turbofish 需分開執行");
 const expansions=args.includes("--expansions");
 for (const arg of args)
-  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && arg!=="--qualified" && arg!=="--turbofish" && arg!=="--projections" && arg!=="--expansions")
+  if (!isSourceOption(arg) && !arg.startsWith("--arch=") && arg!=="--json" && arg!=="--bindings" && arg!=="--qualified" && arg!=="--turbofish" && arg!=="--projections" && arg!=="--expansions")
     throw new Error("未知選項 "+arg);
 const arch=args.find(arg=>arg.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
@@ -27,12 +28,16 @@ const expanded:(Site & {macro:string;producer?:string;callOffset?:number;occurre
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();
-  if (!body.includes("::")) continue;
+  if (!body.includes(bindings ? "=" : "::")) continue;
   const offsets:number[]=[],t=rustTokens(body,false,offsets);
   for (let i=0;i+2<t.length;i++) {
-    if (!qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
+    if (!bindings && !qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
     let start=i,end=i+2;
-    if (qualified) {
+    let binding;
+    if (bindings) {
+      binding=associatedBinding(t,i);
+      if (!binding) continue;
+    } else if (qualified) {
       const member=qualifiedMember(t,i);
       if (!member) continue;
       end=member.end;
@@ -47,7 +52,7 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
     } else if (t[i-3]!=="." || !methods.has(t[i-2]) || t[i-1]!=="(" ||
                !/^\w+$/.test(t[i+2]) || t[i+3]!==")") continue;
     const offset=offsets[start],line=body.slice(0,offset).split("\n").length;
-    const site={file,line,offset,path:qualified || turbofish ? body.slice(offset,offsets[end]+t[end].length) : t.slice(i,end+1).join("")};
+    const site={file,line,offset,path:binding ? binding.trait.join("::")+"<"+binding.name+" = …>" : qualified || turbofish ? body.slice(offset,offsets[end]+t[end].length) : t.slice(i,end+1).join("")};
     try {
       const item=index.resolvePathAt(src,offset);
       if (!item?.file) {

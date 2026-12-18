@@ -14618,3 +14618,59 @@ test("derive parse_quote follows ordinary self type arguments through the emitte
     }
   });
 });
+
+test("associated bindings follow imported supertraits and aliases without confusing generic defaults",async()=>{
+  const source=`use renamed::api::{Combined as Join,Other,Conflict,Root};
+    trait RootHere { type Output; }
+    struct Local<Output = u8>(Output);
+    type Defaulted<Output = u32> = Local<Output>;
+    trait LocalBound { type Item; fn get(self) -> Self::Item; }
+    fn f<T: Join<Local<(u8,u16)>, Output = u32>>(x: T) -> T::Output { loop {} }
+    fn wrong<T: Join<u8, Missing = u32>>() {}
+    fn shadow<Join, T: Join<Output = bool>>() {}
+    fn ambiguous<T: Conflict<Output = usize>>() {}
+    fn run() {
+      use crate::RootHere as Join;
+      fn nested<T: Join<Output = ()>>() {}
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod api; mod base;",
+    "library/src/base.rs":"pub trait Root { type Output; }",
+    "library/src/api.rs":`pub use crate::base::Root;
+      pub trait Left: Root {}
+      pub trait Right: crate::base::Root {}
+      pub trait Combined<X> = Left + Right;
+      pub trait Other { type Output; }
+      pub trait Conflict: Other + Left {}`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>idx.resolvePathAt(file,source.indexOf(text));
+    const expected={file:join(root,"library/src/base.rs"),name:"Output",traitDeclaration:"Root",kind:"type"};
+    expect(idx.resolvePathAt(file,source.lastIndexOf("Output = u32"))).toMatchObject(expected);
+    expect(at("T::Output")).toMatchObject(expected);
+    expect(at("Self::Item")).toMatchObject({file,name:"Item",traitDeclaration:"LocalBound"});
+    expect(at("Output = ()")).toMatchObject({file,name:"Output",traitDeclaration:"RootHere"});
+    for (const text of ["Output = u8","Output = u32","Missing = u32","Output = bool"]) expect(at(text)).toBeUndefined();
+    expect(()=>at("Output = usize")).toThrow("關聯型別不明確");
+  });
+});
+
+test("compiler Interned and CodegenMethods bindings reach their original trait declarations",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    for (const [file,query,provider,trait,name] of [
+      ["rustc_type_ir/src/interner.rs","Value = RegionKind","rustc_type_ir/src/intern/mod.rs","Interned","Value"],
+      ["rustc_type_ir/src/interner.rs","Value = WithCachedTypeInfo","rustc_type_ir/src/intern/mod.rs","Interned","Value"],
+      ["rustc_type_ir/src/intern/mod.rs","Self::Value","rustc_type_ir/src/intern/mod.rs","Interned","Value"],
+      ["rustc_codegen_ssa/src/traits/builder.rs","FunctionSignature =","rustc_codegen_ssa/src/traits/backend.rs","BackendTypes","FunctionSignature"],
+    ]) {
+      const path=join(root,file);
+      expect(idx.resolvePathAt(path,readFileSync(path,"utf8").indexOf(query))).toMatchObject({
+        file:join(root,provider),traitDeclaration:trait,name,kind:"type"
+      });
+    }
+  }
+});

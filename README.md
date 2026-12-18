@@ -217,6 +217,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 當 `map` 緊接著把結果交給 `map`、`flat_map`、`filter_map` 或 `and_then` 的回呼時，查詢會檢查前一個閉包直接回傳的 enum 建構式或 `match` 分支。例如 [候選項篩選](compiler/rustc_trait_selection/src/traits/select/mod.rs) 的 `Ok(Some(...))` 與 `Ok(None)` 都指出成功值是 `Option`，因此能定位 `Result<Option<T>, E>` 上的 `transpose`。這項推斷假設上述方法採用標準的回呼語意，僅檢查單層泛型 enum 與名稱來源，尚未驗證完整型別或自訂同名方法的行為。
 
+使用 `bun tests/callback-audit.ts --bindings --expansions` 可查關聯型別約束。整樹抽查沿用上述來源和鎖檔設定，並加上 `--library=../rust/library --compiler-targets --test-entry=rustc_pattern_analysis/tests/intersection.rs` 來指定標準庫與共用測試模組的入口。對 `Interned<Self, Value = RegionKind<Self>>`，傳入 `Value` 的位置即可查到 `Interned` 的 `type Value;` 宣告。查詢會沿 trait 別名與父 trait 找出唯一來源，不驗證等號右側的型別。
+
 加上 `--qualified --expansions` 可改查 `<型別 as Trait>::成員`。例如 [SSA 後端](compiler/rustc_codegen_ssa/src/back/write.rs) 使用的 `<B as WriteBackendMethods>::TargetMachine` 會指向 [WriteBackendMethods 的宣告](compiler/rustc_codegen_ssa/src/traits/write.rs)。使用 `resolvePathAt` 時傳入開頭 `<` 的位置。查詢會依匯入、別名、可見性與 prelude 尋找明寫的 trait，回傳關聯型別、常數或方法的宣告。它不檢查接收型別是否符合全部約束，也不選擇實作。樣板裡的 `$crate` 會在展開時指向定義巨集的 crate，呼叫端匯入的同名 trait 不會取代它。
 
 `resolveQuotePathsAt` 可追蹤 synstructure 的 `bound_impl` 與 `gen_impl` 尾端直接產生的限定路徑。在產生的方法裡，每個套用 derive 的型別計一次，包含無欄位的 struct。對逐欄位產生的呼叫，仍依實際欄位數計算。

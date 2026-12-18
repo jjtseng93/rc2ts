@@ -3240,3 +3240,9 @@ Linux 兩架構另查 `--turbofish --expansions`，各有 6,290 筆展開可定�
 | `export interface Interned<I, Value> extends Copy, Hash, Eq, PartialEq { get(): Value; }` | 25.21% |
 
 僅試算字串，未產生 TS 或輔助檔，未跑 AOT。維持現行門檻。
+
+### 關聯型別約束與父 trait
+
+已支援在函式簽名與項目內追蹤 `Trait<Item = T>` 的 Item。從各 trait 定義所在的作用域解析父 trait，包含 `[const]` 與 CodegenMethods 這類 trait 別名。多條繼承路徑指向同一宣告時合併，指向不同宣告時保留歧義。
+
+Linux、Windows 各自的 ARM64 與 x64 抽查逐筆一致。1,065 處中直接定位 1,049 處，另有 9 處巨集樣板產生的 87 筆均可定位。剩下 rustc_arena 五處、rustc_ast 一處巨集以及 rustc_type_ir 一處未啟用的非 nightly 分支。相關測試 105 項、1,621 項斷言通過，嚴格型別檢查通過 313 檔。只改查詢與稽核，未產生 TS 或重跑 AOT。
