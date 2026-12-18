@@ -3,7 +3,7 @@ import { groups, item } from "./fragment";
 import { moduleIndex, modulePath } from "./modules";
 import { rustTokens } from "./rust";
 import { checkSimilarity } from "./similarity";
-import { translate } from "./translate";
+import { translateItems } from "./items";
 import { tupleFields } from "./tuple-enum";
 import { tokenMethods } from "./token-methods";
 import { unitEnum } from "./unit-enum";
@@ -11,7 +11,7 @@ import { unitEnum } from "./unit-enum";
 // The selected public data declarations form a single type graph. Keep
 // their discriminants in source order, even for variants not constructed yet.
 export function dataFragment(tokens:string[], enums:string[], records:string[], target:string,
-                             external:(path:string[])=>string, values:string[]=[]) {
+                             external:(path:string[])=>string, values:string[]=[], concrete?:ReadonlySet<string>) {
   const source:string[] = [], output:string[] = [];
   const fields = new Map(enums.map(name => {
     const def = item(tokens, "enum", name);
@@ -62,7 +62,7 @@ export function dataFragment(tokens:string[], enums:string[], records:string[], 
       return field([t]);
     }).join(" "));
   }
-  if (structs.length) output.push(translate(structs.join("\n"),target).trimEnd());
+  if (structs.length) output.push(translateItems(structs.join("\n"),modulePath(target,resolve(import.meta.dir,"compat")),undefined,undefined,undefined,concrete).trimEnd());
   const compat = modulePath(target,resolve(import.meta.dir,"parse-compat"));
   const bindings=values.slice();
   for (const type of imports) if (!values.includes(type)) bindings.push("type "+type);
@@ -87,7 +87,7 @@ export async function tokenFragment() {
     if (!def || !expected || def.file!==expected.file || def.inline.join("::")!==expected.inline.join("::"))
       throw new SyntaxError("無法確認來源 "+path.join("::"));
     return def.name;
-  },["match","Some","None","tag","cases","pairRules","_","returnNone","Span"]);
+  },["match","Some","None","tag","cases","pairRules","_","returnNone","Span"],new Set(["Token"]));
   const methods=tokenMethods(tokens);
   const ts=fragment.ts+"\n"+methods.ts;
   const report=checkSimilarity("rustc_ast/src/token.rs 片段",fragment.source+"\n"+methods.source,ts);

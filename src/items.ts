@@ -104,7 +104,7 @@ function enumLayouts(tokens: string[]) {
 }
 
 // A small subset of Rust items: enums and functions with tail if expressions.
-export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>): string {
+export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>, concrete?:ReadonlySet<string>): string {
   const configured = configure(input,resolveUse.cfg ?? hostCfg());
   const tokens = resolveUse.include?.(configured) ?? configured;
   if (tokens.includes("impl")) {
@@ -122,7 +122,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const plan=resolveUse.providerTypes && providerModule(tokens);
   if (plan) return resolveUse.providerTypes!(plan)+"\n\n"+plan.body;
   const hoisted: string[] = [];
-  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source, undefined, declarations);
+  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source, undefined, declarations, concrete);
   const output=[...hoisted,contents].join("\n");
   // Shared block imports can dominate a short module. Keep the Rust alias
   // when possible, then try native boolean signatures with identical JS.
@@ -163,7 +163,7 @@ export function matchesTraitType(ts:string,trait:string[],uses:Use[],resolver:Re
 }
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
-                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>): string {
+                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>, concrete?:ReadonlySet<string>): string {
   const input=tokens;
   if (tokens.includes("macro_rules")) tokens=expandUseMacros(tokens,resolveUse.cfg ?? hostCfg());
   let pos = 0;
@@ -2421,6 +2421,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     expect("}");
     expect("}");
+    // Reassigned records need a stable runtime class across recursive calls.
+    if (concrete?.has(name)) {
+      const args=params.map(p=>p.split(":")[0].trim());
+      if (args.length!==fields.length || fields.some((field,i)=>field!==args[i]))
+        throw new SyntaxError("建構欄位順序與參數不符 "+name);
+      return [
+        `export class ${name} {`,
+        `    constructor(${params.map(p=>"public "+p).join(", ")}) {}`,
+        `    static new(${params.join(", ")}): ${name} {`,
+        `        return new ${name}(${args.join(", ")});`,
+        "    }",
+        "}",
+      ].join("\n");
+    }
     // Keep distinct static call targets for Bun AOT. The interface supplies
     // the fields and the factory still returns an ordinary JS object.
     return [

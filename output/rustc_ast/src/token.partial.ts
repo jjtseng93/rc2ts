@@ -128,9 +128,10 @@ export interface Token {
     span: Span,
 }
 
-export abstract class Token {
+export class Token {
+    constructor(public kind: TokenKindValue, public span: Span) {}
     static new(kind: TokenKindValue, span: Span): Token {
-        return { kind, span };
+        return new Token(kind, span);
     }
 }
 

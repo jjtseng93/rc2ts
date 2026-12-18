@@ -9,6 +9,7 @@ test("AST token declarations and constructors regenerate from Rust",async()=>{
   const span={lo:10,hi:14};
   const ident=Token.new({tag:K.Ident,first:"名字",second:IdentKind.Normal},span);
   const lit=Token.new({tag:K.Literal,value:Lit.new(LitKind.Str,"中👩🏽‍💻",null)},span);
+  expect(ident).toBeInstanceOf(Token);
   expect(ident.kind).toEqual({tag:K.Ident,first:"名字",second:IdentKind.Normal});
   expect(lit.kind).toEqual({tag:K.Literal,value:{kind:LitKind.Str,symbol:"中👩🏽‍💻",suffix:null}});
   expect(Token.new(K.OpenParen,span).kind).toBe(K.OpenParen);

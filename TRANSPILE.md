@@ -4077,3 +4077,9 @@ D 保留 Lexer class 與 self 方法呼叫。最終候選的相似度為 **60.60
 `bun src/stream-fragment.ts` 從 tokenstream.rs 取得 TokenTree、Spacing、TokenStream、初始空串流、TokenTreeCursor、DelimSpan 和 DelimSpacing 的選定宣告及方法。具名位置欄位透過 Pair 和 Quad 類別保留，分支可用 instanceof。這個宣告群組只允許每一種欄位數量有唯一的變體。Vec 一旦交給非空共享串流，原本的 builder 就不能再 push。尚未實作 Arc 的寫入時複製或跨執行緒同步。輸出為了單獨測試也匯出 TokenTreeCursor，Rust 模組索引中的原始可見性不變。
 
 實際相似度 60.10%。最初物件加索引版本 causes 7。改為 class、以唯讀共享檢查代替凍結底層陣列後，tests/stream-aot.ts 使用 output/tsconfig.json 的 ARM64 原生 AOT causes 0、unknown 0，QEMU x64 Bun 與 ARM64 原生輸出同為 9 0 9 0。80 檔 strict 與三個測試檔 12 項通過。這次測試由建構子組出巢狀範例。仍需翻譯 rustc_parse 的遞迴呼叫，才能從 hello.rs 直接建立這個結構。
+
+### 可重新賦值的 Token 建構子
+
+在 tokentrees.rs 的遞迴預檢中，直接回傳物件的 Token.new 讓 Bun 無法追蹤 self.token 更新後的欄位。加入可選的具體 class 建構模式，要求 Rust 建構欄位與參數同名同序。僅 Token 啟用，保留 Token.new 呼叫。具名回傳欄位搭配此模式讓預檢的原因數由 15 降至 1，測試讀取 Literal 時以 tag 型別守衛代替額外的 in 檢查後清零。
+
+token.rs 片段相似度 60.69%。80 檔 strict 和 15 項測試通過。ast-token、token-methods、parse 三個 ARM64 Native AOT 測試 causes 0，與 QEMU x64 Bun 結果一致。
