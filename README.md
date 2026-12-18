@@ -305,6 +305,18 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 當呼叫形式為 `producer! { callback! }` 且能從程序巨集取得回呼參數，位置查詢會在呼叫端查找回呼並套用該組參數。`producer` 記錄產生參數的巨集，`selected` 列出回呼選到的規則。`imports[].modules` 記錄展開後的相對子模組路徑，讓 `super::*` 及一般匯入使用正確的模組作用域。例如 [query_vtables.rs](compiler/rustc_query_impl/src/query_vtables.rs) 的 `execute_query_incr` 從對應查詢的模組取得 `Key` 和 `Value`。
 
+自動盤點可執行下列指令。將 `$REGISTRY` 指向已解開的套件原始碼快取。將 `arm64` 改為 `x64` 可重跑另一個架構。
+
+```sh
+bun tests/macro-import-audit.ts --import-macros --arch=arm64 --json \
+  --compiler-targets --test-entry=rustc_pattern_analysis/tests/complexity.rs \
+  --library=../rust/library --registry="$REGISTRY" --lockfile=../rust/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock
+```
+
+`--import-macros` 從含有 `use` 的 `macro_rules!` 和具名 `macro` 開始，依原始碼拼寫反查直接呼叫、轉送及 `producer! { callback! }`。同一呼叫由外層及內層樣板重複回報時，只計一次。`unobservedTemplates` 是 `missing` 中沒有找到具體呼叫的樣板數。這個數量無法單獨區分未使用的分支與目前無法展開的分支。自動盤點仍可能漏掉改名、動態產生的名稱及任意程序巨集。
+
 巨集樣板內的呼叫可用 `resolveMacroPathsAt(file, offset, undefined, true)` 查詢。每個呼叫位置的 `invocationImports` 會保留該次具體參數所選的規則。執行 `bun tests/macro-import-audit.ts --macro=find_attr --arch=x64 --json` 並附上來源參數，可按呼叫名稱抽查整棵 compiler。這項抽查按原始碼拼寫搜尋，不追蹤改名後的其他拼寫。`$crate` 輔助呼叫由外層追蹤。未定位的呼叫或匯入都會計入 `missing`，無匯入的有效規則會獨立計入呼叫數。
 
 若樣板內的識別字是另一個巨集的模式引數，`resolveMacroPathsAt` 會追到接收方展開後的作用域。相同的樣板在兩處呼叫，可能因各自的區塊別名而對應到不同列舉。單次呼叫若將同一引數展開為多個互相衝突的變體，查詢會保留未決結果。

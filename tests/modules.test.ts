@@ -18607,3 +18607,23 @@ test("compiler pattern helpers reach the numeric field arm with an explicit inde
     }
   });
 });
+
+test("macro import inventory includes named macros and transitive wrappers",async()=>{
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":`
+    pub struct Value;
+    pub macro named() {{ use crate::Value; }}
+    macro_rules! leaf { () => {{ use crate::Value; }} }
+    macro_rules! middle { () => {{ leaf!() }} }
+    macro_rules! outer { () => {{ middle!() }} }
+    macro_rules! unrelated { () => {{ stringify!("use crate::Value;") }} }
+    fn f() { outer!(); named!(); }
+  `},async root=>{
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"macro-import-audit.ts"),"--import-macros","--json"],
+      {cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report.names).toEqual(["leaf","middle","named","outer"]);
+    expect(report.missing).toBe(0);
+    expect(report.providers).toBe(2);
+  });
+});

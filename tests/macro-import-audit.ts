@@ -3,15 +3,53 @@
 import {relative,resolve} from "node:path";
 import {moduleIndex} from "../src/modules";
 import {leadingSeparator,macroTemplateAt,pathIdentifier} from "../src/path-context";
-import {hostCfg,identifierName,rustTokens} from "../src/rust";
+import {groupEnd,hostCfg,identifierName,rustTokens} from "../src/rust";
 import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-options";
 
 const args=Bun.argv.slice(2);
 for(const arg of args)
-  if(!isSourceOption(arg) && !arg.startsWith("--arch=") && !arg.startsWith("--macro=") && arg!=="--json")
+  if(!isSourceOption(arg) && !arg.startsWith("--arch=") && !arg.startsWith("--macro=") && arg!=="--json" && arg!=="--import-macros")
     throw new Error("未知選項 "+arg);
 const names=new Set(args.filter(a=>a.startsWith("--macro=")).map(a=>identifierName(a.slice(8))));
-if(!names.size || ![...names].every(pathIdentifier)) throw new Error("需要 --macro=巨集名稱");
+const files=[...new Bun.Glob("**/*.rs").scanSync("compiler")].sort();
+const inventory=args.includes("--import-macros");
+if(inventory) {
+  // Discover by spelling, then let the module index check each concrete
+  // binding. Walk reverse call edges to include forwarding wrappers.
+  const wrappers=new Map<string,Set<string>>();
+  function forward(target:string,name:string) {
+    const parents=wrappers.get(target) ?? new Set<string>();
+    parents.add(name);
+    wrappers.set(target,parents);
+  }
+  for(const file of files) {
+    const source=await Bun.file(resolve("compiler",file)).text();
+    if(!source.includes("macro") && !source.includes("!")) continue;
+    const t=rustTokens(source);
+    for(let i=0;i<t.length;i++) {
+      // A producer invocation can supply a bare callback name, as in
+      // producer! { define_queries! }. The callback has no argument group.
+      if(t[i+1]==="!" && ["(","[","{"].includes(t[i+2]) && t[i+4]==="!" &&
+          [")","]","}"].includes(t[i+5]) && pathIdentifier(t[i]) && pathIdentifier(t[i+3]))
+        forward(identifierName(t[i+3]),identifierName(t[i]));
+      const named=t[i]==="macro";
+      if(!named && !(t[i]==="macro_rules" && t[i+1]==="!")) continue;
+      const open=i+(named ? 2 : 3);
+      if(!pathIdentifier(t[open-1]) || !["(","[","{"].includes(t[open])) continue;
+      const name=identifierName(t[open-1]);
+      let end=groupEnd(t,open);
+      if(named && t[open]==="(" && t[end]==="{") end=groupEnd(t,end);
+      for(let j=open+1;j<end;j++) {
+        if(t[j]==="use") names.add(name);
+        if(t[j+1]!=="!" || !pathIdentifier(t[j]) || !["(","[","{"].includes(t[j+2])) continue;
+        forward(identifierName(t[j]),name);
+      }
+      i=end-1;
+    }
+  }
+  for(const name of names) for(const parent of wrappers.get(name) ?? []) names.add(parent);
+}
+if(!inventory && !names.size || ![...names].every(pathIdentifier)) throw new Error("需要 --macro=巨集名稱");
 const arch=args.find(a=>a.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
 const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetOS),sources.macroFiles,sources.library,
@@ -28,7 +66,7 @@ function describe(result:Result,callOffset?:number,error?:string) {
 }
 type Site={file:string;offset:number;line:number;path:string;template:boolean;via?:{file:string;offset:number;call:number;located:boolean}[];calls:ReturnType<typeof describe>[]};
 const records:Site[]=[];
-for(const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
+for(const file of files) {
   const src=resolve("compiler",file),source=await Bun.file(src).text();
   if(![...names].some(name=>source.includes(name))) continue;
   const offsets:number[]=[],t=rustTokens(source,false,offsets);
@@ -68,7 +106,9 @@ const missing=records.filter(r=>(!r.calls.length && !r.via?.length) || r.calls.s
 const calls=records.flatMap(r=>r.calls.filter(c=>c.callOffset===undefined ||
   !r.via?.some(v=>v.file===r.file && v.offset===c.callOffset && v.located && c.located))),imports=calls.flatMap(c=>c.imports ?? []);
 const patterns=calls.flatMap(c=>c.patterns ?? []);
-const summary={arch,recursiveTemplates:records.filter(r=>r.via?.length).length,positions:records.length,templates:records.filter(r=>r.template).length,
+const summary={arch,...(inventory && {names:[...names].sort()}),
+  unobservedTemplates:missing.filter(r=>r.template && !r.calls.length && !r.via?.length).length,
+  recursiveTemplates:records.filter(r=>r.via?.length).length,positions:records.length,templates:records.filter(r=>r.template).length,
   missing:missing.length,calls:calls.length,located:calls.filter(c=>c.located).length,
   patternPaths:patterns.length,variants:patterns.filter(r=>r.variant).length,
   imports:imports.length,providers:imports.filter(r=>r.provider).length};

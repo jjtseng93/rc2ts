@@ -8091,13 +8091,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return result;
   }
 
+  function invocationRules(def:SymbolDef) {
+    if(def.macroRules?.length) return def.macroRules;
+    // Named macro items store their rules on the declaring module.
+    // An empty macro_rules definition must not pick up a namesake.
+    return def.expressionRules ?? def.macroRules ?? def.owner.rules.get(def.name) ?? [];
+  }
+
   function ruleImports(scope:Scope,root:SymbolDef) {
     const result:ReturnType<typeof importRows>=[];
     const pending=new Set([root]);
     for (const def of pending) {
       const origin=macroOrigin(def.owner.crate,scope.crate);
       const macro=rustPath(def.owner,def.name);
-      for(const [i,rule] of (def.macroRules?.length ? def.macroRules : def.expressionRules ?? []).entries()) {
+      for(const [i,rule] of invocationRules(def).entries()) {
         const {uses,helpers}=definingCrateImports(rule,origin,scope.crate.cfg);
         result.push(...importRows(scope,macro,i+1,uses));
         for(const name of helpers) {
@@ -8223,7 +8230,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if(seen.has(key)) return;
       if(depth>=128 || seen.size>=4096) { unresolved.add(macro); return; }
       seen.add(key);
-      const rules=def.macroRules?.length ? def.macroRules : def.expressionRules ?? [];
+      const rules=invocationRules(def);
       const origin=macroOrigin(def.owner.crate,scope.crate);
       const captures:{name:string;start:number;length:number}[]=[];
       const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin,
@@ -8331,7 +8338,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const forwarding=route && sink?.def.kind==="macro" && !sink.def.derive && !sink.def.proc?.attribute &&
       !sink.def.external && !sink.def.inferred ?
         {...field,...route,replay,consumer:pathResult(sink),ruleImports:ruleImports(scope,sink.def),
-          candidateRule:route.shape && attributeRule(route.shape,sink.def.macroRules?.length ? sink.def.macroRules : sink.def.expressionRules ?? [])} : undefined;
+          candidateRule:route.shape && attributeRule(route.shape,invocationRules(sink.def))} : undefined;
     return {attribute:pathResult(reference(def)),fn:context.fn[1],path:context.path,candidate,forwarding};
   }
 
