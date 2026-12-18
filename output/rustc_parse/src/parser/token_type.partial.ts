@@ -1,0 +1,280 @@
+import { TokenKind as K, type TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
+
+import type { Symbol } from "../../../../src/parse-compat";
+
+export enum TokenType {
+    Eq,
+    Lt,
+    Le,
+    EqEq,
+    Gt,
+    AndAnd,
+    OrOr,
+    Bang,
+    Tilde,
+    Plus,
+    Minus,
+    Star,
+    And,
+    Or,
+    At,
+    Dollar,
+    Dot,
+    DotDot,
+    DotDotDot,
+    DotDotEq,
+    Comma,
+    Semi,
+    Colon,
+    PathSep,
+    RArrow,
+    FatArrow,
+    Pound,
+    Question,
+    OpenParen,
+    CloseParen,
+    OpenBrace,
+    CloseBrace,
+    OpenBracket,
+    CloseBracket,
+    Eof,
+    Operator,
+    Ident,
+    Lifetime,
+    Path,
+    Type,
+    Const,
+    KwAs,
+    KwAsync,
+    KwAuto,
+    KwAwait,
+    KwBecome,
+    KwBox,
+    KwBreak,
+    KwCatch,
+    KwConst,
+    KwContinue,
+    KwContractEnsures,
+    KwContractRequires,
+    KwCrate,
+    KwDefault,
+    KwDyn,
+    KwElse,
+    KwEnum,
+    KwExtern,
+    KwFinal,
+    KwFn,
+    KwFor,
+    KwGen,
+    KwIf,
+    KwImpl,
+    KwIn,
+    KwLet,
+    KwLoop,
+    KwMacro,
+    KwMacroRules,
+    KwMatch,
+    KwMod,
+    KwMove,
+    KwMut,
+    KwPin,
+    KwPub,
+    KwRaw,
+    KwRef,
+    KwReturn,
+    KwReuse,
+    KwSafe,
+    KwSelfUpper,
+    KwStatic,
+    KwStruct,
+    KwSuper,
+    KwTrait,
+    KwTry,
+    KwType,
+    KwUnderscore,
+    KwUnsafe,
+    KwUse,
+    KwWhere,
+    KwWhile,
+    KwYield,
+    SymAttSyntax,
+    SymBikeshed,
+    SymClobberAbi,
+    SymInlateout,
+    SymInout,
+    SymIs,
+    SymLabel,
+    SymLateout,
+    SymMayUnwind,
+    SymNomem,
+    SymNoreturn,
+    SymNostack,
+    SymNull,
+    SymOptions,
+    SymOut,
+    SymPin,
+    SymPreservesFlags,
+    SymPure,
+    SymReadonly,
+    SymSym,
+}
+
+export interface ExpTokenPair {
+    tok: TokenKind,
+    token_type: TokenType,
+}
+
+export interface ExpKeywordPair {
+    kw: Symbol,
+    token_type: TokenType,
+}
+
+const T = TokenType;
+const tok = 0, kw = 1, sym = 2;
+const tokens = new Map(Object.entries(K));
+const types = new Map(Object.entries(TokenType));
+function exp(rule: typeof tok, name: string): ExpTokenPair;
+function exp(rule: typeof kw | typeof sym, name: Symbol, token_type: TokenType): ExpKeywordPair;
+function exp(rule: number, name: string, token_type?: TokenType): ExpTokenPair | ExpKeywordPair {
+    if (rule === tok) {
+        const kind = tokens.get(name), type = types.get(name);
+        if (typeof kind !== "number" || typeof type !== "number") throw Error(name);
+        return { tok: kind as Extract<TokenKind, number>, token_type: type };
+    }
+    if (token_type === undefined) throw Error(name);
+    return { kw: name, token_type };
+}
+
+const pairs = {
+    Eq: exp(tok, "Eq"),
+    Lt: exp(tok, "Lt"),
+    Le: exp(tok, "Le"),
+    EqEq: exp(tok, "EqEq"),
+    Gt: exp(tok, "Gt"),
+    AndAnd: exp(tok, "AndAnd"),
+    OrOr: exp(tok, "OrOr"),
+    Bang: exp(tok, "Bang"),
+    Tilde: exp(tok, "Tilde"),
+    Plus: exp(tok, "Plus"),
+    Minus: exp(tok, "Minus"),
+    Star: exp(tok, "Star"),
+    And: exp(tok, "And"),
+    Or: exp(tok, "Or"),
+    At: exp(tok, "At"),
+    Dollar: exp(tok, "Dollar"),
+    Dot: exp(tok, "Dot"),
+    DotDot: exp(tok, "DotDot"),
+    DotDotDot: exp(tok, "DotDotDot"),
+    DotDotEq: exp(tok, "DotDotEq"),
+    Comma: exp(tok, "Comma"),
+    Semi: exp(tok, "Semi"),
+    Colon: exp(tok, "Colon"),
+    PathSep: exp(tok, "PathSep"),
+    RArrow: exp(tok, "RArrow"),
+    FatArrow: exp(tok, "FatArrow"),
+    Pound: exp(tok, "Pound"),
+    Question: exp(tok, "Question"),
+    Eof: exp(tok, "Eof"),
+    OpenParen: exp(tok, "OpenParen"),
+    OpenBrace: exp(tok, "OpenBrace"),
+    OpenBracket: exp(tok, "OpenBracket"),
+    CloseParen: exp(tok, "CloseParen"),
+    CloseBrace: exp(tok, "CloseBrace"),
+    CloseBracket: exp(tok, "CloseBracket"),
+    As: exp(kw, "as", T.KwAs),
+    Async: exp(kw, "async", T.KwAsync),
+    Auto: exp(kw, "auto", T.KwAuto),
+    Await: exp(kw, "await", T.KwAwait),
+    Become: exp(kw, "become", T.KwBecome),
+    Box: exp(kw, "box", T.KwBox),
+    Break: exp(kw, "break", T.KwBreak),
+    Catch: exp(kw, "catch", T.KwCatch),
+    Const: exp(kw, "const", T.KwConst),
+    Continue: exp(kw, "continue", T.KwContinue),
+    ContractEnsures: exp(kw, "contract_ensures", T.KwContractEnsures),
+    ContractRequires: exp(kw, "contract_requires", T.KwContractRequires),
+    Crate: exp(kw, "crate", T.KwCrate),
+    Default: exp(kw, "default", T.KwDefault),
+    Dyn: exp(kw, "dyn", T.KwDyn),
+    Else: exp(kw, "else", T.KwElse),
+    Enum: exp(kw, "enum", T.KwEnum),
+    Extern: exp(kw, "extern", T.KwExtern),
+    Fn: exp(kw, "fn", T.KwFn),
+    For: exp(kw, "for", T.KwFor),
+    Final: exp(kw, "final", T.KwFinal),
+    Gen: exp(kw, "gen", T.KwGen),
+    If: exp(kw, "if", T.KwIf),
+    Impl: exp(kw, "impl", T.KwImpl),
+    In: exp(kw, "in", T.KwIn),
+    Let: exp(kw, "let", T.KwLet),
+    Loop: exp(kw, "loop", T.KwLoop),
+    Macro: exp(kw, "macro", T.KwMacro),
+    MacroRules: exp(kw, "macro_rules", T.KwMacroRules),
+    Match: exp(kw, "match", T.KwMatch),
+    Mod: exp(kw, "mod", T.KwMod),
+    Move: exp(kw, "move", T.KwMove),
+    Mut: exp(kw, "mut", T.KwMut),
+    Pin: exp(kw, "pin", T.KwMut),
+    Pub: exp(kw, "pub", T.KwPub),
+    Raw: exp(kw, "raw", T.KwRaw),
+    Ref: exp(kw, "ref", T.KwRef),
+    Return: exp(kw, "return", T.KwReturn),
+    Reuse: exp(kw, "reuse", T.KwReuse),
+    Safe: exp(kw, "safe", T.KwSafe),
+    SelfUpper: exp(kw, "Self", T.KwSelfUpper),
+    Static: exp(kw, "static", T.KwStatic),
+    Struct: exp(kw, "struct", T.KwStruct),
+    Super: exp(kw, "super", T.KwSuper),
+    Trait: exp(kw, "trait", T.KwTrait),
+    Try: exp(kw, "try", T.KwTry),
+    Type: exp(kw, "type", T.KwType),
+    Underscore: exp(kw, "_", T.KwUnderscore),
+    Unsafe: exp(kw, "unsafe", T.KwUnsafe),
+    Use: exp(kw, "use", T.KwUse),
+    Where: exp(kw, "where", T.KwWhere),
+    While: exp(kw, "while", T.KwWhile),
+    Yield: exp(kw, "yield", T.KwYield),
+    AttSyntax: exp(sym, "att_syntax", T.SymAttSyntax),
+    Bikeshed: exp(sym, "bikeshed", T.SymBikeshed),
+    ClobberAbi: exp(sym, "clobber_abi", T.SymClobberAbi),
+    Inlateout: exp(sym, "inlateout", T.SymInlateout),
+    Inout: exp(sym, "inout", T.SymInout),
+    Is: exp(sym, "is", T.SymIs),
+    Label: exp(sym, "label", T.SymLabel),
+    Lateout: exp(sym, "lateout", T.SymLateout),
+    MayUnwind: exp(sym, "may_unwind", T.SymMayUnwind),
+    Nomem: exp(sym, "nomem", T.SymNomem),
+    Noreturn: exp(sym, "noreturn", T.SymNoreturn),
+    Nostack: exp(sym, "nostack", T.SymNostack),
+    Null: exp(sym, "null", T.SymNull),
+    Options: exp(sym, "options", T.SymOptions),
+    Out: exp(sym, "out", T.SymOut),
+    PreservesFlags: exp(sym, "preserves_flags", T.SymPreservesFlags),
+    Pure: exp(sym, "pure", T.SymPure),
+    Readonly: exp(sym, "readonly", T.SymReadonly),
+    Sym: exp(sym, "sym", T.SymSym),
+};
+export { pairs as exp };
+
+export class TokenTypeSet {
+    constructor(private _0: bigint) {}
+    public static new(): TokenTypeSet {
+        return new TokenTypeSet(0n);
+    }
+    public is_empty(): boolean {
+        let self = this;
+        return self._0 === 0n;
+    }
+    public insert(token_type: TokenType) {
+        let self = this;
+        self._0 = self._0 | (1n << BigInt(token_type));
+    }
+    public clear() {
+        let self = this;
+        self._0 = 0n;
+    }
+    public contains(token_type: TokenType): boolean {
+        let self = this;
+        return (self._0 & (1n << BigInt(token_type))) !== 0n;
+    }
+}

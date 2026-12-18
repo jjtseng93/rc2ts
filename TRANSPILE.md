@@ -4109,3 +4109,9 @@ token.rs 片段相似度 60.69%。80 檔 strict 和 15 項測試通過。ast-tok
 rustc_lexer 會先由 c_or_byte_string 檢查兩個預讀字元和可選的字元常值回呼，再決定是否交給 ident_or_unknown_prefix。加入三欄位 match 的字元、萬用、Some 同名綁定和聯集模式翻譯。個別產生 byte 與 C 字串建構閉包時，mk_kind 呼叫出現一筆 unknown-callee。改為每個同名欄位共用一個泛型建構函式，維持原本的函式參數與呼叫位置。
 
 rustc_lexer 片段 61.30%。重建五個片段，86 檔 strict 和 55 項測試通過。lexer、parse、tree、cursor 的 ARM64 Native AOT 均為 causes 0、unknown 0、guarded 0。ARM64 原生檔與 QEMU x64 Bun 對 b、c中文、emoji 與初階 byte/C 字串切詞結果相同。byte/C 字串僅完成 rustc_lexer 的普通雙引號分支，rustc_parse 尚未支援其常值。單引號和 raw 字串仍在未翻譯方法處停止。
+
+### Parser 的 exp! 與預期 token 位元集合
+
+`bun src/token-type-fragment.ts` 產生 rustc_parse/src/parser/token_type.partial.ts。選取 TokenType、兩個 ExpPair 結構、exp! 巨集及 TokenTypeSet 的 new、is_empty、insert、clear、contains。114 個 TokenType 依上游順序編號，以 bigint 保留 u128 位元集合高位。只轉譯目前這組單一識別字巨集比對和三種 helper。從 rustc_span/src/symbol.rs 的 symbols! 找出關鍵字和符號字串，於載入時建立 exp 表。上游 Pin 有兩條比對，第一條指定 KwMut，依序選取後面的 SymPin 不會覆蓋它。
+
+初版將 token 與診斷類型分別指定，為 54.32%。保留 exp(tok, …)、exp(kw, …)、exp(sym, …) 的參數個數與規則，達 60.15%。三項測試共 382 個斷言，涵蓋所有位元與修改 Pin 第一條規則。90 檔 strict 通過，ARM64 Native AOT causes 0、unknown 0、guarded 0，與 QEMU x64 Bun 同為 fn sym 113 true。尚未翻譯迭代器與完整錯誤訊息。目前預期項目尚未整合進 Parser 的 check 和 eat。
