@@ -1,4 +1,4 @@
-import { associatedBinding } from "../src/path-context";
+import { associatedBinding, pathContext } from "../src/path-context";
 import { guardedCall, matchesInner } from "../src/guarded-call";
 import { builderActions } from "../src/field-method";
 import { pairedRecord, recordMethods } from "../src/record-method";
@@ -15328,4 +15328,48 @@ test("type annotations select an imported struct alongside a function even throu
     for (const call of source.matchAll(/\bId(?:ent)?\(\)/g))
       expect(index.resolvePathAt(file,call.index)?.kind).toBe("fn");
   });
+});
+
+test("qualified type paths in variants, callbacks, arrays and tuples select types without capturing expressions",async()=>{
+  const source=`enum Entry {
+      Pair(u8, renamed::Ident),
+      Record { field: renamed::Ident },
+    }
+    struct Wrapped(renamed::Ident);
+    type Visitor = fn(u8, &mut Vec<renamed::Ident>);
+    type Map = Result<(u8, bool), (&'static renamed::Ident, bool)>;
+    fn read(xs: &[renamed::Ident], ys: [renamed::Ident; 1]) {
+      let _: (u8, renamed::Ident) = (1, renamed::Ident());
+      let _: Result<(), (renamed::Ident, u8)> = Err((renamed::Ident(), 1));
+      let _ = [renamed::Ident(); 1];
+      let _ = Entry::Record { field: renamed::Ident() };
+      let _ = Entry::Pair(1, renamed::Ident());
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"mod leaf { pub struct Ident { pub x: u8 } } pub use leaf::Ident; pub fn Ident() -> Ident { Ident { x: 0 } }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const kinds=[...source.matchAll(/renamed::Ident/g)].map(site=>index.resolvePathAt(file,site.index)?.kind);
+    expect(kinds).toEqual(["struct","struct","struct","struct","struct","struct","struct",
+      "struct","fn","struct","fn","fn","fn","fn"]);
+  });
+});
+
+test("compiler qualified syn::Ident sites in type IR and diagnostic macros are type positions",()=>{
+  const paths=[
+    "rustc_type_ir_macros/src/lib.rs",
+    ...["message","subdiagnostic","utils"].map(name=>"rustc_macros/src/diagnostics/"+name+".rs")
+  ];
+  for (const arch of ["arm64","x64"]) {
+    const flags=hostCfg(arch);
+    for (const path of paths) {
+      const source=readFileSync(join(process.cwd(),"compiler",path),"utf8");
+      const sites=[...source.matchAll(/\bsyn::Ident\b/g)];
+      expect(sites.length).toBeGreaterThan(0);
+      for (const site of sites)
+        expect(pathContext(source,site.index,flags)).toMatchObject({path:["syn","Ident"],typePosition:true});
+    }
+  }
 });

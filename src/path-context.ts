@@ -336,23 +336,40 @@ export function definingMacroCall(t:string[],at:number) {
 // A colon in a record literal introduces an expression. Only use the
 // type namespace for recognized declarations and signature annotations.
 function annotatedType(t:string[],at:number,headers:NonNullable<ReturnType<typeof enclosingHeaders>>) {
+  const declaration=(level:number)=>{
+    const header=headers.at(level);
+    return header && header.tokens[headerStart(header.tokens)];
+  };
+  // The variant immediately follows the enum's opening brace, another
+  // variant, or an attribute. A call in a discriminant is an expression.
+  function variant(open:number,level:number) {
+    return declaration(level)==="enum" && ["{",",","]"].includes(t[open-2]);
+  }
   let i=at-1;
   while (i>=0) {
     if (t[i]==="mut" || t[i]==="const" && t[i-1]==="*") i--;
     if (t[i-1]==="'") i-=2;
     if (["&","&&","*"].includes(t[i])) { i--; continue; }
-    // Walk out of nominal generic arguments, including earlier nested
-    // arguments in Result<Option<T>, Ident>. Stop at expression boundaries.
+    // Skip completed sibling types to find the enclosing tuple, function
+    // parameter list or generic arguments. Do not cross an array length.
     if (t[i]===",") {
-      let depth=0;
-      while (--i>=0 && ![";","{","}","(",")",":","="].includes(t[i])) {
-        if (t[i]===">") depth++;
-        if (t[i]==="<") {
-          if (!depth) break;
-          depth--;
-        }
+      const closers:Record<string,string>={")":"(","]":"[",">":"<","}":"{"};
+      const stack:string[]=[];
+      while (--i>=0) {
+        const token=t[i];
+        if (Object.hasOwn(closers,token)) stack.push(closers[token]);
+        else if (["(","[","<","{"].includes(token)) {
+          if (!stack.length) break;
+          if (stack.pop()!==token) return false;
+        } else if (!stack.length && [";",":","="].includes(token)) return false;
       }
-      if (t[i]!=="<") return false;
+      if (t[i]!=="<" && t[i]!=="(") return false;
+    }
+    if (t[i]==="[") { i--; continue; }
+    if (t[i]==="(") {
+      if (t[i-1]==="fn" || t[i-2]==="struct" || variant(i,-1)) return true;
+      i--;
+      continue;
     }
     if (t[i]!=="<" || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i-1] ?? "")) break;
     i-=2;
@@ -362,7 +379,7 @@ function annotatedType(t:string[],at:number,headers:NonNullable<ReturnType<typeo
   if (t[i]==="=") return t[i-2]==="type";
   if (t[i]!==":") return false;
   const header=headers.at(-1);
-  if (header && (header.open===-1 || ["struct","union","enum"].includes(header.tokens[headerStart(header.tokens)]))) return true;
+  if (header && (header.open===-1 || ["struct","union"].includes(declaration(-1)!) || variant(header.open,-2))) return true;
   if (t[i-2]==="mut") i--;
   return ["let","const","static"].includes(t[i-2]);
 }
