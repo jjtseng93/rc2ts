@@ -4209,3 +4209,9 @@ PResult 以成功值表示，失敗拋出 SyntaxError，尚未翻譯錯誤復原
 ast.rs 片段 60.37%，加入 Const、Safety、CoroutineKind、CoroutineMarker、ConstItem、TraitAlias 和 Extern、VisibilityKind、Defaultness 的無資料變體。parser/mod.rs 從 59.87% 改為透過共用相容層匯入既有 Case、以 Span 查版本後 60.09%。支援 const 閉包與區塊的前瞻排除、async、Rust 2024 gen、safe 和 unsafe。顯式 extern 尚未實作，遇到時拋錯。只取未展開 token 的原始 span。大小寫復原限 ASCII，只記簡化診斷。部分 lexer 尚不接受 r#FN，測試直接傳入 Raw token 驗證解析器不會將它當成關鍵字。
 
 原生 AOT 在修飾語和陳述式共用 data 時出現一個 unknown-object，改以 span 欄位保存修飾語位置後 causes 0、unknown 0、guarded 0、proven 463。123 檔 strict、4 個測試檔 24 項通過。五組輸入在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 結果一致。
+
+### 解析函式宣告與本體
+
+`bun src/function-fragment.ts` 翻譯 function.rs 的 parse_fn、parse_fn_front_matter、parse_fn_decl、parse_fn_params 與 parse_fn_body，片段 65.06%。parse_fn 以具名欄位傳回 ident、sig、generics、contract 及 body。簽名與區塊使用不同範圍，分號原型會延長簽名，進入區塊後用 finally 還原 in_fn_body。測試入口只呼叫一次 parse_fn，目前仍由測試提供自由函式設定和繼承可見性，尚未接上 item.rs。非空參數、屬性、巨集替換和大部分錯誤診斷仍未翻譯。測試函式內失敗路徑時發現數字字面值會先在部分 lexer 報錯，改用識別字運算式確認確實到達區塊解析器。
+
+展開陣列呼叫 attrs.push 時原生 AOT causes 6。改成按順序逐項 push 後 causes 0、unknown 0、guarded 0、proven 468。126 檔 strict，17 個測試檔 101 項通過，含連續函式、簽名、原型與失敗還原測試。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 五組輸出一致。hello.rs 的 fn 簽名 [0,9)，函式區塊 [10,44)，目前只取得巨集 AST。

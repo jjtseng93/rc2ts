@@ -21,7 +21,10 @@ export {DUMMY_NODE_ID} from "./ast";
 
 // Both Rust closures reach the same FnMut call in parse_seq_to_before_tokens.
 // A single closure body lets the native compiler resolve that call.
+type TypeParser={parse_ty():import("../output/rustc_ast/src/ast.partial").Ty};
+export function parseElement(kind:"Param"):(p:TypeParser)=>never;
+export function parseElement(kind:"Ty"):(p:TypeParser)=>ReturnType<TypeParser["parse_ty"]>;
 export function parseElement(kind:"Ty"|"Param") {
-  return (p:{parse_ty():import("../output/rustc_ast/src/ast.partial").Ty})=>
+  return (p:TypeParser)=>
     kind==="Ty" ? p.parse_ty() : err();
 }
