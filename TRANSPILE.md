@@ -3806,3 +3806,9 @@ Linux arm64 和 x64 各三處都追到 instrument_precise 和 instrument_specula
 原始碼位置查詢已能追蹤模式參數，巨集樣板內同樣的參數卻可能只查到呼叫方的同名變體。現在保留內層呼叫及引數位置，依每次展開使用的巨集規則和區塊別名定位。測試中，同一樣板的兩個呼叫分別由 Kind 與 Other 提供 Same、Tuple，停用的第三處不計。
 
 Linux arm64、x64 各抽查 find_attr 和 rustc_with_all_queries，266 次呼叫、6,292 個匯入及 269 個變體均找到來源。7 項相關測試及 317 檔嚴格型別檢查通過。查詢變更沒有新增 TS 或 AOT 結果。
+
+## 2026-12-18 · 巨集混合群組匯入（已解決）
+
+在 compiler 內抽取含 use 的 macro_rules 名稱共 20 個，依呼叫拼寫擴大稽核。原本只看 use 的第一個 token 判斷來源，導致 declare_lint 同 crate 展開時無法解析群組內的 $crate。現在逐一保留每個葉節點的定義端與呼叫端，未展開的規則仍只列固定定義端匯入。
+
+Linux arm64、x64 各 700 個位置中待查數從 210 降至 57，declare_lint 的 260 處都能解析。新增 918 個已定位匯入。其餘涉及 pats、provide_one 與 sty_debug_print，含未觀察到具體呼叫的樣板。6 項測試共 158 個斷言及 317 檔型別檢查通過。未變動 TS 產生器。

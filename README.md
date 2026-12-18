@@ -291,6 +291,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 `resolveMacroRuleImports(file, path)` 可按規則查詢巨集內固定的 `use $crate::…`，也會跟進直接接收 tt 參數的同 crate 輔助巨集。JSON 的 `attributeInputs[].forwarding.ruleImports` 列出巨集、從 1 開始的規則編號、別名和來源。不同規則可能互斥，因此不會將這些名稱加入呼叫端作用域。
 
+群組匯入會逐項辨認來源，例如 `use { $crate::Item, crate::Local, ::external::Other };`。第一項跟著巨集定義端，第二項跟著呼叫端，第三項從外部套件查找。
+
 有具體參數時，使用 `resolveMacroInvocationImports(file, path, rustTokens(args))`。傳入巨集外層括號內的 Rust 原始碼。結果列出選中的規則 `selected`、展開後的匯入 `imports` 和無法繼續解析的輔助巨集 `unresolved`。同一巨集的相同參數只追蹤一次。此查詢追蹤直接的 `$crate::name!` 呼叫，未涵蓋任意程序巨集或所有 Rust 表達式。
 
 `resolveMacroInvocationImportsAt(file, offset)` 可直接傳入巨集路徑起點的 JavaScript 字串索引。它會從 Rust 原始碼擷取參數，依區塊內的 use 別名、macro_rules 宣告順序、子模組宣告時可見的巨集和 cfg 選擇定義。

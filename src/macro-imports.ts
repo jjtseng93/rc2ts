@@ -36,17 +36,29 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     }
     const start=tokens[i]==="pub" ? visibility(tokens,i).end : i;
     if(tokens[start]==="use" && tokens[start+1]!=="<" &&
-        (expanded || tokens[start+1]==="$" && tokens[start+2]==="crate")) {
+        (expanded || tokens[start+1]==="{" || tokens[start+1]==="$" && tokens[start+2]==="crate")) {
       const end=itemEnd(tokens,start);
-      const root=expanded ? site(tokens[start+1]) : origin;
-      const tail=tokens.slice(start+(expanded ? (root ? 2 : 1) : 3),end);
-      if(!tail.includes("$") && tokens[end-1]===";") {
-        const statement=[...tokens.slice(attrs ?? i,start+1),...(root ? [root] : []),...tail];
-        const configured=configure(original ? statement.map(t=>t===argumentMarker ? original : t) : statement,flags,true);
+      // Preserve hygiene per leaf, including mixed groups such as
+      // use { $crate::Item, crate::Local, ::external::Other }.
+      const local="$crate:";
+      const statement=tokens.slice(attrs ?? i,start+1);
+      for(let j=start+1;j<end;j++) {
+        if(!expanded && tokens[j]==="$" && tokens[j+1]==="crate") {
+          statement.push(origin==="crate" ? local : origin);
+          j++;
+        } else if(tokens[j]==="$crate") statement.push(local);
+        else statement.push(tokens[j]===argumentMarker && original ? original : tokens[j]);
+      }
+      if(!statement.includes("$") && tokens[end-1]===";") {
+        const configured=configure(statement,flags,true);
         const entries:Directives={uses:[],modules:[]};
         if(configured.length) readDirective(configured,0,entries);
-        for(const item of entries.uses)
+        for(const item of entries.uses) {
+          const root=site(item.path[0]);
+          if(!expanded && !root) continue;
+          if(root===local) item.path[0]="crate";
           uses.push({...item,ordinary:!root,modules:modules.length ? modules.map(m=>m.name) : undefined});
+        }
       }
       i=end;
       attrs=undefined;

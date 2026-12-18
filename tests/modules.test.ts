@@ -18426,3 +18426,30 @@ test("concrete macro imports distinguish ordinary aliases, defining crate paths 
     expect(at("direct!()")?.imports[0]?.provider).toBe(join(root,"library/src/lib.rs"));
   });
 });
+
+test("mixed grouped imports keep each macro leaf's crate origin",async()=>{
+  const source=`
+    pub struct Local;
+    #[macro_export] macro_rules! local_group {
+      () => {{ use { $crate::{Local as Origin}, crate::Local as Here, ::renamed::Kind }; }};
+    }
+    fn run() { local_group!(); renamed::external_group!(); }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct Kind;
+      #[macro_export] macro_rules! external_group {
+        () => {{ use { $crate::{Kind as Origin}, crate::Local as Here, ::renamed::Kind }; }};
+      }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),lib=join(root,"library/src/lib.rs"),idx=moduleIndex(root,out);
+    for(const [path,origin,provider] of [["local_group","Local",file],["renamed::external_group","Kind",lib]]) {
+      const result=idx.resolveMacroInvocationImportsAt(file,source.indexOf(path+"!()"));
+      expect(result?.imports.map(r=>[r.path,r.provider])).toEqual([
+        [["$crate",origin],provider],[["crate","Local"],file],[["","renamed","Kind"],lib]
+      ]);
+      expect(idx.resolveMacroRuleImports(file,path.split("::"))?.map(r=>[r.path,r.provider]))
+        .toEqual([[["$crate",origin],provider]]);
+    }
+  });
+});
