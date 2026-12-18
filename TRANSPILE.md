@@ -4041,3 +4041,13 @@ Linux arm64、x64 各有 48 處樣板指令、68 個匯入名稱。兩份逐位�
 暫存候選通過 Bun strict 和 ARM64 原生實跑。以非零來源起點 8、A中👩🏽‍💻! 驗證三種切片和六個錯誤位置。C 的一筆原因來自測試入口的輸入值，在入口明確轉為 String 後 causes 為 0，仍有 4 個未知呼叫。未測這三個候選的 x64。尚未寫入翻譯規則或產物。
 
 單獨的片段有四個短方法，類別初始化、型別匯入、Rust 生命週期和位元組範圍語法佔比較大。建議沿用 B 的實例呼叫，連同真正使用這些方法的 next_token_from_cursor 等上游程式碼重新預檢，保留 60% 與 causes 0 的門檻。尚未驗證較完整版本能否達標。
+
+### 2026-12-18 · D 的 Hello World 路徑預檢通過
+
+D 保留 Lexer class 與 self 方法呼叫。最終候選的相似度為 **60.60%**（未四捨五入為 0.6059967205434528）。Bun strict 通過，ARM64 Bun 1.4.6 Native AOT 的 --no-script --explain=json 報告為 causes 0、unknown 0、guarded 0、proven 59。
+
+比對 rustc_parse/src/lexer/mod.rs 的相關 use、六個 Lexer 欄位、mk_sp、next_token_from_cursor 的空白、識別字、一般字串、27 個標點及 EOF 分支、ident、cook_lexer_literal 的 Str 分支、四個取字串方法、symbol_from_to、cook_quoted 的內容切片與符號選取、nfc_normalize。兩側計入對應匯入，排除註解、空白與 Rust 屬性。相容層、詞法模組、AST 型別模組與測試碼另計。沒有計入完整診斷、轉義檢查或其他 token 分支。
+
+初版 switch 為 54.41%、causes 7。改用交錯的數值鍵值陣列，在原 match 位置呼叫 lookup，依序找出相符的標點。回傳的 tuple 改用具名欄位。測試對每個帶資料的變體各自檢查 typeof 和 tag，避免 Bun 把其他數字分支視為物件。初測 60.59% 曾簡化 Rust 尾端的符號選取。恢復該段原文與 symbol_from_to，TS 也保留 suffix 的區域 string 綁定與條件分支後，得到上述最終分數。
+
+用已提交的 rustc_lexer 片段、暫存的 AST 型別與手寫候選進行預檢。ARM64 Bun、ARM64 原生執行檔和 QEMU x64 Bun 1.4.5 的 token、位置與空白標記逐行一致。examples/hello.rs 產生 12 個非空白 token 和 EOF，來源起點 8 時，字串含引號範圍為 [33,48)，EOF 在 53。另驗證「中👩🏽‍💻」含引號為 20 bytes。x64 未建置原生 AOT。尚未整合通用翻譯規則，完整檔案數不變。查表版本每次會建立陣列，未測吞吐量。
