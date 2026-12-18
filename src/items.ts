@@ -261,13 +261,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       globReferences.add(root);
     return parts;
   }
-  const privateGlobs=uses.filter(u=>u.glob && !u.vis);
+  const typeGlobs=uses.filter(u=>u.glob);
+  const privateGlobs=typeGlobs.filter(u=>!u.vis);
   const mixedGlobs=privateGlobs.length && !nested.length && uses.some(u=>u.selfImport && !u.vis);
   const implicitTypes=new Set<string>();
   function importedTypeName(name:string) {
     if (implicitTypes.has(name)) return true;
     if (bindings.has(name)) return uses.some(u=>!u.glob && u.local===name);
-    if (privateGlobs.length && resolveUse.globType?.(name,nested,privateGlobs)) return true;
+    if (typeGlobs.length && resolveUse.globType?.(name,nested,typeGlobs)) return true;
     if (typeParams.has(name) || !/^[A-Za-z_]\w*$/.test(name)) return false;
     const binding=resolveUse.implicitType?.(name,nested);
     if (!binding) return false;
@@ -5063,7 +5064,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       referenced.add(name);
     }
     directives.valueUses=referenced;
-    if (privateGlobs.length) directives.globReferences=globReferences;
+    if (typeGlobs.length) directives.globReferences=globReferences;
     directives.lifetimeUses=lifetimeUses;
     directives.typeUses=typeUses;
     directives.traitTypes=traitTypes;

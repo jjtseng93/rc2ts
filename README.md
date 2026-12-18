@@ -494,6 +494,8 @@ bun -e 'import {ef_avr_arch} from "./output/rustc_target/src/spec/base/avr"; con
 import type { CandidateStep, MethodAutoderefBadTy, MethodAutoderefStepsResult } from "rustc_trait_selection/traits/query/method_autoderef";
 ```
 
+`pub use module::*` 與 `pub(crate) use module::*` 引入的型別和 trait 可直接用於本模組的型別簽名與 `impl`。產生 TS 時仍保留再匯出。不同萬用匯入帶入同名型別時，明確的具名匯入優先，若使用時仍有歧義則回報衝突。
+
 使用既有的轉送檔時，翻譯器會比對來源模組、原始名稱和轉送名稱。若其中一項與目前 Rust 定義不符，翻譯器會停止這次匯入，避免引用舊名稱。
 
 目前支援的欄位包括部分公開純量、靜態字串及同一模組內共用單一生命週期的結構借用。例如 `&'tcx [CandidateStep<'tcx>]` 對應 `readonly CandidateStep[]`，可選借用對應 `T | null`。未支援的欄位會省略，尚未檢查 Rust 的借用規則。

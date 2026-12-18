@@ -16965,3 +16965,53 @@ test.skipIf(!existsSync("../rust/library/std_detect/src/lib.rs"))("ARM64 and x64
     expect(idx.resolvePath(file,["std_detect",macro])).toBeUndefined();
   }
 },60000);
+
+test("reexported trait globs supply local impl types while retaining the public API",async()=>{
+  for (const vis of ["pub","pub(crate)"]) await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub trait Api { fn call(&self); } pub trait Other { fn next(&self); }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":vis+" use renamed::*; pub enum Target { One, Two } impl Api for Target { fn call(&self) {} }",
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out),outputs=new Map<string,string>();
+    const base=join(src,"library/src/lib.rs"),file=join(src,"app/src/lib.rs");
+    function render(f:string) {
+      return translate(readFileSync(f,"utf8"),idx.target(f),idx.resolver(f,idx.target(f),p=>outputs.get(p),true));
+    }
+    outputs.set(base,render(base));
+    const ts=render(file);
+    expect(ts).toContain("ThisType<Target>");
+    expect(ts).toContain('import { type Api } from "library::Api";');
+    expect(ts).toContain("export { type Api, type Other };");
+    expect(new Bun.Transpiler({loader:"ts"}).scan(ts).imports).toEqual([]);
+    outputs.set(base,outputs.get(base)!.replace("call(","wrong("));
+    expect(()=>render(file)).toThrow("實作與 trait 方法不符");
+  });
+});
+
+test("competing public glob types need an explicit binding for local impls",async()=>{
+  const body="pub enum Target { One, Two } impl Api for Target { fn call(&self) {} }";
+  const globs="pub use renamed::left::*; pub use renamed::right::*; ";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod left; pub mod right;",
+    "library/src/left.rs":"pub trait Api { fn call(&self); }",
+    "library/src/right.rs":"pub trait Api { fn wrong(&self); }",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":globs+body,
+  },async(src,out)=>{
+    const idx=moduleIndex(src,out),outputs=new Map<string,string>();
+    const file=join(src,"app/src/lib.rs");
+    function render(f:string,source=readFileSync(f,"utf8")) {
+      return translate(source,idx.target(f),idx.resolver(f,idx.target(f),p=>outputs.get(p),true));
+    }
+    for (const side of ["left","right"]) {
+      const f=join(src,"library/src",side+".rs");
+      outputs.set(f,render(f));
+    }
+    expect(()=>render(file)).toThrow("萬用匯入名稱衝突 Api");
+    const ts=render(file,globs+"pub use renamed::left::Api; "+body);
+    expect(ts).toContain('from "library::left::Api"');
+    expect(ts).not.toContain("right::Api");
+  });
+});

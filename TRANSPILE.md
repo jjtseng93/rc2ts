@@ -3596,3 +3596,11 @@ rustc_span/src/analyze_source_file.rs 的 LoongArch 分支經 std::arch 引用 i
 相關測試共 169 項、1,973 個斷言通過。313 檔嚴格型別檢查通過。兩架構各重建 43 個完整 TS，輸出與 2,234 筆診斷未變，output/tsconfig.json 的 225 個對應路徑均存在，未重跑 Native AOT。
 
 Linux 九組稽核合計涵蓋 2,277／2,277 檔，均無未解析匯入。Windows ARM64 與 x64 分別從 rustc_driver 入口走訪 1,881 檔，均無未解析匯入。入口不包含 GCC 建置工具與 lang_tests，因此 Windows 整樹原有的三筆 Unix API 診斷仍保留。
+
+## 2026-12-18 · 公開萬用匯入供本地實作使用（已解決型別查找）
+
+rustc_middle/src/ty/relate.rs 的 pub use rustc_type_ir::relate::* 已經在匯入索引中提供 Relate，但產生 TS 時只查私有萬用匯入。現在查找本地型別與記錄使用位置時會納入所有可見性的萬用匯入，保留公開再匯出。測試驗證同一個 trait 可供本地 impl 使用與對外轉送、錯誤方法簽名會被拒絕、同名衝突和具名匯入優先順序。
+
+ARM64 和 x64 重建後都通過 Relate 與 rustc_trait_selection/src/traits/mod.rs 的 PredicateObligation 查找，分別停在 impl 方法屬性和欄位生命週期。各 43 檔完整 TS，輸出樹未變，2,234 筆診斷中只有這兩筆改變，未重跑 Native AOT。
+
+128 項測試、2,315 個斷言與 313 檔嚴格型別檢查通過。
