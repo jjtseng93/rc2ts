@@ -3151,3 +3151,9 @@ ARM64 和 x64 的 Linux 回呼由 382 增至 383／388，Windows 由 383 增至 
 測試發現原先只在部分 enum 保留 derive 屬性，造成單獨使用自訂 derive 的 enum 消失。保留所有 enum 的 derive 後，四組平台各增加 1,178 筆。Linux 和 Windows 的 ARM64、x64 展開記錄逐筆一致。Encodable::encode 有 5,394 筆，GenericTypeVisitable::generic_visit_with 有 516 筆，另有 214 筆 macro_rules!，共定位 6,124／6,124。原始泛型路徑仍為 195／203，8 個未直接定位的位置都有展開記錄。一般與單元測試目標分開計算。
 
 41 項相關測試、478 項斷言與 310 檔嚴格型別檢查通過。Linux 五組匯入稽核 JSON 與先前版本逐位元組相同。兩種架構各自的 42 個 TS 輸出和 2,235 筆未支援診斷也與先前相同，未重跑 Native AOT。
+
+### 跨平台查證失敗的匯入（已補來源，Windows GCC 工具仍不相容）
+
+明確指定作業系統的匯入稽核，現在會在同一架構的另一種設定下檢查未定位的匯入。透過原本的模組索引重查相關入口，保留測試種類與別名，不對 GCC、Unix 或檔名特判。沒有明確對應來源時不加註。
+
+Windows ARM64 和 x64 的整樹稽核各有 3 筆 unresolved，兩個架構皆回傳 1。建置工具的一般與單元測試入口都能在 Linux 對應到 `library/std/src/os/unix/fs.rs` 的 symlink，整合測試對應到 `library/std/src/os/unix/process.rs` 的 CommandExt。移除新增的 otherTarget 欄位後，兩份 JSON 都與修改前一致。上游程式使用 pre_exec 呼叫 setrlimit，匯入層不能直接把它替換為 Windows 的同名 trait。24 項相關測試、275 項斷言與 310 檔嚴格型別檢查通過。沒有更動 TS 輸出或重跑 Native AOT。

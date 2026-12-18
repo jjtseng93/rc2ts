@@ -65,6 +65,15 @@ export function modulePath(target: string, dependency: string): string {
   return path.startsWith("../") ? path : "./" + path;
 }
 
+export type ImportRecord={
+  file:string;scope:string;path:string;status:string;detail:string;target?:string;
+  otherTarget?:{targetOS:string;arch:string;provider:string};
+};
+type AuditTrace={
+  entries?:ReadonlySet<string>;
+  binding:(entry:string,record:ImportRecord,use:Use,block:boolean)=>void;
+};
+
 type Crate = {
   name: string;
   entry: string;
@@ -7802,8 +7811,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   // Resolve imports without requiring the rest of each item to be translatable.
-  function audit() {
-    const records: {file:string; scope:string; path:string; status:string; detail:string; target?:string}[] = [];
+  function audit(trace?:AuditTrace) {
+    const records:ImportRecord[]=[];
     let current:Crate;
     const seen = new Set<Scope>();
     function record(file: string, scope: string[], path: string, status: string, detail: string) {
@@ -7843,6 +7852,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (const crate of [...owners.values(),...builds.values(),...testRoots]) {
       current=crate;
+      if (trace?.entries && !trace.entries.has(crate.entry)) continue;
       if (crate.sourceRoot!==root || inactiveCfg.has(crate.cfg) || !existsSync(crate.entry)) continue;
       try { visit(rootScope(crate)); }
       catch (e) {
@@ -7853,6 +7863,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const scope of seen) {
       current=scope.crate;
       for (const {use:u,frames} of [...scope.uses.map(use=>({use,frames:[]})),...scope.locals]) {
+        const start=records.length;
         const path = u.path.join("::").replace(/^\$crate:/,"") + (u.glob ? "::*" : "");
         try {
           const item = imported(scope,u,frames);
@@ -7880,6 +7891,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         } catch (e) {
           if (!(e instanceof SyntaxError)) throw e;
           record(scope.file,scope.inline,path,"resolution-error",e.message);
+        } finally {
+          if (trace) for (let i=start;i<records.length;i++)
+            trace.binding(current.entry,records[i],u,frames.length>0);
         }
       }
     }

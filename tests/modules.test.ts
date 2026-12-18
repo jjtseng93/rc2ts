@@ -14120,3 +14120,81 @@ test("compiler synstructure field templates separate single and multiple variant
     for (const site of paths.flat()) expect(site.item?.traitDeclaration).toBe("Encodable");
   });
 });
+
+test("target comparison reports a verified provider without resolving an unavailable import",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`use std::os as platform;
+      use platform::posix::link;
+      use platform::native::launch;
+      use platform::posix::missing;
+      fn run() { use platform::posix::Process as Worker; }`,
+    "../sys/std/Cargo.toml":manifest.replace("demo","std"),
+    "../sys/std/src/lib.rs":"pub mod os;",
+    "../sys/std/src/os/mod.rs":`cfg_select! {
+      target_family="unix" => { pub mod posix; }
+      target_family="windows" => { pub mod native; }
+    }`,
+    "../sys/std/src/os/posix.rs":"pub fn link() {} pub trait Process {}",
+    "../sys/std/src/os/native.rs":"pub fn launch() {}",
+  },async(root,out)=>{
+    const lib=join(root,"../sys");
+    for (const arch of ["arm64","x64"]) {
+      const audit=(targetOS:string)=>auditTree(root,undefined,lib,[],[],undefined,undefined,{arch,targetOS});
+      const win=await audit("windows");
+      expect(win.graph.counts.unresolved).toBe(3);
+      const missing=win.records.filter(r=>r.status==="unresolved");
+      expect(missing.map(r=>r.path)).toEqual(["platform::posix::link","platform::posix::missing","platform::posix::Process"]);
+      expect(missing[1].otherTarget).toBeUndefined();
+      for (const r of [missing[0],missing[2]]) expect(r.otherTarget).toEqual({
+        targetOS:"linux",arch:win.arch,provider:"library/std/src/os/posix.rs",
+      });
+      const linux=await audit("linux");
+      expect(linux.graph.counts.unresolved).toBe(2);
+      expect(linux.records.filter(r=>r.otherTarget).map(r=>r.otherTarget)).toEqual([
+        {targetOS:"windows",arch:linux.arch,provider:"library/std/src/os/native.rs"},
+      ]);
+      const index=moduleIndex(root,out,hostCfg(arch,"windows"),undefined,lib);
+      expect(index.resolvePath(join(root,"demo/src/lib.rs"),["platform","posix","link"])).toBeUndefined();
+    }
+  });
+});
+
+test("target comparison keeps architectures, test targets and aliases separate",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":`mod api {
+        #[cfg(all(unix,test,target_arch="aarch64"))] pub struct Only;
+        #[cfg(unix)] pub struct Rename;
+        #[cfg(unix)] pub struct Repeated;
+      }
+      use api::Only;
+      #[cfg(unix)] use api::Rename as Linux;
+      #[cfg(windows)] use api::Rename as Windows;
+      fn a() { use api::Repeated; }
+      fn b() { use api::Repeated; }`,
+  },async(root)=>{
+    for (const arch of ["arm64","x64"]) {
+      const report=await auditTargets(root,{arch,targetOS:"windows",tests:true});
+      expect(report.graph.counts.unresolved).toBe(8);
+      const found=report.records.filter(r=>r.otherTarget);
+      expect(found.map(r=>[r.path,r.target,r.otherTarget?.provider])).toEqual(arch==="arm64"
+        ? [["api::Only","unit:demo/src/lib.rs","demo/src/lib.rs"]] : []);
+    }
+  });
+});
+
+test("target comparison errors do not replace the selected target's import diagnostics",async()=>{
+  await fixture({
+    "demo/Cargo.toml":manifest,
+    "demo/src/lib.rs":"use crate::missing;",
+    "rules.rs":`#[macro_export] macro_rules! demo { () => { pub struct Active; } }
+      #[cfg(unix)] #[macro_export] macro_rules! demo { () => { pub struct Active; } }`,
+  },async(root)=>{
+    const report=await auditTree(root,new Map([["helper",{file:join(root,"rules.rs")}]]),
+      undefined,[],[],undefined,undefined,{targetOS:"windows"});
+    expect(report.comparisonError?.targetOS).toBe("linux");
+    expect(report.comparisonError?.reason).toContain("重複匯出巨集");
+    expect(report.records.map(r=>[r.status,r.path])).toEqual([["unresolved","crate::missing"]]);
+  });
+});

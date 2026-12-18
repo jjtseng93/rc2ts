@@ -194,6 +194,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 在 `src/import-audit.ts` 的稽核指令中，搭配 `--target-os=windows --arch=x64` 或 `--target-os=windows --arch=arm64`，並透過 `--registry` 提供鎖檔對應的 Windows 套件。只查編譯器入口時使用 `--crate-root=rustc_driver`。改用 `--compiler-targets` 會額外檢查 GCC 工具與測試，目前這些目標直接引用 Unix 專用 API，Windows 下會回報 3 筆未解析匯入。
 
+明確指定 `--target-os` 時，如果有 `unresolved` 匯入，`src/import-audit.ts` 會用同一個 CPU 架構在另一個作業系統設定下重新查詢涉及的 crate 入口。JSON 的 `otherTarget` 記錄另一個設定的 `targetOS`、`arch` 和 `provider`。只有入口、目標種類、檔案、模組、匯入路徑、別名與可見性相符，且有單一明確來源時才附上。結果只證明另一個設定下能定位同名匯入，無法單靠這個欄位判斷原因或替代 API。若比較時發生語法例外，報告會保留主要診斷並另列 `comparisonError`。原目標仍計入失敗，翻譯器也不會引入其他平台的符號。
+
 ### 重跑回呼路徑抽查
 
 [回呼抽查](tests/callback-audit.ts) 掃描 `compiler/` 裡傳給 `map`、`filter`、`and_then`、`reduce`、`is_some_and`、`flat_map`、`filter_map`、`any`、`all` 的雙段大寫開頭路徑，例如 `map(Local::new)`。每個呼叫位置分開計算。執行 `bun tests/callback-audit.ts` 可看摘要和未定位的位置，不會寫入 `output/`。
