@@ -1,6 +1,6 @@
 import {mappedValues} from "./callback-shape";
 import {namedTraitImpl,indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
-import {identifierName,identifierToken,conditionalEnd,configure,enumBody,expressionEnd,groupEnd,itemEnd,rustTokens} from "./rust";
+import {identifierName,identifierToken,conditionalEnd,configure,enumBody,expressionEnd,groupEnd,itemEnd,pathMarker,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
 // A leading underscore is valid in a Rust name. A lone _ is a placeholder.
@@ -300,7 +300,7 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   if (index<0 || raw[index]!=="<" && !identifierToken(raw[index])) return;
   // Keep the source position through cfg filtering, even when two arms
   // contain identical expressions. This marker cannot be a Rust token.
-  const first=raw[index],marker="\0path";
+  const first=raw[index],marker=pathMarker;
   raw[index]=marker;
   const t=configure(raw,flags,true);
   const at=t.indexOf(marker);
@@ -584,6 +584,23 @@ export function leadingSeparator(t:string[],sep:number) {
     !/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(before) && !before.startsWith("$crate:");
 }
 
+// Only the head and derive list have macro paths defined by Rust.
+// The rest of an attribute's token tree belongs to its implementation.
+function attributePosition(t:string[],start:number,end:number) {
+  if (t[start-1]==="[" && t[start-2]==="#" && ["(","=","]"].includes(t[end]))
+    return {kind:"attribute" as const,hash:start-2};
+  if (![",",")"].includes(t[end]) || ![",","("].includes(t[start-1])) return;
+  let i=start-1;
+  while (t[i]===",") {
+    if (!pathIdentifier(t[--i])) return;
+    while (t[i-1]==="::" && pathIdentifier(t[i-2])) i-=2;
+    if (t[i-1]==="::") i--;
+    i--;
+  }
+  if (t[i]==="(" && ["derive","derive_const"].includes(t[i-1]) && t[i-2]==="[" && t[i-3]==="#")
+    return {kind:"derive" as const,hash:i-3};
+}
+
 export function tokenPathContext(t:string[],at:number) {
   const first=identifierName(t[at]);
   if (t[at-1]==="." || t[at-1]==="'") return;
@@ -609,7 +626,8 @@ export function tokenPathContext(t:string[],at:number) {
   }
   if (absolute) path.unshift("");
   const macroCall=!qualified && !binding && !receiverArgs && t[afterPath]==="!" && ["(","[","{"].includes(t[afterPath+1]);
-  const headers=enclosingHeaders(t,at);
+  const attribute=!qualified && !binding ? attributePosition(t,absolute ? at-1 : at,afterPath) : undefined;
+  const headers=enclosingHeaders(t,attribute ? attribute.hash : at);
   if (!headers) return;
   if (!binding && fieldLabel(t,at,headers.at(-1)?.open ?? -1)) return;
   const annotation=annotatedType(t,absolute ? at-1 : at,headers);
@@ -668,6 +686,6 @@ export function tokenPathContext(t:string[],at:number) {
   }
   const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;
   const valueFrames=shadowDepth===undefined ? undefined : frames.length-shadowDepth;
-  return {path,qualified,binding,macroCall,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,qualified,binding,macroCall,attribute:attribute && attribute.kind,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

@@ -321,6 +321,10 @@ function cfgSelectIndex(tokens:string[],i:number,flags:ReadonlySet<string>,shado
   return !shadowed && tokens[i]==="cfg_select" ? i : -1;
 }
 
+// Positioned queries must retain the one attribute containing their
+// marker after cfg filtering, even when discovery drops other attributes.
+export const pathMarker="\0path";
+
 // Apply cfg before discovering imports and rendering enabled items.
 export function configure(tokens: string[], flags: ReadonlySet<string>, discovery = false, blockMacros=false): string[] {
   return configureAt(tokens,flags,discovery,0,blockMacros);
@@ -430,7 +434,8 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
         const recordDerive=["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
           (tokens[j]==="struct" || tokens[j]==="enum");
-        if (derived || attrs[k+2] === "path" || (discovery && (macro || declaration || recordDerive))) out.push(...attrs.slice(k,end));
+        if (derived || attrs[k+2] === "path" || (discovery && (macro || declaration || recordDerive ||
+            attrs.slice(k,end).includes(pathMarker)))) out.push(...attrs.slice(k,end));
         k=end;
       }
     } else out.push(...attrs);

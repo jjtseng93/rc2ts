@@ -3680,3 +3680,9 @@ rustc_metadata 的 LazyValue<T> 由 ParameterizedOverTcx 宣告 Value<'tcx>，de
 C::Key::try_recover_key 透過 QueryCache、QueryKey、QueryKeyBounds 提供 StableHash 和 Debug。兩個約束都符合且呼叫位置能看見 DepNodeKey 時，才採用方法宣告。通用實作的約束按宣告身分比對，支援重新命名、匿名匯入和 lifetime 參數。目前只接收單一型別參數、明確列出的無引數 trait 條件和可確認預設 Sized 的關聯型別。未選定特化實作。
 
 ARM64 和 x64 的 execution.rs 及 incremental.rs 皆定位成功。16 項測試、141 個斷言及 313 檔嚴格型別檢查通過。兩架構各 43 個完整 TS，逐檔輸出和 2,234 筆診斷未改變，未重跑 Native AOT。ARM64 抽查 317 個泛型候選位置，直接定位增加兩處。其餘四處有三處透過巨集展開找到來源，另有一處在 instrument 屬性內。
+
+## 2026-12-18 · 依位置解析屬性巨集與 derive 路徑（部分解決）
+
+先前 cfg 掃描會丟掉一般屬性，導致已匯入的屬性巨集在使用位置無法追蹤。現在只額外保留含定位標記的有效屬性，區分 proc_macro_attribute、程序 derive 和宣告式 derive。支援 cfg_attr、清單中的多段路徑和區塊別名。巨集自訂參數仍需展開才能判斷，例如 instrument 內的 T::description() 仍未確認。
+
+使用鎖定依賴在 ARM64、x64 各查四處，rustc_expand 和 LLVM builder 的 instrument 均指向 tracing-attributes 0.1.31，LLVM TryFromU32 指向本 crate 的 macros.rs，SSA Diagnostic 指向 rustc_macros。Diagnostic 需要 synstructure 的 decl_derive 展開。25 項測試、276 個斷言及 313 檔嚴格型別檢查通過。兩架構重建各 43 個完整 TS，輸出樹及 2,234 筆診斷未變。最後補上的宣告式 derive 辨識只影響位置查詢，未重跑 Native AOT。

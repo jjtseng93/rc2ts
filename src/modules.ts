@@ -8296,6 +8296,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const item=imported(from,context.directive,frames);
       return item && pathResult(item);
     }
+    if (context.attribute) {
+      const def=scopedMacro(from,path,frames);
+      if (def && (context.attribute==="derive" ? def.derive || def.deriveRules : def.proc?.attribute))
+        return pathResult(reference(def));
+      return;
+    }
     if (context.macroCall) {
       const name=path.at(-1)!;
       if (context.textual!==undefined) {

@@ -17440,3 +17440,59 @@ test.skipIf(!existsSync("../rust/library/std/src/prelude/mod.rs"))("rustc query 
     }
   }
 });
+
+test("positioned attribute and derive imports check macro kinds, cfg, aliases and lexical scope",async()=>{
+  const source=`use renamed::{observe as trace,Build};
+    #[trace(fields(value = T::call()))] fn run<T>() {}
+    #[derive(Clone, renamed::Build, Build)] struct Record;
+    #[derive_const(::renamed::Build)] struct Constant;
+    #[cfg_attr(target_arch="x86_64", trace(x64))] fn on_x64() {}
+    #[cfg(target_arch="aarch64")] #[renamed::observe(arm)] fn on_arm() {}
+    #[Build] fn wrong_kind() {}
+    #[derive(trace)] struct Wrong;
+    #[renamed::ordinary] fn wrong_call() {}
+    fn outer() { use renamed::observe as local; #[local] fn inner() {} }
+    #[local] fn outside() {}`;
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`#[proc_macro_attribute] pub fn observe(args: TokenStream, item: TokenStream) -> TokenStream { item }
+      #[proc_macro_derive(Build)] pub fn build(input: TokenStream) -> TokenStream { input }
+      #[proc_macro] pub fn ordinary(input: TokenStream) -> TokenStream { input }`,
+    "library/Cargo.toml":library+'\n[dependencies]\nmacros={path="../macros"}',
+    "library/src/lib.rs":"pub use macros::{observe,Build,ordinary};",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    for(const arch of ["arm64","x64"]) {
+      const idx=moduleIndex(root,out,hostCfg(arch)),file=join(root,"demo/src/lib.rs");
+      const at=(text:string)=>idx.resolvePathAt(file,source.indexOf(text));
+      const provider={file:join(root,"macros/src/lib.rs"),kind:"macro"};
+      for(const expr of ["trace(fields","local] fn inner",arch==="arm64"?"renamed::observe(arm":"trace(x64"])
+        expect(at(expr),expr).toMatchObject({...provider,name:"observe"});
+      for(const expr of ["renamed::Build","Build)]","::renamed::Build"])
+        expect(at(expr),expr).toMatchObject({...provider,name:"Build"});
+      for(const expr of ["T::call","Build] fn","trace)]","renamed::ordinary","local] fn outside",arch==="x64"?"renamed::observe(arm":"trace(x64"])
+        expect(at(expr),expr).toBeUndefined();
+    }
+  });
+});
+
+test("LLVM declarative derives and SSA proc derives resolve in the macro namespace",async()=>{
+  const root=join(process.cwd(),"compiler");
+  await fixture({"../syn.rs":`#[macro_export] macro_rules! decl_derive {
+    ([$name:ident $($extra:tt)*] => $(#[$attr:meta])* $inner:path) => {
+      #[proc_macro_derive($name $($extra)*)] pub fn $name() {}
+    };
+  }`},async(_,out)=>{
+    const macros=new Map([["synstructure",{file:join(out,"../syn.rs")}]]);
+    for (const arch of ["arm64","x64"]) {
+      const idx=moduleIndex(root,out,hostCfg(arch),macros);
+      for (const [path,name,provider] of [
+        ["rustc_codegen_llvm/src/coverageinfo/mapgen.rs","TryFromU32","rustc_codegen_llvm/src/macros.rs"],
+        ["rustc_codegen_ssa/src/diagnostics.rs","Diagnostic","rustc_macros/src/lib.rs"]
+      ]) {
+        const file=join(root,path),offset=(await Bun.file(file).text()).indexOf(name+")");
+        expect(idx.resolvePathAt(file,offset)).toMatchObject({file:join(root,provider),name,kind:"macro"});
+      }
+    }
+  });
+});
