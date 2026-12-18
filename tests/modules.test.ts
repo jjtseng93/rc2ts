@@ -18003,7 +18003,21 @@ test("attribute field evidence follows the parsed option and resolves the quoted
         syn::visit_mut::visit_expr_mut(&mut change,node);
       }
     }`;
-  for(const change of ["complete","discarded","opaque","partial","extra","async","unknown","renamed",
+  const customParser=`
+    impl Parse for Header {
+      fn parse(src: ParseStream<'_>) -> syn::Result<Self> {
+        let attrs = src.call(Attribute::parse_outer)?;
+        let visibility: Visibility = src.parse()?;
+        let sig: Signature = src.parse()?;
+        let inner = src.call(Attribute::parse_inner)?;
+        let content;
+        let brace = syn::braced!(content in src);
+        let tokens: TokenStream = content.call(|cursor| cursor.parse())?;
+        Ok(Self { sig, attrs, inner, tokens, brace, visibility })
+      }
+    }`;
+  const parserCases=["token-body","wrong-input","wrong-buffer","parser-return","unknown-parser","wrong-signature","parser-shadow"];
+  for(const change of [...parserCases,"complete","discarded","opaque","partial","extra","async","unknown","renamed",
       "identity","mutated","remapped","receiver","shadowed","removed","taken","early-write","disabled",
       "lost-quote","lost-call","wrapped","missing-arm","lost-stream","both","lost-fallback","different-fallback",
       "prelude-return","call-return","sink-return","after-return","fallible","recover","bad-recover","other-stream","quote-return"]) {
@@ -18028,7 +18042,11 @@ test("attribute field evidence follows the parsed option and resolves the quoted
     const body=change==="discarded" ? "0" : change==="opaque" ? "stringify!($value)" :
       change==="disabled" ? "#[cfg(any())] { $value }" : "$value";
     const direct='render::emit(data,name.as_str()'+(visiting ? change==="receiver" ? ",Some(other)" : ",None" : "")+')';
-    const alternatives=["both","lost-fallback","different-fallback","recover","bad-recover","other-stream"].includes(change);
+    const parser=change==="wrong-buffer" ? customParser.replace("cursor.parse()", "src.parse()") :
+      change==="parser-return" ? customParser.replace("let content;", "return Err(error); let content;") :
+      change==="wrong-signature" ? customParser.replace("sig: Signature", "sig: Type") :
+      change==="unknown-parser" ? "" : customParser;
+    const alternatives=parserCases.includes(change) || ["both","lost-fallback","different-fallback","recover","bad-recover","other-stream"].includes(change);
     const caller=wrapped ? `let content=${direct};
         ${change==="after-return"?"if flag { return quote!(); }":""}
         let mut stream=quote!(fn demo());
@@ -18044,7 +18062,10 @@ test("attribute field evidence follows the parsed option and resolves the quoted
         let name=input.sig.ident.to_string();
         Ok(${direct}.into())
       }
+      ${parserCases.includes(change) ? parser : ""}
       fn backup(data: options::Options,item: TokenStream) -> TokenStream {
+        ${change==="parser-shadow" ? "let item = other;" : ""}
+        ${parserCases.includes(change) ? `let input=syn::parse_macro_input!(${change==="wrong-input"?"other":"item"} as Header);` : ""}
         let name=input.sig.ident.to_string();
         ${change==="lost-fallback" ? direct+"; quote!()" : change==="different-fallback" ? direct.replace("name.as_str()",'"other"') : direct}
       }` : "";
@@ -18083,12 +18104,13 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       if(change==="wrapped") expect(route?.output).toEqual(["surround","closure","quote","match:2"]);
       if(change==="both") expect(route?.returnPaths.map(p=>p.output)).toEqual([["success","Ok","tail"],["fallback","tail","tail"]]);
       if(change==="recover") expect(route?.checks).toEqual(["parse-fallback","non-const"]);
-      if(["complete","discarded","opaque","identity","disabled","wrapped","both","recover","quote-return"].includes(change)) {
+      if(change==="token-body") expect(route?.returnPaths[1].checks).toEqual(["token-body-parser"]);
+      if(["token-body","complete","discarded","opaque","identity","disabled","wrapped","both","recover","quote-return"].includes(change)) {
         expect(route?.visitors,change).toEqual(change==="identity"?["Remap"]:[]);
         expect(route?.replayArgs).toEqual(["::","runtime","::","HIGH",",",'"inspect"',",","message","=","?","T","::","label","(",")"]);
         expect(route?.replay?.selected.map(s=>s.rule)).toEqual([2,1]);
         expect(route?.replay?.imports[0]?.provider).toBe(join(root,"library/src/lib.rs"));
-        expect(route?.replay?.emitted?.length,change).toBe(["complete","identity","wrapped","both","recover","quote-return"].includes(change) ? 1 : 0);
+        expect(route?.replay?.emitted?.length,change).toBe(["token-body","complete","identity","wrapped","both","recover","quote-return"].includes(change) ? 1 : 0);
       } else expect(route?.replay,change).toBeUndefined();
     });
   }

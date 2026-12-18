@@ -383,7 +383,7 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
   const start=t[at-1]==="::" ? at-2 : at;
   if(t[start-1]!=="=" || t[start-3]!=="let") return;
   const slot=options.schema.slot;
-  const ctx={ordinary,tail,load,stream:input.params[1]?.[0] as string|undefined};
+  const ctx={ordinary,tail,load,module:[] as string[],stream:input.params[1]?.[0] as string|undefined};
   type Route={checks:string[]|undefined;chain:string[];path:string[];shape:Shape|undefined;visitors:string[]|undefined;
     output:string[]|undefined;replayArgs:string[]|undefined;emitter:string};
   const routes:Route[]=[];
@@ -459,7 +459,7 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
       const output=step.output && flow && [...step.output,...flow];
       const checked=checkedExits(body,step.ctx,arg,step.flags,step.output?.at(-1)==="success");
       const checks=step.checks && checked && [...step.checks,...checked];
-      work.push({ctx:{...ctx,stream},flags,checks,seen:new Set(step.seen).add(id),output,module:sub,body:next.body,
+      work.push({ctx:{...ctx,module:sub,stream},flags,checks,seen:new Set(step.seen).add(id),output,module:sub,body:next.body,
         arg:param[param.indexOf(":")-1],chain:[...chain,body[i]],names:forwarded,none:absent,
         visitors:checkedVisitors(i)});
     }

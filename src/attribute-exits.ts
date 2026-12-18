@@ -7,6 +7,7 @@ export type ExitContext={
   tail:string[];
   load:Load;
   stream?:string;
+  module:string[];
 };
 
 function matches(t:string[],i:number,...parts:string[]) {
@@ -132,6 +133,53 @@ function preservesParameterNames(t:string[],before:number,skip:SkipCheck) {
     {__pattern:module[fn+3],__info:module[fn+7]});
 }
 
+// Follow a local Parse implementation that reads a function header and
+// keeps the braced body as tokens. Do not assume a custom parser accepts
+// an item merely because the result has a field named sig.
+function tokenBodyParser(t:string[],type:string) {
+  for(let i=0;i<t.length;i++) {
+    if(["(","{","["].includes(t[i])) { i=groupEnd(t,i)-1; continue; }
+    const head=bind(t,i,"impl Parse for __type { fn parse(__src: ParseStream",{__type:type});
+    if(!head) continue;
+    const start=head.end+(matches(t,head.end,"<","'","_",">") ? 4 : 0);
+    const header=bind(t,start,") -> syn::Result<Self> {") ?? bind(t,start,") -> Result<Self> {");
+    if(!header) return false;
+    const fields=new Set<string>();
+    const env=head.values;
+    let at=header.end;
+    for(const declaration of [
+      "let __field = __src.call(Attribute::parse_outer)?;",
+      "let __field: Visibility = __src.parse()?;",
+      "let __field: Signature = __src.parse()?;",
+      "let __field = __src.call(Attribute::parse_inner)?;",
+    ]) {
+      const step=bind(t,at,declaration,env);
+      if(!step || fields.has(step.values.__field) || step.values.__field===env.__src) return false;
+      if(declaration.includes("Signature") && step.values.__field!=="sig") return false;
+      fields.add(step.values.__field);
+      at=step.end;
+    }
+    const body=bind(t,at,`let __group;
+      let __brace = syn::braced!(__group in __src);
+      let __tokens: TokenStream = __group.call(|__buf| __buf.parse())?;
+      Ok(Self {`,env);
+    if(!body) return false;
+    const {__group,__brace,__tokens}=body.values;
+    if(fields.has(__group) || __group===env.__src || __brace===__group) return false;
+    fields.add(__brace);
+    fields.add(__tokens);
+    if(fields.size!==6) return false;
+    at=body.end;
+    while(fields.delete(t[at])) {
+      at++;
+      if(t[at]!==",") break;
+      at++;
+    }
+    return !fields.size && matches(t,at,"}",")","}","}");
+  }
+  return false;
+}
+
 export function checkedExits(t:string[],ctx:ExitContext,options:string,flags:Set<string>,fallback:boolean,skip?:SkipCheck) {
   const checks:string[]=[];
   let parsed:string|undefined;
@@ -151,6 +199,19 @@ export function checkedExits(t:string[],ctx:ExitContext,options:string,flags:Set
     if(t[i-1]==="." && ["filter","filter_map","map"].includes(t[i]) && matches(t,i+1,"(","|")) {
       // The closure's returns do not exit the function that owns it.
       i=groupEnd(t,i+1)-1;
+      continue;
+    }
+    if(t[i]==="parse_macro_input" && t[i+1]==="!") {
+      // This macro returns a diagnostic directly on failure, bypassing
+      // the renderer. Only trust the original item stream.
+      const parse=bind(t,i,"parse_macro_input!(__stream as __type)");
+      if(!parse || !stream || parse.values.__stream!==stream || !matches(t,i-2,"syn","::")) return;
+      if(parse.values.__type!=="ItemFn") {
+        const source=ctx.load(ctx.module);
+        if(!source || !tokenBodyParser(source.tokens,parse.values.__type)) return;
+        checks.push("token-body-parser");
+      }
+      i=parse.end-1;
       continue;
     }
     if(t[i]==="let") {
