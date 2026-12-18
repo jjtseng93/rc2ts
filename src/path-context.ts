@@ -395,17 +395,47 @@ function bindsName(t:string[],start:number,end:number,name:string,at?:number) {
   return false;
 }
 
+function patternEnd(t:string[],start:number,end:number,stops:string[]) {
+  let i=start;
+  while (i<end && !stops.includes(t[i]))
+    i=["(","[","{"].includes(t[i]) ? groupEnd(t,i) : i+1;
+  return i;
+}
+
+// A let chain exposes each pattern to subsequent && operands. For a
+// loop, only the body sees the pattern, never the iterator expression.
+function controlShadow(t:string[],start:number,end:number,name:string,body:boolean) {
+  if (t[start]==="for") {
+    const split=patternEnd(t,start+1,t.length,["in",";","="]);
+    return t[split]==="in" && (body || end<split) && bindsName(t,start+1,split,name,body ? undefined : end);
+  }
+  let matched=false,active=false;
+  for (let i=start+1;i<end;i++) {
+    if (["{",";","=>","}"].includes(t[i])) return false;
+    if (["(","["].includes(t[i])) { i=groupEnd(t,i)-1; continue; }
+    if (t[i]==="&&" && matched) active=true;
+    if (t[i]!=="let" || i!==start+1 && t[i-1]!=="&&") continue;
+    const split=patternEnd(t,i+1,t.length,["=",";"]);
+    if (t[split]!=="=") return false;
+    if (!body && end<split) return bindsName(t,i+1,split,name,end);
+    if (bindsName(t,i+1,split,name)) matched=true;
+    i=split;
+  }
+  return body ? matched : active;
+}
+
 function letShadow(t:string[],open:number,at:number,name:string) {
   for (let i=open+1;i<at;i++) {
     if (["(","[","{"].includes(t[i])) { i=groupEnd(t,i)-1; continue; }
+    if (["if","while","for"].includes(t[i]) && controlShadow(t,i,at,name,false)) return true;
     if (t[i]!=="let" || !["{","}",";","]"].includes(t[i-1])) continue;
     const end=itemEnd(t,i);
-    let split=i+1;
-    while (split<end && !["=",":",";"].includes(t[split]))
-      split=["(","[","{"].includes(t[split]) ? groupEnd(t,split) : split+1;
+    const split=patternEnd(t,i+1,end,["=",":",";"]);
     // The binding starts after the entire statement, including let-else.
     if (bindsName(t,i+1,split,name,end<=at ? undefined : at)) return true;
-    i=end-1;
+    // An initializer may contain its own if-let chain before this let
+    // takes effect. Keep scanning the initializer in that case.
+    i=end<=at ? end-1 : split;
   }
   return false;
 }
@@ -480,6 +510,11 @@ export function tokenPathContext(t:string[],at:number) {
         break;
     }
     if (fn && open>=0) {
+      if (value && header[i]!=="fn") {
+        const control=patternEnd(header,i,header.length,["if","while","for"]);
+        if (control<header.length && controlShadow(header,control,header.length,first,true))
+          shadowDepth=frames.length;
+      }
       const count=types.length,previous=calls.length;
       const uses=blockUses(t,open,end,types,calls);
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);

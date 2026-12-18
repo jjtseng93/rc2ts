@@ -3388,3 +3388,9 @@ Linux 五組設定共涵蓋 2,277 檔，原有匯入紀錄逐筆一致。ARM64 �
 `let borrowed_locals = borrowed_locals(body);` 原本在宣告、初始化和後續讀取三處都指向同一個匯入函式。現在只有初始化仍能使用外層函式，區域變數本身不回報匯入來源。依完整敘述結尾判斷遮蔽起點，保留 let-else 的失敗分支、常數樣式、內層 use、模組前綴和巨集。加入 pretty.rs、precise_liveness.rs 和 loan_kills.rs 的回歸測試。
 
 用三份鎖檔及 compiler 目標設定掃描 89 處 `let x = x(…)` 或 `let mut x = x(…)`。ARM64 和 x64 均未把左側當成匯入。右側 72 處定位到函式，16 處為區域閉包、解構取得的函式值或參數，另 1 處 bit_set.rs 的 num_words 在啟用 test 後兩架構都能定位。43 項相關測試、430 項斷言、313 檔嚴格型別檢查通過。僅修改位置查詢，未新增 TS 產物或重跑 Native AOT。
+
+### 條件綁定與迴圈的作用域（已修正常見樣式）
+
+rustc_driver_impl 的 `if let Some(ice_path) = ice_path() && …open(ice_path)` 原先三處都指向函式。現在樣式宣告和後續條件中的參數都不會被當成匯入，初始化呼叫仍能定位。這項規則也套用在 while let 的後續條件、成功分支、for 的迴圈變數及 let 初始化內的條件式。else 分支與迭代來源保留外層名稱。尚未驗證所有閉包參數、match 分支和複雜樣式的遮蔽語意。
+
+Linux 與 Windows 的 ARM64、x64 各自檢查 driver 範例與前述 89 處同名宣告，四組結果一致。50 項相關測試、546 項斷言及 313 檔嚴格型別檢查通過。只修改位置查詢，未重跑整樹匯入稽核或 Native AOT。

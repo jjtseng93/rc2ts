@@ -15604,3 +15604,49 @@ test("let-else bindings leave the initializer, else branch and unrelated pattern
     }
   });
 });
+
+test("conditional bindings shadow imports in later chain operands and the success block only",async()=>{
+  const source=`use renamed::parse;
+    fn read() {
+      if let Some(parse) = parse() && check(parse) && let Ok(x) = try_it(parse) {
+        consume(parse);
+        { use renamed::other as parse; parse(); }
+      } else { parse(); }
+      while let Some(parse) = parse() && check(parse) { consume(parse); }
+      for (parse, _) in parse() { consume(parse); }
+      let _ = if let Some(parse) = parse() && check(parse) {
+        consume(parse)
+      } else if let Some(parse) = parse() { consume(parse) } else { parse() };
+      if let Some(_) = check(parse()) { parse(); }
+      parse();
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub fn parse() {} pub fn other() {}",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const site of source.matchAll(/parse\(\)/g)) {
+      const inner=source.slice(0,site.index).endsWith("as parse; ");
+      expect(idx.resolvePathAt(file,site.index)?.name).toBe(inner ? "other" : "parse");
+    }
+    for (const site of source.matchAll(/\bparse(?=\)|, _)/g))
+      expect(idx.resolvePathAt(file,site.index)).toBeUndefined();
+  });
+});
+
+test("driver ice_path let chain keeps the function call and uses the binding in open",()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_driver_impl/src/lib.rs");
+  const source=readFileSync(file,"utf8"),start=source.indexOf("if let Some(ice_path) = ice_path()");
+  expect(start).toBeGreaterThan(0);
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    const at=(text:string)=>{
+      const pos=source.indexOf(text,start);
+      expect(pos).toBeGreaterThan(start);
+      return idx.resolvePathAt(file,pos);
+    };
+    expect(at("ice_path) =")).toBeUndefined();
+    expect(at("ice_path()")).toMatchObject({kind:"fn",name:"ice_path",file});
+    expect(at("ice_path)\n")).toBeUndefined();
+  }
+});

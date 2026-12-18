@@ -152,6 +152,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 多條萬用匯入也能分別提供同名函式和模組。若兩個模組都叫 `parse`，只有查詢 `parse::Kind` 時才會報模組衝突，唯一的函式 `parse()` 仍可定位。巨集別名也沿用模組前綴規則，例如 `use parser::make as build` 會先找到 `parser` 模組，再從巨集命名空間找出 `build!()` 對應的 `make`。
 
+查詢單一名稱時，`resolvePathAt` 會考慮函式參數、一般 `let` 和條件式綁定。例如 [precise_liveness.rs](compiler/rustc_mir_dataflow/src/impls/precise_liveness.rs) 的 `let borrowed_locals = borrowed_locals(body);`，右側會找到匯入的函式，後續引用區域變數則回傳 `undefined`。在 [rustc_driver_impl](compiler/rustc_driver_impl/src/lib.rs) 的 `if let Some(ice_path) = ice_path() && …` 中，第一個條件的函式呼叫仍可定位，後續條件的 `open(ice_path)` 則使用剛綁定的值。這項查詢不提供區域變數的宣告位置。
+
 若可見的巨集和主要宣告同名，`resolveImportAt` 會另附 `macro` 欄位，整樹稽核也會新增一筆帶有 `namespace: "macro"` 的紀錄。例如 [vec.rs](compiler/rustc_index/src/vec.rs) 的 `use std::{fmt, slice, vec};` 會同時引入 vec 模組與 `vec!`。查詢群組內的 `self` 時只會看到型別命名空間的來源。
 
 查詢呼叫位置時，`resolvePathAt` 依 `!` 選擇巨集命名空間。例如 [select/mod.rs](compiler/rustc_trait_selection/src/traits/select/mod.rs) 的 `with_no_trimmed_paths!(…)` 指向 [pretty.rs](compiler/rustc_middle/src/ty/print/pretty.rs) 產生的巨集，同名的 `with_no_trimmed_paths()` 則指向函式。查詢會檢查區塊內的別名、萬用匯入和呼叫之前生效的 `macro_rules!`。
