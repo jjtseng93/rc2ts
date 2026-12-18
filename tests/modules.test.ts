@@ -15439,3 +15439,82 @@ test("ambiguous glob modules do not block a unique function in either scope",asy
     }
   });
 });
+
+test("named macro imports traverse a module even when a function shares its spelling",async()=>{
+  const source=`use renamed::facade::parser::make as direct;
+    use renamed::facade::build;
+    fn run() { direct!(); build!(); renamed::facade::parser::make!(); }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub fn parse() {} pub mod parse { pub macro make() { 1 } }
+      pub mod facade {
+        pub use crate::parse as parser;
+        pub use parser::make as build;
+      }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const call of ["direct!","build!","renamed::facade::parser::make!"]) {
+      expect(idx.resolvePathAt(file,source.indexOf(call))).toMatchObject({kind:"macro",name:"make",inline:["parse"]});
+    }
+  });
+});
+
+test("compiler thread pool and borrow checker resolve calls and prefixes of dual imports",()=>{
+  const root=join(process.cwd(),"compiler");
+  const cases=[
+    ["rustc_thread_pool/src/thread_pool/mod.rs","join(oper_a, oper_b)","join","fn"],
+    ["rustc_thread_pool/src/thread_pool/mod.rs","scope(op)","scope","fn"],
+    ["rustc_thread_pool/src/thread_pool/mod.rs","spawn::spawn_in(","spawn_in","fn"],
+    ["rustc_borrowck/src/path_utils.rs","places_conflict::borrow_conflicts_with_place(","borrow_conflicts_with_place","fn"],
+    ["rustc_mir_dataflow/src/impls/precise_liveness.rs","borrowed_locals(body)","borrowed_locals","fn"]
+  ];
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,text,name,kind] of cases) {
+      const file=join(root,path),offset=readFileSync(file,"utf8").indexOf(text);
+      expect(idx.resolvePathAt(file,offset)).toMatchObject({name,kind});
+    }
+  }
+});
+
+test("independent matcher repetitions zip imported names with aliases and scalar visibility",()=>{
+  const rules=importRules(rustTokens(`($v:vis mod $m:ident ($($n:ident)*) ($($a:ident)*)) => {
+    $($v use crate::$m::$n as $a;)*
+  }`));
+  expect(expandImports(rules,rustTokens("mod lib (A B) (X Y)"))).toEqual(rustTokens("use crate::lib::A as X; use crate::lib::B as Y;"));
+  expect(expandImports(rules,rustTokens("pub mod lib (A) (X)"))).toEqual(rustTokens("pub use crate::lib::A as X;"));
+  expect(expandImports(rules,rustTokens("mod lib () ()"))).toEqual([]);
+  for (const input of ["mod lib (A B) (X)","mod lib (A) (X Y)","mod lib () (X)"])
+    expect(()=>expandImports(rules,rustTokens(input))).toThrow("巨集重複次數不一致");
+});
+
+test("nested repeated name and alias lists emit each use in its original group",async()=>{
+  const source=`macro_rules! aliases {
+      ($( $module:ident ($($name:ident)*) ($($alias:ident)*) );*) => {
+        $($(use renamed::$module::$name as $alias;)*)*
+      }
+    }
+    aliases!(left (First Second) (A B); right (Third) (C));
+    fn read(_: A, _: B, _: C) {}`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod left { pub struct First; pub struct Second; } pub mod right { pub struct Third; }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const [alias,module,name] of [["A","left","First"],["B","left","Second"],["C","right","Third"]]) {
+      expect(idx.resolvePathAt(file,source.lastIndexOf(alias))).toMatchObject({kind:"struct",inline:[module],name});
+    }
+    expect(idx.audit().records.filter(r=>r.file==="demo/src/lib.rs").map(r=>r.path))
+      .toEqual(["renamed::left::First","renamed::left::Second","renamed::right::Third"]);
+  });
+});
+
+test("optional groups beginning with a colon are not matcher variables",()=>{
+  const rules=importRules(rustTokens(`($( $module:ident $(: $name:ident $(as $alias:ident)?)?; )*) => {
+    $(use crate::$module $(::$name $(as $alias)?)?;)*
+  }`));
+  expect(expandImports(rules,rustTokens("one; two: Item; three: Other as Alias;")))
+    .toEqual(rustTokens("use crate::one; use crate::two::Item; use crate::three::Other as Alias;"));
+});

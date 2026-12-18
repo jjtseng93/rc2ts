@@ -4,7 +4,8 @@ import { readDirective, visibility, type Directives } from "./use";
 
 // The import pass only needs macro_rules arms that emit module declarations
 // or use trees. Match token trees, never text inside literals or comments.
-type Captures = Map<string, string[] | Captures[]>;
+// An empty visibility is a scalar capture, distinct from zero repetitions.
+type Captures = Map<string, string[] | {rows:Captures[]}>;
 export type Rule = {pattern: string[]; expansion: string[]};
 const opener = (s: string) => ["(","[","{"].includes(s);
 const repeats = (s: string) => ["*","+","?"].includes(s);
@@ -87,8 +88,10 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         if (rep.op === "?") break;
       }
       if (rep.op === "+" && !rows.length) return -1;
+      const group={rows};
       for (let k=0;k<rep.body.length;k++) {
-        if (rep.body[k] === "$" && rep.body[k+2] === ":") env.set(rep.body[k+1],rows);
+        // In a nested $(: ...)? the opening delimiter is not a variable.
+        if (rep.body[k] === "$" && rep.body[k+1]!=="(" && rep.body[k+2] === ":") env.set(rep.body[k+1],group);
       }
       i = rep.next;
     } else if (pattern[i] === "$" && pattern[i+2] === ":") {
@@ -205,22 +208,30 @@ function expand(body:string[], env:Captures, out:string[], origin:string, index 
       // A nested macro declaration can bind new metavariables of its own.
       if (!value && body[i+2] === ":") { out.push("$",body[i+1]); i+=2; continue; }
       if (!value && (out.includes("macro") || out.includes("macro_rules"))) { out.push("$",body[i+1]); i+=2; continue; }
-      if (!value || value[0] instanceof Map) throw new SyntaxError("未綁定的巨集參數 " + body[i+1]);
-      out.push(...value as string[]);
+      if (!Array.isArray(value)) throw new SyntaxError("未綁定的巨集參數 " + body[i+1]);
+      out.push(...value);
       i+=2;
       continue;
     }
     const rep = repetition(body,i);
-    let rows: Captures[] | undefined;
+    // Independent matcher repetitions used by one transcriber advance
+    // together. Several variables may refer to the same matcher rows.
+    const groups=new Set<Captures[]>();
+    let count:number|undefined;
     for (let k=0;k<rep.body.length;k++) {
       if (rep.body[k] !== "$") continue;
       const val = env.get(rep.body[k+1]);
-      if (val && (!val.length || val[0] instanceof Map)) { rows = val as Captures[]; break; }
+      if (!val || Array.isArray(val)) continue;
+      if (count!==undefined && count!==val.rows.length) throw new SyntaxError("巨集重複次數不一致 "+rep.body[k+1]);
+      count=val.rows.length;
+      groups.add(val.rows);
     }
-    if (!rows) throw new SyntaxError("無法決定巨集重複次數");
-    for (let n=0;n<rows.length;n++) {
+    if (count===undefined) throw new SyntaxError("無法決定巨集重複次數");
+    for (let n=0;n<count;n++) {
       if (n && rep.sep) out.push(rep.sep);
-      expand(rep.body,new Map([...env,...rows[n]]),out,origin,n);
+      const row=new Map(env);
+      for (const rows of groups) for (const [key,value] of rows[n]) row.set(key,value);
+      expand(rep.body,row,out,origin,n);
     }
     i=rep.next;
   }

@@ -2318,7 +2318,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for (const u of scope.uses) {
       if (u.glob || u.extern || u.selfImport || u.local!==name || name==="_") continue;
       const local=scope.macroUses?.get(u);
-      const owner=u.path.length===1 ? scope : follow(scope,u.path.slice(0,-1),seen)?.def.module;
+      const owner=u.path.length===1 ? scope : follow(scope,u.path.slice(0,-1),seen,false,true)?.def.module;
       const item=local ? reference(local) : owner && lookup(owner,u.path.at(-1)!,seen,"macro");
       if (!item || !visible(item,scope)) continue;
       if (selected) throw new SyntaxError("重複名稱 "+name);
