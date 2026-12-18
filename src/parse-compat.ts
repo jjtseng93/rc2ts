@@ -27,6 +27,7 @@ export type { str, usize, u32 } from "./compat";
 export type BytePos = u32;
 export const BytePos = u32;
 export const Span = {
+  to(start:Span,end:Span):Span { return {lo:start.lo,hi:end.hi}; },
   with_root_ctxt(lo: BytePos, hi: BytePos): Span {
     return {lo:u32(lo),hi:u32(hi)};
   },
@@ -55,4 +56,59 @@ type Outputs<T> = T extends readonly [number,infer V,...infer R] ? V | Outputs<R
 export function lookup<const T extends readonly number[]>(key:number,entries:T):Outputs<T> {
   for (let i=0;i<entries.length;i+=2) if (entries[i]===key) return entries[i+1] as Outputs<T>;
   throw new Error("unsupported token "+key);
+}
+
+export { cases, Some, None } from "./compat";
+type Tagged = number | { tag:number };
+export function tag<T extends Tagged>(kind:T):T extends number ? T : T extends {tag:infer N} ? N : never;
+export function tag(kind:Tagged) {
+  return typeof kind==="number" ? kind : kind.tag;
+}
+
+// A list of unit conversions, a unary payload forwarded unchanged, then
+// a wildcard. Preserve zero-valued enum members and distinguish None.
+export function match<T extends Tagged, const P extends readonly (number|null)[], B extends number, C extends number>(
+  kind:T, pairs:P,
+  from:B,to:C,fallback:null,
+):Outputs<P>|{tag:C;value:Extract<T,{tag:B;value:unknown}>["value"]}|null {
+  if (typeof kind==="number") {
+    for (let i=0;i<pairs.length;i+=2) if (kind===pairs[i]) return pairs[i+1] as Outputs<P>;
+  } else if (typeof kind==="object" && kind.tag===from && "value" in kind) {
+    return {tag:to,value:kind.value as Extract<T,{tag:B;value:unknown}>["value"]};
+  }
+  return fallback;
+}
+
+export const _ = null;
+export const returnNone = null;
+type Action<R extends Tagged> = Extract<R,number> | null | {tag:Extract<R,{tag:number;first:string;second:unknown}>["tag"];prefix:string};
+
+// The translator checks coverage and that no arm follows a wildcard for
+// the same left variant. Compile the rows once instead of scanning per token.
+export function pairRules<R extends Tagged>(
+  rules:readonly [number|number[],number|null,Action<R>][],
+) {
+  const rows=new Map<number,Map<number|null,Action<R>>>();
+  for (let i=0;i<rules.length;i++) {
+    const left=rules[i][0],right=rules[i][1],action=rules[i][2];
+    const keys=typeof left==="number"?[left]:left;
+    for (let j=0;j<keys.length;j++) {
+      const key=keys[j];
+      const row=rows.get(key) ?? new Map<number|null,Action<R>>();
+      if (row.has(right) || row.has(null)) throw new Error("overlapping pair pattern");
+      row.set(right,action);
+      rows.set(key,row);
+    }
+  }
+  return (left:Tagged,right:Tagged):R|null=>{
+    const row=rows.get(tag(left));
+    if (!row) throw new Error("missing pair pattern");
+    const key=tag(right);
+    const action=row.has(key)?row.get(key):row.get(null);
+    if (action===undefined) throw new Error("missing pair fallback");
+    if (typeof action==="number" || action===null) return action;
+    if (typeof right==="number" || !("first" in right) || !("second" in right))
+      throw new Error("missing pair payload");
+    return {tag:action.tag,first:Symbol.intern(action.prefix+String(right.first)),second:right.second} as Extract<R,{tag:number;first:string;second:unknown}>;
+  };
 }

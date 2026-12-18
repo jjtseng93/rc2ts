@@ -1,5 +1,5 @@
-// Partial translation by rc2ts. Token data and constructors.
-import type { u8, ErrorGuaranteed, Tuple, InvisibleOrigin, Symbol, Ident, AttrStyle, Span } from "../../../src/parse-compat";
+// Partial translation by rc2ts. Token data, constructors and token operations.
+import { match, Some, None, tag, cases, pairRules, _, returnNone, Span, type u8, type ErrorGuaranteed, type Tuple, type InvisibleOrigin, type Symbol, type Ident, type AttrStyle } from "../../../src/parse-compat";
 
 export enum CommentKind {
     Line,
@@ -110,6 +110,17 @@ export type TokenKindValue = Tuple<typeof TokenKind, {
     DocComment: [CommentKind, AttrStyle, Symbol],
 }>;
 
+export enum Delimiter {
+    Parenthesis,
+    Brace,
+    Bracket,
+    Invisible,
+}
+
+export type DelimiterValue = Tuple<typeof Delimiter, {
+    Invisible: [InvisibleOrigin],
+}>;
+
 type Option<T> = T | null;
 
 export interface Token {
@@ -133,4 +144,88 @@ export abstract class Lit {
     static new(kind: LitKindValue, symbol: Symbol, suffix: Option<Symbol>): Lit {
         return { kind, symbol, suffix };
     }
+}
+
+const K = TokenKind;
+
+export function open_delim(self: TokenKindValue): Option<DelimiterValue> {
+    return match(self, [
+        K.OpenParen, Some(Delimiter.Parenthesis),
+        K.OpenBrace, Some(Delimiter.Brace),
+        K.OpenBracket, Some(Delimiter.Bracket),
+    ], K.OpenInvisible, Delimiter.Invisible, None);
+}
+
+export function close_delim(self: TokenKindValue): Option<DelimiterValue> {
+    return match(self, [
+        K.CloseParen, Some(Delimiter.Parenthesis),
+        K.CloseBrace, Some(Delimiter.Brace),
+        K.CloseBracket, Some(Delimiter.Bracket),
+    ], K.CloseInvisible, Delimiter.Invisible, None);
+}
+
+const punct = cases(K, {
+    "Eq|Lt|Le|EqEq|Ne|Ge|Gt|AndAnd|OrOr|Bang|Tilde|Plus|Minus|Star|Slash|Percent|Caret|And|Or|Shl|Shr|PlusEq|MinusEq|StarEq|SlashEq|PercentEq|CaretEq|AndEq|OrEq|ShlEq|ShrEq|At|Dot|DotDot|DotDotDot|DotDotEq|Comma|Semi|Colon|PathSep|RArrow|LArrow|FatArrow|Pound|Dollar|Question|SingleQuote": true,
+    "OpenParen|CloseParen|OpenBrace|CloseBrace|OpenBracket|CloseBracket|OpenInvisible|CloseInvisible|Literal|DocComment|Ident|NtIdent|Lifetime|NtLifetime|Eof": false,
+});
+
+export function is_punct(self: Token) {
+    return punct(tag(self.kind));
+}
+
+const join = pairRules<TokenKindValue>([
+    [K.Eq, K.Eq, K.EqEq],
+    [K.Eq, K.Gt, K.FatArrow],
+    [K.Eq, _, returnNone],
+    [K.Lt, K.Eq, K.Le],
+    [K.Lt, K.Lt, K.Shl],
+    [K.Lt, K.Le, K.ShlEq],
+    [K.Lt, K.Minus, K.LArrow],
+    [K.Lt, _, returnNone],
+    [K.Gt, K.Eq, K.Ge],
+    [K.Gt, K.Gt, K.Shr],
+    [K.Gt, K.Ge, K.ShrEq],
+    [K.Gt, _, returnNone],
+    [K.Bang, K.Eq, K.Ne],
+    [K.Bang, _, returnNone],
+    [K.Plus, K.Eq, K.PlusEq],
+    [K.Plus, _, returnNone],
+    [K.Minus, K.Eq, K.MinusEq],
+    [K.Minus, K.Gt, K.RArrow],
+    [K.Minus, _, returnNone],
+    [K.Star, K.Eq, K.StarEq],
+    [K.Star, _, returnNone],
+    [K.Slash, K.Eq, K.SlashEq],
+    [K.Slash, _, returnNone],
+    [K.Percent, K.Eq, K.PercentEq],
+    [K.Percent, _, returnNone],
+    [K.Caret, K.Eq, K.CaretEq],
+    [K.Caret, _, returnNone],
+    [K.And, K.Eq, K.AndEq],
+    [K.And, K.And, K.AndAnd],
+    [K.And, _, returnNone],
+    [K.Or, K.Eq, K.OrEq],
+    [K.Or, K.Or, K.OrOr],
+    [K.Or, _, returnNone],
+    [K.Shl, K.Eq, K.ShlEq],
+    [K.Shl, _, returnNone],
+    [K.Shr, K.Eq, K.ShrEq],
+    [K.Shr, _, returnNone],
+    [K.Dot, K.Dot, K.DotDot],
+    [K.Dot, K.DotDot, K.DotDotDot],
+    [K.Dot, _, returnNone],
+    [K.DotDot, K.Dot, K.DotDotDot],
+    [K.DotDot, K.Eq, K.DotDotEq],
+    [K.DotDot, _, returnNone],
+    [K.Colon, K.Colon, K.PathSep],
+    [K.Colon, _, returnNone],
+    [K.SingleQuote, K.Ident, {tag: K.Lifetime, prefix: "'"}],
+    [K.SingleQuote, _, returnNone],
+    [[K.Le, K.EqEq, K.Ne, K.Ge, K.AndAnd, K.OrOr, K.Tilde, K.PlusEq, K.MinusEq, K.StarEq, K.SlashEq, K.PercentEq, K.CaretEq, K.AndEq, K.OrEq, K.ShlEq, K.ShrEq, K.At, K.DotDotDot, K.DotDotEq, K.Comma, K.Semi, K.PathSep, K.RArrow, K.LArrow, K.FatArrow, K.Pound, K.Dollar, K.Question, K.OpenParen, K.CloseParen, K.OpenBrace, K.CloseBrace, K.OpenBracket, K.CloseBracket, K.OpenInvisible, K.CloseInvisible, K.Literal, K.Ident, K.NtIdent, K.Lifetime, K.NtLifetime, K.DocComment, K.Eof], _, returnNone],
+]);
+
+export function glue(self: Token, joint: Token): Option<Token> {
+    const kind = join(self.kind, joint.kind);
+    if (kind === None) return None;
+    return Some(Token.new(kind, Span.to(self.span, joint.span)));
 }

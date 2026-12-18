@@ -5,12 +5,13 @@ import { rustTokens } from "./rust";
 import { checkSimilarity } from "./similarity";
 import { translate } from "./translate";
 import { tupleFields } from "./tuple-enum";
+import { tokenMethods } from "./token-methods";
 import { unitEnum } from "./unit-enum";
 
 // The selected public data declarations form a single type graph. Keep
 // their discriminants in source order, even for variants not constructed yet.
 export function dataFragment(tokens:string[], enums:string[], records:string[], target:string,
-                             external:(path:string[])=>string) {
+                             external:(path:string[])=>string, values:string[]=[]) {
   const source:string[] = [], output:string[] = [];
   const fields = new Map(enums.map(name => {
     const def = item(tokens, "enum", name);
@@ -63,7 +64,9 @@ export function dataFragment(tokens:string[], enums:string[], records:string[], 
   }
   if (structs.length) output.push(translate(structs.join("\n"),target).trimEnd());
   const compat = modulePath(target,resolve(import.meta.dir,"parse-compat"));
-  if (imports.size) output.unshift(`import type { ${[...imports].join(", ")} } from "${compat}";`);
+  const bindings=values.slice();
+  for (const type of imports) if (!values.includes(type)) bindings.push("type "+type);
+  if (bindings.length) output.unshift(`import { ${bindings.join(", ")} } from "${compat}";`);
   return {source:source.join("\n"),ts:output.join("\n\n")+"\n"};
 }
 
@@ -77,16 +80,18 @@ export async function tokenFragment() {
       const segments=path.split("::");
       return [segments.at(-1)!,index.resolvePath(file,segments)] as const;
     }));
-  const fragment=dataFragment(tokens,["CommentKind","LitKind","IdentKind","TokenKind"],["Token","Lit"],target,path=>{
+  const fragment=dataFragment(tokens,["CommentKind","LitKind","IdentKind","TokenKind","Delimiter"],["Token","Lit"],target,path=>{
     const def=index.resolvePath(file,path);
     if (!def && path.join("::")==="u8") return "u8";
     const expected=def && types.get(def.name);
     if (!def || !expected || def.file!==expected.file || def.inline.join("::")!==expected.inline.join("::"))
       throw new SyntaxError("無法確認來源 "+path.join("::"));
     return def.name;
-  });
-  const report=checkSimilarity("rustc_ast/src/token.rs 片段",fragment.source,fragment.ts);
-  return {target,report,ts:"// Partial translation by rc2ts. Token data and constructors.\n"+fragment.ts};
+  },["match","Some","None","tag","cases","pairRules","_","returnNone","Span"]);
+  const methods=tokenMethods(tokens);
+  const ts=fragment.ts+"\n"+methods.ts;
+  const report=checkSimilarity("rustc_ast/src/token.rs 片段",fragment.source+"\n"+methods.source,ts);
+  return {target,report,ts:"// Partial translation by rc2ts. Token data, constructors and token operations.\n"+ts};
 }
 
 if (import.meta.main) {

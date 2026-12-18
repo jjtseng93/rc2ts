@@ -4065,3 +4065,9 @@ D 保留 Lexer class 與 self 方法呼叫。最終候選的相似度為 **60.60
 使用 README 的 Native AOT 指令，指定翻譯器產生的 output/tsconfig.json，ARM64 causes 0、unknown 0、guarded 0。省略設定時，本機 Bun 1.4.6 顯示三個檔案未載入型別，在測試讀取字串和識別字時有兩筆原因。ARM64 Bun、ARM64 Native AOT 和 QEMU x64 Bun 1.4.5 對兩份輸入的逐行輸出相同。七個測試檔共 39 項通過，strict 73 檔通過。測試包含非零起點、NFC、全部單一標點、覆蓋 span、無效字串和所有 UTF-8 切片端點組合。
 
 目前是選定的片段翻譯，沒有處理完整 Lexer。符號以字串表示，Span 限根上下文，省略跳脫診斷與 lint。接下來需要組合 token tree 和處理分隔符。
+
+### Token 的分隔符、標點判定和合併
+
+擴充 token.rs 片段後相似度 61.18%。翻譯 Delimiter、open_delim、close_delim、is_punct 和 glue，從上游 match 的先後順序建立一次性查表，保留特定右側符號先於萬用分支的行為。雙欄位識別字的合併規則從上游 format! 取得字首。初版將閉包放進 Map，Bun 無法追蹤回傳物件，改存目標變體及字首。測試讀取不同形狀的變體時另以 in 確認欄位。
+
+四項測試通過，包含 47 × 47 組標點配對、三種可見分隔符及識別字形成 lifetime。75 檔 strict 通過。使用 output/tsconfig.json 的 ARM64 Native AOT，tests/token-methods-aot.ts 與 tests/parse-aot.ts 均為 causes 0、unknown 0，與 QEMU x64 Bun 的輸出一致。位置合併限根上下文。尚未在游標中套用相鄰標點的合併。

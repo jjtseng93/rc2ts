@@ -8,11 +8,11 @@ const lexer=new Lexer(new ParseSess(),8,8,text,Cursor.new(text,FrontmatterAllowe
 for (;;) {
   const {tok,space}=lexer.next_token_from_cursor();
   const k=tok.kind;
-  if (typeof k!=="number" && k.tag===K.Literal) {
+  if (typeof k!=="number" && k.tag===K.Literal && "value" in k) {
     const lit=k.value;
     console.log(lit.symbol,tok.span.lo,tok.span.hi,space,lit.kind===LitKind.Str);
   }
-  if (typeof k!=="number" && k.tag===K.Ident) console.log(k.first,tok.span.lo,tok.span.hi,space);
+  if (typeof k!=="number" && k.tag===K.Ident && "first" in k) console.log(k.first,tok.span.lo,tok.span.hi,space);
   if (typeof k==="number") {
     console.log(k,tok.span.lo,tok.span.hi,space);
     if (k===K.Eof) break;
