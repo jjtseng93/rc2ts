@@ -381,11 +381,15 @@ function annotatedType(t:string[],at:number,headers:NonNullable<ReturnType<typeo
       i--;
       continue;
     }
+    // In expression paths, ::<...> introduces generic arguments. Braced
+    // const expressions and array lengths stop the scan before this point.
+    if (t[i]==="<" && t[i-1]==="::") return true;
     if (t[i]!=="<" || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i-1] ?? "")) break;
     i-=2;
     while (t[i]==="::") i-=2;
   }
   if (t[i]==="->") return true;
+  if (t[i]==="as") return importKeyword(t,i)===undefined;
   if (t[i]==="=") return t[i-2]==="type";
   if (t[i]!==":") return false;
   const header=headers.at(-1);

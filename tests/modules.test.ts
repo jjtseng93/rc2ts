@@ -15608,6 +15608,51 @@ test("type annotations select an imported struct alongside a function even throu
   });
 });
 
+test("generic arguments and casts select types while lookahead and const expressions keep values",async()=>{
+  const source=`use renamed::Token;
+    fn f() {
+      use renamed::Token as Local;
+      input.peek(Token);
+      input.parse::<Token>();
+      let _ = Parser::<Option<Local>, &renamed::Token>::new();
+      let _ = read::<(u8, Token), Vec<Local>>();
+      let _ = ptr as *const Token;
+      let _ = parse!(input as Local);
+      let _ = size::<{ Token() }>();
+      let _ = size::<[Local; Token()]>();
+      let _ = n < Token();
+      input.peek(Local);
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub struct Token { n: u8 } pub const fn Token() -> usize { 1 }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const sites=[...source.matchAll(/\b(?:renamed::)?(?:Token|Local)\b/g)].filter(s=>s.index>source.indexOf("input.peek"));
+    expect(sites.map(s=>idx.resolvePathAt(file,s.index)?.kind)).toEqual([
+      "fn","struct","struct","struct","struct","struct","struct","struct","fn","struct","fn","fn","fn"
+    ]);
+    expect(idx.resolveImportAt(file,source.indexOf("Local;"))).toMatchObject({local:"Local",kind:"fn",typeBinding:{kind:"struct"}});
+  });
+});
+
+test("rustc_macros selects the syn literal type for parsing and the function for lookahead",()=>{
+  for (const arch of ["arm64","x64"]) {
+    const flags=hostCfg(arch);
+    for (const name of ["diagnostic_builder","utils","msg_macro"]) {
+      const file=join(process.cwd(),"compiler/rustc_macros/src/diagnostics",name+".rs");
+      const source=readFileSync(file,"utf8");
+      const sites=[...source.matchAll(/\bLitStr\b/g)].slice(1);
+      expect(sites.length).toBeGreaterThan(0);
+      for (const site of sites) {
+        const peek=source.slice(0,site.index).endsWith(".peek(");
+        expect(pathContext(source,site.index,flags)).toMatchObject({path:["LitStr"],typePosition:!peek});
+      }
+    }
+  }
+});
+
 test("qualified type paths in variants, callbacks, arrays and tuples select types without capturing expressions",async()=>{
   const source=`enum Entry {
       Pair(u8, renamed::Ident),

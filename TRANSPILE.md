@@ -3538,3 +3538,9 @@ Linux ARM64 和 x64 整樹稽核各有 108 筆新增的值來源，兩邊逐筆�
 之前 resolvePathAt 查詢 ty::Alias(_, alias) 會選到 Alias 型別。現在按實際路徑末端的左括號辨認呼叫及元組樣式，包括帶有 ::<_, _> 的建構式。若型別別名或具名欄位結構另有同名值，查詢會回傳可見的值。區塊裡只透過群組 self 取得的型別不會帶入原模組的同名值。
 
 以 Rust token 掃描 compiler 中 ty::Alias、ty::Placeholder、ty::TypingModeEqWrapper 和 ty::OutlivesClause 緊接括號或 ::<_, _>( 的位置，遇到 crate::ty 時從 crate 起查。略過註解後 Linux ARM64 和 x64 各 567 處均符合預期來源檔、結構或列舉變體。這項掃描限於上述四個名稱。21 項相關測試、256 項斷言及 313 檔嚴格型別檢查通過。本階段只修改位置查詢，未重跑整樹匯入稽核或 Native AOT。
+
+### 泛型引數與 as 後方的同名匯入（已修正型別選擇）
+
+先前 input.parse::<LitStr>() 和 input.peek(LitStr) 都查到 syn 的函式。現在對泛型引數優先尋找型別，涵蓋巢狀引數、多個引數、參照、區塊別名及 as 後的型別，並排除 use 別名、陣列長度和常數運算式。
+
+Linux 和 Windows 的 ARM64、x64 設定各查驗 rustc_macros 的 17 個 LitStr 位置。4 處匯入各有函式和結構，11 處型別、2 處函式皆指向 syn/src/lit.rs。26 項測試、332 項斷言及 313 檔嚴格型別檢查通過。只有查詢變動，未重跑 Native AOT。單一名稱的 const 泛型引數仍需另驗證值查找。

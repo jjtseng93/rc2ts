@@ -160,6 +160,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 同一個模組也可以宣告同名型別和值。例如 [rustc_public](compiler/rustc_public/src/lib.rs) 的 `ThreadLocalIndex` 同時是具名欄位結構和常數。[DefId](compiler/rustc_public/src/crate_def.rs) 的欄位會選到結構，[CrateNum 的建構式引數](compiler/rustc_public/src/compiler_interface.rs) 會選到常數。`resolveImportAt` 以常數為主要宣告，並以 `typeBinding` 保留結構。用 `::{self}` 匯入時只取得型別。
 
+在 [diagnostics/utils.rs](compiler/rustc_macros/src/diagnostics/utils.rs) 中，`input.peek(LitStr)` 使用 syn 的同名函式，`input.parse::<LitStr>()` 使用結構。`resolvePathAt` 會辨認 `::<...>` 內的型別和 `as` 後的轉型目標，保留 `use ... as ...` 的改名語意。大括號包住的常數運算式和陣列長度仍按值解析。
+
 查詢使用位置時，`resolvePathAt` 會辨識函式簽名、欄位、區域變數及簡單型別別名中的型別標註。例如 [print_attribute.rs](compiler/rustc_macros/src/print_attribute.rs) 的 `name: &Ident`、[query.rs](compiler/rustc_macros/src/query.rs) 的 `Option<Ident>` 和 [型別 IR 巨集](compiler/rustc_type_ir_macros/src/lib.rs) 的 `&[syn::Ident]` 都會找到 proc-macro2 的結構。這一步依據明確的語法位置選擇來源，尚未做完整型別推導。
 
 多條萬用匯入也能分別提供同名函式和模組。若兩個模組都叫 `parse`，只有查詢 `parse::Kind` 時才會報模組衝突，唯一的函式 `parse()` 仍可定位。巨集別名也沿用模組前綴規則，例如 `use parser::make as build` 會先找到 `parser` 模組，再從巨集命名空間找出 `build!()` 對應的 `make`。
