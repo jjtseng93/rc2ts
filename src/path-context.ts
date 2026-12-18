@@ -438,7 +438,7 @@ export function attributeInputContext(source:string,offset:number,flags:Readonly
       ownerFrames:macro.frames,receiverArgs:undefined,mapped:undefined,valueCall:true};
     const ordinary=!t.slice(end,fn).some(x=>x==="async" || x==="const") &&
       !t.slice(body,groupEnd(t,body)).includes("async");
-    return {macro,context,ordinary,field:attributeField(t,open,at,next)};
+    return {macro,context,ordinary,tail:t.slice(body,groupEnd(t,body)-1),field:attributeField(t,open,at,next)};
   }
 }
 

@@ -8324,7 +8324,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         typeOwner:(path:string[])=>headerType(current,path)?.def.owner.file};
       modules.set(key,result);
       return result;
-    },def.name,field,context.fn);
+    },def.name,field,context.fn,input.ordinary,input.tail);
     const sink=route && macroPath(scope,route.path,new Set());
     let replay:ReturnType<typeof invocationImports>|undefined;
     if(input.ordinary && route?.replayArgs && field && sink?.def.kind==="macro" && !sink.def.inferred && !sink.def.external) {

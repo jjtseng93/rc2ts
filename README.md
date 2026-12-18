@@ -277,7 +277,7 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `direct`。加上 `--expansions` 後，至少展開一次且每次都有來源的樣板列為 `expanded`。只有屬性輸入證據的列為 `attributeCandidates`。其餘列為 `unresolved`，包含只成功展開一部分的樣板。最外層 `missing` 仍代表未直接定位的數量。
 
-若屬性由 syn 解析具名欄位、以 ToTokens 轉交欄位值，再由 quote 呼叫另一個巨集，`attributeInputs[].forwarding` 可記錄欄位、剖析來源、函式路徑、輸出樣板和接收巨集。這份靜態證據不判定控制流程、識別字重寫或最終輸出，仍保留原本的候選分類。
+若屬性由 syn 解析具名欄位、以 ToTokens 轉交欄位值，再由 quote 呼叫另一個巨集，`attributeInputs[].forwarding` 可記錄欄位、剖析來源、函式路徑、輸出樣板和接收巨集。查詢會另外檢查支援的控制流程及識別字重寫。這些位置仍保留候選分類。
 
 當欄位名稱使用識別字串列，格式符號由列舉的 `ToTokens` 輸出時，`forwarding.assignment` 會列出該欄位的賦值 token。格式取自實際輸出分支。遇到動態插值則不填此欄。這項查詢尚未判定後續控制流程是否採用該欄位。
 
@@ -287,7 +287,17 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 `forwarding.visitors` 列出已檢查的 `VisitMut` 實作。空陣列表示沿途未偵測到需要檢查的訪客。對無參數的路徑呼叫，只有確認識別字對照表保留原名、改名分支不會執行，且訪客只依該表替換識別字，才會繼續重播。若發現欄位被移除、對照表改名或無法判定的欄位寫入，就保留候選紀錄並省略重播。
 
-`forwarding.returnPaths` 分別記錄正常回傳與 `unwrap_or_else` 備援路徑。每條路徑包含函式名稱 `chain` 與追蹤到的輸出方式 `output`。例如 `surround` 表示將結果寫進回傳的 token stream，`match:4` 表示四個分支都插入同一份內容。只有兩路都能追到相同的巨集與參數時，才會重播含備援的呼叫。這項靜態分析只追蹤支援的尾端表達式，尚未驗證提前回傳、解析錯誤或任意的程序巨集程式碼。
+`forwarding.returnPaths` 分別記錄正常回傳與 `unwrap_or_else` 備援路徑。每條路徑包含函式名稱 `chain` 與追蹤到的輸出方式 `output`。例如 `surround` 表示將結果寫進回傳的 token stream，`match:4` 表示四個分支都插入同一份內容。只有兩路都能追到相同的巨集與參數時，才會重播含備援的呼叫。每條路徑的 `checks` 列出已核對的提前回傳條件。遇到未能排除的 `return` 或 `?` 時，查詢會保留路徑並停止重播。寫在 `quote!` 中的回傳語句屬於產物。
+
+| 檢查 | 意義 |
+| --- | --- |
+| `parse-fallback` | 原始函式輸入交給 `syn::parse::<ItemFn>`，錯誤由外層備援分支接收。 |
+| `non-const` | 輸入沒有 `const` 修飾詞。 |
+| `path-argument` | 函式尾端呼叫的引數是路徑，無法符合已檢查的非同步或巢狀呼叫條件。 |
+| `declared-parameters` | 排除清單與具名參數一致，且已檢查識別字的擷取與映射。 |
+| `synchronous` | 從 `Signature.asyncness` 取得的旗標為假。 |
+
+這項分析以屬性與函式能成功解析為前提，僅涵蓋支援的 Rust 語法形狀。它沒有執行 syn 或程序巨集，也未檢查所有隱含的錯誤路徑。
 
 `resolveMacroRuleImports(file, path)` 可按規則查詢巨集內固定的 `use $crate::…`，也會跟進直接接收 tt 參數的同 crate 輔助巨集。JSON 的 `attributeInputs[].forwarding.ruleImports` 列出巨集、從 1 開始的規則編號、別名和來源。不同規則可能互斥，因此不會將這些名稱加入呼叫端作用域。
 

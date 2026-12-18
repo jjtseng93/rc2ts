@@ -3,7 +3,7 @@ import {groupEnd,identifierToken,rustTokens} from "./rust";
 // Match an expression structurally, binding local identifiers consistently.
 // A change to a method, operator or value must invalidate the proof.
 const templates=new Map<string,string[]>();
-function bind(t:string[],at:number,syntax:string,env:Record<string,string>={}) {
+export function bind(t:string[],at:number,syntax:string,env:Record<string,string>={}) {
   if(at<0) return;
   const values={...env};
   const pattern=templates.get(syntax) ?? rustTokens(syntax);
@@ -22,7 +22,7 @@ function bind(t:string[],at:number,syntax:string,env:Record<string,string>={}) {
 
 // For a known None input, only the else arm can supply a mapping.
 // Accept just a pair whose two identifiers come from the same input.
-function identityPairs(t:string[],before:number,list:string,none:Set<string>) {
+export function identityPairs(t:string[],before:number,list:string,none:Set<string>) {
   const start=t.findLastIndex((s,i)=>i<before && s==="let" && t[i+1]===list);
   if(start<0) return false;
   const end=t.indexOf(";",start);

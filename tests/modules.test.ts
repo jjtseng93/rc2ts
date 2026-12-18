@@ -17998,12 +17998,13 @@ test("attribute field evidence follows the parsed option and resolves the quoted
     }`;
   for(const change of ["complete","discarded","opaque","partial","extra","async","unknown","renamed",
       "identity","mutated","remapped","receiver","shadowed","removed","taken","early-write","disabled",
-      "lost-quote","lost-call","wrapped","missing-arm","lost-stream","both","lost-fallback","different-fallback"]) {
+      "lost-quote","lost-call","wrapped","missing-arm","lost-stream","both","lost-fallback","different-fallback",
+      "prelude-return","call-return","sink-return","after-return","fallible","recover","bad-recover","other-stream","quote-return"]) {
     const visiting=["identity","mutated","remapped","receiver","shadowed"].includes(change);
     const write=change==="removed" ? "data.tags=None;" : change==="taken" ? "data.tags.take();" :
       change==="shadowed" ? "let receiver=Some(other);"+rewrite :
       change==="remapped" ? rewrite.replace("id.clone()", 'Ident::new("T", id.span())') : visiting ? rewrite : "";
-    const wrapped=["wrapped","missing-arm","lost-stream"].includes(change);
+    const wrapped=["wrapped","missing-arm","lost-stream","after-return"].includes(change);
     const quoted=wrapped ? renderer.replace("let meta=", "let packet=(|| { let meta=")
       .replace("#meta))",`#meta)) })();
         let envelope=quote!({ #packet });
@@ -18011,14 +18012,18 @@ test("attribute field evidence follows the parsed option and resolves the quoted
           (true,_)=>quote_spanned!(loc()=> #envelope),
           (false,_)=>quote!{ ${change==="missing-arm"?"#other":"#envelope"} },
         }`) : change==="lost-quote" ? renderer.replace("#meta))","#meta)); quote!()") : renderer;
-    const emit=quoted.replace("let meta=",write+"let meta=")
+    const extra=change==="sink-return" ? "if enabled { return quote!(); }" :
+      change==="quote-return" ? "let fake=quote!{ return value?; };" :
+      change==="fallible" ? "let other=call()?;" : "";
+    const emit=quoted.replace("let meta=",write+extra+"let meta=")
       .replace("data: Options, label: &str",visiting ? "mut data: Options, label: &str, receiver: Option<&TypePath>" : "mut data: Options, label: &str") +
       (visiting ? change==="mutated" ? visitor.replace("dst.clone()", 'Ident::new("Other", token.span())') : visitor : "");
     const body=change==="discarded" ? "0" : change==="opaque" ? "stringify!($value)" :
       change==="disabled" ? "#[cfg(any())] { $value }" : "$value";
     const direct='render::emit(data,name.as_str()'+(visiting ? change==="receiver" ? ",Some(other)" : ",None" : "")+')';
-    const alternatives=["both","lost-fallback","different-fallback"].includes(change);
+    const alternatives=["both","lost-fallback","different-fallback","recover","bad-recover","other-stream"].includes(change);
     const caller=wrapped ? `let content=${direct};
+        ${change==="after-return"?"if flag { return quote!(); }":""}
         let mut stream=quote!(fn demo());
         brace.surround(&mut stream, |dst| { content.to_tokens(dst); });
         ${change==="lost-stream"?"quote!()":"stream"}` :
@@ -18026,6 +18031,9 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       alternatives ? "parse(data.clone(),item.clone()).unwrap_or_else(|e| backup(data,item))" : direct;
     const branches=alternatives ? `
       fn parse(data: options::Options,item: TokenStream) -> Result<TokenStream,Error> {
+        ${["recover","bad-recover","other-stream"].includes(change) ?
+          `let input=syn::parse::<ItemFn>(${change==="other-stream"?"other":"item"})?;
+           if input.sig.constness.${change==="bad-recover"?"is_none":"is_some"}() { return Ok(quote!()); }` : ""}
         let name=input.sig.ident.to_string();
         Ok(${direct}.into())
       }
@@ -18042,9 +18050,11 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       "attrs/Cargo.toml":manifest.replace("demo","attrs")+'\n[lib]\nproc-macro=true',
       "attrs/src/lib.rs":`mod options; mod render;
         #[proc_macro_attribute] pub fn record(data: TokenStream, item: TokenStream) -> TokenStream {
+          ${change==="prelude-return"?"return quote!();":""}
           let data=syn::parse_macro_input!(data as options::Options);
           let input=syn::parse_macro_input!(item as ItemFn);
           let name=input.sig.ident.to_string();
+          ${change==="call-return"?"if flag {return quote!();}":""}
           ${change==="early-write"?"data.tags=None;":""}
           ${caller}
         } ${branches}`,
@@ -18065,12 +18075,13 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       expect(route,change).toBeDefined();
       if(change==="wrapped") expect(route?.output).toEqual(["surround","closure","quote","match:2"]);
       if(change==="both") expect(route?.returnPaths.map(p=>p.output)).toEqual([["success","Ok","tail"],["fallback","tail","tail"]]);
-      if(["complete","discarded","opaque","identity","disabled","wrapped","both"].includes(change)) {
+      if(change==="recover") expect(route?.checks).toEqual(["parse-fallback","non-const"]);
+      if(["complete","discarded","opaque","identity","disabled","wrapped","both","recover","quote-return"].includes(change)) {
         expect(route?.visitors,change).toEqual(change==="identity"?["Remap"]:[]);
         expect(route?.replayArgs).toEqual(["::","runtime","::","HIGH",",",'"inspect"',",","message","=","?","T","::","label","(",")"]);
         expect(route?.replay?.selected.map(s=>s.rule)).toEqual([2,1]);
         expect(route?.replay?.imports[0]?.provider).toBe(join(root,"library/src/lib.rs"));
-        expect(route?.replay?.emitted?.length,change).toBe(["complete","identity","wrapped","both"].includes(change) ? 1 : 0);
+        expect(route?.replay?.emitted?.length,change).toBe(["complete","identity","wrapped","both","recover","quote-return"].includes(change) ? 1 : 0);
       } else expect(route?.replay,change).toBeUndefined();
     });
   }

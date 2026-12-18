@@ -1,5 +1,6 @@
 import {groupEnd,identifierToken} from "./rust";
 import {quoteOutput,callOutput} from "./attribute-output";
+import {checkedExits,syncFlag} from "./attribute-exits";
 import {fieldWrites} from "./attribute-rewrite";
 import {turbofish} from "./associated-functions";
 
@@ -305,7 +306,9 @@ function excludedParams(parser:string[],options:Options,body:string[],arg:string
   if(!values || values[1]!=="(" || groupEnd(values,1)!==values.length) return;
   const items=args(values,1);
   if(items.length!==names.length || !names.every(n=>items.some(a=>a.length===1 && a[0]===n))) return;
-  return option;
+  const equal=body.indexOf("=",decl);
+  if(equal<0 || equal>=filter) return;
+  return {option,key,list:body[equal+1]};
 }
 
 function concreteArguments(parser:string[],type:string,options:Options,body:string[],arg:string,field:Field,
@@ -316,7 +319,7 @@ function concreteArguments(parser:string[],type:string,options:Options,body:stri
   if(!group || group[1]!=="(" || args(group,1).length!==1 || group.at(-2)===",") return;
   const skip=excludedParams(parser,options,body,arg,shape.repeated,field,fn);
   if(!skip) return;
-  const used=new Set([field.group,skip]),output:string[]=[];
+  const used=new Set([field.group,skip.option]),output:string[]=[];
   for(const part of shape.prefix) {
     let name=part.expression;
     let binding=body.findIndex((_,i)=>matches(body,i,"let",name,"="));
@@ -344,7 +347,7 @@ function concreteArguments(parser:string[],type:string,options:Options,body:stri
     output.push(",");
   }
   if(field.arguments.length!==used.size || ![...used].every(k=>field.arguments.some(a=>a[0]===k))) return;
-  return [...output,...assignment];
+  return {args:[...output,...assignment],skip};
 }
 
 function destination(t:string[],arg:string,options:Options,field:Field) {
@@ -366,7 +369,7 @@ function destination(t:string[],arg:string,options:Options,field:Field) {
 
 // Follow a parsed options argument through named functions, matching the
 // position and type at each hop. Only local modules are opened by the caller.
-export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:string[]) {
+export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:string[],ordinary:boolean,tail:string[]) {
   const root=load([]);
   const input=root && functionParts(root.tokens,fn);
   if(!input) return;
@@ -380,10 +383,13 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
   const start=t[at-1]==="::" ? at-2 : at;
   if(t[start-1]!=="=" || t[start-3]!=="let") return;
   const slot=options.schema.slot;
-  type Route={chain:string[];path:string[];shape:Shape|undefined;visitors:string[]|undefined;
+  const ctx={ordinary,tail,load,stream:input.params[1]?.[0] as string|undefined};
+  type Route={checks:string[]|undefined;chain:string[];path:string[];shape:Shape|undefined;visitors:string[]|undefined;
     output:string[]|undefined;replayArgs:string[]|undefined;emitter:string};
   const routes:Route[]=[];
-  const work=[{seen:new Set<string>(),output:[] as string[]|undefined,module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn],
+  const initial=checkedExits(t.slice(0,start-3),ctx,t[start-2],new Set(),false);
+  const work=[{checks:initial,ctx,flags:new Set<string>(),seen:new Set<string>(),output:[] as string[]|undefined,
+    module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn],
     names:new Set<string>(),none:new Set<string>(),visitors:[] as string[]|undefined}];
   for(const step of work) {
     const {module,body,arg,chain,names,none}=step;
@@ -407,8 +413,12 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
       const visitors=checkedVisitors(sink.before);
       const simpleCall=field.expression.at(-2)==="(" && field.expression.at(-1)===")";
       const output=step.output && sink.output && [...step.output,...sink.output];
-      routes.push({output,emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
-        replayArgs:visitors && (!visitors.length || simpleCall) && sink.shape ? concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape) : undefined});
+      const concrete=visitors && (!visitors.length || simpleCall) && sink.shape ?
+        concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape) : undefined;
+      const checked=checkedExits(body,step.ctx,arg,step.flags,false,concrete && {...concrete.skip,module:load(module)!.tokens,none});
+      const checks=step.checks && checked && [...step.checks,...checked];
+      routes.push({output,checks,emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
+        replayArgs:checks && concrete?.args});
       continue;
     }
     for(let i=0;i<body.length;i++) {
@@ -431,17 +441,25 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
       const declared=param.slice(param.indexOf(":")+1);
       if(!declared.every((p,k)=>k%2 ? p==="::" : identifierToken(p)) ||
           source.typeOwner(declared.filter(p=>p!=="::"))!==parser.file) continue;
-      const forwarded=new Set<string>(),absent=new Set<string>();
+      const forwarded=new Set<string>(),absent=new Set<string>(),flags=new Set<string>();
+      let stream:string|undefined;
       for(const [j,a] of actual.entries()) {
         const dest=next.params[j];
         if(!dest || dest.indexOf(":")<=0) continue;
         const local=dest[dest.indexOf(":")-1];
+        if(a[0]===step.ctx.stream && dest.at(-1)==="TokenStream" &&
+          (a.length===1 || a.length===5 && matches(a,1,".","clone","(",")")) &&
+          !body.slice(0,i).some((v,k)=>v===a[0] && (body[k-1]==="let" || body[k-1]==="mut" || body[k+1]==="=")))
+          stream=local;
+        if(dest.at(-1)==="bool" && syncFlag(body,i,a)) flags.add(local);
         if(a.length===1 && dest.includes("Option") && (a[0]==="None" || none.has(a[0]))) absent.add(local);
         if(names.has(a[0]) && (a.length===1 || a.length===5 && matches(a,1,".","as_str","(",")"))) forwarded.add(local);
       }
       const flow=step.output && callOutput(body,i);
       const output=step.output && flow && [...step.output,...flow];
-      work.push({seen:new Set(step.seen).add(id),output,module:sub,body:next.body,
+      const checked=checkedExits(body,step.ctx,arg,step.flags,step.output?.at(-1)==="success");
+      const checks=step.checks && checked && [...step.checks,...checked];
+      work.push({ctx:{...ctx,stream},flags,checks,seen:new Set(step.seen).add(id),output,module:sub,body:next.body,
         arg:param[param.indexOf(":")-1],chain:[...chain,body[i]],names:forwarded,none:absent,
         visitors:checkedVisitors(i)});
     }
@@ -460,6 +478,6 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
       output!.slice(0,i).every((s,j)=>r.output![j]===s));
   }));
   return {...options.schema,parser:parser.file,...first,
-    returnPaths:returns.map(({chain,output})=>({chain,output})),
+    returnPaths:returns.map(({chain,output,checks})=>({chain,output,checks})),
     replayArgs:consistent && paired ? first.replayArgs : undefined};
 }
