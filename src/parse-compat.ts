@@ -1,3 +1,4 @@
+import {SourceMap} from "../output/rustc_span/src/source_map.partial";
 export type { u8, u16, Option, bool } from "./compat";
 export type Symbol = string;
 
@@ -67,6 +68,8 @@ class IdentError {
 }
 
 export class ParseSess {
+  private readonly map=new SourceMap();
+  source_map() { return this.map; }
   bad_case(span:Span,kw:Symbol) { this.diagnostics.push(new SyntaxError("expected "+kw+" at byte "+span.lo)); }
   readonly diagnostics:SyntaxError[]=[];
   expected_ident_found_err(span:Span) { return new IdentError(span,this.diagnostics); }

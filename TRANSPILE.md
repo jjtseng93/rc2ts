@@ -4251,3 +4251,9 @@ ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的
 `bun src/parse-fragment.ts` 新增 rustc_lexer 的 strip_shebang（lib.rs 片段 60.20%）和 rustc_parse 的 StripTokens、lex_token_trees（lexer/mod.rs 片段 60.50%）。從上游 match 產生兩個 switch，讓 tokentrees 的 Lexer 子類透過靜態方法建立游標與實例，避免基底類別反向匯入子類別。初版 if 和三元運算子為 59.31%。#! 行以 UTF-8 長度定位，#! 後方第一個非空白 token 為左方括號時保留屬性。尚不支援註解和 frontmatter 本體，分隔符錯誤仍直接拋出。
 
 137 檔 strict，20 個測試檔 115 項通過。ARM64 原生 causes 0、unknown 0、guarded 0、proven 572。八組檔案在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 輸出一致，新增帶中文、emoji 及 CRLF 的 shebang。
+
+### rustc_parse 的檔案與字串入口
+
+`bun src/parse-library-fragment.ts` 翻譯 rustc_parse/src/lib.rs 的 new_parser_from_file、new_parser_from_source_str、new_parser_from_source_file、source_file_to_stream 和 source_str_to_stream，片段 62.90%。ParseSess 持有 SourceMap。測試入口改由 rustc_parse 建立解析器，檔案與記憶體字串得到相同 Crate AST。沒有 token 時依照 source_file.end_position() 設定 EOF，涵蓋同一個工作階段內的空檔案、純空白與只有 shebang 的檔案。I/O 錯誤直接拋出，尚無上游的檔名建議、錯誤 span 標示和外部來源補載。
+
+140 檔 strict，21 個測試檔 119 項通過。ARM64 原生 causes 0、unknown 0、guarded 0、proven 574。八組檔案在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 輸出一致。
