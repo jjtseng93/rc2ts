@@ -4171,3 +4171,11 @@ token.rs 加入 ident_of_kind_is_reserved 與 Token 的關鍵字判斷。實例�
 `bun src/path-fragment.ts` 選取 PathStyle、八個 Parser 方法和 chain_span。一般識別字由 parse_ident 讀取，路徑關鍵字另走 non_raw_ident 分支。保留根路徑、:: 分段、::: 診斷和 ::{ 或 ::* 前停止的行為。只涵蓋無泛型參數的原始碼路徑，遇到泛型參數分支拋錯，不含巨集替換、單冒號及角括號復原。path.rs 片段 64.51%。`bun src/stmt-fragment.ts` 改從 path 的 Parser 繼承，stmt.rs 片段 61.97%。
 
 113 檔 strict，14 個測試檔 79 項通過。parser ARM64 原生 causes 0、unknown 0、guarded 0、proven 387。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 對 hello.rs、::std::println! 和 crate::模組::印出! 的輸出一致，含 emoji 的中文呼叫範圍為 [14,58)。這是路徑解析測試，尚未進行名稱解析或巨集展開。測試仍自行吃掉驚嘆號、分號及函式大括號。
+
+### 由 Parser.parse_block 建立函式區塊
+
+從 token.rs 選取一般原始碼的路徑起點判斷，不含已展開巨集的隱形路徑分支。原候選 59.99%，保留 Some 與 None 及縮短區域綁定後 60.04%。parser/mod.rs 加入 check_path、ForceCollect 與 Trailing，60.39%。`bun src/stmt-fragment.ts` 另產生 diagnostics.rs 的 AttemptLocalParseRecovery 列舉，片段 88.64%。
+
+stmt.rs 現在由 parse_block 經 parse_inner_attrs_and_block、parse_block_common、parse_block_tail、parse_full_stmt、parse_stmt_without_recovery 和 parse_stmt_path_start 進入 parse_stmt_mac。測試程式不再讀取區塊內的語法。無屬性且沒有強制收集時，依 attr_wrapper.rs 的 collect_tokens 快速分支取閉包結果的第一個欄位。初版直接展開閉包為 59.60%，保留閉包範圍及 pub(super) 的方法可見性後為 60.14%。未翻譯屬性解析、巨集替換、完整錯誤復原、項目與非巨集運算式。只接受空陳述式與受支援的巨集陳述式，顯式要求收集時拋錯。測試程式仍處理 fn、名稱和空參數，尚未進入 item.rs。
+
+原生初測 causes 6。讓 StmtKind 的空變體和帶資料變體都具有 tag、data，測試中將處理單一陳述式的函式與迴圈分開，驗證 PathSegment 型別。ast.rs 片段 60.29%。114 檔 strict、14 個測試檔 82 項通過。parser ARM64 原生 causes 0、unknown 0、guarded 0、proven 397。hello.rs 區塊 [10,44)，巨集 [16,41)，含分號的陳述式 [16,42)。ARM64 Bun、ARM64 原生與 QEMU x64 Bun 在 hello.rs、根路徑及含中文和 emoji 的五陳述式範例上結果一致。

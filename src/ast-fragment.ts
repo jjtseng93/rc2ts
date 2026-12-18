@@ -85,7 +85,7 @@ function kindMatch(body:Tokens) {
 function dataEnum(name:string,body:Tokens) {
   const fields=parts(body).map(p=>{
     const tag=JSON.stringify(p[0]);
-    if(p.length===1) return "    "+p[0]+": { tag: "+tag+" as const },";
+    if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
     check(p[1]==="(" && groupEnd(p,1)===p.length && parts(p.slice(2,-1)).length===1,p);
     return "    "+p[0]+": variant<"+p.slice(2,-1).join("")+">()("+tag+"),";
   });
@@ -137,7 +137,7 @@ export async function astFragment(input?:string) {
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
   const out=[
     'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,',
-    '    variant, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, TyKind, PatKind, FnRetTy,',
+    '    unit, variant, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, TyKind, PatKind, FnRetTy,',
     '    Defaultness, GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { Delimiter } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',

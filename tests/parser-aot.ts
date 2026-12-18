@@ -1,6 +1,5 @@
 import {Pair} from "../src/stream";
-import {BlockCheckMode} from "../output/rustc_ast/src/ast.partial";
-import {PathStyle} from "../output/rustc_parse/src/parser/path.partial";
+import {Stmt,PathSegment} from "../output/rustc_ast/src/ast.partial";
 import {Token,TokenKindValue} from "../output/rustc_ast/src/token.partial";
 import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
@@ -18,31 +17,31 @@ if (!p.eat_keyword(exp.Fn) || !p.expected_token_types.is_empty()) throw Error("k
 if (!p.check_ident()) throw Error("name");
 const name=p.parse_ident();
 if(!p.eat(exp.OpenParen) || !p.eat_noexpect(K.CloseParen))throw Error("parameters");
-const lo=p.token.span;
-if(!p.eat(exp.OpenBrace))throw Error("body");
-const path=p.parse_path(PathStyle.Expr);
-if(!p.eat(exp.Bang))throw Error("bang");
-const stmt=p.parse_stmt_mac(path.span,[],path);
-if(stmt.kind.tag!=="MacCall" || stmt.has_trailing_semicolon())throw Error("stmt");
-const call=stmt.kind.data.mac;
-if(!call.args.need_semicolon() || !p.check(exp.Semi))throw Error("args");
-const token=call.args.tokens.get(0);
-if(!(token instanceof Pair))throw Error();
-const tok=token.first;
-if(!(tok instanceof Token))throw Error("literal");
+const block=p.parse_block();
+if(!p.check(exp.Eof) || psess.diagnostics.length)throw Error("invalid input");
 function readLiteral(k:TokenKindValue){
  if(typeof k==="object" && "value" in k && k.tag===K.Literal) return k.value.symbol;
  throw Error("literal");
 }
-const segments=call.path.segments;
-const id=segments[segments.length-1].ident;
-if(!id)throw Error("path");
-const span=call.span();
-console.log(name.name,id.name,readLiteral(tok.kind),span.lo,span.hi);
-if(!p.eat(exp.Semi))throw Error("semi");
-stmt.add_trailing_semicolon();
-if(!stmt.has_trailing_semicolon())throw Error("style");
-if(!p.eat(exp.CloseBrace) || !p.check(exp.Eof))throw Error("end");
-if(psess.diagnostics.length)throw Error("invalid identifier");
-const block=p.mk_block([stmt],BlockCheckMode.Default,{lo:lo.lo,hi:p.prev_token.span.hi});
+for(const stmt of block.stmts) show(stmt);
+function show(stmt:Stmt) {
+  if(!(stmt instanceof Stmt))throw Error("stmt");
+  if(stmt.kind.tag==="Empty")return;
+  if(stmt.kind.tag!=="MacCall")throw Error("macro");
+  const data=stmt.kind.data;
+  if(!data)throw Error("data");
+  const call=data.mac;
+  if(call.args.need_semicolon() && !stmt.has_trailing_semicolon())throw Error("semi");
+  const token=call.args.tokens.get(0);
+  if(!(token instanceof Pair))throw Error();
+  const tok=token.first;
+  if(!(tok instanceof Token))throw Error("literal");
+  const segments=call.path.segments;
+  const last=segments[segments.length-1];
+  if(!(last instanceof PathSegment))throw Error("segment");
+  const id=last.ident;
+  if(!id)throw Error("path");
+  const span=call.span();
+  console.log(name.name,id.name,readLiteral(tok.kind),span.lo,span.hi);
+}
 console.log(block.stmts.length,p.approx_token_stream_pos(),p.token.span.lo,p.token.span.hi);

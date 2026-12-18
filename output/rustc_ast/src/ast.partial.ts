@@ -1,5 +1,5 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, AttrKind, AttrStyle, AttrId,
-    variant, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, TyKind, PatKind, FnRetTy,
+    unit, variant, Variant, ItemKind, VisibilityKind, Const, CoroutineMarker, Safety, Extern, TyKind, PatKind, FnRetTy,
     Defaultness, GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "../../../src/ast";
 import { Delimiter } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
@@ -72,13 +72,13 @@ export const StmtKind = {
     Item: variant<Box<Item>>()("Item"),
     Expr: variant<Box<Expr>>()("Expr"),
     Semi: variant<Box<Expr>>()("Semi"),
-    Empty: { tag: "Empty" as const },
+    Empty: unit("Empty"),
     MacCall: variant<Box<MacCallStmt>>()("MacCall"),
 };
 export type StmtKind = Variant<typeof StmtKind>;
 
 export const BlockCheckMode = {
-    Default: { tag: "Default" as const },
+    Default: unit("Default"),
     Unsafe: variant<UnsafeSource>()("Unsafe"),
 };
 export type BlockCheckMode = Variant<typeof BlockCheckMode>;

@@ -17,6 +17,16 @@ export enum Recovery {
     Forbidden,
 }
 
+export enum ForceCollect {
+    Yes,
+    No,
+}
+
+export enum Trailing {
+    No,
+    Yes,
+}
+
 interface ClosureSpans {
     whole_closure: Span,
     closing_pipe: Span,
@@ -158,6 +168,11 @@ export class Parser {
     check_ident(): boolean {
         let self = this;
         return self.check_or_expected(self.token.is_ident(), TokenType.Ident);
+    }
+
+    check_path(): boolean {
+        let self = this;
+        return self.check_or_expected(self.token.is_path_start(), TokenType.Path);
     }
 
     bump_with(next: Pair<Token, Spacing>) {

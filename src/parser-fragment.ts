@@ -281,9 +281,14 @@ export async function parserFragment(input?:string) {
   source.push(capturing.tokens.join(" "),state.head.join(" ")+" { "+active.join(" ")+", }");
   out.push(unitEnum("Capturing",parts(capturing.body).map(p=>({name:p[0],docs:[]}))),
     "interface CaptureState { "+parameter(active)+", }","");
-  const recovery=item(t,"enum","Recovery");
-  source.push(recovery.tokens.join(" "));
-  out.push(unitEnum("Recovery",parts(recovery.body).map(p=>({name:p[0],docs:[]}))),"");
+  for(const name of ["Recovery","ForceCollect","Trailing"]) {
+    const def=item(t,"enum",name);
+    source.push(def.tokens.join(" "));
+    out.push(unitEnum(name,parts(def.body).map(p=>{
+      check(p.length===1,p);
+      return {name:p[0],docs:[]};
+    })),"");
+  }
   const def=item(t,"struct","Parser"),impl=item(t,"impl","Parser");
   const fields=new Set(["psess","token","token_spacing","prev_token","capture_cfg","capture_state","expected_token_types",
     "token_cursor","num_bump_calls","break_last_token","subparser_name","recovery","in_fn_body",
@@ -305,7 +310,7 @@ export async function parserFragment(input?:string) {
   out.push("    constructor("+Array.from(required,([field,ty])=>"public "+field+": "+ty).join(", ")+") {}");
   source.push("}",impl.head.join(" ")+" {");
   for(const name of ["new","may_recover","parse_ident","parse_ident_common","ident_or_err","check","check_noexpect","eat_noexpect","eat","check_keyword",
-    "eat_keyword","eat_keyword_noexpect","eat_forced_keyword_noexpect","check_or_expected","check_ident",
+    "eat_keyword","eat_keyword_noexpect","eat_forced_keyword_noexpect","check_or_expected","check_ident","check_path",
     "bump_with","inlined_bump_with","bump","parse_delim_args","parse_delim_args_inner","parse_token_tree","clone_enclosing_delim","parse_tokens","look_ahead","check_path_sep_and_look_ahead","is_import_coupler","clear_expected_token_types","approx_token_stream_pos"]) {
     const start=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);
     if(impl.body.slice(start-4,start).join("")==="pub(crate)") source.push("pub(crate)");

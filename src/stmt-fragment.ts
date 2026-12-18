@@ -2,6 +2,7 @@ import {resolve} from "node:path";
 import {item,matchArms,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
 import {groupEnd,rustTokens} from "./rust";
+import {unitEnum} from "./unit-enum";
 import {checkSimilarity} from "./similarity";
 
 type Tokens=string[];
@@ -10,6 +11,9 @@ function check(ok:unknown,t:Tokens):asserts ok {
 }
 
 function expression(t:Tokens):string {
+  if(t[0]==="exp" && t[1]==="!") return "exp."+t[3];
+  if(t.join("")==="self.token==token::Eof") return "self.token.kind === token.Eof";
+  if(t.join("")==="(attrs,tail)") return "{ attrs, block: tail }";
   if(t.at(-1)==="?") return expression(t.slice(0,-1));
   if(t[0]==="match") {
     const start=top(t,"{"),arms=matchArms(t.slice(start+1,-1));
@@ -53,7 +57,7 @@ function expression(t:Tokens):string {
     return "{ "+fields.map((p,i)=>p.length===1?p[0]:p[0]+": "+values[i]).join(", ")+" }";
   }
   check(t.length && t.every(v=>/^(?:\w+|::|\.)$/.test(v)),t);
-  return t.join("").replaceAll("::",".").replace(/^None$/,"null");
+  return t.join("").replaceAll("::",".").replace(/^None$/,"null").replace(/^this\./,"self.");
 }
 
 // The raw source stream has no invisible macro substitutions. Leave expression
@@ -68,26 +72,129 @@ function macroBody(body:Tokens) {
   return [...body.slice(0,start),...condition,...body.slice(open,end),...body.slice(groupEnd(body,end+1))];
 }
 
-function render(fn:ReturnType<typeof item>,source:string[]) {
-  const {head}=fn,name=head[1],end=groupEnd(head,2);
-  const body=name==="parse_stmt_mac"?macroBody(fn.body):fn.body;
-  const params=parts(head.slice(3,end-1)),receiver=params.shift()!.join("");
+// Select the ordinary source-file branches, without error recovery, macro
+// substitutions, attribute capture or non-macro expressions.
+function project(name:string,b:Tokens) {
+  const blockEnd=(from:number)=>groupEnd(b,top(b,"{",from));
+  if(name==="parse_stmt_mac") return macroBody(b);
+  if(name==="parse_block") {
+    const cond=top(b,"if");
+    check(b.slice(cond,cond+4).join("")==="iflet[..",b);
+    return [...b.slice(0,cond),...b.slice(blockEnd(cond))];
+  }
+  if(name==="parse_block_common") {
+    const brace=top(b,"if",blockEnd(0)),start=top(b,"match",brace),open=top(b,"{",start),end=groupEnd(b,open);
+    const arms=matchArms(b.slice(open+1,end-1));
+    check(arms.length===2 && arms[1].pattern.join("")==="None",b);
+    return [...b.slice(brace,start),...arms[1].value,...b.slice(end)];
+  }
+  if(name==="parse_block_tail") {
+    const loop=top(b,"while"),open=top(b,"{",loop),end=blockEnd(open+1);
+    const start=top(b,"match",end),arms=top(b,"{",start),last=groupEnd(b,arms);
+    check(b.slice(start-3,start).join("")==="letstmt=" && b.slice(arms,last).join("").includes("Ok(stmt)=>stmt,"),b);
+    return [...b.slice(0,top(b,";")+1),...b.slice(loop,end),...b.slice(start-3,start),...b.slice(start+1,arms),...b.slice(last)];
+  }
+  if(name==="parse_full_stmt") {
+    const start=blockEnd(0),match=top(b,"match",start),open=top(b,"{",match),end=groupEnd(b,open);
+    const arms=matchArms(b.slice(open+1,end-1)).filter(a=>a.pattern.includes("MacCall") || a.pattern.includes("Empty"));
+    check(arms.length===2 && arms[0].value.join("")==="{}" && arms[1].value.join("")==="eat_semi=false",b);
+    return [...b.slice(start,open+1),...arms.flatMap(a=>a.tokens),...b.slice(end-1)];
+  }
+  if(name==="parse_stmt_path_start") {
+    const closure=top(b,"("),content=b.slice(closure+1,groupEnd(b,closure)-1);
+    const open=top(content,"{"),end=groupEnd(content,top(content,"{",open+1));
+    check(content.slice(0,open).join("")==="None,attrs,ForceCollect::No,|this,attrs|",content);
+    check(b.slice(-6).join("")==="{Ok(stmt)}",b);
+    // The no-capture branch of collect_tokens returns only tuple field 0.
+    return [...b.slice(0,closure+1),...content.slice(0,end),"}",")","?",";",...b.slice(-5,-1)];
+  }
+  if(name==="parse_stmt_without_recovery") {
+    const attrs=top(b,"attrs")-1,first=top(b,"if"),guard=top(b,"check_path")-3;
+    const open=top(b,"{",guard),end=groupEnd(b,open);
+    const semi=b.findIndex((v,i)=>i>end && v==="if" && b.slice(i,i+8).join("")==="ifself.eat(exp!(");
+    check(b[attrs]==="let" && b[guard]==="if" && semi>0 && b[semi+8]==="Semi",b);
+    const args=top(b,"(",open+1),close=groupEnd(b,args);
+    const closure=b.slice(args+1,close-1),inner=top(closure,"{");
+    check(closure.slice(inner+1,inner+6).join("")==="Ok((this.",closure);
+    const call=closure.slice(inner+4,top(closure,",",inner+4));
+    check(call[2]==="parse_stmt_path_start",call);
+    return [...b.slice(0,top(b,";")+1),...b.slice(attrs,first),...b.slice(guard,top(b,"&&",top(b,"&&",guard)+1)),
+      "{",...call,"}","else",...b.slice(semi,blockEnd(semi))];
+  }
+  return b;
+}
+
+function blockLines(t:Tokens,tail=true):string[] {
+  const out:string[]=[];
+  for(let i=0;i<t.length;) {
+    if(t[i]==="match") {
+      const start=top(t,"{",i),end=groupEnd(t,start);
+      check(t.slice(i,start).join("")==="match&mutstmt.kind",t);
+      const arms=matchArms(t.slice(start+1,end-1));
+      const tests=parts(arms[1].pattern,"|").map(p=>'stmt.kind.tag === "'+p[2]+'"');
+      out.push("if ("+tests.join(" || ")+") "+arms[1].value.join(" ")+";");
+      i=end;
+      continue;
+    }
+    if(t[i]==="if" || t[i]==="while") {
+      const start=top(t,"{",i),end=groupEnd(t,start);
+      const body=blockLines(t.slice(start+1,end-1),tail);
+      out.push(t[i]+" ("+expression(t.slice(i+1,start))+") {",...body.map(v=>"    "+v),"}");
+      i=end;
+      if(t[i]==="else") i++;
+      continue;
+    }
+    const end=top(t,";",i),stmt=t.slice(i,end);
+    i=end+1;
+    const at=top(stmt,"=");
+    if(stmt[0]==="let") {
+      const lhs=stmt.slice(stmt[1]==="mut"?2:1,at),rhs=stmt.slice(at+1);
+      if(rhs[2]==="collect_tokens") {
+        const closure=rhs.slice(4,-2),open=top(closure,"{");
+        check(closure.slice(-1)[0]==="}",closure);
+        out.push("let "+lhs[0]+" = (() => {",...blockLines(closure.slice(open+1,-1),false).map(l=>"    "+l),
+          "    return unsupported();","})();");
+        continue;
+      }
+      if(lhs.join("")==="(attrs,block)") out.push("let { block } = "+expression(rhs)+";");
+      else if(rhs.join("")==="ThinVec::new()") out.push("let "+lhs.join("")+" = [];");
+      else if(["self.parse_outer_attributes()?","self.parse_inner_attributes()?"].includes(rhs.join("")))
+        out.push("let "+lhs[0]+": AttrVec = [];");
+      else out.push("let "+lhs.join("")+" = "+expression(rhs)+";");
+    } else if(stmt[0]==="return") {
+      if(stmt[1]==="Ok" && stmt[3]==="(") {
+        const tuple=parts(stmt.slice(4,-2));
+        check(tuple.length===3 && tuple[1][0]==="Trailing" && tuple[2][0]==="UsePreAttrPos",stmt);
+        out.push("return Ok("+expression(tuple[0])+");");
+      } else if(stmt[3]==="error_block_no_opening_brace") out.push('throw SyntaxError("expected opening brace");');
+      else out.push("return "+expression(stmt.slice(1))+";");
+    } else if(stmt.join("")==="self.current_closure.take()") out.push("self.current_closure = null;");
+    else if(stmt.join("")==="self.error_outer_attrs(attrs)?") out.push("if (attrs.length) unsupported();");
+    else if(at<stmt.length) out.push(expression(stmt.slice(0,at))+" = "+expression(stmt.slice(at+1))+";");
+    else out.push((end===t.length && tail?"return ":"")+expression(stmt)+";");
+  }
+  return out;
+}
+
+
+function render(fn:ReturnType<typeof item>,source:string[],visible:boolean) {
+  const {head}=fn,start=head.indexOf("fn"),name=head[start+1],end=groupEnd(head,start+2);
+  const body=project(name,fn.body);
+  const params=parts(head.slice(start+3,end-1)),receiver=params.shift()!.join("");
   check(receiver==="&self" || receiver==="&mutself",head);
   const args=params.map(p=>{
     check(p[1]===":",p);
-    return p[0]+": "+p.slice(2).join("").replace(/^ast::/,"");
+    return p[0]+": "+p.slice(2).join("").replace(/^ast::/,"").replace(/^bool$/,"boolean").replace("AttrWrapper","AttrVec");
   });
-  const result=head.slice(end+1).join("").replace(/^PResult<'a,(.*)>$/,"$1");
-  const lines=[(name.startsWith("mk_")?"public ":"")+name+"("+args.join(", ")+"): "+result+" {"];
-  if(body.includes("self")) lines.push("    let self = this;");
-  for(const stmt of parts(body,";")) {
-    if(stmt[0]==="let") {
-      check(stmt[2]==="=",stmt);
-      lines.push("    let "+stmt[1]+" = "+expression(stmt.slice(3))+";");
-    } else lines.push("    return "+expression(stmt)+";");
-  }
+  const result=head.slice(end+1).join("").replace(/^PResult<'a,(.*)>$/,"$1")
+    .replace("(AttrVec,Box<Block>)","{ attrs: AttrVec, block: Box<Block> }");
+  const lines=[(visible||start?"public ":"")+name+"("+args.join(", ")+"): "+result+" {"];
+  if(body.includes("self") || body.includes("this")) lines.push("let self = this;");
+  if(name==="parse_stmt_without_recovery") lines.push("if (self.capture_cfg || force_collect === ForceCollect.Yes) unsupported();");
+  lines.push(...blockLines(body));
+  if(name==="parse_stmt_without_recovery") lines.push("return unsupported();");
   source.push(head.join(" ")+" { "+body.join(" ")+" }");
-  return [...lines,"}"].join("\n").replace(/^/gm,"    ");
+  return [lines[0],...lines.slice(1).map(l=>"    "+l),"}"].join("\n").replace(/^/gm,"    ");
 }
 
 export async function stmtFragment(input?:string) {
@@ -101,18 +208,23 @@ export async function stmtFragment(input?:string) {
   }
   const t=rustTokens(input??await Bun.file(file).text()),impl=item(t,"impl","Parser");
   const source=["use rustc_ast::token::{self,Delimiter};use rustc_ast::{self as ast,AttrVec,Block,BlockCheckMode,DUMMY_NODE_ID,MacCall,MacCallStmt,MacStmtStyle,Stmt,StmtKind};",
-    "use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::Parser;",impl.head.join(" ")+" {"];
+    "use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::{AttrWrapper,ForceCollect,Parser,Trailing,UsePreAttrPos};use super::path::PathStyle;use super::diagnostics::AttemptLocalParseRecovery;use crate::exp;",impl.head.join(" ")+" {"];
   const out=[
     'import { TokenKind as token, Delimiter } from "'+path("TokenKind","Delimiter")+'";',
     'import { Path, AttrVec, Block, BlockCheckMode, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "'+
       path("MacCall","MacCallStmt","Block","Stmt","StmtKind","MacStmtStyle","BlockCheckMode")+'";',
-    'import { DUMMY_NODE_ID, Span, ThinVec, Box, Ok, matches, unsupported } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
-    'import { Parser as Base } from "'+path("PathStyle")+'";',"","export class Parser extends Base {",
+    'import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, Ok, matches, unsupported } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    'import { Parser as Base, PathStyle } from "'+path("PathStyle")+'";',
+    'import { ForceCollect } from "'+path("ForceCollect")+'";',
+    'import { AttemptLocalParseRecovery } from "'+path("AttemptLocalParseRecovery")+'";',
+    'import { exp } from "'+path("exp")+'";',"","export class Parser extends Base {",
   ];
-  for(const name of ["parse_stmt_mac","mk_block","mk_stmt"]) {
+  for(const name of ["parse_stmt_without_recovery","parse_stmt_path_start","parse_stmt_mac","parse_block",
+    "parse_inner_attrs_and_block","parse_block_common","parse_block_tail","parse_full_stmt","mk_block","mk_stmt"]) {
     const i=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);
-    if(impl.body.slice(i-4,i).join("")==="pub(super)") source.push("pub(super)");
-    out.push(render(item(impl.body,"fn",name),source));
+    const visible=impl.body.slice(i-4,i).join("")==="pub(super)";
+    if(visible) source.push("pub(super)");
+    out.push(render(item(impl.body,"fn",name),source,visible));
   }
   source.push("}");
   const ts=[...out,"}",""].join("\n");
@@ -120,8 +232,21 @@ export async function stmtFragment(input?:string) {
   return {target,report,ts};
 }
 
+export async function diagnosticsFragment() {
+  const path="rustc_parse/src/parser/diagnostics",name="AttemptLocalParseRecovery";
+  const file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
+  const def=item(rustTokens(await Bun.file(file).text()),"enum",name);
+  const ts=unitEnum(name,parts(def.body).map(p=>{
+    check(p.length===1,p);
+    return {name:p[0],docs:[]};
+  }))+"\n";
+  const report=checkSimilarity(path+".rs 片段",def.tokens.join(" "),ts);
+  return {target,report,ts};
+}
+
 if(import.meta.main) {
-  const {target,ts,report}=await stmtFragment();
-  console.log(report);
-  await Bun.write(target,ts);
+  for(const {target,ts,report} of [await diagnosticsFragment(),await stmtFragment()]) {
+    console.log(report);
+    await Bun.write(target,ts);
+  }
 }

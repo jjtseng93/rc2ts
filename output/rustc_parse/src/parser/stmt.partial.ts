@@ -1,9 +1,39 @@
 import { TokenKind as token, Delimiter } from "../../../rustc_ast/src/token.partial";
 import { Path, AttrVec, Block, BlockCheckMode, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "../../../rustc_ast/src/ast.partial";
-import { DUMMY_NODE_ID, Span, ThinVec, Box, Ok, matches, unsupported } from "../../../../src/ast";
-import { Parser as Base } from "./path.partial";
+import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, Ok, matches, unsupported } from "../../../../src/ast";
+import { Parser as Base, PathStyle } from "./path.partial";
+import { ForceCollect } from "./mod.partial";
+import { AttemptLocalParseRecovery } from "./diagnostics.partial";
+import { exp } from "./token_type.partial";
 
 export class Parser extends Base {
+    public parse_stmt_without_recovery(capture_semi: boolean, force_collect: ForceCollect, force_full_expr: boolean): Stmt {
+        let self = this;
+        if (self.capture_cfg || force_collect === ForceCollect.Yes) unsupported();
+        self.current_closure = null;
+        let attrs: AttrVec = [];
+        let lo = self.token.span;
+        if (self.check_path() && !self.token.is_qpath_start()) {
+            return self.parse_stmt_path_start(lo, attrs);
+        }
+        if (self.eat(exp.Semi)) {
+            if (attrs.length) unsupported();
+            return self.mk_stmt(lo, StmtKind.Empty);
+        }
+        return unsupported();
+    }
+    parse_stmt_path_start(lo: Span, attrs: AttrVec): Stmt {
+        let self = this;
+        let stmt = (() => {
+            let path = self.parse_path(PathStyle.Expr);
+            if (self.eat(exp.Bang)) {
+                let stmt_mac = self.parse_stmt_mac(lo, attrs, path);
+                return Ok(stmt_mac);
+            }
+            return unsupported();
+        })();
+        return Ok(stmt);
+    }
     parse_stmt_mac(lo: Span, attrs: AttrVec, path: Path): Stmt {
         let self = this;
         let args = self.parse_delim_args();
@@ -13,6 +43,48 @@ export class Parser extends Base {
         let kind = (style === MacStmtStyle.Braces && !matches(self.token.kind, token.Dot, token.Question)) || matches(self.token.kind, token.Semi, token.Eof)
         ? StmtKind.MacCall(Box.new<MacCallStmt>({ mac, style, attrs, tokens: null })) : unsupported();
         return Ok(self.mk_stmt(Span.to(lo, hi), kind));
+    }
+    public parse_block(): Box<Block> {
+        let self = this;
+        let { block } = self.parse_inner_attrs_and_block(null);
+        return Ok(block);
+    }
+    public parse_inner_attrs_and_block(loop_header: Option<Span>): { attrs: AttrVec, block: Box<Block> } {
+        let self = this;
+        return self.parse_block_common(self.token.span, BlockCheckMode.Default, loop_header);
+    }
+    public parse_block_common(lo: Span, blk_mode: BlockCheckMode, loop_header: Option<Span>): { attrs: AttrVec, block: Box<Block> } {
+        let self = this;
+        if (!self.eat(exp.OpenBrace)) {
+            throw SyntaxError("expected opening brace");
+        }
+        let attrs: AttrVec = [];
+        let tail = self.parse_block_tail(lo, blk_mode, AttemptLocalParseRecovery.Yes);
+        return Ok({ attrs, block: tail });
+    }
+    public parse_block_tail(lo: Span, s: BlockCheckMode, recover: AttemptLocalParseRecovery): Box<Block> {
+        let self = this;
+        let stmts:ThinVec<Stmt> = [];
+        while (!self.eat(exp.CloseBrace)) {
+            if (self.token.kind === token.Eof) {
+                break;
+            }
+            let stmt = self.parse_full_stmt(recover);
+            stmts.push(stmt);
+        }
+        return Ok(self.mk_block(stmts, s, Span.to(lo, self.prev_token.span)));
+    }
+    public parse_full_stmt(recover: AttemptLocalParseRecovery): Stmt {
+        let self = this;
+        let stmt = self.parse_stmt_without_recovery(true, ForceCollect.No, false);
+        let eat_semi = true;
+        let add_semi_to_stmt = false;
+        if (stmt.kind.tag === "Empty" || stmt.kind.tag === "Item" || stmt.kind.tag === "Semi") eat_semi = false;
+        if (add_semi_to_stmt || (eat_semi && self.eat(exp.Semi))) {
+            stmt = stmt.add_trailing_semicolon();
+        }
+        stmt.span = Span.to(stmt.span, self.prev_token.span);
+        return Ok(stmt);
     }
     public mk_block(stmts: ThinVec<Stmt>, rules: BlockCheckMode, span: Span): Box<Block> {
         return Box.new<Block>({ stmts, id: DUMMY_NODE_ID, rules, span });

@@ -4,6 +4,8 @@ export type {AttrKind,AttrStyle,Const,CoroutineMarker,Defaultness,Extern,FnRetTy
   ExprKind,LocalKind,PatKind,TyKind,GenericParamKind,GenericBounds,WherePredicateKind,VisibilityKind} from "../output/rustc_ast/src/ast.types";
 export type {Variant} from "./compat";
 
+// Unit and payload variants share their field layout in native builds.
+export function unit<K extends string>(tag:K) { return {tag,data:null}; }
 export function variant<T>() {
   return <K extends string>(tag:K)=>(value:T)=>({tag,data:value});
 }

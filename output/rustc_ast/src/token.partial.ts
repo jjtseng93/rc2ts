@@ -199,6 +199,19 @@ export class Token {
     public is_reserved_ident(): bool {
         return test(this.ident(), ({ id, kind }) => ident_of_kind_is_reserved(id,kind));
     }
+    public is_qpath_start(): bool {
+        return this.kind === K.Lt || this.kind === K.Shl;
+    }
+    public is_path_start(): bool {
+        return this.kind === K.PathSep || this.is_qpath_start() || this.is_path_segment_keyword() || this.is_non_reserved_ident();
+    }
+    public is_non_reserved_ident(): bool {
+        return is_some(this.non_reserved_ident());
+    }
+    public non_reserved_ident(): Option<Ident> {
+        let id = this.ident();
+        return id && !ident_of_kind_is_reserved(id.id, id.kind) ? Some(id.id) : None;
+    }
 }
 
 export function ident_of_kind_is_reserved(id: Ident, kind: IdentKind): bool {

@@ -8,10 +8,26 @@ export function identifierMethods(t:string[]) {
   const impls=groups(t,"impl","Token");
   const source=["impl Token {"],lines:string[]=[];
   for(const name of ["dummy","ident","lifetime","is_ident","is_lifetime","is_ident_named","non_raw_ident","is_keyword","is_forced_keyword",
-    "is_path_segment_keyword","is_special_ident","is_used_keyword","is_unused_keyword","is_reserved_ident"]) {
+    "is_path_segment_keyword","is_special_ident","is_used_keyword","is_unused_keyword","is_reserved_ident",
+    "is_qpath_start","is_path_start","is_non_reserved_ident","non_reserved_ident"]) {
     const methods=impls.flatMap(impl=>groups(impl.body,"fn",name));
     check(methods.length===1,[name]);
     const {head,body,tokens}=methods[0];
+    if(name==="is_path_start") {
+      const conditions=parts(body,"||");
+      check(conditions[2].join("")==="matches!(self.is_metavar_seq(),Some(MetaVarKind::Path))",body);
+      conditions.splice(2,1);
+      const projected=conditions.map(c=>c.join(" ")).join(" || ");
+      source.push(head.join(" ")+" { "+projected+" }");
+      const tests=conditions.map(c=>{
+        const value=c.join("");
+        if(c[0]==="self" && c[2]==="kind" && c[3]==="==") return "this.kind === K."+c[4];
+        check(/^self\.\w+\(\)$/.test(value),c);
+        return value.replace("self.","this.");
+      });
+      lines.push("public "+name+"(): bool {","    return "+tests.join(" || ")+";","}");
+      continue;
+    }
     source.push(tokens.join(" "));
     const open=top(body,"{");
     const code=body.join("");
@@ -24,7 +40,15 @@ export function identifierMethods(t:string[]) {
       .replace("(Ident,IdentKind)","{id: Ident, kind: IdentKind}");
     const input=head.includes("Symbol")?head[head.indexOf("Symbol")-2]+": Symbol":"";
     lines.push("public "+name+"("+input+"): "+ret+" {");
-    if(body[0]==="match") {
+    if(body[0]==="matches") {
+      const [key,options]=parts(body.slice(3,-1));
+      check(key.join("")==="self.kind",body);
+      lines.push("    return "+parts(options,"|").map(p=>"this.kind === K."+p[0]).join(" || ")+";");
+    } else if(body.includes("filter")) {
+      const test=/^self\.ident\(\)\.filter\(\|&\(id,kind\)\|!(\w+)\(id,kind\)\)\.map\(\|\(id,_\)\|id\)$/.exec(code);
+      check(test,body);
+      lines.push("    let id = this.ident();","    return id && !"+test[1]+"(id.id, id.kind) ? Some(id.id) : None;");
+    } else if(body[0]==="match") {
       const arms=matchArms(body.slice(open+1,-1));
       check(arms.pop()?.tokens.join("")==="_=>None,",body);
       const subject=body.slice(1,open).join("").replace("self.","this.");
