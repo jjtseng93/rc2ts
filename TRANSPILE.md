@@ -3304,3 +3304,11 @@ Linux 與 Windows 各自的 ARM64、x64 報告逐筆一致。1,108 處裡直接�
 在 rustc_lint_defs 查詢 `serde::Deserialize` 的 derive 巨集時，掃描 serde_core 會遇到 `atomic_impl!`。它使用 `$($ty:ident $size:expr)*` 接收多組識別字與字串。原本第一個 expr 把其餘組一起帶入 `target_has_atomic`，造成「未結束的 cfg」。
 
 現在依相鄰運算元的邊界分組，保留呼叫、泛型引數、運算子和轉型。這項處理只用於無分隔符號的重複尾端，尚未涵蓋任意 Rust 運算式。用實際鎖檔的 serde_core 1.0.229 驗證，cfg 已可解析。4 項相關測試、20 項斷言通過。沒有新增 TS 產物。
+
+### 同名巨集與主要宣告
+
+具名匯入現在會在匯出模組中獨立查詢同名巨集，保留別名和可見性，排除分組 self、萬用匯入來源和 extern crate。也修正了 struct、enum、type 或 const 與具名巨集宣告順序影響結果的情形。rustc_lint_defs 的 `serde::Deserialize` 分別指向 serde_core 的 trait 和 serde_derive 的程序巨集。rustc_trait_selection 的 `with_no_trimmed_paths` 則同時指向 pretty.rs 產生的函式與巨集。
+
+Linux 五組整樹稽核合併涵蓋 2,277 個檔案，零失敗。與前版逐筆核對，兩個主要架構各新增 459 筆巨集來源，包含 141 筆 std::hash::Hash 和 128 筆 std::fmt::Debug。備援設定新增 231 筆，兩組求解器設定各新增 24 筆。沒有遺失原有紀錄。數字包含不同測試入口重複載入的檔案。
+
+兩架構重建各 43 個 TS 檔和 2,234 筆診斷均不變，未重跑 Native AOT。96 項相關測試、994 項斷言通過，擴充宣告順序測試後另跑 3 項測試、23 項斷言通過。

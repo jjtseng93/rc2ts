@@ -146,6 +146,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 要查匯入宣告本身，使用 `index.resolveImportAt(file, offset)`。傳入末段名稱、別名、群組內的 `self` 或 `*` 的 UTF-16 起始位置。例如 [layout.rs](compiler/rustc_ty_utils/src/layout.rs) 的 `use rustc_index::{Idx as _, IndexVec};`，選取 `Idx` 或 `_` 都會指向 [idx.rs](compiler/rustc_index/src/idx.rs)，並保留 `path`、`local`、`glob`。同組的 `IndexVec` 則指向 [vec.rs](compiler/rustc_index/src/vec.rs)。共用前綴、未啟用的條件分支及尚未展開的巨集不會回傳單一來源。
 
+一條具名匯入可以同時引入巨集。若可見的巨集和主要宣告同名，`resolveImportAt` 會另附 `macro` 欄位，整樹稽核也會新增一筆帶有 `namespace: "macro"` 的紀錄。例如 [vec.rs](compiler/rustc_index/src/vec.rs) 的 `use std::{fmt, slice, vec};` 會同時引入 vec 模組與 `vec!`。查詢群組內的 `self` 時只會看到型別命名空間的來源。
+
 查詢函式本體時，`resolvePathAt` 會讀取所在區塊及外層區塊的 `use`。匯入可以寫在呼叫之後，內層改名只影響該區塊。支援群組、萬用匯入和以 `as _` 引入的 trait。例如 [LLVM 診斷](compiler/rustc_codegen_llvm/src/llvm/diagnostic.rs) 在方法內使用 `use super::DiagnosticKind as Dk;`，因此 `Dk::InlineAsm` 會定位到 [ffi.rs](compiler/rustc_codegen_llvm/src/llvm/ffi.rs)。
 
 函式內宣告的 enum 也遵守區塊作用域，例如 [print_inline_asm](compiler/rustc_ast_pretty/src/pprust/state.rs) 裡的 `AsmArg::Operand`。區塊之外無法直接找到該型別。泛型 enum 會先套用變體上的 `cfg`，再進行路徑與萬用匯入查詢。

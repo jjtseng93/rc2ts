@@ -14973,3 +14973,79 @@ test("reexported macro imports select the defining crate through grouped self an
     }
   });
 });
+
+test("import leaves preserve a visible macro alongside a trait or module across renamed reexports",async()=>{
+  const source=`use renamed::facade::{Named as Alias, TypeOnly, Private, Shared};
+    use renamed::definition::{self as module_only};
+    use renamed::definition::*;
+    fn f() { use renamed::definition as local; }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":`
+      pub mod definition;
+      mod helpers;
+      pub mod facade {
+        pub use crate::definition::Debug as Named;
+        pub use crate::definition::Debug::{self as TypeOnly};
+        pub use crate::definition::Hidden as Private;
+        pub use crate::definition as Shared;
+      }`,
+    "library/src/definition.rs":`
+      pub trait Debug {}
+      pub use crate::derive_debug as Debug;
+      pub trait Hidden {}
+      macro Hidden() {}`,
+    "library/src/helpers.rs":`
+      #[macro_export] macro_rules! derive_debug { () => {} }
+      #[macro_export] macro_rules! definition { () => {} }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>index.resolveImportAt(file,source.indexOf(text));
+    const helper=join(root,"library/src/helpers.rs");
+    expect(at("Alias")).toMatchObject({kind:"trait",name:"Debug",macro:{name:"derive_debug",file:helper,kind:"macro"}});
+    for (const text of ["Shared","local;"]) expect(at(text)).toMatchObject({kind:"mod",macro:{name:"definition",file:helper}});
+    for (const text of ["module_only","*;","TypeOnly","Private"]) {
+      expect(at(text)).toBeDefined();
+      expect(at(text)?.macro).toBeUndefined();
+    }
+    const rows=index.audit().records.filter(r=>r.file==="demo/src/lib.rs" && r.namespace==="macro");
+    expect(rows.map(r=>r.path).sort()).toEqual(["renamed::definition","renamed::facade::Named","renamed::facade::Shared"]);
+    expect(rows.every(r=>r.detail==="library/src/helpers.rs")).toBeTrue();
+  });
+});
+
+test("type and value declarations coexist with same-named item macros in either order",async()=>{
+  const source="use renamed::{First, Second, Third, Fourth};";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub struct First;
+      pub macro First() { 1 }
+      pub macro Second() { 2 }
+      pub enum Second { A }
+      pub macro Third() { 3 }
+      pub const Third: u8 = 3;
+      pub type Fourth = First;
+      pub macro Fourth() { 4 }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const [name,kind] of [["First","struct"],["Second","enum"],["Third","const"],["Fourth","type"]]) {
+      expect(idx.resolveImportAt(file,source.indexOf(name))).toMatchObject({name,kind,macro:{name,kind:"macro"}});
+      expect(idx.resolvePath(file,[name],"macro")?.kind).toBe("macro");
+    }
+  });
+});
+
+test("compiler print helpers import both a generated function and its macro",()=>{
+  const root=join(process.cwd(),"compiler");
+  const file=join(root,"rustc_trait_selection/src/traits/select/mod.rs");
+  const offset=readFileSync(file,"utf8").indexOf("with_no_trimmed_paths");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    const provider=join(root,"rustc_middle/src/ty/print/pretty.rs");
+    expect(index.resolveImportAt(file,offset)).toMatchObject({
+      file:provider,name:"with_no_trimmed_paths",kind:"fn",
+      macro:{file:provider,name:"with_no_trimmed_paths",kind:"macro"}
+    });
+  }
+});

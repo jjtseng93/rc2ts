@@ -68,6 +68,7 @@ export function modulePath(target: string, dependency: string): string {
 
 export type ImportRecord={
   file:string;scope:string;path:string;status:string;detail:string;target?:string;
+  namespace?:"macro";
   otherTarget?:{targetOS:string;arch:string;provider:string};
 };
 type AuditTrace={
@@ -521,12 +522,12 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
       // A public use must not silently drop another namespace of the same name.
       if (earlier) earlier.sharedName=def.sharedName=true;
-      // A macro may share a name with a trait or function in either order.
-      if ((earlier?.kind==="trait" || earlier?.kind==="fn") && kind==="macro") {
+      // An item macro lives in its own namespace regardless of declaration order.
+      if (earlier && kind==="macro") {
         if (earlier.companionMacro) throw new SyntaxError("重複宣告 "+name);
         earlier.companionMacro=def;
-      } else if (!earlier || kind!=="const") {
-        if (earlier?.kind==="macro" && (kind==="trait" || kind==="fn")) def.companionMacro=earlier;
+      } else if (!earlier || kind!=="const" || earlier.kind==="macro") {
+        if (earlier?.kind==="macro") def.companionMacro=earlier;
         scope.names.set(name,def);
       }
       if (kind==="fn" && !depth && !foreign && tokens[end+2]==="(" && tokens[end+5]==="&" &&
@@ -2576,6 +2577,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // already have sufficient visibility even when nobody uses its alias.
     if (item && !item.def.external && !u.glob && u.vis) rebind(scope,u.local,u.vis,item);
     return item;
+  }
+
+  // A named import may also introduce a macro under the same alias.
+  // Query the exporting module so a renamed or type-only reexport retains
+  // its own visibility and cannot leak the defining module's macro.
+  function companionImport(scope:Scope,u:Use,item:Resolved) {
+    if (u.glob || u.selfImport || u.extern || item.variant || item.def.external ||
+        item.def.kind==="macro" || item.name!==u.path.at(-1) ||
+        item.def.module && !item.def.module.parent) return;
+    const macro=lookup(item.via,item.name,new Set(),"macro");
+    if (macro && visible(macro,scope)) return macro;
   }
 
   function checkGlob(item:Resolved) {
@@ -7926,7 +7938,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!scope) return;
     const {directive,frames}=context;
     const item=checkedImport(scope,directive,frames);
-    if (item) return {...pathResult(item),path:directive.path,local:directive.local,glob:directive.glob};
+    if (!item) return;
+    const macro=companionImport(scope,directive,item);
+    return {...pathResult(item),path:directive.path,local:directive.local,glob:directive.glob,
+      ...(macro && {macro:pathResult(macro)})};
   }
 
   function resolveContext(base:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {
@@ -8135,11 +8150,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             continue;
           }
           recordBinding(scope,path,item);
-          // A named use can import both a module and a macro. A grouped
-          // self, a glob source and an extern crate only name the module.
-          if (item.def.module?.parent && !u.glob && !u.selfImport && !u.extern && item.name===u.path.at(-1)) {
-            const macro=lookup(item.via,item.name,new Set(),"macro");
-            if (macro && visible(macro,scope)) recordBinding(scope,path,macro);
+          const macro=companionImport(scope,u,item);
+          if (macro) {
+            recordBinding(scope,path,macro);
+            records[records.length-1].namespace="macro";
           }
         } catch (e) {
           if (!(e instanceof SyntaxError)) throw e;
