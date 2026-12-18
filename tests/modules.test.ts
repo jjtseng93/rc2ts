@@ -15373,3 +15373,69 @@ test("compiler qualified syn::Ident sites in type IR and diagnostic macros are t
     }
   }
 });
+
+test("glob imports keep disjoint function and module names through reexports and local scopes",async()=>{
+  for (const reverse of [false,true]) {
+    const globs=["use renamed::values::*;","use renamed::types::*;"];
+    const imports=(reverse ? globs.reverse() : globs).join("\n");
+    const source=`mod facade { ${imports.replaceAll("use ","pub use ")} }
+      use facade::parse as p;
+      fn read() { p(); let _ = p::Kind::First; }
+      mod nested { fn read() { ${imports} parse(); let _ = parse::Kind::First; } }`;
+    await fixture({
+      "library/Cargo.toml":library,
+      "library/src/lib.rs":`pub mod values { pub fn parse() {} }
+        pub mod types { pub mod parse { pub enum Kind { First } } }`,
+      "demo/Cargo.toml":client,"demo/src/lib.rs":source
+    },async(root,out)=>{
+      const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+      expect(idx.resolveImportAt(file,source.indexOf("p;"))).toMatchObject({
+        kind:"fn",inline:["values"],typeBinding:{kind:"mod",inline:["types","parse"]}
+      });
+      for (const site of source.matchAll(/\b(?:parse|p)(\(\)|::Kind::First)/g)) {
+        expect(idx.resolvePathAt(file,site.index)).toMatchObject(site[1]==="()" ?
+          {kind:"fn",inline:["values"]} : {kind:"enum",variant:"First",inline:["types","parse"]});
+      }
+    });
+  }
+});
+
+test("ambiguous glob functions do not block a unique module prefix in either scope",async()=>{
+  const imports="use renamed::left::*; use renamed::right::*; use renamed::types::*;";
+  const source=`${imports}
+    fn read() { parse(); let _ = parse::Kind::First; }
+    mod nested { fn other() { ${imports} parse(); let _ = parse::Kind::First; } }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod left { pub fn parse() {} }
+      pub mod right { pub fn parse() {} }
+      pub mod types { pub mod parse { pub enum Kind { First } } }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const site of source.matchAll(/parse\(\)|parse::Kind::First/g)) {
+      if (site[0]==="parse()") expect(()=>idx.resolvePathAt(file,site.index)).toThrow("萬用匯入名稱衝突 parse");
+      else expect(idx.resolvePathAt(file,site.index)).toMatchObject({kind:"enum",variant:"First"});
+    }
+  });
+});
+
+test("ambiguous glob modules do not block a unique function in either scope",async()=>{
+  const imports="use renamed::left::*; use renamed::right::*; use renamed::values::*;";
+  const source=`${imports}
+    fn read() { parse(); let _ = parse::VALUE; }
+    mod nested { fn other() { ${imports} parse(); let _ = parse::VALUE; } }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub mod left { pub mod parse { pub const VALUE:u8=1; } }
+      pub mod right { pub mod parse { pub const VALUE:u8=2; } }
+      pub mod values { pub fn parse() {} }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const site of source.matchAll(/parse\(\)|parse::VALUE/g)) {
+      if (site[0]==="parse()") expect(idx.resolvePathAt(file,site.index)).toMatchObject({kind:"fn",inline:["values"]});
+      else expect(()=>idx.resolvePathAt(file,site.index)).toThrow("萬用匯入名稱衝突 parse");
+    }
+  });
+});

@@ -2336,20 +2336,36 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return selected;
   }
-  type ExplicitNames={macro?:Resolved;type?:Resolved;value?:Resolved};
-  function bindExplicit(names:ExplicitNames,name:string,item:Resolved,selfImport=false) {
-    function bind(slot:keyof ExplicitNames) {
-      if (names[slot]) throw new SyntaxError("重複名稱 "+name);
+  type ImportNamespace="macro"|"type"|"value";
+  type ImportNames=Partial<Record<ImportNamespace,Resolved>> & {conflicts?:Set<ImportNamespace>};
+  function bindName(names:ImportNames,name:string,item:Resolved,mode:"named"|"self"|"glob") {
+    function bind(slot:ImportNamespace) {
+      const previous=names[slot];
+      if (previous) {
+        if (mode!=="glob") throw new SyntaxError("重複名稱 "+name);
+        if (!sameBinding(previous,item)) {
+          (names.conflicts??=new Set()).add(slot);
+          return;
+        }
+        if (!widerBinding(previous,item)) return;
+      }
       names[slot]=item;
     }
     if (item.def.kind==="macro") return bind("macro");
-    if (selfImport) return bind("type");
+    if (mode==="self") return bind("type");
     if (!item.variant && hasTypeName(item)) {
       bind("type");
       // A unit or tuple struct also introduces a constructor.
       if (item.def.kind!=="struct" || item.def.braced) return;
     }
     bind("value");
+  }
+  // A glob collision is only an error when that namespace is selected.
+  // Two modules named parse do not make a unique parse() ambiguous.
+  function selectGlob(names:ImportNames,name:string,prefix:boolean) {
+    const slot=prefix ? "type" : names.value ? "value" : names.type ? "type" : "macro";
+    if (names.conflicts?.has(slot)) throw new SyntaxError("萬用匯入名稱衝突 "+name);
+    return names[slot];
   }
   function lookupName(scope: Scope, name: string, next: Set<string>,prefix:boolean): Resolved | undefined {
     expandDeclarations(scope,next);
@@ -2373,12 +2389,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (def && !(prefix && valueOnly && explicit.length)) return reference(def);
     // A derive macro and a trait can be in scope under the same spelling.
     // Keep the macro as a fallback while looking for a type/value binding.
-    const names:ExplicitNames={};
+    const names:ImportNames={};
     for (const u of explicit) {
       const local = !prefix && scope.macroUses?.get(u);
       const item = local ? reference(local) : follow(scope,u.path,next,u.extern,prefix || u.selfImport);
       if (!item || (u.selfImport && !hasTypeName(item))) continue;
-      bindExplicit(names,name,rebind(scope,name,u.vis,item),u.selfImport);
+      bindName(names,name,rebind(scope,name,u.vis,item),u.selfImport ? "self" : "named");
     }
     let macro=names.macro;
     const value=prefix ? names.type ?? names.value : names.value ?? names.type;
@@ -2388,7 +2404,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const module=moduleRef(sub);
       if (!macro || !widerBinding(module,macro)) return module;
     }
-    let candidate: Resolved | undefined;
+    const globs:ImportNames={};
     for (const u of scope.uses.filter(u => u.glob)) {
       const source = follow(scope, u.path, next, u.extern,true);
       if (!source || source.def.external) continue;
@@ -2399,10 +2415,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (!macro || (!explicit.length && sameBinding(macro,item) && widerBinding(macro,binding))) macro=binding;
         continue;
       }
-      if (candidate && !sameBinding(candidate,item)) throw new SyntaxError("萬用匯入名稱衝突 " + name);
-      if (!candidate || widerBinding(candidate,binding)) candidate=binding;
+      if (prefix && !hasTypeName(item)) continue;
+      bindName(globs,name,binding,"glob");
     }
-    return candidate ?? macro;
+    return selectGlob(globs,name,prefix) ?? macro;
   }
   // A type alias or braced struct has no constructor in the value
   // namespace. An explicit type import cannot hide an enum variant
@@ -2622,26 +2638,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (localType) return reference(localType);
       const mod=scope.localModules.find(m=>m.frame===frame && m.name===first)?.scope;
       if (mod) return moduleRef(mod);
-      const names:ExplicitNames={};
+      const names:ImportNames={};
       for (const binding of frame) {
         if (binding.local!==first || first==="_" || binding===u || binding.glob) continue;
         const item=source(binding,i);
-        if (item) bindExplicit(names,first,item,binding.selfImport);
+        if (item) bindName(names,first,item,binding.selfImport ? "self" : "named");
       }
       const explicit=prefix ? names.type : names.value ?? names.type ?? names.macro;
       // A value-only alias can shadow a value, but cannot replace the
       // module at the start of another path in the same use tree.
       if (explicit && (!prefix || hasTypeName(explicit))) return explicit;
-      let candidate:Resolved|undefined;
+      const globs:ImportNames={};
       for (const glob of frame) {
         if (!glob.glob || glob===u) continue;
         const base=source(glob,i);
         if (!base || base.def.external) continue;
         const item=member(base,first,new Set(),prefix);
         if (!item || !visible(item,scope) || (prefix && !hasTypeName(item))) continue;
-        if (candidate && !sameBinding(candidate,item)) throw new SyntaxError("萬用匯入名稱衝突 "+first);
-        candidate=item;
+        bindName(globs,first,item,"glob");
       }
+      const candidate=selectGlob(globs,first,prefix);
       if (candidate) return candidate;
     }
   }
