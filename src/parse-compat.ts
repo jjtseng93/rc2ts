@@ -1,8 +1,11 @@
-export type { u8, u16, Option } from "./compat";
+export type { u8, u16, Option, bool } from "./compat";
 export type Symbol = string;
 
 // Root-context spans for the initial, unexpanded input file.
-export type Span = {lo:number; hi:number};
+import {Edition,DEFAULT_EDITION} from "../output/rustc_span/src/edition.partial";
+import {Ident} from "../output/rustc_span/src/symbol.partial";
+export {Ident};
+export type Span = {lo:number; hi:number; edition?:Edition};
 
 // Opaque types only used by variants outside the selected parse path.
 declare const opaque: unique symbol;
@@ -26,6 +29,9 @@ export type { str, usize, u32 } from "./compat";
 export type BytePos = u32;
 export const BytePos = u32;
 export const Span = {
+  edition(span:Span) {
+    return "edition" in span && span.edition!==undefined ? span.edition : DEFAULT_EDITION;
+  },
   is_dummy(s:Span) { return s.lo===0 && s.hi===0; },
   with_hi(start:Span,hi:number):Span { return {lo:start.lo,hi}; },
   to(start:Span,end:Span):Span { return {lo:start.lo,hi:end.hi}; },
@@ -35,7 +41,18 @@ export const Span = {
 };
 export const Symbol = { intern(text:string) { return text; } };
 export enum Mode { Str }
+class IdentError {
+  readonly error:SyntaxError;
+  constructor(span:Span,private readonly diagnostics:SyntaxError[]) {
+    this.error=new SyntaxError("expected identifier at byte "+span.lo);
+  }
+  emit() { this.diagnostics.push(this.error); }
+}
+
 export class ParseSess {
+  readonly diagnostics:SyntaxError[]=[];
+  expected_ident_found_err(span:Span) { return new IdentError(span,this.diagnostics); }
+  expected_ident_found(span:Span,_recover:boolean):never { throw this.expected_ident_found_err(span).error; }
   readonly symbol_gallery = new Map<string,Span>();
 }
 
@@ -141,14 +158,11 @@ export function variants(kinds:Record<string,string|number>,pattern:string):numb
 }
 
 export const DUMMY_SP:Span={lo:0,hi:0};
-export class Ident {
-  constructor(readonly name:Symbol,readonly span:Span) {}
-  static new(name:Symbol,span:Span) {
-    if(name==="") throw Error("empty identifier");
-    return new Ident(name,span);
-  }
-}
 export function is_some<T>(value:T|null) { return value!==null; }
+// Keep (Ident, IdentKind) predicates separate from bare Ident callbacks.
+export function test<T extends {id:Ident;kind:number}>(pair:T|null,predicate:(pair:T)=>boolean) {
+  return pair!==null && predicate(pair);
+}
 export function is_some_and<T>(value:T|null,f:(arg:T)=>boolean) {
   return value!==null && f(value);
 }
@@ -196,3 +210,7 @@ export function token_eq(a:Tagged,b:Tagged):boolean {
   if("tag" in x && "tag" in y) return token_eq(x as Tagged,y as Tagged);
   return false;
 }
+
+// Keep parser results separate from the token stream's Ok call sites so
+// native code can retain the concrete identifier and delimiter fields.
+export function Ok<T>(value:T):T { return value; }

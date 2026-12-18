@@ -1,9 +1,9 @@
 import { DelimArgs } from "../../../rustc_ast/src/ast.partial";
-import { Token, TokenKind as K, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
+import { IdentKind, Token, TokenKind as K, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
 import { Spacing, TokenCursor, TokenStream, TokenTree } from "../../../rustc_ast/src/tokenstream.partial";
 import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "./token_type.partial";
-import { Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, token_eq } from "../../../../src/parse-compat";
-import { Ctor, Pair, Quad, Vec, Option, Ok, debug_assert, assert, Box, Delimited, unexpected_any } from "../../../../src/stream";
+import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, token_eq } from "../../../../src/parse-compat";
+import { Ctor, Pair, Quad, Vec, Option, Err, debug_assert, assert, Box, Delimited, unexpected_any } from "../../../../src/stream";
 
 export enum Capturing {
     No,
@@ -50,6 +50,32 @@ export class Parser {
     may_recover(): boolean {
         let self = this;
         return self.recovery === Recovery.Allowed;
+    }
+
+    public parse_ident(): Ident {
+        let self = this;
+        return self.parse_ident_common(self.may_recover());
+    }
+
+    parse_ident_common(recover: boolean): Ident {
+        let self = this;
+        let { id: ident, kind } = self.ident_or_err(recover);
+        if (ident_of_kind_is_reserved(ident, kind)) {
+            let err = self.psess.expected_ident_found_err(self.token.span);
+            if (recover && kind !== IdentKind.ForcedKeyword) {
+                err.emit();
+            } else {
+                return Err(err.error);
+            }
+        }
+        self.bump();
+        return Ok(ident);
+    }
+
+    ident_or_err(recover: boolean): { id: Ident, kind: IdentKind } {
+        let self = this;
+        let ident = self.token.ident();
+        return ident !== null ? Ok(ident) : self.psess.expected_ident_found(self.token.span, recover);
     }
 
     public check(exp: ExpTokenPair): boolean {

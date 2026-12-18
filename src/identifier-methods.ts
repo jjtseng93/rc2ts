@@ -1,4 +1,4 @@
-import {groups,matchArms,parts,top} from "./fragment";
+import {groups,item,matchArms,parts,top} from "./fragment";
 
 function check(ok:unknown,t:string[]):asserts ok {
   if(!ok) throw SyntaxError("不支援的識別字規則 "+t.join(" "));
@@ -7,7 +7,8 @@ function check(ok:unknown,t:string[]):asserts ok {
 export function identifierMethods(t:string[]) {
   const impls=groups(t,"impl","Token");
   const source=["impl Token {"],lines:string[]=[];
-  for(const name of ["dummy","ident","lifetime","is_ident","is_lifetime","is_ident_named","non_raw_ident","is_keyword","is_forced_keyword"]) {
+  for(const name of ["dummy","ident","lifetime","is_ident","is_lifetime","is_ident_named","non_raw_ident","is_keyword","is_forced_keyword",
+    "is_path_segment_keyword","is_special_ident","is_used_keyword","is_unused_keyword","is_reserved_ident"]) {
     const methods=impls.flatMap(impl=>groups(impl.body,"fn",name));
     check(methods.length===1,[name]);
     const {head,body,tokens}=methods[0];
@@ -20,7 +21,7 @@ export function identifierMethods(t:string[]) {
       continue;
     }
     const ret=head.slice(head.indexOf("->")+1).join("").replace("sp::","")
-      .replace("(Ident,IdentKind)","{id: Ident, kind: IdentKind}").replace("bool","boolean");
+      .replace("(Ident,IdentKind)","{id: Ident, kind: IdentKind}");
     const input=head.includes("Symbol")?head[head.indexOf("Symbol")-2]+": Symbol":"";
     lines.push("public "+name+"("+input+"): "+ret+" {");
     if(body[0]==="match") {
@@ -42,6 +43,10 @@ export function identifierMethods(t:string[]) {
         const kinds=parts(a.pattern.slice(5,-2),"|").map(p=>"pair.kind === "+p.join("").replace("::","."));
         lines.push("    let pair = "+subject+";","    return pair && ("+kinds.join(" || ")+") ? Some(pair.id) : None;");
       }
+    } else if(code.includes(".is_some_and(sp::Ident::")) {
+      const call=/^(self\.\w+\(\))\.is_some_and\(sp::Ident::(\w+)\)$/.exec(code);
+      check(call,body);
+      lines.push("    return is_some_and("+call[1].replace("self.","this.")+", Ident."+call[2]+");");
     } else if(code.endsWith(".is_some()")) {
       lines.push("    return is_some("+code.slice(0,-10).replace("self.","this.")+");");
     } else {
@@ -50,9 +55,21 @@ export function identifierMethods(t:string[]) {
       const j=body.indexOf("|",i+3);
       const args=body.slice(i+3,j).join("").replace("(id,kind)","({ id, kind })").replace("(ident,_)","({ id: ident })");
       const pred=body.slice(j+1,-1).join("").replaceAll("::",".").replaceAll("=="," === ").replaceAll("&&"," && ");
-      lines.push("    return is_some_and("+body.slice(0,i-1).join("").replace("self.","this.")+", "+args+" => "+pred+");");
+      const predicate=args.startsWith("({")?"test":"is_some_and";
+      lines.push("    return "+predicate+"("+body.slice(0,i-1).join("").replace("self.","this.")+", "+args+" => "+pred+");");
     }
     lines.push("}");
   }
-  return {source:source.join("\n")+"\n}",ts:lines.map(l=>"    "+l).join("\n")};
+  const reserved=item(t,"fn","ident_of_kind_is_reserved");
+  check(reserved.body.slice(0,3).join("")==="matchkind{",reserved.body);
+  const arms=matchArms(reserved.body.slice(3,-1));
+  const cases=arms.map(({pattern,value})=>{
+    check(pattern[0]==="IdentKind" && pattern[1]==="::" && pattern.length===3,pattern);
+    check(["true","false","id.is_reserved()"].includes(value.join("")),value);
+    return "        case "+pattern.join("").replace("::",".")+": return "+value.join("")+";";
+  });
+  source.push("}",reserved.tokens.join(" "));
+  const fn=["export function "+reserved.head[2]+"(id: Ident, kind: IdentKind): bool {",
+    "    switch (kind) {",...cases,"    }","}"].join("\n");
+  return {source:source.join("\n"),ts:lines.map(l=>"    "+l).join("\n"),fn};
 }

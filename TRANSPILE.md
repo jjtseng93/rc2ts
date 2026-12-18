@@ -4155,3 +4155,11 @@ ARM64 原生預檢起初 causes 6。把 clone 改成靜態呼叫的候選讓 tok
 ast.rs 增加 StmtKind、BlockCheckMode、Stmt 的分號方法和函式、屬性、區塊依賴的欄位。初版 59.23%。保留資料型別宣告並讓 variant 從標籤引數推論字面值型別。AST 和 token 都使用 value 時，整合後 ARM64 AOT 出現 20 個 causes，包含 stmt.kind.value.mac 後續操作。將 AST 變體改用 data 欄位後，ast.rs 片段 60.16%，parser 的 causes 0、unknown 0、guarded 0、proven 331。
 
 103 檔 strict、12 個測試檔 72 項通過。ARM64 Bun、原生程式與 QEMU x64 Bun 在 hello.rs 及中文與 emoji 測資各產生一個巨集陳述式。測試仍負責把名稱轉成 Path、吃掉驚嘆號與分號、呼叫 add_trailing_semicolon 和 mk_block。parse_stmt_mac 保留分號給呼叫者，parse_full_stmt 尚未翻譯。範圍限於原始檔可見的括號，不含隱形 metavariable、屬性收集與巨集後接運算子的運算式分支，遇到不支援的接續語法會拋出 SyntaxError。
+
+### 識別字解析與版次相關的保留字
+
+`bun src/symbol-fragment.ts` 從 edition.rs 與 symbol.rs 翻譯 Edition、預設值、Keywords、保留字範圍、路徑例外及 Ident 方法。關鍵字按上游宣告順序建立索引，其他字串排在關鍵字之後。Span.edition 未指定時採用 DEFAULT_EDITION（2015）。目前直接讀檔的 Lexer 只產生根上下文 span，其他版次與原始識別字的測試使用手動建立的 token。尚未串接命令列版次或巨集展開上下文。
+
+token.rs 加入 ident_of_kind_is_reserved 與 Token 的關鍵字判斷。實例回呼初版 59.68%，改用 Ident 靜態轉接函式、保留 bool 並分開處理識別字和配對的回呼。mod.rs 加入 parse_ident、parse_ident_common 和 ident_or_err。一般保留字在允許復原時寫入 ParseSess.diagnostics，禁止復原或 ForcedKeyword 則拋錯且不推進。非識別字目前只回報 SyntaxError，尚未移植完整的 expected_ident_found 建議與復原。
+
+原生整合初測 causes 28。診斷物件改為持有 SyntaxError，將 Parser 的 Ok 與 token stream 分開，避免 Bun 合併識別字和 DelimArgs 回傳型別。Span.edition 顯式檢查可選欄位。最終 edition.rs 75.00%、symbol.rs 61.33%、token.rs 60.09%、parser/mod.rs 60.17%。107 檔 strict、13 個測試檔 75 項通過。parser、identifier 的 ARM64 原生 causes、unknown、guarded 皆為 0。hello.rs 及中文與 emoji 測資在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 結果相同。函式名和巨集名由 parse_ident 讀取，仍需翻譯 path.rs 以取代測試中的 Path.from_ident。

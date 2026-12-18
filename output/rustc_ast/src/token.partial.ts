@@ -1,5 +1,5 @@
 // Partial translation by rc2ts. Token data, constructors and token operations.
-import { match, matchBool, flag, Some, None, tag, cases, variants, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/parse-compat";
+import { match, matchBool, flag, Some, None, tag, cases, variants, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, test, type bool, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/parse-compat";
 
 export enum CommentKind {
     Line,
@@ -165,24 +165,47 @@ export class Token {
             K.Lifetime, (name, kind) => Some({ id: Ident.new(name, this.span), kind }),
             K.NtLifetime, (ident, kind) => Some({ id: ident, kind }), None);
     }
-    public is_ident(): boolean {
+    public is_ident(): bool {
         return is_some(this.ident());
     }
-    public is_lifetime(): boolean {
+    public is_lifetime(): bool {
         return is_some(this.lifetime());
     }
-    public is_ident_named(name: Symbol): boolean {
-        return is_some_and(this.ident(), ({ id: ident }) => ident.name === name);
+    public is_ident_named(name: Symbol): bool {
+        return test(this.ident(), ({ id: ident }) => ident.name === name);
     }
     public non_raw_ident(): Option<Ident> {
         let pair = this.ident();
         return pair && (pair.kind === IdentKind.Normal || pair.kind === IdentKind.ForcedKeyword) ? Some(pair.id) : None;
     }
-    public is_keyword(kw: Symbol): boolean {
+    public is_keyword(kw: Symbol): bool {
         return is_some_and(this.non_raw_ident(), id => id.name === kw);
     }
-    public is_forced_keyword(kw: Symbol): boolean {
-        return is_some_and(this.ident(), ({ id, kind }) => kind === IdentKind.ForcedKeyword && id.name === kw);
+    public is_forced_keyword(kw: Symbol): bool {
+        return test(this.ident(), ({ id, kind }) => kind === IdentKind.ForcedKeyword && id.name === kw);
+    }
+    public is_path_segment_keyword(): bool {
+        return is_some_and(this.non_raw_ident(), Ident.is_path_segment_keyword);
+    }
+    public is_special_ident(): bool {
+        return is_some_and(this.non_raw_ident(), Ident.is_special);
+    }
+    public is_used_keyword(): bool {
+        return is_some_and(this.non_raw_ident(), Ident.is_used_keyword);
+    }
+    public is_unused_keyword(): bool {
+        return is_some_and(this.non_raw_ident(), Ident.is_unused_keyword);
+    }
+    public is_reserved_ident(): bool {
+        return test(this.ident(), ({ id, kind }) => ident_of_kind_is_reserved(id,kind));
+    }
+}
+
+export function ident_of_kind_is_reserved(id: Ident, kind: IdentKind): bool {
+    switch (kind) {
+        case IdentKind.Normal: return id.is_reserved();
+        case IdentKind.Raw: return false;
+        case IdentKind.ForcedKeyword: return true;
     }
 }
 

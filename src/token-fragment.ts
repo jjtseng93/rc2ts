@@ -88,13 +88,13 @@ export async function tokenFragment() {
     if (!def || !expected || def.file!==expected.file || def.inline.join("::")!==expected.inline.join("::"))
       throw new SyntaxError("無法確認來源 "+path.join("::"));
     return def.name;
-  },["match","matchBool","flag","Some","None","tag","cases","variants","pairRules","_","returnNone","Span","Ident","DUMMY_SP","id","lt","is_some","is_some_and"],new Set(["Token"]));
+  },["match","matchBool","flag","Some","None","tag","cases","variants","pairRules","_","returnNone","Span","Ident","DUMMY_SP","id","lt","is_some","is_some_and","test","type bool"],new Set(["Token"]));
   const methods=tokenMethods(tokens);
   const ids=identifierMethods(tokens);
   const start=fragment.ts.indexOf("export class Token {");
   const end=fragment.ts.indexOf("\n}",start);
   if(start<0 || end<0) throw SyntaxError("缺少 Token class");
-  const ts=fragment.ts.slice(0,end)+"\n"+ids.ts+fragment.ts.slice(end)+"\n"+methods.ts;
+  const ts=fragment.ts.slice(0,end)+"\n"+ids.ts+fragment.ts.slice(end)+"\n"+ids.fn+"\n\n"+methods.ts;
   const report=checkSimilarity("rustc_ast/src/token.rs 片段",fragment.source+"\n"+ids.source+"\n"+methods.source,ts);
   return {target,report,ts:"// Partial translation by rc2ts. Token data, constructors and token operations.\n"+ts};
 }

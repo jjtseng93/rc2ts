@@ -18,6 +18,16 @@ function type(t:Tokens) {
 function expr(t:Tokens):string {
   check(t.length,t);
   const raw=t.join("");
+  if(t.at(-1)==="?") return expr(t.slice(0,-1));
+  if(raw==="Err(err)") return "Err(err.error)";
+  if(raw==="self.expected_ident_found_err()") return "self.psess.expected_ident_found_err(self.token.span)";
+  if(raw.startsWith("self.expected_ident_found("))
+    return "self.psess.expected_ident_found(self.token.span, "+expr(t.slice(4,-1))+")";
+  if(raw.startsWith("token::ident_of_kind_is_reserved(")) return expr(t.slice(2));
+  for(const op of ["&&","!="]) {
+    const index=top(t,op);
+    if(index<t.length) return expr(t.slice(0,index))+(op==="&&"?" && ":" !== ")+expr(t.slice(index+1));
+  }
   if(raw==="Vec::new()") return "Vec.new<TokenTree>()";
   if(raw==="self.token.kind.is_close_delim_or_eof()")
     return "(close_delim(self.token.kind) !== null || self.token.kind === K.Eof)";
@@ -77,7 +87,8 @@ function statements(t:Tokens,tail:boolean,tuple=new Map<string,string>()):string
     const at=top(s,"=");
     if(at<s.length) {
       const letBinding=s[0]==="let",add=s[at-1]==="+";
-      const lhs=expr(s.slice(letBinding?(s[1]==="mut"?2:1):0,at-(add?1:0)));
+      const lhs=s[1]==="(" && letBinding && s[at+2]==="." && s[at+3]==="ident_or_err"?
+        "{ id: "+s[2]+", "+s[4]+" }":expr(s.slice(letBinding?(s[1]==="mut"?2:1):0,at-(add?1:0)));
       const rhs=expr(s.slice(at+1));
       if(rhs.includes(".with_ctxt(")) {
         const dest=lhs.slice(0,-5);
@@ -140,7 +151,8 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
   const {head,body}=m;
   const fn=head.indexOf("fn"),name=head[fn+1],end=groupEnd(head,fn+2);
   const params=parts(head.slice(fn+3,end-1));
-  const result=type(head.slice(end+1)).replace(/^PResult<'a,(.*)>$/,"$1");
+  const result=type(head.slice(end+1)).replace(/^PResult<'a,(.*)>$/,"$1")
+    .replace("(Ident,IdentKind)","{ id: Ident, kind: IdentKind }");
   const code:string[]=[];
   let projection=body;
   if(name==="new") {
@@ -179,7 +191,13 @@ function render(m:ReturnType<typeof item>,source:string[],required:Map<string,st
         if(type(types[i])==="Token") code.push('if (!('+binding[0]+' instanceof Token)) throw Error("token");');
       }
     }
-    if(body.slice(0,3).join("")==="ifletSome") {
+    if(body[0]==="match") {
+      const start=top(body,"{"),arms=parts(body.slice(start+1,-1));
+      check(arms.length===2 && arms[0].slice(0,5).join("")==="Some(ident)=>" &&
+        arms[1].slice(0,2).join("")==="None=>",body);
+      code.push("let ident = "+expr(body.slice(1,start))+";",
+        "return ident !== null ? "+expr(arms[0].slice(5))+" : "+expr(arms[1].slice(2))+";");
+    } else if(body.slice(0,3).join("")==="ifletSome") {
       const open=top(body,"{"),close=groupEnd(body,open);
       check(body[3]==="(" && body[5]===")" && body[6]==="=" &&
         body.slice(close).join("")==="else{self.unexpected_any()}",body);
@@ -201,19 +219,19 @@ export async function parserFragment(input?:string) {
   const index=moduleIndex(root,output);
   function path(...names:string[]) {
     const def=index.resolvePath(file,[names[0]]);
-    check(def?.file && names.every(n=>index.resolvePath(file,[n])?.file===def.file),names);
+    check(def?.file && names.every(n=>index.resolvePath(file,n.split("::"))?.file===def.file),names);
     return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
   }
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["use rustc_ast::DelimArgs;use rustc_errors::PResult;use crate::exp;","use rustc_ast::token::{self,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
-    "use rustc_session::parse::ParseSess;use rustc_span::{ErrorGuaranteed,Span,Symbol};use token_type::TokenTypeSet;pub use token_type::{ExpKeywordPair,ExpTokenPair,TokenType};"];
+  const source=["use rustc_ast::DelimArgs;use rustc_errors::PResult;use crate::exp;","use rustc_ast::token::{self,IdentKind,Token,TokenKind};use rustc_ast::tokenstream::{Spacing,TokenCursor,TokenStream,TokenTree};",
+    "use rustc_session::parse::ParseSess;use rustc_span::{ErrorGuaranteed,Ident,Span,Symbol};use token_type::TokenTypeSet;pub use token_type::{ExpKeywordPair,ExpTokenPair,TokenType};"];
   const out=[
     'import { DelimArgs } from "'+path("DelimArgs")+'";',
-    'import { Token, TokenKind as K, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind")+'";',
+    'import { IdentKind, Token, TokenKind as K, ident_of_kind_is_reserved, open_delim, close_delim, skip, TokenKindValue as TokenKind } from "'+path("Token","TokenKind","IdentKind","token::ident_of_kind_is_reserved")+'";',
     'import { Spacing, TokenCursor, TokenStream, TokenTree } from "'+path("TokenCursor","TokenStream","Spacing","TokenTree")+'";',
     'import { exp, TokenTypeSet, ExpKeywordPair, ExpTokenPair, TokenType } from "'+path("TokenTypeSet","ExpKeywordPair","ExpTokenPair","TokenType")+'";',
-    'import { Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, token_eq } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
-    'import { Ctor, Pair, Quad, Vec, Option, Ok, debug_assert, assert, Box, Delimited, unexpected_any } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
+    'import { Ident, Span, Symbol, ErrorGuaranteed, u16, u32, str, ParseSess, Ok, token_eq } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',
+    'import { Ctor, Pair, Quad, Vec, Option, Err, debug_assert, assert, Box, Delimited, unexpected_any } from "'+modulePath(target,resolve(import.meta.dir,"stream"))+'";',"",
   ];
   const capturing=item(t,"enum","Capturing"),state=item(t,"struct","CaptureState");
   const active=parts(state.body).find(p=>p[0]==="capturing");
@@ -244,7 +262,7 @@ export async function parserFragment(input?:string) {
   check(fields.size===0,[...fields]);
   out.push("    constructor("+Array.from(required,([field,ty])=>"public "+field+": "+ty).join(", ")+") {}");
   source.push("}",impl.head.join(" ")+" {");
-  for(const name of ["new","may_recover","check","check_noexpect","eat_noexpect","eat","check_keyword",
+  for(const name of ["new","may_recover","parse_ident","parse_ident_common","ident_or_err","check","check_noexpect","eat_noexpect","eat","check_keyword",
     "eat_keyword","eat_keyword_noexpect","eat_forced_keyword_noexpect","check_or_expected","check_ident",
     "bump_with","inlined_bump_with","bump","parse_delim_args","parse_delim_args_inner","parse_token_tree","clone_enclosing_delim","parse_tokens","clear_expected_token_types","approx_token_stream_pos"]) {
     const start=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);

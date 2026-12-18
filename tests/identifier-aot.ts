@@ -15,6 +15,7 @@ for(;;) {
     const pair=tok.ident();
     if(!pair) throw Error("ident");
     console.log(pair.id.name,tok.is_keyword(exp.Fn.kw),tok.is_ident_named("main"),tok.is_forced_keyword("fn"));
+    console.log(tok.is_special_ident(),tok.is_path_segment_keyword(),tok.is_used_keyword(),tok.is_unused_keyword(),tok.is_reserved_ident());
   }
   if(tok.kind===K.Eof) break;
 }
