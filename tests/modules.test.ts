@@ -17886,3 +17886,37 @@ test("attribute field evidence follows the parsed option and resolves the quoted
     });
   }
 });
+
+test("macro rule imports follow defining crates and forwarded tokens without selecting sibling arms",async()=>{
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`
+      pub mod inner { pub trait Action {} pub struct Kind; pub fn log() {} struct Secret; }
+      #[macro_export] macro_rules! outer {
+        () => {{ use $crate::inner::{Kind as Alias, log}; }};
+        ($($args:tt)+) => {{
+          use $crate::inner::Action as _;
+          #[cfg(target_arch="aarch64")] use $crate::inner::Kind;
+          quote! { use $crate::inner::Ignored; }
+          $crate::helper!($($args)*);
+        }};
+      }
+      #[macro_export] macro_rules! helper {
+        ($($args:tt)*) => {{ use $crate::inner::Secret; $crate::outer!($($args)*); }};
+      }`,
+    "demo/Cargo.toml":client,
+    "demo/src/lib.rs":"pub mod inner { pub struct Action; pub struct Secret; } use renamed::outer as imported;"
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),provider=join(root,"library/src/lib.rs");
+    for(const arch of ["aarch64","x86_64"]) {
+      const idx=moduleIndex(root,out,new Set([`target_arch=${arch}`]));
+      const rows=idx.resolveMacroRuleImports(file,["imported"]);
+      expect(rows).toEqual(idx.resolveMacroRuleImports(file,["renamed","outer"]));
+      expect(rows?.map(r=>[r.rule,r.local])).toEqual([[1,"Alias"],[1,"log"],[2,"_"],
+        ...(arch==="aarch64"?[[2,"Kind"]]:[]),[1,"Secret"]]);
+      expect(rows?.[2]).toMatchObject({provider,kind:"trait",path:["$crate","inner","Action"]});
+      expect(rows?.at(-1)?.provider).toBeUndefined();
+      expect(rows?.at(-1)?.error).toBeDefined();
+    }
+  });
+});

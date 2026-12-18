@@ -1,6 +1,6 @@
 import {turbofish} from "./associated-functions";
 import { identifierToken, configure, expressionEnd, groupEnd, itemEnd } from "./rust";
-import { readDirective, visibility, type Directives } from "./use";
+import { readDirective, visibility, type Directives, type Use } from "./use";
 
 // The import pass only needs macro_rules arms that emit module declarations
 // or use trees. Match token trees, never text inside literals or comments.
@@ -9,6 +9,54 @@ type Captures = Map<string, string[] | {rows:Captures[]}>;
 export type Rule = {pattern: string[]; expansion: string[]};
 const opener = (s: string) => ["(","[","{"].includes(s);
 const repeats = (s: string) => ["*","+","?"].includes(s);
+
+// Inventory potential imports in a rule without inventing values for
+// metavariables. Never inspect tokens consumed by a different macro.
+export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>) {
+  const uses:Use[]=[],helpers=new Set<string>();
+  const tokens=rule.expansion;
+  const forwarded=new Set<string>();
+  for(let i=0;i<rule.pattern.length;i++) {
+    const p=rule.pattern;
+    if(p[i]==="$" && p[i+2]===":" && p[i+3]==="tt") forwarded.add(p[i+1]);
+  }
+  let attrs:number|undefined;
+  for(let i=0;i<tokens.length;) {
+    if(tokens[i]==="#" && tokens[i+1]==="[") {
+      attrs ??= i;
+      i=groupEnd(tokens,i+1);
+      continue;
+    }
+    if(tokens[i]==="use" && tokens[i+1]==="$" && tokens[i+2]==="crate") {
+      const end=itemEnd(tokens,i);
+      const tail=tokens.slice(i+3,end);
+      if(!tail.includes("$") && tokens[end-1]===";") {
+        const statement=[...tokens.slice(attrs ?? i,i),"use",origin,...tail];
+        const configured=configure(statement,flags,true);
+        if(configured[0]==="use") readDirective(configured,0,{uses,modules:[]});
+      }
+      i=end;
+      attrs=undefined;
+      continue;
+    }
+    attrs=undefined;
+    if(tokens[i]==="macro_rules" && tokens[i+1]==="!" && opener(tokens[i+3])) {
+      i=groupEnd(tokens,i+3);
+      continue;
+    }
+    if(tokens[i]==="!" && opener(tokens[i+1])) {
+      const end=groupEnd(tokens,i+1);
+      if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
+        for(let j=i+2;j<end-1;j++)
+          if(tokens[j]==="$" && forwarded.has(tokens[j+1])) helpers.add(tokens[i-1]);
+      }
+      i=end;
+      continue;
+    }
+    i++;
+  }
+  return {uses,helpers};
+}
 
 // The sysroot declares built-ins with the same signature for attributes
 // and derives. Read the upstream registration tables to distinguish them.

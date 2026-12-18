@@ -40,7 +40,7 @@ import { quoteExpander, tryTemplate } from "./quote-imports";
 import { publishedIndex } from "./published";
 import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
-import { type Rule, importRules, expandImports, builtinMacroKinds } from "./macro-imports";
+import { type Rule, importRules, expandImports, builtinMacroKinds, definingCrateImports } from "./macro-imports";
 import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
 import { existsSync, realpathSync, readFileSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
@@ -8019,6 +8019,46 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (context) return resolveContext(from,context);
   }
 
+  // These are conditional on the selected arm. Keep them separate from
+  // the resolved imports of the caller until actual arguments are known.
+  function ruleImports(scope:Scope,root:SymbolDef) {
+    type Entry={macro:string;rule:number;path:string[];local:string;glob:boolean;
+      provider?:string;kind?:string;error?:string};
+    const result:Entry[]=[];
+    const pending=new Set([root]);
+    for (const def of pending) {
+      const origin=macroOrigin(def.owner.crate,scope.crate);
+      const macro=rustPath(def.owner,def.name);
+      for(const [i,rule] of (def.macroRules?.length ? def.macroRules : def.expressionRules ?? []).entries()) {
+        const {uses,helpers}=definingCrateImports(rule,origin,scope.crate.cfg);
+        for(const use of uses) {
+          const row:Entry={macro,rule:i+1,path:["$crate",...use.path.slice(1)],local:use.local,glob:use.glob};
+          try {
+            const target=checkedImport(scope,use,[]);
+            if(target && !target.def.inferred) {
+              row.provider=pathResult(target).file;
+              row.kind=target.def.kind;
+            }
+          } catch(e) {
+            if (!(e instanceof SyntaxError)) throw e;
+            row.error=e.message;
+          }
+          result.push(row);
+        }
+        for(const name of helpers) {
+          const next=macroPath(scope,[origin,name],new Set());
+          if(next?.def.kind==="macro" && next.def.owner.crate===def.owner.crate) pending.add(next.def);
+        }
+      }
+    }
+    return result;
+  }
+
+  function resolveMacroRuleImports(file:string,path:string[]) {
+    const scope=locate(resolve(file)),macro=macroPath(scope,path.map(identifierName),new Set());
+    if(macro) return ruleImports(scope,macro.def);
+  }
+
   function resolveAttributeInputAt(file:string,offset:number) {
     const source=resolve(file),base=locate(source);
     const input=attributeInputContext(readFileSync(source,"utf8"),offset,base.crate.cfg);
@@ -8050,7 +8090,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     },def.name,field);
     const sink=route && macroPath(scope,route.path,new Set());
     const forwarding=route && sink?.def.kind==="macro" && !sink.def.derive && !sink.def.proc?.attribute &&
-      !sink.def.external && !sink.def.inferred ? {...field,...route,consumer:pathResult(sink)} : undefined;
+      !sink.def.external && !sink.def.inferred ?
+        {...field,...route,consumer:pathResult(sink),ruleImports:ruleImports(scope,sink.def)} : undefined;
     return {attribute:pathResult(reference(def)),fn:context.fn[1],path:context.path,candidate,forwarding};
   }
 
@@ -8924,5 +8965,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, resolveMacroRuleImports, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }
