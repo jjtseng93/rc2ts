@@ -140,7 +140,8 @@ export type ResolveUse = {
   cfg?: ReadonlySet<string>;
 };
 
-export function readDirective(tokens: string[], start: number, output: Directives): number {
+export function readDirective(tokens: string[], start: number, output: Directives,
+  onBinding?:(use:Use,leaf:number,alias?:number)=>void): number {
   let i = start;
   function skipComments() {
     while (tokens[i]?.startsWith("//")) i++;
@@ -182,11 +183,15 @@ export function readDirective(tokens: string[], start: number, output: Directive
     return i;
   }
   if (take("extern") && take("crate")) {
-    const name = ident();
-    const local = take("as") ? ident() : name;
+    const name = ident(),leaf=i-1;
+    const renamed=take("as");
+    const local = renamed ? ident() : name;
+    const alias=renamed ? i-1 : undefined;
     if (local === "self") throw new SyntaxError("extern crate self 需要別名");
     expect(";");
-    output.uses.push({path:name === "self" ? ["crate"] : ["",name], local, vis:vis.scope, glob:false, extern:true});
+    const use={path:name === "self" ? ["crate"] : ["",name], local, vis:vis.scope, glob:false, extern:true};
+    output.uses.push(use);
+    onBinding?.(use,leaf,alias);
     return i;
   }
   i = vis.end;
@@ -212,10 +217,12 @@ export function readDirective(tokens: string[], start: number, output: Directive
         return;
       }
       if (take("*")) {
-        output.uses.push({path, local: "", vis: vis.scope, glob: true});
+        const use={path, local: "", vis: vis.scope, glob: true};
+        output.uses.push(use);
+        onBinding?.(use,i-1);
         return;
       }
-      const name = ident();
+      const name = ident(),leaf=i-1;
       if (take("::")) {
         path.push(name);
         continue;
@@ -223,9 +230,12 @@ export function readDirective(tokens: string[], start: number, output: Directive
       if (name === "self") {
         if (!grouped || !path.at(-1)) throw new SyntaxError("self 匯入需要有前綴的群組");
       } else path.push(name);
-      const local = take("as") ? ident() : path.at(-1)!;
+      const renamed=take("as");
+      const local = renamed ? ident() : path.at(-1)!;
       if (["crate","self","super"].includes(local)) throw new SyntaxError("路徑關鍵字需要別名");
-      output.uses.push({path, local, vis: vis.scope, glob: false, group:grouped ? start : undefined, selfImport:name==="self"});
+      const use={path, local, vis: vis.scope, glob: false, group:grouped ? start : undefined, selfImport:name==="self"};
+      output.uses.push(use);
+      onBinding?.(use,leaf,renamed ? i-1 : undefined);
       return;
     }
   }

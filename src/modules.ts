@@ -2,7 +2,7 @@ import { renderMarkers } from "./marker-trait";
 import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules} from "./macro-path-context";
-import {expandedBlockTypes,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -2566,6 +2566,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!visible(item,scope)) throw new SyntaxError("項目不可見 "+u.path.join("::"));
     }
     return item && u.selfImport && !hasTypeName(item) ? undefined : item;
+  }
+
+  function checkedImport(scope:Scope,u:Use,frames:Use[][]) {
+    const item=imported(scope,u,frames);
+    if (item && u.glob) checkGlob(item);
+    // A public glob caps each member separately. A named reexport must
+    // already have sufficient visibility even when nobody uses its alias.
+    if (item && !item.def.external && !u.glob && u.vis) rebind(scope,u.local,u.vis,item);
+    return item;
   }
 
   function checkGlob(item:Resolved) {
@@ -7879,7 +7888,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (trait.associatedBounds?.has(name)) return typeDeclaration(trait,name);
   }
 
-  function resolveContext(from:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {
+  function contextScope(from:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {
     for (const name of context.modules) {
       const next=child(from,name);
       if (!next) return;
@@ -7887,6 +7896,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     for (const local of context.types)
       recordLocalType(from,local.frame,local.name,local.kind,local.variants,local.methods,local.impls);
+    return from;
+  }
+
+  function resolveImportAt(file:string,offset:number) {
+    const source=resolve(file),base=locate(source);
+    const selected=importContext(readFileSync(source,"utf8"),offset,base.crate.cfg);
+    if (!selected) return;
+    const {context,use}=selected;
+    const scope=contextScope(base,context);
+    if (!scope) return;
+    const item=checkedImport(scope,use,context.frames);
+    if (item) return {...pathResult(item),path:use.path,local:use.local,glob:use.glob};
+  }
+
+  function resolveContext(base:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {
+    const from=contextScope(base,context);
+    if (!from) return;
     const {path,owner,fn,frames}=context;
     for (const call of context.calls) {
       const input=procInput(call.path,false,call.args);
@@ -8078,11 +8104,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const start=records.length;
         const path = u.path.join("::").replace(/^\$crate:/,"") + (u.glob ? "::*" : "");
         try {
-          const item = imported(scope,u,frames);
-          if (item && u.glob) checkGlob(item);
-          // Check named reexports even when nobody reads the new binding.
-          // Globs cap each member separately, so a private source module is valid.
-          if (item && !item.def.external && !u.glob && u.vis) rebind(scope,u.local,u.vis,item);
+          const item=checkedImport(scope,u,frames);
           if (!item) {
             const first = u.path.find(Boolean) ?? "";
             const external = externAvailable(scope.crate,first) && !sysroot.has(first);
@@ -8348,5 +8370,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }

@@ -20,7 +20,7 @@ function enclosingHeaders(t:string[],at:number) {
     if (t[i-1]==="#" || t[i-3]==="macro_rules" || t[i-2]==="quote" && t[i-1]==="!") return;
     // Ordinary names inside macro arguments can be looked up at the
     // invocation. Self needs an actual impl, not a generated template.
-    if (t[i-1]==="!" && t[at]==="Self") return;
+    if (t[i-1]==="!" && ["Self","use","extern"].includes(t[at])) return;
     if (t[i]==="{") {
       headers.push({tokens:t.slice(start,i),open:i,end});
       signatureStart=i+1;
@@ -233,6 +233,37 @@ export function associatedBinding(t:string[],at:number) {
   const args=turbofish(t,open);
   if (!args || args.next<=name+3 || variable && macroTemplateAt(t,at)===undefined) return;
   return {trait,name:variable ? "$"+t[name] : t[name],start,operator};
+}
+
+// Select the leaf rather than resolving a local spelling a second time.
+// Grouped self, aliases, globs and anonymous imports need their own tree path.
+export function importContext(source:string,offset:number,flags:ReadonlySet<string>) {
+  const offsets:number[]=[],raw=rustTokens(source,false,offsets);
+  const index=offsets.indexOf(offset);
+  if (index<0) return;
+  const first=raw[index],marker="\0import";
+  if (first!=="*" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(first)) return;
+  raw[index]=marker;
+  const t=configure(raw,flags,true,true),at=t.indexOf(marker);
+  if (at<0) return;
+  t[at]=first;
+  let keyword=at-1;
+  while (keyword>=0 && ![";","use","extern"].includes(t[keyword])) keyword--;
+  if (keyword<0 || t[keyword]===";" || t[keyword]==="use" && t[keyword+1]==="<" ||
+      t[keyword]==="extern" && t[keyword+1]!=="crate") return;
+  const context=tokenPathContext(t,keyword);
+  if (!context) return;
+  let start=keyword;
+  if (t[keyword-1]==="pub") start--;
+  else if (t[keyword-1]===")") {
+    const visibilityStart=t.lastIndexOf("pub",keyword-1);
+    if (visibilityStart>=0 && visibility(t,visibilityStart).end===keyword) start=visibilityStart;
+  }
+  let selected:Use|undefined;
+  readDirective(t,start,{uses:[],modules:[]},(use,leaf,alias)=>{
+    if (at===leaf || at===alias) selected=use;
+  });
+  if (selected) return {context,use:selected};
 }
 
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {

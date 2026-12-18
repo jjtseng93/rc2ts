@@ -3284,3 +3284,9 @@ Linux 與 Windows 各自的 ARM64、x64 報告逐筆一致。1,108 處裡直接�
 原本查詢方法時，只有當前模組的 `use Trait as _` 會進入候選清單，子模組的 `use super::*` 以及跨 crate 的萬用匯入會漏掉它。依上游 `tests/ui/imports/underscore-imports` 的 basic、cycle 和 intercrate 案例，改為沿實際的匯入路徑傳遞，逐層限制可見性。循環轉出只在可見範圍變寬時重查。自訂 prelude 與區塊匯入也套用相同處理。
 
 新增測試包含中間私有路徑、同名 struct、重複匿名轉出和停用 prelude。119 項相關測試、2,136 項斷言與 313 檔嚴格檢查通過。只改方法來源查詢，未重跑 AOT。
+
+### 從 use 的原始碼位置定位匯入
+
+新增 `resolveImportAt`。由原本的 use 樹解析器回報末段和別名的位置，依所在模組、區塊和目標 cfg 解析。和整樹稽核共用萬用匯入及重新匯出可見性檢查。可查群組中的 self、星號、別名、匿名匯入及 extern crate。查詢回傳主要來源，尚未逐一列出同名的其他命名空間。
+
+四組平台的匿名匯入抽查各有 124 處，122 處直接定位，含 `Idx as _` 及程序巨集產生的 `PrimitiveExt as _`。剩下 declare_passes 的 use 樣板及 jemalloc 條件下的 extern crate 樣板，必須查詢展開後的呼叫位置。31 項相關測試、1,296 項斷言與 313 檔嚴格檢查通過。未產生 TS 或重跑 AOT。

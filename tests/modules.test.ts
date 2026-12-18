@@ -14871,3 +14871,51 @@ test("anonymous trait globs respect private intermediate edges and custom prelud
     expect(query("off")).toBeUndefined();
   });
 });
+
+test("import queries select individual leaves, globs and aliases in the active scope",async()=>{
+  const source=`// 🦀
+    extern crate renamed as dep;
+    mod inside {
+      pub use dep::api::{self as api_alias, Build as _, nested::{Flag as F, *}};
+      #[cfg(any())] use dep::api::Build as Disabled;
+      fn run() {
+        use local::Flag as LocalFlag;
+        use dep::api::nested as local;
+        { use dep::other as local; use local::Flag as OtherFlag; }
+      }
+      macro_rules! definition { () => { use dep::api::Build as Template; } }
+      ignored! { use dep::api::Build as Input; }
+      fn literal() { let s = "use dep::api::Build as Text;"; }
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod api; pub mod other { pub struct Flag; }",
+    "library/src/api.rs":"pub trait Build {} pub mod nested { pub struct Flag; }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>idx.resolveImportAt(file,source.indexOf(text));
+    const api=join(root,"library/src/api.rs");
+    expect(at("dep;")).toMatchObject({kind:"mod",local:"dep",file:join(root,"library/src/lib.rs")});
+    for (const text of ["self as","api_alias"]) expect(at(text)).toMatchObject({file:api,kind:"mod",path:["dep","api"],local:"api_alias"});
+    for (const text of ["Build as _","_, nested"]) expect(at(text)).toMatchObject({file:api,name:"Build",local:"_",kind:"trait"});
+    for (const text of ["Flag as F","F, *","LocalFlag"]) expect(at(text)).toMatchObject({file:api,inline:["nested"],name:"Flag"});
+    expect(at("*}")).toMatchObject({file:api,inline:["nested"],kind:"mod",glob:true});
+    expect(at("OtherFlag")).toMatchObject({inline:["other"],name:"Flag"});
+    for (const text of ["api::{","Disabled","Template","Input","Text"]) expect(at(text)).toBeUndefined();
+  });
+});
+
+test("compiler import queries trace anonymous reexports and block-level extension traits",()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_ty_utils/src/layout.rs");
+  const source=readFileSync(file,"utf8");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    expect(idx.resolveImportAt(file,source.indexOf("_, IndexVec"))).toMatchObject({
+      name:"Idx",local:"_",file:join(root,"rustc_index/src/idx.rs")
+    });
+    expect(idx.resolveImportAt(file,source.indexOf("PrimitiveExt as _"))).toMatchObject({
+      name:"PrimitiveExt",local:"_",kind:"trait",expansion:{origin:"rustc_macros::extension"}
+    });
+  }
+});
