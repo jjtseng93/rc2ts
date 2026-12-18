@@ -280,7 +280,7 @@ export function tokenImportContext(t:string[],at:number,prefix=false) {
     // A prefix is a type-namespace lookup, not a reexport of that module.
     if (at===segment) selected={path,local:"",vis:"",glob:false,selfImport:true};
   } : undefined);
-  if (selected) return {...context,directive:selected};
+  if (selected) return {...context,directive:selected,importPrefix:prefix};
 }
 
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
@@ -299,7 +299,7 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   t[at]=first;
   if (t[at+1]==="::" && (!separator || leadingSeparator(t,at-1) || t[at-2]==="use")) {
     const prefix=tokenImportContext(t,at,true);
-    if (prefix) return {...prefix,path:prefix.directive.path,importPrefix:true};
+    if (prefix) return {...prefix,path:prefix.directive.path,importPrefix:true as const};
   }
   return tokenPathContext(t,at);
 }

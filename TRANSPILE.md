@@ -3498,3 +3498,9 @@ readDirective 會在進入下一段前提供當下的完整前綴。resolvePathA
 Linux、Windows 的 ARM64、x64 各查詢 rustc_macros/src/query.rs 的十個位置，兩個 syn 萬用匯入及 core::fmt::Write 各段的來源均一致。rustc_codegen_ssa 的 retag.rs 已能定位 mir 前綴和 Rvalue、WithRetag 宣告。完整翻譯仍受 matches! 對多資料變體的表示限制，這項修改未新增 TS 產物。
 
 136 項相關測試、2,148 項斷言及 313 檔嚴格型別檢查通過。只變更位置查詢，未重跑 Native AOT。
+
+### 巨集樣板內的 use 前綴（已支援展開後選擇）
+
+同一個變數可能展開成末段名稱，也可能在後方選配群組出現時成為前綴。現在依實際展開的 token 選擇查詢方式，支援跨 crate 的 $crate 前綴與改名再匯出，並在前綴結果標示 `item.prefix`。測試也檢查末段不會被加上前綴標記。
+
+Linux 和 Windows 的 ARM64、x64 設定下，declare_passes! 的 68 筆 $mod_name 均與各自 $pass_name 的來源檔一致。rustc_arena 中兩個 use 在 rustc_middle 和 rustc_hir 呼叫端共查詢 16 個位置，模組與末段各有來源，四組結果一致。27 項相關測試、383 項斷言及 313 檔嚴格型別檢查通過。本階段只有查詢變更，未重跑整樹稽核或 Native AOT。

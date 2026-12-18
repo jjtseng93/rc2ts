@@ -4,6 +4,13 @@ import {configure,groupEnd,itemEnd,rustTokens} from "./rust";
 
 export type MacroContext=ReturnType<typeof tokenPathContext> | ReturnType<typeof tokenImportContext>;
 
+// A metavariable can become either the prefix or the leaf. Decide after
+// substitution so a multi-segment capture keeps its actual module path.
+function expandedImport(t:string[],at:number) {
+  if (t[at]==="::") at++;
+  return tokenImportContext(t,at,t[at+1]==="::");
+}
+
 // Preserve the selected token through arm selection, substitutions and
 // repetition. A template can yield zero, one or many distinct call sites.
 function markedMacro(source:string,offset:number) {
@@ -29,7 +36,7 @@ function markedMacro(source:string,offset:number) {
     raw.splice(index,0,marker);
     offsets.splice(index,0,offset);
   } else raw[index]=marker;
-  return {named,macro,marker,raw,offsets,start,first,calls,absolute,definingCrate,directive,forwarded,contextAt:directive ? tokenImportContext : tokenPathContext};
+  return {named,macro,marker,raw,offsets,start,first,calls,absolute,definingCrate,directive,forwarded,contextAt:directive ? expandedImport : tokenPathContext};
 }
 
 // Keep angle brackets balanced while cfg removes fields. The marker

@@ -8107,6 +8107,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const macro=companionImport(scope,directive,item);
     const typeBinding=companionType(scope,directive,item);
     return {...pathResult(item),path:directive.path,local:directive.local,glob:directive.glob,
+      ...(context.importPrefix && {prefix:true}),
       ...(typeBinding && {typeBinding:pathResult(typeBinding)}),
       ...(macro && {macro:pathResult(macro)})};
   }
@@ -8115,7 +8116,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const from=contextScope(base,context);
     if (!from) return;
     const {path,owner,fn,frames}=context;
-    if ("importPrefix" in context) {
+    if ("importPrefix" in context && context.importPrefix) {
       const item=imported(from,context.directive,frames);
       return item && pathResult(item);
     }

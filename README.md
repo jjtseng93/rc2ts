@@ -245,7 +245,7 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 在 `resolveMacroPathsAt` 和 `resolveQuotePathsAt` 中，可傳入開頭的 `::` 或 crate 名稱位置。例如 [cvs!](compiler/rustc_target/src/spec/mod.rs) 的 `::std::borrow::Cow::Borrowed` 會依 [wasm.rs](compiler/rustc_target/src/spec/base/wasm.rs) 的呼叫參數選擇分支並展開重複項目。匯出巨集中的絕對路徑依呼叫端的依賴解析，`$crate` 仍指向定義端。
 
-查詢巨集內的匯入時，將末段名稱、別名、`self`、`*` 或代入名稱的 `$` 位置傳給 `resolveMacroPathsAt`。例如 [declare_passes!](compiler/rustc_mir_transform/src/lib.rs) 的 `use $mod_name::$pass_name as _;`，選取 `_` 或 `$pass_name` 都能看到各次展開的來源。JSON 的 `bindingName` 會顯示實際名稱，例如 `AbortUnwindingCalls`。
+查詢巨集內的匯入時，將末段名稱、別名、`self`、`*` 或代入名稱的 `$` 位置傳給 `resolveMacroPathsAt`。例如 [declare_passes!](compiler/rustc_mir_transform/src/lib.rs) 的 `use $mod_name::$pass_name as _;`，選取 `_` 或 `$pass_name` 都能看到各次展開的來源。選取 `$mod_name` 可查詢對應模組，回傳的 `item.prefix` 為 `true`。前綴不會建立新的區域名稱，因此 `local` 為空字串。JSON 的 `bindingName` 會顯示實際名稱，例如 `AbortUnwindingCalls`。
 
 使用 `bun tests/callback-audit.ts --bindings --expansions` 可查關聯型別約束。整樹抽查沿用上述來源和鎖檔設定，並加上 `--library=../rust/library --compiler-targets --test-entry=rustc_pattern_analysis/tests/intersection.rs` 來指定標準庫與共用測試模組的入口。對 `Interned<Self, Value = RegionKind<Self>>`，傳入 `Value` 的位置即可查到 `Interned` 的 `type Value;` 宣告。也可查詢 `IntoSliceIdx<I, [T], Output: RangeBounds<usize>>` 的 `Output`。查詢會沿 trait 別名與父 trait 找出唯一來源，不驗證等號右側的型別或冒號後的條件。
 
