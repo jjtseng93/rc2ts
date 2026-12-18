@@ -36,7 +36,11 @@ bun tests/expr-aot.ts examples/hello.rs
 
 ### 檢查 THIR
 
-`bun tests/thir-aot.ts examples/hello.rs` 將上述 HIR 交給翻譯後的 `rustc_mir_build::thir::cx::thir_body`。第一行依序列出函式名稱、根運算式編號、區塊數和陳述式數。其後列出字面值和呼叫的型別。這條路徑用符號名稱表示已解析的函式，限於前述無參數函式和標準庫輸出巨集。完整型別推導與 MIR 建構尚待實作。
+`bun tests/thir-aot.ts examples/hello.rs` 將上述 HIR 交給翻譯後的 `rustc_mir_build::thir::cx::thir_body`。第一行依序列出函式名稱、根運算式編號、區塊數和陳述式數。其後列出字面值和呼叫的型別。這條路徑用符號名稱表示已解析的函式，限於前述無參數函式和標準庫輸出巨集。完整型別推導與 THIR 到 MIR 的串接尚待實作。
+
+### 檢查 MIR 基本區塊
+
+`bun src/mir-fragment.ts` 重新產生 MIR 型別、區塊資料和控制流程圖的三個片段。`bun tests/cfg-aot.ts` 單獨建立一般區塊與清理區塊，列出各區塊的終止指令和清理旗標。這個測試使用自行建立的區塊，尚未讀取 Hello World。
 
 ### 單獨檢查詞法解析
 

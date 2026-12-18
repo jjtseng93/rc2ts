@@ -4486,3 +4486,11 @@ Body 使用 interface 和 Body.id(self)，class 寫法最高測得 59.99%。初�
 目前用相容層提供這條路徑的型別資訊。依照 HIR 路徑和標準庫巨集資料辨認輸出函式，將 format_arguments 的 from_str 解析為 core::fmt::Arguments::from_str。函式型別用符號路徑表示，字串借用省略生命週期，沒有 rustc 的完整 typeck、型別調整、泛型代換、暫存值借用分析或 Steal 的所有權限制。只支援零參數、回傳單元型別的普通函式和這批直接呼叫。尚未建構 MIR 或產生 LLVM IR。
 
 253 檔嚴格型別檢查、35 檔 189 項測試通過。新增 thir 及重測 tree，共 13 個 ARM64 原生入口的 causes 均為 0。THIR 入口的 Hello World、混合輸出巨集、Unicode 跳脫與空參數轉送四組輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 的結果逐位元組一致。尚未驗證 x64 原生 AOT。
+
+### MIR 基本區塊與終止指令
+
+從 rustc_middle 的 mir/syntax.rs、mir/mod.rs 和 rustc_mir_build 的 builder/cfg.rs 擷取片段，相似度依序為 64.65%、68.57%、62.00%。THIR 和 MIR 共用結構及帶資料列舉的生成邏輯。相容層的 Either 以 left 和 right 檢查狀態，錯誤分支直接拋錯。以 replace 更新已取得的區塊，避免再次索引陣列。測試涵蓋重複終止、未終止、越界、清理旗標與呼叫資料的保存。
+
+獨立 CFG 入口初測 9 個 causes。以靜態方法保留 new 呼叫，讓建構中的 Either 和完成的 BasicBlockData 各自使用獨立的向量寫入位置。共用 IndexVec 的對照版本仍有 8 個 causes，分開後為 0。262 檔嚴格型別檢查與 36 檔 192 項測試通過。14 個 ARM64 原生入口均為 0 causes。CFG 範例在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 的輸出一致，尚未驗證 x64 原生 AOT。
+
+這個階段只驗證 CFG 操作。Statement 和 PlaceElem 仍為未支援型別，尚未從 THIR 產生呼叫或輸出 LLVM IR。
