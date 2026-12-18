@@ -8,9 +8,6 @@ export type Res={tag:"Def",kind:string,id:string}|{tag:"Err"};
 // No generic arguments or associated constraints on the literal path.
 export type GenericArg<hir>=never;
 export type AssocItemConstraint<hir>=never;
-export function two<A,B>(){
-  return <K extends string>(tag:K)=>(first:A,second:B)=>({tag,first,second});
-}
 export type hir=unknown;
 export type $hir<T>=T extends [infer E]?readonly E[]:T;
 export {DUMMY_SP} from "./parse-compat";
@@ -22,9 +19,13 @@ export type WherePredicateKind<hir>=never;
 
 // Keep payloads in distinct slots, with a uniform layout within each union.
 export const Kind={
-  Lit<T>(){return (literal:T)=>({tag:"Lit" as const,literal,path:null,callee:null,args:null});},
-  Path<T>(){return (path:T)=>({tag:"Path" as const,literal:null,path,callee:null,args:null});},
-  Call<A,B>(){return (callee:A,args:B)=>({tag:"Call" as const,literal:null,path:null,callee,args});},
+  Block<A,B>(){return (block:A,label:B)=>({tag:"Block" as const,literal:null,path:null,callee:null,args:null,block,label});},
+  Expr<T>(){return (statement:T)=>({tag:"Expr" as const,statement});},
+  Semi<T>(){return (statement:T)=>({tag:"Semi" as const,statement});},
+  UnsafeBlock<T>(){return (source:T)=>({tag:"UnsafeBlock" as const,source});},
+  Lit<T>(){return (literal:T)=>({tag:"Lit" as const,literal,path:null,callee:null,args:null,block:null,label:null});},
+  Path<T>(){return (path:T)=>({tag:"Path" as const,literal:null,path,callee:null,args:null,block:null,label:null});},
+  Call<A,B>(){return (callee:A,args:B)=>({tag:"Call" as const,literal:null,path:null,callee,args,block:null,label:null});},
   Resolved<A,B>(){return (selfTy:A,resolved:B)=>({tag:"Resolved" as const,selfTy,resolved,ty:null,segment:null});},
   TypeRelative<A,B>(){return (ty:A,segment:B)=>({tag:"TypeRelative" as const,selfTy:null,resolved:null,ty,segment});}
 };

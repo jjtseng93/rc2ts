@@ -40,7 +40,9 @@ export function with_parent(span:Span,parent:LocalDefId){
 export function assert_ne(a:number,b:number){if(a===b)throw Error("owner slot");}
 
 export {DUMMY_NODE_ID,type NodeId} from "./ast";
-export type {Expr,Path,PathSegment,QSelf} from "../output/rustc_ast/src/ast.partial";
+export {Stmt} from "../output/rustc_ast/src/ast.partial";
+export type {Block,BlockCheckMode,Expr,Path,PathSegment,QSelf} from "../output/rustc_ast/src/ast.partial";
+export {UnsafeSource} from "../output/rustc_ast/src/ast.partial";
 export type {FormatArgs} from "../output/rustc_ast/src/format.partial";
 export type Res<Id=number>=Resolution;
 
@@ -60,3 +62,7 @@ export enum ImplTraitPosition { Path }
 export const ImplTraitContext={Disallowed(position:ImplTraitPosition){return position;}};
 export type ImplTraitContext=ImplTraitPosition;
 export type TraitBoundModifiers=never;
+
+export function assert_eq(a:import("./lowering-hir").OwnerId,b:import("./lowering-hir").OwnerId){
+  if(a.def_id.local_def_index!==b.def_id.local_def_index)throw Error("HIR owner mismatch");
+}

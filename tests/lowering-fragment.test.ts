@@ -1,3 +1,5 @@
+import {lowerBlockFragment} from "../src/lower-block-fragment";
+import {BlockCheckMode,Stmt,StmtKind,UnsafeSource} from "../output/rustc_ast/src/ast.partial";
 import {lowerPathFragment} from "../src/lower-path-fragment";
 import {PartialRes} from "../src/lowering";
 import {Ident,DUMMY_NODE_ID} from "../src/ast";
@@ -11,9 +13,12 @@ import {FormatArguments,FormatArgsPiece} from "../output/rustc_ast/src/format.pa
 import {LitKind} from "../output/rustc_ast/src/token.partial";
 
 test("regenerate lowering from the compiler tree and follow method symbols",async()=>{
-  for(const {target,ts} of await Promise.all([lowerPathFragment(),loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
+  for(const {target,ts} of await Promise.all([lowerBlockFragment(),lowerPathFragment(),loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
     expect(await Bun.file(target).text()).toBe(ts);
   }
+  const block=await Bun.file("compiler/rustc_ast_lowering/src/block.rs").text();
+  const swapped=await lowerBlockFragment(block.replace("hir::StmtKind::Semi(e)","hir::StmtKind::Expr(e)"));
+  expect(swapped.ts).not.toContain("hir.StmtKind.Semi(e)");
   const rs=await Bun.file("compiler/rustc_ast_lowering/src/format.rs").text();
   const changed=rs.replace("sym::from_str } else { sym::from_str_nonconst","sym::from_str_nonconst } else { sym::from_str");
   expect((await lowerFormatFragment(changed)).ts).toContain("allow_const ? symbols.from_str_nonconst : symbols.from_str");
@@ -87,4 +92,37 @@ test("lower nested calls with a supplied partial resolution and preserve unresol
   expect(()=>ctx.lower_node_id(DUMMY_NODE_ID)).toThrow();
   tcx.partial_res_map.set(fun.id,new PartialRes(def,1));
   expect(()=>ctx.lower_expr(fun)).toThrow(SyntaxError);
+});
+
+test("block lowering retains semicolons and separates the trailing expression",()=>{
+  const ctx=new LoweringContext(new TyCtxt(),{def_id:{local_def_index:3}});
+  const span={lo:0,hi:8};
+  const expr=(id:number)=>new Expr(id,ExprKind.FormatArgs({
+    span,template:[FormatArgsPiece.Literal(String(id))],arguments:FormatArguments.new(),
+    uncooked_fmt_str:[LitKind.Str,String(id)],is_source_literal:true
+  }),span,[],null);
+  const nested={id:4,span,rules:BlockCheckMode.Default,stmts:[new Stmt(5,StmtKind.Semi(expr(6)),span)]};
+  const stmts=[
+    new Stmt(2,StmtKind.Expr(new Expr(3,ExprKind.Block(nested,null),span,[],null)),span),
+    new Stmt(7,StmtKind.Empty,span),
+    new Stmt(8,StmtKind.Semi(expr(9)),span),
+    new Stmt(10,StmtKind.Expr(expr(11)),span)
+  ];
+  const main=ctx.lower_block({id:1,rules:BlockCheckMode.Default,span,stmts},false);
+  expect(main.rules.tag).toBe("DefaultBlock");
+  expect(main.stmts.map(s=>s.kind.tag)).toEqual(["Expr","Semi"]);
+  expect(main.expr?.kind.tag).toBe("Call");
+  const first=main.stmts[0].kind;
+  if(first.tag!=="Expr" || first.statement.kind.tag!=="Block")throw Error("nested block");
+  const inner=first.statement.kind.block;
+  expect(inner.expr).toBeNull();
+  expect(inner.stmts.map(s=>s.kind.tag)).toEqual(["Semi"]);
+  expect(inner.targeted_by_break).toBe(false);
+  const unsafe=ctx.lower_block_check_mode(BlockCheckMode.Unsafe(UnsafeSource.UserProvided));
+  expect(unsafe.tag).toBe("UnsafeBlock");
+  const id=main.hir_id,other={owner:{def_id:{local_def_index:4}},local_id:id.local_id};
+  expect(()=>ctx.alias_attrs(id,other)).toThrow();
+  ctx.curr_owner.attrs.set(inner.hir_id.local_id.index(),["test"]);
+  ctx.alias_attrs(id,inner.hir_id);
+  expect(ctx.curr_owner.attrs.get(id.local_id.index())).toEqual(["test"]);
 });

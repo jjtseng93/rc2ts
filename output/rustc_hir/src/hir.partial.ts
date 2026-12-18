@@ -1,4 +1,4 @@
-import { hir, $hir, Label, LitKind, HirId, OwnerId, Ident, Span, Spanned, Res, DUMMY_SP, usize, LocalDefId, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind, one, two, unit } from "../../../src/hir";
+import { hir, $hir, Label, LitKind, HirId, OwnerId, Ident, Span, Spanned, Res, DUMMY_SP, usize, LocalDefId, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind, one, unit } from "../../../src/hir";
 
 export interface Path<hir,R=Res> {
     span: Span,
@@ -127,17 +127,19 @@ export enum PatKind {
 }
 
 
-export interface Stmt<hir> {
-    hir_id: HirId,
-    kind: StmtKind<hir>,
-    span: Span,
+export class Stmt<hir> {
+    constructor(
+        public hir_id: HirId,
+        public kind: StmtKind<hir>,
+        public span: Span,
+    ) {}
 }
 
 export const StmtKind = {
     Let: one<$hir<LetStmt<hir>>>()("Let"),
     Item: one<ItemId>()("Item"),
-    Expr: one<$hir<Expr<hir>>>()("Expr"),
-    Semi: one<$hir<Expr<hir>>>()("Semi"),
+    Expr: Kind.Expr<$hir<Expr<hir>>>(),
+    Semi: Kind.Semi<$hir<Expr<hir>>>(),
 };
 export type StmtKind<hir> = Enum<typeof StmtKind>;
 
@@ -171,7 +173,7 @@ export interface ExprField<hir> {
 
 export const BlockCheckMode = {
     DefaultBlock: unit("DefaultBlock"),
-    UnsafeBlock: one<UnsafeSource>()("UnsafeBlock"),
+    UnsafeBlock: Kind.UnsafeBlock<UnsafeSource>(),
 };
 export type BlockCheckMode = Enum<typeof BlockCheckMode>;
 
@@ -203,7 +205,7 @@ export const ExprKind = {
     Call: Kind.Call<$hir<Expr<hir>>, $hir<[Expr<hir>]>>(),
     Tup: one<$hir<[Expr<hir>]>>()("Tup"),
     Lit: Kind.Lit<Lit>(),
-    Block: two<$hir<Block<hir>>, Option<Label>>()("Block"),
+    Block: Kind.Block<$hir<Block<hir>>, Option<Label>>(),
     Path: Kind.Path<QPath<hir>>(),
 };
 export type ExprKind<hir> = Enum<typeof ExprKind>;

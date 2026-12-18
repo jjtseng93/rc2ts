@@ -1,6 +1,7 @@
-import { hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes } from "../../../src/lowering";
+import { hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq } from "../../../src/lowering";
 
 class PerOwnerLoweringState {
+    readonly attrs = new Map<number, readonly unknown[]>();
     item_local_id_counter = new hir.ItemLocalId(1);
     constructor(readonly owner: hir.OwnerId) {}
     owner_id(): hir.OwnerId { return { def_id: this.owner.def_id }; }
@@ -28,6 +29,21 @@ export class LoweringContext<hir> {
         assert_ne(local_id.index(), hir.ItemLocalId.ZERO.index());
         self.curr_owner.item_local_id_counter = new hir.ItemLocalId(local_id.index() + 1);
         return { owner, local_id };
+    }
+
+    alias_attrs(id: HirId, target_id: HirId) {
+        let self = this;
+        assert_eq(id.owner, self.curr_owner.owner_id());
+        assert_eq(target_id.owner, self.curr_owner.owner_id());
+        let a = self.curr_owner.attrs.get(target_id.local_id.index());
+        if (a) {
+            if (!a.length) throw Error();
+            self.curr_owner.attrs.set(id.local_id.index(), a);
+        }
+    }
+
+    lower_unsafe_source(u: UnsafeSource): hir.UnsafeSource {
+        return u === UnsafeSource.CompilerGenerated ? hir.UnsafeSource.CompilerGenerated : hir.UnsafeSource.UserProvided;
     }
 
     lower_node_id(ast_node_id: NodeId): HirId {

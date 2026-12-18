@@ -29,6 +29,8 @@ for(const item of krate.items){
   const lowering=new LoweringContext(new TyCtxt(),{def_id:{local_def_index:++ownerIndex}});
   const block=item.kind.item.body;
   if(!block)throw Error("body");
+  block.id=++nodeIndex;
+  const expandedStmts:Stmt[]=[];
   for(const stmt of block.stmts){
     if(!(stmt instanceof Stmt) || stmt.kind.tag!=="MacCall" || !stmt.kind.data)throw Error("stmt");
     const call=stmt.kind.data.mac;
@@ -46,14 +48,21 @@ for(const item of krate.items){
         continue;
       }
       if(outer.kind.tag!=="Expr" || outer.kind.expr.kind.tag!=="Block")throw Error("block");
+      outer.id=++nodeIndex;
+      outer.kind.expr.id=++nodeIndex;
       const block=outer.kind.expr.kind.first;
+      block.id=++nodeIndex;
+      if(stmt.has_trailing_semicolon())outer.add_trailing_semicolon();
+      let complete=true;
       for(const statement of block.stmts){
         if(!(statement instanceof Stmt))throw Error("stmt");
         if(statement.kind.tag==="MacCall"){
+          complete=false;
           console.log(statement.kind.data.mac.path.segments[0].ident.name);
           continue;
         }
         if(statement.kind.tag!=="Semi")throw Error("semi");
+        statement.id=++nodeIndex;
         const kind=statement.kind.expr.kind;
         if(kind.tag!=="Call" || kind.fun.kind.tag!=="Path")throw Error("call");
         statement.kind.expr.id=++nodeIndex;
@@ -83,28 +92,44 @@ for(const item of krate.items){
           kind.args.splice(i,1,expr);
           expr.id=++nodeIndex;
         }
-        if(mode==="--parse-only")continue;
-        const callHIR=lowering.lower_expr(statement.kind.expr).kind;
-        if(callHIR.tag!=="Call" || callHIR.callee.kind.tag!=="Path")throw Error("outer call");
-        const target=callHIR.callee.kind.path;
-        if(target.tag!=="Resolved")throw Error("outer path");
-        for(const segment of target.resolved.segments)console.log(segment.ident.name);
-        for(const arg of callHIR.args){
-          const lowered=arg.kind;
-          if(lowered.tag!=="Call" || lowered.callee.kind.tag!=="Path")throw Error("HIR call");
-          const path=lowered.callee.kind.path;
-          if(path.tag!=="TypeRelative" || path.ty.kind.tag!=="Path")throw Error("HIR path");
-          const base=path.ty.kind.path;
-          if(base.tag!=="Resolved")throw Error("HIR type");
-          const resolved=base.resolved;
-          const res=resolved.res;
-          if(res.tag!=="Def")throw Error("HIR type");
-          console.log(String(res.id),String(path.segment.ident.name));
-          if(!Array.isArray(lowered.args))throw Error();
-          for(const param of lowered.args){
-            if(param.kind.tag!=="Lit")throw Error("HIR argument");
-            console.log(String(param.kind.literal.node.first));
-          }
+      }
+      if(complete)expandedStmts.push(outer);
+    }
+  }
+  if(mode==="--parse-only" || !expandedStmts.length)continue;
+  block.stmts=expandedStmts;
+  const main=lowering.lower_block(block,false);
+  const expressions=[];
+  for(const stmt of main.stmts){
+    if(stmt.kind.tag!=="Semi" && stmt.kind.tag!=="Expr")throw Error("HIR statement");
+    expressions.push(stmt.kind.statement);
+  }
+  if(main.expr)expressions.push(main.expr);
+  for(const expression of expressions){
+    const outer=expression.kind;
+    if(outer.tag!=="Block")throw Error("HIR block");
+    for(const inner of outer.block.stmts){
+      if(inner.kind.tag!=="Semi")throw Error("HIR semi");
+      const callHIR=inner.kind.statement.kind;
+      if(callHIR.tag!=="Call" || callHIR.callee.kind.tag!=="Path")throw Error("outer call");
+      const target=callHIR.callee.kind.path;
+      if(target.tag!=="Resolved")throw Error("outer path");
+      for(const segment of target.resolved.segments)console.log(segment.ident.name);
+      for(const arg of callHIR.args){
+        const lowered=arg.kind;
+        if(lowered.tag!=="Call" || lowered.callee.kind.tag!=="Path")throw Error("HIR call");
+        const path=lowered.callee.kind.path;
+        if(path.tag!=="TypeRelative" || path.ty.kind.tag!=="Path")throw Error("HIR path");
+        const base=path.ty.kind.path;
+        if(base.tag!=="Resolved")throw Error("HIR type");
+        const resolved=base.resolved;
+        const res=resolved.res;
+        if(res.tag!=="Def")throw Error("HIR type");
+        console.log(String(res.id),String(path.segment.ident.name));
+        if(!Array.isArray(lowered.args))throw Error();
+        for(const param of lowered.args){
+          if(param.kind.tag!=="Lit")throw Error("HIR argument");
+          console.log(String(param.kind.literal.node.first));
         }
       }
     }

@@ -1,6 +1,6 @@
 import { hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition } from "../../../src/lowering";
 
-import { LoweringContext as Base } from "./path.partial";
+import { LoweringContext as Base } from "./block.partial";
 
 export abstract class LoweringContext<hir> extends Base<hir> {
     abstract lower_format_args(sp: Span, fmt: FormatArgs): hir.ExprKind<hir>;
@@ -27,6 +27,15 @@ export abstract class LoweringContext<hir> extends Base<hir> {
             case "Call": {
                 let f = self.lower_expr(e.kind.fun);
                 kind = hir.ExprKind.Call(f, self.lower_exprs(e.kind.args));
+                break;
+            }
+            case "Block": {
+                let blk = e.kind.first;
+                let block_hir_id = self.lower_node_id(blk.id);
+                let opt_label = e.kind.second;
+                if (opt_label) throw SyntaxError();
+                let hir_block = self.arena.alloc(self.lower_block_noalloc(block_hir_id, blk, opt_label !== None));
+                kind = hir.ExprKind.Block(hir_block, opt_label);
                 break;
             }
             case "Path": {

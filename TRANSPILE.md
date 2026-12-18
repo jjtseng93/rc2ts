@@ -4440,3 +4440,13 @@ tests/expr-aot.ts 將展開結果放回 _print 的引數，巨集名稱目前由
 目前支援無泛型、無投影的一般路徑。partial_res_map 可以注入已解析的定義，缺少對應項目時保留上游 Res::Err。測試驗證兩種分支，但標準庫名稱尚未解析，不能據此當作已找到 _print 的函式定義。尚未移植完整的 resolver、屬性、legacy const generics 和本地定義追蹤。遇到未展開巨集、帶屬性運算式或不支援的路徑會拒絕。
 
 234 檔嚴格型別檢查、33 檔 181 項測試通過。11 個 ARM64 原生入口均為 causes 0。五組 expr 輸入在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 結果一致，未測 x64 原生 AOT。
+
+### main 區塊與巢狀陳述式
+
+`bun src/hir-fragment.ts` 的 hir.rs 片段 60.48%。`bun src/lower-block-fragment.ts` 新增 rustc_ast_lowering/src/block.rs 片段 62.34%。`bun src/lowering-fragment.ts` 的 lib.rs、expr.rs 片段分別為 61.04%、64.43%。expr 入口已將展開的區塊放回 main 函式本體，按原呼叫補分號，再走 lower_block、lower_stmts 和 lower_expr。測試從外層 HIR 區塊依序讀回巢狀 Semi、Call、Path 與字面值。
+
+初版 block.rs 片段 57.61%，補齊安全模式和 alias_attrs 後過門檻。接上遞迴區塊後 ARM64 原生入口初測 225 個 causes。改用具名 Block、StmtKind 和 UnsafeBlock 欄位，Stmt 使用 class，lower_stmts 的二元組用具名欄位區分陳述式陣列與可選尾端運算式，整合入口降到 0。測試含無尾值區塊、尾端運算式、分號、空陳述式、跨 owner 檢查和上游分支變動。
+
+目前測試入口會列出未展開的轉送巨集，這些陳述式不進入 HIR，包括空參數 println!() 轉送的 print!。無分號的尾端巨集呼叫仍被現有 parser 拒絕，尾端運算式只有 AST 到 HIR 的單元測試。未涵蓋標籤、let、內嵌項目、完整屬性和函式 BodyId 登記。下一步需連接 lower_fn_body_block 與 record_body，之後仍需完成後續中間表示及 LLVM 輸出。
+
+236 檔嚴格型別檢查、33 檔 182 項測試通過。11 個 ARM64 原生入口 causes 均為 0。五組輸入在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 的輸出逐位元組相同。未測 x64 原生 AOT。

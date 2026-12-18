@@ -43,12 +43,16 @@ export async function hirFragment(input?:string){
   const path="rustc_hir/src/hir",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
   const source=macroUses(t,["Label","LitKind","HirId","OwnerId","LocalDefId","DUMMY_SP","Ident","Span","Spanned","Res"]);
-  const out=['import { hir, $hir, Label, LitKind, HirId, OwnerId, Ident, Span, Spanned, Res, DUMMY_SP, usize, LocalDefId, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind, one, two, unit } from "'+modulePath(target,resolve(import.meta.dir,"hir"))+'";',""];
+  const out=['import { hir, $hir, Label, LitKind, HirId, OwnerId, Ident, Span, Spanned, Res, DUMMY_SP, usize, LocalDefId, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind, one, unit } from "'+modulePath(target,resolve(import.meta.dir,"hir"))+'";',""];
   function record(name:string){
     const def=item(t,"struct",name);
     source.push(def.tokens.join(" "));
     const generic=def.head.slice(3).join("").replace("'hir","hir").replace("=()","=void");
     check(!generic || /^<hir(,R=Res|,Unambig=void)?>$/.test(generic),def.head);
+    if(name==="Stmt"){
+      out.push("export class "+name+generic+" {","    constructor(",...fields(def.body).map(f=>"        public "+f.trim()),"    ) {}","}","");
+      return;
+    }
     out.push("export interface "+name+generic+" {",...fields(def.body),"}","");
   }
   function enumeration(name:string,tags?:string[]){
@@ -74,11 +78,12 @@ export async function hirFragment(input?:string){
         check(v[1]==="(" && groupEnd(v,1)===v.length,v);
         const args=parts(v.slice(2,-1)).map(type);
         check(args.length===1 || args.length===2,v);
-        if(["Lit","Path","Call","Resolved","TypeRelative"].includes(v[0])){
+        if(["Lit","Path","Call","Block","Expr","Semi","UnsafeBlock","Resolved","TypeRelative"].includes(v[0])){
           out.push("    "+v[0]+": Kind."+v[0]+"<"+args.join(", ")+">(),");
           continue;
         }
-        out.push("    "+v[0]+": "+(args.length===1?"one":"two")+"<"+args.join(", ")+">()("+tag+"),");
+        check(args.length===1,v);
+        out.push("    "+v[0]+": one<"+args[0]+">()("+tag+"),");
       }
     }
     const params=def.head.slice(3).join("").replace("'hir","hir").replace("=()","=void");
