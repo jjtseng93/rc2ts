@@ -1,8 +1,50 @@
-import { hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None } from "../../../src/lowering";
+import { hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition } from "../../../src/lowering";
 
-import { LoweringContext as Base } from "./lib.partial";
+import { LoweringContext as Base } from "./path.partial";
 
-export class LoweringContext<hir> extends Base<hir> {
+export abstract class LoweringContext<hir> extends Base<hir> {
+    abstract lower_format_args(sp: Span, fmt: FormatArgs): hir.ExprKind<hir>;
+
+    lower_exprs(exprs: Expr[]): $hir<[hir.Expr<hir>]> {
+        let self = this;
+        if (!Array.isArray(exprs)) throw TypeError();
+        return self.arena.alloc_from_iter(exprs.map(x => self.lower_expr_mut(x)));
+    }
+
+    lower_expr(e: Expr): $hir<hir.Expr<hir>> {
+        let self = this;
+        return self.arena.alloc(self.lower_expr_mut(e));
+    }
+
+    lower_expr_mut(e: Expr): hir.Expr<hir> {
+        let self = this;
+        if (!(e instanceof ast.Expr)) throw TypeError();
+        let span = self.lower_span(e.span);
+        let expr_hir_id = self.lower_node_id(e.id);
+        if (e.attrs.length) throw SyntaxError();
+        let kind;
+        switch (e.kind.tag) {
+            case "Call": {
+                let f = self.lower_expr(e.kind.fun);
+                kind = hir.ExprKind.Call(f, self.lower_exprs(e.kind.args));
+                break;
+            }
+            case "Path": {
+                let qpath = self.lower_qpath(
+                    e.id, e.kind.first, e.kind.second, ParamMode.Optional, AllowReturnTypeNotation.No,
+                    ImplTraitContext.Disallowed(ImplTraitPosition.Path), None,
+                );
+                kind = hir.ExprKind.Path(qpath);
+                break;
+            }
+            case "FormatArgs":
+                kind = self.lower_format_args(e.span, e.kind.fmt);
+                break;
+            default: throw SyntaxError();
+        }
+        return { hir_id: expr_hir_id, kind, span };
+    }
+
     expr_unit(sp: Span): $hir<hir.Expr<hir>> {
         let self = this;
         return self.arena.alloc(self.expr(sp, hir.ExprKind.Tup([])));

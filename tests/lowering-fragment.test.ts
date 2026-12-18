@@ -1,3 +1,7 @@
+import {lowerPathFragment} from "../src/lower-path-fragment";
+import {PartialRes} from "../src/lowering";
+import {Ident,DUMMY_NODE_ID} from "../src/ast";
+import {Expr,ExprKind,Path,PathSegment} from "../output/rustc_ast/src/ast.partial";
 import {expect,test} from "bun:test";
 import {loweringFragment} from "../src/lowering-fragment";
 import {lowerFormatFragment} from "../src/lower-format-fragment";
@@ -7,7 +11,7 @@ import {FormatArguments,FormatArgsPiece} from "../output/rustc_ast/src/format.pa
 import {LitKind} from "../output/rustc_ast/src/token.partial";
 
 test("regenerate lowering from the compiler tree and follow method symbols",async()=>{
-  for(const {target,ts} of await Promise.all([loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
+  for(const {target,ts} of await Promise.all([lowerPathFragment(),loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
     expect(await Bun.file(target).text()).toBe(ts);
   }
   const rs=await Bun.file("compiler/rustc_ast_lowering/src/format.rs").text();
@@ -46,4 +50,41 @@ test("lower empty and adjacent literals with independent HIR ids and source mark
     expect(marks.get(call.callee.span)?.reason?.tag).toBe("FormatLiteral");
     expect(marks.has(span)).toBe(false);
   }
+});
+
+test("path lowering follows upstream segment flags and rejects unsupported arms",async()=>{
+  const rs=await Bun.file("compiler/rustc_ast_lowering/src/path.rs").text();
+  expect((await lowerPathFragment(rs.replaceAll("delegation_child_segment: false","delegation_child_segment: true"))).ts)
+    .toContain("delegation_child_segment: true");
+  await expect(lowerPathFragment(rs.replaceAll("self.lower_ident(segment.ident)","segment.ident"))).rejects.toThrow();
+});
+
+test("lower nested calls with a supplied partial resolution and preserve unresolved segments",()=>{
+  const tcx=new TyCtxt(),ctx=new LoweringContext(tcx,{def_id:{local_def_index:2}});
+  const span={lo:1,hi:12};
+  const segments=["module","輸出"].map((name,i)=>new PathSegment(Ident.new(name,span),3+i,null));
+  const fun=new Expr(2,ExprKind.Path(null,new Path(span,segments)),span,[],null);
+  const fmt=new Expr(5,ExprKind.FormatArgs({
+    span,template:[FormatArgsPiece.Literal("👋")],arguments:FormatArguments.new(),
+    uncooked_fmt_str:[LitKind.Str,"👋"],is_source_literal:true
+  }),span,[],null);
+  const call=new Expr(1,ExprKind.Call(fun,[fmt]),span,[],null);
+  const def={tag:"Def" as const,kind:"Fn",id:"module::輸出"};
+  tcx.partial_res_map.set(fun.id,new PartialRes(def));
+  tcx.partial_res_map.set(4,new PartialRes(def));
+  const outer=ctx.lower_expr(call);
+  if(outer.kind.tag!=="Call" || outer.kind.callee.kind.tag!=="Path")throw Error("call");
+  const path=outer.kind.callee.kind.path;
+  if(path.tag!=="Resolved")throw Error("path");
+  expect(path.resolved.res).toEqual(def);
+  expect(path.resolved.segments.map(s=>s.res)).toEqual([{tag:"Err"},def]);
+  expect(path.resolved.segments.map(s=>s.ident.name)).toEqual(["module","輸出"]);
+  expect(path.resolved.segments.map(s=>s.infer_args)).toEqual([true,true]);
+  expect([outer,outer.kind.callee,...path.resolved.segments,...outer.kind.args].map(e=>e.hir_id.local_id.index())).toEqual([1,2,3,4,5]);
+  const inner=outer.kind.args[0].kind;
+  if(inner.tag!=="Call" || inner.args[0].kind.tag!=="Lit")throw Error("nested literal");
+  expect(inner.args[0].kind.literal.node.first).toBe("👋");
+  expect(()=>ctx.lower_node_id(DUMMY_NODE_ID)).toThrow();
+  tcx.partial_res_map.set(fun.id,new PartialRes(def,1));
+  expect(()=>ctx.lower_expr(fun)).toThrow(SyntaxError);
 });

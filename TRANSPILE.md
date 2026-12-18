@@ -4432,3 +4432,11 @@ tests/expr-aot.ts 將展開結果放回 _print 的引數，巨集名稱目前由
 目前支援空模板和相鄰字面值合併，遇到 placeholder 會拒絕。語言項目的符號及目標種類從 rustc_attr_ir 和 rustc_span 讀出。尚未載入標準庫 metadata，TyCtxt 使用符號識別項目，測試依函式順序指定 owner。只驗證非增量路徑，尚未支援完整 hygiene、穩定雜湊和內部不穩定功能權限。
 
 232 檔嚴格型別檢查通過，33 檔 179 項測試通過。ARM64 的 parser、passes、mbe、quoted、rules、match、transcribe、expr、literal、hir、lower 共 11 個原生入口均為 causes 0。獨立 lower 測試使用明確的 DEFAULT_EDITION，手工建立缺少 edition 的 span 時該入口仍有 1 個 unknown-object，實際解析流程為 0。expr 的 Hello World、轉送巨集、空呼叫與 emoji、具名參數解析、中文與 Unicode 跳脫等五組輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。未測 x64 原生 AOT。
+
+### 外層呼叫與路徑進入 HIR
+
+`bun src/lowering-fragment.ts` 更新 rustc_ast_lowering/src/lib.rs、expr.rs 片段，分別為 60.97%、64.05%。`bun src/lower-path-fragment.ts` 產生 path.rs 片段 63.96%。expr 入口在展開後替呼叫、函式路徑、各段及參數編 AST 節點編號，再由翻譯的 lower_expr 遞迴處理 Call、Path 和 FormatArgs。已從 HIR 讀回外層 `$crate::io::_print` 和內層 `format_arguments::from_str`。加入陣列和 Expr 型別檢查、將深層欄位存取拆開後，ARM64 整合入口 causes 從 4 降到 0。
+
+目前支援無泛型、無投影的一般路徑。partial_res_map 可以注入已解析的定義，缺少對應項目時保留上游 Res::Err。測試驗證兩種分支，但標準庫名稱尚未解析，不能據此當作已找到 _print 的函式定義。尚未移植完整的 resolver、屬性、legacy const generics 和本地定義追蹤。遇到未展開巨集、帶屬性運算式或不支援的路徑會拒絕。
+
+234 檔嚴格型別檢查、33 檔 181 項測試通過。11 個 ARM64 原生入口均為 causes 0。五組 expr 輸入在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 結果一致，未測 x64 原生 AOT。

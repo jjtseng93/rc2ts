@@ -24,7 +24,7 @@ const expander=compile_declarative_macro(sess,null,{body,macro_rules:true,eii_de
 const code=new Session({input:CompilerInput.File(String(inputPath??"examples/forward.rs"))});
 const krate=await parse(code);
 if(!(krate instanceof Crate))throw Error("crate");
-let ownerIndex=0;
+let ownerIndex=0,nodeIndex=0;
 for(const item of krate.items){
   const lowering=new LoweringContext(new TyCtxt(),{def_id:{local_def_index:++ownerIndex}});
   const block=item.kind.item.body;
@@ -56,7 +56,9 @@ for(const item of krate.items){
         if(statement.kind.tag!=="Semi")throw Error("semi");
         const kind=statement.kind.expr.kind;
         if(kind.tag!=="Call" || kind.fun.kind.tag!=="Path")throw Error("call");
-        for(const segment of kind.fun.kind.second.segments)console.log(segment.ident.name);
+        statement.kind.expr.id=++nodeIndex;
+        kind.fun.id=++nodeIndex;
+        for(const segment of kind.fun.kind.second.segments)segment.id=++nodeIndex;
         if(!Array.isArray(kind.args))throw Error("args");
         for(let i=0;i<kind.args.length;i++){
           const arg=kind.args[i];
@@ -79,13 +81,25 @@ for(const item of krate.items){
           const expr=expanded.make_expr();
           if(!(expr instanceof Expr) || expr.kind.tag!=="FormatArgs")throw Error("format expression");
           kind.args.splice(i,1,expr);
-          const lowered=lowering.lower_format_args(expr.span,expr.kind.fmt);
+          expr.id=++nodeIndex;
+        }
+        if(mode==="--parse-only")continue;
+        const callHIR=lowering.lower_expr(statement.kind.expr).kind;
+        if(callHIR.tag!=="Call" || callHIR.callee.kind.tag!=="Path")throw Error("outer call");
+        const target=callHIR.callee.kind.path;
+        if(target.tag!=="Resolved")throw Error("outer path");
+        for(const segment of target.resolved.segments)console.log(segment.ident.name);
+        for(const arg of callHIR.args){
+          const lowered=arg.kind;
           if(lowered.tag!=="Call" || lowered.callee.kind.tag!=="Path")throw Error("HIR call");
           const path=lowered.callee.kind.path;
           if(path.tag!=="TypeRelative" || path.ty.kind.tag!=="Path")throw Error("HIR path");
           const base=path.ty.kind.path;
-          if(base.tag!=="Resolved" || base.resolved.res.tag!=="Def")throw Error("HIR type");
-          console.log(String(base.resolved.res.id),String(path.segment.ident.name));
+          if(base.tag!=="Resolved")throw Error("HIR type");
+          const resolved=base.resolved;
+          const res=resolved.res;
+          if(res.tag!=="Def")throw Error("HIR type");
+          console.log(String(res.id),String(path.segment.ident.name));
           if(!Array.isArray(lowered.args))throw Error();
           for(const param of lowered.args){
             if(param.kind.tag!=="Lit")throw Error("HIR argument");

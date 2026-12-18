@@ -1,4 +1,4 @@
-import { hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent } from "../../../src/lowering";
+import { hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes } from "../../../src/lowering";
 
 class PerOwnerLoweringState {
     item_local_id_counter = new hir.ItemLocalId(1);
@@ -28,6 +28,27 @@ export class LoweringContext<hir> {
         assert_ne(local_id.index(), hir.ItemLocalId.ZERO.index());
         self.curr_owner.item_local_id_counter = new hir.ItemLocalId(local_id.index() + 1);
         return { owner, local_id };
+    }
+
+    lower_node_id(ast_node_id: NodeId): HirId {
+        let self = this;
+        assert_ne(ast_node_id, DUMMY_NODE_ID);
+        let owner = self.curr_owner.owner_id();
+        let local_id = self.curr_owner.item_local_id_counter;
+        assert_ne(local_id.index(), hir.ItemLocalId.ZERO.index());
+        self.curr_owner.item_local_id_counter = new hir.ItemLocalId(local_id.index() + 1);
+        let hir_id = { owner, local_id };
+        return hir_id;
+    }
+
+    get_partial_res(id: NodeId): Option<PartialRes> {
+        let self = this;
+        return self.tcx.partial_res_map.get(id) ?? None;
+    }
+
+    expect_full_res(id: NodeId): Res<NodeId> {
+        let self = this;
+        return self.get_partial_res(id)?.expect_full_res() ?? Res.Err;
     }
 
     make_lang_item_qpath(lang_item: LangItem, span: Span, args: Option<$hir<hir.GenericArgs<hir>>>): hir.QPath<hir> {

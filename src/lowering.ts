@@ -4,7 +4,7 @@ import {Span} from "./parse-compat";
 import type {LocalDefId} from "./hir-id";
 export * as hir from "./lowering-hir";
 export * as ast from "../output/rustc_ast/src/ast.partial";
-export {Ident,type Span,type Symbol} from "./parse-compat";
+export {Ident,Span,type Symbol} from "./parse-compat";
 export {type LocalDefId} from "./hir-id";
 export {HirId} from "../output/rustc_hir_id/src/lib.partial";
 export {type Option,Some,None,type bool} from "./compat";
@@ -20,6 +20,7 @@ export class LangItem {
 // Until crate metadata is loaded, keep the language item's symbolic identity.
 export class TyCtxt {
   readonly hir_arena=new Arena();
+  readonly partial_res_map=new Map<number,PartialRes>();
   readonly sess={opts:{incremental:null}};
   require_lang_item(lang_item:LangItem,_span:Span){return lang_item;}
   def_kind(def_id:LangItem){return def_id.target;}
@@ -37,3 +38,25 @@ export function with_parent(span:Span,parent:LocalDefId){
   return result;
 }
 export function assert_ne(a:number,b:number){if(a===b)throw Error("owner slot");}
+
+export {DUMMY_NODE_ID,type NodeId} from "./ast";
+export type {Expr,Path,PathSegment,QSelf} from "../output/rustc_ast/src/ast.partial";
+export type {FormatArgs} from "../output/rustc_ast/src/format.partial";
+export type Res<Id=number>=Resolution;
+
+export class PartialRes {
+  constructor(private readonly base:Resolution,private readonly unresolved=0){}
+  base_res(){return this.base;}
+  unresolved_segments(){return this.unresolved;}
+  expect_full_res(){
+    if(this.unresolved)throw Error("unresolved segments");
+    return this.base;
+  }
+}
+export enum ParamMode { Optional, Explicit }
+export enum AllowReturnTypeNotation { No, Yes }
+export enum GenericArgsMode { Err, Silence }
+export enum ImplTraitPosition { Path }
+export const ImplTraitContext={Disallowed(position:ImplTraitPosition){return position;}};
+export type ImplTraitContext=ImplTraitPosition;
+export type TraitBoundModifiers=never;
