@@ -76,3 +76,49 @@ export function parsedList(parser:Parser|undefined,key:string,entry?:string) {
   return bind(t,groupEnd(t,guard.end-1),`else { __set.insert(__id); } }
     Ok(Self(__set))`,guard.values)?.end===t.length;
 }
+
+type Member={member:string;type:string};
+
+// For an identifier key followed by '=' and a formatter, the prefix
+// formatter and braced-name branches cannot consume any input.
+export function parsedField(t:string[],stream:string,key:Member,mode:Member,slot:string,sigil:string) {
+  if(sigil!=="%" && sigil!=="?") return;
+  const env={__src:stream,__name:key.member,__key:key.type,__mode:mode.member,__kind:mode.type,__slot:slot};
+  const init=bind(t,0,"let mut __mode = __kind::__default;",env);
+  if(!init) return;
+  function formatter(at:number,select:boolean) {
+    let variant:string|undefined;
+    while(t[at]==="if") {
+      const token=t[at+8];
+      if(token!=="%" && token!=="?") return;
+      const test=bind(t,at,`if __src.peek(Token![${token}]) {`,env);
+      if(!test) return;
+      const end=groupEnd(t,test.end-1);
+      if(select && token===sigil && !variant) {
+        const arm=bind(t,test.end,`__src.parse::<Token![${token}]>()?; __mode = __kind::__variant; }`,env);
+        if(arm?.end!==end) return;
+        variant=arm.values.__variant;
+      }
+      at=end;
+      if(t[at]!=="else") break;
+      at++;
+      if(t[at]!=="if") return;
+    }
+    return {variant,end:at+Number(t[at]===";")};
+  }
+  const prefix=formatter(init.end,false);
+  if(!prefix) return;
+  const braced=bind(t,prefix.end,"let __name = if __src.peek(syn::token::Brace) {",env);
+  if(!braced) return;
+  const ident=bind(t,groupEnd(t,braced.end-1),`else {
+    __key::__variant(Punctuated::parse_separated_nonempty_with(__src, Ident::parse_any`,env);
+  if(!ident) return;
+  const value=bind(t,ident.end+Number(t[ident.end]===","),`)?) };
+    let __slot = if __src.peek(Token![=]) { __src.parse::<Token![=]>()?;`,env);
+  if(!value) return;
+  const selected=formatter(value.end,true);
+  if(!selected?.variant) return;
+  const result=bind(t,selected.end,`Some(__src.parse()?) } else { None };
+    Ok(Self { __name, __slot, __mode })`,env);
+  if(result?.end===t.length) return {key:ident.values.__variant,mode:selected.variant};
+}

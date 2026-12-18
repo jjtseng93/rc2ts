@@ -1,7 +1,7 @@
 import {groupEnd,identifierToken} from "./rust";
 import {quoteOutput,callOutput} from "./attribute-output";
 import {derivedDefault,optionWrites} from "./attribute-options";
-import {stringVariant,parsedList} from "./attribute-values";
+import {stringVariant,parsedList,parsedField} from "./attribute-values";
 import {attributeSignature} from "./attribute-signature";
 import {checkedExits,syncFlag} from "./attribute-exits";
 import {fieldWrites} from "./attribute-rewrite";
@@ -73,7 +73,7 @@ function enumQuote(t:string[],type:string,variant:string) {
 
 // Verify the key and mode references in the emitted assignment. The
 // formatter can change the original sigil, so read its ToTokens arm.
-function fieldAssignment(t:string[],field:Field,fields:string[],parser:string[],stream:string,read:string[],block:string[],quote:number,slot:string) {
+function fieldAssignment(t:string[],field:Field,fields:string[],parser:string[],stream:string,block:string[],quote:number,slot:string) {
   if(!field.sigil) return;
   function reference(name:string) {
     const at=block.findIndex((_,i)=>matches(block,i,"let",name,"=","&","self","."));
@@ -83,21 +83,13 @@ function fieldAssignment(t:string[],field:Field,fields:string[],parser:string[],
     if(decl>=0) return {member,type:fields[decl+2]};
   }
   const key=reference(block[quote+7]),mode=reference(block[quote+10]);
-  if(!key || !mode || !parser.some((_,i)=>matches(parser,i,"Ok","(","Self","{",key.member,",",slot,",",mode.member,"}",")"))) return;
-  const name=parser.findIndex((_,i)=>matches(parser,i,"let",key.member,"=","if"));
-  if(name<0) return;
-  const punct=parser.findIndex((_,i)=>i>name && matches(parser,i,key.type,"::") &&
-    matches(parser,i+3,"(","Punctuated","::","parse_separated_nonempty_with","(",stream,",","Ident","::","parse_any"));
-  if(punct<0) return;
+  if(!key || !mode) return;
+  const parsed=parsedField(parser,stream,key,mode,slot,field.sigil);
+  if(!parsed) return;
   const keyEmit=implementation(t,"ToTokens",key.type);
-  if(!keyEmit.some((_,i)=>matches(keyEmit,i,key.type,"::",parser[punct+2],"(") &&
+  if(!keyEmit.some((_,i)=>matches(keyEmit,i,key.type,"::",parsed.key,"(") &&
       matches(keyEmit,i+5,")","=>",keyEmit[i+4],".","to_tokens","("))) return;
-  const branch=read.findIndex((_,i)=>matches(read,i,stream,".","peek","(","Token","!","[",field.sigil,"]",")","{"));
-  if(branch<0) return;
-  const body=read.slice(branch+11,groupEnd(read,branch+10)-1);
-  const set=body.findIndex((_,i)=>matches(body,i,mode.member,"=",mode.type,"::"));
-  if(set<0 || body[set+5]!==";" || !body.some((_,i)=>matches(body,i,"parse","::","<","Token","!","[",field.sigil,"]",">"))) return;
-  const emitted=enumQuote(t,mode.type,body[set+4]);
+  const emitted=enumQuote(t,mode.type,parsed.mode);
   if(emitted) return [field.key,"=",...emitted,...field.expression];
 }
 
@@ -144,7 +136,7 @@ function fieldList(t:string[],type:string,field:Field) {
       identifierToken(block[i+7]) && matches(block,i+8,"=","#") &&
       identifierToken(block[i+10]) && matches(block,i+11,"#",emit[some+5],"}",")"));
   if(quote<0) return;
-  const assignment=fieldAssignment(t,field,fields,parser,stream,read,block,quote,slot);
+  const assignment=fieldAssignment(t,field,fields,parser,stream,block,quote,slot);
   return {schema:{list,entry,slot,assignment},parse,structure,defaults:derivedDefault(t,decl),stream:options.params[0][0]};
 }
 
