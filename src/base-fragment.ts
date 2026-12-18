@@ -8,9 +8,9 @@ import {checkSimilarity} from "./similarity";
 export async function baseFragment(input?:string){
   const path="rustc_expand/src/base",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=macroUses(t,["TokenStream","NodeId","LocalExpnId","SmallVec","DiagCtxtHandle","MACRO_ARGUMENTS","Parser","Session","ParseSess","SourceMap"]);
+  const source=macroUses(t,["TokenStream","NodeId","LocalExpnId","SmallVec","DiagCtxtHandle","MACRO_ARGUMENTS","Parser","Session","ParseSess","SourceMap","Span"]);
   const def=item(t,"struct","ExtCtxt"),impl=item(t,"impl","ExtCtxt");
-  const out=['import { TokenStream, NodeId, DiagCtxtHandle, MACRO_ARGUMENTS, Parser, Session, ParseSess, LocalExpnId, SourceMap, SmallVec, ast, Option, Box, Some, None, bool } from "'+modulePath(target,resolve(import.meta.dir,"expand-base"))+'";',""];
+  const out=['import { TokenStream, NodeId, DiagCtxtHandle, MACRO_ARGUMENTS, Parser, Session, ParseSess, LocalExpnId, SourceMap, Span, SmallVec, ast, Option, Box, Some, None, bool } from "'+modulePath(target,resolve(import.meta.dir,"expand-base"))+'";',""];
   const ty=(p:string[])=>p.join("").replaceAll("::",".").replace(";1]",", 1]").replace("Box<dynMacResult>","Box<MacResult>");
   const eager=item(t,"struct","MacEager"),methods=item(t,"impl","MacEager"),result=groups(t,"impl","MacResult").find(m=>m.head.at(-1)==="MacEager")!;
   const fallback=item(t,"fn","make_stmts_default"),trait=item(t,"trait","MacResult");
@@ -53,13 +53,17 @@ export async function baseFragment(input?:string){
     def.head.join(" ")+" { "+attrs.map(p=>p.join(" ")).join(",")+", }",impl.head.join(" ")+" {");
   out.push("}","","export interface ExpansionData {",...context.map(p=>"    "+p[1]+": "+ty(p.slice(3))+","),"}","",
     "export class ExtCtxt {","    constructor("+attrs.map(p=>"readonly "+p[1]+": "+ty(p.slice(3)).replace("&'a","")).join(", ")+") {}");
-  for(const name of ["dcx","new_parser_from_tts","source_map","psess"]){
+  for(const name of ["dcx","new_parser_from_tts","source_map","psess","with_def_site_ctxt"]){
     const {tokens,head,body}=item(impl.body,"fn",name);
     source.push(tokens.join(" "));
     const start=top(head,"("),end=groupEnd(head,start),args=parts(head.slice(start+1,end-1));
     if(args.shift()?.join("")!=="&self" || !body.every(v=>/^(\w+|::|[.,&()])$/.test(v)))throw SyntaxError(name);
     const result=head.slice(end+1).join("").replace(/^&'a/,"").replace(/<'a>$/,"");
-    const value=body.join("").replaceAll("&","").replaceAll("::",".").replaceAll("self.","this.").replaceAll(",",", ");
+    let value=body.join("").replaceAll("&","").replaceAll("::",".").replaceAll("self.","this.").replaceAll(",",", ");
+    if(name==="with_def_site_ctxt"){
+      if(value!=="span.with_def_site_ctxt(this.current_expansion.id.to_expn_id())")throw SyntaxError(name);
+      value="Span.with_def_site_ctxt(span, this.current_expansion.id)";
+    }
     out.push("    public "+name+"("+args.map(p=>p.join("").replace(":",": ")).join(", ")+"): "+result+" {","        return "+value+";","    }");
   }
   source.push("}");

@@ -4401,3 +4401,9 @@ LitError 繼承 SyntaxError 造成 246 個 causes，改為型別別名及錯誤�
 整合後初版 AOT 有 252 個 causes，原因包括將 span 暴露給錯誤物件、型別未收窄的字串和格式字面值與 StmtKind 共用 data 欄位。改用純文字錯誤、as_str、數值轉換及獨立 text 欄位後，expr 入口的 calls 為 unknown 2、guarded 0、proven 812，causes 0。211 檔嚴格型別檢查和 31 檔 172 項測試通過，10 個 ARM64 原生入口都是 causes 0。ARM64 Bun、ARM64 原生及 QEMU x64 Bun 的 expr 入口輸出逐位元組一致。未測 x64 原生 AOT。
 
 在 tests/expr-aot.ts 用標準庫 println 規則展開 examples/hello.rs，測試入口依巢狀巨集名稱選取換行旗標，模板為單一字面值 `Hello, world!\n`。測試入口的 console.log 另印一個換行。帶引數的範例只驗證 parse_args，尚未支援占位符。下一步需翻譯 expand_format_args_impl、expand_format_args_nl 和 ExprKind::FormatArgs，將模板接回 AST，再進入 lowering。尚未產生 LLVM IR。
+
+### 把格式巨集展開為 AST 運算式（部分解決）
+
+依序執行 `bun src/ast-fragment.ts`、`bun src/base-fragment.ts`、`bun src/build-fragment.ts`、`bun src/format-fragment.ts`，片段相似度依序為 60.16%、61.22%、66.70%、61.09%。build.rs 翻譯 22 個建立 AST 的方法。翻譯出的 expand_format_args 與 expand_format_args_nl 依上游旗標呼叫 expand_format_args_impl，透過 ExtCtxt.expr、MacEager.expr 和 make_expr 取得 ExprKind.FormatArgs。保留巨集定義位置的本地展開編號及字面值來源位置，未實作完整 SyntaxContext 或混合衛生規則。
+
+tests/expr-aot.ts 將展開結果放回 _print 的引數，巨集名稱目前由測試入口選派。帶占位符的引數測試須明確使用 `--parse-only`。寫入陣列索引及共用 data 欄位的初版有 266 個 causes。改用 splice、獨立 fmt 欄位與一致的運算式欄位配置，9 個 ARM64 原生入口均為 causes 0，expr 的 calls 為 unknown 3、guarded 0、proven 830。214 檔嚴格型別檢查與 31 檔 174 項測試通過，ARM64 Bun、ARM64 原生及 QEMU x64 Bun 輸出一致。未測 x64 原生 AOT。仍需把格式運算式降低至 HIR 的 Arguments::from_str 呼叫。

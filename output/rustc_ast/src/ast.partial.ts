@@ -1,6 +1,6 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrKind, AttrStyle, AttrId,
     unit, variant, arg, ret, marked, Variant, entry, PatKind,
-    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, expr, Pair, pair, Symbol, usize, u8 } from "../../../src/ast";
+    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
 import { Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
 const kw = { PathRoot: "{{root}}" };
@@ -147,6 +147,7 @@ export const ExprKind = {
     Path: dual<Option<Box<QSelf>>, Path>()("Path"),
     MacCall: mac<Box<MacCall>>()("MacCall"),
     Paren: variant<Box<Expr>>()("Paren"),
+    FormatArgs: fmt<Box<FormatArgs>>()("FormatArgs"),
 };
 export type ExprKind = Variant<typeof ExprKind>;
 
@@ -244,6 +245,13 @@ export interface MethodCall {
     receiver: Box<Expr>,
     args: ThinVec<Box<Expr>>,
     span: Span,
+}
+
+export interface ParenthesizedArgs {
+    span: Span,
+    inputs: ThinVec<Param>,
+    inputs_span: Span,
+    output: FnRetTy,
 }
 
 export interface Attribute {

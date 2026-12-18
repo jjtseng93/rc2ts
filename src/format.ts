@@ -4,7 +4,7 @@ export {type ExtCtxt} from "./expand";
 export {type TokenStream} from "../output/rustc_ast/src/tokenstream.partial";
 export {type Expr} from "../output/rustc_ast/src/ast.partial";
 export {FormatArguments,FormatArgumentKind} from "../output/rustc_ast/src/format.partial";
-export {type Box,type bool,type PResult} from "./ast";
+export {Box,type bool,type PResult} from "./ast";
 export {exp,token,Span} from "./quoted";
 export {looks} from "./parse-cursor";
 
@@ -41,3 +41,5 @@ export function report_missing_placeholders(unused:{span:SourceSpan,named:boolea
 }
 export const InnerSpan={new(start:number,end:number){return {start,end};}};
 export function as_str(s:string){return String(s);}
+export {ExprKind} from "../output/rustc_ast/src/ast.partial";
+export {MacEager,type MacResult as MacroExpanderResult} from "../output/rustc_expand/src/base.partial";

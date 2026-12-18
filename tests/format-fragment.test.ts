@@ -1,3 +1,6 @@
+import {buildFragment} from "../src/build-fragment";
+import {DUMMY_NODE_ID,Span} from "../src/ast";
+import {Expr} from "../output/rustc_ast/src/ast.partial";
 import {utilFragment} from "../src/util-fragment";
 import {expr_to_spanned_string} from "../output/rustc_builtin_macros/src/util.partial";
 import {test,expect} from "bun:test";
@@ -10,19 +13,24 @@ import {Ident} from "../src/ast";
 import {span} from "../src/rules";
 import {MacEager} from "../output/rustc_expand/src/base.partial";
 import {FormatArgumentKind} from "../output/rustc_ast/src/format.partial";
-import {make_format_args,parse_args} from "../output/rustc_builtin_macros/src/format.partial";
+import {expand_format_args,expand_format_args_nl,make_format_args,parse_args} from "../output/rustc_builtin_macros/src/format.partial";
 
-function parse(args:string){
+function tokens(args:string){
   const input="("+args+")";
   const sess=new Session({input:CompilerInput.Str("input",input)});
   const parser=new_parser_from_source_str(sess.psess,"input",input,StripTokens.Nothing);
   const cx=new ExtCtxt(sess,{id:1,lint_node_id:1,is_trailing_mac:false});
   const body=parser.parse_delim_args();
+  return {cx,body};
+}
+
+function parse(args:string){
+  const {cx,body}=tokens(args);
   return {cx,...parse_args(cx,span(body.dspan),body.tokens)};
 }
 
 test("format AST, context and macro code regenerate from upstream",async()=>{
-  for(const run of [baseFragment,formatAstFragment,formatFragment,utilFragment]){
+  for(const run of [buildFragment,baseFragment,formatAstFragment,formatFragment,utilFragment]){
     const {target,ts}=await run();
     expect(await Bun.file(target).text()).toBe(ts);
   }
@@ -131,4 +139,39 @@ test("template extraction checks the upstream newline and preserves the diagnost
   const {ts}=await formatFragment(source.replace("format argument must be a string literal","expected a literal"));
   expect(ts).toContain('expr_to_spanned_string(ecx, efmt, "expected a literal")');
   await expect(formatFragment(source.replace('format!("{}\\n", fmt.symbol)','format!("{}!", fmt.symbol)'))).rejects.toThrow();
+});
+
+test("translated format macro wrappers return expressions for insertion into calls",()=>{
+  const text='"你好{{🙂}}\\n"';
+  for(const [expand,nl] of [[expand_format_args,false],[expand_format_args_nl,true]] as const){
+    const {cx,body}=tokens(text);
+    const sp=span(body.dspan);
+    const result=expand(cx,sp,body.tokens);
+    const expr=result.make_expr();
+    if(!(expr instanceof Expr) || expr.kind.tag!=="FormatArgs")throw Error("expression");
+    expect(expr.id).toBe(DUMMY_NODE_ID);
+    expect(expr.attrs).toEqual([]);
+    expect(expr.tokens).toBeNull();
+    expect(Span.ctxt(expr.span)).toBe(cx.current_expansion.id);
+    expect(Span.ctxt(sp)).toBe(0);
+    expect(Span.with_ctxt(expr.span,0)).toEqual(sp);
+    expect(expr.kind.fmt.span).toEqual({lo:1,hi:1+Buffer.byteLength(text)});
+    expect(expr.kind.fmt.template).toEqual([{tag:"Literal",text:"你好{🙂}\n"+(nl?"\n":"")}]);
+    const fn=cx.expr_name(sp,"display");
+    const call=cx.expr_call(sp,fn,[expr]);
+    if(call.kind.tag!=="Call" || fn.kind.tag!=="Path")throw Error("call");
+    expect(call.kind.args[0]).toBe(expr);
+    expect(fn.kind.second.segments[0].ident.name).toBe("display");
+    const block=cx.block_expr(call);
+    expect(block.stmts[0].kind.tag).toBe("Expr");
+    expect(block.stmts[0].span).toEqual(sp);
+  }
+});
+
+test("upstream wrapper flags and builder calls drive generated TypeScript",async()=>{
+  const fmt=await Bun.file("compiler/rustc_builtin_macros/src/format.rs").text();
+  const changed=fmt.replace("expand_format_args_impl(ecx, sp, tts, true)","expand_format_args_impl(ecx, sp, tts, false)");
+  expect((await formatFragment(changed)).ts).not.toContain("tts, true)");
+  const build=await Bun.file("compiler/rustc_expand/src/build.rs").text();
+  expect((await buildFragment(build.replace("UnOp::Deref, e","UnOp::Not, e"))).ts).toContain("Unary(UnOp.Not, e)");
 });

@@ -1,4 +1,4 @@
-import { TokenStream, NodeId, DiagCtxtHandle, MACRO_ARGUMENTS, Parser, Session, ParseSess, LocalExpnId, SourceMap, SmallVec, ast, Option, Box, Some, None, bool } from "../../../src/expand-base";
+import { TokenStream, NodeId, DiagCtxtHandle, MACRO_ARGUMENTS, Parser, Session, ParseSess, LocalExpnId, SourceMap, Span, SmallVec, ast, Option, Box, Some, None, bool } from "../../../src/expand-base";
 
 function make_stmts_default(expr: Option<Box<ast.Expr>>): Option<SmallVec<[ast.Stmt, 1]>> {
     return expr ? [new ast.Stmt(ast.DUMMY_NODE_ID, ast.StmtKind.Expr(expr), expr.span)] : None;
@@ -69,5 +69,8 @@ export class ExtCtxt {
     }
     public psess(): ParseSess {
         return this.sess.psess;
+    }
+    public with_def_site_ctxt(span: Span): Span {
+        return Span.with_def_site_ctxt(span, this.current_expansion.id);
     }
 }

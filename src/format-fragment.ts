@@ -129,12 +129,44 @@ function makeFormatArgs(t:Tokens,source:string[]){
     "    return ExpandResult.Ready(Ok({",...ret.map(p=>"        "+emit(p)+","),"    }));","}",""];
 }
 
+// Project the Ready/Ok path. The current Result adapter throws on errors.
+function expandFormatArgs(t:Tokens,source:string[]){
+  const impl=item(t,"fn","expand_format_args_impl"),b=impl.body;
+  const parse=b.indexOf("parse_args"),parsed=groupEnd(b,parse+1);
+  const make=b.indexOf("make_format_args"),made=groupEnd(b,make+1);
+  const inner=top(b,"match",made),arm=top(b,"{",inner);
+  const [ok]=matchArms(b.slice(arm+1,groupEnd(b,arm)-1));
+  check(b.slice(0,parse).join("")==="sp=ecx.with_def_site_ctxt(sp);ExpandResult::Ready(match" &&
+    b.slice(parsed,make).join("")==="{Ok(input)=>{letExpandResult::Ready(mac)=" &&
+    b.slice(made,arm).join("")==="else{returnExpandResult::Retry(());};matchmac" &&
+    ok.pattern.join("")==="Ok(format_args)" && ok.value.join("")==="{MacEager::expr(ecx.expr(sp,ExprKind::FormatArgs(Box::new(format_args))))}",b);
+  source.push([...impl.head,"{",...b.slice(0,made),";",...b.slice(inner,arm+1),...ok.tokens,"}","}","}",")","}"].join(" "));
+  const emit=(p:Tokens)=>p.join("").replaceAll("::",".").replaceAll(",",", ");
+  function signature(fn:typeof impl){
+    const start=top(fn.head,"("),end=groupEnd(fn.head,start);
+    const args=parts(fn.head.slice(start+1,end-1)).map(p=>p.join("").replace(/^mut/,"").replace("&'cxmutExtCtxt<'_>","ExtCtxt").replace(":",": "));
+    check(fn.head.slice(end).join("")==="->MacroExpanderResult<'cx>",fn.head);
+    return "function "+fn.head[1]+"("+args.join(", ")+"): MacroExpanderResult {";
+  }
+  const out=[signature(impl),"    "+emit(b.slice(0,top(b,";")+1)).replace("="," = "),
+    "    let input = "+emit(b.slice(parse,parsed))+";",
+    "    let mac = "+emit(b.slice(make,made))+";","    let format_args = mac;",
+    "    return ExpandResult.Ready("+emit(ok.value.slice(1,-1))+");","}",""];
+  for(const name of ["expand_format_args","expand_format_args_nl"]){
+    const fn=item(t,"fn",name);
+    check(/^expand_format_args_impl\(ecx,sp,tts,(true|false)\)$/.test(fn.body.join("")),fn.body);
+    source.push(fn.tokens.join(" "));
+    out.push("export "+signature(fn),"    return "+emit(fn.body)+";","}","");
+  }
+  return out;
+}
+
 export async function formatFragment(input?:string){
   const path="rustc_builtin_macros/src/format",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
   const source=macroUses(t,["TokenStream","Expr","ExprKind","FormatArgument","FormatArgumentKind","FormatArguments","token","PResult","exp","Span","FormatArgs","FormatArgsPiece","ErrorGuaranteed","Symbol","ExprToSpannedString","expr_to_spanned_string","parse"]);
-  const out=['import { TokenStream, Expr, FormatArgumentKind, FormatArguments, token, PResult, exp, Span, ExtCtxt, Box, bool, looks, tag, string_literal, invalid, FormatArgs, FormatArgsPiece, ErrorGuaranteed, Symbol, ExprToSpannedString, expr_to_spanned_string, parse, Vec, ExpandResult, Result, Ok, String, format, diagnostics, from_inner, InnerSpan, as_str, report_missing_placeholders } from "'+modulePath(target,resolve(import.meta.dir,"format"))+'";',"",
-    ...parseArgs(t,source),...makeFormatArgs(t,source)];
+  const out=['import { TokenStream, Expr, FormatArgumentKind, FormatArguments, token, PResult, exp, Span, ExtCtxt, Box, bool, looks, tag, string_literal, invalid, FormatArgs, FormatArgsPiece, ErrorGuaranteed, Symbol, ExprToSpannedString, expr_to_spanned_string, parse, Vec, ExpandResult, Result, Ok, String, format, diagnostics, from_inner, InnerSpan, as_str, report_missing_placeholders, ExprKind, MacEager, MacroExpanderResult } from "'+modulePath(target,resolve(import.meta.dir,"format"))+'";',"",
+    ...parseArgs(t,source),...makeFormatArgs(t,source),...expandFormatArgs(t,source)];
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
   return {target,report,ts};

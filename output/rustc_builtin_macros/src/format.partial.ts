@@ -1,4 +1,4 @@
-import { TokenStream, Expr, FormatArgumentKind, FormatArguments, token, PResult, exp, Span, ExtCtxt, Box, bool, looks, tag, string_literal, invalid, FormatArgs, FormatArgsPiece, ErrorGuaranteed, Symbol, ExprToSpannedString, expr_to_spanned_string, parse, Vec, ExpandResult, Result, Ok, String, format, diagnostics, from_inner, InnerSpan, as_str, report_missing_placeholders } from "../../../src/format";
+import { TokenStream, Expr, FormatArgumentKind, FormatArguments, token, PResult, exp, Span, ExtCtxt, Box, bool, looks, tag, string_literal, invalid, FormatArgs, FormatArgsPiece, ErrorGuaranteed, Symbol, ExprToSpannedString, expr_to_spanned_string, parse, Vec, ExpandResult, Result, Ok, String, format, diagnostics, from_inner, InnerSpan, as_str, report_missing_placeholders, ExprKind, MacEager, MacroExpanderResult } from "../../../src/format";
 
 export interface MacroInput {
     fmtstr: Box<Expr>,
@@ -97,4 +97,20 @@ export function make_format_args(
         uncooked_fmt_str,
         is_source_literal,
     }));
+}
+
+function expand_format_args_impl(ecx: ExtCtxt, sp: Span, tts: TokenStream, nl: bool): MacroExpanderResult {
+    sp = ecx.with_def_site_ctxt(sp);
+    let input = parse_args(ecx, sp, tts);
+    let mac = make_format_args(ecx, input, nl, sp);
+    let format_args = mac;
+    return ExpandResult.Ready(MacEager.expr(ecx.expr(sp, ExprKind.FormatArgs(Box.new(format_args)))));
+}
+
+export function expand_format_args(ecx: ExtCtxt, sp: Span, tts: TokenStream): MacroExpanderResult {
+    return expand_format_args_impl(ecx, sp, tts, false);
+}
+
+export function expand_format_args_nl(ecx: ExtCtxt, sp: Span, tts: TokenStream): MacroExpanderResult {
+    return expand_format_args_impl(ecx, sp, tts, true);
 }

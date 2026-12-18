@@ -2,11 +2,11 @@ import {SourceMap} from "../output/rustc_span/src/source_map.partial";
 export type { u8, u16, Option, bool } from "./compat";
 export type Symbol = string;
 
-// Root-context spans for the initial, unexpanded input file.
+// Track root and local opaque definition-site marks. Mixed-site hygiene is not modeled.
 import {Edition,DEFAULT_EDITION,at_least_rust_2024} from "../output/rustc_span/src/edition.partial";
 import {Ident} from "../output/rustc_span/src/symbol.partial";
 export {Ident};
-export type Span = {lo:number; hi:number; edition?:Edition};
+export type Span = {lo:number; hi:number; edition?:Edition; def_site?:number};
 
 // Opaque types only used by variants outside the selected parse path.
 declare const opaque: unique symbol;
@@ -30,19 +30,24 @@ export type { str, usize, u32 } from "./compat";
 export type BytePos = u32;
 export const BytePos = u32;
 export const Span = {
-  ctxt(_span:Span) { return 0; },
-  with_ctxt(span:Span,ctxt:number) {
-    if(ctxt!==0) throw Error("unsupported syntax context");
-    return span;
+  ctxt(span:Span) { return span.def_site ?? 0; },
+  with_def_site_ctxt(span:Span,id:number):Span {
+    return Span.with_ctxt(span,id);
+  },
+  with_ctxt(span:Span,ctxt:number):Span {
+    if(Span.ctxt(span)===ctxt)return span;
+    const {lo,hi,edition}=span;
+    const result:Span=edition===undefined?{lo,hi}:{lo,hi,edition};
+    if(ctxt!==0)result.def_site=ctxt;
+    return result;
   },
   shrink_to_lo(span:Span):Span { return Span.with_hi(span,span.lo); },
   shrink_to_hi(span:Span):Span {
-    const {hi,edition}=span;
-    return edition===undefined?{lo:hi,hi}:{lo:hi,hi,edition};
+    return Span.with_lo(span,span.hi);
   },
   with_lo(span:Span,lo:number):Span {
     const {hi,edition}=span;
-    return edition===undefined?{lo,hi}:{lo,hi,edition};
+    return Span.with_ctxt(edition===undefined?{lo,hi}:{lo,hi,edition},Span.ctxt(span));
   },
   // Called only for ASCII punctuation in a compound operator.
   start_point(span:Span):Span { return Span.with_hi(span,span.lo+1); },
@@ -51,8 +56,8 @@ export const Span = {
     return "edition" in span && span.edition!==undefined ? span.edition : DEFAULT_EDITION;
   },
   is_dummy(s:Span) { return s.lo===0 && s.hi===0; },
-  with_hi(start:Span,hi:number):Span { return {lo:start.lo,hi}; },
-  to(start:Span,end:Span):Span { return {lo:start.lo,hi:end.hi}; },
+  with_hi(start:Span,hi:number):Span { return Span.with_ctxt({lo:start.lo,hi},Span.ctxt(start)); },
+  to(start:Span,end:Span):Span { return Span.with_hi(start,end.hi); },
   with_root_ctxt(lo: BytePos, hi: BytePos): Span {
     return {lo:u32(lo),hi:u32(hi)};
   },

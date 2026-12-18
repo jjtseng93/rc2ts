@@ -1,4 +1,5 @@
-import {ExtCtxt as Base,type ExpansionData} from "../output/rustc_expand/src/base.partial";
+import {ExtCtxt as Base} from "../output/rustc_expand/src/build.partial";
+import type {ExpansionData} from "../output/rustc_expand/src/base.partial";
 import type {Session} from "./interface";
 import type {NodeId} from "./ast";
 import {transcribe} from "../output/rustc_expand/src/mbe/transcribe.partial";
