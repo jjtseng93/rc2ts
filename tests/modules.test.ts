@@ -4205,7 +4205,7 @@ test("UTF-8 triple patterns preserve upstream control characters and emoji on bo
   });
 });
 
-test("complete LLVM trait conversion namespaces execute every upstream conversion",async()=>{
+test("complete LLVM trait conversion classes execute every upstream conversion",async()=>{
   const file=join(process.cwd(),"compiler/rustc_codegen_llvm/src/llvm/conversions.rs");
   const rs=readFileSync(file,"utf8");
   await fixture({"empty.rs":""},async(_,out)=>{
@@ -4214,7 +4214,7 @@ test("complete LLVM trait conversion namespaces execute every upstream conversio
       const render=(s:string)=>translate(s,target,m.resolver(file,target,()=>undefined,true));
       const ts=render(rs);
       expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
-      expect(ts).toContain("import Self = llvm__debuginfo.DebugEmissionKind;");
+      expect(ts).toContain("static get Self() { return llvm__debuginfo.DebugEmissionKind; }");
       expect(()=>render(rs.replace("Self::Hidden","Self::Bad"))).toThrow("Self");
       await Bun.write(target,ts);
       await m.writePaths(new Map([[file,ts]]));
@@ -4223,7 +4223,10 @@ test("complete LLVM trait conversion namespaces execute every upstream conversio
         Visibility:[1,2,0],IntPredicate:Array.from({length:10},(_,i)=>i+32),
         RealPredicate:Array.from({length:16},(_,i)=>i),AtomicRmwBinOp:Array.from({length:11},(_,i)=>i),
         AtomicOrdering:[2,5,4,6,7],DebugEmissionKind:[0,3,2,1,1],
-      })) expect(values.map((_,i)=>api[name+"FromGeneric"].from_generic(i))).toEqual(values);
+      })) {
+        const {from_generic}=api[name+"FromGeneric"];
+        expect(values.map((_,i)=>from_generic(i))).toEqual(values);
+      }
     }
   });
 },60000);

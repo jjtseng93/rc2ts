@@ -4880,8 +4880,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         throw new SyntaxError("需要 Self 的列舉變體 "+result[1]);
     }
     expect("}");
-    return ["export namespace "+namespace+" {","    import Self = "+target+";",
-      "    export function "+method+"("+params[0]+"): Self "+body,"}"].join("\n");
+    // A named class keeps the enum lookup static even for detached calls.
+    // Avoid shadowing imported paths, variant names and the parameter.
+    let local="T";
+    while(bindings.has(local) || local===target.split(".")[0] || local===input ||
+          params[0].startsWith(local+":") || body.includes(local+"."))local+="_";
+    const methodBody=body.replace(/^\{\n/,"{\n        const {Self} = "+local+";\n");
+    if(methodBody===body)throw new SyntaxError("需要列舉轉換區塊 "+method);
+    return ["export const "+namespace+" = class "+local+" {",
+      "    static get Self() { return "+target+"; }",
+      "    static "+method+"("+params[0]+") "+methodBody,"};"].join("\n");
   }
 
   const afterDefinition=new Map<string,string[]>();

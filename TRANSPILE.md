@@ -4525,3 +4525,9 @@ ARM64 入口第一次有 193 個 causes。改用明確的數字索引和字串�
 五組輸入涵蓋 Hello World、混合 stdout 與 stderr、Unicode 跳脫與內嵌 NUL、空參數轉送和空 main。ARM64 Bun、ARM64 原生 AOT 及 QEMU x64 Bun 的 IR 逐位元組相同。每組都用 llvm-as-19、opt-19 驗證，再以 llc-19 為兩個架構產生物件檔。ARM64 用 Clang 連結後直接執行，x64 用 ld.lld 和 musl 靜態連結後以 QEMU 執行，兩者的 stdout、stderr 與預期位元組一致，結束狀態均為 0。另測試關閉 stdout，ARM64 程式回傳 1。現有 x64 Bun 未提供 compile 子命令，未驗證 x64 版編譯器的原生 AOT。
 
 嚴格型別檢查涵蓋 275 檔，16 個 ARM64 AOT 入口均為 0 causes。分組執行 44 檔測試共 801 項。編譯路徑的 199 項通過，其他 602 項中有三項大型匯入測試超過預設 5 秒，保留原測試內容並以 `bun test --timeout 120000` 重跑這三項後全部通過。
+
+### LLVM 轉換方法的 ARM64 AOT 回歸
+
+逐一編譯 43 個整檔和 55 個片段時，發現 conversions.ts 的六個命名空間別名各產生一個 unknown-object。重測六組共 50 個直接呼叫也得到 6 個 causes、50 個 unknown。把 import Self 改成 const Self 可讓 causes 歸零，相似度 60.82%，但仍有 50 個 unknown。把 Self 放在靜態方法內則只有 58.66%。
+
+共用 conversionImpl 現在產生具名 class，用 static getter 取得目標 enum。方法引用 class 本地名稱，抽出函式單獨呼叫也有效。整檔相似度 60.14%。ARM64 單檔和 tests/conversions-aot.ts 的 causes 都是 0，後者 50 個呼叫全為 proven。ARM64 Bun、ARM64 原生與 QEMU x64 Bun 的結果與預期逐項一致。

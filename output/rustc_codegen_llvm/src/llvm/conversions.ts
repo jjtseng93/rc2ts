@@ -13,20 +13,22 @@ import * as llvm__debuginfo from "rustc_codegen_llvm/llvm/ffi/debuginfo";
 /// existing code, but are not great and could probably be made clearer.
 export type FromGeneric<T, Self> = { from_generic(other: T): Self };
 
-export namespace VisibilityFromGeneric {
-    import Self = llvm.Visibility;
-    export function from_generic(visibility: SymbolVisibility): Self {
+export const VisibilityFromGeneric = class T {
+    static get Self() { return llvm.Visibility; }
+    static from_generic(visibility: SymbolVisibility) {
+        const {Self} = T;
         switch (visibility) {
             case SymbolVisibility.Hidden: return Self.Hidden;
             case SymbolVisibility.Protected: return Self.Protected;
             case SymbolVisibility.Interposable: return Self.Default;
         }
     }
-}
+};
 
-export namespace IntPredicateFromGeneric {
-    import Self = llvm.IntPredicate;
-    export function from_generic(int_pred: IntPredicate): Self {
+export const IntPredicateFromGeneric = class T {
+    static get Self() { return llvm.IntPredicate; }
+    static from_generic(int_pred: IntPredicate) {
+        const {Self} = T;
         switch (int_pred) {
             case IntPredicate.IntEQ: return Self.IntEQ;
             case IntPredicate.IntNE: return Self.IntNE;
@@ -40,11 +42,12 @@ export namespace IntPredicateFromGeneric {
             case IntPredicate.IntSLE: return Self.IntSLE;
         }
     }
-}
+};
 
-export namespace RealPredicateFromGeneric {
-    import Self = llvm.RealPredicate;
-    export function from_generic(real_pred: RealPredicate): Self {
+export const RealPredicateFromGeneric = class T {
+    static get Self() { return llvm.RealPredicate; }
+    static from_generic(real_pred: RealPredicate) {
+        const {Self} = T;
         switch (real_pred) {
             case RealPredicate.RealPredicateFalse: return Self.RealPredicateFalse;
             case RealPredicate.RealOEQ: return Self.RealOEQ;
@@ -64,11 +67,12 @@ export namespace RealPredicateFromGeneric {
             case RealPredicate.RealPredicateTrue: return Self.RealPredicateTrue;
         }
     }
-}
+};
 
-export namespace AtomicRmwBinOpFromGeneric {
-    import Self = llvm.AtomicRmwBinOp;
-    export function from_generic(op: AtomicRmwBinOp): Self {
+export const AtomicRmwBinOpFromGeneric = class T {
+    static get Self() { return llvm.AtomicRmwBinOp; }
+    static from_generic(op: AtomicRmwBinOp) {
+        const {Self} = T;
         switch (op) {
             case AtomicRmwBinOp.AtomicXchg: return Self.AtomicXchg;
             case AtomicRmwBinOp.AtomicAdd: return Self.AtomicAdd;
@@ -83,11 +87,12 @@ export namespace AtomicRmwBinOpFromGeneric {
             case AtomicRmwBinOp.AtomicUMin: return Self.AtomicUMin;
         }
     }
-}
+};
 
-export namespace AtomicOrderingFromGeneric {
-    import Self = llvm.AtomicOrdering;
-    export function from_generic(ordering: AtomicOrdering): Self {
+export const AtomicOrderingFromGeneric = class T {
+    static get Self() { return llvm.AtomicOrdering; }
+    static from_generic(ordering: AtomicOrdering) {
+        const {Self} = T;
         switch (ordering) {
             case AtomicOrdering.Relaxed: return Self.Monotonic;
             case AtomicOrdering.Acquire: return Self.Acquire;
@@ -96,11 +101,12 @@ export namespace AtomicOrderingFromGeneric {
             case AtomicOrdering.SeqCst: return Self.SequentiallyConsistent;
         }
     }
-}
+};
 
-export namespace DebugEmissionKindFromGeneric {
-    import Self = llvm__debuginfo.DebugEmissionKind;
-    export function from_generic(kind: DebugInfo): Self {
+export const DebugEmissionKindFromGeneric = class T {
+    static get Self() { return llvm__debuginfo.DebugEmissionKind; }
+    static from_generic(kind: DebugInfo) {
+        const {Self} = T;
         // We should be setting LLVM's emission kind to `LineTablesOnly` if
         // we are compiling with "limited" debuginfo. However, some of the
         // existing tools relied on slightly more debuginfo being generated than
@@ -119,4 +125,4 @@ export namespace DebugEmissionKindFromGeneric {
             case DebugInfo.Full: return Self.FullDebug;
         }
     }
-}
+};
