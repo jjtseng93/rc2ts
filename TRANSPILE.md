@@ -4027,3 +4027,17 @@ Linux arm64、x64 各有 48 處樣板指令、68 個匯入名稱。兩份逐位�
 `bun tests/lexer-aot.ts < examples/hello.rs` 從標準輸入讀取實際檔案。ARM64 Bun 1.4.6 的直接 Bun.stdin.text() 在測試入口產生動態查找。以 new Response(Bun.stdin).text() 讀入，使用 `bun compile --no-script --explain=json tests/lexer-aot.ts --outfile /tmp/rc2ts-lexer` 實測 causes 0、unknown 0。ARM64 原生程式和 QEMU x64 Bun 1.4.5 均得到 17 個 token、45 bytes。另傳入含「中👩🏽‍💻」的緊湊範例，均得到 14 個 token、43 bytes。未測 x64 原生 AOT。
 
 片段、詞法、翻譯、來源樹合計 26 項測試通過。另載本地 @types/bun 通過 63 檔 strict，對 build-imports 的 callee 加上字串註記以消除連鎖 TS7022。尚未進入 rustc_parse 的 token 轉換或 LLVM IR 產生。
+
+### rustc_parse 的 UTF-8 原文切片預檢，未達相似度門檻
+
+比較 compiler/rustc_parse/src/lexer/mod.rs 的 BytePos、Pos 匯入、Lexer 的 start_pos、pos、src 欄位與 impl 內的 src_index、str_from、str_from_to、str_from_to_end。這是四個取值方法的片段，沒有整檔分數。Rust 以 `self.str_from_to(start, self.pos)` 呼叫，並以 `&self.src[self.src_index(start)..self.src_index(end)]` 切片。三個 TS 候選都從目的地匯入 utf8、BytePos、str 與 usize。測試以 number 表示合法 BytePos，透過 Chars 檢查 UTF-8 邊界。相容層與測試不計入相似度。
+
+| 候選 | str_from 的呼叫 | 相似度 | ARM64 causes | unknown calls |
+|---|---|---:|---:|---:|
+| A class | this.str_from_to(start, this.pos) | 46.32% | 0 | 0 |
+| B class、區域 self | self.str_from_to(start, self.pos) | 48.48% | 0 | 0 |
+| C interface、namespace | str_from_to(self, start, self.pos) | 52.23% | 1 | 4 |
+
+暫存候選通過 Bun strict 和 ARM64 原生實跑。以非零來源起點 8、A中👩🏽‍💻! 驗證三種切片和六個錯誤位置。C 的一筆原因來自測試入口的輸入值，在入口明確轉為 String 後 causes 為 0，仍有 4 個未知呼叫。未測這三個候選的 x64。尚未寫入翻譯規則或產物。
+
+單獨的片段有四個短方法，類別初始化、型別匯入、Rust 生命週期和位元組範圍語法佔比較大。建議沿用 B 的實例呼叫，連同真正使用這些方法的 next_token_from_cursor 等上游程式碼重新預檢，保留 60% 與 causes 0 的門檻。尚未驗證較完整版本能否達標。
