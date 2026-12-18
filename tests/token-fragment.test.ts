@@ -1,7 +1,7 @@
 import { expect,test } from "bun:test";
 import { dataFragment,tokenFragment } from "../src/token-fragment";
 import { rustTokens } from "../src/rust";
-import { TokenKind as K,Token,IdentKind,Lit,LitKind,type TokenKindValue,Delimiter,open_delim,close_delim,is_punct,glue } from "../output/rustc_ast/src/token.partial";
+import { TokenKind as K,Token,IdentKind,Lit,LitKind,type TokenKindValue,InvisibleOrigin,skip,as_open_token_kind,as_close_token_kind,is_delim,Delimiter,open_delim,close_delim,is_punct,glue } from "../output/rustc_ast/src/token.partial";
 
 test("AST token declarations and constructors regenerate from Rust",async()=>{
   const {target,ts}=await tokenFragment();
@@ -73,4 +73,18 @@ test("glue covers the cross product of Rust punctuation kinds",()=>{
   const name=Token.new({tag:K.Ident,first:"名字",second:IdentKind.Normal},{lo:1,hi:7});
   const quote=Token.new(K.SingleQuote,{lo:0,hi:1});
   expect(glue(quote,name)).toEqual({kind:{tag:K.Lifetime,first:"'名字",second:IdentKind.Normal},span:{lo:0,hi:7}});
+});
+
+test("delimiter conversions and proc macro visibility follow token.rs",()=>{
+  for(const d of [Delimiter.Parenthesis,Delimiter.Bracket,Delimiter.Brace] as const) {
+    expect(skip(d)).toBe(false);
+    expect(open_delim(as_open_token_kind(d))).toBe(d);
+    expect(close_delim(as_close_token_kind(d))).toBe(d);
+    expect(is_delim(as_close_token_kind(d))).toBe(true);
+  }
+  const d={tag:Delimiter.Invisible,value:InvisibleOrigin.ProcMacro} as const;
+  expect(skip(d)).toBe(true);
+  expect(open_delim(as_open_token_kind(d))).toEqual(d);
+  expect(close_delim(as_close_token_kind(d))).toEqual(d);
+  expect(is_delim(K.Eof)).toBe(false);
 });

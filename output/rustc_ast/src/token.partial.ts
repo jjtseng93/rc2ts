@@ -1,5 +1,5 @@
 // Partial translation by rc2ts. Token data, constructors and token operations.
-import { match, Some, None, tag, cases, pairRules, _, returnNone, Span, type u8, type ErrorGuaranteed, type Tuple, type InvisibleOrigin, type Symbol, type Ident, type AttrStyle } from "../../../src/parse-compat";
+import { match, matchBool, Some, None, tag, cases, variants, pairRules, _, returnNone, Span, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type Ident, type AttrStyle, type MetaVarKind } from "../../../src/parse-compat";
 
 export enum CommentKind {
     Line,
@@ -100,8 +100,8 @@ export enum TokenKind {
 }
 
 export type TokenKindValue = Tuple<typeof TokenKind, {
-    OpenInvisible: [InvisibleOrigin],
-    CloseInvisible: [InvisibleOrigin],
+    OpenInvisible: [InvisibleOriginValue],
+    CloseInvisible: [InvisibleOriginValue],
     Literal: [Lit],
     Ident: [Symbol, IdentKind],
     NtIdent: [Ident, IdentKind],
@@ -118,7 +118,16 @@ export enum Delimiter {
 }
 
 export type DelimiterValue = Tuple<typeof Delimiter, {
-    Invisible: [InvisibleOrigin],
+    Invisible: [InvisibleOriginValue],
+}>;
+
+export enum InvisibleOrigin {
+    MetaVar,
+    ProcMacro,
+}
+
+export type InvisibleOriginValue = Tuple<typeof InvisibleOrigin, {
+    MetaVar: [MetaVarKind],
 }>;
 
 type Option<T> = T | null;
@@ -163,6 +172,34 @@ export function close_delim(self: TokenKindValue): Option<DelimiterValue> {
         K.CloseBrace, Some(Delimiter.Brace),
         K.CloseBracket, Some(Delimiter.Bracket),
     ], K.CloseInvisible, Delimiter.Invisible, None);
+}
+
+export function is_delim(self: TokenKindValue) {
+    return open_delim(self) !== null || close_delim(self) !== null;
+}
+
+function skip_origin(self: InvisibleOriginValue) {
+    return matchBool(self, InvisibleOrigin.MetaVar, false, InvisibleOrigin.ProcMacro, true);
+}
+
+export function skip(self: DelimiterValue) {
+    return matchBool(self, [Delimiter.Parenthesis, Delimiter.Bracket, Delimiter.Brace], false, Delimiter.Invisible, skip_origin);
+}
+
+export function as_open_token_kind(self: DelimiterValue) {
+    return match(self, [
+        Delimiter.Parenthesis, K.OpenParen,
+        Delimiter.Brace, K.OpenBrace,
+        Delimiter.Bracket, K.OpenBracket,
+    ], Delimiter.Invisible, K.OpenInvisible, None)!;
+}
+
+export function as_close_token_kind(self: DelimiterValue) {
+    return match(self, [
+        Delimiter.Parenthesis, K.CloseParen,
+        Delimiter.Brace, K.CloseBrace,
+        Delimiter.Bracket, K.CloseBracket,
+    ], Delimiter.Invisible, K.CloseInvisible, None)!;
 }
 
 const punct = cases(K, {
@@ -222,7 +259,7 @@ const join = pairRules<TokenKindValue>([
     [K.Colon, _, returnNone],
     [K.SingleQuote, K.Ident, {tag: K.Lifetime, prefix: "'"}],
     [K.SingleQuote, _, returnNone],
-    [[K.Le, K.EqEq, K.Ne, K.Ge, K.AndAnd, K.OrOr, K.Tilde, K.PlusEq, K.MinusEq, K.StarEq, K.SlashEq, K.PercentEq, K.CaretEq, K.AndEq, K.OrEq, K.ShlEq, K.ShrEq, K.At, K.DotDotDot, K.DotDotEq, K.Comma, K.Semi, K.PathSep, K.RArrow, K.LArrow, K.FatArrow, K.Pound, K.Dollar, K.Question, K.OpenParen, K.CloseParen, K.OpenBrace, K.CloseBrace, K.OpenBracket, K.CloseBracket, K.OpenInvisible, K.CloseInvisible, K.Literal, K.Ident, K.NtIdent, K.Lifetime, K.NtLifetime, K.DocComment, K.Eof], _, returnNone],
+    [variants(K, "Le|EqEq|Ne|Ge|AndAnd|OrOr|Tilde|PlusEq|MinusEq|StarEq|SlashEq|PercentEq|CaretEq|AndEq|OrEq|ShlEq|ShrEq|At|DotDotDot|DotDotEq|Comma|Semi|PathSep|RArrow|LArrow|FatArrow|Pound|Dollar|Question|OpenParen|CloseParen|OpenBrace|CloseBrace|OpenBracket|CloseBracket|OpenInvisible|CloseInvisible|Literal|Ident|NtIdent|Lifetime|NtLifetime|DocComment|Eof"), _, returnNone],
 ]);
 
 export function glue(self: Token, joint: Token): Option<Token> {

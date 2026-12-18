@@ -7,7 +7,7 @@ export type Span = {lo:number; hi:number};
 // Opaque types only used by variants outside the selected parse path.
 declare const opaque: unique symbol;
 type Opaque<T> = {readonly [opaque]: T};
-export type InvisibleOrigin = Opaque<"InvisibleOrigin">;
+export type MetaVarKind = Opaque<"MetaVarKind">;
 export type ErrorGuaranteed = Opaque<"ErrorGuaranteed">;
 export type Ident = Opaque<"Ident">;
 export type AttrStyle = Opaque<"AttrStyle">;
@@ -111,4 +111,24 @@ export function pairRules<R extends Tagged>(
       throw new Error("missing pair payload");
     return {tag:action.tag,first:Symbol.intern(action.prefix+String(right.first)),second:right.second} as Extract<R,{tag:number;first:string;second:unknown}>;
   };
+}
+
+// Exhaustive two-arm matches with either a constant or a unary payload handler.
+export function matchBool<T extends Tagged>(value:T, first:number|number[], yes:boolean,
+    last:number,no:boolean|((arg:Extract<T,{value:unknown}>["value"])=>boolean)):boolean {
+  const key=tag(value);
+  if (typeof first==="number" ? key===first : first.includes(key)) return yes;
+  if (key!==last) throw Error("unmatched variant");
+  if (typeof no==="boolean") return no;
+  if (typeof value!=="object" || !("value" in value)) throw Error("missing payload");
+  return no(value.value as Extract<T,{value:unknown}>["value"]);
+}
+
+export function variants(kinds:Record<string,string|number>,pattern:string):number[] {
+  const ids=new Map(Object.entries(kinds));
+  return pattern.split("|").map(name=>{
+    const key=ids.get(name);
+    if (typeof key!=="number") throw Error("unknown variant "+name);
+    return key;
+  });
 }

@@ -4091,3 +4091,7 @@ token.rs 片段相似度 60.69%。80 檔 strict 和 15 項測試通過。ast-tok
 初版 53.93%。保留陣列 tuple 的候選 60.13% 但 ARM64 Native AOT causes 24。採用具名欄位、具體 Token 和迴圈外的兩個結果變數。共用 Result 包裝的預檢為 59.26%、causes 1。此片段直接傳遞成功值，Err 拋出 SyntaxError，保留 Ok 和 Err 呼叫。省略來源地圖、診斷提示和復原，遇到多餘、錯配或未閉合分隔符即拒絕。最終片段相似度 60.62%。
 
 84 檔 strict、8 個測試檔共 48 項通過。ARM64 Native AOT causes 0、unknown 0、guarded 0、proven 118。ARM64 Bun、原生檔和 QEMU x64 Bun 對 examples/hello.rs 及中文 emoji 範例一致，分別從樹中讀出 Hello, world! 和中👩🏽‍💻，字串結束位置為 40 和 41。測試以固定樹位置檢查範例，讀取器本身不依賴範例結構。仍需翻譯 TokenCursor、parser 和後續編譯階段。
+
+### 從 Delimiter 還原開閉 token
+
+翻譯 InvisibleOrigin、兩個 skip、is_delim 和 as_open_token_kind、as_close_token_kind。MetaVarKind 暫作不透明型別。直接 switch 使 token.rs 片段降到 55.51%。沿用 match 並把 glue 長串聯集模式保留為以 | 分隔的名稱，啟動時解析為數字，達 60.55%。以列舉物件動態取值會出現一筆原因，用 Map 對應後消除。涵蓋三組可見分隔符、ProcMacro 隱形分隔符、EOF 和原有標點合併。五項測試與 84 檔 strict 通過。token-methods 與 tree 的 ARM64 Native AOT causes 0，與 QEMU x64 Bun 結果相同。

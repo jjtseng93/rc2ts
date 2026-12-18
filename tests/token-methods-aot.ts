@@ -1,4 +1,4 @@
-import { Token, TokenKind as K, IdentKind, Delimiter, open_delim, close_delim, is_punct, glue } from "../output/rustc_ast/src/token.partial";
+import { InvisibleOrigin, as_open_token_kind, as_close_token_kind, is_delim, skip, Token, TokenKind as K, IdentKind, Delimiter, open_delim, close_delim, is_punct, glue } from "../output/rustc_ast/src/token.partial";
 
 const a={lo:1,hi:2}, b={lo:2,hi:3};
 const first=Token.new(K.Minus,a), second=Token.new(K.Gt,b);
@@ -12,3 +12,5 @@ if (!lifetime) throw Error("lifetime");
 const k=lifetime.kind;
 if (typeof k!=="number" && k.tag===K.Lifetime) console.log(k.first,joined.kind);
 else throw Error("kind");
+if(!is_delim(as_open_token_kind(Delimiter.Brace)) || as_close_token_kind(Delimiter.Bracket)!==K.CloseBracket) throw Error("conversion");
+if(skip(Delimiter.Parenthesis) || !skip({tag:Delimiter.Invisible,value:InvisibleOrigin.ProcMacro})) throw Error("skip");

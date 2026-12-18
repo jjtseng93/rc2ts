@@ -76,18 +76,18 @@ export async function tokenFragment() {
   const index=moduleIndex(root,output);
   const tokens=rustTokens(await Bun.file(file).text());
   const types = new Map(["rustc_span::ErrorGuaranteed","rustc_span::Symbol","rustc_span::Span",
-    "rustc_span::Ident","crate::ast::AttrStyle","self::InvisibleOrigin"].map(path=>{
+    "rustc_span::Ident","crate::ast::AttrStyle","self::MetaVarKind"].map(path=>{
       const segments=path.split("::");
       return [segments.at(-1)!,index.resolvePath(file,segments)] as const;
     }));
-  const fragment=dataFragment(tokens,["CommentKind","LitKind","IdentKind","TokenKind","Delimiter"],["Token","Lit"],target,path=>{
+  const fragment=dataFragment(tokens,["CommentKind","LitKind","IdentKind","TokenKind","Delimiter","InvisibleOrigin"],["Token","Lit"],target,path=>{
     const def=index.resolvePath(file,path);
     if (!def && path.join("::")==="u8") return "u8";
     const expected=def && types.get(def.name);
     if (!def || !expected || def.file!==expected.file || def.inline.join("::")!==expected.inline.join("::"))
       throw new SyntaxError("無法確認來源 "+path.join("::"));
     return def.name;
-  },["match","Some","None","tag","cases","pairRules","_","returnNone","Span"],new Set(["Token"]));
+  },["match","matchBool","Some","None","tag","cases","variants","pairRules","_","returnNone","Span"],new Set(["Token"]));
   const methods=tokenMethods(tokens);
   const ts=fragment.ts+"\n"+methods.ts;
   const report=checkSimilarity("rustc_ast/src/token.rs 片段",fragment.source+"\n"+methods.source,ts);

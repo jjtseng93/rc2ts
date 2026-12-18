@@ -56,6 +56,58 @@ export function tokenMethods(tokens:string[]) {
     lines.push("    ], K."+from+", Delimiter."+to+", None);","}");
   }
 
+  const [isDelim]=methods("TokenKind",["is_delim"]);
+  const checks=parts(isDelim.body,"||").map(call=>{
+    requirePattern(["open_delim","close_delim"].includes(call[2]) &&
+      call.join("")==="self."+call[2]+"().is_some()",call);
+    return call[2]+"(self) !== null";
+  });
+  lines.push("","export function is_delim(self: TokenKindValue) {",
+    "    return "+checks.join(" || ")+";","}");
+
+  for (const [owner,names] of [["InvisibleOrigin",["skip"]],
+    ["Delimiter",["skip","as_open_token_kind","as_close_token_kind"]]] as const) {
+    const variants=tupleFields(item(tokens,"enum",owner).body)!;
+    for (const {head,body} of methods(owner,[...names])) {
+      const name=head[2],predicate=name==="skip";
+      const pending=new Set(variants.keys());
+      const arms=tailMatch(body,body[1]==="*"?"match*self":"matchself");
+      const pairs:string[]=[];
+      let forward="";
+      for (const arm of arms) {
+        const value=arm.value.join("");
+        const keys=parts(arm.pattern,"|").map(p=>{
+          const key=p[2],fields=variants.get(key);
+          requirePattern(p[0]===owner && p[1]==="::" && fields && pending.delete(key),p);
+          if(!fields.length) requirePattern(p.length===3,p);
+          else {
+            requirePattern(fields.length===1 && p.length===6 && p[3]==="(" && p[5]===")",p);
+            const arg=p[4],to=arm.value[0];
+            if(predicate && arg!=="_") {
+              requirePattern(value===arg+".skip()" && fields[0].join("")==="InvisibleOrigin",arm.tokens);
+              forward=owner+"."+key+", skip_origin";
+            } else if(!predicate) {
+              requirePattern(value===to+"("+arg+")" && members.get(to)?.[0]?.join("")===fields[0].join(""),arm.tokens);
+              forward=owner+"."+key+", K."+to;
+            }
+          }
+          return owner+"."+key;
+        });
+        if(forward) {
+          requirePattern(arm===arms.at(-1) && keys.length===1,arm.tokens);
+          continue;
+        }
+        requirePattern(predicate?/^(true|false)$/.test(value):members.get(value)?.length===0 && keys.length===1,arm.tokens);
+        pairs.push((keys.length===1?keys[0]:"["+keys.join(", ")+"]")+", "+(predicate?value:"K."+value));
+      }
+      requirePattern(!pending.size && (predicate || forward),body);
+      lines.push("",(owner==="Delimiter"?"export function "+name:"function "+name+"_origin")+
+        "(self: "+owner+"Value) {",
+        predicate?"    return matchBool(self, "+[...pairs,...(forward?[forward]:[])].join(", ")+");":
+          "    return match(self, [\n        "+pairs.join(",\n        ")+",\n    ], "+forward+", None)!;","}");
+    }
+  }
+
   const [predicate,join]=methods("Token",["is_punct","glue"]);
   const remaining=new Set(members.keys());
   lines.push("","const punct = cases(K, {");
@@ -83,7 +135,7 @@ export function tokenMethods(tokens:string[]) {
       seen.add(k);
       rows.set(key,seen);
     }
-    const first=keys.length===1?"K."+keys[0]:"["+keys.map(key=>"K."+key).join(", ")+"]";
+    const first=keys.length===1?"K."+keys[0]:'variants(K, "'+keys.join("|")+'")';
     let result:string;
     if (wildcard) {
       requirePattern(["returnNone","{returnNone;}"].includes(value.join("")),value);
