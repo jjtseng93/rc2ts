@@ -23,9 +23,10 @@ function describe(result:Result,callOffset?:number,error?:string) {
   const patterns=result?.patterns.map(r=>({...r,provider:r.provider && relative(process.cwd(),r.provider)}));
   const located=!!result?.selected.length && !result.unresolved.length && !error &&
     !!imports?.every(r=>r.provider && !r.error);
-  return {callOffset,error,located,producer:result?.producer,selected:result?.selected,unresolved:result?.unresolved,imports,patterns};
+  const recursiveCalls=result?.recursiveCalls?.map(r=>({...r,file:relative(resolve("compiler"),r.file)}));
+  return {callOffset,error,located,recursiveCalls,producer:result?.producer,selected:result?.selected,unresolved:result?.unresolved,imports,patterns};
 }
-type Site={file:string;offset:number;line:number;path:string;template:boolean;calls:ReturnType<typeof describe>[]};
+type Site={file:string;offset:number;line:number;path:string;template:boolean;via?:{file:string;offset:number;call:number;located:boolean}[];calls:ReturnType<typeof describe>[]};
 const records:Site[]=[];
 for(const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),source=await Bun.file(src).text();
@@ -52,10 +53,22 @@ for(const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
     }
   }
 }
-const missing=records.filter(r=>!r.calls.length || r.calls.some(c=>!c.located));
-const calls=records.flatMap(r=>r.calls),imports=calls.flatMap(c=>c.imports ?? []);
+// A recursive call is already checked and counted by its root. Attach
+// the evidence to its template location without duplicating providers.
+const templates=new Map(records.filter(r=>r.template).map(r=>[r.file+"#"+r.offset,r]));
+for(const {file,offset,calls} of records) for(const [call,result] of calls.entries()) {
+  for(const edge of result.recursiveCalls ?? []) {
+    if(edge.offset===undefined) continue;
+    const site=templates.get(edge.file+"#"+edge.offset);
+    if(site) (site.via??=[]).push({file,offset,call,located:result.located});
+  }
+}
+const missing=records.filter(r=>(!r.calls.length && !r.via?.length) || r.calls.some(c=>!c.located) ||
+  r.via?.some(c=>!c.located));
+const calls=records.flatMap(r=>r.calls.filter(c=>c.callOffset===undefined ||
+  !r.via?.some(v=>v.file===r.file && v.offset===c.callOffset && v.located && c.located))),imports=calls.flatMap(c=>c.imports ?? []);
 const patterns=calls.flatMap(c=>c.patterns ?? []);
-const summary={arch,positions:records.length,templates:records.filter(r=>r.template).length,
+const summary={arch,recursiveTemplates:records.filter(r=>r.via?.length).length,positions:records.length,templates:records.filter(r=>r.template).length,
   missing:missing.length,calls:calls.length,located:calls.filter(c=>c.located).length,
   patternPaths:patterns.length,variants:patterns.filter(r=>r.variant).length,
   imports:imports.length,providers:imports.filter(r=>r.provider).length};

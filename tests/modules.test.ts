@@ -18529,11 +18529,32 @@ test("textual macro recursion follows selected literal calls and stops at cycles
     const at=(call:string)=>idx.resolveMacroInvocationImportsAt(file,source.lastIndexOf(call));
     const result=at("walk!(start");
     expect(result?.selected.map(r=>r.rule)).toEqual([1,2,3]);
+    expect(result?.recursiveCalls?.map(r=>r.offset)).toEqual([source.indexOf("walk!(step"),source.indexOf("walk!(end")]);
     expect(result?.unresolved).toEqual([]);
     expect(result?.imports.map(r=>r.provider)).toEqual([file]);
     expect(at("walk!(loop)")?.unresolved).toHaveLength(1);
     expect(at("walk!(pass")?.selected.map(r=>r.rule)).toEqual([5]);
     expect(at("walk!(skip)")?.imports).toEqual([]);
     expect(at("walk!(range")?.selected.map(r=>r.rule)).toEqual([7,9]);
+  });
+});
+
+test("macro audit links executed recursion without counting unselected templates or duplicating imports",async()=>{
+  const source=`
+    pub struct Item;
+    macro_rules! inspect {
+      (start) => { inspect!(used) };
+      (dead) => { inspect!(unused) };
+      (used) => {{ use crate::Item; }};
+    }
+    fn run() { inspect!(start); }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async root=>{
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"macro-import-audit.ts"),"--macro=inspect","--json"],
+      {cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report).toMatchObject({positions:3,templates:2,recursiveTemplates:1,missing:1,calls:1,located:1,imports:1,providers:1});
+    expect(report.records[0].via).toEqual([{file:"demo/src/lib.rs",offset:source.indexOf("inspect!(start)"),call:0,located:true}]);
+    expect(report.records[1].via).toBeUndefined();
   });
 });

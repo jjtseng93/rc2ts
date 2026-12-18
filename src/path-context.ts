@@ -828,13 +828,12 @@ export function tokenPathContext(t:string[],at:number,includeInvocation=false) {
     t[afterPath+3]==="!" && groupEnd(t,afterPath+1)===afterPath+5
     ? textualBinding(t,afterPath+2,moduleBraces) : undefined;
   const invocation=includeInvocation && macroCall ? {
-    preceding:definition?.preceding,
     callback:callback && {depth:callback.found?.depth,preceding:callback.preceding,
       body:callback.found && t.slice(callback.found.open+1,groupEnd(t,callback.found.open)-1)},
     args:t.slice(afterPath+2,groupEnd(t,afterPath+1)-1),
     body:definition?.found && t.slice(definition.found.open+1,groupEnd(t,definition.found.open)-1),
   } : undefined;
   const valueFrames=shadowDepth===undefined ? undefined : frames.length-shadowDepth;
-  return {path,qualified,binding,macroCall,invocation,attribute:attribute && attribute.kind,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,qualified,binding,macroCall,invocation,preceding:definition?.preceding,attribute:attribute && attribute.kind,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

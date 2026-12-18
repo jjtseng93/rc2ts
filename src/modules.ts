@@ -8114,7 +8114,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const name=path.at(-1)!;
     // A #[macro_use] module exports its textual macros only after the
     // declaration. A later local macro_rules shadows earlier modules.
-    const preceding=context.invocation?.preceding;
+    const preceding=context.preceding;
     if(path.length===1 && preceding) for(let i=preceding.length-1;i>=0;i--) {
       const entry=preceding[i];
       let owner=from;
@@ -8152,9 +8152,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const {args,callback}=context.invocation;
     const receiver=root.callback && args.length===2 && args[1]==="!" ?
       invocationDefinition(base,scope,{...context,path:[identifierName(args[0])],textual:callback?.depth,
-        invocation:{...context.invocation,preceding:callback?.preceding,body:callback?.body}}) : undefined;
+        preceding:callback?.preceding,invocation:{...context.invocation,body:callback?.body}}) : undefined;
     const textual=context.path.length===1 && (context.textual!==undefined ||
-      scope.localMacros.get(context.path[0])===root || context.invocation.preceding?.some(entry=>
+      scope.localMacros.get(context.path[0])===root || context.preceding?.some(entry=>
         scope.macroUseModules?.get(entry.name)?.localMacros.get(root.name)===root));
     return invocationImports(scope,root,args,context.frames,{receiver,textual});
   }
@@ -8170,8 +8170,36 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   type PatternQuery={original:string;matches:(Resolved|undefined)[]};
+  // Match the complete source arm, never just the macro spelling. If
+  // two definitions are indistinguishable, leave the source offset unknown.
+  const armOffsets=new Map<string,number[]|undefined>();
+  function ruleOffsets(file:string,name:string,rule:Rule) {
+    const key=JSON.stringify([file,name,rule]);
+    if(armOffsets.has(key)) return armOffsets.get(key);
+    const offsets:number[]=[],raw=rustTokens(readFileSync(file,"utf8"),false,offsets);
+    const starts:number[]=[];
+    for(let i=0;i<raw.length;i++) {
+      if(raw[i]!=="macro_rules" || raw[i+1]!=="!" || identifierName(raw[i+2])!==name) continue;
+      const end=groupEnd(raw,i+3);
+      for(let j=i+4;j<end-1;) {
+        if(!["(","[","{"].includes(raw[j])) break;
+        const arrow=groupEnd(raw,j);
+        if(raw[arrow]!=="=>" || !["(","[","{"].includes(raw[arrow+1])) break;
+        const after=groupEnd(raw,arrow+1);
+        if(arrow-j-2===rule.pattern.length && after-arrow-3===rule.expansion.length &&
+           rule.pattern.every((s,k)=>s===raw[j+1+k]) && rule.expansion.every((s,k)=>s===raw[arrow+2+k]))
+          starts.push(arrow+2);
+        j=after+Number([";",","].includes(raw[after]));
+      }
+    }
+    const result=starts.length===1 ? offsets.slice(starts[0],starts[0]+rule.expansion.length) : undefined;
+    armOffsets.set(key,result);
+    return result;
+  }
+
   function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[],
     {query,receiver,expression,textual}:{query?:PatternQuery;receiver?:SymbolDef;expression?:string[];textual?:boolean}={}) {
+    const recursiveCalls:{file:string;offset?:number;macro:string;rule:number}[]=[];
     const emitted:{macro:string;rule:number;count:number}[]=[];
     const original=query?.original ?? expression?.[0];
     const patterns:{macro:string;rule:number;path:string[];provider?:string;enumName?:string;variant?:string;error?:string}[]=[];
@@ -8190,15 +8218,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const origin=macroOrigin(def.owner.crate,scope.crate);
       const captures:{name:string;start:number;length:number}[]=[];
       const choice=selectImportRule(rules,input,origin==="crate" ? "$crate" : origin,
-        (name,start,length)=>captures.push({name,start,length}),original);
+        (name,start,length)=>captures.push({name,start,length}),original,textual && def===root ? def.name : undefined);
       if(!choice) { unresolved.add(macro); return; }
       selected.push({macro,rule:choice.rule});
       if(expression) {
         const count=emittedArgument(choice.tokens,expression,scope.crate.cfg);
         if(count) emitted.push({macro,rule:choice.rule,count});
       }
-      const recursive=textual && def===root ? {name:def.name,captures} : undefined;
-      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original,recursive);
+      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original,choice.recursive);
       if(!query) imports.push(...importRows(scope,macro,choice.rule,uses,outer));
       const p=rules[choice.rule-1].pattern;
       const output=original ? choice.tokens.map(t=>t===argumentMarker ? original : t) : choice.tokens;
@@ -8227,7 +8254,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       active.add(key);
       for(const call of calls) {
         if(query && !call.args.includes(argumentMarker)) continue;
-        if(call.recursive) {
+        if(call.recursive!==undefined) {
+          const file=def.owner.file;
+          const offset=ruleOffsets(file,def.name,rules[choice.rule-1])?.[call.recursive];
+          recursiveCalls.push({file,offset,macro,rule:choice.rule});
           visit(def,call.args,depth+1);
           continue;
         }
@@ -8242,7 +8272,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if(!producer) visit(root,args,0);
     else if(root.callbackArgs && receiver?.kind==="macro") visit(receiver,root.callbackArgs,0);
     else unresolved.add(producer);
-    return {selected,imports,patterns,unresolved:[...unresolved],...(producer && {producer}),...(expression && {emitted})};
+    return {selected,imports,patterns,...(recursiveCalls.length && {recursiveCalls}),unresolved:[...unresolved],...(producer && {producer}),...(expression && {emitted})};
   }
 
   function resolveMacroRuleImports(file:string,path:string[]) {
