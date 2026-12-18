@@ -243,7 +243,7 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 ### 跨作業系統查詢
 
-翻譯、`src/import-audit.ts` 及 `tests/callback-audit.ts` 都接受 `--target-os=windows` 或 `--target-os=linux`，可搭配 `--arch=arm64` 或 `--arch=x64`。省略時沿用執行 Bun 的系統。Windows 使用 MSVC 設定，Linux 沿用本機 Linux 的 libc，從其他系統指定 Linux 時選用 GNU。此選項用來選擇 Rust 的 cfg 分支、目標 ABI 及依賴。執行 Windows 系統呼叫仍需要對應的執行環境。
+翻譯、`src/import-audit.ts` 及 `tests/callback-audit.ts` 都接受 `--target-os=macos`、`--target-os=windows` 或 `--target-os=linux`，可搭配 `--arch=arm64` 或 `--arch=x64`。省略時沿用執行 Bun 的系統。macOS 使用 Apple Darwin 目標與空的 target_env，Windows 使用 MSVC 設定，Linux 沿用本機 Linux 的 libc，從其他系統指定 Linux 時選用 GNU。此選項用來選擇 Rust 的 cfg 分支、目標 ABI 及依賴。執行 macOS 或 Windows 系統呼叫仍需要對應的執行環境。
 
 在 `src/import-audit.ts` 的稽核指令中，搭配 `--target-os=windows --arch=x64` 或 `--target-os=windows --arch=arm64`，並透過 `--registry` 提供鎖檔對應的 Windows 套件。只查編譯器入口時使用 `--crate-root=rustc_driver`。改用 `--compiler-targets` 會額外檢查 GCC 工具與測試，目前這些目標直接引用 Unix 專用 API，Windows 下會回報 3 筆未解析匯入。
 

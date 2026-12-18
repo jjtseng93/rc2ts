@@ -3568,3 +3568,9 @@ ARM64 和 x64 的測試設定都能定位 r#ref 內的兩個 use 和 Reference �
 macOS 的 profiling.rs 查找 libc::PROC_PIDTASKINFO 時，libc 0.2.191 的多個 pub use 會彼此查找模組前綴，單一查詢超過十萬次仍未完成。現在只在同一次查詢內共用尚待驗證的模組路徑。若有重用，會逐一重新檢查同名衝突與可見性，直到沒有新路徑或更寬的可見性才寫入快取，最後重查原名稱。x64 探針在 11,092 次查找後找到常數。
 
 循環、可見性與競爭來源三項測試共 55 個斷言通過。Linux ARM64 的整樹匯入報告未變。Linux ARM64 和 x64 各重建 43 個完整 TS，輸出樹和 2,234 筆診斷均與修改前相同，未重跑 Native AOT。
+
+## 2026-12-18 · macOS 條件匯入（已解決目前兩架構的整樹稽核）
+
+compiler/rustc_data_structures/src/profiling.rs 的 macOS 分支使用 std::mem 及六個 libc 名稱。現在可明確指定 --target-os=macos 選取 Apple Darwin 依賴、Unix 分支、Apple vendor 與空的 target_env，並補上 x64 的原子操作與 CPU 條件。
+
+--compiler-targets 稽核在 ARM64 走訪 2,264 檔，在 x64 走訪 2,275 檔，兩邊失敗數皆為 0。測試篩選通過 126 項、2,298 個斷言，嚴格型別檢查通過 313 檔。本次只驗證來源解析，未完整模擬 Apple CPU 特性，未執行 macOS 二進位檔或新增 compiler TS 產物。

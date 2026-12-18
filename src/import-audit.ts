@@ -76,7 +76,7 @@ export async function auditTree(source: string, macroFiles?: Parameters<typeof m
   // target must never introduce a binding or clear a failure here.
   let comparisonError:{targetOS:string;reason:string}|undefined;
   if (entries.size) {
-    const targetOS=profile.targetOS==="windows" ? "linux" : "windows";
+    const targetOS=profile.targetOS==="linux" ? "windows" : "linux";
     const matches=new Map<string,ImportRecord[]>();
     try {
       index(targetOS).audit({entries,binding(entry,r,u,block) {

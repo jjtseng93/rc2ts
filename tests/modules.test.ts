@@ -13956,6 +13956,46 @@ test("macro path queries keep ambiguity local to the invoking block",async()=>{
   });
 });
 
+test("macOS imports select Apple ABI flags, Darwin manifest sections and the profiling branch",async()=>{
+  const os=sourceOptions(["--target-os=macos"]).targets.targetOS;
+  const profile=readFileSync("compiler/rustc_data_structures/src/profiling.rs","utf8");
+  const start=profile.indexOf('target_os = "macos" =>');
+  const offset=profile.indexOf("proc_pidinfo,",start);
+  expect(offset).toBeGreaterThan(0);
+  await fixture({
+    "demo/Cargo.toml":manifest+`
+[target.'cfg(all(unix, target_vendor = "apple", target_env = ""))'.dependencies]
+apple="1"
+[target.'cfg(target_env = "gnu")'.dependencies]
+gnu="1"
+[target.aarch64-apple-darwin.dependencies]
+arm_sdk="1"
+[target.x86_64-apple-darwin.dependencies]
+x64_sdk="1"`,
+    "demo/src/lib.rs":`#[cfg(target_os="macos")] use apple::Task;
+      #[cfg(target_env="gnu")] use gnu::Task;`,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs");
+    for (const arch of ["arm64","x64"]) {
+      const flags=hostCfg(arch,os);
+      expect(targetTriple(flags)).toBe((arch==="x64" ? "x86_64" : "aarch64")+"-apple-darwin");
+      for (const flag of ["target_os=macos","unix","target_family=unix","target_vendor=apple","target_env=",
+        "target_has_atomic=128","target_c_char=i8","target_c_long=i64"]) expect(flags.has(flag)).toBeTrue();
+      expect(flags.has("target_feature=cmpxchg16b")).toBe(arch==="x64");
+      const index=moduleIndex(root,out,flags);
+      const query=(name:string)=>index.resolvePath(file,[name]);
+      expect(query("Task")?.external).toEqual(["apple","Task"]);
+      expect(query("gnu")).toBeUndefined();
+      expect(query("arm_sdk")?.kind).toBe(arch==="arm64" ? "external" : undefined);
+      expect(query("x64_sdk")?.kind).toBe(arch==="x64" ? "external" : undefined);
+      const cfgIndex=(target:string)=>moduleIndex("compiler","output",hostCfg(arch,target));
+      const name="compiler/rustc_data_structures/src/profiling.rs";
+      expect(cfgIndex("macos").resolveImportAt(name,offset)?.path).toEqual(["libc","proc_pidinfo"]);
+      for (const target of ["linux","windows"]) expect(cfgIndex(target).resolveImportAt(name,offset)).toBeUndefined();
+    }
+  });
+});
+
 test("Windows MSVC targets select the correct ABI, cfg imports and per-architecture dependencies",async()=>{
   expect(isSourceOption("--target-os=windows")).toBe(true);
   expect(()=>sourceOptions(["--target-os=windows","--target-os=linux"])).toThrow("一個目標作業系統");
