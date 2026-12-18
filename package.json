@@ -2,11 +2,28 @@
   "name": "@drxiaozhi/rustc",
   "version": "0.1.0",
   "description": "A TypeScript port of the Rust compiler, powered by Bun.",
-  "license": "(MIT AND (Apache-2.0 OR MIT))",
   "private": false,
   "publishConfig": {
     "access": "public"
   },
+  "license": "(MIT AND (Apache-2.0 OR MIT))",
+  "author": "Dr. John (醫者小智)",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/jjtseng93/rc2ts.git"
+  },
+  "homepage": "https://github.com/jjtseng93/rc2ts",
+  "bugs": {
+    "url": "https://github.com/jjtseng93/rc2ts/issues"
+  },
+  "keywords": [
+    "bun",
+    "rust",
+    "rustc",
+    "compiler",
+    "typescript",
+    "transpiler"
+  ],
   "type": "module",
   "bin": {
     "rustc": "rustc.ts"
