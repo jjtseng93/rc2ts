@@ -1,6 +1,8 @@
 import {ParseSess} from "./parse-compat";
 import {Parser} from "../output/rustc_parse/src/parser/item.partial";
 import type {Crate} from "../output/rustc_ast/src/ast.partial";
+import type {Span} from "./parse-compat";
+
 export * as ast from "../output/rustc_ast/src/ast.partial";
 export {None} from "./compat";
 export {StripTokens} from "../output/rustc_parse/src/lexer/mod.partial";
@@ -15,6 +17,7 @@ export class CompilerInput {
 }
 
 export class Session {
+  dcx(){return new Diagnostics();}
   readonly psess=new ParseSess();
   readonly opts={unstable_opts:{crate_attr:[] as string[]}};
   readonly timings=new Map<string,number>();
@@ -39,3 +42,16 @@ export const rustc_builtin_macros={cmdline_attrs:{
     if(attrs.length)throw Error("unsupported -Zcrate-attr");
   }
 }};
+
+class Diagnostic {
+  constructor(private readonly span:Span,private message:string){}
+  with_span_label(span:Span,msg:string){
+    this.message+=" ("+msg+" at "+span.lo+")";
+    return this;
+  }
+  emit_err(){return new SyntaxError(this.message+" at "+this.span.hi);}
+}
+class Diagnostics {
+  struct_span_err(span:Span,msg:string){return new Diagnostic(span,msg);}
+  span_err(span:Span,msg:string){return this.struct_span_err(span,msg).emit_err();}
+}

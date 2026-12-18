@@ -136,9 +136,7 @@ function render(name:string,b:Tokens) {
     ...indent(emit(first.body.slice(0,top(first.body,";",top(first.body,";")+1)+1))),
     "    return "+expr(parts(first.body,";").pop()!)+";","} else {",
     "    if (is_delim(parser.token.kind) || parser.token.kind === token.Eof) return invalid();",
-    "    op = parser.look_ahead(1, kleene_op);",
-    "    if (op === None || op === KleeneOp.ZeroOrOne) return invalid();",
-    ...indent(emit(sep.body.slice(0,optional)).map(l=>l.replace("let token =","let separator ="))),
+    ...indent(emit(sep.body.slice(0,optional)).map(l=>l.replace("let token =","let separator =")).flatMap(l=>l==="let kleene = parser.token;"?[l,"op = kleene_op(kleene);","if (op === None || op === KleeneOp.ZeroOrOne) return invalid();"]:[l])),
     "    return "+expr(sep.body.slice(err.end)).replace("separator: token,","separator,")+";","}"];
   return {selected,code};
 }

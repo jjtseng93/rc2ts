@@ -4292,3 +4292,22 @@ bun tests/quoted-aot.ts /tmp/println.rs
 保留 check_emission 呼叫後通過相似度門檻。兩處呼叫 entire 時原生分析無法確認 DelimSpan，將檢查集中到共用函式後 causes 從 3 降至 0。片段相似度 macro_rules.rs 60.10%、ast.rs 60.39%、rustc_parse/lib.rs 63.29%。測試中刻意縮短上游錯誤訊息會降至 59.79% 並觸發阻擋，改用等長文字驗證來源修改能傳到產物。
 
 `bun tests/rules-aot.ts /tmp/println.rs` 和預設 forward 範例的規則摘要在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 一致。未測 x64 原生 AOT。163 檔嚴格型別檢查通過，25 個測試檔共 133 項通過。parser、passes、mbe、quoted、rules 五個 ARM64 原生入口 causes 均為 0，rules 的 unknown 和 guarded 均為 0、proven 459。
+
+### 函式式巨集匹配與 tt 捕捉（部分解決）
+
+`macro_parser.rs` 片段加入 MatcherPos、TtParser 的逐步匹配、歧義檢查與具名綁定。`macro_rules.rs` 片段加入 WhichMatcher、Tracker、NoopTracker、try_match_macro 和避免空重複造成無限迴圈的檢查。每次嘗試新規則從同一份不可變 token stream 建立獨立 parser。相容層在共享的捕捉內容需要修改時複製序列。目前只支援 tt，識別字以根語境的名稱查找，沒有完整 hygiene、特性檢查、診斷恢復與 doc comment 解糖。匹配器能區分 raw 與一般識別字的 token，但 lexer 尚未把 r#word 轉為 raw 識別字，直接輸入會出現 unsupported token 6。
+
+初版匹配器片段相似度 54.70%。保留 Rc、Cow、ControlFlow 和原有方法的呼叫形式後，macro_parser.rs 片段 60.50%，macro_rules.rs 片段 60.62%。兩個 parser 路徑共用 look_ahead 時有兩個回呼目標。quoted.rs 在分隔符後直接讀取運算子，片段 62.36%。無效運算子會中止，不回復游標。MatcherLoc 改用一致的欄位順序，讀取具名綁定時依照 matcher 的宣告順序查 Map，避免迭代異質鍵值對。六個 ARM64 原生入口 parser、passes、mbe、quoted、rules、match 的 causes 均為 0。match 的 unknown 和 guarded 均為 0、proven 673。166 檔嚴格型別檢查與 25 個測試檔 138 項通過，未重跑整個 compiler 的匯入盤點。
+
+```sh
+bun src/macro-parser-fragment.ts
+bun src/quoted-fragment.ts
+bun src/macro-rules-fragment.ts
+bun src/macro-source.ts ../rust/library/std/src/macros.rs println > /tmp/println.rs
+bun tests/match-aot.ts /tmp/println.rs examples/hello.rs
+bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json tests/match-aot.ts --outfile /tmp/rc2ts-match
+/tmp/rc2ts-match /tmp/println.rs examples/hello.rs
+/tmp/rc2ts-match examples/rules.rs examples/forward.rs
+```
+
+ARM64 Bun、ARM64 原生和 QEMU x64 Bun 的摘要一致。未測 x64 原生 AOT。Hello World 選中索引 1 的規則，arg 捕捉一個字串。forward 的空參數選中索引 0，帶中文與 emoji 的呼叫選中索引 1，捕捉字串、逗號與整組括號共三棵樹。測試入口仍負責載入指定的單一巨集定義，列印的是匹配摘要。尚待翻譯 transcribe.rs，將綁定代回規則右側。

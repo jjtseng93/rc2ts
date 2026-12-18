@@ -1,3 +1,4 @@
+import {matcher} from "./matcher-fragment";
 import {macroUses} from "./mbe-fragment";
 import {resolve} from "node:path";
 import {item,parts,top,matchArms} from "./fragment";
@@ -21,7 +22,7 @@ function locations(t:Tokens) {
       }
     }
     const data=fields.length?"{ "+fields.join(", ")+" }":"null";
-    return "    "+p[0]+": loc<"+data+">()("+JSON.stringify(p[0])+")"+(fields.length?"":"(null)") + ",";
+    return "    "+p[0]+": loc."+p[0]+(fields.length?"<"+data+">":"")+",";
   }),"};","export type MatcherLoc = Variant<typeof MatcherLoc>;"];
 }
 
@@ -138,9 +139,12 @@ function count(t:Tokens) {
 export async function macroParserFragment(input?:string) {
   const path="rustc_expand/src/mbe/macro_parser",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text()),def=item(t,"enum","MatcherLoc"),locs=item(t,"fn","compute_locs"),decls=item(t,"fn","count_metavar_decls");
-  const source=[...macroUses(t,["DocComment","NonterminalKind","Token","TokenKind","Ident","Span","KleeneOp","TokenTree"]),...[def,locs,decls].map(m=>m.tokens.join(" "))];
+  const source=[...macroUses(t,["Cow","ControlFlow","Rc","Parser","Tracker","DocComment","NonterminalKind","Token","TokenKind","Ident","Span","KleeneOp","TokenTree"]),...[def,locs,decls].map(m=>m.tokens.join(" "))];
   const out=['import { DelimSpan, Locs, loc, Variant, Token, TokenKind, Ident, Span, NonterminalKind, Vec, usize, tag, as_open_token_kind, as_close_token_kind } from "'+modulePath(target,resolve(import.meta.dir,"mbe"))+'";',
     'import { KleeneOp, TokenTree } from "../mbe.partial";',"",...locations(def.body),"",...compute(locs.body),"",...count(decls.body),""];
+  const methods=matcher(t,source,modulePath(target,resolve(import.meta.dir,"matcher")));
+  out.unshift(methods[0]);
+  out.push(...methods.slice(2));
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
   return {target,ts,report};

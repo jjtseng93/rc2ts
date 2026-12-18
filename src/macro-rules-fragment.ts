@@ -1,11 +1,126 @@
 import {resolve} from "node:path";
-import {item,parts,top} from "./fragment";
+import {item,parts,top,matchArms} from "./fragment";
 import {groupEnd,rustTokens} from "./rust";
 import {macroUses} from "./mbe-fragment";
 import {modulePath} from "./modules";
 import {checkSimilarity} from "./similarity";
 
 type Tokens=string[];
+function tracker(t:Tokens,source:string[]){
+  const which=item(t,"enum","WhichMatcher"),aliases=item(t,"impl","WhichMatcher");
+  const def=item(t,"trait","Tracker"),impl=item(t,"impl","Tracker");
+  check(impl.head.slice(-2).join("")==="forNoopTracker",impl.head);
+  source.push(which.tokens.join(" "),aliases.tokens.join(" "),def.tokens.join(" "),impl.tokens.join(" "));
+  const variants=parts(which.body).map(v=>v.join(""));
+  const out=["export enum WhichMatcher {",...variants.map(v=>"    "+v+",")];
+  for(const row of parts(aliases.body,";")){
+    const m=row.join("").match(/^pub\(crate\)const(\w+):Self=Self::(\w+)$/);
+    check(m && variants.includes(m[2]),row);
+    out.push("    "+m[1]+" = "+m[2]+",");
+  }
+  out.push("}","","export interface Tracker {");
+  const methods:string[]=[];
+  for(const h of parts(def.body,";")){
+    const f=item(impl.body,"fn",h[1]);
+    function signature(head:Tokens) {
+      const end=groupEnd(head,2);
+      const params=parts(head.slice(3,end-1)).filter(a=>a.at(-1)!=="self");
+      const args=params.map(a=>a.join("").replace("&'matcher[MatcherLoc]","Locs<MatcherLoc>").replace("&'matcher","")
+        .replace("&Parser<'_>","Cow<Parser>").replace("&","").replace(":",": "));
+      return head[1]+"("+args.join(", ")+"): "+(head.slice(end+1).join("").replace("&'staticstr","string")||"void");
+    }
+    out.push("    "+signature(h)+";");
+    const val=f.body.join("");
+    check(!val || /^"[^"]*"$|^Recovery::\w+$/.test(val),f.body);
+    methods.push("    "+signature(f.head).replace(": void","")+" {"+(val?" return "+val.replace("::",".")+"; ":"")+"}");
+  }
+  return [...out,"}","","export class NoopTracker implements Tracker {",...methods,"}",""];
+}
+function matching(t:Tokens,source:string[]) {
+  const f=item(t,"fn","try_match_macro"),b=f.body;
+  const init=parts(b,";"),start=top(b,"for"),open=top(b,"{",start);
+  const trace=top(b,"let",open+2),prep=top(b,";",trace)+1,match=top(b,"match",prep);
+  const arms=top(b,"{",match),cases=matchArms(b.slice(arms+1,groupEnd(b,arms)-1));
+  const end=b.slice(top(b,";",groupEnd(b,open))+1);
+  const apply=b.slice(prep,match);
+  check(init[0].join("")==="letparser=parser_from_cx(psess,arg.clone(),T::recovery())" && init[1].join("")==="letmuttt_parser=TtParser::new()" &&
+    apply.join("")==="track.prepare(WhichMatcher::FOR_FUNC,lhs);letresult=tt_parser.parse_tt(&mutCow::Borrowed(&parser),lhs,track);track.after_arm(&result);" &&
+    cases.map(c=>c.pattern[0]).join()==="Success,Failure,Ambiguity,ErrorReported" && end.join("")==="Err(CanRetry::Yes)",b);
+  const selected=cases.slice(0,3).flatMap(c=>{
+    const i=c.value.indexOf("return");
+    return [...c.pattern,"=>","{",...(i<0?[]:c.value.slice(i,-1)),"}"];
+  });
+  check(selected.join("")==="Success(named_matches)=>{returnOk((i,named_matches));}Failure=>{}Ambiguity=>{returnErr(CanRetry::Yes);}",selected);
+  source.push([...f.head,"{",...init[0],";",...init[1],";",...b.slice(start,trace),...b.slice(prep,arms+1),...selected,"}","}",...end,"}"].join(" "));
+  return [`export function try_match_macro<T extends Tracker>(psess: ParseSess, arg: TokenStream, rules: Vec<MacroRule>, track: T): Result<MatchResult, CanRetry> {
+    let parser = parser_from_cx(psess, arg.clone(), track.recovery());
+    let tt_parser = TtParser.new();
+    let i = 0;
+    for (let rule of rules) {
+        let { lhs } = rule;
+        track.prepare(WhichMatcher.FOR_FUNC, lhs);
+        let result = tt_parser.parse_tt(Cow.Borrowed(parser), lhs, track);
+        track.after_arm(result);
+        switch (result.tag) {
+            case "Success": {
+                let named_matches = result.matches;
+                return Ok(i, named_matches);
+            }
+            case "Failure": break;
+            case "Ambiguity": return Err(CanRetry.Yes);
+        }
+        i++;
+    }
+    return Err(CanRetry.Yes);
+}`,""];
+}
+function repetitions(t:Tokens,source:string[]) {
+  const empty=item(t,"fn","is_empty_token_tree"),checkSeq=item(t,"fn","check_lhs_no_empty_seq");
+  const start=top(empty.body,"{"),end=groupEnd(empty.body,start),rest=empty.body.slice(end+2,-1);
+  const loop=top(rest,"while"),inner=top(rest,"{",loop),arms=top(rest,"{",inner+1);
+  const cases=rest.slice(arms+1,groupEnd(rest,arms)-1);
+  const seq=cases.findIndex((x,i)=>x==="Sequence" && cases[i-1]==="::");
+  const keep=cases.slice(seq-4);
+  const ops=keep.join("").match(/if\(sub_seq.kleene.op==mbe::KleeneOp::(\w+)\|\|sub_seq.kleene.op==mbe::KleeneOp::(\w+)\)/);
+  check(ops && empty.body.slice(0,end).join("")==="ifseq.separator.is_some(){false}" && keep.join("").endsWith("_=>is_empty=false,"),keep);
+  const b=checkSeq.body,err=b.find(x=>x.startsWith('"'));
+  check(err && b.join("").includes("ifis_empty_token_tree(sess,seq)") && b.join("").includes("check_lhs_no_empty_seq(sess,&seq.tts)?"),b);
+  const doc=cases.indexOf("DocComment"),a=cases.lastIndexOf("mbe",doc),z=top(cases,"=>",a);
+  const del=b.indexOf("Delimited")-2,vis=b.indexOf("check_redundant_vis_repetition");
+  check(doc>0 && del>0 && vis>0,b);
+  source.push([...empty.head,"{",...empty.body.slice(0,end+2),...rest.slice(0,arms+1),...cases.slice(a,z+1),"{","}",...keep,...rest.slice(groupEnd(rest,arms)-1),"}","}"].join(" "),[...checkSeq.head,"{",...b.slice(0,top(b,"{",top(b,"{")+1)+1),...b.slice(del,vis),...b.slice(top(b,";",vis)+1),"}"].join(" "));
+  return [`function is_empty_token_tree(sess: Session, seq: mbe.SequenceRepetition): boolean {
+    if (seq.separator !== null) return false;
+    let is_empty = true;
+    for (let tt of seq.tts) {
+        if (tt.tag === "Token" && tag(tt.token.kind) === token.DocComment) continue;
+        if (tt.tag === "Sequence") {
+            let sub_seq = tt.seq;
+            if (sub_seq.kleene.op === mbe.KleeneOp.${ops[1]} || sub_seq.kleene.op === mbe.KleeneOp.${ops[2]}) continue;
+        }
+        is_empty = false;
+    }
+    return is_empty;
+}
+
+function check_lhs_no_empty_seq(sess: Session, tts: Vec<mbe.TokenTree>) {
+    for (let tt of tts) {
+        if (tt.tag === "Delimited") {
+            let del = tt.delimited;
+            check_lhs_no_empty_seq(sess, del.tts);
+        }
+        if (tt.tag === "Sequence") {
+            let seq = tt.seq;
+            if (is_empty_token_tree(sess, seq)) {
+                let sp = delim_span(tt.dspan);
+                let err = sess.dcx().struct_span_err(sp, ${err});
+                throw err.emit_err();
+            }
+            check_lhs_no_empty_seq(sess, seq.tts);
+        }
+    }
+}`,""];
+}
 function check(ok:unknown,t:Tokens):asserts ok {
   if(!ok)throw SyntaxError("不支援的巨集編譯語法 "+t.slice(0,35).join(" "));
 }
@@ -74,37 +189,39 @@ function compile(t:Tokens,source:string[]) {
     "        check_emission(check_rhs(sess, rhs));",
     '        if (lhs_tt.tag !== "Delimited") return dummy_syn_ext();',
     "        let lhs_span = delim_span(lhs_tt.dspan);","        let delimited = lhs_tt.delimited;",
+    "        check_lhs_no_empty_seq(sess, delimited.tts);",
     "        "+binding(compute),
     '        rules.push({tag: "Func", lhs, lhs_span, rhs});',
     "        if (p.check(exp.Eof)) break;",
     "        if (!p.eat(exp_sep)) return dummy_syn_ext();","    }",
-    "    if (!rules.length) {","        let guar = new SyntaxError("+message+");","        return dummy_syn_ext(guar);","    }",
+    "    if (!rules.length) {","        let guar = sess.dcx().span_err(span, "+message+");","        return dummy_syn_ext(guar);","    }",
     "    let expander: MacroRulesMacroExpander = { "+fields(bodyFields.flatMap(p=>[...p,","])).join(", ")+" };","    return expander;","}"];
 }
 
 export async function macroRulesFragment(input?:string) {
   const path="rustc_expand/src/mbe/macro_rules",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text()),def=item(t,"enum","MacroRule"),expander=item(t,"struct","MacroRulesMacroExpander");
-  const source=macroUses(t,["NodeId","Features","exp","Parser","Session","Edition","Ident","Span","MatcherLoc","RulePart","parse_one_tt"]);
+  const source=macroUses(t,["Cow","NamedParseResult","Recovery","ParseSess","TokenStream","TtParser","NodeId","Features","exp","Parser","Session","Edition","Ident","Span","MatcherLoc","RulePart","parse_one_tt"]);
   const func=parts(def.body).find(p=>p[0]==="Func");
   check(func && func[1]==="{",def.body);
   const members=parts(expander.body).filter(p=>["node_id","name","span","rules","macro_rules"].includes(p[0])).flatMap(p=>[...p,","]);
   source.push(def.head.join(" ")+" { "+func.join(" ")+" }",expander.head.join(" ")+" { "+members.join(" ")+" }");
-  const out=['import { ast, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser } from "'+modulePath(target,resolve(import.meta.dir,"rules"))+'";',"",
+  const out=['import { usize, Option, Some, None, Result, MatchResult, ErrorGuaranteed, tree_span, ast, Cow, TokenStream, ParseSess, NamedParseResult, TtParser, Recovery, parser_from_cx, Ok, Err, CanRetry, NodeId, Features, exp, Parser, Session, Edition, Ident, Span, MatcherLoc, RulePart, parse_one_tt, mbe, token, Vec, Locs, tag, span as delim_span, check_emission, dummy_syn_ext, rustc_parse, macro_parser } from "'+modulePath(target,resolve(import.meta.dir,"rules"))+'";',"",
     'export type MacroRule = { tag: "Func", '+fields(func.slice(2,-1)).join(", ")+' };',"",
     "export interface MacroRulesMacroExpander {",...fields(members).map(f=>"    "+f.replace(": bool",": boolean")+","),"}","",
-    ...compile(t,source),""];
+    ...tracker(t,source),...matching(t,source),...compile(t,source),""];
   const eof=item(t,"fn","check_no_eof"),rhs=item(t,"fn","check_rhs");
   const message=eof.body.find(x=>x.startsWith('"')),error=rhs.body.find(x=>x.startsWith('"'));
   check(message && error && eof.body.join("").startsWith("ifp.token==token::Eof{leterr_sp=p.token.span.shrink_to_hi();") &&
     rhs.body.join("").startsWith("match*rhs{mbe::TokenTree::Delimited(..)=>Ok(()),"),eof.body);
   source.push(eof.tokens.join(" "),rhs.tokens.join(" "));
-  out.push("function check_no_eof(sess: Session, p: Parser, msg: string): SyntaxError | null {",
+  out.push("function check_no_eof(sess: Session, p: Parser, msg: string): Option<ErrorGuaranteed> {",
     "    if (p.check(exp.Eof)) {","        let err_sp = Span.shrink_to_hi(p.token.span);",
-    '        let guar = new SyntaxError('+message+'+" at "+err_sp.hi+" ("+msg+")");',
-    "        return guar;","    }","    return null;","}","",
-    "function check_rhs(sess: Session, rhs: mbe.TokenTree) {",
-    '    if (rhs.tag !== "Delimited") return new SyntaxError('+error+');',"    return null;","}","");
+    '        let guar = sess.dcx().struct_span_err(err_sp, '+message+').with_span_label(err_sp, msg).emit_err();',
+    "        return Some(guar);","    }","    return None;","}","",
+    "function check_rhs(sess: Session, rhs: mbe.TokenTree): Result<null, ErrorGuaranteed> {",
+    '    if (rhs.tag !== "Delimited") return sess.dcx().span_err(tree_span(rhs), '+error+');',"    return None;","}","");
+  out.push(...repetitions(t,source));
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
   return {target,ts,report};

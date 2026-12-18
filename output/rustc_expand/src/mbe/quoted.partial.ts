@@ -107,11 +107,11 @@ function parse_sep_and_kleene_op(parser: Parser, span: Span, sess: Session): {se
         return {separator: None, kleene: KleeneToken.new(op, token.span)};
     } else {
         if (is_delim(parser.token.kind) || parser.token.kind === token.Eof) return invalid();
-        op = parser.look_ahead(1, kleene_op);
-        if (op === None || op === KleeneOp.ZeroOrOne) return invalid();
         let separator = parser.token;
         parser.bump();
         let kleene = parser.token;
+        op = kleene_op(kleene);
+        if (op === None || op === KleeneOp.ZeroOrOne) return invalid();
         parser.bump();
         return {separator, kleene: KleeneToken.new(op, kleene.span)};
     }
