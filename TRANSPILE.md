@@ -3454,3 +3454,9 @@ Linux ARM64、compiler-targets 和 intersection.rs 入口下，serialize.rs 的�
 serialize.rs 在多變體分支用 variants.len() 或 each_variant 計數。查詢依實際啟用的變體數辨識 `< u8::MAX as usize`，追蹤標籤和最終實作的插值。Linux ARM64 和 x64 各定位 read_u8、emit_u8 各 823 筆，沒有選到 usize 分支。測試使用原版 serialize.rs 搭配空列舉、單變體、兩變體、254 個有效變體加一個停用變體，以及 255 個變體，確認只有最後一組使用 usize。
 
 58 項相關測試、889 項斷言和 313 檔嚴格型別檢查通過。只有查詢變更，未重跑 Native AOT。
+
+### 解碼方法的欄位型別分支（已支援直接參考與一般欄位）
+
+synstructure 的 construct 回呼將欄位交給輔助函式，再用 quote_spanned! 呼叫選定的方法。現在查詢會辨識 syn::Type::Reference 的分支，按保留的欄位分別計數。測試涵蓋命名欄位、元組結構、混合列舉、受限可見性、停用欄位和巢狀參考。Linux ARM64、x64 各定位 10 筆 RefDecodable::decode、5,586 筆 Decodable::decode。63 項測試共 941 項斷言，嚴格型別檢查修正測試的 readonly 陣列後通過 313 檔。未變更翻譯輸出邏輯，未重跑 Native AOT。
+
+Linux ARM64 的 --absolute --expansions 重跑結果為 148 處中 26 處直接定位、97 處樣板共 31,401 筆展開均有來源。前一輪 21,011 筆紀錄逐筆一致。25 處沒有產生紀錄，包含此設定未使用的 size_of、read_usize、emit_usize 分支。

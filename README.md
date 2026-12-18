@@ -255,6 +255,8 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 在 [serialize.rs](compiler/rustc_macros/src/serialize.rs) 中，`add_impl_generic(parse_quote! { #decoder_ty: ::rustc_span::BlobDecoder })` 的約束只屬於 `BlobDecodable`。即使不同 derive 都把結構傳給同一個實作函式，`resolveQuotePathsAt` 仍按加入約束的函式分開查詢。列舉標籤則依啟用的變體數選擇方法，2 至 254 個使用 `read_u8` 和 `emit_u8`，255 個以上使用 `read_usize` 和 `emit_usize`。
 
+解碼方法依欄位最外層的語法選擇。`&T` 與 `&mut T` 會追到 `RefDecodable::decode`，`Option<&T>` 和元組中的參考仍使用 `Decodable::decode`。查詢只計算條件編譯後保留的欄位。
+
 對 [Lift_Generic](compiler/rustc_type_ir_macros/src/lib.rs) 使用的 `parse_quote! { <#param as ::rustc_type_ir::lift::Lift<J>>::Lifted }`，查詢器會追蹤產生的關聯型別，並在展開紀錄中提供 `receiver` 和 `parameter`。例如 [Binder<I, T>](compiler/rustc_type_ir/src/binder.rs) 會記錄 `Binder` 和 `T`。`I` 由訪問器的另一個分支處理。宣告帶預設值的型別參數仍會保留，生命週期與 const 參數則不列入。這項支援限於可追蹤到 `split_for_impl`、型別參數訪問器和最終 `bound_impl` 的樣板。
 
 加上 `--projections --expansions` 可改查 `Self::關聯型別::成員`。例如 [HIR 訪問器](compiler/rustc_hir/src/intravisit.rs) 的 `Self::NestedFilter::INTER` 由 `type NestedFilter: NestedFilter<'v>` 找到 trait 常數宣告。預設型別可以被覆寫，因此這裡不會直接選用 `IgnoreNested` 的值。若在實作中明確寫出 `type TokenStream = TokenStream;`，則沿實作所在作用域的匯入尋找具體型別。查詢標準庫的 `FromIterator` 時需提供 `--library=../rust/library`。

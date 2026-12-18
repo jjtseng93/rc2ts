@@ -1,6 +1,6 @@
 import type {DependencyPins,LockWorkspace} from "./source-options";
 import { renderMarkers } from "./marker-trait";
-import {deriveVariantQuote,deriveGenericQuote,literalQuotePath,deriveHandlers,deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
+import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveParameterQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
 import {leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
@@ -248,7 +248,7 @@ type SymbolDef = {
   derive?:boolean;
   deriveHelpers?:string[];
   deriveHandler?:string[];
-  deriveInput?:{paths:string[][];fields:number;variants:number;typeParams:string[]};
+  deriveInput?:{paths:string[][]} & NonNullable<ReturnType<typeof deriveShape>>;
   proc?: {attribute:boolean; delegate:ReturnType<typeof forwarded>};
   inferred?: string;
   callback?: string[];
@@ -7842,23 +7842,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const qualified=qualifiedMember(raw,pos);
     const absolute=raw[pos-1]==="::";
     if (absolute && !leadingSeparator(raw,pos-1)) return results;
-    const handler=(qualified || absolute) && deriveImplQuote(raw,pos);
+    const handler=qualified && deriveImplQuote(raw,pos);
     const parsed=qualified && raw[pos-3]==="parse_quote";
-    if (handler || parsed || absolute && (deriveGenericQuote(raw,pos) || deriveVariantQuote(raw,pos)) || deriveQuote(raw,pos)) {
+    if (handler || parsed || absolute && absoluteDeriveQuote(raw,pos)) {
       raw[pos]=marker;
       const active=configure(raw,locate(source).crate.cfg,true,true);
       const at=active.indexOf(marker);
       if (at<0) return results;
       active[at]=first;
       const parameters=parsed && deriveParameterQuote(active,at);
-      const generic=absolute && !handler && deriveGenericQuote(active,at);
-      const variant=absolute && !handler && !generic && deriveVariantQuote(active,at);
-      const literal=(handler || generic) && absolute ? literalQuotePath(active,at) : undefined;
-      const quote=variant || (literal && generic ? {mode:"impl",path:literal,handlers:new Set([generic])} :
-        literal && handler ? {mode:"impl",path:literal,handlers:deriveHandlers(active,handler)} :
-        parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
-        handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:deriveHandlers(active,handler)} :
-        deriveQuote(active,at));
+      const direct=absolute ? absoluteDeriveQuote(active,at) : undefined;
+      const quote=direct ?? (parameters && qualified ? {mode:"parameters",path:qualified.trait,handlers:parameters.handlers} :
+        handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:deriveHandlers(active,handler)} : undefined);
       if (!quote) return results;
       const matches=new Map<SymbolDef,boolean>();
       const collectDerives=(scope:Scope)=>{
@@ -7866,7 +7861,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         let invocation=0;
         for (const def of scope.names.values()) {
           const input=def.deriveInput;
-          if (!input || (variant && !variant.accepts(input.variants)) || (!parameters && quote.mode!=="impl" && !input.fields) || (quote.mode==="single" && input.variants!==1) ||
+          if (!input || (direct?.accepts && !direct.accepts(input.variants)) || (!parameters && quote.mode!=="impl" && !input.fields) || (quote.mode==="single" && input.variants!==1) ||
               (quote.mode==="multiple" && input.variants<2)) continue;
           for (const path of input.paths) {
             const id=invocation++;
@@ -7882,13 +7877,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             let item:ReturnType<typeof resolveContext>,error:string|undefined;
             try {
               item=qualified ? qualifiedDeclaration(scope,qualified.trait,qualified.name,[]) : resolveInScope(scope,quote.path);
-              if (!literal && !item?.traitDeclaration) item=undefined;
+              if (!direct?.literal && !item?.traitDeclaration) item=undefined;
             } catch (e) {
               if (!(e instanceof SyntaxError)) throw e;
               error=e.message;
             }
             const ordinary=parameters ? input.typeParams.filter(id=>id!==parameters.excluded) : undefined;
-            const count=ordinary?.length ?? (quote.mode==="impl" ? 1 : input.fields);
+            const count=direct?.reference!==undefined ? (direct.reference ? input.references : input.fields-input.references) :
+              ordinary?.length ?? (quote.mode==="impl" ? 1 : input.fields);
             for (let occurrence=0;occurrence<count;occurrence++) {
               results.push({macro:macro.owner.crate.name+"::"+macro.name,caller:scope.file,inline:scope.inline,
                 target:scope.crate.entry,targetKind:scope.crate.target ?? "primary",receiver:def.name,

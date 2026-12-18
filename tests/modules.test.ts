@@ -16009,3 +16009,34 @@ test("compiler derive tag paths select the actual variant count including the u8
     }
   });
 });
+
+test("derive field paths distinguish outer references from tuples and nested types",async()=>{
+  const source=readFileSync("compiler/rustc_macros/src/serialize.rs","utf8");
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`mod serialize; #[proc_macro_derive(Read)]
+      pub fn read(input: TokenStream) -> TokenStream {
+        helper::MacroResult::into_stream(serialize::type_decodable_derive(input))
+      }`,
+    "macros/src/serialize.rs":source,
+    "library/Cargo.toml":library.replace("library","rustc_serialize"),
+    "library/src/lib.rs":"pub trait Decodable { fn decode(); }",
+    "middle/Cargo.toml":library.replace("library","rustc_middle"),
+    "middle/src/lib.rs":"pub mod ty { pub mod codec { pub trait RefDecodable { fn decode(); } } }",
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\nrustc_serialize={path="../library"}\nrustc_middle={path="../middle"}',
+    "demo/src/lib.rs":`use macros::Read;
+      #[derive(Read)] struct Named<'a> { pub(crate) first: &'a str, second: Option<&'a str>, #[cfg(any())] third: &'a str }
+      #[derive(Read)] struct Tuple<'a>(pub (&'a str,u8), pub &'a mut u8);
+      #[derive(Read)] enum Mixed<'a> { Empty, A(&'a str, u8), B { value: &'a str } }`,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"macros/src/serialize.rs");
+    for (const [path,trait,expected] of [
+      ["::rustc_middle::ty::codec::RefDecodable::decode","RefDecodable",["Named","Tuple","Mixed","Mixed"]],
+      ["::rustc_serialize::Decodable::decode","Decodable",["Named","Tuple","Mixed"]]
+    ] as const) {
+      const calls=idx.resolveQuotePathsAt(file,source.indexOf(path),join(root,"demo/src/lib.rs"));
+      expect(calls.map(x=>x.receiver)).toEqual([...expected]);
+      for (const call of calls) expect(call.item).toMatchObject({name:"decode",traitDeclaration:trait});
+    }
+  });
+});

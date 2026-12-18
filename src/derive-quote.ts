@@ -1,3 +1,4 @@
+import {visibility} from "./use";
 import {turbofish} from "./associated-functions";
 import {configuredMembers,enumBody,groupEnd} from "./rust";
 
@@ -13,16 +14,24 @@ export function deriveHandler(t:string[]) {
   }
 }
 
-function countFields(t:string[],open:number,flags:ReadonlySet<string>) {
+function countFields(t:string[],open:number,flags:ReadonlySet<string>,shape:{fields:number;references:number}) {
   const fields=configuredMembers(t,open+1,groupEnd(t,open)-1,flags,true);
-  let count=0,depth=0;
+  let depth=0;
   for (let i=0;i<fields.length;i++) {
-    if (!depth && (!i || fields[i-1]===",")) count++;
+    if (!depth && (!i || fields[i-1]===",")) {
+      shape.fields++;
+      let j=i;
+      while (fields[j]==="#" && fields[j+1]==="[") j=groupEnd(fields,j+1);
+      // In a tuple struct, pub (T, U) is a public tuple-typed field.
+      if (fields[j]==="pub") j=fields[j+1]==="(" && ["crate","self","super","in"].includes(fields[j+2])
+        ? visibility(fields,j).end : j+1;
+      if (t[open]==="{" && fields[j+1]===":") j+=2;
+      if (fields[j]==="&") shape.references++;
+    }
     if (["[","(","{"].includes(fields[i])) i=groupEnd(fields,i)-1;
     else if (fields[i]==="<") depth++;
     else if (fields[i]===">" && depth) depth--;
   }
-  return count;
 }
 
 // A struct is a single variant in synstructure, including a tuple struct.
@@ -42,23 +51,25 @@ export function deriveShape(t:string[],start:number,flags:ReadonlySet<string>) {
     }
     i=args.next;
   }
+  const shape={typeParams,variants:0,fields:0,references:0};
   if (t[start]==="struct") {
     if (t[i]!=="(") i=enumBody(t,start);
-    return {typeParams,variants:1,fields:i<0 ? 0 : countFields(t,i,flags)};
+    shape.variants=1;
+    if (i>=0) countFields(t,i,flags,shape);
+    return shape;
   }
   const open=enumBody(t,start);
   if (open<0) return;
-  let variants=0,fields=0;
   for (let i=open+1;t[i]!=="}";) {
     if (t[i]==="#") { i=groupEnd(t,i+1); continue; }
-    variants++;
+    shape.variants++;
     i++;
-    if (t[i]==="(" || t[i]==="{") fields+=countFields(t,i,flags);
+    if (t[i]==="(" || t[i]==="{") countFields(t,i,flags,shape);
     while (i<t.length && t[i]!=="," && t[i]!=="}") i=["(","[","{"].includes(t[i]) ? groupEnd(t,i) : i+1;
     if (i>=t.length) return;
     if (t[i]===",") i++;
   }
-  return {typeParams,variants,fields};
+  return shape;
 }
 
 // Recognize an absolute trait call whose interpolations affect only
@@ -241,6 +252,58 @@ function findTokens(t:string[],start:number,end:number,pattern:string,known:Reco
     }
     return {ids,start:i,next:i+words.length};
   }
+}
+
+type LiteralQuote={
+  path:string[];
+  handlers:Set<string>;
+  mode:string;
+  literal?:boolean;
+  reference?:boolean;
+  accepts?:(variants:number)=>boolean;
+};
+
+export function absoluteDeriveQuote(t:string[],pos:number):LiteralQuote|undefined {
+  const path=literalQuotePath(t,pos);
+  if (!path) return deriveQuote(t,pos);
+  const handler=deriveImplQuote(t,pos);
+  if (handler) return {path,handlers:deriveHandlers(t,handler),mode:"impl",literal:true};
+  const generic=deriveGenericQuote(t,pos);
+  if (generic) return {path,handlers:new Set([generic]),mode:"impl",literal:true};
+  return deriveVariantQuote(t,pos) ?? deriveFieldQuote(t,pos) ?? deriveQuote(t,pos);
+}
+
+// A construct callback can select a different method for a syntactic
+// reference field. Follow the selected method through quote_spanned!.
+export function deriveFieldQuote(t:string[],pos:number) {
+  const path=literalQuotePath(t,pos);
+  if (!path || t[pos-2]!=="{" || t[pos-4]!=="quote") return;
+  const functions=deriveFunctions(t);
+  const helper=functions.find(f=>f.open<pos && pos<f.end);
+  if (!helper) return;
+  const select=findTokens(t,helper.open,pos,"let @method = if let syn :: Type :: Reference ( _ ) = @field . ty {",{field:helper.param});
+  if (!select) return;
+  const otherwise=groupEnd(t,select.next-1);
+  if (t[otherwise]!=="else" || t[otherwise+1]!=="{") return;
+  const reference=pos<otherwise;
+  const branch=reference ? select.next-1 : otherwise+1;
+  if (pos!==branch+5 || groupEnd(t,pos-2)!==groupEnd(t,branch)-1) return;
+  const call=findTokens(t,groupEnd(t,otherwise+1),helper.end,"quote_spanned ! { @span => # @method (",select.ids);
+  if (!call || groupEnd(t,call.start+2)!==helper.end) return;
+  const handlers=new Set<string>();
+  for (const fn of functions) {
+    const match=findTokens(t,fn.open,fn.end,"let @body = match @s . variants ( ) {",{s:fn.param});
+    if (!match) continue;
+    const end=groupEnd(t,match.next-1);
+    const construct=". construct ( | @arg , @index | @helper ( @arg ) )";
+    const single=findTokens(t,match.next,end,"[ @variant ] => @variant "+construct,{helper:helper.name});
+    const multiple=single && findTokens(t,single.next,end,"@v "+construct,{helper:helper.name});
+    if (!multiple) continue;
+    const emitted=findTokens(t,end,fn.end,"# @body",match.ids);
+    if (!emitted || deriveImplQuote(t,emitted.start)!==fn.name) continue;
+    for (const name of deriveHandlers(t,fn.name,functions)) handlers.add(name);
+  }
+  if (handlers.size) return {mode:"fields",path,handlers,reference};
 }
 
 // Trace the discriminator through a variants() match. The wildcard arm
