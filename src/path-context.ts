@@ -1,6 +1,6 @@
 import {mappedValues} from "./callback-shape";
 import {namedTraitImpl,indexInherentFunctions,turbofish,type InherentFunctions} from "./associated-functions";
-import {configure,enumBody,expressionEnd,groupEnd,itemEnd,rustTokens} from "./rust";
+import {conditionalEnd,configure,enumBody,expressionEnd,groupEnd,itemEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
 // Collect only groups enclosing the requested token. Completed items in
@@ -424,6 +424,38 @@ function controlShadow(t:string[],start:number,end:number,name:string,body:boole
   return body ? matched : active;
 }
 
+// Expressions with blocks can omit the comma before the next arm.
+function armEnd(t:string[],body:number,end:number) {
+  let after:number|undefined;
+  if (t[body]==="if") after=conditionalEnd(t,body);
+  else if (t[body]==="{") after=groupEnd(t,body);
+  else if (["match","loop","unsafe","async","const","while","for"].includes(t[body])) {
+    const brace=patternEnd(t,body+1,end,["{"]);
+    if (brace<end) after=groupEnd(t,brace);
+  }
+  if (after && ![".","?","[","as"].includes(t[after])) return after;
+  return expressionEnd(t,body,",");
+}
+
+// The scrutinee and sibling arms are outside the pattern's scope.
+function matchShadow(t:string[],open:number,end:number,at:number,name:string) {
+  for (let start=open+1;start<=at;) {
+    while (t[start]==="#" && t[start+1]==="[") start=groupEnd(t,start+1);
+    const pattern=patternEnd(t,start,end-1,["if","=>"]);
+    const arrow=t[pattern]==="if" ? patternEnd(t,pattern+1,end-1,["=>"]) : pattern;
+    if (t[arrow]!=="=>") return false;
+    const body=arrow+1;
+    const next=armEnd(t,body,end-1);
+    if (next<=body) return false;
+    if (at<next) {
+      if (bindsName(t,start,pattern,name,at<pattern ? at : undefined)) return true;
+      return at>pattern && pattern<arrow && controlShadow(t,pattern,Math.min(at,arrow),name,at>arrow);
+    }
+    start=next+Number(t[next]===",");
+  }
+  return false;
+}
+
 function letShadow(t:string[],open:number,at:number,name:string) {
   for (let i=open+1;i<at;i++) {
     if (["(","[","{"].includes(t[i])) { i=groupEnd(t,i)-1; continue; }
@@ -554,7 +586,9 @@ export function tokenPathContext(t:string[],at:number) {
       const count=types.length,previous=calls.length;
       const uses=blockUses(t,open,end,types,calls);
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
-      if (value && (letShadow(t,open,at,first) || closureShadow(t,open,at,first))) shadowDepth=frames.length;
+      if (value && (letShadow(t,open,at,first) || closureShadow(t,open,at,first) ||
+          header.includes("match") && patternEnd(header,i,header.length,["match"])<header.length &&
+          matchShadow(t,open,end,at,first))) shadowDepth=frames.length;
     }
   }
   const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;

@@ -15701,3 +15701,62 @@ test("compiler closure parameters named ty hide the imported module inside expre
     }
   }
 });
+
+test("match bindings shadow imports in guards and arm bodies without leaking to sibling arms",async()=>{
+  const source=`use renamed::parse;
+    fn read(x: Input) {
+      match parse() {
+        Some(parse) if check(parse) => consume(parse),
+        None => parse(),
+        A(ref parse) | B(ref parse) => {
+          consume(parse);
+          { use renamed::other as parse; parse(); }
+          parse::helper();
+        }
+        Record { key: parse } => consume(parse),
+        Record { parse: other } => parse(),
+        C(parse) => if check(parse) { consume(parse) } else { consume(parse) }
+        D => parse(),
+        E(parse) => match x { _ => consume(parse) }
+        F => parse(),
+        G if let Some(parse) = parse() && check(parse) => consume(parse),
+        H => parse(),
+        _ => { parse(); }
+      }
+      parse();
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub fn parse() {} pub mod parse { pub fn helper() {} } pub fn other() {}",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(pos:number)=>idx.resolvePathAt(file,pos);
+    for (const site of source.matchAll(/parse\(\)/g)) {
+      const inner=source.slice(0,site.index).endsWith("as parse; ");
+      expect(at(site.index)?.name).toBe(inner ? "other" : "parse");
+    }
+    expect(at(source.indexOf("parse::helper"))?.name).toBe("helper");
+    for (const site of source.matchAll(/\bparse(?=\)| \})/g)) expect(at(site.index)).toBeUndefined();
+  });
+});
+
+test("compiler match arm ty bindings hide modules in guarded, unbraced and block arms",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,pattern,body] of [
+      ["rustc_mir_build/src/thir/cx/place.rs","Some(ty) => tcx.mk_args","ty.into()"],
+      ["rustc_mir_build/src/thir/cx/place.rs","Some(ty) => {","ty,"],
+      ["rustc_trait_selection/src/error_reporting/infer/mod.rs","Some(ty) if expected","ty =>"]
+    ]) {
+      const file=join(root,path),source=readFileSync(file,"utf8");
+      const start=source.indexOf(pattern),read=source.indexOf(body,start+8);
+      expect(start).toBeGreaterThan(0);
+      expect(read).toBeGreaterThan(start);
+      expect(idx.resolvePath(file,["ty"])?.kind).toBe("mod");
+      expect(idx.resolvePathAt(file,start+5)).toBeUndefined();
+      expect(idx.resolvePathAt(file,read)).toBeUndefined();
+    }
+  }
+});

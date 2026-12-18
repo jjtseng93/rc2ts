@@ -250,7 +250,7 @@ export function configuredMembers(tokens:string[],start:number,end:number,flags:
 
 // A cfg on an if statement controls the entire chain. Braces inside a
 // condition (macro arguments, struct patterns) do not start its body.
-function conditionalEnd(tokens:string[],start:number):number {
+export function conditionalEnd(tokens:string[],start:number):number {
   const next=(i:number)=>{ while (tokens[i]?.startsWith("//")) i++; return i; };
   let i=start;
   while (tokens[i]==="if") {
