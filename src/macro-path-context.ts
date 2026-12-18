@@ -7,7 +7,7 @@ import {configure,groupEnd,rustTokens} from "./rust";
 export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<string>) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   const index=offsets.indexOf(offset),first=raw[index];
-  if (index<0 || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first) || raw[index-1]==="::") return [];
+  if (index<0 || first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first) || raw[index-1]==="::") return [];
   let start=-1;
   for (let i=0;i<index;i++) {
     if (raw[i]!=="macro_rules" || raw[i+1]!=="!" || !["(","[","{"].includes(raw[i+3])) continue;

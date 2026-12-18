@@ -1,8 +1,8 @@
 import { renderMarkers } from "./marker-trait";
-import {deriveHandler,deriveQuote,deriveShape} from "./derive-quote";
+import {deriveHandler,deriveImplQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {macroPathContexts} from "./macro-path-context";
-import {expandedBlockTypes,localEnumAt,pathContext,tokenPathContext} from "./path-context";
+import {expandedBlockTypes,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -500,7 +500,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if ((kind==="struct" || kind==="enum") && derivesAt===i && derivePaths.length && !foreign) {
         if (kind==="struct") def.derivePaths=derivePaths;
         const shape=deriveShape(tokens,end,scope.crate.cfg);
-        if (shape?.fields) def.deriveInput={paths:derivePaths,...shape};
+        if (shape) def.deriveInput={paths:derivePaths,...shape};
       }
       if (foreign && kind==="type" && tokens[end+2]===";") def.foreignType=true;
       // A public use must not silently drop another namespace of the same name.
@@ -7623,14 +7623,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (crate.sourceRoot===root && !inactiveCfg.has(crate.cfg) && existsSync(crate.entry)) visitTarget(crate,visit);
       }
     }
-    if (pos>=0 && raw[pos-1]==="::") {
-      if (raw[pos-2]!=="{" || raw[pos-3]!=="!" || raw[pos-4]!=="quote") return results;
+    const qualified=qualifiedMember(raw,pos);
+    const handler=qualified && deriveImplQuote(raw,pos);
+    if (handler || (pos>=0 && raw[pos-1]==="::")) {
+      if (!handler && (raw[pos-2]!=="{" || raw[pos-3]!=="!" || raw[pos-4]!=="quote")) return results;
       raw[pos]=marker;
       const active=configure(raw,locate(source).crate.cfg,true,true);
       const at=active.indexOf(marker);
       if (at<0) return results;
       active[at]=first;
-      const quote=deriveQuote(active,at);
+      const quote=handler && qualified ? {mode:"impl",path:[...qualified.trait,qualified.name],handlers:new Set([handler])} :
+        deriveQuote(active,at);
       if (!quote) return results;
       const matches=new Map<SymbolDef,boolean>();
       const collectDerives=(scope:Scope)=>{
@@ -7638,7 +7641,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         let invocation=0;
         for (const def of scope.names.values()) {
           const input=def.deriveInput;
-          if (!input || (quote.mode==="single" && input.variants!==1) ||
+          if (!input || (quote.mode!=="impl" && !input.fields) || (quote.mode==="single" && input.variants!==1) ||
               (quote.mode==="multiple" && input.variants<2)) continue;
           for (const path of input.paths) {
             const id=invocation++;
@@ -7653,13 +7656,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             if (!matches.get(macro)) continue;
             let item:ReturnType<typeof resolveContext>,error:string|undefined;
             try {
-              item=resolveInScope(scope,quote.path);
+              item=qualified ? qualifiedDeclaration(scope,qualified.trait,qualified.name,[]) : resolveInScope(scope,quote.path);
               if (!item?.traitDeclaration) item=undefined;
             } catch (e) {
               if (!(e instanceof SyntaxError)) throw e;
               error=e.message;
             }
-            for (let occurrence=0;occurrence<input.fields;occurrence++) {
+            for (let occurrence=0;occurrence<(quote.mode==="impl" ? 1 : input.fields);occurrence++) {
               results.push({macro:macro.owner.crate.name+"::"+macro.name,caller:scope.file,inline:scope.inline,
                 target:scope.crate.entry,targetKind:scope.crate.target ?? "primary",receiver:def.name,
                 invocation:id,occurrence,item,error});
@@ -7670,7 +7673,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       visitCallers(collectDerives);
       return results;
     }
-    if (pos<0 || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return results;
+    if (pos<0 || first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return results;
     if (!raw.some((t,i)=>i<pos && t==="quote" && raw[i+1]==="!" && raw[i+2]==="{" &&
         i+2<pos && pos<groupEnd(raw,i+2))) return results;
     raw[pos]=marker;
@@ -7729,6 +7732,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     });
   }
 
+  function qualifiedDeclaration(from:Scope,path:string[],name:string,frames:Use[][]) {
+    const item=imported(from,{path,local:path.at(-1)!,vis:"",glob:false},frames,new Map(),true)
+      ?? (path.length===1 ? preludeItem(from,path[0]) : undefined);
+    if (!item || item.variant || item.def.kind!=="trait" || !visible(item,from)) return;
+    const trait=item.def;
+    if (trait.traitValues?.has(name)) return pathResult(traitDeclaration(trait,name));
+    if (trait.associatedBounds?.has(name))
+      return pathResult(reference({name,kind:"type",owner:trait.owner,vis:"pub",traitDeclaration:trait.name}));
+  }
+
   function resolveContext(from:Scope,context:NonNullable<ReturnType<typeof pathContext>>) {
     for (const name of context.modules) {
       const next=child(from,name);
@@ -7749,9 +7762,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const type of expandedBlockTypes(configure(tokens,from.crate.cfg,true)))
         recordLocalType(from,call.frame,type.name,type.kind,type.variants,type.methods,type.impls);
     }
-    // Self::Item::method and T::Item::method use bounds declared by
-    // the defining trait. Imports in the caller cannot change those bounds.
     const bounds=parameterBounds(path[0],owner,fn);
+    if (context.qualified) {
+      if (bounds) return;
+      return qualifiedDeclaration(from,path,context.qualified.name,frames);
+    }
+    // Resolve bounds on associated types in the defining trait’s scope.
     const traitSelf=path[0]==="Self" && owner?.[0]==="trait" && path.length===3;
     if (bounds || traitSelf) {
       if (path.length!==2 && path.length!==3) return;

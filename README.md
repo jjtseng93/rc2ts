@@ -217,6 +217,10 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 當 `map` 緊接著把結果交給 `map`、`flat_map`、`filter_map` 或 `and_then` 的回呼時，查詢會檢查前一個閉包直接回傳的 enum 建構式或 `match` 分支。例如 [候選項篩選](compiler/rustc_trait_selection/src/traits/select/mod.rs) 的 `Ok(Some(...))` 與 `Ok(None)` 都指出成功值是 `Option`，因此能定位 `Result<Option<T>, E>` 上的 `transpose`。這項推斷假設上述方法採用標準的回呼語意，僅檢查單層泛型 enum 與名稱來源，尚未驗證完整型別或自訂同名方法的行為。
 
+加上 `--qualified --expansions` 可改查 `<型別 as Trait>::成員`。例如 [SSA 後端](compiler/rustc_codegen_ssa/src/back/write.rs) 使用的 `<B as WriteBackendMethods>::TargetMachine` 會指向 [WriteBackendMethods 的宣告](compiler/rustc_codegen_ssa/src/traits/write.rs)。使用 `resolvePathAt` 時傳入開頭 `<` 的位置。查詢會依匯入、別名、可見性與 prelude 尋找明寫的 trait，回傳關聯型別、常數或方法的宣告。它不檢查接收型別是否符合全部約束，也不選擇實作。這組抽查只計算具名 trait 路徑，尚未計入樣板裡以 `$crate` 開頭的路徑。
+
+`resolveQuotePathsAt` 可追蹤 synstructure 的 `bound_impl` 與 `gen_impl` 尾端直接產生的限定路徑。在產生的方法裡，每個套用 derive 的型別計一次，包含無欄位的 struct。對逐欄位產生的呼叫，仍依實際欄位數計算。
+
 加上 `--projections --expansions` 可改查 `Self::關聯型別::成員`。例如 [HIR 訪問器](compiler/rustc_hir/src/intravisit.rs) 的 `Self::NestedFilter::INTER` 由 `type NestedFilter: NestedFilter<'v>` 找到 trait 常數宣告。預設型別可以被覆寫，因此這裡不會直接選用 `IgnoreNested` 的值。若在實作中明確寫出 `type TokenStream = TokenStream;`，則沿實作所在作用域的匯入尋找具體型別。查詢標準庫的 `FromIterator` 時需提供 `--library=../rust/library`。
 
 在同一指令加上 `--turbofish` 可改查大寫名稱後跟 `::<…>::項目` 的路徑，例如 `rustc_serialize::Encodable::<E>::encode`。這組樣本會保留前面的模組名稱，與一般回呼分開計算。定位成功只代表找到來源，尚未檢查泛型實參是否滿足約束。

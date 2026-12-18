@@ -107,10 +107,43 @@ function blockUses(t:string[],open:number,end:number,types:LocalType[],calls?:Lo
   return d.uses;
 }
 
+// In <Receiver as Trait<Args>>::member the explicit trait determines the
+// declaration. Skip nested projections, const blocks and function types.
+export function qualifiedMember(t:string[],open:number) {
+  if (t[open]!=="<") return;
+  let i=open+1;
+  while (i<t.length && t[i]!=="as") {
+    if ([";",",",">","=",")","}","]"].includes(t[i])) return;
+    if (["(","[","{"].includes(t[i])) i=groupEnd(t,i);
+    else if (t[i]==="<") {
+      const args=turbofish(t,i);
+      if (!args) return;
+      i=args.next;
+    } else i++;
+  }
+  if (i===open+1 || t[i++]!=="as") return;
+  const trait:string[]=[];
+  if (t[i]==="::") { trait.push(""); i++; }
+  do {
+    const name=t[i++];
+    if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(name ?? "")) return;
+    trait.push(name);
+    if (t[i]!=="::") break;
+    i++;
+  } while (i<t.length);
+  if (t[i]==="<") {
+    const args=turbofish(t,i);
+    if (!args) return;
+    i=args.next;
+  }
+  if (t[i]!==">" || t[i+1]!=="::" || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+2] ?? "")) return;
+  return {trait,name:t[i+2],end:i+2};
+}
+
 export function pathContext(source:string,offset:number,flags:ReadonlySet<string>) {
   const offsets:number[]=[],raw=rustTokens(source,false,offsets);
   const index=offsets.indexOf(offset);
-  if (index<0 || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(raw[index]) || raw[index-1]==="::") return;
+  if (index<0 || raw[index]!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(raw[index]) || raw[index-1]==="::") return;
   // Keep the source position through cfg filtering, even when two arms
   // contain identical expressions. This marker cannot be a Rust token.
   const first=raw[index],marker="\0path";
@@ -140,10 +173,11 @@ function implProjection(t:string[],open:number,end:number,name:string) {
 
 export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
-  if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(first) || t[at-1]==="::") return;
-  const path=[first];
+  const qualified=qualifiedMember(t,at);
+  if ((!qualified && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) || t[at-1]==="::") return;
+  const path=qualified?.trait ?? [first];
   let receiverArgs:string[][]|undefined;
-  for (let i=at+1;t[i]==="::";i+=2) {
+  for (let i=at+1;!qualified && t[i]==="::";i+=2) {
     const args=turbofish(t,i+1);
     if (args) {
       i=args.next;
@@ -185,6 +219,6 @@ export function tokenPathContext(t:string[],at:number) {
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
     }
   }
-  return {path,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,qualified,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

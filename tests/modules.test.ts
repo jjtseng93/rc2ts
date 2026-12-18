@@ -14369,3 +14369,94 @@ test("compiler projections resolve visitor and dataflow bounds, macro output and
     }
   }
 });
+
+test("explicit trait paths select declarations across aliases, lexical scopes and nested arguments",async()=>{
+  const source=`use renamed::api::Build as Maker;
+    trait Other { fn make(); }
+    struct Local;
+    impl Local { fn make() {} }
+    fn f<T>() {
+      let _ = <Local as Maker<Vec<(u8, T)>>>::make;
+      let _ = <Local as ::renamed::api::Build<T>>::OK;
+      let _ = <Local as Local>::make;
+      let _ = <Local as Maker<T>>::missing;
+      type Alias = <<T as Maker<T>>::Output as Maker<T>>::Output;
+      { use crate::Other as Maker; let _ = <T as Maker>::make; }
+    }
+    fn shadow<Maker>() { let _ = <T as Maker>::make; }
+    #[cfg(any())] type Disabled = <u8 as Maker<u8>>::Output;
+    macro_rules! table {
+      ($($id:ident: Table<$ty:ty>,)+) => {
+        $(type $id = <$ty as Maker<u8>>::Output;)+
+      }
+    }
+    table!(A: Table<Vec<(u8,T)>>, B: Table<[u16; 2]>,);`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod api;",
+    "library/src/api.rs":"pub trait Build<T> { type Output; const OK: bool; fn make(); }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(text:string)=>index.resolvePathAt(file,source.indexOf(text));
+    const provider={file:join(root,"library/src/api.rs"),traitDeclaration:"Build"};
+    expect(at("<Local as Maker<Vec")).toMatchObject({...provider,kind:"fn",name:"make"});
+    expect(at("<Local as ::renamed")).toMatchObject({...provider,kind:"const",name:"OK"});
+    for (const text of ["<<T as Maker","<T as Maker<T>"]) expect(at(text)).toMatchObject({...provider,kind:"type",name:"Output"});
+    expect(at("<T as Maker>::make")).toMatchObject({file,traitDeclaration:"Other"});
+    expect(index.resolvePathAt(file,source.lastIndexOf("<T as Maker>::make"))).toBeUndefined();
+    for (const text of ["<Local as Local","<Local as Maker<T>","<u8 as Maker"]) expect(at(text)).toBeUndefined();
+    const sites=index.resolveMacroPathsAt(file,source.indexOf("<$ty as"));
+    expect(sites.length).toBe(2);
+    for (const site of sites) expect(site.item).toMatchObject({...provider,name:"Output"});
+  });
+});
+
+test("synstructure final impl quotes refer to one declaration per derived type, including empty structs",async()=>{
+  const source=`#[proc_macro_derive(Walk)]
+    pub fn entry(input: TokenStream) -> TokenStream {
+      helper::MacroResult::into_stream(visit(input))
+    }
+    fn visit(mut shape: synstructure::Structure<'_>) -> TokenStream {
+      let unrelated=quote! { <A as ::api::Factory>::make() };
+      shape.bound_impl(quote!(Walk),quote! {
+        fn walk() { <B as ::api::Factory>::make() }
+      })
+    }`;
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":source,
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub trait Factory { fn make(); }",
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\napi={path="../library",package="library"}',
+    "demo/src/lib.rs":`use macros::Walk as Walkable;
+      #[derive(Walkable)] struct Empty;
+      #[derive(Walkable)] struct Pair(u8,u8);
+      #[derive(Walkable)] enum Either { Left, Right(u8) }
+      struct Other;`,
+  },async(root,out)=>{
+    const index=moduleIndex(root,out),file=join(root,"macros/src/lib.rs");
+    const paths=(needle:string)=>index.resolveQuotePathsAt(file,source.indexOf(needle),join(root,"demo/src/lib.rs"));
+    expect(paths("<A as")).toEqual([]);
+    const calls=paths("<B as");
+    expect(calls.map(x=>x.receiver)).toEqual(["Empty","Pair","Either"]);
+    for (const call of calls) expect(call.item).toMatchObject({file:join(root,"library/src/lib.rs"),traitDeclaration:"Factory"});
+  });
+});
+
+test("SSA qualified paths identify the original associated type declarations",async()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,expr,provider,trait,name] of [
+      ["back/write","<B as WriteBackendMethods>::TargetMachine","write","WriteBackendMethods","TargetMachine"],
+      ["mir/intrinsic","<Bx as BackendTypes>::Value","backend","BackendTypes","Value"]
+    ]) {
+      const file=join(root,"rustc_codegen_ssa/src",path+".rs");
+      const offset=(await Bun.file(file).text()).indexOf(expr);
+      expect(index.resolvePathAt(file,offset)).toMatchObject({
+        name,kind:"type",traitDeclaration:trait,file:join(root,"rustc_codegen_ssa/src/traits",provider+".rs")
+      });
+    }
+  }
+});

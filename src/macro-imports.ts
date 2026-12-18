@@ -58,7 +58,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       const start = pos, kind = pattern[i+3];
       if (kind === "vis") pos = visibility(args,pos).end;
       else if (kind === "lifetime" && args[pos] === "'" && /^\w+$/.test(args[pos+1] ?? "")) pos+=2;
-      else if (kind === "ty" && ([",",";","=>","=","[","{"].includes(pattern[i+4]) ||
+      else if (kind === "ty" && ([",",";","=>","=",">","[","{"].includes(pattern[i+4]) ||
                (i+4 === pattern.length && ["",",",";"].includes(separator)))) {
         const stop = pattern[i+4] ?? (separator || ",");
         let depth = 0;

@@ -3191,3 +3191,15 @@ Windows ARM64 和 x64 的整樹稽核各有 3 筆 unresolved，兩個架構皆�
 `tests/callback-audit.ts --projections --expansions` 掃描到 26 處。Linux 和 Windows 的 ARM64、x64 四組設定都直接定位 24 處，其中 23 處指向 trait 宣告，另 1 處指向 rustc_ast 中 TokenStream 的 new。剩餘 2 處來自 common_visitor_and_walkers 的樣板，在展開 Visitor 後皆指向 rustc_ast_ir 的 VisitorResult::output。這次只改路徑查詢，沒有新增 TS 產物或重跑 Native AOT。42 項相關測試、596 項斷言與 313 檔嚴格型別檢查通過。
 
 Linux 五組設定的整樹匯入稽核結果與前版逐位元組相同，合計涵蓋 2,277 檔，零失敗。
+
+## 顯式指定 trait 的關聯路徑
+
+`resolvePathAt` 現在接受 `<B as WriteBackendMethods>::TargetMachine` 開頭的小於號。可略過巢狀泛型、辨認區塊別名與絕對路徑，回傳 trait 宣告的關聯型別、方法或常數。查詢只證明宣告位置，不判定某個接收型別實作了該 trait。
+
+巨集比對新增以 `>` 結束的 ty 擷取，讓 define_tables 展開的 83 個 EncodeFrom 呼叫能定位。一般 quote 依呼叫位置重播。synstructure 處理函式尾端的 bound_impl、gen_impl 方法樣板每個 derive 型別計一次，空 struct 也有方法。逐欄位的樣板仍按欄位數計算。
+
+`bun tests/callback-audit.ts --qualified --expansions` 搭配 compiler-targets、GCC 建置工具測試入口、標準庫與鎖定來源，共掃到 304 個具名路徑。Linux 直接定位 285 個，Windows 284 個，差異是 apple.rs 第 300 行的 cfg(unix) 分支。兩個系統各有 14 個樣板展開 1,371 筆，全部定位。每個系統的 ARM64、x64 記錄逐筆一致。
+
+仍有 5 個樣板缺乏展開證據，包括兩個巢狀 AST 清單巨集、型別走訪的轉送巨集、查詢產生的 ArenaCached 與 parse_quote 的 Lifted。這組抽查另未計入以 $crate 開頭的 trait 名稱。
+
+Linux 五組整樹匯入稽核 JSON 與前版相同，涵蓋 2,277 檔。兩架構整樹重建的 43 個 TS 產物及 2,234 筆未支援診斷均不變，未重跑 Native AOT。75 項相關測試、816 項斷言及 313 檔嚴格型別檢查通過。

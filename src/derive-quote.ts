@@ -118,3 +118,38 @@ function fieldIteration(t:string[],open:number,structure:string,pos:number,value
     }
   }
 }
+
+// A method in the final bound_impl/gen_impl quote is emitted once per
+// derived type, including unit structs. Do not count helper or field quotes.
+export function deriveImplQuote(t:string[],pos:number) {
+  for (let i=0;i<pos;i++) {
+    if (t[i]!=="fn" || t[i+2]!=="(") continue;
+    const arg=t[i+3]==="mut" ? i+4 : i+3;
+    if (t.slice(arg+1,arg+5).join(" ")!==": synstructure :: Structure") continue;
+    const body=t.indexOf("{",groupEnd(t,i+2));
+    if (body<0 || body>=pos) continue;
+    const end=groupEnd(t,body)-1;
+    if (end<=pos) { i=end; continue; }
+    for (let j=body+1;j<pos;j++) {
+      if (t[j]===t[arg] && t[j+1]==="." && ["bound_impl","gen_impl"].includes(t[j+2]) &&
+          t[j+3]==="(" && groupEnd(t,j+3)===end) {
+        const start=j+4;
+        let q=start;
+        if (t[j+2]==="bound_impl") {
+          if (t[start]!=="quote" || t[start+1]!=="!" || !["(","{","["].includes(t[start+2])) return;
+          const separator=groupEnd(t,start+2);
+          if (t[separator]!==",") return;
+          q=separator+1;
+        }
+        if (t[q]!=="quote" || t[q+1]!=="!" || t[q+2]!=="{" || q+2>=pos || groupEnd(t,q+2)<=pos) return;
+        for (let k=q+3;k<pos;k++) {
+          if (t[k]==="#" && t[k+1]==="(" && groupEnd(t,k+1)>pos) return;
+          if (t[k]==="!" && ["(","{","["].includes(t[k+1]) && groupEnd(t,k+1)>pos) return;
+        }
+        return t[i+1];
+      }
+      if (["(","{","["].includes(t[j])) j=groupEnd(t,j)-1;
+    }
+    return;
+  }
+}
