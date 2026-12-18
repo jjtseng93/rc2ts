@@ -1,3 +1,4 @@
+import {from_token_lit} from "../output/rustc_ast/src/util/literal.partial";
 import {ExtCtxt} from "../src/expand";
 import {DUMMY_NODE_ID} from "../src/ast";
 import {compile_declarative_macro,expand} from "../output/rustc_expand/src/mbe/macro_rules.partial";
@@ -62,7 +63,7 @@ for(const item of krate.items){
           const input=parse_args(cx,mac.span(),mac.args.tokens);
           const fmtstr=input.fmtstr;
           if(fmtstr.kind.tag!=="Lit" || !input.is_direct_literal)throw Error("literal");
-          console.log(fmtstr.kind.lit.symbol);
+          console.log(from_token_lit(fmtstr.kind.lit).first);
           for(const item of input.args.all_args())console.log(item.kind.tag,item.original_span.lo,item.original_span.hi);
         }
       }

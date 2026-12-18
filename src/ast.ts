@@ -57,3 +57,5 @@ export function lit<T>() {
 export function unary<A,B>() {
   return <K extends string>(tag:K)=>(op:A,operand:B)=>({tag,fun:null,args:null,mac:null,lit:null,first:null,second:null,op,operand});
 }
+export type {Symbol,u8} from "./compat";
+export {Pair,pair} from "./stream";

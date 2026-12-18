@@ -4377,3 +4377,9 @@ ast.rs 片段相似度 60.34%、expr.rs 片段 63.29%。Unary 與 Block、Path �
 expr 入口改用 parse_args。翻譯出的 ExtCtxt::new_parser_from_tts 建立 parser，接著區分直接字串與一般運算式，記錄位置引數和具名引數的原始 span。允許尾端逗號。遇到重名或順序錯誤直接拒絕，尚未提供完整診斷復原。引數查詢使用陣列 at，Normal 改用靜態 getter，解決索引讀取與類別靜態欄位的兩個 AOT causes。
 
 196 個檔案嚴格型別檢查通過，29 個測試檔共 160 項通過。8 個 ARM64 原生入口均為 causes 0，expr 的 calls 為 unknown 2、guarded 0、proven 769。Hello World、forward、空參數、emoji、具名及位置引數在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 結果一致，未測 x64 原生 AOT。parse_args 回傳 MacroInput，仍待處理字串解碼、換行和格式模板。
+
+### 字串字面值轉換（部分解決）
+
+執行 `bun src/ast-fragment.ts`、`bun src/literal-fragment.ts`。ast.rs 片段 60.04%，util/literal.rs 片段 61.86%。expr 入口已透過 from_token_lit 解碼格式字串。保留 token 原文與 StrStyle，Raw(0) 和 Cooked 可以區分。原始字串仍只測到 token 層。compiler 樹外的 rustc_literal_escaper 由 src/literal.ts 提供字串相容層，支援十六進位、Unicode、續行，尚未還原完整警告診斷。
+
+LitError 繼承 SyntaxError 造成 246 個 causes，改為型別別名及錯誤工廠。Buffer.findIndex 造成 3 個 causes，改回 as_bytes().iter().position 呼叫。202 檔型別檢查與 30 檔 164 項測試通過，9 個 ARM64 原生入口均為 causes 0。中文、複合 emoji、換行、反斜線和 NUL 在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。未測 x64 原生 AOT。

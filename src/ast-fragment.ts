@@ -83,6 +83,18 @@ function kindMatch(body:Tokens) {
 }
 
 function dataEnum(name:string,body:Tokens) {
+  // A raw string with zero hashes must remain distinct from a cooked one.
+  if(name==="StrStyle"){
+    check(body.join("")==="Cooked,Raw(u8),",body);
+    return ["export type StrStyle = Option<u8>;","export const StrStyle = { Cooked: null, Raw: (n: u8) => n };",""];
+  }
+  // A single selected tuple variant needs no runtime discriminant.
+  if(name==="LitKind" && parts(body).length===1){
+    const [p]=parts(body),ty=p.slice(2,-1).join("").replace(",",", ");
+    check(p[1]==="(" && parts(p.slice(2,-1)).length===2,p);
+    return ["export type "+name+" = Pair<"+ty+">;",
+      "export const "+name+" = { "+p[0]+": pair<"+ty+">() };",""];
+  }
   const fields=parts(body).map(p=>{
     const tag=JSON.stringify(p[0]);
     if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
@@ -137,12 +149,12 @@ export async function astFragment(input?:string) {
   const rootName=symbols(rustTokens(await Bun.file(sym.file).text())).get("kw.PathRoot");
   check(rootName,["PathRoot"]);
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["pub use rustc_span::AttrId;use rustc_span::{Ident,Span,kw};use thin_vec::{ThinVec,thin_vec};use crate::token::Delimiter;",
+  const source=["pub use rustc_span::AttrId;use rustc_span::{Ident,Span,Symbol,kw};use thin_vec::{ThinVec,thin_vec};use crate::token::Delimiter;",
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
   const out=[
     'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrKind, AttrStyle, AttrId,',
     '    unit, variant, arg, ret, marked, Variant, entry, PatKind,',
-    '    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, expr, usize } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    '    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, expr, Pair, pair, Symbol, usize, u8 } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { Delimiter, Lit } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
     'const kw = { PathRoot: '+rootName+' };',"",
@@ -188,7 +200,7 @@ export async function astFragment(input?:string) {
   })),"");
   record("MacCall",["span"]);
   record("DelimArgs",["need_semicolon"]);
-  for(const name of ["StmtKind","BlockCheckMode","UnsafeSource","UnOp","CoroutineKind","FnRetTy","Const","Safety"]) {
+  for(const name of ["StrStyle","StmtKind","BlockCheckMode","UnsafeSource","UnOp","CoroutineKind","FnRetTy","Const","Safety"]) {
     const def=item(t,"enum",name);
     source.push(def.tokens.join(" "));
     if(name==="UnsafeSource" || name==="UnOp" || name==="CoroutineKind") out.push(unitEnum(name,parts(def.body).map(p=>{
@@ -197,7 +209,7 @@ export async function astFragment(input?:string) {
     })),"");
     else out.push(...dataEnum(name,def.body));
   }
-  for(const [name,tags] of [["ExprKind",["Array","Call","MethodCall","Unary","Tup","Lit","Block","Path","MacCall","Paren"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder"]],["ItemKind",["Fn"]]] as const) {
+  for(const [name,tags] of [["LitKind",["Str"]],["ExprKind",["Array","Call","MethodCall","Unary","Tup","Lit","Block","Path","MacCall","Paren"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder"]],["ItemKind",["Fn"]]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);
@@ -215,7 +227,7 @@ export async function astFragment(input?:string) {
   }
   record("CoroutineMarker",["new"]);
   record("Stmt",["has_trailing_semicolon","add_trailing_semicolon"]);
-  for(const name of ["Label","ExprField","QSelf","MethodCall","Attribute","FieldDef","FieldDefExtras","MutRestriction","AnonConst","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnPtrTy","UnsafeBinderTy","TyAlias","ConstItem","TraitAlias","FnHeader","FnSig","Fn","Item","ModSpans"]) record(name);
+  for(const name of ["MetaItemLit","StrLit","Label","ExprField","QSelf","MethodCall","Attribute","FieldDef","FieldDefExtras","MutRestriction","AnonConst","GenericParam","Expr","Local","Pat","Ty","Visibility","WherePredicate","WhereClause","Generics","FnContract","EiiImpl","Block","Param","FnDecl","FnPtrTy","UnsafeBinderTy","TyAlias","ConstItem","TraitAlias","FnHeader","FnSig","Fn","Item","ModSpans"]) record(name);
   // Preserve a runtime type across the asynchronous parse phase.
   record("Crate",[],true);
   const ts=out.join("\n");

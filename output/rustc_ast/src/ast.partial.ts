@@ -1,6 +1,6 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrKind, AttrStyle, AttrId,
     unit, variant, arg, ret, marked, Variant, entry, PatKind,
-    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, expr, usize } from "../../../src/ast";
+    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, expr, Pair, pair, Symbol, usize, u8 } from "../../../src/ast";
 import { Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
 const kw = { PathRoot: "{{root}}" };
@@ -78,6 +78,9 @@ export class DelimArgs {
     }
 }
 
+export type StrStyle = Option<u8>;
+export const StrStyle = { Cooked: null, Raw: (n: u8) => n };
+
 export const StmtKind = {
     Let: variant<Box<Local>>()("Let"),
     Item: variant<Box<Item>>()("Item"),
@@ -129,6 +132,9 @@ export const Safety = {
     Default: unit("Default"),
 };
 export type Safety = Variant<typeof Safety>;
+
+export type LitKind = Pair<Symbol, StrStyle>;
+export const LitKind = { Str: pair<Symbol, StrStyle>() };
 
 export const ExprKind = {
     Array: variant<ThinVec<Box<Expr>>>()("Array"),
@@ -196,6 +202,21 @@ export class Stmt {
         }
         return self;
     }
+}
+
+export interface MetaItemLit {
+    symbol: Symbol,
+    suffix: Option<Symbol>,
+    kind: LitKind,
+    span: Span,
+}
+
+export interface StrLit {
+    symbol: Symbol,
+    suffix: Option<Symbol>,
+    symbol_unescaped: Symbol,
+    style: StrStyle,
+    span: Span,
 }
 
 export interface Label {
