@@ -4,7 +4,7 @@ import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveP
 import {variantExpression} from "./callback-shape";
 import {attributeFieldRoute,attributeRule} from "./attribute-fields";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {pathIdentifier,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importContext,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {pathIdentifier,retainsFunctionScope,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importContext,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -8227,9 +8227,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[],
-    {query,receiver,expression,textual}:{query?:PatternQuery;receiver?:SymbolDef;expression?:string[];textual?:(name:string)=>SymbolDef|undefined}={}) {
+    {query,receiver,expression,textual,attribute}:{attribute?:NonNullable<ReturnType<typeof attributeInputContext>>;query?:PatternQuery;receiver?:SymbolDef;expression?:string[];textual?:(name:string)=>SymbolDef|undefined}={}) {
     const recursiveCalls:{file:string;offset?:number;macro:string;rule:number}[]=[];
-    const emitted:{macro:string;rule:number;count:number}[]=[];
+    type Position={tokenIndex:number;provider?:string;traitDeclaration?:string};
+    const emitted:{macro:string;rule:number;count:number;tokens:string[];positions:Position[]}[]=[];
     const original=query?.original ?? expression?.[0];
     const patterns:{macro:string;rule:number;path:string[];provider?:string;enumName?:string;variant?:string;error?:string}[]=[];
     const imports:ReturnType<typeof importRows>=[];
@@ -8237,7 +8238,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const unresolved=new Set<string>();
     const byScope=new WeakMap<Scope,Set<string>>(),active=new Set<string>();
     const caller=scope;
-    function visit(def:SymbolDef,input:string[],depth:number,frames=outer,scope=caller,modules:string[]=[]) {
+    function visit(def:SymbolDef,input:string[],depth:number,frames=outer,scope=caller,modules:string[]=[],retained=true) {
       const macro=rustPath(def.owner,def.name);
       const invocation=JSON.stringify([def.owner.file,macro,input]);
       // Two identical calls can resolve a path through different block
@@ -8246,7 +8247,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       // bindings and should not consume one another's expansion budget.
       let seen=byScope.get(scope);
       if(!seen) byScope.set(scope,seen=new Set());
-      const key=JSON.stringify([invocation,frames.map(f=>f.map(u=>[u.path,u.local,u.glob,u.selfImport]))]);
+      const key=JSON.stringify([invocation,retained,frames.map(f=>f.map(u=>[u.path,u.local,u.glob,u.selfImport]))]);
       if(active.has(invocation)) { unresolved.add(macro); return; }
       if(seen.has(key)) return;
       if(depth>=128 || seen.size>=4096) { unresolved.add(macro); return; }
@@ -8259,10 +8260,25 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if(!choice) { unresolved.add(macro); return; }
       selected.push({macro,rule:choice.rule});
       if(expression) {
-        const count=emittedArgument(choice.tokens,expression,scope.crate.cfg);
-        if(count) emitted.push({macro,rule:choice.rule,count});
+        const output=emittedArgument(choice.tokens,expression,scope.crate.cfg);
+        if(output) {
+          const positions=output.positions.map((tokenIndex):Position=>{
+            const site={tokenIndex};
+            if(!attribute || !retained || modules.length || !retainsFunctionScope(output.tokens,tokenIndex,expression[0])) return site;
+            const {fn,path,owner,ownerFrames}=attribute.context;
+            const t=[...fn,"{",...output.tokens,"}"];
+            const at=tokenPathContext(t,fn.length+1+tokenIndex);
+            if(!at?.valueCall || at.modules.length || at.path.join("::")!==path.join("::") ||
+              at.types.some(type=>type.name===path[0]) ||
+              [...at.frames,...frames.slice(0,frames.length-outer.length)].some(f=>f.some(u=>u.local===path[0]))) return site;
+            const item=resolveContext(scope,{...at,owner,ownerFrames,frames:[...at.frames,...frames]});
+            if(item?.kind!=="fn" || !item.traitDeclaration || item.inferred) return site;
+            return {...site,provider:item.file,traitDeclaration:item.traitDeclaration};
+          });
+          emitted.push({macro,rule:choice.rule,count:positions.length,tokens:output.tokens,positions});
+        }
       }
-      const {uses,calls,useFrames}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original,choice.recursive);
+      const {uses,calls,useFrames,tokens}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original,choice.recursive);
       if(!query) for(const row of importRows(scope,macro,choice.rule,uses,frames,useFrames)) {
         if(modules.length) row.modules=[...modules,...(row.modules ?? [])];
         imports.push(row);
@@ -8302,6 +8318,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           unresolved.add((call.path ?? [call.name]).join("::"));
           continue;
         }
+        const keep=retained && (!expression || !call.args.includes(argumentMarker) || retainsFunctionScope(tokens,call.bang,expression[0]));
         const nested=call.modules ? [...modules,...call.modules] : modules;
         const inner=[...call.frames.filter(f=>f.length),...(consumer===scope ? frames : [])];
         if(call.recursive!==undefined) {
@@ -8322,13 +8339,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const file=def.owner.file;
           const offset=ruleOffsets(file,def.name,rules[choice.rule-1])?.[call.recursive];
           recursiveCalls.push({file,offset,macro,rule:choice.rule});
-          visit(helper,call.args,depth+1,inner,consumer,nested);
+          visit(helper,call.args,depth+1,inner,consumer,nested,keep);
           continue;
         }
         const path=call.path ?? [call.origin,call.name];
         const helper=scopedMacro(consumer,path,inner);
         if(helper?.kind==="macro")
-          visit(helper,call.args,depth+1,inner,consumer,nested);
+          visit(helper,call.args,depth+1,inner,consumer,nested,keep);
         else unresolved.add(path.join("::"));
       }
       active.delete(invocation);
@@ -8381,7 +8398,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const start=args.length-field.expression.length;
       if(start>=0 && field.expression.every((token,i)=>args[start+i]===token)) {
         args[start]=argumentMarker;
-        replay=invocationImports(scope,sink.def,args,macro.frames,{expression:field.expression});
+        replay=invocationImports(scope,sink.def,args,macro.frames,{expression:field.expression,attribute:input});
       }
     }
     const forwarding=route && sink?.def.kind==="macro" && !sink.def.derive && !sink.def.proc?.attribute &&

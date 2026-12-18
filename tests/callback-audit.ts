@@ -85,7 +85,10 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
             macroFile:input.attribute.file && relative(process.cwd(),input.attribute.file),
             candidate:relative(process.cwd(),input.candidate.file),traitDeclaration:input.candidate.traitDeclaration,
             forwarding:route && {...route,parser:relative(process.cwd(),route.parser),emitter:relative(process.cwd(),route.emitter),
-              replay:route.replay && {...route.replay,imports:route.replay.imports.map(row=>({...row,provider:row.provider && relative(process.cwd(),row.provider)})),
+              replay:route.replay && {...route.replay,
+                emitted:route.replay.emitted?.map(row=>({...row,positions:row.positions.map(p=>({...p,
+                  provider:p.provider && relative(process.cwd(),p.provider)}))})),
+                imports:route.replay.imports.map(row=>({...row,provider:row.provider && relative(process.cwd(),row.provider)})),
                 patterns:route.replay.patterns.map(row=>({...row,provider:row.provider && relative(process.cwd(),row.provider)}))},
               ruleImports:route.ruleImports.map(row=>({...row,provider:row.provider && relative(process.cwd(),row.provider)})),
               consumer:{...route.consumer,file:route.consumer.file && relative(process.cwd(),route.consumer.file)}}});
@@ -118,8 +121,18 @@ const candidates=new Set(inputs.map(siteKey));
 const complete=(s:Site)=>!s.error && templates.has(siteKey(s)) && !incomplete.has(siteKey(s));
 const pending=generic ? missing.filter(s=>!complete(s)) : missing;
 const inputOnly=pending.filter(s=>candidates.has(siteKey(s))).length;
+// Keep statically replayed attributes separate from actual expansion
+// records. A partial match cannot establish the provider of a whole site.
+const replayed=new Set(inputs.filter(input=>{
+  const replay=input.forwarding?.replay;
+  return replay?.emitted?.length && input.traitDeclaration && !replay.unresolved.length &&
+    replay.imports.every(row=>row.provider && !row.error) &&
+    replay.emitted.every(row=>row.positions.length===row.count && row.positions.every(p=>
+      p.provider===input.candidate && p.traitDeclaration===input.traitDeclaration));
+}).map(siteKey));
+const attributeReplayed=pending.filter(s=>!s.error && replayed.has(siteKey(s))).length;
 const genericCoverage=generic ? {direct:summary.located,expanded:missing.length-pending.length,
-  attributeCandidates:inputOnly,unresolved:pending.length-inputOnly} : undefined;
+  attributeReplayed,attributeCandidates:inputOnly-attributeReplayed,unresolved:pending.length-inputOnly} : undefined;
 if (args.includes("--json")) console.log(JSON.stringify({...summary,records,
   genericCoverage,
   attributeInputs:generic ? inputs : undefined,
@@ -129,5 +142,5 @@ else {
   if (expansionSummary) console.log("巨集展開",expansionSummary);
   if (genericCoverage) console.log("泛型來源位置",genericCoverage);
   for (const site of pending) console.log(site.file+":"+site.line,site.path,
-    site.error ?? (candidates.has(siteKey(site)) ? "屬性輸入候選" : ""));
+    site.error ?? (replayed.has(siteKey(site)) ? "屬性輸出已重播" : candidates.has(siteKey(site)) ? "屬性輸入候選" : ""));
 }

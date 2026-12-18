@@ -21,7 +21,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
   recursive?:{body:string[];tokens:string[]}) {
   const modules:{name:string;end:number;depth:number;body?:string[]}[]=[];
   const uses:RuleUse[]=[],helpers=new Set<string>();
-  const calls:(ModuleContext & {origin:string;name:string;args:string[];recursive?:number;path?:string[];frames:Use[][]})[]=[];
+  const calls:(ModuleContext & {origin:string;name:string;args:string[];bang:number;recursive?:number;path?:string[];frames:Use[][]})[]=[];
   // Hold references to live block frames. A later use is visible to
   // earlier statements in this block, but not in a sibling block.
   const blocks:Use[][]=[[]];
@@ -116,7 +116,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
           path[0]=origin;
           start--;
         }
-        calls.push({...context(),frames:frames(),origin,recursive:start,
+        calls.push({...context(),bang:i,frames:frames(),origin,recursive:start,
           path:path.length>1 ? path : undefined,name:body[index],args:args()});
       } else if(expanded && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         // Only inspect a forwarded expression once a rule emits it.
@@ -130,7 +130,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
           else if(leadingSeparator(tokens,start-1)) path.unshift("");
           else { i=end; continue; }
         }
-        calls.push({...context(),frames:frames(),origin,path,name:tokens[i-1],args:args()});
+        calls.push({...context(),bang:i,frames:frames(),origin,path,name:tokens[i-1],args:args()});
       } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         for(let j=i+2;j<end-1;j++)
           if(tokens[j]==="$" && forwarded.has(tokens[j+1])) helpers.add(tokens[i-1]);
@@ -140,7 +140,7 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     }
     i++;
   }
-  return {uses,helpers,calls,useFrames};
+  return {uses,helpers,calls,useFrames,tokens};
 }
 
 // The sysroot declares built-ins with the same signature for attributes
@@ -534,9 +534,9 @@ export function expandUseMacros(tokens:string[],flags:ReadonlySet<string>) {
 // A captured expression passed to another macro may still be discarded.
 // Count it only in the output of a rule that emits the call directly.
 export function emittedArgument(tokens:string[],expression:string[],flags:ReadonlySet<string>) {
-  if(!tokens.includes(argumentMarker)) return 0;
+  if(!tokens.includes(argumentMarker)) return;
   const t=configure(tokens,flags,true,true);
-  let count=0;
+  const positions:number[]=[];
   for(let i=0;i<t.length;i++) {
     if(t[i]==="macro_rules" && t[i+1]==="!" && opener(t[i+3])) {
       i=groupEnd(t,i+3)-1;
@@ -552,7 +552,7 @@ export function emittedArgument(tokens:string[],expression:string[],flags:Readon
       continue;
     }
     if(t[i]===argumentMarker && ![".","::","$"].includes(t[i-1]) &&
-        expression.every((token,j)=>!j || t[i+j]===token)) count++;
+        expression.every((token,j)=>!j || t[i+j]===token)) positions.push(i);
   }
-  return count;
+  if(positions.length) return {positions,tokens:t.map(s=>s===argumentMarker ? expression[0] : s)};
 }

@@ -275,7 +275,7 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 使用 `bun tests/callback-audit.ts --generic-members --expansions --json` 搭配上述來源參數，按位置抽查泛型成員。先從每個檔案收集型別參數名稱，再找同名開頭的方法、常數和關聯型別路徑，因此也可能列出不同作用域的同名項目。結果分開列出直接定位、巨集展開及 `attributeInputs`。後者可透過 `resolveAttributeInputAt(file, offset)` 查詢屬性巨集及函式簽名中的候選宣告，不能證明巨集會保留該輸入，仍算在 missing 內。
 
-JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `direct`。加上 `--expansions` 後，至少展開一次且每次都有來源的樣板列為 `expanded`。只有屬性輸入證據的列為 `attributeCandidates`。其餘列為 `unresolved`，包含只成功展開一部分的樣板。最外層 `missing` 仍代表未直接定位的數量。
+JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `direct`。加上 `--expansions` 後，至少展開一次且每次都有來源的樣板列為 `expanded`。屬性重播至少產生一個位置、所有位置都重新定位到輸入候選的 trait 宣告，且匯入與輔助呼叫均能定位時，列為 `attributeReplayed`。其餘屬性輸入列為 `attributeCandidates`。其餘列為 `unresolved`，包含只成功展開一部分的樣板。最外層 `missing` 仍代表未直接定位的數量。
 
 若屬性由 syn 解析具名欄位、以 ToTokens 轉交欄位值，再由 quote 呼叫另一個巨集，`attributeInputs[].forwarding` 可記錄欄位、剖析來源、函式路徑、輸出樣板和接收巨集。查詢會另外檢查支援的控制流程及識別字重寫。這些位置仍保留候選分類。
 
@@ -283,7 +283,9 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 若 `quote!` 以 `Option<Expr>` 的迭代器決定是否插入具名參數，`forwarding.shape` 會記錄參數順序、選項是否出現及尾端欄位。假設每個表達式插值各產生一個 Rust 表達式，`candidateRule` 表示符合該形狀的規則編號。遇到可能優先命中的未知規則或多次寫入同一選項時，不推測規則。
 
-若具名函式參數全數列在排除清單、只剩一個自訂欄位，且其他插值可由函式名稱、字串列舉及預設值推導，`forwarding.replayArgs` 會保留重建的呼叫參數。對支援的同步函式，`forwarding.replay` 會記錄依這些參數選出的規則與匯入。`replay.emitted` 追蹤原始欄位表達式直接出現在哪條規則的輸出中。傳給另一個巨集的 token 要等接收方實際輸出才計入。程序巨集外層仍可能有其他控制流程及識別字重寫，因此這些位置仍列為 `attributeCandidates`。
+若具名函式參數全數列在排除清單、只剩一個自訂欄位，且其他插值可由函式名稱、字串列舉及預設值推導，`forwarding.replayArgs` 會保留重建的呼叫參數。對支援的同步函式，`forwarding.replay` 會記錄依這些參數選出的規則與匯入。`replay.emitted` 追蹤原始欄位表達式直接出現在哪條規則的輸出中。傳給另一個巨集的 token 要等接收方實際輸出才計入。每條記錄的 `tokens` 是該規則經 cfg 選擇後的輸出。`positions[].tokenIndex` 是以零起算的 token 索引，`provider` 和 `traitDeclaration` 是用原函式簽名及輸出位置重新查到的來源。若轉交途中進入巢狀函式，或出現遮蔽泛型的同名型別，會保留位置而不填入來源。
+
+`attributeReplayed` 表示純 Bun 靜態重播通過。它與 `expanded` 分開統計，未執行原生程序巨集，也不保證支援任意 Rust 控制流程。
 
 `forwarding.visitors` 列出已檢查的 `VisitMut` 實作。空陣列表示沿途未偵測到需要檢查的訪客。對無參數的路徑呼叫，只有確認識別字對照表保留原名、改名分支不會執行，且訪客只依該表替換識別字，才會繼續重播。若發現欄位被移除、對照表改名或無法判定的欄位寫入，就保留候選紀錄並省略重播。
 

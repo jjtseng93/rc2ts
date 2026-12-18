@@ -17825,7 +17825,7 @@ test("generic member reports keep partial template failures and attribute candid
     expect(run.exitCode,run.stderr.toString()).toBe(0);
     const report=JSON.parse(run.stdout.toString());
     expect(report).toMatchObject({total:4,located:1,missing:3,
-      genericCoverage:{direct:1,expanded:1,attributeCandidates:1,unresolved:1},
+      genericCoverage:{direct:1,expanded:1,attributeReplayed:0,attributeCandidates:1,unresolved:1},
       expansions:{templates:2,total:4,located:3}});
     expect(report.attributeInputs[0]).toMatchObject({attribute:"audit",fn:"direct",traitDeclaration:"Work"});
   });
@@ -18062,7 +18062,16 @@ test("attribute field evidence follows the parsed option and resolves the quoted
     ["wrong-result",optionLoop.replace("Ok(data)", "Ok(other)")],
     ["shadow-keyword",optionLoop.replace("if look.peek(kw::rank)", "if look.peek(Ident) {} else if look.peek(kw::rank)")],
   ]);
-  for(const change of [...optionCases.keys(),...parserCases,"options-shadow","item-shadow","empty-skip","leading-field","incomplete-type","incomplete-return","complete","discarded","opaque","partial","extra","async","unknown","renamed",
+  const outputCases=new Map([
+    ["repeated","($value, $value)"],
+    ["inner-function","fn local() { $value; }"],
+    ["inner-forward","$value"],
+    ["shadow-forward","$value"],
+    ["local-alias","type T = Other; $value"],
+    ["local-type","struct T; $value"],
+    ["mixed-output","$value; fn local() { $value; }"],
+  ]);
+  for(const change of [...outputCases.keys(),...optionCases.keys(),...parserCases,"options-shadow","item-shadow","empty-skip","leading-field","incomplete-type","incomplete-return","complete","discarded","opaque","partial","extra","async","unknown","renamed",
       "identity","mutated","remapped","receiver","shadowed","removed","taken","early-write","disabled",
       "lost-quote","lost-call","wrapped","missing-arm","lost-stream","both","lost-fallback","different-fallback",
       "prelude-return","call-return","sink-return","after-return","fallible","recover","bad-recover","other-stream","quote-return"]) {
@@ -18084,8 +18093,8 @@ test("attribute field evidence follows the parsed option and resolves the quoted
     const emit=quoted.replace("let meta=",write+extra+"let meta=")
       .replace("data: Options, label: &str",visiting ? "mut data: Options, label: &str, receiver: Option<&TypePath>" : "mut data: Options, label: &str") +
       (visiting ? change==="mutated" ? visitor.replace("dst.clone()", 'Ident::new("Other", token.span())') : visitor : "");
-    const body=change==="discarded" ? "0" : change==="opaque" ? "stringify!($value)" :
-      change==="disabled" ? "#[cfg(any())] { $value }" : "$value";
+    const body=outputCases.get(change) ?? (change==="discarded" ? "0" : change==="opaque" ? "stringify!($value)" :
+      change==="disabled" ? "#[cfg(any())] { $value }" : "$value");
     const direct='render::emit(data,name.as_str()'+(visiting ? change==="receiver" ? ",Some(other)" : ",None" : "")+')';
     const parser=change==="wrong-buffer" ? customParser.replace("cursor.parse()", "src.parse()") :
       change==="parser-return" ? customParser.replace("let content;", "return Err(error); let content;") :
@@ -18143,7 +18152,7 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       "library/src/lib.rs":`pub trait Show {}
         #[macro_export] macro_rules! capture {
           ($l:expr,$name:literal,$k:ident = %$v:expr) => {{}};
-          ($l:expr,$name:literal,$k:ident = ?$v:expr) => {{ use $crate::Show as _; $crate::forward!($v) }};
+          ($l:expr,$name:literal,$k:ident = ?$v:expr) => {{ use $crate::Show as _; ${change==="inner-forward" ? "fn local() { $crate::forward!($v); }" : change==="shadow-forward" ? "struct T; $crate::forward!($v)" : "$crate::forward!($v)"} }};
         }
         #[macro_export] macro_rules! forward { ($value:expr) => {{ ${body} }}; }`,
       "demo/Cargo.toml":manifest+'\n[dependencies]\nattrs={path="../attrs"}\nruntime={package="library",path="../library"}',
@@ -18156,14 +18165,32 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       if(change==="both") expect(route?.returnPaths.map(p=>p.output)).toEqual([["success","Ok","tail"],["fallback","tail","tail"]]);
       if(change==="recover") expect(route?.checks).toEqual(["parse-fallback","non-const"]);
       if(change==="token-body") expect(route?.returnPaths[1].checks).toEqual(["token-body-parser"]);
-      if(["loop","token-body","complete","discarded","opaque","identity","disabled","wrapped","both","recover","quote-return"].includes(change)) {
+      if(outputCases.has(change) || ["loop","token-body","complete","discarded","opaque","identity","disabled","wrapped","both","recover","quote-return"].includes(change)) {
         expect(route?.parameters).toEqual(["x","y"]);
         expect(route?.optionWrites).toEqual(["rank","exclude","tags"]);
         expect(route?.visitors,change).toEqual(change==="identity"?["Remap"]:[]);
         expect(route?.replayArgs).toEqual(["::","runtime","::","HIGH",",",'"inspect"',",","message","=","?","T","::","label","(",")"]);
         expect(route?.replay?.selected.map(s=>s.rule)).toEqual([2,1]);
         expect(route?.replay?.imports[0]?.provider).toBe(join(root,"library/src/lib.rs"));
-        expect(route?.replay?.emitted?.length,change).toBe(["loop","token-body","complete","identity","wrapped","both","recover","quote-return"].includes(change) ? 1 : 0);
+        const emitted=route?.replay?.emitted;
+        expect(emitted?.length,change).toBe(["opaque","discarded","disabled"].includes(change) ? 0 : 1);
+        if(emitted?.length) {
+          const row=emitted[0];
+          const bound=change==="mixed-output" ? [true,false] : change==="repeated" ? [true,true] :
+            [!["inner-function","inner-forward","shadow-forward","local-type","local-alias"].includes(change)];
+          expect(row.count,change).toBe(bound.length);
+          expect(row.positions.map(p=>p.provider),change).toEqual(bound.map(b=>b ? file : undefined));
+          expect(row.positions.map(p=>p.traitDeclaration),change).toEqual(bound.map(b=>b ? "Query" : undefined));
+          for(const p of row.positions) expect(row.tokens.slice(p.tokenIndex,p.tokenIndex+5)).toEqual(["T","::","label","(",")"]);
+        }
+        if(["complete","mixed-output","inner-forward"].includes(change)) {
+          const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"callback-audit.ts"),"--generic-members","--expansions","--json"],
+            {cwd:join(root,"..")});
+          expect(run.exitCode,run.stderr.toString()).toBe(0);
+          const report=JSON.parse(run.stdout.toString());
+          expect(report.genericCoverage).toMatchObject(change==="complete" ?
+            {attributeReplayed:1,attributeCandidates:0} : {attributeReplayed:0,attributeCandidates:1});
+        }
       } else expect(route?.replay,change).toBeUndefined();
     });
   }

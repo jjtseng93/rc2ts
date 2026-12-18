@@ -57,6 +57,25 @@ function enclosingHeaders(t:string[],at:number) {
   return headers;
 }
 
+// A nested item cannot capture the function's generic parameters.
+// Check each forwarding site as well as the final emitted expression.
+export function retainsFunctionScope(t:string[],at:number,name:string) {
+  function shadows(start:number,end:number) {
+    for(let i=start;i<end;i++) {
+      if(["(","{","["].includes(t[i])) i=groupEnd(t,i)-1;
+      else if(["struct","union","enum","mod","type","trait"].includes(t[i]) &&
+        identifierName(t[i+1])===name) return true;
+    }
+    return false;
+  }
+  const headers=enclosingHeaders(t,at);
+  return !!headers && !shadows(0,t.length) && headers.every(({tokens,open,end})=>{
+    const kind=tokens[headerStart(tokens)];
+    return !shadows(open+1,end-1) && !["fn","mod","trait","impl","struct","enum","union","static","type"].includes(kind) &&
+      !(tokens[0]==="const" && tokens.length>1);
+  });
+}
+
 function headerStart(t:string[]) {
   let i=0;
   while (t[i]==="#" && (t[i+1]==="[" || t[i+1]==="!")) {
