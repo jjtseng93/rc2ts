@@ -1,3 +1,5 @@
+import {LoweringContext} from "../output/rustc_ast_lowering/src/format.partial";
+import {TyCtxt} from "../src/lowering";
 import {expr_to_spanned_string} from "../output/rustc_builtin_macros/src/util.partial";
 import {ExtCtxt} from "../src/expand";
 import {DUMMY_NODE_ID} from "../src/ast";
@@ -22,7 +24,9 @@ const expander=compile_declarative_macro(sess,null,{body,macro_rules:true,eii_de
 const code=new Session({input:CompilerInput.File(String(inputPath??"examples/forward.rs"))});
 const krate=await parse(code);
 if(!(krate instanceof Crate))throw Error("crate");
+let ownerIndex=0;
 for(const item of krate.items){
+  const lowering=new LoweringContext(new TyCtxt(),{def_id:{local_def_index:++ownerIndex}});
   const block=item.kind.item.body;
   if(!block)throw Error("body");
   for(const stmt of block.stmts){
@@ -75,7 +79,18 @@ for(const item of krate.items){
           const expr=expanded.make_expr();
           if(!(expr instanceof Expr) || expr.kind.tag!=="FormatArgs")throw Error("format expression");
           kind.args.splice(i,1,expr);
-          for(const piece of expr.kind.fmt.template)if(piece.tag==="Literal")console.log(String(piece.text));
+          const lowered=lowering.lower_format_args(expr.span,expr.kind.fmt);
+          if(lowered.tag!=="Call" || lowered.callee.kind.tag!=="Path")throw Error("HIR call");
+          const path=lowered.callee.kind.path;
+          if(path.tag!=="TypeRelative" || path.ty.kind.tag!=="Path")throw Error("HIR path");
+          const base=path.ty.kind.path;
+          if(base.tag!=="Resolved" || base.resolved.res.tag!=="Def")throw Error("HIR type");
+          console.log(String(base.resolved.res.id),String(path.segment.ident.name));
+          if(!Array.isArray(lowered.args))throw Error();
+          for(const param of lowered.args){
+            if(param.kind.tag!=="Lit")throw Error("HIR argument");
+            console.log(String(param.kind.literal.node.first));
+          }
         }
       }
     }

@@ -1,0 +1,97 @@
+import { hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent } from "../../../src/lowering";
+
+class PerOwnerLoweringState {
+    item_local_id_counter = new hir.ItemLocalId(1);
+    constructor(readonly owner: hir.OwnerId) {}
+    owner_id(): hir.OwnerId { return { def_id: this.owner.def_id }; }
+}
+
+class SpanLowerer {
+    constructor(readonly is_incremental: bool, readonly def_id: LocalDefId) {}
+    lower(span: Span): Span {
+        return this.is_incremental ? with_parent(span, this.def_id) : span;
+    }
+}
+
+export class LoweringContext<hir> {
+    readonly curr_owner: PerOwnerLoweringState;
+    readonly arena: hir.Arena;
+    constructor(readonly tcx: TyCtxt, owner: hir.OwnerId) {
+        this.curr_owner = new PerOwnerLoweringState(owner);
+        this.arena = tcx.hir_arena;
+    }
+
+    next_id(): HirId {
+        let self = this;
+        let owner = self.curr_owner.owner_id();
+        let local_id = self.curr_owner.item_local_id_counter;
+        assert_ne(local_id.index(), hir.ItemLocalId.ZERO.index());
+        self.curr_owner.item_local_id_counter = new hir.ItemLocalId(local_id.index() + 1);
+        return { owner, local_id };
+    }
+
+    make_lang_item_qpath(lang_item: LangItem, span: Span, args: Option<$hir<hir.GenericArgs<hir>>>): hir.QPath<hir> {
+        let self = this;
+        return hir.QPath.Resolved(None, self.make_lang_item_path(lang_item, span, args));
+    }
+
+    make_lang_item_path(lang_item: LangItem, span: Span, args: Option<$hir<hir.GenericArgs<hir>>>): $hir<hir.Path<hir>> {
+        let self = this;
+        let def_id = self.tcx.require_lang_item(lang_item, span);
+        let def_kind = self.tcx.def_kind(def_id);
+        let res = Res.Def(def_kind, def_id);
+        return self.arena.alloc({ span, res, segments: self.arena.alloc_from_iter_segments([{ ident: Ident.new(lang_item.name(), span), hir_id: self.next_id(), res, args, infer_args: args === None, delegation_child_segment: false }]) });
+    }
+
+    mark_span_with_reason(reason: DesugaringKind, span: Span, allow_internal_unstable: Option<readonly Symbol[]>): Span {
+        let self = this;
+        return mark_with_reason(span, reason, self.curr_owner.owner_id().def_id);
+    }
+
+    span_lowerer(): SpanLowerer {
+        let self = this;
+        return new SpanLowerer(self.tcx.sess.opts.incremental !== null, self.curr_owner.owner_id().def_id);
+    }
+
+    lower_span(span: Span): Span {
+        let self = this;
+        return self.span_lowerer().lower(span);
+    }
+
+    lower_ident(ident: Ident): Ident {
+        let self = this;
+        return Ident.new(ident.name, self.lower_span(ident.span));
+    }
+
+    ty(span: Span, kind: hir.TyKind<hir>): hir.Ty<hir> {
+        let self = this;
+        return { hir_id: self.next_id(), kind, span: self.lower_span(span) };
+    }
+
+    ty_tup(span: Span, tys: $hir<[hir.Ty<hir>]>): hir.Ty<hir> {
+        let self = this;
+        return self.ty(span, hir.TyKind.Tup(tys));
+    }
+
+    stmt(span: Span, kind: hir.StmtKind<hir>): hir.Stmt<hir> {
+        let self = this;
+        return { span: self.lower_span(span), kind, hir_id: self.next_id() };
+    }
+
+    stmt_expr(span: Span, expr: hir.Expr<hir>): hir.Stmt<hir> {
+        let self = this;
+        return self.stmt(span, hir.StmtKind.Expr(self.arena.alloc(expr)));
+    }
+
+    block_expr(expr: $hir<hir.Expr<hir>>): $hir<hir.Block<hir>> {
+        let self = this;
+        return self.block_all(expr.span, [], Some(expr));
+    }
+
+    block_all(span: Span, stmts: $hir<[hir.Stmt<hir>]>, expr: Option<$hir<hir.Expr<hir>>>): $hir<hir.Block<hir>> {
+        let self = this;
+        let blk = { stmts, expr, hir_id: self.next_id(), rules: hir.BlockCheckMode.DefaultBlock, span: self.lower_span(span), targeted_by_break: false };
+        return self.arena.alloc(blk);
+    }
+
+}

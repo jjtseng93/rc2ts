@@ -1,4 +1,4 @@
-import { hir, $hir, Label, LitKind, HirId, OwnerId, Ident, Span, Spanned, Res, DUMMY_SP, usize, LocalDefId, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, one, two, unit } from "../../../src/hir";
+import { hir, $hir, Label, LitKind, HirId, OwnerId, Ident, Span, Spanned, Res, DUMMY_SP, usize, LocalDefId, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind, one, two, unit } from "../../../src/hir";
 
 export interface Path<hir,R=Res> {
     span: Span,
@@ -200,17 +200,17 @@ export interface Expr<hir> {
 
 export const ExprKind = {
     Array: one<$hir<[Expr<hir>]>>()("Array"),
-    Call: two<$hir<Expr<hir>>, $hir<[Expr<hir>]>>()("Call"),
+    Call: Kind.Call<$hir<Expr<hir>>, $hir<[Expr<hir>]>>(),
     Tup: one<$hir<[Expr<hir>]>>()("Tup"),
-    Lit: one<Lit>()("Lit"),
+    Lit: Kind.Lit<Lit>(),
     Block: two<$hir<Block<hir>>, Option<Label>>()("Block"),
-    Path: one<QPath<hir>>()("Path"),
+    Path: Kind.Path<QPath<hir>>(),
 };
 export type ExprKind<hir> = Enum<typeof ExprKind>;
 
 export const QPath = {
-    Resolved: two<Option<$hir<Ty<hir>>>, $hir<Path<hir>>>()("Resolved"),
-    TypeRelative: two<$hir<Ty<hir>>, $hir<PathSegment<hir>>>()("TypeRelative"),
+    Resolved: Kind.Resolved<Option<$hir<Ty<hir>>>, $hir<Path<hir>>>(),
+    TypeRelative: Kind.TypeRelative<$hir<Ty<hir>>, $hir<PathSegment<hir>>>(),
 };
 export type QPath<hir> = Enum<typeof QPath>;
 
@@ -222,7 +222,7 @@ export interface Ty<hir,Unambig=void> {
 
 export const TyKind = {
     Tup: one<$hir<[Ty<hir>]>>()("Tup"),
-    Path: one<QPath<hir>>()("Path"),
+    Path: Kind.Path<QPath<hir>>(),
 };
 export type TyKind<hir,Unambig=void> = Enum<typeof TyKind>;
 

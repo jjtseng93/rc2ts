@@ -4413,3 +4413,22 @@ tests/expr-aot.ts 將展開結果放回 _print 的引數，巨集名稱目前由
 `bun src/hir-id-fragment.ts` 翻譯 rustc_hir_id/src/lib.rs 片段 62.42%，保留 ItemLocalId.index() 和 owner 判定。相容層採用 rustc_index 的預設上界 0xffff_ff00，靜態 getter 取代三個靜態欄位後 AOT causes 從 3 降到 0。`bun src/hir-fragment.ts` 翻譯 rustc_hir/src/hir.rs 片段 60.21%。保留 hir 型別參數，用 $hir 表示借用及唯讀切片，沒有 Rust 的生命週期檢查。支援字面值路徑使用的空泛型參數、型別相對路徑、呼叫、區塊和陳述式。未翻譯的泛型及約束內容以 never 限制，Res 暫用結構型別。
 
 222 檔嚴格型別檢查與 32 檔 177 項測試通過。10 個 ARM64 原生入口均為 causes 0。hir 入口中文與複合 emoji 在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。未測 x64 原生 AOT。測試手動建立 HIR 呼叫以驗證型別和節點位置，實際 AST 到 HIR 的 lowering 仍待接上。
+
+### 字面值 FormatArgs 從 AST 到 HIR
+
+已接通 `tests/expr-aot.ts` 的內層呼叫。從標準庫取出 println 巨集，讀取 examples/hello.rs，經展開後將 FormatArgs 降為 `format_arguments::from_str("Hello, world!\n")` 的 HIR。測試印出的是 HIR 的內容。外層 `$crate::io::_print` 和 main 還沒有降為 HIR，尚未產生 LLVM IR。
+
+依序執行以下純 Bun 指令可重新產生這批片段。數字只計算各自已翻譯的片段。
+
+| 指令 | rustc 來源 | 相似度 |
+| --- | --- | --- |
+| `bun src/hir-fragment.ts` | rustc_hir/src/hir.rs | 60.36% |
+| `bun src/lowering-fragment.ts` | rustc_ast_lowering/src/lib.rs | 60.62% |
+| 同上 | rustc_ast_lowering/src/expr.rs | 70.15% |
+| `bun src/lower-format-fragment.ts` | rustc_ast_lowering/src/format.rs | 60.86% |
+
+已解決整合入口的 AOT 推論問題。初版有 211 個 causes。Call、Lit、Path 和兩種 QPath 改用具名欄位，同一聯合型別保持一致的物件布局。用 WeakMap 將解糖原因和 owner 記在複製的 span 上，保留原本的來源位置、edition 和定義位置。路徑片段和呼叫參數分開配置陣列，避免 Bun 合併兩種元素型別。直接改用陣列會讓 lib.rs 或 format.rs 片段降到 59.70% 或 58.81%，因此保留 arena 呼叫，路徑使用 alloc_from_iter_segments。
+
+目前支援空模板和相鄰字面值合併，遇到 placeholder 會拒絕。語言項目的符號及目標種類從 rustc_attr_ir 和 rustc_span 讀出。尚未載入標準庫 metadata，TyCtxt 使用符號識別項目，測試依函式順序指定 owner。只驗證非增量路徑，尚未支援完整 hygiene、穩定雜湊和內部不穩定功能權限。
+
+232 檔嚴格型別檢查通過，33 檔 179 項測試通過。ARM64 的 parser、passes、mbe、quoted、rules、match、transcribe、expr、literal、hir、lower 共 11 個原生入口均為 causes 0。獨立 lower 測試使用明確的 DEFAULT_EDITION，手工建立缺少 edition 的 span 時該入口仍有 1 個 unknown-object，實際解析流程為 0。expr 的 Hello World、轉送巨集、空呼叫與 emoji、具名參數解析、中文與 Unicode 跳脫等五組輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。未測 x64 原生 AOT。

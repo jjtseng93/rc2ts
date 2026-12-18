@@ -19,3 +19,12 @@ export type {LocalDefId} from "./hir-id";
 export type ParamName=never;
 export type GenericParamKind<hir>=never;
 export type WherePredicateKind<hir>=never;
+
+// Keep payloads in distinct slots, with a uniform layout within each union.
+export const Kind={
+  Lit<T>(){return (literal:T)=>({tag:"Lit" as const,literal,path:null,callee:null,args:null});},
+  Path<T>(){return (path:T)=>({tag:"Path" as const,literal:null,path,callee:null,args:null});},
+  Call<A,B>(){return (callee:A,args:B)=>({tag:"Call" as const,literal:null,path:null,callee,args});},
+  Resolved<A,B>(){return (selfTy:A,resolved:B)=>({tag:"Resolved" as const,selfTy,resolved,ty:null,segment:null});},
+  TypeRelative<A,B>(){return (ty:A,segment:B)=>({tag:"TypeRelative" as const,selfTy:null,resolved:null,ty,segment});}
+};

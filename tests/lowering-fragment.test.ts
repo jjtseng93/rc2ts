@@ -1,0 +1,49 @@
+import {expect,test} from "bun:test";
+import {loweringFragment} from "../src/lowering-fragment";
+import {lowerFormatFragment} from "../src/lower-format-fragment";
+import {LoweringContext} from "../output/rustc_ast_lowering/src/format.partial";
+import {marks,TyCtxt} from "../src/lowering";
+import {FormatArguments,FormatArgsPiece} from "../output/rustc_ast/src/format.partial";
+import {LitKind} from "../output/rustc_ast/src/token.partial";
+
+test("regenerate lowering from the compiler tree and follow method symbols",async()=>{
+  for(const {target,ts} of await Promise.all([loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
+    expect(await Bun.file(target).text()).toBe(ts);
+  }
+  const rs=await Bun.file("compiler/rustc_ast_lowering/src/format.rs").text();
+  const changed=rs.replace("sym::from_str } else { sym::from_str_nonconst","sym::from_str_nonconst } else { sym::from_str");
+  expect((await lowerFormatFragment(changed)).ts).toContain("allow_const ? symbols.from_str_nonconst : symbols.from_str");
+});
+
+test("lower empty and adjacent literals with independent HIR ids and source marks",()=>{
+  const owner={def_id:{local_def_index:1}};
+  const ctx=new LoweringContext(new TyCtxt(),owner);
+  let id=1;
+  for(const pieces of [[],["中文","👩🏽‍💻","\n"],["Hello, world!\n"]]){
+    const text=pieces.join("");
+    const span={lo:2,hi:2+Buffer.byteLength(text),def_site:7};
+    const call=ctx.lower_format_args(span,{
+      span,template:pieces.map(FormatArgsPiece.Literal),arguments:FormatArguments.new(),
+      uncooked_fmt_str:[LitKind.Str,text],is_source_literal:true
+    });
+    if(call.tag!=="Call" || call.callee.kind.tag!=="Path")throw Error("call");
+    const path=call.callee.kind.path;
+    if(path.tag!=="TypeRelative" || path.ty.kind.tag!=="Path")throw Error("method");
+    const base=path.ty.kind.path;
+    if(base.tag!=="Resolved")throw Error("base");
+    expect(base.resolved.res).toEqual({tag:"Def",kind:"Struct",id:"format_arguments"});
+    expect(path.segment.ident.name).toBe("from_str");
+    expect(call.args.length).toBe(1);
+    for(const node of [base.resolved.segments[0],path.ty,path.segment,call.callee,call.args[0]]){
+      expect(node.hir_id.owner).toEqual(owner);
+      expect(node.hir_id.local_id.index()).toBe(id++);
+    }
+    const arg=call.args[0].kind;
+    if(arg.tag!=="Lit")throw Error("literal");
+    expect(arg.literal.node.first).toBe(text);
+    expect(arg.literal.span).toBe(span);
+    expect(call.callee.span).toEqual(span);
+    expect(marks.get(call.callee.span)?.reason?.tag).toBe("FormatLiteral");
+    expect(marks.has(span)).toBe(false);
+  }
+});

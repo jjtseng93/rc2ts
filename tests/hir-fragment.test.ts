@@ -43,9 +43,9 @@ test("HIR can represent a type-relative call with a UTF-8 literal",()=>{
   const arg={hir_id:id(5),span,kind:ExprKind.Lit({span,node:LitKind.Str(text,StrStyle.Cooked)})};
   const expr:Expr<unknown>={hir_id:id(6),span,kind:ExprKind.Call(callee,[arg])};
   if(expr.kind.tag!=="Call")throw Error("call");
-  const fn=expr.kind.first.kind,literal=expr.kind.second[0].kind;
-  if(fn.tag!=="Path" || fn.data.tag!=="TypeRelative" || literal.tag!=="Lit")throw Error("path");
-  expect(fn.data.second.ident.name).toBe("from_str");
-  expect(literal.data.node.first).toBe(text);
-  expect(literal.data.span.hi).toBe(22);
+  const fn=expr.kind.callee.kind,literal=expr.kind.args[0].kind;
+  if(fn.tag!=="Path" || fn.path.tag!=="TypeRelative" || literal.tag!=="Lit")throw Error("path");
+  expect(fn.path.segment.ident.name).toBe("from_str");
+  expect(literal.literal.node.first).toBe(text);
+  expect(literal.literal.span.hi).toBe(22);
 });
