@@ -139,10 +139,10 @@ function exp(rule: number, name: string, token_type?: TokenType): ExpTokenPair |
     if (rule === tok) {
         const kind = tokens.get(name), type = types.get(name);
         if (typeof kind !== "number" || typeof type !== "number") throw Error(name);
-        return { tok: kind as Extract<TokenKind, number>, token_type: type };
+        return { tok: kind as TokenKind, kw: undefined, token_type: type };
     }
     if (token_type === undefined) throw Error(name);
-    return { kw: name, token_type };
+    return { tok: undefined, kw: name, token_type };
 }
 
 const pairs = {

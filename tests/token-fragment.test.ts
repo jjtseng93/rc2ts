@@ -1,3 +1,4 @@
+import { Ident } from "../src/parse-compat";
 import { expect,test } from "bun:test";
 import { dataFragment,tokenFragment } from "../src/token-fragment";
 import { rustTokens } from "../src/rust";
@@ -67,12 +68,12 @@ test("glue covers the cross product of Rust punctuation kinds",()=>{
       const result=glue(first,second);
       const expected=spellings.indexOf(left+right);
       if(expected===-1) expect(result).toBeNull();
-      else expect(result).toEqual({kind:expected,span:{lo:0,hi:end}});
+      else expect(result).toEqual(Token.new(expected as TokenKindValue,{lo:0,hi:end}));
     }
   }
   const name=Token.new({tag:K.Ident,first:"名字",second:IdentKind.Normal},{lo:1,hi:7});
   const quote=Token.new(K.SingleQuote,{lo:0,hi:1});
-  expect(glue(quote,name)).toEqual({kind:{tag:K.Lifetime,first:"'名字",second:IdentKind.Normal},span:{lo:0,hi:7}});
+  expect(glue(quote,name)).toEqual(Token.new({tag:K.Lifetime,first:"'名字",second:IdentKind.Normal},{lo:0,hi:7}));
 });
 
 test("delimiter conversions and proc macro visibility follow token.rs",()=>{
@@ -87,4 +88,24 @@ test("delimiter conversions and proc macro visibility follow token.rs",()=>{
   expect(open_delim(as_open_token_kind(d))).toEqual(d);
   expect(close_delim(as_close_token_kind(d))).toEqual(d);
   expect(is_delim(K.Eof)).toBe(false);
+});
+
+test("keyword checks distinguish raw, normal and forced identifiers",()=>{
+  const span={lo:4,hi:6};
+  for (const kind of [IdentKind.Raw,IdentKind.Normal,IdentKind.ForcedKeyword]) {
+    const tok=Token.new({tag:K.Ident,first:"fn",second:kind},span);
+    expect(tok.is_keyword("fn")).toBe(kind!==IdentKind.Raw);
+    expect(tok.is_keyword("if")).toBe(false);
+    expect(tok.is_forced_keyword("fn")).toBe(kind===IdentKind.ForcedKeyword);
+    expect(tok.is_ident_named("fn")).toBe(true);
+    expect(tok.ident()?.id.span).toEqual(span);
+    expect(tok.is_lifetime()).toBe(false);
+  }
+  const id=Ident.new("名字",{lo:90,hi:96});
+  const tok=Token.new({tag:K.NtIdent,first:id,second:IdentKind.Normal},span);
+  expect(tok.ident()?.id).toEqual(id);
+  expect(Token.new({tag:K.NtLifetime,first:id,second:IdentKind.Normal},span).lifetime()?.id).toEqual(id);
+  expect(Token.dummy().kind).toBe(K.Question);
+  expect(Token.dummy().is_ident()).toBe(false);
+  expect(Token.dummy().is_keyword("fn")).toBe(false);
 });

@@ -9,7 +9,6 @@ declare const opaque: unique symbol;
 type Opaque<T> = {readonly [opaque]: T};
 export type MetaVarKind = Opaque<"MetaVarKind">;
 export type ErrorGuaranteed = Opaque<"ErrorGuaranteed">;
-export type Ident = Opaque<"Ident">;
 export type AttrStyle = Opaque<"AttrStyle">;
 
 // Keep tuple positions in separate slots so native code doesn't need to
@@ -136,4 +135,42 @@ export function variants(kinds:Record<string,string|number>,pattern:string):numb
     if (typeof key!=="number") throw Error("unknown variant "+name);
     return key;
   });
+}
+
+export const DUMMY_SP:Span={lo:0,hi:0};
+export class Ident {
+  constructor(readonly name:Symbol,readonly span:Span) {}
+  static new(name:Symbol,span:Span) {
+    if(name==="") throw Error("empty identifier");
+    return new Ident(name,span);
+  }
+}
+export function is_some<T>(value:T|null) { return value!==null; }
+export function is_some_and<T>(value:T|null,f:(arg:T)=>boolean) {
+  return value!==null && f(value);
+}
+// Keep separate call sites for the two callback pairs. Sharing a single
+// invocation merges the identifier and lifetime lambdas in Bun Native AOT.
+export function id<T extends Tagged,A extends number,B extends number,R>(
+  value:T,a:A,make:(name:Symbol,kind:Extract<T,{tag:A,second:number}>["second"])=>R,
+  b:B,keep:(id:Ident,kind:Extract<T,{tag:B,second:number}>["second"])=>R,fallback:null,
+):R|null {
+  if(typeof value!=="object" || !("first" in value) || !("second" in value)) return fallback;
+  if(value.tag===a && typeof value.first==="string")
+    return make(value.first,value.second as Extract<T,{tag:A,second:number}>["second"]);
+  if(value.tag===b && value.first instanceof Ident)
+    return keep(Ident.new(value.first.name,value.first.span),value.second as Extract<T,{tag:B,second:number}>["second"]);
+  return fallback;
+}
+
+export function lt<T extends Tagged,A extends number,B extends number,R>(
+  value:T,a:A,make:(name:Symbol,kind:Extract<T,{tag:A,second:number}>["second"])=>R,
+  b:B,keep:(id:Ident,kind:Extract<T,{tag:B,second:number}>["second"])=>R,fallback:null,
+):R|null {
+  if(typeof value!=="object" || !("first" in value) || !("second" in value)) return fallback;
+  if(value.tag===a && typeof value.first==="string")
+    return make(value.first,value.second as Extract<T,{tag:A,second:number}>["second"]);
+  if(value.tag===b && value.first instanceof Ident)
+    return keep(Ident.new(value.first.name,value.first.span),value.second as Extract<T,{tag:B,second:number}>["second"]);
+  return fallback;
 }

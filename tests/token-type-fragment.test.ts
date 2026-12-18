@@ -22,10 +22,11 @@ test("exp resolves punctuators and looks up spellings in rustc_span",()=>{
   expect(exp.Underscore.kw).toBe("_");
   expect(exp.MayUnwind.kw).toBe("may_unwind");
   for(const [key,pair] of Object.entries(exp)) {
-    if("tok" in pair) {
+    if("tok" in pair && pair.tok!==undefined) {
       expect(K[pair.tok as K]).toBe(key);
       expect(T[pair.token_type]).toBe(key);
-    } else expect(pair.kw.length).toBeGreaterThan(0);
+    } else if("kw" in pair) expect(pair.kw.length).toBeGreaterThan(0);
+    else throw Error("missing expectation "+key);
   }
 });
 

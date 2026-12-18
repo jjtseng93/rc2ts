@@ -4115,3 +4115,11 @@ rustc_lexer 片段 61.30%。重建五個片段，86 檔 strict 和 55 項測試�
 `bun src/token-type-fragment.ts` 產生 rustc_parse/src/parser/token_type.partial.ts。選取 TokenType、兩個 ExpPair 結構、exp! 巨集及 TokenTypeSet 的 new、is_empty、insert、clear、contains。114 個 TokenType 依上游順序編號，以 bigint 保留 u128 位元集合高位。只轉譯目前這組單一識別字巨集比對和三種 helper。從 rustc_span/src/symbol.rs 的 symbols! 找出關鍵字和符號字串，於載入時建立 exp 表。上游 Pin 有兩條比對，第一條指定 KwMut，依序選取後面的 SymPin 不會覆蓋它。
 
 初版將 token 與診斷類型分別指定，為 54.32%。保留 exp(tok, …)、exp(kw, …)、exp(sym, …) 的參數個數與規則，達 60.15%。三項測試共 382 個斷言，涵蓋所有位元與修改 Pin 第一條規則。90 檔 strict 通過，ARM64 Native AOT causes 0、unknown 0、guarded 0，與 QEMU x64 Bun 同為 fn sym 113 true。尚未翻譯迭代器與完整錯誤訊息。目前預期項目尚未整合進 Parser 的 check 和 eat。
+
+### Parser 所需的 Token 識別字及關鍵字方法
+
+將 Token::dummy、ident、lifetime、non_raw_ident 和對應判斷方法從上游轉成 Token class 成員。根據 Rust 的 match 區分一般識別字、NtIdent 及 lifetime。Ident 現在有 name 與 span，NtIdent 複製原有的 Ident，保留內層 span。區分 Normal、Raw、ForcedKeyword，尚未支援從原始碼產生所有這些變體。
+
+初版跨過 Lit 宣告插入方法造成順序錯位，為 56.99%。同步調整兩邊的宣告順序，改用 this 及分開的 id、lt 配對函式後為 60.09%。這兩個呼叫位置刻意獨立，以免 Bun 合併兩組閉包。識別字和 exp.Fn 串接時也揭露兩種配對回傳物件欄位不同，現在共用 tok、kw、token_type 三個欄位，未使用的欄位為 undefined。token_type.rs 片段 60.03%。
+
+92 檔 strict 與四個測試檔 23 項通過。identifier、token-type、cursor 的 ARM64 原生 AOT 皆為 causes 0、unknown 0、guarded 0。identifier 在 ARM64 原生程式與 QEMU x64 Bun 對 hello.rs 的結果一致。

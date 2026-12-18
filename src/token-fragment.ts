@@ -5,6 +5,7 @@ import { rustTokens } from "./rust";
 import { checkSimilarity } from "./similarity";
 import { translateItems } from "./items";
 import { tupleFields } from "./tuple-enum";
+import { identifierMethods } from "./identifier-methods";
 import { tokenMethods } from "./token-methods";
 import { unitEnum } from "./unit-enum";
 
@@ -80,17 +81,21 @@ export async function tokenFragment() {
       const segments=path.split("::");
       return [segments.at(-1)!,index.resolvePath(file,segments)] as const;
     }));
-  const fragment=dataFragment(tokens,["CommentKind","LitKind","IdentKind","TokenKind","Delimiter","InvisibleOrigin"],["Token","Lit"],target,path=>{
+  const fragment=dataFragment(tokens,["CommentKind","LitKind","IdentKind","TokenKind","Delimiter","InvisibleOrigin"],["Lit","Token"],target,path=>{
     const def=index.resolvePath(file,path);
     if (!def && path.join("::")==="u8") return "u8";
     const expected=def && types.get(def.name);
     if (!def || !expected || def.file!==expected.file || def.inline.join("::")!==expected.inline.join("::"))
       throw new SyntaxError("無法確認來源 "+path.join("::"));
     return def.name;
-  },["match","matchBool","Some","None","tag","cases","variants","pairRules","_","returnNone","Span"],new Set(["Token"]));
+  },["match","matchBool","Some","None","tag","cases","variants","pairRules","_","returnNone","Span","Ident","DUMMY_SP","id","lt","is_some","is_some_and"],new Set(["Token"]));
   const methods=tokenMethods(tokens);
-  const ts=fragment.ts+"\n"+methods.ts;
-  const report=checkSimilarity("rustc_ast/src/token.rs 片段",fragment.source+"\n"+methods.source,ts);
+  const ids=identifierMethods(tokens);
+  const start=fragment.ts.indexOf("export class Token {");
+  const end=fragment.ts.indexOf("\n}",start);
+  if(start<0 || end<0) throw SyntaxError("缺少 Token class");
+  const ts=fragment.ts.slice(0,end)+"\n"+ids.ts+fragment.ts.slice(end)+"\n"+methods.ts;
+  const report=checkSimilarity("rustc_ast/src/token.rs 片段",fragment.source+"\n"+ids.source+"\n"+methods.source,ts);
   return {target,report,ts:"// Partial translation by rc2ts. Token data, constructors and token operations.\n"+ts};
 }
 

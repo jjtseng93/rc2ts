@@ -54,7 +54,7 @@ export const Diag={
 };
 
 export { Some, None } from "./compat";
-export const DUMMY_SP={lo:0,hi:0};
+export { DUMMY_SP } from "./parse-compat";
 
 class Last<T> {
   constructor(readonly value:T|null) {}

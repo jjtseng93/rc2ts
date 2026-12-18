@@ -5,7 +5,7 @@ import { rustTokens } from "../src/rust";
 import { ParseSess,utf8,type Span } from "../src/parse-compat";
 import { Lexer } from "../output/rustc_parse/src/lexer/mod.partial";
 import { Cursor,FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
-import { TokenKind as K,IdentKind,LitKind,type TokenKindValue } from "../output/rustc_ast/src/token.partial";
+import { TokenKind as K,Token,IdentKind,LitKind,type TokenKindValue } from "../output/rustc_ast/src/token.partial";
 
 function lexer(text:string,override:Span|null=null) {
   return new Lexer(new ParseSess(),8,8,text,Cursor.new(text,FrontmatterAllowed.Yes),override);
@@ -36,7 +36,7 @@ test("rustc_parse consumes all non-whitespace tokens and their absolute byte spa
     [K.CloseParen,48,49,false],[K.Semi,49,50,false],[K.CloseBrace,51,52,true],[K.Eof,53,53,true],
   ];
   for (const [kind,lo,hi,space] of expected)
-    expect(input.next_token_from_cursor()).toEqual({tok:{kind,span:{lo,hi}},space});
+    expect(input.next_token_from_cursor()).toEqual({tok:Token.new(kind,{lo,hi}),space});
   expect(input.psess.symbol_gallery.get("main")).toEqual({lo:11,hi:15});
 });
 
