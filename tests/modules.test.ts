@@ -9167,6 +9167,50 @@ pub mod api {
   });
 });
 
+test("sibling globs share cyclic module prefixes and recheck visibility before reuse",async()=>{
+  const names=Array.from({length:12},(_,i)=>"branch"+i);
+  const branches=names.map((name,i)=>`pub mod ${name} { pub mod inner { pub struct Item${i}; } }`).join("\n");
+  const globs=names.map(name=>"pub use "+name+"::inner::*;").join("\n");
+  const source=`pub mod definitions { ${branches} }
+    mod internal { pub(crate) use crate::definitions::*; }
+    pub mod bridge { pub use crate::api::*; pub use crate::definitions::*; }
+    pub mod api { use crate::internal::*; ${globs} pub use crate::bridge::*; }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":source,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":"use renamed::api::{Item0, Item11, branch7};"
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const path=(name:string)=>idx.resolvePath(file,["renamed","api",name]);
+    expect(path("Missing")).toBeUndefined();
+    for (const [i,name] of names.entries()) {
+      expect(path("Item"+i)?.inline).toEqual(["definitions",name,"inner"]);
+      expect(path(name)?.kind).toBe("mod");
+    }
+    expect(idx.audit().records.every(r=>r.status==="resolved")).toBeTrue();
+  });
+});
+
+test("a competing prefix found through another glob still makes a cyclic import ambiguous",async()=>{
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":`mod left { pub mod branch { pub struct Item; } }
+      mod right { pub mod branch { pub struct Item; } }
+      mod relay { pub use crate::api::*; pub use crate::right::*; }
+      mod api {
+        pub use crate::left::*;
+        pub use branch::*;
+        pub use crate::relay::*;
+      }`,
+  },async(root,out)=>{
+    const file=join(root,"src/lib.rs");
+    for (const order of [["Item","branch"],["branch","Item"]]) {
+      const idx=moduleIndex(root,out);
+      for (const name of order)
+        expect(()=>idx.resolvePath(file,["api",name])).toThrow("萬用匯入名稱衝突 branch");
+    }
+  });
+});
+
 test("cyclic glob lookups never cache a partial route or hide an ambiguity",async()=>{
   await fixture({
     "library/Cargo.toml":library,

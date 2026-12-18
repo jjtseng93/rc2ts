@@ -3562,3 +3562,9 @@ use 已接受底線開頭的名稱，但位置查詢在檢查路徑段時會排�
 rustc_transmute/src/maybe_transmutable/tests.rs 內的 mod r#ref 已由匯入解析器登記為 ref，位置查詢卻使用 r#ref 尋找模組，導致 use crate::layout::Reference 與結構建立位置都沒有來源。現在詞法分析保留原始拼法，索引與查詢在識別字位置使用相同名稱。測試涵蓋外部模組、列舉變體、UTF-8 名稱、別名與區域變數遮蔽、trait 關聯項目、巨集 path 和 ident 參數，並排除原始字串。依 rustc_span 的 can_be_raw 規則拒絕 r#self、r#Self、r#super、r#crate 與 r#_。
 
 ARM64 和 x64 的測試設定都能定位 r#ref 內的兩個 use 和 Reference 使用位置。Linux ARM64 整樹匯入稽核與修改前逐位元組相同。兩架構各重建 43 個完整 TS，輸出樹與 2,234 筆診斷均未變。90 項模組測試與另外 8 個測試檔的 41 項測試通過，共 1,579 項斷言。313 檔嚴格型別檢查通過。這次處理名稱查找，未新增 compiler 的 TS 產物，未重跑 Native AOT。
+
+## 2026-12-18 · 循環萬用匯入的重複查找（已解決）
+
+macOS 的 profiling.rs 查找 libc::PROC_PIDTASKINFO 時，libc 0.2.191 的多個 pub use 會彼此查找模組前綴，單一查詢超過十萬次仍未完成。現在只在同一次查詢內共用尚待驗證的模組路徑。若有重用，會逐一重新檢查同名衝突與可見性，直到沒有新路徑或更寬的可見性才寫入快取，最後重查原名稱。x64 探針在 11,092 次查找後找到常數。
+
+循環、可見性與競爭來源三項測試共 55 個斷言通過。Linux ARM64 的整樹匯入報告未變。Linux ARM64 和 x64 各重建 43 個完整 TS，輸出樹和 2,234 筆診斷均與修改前相同，未重跑 Native AOT。

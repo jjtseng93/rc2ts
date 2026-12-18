@@ -2328,6 +2328,33 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!pending) pendingRoutes.set(path,pending=new Set());
     pending.add(key);
   }
+  // A set of sibling glob imports can depend on each other's prefixes.
+  // Share provisional module paths within one traversal only. Recheck
+  // every reused prefix with its own back edges open before caching it.
+  type PrefixRoute={scope:Scope;name:string;item:Resolved};
+  type PrefixPass={routes:Map<string,PrefixRoute>;used:boolean};
+  const prefixPasses=new WeakMap<Set<string>,PrefixPass>();
+  function verifyPrefixes(pass:PrefixPass) {
+    // A public path can widen several downstream reexports. Keep checking
+    // until a complete pass finds no wider visibility or new prefix.
+    let changed:boolean;
+    do {
+      changed=false;
+      const count=pass.routes.size;
+      for (const [key,route] of pass.routes) {
+        const path=new Set([key]);
+        prefixPasses.set(path,pass);
+        const verified=lookupName(route.scope,route.name,path,true);
+        if (!verified || !sameBinding(verified,route.item)) throw new SyntaxError("萬用匯入名稱衝突 "+route.name);
+        if (widerBinding(route.item,verified)) {
+          route.item=verified;
+          changed=true;
+        }
+      }
+      if (count!==pass.routes.size) changed=true;
+    } while (changed);
+    for (const [key,route] of pass.routes) known.set(key,route.item);
+  }
   function lookup(scope: Scope, name: string, seen: Set<string>,prefix:boolean|"macro"=false): Resolved | undefined {
     const key=scopeKey(scope.crate,scope.file,scope.inline)+"::"+name+(prefix==="macro" ? "!" : prefix ? "::*" : "");
     if (seen.has(key)) {
@@ -2339,13 +2366,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (prefix==="macro") expandDeclarations(scope,seen);
     const prior = known.get(key);
     if (prior) return prior;
+    const parent=prefixPasses.get(seen);
+    const hint=prefix===true && parent?.routes.get(key);
+    if (parent && hint) {
+      parent.used=true;
+      return hint.item;
+    }
+    const pass=parent ?? {routes:new Map<string,PrefixRoute>(),used:false};
     const next = new Set(seen).add(key);
+    prefixPasses.set(next,pass);
     const result = prefix==="macro" ? lookupMacro(scope,name,next) : lookupName(scope,name,next,prefix);
     const pending=pendingRoutes.get(next);
     pending?.delete(key);
     if (pending?.size) {
       for (const ancestor of pending) deferRoute(seen,ancestor);
-    } else if (result) known.set(key,result);
+      if (prefix===true && result?.def.module) pass.routes.set(key,{scope,name,item:result});
+    } else if (result && !pass.used) known.set(key,result);
+    if (!parent && pass.used) {
+      verifyPrefixes(pass);
+      return lookup(scope,name,seen,prefix);
+    }
     return result;
   }
   // Globs can bring in a macro alongside a function or a type of the
