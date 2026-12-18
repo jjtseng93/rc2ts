@@ -1,8 +1,40 @@
-import {expandImports,importRules} from "./macro-imports";
+import {expandImports,importRules,type Rule} from "./macro-imports";
 import {associatedBinding,pathIdentifier,leadingSeparator,definingMacroCall,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
 import {identifierName,identifierToken,configure,groupEnd,itemEnd,rustTokens} from "./rust";
 
 export type MacroContext=ReturnType<typeof tokenPathContext> | ReturnType<typeof tokenImportContext>;
+type Binding={name:string;rules:Rule[];previous?:Binding};
+
+// An outer item macro can hand a block to another macro which supplies
+// its impl and method parameters. Only trust the binding at the actual
+// call and verify that marking a path did not change the selected output.
+function replayBlocks(output:string[],binding:Binding|undefined,first:string,marker:string) {
+  if (!binding || !pathIdentifier(first)) return output;
+  const result:string[]=[];
+  for (let i=0;i<output.length;) {
+    const end=itemEnd(output,i);
+    if (end<=i) return output;
+    const item=output.slice(i,end);
+    i=end;
+    if (item[0]==="macro_rules" || item[0]==="macro") return output;
+    if (item[1]==="!" && ["(","[","{"].includes(item[2]) && item.includes(marker)) {
+      let helper:Binding|undefined=binding;
+      while (helper && helper.name!==item[0]) helper=helper.previous;
+      if (helper?.rules.some(rule=>rule.pattern.includes("block"))) {
+        const args=item.slice(3,groupEnd(item,2)-1);
+        const actual=expandImports(helper.rules,args.map(t=>t===marker ? first : t));
+        const marked=expandImports(helper.rules,args);
+        if (actual && marked && actual.length===marked.length &&
+            marked.every((t,k)=>(t===marker ? first : t)===actual[k])) {
+          for (const token of marked) result.push(token);
+          continue;
+        }
+      }
+    }
+    for (const token of item) result.push(token);
+  }
+  return result;
+}
 
 // A metavariable can become either the prefix or the leaf. Decide after
 // substitution so a multi-segment capture keeps its actual module path.
@@ -76,11 +108,14 @@ export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<
   const results:{macro:string;callOffset:number;occurrence:number;context:MacroContext}[]=[];
   // Textual macro bindings start at their declaration and end at the
   // enclosing delimiter. Do not enter another macro's unexpanded input.
-  const stack:boolean[]=[];
+  const stack:{active:boolean;binding?:Binding}[]=[];
+  let binding:Binding|undefined;
   let active=false,rules:ReturnType<typeof importRules>=[];
   for (let i=0;i<tokens.length;i++) {
     if (tokens[i]==="macro_rules" && tokens[i+1]==="!" && ["(","[","{"].includes(tokens[i+3])) {
       const end=groupEnd(tokens,i+3);
+      const body=tokens.slice(i+4,end-1);
+      binding={name:tokens[i+2],rules:body.includes("block") ? importRules(body,true) : [],previous:binding};
       if (tokens[i+2]===macro) {
         active=i+3<target && target<end;
         if (active) rules=importRules(tokens.slice(i+4,end-1),true);
@@ -94,7 +129,7 @@ export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<
         const args=tokens.slice(i+3,end-1).map(t=>calls.has(t) ? macro : t);
         const output=expandImports(rules,args);
         if (output?.includes(marker)) {
-          const {tokens:body,positions}=configureMarked(output,flags,first,marker);
+          const {tokens:body,positions}=configureMarked(replayBlocks(output,binding,first,marker),flags,first,marker);
           const expanded=tokens.slice(0,i).concat(body,tokens.slice(end)).map(t=>calls.has(t) ? macro : t);
           for (const [occurrence,at] of positions.entries())
             results.push({macro,callOffset,occurrence,context:marked.contextAt(expanded,i+at)});
@@ -103,8 +138,8 @@ export function macroPathContexts(source:string,offset:number,flags:ReadonlySet<
       i=end-1;
       continue;
     }
-    if (["(","[","{"].includes(tokens[i])) stack.push(active);
-    if ([")","]","}"].includes(tokens[i])) active=stack.pop() ?? false;
+    if (["(","[","{"].includes(tokens[i])) stack.push({active,binding});
+    if ([")","]","}"].includes(tokens[i])) ({active,binding}=stack.pop() ?? {active:false});
   }
   return results;
 }
@@ -132,13 +167,13 @@ export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<s
     const derive=derives.some(rule=>rule.expansion.includes(marker));
     const rules=derive ? derives : marked.named ? namedRules(active,i+2) : importRules(body,true);
     if (!rules.some(rule=>rule.expansion.includes(marker))) continue;
-    return {macro,derive,named:marked.named,absolute:marked.absolute,directive:marked.directive,forwarded:marked.forwarded,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
+    return {macro,derive,named:marked.named,absolute:marked.absolute,directive:marked.directive,forwarded:marked.forwarded,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>,binding?:Binding) {
       const output=expandImports(rules,args,origin);
       if (!output) return [];
       const original=first==="$" ? output.filter(t=>t!==marker) : output;
       if (original.length!==expected.length ||
           original.some((t,j)=>(t===marker ? first : t)!==expected[j])) return [];
-      const {tokens,positions}=configureMarked(output,cfg,first,marker);
+      const {tokens,positions}=configureMarked(replayBlocks(output,binding,first,marker),cfg,first,marker);
       const contexts:MacroContext[]=[];
       // Generated query lists contain hundreds of independent modules.
       // Bound each lookup to its enclosing item to avoid quadratic scans.

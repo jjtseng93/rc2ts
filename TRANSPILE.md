@@ -3700,3 +3700,9 @@ LLVM coverageinfo/mapgen.rs 的 derive、七個標準 derive 及本地 TryFromU3
 tracing-attributes 0.1.31 的 attr.rs 會解析 Field.value，expand.rs 會將 custom_fields 傳入 tracing::span!。三個 try_match_macro 函式的 T::description() 在兩架構均追到 Tracker 和 instrument 的來源。新查詢只提供簽名範圍內的宣告候選，沒有模擬任意程序巨集，若巨集丟棄輸入也不會誤列成已展開。
 
 13 項測試、149 個斷言、313 檔嚴格型別檢查通過。Linux 九組設定重新稽核，結果與前版逐位元相同，合計涵蓋 2,277 檔。這次僅新增查詢與稽核，沒有新 TS 或 Native AOT 結果。
+
+## 2026-12-18 · 巢狀項目巨集傳遞程式區塊（部分解決）
+
+rustc_ast 的外層訪問器巨集把 V::Result::output 放在傳給另一個巨集的 block，引入 V 約束的 impl 直到第二層才出現。現在保留呼叫當下可見的文字巨集，根據匹配的內層規則還原方法，並核對帶標記和原始 token 的展開結果。另支援 ty 後接可選逗號參數及分號的重複語法。此處理限於直接傳入本地項目巨集的區塊。
+
+ARM64 和 x64 逐次稽核各有 14 個樣板、72 個展開位置，72 個皆定位成功，含不可變和可變訪問器。另有 3 個屬性輸入候選和 2 個宣告標頭未直接定位。24 項測試、218 個斷言和 313 檔嚴格型別檢查通過。兩架構各重建 43 個完整 TS，輸出與 2,234 筆診斷逐檔相同，未重跑 Native AOT。

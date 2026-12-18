@@ -17604,3 +17604,36 @@ test("generic member audit collects declared type parameters without lifetimes, 
   `));
   expect([...names]).toEqual(["Backend","Worker","Engine","α","type","Node","Output"]);
 });
+
+test("nested item macros replay a forwarded block under its call-site helper and respect discarded inputs",async()=>{
+  const source=`trait First { fn run(); }
+    trait Second { fn run(); }
+    macro_rules! helper { ($block:block) => { fn one<V: First>() $block }; }
+    macro_rules! outer { () => { helper!({ V::run() }); }; }
+    outer!();
+    macro_rules! helper { ($block:block) => { fn two<V: Second>() $block }; }
+    outer!();
+    macro_rules! helper { ($block:block) => { fn ignored() {} }; }
+    outer!();`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":source},async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"src/lib.rs");
+    const rows=idx.resolveMacroPathsAt(file,source.indexOf("V::run"));
+    expect(rows.map(row=>row.item?.traitDeclaration)).toEqual(["First","Second"]);
+    expect(rows.map(row=>row.callOffset)).toEqual([source.indexOf("outer!()"),source.indexOf("outer!()",source.indexOf("fn two"))]);
+  });
+});
+
+test("nested AST visitor macros retain the immutable and mutable caller's VisitorResult bounds",()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_ast/src/visit.rs");
+  const source=readFileSync(file,"utf8");
+  for(const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    for(const [prefix,count] of [["macro_rules! impl_visitable_noop",23],["macro_rules! generate_list_visit_fns",13],["self: MethodCall,",2]] as const) {
+      const offset=source.indexOf("V::Result::output()",source.indexOf(prefix));
+      const rows=idx.resolveMacroPathsAt(file,offset);
+      expect(rows.length,prefix).toBe(count);
+      expect(rows.every(row=>row.item?.traitDeclaration==="VisitorResult" && row.item.name==="output"),prefix).toBe(true);
+      if (count===2) expect(new Set(rows.map(row=>row.callOffset!==undefined ? file : row.caller))).toEqual(new Set([file,join(root,"rustc_ast/src/mut_visit.rs")]));
+    }
+  }
+});

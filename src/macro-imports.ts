@@ -129,7 +129,8 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         let cursor = pos;
         if (rows.length && rep.sep && args[cursor++] !== rep.sep) break;
         // A trailing optional discriminant ends at the outer row separator.
-        const stop=rep.op==="?" && rep.next===pattern.length ? separator : rep.sep;
+        const stop=rep.op==="?" && rep.next===pattern.length ? separator :
+          rep.op==="?" && [",",";"].includes(pattern[rep.next]) ? pattern[rep.next] : rep.sep;
         const end = match(rep.body,args,cursor,row,stop,!rep.sep && rep.op!=="?");
         if (end <= cursor) break;
         rows.push(row);
@@ -147,7 +148,9 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       const start = pos, kind = pattern[i+3];
       if (kind === "vis") pos = visibility(args,pos).end;
       else if (kind === "lifetime" && args[pos] === "'" && /^\w+$/.test(args[pos+1] ?? "")) pos+=2;
-      else if (kind==="ty" && adjacent && i+4===pattern.length) {
+      else if (kind==="ty" && (adjacent && i+4===pattern.length ||
+          pattern[i+4]==="$" && pattern[i+5]==="(" && pattern[i+6]==="," &&
+          pattern[groupEnd(pattern,i+5)]==="?")) {
         pos=adjacentTypeEnd(args,pos);
         if (pos<=start) return -1;
       }

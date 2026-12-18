@@ -135,7 +135,7 @@ type Scope = Directives & {
   localTypes: WeakMap<Use[],Map<string,SymbolDef>>;
   localModules: {name:string;body:string[];frame:Directives["uses"];scope?:Scope;textual?:TextualMacro}[];
   inputs: Map<string,ProcInput>;
-  calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string}[];
+  calls: {path:string[]; args:string[]; impl?:string[]; flagSource?:string; textual?:TextualMacro}[];
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
   inherentFunctions?:InherentFunctions;
@@ -321,7 +321,7 @@ const includedModules=new WeakMap<string[],Map<number,string>>();
 
 // Retain arguments for item templates containing imports, qualified members or bindings.
 // Rules are keyed by identity so a shadowing definition cannot claim a call.
-type ItemReplay={scope:Scope;args:string[];tokens:string[];origin:string;depth:number};
+type ItemReplay={scope:Scope;textual?:TextualMacro;args:string[];tokens:string[];origin:string;depth:number};
 const itemReplays=new WeakMap<Rule[],ItemReplay[]>();
 function macroInvocationPath(tokens:string[],start:number,last:number) {
   const path=tokens.slice(start,last+1).filter(t=>t!=="::").map(identifierName);
@@ -1020,7 +1020,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         const origin=rules===external?.rules ? external.origin : "crate";
         const expanded = expandImports(rules,args,origin);
         if (expanded) {
-          recordItemReplay(rules,{scope,args,tokens:expanded,depth,origin});
+          recordItemReplay(rules,{scope,args,tokens:expanded,depth,origin,textual:scope.textual});
           scan(scope,configure(expanded,scope.crate.cfg,true),child,depth+1);
           if (!depth && path && rules===external?.rules && path.at(-1)==="bitflags")
             recordFlags(scope,path,args,tokens.slice(end,groupEnd(tokens,invocation+2)).join(" "));
@@ -1029,7 +1029,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         capture(end,invocation+2,false);
         const args=tokens.slice(invocation+3,groupEnd(tokens,invocation+2)-1);
         const flagSource=!depth && macro==="bitflags" ? tokens.slice(end,groupEnd(tokens,invocation+2)).join(" ") : undefined;
-        scope.calls.push({path:macroInvocationPath(tokens,end,invocation),args,flagSource});
+        scope.calls.push({path:macroInvocationPath(tokens,end,invocation),args,flagSource,textual:scope.textual});
       }
       continue;
     }
@@ -2006,7 +2006,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const calls=scope.calls;
     if (!calls.length) return;
     scope.calls=[];
-    for (const {path,args,impl,flagSource} of calls) {
+    for (const {path,args,impl,flagSource,textual} of calls) {
       if (path.length===1 && path[0]==="include") {
         const filename=outFilename(args);
         if (filename) buildItems(scope,filename);
@@ -2091,7 +2091,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         continue;
       }
-      expandMacroItems(scope,def.def,args,seen,1);
+      expandMacroItems(scope,def.def,args,seen,1,textual);
     }
   }
 
@@ -2102,14 +2102,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return token;
   }
 
-  function expandMacroItems(scope:Scope,def:SymbolDef,args:string[],seen:Set<string>,depth:number) {
+  function expandMacroItems(scope:Scope,def:SymbolDef,args:string[],seen:Set<string>,depth:number,textual?:TextualMacro) {
     if (depth>128) throw new SyntaxError("巨集展開過深");
     const rules=def.macroRules ?? def.owner.rules.get(def.name);
     if (!rules) return;
     const origin=macroOrigin(def.owner.crate,scope.crate);
     const expanded=expandImports(rules,args,origin);
     if (!expanded) return;
-    recordItemReplay(rules,{scope,args,tokens:expanded,depth,origin});
+    recordItemReplay(rules,{scope,args,tokens:expanded,depth,origin,textual});
     const body=configure(expanded,scope.crate.cfg,true);
     // Only follow complete item invocations rooted at the defining crate.
     // Never scan the arguments or an impl body as module declarations.
@@ -2125,7 +2125,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const path=body.slice(start,last+1).filter(t=>t!=="::");
           const helper=macroPath(scope,path,seen);
           if (helper) {
-            expandMacroItems(scope,helper.def,body.slice(last+3,groupEnd(body,last+2)-1),seen,depth+1);
+            expandMacroItems(scope,helper.def,body.slice(last+3,groupEnd(body,last+2)-1),seen,depth+1,textual);
           }
         }
       } else if (body[start]==="impl") {
@@ -8180,8 +8180,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         blockTargets.add(target);
       }
       let invocation=0;
-      const replay=(scope:Scope,args:string[],tokens:string[],origin:string,producer?:string,frames?:Use[][],receiver?:string)=>{
-        const paths=template.replay(args,origin,tokens,scope.crate.cfg);
+      type ReplayOptions={producer?:string;frames?:Use[][];receiver?:string;textual?:TextualMacro};
+      const replay=(scope:Scope,args:string[],tokens:string[],origin:string,{producer,frames,receiver,textual}:ReplayOptions)=>{
+        const paths=template.replay(args,origin,tokens,scope.crate.cfg,textual);
         for (const [occurrence,context] of paths.entries()) {
           if (context && frames) {
             context.frames.push(...frames);
@@ -8202,22 +8203,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               if (provider!==local) continue;
               const origin=macroOrigin(from.crate,scope.crate);
               const tokens=expandImports(rules,input.tokens,origin);
-              if (tokens) replay(scope,input.tokens,tokens,origin,undefined,undefined,def.name);
+              if (tokens) replay(scope,input.tokens,tokens,origin,{receiver:def.name});
             }
           }
         });
         continue;
       }
-      for (const {scope,args,tokens,depth,origin} of itemReplays.get(rules) ?? []) {
+      for (const {scope,args,tokens,depth,origin,textual} of itemReplays.get(rules) ?? []) {
         if (scope.crate!==target || (requested && scope.file!==requested)) continue;
         // Direct calls in this file already have precise source offsets.
         if (!template.named && !depth && scope.file===from.file) continue;
-        replay(scope,args,tokens,origin);
+        replay(scope,args,tokens,origin,{textual});
       }
       for (const {scope,callback,producer,args,tokens,frames} of callbackCalls.get(from.crate) ?? []) {
         if (scope.crate!==target || (requested && scope.file!==requested) || (!template.named && !producer && scope.file===from.file)) continue;
         if (callback.owner!==from || callback.name!==template.macro) continue;
-        replay(scope,args,tokens,macroOrigin(from.crate,scope.crate),producer?.name,frames);
+        replay(scope,args,tokens,macroOrigin(from.crate,scope.crate),{producer:producer?.name,frames});
       }
     }
     return contexts.map(({context,scope,...site})=>{
