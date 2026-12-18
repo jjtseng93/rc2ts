@@ -69,7 +69,7 @@ export function modulePath(target: string, dependency: string): string {
 
 export type ImportRecord={
   file:string;scope:string;path:string;status:string;detail:string;target?:string;
-  namespace?:"macro"|"type";
+  namespace?:"macro"|"type"|"value";
   otherTarget?:{targetOS:string;arch:string;provider:string};
 };
 type AuditTrace={
@@ -2497,6 +2497,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!value?.variant) return item;
     if (!visible(value,scope)) throw new SyntaxError("變體不可見 "+item.name);
     return value;
+  }
+
+  // An explicit type can coexist with a value from a different glob.
+  // A grouped self never imports that second namespace.
+  function companionValue(scope:Scope,u:Use,item:Resolved) {
+    if (u.glob || u.selfImport || u.extern || item.variant || item.name!==u.path.at(-1) ||
+        !(item.def.kind==="type" || item.def.braced)) return;
+    const value=asValue(item);
+    if (value && visible(value,scope)) return value;
   }
   function member(item: Resolved, name: string, seen: Set<string>,prefix=false,from?:Scope): Resolved | undefined {
     if (item.def.module) {
@@ -8139,9 +8148,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!item) return;
     const macro=companionImport(scope,directive,item);
     const typeBinding=companionType(scope,directive,item);
+    const valueBinding=companionValue(scope,directive,item);
     return {...pathResult(item),path:directive.path,local:directive.local,glob:directive.glob,
       ...(context.importPrefix && {prefix:true}),
       ...(typeBinding && {typeBinding:pathResult(typeBinding)}),
+      ...(valueBinding && {valueBinding:pathResult(valueBinding)}),
       ...(macro && {macro:pathResult(macro)})};
   }
 
@@ -8388,6 +8399,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (type) {
             recordBinding(scope,path,type);
             records[records.length-1].namespace="type";
+          }
+          const value=companionValue(scope,u,item);
+          if (value) {
+            recordBinding(scope,path,value);
+            records[records.length-1].namespace="value";
           }
           const macro=companionImport(scope,u,item);
           if (macro) {

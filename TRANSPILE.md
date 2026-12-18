@@ -3526,3 +3526,9 @@ Linux 和 Windows 的 ARM64、x64 設定下，declare_passes! 的 68 筆 $mod_na
 Linux ARM64 整樹稽核新增 23 筆型別紀錄，crate::ThreadLocalIndex 13 筆、syn::LitStr 8 筆、syn::Lit 2 筆。移除新增的紀錄後，其餘紀錄與前版逐筆一致。Linux 和 Windows 的 ARM64、x64 都在 rustc_macros/src/symbols.rs 確認兩個 syn 匯入各有函式和型別，欄位與列舉變體都能定位。跨平台查詢採用對應目標設定。
 
 171 項相關測試通過。調整私有值的查詢共用邏輯後另跑 6 項測試、72 項斷言和 313 檔嚴格型別檢查。調整前的 ARM64、x64 重建各完整翻譯 43 檔，輸出樹與 2,234 筆診斷均與前版一致。未新增 compiler 的 TS 產物，未重跑 Native AOT。
+
+### 同名型別和值從不同路徑匯入（已解決匯入查詢與稽核）
+
+具名型別別名或具名欄位結構會遮住萬用匯入的同名型別，仍可保留值命名空間中的建構式或變體。現在 resolveImportAt 的 valueBinding 和整樹稽核共用翻譯階段的值查找，追蹤別名與多層重新匯出。測試也確認不會將私有變體或群組 self 的同名值公開。
+
+Linux ARM64 和 x64 整樹稽核各有 108 筆新增的值來源，兩邊逐筆相同。Region 66 筆、Const 32 筆、OutlivesClause 4 筆、TypingModeEqWrapper 2 筆、Alias 2 筆、Placeholder 2 筆。ARM64 移除新增紀錄後與前版逐筆相同。11 項相關測試、115 項斷言與 313 檔嚴格型別檢查通過。只有查詢與稽核變動，未重跑 Native AOT。

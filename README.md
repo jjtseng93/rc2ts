@@ -154,6 +154,8 @@ console.log(index.resolvePath(file, ["crate", "Registry", "current_num_threads"]
 
 一條具名匯入可以同時引入函式、模組和巨集。例如 `use lib::parse as p` 同時匯入函式和模組時，`resolveImportAt` 以函式為主要宣告，另用 `typeBinding` 保留模組，整樹稽核會為模組增加一筆帶有 `namespace: "type"` 的紀錄。`p()` 會找到函式，`p::Kind` 則從模組查找。
 
+若具名型別與另一條萬用匯入提供的值同名，`resolveImportAt` 會在主要型別旁附上 `valueBinding`。例如 [verify.rs](compiler/rustc_infer/src/infer/outlives/verify.rs) 的 `OutlivesClause` 同時指向 rustc_middle 的型別別名與 rustc_type_ir 的元組結構建構式。整樹稽核會為值增加一筆 `namespace: "value"` 紀錄。群組中的 `self` 只匯入型別。
+
 同一個模組也可以宣告同名型別和值。例如 [rustc_public](compiler/rustc_public/src/lib.rs) 的 `ThreadLocalIndex` 同時是具名欄位結構和常數。[DefId](compiler/rustc_public/src/crate_def.rs) 的欄位會選到結構，[CrateNum 的建構式引數](compiler/rustc_public/src/compiler_interface.rs) 會選到常數。`resolveImportAt` 以常數為主要宣告，並以 `typeBinding` 保留結構。用 `::{self}` 匯入時只取得型別。
 
 查詢使用位置時，`resolvePathAt` 會辨識函式簽名、欄位、區域變數及簡單型別別名中的型別標註。例如 [print_attribute.rs](compiler/rustc_macros/src/print_attribute.rs) 的 `name: &Ident`、[query.rs](compiler/rustc_macros/src/query.rs) 的 `Option<Ident>` 和 [型別 IR 巨集](compiler/rustc_type_ir_macros/src/lib.rs) 的 `&[syn::Ident]` 都會找到 proc-macro2 的結構。這一步依據明確的語法位置選擇來源，尚未做完整型別推導。

@@ -15291,6 +15291,72 @@ test("a named import reports a function, module and macro across reexports witho
   });
 });
 
+test("rustc_type_ir imports a named struct and the same-named TyKind variant",()=>{
+  const base=join(process.cwd(),"compiler/rustc_type_ir/src");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex("compiler","output",hostCfg(arch));
+    for (const [name,consumer,provider] of [["Alias","predicate.rs","ty/alias.rs"],["Placeholder","ir_print.rs","binder.rs"]]) {
+      const file=join(base,consumer),source=readFileSync(file,"utf8");
+      expect(idx.resolveImportAt(file,source.indexOf(name+","))).toMatchObject({
+        name,kind:"struct",file:join(base,provider),
+        valueBinding:{kind:"enum",name:"TyKind",variant:name,file:join(base,"ty_kind.rs")}
+      });
+    }
+  }
+});
+
+test("rustc_middle imports preserve both a type alias and a glob-exported tuple constructor",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const idx=moduleIndex(root,"output",hostCfg(arch));
+    for (const [name,consumer,alias,ctor] of [
+      ["OutlivesClause","rustc_infer/src/infer/outlives/verify.rs","predicate","predicate"],
+      ["TypingModeEqWrapper","rustc_infer/src/infer/canonical/canonicalizer.rs","sty","infer_ctxt"],
+      ["Const","rustc_infer/src/infer/at.rs","consts","sty/consts"],
+      ["Region","rustc_transmute/src/layout/mod.rs","region","sty/mod"]
+    ]) {
+      const file=join(root,consumer),source=readFileSync(file,"utf8");
+      const offset=source.indexOf(name+",",source.indexOf("use rustc_middle::ty"));
+      expect(idx.resolveImportAt(file,offset)).toMatchObject({
+        name,kind:"type",file:join(root,"rustc_middle/src/ty",alias+".rs"),
+        valueBinding:{kind:"struct",name,file:join(root,"rustc_type_ir/src",ctor+".rs")}
+      });
+    }
+  }
+});
+
+test("named types can also import a value through a glob without leaking it through grouped self",async()=>{
+  const source=`use renamed::api::Tag as T;
+    use renamed::api::Tag::{self as TypeOnly};
+    use renamed::api::Private;
+    fn f() { use renamed::forward::Label as Local; }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":`
+      pub enum Kind { Tag(u8) }
+      pub enum Other { Private }
+      pub mod api {
+        pub type Tag = u8;
+        pub struct Private { n: u8 }
+        pub use crate::Kind::*;
+        use crate::Other::*;
+      }
+      pub mod forward { pub use crate::api::Tag as Label; }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(id:string)=>idx.resolveImportAt(file,source.indexOf(id));
+    for (const name of ["T;","Local"]) expect(at(name)).toMatchObject({
+      name:"Tag",kind:"type",valueBinding:{kind:"enum",name:"Kind",variant:"Tag"}
+    });
+    for (const name of ["TypeOnly","Private"]) {
+      expect(at(name)).toBeDefined();
+      expect(at(name)?.valueBinding).toBeUndefined();
+    }
+    const rows=idx.audit().records.filter(r=>r.file==="demo/src/lib.rs" && r.namespace==="value");
+    expect(rows.map(r=>r.path)).toEqual(["renamed::api::Tag","renamed::forward::Label"]);
+  });
+});
+
 test("rustc_public imports ThreadLocalIndex as both a constant and a braced struct",()=>{
   const base=join(process.cwd(),"compiler/rustc_public/src");
   for (const arch of ["arm64","x64"]) {
