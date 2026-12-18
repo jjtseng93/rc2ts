@@ -1,7 +1,7 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrKind, AttrStyle, AttrId,
     unit, variant, arg, ret, marked, Variant, entry, PatKind,
-    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, ExprKind } from "../../../src/ast";
-import { Delimiter } from "./token.partial";
+    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, mac, expr, usize } from "../../../src/ast";
+import { Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
 const kw = { PathRoot: "{{root}}" };
 
@@ -81,8 +81,8 @@ export class DelimArgs {
 export const StmtKind = {
     Let: variant<Box<Local>>()("Let"),
     Item: variant<Box<Item>>()("Item"),
-    Expr: variant<Box<Expr>>()("Expr"),
-    Semi: variant<Box<Expr>>()("Semi"),
+    Expr: expr<Box<Expr>>()("Expr"),
+    Semi: expr<Box<Expr>>()("Semi"),
     Empty: unit("Empty"),
     MacCall: variant<Box<MacCallStmt>>()("MacCall"),
 };
@@ -123,6 +123,19 @@ export const Safety = {
     Default: unit("Default"),
 };
 export type Safety = Variant<typeof Safety>;
+
+export const ExprKind = {
+    Array: variant<ThinVec<Box<Expr>>>()("Array"),
+    Call: call<Box<Expr>, ThinVec<Box<Expr>>>()("Call"),
+    MethodCall: variant<Box<MethodCall>>()("MethodCall"),
+    Tup: variant<ThinVec<Box<Expr>>>()("Tup"),
+    Lit: variant<Lit>()("Lit"),
+    Block: dual<Box<Block>, Option<Label>>()("Block"),
+    Path: dual<Option<Box<QSelf>>, Path>()("Path"),
+    MacCall: mac<Box<MacCall>>()("MacCall"),
+    Paren: variant<Box<Expr>>()("Paren"),
+};
+export type ExprKind = Variant<typeof ExprKind>;
 
 export const TyKind = {
     FnPtr: arg<Box<FnPtrTy>>()("FnPtr"),
@@ -169,13 +182,40 @@ export class Stmt {
     }
     public add_trailing_semicolon(): Stmt {
         let self = this;
-        if (self.kind.tag === "Expr") self.kind = StmtKind.Semi(self.kind.data);
+        if (self.kind.tag === "Expr") self.kind = StmtKind.Semi(self.kind.expr);
         else if (self.kind.tag === "MacCall") {
             let mac = self.kind.data;
             mac.style = MacStmtStyle.Semicolon;
         }
         return self;
     }
+}
+
+export interface Label {
+    ident: Ident,
+}
+
+export interface ExprField {
+    attrs: AttrVec,
+    id: NodeId,
+    span: Span,
+    ident: Ident,
+    expr: Box<Expr>,
+    is_shorthand: bool,
+    is_placeholder: bool,
+}
+
+export interface QSelf {
+    ty: Box<Ty>,
+    path_span: Span,
+    position: usize,
+}
+
+export interface MethodCall {
+    seg: PathSegment,
+    receiver: Box<Expr>,
+    args: ThinVec<Box<Expr>>,
+    span: Span,
 }
 
 export interface Attribute {
@@ -222,12 +262,8 @@ export interface GenericParam {
     colon_span: Option<Span>,
 }
 
-export interface Expr {
-    id: NodeId,
-    kind: ExprKind,
-    span: Span,
-    attrs: AttrVec,
-    tokens: Option<LazyTokenStream>,
+export class Expr {
+    constructor(public id: NodeId, public kind: ExprKind, public span: Span, public attrs: AttrVec, public tokens: Option<LazyTokenStream>) {}
 }
 
 export interface Local {

@@ -1,13 +1,14 @@
 import { TokenKind as token, Delimiter } from "../../../rustc_ast/src/token.partial";
-import { Path, AttrVec, Block, BlockCheckMode, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "../../../rustc_ast/src/ast.partial";
-import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, Ok, matches, unsupported } from "../../../../src/ast";
-import { Parser as Base, PathStyle } from "./path.partial";
+import { Path, AttrVec, Block, BlockCheckMode, ExprKind, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "../../../rustc_ast/src/ast.partial";
+import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported } from "../../../../src/ast";
+import { PathStyle } from "./path.partial";
+import { Parser as Base } from "./expr.partial";
 import { ForceCollect } from "./mod.partial";
 import { AttemptLocalParseRecovery } from "./diagnostics.partial";
 import { exp } from "./token_type.partial";
 
 export class Parser extends Base {
-    public parse_stmt_without_recovery(capture_semi: boolean, force_collect: ForceCollect, force_full_expr: boolean): Stmt {
+    public parse_stmt_without_recovery(capture_semi: boolean, force_collect: ForceCollect, force_full_expr: boolean): PResult<Stmt> {
         let self = this;
         if (self.capture_cfg || force_collect === ForceCollect.Yes) unsupported();
         self.current_closure = null;
@@ -22,7 +23,7 @@ export class Parser extends Base {
         }
         return unsupported();
     }
-    parse_stmt_path_start(lo: Span, attrs: AttrVec): Stmt {
+    parse_stmt_path_start(lo: Span, attrs: AttrVec): PResult<Stmt> {
         let self = this;
         let stmt = (() => {
             let path = self.parse_path(PathStyle.Expr);
@@ -30,11 +31,14 @@ export class Parser extends Base {
                 let stmt_mac = self.parse_stmt_mac(lo, attrs, path);
                 return Ok(stmt_mac);
             }
-            return unsupported();
+            let hi = self.prev_token.span;
+            let expr = self.mk_expr(Span.to(lo, hi), ExprKind.Path(null, path));
+            expr = self.parse_expr_dot_or_call_with(attrs, expr, lo);
+            return Ok(self.mk_stmt(Span.to(lo, self.prev_token.span), StmtKind.Expr(expr)));
         })();
         return Ok(stmt);
     }
-    parse_stmt_mac(lo: Span, attrs: AttrVec, path: Path): Stmt {
+    parse_stmt_mac(lo: Span, attrs: AttrVec, path: Path): PResult<Stmt> {
         let self = this;
         let args = self.parse_delim_args();
         let hi = self.prev_token.span;
@@ -44,16 +48,16 @@ export class Parser extends Base {
         ? StmtKind.MacCall(Box.new<MacCallStmt>({ mac, style, attrs, tokens: null })) : unsupported();
         return Ok(self.mk_stmt(Span.to(lo, hi), kind));
     }
-    public parse_block(): Box<Block> {
+    public parse_block(): PResult<Box<Block>> {
         let self = this;
         let { block } = self.parse_inner_attrs_and_block(null);
         return Ok(block);
     }
-    public parse_inner_attrs_and_block(loop_header: Option<Span>): { attrs: AttrVec, block: Box<Block> } {
+    public parse_inner_attrs_and_block(loop_header: Option<Span>): PResult<{ attrs: AttrVec, block: Box<Block> }> {
         let self = this;
         return self.parse_block_common(self.token.span, BlockCheckMode.Default, loop_header);
     }
-    public parse_block_common(lo: Span, blk_mode: BlockCheckMode, loop_header: Option<Span>): { attrs: AttrVec, block: Box<Block> } {
+    public parse_block_common(lo: Span, blk_mode: BlockCheckMode, loop_header: Option<Span>): PResult<{ attrs: AttrVec, block: Box<Block> }> {
         let self = this;
         if (!self.eat(exp.OpenBrace)) {
             throw SyntaxError("expected opening brace");
@@ -62,7 +66,7 @@ export class Parser extends Base {
         let tail = self.parse_block_tail(lo, blk_mode, AttemptLocalParseRecovery.Yes);
         return Ok({ attrs, block: tail });
     }
-    public parse_block_tail(lo: Span, s: BlockCheckMode, recover: AttemptLocalParseRecovery): Box<Block> {
+    public parse_block_tail(lo: Span, s: BlockCheckMode, recover: AttemptLocalParseRecovery): PResult<Box<Block>> {
         let self = this;
         let stmts:ThinVec<Stmt> = [];
         while (!self.eat(exp.CloseBrace)) {
@@ -74,9 +78,10 @@ export class Parser extends Base {
         }
         return Ok(self.mk_block(stmts, s, Span.to(lo, self.prev_token.span)));
     }
-    public parse_full_stmt(recover: AttemptLocalParseRecovery): Stmt {
+    public parse_full_stmt(recover: AttemptLocalParseRecovery): PResult<Stmt> {
         let self = this;
         let stmt = self.parse_stmt_without_recovery(true, ForceCollect.No, false);
+        if (stmt.kind.tag === "Expr" && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();
         let eat_semi = true;
         let add_semi_to_stmt = false;
         if (stmt.kind.tag === "Empty" || stmt.kind.tag === "Item" || stmt.kind.tag === "Semi") eat_semi = false;

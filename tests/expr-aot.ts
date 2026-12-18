@@ -1,0 +1,70 @@
+import {ExtCtxt} from "../src/expand";
+import {DUMMY_NODE_ID} from "../src/ast";
+import {compile_declarative_macro,expand} from "../output/rustc_expand/src/mbe/macro_rules.partial";
+import {span} from "../src/rules";
+import {Session,CompilerInput,StripTokens,new_parser_from_file} from "../src/interface";
+import {Parser,Edition,token,exp} from "../src/quoted";
+import {Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
+import {parse} from "../output/rustc_interface/src/passes.partial";
+import {Pair} from "../src/stream";
+import {Token} from "../src/mbe";
+
+const [,,path,inputPath]=process.argv;
+const file=String(path??"examples/rules.rs");
+const sess=new Session({input:CompilerInput.File(file)});
+const p=await new_parser_from_file(sess.psess,file,StripTokens.Nothing,null);
+if(!(p instanceof Parser) || p.parse_ident().name!=="macro_rules" || !p.eat(exp.Bang))throw Error("macro");
+const ident=p.parse_ident();
+const body=p.parse_delim_args();
+if(body.need_semicolon()&&!p.eat(exp.Semi))throw Error("semi");
+if(p.token.kind!==token.Eof)throw Error("eof");
+const expander=compile_declarative_macro(sess,null,{body,macro_rules:true,eii_declaration:null},ident,span(body.dspan),DUMMY_NODE_ID,Edition.Edition2024);
+const code=new Session({input:CompilerInput.File(String(inputPath??"examples/forward.rs"))});
+const krate=await parse(code);
+if(!(krate instanceof Crate))throw Error("crate");
+for(const item of krate.items){
+  const block=item.kind.item.body;
+  if(!block)throw Error("body");
+  for(const stmt of block.stmts){
+    if(!(stmt instanceof Stmt) || stmt.kind.tag!=="MacCall" || !stmt.kind.data)throw Error("stmt");
+    const call=stmt.kind.data.mac;
+    const segments=call.path.segments;
+    const last=segments[segments.length-1];
+    if(!(last instanceof PathSegment) || last.ident.name!==expander.name.name)throw Error("name");
+    const cx=new ExtCtxt(code,{id:1,lint_node_id:DUMMY_NODE_ID,is_trailing_mac:false});
+    const result=expand(expander,cx,call.span(),call.args.tokens);
+    const parser=result.parser;
+    if(parser.check(exp.OpenBrace)){
+      const block=parser.parse_block();
+      for(const statement of block.stmts){
+        if(!(statement instanceof Stmt))throw Error("stmt");
+        if(statement.kind.tag==="MacCall"){
+          console.log(statement.kind.data.mac.path.segments[0].ident.name);
+          continue;
+        }
+        if(statement.kind.tag!=="Semi")throw Error("semi");
+        const kind=statement.kind.expr.kind;
+        if(kind.tag!=="Call" || kind.fun.kind.tag!=="Path")throw Error("call");
+        for(const segment of kind.fun.kind.second.segments)console.log(segment.ident.name);
+        if(!Array.isArray(kind.args))throw Error("args");
+        for(let i=0;i<kind.args.length;i++){
+          const arg=kind.args[i];
+          if(!(arg instanceof Expr)||arg.kind.tag!=="MacCall")throw Error("arg");
+          const mac=arg.kind.mac;
+          if(!(mac instanceof MacCall))throw Error("mac");
+          for(const segment of mac.path.segments)console.log(segment.ident.name);
+          const tt=mac.args.tokens.get(0);
+          if(!(tt instanceof Pair) || !(tt.first instanceof Token))throw Error("token");
+          const k=tt.first.kind;
+          if(typeof k!=="object" || !("value" in k) || k.tag!==token.Literal)throw Error("literal");
+          console.log(k.value.symbol);
+        }
+      }
+    }else{
+      const expr=parser.parse_expr();
+      if(expr.kind.tag!=="MacCall")throw Error("macro");
+      console.log(expr.kind.mac.path.segments[0].ident.name);
+    }
+    if(!parser.check(exp.Eof))throw Error("trailing tokens");
+  }
+}

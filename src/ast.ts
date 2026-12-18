@@ -1,13 +1,13 @@
 export {Ident,Span} from "./parse-compat";
-export {type bool,Box,type Option} from "./compat";
+export {type bool,type usize,Box,type Option} from "./compat";
 export type {AttrKind,AttrStyle,GenericArgs,RestrictionKind,
-  ExprKind,LocalKind,PatKind,GenericParamKind,GenericBounds,WherePredicateKind} from "../output/rustc_ast/src/ast.types";
+  LocalKind,PatKind,GenericParamKind,GenericBounds,WherePredicateKind} from "../output/rustc_ast/src/ast.types";
 export type {Variant} from "./compat";
 
 // Unit and payload variants share their field layout in native builds.
-export function unit<K extends string>(tag:K) { return {tag,data:null}; }
+export function unit<K extends string>(tag:K) { return {tag,data:null,expr:null}; }
 export function variant<T>() {
-  return <K extends string>(tag:K)=>(value:T)=>({tag,data:value});
+  return <K extends string>(tag:K)=>(value:T)=>({tag,data:value,expr:null});
 }
 
 export type ThinVec<T>=T[];
@@ -36,4 +36,18 @@ export function marked<T>() {
 }
 export function entry<T>() {
   return <K extends string>(tag:K)=>(item:T)=>({tag,item});
+}
+export function dual<A,B>() {
+  return <K extends string>(tag:K)=>(first:A,second:B)=>({tag,fun:null,args:null,mac:null,first,second});
+}
+export type PResult<T>=T;
+// Keep distinct payload types at a fixed offset for native inference.
+export function call<A,B>() {
+  return <K extends string>(tag:K)=>(fun:A,args:B)=>({tag,fun,args,mac:null,first:null,second:null});
+}
+export function mac<A>() {
+  return <K extends string>(tag:K)=>(mac:A)=>({tag,fun:null,args:null,mac,first:null,second:null});
+}
+export function expr<A>() {
+  return <K extends string>(tag:K)=>(expr:A)=>({tag,data:null,expr});
 }

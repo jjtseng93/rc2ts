@@ -10,7 +10,7 @@ function check(ok:unknown,t:Tokens):asserts ok {
   if(!ok) throw SyntaxError("不支援的陳述式語法 "+t.slice(0,30).join(" "));
 }
 
-function expression(t:Tokens):string {
+export function expression(t:Tokens):string {
   if(t[0]==="exp" && t[1]==="!") return "exp."+t[3];
   if(t.join("")==="self.token==token::Eof") return "self.token.kind === token.Eof";
   if(t.join("")==="(attrs,tail)") return "{ attrs, block: tail }";
@@ -73,7 +73,7 @@ function macroBody(body:Tokens) {
 }
 
 // Select the ordinary source-file branches, without error recovery, macro
-// substitutions, attribute capture or non-macro expressions.
+// substitutions, attribute capture or operator expressions.
 function project(name:string,b:Tokens) {
   const blockEnd=(from:number)=>groupEnd(b,top(b,"{",from));
   if(name==="parse_stmt_mac") return macroBody(b);
@@ -105,8 +105,19 @@ function project(name:string,b:Tokens) {
     const open=top(content,"{"),end=groupEnd(content,top(content,"{",open+1));
     check(content.slice(0,open).join("")==="None,attrs,ForceCollect::No,|this,attrs|",content);
     check(b.slice(-6).join("")==="{Ok(stmt)}",b);
-    // The no-capture branch of collect_tokens returns only tuple field 0.
-    return [...b.slice(0,closure+1),...content.slice(0,end),"}",")","?",";",...b.slice(-5,-1)];
+    // No struct literals or binary operators. Retain the final statement
+    // constructor, skipping the temporary statement with DUMMY_SP.
+    const plain=groupEnd(content,top(content,"{",end))+1;
+    const init=content.slice(plain+1,groupEnd(content,plain)-1);
+    const call=content.indexOf("parse_expr_dot_or_call_with",plain);
+    const finish=b.indexOf("mk_stmt");
+    const last=b.lastIndexOf("mk_stmt");
+    check(init.slice(0,6).join("")==="lethi=this.prev_token" && call>0 && last>finish,content.slice(end));
+    const lo=top(init,";")+1;
+    const tail=[...init.slice(0,lo),"let","expr","=",...init.slice(lo),";",
+      "let","expr","=",...content.slice(call-2,groupEnd(content,call+1)),"?",";",
+      ...b.slice(last-4,groupEnd(b,last+1)+1)];
+    return [...b.slice(0,closure+1),...content.slice(0,end),...tail,"}",")","?",";",...b.slice(-5,-1)];
   }
   if(name==="parse_stmt_without_recovery") {
     const attrs=top(b,"attrs")-1,first=top(b,"if"),guard=top(b,"check_path")-3;
@@ -124,7 +135,7 @@ function project(name:string,b:Tokens) {
   return b;
 }
 
-function blockLines(t:Tokens,tail=true):string[] {
+export function blockLines(t:Tokens,tail=true):string[] {
   const out:string[]=[];
   for(let i=0;i<t.length;) {
     if(t[i]==="match") {
@@ -152,11 +163,11 @@ function blockLines(t:Tokens,tail=true):string[] {
       if(rhs[2]==="collect_tokens") {
         const closure=rhs.slice(4,-2),open=top(closure,"{");
         check(closure.slice(-1)[0]==="}",closure);
-        out.push("let "+lhs[0]+" = (() => {",...blockLines(closure.slice(open+1,-1),false).map(l=>"    "+l),
-          "    return unsupported();","})();");
+        out.push("let "+lhs[0]+" = (() => {",...blockLines(closure.slice(open+1,-1)).map(l=>"    "+l),"})();");
         continue;
       }
-      if(lhs.join("")==="(attrs,block)") out.push("let { block } = "+expression(rhs)+";");
+      if(lhs[0]==="expr" && rhs[2]==="parse_expr_dot_or_call_with") out.push("expr = "+expression(rhs)+";");
+      else if(lhs.join("")==="(attrs,block)") out.push("let { block } = "+expression(rhs)+";");
       else if(rhs.join("")==="ThinVec::new()") out.push("let "+lhs.join("")+" = [];");
       else if(["self.parse_outer_attributes()?","self.parse_inner_attributes()?"].includes(rhs.join("")))
         out.push("let "+lhs[0]+": AttrVec = [];");
@@ -186,13 +197,14 @@ function render(fn:ReturnType<typeof item>,source:string[],visible:boolean) {
     check(p[1]===":",p);
     return p[0]+": "+p.slice(2).join("").replace(/^ast::/,"").replace(/^bool$/,"boolean").replace("AttrWrapper","AttrVec");
   });
-  const result=head.slice(end+1).join("").replace(/^PResult<'a,(.*)>$/,"$1")
+  const result=head.slice(end+1).join("").replace(/^PResult<'a,(.*)>$/,"PResult<$1>")
     .replace("(AttrVec,Box<Block>)","{ attrs: AttrVec, block: Box<Block> }");
   const lines=[(visible||start?"public ":"")+name+"("+args.join(", ")+"): "+result+" {"];
   if(body.includes("self") || body.includes("this")) lines.push("let self = this;");
   if(name==="parse_stmt_without_recovery") lines.push("if (self.capture_cfg || force_collect === ForceCollect.Yes) unsupported();");
   lines.push(...blockLines(body));
   if(name==="parse_stmt_without_recovery") lines.push("return unsupported();");
+  if(name==="parse_full_stmt") lines.splice(3,0,'if (stmt.kind.tag === "Expr" && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();');
   source.push(head.join(" ")+" { "+body.join(" ")+" }");
   return [lines[0],...lines.slice(1).map(l=>"    "+l),"}"].join("\n").replace(/^/gm,"    ");
 }
@@ -211,10 +223,11 @@ export async function stmtFragment(input?:string) {
     "use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::{AttrWrapper,ForceCollect,Parser,Trailing,UsePreAttrPos};use super::path::PathStyle;use super::diagnostics::AttemptLocalParseRecovery;use crate::exp;",impl.head.join(" ")+" {"];
   const out=[
     'import { TokenKind as token, Delimiter } from "'+path("TokenKind","Delimiter")+'";',
-    'import { Path, AttrVec, Block, BlockCheckMode, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "'+
+    'import { Path, AttrVec, Block, BlockCheckMode, ExprKind, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "'+
       path("MacCall","MacCallStmt","Block","Stmt","StmtKind","MacStmtStyle","BlockCheckMode")+'";',
-    'import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, Ok, matches, unsupported } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
-    'import { Parser as Base, PathStyle } from "'+path("PathStyle")+'";',
+    'import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    'import { PathStyle } from "'+path("PathStyle")+'";',
+    'import { Parser as Base } from "./expr.partial";',
     'import { ForceCollect } from "'+path("ForceCollect")+'";',
     'import { AttemptLocalParseRecovery } from "'+path("AttemptLocalParseRecovery")+'";',
     'import { exp } from "'+path("exp")+'";',"","export class Parser extends Base {",

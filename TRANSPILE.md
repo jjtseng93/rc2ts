@@ -4336,3 +4336,20 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 測試入口改呼叫翻譯出的 TTMacroExpander::expand。expand_macro 在成功匹配後呼叫 transcribe，再用 ParserAnyMacro::from_tts 建立新 parser。保留呼叫位置、規則位置與綁定，本地巨集記錄使用過的規則索引。未匹配直接中止，省略 trace、診斷重試和自訂錯誤屬性。此時測試以 parse_tokens 讀回展開結果並驗證 EOF。ParserAnyMacro::make 和 parse_ast_fragment 還要接上區塊、函式呼叫和內層巨集的運算式解析。
 
 原生整合時，enum 與 namespace 合併產生動態存取，改由相容層提供 Transparency.fallback。MacroRule 用 class 保留可檢查的型別。直接匯入 transcribe 時，單獨建置 rules 與 match 出現兩個 token 判別的 unknown-object。改由 ExtCtxt 帶入翻譯出的 transcribe，兩個入口都恢復 causes 0。七個 ARM64 原生入口均為 causes 0，展開入口的 calls 為 unknown 2、guarded 0、proven 716。174 檔嚴格型別檢查、26 檔 145 項測試通過。重跑標準庫 println、自訂 forward、配對重複、空參數與 emoji，ARM64 Bun、ARM64 原生和 QEMU x64 Bun 結果一致，未測 x64 原生 AOT。
+
+### 解析展開後的函式呼叫（部分解決）
+
+`bun src/ast-fragment.ts`、`bun src/expr-fragment.ts`、`bun src/stmt-fragment.ts` 依序產生 ast.rs 片段 60.30%、expr.rs 片段 62.58%、stmt.rs 片段 61.35%。支援由路徑開頭的運算式、連續呼叫、巢狀呼叫、巨集引數、逗號和分號。沿用 parse_paren_comma_seq 和 Stmt::add_trailing_semicolon。省略運算子優先序、外層屬性、結構初始化、限定型別路徑與錯誤復原。字串仍保留在內層巨集的 token stream。
+
+以下示範從上游標準庫抽取 println，再由翻成 TS 的 rustc 展開範例。測試入口依開頭的 token 選擇 parse_block 或 parse_expr，檢查 EOF 並列出 AST 裡的路徑與字串。
+
+```sh
+bun src/macro-source.ts ../rust/library/std/src/macros.rs println > /tmp/rc2ts-println.rs
+bun tests/expr-aot.ts /tmp/rc2ts-println.rs examples/hello.rs
+```
+
+第一次原生整合出現 165 個 causes。將 Call 的函式與引數、Path 的兩個欄位、MacCall 的巨集資料分開存放並維持一致欄位順序。StmtKind 另給運算式獨立欄位。Expr 使用 class，Box.new 建立實例，取回引數後可用 instanceof 檢查。八個 ARM64 原生入口都回到 causes 0，expr 的 calls 為 unknown 2、guarded 0、proven 732。標準庫 println、自訂 forward、空參數與 emoji 在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 結果一致。尚未測 x64 原生 AOT。
+
+目前得到的 AST 是分號陳述式，內容為 `$crate::io::_print($crate::format_args_nl!("Hello, world!"))`。接下來還須接上 ParserAnyMacro::make、parse_ast_fragment 與內建 format_args_nl 展開，尚未進入 LLVM IR 產生階段。
+
+180 檔嚴格型別檢查通過，相關 27 個測試檔共 148 項通過。

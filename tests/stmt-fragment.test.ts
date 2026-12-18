@@ -113,6 +113,6 @@ test("the partial parser leaves semicolons for parse_full_stmt and rejects unimp
   expect(p.parse_full_stmt(AttemptLocalParseRecovery.No).has_trailing_semicolon()).toBe(true);
   expect(p.check(exp.Eof)).toBe(true);
   expect(()=>parse("m!();").parse_stmt_without_recovery(true,ForceCollect.Yes,false)).toThrow();
-  for(const text of ["m!();","{m();}","{m!();let x;}","{m!()}","{x!{}?;}","{#[cfg(x)]m!();}"])
+  for(const text of ["m!();","{m() n();}","{m!();let x;}","{m!()}","{x!{}?;}","{#[cfg(x)]m!();}"])
     expect(()=>parse(text).parse_block()).toThrow();
 });
