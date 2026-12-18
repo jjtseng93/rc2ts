@@ -1,6 +1,7 @@
-import { hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq } from "../../../src/lowering";
+import { hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq, Block, BlockContext } from "../../../src/lowering";
 
-class PerOwnerLoweringState {
+class PerOwnerLoweringState<hir> {
+    readonly bodies: {local_id: hir.ItemLocalId, body: hir.Body<hir>}[] = [];
     readonly attrs = new Map<number, readonly unknown[]>();
     item_local_id_counter = new hir.ItemLocalId(1);
     constructor(readonly owner: hir.OwnerId) {}
@@ -15,7 +16,9 @@ class SpanLowerer {
 }
 
 export class LoweringContext<hir> {
-    readonly curr_owner: PerOwnerLoweringState;
+    readonly curr_owner: PerOwnerLoweringState<hir>;
+    coroutine_kind: Option<never> = None;
+    task_context: Option<HirId> = None;
     readonly arena: hir.Arena;
     constructor(readonly tcx: TyCtxt, owner: hir.OwnerId) {
         this.curr_owner = new PerOwnerLoweringState(owner);
@@ -129,6 +132,12 @@ export class LoweringContext<hir> {
         let self = this;
         let blk = { stmts, expr, hir_id: self.next_id(), rules: hir.BlockCheckMode.DefaultBlock, span: self.lower_span(span), targeted_by_break: false };
         return self.arena.alloc(blk);
+    }
+
+    lower_block_expr(this: BlockContext<hir>, b: Block): hir.Expr<hir> {
+        let self = this;
+        let block = self.lower_block(b, false);
+        return self.expr_block(block);
     }
 
 }

@@ -50,7 +50,8 @@ export async function hirFragment(input?:string){
     const generic=def.head.slice(3).join("").replace("'hir","hir").replace("=()","=void");
     check(!generic || /^<hir(,R=Res|,Unambig=void)?>$/.test(generic),def.head);
     if(name==="Stmt"){
-      out.push("export class "+name+generic+" {","    constructor(",...fields(def.body).map(f=>"        public "+f.trim()),"    ) {}","}","");
+      out.push("export class "+name+generic+" {","    constructor(",...fields(def.body).map(f=>"        public "+f.trim()),"    ) {}");
+      out.push("}","");
       return;
     }
     out.push("export interface "+name+generic+" {",...fields(def.body),"}","");
@@ -135,6 +136,10 @@ export async function hirFragment(input?:string){
   enumeration("UnsafeSource");
   record("BodyId");
   record("Body");
+  const body=item(t,"impl","Body"),id=item(body.body,"fn","id");
+  check(id.body.join("")==="BodyId{hir_id:self.value.hir_id}",id.body);
+  source.push(body.head.join(" ")+" { "+id.tokens.join(" ")+" }");
+  out.push("export const Body = {","    id<hir>(self: Body<hir>): BodyId { return { hir_id: self.value.hir_id }; }","};","");
   const lit=top(t,"Lit");
   check(t[lit-1]==="type",t.slice(lit-2));
   const alias=t.slice(lit-2,top(t,";",lit)+1);

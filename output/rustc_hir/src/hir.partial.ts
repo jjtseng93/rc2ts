@@ -192,6 +192,10 @@ export interface Body<hir> {
     value: $hir<Expr<hir>>,
 }
 
+export const Body = {
+    id<hir>(self: Body<hir>): BodyId { return { hir_id: self.value.hir_id }; }
+};
+
 export type Lit = Spanned<LitKind>;
 
 export interface Expr<hir> {

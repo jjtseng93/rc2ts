@@ -1,3 +1,7 @@
+import {lowerItemFragment} from "../src/lower-item-fragment";
+import {Body} from "../output/rustc_hir/src/hir.partial";
+import {HirId} from "../src/lowering";
+import {FnRetTy} from "../output/rustc_ast/src/ast.partial";
 import {lowerBlockFragment} from "../src/lower-block-fragment";
 import {BlockCheckMode,Stmt,StmtKind,UnsafeSource} from "../output/rustc_ast/src/ast.partial";
 import {lowerPathFragment} from "../src/lower-path-fragment";
@@ -7,13 +11,13 @@ import {Expr,ExprKind,Path,PathSegment} from "../output/rustc_ast/src/ast.partia
 import {expect,test} from "bun:test";
 import {loweringFragment} from "../src/lowering-fragment";
 import {lowerFormatFragment} from "../src/lower-format-fragment";
-import {LoweringContext} from "../output/rustc_ast_lowering/src/format.partial";
+import {LoweringContext} from "../output/rustc_ast_lowering/src/item.partial";
 import {marks,TyCtxt} from "../src/lowering";
 import {FormatArguments,FormatArgsPiece} from "../output/rustc_ast/src/format.partial";
 import {LitKind} from "../output/rustc_ast/src/token.partial";
 
 test("regenerate lowering from the compiler tree and follow method symbols",async()=>{
-  for(const {target,ts} of await Promise.all([lowerBlockFragment(),lowerPathFragment(),loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
+  for(const {target,ts} of await Promise.all([lowerItemFragment(),lowerBlockFragment(),lowerPathFragment(),loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
     expect(await Bun.file(target).text()).toBe(ts);
   }
   const block=await Bun.file("compiler/rustc_ast_lowering/src/block.rs").text();
@@ -125,4 +129,46 @@ test("block lowering retains semicolons and separates the trailing expression",(
   ctx.curr_owner.attrs.set(inner.hir_id.local_id.index(),["test"]);
   ctx.alias_attrs(id,inner.hir_id);
   expect(ctx.curr_owner.attrs.get(id.local_id.index())).toEqual(["test"]);
+});
+
+test("body ids are owner-scoped and use the outer expression's local slot",()=>{
+  const tcx=new TyCtxt();
+  const make=(local_def_index:number)=>new LoweringContext(tcx,{def_id:{local_def_index}});
+  const a=make(1),b=make(2);
+  const span={lo:4,hi:12};
+  const decl={inputs:[],output:FnRetTy.Default(span)};
+  const block={id:1,span,rules:BlockCheckMode.Default,stmts:[]};
+  const first=a.lower_fn_body_block(decl,block,null);
+  const second=b.lower_fn_body_block(decl,{...block,id:2},null);
+  expect(first.hir_id.local_id.index()).toBe(second.hir_id.local_id.index());
+  expect(first.hir_id.owner).not.toEqual(second.hir_id.owner);
+  const body=a.curr_owner.bodies[0].body;
+  expect(Body.id(body)).toEqual(first);
+  expect(body.params).toEqual([]);
+  if(body.value.kind.tag!=="Block")throw Error("body");
+  expect(body.value.kind.block.hir_id.local_id.index()).toBe(1);
+  expect(first.hir_id.local_id.index()).toBe(2);
+  expect(()=>b.record_body([],body.value)).toThrow("owner mismatch");
+  expect(b.curr_owner.bodies.length).toBe(1);
+  const third=a.lower_fn_body_block(decl,{...block,id:3},null);
+  expect(third.hir_id.local_id.index()).toBe(4);
+  expect(a.curr_owner.bodies.map(entry=>entry.local_id.index())).toEqual([2,4]);
+});
+
+test("body lowering restores task state on errors and rejects unsupported inputs",async()=>{
+  const owner=HirId.make_owner({local_def_index:1});
+  const ctx=new LoweringContext(new TyCtxt(),owner.owner);
+  const span={lo:0,hi:2},decl={inputs:[],output:FnRetTy.Default(span)};
+  ctx.task_context=owner;
+  expect(()=>ctx.lower_body(inner=>{
+    expect(inner.task_context).toBeNull();
+    throw Error("invalid body");
+  })).toThrow("invalid body");
+  expect(ctx.task_context).toBe(owner);
+  expect(()=>ctx.lower_maybe_coroutine_body(span,span,owner,decl,null,null,[],null)).toThrow(SyntaxError);
+  expect(()=>ctx.lower_fn_body(decl,{declarations:[],requires:null,ensures:null},()=>ctx.expr_unit(span))).toThrow(SyntaxError);
+  expect(()=>ctx.arena.alloc_from_iter_params([{}])).toThrow(SyntaxError);
+  expect(ctx.curr_owner.bodies).toEqual([]);
+  const rs=await Bun.file("compiler/rustc_ast_lowering/src/item.rs").text();
+  await expect(lowerItemFragment(rs.replace("let id = body.id();","let id = body.other();"))).rejects.toThrow();
 });

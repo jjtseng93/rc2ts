@@ -1,5 +1,5 @@
-import {LoweringContext} from "../output/rustc_ast_lowering/src/format.partial";
-import {TyCtxt} from "../src/lowering";
+import {LoweringContext} from "../output/rustc_ast_lowering/src/item.partial";
+import {TyCtxt,HirId} from "../src/lowering";
 import {expr_to_spanned_string} from "../output/rustc_builtin_macros/src/util.partial";
 import {ExtCtxt} from "../src/expand";
 import {DUMMY_NODE_ID} from "../src/ast";
@@ -26,7 +26,8 @@ const krate=await parse(code);
 if(!(krate instanceof Crate))throw Error("crate");
 let ownerIndex=0,nodeIndex=0;
 for(const item of krate.items){
-  const lowering=new LoweringContext(new TyCtxt(),{def_id:{local_def_index:++ownerIndex}});
+  const fn_id=HirId.make_owner({local_def_index:++ownerIndex});
+  const lowering=new LoweringContext(new TyCtxt(),fn_id.owner);
   const block=item.kind.item.body;
   if(!block)throw Error("body");
   block.id=++nodeIndex;
@@ -98,7 +99,15 @@ for(const item of krate.items){
   }
   if(mode==="--parse-only" || !expandedStmts.length)continue;
   block.stmts=expandedStmts;
-  const main=lowering.lower_block(block,false);
+  const fn=item.kind.item;
+  const id=lowering.lower_maybe_coroutine_body(fn.sig.span,item.span,fn_id,fn.sig.decl,
+    fn.sig.header.coroutine_marker,block,[],fn.contract);
+  let entry;
+  for(const b of lowering.curr_owner.bodies){
+    if(b.local_id.index()===id.hir_id.local_id.index())entry=b;
+  }
+  if(!entry || entry.body.value.kind.tag!=="Block")throw Error("HIR body");
+  const main=entry.body.value.kind.block;
   const expressions=[];
   for(const stmt of main.stmts){
     if(stmt.kind.tag!=="Semi" && stmt.kind.tag!=="Expr")throw Error("HIR statement");

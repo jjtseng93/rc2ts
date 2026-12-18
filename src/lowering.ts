@@ -66,3 +66,8 @@ export type TraitBoundModifiers=never;
 export function assert_eq(a:import("./lowering-hir").OwnerId,b:import("./lowering-hir").OwnerId){
   if(a.def_id.local_def_index!==b.def_id.local_def_index)throw Error("HIR owner mismatch");
 }
+export type {FnDecl,FnContract} from "../output/rustc_ast/src/ast.partial";
+export type {LoweringContext as BlockContext} from "../output/rustc_ast_lowering/src/expr.partial";
+
+export type {CoroutineMarker} from "../output/rustc_ast/src/ast.partial";
+export namespace rustc_attr_ir { export type Attribute=never; }

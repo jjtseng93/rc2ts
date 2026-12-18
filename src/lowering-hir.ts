@@ -7,4 +7,8 @@ export class Arena {
   // Keep path segments separate from expression arrays for native type inference.
   alloc_from_iter_segments<T>(values:T[]):readonly T[]{return values;}
   alloc_from_iter_stmts<T>(values:T[]):readonly T[]{return values;}
+  alloc_from_iter_params(values:readonly unknown[]):readonly never[]{
+    if(values.length)throw SyntaxError("parameter patterns are not lowered yet");
+    return [];
+  }
 }

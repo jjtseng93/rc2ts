@@ -4450,3 +4450,11 @@ tests/expr-aot.ts 將展開結果放回 _print 的引數，巨集名稱目前由
 目前測試入口會列出未展開的轉送巨集，這些陳述式不進入 HIR，包括空參數 println!() 轉送的 print!。無分號的尾端巨集呼叫仍被現有 parser 拒絕，尾端運算式只有 AST 到 HIR 的單元測試。未涵蓋標籤、let、內嵌項目、完整屬性和函式 BodyId 登記。下一步需連接 lower_fn_body_block 與 record_body，之後仍需完成後續中間表示及 LLVM 輸出。
 
 236 檔嚴格型別檢查、33 檔 182 項測試通過。11 個 ARM64 原生入口 causes 均為 0。五組輸入在 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 的輸出逐位元組相同。未測 x64 原生 AOT。
+
+### 登記函式本體與 BodyId
+
+重建順序為 `bun src/hir-fragment.ts`、`bun src/lowering-fragment.ts`、`bun src/lower-item-fragment.ts`。hir.rs 片段 60.36%、lib.rs 60.19%、expr.rs 64.43%、item.rs 61.03%。一般函式走 lower_maybe_coroutine_body、lower_fn_body_block、lower_fn_body、lower_body 和 record_body。Body.id 取最外層運算式的 HirId，登記前核對 owner。expr 入口用該 owner 的本體清單和 BodyId 查回區塊。仍未建立 rustc_middle 的完整查詢系統。
+
+Body 使用 interface 和 Body.id(self)，class 寫法最高測得 59.99%。初版 lower_body 將參數和運算式放在同一陣列，整合入口有 251 個 causes。改為具名欄位、在 owner 內循序查詢、分開配置參數後降為 0。限無參數、無合約且有本體的普通函式。未實作參數模式、協程與 intrinsic。try/finally 確保拒絕不支援輸入後也會還原 task_context。
+
+238 檔嚴格型別檢查、33 檔 184 項測試通過，含不同 owner 使用相同 local_id、錯誤 owner、還原狀態和上游變動。11 個 ARM64 原生入口 causes 均為 0，五組 expr 輸入在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 逐位元組一致。尚未驗證 x64 原生 AOT。

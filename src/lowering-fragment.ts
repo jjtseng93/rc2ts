@@ -119,7 +119,7 @@ export async function loweringFragment(kind:"lib"|"expr",input?:string){
   const t=rustTokens(input??await Bun.file(file).text()),lib=kind==="lib";
   const names=lib?["LangItem","Res","LocalDefId","HirId","TyCtxt","Ident","Span","DesugaringKind","Symbol"]:["LangItem","Res","Ident","Span","Symbol","LoweringContext","hir"];
   const source=macroUses(t,names);
-  const imports=lib?"hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq":"hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition";
+  const imports=lib?"hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq, Block, BlockContext":"hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition";
   const out=['import { '+imports+' } from "'+modulePath(target,resolve(import.meta.dir,"lowering"))+'";',""];
   const impl=groups(t,"impl","LoweringContext").find(v=>v.head.join("")==="impl<'hir>LoweringContext<'_,'hir>")!;
   if(lib){
@@ -143,9 +143,9 @@ export async function loweringFragment(kind:"lib"|"expr",input?:string){
       }
       return body.slice(at,end+1).join(" ");
     }).join(" ");
-    source.push(state.head.join(" ")+" { "+selected(state.body,["owner","attrs","item_local_id_counter"])+" }");
-    source.push(owner.head.join(" ")+" { "+id.tokens.join(" ")+" }",def.tokens.join(" "),lower.tokens.join(" "),context.head.join(" ")+" { "+selected(context.body,["tcx","curr_owner","arena"])+" }");
-    out.push("class PerOwnerLoweringState {","    readonly attrs = new Map<number, readonly unknown[]>();","    item_local_id_counter = new hir.ItemLocalId("+init.body[i+8]+");",
+    source.push(state.head.join(" ")+" { "+selected(state.body,["owner","attrs","bodies","item_local_id_counter"])+" }");
+    source.push(owner.head.join(" ")+" { "+id.tokens.join(" ")+" }",def.tokens.join(" "),lower.tokens.join(" "),context.head.join(" ")+" { "+selected(context.body,["tcx","curr_owner","arena","coroutine_kind","task_context"])+" }");
+    out.push("class PerOwnerLoweringState<hir> {","    readonly bodies: {local_id: hir.ItemLocalId, body: hir.Body<hir>}[] = [];","    readonly attrs = new Map<number, readonly unknown[]>();","    item_local_id_counter = new hir.ItemLocalId("+init.body[i+8]+");",
       "    constructor(readonly owner: hir.OwnerId) {}","    owner_id(): hir.OwnerId { return { def_id: this.owner.def_id }; }","}","",
       "class SpanLowerer {","    constructor(readonly is_incremental: bool, readonly def_id: LocalDefId) {}",
       "    lower(span: Span): Span {","        return this.is_incremental ? with_parent(span, this.def_id) : span;","    }","}","");
@@ -153,11 +153,11 @@ export async function loweringFragment(kind:"lib"|"expr",input?:string){
   source.push(impl.head.join(" ")+" {");
   out.push("export "+(lib?"":"abstract ")+"class LoweringContext<hir>"+(lib?"":" extends Base<hir>")+" {");
   if(lib){
-    out.push("    readonly curr_owner: PerOwnerLoweringState;","    readonly arena: hir.Arena;",
+    out.push("    readonly curr_owner: PerOwnerLoweringState<hir>;","    coroutine_kind: Option<never> = None;","    task_context: Option<HirId> = None;","    readonly arena: hir.Arena;",
       "    constructor(readonly tcx: TyCtxt, owner: hir.OwnerId) {","        this.curr_owner = new PerOwnerLoweringState(owner);","        this.arena = tcx.hir_arena;","    }","");
   }
   if(!lib)out.push(...lowerExpressions(impl.body,source));
-  const methods=lib?["next_id","alias_attrs","lower_unsafe_source","lower_node_id","get_partial_res","expect_full_res","make_lang_item_qpath","make_lang_item_path","mark_span_with_reason","span_lowerer","lower_span","lower_ident","ty","ty_tup","stmt","stmt_expr","block_expr","block_all"]
+  const methods=lib?["next_id","alias_attrs","lower_unsafe_source","lower_node_id","get_partial_res","expect_full_res","make_lang_item_qpath","make_lang_item_path","mark_span_with_reason","span_lowerer","lower_span","lower_ident","ty","ty_tup","stmt","stmt_expr","block_expr","block_all","lower_block_expr"]
     :["expr_unit","expr_str","expr_call_mut","expr_call","expr_call_lang_item_fn_mut","expr_call_lang_item_fn","expr_lang_item_path","expr_lang_item_type_relative","expr_block","block_expr_block","expr","expr_field"];
   for(const name of methods){
     const fn=item(impl.body,"fn",name),raw=fn.body.join("");
@@ -179,7 +179,12 @@ export async function loweringFragment(kind:"lib"|"expr",input?:string){
       continue;
     }
     source.push(fn.tokens.join(" "));
-    if(name==="alias_attrs"){
+    if(name==="lower_block_expr"){
+      check(raw==="letblock=self.lower_block(b,false);self.expr_block(block)",fn.body);
+      const lines=method(fn);
+      lines[0]=lines[0].replace("(b: &Block", "(this: BlockContext<hir>, b: Block");
+      out.push(...lines);
+    }else if(name==="alias_attrs"){
       check(raw==="assert_eq!(id.owner,self.curr_owner.owner_id());assert_eq!(target_id.owner,self.curr_owner.owner_id());ifletSome(&a)=self.curr_owner.attrs.get(&target_id.local_id){assert!(!a.is_empty());self.curr_owner.attrs.insert(id.local_id,a);}",fn.body);
       out.push(`    alias_attrs(id: HirId, target_id: HirId) {
         let self = this;
