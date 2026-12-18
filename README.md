@@ -12,11 +12,11 @@ A TypeScript port of the Rust compiler, powered by Bun.
 | `output/` | 翻譯結果，沿用上游目錄結構，包含完整模組、局部翻譯和執行所需的資料 | ✅ | ✅ |
 | `src/` | 手寫的翻譯器、編譯流程與相容程式碼 | ✅ | ✅ |
 
-例如 `compiler/rustc_codegen_llvm/src/llvm/conversions.rs` 翻譯後是 [`output/rustc_codegen_llvm/src/llvm/conversions.ts`](output/rustc_codegen_llvm/src/llvm/conversions.ts)。安裝 npm 套件後可直接使用翻譯結果，無需下載上游原始碼。
+例如 `compiler/rustc_codegen_llvm/src/llvm/conversions.rs` 翻譯後是 [`output/rustc_codegen_llvm/src/llvm/conversions.ts`](output/rustc_codegen_llvm/src/llvm/conversions.ts)。npm 套件已包含翻譯結果，無需下載上游原始碼。
 
 ## 快速開始
 
-套件入口是 `rustc`，需要 Bun。以下使用專案內的指令路徑，避免呼叫到系統同名的 `rustc`。從 npm 安裝後，在含有 `hello.rs` 的目錄執行以下指令。
+安裝 Bun 後，可用 `bunx @drxiaozhi/rustc` 直接執行，無需將套件加入專案依賴。先建立 `hello.rs`。
 
 ```rust
 // hello.rs
@@ -25,17 +25,18 @@ fn main() {
 }
 ```
 
+在同一個目錄執行以下指令，分別產生 LLVM IR 和 TypeScript，再用 Bun 執行 `hello.ts`。
+
 ```sh
-bun add @drxiaozhi/rustc
-./node_modules/.bin/rustc hello.rs --emit=llvm-ir -o hello.ll
-./node_modules/.bin/rustc hello.rs --emit=ts -o hello.ts
+bunx @drxiaozhi/rustc hello.rs --emit=llvm-ir -o hello.ll
+bunx @drxiaozhi/rustc hello.rs --emit=ts -o hello.ts
 bun hello.ts
 ```
 
-輸出 LLVM IR 和 TypeScript 只需 Bun。預設會產生執行檔，還需要 Clang 和系統連結工具。
+若已安裝 Clang 和系統連結工具，省略 `--emit` 即可產生執行檔。
 
 ```sh
-./node_modules/.bin/rustc hello.rs
+bunx @drxiaozhi/rustc hello.rs
 ./hello
 ```
 
