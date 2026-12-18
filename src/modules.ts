@@ -8153,7 +8153,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const receiver=root.callback && args.length===2 && args[1]==="!" ?
       invocationDefinition(base,scope,{...context,path:[identifierName(args[0])],textual:callback?.depth,
         invocation:{...context.invocation,preceding:callback?.preceding,body:callback?.body}}) : undefined;
-    return invocationImports(scope,root,args,context.frames,{receiver});
+    const textual=context.path.length===1 && (context.textual!==undefined ||
+      scope.localMacros.get(context.path[0])===root || context.invocation.preceding?.some(entry=>
+        scope.macroUseModules?.get(entry.name)?.localMacros.get(root.name)===root));
+    return invocationImports(scope,root,args,context.frames,{receiver,textual});
   }
 
   // Concrete arguments can select a different arm on each recursive call.
@@ -8168,7 +8171,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   type PatternQuery={original:string;matches:(Resolved|undefined)[]};
   function invocationImports(scope:Scope,root:SymbolDef,args:string[],outer:Use[][]=[],
-    {query,receiver,expression}:{query?:PatternQuery;receiver?:SymbolDef;expression?:string[]}={}) {
+    {query,receiver,expression,textual}:{query?:PatternQuery;receiver?:SymbolDef;expression?:string[];textual?:boolean}={}) {
     const emitted:{macro:string;rule:number;count:number}[]=[];
     const original=query?.original ?? expression?.[0];
     const patterns:{macro:string;rule:number;path:string[];provider?:string;enumName?:string;variant?:string;error?:string}[]=[];
@@ -8194,7 +8197,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const count=emittedArgument(choice.tokens,expression,scope.crate.cfg);
         if(count) emitted.push({macro,rule:choice.rule,count});
       }
-      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original);
+      const recursive=textual && def===root ? {name:def.name,captures} : undefined;
+      const {uses,calls}=definingCrateImports({pattern:[],expansion:choice.tokens},origin,scope.crate.cfg,true,original,recursive);
       if(!query) imports.push(...importRows(scope,macro,choice.rule,uses,outer));
       const p=rules[choice.rule-1].pattern;
       const output=original ? choice.tokens.map(t=>t===argumentMarker ? original : t) : choice.tokens;
@@ -8223,6 +8227,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       active.add(key);
       for(const call of calls) {
         if(query && !call.args.includes(argumentMarker)) continue;
+        if(call.recursive) {
+          visit(def,call.args,depth+1);
+          continue;
+        }
         const helper=macroPath(scope,[call.origin,call.name],new Set());
         if(helper?.def.kind==="macro")
           visit(helper.def,call.args,depth+1);

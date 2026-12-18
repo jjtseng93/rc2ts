@@ -14,10 +14,18 @@ export type RuleUse=Use & {modules?:string[];blockModule?:string[];ordinary?:boo
 
 // Inventory potential imports in a rule without inventing values for
 // metavariables. Never inspect tokens consumed by a different macro.
-export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string) {
+export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string,
+  recursive?:{name:string;captures:{start:number;length:number}[]}) {
   const modules:{name:string;end:number;body?:string[]}[]=[];
-  const uses:RuleUse[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[]}[]=[];
-  const tokens=expanded ? configure(rule.expansion,flags,true,true) : rule.expansion;
+  const uses:RuleUse[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[];recursive?:boolean}[]=[];
+  // Only a literal, unqualified invocation in the selected transcriber
+  // can refer back to this textual definition. Mark it before cfg filtering
+  // so a removed branch cannot shift capture offsets.
+  const self="\0recursive";
+  const input=recursive && !rule.expansion.includes("macro_rules") && !rule.expansion.includes("macro")
+    ? rule.expansion.map((t,i,a)=>t===recursive.name && a[i+1]==="!" && opener(a[i+2]) && a[i-1]!=="::" &&
+      !recursive.captures.some(c=>c.start<=i && i<c.start+c.length) ? self : t) : rule.expansion;
+  const tokens=expanded ? configure(input,flags,true,true) : input;
   const site=(token:string)=>token==="$crate" ? "crate" : token?.startsWith("$crate:") ? token : undefined;
   const forwarded=new Set<string>();
   for(let i=0;i<rule.pattern.length;i++) {
@@ -80,8 +88,11 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
     }
     if(tokens[i]==="!" && opener(tokens[i+1])) {
       const end=groupEnd(tokens,i+1);
-      if(expanded && site(tokens[i-3]) && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
-        calls.push({origin:site(tokens[i-3])!,name:tokens[i-1],args:tokens.slice(i+2,end-1)});
+      const args=()=>tokens.slice(i+2,end-1).map(t=>recursive && t===self ? recursive.name : t);
+      if(recursive && tokens[i-1]===self) {
+        calls.push({origin,recursive:true,name:recursive.name,args:args()});
+      } else if(expanded && site(tokens[i-3]) && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
+        calls.push({origin:site(tokens[i-3])!,name:tokens[i-1],args:args()});
       } else if(tokens[i-4]==="$" && tokens[i-3]==="crate" && tokens[i-2]==="::" && identifierToken(tokens[i-1])) {
         for(let j=i+2;j<end-1;j++)
           if(tokens[j]==="$" && forwarded.has(tokens[j+1])) helpers.add(tokens[i-1]);
@@ -303,7 +314,12 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       }
       else if ((kind === "ident" || kind === "ty") && identifierToken(args[pos])) pos++;
       else if (kind === "literal" && /^(?:["'0-9]|true$|false$)/.test(args[pos] ?? "")) pos++;
-      else if (kind === "tt" && pos < args.length) pos = opener(args[pos]) ? groupEnd(args,pos) : pos+1;
+      else if (kind === "tt" && pos < args.length) {
+        // The shared lexer represents ..= as two parts. In macro_rules
+        // an inclusive range operator is a single token tree.
+        if(args[pos]===".." && args[pos+1]==="=") pos+=2;
+        else pos=opener(args[pos]) ? groupEnd(args,pos) : pos+1;
+      }
       else return -1;
       env.set(pattern[i+1],captured.slice(start,pos));
       i += 4;
@@ -316,7 +332,8 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       if (match(pattern.slice(i+1,end-1),inner,0,env,"",false,original) !== inner.length) return -1;
       i=end;
       pos=after;
-    } else if (pattern[i++] !== args[pos++]) return -1;
+    } else if(pattern[i]===".." && args[pos]===".." && (pattern[i+1]==="=")!==(args[pos+1]==="=")) return -1;
+    else if (pattern[i++] !== args[pos++]) return -1;
   }
   return pos;
 }

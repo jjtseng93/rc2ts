@@ -18505,3 +18505,35 @@ test("block macro modules resolve local siblings without leaking into the parent
     expect(idx.resolvePath(file,["inner","Unrelated"])?.file).toBe(file);
   });
 });
+
+test("textual macro recursion follows selected literal calls and stops at cycles",async()=>{
+  const source=`
+    pub struct Value;
+    macro_rules! walk {
+      (start $tokens:tt) => {{
+        #[cfg(any())] walk!(missing);
+        walk!(step $tokens);
+      }};
+      (step ($value:ident)) => { walk!(end $value) };
+      (end $value:ident) => {{ use crate::$value; }};
+      (loop) => { walk!(loop) };
+      (pass $($t:tt)*) => {{ $($t)* }};
+      (skip) => {{ stringify!(walk!(end Value)); }};
+      (range $op:tt) => { walk!(bound $op 4) };
+      (bound .. $($rest:tt)*) => {{ use crate::Missing; }};
+      (bound ..=$end:literal) => {{ use crate::Value; }};
+    }
+    fn run() { walk!(start (Value)); walk!(loop); walk!(pass walk!(end Value)); walk!(skip); walk!(range ..=); }`;
+  await fixture({"demo/Cargo.toml":manifest,"demo/src/lib.rs":source},async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const at=(call:string)=>idx.resolveMacroInvocationImportsAt(file,source.lastIndexOf(call));
+    const result=at("walk!(start");
+    expect(result?.selected.map(r=>r.rule)).toEqual([1,2,3]);
+    expect(result?.unresolved).toEqual([]);
+    expect(result?.imports.map(r=>r.provider)).toEqual([file]);
+    expect(at("walk!(loop)")?.unresolved).toHaveLength(1);
+    expect(at("walk!(pass")?.selected.map(r=>r.rule)).toEqual([5]);
+    expect(at("walk!(skip)")?.imports).toEqual([]);
+    expect(at("walk!(range")?.selected.map(r=>r.rule)).toEqual([7,9]);
+  });
+});
