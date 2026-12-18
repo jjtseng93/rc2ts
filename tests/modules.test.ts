@@ -15123,3 +15123,34 @@ test("compiler with_no_queries forwards four nested macro calls to the print mod
     expect(results[0]).toMatchObject({caller,item:{file,name:site[1],kind:"macro"}});
   }
 });
+
+test("block aliases of a module and function keep independent call and prefix bindings",async()=>{
+  const source=`fn first() {
+      use renamed::facade::parser as p;
+      p();
+      let _ = p::Kind::First;
+    }
+    fn second() {
+      use renamed::parse as p;
+      use p::Kind;
+      let _ = p::Kind::Second;
+      p();
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod parse; pub fn parse() {} pub mod facade { pub use crate::parse as parser; }",
+    "library/src/parse.rs":"pub enum Kind { First, Second }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const primary=join(root,"library/src/lib.rs"),sub=join(root,"library/src/parse.rs");
+    const at=(offset:number)=>idx.resolvePathAt(file,offset);
+    for (const reverse of [false,true]) {
+      const checks=[...source.matchAll(/p\(\)|p::Kind::(First|Second)/g)];
+      for (const site of reverse ? checks.reverse() : checks) {
+        expect(at(site.index)).toMatchObject(site[1] ? {file:sub,kind:"enum",variant:site[1]} : {file:primary,kind:"fn"});
+      }
+    }
+    expect(idx.resolveImportAt(file,source.indexOf("Kind;"))).toMatchObject({file:sub,name:"Kind"});
+  });
+});

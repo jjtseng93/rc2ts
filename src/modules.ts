@@ -257,6 +257,7 @@ type SymbolDef = {
   published?: {detail:string;shared:boolean};
   expansion?: {origin:string; tokens:string[]};
 };
+type BlockSources={direct?:Resolved;prefix?:Resolved};
 type Resolved = { variant?:string; route?:string; def: SymbolDef; via: Scope; name: string; vis: Visibility };
 
 // A renamed enum variant still identifies one particular constructor.
@@ -2064,7 +2065,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // spelling also denotes a function or a type in this block.
   function scopedMacro(scope:Scope,path:string[],frames:Use[][]) {
     if (!frames.length) return macroPath(scope,path,new Set())?.def;
-    const cache=new Map<Use,Resolved|undefined>();
+    const cache=new Map<Use,BlockSources>();
     const name=path.at(-1)!;
     if (path.length>1) {
       const prefix=path.slice(0,-1);
@@ -2564,17 +2565,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return !!(item.def.external || item.def.inferred || item.def.module ||
       ["type","struct","union","enum","trait"].includes(item.def.kind));
   }
-  function blockBinding(scope:Scope,u:Use,frames:Use[][],cache:Map<Use,Resolved|undefined>,prefix:boolean) {
+  function blockBinding(scope:Scope,u:Use,frames:Use[][],cache:Map<Use,BlockSources>,prefix:boolean) {
     const first=u.path[0];
     if (u.extern || !first || ["self","super","crate"].includes(first)) return;
-    // A glob may itself rely on another glob in this frame. Resolve each
-    // source once per lookup, and break cycles while that source is active.
+    // A single alias can denote both a function and a module. Break
+    // recursive lookups separately for the leaf and the path prefix.
     function source(binding:Use,i:number) {
-      if (cache.has(binding)) return cache.get(binding);
-      cache.set(binding,undefined);
-      const item=imported(scope,binding,frames.slice(i),cache,true);
-      if (item) cache.set(binding,item);
-      return item;
+      const mode=prefix || binding.glob || binding.selfImport ? "prefix" : "direct";
+      const sources=cache.get(binding) ?? {};
+      if (mode in sources) return sources[mode];
+      sources[mode]=undefined;
+      cache.set(binding,sources);
+      return sources[mode]=imported(scope,binding,frames.slice(i),cache,mode==="prefix");
     }
     for (let i=0;i<frames.length;i++) {
       const frame=frames[i];
@@ -2600,7 +2602,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (candidate) return candidate;
     }
   }
-  function imported(scope:Scope,u:Use,frames:Use[][]=[],cache=new Map<Use,Resolved|undefined>(),asPrefix=false):Resolved|undefined {
+  function imported(scope:Scope,u:Use,frames:Use[][]=[],cache=new Map<Use,BlockSources>(),asPrefix=false):Resolved|undefined {
     const prefix=asPrefix || u.glob || !!u.selfImport;
     let item=frames.length ? blockBinding(scope,u,frames,cache,prefix || u.path.length>1) : undefined;
     if (!item) item=follow(scope,u.path,undefined,u.extern,prefix);
@@ -7523,7 +7525,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   // An extension trait may be defined in a crate other than the type
   // or the caller. Follow imports to those crates, including renamed globs.
   function valueTraits(from:Scope,name:string,frames:Use[][]) {
-    const cache=new Map<Use,Resolved|undefined>();
+    const cache=new Map<Use,BlockSources>();
     const named=(id:string)=>frames.length
       ? imported(from,{path:[id],local:id,vis:"",glob:false},frames,cache,true)
       : lookup(from,id,new Set());
@@ -8063,7 +8065,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   function resolveInScope(from:Scope,path:string[],namespace?:"macro",frames:Use[][]=[],self=false,context?:ReturnType<typeof pathContext>) {
-    const cache=new Map<Use,Resolved|undefined>();
+    const cache=new Map<Use,BlockSources>();
     function lookupPath(parts:string[],prefix=false) {
       // A use inside the method can introduce a trait, but cannot change
       // the receiver named in the enclosing impl header.
