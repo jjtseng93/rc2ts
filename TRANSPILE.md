@@ -4284,3 +4284,11 @@ bun tests/quoted-aot.ts /tmp/println.rs
 ```
 
 實際 println 有兩個規則，第一個 matcher 為 Eof，第二個為 Sequence、MetaVarDecl、SequenceKleeneOpNoSep、Eof。初版整合 AOT causes 11。改用具名回傳欄位、共用遞迴閉包入口、檢查 DelimSpan 與 Pair，macro_parser.rs 片段 60.67%，parser/mod.rs 片段 60.36%。158 檔 strict，24 個測試檔 130 項通過。恢復原有 parser.look_ahead 後重跑規則測試 5 項通過。ARM64 原生 quoted 入口 causes 0、unknown 0、guarded 0、proven 433。標準庫 println 和自訂 forward 在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 的規則摘要一致。
+
+### 編譯函式式宣告巨集的規則（部分解決）
+
+`bun src/macro-rules-fragment.ts` 從 macro_rules.rs 翻譯 compile_declarative_macro 的函式式分支，依序解析左右側、檢查分隔符並建立 matcher 位置。測試入口仍自行讀取宣告頭與組合 MacroDef，直接回傳 MacroRulesMacroExpander，省略 SyntaxExtension 包裝。錯誤以 SyntaxError 中止，尚未支援完整診斷、屬性與 derive 分支，也還沒拿呼叫參數比對或展開規則。
+
+保留 check_emission 呼叫後通過相似度門檻。兩處呼叫 entire 時原生分析無法確認 DelimSpan，將檢查集中到共用函式後 causes 從 3 降至 0。片段相似度 macro_rules.rs 60.10%、ast.rs 60.39%、rustc_parse/lib.rs 63.29%。測試中刻意縮短上游錯誤訊息會降至 59.79% 並觸發阻擋，改用等長文字驗證來源修改能傳到產物。
+
+`bun tests/rules-aot.ts /tmp/println.rs` 和預設 forward 範例的規則摘要在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 一致。未測 x64 原生 AOT。163 檔嚴格型別檢查通過，25 個測試檔共 133 項通過。parser、passes、mbe、quoted、rules 五個 ARM64 原生入口 causes 均為 0，rules 的 unknown 和 guarded 均為 0、proven 459。

@@ -44,6 +44,17 @@ export interface MacCallStmt {
     tokens: Option<LazyTokenStream>,
 }
 
+export interface MacroDef {
+    body: Box<DelimArgs>,
+    macro_rules: bool,
+    eii_declaration: Option<EiiDecl>,
+}
+
+export interface EiiDecl {
+    foreign_item: Path,
+    impl_unsafe: bool,
+}
+
 export enum MacStmtStyle {
     Semicolon,
     Braces,

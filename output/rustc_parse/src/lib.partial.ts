@@ -9,6 +9,8 @@ import { Lexer as lexer } from "./lexer/tokentrees.partial";
 type Diag = SyntaxError;
 type Vec<T> = T[];
 
+export const MACRO_ARGUMENTS: Option<string> = "macro arguments";
+
 export function new_parser_from_source_str(psess: ParseSess, name: FileName, source: string, strip_tokens: StripTokens): Result<Parser, Vec<Diag>> {
     let source_file = psess.source_map().new_source_file(name, source);
     return new_parser_from_source_file(psess, source_file, strip_tokens);

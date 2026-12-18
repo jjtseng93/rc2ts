@@ -60,7 +60,10 @@ function render(name:string,t:Tokens,source:string[]) {
 export async function parseLibraryFragment(input?:string) {
   const path="rustc_parse/src/lib",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
-  const source:string[]=[];
+  const start=top(t,"const");
+  const label=t.slice(start-1,top(t,";",start)+1);
+  check(label.slice(0,-3).join("")==="pubconstMACRO_ARGUMENTS:Option<&str>=Some(" && label.at(-2)===")",label);
+  const source:string[]=[label.join(" ")];
   const compat=(name:string)=>modulePath(target,resolve(import.meta.dir,name));
   const out=[
     'import { Arc, FileName, Result } from "'+compat("source")+'";',
@@ -71,7 +74,8 @@ export async function parseLibraryFragment(input?:string) {
     'import { Parser } from "./parser/item.partial";',
     'import { StripTokens } from "./lexer/mod.partial";',
     'import { Lexer as lexer } from "./lexer/tokentrees.partial";',
-    'type Diag = SyntaxError;', 'type Vec<T> = T[];'];
+    'type Diag = SyntaxError;', 'type Vec<T> = T[];',"",
+    "export const MACRO_ARGUMENTS: Option<string> = "+label.at(-3)+";"];
   for(const name of ["new_parser_from_source_str","new_parser_from_file","new_parser_from_source_file","source_str_to_stream","source_file_to_stream"])
     out.push("",...render(name,t,source));
   const ts=out.join("\n")+"\n";

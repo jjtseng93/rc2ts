@@ -171,6 +171,8 @@ export async function astFragment(input?:string) {
   record("Path",["from_ident","is_global","is_single_argless_ident","as_single_argless_ident"]);
   record("PathSegment",["from_ident","path_root"]);
   record("MacCallStmt");
+  record("MacroDef");
+  record("EiiDecl");
   const style=item(t,"enum","MacStmtStyle");
   source.push(style.tokens.join(" "));
   out.push(unitEnum("MacStmtStyle",parts(style.body).map(p=>{
