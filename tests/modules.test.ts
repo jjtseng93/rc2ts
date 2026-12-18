@@ -19282,3 +19282,47 @@ test("quoted section imports resolve only from a complete symbols macro expansio
     }
   });
 });
+
+test("procedure macro inventory resolves interpolated use paths through aliases without counting shadowed calls",async()=>{
+  const template=readFileSync("compiler/rustc_index_macros/src/newtype.rs","utf8")
+    .replace("consts.push(quote! {","consts.push(quote! { use crate::source::#const_name as _;")
+    .replace("Ok(Self(quote! {",`Ok(Self(quote! {
+      pub mod generated {
+        pub use crate::source::#name as Chosen;
+        #[cfg(any())] use crate::missing::#name;
+      }`);
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`mod body; #[proc_macro] pub fn make(input: TokenStream) -> TokenStream { body::newtype(input) }`,
+    "macros/src/body.rs":template,
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}',
+    "demo/src/source.rs":"pub struct Index; pub struct Other; pub struct First; pub struct Second;",
+    "demo/src/lib.rs":`pub mod source; mod next; pub use macros::make as build;
+      build! { pub struct Index { const First = 1; const Second = 2; } }
+      fn ignored() { macro_rules! build { () => {} } build!(); }`,
+    "demo/src/next.rs":"use crate::build; build! { pub struct Other {} }",
+  },async(root,out)=>{
+    const caller=join(root,"demo/src/lib.rs"),file=join(root,"macros/src/body.rs");
+    const index=moduleIndex(root,out);
+    const run=Bun.spawnSync([process.execPath,join(import.meta.dir,"macro-import-audit.ts"),"--import-macros","--json"],
+      {cwd:join(root,"..")});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    const report=JSON.parse(run.stdout.toString());
+    expect(report).toMatchObject({calls:2,located:2,missing:0,providers:4});
+    expect(report.records.flatMap((r:{calls:{imports:{path:string[]}[]}[]})=>r.calls[0].imports.map(row=>row.path))).toEqual([
+      ["crate","source","Index"],["crate","source","First"],["crate","source","Second"],["crate","source","Other"]]);
+    const repeated=template.indexOf("#const_name as _");
+    expect(index.resolveQuotePathsAt(file,repeated,caller).map(row=>[row.occurrence,row.item?.name]))
+      .toEqual([[0,"First"],[1,"Second"]]);
+    expect(index.resolveQuotePathsAt(file,repeated,join(root,"demo/src/next.rs"))).toEqual([]);
+    for(const [src,name] of [[caller,"Index"],[join(root,"demo/src/next.rs"),"Other"]]) {
+      const query=(offset:number)=>index.resolveQuotePathsAt(file,offset,src);
+      const pos=template.indexOf("#name as Chosen");
+      const rows=query(pos+1);
+      expect(rows).toHaveLength(1);
+      expect(rows[0].item).toMatchObject({file:join(root,"demo/src/source.rs"),local:"Chosen",name,kind:"struct"});
+      expect(query(pos)).toEqual(rows);
+      expect(query(template.indexOf("#name;"))).toEqual([]);
+    }
+  });
+});

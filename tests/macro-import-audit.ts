@@ -14,7 +14,7 @@ for(const arg of args)
 const names=new Set(args.filter(a=>a.startsWith("--macro=")).map(a=>identifierName(a.slice(8))));
 const files=[...new Bun.Glob("**/*.rs").scanSync("compiler")].sort();
 const inventory=args.includes("--import-macros");
-const externalNames=new Set<string>();
+const externalNames=new Set<string>(),proceduralNames=new Set<string>();
 const arch=args.find(a=>a.startsWith("--arch="))?.slice(7) ?? process.arch;
 const sources=sourceOptions(args);
 const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetOS),sources.macroFiles,sources.library,
@@ -45,12 +45,14 @@ if(inventory) {
     for(let i=1;i<t.length;i++) if(t[i]==="!" && ["(","[","{"].includes(t[i+1]) && pathIdentifier(t[i-1]))
       called.add(identifierName(t[i-1]));
     function discover(path:string[],local=path.at(-1)!,offset?:number) {
-      if(!pathIdentifier(local) || externalNames.has(local)) return;
+      if(!pathIdentifier(local)) return;
       const key=JSON.stringify([path,local,offset]);
       if(checked.has(key)) return;
       checked.add(key);
       try {
-        if(index.externalImportMacro(resolve("compiler",file),path,offset)) externalNames.add(local);
+        const kind=index.importMacroKind(resolve("compiler",file),path,offset);
+        if(kind==="dependency") externalNames.add(local);
+        if(kind==="procedural") proceduralNames.add(local);
       } catch(error) {
         if(!(error instanceof SyntaxError)) throw error;
       }
@@ -130,6 +132,8 @@ if(inventory) {
       i=end-1;
     }
   }
+  for(const name of proceduralNames)
+    for(const alias of aliases.get(name) ?? []) proceduralNames.add(alias);
   for(const external of externalNames) {
     for(const alias of aliases.get(external) ?? []) externalNames.add(alias);
     for(const parent of wrappers.get(external) ?? []) names.add(parent);
@@ -144,7 +148,7 @@ type Result=ReturnType<typeof index.resolveMacroInvocationImportsAt>;
 function describe(result:Result,callOffset?:number,error?:string) {
   const imports=result?.imports.map(r=>({...r,provider:r.provider && relative(process.cwd(),r.provider)}));
   const patterns=result?.patterns.map(r=>({...r,provider:r.provider && relative(process.cwd(),r.provider)}));
-  const located=!!result?.selected.length && !result.unresolved.length && !error &&
+  const located=!!result && (!!result.selected.length || !!imports?.some(r=>r.rule===0)) && !result.unresolved.length && !error &&
     !!imports?.every(r=>r.provider && !r.error);
   const recursiveCalls=result?.recursiveCalls?.map(r=>({...r,file:relative(resolve("compiler"),r.file)}));
   return {callOffset,error,located,recursiveCalls,producer:result?.producer,selected:result?.selected,unresolved:result?.unresolved,imports,patterns};
@@ -153,12 +157,12 @@ type Site={file:string;offset:number;line:number;path:string;template:boolean;vi
 const records:Site[]=[];
 for(const file of files) {
   const src=resolve("compiler",file),source=await Bun.file(src).text();
-  if(![...names,...externalNames].some(name=>source.includes(name))) continue;
+  if(![...names,...externalNames,...proceduralNames].some(name=>source.includes(name))) continue;
   const offsets:number[]=[],t=rustTokens(source,false,offsets);
   for(let i=0;i<t.length;i++) {
     if(t[i+1]!=="!" || !["(","[","{"].includes(t[i+2])) continue;
     const name=identifierName(t[i]),externalOnly=!names.has(name);
-    if(externalOnly && !externalNames.has(name)) continue;
+    if(externalOnly && !externalNames.has(name) && !proceduralNames.has(name)) continue;
     const start=callStart(t,i);
     // $crate helper calls are already traced from the enclosing invocation.
     if(t[start-1]==="$") continue;
@@ -173,7 +177,9 @@ for(const file of files) {
         for(const row of index.resolveMacroPathsAt(src,offset,undefined,true))
           site.calls.push(describe(row.invocationImports,row.callOffset,row.error));
       } else {
-        const result=index.resolveMacroInvocationImportsAt(src,offset,{externalOnly});
+        const procedural=proceduralNames.has(name) && index.importMacroKind(src,[],offset)==="procedural";
+        if(externalOnly && !procedural && !externalNames.has(name)) { records.pop(); continue; }
+        const result=index.resolveMacroInvocationImportsAt(src,offset,{externalOnly:externalOnly && !procedural});
         if(externalOnly && !result) { records.pop(); continue; }
         site.calls.push(describe(result));
       }
@@ -198,7 +204,7 @@ const missing=records.filter(r=>(!r.calls.length && !r.via?.length) || r.calls.s
 const calls=records.flatMap(r=>r.calls.filter(c=>c.callOffset===undefined ||
   !r.via?.some(v=>v.file===r.file && v.offset===c.callOffset && v.located && c.located))),imports=calls.flatMap(c=>c.imports ?? []);
 const patterns=calls.flatMap(c=>c.patterns ?? []);
-const summary={arch,...(inventory && {names:[...names].sort(),externalNames:[...externalNames].sort()}),
+const summary={arch,...(inventory && {names:[...names].sort(),externalNames:[...externalNames].sort(),proceduralNames:[...proceduralNames].sort()}),
   unobservedTemplates:missing.filter(r=>r.template && !r.calls.length && !r.via?.length).length,
   recursiveTemplates:records.filter(r=>r.via?.length).length,positions:records.length,templates:records.filter(r=>r.template).length,
   missing:missing.length,calls:calls.length,located:calls.filter(c=>c.located).length,

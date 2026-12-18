@@ -8194,12 +8194,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return false;
   }
 
-  function externalImportMacro(file:string,path:string[],offset?:number) {
+  function importMacroKind(file:string,path:string[],offset?:number) {
     const source=resolve(file),base=locate(source);
-    if(offset===undefined) return importsFromDependency(macroPath(base,path,new Set())?.def);
-    const context=pathContext(readFileSync(source,"utf8"),offset,base.crate.cfg,true);
-    const from=context?.invocation && contextScope(base,context);
-    return !!from && importsFromDependency(invocationDefinition(base,from,context));
+    let def:SymbolDef|undefined;
+    if(offset===undefined) def=macroPath(base,path,new Set())?.def;
+    else {
+      const context=pathContext(readFileSync(source,"utf8"),offset,base.crate.cfg,true);
+      if(!context?.invocation) return;
+      const from=contextScope(base,context);
+      if(from) def=invocationDefinition(base,from,context);
+    }
+    if(def?.proc?.delegate && !def.proc.attribute) {
+      const info=procInfo(def);
+      if(info?.callback?.imports.length || info?.sections[0]?.output.includes("use") || info?.expand?.imports)
+        return "procedural";
+    }
+    if(importsFromDependency(def)) return "dependency";
+  }
+
+  function externalImportMacro(file:string,path:string[],offset?:number) {
+    return importMacroKind(file,path,offset)==="dependency";
   }
 
   function resolveMacroInvocationImportsAt(file:string,offset:number,
@@ -8508,7 +8522,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function resolveQuotePathsAt(file:string,offset:number,caller?:string) {
     const source=resolve(file),offsets:number[]=[],raw=rustTokens(readFileSync(source,"utf8"),false,offsets);
     let pos=offsets.indexOf(offset);
-    if (raw[pos]==="::") pos++;
+    if (raw[pos]==="::" || raw[pos]==="#" && importKeyword(raw,pos)!==undefined) pos++;
     const first=raw[pos],marker="\0quote";
     const results:{macro:string;caller:string;inline:string[];invocation:number;occurrence:number;
       target:string;targetKind:string;receiver?:string;parameter?:string;item?:ReturnType<typeof resolveContext>|ReturnType<typeof resolveDirective>;error?:string}[]=[];
@@ -8586,7 +8600,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (pos<0 || first!=="<" && !pathIdentifier(first) && !(inImport && first==="*")) return results;
     if (!raw.some((t,i)=>i<pos && t==="quote" && raw[i+1]==="!" && raw[i+2]==="{" &&
         i+2<pos && pos<groupEnd(raw,i+2))) return results;
-    raw[pos]=marker;
+    // Keep the interpolation key intact. Bracket its emitted tokens so
+    // the same key in a different directive cannot supply this position.
+    const interpolated=inImport && raw[pos-1]==="#",stop=marker+"End";
+    if (interpolated) {
+      raw.splice(pos+1,0,stop);
+      raw.splice(pos-1,0,marker);
+    } else raw[pos]=marker;
     const replay=new Map<SymbolDef,((args:string[])=>string[]|undefined)|undefined>();
     const calls:{scope:Scope;call:QuoteCall;invocation:number}[]=[];
     function collect(scope:Scope) {
@@ -8609,13 +8629,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         } else replay.set(macro,undefined);
       }
       const output=replay.get(macro)?.(args);
-      if (!output?.includes(marker) || output.length!==tokens.length ||
-          output.some((t,i)=>(t===marker ? first : t)!==tokens[i])) continue;
-      const body=configure(output,scope.crate.cfg,true,true);
-      const positions:number[]=[];
-      for (let i=0;i<body.length;i++) if (body[i]===marker) { positions.push(i); body[i]=first; }
+      if (!output?.includes(marker)) continue;
+      const restored=interpolated ? output.filter(t=>t!==marker && t!==stop) : output.map(t=>t===marker ? first : t);
+      if (restored.length!==tokens.length || restored.some((t,i)=>t!==tokens[i])) continue;
+      const body:string[]=[],positions:number[]=[];
+      let inside=false;
+      for (const token of configure(output,scope.crate.cfg,true,true)) {
+        if (interpolated && token===marker) { inside=true; continue; }
+        if (interpolated && token===stop) { inside=false; continue; }
+        if (token===marker || inside && (pathIdentifier(token) || token==="*")) positions.push(body.length);
+        body.push(token===marker ? first : token);
+      }
+      if (inside) continue;
       for (const [occurrence,at] of positions.entries()) {
         const directive=tokenImportContext(body,at) ?? tokenImportContext(body,at,true);
+        if (interpolated && !directive) continue;
         const context=directive ?? tokenPathContext(body,at);
         if (context && frames && !context.modules.length) {
           context.frames.push(...frames);
@@ -9356,5 +9384,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, externalImportMacro, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, importMacroKind, externalImportMacro, resolveMacroRuleImports, resolveMacroInvocationImports, resolveMacroInvocationImportsAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }

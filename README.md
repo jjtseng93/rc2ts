@@ -331,6 +331,7 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 ```sh
 bun tests/macro-import-audit.ts --import-macros --arch=arm64 --json \
+  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --compiler-targets --test-entry=rustc_pattern_analysis/tests/complexity.rs \
   --library=../rust/library --registry="$REGISTRY" --lockfile=../rust/Cargo.lock \
   --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
@@ -340,6 +341,10 @@ bun tests/macro-import-audit.ts --import-macros --arch=arm64 --json \
 `--import-macros` 從含有 `use` 的 `macro_rules!` 和具名 `macro` 開始，依原始碼拼寫反查直接呼叫、轉送及 `producer! { callback! }`。同一呼叫由外層及內層樣板重複回報時，只計一次。`unobservedTemplates` 是 `missing` 中沒有找到具體呼叫的樣板數。這個數量無法單獨區分未使用的分支與目前無法展開的分支。提供相依套件原始碼時，盤點也會檢查直接呼叫的外部巨集，沿著 `$crate` 輔助呼叫尋找可能產生匯入的規則。JSON 的 `externalNames` 列出候選拼寫。例如 `tracing::error!` 與 `use tracing::error` 帶入的 `error!` 都能追蹤。同名本地巨集會依作用域分開判斷。樣板中的外部呼叫由外層展開統計。
 
 自動盤點會解析固定的 use 別名，包含巢狀群組和跨檔案重新匯出。別名只用來找候選拼寫，來源仍依呼叫位置判定。尚未涵蓋動態產生的名稱及任意程序巨集。
+
+報告的 `proceduralNames` 列出可辨識、可能產生匯入的程序巨集及別名。以 `symbols!` 和 `rustc_queries!` 為例，盤點會檢查呼叫端三個生成模組的匯入。若沒有提供 `CFG_RELEASE`，`symbols!` 的結果會列為未定位。程序巨集的匯入列採用 `rule: 0`，不會計入宣告式巨集的規則選擇。
+
+已支援的 syn 解析器若在 `quote!` 內產生 `use crate::source::#name as Chosen;`，可將 `#name` 的井號或名稱位置傳給 `resolveQuotePathsAt`。查詢會依呼叫端的引數和 cfg 回報每次展開的實際來源。若插值出現在重複展開的項目內，`occurrence` 從零開始編號。
 
 巨集樣板內的呼叫可用 `resolveMacroPathsAt(file, offset, undefined, true)` 查詢。每個呼叫位置的 `invocationImports` 會保留該次具體參數所選的規則。執行 `bun tests/macro-import-audit.ts --macro=find_attr --arch=x64 --json` 並附上來源參數，可按呼叫名稱抽查整棵 compiler。這項抽查按原始碼拼寫搜尋，不追蹤改名後的其他拼寫。`$crate` 輔助呼叫由外層追蹤。未定位的呼叫或匯入都會計入 `missing`，無匯入的有效規則會獨立計入呼叫數。
 

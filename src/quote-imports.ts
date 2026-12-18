@@ -267,7 +267,11 @@ export function quoteExpander(tokens:string[],fn:string) {
     impl.expect("{","fn","parse","(");
     const stream=impl.word();
     impl.expect(":","ParseStream","<","'","_",">",")","->","Result","<","Self",">");
-    const expand=compileParser(new Cursor(impl.group("{")),stream);
-    return (args:string[])=>tryTemplate(()=>expand(args));
+    const parserBody=impl.group("{");
+    const expand=compileParser(new Cursor(parserBody),stream);
+    // Candidate discovery only. Verify actual directives after interpolation.
+    const imports=parserBody.some((token,i)=>token==="quote" && parserBody[i+1]==="!" &&
+      parserBody.slice(i+3,groupEnd(parserBody,i+2)-1).includes("use"));
+    return Object.assign((args:string[])=>tryTemplate(()=>expand(args)),{imports});
   } catch (e) { if (e!==unsupported) throw e; }
 }
