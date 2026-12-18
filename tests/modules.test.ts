@@ -14366,7 +14366,10 @@ test("compiler projections resolve visitor and dataflow bounds, macro output and
     expect(sites.length).toBe(2);
     for (const site of sites) {
       expect(index.resolvePathAt(file,site.index)).toBeUndefined();
-      expect(index.resolveMacroPathsAt(file,site.index).map(s=>s.item?.traitDeclaration)).toEqual(["VisitorResult"]);
+      const calls=index.resolveMacroPathsAt(file,site.index);
+      expect(calls.map(s=>[s.caller ?? file,s.item?.traitDeclaration])).toEqual([
+        [file,"VisitorResult"],[join(root,"rustc_ast/src/mut_visit.rs"),"VisitorResult"]
+      ]);
     }
   }
 });
@@ -14730,4 +14733,25 @@ test("compiler associated bounds locate declared output types across modules",()
   expect(idx.resolvePathAt(file,readFileSync(file,"utf8").indexOf("Output: RangeBounds"))).toMatchObject({
     file:join(root,"rustc_index/src/idx.rs"),name:"Output",traitDeclaration:"IntoSliceIdx"
   });
+});
+
+test("unseparated macro type repetitions keep paths, groups, and dyn bounds intact",()=>{
+  const rules=importRules(rustTokens("($($T:ty)*) => { $(impl Marker for $T {})* }"),true);
+  const types=["::pkg::Wrapper<Vec<(u8, u16)>>","u8","u16","&'a mut [u8; 4]","(u32, bool)","*const T","dyn Linker + Send + '_"];
+  expect(expandImports(rules,rustTokens(types.join(" ")))).toEqual(rustTokens(types.map(t=>"impl Marker for "+t+" {}").join(" ")));
+  for (const invalid of ["T<U","T, U","dyn Linker +"]) expect(expandImports(rules,rustTokens(invalid))).toBeUndefined();
+  const single=importRules(rustTokens("($T:ty) => { type Alias = $T; }"));
+  expect(expandImports(single,rustTokens("fn(u32) -> Result<(), Error>"))).toEqual(rustTokens("type Alias = fn(u32) -> Result<(), Error>;"));
+});
+
+test("linker macro expands every associated bound once per receiver",()=>{
+  const file=join(process.cwd(),"compiler/rustc_codegen_ssa/src/back/linker.rs");
+  const source=readFileSync(file,"utf8"),idx=moduleIndex("compiler","output");
+  const body=source.slice(source.indexOf("macro_rules! generate_arg_methods"),source.indexOf("generate_arg_methods!"));
+  const matches=[...body.matchAll(/Item: AsRef/g)];
+  expect(matches).toHaveLength(4);
+  for (const match of matches) {
+    const sites=idx.resolveMacroPathsAt(file,source.indexOf(body)+match.index);
+    expect(sites.map(site=>site.occurrence)).toEqual([0,1,2,3,4,5,6,7]);
+  }
 });

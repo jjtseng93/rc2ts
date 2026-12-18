@@ -1,3 +1,4 @@
+import {turbofish} from "./associated-functions";
 import { configure, expressionEnd, groupEnd, itemEnd } from "./rust";
 import { readDirective, visibility, type Directives } from "./use";
 
@@ -34,7 +35,43 @@ function repetition(tokens:string[], i:number) {
   return {body:tokens.slice(i+2,end-1), sep, op:tokens[op], next:op+1};
 }
 
-function match(pattern:string[], args:string[], pos:number, env:Captures, separator = ""): number {
+// Without a separator, each iteration of $( $t:ty )* consumes one type.
+// Delimiters and generic arguments belong to the current path, while the
+// next unconnected identifier begins a new capture.
+function adjacentTypeEnd(t:string[],i:number):number {
+  const id=(s:string)=>/^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(s ?? "");
+  while (t[i]==="&" || t[i]==="*") {
+    const pointer=t[i++]==="*";
+    if (!pointer && t[i]==="'" && id(t[i+1])) i+=2;
+    if (t[i]==="mut" || pointer && t[i]==="const") i++;
+    else if (pointer) return -1;
+  }
+  if (t[i]==="(" || t[i]==="[") return groupEnd(t,i);
+  if (t[i]==="!") return i+1;
+  const bounds=t[i]==="dyn" || t[i]==="impl";
+  if (bounds) i++;
+  for (;;) {
+    if (bounds && t[i]==="'" && id(t[i+1])) i+=2;
+    else {
+      if (t[i]==="::") i++;
+      for (;;) {
+        if (!id(t[i])) return -1;
+        i++;
+        if (t[i]==="<") {
+          const args=turbofish(t,i);
+          if (!args) return -1;
+          i=args.next;
+        }
+        if (t[i]!=="::") break;
+        i++;
+      }
+    }
+    if (!bounds || t[i]!=="+") return i;
+    i++;
+  }
+}
+
+function match(pattern:string[], args:string[], pos:number, env:Captures, separator = "", adjacent = false): number {
   for (let i=0;i<pattern.length;) {
     if (pattern[i] === "$" && pattern[i+1] === "(") {
       const rep = repetition(pattern,i);
@@ -43,7 +80,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         const row: Captures = new Map();
         let cursor = pos;
         if (rows.length && rep.sep && args[cursor++] !== rep.sep) break;
-        const end = match(rep.body,args,cursor,row,rep.sep);
+        const end = match(rep.body,args,cursor,row,rep.sep,!rep.sep && rep.op!=="?");
         if (end <= cursor) break;
         rows.push(row);
         pos = end;
@@ -58,6 +95,10 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
       const start = pos, kind = pattern[i+3];
       if (kind === "vis") pos = visibility(args,pos).end;
       else if (kind === "lifetime" && args[pos] === "'" && /^\w+$/.test(args[pos+1] ?? "")) pos+=2;
+      else if (kind==="ty" && adjacent && i+4===pattern.length) {
+        pos=adjacentTypeEnd(args,pos);
+        if (pos<=start) return -1;
+      }
       else if (kind === "ty" && ([",",";","=>","=",">","[","{"].includes(pattern[i+4]) ||
                (i+4 === pattern.length && ["",",",";"].includes(separator)))) {
         const stop = pattern[i+4] ?? (separator || ",");
