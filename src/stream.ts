@@ -39,3 +39,12 @@ export class LazyLock<T extends object> {
 }
 export class Pair<A,B>{constructor(readonly first:A,readonly second:B){}}
 export class Quad<A,B,C,D>{constructor(readonly first:A,readonly second:B,readonly third:C,readonly fourth:D){}}
+
+// The string lexer propagates errors immediately, with no recovery branches.
+export function Ok<T>(value:T):T { return value; }
+export function Err(error:SyntaxError):never { throw error; }
+export const Diag={
+  mismatch() { return new SyntaxError("mismatched delimiter"); },
+  close_delim_err(_delimiter:unknown) { return new SyntaxError("unexpected closing delimiter"); },
+  eof_err() { return new SyntaxError("unclosed delimiter"); },
+};

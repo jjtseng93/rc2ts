@@ -4083,3 +4083,11 @@ D 保留 Lexer class 與 self 方法呼叫。最終候選的相似度為 **60.60
 在 tokentrees.rs 的遞迴預檢中，直接回傳物件的 Token.new 讓 Bun 無法追蹤 self.token 更新後的欄位。加入可選的具體 class 建構模式，要求 Rust 建構欄位與參數同名同序。僅 Token 啟用，保留 Token.new 呼叫。具名回傳欄位搭配此模式讓預檢的原因數由 15 降至 1，測試讀取 Literal 時以 tag 型別守衛代替額外的 in 檢查後清零。
 
 token.rs 片段相似度 60.69%。80 檔 strict 和 15 項測試通過。ast-token、token-methods、parse 三個 ARM64 Native AOT 測試 causes 0，與 QEMU x64 Bun 結果一致。
+
+### 從 Rust 原始碼遞迴建立 token tree
+
+`bun src/tree-fragment.ts` 從 rustc_parse/src/lexer/tokentrees.rs 選取 lex_token_trees、lex_token_tree_open_delim 的正確配對路徑、bump、bump_minimal 和 calculate_spacing。翻譯 if let、迴圈帶值 break、相鄰標點合併和分隔符間距，沿用上游 Lexer 的方法呼叫。Token 與 TokenKind 的 PartialEq 比較必須取出 kind，直接比較整個物件會讓 EOF 間距判斷失敗。
+
+初版 53.93%。保留陣列 tuple 的候選 60.13% 但 ARM64 Native AOT causes 24。採用具名欄位、具體 Token 和迴圈外的兩個結果變數。共用 Result 包裝的預檢為 59.26%、causes 1。此片段直接傳遞成功值，Err 拋出 SyntaxError，保留 Ok 和 Err 呼叫。省略來源地圖、診斷提示和復原，遇到多餘、錯配或未閉合分隔符即拒絕。最終片段相似度 60.62%。
+
+84 檔 strict、8 個測試檔共 48 項通過。ARM64 Native AOT causes 0、unknown 0、guarded 0、proven 118。ARM64 Bun、原生檔和 QEMU x64 Bun 對 examples/hello.rs 及中文 emoji 範例一致，分別從樹中讀出 Hello, world! 和中👩🏽‍💻，字串結束位置為 40 和 41。測試以固定樹位置檢查範例，讀取器本身不依賴範例結構。仍需翻譯 TokenCursor、parser 和後續編譯階段。

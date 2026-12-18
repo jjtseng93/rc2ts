@@ -35,6 +35,18 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 
 這個階段能讀取範例的 12 個非空白 token 和 EOF。只選取普通識別字、雙引號字串和標點需要的路徑，尚未建立語法樹或產生 LLVM IR。字串保留原始跳脫文字。未翻譯的診斷、lint 和巨集不在這項測試範圍。
 
+再從上游產生 TokenStream 和遞迴讀取分隔符的 Lexer 方法，將相鄰標點合併並建立巢狀 token tree。
+
+```sh
+bun src/stream-fragment.ts
+bun src/tree-fragment.ts
+bun tests/tree-aot.ts < examples/hello.rs
+bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json tests/tree-aot.ts --outfile /tmp/rc2ts-tree
+/tmp/rc2ts-tree < examples/hello.rs
+```
+
+測試從位移 0 開始，依範例的樹結構讀取函式本體和巨集參數，輸出 `2 4 4 Hello, world! 40`。前三個數字依序是起始間距的列舉值、最外層節點數、函式本體的節點數。最後一個數字是字串結束後的 UTF-8 位元組位置。分隔符錯誤會立即停止。下一步是讓 parser 的游標依序取出 token。
+
 ## 更新與重新翻譯 rustc
 
 頂層的 `compiler/` 原樣保留上游 Rust 的整個 `compiler/` 目錄。上游更新時，整包替換這個目錄，再從專案根目錄執行：
