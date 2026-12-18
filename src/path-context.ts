@@ -384,6 +384,50 @@ function annotatedType(t:string[],at:number,headers:NonNullable<ReturnType<typeo
   return ["let","const","static"].includes(t[i-2]);
 }
 
+// Only identifiers in binding positions can hide imported values. Skip
+// constructors, qualified paths and labels in destructuring patterns.
+function bindsName(t:string[],start:number,end:number,name:string,at?:number) {
+  for (let i=start;i<end;i++) {
+    if (t[i]!==name || at!==undefined && i!==at) continue;
+    if (t[i-1]==="::" || ["::","(","{",":","!"].includes(t[i+1]) && i+1<end) continue;
+    return true;
+  }
+  return false;
+}
+
+function letShadow(t:string[],open:number,at:number,name:string) {
+  for (let i=open+1;i<at;i++) {
+    if (["(","[","{"].includes(t[i])) { i=groupEnd(t,i)-1; continue; }
+    if (t[i]!=="let" || !["{","}",";","]"].includes(t[i-1])) continue;
+    const end=itemEnd(t,i);
+    let split=i+1;
+    while (split<end && !["=",":",";"].includes(t[split]))
+      split=["(","[","{"].includes(t[split]) ? groupEnd(t,split) : split+1;
+    // The binding starts after the entire statement, including let-else.
+    if (bindsName(t,i+1,split,name,end<=at ? undefined : at)) return true;
+    i=end-1;
+  }
+  return false;
+}
+
+function parameterShadow(header:string[],name:string) {
+  let open=2;
+  if (header[open]==="<") open=turbofish(header,open)?.next ?? open;
+  if (header[open]!=="(") return false;
+  const end=groupEnd(header,open)-1;
+  let start=open+1,pattern=true;
+  for (let i=start;i<end;i++) {
+    if (["(","[","{"].includes(header[i])) { i=groupEnd(header,i)-1; continue; }
+    if (header[i]==="<") { i=(turbofish(header,i)?.next ?? i+1)-1; continue; }
+    if (pattern && header[i]===":") {
+      if (bindsName(header,start,i,name)) return true;
+      pattern=false;
+    }
+    if (header[i]===",") { start=i+1; pattern=true; }
+  }
+  return false;
+}
+
 export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
   const qualified=qualifiedMember(t,at);
@@ -405,6 +449,9 @@ export function tokenPathContext(t:string[],at:number) {
   const macroCall=!qualified && !binding && !receiverArgs && t[bang]==="!" && ["(","[","{"].includes(t[bang+1]);
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
+  const typePosition=annotatedType(t,at,headers);
+  const value=path.length===1 && !macroCall && !qualified && !binding && !typePosition;
+  let shadowDepth:number|undefined;
   const moduleBraces:number[]=[],modules:string[]=[],frames:Use[][]=[],types:LocalType[]=[],calls:LocalCall[]=[];
   let projection:string[]|undefined;
   let owner:string[]|undefined,fn:string[]|undefined,ownerFrames:Use[][]=[];
@@ -413,6 +460,7 @@ export function tokenPathContext(t:string[],at:number) {
     switch (header[i]) {
       case "macro": case "use": return;
       case "mod":
+        shadowDepth=undefined;
         moduleBraces.push(open);
         modules.push(header[i+1]);
         frames.length=types.length=calls.length=0;
@@ -428,16 +476,18 @@ export function tokenPathContext(t:string[],at:number) {
       case "fn":
         if (fn) owner=undefined;
         fn=header.slice(i);
+        shadowDepth=value && parameterShadow(fn,first) ? frames.length : undefined;
         break;
     }
     if (fn && open>=0) {
       const count=types.length,previous=calls.length;
       const uses=blockUses(t,open,end,types,calls);
       if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
+      if (value && letShadow(t,open,at,first)) shadowDepth=frames.length;
     }
   }
   const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;
-  const typePosition=annotatedType(t,at,headers);
-  return {path,qualified,binding,macroCall,typePosition,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  const valueFrames=shadowDepth===undefined ? undefined : frames.length-shadowDepth;
+  return {path,qualified,binding,macroCall,typePosition,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

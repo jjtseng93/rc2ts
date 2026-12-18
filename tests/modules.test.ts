@@ -15518,3 +15518,89 @@ test("optional groups beginning with a colon are not matcher variables",()=>{
   expect(expandImports(rules,rustTokens("one; two: Item; three: Other as Alias;")))
     .toEqual(rustTokens("use crate::one; use crate::two::Item; use crate::three::Other as Alias;"));
 });
+
+test("positioned imports yield to let bindings only after initialization and inside their scope",async()=>{
+  const source=`use renamed::parse;
+    fn read() {
+      parse();
+      {
+        let mut parse = { let _ = parse(); parse() };
+        consume(parse);
+        parse::helper();
+        parse!();
+        { use renamed::other as parse; parse(); }
+        consume(parse);
+      }
+      parse();
+    }
+    fn param(parse: usize) { consume(parse); parse::helper(); }
+    fn tuple() {
+      let (parse, _) = (parse(), 0);
+      consume(parse);
+      fn inner() { parse(); }
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":`pub fn parse() {} pub fn other() {}
+      pub mod parse { pub fn helper() {} }
+      #[macro_export] macro_rules! parse { () => {} }`,
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    const at=(offset:number)=>idx.resolvePathAt(file,offset);
+    for (const site of source.matchAll(/parse\(\)/g)) {
+      const alternate=source.slice(0,site.index).endsWith("as parse; ");
+      expect(at(site.index)).toMatchObject({kind:"fn",name:alternate ? "other" : "parse"});
+    }
+    for (const site of source.matchAll(/parse::helper/g)) expect(at(site.index)?.name).toBe("helper");
+    expect(at(source.indexOf("parse!"))?.kind).toBe("macro");
+    for (const site of source.matchAll(/consume\(parse\)/g)) expect(at(site.index+8)).toBeUndefined();
+    for (const site of ["parse =","parse: usize","parse, _"]) expect(at(source.indexOf(site))).toBeUndefined();
+  });
+});
+
+test("compiler same-named locals preserve initializer calls and module prefixes",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const index=moduleIndex(root,"output",hostCfg(arch));
+    for (const [path,call,local] of [
+      ["rustc_mir_dataflow/src/pretty.rs","borrowed_locals(body)","borrowed_locals, &debuginfo_locals"],
+      ["rustc_mir_dataflow/src/pretty.rs","debuginfo_locals(body)","debuginfo_locals)"],
+      ["rustc_mir_dataflow/src/impls/precise_liveness.rs","borrowed_locals(body)","borrowed_locals.clone()"],
+      ["rustc_borrowck/src/polonius/legacy/loan_kills.rs","places_conflict::places_conflict(","places_conflict {"]
+    ]) {
+      const file=join(root,path),text=readFileSync(file,"utf8");
+      const offset=text.indexOf(call),later=text.indexOf(local,offset+call.length);
+      expect(later).toBeGreaterThan(offset);
+      expect(index.resolvePathAt(file,offset)?.kind).toBe("fn");
+      expect(index.resolvePathAt(file,later)).toBeUndefined();
+    }
+  }
+});
+
+test("let-else bindings leave the initializer, else branch and unrelated pattern fields visible",async()=>{
+  const source=`use renamed::{parse, key, LIMIT};
+    fn read() {
+      let Some(Record { key: ref mut parse }) = parse() else { parse(); return };
+      consume(parse);
+      key();
+      let LIMIT = 3 else { return };
+      let _ = LIMIT;
+    }
+    fn off() { #[cfg(disabled)] let parse = 0; parse(); }
+    fn typed<T>(parse: impl FnOnce(T)) { consume(parse); }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub fn parse() {} pub fn key() {} pub const LIMIT: usize = 3;",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
+    for (const site of source.matchAll(/parse\(\)|key\(\)/g))
+      expect(idx.resolvePathAt(file,site.index)?.kind).toBe("fn");
+    for (const site of source.matchAll(/consume\(parse\)/g))
+      expect(idx.resolvePathAt(file,site.index+8)).toBeUndefined();
+    for (const site of source.matchAll(/LIMIT/g)) {
+      if (site.index>source.indexOf("fn read")) expect(idx.resolvePathAt(file,site.index)?.kind).toBe("const");
+    }
+  });
+});

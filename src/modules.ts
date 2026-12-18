@@ -2619,7 +2619,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     return !!(item.def.external || item.def.inferred || item.def.module ||
       ["type","struct","union","enum","trait"].includes(item.def.kind));
   }
-  function blockBinding(scope:Scope,u:Use,frames:Use[][],cache:Map<Use,BlockSources>,prefix:boolean) {
+  function blockBinding(scope:Scope,u:Use,frames:Use[][],cache:Map<Use,BlockSources>,prefix:boolean,limit=frames.length) {
     const first=u.path[0];
     if (u.extern || !first || ["self","super","crate"].includes(first)) return;
     // A single alias can denote both a function and a module. Break
@@ -2632,7 +2632,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       cache.set(binding,sources);
       return sources[mode]=imported(scope,binding,frames.slice(i),cache,mode==="prefix");
     }
-    for (let i=0;i<frames.length;i++) {
+    for (let i=0;i<limit;i++) {
       const frame=frames[i];
       const localType=scope.localTypes.get(frame)?.get(first);
       if (localType) return reference(localType);
@@ -8142,6 +8142,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
 
   function resolveInScope(from:Scope,path:string[],namespace?:"macro",frames:Use[][]=[],self=false,context?:ReturnType<typeof pathContext>) {
     const cache=new Map<Use,BlockSources>();
+    if (!self && context?.valueFrames!==undefined) {
+      // Inner use items can still shadow a local. Resolve their sources
+      // against the complete frame stack, including outer module aliases.
+      const inner=blockBinding(from,{path,local:path[0],vis:"",glob:false},frames,cache,false,context.valueFrames);
+      if (inner) return pathResult(inner);
+      // Bare identifiers in patterns can denote constants or constructors.
+      const pattern=imported(from,{path,local:path[0],vis:"",glob:false},frames,cache) ?? preludeItem(from,path[0]);
+      if (pattern && (pattern.variant || pattern.def.kind==="const" || pattern.def.kind==="static" ||
+          pattern.def.kind==="struct" && !pattern.def.braced)) return pathResult(pattern);
+      return;
+    }
     function lookupPath(parts:string[],prefix=false) {
       // A use inside the method can introduce a trait, but cannot change
       // the receiver named in the enclosing impl header.
