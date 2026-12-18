@@ -1,4 +1,5 @@
 import {groupEnd,identifierToken} from "./rust";
+import {fieldWrites} from "./attribute-rewrite";
 import {turbofish} from "./associated-functions";
 
 // A field in a parenthesized attribute argument, e.g. metadata(key = %T::get()).
@@ -358,7 +359,7 @@ function destination(t:string[],arg:string,options:Options,field:Field) {
     if(!matches(t,j,"!","(")) continue;
     const end=groupEnd(t,j+1);
     if(end===groupEnd(t,i+10)-1 && matches(t,end-3,"#",t[i+1],")"))
-      return {path,shape:quoteShape(t,arg,j+1,options,field)};
+      return {path,shape:quoteShape(t,arg,j+1,options,field),before:i};
   }
 }
 
@@ -377,13 +378,34 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
   if(!options) return;
   const start=t[at-1]==="::" ? at-2 : at;
   if(t[start-1]!=="=" || t[start-3]!=="let") return;
-  const work=[{module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn],names:new Set<string>()}];
+  const slot=options.schema.slot;
+  const work=[{module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn],
+    names:new Set<string>(),none:new Set<string>(),visitors:[] as string[]|undefined}];
   const seen=new Set<string>();
   for(const step of work) {
-    const {module,body,arg,chain,names}=step;
+    const {module,body,arg,chain,names,none}=step;
+    // A parameter may be shadowed or reassigned before it reaches the
+    // renderer. Never rely on its entry value beyond a possible write.
+    for(let k=0;k<body.length;k++) {
+      if(matches(body,k,"if","let","Some","(") && identifierToken(body[k+4]) &&
+         matches(body,k+5,")","=") && none.has(body[k+7]) && body[k+8]==="{") {
+        k=groupEnd(body,k+8)-1;
+        continue;
+      }
+      if(none.has(body[k]) && (body[k+1]==="=" || body[k-1]==="mut" || body[k-1]==="let" ||
+         body[k+1]==="." && !["is_some","is_none"].includes(body[k+2]))) none.delete(body[k]);
+    }
+    function checkedVisitors(before:number) {
+      const current=step.visitors && fieldWrites(body,before,arg,field.group,slot,load(module)!.tokens,none);
+      return current && step.visitors ? [...step.visitors,...current] : undefined;
+    }
     const sink=destination(body,arg,options,field);
-    if(sink) return {...options.schema,parser:parser.file,emitter:load(module)!.file,chain,...sink,
-      replayArgs:sink.shape && concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape)};
+    if(sink) {
+      const visitors=checkedVisitors(sink.before);
+      const simpleCall=field.expression.at(-2)==="(" && field.expression.at(-1)===")";
+      return {...options.schema,parser:parser.file,emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
+        replayArgs:visitors && (!visitors.length || simpleCall) && sink.shape ? concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape) : undefined};
+    }
     for(let i=0;i<body.length;i++) {
       if(body[i]==="let" && matches(body,i+2,"=")) {
         names.delete(body[i+1]);
@@ -405,13 +427,15 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
       const declared=param.slice(param.indexOf(":")+1);
       if(!declared.every((p,k)=>k%2 ? p==="::" : identifierToken(p)) ||
           source.typeOwner(declared.filter(p=>p!=="::"))!==parser.file) continue;
-      const forwarded=new Set<string>();
+      const forwarded=new Set<string>(),absent=new Set<string>();
       for(const [j,a] of actual.entries()) {
-        if(!names.has(a[0]) || a.length!==1 && !(a.length===5 && matches(a,1,".","as_str","(",")"))) continue;
         const dest=next.params[j];
-        if(dest && dest.indexOf(":")>0) forwarded.add(dest[dest.indexOf(":")-1]);
+        if(!dest || dest.indexOf(":")<=0) continue;
+        const local=dest[dest.indexOf(":")-1];
+        if(a.length===1 && dest.includes("Option") && (a[0]==="None" || none.has(a[0]))) absent.add(local);
+        if(names.has(a[0]) && (a.length===1 || a.length===5 && matches(a,1,".","as_str","(",")"))) forwarded.add(local);
       }
-      work.push({module:sub,body:next.body,arg:param[param.indexOf(":")-1],chain:[...chain,body[i]],names:forwarded});
+      work.push({module:sub,body:next.body,arg:param[param.indexOf(":")-1],chain:[...chain,body[i]],names:forwarded,none:absent,visitors:checkedVisitors(i)});
     }
   }
 }

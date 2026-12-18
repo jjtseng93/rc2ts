@@ -17972,8 +17972,41 @@ test("attribute field evidence follows the parsed option and resolves the quoted
     trait Query { fn label(); }
     #[record(rank="Urgent", omit(x,y), tags(message = %T::label()))]
     fn inspect<T:Query>(x: T, y: u32) {}`;
-  for(const change of ["complete","discarded","opaque","partial","extra","async","unknown","renamed"]) {
-    const body=change==="discarded" ? "0" : change==="opaque" ? "stringify!($value)" : "$value";
+  const visitor=`
+    impl VisitMut for Remap<'_> {
+      fn visit_ident_mut(&mut self, token: &mut Ident) {
+        for (src, dst) in &self.pairs {
+          if token.to_string()==src.to_string() { *token=dst.clone(); }
+        }
+      }
+    }`;
+  const rewrite=`
+    let bindings=parameters.map(|(id, info)| {
+      if receiver.is_some() && id=="hidden" {
+        (Ident::new("alias", id.span()), (id, info))
+      } else { (id.clone(), (id, info)) }
+    }).collect();
+    if let Some(Tags(ref mut entries))=data.tags {
+      let mut change=Remap {
+        pairs: bindings.into_iter().map(|(x,(y,_))| (x,y)).collect(),
+        types: Vec::new(),
+      };
+      if let Some(receiver)=receiver { change.types.push(("Self",receiver.clone())); }
+      for node in entries.iter_mut().filter_map(|item| item.expr.as_mut()) {
+        syn::visit_mut::visit_expr_mut(&mut change,node);
+      }
+    }`;
+  for(const change of ["complete","discarded","opaque","partial","extra","async","unknown","renamed",
+      "identity","mutated","remapped","receiver","shadowed","removed","taken","early-write","disabled"]) {
+    const visiting=["identity","mutated","remapped","receiver","shadowed"].includes(change);
+    const write=change==="removed" ? "data.tags=None;" : change==="taken" ? "data.tags.take();" :
+      change==="shadowed" ? "let receiver=Some(other);"+rewrite :
+      change==="remapped" ? rewrite.replace("id.clone()", 'Ident::new("T", id.span())') : visiting ? rewrite : "";
+    const emit=renderer.replace("let meta=",write+"let meta=")
+      .replace("data: Options, label: &str",visiting ? "mut data: Options, label: &str, receiver: Option<&TypePath>" : "mut data: Options, label: &str") +
+      (visiting ? change==="mutated" ? visitor.replace("dst.clone()", 'Ident::new("Other", token.span())') : visitor : "");
+    const body=change==="discarded" ? "0" : change==="opaque" ? "stringify!($value)" :
+      change==="disabled" ? "#[cfg(any())] { $value }" : "$value";
     const client=change==="partial" ? example.replace("omit(x,y)","omit(x)") :
       change==="extra" ? example.replace("omit(x,y)","omit(x,y,z)") :
       change==="async" ? example.replace("fn inspect","async fn inspect") :
@@ -17986,10 +18019,11 @@ test("attribute field evidence follows the parsed option and resolves the quoted
           let data=syn::parse_macro_input!(data as options::Options);
           let input=syn::parse_macro_input!(item as ItemFn);
           let name=input.sig.ident.to_string();
-          render::emit(data,name.as_str())
+          ${change==="early-write"?"data.tags=None;":""}
+          render::emit(data,name.as_str()${visiting ? change==="receiver" ? ",Some(other)" : ",None" : ""})
         }`,
       "attrs/src/options.rs":parsed,
-      "attrs/src/render.rs":renderer,
+      "attrs/src/render.rs":emit,
       "library/Cargo.toml":library,
       "library/src/lib.rs":`pub trait Show {}
         #[macro_export] macro_rules! capture {
@@ -18003,11 +18037,12 @@ test("attribute field evidence follows the parsed option and resolves the quoted
       const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs");
       const route=idx.resolveAttributeInputAt(file,client.indexOf("T::label"))?.forwarding;
       expect(route,change).toBeDefined();
-      if(["complete","discarded","opaque"].includes(change)) {
+      if(["complete","discarded","opaque","identity","disabled"].includes(change)) {
+        expect(route?.visitors,change).toEqual(change==="identity"?["Remap"]:[]);
         expect(route?.replayArgs).toEqual(["::","runtime","::","HIGH",",",'"inspect"',",","message","=","?","T","::","label","(",")"]);
         expect(route?.replay?.selected.map(s=>s.rule)).toEqual([2,1]);
         expect(route?.replay?.imports[0]?.provider).toBe(join(root,"library/src/lib.rs"));
-        expect(route?.replay?.emitted?.length).toBe(change==="complete" ? 1 : 0);
+        expect(route?.replay?.emitted?.length,change).toBe(["complete","identity"].includes(change) ? 1 : 0);
       } else expect(route?.replay,change).toBeUndefined();
     });
   }
