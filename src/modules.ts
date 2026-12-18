@@ -3,7 +3,7 @@ import { renderMarkers } from "./marker-trait";
 import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveParameterQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {pathIdentifier,leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -7947,7 +7947,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       visitCallers(collectDerives);
       return results;
     }
-    if (pos<0 || first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return results;
+    if (pos<0 || first!=="<" && !pathIdentifier(first)) return results;
     if (!raw.some((t,i)=>i<pos && t==="quote" && raw[i+1]==="!" && raw[i+2]==="{" &&
         i+2<pos && pos<groupEnd(raw,i+2))) return results;
     raw[pos]=marker;
@@ -8257,6 +8257,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return imported(from,{path:parts,local:parts[0],vis:"",glob:false},bindings,cache,prefix);
     }
     let item = namespace==="macro" ? macroPath(from,path,new Set()) : lookupPath(path,!!context?.typePosition);
+    // A single generic argument can be a const. Prefer a type if the
+    // name exists in both namespaces, then check value-only imports.
+    if (context?.constArgument && (!item || !hasTypeName(item))) {
+      if (context.constantFrame) {
+        const inner=blockBinding(from,{path,local:path[0],vis:"",glob:false},frames,cache,false,frames.indexOf(context.constantFrame));
+        item=inner ?? reference({owner:from,kind:"const",name:path[0],vis:""});
+      } else item=lookupPath(path);
+    }
     // Tuple patterns and calls use the value namespace even if an explicit
     // type alias shadows the type supplied by a glob.
     if (item && context?.valueCall && !item.variant && (item.def.kind==="type" || item.def.braced)) {

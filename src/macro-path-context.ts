@@ -1,5 +1,5 @@
 import {expandImports,importRules} from "./macro-imports";
-import {associatedBinding,leadingSeparator,definingMacroCall,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
+import {associatedBinding,pathIdentifier,leadingSeparator,definingMacroCall,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
 import {configure,groupEnd,itemEnd,rustTokens} from "./rust";
 
 export type MacroContext=ReturnType<typeof tokenPathContext> | ReturnType<typeof tokenImportContext>;
@@ -28,7 +28,7 @@ function markedMacro(source:string,offset:number) {
   const variable=first==="$" && (directive || forwarded || derivePath || associatedBinding(raw,index));
   if (directive) {
     if (!variable && first!=="*" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(first)) return;
-  } else if (raw[index-1]==="::" && !absolute || !variable && first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return;
+  } else if (raw[index-1]==="::" && !absolute || !variable && first!=="<" && !pathIdentifier(first)) return;
   const named=raw[start]==="macro";
   const macro=raw[start+(named ? 1 : 2)],marker="\0template",calls=new Map<string,number>();
   const definingCrate=derivePath || forwarded || qualifiedMember(raw,index)?.trait[0]==="$crate";

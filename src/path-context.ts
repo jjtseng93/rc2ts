@@ -3,6 +3,11 @@ import {namedTraitImpl,indexInherentFunctions,turbofish,type InherentFunctions} 
 import {conditionalEnd,configure,enumBody,expressionEnd,groupEnd,itemEnd,rustTokens} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
+// A leading underscore is valid in a Rust name. A lone _ is a placeholder.
+export function pathIdentifier(token:string|undefined) {
+  return token!==undefined && token!=="_" && /^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(token);
+}
+
 // Collect only groups enclosing the requested token. Completed items in
 // sibling blocks must not contribute a receiver or an inline module.
 function enclosingHeaders(t:string[],at:number) {
@@ -83,7 +88,7 @@ export function expandedBlockTypes(tokens:string[]) {
 
 // A block-level use is in scope before its textual declaration too.
 // Skip sibling blocks and macro argument groups, including captures use<T>.
-function blockUses(t:string[],open:number,end:number,types:LocalType[],calls?:LocalCall[]) {
+function blockUses(t:string[],open:number,end:number,types:LocalType[],calls?:LocalCall[],constants?:Set<string>) {
   const d:Directives={uses:[],modules:[]};
   // The same frame owns declarations and impls regardless of item order.
   const methods:InherentFunctions=new Map(),impls:LocalType["impls"]=[];
@@ -96,6 +101,10 @@ function blockUses(t:string[],open:number,end:number,types:LocalType[],calls?:Lo
     } else if ((t[i]==="struct" || t[i]==="union") && /^[a-zA-Z_]\w*$/.test(t[i+1] ?? "")) {
       types.push({impls,frame:d.uses,name:t[i+1],kind:t[i]==="struct" ? "struct" : "union",methods});
       i=itemEnd(t,i);
+    } else if (constants && t[i]==="const" && pathIdentifier(t[i+1]) && t[i+2]===":" &&
+        ["{",";","}","]"].includes(t[i-1])) {
+      constants.add(t[i+1]);
+      i+=3;
     } else if (t[i]==="impl" && ["{",";","}","]","unsafe"].includes(t[i-1])) {
       const next=itemEnd(t,i);
       const impl=namedTraitImpl(t,i);
@@ -144,7 +153,7 @@ export function qualifiedMember(t:string[],open:number) {
   }
   do {
     const name=t[i++];
-    if (!name?.startsWith("$crate:") && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(name ?? "")) return;
+    if (!name?.startsWith("$crate:") && !pathIdentifier(name)) return;
     trait.push(name);
     if (t[i]!=="::") break;
     i++;
@@ -154,7 +163,7 @@ export function qualifiedMember(t:string[],open:number) {
     if (!args) return;
     i=args.next;
   }
-  if (t[i]!==">" || t[i+1]!=="::" || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+2] ?? "")) return;
+  if (t[i]!==">" || t[i+1]!=="::" || !pathIdentifier(t[i+2])) return;
   return {trait,name:t[i+2],end:i+2};
 }
 
@@ -195,7 +204,7 @@ export function associatedBinding(t:string[],at:number) {
   if (operator!=="=" && operator!==":") return;
   let open=at-1,depth=0;
   while (variable && t[open]==="(" && t[open-1]==="$") open-=2;
-  if (!["<",","].includes(t[open]) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[name])) return;
+  if (!["<",","].includes(t[open]) || !pathIdentifier(t[name])) return;
   const groups:string[]=[];
   for (;open>=0;open--) {
     const token=t[open];
@@ -383,8 +392,9 @@ function annotatedType(t:string[],at:number,headers:NonNullable<ReturnType<typeo
     }
     // In expression paths, ::<...> introduces generic arguments. Braced
     // const expressions and array lengths stop the scan before this point.
-    if (t[i]==="<" && t[i-1]==="::") return true;
-    if (t[i]!=="<" || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i-1] ?? "")) break;
+    if (t[i]==="<" && t[i-1]==="::")
+      return ["<",","].includes(t[at-1]) && [">",","].includes(t[at+1]) ? "argument" : true;
+    if (t[i]!=="<" || !pathIdentifier(t[i-1])) break;
     i-=2;
     while (t[i]==="::") i-=2;
   }
@@ -580,7 +590,7 @@ export function tokenPathContext(t:string[],at:number) {
   const qualified=qualifiedMember(t,at);
   const absolute=t[at-1]==="::";
   if (absolute && (qualified || !leadingSeparator(t,at-1))) return;
-  if (!qualified && !first?.startsWith("$crate:") && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return;
+  if (!qualified && !first?.startsWith("$crate:") && !pathIdentifier(first)) return;
   const binding=associatedBinding(t,at);
   const path=qualified?.trait ?? binding?.trait ?? [first];
   let receiverArgs:string[][]|undefined;
@@ -593,7 +603,7 @@ export function tokenPathContext(t:string[],at:number) {
     }
     receiverArgs=args?.parts;
     const segment=t[afterPath+1];
-    if (!/^\p{ID_Start}\p{ID_Continue}*$/u.test(segment ?? "")) return;
+    if (!pathIdentifier(segment)) return;
     path.push(segment);
     afterPath+=2;
   }
@@ -602,7 +612,10 @@ export function tokenPathContext(t:string[],at:number) {
   const headers=enclosingHeaders(t,at);
   if (!headers) return;
   if (!binding && fieldLabel(t,at,headers.at(-1)?.open ?? -1)) return;
-  const typePosition=annotatedType(t,absolute ? at-1 : at,headers);
+  const annotation=annotatedType(t,absolute ? at-1 : at,headers);
+  const typePosition=!!annotation;
+  const constArgument=annotation==="argument" && path.length===1;
+  let constantFrame:Use[]|undefined;
   const valueCall=!qualified && !binding && !typePosition && t[afterPath]==="(";
   const value=path.length===1 && !macroCall && !qualified && !binding && !typePosition;
   let shadowDepth:number|undefined;
@@ -618,6 +631,7 @@ export function tokenPathContext(t:string[],at:number) {
         moduleBraces.push(open);
         modules.push(header[i+1]);
         frames.length=types.length=calls.length=0;
+        constantFrame=undefined;
         owner=fn=undefined;
         break;
       case "trait": case "impl":
@@ -640,8 +654,10 @@ export function tokenPathContext(t:string[],at:number) {
           shadowDepth=frames.length;
       }
       const count=types.length,previous=calls.length;
-      const uses=blockUses(t,open,end,types,calls);
-      if (uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
+      const constants=constArgument ? new Set<string>() : undefined;
+      const uses=blockUses(t,open,end,types,calls,constants);
+      if (constants?.has(first)) constantFrame=uses;
+      if (uses===constantFrame || uses.length || types.length>count || calls.length>previous) frames.unshift(uses);
       if (value && (letShadow(t,open,at,first) || closureShadow(t,open,at,first) ||
           header.includes("match") && patternEnd(header,i,header.length,["match"])<header.length &&
           matchShadow(t,open,end,at,first))) shadowDepth=frames.length;
@@ -649,6 +665,6 @@ export function tokenPathContext(t:string[],at:number) {
   }
   const textual=macroCall && path.length===1 ? textualDepth(t,at,moduleBraces) : undefined;
   const valueFrames=shadowDepth===undefined ? undefined : frames.length-shadowDepth;
-  return {path,qualified,binding,macroCall,typePosition,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
+  return {path,qualified,binding,macroCall,typePosition,constArgument,constantFrame,valueCall,valueFrames,textual,modules,owner,projection,ownerFrames,fn,frames,types,calls,receiverArgs,
     mapped:!receiverArgs && path.length>=2 ? mappedValues(t,at) : undefined};
 }

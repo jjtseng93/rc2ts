@@ -3544,3 +3544,9 @@ Linux ARM64 和 x64 整樹稽核各有 108 筆新增的值來源，兩邊逐筆�
 先前 input.parse::<LitStr>() 和 input.peek(LitStr) 都查到 syn 的函式。現在對泛型引數優先尋找型別，涵蓋巢狀引數、多個引數、參照、區塊別名及 as 後的型別，並排除 use 別名、陣列長度和常數運算式。
 
 Linux 和 Windows 的 ARM64、x64 設定各查驗 rustc_macros 的 17 個 LitStr 位置。4 處匯入各有函式和結構，11 處型別、2 處函式皆指向 syn/src/lit.rs。26 項測試、332 項斷言及 313 檔嚴格型別檢查通過。只有查詢變動，未重跑 Native AOT。單一名稱的 const 泛型引數仍需另驗證值查找。
+
+### 底線開頭的路徑與常數泛型（已解決單名引數）
+
+use 已接受底線開頭的名稱，但位置查詢在檢查路徑段時會排除它們。現在一般路徑、巨集、quote 和關聯項目的查詢共用識別字檢查。單獨的 _ 仍不當成路徑。對 ::<N> 這類單名引數，若找不到型別，則查找具名或萬用匯入的值和區塊常數。測試涵蓋型別優先、常數寫在使用處之後、內層改名，以及 bit_set.rs 和 analyze_source_file.rs 的實際區塊。
+
+使用本地標準庫與鎖定依賴，彙整 Cranelift 的 std_example.rs 中以 _mm、_SIDD、_MM 開頭的 119 個 token。Linux 和 Windows 的 x64 設定各有 117 處指向 core_arch/src/x86，2 處指向 core_arch/src/x86_64，函式與常數種類均正確。兩個 ARM64 設定均排除全部 119 處。profiling.rs 的 _SC_PAGESIZE 在兩個 Linux 設定都指向 libc 的常數，Windows 則排除該分支。45 項相關測試、574 項斷言和 313 檔嚴格型別檢查通過。只變更位置查詢，未重跑整樹稽核或 Native AOT。

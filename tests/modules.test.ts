@@ -15637,6 +15637,58 @@ test("generic arguments and casts select types while lookahead and const express
   });
 });
 
+test("bare generic arguments prefer types and fall back to imported or block constants",async()=>{
+  const source=`use renamed::_api::*;
+    fn f() {
+      use renamed::_api::_N as _Count;
+      load::<_N>();
+      load::<u8, _Count>();
+      load::<Both>();
+      load::<_Local>();
+      const _Local: usize = 2;
+      { use renamed::_api::_N as _Local; load::<_Local>(); }
+      let _ = renamed::_api::_N;
+      let _ = _Count;
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub mod _api { pub const _N: usize = 4; pub type Both = u8; pub const Both: usize = 2; }",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"demo/src/lib.rs"),provider=join(root,"library/src/lib.rs");
+    for (const site of ["_N>","_Count>","renamed::_api::_N;","_Count;\n    }"]) {
+      expect(idx.resolvePathAt(file,source.indexOf(site))).toMatchObject({kind:"const",name:"_N",file:provider});
+    }
+    expect(idx.resolvePathAt(file,source.indexOf("Both>"))?.kind).toBe("type");
+    expect(idx.resolvePathAt(file,source.indexOf("_Local>"))).toMatchObject({kind:"const",name:"_Local",file});
+    expect(idx.resolvePathAt(file,source.lastIndexOf("_Local>"))).toMatchObject({kind:"const",name:"_N",file:provider});
+    expect(idx.resolvePathAt(file,source.indexOf("_ ="))).toBeUndefined();
+  });
+});
+
+test("compiler chunk size constants follow the active target and lexical block",()=>{
+  const root=join(process.cwd(),"compiler");
+  for (const arch of ["arm64","x64"]) {
+    const flags=hostCfg(arch),idx=moduleIndex(root,"output",flags);
+    const bit=join(root,"rustc_index/src/bit_set.rs"),span=join(root,"rustc_span/src/analyze_source_file.rs");
+    for (const [file,name] of [[bit,"SUBCHUNK_LEN"],[span,"CHUNK_SIZE"]]) {
+      const rs=readFileSync(file,"utf8"),sites=[...rs.matchAll(new RegExp("::<"+name+">","g"))];
+      expect(sites).toHaveLength(2);
+      for (const [i,site] of sites.entries()) {
+        const result=idx.resolvePathAt(file,site.index+3);
+        if (file===bit || arch==="x64" && i===0) expect(result).toMatchObject({file,name,kind:"const"});
+        else expect(result).toBeUndefined();
+      }
+    }
+    const example=readFileSync(join(root,"rustc_codegen_cranelift/example/std_example.rs"),"utf8");
+    for (const name of ["_SIDD_CMP_EQUAL_ORDERED","_MM_FROUND_CUR_DIRECTION"]) {
+      const context=pathContext(example,example.indexOf(name),flags);
+      if (arch==="x64") expect(context).toMatchObject({path:[name],constArgument:true});
+      else expect(context).toBeUndefined();
+    }
+  }
+});
+
 test("rustc_macros selects the syn literal type for parsing and the function for lookahead",()=>{
   for (const arch of ["arm64","x64"]) {
     const flags=hostCfg(arch);
