@@ -4051,3 +4051,9 @@ D 保留 Lexer class 與 self 方法呼叫。最終候選的相似度為 **60.60
 初版 switch 為 54.41%、causes 7。改用交錯的數值鍵值陣列，在原 match 位置呼叫 lookup，依序找出相符的標點。回傳的 tuple 改用具名欄位。測試對每個帶資料的變體各自檢查 typeof 和 tag，避免 Bun 把其他數字分支視為物件。初測 60.59% 曾簡化 Rust 尾端的符號選取。恢復該段原文與 symbol_from_to，TS 也保留 suffix 的區域 string 綁定與條件分支後，得到上述最終分數。
 
 用已提交的 rustc_lexer 片段、暫存的 AST 型別與手寫候選進行預檢。ARM64 Bun、ARM64 原生執行檔和 QEMU x64 Bun 1.4.5 的 token、位置與空白標記逐行一致。examples/hello.rs 產生 12 個非空白 token 和 EOF，來源起點 8 時，字串含引號範圍為 [33,48)，EOF 在 53。另驗證「中👩🏽‍💻」含引號為 20 bytes。x64 未建置原生 AOT。尚未整合通用翻譯規則，完整檔案數不變。查表版本每次會建立陣列，未測吞吐量。
+
+### rustc_ast 的 token 資料片段
+
+執行 `bun src/token-fragment.ts` 產生 output/rustc_ast/src/token.partial.ts。依上游宣告順序保留數字列舉，Tuple 型別把帶資料的變體分別對應到一至三個具名欄位。透過模組索引核對外部欄位來源，沿用既有結構和建構方法翻譯。未進入解析路徑的 InvisibleOrigin、Ident、AttrStyle、ErrorGuaranteed 只提供不透明型別。
+
+以四份 enum、兩份 struct 與兩個 new 的原始 token 比對含 TS 匯入的輸出，相似度 64.32%。Bun strict 通過 68 檔，含三種應拒絕的變體組合。新增兩項測試通過。tests/ast-token-aot.ts 在 ARM64 原生程式和 QEMU x64 Bun 皆讀回「中👩🏽‍💻」與 18 bytes，ARM64 causes 0。尚未翻譯完整 token.rs。
