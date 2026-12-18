@@ -287,6 +287,8 @@ JSON 的 `genericCoverage` 依原始碼位置計數。直接找到來源列為 `
 
 `forwarding.visitors` 列出已檢查的 `VisitMut` 實作。空陣列表示沿途未偵測到需要檢查的訪客。對無參數的路徑呼叫，只有確認識別字對照表保留原名、改名分支不會執行，且訪客只依該表替換識別字，才會繼續重播。若發現欄位被移除、對照表改名或無法判定的欄位寫入，就保留候選紀錄並省略重播。
 
+`forwarding.returnPaths` 分別記錄正常回傳與 `unwrap_or_else` 備援路徑。每條路徑包含函式名稱 `chain` 與追蹤到的輸出方式 `output`。例如 `surround` 表示將結果寫進回傳的 token stream，`match:4` 表示四個分支都插入同一份內容。只有兩路都能追到相同的巨集與參數時，才會重播含備援的呼叫。這項靜態分析只追蹤支援的尾端表達式，尚未驗證提前回傳、解析錯誤或任意的程序巨集程式碼。
+
 `resolveMacroRuleImports(file, path)` 可按規則查詢巨集內固定的 `use $crate::…`，也會跟進直接接收 tt 參數的同 crate 輔助巨集。JSON 的 `attributeInputs[].forwarding.ruleImports` 列出巨集、從 1 開始的規則編號、別名和來源。不同規則可能互斥，因此不會將這些名稱加入呼叫端作用域。
 
 有具體參數時，使用 `resolveMacroInvocationImports(file, path, rustTokens(args))`。傳入巨集外層括號內的 Rust 原始碼。結果列出選中的規則 `selected`、展開後的匯入 `imports` 和無法繼續解析的輔助巨集 `unresolved`。同一巨集的相同參數只追蹤一次。此查詢追蹤直接的 `$crate::name!` 呼叫，未涵蓋任意程序巨集或所有 Rust 表達式。

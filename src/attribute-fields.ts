@@ -1,4 +1,5 @@
 import {groupEnd,identifierToken} from "./rust";
+import {quoteOutput,callOutput} from "./attribute-output";
 import {fieldWrites} from "./attribute-rewrite";
 import {turbofish} from "./associated-functions";
 
@@ -359,7 +360,7 @@ function destination(t:string[],arg:string,options:Options,field:Field) {
     if(!matches(t,j,"!","(")) continue;
     const end=groupEnd(t,j+1);
     if(end===groupEnd(t,i+10)-1 && matches(t,end-3,"#",t[i+1],")"))
-      return {path,shape:quoteShape(t,arg,j+1,options,field),before:i};
+      return {path,shape:quoteShape(t,arg,j+1,options,field),before:i,output:quoteOutput(t,i+8)};
   }
 }
 
@@ -379,9 +380,11 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
   const start=t[at-1]==="::" ? at-2 : at;
   if(t[start-1]!=="=" || t[start-3]!=="let") return;
   const slot=options.schema.slot;
-  const work=[{module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn],
+  type Route={chain:string[];path:string[];shape:Shape|undefined;visitors:string[]|undefined;
+    output:string[]|undefined;replayArgs:string[]|undefined;emitter:string};
+  const routes:Route[]=[];
+  const work=[{seen:new Set<string>(),output:[] as string[]|undefined,module:[] as string[],body:t.slice(at+9),arg:t[start-2],chain:[fn],
     names:new Set<string>(),none:new Set<string>(),visitors:[] as string[]|undefined}];
-  const seen=new Set<string>();
   for(const step of work) {
     const {module,body,arg,chain,names,none}=step;
     // A parameter may be shadowed or reassigned before it reaches the
@@ -403,8 +406,10 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
     if(sink) {
       const visitors=checkedVisitors(sink.before);
       const simpleCall=field.expression.at(-2)==="(" && field.expression.at(-1)===")";
-      return {...options.schema,parser:parser.file,emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
-        replayArgs:visitors && (!visitors.length || simpleCall) && sink.shape ? concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape) : undefined};
+      const output=step.output && sink.output && [...step.output,...sink.output];
+      routes.push({output,emitter:load(module)!.file,chain,path:sink.path,shape:sink.shape,visitors,
+        replayArgs:visitors && (!visitors.length || simpleCall) && sink.shape ? concreteArguments(parser.tokens,type,options,body,arg,field,signature,names,sink.shape) : undefined});
+      continue;
     }
     for(let i=0;i<body.length;i++) {
       if(body[i]==="let" && matches(body,i+2,"=")) {
@@ -418,8 +423,7 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
       const sub=body[i-1]==="::" ? [...module,body[i-2]] : module;
       if(sub.some(n=>!identifierToken(n))) continue;
       const id=[...sub,body[i],index].join("::");
-      if(seen.has(id)) continue;
-      seen.add(id);
+      if(step.seen.has(id)) continue;
       const source=load(sub);
       const next=source && functionParts(source.tokens,body[i]);
       const param=next?.params[index];
@@ -435,7 +439,27 @@ export function attributeFieldRoute(load:Load,fn:string,field:Field,signature:st
         if(a.length===1 && dest.includes("Option") && (a[0]==="None" || none.has(a[0]))) absent.add(local);
         if(names.has(a[0]) && (a.length===1 || a.length===5 && matches(a,1,".","as_str","(",")"))) forwarded.add(local);
       }
-      work.push({module:sub,body:next.body,arg:param[param.indexOf(":")-1],chain:[...chain,body[i]],names:forwarded,none:absent,visitors:checkedVisitors(i)});
+      const flow=step.output && callOutput(body,i);
+      const output=step.output && flow && [...step.output,...flow];
+      work.push({seen:new Set(step.seen).add(id),output,module:sub,body:next.body,
+        arg:param[param.indexOf(":")-1],chain:[...chain,body[i]],names:forwarded,none:absent,
+        visitors:checkedVisitors(i)});
     }
   }
+  const first=routes.find(r=>r.output) ?? routes[0];
+  if(!first) return;
+  const returns=routes.filter(r=>r.output);
+  const consistent=returns.length && returns.every(r=>r.emitter===first.emitter &&
+    JSON.stringify(r.path)===JSON.stringify(first.path) && JSON.stringify(r.replayArgs)===JSON.stringify(first.replayArgs));
+  // Pair branches at their common caller. An unrelated fallback cannot
+  // justify replaying a success path with no matching error path.
+  const paired=returns.every(({chain,output})=>output!.every((kind,i)=>{
+    if(kind!=="success" && kind!=="fallback") return true;
+    const other=kind==="success" ? "fallback" : "success";
+    return returns.some(r=>r.output![i]===other && chain.slice(0,i+1).every((s,j)=>r.chain[j]===s) &&
+      output!.slice(0,i).every((s,j)=>r.output![j]===s));
+  }));
+  return {...options.schema,parser:parser.file,...first,
+    returnPaths:returns.map(({chain,output})=>({chain,output})),
+    replayArgs:consistent && paired ? first.replayArgs : undefined};
 }
