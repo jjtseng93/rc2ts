@@ -94,7 +94,7 @@ bunx @drxiaozhi/rustc --build-aot
 ```sh
 bun ./rustc.ts --build-aot
 ./rustc examples/hello.rs --emit=llvm-ir -o hello.ll
-./rustc examples/hello.rs
+clang hello.ll -o hello
 ./hello
 ```
 
