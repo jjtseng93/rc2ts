@@ -206,6 +206,12 @@ export function readDirective(tokens: string[], start: number, output: Directive
     }
     while (true) {
       if (take("{")) {
+        // rustc checks an empty prefix group as a private `self as _`.
+        // There is no source leaf or alias for the position callbacks.
+        if (take("}")) {
+          if (path.at(-1)) output.uses.push({path,local:"_",vis:"",glob:false,group:start,selfImport:true});
+          return;
+        }
         let seenSelf = false;
         while (!take("}")) {
           if (tokens[i] === "self" && tokens[i+1] !== "::") {

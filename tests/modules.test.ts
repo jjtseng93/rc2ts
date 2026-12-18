@@ -2155,6 +2155,48 @@ fn read_again() { use reader::*; }
   });
 });
 
+test("empty use groups check type prefixes privately without introducing a name",async()=>{
+  const rs=`mod api { pub mod visible {} mod hidden {} pub fn call() {} }
+    mod internal {}
+    use {};
+    use ::{};
+    pub use internal::{};
+    use api::{visible::{}, missing::{}, call::{}, hidden::{}};
+    fn f() { use crate::api::visible::{}; use crate::absent::{}; }`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rs},async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"src/lib.rs");
+    expect(index.audit().records.map(r=>[r.path,r.status])).toEqual([
+      ["internal","resolved"],["api::visible","resolved"],["api::missing","unresolved"],
+      ["api::call","unresolved"],["api::hidden","resolution-error"],
+      ["crate::api::visible","resolved"],["crate::absent","unresolved"]
+    ]);
+    expect(index.resolvePath(file,["visible"])).toBeUndefined();
+    expect(index.resolvePathAt(file,rs.indexOf("visible::"))?.kind).toBe("mod");
+    expect(index.resolveImportAt(file,rs.indexOf("visible::"))).toBeUndefined();
+  });
+});
+
+test("empty trait groups behave like private anonymous self imports",async()=>{
+  const rs=`mod api {
+      pub struct Item;
+      pub trait Build { fn make() -> Self; }
+      impl Build for Item { fn make() -> Self { Item } }
+    }
+    mod bridge {
+      pub use crate::api::Build::{};
+      use crate::api::Item;
+      fn f() { let a = Item::make; }
+    }
+    use bridge::*;
+    use api::Item;
+    fn f() { let b = Item::make; }`;
+  await fixture({"Cargo.toml":manifest,"src/lib.rs":rs},async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"src/lib.rs");
+    expect(index.resolvePathAt(file,rs.indexOf("Item::make"))?.file).toBe(file);
+    expect(index.resolvePathAt(file,rs.lastIndexOf("Item::make"))).toBeUndefined();
+  });
+});
+
 test("grouped self only imports the type namespace (rust issue 38293)",async()=>{
   const rs=`mod foo { pub fn f() {} }
 use foo::f::{self};

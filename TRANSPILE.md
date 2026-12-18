@@ -3504,3 +3504,9 @@ Linux、Windows 的 ARM64、x64 各查詢 rustc_macros/src/query.rs 的十個位
 同一個變數可能展開成末段名稱，也可能在後方選配群組出現時成為前綴。現在依實際展開的 token 選擇查詢方式，支援跨 crate 的 $crate 前綴與改名再匯出，並在前綴結果標示 `item.prefix`。測試也檢查末段不會被加上前綴標記。
 
 Linux 和 Windows 的 ARM64、x64 設定下，declare_passes! 的 68 筆 $mod_name 均與各自 $pass_name 的來源檔一致。rustc_arena 中兩個 use 在 rustc_middle 和 rustc_hir 呼叫端共查詢 16 個位置，模組與末段各有來源，四組結果一致。27 項相關測試、383 項斷言及 313 檔嚴格型別檢查通過。本階段只有查詢變更，未重跑整樹稽核或 Native AOT。
+
+### 空群組的前綴檢查（已解決）
+
+先前 use api::missing::{} 會直接消失。依 compiler/rustc_resolve/src/build_reduced_graph.rs 的空群組規則，只有含來源的群組才建立私有的 self as _。模組與區塊都會驗證型別命名空間和可見性，位置查詢不會多出虛構的末段。測試涵蓋不存在的項目、私有模組、同名空間限制與匿名 trait 的作用域。
+
+206 項測試、13,219 項斷言和 313 檔嚴格型別檢查通過。Linux ARM64 的整樹匯入稽核與修改前逐位元組相同。本階段未新增 compiler 的 TS 產物，未重跑 Native AOT。

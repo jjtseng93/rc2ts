@@ -63,6 +63,8 @@ import { ParserToken as Token, TokenKind, type Span } from "api";
 
 這裡的 Token 有可執行的建構函式，Span 只有資料欄位。即使經過 `pub use` 改名也會保留這項差異。若只有轉送且不需要本地綁定，翻譯器可產生 `export { ... } from "..."`。不同提供模組會分開匯入，透過公開模組別名取得的項目仍沿用各自的完整路徑。
 
+空群組 `use api::Item::{};` 仍會檢查 `Item` 的來源和可見性。解析器依 rustc 規則將它視為私有的 `use api::Item::{self as _};`，不建立具名綁定。單獨的 `use {};` 和 `use ::{};` 沒有要檢查的項目。
+
 群組裡的 `self` 可在函式參數、回傳型別和運算式中使用。以下節錄自 rustc_parse 的 diagnostics.rs。
 
 ```rust
