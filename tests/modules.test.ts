@@ -17015,3 +17015,23 @@ test("competing public glob types need an explicit binding for local impls",asyn
     expect(ts).not.toContain("right::Api");
   });
 });
+
+test("glob lifetime aliases inspect the provider while the consumer is compiling",async()=>{
+  const source="use renamed::*; pub struct Request<'a> { pub obligation: Obligation<'a> }";
+  await fixture({
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub struct Data<'a> { pub label: &'a str } pub type Obligation<'a> = Data<'a>;",
+    "app/Cargo.toml":client,
+    "app/src/lib.rs":source,
+  },async(src,out)=>{
+    const index=moduleIndex(src,out),file=join(src,"app/src/lib.rs");
+    const render=(body:string)=>translate(body,index.target(file),index.resolver(file,index.target(file),p=>p===file?"":undefined,true));
+    const ts=render(source);
+    expect(ts).toContain('import type { Obligation } from "library::Obligation";');
+    await index.writePaths(new Map([[file,ts]]));
+    const paths=(await Bun.file(join(out,"tsconfig.json")).json()).compilerOptions.paths;
+    expect(await Bun.file(join(out,paths["library::Obligation"][0])).text()).toContain("export type Obligation<$L0 = unknown>");
+    expect(()=>render(source.replace("Obligation<'a>","Obligation<'a,'a>"))).toThrow("型別參數");
+    expect(ts).toContain("Obligation<$a>");
+  });
+});

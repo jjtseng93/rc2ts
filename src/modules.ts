@@ -7592,6 +7592,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (!item || !item.def.lifetimes) return false;
       if (item.def.owner.crate.sourceRoot!==root) return standardCrate(item.def.owner.crate) || packageRoots.has(item.def.owner.crate.sourceRoot);
       const def=item.def;
+      // lookup rebinds a glob to its consumer. Check the actual export chain.
+      if (!use && item.via===scope && def.owner!==scope) {
+        const source=globMember(scope,name,scope.uses.filter(u=>u.glob));
+        if (!source || source.def!==def) return false;
+        item=source;
+      }
       if (def.aliasHeader && def.parameters?.length && def.vis==="pub" && item.via===def.owner &&
           recordHeader(load(def.owner.file) ?? "",def.aliasHeader)) return true;
       // A projected module has a TS output, but its type declarations
@@ -7601,12 +7607,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ts && projectedTypes(ts)) return true;
       }
       if (def.recordRegions && !def.expansion) {
-        // lookup rebinds a glob to its consumer. Check the actual export chain.
-        if (!use && item.via===scope && def.owner!==scope) {
-          const source=globMember(scope,name,scope.uses.filter(u=>u.glob));
-          if (!source || source.def!==def) return false;
-          item=source;
-        }
         const count=recordRegionCount(item,name);
         if (count===undefined) return true;
         if (regions.length!==count || args)

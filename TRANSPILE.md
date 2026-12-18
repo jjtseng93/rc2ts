@@ -3604,3 +3604,9 @@ rustc_middle/src/ty/relate.rs 的 pub use rustc_type_ir::relate::* 已經在匯�
 ARM64 和 x64 重建後都通過 Relate 與 rustc_trait_selection/src/traits/mod.rs 的 PredicateObligation 查找，分別停在 impl 方法屬性和欄位生命週期。各 43 檔完整 TS，輸出樹未變，2,234 筆診斷中只有這兩筆改變，未重跑 Native AOT。
 
 128 項測試、2,315 個斷言與 313 檔嚴格型別檢查通過。
+
+## 2026-12-18 · 萬用匯入型別別名的生命週期（已解決）
+
+rustc_trait_selection/src/traits/mod.rs 透過 rustc_infer::traits::* 引入 PredicateObligation<'tcx>。查詢結果在使用端重新綁定，翻譯器因此誤讀正在產生的 TS，把空的循環載入結果當成型別定義。現在別名和結構共用來源驗證，追到實際匯出端後才判斷是否保留生命週期。測試查驗 import type、使用端型別參數、tsconfig 路徑及對應 .d.ts 的生命週期槽，並拒絕多餘的參數。
+
+26 項測試、424 個斷言及 313 檔嚴格型別檢查通過。兩架構都通過該欄位，下一處是把 FulfillmentError 的固有實作當作 trait 匯入。各 43 個完整 TS 的輸出樹不變，2,234 筆診斷只改變一筆，未重跑 Native AOT。
