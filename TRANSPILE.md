@@ -4545,3 +4545,27 @@ ARM64 編譯核心的 Native AOT 報告為 0 causes，輸出的 LLVM IR 與既�
 含 CLI 和翻譯器的整體 ARM64 報告有 5265 causes，與逐檔審核分開記錄。翻譯產物 98 件及 src/rustc.ts 核心分別編譯仍都是 0 causes。
 
 本環境 Bun 1.4.6-canary.1 預設安裝本機 tgz 與 --backend=copyfile 的檔案清單僅差 package.json。tgz 內有該檔，使用 bun add --backend=copyfile 安裝後可從 node_modules/.bin/rustc --build-aot 完成建置。直接從專案執行不受影響。
+
+### Android 空容器的單檔 Native AOT 驗證
+
+Android 16 ARM64、Termux 原生 Bun 1.4.6。從空白目錄執行下列指令。假設專案與 bunproot 都在 Termux 家目錄，先在容器外建置，再只複製輸入檔。Android 版執行檔使用 /system/bin/linker64。
+
+```sh
+root=$(mktemp -d "$HOME/rc2ts-native.XXXXXXXX")
+(cd "$root" && bun "$HOME/rc2ts/rustc.ts" --build-aot) &&
+cp "$HOME/rc2ts/examples/hello.rs" "$root/" &&
+"$HOME/bunproot/proot" --android-container "$root" \
+  -b /dev/null:/bin/bun -b /dev/null:/bin/node -w / /bin/sh -c '
+    export PATH=/nonexistent HOME=/ TMPDIR=/
+    /rustc hello.rs --emit=llvm-ir && /rustc hello.rs --emit=ts
+  '
+```
+
+起始目錄僅有 rustc 和 hello.rs。bunproot 借用 Android 系統檔與動態連結器，並以 /dev/null 遮蔽容器預設提供的兩個 Bun 入口。兩次編譯均回傳 0。hello.ll 為 1,342 bytes，hello.ts 為 63 bytes，與同一主機另一個只放入專案、以 Bun 執行原始碼的 Android 容器輸出逐位元組相同。
+
+容器內直接執行 /rustc hello.rs 缺少 Clang，回傳 1。以下在容器外的 Termux 執行，兩者都印出 Hello, world!。
+
+```sh
+bun "$root/hello.ts"
+clang -Wno-override-module "$root/hello.ll" -o "$root/hello" && "$root/hello"
+```
