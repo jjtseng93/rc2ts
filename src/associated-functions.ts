@@ -1,4 +1,4 @@
-import {identifierName,groupEnd,itemEnd,rustTokens} from "./rust";
+import {identifierName,identifierToken,groupEnd,itemEnd,rustTokens} from "./rust";
 import {visibility,type Visibility} from "./use";
 
 type Pattern={kind:"param"} | {kind:"exact";path:string[]} | {kind:"slice";element:Pattern} | {kind:"named";path:string[];args:Pattern[]};
@@ -439,6 +439,21 @@ export function supertraitPaths(t:string[],start:number) {
   while (end<t.length && !["{",";","where"].includes(t[end])) end++;
   boundPaths(t.slice(i+1,end),paths);
   if (paths.length) return paths;
+}
+
+// File-level candidates for the audit only. A nested scope or a disabled
+// declaration can reuse a name, so this set never establishes a binding.
+export function genericParameterNames(t:string[]) {
+  const names=new Set<string>();
+  for (let i=0;i<t.length;i++) {
+    if (t[i]!=="<" || t[i-1]!=="impl" && !["fn","trait","struct","enum","union","type"].includes(t[i-2])) continue;
+    for (const p of list(t,i)?.parts ?? []) {
+      let j=0;
+      while (p[j]==="#" && p[j+1]==="[") j=groupEnd(p,j+1);
+      if (p[j]!=="const" && identifierToken(p[j])) names.add(identifierName(p[j]));
+    }
+  }
+  return names;
 }
 
 // An empty result still shadows a module-level type of the same name.

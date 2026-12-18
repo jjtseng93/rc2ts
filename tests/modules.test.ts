@@ -1,3 +1,4 @@
+import { genericParameterNames } from "../src/associated-functions";
 import { associatedBinding, pathContext } from "../src/path-context";
 import { guardedCall, matchesInner } from "../src/guarded-call";
 import { builderActions } from "../src/field-method";
@@ -17549,4 +17550,57 @@ test.skipIf(!existsSync("../rust/library/core/src/clone.rs"))("LLVM mixed derive
         file:provider ? realpathSync(join(lib,"core/src",provider)) : join(root,"rustc_codegen_llvm/src/macros.rs")});
     }
   }
+});
+
+test("attribute input candidates keep proc macro and declaration evidence separate from expansion",async()=>{
+  const source=`use macros::observe as audit;
+    use crate::api::Read as Bound;
+    mod api { pub trait Read { fn describe(); } pub trait Other { fn describe(); } }
+    #[audit(fields(name = %T::describe()))]
+    pub(crate) fn direct<T: Bound>() { use crate::api::Other as Bound; }
+    #[cfg_attr(target_arch="x86_64", macros::observe(value=U::describe()))]
+    fn gated<U>() where U: Bound {}
+    fn outer() {
+      use crate::api::Other as Local;
+      use macros::observe as inner;
+      #[inner(value = V::describe())] fn nested<V: Local>() {}
+    }
+    #[macros::ordinary(W::describe())] fn wrong<W: Bound>() {}
+    #[absent(A::describe())] fn missing<A: Bound>() {}
+    #[audit(B::missing())] fn unknown<B: Bound>() {}
+    #[audit(C::describe())] struct Record<C: Bound>(C);
+    fn plain<D: Bound>() { D::describe(); }`;
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`#[proc_macro_attribute] pub fn observe(args: TokenStream, item: TokenStream) -> TokenStream { item }
+      #[proc_macro] pub fn ordinary(input: TokenStream) -> TokenStream { input }`,
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}',
+    "demo/src/lib.rs":source
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs");
+    for(const arch of ["arm64","x64"]) {
+      const idx=moduleIndex(root,out,hostCfg(arch));
+      const at=(s:string)=>idx.resolveAttributeInputAt(file,source.indexOf(s));
+      const attribute={file:join(root,"macros/src/lib.rs"),name:"observe"};
+      const candidate={file,traitDeclaration:"Read",name:"describe"};
+      expect(at("T::describe")).toMatchObject({fn:"direct",path:["T","describe"],attribute,candidate});
+      expect(idx.resolvePathAt(file,source.indexOf("T::describe"))).toBeUndefined();
+      if (arch==="x64") expect(at("U::describe")).toMatchObject({fn:"gated",attribute,candidate});
+      else expect(at("U::describe")).toBeUndefined();
+      expect(at("V::describe")).toMatchObject({fn:"nested",attribute,candidate:{...candidate,traitDeclaration:"Other"}});
+      for(const expr of ["W::describe","A::describe","B::missing","C::describe","D::describe"])
+        expect(at(expr),expr).toBeUndefined();
+    }
+  });
+});
+
+test("generic member audit collects declared type parameters without lifetimes, constants or nested arguments",()=>{
+  const names=genericParameterNames(rustTokens(`
+    struct Context<'a, Backend: Pair<One, Two>, const SIZE: usize>(&'a Backend);
+    trait Work<#[cfg(unix)] Worker> {}
+    impl<Engine> Work<Engine> for Context<'_, Engine, 2> {}
+    fn visit<α, r#type, Node: Fn(Item, usize) -> Value>() {}
+    type View<Output = usize> = Option<Output>;
+  `));
+  expect([...names]).toEqual(["Backend","Worker","Engine","α","type","Node","Output"]);
 });

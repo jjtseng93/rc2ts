@@ -313,6 +313,49 @@ export function pathContext(source:string,offset:number,flags:ReadonlySet<string
   return tokenPathContext(t,at);
 }
 
+// Attribute arguments are tokens, not necessarily expressions. Expose their
+// lexical context separately, without asserting that a proc macro emits them.
+export function attributeInputContext(source:string,offset:number,flags:ReadonlySet<string>) {
+  const offsets:number[]=[],raw=rustTokens(source,false,offsets);
+  const index=offsets.indexOf(offset);
+  if (index<0 || !pathIdentifier(raw[index]) || raw[index+1]!=="::" || raw[index-1]==="::") return;
+  const first=raw[index];
+  raw[index]=pathMarker;
+  const t=configure(raw,flags,true);
+  const at=t.indexOf(pathMarker);
+  if (at<0) return;
+  t[at]=first;
+  for (let hash=0;hash<at;hash++) {
+    if (t[hash]!=="#" || t[hash+1]!=="[") continue;
+    const end=groupEnd(t,hash+1);
+    if (end<=at) { hash=end-1; continue; }
+    const start=hash+2+Number(t[hash+2]==="::");
+    let open=start+1;
+    while (t[open]==="::") open+=2;
+    if (open>=at || t[open]!=="(" || groupEnd(t,open)!==end-1) return;
+    const macro=tokenPathContext(t,start);
+    if (macro?.attribute!=="attribute") return;
+    const fn=end+headerStart(t.slice(end));
+    if (t[fn]!=="fn" || !pathIdentifier(t[fn+1])) return;
+    let body=fn+2;
+    while (body<t.length && !["{",";","}"].includes(t[body]))
+      body=["(","["].includes(t[body]) ? groupEnd(t,body) : body+1;
+    if (t[body]!=="{") return;
+    const path=[identifierName(first)];
+    let next=at+1;
+    while (t[next]==="::" && pathIdentifier(t[next+1])) {
+      path.push(identifierName(t[next+1]));
+      next+=2;
+    }
+    if (path.length<2 || path.length>3 || t[next]!=="(") return;
+    // A nested function cannot capture its enclosing function's parameters.
+    const owner=macro.fn ? undefined : macro.owner;
+    const context={...macro,path,attribute:undefined,owner,fn:t.slice(fn,body),
+      ownerFrames:macro.frames,receiverArgs:undefined,mapped:undefined,valueCall:true};
+    return {macro,context};
+  }
+}
+
 // Only a direct, concrete associated type in the current impl supplies
 // a receiver. Skip nested function bodies, defaults and generic aliases.
 function implProjection(t:string[],open:number,end:number,name:string) {

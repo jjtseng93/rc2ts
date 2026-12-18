@@ -1,10 +1,10 @@
 // Read-only samples of callbacks or paths with explicit receiver arguments.
 // Count occurrences, including inactive source, so changes remain visible.
 import {relative,resolve} from "node:path";
-import {turbofish as explicitArgs} from "../src/associated-functions";
+import {turbofish as explicitArgs,genericParameterNames} from "../src/associated-functions";
 import {associatedBinding,importKeyword,leadingSeparator,qualifiedMember} from "../src/path-context";
 import {moduleIndex} from "../src/modules";
-import {hostCfg,rustTokens} from "../src/rust";
+import {hostCfg,identifierName,identifierToken,rustTokens} from "../src/rust";
 import {isSourceOption,lockedDependencies,sourceOptions} from "../src/source-options";
 
 const methods=new Set(["map","filter","and_then","reduce","is_some_and","flat_map","filter_map","any","all"]);
@@ -15,7 +15,8 @@ const qualified=args.includes("--qualified");
 const bindings=args.includes("--bindings");
 const anonymous=args.includes("--anonymous");
 const absolute=args.includes("--absolute");
-const modes=["--absolute","--anonymous","--bindings","--qualified","--projections","--turbofish"];
+const generic=args.includes("--generic-members");
+const modes=["--absolute","--anonymous","--bindings","--qualified","--projections","--turbofish","--generic-members"];
 if (modes.filter(mode=>args.includes(mode)).length>1) throw new Error(modes.join("、")+" 需分開執行");
 const expansions=args.includes("--expansions");
 const published=args.filter(arg=>arg.startsWith("--published=")).map(arg=>arg.slice("--published=".length));
@@ -29,17 +30,24 @@ const index=moduleIndex("compiler","output",hostCfg(arch,sources.targets.targetO
   sources.crateSources,lockedDependencies(sources.locks),sources.outDirs,sources.macroEnv,{...sources.targets,published,sharedOutputs});
 type Site={file:string;line:number;offset:number;path:string;provider?:string;generatedSource?:NonNullable<ReturnType<typeof index.resolvePath>>["generatedSource"];traitDeclaration?:string;error?:string};
 const records:Site[]=[];
+const inputs:(Site & {attribute:string;macroFile?:string;fn:string;candidate:string})[]=[];
 const expanded:(Site & {macro:string;bindingName?:string;producer?:string;callOffset?:number;occurrence:number;caller?:string;receiver?:string;parameter?:string;target?:string;targetKind?:string;inline?:string[];invocation?:number})[]=[];
 
 for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
   const src=resolve("compiler",file),body=await Bun.file(src).text();
   if (!anonymous && !bindings && !body.includes("::")) continue;
   const offsets:number[]=[],t=rustTokens(body,false,offsets);
+  const parameters=generic ? genericParameterNames(t) : undefined;
   for (let i=0;i+(anonymous ? 1 : 2)<t.length;i++) {
-    if (!absolute && !anonymous && !bindings && !qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
+    if (!generic && !absolute && !anonymous && !bindings && !qualified && (t[i+1]!=="::" || !/^[A-Z]\w*$/.test(t[i]))) continue;
     let start=i,end=i+2;
     let binding;
-    if (absolute) {
+    if (parameters) {
+      if (t[i+1]!=="::" || t[i-1]==="::" || !parameters.has(identifierName(t[i]))) continue;
+      if (t[end+1]==="::" && identifierToken(t[end]) && identifierToken(t[end+2])) end+=2;
+      const member=identifierName(t[end]);
+      if (!identifierToken(member) || !/^(?:[\p{Ll}_]|[\p{Lu}_0-9]+$)/u.test(member)) continue;
+    } else if (absolute) {
       if (t[i]!=="::" || !leadingSeparator(t,i) || !/^\p{ID_Start}\p{ID_Continue}*$/u.test(t[i+1]) ||
           importKeyword(t,i+1)!==undefined) continue;
       end=i+1;
@@ -70,6 +78,10 @@ for (const file of [...new Bun.Glob("**/*.rs").scanSync("compiler")].sort()) {
       if (directive) site.path=directive.path.join("::")+" as _";
       const item=anonymous ? directive : index.resolvePathAt(src,offset);
       if (!item?.file) {
+        const input=generic && index.resolveAttributeInputAt(src,offset);
+        if (input && input.candidate.file) inputs.push({...site,fn:input.fn,attribute:input.attribute.name,
+          macroFile:input.attribute.file && relative(process.cwd(),input.attribute.file),
+          candidate:relative(process.cwd(),input.candidate.file),traitDeclaration:input.candidate.traitDeclaration});
         if (expansions) for (const {macro,callOffset,occurrence,item:result,error,caller,producer,invocation,receiver} of index.resolveMacroPathsAt(src,offset))
           expanded.push({...site,macro,bindingName:anonymous || binding?.name.startsWith("$") ? result?.name : undefined,callOffset,occurrence,error,producer,invocation,receiver,caller:caller && relative(process.cwd(),caller),provider:result?.file && relative(process.cwd(),result.file),
             generatedSource:result?.generatedSource,traitDeclaration:result?.traitDeclaration});
@@ -91,9 +103,11 @@ const summary={arch,targetOS:sources.targets.targetOS,total:records.length,locat
 const templates=new Set(expanded.map(r=>r.file+"@"+r.offset));
 const expansionSummary=expansions ? {templates:templates.size,total:expanded.length,located:expanded.filter(r=>r.provider).length} : undefined;
 if (args.includes("--json")) console.log(JSON.stringify({...summary,records,
+  attributeInputs:generic ? inputs : undefined,
   expansions:expansionSummary && {...expansionSummary,records:expanded}}));
 else {
   console.log(summary);
   if (expansionSummary) console.log("巨集展開",expansionSummary);
+  if (generic) console.log("屬性輸入候選",inputs.length);
   for (const site of missing) console.log(site.file+":"+site.line,site.path,site.error ?? "");
 }

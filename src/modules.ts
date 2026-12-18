@@ -3,7 +3,7 @@ import { renderMarkers } from "./marker-trait";
 import {absoluteDeriveQuote,deriveHandlers,deriveHandler,deriveImplQuote,deriveParameterQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {pathIdentifier,leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {pathIdentifier,leadingSeparator,definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -8008,6 +8008,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (context) return resolveContext(from,context);
   }
 
+  function resolveAttributeInputAt(file:string,offset:number) {
+    const source=resolve(file),base=locate(source);
+    const input=attributeInputContext(readFileSync(source,"utf8"),offset,base.crate.cfg);
+    if (!input) return;
+    const {macro,context}=input,scope=contextScope(base,macro);
+    if (!scope || !parameterBounds(context.path[0],context.owner,context.fn)) return;
+    const def=scopedMacro(scope,macro.path,macro.frames) ??
+      (macro.path.length===1 ? preludeMacro(scope,macro.path[0],true) : undefined);
+    if (!def?.proc?.attribute) return;
+    const candidate=resolveContext(base,context);
+    if (candidate?.kind!=="fn" || !candidate.traitDeclaration) return;
+    return {attribute:pathResult(reference(def)),fn:context.fn[1],path:context.path,candidate};
+  }
+
   // Derive field templates use the registered handler and the caller's
   // active fields. Other quote expansions are verified by token replay.
   function resolveQuotePathsAt(file:string,offset:number,caller?:string) {
@@ -8850,5 +8864,5 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const crate=manifestOwner(file);
     return !!crate && !inactiveCfg.has(crate.cfg);
   }
-  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
+  return {target, resolver, writePaths, resolvePath, resolvePathAt, resolveAttributeInputAt, resolveImportAt, resolveMacroPathsAt, resolveQuotePathsAt, audit, includesFile};
 }

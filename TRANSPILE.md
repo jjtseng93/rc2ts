@@ -3692,3 +3692,11 @@ ARM64 和 x64 的 execution.rs 及 incremental.rs 皆定位成功。16 項測試
 core 的內建屬性和 derive 可能使用相同的宣告形式。現在以巨集命名空間解析匯入、別名和 prelude，再對照 compiler 內 register_builtin_macros 的註冊表，只有 core 的 rustc_builtin_macro 宣告才可採用。缺少來源或不在兩張表中的直接註冊項目仍不判定種類。
 
 LLVM coverageinfo/mapgen.rs 的 derive、七個標準 derive 及本地 TryFromU32 在 ARM64、x64 都能定位。另測同名遮蔽、停用 prelude、誤用巨集種類和註冊函式外的同名呼叫。14 項測試、243 個斷言、313 檔嚴格型別檢查通過。只改位置查詢，沒有產生新 TS 或重跑 Native AOT。
+
+## 2026-12-18 · 泛型成員逐次稽核與屬性輸入（部分解決）
+
+新增 --generic-members，按 token 收集檔案中宣告的泛型名稱，保留重複路徑的每次出現。舊抽查依檔案和路徑去重且限短名稱，兩組數字不能直接比較。使用與一般稽核相同的鎖定套件、標準庫、compiler-targets 及 intersection 測試入口，兩架構各有 682 處候選，663 處直接定位。其餘 19 處中有 13 處產生 59 個巨集展開位置，30 個已定位。
+
+tracing-attributes 0.1.31 的 attr.rs 會解析 Field.value，expand.rs 會將 custom_fields 傳入 tracing::span!。三個 try_match_macro 函式的 T::description() 在兩架構均追到 Tracker 和 instrument 的來源。新查詢只提供簽名範圍內的宣告候選，沒有模擬任意程序巨集，若巨集丟棄輸入也不會誤列成已展開。
+
+13 項測試、149 個斷言、313 檔嚴格型別檢查通過。Linux 九組設定重新稽核，結果與前版逐位元相同，合計涵蓋 2,277 檔。這次僅新增查詢與稽核，沒有新 TS 或 Native AOT 結果。
