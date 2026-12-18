@@ -813,7 +813,13 @@ export function tokenPathContext(t:string[],at:number,includeInvocation=false) {
   }
   const definition=macroCall && path.length===1 ? textualBinding(t,at,moduleBraces) : undefined;
   const textual=definition?.depth;
+  // A generated producer accepts a callback name followed by a bare !.
+  // Its textual binding can differ from the binding of the producer.
+  const callback=includeInvocation && macroCall && pathIdentifier(t[afterPath+2]) &&
+    t[afterPath+3]==="!" && groupEnd(t,afterPath+1)===afterPath+5
+    ? textualBinding(t,afterPath+2,moduleBraces) : undefined;
   const invocation=includeInvocation && macroCall ? {
+    callback:callback && {depth:callback.depth,body:t.slice(callback.open+1,groupEnd(t,callback.open)-1)},
     args:t.slice(afterPath+2,groupEnd(t,afterPath+1)-1),
     body:definition && t.slice(definition.open+1,groupEnd(t,definition.open)-1),
   } : undefined;

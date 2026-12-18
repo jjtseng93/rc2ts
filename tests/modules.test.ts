@@ -14702,6 +14702,23 @@ test("query callback paths retain the producer, selected modifiers and generated
     expect(arena).toBeGreaterThan(0);
     expect(arena).toBeLessThan(total);
     expect(local).toBeGreaterThan(0);
+    const text=readFileSync(queries,"utf8");
+    const call=index.resolveMacroInvocationImportsAt(queries,text.indexOf("rustc_with_all_queries!"));
+    expect(call?.producer).toBe("rustc_middle::queries::rustc_with_all_queries");
+    expect(call?.unresolved).toEqual([]);
+    expect(call?.selected).toEqual([{macro:"rustc_middle::query::query_api::define_query_api",rule:1}]);
+    const generated=call!.imports;
+    expect(generated.length).toBe(total*3+arena);
+    expect(generated.every(r=>r.provider && r.modules?.length===1)).toBeTrue();
+    expect(new Set(generated.filter(r=>r.glob && r.provider===queries).map(r=>r.modules![0])).size).toBe(total);
+    expect(generated.filter(r=>r.local==="ArenaCached" && r.path[0]==="$crate").length).toBe(arena);
+    const vtables=join(root,"rustc_query_impl/src/query_vtables.rs");
+    const uses=index.resolveMacroInvocationImportsAt(vtables,readFileSync(vtables,"utf8").indexOf("rustc_middle::queries::rustc_with_all_queries!"));
+    expect(uses?.selected[0].macro).toBe("rustc_query_impl::query_vtables::define_queries");
+    expect(uses?.unresolved).toEqual([]);
+    const keys=uses!.imports.filter(r=>r.local==="Key");
+    expect(keys.length).toBeGreaterThan(total);
+    expect(keys.every(r=>r.modules?.length===2 && r.modules[0]===r.path[2] && r.provider===queries)).toBeTrue();
     for (const [path,name,count,provider] of [
       ["<Key<'tcx> as $crate::query::QueryKey>::LocalQueryKey","LocalQueryKey",local,"keys"],
       ["<Key<'tcx> as $crate::query::QueryKey>::Cache","Cache",total,"keys"],
@@ -18207,4 +18224,37 @@ test("compiler find_attr pattern alternatives resolve to AttributeKind from thei
       expect(idx.resolvePathAt(file,source.indexOf(needle))).toMatchObject({file:target,name:"AttributeKind",variant});
     }
   }
+});
+
+test("concrete macro imports distinguish ordinary aliases, defining crate paths and generated module scopes",async()=>{
+  const source=`
+    pub struct Local;
+    macro_rules! make {
+      ($name:ident) => {
+        pub mod $name {
+          pub use super::Local;
+          pub mod nested {
+            use super::Local;
+            use $crate::Local as Root;
+            #[cfg(any())] use super::Missing;
+          }
+        }
+      }
+    }
+    make!(layer);
+    macro_rules! direct { () => {{ use dep::Kind; }} }
+    fn f() { use renamed as dep; direct!(); }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub struct Kind;",
+    "demo/Cargo.toml":client,"demo/src/lib.rs":source,
+  },async(root,out)=>{
+    const file=join(root,"demo/src/lib.rs"),idx=moduleIndex(root,out);
+    const at=(name:string)=>idx.resolveMacroInvocationImportsAt(file,source.indexOf(name));
+    const generated=at("make!(layer)")?.imports;
+    expect(generated?.map(r=>[r.modules,r.local,r.path[0]])).toEqual([
+      [["layer"],"Local","super"],[["layer","nested"],"Local","super"],[["layer","nested"],"Root","$crate"]
+    ]);
+    expect(generated?.every(r=>r.provider===file)).toBeTrue();
+    expect(at("direct!()")?.imports[0]?.provider).toBe(join(root,"library/src/lib.rs"));
+  });
 });

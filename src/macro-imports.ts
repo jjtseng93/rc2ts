@@ -1,5 +1,5 @@
 import {turbofish} from "./associated-functions";
-import { identifierToken, configure, expressionEnd, groupEnd, itemEnd } from "./rust";
+import { identifierName, identifierToken, configure, expressionEnd, groupEnd, itemEnd } from "./rust";
 import { readDirective, visibility, type Directives, type Use } from "./use";
 
 // The import pass only needs macro_rules arms that emit module declarations
@@ -10,10 +10,13 @@ export type Rule = {pattern: string[]; expansion: string[]};
 const opener = (s: string) => ["(","[","{"].includes(s);
 const repeats = (s: string) => ["*","+","?"].includes(s);
 
+export type RuleUse=Use & {modules?:string[];ordinary?:boolean};
+
 // Inventory potential imports in a rule without inventing values for
 // metavariables. Never inspect tokens consumed by a different macro.
 export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<string>,expanded=false,original?:string) {
-  const uses:Use[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[]}[]=[];
+  const modules:{name:string;end:number}[]=[];
+  const uses:RuleUse[]=[],helpers=new Set<string>(),calls:{origin:string;name:string;args:string[]}[]=[];
   const tokens=expanded ? configure(rule.expansion,flags,true,true) : rule.expansion;
   const site=(token:string)=>token==="$crate" ? "crate" : token?.startsWith("$crate:") ? token : undefined;
   const forwarded=new Set<string>();
@@ -23,24 +26,38 @@ export function definingCrateImports(rule:Rule,origin:string,flags:ReadonlySet<s
   }
   let attrs:number|undefined;
   for(let i=0;i<tokens.length;) {
+    while(modules.length && modules.at(-1)!.end<=i) modules.pop();
+    if(expanded && tokens[i]==="mod" && identifierToken(tokens[i+1]) && tokens[i+2]==="{")
+      modules.push({name:identifierName(tokens[i+1]),end:groupEnd(tokens,i+2)});
     if(tokens[i]==="#" && tokens[i+1]==="[") {
       attrs ??= i;
       i=groupEnd(tokens,i+1);
       continue;
     }
-    if(tokens[i]==="use" && (expanded ? site(tokens[i+1]) : tokens[i+1]==="$" && tokens[i+2]==="crate")) {
-      const end=itemEnd(tokens,i);
-      const tail=tokens.slice(i+(expanded?2:3),end);
+    const start=tokens[i]==="pub" ? visibility(tokens,i).end : i;
+    if(tokens[start]==="use" && tokens[start+1]!=="<" &&
+        (expanded || tokens[start+1]==="$" && tokens[start+2]==="crate")) {
+      const end=itemEnd(tokens,start);
+      const root=expanded ? site(tokens[start+1]) : origin;
+      const tail=tokens.slice(start+(expanded ? (root ? 2 : 1) : 3),end);
       if(!tail.includes("$") && tokens[end-1]===";") {
-        const statement=[...tokens.slice(attrs ?? i,i),"use",expanded ? site(tokens[i+1])! : origin,...tail];
+        const statement=[...tokens.slice(attrs ?? i,start+1),...(root ? [root] : []),...tail];
         const configured=configure(original ? statement.map(t=>t===argumentMarker ? original : t) : statement,flags,true);
-        if(configured[0]==="use") readDirective(configured,0,{uses,modules:[]});
+        const entries:Directives={uses:[],modules:[]};
+        if(configured.length) readDirective(configured,0,entries);
+        for(const item of entries.uses)
+          uses.push({...item,ordinary:!root,modules:modules.length ? modules.map(m=>m.name) : undefined});
       }
       i=end;
       attrs=undefined;
       continue;
     }
     attrs=undefined;
+    if(tokens[i]==="macro" && identifierToken(tokens[i+1]) && opener(tokens[i+2])) {
+      const after=groupEnd(tokens,i+2);
+      i=tokens[i+2]==="(" && tokens[after]==="{" ? groupEnd(tokens,after) : after;
+      continue;
+    }
     if(tokens[i]==="macro_rules" && tokens[i+1]==="!" && opener(tokens[i+3])) {
       i=groupEnd(tokens,i+3);
       continue;

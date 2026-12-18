@@ -23,7 +23,7 @@ function describe(result:Result,callOffset?:number,error?:string) {
   const patterns=result?.patterns.map(r=>({...r,provider:r.provider && relative(process.cwd(),r.provider)}));
   const located=!!result?.selected.length && !result.unresolved.length && !error &&
     !!imports?.every(r=>r.provider && !r.error);
-  return {callOffset,error,located,selected:result?.selected,unresolved:result?.unresolved,imports,patterns};
+  return {callOffset,error,located,producer:result?.producer,selected:result?.selected,unresolved:result?.unresolved,imports,patterns};
 }
 type Site={file:string;offset:number;line:number;path:string;template:boolean;calls:ReturnType<typeof describe>[]};
 const records:Site[]=[];
