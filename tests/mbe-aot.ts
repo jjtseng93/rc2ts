@@ -1,0 +1,10 @@
+import {Delimiter} from "../output/rustc_ast/src/token.partial";
+import {DelimSpacing,Spacing} from "../output/rustc_ast/src/tokenstream.partial";
+import {TokenTree,KleeneOp,KleeneToken} from "../output/rustc_expand/src/mbe.partial";
+import {compute_locs,count_metavar_decls} from "../output/rustc_expand/src/mbe/macro_parser.partial";
+import {Ident,DelimSpan,Token,TokenKind} from "../src/mbe";
+const span={lo:0,hi:1};
+const tts=[TokenTree.MetaVarDecl({span,name:Ident.new("arg",span),kind:"tt"})];
+const sequence=TokenTree.Sequence(DelimSpan.from_single(span),{tts,separator:null,kleene:KleeneToken.new(KleeneOp.ZeroOrMore,span),num_captures:count_metavar_decls(tts)});
+const locs=compute_locs([TokenTree.Delimited(DelimSpan.from_single(span),DelimSpacing.new(Spacing.Alone,Spacing.Alone),{delim:Delimiter.Parenthesis,tts:[sequence]}),TokenTree.Token(Token.new(TokenKind.Semi,span))]);
+for(let i=0;i<locs.len();i++)console.log(locs.at(i).tag);

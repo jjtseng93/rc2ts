@@ -4265,3 +4265,9 @@ ast.rs 加入 ItemKind 的 Fn 分支，原為 59.92%。將 generics.rs 參照的
 原生 AOT 起初因非同步回傳後存取 krate.items 有 3 個 causes。Crate 使用宣告合併保留欄位初始化並提供類別檢查，ast.rs 片段 60.06%，item.rs 片段 63.14%。145 檔 strict，22 個測試檔 122 項通過。ARM64 原生 parser 和 passes 兩個入口皆為 causes 0、unknown 0、guarded 0，proven 分別為 574 和 552。八組檔案在 ARM64 Bun、ARM64 原生與 QEMU x64 Bun 的項目名稱和範圍相同。
 
 手動檢查 ../rust/library/std/src/macros.rs 的 println 定義，source_str_to_stream 已能將完整 macro_rules! println 區塊讀成四個頂層 token tree，主體八個 token tree。下一步需接 rustc_expand 的宣告式巨集解析、比對及轉錄。
+
+### 宣告式巨集的規則位置表
+
+`bun src/mbe-fragment.ts` 翻譯 rustc_expand/src/mbe.rs 的 KleeneOp、KleeneToken、SequenceRepetition、Delimited 和五種 TokenTree（60.19%）。`bun src/macro-parser-fragment.ts` 翻譯 macro_parser.rs 的 MatcherLoc、count_metavar_decls 和 compute_locs（61.89%）。遞迴呼叫傳回下一個變數編號，保留上游對深度、分隔符、重複入口和結束後位置的計算。
+
+初版以不同長度元組和物件陣列儲存變體，ARM64 AOT causes 10。改用相同欄位排列和獨立 payload，位置表以有邊界檢查的 Locs 保存，初始測試 `tests/mbe-aot.ts` causes 0、unknown 0、guarded 0、proven 49，ARM64 原生及 QEMU x64 Bun 位置標籤相同。152 檔 strict，23 個測試檔 125 項通過。這一步以手動建立的規則測試，尚未比對實際呼叫。片段類別目前僅支援 tt，不含 MetaVarExpr。
