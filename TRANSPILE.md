@@ -3624,3 +3624,9 @@ rustc_trait_selection 的 FulfillmentError、rustc_middle 的 Adjustment 等已�
 impl 標頭現在查詢作用域的 prelude，要求名稱指向 trait 並核對產生的匯入路徑是否回到同一宣告。一般 use 不套用這項後備查詢。測試涵蓋自訂 prelude、停用隱含匯入、同名本地結構與明確 use。
 
 ARM64 與 x64 分別核對 rustc_target/src/spec/tuple.rs、rustc_codegen_llvm/src/debuginfo/metadata.rs 的 PartialEq，以及 rustc_infer/src/infer/unify_key.rs 的 From，均指向 Rust 2024 prelude 匯出的 trait。兩架構各 43 檔完整 TS 的輸出樹不變，2,234 筆診斷只改變這三筆，接著分別停在 TargetTuple、&Self 和不帶 self 的方法。25 項測試、215 個斷言與 313 檔嚴格型別檢查通過，未重跑 Native AOT。
+
+## 2026-12-18 · impl 的引用與元組接收者（已解決匯入查找）
+
+rustc_data_structures 的 obligation_forest/tests.rs 使用 impl<'a> super::ForestObligation for &'a str，stable_hash/tests.rs 使用 impl StableHashCtxt for ()。舊邏輯把 & 和 ( 當成需要匯入的名稱。現在讓型別解析器處理引用與元組，只為具名組成型別查找來源。支援以 impl 開頭的檔案，並讓實作內的私有萬用匯入只查詢使用到的名稱，避免載入無關的子模組。
+
+測試涵蓋字串生命週期、空元組、元組內的匯入別名、缺失型別與未宣告的生命週期。33 項測試、589 個斷言和 313 檔嚴格型別檢查通過。ARM64 和 x64 各 43 個完整 TS，輸出樹不變。2,234 筆診斷只改變上述兩筆，接下來分別停在關聯型別 CacheKey 與 panic!，未重跑 Native AOT。

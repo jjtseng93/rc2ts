@@ -17,7 +17,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
       prepared=body.slice(first);
     }
   }
-  if (prepared || /^(?:\s|\/\/[^\n]*\n)*(?:macro_rules\s*!|include!|cfg_select!|(?:\w+\s*::\s*)+\w+\s*!|(?:pub|const)\b|(?:use|mod|extern\s+crate)\s+|#!?\[(?:allow|deny|warn|expect|forbid|derive|repr|path|cfg|cfg_attr|doc)\b)/.test(source)) {
+  if (prepared || /^(?:\s|\/\/[^\n]*\n)*(?:macro_rules\s*!|include!|cfg_select!|(?:\w+\s*::\s*)+\w+\s*!|(?:pub|const|impl)\b|(?:use|mod|extern\s+crate)\s+|#!?\[(?:allow|deny|warn|expect|forbid|derive|repr|path|cfg|cfg_attr|doc)\b)/.test(source)) {
     const path = modulePath(target, resolve(import.meta.dir, "compat"));
     return comments+translateItems(source, path, resolveUse, prepared);
   }

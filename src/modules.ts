@@ -5168,7 +5168,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           // without requiring all sibling implementations to be ready.
           const requested=dep && !u.vis && !nested.length && !block && aliases && managed &&
             dep.crate.sourceRoot===root && dep!==scope && directives.globReferences?.size &&
-            load(dep.file)===undefined ? directives.globReferences : undefined;
+            (directives.methodImpl || load(dep.file)===undefined) ? directives.globReferences : undefined;
           const orders=item.def.external && atomicBinding(item)==="Ordering" ? atomicOrders : undefined;
           for (const name of requested ?? orders ?? globNames(item)) {
             if (explicit.has(name) || names.has(name)) continue;
@@ -5451,9 +5451,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           throw new SyntaxError("無法確認父模組列舉 "+name);
       }
       if (directives.methodImpl) {
-        const {name,receiver,localReceiver,localTrait}=directives.methodImpl;
-        for (const [local,kind] of [[name,"trait"],[receiver,"struct"]]) {
-          if (kind==="struct" ? localReceiver : localTrait) continue;
+        const {name,importedReceiver,localTrait}=directives.methodImpl;
+        for (const [local,kind] of [[localTrait ? undefined : name,"trait"],[importedReceiver,"struct"]] as const) {
+          if (!local) continue;
           const found=resolved.find(({u})=>!u.glob && u.local===local) ?? globs.get(local);
           const def=found?.item.def;
           const receiverType=def && (def.kind==="struct" || def.kind==="type" || (def.kind==="enum" && def.unitOnly));

@@ -498,6 +498,8 @@ import type { CandidateStep, MethodAutoderefBadTy, MethodAutoderefStepsResult } 
 
 本地宣告的簡單 trait 可搭配從其他模組匯入的實作型別，trait 可以宣告在 `impl` 前後。這條路徑支援沒有回傳值且方法本體為空的實作。只有型別用途的接收者使用 `import type`，不會再匯入本地 trait。
 
+`impl` 的接收者若為 `()`、借用字串或元組，翻譯器會解析組成型別，保留其中的匯入別名。空元組使用 `undefined`，具名生命週期的借用字串使用 `str<$a>`。
+
 `impl Trait for Type` 的 trait 短名也會依 Rust edition 查詢 prelude，支援 `#[prelude_import]` 自訂來源及 `#![no_implicit_prelude]` 停用設定。一般 `use` 路徑仍需按原本的匯入規則解析。
 
 使用既有的轉送檔時，翻譯器會比對來源模組、原始名稱和轉送名稱。若其中一項與目前 Rust 定義不符，翻譯器會停止這次匯入，避免引用舊名稱。

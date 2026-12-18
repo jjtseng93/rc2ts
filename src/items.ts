@@ -364,7 +364,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const iteratorTuples=new Map<string,string[]>();
   const crateFields=new Map<string,string>();
   const sharedBytes=new Set<string>();
-  function type(context?:"recordField"|"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
+  function type(context?:"implReceiver"|"recordField"|"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
     if (inSignature && peek()==="Box" && tokens[pos+1]==="<" && !bindings.has("Box")) {
       sequence("Box","<");
       const dyn=take("dyn"),id=peek(),binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
@@ -413,7 +413,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       constLength.imports.add("Fixed");
       return "Fixed<"+element+", "+constLength.name+">";
     }
-    if (context==="recordField" && peek()==="(" && tokens[pos+1]===")") {
+    if ((context==="recordField" || context==="implReceiver") && peek()==="(" && tokens[pos+1]===")") {
       pos+=2;
       return "undefined";
     }
@@ -481,6 +481,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (take("'")) {
         const region=ident();
         if (region!=="_" && region!=="static") borrowRegion=region;
+        if (context==="implReceiver" && borrowRegion) {
+          if (!regionsInScope.has(region)) throw new SyntaxError("未宣告的生命週期 "+region);
+          if (peek()==="str" && !bindings.has("str") && resolveUse.primitiveStr?.(nested)!==false) {
+            pos++;
+            imports.add("type str");
+            return "str<$"+region+">";
+          }
+        }
         if (context==="recordField" && borrowedStrings && peek()==="str" && region!=="_" && region!=="static") {
           if (!regionsInScope.has(region)) throw new SyntaxError("未宣告的生命週期 "+region);
           if (localTypes.has("str") || bindings.has("str") || resolveUse.primitiveStr?.(nested)===false)
@@ -4714,16 +4722,20 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const inline=new Map<string,string>();
     const trait=implType(inline,"trait");
     expect("for");
-    const target=implType(inline,"receiver");
+    // References and tuples are types, not import names. Resolve their
+    // component paths through the ordinary signature type parser.
+    const composite=peek()==="&" || peek()==="(";
+    const target=composite ? undefined : implType(inline,"receiver");
+    const receiver=target ? undefined : type("implReceiver");
     const methods=new Map<string,number>();
     const signatures=new Map<string,{mutable:boolean;params:string[]}>();
-    directives.methodImpl={name:trait.name,localTrait:trait.local,receiver:target.name,localReceiver:target.local,inline,methods};
+    directives.methodImpl={name:trait.name,localTrait:trait.local,importedReceiver:target?.local ? undefined : target?.name,inline,methods};
     expect("{");
     // Import providers are verified after all method signatures are parsed.
     const index=items.length;
     const ref=({name,code}:typeof trait)=>inline.has(name)
       ? inline.get(name)!+code.slice(tsName(name).length) : code;
-    const header=()=>"export const impl = "+generics+"(): "+ref(trait)+" & ThisType<"+ref(target)+"> => ({";
+    const header=()=>"export const impl = "+generics+"(): "+ref(trait)+" & ThisType<"+(target ? ref(target) : receiver)+"> => ({";
     const lines:string[]=[];
     renderImpl=()=>{
       // A local trait can be declared after its impl.

@@ -17129,3 +17129,28 @@ test.skipIf(!existsSync("../rust/library/std/src/prelude/mod.rs"))("compiler imp
     }
   }
 },60000);
+
+test("unit, borrowed and tuple impl receivers import only their component types",async()=>{
+  const trait="pub trait Action { fn call(&self); }";
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":"pub struct Item { pub id: u32 }",
+    "app/Cargo.toml":client,"app/src/lib.rs":"pub mod borrowed; pub mod unit; pub mod pairs; "+trait,
+    "app/src/borrowed.rs":"impl<'a> super::Action for &'a str { fn call(&self) {} }",
+    "app/src/unit.rs":"use super::*; impl Action for () { fn call(&self) {} }",
+    "app/src/pairs.rs":"use renamed::Item as Entry; "+trait+" impl Action for (Entry, bool) { fn call(&self) {} }",
+  },async(src,out)=>{
+    const index=moduleIndex(src,out),root=join(src,"app/src/lib.rs");
+    const provider=translate(trait,index.target(root),index.resolver(root,index.target(root),()=>undefined,true));
+    const render=(mod:string,change=(s:string)=>s)=>{
+      const file=join(src,"app/src",mod+".rs");
+      return translate(change(readFileSync(file,"utf8")),index.target(file),index.resolver(file,index.target(file),p=>p===root?provider:undefined,true));
+    };
+    const borrowed=render("borrowed"),unit=render("unit"),pairs=render("pairs");
+    expect(borrowed).toContain("ThisType<str<$a>>");
+    expect(unit).toContain("ThisType<undefined>");
+    expect(pairs).toContain("ThisType<readonly [Entry, bool]>");
+    expect(pairs).toContain("import type { Item as Entry }");
+    expect(()=>render("borrowed",s=>s.replace("&'a","&'b"))).toThrow("未宣告的生命週期 b");
+    expect(()=>render("pairs",s=>s.replace("(Entry,","(Missing,"))).toThrow("無法解析型別 Missing");
+  });
+});
