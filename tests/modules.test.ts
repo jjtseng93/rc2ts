@@ -15084,3 +15084,42 @@ test("positioned bang calls select imported macros independently of ordinary fun
     expect(idx.resolvePathAt(join(root,"demo/src/external.rs"),9)).toMatchObject({kind:"macro",file});
   });
 });
+
+test("forwarded macro paths use the defining crate even through a renamed facade",async()=>{
+  const source=`pub mod api {
+      pub fn invoke() {}
+      pub macro invoke($value:expr) { $value }
+    }
+    #[macro_export]
+    macro_rules! forward {
+      ($value:expr) => {{ $crate::api::invoke!($value) }};
+      () => { 0 };
+    }`;
+  await fixture({
+    "library/Cargo.toml":library,"library/src/lib.rs":source,
+    "facade/Cargo.toml":client.replace('name="demo"','name="facade"'),
+    "facade/src/lib.rs":"pub use renamed::forward as wrapper;",
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nfacade={path="../facade"}',
+    "demo/src/lib.rs":`pub mod api { pub macro invoke($value:expr) { $value } }
+      fn f() { use facade::wrapper as call; call!(1); call!(); }
+      #[cfg(any())] fn off() { facade::wrapper!(2); }`
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"library/src/lib.rs");
+    const calls=idx.resolveMacroPathsAt(file,source.indexOf("$crate"));
+    expect(calls).toHaveLength(1);
+    expect(calls[0]).toMatchObject({caller:join(root,"demo/src/lib.rs"),item:{file,inline:["api"],name:"invoke",kind:"macro"}});
+  });
+});
+
+test("compiler with_no_queries forwards four nested macro calls to the print module",()=>{
+  const root=join(process.cwd(),"compiler"),file=join(root,"rustc_middle/src/ty/print/pretty.rs");
+  const source=readFileSync(file,"utf8"),caller=join(root,"rustc_interface/src/interface.rs");
+  const idx=moduleIndex(root,"output"),start=source.indexOf("pub macro with_no_queries");
+  const sites=[...source.slice(start,source.indexOf("\n}}",start)).matchAll(/\$crate::ty::print::(\w+)!/g)];
+  expect(sites).toHaveLength(4);
+  for (const site of sites) {
+    const results=idx.resolveMacroPathsAt(file,start+site.index,caller);
+    expect(results).toHaveLength(1);
+    expect(results[0]).toMatchObject({caller,item:{file,name:site[1],kind:"macro"}});
+  }
+});

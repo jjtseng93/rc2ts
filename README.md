@@ -247,7 +247,9 @@ bun run rc2ts --arch=x64 --compiler-targets --library=../rust/library \
 
 用 `index.resolveMacroPathsAt(file, offset, caller?)` 查詢 `macro_rules!` 或具名 `macro` 樣板裡的路徑。傳入樣板檔名與路徑開頭的 UTF-16 索引，回傳該次展開中從零開始的序號 `occurrence`、查詢結果 `item` 和可能的名稱衝突 `error`。同檔直接呼叫有 `callOffset`。例如 [check!](compiler/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.rs) 只寫了一次 `NonZero::<$ty>::new`，但會得到六個呼叫位置。
 
-對跨檔案的查詢回呼、產生限定路徑的巢狀項目巨集，以及使用 `$crate` 限定 trait 的區塊巨集，查詢器會依已解析的呼叫參數重播，核對展開 token 後再套用呼叫端 cfg。預設檢查定義所在 crate。具名 `macro` 及從 `#[macro_export]` 樣板查詢匯入時，另查直接與間接依賴它的本地 crate。可傳入 `caller` 指定另一個呼叫檔案。這類紀錄會給出 `caller` 與 `invocation`，由巨集產生的回呼另有 `producer`。例如 [define_query_api](compiler/rustc_middle/src/query/query_api.rs) 的 `ArenaCached::Allocated` 只在 [查詢清單](compiler/rustc_middle/src/queries.rs) 啟用 `arena_cache` 的欄位出現。沒有回傳紀錄時，無法據此推斷巨集從未執行。
+對跨檔案的查詢回呼、產生限定路徑的巢狀項目巨集，以及使用 `$crate` 限定 trait 的區塊巨集，查詢器會依已解析的呼叫參數重播，核對展開 token 後再套用呼叫端 cfg。預設檢查定義所在 crate。查詢具名 `macro`，或從 `#[macro_export]` 樣板追蹤匯入及 `$crate` 限定的巨集呼叫時，也會查直接與間接依賴它的本地 crate。可傳入 `caller` 指定另一個呼叫檔案。這類紀錄會給出 `caller` 與 `invocation`，由巨集產生的回呼另有 `producer`。例如 [define_query_api](compiler/rustc_middle/src/query/query_api.rs) 的 `ArenaCached::Allocated` 只在 [查詢清單](compiler/rustc_middle/src/queries.rs) 啟用 `arena_cache` 的欄位出現。沒有回傳紀錄時，無法據此推斷巨集從未執行。
+
+例如 [with_no_queries!](compiler/rustc_middle/src/ty/print/pretty.rs) 內有四個 `$crate::ty::print::…!` 呼叫。將其中一個 `$` 的位置傳給 `resolveMacroPathsAt`，可以分別查到 [查詢清單](compiler/rustc_middle/src/queries.rs) 與 [介面層](compiler/rustc_interface/src/interface.rs) 展開的呼叫。即使外層巨集經過重新命名，`$crate` 仍指向定義巨集的 crate。
 
 當外層巨集呼叫另一個項目巨集時，索引會記錄當下選用的內層規則。例如 [visit.rs](compiler/rustc_ast/src/visit.rs) 和 [mut_visit.rs](compiler/rustc_ast/src/mut_visit.rs) 共用外層的 `common_visitor_and_walkers!`，但各自定義了 `impl_visitable_list!`。查詢兩個樣板的 `Extra` 時，會分別找到 `Visitable` 和 `MutVisitable` 的宣告。
 

@@ -1,5 +1,5 @@
 import {expandImports,importRules} from "./macro-imports";
-import {associatedBinding,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
+import {associatedBinding,definingMacroCall,importKeyword,tokenImportContext,macroTemplateAt,qualifiedMember,tokenPathContext} from "./path-context";
 import {configure,groupEnd,itemEnd,rustTokens} from "./rust";
 
 export type MacroContext=ReturnType<typeof tokenPathContext> | ReturnType<typeof tokenImportContext>;
@@ -11,7 +11,8 @@ function markedMacro(source:string,offset:number) {
   const index=offsets.indexOf(offset),first=raw[index];
   if (index<0) return;
   const directive=importKeyword(raw,index)!==undefined;
-  const variable=first==="$" && (directive || associatedBinding(raw,index));
+  const forwarded=definingMacroCall(raw,index);
+  const variable=first==="$" && (directive || forwarded || associatedBinding(raw,index));
   if (directive) {
     if (!variable && first!=="*" && !/^(?:r#)?[\p{ID_Start}_]\p{ID_Continue}*$/u.test(first)) return;
   } else if (raw[index-1]==="::" || !variable && first!=="<" && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) return;
@@ -19,12 +20,12 @@ function markedMacro(source:string,offset:number) {
   if (start===undefined) return;
   const named=raw[start]==="macro";
   const macro=raw[start+(named ? 1 : 2)],marker="\0template",calls=new Map<string,number>();
-  const definingCrate=qualifiedMember(raw,index)?.trait[0]==="$crate";
+  const definingCrate=forwarded || qualifiedMember(raw,index)?.trait[0]==="$crate";
   if (variable) {
     raw.splice(index,0,marker);
     offsets.splice(index,0,offset);
   } else raw[index]=marker;
-  return {named,macro,marker,raw,offsets,start,first,calls,definingCrate,directive,contextAt:directive ? tokenImportContext : tokenPathContext};
+  return {named,macro,marker,raw,offsets,start,first,calls,definingCrate,directive,forwarded,contextAt:directive ? tokenImportContext : tokenPathContext};
 }
 
 // Keep angle brackets balanced while cfg removes fields. The marker
@@ -117,7 +118,7 @@ export function callbackTemplate(source:string,offset:number,flags:ReadonlySet<s
         active[i]!=="macro_rules" || active[i+1]!=="!" || active[i+2]!==macro) continue;
     const rules=marked.named ? namedRules(active,i+2) : importRules(active.slice(i+4,groupEnd(active,i+3)-1),true);
     if (!rules.some(rule=>rule.expansion.includes(marker))) continue;
-    return {macro,named:marked.named,directive:marked.directive,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
+    return {macro,named:marked.named,directive:marked.directive,forwarded:marked.forwarded,definingCrate:marked.definingCrate,replay(args:string[],origin:string,expected:string[],cfg:ReadonlySet<string>) {
       const output=expandImports(rules,args,origin);
       if (!output) return [];
       const original=first==="$" ? output.filter(t=>t!==marker) : output;

@@ -324,10 +324,19 @@ function textualDepth(t:string[],at:number,modules:number[]) {
   return found;
 }
 
+// Literal $crate::...::name! paths retain their defining crate even when
+// an exported macro is called through an alias in another crate.
+export function definingMacroCall(t:string[],at:number) {
+  if (t[at]!=="$" || t[at+1]!=="crate" || t[at+2]!=="::") return false;
+  let i=at+2;
+  while (t[i]==="::" && /^[\p{ID_Start}_]\p{ID_Continue}*$/u.test(t[i+1] ?? "")) i+=2;
+  return t[i]==="!" && ["(","[","{"].includes(t[i+1]);
+}
+
 export function tokenPathContext(t:string[],at:number) {
   const first=t[at];
   const qualified=qualifiedMember(t,at);
-  if ((!qualified && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) || t[at-1]==="::") return;
+  if ((!qualified && !first?.startsWith("$crate:") && !/^\p{ID_Start}\p{ID_Continue}*$/u.test(first)) || t[at-1]==="::") return;
   const binding=associatedBinding(t,at);
   const path=qualified?.trait ?? binding?.trait ?? [first];
   let receiverArgs:string[][]|undefined;

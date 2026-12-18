@@ -2,7 +2,7 @@ import { renderMarkers } from "./marker-trait";
 import {deriveHandler,deriveImplQuote,deriveParameterQuote,deriveQuote,deriveShape} from "./derive-quote";
 import {variantExpression} from "./callback-shape";
 import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from "./macro-path-context";
-import {expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
+import {definingMacroCall,expandedBlockTypes,importContext,localEnumAt,pathContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {matchesReceiver,blanketImpl,parameterBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import { cRecords } from "./c-records";
@@ -2137,13 +2137,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           break;
         }
         const rules=binding?.rules ?? def?.expressionRules ?? def?.macroRules ?? def?.owner.rules.get(def.name);
-        const projected=def && rules?.some(r=>definingTrait(r.expansion));
-        if (!rules || (!core && !projected && !blockRules(rules,args,binding))) break;
+        if (!rules) break;
+        const projected=def && rules.some(r=>definingTrait(r.expansion));
+        const forwarded=def && rules.some(({expansion:t})=>t.some((v,i)=>v==="$" && definingMacroCall(t,i)));
+        const scanBody=core || projected || blockRules(rules,args,binding);
+        if (!scanBody && !forwarded) break;
         const origin=def ? macroOrigin(def.owner.crate,scope.crate) : "crate";
         const expanded=expandImports(rules,args,origin);
         if (!expanded) break;
-        if (projected && def && expanded.includes("as") && expanded.includes(origin))
+        if (def && expanded.includes(origin) && (projected && expanded.includes("as") || forwarded && expanded.includes("!")))
           recordMacroCall({scope,callback:def,args,tokens:expanded,frames:call.frames});
+        if (!scanBody) break;
         if ((expanded[0]==="{" && groupEnd(expanded,0)===expanded.length) || functionItem(expanded)) {
           const body=configure(expanded,scope.crate.cfg,true);
           scanLocals(scope,body,0,body.length,[...call.frames],call.textual,depth+1);
@@ -7851,8 +7855,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const template=callbackTemplate(source,offset,from.crate.cfg);
     const rules=template && (template.named ? from.rules.get(template.macro) : from.localMacros.get(template.macro)?.macroRules);
     const targets=new Set([requested ? locate(requested).crate : from.crate]);
-    const exportedImport=template?.directive && from.localMacros.get(template.macro)?.vis==="pub";
-    if ((template?.named || exportedImport) && !requested) {
+    const exported=template && (template.directive || template.forwarded) && from.localMacros.get(template.macro)?.vis==="pub";
+    if ((template?.named || exported) && !requested) {
       // Reexports can hide the defining crate from the caller's manifest.
       // Walk reverse dependency edges, then match by actual rule identity.
       const dependents=new Map<Crate,Set<Crate>>();
@@ -7896,7 +7900,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         replay(scope,args,tokens,origin);
       }
       for (const {scope,callback,producer,args,tokens,frames} of callbackCalls.get(from.crate) ?? []) {
-        if (scope.crate!==target || (requested && scope.file!==requested) || (!producer && scope.file===from.file)) continue;
+        if (scope.crate!==target || (requested && scope.file!==requested) || (!template.named && !producer && scope.file===from.file)) continue;
         if (callback.owner!==from || callback.name!==template.macro) continue;
         replay(scope,args,tokens,macroOrigin(from.crate,scope.crate),producer?.name,frames);
       }
