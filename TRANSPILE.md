@@ -3586,3 +3586,13 @@ rustc_data_structures/src/sync.rs 在沒有 target_has_atomic="64" 時引用 por
 rustc_data_structures/src/memmap.rs 在 miri 或 wasm32 分支透過區域 use 引入 std::io::Read。新增 --cfg=crate:flag 和 --cfg=crate:key=value，與 --without-cfg 共用同一組驗證。先對指定 crate 套用，再選取條件依賴與宣告，避免把旗標帶到依賴套件。衝突、格式錯誤與未知 crate 都會回報。
 
 加入 miriArm64 和 miriX64 兩組稽核。兩架構各查驗 116 檔、1,096 筆匯入，Read 均來自 library/alloc/src/io/read.rs，未解析數為零。40 項測試與 359 個斷言通過，313 檔嚴格型別檢查通過。這是來源條件解析，未執行 Miri，未新增 compiler TS 或重跑 Native AOT。
+
+## 2026-12-18 · 標準庫內部路徑依賴與架構偵測巨集（已解決列出的匯入）
+
+rustc_span/src/analyze_source_file.rs 的 LoongArch 分支經 std::arch 引用 is_loongarch_feature_detected。std 的清單以 path 指向 std_detect，該套件在多層子模組內用 features! 產生 #[macro_export] 巨集。現在從指定的 library 目錄循宣告的依賴載入清單，依實際路徑去重，內部套件不會成為使用端可直接引用的 crate。巨集匹配器接受分號和 => 分隔的 meta，並辨認只產生 macro_rules! 的規則。
+
+實際標準庫測試在 ARM64 和 x64 均能循 std::arch 找到偵測巨集，也確認不能直接使用 std_detect。另以條件旗標測試 x86、LoongArch64 的 core_arch 萬用匯入、LoongArch 的偵測巨集及 rustc_fs_util/src/lib.rs 在 WASI p1 的 OsStrExt。這些是分支解析測試，未提供額外 CPU 的完整 ABI 設定或執行測試。
+
+相關測試共 169 項、1,973 個斷言通過。313 檔嚴格型別檢查通過。兩架構各重建 43 個完整 TS，輸出與 2,234 筆診斷未變，output/tsconfig.json 的 225 個對應路徑均存在，未重跑 Native AOT。
+
+Linux 九組稽核合計涵蓋 2,277／2,277 檔，均無未解析匯入。Windows ARM64 與 x64 分別從 rustc_driver 入口走訪 1,881 檔，均無未解析匯入。入口不包含 GCC 建置工具與 lang_tests，因此 Windows 整樹原有的三筆 Unix API 診斷仍保留。

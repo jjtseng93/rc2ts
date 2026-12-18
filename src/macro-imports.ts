@@ -27,7 +27,7 @@ export function importRules(tokens: string[], local = false, derive = false): Ru
     pattern.some((t,i)=>t==="item" && pattern[i-1]===":") ||
     expansion.some((t,i)=>t==="!" && opener(expansion[i+1]) ||
       t==="extern" && expansion[i+1]==="crate" ||
-      ["mod","use","proc_macro_derive","struct","enum","trait","type","static","fn","const"].includes(t))
+      ["mod","use","macro_rules","proc_macro_derive","struct","enum","trait","type","static","fn","const"].includes(t))
   ) ? arms : [];
 }
 
@@ -150,7 +150,7 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
         if (after<=pos || ![";","}"].includes(args[after-1])) return -1;
         pos=after;
       }
-      else if (kind === "meta" && (i+4===pattern.length || pattern[i+4]===",")) {
+      else if (kind === "meta" && (i+4===pattern.length || [",",";","=>"].includes(pattern[i+4]))) {
         const stop=pattern[i+4] ?? separator;
         while (pos<args.length && args[pos]!==stop) pos=opener(args[pos]) ? groupEnd(args,pos) : pos+1;
         if (pos===start) return -1;

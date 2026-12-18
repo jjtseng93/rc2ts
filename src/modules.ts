@@ -1445,7 +1445,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const candidates=packages.get(name)?.filter(e=>(!versions || versions.has(e.version)) && Bun.semver.satisfies(e.version,range));
     if (candidates?.length===1) return packageKey(candidates[0].dir,name+"@"+candidates[0].version,workspace);
   }
-  const instances=manifests.flatMap(manifest=>{
+  function manifestInstances(manifest:string) {
     const spec = Bun.TOML.parse(readFileSync(manifest, "utf8")) as {
       package?: {name?: string; version?:string; edition?: string; build?: string|boolean; autotests?:boolean}; lib?: {name?: string; path?: string;test?:boolean;"proc-macro"?:boolean};
       test?:Parameters<typeof integrationTests>[1];
@@ -1459,7 +1459,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const locks=contexts.get(consumer);
     const selectedLocks=locks && (suppliedPackage || locks.length===1) ? locks : [undefined];
     return selectedLocks.map(workspace=>({manifest,spec,consumer,dir,suppliedPackage,workspace}));
-  });
+  }
+  const instances=manifests.flatMap(manifestInstances);
+  const loaded=new Set(manifests.filter(file=>libraryRoot && file.startsWith(libraryRoot+sep)).map(file=>realpathSync(file)));
+  const libraryHelpers=new Set<string>();
+  // Follow sysroot path dependencies without exposing their private crates
+  // in the compiler's extern prelude. Only read the supplied library tree.
+  function libraryDependency(dir:string) {
+    const file=join(dir,"Cargo.toml");
+    if (!libraryRoot || !within(libraryRoot,file)) return;
+    const manifest=realpathSync(file);
+    if (!loaded.has(manifest)) {
+      loaded.add(manifest);
+      libraryHelpers.add(manifest);
+      instances.push(...manifestInstances(manifest));
+    }
+    return dirname(manifest);
+  }
   for (const {manifest,spec,consumer,dir,suppliedPackage,workspace} of instances) {
     const name = spec.lib?.name ?? spec.package?.name?.replaceAll("-", "_");
     if (!name) continue;
@@ -1500,7 +1516,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       for (const table of tables) for (const [key,value] of Object.entries(table[kind] ?? {})) {
         const alias=key.replaceAll("-","_");
-        const target=typeof value==="object" && value.path ? resolve(dir,value.path) : standard ? undefined : supplied(consumer,key,value,workspace);
+        const path=typeof value==="object" && value.path ? resolve(dir,value.path) : undefined;
+        const target=standard ? path && libraryDependency(path) : path ?? supplied(consumer,key,value,workspace);
         edges.push({key,value,target,bind(){
           if (target) local.set(alias,target);
           else other.add(alias);
@@ -1511,7 +1528,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const initial=[...flags].filter(f=>f.startsWith("feature=")).map(f=>f.slice(8));
     const entryRoot=sourceRoot===root && (!selected.size || selected.has(name));
     if (entryRoot && existsSync(entry)) missingRoots.delete(name);
-    if (!suppliedPackage && (entryRoot || sourceRoot!==root)) {
+    if (!suppliedPackage && !libraryHelpers.has(manifest) && (entryRoot || sourceRoot!==root)) {
       featureRoots.push(dir);
       // Suppress only the root request. A dependency can still activate
       // default through the normal feature unification rules.
@@ -1550,7 +1567,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
       });
     }
-    if (standard) sysroot.set(name,crate);
+    if (standard && !libraryHelpers.has(manifest)) sysroot.set(name,crate);
     if (instance!==dir) crate.lockScope=workspace?.id;
     owners.set(instance, crate);
     const build = resolve(dir,typeof spec.package?.build === "string" ? spec.package.build : "build.rs");
@@ -1562,7 +1579,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (sourceRoot===root) builds.set(build,{...crate,entry:build,procMacro:false,dependencies:buildDeps,external:buildExternal,macros:new Map(),imports:new Map()});
     }
     if (!existsSync(entry)) continue;
-    if (entry !== lib || suppliedPackage) continue;
+    if (entry !== lib || suppliedPackage || libraryHelpers.has(manifest)) continue;
     if (crates.has(name)) throw new SyntaxError("重複的 crate 名稱 " + name);
     crates.set(name, crate);
   }
@@ -2405,7 +2422,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const direct=local?.companionMacro ?? (local?.kind==="macro" ? local : undefined);
     if (direct) return reference(direct);
     if (!scope.parent) {
-      if (!scope.crate.macros.has(name) && (scope.crate.sourceRoot===root || packageRoots.has(scope.crate.sourceRoot)))
+      if (!scope.crate.macros.has(name) && sysroot.get(scope.crate.name)!==scope.crate)
         indexMacros(scope.crate);
       const exported=scope.crate.macros.get(name);
       if (exported) return {def:exported,via:scope,name,vis:"pub"};
@@ -2472,7 +2489,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const explicit = scope.uses.filter(u => !u.glob && u.local === name && name !== "_");
     // A direct use and a macro invocation must both see #[macro_export]
     // even when a sibling module hasn't been visited by an audit yet.
-    if (!scope.parent && (scope.crate.sourceRoot===root || packageRoots.has(scope.crate.sourceRoot)) &&
+    if (!scope.parent && sysroot.get(scope.crate.name)!==scope.crate &&
         !sub && !def && !explicit.length && !scope.crate.macros.has(name)) {
       indexMacros(scope.crate);
     }

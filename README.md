@@ -339,7 +339,7 @@ bun src/import-audit.ts --json > imports.json
 
 [稽核工具](src/import-audit.ts) 先掃描整個 `compiler/`，再從 crate 和建置腳本入口依目前主機條件解析匯入，不寫入 `output/`。JSON 的 `records` 列出每條路徑的來源和狀態，`outside` 列出本次條件未讀入的檔案，`included` 另列 `include!` 讀入的來源。狀態 `expanded` 表示已用 Bun 展開匯入所需的 Rust token 並重新解析宣告。`inferred` 表示只有程序巨集或建置腳本的模板證據。兩種狀態都不能單獨授權產生 TS 匯入。仍有未解析路徑、推斷項目、外部依賴或錯誤時回傳狀態碼 1。可選用 `--macro-source=synstructure:proc-macro=/path/to/synstructure/src/macros.rs` 指定外部巨集宣告和 feature。同一套件的巨集分散於多個檔案時，可重複傳入 `--macro-source`。工具只讀取指定的外部原始碼，不執行第三方巨集程式。實測數字與限制見 [TRANSPILE.md](TRANSPILE.md)。
 
-若要檢查指向 Rust 標準庫的入口，可用 `--library=../rust/library` 指定唯讀來源。稽核會把從該目錄找到的宣告列為 `dependency`。指定外部巨集來源時，可用 `crate::模組路徑` 指定 `pub macro` 所在的位置。`#[macro_export]` 宣告仍從 crate 根目錄查找。以下範例也提供了 `thread_local!` 的實作和它呼叫的輔助巨集。
+若要檢查指向 Rust 標準庫的入口，可用 `--library=../rust/library` 指定唯讀來源。稽核會把從該目錄找到的宣告列為 `dependency`。解析器沿著標準庫清單內的 path 依賴查詢再匯出，內部套件不會自動加入使用端的名稱空間。例如 `std::arch::is_x86_feature_detected` 由 `std_detect` 的巨集產生。指定外部巨集來源時，可用 `crate::模組路徑` 指定 `pub macro` 所在的位置。`#[macro_export]` 宣告仍從 crate 根目錄查找。以下範例也提供了 `thread_local!` 的實作和它呼叫的輔助巨集。
 
 ```sh
 bun src/import-audit.ts --json --library=../rust/library \

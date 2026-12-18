@@ -16898,3 +16898,70 @@ renamed={package="library",path="../library"}`,
       await expect(audit(arg)).rejects.toThrow("未知 cfg 目標");
   });
 });
+
+test("sysroot path dependencies expose generated macros only through declared reexports",async()=>{
+  const pkg=(name:string)=>library.replace('"library"',JSON.stringify(name));
+  await fixture({
+    "Cargo.toml":manifest,
+    "src/lib.rs":"use std::arch::{detected,Available};",
+    "../sys/std/Cargo.toml":pkg("std")+`
+[dependencies]
+bridge={path="../bridge"}
+[target.'cfg(windows)'.dependencies]
+inactive={path="../inactive"}
+`,
+    "../sys/std/src/lib.rs":"pub mod arch { pub use bridge::{detected,Available}; }",
+    "../sys/bridge/Cargo.toml":pkg("bridge")+'\n[dependencies]\nalias={package="detector",path="../detector"}',
+    "../sys/bridge/src/lib.rs":"pub use alias::{detected,Available};",
+    "../sys/detector/Cargo.toml":pkg("detector")+'\n[dependencies]\nstd={path="../std"}',
+    "../sys/detector/src/lib.rs":"mod nested; pub struct Available;",
+    "../sys/detector/src/nested.rs":`
+      macro_rules! generate {
+        ($condition:meta; $name:ident) => {
+          #[cfg($condition)] #[macro_export] macro_rules! $name { () => { true }; }
+        }
+      }
+      generate!(any(unix,windows); detected);`,
+    "../sys/inactive/Cargo.toml":"[malformed",
+  },async(src,out)=>{
+    const m=moduleIndex(src,out,hostCfg("arm64","linux"),undefined,join(src,"../sys"));
+    const file=join(src,"src/lib.rs");
+    expect(m.resolvePath(file,["std","arch","detected"])?.kind).toBe("macro");
+    expect(m.resolvePath(file,["detector","Available"])).toBeUndefined();
+    expect(m.resolvePath(file,["bridge","Available"])).toBeUndefined();
+    expect(m.audit().records.map(r=>[r.status,r.detail])).toEqual([
+      ["dependency","library/detector/src/nested.rs"],["dependency","library/detector/src/lib.rs"]]);
+  });
+});
+
+test.skipIf(!existsSync("../rust/library/std_detect/src/lib.rs"))("compiler platform-specific imports reach std_detect, core_arch and WASI reexports",()=>{
+  const root=join(process.cwd(),"compiler"),lib=join(root,"../../rust/library");
+  // Exercise specific import predicates. These flags do not model a complete CPU.
+  for (const arch of ["x86","loongarch64","wasm32"]) {
+    const wasm=arch==="wasm32",pkg=wasm?"rustc_fs_util":"rustc_span";
+    const flags=new Set(["target_arch="+arch,"target_endian=little","target_pointer_width="+(arch==="loongarch64"?"64":"32"),
+      ...(wasm ? ["target_os=wasi","target_env=p1","target_family=wasm"] :
+        ["unix","target_family=unix","target_os=linux","target_env=gnu"])]);
+    const idx=moduleIndex(root,join(process.cwd(),"output"),flags,undefined,lib,[],undefined,undefined,undefined,{crateRoots:[pkg]});
+    const source=wasm?"rustc_fs_util/src/lib.rs":"rustc_span/src/analyze_source_file.rs";
+    const records=idx.audit().records.filter(r=>r.file===source && (r.path.startsWith("std::arch::") || r.path.endsWith("::OsStrExt")));
+    const paths=records.map(r=>[r.path,r.status,r.detail]);
+    const core="library/stdarch/crates/core_arch/src/mod.rs";
+    expect(paths).toEqual(wasm ? [["std::os::wasi::ffi::OsStrExt","dependency","library/std/src/os/unix/ffi/os_str.rs"]] :
+      arch==="x86" ? [["std::arch::x86::*","dependency",core]] :
+      [["std::arch::is_loongarch_feature_detected","dependency","library/std_detect/src/detect/arch/loongarch.rs"],
+        ["std::arch::loongarch64::*","dependency",core]]);
+  }
+},60000);
+
+test.skipIf(!existsSync("../rust/library/std_detect/src/lib.rs"))("ARM64 and x64 resolve std feature detection through the matching exported macros",()=>{
+  const root=join(process.cwd(),"compiler"),lib=join(root,"../../rust/library");
+  const file=join(root,"rustc_span/src/analyze_source_file.rs");
+  for (const [arch,name] of [["arm64","aarch64"],["x64","x86"]]) {
+    const idx=moduleIndex(root,join(process.cwd(),"output"),hostCfg(arch,"linux"),undefined,lib);
+    const macro="is_"+name+"_feature_detected";
+    expect(idx.resolvePath(file,["std","arch",macro])).toMatchObject({
+      kind:"macro",name:macro,file:join(lib,"std_detect/src/detect/arch",name+".rs")});
+    expect(idx.resolvePath(file,["std_detect",macro])).toBeUndefined();
+  }
+},60000);
