@@ -68,6 +68,8 @@ class IdentError {
 }
 
 export class ParseSess {
+  dcx(){return this;}
+  create_err(diag:{span:Span,message:string}){return new SyntaxError(diag.message+" at "+diag.span.lo);}
   private readonly map=new SourceMap();
   source_map() { return this.map; }
   bad_case(span:Span,kw:Symbol) { this.diagnostics.push(new SyntaxError("expected "+kw+" at byte "+span.lo)); }
@@ -216,7 +218,9 @@ export function lt<T extends Tagged,A extends number,B extends number,R>(
 // The current root-context representation of Ident compares names only.
 // Numeric variants need no allocation, even on a failed expectation.
 export function token_eq(a:Tagged,b:Tagged):boolean {
-  if(a===b) return true;
+  if(typeof a==="number") return typeof b==="number" && a===b;
+  if(typeof b==="number") return false;
+  if(a===b)return true;
   if(typeof a!=="object" || typeof b!=="object" || a.tag!==b.tag) return false;
   if("first" in a && "first" in b && "second" in a && "second" in b) {
     const same=a.first===b.first || (a.first instanceof Ident && b.first instanceof Ident && a.first.name===b.first.name);

@@ -4311,3 +4311,20 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 ```
 
 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 的摘要一致。未測 x64 原生 AOT。Hello World 選中索引 1 的規則，arg 捕捉一個字串。forward 的空參數選中索引 0，帶中文與 emoji 的呼叫選中索引 1，捕捉字串、逗號與整組括號共三棵樹。測試入口仍負責載入指定的單一巨集定義，列印的是匹配摘要。尚待翻譯 transcribe.rs，將綁定代回規則右側。
+
+### 展開宣告巨集規則右側（部分解決）
+
+`bun src/transcribe-fragment.ts` 翻譯 transcribe.rs 的 Frame 迭代、括號群組、tt 代入、重複及長度一致性檢查。測試入口從指定的巨集宣告與程式檔取得規則和參數，再將匹配結果傳給 transcribe。傳回的是 TokenStream。測試用的 render 只顯示範例涉及的符號，不參與代入。
+
+```sh
+bun src/macro-source.ts ../rust/library/std/src/macros.rs println > /tmp/println.rs
+bun tests/transcribe-aot.ts /tmp/println.rs examples/hello.rs
+bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json tests/transcribe-aot.ts --outfile /tmp/rc2ts-transcribe
+/tmp/rc2ts-transcribe /tmp/println.rs examples/hello.rs
+```
+
+上游 println 的第二條規則展開成 `{$crate::io::_print($crate::format_args_nl!("Hello, world!"));}`。空參數則走第一條規則。forward 含 emoji 和括號的輸入、兩組變數逐項配對、空參數和標準範例在 ARM64 Bun、ARM64 原生及 QEMU x64 Bun 的展開摘要一致。兩組重複長度不等時，原生版亦回報各自長度。x64 原生 AOT 未測。
+
+初版相似度 58.23%。保留堆疊操作、上游診斷與迭代方法後，最終片段 60.09%。原生整合初測 causes 17。將 frame、重複索引、輸出向量分開儲存，明確判別數字 token 和物件，驗證群組位置並複製間距，避免變更原始規則。七個 ARM64 原生入口 causes 均為 0，transcribe 的 calls 仍有 unknown 2，guarded 0，proven 704。171 檔嚴格型別檢查、26 個測試檔 143 項通過。
+
+限制仍有 MetaVarExpr、非 tt 片段、跨語境 hygiene 和位置衝突回填。此階段保留輸入 tt 的 span，Marker 僅接受根語境路徑使用的 SemiTransparent 模式。尚未遞迴展開 format_args_nl 或產生 LLVM IR。
