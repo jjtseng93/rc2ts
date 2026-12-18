@@ -16180,3 +16180,47 @@ test("compiler derive rules trace TryFromU32 and the reexported AllVariants macr
     for (const row of rows) expect(row.item).toMatchObject({file:session,name:"AllVariants",kind:"trait"});
   });
 });
+
+test("derive bounds deduplicate nested generic parameters per field or per type as emitted",async()=>{
+  const template=readFileSync("compiler/rustc_type_ir_macros/src/lib.rs","utf8")
+    .replace("fn type_foldable_derive(", "pub(super) fn type_foldable_derive(")
+    .replace("fn lift_derive(", "pub(super) fn lift_derive(")
+    .replaceAll('"I"','"Context"').replaceAll("::rustc_type_ir::","::api::");
+  await fixture({
+    "macros/Cargo.toml":manifest.replace("demo","macros")+'\n[lib]\nproc-macro=true',
+    "macros/src/lib.rs":`mod body;
+      #[proc_macro_derive(Fold,attributes(type_foldable))]
+      pub fn fold(input: TokenStream) -> TokenStream {
+        helper::MacroResult::into_stream(body::type_foldable_derive(input))
+      }
+      #[proc_macro_derive(Lift,attributes(lift))]
+      pub fn lift(input: TokenStream) -> TokenStream {
+        helper::MacroResult::into_stream(body::lift_derive(input))
+      }`,
+    "macros/src/body.rs":template,
+    "library/Cargo.toml":library,
+    "library/src/lib.rs":"pub trait TypeFoldable<I> {} pub mod lift { pub trait Lift<J> {} }",
+    "demo/Cargo.toml":manifest+'\n[dependencies]\nmacros={path="../macros"}\napi={path="../library",package="library"}',
+    "demo/src/lib.rs":`use macros::{Fold,Lift};
+      #[derive(Fold,Lift)] struct Record<'a, T, Context, U, V, W, X, const N: usize> {
+        first: (&'a U, Option<T>, T, Context),
+        second: [T; N],
+        #[lift(identity)] skip_lift: V,
+        #[type_foldable(identity)] skip_fold: PhantomData<W>,
+        path: X::Item,
+        #[cfg(any())] disabled: X,
+      }
+      #[derive(Fold,Lift)] enum Choice<T> { A(T), B { named: T } }`,
+  },async(root,out)=>{
+    const idx=moduleIndex(root,out),file=join(root,"macros/src/body.rs"),caller=join(root,"demo/src/lib.rs");
+    for (const [trait,expected] of [
+      ["TypeFoldable",["U","T","V","T"]],
+      ["lift::Lift",["U","T","T","W","T","T"]]
+    ] as const) {
+      const offset=template.indexOf("#param: ::api::"+trait)+"#param: ".length;
+      const calls=idx.resolveQuotePathsAt(file,offset,caller);
+      expect(calls.map(c=>c.parameter)).toEqual([...expected]);
+      for (const row of calls) expect(row.item).toMatchObject({file:join(root,"library/src/lib.rs"),kind:"trait",name:trait.split("::").at(-1)});
+    }
+  });
+});

@@ -3480,3 +3480,13 @@ Linux ARM64 的 148 處中，26 處直接定位、115 處樣板產生 42,660 筆
 TryFromU32 在 llvm/ffi.rs 和 coverageinfo/mapgen.rs 共有五個列舉，TryFrom 和 Result 各定位五次。AllVariantsDerive 經別名 AllVariants 找到 PrintKind 和 PrintCategory 的兩次呼叫。Linux ARM64 --absolute --expansions 在加入外層屬性保留前掃出 26 處直接引用、117 處樣板，42,670 筆都有來源，原有 42,660 筆逐筆一致。另以原版巨集與混合規則驗證外層屬性匹配。
 
 修正屬性保留後，154 項測試、1,825 項斷言和 313 檔嚴格型別檢查通過。Linux ARM64 的 compiler-targets 匯入稽核與先前 JSON 相同。ARM64、x64 重建的 43 個 TS 和 2,234 筆診斷逐一相同，未重跑 Native AOT。
+
+### 從欄位型別收集泛型約束（已支援上游兩種去重方式）
+
+TypeFoldable_Generic 以同一個 IndexSet 累積欄位使用的普通型別參數。Lift_Generic 逐欄位將參數集合轉成 where 條件。查詢依上游訪問器的分支辨識特殊參數，分別略過 identity 欄位，保留每個參數第一次出現的順序。測試包含更名後的 interner、巢狀泛型、同欄位重複、跨欄位重複、關聯型別前綴和停用欄位。這裡以型別語法辨識普通參數，不嘗試展開任意型別巨集或推導型別別名。
+
+Linux ARM64、x64 的 --absolute --expansions 逐筆相同，148 處中 26 處直接定位、119 處樣板共 42,704 筆均有來源。原有 42,670 筆逐筆一致，新增加的 TypeFoldable 約束共 22 筆、Lift 約束共 12 筆。size_of 的第二個分支另以 rustc_index:rustc_randomized_layouts 在兩個系統及兩種架構驗證。read_usize 和 emit_usize 的上游 derive 沒有選到這兩個分支，以原版 serialize.rs 加上 255 個變體的列舉另測。
+
+Windows ARM64、x64 的直接引用與展開紀錄也逐筆相同。148 處中 25 處直接定位、117 處樣板共 42,686 筆均有來源。比 Linux 另少的三處是 link.rs 的 Unix 專用 E2BIG 和 signal_handler.rs 的兩處 Write 呼叫。這份位置稽核掃描所有原始檔，因 Windows 根模組不載入該 signal_handler.rs，後兩筆在原始紀錄會顯示未由 mod 宣告。這與整樹匯入稽核的三筆 GCC Unix API 診斷是不同項目。
+
+完整模組測試 483 項和其他八份測試 41 項均通過，合計 19,672 項斷言。313 檔嚴格型別檢查通過。四組稽核均以 Bun 在目前主機套用目標設定，未在四台原生機器執行。此次只變更來源查詢，沒有新增翻譯產物，未重跑 Native AOT。

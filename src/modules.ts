@@ -7889,7 +7889,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
               if (!(e instanceof SyntaxError)) throw e;
               error=e.message;
             }
-            const ordinary=excluded!==undefined ? input.typeParams.filter(id=>id!==excluded) : undefined;
+            const ordinary=direct?.parameters?.(input.parameterFields) ??
+              (excluded!==undefined ? input.typeParams.filter(id=>id!==excluded) : undefined);
             const count=direct?.exclude ? input.fields-(input.attributes.get(direct.exclude) ?? 0) :
               direct?.reference!==undefined ? (direct.reference ? input.references : input.fields-input.references) :
               ordinary?.length ?? (quote.mode==="impl" ? 1 : input.fields);

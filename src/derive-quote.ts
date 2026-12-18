@@ -14,15 +14,48 @@ export function deriveHandler(t:string[]) {
   }
 }
 
-function countFields(t:string[],open:number,flags:ReadonlySet<string>,shape:{fields:number;references:number;attributes:Map<string,number>}) {
+// Visit plain type parameter paths in source order. A path with a prefix
+// (I::Assoc, module::T) is not a bare parameter. Its generic arguments
+// may still contain bare parameters. Skip opaque macros and const blocks.
+type ParameterField={parameters:string[];attrs?:Set<string>};
+function fieldParameters(t:string[],start:number,end:number,params:string[]) {
+  const names=new Set<string>();
+  const groups:string[]=[];
+  for (let i=start;i<end;i++) {
+    const v=t[i];
+    if (v==="{" || (v==="(" || v==="[") && ["!","#"].includes(t[i-1])) {
+      i=groupEnd(t,i)-1;
+      continue;
+    }
+    if (v==="[" || v==="(") groups.push(v);
+    if (v==="]" || v===")") groups.pop();
+    if (v===";" && groups.at(-1)==="[") {
+      while (i<end && t[i]!=="]") i=["[","(","{"].includes(t[i]) ? groupEnd(t,i) : i+1;
+      groups.pop();
+      continue;
+    }
+    if (params.includes(v) && !["::","'","."].includes(t[i-1]) && !["::","<","=",":","!"].includes(t[i+1]))
+      names.add(v);
+  }
+  return [...names];
+}
+
+function countFields(t:string[],open:number,flags:ReadonlySet<string>,shape:{typeParams:string[];fields:number;references:number;attributes:Map<string,number>;parameterFields:ParameterField[]}) {
   const fields=configuredMembers(t,open+1,groupEnd(t,open)-1,flags,true);
-  let depth=0;
+  let depth=0,typeStart=0,attrs:Set<string>|undefined;
+  const save=(end:number)=>{
+    if (!shape.typeParams.length || typeStart>=end) return;
+    const parameters=fieldParameters(fields,typeStart,end,shape.typeParams);
+    if (parameters.length) shape.parameterFields.push({parameters,attrs});
+  };
   for (let i=0;i<fields.length;i++) {
     if (!depth && (!i || fields[i-1]===",")) {
+      if (i) save(i-1);
+      attrs=undefined;
       shape.fields++;
       let j=i;
       if (fields[j]==="#") {
-        const seen=new Set<string>();
+        const seen=attrs=new Set<string>();
         while (fields[j]==="#" && fields[j+1]==="[") {
           const end=groupEnd(fields,j+1);
           seen.add(fields[j+2]);
@@ -41,12 +74,14 @@ function countFields(t:string[],open:number,flags:ReadonlySet<string>,shape:{fie
       if (fields[j]==="pub") j=fields[j+1]==="(" && ["crate","self","super","in"].includes(fields[j+2])
         ? visibility(fields,j).end : j+1;
       if (t[open]==="{" && fields[j+1]===":") j+=2;
+      typeStart=j;
       if (fields[j]==="&") shape.references++;
     }
     if (["[","(","{"].includes(fields[i])) i=groupEnd(fields,i)-1;
     else if (fields[i]==="<") depth++;
     else if (fields[i]===">" && depth) depth--;
   }
+  save(fields.length);
 }
 
 // A struct is a single variant in synstructure, including a tuple struct.
@@ -66,7 +101,7 @@ export function deriveShape(t:string[],start:number,flags:ReadonlySet<string>) {
     }
     i=args.next;
   }
-  const shape={typeParams,variants:0,fields:0,references:0,attributes:new Map<string,number>()};
+  const shape={typeParams,variants:0,fields:0,references:0,attributes:new Map<string,number>(),parameterFields:[] as ParameterField[]};
   if (t[start]==="struct") {
     if (t[i]!=="(") i=enumBody(t,start);
     shape.variants=1;
@@ -278,6 +313,7 @@ type LiteralQuote={
   reference?:boolean;
   exclude?:string;
   excludedParameter?:string;
+  parameters?:(fields:ParameterField[])=>string[];
   accepts?:(variants:number)=>boolean;
 };
 
@@ -292,7 +328,57 @@ export function absoluteDeriveQuote(t:string[],pos:number):LiteralQuote|undefine
   if (handler) return {path,handlers:deriveHandlers(t,handler),mode:"impl",literal:true};
   const generic=deriveGenericQuote(t,pos);
   if (generic) return {path,handlers:new Set([generic]),mode:"impl",literal:true};
-  return deriveVariantQuote(t,pos) ?? deriveFieldQuote(t,pos) ?? filteredFieldQuote(t,pos,path) ?? deriveQuote(t,pos);
+  return collectedFieldBound(t,pos,path) ?? deriveVariantQuote(t,pos) ?? deriveFieldQuote(t,pos) ?? filteredFieldQuote(t,pos,path) ?? deriveQuote(t,pos);
+}
+
+// Identify the two collection scopes from the code generating predicates.
+// An IndexSet lives across the whole derive, a push inside construct is
+// repeated for each field even if another field used the same parameter.
+function collectedFieldBound(t:string[],pos:number,path:string[]):LiteralQuote|undefined {
+  if (t[pos-7]!=="parse_quote" || t[pos-4]!=="#" || t[pos-2]!==":") return;
+  const functions=deriveFunctions(t);
+  const fn=functions.find(f=>f.open<pos && pos<f.end);
+  if (!fn) return;
+  const params=findTokens(t,fn.open,pos,
+    "let @params = @s . ast ( ) . generics . type_params ( ) . map ( | @p | @p . ident . clone ( ) )",{s:fn.param});
+  if (!params) return;
+  const loop=findTokens(t,params.next,pos,"for @param in @bounds { @s . add_where_predicate ( parse_quote ! { # @param :",
+    {...params.ids,param:t[pos-3]});
+  const push=loop ? undefined : findTokens(t,params.next,pos,"for @param in @out . @bounds { @list . push ( parse_quote ! { # @param :",
+    {...params.ids,param:t[pos-3]});
+  if ((loop ?? push)?.next!==pos-1) return;
+  let helperName:string,skip:string;
+  if (loop) {
+    const init=findTokens(t,params.next,loop.start,"let mut @bounds = IndexSet :: new ( ) ;",loop.ids);
+    const collect=init && findTokens(t,init.next,loop.start,
+      "for @v in @helper ( @bind . ast ( ) . ty . clone ( ) , & @params ) { @bounds . insert ( @v ) ; }",init.ids);
+    if (!collect) return;
+    const test=ignoredAttribute(t,init.next,collect.start,collect.ids.bind);
+    if (!test || t[test.end]!=="{" || t[groupEnd(t,test.end)]!=="else") return;
+    skip=test.key;
+    helperName=collect.ids.helper;
+  } else if (push) {
+    const field=findTokens(t,params.next,push.start,"let @ty = @field . ty . clone ( ) ;",push.ids);
+    const call=field && findTokens(t,field.next,push.start,"let @out = @helper ( @ty . clone ( ) , & @params ) ;",field.ids);
+    const test=call && ignoredAttribute(t,field.next,call.start,field.ids.field);
+    if (!test || t[test.end+1]!=="return" ||
+        !findTokens(t,pos,fn.end,"for @item in @list { @s . add_where_predicate ( @item ) ; }",push.ids)) return;
+    skip=test.key;
+    helperName=call.ids.helper;
+  } else return;
+  const helper=functions.find(f=>f.name===helperName);
+  const visitor=helper && functions.find(f=>f.name===t[helper.open+1]);
+  if (!visitor || !findTokens(t,helper.open,helper.end,". insert (")) return;
+  const dispatch=findTokens(t,visitor.open,visitor.end,"if @first . ident ==");
+  if (!dispatch || !findTokens(t,dispatch.next,visitor.end,". contains ( & @first . ident )",dispatch.ids)) return;
+  const excluded=/^"(\w+)"$/.exec(t[dispatch.next])?.[1];
+  const output=findTokens(t,pos,fn.end,"@s . @method ( quote ! (",{s:fn.param});
+  if (!excluded || !output || deriveImplQuote(t,output.next)!==fn.name) return;
+  return {path,mode:"parameters",handlers:deriveHandlers(t,fn.name,functions),literal:true,
+    parameters(fields) {
+      const all=fields.flatMap(f=>f.attrs?.has(skip) ? [] : f.parameters.filter(p=>p!==excluded));
+      return loop ? [...new Set(all)] : all;
+    }};
 }
 
 // A default field bound is added only when the attribute parser returns
@@ -328,7 +414,8 @@ function defaultFieldBound(t:string[],pos:number):LiteralQuote|undefined {
 // Read the two arguments to the attribute predicate from the macro body.
 // The predicate's name and the names of the attributes are caller-defined.
 function ignoredAttribute(t:string[],start:number,end:number,binding:string) {
-  const test=findTokens(t,start,end,"@helper ( & @binding . ast ( ) . attrs ,",{binding});
+  const test=findTokens(t,start,end,"@helper ( & @binding . ast ( ) . attrs ,",{binding}) ??
+    findTokens(t,start,end,"@helper ( & @binding . attrs ,",{binding});
   if (!test) return;
   const [attr,comma,meta,close]=t.slice(test.next,test.next+4);
   if (comma!=="," || close!==")" || !/^"\w+"$/.test(attr) || !/^"\w+"$/.test(meta)) return;
