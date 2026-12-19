@@ -4,7 +4,7 @@ A TypeScript port of the Rust compiler, powered by Bun.
 
 > ⚠️ **本專案仍在非常早期的實驗階段。** Git 版已能將 Hello World、**四則運算與簡單控制流程**編譯成可執行檔，支援函式呼叫、遞迴、條件分支和迴圈。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
 
-[算術範例](examples/arithmetic.rs) 會印出 `30`（`10 + 20`）。[控制流程範例](examples/control_flow.rs) 用遞迴算出 `fib(20) = 6765`，再用 `while` 迴圈算出 `gcd(1071, 462) = 21`。兩個範例都能用[原始碼入口](#從原始碼執行)編譯。
+[算術範例](examples/arithmetic.rs) 會印出 `30`（`10 + 20`）。[控制流程範例](examples/control_flow.rs) 用遞迴算出 `fib(20) = 6765`，再用 `while` 迴圈算出 `gcd(1071, 462) = 21`。可直接按照[快速開始](#算術運算)試跑這兩個範例。
 
 `rc2ts` 用純 Bun 將 Rust 編譯器的原始碼翻譯成 TypeScript。npm 套件名稱是 `@drxiaozhi/rustc`，指令是 `rustc`。
 
@@ -18,6 +18,8 @@ A TypeScript port of the Rust compiler, powered by Bun.
 
 ## 快速開始
 
+### 用 bunx 執行 Hello World
+
 安裝 Bun 後，可用 `bunx @drxiaozhi/rustc` 直接執行，無需將套件加入專案依賴。先建立 `hello.rs`。
 
 ```rust
@@ -27,7 +29,7 @@ fn main() {
 }
 ```
 
-> `v0.1.2` 已支援上例的註解，使用 `0.1.1` 時請省略第一行。算術與控制流程是在 `v0.1.2` 之後加入的功能。要試跑這些範例，請在 Git 專案根目錄使用 `bun ./rustc.ts`。
+> `v0.1.2` 已支援上例的註解，使用 `0.1.1` 時請省略第一行。
 
 在同一個目錄執行以下指令，分別產生 LLVM IR 和 TypeScript，再用 Bun 執行 `hello.ts`。
 
@@ -45,6 +47,44 @@ bunx @drxiaozhi/rustc hello.rs
 ```
 
 預期輸出為 `Hello, world!`。這是以 Bun 執行的非官方 TypeScript 版 Rust 編譯器。只有 `--emit=ts` 使用 rc2ts 翻譯器，其他編譯輸出由已翻譯的 rustc 處理。
+
+### 算術運算
+
+以下算術與控制流程範例使用 `v0.1.2` 之後加入的功能。請在 Git 專案根目錄執行。產生執行檔需要 Clang 和系統連結工具。
+
+編譯[加法範例](examples/arithmetic.rs) 時，可同時取得 [TypeScript](examples/arithmetic.ts)、MIR、LLVM IR 和執行檔。
+
+```rust
+fn main() {
+    let a = 10;
+    let b = 20;
+    println!("{}", a + b);
+}
+```
+
+```sh
+bun ./rustc.ts examples/arithmetic.rs --emit=ts,mir,llvm-ir,link --out-dir build
+bun build/arithmetic.ts
+./build/arithmetic
+```
+
+兩個程式都會印出 `30`。如果只有 Bun，將輸出選項改為 `--emit=ts,mir,llvm-ir`，執行到第二行即可。`--emit=ts` 會把區域宣告與運算式翻成 TS。MIR、LLVM IR 和連結由 TS 版 rustc 處理，兩條路徑的[支援範圍](DEVELOPMENT.md#區域變數與基本運算)仍有差異。
+
+### 用遞迴和迴圈計算 Fibonacci 與最大公因數
+
+在專案根目錄用 TS 版 rustc 編譯[控制流程範例](examples/control_flow.rs)，同時保留 MIR、LLVM IR 和執行檔。
+
+```sh
+bun ./rustc.ts examples/control_flow.rs --emit=mir,llvm-ir,link --out-dir build
+./build/control_flow
+```
+
+```text
+fib(20) = 6765
+gcd(1071, 462) = 21
+```
+
+這個範例使用遞迴與迴圈，目前無法直接用 `--emit=ts` 翻譯。只想查看 LLVM IR 時，執行 `bun ./rustc.ts examples/control_flow.rs --emit=llvm-ir=-` 即可，無需 Clang。
 
 ## CLI 使用方式
 
@@ -80,38 +120,6 @@ bun ./rustc.ts examples/hello.rs --emit=llvm-ir -o hello.ll
 bun ./rustc.ts examples/hello.rs --emit=mir,asm,obj --out-dir build
 bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
 ```
-
-編譯[加法範例](examples/arithmetic.rs) 時，可同時取得 [TypeScript](examples/arithmetic.ts)、MIR、LLVM IR 和執行檔。
-
-```rust
-fn main() {
-    let a = 10;
-    let b = 20;
-    println!("{}", a + b);
-}
-```
-
-```sh
-bun ./rustc.ts examples/arithmetic.rs --emit=ts,mir,llvm-ir,link --out-dir build
-bun build/arithmetic.ts
-./build/arithmetic
-```
-
-兩個程式都會印出 `30`。只需 Bun 時，將輸出選項改為 `--emit=ts,mir,llvm-ir`，執行到第二行即可。`--emit=ts` 會把區域宣告與運算式翻成 TS。MIR、LLVM IR 和連結由 TS 版 rustc 處理，兩條路徑的[支援範圍](DEVELOPMENT.md#區域變數與基本運算)仍有差異。
-
-用 TS 版 rustc 編譯[控制流程範例](examples/control_flow.rs)，同時保留 MIR、LLVM IR 和執行檔。
-
-```sh
-bun ./rustc.ts examples/control_flow.rs --emit=mir,llvm-ir,link --out-dir build
-./build/control_flow
-```
-
-```text
-fib(20) = 6765
-gcd(1071, 462) = 21
-```
-
-這個範例使用遞迴與迴圈，目前無法直接用 `--emit=ts` 翻譯。只想查看 LLVM IR 時，執行 `bun ./rustc.ts examples/control_flow.rs --emit=llvm-ir=-` 即可，無需 Clang。
 
 需要更新上游時，請見[更新與重新翻譯 rustc](#更新與重新翻譯-rustc)。
 
