@@ -1,0 +1,145 @@
+#!/usr/bin/env bash
+# Run in native Termux. Keep the tested tarball and outputs for inspection.
+set -euo pipefail
+cd "$(dirname "$0")/.."
+pr=${BUNPROOT:-"$HOME/bunproot/proot"}
+test -x "$pr"
+work=$(mktemp -d "$HOME/rc2ts-android.XXXXXXXX")
+echo "$work"
+app="$work/app"
+solo="$work/solo"
+mkdir -p "$app" "$solo"
+npm pack --offline --ignore-scripts --silent --pack-destination "$work"
+(cd "$app" && npm install --offline --ignore-scripts --no-audit --no-fund --no-package-lock "$work"/*.tgz)
+pkg="$app/node_modules/@drxiaozhi/rustc"
+test ! -d "$pkg/compiler"
+for file in LICENSE LICENSE-RUST/LICENSE-APACHE LICENSE-RUST/LICENSE-MIT LICENSE-RUST/COPYRIGHT NOTICE.md README.md output/tsconfig.json; do
+  test -s "$pkg/$file"
+done
+
+cat > "$app/unicode.rs" <<'RS'
+// hello.rs
+//! 臺灣 🇹🇼
+/** 範例 /* 巢狀 */ */
+fn main() { println!("Hello, 👩🏽‍💻 // /* */"); }
+RS
+cat > "$app/branches.rs" <<'RS'
+fn classify(n: i32) -> i32 {
+    match n { -1 => 3, 0 | 1 => 4, _ => n }
+}
+fn count(mut n: i32) -> i32 {
+    loop {
+        n += 1;
+        if n < 3 { continue; }
+        break n;
+    }
+}
+fn main() {
+    println!("{} {} {} {}", classify(-1), classify(0), classify(9), count(0));
+}
+RS
+# Additional LLVM formatting coverage, outside the common subset.
+cat > "$app/mixed.rs" <<'RS'
+fn main() {
+    /* 加法、餘數 /* UTF-8 */ */
+    let mut 金額 = 15u32;
+    金額 *= 2;
+    let x: f64 = 8.25 % 3.0;
+    let ok = 金額 >= 30 && x <= 2.25;
+    let label = "🚀成功";
+    println!("{label:.1} {金額} {x:.2} {ok}");
+}
+RS
+printf 'Hello, world!\n' > "$work/hello.expected"
+printf '30\n' > "$work/arithmetic.expected"
+printf 'fib(20) = 6765\ngcd(1071, 462) = 21\n' > "$work/control_flow.expected"
+printf 'Hello, 👩🏽‍💻 // /* */\n' > "$work/unicode.expected"
+printf '3 4 9 3\n' > "$work/branches.expected"
+printf '🚀 30 2.25 true\n' > "$work/mixed.expected"
+cases="hello arithmetic control_flow unicode branches"
+
+# Supply the same script to both shells, without mounting a checkout.
+emit=$(cat <<'SH'
+export HOME=/ TMPDIR=/
+if [ -d /node_modules ]; then
+  export PATH=/bin:/system/bin
+  /bin/bun --revision
+  /bin/bun x --no-install @drxiaozhi/rustc --demo-hello > bunx.rs
+  rc(){ /bin/bun /node_modules/.bin/rustc "$@"; }
+else
+  export PATH=/nonexistent
+  test ! -x /bin/bun
+  test ! -x /bin/node
+  rc(){ /rustc "$@"; }
+fi
+rc --demo-list > list
+rc --readme > readme
+rc --explain E0004 > explain
+for n in hello arithmetic control_flow forward rules; do rc --demo-$n > "$n.rs"; done
+for n in $CASES; do rc "$n.rs" --emit=ts,llvm-ir,mir; done
+rc mixed.rs --emit=llvm-ir,mir
+rc --demo-control_flow | rc - --emit=llvm-ir -o pipe.ll
+if [ -d /node_modules ]; then
+  rc --build-aot >build.log 2>&1 || { cat build.log; exit 1; }
+fi
+SH
+)
+"$pr" --android-container "$app" -w / -e "CASES=$cases" /bin/sh -ec "$emit"
+cmp "$app/bunx.rs" examples/hello.rs
+cp "$app"/{rustc,unicode.rs,branches.rs,mixed.rs} "$solo/"
+mask=(-b /dev/null:/bin/bun -b /dev/null:/bin/node)
+"$pr" --android-container "$solo" -w / -e "CASES=$cases" "${mask[@]}" /bin/sh -ec "$emit"
+for file in examples/*.rs; do
+  cmp "$file" "$app/${file##*/}"
+  cmp "$file" "$solo/${file##*/}"
+done
+for file in "$app"/*.{ll,ts,mir} "$app"/{list,readme,explain}; do
+  cmp "$file" "$solo/${file##*/}"
+done
+
+for root in "$app" "$solo"; do
+  # Bun is needed to run emitted TypeScript, never to run the AOT compiler.
+  "$pr" --android-container "$root" -w / -e "CASES=$cases" /bin/sh -ec '
+    export HOME=/ TMPDIR=/ PATH=/bin:/system/bin
+    for n in $CASES; do /bin/bun "$n.ts" > "$n.ts.out" 2> "$n.ts.err"; done
+  '
+  mkdir -p "$root/tools" "$root/tmp" "$root$PREFIX/bin" "$root$PREFIX/lib"
+  cat > "$root/tools/clang" <<'SHIM'
+#!/system/bin/sh
+exec "$PREFIX/bin/clang" -no-canonical-prefixes "$@"
+SHIM
+  chmod 700 "$root/tools/clang"
+  extra=()
+  if [ "$root" = "$solo" ]; then extra=("${mask[@]}"); fi
+  "$pr" --android-container "$root" -w / -e "PREFIX=$PREFIX" -e "CASES=$cases" \
+    "${extra[@]}" -b /dev/null:/dev/null \
+    -b "$(realpath "$PREFIX/bin/clang"):$PREFIX/bin/clang" \
+    -b "$(realpath "$PREFIX/bin/ld.lld"):$PREFIX/bin/ld.lld" \
+    -b "$PREFIX/lib:$PREFIX/lib" /bin/sh -ec '
+      export HOME=/ TMPDIR=/tmp PATH="/tools:$PREFIX/bin:/system/bin"
+      for n in $CASES mixed pipe; do
+        clang -Wno-override-module "$n.ll" -lm -o "$n"
+        "/$n" > "$n.ll.out" 2> "$n.ll.err"
+      done
+      if [ -d /node_modules ]; then
+        /bin/bun /node_modules/.bin/rustc control_flow.rs -o linked
+      else
+        /rustc control_flow.rs -o linked
+      fi
+      /linked > linked.out 2> linked.err
+    '
+  for n in $cases; do
+    cmp "$work/$n.expected" "$root/$n.ts.out"
+    test ! -s "$root/$n.ts.err"
+  done
+  for n in $cases mixed; do
+    cmp "$work/$n.expected" "$root/$n.ll.out"
+    test ! -s "$root/$n.ll.err"
+  done
+  for n in pipe.ll linked; do
+    cmp "$work/control_flow.expected" "$root/$n.out"
+    test ! -s "$root/$n.err"
+  done
+  echo "PASS ${root##*/}: $cases"
+done
+sha256sum "$work"/*.tgz

@@ -50,7 +50,7 @@ bunx @drxiaozhi/rustc hello.rs
 
 ### 取得範例原始碼
 
-以下範例與 `--demo` 選項使用 `v0.1.2` 之後加入的功能，請在 Git 專案根目錄執行。獨立 AOT 版可將 `bun ./rustc.ts` 換成 `./rustc`。
+以下範例與 `--demo` 選項以目前的 Git 工作樹為準，請在專案根目錄執行。獨立 AOT 版可將 `bun ./rustc.ts` 換成 `./rustc`。
 
 ```sh
 bun ./rustc.ts --demo-list
@@ -85,19 +85,22 @@ bun build/arithmetic.ts
 
 ### 用遞迴和迴圈計算 Fibonacci 與最大公因數
 
-在專案根目錄用 TS 版 rustc 編譯[控制流程範例](examples/control_flow.rs)，同時保留 MIR、LLVM IR 和執行檔。
+在專案根目錄用同一份[控制流程範例](examples/control_flow.rs) 產生 TypeScript、MIR、LLVM IR 和執行檔。
 
 ```sh
-bun ./rustc.ts examples/control_flow.rs --emit=mir,llvm-ir,link --out-dir build
+bun ./rustc.ts examples/control_flow.rs --emit=ts,mir,llvm-ir,link --out-dir build
+bun build/control_flow.ts
 ./build/control_flow
 ```
+
+兩個程式都會印出
 
 ```text
 fib(20) = 6765
 gcd(1071, 462) = 21
 ```
 
-這個範例使用遞迴與迴圈，目前無法直接用 `--emit=ts` 翻譯。只想查看 LLVM IR 時，執行 `bun ./rustc.ts examples/control_flow.rs --emit=llvm-ir=-` 即可，無需 Clang。
+若只安裝了 Bun，改用 `--emit=ts,mir,llvm-ir`，再執行 `bun build/control_flow.ts`。
 
 ## CLI 使用方式
 
@@ -170,13 +173,25 @@ clang hello.ll -o hello
 
 ## 目前進度與限制
 
-產生 MIR、LLVM IR 或執行檔時，入口為無參數、回傳單元型別的 `fn main()`，同一檔案可定義其他純量函式。支援 `let`、`let mut`、型別註記、基本推導、遮蔽、賦值與複合賦值。整數、`f32`、`f64` 和 `bool` 可依型別進行算術、比較、位元或短路運算。
+### 發佈前的四象限驗收
 
-`print!`、`println!`、`eprint!` 和 `eprintln!` 接受字串常值格式，支援 `{}`、`{0}`、`{name}`、數字進位、固定寬度與精度等基本格式。兩個換行巨集也可不帶參數。尚未支援動態寬度與精度或自訂 trait。
+**公開宣稱支援的功能必須在四個象限全部通過。** JIT 和 AOT 指執行編譯器的方式。每個象限都使用同一份 Rust 原始碼，並執行產物核對結果。
 
-函式可互相呼叫或遞迴，以尾端運算式或 `return` 回傳。控制流程支援 `if`、`else if`、`else`、`while`、`loop`、`break` 和 `continue`。`match` 支援整數與布林常值、`|` 和末尾的 `_`，尚未支援模式綁定與守衛。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
+| 編譯器入口 | `--emit=ts` | `--emit=llvm-ir` |
+|---|---|---|
+| Bun JIT | ① 產生 TS，用 Bun 執行 | ② 產生 IR，用 Clang 連結並執行 |
+| 獨立 Native AOT | ③ 產生 TS，用 Bun 執行 | ④ 產生 IR，用 Clang 連結並執行 |
 
-`--emit=ts` 可翻譯同一模組中的簡單純量函式呼叫、整數與浮點四則、餘數，以及明確型別上的 `.pow()`、`.powi()` 和 `.powf()`。目前只有這條路徑支援次方方法。兩條路徑的數值範圍和格式化能力見[支援表](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
+[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs) 和 [Fibonacci 與 GCD](examples/control_flow.rs) 是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
+
+### 共同支援範圍
+
+- 同一檔案內的 `fn main()`、純量函式、互相呼叫與遞迴，使用尾端運算式或 `return` 回傳。
+- `let`、`let mut`、基本型別註記、遮蔽、重新賦值、四則運算、餘數、比較與布林短路。整數範圍受 TS 的安全整數限制。
+- `if`、`else if`、`else`、`while`、`loop`、無標籤的 `break` 和 `continue`。函式尾端的純量 `match` 可使用整數與布林常值、`|` 和末尾的 `_`。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
+- `print!`、`println!`、`eprint!`、`eprintln!` 的基本字串格式，包含 `{}`、`{0}` 和 `{name}`。
+
+**部分支援**　目前只有 TS 路徑可使用 `.pow()`、`.powi()`、`.powf()`。位元運算、寬整數、數字進位、固定寬度和精度則以 LLVM 路徑為主。這些功能尚未通過四象限驗收。詳見[兩條路徑的差異](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
 
 在上述語法範圍內，編譯器支援一般註解 `//`、`/* … */`、外層文件註解 `///`、`/** … */`，以及內層文件註解 `//!`、`/*! … */`。區塊可巢狀，字串中的註解符號會原樣保留。文件註解會成為 AST 屬性，尚未提供 rustdoc 或完整 lint。`--emit=ts` 翻譯 Hello World 時會略過註解。詳見[註解與 UTF-8 測試](DEVELOPMENT.md#註解與-utf-8)。
 
@@ -202,6 +217,7 @@ hello.rs → rustc.ts
 
 ## 專案目標
 
+- **支援範圍必須對稱**。新功能須通過[四象限驗收](#發佈前的四象限驗收)才能宣稱支援。已宣稱支援的功能有任何一格退步，就暫停發佈。
 - **跨 CPU 架構支援**。ARM64 和 x64 都要能使用翻譯器。預設依 Bun 執行環境選擇 Rust 的目標架構，並讓兩種架構的匯入與條件編譯各自接受測試。
 - **必須用純 Bun 實作從 `.rs` 到 `.ts` 的完整翻譯流程**，從解析 Rust 原始碼到產生 TypeScript 都不得依賴 Cargo、rustc 或其他外部工具。
 - **UTF-8 與 emoji 支援列為最高優先**。翻譯器和翻譯後的 rustc 都必須保留中文、emoji（含膚色修飾符與零寬連接符組成的序列）等 Unicode 內容。遵循 Rust 語意，以 UTF-8 位元組計算位置與長度，按 Unicode 純量值迭代 `char`。位元組搜尋須支援所有 `u8` 值，字串切片須檢查 UTF-8 字元邊界。不得為了 AOT 效能或相似度而將支援範圍縮限為 ASCII。

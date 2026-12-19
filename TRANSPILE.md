@@ -5096,3 +5096,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - ✅ THIR 新變體使用共同欄位配置，避免 Native AOT 失去節點型別。另有一個表達式探針在複製 Span 時產生 2 causes，統一建立起訖位置再保留 edition 與語境後已解決。Bun 1.5.0-canary.1+086e1593d 掃描 199 個入口，全部 0 causes。這項檢查涵蓋輸出模組、編譯核心及探針，完整 CLI 的建置另有翻譯器相關警告。
 - ✅ [範例](examples/control_flow.rs) 的 JIT 與獨立 AOT 產物逐位元組比對 MIR 和 LLVM IR 相同，經 LLVM 19 驗證後連結執行，與官方 rustc 1.96.0 同樣得到 6765、21。此次重建的 15 個片段相似度為 60.02% 至 88.64%。
 - ⌛️ 目前僅支援同一檔案內的純量函式與控制流程子集。一般模式綁定、守衛、標籤、完整的資料流分析與跨 crate ABI 尚待後續階段。[重跑驗收](DEVELOPMENT.md#控制流程與函式)
+
+### 發佈前四象限驗收與控制流程翻譯
+
+- ✅ 最初 `control_flow.rs` 的 LLVM 產物能執行，兩種入口的 `--emit=ts` 卻在 `n <= 1` 失敗。原因是純量區塊遇到 `if` 就退回另一套項目解析。現在由[共用純量區塊規則](src/scalar-block.ts)遞迴處理分支、迴圈和提前回傳，追蹤分支初始化與詞法作用域。函式尾端的純量 `match` 使用 switch，輸入只求值一次。沒有依檔名、函式名或測試數值分流。
+- ✅ 原始 [control_flow.rs](examples/control_flow.rs) 與 TS 相似度 60.27%，產出的 TS 以 Native AOT 檢查為 0 causes。新增[CLI](tests/cli.test.ts) 和[控制流程](tests/phase3.test.ts)回歸測試。發佈前依[四象限原則](ROADMAP.md#發佈前的四象限驗收)在 [bunproot](tests/release-android.sh) 重測 npm tarball。
+- ⌛️ 兩條輸出路徑尚有差異。TS 的整數受安全範圍限制，次方方法仍只有 TS 路徑，部分進階格式化與位元運算仍只有 LLVM 路徑。這些項目不計入共同支援範圍。

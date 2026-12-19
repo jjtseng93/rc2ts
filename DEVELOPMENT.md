@@ -116,7 +116,7 @@ bun ./rustc.ts examples/arithmetic.rs --emit=ts -o build/arithmetic.ts
 bun build/arithmetic.ts
 ```
 
-上面這條路徑只需要 Bun。它將整數表示為安全範圍內的 JS `number`，尚未實作完整型別推導、各種整數寬度的執行期溢位檢查、一般迴圈或完整的格式化規格。下方 [Phase 2 的功能表](#區域變數與基本運算) 描述 TS 版 rustc 的編譯路徑。
+上面這條路徑只需要 Bun。它將整數表示為安全範圍內的 JS `number`，尚未實作完整型別推導、各種整數寬度的執行期溢位檢查、帶標籤的迴圈或完整的格式化規格。下方 [Phase 2 的功能表](#區域變數與基本運算) 描述 TS 版 rustc 的編譯路徑。
 
 | Rust 算式 | `--emit=ts` | TS 版 rustc 產生 LLVM IR 或執行檔 |
 |---|---|---|
@@ -215,10 +215,11 @@ git diff --exit-code -- output/
 
 ### 控制流程與函式
 
-[Phase 3 範例](examples/control_flow.rs) 用遞迴計算 Fibonacci，並用 `while` 和餘數計算最大公因數。從專案根目錄執行下列指令。前兩行需要 Bun 與 Clang，後兩行可用 LLVM 19 額外驗證 IR。
+[Phase 3 範例](examples/control_flow.rs) 用遞迴計算 Fibonacci，並用 `while` 和餘數計算最大公因數。從專案根目錄執行下列指令。前三行需要 Bun 與 Clang，後兩行可用 LLVM 19 額外驗證 IR。
 
 ```sh
-bun ./rustc.ts examples/control_flow.rs --emit=mir,llvm-ir,link --out-dir build
+bun ./rustc.ts examples/control_flow.rs --emit=ts,mir,llvm-ir,link --out-dir build
+bun build/control_flow.ts
 ./build/control_flow
 llvm-as-19 build/control_flow.ll -o build/control_flow.bc
 opt-19 -passes=verify build/control_flow.bc -disable-output
@@ -239,9 +240,14 @@ rustc examples/control_flow.rs -o build/official
 ./build/control_flow > build/jit.txt
 diff -u build/official.txt build/jit.txt
 (cd build && bun ../rustc.ts --build-aot)
-./build/rustc examples/control_flow.rs --emit=mir,llvm-ir,link --out-dir build/aot
+./build/rustc examples/control_flow.rs --emit=ts,mir,llvm-ir,link --out-dir build/aot
 ./build/aot/control_flow > build/native.txt
 diff -u build/official.txt build/native.txt
+bun build/control_flow.ts > build/jit-ts.txt
+bun build/aot/control_flow.ts > build/native-ts.txt
+diff -u build/official.txt build/jit-ts.txt
+diff -u build/official.txt build/native-ts.txt
+cmp build/control_flow.ts build/aot/control_flow.ts
 cmp build/control_flow.mir build/aot/control_flow.mir
 cmp build/control_flow.ll build/aot/control_flow.ll
 bun test --timeout 60000 tests/phase3.test.ts tests/cli.test.ts
@@ -249,7 +255,7 @@ bun test --timeout 60000 tests/phase3.test.ts tests/cli.test.ts
 
 - 同一檔案的頂層函式可前向呼叫、遞迴與互相遞迴。參數支援純量和 `mut`，結果支援純量或 `()`，可以用尾端運算式或 `return` 回傳。每個函式各有 MIR，`_0` 是回傳位置，參數從 `_1` 開始。LLVM 使用專案內部的直接傳值 ABI，尚無法與官方 Rust 函式庫互連。
 - 支援 `if`、`else if`、`else`、`while`、`loop`、無標籤的 `break` 與 `continue`。可用 `break value` 指定 `loop` 結果。`match` 支援整數和布林常值、`|` 及末尾的 `_`。整數需要預設分支，布林可列出兩種值。尚未支援模式綁定、範圍、守衛或完整窮盡性分析。
-- 這一階段擴充的是翻譯完成的 rustc。直接將 Rust 程式轉成 TS 的 `--emit=ts` 仍依[單檔與整樹共用的函式規則](#單檔與整樹共用的函式規則)處理。
+- `--emit=ts` 共用[純量區塊規則](src/scalar-block.ts)。`loop` 可用於函式尾端或 `let` 初始化，純量 `match` 的共同範圍限函式尾端。單一路徑的能力列在[支援表](#單檔與整樹共用的函式規則)。
 
 ### 驗證上游入口
 
@@ -405,95 +411,18 @@ bun test --timeout 60000 tests/comments.test.ts tests/attr-fragment.test.ts test
 
 ### 在 Android 容器驗證
 
-在原生 Termux 執行。假設專案和 bunproot 分別位於 `$HOME/rc2ts`、`$HOME/bunproot`，Termux 已安裝 Bun、npm、tar、Clang 和 LLD。以下指令以本機原始碼離線打包，暫存目錄會印在開頭，方便查看產物。
-
-1. 第一個容器使用 bunproot 預設提供的 Android Bun。從不含 `compiler/` 的套件為 Hello World 和加法範例產生 LLVM IR 和 TS，為加法和混合型別範例產生 MIR，另為混合型別範例產生 LLVM IR，再建置單一 AOT 執行檔。
-2. 第二個容器只放入 `rustc` 和三個 Rust 來源檔。遮蔽 Bun 和 Node 入口，清空可用命令搜尋路徑，比對兩個容器產生的檔案。
-3. 最後加入 Termux 的 Clang、LLD 和函式庫，在容器內連結並執行三個程式。若只需要中間輸出，可在加入 Clang 前結束。
-
-在這個環境，Clang 預設尋找自身的執行路徑時會嘗試用 Bun 啟動 `-cc1`。下方的容器啟動腳本只對容器內的 Clang 加上 `-no-canonical-prefixes`。專案 CLI 與主機 Clang 設定皆維持原樣。
+在原生 Termux 安裝 Bun、npm、Clang 和 LLD，從專案根目錄執行[發佈驗收腳本](tests/release-android.sh)。預設使用 `$HOME/bunproot/proot`，可用 `BUNPROOT` 指定其他位置。腳本只在本機打包及離線安裝，不會發佈。
 
 ```sh
-(
-set -eu
-cd "$HOME/rc2ts"
-pr="$HOME/bunproot/proot"
-work=$(mktemp -d "$HOME/rc2ts-android.XXXXXXXX")
-echo "$work"
-app="$work/app"
-solo="$work/solo"
-mkdir -p "$app/rc2ts" "$solo"
-npm pack --offline --ignore-scripts --silent --pack-destination "$work"
-tar -xzf "$work"/drxiaozhi-rustc-*.tgz --strip-components=1 -C "$app/rc2ts"
-test ! -d "$app/rc2ts/compiler"
-cp "$app/rc2ts/examples/arithmetic.rs" "$app/"
-cat > "$app/mixed.rs" <<'RS'
-fn main() {
-    /* 加法、餘數 /* UTF-8 */ */
-    let mut 金額 = 15u32;
-    金額 *= 2;
-    let x: f64 = 8.25 % 3.0;
-    let ok = 金額 >= 30 && x <= 2.25;
-    let label = "🚀成功";
-    println!("{label:.1} {金額} {x:.2} {ok}");
-}
-RS
-cat > "$app/hello.rs" <<'RS'
-// hello.rs
-//! 臺灣 🇹🇼
-/** 範例 /* 巢狀 */ */
-fn main() { println!("Hello, 👩🏽‍💻 // /* */"); }
-RS
-
-"$pr" --android-container "$app" -w / /bin/sh -ec '
-  export HOME=/ TMPDIR=/ PATH=/bin:/system/bin
-  /bin/bun /rc2ts/rustc.ts hello.rs --emit=llvm-ir,ts
-  /bin/bun /rc2ts/rustc.ts arithmetic.rs --emit=ts,mir,llvm-ir
-  /bin/bun /rc2ts/rustc.ts mixed.rs --emit=mir,llvm-ir
-  /bin/bun /hello.ts > /expected
-  /bin/bun /arithmetic.ts > /sum
-  /bin/bun /rc2ts/rustc.ts --build-aot
-'
-cp "$app/rustc" "$app/hello.rs" "$app/arithmetic.rs" "$app/mixed.rs" "$solo/"
-"$pr" --android-container "$solo" -w / \
-  -b /dev/null:/bin/bun -b /dev/null:/bin/node /bin/sh -ec '
-    export HOME=/ TMPDIR=/ PATH=/nonexistent
-    /rustc hello.rs --emit=llvm-ir,ts
-    /rustc arithmetic.rs --emit=ts,mir,llvm-ir
-    /rustc mixed.rs --emit=mir,llvm-ir
-  '
-for f in hello.ll hello.ts arithmetic.ts arithmetic.mir arithmetic.ll mixed.mir mixed.ll; do
-  cmp "$app/$f" "$solo/$f"
-done
-printf '30\n' | cmp - "$app/sum"
-
-mkdir -p "$solo/tools" "$solo/tmp" "$solo$PREFIX/bin" "$solo$PREFIX/lib"
-cat > "$solo/tools/clang" <<'SHIM'
-#!/system/bin/sh
-exec "$PREFIX/bin/clang" -no-canonical-prefixes "$@"
-SHIM
-chmod 700 "$solo/tools/clang"
-"$pr" --android-container "$solo" -w / -e "PREFIX=$PREFIX" \
-  -b /dev/null:/bin/bun -b /dev/null:/bin/node -b /dev/null:/dev/null \
-  -b "$(realpath "$PREFIX/bin/clang"):$PREFIX/bin/clang" \
-  -b "$(realpath "$PREFIX/bin/ld.lld"):$PREFIX/bin/ld.lld" \
-  -b "$PREFIX/lib:$PREFIX/lib" /bin/sh -ec '
-    export HOME=/ TMPDIR=/tmp PATH="/tools:$PREFIX/bin:/system/bin"
-    /rustc hello.rs
-    /hello > /actual
-    /rustc arithmetic.rs
-    /arithmetic > /result
-    /rustc mixed.rs
-    /mixed > /mixed.result
-  '
-cmp "$app/expected" "$solo/actual"
-cmp "$app/sum" "$solo/result"
-printf '🚀 30 2.25 true\n' | cmp - "$solo/mixed.result"
-cat "$solo/actual" "$solo/result" "$solo/mixed.result"
-)
+bash tests/release-android.sh
 ```
 
-預期最後三行依序為 `Hello, 👩🏽‍💻 // /* */`、`30` 和 `🚀 30 2.25 true`。Android 容器由 bunproot 掛入系統檔、動態連結器與 shell。單獨產生 MIR、LLVM IR 和 TS 不需掛入 Clang，直接連結執行檔則需要工具鏈。
+1. 腳本印出暫存目錄，建立 npm tarball 並離線安裝。第一個 bunproot Android 容器使用內建 Bun 和套件的 `node_modules/.bin/rustc`，確認沒有 `compiler/`，再以 JIT 產生 TS、MIR、LLVM IR 和獨立 AOT 編譯器。
+2. 第二個容器只放入獨立編譯器和額外測資，遮蔽 Bun、Node，將 PATH 指向不存在的目錄。兩個容器都從 `--demo-<檔名>` 取得內建範例，與 Git 中的 Rust 原文逐位元組比對，並比對 JIT 和 AOT 的同類產物。
+3. 完成編譯器隔離測試後，兩個容器各自使用 Bun 執行 TS，再掛入 Clang、LLD 和函式庫，直接連結先前輸出的 LLVM IR 並執行。容器內的 Clang 加上 `-no-canonical-prefixes`，避免尋找自身路徑時誤用 Bun 啟動 `-cc1`。腳本也會另測預設連結和標準輸入管線。
+4. [四象限驗收](ROADMAP.md#發佈前的四象限驗收)逐項核對結束碼、空的 stderr 及預期 stdout，涵蓋 Hello World、加法、Fib、GCD、巢狀註解、中文、emoji、常值 `match`、`loop` 和 `continue`。另測的混合格式化案例只驗證 LLVM 路徑，預期為 `🚀 30 2.25 true`。
+
+成功時會看到 `PASS app`、`PASS solo` 和 tarball 的 SHA-256。暫存目錄保留兩個容器、測試產物及 `app/build.log`，可用 LLVM 19 的 `llvm-as-19` 和 `opt-19 -passes=verify` 再檢查每份 IR。
 
 ## Rust 模組與匯入
 
