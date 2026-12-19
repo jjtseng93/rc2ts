@@ -3,7 +3,7 @@ import {parseLibraryFragment} from "../src/parse-library-fragment";
 import {new_parser_from_file,new_parser_from_source_str,source_str_to_stream} from "../output/rustc_parse/src/lib.partial";
 import {StripTokens} from "../output/rustc_parse/src/lexer/mod.partial";
 import {TokenKind} from "../output/rustc_ast/src/token.partial";
-import {ParseSess} from "../src/parse-compat";
+import {ParseSess} from "../src/parse-session";
 import {Pair} from "../src/stream";
 
 const strip=StripTokens.ShebangAndFrontmatter;

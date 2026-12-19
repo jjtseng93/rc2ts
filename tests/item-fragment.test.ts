@@ -4,7 +4,7 @@ import {Parser} from "../output/rustc_parse/src/parser/item.partial";
 import {AllowConstBlockItems,ForceCollect} from "../output/rustc_parse/src/parser/mod.partial";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
-import {ParseSess} from "../src/parse-compat";
+import {ParseSess} from "../src/parse-session";
 import {Defaultness,VisibilityKind} from "../output/rustc_ast/src/ast.partial";
 import {DUMMY_NODE_ID} from "../src/ast";
 import {exp} from "../output/rustc_parse/src/parser/token_type.partial";

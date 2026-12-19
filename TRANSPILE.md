@@ -4688,3 +4688,9 @@ Linux ARM64 的新片段、實際產生屬性的探針、src/rustc.ts 和 driver
 每次讀取 doc 內容時從字串開頭重新計算位元組邊界，會讓連續註解的解析時間隨長度呈平方成長。Lexer 現在持有該份來源自己的 UTF-8 切片游標。順向重用位置，往回讀取時從頭開始，純 ASCII 的索引直接對應。錯誤訊息保留 start 或 end 的差別。Linux ARM64 實測同一份 2,000 行中文與組合 emoji 文件註解，修改前一次約 523 ms，修改後三次 13、16、24 ms。此為局部 JIT 觀察，未作為效能門檻。
 
 Lexer 片段相似度 60.92%。獨立輸出、lexer、parse、parse-format、src/rustc.ts 和 driver Native AOT 探針為 0 causes。71 項測試通過，包含 4,096 個連續文件註解、反向切片與每個 UTF-8 邊界。
+
+## 註解 · ParseSess 載入順序
+
+完整測試發現獨立執行 tests/parser-aot.ts 時，從 stream 載入 ParseSess 會經過 AttrIdGenerator、AST、tokenstream，再回到尚未初始化的 LazyLock。將持有 SourceMap、AttrIdGenerator 的工作階段移到 src/parse-session.ts，底層 token 與 stream 只經由型別參照工作階段。parse 與 cursor 探針也列出文件註解的本文、種類和樣式。
+
+從四種不同的模組開頭各啟動一次 Bun，在每個新程序中解析同一段含膚色修飾和 ZWJ 的文件註解，確認 AST 文字一致。53 項相關測試及 217 個檔案的嚴格檢查通過，src/rustc.ts 與 driver 探針維持 0 causes。

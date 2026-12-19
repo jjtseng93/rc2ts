@@ -2,7 +2,7 @@ import {Pair} from "../src/stream";
 import {Stmt,PathSegment} from "../output/rustc_ast/src/ast.partial";
 import {Token,TokenKindValue} from "../output/rustc_ast/src/token.partial";
 import {StripTokens} from "../output/rustc_parse/src/lexer/mod.partial";
-import { ParseSess } from "../src/parse-compat";
+import {ParseSess} from "../src/parse-session";
 import { TokenKind as K } from "../output/rustc_ast/src/token.partial";
 import { Parser } from "../output/rustc_parse/src/parser/item.partial";
 import { exp,TokenType } from "../output/rustc_parse/src/parser/token_type.partial";

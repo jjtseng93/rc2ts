@@ -10,7 +10,7 @@ import {Transparency} from "../output/rustc_span/src/hygiene.partial";
 export {Token,TokenKind as token,Delimiter} from "../output/rustc_ast/src/token.partial";
 export {TokenTree,TokenStream,DelimSpacing,DelimSpan,Spacing} from "../output/rustc_ast/src/tokenstream.partial";
 export {Vec} from "./stream";
-export {Ident,Span,ParseSess} from "./parse-compat";
+export {Ident,Span,type ParseSess} from "./parse-compat";
 export {NamedMatch} from "./matcher";
 export {None,type Option,type usize} from "./compat";
 export type ParseNtResult=TokenTree;

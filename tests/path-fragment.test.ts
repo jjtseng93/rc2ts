@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {pathFragment} from "../src/path-fragment";
-import {ParseSess} from "../src/parse-compat";
+import {ParseSess} from "../src/parse-session";
 import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Parser,PathStyle} from "../output/rustc_parse/src/parser/path.partial";

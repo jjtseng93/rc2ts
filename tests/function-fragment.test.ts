@@ -5,7 +5,8 @@ import {Parser,FnContext} from "../output/rustc_parse/src/parser/function.partia
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
 import {Const,Extern,Safety,VisibilityKind} from "../output/rustc_ast/src/ast.partial";
-import {Case,ParseSess,Span} from "../src/parse-compat";
+import {Case,Span} from "../src/parse-compat";
+import {ParseSess} from "../src/parse-session";
 import {exp} from "../output/rustc_parse/src/parser/token_type.partial";
 
 function parser(text:string) {

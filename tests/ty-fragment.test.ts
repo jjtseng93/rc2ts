@@ -4,7 +4,7 @@ import {Parser,AllowPlus,RecoverQPath,RecoverReturnSign,can_recover} from "../ou
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
 import {TokenKind as K} from "../output/rustc_ast/src/token.partial";
-import {ParseSess} from "../src/parse-compat";
+import {ParseSess} from "../src/parse-session";
 import {DUMMY_NODE_ID} from "../src/ast";
 import {exp} from "../output/rustc_parse/src/parser/token_type.partial";
 

@@ -1,4 +1,4 @@
-import {ParseSess} from "./parse-compat";
+import {ParseSess} from "./parse-session";
 import {Parser} from "../output/rustc_parse/src/parser/item.partial";
 import type {Crate} from "../output/rustc_ast/src/ast.partial";
 import type {Span} from "./parse-compat";
