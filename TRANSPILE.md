@@ -4612,3 +4612,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 目前整樹預設能翻譯 19 個檔案，包含 [rustc_public](compiler/rustc_public/src/unstable/internal_cx/helpers.rs) 和 [rustc_public_bridge](compiler/rustc_public_bridge/src/context/helpers.rs) 的 helpers.rs、GCC 後端的 [coverageinfo.rs](compiler/rustc_codegen_gcc/src/coverageinfo.rs)、SSA 後端的 [intrinsic.rs](compiler/rustc_codegen_ssa/src/traits/intrinsic.rs)、[consts.rs](compiler/rustc_codegen_ssa/src/traits/consts.rs)、[abi.rs](compiler/rustc_codegen_ssa/src/traits/abi.rs)、[statics.rs](compiler/rustc_codegen_ssa/src/traits/statics.rs)、[coverageinfo.rs](compiler/rustc_codegen_ssa/src/traits/coverageinfo.rs) 和 [declare.rs](compiler/rustc_codegen_ssa/src/traits/declare.rs)，以及 [def_use.rs](compiler/rustc_borrowck/src/def_use.rs)、 [unicode.rs](compiler/rustc_ast/src/util/unicode.rs)、[conversions.rs](compiler/rustc_codegen_llvm/src/llvm/conversions.rs) 和只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。
 
 完整依賴設定下，SSA 的 [traits](compiler/rustc_codegen_ssa/src/traits) 有 13 個子模組，其中 11 個已完整翻譯。`backend.rs` 和 `builder.rs` 還沒完成，因此 `traits/mod.rs` 的完整重新匯出也仍在等待。以 [write.ts](output/rustc_codegen_ssa/src/traits/write.ts) 為例，`WriteBackendMethods` 保留預設方法，`WriteBackendMethods.Static<Self>` 描述實作端要提供的關聯函式。這份介面沒有實作 LLVM 或 GCC 的 LTO 演算法。
+
+## Phase 1 · rustc_session 輸出設定
+
+從 output.rs 的 define_output_types! 讀取變體、簡寫、附檔名與說明。config.rs 投影 build_session_options 的 edition、crate_name、unstable_opts 和 output_types，連同 parse_output_types 與 split_out_file_name 重建。用 `bun src/session-fragment.ts` 產生，兩份片段相似度 97.37% 和 60.58%。穩定選項子集以外的 -Z 仍未支援，edition 只驗證年份。ts 由主機擴充。
+
+最初直接用 Map 改寫輸出解析只有 47.64%，保留輸出型別 API 並串接實際需要的 session 設定後通過。Bun 1.5.0 Canary Linux ARM64 單檔與實際呼叫皆為 0 causes。實際呼叫需在 list.split 前明確轉為字串。CLI 與 session 測試 7 項通過。

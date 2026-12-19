@@ -7,11 +7,10 @@ import pkg from "./package.json";
 import {hostCfg,targetTriple} from "./src/rust";
 import {depInfo,emitMir} from "./src/rustc-output";
 
+import {EarlyDiagCtxt, Matches, extensions} from "./src/session";
+import {build_session_options} from "./output/rustc_session/src/config.partial";
+
 const errorCodes="output/rustc_error_codes/src/error_codes";
-const extensions=new Map(Object.entries({
-  asm:".s","llvm-bc":".bc","dep-info":".d",link:process.platform==="win32"?".exe":"",
-  "llvm-ir":".ll",metadata:".rmeta",mir:".mir",obj:".o",ts:".ts",
-}));
 const help=`Usage: rustc [OPTIONS] INPUT
 
 Options:
@@ -45,18 +44,6 @@ function cfg(target:string,level:string){
     (level==="0" || x!=="debug_assertions"));
   values.push("target_abi=","target_vendor="+vendor,"target_env="+env);
   return values.map(x=>x.replace(/=(.*)$/,'="$1"')).sort().join("\n");
-}
-
-function parseEmits(lists:string[]){
-  const emits=new Map<string,string|undefined>();
-  for(const list of lists)for(const item of list.split(",")){
-    const i=item.indexOf("=");
-    const kind=i<0?item:item.slice(0,i);
-    if(!extensions.has(kind))throw Error("unknown emission type: `"+kind+"`");
-    if(i===item.length-1)throw Error("missing output path for "+kind);
-    emits.set(kind,i<0?undefined:item.slice(i+1));
-  }
-  return emits;
 }
 
 async function translate(input:string,dest:string|undefined,outDir:string|undefined,options:string[],target?:string){
@@ -145,7 +132,9 @@ async function cli(argv:string[]){
     if(!await file.exists())throw Error("unknown error code: "+v.explain);
     console.log((await file.text()).trimEnd());return;
   }
-  const emits=parseEmits(v.emit??["link"]);
+  const matches=new Matches(v.emit??[],v.edition,v["crate-name"]);
+  const session=build_session_options(new EarlyDiagCtxt(),matches,positionals.length>0);
+  const emits=session.output_types.paths;
   const tsOnly=emits.size===1 && emits.has("ts");
   if(!tsOnly && options.length)throw Error(options[0]+" requires --emit=ts");
   const seen=new Set<string>();
@@ -164,16 +153,15 @@ async function cli(argv:string[]){
     else if(opt.startsWith("extra-filename="))extra=opt.slice(15);
     else throw Error("unsupported codegen option: "+opt);
   }
-  if(v.edition && !["2015","2018","2021","2024"].includes(v.edition))throw Error("unsupported edition: "+v.edition);
   if(v["crate-type"] && v["crate-type"]!=="bin")throw Error("only --crate-type=bin is supported");
   const target=v.target??host;
   if(v.target && !targets.includes(v.target))throw Error("unsupported target: "+target);
   if(positionals.length>1)throw Error("multiple input filenames provided");
   const input=positionals[0];
   const stem=input && input!=="-"?parse(input).name:"rust_out";
-  const name=v["crate-name"]??stem.replaceAll("-","_");
-  const base=(v["crate-name"]??stem)+extra;
-  if(v["crate-name"] && !/^[\p{L}\p{N}_]+$/u.test(name))throw Error("invalid crate name: "+name);
+  const name=session.crate_name??stem.replaceAll("-","_");
+  const base=(session.crate_name??stem)+extra;
+  if(session.crate_name && !/^[\p{L}\p{N}_]+$/u.test(name))throw Error("invalid crate name: "+name);
   if(v.print){
     for(const what of v.print){
       if(what==="host-tuple")console.log(host);
@@ -193,7 +181,7 @@ async function cli(argv:string[]){
   if(adapt)console.error("warning: output file name will be adapted for each output type");
   const paths=new Map<string,string>();
   const used=new Set<string>();
-  const defaultTS=emits.has("ts") && !emits.get("ts") && !dir && !v.o && input!=="-" && !v["crate-name"] && !extra;
+  const defaultTS=emits.has("ts") && !emits.get("ts") && !dir && !v.o && input!=="-" && !session.crate_name && !extra;
   const inputStat=input==="-"?undefined:statSync(input);
   for(const [kind,path] of emits){
     let dest=path;
