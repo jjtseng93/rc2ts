@@ -5037,3 +5037,13 @@ Linux PRoot 和原生 Termux 各通過 66 份測試檔、934 項測試，嚴格�
 | C | 共用 `.d.ts` 宣告 `i32`，保留函式簽名中的型別 | 同 A，省略匯入與最後呼叫的可選分號 | 59.30% | 46.25% | 0、0 |
 
 三者都以 `for (let i = a; i < b; i++) { res += i; }` 實作這個不可變上界。B 和 C 也省略最後回傳的分號。使用 `import { my_func } from "mylib"` 和暫存 tsconfig 的路徑對照。三者通過嚴格型別檢查，Bun JIT 及 Native AOT 均印出 `40`。另以 JIT 核對空區間、反向區間及負數。一般範圍迴圈還須處理上下界只求值一次、變數遮蔽和整數溢位。C 最接近原文，但需要額外的型別環境，且兩份檔案均未達 60%。建議保留原門檻，待通用的匯入、呼叫與迴圈規則有更合適的表示方式再重測。
+
+## 整數四則、浮點運算與次方
+
+**已驗證整數四則與餘數。** [CLI 測試](tests/cli.test.ts) 將同一份 Rust 輸入交給兩條路徑，依序輸出 `-17` 和 `3` 的加、減、乘、除及餘數。翻譯的 TS 相似度為 **83.64%**，ARM64 Native AOT 為 **0 causes**。Bun JIT、這份 TS 的 AOT 執行檔及 LLVM 連結的執行檔都輸出 `🧮 -14 -20 -51 -5 -2`。除法向零截斷，餘數與被除數同號。
+
+**仍缺浮點 TS 翻譯及次方方法。** [兩條路徑的支援表](DEVELOPMENT.md#單檔與整樹共用的函式規則)列出差異。[上游表達式解析器](compiler/rustc_parse/src/parser/expr.rs) 在 `parse_expr_dot_or_call_with` 遇到點號時會交給 `parse_dot_suffix_expr`。[已翻譯片段](output/rustc_parse/src/parser/expr.partial.ts)只接續處理左括號，遇到 `x.pow(3)` 的點號就停下來。另一條路徑的[純量翻譯](src/scalar-block.ts)目前解析同模組的直接函式呼叫，尚未處理這些數值方法。後續還要區分整數溢位、浮點精度及指數型別。
+
+以官方 rustc 1.96.0 核對 `2_i32.pow(3)`、`2.0_f64.powi(3)` 和 `2.0_f64.powf(3.0)`，三者都是 `8`。`2 ^ 3` 屬於位元運算，結果為 `1`。以 ARM64 的 JIT 和獨立 CLI 重跑，兩者均拒絕上述三種次方，LLVM 路徑可正確執行 XOR 和浮點四則。另在 QEMU 以 x64 Bun 1.4.5 JIT 測試變數形式，支援項目與 ARM64 相同，產生的 TS 和 LLVM IR 逐位元組一致。
+
+本輪 Linux PRoot 和原生 Termux 各通過 66 份測試檔的 936 項測試與 32,132 項斷言。兩個 ARM64 環境各檢查 199 個 Native AOT 入口，均為 0 causes。嚴格型別檢查涵蓋 515 份檔案。只有 `compiler/` 時 29 份整檔通過，提供鎖定的相依來源後為 50 份。ARM64 和 x64 設定下各檔的狀態、分數和 causes 相同，另有 15 份未支援的檔案因目標架構不同而在不同步驟報錯。x64 Native AOT 尚未驗證。

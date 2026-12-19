@@ -4,6 +4,8 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import pkg from "../package.json";
 import {compileRust} from "../src/rustc";
+import {similarity} from "../src/similarity";
+import {buildProbe} from "./native-audit";
 
 const entry=resolve(import.meta.dir,"..",pkg.bin.rustc);
 const input=resolve(import.meta.dir,"../examples/hello.rs");
@@ -83,6 +85,37 @@ test("TS mode accepts compiler trees and mirrors paths",async()=>{
     expect(await Bun.file(join(cwd,"output/app/src/main.ts")).text()).toContain("console.log");
   }finally{rmSync(cwd,{recursive:true,force:true});}
 });
+
+test("signed arithmetic agrees across emitted TypeScript, Native AOT and linked LLVM",async()=>{
+  const cwd=fixture();
+  const source=`fn main() {
+    let dividend = -17;
+    let divisor = 3;
+    let sum = dividend + divisor;
+    let difference = dividend - divisor;
+    let product = dividend * divisor;
+    let quotient = dividend / divisor;
+    let remainder = dividend % divisor;
+    println!("🧮 {} {} {} {} {}", sum, difference, product, quotient, remainder);
+}`;
+  try {
+    const link=Bun.which("clang") || Bun.which("clang-19");
+    await Bun.write(join(cwd,"calculations.rs"),source);
+    run(cwd,["calculations.rs","--emit=ts,llvm-ir"+(link?",link":"")]);
+    const file=join(cwd,"calculations.ts");
+    expect(similarity(source,await Bun.file(file).text())).toBeGreaterThanOrEqual(0.6);
+    expect(Bun.file(join(cwd,"calculations.ll")).size).toBeGreaterThan(0);
+    const {causes,probe}=buildProbe(cwd,file,null);
+    expect(causes).toBe(0);
+    const commands=[[process.execPath,file],[probe]];
+    if(link)commands.push([join(cwd,process.platform==="win32"?"calculations.exe":"calculations")]);
+    for(const cmd of commands){
+      const child=Bun.spawnSync(cmd,{cwd});
+      expect(child.exitCode).toBe(0);
+      expect(child.stdout.toString()).toBe("🧮 -14 -20 -51 -5 -2\n");
+    }
+  } finally {rmSync(cwd,{recursive:true,force:true});}
+},30000);
 
 test.skipIf(!Bun.which("clang") && !Bun.which("clang-19"))("default link, codegen flags, target selection and multiple native outputs",async()=>{
   const cwd=fixture();
