@@ -63,6 +63,10 @@ bun ./rustc.ts --demo-control_flow | bun ./rustc.ts - --emit=llvm-ir -o control_
 
 ### 用管線直接執行範例
 
+管線中，編譯器的輸入檔名 `-` 代表從標準輸入讀取 Rust 原始碼。`--emit=llvm-ir=-` 沿用[官方 rustc 的輸出語法](https://doc.rust-lang.org/rustc/command-line-arguments.html#--emit-specifies-the-types-of-output-files-to-generate)，最後的 `=-` 指定寫到標準輸出。rc2ts 擴充的 `--emit=ts=-` 也遵循這個規則。
+
+**用 Bun 執行 TypeScript**
+
 最後的 `bun -` 會從標準輸入讀取 TypeScript 並執行。整條管線無需 Clang，也不會在工作目錄留下原始碼或執行檔。
 
 ```sh
@@ -76,7 +80,24 @@ bun ./rustc.ts --demo-control_flow | bun ./rustc.ts - --emit=ts=- | bun -
 ./rustc --demo-control_flow | ./rustc - --emit=ts=- | bun -
 ```
 
-預期印出 `fib(20) = 6765` 和 `gcd(1071, 462) = 21`。使用 `bunx` 時，套件版本須包含 `--demo-control_flow`，可先用 `--demo-list` 確認。
+**用 LLVM 的 `lli` 直接執行 IR**
+
+安裝 LLVM 後，可以省略中間的 `.ll` 檔案。若系統使用帶版本的指令名稱，請將 `lli` 換成例如 `lli-19`。
+
+```sh
+bunx @drxiaozhi/rustc --demo-control_flow | bunx @drxiaozhi/rustc - --emit=llvm-ir=- | lli -
+```
+
+**用 Clang 將 IR 編譯成執行檔**
+
+```sh
+bunx @drxiaozhi/rustc --demo-control_flow | bunx @drxiaozhi/rustc - --emit=llvm-ir=- | clang -x ir - -o demo
+./demo
+```
+
+兩條 LLVM 管線都可以把前兩個 `bunx @drxiaozhi/rustc` 換成 `bun ./rustc.ts` 或 `./rustc`。使用獨立 AOT 編譯器時，這兩條管線都不需要 Bun。
+
+三種方式都會印出 `fib(20) = 6765` 和 `gcd(1071, 462) = 21`。使用 `bunx` 時，套件版本須包含 `--demo-control_flow`，可先用 `--demo-list` 確認。
 
 ### 算術運算
 
