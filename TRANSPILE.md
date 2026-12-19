@@ -4780,3 +4780,9 @@ ast.rs 60.72%，pat.rs 65.94%，ty.rs 65.32%，stmt.rs 60.15%，quoted.rs 62.51%
 rustc_parse_format 投影 argument、position、word、integer、format、count 與 next 的單大括號分支。以 Unicode 純量前進，保存 UTF-8 位元組範圍。rustc_builtin_macros/src/format.rs 對應隱式、編號、具名及捕捉參數，多次引用共用索引，保留原運算式。支援缺少或多餘參數、無效格式 trait 診斷。格式解析可辨識旗標與數值寬度，這不代表後端已能執行完整格式規格。
 
 第一版格式解析 54.57%，納入格式規格和 count 的原始流程、由欄位型別產生 Default 後為 60.30%。巨集 56.12%，還原上游診斷及重複編號的去重流程後為 60.62%。格式 AST 為 60.96%。整合時展開 Set 再用 callback 排序讓資料形狀擴散到其他層，最高出現 442 causes。改用 Uint32Array 原生數字排序、Set 儲存已用參數，位置負載與巨集陳述式分開，並用 Span.with_root_ctxt。三個產物、格式探針、src/rustc.ts 和 driver 皆為 0 causes，31 項測試與 195 檔嚴格檢查通過。含參數的 template 仍需下游接手。
+
+## Phase 2 · 數值型別
+
+從 rustc_ast_ir/src/lib.rs 產生 IntTy、UintTy、FloatTy 的名稱與位元數、正負號轉換、指標寬度正規化和 Mutability。isize 與 usize 在指定目標前回傳 None，測試分別代入 16、32、64 位元。按上游 enum 和 match 配對擷取，未知值拒絕。沿用 token-compat 的 lookup 並擴充值域，保留 0 與 null。
+
+switch 48.73%，以 Map 閉包實作各方法 49.49%。保留方法和原順序的配對表達到 60.14%，但合併 enum/namespace 會有 18 個 computed-name。改用獨立的 Impl 物件後 60.56%，產物和兩個入口皆 0 causes。10 項相關測試與 185 檔嚴格檢查通過。此處包含上游 f16 和 f128 的名稱，實際編譯優先支援穩定的 f32 與 f64。

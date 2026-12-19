@@ -77,7 +77,7 @@ export function triple<A,B,C>(){
 }
 // Only by-value identifier patterns are projected. BindingMode's remaining
 // discriminant is the mutability of the binding.
-export enum Mutability { Not, Mut }
+export {Mutability} from "../output/rustc_ast_ir/src/lib.partial";
 
 export function inner<T>(){
   return <K extends string>(tag:K)=>(inner:T)=>payload(tag,null,null,null,null,null,null,null,null,null,null,null,null,inner);
