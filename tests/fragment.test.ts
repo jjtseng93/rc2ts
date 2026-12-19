@@ -24,7 +24,7 @@ test("the checked-in partial lexer regenerates from compiler and rejects missing
   expect(await Bun.file(target).text()).toBe(ts);
   const scan = (s: string) => [...tokenize(s, FrontmatterAllowed.Yes)];
   for (const [input, method] of [["---", "frontmatter"],
-    ["b'x'", "single_quoted_string"], ['br""', "raw_double_quoted_string"], ["'a", "lifetime_or_char"], ['r""', "raw_double_quoted_string"]]) {
+    ['br""', "raw_double_quoted_string"], ['r""', "raw_double_quoted_string"]]) {
     expect(() => scan(input)).toThrow("untranslated: " + method);
   }
   const input = await Bun.file(import.meta.dir + "/../examples/hello.rs").text();
@@ -46,5 +46,18 @@ test("lookahead distinguishes b/c identifiers from byte and C string constructor
       const text=prefix+'"abc'+(terminated?'"':"");
       expect(scan(text)).toEqual([{kind:{tag:TokenKind.Literal,kind:{tag,terminated},suffix_start:text.length},len:text.length}]);
     }
+  }
+});
+
+test("lifetimes, byte literals and quoted Unicode scalars use UTF-8 offsets",()=>{
+  const scan=(s:string)=>[...tokenize(s,FrontmatterAllowed.No)];
+  for(const text of ["'a","'樹","'_"]){
+    expect(scan(text)).toEqual([{kind:{tag:TokenKind.Lifetime,starts_with_number:false},len:Buffer.byteLength(text)}]);
+  }
+  expect(scan("'r#type")).toEqual([{kind:TokenKind.RawLifetime,len:7}]);
+  for(const text of ["'🌱'","'樹'","'\\n'","b'x'"]){
+    const len=Buffer.byteLength(text);
+    const tag=text.startsWith("b")?LiteralKind.Byte:LiteralKind.Char;
+    expect(scan(text)).toEqual([{kind:{tag:TokenKind.Literal,kind:{tag,terminated:true},suffix_start:len},len}]);
   }
 });

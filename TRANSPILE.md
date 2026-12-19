@@ -5126,3 +5126,8 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - **A 已通過**。`bun src/mir-scope-fragment.ts` 增加上游 record_operands_moved 與 build_scope_drops 的正常返回片段。以物件身分辨認 local，反向走訪登記順序，排除已搬移的值。作用域順序和欄位順序不同，後者按宣告順序。
 - **目前範圍**。區域變數整體搬移、簡單 Copy 快照、tuple 與具名欄位解構、明確 drop 和區塊結束時呼叫析構函式。尚無分支條件 drop flag、提前返回清理、unwind 或借用檢查。橋接層在純量化前排出析構內容，不代表一般 MIR Drop terminator 已完成。
 - **驗證**。`examples/drops.rs` 中 second 移至內層區塊，依序印出 drop 2、drop 3、drop 1，與官方 rustc 相同。使用已移動的值回報 E0382。
+
+### Phase 4 · 生命週期和字元詞法
+
+- **A 已解決**。借用子節點的型別參數 `'a` 曾觸發未翻譯的 lifetime_or_char。為 token block 支援 if 初值、布林累積、常數守衛、break 與區塊型萬用分支，重新產生上游 lifetime_or_char 和 single_quoted_string。Rust 布林 `|=` 必須執行右側，不能以短路略過可能推進游標的方法。
+- **驗證**。lexer 片段 62.62%，Native AOT 0 causes。測試涵蓋 UTF-8 生命週期、raw lifetime、字元、emoji 和 byte literal。這只表示分詞通過，尚未做生命週期檢查。

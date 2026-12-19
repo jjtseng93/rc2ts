@@ -796,9 +796,100 @@ export class Cursor {
         else return { tag: LiteralKind.Int, base, empty_int: false };
     }
 
-    private lifetime_or_char(): TokenKind { throw Error("untranslated: lifetime_or_char"); }
+    private lifetime_or_char(): TokenKind {
+        const self = this;
+        debug_assert(self.prev() === '\'');
+        let invalid = false;
+        const can_be_a_lifetime = (() => {
+            if (self.second() === '\'') {
+                // It's surely not a lifetime.
+                return false;
+            } else {
+                // If the first symbol is valid for identifier, it can be a lifetime.
+                // Also check if it's a number for a better error reporting (so '0 will
+                // be reported as invalid lifetime and not as unterminated char literal).
+                const c = self.first();
+                invalid = (is_ascii_digit(c)) || invalid;
+                invalid = (is_emoji(c)) || invalid;
+                return is_id_start(c) || invalid;
+            }
+        })();
+        if (!can_be_a_lifetime) {
+            const terminated = self.single_quoted_string();
+            const suffix_start = self.pos_within_token();
+            if (terminated) {
+                self.eat_literal_suffix();
+            }
+            const kind = { tag: LiteralKind.Char, terminated } as const;
+            return { tag: TokenKind.Literal, kind, suffix_start };
+        }
+        if (self.first() === 'r' && self.second() === '#' && is_id_start(self.third())) {
+            // Eat "r" and `#`, and identifier start characters.
+            self.bump();
+            self.bump();
+            self.bump();
+            self.eat_while(is_id_continue);
+            return TokenKind.RawLifetime;
+        }
+        // Either a lifetime or a character literal with
+        // length greater than 1.
+        const starts_with_number = is_ascii_digit(self.first());
+        // Skip the literal contents.
+        // First symbol can be a number (which isn't a valid identifier start),
+        // so skip it without any checks.
+        self.bump();
+        invalid = (self.ident_or_unknown_prefix(invalid) === TokenKind.InvalidIdent) || invalid;
+        const c = self.first();
+        // Check if after skipping literal contents we've met a closing
+        // single quote (which means that user attempted to create a
+        // string with single quotes).
+        if (c === '\'') {
+            self.bump();
+            const kind = { tag: LiteralKind.Char, terminated: true } as const;
+            return { tag: TokenKind.Literal, kind, suffix_start: self.pos_within_token() };
+        }
+        else if (c === '#' && (!starts_with_number)) return TokenKind.UnknownPrefixLifetime;
+        else return { tag: TokenKind.Lifetime, starts_with_number: invalid };
+    }
 
-    private single_quoted_string(): bool { throw Error("untranslated: single_quoted_string"); }
+    private single_quoted_string(): bool {
+        const self = this;
+        debug_assert(self.prev() === '\'');
+        // Check if it's a one-symbol literal.
+        if (self.second() === '\'' && self.first() !== '\\') {
+            self.bump();
+            self.bump();
+            return true;
+        }
+        // Literal has more than one symbol.
+        // Parse until either quotes are terminated or error is detected.
+        while (true) {
+            const c = self.first();
+            // Quotes are terminated, finish parsing.
+            if (c === '\'') {
+                self.bump();
+                return true;
+            }
+            // Probably beginning of the comment, which we don't want to include
+            // to the error report.
+            else if (c === '/') break;
+            // Newline without following '\'' means unclosed quote, stop parsing.
+            else if (c === '\n' && (self.second() !== '\'')) break;
+            // End of file, stop parsing.
+            else if (c === EOF_CHAR && (self.is_eof())) break;
+            // Escaped slash is considered one character, so bump twice.
+            else if (c === '\\') {
+                self.bump();
+                self.bump();
+            }
+            // Skip the character.
+            else {
+                self.bump();
+            }
+        }
+        // String was not terminated.
+        return false;
+    }
 
     /// Eats double-quoted string and returns true
     /// if string is terminated.

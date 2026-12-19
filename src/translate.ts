@@ -39,7 +39,7 @@ function itemComments(tokens:string[]) {
 
 // A free function, including an entry point, is an ordinary Rust item.
 export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>): string {
-  source=lowerAggregates(source);
+  if(source.includes("main")&&rustTokens(source).some((t,i,a)=>t==="main"&&a[i-1]==="fn"))source=lowerAggregates(source);
   const offsets:number[]=[];
   const tokens=rustTokens(source,"docs",offsets);
   const incomplete=tokens.indexOf('"');

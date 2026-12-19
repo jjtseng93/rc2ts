@@ -12,8 +12,8 @@ export async function lexerFragment() {
   const file = resolve(root, "rustc_lexer/src/lib.rs");
   const target = resolve(output, "rustc_lexer/src/lib.partial.ts");
   const resolver = moduleIndex(root, output).resolver(file, target, () => undefined);
-  const declarations = ["frontmatter", "single_quoted_string",
-    "lifetime_or_char", "raw_double_quoted_string"];
+  const declarations = ["frontmatter",
+    "raw_double_quoted_string"];
   const input = await Bun.file(file).text();
   const strip = shebang(rustTokens(input));
   const fragment = functionFragment(input, [

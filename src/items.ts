@@ -2725,7 +2725,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       lines.push(...comments(indent));
       if (take("_")) {
         expect("=>");
-        if (take("(")) expect(")");
+        if (take("{")) {
+          lines.push(indent+prefix+"{",...tokenBlock(indent+"    "),indent+"}");
+          expect("}");
+        } else if (take("(")) expect(")");
         else if (take("break")) lines.push(indent + prefix + "break;");
         else {
           take("return");
@@ -2744,7 +2747,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             ranges.push(name+" >= "+first+" && "+name+" <= "+character());
           }else options.push(first);
         } while (take("|"));
-      } else expect(name);
+      } else if (/^[A-Z_]+$/.test(peek())) options.push(ident());
+      else expect(name);
       let test = options.length > 1 ? "[" + options.join(", ") + "].includes(" + name + ")"
         : options.length ? name + " === " + options[0] : "";
       if(ranges.length) test="("+[...ranges,test].filter(Boolean).join(" || ")+")";
@@ -2760,7 +2764,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         expect("}");
         take(",");
       } else {
-        lines.push(head + "return " + tokenValue() + ";");
+        lines.push(head + (take("break")?"break;":"return " + tokenValue() + ";"));
         expect(",");
       }
       prefix = "else ";
@@ -2803,7 +2807,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const name = ident();
         expect("=");
         const init = indent + (mutable ? "let " : "const ") + name + " = ";
-        if (peek()==="match" && tokens[pos+2]===".") {
+        if (take("if")) {
+          const condition=guard();
+          expect("{");
+          lines.push(init+"(() => {",inner+"if ("+condition+") {",...tokenBlock(inner+"    "));
+          sequence("}","else","{");
+          lines.push(inner+"} else {",...tokenBlock(inner+"    "),inner+"}",indent+"})();");
+          expect("}");
+        } else if (peek()==="match" && tokens[pos+2]===".") {
           pos++;
           lines.push(init+"(() => {",...scalarMatch(inner),indent+"})();");
         } else if (take("match")) {
@@ -2813,7 +2824,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           const result=alias.owner ? ": "+tsName(alias.owner) : "";
           lines.push(init + "(()"+result+" => {", ...arms, indent + "})();");
         } else {
-          const value = tokens[pos + 1] === "{" ? taggedLiteral() + " as const" : atom();
+          const value = tokens[pos + 1] === "{" ? taggedLiteral() + " as const" : guard();
           lines.push(init + value + ";");
         }
         expect(";");
@@ -2837,7 +2848,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push(indent + "}");
       } else {
         const value = tokenValue();
-        if (peek()==="=" || (["+", "-"].includes(peek()) && tokens[pos+1]==="=")) {
+        if (take("|")) {
+          expect("=");
+          // Rust boolean |= always evaluates the RHS. Evaluate it first
+          // so an effectful call is never skipped when the flag is true.
+          lines.push(indent+value+" = ("+guard()+") || "+value+";");
+          expect(";");
+        } else if (take("||")) {
+          lines.push(indent+"return "+value+" || "+guard()+";");
+          break;
+        } else if (peek()==="=" || (["+", "-"].includes(peek()) && tokens[pos+1]==="=")) {
           const op=peek()==="="?"":tokens[pos++];
           expect("=");
           lines.push(indent + value + " "+op+"= " + atom() + ";");
