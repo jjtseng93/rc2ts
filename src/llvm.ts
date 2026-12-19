@@ -63,6 +63,14 @@ export class Cursor{
 }
 export class Base{
   constructor(public llbuilder_raw:Cursor,readonly cx:GenericCx){}
+  val_ty(v:Immediate){return v.ty;}
+  int_width(ty:string){
+    if(!ty.startsWith("i"))throw TypeError("expected integer");
+    return Number(ty.slice(1));
+  }
+  const_int(ty:string,n:number){return new Immediate(ty,String(n));}
+  const_uint(ty:string,n:number){return this.const_int(ty,n);}
+  unchecked_utrunc(v:Immediate,ty:string){return scalarLLVM.LLVMBuildTrunc(this.llbuilder_raw,v,ty,"");}
   call_intrinsic(name:string,width:number,args:[Immediate,Immediate]){
     return overflow(this.llbuilder_raw,name,width,args[0],args[1]);
   }

@@ -4872,3 +4872,9 @@ as_rvalue.rs 初版 58.83%，加入檢查路徑後 64.77%。as_place.rs 63.01%�
 builder.rs 的 math_builder_methods! 配對提供 LLVM C API 名稱，翻譯器會檢查巨集形狀、運算子與 C API 是否相符。checked_binop 沿用上游的無號加減比較，其餘使用具正負號和位寬的 llvm.*.with.overflow。LLVM 文字層管理暫存器、入口處的 alloca、記憶體對齊與 intrinsic 宣告去重。bool 在記憶體用 i8，立即值用 i1。浮點立即值用 LLVM 的十六進位拼法，保留負零與 f32 捨入。
 
 相似度 60.30%，LLVM builder、driver、編譯器和獨立純量探針 AOT 均 0 causes。7 項測試 98 個斷言通過，包含 llvm-as-19 對全部整數寬度的檢查。獨立探針的 JIT 與 Native IR 相同，原 Hello World 的 IR 也與階段開始前相同。
+
+## Phase 2 · SSA 比較與位移
+
+common.rs 提供 IntPredicate、RealPredicate 與整數位移遮罩，base.rs 的 match 決定有號和無號比較，以及 NaN 參與比較時的浮點條件。位移量先依左邊位寬遮罩，再截斷或零擴充。LLVM 文字層使用數字 enum 的名稱表，避開 AOT 的動態屬性讀取。
+
+common.rs 66.79%，base.rs 64.67%。5 項測試 97 個斷言通過，含 6 種比較、布林與跨寬度位移組譯。產物、driver、編譯器和 LLVM 探針 AOT 為 0 causes。

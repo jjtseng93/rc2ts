@@ -3,13 +3,8 @@ import {scalarType,ScalarType,floatValue} from "./scalar";
 export {scalarType,ScalarType};
 export enum Signedness {Signed,Unsigned}
 export enum OverflowOp {Add,Sub,Mul}
-export enum IntPredicate{
-  IntEQ="eq",IntNE="ne",IntSLT="slt",IntULT="ult",IntSLE="sle",IntULE="ule",
-  IntSGT="sgt",IntUGT="ugt",IntSGE="sge",IntUGE="uge"
-}
-export enum RealPredicate{
-  RealOEQ="oeq",RealUNE="une",RealOLT="olt",RealOLE="ole",RealOGT="ogt",RealOGE="oge"
-}
+import {IntPredicate,RealPredicate} from "../output/rustc_codegen_ssa/src/common.partial";
+export {IntPredicate,RealPredicate};
 export const UNNAMED="";
 
 export class Immediate{
@@ -84,12 +79,14 @@ export function overflow(b:Cursor,name:string,width:number,lhs:Immediate,rhs:Imm
   b.module.declarations.add("declare "+ret+" "+fn+"("+ty+", "+ty+")");
   return emitValue(b,ret,"call "+ret+" "+fn+"("+lhs.typed()+", "+rhs.typed()+")");
 }
+const integers=Object.values(IntPredicate);
+const reals=Object.values(RealPredicate);
 export const scalarLLVM={
   LLVMBuildICmp(b:Cursor,op:IntPredicate,lhs:Immediate,rhs:Immediate,name:string){
-    return binary(b,"icmp "+op,lhs,rhs,"i1");
+    return binary(b,"icmp "+String(integers.at(op)).slice(3).toLowerCase(),lhs,rhs,"i1");
   },
   LLVMBuildFCmp(b:Cursor,op:RealPredicate,lhs:Immediate,rhs:Immediate,name:string){
-    return binary(b,"fcmp "+op,lhs,rhs,"i1");
+    return binary(b,"fcmp "+String(reals.at(op)).replace("Predicate","").slice(4).toLowerCase(),lhs,rhs,"i1");
   },
   LLVMBuildTrunc(b:Cursor,val:Immediate,ty:string,name:string){
     return emitValue(b,ty,"trunc "+val.typed()+" to "+ty);
