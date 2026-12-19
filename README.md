@@ -50,14 +50,22 @@ bunx @drxiaozhi/rustc hello.rs
 
 ### 取得範例原始碼
 
-以下範例與 `--demo` 選項以目前的 Git 工作樹為準，請在專案根目錄執行。獨立 AOT 版可將 `bun ./rustc.ts` 換成 `./rustc`。
+使用支援 `--demo` 的 npm 版本時，在任意目錄用 `bunx` 就能列出、查看或儲存套件內的 Rust 範例，無需下載 Git 專案。
 
 ```sh
-bun ./rustc.ts --demo-list
-bun ./rustc.ts --demo-hello
-bun ./rustc.ts --demo-arithmetic > sum.rs
-bun ./rustc.ts --demo-control_flow | bun ./rustc.ts - --emit=llvm-ir -o control_flow.ll
+bunx @drxiaozhi/rustc --demo-list
+bunx @drxiaozhi/rustc --demo-hello
+bunx @drxiaozhi/rustc --demo-arithmetic > sum.rs
+bunx @drxiaozhi/rustc --demo-control_flow > control_flow.rs
 ```
+
+也可以把範例直接交給編譯器產生 LLVM IR。
+
+```sh
+bunx @drxiaozhi/rustc --demo-control_flow | bunx @drxiaozhi/rustc - --emit=llvm-ir -o control_flow.ll
+```
+
+若使用 Git 原始碼，在專案根目錄將 `bunx @drxiaozhi/rustc` 換成 `bun ./rustc.ts`。若使用獨立 AOT 版，則換成 `./rustc`。
 
 `--demo-<檔名>` 將 `examples/` 下對應的 `.rs` 原文寫到標準輸出，保留底線、註解與換行。檔名省略 `.rs`。`--demo` 是 `--demo-hello` 的簡寫。只有用 shell 重新導向或交給下一個指令時才會寫檔或編譯。`forward.rs` 和 `rules.rs` 是巨集測試用的配對範例。
 
