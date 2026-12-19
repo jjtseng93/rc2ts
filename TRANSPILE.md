@@ -4840,3 +4840,9 @@ JS 的 Number 先轉 f64 再捨入 f32，若第一步捨入正好停在相鄰 f3
 依 cx/expr.rs 的 bin_op、assign_op 配對 HIR 與 MIR 運算子。保留短路運算、一般運算、賦值和複合賦值的區別，只有貼著字面值的負號折入 Literal。變數以同一函式內的 HirId 索引配對。格式參數的 tuple 維持原始求值順序，即使模板要求反向印出也一樣。
 
 cx/expr.rs 61.11%，產物、driver、THIR 和編譯器整合 AOT 均為 0 causes。四項 THIR 測試通過。
+
+## Phase 2 · MIR 敘述與運算元
+
+IR 型別翻譯可處理 Box 包住的二元組、多欄位 tuple variant 和巢狀泛型。StatementKind 包含 Assign 與儲存期界線，Rvalue 保留 Use、UnaryOp、BinaryOp、Aggregate。CFG 的 statements_mut、push、push_assign、push_assign_constant 從上游投影，已終結與尚未終結的區塊都能寫入敘述。
+
+mir/syntax.rs 66.96%，builder/cfg.rs 63.57%。兩個產物與兩個整合探針 AOT 均為 0 causes。14 項測試通過，包含完整 i128 最大值的儲存與區塊終結後的敘述插入。

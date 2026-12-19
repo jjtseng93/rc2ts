@@ -1,4 +1,5 @@
 export * from "./mir";
+export {WithRetag} from "../output/rustc_middle/src/mir/syntax.partial";
 export {BasicBlockData,SourceInfo} from "../output/rustc_middle/src/mir/mod.partial";
 export class BlockVec<I extends number,T>{
   readonly raw:T[]=[];

@@ -5,6 +5,7 @@ import {groupEnd,rustTokens} from "./rust";
 import {macroUses} from "./mbe-fragment";
 import {modulePath} from "./modules";
 import {checkSimilarity} from "./similarity";
+import {select} from "./projection";
 
 async function fragment(path:string,names:string[],extra:string[],input?:string){
   const file=resolve(import.meta.dir,"../compiler",path+".rs");
@@ -21,7 +22,7 @@ async function fragment(path:string,names:string[],extra:string[],input?:string)
 
 export async function mirSyntax(input?:string){
   const {t,source,out,finish}=await fragment("rustc_middle/src/mir/syntax",
-    ["UnrollAttr","Span","Spanned","ThinVec","BasicBlock","Const","Local","List","UserTypeAnnotationIndex"],["Option","Box","PlaceElem","arms"],input);
+    ["UnrollAttr","Span","Spanned","ThinVec","BasicBlock","Const","Local","List","UserTypeAnnotationIndex","IndexVec","FieldIdx"],["Option","Box","PlaceElem","arms"],input);
   const {record,enumeration}=irTypes(t,source,out);
   function units(name:string){
     const def=item(t,"enum",name);
@@ -29,6 +30,8 @@ export async function mirSyntax(input?:string){
     source.push(def.tokens.join(" "));
     out.push("export enum "+name+" { "+parts(def.body).flat().join(", ")+" }","");
   }
+  enumeration("StatementKind",["Assign","StorageLive","StorageDead"]);
+  units("WithRetag");
   units("CallSource");
   units("UnwindTerminateReason");
   enumeration("TerminatorKind",["Goto","Return","Unreachable","Call"]);
@@ -36,6 +39,10 @@ export async function mirSyntax(input?:string){
   record("Place");
   enumeration("Operand",["Copy","Move","Constant"]);
   record("ConstOperand");
+  enumeration("Rvalue",["Use","BinaryOp","UnaryOp","Aggregate"],{
+    Use:["operand","retag"],BinaryOp:["op","operands"],UnaryOp:["op","operand"],Aggregate:["kind","operands"]
+  });
+  enumeration("AggregateKind",["Tuple"]);
   units("UnOp");
   units("BinOp");
   units("AssignOp");
@@ -55,9 +62,11 @@ export async function mirSyntax(input?:string){
 function signature(head:string[],generic=""){
   const start=head.indexOf("("),end=groupEnd(head,start);
   const params=parts(head.slice(start+1,end-1)).filter(p=>!p.includes("self"));
+  const sig=head[start-1]+generic+"("+fields(params.flatMap(p=>[...p,","])).join(", ")+")";
+  if(head.length===end)return sig;
   if(head[end]!=="->")throw SyntaxError(head.join(" "));
   const result=ty(head.slice(end+1).filter(x=>x!=="&" && x!=="mut"));
-  return head[start-1]+generic+"("+fields(params.flatMap(p=>[...p,","])).join(", ")+"): "+result;
+  return sig+": "+result;
 }
 
 export async function mirBlocks(input?:string){
@@ -94,17 +103,30 @@ function cfgExpression(tokens:string[]){
 export async function mirCfg(input?:string){
   const {t,source,out,finish}=await fragment("rustc_mir_build/src/builder/cfg",
     ["Either","UnrollAttr","ThinVec","IndexVec","CFGBlock","UnterminatedBlockData"],
-    ["BasicBlock","BlockVec","FinalVec","BasicBlockData","SourceInfo","Terminator","TerminatorKind"],input);
+    ["BasicBlock","BlockVec","FinalVec","BasicBlockData","SourceInfo","Terminator","TerminatorKind","Statement","StatementKind","Place","Rvalue","WithRetag","Constant","ConstOperand"],input);
+  source.push(select(t,"use rustc_middle::mir::*;").join(" "));
   const impl=item(t,"impl","CFG");
   source.push(impl.head.join(" ")+" {");
   out.push("export class CFG<tcx> {","    basic_blocks = new BlockVec<BasicBlock, CFGBlock<tcx>>();","");
   for(const method of ["block_data","block_data_mut","assert_terminator","assert_terminator_mut",
-    "into_basic_blocks","start_new_block","start_new_cleanup_block","terminate","goto","goto_with_hints"]){
+    "statements_mut","into_basic_blocks","start_new_block","start_new_cleanup_block","push","push_assign","push_assign_constant","terminate","goto","goto_with_hints"]){
     const fn=item(impl.body,"fn",method);
-    const body=method==="terminate"?fn.body.slice(fn.body.indexOf("let")):fn.body;
+    const body=method==="terminate"?fn.body.slice(fn.body.indexOf("let")):method==="push"?select(fn.body,"self.statements_mut(block).push(statement);"):fn.body;
     source.push([...fn.head,"{",...body,"}"].join(" "));
     out.push("    "+signature(fn.head)+" {");
-    if(method==="terminate"){
+    if(method==="statements_mut"){
+      select(body,"match &mut self.basic_blocks[blk]{CFGBlock::Left(bb)=>&mut bb.statements,CFGBlock::Right(bb)=>&mut bb.statements,}");
+      out.push("        let bb = this.basic_blocks.get(blk);",
+        "        return bb.is_left() ? bb.left().statements : bb.right().statements;");
+    }else if(method==="push"){
+      out.push("        this.statements_mut(block).push(statement);");
+    }else if(method==="push_assign"){
+      select(body,"self.push(block,Statement::new(source_info,StatementKind::Assign(Box::new((place,rvalue)))),);");
+      out.push("        this.push(block, Statement.new(source_info, StatementKind.Assign([place, rvalue])));");
+    }else if(method==="push_assign_constant"){
+      select(body,"self.push_assign(block,source_info,temp,Rvalue::Use(Operand::Constant(Box::new(constant)),WithRetag::Yes),);");
+      out.push("        this.push_assign(block, source_info, temp, Rvalue.Use(new Constant(constant), WithRetag.Yes));");
+    }else if(method==="terminate"){
       const [take,set,ret]=parts(body,";");
       if(take.join("")!=="letUnterminatedBlockData{statements,is_cleanup}=self.block_data_mut(block).as_mut().right().unwrap()" ||
         set.join("")!=="*self.block_data_mut(block)=Either::Left(BasicBlockData::new_stmts(std::mem::take(statements),Terminator{source_info,kind},*is_cleanup,))")

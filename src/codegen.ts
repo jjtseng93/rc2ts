@@ -94,7 +94,7 @@ export class Base<tcx>{
     return new Successors(k.tag==="Call" || k.tag==="Goto"?k.target:null);
   }
   set_debug_loc(bx:Bx,info:SourceInfo){this.span=info.span;}
-  codegen_statement(bx:Bx,stmt:never){throw Error("unsupported statement");}
+  codegen_statement(bx:Bx,stmt:import("./mir").Statement<tcx>){throw Error("unsupported statement");}
   codegen_stmt_debuginfos(bx:Bx,infos:never[]){if(infos.length)throw Error("unsupported debug info");}
   codegen_operand(bx:Bx,operand:Operand<tcx>):Value{
     if(operand instanceof Constant){

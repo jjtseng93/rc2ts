@@ -1,3 +1,5 @@
+import {Constant} from "./mir";
+export {Constant};
 import {Scalar} from "./ast";
 import {BlockSafety} from "./thir-cx";
 import type {Thir,Expr,ExprKind,BlockId,ExprId} from "../output/rustc_middle/src/thir.partial";
@@ -110,10 +112,6 @@ export abstract class BuilderBase<tcx>{
   }
 }
 class Temp{constructor(public block:number,public value:number){}}
-export class Constant<tcx>{
-  readonly tag="Constant";
-  constructor(readonly data:mir.ConstOperand<tcx>){}
-}
 export class Move<tcx>{
   readonly tag="Move";
   constructor(readonly data:Place<tcx>){}

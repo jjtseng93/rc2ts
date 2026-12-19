@@ -42,3 +42,18 @@ test("MIR call retains destination, successor and argument span",()=>{
   cfg.terminate(b,source,{tag:"Return"});
   expect(cfg.into_basic_blocks().get(a).terminator).toBe(call);
 });
+
+import {Statement,StatementKind,WithRetag} from "../src/mir-cfg";
+import {Place} from "../src/mir-builder";
+
+test("MIR stores a typed constant between the storage boundaries of a local",()=>{
+  const cfg=new CFG(),source=SourceInfo.outermost(DUMMY_SP),bb=cfg.start_new_block();
+  const place=Place.from(1),constant={span:DUMMY_SP,user_ty:null,const_:{ty:"i128",value:"170141183460469231731687303715884105727"}};
+  cfg.push(bb,Statement.new(source,StatementKind.StorageLive(1)));
+  cfg.push_assign_constant(bb,source,place,constant);
+  cfg.terminate(bb,source,{tag:"Return"});
+  cfg.push(bb,Statement.new(source,StatementKind.StorageDead(1)));
+  const stmts=cfg.into_basic_blocks().get(bb).statements;
+  expect(stmts.map(stmt=>stmt.kind.tag)).toEqual(["StorageLive","Assign","StorageDead"]);
+  expect(stmts[1].kind).toMatchObject({data:[place,{tag:"Use",operand:{tag:"Constant",data:constant},retag:WithRetag.Yes}]});
+});

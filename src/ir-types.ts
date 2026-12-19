@@ -6,7 +6,8 @@ function check(ok:unknown,t:Tokens):asserts ok{
 }
 export function ty(t:Tokens){
   if(!t.length)return "";
-  const value=t.join("").replace(/^&'tcx/,"").replaceAll("'tcx","tcx").replaceAll("::",".").replaceAll(",",", ");
+  const value=t.join("").replace(/^&'tcx/,"").replaceAll("'tcx","tcx").replaceAll("::",".").replaceAll(",",", ")
+    .replaceAll("(","[").replaceAll(")","]");
   check(/^[\w., <>[\]]+$/.test(value),t);
   return value;
 }
@@ -42,18 +43,34 @@ export function irTypes(t:Tokens,source:string[],out:string[]){
     source.push(def.tokens.join(" "));
     out.push("export interface "+name+ty(def.head.slice(3))+" {",...fields(def.body).map(f=>"    "+f+","),"}","");
   }
-  function enumeration(name:string,tags:string[]){
+  function enumeration(name:string,tags:string[],names:Record<string,string[]>={}){
     const def=item(t,"enum",name),wanted=new Set(tags);
     const selected=parts(def.body).filter(v=>wanted.delete(v[0]));
     check(!wanted.size,[...wanted]);
     source.push([...def.head,"{",...selected.flatMap(v=>[...v,","]),"}"].join(" "));
     out.push("export type "+name+ty(def.head.slice(3))+" =");
     for(const v of selected){
-      const payload=v[1]==="{"?fields(v.slice(2,-1)):v[1]==="("?["data: "+ty(v.slice(2,-1))]:[];
+      const payload=v[1]==="{"?fields(v.slice(2,-1)):v[1]==="("?tupleFields(v.slice(2,-1),names[v[0]]??["data"]):[];
       out.push("    | { "+['tag: "'+v[0]+'"',...payload].join(", ")+" }");
     }
     out[out.length-1]+=";";
     out.push("");
   }
   return {record,enumeration};
+}
+
+function tupleFields(t:Tokens,names:string[]){
+  const out:string[]=[];
+  let depth=0;
+  for(let i=0,start=0;i<=t.length;i++){
+    if(["(","[","{"].includes(t[i])){i=groupEnd(t,i)-1;continue;}
+    if(t[i]==="<")depth++;
+    if(t[i]===">")depth--;
+    if(!depth && (i===t.length || t[i]===",")){
+      if(i>start)out.push(names[out.length]+": "+ty(t.slice(start,i)));
+      start=i+1;
+    }
+  }
+  check(!depth && out.length===names.length,t);
+  return out;
 }

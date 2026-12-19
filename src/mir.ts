@@ -1,7 +1,11 @@
 import type {Span} from "./parse-compat";
-import type {TerminatorKind} from "../output/rustc_middle/src/mir/syntax.partial";
+import type {TerminatorKind,StatementKind as StmtKind,Rvalue as Value,Place,Operand,WithRetag,UnOp,BinOp,ConstOperand} from "../output/rustc_middle/src/mir/syntax.partial";
 import type {BasicBlockData,SourceInfo} from "../output/rustc_middle/src/mir/mod.partial";
-export {IndexVec} from "./thir";
+import {IndexVec} from "./thir";
+import type {ByteSymbol} from "./format-bytes";
+export {IndexVec};
+export type {Place,ConstOperand};
+export type FieldIdx=number;
 export type {Span};
 export type {UnrollAttr,Option,Box,bool} from "./thir";
 export type {TerminatorKind};
@@ -13,8 +17,29 @@ export type Spanned<T>={node:T,span:Span};
 export type List<T>=readonly T[];
 export type UserTypeAnnotationIndex=number;
 export type PlaceElem<tcx>=never;
-export type Const<tcx>={ty:string,value:string|null};
-export type Statement<tcx>=never;
+export type Const<tcx>={ty:string,value:string|ByteSymbol|null};
+export type StatementKind<tcx>=StmtKind<tcx>;
+export const StatementKind={
+  Assign<T>(data:[Place<T>,Value<T>]):StmtKind<T>{return {tag:"Assign",data};},
+  StorageLive(data:number):StmtKind<unknown>{return {tag:"StorageLive",data};},
+  StorageDead(data:number):StmtKind<unknown>{return {tag:"StorageDead",data};}
+};
+export class Statement<tcx>{
+  readonly debuginfos:StmtDebugInfos<tcx>=[];
+  constructor(readonly source_info:SourceInfo,readonly kind:StmtKind<tcx>){}
+  static new<T>(source_info:SourceInfo,kind:StmtKind<T>){return new Statement(source_info,kind);}
+}
+export type Rvalue<tcx>=Value<tcx>;
+export const Rvalue={
+  Use<T>(operand:Operand<T>,retag:WithRetag):Value<T>{return {tag:"Use",operand,retag};},
+  UnaryOp<T>(op:UnOp,operand:Operand<T>):Value<T>{return {tag:"UnaryOp",op,operand};},
+  BinaryOp<T>(op:BinOp,operands:[Operand<T>,Operand<T>]):Value<T>{return {tag:"BinaryOp",op,operands};},
+  Aggregate<T>(kind:{tag:"Tuple"},operands:IndexVec<FieldIdx,Operand<T>>):Value<T>{return {tag:"Aggregate",kind,operands};}
+};
+export class Constant<tcx>{
+  readonly tag="Constant";
+  constructor(readonly data:ConstOperand<tcx>){}
+}
 export type ThinVec<T>=T[];
 export class ThinVecFactory{static new<T>():T[]{return [];}};
 export const ThinVec=ThinVecFactory;
@@ -32,6 +57,7 @@ export class Either<L,R>{
   static Left<L,R>(value:L){return new Either<L,R>(value,null);}
   static Right<L,R>(value:R){return new Either<L,R>(null,value);}
   replace(other:Either<L,R>){this.l=other.l;this.r=other.r;}
+  is_left(){return this.l!==null;}
   as_ref(){return this;}
   as_mut(){return this;}
   left(){if(this.l===null)throw Error("unterminated block");return this.l;}
