@@ -4,7 +4,10 @@ export type {LitKindValue as LitKind} from "../output/rustc_ast/src/token.partia
 export type {Symbol,Option,Result,Box,usize,u16,char,bool,Variant} from "./compat";
 export {variant} from "./ast";
 export type FxHashMap<K,V>=Map<K,V>;
-export {Vec} from "./compat";
+// Give format arguments their own allocation site so Bun Native AOT
+// can track their fields separately from other vectors in the parser.
+export type Vec<T>=T[];
+export const Vec={new<T>():Vec<T>{return [];}};
 export const FxHashMap={default<K,V>():FxHashMap<K,V>{return new Map<K,V>();}};
 // Keep string payloads separate from the object payload of StmtKind.
 export function literal<T>(){

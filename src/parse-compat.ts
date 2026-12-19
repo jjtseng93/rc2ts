@@ -86,6 +86,9 @@ class FatalDiagnostic {
 }
 
 export const diagnostics={
+  DocCommentDoesNotDocumentAnything({span}:{span:Span,missing_comma:null}){
+    return {span,message:"E0585: found a documentation comment that doesn't document anything"};
+  },
   CrDocComment(span:Span,block:boolean){
     return {span,message:"bare CR not allowed in "+(block?"block ":"")+"doc-comment"};
   },
@@ -95,6 +98,9 @@ export class ParseSess {
   readonly attr_id_generator=AttrIdGenerator.new();
   dcx(){return this;}
   struct_span_fatal(span:Span,message:string){return new FatalDiagnostic(span,message);}
+  error_on_forbidden_inner_attr(span:Span):never {
+    return this.struct_span_fatal(span,"an inner attribute is not permitted in this context").emit_fatal();
+  }
   emit_err(diag:{span:Span,message:string}):never{
     return this.struct_span_fatal(diag.span,diag.message).emit_fatal();
   }

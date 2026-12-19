@@ -33,7 +33,7 @@ function project(name:string,b:Tokens) {
       b.slice(next,next+6).join("")==="letSome(item)=" && b.slice(otherwise,push).join("")==="else{break;};" &&
       b.slice(tail).join("")==="Ok((attrs,items,mod_spans))",b);
     const body=[...b.slice(0,start+1),...b.slice(next,open+1),...b.slice(rest-1)];
-    const code=[...bindings(b.slice(0,attr)),"let attrs: AttrVec = [];",...bindings(b.slice(post,loop)),
+    const code=[...bindings(b.slice(0,loop)),
       "for (;;) {","    let item = "+expr(b.slice(next+6,otherwise))+";","    if (item === None) break;",
       "    "+expr(b.slice(push,after-2))+";","}",
       "if ("+expr(b.slice(after+1,open))+") return err();",...bindings(b.slice(rest,tail)),
@@ -53,7 +53,7 @@ function project(name:string,b:Tokens) {
     const start=top(b,"let"),after=top(b,";",start)+1,call=top(b,";",after)+1;
     check(b.slice(start,after).join("")==="letattrs=self.parse_outer_attributes()?;",b);
     return {body:[...b.slice(start,after),...b.slice(call)],code:[
-      "if (self.check(exp.Pound)) return err();","let attrs: AttrVec = [];","return "+expr(b.slice(call))+";"]};
+      "if (self.check(exp.Pound)) return err();","let { attrs } = "+expr(b.slice(start+3,after-1))+";","return "+expr(b.slice(call))+";"]};
   }
   if(name==="parse_item_common") {
     const start=groupEnd(b,top(b,"{")),open=b.indexOf("{",start),found=top(b,"if",open+1);
@@ -63,14 +63,27 @@ function project(name:string,b:Tokens) {
       b.slice(found,yes).join("")==="ifletSome(kind)=kind" &&
       b.slice(ret,end-1).join("")==="returnOk((Some(item),Trailing::No,UsePreAttrPos::No));" &&
       b.slice(fallback).join("")==="Ok((None,Trailing::No,UsePreAttrPos::No))})",b.slice(start));
-    // The unexpanded, attribute-free path uses the result of the collection
-    // closure directly. Preserve the guard against a consumed, dangling pub.
-    const body=[...b.slice(start,yes+1),...b.slice(span,end),...b.slice(fallback)];
-    const code=["if (force_collect !== ForceCollect.No || attrs.length) return err();",
+    // The non-capturing path passes the attributes directly to the closure.
+    const recover=b.lastIndexOf("if",fallback);
+    check(b.slice(recover,fallback).join("")==="if!attrs_allowed{this.recover_attrs_no_item(&attrs)?;}",b.slice(recover));
+    const body=[...b.slice(start,yes+1),...b.slice(span,end),...b.slice(recover)];
+    const code=["if (force_collect !== ForceCollect.No) return err();",
       ...bindings(b.slice(open+1,found)),"if (kind !== None) {",
       ...bindings(b.slice(span,ret)).map(l=>"    "+l),"    return item;","}",
-      "if (vis.kind !== VisibilityKind.Inherited) return err();","return None;"];
+      "if (vis.kind !== VisibilityKind.Inherited) return err();",
+      "if (!attrs_allowed) this.recover_attrs_no_item(attrs);","return None;"];
     return {body,code};
+  }
+  if(name==="recover_attrs_no_item") {
+    const first=top(b,";")+1,open=top(b,"{",first),end=groupEnd(b,open);
+    const err=top(b,"let",end),stop=top(b,";",err)+1;
+    check(b.slice(0,first).join("")==="let([start@end]|[start,..,end])=attrselse{returnOk(());};" &&
+      b.slice(first,open).join("")==="letmsg=ifend.is_doc_comment()" && end===open+3 && b[open+1].startsWith('"') &&
+      b.slice(err,stop).join("")==="letmuterr=self.dcx().struct_span_err(end.span,msg);" && b.slice(-4).join("")==="Err(err)",b);
+    return {body:[...b.slice(0,first+3),b[open+1],...b.slice(err-1,stop),...b.slice(-4)],code:[
+      "if (!attrs.length) return;","let end = attrs[attrs.length - 1];",
+      "if (!end || !(\"span\" in end)) return err();","let msg = "+b[open+1]+";",
+      "let error = self.psess.dcx().struct_span_fatal(end.span, msg);","error.emit_fatal();"]};
   }
   if(name==="parse_item_kind") {
     const info=top(b,"let",top(b,";",top(b,";")+1)+1);
@@ -113,7 +126,7 @@ export async function itemFragment(input?:string) {
     'import { PResult, Box, Span, Option, None, ThinVec, err, DUMMY_NODE_ID } from "'+modulePath(target,resolve(import.meta.dir,"parser"))+'";',
     "","export class Parser extends Base {"
   ];
-  const names=new Set(["parse_crate_mod","parse_mod","parse_item","parse_item_","parse_item_common","parse_item_kind","parse_defaultness"]);
+  const names=new Set(["parse_crate_mod","parse_mod","parse_item","parse_item_","parse_item_common","parse_item_kind","recover_attrs_no_item","parse_defaultness"]);
   for(const impl of groups(t,"impl","Parser")) {
     const selected=[...names].filter(n=>groups(impl.body,"fn",n).length);
     if(!selected.length)continue;
@@ -129,7 +142,8 @@ export async function itemFragment(input?:string) {
       const {body,code}=project(name,m.body);
       source.push((visible?"pub(super) ":"")+head.join(" ")+" { "+body.join(" ")+" }");
       const type=(p:Tokens)=>p.join("").replace(/^&(?:mut)?/,"").replace("PResult<'a,","PResult<")
-        .replace("AttrWrapper","AttrVec").replace("ast::Crate","Crate").replace(/^bool$/,"boolean");
+        .replace("AttrWrapper","AttrVec").replace("[Attribute]","AttrVec").replace("()","void")
+        .replace("ast::Crate","Crate").replace(/^bool$/,"boolean");
       const result=type(head.slice(end+1)).replace("(AttrVec,ThinVec<Box<Item>>,ModSpans)",
         "{ attrs: AttrVec, items: ThinVec<Box<Item>>, spans: ModSpans }");
       out.push("    "+(visible||head[0]==="pub"?"public ":"")+name+"("+args.map(p=>tsName(p[0])+": "+type(p.slice(2))).join(", ")+"): "+result+" {",

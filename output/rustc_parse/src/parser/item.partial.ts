@@ -15,7 +15,7 @@ export class Parser extends Base {
     public parse_mod(term: ExpTokenPair): PResult<{ attrs: AttrVec, items: ThinVec<Box<Item>>, spans: ModSpans }> {
         let self = this;
         let lo = self.token.span;
-        let attrs: AttrVec = [];
+        let attrs = self.parse_inner_attributes();
         let post_attr_lo = self.token.span;
         let items:ThinVec<Box<Item>> = ThinVec.new();
         for (;;) {
@@ -38,12 +38,12 @@ export class Parser extends Base {
     parse_item_(fn_parse_mode: FnParseMode, force_collect: ForceCollect, const_block_items_allowed: AllowConstBlockItems): PResult<Option<Item>> {
         let self = this;
         if (self.check(exp.Pound)) return err();
-        let attrs: AttrVec = [];
+        let { attrs } = self.parse_outer_attributes();
         return self.parse_item_common(attrs, true, false, fn_parse_mode, force_collect, const_block_items_allowed);
     }
 
     public parse_item_common(attrs: AttrVec, mac_allowed: boolean, attrs_allowed: boolean, fn_parse_mode: FnParseMode, force_collect: ForceCollect, allow_const_block_items: AllowConstBlockItems): PResult<Option<Item>> {
-        if (force_collect !== ForceCollect.No || attrs.length) return err();
+        if (force_collect !== ForceCollect.No) return err();
         let lo = this.token.span;
         let vis = this.parse_visibility(FollowedByType.No);
         let def = this.parse_defaultness();
@@ -55,6 +55,7 @@ export class Parser extends Base {
             return item;
         }
         if (vis.kind !== VisibilityKind.Inherited) return err();
+        if (!attrs_allowed) this.recover_attrs_no_item(attrs);
         return None;
     }
 
@@ -66,6 +67,16 @@ export class Parser extends Base {
         let { ident, sig, generics, contract, body } = self.parse_fn(attrs, fn_parse_mode, lo, vis, $case);
         let info = ItemKind.Fn(Box.new({ defaultness, ident, sig, generics, contract, body, define_opaque: None, eii_impl: None }));
         return info;
+    }
+
+    recover_attrs_no_item(attrs: AttrVec): PResult<void> {
+        let self = this;
+        if (!attrs.length) return;
+        let end = attrs[attrs.length - 1];
+        if (!end || !("span" in end)) return err();
+        let msg = "expected item after doc comment";
+        let error = self.psess.dcx().struct_span_fatal(end.span, msg);
+        error.emit_fatal();
     }
 
     parse_defaultness(): Defaultness {

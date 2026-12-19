@@ -12,7 +12,7 @@ function check(ok:unknown,t:Tokens):asserts ok {
 
 export function expression(t:Tokens):string {
   if(t[0]==="exp" && t[1]==="!") return "exp."+t[3];
-  if(t.join("")==="self.token==token::Eof") return "self.token.kind === token.Eof";
+  if(/^self\.token==token::(Eof|CloseBrace)$/.test(t.join(""))) return "self.token.kind === token."+t.at(-1);
   if(t.join("")==="(attrs,tail)") return "{ attrs, block: tail }";
   if(t.at(-1)==="?") return expression(t.slice(0,-1));
   if(t[0]==="match") {
@@ -78,9 +78,22 @@ function project(name:string,b:Tokens) {
   const blockEnd=(from:number)=>groupEnd(b,top(b,"{",from));
   if(name==="parse_stmt_mac") return macroBody(b);
   if(name==="parse_block") {
-    const cond=top(b,"if");
-    check(b.slice(cond,cond+4).join("")==="iflet[..",b);
-    return [...b.slice(0,cond),...b.slice(blockEnd(cond))];
+    const cond=top(b,"if"),open=top(b,"{",cond),end=blockEnd(cond);
+    const error=top(b,"error_on_forbidden_inner_attr",open+1)-2;
+    check(b.slice(cond,open).join("")==="iflet[..,last]=&*attrs" &&
+      b.slice(error,end-1).join("").includes("InnerAttrForbiddenReason::InCodeBlock") &&
+      b.slice(error,error+8).join("")==="self.error_on_forbidden_inner_attr(last.span,",b);
+    return [...b.slice(0,open+1),...b.slice(error,error+7),")",";",...b.slice(end-1)];
+  }
+  if(name==="error_outer_attrs") {
+    const empty=blockEnd(0),last=top(b,";",empty)+1,err=top(b,"Err",last);
+    const open=top(b,"{",err+2);
+    check(b.slice(0,empty).join("")==="ifattrs.is_empty(){returnOk(());}" &&
+      b.slice(empty,last).join("")==="letattrs=attrs.take_for_recovery(self.psess);" &&
+      b.slice(last,open).join("")==="letlast=attrs.last().unwrap();Err(iflast.is_doc_comment()" &&
+      b.slice(open+1,groupEnd(b,open)-1).join("")===
+        "self.dcx().create_err(diagnostics::DocCommentDoesNotDocumentAnything{span:last.span,missing_comma:None,})",b);
+    return [...b.slice(0,empty),...b.slice(last,err+2),...b.slice(open+1,groupEnd(b,open)-1),")"];
   }
   if(name==="parse_block_common") {
     const brace=top(b,"if",blockEnd(0)),start=top(b,"match",brace),open=top(b,"{",start),end=groupEnd(b,open);
@@ -134,7 +147,9 @@ function project(name:string,b:Tokens) {
     const at=fallback.indexOf("parse_expr_res_after_attrs");
     const parse=fallback.slice(at-2,groupEnd(fallback,at+1)+1);
     check(parse.join("")==="this.parse_expr_res_after_attrs(restrictions,attrs)?" && mk>0,fallback);
-    const block=["let","e","=",...parse,";",...fallback.slice(mk)];
+    const closeBrace=fallback.slice(0,groupEnd(fallback,top(fallback,"{")));
+    check(closeBrace.join("")==="ifself.token==token::CloseBrace{self.error_outer_attrs(attrs.clone())?;}",fallback);
+    const block=[...closeBrace,"let","e","=",...parse,";",...fallback.slice(mk)];
     return [...b.slice(0,top(b,";")+1),...b.slice(attrs,first),...b.slice(guard,top(b,"&&",top(b,"&&",guard)+1)),
       "{",...call,"}","else",...b.slice(semi,blockEnd(semi)),"else","{",...block,"}"];
   }
@@ -144,6 +159,14 @@ function project(name:string,b:Tokens) {
 export function blockLines(t:Tokens,tail=true):string[] {
   const out:string[]=[];
   for(let i=0;i<t.length;) {
+    if(t[i]==="if" && t[i+1]==="let") {
+      const open=top(t,"{",i),end=groupEnd(t,open);
+      check(t.slice(i,open).join("")==="iflet[..,last]=&*attrs",t.slice(i));
+      out.push("if (attrs.length) {","    let last = attrs[attrs.length - 1];",
+        "    "+expression(t.slice(open+1,end-2)).replace("self.","self.psess.")+";","}");
+      i=end;
+      continue;
+    }
     if(t[i]==="match") {
       const start=top(t,"{",i),end=groupEnd(t,start);
       check(t.slice(i,start).join("")==="match&mutstmt.kind",t);
@@ -179,13 +202,13 @@ export function blockLines(t:Tokens,tail=true):string[] {
         out.push("let "+lhs[0]+" = (() => {",...blockLines(closure.slice(open+1,-1)).map(l=>"    "+l),"})();");
         continue;
       }
-      // No outer attributes or operators are supported in this subset.
+      // Operators still require the expression parser.
       if(rhs[2]==="parse_expr_res_after_attrs") out.push("let "+lhs[0]+" = self.parse_expr();");
       else if(lhs[0]==="expr" && rhs[2]==="parse_expr_dot_or_call_with") out.push("expr = "+expression(rhs)+";");
-      else if(lhs.join("")==="(attrs,block)") out.push("let { block } = "+expression(rhs)+";");
+      else if(lhs.join("")==="(attrs,block)") out.push("let { attrs, block } = "+expression(rhs)+";");
       else if(rhs.join("")==="ThinVec::new()") out.push("let "+lhs.join("")+" = [];");
-      else if(["self.parse_outer_attributes()?","self.parse_inner_attributes()?"].includes(rhs.join("")))
-        out.push("let "+lhs[0]+": AttrVec = [];");
+      else if(rhs.join("")==="self.parse_outer_attributes()?" && lhs.join("")==="attrs")
+        out.push("let { attrs } = "+expression(rhs)+";");
       else out.push("let "+lhs.join("")+" = "+expression(rhs)+";");
     } else if(stmt[0]==="return") {
       if(stmt[1]==="Ok" && stmt[3]==="(") {
@@ -195,7 +218,7 @@ export function blockLines(t:Tokens,tail=true):string[] {
       } else if(stmt[3]==="error_block_no_opening_brace") out.push('throw SyntaxError("expected opening brace");');
       else out.push("return "+expression(stmt.slice(1))+";");
     } else if(stmt.join("")==="self.current_closure.take()") out.push("self.current_closure = null;");
-    else if(stmt.join("")==="self.error_outer_attrs(attrs)?") out.push("if (attrs.length) unsupported();");
+    else if(stmt.join("")==="self.error_outer_attrs(attrs.clone())?") out.push("self.error_outer_attrs(attrs);");
     else if(at<stmt.length) out.push(expression(stmt.slice(0,at))+" = "+expression(stmt.slice(at+1))+";");
     else out.push((end===t.length && tail?"return ":"")+expression(stmt)+";");
   }
@@ -213,11 +236,15 @@ function render(fn:ReturnType<typeof item>,source:string[],visible:boolean) {
     return p[0]+": "+p.slice(2).join("").replace(/^ast::/,"").replace(/^bool$/,"boolean").replace("AttrWrapper","AttrVec");
   });
   const result=head.slice(end+1).join("").replace(/^PResult<'a,(.*)>$/,"PResult<$1>")
-    .replace("(AttrVec,Box<Block>)","{ attrs: AttrVec, block: Box<Block> }");
+    .replace("(AttrVec,Box<Block>)","{ attrs: AttrVec, block: Box<Block> }").replace("PResult<()>","PResult<void>");
   const lines=[(visible||start?"public ":"")+name+"("+args.join(", ")+"): "+result+" {"];
   if(body.includes("self") || body.includes("this")) lines.push("let self = this;");
   if(name==="parse_stmt_without_recovery") lines.push("if (self.capture_cfg || force_collect === ForceCollect.Yes) unsupported();");
-  lines.push(...blockLines(body));
+  if(name==="error_outer_attrs") lines.push("if (!attrs.length) return;",
+    "let last = attrs[attrs.length - 1];",
+    "if (!last || !(\"span\" in last)) unsupported();",
+    "self.psess.emit_err(diagnostics.DocCommentDoesNotDocumentAnything({ span: last.span, missing_comma: null }));");
+  else lines.push(...blockLines(body));
 
   if(name==="parse_full_stmt") lines.splice(3,0,'if (stmt.kind.tag === "Expr" && stmt.kind.expr.kind.tag !== "Block" && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();');
   source.push(head.join(" ")+" { "+body.join(" ")+" }");
@@ -235,19 +262,19 @@ export async function stmtFragment(input?:string) {
   }
   const t=rustTokens(input??await Bun.file(file).text()),impl=item(t,"impl","Parser");
   const source=["use rustc_ast::token::{self,Delimiter};use rustc_ast::{self as ast,AttrVec,Block,BlockCheckMode,DUMMY_NODE_ID,MacCall,MacCallStmt,MacStmtStyle,Stmt,StmtKind};",
-    "use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::{AttrWrapper,ForceCollect,Parser,Trailing,UsePreAttrPos};use super::path::PathStyle;use super::diagnostics::AttemptLocalParseRecovery;use crate::exp;",impl.head.join(" ")+" {"];
+    "use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::{AttrWrapper,ForceCollect,Parser,Trailing,UsePreAttrPos};use super::path::PathStyle;use super::diagnostics::AttemptLocalParseRecovery;use crate::diagnostics;use crate::exp;",impl.head.join(" ")+" {"];
   const out=[
     'import { TokenKind as token, Delimiter } from "'+path("TokenKind","Delimiter")+'";',
     'import { Path, AttrVec, Block, BlockCheckMode, ExprKind, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "'+
       path("MacCall","MacCallStmt","Block","Stmt","StmtKind","MacStmtStyle","BlockCheckMode")+'";',
-    'import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    'import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported, diagnostics } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { PathStyle } from "'+path("PathStyle")+'";',
-    'import { Parser as Base } from "./expr.partial";',
+    'import { Parser as Base } from "./attr.partial";',
     'import { ForceCollect } from "'+path("ForceCollect")+'";',
     'import { AttemptLocalParseRecovery } from "'+path("AttemptLocalParseRecovery")+'";',
     'import { exp } from "'+path("exp")+'";',"","export class Parser extends Base {",
   ];
-  for(const name of ["parse_stmt_without_recovery","parse_stmt_path_start","parse_stmt_mac","parse_block",
+  for(const name of ["parse_stmt_without_recovery","parse_stmt_path_start","error_outer_attrs","parse_stmt_mac","parse_block",
     "parse_inner_attrs_and_block","parse_block_common","parse_block_tail","parse_full_stmt","mk_block","mk_stmt"]) {
     const i=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);
     const visible=impl.body.slice(i-4,i).join("")==="pub(super)";

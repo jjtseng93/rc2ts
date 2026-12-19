@@ -1,8 +1,8 @@
 import { TokenKind as token, Delimiter } from "../../../rustc_ast/src/token.partial";
 import { Path, AttrVec, Block, BlockCheckMode, ExprKind, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "../../../rustc_ast/src/ast.partial";
-import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported } from "../../../../src/ast";
+import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported, diagnostics } from "../../../../src/ast";
 import { PathStyle } from "./path.partial";
-import { Parser as Base } from "./expr.partial";
+import { Parser as Base } from "./attr.partial";
 import { ForceCollect } from "./mod.partial";
 import { AttemptLocalParseRecovery } from "./diagnostics.partial";
 import { exp } from "./token_type.partial";
@@ -12,14 +12,17 @@ export class Parser extends Base {
         let self = this;
         if (self.capture_cfg || force_collect === ForceCollect.Yes) unsupported();
         self.current_closure = null;
-        let attrs: AttrVec = [];
+        let { attrs } = self.parse_outer_attributes();
         let lo = self.token.span;
         if (self.check_path() && !self.token.is_qpath_start()) {
             return self.parse_stmt_path_start(lo, attrs);
         }
         if (self.eat(exp.Semi)) {
-            if (attrs.length) unsupported();
+            self.error_outer_attrs(attrs);
             return self.mk_stmt(lo, StmtKind.Empty);
+        }
+        if (self.token.kind === token.CloseBrace) {
+            self.error_outer_attrs(attrs);
         }
         let e = self.parse_expr();
         return self.mk_stmt(Span.to(lo, e.span), StmtKind.Expr(e));
@@ -39,6 +42,13 @@ export class Parser extends Base {
         })();
         return Ok(stmt);
     }
+    error_outer_attrs(attrs: AttrVec): PResult<void> {
+        let self = this;
+        if (!attrs.length) return;
+        let last = attrs[attrs.length - 1];
+        if (!last || !("span" in last)) unsupported();
+        self.psess.emit_err(diagnostics.DocCommentDoesNotDocumentAnything({ span: last.span, missing_comma: null }));
+    }
     parse_stmt_mac(lo: Span, attrs: AttrVec, path: Path): PResult<Stmt> {
         let self = this;
         let args = self.parse_delim_args();
@@ -51,7 +61,11 @@ export class Parser extends Base {
     }
     public parse_block(): PResult<Box<Block>> {
         let self = this;
-        let { block } = self.parse_inner_attrs_and_block(null);
+        let { attrs, block } = self.parse_inner_attrs_and_block(null);
+        if (attrs.length) {
+            let last = attrs[attrs.length - 1];
+            self.psess.error_on_forbidden_inner_attr(last.span);
+        }
         return Ok(block);
     }
     public parse_inner_attrs_and_block(loop_header: Option<Span>): PResult<{ attrs: AttrVec, block: Box<Block> }> {
@@ -63,7 +77,7 @@ export class Parser extends Base {
         if (!self.eat(exp.OpenBrace)) {
             throw SyntaxError("expected opening brace");
         }
-        let attrs: AttrVec = [];
+        let attrs = self.parse_inner_attributes();
         let tail = self.parse_block_tail(lo, blk_mode, AttemptLocalParseRecovery.Yes);
         return Ok({ attrs, block: tail });
     }

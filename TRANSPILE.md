@@ -4676,3 +4676,9 @@ rustc_lexer/src/lib.rs 片段相似度 60.42%，獨立游標測試的子片段 6
 rustc_ast/src/attr/mod.rs 新增 AttrIdGenerator 和 mk_doc_comment 片段。直接展開 JS 計數器只有 52.51%，改以既有的原子型別介面保留 new、fetch_add、Ordering.Relaxed 與 AttrId.from_u32 後為 60.12%。每個 ParseSess 有獨立的 32 位元計數器。Bun 對 SharedArrayBuffer 建構有 1 cause，在目前單一執行緒、未跨 Worker 共用 ParseSess 的情況下，採用 Uint32Array(1) 搭配 Atomics.add。若日後跨 Worker 共用 session，需加上共用儲存。使用共用的 None 匯出避免 token 規則在載入屬性模組時提前讀取未初始化的值。
 
 Linux ARM64 的新片段、實際產生屬性的探針、src/rustc.ts 和 driver 整合探針均為 0 causes。34 項測試通過，包含不同 session 的 ID、溢位與未正規化的 UTF-8 字串。
+
+## 註解 · 文件屬性接上 parser
+
+新增 rustc_parse/src/parser/attr.rs 的文件註解分支，從上游取出兩個屬性迴圈、樣式判斷、E0753 與 mk_doc_comment 呼叫。將 if let 的 tuple 解構與型別判斷放在同一處，沿用三個 Rust 綁定名。只保留未啟用 token capture 的 AttrWrapper 欄位。crate、函式、函式內層及巨集陳述式均接收對應的屬性。錯置內層文件註解、沒有後續 item 的外層註解與區塊尾端的 E0585 均會阻止編譯。一般屬性、延後捕捉、文件產生及 lint 警告仍未涵蓋。
+
+改成直接跳出迴圈時 attr.rs 只有 46.95%，保留樣式判斷、None 分支、start_pos 與 tuple 呼叫後為 63.54%。item.rs 63.44%，stmt.rs 61.96%。Bun 將問題歸到 token_joint_hidden，但 explain 的 uses 指向讀取註解欄位。調整匹配後另有兩個格式化參數的原因，改由格式化用的 Vec.new 單獨配置陣列解決，保留上游的格式化呼叫。83 項相關測試通過。上述輸出、格式化 AST、src/rustc.ts、driver、lexer 和 parse 探針均為 0 causes。額外的 tests/parser-aot.ts 與 tests/cursor-aot.ts 目前各有 1 cause，兩者在 df272da 分別為 2 與 1，後續檢查 TokenTree 的欄位推斷。

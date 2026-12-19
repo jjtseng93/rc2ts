@@ -67,8 +67,102 @@ export async function attrFragment(input?:string) {
   return fragmentResult(path,source.join("\n"),out.join("\n"));
 }
 
+// Select the DocComment branch of each attribute loop. The omitted Pound
+// branch and lazy token capture need the general attribute parser.
+function docLoop(body:Tokens,outer:boolean) {
+  const name=outer?"parse_outer_attributes":"parse_inner_attributes";
+  const {head,body:b}=item(body,"fn",name);
+  const attrs=outer?"outer_attrs":"attrs";
+  const init=b.slice(0,top(b,";")+1),loop=top(b,"loop");
+  check(init.join("")==="letmut"+attrs+"=ast::AttrVec::new();" && b[loop+1]==="{",b);
+  const done=groupEnd(b,loop+1),row=b.slice(loop+2,done-1);
+  const decl=top(row,"attr")-1,doc=groupEnd(row,top(row,"{",decl))+1;
+  const open=top(row,"{",doc),end=groupEnd(row,open);
+  check(row.slice(decl,decl+3).join("")==="letattr=" && row[doc-1]==="else" &&
+    row.slice(doc,open).join("")==="iflettoken::DocComment(comment_kind,attr_style,data)=self.token.kind",row);
+  const arm=row.slice(open+1,end-1),guard=top(arm,"{"),after=groupEnd(arm,guard);
+  check(arm.slice(0,guard).join("")==="ifattr_style"+(outer?"!=ast::AttrStyle::Outer":"==ast::AttrStyle::Inner"),arm);
+  const pos=outer?b.slice(top(b,"start_pos")-1,loop):[];
+  check(!outer || pos.join("")==="letstart_pos=self.num_bump_calls;",b);
+  const selected=[...init,...pos,...b.slice(loop,loop+2),...row.slice(decl,decl+3),...row.slice(doc,open+1)];
+  const lines=[
+    "    "+(outer?"":"public ")+name+"(): PResult<"+(outer?"AttrWrapper":"ast.AttrVec")+"> {",
+    "        let self = this;",
+    "        let "+attrs+": ast.AttrVec = [];",
+    ...(outer?["        let start_pos = "+expression(pos.slice(3,-1))+";"]:[]),
+    "        for (;;) {",
+    "            let attr = token.DocComment(self.token.kind, (comment_kind, attr_style, data) => {",
+  ];
+  if(outer) {
+    const annotate=top(arm,"if",guard+1),emit=groupEnd(arm,top(arm,"{",annotate));
+    const diagnostic=arm.slice(guard+1,annotate);
+    const msg=diagnostic[diagnostic.indexOf("msg")+3],code=diagnostic[diagnostic.indexOf("code")+2];
+    check(msg?.startsWith('"') && /^E\d{4}$/.test(code) && diagnostic.join("")===
+      "letspan=self.token.span;letmuterr=self.dcx().struct_span_err(span,msg!("+msg+"));err.code("+code+");" &&
+      arm.slice(emit,after).join("")==="err.emit();}",arm);
+    selected.push(...arm.slice(0,annotate),...arm.slice(emit,after));
+    lines.push("                if (attr_style !== ast.AttrStyle.Outer) {",
+      "                    let span = self.token.span;",
+      "                    let err = self.psess.dcx().struct_span_fatal(span, "+msg+");",
+      "                    err.code("+JSON.stringify(code)+");",
+      "                    err.emit_fatal();",
+      "                }");
+  } else {
+    check(arm.slice(after).join("")==="else{None}",arm);
+    selected.push(...arm.slice(0,guard+1));
+    lines.push("                if (attr_style === ast.AttrStyle.Inner) {");
+  }
+  const consumed=outer?arm.slice(after):arm.slice(guard+1,after-1);
+  const bump=top(consumed,";"),some=top(consumed,"Some");
+  check(consumed.slice(0,bump).join("")==="self.bump()" &&
+    consumed.slice(bump+1,some).join("")===(outer?"just_parsed_doc_comment=true;":"") &&
+    consumed.slice(some,some+6).join("")==="Some(attr::mk_doc_comment(",consumed);
+  const args=parts(consumed.slice(some+6,-2));
+  check(args.length===5 && args[0].join("")==="&self.psess.attr_id_generator" &&
+    args[1].join("")==="comment_kind" && args[2].join("")===(outer?"ast::AttrStyle::Outer":"attr_style") &&
+    args[3].join("")==="data" && args[4].join("")==="self.prev_token.span",consumed);
+  selected.push(...consumed.slice(0,bump+1),...consumed.slice(some));
+  if(!outer) selected.push(...arm.slice(after-1));
+  const push=top(row,"{",end+5);
+  check(row.slice(end-1,push+1).join("")==="}else{None};ifletSome(attr)=attr{",row.slice(end));
+  const tail=outer?push+1:groupEnd(row,top(row,"{",push+1));
+  const store=outer?"ifattr.style==ast::AttrStyle::Outer{outer_attrs.push(attr);}":"attrs.push(attr);";
+  check(row.slice(tail).join("")===store+"}else{break;}" &&
+    b.slice(done).join("")===(outer?"Ok(AttrWrapper::new(outer_attrs,start_pos))":"Ok(attrs)"),row.slice(tail));
+  selected.push(...row.slice(end-1,push+1),...row.slice(tail),...b.slice(done-1));
+  const indent=" ".repeat(outer?16:20);
+  lines.push(indent+expression(consumed.slice(0,bump))+";",
+    indent+"return Some(mk_doc_comment(",
+    ...args.map(a=>indent+"    "+expression(a[0]==="&"?a.slice(1):a)+","),
+    indent+"));",
+    ...(outer?[]:["                }","                return None;"]),
+    "            });",
+    "            if (attr !== None) {",
+    "                "+(outer?"if (attr.style === ast.AttrStyle.Outer) ":"")+attrs+".push(attr);",
+    "            } else {","                break;","            }",
+    "        }","        return Ok("+(outer?"{ attrs: outer_attrs, start_pos }":attrs)+");","    }");
+  return {source:[...head,"{",...selected,"}"].join(" "),lines};
+}
+
+export async function parserAttrFragment(input?:string) {
+  const path="rustc_parse/src/parser/attr",t=await fragmentSource(path,input);
+  const {from,host}=paths(path);
+  check(from("ast::AttrStyle")===from("ast::AttrVec") &&
+    from("token::TokenKind")===from("ast::token::TokenKind") &&
+    from("attr::mk_doc_comment")===from("ast::attr::mk_doc_comment"),["rustc_ast","attr"]);
+  const impl=item(t,"impl","Parser"),outer=docLoop(impl.body,true),inner=docLoop(impl.body,false);
+  const source=[...macroUses(t,["ast","self","attr","PResult","msg","AttrWrapper","Parser"]),
+    impl.head.join(" ")+" {",outer.source,inner.source,"}"];
+  const out=[
+    'import { ast, token, mk_doc_comment, PResult, AttrWrapper, Parser as Base, Some, None, Ok } from "'+host("attr")+'";',"",
+    "export class Parser extends Base {",...outer.lines,"",...inner.lines,"}","",
+  ];
+  return fragmentResult(path,source.join("\n"),out.join("\n"));
+}
+
 if(import.meta.main) {
-  const {target,ts,report}=await attrFragment();
-  console.log(report);
-  await Bun.write(target,ts);
+  for(const {target,ts,report} of [await attrFragment(),await parserAttrFragment()]) {
+    console.log(report);
+    await Bun.write(target,ts);
+  }
 }
