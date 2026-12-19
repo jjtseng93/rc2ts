@@ -100,7 +100,7 @@ export async function thirCxFragment(kind:"block"|"expr"|"mod",input?:string){
   check(glob>0,t);
   source.push(t.slice(glob-3,glob+4).join(" "));
   const impl=item(t,"impl","ThirBuildCx");
-  const imports=kind==="block"?"hir, region, BlockId, BlockSafety, Box, StmtId, StmtKind, Base, invalid":kind==="expr"?"hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box":"LocalDefId, TyCtxt, Thir, BodyTy, Result, Ok, Steal, ErrorGuaranteed, ExprId, TypeckResults";
+  const imports=kind==="block"?"hir, region, BlockId, BlockSafety, Box, StmtId, StmtKind, Base, invalid":kind==="expr"?"Definition, hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box":"LocalDefId, TyCtxt, Thir, BodyTy, Result, Ok, Steal, ErrorGuaranteed, ExprId, TypeckResults";
   const body=kind==="block"?blocks(impl,source):kind==="mod"?context(t,source):expressions(impl,source);
   const ts='import { '+imports+' } from "'+modulePath(target,resolve(import.meta.dir,"thir-cx"))+'";\n\n'+body+"\n";
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
@@ -210,7 +210,7 @@ export class ThirBuildCx<tcx> extends Base<tcx> {
 
     convert_path(hir_id: hir.HirId, temp_scope_id: hir.ItemLocalId, span: Span, res: Res): ExprKind<tcx> {
         let self = this;
-        if (res.tag !== "Def") throw SyntaxError();
+        if (!(res instanceof Definition)) throw SyntaxError();
         if (res.kind === "Fn" || res.kind === "AssocFn") {
             let user_ty = self.user_args_applied_to_res(hir_id, res);
             return ExprKind.ZstLiteral({ user_ty });

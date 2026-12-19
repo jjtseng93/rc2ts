@@ -25,12 +25,16 @@ export type GenericParamKind<hir>=never;
 export type WherePredicateKind<hir>=never;
 
 // Keep payloads in distinct slots, with a uniform layout within each union.
+export class BindingPat<A,B,C,D> {
+  readonly tag="Binding" as const;
+  constructor(readonly annotation:A,readonly binding_id:B,readonly ident:C,readonly sub:D){}
+}
 export const Kind={
   Tup<T>(){return (tuple:T)=>expression("Tup" as const,null,null,null,null,null,null,null,null,null,null,null,tuple);},
   Let<A>(){return (local:A)=>({tag:"Let" as const,statement:null,local});},
-  Binding<A,B,C,D>(){return (annotation:A,binding_id:B,ident:C,sub:D)=>({tag:"Binding" as const,annotation,binding_id,ident,sub});},
+  Binding<A,B,C,D>(){return (annotation:A,binding_id:B,ident:C,sub:D)=>new BindingPat(annotation,binding_id,ident,sub);},
   Binary<A,B,C>(){return (op:A,lhs:B,rhs:C)=>expression("Binary" as const,null,null,null,null,null,null,op,lhs,rhs,null,null,null);},
-  Unary<A,B>(){return (op:A,operand:B)=>expression("Unary" as const,null,null,null,null,null,null,op,null,null,operand,null,null);},
+  Unary<A,B>(){return (op:A,operand:B)=>expression("Unary" as const,null,null,null,null,null,null,null,null,null,operand,null,null,op);},
   Assign<A,B,C>(){return (lhs:A,rhs:B,span:C)=>expression("Assign" as const,null,null,null,null,null,null,null,lhs,rhs,null,span,null);},
   AssignOp<A,B,C>(){return (op:A,lhs:B,rhs:C)=>expression("AssignOp" as const,null,null,null,null,null,null,op,lhs,rhs,null,null,null);},
   Infer(){return ()=>expression("Infer" as const,null,null,null,null,null,null,null,null,null,null,null,null);},
@@ -47,9 +51,9 @@ export const Kind={
 // Match UnsafeBlock's field positions for native access to either variant.
 export function unit<K extends string>(tag:K){return {tag,source:null};}
 
-function expression<K,L,P,C,A,B,D,O,X,Y,U,S,T>(
+function expression<K,L,P,C,A,B,D,O,X,Y,U,S,T,N=null>(
   tag:K,literal:L,path:P,callee:C,args:A,block:B,label:D,
-  op:O,lhs:X,rhs:Y,operand:U,span:S,tuple:T,
+  op:O,lhs:X,rhs:Y,operand:U,span:S,tuple:T,unop:N=null as N,
 ){
-  return {tag,literal,path,callee,args,block,label,op,lhs,rhs,operand,span,tuple};
+  return {tag,literal,path,callee,args,block,label,op,lhs,rhs,operand,span,tuple,unop};
 }

@@ -1,4 +1,4 @@
-import { hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box } from "../../../../../src/thir-cx";
+import { Definition, hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box } from "../../../../../src/thir-cx";
 
 import { ThirBuildCx as Base } from "./block.partial";
 
@@ -57,7 +57,7 @@ export class ThirBuildCx<tcx> extends Base<tcx> {
 
     convert_path(hir_id: hir.HirId, temp_scope_id: hir.ItemLocalId, span: Span, res: Res): ExprKind<tcx> {
         let self = this;
-        if (res.tag !== "Def") throw SyntaxError();
+        if (!(res instanceof Definition)) throw SyntaxError();
         if (res.kind === "Fn" || res.kind === "AssocFn") {
             let user_ty = self.user_args_applied_to_res(hir_id, res);
             return ExprKind.ZstLiteral({ user_ty });

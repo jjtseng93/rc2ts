@@ -4814,3 +4814,9 @@ rustc_ast 的 LitKind 擴充到 Int、Float、Bool。用 rustc_span 的 sym 與�
 格式巨集沿用上游 expand_format_args。無引數時仍呼叫 from_str。帶引數時建構 Arguments::new 的 bytecode 和依來源順序求值的 HIR tuple。格式化特徵與引數位置依上游 argmap 去重，先把對照附在 ByteSymbol 上，等 libcore 載入再接正式的 Argument 建構器。格式編碼涵蓋旗標與寬度等欄位，後端仍須明確檢查可用的規格。
 
 格式片段從 59.70% 到 60.68%。Buffer.from 及混合陣列在整合探針造成 636 個 causes，改走與 lexer 相同的 TextEncoder 原生 API，加上專用位元組向量及集中設定 opcode。ast.rs 60.15%，lowering/expr.rs 61.75%。三份產物及三個整合入口均為 0 causes。47 項測試通過，含 65,535 位元組附近的 emoji 分段、重複索引與不同格式共用同一引數。
+
+## Phase 2 · HIR 型別檢查與基本推導
+
+在 TyCtxt.typeck 執行 rustc_hir_typeck 的宣告、語句、區塊、呼叫、運算式和數值回退流程。區域變數依 HirId 連到可合併的型別變數，後續使用能約束先前未註記的型別。整數和浮點數分別回退到 i32、f64。內建運算依照 op.rs 的分類檢查，賦值另檢查已初始化和可變性。暫以 std 輸出函式及 fmt::Arguments 的已知簽名代替外部 crate 的型別資訊。支援純量的範圍內會先檢查負號與運算子，不包含一般 trait 求解、借用檢查或分支間的資料流分析。
+
+最初的 checks 只轉了部分字面值和宣告，47.83%。補足位元組陣列、區塊結果合併、實際引數檢查後 60.22%。op.rs 70.63%，callee.rs 62.95%，expr.rs 65.30%，fallback.rs 74.36%，THIR cx/expr.rs 61.96%。整合 AOT 從 13 個 causes 降到 0。HIR 獨立儲存一元數字代碼與帶跨度的二元運算，使用 Scalar、BindingPat、Definition 及型別變數的實際資料形狀檢查。THIR 原生探針也對 Scalar 做檢查。六個翻譯檔、編譯器與 driver、thir、hir、lower、expr 探針均 0 causes。27 項測試、425 個斷言通過。驗收範例此時能推導出兩個 i32，後續仍需在 THIR、MIR、LLVM 實作這些節點。

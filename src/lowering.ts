@@ -13,7 +13,11 @@ export class Definition {
   readonly tag="Def" as const;
   constructor(readonly kind:string,readonly id:string){}
 }
-export class Primitive{readonly tag="PrimTy" as const;constructor(readonly name:string){}}
+export class Primitive {
+  readonly tag="PrimTy" as const;
+  readonly name:string;
+  constructor(name:string){this.name=String(name);}
+}
 export class Failure {readonly tag="Err" as const;}
 export class Binding<T>{readonly tag="Local" as const;constructor(readonly id:T){}}
 export const Res={
