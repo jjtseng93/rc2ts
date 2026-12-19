@@ -16,7 +16,7 @@ function bundle(src=code,version="1.0.0") {
       span:{filename:"/target/build/data/out/codes.rs",begin:[1,1],end:[1,30]}}},
     paths:{2:{crate_id:0,path:path.split("::"),kind:"enum"}}};
   return publishedBundle("data","1.0.0",["codes.rs"],async url=>url.endsWith("/json")
-    ? new Response(Bun.zstdCompressSync(JSON.stringify(doc))) : new Response(html(src)));
+    ? new Response(new Uint8Array(Bun.zstdCompressSync(JSON.stringify(doc)))) : new Response(html(src)));
 }
 
 test("rustdoc source preserves escaped syntax, Unicode and digits and rejects missing lines",async()=>{
