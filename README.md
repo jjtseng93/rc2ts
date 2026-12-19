@@ -125,15 +125,18 @@ hello.rs → rustc.ts
 
 [頂層 CLI](rustc.ts) 呼叫[編譯核心](src/rustc.ts)，由手寫的相容層串接 `output/` 中已翻譯的 rustc 模組。上游的 `rustc_driver::main()` 尚未完整翻譯。各階段的檢查方式見[開發指南](DEVELOPMENT.md#用翻譯後的-rustc-編譯-hello-world)。
 
+## Roadmap
+
+最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。下一階段要讓上游入口和 driver 接管現有的 Hello World 編譯流程。各階段的工作清單與驗收條件見 [ROADMAP.md](ROADMAP.md)。
+
 ## 專案目標
 
 - **跨 CPU 架構支援**。ARM64 和 x64 都要能使用翻譯器。預設依 Bun 執行環境選擇 Rust 的目標架構，並讓兩種架構的匯入與條件編譯各自接受測試。
 - **必須用純 Bun 實作從 `.rs` 到 `.ts` 的完整翻譯流程**，從解析 Rust 原始碼到產生 TypeScript 都不得依賴 Cargo、rustc 或其他外部工具。
 - **完整保留 UTF-8 與 emoji 支援，優先級極高**。翻譯器和翻譯後的 rustc 都必須保留中文、emoji（含膚色修飾符與零寬連接符組成的序列）等 Unicode 內容。遵循 Rust 語意，以 UTF-8 位元組計算位置與長度，按 Unicode 純量值迭代 `char`。位元組搜尋須支援所有 `u8` 值，字串切片須檢查 UTF-8 字元邊界。不得為了 AOT 效能或相似度而將支援範圍縮限為 ASCII。
-- 最終能將 Rust 編譯器 `rustc` 本身翻譯成 TypeScript。
-- **以 Bun Native AOT 最佳化翻譯產物**。用 `bun compile --no-script --explain=json` 建置原生執行檔，對照相同輸入的執行結果與報告，優先減少熱路徑上的動態查名、未知呼叫和需要執行期檢查的存取。記錄 `causes` 及其來源，避免把測試程式的成本算進翻譯結果。
-- **每個 rustc 檔案的相似度至少 60%**。比對前排除雙方的註解與空白，以及 Rust 的外部屬性 `#[...]`、內部屬性 `#![...]`。以 Levenshtein 編輯距離除以較長一方的字元數，再從 1 扣掉此比例。低於門檻時停止，不寫入該檔。屬性仍須在翻譯時處理。
-- 盡量保留 Rust 的命名、型別與程式結構。優先用 TypeScript 的 `type` 宣告補足型別，保留原有呼叫形式，在 [共用相容層](src/compat.ts) 優先使用 Bun 內建功能補足缺少的行為。只有在語法無法直接保留時，才改用 TypeScript 原生寫法。
+- **忠實翻譯 rustc 核心演算法**。保留 Rust 名稱、型別、控制流程與呼叫形式，缺少的型別優先以 TypeScript 的 `type` 補足。完整翻譯與局部翻譯分別以整檔及對應片段檢查相似度，門檻為 60%。
+- **主機端優先使用 Bun 內建 API**。集合、檔案、記憶體管理和工具調度可由[相容層](src/compat.ts)或原生 API 實作，依語意與效能驗收，無需比對原始碼相似度。目標程式使用的標準庫則規劃直接編譯官方 Rust 來源。詳見[實作策略](ROADMAP.md#實作策略)。
+- **以 Bun Native AOT 最佳化編譯路徑**。用 `bun compile --no-script --explain=json` 檢查翻譯產物與編譯核心，要求 `causes = 0`。翻譯器、完整 CLI 和主機端實作分開評估，詳見[品質門檻](ROADMAP.md#品質門檻)。
 
 ## 更新與重新翻譯 rustc
 
