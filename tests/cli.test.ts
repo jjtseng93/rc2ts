@@ -148,6 +148,25 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
     await Bun.write(join(other,"hello.rs"),await readmeHello());
     expect(native("hello.rs","--emit=llvm-ir=-")).toBe(await compileRust(input)+"\n");
     expect(native("hello.rs","--emit=ts=-")).toBe(run(cwd,[input,"--emit=ts=-"]));
+    await Bun.write(join(other,"arithmetic.rs"),Bun.file(resolve(import.meta.dir,"../examples/arithmetic.rs")));
+    await Bun.write(join(other,"mixed.rs"),`fn main() {
+      /* 🦀 */ let mut 金額 = 15u32;
+      金額 *= 2;
+      let x: f64 = 8.25 % 3.0;
+      let ok = 金額 >= 30 && x <= 2.25;
+      let label = "🚀成功";
+      println!("{label:.1} {金額} {x:.2} {ok}");
+    }`);
+    for(const source of ["arithmetic.rs","mixed.rs"]){
+      for(const emit of ["--emit=mir=-","--emit=llvm-ir=-"]){
+        expect(native(source,emit)).toBe(run(other,[source,emit]));
+      }
+    }
+    await Bun.write(join(other,"bad.rs"),'fn main(){let a=10;let b=false;println!("{}",a+b);}');
+    expect(()=>native("bad.rs","--emit=llvm-ir")).toThrow("E0277");
+    await Bun.write(join(other,"bad.rs"),'fn main(){let x: u8 = 255;let _ = x+1;}');
+    expect(()=>native("bad.rs","--emit=mir")).toThrow("arithmetic_overflow");
+    expect(await Bun.file(join(other,"bad.mir")).exists()).toBeFalse();
     await Bun.write(join(other,"doc.rs"),commented);
     native("doc.rs","--emit=ts,llvm-ir");
     for(const [kind,ext] of [["llvm-ir","ll"],["ts","ts"]]){
@@ -170,6 +189,13 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
       const exe=Bun.spawnSync([join(other,"doc")]);
       expect(exe.exitCode).toBe(0);
       expect(exe.stdout.equals(js.stdout)).toBeTrue();
+      for(const [name,expected] of [["arithmetic","30\n"],["mixed","🚀 30 2.25 true\n"]]){
+        const build=Bun.spawnSync([bin,name+".rs"],{cwd:other});
+        if(build.exitCode)throw Error(build.stderr.toString());
+        const result=Bun.spawnSync([join(other,name)]);
+        expect(result.exitCode).toBe(0);
+        expect(result.stdout.toString()).toBe(expected);
+      }
     }
   }finally{
     rmSync(cwd,{recursive:true,force:true});

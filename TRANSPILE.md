@@ -4940,3 +4940,7 @@ Linux ARM64 上，兩個探針的 JIT 與原生執行結果分別相同，兩者
 比對官方 rustc 發現 `{:.2}` 套在 `true` 上應輸出 `tr`。原先布林會忽略精度，字串只有不帶寬度和精度的 Display。已在目標端格式化相容層加入 `@fmt.str_prefix`，依合法 UTF-8 的首位元組逐一走訪 Unicode 純量值。回傳的切片記錄位元組長度，補齊欄寬另依純量數量計算。直接輸出時略過掃描。`{:x?}`、`{:X?}` 的進位設定只作用於整數，浮點仍使用 Debug。
 
 中文、組合附標、膚色修飾符、零寬連接符、旗幟、NUL、空字串、零精度和變數重新賦值的輸出皆和官方 rustc 逐位元組一致。10 項 [Phase 2 執行測試](tests/phase2.test.ts) 通過，新增的文字範例在 Clang -O0 和 -O2 都通過。編譯核心和 driver 的原生 AOT 皆為 0 causes。尚未提供字串的 Debug 跳脫和動態寬度、精度。
+
+## Phase 2 · 獨立版 rustc 的 CLI 回歸測試
+
+[CLI 測試](tests/cli.test.ts) 將 `--build-aot` 建出的執行檔搬到新目錄，清空 PATH 後，逐位元組比對 JIT 與 AOT 的 MIR、LLVM IR。涵蓋 `examples/arithmetic.rs`、中文區域變數、重複賦值、浮點餘數、短路比較及 Unicode 精度。型別錯誤與編譯期溢位均會失敗，沒有寫出目標檔。提供 Clang 後兩個程式分別印出 `30` 和 `🚀 30 2.25 true`。6 項測試共 131 個斷言通過。
