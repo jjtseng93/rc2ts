@@ -1,3 +1,4 @@
+import {item} from "./fragment";
 import {rustTokens} from "./rust";
 import {checkSimilarity} from "./similarity";
 import {resolve} from "node:path";
@@ -32,4 +33,16 @@ export async function writeFragments(fragments:ReturnType<typeof projection>[]){
     console.log(report);
     await Bun.write(target,ts);
   }
+}
+
+
+// A method slice carries its real Rust signature and source-order body.
+// Only the selected arms participate in the similarity check.
+export function methods(impl:string[],source:string[],out:string[]){
+  return function method(name:string,signature:string,ranges:string[],ts:string){
+    const fn=item(impl,"fn",name),body=select(fn.body,...ranges);
+    source.push(fn.head.join(" ")+" { "+body.join(" ")+" }");
+    out.push("    "+name+signature+" {","        let self = this;",
+      ...ts.trim().split("\n").map(v=>"        "+v),"    }","");
+  };
 }

@@ -1,3 +1,4 @@
+import {Scalar} from "./ast";
 import {BlockSafety} from "./thir-cx";
 import type {Thir,Expr,ExprKind,BlockId,ExprId} from "../output/rustc_middle/src/thir.partial";
 import type {HirId,region,Span} from "./thir";
@@ -78,7 +79,7 @@ export abstract class BuilderBase<tcx>{
   }
   as_constant(expr:Expr<tcx>):mir.ConstOperand<tcx>{
     const {kind,span,ty}=expr;
-    if(kind.tag==="Literal" && !kind.neg && ty==="&str" && typeof kind.lit.node.first==="string")
+    if(kind.tag==="Literal" && !kind.neg && ty==="&str" && kind.lit.node instanceof Scalar && typeof kind.lit.node.first==="string")
       return {span,user_ty:null,const_:{ty,value:kind.lit.node.first}};
     if(kind.tag==="ZstLiteral" && kind.user_ty===null)
       return {span,user_ty:null,const_:{ty,value:null}};

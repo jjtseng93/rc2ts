@@ -18,7 +18,7 @@ function expression(t:Tokens):string {
   if(raw==="ts.into_iter().next().unwrap()")return "ts[0]";
   if(raw==="ts.len()==1&&matches!(trailing_comma,Trailing::No)")return "ts.length === 1 && trailing_comma === Trailing.No";
   if(raw==="recover_return_sign.can_recover(&self.token.kind)")return "can_recover(recover_return_sign, self.token.kind)";
-  if(raw==="Box::new(Ty{kind,span,id:ast::DUMMY_NODE_ID})")return "Box.new<Ty>({ kind, span, id: DUMMY_NODE_ID })";
+  if(raw==="Box::new(Ty{kind,span,id:ast::DUMMY_NODE_ID})")return "new Ty(DUMMY_NODE_ID, kind, span)";
   if(t.at(-1)==="?")return expression(t.slice(0,-1));
   if(t[0]==="exp" && t[1]==="!" && t.length===5)return "exp."+t[3];
   const open=top(t,"(");

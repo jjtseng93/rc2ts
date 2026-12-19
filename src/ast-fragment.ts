@@ -1,3 +1,4 @@
+import {select} from "./projection";
 import {resolve} from "node:path";
 import {item,matchArms,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
@@ -98,14 +99,17 @@ function dataEnum(name:string,body:Tokens) {
   }
   const fields=variants.map(p=>{
     const tag=JSON.stringify(p[0]);
-    if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
+    if(p.length===1){
+      const make=name==="TyKind"?"tyUnit":name==="LocalKind"?"decl":name==="PatKind"?"wild":"unit";
+      return "    "+p[0]+": "+make+"("+tag+"),";
+    }
     check(p[1]==="(" && groupEnd(p,1)===p.length,p);
     const args=parts(p.slice(2,-1));
     if(name==="LitKind")return "    "+p[0]+": scalar<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
-    if(args.length===3) return "    "+p[0]+": "+(name==="PatKind"?"binding":"triple")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
-    if(args.length===2) return "    "+p[0]+": "+(p[0]==="Call"?"call":p[0]==="Unary"?"unary":"dual")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
+    if(args.length===3) return "    "+p[0]+": "+(name==="PatKind"?"binding":p[0]==="Assign"?"assign":"triple")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
+    if(args.length===2) return "    "+p[0]+": "+(p[0]==="Call"?"call":p[0]==="Unary"?"unary":name==="TyKind"?"tyPath":"dual")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     check(args.length===1,p);
-    const make=name==="LocalKind"?"init":name==="StmtKind" && p[0]==="Let"?"local":name==="ExprKind" && ["Paren","Tup"].includes(p[0])?"inner":name==="ExprKind" && p[0]==="FormatArgs"?"fmt":name==="ExprKind" && p[0]==="Lit"?"lit":name==="StmtKind" && ["Expr","Semi"].includes(p[0])?"expr":name==="ExprKind" && p[0]==="MacCall"?"mac":name==="ItemKind"?"entry":p.slice(2,-1).join("")==="Span" && name!=="FnRetTy"?"marked":name==="FnRetTy"?"ret":name==="TyKind"?"arg":"variant";
+    const make=name==="LocalKind"?"init":name==="StmtKind" && p[0]==="Let"?"local":name==="ExprKind" && p[0]==="Paren"?"inner":name==="ExprKind" && p[0]==="Tup"?"tuple":name==="ExprKind" && p[0]==="FormatArgs"?"fmt":name==="ExprKind" && p[0]==="Lit"?"lit":name==="StmtKind" && ["Expr","Semi"].includes(p[0])?"expr":name==="ExprKind" && p[0]==="MacCall"?"mac":name==="ItemKind"?"entry":p.slice(2,-1).join("")==="Span" && name!=="FnRetTy"?"marked":name==="FnRetTy"?"ret":name==="TyKind"?p[0]==="Paren"?"parent":"arg":"variant";
     return "    "+p[0]+": "+make+"<"+p.slice(2,-1).join("").replace(/^token::Lit$/,"Lit")+">()("+tag+"),";
   });
   return ["export const "+name+" = {",...fields,"};","export type "+name+" = Variant<typeof "+name+">;",""];
@@ -152,13 +156,19 @@ export async function astFragment(input?:string) {
   const rootName=symbols(rustTokens(await Bun.file(sym.file).text())).get("kw.PathRoot");
   check(rootName,["PathRoot"]);
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["pub use crate::format::*;pub use rustc_span::AttrId;use rustc_span::{Ident,Span,Symbol,kw};use thin_vec::{ThinVec,thin_vec};use crate::token::{CommentKind,Delimiter};",
-    "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
-  source.push("use rustc_data_structures::packed::Pu128;");
+  const source=[select(t,
+    "pub use rustc_ast_ir::{FloatTy,IntTy,", "Mutability,", "UintTy};",
+    "use rustc_data_structures::packed::Pu128;","pub use rustc_span::AttrId;",
+    "use rustc_span::{","Ident,","Span,Spanned,Symbol,kw,","};use thin_vec::{ThinVec,thin_vec};",
+    "pub use crate::format::*;", "use crate::token::{","CommentKind,Delimiter};",
+    "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream", "};",
+    "use crate::util::parser::{ExprPrecedence,Fixity};",
+    "pub use crate::node_id::{", "DUMMY_NODE_ID,NodeId};").join(" ")];
   const out=[
-    'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,',
-    '    unit, variant, arg, ret, marked, Variant, entry, Spanned, inner, triple, local, init, binding, cases, arms, Mutability,',
-    '    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Pu128, scalar, IntTyImpl, UintTyImpl, FloatTyImpl, Symbol, FormatArgs, usize, u8 } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    'import { FloatTyImpl, IntTyImpl, Mutability, UintTyImpl, Pu128, AttrId, Ident, Span, Spanned, Symbol, ThinVec, thin_vec, FormatArgs,',
+    '    unit, variant, arg, ret, marked, Variant, entry, inner, triple, assign, tuple, tyPath, tyUnit, parent, local, decl, init, wild, binding, cases, arms,',
+    '    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, scalar,',
+    '    Box, Option, bool, usize, u8, GenericArgs, RestrictionKind, LazyTokenStream, DUMMY_NODE_ID, NodeId } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { CommentKind, Delimiter, Lit } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
     'import { ExprPrecedence, Fixity } from "./util/parser.partial";',
@@ -172,7 +182,7 @@ export async function astFragment(input?:string) {
   function record(name:string,methods:string[]=[],runtime=false) {
     const def=item(t,"struct",name),fields=parts(def.body).map(field);
     source.push(def.tokens.join(" "));
-    if(name==="Expr" || name==="Pat") {
+    if(name==="Expr" || name==="Pat" || name==="Ty") {
       out.push("export class "+name+" {","    constructor("+fields.map(f=>"public "+f).join(", ")+") {}","}","");
       return;
     }

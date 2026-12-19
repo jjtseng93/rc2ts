@@ -61,6 +61,7 @@ export const Span = {
   edition(span:Span) {
     return "edition" in span && span.edition!==undefined ? span.edition : DEFAULT_EDITION;
   },
+  contains(s:Span,other:Span) {return s.lo<=other.lo && s.hi>=other.hi;},
   is_dummy(s:Span) { return s.lo===0 && s.hi===0; },
   with_hi(start:Span,hi:number):Span { return Span.with_ctxt({lo:start.lo,hi},Span.ctxt(start)); },
   to(start:Span,end:Span):Span { return Span.with_hi(start,end.hi); },

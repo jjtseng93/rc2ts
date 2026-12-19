@@ -104,7 +104,7 @@ function tree(expr:Expr):string {
     case "Path":return k.second.segments[0].ident.name;
     case "Binary":return "("+tree(k.two)+bin_as_str(k.one.node)+tree(k.three)+")";
     case "AssignOp":return "("+tree(k.two)+assign_as_str(k.one.node)+tree(k.three)+")";
-    case "Assign":return "("+tree(k.one)+"="+tree(k.two)+")";
+    case "Assign":return "("+tree(k.two)+"="+tree(k.three)+")";
     default:throw Error("unexpected tree "+k.tag);
   }
 }

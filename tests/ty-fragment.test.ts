@@ -1,3 +1,4 @@
+import {TyKind} from "../output/rustc_ast/src/ast.partial";
 import {test,expect} from "bun:test";
 import {tyFragment} from "../src/ty-fragment";
 import {Parser,AllowPlus,RecoverQPath,RecoverReturnSign,can_recover} from "../output/rustc_parse/src/parser/ty.partial";
@@ -35,7 +36,7 @@ test("type parser regenerates calls and variants from upstream",async()=>{
 test("implicit and explicit unit results retain distinct UTF-8 spans",()=>{
   expect(output("")).toEqual({tag:"Default",ret:{lo:8,hi:8}});
   expect(output("-> ()")).toEqual({tag:"Ty",ret:{
-    kind:{tag:"Tup",arg:[]},id:DUMMY_NODE_ID,span:{lo:12,hi:14},
+    kind:TyKind.Tup([]),id:DUMMY_NODE_ID,span:{lo:12,hi:14},
   }});
 });
 
@@ -44,10 +45,10 @@ test("parentheses and trailing commas preserve the type tree",()=>{
   if(decl.tag!=="Ty" || decl.ret.kind.tag!=="Tup")throw Error("tuple");
   const [a,b,c]=decl.ret.kind.arg;
   expect(a.kind.tag).toBe("Paren");
-  if(a.kind.tag==="Paren")expect(a.kind.arg.kind.tag).toBe("Never");
+  if(a.kind.tag==="Paren")expect(a.kind.parent.kind.tag).toBe("Never");
   expect(b.kind.tag).toBe("Tup");
   if(b.kind.tag==="Tup")expect(b.kind.arg[0].kind.tag).toBe("Infer");
-  expect(c.kind).toEqual({tag:"Tup",arg:[]});
+  expect(c.kind).toEqual(TyKind.Tup([]));
 });
 
 test("unsupported types and malformed return arrows are rejected",()=>{

@@ -8,7 +8,7 @@ export class LoweringContext<hir> extends Base<hir> {
         let partial_res = self.get_partial_res(id) ?? new PartialRes(Res.Err);
         let base_res = partial_res.base_res();
         let unresolved_segments = partial_res.unresolved_segments();
-        let res = base_res;
+        let res = self.lower_res(base_res);
         let path_span_lo = Span.shrink_to_lo(p.span);
         let proj_start = p.segments.length - unresolved_segments;
         let path = self.arena.alloc({
@@ -36,7 +36,7 @@ export class LoweringContext<hir> extends Base<hir> {
         return {
             ident: self.lower_ident(segment.ident),
             hir_id,
-            res,
+            res: self.lower_res(res),
             infer_args,
             args: None,
             delegation_child_segment: false,

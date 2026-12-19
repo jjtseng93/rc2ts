@@ -14,9 +14,12 @@ export class Definition {
   constructor(readonly kind:string,readonly id:string){}
 }
 export class Failure {readonly tag="Err" as const;}
+export class Binding<T>{readonly tag="Local" as const;constructor(readonly id:T){}}
 export const Res={
-  Def(kind:string,id:LangItem):Resolution{return new Definition(kind,id.name());},
-  get Err():Resolution{return new Failure();}
+  Def(kind:string,id:LangItem):Definition{return new Definition(kind,id.name());},
+  Local<Id>(id:Id){return new Binding(id);},
+  PrimTy(name:string){return {tag:"PrimTy" as const,name};},
+  get Err():Failure{return new Failure();}
 };
 export class LangItem {
   constructor(private readonly symbol:string,readonly target:string){}
@@ -49,10 +52,10 @@ export {Stmt} from "../output/rustc_ast/src/ast.partial";
 export type {Block,BlockCheckMode,Expr,Path,PathSegment,QSelf} from "../output/rustc_ast/src/ast.partial";
 export {UnsafeSource} from "../output/rustc_ast/src/ast.partial";
 export type {FormatArgs} from "../output/rustc_ast/src/format.partial";
-export type Res<Id=number>=Resolution;
+export type Res<Id=number>=Resolution<Id>;
 
 export class PartialRes {
-  constructor(private readonly base:Resolution,private readonly unresolved=0){}
+  constructor(private readonly base:Resolution<number>,private readonly unresolved=0){}
   base_res(){return this.base;}
   unresolved_segments(){return this.unresolved;}
   expect_full_res(){
@@ -63,7 +66,7 @@ export class PartialRes {
 export enum ParamMode { Optional, Explicit }
 export enum AllowReturnTypeNotation { No, Yes }
 export enum GenericArgsMode { Err, Silence }
-export enum ImplTraitPosition { Path }
+export enum ImplTraitPosition { Path, Variable }
 export const ImplTraitContext={Disallowed(position:ImplTraitPosition){return position;}};
 export type ImplTraitContext=ImplTraitPosition;
 export type TraitBoundModifiers=never;
@@ -76,3 +79,11 @@ export type {LoweringContext as BlockContext} from "../output/rustc_ast_lowering
 
 export type {CoroutineMarker} from "../output/rustc_ast/src/ast.partial";
 export namespace rustc_attr_ir { export type Attribute=never; }
+
+export {Ty} from "../output/rustc_ast/src/ast.partial";
+export type {Local,Pat,BindingMode,BinOp,AssignOp} from "../output/rustc_ast/src/ast.partial";
+export type {LoweringContext as PathContext} from "../output/rustc_ast_lowering/src/path.partial";
+export * as LitKind from "../output/rustc_ast/src/util/literal.partial";
+export * as token from "../output/rustc_ast/src/token.partial";
+export {UnOp} from "../output/rustc_ast/src/ast.partial";
+export {respan} from "./expr";

@@ -1,3 +1,4 @@
+import {Definition} from "../src/lowering";
 import {Pair} from "../src/stream";
 import {lowerCrate,LoweredCrate} from "../src/driver";
 
@@ -26,7 +27,7 @@ for(const entry of output.functions){
       if(target.tag!=="Resolved")throw Error("outer path");
       if(standard){
         const res=target.resolved.res;
-        if(res.tag!=="Def" || res.kind!=="Fn")throw Error("unresolved callee");
+        if(!(res instanceof Definition) || res.kind!=="Fn")throw Error("unresolved callee");
         console.log(res.id);
       }
       for(const segment of target.resolved.segments)console.log(segment.ident.name);
@@ -39,7 +40,7 @@ for(const entry of output.functions){
         if(base.tag!=="Resolved")throw Error("HIR type");
         const resolved=base.resolved;
         const res=resolved.res;
-        if(res.tag!=="Def")throw Error("HIR type");
+        if(!(res instanceof Definition))throw Error("HIR type");
         console.log(String(res.id),String(path.segment.ident.name));
         if(!Array.isArray(lowered.args))throw Error();
         for(const param of lowered.args){

@@ -114,7 +114,7 @@ export class Parser extends Base {
     }
 
     public mk_ty(span: Span, kind: TyKind): Box<Ty> {
-        return Box.new<Ty>({ kind, span, id: DUMMY_NODE_ID });
+        return new Ty(DUMMY_NODE_ID, kind, span);
     }
 
 }

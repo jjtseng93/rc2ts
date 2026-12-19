@@ -1,9 +1,10 @@
-import { hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq, Block, BlockContext } from "../../../src/lowering";
+import { Binding, hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq, Block, BlockContext, PathContext, Ty, QSelf, Path, ParamMode, ImplTraitContext, AllowReturnTypeNotation } from "../../../src/lowering";
 
 class PerOwnerLoweringState<hir> {
     readonly bodies: {local_id: hir.ItemLocalId, body: hir.Body<hir>}[] = [];
     readonly attrs = new Map<number, readonly unknown[]>();
     item_local_id_counter = new hir.ItemLocalId(1);
+    readonly ident_and_label_to_local_id = new Map<NodeId, hir.ItemLocalId>();
     constructor(readonly owner: hir.OwnerId) {}
     owner_id(): hir.OwnerId { return { def_id: this.owner.def_id }; }
 }
@@ -23,6 +24,45 @@ export class LoweringContext<hir> {
     constructor(readonly tcx: TyCtxt, owner: hir.OwnerId) {
         this.curr_owner = new PerOwnerLoweringState(owner);
         this.arena = tcx.hir_arena;
+    }
+
+    lower_res(res: Res<NodeId>): Res<HirId> {
+        let self = this;
+        if (!(res instanceof Binding)) return res;
+        let owner = self.curr_owner.owner_id();
+        let local_id = self.curr_owner.ident_and_label_to_local_id.get(res.id);
+        return local_id ? Res.Local({ owner, local_id }) : Res.Err;
+    }
+
+    lower_ty_alloc(this: PathContext<hir>, t: Ty, itctx: ImplTraitContext): $hir<hir.Ty<hir>> {
+        let self = this;
+        return self.arena.alloc(self.lower_ty(t, itctx));
+    }
+
+    lower_path_ty(this: PathContext<hir>, t: Ty, qself: Option<QSelf>, path: Path, param_mode: ParamMode, itctx: ImplTraitContext): hir.Ty<hir> {
+        let self = this;
+        let id = self.lower_node_id(t.id);
+        let qpath = self.lower_qpath(t.id, qself, path, param_mode, AllowReturnTypeNotation.Yes, itctx, None);
+        return self.ty_path(id, t.span, qpath);
+    }
+
+    lower_ty(this: PathContext<hir>, t: Ty, itctx: ImplTraitContext): hir.Ty<hir> {
+        let self = this;
+        let kind;
+        if (!(t instanceof Ty)) throw TypeError();
+        switch (t.kind.tag) {
+            case "Infer": kind = hir.TyKind.Infer(); break;
+            case "Paren": return self.lower_ty(t.kind.parent, itctx);
+            case "Path": return self.lower_path_ty(t, t.kind.first, t.kind.second, ParamMode.Explicit, itctx);
+            default: throw SyntaxError("unsupported local type");
+        }
+        return { kind, span: self.lower_span(t.span), hir_id: self.lower_node_id(t.id) };
+    }
+
+    ty_path(hir_id: HirId, span: Span, qpath: hir.QPath<hir>): hir.Ty<hir> {
+        let self = this;
+        let kind = hir.TyKind.Path(qpath);
+        return { hir_id, kind, span: self.lower_span(span) };
     }
 
     next_id(): HirId {

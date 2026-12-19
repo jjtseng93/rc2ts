@@ -1,4 +1,4 @@
-import { hir, $hir, Label, LitKind, HirId, OwnerId, Ident, Span, Spanned, Res, DUMMY_SP, usize, LocalDefId, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind, one, unit } from "../../../src/hir";
+import { hir, $hir, Label, LitKind, AssignOp, BinOp, BindingMode, UnOp, HirId, OwnerId, LocalDefId, DUMMY_SP, Ident, Span, Spanned, Res, usize, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind as K, one, unit } from "../../../src/hir";
 
 export interface Path<hir,R=Res> {
     span: Span,
@@ -116,16 +116,25 @@ export interface Block<hir> {
 
 export interface Pat<hir> {
     hir_id: HirId,
-    kind: PatKind,
+    kind: PatKind<hir>,
     span: Span,
     default_binding_modes: bool,
 }
 
-export enum PatKind {
-    Missing,
-    Wild,
+export interface PatField<hir> {
+    hir_id: HirId,
+    ident: Ident,
+    pat: $hir<Pat<hir>>,
+    is_shorthand: bool,
+    span: Span,
 }
 
+export const PatKind = {
+    Missing: unit("Missing"),
+    Wild: unit("Wild"),
+    Binding: K.Binding<BindingMode, HirId, Ident, Option<$hir<Pat<hir>>>>(),
+};
+export type PatKind<hir> = Enum<typeof PatKind>;
 
 export class Stmt<hir> {
     constructor(
@@ -136,10 +145,10 @@ export class Stmt<hir> {
 }
 
 export const StmtKind = {
-    Let: one<$hir<LetStmt<hir>>>()("Let"),
+    Let: K.Let<$hir<LetStmt<hir>>>(),
     Item: one<ItemId>()("Item"),
-    Expr: Kind.Expr<$hir<Expr<hir>>>(),
-    Semi: Kind.Semi<$hir<Expr<hir>>>(),
+    Expr: K.Expr<$hir<Expr<hir>>>(),
+    Semi: K.Semi<$hir<Expr<hir>>>(),
 };
 export type StmtKind<hir> = Enum<typeof StmtKind>;
 
@@ -173,7 +182,7 @@ export interface ExprField<hir> {
 
 export const BlockCheckMode = {
     DefaultBlock: unit("DefaultBlock"),
-    UnsafeBlock: Kind.UnsafeBlock<UnsafeSource>(),
+    UnsafeBlock: K.UnsafeBlock<UnsafeSource>(),
 };
 export type BlockCheckMode = Enum<typeof BlockCheckMode>;
 
@@ -206,17 +215,21 @@ export interface Expr<hir> {
 
 export const ExprKind = {
     Array: one<$hir<[Expr<hir>]>>()("Array"),
-    Call: Kind.Call<$hir<Expr<hir>>, $hir<[Expr<hir>]>>(),
-    Tup: one<$hir<[Expr<hir>]>>()("Tup"),
-    Lit: Kind.Lit<Lit>(),
-    Block: Kind.Block<$hir<Block<hir>>, Option<Label>>(),
-    Path: Kind.Path<QPath<hir>>(),
+    Call: K.Call<$hir<Expr<hir>>, $hir<[Expr<hir>]>>(),
+    Tup: K.Tup<$hir<[Expr<hir>]>>(),
+    Binary: K.Binary<BinOp, $hir<Expr<hir>>, $hir<Expr<hir>>>(),
+    Unary: K.Unary<UnOp, $hir<Expr<hir>>>(),
+    Lit: K.Lit<Lit>(),
+    Block: K.Block<$hir<Block<hir>>, Option<Label>>(),
+    Assign: K.Assign<$hir<Expr<hir>>, $hir<Expr<hir>>, Span>(),
+    AssignOp: K.AssignOp<AssignOp, $hir<Expr<hir>>, $hir<Expr<hir>>>(),
+    Path: K.Path<QPath<hir>>(),
 };
 export type ExprKind<hir> = Enum<typeof ExprKind>;
 
 export const QPath = {
-    Resolved: Kind.Resolved<Option<$hir<Ty<hir>>>, $hir<Path<hir>>>(),
-    TypeRelative: Kind.TypeRelative<$hir<Ty<hir>>, $hir<PathSegment<hir>>>(),
+    Resolved: K.Resolved<Option<$hir<Ty<hir>>>, $hir<Path<hir>>>(),
+    TypeRelative: K.TypeRelative<$hir<Ty<hir>>, $hir<PathSegment<hir>>>(),
 };
 export type QPath<hir> = Enum<typeof QPath>;
 
@@ -228,7 +241,8 @@ export interface Ty<hir,Unambig=void> {
 
 export const TyKind = {
     Tup: one<$hir<[Ty<hir>]>>()("Tup"),
-    Path: Kind.Path<QPath<hir>>(),
+    Path: K.Path<QPath<hir>>(),
+    Infer: K.Infer(),
 };
 export type TyKind<hir,Unambig=void> = Enum<typeof TyKind>;
 

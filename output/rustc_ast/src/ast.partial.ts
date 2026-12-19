@@ -1,6 +1,7 @@
-import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,
-    unit, variant, arg, ret, marked, Variant, entry, Spanned, inner, triple, local, init, binding, cases, arms, Mutability,
-    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Pu128, scalar, IntTyImpl, UintTyImpl, FloatTyImpl, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
+import { FloatTyImpl, IntTyImpl, Mutability, UintTyImpl, Pu128, AttrId, Ident, Span, Spanned, Symbol, ThinVec, thin_vec, FormatArgs,
+    unit, variant, arg, ret, marked, Variant, entry, inner, triple, assign, tuple, tyPath, tyUnit, parent, local, decl, init, wild, binding, cases, arms,
+    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, scalar,
+    Box, Option, bool, usize, u8, GenericArgs, RestrictionKind, LazyTokenStream, DUMMY_NODE_ID, NodeId } from "../../../src/ast";
 import { CommentKind, Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
 import { ExprPrecedence, Fixity } from "./util/parser.partial";
@@ -284,13 +285,13 @@ export const LitFloatType = {
 };
 
 export const PatKind = {
-    Wild: unit("Wild"),
+    Wild: wild("Wild"),
     Ident: binding<BindingMode, Ident, Option<Box<Pat>>>()("Ident"),
 };
 export type PatKind = Variant<typeof PatKind>;
 
 export const LocalKind = {
-    Decl: unit("Decl"),
+    Decl: decl("Decl"),
     Init: init<Box<Expr>>()("Init"),
 };
 export type LocalKind = Variant<typeof LocalKind>;
@@ -310,12 +311,12 @@ export const ExprKind = {
     Array: variant<ThinVec<Box<Expr>>>()("Array"),
     Call: call<Box<Expr>, ThinVec<Box<Expr>>>()("Call"),
     MethodCall: variant<Box<MethodCall>>()("MethodCall"),
-    Tup: inner<ThinVec<Box<Expr>>>()("Tup"),
+    Tup: tuple<ThinVec<Box<Expr>>>()("Tup"),
     Binary: triple<BinOp, Box<Expr>, Box<Expr>>()("Binary"),
     Unary: unary<UnOp, Box<Expr>>()("Unary"),
     Lit: lit<Lit>()("Lit"),
     Block: dual<Box<Block>, Option<Label>>()("Block"),
-    Assign: triple<Box<Expr>, Box<Expr>, Span>()("Assign"),
+    Assign: assign<Box<Expr>, Box<Expr>, Span>()("Assign"),
     AssignOp: triple<AssignOp, Box<Expr>, Box<Expr>>()("AssignOp"),
     Path: dual<Option<Box<QSelf>>, Path>()("Path"),
     MacCall: mac<Box<MacCall>>()("MacCall"),
@@ -327,11 +328,11 @@ export type ExprKind = Variant<typeof ExprKind>;
 export const TyKind = {
     FnPtr: arg<Box<FnPtrTy>>()("FnPtr"),
     UnsafeBinder: arg<Box<UnsafeBinderTy>>()("UnsafeBinder"),
-    Never: unit("Never"),
+    Never: tyUnit("Never"),
     Tup: arg<ThinVec<Box<Ty>>>()("Tup"),
-    Path: dual<Option<Box<QSelf>>, Path>()("Path"),
-    Paren: arg<Box<Ty>>()("Paren"),
-    Infer: unit("Infer"),
+    Path: tyPath<Option<Box<QSelf>>, Path>()("Path"),
+    Paren: parent<Box<Ty>>()("Paren"),
+    Infer: tyUnit("Infer"),
 };
 export type TyKind = Variant<typeof TyKind>;
 
@@ -497,10 +498,8 @@ export class Pat {
     constructor(public id: NodeId, public kind: PatKind, public span: Span) {}
 }
 
-export interface Ty {
-    id: NodeId,
-    kind: TyKind,
-    span: Span,
+export class Ty {
+    constructor(public id: NodeId, public kind: TyKind, public span: Span) {}
 }
 
 export interface Visibility {

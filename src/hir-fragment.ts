@@ -12,7 +12,7 @@ function check(ok:unknown,t:Tokens):asserts ok {
 }
 function type(t:Tokens){
   const value=t.join("").replaceAll("<'hir,Unambig>","<hir, Unambig>").replaceAll("<'hir>","<hir>")
-    .replaceAll("PatKind<hir>","PatKind").replaceAll(/&'hir(\[?\w+<hir>\]?)/g,"$hir<$1>");
+    .replaceAll(/&'hir(\[?\w+<hir>\]?)/g,"$hir<$1>");
   check(/^[\w$ ,<>\[\]]+$/.test(value),t);
   return value;
 }
@@ -42,8 +42,8 @@ function field(t:Tokens){
 export async function hirFragment(input?:string){
   const path="rustc_hir/src/hir",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=macroUses(t,["Label","LitKind","HirId","OwnerId","LocalDefId","DUMMY_SP","Ident","Span","Spanned","Res"]);
-  const out=['import { hir, $hir, Label, LitKind, HirId, OwnerId, Ident, Span, Spanned, Res, DUMMY_SP, usize, LocalDefId, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind, one, unit } from "'+modulePath(target,resolve(import.meta.dir,"hir"))+'";',""];
+  const source=macroUses(t,["Label","LitKind","BindingMode","BinOp","AssignOp","UnOp","HirId","OwnerId","LocalDefId","DUMMY_SP","Ident","Span","Spanned","Res"]);
+  const out=['import { hir, $hir, Label, LitKind, AssignOp, BinOp, BindingMode, UnOp, HirId, OwnerId, LocalDefId, DUMMY_SP, Ident, Span, Spanned, Res, usize, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind as K, one, unit } from "'+modulePath(target,resolve(import.meta.dir,"hir"))+'";',""];
   function record(name:string){
     const def=item(t,"struct",name);
     source.push(def.tokens.join(" "));
@@ -78,9 +78,13 @@ export async function hirFragment(input?:string){
       else{
         check(v[1]==="(" && groupEnd(v,1)===v.length,v);
         const args=parts(v.slice(2,-1)).map(type);
-        check(args.length===1 || args.length===2,v);
-        if(["Lit","Path","Call","Block","Expr","Semi","UnsafeBlock","Resolved","TypeRelative"].includes(v[0])){
-          out.push("    "+v[0]+": Kind."+v[0]+"<"+args.join(", ")+">(),");
+        check(args.length>0 && args.length<=4,v);
+        if(v[0]==="Infer" && args[0]==="Unambig"){
+          out.push("    Infer: K.Infer(),");
+          continue;
+        }
+        if((name==="ExprKind" && v[0]==="Tup") || ["Let","Binding","Binary","Unary","Assign","AssignOp","Lit","Path","Call","Block","Expr","Semi","UnsafeBlock","Resolved","TypeRelative"].includes(v[0])){
+          out.push("    "+v[0]+": K."+v[0]+"<"+args.join(", ")+">(),");
           continue;
         }
         check(args.length===1,v);
@@ -126,7 +130,8 @@ export async function hirFragment(input?:string){
   record("WherePredicate");
   record("Block");
   record("Pat");
-  enumeration("PatKind",["Missing","Wild"]);
+  record("PatField");
+  enumeration("PatKind",["Missing","Wild","Binding"]);
   record("Stmt");
   enumeration("StmtKind",["Let","Item","Expr","Semi"]);
   record("LetStmt");
@@ -146,10 +151,10 @@ export async function hirFragment(input?:string){
   source.push(alias.join(" "));
   out.push("export type Lit = "+type(alias.slice(4,-1))+";","");
   record("Expr");
-  enumeration("ExprKind",["Array","Call","Tup","Lit","Block","Path"]);
+  enumeration("ExprKind",["Array","Call","Tup","Lit","Block","Path","Binary","Unary","Assign","AssignOp"]);
   enumeration("QPath",["Resolved","TypeRelative"]);
   record("Ty");
-  enumeration("TyKind",["Tup","Path"]);
+  enumeration("TyKind",["Tup","Path","Infer"]);
   record("Param");
   record("ItemId");
   const ts=out.join("\n");

@@ -1,3 +1,5 @@
+import {lowerOperationArms,lowerOperations} from "./lower-operation";
+import {lowerTypes} from "./lower-ty";
 import {resolve} from "node:path";
 import {groups,item,parts,top} from "./fragment";
 import {rustTokens,groupEnd} from "./rust";
@@ -60,7 +62,8 @@ function lowerExpressions(body:Tokens,source:string[]){
   check(ordinary.join("")==="ExprKind::Call(f,args)=>{letf=self.lower_expr(f);hir::ExprKind::Call(f,self.lower_exprs(args))}",ordinary);
   check(path.join("")==="ExprKind::Path(qself,path)=>{letqpath=self.lower_qpath(e.id,qself,path,ParamMode::Optional,AllowReturnTypeNotation::No,ImplTraitContext::Disallowed(ImplTraitPosition::Path),None,);hir::ExprKind::Path(qpath)}",path);
   check(fmt.join("")==="ExprKind::FormatArgs(fmt)=>self.lower_format_args(e.span,fmt),",fmt);
-  source.push(many.tokens.join(" "),one.tokens.join(" "),[...mut.head,"{",...b.slice(0,top(b,";")+1),...b.slice(begin,match+1),...ordinary,...block,...path,...fmt,...b.slice(end-1),"}"].join(" "));
+  const ops=lowerOperationArms(b,begin);
+  source.push(many.tokens.join(" "),one.tokens.join(" "),[...mut.head,"{",...b.slice(0,top(b,";")+1),...ops.paren,...b.slice(begin,match+1),...ordinary,...ops.tuple,...ops.binary,...block,...ops.assign,...path,...fmt,...b.slice(end-1),"}"].join(" "));
   return [`    abstract lower_format_args(sp: Span, fmt: FormatArgs): hir.ExprKind<hir>;
 
     lower_exprs(exprs: Expr[]): $hir<[hir.Expr<hir>]> {
@@ -78,8 +81,15 @@ function lowerExpressions(body:Tokens,source:string[]){
         let self = this;
         if (!(e instanceof ast.Expr)) throw TypeError();
         let span = self.lower_span(e.span);
-        let expr_hir_id = self.lower_node_id(e.id);
         if (e.attrs.length) throw SyntaxError();
+        if (e.kind.tag === "Paren") {
+            let ex = self.lower_expr_mut(e.kind.inner);
+            if (Span.contains(e.span, ex.span)) {
+                ex.span = self.lower_span(Span.with_ctxt(e.span, Span.ctxt(ex.span)));
+            }
+            return ex;
+        }
+        let expr_hir_id = self.lower_node_id(e.id);
         let kind;
         switch (e.kind.tag) {
             case "Call": {
@@ -87,6 +97,25 @@ function lowerExpressions(body:Tokens,source:string[]){
                 kind = hir.ExprKind.Call(f, self.lower_exprs(e.kind.args));
                 break;
             }
+            case "Tup":
+                kind = hir.ExprKind.Tup(self.lower_exprs(e.kind.args));
+                break;
+            case "Binary": {
+                let binop = self.lower_binop(e.kind.one);
+                let lhs = self.lower_expr(e.kind.two);
+                let rhs = self.lower_expr(e.kind.three);
+                kind = hir.ExprKind.Binary(binop, lhs, rhs);
+                break;
+            }
+            case "Unary": {
+                let op = self.lower_unop(e.kind.op);
+                let ohs = self.lower_expr(e.kind.operand);
+                kind = hir.ExprKind.Unary(op, ohs);
+                break;
+            }
+            case "Lit":
+                kind = hir.ExprKind.Lit(self.lower_lit(e.kind.lit, e.span));
+                break;
             case "Block": {
                 let blk = e.kind.first;
                 let block_hir_id = self.lower_node_id(blk.id);
@@ -96,6 +125,16 @@ function lowerExpressions(body:Tokens,source:string[]){
                 kind = hir.ExprKind.Block(hir_block, opt_label);
                 break;
             }
+            case "Assign":
+                kind = self.lower_expr_assign(e.kind.two, e.kind.three, e.kind.eq, e.span);
+                break;
+            case "AssignOp":
+                kind = hir.ExprKind.AssignOp(
+                    self.lower_assign_op(e.kind.one),
+                    self.lower_expr(e.kind.two),
+                    self.lower_expr(e.kind.three),
+                );
+                break;
             case "Path": {
                 let qpath = self.lower_qpath(
                     e.id, e.kind.first, e.kind.second, ParamMode.Optional, AllowReturnTypeNotation.No,
@@ -119,7 +158,7 @@ export async function loweringFragment(kind:"lib"|"expr",input?:string){
   const t=rustTokens(input??await Bun.file(file).text()),lib=kind==="lib";
   const names=lib?["LangItem","Res","LocalDefId","HirId","TyCtxt","Ident","Span","DesugaringKind","Symbol"]:["LangItem","Res","Ident","Span","Symbol","LoweringContext","hir"];
   const source=macroUses(t,names);
-  const imports=lib?"hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq, Block, BlockContext":"hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition";
+  const imports=lib?"Binding, hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq, Block, BlockContext, PathContext, Ty, QSelf, Path, ParamMode, ImplTraitContext, AllowReturnTypeNotation":"hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition, LitKind, token, UnOp, BinOp, AssignOp, respan";
   const out=['import { '+imports+' } from "'+modulePath(target,resolve(import.meta.dir,"lowering"))+'";',""];
   const impl=groups(t,"impl","LoweringContext").find(v=>v.head.join("")==="impl<'hir>LoweringContext<'_,'hir>")!;
   if(lib){
@@ -143,10 +182,10 @@ export async function loweringFragment(kind:"lib"|"expr",input?:string){
       }
       return body.slice(at,end+1).join(" ");
     }).join(" ");
-    source.push(state.head.join(" ")+" { "+selected(state.body,["owner","attrs","bodies","item_local_id_counter"])+" }");
+    source.push(state.head.join(" ")+" { "+selected(state.body,["owner","attrs","bodies","item_local_id_counter","ident_and_label_to_local_id"])+" }");
     source.push(owner.head.join(" ")+" { "+id.tokens.join(" ")+" }",def.tokens.join(" "),lower.tokens.join(" "),context.head.join(" ")+" { "+selected(context.body,["tcx","curr_owner","arena","coroutine_kind","task_context"])+" }");
     out.push("class PerOwnerLoweringState<hir> {","    readonly bodies: {local_id: hir.ItemLocalId, body: hir.Body<hir>}[] = [];","    readonly attrs = new Map<number, readonly unknown[]>();","    item_local_id_counter = new hir.ItemLocalId("+init.body[i+8]+");",
-      "    constructor(readonly owner: hir.OwnerId) {}","    owner_id(): hir.OwnerId { return { def_id: this.owner.def_id }; }","}","",
+      "    readonly ident_and_label_to_local_id = new Map<NodeId, hir.ItemLocalId>();","    constructor(readonly owner: hir.OwnerId) {}","    owner_id(): hir.OwnerId { return { def_id: this.owner.def_id }; }","}","",
       "class SpanLowerer {","    constructor(readonly is_incremental: bool, readonly def_id: LocalDefId) {}",
       "    lower(span: Span): Span {","        return this.is_incremental ? with_parent(span, this.def_id) : span;","    }","}","");
   }else out.push('import { LoweringContext as Base } from "./block.partial";',"");
@@ -156,7 +195,11 @@ export async function loweringFragment(kind:"lib"|"expr",input?:string){
     out.push("    readonly curr_owner: PerOwnerLoweringState<hir>;","    coroutine_kind: Option<never> = None;","    task_context: Option<HirId> = None;","    readonly arena: hir.Arena;",
       "    constructor(readonly tcx: TyCtxt, owner: hir.OwnerId) {","        this.curr_owner = new PerOwnerLoweringState(owner);","        this.arena = tcx.hir_arena;","    }","");
   }
-  if(!lib)out.push(...lowerExpressions(impl.body,source));
+  if(!lib){
+    out.push(...lowerExpressions(impl.body,source));
+    lowerOperations(impl.body,source,out);
+  }
+  else lowerTypes(impl.body,source,out);
   const methods=lib?["next_id","alias_attrs","lower_unsafe_source","lower_node_id","get_partial_res","expect_full_res","make_lang_item_qpath","make_lang_item_path","mark_span_with_reason","span_lowerer","lower_span","lower_ident","ty","ty_tup","stmt","stmt_expr","block_expr","block_all","lower_block_expr"]
     :["expr_unit","expr_str","expr_call_mut","expr_call","expr_call_lang_item_fn_mut","expr_call_lang_item_fn","expr_lang_item_path","expr_lang_item_type_relative","expr_block","block_expr_block","expr","expr_field"];
   for(const name of methods){

@@ -1,3 +1,4 @@
+import {lowerPatFragment} from "../src/lower-pat-fragment";
 import {lowerItemFragment} from "../src/lower-item-fragment";
 import {Body} from "../output/rustc_hir/src/hir.partial";
 import {HirId} from "../src/lowering";
@@ -17,9 +18,11 @@ import {FormatArguments,FormatArgsPiece} from "../output/rustc_ast/src/format.pa
 import {LitKind} from "../output/rustc_ast/src/token.partial";
 
 test("regenerate lowering from the compiler tree and follow method symbols",async()=>{
-  for(const {target,ts} of await Promise.all([lowerItemFragment(),lowerBlockFragment(),lowerPathFragment(),loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
+  for(const {target,ts} of await Promise.all([lowerPatFragment(),lowerItemFragment(),lowerBlockFragment(),lowerPathFragment(),loweringFragment("lib"),loweringFragment("expr"),lowerFormatFragment()])){
     expect(await Bun.file(target).text()).toBe(ts);
   }
+  const pat=await Bun.file("compiler/rustc_ast_lowering/src/pat.rs").text();
+  await expect(lowerPatFragment(pat.replaceAll("ident_and_label_to_local_id","missing"))).rejects.toThrow("upstream");
   const block=await Bun.file("compiler/rustc_ast_lowering/src/block.rs").text();
   const swapped=await lowerBlockFragment(block.replace("hir::StmtKind::Semi(e)","hir::StmtKind::Expr(e)"));
   expect(swapped.ts).not.toContain("hir.StmtKind.Semi(e)");

@@ -4792,3 +4792,9 @@ switch 48.73%，以 Map 閉包實作各方法 49.49%。保留方法和原順序�
 rustc_ast 的 LitKind 擴充到 Int、Float、Bool。用 rustc_span 的 sym 與上游 match 產生後綴對照，含 1f32 這類整數 token 轉浮點值的情況。使用 BigInt 實作 u128::from_str_radix 的相容層，限制有效位數與範圍，保留上游十進位浮點符號給後續型別推導。巨集要求字串時檢查實際變體。
 
 直接把符號轉成字串的初版 literal.rs 56.96%，保留 sym 與 ast 的名稱後為 60.19%。ast.rs 60.10%，symbol.rs 60.26%，util.rs 60.83%。以 Scalar 保存 tag 與兩欄負載，token 檢查正向區分物件，避免 AOT 把數字與 token 物件合流。四個產物、兩個入口、literal 與 parse 探針 0 causes。57 項測試與 230 檔嚴格檢查通過，涵蓋四種進位、u128 兩側邊界及錯誤後綴。
+
+## Phase 2 · HIR 區域變數、型別與運算
+
+投影 rustc_ast_lowering 的 lower_local、lower_pat_ident、lower_ty、lower_res 與運算式分支。區域變數使用當前 owner 的 NodeId → ItemLocalId 對照。保留括號的 span、原始運算子與賦值位置，讓後續型別檢查及 MIR 能辨識同名的不同綁定。
+
+最初合併後 driver 有 484 個 causes。調整 AST 與 HIR 各自的 enum payload，將括號型別、tuple、賦值符號和運算元分欄。以 Ty、Binding、Scalar 等執行期類別確保資料來源。AST 一度 59.88%，依上游順序擷取實際 use 後達 60.19%。ty.rs 64.70%，hir.rs 60.58%，lowering 的 lib、expr、pat、block、path 分別 60.29%、61.25%、60.54%、63.78%、66.63%。這八份產物、src/rustc.ts、driver 與 expr 探針均為 0 causes。32 項相關測試通過。
