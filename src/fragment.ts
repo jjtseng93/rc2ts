@@ -100,7 +100,16 @@ export function matchArms(body:string[]) {
     const arrow=top(body,"=>",i);
     if (arrow===body.length || arrow===i) throw new SyntaxError("缺少 match 分支");
     const from=arrow+1;
-    let end=body[from]==="{" ? groupEnd(body,from) : top(body,",",from);
+    // A closure on the right of => can contain commas in its parameter
+    // list. Only the comma after the closure expression ends this arm.
+    let start=from;
+    if(body[start]==="move")start++;
+    if(body[start]==="|"){
+      const close=top(body,"|",start+1);
+      if(close===body.length)throw new SyntaxError("未結束的 closure 參數");
+      start=close+1;
+    }
+    let end=body[from]==="{" ? groupEnd(body,from) : top(body,",",start);
     const value=body.slice(from,end);
     if (body[end]===",") end++;
     arms.push({pattern:body.slice(i,arrow),value,tokens:body.slice(i,end)});

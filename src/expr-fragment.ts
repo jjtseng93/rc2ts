@@ -3,6 +3,8 @@ import {item,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
 import {groupEnd,rustTokens} from "./rust";
 import {blockLines,expression} from "./stmt-fragment";
+import {assocMethods} from "./assoc-fragment";
+import {select} from "./projection";
 import {checkSimilarity} from "./similarity";
 
 type Tokens=string[];
@@ -62,7 +64,7 @@ function project(name:string,b:Tokens) {
     const start=top(b,"("),closure=b.slice(start+1,-1);
     const body=closure.slice(top(closure,"{")+1,-1);
     check(body.join("")==="letbase=this.parse_expr_bottom()?;letspan=this.interpolated_or_expr_span(&base);this.parse_expr_dot_or_call_with(attrs,base,span)",body);
-    return {body,code:blockLines(body.join(" ").replace("this . interpolated_or_expr_span ( & base )","base . span").split(" "))};
+    return {body,code:blockLines(body.join(" ").replace("this . interpolated_or_expr_span ( & base )","this . interpolated_or_expr_span ( base )").split(" "))};
   }
   if(name==="parse_expr_bottom"){
     const call=b.indexOf("parse_expr_path_start");
@@ -78,17 +80,22 @@ function project(name:string,b:Tokens) {
     const lit=top(b,";",lo)+1,litEnd=groupEnd(b,top(b,"{",lit));
     check(b.slice(lit,litEnd).join("")==="iflettoken::Literal(_)=this.token.kind{this.parse_expr_lit()}",b.slice(lit,litEnd));
     const code=blockLines(body);
-    code.splice(1,0,"if (literal(self.token.kind)) return self.parse_expr_lit();");
-    body.splice(lit-lo,0,...b.slice(lit,litEnd+1));
-    return {body,code:[...code,"return unsupported();"]};
+    const paren=select(b,"if this.check(exp!(OpenParen)) { this.parse_expr_tuple_parens(restrictions) } else");
+    code.splice(1,0,"if (literal(self.token.kind)) return self.parse_expr_lit();","if (self.check(exp.OpenParen)) return self.parse_expr_tuple_parens();");
+    code.push("return self.parse_expr_lit();");
+    body.splice(lit-lo,0,...b.slice(lit,litEnd+1),...paren);
+    return {body:[...body,...select(b.slice(call),"else { this.parse_expr_lit() }")],code};
   }
   if(name==="eat_token_lit"){
     const start=top(b,"match"),open=top(b,"{",start);
     const at=b.findIndex((v,i)=>i>open && v==="Literal" && b[i-1]==="::")-2;
     const arm=b.slice(at,groupEnd(b,top(b,"{",at)));
     check(arm.join("")==="token::Literal(token_lit)=>{self.bump();Some(token_lit)}" && b.slice(-5).join("")==="_=>None,}",b.slice(at));
-    const body=[...b.slice(start,open+1),...arm,...b.slice(-5)];
-    return {body,code:["let token_lit = literal(self.token.kind);","if (token_lit) self.bump();","return token_lit;"]};
+    const boolean=select(b,"token::Ident(name, IdentKind::Normal | IdentKind::ForcedKeyword) if name.is_bool_lit() => {self.bump();Some(token::Lit::new(token::Bool,name,None))}");
+    const body=[...b.slice(start,open+1),...boolean,...arm,...b.slice(-5)];
+    return {body,code:["let name = self.token.non_raw_ident()?.name;",
+      "if (name === kw.True || name === kw.False) {","    self.bump();","    return Lit.new(LitKind.Bool, name, null);","}",
+      "let token_lit = literal(self.token.kind);","if (token_lit) self.bump();","return token_lit;"]};
   }
   if(name==="parse_opt_token_lit"){
     const body=b.slice(top(b,"let"));
@@ -122,10 +129,10 @@ function project(name:string,b:Tokens) {
     return {body,code:["let { attrs, block: blk } = "+expression(body.slice(top(body,"=")+1,end))+";",
       ...blockLines(body.slice(end+1))]};
   }
-  if(name==="parse_expr"){
-    check(b.join("")==="self.current_closure.take();self.parse_expr_res(Restrictions::empty())",b);
-    // No attributes, associativity, prefixes or binary operators in this slice.
-    return {body:b,code:["self.current_closure = null;","return self.parse_expr_dot_or_call([]);"]};
+  if(name==="parse_expr" || name==="parse_expr_in_let"){
+    check(b.join("")==="self.current_closure.take();self.parse_expr_res(Restrictions::"+(name==="parse_expr"?"empty()":"IN_LET")+")",b);
+    // IN_LET only affects recovery in the selected grammar.
+    return {body:b,code:["self.current_closure = null;","return self.parse_expr_assoc(Bound.Unbounded);"]};
   }
   return {body:b,code:blockLines(b).map(line=>line.replace("Box.new<Expr>","Box.new").replace("AttrVec.new()","[]").replace("Default.default()","[]"))};
 }
@@ -140,13 +147,14 @@ export async function exprFragment(input?:string) {
     return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
   }
   const impl=item(rustTokens(input??await Bun.file(file).text()),"impl","Parser");
-  const source=["use rustc_ast::{AttrVec,DUMMY_NODE_ID,Expr,ExprKind,MacCall};use rustc_ast::token;use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::{Parser,AttrWrapper,Restrictions};use super::path::PathStyle;",impl.head.join(" ")+" {"];
+  const source=["use core::ops::Bound;use rustc_ast::token;use rustc_ast::util::parser::{AssocOp,ExprPrecedence,Fixity};use rustc_ast::{AssignOp,AttrVec,BinOp,BinOpKind,BlockCheckMode,DUMMY_NODE_ID,Expr,ExprKind,Label,MacCall,UnOp};use rustc_errors::PResult;use rustc_span::{Span,Spanned,kw,respan};use thin_vec::ThinVec;use super::{AttrWrapper,Parser,PathStyle,Restrictions,SeqSep,TokenType,Trailing};use crate::exp;",impl.head.join(" ")+" {"];
   for(const name of ["ExprKind","TokenKind","PathStyle","exp"])path(name);
   const out=[
-    'import { AttrVec, BlockCheckMode, Label, Option, BlockParser, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, Lit, literal, UnOp, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement } from "'+modulePath(target,resolve(import.meta.dir,"expr"))+'";',
+    'import { AttrVec, BlockCheckMode, Label, Option, BlockParser, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, Lit, LitKind, kw, literal, TokenType, Trailing, SeqSep, AssocOp, Fixity, Bound, ExprPrecedence, Spanned, respan, BinOp, AssignOp, bin_is_comparison, tag, Unary, UnOp, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement } from "'+modulePath(target,resolve(import.meta.dir,"expr"))+'";',
     "","export interface Parser extends BlockParser {}","export class Parser extends Base {",
   ];
-  for(const name of ["parse_expr","parse_expr_paren_seq","parse_expr_dot_or_call","parse_expr_dot_or_call_with","parse_expr_fn_call","parse_expr_bottom","parse_expr_path_start","parse_expr_lit","parse_token_lit","eat_token_lit","parse_opt_token_lit","parse_literal_maybe_minus","parse_expr_block","mk_unary","mk_call","mk_expr_with_attrs","mk_expr","mk_unit_expr"]){
+  for(const name of ["parse_expr","parse_expr_in_let","parse_expr_paren_seq","parse_expr_dot_or_call","parse_expr_dot_or_call_with","parse_expr_fn_call","parse_expr_bottom","parse_expr_path_start","parse_expr_lit","parse_token_lit","eat_token_lit","parse_opt_token_lit","parse_literal_maybe_minus","parse_expr_block","mk_unary","mk_binary","mk_assign_op","mk_call","mk_expr_with_attrs","mk_expr","mk_unit_expr"]){
+    if(name==="parse_expr_dot_or_call")out.push(...assocMethods(impl.body,source));
     const fn=item(impl.body,"fn",name),h=fn.head,start=h.indexOf("fn")+2,end=groupEnd(h,start);
     const params=parts(h.slice(start+1,end-1));
     check(["&self","&mutself"].includes(params.shift()!.join("")),h);

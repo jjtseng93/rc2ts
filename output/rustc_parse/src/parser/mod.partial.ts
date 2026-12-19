@@ -42,7 +42,7 @@ type PResult<T> = T;
 type FnMut<P,T> = (p:P) => T;
 type ThinVec<T> = T[];
 enum Recovered { No }
-class SeqSep {
+export class SeqSep {
     constructor(public sep: Option<ExpTokenPair>, public trailing_sep_allowed: boolean) {}
     static trailing_allowed(sep: ExpTokenPair): SeqSep {
         return new SeqSep(sep, true);

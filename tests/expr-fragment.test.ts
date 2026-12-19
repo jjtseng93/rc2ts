@@ -93,3 +93,34 @@ test("a raw string token retains the delimiter count and symbol through the pars
   expect(expr.span).toEqual(span);
   expect(p.check(exp.Eof)).toBe(true);
 });
+
+import {bin_as_str,assign_as_str} from "../output/rustc_ast/src/ast.partial";
+function tree(expr:Expr):string {
+  const k=expr.kind;
+  switch(k.tag){
+    case "Paren":return tree(k.inner);
+    case "Unary":return (k.op===UnOp.Neg?"-":"!")+tree(k.operand);
+    case "Lit":return k.lit.symbol;
+    case "Path":return k.second.segments[0].ident.name;
+    case "Binary":return "("+tree(k.two)+bin_as_str(k.one.node)+tree(k.three)+")";
+    case "AssignOp":return "("+tree(k.two)+assign_as_str(k.one.node)+tree(k.three)+")";
+    case "Assign":return "("+tree(k.one)+"="+tree(k.two)+")";
+    default:throw Error("unexpected tree "+k.tag);
+  }
+}
+test("Rust precedence, unary operators, grouping and right associative assignments",()=>{
+  for(const [input,expected] of [
+    ["1+2*3","(1+(2*3))"],["(1+2)*3","((1+2)*3)"],["-1-2-3","((-1-2)-3)"],
+    ["x=y=7","(x=(y=7))"],["x+=-y*2","(x+=(-y*2))"],["x<<=1+2","(x<<=(1+2))"],
+    ["!true||false&&x!=0","(!true||(false&&(x!=0)))"],
+    ["1+2==3","((1+2)==3)"],["(1<2)==true","((1<2)==true)"],
+    ["值/*👩🏽‍💻*/+2<<3&4^5|6","(((((值+2)<<3)&4)^5)|6)"]
+  ]){
+    const p=parser(input),e=p.parse_expr();
+    expect(p.check(exp.Eof)).toBeTrue();
+    expect(e.span).toEqual({lo:0,hi:Buffer.byteLength(input)});
+    expect(tree(e)).toBe(expected);
+  }
+  for(const text of ["1<2<3","1==2!=3"])expect(()=>parser(text).parse_expr()).toThrow("cannot be chained");
+  for(const text of ["1+","--","(1 2)","1+*2"])expect(()=>parser(text).parse_expr()).toThrow();
+});

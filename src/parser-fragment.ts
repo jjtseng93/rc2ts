@@ -13,7 +13,7 @@ function sequenceTypes(t:Tokens,source:string[]) {
   const fields=parts(sep.body);
   check(fields.map(f=>f[0]).join()==="sep,trailing_sep_allowed",sep.body);
   source.push(sep.tokens.join(" "),impl.head.join(" ")+" {");
-  const lines=["type PResult<T> = T;","type FnMut<P,T> = (p:P) => T;","type ThinVec<T> = T[];","enum Recovered { No }","class SeqSep {",
+  const lines=["type PResult<T> = T;","type FnMut<P,T> = (p:P) => T;","type ThinVec<T> = T[];","enum Recovered { No }","export class SeqSep {",
     "    constructor("+fields.map(p=>"public "+parameter(p)).join(", ")+") {}"];
   for(const name of ["trailing_allowed","none"]) {
     const fn=item(impl.body,"fn",name),open=top(fn.head,"(");

@@ -35,7 +35,8 @@ export function astOperators(t:Tokens,source:string[],out:string[]){
       const arms=matchArms(b.slice(start+1,-1)),remaining=new Set(keys);
       const table=ret==="str" || ret==="bool";
       const func=(name==="AssignOpKind"?"assign_":"bin_")+method;
-      out.push("export const "+func+" = "+(table?"":"lazy(() => ")+"cases("+name+", {");
+      if(!table)out.push("let "+method+": (self: "+name+") => "+ret+";");
+      out.push("export const "+func+" = "+(table?"":"(self: "+name+") => ("+method+" ??= ")+"cases("+name+", {");
       for(const a of arms){
         const patterns=parts(a.pattern,"|").map(p=>{
           check(p.length===1 && remaining.delete(p[0]),p);
@@ -51,7 +52,7 @@ export function astOperators(t:Tokens,source:string[],out:string[]){
         }
       }
       check(!remaining.size,[...remaining]);
-      out.push(table?"});":"}));","");
+      out.push(table?"});":"}))(self);","");
     }
     source.push("}");
     const n=top(t,name==="BinOpKind"?"BinOp":"AssignOp");

@@ -1,3 +1,4 @@
+import {Pair} from "../src/stream";
 import {lowerCrate,LoweredCrate} from "../src/driver";
 
 const [,,path,inputPath,mode]=process.argv;
@@ -42,7 +43,7 @@ for(const entry of output.functions){
         console.log(String(res.id),String(path.segment.ident.name));
         if(!Array.isArray(lowered.args))throw Error();
         for(const param of lowered.args){
-          if(param.kind.tag!=="Lit")throw Error("HIR argument");
+          if(!param || !("kind" in param) || !("literal" in param.kind) || param.kind.tag!=="Lit" || !(param.kind.literal.node instanceof Pair))throw Error("HIR argument");
           console.log(String(param.kind.literal.node.first));
         }
       }

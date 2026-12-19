@@ -44,42 +44,50 @@ export function entry<T>() {
   return <K extends string>(tag:K)=>(item:T)=>({tag,item});
 }
 export function dual<A,B>() {
-  return <K extends string>(tag:K)=>(first:A,second:B)=>({tag,fun:null,args:null,mac:null,lit:null,first,second,op:null,operand:null,fmt:null});
+  return <K extends string>(tag:K)=>(first:A,second:B)=>payload(tag,null,null,null,null,first,second,null,null,null,null,null,null,null);
 }
 export type PResult<T>=T;
 // Keep distinct payload types at a fixed offset for native inference.
 export function call<A,B>() {
-  return <K extends string>(tag:K)=>(fun:A,args:B)=>({tag,fun,args,mac:null,lit:null,first:null,second:null,op:null,operand:null,fmt:null});
+  return <K extends string>(tag:K)=>(fun:A,args:B)=>payload(tag,fun,args,null,null,null,null,null,null,null,null,null,null,null);
 }
 export function mac<A>() {
-  return <K extends string>(tag:K)=>(mac:A)=>({tag,fun:null,args:null,mac,lit:null,first:null,second:null,op:null,operand:null,fmt:null});
+  return <K extends string>(tag:K)=>(mac:A)=>payload(tag,null,null,mac,null,null,null,null,null,null,null,null,null,null);
 }
 export function expr<A>() {
   return <K extends string>(tag:K)=>(expr:A)=>({tag,data:null,expr});
 }
 export function lit<T>() {
-  return <K extends string>(tag:K)=>(lit:T)=>({tag,fun:null,args:null,mac:null,lit,first:null,second:null,op:null,operand:null,fmt:null});
+  return <K extends string>(tag:K)=>(lit:T)=>payload(tag,null,null,null,lit,null,null,null,null,null,null,null,null,null);
 }
 export function unary<A,B>() {
-  return <K extends string>(tag:K)=>(op:A,operand:B)=>({tag,fun:null,args:null,mac:null,lit:null,first:null,second:null,op,operand,fmt:null});
+  return <K extends string>(tag:K)=>(op:A,operand:B)=>payload(tag,null,null,null,null,null,null,op,operand,null,null,null,null,null);
 }
 export type {Symbol,u8} from "./compat";
 export {Pair,pair} from "./stream";
 export type {FormatArgs} from "../output/rustc_ast/src/format.partial";
 export function fmt<T>() {
-  return <K extends string>(tag:K)=>(fmt:T)=>({tag,fun:null,args:null,mac:null,lit:null,first:null,second:null,op:null,operand:null,fmt});
+  return <K extends string>(tag:K)=>(fmt:T)=>payload(tag,null,null,null,null,null,null,null,null,fmt,null,null,null,null);
 }
 
 export {cases,arms} from "./compat";
 export type Spanned<T>={node:T,span:import("./token-compat").Span};
 export function triple<A,B,C>(){
-  return <K extends string>(tag:K)=>(first:A,second:B,third:C)=>({tag,first,second,third});
+  return <K extends string>(tag:K)=>(first:A,second:B,third:C)=>payload(tag,null,null,null,null,null,null,null,null,null,first,second,third,null);
 }
 // Only by-value identifier patterns are projected. BindingMode's remaining
 // discriminant is the mutability of the binding.
 export enum Mutability { Not, Mut }
 
-export function lazy<K extends number,T extends number>(init:()=>((key:K)=>T)){
-  let table:((key:K)=>T)|undefined;
-  return (key:K):T=>(table??=init())(key);
+export function inner<T>(){
+  return <K extends string>(tag:K)=>(inner:T)=>payload(tag,null,null,null,null,null,null,null,null,null,null,null,null,inner);
+}
+
+// Keep a single allocation site for the active AST variants. Distinct
+// columns prevent paths, statements and operator operands from merging in
+// native inference. The tag still narrows each constructor's generic types.
+function payload<K,F,A,M,L,X,Y,U,E,T,P,Q,R,I>(
+  tag:K,fun:F,args:A,mac:M,lit:L,first:X,second:Y,op:U,operand:E,fmt:T,one:P,two:Q,three:R,inner:I,
+){
+  return {tag,fun,args,mac,lit,first,second,op,operand,fmt,one,two,three,inner};
 }

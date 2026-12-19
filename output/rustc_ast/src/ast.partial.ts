@@ -1,5 +1,5 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,
-    unit, variant, arg, ret, marked, Variant, entry, Spanned, triple, cases, arms, lazy, Mutability,
+    unit, variant, arg, ret, marked, Variant, entry, Spanned, inner, triple, cases, arms, Mutability,
     GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
 import { CommentKind, Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
@@ -197,7 +197,8 @@ export const bin_name = cases(BinOpKind, {
     "Gt": "more-than",
 });
 
-export const bin_precedence = lazy(() => cases(BinOpKind, {
+let precedence: (self: BinOpKind) => ExprPrecedence;
+export const bin_precedence = (self: BinOpKind) => (precedence ??= cases(BinOpKind, {
         "Mul|Div|Rem": ExprPrecedence.Product,
         "Add|Sub": ExprPrecedence.Sum,
         "Shl|Shr": ExprPrecedence.Shift,
@@ -207,12 +208,13 @@ export const bin_precedence = lazy(() => cases(BinOpKind, {
         "Lt|Gt|Le|Ge|Eq|Ne": ExprPrecedence.Compare,
         "And": ExprPrecedence.LAnd,
         "Or": ExprPrecedence.LOr,
-}));
+}))(self);
 
-export const bin_fixity = lazy(() => cases(BinOpKind, {
+let fixity: (self: BinOpKind) => Fixity;
+export const bin_fixity = (self: BinOpKind) => (fixity ??= cases(BinOpKind, {
         "Eq|Ne|Lt|Le|Gt|Ge": Fixity.None,
         "Add|Sub|Mul|Div|Rem|And|Or|BitXor|BitAnd|BitOr|Shl|Shr": Fixity.Left,
-}));
+}))(self);
 
 export const bin_is_comparison = cases(BinOpKind, {
     "Eq|Ne|Lt|Le|Gt|Ge": true,
@@ -290,7 +292,7 @@ export const ExprKind = {
     Array: variant<ThinVec<Box<Expr>>>()("Array"),
     Call: call<Box<Expr>, ThinVec<Box<Expr>>>()("Call"),
     MethodCall: variant<Box<MethodCall>>()("MethodCall"),
-    Tup: variant<ThinVec<Box<Expr>>>()("Tup"),
+    Tup: inner<ThinVec<Box<Expr>>>()("Tup"),
     Binary: triple<BinOp, Box<Expr>, Box<Expr>>()("Binary"),
     Unary: unary<UnOp, Box<Expr>>()("Unary"),
     Lit: lit<Lit>()("Lit"),
@@ -299,7 +301,7 @@ export const ExprKind = {
     AssignOp: triple<AssignOp, Box<Expr>, Box<Expr>>()("AssignOp"),
     Path: dual<Option<Box<QSelf>>, Path>()("Path"),
     MacCall: mac<Box<MacCall>>()("MacCall"),
-    Paren: variant<Box<Expr>>()("Paren"),
+    Paren: inner<Box<Expr>>()("Paren"),
     FormatArgs: fmt<Box<FormatArgs>>()("FormatArgs"),
 };
 export type ExprKind = Variant<typeof ExprKind>;

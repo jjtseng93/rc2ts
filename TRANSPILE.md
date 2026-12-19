@@ -4758,3 +4758,11 @@ rustc_parse/src/lexer/mod.rs 的整數和浮點診斷第一版相似度 56.39%�
 從 rustc_ast/src/ast.rs 投影識別字和萬用模式、按值綁定、宣告與初始化、三欄運算式和型別路徑。BinOpKind、AssignOpKind 和 from_assign 保留上游列舉順序和對照表。rustc_ast/src/util/parser.rs 新增 AssocOp::from_token、ExprPrecedence、Fixity 及比較判斷。只投影二元、賦值和複合賦值，尚未處理 cast、range 和語法錯誤恢復。
 
 from_token 逐個 case 的候選為 57.12%，把 Map 移到模組底部為 42.24%。選擇在原方法內按原序建表並快取，61.26%。AST 的 switch 為 57.13%，改用可重用的 cases 和 arms，並在第一次查詢時才讀取循環匯入的列舉值，60.88%。兩個產物與 driver 為 0 causes，184 檔嚴格檢查通過。12 項相關測試通過，包含 18 種二元運算、11 種賦值和變動上游後重新產生的對照表。尚未接到 parse_expr。
+
+## Phase 2 · 運算式優先順序
+
+從 rustc_parse/src/parser/expr.rs 加入 parse_expr_assoc、parse_expr_assoc_rest、check_assoc_op、括號、布林、負號與反相。使用原始 Fixity 和 Bound 控制右側運算式的最小優先順序。parse_expr_res 的限制只投影此處可用的分支，拒絕連續比較。共用 matchArms 現在會跨過 closure 的參數清單。src/projection.ts 的 select 會依序在 Rust token 裡核對選取的範圍，找不到時停止產生。
+
+運算式初版為 57.88%。恢復 finish_parsing_bin_op、parse_outer_attributes、SeqSep 和 interpolated_or_expr_span 的呼叫，並保留各運算子的 span。開始使用括號與前綴運算後，整合 driver 出現 370 causes。逐步隔離後發現括號運算式和陳述式共用 data，遞迴的一元運算又把 kind 合流到其他負載。改用一處建立具名欄位、括號和運算子各用獨立欄位，一元運算回傳具體的 Unary 配對。兩個列舉表各自延後建立，避免循環匯入和呼叫目標混合。
+
+expr.rs 60.77%，parser/mod.rs 60.34%，ast.rs 60.79%。34 項測試通過。driver、src/rustc.ts、parser 和 HIR 運算式探針及上述翻譯輸出在 Linux ARM64 均為 0 causes。此步只解析運算式，尚未產生數值的 MIR。
