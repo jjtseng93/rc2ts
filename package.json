@@ -25,6 +25,9 @@
     "transpiler"
   ],
   "type": "module",
+  "imports": {
+    "#rustc_driver_impl::": "./output/rustc_driver_impl/src/lib.partial.ts"
+  },
   "bin": {
     "rustc": "rustc.ts"
   },

@@ -4628,3 +4628,25 @@ Linux ARM64 Bun 1.5.0 Canary 上，以泛型 Query<T> 和 closure 混用 HIR、M
 ## Phase 1 · rustc_interface 的 session 生命週期
 
 run_compiler 選取 backend 初始化、建立 session、psess_created、track_state、執行回呼與診斷結束流程。用 Bun 的 Promise 和例外承接 unwind，在回呼拋錯時仍會結束診斷並傳回原錯誤。尚未移植 thread pool、完整 target 設定與 rustc 的診斷格式。片段相似度 60.06%，Linux ARM64 單檔 AOT 0 causes。tests/driver-interface.test.ts 可驗證生成結果、執行順序與錯誤傳遞。
+
+## Phase 1 · 上游入口與 driver 接管 Hello World
+
+透過 `bun src/session-fragment.ts` 和 `bun src/driver-fragment.ts` 重建下列片段。產生器按順序選取上游操作，找不到必要呼叫就停止。各分數只比較選取的 Rust 與對應 TS。整樹的完整檔案數不變，局部翻譯由 55 增至 62 個。
+
+| 上游檔案 | 本次涵蓋範圍 | 相似度 |
+|---|---|---:|
+| rustc_session/src/output.rs | 輸出種類與副檔名表 | 97.37% |
+| rustc_session/src/config.rs | edition、crate name、emit 與輸出路徑 | 60.58% |
+| rustc_interface/src/interface.rs | run_compiler、session、hooks、結束診斷 | 60.17% |
+| rustc_driver_impl/src/allocator.rs | 未啟用 jemalloc 的空巨集分支 | 64.71% |
+| rustc_driver_impl/src/lib.rs | Callbacks、compiler_entrypoint、Compilation、退出狀態與 main | 61.54% |
+| rustc_driver/src/lib.rs | 重新匯出 driver 實作 | 61.76% |
+| rustc/src/main.rs | 配置器呼叫、main 和 ExitCode | 60.00% |
+
+第一版 driver 寫成較長的匯入和型別路徑只有 56.40%。現在保留呼叫形式，用短模組別名和具體的 host 型別。重新匯出使用 package.json 的私有 imports 映射 `#rustc_driver_impl::`，讓安裝在 node_modules 下的套件也能定位片段。main 旁的 deps.ts 是產生的綁定，將 ExitCode 對應至 Promise<number>。未實作 jemalloc、ICE hook、訊號處理、time passes 或完整編譯診斷。
+
+### 整合後的 AOT
+
+各檔獨立測量為 0 causes，第一版整合入口卻有 389 causes。以最小程式加回選項解析，發現錯誤訊息在展開 Map keys 後呼叫 map 會影響 AST 型別推斷。改為直接迴圈，明確初始化可選 hooks，讓 session 和 query 使用組合，並在 run_compiler 內直接捕捉例外。標準輸入經 Response 讀取位元組，重用既有 File 的 UTF-8 檢查。混合輸出只讀一次 stdin。
+
+Linux PRoot 與原生 Termux ARM64 均使用 Bun 1.5.0-canary.1+086e1593d。tests/driver-aot.ts 經實際翻譯入口到 LLVM IR，兩邊皆為 0 causes。這項數字不含翻譯器和完整 CLI。頂層解析基礎參數並處理資訊指令、TS 翻譯、輸出路徑和 Clang。driver 接手編譯選項、階段及退出狀態。full_analysis 目前只要求支援範圍內的 MIR，link 在此交付 IR 給主機端，尚無完整型別檢查或 rustc linker。

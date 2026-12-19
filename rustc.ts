@@ -7,7 +7,9 @@ import pkg from "./package.json";
 import {hostCfg,targetTriple} from "./src/rust";
 import {depInfo,emitMir} from "./src/rustc-output";
 
-import {EarlyDiagCtxt, Matches, extensions} from "./src/session";
+import {EarlyDiagCtxt, extensions} from "./src/session";
+import {invoke,Invocation} from "./src/driver-interface";
+import * as rustc from "./output/rustc/src/main.partial";
 import {build_session_options} from "./output/rustc_session/src/config.partial";
 
 const errorCodes="output/rustc_error_codes/src/error_codes";
@@ -132,10 +134,8 @@ async function cli(argv:string[]){
     if(!await file.exists())throw Error("unknown error code: "+v.explain);
     console.log((await file.text()).trimEnd());return;
   }
-  const matches=new Matches(v.emit??[],v.edition,v["crate-name"]);
-  const session=build_session_options(new EarlyDiagCtxt(),matches,positionals.length>0);
-  const emits=session.output_types.paths;
-  const tsOnly=emits.size===1 && emits.has("ts");
+  const emit=v.emit??[];
+  const tsOnly=emit.length>0 && emit.every(list=>list.split(",").every(arg=>arg.split("=")[0]==="ts"));
   if(!tsOnly && options.length)throw Error(options[0]+" requires --emit=ts");
   const seen=new Set<string>();
   for(const token of tokens){
@@ -158,10 +158,26 @@ async function cli(argv:string[]){
   if(v.target && !targets.includes(v.target))throw Error("unsupported target: "+target);
   if(positionals.length>1)throw Error("multiple input filenames provided");
   const input=positionals[0];
+  const request=new Invocation(emit,input,v.edition,v["crate-name"],v.o,dir);
+  request.warn_unspecified_edition=argv.length===1 && !!input && !input.startsWith("-");
+  if(tsOnly || v.print){
+    request.options=build_session_options(new EarlyDiagCtxt(),request,!!input);
+  }else{
+    request.trace=process.env.RC2TS_TRACE==="1";
+    const status=await invoke(request,rustc.main);
+    if(request.trace){
+      console.error("rustc::main",request.entry?.stack?.split("\n").slice(1).join("\n")??"");
+      console.error(request.events.join(" -> "),"exit",status);
+    }
+    if(status!==0){process.exitCode=status;return;}
+  }
+  const session=request.options;
+  if(!session)throw Error("driver did not create a session");
+  const emits=session.output_types.paths;
   const stem=input && input!=="-"?parse(input).name:"rust_out";
   const name=session.crate_name??stem.replaceAll("-","_");
   const base=(session.crate_name??stem)+extra;
-  if(session.crate_name && !/^[\p{L}\p{N}_]+$/u.test(name))throw Error("invalid crate name: "+name);
+  if((tsOnly || v.print) && session.crate_name && !/^[\p{L}\p{N}_]+$/u.test(name))throw Error("invalid crate name: "+name);
   if(v.print){
     for(const what of v.print){
       if(what==="host-tuple")console.log(host);
@@ -201,10 +217,11 @@ async function cli(argv:string[]){
     paths.set(kind,dest);
   }
   const linkStdout=paths.get("link")==="-";
-  const tmp=input==="-" || linkStdout?mkdtempSync(join(tmpdir(),"rustc-")):undefined;
+  const translateStdin=input==="-" && paths.has("ts");
+  const tmp=translateStdin || linkStdout?mkdtempSync(join(tmpdir(),"rustc-")):undefined;
   try{
-    const source=input==="-"?join(tmp!,"rust_out.rs"):input;
-    if(input==="-")await Bun.write(source,await Bun.stdin.arrayBuffer());
+    const source=translateStdin?join(tmp!,"rust_out.rs"):input;
+    if(translateStdin)await Bun.write(source,request.stdin??await Bun.stdin.arrayBuffer());
     if(dir)mkdirSync(dir,{recursive:true});
     if(paths.has("ts")){
       const dest=paths.get("ts")!;
@@ -212,16 +229,14 @@ async function cli(argv:string[]){
       paths.delete("ts");
     }
     if(!paths.size)return;
-    const {buildMir,emitLLVM}=await import("./src/rustc");
-    const mir=await buildMir(source);
-    let ir:string|undefined;
+    const {mir,ir}=request;
     for(const [kind,path] of paths){
       const out=path==="-"?Bun.stdout:path;
-      if(kind==="mir"){await Bun.write(out,emitMir(mir));continue;}
-      if(kind==="dep-info"){await Bun.write(out,depInfo(input,[...paths.values()]));continue;}
+      if(kind==="mir" && mir){await Bun.write(out,emitMir(mir));continue;}
+      if(kind==="dep-info" && request.depInfo){await Bun.write(out,depInfo(input,[...paths.values()]));continue;}
       // rustc writes an empty metadata file for a bin crate.
-      if(kind==="metadata"){await Bun.write(out,"");continue;}
-      ir??=emitLLVM(mir);
+      if(kind==="metadata" && request.metadata){await Bun.write(out,"");continue;}
+      if(!ir)throw Error("driver did not emit "+kind);
       if(kind==="llvm-ir" && level==="0" && !v.target){await Bun.write(out,ir+"\n");continue;}
       const flags=kind==="llvm-ir"?["-S","-emit-llvm"]:kind==="llvm-bc"?["-c","-emit-llvm"]:
         kind==="obj"?["-c"]:kind==="asm"?["-S"]:[];

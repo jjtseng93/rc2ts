@@ -1,23 +1,38 @@
+import {File} from "./source";
 import {CompilerInput,Session,Diagnostics} from "./interface";
 import {CompilerQueries,type MirBody} from "./rustc";
 import {Matches,EarlyDiagCtxt} from "./session";
 import type {build_session_options} from "../output/rustc_session/src/config.partial";
+import {parse as parse_session} from "../output/rustc_interface/src/passes.partial";
 import {Crate} from "../output/rustc_ast/src/ast.partial";
 
-export type Options=ReturnType<typeof build_session_options>;
+export type Options=ReturnType<typeof build_session_options> & {trimmed_def_paths?:boolean};
 export {EarlyDiagCtxt,CompilerQueries,Crate};
-export {parse} from "../output/rustc_interface/src/passes.partial";
+export async function parse(sess:DriverSession){
+  const request=sess.config.input;
+  request.events.push("parse");
+  if(request.input==="-"){
+    const bytes=new Uint8Array(await new Response(Bun.stdin).arrayBuffer());
+    const stdin=String(await new File(bytes).read_to_string());
+    request.stdin=stdin;
+    sess.session.io.input=CompilerInput.Str("rust_out.rs",stdin);
+  }
+  return await parse_session(sess.session);
+}
 
-// The CLI owns physical paths, stdin and Clang. Keep the invocation's options
+// The CLI owns physical paths and Clang. Keep the invocation's options
 // and products isolated even when two embedded drivers await file reads.
 export class Invocation extends Matches {
+  warn_unspecified_edition=false;
   readonly events:string[]=[];
+  trace=false;
+  entry?:Error;
+  stdin?:string;
   options?:Options;
   mir?:MirBody;
   ir?:string;
   depInfo=false;
   metadata=false;
-  error?:string;
   constructor(emit:string[],readonly input:string|undefined,edition?:string,crate_name?:string,
     readonly output_file?:string,readonly output_dir?:string){
     super(emit,edition,crate_name);
@@ -37,6 +52,7 @@ export function raw_args(_dcx:EarlyDiagCtxt){
   const request=pending;
   pending=undefined;
   if(!request)throw Error("driver entry requires a compiler invocation");
+  if(request.trace)request.entry=new Error("compiler entry");
   request.events.push("raw_args");
   return request;
 }
@@ -54,6 +70,7 @@ export interface Config extends CompilerIO {
 }
 
 class DriverDiagnostics extends Diagnostics {
+  fatal(message:string):never{throw Error(message);}
   private failure?:Error;
   private delayed?:Error;
   error(message:string){this.failure??=Error(message);}
@@ -62,28 +79,30 @@ class DriverDiagnostics extends Diagnostics {
   flush_delayed(){if(this.delayed && !this.failure)throw this.delayed;}
 }
 
-export class DriverSession extends Session {
+export class DriverSession {
+  readonly session:Session;
+  get psess(){return this.session.psess;}
   private readonly diagnostics=new DriverDiagnostics();
   constructor(readonly config:Config){
-    super({input:CompilerInput.File(config.input.input!)});
+    this.session=new Session({input:CompilerInput.File(config.input.input??"")});
   }
-  override dcx(){return this.diagnostics;}
+  dcx(){return this.diagnostics;}
   finish_diagnostics(){this.config.input.events.push("finish_diagnostics");}
 }
 
 export type Compiler={sess:DriverSession,codegen_backend:Backend};
 export type Run=(compiler:Compiler)=>Promise<void>;
 
-class UnwindResult {
-  constructor(private readonly ok:boolean,readonly err?:unknown){}
+export class UnwindResult {
+  private ok=true;
+  private error?:unknown;
+  err(err:unknown){this.ok=false;this.error=err;}
   is_ok(){return this.ok;}
+  resume_unwind():never{throw this.error;}
 }
-export async function catch_unwind(f:()=>Promise<void>){
-  try {await f();return new UnwindResult(true);}
-  catch(err){return new UnwindResult(false,err);}
-}
-export function resume_unwind(err:unknown):never{throw err;}
 
+export function catch_unwind(){return new UnwindResult();}
+export function resume_unwind(res:UnwindResult):never{return res.resume_unwind();}
 export function build_early_session(opts:Options){return opts;}
 export function build_session(early_sess:Options,codegen_backend_init:Backend,io:CompilerIO){
   io.input.options=early_sess;
@@ -108,7 +127,7 @@ export class Linker {
   constructor(private ir:string|undefined){}
   static codegen_and_build_linker(tcx:GlobalCtxt,backend:Backend,_metadata:void){
     tcx.compiler.sess.config.input.events.push("codegen");
-    return new Linker(backend.codegen(tcx));
+    return new Linker(backend.codegen(tcx.queries));
   }
   link(sess:DriverSession,_backend:Backend){
     sess.config.input.events.push("link");
@@ -116,8 +135,14 @@ export class Linker {
   }
 }
 
-export class GlobalCtxt extends CompilerQueries {
-  constructor(readonly compiler:Compiler,krate:Crate){super(compiler.sess,krate);}
+export class GlobalCtxt {
+  readonly queries:CompilerQueries;
+  resolver_for_lowering(){
+    this.compiler.sess.config.input.events.push("resolver_for_lowering");
+    return this.queries.resolver_for_lowering();
+  }
+  mir_built(){return this.queries.mir_built();}
+  constructor(readonly compiler:Compiler,krate:Crate){this.queries=new CompilerQueries(compiler.sess.session,krate);}
 }
 
 export function create_and_enter_global_ctxt(compiler:Compiler,krate:Crate,f:(tcx:GlobalCtxt)=>Linker|undefined){
@@ -130,6 +155,7 @@ export function write_dep_info(tcx:GlobalCtxt){
 }
 
 export function full_analysis(tcx:GlobalCtxt){
+  tcx.compiler.sess.config.input.events.push("full_analysis");
   // Phase 1 checks only the supported main signature and lowered body.
   tcx.mir_built();
 }
@@ -142,3 +168,26 @@ export function finish_and_emit_metadata(tcx:GlobalCtxt){
   const io=tcx.compiler.sess.config;
   io.input.metadata=io.opts.output_types.paths.has("metadata");
 }
+
+export {build_session_options} from "../output/rustc_session/src/config.partial";
+export {OutputType} from "./session";
+export function handle_options(dcx:EarlyDiagCtxt,args:Invocation){
+  args.events.push("handle_options");
+  if(args.crate_name && !/^[\p{L}\p{N}_]+$/u.test(args.crate_name))dcx.early_fatal("invalid crate name: "+args.crate_name);
+  return args;
+}
+export function make_input(_dcx:EarlyDiagCtxt,matches:Invocation){
+  matches.events.push("make_input");
+  return matches;
+}
+export function make_output(matches:Invocation):[string|undefined,string|undefined]{
+  return [matches.output_dir,matches.output_file];
+}
+export async function catch_fatal_errors(f:()=>Promise<void>){
+  try{await f();return true;}
+  catch(error){
+    console.error("error:",String(error).replace(/^([A-Za-z]*Error): /,""));
+    return false;
+  }
+}
+export {run_compiler} from "../output/rustc_interface/src/interface.partial";

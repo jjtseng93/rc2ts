@@ -12,11 +12,12 @@ export async function run_compiler(config: rustc_session.Config, f: rustc_sessio
     const track_state = config.track_state;
     if (track_state) track_state(sess);
     const compiler = {sess,codegen_backend, };
-    const res = await rustc_session.catch_unwind(() => f(compiler));
+    const res = rustc_session.catch_unwind();
+    try { await f(compiler); } catch (err) { res.err(err); }
     compiler.sess.finish_diagnostics();
     if (res.is_ok()) {
         compiler.sess.dcx().abort_if_errors();
     }
     compiler.sess.dcx().flush_delayed();
-    if (!res.is_ok()) rustc_session.resume_unwind(res.err);
+    if (!res.is_ok()) rustc_session.resume_unwind(res);
 }

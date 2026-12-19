@@ -47,6 +47,8 @@ export function split_once(s:string,sep:string):[string,string|undefined]{
 export class OutputTypes {
   readonly paths=new Map<string,OutFileName>();
   insert(key:string,path:OutFileName){this.paths.set(key,path);}
+  contains_key(key:{shorthand:string}){return this.paths.has(key.shorthand);}
+  len(){return this.paths.size;}
   is_empty(){return this.paths.size===0;}
 }
 
@@ -57,4 +59,4 @@ for(const row of Object.values(OutputType)){
 extensions.set("ts",".ts");
 
 export function from_shorthand(name:string){return extensions.has(name)?name:"";}
-export function shorthands_display(){return [...extensions.keys()].map(k=>"`"+k+"`").join(", ");}
+export function shorthands_display(){const names:string[]=[];for(const k of extensions.keys())names.push("`"+k+"`");return names.join(", ");}
