@@ -31,6 +31,26 @@
 
 以上是開發時的選擇與驗收流程。目前翻譯器不會自動將低分檔案改用 Bun 實作。未實測的項目需明確標示，每個小階段驗證後提交。
 
+### 批次驗證通用規則
+
+先將一批原始碼交給同一套翻譯器，依失敗原因分組。修正語法、名稱解析或輸出規則後，使用相同來源與選項重跑。比較逐檔結果，確認既有通過項目沒有退步。檔名只負責模組解析、輸出位置與報告識別。避免針對個別檔名、範例內容或特定常數選用翻譯規則。
+
+以下第一行只需要專案內的 `compiler/`。第二組需先準備[來源快取](#從鎖定檔建立獨立的原始碼快取)，把 `cache` 設為快取路徑。
+
+```sh
+bun tests/translation-audit.ts compiler/
+bun tests/translation-audit.ts compiler/ --arch=arm64 --json \
+  --compiler-targets --test-entry=rustc_pattern_analysis/tests/intersection.rs \
+  --library=../rust/library --registry="$cache" --lockfile=../rust/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
+  --lockfile=compiler/rustc_codegen_cranelift/Cargo.lock \
+  --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" > report.json
+```
+
+[批次檢查](tests/translation-audit.ts) 在獨立暫存目錄呼叫 `translateTree`。低分單位會被攔下，其餘檔案繼續檢查。對每份整檔產物，使用本次產生的路徑設定與 Bun Native AOT 的 `--explain=json` 建置探針。`--arch` 選擇 Rust 的 cfg，AOT 使用執行 Bun 的主機。檢查過程不執行產物，不覆寫 `output/`。
+
+JSON 的 `files` 逐檔列出 `unsupported`（語法或依賴）、`similarity`（低於 60%）、`build`（建置或報告錯誤）、`causes`（非零）或 `passed`（兩項均通過）。`groups` 歸納各檔最先遇到的語法或依賴錯誤。同一檔可能還有其他未到達的問題。空樹或任何一檔未通過都會回傳 1。行為回歸、嚴格型別檢查和局部翻譯仍需分別驗證。
+
 ## 更新與重新翻譯 rustc
 
 頂層的 `compiler/` 原樣保留上游 Rust 的整個 `compiler/` 目錄。上游更新時，整包替換這個目錄。先用另一個目錄檢查翻譯結果，避免清除現有產物。

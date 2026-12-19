@@ -89,9 +89,18 @@ export function similarity(rs: string, ts: string) {
   return length ? 1 - row[b.length] / length : 1;
 }
 
-export function checkSimilarity(path: string, rs: string, ts: string) {
-  const score = similarity(rs, ts);
+export class SimilarityError extends Error {
+  constructor(readonly unit:string, readonly score:number, report:string) {
+    super(`${report} 低於 60%，停止翻譯，未寫入此檔`);
+  }
+}
+
+export function checkScore(path:string, score:number) {
   const report = `${path} 相似度 ${(100 * score).toFixed(2)}%`;
-  if (score < 0.6) throw new Error(`${report} 低於 60%，停止翻譯，未寫入此檔`);
+  if (score < 0.6) throw new SimilarityError(path,score,report);
   return report;
+}
+
+export function checkSimilarity(path: string, rs: string, ts: string) {
+  return checkScore(path,similarity(rs,ts));
 }

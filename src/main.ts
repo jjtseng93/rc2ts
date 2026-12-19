@@ -4,7 +4,7 @@ import { join, relative, resolve, sep } from "node:path";
 import { hostCfg } from "./rust";
 import { bootstrapUse, moduleIndex } from "./modules";
 import { translate } from "./translate";
-import { checkSimilarity } from "./similarity";
+import { checkScore, checkSimilarity, similarity, SimilarityError } from "./similarity";
 
 const compiler = resolve(import.meta.dir, "../compiler");
 const output = resolve(import.meta.dir, "../output");
@@ -52,7 +52,14 @@ export async function translateFile(input: string, target?: string, roots = {sou
   if (mirrored) await modules.writePaths(new Map([[resolve(input),result]]),true);
 }
 
-export async function translateTree(source: string, dest: string, arch?:string,sources?:SourceOptions) {
+export type TranslationResult = {file:string} & (
+  {target:string;score:number} | {error:SyntaxError | SimilarityError}
+);
+
+// An audit in a scratch tree needs every rejection. Normal builds still
+// stop before writing anything if a translation misses the similarity gate.
+export async function translateTree(source: string, dest: string, arch?:string,sources?:SourceOptions,
+                                    audit?:(result:TranslationResult)=>void) {
   const errors: string[] = [];
   const files = new Set<string>();
   const dirs = new Set<string>();
@@ -61,13 +68,15 @@ export async function translateTree(source: string, dest: string, arch?:string,s
 
   // Resolve dependencies on demand, including those visited later in the tree.
   const modules = translationIndex(source,dest,hostCfg(arch,sources?.targets.targetOS),sources);
-  const cache = new Map<string, string | SyntaxError>();
+  const cache = new Map<string, {code:string;score:number} | SyntaxError | SimilarityError>();
+  const rejected = (error:unknown):error is SyntaxError | SimilarityError =>
+    error instanceof SyntaxError || (!!audit && error instanceof SimilarityError);
   const active = new Set<string>();
   const dependencies = new Map<string, Set<string>>();
   function compile(file: string): string {
     const cached = cache.get(file);
-    if (cached instanceof SyntaxError) throw cached;
-    if (cached !== undefined) return cached;
+    if (cached instanceof Error) throw cached;
+    if (cached !== undefined) return cached.code;
     // Name resolution uses the Rust declarations even when an ES module
     // in this cycle has not finished emitting its TypeScript yet.
     if (active.has(file)) return "";
@@ -85,15 +94,16 @@ export async function translateTree(source: string, dest: string, arch?:string,s
           dependencies.get(file)!.add(dep);
           return result;
         } catch (error) {
-          if (!(error instanceof SyntaxError)) throw error;
+          if (!rejected(error)) throw error;
           return undefined;
         }
       }, true));
-      checkSimilarity(relative(source, file), rs, result);
-      cache.set(file, result);
+      const score=similarity(rs,result);
+      checkScore(relative(source, file), score);
+      cache.set(file, {code:result,score});
       return result;
     } catch (error) {
-      if (error instanceof SyntaxError) cache.set(file, error);
+      if (rejected(error)) cache.set(file, error);
       throw error;
     } finally {
       active.delete(file);
@@ -113,8 +123,9 @@ export async function translateTree(source: string, dest: string, arch?:string,s
         try {
           compile(resolve(source, path));
         } catch (error) {
-          if (!(error instanceof SyntaxError)) throw error;
+          if (!rejected(error)) throw error;
           errors.push(`${path}：${error.message}`);
+          audit?.({file:path,error});
         }
       }
     }
@@ -142,12 +153,13 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   while (changed) {
     changed = false;
     for (const [file, deps] of dependencies) {
-      if (typeof cache.get(file) !== "string") continue;
+      if (cache.get(file) instanceof Error) continue;
       for (const dep of deps) {
-        if (cache.get(dep) instanceof SyntaxError) {
+        if (cache.get(dep) instanceof Error) {
           const error = new SyntaxError("循環依賴未翻譯 " + relative(source, dep));
           cache.set(file, error);
           errors.push(relative(source, file) + "：" + error.message);
+          audit?.({file:relative(source,file),error});
           changed = true;
           break;
         }
@@ -156,11 +168,12 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   }
   const outputs = new Map<string,string>();
   for (const [file, result] of cache) {
-    if (typeof result !== "string") continue;
-    outputs.set(file,result);
+    if (result instanceof Error) continue;
+    outputs.set(file,result.code);
     const path = modules.target(file);
-    await Bun.write(path, header + result);
+    await Bun.write(path, header + result.code);
     files.add(relative(dest, path));
+    audit?.({file:relative(source,file),target:path,score:result.score});
   }
   for (const doc of docs) copyFileSync(join(source, doc), join(dest, doc));
   if (!partial) await prune("");

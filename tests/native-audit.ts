@@ -4,10 +4,10 @@ import {basename,resolve} from "node:path";
 
 const root=resolve(import.meta.dir,"..");
 
-export function buildProbe(cwd:string,entry:string){
+export function buildProbe(cwd:string,entry:string,tsconfig:string|null="output/tsconfig.json"){
   const probe=resolve(cwd,process.platform==="win32"?"probe.exe":"probe");
   const build=Bun.spawnSync([process.execPath,"compile","--no-script","--aot","--explain=json",
-    "--tsconfig-override=output/tsconfig.json",entry,"--outfile",probe],{cwd:root});
+    ...(tsconfig?["--tsconfig-override="+tsconfig]:[]),entry,"--outfile",probe],{cwd:root});
   const log=build.stdout.toString()+"\n"+build.stderr.toString();
   if(build.exitCode!==0)throw Error(entry+"\n"+log);
   const summary=log.split("\n").find(line=>line.startsWith("{") && line.includes('"causes":'));

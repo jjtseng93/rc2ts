@@ -3,6 +3,25 @@ import { mkdtempSync, rmSync, mkdirSync, existsSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { translateTree } from "../src/main";
+import { auditTree } from "./translation-audit";
+
+test("audit collects unsupported files and low scores without blocking independent AOT probes", async () => {
+  const input=mkdtempSync(join(tmpdir(),"rc2ts-batch-"));
+  try {
+    await Bun.write(join(input,"short.rs"),"pub struct X;");
+    await Bun.write(join(input,"first.rs"),"pub struct X<T>(T);");
+    await Bun.write(join(input,"second.rs"),"pub struct Y<T>(T);");
+    await Bun.write(join(input,"ok.rs"),'fn main() { println!("independent executable with Unicode 🦀"); }');
+    const report=await auditTree(input,"x64");
+    expect(report.counts).toEqual({passed:1,unsupported:2,similarity:1,build:0,causes:0});
+    expect(report.groups[0][1]).toBe(2);
+    expect(report.files.find(f=>f.file==="short.rs")?.score).toBeLessThan(0.6);
+    expect(report.files.find(f=>f.file==="ok.rs")?.causes).toBe(0);
+    expect(existsSync(join(input,"ok.ts"))).toBeFalse();
+  } finally {
+    rmSync(input,{recursive:true,force:true});
+  }
+},20000);
 
 test("mirror compiler, report unsupported files and prune previous output", async () => {
   const root = mkdtempSync(join(tmpdir(), "rc2ts-"));
