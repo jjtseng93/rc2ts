@@ -32,7 +32,7 @@ export class ParseSess {
     return this.struct_span_fatal(diag.span,diag.message).emit_fatal();
   }
   create_err(diag:{span:Span,message:string}){return new SyntaxError(diag.message+" at "+diag.span.lo);}
-  private readonly map=new SourceMap();
+  constructor(private readonly map=new SourceMap()){}
   source_map() { return this.map; }
   bad_case(span:Span,kw:Symbol) { this.diagnostics.push(new SyntaxError("expected "+kw+" at byte "+span.lo)); }
   readonly diagnostics:SyntaxError[]=[];

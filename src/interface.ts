@@ -1,3 +1,5 @@
+import {SourceMap} from "../output/rustc_span/src/source_map.partial";
+import {lowerAggregates} from "./aggregate";
 import {UnstableOptions,CodegenOptions} from "./session";
 export type {bool} from "./compat";
 import {ParseSess} from "./parse-compat";
@@ -19,9 +21,15 @@ export class CompilerInput {
 }
 
 type SessionOptions={unstable_opts:UnstableOptions,cg:CodegenOptions,debug_assertions:boolean};
+class CrateSourceMap extends SourceMap {
+  override new_source_file(filename:string,src:string){
+    return super.new_source_file(filename,lowerAggregates(src));
+  }
+}
+
 export class Session {
   dcx(){return new Diagnostics();}
-  readonly psess=new ParseSess();
+  readonly psess=new ParseSess(new CrateSourceMap());
   readonly timings=new Map<string,number>();
   constructor(readonly io:{input:CompilerInput},readonly opts:SessionOptions={
     unstable_opts:new UnstableOptions(),cg:new CodegenOptions(),debug_assertions:true

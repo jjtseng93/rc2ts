@@ -1,3 +1,4 @@
+import {lowerAggregates} from "./aggregate";
 import { resolve } from "node:path";
 import type { ResolveUse } from "./use";
 import { modulePath } from "./modules";
@@ -38,6 +39,7 @@ function itemComments(tokens:string[]) {
 
 // A free function, including an entry point, is an ordinary Rust item.
 export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>): string {
+  source=lowerAggregates(source);
   const offsets:number[]=[];
   const tokens=rustTokens(source,"docs",offsets);
   const incomplete=tokens.indexOf('"');

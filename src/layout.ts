@@ -3,26 +3,28 @@ import {discr_range_of_repr} from "../output/rustc_middle/src/ty/layout.partial"
 import {layout_of_uncached} from "../output/rustc_ty_utils/src/layout.partial";
 
 // The host represents target byte counts as exact integers.
-export class Size {
-  static get ZERO():Size{return zero;}
-  constructor(readonly bytes:number){
-    if(!Number.isSafeInteger(bytes)||bytes<0)throw RangeError("LayoutCalculatorError::SizeOverflow");
+export class LayoutSize {
+  static get ZERO():LayoutSize{return zero;}
+  constructor(readonly octets:number){
+    if(!Number.isSafeInteger(octets)||octets<0)throw RangeError("LayoutCalculatorError::SizeOverflow");
   }
-  bits(){return this.bytes*8;}
-  align_to(align:number){return new Size(Math.ceil(this.bytes/align)*align);}
-  ok_or(error:string){if(this.bytes>=Number.MAX_SAFE_INTEGER)throw RangeError(error);return this;}
-  checked_mul(count:number){return new Size(this.bytes*new Size(count).bytes);}
-  checked_add(other:Size){return new Size(this.bytes+other.bytes);}
+  get bytes(){return Number(octetCount(this));}
+  bits(){return octetCount(this)*8;}
+  align_to(align:number){return new LayoutSize(Math.ceil(octetCount(this)/align)*align);}
+  ok_or(error:string){if(octetCount(this)>=Number.MAX_SAFE_INTEGER)throw RangeError(error);return this;}
+  checked_mul(count:number){return new LayoutSize(octetCount(this)*new LayoutSize(count).bytes);}
+  checked_add(other:LayoutSize){return new LayoutSize(octetCount(this)+octetCount(other));}
 }
-const zero=new Size(0);
+function octetCount(size:LayoutSize){if(!(size instanceof LayoutSize))throw TypeError("layout size");return Number(size.octets);}
+const zero=new LayoutSize(0);
 export const Align={ONE:1};
 export const FieldsShape={
-  Array(stride:Size,count:number){return {stride,count,offsets:[] as Size[],in_memory_order:[] as number[]};},
-  Arbitrary(offsets:Size[],in_memory_order:number[]){return {stride:Size.ZERO,count:offsets.length,offsets,in_memory_order};}
+  Array(stride:LayoutSize,count:number){return {stride,count,offsets:[] as LayoutSize[],in_memory_order:[] as number[]};},
+  Arbitrary(offsets:LayoutSize[],in_memory_order:number[]){return {stride:LayoutSize.ZERO,count:offsets.length,offsets,in_memory_order};}
 };
-export type LayoutData={multiple?:LayoutData[],variants?:{index:number},max_repr_align:number,backend_repr?:{sized:boolean},uninhabited?:boolean,trivial_abi?:boolean,size:Size,align:number,fields:ReturnType<typeof FieldsShape.Array>,unadjusted_abi_align:number};
+type Data={unit?:Unit,multiple?:LayoutData[],variants?:{index:number},max_repr_align:number,backend_repr?:{sized:boolean},uninhabited?:boolean,trivial_abi?:boolean,size:LayoutSize,align:number,fields:ReturnType<typeof FieldsShape.Array>,unadjusted_abi_align:number};
 export function scalar(bytes:number,align=bytes):LayoutData{
-  return {max_repr_align:0,trivial_abi:true,size:new Size(bytes),align,fields:FieldsShape.Arbitrary([],[]),unadjusted_abi_align:align};
+  return new LayoutData({max_repr_align:0,trivial_abi:true,size:new LayoutSize(bytes),align,fields:FieldsShape.Arbitrary([],[]),unadjusted_abi_align:align});
 }
 import {Integer} from "../output/rustc_abi/src/lib.Integer.enum";
 import {IntegerImpl} from "../output/rustc_abi/src/lib.partial";
@@ -66,24 +68,31 @@ export class LayoutQuery {
   }
 }
 export const StructKind={AlwaysSized:"AlwaysSized",MaybeUnsized:"MaybeUnsized"};
-export type StructKind=string|{prefix_size:Size,prefix_align:number};
+export type StructKind=string|{prefix_size:LayoutSize,prefix_align:number};
 export function trailing_zeros(n:number){
   let result=0;
   while(n>0 && n%2===0){n/=2;result++;}
   return result;
 }
-type Slot={i:number,field:LayoutData,key:number};
+type LayoutSlot={i:number,field:LayoutData,key:number};
 export const IndexVec={
-  sort_by_key(order:Slot[],end:number,key:(field:LayoutData)=>number){
-    for(const slot of order)if(slot.i<end)slot.key=key(slot.field);
-    order.sort((a,b)=>a.i>=end||b.i>=end?a.i-b.i:b.key-a.key);
+  sort_by_key(order:LayoutSlot[],end:number){
+    const buckets=new Map<number,LayoutSlot[]>();
+    let max=0;
+    for(const slot of order){
+      const k=slot.i<end?slot.key:-1;
+      let bucket=buckets.get(k);if(!bucket)buckets.set(k,bucket=[]);
+      bucket.push(slot);max=Math.max(max,k);
+    }
+    order.length=0;
+    for(let i=max;i>=-1;i--){const bucket=buckets.get(i);if(bucket)for(const slot of bucket)order.push(slot);}
   },
   indices(fields:LayoutData[]){
-    const order:Slot[]=[];
-    for(const field of fields)order.push({field,i:order.length,key:0});
+    const order:LayoutSlot[]=[];
+    for(const field of fields){if(!(field instanceof LayoutData))throw TypeError("field");order.push({field,i:order.length,key:0});}
     return order;
   },
-  from_elem(value:Size,fields:LayoutData[]){return Array<Size>(fields.length).fill(value);}};
+  from_elem(value:LayoutSize,fields:LayoutData[]){const a:LayoutSize[]=[];for(let i=0;i<fields.length;i++)a.push(value);return a;}};
 export const Variants={Single(index:number){return {index};}}, VariantIdx={new(index:number){return index;}};
 export const cmp={max(a:bigint,b:bigint){return a>b?a:b;}};
 function intTy(dl:typeof target,bytes:number){
@@ -97,23 +106,42 @@ export const abi={Integer:{
   from_int_ty:intTy,from_uint_ty:intTy,
   discr_range_of_repr(tcx:LayoutQuery,repr:ReprOptions,min:bigint,max:bigint){return discr_range_of_repr(tcx,repr,min,max);}
 }};
-export class Primitive {
-  static get Bool():Primitive{return bool;}
+export class LayoutPrimitive {
+  static get Bool():LayoutPrimitive{return bool;}
   constructor(readonly integer:Integer,readonly sign:Signedness){}
-  size(_dl:typeof target){return new Size(IntegerImpl.size(this.integer));}
+  size(_dl:typeof target){return new LayoutSize(IntegerImpl.size(this.integer));}
 }
-const bool=new Primitive(I8,Signedness.Unsigned);
+const bool=new LayoutPrimitive(I8,Signedness.Unsigned);
 export const AddressSpace={ZERO:0};
-export function Int(integer:Integer,sign:Signedness){return new Primitive(integer,sign);}
+export function Int(integer:Integer,sign:Signedness){return new LayoutPrimitive(integer,sign);}
 export function Pointer(_space:number){return Int(target.ptr_sized_integer(),Signedness.Unsigned);}
-export const WrappingRange={full(size:Size){return {start:0,end:(1n<<BigInt(size.bits()))-1n};}};
-type Unit={value:Primitive,valid_range:{start:number,end:number|bigint}};
-export const LayoutData={
-  is_unsized(layout:LayoutData){return layout.backend_repr?.sized===false;},
-  scalar(cx:LayoutCx,unit:Unit){
-    return Object.assign(scalar(unit.value.size(cx.data_layout()).bytes),{unit});
-  },
-  scalar_pair(cx:LayoutCx,a:Unit,b:Unit){
+export const WrappingRange={full(size:LayoutSize){return {start:0,end:(1n<<BigInt(size.bits()))-1n};}};
+type Unit={value:LayoutPrimitive,valid_range:{start:number,end:number|bigint}};
+export class LayoutData {
+  unit?:Unit;
+  multiple?:LayoutData[];
+  readonly size:LayoutSize;
+  readonly align:number;
+  readonly fields:Data["fields"];
+  readonly max_repr_align:number;
+  readonly backend_repr?:Data["backend_repr"];
+  readonly variants?:Data["variants"];
+  readonly unadjusted_abi_align:number;
+  readonly trivial_abi?:boolean;
+  readonly uninhabited?:boolean;
+  constructor(value:Data){
+    if(!(value.size instanceof LayoutSize))throw TypeError("size");
+    this.size=value.size; this.align=Number(value.align); this.fields=value.fields;
+    this.max_repr_align=value.max_repr_align; this.backend_repr=value.backend_repr;
+    this.variants=value.variants; this.unadjusted_abi_align=value.unadjusted_abi_align;
+    this.trivial_abi=!!value.trivial_abi;this.uninhabited=!!value.uninhabited;
+  }
+  static is_unsized(layout:LayoutData){return layout.backend_repr?.sized===false;}
+  static scalar(cx:LayoutCx,unit:Unit){
+    if(!(unit.value instanceof LayoutPrimitive))throw TypeError("scalar");
+    const data=scalar(unit.value.size(cx.data_layout()).bytes);data.unit=unit;return data;
+  }
+  static scalar_pair(cx:LayoutCx,a:Unit,b:Unit){
     return cx.calc.layout_of_univariant([LayoutData.scalar(cx,a),LayoutData.scalar(cx,b)],new ReprOptions(true),"AlwaysSized");
   }
 };
@@ -134,11 +162,11 @@ class Calculator extends LayoutCalculator {
     const bytes=IntegerImpl.size(Number(result[0]));
     let align=bytes;
     if(repr.c)for(const fields of variants)for(const f of fields)align=Math.max(align,f.align);
-    const prefix={prefix_size:new Size(bytes),prefix_align:align};
+    const prefix={prefix_size:new LayoutSize(bytes),prefix_align:align};
     const multiple:LayoutData[]=[];for(const fields of variants)multiple.push(this.layout_of_univariant(fields,new ReprOptions(true),prefix));
     let size=0;
     for(const v of multiple){size=Math.max(size,v.size.bytes);align=Math.max(align,v.align);}
-    const data=scalar(new Size(size).align_to(align).bytes,align);data.multiple=multiple;return data;
+    const data=scalar(new LayoutSize(size).align_to(align).bytes,align);data.multiple=multiple;return data;
   }
 }
 export class LayoutCx {
@@ -147,5 +175,7 @@ export class LayoutCx {
   readonly query=new LayoutQuery(ty=>layout_of_uncached(this,ty));
   tcx(){return this.query;}
   data_layout(){return target;}
-  layout_of(ty:LayoutTy):LayoutData{return this.query.layout_of(ty);}
+  layout_of(ty:LayoutTy):LayoutData{const result=this.query.layout_of(ty);if(!(result instanceof LayoutData))throw Error("layout");return result;}
 }
+export {LayoutSize as Size};
+export {LayoutPrimitive as Primitive};

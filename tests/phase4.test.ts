@@ -1,0 +1,40 @@
+import {test,expect} from "bun:test";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {translate} from "../src/translate";
+import {compileRust} from "../src/rustc";
+
+const clang=Bun.which("clang")??Bun.which("clang-19");
+async function execute(source:string,expected:string){
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-data-"));
+  try {
+    const rs=join(dir,"input.rs"),ts=join(dir,"input.ts");
+    await Bun.write(rs,source);
+    await Bun.write(ts,translate(source));
+    const js=Bun.spawnSync([process.execPath,ts],{cwd:dir,timeout:3000});
+    expect(js.exitCode).toBe(0);
+    expect(js.stdout.toString()).toBe(expected);
+    const ir=await compileRust(rs);
+    if(clang){
+      const build=Bun.spawnSync([clang,"-x","ir","-","-Wno-override-module","-o","prog"],{cwd:dir,stdin:Buffer.from(ir)});
+      if(build.exitCode)throw Error(build.stderr.toString());
+      const run=Bun.spawnSync([join(dir,"prog")],{cwd:dir,timeout:3000});
+      expect(run.exitCode).toBe(0);
+      expect(run.stdout.toString()).toBe(expected);
+    }
+    return ir;
+  }finally{rmSync(dir,{recursive:true,force:true});}
+}
+test("repr(C) offsets stay in declaration order, initializers run in source order",async()=>{
+  await execute(`
+    #[repr(C)]
+    struct Header { kind:u8, length:u32, flags:u16 }
+    impl Header { fn double(&self)->u32 { self.length * 2 } }
+    fn probe(n:u32)->u32 { println!("{}", n); n }
+    fn main(){
+      let h = Header { flags: 5, length: probe(21), kind: 7 };
+      println!("📦 {} {} {}", h.kind, h.double(), h.flags);
+      println!("{} {} {}", std::mem::size_of::<Header>(), std::mem::align_of::<Header>(), std::mem::offset_of!(Header, length));
+    }`,"21\n📦 7 42 5\n12 4 4\n");
+});

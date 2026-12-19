@@ -5107,4 +5107,10 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 
 - **A 已通過**。用 `bun src/layout-fragment.ts` 從 vendor 重建三個片段。由 rustc_abi 做欄位排序、對齊、前綴與陣列步長，rustc_middle 選擇判別值寬度，rustc_ty_utils 查詢純量、容器、指標及各變體的布局。相似度只比較所選的上游範圍。直接攤成 JS 數字算式會遺失呼叫結構，改保留 Size API。
 - **B 相容層**。`src/layout.ts` 在目前 64 位元目標提供 Size、型別、直接標籤與欄位存取契約。超出 JS 安全整數範圍會報錯。未處理 niche 最佳化、隨機布局、跨 ABI 呼叫或任意 DST 尾欄位。
-- **C 原生容器**。查詢用 Map，排序用原生穩定排序，攜帶原始索引與欄位物件避免 AOT 反覆檢查動態索引。排序鍵由 A 決定。B/C 不納入上游翻譯率。用 `bun test tests/layout.test.ts` 與 `bun tests/native-audit.ts tests/layout-aot.ts` 檢查。
+- **C 原生容器**。查詢用 Map，排序用 Map 和陣列做穩定分桶，攜帶原始索引與欄位物件避免 AOT 反覆檢查動態索引。排序鍵由 A 決定。B/C 不納入上游翻譯率。用 `bun test tests/layout.test.ts` 與 `bun tests/native-audit.ts tests/layout-aot.ts` 檢查。
+
+### Phase 4 · 非逃逸的區域資料
+
+- **已接通**。兩條入口共用 `src/aggregate.ts`，由上游 lexer 讀出 token，將固定欄位拆成區域變數，再交給原有的 TS 翻譯器或 rustc parser → MIR → LLVM。保留建構式求值順序，欄位位置使用目標布局。這會改變中間原始碼位置，錯誤訊息尚未映回原始 byte span。此橋接層未計作完整 rustc parser 或 MIR 翻譯。
+- **AOT 整合**。獨立測試通過的 Array.sort 回呼放入整個編譯器會造成大量型別推斷退化，改以對齊分組穩定排序，LayoutData 統一用具名類別。原始碼的 UTF-8 位元組位置和 JS 索引分開遞增，避免每個 token 重複解碼。
+- **驗證**。`tests/phase4.test.ts` 比對兩種輸出。工具鏈實測 repr(C) 的 u8、u32、u16 欄位大小 12、對齊 4、第二欄偏移 4。JIT、獨立 AOT 的 TS 和 LLVM IR 各自逐位元相同，執行結果與原版 rustc 相符。
