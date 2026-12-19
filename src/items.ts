@@ -2592,8 +2592,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(")");
     } else {
       test = (negated ? "!" : "") + atom();
+      if (test.endsWith(".is_ascii_digit()")) {
+        imports.add("is_ascii_digit");
+        test = (negated ? "!" : "") + "is_ascii_digit(" + test.slice(negated?1:0,-".is_ascii_digit()".length) + ")";
+      }
       if (take("!=")) test += " !== " + atom();
       else if (take("==")) test += " === " + atom();
+      else if (take("<")) { expect("="); test += " <= " + atom(); }
     }
     if (take("&&")) return test + " && " + guard();
     if (take("||")) return test + " || " + guard();
@@ -2692,17 +2697,28 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (take("_")) {
         expect("=>");
         if (take("(")) expect(")");
-        else lines.push(indent + "return " + tokenValue() + ";");
+        else if (take("break")) lines.push(indent + prefix + "break;");
+        else {
+          take("return");
+          lines.push(indent + prefix + "return " + tokenValue() + ";");
+        }
         take(",");
         expect("}");
         break;
       }
-      const options: string[] = [];
+      const options: string[] = [],ranges:string[]=[];
       if (isChar(peek())) {
-        do options.push(character()); while (take("|"));
+        do {
+          const first=character();
+          if(take("..")){
+            expect("=");
+            ranges.push(name+" >= "+first+" && "+name+" <= "+character());
+          }else options.push(first);
+        } while (take("|"));
       } else expect(name);
       let test = options.length > 1 ? "[" + options.join(", ") + "].includes(" + name + ")"
         : options.length ? name + " === " + options[0] : "";
+      if(ranges.length) test="("+[...ranges,test].filter(Boolean).join(" || ")+")";
       if (take("if")) {
         const filter = guard();
         test = test ? test + " && (" + filter + ")" : filter;
@@ -2741,8 +2757,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push(indent + "debug_assert(" + guard() + ");");
         sequence(")", ";");
       } else if (take("return")) {
-        lines.push(indent + (peek() === ";" ? "return;" : "return " + atom() + ";"));
+        lines.push(indent + (peek() === ";" ? "return;" : "return " + tokenValue() + ";"));
         expect(";");
+      } else if (take("loop")) {
+        expect("{");
+        lines.push(indent+"while (true) {", ...tokenBlock(inner),indent+"}");
+        expect("}");
       } else if (take("match")) {
         lines.push(...(peek()==="("?lookaheadMatch(indent):scalarMatch(indent)));
       } else if (take("let")) {

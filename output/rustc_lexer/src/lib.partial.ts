@@ -1,7 +1,7 @@
 // Partial translation by rc2ts. Unsupported methods throw.
 function $make_terminated<T extends number>(tag: T) { return <V>(terminated: V) => ({ tag, terminated }); }
 function $make_n_hashes<T extends number>(tag: T) { return <V>(n_hashes: V) => ({ tag, n_hashes }); }
-import { type u32, type Tag, type Variant, type u8, type Tagged, str, type FromFn, std, type usize, memchr, match, debug_assert, UnicodeEmoji, type Chars, unicode_ident, unicode_properties, type Option, type bool, type char } from "../../../src/compat";
+import { type u32, type Tag, type Variant, type u8, type Tagged, str, type FromFn, std, type usize, memchr, match, debug_assert, is_ascii_digit, UnicodeEmoji, type Chars, unicode_ident, unicode_properties, type Option, type bool, type char } from "../../../src/compat";
 
 /// Parsed token.
 /// It doesn't contain information about data that has been parsed,
@@ -620,7 +620,7 @@ export class Cursor {
             if (c === '!') return DocStyle.Inner;
             // `////` (more than 3 slashes) is not considered a doc comment.
             else if (c === '/' && (self.second() !== '/')) return DocStyle.Outer;
-            return null;
+            else return null;
         })();
         self.eat_until(10);
         return { tag: TokenKind.LineComment, doc_style };
@@ -637,7 +637,7 @@ export class Cursor {
             // `/***` (more than 2 stars) is not considered a doc comment.
             // `/**/` is not considered a doc comment.
             else if (c === '*' && (!['*', '/'].includes(self.second()))) return DocStyle.Outer;
-            return null;
+            else return null;
         })();
         let depth = 1;
         while (true) {
@@ -678,7 +678,7 @@ export class Cursor {
         const c = self.first();
         if (['#', '"', '\''].includes(c)) return TokenKind.UnknownPrefix;
         else if (is_emoji(c)) return self.invalid_ident();
-        return TokenKind.Ident;
+        else return TokenKind.Ident;
     }
 
     private invalid_ident(): TokenKind {
@@ -728,7 +728,73 @@ export class Cursor {
         return self.ident_or_unknown_prefix(false);
     }
 
-    private number(first_digit: char): LiteralKindValue { throw Error("untranslated: number"); }
+    private number(first_digit: char): LiteralKindValue {
+        const self = this;
+        debug_assert('0' <= self.prev() && self.prev() <= '9');
+        let base = Base.Decimal;
+        if (first_digit === '0') {
+            // Attempt to parse encoding base.
+            const c = self.first();
+            if (c === 'b') {
+                base = Base.Binary;
+                self.bump();
+                if (!self.eat_decimal_digits()) {
+                    return { tag: LiteralKind.Int, base, empty_int: true };
+                }
+            }
+            else if (c === 'o') {
+                base = Base.Octal;
+                self.bump();
+                if (!self.eat_decimal_digits()) {
+                    return { tag: LiteralKind.Int, base, empty_int: true };
+                }
+            }
+            else if (c === 'x') {
+                base = Base.Hexadecimal;
+                self.bump();
+                if (!self.eat_hexadecimal_digits()) {
+                    return { tag: LiteralKind.Int, base, empty_int: true };
+                }
+            }
+            // Not a base prefix; consume additional digits.
+            else if ((c >= '0' && c <= '9' || c === '_')) {
+                self.eat_decimal_digits();
+            }
+            // Also not a base prefix; nothing more to do here.
+            else if (['.', 'e', 'E'].includes(c)) {
+            }
+            // Just a 0.
+            else return { tag: LiteralKind.Int, base, empty_int: false };
+        } else {
+            // No base prefix, parse number in the usual way.
+            self.eat_decimal_digits();
+        }
+        const c = self.first();
+        // Don't be greedy if this is actually an
+        // integer literal followed by field/method access or a range pattern
+        // (`0..2` and `12.foo()`)
+        if (c === '.' && (self.second() !== '.' && !is_id_start(self.second()))) {
+            // might have stuff after the ., and if it does, it needs to start
+            // with a number
+            self.bump();
+            let empty_exponent = false;
+            if (is_ascii_digit(self.first())) {
+                self.eat_decimal_digits();
+                const c = self.first();
+                if (['e', 'E'].includes(c)) {
+                    self.bump();
+                    empty_exponent = !self.eat_float_exponent();
+                }
+            }
+            return { tag: LiteralKind.Float, base, empty_exponent };
+        }
+        else if (['e', 'E'].includes(c)) {
+            self.bump();
+            const empty_exponent = !self.eat_float_exponent();
+            return { tag: LiteralKind.Float, base, empty_exponent };
+        }
+        else return { tag: LiteralKind.Int, base, empty_int: false };
+    }
 
     private lifetime_or_char(): TokenKind { throw Error("untranslated: lifetime_or_char"); }
 
@@ -756,6 +822,51 @@ export class Cursor {
 
     /// Eats the double-quoted string and returns `n_hashes` and an error if encountered.
     private raw_double_quoted_string(prefix_len: u32): { is_ok(): boolean; ok(): Option<u8>; err(): Option<RawStrErrorValue> } { throw Error("untranslated: raw_double_quoted_string"); }
+
+    private eat_decimal_digits(): bool {
+        const self = this;
+        let has_digits = false;
+        while (true) {
+            const c = self.first();
+            if (c === '_') {
+                self.bump();
+            }
+            else if ((c >= '0' && c <= '9')) {
+                has_digits = true;
+                self.bump();
+            }
+            else break;
+        }
+        return has_digits;
+    }
+
+    private eat_hexadecimal_digits(): bool {
+        const self = this;
+        let has_digits = false;
+        while (true) {
+            const c = self.first();
+            if (c === '_') {
+                self.bump();
+            }
+            else if ((c >= '0' && c <= '9' || c >= 'a' && c <= 'f' || c >= 'A' && c <= 'F')) {
+                has_digits = true;
+                self.bump();
+            }
+            else break;
+        }
+        return has_digits;
+    }
+
+    /// Eats the float exponent. Returns true if at least one digit was met,
+    /// and returns false otherwise.
+    private eat_float_exponent(): bool {
+        const self = this;
+        debug_assert(self.prev() === 'e' || self.prev() === 'E');
+        if (self.first() === '-' || self.first() === '+') {
+            self.bump();
+        }
+        return self.eat_decimal_digits();
+    }
 
     // Eats the suffix of the literal, e.g. "u8".
     private eat_literal_suffix() {

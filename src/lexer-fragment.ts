@@ -13,12 +13,12 @@ export async function lexerFragment() {
   const target = resolve(output, "rustc_lexer/src/lib.partial.ts");
   const resolver = moduleIndex(root, output).resolver(file, target, () => undefined);
   const declarations = ["frontmatter", "single_quoted_string",
-    "number", "lifetime_or_char", "raw_double_quoted_string"];
+    "lifetime_or_char", "raw_double_quoted_string"];
   const input = await Bun.file(file).text();
   const strip = shebang(rustTokens(input));
   const fragment = functionFragment(input, [
     "strip_shebang", "validate_raw_str", "guarded_double_quoted_string",
-    "raw_string_unvalidated", "eat_decimal_digits", "eat_hexadecimal_digits", "eat_float_exponent",
+    "raw_string_unvalidated",
   ], declarations);
   const ts = translate(fragment, target, resolver, new Set(declarations))+"\n"+strip.ts+"\n";
   const report = checkSimilarity("rustc_lexer/src/lib.rs 片段", fragment+"\n"+strip.rs, ts);

@@ -69,6 +69,10 @@ export const Symbol = { intern(text:string) { return text; } };
 export enum Mode { Str }
 
 export const diagnostics={
+  NoDigitsLiteral(span:Span){return {span,message:"E0768: no valid digits found for number"};},
+  InvalidDigitLiteral(span:Span,base:number){return {span,message:"invalid digit for a base "+base+" literal"};},
+  EmptyExponentFloat(span:Span){return {span,message:"expected at least one digit in exponent"};},
+  FloatLiteralUnsupportedBase(span:Span,base:string){return {span,message:base+" float literal is not supported"};},
   DocCommentDoesNotDocumentAnything({span}:{span:Span,missing_comma:null}){
     return {span,message:"E0585: found a documentation comment that doesn't document anything"};
   },

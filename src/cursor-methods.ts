@@ -277,21 +277,68 @@ export function renderCursor(tokens:string[],ctx:Context) {
     return [statement(body.slice(0,loop-1)),"for (;;) {",...indent(lines),"}"];
   }
 
+  // Integer tokens contain only ASCII digits and underscores before the
+  // suffix. Each char_indices() offset in that part is also a byte offset.
+  function numeric({pattern,value}:ReturnType<typeof matchArms>[number]) {
+    const b=inner(value,0),integer=pattern[4]==="Int";
+    const empty=id(pattern[8]),flag=integer?"empty_int":"empty_exponent";
+    requireShape(pattern.slice(5).join("")==="{base,"+flag+"}" && b.slice(0,5).join("")==="letmutkind=token",pattern);
+    const start=top(b,"if"),open=top(b,"{",start),end=groupEnd(b,open);
+    const diagnostic=integer?"NoDigitsLiteral":"EmptyExponentFloat";
+    requireShape(b[start+1]===empty && inner(b,open).join("")==="letspan=self.mk_sp(start,"+
+      (integer?"end":"self.pos")+");self.dcx().emit_err(crate::diagnostics::"+diagnostic+"{span});",b);
+    const lines=['if ("'+empty+'" in literal && literal.tag === '+expr(pattern.slice(0,5))+") {",
+      "    let { base, "+empty+" } = literal;",
+      "    let kind = "+expr(b.slice(4,start-1))+";",
+      "    if ("+empty+") {","        let span = "+expr(b.slice(open+4,top(b,";",open+1)))+";",
+      "        self.dcx().emit_err(diagnostics."+diagnostic+"(span));","    }"];
+    const last=b.lastIndexOf("symbol_from_to")-5;
+    requireShape(b.slice(last).join("")==="(kind,self.symbol_from_to(start,end))",b);
+    if(integer){
+      const condition=b.slice(end,top(b,"{",end)).join("").match(/^elseifmatches!\(base,Base::(\w+)\|Base::(\w+)\)$/);
+      const check=b.slice(top(b,"{",end)+1,last-1);
+      requireShape(condition && check.join("")==="letbase=baseasu32;lets=self.str_from_to(start+BytePos(2),end);"+
+        "for(idx,c)ins.char_indices(){letspan=self.mk_sp(start+BytePos::from_usize(2+idx),start+BytePos::from_usize(2+idx+c.len_utf8()),);"+
+        "ifc!='_'&&c.to_digit(base).is_none(){self.dcx().emit_err(crate::diagnostics::InvalidDigitLiteral{span,base});}}",check);
+      lines.push("    else if (base === Base."+condition[1]+" || base === Base."+condition[2]+") {",
+        "        let s = "+expr(check.slice(top(check,"=",top(check,";"))+1,top(check,";",top(check,";")+1)))+";",
+        "        for (let idx = 0; idx < s.length; idx++) {",
+        "            let c = s[idx];",
+        "            let span = self.mk_sp(start + BytePos(2 + idx), start + BytePos(2 + idx + c.length));",
+        "            if (c !== '_' && Number(c) >= base) {",
+        "                self.dcx().emit_err(diagnostics.InvalidDigitLiteral(span, base));",
+        "            }","        }","    }");
+    }else{
+      const at=top(b,"{",end),cases=matchArms(inner(b,at));
+      requireShape(b.slice(end,at).join("")==="letbase=matchbase" && cases.pop()?.tokens.join("")==="_=>None," &&
+        b.slice(groupEnd(b,at),last).join("")===";ifletSome(base)=base{letspan=self.mk_sp(start,end);self.dcx().emit_err(crate::diagnostics::FloatLiteralUnsupportedBase{span,base});}",b);
+      const choices=cases.map(arm=>{
+        requireShape(arm.value[0]==="Some",arm.tokens);
+        return "base === "+expr(arm.pattern)+" ? "+expr(inner(arm.value,1))+" : ";
+      });
+      lines.push("    let name = "+choices.join("")+"null;","    if (name !== null) {",
+        "        let span = self.mk_sp(start, end);","        self.dcx().emit_err(diagnostics.FloatLiteralUnsupportedBase(span, name));","    }");
+    }
+    return [...lines,"    return { kind, symbol: "+expr(b.slice(last+3,-1))+" };","}"];
+  }
+
   function method(name:string,body:string[]) {
     if (name==="cook_doc_comment") return cookDoc(body);
     if (name==="report_unterminated_block_comment") return unterminated(body);
     if (top(body,"loop")<body.length) return dispatch(body);
     if (body[0]==="match") {
       const arms=matchArms(inner(body,top(body,"{")));
-      requireShape(arms.length===1,body);
+      requireShape(arms.map(a=>a.pattern[4]).join()==="Str,Int,Float",body);
       const {pattern,value}=arms[0],block=inner(value,0);
       const flag=id(pattern[6]),subject=id(body[1]);
       const message=block.find(t=>t.startsWith('"'));
       requireShape(block.slice(0,4).join("")==="if!"+flag+"{" && message,block);
       return [
-        'if ('+subject+'.tag !== '+expr(pattern.slice(0,5))+') throw Error("literal");',
-        "if (!"+subject+"."+flag+") throw Error("+message+");",
-        "return "+expr(block.slice(groupEnd(block,3)))+";",
+        'if ("'+flag+'" in '+subject+' && '+subject+'.tag === '+expr(pattern.slice(0,5))+') {',
+        "    if (!"+subject+"."+flag+") throw Error("+message+");",
+        "    return "+expr(block.slice(groupEnd(block,3)))+";","}",
+        'const literal = '+subject+';', ...arms.slice(1).flatMap(numeric),
+        'throw Error("literal");',
       ];
     }
     const list=parts(body,";"),tail=list.pop()!;
@@ -307,7 +354,7 @@ export function renderCursor(tokens:string[],ctx:Context) {
     'import { AttrStyle } from "'+ctx.astTypes+'";',
     'import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "'+ctx.ast+'";',
     'import * as rustc_lexer from "'+ctx.lexer+'";',
-    'import { DocStyle } from "'+ctx.lexer+'";',
+    'import { Base, DocStyle } from "'+ctx.lexer+'";',
     'import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "'+ctx.compat+'";',
     "","export class "+name+" {",
     "    private bytes: Utf8;",

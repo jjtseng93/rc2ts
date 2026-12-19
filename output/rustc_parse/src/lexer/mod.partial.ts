@@ -1,8 +1,8 @@
-// Partial translation by rc2ts. Identifiers, comments, punctuation and quoted strings.
+// Partial translation by rc2ts. Identifiers, comments, punctuation, numbers and quoted strings.
 import { AttrStyle } from "../../../rustc_ast/src/ast.partial";
 import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "../../../rustc_ast/src/token.partial";
 import * as rustc_lexer from "../../../rustc_lexer/src/lib.partial";
-import { DocStyle } from "../../../rustc_lexer/src/lib.partial";
+import { Base, DocStyle } from "../../../rustc_lexer/src/lib.partial";
 import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
 
 export enum StripTokens { ShebangAndFrontmatter, Shebang, Nothing }
@@ -164,9 +164,45 @@ export class Lexer {
 
     cook_lexer_literal(start: BytePos, end: BytePos, kind: rustc_lexer.LiteralKindValue): { kind: LitKindValue, symbol: Symbol } {
         const self = this;
-        if (kind.tag !== rustc_lexer.LiteralKind.Str) throw Error("literal");
-        if (!kind.terminated) throw Error("unterminated double quote string");
-        return self.cook_quoted(LitKind.Str, Mode.Str, start, end, 1, 1);
+        if ("terminated" in kind && kind.tag === rustc_lexer.LiteralKind.Str) {
+            if (!kind.terminated) throw Error("unterminated double quote string");
+            return self.cook_quoted(LitKind.Str, Mode.Str, start, end, 1, 1);
+        }
+        const literal = kind;
+        if ("empty_int" in literal && literal.tag === rustc_lexer.LiteralKind.Int) {
+            let { base, empty_int } = literal;
+            let kind = LitKind.Integer;
+            if (empty_int) {
+                let span = self.mk_sp(start, end);
+                self.dcx().emit_err(diagnostics.NoDigitsLiteral(span));
+            }
+            else if (base === Base.Binary || base === Base.Octal) {
+                let s = self.str_from_to(start + BytePos(2), end);
+                for (let idx = 0; idx < s.length; idx++) {
+                    let c = s[idx];
+                    let span = self.mk_sp(start + BytePos(2 + idx), start + BytePos(2 + idx + c.length));
+                    if (c !== '_' && Number(c) >= base) {
+                        self.dcx().emit_err(diagnostics.InvalidDigitLiteral(span, base));
+                    }
+                }
+            }
+            return { kind, symbol: self.symbol_from_to(start, end) };
+        }
+        if ("empty_exponent" in literal && literal.tag === rustc_lexer.LiteralKind.Float) {
+            let { base, empty_exponent } = literal;
+            let kind = LitKind.Float;
+            if (empty_exponent) {
+                let span = self.mk_sp(start, self.pos);
+                self.dcx().emit_err(diagnostics.EmptyExponentFloat(span));
+            }
+            let name = base === Base.Hexadecimal ? "hexadecimal" : base === Base.Octal ? "octal" : base === Base.Binary ? "binary" : null;
+            if (name !== null) {
+                let span = self.mk_sp(start, end);
+                self.dcx().emit_err(diagnostics.FloatLiteralUnsupportedBase(span, name));
+            }
+            return { kind, symbol: self.symbol_from_to(start, end) };
+        }
+        throw Error("literal");
     }
 
     src_index(pos: BytePos): usize {

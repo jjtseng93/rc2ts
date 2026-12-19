@@ -75,6 +75,23 @@ function quoted(body:string[]) {
   return [...body.slice(0,check),...body.slice(top(body,";",check)+1)];
 }
 
+// ParseSess currently stops at the first emitted error. Select diagnostics
+// through emit_err and omit only the recovery token built after the failure.
+function numberArm(value:string[]){
+  const arm=value.slice();
+  for(let i=0;i<arm.length;i++){
+    if(arm[i]!=="emit_err")continue;
+    const end=groupEnd(arm,i+1);
+    if(arm.slice(i-9,i).join("")!=="letguar=self.dcx()." ||
+       arm.slice(end,end+9).join("")!==";kind=token::Err(guar)")
+      throw SyntaxError("無法確認數字錯誤的恢復分支");
+    arm.splice(end+1,8+(arm[end+9]===";"?1:0));
+    arm.splice(i-9,3);
+    i-=3;
+  }
+  return arm;
+}
+
 export function parseSource(tokens:string[]) {
   const record=item(tokens,"struct","Lexer"),impl=item(tokens,"impl","Lexer");
   const fields=new Set(["psess","start_pos","pos","src","cursor","override_span"]);
@@ -93,7 +110,7 @@ export function parseSource(tokens:string[]) {
         throw new SyntaxError("未結束的註解診斷已變更");
       body=[...body.slice(0,labels),...body.slice(fatal-2)];
     }
-    if (name==="cook_lexer_literal") body=selectedArms(body,(p,v)=>p[4]==="Str"?v:undefined);
+    if (name==="cook_lexer_literal") body=selectedArms(body,(p,v)=>p[4]==="Str"?v:["Int","Float"].includes(p[4])?numberArm(v):undefined);
     if (name==="cook_quoted") body=quoted(body);
     return [...method.head,"{",...body,"}"];
   });
@@ -104,7 +121,7 @@ export function parseSource(tokens:string[]) {
 // Reconstruct the subset of use trees from the original groups, preserving
 // the upstream order. Name resolution still runs against the entire module.
 function imports(tokens:string[]) {
-  const wanted=new Set(["token","IdentKind","Token","TokenKind","Cursor","FrontmatterAllowed","Mode","ParseSess","BytePos","Pos","Span","Symbol","AttrStyle","CommentKind","DocStyle","DiagCtxtHandle"]);
+  const wanted=new Set(["token","IdentKind","Token","TokenKind","Cursor","FrontmatterAllowed","Mode","ParseSess","BytePos","Pos","Span","Symbol","AttrStyle","CommentKind","DocStyle","DiagCtxtHandle","Base"]);
   const use:Directives={uses:[],modules:[]};
   for(let i=0;i<tokens.length && tokens[i]==="use";) i=readDirective(tokens,i,use);
   const groups=new Map<string,string[]>();
@@ -144,7 +161,7 @@ export async function parseFragment() {
   });
   const ts=cursor.replace("export class Lexer {",entry.decl+"\n\nexport class Lexer {\n"+entry.method+"\n");
   const report=checkSimilarity("rustc_parse/src/lexer/mod.rs 片段",imports(tokens)+"\n"+entry.rs+"\n"+source.join(" "),ts);
-  return {target,report,ts:"// Partial translation by rc2ts. Identifiers, comments, punctuation and quoted strings.\n"+ts};
+  return {target,report,ts:"// Partial translation by rc2ts. Identifiers, comments, punctuation, numbers and quoted strings.\n"+ts};
 }
 
 if (import.meta.main) {

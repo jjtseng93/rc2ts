@@ -119,3 +119,34 @@ test("all single punctuation branches use AST discriminants",()=>{
   const input=lexer(symbols);
   for(const kind of expected) expect(input.next_token_from_cursor().tok.kind).toBe(kind);
 });
+
+test("Rust number tokens preserve base, suffix, exponent and UTF-8 boundaries",()=>{
+  for(const [text,symbol,suffix,kind] of [
+    ["0","0",null,LitKind.Integer],["0xff_u8","0xff_","u8",LitKind.Integer],
+    ["0b10_01u64","0b10_01","u64",LitKind.Integer],["0o7i16","0o7","i16",LitKind.Integer],
+    ["1f32","1","f32",LitKind.Integer],["2.0e-3f64","2.0e-3","f64",LitKind.Float],
+    ["1E+3","1E+3",null,LitKind.Float],["0.","0.",null,LitKind.Float],
+  ] as const) {
+    const before="/*👩🏽‍💻*/",p=lexer(before+text+";");
+    const {tok}=p.next_token_from_cursor();
+    const lo=8+Buffer.byteLength(before);
+    expect(tok.kind).toEqual({tag:K.Literal,value:{kind,symbol,suffix}});
+    expect(tok.span).toEqual({lo,hi:lo+text.length});
+    expect(p.next_token_from_cursor().tok.kind).toBe(K.Semi);
+  }
+  for(const text of ["0..2","0.變數","0.f32"]){
+    const p=lexer(text);
+    expect(p.next_token_from_cursor().tok.span).toEqual({lo:8,hi:9});
+    expect(p.next_token_from_cursor().tok.kind).toBe(K.Dot);
+  }
+});
+
+test("malformed digits and exponents point at bytes after Unicode trivia",()=>{
+  const prefix="/*臺灣🇹🇼*/",start=8+Buffer.byteLength(prefix);
+  for(const [text,offset,message] of [
+    ["0x",0,"E0768"],["0b_102",5,"invalid digit"],["0o88",2,"invalid digit"],
+    ["1e-",0,"exponent"],["0x1.2",0,"hexadecimal float"],
+  ] as const){
+    expect(()=>lexer(prefix+text).next_token_from_cursor()).toThrow(new RegExp(message+".*byte "+(start+offset)));
+  }
+});

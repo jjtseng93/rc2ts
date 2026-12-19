@@ -4744,3 +4744,11 @@ Linux ARM64 PRoot 完整測試 845 項通過，Termux 原生 20 個相關測試�
 Android 16 ARM64、Bun 1.5.0-canary.1+086e1593d。使用 bunproot --android-container 分別測試套件版、Termux 建置的獨立執行檔及容器內建置的獨立執行檔。遮蔽 /bin/bun 和 /bin/node，單檔仍可產生 LLVM IR 與 TS。README 範例、混合文件註解、Unicode 跳脫三份輸入的 IR／TS 大小依序為 1,342／63、1,459／100、1,430／87 位元組。每組均逐位元組相同。
 
 只有系統檔的 Android 容器缺少 Clang，要求直接連結會回傳狀態 1。掛入 Termux 的 Clang、LLD 21.1.8 和函式庫後，clang -v 顯示前端路徑被解析為 bun -cc1。容器內使用 -no-canonical-prefixes 後改為 clang -cc1，三個程式都能直接在容器內連結和執行，輸出與 Bun 執行 TS 相同。已用全新的兩個目錄重跑[容器驗證步驟](DEVELOPMENT.md#在-android-容器驗證)。
+
+## Phase 2 · 數字詞法
+
+從 rustc_lexer/src/lib.rs 補上 number、eat_decimal_digits、eat_hexadecimal_digits、eat_float_exponent。共用的游標翻譯器現在處理含字元範圍的多選模式、loop、break 和可提前回傳的帶資料變體。保留第一個小數點與方法名稱、範圍的區別。1f32 在這一層仍是整數 token，後續會依後綴分類。
+
+rustc_parse/src/lexer/mod.rs 的整數和浮點診斷第一版相似度 56.39%。保留位元組位置與診斷順序，省去 emit_err 之後的錯誤恢復，先處理字串，再依原序處理整數與浮點數。單靠 tag 判斷讓整合 driver 有 2 causes，parse 探針有 6 causes。按 terminated、empty_int、empty_exponent 區分負載後全部消除。進位數字迴圈只走過 lexer 已切出的 ASCII 部分，Unicode 前綴仍走 UTF-8 游標。
+
+兩個片段分別為 61.43% 與 60.68%。Linux ARM64 的兩份輸出、lexer、parse、parser、src/rustc.ts 和 driver 探針皆為 0 causes。38 項詞法與註解測試通過，含二、八、十、十六進位，指數、後綴及 emoji 後的錯誤位置。此步只到 token。

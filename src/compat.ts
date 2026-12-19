@@ -291,6 +291,8 @@ export function match<T, U>(value: Option<T>, arms: { Some: (item: T) => U; None
 const start = /^\p{XID_Start}$/u;
 const continuation = /^\p{XID_Continue}$/u;
 
+export function is_ascii_digit(c: char): bool { return c >= "0" && c <= "9"; }
+
 export const unicode_ident = {
   is_xid_start(c: char): bool {
     return start.test(c);
