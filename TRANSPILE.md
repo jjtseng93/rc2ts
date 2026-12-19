@@ -4714,3 +4714,11 @@ tokenstream.rs 片段相似度 60.31%。Linux ARM64 的 tokenstream、src/rustc.
 現在可辨認以區塊文件註解開頭的 rustc_thread_pool/src/compile_fail/rc_return.rs。兩個空 mod 直接用 namespace 只有 48.39%，舊式 module 無法通過 Bun 的 TS1540。無成員的私有 inline 模組改用 const 綁定空物件，保留名稱與文件範例，相似度 60.00%，AOT 0 causes。此檔的 Rust compile_fail 範例仍是註解，未執行 doctest 或實作其型別檢查。
 
 ARM64 與 x64 以標準庫、套件快取、三份鎖檔、compiler 測試入口及 Cranelift JIT 設定重建至暫存目錄。兩棵輸出樹一致，原先 43 個完整翻譯的 .ts 內容都沒有改動。兩組均有 44 份完整翻譯，2,233 個尚未支援的檔案，回傳狀態 1。只提供 compiler 的 ARM64 預覽為 23 份完整翻譯。--emit=ts 的 main 語法仍限於 println! 字串常值，文件註解的位置驗證由編譯路徑負責。
+
+## 註解 · 編譯結果驗收
+
+在 Linux ARM64 用本機 rustc 1.96.0 的 --edition=2021 --emit=metadata 作為獨立比對，涵蓋 161 份 Hello World 變體。91 份接受、70 份拒絕，與 TypeScript 版產生 LLVM IR 的成敗一致。這項測量只比對是否接受輸入，未逐字比較診斷或警告。現在 tests/comments.test.ts 直接用 Bun 重跑 15 種一般註解與 4 種文件註解在 13 個位置的案例，無需官方 rustc。
+
+同一份程式加入六種註解與多層巢狀後，TS、MIR、LLVM IR 都與未加註解的版本逐位元組相同。原先範例的 IR 也與 Phase 1 相同。llvm-as-19 和 opt-19 驗證 IR，Clang 產生 ARM64 執行檔。Linux PRoot、Termux 原生及以臨時啟動碼連結的 QEMU x64 均印出 `Hello, 臺灣👩🏽‍💻 🇹🇼 é // /* */`，含換行共 51 位元組。x64 使用交叉編譯的應用程式，未在 x64 實機編譯 rustc。
+
+Linux PRoot 與原生 Termux ARM64 均使用 Bun 1.5.0-canary.1+086e1593d。兩邊分別檢查 44 個完整翻譯、64 個片段、output/rustc/src/deps.ts、src/rustc.ts 和 tests/driver-aot.ts，共 111 個入口，各自均為 0 causes。完整 CLI 內含翻譯器，另外以 --build-aot 的功能測試驗收。獨立重建 AST、Lexer、TokenStream、屬性、陳述式與 item 等 10 個片段後，檔案內容均與已提交的 output 相同。

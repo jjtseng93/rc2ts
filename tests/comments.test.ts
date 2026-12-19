@@ -1,5 +1,8 @@
 import {expect,test} from "bun:test";
 import {Cursor,DocStyle,FrontmatterAllowed,TokenKind as K,strip_shebang,tokenize} from "../output/rustc_lexer/src/lib.partial";
+import {parse} from "../output/rustc_interface/src/passes.partial";
+import {CompilerInput,Session} from "../src/interface";
+import {CompilerQueries} from "../src/rustc";
 
 const scan=(source:string)=>[...tokenize(source,FrontmatterAllowed.Yes)];
 const unicode="臺灣👩🏽‍💻🇹🇼e\u0301🧑‍🚀";
@@ -57,4 +60,34 @@ test("shebang lookahead skips ordinary comments but keeps documentation signific
   expect(strip_shebang("#! // "+unicode+"\n [cfg(test)]")).toBeNull();
   const withDoc="#! /*! "+unicode+" */ [x]";
   expect(strip_shebang(withDoc)).toBe(Buffer.byteLength(withDoc));
+});
+
+async function ir(source:string){
+  const sess=new Session({input:CompilerInput.Str("註解.rs",source)});
+  return new CompilerQueries(sess,await parse(sess)).codegen();
+}
+const main=["fn","main","(",")","{","println","!","(",JSON.stringify(unicode+" // /*! */"),")",";","}"];
+
+test("ordinary comments can separate every token without changing the resulting IR",async()=>{
+  const baseline=await ir(main.join(" "));
+  for(const gap of [
+    "// "+unicode+"\n","//\n","////"+unicode+"\n","/////////\r\n","// /* */ \u2028 fn invalid() \u2029\n",
+    "/**/","/***/","/* */","/*** "+unicode+" */","/* 😀 /* 中 */ */","//foo\rbar\n","/*/**/ */",
+    "// \0\n","/*\0*/","/* /** marker */ /*! marker */ */",
+  ]) expect(await ir(gap+main.join(gap)+gap)).toBe(baseline);
+});
+
+test("inner and outer docs must occur at valid attribute positions, including in macro calls",async()=>{
+  const baseline=await ir(main.join(" "));
+  for(const doc of ["//! "+unicode+"\n","/// "+unicode+"\n","/*! "+unicode+" */","/** "+unicode+" */"]){
+    for(let i=0;i<=main.length;i++){
+      const words=main.slice();
+      words.splice(i,0,doc);
+      const source=words.join(" ");
+      // Before fn, and before the first statement, inner and outer attributes
+      // have different owners but both are legal in this program.
+      if(i===0 || main[i]==="println")expect(await ir(source)).toBe(baseline);
+      else await expect(ir(source)).rejects.toThrow();
+    }
+  }
 });
