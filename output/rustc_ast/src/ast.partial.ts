@@ -1,8 +1,9 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,
-    unit, variant, arg, ret, marked, Variant, entry, PatKind,
-    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
+    unit, variant, arg, ret, marked, Variant, entry, Spanned, triple, cases, arms, lazy, Mutability,
+    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
 import { CommentKind, Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
+import { ExprPrecedence, Fixity } from "./util/parser.partial";
 const kw = { PathRoot: "{{root}}" };
 
 export type AttrVec=ThinVec<Attribute>;
@@ -133,6 +134,152 @@ export const Safety = {
 };
 export type Safety = Variant<typeof Safety>;
 
+export enum BinOpKind {
+    Add,
+    Sub,
+    Mul,
+    Div,
+    Rem,
+    And,
+    Or,
+    BitXor,
+    BitAnd,
+    BitOr,
+    Shl,
+    Shr,
+    Eq,
+    Lt,
+    Le,
+    Ne,
+    Ge,
+    Gt,
+}
+
+export const bin_as_str = cases(BinOpKind, {
+    "Add": "+",
+    "Sub": "-",
+    "Mul": "*",
+    "Div": "/",
+    "Rem": "%",
+    "And": "&&",
+    "Or": "||",
+    "BitXor": "^",
+    "BitAnd": "&",
+    "BitOr": "|",
+    "Shl": "<<",
+    "Shr": ">>",
+    "Eq": "==",
+    "Lt": "<",
+    "Le": "<=",
+    "Ne": "!=",
+    "Ge": ">=",
+    "Gt": ">",
+});
+
+export const bin_name = cases(BinOpKind, {
+    "Add": "addition",
+    "Sub": "subtraction",
+    "Mul": "multiplication",
+    "Div": "division",
+    "Rem": "remainder",
+    "And": "and",
+    "Or": "or",
+    "BitXor": "bitwise-xor",
+    "BitAnd": "bitwise-and",
+    "BitOr": "bitwise-or",
+    "Shl": "shift-left",
+    "Shr": "shift-right",
+    "Eq": "equals",
+    "Lt": "less-than",
+    "Le": "less-than or equals",
+    "Ne": "not-equal",
+    "Ge": "more-than or equals",
+    "Gt": "more-than",
+});
+
+export const bin_precedence = lazy(() => cases(BinOpKind, {
+        "Mul|Div|Rem": ExprPrecedence.Product,
+        "Add|Sub": ExprPrecedence.Sum,
+        "Shl|Shr": ExprPrecedence.Shift,
+        "BitAnd": ExprPrecedence.BitAnd,
+        "BitXor": ExprPrecedence.BitXor,
+        "BitOr": ExprPrecedence.BitOr,
+        "Lt|Gt|Le|Ge|Eq|Ne": ExprPrecedence.Compare,
+        "And": ExprPrecedence.LAnd,
+        "Or": ExprPrecedence.LOr,
+}));
+
+export const bin_fixity = lazy(() => cases(BinOpKind, {
+        "Eq|Ne|Lt|Le|Gt|Ge": Fixity.None,
+        "Add|Sub|Mul|Div|Rem|And|Or|BitXor|BitAnd|BitOr|Shl|Shr": Fixity.Left,
+}));
+
+export const bin_is_comparison = cases(BinOpKind, {
+    "Eq|Ne|Lt|Le|Gt|Ge": true,
+    "Add|Sub|Mul|Div|Rem|And|Or|BitXor|BitAnd|BitOr|Shl|Shr": false,
+});
+
+export type BinOp = Spanned<BinOpKind>;
+
+export enum AssignOpKind {
+    AddAssign,
+    SubAssign,
+    MulAssign,
+    DivAssign,
+    RemAssign,
+    BitXorAssign,
+    BitAndAssign,
+    BitOrAssign,
+    ShlAssign,
+    ShrAssign,
+}
+
+export const assign_as_str = cases(AssignOpKind, {
+    "AddAssign": "+=",
+    "SubAssign": "-=",
+    "MulAssign": "*=",
+    "DivAssign": "/=",
+    "RemAssign": "%=",
+    "BitXorAssign": "^=",
+    "BitAndAssign": "&=",
+    "BitOrAssign": "|=",
+    "ShlAssign": "<<=",
+    "ShrAssign": ">>=",
+});
+
+export type AssignOp = Spanned<AssignOpKind>;
+
+export const from_assign = arms([
+    [[AssignOpKind.AddAssign], BinOpKind.Add],
+    [[AssignOpKind.SubAssign], BinOpKind.Sub],
+    [[AssignOpKind.MulAssign], BinOpKind.Mul],
+    [[AssignOpKind.DivAssign], BinOpKind.Div],
+    [[AssignOpKind.RemAssign], BinOpKind.Rem],
+    [[AssignOpKind.BitXorAssign], BinOpKind.BitXor],
+    [[AssignOpKind.BitAndAssign], BinOpKind.BitAnd],
+    [[AssignOpKind.BitOrAssign], BinOpKind.BitOr],
+    [[AssignOpKind.ShlAssign], BinOpKind.Shl],
+    [[AssignOpKind.ShrAssign], BinOpKind.Shr],
+]);
+
+export type BindingMode = Mutability;
+export const BindingMode = {
+    NONE: Mutability.Not,
+    MUT: Mutability.Mut,
+};
+
+export const PatKind = {
+    Wild: unit("Wild"),
+    Ident: triple<BindingMode, Ident, Option<Box<Pat>>>()("Ident"),
+};
+export type PatKind = Variant<typeof PatKind>;
+
+export const LocalKind = {
+    Decl: unit("Decl"),
+    Init: variant<Box<Expr>>()("Init"),
+};
+export type LocalKind = Variant<typeof LocalKind>;
+
 export type AttrKind = Pair<CommentKind, Symbol>;
 export const AttrKind = { DocComment: pair<CommentKind, Symbol>() };
 
@@ -144,9 +291,12 @@ export const ExprKind = {
     Call: call<Box<Expr>, ThinVec<Box<Expr>>>()("Call"),
     MethodCall: variant<Box<MethodCall>>()("MethodCall"),
     Tup: variant<ThinVec<Box<Expr>>>()("Tup"),
+    Binary: triple<BinOp, Box<Expr>, Box<Expr>>()("Binary"),
     Unary: unary<UnOp, Box<Expr>>()("Unary"),
     Lit: lit<Lit>()("Lit"),
     Block: dual<Box<Block>, Option<Label>>()("Block"),
+    Assign: triple<Box<Expr>, Box<Expr>, Span>()("Assign"),
+    AssignOp: triple<AssignOp, Box<Expr>, Box<Expr>>()("AssignOp"),
     Path: dual<Option<Box<QSelf>>, Path>()("Path"),
     MacCall: mac<Box<MacCall>>()("MacCall"),
     Paren: variant<Box<Expr>>()("Paren"),
@@ -159,6 +309,7 @@ export const TyKind = {
     UnsafeBinder: arg<Box<UnsafeBinderTy>>()("UnsafeBinder"),
     Never: unit("Never"),
     Tup: arg<ThinVec<Box<Ty>>>()("Tup"),
+    Path: dual<Option<Box<QSelf>>, Path>()("Path"),
     Paren: arg<Box<Ty>>()("Paren"),
     Infer: unit("Infer"),
 };

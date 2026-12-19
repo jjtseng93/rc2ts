@@ -3,6 +3,7 @@ import {item,matchArms,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
 import {groupEnd,rustTokens} from "./rust";
 import {unitEnum} from "./unit-enum";
+import {astOperators} from "./operator-fragment";
 import {symbols} from "./token-type-fragment";
 import {checkSimilarity} from "./similarity";
 
@@ -100,6 +101,7 @@ function dataEnum(name:string,body:Tokens) {
     if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
     check(p[1]==="(" && groupEnd(p,1)===p.length,p);
     const args=parts(p.slice(2,-1));
+    if(args.length===3) return "    "+p[0]+": triple<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     if(args.length===2) return "    "+p[0]+": "+(p[0]==="Call"?"call":p[0]==="Unary"?"unary":"dual")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     check(args.length===1,p);
     const make=name==="ExprKind" && p[0]==="FormatArgs"?"fmt":name==="ExprKind" && p[0]==="Lit"?"lit":name==="StmtKind" && ["Expr","Semi"].includes(p[0])?"expr":name==="ExprKind" && p[0]==="MacCall"?"mac":name==="ItemKind"?"entry":p.slice(2,-1).join("")==="Span" && name!=="FnRetTy"?"marked":name==="FnRetTy"?"ret":name==="TyKind"?"arg":"variant";
@@ -153,10 +155,11 @@ export async function astFragment(input?:string) {
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
   const out=[
     'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,',
-    '    unit, variant, arg, ret, marked, Variant, entry, PatKind,',
-    '    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    '    unit, variant, arg, ret, marked, Variant, entry, Spanned, triple, cases, arms, lazy, Mutability,',
+    '    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { CommentKind, Delimiter, Lit } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
+    'import { ExprPrecedence, Fixity } from "./util/parser.partial";',
     'const kw = { PathRoot: '+rootName+' };',"",
   ];
   const start=top(t,"AttrVec");
@@ -209,7 +212,20 @@ export async function astFragment(input?:string) {
     })),"");
     else out.push(...dataEnum(name,def.body));
   }
-  for(const [name,tags] of [["AttrKind",["DocComment"]],["LitKind",["Str"]],["ExprKind",["Array","Call","MethodCall","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder"]],["ItemKind",["Fn"]]] as const) {
+  astOperators(t,source,out);
+  const binding=item(t,"impl","BindingMode");
+  source.push(binding.head.join(" ")+" {");
+  out.push("export type BindingMode = Mutability;","export const BindingMode = {");
+  for(const key of ["NONE","MUT"]){
+    const i=top(binding.body,key);
+    const value=binding.body.slice(i-2,top(binding.body,";",i)+1);
+    check(value.join("")==="pubconst"+key+":Self=Self(ByRef::No,Mutability::"+value.at(-3)+");",value);
+    source.push(value.join(" "));
+    out.push("    "+key+": Mutability."+value.at(-3)+",");
+  }
+  source.push("}");
+  out.push("};","");
+  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["DocComment"]],["LitKind",["Str"]],["ExprKind",["Array","Call","MethodCall","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn"]]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);

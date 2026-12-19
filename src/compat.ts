@@ -341,7 +341,7 @@ export function unreachable(): never {
 }
 
 // Build once at module initialization. Calls use numeric discriminants.
-export function cases<E extends Record<string,string|number>, T extends boolean|string>(variants:E, arms:Record<string,T>) {
+export function cases<E extends Record<string,string|number>, T extends boolean|string|number>(variants:E, arms:Record<string,T>) {
   const table=new Map<number,T>();
   const ids=new Map(Object.entries(variants));
   for (const [pattern,value] of Object.entries(arms)) {
@@ -360,7 +360,7 @@ export function cases<E extends Record<string,string|number>, T extends boolean|
 
 // Qualified patterns already carry their numeric discriminants. Index the
 // nested arrays directly so native Bun can prove the reads at module load.
-export function arms<K extends number,T extends boolean|string>(patterns:readonly [readonly K[],T][]) {
+export function arms<K extends number,T extends boolean|string|number>(patterns:readonly [readonly K[],T][]) {
   const table=new Map<K,T>();
   for (let i=0;i<patterns.length;i++) {
     const pair=patterns[i];

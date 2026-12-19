@@ -1,7 +1,7 @@
 export {Ident,Span,diagnostics} from "./token-compat";
 export {type bool,type usize,Box,type Option} from "./compat";
 export type {GenericArgs,RestrictionKind,
-  LocalKind,PatKind,GenericParamKind,GenericBounds,WherePredicateKind} from "../output/rustc_ast/src/ast.types";
+  GenericParamKind,GenericBounds,WherePredicateKind} from "../output/rustc_ast/src/ast.types";
 export type {Variant} from "./compat";
 
 // Unit and payload variants share their field layout in native builds.
@@ -22,8 +22,8 @@ export const AttrId={
 export type NodeId=number;
 // NodeId::MAX uses the default upper bound from rustc_index_macros::newtype.
 export const DUMMY_NODE_ID:NodeId=0xffff_ff00;
-declare const lazy:unique symbol;
-export type LazyTokenStream={readonly [lazy]:true};
+declare const lazyStream:unique symbol;
+export type LazyTokenStream={readonly [lazyStream]:true};
 
 export {Ok} from "./stream";
 export function matches(kind:unknown,a:number,b:number) { return kind===a || kind===b; }
@@ -68,4 +68,18 @@ export {Pair,pair} from "./stream";
 export type {FormatArgs} from "../output/rustc_ast/src/format.partial";
 export function fmt<T>() {
   return <K extends string>(tag:K)=>(fmt:T)=>({tag,fun:null,args:null,mac:null,lit:null,first:null,second:null,op:null,operand:null,fmt});
+}
+
+export {cases,arms} from "./compat";
+export type Spanned<T>={node:T,span:import("./token-compat").Span};
+export function triple<A,B,C>(){
+  return <K extends string>(tag:K)=>(first:A,second:B,third:C)=>({tag,first,second,third});
+}
+// Only by-value identifier patterns are projected. BindingMode's remaining
+// discriminant is the mutability of the binding.
+export enum Mutability { Not, Mut }
+
+export function lazy<K extends number,T extends number>(init:()=>((key:K)=>T)){
+  let table:((key:K)=>T)|undefined;
+  return (key:K):T=>(table??=init())(key);
 }

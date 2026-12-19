@@ -4752,3 +4752,9 @@ Android 16 ARM64、Bun 1.5.0-canary.1+086e1593d。使用 bunproot --android-cont
 rustc_parse/src/lexer/mod.rs 的整數和浮點診斷第一版相似度 56.39%。保留位元組位置與診斷順序，省去 emit_err 之後的錯誤恢復，先處理字串，再依原序處理整數與浮點數。單靠 tag 判斷讓整合 driver 有 2 causes，parse 探針有 6 causes。按 terminated、empty_int、empty_exponent 區分負載後全部消除。進位數字迴圈只走過 lexer 已切出的 ASCII 部分，Unicode 前綴仍走 UTF-8 游標。
 
 兩個片段分別為 61.43% 與 60.68%。Linux ARM64 的兩份輸出、lexer、parse、parser、src/rustc.ts 和 driver 探針皆為 0 causes。38 項詞法與註解測試通過，含二、八、十、十六進位，指數、後綴及 emoji 後的錯誤位置。此步只到 token。
+
+## Phase 2 · AST 與運算子
+
+從 rustc_ast/src/ast.rs 投影識別字和萬用模式、按值綁定、宣告與初始化、三欄運算式和型別路徑。BinOpKind、AssignOpKind 和 from_assign 保留上游列舉順序和對照表。rustc_ast/src/util/parser.rs 新增 AssocOp::from_token、ExprPrecedence、Fixity 及比較判斷。只投影二元、賦值和複合賦值，尚未處理 cast、range 和語法錯誤恢復。
+
+from_token 逐個 case 的候選為 57.12%，把 Map 移到模組底部為 42.24%。選擇在原方法內按原序建表並快取，61.26%。AST 的 switch 為 57.13%，改用可重用的 cases 和 arms，並在第一次查詢時才讀取循環匯入的列舉值，60.88%。兩個產物與 driver 為 0 causes，184 檔嚴格檢查通過。12 項相關測試通過，包含 18 種二元運算、11 種賦值和變動上游後重新產生的對照表。尚未接到 parse_expr。
