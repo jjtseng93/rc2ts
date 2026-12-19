@@ -7,7 +7,7 @@ export {IndexVec};
 export type {Place,ConstOperand};
 export type FieldIdx=number;
 export type {Span};
-export type {UnrollAttr,Option,Box,bool} from "./thir";
+export type {Ty,UnrollAttr,Option,Box,bool} from "./thir";
 export type {TerminatorKind};
 export type BasicBlock=number;
 export type Local=number;
@@ -16,7 +16,12 @@ export const OUTERMOST_SOURCE_SCOPE=0;
 export type Spanned<T>={node:T,span:Span};
 export type List<T>=readonly T[];
 export type UserTypeAnnotationIndex=number;
-export type PlaceElem<tcx>=never;
+export type PlaceElem<tcx>={tag:"Field",index:number,ty:string};
+export class SwitchTargets{
+  private constructor(readonly values:number[],readonly targets:BasicBlock[]){}
+  static static_if(value:number,then:BasicBlock,else_:BasicBlock){return new SwitchTargets([value],[then,else_]);}
+  as_static_if():[number,BasicBlock,BasicBlock]{return [this.values[0],this.targets[0],this.targets[1]];}
+}
 export type Const<tcx>={ty:string,value:string|ByteSymbol|null};
 export type StatementKind<tcx>=StmtKind<tcx>;
 export const StatementKind={
@@ -29,6 +34,7 @@ export type {Statement};
 export type Rvalue<tcx>=Value<tcx>;
 export const Rvalue={
   Use<T>(operand:Operand<T>,retag:WithRetag):Value<T>{return {tag:"Use",operand,retag};},
+  Cast<T>(kind:{tag:"IntToInt"},operand:Operand<T>,ty:string):Value<T>{return {tag:"Cast",kind,operand,ty};},
   UnaryOp<T>(op:UnOp,operand:Operand<T>):Value<T>{return {tag:"UnaryOp",op,operand};},
   BinaryOp<T>(op:BinOp,operands:[Operand<T>,Operand<T>]):Value<T>{return {tag:"BinaryOp",op,operands};},
   Aggregate<T>(kind:{tag:"Tuple"},operands:IndexVec<FieldIdx,Operand<T>>):Value<T>{return {tag:"Aggregate",kind,operands};}

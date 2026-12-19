@@ -1,4 +1,5 @@
-import { TempLifetime, BlockAnd, LintLevel, BasicBlock, ExprId, Operand, Category, LocalInfo, NeedsTemporary, Mutability, Place, BuilderBase as Base } from "../../../../../src/mir-builder";
+import { TempLifetime, BlockAnd, LintLevel, BasicBlock, ExprId, Operand, Category, LocalInfo, NeedsTemporary, Mutability, Place } from "../../../../../src/mir-builder";
+import { Builder as Base } from "../scope.partial";
 
 export abstract class Builder<tcx> extends Base<tcx> {
     local_temp_lifetime(): TempLifetime {

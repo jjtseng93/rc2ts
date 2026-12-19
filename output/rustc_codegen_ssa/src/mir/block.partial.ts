@@ -49,6 +49,47 @@ export class FunctionCx<tcx> extends Base<tcx> {
         }
     }
 
+    codegen_switchint_terminator(
+        helper: TerminatorCodegenHelper<tcx>, bx: Bx, discr: mir.Operand<tcx>, targets: mir.SwitchTargets,
+    ) {
+        let discr_value = this.codegen_operand(bx, discr);
+        let [test_value, target, otherwise] = targets.as_static_if();
+        let lltarget = this.llbb(target);
+        let llotherwise = this.llbb(otherwise);
+        switch (test_value) {
+            case 0: bx.cond_br_with_expect(discr_value, llotherwise, lltarget, null); break;
+            case 1: bx.cond_br_with_expect(discr_value, lltarget, llotherwise, null); break;
+            default: throw SyntaxError("boolean switch");
+        }
+    }
+
+    codegen_assert_terminator(
+        helper: TerminatorCodegenHelper<tcx>, bx: Bx, terminator: mir.Terminator<tcx>,
+        cond: mir.Operand<tcx>, expected: bool, msg: mir.AssertMessage<tcx>, target: mir.BasicBlock,
+        unwind: mir.UnwindAction, mergeable_succ: bool,
+    ): MergingSucc {
+        let span = terminator.source_info.span;
+        let value = this.codegen_operand(bx, cond);
+        let lltarget = this.llbb(target);
+        let panic_block = bx.append_sibling_block("panic");
+        if (expected) {
+            bx.cond_br(value, lltarget, panic_block);
+        } else {
+            bx.cond_br(value, panic_block, lltarget);
+        }
+        bx.switch_to_block(panic_block);
+        this.set_debug_loc(bx, terminator.source_info);
+        let location = this.get_caller_location(bx, terminator.source_info);
+        let lang_item = this.panic_function(msg);
+        let args = [location];
+        let {fn_abi, llfn, instance} = this.build_langcall(bx, span, lang_item);
+        let merging_succ = helper.do_call(
+            this, bx, fn_abi, llfn, "Direct", args, null, unwind, [], instance, CallKind.Normal, false,
+        );
+        if (merging_succ !== MergingSucc.False) throw Error();
+        return MergingSucc.False;
+    }
+
     codegen_call_terminator(
         helper: TerminatorCodegenHelper<tcx>, bx: Bx,
         terminator: mir.Terminator<tcx>, func: mir.Operand<tcx>,
@@ -113,12 +154,23 @@ export class FunctionCx<tcx> extends Base<tcx> {
                 let { target, loop_hint_attrs } = terminator.kind;
                 return helper.funclet_br(this, bx, target, mergeable_succ(), loop_hint_attrs);
             }
+            case "SwitchInt": {
+                let { discr, targets } = terminator.kind;
+                this.codegen_switchint_terminator(helper, bx, discr, targets);
+                return MergingSucc.False;
+            }
             case "Return":
                 this.codegen_return_terminator(bx);
                 return MergingSucc.False;
             case "Unreachable":
                 bx.unreachable();
                 return MergingSucc.False;
+            case "Assert": {
+                let { cond, expected, msg, target, unwind } = terminator.kind;
+                return this.codegen_assert_terminator(
+                    helper, bx, terminator, cond, expected, msg, target, unwind, mergeable_succ(),
+                );
+            }
             case "Call": {
                 let { func, args, destination, target, unwind, fn_span } = terminator.kind;
                 return this.codegen_call_terminator(

@@ -1,5 +1,8 @@
-import {Constant} from "./mir";
-export {Constant};
+import {Place,Operand,scalarType,Constant,Move} from "./mir-values";
+import {ByteSymbol} from "./format-bytes";
+import {Scopes,DropKind,type SourceScopeData,type LintLevel} from "./mir-scopes";
+export * from "./mir-values";
+export * from "./mir-scopes";
 import {Scalar} from "./ast";
 import {BlockSafety} from "./thir-cx";
 import type {Thir,Expr,ExprKind,BlockId,ExprId} from "../output/rustc_middle/src/thir.partial";
@@ -7,10 +10,12 @@ import type {HirId,region,Span} from "./thir";
 import type {Spanned,BasicBlock} from "./mir";
 import type * as mir from "../output/rustc_middle/src/mir/syntax.partial";
 import {SourceInfo} from "./mir-cfg";
+export {SourceInfo};
 import {CFG} from "../output/rustc_mir_build/src/builder/cfg.partial";
 export {CallSource} from "../output/rustc_middle/src/mir/syntax.partial";
 export type {BasicBlock,ExprId};
 
+type Region={region_scope:region.Scope,source_info:SourceInfo};
 export type BlockAnd<T>={block:BasicBlock,value:T};
 export const BlockAnd={
   and<T>(block:BasicBlock,value:T):BlockAnd<T>{return {block,value};},
@@ -20,19 +25,11 @@ export function unpack<T>(set:(block:BasicBlock)=>void,result:BlockAnd<T>):T{
   set(result.block);
   return result.value;
 }
-export type Place<tcx>=mir.Place<tcx>;
-export const Place={from(local:number):Place<unknown>{return {local,projection:[]};}};
-export type Operand<tcx>=mir.Operand<tcx>;
-export const Operand={
-  Constant<tcx>(data:mir.ConstOperand<tcx>):Operand<tcx>{return new Constant(data);},
-  Move<tcx>(data:Place<tcx>):Operand<tcx>{return new Move(data);}
-};
 export type TempLifetime={temp_lifetime:region.Scope|null,backwards_incompatible:null};
 export type LocalInfo<tcx>=number;
 export const LocalInfo={Boring:0};
 export enum NeedsTemporary{No,Maybe}
 export enum Mutability{Mut,Not}
-export const LintLevel={Explicit(hir_id:HirId){return hir_id;}};
 export const Category={
   Constant:0,
   of(kind:ExprKind<unknown>){return kind.tag==="Literal" || kind.tag==="ZstLiteral"?0:1;}
@@ -41,30 +38,58 @@ export const Category={
 export abstract class BuilderBase<tcx>{
   readonly cfg=new CFG<tcx>();
   readonly local_decls:string[]=["()"];
-  private scope:region.Scope|null=null;
+  readonly scopes=new Scopes();
+  readonly source_scopes:SourceScopeData[]=[];
+  source_scope=0;
+  readonly var_indices=new Map<number,number>();
+  readonly var_debug_info:{name:string,value:Place<tcx>,source_info:SourceInfo,mode:number}[]=[];
+  readonly variable_scopes=new Map<number,region.Scope>();
   private moved=new Set<number>();
   readonly diverging:BasicBlock[]=[];
-  constructor(readonly thir:Thir<tcx>){}
+  constructor(readonly thir:Thir<tcx>,readonly check_overflow=true){}
   abstract expr_into_dest(destination:Place<tcx>,block:BasicBlock,id:ExprId):BlockAnd<void>;
-  source_info(span:Span){return SourceInfo.outermost(span);}
-  local_scope(){return this.scope;}
-  // Separate callback sites keep each recursive entry monomorphic in Bun AOT.
-  in_scope<T>(region:{region_scope:region.Scope,source_info:SourceInfo},lint:HirId,f:()=>T):T{
-    const prev=this.scope;
-    this.scope=region.region_scope;
-    try{return f();}finally{this.scope=prev;}
+  abstract source_info(span:Span):SourceInfo;
+  abstract local_scope():region.Scope|null;
+  schedule_drop(span:Span,region_scope:region.Scope,local:number,kind:DropKind){
+    this.scopes.schedule_drop(region_scope,local,kind);
   }
-
-  in_as_operand_scope<T>(region:{region_scope:region.Scope,source_info:SourceInfo},lint:HirId,f:()=>T):T{
-    const prev=this.scope;
-    this.scope=region.region_scope;
-    try{return f();}finally{this.scope=prev;}
+  leave_top_scope(block:BasicBlock){
+    return this.scopes.leave(this.cfg,block,this.source_info(this.source_scopes[this.source_scope].span));
   }
-
-  in_as_call_operand_scope<T>(region:{region_scope:region.Scope,source_info:SourceInfo},lint:HirId,f:()=>T):T{
-    const prev=this.scope;
-    this.scope=region.region_scope;
-    try{return f();}finally{this.scope=prev;}
+  var_local_id(id:HirId,for_guard:number){
+    const index=this.var_indices.get(id.local_id.index());
+    if(index===undefined || for_guard!==0)throw Error("missing MIR binding");
+    return index;
+  }
+  private enter(region:Region){
+    this.scopes.push_scope(region.region_scope,this.source_scope);
+    return this.source_scope;
+  }
+  private exit(region:Region,saved:number){
+    this.scopes.pop_scope(region.region_scope);
+    this.source_scope=saved;
+  }
+  // Bun Native reports many-functions at a shared recursive callback.
+  // Each MIR operation gets its own call site, sharing enter/exit logic.
+  in_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_as_operand_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_as_call_operand_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_place_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_rvalue_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
   }
   // No coverage instrumentation or drop glue on this path.
   push_coverage_point_for_expr(block:BasicBlock,source_info:SourceInfo,hir_id:HirId){}
@@ -81,11 +106,27 @@ export abstract class BuilderBase<tcx>{
   }
   as_constant(expr:Expr<tcx>):mir.ConstOperand<tcx>{
     const {kind,span,ty}=expr;
-    if(kind.tag==="Literal" && !kind.neg && ty==="&str" && kind.lit.node instanceof Scalar && typeof kind.lit.node.first==="string")
-      return {span,user_ty:null,const_:{ty,value:kind.lit.node.first}};
+    if(kind.tag==="Literal" && kind.lit.node instanceof Scalar){
+      const {tag,first}=kind.lit.node;
+      if(tag==="ByteStr" && first instanceof ByteSymbol)return {span,user_ty:null,const_:{ty,value:first}};
+      if(tag==="Str" && typeof first==="string")return {span,user_ty:null,const_:{ty,value:first}};
+      if(tag==="Int" || tag==="Float" || tag==="Bool"){
+        const value=(kind.neg?"-":"")+String(first);
+        return {span,user_ty:null,const_:{ty,value}};
+      }
+    }
     if(kind.tag==="ZstLiteral" && kind.user_ty===null)
       return {span,user_ty:null,const_:{ty,value:null}};
     throw SyntaxError("unsupported MIR constant");
+  }
+  temp(ty:string,span:Span):Place<tcx>{return Place.from(this.local_decls.push(ty)-1);}
+  consume_by_copy_or_move(place:Place<tcx>){return Operand.Copy(place);}
+  zero_literal(span:Span,ty:string){return Operand.const_from_scalar(ty,0,span);}
+  neg_1_literal(span:Span,ty:string){return Operand.const_from_scalar(ty,-1,span);}
+  minval_literal(span:Span,ty:string):Operand<tcx>{
+    const bits=Number(scalarType(ty).width);
+    const value=String(-(1n<<BigInt(bits-1)));
+    return Operand.Constant({span,user_ty:null,const_:{ty,value}});
   }
   as_temp(block:BasicBlock,scope:TempLifetime,id:ExprId,mutability:Mutability):BlockAnd<number>{
     const local=this.local_decls.length;this.local_decls.push(this.thir.exprs.get(id).ty);
@@ -103,19 +144,17 @@ export abstract class BuilderBase<tcx>{
     return BlockAnd.unit(block);
   }
   build(expr:ExprId){
+    const span=this.thir.exprs.get(expr).span;
+    this.source_scopes.push({span,parent_scope:null,inlined:null,inlined_parent_scope:null,local_data:{lint_root:null}});
     const start=this.cfg.start_new_block();
     const result=this.expr_into_dest(Place.from(0),start,expr);
     // Match the Call layout for native property access. Only tag is meaningful here.
     const ret={tag:"Return" as const,func:null,args:[],destination:null,target:null,unwind:null,call_source:null,fn_span:null};
     this.cfg.terminate(result.block,this.source_info(this.thir.exprs.get(expr).span),ret);
-    return {basic_blocks:this.cfg.into_basic_blocks(),local_decls:this.local_decls};
+    return {basic_blocks:this.cfg.into_basic_blocks(),local_decls:this.local_decls,var_debug_info:this.var_debug_info,source_scopes:this.source_scopes};
   }
 }
 class Temp{constructor(public block:number,public value:number){}}
-export class Move<tcx>{
-  readonly tag="Move";
-  constructor(readonly data:Place<tcx>){}
-}
 export class Argument<tcx>{
   constructor(readonly node:Operand<tcx>,readonly span:Span){}
 }

@@ -52,4 +52,16 @@ export class SBuilder extends Base {
     llfn(): Value {
         return llvm.LLVMGetBasicBlockParent(this.llbb());
     }
+
+    append_sibling_block(name: string): BasicBlock {
+        return SBuilder.append_block(this.cx, this.llfn(), name);
+    }
+
+    switch_to_block(llbb: BasicBlock) {
+        this.llbuilder_raw = SBuilder.build(this.cx, llbb).llbuilder_raw;
+    }
+
+    cond_br(cond: Value<ll>, then_llbb: BasicBlock, else_llbb: BasicBlock) {
+        llvm.LLVMBuildCondBr(this.llbuilder(), cond, then_llbb, else_llbb);
+    }
 }

@@ -22,7 +22,7 @@ async function fragment(path:string,names:string[],extra:string[],input?:string)
 
 export async function mirSyntax(input?:string){
   const {t,source,out,finish}=await fragment("rustc_middle/src/mir/syntax",
-    ["UnrollAttr","Span","Spanned","ThinVec","BasicBlock","Const","Local","List","UserTypeAnnotationIndex","IndexVec","FieldIdx"],["Option","Box","PlaceElem","arms"],input);
+    ["UnrollAttr","Span","Spanned","ThinVec","BasicBlock","Const","Local","List","UserTypeAnnotationIndex","IndexVec","FieldIdx"],["Option","Box","PlaceElem","arms","SwitchTargets","bool","Ty"],input);
   const {record,enumeration}=irTypes(t,source,out);
   function units(name:string){
     const def=item(t,"enum",name);
@@ -34,14 +34,18 @@ export async function mirSyntax(input?:string){
   units("WithRetag");
   units("CallSource");
   units("UnwindTerminateReason");
-  enumeration("TerminatorKind",["Goto","Return","Unreachable","Call"]);
+  enumeration("TerminatorKind",["Goto","SwitchInt","Return","Unreachable","Call","Assert"]);
   enumeration("UnwindAction",["Continue","Unreachable","Terminate","Cleanup"]);
+  enumeration("AssertKind",["Overflow","OverflowNeg","DivisionByZero","RemainderByZero"],{Overflow:["op","lhs","rhs"]});
+  source.push(select(t,"pub type AssertMessage<'tcx>=AssertKind<Operand<'tcx>>;").join(" "));
+  out.push("export type AssertMessage<tcx> = AssertKind<Operand<tcx>>;","");
   record("Place");
   enumeration("Operand",["Copy","Move","Constant"]);
   record("ConstOperand");
-  enumeration("Rvalue",["Use","BinaryOp","UnaryOp","Aggregate"],{
-    Use:["operand","retag"],BinaryOp:["op","operands"],UnaryOp:["op","operand"],Aggregate:["kind","operands"]
+  enumeration("Rvalue",["Use","Cast","BinaryOp","UnaryOp","Aggregate"],{
+    Use:["operand","retag"],Cast:["kind","operand","ty"],BinaryOp:["op","operands"],UnaryOp:["op","operand"],Aggregate:["kind","operands"]
   });
+  enumeration("CastKind",["IntToInt"]);
   enumeration("AggregateKind",["Tuple"]);
   units("UnOp");
   units("BinOp");

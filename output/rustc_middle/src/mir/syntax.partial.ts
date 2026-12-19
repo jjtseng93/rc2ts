@@ -1,4 +1,4 @@
-import { UnrollAttr, Span, Spanned, ThinVec, BasicBlock, Const, Local, List, UserTypeAnnotationIndex, IndexVec, FieldIdx, Option, Box, PlaceElem, arms } from "../../../../src/mir";
+import { UnrollAttr, Span, Spanned, ThinVec, BasicBlock, Const, Local, List, UserTypeAnnotationIndex, IndexVec, FieldIdx, Option, Box, PlaceElem, arms, SwitchTargets, bool, Ty } from "../../../../src/mir";
 
 export type StatementKind<tcx> =
     | { tag: "Assign", data: Box<[Place<tcx>, Rvalue<tcx>]> }
@@ -13,15 +13,25 @@ export enum UnwindTerminateReason { Abi, InCleanup }
 
 export type TerminatorKind<tcx> =
     | { tag: "Goto", target: BasicBlock, loop_hint_attrs: ThinVec<UnrollAttr> }
+    | { tag: "SwitchInt", discr: Operand<tcx>, targets: SwitchTargets }
     | { tag: "Return" }
     | { tag: "Unreachable" }
-    | { tag: "Call", func: Operand<tcx>, args: Box<[Spanned<Operand<tcx>>]>, destination: Place<tcx>, target: Option<BasicBlock>, unwind: UnwindAction, call_source: CallSource, fn_span: Span };
+    | { tag: "Call", func: Operand<tcx>, args: Box<[Spanned<Operand<tcx>>]>, destination: Place<tcx>, target: Option<BasicBlock>, unwind: UnwindAction, call_source: CallSource, fn_span: Span }
+    | { tag: "Assert", cond: Operand<tcx>, expected: bool, msg: Box<AssertMessage<tcx>>, target: BasicBlock, unwind: UnwindAction };
 
 export type UnwindAction =
     | { tag: "Continue" }
     | { tag: "Unreachable" }
     | { tag: "Terminate", data: UnwindTerminateReason }
     | { tag: "Cleanup", data: BasicBlock };
+
+export type AssertKind<O> =
+    | { tag: "Overflow", op: BinOp, lhs: O, rhs: O }
+    | { tag: "OverflowNeg", data: O }
+    | { tag: "DivisionByZero", data: O }
+    | { tag: "RemainderByZero", data: O };
+
+export type AssertMessage<tcx> = AssertKind<Operand<tcx>>;
 
 export interface Place<tcx> {
     local: Local,
@@ -41,9 +51,13 @@ export interface ConstOperand<tcx> {
 
 export type Rvalue<tcx> =
     | { tag: "Use", operand: Operand<tcx>, retag: WithRetag }
+    | { tag: "Cast", kind: CastKind, operand: Operand<tcx>, ty: Ty<tcx> }
     | { tag: "BinaryOp", op: BinOp, operands: Box<[Operand<tcx>, Operand<tcx>]> }
     | { tag: "UnaryOp", op: UnOp, operand: Operand<tcx> }
     | { tag: "Aggregate", kind: Box<AggregateKind<tcx>>, operands: IndexVec<FieldIdx, Operand<tcx>> };
+
+export type CastKind =
+    | { tag: "IntToInt" };
 
 export type AggregateKind<tcx> =
     | { tag: "Tuple" };

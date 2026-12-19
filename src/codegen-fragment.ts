@@ -1,3 +1,4 @@
+import {branchMethods} from "./codegen-branch";
 import {resolve} from "node:path";
 import {rustTokens,groupEnd} from "./rust";
 import {item,top} from "./fragment";
@@ -103,6 +104,20 @@ function builder(t:Tokens,source:string[]){
         ${m[4]?"":"return "}llvm.${m[1]}(this.${m[2]}()${m[3]?", dest":""});
     }`);
   }
+  method(full,"append_sibling_block",source,"Self::append_block(self.cx,self.llfn(),name)");
+  method(full,"switch_to_block",source,"*self=Self::build(self.cx,llbb)");
+  method(full,"cond_br",source,"unsafe{llvm::LLVMBuildCondBr(self.llbuilder(),cond,then_llbb,else_llbb);}");
+  out.push(`    append_sibling_block(name: string): BasicBlock {
+        return SBuilder.append_block(this.cx, this.llfn(), name);
+    }
+
+    switch_to_block(llbb: BasicBlock) {
+        this.llbuilder_raw = SBuilder.build(this.cx, llbb).llbuilder_raw;
+    }
+
+    cond_br(cond: Value<ll>, then_llbb: BasicBlock, else_llbb: BasicBlock) {
+        llvm.LLVMBuildCondBr(this.llbuilder(), cond, then_llbb, else_llbb);
+    }`);
   return out.join("\n\n")+"\n}";
 }
 
@@ -175,6 +190,7 @@ function block(t:Tokens,source:string[]){
 }`);
   method(fx,"codegen_return_terminator",source,
     "let llval = match &self.fn_abi.ret.mode { PassMode::Ignore | PassMode::Indirect { .. } => { bx.ret_void(); return; }","};");
+  const branches=branchMethods(fx,source);
   const call=method(fx,"codegen_call_terminator",source,
     "let source_info = mir::SourceInfo { span: fn_span, ..terminator.source_info };",
     "let callee = self.codegen_operand(bx, func);",
@@ -199,6 +215,8 @@ function block(t:Tokens,source:string[]){
             default: throw SyntaxError();
         }
     }
+
+${branches}
 
     codegen_call_terminator(
         helper: TerminatorCodegenHelper<tcx>, bx: Bx,
@@ -239,8 +257,10 @@ function block(t:Tokens,source:string[]){
     "let mergeable_succ = || { let mut successors = terminator.successors(); if let Some(succ) = successors.next() && successors.next().is_none() && let &[succ_pred] = self.mir.basic_blocks.predecessors()[succ].as_slice() { assert_eq!(succ_pred, bb); true } else { false } };",
     "self.set_debug_loc(bx,terminator.source_info); match terminator.kind {",
     "mir::TerminatorKind::Goto {target,ref loop_hint_attrs} => {helper.funclet_br(self,bx,target,mergeable_succ(),loop_hint_attrs)}",
+    "mir::TerminatorKind::SwitchInt{ref discr,ref targets}=>{self.codegen_switchint_terminator(helper,bx,discr,targets);MergingSucc::False}",
     "mir::TerminatorKind::Return => {self.codegen_return_terminator(bx); MergingSucc::False}",
     "mir::TerminatorKind::Unreachable => {bx.unreachable(); MergingSucc::False}",
+    "mir::TerminatorKind::Assert{ref cond,expected,ref msg,target,unwind}=>self.codegen_assert_terminator(helper,bx,terminator,cond,expected,msg,target,unwind,mergeable_succ(),),",
     "mir::TerminatorKind::Call {ref func,ref args,destination,target,unwind,call_source:_,fn_span,} => self.codegen_call_terminator(helper,bx,terminator,func,args,destination,target,unwind,fn_span,CallKind::Normal,mergeable_succ(),),","}");
   const start=dispatch.indexOf("codegen_call_terminator");
   const args=dispatch.slice(start+2,groupEnd(dispatch,start+1)-1).join("").replace("::",".").replace(/,$/,"").replaceAll(",",", ");
@@ -279,12 +299,23 @@ function block(t:Tokens,source:string[]){
                 let { target, loop_hint_attrs } = terminator.kind;
                 return helper.funclet_br(this, bx, target, mergeable_succ(), loop_hint_attrs);
             }
+            case "SwitchInt": {
+                let { discr, targets } = terminator.kind;
+                this.codegen_switchint_terminator(helper, bx, discr, targets);
+                return MergingSucc.False;
+            }
             case "Return":
                 this.codegen_return_terminator(bx);
                 return MergingSucc.False;
             case "Unreachable":
                 bx.unreachable();
                 return MergingSucc.False;
+            case "Assert": {
+                let { cond, expected, msg, target, unwind } = terminator.kind;
+                return this.codegen_assert_terminator(
+                    helper, bx, terminator, cond, expected, msg, target, unwind, mergeable_succ(),
+                );
+            }
             case "Call": {
                 let { func, args, destination, target, unwind, fn_span } = terminator.kind;
                 return this.codegen_call_terminator(

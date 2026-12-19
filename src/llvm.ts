@@ -54,7 +54,7 @@ class Cursor{
   current(){if(!this.block)throw Error("no insertion point");return this.block;}
 }
 export class Base{
-  constructor(readonly llbuilder_raw:Cursor,readonly cx:GenericCx){}
+  constructor(public llbuilder_raw:Cursor,readonly cx:GenericCx){}
   check_call(llty:FunctionSignature,llfn:Value,args:Value[]){
     if(!llfn.startsWith("@") || args.length!==llty.params.length)throw Error("invalid call");
     return args;
@@ -73,6 +73,9 @@ export const llvm={
   LLVMBuildRetVoid(b:Cursor){b.current().emit("ret void",true);},
   LLVMBuildRet(b:Cursor,v:Value){b.current().emit("ret "+v,true);},
   LLVMBuildBr(b:Cursor,dest:BasicBlock){b.current().emit("br label %"+dest.name,true);},
+  LLVMBuildCondBr(b:Cursor,cond:Value,then_llbb:BasicBlock,else_llbb:BasicBlock){
+    b.current().emit("br i1 "+cond+", label %"+then_llbb.name+", label %"+else_llbb.name,true);
+  },
   LLVMBuildUnreachable(b:Cursor){b.current().emit("unreachable",true);},
   LLVMBuildCallWithOperandBundles(b:Cursor,ty:FunctionSignature,fn:Value,args:Value[],count:number,bundles:string[],n:number,name:string){
     if(n || bundles.length || name || count!==args.length)throw Error("unsupported LLVM call");

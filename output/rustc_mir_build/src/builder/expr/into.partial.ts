@@ -1,5 +1,5 @@
 import { Argument, BlockAnd, LintLevel, unpack, Place, BasicBlock, ExprId, CallSource } from "../../../../../src/mir-builder";
-import { Builder as Base } from "./as_operand.partial";
+import { Builder as Base } from "./as_rvalue.partial";
 
 export class Builder<tcx> extends Base<tcx> {
     expr_into_dest(destination: Place<tcx>, block: BasicBlock, expr_id: ExprId): BlockAnd<void> {

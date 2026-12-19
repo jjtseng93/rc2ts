@@ -4850,3 +4850,11 @@ mir/syntax.rs 66.96%，builder/cfg.rs 63.57%。兩個產物與兩個整合探針
 ## Phase 2 · MIR 溢位運算子
 
 Statement 的結構和建構方法改由 statement.rs 產生，並投影 BinOp 的 HIR 對應與有無溢位旗標的雙向轉換。將 match 的無對應分支保留為 Option，排除上游 unreachable 分支，產物遇到無法映射的運算子仍會拒絕。相似度 62.30%，statement、cfg、driver 和編譯器 AOT 均為 0 causes。
+
+## Phase 2 · MIR 檢查與 LLVM 分支
+
+從 as_place.rs 解析區域位置，as_rvalue.rs 保留左右運算元的先後順序、使用方式與檢查分支。加減乘的 checked 版本產生結果和 bool 旗標，檢查成功後取第 0 欄。位移先把有號右值轉成同寬無號，再和左值位寬比較。整數除法與餘數即使關閉可選檢查也會檢查除零和有號最小值搭配 -1。scope.rs 處理來源位置與 Assert。作用域回呼共用進出邏輯，分開遞迴呼叫點避免 Bun Native 的 many-functions。
+
+SSA block.rs 和 LLVM builder.rs 新增 SwitchInt、Assert 和條件分支。terminator.rs 的 panic_function 依上游 match 選出核心錯誤，SwitchTargets 目前用只容納布林分支的相容型別。暫用 write_slice 與 exit(101) 實作最小 panic ABI，位置顯示來源位元組。仍不支援 unwinding。
+
+as_rvalue.rs 初版 58.83%，加入檢查路徑後 64.77%。as_place.rs 63.01%，scope.rs 62.85%，as_operand.rs 65.26%，into.rs 62.33%，mir/syntax.rs 67.05%，mir/terminator.rs 60.34%，SSA block.rs 65.17%，LLVM builder.rs 61.53%。產物及 MIR、driver、編譯器探針均為 0 causes。15 項測試與 229 個斷言通過，這一步驗證檢查的 MIR 形狀，實際區域變數和純量的 LLVM 指令另接。

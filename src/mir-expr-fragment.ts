@@ -94,9 +94,9 @@ export async function mirExprFragment(name:"into"|"as_operand",input?:string){
     check(t.join("").includes(use.replace(" ","")),t);
     source.push(use);
   }
-  const types=name==="into"?"Argument, BlockAnd, LintLevel, unpack, Place, BasicBlock, ExprId, CallSource":"TempLifetime, BlockAnd, LintLevel, BasicBlock, ExprId, Operand, Category, LocalInfo, NeedsTemporary, Mutability, Place, BuilderBase as Base";
+  const types=name==="into"?"Argument, BlockAnd, LintLevel, unpack, Place, BasicBlock, ExprId, CallSource":"TempLifetime, BlockAnd, LintLevel, BasicBlock, ExprId, Operand, Category, LocalInfo, NeedsTemporary, Mutability, Place";
   const ts='import { '+types+' } from "'+modulePath(target,resolve(import.meta.dir,"mir-builder"))+'";\n'+
-    (name==="into"?'import { Builder as Base } from "./as_operand.partial";\n\n'+into(t,source):"\n"+operand(t,source))+"\n";
+    (name==="into"?'import { Builder as Base } from "./as_rvalue.partial";\n\n'+into(t,source):'import { Builder as Base } from "../scope.partial";\n\n'+operand(t,source))+"\n";
   return {ts,target,report:checkSimilarity(path+".rs 片段",source.join("\n"),ts)};
 }
 if(import.meta.main){

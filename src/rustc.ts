@@ -71,7 +71,10 @@ function mirProvider(krate:LoweredCrate){
 export type MirBody=ReturnType<typeof mirProvider>;
 export function emitLLVM(mir:MirBody){
   const fx=new FunctionCx(mir);
-  fx.codegen_block(0,fx.llbb(0));
+  const cache=fx.cached_llbbs;
+  for(let bb=0;bb<mir.basic_blocks.raw.length;bb++){
+    if(cache.get(bb)!==CachedLlbb.Skip)fx.codegen_block(bb,fx.llbb(bb));
+  }
   for(const status of fx.cached_llbbs.values()){
     if(status===CachedLlbb.None)throw Error("unvisited basic block");
   }

@@ -1,3 +1,5 @@
+import {panic_function} from "../output/rustc_middle/src/mir/terminator.partial";
+import type {LangItem} from "./mir-terminator";
 import {SBuilder} from "../output/rustc_codegen_llvm/src/builder.partial";
 import type {BasicBlock,Value,FunctionSignature} from "./llvm";
 import {GenericCx} from "./llvm";
@@ -12,6 +14,8 @@ export declare namespace mir{
   type Terminator<T>=import("./mir").Terminator<T>;
   type Operand<T>=import("../output/rustc_middle/src/mir/syntax.partial").Operand<T>;
   type Place<T>=import("../output/rustc_middle/src/mir/syntax.partial").Place<T>;
+  type SwitchTargets=import("./mir").SwitchTargets;
+  type AssertMessage<T>=import("../output/rustc_middle/src/mir/syntax.partial").AssertMessage<T>;
   type UnwindAction=import("../output/rustc_middle/src/mir/syntax.partial").UnwindAction;
 }
 export type Size=number;
@@ -42,8 +46,18 @@ export class Bx{
   }
   get_fn_addr(instance:Instance){return '@"'+instance+'"';}
   call(ty:FunctionSignature,attrs:null,abi:FnAbi,ptr:Value,slot:ReturnSlot,args:Value[],funclet:null,instance:Instance){
+    if(ptr==="@panic"){
+      const text="thread 'main' panicked at byte "+args[0]+":\\n"+instance+"\\n";
+      const slice=this.inner.cx.llmod.const_str(text);
+      this.inner.call({result:"void",params:["i32","%slice"]},"@write_slice",["2",slice],null);
+      return this.inner.call({result:"void",params:["i32"]},"@exit",["101"],null);
+    }
     return this.inner.call(ty,ptr,args,funclet);
   }
+  append_sibling_block(name:string){return this.inner.append_sibling_block(name+this.inner.cx.llmod.blocks.length);}
+  switch_to_block(block:BasicBlock){this.inner.switch_to_block(block);}
+  cond_br(value:Value,yes:BasicBlock,no:BasicBlock){this.inner.cond_br(value,yes,no);}
+  cond_br_with_expect(value:Value,yes:BasicBlock,no:BasicBlock,expect:null){this.inner.cond_br(value,yes,no);}
   br_with_attrs(target:BasicBlock,attrs:UnrollAttr[]){this.inner.br(target);}
   lifetime_end(tmp:Value,size:Size){throw Error("unexpected temporary");}
   ret_void(){this.inner.ret_void();}
@@ -69,15 +83,25 @@ export class Base<tcx>{
     for(const data of mir.basic_blocks.raw){
       const kind=data.terminator.kind;
       if(data.is_cleanup || (kind.tag==="Call" && kind.unwind.tag!=="Continue"))throw SyntaxError("unsupported unwind");
-      if(kind.tag==="Call" || kind.tag==="Goto"){
+      if(kind.tag==="SwitchInt"){
+        for(const target of kind.targets.targets)this.record_edge(bb,target);
+      }
+      if(kind.tag==="Call" || kind.tag==="Goto" || kind.tag==="Assert"){
         const target=kind.target;
-        if(target!==null){
-          if(target<=bb || target>=mir.basic_blocks.raw.length)throw SyntaxError("invalid forward edge");
-          this.predecessors.set(target,this.predecessors.has(target)?-1:bb);
-        }
+        if(target!==null)this.record_edge(bb,target);
       }
       this.cached_llbbs.set(bb++,CachedLlbb.None);
     }
+  }
+  private record_edge(bb:number,target:number){
+    if(target<=bb || target>=this.mir.basic_blocks.raw.length)throw SyntaxError("invalid forward edge");
+    this.predecessors.set(target,this.predecessors.has(target)?-1:bb);
+  }
+  get_caller_location(bx:Bx,info:SourceInfo){return String(info.span.lo);}
+  panic_function(msg:mir.AssertMessage<tcx>){return panic_function(msg);}
+  build_langcall(bx:Bx,span:Span,lang_item:LangItem){
+    const fn_abi:FnAbi={conv:"Rust",args:["location"],ret:{mode:PassMode.Ignore,ty:"!"}};
+    return {fn_abi,llfn:"@panic",instance:lang_item};
   }
   llbb(bb:number){
     let block=this.blocks.get(bb);
