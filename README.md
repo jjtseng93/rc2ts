@@ -2,7 +2,9 @@
 
 A TypeScript port of the Rust compiler, powered by Bun.
 
-> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版本能編譯 Hello World、基本運算、格式化輸出，以及含純量函式、遞迴和迴圈的小程式。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
+> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版已能將 Hello World、**四則運算與簡單控制流程**編譯成可執行檔，支援函式呼叫、遞迴、條件分支和迴圈。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
+
+[算術範例](examples/arithmetic.rs) 會印出 `30`（`10 + 20`）。[控制流程範例](examples/control_flow.rs) 用遞迴算出 `fib(20) = 6765`，再用 `while` 迴圈算出 `gcd(1071, 462) = 21`。兩個範例都能用[原始碼入口](#從原始碼執行)編譯。
 
 `rc2ts` 用純 Bun 將 Rust 編譯器的原始碼翻譯成 TypeScript。npm 套件名稱是 `@drxiaozhi/rustc`，指令是 `rustc`。
 
@@ -25,7 +27,7 @@ fn main() {
 }
 ```
 
-> 使用 npm 的 `0.1.1` 版時，請先省略第一行 `// hello.rs`，該版編譯器尚未支援註解。Git 工作樹已支援此範例，可在專案根目錄把下方的 `bunx @drxiaozhi/rustc` 換成 `bun ./rustc.ts`。
+> `v0.1.2` 已支援上例的註解，使用 `0.1.1` 時請省略第一行。算術與控制流程是在 `v0.1.2` 之後加入的功能。要試跑這些範例，請在 Git 專案根目錄使用 `bun ./rustc.ts`。
 
 在同一個目錄執行以下指令，分別產生 LLVM IR 和 TypeScript，再用 Bun 執行 `hello.ts`。
 
@@ -79,7 +81,7 @@ bun ./rustc.ts examples/hello.rs --emit=mir,asm,obj --out-dir build
 bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
 ```
 
-Git 工作樹還有一個[加法範例](examples/arithmetic.rs)，可同時取得 [TypeScript](examples/arithmetic.ts)、MIR、LLVM IR 和執行檔。
+編譯[加法範例](examples/arithmetic.rs) 時，可同時取得 [TypeScript](examples/arithmetic.ts)、MIR、LLVM IR 和執行檔。
 
 ```rust
 fn main() {
@@ -97,13 +99,27 @@ bun build/arithmetic.ts
 
 兩個程式都會印出 `30`。只需 Bun 時，將輸出選項改為 `--emit=ts,mir,llvm-ir`，執行到第二行即可。`--emit=ts` 會把區域宣告與運算式翻成 TS。MIR、LLVM IR 和連結由 TS 版 rustc 處理，兩條路徑的[支援範圍](DEVELOPMENT.md#區域變數與基本運算)仍有差異。
 
+用 TS 版 rustc 編譯[控制流程範例](examples/control_flow.rs)，同時保留 MIR、LLVM IR 和執行檔。
+
+```sh
+bun ./rustc.ts examples/control_flow.rs --emit=mir,llvm-ir,link --out-dir build
+./build/control_flow
+```
+
+```text
+fib(20) = 6765
+gcd(1071, 462) = 21
+```
+
+這個範例使用遞迴與迴圈，目前無法直接用 `--emit=ts` 翻譯。只想查看 LLVM IR 時，執行 `bun ./rustc.ts examples/control_flow.rs --emit=llvm-ir=-` 即可，無需 Clang。
+
 需要更新上游時，請見[更新與重新翻譯 rustc](#更新與重新翻譯-rustc)。
 
 ## Native AOT 建立獨立的 rustc
 
-`--build-aot` 使用 Bun 的 [Native AOT](https://bun.com/docs/compiler/aot)（`bun compile --aot`），目前仍是實驗功能。註解、Unicode 和基本運算測試使用下表的 Bun 1.5.0 Canary。早期版本的建置紀錄一併列出。可用 `bun --revision` 查看完整版本。
+`--build-aot` 使用 Bun 的 [Native AOT](https://bun.com/docs/compiler/aot)（`bun compile --aot`），目前仍是實驗功能。下表列出已驗證過的 Bun 版本。Linux ARM64 的 Bun 1.5.0 Canary 也通過了[控制流程驗收](DEVELOPMENT.md#控制流程與函式)，JIT 與獨立 AOT 編譯器產生的 MIR 和 LLVM IR 逐位元組相同。可用 `bun --revision` 查看完整版本。
 
-| 建置環境 | 本次驗證 | 早期驗證 |
+| 建置環境 | 已驗證版本 | 早期驗證 |
 |---|---|---|
 | Linux ARM64（PRoot） | `1.5.0-canary.1+086e1593d` | `1.4.6-canary.1+25c4fca9e` |
 | Android ARM64（Termux） | `1.5.0-canary.1+086e1593d` | `1.4.6-canary.1+eaeb8564c` |
@@ -135,7 +151,7 @@ clang hello.ll -o hello
 
 `print!`、`println!`、`eprint!` 和 `eprintln!` 接受字串常值格式，支援 `{}`、`{0}`、`{name}`、數字進位、固定寬度與精度等基本格式。兩個換行巨集也可不帶參數。尚未支援動態寬度與精度或自訂 trait。
 
-[控制流程範例](examples/control_flow.rs) 可用 `bun ./rustc.ts examples/control_flow.rs -o control_flow` 編譯。支援遞迴、`return`、`if`、簡單的整數與布林 `match`、`while`、`loop`、`break` 和 `continue`。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
+函式可互相呼叫或遞迴，以尾端運算式或 `return` 回傳。控制流程支援 `if`、`else if`、`else`、`while`、`loop`、`break` 和 `continue`。`match` 支援整數與布林常值、`|` 和末尾的 `_`，尚未支援模式綁定與守衛。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
 
 `--emit=ts` 可翻譯同一模組中的簡單純量函式呼叫、整數與浮點四則、餘數，以及明確型別上的 `.pow()`、`.powi()` 和 `.powf()`。目前只有這條路徑支援次方方法。兩條路徑的數值範圍和格式化能力見[支援表](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
 
@@ -157,7 +173,9 @@ hello.rs → rustc.ts
 
 ## Roadmap
 
-最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。下一階段要支援多函式、控制流程與遞迴。各階段的工作清單與驗收條件見 [ROADMAP.md](ROADMAP.md)。
+最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。
+
+[Phase 1 至 3](ROADMAP.md#phase-1) 已完成，涵蓋 Hello World、基本運算、函式與控制流程。接下來的 [Phase 4](ROADMAP.md#phase-4) 聚焦資料結構與記憶體，包括結構體、陣列、帶資料的列舉、參照、切片及 UTF-8 邊界。
 
 ## 專案目標
 
