@@ -4,7 +4,7 @@ import {OperandRef} from "./codegen-value";
 import {Immediate,emitValue,IntPredicate,RealPredicate} from "./llvm-scalar";
 import {Arguments,Options} from "./fmt-arguments";
 import {floatRuntime} from "./fmt-float";
-import {digits,padding} from "./fmt-runtime";
+import {digits,padding,strPrefix} from "./fmt-runtime";
 
 const slice="%slice";
 
@@ -27,7 +27,7 @@ class Output{
     bx.cx.llmod.declarations.add(padding);
     bx.call({result:"void",params:["i32",slice,"i64"]},"@fmt.pad",[this.fd,fill,n.text],null);
   }
-  private write(o:Options,numeric:boolean,prefix:string,body:string){
+  private write(o:Options,numeric:boolean,prefix:string,body:string,scalarCount?:Immediate){
     if(!o.width){
       this.put(prefix);
       this.put(body);
@@ -35,7 +35,7 @@ class Output{
     }
     const bx=this.bx,zero=numeric && o.zero_pad();
     const fill=this.string(zero?"0":o.fill());
-    const size=bx.add(this.size(prefix),this.size(body));
+    const size=scalarCount??bx.add(this.size(prefix),this.size(body));
     const width=new Immediate("i64",String(o.width));
     const delta=bx.sub(width,size),fits=bx.icmp(IntPredicate.IntULT,size,width);
     const extra=emitValue(bx.llbuilder(),"i64","select "+fits.typed()+", "+delta.typed()+", i64 0");
@@ -46,6 +46,19 @@ class Output{
     if(!zero)this.put(prefix);
     this.put(body);
     if(align!==1)this.pad(fill,align===2?bx.sub(extra,left):extra);
+  }
+  private text(body:string,o:Options){
+    if(!o.width && o.precision<0){
+      this.put(body);
+      return;
+    }
+    const bx=this.bx,result="{ %slice, i64 }";
+    bx.cx.llmod.declarations.add(strPrefix);
+    const pair=bx.call({result,params:[slice,"i64"]},"@fmt.str_prefix",[body,String(o.precision)],null);
+    const value="extractvalue "+result+" "+pair;
+    const prefix=emitValue(bx.llbuilder(),slice,value+", 0");
+    const count=emitValue(bx.llbuilder(),"i64",value+", 1");
+    this.write(o,false,"zeroinitializer",prefix.text,count);
   }
   private integer(v:OperandRef,trait:number,o:Options){
     const bx=this.bx;
@@ -87,9 +100,9 @@ class Output{
   private argument(v:OperandRef,trait:number,o:Options,lo:number){
     const scalar=v.layout.scalar;
     const display=trait===FormatTrait.Display || trait===FormatTrait.Debug;
-    if(trait===FormatTrait.Debug && o.debug_hex())trait=o.debug_hex()===1?FormatTrait.LowerHex:FormatTrait.UpperHex;
     if(scalar.integer() && (display || trait===FormatTrait.LowerHex || trait===FormatTrait.UpperHex ||
         trait===FormatTrait.Octal || trait===FormatTrait.Binary)){
+      if(trait===FormatTrait.Debug && o.debug_hex())trait=o.debug_hex()===1?FormatTrait.LowerHex:FormatTrait.UpperHex;
       this.integer(v,trait,o);
       return;
     }
@@ -99,12 +112,11 @@ class Output{
     }
     if(v.layout.is_bool() && display){
       const body=this.select(v.immediate(),this.string("true"),this.string("false"));
-      this.write(o,false,"zeroinitializer",body);
+      this.text(body,o);
       return;
     }
     if(v.layout.ty==="&str" && trait===FormatTrait.Display){
-      if(o.width || o.precision>=0)throw SyntaxError("unsupported string width or precision at byte "+lo);
-      this.put(v.immediate().text);
+      this.text(v.immediate().text,o);
       return;
     }
     throw SyntaxError("E0277: unsupported format for "+v.layout.ty+" at byte "+lo);

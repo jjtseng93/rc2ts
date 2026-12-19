@@ -66,6 +66,29 @@ native("captures, repeated positions, UTF-8 fill, NUL, and stderr",async()=>{
   expect(execute(ir)).toEqual({status:0,stdout:literal+"{23} 0x000017 0b10111 +0023 🚀🚀23🚀🚀🚀\n\0true:24:true",stderr:"測試✨ -9\n"});
 });
 
+native("Rust text width and precision count Unicode scalars in string and boolean values",async()=>{
+  const ir=await compile(`
+    let s="中👩🏽‍💻e\\u{301}🇹🇼\\0!";
+    let mut t="a";
+    println!("|{s:.2}|{s:.5}|{s:🌟^10.7}|{s:💠>13}|{s:4.0}|{t:2}|");
+    t="我🦀到";
+    let empty="";
+    println!("|{t:>5.2}|{t:>2.5}|{t:0>6}|{t:05}|{empty:3.2}|");
+    let a=true;
+    let b=false;
+    println!("|{a:.2}|{b:.3}|{a:.1?}|{b:9.4?}|{b:🚀^8.2}|{b:08}|{a:2.0}|");
+  `);
+  const stdout="|中👩|中👩🏽‍💻|🌟中👩🏽‍💻e\u0301🌟🌟|💠💠中👩🏽‍💻e\u0301🇹🇼\0!|    |a |\n"+
+    "|   我🦀|我🦀到|000我🦀到|我🦀到  |   |\n"+
+    "|tr|fal|t|fals     |🚀🚀🚀fa🚀🚀🚀|false   |  |\n";
+  for(const level of [0,2])expect(execute(ir,level)).toEqual({status:0,stdout,stderr:""});
+});
+
+native("hex debug only changes the radix for integers",async()=>{
+  const ir=await compile('println!("{:x?} {:X?} {:x?} {:X?} {:x?}",-145,-145,1.0,1.0f32,false);');
+  expect(execute(ir).stdout).toBe("ffffff6f FFFFFF6F 1.0 1.0 false\n");
+});
+
 native("compound assignment, signed shifts and short circuit evaluation",async()=>{
   const result=execute(await compile(`
     let mut x=5i16; x += x; let y=x<<2u8; let zero=0;

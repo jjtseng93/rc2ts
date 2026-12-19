@@ -46,3 +46,36 @@ put:
 end:
   ret void
 }`;
+
+// Rust &str is valid UTF-8. A precision stops after that many Unicode scalar
+// values. Return both the byte range for write and the scalar count for pad.
+export const strPrefix=`define internal { %slice, i64 } @fmt.str_prefix(%slice %s, i64 %precision) {
+entry:
+  %data = extractvalue %slice %s, 0
+  %len = extractvalue %slice %s, 1
+  br label %loop
+loop:
+  %i = phi i64 [ 0, %entry ], [ %next, %read ]
+  %count = phi i64 [ 0, %entry ], [ %plus, %read ]
+  %end = icmp eq i64 %i, %len
+  %limit = icmp eq i64 %count, %precision
+  %done = or i1 %end, %limit
+  br i1 %done, label %finish, label %read
+read:
+  %p = getelementptr i8, ptr %data, i64 %i
+  %lead = load i8, ptr %p, align 1
+  %ascii = icmp ult i8 %lead, 128
+  %short = icmp ult i8 %lead, 224
+  %bmp = icmp ult i8 %lead, 240
+  %a = select i1 %ascii, i64 1, i64 2
+  %b = select i1 %bmp, i64 3, i64 4
+  %width = select i1 %short, i64 %a, i64 %b
+  %next = add i64 %i, %width
+  %plus = add i64 %count, 1
+  br label %loop
+finish:
+  %prefix = insertvalue %slice %s, i64 %i, 1
+  %pair = insertvalue { %slice, i64 } poison, %slice %prefix, 0
+  %result = insertvalue { %slice, i64 } %pair, i64 %count, 1
+  ret { %slice, i64 } %result
+}`;

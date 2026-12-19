@@ -4934,3 +4934,9 @@ options.rs 62.99%，session.rs 60.21%，config.rs 62.01%。driver 起初在 Invo
 整合入口與翻譯產物皆為 0 causes，另測 `tests/identifier-aot.ts` 時發現新增數字 token 後，測試自行組裝的 lifetime 讓 `Token.new` 多出一種物件形狀。改用詞法分析器採用的 `TokenPair`。`tests/token-methods-aot.ts` 也改用相同的識別字表示，並補測帶有來源的不可見分隔符來回轉換。這讓 `match` 也執行帶資料的分支。
 
 Linux ARM64 上，兩個探針的 JIT 與原生執行結果分別相同，兩者都是 0 causes。基準 d10c896 分別為 0 和 1。`tests/token-aot.ts` 是產生四種測試程式的效能比較工具，建置該工具本身在基準與本次皆有 38 causes，與翻譯後的編譯核心分開計算。
+
+## Phase 2 · 布林與字串的格式精度
+
+比對官方 rustc 發現 `{:.2}` 套在 `true` 上應輸出 `tr`。原先布林會忽略精度，字串只有不帶寬度和精度的 Display。已在目標端格式化相容層加入 `@fmt.str_prefix`，依合法 UTF-8 的首位元組逐一走訪 Unicode 純量值。回傳的切片記錄位元組長度，補齊欄寬另依純量數量計算。直接輸出時略過掃描。`{:x?}`、`{:X?}` 的進位設定只作用於整數，浮點仍使用 Debug。
+
+中文、組合附標、膚色修飾符、零寬連接符、旗幟、NUL、空字串、零精度和變數重新賦值的輸出皆和官方 rustc 逐位元組一致。10 項 [Phase 2 執行測試](tests/phase2.test.ts) 通過，新增的文字範例在 Clang -O0 和 -O2 都通過。編譯核心和 driver 的原生 AOT 皆為 0 causes。尚未提供字串的 Debug 跳脫和動態寬度、精度。
