@@ -61,6 +61,23 @@ bun ./rustc.ts --demo-control_flow | bun ./rustc.ts - --emit=llvm-ir -o control_
 
 `--demo-<檔名>` 將 `examples/` 下對應的 `.rs` 原文寫到標準輸出，保留底線、註解與換行。檔名省略 `.rs`。`--demo` 是 `--demo-hello` 的簡寫。只有用 shell 重新導向或交給下一個指令時才會寫檔或編譯。`forward.rs` 和 `rules.rs` 是巨集測試用的配對範例。
 
+### 用管線直接執行範例
+
+最後的 `bun -` 會從標準輸入讀取 TypeScript 並執行。整條管線無需 Clang，也不會在工作目錄留下原始碼或執行檔。
+
+```sh
+bunx @drxiaozhi/rustc --demo-control_flow | bunx @drxiaozhi/rustc - --emit=ts=- | bun -
+```
+
+使用 Git 原始碼或已建置的獨立 AOT 編譯器時，分別使用下列指令。最後一步都需要 Bun。
+
+```sh
+bun ./rustc.ts --demo-control_flow | bun ./rustc.ts - --emit=ts=- | bun -
+./rustc --demo-control_flow | ./rustc - --emit=ts=- | bun -
+```
+
+預期印出 `fib(20) = 6765` 和 `gcd(1071, 462) = 21`。使用 `bunx` 時，套件版本須包含 `--demo-control_flow`，可先用 `--demo-list` 確認。
+
 ### 算術運算
 
 產生執行檔需要 Clang 和系統連結工具。
@@ -106,6 +123,8 @@ gcd(1071, 462) = 21
 
 用 `bunx @drxiaozhi/rustc` 加上以下選項。執行 `bunx @drxiaozhi/rustc --help` 可查看完整清單。
 
+`--readme`、`--docs` 和所有 `--docs-xxx` 都固定輸出 ANSI 顏色，透過管線或重新導向也會保留。閱讀長文件可用 `bunx @drxiaozhi/rustc --docs-trans | less -R`。
+
 | 選項 | 目前行為 |
 |---|---|
 | `--demo-list` | 列出範例選項和來源檔名 |
@@ -113,7 +132,12 @@ gcd(1071, 462) = 21
 | `--build-aot` | 以 Bun Native AOT 在目前工作目錄建立單一 rustc 執行檔 |
 | `--help`、`-h` | 列出已支援的選項。無參數也顯示說明 |
 | `--readme`、`--docs` | 用 Bun 渲染套件內的 README 和連結 |
-| `--version`、`-V`、`-vV` | 套件版本、執行環境或含 host 的詳細版本 |
+| `--docs-dev` | 開發指南（DEVELOPMENT.md） |
+| `--docs-trans` | 翻譯紀錄（TRANSPILE.md） |
+| `--docs-roadmap` | 開發路線與驗收標準（ROADMAP.md） |
+| `--docs-license` | 專案授權和 LICENSE-RUST 內的上游授權全文 |
+| `--docs-notice` | 第三方來源與授權聲明（NOTICE.md） |
+| `--version`、`-V`、`-vV` | 顯示版本、Bun、平台、JIT 或 Native AOT、內建輸出和 Clang 路徑。`-vV` 另列 host。只檢查工具路徑，不試做連結 |
 | `--explain E0004` | 讀取上游錯誤碼說明 |
 | `--print` | 支援 `host-tuple`、`target-list`、`cfg`、`crate-name` 和 `file-names` |
 | `--emit=ts` | 沿用翻譯器的單檔與整樹規則，預設寫到來源旁或 compiler 對應的 output 路徑 |
@@ -169,7 +193,7 @@ clang hello.ll -o hello
 ./hello
 ```
 
-建置使用目前的 `output/`，不會重新翻譯上游。成功後會替換工作目錄的同名 `rustc` 檔案。執行檔適用於建置主機的平台及架構，內含 TS 版 rustc、`--emit=ts` 翻譯器、Rust 範例、README 和錯誤碼說明。移走後可獨立產生 LLVM IR，無需另外安裝 Bun。產生機器碼及連結仍需 Clang。重新建置請從原始碼或已安裝的 Bun 套件執行。Termux 的獨立執行測試見[在 Android 容器驗證](DEVELOPMENT.md#在-android-容器驗證)。
+建置使用目前的 `output/`，不會重新翻譯上游。成功後會替換工作目錄的同名 `rustc` 檔案。執行檔適用於建置主機的平台及架構，內含 TS 版 rustc、`--emit=ts` 翻譯器、Rust 範例、所有 `--docs` 文件、授權與錯誤碼說明。移走後可獨立產生 LLVM IR，無需另外安裝 Bun。產生機器碼及連結仍需 Clang。重新建置請從原始碼或已安裝的 Bun 套件執行。Termux 的獨立執行測試見[在 Android 容器驗證](DEVELOPMENT.md#在-android-容器驗證)。
 
 ## 目前進度與限制
 

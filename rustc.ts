@@ -13,14 +13,27 @@ import * as rustc from "./output/rustc/src/main.partial";
 import {build_session_options,opt_levels} from "./output/rustc_session/src/config.partial";
 
 const errorCodes="output/rustc_error_codes/src/error_codes";
+const docs=new Map([
+  ["--docs","README.md"],
+  ["--docs-dev","DEVELOPMENT.md"],
+  ["--docs-trans","TRANSPILE.md"],
+  ["--docs-roadmap","ROADMAP.md"],
+  ["--docs-license","LICENSE"],
+  ["--docs-notice","NOTICE.md"],
+]);
 const help=`Usage: rustc [OPTIONS] INPUT
 
 Options:
     -h, --help                  Display this message
-    -V, --version               Print version, runtime and platform
+    -V, --version               Print version, runtime, platform and tool availability
         --demo-list             List bundled Rust examples
         --demo, --demo-<name>   Print examples/<name>.rs to stdout (default: hello)
         --readme, --docs        Render README.md in the terminal and exit
+        --docs-dev              Show the development guide
+        --docs-trans            Show the translation log
+        --docs-roadmap          Show milestones and release criteria
+        --docs-license          Show project and bundled upstream licenses
+        --docs-notice           Show third-party notices and sources
 ${Bun.isStandaloneExecutable?"":"        --build-aot             Build a native rustc executable in the current directory\n"}    -v, --verbose               Use verbose output
         --explain CODE          Explain a Rust error code
         --emit KIND[=PATH],...  ${[...extensions.keys()].join(", ")} (default: link)
@@ -89,6 +102,54 @@ async function printDemo(option:string){
   await Bun.write(Bun.stdout,await Bun.file(join(import.meta.dir,"examples",file)).bytes());
 }
 
+function findClang(){
+  return Bun.which("clang")??Bun.which("clang-19");
+}
+
+function printVersion(verbose:boolean){
+  if(verbose){
+    console.log("rustc "+pkg.version+" ("+pkg.name+")\nbinary: rustc\nhost: "+host+"\nrelease: "+pkg.version);
+  }else{
+    console.log(pkg.name+": "+pkg.description);
+    console.log("Version:",pkg.version);
+  }
+  console.log("Runtime: Bun "+Bun.version);
+  console.log("Platform: "+process.platform+"/"+process.arch);
+  console.log("Compiler:",Bun.isStandaloneExecutable?"Native AOT":"Bun JIT");
+  console.log("Built-in outputs: TypeScript, MIR, LLVM IR (default target, opt-level=0)");
+  const clang=findClang();
+  console.log("Clang:",clang??"not found in PATH");
+  console.log("Native linking:",clang?"requires a working system linker and libraries":"unavailable without Clang");
+}
+
+function licenseFiles(dir:string):string[]{
+  const files:string[]=[];
+  for(const entry of readdirSync(join(import.meta.dir,dir),{withFileTypes:true})){
+    const relative=dir+"/"+entry.name;
+    if(entry.isDirectory())files.push(...licenseFiles(relative));
+    else if(entry.isFile())files.push(relative);
+  }
+  return files.sort();
+}
+
+// Documentation always carries ANSI styling, including when piped to less -R.
+function docHeading(text:string){return "\x1b[1;35m"+text+"\x1b[0m\n";}
+
+async function printDocs(option:string){
+  const path=docs.get(option);
+  if(!path)throw Error("unknown document: "+option+" (use --help)");
+  if(path==="LICENSE"){
+    for(const file of [path,...licenseFiles("LICENSE-RUST")]){
+      const text=await Bun.file(join(import.meta.dir,file)).text();
+      await Bun.write(Bun.stdout,docHeading("=== "+file+" ===")+text.trimEnd()+"\n\n");
+    }
+    return;
+  }
+  const markdown=await Bun.file(join(import.meta.dir,path)).text();
+  const rendered=Bun.markdown?.ansi?.(markdown,{hyperlinks:true})??(docHeading(path)+markdown);
+  await Bun.write(Bun.stdout,rendered.endsWith("\n")?rendered:rendered+"\n");
+}
+
 function buildAot(){
   if(Bun.isStandaloneExecutable)throw Error("--build-aot requires the Bun source CLI");
   const name=process.platform==="win32"?"rustc.exe":"rustc";
@@ -98,7 +159,8 @@ function buildAot(){
   try{
     const file=join(tmp,name);
     const result=Bun.spawnSync([process.execPath,"compile","--no-script","--aot",
-      "--tsconfig-override=output/tsconfig.json","--asset","README.md",
+      "--tsconfig-override=output/tsconfig.json",
+      ...[...docs.values(),"LICENSE-RUST"].flatMap(path=>["--asset",path]),
       "--asset",errorCodes,...demoFiles().flatMap(file=>["--asset","examples/"+file]),
       "./rustc.ts","--outfile",file],
       {cwd:import.meta.dir,stdout:"inherit",stderr:"inherit"});
@@ -109,6 +171,10 @@ function buildAot(){
 }
 
 async function cli(argv:string[]){
+  if(argv[0]?.startsWith("--docs-")){
+    if(argv.length!==1)throw Error("use "+argv[0]+" alone");
+    return printDocs(argv[0]);
+  }
   if(argv[0]==="--demo" || argv[0]?.startsWith("--demo-")){
     if(argv.length!==1)throw Error("use "+argv[0]+" alone");
     return printDemo(argv[0]);
@@ -136,22 +202,8 @@ async function cli(argv:string[]){
     if(argv.length!==1)throw Error("use --build-aot alone");
     return buildAot();
   }
-  if(v.version){
-    if(v.verbose)console.log("rustc "+pkg.version+" ("+pkg.name+")\nbinary: rustc\nhost: "+host+"\nrelease: "+pkg.version);
-    else{
-      console.log(pkg.name+": "+pkg.description);
-      console.log("Version:",pkg.version);
-      console.log("Runtime: Bun "+Bun.version);
-      console.log("Platform: "+process.platform+"/"+process.arch);
-    }
-    return;
-  }
-  if(v.readme || v.docs){
-    const markdown=await Bun.file(join(import.meta.dir,"README.md")).text();
-    const rendered=Bun.markdown?.ansi?.(markdown,{hyperlinks:true})??markdown;
-    await Bun.write(Bun.stdout,rendered.endsWith("\n")?rendered:rendered+"\n");
-    return;
-  }
+  if(v.version)return printVersion(!!v.verbose);
+  if(v.readme || v.docs)return printDocs("--docs");
   if(v.explain!==undefined){
     const code=String(v.explain).replace(/^E/,"");
     if(!/^\d{1,4}$/.test(code))throw Error("invalid error code");
@@ -268,7 +320,7 @@ async function cli(argv:string[]){
       if(kind==="llvm-ir" && level==="0" && !v.target){await Bun.write(out,ir+"\n");continue;}
       const flags=kind==="llvm-ir"?["-S","-emit-llvm"]:kind==="llvm-bc"?["-c","-emit-llvm"]:
         kind==="obj"?["-c"]:kind==="asm"?["-S"]:[];
-      const clang=Bun.which("clang")??Bun.which("clang-19");
+      const clang=findClang();
       if(!clang)throw Error("clang is required for this output");
       const dest=kind==="link" && linkStdout?join(tmp!,"bin"):path;
       const result=Bun.spawnSync([clang,"-x","ir","-","-Wno-override-module","-O"+level,

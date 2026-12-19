@@ -74,6 +74,8 @@ else
 fi
 rc --demo-list > list
 rc --readme > readme
+rc --version > version
+for doc in dev trans roadmap license notice; do rc --docs-$doc > "docs-$doc"; done
 rc --explain E0004 > explain
 for n in hello arithmetic control_flow forward rules; do rc --demo-$n > "$n.rs"; done
 for n in $CASES; do rc "$n.rs" --emit=ts,llvm-ir,mir; done
@@ -93,7 +95,7 @@ for file in examples/*.rs; do
   cmp "$file" "$app/${file##*/}"
   cmp "$file" "$solo/${file##*/}"
 done
-for file in "$app"/*.{ll,ts,mir} "$app"/{list,readme,explain}; do
+for file in "$app"/*.{ll,ts,mir} "$app"/{list,readme,explain} "$app"/docs-*; do
   cmp "$file" "$solo/${file##*/}"
 done
 
@@ -101,6 +103,12 @@ for root in "$app" "$solo"; do
   # Bun is needed to run emitted TypeScript, never to run the AOT compiler.
   "$pr" --android-container "$root" -w / -e "CASES=$cases" /bin/sh -ec '
     export HOME=/ TMPDIR=/ PATH=/bin:/system/bin
+    if [ -d /node_modules ]; then
+      rc(){ /bin/bun x --no-install @drxiaozhi/rustc "$@"; }
+    else
+      rc(){ /rustc "$@"; }
+    fi
+    rc --demo-control_flow | rc - --emit=ts=- | /bin/bun - > stdin.out
     for n in $CASES; do /bin/bun "$n.ts" > "$n.ts.out" 2> "$n.ts.err"; done
   '
   mkdir -p "$root/tools" "$root/tmp" "$root$PREFIX/bin" "$root$PREFIX/lib"
@@ -136,6 +144,7 @@ SHIM
     cmp "$work/$n.expected" "$root/$n.ll.out"
     test ! -s "$root/$n.ll.err"
   done
+  cmp "$work/control_flow.expected" "$root/stdin.out"
   for n in pipe.ll linked; do
     cmp "$work/control_flow.expected" "$root/$n.out"
     test ! -s "$root/$n.err"

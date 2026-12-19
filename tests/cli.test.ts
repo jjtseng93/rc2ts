@@ -32,6 +32,35 @@ function run(cwd:string,args:string[],stdin="",success=true){
   return (success?result.stdout:result.stderr).toString();
 }
 
+const documents=[
+  ["--docs-dev","DEVELOPMENT.md"],
+  ["--docs-trans","TRANSPILE.md"],
+  ["--docs-roadmap","ROADMAP.md"],
+  ["--docs-notice","NOTICE.md"],
+];
+async function checkDocs(read:(option:string)=>string){
+  for(const [option,name] of documents){
+    const text=await Bun.file(resolve(import.meta.dir,"..",name)).text();
+    const expected=Bun.markdown?.ansi?.(text,{hyperlinks:true})??text;
+    const output=read(option);
+    expect(output).toMatch(/\x1b\[[0-9;]*3[0-7]m/);
+    expect(output).toBe(expected.endsWith("\n")?expected:expected+"\n");
+  }
+  const licenses=read("--docs-license");
+  expect(licenses).toMatch(/\x1b\[[0-9;]*3[0-7]m/);
+  for(const name of ["LICENSE","LICENSE-RUST/LICENSE-MIT","LICENSE-RUST/LICENSE-APACHE",
+    "LICENSE-RUST/object-0.39.1/LICENSE-MIT","LICENSE-RUST/rustc-hash-2.1.4/LICENSE-MIT"]){
+    expect(licenses).toContain((await Bun.file(resolve(import.meta.dir,"..",name)).text()).trimEnd());
+  }
+}
+
+function checkStdin(ts:string,cwd:string){
+  const result=Bun.spawnSync([process.execPath,"-"],{cwd,stdin:Buffer.from(ts),timeout:3000});
+  expect(result.exitCode).toBe(0);
+  expect(result.stderr.length).toBe(0);
+  expect(result.stdout.toString()).toBe("fib(20) = 6765\ngcd(1071, 462) = 21\n");
+}
+
 test("root bin renders the packaged README and information flags outside the repository",async()=>{
   const cwd=fixture();
   try{
@@ -39,11 +68,17 @@ test("root bin renders the packaged README and information flags outside the rep
     const readme=await Bun.file(resolve(import.meta.dir,"../README.md")).text();
     const rendered=Bun.markdown?.ansi?.(readme,{hyperlinks:true})??readme;
     expect(run(cwd,["--readme"])).toBe(rendered.endsWith("\n")?rendered:rendered+"\n");
-    expect(run(cwd,["--docs"])).toBe(run(cwd,["--readme"]));
+    const piped=Bun.spawnSync([process.execPath,entry,"--docs"],{cwd,env:{...process.env,TERM:"dumb",NO_COLOR:"1"}});
+    expect(piped.stdout.toString()).toMatch(/\x1b\[[0-9;]*3[0-7]m/);
+    expect(piped.stdout.toString()).toBe(run(cwd,["--readme"]));
+    await checkDocs(option=>run(cwd,[option]));
+    expect(run(cwd,["--docs-unknown"],"",false)).toContain("unknown document");
     expect(run(cwd,["--help"])).toContain("--emit");
     expect(run(cwd,["-h"])).toBe(run(cwd,[]));
     for(const flag of ["-V","--version"]){
       const version=run(cwd,[flag]);
+      expect(version).toContain("Compiler: Bun JIT");
+      expect(version).toContain("Clang: "+(Bun.which("clang")??Bun.which("clang-19")??"not found in PATH"));
       for(const value of [pkg.name,pkg.version,Bun.version,process.platform+"/"+process.arch])expect(version).toContain(value);
     }
     expect(run(cwd,["-vV"])).toContain("host: "+run(cwd,["--print=host-tuple"]).trim());
@@ -83,6 +118,7 @@ test("demo flags print the exact Rust sources without writing in cwd",async()=>{
   try{
     await checkDemos(cwd,[process.execPath,entry]);
     const source=run(cwd,["--demo-control_flow"]);
+    checkStdin(run(cwd,["-","--emit=ts=-"],source),cwd);
     expect(run(cwd,["-","--emit=llvm-ir=-"],source)).toContain('define internal i32 @"crate::fib"');
   }finally{rmSync(cwd,{recursive:true,force:true});}
 },20000);
@@ -211,7 +247,15 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
       return result.stdout.toString();
     };
     await checkDemos(other,[bin]);
-    expect(native("--version")).toBe(run(cwd,["--version"]));
+    const version=native("--version");
+    expect(version).toContain("Version: "+pkg.version);
+    expect(version).toContain("Compiler: Native AOT");
+    expect(version).toContain("Clang: not found in PATH");
+    expect(native("-vV")).toContain("host: "+native("--print=host-tuple").trim());
+    await checkDocs(native);
+    const ts=Bun.spawnSync([bin,"-","--emit=ts=-"],{cwd:other,stdin:Buffer.from(native("--demo-control_flow")),env:{...process.env,PATH:""}});
+    expect(ts.exitCode).toBe(0);
+    checkStdin(ts.stdout.toString(),other);
     expect(native("--readme")).toBe(run(cwd,["--readme"]));
     expect(native("--explain","E0004")).toBe(run(cwd,["--explain","E0004"]));
     expect(native("--help")).not.toContain("--build-aot");
