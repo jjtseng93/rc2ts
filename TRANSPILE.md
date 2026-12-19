@@ -4774,3 +4774,9 @@ expr.rs 60.77%，parser/mod.rs 60.34%，ast.rs 60.79%。34 項測試通過。dri
 整合 driver 時，跨層共用的資料欄位使 Bun 難以辨認模式、名稱解析與 token 的物件。為宣告與初始值分開欄位，Pat 與 Definition 使用具體類別。詞法分析、巨集轉錄和 token 黏合共用 TokenPair，使 tag 能直接讀取二欄負載。只換 lexer 的候選會產生 201 causes，一起更新所有建立點後歸零。
 
 ast.rs 60.72%，pat.rs 65.94%，ty.rs 65.32%，stmt.rs 60.15%，quoted.rs 62.51%，lexer/mod.rs 60.66%。這六個產物、src/rustc.ts 與實際 driver 均為 0 causes。65 項相關測試和 222 檔嚴格檢查通過。下一步接續格式參數、解析區域名稱與降低。
+
+## Phase 2 · 格式參數
+
+rustc_parse_format 投影 argument、position、word、integer、format、count 與 next 的單大括號分支。以 Unicode 純量前進，保存 UTF-8 位元組範圍。rustc_builtin_macros/src/format.rs 對應隱式、編號、具名及捕捉參數，多次引用共用索引，保留原運算式。支援缺少或多餘參數、無效格式 trait 診斷。格式解析可辨識旗標與數值寬度，這不代表後端已能執行完整格式規格。
+
+第一版格式解析 54.57%，納入格式規格和 count 的原始流程、由欄位型別產生 Default 後為 60.30%。巨集 56.12%，還原上游診斷及重複編號的去重流程後為 60.62%。格式 AST 為 60.96%。整合時展開 Set 再用 callback 排序讓資料形狀擴散到其他層，最高出現 442 causes。改用 Uint32Array 原生數字排序、Set 儲存已用參數，位置負載與巨集陳述式分開，並用 Span.with_root_ctxt。三個產物、格式探針、src/rustc.ts 和 driver 皆為 0 causes，31 項測試與 195 檔嚴格檢查通過。含參數的 template 仍需下游接手。

@@ -14,12 +14,13 @@ export const LitError={
   }
 }
 export type Symbol=string;
-export const Symbol={intern(buffer:BufferString){return buffer.value;}};
+export const Symbol={intern(buffer:BufferString|string){return typeof buffer==="string"?buffer:buffer.value;}};
 export {BufferString as String};
 class BufferString {
   value="";
   static with_capacity(_capacity:number){return new BufferString();}
   static new(){return new BufferString();}
+  clear(){this.value="";}
   is_empty(){return this.value.length===0;}
   push(ch:string){this.value+=ch;}
   push_str(s:string){this.value+=s;}

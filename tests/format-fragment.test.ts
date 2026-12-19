@@ -131,7 +131,10 @@ test("template errors cannot silently discard arguments or unmatched braces",()=
   expect(()=>template('"x","extra"',true)).toThrow("unused format argument");
   expect(()=>template('"x",y="extra"',true)).toThrow("unused format argument");
   expect(()=>template('"🙂}"',false)).toThrow("unmatched `}` found");
-  expect(()=>template('"{}","extra"',true)).toThrow("argument");
+  expect(()=>template('"{}"',true)).toThrow("no arguments were given");
+  expect(()=>template('"{2}{2}{1}", "one"',false)).toThrow("arguments 1, 2");
+  expect(()=>template('"{:bad}", 1',false)).toThrow("unknown format trait");
+  expect(()=>template('"x",1,2',true)).toThrow("unused format arguments");
 });
 
 test("template extraction checks the upstream newline and preserves the diagnostic",async()=>{
@@ -174,4 +177,18 @@ test("upstream wrapper flags and builder calls drive generated TypeScript",async
   expect((await formatFragment(changed)).ts).not.toContain("tts, true)");
   const build=await Bun.file("compiler/rustc_expand/src/build.rs").text();
   expect((await buildFragment(build.replace("UnOp::Deref, e","UnOp::Not, e"))).ts).toContain("Unary(UnOp.Not, e)");
+});
+
+test("format expansion reuses explicit and captured arguments and keeps argument expressions",()=>{
+  const fmt=template('"🎈{{{0}}}: {sum} {甲} {甲} {}", a + b, sum = 42',true);
+  expect(fmt.arguments.all_args().map(a=>a.kind.tag)).toEqual(["Normal","Named","Captured"]);
+  expect(fmt.arguments.all_args()[0].expr.kind.tag).toBe("Binary");
+  const captured=fmt.arguments.all_args()[2].expr;
+  if(captured.kind.tag!=="Path")throw Error("captured path");
+  expect(captured.kind.second.segments[0].ident.name).toBe("甲");
+  expect(fmt.template.map(p=>{
+    if(p.tag==="Literal")return p.text;
+    const i=p.placeholder.argument.index;
+    return i.ok?i.value:-1;
+  })).toEqual(["🎈{",0,"}: ",1," ",2," ",2," ",0,"\n"]);
 });

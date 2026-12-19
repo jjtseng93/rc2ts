@@ -13,3 +13,7 @@ export const FxHashMap={default<K,V>():FxHashMap<K,V>{return new Map<K,V>();}};
 export function literal<T>(){
   return (text:T)=>({tag:"Literal" as const,text});
 }
+
+export function placeholder<T>(){
+  return (placeholder:T)=>({tag:"Placeholder" as const,placeholder});
+}

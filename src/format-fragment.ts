@@ -1,3 +1,5 @@
+import {select} from "./projection";
+import {formatLookup,placeholder,unknownTrait,invalidReferences,missingPlaceholders} from "./format-lookup";
 import {resolve} from "node:path";
 import {item,matchArms,parts,top} from "./fragment";
 import {groupEnd,rustTokens} from "./rust";
@@ -63,8 +65,7 @@ function parseArgs(t:Tokens,source:string[]){
     '    let is_direct_literal = fmtstr.kind.tag === "Lit";',"    return { fmtstr, args, is_direct_literal };","}",""];
 }
 
-// Select the successful literal branch. Format placeholders and diagnostics
-// requiring source snippets stay outside this projection.
+// Retain the no-snippet path for cooked format strings.
 function makeFormatArgs(t:Tokens,source:string[]){
   const fn=item(t,"fn","make_format_args"),b=fn.body;
   const extract=top(b,"ExprToSpannedString"),open=top(b,"=",extract)+1,close=groupEnd(b,open);
@@ -95,9 +96,12 @@ function makeFormatArgs(t:Tokens,source:string[]){
     b.slice(note,noteEnd).join("")==="ifletSome(note)=err.note{e.note_=Some(diagnostics::InvalidFormatStringNote{note});}",b.slice(diag,noteEnd));
   const unused=top(b,"unused",done),has=top(b,"if",unused);
   check(b.slice(unused,has).join("")==="unused=used.iter().enumerate().filter(|&(_,used)|!used).map(|(i,_)|{letnamed=matches!(args.explicit_args()[i].kind,FormatArgumentKind::Named(_));(args.explicit_args()[i].expr.span,named)}).collect::<Vec<_>>();lethas_unused=!unused.is_empty();",b.slice(unused,has));
-  const used=top(b,"used",errors)-2;
+  const lookup=formatLookup(b.slice(noteEnd,start)),place=placeholder(b.slice(litEnd,flush));
+  check(b.slice(each-6,each).join("")==="letmutplaceholder_index=0;",b.slice(each-6,each));
   const selected=[...b.slice(0,open+1),...b.slice(call-8,after),";",...b.slice(match,arms+1),...nl.tokens,...plain.tokens,"}","}",
-    ...b.slice(close,noteEnd),"}",...b.slice(used,top(b,";",used)+1),...b.slice(start,each-6),...b.slice(each,litEnd),"}","}",...b.slice(flush,done),...b.slice(unused-1,has+3),"}",...b.slice(result)];
+    ...b.slice(close,noteEnd),"}",...lookup.source,...b.slice(start,litEnd),...place.source,"}","}",...b.slice(flush,done),...select(b.slice(done,unused),"if !invalid_refs.is_empty(){report_invalid_references(ecx,&invalid_refs,&template,fmt_span,&args,parser);}"),...b.slice(unused-1,has+3),...select(b.slice(has+3),
+      "let foreign_fmt_str=if append_newline{fmt_str.strip_suffix('\\n').unwrap_or(fmt_str)}else{fmt_str};",
+      "report_missing_placeholders(ecx,unused,&used,&args,&pieces,&invalid_refs,str_style,foreign_fmt_str,uncooked_fmt_str.1.as_str(),fmt_span,macro_span.source_callsite(),is_source_literal,);}"),...b.slice(result)];
   source.push([...fn.head,"{",...selected,"}"].join(" "));
   const emit=(p:Tokens)=>p.join("").replaceAll("::",".").replace(":",": ");
   return ["export function make_format_args(","    ecx: ExtCtxt,","    input: MacroInput,","    append_newline: bool,","    macro_span: Span,",
@@ -118,14 +122,18 @@ function makeFormatArgs(t:Tokens,source:string[]){
     "            desc: err.description, label1: err.label,","        });",
     "        if (err.note) e.note_ = diagnostics.InvalidFormatStringNote({note: err.note});",
     "        throw diagnostics.error(e);","    }",
-    "    let used = Array<bool>(args.explicit_args().length).fill(false);",
+    ...lookup.code.map(v=>"    "+v),
     "    let template: Vec<FormatArgsPiece> = [];",'    let unfinished_literal = String.new();',
-    "    for (let piece of pieces) {","        let s = piece.data;","        unfinished_literal.push_str(s);","    }",
+    "    let placeholder_index = 0;","    for (let piece of pieces) {",...place.code.map(v=>"        "+v),"    }",
     "    if (!unfinished_literal.is_empty()) {","        template.push(FormatArgsPiece.Literal(Symbol.intern(unfinished_literal)));","    }",
-    "    let unused = [];", "    for (let i = 0; i < used.length; i++) {","        if (used[i]) continue;",
+    "    if (invalid_refs.length) report_invalid_references(ecx, invalid_refs, template, fmt_span, args, parser);",
+    "    let unused = [];", "    for (let i = 0; i < args.explicit_args().length; i++) {","        if (used.has(i)) continue;",
     '        let named = args.explicit_args()[i].kind.tag === "Named";',
     "        unused.push({span: args.explicit_args()[i].expr.span, named});","    }",
-    "    let has_unused = unused.length !== 0;","    if (has_unused) report_missing_placeholders(unused, macro_span);",
+    "    let has_unused = unused.length !== 0;","    if (has_unused) {",
+    '        let foreign_fmt_str = append_newline && fmt_str.endsWith("\\n") ? fmt_str.slice(0, -1) : fmt_str;',
+    "        report_missing_placeholders(ecx, unused, used, args, pieces, invalid_refs, str_style, foreign_fmt_str,",
+    "            uncooked_fmt_str[1], fmt_span, macro_span, is_source_literal);","    }",
     "    return ExpandResult.Ready(Ok({",...ret.map(p=>"        "+emit(p)+","),"    }));","}",""];
 }
 
@@ -164,9 +172,9 @@ function expandFormatArgs(t:Tokens,source:string[]){
 export async function formatFragment(input?:string){
   const path="rustc_builtin_macros/src/format",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=macroUses(t,["TokenStream","Expr","ExprKind","FormatArgument","FormatArgumentKind","FormatArguments","token","PResult","exp","Span","FormatArgs","FormatArgsPiece","ErrorGuaranteed","Symbol","ExprToSpannedString","expr_to_spanned_string","parse"]);
-  const out=['import { TokenStream, Expr, FormatArgumentKind, FormatArguments, token, PResult, exp, Span, ExtCtxt, Box, bool, looks, tag, string_literal, invalid, FormatArgs, FormatArgsPiece, ErrorGuaranteed, Symbol, ExprToSpannedString, expr_to_spanned_string, parse, Vec, ExpandResult, Result, Ok, String, format, diagnostics, from_inner, InnerSpan, as_str, report_missing_placeholders, ExprKind, MacEager, MacroExpanderResult } from "'+modulePath(target,resolve(import.meta.dir,"format"))+'";',"",
-    ...parseArgs(t,source),...makeFormatArgs(t,source),...expandFormatArgs(t,source)];
+  const source=macroUses(t,["Range","TokenStream","Expr","ExprKind","FormatArgument","FormatArgumentKind","FormatArguments","FormatArgPosition","FormatArgPositionKind","FormatTrait","FormatCount","FormatAlignment","FormatSign","FormatDebugHex","FormatPlaceholder","FormatOptions","Ident","InnerSpan","token","PResult","exp","Span","FormatArgs","FormatArgsPiece","ErrorGuaranteed","Symbol","ExprToSpannedString","expr_to_spanned_string","parse"]);
+  const out=['import { TokenStream, Expr, FormatArgumentKind, FormatArguments, FormatArgPosition, FormatArgPositionKind, FormatTrait, FormatCount, FormatAlignment, FormatSign, FormatDebugHex, Range, usize, Option, Ident, indexOk, Err, indices, dedup, token, PResult, exp, Span, ExtCtxt, Box, bool, looks, tag, string_literal, invalid, FormatArgs, FormatArgsPiece, ErrorGuaranteed, Symbol, ExprToSpannedString, expr_to_spanned_string, parse, Vec, ExpandResult, Result, Ok, String, format, diagnostics, from_inner, InnerSpan, as_str, ExprKind, MacEager, MacroExpanderResult } from "'+modulePath(target,resolve(import.meta.dir,"format"))+'";',"",
+    ...parseArgs(t,source),"let traits: Map<string, FormatTrait>;","",...makeFormatArgs(t,source),...unknownTrait(t,source),...missingPlaceholders(t,source),...invalidReferences(t,source),...expandFormatArgs(t,source)];
   const ts=out.join("\n");
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
   return {target,report,ts};

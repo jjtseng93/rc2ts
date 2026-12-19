@@ -8,3 +8,4 @@ export function slice(input:string,start:number,end=Buffer.byteLength(input)){re
 export function same(a:Range<number>|undefined,b:Range<number>){
   return a!==undefined && Number(a.start)===b.start && Number(a.end)===b.end;
 }
+export * as rustc_lexer from "../output/rustc_lexer/src/lib.partial";

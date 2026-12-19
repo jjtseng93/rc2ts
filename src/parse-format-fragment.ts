@@ -1,3 +1,5 @@
+import {positionMethods} from "./format-position";
+import {select} from "./projection";
 import {numericEnum} from "./unit-enum";
 import {resolve} from "node:path";
 import {item,parts,top,matchArms} from "./fragment";
@@ -14,13 +16,22 @@ function declarations(t:Tokens,source:string[]){
     const struct=["Argument","FormatSpec","ParseError"].includes(name);
     const def=item(t,struct?"struct":"enum",name);
     source.push(def.tokens.join(" "));
-    if(struct){
+    if(struct && name!=="FormatSpec"){
       out.push("export type "+name+" = {");
       for(const f of parts(def.body)){
         check(f[0]==="pub" && f[2]===":",f);
         out.push("    "+f[1]+": "+ty(f.slice(3))+",");
       }
       out.push("}","");
+    }else if(name==="FormatSpec"){
+        const defaults=parts(def.body).map(f=>{
+          const type=ty(f.slice(3));
+          const value=type.startsWith("Option<")?"null":type==="bool"?"false":type==="str"?'""':
+            type==="Alignment"?"Alignment.AlignUnknown":type==="Count"?'"CountImplied"':undefined;
+          if(!value)throw SyntaxError(type);
+          return "    "+f[1]+": "+type+" = "+value+";";
+        });
+        out.push("export class FormatSpec {",...defaults,"    static default() { return new FormatSpec(); }","}","");
     }else if(["Alignment","Sign","DebugHex"].includes(name)){
       out.push(numericEnum(name,def.body,name,true).ts,"");
     }else{
@@ -57,12 +68,20 @@ function next(body:Tokens,source:string[]){
     const c=pattern[0],open=top(value,"{",1),last=groupEnd(value,open);
     check((c==="'{'" || c==="'}'") && value.slice(1,open).join("")==="self.input_vec_index+=1;ifletSome((_,i,"+c+"))=self.peek()" &&
       value.slice(open+1,last-1).join("")==="self.input_vec_index+=1;Some(Piece::Lit(self.string(i)))",value);
-    selected.push(c,"=>",...(c==="'{'"?[...value.slice(0,last),"}"]:value));
+    selected.push(c,"=>",...value);
     out.push("                case "+c+":","                    self.input_vec_index += 1;",
       "                    if (self.peek()?.ch === "+c+") {","                        let i = self.peek()!.idx;",
       "                        self.input_vec_index += 1;","                        return Piece.Lit(self.string(i));","                    }",
     );
-    if(c==="'{'")out.push('                    throw SyntaxError("argument");');
+    if(c==="'{'"){
+      const tail=value.slice(last);
+      check(select(tail,"else{self.last_open_brace=Some(start..end);let arg=self.argument();self.ws();if let Some((close_brace_range,_))=self.consume_pos('}'){if self.is_source_literal{self.arg_places.push(start..close_brace_range.end);}}else{self.missing_closing_brace(&arg);} Some(Piece::NextArgument(Box::new(arg)))}}").length===tail.length,tail);
+      out.push("                    self.last_open_brace = {start, end};","                    let arg = self.argument();",
+        "                    self.ws();","                    let close_brace_range = self.consume_pos('}')?.r;",
+        '                    if (!close_brace_range) throw SyntaxError("expected closing brace for format argument at " + idx);',
+        "                    if (self.is_source_literal) self.arg_places.push({start, end: close_brace_range.end});",
+        "                    return Piece.NextArgument(arg);");
+    }
     else {
       const at=value.indexOf("ParseError")+1,fields=parts(value.slice(at+1,groupEnd(value,at)-1));
       check(fields.length===6 && value.slice(last).join("").startsWith("else{self.errors.push(ParseError{"),value);
@@ -92,12 +111,15 @@ export async function parseFormatFragment(input?:string){
   const iter=item(t,"impl","Iterator"),impl=item(t,"impl","Parser");
   const lit=parts(piece.body)[0];
   check(lit.join("")==="Lit(&'inputstr)",lit);
-  const source=[mode.tokens.join(" "),piece.head.join(" ")+" { "+lit.join(" ")+" }"];
+  check(parts(piece.body)[1].join("")==="NextArgument(Box<Argument<'input>>)",piece.body);
+  const source=[mode.tokens.join(" "),piece.tokens.join(" ")];
   const types=declarations(t,source);
   source.push(def.tokens.join(" "),iter.head.join(" ")+" {");
-  const out=['import { usize, Option, bool, str, Vec, Range, InputChar, u16, char, slice, same } from "'+modulePath(target,resolve(import.meta.dir,"parse-format"))+'";',"",
+  const out=['import { usize, Option, bool, str, Vec, Range, InputChar, u16, char, slice, same, rustc_lexer } from "'+modulePath(target,resolve(import.meta.dir,"parse-format"))+'";',"",
     "export enum ParseMode { "+parts(mode.body).map(p=>p.join("")).join(", ")+" }",
-    "export type Piece = { data: str };","export const Piece = { Lit: (data: str): Piece => ({ data }) };","",...types,"export class Parser {","    private constructor() {}"];
+    "export type Piece = { data: str | Argument };",
+    "export const Piece = {","    Lit: (data: str) => ({ data }),",
+    "    NextArgument: (data: Argument) => ({ data }),","};","",...types,"export class Parser {","    private constructor() {}"];
   const ctor=item(impl.body,"fn","new"),b=ctor.body;
   const init=parts(b.slice(b.lastIndexOf("Parser")+2,-1));
   const fields=parts(def.body);
@@ -153,6 +175,7 @@ export async function parseFormatFragment(input?:string){
       pos?"        return self.input_vec.get(index)?.idx ?? Buffer.byteLength(self.input);":
           "        return self.input_vec.get(index)?.r ?? {start: self.end_of_snippet, end: self.end_of_snippet};","    }","");
   }
+  out.push(...positionMethods(impl.body,source));
   source.push("}");
   out.push("}","");
   const ts=out.join("\n");

@@ -103,7 +103,7 @@ function formatArguments(t:Tokens,body:Tokens){
 export async function formatAstFragment(input?:string){
   const path="rustc_ast/src/format",file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const source=input??await Bun.file(file).text(),t=rustTokens(source);
-  const out=['import { FxHashMap, Ident, Span, Symbol, Expr, LitKind, Option, Result, Vec, Box, usize, u16, char, bool, Variant, variant, literal } from "'+modulePath(target,resolve(import.meta.dir,"format-ast"))+'";',""];
+  const out=['import { FxHashMap, Ident, Span, Symbol, Expr, LitKind, Option, Result, Vec, Box, usize, u16, char, bool, Variant, variant, literal, placeholder } from "'+modulePath(target,resolve(import.meta.dir,"format-ast"))+'";',""];
   for(let i=0;i<t.length;){
     if(t[i]==="use"){i=top(t,";",i)+1;continue;}
     if(t[i]==="#"){i=groupEnd(t,i+1);continue;}
@@ -122,6 +122,7 @@ export async function formatAstFragment(input?:string){
     else if(!body.includes("("))out.push(unitEnum(name,parts(body).map(p=>({name:p[0],docs:[]}))));
     else out.push("export const "+name+" = {",...parts(body).map(p=>{
       check(p.length===4 && p[1]==="(" && p[3]===")",p);
+      if(p[0]==="Placeholder")return "    Placeholder: placeholder<"+p[2]+">(),";
       if(p[0]==="Literal")return "    Literal: literal<"+p[2]+">(),";
       return "    "+p[0]+": variant<"+p[2]+">()("+JSON.stringify(p[0])+"),";
     }),"};","export type "+name+" = Variant<typeof "+name+">;");

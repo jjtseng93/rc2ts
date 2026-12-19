@@ -26,20 +26,47 @@ export function format(pattern:string,s:string){
   buf.push_str(pattern.replace("{}",()=>s));
   return buf;
 }
-import type {Span as SourceSpan} from "./parse-compat";
+import {Span,type Span as SourceSpan} from "./parse-compat";
 export function from_inner(span:SourceSpan,inner:{start:number,end:number}){
-  return {lo:Number(span.lo)+Number(inner.start),hi:Number(span.lo)+Number(inner.end)};
+  return Span.with_root_ctxt(Number(span.lo)+Number(inner.start),Number(span.lo)+Number(inner.end));
 }
 type FormatDiagnostic={span:SourceSpan,note_:{note:string}|null,label_:null,sugg_:null,desc:string,label1:string};
 export const diagnostics={
+  FormatUnusedArg(d:{span:SourceSpan,macro_call:SourceSpan,named:boolean}){
+    return {span:d.span,message:"unused format argument"+(d.named?" (named)":"")};
+  },
+  FormatUnusedArgs(d:{fmt:SourceSpan,unused:SourceSpan[],unused_labels:{span:SourceSpan,message:string}[],macro_call:SourceSpan}){
+    return {span:d.fmt,message:"unused format arguments at bytes "+d.unused.map(s=>s.lo).join(", ")};
+  },
+  FormatUnknownTraitSugg(s:{span:SourceSpan,fmt:string,trait_name:string}){return s;},
+  FormatUnknownTrait(d:{span:SourceSpan,ty:string,suggs:{fmt:string,trait_name:string}[]}){
+    let choices="";
+    for(const s of d.suggs)choices+=(choices?", ":"")+s.fmt+" ("+s.trait_name+")";
+    return SyntaxError("unknown format trait "+d.ty+" at byte "+d.span.lo+(choices?" — "+choices:""));
+  },
   error(d:FormatDiagnostic){return SyntaxError(d.desc+" at "+d.span.lo+(d.note_?" — "+d.note_.note:""));},
   InvalidFormatString(d:FormatDiagnostic){return d;},
   InvalidFormatStringNote(d:{note:string}){return d;}
 };
-export function report_missing_placeholders(unused:{span:SourceSpan,named:boolean}[],macro_call:SourceSpan):never {
-  throw SyntaxError("unused format argument at "+unused[0].span.lo);
-}
 export const InnerSpan={new(start:number,end:number){return {start,end};}};
 export function as_str(s:string){return String(s);}
 export {ExprKind} from "../output/rustc_ast/src/ast.partial";
 export {MacEager,type MacResult as MacroExpanderResult} from "../output/rustc_expand/src/base.partial";
+export {FormatArgPositionKind,FormatTrait,FormatCount,FormatAlignment,FormatSign,FormatDebugHex,type FormatArgPosition} from "../output/rustc_ast/src/format.partial";
+export {type Range} from "./parse-format";
+export {type usize,type Option,Err,Ok as indexOk} from "./compat";
+export {Ident} from "./quoted";
+
+// usize indexes into the argument vector. TypedArray.sort is numeric.
+export function indices(values:number[]):Uint32Array{
+  const indexes=new Uint32Array(values.length);
+  for(let i=0;i<values.length;i++)indexes[i]=values[i];
+  return indexes;
+}
+export function dedup(values:Uint32Array){
+  let n=0;
+  for(let i=0;i<values.length;i++){
+    if(!n || values[i]!==values[n-1])values[n++]=values[i];
+  }
+  return values.subarray(0,n);
+}

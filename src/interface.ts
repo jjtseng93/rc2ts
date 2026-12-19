@@ -49,9 +49,11 @@ class Diagnostic {
     this.message+=" ("+msg+" at "+span.lo+")";
     return this;
   }
+  note(message:string){this.message+=" — "+message;}
   emit_err(){return new SyntaxError(this.message+" at "+this.span.hi);}
 }
 export class Diagnostics {
+  create_err(diag:{span:Span,message:string}){return SyntaxError(diag.message+" at byte "+diag.span.lo);}
   struct_span_err(span:Span,msg:string){return new Diagnostic(span,msg);}
   span_err(span:Span,msg:string){return this.struct_span_err(span,msg).emit_err();}
 }
