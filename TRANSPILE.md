@@ -5131,3 +5131,7 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 
 - **A 已解決**。借用子節點的型別參數 `'a` 曾觸發未翻譯的 lifetime_or_char。為 token block 支援 if 初值、布林累積、常數守衛、break 與區塊型萬用分支，重新產生上游 lifetime_or_char 和 single_quoted_string。Rust 布林 `|=` 必須執行右側，不能以短路略過可能推進游標的方法。
 - **驗證**。lexer 片段 62.62%，Native AOT 0 causes。測試涵蓋 UTF-8 生命週期、raw lifetime、字元、emoji 和 byte literal。這只表示分詞通過，尚未做生命週期檢查。
+
+### Phase 4 · 巢狀 token payload 與 Native AOT
+
+新增生命週期後，lexer 與編譯器核心的單獨稽核為零，四個組合測試仍各有一處 cause。Bun 無法在游標回傳的聯合型別中證明常值欄位一定存在。現在從混合 enum 的巢狀 payload 型別產生具名類別，解析端從上游模式推導類別名，使用 instanceof。原來的 tag 和欄位名稱不變。重新產生 lexer、token、parse lexer 三個片段分別為 61.56%、61.57%、60.59%。cursor、parse、identifier、tree 的 AOT 測試均回到零。

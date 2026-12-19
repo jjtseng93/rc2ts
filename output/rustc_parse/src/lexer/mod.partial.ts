@@ -87,7 +87,7 @@ export class Lexer {
                 }
             }
             else if (typeof t !== "number") {
-                if (!("suffix_start" in t) || t.tag !== rustc_lexer.TokenKind.Literal) throw Error("token");
+                if (!(t instanceof rustc_lexer.$TokenKind_Literal)) throw Error("token");
                 const suffix_start = start + BytePos(t.suffix_start);
                 const { kind: lit, symbol } = self.cook_lexer_literal(start, suffix_start, t.kind);
                 let suffix = null;

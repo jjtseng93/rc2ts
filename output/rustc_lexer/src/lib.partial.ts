@@ -1,4 +1,5 @@
 // Partial translation by rc2ts. Unsupported methods throw.
+export class $TokenKind_Literal<T extends number,A,B> { constructor(readonly tag:T,readonly kind:A,readonly suffix_start:B){} }
 function $make_terminated<T extends number>(tag: T) { return <V>(terminated: V) => ({ tag, terminated }); }
 function $make_n_hashes<T extends number>(tag: T) { return <V>(n_hashes: V) => ({ tag, n_hashes }); }
 import { type u32, type Tag, type Variant, type u8, type Tagged, str, type FromFn, std, type usize, memchr, match, debug_assert, is_ascii_digit, UnicodeEmoji, type Chars, unicode_ident, unicode_properties, type Option, type bool, type char } from "../../../src/compat";
@@ -518,7 +519,7 @@ export class Cursor {
                         self.eat_literal_suffix();
                     }
                     const kind = { tag: LiteralKind.RawStr, n_hashes: res.ok() } as const;
-                    return { tag: TokenKind.Literal, kind, suffix_start };
+                    return new $TokenKind_Literal(TokenKind.Literal, kind, suffix_start);
                 }
                 return self.ident_or_unknown_prefix(false);
             }
@@ -545,7 +546,7 @@ export class Cursor {
                 const literal_kind = self.number(c);
                 const suffix_start = self.pos_within_token();
                 self.eat_literal_suffix();
-                return { tag: TokenKind.Literal, kind: literal_kind, suffix_start };
+                return new $TokenKind_Literal(TokenKind.Literal, literal_kind, suffix_start);
             }
             // Guarded string literal prefix: `#"` or `##`
             if (c === '#' && ['"', '#'].includes(self.first())) {
@@ -592,7 +593,7 @@ export class Cursor {
                     self.eat_literal_suffix();
                 }
                 const kind = { tag: LiteralKind.Str, terminated } as const;
-                return { tag: TokenKind.Literal, kind, suffix_start };
+                return new $TokenKind_Literal(TokenKind.Literal, kind, suffix_start);
             }
             // Identifier starting with an emoji. Only lexed for graceful error recovery.
             if (is_emoji(c)) return self.invalid_ident();
@@ -703,7 +704,7 @@ export class Cursor {
                 self.eat_literal_suffix();
             }
             const kind = single_quoted(terminated);
-            return { tag: TokenKind.Literal, kind, suffix_start };
+            return new $TokenKind_Literal(TokenKind.Literal, kind, suffix_start);
         }
         if (first === '"') {
             self.bump();
@@ -713,7 +714,7 @@ export class Cursor {
                 self.eat_literal_suffix();
             }
             const kind = mk_kind(terminated);
-            return { tag: TokenKind.Literal, kind, suffix_start };
+            return new $TokenKind_Literal(TokenKind.Literal, kind, suffix_start);
         }
         if (first === 'r' && second === '"' || first === 'r' && second === '#') {
             self.bump();
@@ -723,7 +724,7 @@ export class Cursor {
                 self.eat_literal_suffix();
             }
             const kind = mk_kind_raw(res.ok());
-            return { tag: TokenKind.Literal, kind, suffix_start };
+            return new $TokenKind_Literal(TokenKind.Literal, kind, suffix_start);
         }
         return self.ident_or_unknown_prefix(false);
     }
@@ -821,7 +822,7 @@ export class Cursor {
                 self.eat_literal_suffix();
             }
             const kind = { tag: LiteralKind.Char, terminated } as const;
-            return { tag: TokenKind.Literal, kind, suffix_start };
+            return new $TokenKind_Literal(TokenKind.Literal, kind, suffix_start);
         }
         if (self.first() === 'r' && self.second() === '#' && is_id_start(self.third())) {
             // Eat "r" and `#`, and identifier start characters.
@@ -846,7 +847,7 @@ export class Cursor {
         if (c === '\'') {
             self.bump();
             const kind = { tag: LiteralKind.Char, terminated: true } as const;
-            return { tag: TokenKind.Literal, kind, suffix_start: self.pos_within_token() };
+            return new $TokenKind_Literal(TokenKind.Literal, kind, self.pos_within_token());
         }
         else if (c === '#' && (!starts_with_number)) return TokenKind.UnknownPrefixLifetime;
         else return { tag: TokenKind.Lifetime, starts_with_number: invalid };

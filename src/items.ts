@@ -210,6 +210,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   const prelude = new Set<string>();
+  // Give nested tagged payloads a stable class for instanceof narrowing.
+  // Keep flat variants as ordinary tagged objects.
+  const nestedPayloads=new Set<string>();
+  const payloadOrder=new Map<string,string[]>();
   const iterators = new Set<string>();
   const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses,signatures} = enumLayouts(tokens);
   // Rust permits references to an index before the invocation declaring it.
@@ -2204,6 +2208,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     for (const [i, variant] of variants.entries()) {
       lines.push(...variant.docs);
       if (variant.fields.length) {
+        for(const field of variant.fields){
+          const nested=field.match(/:\s*(\w+)Value,$/)?.[1];
+          if(nested&&layouts.get(nested)==="payload")nestedPayloads.add(name+"."+variant.name);
+        }
         lines.push(`    ${variant.name}: ${i} as Tag<${i}, {`, ...variant.fields, "    }>,");
       } else lines.push(`    ${variant.name}: ${i},`);
     }
@@ -2580,17 +2588,30 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return `match(${value}, {\n            Some: (${binding}) => ${some},\n            None: () => ${none},\n        })`;
   }
 
-  function taggedLiteral(): string {
+  function taggedLiteral(returned=false): string {
     const tag = path();
     expect("{");
-    const fields = ["tag: " + tag];
+    const fields = ["tag: " + tag],keys:string[]=[],values:string[]=[];
     while (!take("}")) {
       const field = ident();
-      fields.push(take(":") ? field + ": " + guard() : field);
+      const value=take(":")?guard():field;
+      keys.push(field);
+      values.push(value);
+      fields.push(value===field?field:field+": "+value);
       if (!take(",")) {
         expect("}");
         break;
       }
+    }
+    if(partialMethods&&returned&&keys.length===2&&nestedPayloads.has(tag)){
+      const name="$"+tag.replaceAll(".","_");
+      const order=payloadOrder.get(tag)??keys;
+      payloadOrder.set(tag,order);
+      if(order[0]===order[1]||keys.some(k=>!order.includes(k)))throw SyntaxError("inconsistent payload "+tag);
+      prelude.add(`export class ${name}<T extends number,A,B> { constructor(readonly tag:T,readonly ${order[0]}:A,readonly ${order[1]}:B){} }`);
+      // Keep the Rust initializer order even when field order differs.
+      if(keys[0]!==order[0])return "((a,b)=>new "+name+"("+tag+", b, a))("+values.join(", ")+")";
+      return "new "+name+"("+tag+", "+values.join(", ")+")";
     }
     return "{ " + fields.join(", ") + " }";
   }
@@ -2598,7 +2619,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function tokenValue(): string {
     if (peek()==="Some" || peek()==="None" || !/^[A-Z]/.test(peek())) return atom();
     if (tokens[pos + 1] === "{" || (tokens[pos + 1] === "::" && tokens[pos + 3] === "{")) {
-      return taggedLiteral();
+      return taggedLiteral(true);
     }
     return path(true);
   }
