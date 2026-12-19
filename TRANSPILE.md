@@ -4670,3 +4670,9 @@ rustc_lexer/src/lib.rs 片段相似度 60.42%，獨立游標測試的子片段 6
 從 next_token_from_cursor 翻譯兩種註解分支、cook_doc_comment 與 report_unterminated_block_comment。一般註解保留分隔效果，文件註解保留行或區塊、內或外、完整原文及 UTF-8 span。編譯器會回報 E0758 和文件註解中獨立的 CR。此片段未包含雙向文字 lint、未閉合巢狀註解的輔助標籤。此階段已建立 AST 文件屬性型別，尚未接到 parser 的屬性收集。
 
 第一版 Lexer 片段相似度 58.18%。保留上游的診斷建立、錯誤代碼與發出步驟後通過。DocComment 與 Ident 共用 first、second 會讓整合探針有 48 causes，將三欄 tuple 包進 value 也會讓字串 literal 的型別合流。改以 Triple 的獨立欄位、獨立標籤讀取和一欄變體的欄位檢查解決。Lexer 片段 60.94%，ast.rs 片段 60.20%。Linux ARM64 的兩個輸出、lexer、parse、src/rustc.ts 與 driver 整合探針均為 0 causes。73 項相關測試通過，包括 Unicode 原文、絕對位元組位置、標點黏合與引號內的註解符號。
+
+## 註解 · AST 屬性建構
+
+rustc_ast/src/attr/mod.rs 新增 AttrIdGenerator 和 mk_doc_comment 片段。直接展開 JS 計數器只有 52.51%，改以既有的原子型別介面保留 new、fetch_add、Ordering.Relaxed 與 AttrId.from_u32 後為 60.12%。每個 ParseSess 有獨立的 32 位元計數器。Bun 對 SharedArrayBuffer 建構有 1 cause，在目前單一執行緒、未跨 Worker 共用 ParseSess 的情況下，採用 Uint32Array(1) 搭配 Atomics.add。若日後跨 Worker 共用 session，需加上共用儲存。使用共用的 None 匯出避免 token 規則在載入屬性模組時提前讀取未初始化的值。
+
+Linux ARM64 的新片段、實際產生屬性的探針、src/rustc.ts 和 driver 整合探針均為 0 causes。34 項測試通過，包含不同 session 的 ID、溢位與未正規化的 UTF-8 字串。

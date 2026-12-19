@@ -1,4 +1,4 @@
-export { AtomicU64, Ordering } from "./atomics";
+export { AtomicU32, AtomicU64, Ordering } from "./atomics";
 
 // Rust char is one Unicode scalar, which can span two UTF-16 code units.
 export type char = string;

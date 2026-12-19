@@ -13,6 +13,12 @@ export function variant<T>() {
 export type ThinVec<T>=T[];
 export function thin_vec<T>(value:T):ThinVec<T> { return [value]; }
 export type AttrId=number;
+export const AttrId={
+  from_u32(id:number):AttrId {
+    if(!Number.isInteger(id) || id<0 || id>0xffff_ff00)throw RangeError("AttrId out of range");
+    return id;
+  },
+};
 export type NodeId=number;
 // NodeId::MAX uses the default upper bound from rustc_index_macros::newtype.
 export const DUMMY_NODE_ID:NodeId=0xffff_ff00;

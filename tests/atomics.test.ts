@@ -1,5 +1,16 @@
 import {expect,test} from "bun:test";
-import {AtomicU64,Ordering} from "../src/compat";
+import {AtomicU32,AtomicU64,Ordering} from "../src/compat";
+
+test("AtomicU32 returns the previous word and wraps without signed conversion",()=>{
+  const counter=AtomicU32.new(0xffff_ffff);
+  expect(counter.fetch_add(1,Ordering.Relaxed)).toBe(0xffff_ffff);
+  expect(counter.fetch_add(1,Ordering.Relaxed)).toBe(0);
+  for(const invalid of [-1,1.5,NaN,0x1_0000_0000]){
+    expect(()=>AtomicU32.new(invalid)).toThrow(RangeError);
+    expect(()=>counter.fetch_add(invalid,Ordering.Relaxed)).toThrow(RangeError);
+  }
+  expect(counter.fetch_add(0,Ordering.Relaxed)).toBe(1);
+});
 
 test("AtomicU64 keeps all bits and returns the pre-increment value across overflow",()=>{
   const max=0xffff_ffff_ffff_ffffn;

@@ -1,4 +1,5 @@
 import {SourceMap} from "../output/rustc_span/src/source_map.partial";
+import {AttrIdGenerator} from "../output/rustc_ast/src/attr/mod.partial";
 export type { u8, u16, Option, bool } from "./compat";
 export type Symbol = string;
 
@@ -91,6 +92,7 @@ export const diagnostics={
 };
 
 export class ParseSess {
+  readonly attr_id_generator=AttrIdGenerator.new();
   dcx(){return this;}
   struct_span_fatal(span:Span,message:string){return new FatalDiagnostic(span,message);}
   emit_err(diag:{span:Span,message:string}):never{
@@ -150,8 +152,7 @@ export function match<T extends Tagged, const P extends readonly (number|null)[]
   return fallback;
 }
 
-export const _ = null;
-export const returnNone = null;
+export { None as _, None as returnNone } from "./compat";
 type Action<R extends Tagged> = Extract<R,number> | null | {tag:Extract<R,{tag:number;first:string;second:unknown}>["tag"];prefix:string};
 
 // The translator checks coverage and that no arm follows a wildcard for

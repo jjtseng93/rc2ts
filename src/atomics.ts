@@ -2,6 +2,26 @@
 // permits a weaker order. Reject orders that Rust disallows for load/store.
 export enum Ordering { Relaxed, Release, Acquire, AcqRel, SeqCst }
 
+function unsigned32(value:number):number {
+  if(!Number.isInteger(value) || value<0 || value>0xffff_ffff) throw new RangeError("u32 out of range");
+  return value;
+}
+
+export class AtomicU32 {
+  private constructor(private readonly cells:Uint32Array) {}
+
+  static new(value:number) {
+    // This counter is local to one ParseSess and is never sent to a Worker.
+    const cells=new Uint32Array(1);
+    Atomics.store(cells,0,unsigned32(value));
+    return new AtomicU32(cells);
+  }
+
+  fetch_add(value:number,_order:Ordering) {
+    return Atomics.add(this.cells,0,unsigned32(value));
+  }
+}
+
 function unsigned(value:number | bigint):bigint {
   if (typeof value==="number") {
     if (value<0 || !Number.isSafeInteger(value)) throw new RangeError("u64 requires an exact unsigned integer");
