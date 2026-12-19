@@ -128,10 +128,12 @@
 
 **控制流程與函式 · A**
 
-- [ ] 翻譯多函式、參數、回傳值、遞迴、`if`、`match`、`while`、`loop`、`break` 與 `continue`。
-- [ ] 擴充 MIR 基本區塊、分支、函式呼叫及回傳 ABI。
+- [x] 翻譯多函式、參數、回傳值、遞迴、`if`、`match`、`while`、`loop`、`break` 與 `continue`。
+- [x] 擴充 MIR 基本區塊、分支、函式呼叫及回傳 ABI。
 
 **驗收**　遞迴 Fibonacci 的 `fib(20)` 回傳 6765。以迴圈實作最大公因數，和官方 rustc 的執行結果比對。
+
+**完成範圍**　[控制流程範例](examples/control_flow.rs) 已經由 JIT 和獨立 AOT 入口編譯，兩者產生相同的 MIR 和 LLVM IR。執行結果與官方 rustc 一致，`fib(20) = 6765`、`gcd(1071, 462) = 21`。目前涵蓋同一檔案內的純量函式、無標籤迴圈，以及常值、或模式與萬用模式的 `match` 子集。[重跑驗收](DEVELOPMENT.md#控制流程與函式) · [測試](tests/phase3.test.ts) · [翻譯紀錄](TRANSPILE.md#phase-3--控制流程)
 
 ## Phase 4
 

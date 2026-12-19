@@ -2,7 +2,7 @@
 
 A TypeScript port of the Rust compiler, powered by Bun.
 
-> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版本能編譯 Hello World 和單一 `main` 內的區域變數、基本運算與格式化輸出。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
+> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版本能編譯 Hello World、基本運算、格式化輸出，以及含純量函式、遞迴和迴圈的小程式。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
 
 `rc2ts` 用純 Bun 將 Rust 編譯器的原始碼翻譯成 TypeScript。npm 套件名稱是 `@drxiaozhi/rustc`，指令是 `rustc`。
 
@@ -131,9 +131,11 @@ clang hello.ll -o hello
 
 ## 目前進度與限制
 
-產生 MIR、LLVM IR 或執行檔時，目前可編譯一個無參數、回傳單元型別的 `fn main()`。支援 `let`、`let mut`、型別註記、基本推導、遮蔽、賦值與複合賦值。整數、`f32`、`f64` 和 `bool` 可依型別進行算術、比較、位元或短路運算。
+產生 MIR、LLVM IR 或執行檔時，入口為無參數、回傳單元型別的 `fn main()`，同一檔案可定義其他純量函式。支援 `let`、`let mut`、型別註記、基本推導、遮蔽、賦值與複合賦值。整數、`f32`、`f64` 和 `bool` 可依型別進行算術、比較、位元或短路運算。
 
-`print!`、`println!`、`eprint!` 和 `eprintln!` 接受字串常值格式，支援 `{}`、`{0}`、`{name}`、數字進位、固定寬度與精度等基本格式。兩個換行巨集也可不帶參數。尚未支援動態寬度與精度、自訂 trait、一般函式呼叫或迴圈。
+`print!`、`println!`、`eprint!` 和 `eprintln!` 接受字串常值格式，支援 `{}`、`{0}`、`{name}`、數字進位、固定寬度與精度等基本格式。兩個換行巨集也可不帶參數。尚未支援動態寬度與精度或自訂 trait。
+
+[控制流程範例](examples/control_flow.rs) 可用 `bun ./rustc.ts examples/control_flow.rs -o control_flow` 編譯。支援遞迴、`return`、`if`、簡單的整數與布林 `match`、`while`、`loop`、`break` 和 `continue`。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
 
 `--emit=ts` 可翻譯同一模組中的簡單純量函式呼叫、整數與浮點四則、餘數，以及明確型別上的 `.pow()`、`.powi()` 和 `.powf()`。目前只有這條路徑支援次方方法。兩條路徑的數值範圍和格式化能力見[支援表](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
 

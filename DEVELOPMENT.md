@@ -8,7 +8,7 @@
 |---|---|
 | 更新上游 | [重新翻譯](#更新與重新翻譯-rustc)、[來源快取](#從鎖定檔建立獨立的原始碼快取)、[翻譯門檻](#翻譯遇到阻礙時) |
 | 驗證翻譯器 | [單檔測試](#單檔翻譯器的基本測試)、[整樹進度](TRANSPILE.md#整樹翻譯進度) |
-| 追蹤編譯流程 | [Hello World](#用翻譯後的-rustc-編譯-hello-world)、[區域變數與基本運算](#區域變數與基本運算)、[HIR](#檢查-hir)、[THIR](#檢查-thir)、[MIR](#檢查-hello-world-的-mir)、[詞法解析](#單獨檢查詞法解析) |
+| 追蹤編譯流程 | [Hello World](#用翻譯後的-rustc-編譯-hello-world)、[區域變數與基本運算](#區域變數與基本運算)、[控制流程與函式](#控制流程與函式)、[HIR](#檢查-hir)、[THIR](#檢查-thir)、[MIR](#檢查-hello-world-的-mir)、[詞法解析](#單獨檢查詞法解析) |
 | 檢查名稱解析 | [模組與匯入](#rust-模組與匯入)、[回呼](#重跑回呼路徑抽查)、[匯入稽核](#稽核匯入)、[程序巨集](#程序巨集與名稱解析) |
 | 驗證平台差異 | [跨作業系統](#跨作業系統查詢)、[ARM64 與 x64](#arm64-與-x64) |
 
@@ -169,7 +169,7 @@ clang hello.bc -o hello
 
 預期印出 `Hello, world!` 並換行。也可以直接執行 `clang hello.ll -o hello`。IR 留空目標架構，由 LLVM 工具選擇，Clang 可能提示正在覆寫目標架構。若 LLVM 指令沒有版本後綴，可將 `llvm-as-19` 換成 `llvm-as`。
 
-[編譯核心](src/rustc.ts) 將單一 `fn main()` 的 Rust 原始碼交給既有前端和 MIR 建構器。翻譯後的 [SSA 基本區塊](output/rustc_codegen_ssa/src/mir/block.partial.ts) 合併可合併的後繼區塊、處理呼叫和回傳，再由 [LLVM builder](output/rustc_codegen_llvm/src/builder.partial.ts) 透過 [LLVM 文字介面](src/llvm.ts) 產生 IR。執行 `bun src/codegen-fragment.ts` 可從 `compiler/` 重建這兩個後端片段。
+[編譯核心](src/rustc.ts) 將包含 `fn main()` 及其他純量函式的 Rust 原始碼交給既有前端和 MIR 建構器。翻譯後的 [SSA 基本區塊](output/rustc_codegen_ssa/src/mir/block.partial.ts) 合併可合併的後繼區塊、處理呼叫和回傳，再由 [LLVM builder](output/rustc_codegen_llvm/src/builder.partial.ts) 透過 [LLVM 文字介面](src/llvm.ts) 產生 IR。執行 `bun src/codegen-fragment.ts` 可從 `compiler/` 重建這兩個後端片段。
 
 此路徑限於無參數、回傳單元型別的單一 main。相容層用私有的 `{ ptr, i64 }` 表示字串與純字面值的格式化引數，提供 `Arguments::from_str`、`_print`、`_eprint` 和 C 入口。目標環境為 64 位元 POSIX，使用 `write` 依 UTF-8 位元組長度輸出。帶引數的格式化會另外傳遞樣板和運算結果。尚未實作完整 Rust ABI、標準庫或 unwind。
 
@@ -212,6 +212,44 @@ bun test --timeout 60000 tests/phase2.test.ts tests/typeck-fragment.test.ts test
 (set -e; for file in src/*-fragment.ts; do bun "$file"; done)
 git diff --exit-code -- output/
 ```
+
+### 控制流程與函式
+
+[Phase 3 範例](examples/control_flow.rs) 用遞迴計算 Fibonacci，並用 `while` 和餘數計算最大公因數。從專案根目錄執行下列指令。前兩行需要 Bun 與 Clang，後兩行可用 LLVM 19 額外驗證 IR。
+
+```sh
+bun ./rustc.ts examples/control_flow.rs --emit=mir,llvm-ir,link --out-dir build
+./build/control_flow
+llvm-as-19 build/control_flow.ll -o build/control_flow.bc
+opt-19 -passes=verify build/control_flow.bc -disable-output
+```
+
+預期輸出為
+
+```text
+fib(20) = 6765
+gcd(1071, 462) = 21
+```
+
+以下比對需要另外安裝官方 rustc，請確認 PATH 中的 `rustc` 指向官方版本。官方工具只用來核對結果。獨立 AOT 執行檔包含和 JIT 相同的 CLI。
+
+```sh
+rustc examples/control_flow.rs -o build/official
+./build/official > build/official.txt
+./build/control_flow > build/jit.txt
+diff -u build/official.txt build/jit.txt
+(cd build && bun ../rustc.ts --build-aot)
+./build/rustc examples/control_flow.rs --emit=mir,llvm-ir,link --out-dir build/aot
+./build/aot/control_flow > build/native.txt
+diff -u build/official.txt build/native.txt
+cmp build/control_flow.mir build/aot/control_flow.mir
+cmp build/control_flow.ll build/aot/control_flow.ll
+bun test --timeout 60000 tests/phase3.test.ts tests/cli.test.ts
+```
+
+- 同一檔案的頂層函式可前向呼叫、遞迴與互相遞迴。參數支援純量和 `mut`，結果支援純量或 `()`，可以用尾端運算式或 `return` 回傳。每個函式各有 MIR，`_0` 是回傳位置，參數從 `_1` 開始。LLVM 使用專案內部的直接傳值 ABI，尚無法與官方 Rust 函式庫互連。
+- 支援 `if`、`else if`、`else`、`while`、`loop`、無標籤的 `break` 與 `continue`。可用 `break value` 指定 `loop` 結果。`match` 支援整數和布林常值、`|` 及末尾的 `_`。整數需要預設分支，布林可列出兩種值。尚未支援模式綁定、範圍、守衛或完整窮盡性分析。
+- 這一階段擴充的是翻譯完成的 rustc。直接將 Rust 程式轉成 TS 的 `--emit=ts` 仍依[單檔與整樹共用的函式規則](#單檔與整樹共用的函式規則)處理。
 
 ### 驗證上游入口
 
