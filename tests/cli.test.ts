@@ -8,6 +8,20 @@ import {compileRust} from "../src/rustc";
 const entry=resolve(import.meta.dir,"..",pkg.bin.rustc);
 const input=resolve(import.meta.dir,"../examples/hello.rs");
 const fixture=()=>mkdtempSync(join(tmpdir(),"rustc-cli-"));
+async function readmeHello(){
+  const readme=await Bun.file(resolve(import.meta.dir,"../README.md")).text();
+  const sample=readme.match(/```rust\n(\/\/ hello\.rs\n[\s\S]*?)```/)?.[1];
+  if(!sample)throw Error("missing README hello.rs example");
+  return sample;
+}
+const greeting="臺灣👩🏽‍💻 e\u0301 🇹🇼 /// /* 🧑‍🚀 */";
+const commented=[
+  "// hello.rs", "//! 模組 🇹🇼", "/*! 內層 /* 巢狀 */ */", "/// main", "/** 👪 */",
+  "fn/**/main(/* 🦀 */) {", "//! 說明", "/*! 測試 */", "//// 分隔", "/*** 普通 */",
+  "/// 輸出", "/** 👨‍👩‍👧‍👦 */", 'println/*doc*/! ( // /*',
+  JSON.stringify(greeting)+" /* */ ) ;", "} // EOF",
+].join("\r\n");
+
 function run(cwd:string,args:string[],stdin="",success=true){
   const result=Bun.spawnSync([process.execPath,entry,...args],{cwd,stdin:Buffer.from(stdin)});
   if(success && result.exitCode)throw Error(result.stderr.toString());
@@ -85,6 +99,32 @@ test.skipIf(!Bun.which("clang") && !Bun.which("clang-19"))("default link, codege
   }finally{rmSync(cwd,{recursive:true,force:true});}
 },20000);
 
+test("README, mixed Unicode comments and comment errors use the CLI emit paths",async()=>{
+  const cwd=fixture();
+  try{
+    await Bun.write(join(cwd,"hello.rs"),await readmeHello());
+    for(const [kind,ext] of [["llvm-ir","ll"],["ts","ts"]]){
+      const out="hello."+ext;
+      run(cwd,["hello.rs","--emit="+kind,"-o",out]);
+      expect(await Bun.file(join(cwd,out)).text()).toBe(run(cwd,[input,"--emit="+kind+"=-"]));
+    }
+    await Bun.write(join(cwd,"plain.rs"),"fn main(){println!("+JSON.stringify(greeting)+");}");
+    run(cwd,["-","--emit=ts,llvm-ir"],commented);
+    for(const [kind,ext] of [["llvm-ir","ll"],["ts","ts"]]){
+      const emitted=await Bun.file(join(cwd,"rust_out."+ext)).text();
+      expect(emitted).toBe(run(cwd,["plain.rs","--emit="+kind+"=-"]));
+    }
+    const js=Bun.spawnSync([process.execPath,"rust_out.ts"],{cwd});
+    expect(js.exitCode).toBe(0);
+    expect(js.stdout.equals(Buffer.from(greeting+"\n"))).toBeTrue();
+    const broken="fn main(){} /* 👩🏽‍💻 /* nested */";
+    expect(run(cwd,["-","--emit=llvm-ir","-o","bad.ll"],broken,false)).toContain("E0758");
+    expect(run(cwd,["-","--emit=ts","-o","bad.ts"],broken,false)).toContain("未結束");
+    expect(run(cwd,["-","--emit=llvm-ir","-o","bad.ll"],"fn main() { /// 🦀\n}",false)).toContain("E0585");
+    expect(readdirSync(cwd).filter(name=>name.startsWith("bad."))).toEqual([]);
+  }finally{rmSync(cwd,{recursive:true,force:true});}
+},20000);
+
 test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>{
   const cwd=fixture(),other=fixture();
   try{
@@ -104,12 +144,31 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
     expect(native("--readme")).toBe(run(cwd,["--readme"]));
     expect(native("--explain","E0004")).toBe(run(cwd,["--explain","E0004"]));
     expect(native("--help")).not.toContain("--build-aot");
-    await Bun.write(join(other,"hello.rs"),await Bun.file(input).text());
+    await Bun.write(join(other,"hello.rs"),await readmeHello());
     expect(native("hello.rs","--emit=llvm-ir=-")).toBe(await compileRust(input)+"\n");
     expect(native("hello.rs","--emit=ts=-")).toBe(run(cwd,[input,"--emit=ts=-"]));
+    await Bun.write(join(other,"doc.rs"),commented);
+    native("doc.rs","--emit=ts,llvm-ir");
+    for(const [kind,ext] of [["llvm-ir","ll"],["ts","ts"]]){
+      expect(await Bun.file(join(other,"doc."+ext)).text()).toBe(run(other,["doc.rs","--emit="+kind+"=-"]));
+    }
+    const js=Bun.spawnSync([process.execPath,"doc.ts"],{cwd:other});
+    expect(js.exitCode).toBe(0);
+    expect(js.stdout.equals(Buffer.from(greeting+"\n"))).toBeTrue();
+    await Bun.write(join(other,"bad.rs"),"fn main() { /*! ✋🏽");
+    expect(()=>native("bad.rs","--emit=llvm-ir")).toThrow("E0758");
+    expect(()=>native("bad.rs","--emit=ts")).toThrow("未結束");
+    await Bun.write(join(other,"bad.rs"),Buffer.concat([Buffer.from("// "),Buffer.of(255),Buffer.from("\nfn main(){}")]));
+    for(const kind of ["ts","llvm-ir"])expect(()=>native("bad.rs","--emit="+kind)).toThrow("invalid UTF-8");
+    expect(await Bun.file(join(other,"bad.ll")).exists()).toBeFalse();
+    expect(await Bun.file(join(other,"bad.ts")).exists()).toBeFalse();
     if(Bun.which("clang") || Bun.which("clang-19")){
       expect(Bun.spawnSync([bin,"hello.rs"],{cwd:other}).exitCode).toBe(0);
       expect(Bun.spawnSync([join(other,"hello")]).stdout.toString()).toBe("Hello, world!\n");
+      expect(Bun.spawnSync([bin,"doc.rs"],{cwd:other}).exitCode).toBe(0);
+      const exe=Bun.spawnSync([join(other,"doc")]);
+      expect(exe.exitCode).toBe(0);
+      expect(exe.stdout.equals(js.stdout)).toBeTrue();
     }
   }finally{
     rmSync(cwd,{recursive:true,force:true});

@@ -4706,3 +4706,11 @@ tokenstream.rs 片段相似度 60.31%。Linux ARM64 的 tokenstream、src/rustc.
 單獨執行 --emit=ts 時，原本的文字讀取會把錯誤位元組替換成 U+FFFD。若位元組在註解內，翻譯可能直接成功。現在翻譯器在斷詞前用 Bun 的 TextDecoder 開啟 fatal 模式，對單檔與目錄中讀入的 Rust 來源做同一項檢查。編譯器的 SourceMap 仍自行保留 BOM 與原始位元組位置。
 
 針對 stdin、單檔及目錄，在註解內放入合法的 U+FFFD 加上被截斷的四位元組序列，確認回報 invalid UTF-8 並保留既有單檔輸出。合法的 BOM、U+FFFD 與 emoji 可正常翻譯。
+
+## 註解 · --emit=ts 與整樹預覽
+
+翻譯器的 Hello World 路徑改用既有 rustTokens，保留斷詞位置以便報告原始行號。一般與文件註解都不會成為 main 的 TS 程式碼。宣告由 token 判斷，將頂層宣告標頭中間的行註解移到該段前面，並在 JS 額外辨識的換行字元後補上行註解標記。最初移動所有群組內的註解會破壞 borrowck 的 match 分支，現在只調整頂層，def_use.rs 仍為 66.44%。Rust 允許巢狀區塊註解，在 TS 保留文件範例時逐行加上 //，避免內層結尾讓後面的文字變成程式碼。
+
+現在可辨認以區塊文件註解開頭的 rustc_thread_pool/src/compile_fail/rc_return.rs。兩個空 mod 直接用 namespace 只有 48.39%，舊式 module 無法通過 Bun 的 TS1540。無成員的私有 inline 模組改用 const 綁定空物件，保留名稱與文件範例，相似度 60.00%，AOT 0 causes。此檔的 Rust compile_fail 範例仍是註解，未執行 doctest 或實作其型別檢查。
+
+ARM64 與 x64 以標準庫、套件快取、三份鎖檔、compiler 測試入口及 Cranelift JIT 設定重建至暫存目錄。兩棵輸出樹一致，原先 43 個完整翻譯的 .ts 內容都沒有改動。兩組均有 44 份完整翻譯，2,233 個尚未支援的檔案，回傳狀態 1。只提供 compiler 的 ARM64 預覽為 23 份完整翻譯。--emit=ts 的 main 語法仍限於 println! 字串常值，文件註解的位置驗證由編譯路徑負責。

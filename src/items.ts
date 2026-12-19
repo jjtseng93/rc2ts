@@ -4949,6 +4949,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       pos = next;
       const mod = directives.modules[moduleCount];
       if (mod?.body) {
+        // A private inline module with no members needs no TS namespace.
+        // Preserve its binding and any attached examples as inert comments.
+        if(!mod.vis && mod.body.every(t=>t.startsWith("//"))){
+          items.push([...docs,...mod.body,"const "+tsName(mod.name)+" = {}"].join("\n"));
+          continue;
+        }
         const body = renderItems(mod.body,compatPath,resolveUse,[...nested,mod.name],hoisted,imports,undefined,directives);
         const object=!!directives.inheritedEnums;
         const head=object ? "const "+tsName(mod.name)+" =" : "namespace "+tsName(mod.name);

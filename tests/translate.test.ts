@@ -1,4 +1,7 @@
 import { expect, test } from "bun:test";
+import { moduleIndex } from "../src/modules";
+import { hostCfg } from "../src/rust";
+import { similarity } from "../src/similarity";
 import { translate } from "../src/translate";
 
 test("Hello World", () => {
@@ -24,5 +27,61 @@ test("comments, escapes and multiple calls", () => {
 test("reject unsupported input", () => {
   for (const source of ["fn main() { let x = 1; }", 'fn main() { println!("{x}"); }', "fn main() {} extra"]) {
     expect(() => translate(source)).toThrow();
+  }
+});
+
+test("all Rust comment forms are trivia between main tokens without changing UTF-8 strings",()=>{
+  const text="中文👩🏽‍💻 e\u0301 🇹🇼 // /*! */ /**/ ";
+  const parts=["fn","main","(",")","{","println","!","(",JSON.stringify(text),")",";","}"];
+  const plain=translate(parts.join(" "));
+  for(const gap of ["// 中文\r\n","//// \u2028 fake();\n","/**/","/****/","/* 👩🏽‍💻 /* /* 巢狀 */ */ */"]){
+    expect(translate(gap+parts.join(gap)+gap)).toBe(plain);
+  }
+  const docs=["//! 🧑‍🚀","/*! 模組 */","/// main","/** 👨‍👨‍👦 /* nested */ */","fn main() {",
+    "//! 👨‍👩‍👧‍👦","/*! e\u0301 */","/// print","/** 🇹🇼 */",...parts.slice(5), "// EOF"].join("\r\n");
+  expect(translate(docs)).toBe(plain);
+  expect(plain).toContain(text);
+  expect(translate('fn main(){println!("\\\"// /* */");}')).toContain('\\\"// /* */');
+});
+
+test("TS translator shares nested comment scanning and reports the original line",()=>{
+  const depth=5000;
+  expect(translate("/*".repeat(depth)+"🦀"+"*/".repeat(depth)+"fn main(){}")).toBe(translate("fn main(){}"));
+  for(const prefix of ["/*","/**","/*!"]){
+    expect(()=>translate("fn main() { } "+prefix+" 未完 /* inner */")).toThrow("未結束的 Rust 區塊註解");
+  }
+  expect(()=>translate("fn main(){\n/*🤔\n*/\n//行\nlet x = 0; }")).toThrow("第 5 行");
+  expect(()=>translate("fn main() { println!(\"// unfinished); }")).toThrow("預期字串常值");
+  expect(()=>translate("f/**/n main(){}")).toThrow();
+});
+
+test("comments between declaration tokens stay out of the syntax and cannot end a JS comment",()=>{
+  const tokens=["pub","const","COUNT",":","u32","=","1",";"];
+  for(let i=1;i<tokens.length;i++){
+    const withComment=tokens.slice();
+    withComment.splice(i,0,"// 註解👩🏽‍💻\u2028not code\u2029still here\rnext\n");
+    const ts=translate(withComment.join(" "));
+    expect(ts).toContain("export const COUNT: u32 = 1;");
+    expect(ts).toContain("// 註解👩🏽‍💻\u2028//not code\u2029//still here\r//next");
+  }
+  expect(translate("/* 👋 */pub/**/const COUNT:u32=1;")).toBe(translate(tokens.join(" ")));
+});
+
+test("Rust doctests on empty modules remain comments on both compiler targets",async()=>{
+  const file="compiler/rustc_thread_pool/src/compile_fail/rc_return.rs";
+  const source=await Bun.file(file).text();
+  for(const arch of ["arm64","x64"]){
+    const index=moduleIndex("compiler","output",hostCfg(arch)),target=index.target(file);
+    const emit=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined));
+    const ts=emit(source);
+    expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(ts).toContain("// rustc_thread_pool::join(");
+    expect(ts).toContain("const left = {}");
+    expect(ts).toContain("const right = {}");
+    const nested=emit("/** 🧑‍🚀\r\n/* 嗨 */ throw Error();\u2028throw Error();\n*/ mod empty {// 🦀\n}");
+    expect(nested).toContain("// /* 嗨 */ throw Error();\u2028//throw Error();");
+    expect(nested).toContain("// 🦀");
+    const transpiler=new Bun.Transpiler({loader:"ts"});
+    expect(transpiler.transformSync(nested)).toBe(transpiler.transformSync("const empty = {}"));
   }
 });

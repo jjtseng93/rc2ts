@@ -1,65 +1,121 @@
 import { resolve } from "node:path";
 import type { ResolveUse } from "./use";
 import { modulePath } from "./modules";
-import { hostCfg, importHeader, rustTokens } from "./rust";
+import { hostCfg, identifierToken, importHeader, rustTokens } from "./rust";
 import { translateItems } from "./items";
+
+// Keep comments before the top-level declaration they interrupt, so that
+// "pub // ... \n const" still has adjacent pub and const tokens. Nested groups
+// have their own comment handling, e.g. parameters and match alternatives.
+function itemComments(tokens:string[]) {
+  if(!tokens.some(t=>t.startsWith("//")))return tokens;
+  const out:string[]=[],head:string[]=[];
+  let depth=0;
+  for(const token of tokens){
+    if(token.startsWith("//")){
+      // Rust ends a line comment at LF. JS has three more line terminators.
+      out.push(token.replace(/\r$/,"").replace(/[\r\u2028\u2029]/g,"$&//"));
+      continue;
+    }
+    const open=token==="(" || token==="{" || token==="[";
+    if(depth || open || token===";"){
+      for(const part of head)out.push(part);
+      head.length=0;
+      out.push(token);
+      if(open)depth++;
+      else if(token===")" || token==="}" || token==="]")depth--;
+    }else{
+      head.push(token);
+    }
+  }
+  return out.concat(head);
+}
+
+// Choose the item translator by Rust tokens, even with trivia between them.
+function startsItem(tokens:string[],pos:number) {
+  const next=()=>{
+    while(tokens[pos]?.startsWith("//"))pos++;
+    return tokens[pos++];
+  };
+  const first=next();
+  if (["pub","const","impl","use","mod"].includes(first)) return true;
+  if (first==="extern") return next()==="crate";
+  if (first==="#") {
+    const bracket=next();
+    if ((bracket==="!"?next():bracket)!=="[") return false;
+    return ["allow","deny","warn","expect","forbid","derive","repr","path","cfg","cfg_attr","doc"].includes(next());
+  }
+  if (!identifierToken(first)) return false;
+  let op=next(),qualified=false;
+  while(op==="::" && identifierToken(next())) {
+    qualified=true;
+    op=next();
+  }
+  return op==="!" && (qualified || ["macro_rules","include","cfg_select"].includes(first));
+}
 
 // Only accept the small Rust grammar that this version can translate completely.
 export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>): string {
-  let prepared:string[]|undefined, comments="";
-  if (/^(?:\s|\/\/[^\n]*\n)*(?:#\s*!\s*\[|\/\*)/.test(source)) {
-    const tokens=rustTokens(source,true);
-    const body=importHeader(tokens,resolveUse?.cfg ?? hostCfg());
-    if (body!==tokens) {
+  // Both entry paths must agree on where comments, strings and tokens end.
+  // Keep line comments available to translateItems for its documentation.
+  const offsets:number[]=[];
+  const tokens=rustTokens(source,"docs",offsets);
+  let pos=0;
+  function peek():string|undefined {
+    while(tokens[pos]?.startsWith("//"))pos++;
+    return tokens[pos];
+  }
+  const first=peek();
+  const item=startsItem(tokens,pos);
+  if (first==="#" || item) {
+    const items=itemComments(tokens);
+    const body=first==="#" ? importHeader(items,resolveUse?.cfg ?? hostCfg()) : items;
+    let prepared=body,comments="";
+    if (body!==items) {
       // Import lowering consumes trivia before use statements.
-      let first=0;
-      while (body[first]?.startsWith("//")) comments+=body[first++]+"\n";
-      prepared=body.slice(first);
+      let start=0;
+      while (body[start]?.startsWith("//")) comments+=body[start++]+"\n";
+      prepared=body.slice(start);
+    }
+    if (item || body!==items) {
+      const path = modulePath(target, resolve(import.meta.dir, "compat"));
+      return comments+translateItems(source, path, resolveUse, prepared, declarations);
     }
   }
-  if (prepared || /^(?:\s|\/\/[^\n]*\n)*(?:macro_rules\s*!|include!|cfg_select!|(?:\w+\s*::\s*)+\w+\s*!|(?:pub|const|impl)\b|(?:use|mod|extern\s+crate)\s+|#!?\[(?:allow|deny|warn|expect|forbid|derive|repr|path|cfg|cfg_attr|doc)\b)/.test(source)) {
-    const path = modulePath(target, resolve(import.meta.dir, "compat"));
-    return comments+translateItems(source, path, resolveUse, prepared, declarations);
-  }
-  let offset = 0;
   const lines = ["function main() {"];
 
   function fail(message: string): never {
-    const line = source.slice(0, offset).split("\n").length;
+    const line = source.slice(0, offsets[pos]??source.length).split("\n").length;
     throw new SyntaxError(`第 ${line} 行：${message}`);
   }
 
-  function take(pattern: RegExp): string | undefined {
-    const trivia = /(?:\s+|\/\/[^\n]*)*/y;
-    trivia.lastIndex = offset;
-    trivia.exec(source);
-    offset = trivia.lastIndex;
-    pattern.lastIndex = offset;
-    const match = pattern.exec(source);
-    if (!match) return undefined;
-    offset = pattern.lastIndex;
-    return match[0];
+  function take(token:string):boolean {
+    if(peek()!==token)return false;
+    pos++;
+    return true;
   }
 
   function expect(token: string) {
-    take(/(?:\w+|[^\s])/y) === token || fail(`預期 ${token}`);
+    take(token) || fail(`預期 ${token}`);
   }
 
   for (const token of ["fn", "main", "(", ")", "{"]) expect(token);
-  while (!take(/}/y)) {
+  while (!take("}")) {
     expect("println");
     expect("!");
     expect("(");
-    const literal = take(/"(?:[^"\\]|\\[\s\S])*"/y) ?? fail("預期字串常值");
-    const message = decodeString(literal.slice(1, -1), fail);
+    const literal = peek();
+    if (!literal?.startsWith('"') || literal.length<2 || !literal.endsWith('"')) fail("預期字串常值");
+    const message = decodeString(literal.slice(1, -1).replaceAll("\r\n","\n"), fail);
+    pos++;
     expect(")");
     lines.push(`    console.log(${JSON.stringify(message)});`);
-    if (!take(/;/y)) {
+    if (!take(";")) {
       expect("}");
       break;
     }
   }
-  if (take(/[\s\S]/y)) fail("只支援單一 fn main()");
+  if (peek()!==undefined) fail("只支援單一 fn main()");
   return [...lines, "}", "", "main();", ""].join("\n");
 }
 

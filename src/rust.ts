@@ -1,7 +1,7 @@
 import { openSync, readSync, closeSync } from "node:fs";
 // Shared lexer for import discovery and the item translator. A raw string or
 // nested comment must never create a module or change a delimiter's depth.
-export function rustTokens(source: string, keepComments = false, offsets?: number[]): string[] {
+export function rustTokens(source: string, keepComments: boolean | "docs" = false, offsets?: number[]): string[] {
   const token = /\s+|\/\/[^\n]*|\/\*|(?:br|cr|r)(#{0,255})"[\s\S]*?"\1|(?:b|c)?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\(?:u\{[a-fA-F\d_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'|(?:r#)?[\p{ID_Start}_][\p{ID_Continue}_]*|::|->|=>|\.\.|&&|\|\||==|!=|(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)(?:[ui](?:8|16|32|64|128|size))?|\S/gu;
   const result: string[] = [];
   if (/^#!(?!\s*\[)/.test(source)) token.lastIndex=source.indexOf("\n")<0 ? source.length : source.indexOf("\n");
@@ -16,6 +16,14 @@ export function rustTokens(source: string, keepComments = false, offsets?: numbe
         else i++;
       }
       if (depth) throw new SyntaxError("未結束的 Rust 區塊註解");
+      if (keepComments==="docs" && (source[match.index+2]==="!" ||
+          (source[match.index+2]==="*" && !["*","/"].includes(source[match.index+3])))) {
+        // JS block comments cannot nest. Keep even a Rust doctest containing
+        // another block comment inert by quoting each line separately.
+        offsets?.push(match.index);
+        const lines=source.slice(match.index,i).split(/\r?\n/);
+        result.push(lines.map(line=>line?"// "+line:"//").join("\n"));
+      }
       token.lastIndex = i;
       continue;
     }
