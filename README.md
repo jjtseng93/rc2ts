@@ -48,9 +48,22 @@ bunx @drxiaozhi/rustc hello.rs
 
 預期輸出為 `Hello, world!`。這是以 Bun 執行的非官方 TypeScript 版 Rust 編譯器。只有 `--emit=ts` 使用 rc2ts 翻譯器，其他編譯輸出由已翻譯的 rustc 處理。
 
+### 取得範例原始碼
+
+以下範例與 `--demo` 選項使用 `v0.1.2` 之後加入的功能，請在 Git 專案根目錄執行。獨立 AOT 版可將 `bun ./rustc.ts` 換成 `./rustc`。
+
+```sh
+bun ./rustc.ts --demo-list
+bun ./rustc.ts --demo-hello
+bun ./rustc.ts --demo-arithmetic > sum.rs
+bun ./rustc.ts --demo-control_flow | bun ./rustc.ts - --emit=llvm-ir -o control_flow.ll
+```
+
+`--demo-<檔名>` 將 `examples/` 下對應的 `.rs` 原文寫到標準輸出，保留底線、註解與換行。檔名省略 `.rs`。`--demo` 是 `--demo-hello` 的簡寫。只有用 shell 重新導向或交給下一個指令時才會寫檔或編譯。`forward.rs` 和 `rules.rs` 是巨集測試用的配對範例。
+
 ### 算術運算
 
-以下算術與控制流程範例使用 `v0.1.2` 之後加入的功能。請在 Git 專案根目錄執行。產生執行檔需要 Clang 和系統連結工具。
+產生執行檔需要 Clang 和系統連結工具。
 
 編譯[加法範例](examples/arithmetic.rs) 時，可同時取得 [TypeScript](examples/arithmetic.ts)、MIR、LLVM IR 和執行檔。
 
@@ -92,6 +105,8 @@ gcd(1071, 462) = 21
 
 | 選項 | 目前行為 |
 |---|---|
+| `--demo-list` | 列出範例選項和來源檔名 |
+| `--demo`、`--demo-<檔名>` | 將[範例原始碼](#取得範例原始碼)寫到標準輸出，預設為 Hello World |
 | `--build-aot` | 以 Bun Native AOT 在目前工作目錄建立單一 rustc 執行檔 |
 | `--help`、`-h` | 列出已支援的選項。無參數也顯示說明 |
 | `--readme`、`--docs` | 用 Bun 渲染套件內的 README 和連結 |
@@ -151,7 +166,7 @@ clang hello.ll -o hello
 ./hello
 ```
 
-建置使用目前的 `output/`，不會重新翻譯上游。成功後會替換工作目錄的同名 `rustc` 檔案。執行檔適用於建置主機的平台及架構，內含 TS 版 rustc、`--emit=ts` 翻譯器、README 和錯誤碼說明。移走後可獨立產生 LLVM IR，無需另外安裝 Bun。產生機器碼及連結仍需 Clang。重新建置請從原始碼或已安裝的 Bun 套件執行。Termux 的獨立執行測試見[在 Android 容器驗證](DEVELOPMENT.md#在-android-容器驗證)。
+建置使用目前的 `output/`，不會重新翻譯上游。成功後會替換工作目錄的同名 `rustc` 檔案。執行檔適用於建置主機的平台及架構，內含 TS 版 rustc、`--emit=ts` 翻譯器、Rust 範例、README 和錯誤碼說明。移走後可獨立產生 LLVM IR，無需另外安裝 Bun。產生機器碼及連結仍需 Clang。重新建置請從原始碼或已安裝的 Bun 套件執行。Termux 的獨立執行測試見[在 Android 容器驗證](DEVELOPMENT.md#在-android-容器驗證)。
 
 ## 目前進度與限制
 

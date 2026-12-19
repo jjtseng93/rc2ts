@@ -1,5 +1,5 @@
 #!/usr/bin/env bun
-import {existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync} from "node:fs";
+import {existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync, statSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {basename, dirname, join, parse, resolve, sep} from "node:path";
 import {parseArgs} from "node:util";
@@ -18,6 +18,8 @@ const help=`Usage: rustc [OPTIONS] INPUT
 Options:
     -h, --help                  Display this message
     -V, --version               Print version, runtime and platform
+        --demo-list             List bundled Rust examples
+        --demo, --demo-<name>   Print examples/<name>.rs to stdout (default: hello)
         --readme, --docs        Render README.md in the terminal and exit
 ${Bun.isStandaloneExecutable?"":"        --build-aot             Build a native rustc executable in the current directory\n"}    -v, --verbose               Use verbose output
         --explain CODE          Explain a Rust error code
@@ -69,6 +71,24 @@ async function translate(input:string,dest:string|undefined,outDir:string|undefi
   }
 }
 
+function demoFiles(){
+  return readdirSync(join(import.meta.dir,"examples"),{withFileTypes:true})
+    .filter(entry=>entry.isFile() && entry.name.endsWith(".rs"))
+    .map(entry=>entry.name).sort();
+}
+
+async function printDemo(option:string){
+  const files=demoFiles();
+  if(option==="--demo-list"){
+    for(const file of files)console.log("--demo-"+file.slice(0,-3)+"  examples/"+file);
+    return;
+  }
+  const name=option==="--demo"?"hello":option.slice("--demo-".length);
+  const file=files.find(file=>file===name+".rs");
+  if(!file)throw Error("unknown demo: "+name+" (use --demo-list)");
+  await Bun.write(Bun.stdout,await Bun.file(join(import.meta.dir,"examples",file)).bytes());
+}
+
 function buildAot(){
   if(Bun.isStandaloneExecutable)throw Error("--build-aot requires the Bun source CLI");
   const name=process.platform==="win32"?"rustc.exe":"rustc";
@@ -79,7 +99,8 @@ function buildAot(){
     const file=join(tmp,name);
     const result=Bun.spawnSync([process.execPath,"compile","--no-script","--aot",
       "--tsconfig-override=output/tsconfig.json","--asset","README.md",
-      "--asset",errorCodes,"./rustc.ts","--outfile",file],
+      "--asset",errorCodes,...demoFiles().flatMap(file=>["--asset","examples/"+file]),
+      "./rustc.ts","--outfile",file],
       {cwd:import.meta.dir,stdout:"inherit",stderr:"inherit"});
     if(result.exitCode!==0)throw Error("Native AOT build failed");
     renameSync(file,dest);
@@ -88,6 +109,10 @@ function buildAot(){
 }
 
 async function cli(argv:string[]){
+  if(argv[0]==="--demo" || argv[0]?.startsWith("--demo-")){
+    if(argv.length!==1)throw Error("use "+argv[0]+" alone");
+    return printDemo(argv[0]);
+  }
   const options:string[]=[];
   const wantsTS=argv.some((arg,i)=>arg.startsWith("--emit=") ? /(^|,)ts(=|,|$)/.test(arg.slice(7)) :
     arg==="--emit" && /(^|,)ts(=|,|$)/.test(argv[i+1]??""));

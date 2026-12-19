@@ -51,6 +51,42 @@ test("root bin renders the packaged README and information flags outside the rep
   }finally{rmSync(cwd,{recursive:true,force:true});}
 },20000);
 
+async function checkDemos(cwd:string,cmd:string[]){
+  const dir=resolve(import.meta.dir,"../examples");
+  const files=readdirSync(dir).filter(file=>file.endsWith(".rs")).sort();
+  const before=readdirSync(cwd);
+  function demo(...args:string[]){
+    const result=Bun.spawnSync([...cmd,...args],{cwd,env:{...process.env,PATH:""}});
+    expect(result.exitCode).toBe(0);
+    expect(result.stderr.length).toBe(0);
+    return result.stdout;
+  }
+  const list=demo("--demo-list").toString();
+  for(const file of files){
+    const flag="--demo-"+file.slice(0,-3);
+    expect(list).toContain(flag+"  examples/"+file);
+    expect(demo(flag).equals(await Bun.file(join(dir,file)).bytes())).toBeTrue();
+  }
+  expect(list).not.toContain(".ts");
+  expect(demo("--demo")).toEqual(demo("--demo-hello"));
+  for(const args of [["--demo-missing"],["--demo-../rustc"],["--demo-hello","-o","copy.rs"]]){
+    const result=Bun.spawnSync([...cmd,...args],{cwd});
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout.length).toBe(0);
+    expect(result.stderr.toString()).toContain("error:");
+  }
+  expect(readdirSync(cwd)).toEqual(before);
+}
+
+test("demo flags print the exact Rust sources without writing in cwd",async()=>{
+  const cwd=fixture();
+  try{
+    await checkDemos(cwd,[process.execPath,entry]);
+    const source=run(cwd,["--demo-control_flow"]);
+    expect(run(cwd,["-","--emit=llvm-ir=-"],source)).toContain('define internal i32 @"crate::fib"');
+  }finally{rmSync(cwd,{recursive:true,force:true});}
+},20000);
+
 test("TS, MIR and LLVM outputs dispatch independently and allow stdout",async()=>{
   const cwd=fixture();
   try{
@@ -174,6 +210,7 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
       if(result.exitCode!==0)throw Error(result.stderr.toString());
       return result.stdout.toString();
     };
+    await checkDemos(other,[bin]);
     expect(native("--version")).toBe(run(cwd,["--version"]));
     expect(native("--readme")).toBe(run(cwd,["--readme"]));
     expect(native("--explain","E0004")).toBe(run(cwd,["--explain","E0004"]));
