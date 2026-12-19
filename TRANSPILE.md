@@ -4920,3 +4920,11 @@ options.rs 62.99%，session.rs 60.21%，config.rs 62.01%。driver 起初在 Invo
 為已知 panic 的檢查翻譯 rustc_const_eval 的 operator.rs。涵蓋基本型別上的一元、二元運算，包含有號與無號位移、比較、運算結果及溢位旗標。BigInt 暫存完整值，先檢查 i128 或 u128，再按 MIR 型別縮窄。浮點遵守 f32 與 f64 舍入。無法合法求值的整數除法和餘數由呼叫端處理。
 
 初版預檢約 44%，改為保留上游整數運算函式表及 TyAndLayout。最終片段 60.19%。產物 AOT 0 causes，帶動態參數的測試入口原先 15 個，統一純量欄位並明確標示 BigInt 及布林比較的數值轉換後亦為 0。4 項測試 1,871 個斷言通過，涵蓋有號及無號各寬度、移位、NaN 與 f32。
+
+## Phase 2 · 已知的算術溢位與必然 panic
+
+從 rustc_mir_transform 的 KnownPanicsLint 翻譯 MIR 走訪、CanConstProp 的賦值與共用借用規則、常數傳播及錯誤選擇。只處理目前的純量、結果與溢位旗標的欄位、格式化引數和相應的控制流程。格式化引數的精簡 ABI 會記錄直接借用哪個區域變數。重複寫入的區域變數僅在本區塊內傳播。能確定 SwitchInt 條件時只走可達分支，保留原本的 MIR 和執行期防護。編譯期確定的溢位在 -O 下仍會報錯。診斷沿用上游的 assert 訊息與 UTF-8 位元組位置。
+
+已解決兩道門檻交互影響的問題。直接穿透不同種類的 BlockAnd 資料，加上多個共用回呼，讓整合入口一度有 801 個 AOT causes。保留具體 LocalPlace、IndexVec、常數及運算元型別。常數求值以 null 代表無法傳播，浮點分支改成只執行選到的運算，補上上游對不相容型別的檢查和診斷。known_panics_lint.rs 60.04%，operator.rs 60.75%，as_rvalue.rs 64.27%。這三個片段、driver 及編譯核心皆為 0 causes。
+
+26 項測試、2,068 個斷言通過。與原版 rustc 分別在預設和 -O 比對各 37 組，成功、溢位及必然 panic 分類全部吻合。兩個 AOT 入口輸出的加法 IR 完全相同，經 LLVM 組譯及 Clang 連結後輸出 30。driver 遇到含 emoji 註解的 255u8 + 1 會結束於狀態 1，stdout 為空。

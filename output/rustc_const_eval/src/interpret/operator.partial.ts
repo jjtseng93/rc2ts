@@ -1,9 +1,8 @@
-import { Float, BinOp, UnOp, InterpResult, TyAndLayout, ScalarInt, ImmTy, is_overflowing, i128, u128, bool, match, TypeContext } from "../../../../src/const-scalar";
+import { Float, BinOp, UnOp, InterpResult, TyAndLayout, ScalarInt, ImmTy, is_overflowing, i128, u128, bool, match, Base, assert_eq, assert, span_bug } from "../../../../src/const-scalar";
 
 const { Eq, Ne, Lt, Le, Gt, Ge, BitAnd, BitOr, BitXor, Shl, Shr, Add, Sub, Mul, AddWithOverflow, SubWithOverflow, MulWithOverflow, Div, Rem } = BinOp;
 
-export class InterpCx {
-    readonly tcx = new TypeContext();
+export class InterpCx extends Base {
     binary_bool_op(bin_op: BinOp, l: bool, r: bool): ImmTy {
         let self = this;
         let res = match(bin_op, [
@@ -16,26 +15,28 @@ export class InterpCx {
             BitAnd, l && r,
             BitOr, l || r,
             BitXor, l !== r,
-        ]);
+        ], null);
+        if (res === null) return span_bug(self.cur_span(), "Invalid operation on bool: {:?}", bin_op);
         return ImmTy.from_bool(res, self.tcx);
     }
 
     binary_float_op<F extends Float>(bin_op: BinOp, layout: TyAndLayout, l: F, r: F): ImmTy {
         let self = this;
         let adjust_nan = (f: Float) => self.tcx.adjust_nan(f, [l, r]);
-        return match(bin_op, [
-            Eq, ImmTy.from_bool(l == r, self.tcx),
-            Ne, ImmTy.from_bool(l != r, self.tcx),
-            Lt, ImmTy.from_bool(l < r, self.tcx),
-            Le, ImmTy.from_bool(l <= r, self.tcx),
-            Gt, ImmTy.from_bool(l > r, self.tcx),
-            Ge, ImmTy.from_bool(l >= r, self.tcx),
-            Add, ImmTy.from_scalar(adjust_nan(l + r), layout),
-            Sub, ImmTy.from_scalar(adjust_nan(l - r), layout),
-            Mul, ImmTy.from_scalar(adjust_nan(l * r), layout),
-            Div, ImmTy.from_scalar(adjust_nan(l / r), layout),
-            Rem, ImmTy.from_scalar(adjust_nan(l % r), layout),
-        ]);
+        switch (bin_op) {
+            case Eq: return ImmTy.from_bool(l == r, self.tcx);
+            case Ne: return ImmTy.from_bool(l != r, self.tcx);
+            case Lt: return ImmTy.from_bool(l < r, self.tcx);
+            case Le: return ImmTy.from_bool(l <= r, self.tcx);
+            case Gt: return ImmTy.from_bool(l > r, self.tcx);
+            case Ge: return ImmTy.from_bool(l >= r, self.tcx);
+            case Add: return ImmTy.from_scalar(adjust_nan(l + r), layout);
+            case Sub: return ImmTy.from_scalar(adjust_nan(l - r), layout);
+            case Mul: return ImmTy.from_scalar(adjust_nan(l * r), layout);
+            case Div: return ImmTy.from_scalar(adjust_nan(l / r), layout);
+            case Rem: return ImmTy.from_scalar(adjust_nan(l % r), layout);
+            default: return span_bug(self.cur_span(), "invalid float op: `{:?}`", bin_op);
+        }
     }
 
     binary_int_op(bin_op: BinOp, left: ImmTy, right: ImmTy): InterpResult<ImmTy> {
@@ -70,6 +71,13 @@ export class InterpCx {
                 result = ScalarInt.truncate_from_uint(shifted, left.layout.size)[0];
             }
             return ImmTy.from_scalar_int(result, left.layout);
+        }
+        if (left.layout.ty !== right.layout.ty) {
+            return span_bug(
+                self.cur_span(),
+                "invalid asymmetric binary op {bin_op:?}: {l:?} ({l_ty}), {r:?} ({r_ty})",
+                bin_op, l, left.layout.ty, r, right.layout.ty,
+            );
         }
         let size = left.layout.size;
         if (left.layout.backend_repr.signedness().is_signed()) {
@@ -120,8 +128,13 @@ export class InterpCx {
                 [Add, AddWithOverflow], u128.overflowing_add,
                 [Sub, SubWithOverflow], u128.overflowing_sub,
                 [Mul, MulWithOverflow], u128.overflowing_mul,
-                Div, u128.overflowing_div, Rem, u128.overflowing_rem
-            ]);
+                Div, u128.overflowing_div, Rem, u128.overflowing_rem,
+            ], null);
+            if (!op) return span_bug(
+                self.cur_span(),
+                "invalid binary op {:?}: {:?}, {:?} (both {})",
+                bin_op, left, right, right.layout.ty,
+            );
             if ((bin_op === Div || bin_op === Rem) && r === 0n) return null;
             let [value, oflo] = op.apply(l, r);
             let [result, lossy] = ScalarInt.truncate_from_uint(value, left.layout.size);
@@ -140,11 +153,13 @@ export class InterpCx {
         let self = this;
         switch (left.layout.ty.tag) {
             case "Bool": {
+                assert_eq(left.layout.ty, right.layout.ty);
                 let left_scalar = left.to_scalar();
                 let right_scalar = right.to_scalar();
                 return self.binary_bool_op(bin_op, left_scalar.to_bool(), right_scalar.to_bool());
             }
             case "Float": {
+                assert_eq(left.layout.ty, right.layout.ty);
                 let layout = left.layout;
                 let left_scalar = left.to_scalar();
                 let right_scalar = right.to_scalar();
@@ -154,9 +169,15 @@ export class InterpCx {
                 }
                 return null;
             }
-            default: if (left.layout.ty.integer()) return self.binary_int_op(bin_op, left, right);
+            default: if (left.layout.ty.integer()) {
+                assert(
+                    right.layout.ty.integer(), "Unexpected types for BinOp: {} {:?} {}",
+                    left.layout.ty, bin_op, right.layout.ty,
+                );
+                return self.binary_int_op(bin_op, left, right);
+            }
         }
-        return null;
+        return span_bug(self.cur_span(), "Invalid MIR: bad LHS type for binop: {}", left.layout.ty);
     }
 
     unary_op(un_op: UnOp, val: ImmTy): ImmTy {
@@ -165,22 +186,26 @@ export class InterpCx {
         switch (layout.ty.tag) {
             case "Bool": {
                 let value = val.to_scalar().to_bool();
+                if (un_op !== UnOp.Not) return span_bug(self.cur_span(), "Invalid bool op {:?}", un_op);
                 let res = !value;
                 return ImmTy.from_bool(res, self.tcx);
             }
             case "Float": {
                 let value = val.to_scalar();
+                if (un_op !== UnOp.Neg) return span_bug(self.cur_span(), "Invalid float op {:?}", un_op);
                 let res = layout.size.bits() === 32 ? -value.to_f32() : -value.to_f64();
                 return ImmTy.from_scalar(res, layout);
             }
             case "Int": {
                 let value = val.to_scalar().to_int(layout.size);
+                if (un_op !== UnOp.Not && un_op !== UnOp.Neg) return span_bug(self.cur_span(), "Invalid integer op {:?}", un_op);
                 let res = un_op === UnOp.Not ? ~value : i128.wrapping_neg(value);
                 res = ScalarInt.truncate_from_int(res, layout.size)[0];
                 return ImmTy.from_scalar_int(res, layout);
             }
             case "Uint": {
                 let value = val.to_scalar().to_uint(layout.size);
+                if (un_op !== UnOp.Not) return span_bug(self.cur_span(), "Invalid unsigned integer op {:?}", un_op);
                 let res = ~value;
                 res = ScalarInt.truncate_from_uint(res, layout.size)[0];
                 return ImmTy.from_scalar_int(res, layout);

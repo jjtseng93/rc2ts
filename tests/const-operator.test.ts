@@ -56,3 +56,13 @@ test("floating and boolean conditions retain f32 rounding and unordered comparis
   expect(ecx.binary_op(BinOp.Eq,nan,nan)!.to_bool()).toBe(false);
   expect(ecx.binary_op(BinOp.BitXor,yes,ecx.unary_op(UnOp.Not,yes))!.to_bool()).toBe(true);
 });
+test("the interpreter checks operand types before applying primitive operators",()=>{
+  const boolean=ImmTy.from_bool(true),float=num("f64",3),int=num("i8",2);
+  expect(()=>ecx.unary_op(UnOp.Neg,boolean)).toThrow("Invalid bool op");
+  expect(()=>ecx.unary_op(UnOp.Not,float)).toThrow("Invalid float op");
+  expect(()=>ecx.unary_op(UnOp.Neg,num("u8",0))).toThrow("Invalid unsigned integer op");
+  expect(()=>ecx.binary_op(BinOp.Add,boolean,boolean)).toThrow("Invalid operation on bool");
+  expect(()=>ecx.binary_op(BinOp.BitOr,float,float)).toThrow("invalid float op");
+  expect(()=>ecx.binary_op(BinOp.Mul,int,num("u8",2))).toThrow("invalid asymmetric binary op");
+  expect(()=>ecx.binary_op(BinOp.Add,int,float)).toThrow("Unexpected types for BinOp");
+});

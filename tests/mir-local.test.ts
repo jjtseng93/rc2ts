@@ -64,7 +64,7 @@ test("shadowing, delayed initialization, compound assignment, wildcard evaluatio
 });
 test("logical operators branch around RHS checks and converge at the same destination",async()=>{
   for(const op of ["&&","||"]){
-    const {basic_blocks}=await build(`let z=0;let a=false ${op} (1/z>0);`);
+    const {basic_blocks}=await build(`let z=0;let a=${op==="||"} ${op} (1/z>0);`);
     const branch=basic_blocks.get(0).terminator.kind;
     if(branch.tag!=="SwitchInt")throw Error("conditional");
     const [zero,no,yes]=branch.targets.as_static_if();

@@ -1,3 +1,4 @@
+import type {Span} from "./thir";
 import {ScalarType,scalarType,floatValue} from "./scalar";
 import {BinOp} from "../output/rustc_middle/src/mir/syntax.partial";
 export {BinOp,UnOp} from "../output/rustc_middle/src/mir/syntax.partial";
@@ -151,6 +152,30 @@ export class ImmTy {
     return [new ImmTy(this.layout,this.scalar,null),ImmTy.from_bool(this.overflow)];
   }
   to_scalar(){return this.scalar;}
+  to_const_int(){return String(this.scalar.int);}
   to_scalar_int():ScalarInt{return this.scalar;}
   to_bool(){return this.scalar.to_bool();}
+}
+
+export class Base {
+  readonly tcx=new TypeContext();
+  constructor(private readonly span:Span|null=null){}
+  cur_span(){return this.span;}
+}
+function debug(value:unknown):string{
+  if(value instanceof ImmTy)return debug(value.scalar);
+  if(value instanceof ScalarInt)return String(value.int);
+  if(value instanceof ScalarType)return value.tag+"("+value.width+")";
+  return String(value);
+}
+export function span_bug(span:Span|null,pattern:string,...args:unknown[]):never{
+  let i=0;
+  const text=pattern.replace(/\{[^{}]*\}/g,()=>debug(args[i++]));
+  throw TypeError(span?text+" at byte "+span.lo:text);
+}
+export function assert_eq(left:ScalarType,right:ScalarType){
+  if(left!==right)span_bug(null,"incompatible scalar layouts {} and {}",left,right);
+}
+export function assert(ok:bool,pattern:string,left:ScalarType,op:BinOp,right:ScalarType){
+  if(!ok)span_bug(null,pattern,left,op,right);
 }

@@ -6,6 +6,8 @@ import {QueryStack} from "./query";
 import {TyCtxt} from "./thir-cx";
 import {thir_body} from "../output/rustc_mir_build/src/thir/cx/mod.partial";
 import {Builder} from "../output/rustc_mir_build/src/builder/expr/into.partial";
+import {KnownPanicsLint} from "../output/rustc_mir_transform/src/known_panics_lint.partial";
+import {Body,TyCtxt as LintContext} from "./known-panics";
 import {FunctionCx} from "../output/rustc_codegen_ssa/src/mir/block.partial";
 import {overflow_checks} from "../output/rustc_session/src/session.partial";
 import {CachedLlbb} from "./codegen";
@@ -64,7 +66,9 @@ function mirProvider(krate:LoweredCrate,sess:Session){
   for(const fn of krate.functions){
     if(String(fn.name)!=="main")throw SyntaxError("missing main");
     const {thir,expr}=thir_body(new TyCtxt(fn),fn.id.hir_id.owner.def_id);
-    return new Builder(thir,overflow_checks(sess)).build(expr);
+    const mir=new Builder(thir,overflow_checks(sess)).build(expr);
+    new KnownPanicsLint().run_lint(new LintContext(),new Body(mir,fn.id.hir_id));
+    return mir;
   }
   throw SyntaxError("missing main");
 }

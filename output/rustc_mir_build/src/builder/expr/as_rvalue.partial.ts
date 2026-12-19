@@ -42,6 +42,7 @@ export abstract class Builder<tcx> extends Base<tcx> {
             case "Tuple": {
                 let fields = new IndexVec<FieldIdx, Operand<tcx>>();
                 for (let f of expr.kind.fields) {
+                    this.record_tuple_borrow(expr.ty, f);
                     fields.push(unpack(b => block = b, this.as_operand(block, scope, f, LocalInfo.Boring, NeedsTemporary.Maybe)));
                 }
                 return BlockAnd.and(block, Rvalue.Aggregate(AggregateKind.Tuple, fields));

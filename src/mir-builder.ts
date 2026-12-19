@@ -48,6 +48,7 @@ export abstract class BuilderBase<tcx>{
   readonly source_scopes:SourceScopeData[]=[];
   source_scope=0;
   readonly var_indices=new Map<number,number>();
+  readonly shared_borrows:number[]=[];
   readonly var_debug_info:{name:string,value:Place<tcx>,source_info:SourceInfo,mode:number}[]=[];
   readonly variable_scopes=new Map<number,region.Scope>();
   private moved=new Set<number>();
@@ -67,6 +68,15 @@ export abstract class BuilderBase<tcx>{
     const index=this.var_indices.get(id.local_id.index());
     if(index===undefined || for_guard!==0)throw Error("missing MIR binding");
     return index;
+  }
+  // The compact fmt ABI stores values in the argument tuple. Rust's
+  // format_args! borrows each field, which matters to CanConstProp even
+  // if a later use is the first borrow of a local.
+  record_tuple_borrow(ty:string,field:ExprId){
+    if(ty!=="tuple")return;
+    let kind=this.thir.exprs.get(field).kind;
+    while(kind.tag==="Scope")kind=this.thir.exprs.get(kind.value).kind;
+    if(kind.tag==="VarRef")this.shared_borrows.push(this.var_local_id(kind.id,0));
   }
   private enter(region:Region){
     this.scopes.push_scope(region.region_scope,this.source_scope);
@@ -178,7 +188,8 @@ export abstract class BuilderBase<tcx>{
     const result=this.expr_into_dest(Place.from(0),start,expr);
     const ret=TerminatorKind.Return<tcx>();
     this.cfg.terminate(result.block,this.source_info(this.thir.exprs.get(expr).span),ret);
-    return {basic_blocks:this.cfg.into_basic_blocks(),local_decls:this.local_decls,var_debug_info:this.var_debug_info,source_scopes:this.source_scopes};
+    return {basic_blocks:this.cfg.into_basic_blocks(),local_decls:this.local_decls,var_debug_info:this.var_debug_info,
+      source_scopes:this.source_scopes,shared_borrows:this.shared_borrows};
   }
 }
 class Temp{constructor(public block:number,public value:number){}}

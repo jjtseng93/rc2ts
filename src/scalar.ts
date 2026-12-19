@@ -3,7 +3,8 @@ import {FloatTy,FloatTyImpl,IntTy,IntTyImpl,UintTy,UintTyImpl} from "../output/r
 // All current targets (aarch64 and x86_64) use 64-bit pointers.
 export const pointer_width=64;
 export class ScalarType {
-  constructor(readonly tag:"Int"|"Uint"|"Float"|"Bool"|"Other",readonly value:number,readonly width:number){}
+  constructor(readonly tag:"Int"|"Uint"|"Float"|"Bool"|"Other",readonly value:number,width:number){this.width=Number(width);}
+  readonly width:number;
   is_uint(v:UintTy){return this.tag==="Uint" && this.value===v;}
   is_int(v:IntTy){return this.tag==="Int" && this.value===v;}
   integer(){return this.tag==="Int" || this.tag==="Uint";}

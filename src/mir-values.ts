@@ -19,6 +19,7 @@ export class IndexVec<I extends number,T>{
 export type Place<tcx>=mir.Place<tcx>;
 export class LocalPlace<T>{
   constructor(readonly local:number,readonly projection:import("./mir").PlaceElem<T>[]){}
+  index(){return this.local;}
 }
 export const Place={
   from(local:number):Place<unknown>{return new LocalPlace(local,[]);},

@@ -21,6 +21,10 @@ export type PlaceElem<tcx>={tag:"Field",index:number,ty:string};
 export class SwitchTargets{
   private constructor(readonly values:number[],readonly targets:BasicBlock[]){}
   static static_if(value:number,then:BasicBlock,else_:BasicBlock){return new SwitchTargets([value],[then,else_]);}
+  target_for_value(value:bigint){
+    for(let i=0;i<this.values.length;i++)if(BigInt(this.values[i])===value)return this.targets[i];
+    return this.targets[this.values.length];
+  }
   as_static_if():[number,BasicBlock,BasicBlock]{return [this.values[0],this.targets[0],this.targets[1]];}
 }
 export type Const<tcx>={ty:string,value:string|ByteSymbol|null};
