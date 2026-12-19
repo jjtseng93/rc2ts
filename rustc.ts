@@ -10,7 +10,7 @@ import {depInfo,emitMir} from "./src/rustc-output";
 import {EarlyDiagCtxt, extensions} from "./src/session";
 import {invoke,Invocation} from "./src/driver-interface";
 import * as rustc from "./output/rustc/src/main.partial";
-import {build_session_options} from "./output/rustc_session/src/config.partial";
+import {build_session_options,opt_levels} from "./output/rustc_session/src/config.partial";
 
 const errorCodes="output/rustc_error_codes/src/error_codes";
 const help=`Usage: rustc [OPTIONS] INPUT
@@ -29,7 +29,7 @@ ${Bun.isStandaloneExecutable?"":"        --build-aot             Build a native 
         --edition YEAR          2015, 2018, 2021 or 2024
         --target TARGET         Select a supported target tuple
         --print INFO            crate-name, file-names, host-tuple, target-list or cfg
-    -O                          Equivalent to -C opt-level=2
+    -O                          Equivalent to -C opt-level=3
     -C, --codegen OPT[=VALUE]   Use -C help to list options
 
 Use - for standard input. Use --emit=llvm-ir=- to print IR.
@@ -38,12 +38,12 @@ const host=targetTriple(hostCfg())??process.arch+"-"+process.platform;
 const targets=["aarch64","x86_64"].flatMap(a=>["gnu","musl"].map(e=>a+"-unknown-linux-"+e));
 if(process.platform==="darwin")targets.push("aarch64-apple-darwin","x86_64-apple-darwin");
 
-function cfg(target:string,level:string){
+function cfg(target:string,debug_assertions:boolean){
   const [arch,vendor,os,env=""]=target.split("-");
   const values=[...hostCfg(arch,os==="apple"?"macos":os)].filter(x=>
     !x.startsWith("target_c_") && !x.startsWith("target_has_atomic_load_store") &&
     x!=="target_has_atomic" && !x.startsWith("target_vendor=") && !x.startsWith("target_env=") &&
-    (level==="0" || x!=="debug_assertions"));
+    (debug_assertions || x!=="debug_assertions"));
   values.push("target_abi=","target_vendor="+vendor,"target_env="+env);
   return values.map(x=>x.replace(/=(.*)$/,'="$1"')).sort().join("\n");
 }
@@ -141,17 +141,14 @@ async function cli(argv:string[]){
   for(const token of tokens){
     if(token.kind!=="option")continue;
     if(token.value==="")throw Error("missing argument for "+token.rawName);
-    if(!["emit","print","codegen"].includes(token.name) && seen.has(token.name))throw Error("option given more than once: "+token.rawName);
+    if(!["emit","print","codegen","O"].includes(token.name) && seen.has(token.name))throw Error("option given more than once: "+token.rawName);
     seen.add(token.name);
   }
   if(v.o && v["out-dir"])console.error("warning: ignoring --out-dir flag due to -o flag");
   const dir=v.o?undefined:v["out-dir"];
-  let level=v.O?"2":"0",extra="";
-  for(const opt of v.codegen??[]){
-    if(opt==="help"){console.log("-C opt-level=0|1|2|3|s|z\n-C extra-filename=SUFFIX");return;}
-    if(/^opt-level=[0123sz]$/.test(opt))level=opt.slice(-1);
-    else if(opt.startsWith("extra-filename="))extra=opt.slice(15);
-    else throw Error("unsupported codegen option: "+opt);
+  if(v.codegen?.includes("help")){
+    console.log("-C opt-level=0|1|2|3|s|z\n-C extra-filename=SUFFIX\n-C debug-assertions=yes|no\n-C overflow-checks=yes|no");
+    return;
   }
   if(v["crate-type"] && v["crate-type"]!=="bin")throw Error("only --crate-type=bin is supported");
   const target=v.target??host;
@@ -159,6 +156,11 @@ async function cli(argv:string[]){
   if(positionals.length>1)throw Error("multiple input filenames provided");
   const input=positionals[0];
   const request=new Invocation(emit,input,v.edition,v["crate-name"],v.o,dir);
+  for(const token of tokens){
+    if(token.kind!=="option")continue;
+    if(token.name==="O")request.opt_positions("O").push(token.index);
+    if(token.name==="codegen" && token.value!==undefined)request.opt_strs_pos("C").push(token.index,token.value);
+  }
   request.warn_unspecified_edition=argv.length===1 && !!input && !input.startsWith("-");
   if(tsOnly || v.print){
     request.options=build_session_options(new EarlyDiagCtxt(),request,!!input);
@@ -173,6 +175,7 @@ async function cli(argv:string[]){
   }
   const session=request.options;
   if(!session)throw Error("driver did not create a session");
+  const level=opt_levels[session.optimize],extra=session.cg.extra_filename;
   const emits=session.output_types.paths;
   const stem=input && input!=="-"?parse(input).name:"rust_out";
   const name=session.crate_name??stem.replaceAll("-","_");
@@ -182,7 +185,7 @@ async function cli(argv:string[]){
     for(const what of v.print){
       if(what==="host-tuple")console.log(host);
       else if(what==="target-list")console.log(targets.slice().sort().join("\n"));
-      else if(what==="cfg")console.log(cfg(target,level));
+      else if(what==="cfg")console.log(cfg(target,session.debug_assertions));
       else if(!input)throw Error("no input filename given");
       else if(what==="crate-name")console.log(name);
       else if(what==="file-names")console.log(v.o?basename(v.o):base+extensions.get("link"));

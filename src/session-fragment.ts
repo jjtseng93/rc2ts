@@ -1,3 +1,4 @@
+import {optLevels} from "./session-codegen-fragment";
 import {resolve} from "node:path";
 import {groupEnd,rustTokens} from "./rust";
 import {item,parts,top} from "./fragment";
@@ -57,6 +58,7 @@ export async function outputFragment(source?:string){
 
 export async function configFragment(source?:string){
   const file="rustc_session/src/config",t=await fragmentSource(file,source);
+  const levels=optLevels(t);
   const parse=item(t,"fn","parse_output_types"),split=item(t,"fn","split_out_file_name");
   const b=parse.body,match=split.body;
   const outer=top(b,"{"),loop=top(b,"{",outer+1),inner=top(b,"{",loop+1);
@@ -79,6 +81,9 @@ export async function configFragment(source?:string){
     ["crate_name",/^matches\.opt_str\("[\w-]+"\)$/],
     ["unstable_opts",/^UnstableOptions::build\(early_dcx,matches,&mutcollected_options\)$/],
     ["output_types",/^parse_output_types\(early_dcx,&unstable_opts,matches\)$/],
+    ["cg",/^CodegenOptions::build\(early_dcx,matches,&mutcollected_options\)$/],
+    ["opt_level",/^parse_opt_level\(early_dcx,matches,&cg\)$/],
+    ["debug_assertions",/^cg\.debug_assertions\.unwrap_or\(opt_level==OptLevel::No\)$/],
   ]);
   let cursor=0;
   for(const [name,pattern] of bindings){
@@ -88,14 +93,19 @@ export async function configFragment(source?:string){
     selected.push(...build.body.slice(i-(build.body[i-1]==="mut"?2:1),end+1));
     lines.push("    const "+name+" = "+rhs.replace("parse_crate_edition","s.parse_crate_edition")
       .replace("UnstableOptions::build(early_dcx,matches,&mutcollected_options)","new s.UnstableOptions()")
-      .replace("&unstable_opts","unstable_opts").replaceAll(",",", ")+";");
+      .replace("CodegenOptions::build(early_dcx,matches,&mutcollected_options)","s.CodegenOptions.build(early_dcx,matches)")
+      .replace("cg.debug_assertions.unwrap_or(opt_level==OptLevel::No)","cg.debug_assertions ?? (opt_level === OptLevel.No)")
+      .replace("&cg","cg").replace("&unstable_opts","unstable_opts").replaceAll(",",", ")+";");
     cursor=end+1;
   }
   const fields=parts(build.body.slice(top(build.body,"Options",cursor)+2,-1))
-    .filter(f=>f.length===1 && bindings.has(f[0])).flat();
+    .filter(f=>f.length===1 && bindings.has(f[0]) || f.join("")==="optimize:opt_level")
+    .map(f=>f.join(""));
   requireShape(new Set(fields).size===bindings.size,"Options");
   const projection=[...build.head,"{",...selected,"Options","{",fields.join(","),"}","}"];
   const ts=`import * as s from "../../../src/session";
+
+${levels.ts}
 
 export function build_session_options(early_dcx: s.EarlyDiagCtxt, matches: s.Matches, has_input: boolean) {
 ${lines.join("\n")}
@@ -130,7 +140,7 @@ function split_out_file_name(arg: string): [string, s.OutFileName] {
     return [kind, s.OutFileName.Real(path)];
 }
 `;
-  return fragmentResult(file,[...projection,...parse.tokens,...split.tokens].join(" "),ts);
+  return fragmentResult(file,[...levels.rust,...projection,...parse.tokens,...split.tokens].join(" "),ts);
 }
 
 if(import.meta.main){

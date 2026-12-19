@@ -4908,3 +4908,9 @@ f32、f64 各抽驗 256 個值，含次正規值、最大有限值、二的冪�
 原本的 --emit=mir 只列宣告和呼叫，未顯示一般賦值、條件分支與檢查。從 pretty.rs 取出 MirWriter、作用域樹、名稱、基本區塊、終結指令標頭及後繼標籤。從 terminator.rs 的 fmt_assert_args 擷取對應格式，保留溢位訊息中的運算元。主機端補齊 Debug 輸出、縮排、位元組字串、來源資訊和格式化介面。顯示目前的 built MIR，區塊和暫存變數編號可能與原版最佳化後的輸出不同。
 
 最小基本區塊與標籤投影 45.30%，補上作用域樹、宣告和來源位置後 62.76%，terminator 68.08%。兩個產物及整合入口均為 0 causes。14 項相關測試通過，涵蓋 UTF-8 遮蔽、跨寬度位移與短路分支。另修正 impl 搜尋，避免把 fmt::Write 中的名稱當成 fn fmt。
+
+## Phase 2 · 最佳化與溢位檢查選項
+
+上游 config.rs 的 -O 對應 Aggressive，即 -C opt-level=3。原本 CLI 寫成 2，且僅傳給 Clang。改由收錄的 rustc_session 依最後一個旗標決定最佳化，debug-assertions 在未指定時隨 opt-level=0 開啟，overflow-checks 未指定時跟隨 debug-assertions。顯式開關優先。預設值與 CLI、MIR、cfg 及 Clang 共用同份編譯設定。除零和帶號最小值除以 -1 仍保留防護。
+
+options.rs 62.99%，session.rs 60.21%，config.rs 62.01%。driver 起初在 Invocation 的 super 初始化有兩個 causes，改為按需收集參數位置。三個產物、driver 和編譯器均 0 causes。24 項測試 220 個斷言通過，實測最佳化下 i8 環繞成 -128 及強制檢查時結束狀態 101。

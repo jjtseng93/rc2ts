@@ -84,7 +84,7 @@ export class DriverSession {
   get psess(){return this.session.psess;}
   private readonly diagnostics=new DriverDiagnostics();
   constructor(readonly config:Config){
-    this.session=new Session({input:CompilerInput.File(config.input.input??"")});
+    this.session=new Session({input:CompilerInput.File(config.input.input??"")},config.opts);
   }
   dcx(){return this.diagnostics;}
   finish_diagnostics(){this.config.input.events.push("finish_diagnostics");}

@@ -1,3 +1,5 @@
+import {UnstableOptions,CodegenOptions} from "./session";
+export type {bool} from "./compat";
 import {ParseSess} from "./parse-compat";
 import {Parser} from "../output/rustc_parse/src/parser/item.partial";
 import type {Crate} from "../output/rustc_ast/src/ast.partial";
@@ -16,12 +18,14 @@ export class CompilerInput {
   file_name(_sess:Session) {return this.file;}
 }
 
+type SessionOptions={unstable_opts:UnstableOptions,cg:CodegenOptions,debug_assertions:boolean};
 export class Session {
   dcx(){return new Diagnostics();}
   readonly psess=new ParseSess();
-  readonly opts={unstable_opts:{crate_attr:[] as string[]}};
   readonly timings=new Map<string,number>();
-  constructor(readonly io:{input:CompilerInput}) {}
+  constructor(readonly io:{input:CompilerInput},readonly opts:SessionOptions={
+    unstable_opts:new UnstableOptions(),cg:new CodegenOptions(),debug_assertions:true
+  }) {}
   async time<T>(label:string,run:()=>Promise<T>):Promise<T> {
     const start=performance.now();
     try {return await run();}
