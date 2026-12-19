@@ -74,15 +74,46 @@ class RecordDef {
 function fieldIndex(def:RecordDef,name:string){
   let i=0;for(const key of def.fields.keys()){if(key===name)return i;i++;}return -1;
 }
-class Place {
-  fields=new Map<string,Place>();
+import {decodeRustString} from "./unescape";
+function boundary(text:string,byte:number){
+  let at=0;
+  for(let i=0;i<text.length;){
+    if(at===byte)return i;
+    const cp=text.codePointAt(i)!;
+    at+=cp<128?1:cp<2048?2:cp<65536?3:4;
+    i+=cp>65535?2:1;
+  }
+  return at===byte?text.length:-1;
+}
+class LocalPlace {
+  text?:string;
+
+  isBoundary(n:number){if(this.text===undefined)throw TypeError("expected str");return boundary(this.text,n)>=0;}
+  len(){return this.text===undefined?this.fields.size:Buffer.byteLength(this.text);}
+  fields=new Map<string,LocalPlace>();
   moved=false;
   copy=true;
   constructor(readonly name:string,readonly type="",readonly mutable=false){}
-  field(key:string):Place{
+  recordName(){return this.type;}
+  read(){
+    if(this.fields.size)throw SyntaxError("expected scalar field of "+this.name);
+    return this.text===undefined?this.name:String(JSON.stringify(this.text));
+  }
+  dereference(referent:LocalPlace|undefined,explicit:boolean,unsafe:boolean,write:boolean):LocalPlace{
+    if(this.moved)throw SyntaxError("E0382 use of moved value");
+    if(referent){
+      if(this.type==="ptr"&&(!explicit||!unsafe))throw SyntaxError("E0133 raw pointer dereference");
+      if(write&&!this.mutable)throw SyntaxError("E0594 shared reference");
+      if(write&&!explicit)throw SyntaxError("cannot reassign reference");
+      return referent;
+    }
+    if(explicit)throw SyntaxError("E0614 expected pointer");
+    return this;
+  }
+  field(key:string):LocalPlace{
     if(this.moved)throw SyntaxError("E0382 use of moved value");
     const field=this.fields.get(key);
-    if(!field)throw SyntaxError("E0609 unknown field "+key);
+    if(!(field instanceof LocalPlace))throw SyntaxError("E0609 unknown field "+key);
     return field;
   }
 }
@@ -96,7 +127,10 @@ class Aggregates {
   readonly defs=new Map<string,RecordDef>();
   readonly cx=new LayoutCx();
   readonly types=new Map<string,LayoutTy>();
-  readonly locals=new Map<string,Place>();
+  refs=new Map<LocalPlace,LocalPlace>();
+  unsafeDepth=0;
+  helpers="";
+  locals=new Map<string,LocalPlace>();
   private seq=0;
   private prefix="__place";
   code="";
@@ -209,17 +243,111 @@ class Aggregates {
       this.block(body);
       this.code+="}\n";
     }
-    return this.code;
+    return this.helpers+this.code;
   }
   // Scalar replacement for local, non-escaping places. A constructor's
   // expressions execute once, in source order, regardless of memory order.
-  bind(name:string,rhs:string[],mut:boolean,annotation:string[]=[]):Place{
+  view(rhs:string[]):LocalPlace{
+    const start=rhs[0]==="&"?1:0;
+    const base=this.locals.get(rhs[start]);
+    if(!(base instanceof LocalPlace)||base.moved)throw SyntaxError("E0382 unavailable slice");
+    if(!rhs[start+1])return base;
+    const range=this.g.body(rhs[start+1]);
+    const dots=range.indexOf("..");
+    const len=base.len();
+    const lo=dots===0?0:Number(range[0]),hi=dots===range.length-1?len:Number(range[dots+1]);
+    if(dots<0||dots>1||range.length>dots+2||!Number.isInteger(lo)||!Number.isInteger(hi)||lo<0||lo>hi||hi>len)
+      throw RangeError("slice bounds");
+    const p=new LocalPlace("",base.text===undefined?"slice":"str");
+    if(base.text!==undefined){
+      const a=boundary(base.text,lo),b=boundary(base.text,hi);
+      if(a<0||b<0)throw RangeError("not a UTF-8 char boundary");
+      p.text=base.text.slice(a,b);
+    }else{
+      for(let i=lo;i<hi;i++)p.fields.set(String(i-lo),base.field(String(i)));
+    }
+    return p;
+  }
+  loop(head:string[],body:string[]){
+    const sep=head.indexOf("in");
+    const name=head[sep-1];
+    const view=this.view(head.slice(sep+1));
+    if(!(view instanceof LocalPlace))throw TypeError("slice");
+    if(view.type!=="slice"&&view.type!=="array")throw TypeError("for requires an array or slice");
+    if(view.fields.size===0)return;
+    const args:string[]=[],params:string[]=[],arms:string[]=[];
+    const pick=this.fresh(),idx=this.fresh();
+    const first=view.field("0");
+    if(!(first instanceof LocalPlace))throw TypeError("slice element");
+    const type=String(first.type||"i32");
+    for(const field of view.fields.values()){
+      if(!(field instanceof LocalPlace))throw TypeError("slice element");
+      if((field.type||"i32")!==type||field.fields.size)throw TypeError("expected homogeneous scalars");
+      const n=args.length;
+      args.push(field.name);
+      params.push("a"+n+":"+type);
+      arms.push((n===view.fields.size-1?"_":String(n))+" => a"+n);
+    }
+    // The synthetic selector is private to this bounded loop. The last
+    // arm can only be taken at len-1. No out-of-range user index enters it.
+    this.helpers+="fn "+pick+"(index:usize,"+params.join(",")+")->"+type+" { match index { "+arms.join(",")+" } }\n";
+    this.code+="let mut "+idx+":usize=0; while "+idx+" < "+args.length+" {\n";
+    this.code+="let "+name+" = "+pick+"("+idx+","+args.join(",")+");\n";
+    this.code+=idx+" = "+idx+" + 1;\n";
+    const saved=this.locals;
+    this.locals=new Map<string,LocalPlace>();
+    for(const [key,value] of saved)this.locals.set(key,value);
+    this.locals.set(name,new LocalPlace(name,type));
+    this.block(body);
+    this.locals=saved;
+    this.code+="}\n";
+  }
+  bind(name:string,rhs:string[],mut:boolean,annotation:string[]=[]):LocalPlace{
+    if(rhs[0].startsWith("[")&&rhs.length===1){
+      const p=new LocalPlace(name,"array",mut);
+      const parts=split(this.g.body(rhs[0]));
+      const spec=annotation[0]?split(this.g.body(annotation[0]),";"):[];
+      if(spec.length&&Number(spec[1]?.[0])!==parts.length)throw SyntaxError("array length");
+      for(const part of parts){
+        const field=this.bind(this.fresh(),part,mut,spec[0]);
+        if(!(field instanceof LocalPlace))throw TypeError("array element");
+        p.fields.set(String(p.fields.size),field);
+        p.copy=p.copy&&field.copy;
+      }
+      return p;
+    }
+    if(rhs.length===1&&rhs[0].startsWith('"')){
+      const p=new LocalPlace(name,"str");
+      p.text=decodeRustString(rhs[0].slice(1,-1));
+      return p;
+    }
+    if(rhs[0]==="&"&&rhs[2]?.startsWith("["))return this.view(rhs);
+    if(rhs[0]==="&"){
+      let i=1;
+      const raw=rhs[i]==="raw";
+      if(raw)i++;
+      const writable=rhs[i]==="mut";
+      if(writable||raw&&rhs[i]==="const")i++;
+      let target=this.locals.get(rhs[i++]);
+      if(!(target instanceof LocalPlace)||target.moved)throw SyntaxError("unavailable borrow");
+      while(rhs[i]==="."){
+        if(!(target instanceof LocalPlace))throw TypeError("borrow");
+        target=target.field(rhs[i+1]);
+        i+=2;
+      }
+      if(!(target instanceof LocalPlace)||i!==rhs.length)throw SyntaxError("unsupported borrow");
+      if(writable&&!target.mutable)throw SyntaxError("E0596 immutable borrow target");
+      const ref=new LocalPlace(name,raw?"ptr":"ref",writable);
+      this.refs.set(ref,target);
+      ref.copy=raw||!writable;
+      return ref;
+    }
     const def=this.defs.get(rhs[0]);
     const group=def?rhs[1]:rhs[0];
     const tuple=group.startsWith("(")&&this.g.body(group).includes(",");
     if(def||tuple){
       if(rhs.length!==(def?2:1))throw SyntaxError("unsupported constructor expression");
-      const p=new Place(name,def?.name??"tuple",mut);
+      const p=new LocalPlace(name,def?.name??"tuple",mut);
       const layout=def?this.cx.layout_of(this.ty([def.name])):undefined;
       let index=0;
       for(const part of split(this.g.body(group))){
@@ -235,13 +363,13 @@ class Aggregates {
       }
       if(def&&def.fields.size!==p.fields.size)throw SyntaxError("E0063 missing fields");
       p.copy=def?def.copy:true;
-      for(const field of p.fields.values())if(!field.copy)p.copy=false;
+      for(const field of p.fields.values())if(!(field instanceof LocalPlace)||!field.copy)p.copy=false;
       return p;
     }
     const type=annotation[0]??"";
     const text=this.expr(rhs);
     this.code+="let "+(mut?"mut ":"")+name+(type?":"+type:"")+" = "+text+";\n";
-    return new Place(name,type,mut);
+    return new LocalPlace(name,type,mut);
   }
   expr(tokens:string[]):string{
     let out="";
@@ -257,12 +385,28 @@ class Aggregates {
       if(t==="offset_of"&&tokens[i+1]==="!"){
         out+=this.query(t,this.g.body(tokens[i+=2]))+"usize ";continue;
       }
+      const deref=t==="*"&&(i===0||["=","+","-","*","/",",","return"].includes(tokens[i-1]));
+      if(deref)t=tokens[++i];
       let place=this.locals.get(t);
-      if(place){
-        if(place.moved)throw SyntaxError("E0382 use of moved value");
+      if(place instanceof LocalPlace){
+        place=place.dereference(this.refs.get(place),deref,this.unsafeDepth>0,tokens[i+1]==="=");
+        if(tokens[i+1]?.startsWith("[")){
+          const key=this.g.body(tokens[++i]);
+          if(key.length!==1||!Number.isInteger(Number(key[0])))throw SyntaxError("expected constant index");
+          place=place.field(key[0]);
+        }
         while(tokens[i+1]==="."){
+          if(!(place instanceof LocalPlace))throw TypeError("field");
           const key=tokens[i+=2];
-          const method=this.defs.get(place.type)?.methods.get(key);
+          if((key==="len"||key==="is_char_boundary")&&tokens[i+1]?.startsWith("(")){
+            const args=this.g.body(tokens[++i]);
+            if(key==="len"&&!args.length)out+=place.len()+"usize ";
+            else if(key==="is_char_boundary"&&args.length===1&&Number.isInteger(Number(args[0])))
+              out+=(place.isBoundary(Number(args[0]))?"true ":"false ");
+            else throw SyntaxError("slice method");
+            place=undefined;break;
+          }
+          const method=this.defs.get(place.recordName())?.methods.get(key);
           if(method&&tokens[i+1]?.startsWith("(")){
             if(this.g.body(tokens[++i]).length)throw SyntaxError("method arguments");
             const old=this.locals.get("self");
@@ -273,21 +417,32 @@ class Aggregates {
           }
           place=place.field(key);
         }
-        if(!place)continue;
-        if(place.fields.size)throw SyntaxError("expected scalar field of "+t);
-        t=place.name;
+        if(!(place instanceof LocalPlace))continue;
+        t=place.read();
       }
       const group=this.g.nodes.get(t);
       if(group){
         const open=t[0];
         t=open+this.expr(group)+(open==="("?")":open==="["?"]":"}");
       }
-      out+=t+" ";
+      out+=String(t)+" ";
     }
     return out;
   }
   block(list:string[]){
     for(let i=0;i<list.length;){
+      if(list[i]==="unsafe"){
+        this.unsafeDepth++;
+        this.block(this.g.body(list[i+1]));
+        this.unsafeDepth--;
+        i+=2;continue;
+      }
+      if(list[i]==="for"){
+        let j=i+1;
+        while(j<list.length&&!list[j].startsWith("{"))j++;
+        this.loop(list.slice(i,j),this.g.body(list[j]));
+        i=j+1;continue;
+      }
       const stop=list.indexOf(";",i);
       const stmt=list.slice(i,stop<0?list.length:stop);
       i=stop<0?list.length:stop+1;
@@ -299,15 +454,20 @@ class Aggregates {
         const spec=stmt.slice(mut?4:3,eq);
         const p=this.bind(name,stmt.slice(eq+1),mut,spec);
         this.locals.set(name,p);
+      }else if(stmt[1]==="+="||stmt[1]==="-="){
+        this.code+=stmt[0]+" = "+stmt[0]+" "+stmt[1][0]+" ("+this.expr(stmt.slice(2))+");";
       }else this.code+=this.expr(stmt)+(stop<0?"":";\n");
     }
   }
 }
 
 export function lowerAggregates(source:string){
-  if(!source.includes("main")||!source.includes("struct"))return source;
+  if(!source.includes("main")||!source.includes("struct")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&"))return source;
   const groups=new Groups(source);
   const root=groups.root;
-  if(!root.includes("struct")||root[root.indexOf("main")-1]!=="fn")return source;
+  if(root[root.indexOf("main")-1]!=="fn")return source;
+  let active=root.includes("struct");
+  for(const tokens of groups.nodes.values())for(const token of tokens)if(token.startsWith("[")||token==="is_char_boundary"||token==="&")active=true;
+  if(!active)return source;
   return new Aggregates(groups,source).run();
 }

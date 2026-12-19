@@ -38,3 +38,21 @@ test("repr(C) offsets stay in declaration order, initializers run in source orde
       println!("{} {} {}", std::mem::size_of::<Header>(), std::mem::align_of::<Header>(), std::mem::offset_of!(Header, length));
     }`,"21\n📦 7 42 5\n12 4 4\n");
 });
+
+test("borrowed slice iteration, byte boundaries and emoji",async()=>{
+  const source=await Bun.file("examples/slices.rs").text();
+  const ir=await execute(source,"3 42 🌱\n10 true false\n");
+  expect(ir).toContain("br i1");
+  expect(ir).toContain('call i32 @"crate::twice"');
+});
+test("mutable and raw aliases refer to the same local",async()=>{
+  await execute(await Bun.file("examples/pointers.rs").text(),"18\n");
+});
+test("reject partial UTF-8 scalars, invalid ranges and unsafe dereferences",()=>{
+  for(const [stmt,err] of [
+    ['let t="🌱";let s=&t[0..2];',"UTF-8"],
+    ["let a=[1,2];let s=&a[2..3];","bounds"],
+    ["let mut x=2;let p=&raw mut x;*p=0;","E0133"],
+    ["let mut x=2;let p=&x;*p=0;","E0594"]
+  ])expect(()=>translate("fn main(){"+stmt+"}")).toThrow(err);
+});

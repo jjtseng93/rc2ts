@@ -5114,3 +5114,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - **已接通**。兩條入口共用 `src/aggregate.ts`，由上游 lexer 讀出 token，將固定欄位拆成區域變數，再交給原有的 TS 翻譯器或 rustc parser → MIR → LLVM。保留建構式求值順序，欄位位置使用目標布局。這會改變中間原始碼位置，錯誤訊息尚未映回原始 byte span。此橋接層未計作完整 rustc parser 或 MIR 翻譯。
 - **AOT 整合**。獨立測試通過的 Array.sort 回呼放入整個編譯器會造成大量型別推斷退化，改以對齊分組穩定排序，LayoutData 統一用具名類別。原始碼的 UTF-8 位元組位置和 JS 索引分開遞增，避免每個 token 重複解碼。
 - **驗證**。`tests/phase4.test.ts` 比對兩種輸出。工具鏈實測 repr(C) 的 u8、u32、u16 欄位大小 12、對齊 4、第二欄偏移 4。JIT、獨立 AOT 的 TS 和 LLVM IR 各自逐位元相同，執行結果與原版 rustc 相符。
+
+### Phase 4 · 切片與指標
+
+- **已接通**。固定陣列的借用切片用常值範圍建立，使用有界 while 與純量選取函式走訪，元素初始化只執行一次。這條路徑適合短陣列，尚未涵蓋任意執行期下標或通用迭代器。UTF-8 的 len 以 Buffer.byteLength 計，字串常值切片及 is_char_boundary 以 Rust 位元組位置判斷。無效的常值範圍在編譯階段報錯。
+- **最小記憶體路徑**。以區域 place 的身分保留借用關係，`&mut` 和 `&raw mut` 的解參照寫回同一個 MIR local。原始指標必須在 unsafe 區塊解參照。尚無任意位址運算、跨函式指標 ABI、完整借用檢查或指標 provenance。
+- **驗證**。slices、pointers 的 JIT / 獨立 AOT × TS / LLVM IR 與原版結果相同。已加入 Android 隔離驗收腳本。
