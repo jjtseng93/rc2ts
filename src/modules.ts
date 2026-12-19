@@ -7463,9 +7463,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             return ref && visible(ref,scope);
           }));
     };
-    const joined=owner(resolve(file))?.fragments?.includes(resolve(file));
+    const directOwner=owner(resolve(file));
+    const crate=dynamic?.owner.crate ?? directOwner;
+    const joined=directOwner?.fragments?.includes(resolve(file));
     const prelude=aliases && managed && sysroot.size>0;
-    if (joined || prelude || (aliases && managed)) resolveItems.implicitType=(name,nested,trait)=>{
+    // A directory can also be a batch of standalone inputs. Without a
+    // crate there is no implicit import to discover for a scalar signature.
+    if (crate && (joined || prelude || (aliases && managed))) resolveItems.implicitType=(name,nested,trait)=>{
       if (nested.length) return;
       const standardName=prelude && name!=="Option" && /^[A-Z]/.test(name);
       const scope=scopeAt(nested);
@@ -7786,7 +7790,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const found=parts.length===1 ? base : member(base,parts[1],new Set());
       if (found?.def===definition && visible(found,scope)) return found.variant;
     };
-    const crate=dynamic?.owner.crate ?? owner(resolve(file));
     if(crate)resolveItems.binaryRoot=crate.entry===resolve(file) &&
       (builds.has(crate.entry) || crate.target==="standalone" || (!crate.target && !!crate.binary));
     resolveItems.cfg = crate?.cfg ?? flags;

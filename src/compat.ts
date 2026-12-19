@@ -1,4 +1,5 @@
 export { AtomicU32, AtomicU64, Ordering } from "./atomics";
+export { default as $displayFloat } from "./display-float";
 
 // Rust char is one Unicode scalar, which can span two UTF-16 code units.
 export type char = string;
@@ -18,6 +19,7 @@ export const u128 = {
     return BigInt.asUintN(128, lhs - rhs);
   },
 };
+export type f32 = number;
 export type f64 = number;
 export type u32 = number;
 export type c_uint = u32;
@@ -70,6 +72,33 @@ function floatPower(base:f64,exp:f64):f64 {
   // Rust's powf returns 1 for 1^NaN and for (-1)^(±infinity).
   if (base===1 || (base===-1 && (exp===Infinity || exp===-Infinity))) return 1;
   return Math.pow(base,exp);
+}
+
+function i32Power(base:i32,exp:u32):i32 {
+  if (base< -0x8000_0000 || base>0x7fff_ffff) throw new RangeError("expected i32 base");
+  const result=integerPower(base,exp);
+  if (result< -0x8000_0000 || result>0x7fff_ffff) throw new RangeError("i32 power overflow");
+  return result;
+}
+
+// AOT can resolve these calls statically and eliminate the short-lived
+// receivers. The prototype methods below share the same calculations.
+export function i32(value:i32) {
+  return {value,pow(exp:u32) { return i32Power(this.value,exp); }};
+}
+
+export function f64(value:f64) {
+  return {value,
+    powi(exp:i32) { return floatPowerInt(this.value,exp); },
+    powf(exp:f64) { return floatPower(this.value,exp); },
+  };
+}
+
+export function f32(value:f32) {
+  return {value:Math.fround(value),
+    powi(exp:i32) { return Math.fround(floatPowerInt(this.value,exp)); },
+    powf(exp:f32) { return Math.fround(floatPower(this.value,Math.fround(exp))); },
+  };
 }
 
 // Keep the keys literal so Bun AOT can check each addition. Never override

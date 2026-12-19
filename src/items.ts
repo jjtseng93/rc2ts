@@ -694,7 +694,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("str");
       return name;
     }
-    if ((inSignature || name==="i8") && !bindings.has(name) && !importedType && ["i8","i16","i32","i64","u128","f64"].includes(name)) {
+    if ((inSignature || name==="i8") && !bindings.has(name) && !importedType && ["i8","i16","i32","i64","u128","f32","f64"].includes(name)) {
       imports.add("type "+name);
       return name;
     }
@@ -3336,15 +3336,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const lookup=importedCases(startFn,name,params,result);
     if (lookup) return lookup;
     const simple=signature && scalarBlock(tokens,pos,{source,signatures,params:paramsByName,mutable,result,
+      sharedRuntime:!!resolveUse.compatPath && !Bun.isStandaloneExecutable,
       standard:id=>!bindings.has(id) && (resolveUse.binaryRoot===undefined ? !typeGlobs.length :
         !!resolveUse.standardPrelude?.(nested,[id],typeGlobs))});
     if(simple && signature && priorImports){
       pos=simple.end;
+      for(const helper of simple.helpers)prelude.add(helper);
+      for(const ty of simple.runtime){
+        imports.delete("type "+ty);
+        imports.add(ty);
+        prelude.delete("type "+ty+" = number;");
+      }
       // Primitive-only functions need no runtime compatibility module.
       // Preserve imports that another item in this module already used.
       const types=new Set([...simple.aliases,...signature.params,result]);
       for(const ty of types){
-        if(ty==="()" || priorImports.has("type "+ty) || priorImports.has(ty))continue;
+        if(ty==="()" || simple.runtime.has(ty) || priorImports.has("type "+ty) || priorImports.has(ty))continue;
         if(bindings.has(ty))throw new SyntaxError("純量型別名稱被遮蔽 "+ty);
         imports.delete("type "+ty);
         if(ty==="str")imports.delete(ty);
@@ -5370,11 +5377,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   items.push(...after);
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
   // A runtime import also supplies the matching type in TypeScript.
-  for (const name of ["Vec","str"]) if (imports.has(name)) imports.delete("type "+name);
+  for (const name of ["Vec","str","i32","f32","f64"]) if (imports.has(name)) imports.delete("type "+name);
   for (const item of imports){
     const id=item.replace(/^type /,"");
     if(id==="str")prelude.delete("type str = string;");
-    else if(/^[iu](?:8|16|32|size)$/.test(id))prelude.delete("type "+id+" = number;");
+    else if(/^(?:[iu](?:8|16|32|size)|f32|f64)$/.test(id))prelude.delete("type "+id+" = number;");
   }
   if (directives.stringImports) {
     const helpers=[...imports].filter(n=>["str","type str","type usize","type bool","type char"].includes(n));

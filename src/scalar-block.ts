@@ -1,16 +1,22 @@
 import {integerText} from "./package-constants";
 import {identifierName,identifierToken,rustTokens,tsName} from "./rust";
 import {decodeRustString} from "./unescape";
+import {floatValue} from "./float-literal";
+import displayFloat from "./display-float";
+import displaySource from "./display-float" with {type:"text"};
 
 // Scalar expressions shared by declarations, calls, assignments, macro
 // arguments and tail expressions. Never splice unparsed Rust into JavaScript.
-type Value={code:string;type:string;constant?:number;simple?:boolean};
+type Value={code:string;type:string;constant?:number;simple?:boolean;decimal?:string;asSingle?:()=>Value};
 type Binding=Value & {mutable:boolean};
 export type ScalarSignature={params:string[];result:string};
 const integer=/^(?:[iu](?:8|16|32|size)|integer)$/;
-const scalar=(ty:string)=>(ty!=="integer" && integer.test(ty)) || ["bool","str","char"].includes(ty);
+const floating=(ty:string)=>ty==="f32" || ty==="f64" || ty==="float";
+const scalar=(ty:string)=>(ty!=="integer" && integer.test(ty)) ||
+  ["f32","f64","bool","str","char"].includes(ty);
 const nameOf=(word:string)=>identifierName(word).normalize("NFC");
-const globals=new Set(["console","Math","Number","BigInt","process","globalThis","Infinity","NaN","undefined"]);
+const globals=new Set(["console","Math","Number","BigInt","process","globalThis","Infinity","NaN","undefined",
+  "i32","f32","f64","RangeError","Object","String"]);
 const keywords=new Set("as break const continue crate else enum extern false fn for if impl in let loop match mod move mut pub ref return self Self static struct super trait true type unsafe use where while async await dyn".split(" "));
 export function scalarName(name:string){
   return globals.has(name) || keywords.has(name) || /^(?:yield|implements|private|protected|public|import|export|this|try|finally|catch|super|switch)$/.test(name)
@@ -53,6 +59,7 @@ const precedence=new Map([
 
 type Options={
   source?:string;
+  sharedRuntime:boolean;
   signatures:ReadonlyMap<string,ScalarSignature>;
   params:ReadonlyMap<string,string>;
   mutable:ReadonlySet<string>;
@@ -71,6 +78,7 @@ function render(tokens:string[],start:number,options:Options){
   const {source,signatures,params,mutable,result,standard}=options;
   if(tokens[start]!=="{" || (result!=="()" && !scalar(result)))return;
   const aliases=new Set<string>();
+  const runtime=new Set<string>(),helpers=new Set<string>();
   let scope=new Map<string,Binding>();
   let occupied=new Set([...signatures.keys()].map(scalarName));
   const versions=new Map<string,number>();
@@ -136,15 +144,21 @@ function render(tokens:string[],start:number,options:Options){
     if(a===b)return a;
     if(integer.test(a) && b==="integer")return a;
     if(integer.test(b) && a==="integer")return b;
+    if(floating(a) && b==="float")return a;
+    if(floating(b) && a==="float")return b;
     return fail("型別不符 "+a+" 與 "+b);
   }
   function checkRange(value:Value,type=value.type){
     const n=value.constant;
     if(n===undefined || !integer.test(type) || type==="integer")return;
+    const [low,high]=bounds(type);
+    if(!Number.isSafeInteger(n) || n<low || n>high)fail("整數超出 "+type+" 範圍");
+  }
+  function bounds(type:string){
     const width=type.endsWith("size")?64:Number(type.slice(1));
     const signed=type.startsWith("i");
     const limit=2**(signed?width-1:width);
-    if(n<(signed?-limit:0) || n>=limit)fail("整數超出 "+type+" 範圍");
+    return [signed?-limit:0,limit-1];
   }
   function stringLiteral(){
     const token=peek(),raw=/^r(#{0,255})"/.exec(token);
@@ -161,21 +175,65 @@ function render(tokens:string[],start:number,options:Options){
       throw error;
     }
   }
+  function single(value:Value):Value{
+    if(value.type==="f32")return value;
+    if(value.asSingle)return value.asSingle();
+    const constant=value.decimal!==undefined?floatValue(value.decimal,32):
+      value.constant===undefined?undefined:Math.fround(value.constant);
+    if(value.simple && Number.isFinite(value.constant) && !Number.isFinite(constant))
+      fail("浮點常值超出範圍");
+    // A decimal which rounds to the exact midpoint in f64 can land on
+    // the wrong side in JS. Emit the corrected f32 only in that case.
+    if(value.decimal!==undefined && constant!==undefined && constant!==Math.fround(value.constant!))
+      return {code:String(constant),type:"f32",constant,simple:true};
+    if(constant!==undefined && Object.is(constant,value.constant))return {...value,type:"f32"};
+    return {code:"Math.fround("+value.code+")",type:"f32",constant};
+  }
+  function coerce(value:Value,type:string):Value{
+    const resolved=unify(type,value.type);
+    checkRange(value,resolved);
+    return resolved==="f32"?single(value):{...value,type:resolved};
+  }
+  function unary(op:string,value:Value):Value{
+    if(op==="-" ? (!integer.test(value.type) && !floating(value.type)) || value.type.startsWith("u") : value.type!=="bool")
+      fail("不支援一元運算 "+op+value.type);
+    return {type:value.type,code:op+(value.code.startsWith("-")?" ":"")+value.code,
+      constant:value.constant===undefined?undefined:-value.constant,
+      asSingle:value.type==="float"?()=>unary(op,single(value)):undefined};
+  }
   function primary():Value{
+    const token=peek();
+    if(take("-") || take("!"))return unary(token,primary());
+    // Postfix calls bind more tightly than prefix operators in Rust.
+    let value=atom();
+    while(peek()==="." && ["pow","powi","powf"].includes(peek(1))){
+      expect(".");
+      const method=ident();
+      expect("(");
+      const exp=expression();
+      take(",");
+      expect(")");
+      value=power(value,method,exp);
+    }
+    return value;
+  }
+  function atom():Value{
     const token=peek();
     if(take("(")){
       const value=expression();
       expect(")");
       return {...value,code:"("+value.code+")"};
     }
-    if(take("-") || take("!")){
-      const value=primary(),negate=token==="-";
-      if(negate ? !integer.test(value.type) || value.type.startsWith("u") : value.type!=="bool")
-        fail("不支援一元運算 "+token+value.type);
-      return {type:value.type,code:token+(value.code.startsWith("-")?" ":"")+value.code,
-        constant:value.constant===undefined?undefined:-value.constant};
-    }
     if(/^\d/.test(token)){
+      if(/^\d[\d_]*(?:\.|[eE]|f(?:32|64)$)/.test(token)){
+        const type=token.match(/f(?:32|64)$/)?.[0]??"float";
+        const code=token.replace(/f(?:32|64)$/,"").replaceAll("_","").replace(/^0+(?=\d)/,"");
+        const constant=Number(code);
+        if(!Number.isFinite(constant))fail("浮點常值超出範圍");
+        pos++;
+        const value={code,type:"float",decimal:code,constant,simple:true};
+        return type==="f32"?single(value):{...value,type};
+      }
       const suffix=token.match(/[ui](?:8|16|32|64|128|size)$/)?.[0];
       const type=suffix??"integer";
       const code=integerText(suffix?token.slice(0,-suffix.length):token);
@@ -192,7 +250,8 @@ function render(tokens:string[],start:number,options:Options){
     }
     if(take("true") || take("false"))return {code:token,type:"bool",simple:true};
     if(result!=="()" && (!identifierToken(token) || keywords.has(token) ||
-        ["::","!","{","."].includes(peek(1)) ||
+        ["::","!","{"].includes(peek(1)) ||
+        (peek(1)==="." && !["pow","powi","powf"].includes(peek(2))) ||
         (!scope.has(nameOf(token)) && !signatures.has(nameOf(token)))))throw otherExpression;
     const name=ident();
     if(!take("("))return reference(name);
@@ -202,25 +261,83 @@ function render(tokens:string[],start:number,options:Options){
     while(!take(")")){
       const arg=expression();
       if(args.length>=signature.params.length)fail("函式引數數量不符 "+name);
-      checkRange(arg,unify(signature.params[args.length],arg.type));
-      args.push(arg.code);
+      args.push(coerce(arg,signature.params[args.length]).code);
       if(!take(",")){expect(")");break;}
     }
     if(args.length!==signature.params.length)fail("函式引數數量不符 "+name);
     return {code:scalarName(name)+"("+args.join(", ")+")",type:signature.result};
   }
+  function power(base:Value,method:string,exponent:Value):Value{
+    const type=base.type,isInt=method==="pow";
+    if(type==="integer" || type==="float")fail("呼叫 "+method+" 前需要明確數值型別");
+    if(isInt?!integer.test(type):!floating(type))fail("型別 "+type+" 不支援 "+method);
+    checkRange(base);
+    const exp=coerce(exponent,isInt?"u32":method==="powi"?"i32":type);
+    const x=base.constant,n=exp.constant;
+    let constant:number|undefined;
+    if(x!==undefined && n!==undefined){
+      constant=method==="powf" && (x===1 || (x===-1 && Math.abs(n)===Infinity)) ? 1 : Math.pow(x,n);
+      if(type==="f32")constant=Math.fround(constant);
+      if(isInt)checkRange({type,constant,code:""});
+    }
+    if(options.sharedRuntime && ["i32","f32","f64"].includes(type)){
+      if(!standard(type))fail("無法確認數值型別 "+type);
+      runtime.add(type);
+      return {type,code:type+"("+base.code+")."+method+"("+exp.code+")",constant};
+    }
+    // Standalone output must remain runnable after moving the compiler
+    // and its output away from the source tree. Emit guards only as needed.
+    if(isInt && constant===undefined){
+      helpers.add(`function $pow(base: number, exp: number, min: number, max: number) {
+    if (!Number.isSafeInteger(base) || base < min || base > max ||
+        !Number.isInteger(exp) || exp < 0 || exp > 0xffffffff)
+        throw new RangeError("expected integer.pow(u32)");
+    const result = base ** exp;
+    if (!Number.isSafeInteger(result) || result < min || result > max)
+        throw new RangeError("integer power overflow");
+    return result === 0 ? 0 : result;
+}`);
+      return {type,code:"$pow("+[base.code,exp.code,...bounds(type)].join(", ")+")"};
+    }
+    let code:string;
+    if(method==="powf" && (n===undefined || !Number.isFinite(n))){
+      helpers.add(`function $powf(base: number, exp: number) {
+    if (base === 1 || (base === -1 && Math.abs(exp) === Infinity)) return 1;
+    return base ** exp;
+}`);
+      code="$powf("+base.code+", "+exp.code+")";
+    }else{
+      const right=exp.simple?exp.code:"("+exp.code+")";
+      code="("+base.code+" ** "+right+")";
+    }
+    if(type==="f32")code="Math.fround("+code+")";
+    return {type,code,constant};
+  }
   function binary(left:Value,op:string,right:Value):Value{
     const type=unify(left.type,right.type);
     checkRange(left,type);
     checkRange(right,type);
+    if(type==="f32"){
+      left=single(left);
+      right=single(right);
+    }
     const level=precedence.get(op)!;
     // unify has established that both operands use the same JS primitive.
     // Rust == and != therefore need no coercion or operator change.
     const code=left.code+" "+op+" "+right.code;
     if(level<3 && type==="bool")return {code,type};
-    if(level===3 && (integer.test(type) || ["==","!="].includes(op)))return {code,type:"bool"};
-    if(level<4 || !integer.test(type))fail("不支援的純量運算 "+type+" "+op);
+    if(level===3 && (integer.test(type) || floating(type) || ["==","!="].includes(op)))return {code,type:"bool"};
+    if(level<4 || (!integer.test(type) && !floating(type)))fail("不支援的純量運算 "+type+" "+op);
     const a=left.constant,b=right.constant;
+    if(floating(type)){
+      const constant=a===undefined || b===undefined ? undefined :
+        op==="+"?a+b:op==="-"?a-b:op==="*"?a*b:op==="/"?a/b:a%b;
+      if(type==="f32")return {type,code:"Math.fround("+code+")",
+        constant:constant===undefined?undefined:Math.fround(constant)};
+      // An outer f32 annotation also constrains unsuffixed operands.
+      // Re-render each operation at that precision, including intermediates.
+      return {type,code,constant,asSingle:type==="float"?()=>binary(single(left),op,single(right)):undefined};
+    }
     if((op==="/" || op==="%") && b===0)fail("整數除數不可為零");
     if((op==="/" || op==="%") && b===undefined){
       // BigInt division truncates toward zero and rejects zero divisors.
@@ -258,6 +375,15 @@ function render(tokens:string[],start:number,options:Options){
   let indent="    ";
   const emit=(statement:string)=>lines.push(indent+statement+";");
   let temporary=0;
+  function display(value:Value):string {
+    const {code,type,constant}=value;
+    if(!floating(type))return code;
+    const f32=type==="f32";
+    if(constant!==undefined && displayFloat(constant,f32)===String(constant))return code;
+    if(options.sharedRuntime)runtime.add("$displayFloat");
+    else helpers.add(String(displaySource).replace("export default function","function").trim());
+    return "$displayFloat("+code+", "+f32+")";
+  }
   function output(macro:string){
     if(!standard(macro))fail("無法確認輸出巨集來源 "+macro);
     expect(macro);
@@ -299,7 +425,7 @@ function render(tokens:string[],start:number,options:Options){
         const name=nameOf(field),arg=named.get(name);
         if(arg===undefined){
           if(!scope.has(name))fail("找不到格式化引數 "+name,at);
-          fields.push(reference(name).code);
+          fields.push(display(reference(name)));
           parts.push("");
           continue;
         }
@@ -316,10 +442,11 @@ function render(tokens:string[],start:number,options:Options){
     // are repeated or reordered. Captures simply read their local binding.
     const order=fields.filter((id):id is number=>typeof id==="number");
     const store=order.some((id,i)=>i!==id);
-    const rendered=args.map(({code,simple})=>{
+    const rendered=args.map(value=>{
+      const code=display(value);
       // Scalar bindings cannot be borrowed or mutated by the supported
       // calls. Reading one again, like a literal, needs no temporary.
-      if(!store || simple)return code;
+      if(!store || value.simple)return code;
       const id="$arg"+temporary++;
       emit("const "+id+" = "+code);
       return id;
@@ -377,10 +504,10 @@ function render(tokens:string[],start:number,options:Options){
         aliases.add(annotation);
       }
       expect("=");
-      const value=expression();
+      let value=expression();
       expect(";");
-      const type=annotation?unify(annotation,value.type):value.type;
-      checkRange(value,type);
+      if(annotation)value=coerce(value,annotation);
+      const type=value.type;
       if(name==="_"){emit(value.code);continue;}
       if(value.type==="()")fail("需要有值的初始運算式");
       const code=localName(name);
@@ -398,12 +525,11 @@ function render(tokens:string[],start:number,options:Options){
       if(!left.mutable)fail("不可重新賦值給 "+name);
       const op=peek()==="="?"":tokens[pos++];
       expect("=");
-      const right=expression();
+      const right=coerce(expression(),left.type);
       expect(";");
-      checkRange(right,unify(left.type,right.type));
       if(op){
         const assigned=binary(left,op,{...right,code:"("+right.code+")"});
-        if(op==="/" || (op==="%" && right.constant===undefined)){
+        if(left.type==="f32" || op==="/" || (op==="%" && right.constant===undefined)){
           emit(left.code+" = "+assigned.code);
           continue;
         }
@@ -419,15 +545,15 @@ function render(tokens:string[],start:number,options:Options){
       returned=true;
       continue;
     }
-    const value=expression();
+    let value=expression();
     const semi=take(";");
     if(!semi && peek()!=="}")fail("預期 ;");
     if(explicit || !semi){
-      checkRange(value,unify(result,value.type));
+      value=coerce(value,result);
       returned=true;
     }
     emit((explicit || (!semi && result!=="()")?"return ":"")+value.code);
   }
   if(result!=="()" && !returned)fail("缺少回傳值");
-  return {code:[...lines,"}"].join("\n"),aliases,end:pos};
+  return {code:[...lines,"}"].join("\n"),aliases,helpers,runtime,end:pos};
 }

@@ -4602,7 +4602,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各有 49／2,277 檔通過。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組，沒有新增編譯器演算法。未翻譯的 2,228 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 目標設定各有 50／2,277 檔通過。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
 | --- | ---: | --- |
@@ -5042,7 +5042,7 @@ Linux PRoot 和原生 Termux 各通過 66 份測試檔、934 項測試，嚴格�
 
 **已驗證整數四則與餘數。** [CLI 測試](tests/cli.test.ts) 將同一份 Rust 輸入交給兩條路徑，依序輸出 `-17` 和 `3` 的加、減、乘、除及餘數。翻譯的 TS 相似度為 **83.64%**，ARM64 Native AOT 為 **0 causes**。Bun JIT、這份 TS 的 AOT 執行檔及 LLVM 連結的執行檔都輸出 `🧮 -14 -20 -51 -5 -2`。除法向零截斷，餘數與被除數同號。
 
-**仍缺浮點 TS 翻譯及次方方法。** [兩條路徑的支援表](DEVELOPMENT.md#單檔與整樹共用的函式規則)列出差異。[上游表達式解析器](compiler/rustc_parse/src/parser/expr.rs) 在 `parse_expr_dot_or_call_with` 遇到點號時會交給 `parse_dot_suffix_expr`。[已翻譯片段](output/rustc_parse/src/parser/expr.partial.ts)只接續處理左括號，遇到 `x.pow(3)` 的點號就停下來。另一條路徑的[純量翻譯](src/scalar-block.ts)目前解析同模組的直接函式呼叫，尚未處理這些數值方法。後續還要區分整數溢位、浮點精度及指數型別。
+**LLVM 路徑尚缺次方方法。** [兩條路徑的支援表](DEVELOPMENT.md#單檔與整樹共用的函式規則)列出差異。[上游表達式解析器](compiler/rustc_parse/src/parser/expr.rs) 在 `parse_expr_dot_or_call_with` 遇到點號時會交給 `parse_dot_suffix_expr`。[已翻譯片段](output/rustc_parse/src/parser/expr.partial.ts)只接續處理左括號，遇到 `x.pow(3)` 的點號就停下來。下段為加入[純量翻譯](src/scalar-block.ts)的浮點與次方規則前的測量基準。
 
 以官方 rustc 1.96.0 核對 `2_i32.pow(3)`、`2.0_f64.powi(3)` 和 `2.0_f64.powf(3.0)`，三者都是 `8`。`2 ^ 3` 屬於位元運算，結果為 `1`。以 ARM64 的 JIT 和獨立 CLI 重跑，兩者均拒絕上述三種次方，LLVM 路徑可正確執行 XOR 和浮點四則。另在 QEMU 以 x64 Bun 1.4.5 JIT 測試變數形式，支援項目與 ARM64 相同，產生的 TS 和 LLVM IR 逐位元組一致。
 
@@ -5070,3 +5070,15 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 另將 `powi` 與 `powf` 的 198 組測資和官方 rustc 1.96.0 比對，NaN 只比較分類。兩種 Bun 執行方式均有 197 組完全一致，`2.0_f64.powf(-0.5)` 相差 1 ULP。Rust 的浮點次方沒有保證每次都產生相同的最末位元。`1.0_f64.powf(NaN)` 及 `(-1.0_f64).powf(±∞)` 會得到 `1`，相容層已處理與 JS 的差異。
 
 加入原型方法後，以專案的 `output/tsconfig.json` 重跑[逐檔 AOT 檢查](DEVELOPMENT.md#逐檔檢查-native-aot)。Linux PRoot 與原生 Termux 的 199 個入口各自維持 0 causes。這些入口尚未直接呼叫新增的原型方法，與上表的三次實際呼叫分開計算。
+
+## 通用純量翻譯的浮點與次方
+
+**`--emit=ts` 已支援明確數值型別的點號呼叫。** [詞法解析](src/rust.ts) 辨識小數、指數與 `f32`、`f64` 後綴，保留 `2..4`、`x.0.1` 和 `x.pow(3)` 的點號。[純量翻譯](src/scalar-block.ts) 檢查底數、指數和整數次方結果，處理一元負號、連續方法呼叫與引數求值順序。批次輸入若為沒有 crate 的獨立檔案，[模組索引](src/modules.ts) 會略過沒有來源可查的隱含型別匯入，多函式檔仍能使用同模組的簽名。
+
+以[同一組三次方測試](tests/number.test.ts)重測，直接呼叫新增的原型方法為 70.76% 和 6 causes。整樹可匯入相容層時產生 `i32(x).pow(3)` 一類的呼叫，為 **71.27% 和 0 causes**。獨立單檔以 `**` 處理，為 **68.27% 和 0 causes**。三者都印出 `8 0.25 3`。翻譯產物不需要動態尋找原型方法。若底數或指數在翻譯時無法確定，單檔會按需附上範圍檢查及浮點特例處理。
+
+**已修正單精度的二次捨入。** `3.4028235677973366163e38f32` 先轉 JS `number` 再做 `Math.fround` 會得到無窮大，原本會錯報超出範圍。將編譯器既有的[十進位解析](src/float-literal.ts)獨立出來，兩條路徑共用中點判斷。五個中點與上下界案例的單檔 TS、ARM64 Native AOT 和官方 rustc 的輸出相同。浮點運算仍有前述 `powf` 末位差異。輸出以 [Display 輔助函式](src/display-float.ts) 處理負零、無窮大、單精度及大、小指數。
+
+**仍受相似度門檻阻擋。** 額外三份合成測資在整樹模式分別為 46.94%（多函式呼叫與動態格式化）、35.52%（密集浮點輸出）與 43.99%（多種寬度的連續次方）。這些檔案沒有寫入 `output/`。格式化與型別轉換佔了短檔的大部分文字。之後可比較共用的格式化函式和保留 `println` 呼叫的寫法。這些分數與前述三次方測試分開計算。
+
+**上游與編譯路徑仍有缺口。** [Cranelift 的次方範例](compiler/rustc_codegen_cranelift/example/powi-libcall-signature.rs) 現在能解析 `2.0f32.powi(4)`，下一個錯誤是 `#[unsafe(no_mangle)]`。這個檔案仍計為未翻譯。ARM64 和 x64 目標設定各維持 50 份整檔通過。由翻譯後的 rustc 產生 MIR 或 LLVM IR 時，仍需補上游方法呼叫解析與後續型別檢查、產碼。

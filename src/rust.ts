@@ -3,11 +3,25 @@ import { openSync, readSync, closeSync } from "node:fs";
 // nested comment must never create a module or change a delimiter's depth.
 export function rustTokens(source: string, keepComments: boolean | "docs" = false, offsets?: number[]): string[] {
   const token = /\s+|\/\/[^\n]*|\/\*|(?:br|cr|r)(#{0,255})"[\s\S]*?"\1|(?:b|c)?"(?:\\[\s\S]|[^"\\])*"|b?'(?:\\(?:u\{[a-fA-F\d_]+\}|x[0-9a-fA-F]{2}|.)|[^'\\\n])'|(?:r#)?[\p{ID_Start}_][\p{ID_Continue}_]*|::|->|=>|\.\.|&&|\|\||==|!=|(?:0x[\da-fA-F_]+|0o[0-7_]+|0b[01_]+|\d[\d_]*)(?:[ui](?:8|16|32|64|128|size))?|\S/gu;
+  // Decimal fractions, exponents and type suffixes must touch the digits.
+  // Leave the dots in 2..4 and 2.pow(3) for the expression parser.
+  const floatTail=/(?:\.\d[\d_]*(?:[eE][+-]?_*\d[\d_]*)?|[eE][+-]?_*\d[\d_]*)(?:f32|f64)?|f32|f64|\.(?![.\p{ID_Start}_\d])/uy;
   const result: string[] = [];
   if (/^#!(?!\s*\[)/.test(source)) token.lastIndex=source.indexOf("\n")<0 ? source.length : source.indexOf("\n");
   let match;
   while ((match = token.exec(source))) {
-    const text = match[0];
+    let text = match[0];
+    // Rust's parser splits a decimal token in chained tuple accesses
+    // (pair.0.1). Keep the indices separate, even after intervening trivia.
+    if (/^[.eEf]$/.test(source[token.lastIndex]) && /^\d[\d_]*$/.test(text)) {
+      let prev=result.length-1;
+      while (result[prev]?.startsWith("//")) prev--;
+      if (result[prev]!==".") {
+        floatTail.lastIndex=token.lastIndex;
+        const tail=floatTail.exec(source);
+        if (tail) { text+=tail[0]; token.lastIndex=floatTail.lastIndex; }
+      }
+    }
     if (text === "/*") {
       let depth = 1, i = token.lastIndex;
       while (depth && i < source.length) {
