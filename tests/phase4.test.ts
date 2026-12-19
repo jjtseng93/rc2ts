@@ -70,3 +70,25 @@ test("record fields drop in declaration order after the owner",async()=>{
     fn main(){let pair=Both{second:Item(2),first:Item(1)};}
   `,"owner\n1\n2\n");
 });
+
+test("borrowed tree, recursive methods and tagged enum alignment",async()=>{
+  const source=await Bun.file("examples/tree.rs").text();
+  const ir=await execute(source,"🌳 42\n12 4 4\n24 8\n");
+  expect(ir).toContain('call i32 @"crate::double"');
+  await execute(source.replace("double(5)","double(50)").replace("&pair, &right","&pair, &middle"),"🌳 124\n12 4 4\n24 8\n");
+  expect(()=>translate(source.replace("Tree::Leaf(value) => *value,",""))).toThrow("E0004");
+});
+
+test("slice references, tuple captures and wide pointer size",async()=>{
+  await execute(`
+    use std::mem::{size_of, align_of};
+    fn main(){
+      let mut n=0;
+      let values=[2,3,4];
+      for x in &values { n+=*x; }
+      let (a,b)=(n,12);
+      let s="樹🍋木";
+      let fruit=&s[3..7];
+      println!("{a} {b} {fruit} {} {} {}", &s[7..],size_of::<&[i32]>(),align_of::<usize>());
+    }`,"9 12 🍋 木 16 8\n");
+});

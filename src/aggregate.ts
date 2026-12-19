@@ -1,6 +1,8 @@
 import {build_scope_drops,record_operands_moved} from "../output/rustc_mir_build/src/builder/scope.partial";
 import {ValueScope} from "./mir-scopes";
 import {tokenize,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
+import {LayoutData,LayoutCx,LayoutTy,ReprOptions,IntRepr,Integer,Size} from "./layout";
+import {decodeRustString} from "./unescape";
 
 // Keep balanced groups as opaque handles in the parent list. Rust's lexer
 // gives byte lengths, so indexing the JavaScript string would split Unicode.
@@ -54,7 +56,6 @@ class Groups {
   }
 }
 
-import {LayoutCx,LayoutTy,ReprOptions,IntRepr,Integer,Size} from "./layout";
 
 function split(list:string[],sep=","){
   const result:string[][]=[];
@@ -67,6 +68,7 @@ function split(list:string[],sep=","){
   return result;
 }
 class RecordDef {
+  variants=new Map<string,RecordDef>();
   fields=new Map<string,string[]>();
   methods=new Map<string,string[]>();
   copy=false;
@@ -76,7 +78,6 @@ class RecordDef {
 function fieldIndex(def:RecordDef,name:string){
   let i=0;for(const key of def.fields.keys()){if(key===name)return i;i++;}return -1;
 }
-import {decodeRustString} from "./unescape";
 function boundary(text:string,byte:number){
   let at=0;
   for(let i=0;i<text.length;){
@@ -88,6 +89,7 @@ function boundary(text:string,byte:number){
   return at===byte?text.length:-1;
 }
 class LocalPlace {
+  variant="";
   text?:string;
 
   isBoundary(n:number){if(this.text===undefined)throw TypeError("expected str");return boundary(this.text,n)>=0;}
@@ -158,7 +160,13 @@ class Aggregates {
     if(def){
       const fields:LayoutTy[]=[];
       for(const spec of def.fields.values())fields.push(this.ty(spec));
-      const ty=new LayoutTy("Adt",fields,0,def.repr);
+      const variants:LayoutTy[]=[];
+      for(const variant of def.variants.values()){
+        const payload:LayoutTy[]=[];
+        for(const spec of variant.fields.values())payload.push(this.ty(spec));
+        variants.push(new LayoutTy("Adt",payload));
+      }
+      const ty=new LayoutTy("Adt",fields,0,def.repr,variants.length?variants:undefined);
       this.types.set(t,ty);
       return ty;
     }
@@ -179,15 +187,17 @@ class Aggregates {
     if(index<0||!Number.isInteger(index)||!(offset instanceof Size))throw SyntaxError("E0609 offset_of");
     return offset.bytes;
   }
-  declare(name:string,id:string,attrs:string[]){
+  declare(name:string,id:string,attrs:string[],isEnum=false){
     const def=new RecordDef(name);
     this.defs.set(name,def);
     for(const field of split(this.g.body(id))){
-      if(field[0]==="pub")field.shift();
-      if(id.startsWith("{")){
-        if(field[1]!==":")throw SyntaxError("field declaration");
-        def.fields.set(field[0],field.slice(2));
-      }else def.fields.set(String(def.fields.size),field);
+      if(isEnum){
+        if(field.length!==2)throw SyntaxError("expected enum payload");
+        const child=this.declarePayload(field[0],field[1]);
+        def.variants.set(field[0],child);
+        continue;
+      }
+      this.addField(def,field,id);
     }
     for(const attr of attrs){
       const [kind,group]=this.g.body(attr);
@@ -205,6 +215,18 @@ class Aggregates {
       }else throw SyntaxError("unsupported attribute "+kind);
     }
   }
+  addField(def:RecordDef,field:string[],id:string){
+      if(field[0]==="pub")field.shift();
+      if(id.startsWith("{")){
+        if(field[1]!==":")throw SyntaxError("field declaration");
+        def.fields.set(field[0],field.slice(2));
+      }else def.fields.set(String(def.fields.size),field);
+  }
+  declarePayload(name:string,id:string){
+    const child=new RecordDef(name);
+    for(const field of split(this.g.body(id)))this.addField(child,field,id);
+    return child;
+  }
   run(){
     const root=this.g.root;
     const functions:string[][]=[];
@@ -212,13 +234,25 @@ class Aggregates {
     for(let i=0;i<root.length;){
       const kind=root[i++];
       if(kind===";"||kind==="pub")continue;
+      if(kind==="use"&&(root[i]==="std"||root[i]==="core")&&root[i+1]==="::"&&root[i+2]==="mem"&&root[i+3]==="::"&&root[i+5]===";"){
+        const name=root[i+4];
+        const items=this.g.nodes.get(name)??[name];
+        for(const token of items)if(!["size_of","align_of","offset_of",","].includes(token))throw SyntaxError("unsupported mem import");
+        i+=6;
+        continue;
+      }
       if(kind==="#"){attrs.push(root[i++]);continue;}
       let name=root[i++];
-      if(kind==="struct"){
+      if(kind==="struct"||kind==="enum"){
         if(root[i]==="<"){while(i<root.length&&root[i++]!==">"){}}
-        this.declare(name,root[i++],attrs);
+        this.declare(name,root[i++],attrs,kind==="enum");
         attrs=[];
       }else if(kind==="impl"){
+        if(name==="<"){
+          while(i<root.length&&root[i++]!==">"){}
+          name=root[i++];
+        }
+        if(root[i]==="<"){while(i<root.length&&root[i++]!==">"){}}
         const drop=name==="Drop"&&root[i]==="for";
         if(drop){i++;name=root[i++];}
         const def=this.defs.get(name);
@@ -249,8 +283,6 @@ class Aggregates {
     }
     return this.helpers+this.code;
   }
-  // Scalar replacement for local, non-escaping places. A constructor's
-  // expressions execute once, in source order, regardless of memory order.
   private scope=new ValueScope<LocalPlace>();
   private owners=new Map<LocalPlace,ValueScope<LocalPlace>>();
   private schedule(p:LocalPlace){
@@ -271,6 +303,7 @@ class Aggregates {
     if(!(p instanceof LocalPlace))throw TypeError("local place");
     if(p.moved)throw SyntaxError("E0382 use of moved value");
     const q=new LocalPlace(name,p.type,mut);
+    q.variant=p.variant;
     q.copy=p.copy;
     q.text=p.text;
     const ref=this.refs.get(p);
@@ -297,7 +330,8 @@ class Aggregates {
     }
     // A record's own destructor precedes its fields in declaration order.
     if(def){
-      for(const key of def.fields.keys())this.destroy(p.field(key));
+      const shape=def.variants.get(p.variant)??def;
+      for(const key of shape.fields.keys())this.destroy(p.field(key));
     }else for(const field of p.fields.values())this.destroy(field);
   }
   private pattern(pattern:string[],p:LocalPlace){
@@ -308,6 +342,11 @@ class Aggregates {
     const group=named?pattern[1]:name;
     if(!this.g.nodes.has(group)){
       if(pattern.length!==1)throw SyntaxError("pattern");
+      if(p.text!==undefined)this.code+="let "+name+" = "+p.read()+";\n";
+      else if(p.name!==name&&!p.fields.size&&!this.refs.has(p)){
+        this.code+="let "+name+" = "+p.name+";\n";
+        p=new LocalPlace(name,p.type);
+      }
       this.locals.set(name,p);
       this.schedule(p);
       return;
@@ -326,7 +365,8 @@ class Aggregates {
     const start=rhs[0]==="&"?1:0;
     const base=this.locals.get(rhs[start]);
     if(!(base instanceof LocalPlace)||base.moved)throw SyntaxError("E0382 unavailable slice");
-    if(!rhs[start+1])return base;
+    if(!rhs[start+1])return this.refs.get(base)??base;
+    if(rhs.length!==start+2)throw SyntaxError("unexpected slice suffix");
     const range=this.g.body(rhs[start+1]);
     const dots=range.indexOf("..");
     const len=base.len();
@@ -372,11 +412,18 @@ class Aggregates {
     const saved=this.locals;
     this.locals=new Map<string,LocalPlace>();
     for(const [key,value] of saved)this.locals.set(key,value);
-    this.locals.set(name,new LocalPlace(name,type));
+    const element=new LocalPlace(name,type);
+    if(head[1]!=="&"&&(head[sep+1]==="&"||view.type==="slice")){
+      const ref=new LocalPlace(name,"ref");
+      this.refs.set(ref,element);
+      this.locals.set(name,ref);
+    }else this.locals.set(name,element);
     this.block(body);
     this.locals=saved;
     this.code+="}\n";
   }
+  // Scalar replacement for local, non-escaping places. A constructor's
+  // expressions execute once, in source order, regardless of memory order.
   bind(name:string,rhs:string[],mut:boolean,annotation:string[]=[]):LocalPlace{
     const previous=rhs.length===1?this.locals.get(rhs[0]):undefined;
     if(previous instanceof LocalPlace&&(previous.fields.size||this.refs.has(previous)||previous.text!==undefined))
@@ -420,13 +467,22 @@ class Aggregates {
       ref.copy=raw||!writable;
       return ref;
     }
-    const def=this.defs.get(rhs[0]);
-    const group=def?rhs[1]:rhs[0];
+    const owner=this.defs.get(rhs[0]);
+    const variant=owner&&rhs[1]==="::"?rhs[2]:"";
+    const def=variant?owner?.variants.get(variant):owner;
+    if(variant&&!def)throw SyntaxError("unknown variant "+variant);
+    const group=variant?rhs[3]:def?rhs[1]:rhs[0];
     const tuple=group.startsWith("(")&&this.g.body(group).includes(",");
     if(def||tuple){
-      if(rhs.length!==(def?2:1))throw SyntaxError("unsupported constructor expression");
-      const p=new LocalPlace(name,def?.name??"tuple",mut);
-      const layout=def?this.cx.layout_of(this.ty([def.name])):undefined;
+      if(rhs.length!==(variant?4:def?2:1))throw SyntaxError("unsupported constructor expression");
+      const p=new LocalPlace(name,owner?.name??"tuple",mut);
+      p.variant=variant;
+      let layout=owner&&(!variant||owner.repr.int||owner.repr.c)?this.cx.layout_of(this.ty([owner.name])):undefined;
+      if(variant&&owner&&layout){
+        let index=0;
+        for(const key of owner.variants.keys()){if(key===variant)break;index++;}
+        layout=layout.variant(index);
+      }
       let index=0;
       for(const part of split(this.g.body(group))){
         const named=group.startsWith("{");
@@ -435,12 +491,12 @@ class Aggregates {
         const spec=def?.fields.get(field);
         if(def&&!spec||p.fields.has(field))throw SyntaxError("invalid field "+field);
         const pos=def?fieldIndex(def,field):0;
-        const offset=layout?layout.fields.offsets.at(pos):undefined;
+        const offset=layout instanceof LayoutData?layout.offset(pos):undefined;
         const local=this.fresh()+(offset instanceof Size?"_"+offset.bytes:"");
         p.fields.set(field,this.bind(local,value,mut,spec));
       }
       if(def&&def.fields.size!==p.fields.size)throw SyntaxError("E0063 missing fields");
-      p.copy=def?def.copy:true;
+      p.copy=owner?owner.copy:true;
       for(const field of p.fields.values())if(!(field instanceof LocalPlace)||!field.copy)p.copy=false;
       return p;
     }
@@ -449,10 +505,68 @@ class Aggregates {
     this.code+="let "+(mut?"mut ":"")+name+(type?":"+type:"")+" = "+text+";\n";
     return new LocalPlace(name,type,mut);
   }
+  // Scalar replacement retains the discriminant of a known constructor.
+  // Resolve only that arm. Dynamic enum values need runtime tag dispatch.
+  matchValue(value:LocalPlace,arms:string[],borrowed:boolean):string{
+    if(!(value instanceof LocalPlace))throw TypeError("enum place");
+    if(value.moved)throw SyntaxError("E0382 moved enum");
+    const def=this.defs.get(value.type);
+    if(!def||!def.variants.size)throw TypeError("enum match");
+    const covered=new Set<string>();
+    let chosen:string[]|undefined,wild=false;
+    for(const arm of split(arms)){
+      const arrow=arm.indexOf("=>");
+      if(arrow<1)throw SyntaxError("match arm");
+      if(arm[0]==="_")wild=true;
+      else{
+        if(arm[1]!=="::"||![value.type,"Self"].includes(arm[0])||!def.variants.has(arm[2]))
+          throw SyntaxError("variant pattern");
+        covered.add(arm[2]);
+      }
+      if(!chosen&&(wild||arm[2]===value.variant))chosen=arm;
+    }
+    if(!chosen||!wild&&covered.size!==def.variants.size)throw SyntaxError("E0004 non-exhaustive match");
+    const saved=this.locals;
+    this.locals=new Map<string,LocalPlace>();
+    for(const [key,local] of saved)this.locals.set(key,local);
+    const arrow=chosen.indexOf("=>");
+    if(chosen[0]!=="_"){
+      const group=chosen[3];
+      const fields=arrow===3?[]:split(this.g.body(group));
+      if(fields.length!==value.fields.size)throw SyntaxError("variant arity");
+      let index=0;
+      for(const part of fields){
+        const field=value.field(group.startsWith("{")?part[0]:String(index++));
+        const name=part[1]===":"?part[2]:part[0];
+        if(name==="_")continue;
+        if(borrowed&&!this.refs.has(field)){
+          const ref=new LocalPlace(name,"ref");
+          this.refs.set(ref,field);
+          this.locals.set(name,ref);
+        }else this.locals.set(name,field);
+      }
+    }
+    const result=this.expr(chosen.slice(arrow+1));
+    this.locals=saved;
+    return "("+result+")";
+  }
   expr(tokens:string[]):string{
     let out="";
     for(let i=0;i<tokens.length;i++){
       let t=tokens[i];
+      if(t==="&"&&tokens[i+2]?.startsWith("[")&&this.g.body(tokens[i+2]).includes("..")){
+        const view=this.view(tokens.slice(i,i+3));
+        if(!(view instanceof LocalPlace)||view.text===undefined)throw SyntaxError("expected string slice");
+        out+=view.read()+" ";
+        i+=2;continue;
+      }
+      if(t==="match"){
+        const value=this.locals.get(tokens[i+1]);
+        if(value instanceof LocalPlace&&value.variant){
+          out+=this.matchValue(value,this.g.body(tokens[i+2]),tokens[i+1]==="self");
+          i+=2;continue;
+        }
+      }
       if((t==="std"||t==="core")&&tokens[i+2]==="mem"&&tokens[i+3]==="::")t=tokens[i+=4];
       if((t==="size_of"||t==="align_of")&&tokens[i+1]==="::"&&tokens[i+2]==="<"){
         const end=tokens.indexOf(">",i+3);
@@ -562,11 +676,12 @@ class Aggregates {
 }
 
 export function lowerAggregates(source:string){
-  if(!source.includes("main")||!source.includes("struct")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(","))return source;
+  if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(","))return source;
   const groups=new Groups(source);
   const root=groups.root;
-  if(root[root.indexOf("main")-1]!=="fn")return source;
-  let active=root.includes("struct");
+  const entry=root.indexOf("main");
+  if(root[entry-1]!=="fn"||!root[entry+2]?.startsWith("{")||groups.body(root[entry+1]).length)return source;
+  let active=root.includes("struct")||root.includes("enum");
   for(const tokens of groups.nodes.values())for(let i=0;i<tokens.length;i++){
     const token=tokens[i];
     if(token.startsWith("[")||token==="is_char_boundary"||token==="&"&&tokens[i-1]==="=")active=true;

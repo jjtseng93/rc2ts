@@ -1,3 +1,4 @@
+import {pointer_width} from "./scalar";
 import {LayoutCalculator} from "../output/rustc_abi/src/layout.partial";
 import {discr_range_of_repr} from "../output/rustc_middle/src/ty/layout.partial";
 import {layout_of_uncached} from "../output/rustc_ty_utils/src/layout.partial";
@@ -54,7 +55,7 @@ export class LayoutTy {
   variants():LayoutTy[]{return this.cases??[this];}
   discriminants(_tcx:LayoutQuery){const values:{val:bigint}[]=[];for(let i=0;i<this.variants().length;i++)values.push({val:BigInt(i)});return values;}
 }
-const target={ptr_sized_integer(){return Integer.I64;},c_enum_min_size:Integer.I32};
+const target={ptr_sized_integer(){return Math.log2(pointer_width/8) as Integer;},c_enum_min_size:Integer.I32};
 export class LayoutQuery {
   private cache=new Map<LayoutTy,LayoutData>();
   constructor(readonly compute:(ty:LayoutTy)=>LayoutData){}
@@ -135,6 +136,16 @@ export class LayoutData {
     this.max_repr_align=value.max_repr_align; this.backend_repr=value.backend_repr;
     this.variants=value.variants; this.unadjusted_abi_align=value.unadjusted_abi_align;
     this.trivial_abi=!!value.trivial_abi;this.uninhabited=!!value.uninhabited;
+  }
+  variant(index:number){
+    const data=this.multiple?.at(index);
+    if(!(data instanceof LayoutData))throw RangeError("variant index");
+    return data;
+  }
+  offset(index:number){
+    const offset=this.fields.offsets.at(index);
+    if(!(offset instanceof LayoutSize)||index<0)throw RangeError("field index");
+    return offset;
   }
   static is_unsized(layout:LayoutData){return layout.backend_repr?.sized===false;}
   static scalar(cx:LayoutCx,unit:Unit){

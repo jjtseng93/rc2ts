@@ -5135,3 +5135,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 ### Phase 4 · 巢狀 token payload 與 Native AOT
 
 新增生命週期後，lexer 與編譯器核心的單獨稽核為零，四個組合測試仍各有一處 cause。Bun 無法在游標回傳的聯合型別中證明常值欄位一定存在。現在從混合 enum 的巢狀 payload 型別產生具名類別，解析端從上游模式推導類別名，使用 instanceof。原來的 tag 和欄位名稱不變。重新產生 lexer、token、parse lexer 三個片段分別為 61.56%、61.57%、60.59%。cursor、parse、identifier、tree 的 AOT 測試均回到零。
+
+### Phase 4 · 借用樹、enum 與解構
+
+- **已接通**。[樹狀範例](examples/tree.rs) 使用帶生命週期的 enum、借用子節點、遞迴的 `&self` 方法和 tuple 變體模式。當區域建構式的變體已知，先選擇對應手臂並展開方法，葉節點的函式呼叫和加法仍由目標程式執行。改變葉節點值及樹的連接方式也會改變結果。未涵蓋執行期才知道的變體、模式守衛、一般遞迴資料配置或 Box。
+- **入口相容性**。新流程曾誤把含逗號的 raw string 和函式庫內回傳 enum 的 main 當作資料結構程式。現以 token、函式簽名和聚合語法決定是否啟用。維持原本純量及模組翻譯途徑。
+- **驗證**。樹的總和為 42，修改樹後為 124。Header 的大小、對齊、length 偏移依序是 12、4、4，Tree 為 24、8。兩架構共用後端的 64 位元指標寬度。額外交叉產生四個範例的 x86_64 Linux 物件檔，用 LLD 和測試用的 _start、write、exit 連結後以 QEMU 執行，比對 ARM64 的輸出。這不涵蓋完整 x64 sysroot 或 x64 主機上的 Bun AOT。

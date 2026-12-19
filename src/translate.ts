@@ -39,9 +39,20 @@ function itemComments(tokens:string[]) {
 
 // A free function, including an entry point, is an ordinary Rust item.
 export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>): string {
-  if(source.includes("main")&&rustTokens(source).some((t,i,a)=>t==="main"&&a[i-1]==="fn"))source=lowerAggregates(source);
   const offsets:number[]=[];
-  const tokens=rustTokens(source,"docs",offsets);
+  let tokens=rustTokens(source,"docs",offsets);
+  // Keep scalar and library inputs on the original item path, including
+  // raw strings that contain text resembling aggregate declarations.
+  if(tokens.some((t,i)=>t==="main"&&tokens[i-1]==="fn"&&tokens[i+1]==="("&&tokens[i+2]===")"&&tokens[i+3]==="{")&&tokens.some((t,i)=>
+    t==="struct"||t==="enum"||t==="["||t==="is_char_boundary"||
+    t==="&"&&tokens[i-1]==="="||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
+    const lowered=lowerAggregates(source);
+    if(lowered!==source){
+      source=lowered;
+      offsets.length=0;
+      tokens=rustTokens(source,"docs",offsets);
+    }
+  }
   const incomplete=tokens.indexOf('"');
   if(incomplete!==-1)throw new SyntaxError("第 "+source.slice(0,offsets[incomplete]).split("\n").length+" 行：預期字串常值");
   // Bare functions have always treated even documentation as trivia.
