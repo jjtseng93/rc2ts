@@ -156,9 +156,9 @@ function lowerExpressions(body:Tokens,source:string[]){
 export async function loweringFragment(kind:"lib"|"expr",input?:string){
   const path="rustc_ast_lowering/src/"+kind,file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text()),lib=kind==="lib";
-  const names=lib?["LangItem","Res","LocalDefId","HirId","TyCtxt","Ident","Span","DesugaringKind","Symbol"]:["LangItem","Res","Ident","Span","Symbol","LoweringContext","hir"];
+  const names=lib?["LangItem","Res","LocalDefId","HirId","TyCtxt","Ident","Span","DesugaringKind","Symbol"]:["LangItem","Res","Ident","Span","Symbol","ByteSymbol","LoweringContext","hir"];
   const source=macroUses(t,names);
-  const imports=lib?"Binding, hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq, Block, BlockContext, PathContext, Ty, QSelf, Path, ParamMode, ImplTraitContext, AllowReturnTypeNotation":"hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition, LitKind, token, UnOp, BinOp, AssignOp, respan";
+  const imports=lib?"Binding, hir, $hir, Span, LocalDefId, HirId, TyCtxt, LangItem, Res, Ident, Option, None, Some, bool, assert_ne, Symbol, DesugaringKind, mark_with_reason, with_parent, NodeId, DUMMY_NODE_ID, PartialRes, UnsafeSource, assert_eq, Block, BlockContext, PathContext, Ty, QSelf, Path, ParamMode, ImplTraitContext, AllowReturnTypeNotation":"hir, $hir, ast, Span, Symbol, ByteSymbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition, LitKind, token, UnOp, BinOp, AssignOp, respan";
   const out=['import { '+imports+' } from "'+modulePath(target,resolve(import.meta.dir,"lowering"))+'";',""];
   const impl=groups(t,"impl","LoweringContext").find(v=>v.head.join("")==="impl<'hir>LoweringContext<'_,'hir>")!;
   if(lib){
@@ -201,7 +201,7 @@ export async function loweringFragment(kind:"lib"|"expr",input?:string){
   }
   else lowerTypes(impl.body,source,out);
   const methods=lib?["next_id","alias_attrs","lower_unsafe_source","lower_node_id","get_partial_res","expect_full_res","make_lang_item_qpath","make_lang_item_path","mark_span_with_reason","span_lowerer","lower_span","lower_ident","ty","ty_tup","stmt","stmt_expr","block_expr","block_all","lower_block_expr"]
-    :["expr_unit","expr_str","expr_call_mut","expr_call","expr_call_lang_item_fn_mut","expr_call_lang_item_fn","expr_lang_item_path","expr_lang_item_type_relative","expr_block","block_expr_block","expr","expr_field"];
+    :["expr_unit","expr_str","expr_byte_str","expr_call_mut","expr_call","expr_call_lang_item_fn_mut","expr_call_lang_item_fn","expr_lang_item_path","expr_lang_item_type_relative","expr_block","block_expr_block","expr","expr_field"];
   for(const name of methods){
     const fn=item(impl.body,"fn",name),raw=fn.body.join("");
     if(name==="lower_node_id"){

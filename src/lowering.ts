@@ -89,3 +89,4 @@ export * as LitKind from "../output/rustc_ast/src/util/literal.partial";
 export * as token from "../output/rustc_ast/src/token.partial";
 export {UnOp} from "../output/rustc_ast/src/ast.partial";
 export {respan} from "./expr";
+export type {ByteSymbol} from "./format-bytes";

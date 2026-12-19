@@ -124,3 +124,4 @@ export function arg<A>() {return <K extends string>(tag:K)=>(arg:A)=>tyShape(tag
 export function tyPath<A,B>() {return <K extends string>(tag:K)=>(first:A,second:B)=>tyShape(tag,null,first,second,null);}
 export function tyUnit<K extends string>(tag:K){return tyShape(tag,null,null,null,null);}
 export function parent<T>(){return <K extends string>(tag:K)=>(parent:T)=>tyShape(tag,null,null,null,parent);}
+export type {ByteSymbol} from "./format-bytes";

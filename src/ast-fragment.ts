@@ -159,13 +159,13 @@ export async function astFragment(input?:string) {
   const source=[select(t,
     "pub use rustc_ast_ir::{FloatTy,IntTy,", "Mutability,", "UintTy};",
     "use rustc_data_structures::packed::Pu128;","pub use rustc_span::AttrId;",
-    "use rustc_span::{","Ident,","Span,Spanned,Symbol,kw,","};use thin_vec::{ThinVec,thin_vec};",
+    "use rustc_span::{ByteSymbol,","Ident,","Span,Spanned,Symbol,kw,","};use thin_vec::{ThinVec,thin_vec};",
     "pub use crate::format::*;", "use crate::token::{","CommentKind,Delimiter};",
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream", "};",
     "use crate::util::parser::{ExprPrecedence,Fixity};",
     "pub use crate::node_id::{", "DUMMY_NODE_ID,NodeId};").join(" ")];
   const out=[
-    'import { FloatTyImpl, IntTyImpl, Mutability, UintTyImpl, Pu128, AttrId, Ident, Span, Spanned, Symbol, ThinVec, thin_vec, FormatArgs,',
+    'import { FloatTyImpl, IntTyImpl, Mutability, UintTyImpl, Pu128, AttrId, ByteSymbol, Ident, Span, Spanned, Symbol, ThinVec, thin_vec, FormatArgs,',
     '    unit, variant, arg, ret, marked, Variant, entry, inner, triple, assign, tuple, tyPath, tyUnit, parent, local, decl, init, wild, binding, cases, arms,',
     '    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, scalar,',
     '    Box, Option, bool, usize, u8, GenericArgs, RestrictionKind, LazyTokenStream, DUMMY_NODE_ID, NodeId } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
@@ -252,7 +252,7 @@ export async function astFragment(input?:string) {
     }
     out.push("};","");
   }
-  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["DocComment"]],["LitKind",["Str","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn"]]] as const) {
+  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["DocComment"]],["LitKind",["Str","ByteStr","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn"]]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);

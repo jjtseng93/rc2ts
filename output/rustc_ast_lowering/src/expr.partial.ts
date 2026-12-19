@@ -1,4 +1,4 @@
-import { hir, $hir, ast, Span, Symbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition, LitKind, token, UnOp, BinOp, AssignOp, respan } from "../../../src/lowering";
+import { hir, $hir, ast, Span, Symbol, ByteSymbol, LangItem, Res, Ident, None, Expr, FormatArgs, ParamMode, AllowReturnTypeNotation, ImplTraitContext, ImplTraitPosition, LitKind, token, UnOp, BinOp, AssignOp, respan } from "../../../src/lowering";
 
 import { LoweringContext as Base } from "./block.partial";
 
@@ -124,6 +124,12 @@ export abstract class LoweringContext<hir> extends Base<hir> {
     expr_str(sp: Span, value: Symbol): hir.Expr<hir> {
         let self = this;
         let lit = { span: self.lower_span(sp), node: ast.LitKind.Str(value, ast.StrStyle.Cooked) };
+        return self.expr(sp, hir.ExprKind.Lit(lit));
+    }
+
+    expr_byte_str(sp: Span, value: ByteSymbol): hir.Expr<hir> {
+        let self = this;
+        let lit = { span: self.lower_span(sp), node: ast.LitKind.ByteStr(value, ast.StrStyle.Cooked) };
         return self.expr(sp, hir.ExprKind.Lit(lit));
     }
 

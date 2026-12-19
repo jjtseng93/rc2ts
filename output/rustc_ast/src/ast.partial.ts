@@ -1,4 +1,4 @@
-import { FloatTyImpl, IntTyImpl, Mutability, UintTyImpl, Pu128, AttrId, Ident, Span, Spanned, Symbol, ThinVec, thin_vec, FormatArgs,
+import { FloatTyImpl, IntTyImpl, Mutability, UintTyImpl, Pu128, AttrId, ByteSymbol, Ident, Span, Spanned, Symbol, ThinVec, thin_vec, FormatArgs,
     unit, variant, arg, ret, marked, Variant, entry, inner, triple, assign, tuple, tyPath, tyUnit, parent, local, decl, init, wild, binding, cases, arms,
     GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, scalar,
     Box, Option, bool, usize, u8, GenericArgs, RestrictionKind, LazyTokenStream, DUMMY_NODE_ID, NodeId } from "../../../src/ast";
@@ -301,6 +301,7 @@ export const AttrKind = { DocComment: pair<CommentKind, Symbol>() };
 
 export const LitKind = {
     Str: scalar<Symbol, StrStyle>()("Str"),
+    ByteStr: scalar<ByteSymbol, StrStyle>()("ByteStr"),
     Int: scalar<Pu128, LitIntType>()("Int"),
     Float: scalar<Symbol, LitFloatType>()("Float"),
     Bool: scalar<bool>()("Bool"),

@@ -4808,3 +4808,9 @@ rustc_ast 的 LitKind 擴充到 Int、Float、Bool。用 rustc_span 的 sym 與�
 在巨集展開與 HIR lowering 之間接入 rustc_resolve 的 LateResolutionVisitor。依上游順序先解析註記與初始值，最後加入綁定。每個區塊有自己的值作用域。型別與值分開查找，保留巨集已經解析好的 std 路徑。Bun 的 Map 儲存已正規化名稱、節點解析結果與模式位置。對尚未實作的模組、多段路徑及複合模式不做推測。
 
 最小的 late.rs 流程只有 49.86%。納入原本的診斷範圍、命名空間回退、浮點功能檢查與模式綁定流程後為 60.21%。AOT 一度出現 27 個 causes，將診斷資料縮成所需的 Span，分開各種 Res 類別，以同質陣列保存作用域。hir.rs 的 PrimTy 對照 60.06%，symbol.rs 60.15%，lowering/path.rs 66.43%。全部四個產物及三個整合入口均為 0 causes。19 項相關測試通過，含初始化時同名遮蔽、中文名稱、組合字、尚未宣告的格式捕獲、錯誤型別名稱。
+
+## Phase 2 · 格式字串與引數的 HIR
+
+格式巨集沿用上游 expand_format_args。無引數時仍呼叫 from_str。帶引數時建構 Arguments::new 的 bytecode 和依來源順序求值的 HIR tuple。格式化特徵與引數位置依上游 argmap 去重，先把對照附在 ByteSymbol 上，等 libcore 載入再接正式的 Argument 建構器。格式編碼涵蓋旗標與寬度等欄位，後端仍須明確檢查可用的規格。
+
+格式片段從 59.70% 到 60.68%。Buffer.from 及混合陣列在整合探針造成 636 個 causes，改走與 lexer 相同的 TextEncoder 原生 API，加上專用位元組向量及集中設定 opcode。ast.rs 60.15%，lowering/expr.rs 61.75%。三份產物及三個整合入口均為 0 causes。47 項測試通過，含 65,535 位元組附近的 emoji 分段、重複索引與不同格式共用同一引數。

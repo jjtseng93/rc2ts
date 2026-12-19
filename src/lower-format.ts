@@ -14,4 +14,6 @@ export {as_str} from "./format";
 export function outer_expn_data(_span:import("./parse-compat").Span){
   return {allow_internal_unstable:null};
 }
-export {Vec} from "./compat";
+export {FormatTrait,FormatAlignment,FormatSign,FormatDebugHex,type FormatCount} from "../output/rustc_ast/src/format.partial";
+export {ByteSymbol,FxIndexMap,unwrap_or,usize,as_bytes,floor_char_boundary,Vec} from "./format-bytes";
+export {None,type u16} from "./compat";

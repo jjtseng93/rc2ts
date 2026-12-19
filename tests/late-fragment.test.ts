@@ -1,3 +1,5 @@
+import {FormatTrait} from "../output/rustc_ast/src/format.partial";
+import {ByteSymbol} from "../src/format-bytes";
 import {expect,test} from "bun:test";
 import {lateFragment} from "../src/late-fragment";
 import {lowerParsed} from "../src/driver";
@@ -63,3 +65,40 @@ test("local and type namespaces are distinct and captured references are checked
   await expect(stmts('println!("👋 {沒有}");')).rejects.toThrow("E0425");
   await expect(stmts("let x:f16 = 1.0;")).rejects.toThrow("E0658");
 });
+
+async function formatted(src:string){
+  const statements=await stmts(src);
+  const last=statements[statements.length-1];
+  if(last.tag!=="Semi" || last.statement.kind.tag!=="Block")throw Error("macro");
+  const call=last.statement.kind.block.stmts[0].kind;
+  if(call.tag!=="Semi" || call.statement.kind.tag!=="Call")throw Error("print");
+  const fmt=call.statement.kind.args[0].kind;
+  if(fmt.tag!=="Call" || fmt.callee.kind.tag!=="Path")throw Error("format");
+  const path=fmt.callee.kind.path;
+  if(path.tag!=="TypeRelative" || path.segment.ident.name!=="new")throw Error("Arguments::new");
+  const template=fmt.args[0].kind,args=fmt.args[1].kind;
+  if(template.tag!=="Lit" || template.literal.node.tag!=="ByteStr" || args.tag!=="Tup")throw Error("arguments");
+  const data=template.literal.node.first;
+  expect(data).toBeInstanceOf(ByteSymbol);
+  return {data,values:args.tuple};
+}
+
+test("format lowering indexes unique argument and trait pairs, retaining evaluation order",async()=>{
+  const {data,values}=await formatted('let a=10; let b=20; println!("{1}{0}{1}{1:x}{0}",a+b,b);');
+  expect(values.map(x=>x.kind.tag)).toEqual(["Binary","Path"]);
+  expect(data.arguments_.map(x=>[x.index,x.ty])).toEqual([
+    [1,FormatTrait.Display],[0,FormatTrait.Display],[1,FormatTrait.LowerHex]
+  ]);
+  expect(Array.from(data.bytes)).toEqual([192,192,200,0,0,200,2,0,200,1,0,1,10,0]);
+});
+
+test("long format literals split on UTF-8 boundaries including multibyte emoji",async()=>{
+  const prefix="x".repeat(65534),end="👩🏽‍💻臺灣";
+  const {data}=await formatted('print!("'+prefix+end+'{}",1);');
+  const bytes=data.bytes;
+  expect(Array.from(bytes.subarray(0,3))).toEqual([128,254,255]);
+  const offset=3+65534;
+  expect(bytes[offset]).toBe(Buffer.byteLength(end));
+  expect(new TextDecoder("utf-8",{fatal:true}).decode(bytes.subarray(offset+1,-2))).toBe(end);
+  expect(Array.from(bytes.subarray(-2))).toEqual([192,0]);
+},20000);
