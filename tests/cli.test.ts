@@ -245,6 +245,19 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
       println!("{label:.1} {金額} {x:.2} {ok}");
     }`);
     await Bun.write(join(other,"control_flow.rs"),Bun.file(resolve(import.meta.dir,"../examples/control_flow.rs")));
+    const flowSrc=await Bun.file(join(other,"control_flow.rs")).text();
+    const flowFile=join(other,"control_flow.ts");
+    native("control_flow.rs","--emit=ts,mir,llvm-ir");
+    const flow=await Bun.file(flowFile).text();
+    expect(flow).toBe(run(other,["control_flow.rs","--emit=ts=-"]));
+    expect(similarity(flowSrc,flow)).toBeGreaterThanOrEqual(0.6);
+    const compiled=buildProbe(other,flowFile,null);
+    expect(compiled.causes).toBe(0);
+    for(const cmd of [[process.execPath,flowFile],[compiled.probe]]){
+      const result=Bun.spawnSync(cmd,{cwd:other,timeout:3000});
+      expect(result.exitCode).toBe(0);
+      expect(result.stdout.toString()).toBe("fib(20) = 6765\ngcd(1071, 462) = 21\n");
+    }
     for(const source of ["arithmetic.rs","mixed.rs","control_flow.rs"]){
       for(const emit of ["--emit=mir=-","--emit=llvm-ir=-"]){
         expect(native(source,emit)).toBe(run(other,[source,emit]));

@@ -1,5 +1,5 @@
 import {integerText} from "./package-constants";
-import {identifierName,identifierToken,rustTokens,tsName} from "./rust";
+import {groupEnd,identifierName,identifierToken,rustTokens,tsName} from "./rust";
 import {decodeRustString} from "./unescape";
 import {floatValue} from "./float-literal";
 import displayFloat from "./display-float";
@@ -135,9 +135,12 @@ function render(tokens:string[],start:number,options:Options){
     pos++;
     return nameOf(token);
   }
-  function reference(name:string):Binding{
+  // Only track declarations without initializers. Identity survives shadowing.
+  let pending=new Map<Binding,"unset"|"maybe">();
+  function reference(name:string,write=false):Binding{
     const value=scope.get(name);
     if(!value)fail("找不到區域變數 "+name);
+    if(!write && pending.has(value))fail("變數尚未初始化 "+name);
     return value;
   }
   function unify(a:string,b:string){
@@ -250,7 +253,7 @@ function render(tokens:string[],start:number,options:Options){
     }
     if(take("true") || take("false"))return {code:token,type:"bool",simple:true};
     if(result!=="()" && (!identifierToken(token) || keywords.has(token) ||
-        ["::","!","{"].includes(peek(1)) ||
+        ["::","!"].includes(peek(1)) ||
         (peek(1)==="." && !["pow","powi","powf"].includes(peek(2))) ||
         (!scope.has(nameOf(token)) && !signatures.has(nameOf(token)))))throw otherExpression;
     const name=ident();
@@ -470,90 +473,237 @@ function render(tokens:string[],start:number,options:Options){
     occupied.add(scalarName(name));
     scope.set(name,{code:scalarName(name),type:ty,mutable:mutable.has(name),simple:true});
   }
-  const parents:{scope:Map<string,Binding>;occupied:Set<string>}[]=[];
-  let returned=false;
-  while(true){
-    if(take("}")){
-      const parent=parents.pop();
-      if(!parent)break;
-      ({scope,occupied}=parent);
-      indent=indent.slice(4);
-      lines.push(indent+"}");
-      continue;
+  type Loop={value:boolean;breaks:boolean;dest?:string;type?:string};
+  function mergePaths(before:typeof pending,left:typeof pending,right:typeof pending){
+    const merged=new Map(before);
+    for(const binding of before.keys()){
+      const a=left.get(binding),b=right.get(binding);
+      if(!a && !b)merged.delete(binding);
+      else if(a!==b || a==="maybe")merged.set(binding,"maybe");
     }
-    const word=peek();
-    if(returned)fail("回傳後仍有未翻譯的陳述式");
-    if(take(";"))continue;
-    if(take("{")){
-      if(result!=="()")throw otherExpression;
-      parents.push({scope,occupied});
-      scope=new Map(scope);
-      occupied=new Set(occupied);
-      lines.push(indent+"{");
-      indent+="    ";
-      continue;
-    }
-    if(take("let")){
-      const mut=take("mut"),name=ident();
-      let annotation="";
-      if(take(":")){
-        const borrow=take("&");
-        annotation=ident();
-        if(!scalar(annotation) || borrow!==(annotation==="str") || !standard(annotation))
-          fail("不支援的區域型別 "+annotation);
-        aliases.add(annotation);
+    return merged;
+  }
+  function nested(header:string,tail:boolean,loop?:Loop):boolean{
+    expect("{");
+    const outer=scope,names=occupied;
+    scope=new Map(scope);
+    occupied=new Set(occupied);
+    lines.push(indent+header+"{");
+    indent+="    ";
+    const exits=statements(tail,loop);
+    indent=indent.slice(4);
+    lines.push(indent+"}");
+    scope=outer;
+    occupied=names;
+    return exits;
+  }
+  // A trailing Rust branch supplies the function result. A preceding
+  // statement can still return early on just one path.
+  function isTail():boolean{
+    let i=pos;
+    for(;;){
+      while(i<tokens.length && tokens[i]!=="{"){
+        if(tokens[i]==="(" || tokens[i]==="[")i=groupEnd(tokens,i);
+        else i++;
       }
-      expect("=");
-      let value=expression();
-      expect(";");
-      if(annotation)value=coerce(value,annotation);
-      const type=value.type;
-      if(name==="_"){emit(value.code);continue;}
-      if(value.type==="()")fail("需要有值的初始運算式");
-      const code=localName(name);
-      scope.set(name,{code,type,mutable:mut,constant:mut?undefined:value.constant,simple:true});
-      emit("let "+code+(annotation?": "+annotation:"")+" = "+value.code);
-      continue;
+      if(i===tokens.length)return false;
+      i=groupEnd(tokens,i);
+      while(tokens[i]?.startsWith("//"))i++;
+      if(tokens[i]!=="else")return tokens[i]==="}";
+      i++;
     }
-    if(["println","eprintln","print","eprint"].includes(word) && peek(1)==="!"){
-      output(word);
-      continue;
+  }
+  function conditional(tail:boolean,loop?:Loop,header="if"):boolean{
+    if(peek()==="let")throw otherExpression;
+    const cond=coerce(expression(),"bool");
+    const before=new Map(pending);
+    const left=nested(header+" ("+cond.code+") ",tail,loop);
+    const afterLeft=pending;
+    pending=new Map(before);
+    const right=take("else") && (take("if")?conditional(tail,loop,"else if"):nested("else ",tail,loop));
+    if(!left)pending=right?afterLeft:mergePaths(before,afterLeft,pending);
+    return left && right;
+  }
+  function repetition(header:string,frame:Loop){
+    const before=new Map(pending);
+    nested(header,false,frame);
+    pending=mergePaths(before,before,pending);
+  }
+  // A switch evaluates the scrutinee once. Restrict this projection to
+  // scalar tail matches so a Rust break never targets a JS switch.
+  function matchResult(){
+    const subject=expression();
+    if(!integer.test(subject.type) && subject.type!=="bool")throw otherExpression;
+    expect("{");
+    lines.push(indent+"switch ("+subject.code+") {");
+    const parent=indent;
+    indent+="    ";
+    let wildcard=false,yes=false,no=false;
+    while(!take("}")){
+      if(wildcard)fail("萬用模式必須是最後一個分支");
+      if(take("_")){
+        wildcard=true;
+        lines.push(indent+"default:");
+      }else{
+        take("|");
+        do{
+          const word=peek();
+          if(word!=="true" && word!=="false" && !/^\d/.test(word==="-"?peek(1):word))throw otherExpression;
+          const pattern=coerce(primary(),subject.type);
+          if(word==="true")yes=true;
+          if(word==="false")no=true;
+          lines.push(indent+"case "+pattern.code+":");
+        }while(take("|"));
+      }
+      expect("=>");
+      const block=peek()==="{";
+      if(block){
+        if(!nested("",true))fail("缺少 match 回傳值");
+      }else{
+        take("return");
+        const value=coerce(expression(),result);
+        lines.push(indent+"    return "+value.code+";");
+      }
+      if(!take(",") && !block && peek()!=="}")fail("預期 match 分支逗號");
     }
-    if(identifierToken(word) && (peek(1)==="=" ||
-        (["+","-","*","/","%"].includes(peek(1)) && peek(2)==="="))){
-      const name=ident(),left=reference(name);
-      if(!left.mutable)fail("不可重新賦值給 "+name);
-      const op=peek()==="="?"":tokens[pos++];
-      expect("=");
-      const right=coerce(expression(),left.type);
-      expect(";");
-      if(op){
-        const assigned=binary(left,op,{...right,code:"("+right.code+")"});
-        if(left.type==="f32" || op==="/" || (op==="%" && right.constant===undefined)){
-          emit(left.code+" = "+assigned.code);
+    if(!wildcard && !(yes && no))fail("match 缺少預設分支");
+    indent=parent;
+    lines.push(indent+"}");
+  }
+  function statements(tail:boolean,loop?:Loop):boolean{
+    let returned=false;
+    while(!take("}")){
+      const word=peek();
+      if(returned)fail("回傳後仍有未翻譯的陳述式");
+      if(take(";"))continue;
+      if(word==="{"){
+        returned=nested("",tail && isTail(),loop);
+        continue;
+      }
+      if(word==="match" && tail && !loop && isTail()){
+        pos++;
+        matchResult();
+        returned=true;
+        continue;
+      }
+      if(take("if")){
+        returned=conditional(tail && isTail(),loop);
+        continue;
+      }
+      if(take("while")){
+        const cond=coerce(expression(),"bool");
+        repetition("while ("+cond.code+") ",{value:false,breaks:false});
+        continue;
+      }
+      if(take("loop")){
+        const frame={value:tail && isTail(),breaks:false};
+        repetition("while (true) ",frame);
+        returned=frame.value || !frame.breaks;
+        continue;
+      }
+      if(word==="break" || word==="continue"){
+        if(!loop)fail(word+" 只能用於迴圈");
+        pos++;
+        const value=peek()!==";" && peek()!=="}";
+        if(word==="break")loop.breaks=true;
+        if(word==="break" && loop.value){
+          if(!value)fail("缺少迴圈回傳值");
+          const expr=expression();
+          if(loop.dest){
+            loop.type=loop.type?unify(loop.type,expr.type):expr.type;
+            emit(loop.dest+" = "+coerce(expr,loop.type).code);
+            emit("break");
+          }else emit("return "+coerce(expr,result).code);
+        }else{
+          if(value)fail("此處不接受 "+word+" 的值");
+          emit(word);
+        }
+        if(!take(";") && peek()!=="}")fail("預期 ;");
+        returned=true;
+        continue;
+      }
+      if(take("let")){
+        const mut=take("mut"),name=ident();
+        let annotation="";
+        if(take(":")){
+          const borrow=take("&");
+          annotation=ident();
+          if(!scalar(annotation) || borrow!==(annotation==="str") || !standard(annotation))
+            fail("不支援的區域型別 "+annotation);
+          aliases.add(annotation);
+        }
+        if(annotation && take(";")){
+          const binding={code:localName(name),type:annotation,mutable:mut,simple:true};
+          scope.set(name,binding);
+          pending.set(binding,"unset");
+          emit("let "+binding.code+": "+annotation);
           continue;
         }
+        expect("=");
+        if(take("loop")){
+          const code=localName(name);
+          const frame:Loop={value:true,breaks:false,dest:code,type:annotation};
+          emit("let "+code+(annotation?": "+annotation:""));
+          repetition("while (true) ",frame);
+          expect(";");
+          if(!frame.breaks || !frame.type || frame.type==="()")fail("缺少迴圈回傳值");
+          scope.set(name,{code,type:frame.type,mutable:mut,simple:true});
+          continue;
+        }
+        let value=expression();
+        expect(";");
+        if(annotation)value=coerce(value,annotation);
+        const type=value.type;
+        if(name==="_"){emit(value.code);continue;}
+        if(value.type==="()")fail("需要有值的初始運算式");
+        const code=localName(name);
+        scope.set(name,{code,type,mutable:mut,constant:mut?undefined:value.constant,simple:true});
+        emit("let "+code+(annotation?": "+annotation:"")+" = "+value.code);
+        continue;
       }
-      emit(left.code+" "+op+"= "+right.code);
-      continue;
+      if(["println","eprintln","print","eprint"].includes(word) && peek(1)==="!"){
+        output(word);
+        continue;
+      }
+      if(identifierToken(word) && (peek(1)==="=" ||
+          (["+","-","*","/","%"].includes(peek(1)) && peek(2)==="="))){
+        const name=ident(),left=reference(name,peek()==="=");
+        if(!left.mutable && pending.get(left)!=="unset")fail("不可重新賦值給 "+name);
+        const op=peek()==="="?"":tokens[pos++];
+        expect("=");
+        const right=coerce(expression(),left.type);
+        pending.delete(left);
+        expect(";");
+        if(op){
+          const assigned=binary(left,op,{...right,code:"("+right.code+")"});
+          if(left.type==="f32" || op==="/" || (op==="%" && right.constant===undefined)){
+            emit(left.code+" = "+assigned.code);
+            continue;
+          }
+        }
+        emit(left.code+" "+op+"= "+right.code);
+        continue;
+      }
+      const explicit=take("return");
+      if(explicit && (peek()===";" || peek()==="}")){
+        if(result!=="()")fail("缺少回傳值");
+        take(";");
+        emit("return");
+        returned=true;
+        continue;
+      }
+      let value=expression();
+      const semi=take(";");
+      if(!semi && peek()!=="}")fail("預期 ;");
+      if(explicit || !semi){
+        value=coerce(value,explicit || tail?result:"()");
+        returned=true;
+      }
+      emit((explicit || (!semi && tail)?"return ":"")+value.code);
     }
-    const explicit=take("return");
-    if(explicit && (peek()===";" || peek()==="}")){
-      if(result!=="()")fail("缺少回傳值");
-      take(";");
-      emit("return");
-      returned=true;
-      continue;
-    }
-    let value=expression();
-    const semi=take(";");
-    if(!semi && peek()!=="}")fail("預期 ;");
-    if(explicit || !semi){
-      value=coerce(value,result);
-      returned=true;
-    }
-    emit((explicit || (!semi && result!=="()")?"return ":"")+value.code);
+    return returned;
   }
+  const returned=statements(result!=="()");
   if(result!=="()" && !returned)fail("缺少回傳值");
   return {code:[...lines,"}"].join("\n"),aliases,helpers,runtime,end:pos};
 }
