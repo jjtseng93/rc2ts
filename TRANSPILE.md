@@ -4600,7 +4600,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 ## 整樹翻譯進度
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各完成 43／2,277 檔。下表記錄先前分階段加入依賴時的結果。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各完成 44／2,277 檔。最新增加的是 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)，其 compile_fail 範例保留在註解中。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
 | --- | ---: | --- |
@@ -4609,7 +4609,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 再加入 object 0.39.1 | 24 | [avr.rs](compiler/rustc_target/src/spec/base/avr.rs) |
 | 完整依賴設定，含 library 與 rustc-hash 2.1.4 | 30 | [write.rs](compiler/rustc_codegen_ssa/src/traits/write.rs)、[misc.rs](compiler/rustc_codegen_ssa/src/traits/misc.rs)、[debuginfo.rs](compiler/rustc_codegen_ssa/src/traits/debuginfo.rs)、[asm.rs](compiler/rustc_codegen_ssa/src/traits/asm.rs)、[type_.rs](compiler/rustc_codegen_ssa/src/traits/type_.rs)、[typetree.rs](compiler/rustc_ast/src/expand/typetree.rs) |
 
-目前整樹預設能翻譯 19 個檔案，包含 [rustc_public](compiler/rustc_public/src/unstable/internal_cx/helpers.rs) 和 [rustc_public_bridge](compiler/rustc_public_bridge/src/context/helpers.rs) 的 helpers.rs、GCC 後端的 [coverageinfo.rs](compiler/rustc_codegen_gcc/src/coverageinfo.rs)、SSA 後端的 [intrinsic.rs](compiler/rustc_codegen_ssa/src/traits/intrinsic.rs)、[consts.rs](compiler/rustc_codegen_ssa/src/traits/consts.rs)、[abi.rs](compiler/rustc_codegen_ssa/src/traits/abi.rs)、[statics.rs](compiler/rustc_codegen_ssa/src/traits/statics.rs)、[coverageinfo.rs](compiler/rustc_codegen_ssa/src/traits/coverageinfo.rs) 和 [declare.rs](compiler/rustc_codegen_ssa/src/traits/declare.rs)，以及 [def_use.rs](compiler/rustc_borrowck/src/def_use.rs)、 [unicode.rs](compiler/rustc_ast/src/util/unicode.rs)、[conversions.rs](compiler/rustc_codegen_llvm/src/llvm/conversions.rs) 和只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。
+最新一次只提供 compiler 的 ARM64 預覽能翻譯 23 個檔案，包含 [rustc_public](compiler/rustc_public/src/unstable/internal_cx/helpers.rs) 和 [rustc_public_bridge](compiler/rustc_public_bridge/src/context/helpers.rs) 的 helpers.rs、GCC 後端的 [coverageinfo.rs](compiler/rustc_codegen_gcc/src/coverageinfo.rs)、SSA 後端的 [intrinsic.rs](compiler/rustc_codegen_ssa/src/traits/intrinsic.rs)、[consts.rs](compiler/rustc_codegen_ssa/src/traits/consts.rs)、[abi.rs](compiler/rustc_codegen_ssa/src/traits/abi.rs)、[statics.rs](compiler/rustc_codegen_ssa/src/traits/statics.rs)、[coverageinfo.rs](compiler/rustc_codegen_ssa/src/traits/coverageinfo.rs) 和 [declare.rs](compiler/rustc_codegen_ssa/src/traits/declare.rs)，以及 [def_use.rs](compiler/rustc_borrowck/src/def_use.rs)、 [unicode.rs](compiler/rustc_ast/src/util/unicode.rs)、[conversions.rs](compiler/rustc_codegen_llvm/src/llvm/conversions.rs) 和只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。
 
 完整依賴設定下，SSA 的 [traits](compiler/rustc_codegen_ssa/src/traits) 有 13 個子模組，其中 11 個已完整翻譯。`backend.rs` 和 `builder.rs` 還沒完成，因此 `traits/mod.rs` 的完整重新匯出也仍在等待。以 [write.ts](output/rustc_codegen_ssa/src/traits/write.ts) 為例，`WriteBackendMethods` 保留預設方法，`WriteBackendMethods.Static<Self>` 描述實作端要提供的關聯函式。這份介面沒有實作 LLVM 或 GCC 的 LTO 演算法。
 
@@ -4734,3 +4734,13 @@ Linux ARM64 的 32 項相關測試與 Termux 原生的 133 項測試通過。用
 初版拆分會使既有程式無法從 src/parse-compat.ts 建立 ParseSess。現在由 src/token-compat.ts 提供底層 token、span 與 UTF-8 切片，符號和 token 片段都從該處匯入。src/parse-compat.ts 保留 ParseSess、診斷介面與原先的匯出項目。測試分別從 token-compat、stream、ast、翻譯後的 tokenstream 及 parse-compat 啟動，確認五種載入順序都能將含 emoji 的註解解析為文件屬性。
 
 symbol.rs 相似度 61.42%，token.rs 相似度 61.57%。52 項相關測試通過，既有 ParseSess 使用端可沿用原路徑。
+
+## 註解 · JIT、Native AOT 與 Android container 最終驗收
+
+Linux ARM64 PRoot 完整測試 845 項通過，Termux 原生 20 個相關測試檔共 143 項通過。兩邊的獨立 AOT CLI 都重跑了 161 個註解案例。每個案例的退出狀態及標準輸出的 IR 均與編譯核心一致。另測 5,000 層巢狀、4,096 個連續文件註解與 1,600,004 位元組的單行註解，都與無註解版產生相同 IR。單獨檢查的 111 個 AOT 入口在兩邊均維持 0 causes。包含翻譯器的完整 CLI 建置仍會出現 Bun 對工作目錄及動態正規表示式的警告，已測試移動後執行。
+
+用 npm pack 離線打包並在乾淨目錄用 bunx --no-install 驗證 README。執行紀錄顯示載入本機套件裡的 rustc_driver_impl。沒有發佈新版本。舊 npm 0.1.1 遇到範例的 // hello.rs 會在 LLVM IR 路徑回報 untranslated: line_comment。
+
+Android 16 ARM64、Bun 1.5.0-canary.1+086e1593d。使用 bunproot --android-container 分別測試套件版、Termux 建置的獨立執行檔及容器內建置的獨立執行檔。遮蔽 /bin/bun 和 /bin/node，單檔仍可產生 LLVM IR 與 TS。README 範例、混合文件註解、Unicode 跳脫三份輸入的 IR／TS 大小依序為 1,342／63、1,459／100、1,430／87 位元組。每組均逐位元組相同。
+
+只有系統檔的 Android 容器缺少 Clang，要求直接連結會回傳狀態 1。掛入 Termux 的 Clang、LLD 21.1.8 和函式庫後，clang -v 顯示前端路徑被解析為 bun -cc1。容器內使用 -no-canonical-prefixes 後改為 clang -cc1，三個程式都能直接在容器內連結和執行，輸出與 Bun 執行 TS 相同。已用全新的兩個目錄重跑[容器驗證步驟](DEVELOPMENT.md#在-android-容器驗證)。

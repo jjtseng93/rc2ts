@@ -25,6 +25,8 @@ fn main() {
 }
 ```
 
+> 使用 npm 的 `0.1.1` 版時，請先省略第一行 `// hello.rs`，該版編譯器尚未支援註解。Git 工作樹已支援此範例，可在專案根目錄把下方的 `bunx @drxiaozhi/rustc` 換成 `bun ./rustc.ts`。
+
 在同一個目錄執行以下指令，分別產生 LLVM IR 和 TypeScript，再用 Bun 執行 `hello.ts`。
 
 ```sh
@@ -81,17 +83,19 @@ bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
 
 ## Native AOT 建立獨立的 rustc
 
-`--build-aot` 使用 Bun 的 [Native AOT](https://bun.com/docs/compiler/aot)（`bun compile --aot`），目前仍是實驗功能。本專案已在以下兩個 **Bun 1.4.6 Canary** 版本驗證建置與執行。可用 `bun --revision` 查看完整版本。其他版本尚未確認相容性。
+`--build-aot` 使用 Bun 的 [Native AOT](https://bun.com/docs/compiler/aot)（`bun compile --aot`），目前仍是實驗功能。註解與 Unicode 測試使用下表的 Bun 1.5.0 Canary。早期版本的建置紀錄一併列出。可用 `bun --revision` 查看完整版本。
 
-| 建置環境 | 已驗證的 Bun 版本 |
-|---|---|
-| Linux ARM64 | `1.4.6-canary.1+25c4fca9e` |
-| Android ARM64（Termux） | `1.4.6-canary.1+eaeb8564c` |
+| 建置環境 | 本次驗證 | 早期驗證 |
+|---|---|---|
+| Linux ARM64（PRoot） | `1.5.0-canary.1+086e1593d` | `1.4.6-canary.1+25c4fca9e` |
+| Android ARM64（Termux） | `1.5.0-canary.1+086e1593d` | `1.4.6-canary.1+eaeb8564c` |
 
 在希望存放執行檔的目錄執行以下指令。請先確認該目錄沒有需要保留的同名 `rustc` 檔案。
 
 ```sh
 bunx @drxiaozhi/rustc --build-aot
+./rustc hello.rs --emit=llvm-ir -o hello.ll
+./rustc hello.rs --emit=ts -o hello.ts
 ./rustc hello.rs
 ./hello
 ```
@@ -105,13 +109,15 @@ clang hello.ll -o hello
 ./hello
 ```
 
-建置使用目前的 `output/`，不會重新翻譯上游。成功後會替換工作目錄的同名 `rustc` 檔案。執行檔適用於建置主機的平台及架構，內含 TS 版 rustc、`--emit=ts` 翻譯器、README 和錯誤碼說明。移走後可獨立產生 LLVM IR，無需另外安裝 Bun。產生機器碼及連結仍需 Clang。重新建置請從原始碼或已安裝的 Bun 套件執行。
+建置使用目前的 `output/`，不會重新翻譯上游。成功後會替換工作目錄的同名 `rustc` 檔案。執行檔適用於建置主機的平台及架構，內含 TS 版 rustc、`--emit=ts` 翻譯器、README 和錯誤碼說明。移走後可獨立產生 LLVM IR，無需另外安裝 Bun。產生機器碼及連結仍需 Clang。重新建置請從原始碼或已安裝的 Bun 套件執行。Termux 的獨立執行測試見[在 Android 容器驗證](DEVELOPMENT.md#在-android-容器驗證)。
 
 ## 目前進度與限制
 
 目前可編譯一個無參數、回傳單元型別的 `fn main()`，其中可呼叫 `print!`、`println!`、`eprint!` 和 `eprintln!`。只支援字串常值，兩個換行巨集也可不帶參數。尚未支援一般格式化參數或區域變數。
 
-最近一次 ARM64 整樹翻譯中，2,277 個 Rust 檔案有 **43 個完整翻譯**，其餘 2,234 個尚未完整支援。另有 **62 個局部翻譯片段**，用於串接 Hello World 編譯流程。詳見[整樹翻譯進度](TRANSPILE.md#整樹翻譯進度)。
+在上述語法範圍內，編譯器支援一般註解 `//`、`/* … */`、外層文件註解 `///`、`/** … */`，以及內層文件註解 `//!`、`/*! … */`。區塊可巢狀，字串中的註解符號會原樣保留。文件註解會成為 AST 屬性，尚未提供 rustdoc 或完整 lint。`--emit=ts` 翻譯 Hello World 時會略過註解。詳見[註解與 UTF-8 測試](DEVELOPMENT.md#註解與-utf-8)。
+
+最近一次 ARM64 和 x64 整樹翻譯各處理 2,277 個 Rust 檔案，**44 個完整翻譯**，其餘 2,233 個尚未完整支援。另有 **64 個局部翻譯片段**，用於串接 Hello World 編譯流程。詳見[整樹翻譯進度](TRANSPILE.md#整樹翻譯進度)。
 
 ## 編譯流程
 
@@ -133,7 +139,7 @@ hello.rs → rustc.ts
 
 - **跨 CPU 架構支援**。ARM64 和 x64 都要能使用翻譯器。預設依 Bun 執行環境選擇 Rust 的目標架構，並讓兩種架構的匯入與條件編譯各自接受測試。
 - **必須用純 Bun 實作從 `.rs` 到 `.ts` 的完整翻譯流程**，從解析 Rust 原始碼到產生 TypeScript 都不得依賴 Cargo、rustc 或其他外部工具。
-- **完整保留 UTF-8 與 emoji 支援，優先級極高**。翻譯器和翻譯後的 rustc 都必須保留中文、emoji（含膚色修飾符與零寬連接符組成的序列）等 Unicode 內容。遵循 Rust 語意，以 UTF-8 位元組計算位置與長度，按 Unicode 純量值迭代 `char`。位元組搜尋須支援所有 `u8` 值，字串切片須檢查 UTF-8 字元邊界。不得為了 AOT 效能或相似度而將支援範圍縮限為 ASCII。
+- **UTF-8 與 emoji 支援列為最高優先**。翻譯器和翻譯後的 rustc 都必須保留中文、emoji（含膚色修飾符與零寬連接符組成的序列）等 Unicode 內容。遵循 Rust 語意，以 UTF-8 位元組計算位置與長度，按 Unicode 純量值迭代 `char`。位元組搜尋須支援所有 `u8` 值，字串切片須檢查 UTF-8 字元邊界。不得為了 AOT 效能或相似度而將支援範圍縮限為 ASCII。
 - **忠實翻譯 rustc 核心演算法**。保留 Rust 名稱、型別、控制流程與呼叫形式，缺少的型別優先以 TypeScript 的 `type` 補足。完整翻譯與局部翻譯分別以整檔及對應片段檢查相似度，門檻為 60%。
 - **主機端優先使用 Bun 內建 API**。集合、檔案、記憶體管理和工具調度可由[相容層](src/compat.ts)或原生 API 實作，依語意與效能驗收，無需比對原始碼相似度。目標程式使用的標準庫則規劃直接編譯官方 Rust 來源。詳見[實作策略](ROADMAP.md#實作策略)。
 - **以 Bun Native AOT 最佳化編譯路徑**。用 `bun compile --no-script --explain=json` 檢查翻譯產物與編譯核心，要求 `causes = 0`。翻譯器、完整 CLI 和主機端實作分開評估，詳見[品質門檻](ROADMAP.md#品質門檻)。

@@ -181,7 +181,7 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 /tmp/rc2ts-parse < examples/hello.rs
 ```
 
-這個階段能讀取範例的 12 個非空白 token 和 EOF。只選取普通識別字、雙引號字串和標點需要的路徑，尚未建立語法樹或產生 LLVM IR。字串保留原始跳脫文字。未翻譯的診斷、lint 和巨集不在這項測試範圍。
+這個階段能讀取範例的 12 個非空白 token 和 EOF。一般註解具有分隔效果，文件註解則保留本文、種類與樣式。字串保留原始跳脫文字。這個探針停在分詞階段。
 
 再從上游產生 TokenStream 和遞迴讀取分隔符的 Lexer 方法，將相鄰標點合併並建立巢狀 token tree。
 
@@ -213,7 +213,101 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 /tmp/rc2ts-parser < examples/hello.rs
 ```
 
-測試程式用翻譯後的 Parser 方法檢查 `fn`、名稱和空參數列表，再推進至 EOF。範例輸出 `main 12 43 44 50`，依序是名稱、推進次數、Parser 回填給 EOF 的起訖位置，以及前一個 token 的編號。這一步尚未建立函式 AST 或展開巨集。
+測試程式用翻譯後的 Parser 建立 crate 和函式 AST，列出巨集呼叫，並確認游標到達 EOF。範例的第一行 `main println Hello, world! 16 41` 依序列出函式、巨集、字串本文與呼叫的 UTF-8 位元組範圍。第二行 `1 12 43 44` 列出陳述式數、游標估計位置及 EOF 的起訖位置。這個探針尚未展開巨集。
+
+### 註解與 UTF-8
+
+一般行註解 `//` 到換行或檔案結尾結束。區塊註解 `/* … */` 可以巢狀。兩者都能分隔 token，字串內的斜線不受影響。`////`、`/**/` 和 `/*** … */` 也是一般註解。
+
+| 文件註解 | 目前可附加的位置 |
+|---|---|
+| `//!`、`/*! … */` | 檔案開頭的 crate、函式本體開頭的所屬函式 |
+| `///`、`/** … */` | 後面的函式或巨集陳述式 |
+
+[rustc_lexer](output/rustc_lexer/src/lib.partial.ts) 先辨識種類和巢狀深度。[Lexer](output/rustc_parse/src/lexer/mod.partial.ts) 依 UTF-8 位元組範圍取出本文。[屬性解析器](output/rustc_parse/src/parser/attr.partial.ts) 再呼叫 [mk_doc_comment](output/rustc_ast/src/attr/mod.partial.ts)，把文件註解連同位置和工作階段內的唯一 ID 放入 AST。文字保留原始 Unicode 序列，包括組合字元、膚色修飾符和零寬連接符。原始碼載入時沿用 Rust 的 BOM 和 CRLF 處理。
+
+未結束的區塊註解會回報 `E0758`。錯置的內層文件註解與沒有對應陳述式的外層文件註解會在相應位置回報 `E0753` 或 `E0585`。一般 `#[...]` 屬性、完整診斷建議、未使用文件註解的 lint 及 rustdoc 尚未實作。單獨使用 `--emit=ts` 翻譯 Hello World 時會略過註解，不做文件屬性的位置檢查。
+
+可在工作樹重建相關片段並執行回歸測試。
+
+```sh
+bun src/symbol-fragment.ts
+bun src/ast-fragment.ts
+bun src/parse-fragment.ts
+bun src/stream-fragment.ts
+bun src/attr-fragment.ts
+bun src/stmt-fragment.ts
+bun src/item-fragment.ts
+bun test --timeout 60000 tests/comments.test.ts tests/attr-fragment.test.ts tests/parse-fragment.test.ts tests/translate.test.ts tests/driver-entry.test.ts tests/cli.test.ts
+```
+
+測試涵蓋 5,000 層巢狀區塊、4,096 個連續文件註解、每個 token 間隙、非法 UTF-8 與原生 AOT。字串內直接輸入 `👩🏽‍💻` 或使用 `\u{1F469}\u{1f3fd}\u{200d}\u{1f4bb}` 應得到相同的輸出。註解內的反斜線維持原文。
+
+### 在 Android 容器驗證
+
+在原生 Termux 執行。假設專案和 bunproot 分別位於 `$HOME/rc2ts`、`$HOME/bunproot`，Termux 已安裝 Bun、npm、tar、Clang 和 LLD。以下指令以本機原始碼離線打包，暫存目錄會印在開頭，方便查看產物。
+
+1. 第一個容器使用 bunproot 預設提供的 Android Bun。從不含 `compiler/` 的套件產生 LLVM IR 和 TS、執行 TS，再建置單一 AOT 執行檔。
+2. 第二個容器只放入 `rustc` 和 `hello.rs`。遮蔽 Bun 和 Node 入口，清空可用命令搜尋路徑，比對兩份輸出。
+3. 最後加入 Termux 的 Clang、LLD 和函式庫，在容器內直接執行 `/rustc hello.rs` 並比對機器碼與 TS 程式的輸出。若只需要 LLVM IR 和 TS，可在前兩次 `cmp` 後結束。
+
+在這個環境，Clang 預設尋找自身的執行路徑時會嘗試用 Bun 啟動 `-cc1`。下方的容器啟動腳本只對容器內的 Clang 加上 `-no-canonical-prefixes`。專案 CLI 與主機 Clang 設定皆維持原樣。
+
+```sh
+(
+set -eu
+cd "$HOME/rc2ts"
+pr="$HOME/bunproot/proot"
+work=$(mktemp -d "$HOME/rc2ts-android.XXXXXXXX")
+echo "$work"
+app="$work/app"
+solo="$work/solo"
+mkdir -p "$app/rc2ts" "$solo"
+npm pack --offline --ignore-scripts --silent --pack-destination "$work"
+tar -xzf "$work"/drxiaozhi-rustc-*.tgz --strip-components=1 -C "$app/rc2ts"
+cat > "$app/hello.rs" <<'RS'
+// hello.rs
+//! 臺灣 🇹🇼
+/** 範例 /* 巢狀 */ */
+fn main() { println!("Hello, 👩🏽‍💻 // /* */"); }
+RS
+
+"$pr" --android-container "$app" -w / /bin/sh -ec '
+  export HOME=/ TMPDIR=/ PATH=/bin:/system/bin
+  /bin/bun /rc2ts/rustc.ts hello.rs --emit=llvm-ir,ts
+  /bin/bun /hello.ts > /expected
+  /bin/bun /rc2ts/rustc.ts --build-aot
+'
+cp "$app/rustc" "$app/hello.rs" "$solo/"
+"$pr" --android-container "$solo" -w / \
+  -b /dev/null:/bin/bun -b /dev/null:/bin/node /bin/sh -ec '
+    export HOME=/ TMPDIR=/ PATH=/nonexistent
+    /rustc hello.rs --emit=llvm-ir,ts
+  '
+cmp "$app/hello.ll" "$solo/hello.ll"
+cmp "$app/hello.ts" "$solo/hello.ts"
+
+mkdir -p "$solo/tools" "$solo/tmp" "$solo$PREFIX/bin" "$solo$PREFIX/lib"
+cat > "$solo/tools/clang" <<'SHIM'
+#!/system/bin/sh
+exec "$PREFIX/bin/clang" -no-canonical-prefixes "$@"
+SHIM
+chmod 700 "$solo/tools/clang"
+"$pr" --android-container "$solo" -w / -e "PREFIX=$PREFIX" \
+  -b /dev/null:/bin/bun -b /dev/null:/bin/node -b /dev/null:/dev/null \
+  -b "$(realpath "$PREFIX/bin/clang"):$PREFIX/bin/clang" \
+  -b "$(realpath "$PREFIX/bin/ld.lld"):$PREFIX/bin/ld.lld" \
+  -b "$PREFIX/lib:$PREFIX/lib" /bin/sh -ec '
+    export HOME=/ TMPDIR=/tmp PATH="/tools:$PREFIX/bin:/system/bin"
+    /rustc hello.rs
+    /hello > /actual
+  '
+cmp "$app/expected" "$solo/actual"
+cat "$solo/actual"
+)
+```
+
+預期最後一行為 `Hello, 👩🏽‍💻 // /* */`。Android 容器由 bunproot 掛入系統檔、動態連結器與 shell。單獨產生 IR 和 TS 不需掛入 Clang，直接連結執行檔則需要工具鏈。
 
 ## Rust 模組與匯入
 
