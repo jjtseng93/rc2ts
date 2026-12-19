@@ -100,6 +100,28 @@ test("stdin preserves UTF-8 for both emitters and rejects malformed input",async
   }finally{rmSync(cwd,{recursive:true,force:true});}
 });
 
+test("TS-only translation validates UTF-8 even in comments, from files, stdin and trees",async()=>{
+  const cwd=mkdtempSync(resolve(tmpdir(),"rustc-utf8-"));
+  try{
+    const good=Buffer.from('\uFEFF// 台灣🌏\uFFFD\nfn main() { println!("👩🏽‍💻\uFFFD"); }');
+    const bad=Buffer.concat([Buffer.from("// \uFFFD"),Buffer.of(0xf0,0x9f,0x91),Buffer.from("\nfn main(){}")]);
+    const run=(input:string,flags:string[],stdin?:Buffer)=>Bun.spawnSync(
+      [process.execPath,resolve(root,"rustc.ts"),input,"--emit=ts",...flags],{cwd,stdin});
+    const output=resolve(cwd,"out.ts");
+    expect(run("-",["-o",output],good).exitCode).toBe(0);
+    const expected=await Bun.file(output).text();
+    expect(expected).toContain("👩🏽‍💻\uFFFD");
+    await Bun.write(resolve(cwd,"tree/bad.rs"),bad);
+    for(const input of ["-","tree/bad.rs","tree"]){
+      const result=run(input,input==="tree"?["--out-dir","out"]:["-o",output],input==="-"?bad:undefined);
+      expect(result.exitCode).toBe(1);
+      expect(result.stderr.toString()).toContain("invalid UTF-8");
+      expect(await Bun.file(output).text()).toBe(expected);
+    }
+    expect(await Bun.file(resolve(cwd,"out/bad.ts")).exists()).toBeFalse();
+  }finally{rmSync(cwd,{recursive:true,force:true});}
+});
+
 function compileProbe(cwd:string,entry:string){
   const probe=resolve(cwd,process.platform==="win32"?"probe.exe":"probe");
   const build=Bun.spawnSync([process.execPath,"compile","--no-script","--aot","--explain=json",

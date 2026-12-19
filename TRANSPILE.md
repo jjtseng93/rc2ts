@@ -4700,3 +4700,9 @@ Lexer 片段相似度 60.92%。獨立輸出、lexer、parse、parse-format、src
 Bun 的報告分別指向 cook_doc_comment 與 Some(Delimiter.Parenthesis)，追蹤 uses 後發現兩者都在 TokenCursor.inlined_next_and_bump 讀取欄位。先區分四欄的 Delimited，再驗證兩欄的 Token，並在原有 debug_assert 中確認 Token 類別，讓 Bun 分開推斷 DelimSpan 和 Token。由 stream 相容層統一匯出 token 模組、建構子與帶資料的型別別名。
 
 tokenstream.rs 片段相似度 60.31%。Linux ARM64 的 tokenstream、src/rustc.ts、driver、stream、parser、cursor、parse、tree 共八個入口均為 0 causes。54 項測試通過。回歸測試會實際編譯 parse、cursor、parser 三個探針，以混合巢狀註解和 emoji 的原始碼驗證原生輸出與 JIT 逐位元組相同。
+
+## 註解 · 翻譯器的 UTF-8 驗證
+
+單獨執行 --emit=ts 時，原本的文字讀取會把錯誤位元組替換成 U+FFFD。若位元組在註解內，翻譯可能直接成功。現在翻譯器在斷詞前用 Bun 的 TextDecoder 開啟 fatal 模式，對單檔與目錄中讀入的 Rust 來源做同一項檢查。編譯器的 SourceMap 仍自行保留 BOM 與原始位元組位置。
+
+針對 stdin、單檔及目錄，在註解內放入合法的 U+FFFD 加上被截斷的四位元組序列，確認回報 invalid UTF-8 並保留既有單檔輸出。合法的 BOM、U+FFFD 與 emoji 可正常翻譯。
