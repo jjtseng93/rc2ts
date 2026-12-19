@@ -22,8 +22,8 @@
 | [1](#phase-1) | 上游入口和 driver 接管編譯流程 | ✅ 已完成最小路徑 |
 | [2](#phase-2) | 區域變數、基本運算與數值輸出 | ✅ 已完成最小路徑 |
 | [3](#phase-3) | 多函式、控制流程與遞迴 | ✅ 已完成最小路徑 |
-| [4](#phase-4) | 資料結構、參照與記憶體 | ⌛️ 下一階段 |
-| [5](#phase-5) | 型別推導、泛型、trait 與單態化 | ⬜ 規劃中 |
+| [4](#phase-4) | 資料結構、參照與記憶體 | ✅ 已完成最小路徑 |
+| [5](#phase-5) | 型別推導、泛型、trait 與單態化 | ⌛️ 下一階段 |
 | [6](#phase-6) | 跨檔案與跨 crate 編譯 | ⬜ 規劃中 |
 | [7](#phase-7) | 巨集、程序巨集與編譯期求值 | ⬜ 規劃中 |
 | [8](#phase-8) | 建立 Rust 標準庫與 sysroot | ⬜ 規劃中 |
@@ -87,7 +87,7 @@
 | Native AOT | 用 Bun 執行產出的 TS | 驗證 IR，連結並執行 |
 
 1. 在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)建置獨立 AOT 編譯器。將它移到沒有專案與套件的第二個容器，遮蔽 Bun 和 Node，再產生 TS 與 IR。執行 TS 時另提供 Bun，連結 IR 時另提供 Clang。
-2. 每格都要實際產生並執行產物。比對預期的 stdout、stderr、結束碼和 UTF-8 位元組。相同設定下再逐位元組比對 JIT 和 AOT 的同類產物。固定涵蓋 Hello World、算術、遞迴 Fibonacci、迴圈 GCD、中文和 emoji，新增功能同步補測資。
+2. 每格都要實際產生並執行產物。比對預期的 stdout、stderr、結束碼和 UTF-8 位元組。相同設定下再逐位元組比對 JIT 和 AOT 的同類產物。固定涵蓋 Hello World、算術、遞迴 Fibonacci、迴圈 GCD、借用樹、切片、區域指標、釋放順序、中文和 emoji，新增功能同步補測資。
 3. 新功能任一格未通過或未驗證，只能列為部分支援。已宣稱支援的項目任一格失敗就阻擋發佈。產出的 TS 另做 Native AOT 檢查，不能取代獨立編譯器的測試。
 
 ### 翻譯品質
@@ -152,13 +152,17 @@
 
 ## Phase 4
 
-**資料結構與記憶體 · A、B**
+**資料結構與記憶體 · A、B，主機快取用 C**
 
-- [ ] 支援 struct、tuple、array、帶資料的 enum、impl、方法和解構模式。
-- [ ] 處理參照、slice、指標、基本 unsafe、Move、Copy、Drop 及 UTF-8 邊界。
-- [ ] 由 `rustc_abi`、`rustc_middle`、`rustc_ty_utils` 和後端決定目標布局。主機端節點儲存可採 arena 或數字 ID。
+- [x] 支援 struct、tuple、array、帶資料的 enum、impl、方法和解構模式。
+- [x] 處理參照、slice、指標、基本 unsafe、Move、Copy、Drop 及 UTF-8 邊界。
+- [x] 由 `rustc_abi`、`rustc_middle`、`rustc_ty_utils` 和後端決定目標布局。主機端節點儲存可採 arena 或數字 ID。
 
 **驗收**　編譯簡單樹狀結構與切片遍歷程式，比對欄位偏移、對齊、解構結果、釋放順序和 Unicode 輸出。
+
+**完成範圍**　[借用樹](examples/tree.rs) 遞迴求和得到 `🌳 42`。64 位元目標的 Header 大小 12、對齊 4、第二欄偏移 4，Tree 大小 24、對齊 8。[切片](examples/slices.rs) 走訪得到 42，從 UTF-8 第 3 到第 7 位元組的半開區間取出 🌱。[指標](examples/pointers.rs) 更新同一個區域變數，[搬移與解構](examples/drops.rs) 驗證析構順序 2、3、1。四象限輸出與官方 rustc 相符。
+
+**邊界**　透過區域值純量替換、靜態已知變體和常值範圍完成最小路徑。完整聚合型別 MIR、動態分派、配置器、借用檢查、unwind 與完整 ABI 仍待實作。主機 Map、陣列與 UTF-8 API 不計入上游演算法的翻譯相似度。[重跑驗收與分工](DEVELOPMENT.md#資料結構與記憶體) · [測試](tests/phase4.test.ts) · [翻譯紀錄](TRANSPILE.md#phase-4--借用樹enum-與解構)
 
 ## Phase 5
 

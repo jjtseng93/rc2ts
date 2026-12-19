@@ -8,7 +8,7 @@
 |---|---|
 | 更新上游 | [重新翻譯](#更新與重新翻譯-rustc)、[來源快取](#從鎖定檔建立獨立的原始碼快取)、[翻譯門檻](#翻譯遇到阻礙時) |
 | 驗證翻譯器 | [單檔測試](#單檔翻譯器的基本測試)、[整樹進度](TRANSPILE.md#整樹翻譯進度) |
-| 追蹤編譯流程 | [Hello World](#用翻譯後的-rustc-編譯-hello-world)、[區域變數與基本運算](#區域變數與基本運算)、[控制流程與函式](#控制流程與函式)、[HIR](#檢查-hir)、[THIR](#檢查-thir)、[MIR](#檢查-hello-world-的-mir)、[詞法解析](#單獨檢查詞法解析) |
+| 追蹤編譯流程 | [Hello World](#用翻譯後的-rustc-編譯-hello-world)、[區域變數與基本運算](#區域變數與基本運算)、[控制流程與函式](#控制流程與函式)、[資料結構與記憶體](#資料結構與記憶體)、[HIR](#檢查-hir)、[THIR](#檢查-thir)、[MIR](#檢查-hello-world-的-mir)、[詞法解析](#單獨檢查詞法解析) |
 | 檢查名稱解析 | [模組與匯入](#rust-模組與匯入)、[回呼](#重跑回呼路徑抽查)、[匯入稽核](#稽核匯入)、[程序巨集](#程序巨集與名稱解析) |
 | 驗證平台差異 | [跨作業系統](#跨作業系統查詢)、[ARM64 與 x64](#arm64-與-x64) |
 
@@ -257,6 +257,49 @@ bun test --timeout 60000 tests/phase3.test.ts tests/cli.test.ts
 - 支援 `if`、`else if`、`else`、`while`、`loop`、無標籤的 `break` 與 `continue`。可用 `break value` 指定 `loop` 結果。`match` 支援整數和布林常值、`|` 及末尾的 `_`。整數需要預設分支，布林可列出兩種值。尚未支援模式綁定、範圍、守衛或完整窮盡性分析。
 - `--emit=ts` 共用[純量區塊規則](src/scalar-block.ts)。`loop` 可用於函式尾端或 `let` 初始化，純量 `match` 的共同範圍限函式尾端。單一路徑的能力列在[支援表](#單檔與整樹共用的函式規則)。
 
+### 資料結構與記憶體
+
+Phase 4 先處理大小已知、留在函式內的資料。兩條路徑在 [aggregate.ts](src/aggregate.ts) 共用純量替換，把區域物件拆成欄位變數，保留建構時求值順序。已知變體的 `match` 和借用樹的方法在編譯時展開，葉節點的計算留在目標程式。切片的 `for` 會產生有界迴圈。查看 TS 或 MIR 時，會看到這些純量操作，原始碼的 byte span 也可能改變。
+
+| 類別 | 實作與驗證 |
+|---|---|
+| A · 忠實翻譯 | [lexer](output/rustc_lexer/src/lib.partial.ts) 辨認生命週期與字元。[rustc_ty_utils](output/rustc_ty_utils/src/layout.partial.ts) 查詢型別布局，[rustc_middle](output/rustc_middle/src/ty/layout.partial.ts) 選擇 enum 標籤，[rustc_abi](output/rustc_abi/src/layout.partial.ts) 計算欄位、對齊與步長。[MIR scope](output/rustc_mir_build/src/builder/scope.partial.ts) 排除已搬移值，按反序安排析構。按上游選取範圍計算相似度。 |
+| B · 相容層 | [layout.ts](src/layout.ts) 提供 Size、LayoutData、查詢介面及目前直接標籤所需的布局組合。後端與指標布局共用 [pointer_width](src/scalar.ts)。用行為測試與 AOT 檢查，不列為整檔翻譯。 |
+| C · 主機端 | Map 儲存布局快取與區域物件身分，陣列與 Map 對上游決定的排序鍵做穩定分桶。Buffer.byteLength 計算 UTF-8 長度，字串切片另外檢查碼點邊界。主機索引與目標位元組偏移分開處理。 |
+
+在含 vendor 原始碼的工作樹重建並驗證。可用 `bun test --timeout 60000` 重跑所有測試。
+
+```sh
+bun src/parse-fragment.ts
+bun src/layout-fragment.ts
+bun src/mir-scope-fragment.ts
+bun test tests/phase4.test.ts tests/layout.test.ts tests/fragment.test.ts
+bun tests/native-audit.ts
+```
+
+下列指令用獨立目錄重跑四象限，另需原版 rustc 作為比對基準。可將 `rustc` 改成官方工具鏈的絕對路徑，避免選到同名 CLI。
+
+```sh
+mkdir -p build/jit build/aot
+(cd build && bun ../rustc.ts --build-aot)
+for n in tree slices pointers drops; do
+  rustc "examples/$n.rs" -o build/reference
+  ./build/reference > build/expected
+  bun ./rustc.ts "examples/$n.rs" --emit=ts,mir,llvm-ir --out-dir build/jit
+  ./build/rustc "examples/$n.rs" --emit=ts,mir,llvm-ir --out-dir build/aot
+  for ext in ts mir ll; do cmp "build/jit/$n.$ext" "build/aot/$n.$ext" || exit 1; done
+  for mode in jit aot; do
+    bun "build/$mode/$n.ts" > build/js.txt
+    clang "build/$mode/$n.ll" -o build/program
+    ./build/program > build/native.txt
+    cmp build/expected build/js.txt || exit 1
+    cmp build/expected build/native.txt || exit 1
+  done
+done
+```
+
+**限制**　目前只驗證 64 位元的固定大小值、明確表示法的布局、常值切片範圍、已知變體與無額外參數的 `&self` 方法。原始指標限區域別名的解參照。尚未支援執行期變體分派、任意動態索引、堆積配置、指標算術、niche 最佳化、完整借用檢查、提前離開或恐慌展開時的析構。這條過渡路徑沒有完整的聚合型別 MIR 或跨函式 ABI，不能用來驗證 unsafe 程式的安全性。
+
 ### 驗證上游入口
 
 在含 `compiler/` 的工作樹執行以下指令。前兩行重建這個階段的片段，並檢查上游操作順序與相似度。其他編譯階段沿用已提交的翻譯結果。
@@ -420,7 +463,7 @@ bash tests/release-android.sh
 1. 腳本印出暫存目錄，建立 npm tarball 並離線安裝。第一個 bunproot Android 容器使用內建 Bun 和套件的 `node_modules/.bin/rustc`，確認沒有 `compiler/`，再以 JIT 產生 TS、MIR、LLVM IR 和獨立 AOT 編譯器。
 2. 第二個容器只放入獨立編譯器和額外測資，遮蔽 Bun、Node，將 PATH 指向不存在的目錄。兩個容器都從 `--demo-<檔名>` 取得內建範例，與 Git 中的 Rust 原文逐位元組比對，並比對 JIT 和 AOT 的同類產物。
 3. 完成編譯器隔離測試後，兩個容器各自使用 Bun 執行 TS，再掛入 Clang、LLD 和函式庫，直接連結先前輸出的 LLVM IR 並執行。容器內的 Clang 加上 `-no-canonical-prefixes`，避免尋找自身路徑時誤用 Bun 啟動 `-cc1`。腳本也會另測預設連結和標準輸入管線。
-4. [四象限驗收](ROADMAP.md#發佈前的四象限驗收)逐項核對結束碼、空的 stderr 及預期 stdout，涵蓋 Hello World、加法、Fib、GCD、巢狀註解、中文、emoji、常值 `match`、`loop` 和 `continue`。另測的混合格式化案例只驗證 LLVM 路徑，預期為 `🚀 30 2.25 true`。
+4. [四象限驗收](ROADMAP.md#發佈前的四象限驗收)逐項核對結束碼、空的 stderr 及預期 stdout，涵蓋 Hello World、加法、Fib、GCD、巢狀註解、中文、emoji、常值 `match`、`loop`、`continue`、借用樹、布局、切片、區域指標與釋放順序。另測的混合格式化案例只驗證 LLVM 路徑，預期為 `🚀 30 2.25 true`。
 
 成功時會看到 `PASS app`、`PASS solo` 和 tarball 的 SHA-256。暫存目錄保留兩個容器、測試產物及 `app/build.log`，可用 LLVM 19 的 `llvm-as-19` 和 `opt-19 -passes=verify` 再檢查每份 IR。
 

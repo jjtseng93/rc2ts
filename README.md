@@ -2,7 +2,7 @@
 
 A TypeScript port of the Rust compiler, powered by Bun.
 
-> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版已能將 Hello World、**四則運算與簡單控制流程**編譯成可執行檔，支援函式呼叫、遞迴、條件分支和迴圈。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
+> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版已能將 Hello World、**四則運算與簡單控制流程**編譯成可執行檔，支援函式呼叫、遞迴、條件分支和迴圈，也能執行[借用樹與切片範例](#樹切片與釋放順序)。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
 
 [算術範例](examples/arithmetic.rs) 會印出 `30`（`10 + 20`）。[控制流程範例](examples/control_flow.rs) 用遞迴算出 `fib(20) = 6765`，再用 `while` 迴圈算出 `gcd(1071, 462) = 21`。可直接按照[快速開始](#算術運算)試跑這兩個範例。
 
@@ -148,6 +148,25 @@ gcd(1071, 462) = 21
 
 若只安裝了 Bun，改用 `--emit=ts,mir,llvm-ir`，再執行 `bun build/control_flow.ts`。
 
+### 樹、切片與釋放順序
+
+Git 版可從專案根目錄試跑下列範例。第一行走 TS，第二行用 Clang 連結 LLVM IR。
+
+```sh
+bun ./rustc.ts --demo-tree | bun ./rustc.ts - --emit=ts=- | bun -
+bun ./rustc.ts --demo-slices | bun ./rustc.ts - --emit=llvm-ir=- | clang -x ir - -o slices
+./slices
+```
+
+| 範例 | 驗證內容 | 預期輸出 |
+|---|---|---|
+| [tree](examples/tree.rs) | 借用左右子樹、遞迴方法、enum 解構與欄位布局 | `🌳 42`、`12 4 4`、`24 8` |
+| [slices](examples/slices.rs) | 切片走訪、UTF-8 位元組邊界 | `3 42 🌱`、`10 true false` |
+| [pointers](examples/pointers.rs) | 透過可變參照和原始指標更新同一個區域變數 | `18` |
+| [drops](examples/drops.rs) | 搬移、複製、tuple 解構、正常離開區塊與明確釋放 | 析構順序為 `drop 2`、`drop 3`、`drop 1` |
+
+若 `bunx @drxiaozhi/rustc --demo-list` 已列出這些範例，可把指令中的 `bun ./rustc.ts` 換成 `bunx @drxiaozhi/rustc`。已建立獨立編譯器時也可換成 `./rustc`。
+
 ## CLI 使用方式
 
 用 `bunx @drxiaozhi/rustc` 加上以下選項。執行 `bunx @drxiaozhi/rustc --help` 可查看完整清單。
@@ -235,7 +254,7 @@ clang hello.ll -o hello
 | Bun JIT | ① 產生 TS，用 Bun 執行 | ② 產生 IR，用 Clang 連結並執行 |
 | 獨立 Native AOT | ③ 產生 TS，用 Bun 執行 | ④ 產生 IR，用 Clang 連結並執行 |
 
-[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs) 和 [Fibonacci 與 GCD](examples/control_flow.rs) 是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
+[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs) 和[資料結構範例](#樹切片與釋放順序) 都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
 
 ### 共同支援範圍
 
@@ -243,6 +262,7 @@ clang hello.ll -o hello
 - `let`、`let mut`、基本型別註記、遮蔽、重新賦值、四則運算、餘數、比較與布林短路。整數範圍受 TS 的安全整數限制。
 - `if`、`else if`、`else`、`while`、`loop`、無標籤的 `break` 和 `continue`。函式尾端的純量 `match` 可使用整數與布林常值、`|` 和末尾的 `_`。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
 - `print!`、`println!`、`eprint!`、`eprintln!` 的基本字串格式，包含 `{}`、`{0}` 和 `{name}`。
+- 局部 struct、tuple、固定陣列、可靜態判定的 enum 變體、常值切片和正常離開作用域的 Drop。目前採純量替換，未實作完整借用檢查或通用記憶體模型。詳見[實作範圍](DEVELOPMENT.md#資料結構與記憶體)。
 
 **部分支援**　目前只有 TS 路徑可使用 `.pow()`、`.powi()`、`.powf()`。位元運算、寬整數、數字進位、固定寬度和精度則以 LLVM 路徑為主。這些功能尚未通過四象限驗收。詳見[兩條路徑的差異](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
 
@@ -266,7 +286,7 @@ hello.rs → rustc.ts
 
 最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。
 
-[Phase 1 至 3](ROADMAP.md#phase-1) 已完成，涵蓋 Hello World、基本運算、函式與控制流程。接下來的 [Phase 4](ROADMAP.md#phase-4) 聚焦資料結構與記憶體，包括結構體、陣列、帶資料的列舉、參照、切片及 UTF-8 邊界。
+[Phase 1 至 4](ROADMAP.md#里程碑) 已完成最小路徑，涵蓋 Hello World、基本運算、函式、控制流程及[區域資料結構](ROADMAP.md#phase-4)。接下來的 [Phase 5](ROADMAP.md#phase-5) 聚焦型別推導、泛型、trait 與單態化。
 
 ## 專案目標
 
