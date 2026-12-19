@@ -5019,3 +5019,21 @@ Rust 的 `char` 要求一個 Unicode 純量值。單個 🦀 與等值跳脫可�
 已用原生 Termux 的 bunproot 建立兩個 [Android 容器](DEVELOPMENT.md#在-android-容器驗證)。在第一個容器從離線套件建置，第二個只放入獨立 rustc 和三份 Rust 來源並遮蔽 Bun 與 Node，兩邊的 Hello World、加法和混合型別共七份產物逐位元組相同。加法的 TS 和 Clang 連結後的執行檔均輸出 `30` 加換行。CLI 建置仍會提示動態正規式與建置目錄的警告，移動執行檔後可正常執行。
 
 Linux PRoot 和原生 Termux 各通過 66 份測試檔、934 項測試，嚴格型別檢查涵蓋 514 份檔案。只提供 `compiler/` 時有 28 份整檔通過。加入上面的相依來源後，ARM64 與 x64 的 2,277 筆檔名、狀態、分數與 causes 逐一相同。重新產生的 49 份整檔和輔助檔案沒有變動。
+
+## 通用翻譯器 · 只有私有子模組宣告
+
+**已解決。** 子模組能各自翻譯後，仍有只含 `mod child;` 宣告的檔案回報「缺少可翻譯的項目」。原有的解析器只會為公開或被具名使用的子模組產生匯入。現在[模組索引](src/modules.ts)在這類檔案依序檢查每個啟用的子模組，並輸出不建立本地名稱的 `import "./child";`。保留宣告前的註解，不把私有名稱公開。若子模組翻譯失敗，[測試](tests/tree.test.ts)確認舊產物不能讓父模組通過。
+
+[上游的模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs) 對應[六個匯入](output/rustc_thread_pool/src/compile_fail/mod.ts)。具名的命名空間匯入會重複模組名，相似度為 36.54%。採用沒有綁定的匯入為 **66.20%**，Linux PRoot 和原生 Termux ARM64 均為 **0 causes**。載入後沒有公開名稱，也不執行文件中的 Rust 範例。加入相依來源的批次結果在 ARM64 和 x64 設定下皆為 50 份通過（包含 5 份純文件與這份模組清單）、4 份條件未啟用、2,223 份語法或依賴未支援。原有產物逐位元組相同。
+
+## 通用翻譯器 · 跨 crate 呼叫與整數範圍迴圈
+
+**未解決，兩檔均未寫入。** 上游 [函式庫](compiler/rustc_codegen_gcc/tests/hello-world/mylib/src/lib.rs) 的 `my_func(a: i32, b: i32) -> i32` 先讓 `res = a`，再用 `for i in a..b { res += i; }` 累加，最後回傳 `res`。[入口](compiler/rustc_codegen_gcc/tests/hello-world/src/main.rs) 用 `use mylib::my_func;` 引入函式，執行 `println!("{}", my_func(5, 10));`。目前批次翻譯在這兩種語法上仍會停止。以下只在暫存目錄比較 TS 候選，未將手寫測試算入批次成果。
+
+| 候選 | 函式寫法 | 入口寫法 | 函式相似度 | 入口相似度 | ARM64 AOT causes（函式、入口） |
+|---|---|---|---:|---:|---:|
+| A | 本檔宣告 `type i32 = number;`，保留參數與回傳型別 | `console.log("%s", my_func(5, 10));` | 51.96% | 45.12% | 0、0 |
+| B | 參數與回傳型別改用 `number` | `console.log(my_func(5, 10));`，省略匯入與最後呼叫的可選分號 | 45.26% | 41.33% | 0、0 |
+| C | 共用 `.d.ts` 宣告 `i32`，保留函式簽名中的型別 | 同 A，省略匯入與最後呼叫的可選分號 | 59.30% | 46.25% | 0、0 |
+
+三者都以 `for (let i = a; i < b; i++) { res += i; }` 實作這個不可變上界。B 和 C 也省略最後回傳的分號。使用 `import { my_func } from "mylib"` 和暫存 tsconfig 的路徑對照。三者通過嚴格型別檢查，Bun JIT 及 Native AOT 均印出 `40`。另以 JIT 核對空區間、反向區間及負數。一般範圍迴圈還須處理上下界只求值一次、變數遮蔽和整數溢位。C 最接近原文，但需要額外的型別環境，且兩份檔案均未達 60%。建議保留原門檻，待通用的匯入、呼叫與迴圈規則有更合適的表示方式再重測。

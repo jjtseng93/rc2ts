@@ -4354,6 +4354,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const sub = child(scope, mod.name)!;
         if (mod.vis || scope.qualified.has(mod.name)) {
           emit(moduleRef(sub), mod.name, mod.vis);
+        } else if (directives.onlyUses && !uses.length && !nested.length && !block) {
+          // A file made entirely of private module declarations still
+          // depends on each child. Link it without making any names public.
+          if (load(sub.file)===undefined)
+            throw new SyntaxError("依賴未翻譯 " + relative(root, sub.file));
+          declarations.push(...mod.comments ?? [],"import "+specifier(sub,moduleRef(sub))+";");
         }
       }
       let star:Scope|undefined;

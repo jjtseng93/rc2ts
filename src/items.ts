@@ -5026,6 +5026,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       for (let j=pos;j<next;j++) erasedPositions.add(j);
       pos = next;
       const mod = directives.modules[moduleCount];
+      if (mod && !mod.body && docs.length) mod.comments=docs;
       if (mod?.body) {
         // A private inline module with no members needs no TS namespace.
         // Preserve its binding and any attached examples as inert comments.

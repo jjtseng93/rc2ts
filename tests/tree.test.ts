@@ -5,6 +5,39 @@ import { join } from "node:path";
 import { translateTree } from "../src/main";
 import { auditTree } from "./translation-audit";
 
+test("private module lists link the active children without exporting their names",async()=>{
+  const root=mkdtempSync(join(tmpdir(),"rc2ts-private-"));
+  const src=join(root,"input"),out=join(root,"output");
+  try {
+    await Bun.write(join(src,"Cargo.toml"),'[package]\nname="examples"\nedition="2021"');
+    await Bun.write(join(src,"src/lib.rs"),[
+      "// 範例 👩🏽‍💻", "mod arithmetic_data;",
+      "/// 第二組", '#[cfg(target_arch="aarch64")] mod nested_documentation;',
+    ].join("\n"));
+    await Bun.write(join(src,"src/arithmetic_data.rs"),"pub enum Direction { North, South, East, West }");
+    await Bun.write(join(src,"src/nested_documentation/mod.rs"),"//! 註解 🦀");
+    expect(await translateTree(src,out,"arm64")).toEqual({written:3,errors:[]});
+    const entry=join(out,"src/lib.ts");
+    const code=await Bun.file(entry).text();
+    expect(code).toContain('// 範例 👩🏽‍💻\nimport "./arithmetic_data";');
+    expect(code).toContain('/// 第二組\nimport "./nested_documentation/mod";');
+    const run=Bun.spawnSync([process.execPath,"-e",'import * as m from "./src/lib.ts"; console.log(Object.keys(m))'],{cwd:out});
+    expect(run.stderr.toString()).toBe("");
+    expect(run.stdout.toString().trim()).toBe("[]");
+    // A partly active file is still measured against its full source.
+    const audit=await auditTree(src,"x64");
+    expect(audit.files.find(f=>f.file==="src/lib.rs")?.status).toBe("similarity");
+    // A previously generated copy of the child must not satisfy load().
+    await Bun.write(join(src,"src/arithmetic_data.rs"),"pub struct Unfinished<T>(T);");
+    const failed=await translateTree(src,out,"arm64");
+    expect(failed.written).toBe(1);
+    expect(failed.errors.some(e=>e.includes("依賴未翻譯 src/arithmetic_data.rs"))).toBeTrue();
+    expect(existsSync(entry)).toBeFalse();
+  } finally {
+    rmSync(root,{recursive:true,force:true});
+  }
+});
+
 test("audit collects unsupported files and low scores without blocking independent AOT probes", async () => {
   const input=mkdtempSync(join(tmpdir(),"rc2ts-batch-"));
   try {

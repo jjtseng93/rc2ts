@@ -431,6 +431,8 @@ cat "$solo/actual" "$solo/result" "$solo/mixed.result"
 
 批次翻譯使用 Bun 讀取來源樹內的 `Cargo.toml`，取得 crate 入口、edition 和本機路徑依賴，不執行 Cargo。從入口沿 `mod` 宣告建立模組關係，可處理 `foo.rs`、`foo/mod.rs` 和明列的 `#[path = "..."]`。僅有同名檔案不足以讓 `use` 找到模組。
 
+整份檔案只有私有的外部 `mod` 宣告時，翻譯器依宣告順序載入啟用的子模組。假如 `mod example_data;` 對應 `example_data/mod.rs`，就輸出 `import "./example_data/mod";`，並保留宣告前的行註解。這種寫法不會匯出私有名稱。批次模式需要每個子模組在本輪成功翻譯，否則父模組也會列為未翻譯。
+
 [匯入解析器](src/use.ts) 保留群組、別名和可見性。[模組索引](src/modules.ts) 解析名稱後才根據目的地產生 TS 匯入。跨 crate 匯入使用完整的 Rust 路徑。翻譯器自動產生 [output/tsconfig.json](output/tsconfig.json)，讓 Bun 透過 `compilerOptions.paths` 將 `::` 路徑解析到實際的 TS 檔案。
 
 ```rust
