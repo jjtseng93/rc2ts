@@ -1,5 +1,5 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,
-    unit, variant, arg, ret, marked, Variant, entry, Spanned, inner, triple, cases, arms, Mutability,
+    unit, variant, arg, ret, marked, Variant, entry, Spanned, inner, triple, local, init, binding, cases, arms, Mutability,
     GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
 import { CommentKind, Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
@@ -83,7 +83,7 @@ export type StrStyle = Option<u8>;
 export const StrStyle = { Cooked: null, Raw: (n: u8) => n };
 
 export const StmtKind = {
-    Let: variant<Box<Local>>()("Let"),
+    Let: local<Box<Local>>()("Let"),
     Item: variant<Box<Item>>()("Item"),
     Expr: expr<Box<Expr>>()("Expr"),
     Semi: expr<Box<Expr>>()("Semi"),
@@ -272,13 +272,13 @@ export const BindingMode = {
 
 export const PatKind = {
     Wild: unit("Wild"),
-    Ident: triple<BindingMode, Ident, Option<Box<Pat>>>()("Ident"),
+    Ident: binding<BindingMode, Ident, Option<Box<Pat>>>()("Ident"),
 };
 export type PatKind = Variant<typeof PatKind>;
 
 export const LocalKind = {
     Decl: unit("Decl"),
-    Init: variant<Box<Expr>>()("Init"),
+    Init: init<Box<Expr>>()("Init"),
 };
 export type LocalKind = Variant<typeof LocalKind>;
 
@@ -475,10 +475,8 @@ export interface Local {
     tokens: Option<LazyTokenStream>,
 }
 
-export interface Pat {
-    id: NodeId,
-    kind: PatKind,
-    span: Span,
+export class Pat {
+    constructor(public id: NodeId, public kind: PatKind, public span: Span) {}
 }
 
 export interface Ty {

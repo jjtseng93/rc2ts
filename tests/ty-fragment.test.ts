@@ -54,7 +54,7 @@ test("unsupported types and malformed return arrows are rejected",()=>{
   expect(can_recover(RecoverReturnSign.OnlyFatArrow,K.Colon)).toBe(false);
   expect(can_recover(RecoverReturnSign.OnlyFatArrow,K.FatArrow)).toBe(true);
   expect(can_recover(RecoverReturnSign.No,K.FatArrow)).toBe(false);
-  for(const arrow of ["->",": ()","=> ()","-> u32","-> (! _)"]) {
+  for(const arrow of ["->",": ()","=> ()","-> 32","-> (! _)"]) {
     expect(()=>output(arrow)).toThrow(SyntaxError);
   }
 });

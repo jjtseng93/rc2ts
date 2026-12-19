@@ -1,4 +1,4 @@
-import { Delimiter, IdentKind, NonterminalKind, Token, token, DelimSpacing, DelimSpan, Features, exp, Parser, Session, Edition, Ident, Span, kw, Vec, Option, None, debug_assert, Quad, open_delim, close_delim, is_delim, invalid } from "../../../../src/quoted";
+import { Delimiter, IdentKind, NonterminalKind, Token, token, DelimSpacing, DelimSpan, Features, exp, Parser, Session, Edition, Ident, Span, kw, Vec, Option, None, debug_assert, TokenPair, Quad, open_delim, close_delim, is_delim, invalid } from "../../../../src/quoted";
 import { count_metavar_decls } from "./macro_parser.partial";
 import { KleeneOp, KleeneToken, TokenTree } from "../mbe.partial";
 
@@ -73,7 +73,7 @@ function parse_dollar_ident(parser: Parser, sess: Session, edition: Edition, par
     let span = Span.with_lo(ident.span, dollar_span.lo);
     parser.bump();
     if (ident.name === kw.Crate && (kind === IdentKind.Normal || kind === IdentKind.ForcedKeyword)) {
-        return TokenTree.Token(Token.new({tag: token.Ident, first: kw.DollarCrate, second: kind}, span));
+        return TokenTree.Token(Token.new(new TokenPair(token.Ident, kw.DollarCrate, kind), span));
     }
     switch (part) {
         case RulePart.Pattern: return parse_metavar_decl(parser, sess, edition, span, ident);

@@ -1,5 +1,5 @@
 import sysroot from "../output/@deps/sysroot-std/macros.data";
-import {PartialRes,type TyCtxt} from "./lowering";
+import {Definition,PartialRes,type TyCtxt} from "./lowering";
 import type {Path} from "../output/rustc_ast/src/ast.partial";
 
 export function macroDefinition(name:string){
@@ -10,7 +10,7 @@ export function macroDefinition(name:string){
 export function bindMacroPath(tcx:TyCtxt,id:number,path:Path){
   const segments=path.segments;
   if(segments.length<2 || segments[0].ident.name!=="$crate")throw SyntaxError("expected $crate");
-  tcx.partial_res_map.set(segments[0].id,new PartialRes({tag:"Def",kind:"Mod",id:"std"}));
+  tcx.partial_res_map.set(segments[0].id,new PartialRes(new Definition("Mod","std")));
   let name="";
   for(let i=1;i<segments.length;i++){
     const segment=segments[i];
@@ -18,7 +18,7 @@ export function bindMacroPath(tcx:TyCtxt,id:number,path:Path){
     let found=false;
     for(const entry of sysroot.paths){
       if(entry.kind==="Macro" || entry.path!==name)continue;
-      const res=new PartialRes({tag:"Def",kind:entry.kind,id:entry.id});
+      const res=new PartialRes(new Definition(entry.kind,entry.id));
       tcx.partial_res_map.set(segment.id,res);
       if(i+1===segments.length)tcx.partial_res_map.set(id,res);
       found=true;

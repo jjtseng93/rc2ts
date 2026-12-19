@@ -108,10 +108,10 @@ export function renderCursor(tokens:string[],ctx:Context) {
       if (t[i]==="(") {
         const args=parts(inner(t,i)).map(a=>expr(a,bindings));
         if (isVariant && i===3) {
-          const keys=args.length===1?["value"]:["first","second"];
           requireShape(args.length>0 && args.length<=3,t);
           result=args.length===3 ? "new Triple("+[result,...args].join(", ")+")" :
-            "{ tag: "+result+", "+args.map((a,n)=>keys[n]+": "+a).join(", ")+" }";
+            args.length===2 ? "new TokenPair("+[result,...args].join(", ")+")" :
+            "{ tag: "+result+", value: "+args[0]+" }";
         } else result+="("+args.join(", ")+")";
         i=groupEnd(t,i);
       } else if (t[i]==="[") {
@@ -355,7 +355,7 @@ export function renderCursor(tokens:string[],ctx:Context) {
     'import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "'+ctx.ast+'";',
     'import * as rustc_lexer from "'+ctx.lexer+'";',
     'import { Base, DocStyle } from "'+ctx.lexer+'";',
-    'import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "'+ctx.compat+'";',
+    'import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, TokenPair, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "'+ctx.compat+'";',
     "","export class "+name+" {",
     "    private bytes: Utf8;",
     "    constructor("+fields(record.body).map(f=>f==="src: str"?"public readonly "+f:"public "+f).join(", ")+") {",

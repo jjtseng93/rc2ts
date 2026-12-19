@@ -19,7 +19,7 @@ function expr(t:Tokens):string {
   if(raw==="ifpart.is_pattern(){count_metavar_decls(&sequence)}else{0}")return "part === RulePart.Pattern ? count_metavar_decls(sequence) : 0";
   if(raw==="DelimSpan{open:open_span,close:close_span}")return "new DelimSpan(open_span, close_span)";
   if(raw==="parser.token.ident().unwrap()")return "parser.token.ident()!";
-  if(raw==="token::Ident(kw::DollarCrate,kind)")return "{tag: token.Ident, first: kw.DollarCrate, second: kind}";
+  if(raw==="token::Ident(kw::DollarCrate,kind)")return "new TokenPair(token.Ident, kw.DollarCrate, kind)";
   if(raw==="debug_assert_eq!(parser.token.kind,token::CloseParen)")return "debug_assert(parser.token.kind === token.CloseParen)";
   if(raw==="debug_assert!(parser.token.kind.open_delim().is_some())")return "debug_assert(open_delim(parser.token.kind) !== null)";
   if(raw==="debug_assert_eq!(parser.token.kind.close_delim(),Some(delim))")return "debug_assert(close_delim(parser.token.kind) === delim)";
@@ -146,7 +146,7 @@ export async function quotedFragment(input?:string) {
   const t=rustTokens(input??await Bun.file(file).text()),part=item(t,"enum","RulePart");
   const source=macroUses(t,["Delimiter","IdentKind","NonterminalKind","Token","DelimSpacing","DelimSpan","Features","exp","Parser","Session","Edition","Ident","Span","kw","count_metavar_decls","Delimited","KleeneOp","KleeneToken","SequenceRepetition","TokenTree"]);
   source.push(part.tokens.join(" "));
-  const out=['import { Delimiter, IdentKind, NonterminalKind, Token, token, DelimSpacing, DelimSpan, Features, exp, Parser, Session, Edition, Ident, Span, kw, Vec, Option, None, debug_assert, Quad, open_delim, close_delim, is_delim, invalid } from "'+modulePath(target,resolve(import.meta.dir,"quoted"))+'";',
+  const out=['import { Delimiter, IdentKind, NonterminalKind, Token, token, DelimSpacing, DelimSpan, Features, exp, Parser, Session, Edition, Ident, Span, kw, Vec, Option, None, debug_assert, TokenPair, Quad, open_delim, close_delim, is_delim, invalid } from "'+modulePath(target,resolve(import.meta.dir,"quoted"))+'";',
     'import { count_metavar_decls } from "./macro_parser.partial";',
     'import { KleeneOp, KleeneToken, TokenTree } from "../mbe.partial";',"",
     unitEnum("RulePart",parts(part.body).map(p=>({name:p[0],docs:[]}))),""];

@@ -1,6 +1,7 @@
 import { TokenKind as token, TokenKindValue as TokenKind } from "../../../rustc_ast/src/token.partial";
 import { FnRetTy, Generics, Ty, TyKind } from "../../../rustc_ast/src/ast.partial";
 import { Parser as Base } from "./generics.partial";
+import { PathStyle } from "./path.partial";
 import { Trailing } from "./mod.partial";
 import { PResult, Box, Span, Ok, Option, None, Some, exp, err, parseElement, DUMMY_NODE_ID } from "../../../../src/parser";
 
@@ -87,6 +88,7 @@ export class Parser extends Base {
         let kind = self.check(exp.OpenParen) ? self.parse_paren_start_ty(lo, allow_plus)
             : self.eat(exp.Bang) ? TyKind.Never
             : self.eat_keyword(exp.Underscore) ? TyKind.Infer
+            : self.check_path() ? self.parse_path_start_ty(lo, allow_plus, ty_generics)
             : err();
         let span = Span.to(lo, self.prev_token.span);
         let ty = self.mk_ty(span, kind);
@@ -103,6 +105,12 @@ export class Parser extends Base {
         } else {
             return Ok(TyKind.Tup(ts));
         }
+    }
+
+    parse_path_start_ty(lo: Span, allow_plus: AllowPlus, ty_generics: Option<Generics>): PResult<TyKind> {
+        let self = this;
+        let path = self.parse_path_inner(PathStyle.Type, ty_generics);
+        return Ok(TyKind.Path(None, path));
     }
 
     public mk_ty(span: Span, kind: TyKind): Box<Ty> {

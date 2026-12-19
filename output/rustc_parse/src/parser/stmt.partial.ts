@@ -1,12 +1,14 @@
 import { TokenKind as token, Delimiter } from "../../../rustc_ast/src/token.partial";
-import { Path, AttrVec, Block, BlockCheckMode, ExprKind, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "../../../rustc_ast/src/ast.partial";
+import { Path, AttrVec, Block, BlockCheckMode, Expr, ExprKind, Local, LocalKind, Ty, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "../../../rustc_ast/src/ast.partial";
 import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported, diagnostics } from "../../../../src/ast";
 import { PathStyle } from "./path.partial";
-import { Parser as Base } from "./attr.partial";
+import { Parser as Base, PatternLocation, RecoverComma } from "./pat.partial";
+import { Bound } from "../../../../src/expr";
 import { ForceCollect } from "./mod.partial";
 import { AttemptLocalParseRecovery } from "./diagnostics.partial";
 import { exp } from "./token_type.partial";
 
+export interface Parser { parse_ty(): Ty }
 export class Parser extends Base {
     public parse_stmt_without_recovery(capture_semi: boolean, force_collect: ForceCollect, force_full_expr: boolean): PResult<Stmt> {
         let self = this;
@@ -14,6 +16,10 @@ export class Parser extends Base {
         self.current_closure = null;
         let { attrs } = self.parse_outer_attributes();
         let lo = self.token.span;
+        if (self.eat_keyword(exp.Let)) {
+            let local = self.parse_local(null, attrs);
+            return self.mk_stmt(Span.to(lo, self.prev_token.span), StmtKind.Let(local));
+        }
         if (self.check_path() && !self.token.is_qpath_start()) {
             return self.parse_stmt_path_start(lo, attrs);
         }
@@ -38,6 +44,7 @@ export class Parser extends Base {
             let hi = self.prev_token.span;
             let expr = self.mk_expr(Span.to(lo, hi), ExprKind.Path(null, path));
             expr = self.parse_expr_dot_or_call_with(attrs, expr, lo);
+            expr = self.parse_expr_assoc_rest(Bound.Unbounded, true, expr).expr;
             return Ok(self.mk_stmt(Span.to(lo, self.prev_token.span), StmtKind.Expr(expr)));
         })();
         return Ok(stmt);
@@ -58,6 +65,25 @@ export class Parser extends Base {
         let kind = (style === MacStmtStyle.Braces && !matches(self.token.kind, token.Dot, token.Question)) || matches(self.token.kind, token.Semi, token.Eof)
         ? StmtKind.MacCall(Box.new<MacCallStmt>({ mac, style, attrs, tokens: null })) : unsupported();
         return Ok(self.mk_stmt(Span.to(lo, hi), kind));
+    }
+    parse_local(super_: Option<Span>, attrs: AttrVec): PResult<Box<Local>> {
+        let self = this;
+        let lo = super_ ?? self.prev_token.span;
+        let { pat, colon } = self.parse_pat_before_ty(null, RecoverComma.Yes, PatternLocation.LetBinding);
+        let ty = null, colon_sp = null;
+        if (colon) {
+            colon_sp = self.prev_token.span;
+            ty = self.parse_ty();
+        }
+        let init = self.parse_initializer(false);
+        let kind = init === null ? LocalKind.Decl : LocalKind.Init(init);
+        let hi = self.token.kind === token.Semi ? self.token.span : self.prev_token.span;
+        return Ok(Box.new<Local>({ super_, ty, pat, kind, id: DUMMY_NODE_ID, span: Span.to(lo, hi), colon_sp, attrs, tokens: null }));
+    }
+    parse_initializer(eq_optional: boolean): PResult<Option<Box<Expr>>> {
+        let self = this;
+        let eq_consumed = self.eat(exp.Eq);
+        return Ok(eq_consumed || eq_optional ? self.parse_expr_in_let() : null);
     }
     public parse_block(): PResult<Box<Block>> {
         let self = this;
@@ -99,6 +125,10 @@ export class Parser extends Base {
         if (stmt.kind.tag === "Expr" && stmt.kind.expr.kind.tag !== "Block" && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();
         let eat_semi = true;
         let add_semi_to_stmt = false;
+        if (stmt.kind.tag === "Let") {
+            self.expect(exp.Semi);
+            eat_semi = false;
+        }
         if (stmt.kind.tag === "Empty" || stmt.kind.tag === "Item" || stmt.kind.tag === "Semi") eat_semi = false;
         if (add_semi_to_stmt || (eat_semi && self.eat(exp.Semi))) {
             stmt = stmt.add_trailing_semicolon();

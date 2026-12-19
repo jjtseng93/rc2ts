@@ -3,7 +3,7 @@ import { AttrStyle } from "../../../rustc_ast/src/ast.partial";
 import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "../../../rustc_ast/src/token.partial";
 import * as rustc_lexer from "../../../rustc_lexer/src/lib.partial";
 import { Base, DocStyle } from "../../../rustc_lexer/src/lib.partial";
-import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
+import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, TokenPair, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
 
 export enum StripTokens { ShebangAndFrontmatter, Shebang, Nothing }
 
@@ -138,7 +138,7 @@ export class Lexer {
         const sym = nfc_normalize(self.str_from(start));
         const span = self.mk_sp(start, self.pos);
         self.psess.symbol_gallery.set(sym, span);
-        return { tag: token.Ident, first: sym, second: IdentKind.Normal };
+        return new TokenPair(token.Ident, sym, IdentKind.Normal);
     }
 
     cook_doc_comment(content_start: BytePos, content: str, comment_kind: CommentKind, doc_style: DocStyle): TokenKindValue {

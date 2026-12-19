@@ -5,6 +5,7 @@ export {exp} from "../output/rustc_parse/src/parser/token_type.partial";
 export {Edition} from "../output/rustc_span/src/edition.partial";
 export {kw} from "../output/rustc_span/src/symbol.partial";
 export {Session} from "./interface";
+export {TokenPair} from "./token-compat";
 export {Quad} from "./stream";
 export {None,debug_assert} from "./compat";
 export type Features=null;

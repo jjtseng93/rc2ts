@@ -77,7 +77,7 @@ test("failure restores the caller's function scope and rejects unsupported synta
   const path=parse(parser("fn main() { x; }")).body?.stmts[0].kind;
   if(path?.tag!=="Semi")throw Error("expected semicolon");
   expect(path.expr.kind.tag).toBe("Path");
-  for(const text of ["fn main() { x + y; }","fn main(x: ()) {}","main() {}","fn main()","fn main {}"]) {
+  for(const text of ["fn main() { x + ; }","fn main(x: ()) {}","main() {}","fn main()","fn main {}"]) {
     const p=parser(text);
     expect(()=>parse(p)).toThrow(SyntaxError);
     expect(p.in_fn_body).toBe(false);

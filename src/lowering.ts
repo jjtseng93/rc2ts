@@ -9,9 +9,14 @@ export {type LocalDefId} from "./hir-id";
 export {HirId} from "../output/rustc_hir_id/src/lib.partial";
 export {type Option,Some,None,type bool} from "./compat";
 export type {$hir} from "./hir";
+export class Definition {
+  readonly tag="Def" as const;
+  constructor(readonly kind:string,readonly id:string){}
+}
+export class Failure {readonly tag="Err" as const;}
 export const Res={
-  Def(kind:string,id:LangItem):Resolution{return {tag:"Def",kind,id:id.name()};},
-  get Err():Resolution{return {tag:"Err"};}
+  Def(kind:string,id:LangItem):Resolution{return new Definition(kind,id.name());},
+  get Err():Resolution{return new Failure();}
 };
 export class LangItem {
   constructor(private readonly symbol:string,readonly target:string){}

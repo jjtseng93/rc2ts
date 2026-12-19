@@ -1,3 +1,4 @@
+import {Definition} from "./lowering";
 import type {LoweredFunction} from "./driver";
 import type {Expr,QPath} from "./lowering-hir";
 import type {Res} from "./hir";
@@ -18,12 +19,12 @@ export class TypeckResults {
   qpath_res(path:QPath<unknown>,id:HirId):Res{
     if(path.tag==="Resolved"){
       const res=path.resolved.res;
-      if(res.tag==="Def"){
+      if(res instanceof Definition){
         for(const entry of sysroot.paths)if(entry.kind==="Fn" && entry.id===res.id)return {tag:"Def",kind:entry.kind,id:entry.id};
       }
     }else if(path.ty.kind.tag==="Path"){
       const base=path.ty.kind.path;
-      if(base.tag==="Resolved" && base.resolved.res.tag==="Def" &&
+      if(base.tag==="Resolved" && base.resolved.res instanceof Definition &&
          base.resolved.res.id==="format_arguments" && path.segment.ident.name==="from_str"){
         return {tag:"Def",kind:"AssocFn",id:"core::fmt::Arguments::from_str"};
       }

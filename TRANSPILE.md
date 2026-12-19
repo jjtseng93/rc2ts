@@ -4766,3 +4766,11 @@ from_token 逐個 case 的候選為 57.12%，把 Map 移到模組底部為 42.24
 運算式初版為 57.88%。恢復 finish_parsing_bin_op、parse_outer_attributes、SeqSep 和 interpolated_or_expr_span 的呼叫，並保留各運算子的 span。開始使用括號與前綴運算後，整合 driver 出現 370 causes。逐步隔離後發現括號運算式和陳述式共用 data，遞迴的一元運算又把 kind 合流到其他負載。改用一處建立具名欄位、括號和運算子各用獨立欄位，一元運算回傳具體的 Unary 配對。兩個列舉表各自延後建立，避免循環匯入和呼叫目標混合。
 
 expr.rs 60.77%，parser/mod.rs 60.34%，ast.rs 60.79%。34 項測試通過。driver、src/rustc.ts、parser 和 HIR 運算式探針及上述翻譯輸出在 Linux ARM64 均為 0 causes。此步只解析運算式，尚未產生數值的 MIR。
+
+## Phase 2 · 區域宣告與模式
+
+投影 rustc_parse/src/parser/pat.rs 的按值識別字、mut 與萬用模式，stmt.rs 的 parse_local、parse_initializer、分號及路徑開頭的運算式，ty.rs 的型別路徑。保留冒號、模式、運算式與整個宣告的 UTF-8 範圍。限定簡單模式，不做解構或語法修復。
+
+整合 driver 時，跨層共用的資料欄位使 Bun 難以辨認模式、名稱解析與 token 的物件。為宣告與初始值分開欄位，Pat 與 Definition 使用具體類別。詞法分析、巨集轉錄和 token 黏合共用 TokenPair，使 tag 能直接讀取二欄負載。只換 lexer 的候選會產生 201 causes，一起更新所有建立點後歸零。
+
+ast.rs 60.72%，pat.rs 65.94%，ty.rs 65.32%，stmt.rs 60.15%，quoted.rs 62.51%，lexer/mod.rs 60.66%。這六個產物、src/rustc.ts 與實際 driver 均為 0 causes。65 項相關測試和 222 檔嚴格檢查通過。下一步接續格式參數、解析區域名稱與降低。

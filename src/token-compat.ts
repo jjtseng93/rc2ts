@@ -17,6 +17,9 @@ export type {AttrStyle} from "../output/rustc_ast/src/ast.partial";
 // Keep tuple positions in separate slots so native code doesn't need to
 // bounds-check a heterogeneous array. Unit variants remain numeric.
 // Distinct field names keep triples out of identifier/lifetime pair matches.
+export class TokenPair<K,A,B> {
+  constructor(readonly tag:K,readonly first:A,readonly second:B) {}
+}
 export class Triple<K,A,B,C> {
   constructor(readonly tag:K, readonly left:A, readonly middle:B, readonly right:C) {}
 }
@@ -121,8 +124,9 @@ type Tagged = number | { tag:number };
 export function tag<T extends Tagged>(kind:T):T extends number ? T : T extends {tag:infer N} ? N : never;
 export function tag(kind:Tagged) {
   if (typeof kind==="number") return kind;
-  // Bun Native AOT needs separate reads for triples and the smaller records.
+  // Bun Native AOT needs separate reads for each token payload layout.
   if (kind instanceof Triple) return kind.tag;
+  if (kind instanceof TokenPair) return kind.tag;
   return kind.tag;
 }
 
@@ -169,7 +173,7 @@ export function pairRules<R extends Tagged>(
     if (typeof action==="number" || action===null) return action;
     if (typeof right==="number" || !("first" in right) || !("second" in right))
       throw new Error("missing pair payload");
-    return {tag:action.tag,first:Symbol.intern(action.prefix+String(right.first)),second:right.second} as Extract<R,{tag:number;first:string;second:unknown}>;
+    return new TokenPair(action.tag,Symbol.intern(action.prefix+String(right.first)),right.second) as Extract<R,{tag:number;first:string;second:unknown}>;
   };
 }
 

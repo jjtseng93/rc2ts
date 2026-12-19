@@ -2,6 +2,8 @@ import {resolve} from "node:path";
 import {item,matchArms,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
 import {groupEnd,rustTokens} from "./rust";
+import {localMethods} from "./local-fragment";
+import {select} from "./projection";
 import {unitEnum} from "./unit-enum";
 import {checkSimilarity} from "./similarity";
 
@@ -73,7 +75,7 @@ function macroBody(body:Tokens) {
 }
 
 // Select the ordinary source-file branches, without error recovery, macro
-// substitutions, attribute capture or operator expressions.
+// substitutions or attribute capture.
 function project(name:string,b:Tokens) {
   const blockEnd=(from:number)=>groupEnd(b,top(b,"{",from));
   if(name==="parse_stmt_mac") return macroBody(b);
@@ -118,7 +120,7 @@ function project(name:string,b:Tokens) {
     const open=top(content,"{"),end=groupEnd(content,top(content,"{",open+1));
     check(content.slice(0,open).join("")==="None,attrs,ForceCollect::No,|this,attrs|",content);
     check(b.slice(-6).join("")==="{Ok(stmt)}",b);
-    // No struct literals or binary operators. Retain the final statement
+    // No struct literals. Retain the final statement
     // constructor, skipping the temporary statement with DUMMY_SP.
     const plain=groupEnd(content,top(content,"{",end))+1;
     const init=content.slice(plain+1,groupEnd(content,plain)-1);
@@ -247,6 +249,28 @@ function render(fn:ReturnType<typeof item>,source:string[],visible:boolean) {
   else lines.push(...blockLines(body));
 
   if(name==="parse_full_stmt") lines.splice(3,0,'if (stmt.kind.tag === "Expr" && stmt.kind.expr.kind.tag !== "Block" && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();');
+  if(name==="parse_stmt_without_recovery"){
+    const branch=select(fn.body,"if self.token.is_keyword(kw::Let) {","this.expect_keyword(exp!(Let))?;let local = this.parse_local(None,attrs)?;",
+      "this.mk_stmt(lo.to(this.prev_token.span),StmtKind::Let(local))","} else");
+    body.splice(top(body,"if"),0,...branch);
+    lines.splice(lines.findIndex(l=>l.startsWith("if (self.check_path")),0,
+      "if (self.eat_keyword(exp.Let)) {","    let local = self.parse_local(null, attrs);",
+      "    return self.mk_stmt(Span.to(lo, self.prev_token.span), StmtKind.Let(local));","}");
+  }
+  if(name==="parse_stmt_path_start"){
+    const rest=select(fn.body,"let (expr,_) =","this.parse_expr_assoc_rest(Bound::Unbounded,true,expr)","?;");
+    body.splice(top(body,";",body.indexOf("parse_expr_dot_or_call_with"))+1,0,...rest);
+    lines.splice(lines.findIndex(l=>l.includes("parse_expr_dot_or_call_with"))+1,0,
+      "    expr = self.parse_expr_assoc_rest(Bound.Unbounded, true, expr).expr;");
+  }
+  if(name==="parse_full_stmt"){
+    const branch=select(fn.body,"StmtKind::Let(local) => {","self.expect_semi()","eat_semi=false; }");
+    body.splice(body.indexOf("Empty")-2,0,...branch);
+    lines.splice(lines.findIndex(l=>l.includes('=== "Empty"')),0,
+      'if (stmt.kind.tag === "Let") {',
+      '    self.expect(exp.Semi);',
+      '    eat_semi = false;','}');
+  }
   source.push(head.join(" ")+" { "+body.join(" ")+" }");
   return [lines[0],...lines.slice(1).map(l=>"    "+l),"}"].join("\n").replace(/^/gm,"    ");
 }
@@ -261,21 +285,23 @@ export async function stmtFragment(input?:string) {
     return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
   }
   const t=rustTokens(input??await Bun.file(file).text()),impl=item(t,"impl","Parser");
-  const source=["use rustc_ast::token::{self,Delimiter};use rustc_ast::{self as ast,AttrVec,Block,BlockCheckMode,DUMMY_NODE_ID,MacCall,MacCallStmt,MacStmtStyle,Stmt,StmtKind};",
-    "use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::{AttrWrapper,ForceCollect,Parser,Trailing,UsePreAttrPos};use super::path::PathStyle;use super::diagnostics::AttemptLocalParseRecovery;use crate::diagnostics;use crate::exp;",impl.head.join(" ")+" {"];
+  const source=["use rustc_ast::token::{self,Delimiter};use core::ops::Bound;use rustc_ast::{self as ast,AttrVec,Block,BlockCheckMode,DUMMY_NODE_ID,Expr,Local,LocalKind,MacCall,MacCallStmt,MacStmtStyle,Stmt,StmtKind};",
+    "use rustc_errors::PResult;use rustc_span::Span;use thin_vec::ThinVec;use super::{AttrWrapper,ForceCollect,Parser,Trailing,UsePreAttrPos};use super::path::PathStyle;use super::pat::{PatternLocation,RecoverComma};use super::diagnostics::AttemptLocalParseRecovery;use crate::diagnostics;use crate::exp;",impl.head.join(" ")+" {"];
   const out=[
     'import { TokenKind as token, Delimiter } from "'+path("TokenKind","Delimiter")+'";',
-    'import { Path, AttrVec, Block, BlockCheckMode, ExprKind, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "'+
+    'import { Path, AttrVec, Block, BlockCheckMode, Expr, ExprKind, Local, LocalKind, Ty, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "'+
       path("MacCall","MacCallStmt","Block","Stmt","StmtKind","MacStmtStyle","BlockCheckMode")+'";',
     'import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported, diagnostics } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { PathStyle } from "'+path("PathStyle")+'";',
-    'import { Parser as Base } from "./attr.partial";',
+    'import { Parser as Base, PatternLocation, RecoverComma } from "./pat.partial";',
+    'import { Bound } from "../../../../src/expr";',
     'import { ForceCollect } from "'+path("ForceCollect")+'";',
     'import { AttemptLocalParseRecovery } from "'+path("AttemptLocalParseRecovery")+'";',
-    'import { exp } from "'+path("exp")+'";',"","export class Parser extends Base {",
+    'import { exp } from "'+path("exp")+'";',"","export interface Parser { parse_ty(): Ty }","export class Parser extends Base {",
   ];
   for(const name of ["parse_stmt_without_recovery","parse_stmt_path_start","error_outer_attrs","parse_stmt_mac","parse_block",
     "parse_inner_attrs_and_block","parse_block_common","parse_block_tail","parse_full_stmt","mk_block","mk_stmt"]) {
+    if(name==="parse_block")out.push(...localMethods(impl.body,source,expression));
     const i=impl.body.findIndex((v,i)=>v==="fn" && impl.body[i+1]===name);
     const visible=impl.body.slice(i-4,i).join("")==="pub(super)";
     if(visible) source.push("pub(super)");

@@ -2,6 +2,7 @@ import {resolve} from "node:path";
 import {item,matchArms,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
 import {groupEnd,rustTokens} from "./rust";
+import {select} from "./projection";
 import {unitEnum} from "./unit-enum";
 import {checkSimilarity} from "./similarity";
 
@@ -69,11 +70,11 @@ function project(name:string,b:Tokens) {
     check(lo>=0 && lo<kind && span>kind,b);
     body=[...b.slice(lo,top(b,";",lo)+1),...b.slice(kind,kind+3)];
     code.push("let lo = "+expression(b.slice(lo+3,top(b,";",lo)))+";");
-    const wanted=new Set(["OpenParen","Bang","Underscore"]);
+    const wanted=new Set(["OpenParen","Bang","Underscore","check_path"]);
     for(let i=kind+3;b[i]==="if";) {
       const open=top(b,"{",i),after=groupEnd(b,open);
       const cond=b.slice(i+1,open),macro=cond.indexOf("exp");
-      if(macro>=0 && wanted.delete(cond[macro+3])) {
+      if(wanted.delete(macro>=0?cond[macro+3]:cond[2])) {
         if(body.at(-1)==="}")body.push("else");
         body.push(...b.slice(i,after));
         code.push((code.length===2?"let kind = ":"    : ")+expression(cond)+" ? "+expression(b.slice(open+1,after-1)));
@@ -88,6 +89,9 @@ function project(name:string,b:Tokens) {
     body.push(";",...b.slice(span,second+1),...b.slice(-5,-1));
     code.push("    : err();","let span = "+expression(b.slice(span+3,first))+";",
       "let ty = "+expression(b.slice(first+5,second))+";","return Ok(ty);");
+  } else if(name==="parse_path_start_ty"){
+    body=select(b,"let path = self.parse_path_inner(PathStyle::Type,ty_generics)?;", "Ok(TyKind::Path(None,path))");
+    code.push("let path = "+expression(body.slice(3,top(body,";")))+";","return "+expression(body.slice(top(body,";")+1))+";");
   } else if(name==="parse_paren_start_ty") {
     // Only the fallback arm applies to the non-trait kinds selected here.
     const seq=top(b,";")+1,closure=b.indexOf("{",seq),first=top(b,";",closure+1);
@@ -128,11 +132,12 @@ export async function tyFragment(input?:string) {
     return modulePath(target,index.target(def.file).replace(/\.ts$/,".partial.ts"));
   }
   const t=rustTokens(input??await Bun.file(file).text()),impl=item(t,"impl","Parser");
-  const source=["use rustc_ast::token::{self,TokenKind};use rustc_ast::{self as ast,DUMMY_NODE_ID,FnRetTy,Generics,Ty,TyKind};use rustc_errors::PResult;use rustc_span::Span;use super::{Parser,Trailing};use crate::exp;"];
+  const source=["use rustc_ast::token::{self,TokenKind};use rustc_ast::{self as ast,DUMMY_NODE_ID,FnRetTy,Generics,Ty,TyKind};use rustc_errors::PResult;use rustc_span::Span;use super::{Parser,Trailing,PathStyle};use crate::exp;"];
   const out=[
     'import { TokenKind as token, TokenKindValue as TokenKind } from "'+from("TokenKind")+'";',
     'import { FnRetTy, Generics, Ty, TyKind } from "'+from("FnRetTy")+'";',
     'import { Parser as Base } from "'+from("super::generics")+'";',
+    'import { PathStyle } from "'+from("PathStyle")+'";',
     'import { Trailing } from "'+from("Trailing")+'";',
     'import { PResult, Box, Span, Ok, Option, None, Some, exp, err, parseElement, DUMMY_NODE_ID } from "'+modulePath(target,resolve(import.meta.dir,"parser"))+'";',""
   ];
@@ -148,7 +153,7 @@ export async function tyFragment(input?:string) {
   source.push(impl.head.join(" ")+" {");
   out.push("export class Parser extends Base {");
   for(const name of ["parse_ty","parse_ty_with_generics_recovery","parse_ty_for_param","parse_ty_no_plus","parse_as_cast_ty",
-    "parse_ty_no_question_mark_recover","parse_ty_for_where_clause","parse_ret_ty","parse_ty_common","parse_paren_start_ty","mk_ty"]) {
+    "parse_ty_no_question_mark_recover","parse_ty_for_where_clause","parse_ret_ty","parse_ty_common","parse_paren_start_ty","parse_path_start_ty","mk_ty"]) {
     const m=item(impl.body,"fn",name),{head}=m;
     const open=top(head,"("),end=groupEnd(head,open);
     const args=parts(head.slice(open+1,end-1));

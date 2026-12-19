@@ -49,7 +49,7 @@ test("calls can be chained, terminated or left as a tail expression",()=>{
   expect(stmt.span.hi).toBe(stmt.kind.expr.span.hi+1);
   if(tail.kind.expr.kind.tag!=="Call")throw Error("tail");
   expect(tail.kind.expr.kind.fun.kind.tag).toBe("Call");
-  for(const text of ["{a(b c);}","{a.b();}","{f(x) + y;}","{a(,);}"])
+  for(const text of ["{a(b c);}","{a.b();}","{f(x) + ;}","{a(,);}"])
     expect(()=>parser(text).parse_block()).toThrow();
 });
 

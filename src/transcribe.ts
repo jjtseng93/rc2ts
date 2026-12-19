@@ -1,5 +1,5 @@
 import {Pair,Quad} from "./stream";
-import type {Ident,Span} from "./parse-compat";
+import {TokenPair,type Ident,type Span} from "./parse-compat";
 import {Token,IdentKind,TokenKind} from "../output/rustc_ast/src/token.partial";
 import type {TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
 import type {DelimiterValue} from "../output/rustc_ast/src/token.partial";
@@ -29,7 +29,7 @@ export class Marker {
   }
 }
 export function from_ast_ident(ident:Ident){
-  return Token.new({tag:TokenKind.Ident,first:ident.name,second:IdentKind.Normal},ident.span);
+  return Token.new(new TokenPair(TokenKind.Ident,ident.name,IdentKind.Normal),ident.span);
 }
 export class Repeat {
   constructor(public idx:number,readonly len:number){}

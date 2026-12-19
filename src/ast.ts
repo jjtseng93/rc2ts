@@ -91,3 +91,15 @@ function payload<K,F,A,M,L,X,Y,U,E,T,P,Q,R,I>(
 ){
   return {tag,fun,args,mac,lit,first,second,op,operand,fmt,one,two,three,inner};
 }
+
+// Do not mix local declarations, their initializers or identifier patterns
+// with the macro statement payload or the operands of binary expressions.
+export function local<T>(){
+  return <K extends string>(tag:K)=>(local:T)=>({tag,data:null,expr:null,local});
+}
+export function init<T>(){
+  return <K extends string>(tag:K)=>(init:T)=>({tag,init});
+}
+export function binding<A,B,C>(){
+  return <K extends string>(tag:K)=>(mode:A,ident:B,sub:C)=>({tag,mode,ident,sub});
+}
