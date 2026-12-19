@@ -13,12 +13,13 @@ export class Definition {
   readonly tag="Def" as const;
   constructor(readonly kind:string,readonly id:string){}
 }
+export class Primitive{readonly tag="PrimTy" as const;constructor(readonly name:string){}}
 export class Failure {readonly tag="Err" as const;}
 export class Binding<T>{readonly tag="Local" as const;constructor(readonly id:T){}}
 export const Res={
   Def(kind:string,id:LangItem):Definition{return new Definition(kind,id.name());},
   Local<Id>(id:Id){return new Binding(id);},
-  PrimTy(name:string){return {tag:"PrimTy" as const,name};},
+  PrimTy(name:string){return new Primitive(name);},
   get Err():Failure{return new Failure();}
 };
 export class LangItem {
@@ -56,6 +57,7 @@ export type Res<Id=number>=Resolution<Id>;
 
 export class PartialRes {
   constructor(private readonly base:Resolution<number>,private readonly unresolved=0){}
+  static with_unresolved_segments(base:Resolution<number>,count:number){return new PartialRes(base,count);}
   base_res(){return this.base;}
   unresolved_segments(){return this.unresolved;}
   expect_full_res(){

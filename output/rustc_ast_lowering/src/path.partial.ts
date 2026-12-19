@@ -1,4 +1,4 @@
-import { hir, Res, PartialRes, Span, Symbol, NodeId, Option, None, QSelf, Path, PathSegment, AllowReturnTypeNotation, GenericArgsMode, ImplTraitContext, TraitBoundModifiers, ParamMode } from "../../../src/lowering";
+import { Failure, hir, Res, PartialRes, Span, Symbol, NodeId, Option, None, QSelf, Path, PathSegment, AllowReturnTypeNotation, GenericArgsMode, ImplTraitContext, TraitBoundModifiers, ParamMode } from "../../../src/lowering";
 import { LoweringContext as Base } from "./lib.partial";
 
 export class LoweringContext<hir> extends Base<hir> {
@@ -15,7 +15,7 @@ export class LoweringContext<hir> extends Base<hir> {
             res,
             segments: self.arena.alloc_from_iter_segments(p.segments.slice(0, proj_start).map(
                 segment => {
-                    let generic_args_mode = base_res.tag === "Err" ? GenericArgsMode.Silence : GenericArgsMode.Err;
+                    let generic_args_mode = base_res instanceof Failure ? GenericArgsMode.Silence : GenericArgsMode.Err;
                     return self.lower_path_segment(
                         p.span, segment, param_mode, generic_args_mode, itctx, None,
                     );

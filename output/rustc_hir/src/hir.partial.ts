@@ -1,4 +1,4 @@
-import { hir, $hir, Label, LitKind, AssignOp, BinOp, BindingMode, UnOp, HirId, OwnerId, LocalDefId, DUMMY_SP, Ident, Span, Spanned, Res, usize, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind as K, one, unit } from "../../../src/hir";
+import { hir, $hir, IntTy, FloatTy, UintTy, sym, Self, Label, LitKind, AssignOp, BinOp, BindingMode, UnOp, HirId, OwnerId, LocalDefId, DUMMY_SP, Ident, Span, Spanned, Res, usize, ParamName, GenericParamKind, WherePredicateKind, GenericArg, AssocItemConstraint, Option, bool, None, Enum, Kind as K, one, unit } from "../../../src/hir";
 
 export interface Path<hir,R=Res> {
     span: Span,
@@ -252,6 +252,58 @@ export interface Param<hir> {
     ty_span: Span,
     span: Span,
 }
+
+export type PrimTy = string;
+const ALL = [
+    Self.Int(IntTy.I8),
+    Self.Int(IntTy.I16),
+    Self.Int(IntTy.I32),
+    Self.Int(IntTy.I64),
+    Self.Int(IntTy.I128),
+    Self.Int(IntTy.Isize),
+    Self.Uint(UintTy.U8),
+    Self.Uint(UintTy.U16),
+    Self.Uint(UintTy.U32),
+    Self.Uint(UintTy.U64),
+    Self.Uint(UintTy.U128),
+    Self.Uint(UintTy.Usize),
+    Self.Float(FloatTy.F16),
+    Self.Float(FloatTy.F32),
+    Self.Float(FloatTy.F64),
+    Self.Float(FloatTy.F128),
+    Self.Bool,
+    Self.Char,
+    Self.Str,
+];
+
+const names = new Map<string, PrimTy>([
+    [sym.i8, Self.Int(IntTy.I8)],
+    [sym.i16, Self.Int(IntTy.I16)],
+    [sym.i32, Self.Int(IntTy.I32)],
+    [sym.i64, Self.Int(IntTy.I64)],
+    [sym.i128, Self.Int(IntTy.I128)],
+    [sym.isize, Self.Int(IntTy.Isize)],
+    [sym.u8, Self.Uint(UintTy.U8)],
+    [sym.u16, Self.Uint(UintTy.U16)],
+    [sym.u32, Self.Uint(UintTy.U32)],
+    [sym.u64, Self.Uint(UintTy.U64)],
+    [sym.u128, Self.Uint(UintTy.U128)],
+    [sym.usize, Self.Uint(UintTy.Usize)],
+    [sym.f16, Self.Float(FloatTy.F16)],
+    [sym.f32, Self.Float(FloatTy.F32)],
+    [sym.f64, Self.Float(FloatTy.F64)],
+    [sym.f128, Self.Float(FloatTy.F128)],
+    [sym.bool, Self.Bool],
+    [sym.char, Self.Char],
+    [sym.str, Self.Str],
+]);
+
+export const PrimTy = {
+    ALL,
+    from_name(name: string): Option<PrimTy> {
+        return names.get(name) ?? None;
+    },
+};
 
 export interface ItemId {
     owner_id: OwnerId,

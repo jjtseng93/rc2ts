@@ -56,7 +56,7 @@ export async function lowerPathFragment(input?:string){
   check(prefix.join("")==="let(mutgeneric_args,infer_args)",prefix);
   source.push([...impl.head,"{",...q.head,"{","let",...resolution,"let",...pathStart,...closure,...mode.slice(0,6),...fallback,...segcall,...tail,...simple,"}",
     ...s.head,"{",...ids,prefix[0],prefix[5],"=",...infer,";",...end.slice(0,end.indexOf("if")),"None",...end.slice(-6),"} }"].join(" "));
-  const ts=`import { hir, Res, PartialRes, Span, Symbol, NodeId, Option, None, QSelf, Path, PathSegment, AllowReturnTypeNotation, GenericArgsMode, ImplTraitContext, TraitBoundModifiers, ParamMode } from "${modulePath(target,resolve(import.meta.dir,"lowering"))}";
+  const ts=`import { Failure, hir, Res, PartialRes, Span, Symbol, NodeId, Option, None, QSelf, Path, PathSegment, AllowReturnTypeNotation, GenericArgsMode, ImplTraitContext, TraitBoundModifiers, ParamMode } from "${modulePath(target,resolve(import.meta.dir,"lowering"))}";
 import { LoweringContext as Base } from "./lib.partial";
 
 export class LoweringContext<hir> extends Base<hir> {
@@ -73,7 +73,7 @@ export class LoweringContext<hir> extends Base<hir> {
             res,
             segments: self.arena.alloc_from_iter_segments(p.segments.slice(0, proj_start).map(
                 segment => {
-                    let generic_args_mode = base_res.tag === "Err" ? GenericArgsMode.Silence : GenericArgsMode.Err;
+                    let generic_args_mode = base_res instanceof Failure ? GenericArgsMode.Silence : GenericArgsMode.Err;
                     return self.lower_path_segment(
                         p.span, segment, param_mode, generic_args_mode, itctx, None,
                     );

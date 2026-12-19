@@ -4802,3 +4802,9 @@ rustc_ast 的 LitKind 擴充到 Int、Float、Bool。用 rustc_span 的 sym 與�
 ## Phase 2 · 原生註解測試回歸
 
 完整測試找出 cursor 與 parser 探針各有兩個 unknown-object。依 TokenPair 分辨識別字並獨立讀取 literal，讓原生編譯器看見各自的 payload。投影 Ok(Box::new(x)) 時直接保留 Ok(x)，避免共用 Box.new 混合 DelimArgs 與其他型別。parser/mod.rs 60.33%。游標、解析器、翻譯檔與兩個整合入口均回到 0 causes，20 項相關測試通過。另有一個既有的查詢匯入測試超過 5 秒，單獨以 30 秒上限重跑通過。
+
+## Phase 2 · 名稱解析與遮蔽
+
+在巨集展開與 HIR lowering 之間接入 rustc_resolve 的 LateResolutionVisitor。依上游順序先解析註記與初始值，最後加入綁定。每個區塊有自己的值作用域。型別與值分開查找，保留巨集已經解析好的 std 路徑。Bun 的 Map 儲存已正規化名稱、節點解析結果與模式位置。對尚未實作的模組、多段路徑及複合模式不做推測。
+
+最小的 late.rs 流程只有 49.86%。納入原本的診斷範圍、命名空間回退、浮點功能檢查與模式綁定流程後為 60.21%。AOT 一度出現 27 個 causes，將診斷資料縮成所需的 Span，分開各種 Res 類別，以同質陣列保存作用域。hir.rs 的 PrimTy 對照 60.06%，symbol.rs 60.15%，lowering/path.rs 66.43%。全部四個產物及三個整合入口均為 0 causes。19 項相關測試通過，含初始化時同名遮蔽、中文名稱、組合字、尚未宣告的格式捕獲、錯誤型別名稱。

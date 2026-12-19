@@ -1,3 +1,9 @@
+import {IntTyImpl,UintTyImpl,FloatTyImpl} from "../output/rustc_ast_ir/src/lib.partial";
+import {sym} from "../output/rustc_span/src/symbol.partial";
+export {IntTy,UintTy,FloatTy} from "../output/rustc_ast_ir/src/lib.partial";
+export {sym};
+export const Self={Int:IntTyImpl.name_str,Uint:UintTyImpl.name_str,Float:FloatTyImpl.name_str,
+  Str:sym.str,Bool:sym.bool,Char:sym.char};
 import type {HirId} from "../output/rustc_hir_id/src/lib.partial";
 export type {HirId,OwnerId} from "../output/rustc_hir_id/src/lib.partial";
 export type {Ident,Span} from "./parse-compat";

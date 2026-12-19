@@ -1,3 +1,5 @@
+import {LateResolutionVisitor} from "../output/rustc_resolve/src/late.partial";
+import {Resolver} from "./late";
 import {RealFileLoader} from "../output/rustc_span/src/source_map.partial";
 import {bindMacroPath,builtinMacro,macroDefinition,forwardedMacro} from "./macro-resolver";
 import {LoweringContext} from "../output/rustc_ast_lowering/src/item.partial";
@@ -53,7 +55,11 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
     block.id=++nodeIndex;
     const expandedStmts:Stmt[]=[];
     for(const stmt of block.stmts){
-      if(!(stmt instanceof Stmt) || stmt.kind.tag!=="MacCall" || !stmt.kind.data)throw Error("stmt");
+      if(!(stmt instanceof Stmt))throw Error("stmt");
+      if(stmt.kind.tag!=="MacCall"){
+        expandedStmts.push(stmt);
+        continue;
+      }
       const call=stmt.kind.data.mac;
       const segments=call.path.segments;
       const last=segments[segments.length-1];
@@ -133,6 +139,11 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
     }
     if(mode==="--parse-only" || (!standard && !expandedStmts.length))continue;
     block.stmts=expandedStmts;
+    if(standard){
+      const resolver=new Resolver(lowering.tcx,nodeIndex);
+      new LateResolutionVisitor(resolver).visit_block(block);
+      nodeIndex=resolver.nodeIndex;
+    }
     const fn=item.kind.item;
     const id=lowering.lower_maybe_coroutine_body(fn.sig.span,item.span,fn_id,fn.sig.decl,
       fn.sig.header.coroutine_marker,block,[],fn.contract);

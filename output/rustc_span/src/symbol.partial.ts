@@ -86,6 +86,8 @@ export const kw = {
 } as const;
 
 export const sym = {
+    bool: "bool",
+    char: "char",
     f16: "f16",
     f32: "f32",
     f64: "f64",
@@ -96,6 +98,7 @@ export const sym = {
     i64: "i64",
     i128: "i128",
     isize: "isize",
+    str: "str",
     u8: "u8",
     u16: "u16",
     u32: "u32",
