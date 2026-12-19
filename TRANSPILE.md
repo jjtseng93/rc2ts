@@ -4656,3 +4656,11 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun 1.5.0-canary.1+086e1593d。test
 Linux ARM64 逐檔檢查 43 份完整翻譯與 62 份片段，另測 deps.ts、src/rustc.ts 及整合探針，108 次 Native AOT 均為 0 causes。tests/driver-entry.test.ts 會重新編譯整合探針並檢查 JSON、正確輸入的 IR 和解析失敗時的退出碼。兩個環境的 JIT 與 AOT IR 均與 Phase 0 的 Hello World 基準逐位元組相同。經 llvm-as-19 和 Clang 產生的執行檔印出 `Hello, world!` 並換行。
 
 另用 x86_64-unknown-linux-gnu 產生物件檔，透過 ld.lld 搭配臨時的 Linux 啟動碼、write 與 exit 系統呼叫，在 qemu-x86_64 得到同樣輸出。此項只驗證目標產碼，未使用完整 x64 sysroot。離線 npm pack 解開到 node_modules 後，JIT 和 --build-aot 產物皆能編譯 Hello World，錯誤 emit 回傳 1。
+
+## 註解 · rustc_lexer
+
+`bun src/parse-fragment.ts` 現在選取上游的 line_comment 與 block_comment。翻譯器支援以游標呼叫為主體的字元 match、byte 字元、usize、累加減、break 及帶條件的欄位值。保留上游的深度計數、doc_style 與 terminated。strip_shebang 略過非文件註解，仍能看見後方的左方括號。
+
+原本 eat_until 把剩餘文字整份轉成 Buffer，整合入口出現 379 causes。直接熔合搜尋和切片讓 lexer 相似度降至 59.71%，未採用。改保留 memchr 和 match 呼叫，ASCII 用 indexOf 找位置，長度只量消耗的 UTF-8 前綴。非 ASCII 按實際位元組搜尋，切片拒絕落在多位元組字元內。用 suffix_start 欄位區分字串與註解的 payload 後，Linux ARM64 的 lexer、parse 和 driver 探針均為 0 causes。另測的 tests/cursor-aot.ts 有 1 cause，基準 df272da 的同一探針在相同位置也有 1 cause。
+
+rustc_lexer/src/lib.rs 片段相似度 60.42%，獨立游標測試的子片段 60.00%。43 項測試通過，包含 5,000 層巢狀、未結束的區塊、CRLF、中文、組合字元、旗幟和 ZWJ emoji。此步只完成低階掃描。

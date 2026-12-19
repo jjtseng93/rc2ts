@@ -458,8 +458,8 @@ export class Cursor {
 
     public eat_until(byte: u8) {
         const self = this;
-        self.chars = match(memchr.memchr(byte, str(self.as_str()).as_bytes()), {
-            Some: (index) => str(self.as_str(), index).chars(),
+        self.chars = match(memchr.memchr(byte, str(self.as_str()).as_bytes_view()), {
+            Some: (index) => self.chars.as_str_from(index).chars(),
             None: () => str("").chars(),
         });
     }
@@ -610,9 +610,56 @@ export class Cursor {
     /// Given that one `-` was eaten, eat the rest of the frontmatter.
     private frontmatter(has_invalid_preceding_whitespace: bool): TokenKind { throw Error("untranslated: frontmatter"); }
 
-    private line_comment(): TokenKind { throw Error("untranslated: line_comment"); }
+    private line_comment(): TokenKind {
+        const self = this;
+        debug_assert(self.prev() === '/' && self.first() === '/');
+        self.bump();
+        const doc_style = (() => {
+            const c = self.first();
+            // `//!` is an inner line doc comment.
+            if (c === '!') return DocStyle.Inner;
+            // `////` (more than 3 slashes) is not considered a doc comment.
+            else if (c === '/' && (self.second() !== '/')) return DocStyle.Outer;
+            return null;
+        })();
+        self.eat_until(10);
+        return { tag: TokenKind.LineComment, doc_style };
+    }
 
-    private block_comment(): TokenKind { throw Error("untranslated: block_comment"); }
+    private block_comment(): TokenKind {
+        const self = this;
+        debug_assert(self.prev() === '/' && self.first() === '*');
+        self.bump();
+        const doc_style = (() => {
+            const c = self.first();
+            // `/*!` is an inner block doc comment.
+            if (c === '!') return DocStyle.Inner;
+            // `/***` (more than 2 stars) is not considered a doc comment.
+            // `/**/` is not considered a doc comment.
+            else if (c === '*' && (!['*', '/'].includes(self.second()))) return DocStyle.Outer;
+            return null;
+        })();
+        let depth = 1;
+        while (true) {
+            const c = self.bump();
+            if (c === null) break;
+            if (c === '/' && (self.first() === '*')) {
+                self.bump();
+                depth += 1;
+            }
+            else if (c === '*' && (self.first() === '/')) {
+                self.bump();
+                depth -= 1;
+                if (depth === 0) {
+                    // This block comment is closed, so for a construction like "/* */ */"
+                    // there will be a successfully parsed block comment "/* */"
+                    // and " */" will be processed separately.
+                    break;
+                }
+            }
+        }
+        return { tag: TokenKind.BlockComment, doc_style, terminated: depth === 0 };
+    }
 
     private whitespace(): TokenKind {
         const self = this;
@@ -738,11 +785,11 @@ export function strip_shebang(input: str): Option<usize> {
     if (input.startsWith("#!")) {
         let input_tail = input.slice("#!".length);
         let tokens = tokenize(input_tail, FrontmatterAllowed.No);
-        let next_non_whitespace_token = tokens.next()?.kind;
-        while (next_non_whitespace_token === TokenKind.Whitespace) {
-            next_non_whitespace_token = tokens.next()?.kind;
+        let tok = tokens.next()?.kind;
+        while (tok === TokenKind.Whitespace || (typeof tok === "object" && "doc_style" in tok && tok.doc_style === null)) {
+            tok = tokens.next()?.kind;
         }
-        if (next_non_whitespace_token !== TokenKind.OpenBracket) {
+        if (tok !== TokenKind.OpenBracket) {
             let end = input_tail.indexOf('\n');
             if (end === -1) end = input_tail.length;
             else if (input_tail[end - 1] === '\r') end--;

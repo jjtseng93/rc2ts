@@ -217,6 +217,14 @@ export class Chars {
   len(): usize { return this.bytes; }
   next_or(fallback: char): char { return this.next() ?? fallback; }
 
+  as_str_from(index:usize): Str {
+    const cursor=this.clone(), remaining=this.bytes-index;
+    if (remaining<0 || index<0) throw new RangeError("UTF-8 offset out of bounds");
+    while (cursor.len()>remaining) cursor.next();
+    if (cursor.len()!==remaining) throw new RangeError("Invalid UTF-8 boundary");
+    return new Str(cursor.as_str(),remaining);
+  }
+
   next(): char | null {
     const scalar = this.text.codePointAt(this.offset);
     if (scalar === undefined) return null;
@@ -235,33 +243,42 @@ export class Chars {
 }
 
 class Str {
-  constructor(private readonly text: str) {}
+  constructor(private readonly text: str, private readonly bytes?:number) {}
 
   is_empty(): bool { return this.text.length === 0; }
   as_bytes(): Buffer { return Buffer.from(this.text); }
+  as_bytes_view(): Utf8Bytes { return new Utf8Bytes(this.text); }
   // Fuse Rust as_bytes().len() without allocating a temporary Buffer.
   as_bytes_len(): usize { return this.len(); }
-  len(): usize { return Buffer.byteLength(this.text); }
+  len(): usize { return this.bytes ?? Buffer.byteLength(this.text); }
 
   chars(): Chars {
-    return new Chars(this.text);
+    return new Chars(this.text,0,this.len());
   }
 }
 
 export function str(text: str, byteOffset: usize = 0): Str {
   if (byteOffset === 0) return new Str(text);
-  const chars = new Chars(text);
-  const target = chars.len() - byteOffset;
-  if (target < 0) throw new RangeError("UTF-8 offset out of bounds");
-  while (chars.len() > target) chars.next();
-  if (chars.len() !== target) throw new RangeError("Invalid UTF-8 boundary");
-  return new Str(chars.as_str());
+  return new Chars(text).as_str_from(byteOffset);
+}
+
+// Searching for an ASCII delimiter never needs a copy of the whole remaining
+// input. A non-ASCII byte may occur inside a scalar, so search UTF-8 directly.
+class Utf8Bytes {
+  constructor(readonly text:string) {}
+  indexOf(byte:u8):number {
+    if (byte>=128) {
+      const bytes=TextEncoder.prototype.encode.call(new TextEncoder(),this.text);
+      return Uint8Array.prototype.indexOf.call(bytes,byte);
+    }
+    const index=this.text.indexOf(String.fromCharCode(byte));
+    return index<0 ? -1 : Buffer.byteLength(this.text.slice(0,index));
+  }
 }
 
 export const memchr = {
-  memchr(byte: u8, data: Buffer): Option<usize> {
-    // An explicit builtin keeps Bun AOT from dispatching on Buffer.from's result.
-    const index = Buffer.prototype.indexOf.call(data, byte);
+  memchr(byte: u8, data: Buffer|Utf8Bytes): Option<usize> {
+    const index = data.indexOf(byte);
     return index < 0 ? null : index;
   },
 };

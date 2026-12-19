@@ -920,9 +920,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     if (/^\d/.test(peek() ?? "")) {
       const raw=tokens[pos++];
-      const literal=integerText(raw,raw.endsWith("u64") ? "u64" : undefined);
+      const literal=integerText(raw,raw.endsWith("u64") ? "u64" : raw.endsWith("usize") ? "usize" : undefined);
       if (literal===undefined) throw new SyntaxError("不支援的整數常值");
       return literal;
+    }
+    if (peek()?.startsWith("b'")) {
+      const byte=tokens[pos++].slice(2,-1);
+      if (/^[\x20-\x7e]$/.test(byte)) return String(byte.charCodeAt(0));
+      if (/^\\x[\da-fA-F]{2}$/.test(byte)) return "0x"+byte.slice(2);
+      const escaped:Record<string,number>={"\\n":10,"\\r":13,"\\t":9,"\\0":0,"\\\\":92,"\\'":39,'\\"':34};
+      if (!Object.hasOwn(escaped,byte)) throw new SyntaxError("無效的 byte 常值");
+      return String(escaped[byte]);
     }
     if (isChar(peek())) return character();
     if (tokens[pos+1]==="::" && tokens[pos+2]==="default" && tokens[pos+3]==="(" &&
@@ -2524,16 +2532,22 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   function optionMatch(): string {
-    const value = atom();
-    imports.add("match");
+    let value = atom();
     sequence("{", "Some", "(");
     const binding = ident();
     sequence(")", "=>");
-    const some = atom();
+    let some = atom();
     sequence(",", "None", "=>");
     const none = atom();
     take(",");
     expect("}");
+    // Let the cursor reuse its remaining UTF-8 length for a matched suffix.
+    const search=/^memchr\.memchr\((\w+), str\(self\.as_str\(\)\)\.as_bytes\(\)\)$/.exec(value);
+    if (search && some==="str(self.as_str(), "+binding+").chars()") {
+      value="memchr.memchr("+search[1]+", str(self.as_str()).as_bytes_view())";
+      some="self.chars.as_str_from("+binding+").chars()";
+    }
+    imports.add("match");
     return `match(${value}, {\n            Some: (${binding}) => ${some},\n            None: () => ${none},\n        })`;
   }
 
@@ -2543,7 +2557,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const fields = ["tag: " + tag];
     while (!take("}")) {
       const field = ident();
-      fields.push(take(":") ? field + ": " + atom() : field);
+      fields.push(take(":") ? field + ": " + guard() : field);
       if (!take(",")) {
         expect("}");
         break;
@@ -2553,7 +2567,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   function tokenValue(): string {
-    if (!/^[A-Z]/.test(peek())) return atom();
+    if (peek()==="Some" || peek()==="None" || !/^[A-Z]/.test(peek())) return atom();
     if (tokens[pos + 1] === "{" || (tokens[pos + 1] === "::" && tokens[pos + 3] === "{")) {
       return taggedLiteral();
     }
@@ -2718,7 +2732,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       lines.push(...comments(indent));
       if (peek() === "}") break;
       if (peek() === "use") skipUse();
-      else if (take("debug_assert")) {
+      else if (take("break")) {
+        expect(";");
+        lines.push(indent+"break;");
+      } else if (take("debug_assert")) {
         imports.add("debug_assert");
         sequence("!", "(");
         lines.push(indent + "debug_assert(" + guard() + ");");
@@ -2737,7 +2754,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const name = ident();
         expect("=");
         const init = indent + (mutable ? "let " : "const ") + name + " = ";
-        if (take("match")) {
+        if (peek()==="match" && tokens[pos+2]===".") {
+          pos++;
+          lines.push(init+"(() => {",...scalarMatch(inner),indent+"})();");
+        } else if (take("match")) {
           const subject = ident();
           const alias:CaseAlias={local:tokens.includes("K") ? "$K" : "K"};
           const arms=charArms(subject,inner,alias);
@@ -2768,8 +2788,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         lines.push(indent + "}");
       } else {
         const value = tokenValue();
-        if (take("=")) {
-          lines.push(indent + value + " = " + atom() + ";");
+        if (peek()==="=" || (["+", "-"].includes(peek()) && tokens[pos+1]==="=")) {
+          const op=peek()==="="?"":tokens[pos++];
+          expect("=");
+          lines.push(indent + value + " "+op+"= " + atom() + ";");
           expect(";");
         } else if (take(";")) lines.push(indent + value + ";");
         else {

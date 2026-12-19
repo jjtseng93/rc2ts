@@ -6,8 +6,8 @@ function check(ok:unknown,t:Tokens):asserts ok {
   if(!ok)throw SyntaxError("不支援的詞法入口 "+t.slice(0,35).join(" "));
 }
 
-// The low-level lexer still rejects comments. Never treat an unsupported
-// comment before an inner attribute as permission to discard that line.
+// Of the TokenKind variants, only LineComment and BlockComment carry
+// doc_style. A doc comment is significant even before a '['.
 export function shebang(t:Tokens) {
   const fn=item(t,"fn","strip_shebang");
   const m=fn.body.join("").match(/^ifletSome\(input_tail\)=input\.strip_prefix\(("[^"]+")\)\{letnext_non_whitespace_token=tokenize\(input_tail,FrontmatterAllowed::(\w+)\)\.map\(\|tok\|tok\.kind\)\.find\(\|tok\|\{!matches!\(tok,TokenKind::(\w+)\|TokenKind::LineComment\{doc_style:None\}\|TokenKind::BlockComment\{doc_style:None,\.\.\}\)\}\);ifnext_non_whitespace_token!=Some\(TokenKind::(\w+)\)\{returnSome\((\d+)\+input_tail\.lines\(\)\.next\(\)\.unwrap_or_default\(\)\.len\(\)\);\}\}None$/);
@@ -17,11 +17,11 @@ export function shebang(t:Tokens) {
     "    if (input.startsWith("+m[1]+")) {",
     "        let input_tail = input.slice("+m[1]+".length);",
     "        let tokens = tokenize(input_tail, FrontmatterAllowed."+m[2]+");",
-    "        let next_non_whitespace_token = tokens.next()?.kind;",
-    "        while (next_non_whitespace_token === TokenKind."+m[3]+") {",
-    "            next_non_whitespace_token = tokens.next()?.kind;",
+    "        let tok = tokens.next()?.kind;",
+    "        while (tok === TokenKind."+m[3]+' || (typeof tok === "object" && "doc_style" in tok && tok.doc_style === null)) {',
+    "            tok = tokens.next()?.kind;",
     "        }",
-    "        if (next_non_whitespace_token !== TokenKind."+m[4]+") {",
+    "        if (tok !== TokenKind."+m[4]+") {",
     "            let end = input_tail.indexOf('\\n');",
     "            if (end === -1) end = input_tail.length;",
     "            else if (input_tail[end - 1] === '\\r') end--;",

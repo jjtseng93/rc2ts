@@ -23,7 +23,7 @@ test("the checked-in partial lexer regenerates from compiler and rejects missing
   const { target, ts } = await lexerFragment();
   expect(await Bun.file(target).text()).toBe(ts);
   const scan = (s: string) => [...tokenize(s, FrontmatterAllowed.Yes)];
-  for (const [input, method] of [["---", "frontmatter"], ["//", "line_comment"], ["/*", "block_comment"],
+  for (const [input, method] of [["---", "frontmatter"],
     ["b'x'", "single_quoted_string"], ['br""', "raw_double_quoted_string"], ["0", "number"], ["'a", "lifetime_or_char"], ['r""', "raw_double_quoted_string"]]) {
     expect(() => scan(input)).toThrow("untranslated: " + method);
   }

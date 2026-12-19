@@ -153,7 +153,7 @@ export function renderCursor(tokens:string[],ctx:Context) {
     const [binding,some]=parts(inner(optional,at),";");
     requireShape(some[0]==="Some",some);
     return [
-      'if (t.tag !== '+expr(pattern.slice(0,5))+') throw Error("token");',
+      'if (!("'+start+'" in t) || t.tag !== '+expr(pattern.slice(0,5))+') throw Error("token");',
       statement(offset,{[start]:"t."+start}),
       "const { "+local+": lit, "+symbol+" } = "+expr(call.slice(top(call,"=")+1),{[kind]:"t."+kind})+";",
       "let "+out+" = null;",
