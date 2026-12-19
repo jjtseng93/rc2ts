@@ -1,4 +1,4 @@
-import { BasicBlock, Value, FunctionSignature, GenericCx, Funclet, SmallVec, SmallCStr, Option, ll, llvm, Base } from "../../../src/llvm";
+import { BasicBlock, Value, FunctionSignature, GenericCx, Funclet, SmallVec, SmallCStr, Option, ll, llvm, Base, Immediate, UNNAMED, math, Layout, OverflowOp, IntPredicate, RealPredicate, Signedness } from "../../../src/llvm";
 
 export class SBuilder extends Base {
     call(llty: FunctionSignature<ll>, llfn: Value<ll>, args: Value<ll>[], funclet: Option<Funclet<ll>>): Value<ll> {
@@ -63,5 +63,103 @@ export class SBuilder extends Base {
 
     cond_br(cond: Value<ll>, then_llbb: BasicBlock, else_llbb: BasicBlock) {
         llvm.LLVMBuildCondBr(this.llbuilder(), cond, then_llbb, else_llbb);
+    }
+
+    store(val: Immediate, ptr: Immediate, align: number): Immediate {
+        let store = llvm.LLVMBuildStore(this.llbuilder(), val, ptr);
+        llvm.LLVMSetAlignment(store, align);
+        return store;
+    }
+
+    load(ty: string, ptr: Immediate, align: number): Immediate {
+        let load = llvm.LLVMBuildLoad2(this.llbuilder(), ty, ptr, UNNAMED);
+        llvm.LLVMSetAlignment(load, align);
+        return load;
+    }
+
+    add = math("LLVMBuildAdd");
+    fadd = math("LLVMBuildFAdd");
+    sub = math("LLVMBuildSub");
+    fsub = math("LLVMBuildFSub");
+    mul = math("LLVMBuildMul");
+    fmul = math("LLVMBuildFMul");
+    udiv = math("LLVMBuildUDiv");
+    sdiv = math("LLVMBuildSDiv");
+    fdiv = math("LLVMBuildFDiv");
+    urem = math("LLVMBuildURem");
+    srem = math("LLVMBuildSRem");
+    frem = math("LLVMBuildFRem");
+    shl = math("LLVMBuildShl");
+    lshr = math("LLVMBuildLShr");
+    ashr = math("LLVMBuildAShr");
+    and = math("LLVMBuildAnd");
+    or = math("LLVMBuildOr");
+    xor = math("LLVMBuildXor");
+    neg = math("LLVMBuildNeg");
+    fneg = math("LLVMBuildFNeg");
+    not = math("LLVMBuildNot");
+
+    checked_binop(oop: OverflowOp, ty: Layout, lhs: Immediate, rhs: Immediate): [Immediate, Immediate] {
+        let self = this;
+        let signedness = ty.signedness();
+        let width = ty.scalar.width;
+        if (signedness === Signedness.Unsigned) {
+            switch (oop) {
+                case OverflowOp.Sub: {
+                    let sub = self.sub(lhs, rhs);
+                    let cmp = self.icmp(IntPredicate.IntULT, lhs, rhs);
+                    return [sub, cmp];
+                }
+                case OverflowOp.Add: {
+                    let add = self.add(lhs, rhs);
+                    let cmp = self.icmp(IntPredicate.IntULT, add, lhs);
+                    return [add, cmp];
+                }
+                case OverflowOp.Mul: break;
+            }
+        }
+        let oop_str = oop === OverflowOp.Add ? "add" : oop === OverflowOp.Sub ? "sub" : "mul";
+        let signedness_str = signedness === Signedness.Signed ? "s" : "u";
+        let name = "llvm." + signedness_str + oop_str + ".with.overflow";
+        let res = self.call_intrinsic(name, width, [lhs, rhs]);
+        return [self.extract_value(res, 0), self.extract_value(res, 1)];
+    }
+
+    from_immediate(val: Immediate): Immediate {
+        if (val.ty === "i1") return this.zext(val, "i8");
+        return val;
+    }
+
+    to_immediate_scalar(val: Immediate, scalar: Layout): Immediate {
+        if (scalar.is_bool()) return this.trunc(val, "i1");
+        return val;
+    }
+
+    alloca_with_ty(layout: Layout): Immediate {
+        let bx = SBuilder.with_cx(this.cx);
+        let scalable_vector_ty = layout.llvm_type();
+        let alloca = llvm.LLVMBuildAlloca(bx.llbuilder(), scalable_vector_ty, UNNAMED);
+        llvm.LLVMSetAlignment(alloca, layout.align);
+        return alloca;
+    }
+
+    trunc(val: Immediate, dest_ty: string): Immediate {
+        return llvm.LLVMBuildTrunc(this.llbuilder(), val, dest_ty, UNNAMED);
+    }
+
+    zext(val: Immediate, dest_ty: string): Immediate {
+        return llvm.LLVMBuildZExt(this.llbuilder(), val, dest_ty, UNNAMED);
+    }
+
+    icmp(op: IntPredicate, lhs: Immediate, rhs: Immediate): Immediate {
+        return llvm.LLVMBuildICmp(this.llbuilder(), op, lhs, rhs, UNNAMED);
+    }
+
+    fcmp(op: RealPredicate, lhs: Immediate, rhs: Immediate): Immediate {
+        return llvm.LLVMBuildFCmp(this.llbuilder(), op, lhs, rhs, UNNAMED);
+    }
+
+    extract_value(agg_val: Immediate, idx: number): Immediate {
+        return llvm.LLVMBuildExtractValue(this.llbuilder(), agg_val, idx, UNNAMED);
     }
 }

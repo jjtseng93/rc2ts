@@ -1,0 +1,118 @@
+import type {Base,Cursor} from "./llvm";
+import {scalarType,ScalarType,floatValue} from "./scalar";
+export {scalarType,ScalarType};
+export enum Signedness {Signed,Unsigned}
+export enum OverflowOp {Add,Sub,Mul}
+export enum IntPredicate{
+  IntEQ="eq",IntNE="ne",IntSLT="slt",IntULT="ult",IntSLE="sle",IntULE="ule",
+  IntSGT="sgt",IntUGT="ugt",IntSGE="sge",IntUGE="uge"
+}
+export enum RealPredicate{
+  RealOEQ="oeq",RealUNE="une",RealOLT="olt",RealOLE="ole",RealOGT="ogt",RealOGE="oge"
+}
+export const UNNAMED="";
+
+export class Immediate{
+  constructor(readonly ty:string,readonly text:string){}
+  typed(){return this.ty+" "+this.text;}
+}
+export class MemoryInst extends Immediate{
+  constructor(ty:string,text:string,private readonly lines:string[]){super(ty,text);}
+  align(n:number){
+    const line=this.lines.pop();
+    if(typeof line!=="string")throw Error("missing memory instruction");
+    this.lines.push(line+", align "+n);
+  }
+}
+
+export class Layout{
+  readonly scalar:ScalarType;
+  readonly immediate:string;
+  readonly align:number;
+  readonly memory:string;
+  constructor(readonly ty:string){
+    const scalar=this.scalar=scalarType(ty);
+    this.immediate=scalar.floating()?(scalar.width===32?"float":"double"):
+      scalar.width!==0?"i"+scalar.width:ty==="&str" || ty==="core::fmt::Arguments"?"%slice":"";
+    this.align=scalar.width===0?8:Math.max(1,scalar.width/8);
+    this.memory=ty==="bool"?"i8":this.immediate;
+  }
+  llvm_type(){return this.memory;}
+  signedness(){return this.scalar.signed()?Signedness.Signed:Signedness.Unsigned;}
+  is_floating_point(){return this.scalar.floating();}
+  is_bool(){return this.scalar.tag==="Bool";}
+}
+
+// LLVM's hexadecimal spelling for a float is the exact double value of
+// the rounded f32. Preserve the sign bit of negative zero as well.
+export function llvmFloat(spelling:string,width:number){
+  const negative=spelling.startsWith("-");
+  const rounded=floatValue(negative?spelling.slice(1):spelling,width);
+  const bits=new DataView(new ArrayBuffer(8));
+  bits.setFloat64(0,negative?-rounded:rounded);
+  return "0x"+bits.getBigUint64(0).toString(16).padStart(16,"0").toUpperCase();
+}
+
+export function emitValue(b:Cursor,ty:string,line:string){
+  const name="%v"+b.module.next++;
+  b.current().emit(name+" = "+line);
+  return new Immediate(ty,name);
+}
+
+function binary(b:Cursor,opcode:string,a:Immediate,rhs:Immediate,result:string){
+  if(a.ty!==rhs.ty)throw TypeError("LLVM operand types "+a.ty+" and "+rhs.ty);
+  return emitValue(b,result,opcode+" "+a.typed()+", "+rhs.text);
+}
+
+// Bind the names selected by rustc_codegen_llvm's math_builder_methods!.
+// LLVM neg/not are convenience builders for sub/xor.
+export function math(name:string){
+  const opcode=name.slice("LLVMBuild".length).toLowerCase();
+  return function(this:Base,a:Immediate,b?:Immediate){
+    const cursor=this.llbuilder_raw;
+    if(opcode==="neg")return binary(cursor,"sub",new Immediate(a.ty,"0"),a,a.ty);
+    if(opcode==="not")return binary(cursor,"xor",a,new Immediate(a.ty,"-1"),a.ty);
+    if(opcode==="fneg")return emitValue(cursor,a.ty,"fneg "+a.typed());
+    if(!b)throw TypeError("missing binary operand");
+    return binary(cursor,opcode,a,b,a.ty);
+  };
+}
+
+export function overflow(b:Cursor,name:string,width:number,lhs:Immediate,rhs:Immediate){
+  const ty="i"+width,ret="{ "+ty+", i1 }",fn="@"+name+"."+ty;
+  if(lhs.ty!==ty || rhs.ty!==ty)throw Error("overflow intrinsic layout");
+  b.module.declarations.add("declare "+ret+" "+fn+"("+ty+", "+ty+")");
+  return emitValue(b,ret,"call "+ret+" "+fn+"("+lhs.typed()+", "+rhs.typed()+")");
+}
+export const scalarLLVM={
+  LLVMBuildICmp(b:Cursor,op:IntPredicate,lhs:Immediate,rhs:Immediate,name:string){
+    return binary(b,"icmp "+op,lhs,rhs,"i1");
+  },
+  LLVMBuildFCmp(b:Cursor,op:RealPredicate,lhs:Immediate,rhs:Immediate,name:string){
+    return binary(b,"fcmp "+op,lhs,rhs,"i1");
+  },
+  LLVMBuildTrunc(b:Cursor,val:Immediate,ty:string,name:string){
+    return emitValue(b,ty,"trunc "+val.typed()+" to "+ty);
+  },
+  LLVMBuildZExt(b:Cursor,val:Immediate,ty:string,name:string){
+    return emitValue(b,ty,"zext "+val.typed()+" to "+ty);
+  },
+  LLVMBuildExtractValue(b:Cursor,val:Immediate,idx:number,name:string){
+    const ty=idx===0?val.ty.slice(2,val.ty.indexOf(",")):"i1";
+    return emitValue(b,ty,"extractvalue "+val.typed()+", "+idx);
+  },
+  LLVMBuildAlloca(b:Cursor,ty:string,name:string){
+    const ptr="%local"+b.module.allocations.length;
+    b.module.allocations.push("  "+ptr+" = alloca "+ty);
+    return new MemoryInst("ptr",ptr,b.module.allocations);
+  },
+  LLVMSetAlignment(val:MemoryInst,align:number){val.align(align);},
+  LLVMBuildLoad2(b:Cursor,ty:string,ptr:Immediate,name:string){
+    const val=emitValue(b,ty,"load "+ty+", "+ptr.typed());
+    return new MemoryInst(ty,val.text,b.current().body);
+  },
+  LLVMBuildStore(b:Cursor,val:Immediate,ptr:Immediate){
+    b.current().emit("store "+val.typed()+", "+ptr.typed());
+    return new MemoryInst("void","",b.current().body);
+  }
+};

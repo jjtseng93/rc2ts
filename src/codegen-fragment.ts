@@ -1,3 +1,4 @@
+import {scalarBuilder} from "./llvm-scalar-fragment";
 import {branchMethods} from "./codegen-branch";
 import {resolve} from "node:path";
 import {rustTokens,groupEnd} from "./rust";
@@ -118,6 +119,7 @@ function builder(t:Tokens,source:string[]){
     cond_br(cond: Value<ll>, then_llbb: BasicBlock, else_llbb: BasicBlock) {
         llvm.LLVMBuildCondBr(this.llbuilder(), cond, then_llbb, else_llbb);
     }`);
+  scalarBuilder(t,generic,full,source,out);
   return out.join("\n\n")+"\n}";
 }
 
@@ -128,7 +130,7 @@ export async function codegenFragment(name:"builder"|"block",input?:string){
   const t=rustTokens(input??await Bun.file(resolve(import.meta.dir,"../compiler",path+".rs")).text());
   const source=macroUses(t,llvm?["BasicBlock","Value","FunctionSignature","GenericCx","Funclet","SmallVec","SmallCStr"]:
     ["Span","Spanned","FnAbi","PassMode","FunctionCx","CachedLlbb","Instance","Size","UnrollAttr"]);
-  const types=llvm?"BasicBlock, Value, FunctionSignature, GenericCx, Funclet, SmallVec, SmallCStr, Option, ll, llvm, Base":
+  const types=llvm?"BasicBlock, Value, FunctionSignature, GenericCx, Funclet, SmallVec, SmallCStr, Option, ll, llvm, Base, Immediate, UNNAMED, math, Layout, OverflowOp, IntPredicate, RealPredicate, Signedness":
     "mir, Span, Spanned, FnAbi, PassMode, Base, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool, Move";
   const ts='import { '+types+' } from "'+modulePath(target,resolve(import.meta.dir,llvm?"llvm":"codegen"))+'";\n\n'+
     (llvm?builder(t,source):block(t,source))+"\n";

@@ -1,3 +1,5 @@
+import {scalarLLVM,overflow,Immediate} from "./llvm-scalar";
+export * from "./llvm-scalar";
 // Textual implementation of the LLVM builder API used by the translated backend.
 // Values are LLVM operands. Signatures supply their types at call sites.
 export type {Option} from "./compat";
@@ -24,6 +26,8 @@ export class BasicBlock{
 export class Module{
   readonly blocks:BasicBlock[]=[];
   readonly globals:string[]=[];
+  readonly declarations=new Set<string>();
+  readonly allocations:string[]=[];
   next=0;
   const_str(value:string){
     const bytes=Buffer.byteLength(value);
@@ -34,10 +38,14 @@ export class Module{
     return "{ ptr "+name+", i64 "+bytes+" }";
   }
   render(fn:Value){
-    const lines=["%slice = type { ptr, i64 }",this.globals.join("\n"),"define internal void "+fn+"() {"];
+    const lines=["%slice = type { ptr, i64 }",this.globals.join("\n")];
+    for(const decl of this.declarations)lines.push(decl);
+    lines.push("define internal void "+fn+"() {");
     for(const bb of this.blocks){
       if(bb.parent!==fn || !bb.terminated)throw Error("invalid LLVM block");
-      lines.push(bb.name+":",bb.body.join("\n"));
+      lines.push(bb.name+":");
+      if(bb===this.blocks[0] && this.allocations.length)lines.push(this.allocations.join("\n"));
+      lines.push(bb.body.join("\n"));
     }
     lines.push("}");
     return lines.join("\n")+"\n";
@@ -47,7 +55,7 @@ export class GenericCx<L=ll>{
   readonly llmod=new Module();
   llcx(){return this.llmod;}
 }
-class Cursor{
+export class Cursor{
   block:BasicBlock|null=null;
   constructor(readonly module:Module){}
   as_ref(){return this;}
@@ -55,12 +63,16 @@ class Cursor{
 }
 export class Base{
   constructor(public llbuilder_raw:Cursor,readonly cx:GenericCx){}
+  call_intrinsic(name:string,width:number,args:[Immediate,Immediate]){
+    return overflow(this.llbuilder_raw,name,width,args[0],args[1]);
+  }
   check_call(llty:FunctionSignature,llfn:Value,args:Value[]){
     if(!llfn.startsWith("@") || args.length!==llty.params.length)throw Error("invalid call");
     return args;
   }
 }
 export const llvm={
+  ...scalarLLVM,
   LLVMCreateBuilderForModule(module:Module){return new Cursor(module);},
   LLVMAppendBasicBlockInContext(module:Module,llfn:Value,name:string){
     const bb=new BasicBlock(llfn,name);

@@ -4866,3 +4866,9 @@ as_rvalue.rs 初版 58.83%，加入檢查路徑後 64.77%。as_place.rs 63.01%�
 整合 driver 曾有 635 個 AOT causes。從暫存副本隔離出 lower_if_condition 多一個 unpack 回呼就會觸發大範圍 exposed-object。改成直接讀取 BlockAnd 的 block、value，讓 MIR 與 THIR 的向量分開配置。統一 terminator、rvalue 與 assertion 欄位排列，明確區分 PatBinding、LocalPlace、Move、Copy。階段內測過共用回呼、分開呼叫位置、不同欄位排列和類別，所有功能都保留的組合已通過 AOT。
 
 相似度 block.rs 62.00%，matches/mod.rs 60.39%，stmt.rs 62.63%，into.rs 68.09%，as_place.rs 61.09%，scope.rs 62.51%，cfg.rs 64.04%，THIR pattern 60.09%，mir/terminator.rs 61.82%，SSA block.rs 65.25%。10 個變動的產物及 THIR、MIR、driver、編譯器入口均為 0 causes。23 項測試和 345 個斷言通過。實際執行 Native MIR 探針，驗收程式產生 4 個區塊和 11 個 local，包含兩個使用者綁定。
+
+## Phase 2 · LLVM 純量指令
+
+builder.rs 的 math_builder_methods! 配對提供 LLVM C API 名稱，翻譯器會檢查巨集形狀、運算子與 C API 是否相符。checked_binop 沿用上游的無號加減比較，其餘使用具正負號和位寬的 llvm.*.with.overflow。LLVM 文字層管理暫存器、入口處的 alloca、記憶體對齊與 intrinsic 宣告去重。bool 在記憶體用 i8，立即值用 i1。浮點立即值用 LLVM 的十六進位拼法，保留負零與 f32 捨入。
+
+相似度 60.30%，LLVM builder、driver、編譯器和獨立純量探針 AOT 均 0 causes。7 項測試 98 個斷言通過，包含 llvm-as-19 對全部整數寬度的檢查。獨立探針的 JIT 與 Native IR 相同，原 Hello World 的 IR 也與階段開始前相同。
