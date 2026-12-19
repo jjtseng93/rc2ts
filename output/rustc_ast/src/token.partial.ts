@@ -1,5 +1,5 @@
 // Partial translation by rc2ts. Token data, constructors and token operations.
-import { match, matchBool, flag, Some, None, tag, cases, variants, splitRules, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, test, type bool, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/parse-compat";
+import { match, matchBool, flag, Some, None, tag, cases, variants, splitRules, pairRules, _, returnNone, Span, Ident, DUMMY_SP, id, lt, is_some, is_some_and, test, type bool, type u8, type ErrorGuaranteed, type Tuple, type Symbol, type AttrStyle, type MetaVarKind } from "../../../src/token-compat";
 
 export enum CommentKind {
     Line,

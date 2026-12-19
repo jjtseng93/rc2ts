@@ -64,7 +64,7 @@ export function dataFragment(tokens:string[], enums:string[], records:string[], 
     }).join(" "));
   }
   if (structs.length) output.push(translateItems(structs.join("\n"),modulePath(target,resolve(import.meta.dir,"compat")),undefined,undefined,undefined,concrete).trimEnd());
-  const compat = modulePath(target,resolve(import.meta.dir,"parse-compat"));
+  const compat = modulePath(target,resolve(import.meta.dir,"token-compat"));
   const bindings=values.slice();
   for (const type of imports) if (!values.includes(type)) bindings.push("type "+type);
   if (bindings.length) output.unshift(`import { ${bindings.join(", ")} } from "${compat}";`);

@@ -1,8 +1,7 @@
 import { Lexer } from "../output/rustc_parse/src/lexer/mod.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
 import { TokenKind as K, LitKind } from "../output/rustc_ast/src/token.partial";
-import {Triple} from "../src/parse-compat";
-import {ParseSess} from "../src/parse-session";
+import {ParseSess,Triple} from "../src/parse-compat";
 
 const text=String(await new Response(Bun.stdin).text());
 const lexer=new Lexer(new ParseSess(),8,8,text,Cursor.new(text,FrontmatterAllowed.Yes),null);

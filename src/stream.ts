@@ -1,6 +1,6 @@
 import { assert } from "./compat";
 export { debug_assert, type Option, type usize, type Variant } from "./compat";
-export { Span } from "./parse-compat";
+export { Span } from "./token-compat";
 // The Rust names denote both constructors and payload-bearing token types.
 export * as token from "../output/rustc_ast/src/token.partial";
 export { Token, type DelimiterValue as Delimiter, type TokenKindValue as TokenKind } from "../output/rustc_ast/src/token.partial";
@@ -72,7 +72,7 @@ export const Diag={
 };
 
 export { Some, None } from "./compat";
-export { DUMMY_SP } from "./parse-compat";
+export { DUMMY_SP } from "./token-compat";
 
 class Last<T> {
   constructor(readonly value:T|null) {}

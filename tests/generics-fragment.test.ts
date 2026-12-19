@@ -3,7 +3,7 @@ import {genericsFragment} from "../src/generics-fragment";
 import {Parser} from "../output/rustc_parse/src/parser/generics.partial";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
-import {ParseSess} from "../src/parse-session";
+import {ParseSess} from "../src/parse-compat";
 import {exp} from "../output/rustc_parse/src/parser/token_type.partial";
 
 function parse(text:string) {

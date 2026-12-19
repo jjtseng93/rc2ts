@@ -1,5 +1,5 @@
 import { Edition, at_least_rust_2018, at_least_rust_2024 } from "./edition.partial";
-import { Span } from "../../../src/parse-compat";
+import { Span } from "../../../src/token-compat";
 
 export const kw = {
     DollarCrate: "$crate",

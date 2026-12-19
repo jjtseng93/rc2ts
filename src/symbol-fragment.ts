@@ -63,7 +63,7 @@ export async function symbolFragment(input?:string) {
   const out=[
     'import { Edition, at_least_rust_2018, at_least_rust_2024 } from "'+
       modulePath(target,index.target(edition.file).replace(/\.ts$/,".partial.ts"))+'";',
-    'import { Span } from "'+modulePath(target,resolve(import.meta.dir,"parse-compat"))+'";',"",
+    'import { Span } from "'+modulePath(target,resolve(import.meta.dir,"token-compat"))+'";',"",
     "export const kw = {",
   ];
   for(const entry of parts(entries)) {

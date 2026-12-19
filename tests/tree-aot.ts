@@ -1,7 +1,6 @@
 import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
-import {tag} from "../src/parse-compat";
-import {ParseSess} from "../src/parse-session";
+import {ParseSess,tag} from "../src/parse-compat";
 import { Pair,Quad } from "../src/stream";
 import { TokenKind as K,type TokenKindValue } from "../output/rustc_ast/src/token.partial";
 const text=String(await new Response(Bun.stdin).text());

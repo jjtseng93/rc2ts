@@ -4,7 +4,7 @@ import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
 import {TokenKind as K,Delimiter,InvisibleOrigin} from "../output/rustc_ast/src/token.partial";
 import {Spacing,TokenStream,TokenCursor,TokenTree,DelimSpacing,DelimSpan} from "../output/rustc_ast/src/tokenstream.partial";
-import {ParseSess} from "../src/parse-session";
+import {ParseSess} from "../src/parse-compat";
 import {Pair,Quad,Vec} from "../src/stream";
 
 function read(text:string) {

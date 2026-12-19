@@ -3,7 +3,7 @@ import {ForceCollect} from "../output/rustc_parse/src/parser/mod.partial";
 import {AttemptLocalParseRecovery} from "../output/rustc_parse/src/parser/diagnostics.partial";
 import {diagnosticsFragment,stmtFragment} from "../src/stmt-fragment";
 import {DUMMY_NODE_ID} from "../src/ast";
-import {ParseSess} from "../src/parse-session";
+import {ParseSess} from "../src/parse-compat";
 import {Cursor,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
 import {Lexer} from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import {Parser} from "../output/rustc_parse/src/parser/stmt.partial";

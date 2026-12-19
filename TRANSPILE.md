@@ -4691,7 +4691,7 @@ Lexer 片段相似度 60.92%。獨立輸出、lexer、parse、parse-format、src
 
 ## 註解 · ParseSess 載入順序
 
-完整測試發現獨立執行 tests/parser-aot.ts 時，從 stream 載入 ParseSess 會經過 AttrIdGenerator、AST、tokenstream，再回到尚未初始化的 LazyLock。將持有 SourceMap、AttrIdGenerator 的工作階段移到 src/parse-session.ts，底層 token 與 stream 只經由型別參照工作階段。parse 與 cursor 探針也列出文件註解的本文、種類和樣式。
+完整測試發現獨立執行 tests/parser-aot.ts 時，從 stream 載入 ParseSess 會經過 AttrIdGenerator、AST、tokenstream，再回到尚未初始化的 LazyLock。先將持有 SourceMap、AttrIdGenerator 的工作階段獨立出來，避免底層 token 和 stream 載入時建立對工作階段的執行期依賴。parse 與 cursor 探針也列出文件註解的本文、種類和樣式。
 
 從四種不同的模組開頭各啟動一次 Bun，在每個新程序中解析同一段含膚色修飾和 ZWJ 的文件註解，確認 AST 文字一致。53 項相關測試及 217 個檔案的嚴格檢查通過，src/rustc.ts 與 driver 探針維持 0 causes。
 
@@ -4728,3 +4728,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun 1.5.0-canary.1+086e1593d。兩�
 文件註解和字串內都可能出現反斜線。原本編譯器已能解讀 \u{1F469}\u{1f3fd}\u{200d}\u{1f4bb}，--emit=ts 的局部實作卻會拒絕。把已有的字串解碼器抽到 src/unescape.ts，兩邊共用 Unicode 純量、ASCII 十六進位和續行的處理。println! 在跳脫解碼之後才檢查成對的大括號。註解內的反斜線不會經過解碼器。
 
 Linux ARM64 的 32 項相關測試與 Termux 原生的 133 項測試通過。用直接書寫的 👩🏽‍💻 與 🇹🇼 比對跳脫版本的 TS 和 LLVM IR，並執行獨立 AOT CLI 產生的程式。另有非法代理碼與超過 U+10FFFF 的拒絕案例。兩邊重測 111 個 AOT 入口皆為 0 causes。
+
+## 註解 · 保留 ParseSess 匯入介面
+
+初版拆分會使既有程式無法從 src/parse-compat.ts 建立 ParseSess。現在由 src/token-compat.ts 提供底層 token、span 與 UTF-8 切片，符號和 token 片段都從該處匯入。src/parse-compat.ts 保留 ParseSess、診斷介面與原先的匯出項目。測試分別從 token-compat、stream、ast、翻譯後的 tokenstream 及 parse-compat 啟動，確認五種載入順序都能將含 emoji 的註解解析為文件屬性。
+
+symbol.rs 相似度 61.42%，token.rs 相似度 61.57%。52 項相關測試通過，既有 ParseSess 使用端可沿用原路徑。

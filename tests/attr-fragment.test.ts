@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
 import {attrFragment,parserAttrFragment} from "../src/attr-fragment";
-import {ParseSess} from "../src/parse-session";
+import {ParseSess} from "../src/parse-compat";
 import {new_parser_from_source_str,StripTokens} from "../src/interface";
 import {AttrId} from "../src/ast";
 import {AttrStyle} from "../output/rustc_ast/src/ast.partial";
@@ -112,10 +112,10 @@ test("misplaced and dangling docs report the last relevant UTF-8 byte position",
 
 test("streams and the parser can initialize independently with doc attributes",()=>{
   // Each import must run in a fresh module graph, before any other test loads it.
-  for(const first of ["./src/stream","./src/ast","./output/rustc_ast/src/tokenstream.partial","./src/parse-session"]){
+  for(const first of ["./src/token-compat","./src/stream","./src/ast","./output/rustc_ast/src/tokenstream.partial","./src/parse-compat"]){
     const result=Bun.spawnSync([process.execPath,"-e",`
       await import(${JSON.stringify(first)});
-      const {ParseSess}=await import("./src/parse-session");
+      const {ParseSess}=await import("./src/parse-compat");
       const {StripTokens,new_parser_from_source_str}=await import("./src/interface");
       const p=new_parser_from_source_str(new ParseSess(),"註解.rs","//! 👩🏽‍💻\\nfn main() {}",StripTokens.Shebang);
       console.log(p.parse_crate_mod().attrs[0].kind.second);

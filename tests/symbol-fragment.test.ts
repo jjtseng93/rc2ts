@@ -5,7 +5,7 @@ import {Ident,kw} from "../output/rustc_span/src/symbol.partial";
 import {Token,TokenKind as K,IdentKind} from "../output/rustc_ast/src/token.partial";
 import {TokenStream,TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
 import {Parser,Recovery} from "../output/rustc_parse/src/parser/mod.partial";
-import {ParseSess} from "../src/parse-session";
+import {ParseSess} from "../src/parse-compat";
 import {Vec} from "../src/stream";
 
 test("edition constants and symbol predicates regenerate from upstream",async()=>{

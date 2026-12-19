@@ -1,6 +1,6 @@
 import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
-import {ParseSess} from "../src/parse-session";
+import { ParseSess } from "../src/parse-compat";
 import { Token,TokenKind as K,IdentKind } from "../output/rustc_ast/src/token.partial";
 import { TokenCursor } from "../output/rustc_ast/src/tokenstream.partial";
 import { exp } from "../output/rustc_parse/src/parser/token_type.partial";
