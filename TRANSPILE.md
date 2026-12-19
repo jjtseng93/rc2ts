@@ -4682,3 +4682,9 @@ Linux ARM64 的新片段、實際產生屬性的探針、src/rustc.ts 和 driver
 新增 rustc_parse/src/parser/attr.rs 的文件註解分支，從上游取出兩個屬性迴圈、樣式判斷、E0753 與 mk_doc_comment 呼叫。將 if let 的 tuple 解構與型別判斷放在同一處，沿用三個 Rust 綁定名。只保留未啟用 token capture 的 AttrWrapper 欄位。crate、函式、函式內層及巨集陳述式均接收對應的屬性。錯置內層文件註解、沒有後續 item 的外層註解與區塊尾端的 E0585 均會阻止編譯。一般屬性、延後捕捉、文件產生及 lint 警告仍未涵蓋。
 
 改成直接跳出迴圈時 attr.rs 只有 46.95%，保留樣式判斷、None 分支、start_pos 與 tuple 呼叫後為 63.54%。item.rs 63.44%，stmt.rs 61.96%。Bun 將問題歸到 token_joint_hidden，但 explain 的 uses 指向讀取註解欄位。調整匹配後另有兩個格式化參數的原因，改由格式化用的 Vec.new 單獨配置陣列解決，保留上游的格式化呼叫。83 項相關測試通過。上述輸出、格式化 AST、src/rustc.ts、driver、lexer 和 parse 探針均為 0 causes。額外的 tests/parser-aot.ts 與 tests/cursor-aot.ts 目前各有 1 cause，兩者在 df272da 分別為 2 與 1，後續檢查 TokenTree 的欄位推斷。
+
+## 註解 · UTF-8 切片
+
+每次讀取 doc 內容時從字串開頭重新計算位元組邊界，會讓連續註解的解析時間隨長度呈平方成長。Lexer 現在持有該份來源自己的 UTF-8 切片游標。順向重用位置，往回讀取時從頭開始，純 ASCII 的索引直接對應。錯誤訊息保留 start 或 end 的差別。Linux ARM64 實測同一份 2,000 行中文與組合 emoji 文件註解，修改前一次約 523 ms，修改後三次 13、16、24 ms。此為局部 JIT 觀察，未作為效能門檻。
+
+Lexer 片段相似度 60.92%。獨立輸出、lexer、parse、parse-format、src/rustc.ts 和 driver Native AOT 探針為 0 causes。71 項測試通過，包含 4,096 個連續文件註解、反向切片與每個 UTF-8 邊界。

@@ -214,6 +214,7 @@ export class Chars {
   }
 
   as_str(): str { return this.text.slice(this.offset); }
+  utf16_offset(): usize { return this.offset; }
   len(): usize { return this.bytes; }
   next_or(fallback: char): char { return this.next() ?? fallback; }
 

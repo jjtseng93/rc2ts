@@ -3,7 +3,7 @@ import { AttrStyle } from "../../../rustc_ast/src/ast.partial";
 import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "../../../rustc_ast/src/token.partial";
 import * as rustc_lexer from "../../../rustc_lexer/src/lib.partial";
 import { DocStyle } from "../../../rustc_lexer/src/lib.partial";
-import { lookup, BytePos, Span, Symbol, Mode, utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
+import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
 
 export enum StripTokens { ShebangAndFrontmatter, Shebang, Nothing }
 
@@ -34,7 +34,10 @@ export class Lexer {
         return stream;
     }
 
-    constructor(public psess: ParseSess, public start_pos: BytePos, public pos: BytePos, public src: str, public cursor: rustc_lexer.Cursor, public override_span: Option<Span>) {}
+    private bytes: Utf8;
+    constructor(public psess: ParseSess, public start_pos: BytePos, public pos: BytePos, public readonly src: str, public cursor: rustc_lexer.Cursor, public override_span: Option<Span>) {
+        this.bytes = new Utf8(src);
+    }
 
     dcx(): DiagCtxtHandle {
         const self = this;
@@ -183,12 +186,12 @@ export class Lexer {
 
     str_from_to(start: BytePos, end: BytePos): str {
         const self = this;
-        return utf8(self.src, self.src_index(start), self.src_index(end));
+        return self.bytes.slice(self.src_index(start), self.src_index(end));
     }
 
     str_from_to_end(start: BytePos): str {
         const self = this;
-        return utf8(self.src, self.src_index(start));
+        return self.bytes.slice(self.src_index(start));
     }
 
     cook_quoted(kind: LitKindValue, mode: Mode, start: BytePos, end: BytePos, prefix_len: u32, postfix_len: u32): { kind: LitKindValue, symbol: Symbol } {

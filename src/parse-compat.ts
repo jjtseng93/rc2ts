@@ -114,17 +114,32 @@ export class ParseSess {
   readonly symbol_gallery = new Map<string,Span>();
 }
 
-export function utf8(text:string,start:number,end=Buffer.byteLength(text)) {
-  const chars=new Chars(text),len=chars.len();
-  if (!Number.isInteger(start) || !Number.isInteger(end) || start<0 || start>end || end>len)
-    throw new RangeError("UTF-8 range out of bounds");
-  while (chars.len()>len-start) chars.next();
-  if (chars.len()!==len-start) throw new RangeError("Invalid UTF-8 start");
-  const from=chars.as_str();
-  if (end===len) return from;
-  while (chars.len()>len-end) chars.next();
-  if (chars.len()!==len-end) throw new RangeError("Invalid UTF-8 end");
-  return from.slice(0,from.length-chars.as_str().length);
+// Rust slices use byte offsets. A lexer usually asks for consecutive ranges
+// in the same string, so retain the last boundary without allocating a map.
+export class Utf8 {
+  private chars:Chars;
+  private readonly bytes:number;
+  constructor(private readonly text:string){
+    this.chars=new Chars(text);
+    this.bytes=this.chars.len();
+  }
+  private index(offset:number,edge:"start"|"end"){
+    if(this.bytes===this.text.length)return offset;
+    const remaining=this.bytes-offset;
+    if(this.chars.len()<remaining)this.chars=new Chars(this.text,0,this.bytes);
+    while(this.chars.len()>remaining)this.chars.next();
+    if(this.chars.len()!==remaining)throw RangeError("Invalid UTF-8 "+edge);
+    return this.chars.utf16_offset();
+  }
+  slice(start:number,end=this.bytes){
+    if(!Number.isInteger(start) || !Number.isInteger(end) || start<0 || start>end || end>this.bytes)
+      throw RangeError("UTF-8 range out of bounds");
+    return this.text.slice(this.index(start,"start"),end===this.bytes?this.text.length:this.index(end,"end"));
+  }
+}
+
+export function utf8(text:string,start:number,end?:number) {
+  return new Utf8(text).slice(start,end);
 }
 
 // Only the second member of each pair belongs to the destination enum.

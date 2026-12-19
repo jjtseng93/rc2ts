@@ -82,6 +82,17 @@ test("outer attribute parsing leaves the next token in place and remembers the t
   expect(p.num_bump_calls).toBe(before+2);
 });
 
+test("large Unicode doc sections keep all text and byte positions",()=>{
+  const line="//! 甲🇹🇼e\u0301\n",block="/*! 👩🏽‍💻 /* nested */ */",prefix=(line+block).repeat(2048);
+  const krate=parser(prefix+"fn main() {}").parse_crate_mod();
+  expect(krate.attrs.length).toBe(4096);
+  const end=Buffer.byteLength(prefix);
+  expect(krate.attrs[4094].kind.second).toBe(line.slice(3,-1));
+  expect(krate.attrs[4095].kind.second).toBe(block.slice(3,-2));
+  expect(krate.attrs[4095].span).toEqual({lo:end-Buffer.byteLength(block),hi:end});
+  expect(krate.items[0].span.lo).toBe(end);
+});
+
 test("misplaced and dangling docs report the last relevant UTF-8 byte position",()=>{
   for(const [before,bad,after,message] of [
     ["/// 外👩🏽‍💻\n","//! 內","\nfn main() {}","E0753"],

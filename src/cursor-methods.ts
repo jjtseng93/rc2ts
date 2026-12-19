@@ -117,7 +117,9 @@ export function renderCursor(tokens:string[],ctx:Context) {
       } else if (t[i]==="[") {
         const range=parts(inner(t,i),"..");
         requireShape(range.length && range.length<=2 && inner(t,i).includes(".."),t);
-        result="utf8("+[result,...range.map(a=>expr(a,bindings))].join(", ")+")";
+        const bounds=range.map(a=>expr(a,bindings));
+        result=result==="self.src" ? "self.bytes.slice("+bounds.join(", ")+")" :
+          "utf8("+[result,...bounds].join(", ")+")";
         i=groupEnd(t,i);
       } else {
         requireShape(t[i]==="." || t[i]==="::",t);
@@ -306,9 +308,12 @@ export function renderCursor(tokens:string[],ctx:Context) {
     'import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "'+ctx.ast+'";',
     'import * as rustc_lexer from "'+ctx.lexer+'";',
     'import { DocStyle } from "'+ctx.lexer+'";',
-    'import { lookup, BytePos, Span, Symbol, Mode, utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "'+ctx.compat+'";',
+    'import { lookup, BytePos, Span, Symbol, Mode, utf8, Utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "'+ctx.compat+'";',
     "","export class "+name+" {",
-    "    constructor("+fields(record.body).map(f=>"public "+f).join(", ")+") {}",
+    "    private bytes: Utf8;",
+    "    constructor("+fields(record.body).map(f=>f==="src: str"?"public readonly "+f:"public "+f).join(", ")+") {",
+    "        this.bytes = new Utf8(src);",
+    "    }",
   ];
   const methods=impl.body;
   for (let i=0;i<methods.length;) {

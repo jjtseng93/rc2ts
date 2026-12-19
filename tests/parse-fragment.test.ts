@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import { parseFragment,parseSource } from "../src/parse-fragment";
 import { renderCursor } from "../src/cursor-methods";
 import { rustTokens } from "../src/rust";
-import { ParseSess,Triple,token_eq,utf8,type Span } from "../src/parse-compat";
+import { ParseSess,Triple,token_eq,utf8,Utf8,type Span } from "../src/parse-compat";
 import { Lexer } from "../output/rustc_parse/src/lexer/mod.partial";
 import { Cursor,FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
 import { TokenKind as K,Token,IdentKind,LitKind,CommentKind,type TokenKindValue } from "../output/rustc_ast/src/token.partial";
@@ -91,14 +91,24 @@ test("NFC applies only to identifiers, string content and byte offsets survive",
 
 test("only valid UTF-8 ranges produce substrings",()=>{
   const text="x👩🏽‍💻中!";
+  const slices=new Utf8(text);
   const bytes=Buffer.from(text);
   const boundaries=new Set([0]);
   let offset=0;
   for (const c of text) boundaries.add(offset+=Buffer.byteLength(c));
   for (let i=-1;i<=bytes.length+1;i++) for (let j=0;j<=bytes.length+1;j++) {
-    if (i<=j && boundaries.has(i) && boundaries.has(j)) expect(utf8(text,i,j)).toBe(bytes.toString("utf8",i,j));
-    else expect(()=>utf8(text,i,j)).toThrow(RangeError);
+    if (i<=j && boundaries.has(i) && boundaries.has(j)) {
+      expect(utf8(text,i,j)).toBe(bytes.toString("utf8",i,j));
+      expect(slices.slice(i,j)).toBe(bytes.toString("utf8",i,j));
+    } else {
+      expect(()=>utf8(text,i,j)).toThrow(RangeError);
+      expect(()=>slices.slice(i,j)).toThrow(RangeError);
+    }
   }
+  for(const start of [...boundaries].reverse())expect(slices.slice(start)).toBe(bytes.toString("utf8",start));
+  for(const offset of [NaN,Infinity,0.5])expect(()=>slices.slice(offset)).toThrow(RangeError);
+  expect(new Utf8("abcd").slice(1,3)).toBe("bc");
+  expect(new Utf8("").slice(0)).toBe("");
 });
 
 test("all single punctuation branches use AST discriminants",()=>{
