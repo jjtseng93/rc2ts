@@ -5102,3 +5102,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - ✅ 最初 `control_flow.rs` 的 LLVM 產物能執行，兩種入口的 `--emit=ts` 卻在 `n <= 1` 失敗。原因是純量區塊遇到 `if` 就退回另一套項目解析。現在由[共用純量區塊規則](src/scalar-block.ts)遞迴處理分支、迴圈和提前回傳，追蹤分支初始化與詞法作用域。函式尾端的純量 `match` 使用 switch，輸入只求值一次。沒有依檔名、函式名或測試數值分流。
 - ✅ 原始 [control_flow.rs](examples/control_flow.rs) 與 TS 相似度 60.27%，產出的 TS 以 Native AOT 檢查為 0 causes。新增[CLI](tests/cli.test.ts) 和[控制流程](tests/phase3.test.ts)回歸測試。發佈前依[四象限原則](ROADMAP.md#發佈前的四象限驗收)在 [bunproot](tests/release-android.sh) 重測 npm tarball。
 - ⌛️ 兩條輸出路徑尚有差異。TS 的整數受安全範圍限制，次方方法仍只有 TS 路徑，部分進階格式化與位元運算仍只有 LLVM 路徑。這些項目不計入共同支援範圍。
+
+### Phase 4 · 目標布局（第一段）
+
+- **A 已通過**。用 `bun src/layout-fragment.ts` 從 vendor 重建三個片段。由 rustc_abi 做欄位排序、對齊、前綴與陣列步長，rustc_middle 選擇判別值寬度，rustc_ty_utils 查詢純量、容器、指標及各變體的布局。相似度只比較所選的上游範圍。直接攤成 JS 數字算式會遺失呼叫結構，改保留 Size API。
+- **B 相容層**。`src/layout.ts` 在目前 64 位元目標提供 Size、型別、直接標籤與欄位存取契約。超出 JS 安全整數範圍會報錯。未處理 niche 最佳化、隨機布局、跨 ABI 呼叫或任意 DST 尾欄位。
+- **C 原生容器**。查詢用 Map，排序用原生穩定排序，攜帶原始索引與欄位物件避免 AOT 反覆檢查動態索引。排序鍵由 A 決定。B/C 不納入上游翻譯率。用 `bun test tests/layout.test.ts` 與 `bun tests/native-audit.ts tests/layout-aot.ts` 檢查。
