@@ -60,7 +60,7 @@ test("MIR stores a typed constant between the storage boundaries of a local",()=
 
 import {mirStatementFragment} from "../src/mir-statement-fragment";
 import {BinOp} from "../output/rustc_middle/src/mir/syntax.partial";
-import {is_overflowing,wrapping_to_overflowing,overflowing_to_wrapping,to_hir_binop} from "../output/rustc_middle/src/mir/statement.partial";
+import {ty,is_overflowing,wrapping_to_overflowing,overflowing_to_wrapping,to_hir_binop} from "../output/rustc_middle/src/mir/statement.partial";
 
 test("checked and wrapping MIR operations share the source operator",async()=>{
   const {ts,target}=await mirStatementFragment();
@@ -73,4 +73,14 @@ test("checked and wrapping MIR operations share the source operator",async()=>{
   }
   expect(wrapping_to_overflowing(BinOp.Div)).toBeNull();
   expect(is_overflowing(BinOp.Add)).toBe(false);
+});
+
+test("MIR result types preserve the left shift type and form checked pairs",()=>{
+  const tcx={types:{bool:"bool"}};
+  expect(ty(BinOp.Shr,tcx,"i128","u8")).toBe("i128");
+  expect(ty(BinOp.MulWithOverflow,tcx,"u16","u16")).toBe("(u16, bool)");
+  expect(ty(BinOp.Add,tcx,"f64","f64")).toBe("f64");
+  expect(ty(BinOp.Lt,tcx,"f32","f32")).toBe("bool");
+  expect(()=>ty(BinOp.Add,tcx,"i16","u16")).toThrow();
+  expect(()=>ty(BinOp.Cmp,tcx,"u8","u8")).toThrow();
 });

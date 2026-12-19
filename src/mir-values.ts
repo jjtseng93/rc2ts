@@ -74,10 +74,4 @@ export const AssertKind={
   DivisionByZero<T>(data:Operand<T>):mir.AssertMessage<T>{return assertion("DivisionByZero",null,null,null,data);},
   RemainderByZero<T>(data:Operand<T>):mir.AssertMessage<T>{return assertion("RemainderByZero",null,null,null,data);}
 };
-export const Ty={
-  new_tup(ty:string){return "("+ty+", bool)";},
-  new_uint(ty:string){
-    if(!scalarType(ty).signed())throw Error("expected signed integer");
-    return "u"+ty.slice(1);
-  }
-};
+export {Ty} from "./mir-statement";

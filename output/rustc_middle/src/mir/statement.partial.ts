@@ -1,4 +1,4 @@
-import { SourceInfo, StmtDebugInfos, StatementKind, BinOp, hir, arms, match, Option } from "../../../../src/mir-statement";
+import { SourceInfo, StmtDebugInfos, StatementKind, BinOp, hir, arms, match, Option, Ty, TyCtxt, assert_eq } from "../../../../src/mir-statement";
 
 export interface Statement<tcx> {
     source_info: SourceInfo,
@@ -11,6 +11,24 @@ export const Statement = {
         return { source_info, kind, debuginfos: StmtDebugInfos.default() };
     },
 };
+
+export function ty<tcx>(self: BinOp, tcx: TyCtxt<tcx>, lhs_ty: Ty<tcx>, rhs_ty: Ty<tcx>): Ty<tcx> {
+    if ([BinOp.Add, BinOp.AddUnchecked, BinOp.Sub, BinOp.SubUnchecked, BinOp.Mul, BinOp.MulUnchecked, BinOp.Div, BinOp.Rem, BinOp.BitXor, BinOp.BitAnd, BinOp.BitOr].includes(self)) {
+        assert_eq(lhs_ty, rhs_ty);
+        return lhs_ty;
+    }
+    if ([BinOp.AddWithOverflow, BinOp.SubWithOverflow, BinOp.MulWithOverflow].includes(self)) {
+        assert_eq(lhs_ty, rhs_ty);
+        return Ty.new_tup(lhs_ty, tcx.types.bool);
+    }
+    if ([BinOp.Shl, BinOp.ShlUnchecked, BinOp.Shr, BinOp.ShrUnchecked, BinOp.Offset].includes(self)) {
+        return lhs_ty;
+    }
+    if ([BinOp.Eq, BinOp.Lt, BinOp.Le, BinOp.Ne, BinOp.Ge, BinOp.Gt].includes(self)) {
+        return tcx.types.bool;
+    }
+    throw SyntaxError();
+}
 
 export const to_hir_binop = arms<BinOp, hir.BinOpKind>([
     [[BinOp.Add, BinOp.AddWithOverflow], hir.BinOpKind.Add],

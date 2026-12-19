@@ -4878,3 +4878,7 @@ builder.rs 的 math_builder_methods! 配對提供 LLVM C API 名稱，翻譯器�
 common.rs 提供 IntPredicate、RealPredicate 與整數位移遮罩，base.rs 的 match 決定有號和無號比較，以及 NaN 參與比較時的浮點條件。位移量先依左邊位寬遮罩，再截斷或零擴充。LLVM 文字層使用數字 enum 的名稱表，避開 AOT 的動態屬性讀取。
 
 common.rs 66.79%，base.rs 64.67%。5 項測試 97 個斷言通過，含 6 種比較、布林與跨寬度位移組譯。產物、driver、編譯器和 LLVM 探針 AOT 為 0 causes。
+
+## Phase 2 · MIR 二元運算結果型別
+
+從 rustc_middle 的 BinOp::ty 讀取分支，區分同型別算術、帶溢位旗標的 pair、可跨寬度的位移和傳回 bool 的比較。新增 TyCtxt 的基本型別介面供 SSA 使用。產物相似度 60.94%，MIR statement、driver 和編譯器 AOT 均 0 causes，13 項測試 163 個斷言通過。
