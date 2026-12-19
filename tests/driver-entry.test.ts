@@ -100,17 +100,40 @@ test("stdin preserves UTF-8 for both emitters and rejects malformed input",async
   }finally{rmSync(cwd,{recursive:true,force:true});}
 });
 
+function compileProbe(cwd:string,entry:string){
+  const probe=resolve(cwd,process.platform==="win32"?"probe.exe":"probe");
+  const build=Bun.spawnSync([process.execPath,"compile","--no-script","--aot","--explain=json",
+    "--tsconfig-override=output/tsconfig.json",entry,"--outfile",probe],{cwd:root});
+  const log=build.stdout.toString()+"\n"+build.stderr.toString();
+  if(build.exitCode!==0)throw Error(log);
+  const summary=log.split("\n").find(line=>line.startsWith("{") && line.includes('"causes":'));
+  if(!summary)throw Error("missing AOT summary\n"+log);
+  expect(JSON.parse(summary).causes).toBe(0);
+  return probe;
+}
+
+test("native token and parser probes agree with JIT on UTF-8 comments with zero causes",()=>{
+  const cwd=mkdtempSync(resolve(tmpdir(),"rustc-comments-aot-"));
+  try{
+    const text="臺灣👩🏽‍💻🇹🇼e\u0301";
+    const stdin=Buffer.from(`//! ${text}\n/** outer /* nested */ */fn main(){/*! inner */println!("${text}");}`);
+    for(const entry of ["tests/parse-aot.ts","tests/cursor-aot.ts","tests/parser-aot.ts"]){
+      const probe=compileProbe(cwd,entry);
+      const jit=Bun.spawnSync([process.execPath,entry],{cwd:root,stdin});
+      const native=Bun.spawnSync([probe],{cwd,stdin});
+      expect(jit.exitCode).toBe(0);
+      expect(native.exitCode).toBe(0);
+      expect(native.stdout.equals(jit.stdout)).toBeTrue();
+      expect(native.stdout.toString()).toContain(text);
+      if(entry!=="tests/parser-aot.ts")expect(native.stdout.toString()).toContain("outer /* nested */");
+    }
+  }finally{rmSync(cwd,{recursive:true,force:true});}
+},60000);
+
 test("native AOT preserves the driver path, exit status and IR with zero causes",async()=>{
   const cwd=mkdtempSync(resolve(tmpdir(),"rustc-driver-aot-"));
   try{
-    const probe=resolve(cwd,process.platform==="win32"?"probe.exe":"probe");
-    const build=Bun.spawnSync([process.execPath,"compile","--no-script","--aot","--explain=json",
-      "--tsconfig-override=output/tsconfig.json","tests/driver-aot.ts","--outfile",probe],{cwd:root});
-    const log=build.stdout.toString()+"\n"+build.stderr.toString();
-    if(build.exitCode!==0)throw Error(log);
-    const summary=log.split("\n").find(line=>line.startsWith("{") && line.includes('"causes":'));
-    if(!summary)throw Error("missing AOT summary\n"+log);
-    expect(JSON.parse(summary).causes).toBe(0);
+    const probe=compileProbe(cwd,"tests/driver-aot.ts");
     const result=Bun.spawnSync([probe,hello],{cwd});
     expect(result.exitCode).toBe(0);
     expect(result.stdout.toString()).toBe(await compileRust(hello)+"\n");

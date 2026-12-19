@@ -141,12 +141,10 @@ export async function streamFragment(input?:string) {
   const t=rustTokens(input??await Bun.file(file).text());
   const token=index.resolvePath(file,["Token"]);
   ensure(token?.file && ["Delimiter","TokenKind"].every(id=>index.resolvePath(file,[id])?.file===token.file),["Token"]);
-  const path=modulePath(target,index.target(token.file).replace(/\.ts$/,".partial.ts"));
   const compat=modulePath(target,resolve(import.meta.dir,"stream"));
   const source=["use std::sync::{Arc,LazyLock};use rustc_span::{DUMMY_SP,Span};use std::mem;use crate::token::{self,Delimiter,Token,TokenKind};"];
   const out=[
-    'import { Arc, Stack, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad } from "'+compat+'";',
-    'import * as token from "'+path+'";\nimport { Token, DelimiterValue as Delimiter, TokenKindValue as TokenKind } from "'+path+'";',
+    'import { Arc, Stack, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad, token, Delimiter, Token, TokenKind } from "'+compat+'";',
   ];
   function select(name:string,methods:string[],keyword="struct") {
     const def=item(t,keyword,name);

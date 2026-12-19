@@ -1,6 +1,9 @@
 import { assert } from "./compat";
 export { debug_assert, type Option, type usize, type Variant } from "./compat";
 export { Span } from "./parse-compat";
+// The Rust names denote both constructors and payload-bearing token types.
+export * as token from "../output/rustc_ast/src/token.partial";
+export { Token, type DelimiterValue as Delimiter, type TokenKindValue as TokenKind } from "../output/rustc_ast/src/token.partial";
 
 export function assert_ne(a:number,b:number) { assert(a!==b); }
 export function pair<A,B>() {

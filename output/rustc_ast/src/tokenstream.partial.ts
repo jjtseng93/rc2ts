@@ -1,8 +1,5 @@
 // Partial translation by rc2ts. Token streams and tree cursor.
-import { Arc, Stack, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad } from "../../../src/stream";
-
-import * as token from "./token.partial";
-import { Token, DelimiterValue as Delimiter, TokenKindValue as TokenKind } from "./token.partial";
+import { Arc, Stack, LazyLock, DUMMY_SP, Span, Pair, Quad, Some, None, Option, usize, debug_assert, assert_ne, Variant, Vec, pair, quad, token, Delimiter, Token, TokenKind } from "../../../src/stream";
 
 export const TokenTree = {
     Token: pair<Token, Spacing>(),
@@ -134,9 +131,10 @@ export class TokenCursor {
         for (;;) {
             let tree = self.curr.next();
             if (tree) {
-                if (tree instanceof Pair) {
+                if (!(tree instanceof Quad)) {
+                    if (!(tree instanceof Pair)) throw TypeError("TokenTree");
                     let { first: tok, second: spacing } = tree;
-                    debug_assert(!token.is_delim(tok.kind));
+                    debug_assert(tok instanceof Token && !token.is_delim(tok.kind));
                     let res = new Pair(tok, spacing);
                     self.curr.bump();
                     return res;

@@ -4694,3 +4694,9 @@ Lexer 片段相似度 60.92%。獨立輸出、lexer、parse、parse-format、src
 完整測試發現獨立執行 tests/parser-aot.ts 時，從 stream 載入 ParseSess 會經過 AttrIdGenerator、AST、tokenstream，再回到尚未初始化的 LazyLock。將持有 SourceMap、AttrIdGenerator 的工作階段移到 src/parse-session.ts，底層 token 與 stream 只經由型別參照工作階段。parse 與 cursor 探針也列出文件註解的本文、種類和樣式。
 
 從四種不同的模組開頭各啟動一次 Bun，在每個新程序中解析同一段含膚色修飾和 ZWJ 的文件註解，確認 AST 文字一致。53 項相關測試及 217 個檔案的嚴格檢查通過，src/rustc.ts 與 driver 探針維持 0 causes。
+
+## 註解 · TokenTree 的 Native AOT 推斷
+
+Bun 的報告分別指向 cook_doc_comment 與 Some(Delimiter.Parenthesis)，追蹤 uses 後發現兩者都在 TokenCursor.inlined_next_and_bump 讀取欄位。先區分四欄的 Delimited，再驗證兩欄的 Token，並在原有 debug_assert 中確認 Token 類別，讓 Bun 分開推斷 DelimSpan 和 Token。由 stream 相容層統一匯出 token 模組、建構子與帶資料的型別別名。
+
+tokenstream.rs 片段相似度 60.31%。Linux ARM64 的 tokenstream、src/rustc.ts、driver、stream、parser、cursor、parse、tree 共八個入口均為 0 causes。54 項測試通過。回歸測試會實際編譯 parse、cursor、parser 三個探針，以混合巢狀註解和 emoji 的原始碼驗證原生輸出與 JIT 逐位元組相同。

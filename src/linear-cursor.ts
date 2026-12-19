@@ -49,8 +49,10 @@ function traversal(t:Tokens):string {
       check(groupEnd(s,start)===s.length,s);
       output.push(block("if ("+expr(s.slice(1,start))+")",traversal(s.slice(start+1,-1))));
     } else if(s[0]==="debug_assert") {
-      check(s[1]==="!",s);
-      output.push(s[0]+expr(s.slice(2))+";");
+      check(s[1]==="!" && s[2]==="(" && groupEnd(s,2)===s.length,s);
+      const condition=expr(s.slice(3,-1));
+      const guard=condition.includes("tok.kind")?"tok instanceof Token && ":"";
+      output.push(s[0]+"("+guard+condition+");");
     } else if(s[0]==="let" && s[1]==="Some") {
       const end=groupEnd(s,2),alt=top(s,"else");
       check(s[end]==="=" && s.slice(alt+1,alt+5).join("")==="{panic!(" && s.at(-1)==="}",s);
@@ -91,8 +93,11 @@ export function nextToken(t:Tokens) {
   check(m[0]==="match" && m[1]===child.name && m[2]==="{" && m.slice(-2).join("")==="};",m);
   const arms=matchArms(m.slice(3,-2));
   check(arms.length===2 && arms[0].pattern[3]==="Token" && arms[1].pattern[3]==="Delimited",m);
-  const branches=arms.map(({pattern,value},i)=>block(i?"else":"if ("+child.name+" instanceof Pair)",
-    bind(pattern,child.name)+"\n"+traversal(value.slice(1,-1)))).join(" ");
+  // Narrow both tuple shapes before reading fields. Bun otherwise merges
+  // Pair.first (the token) with Quad.first (the delimiter's span).
+  const leaf="if (!("+child.name+" instanceof Pair)) throw TypeError(\"TokenTree\");\n";
+  const branches=arms.map(({pattern,value},i)=>block(i?"else":"if (!("+child.name+" instanceof Quad))",
+    (i?"":leaf)+bind(pattern,child.name)+"\n"+traversal(value.slice(1,-1)))).join(" ");
   check(parent.rest[0]==="{" && groupEnd(parent.rest,0)===parent.rest.length,parent.rest);
   return block("for (;;)","let "+child.name+" = "+child.value+";\n"+
     block("if ("+child.name+")",branches)+" "+block("else","let "+parent.name+" = "+parent.value+";\n"+
