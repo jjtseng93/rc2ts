@@ -4650,3 +4650,9 @@ run_compiler 選取 backend 初始化、建立 session、psess_created、track_s
 各檔獨立測量為 0 causes，第一版整合入口卻有 389 causes。以最小程式加回選項解析，發現錯誤訊息在展開 Map keys 後呼叫 map 會影響 AST 型別推斷。改為直接迴圈，明確初始化可選 hooks，讓 session 和 query 使用組合，並在 run_compiler 內直接捕捉例外。標準輸入經 Response 讀取位元組，重用既有 File 的 UTF-8 檢查。混合輸出只讀一次 stdin。
 
 Linux PRoot 與原生 Termux ARM64 均使用 Bun 1.5.0-canary.1+086e1593d。tests/driver-aot.ts 經實際翻譯入口到 LLVM IR，兩邊皆為 0 causes。這項數字不含翻譯器和完整 CLI。頂層解析基礎參數並處理資訊指令、TS 翻譯、輸出路徑和 Clang。driver 接手編譯選項、階段及退出狀態。full_analysis 目前只要求支援範圍內的 MIR，link 在此交付 IR 給主機端，尚無完整型別檢查或 rustc linker。
+
+### Phase 1 驗收
+
+Linux ARM64 逐檔檢查 43 份完整翻譯與 62 份片段，另測 deps.ts、src/rustc.ts 及整合探針，108 次 Native AOT 均為 0 causes。tests/driver-entry.test.ts 會重新編譯整合探針並檢查 JSON、正確輸入的 IR 和解析失敗時的退出碼。兩個環境的 JIT 與 AOT IR 均與 Phase 0 的 Hello World 基準逐位元組相同。經 llvm-as-19 和 Clang 產生的執行檔印出 `Hello, world!` 並換行。
+
+另用 x86_64-unknown-linux-gnu 產生物件檔，透過 ld.lld 搭配臨時的 Linux 啟動碼、write 與 exit 系統呼叫，在 qemu-x86_64 得到同樣輸出。此項只驗證目標產碼，未使用完整 x64 sysroot。離線 npm pack 解開到 node_modules 後，JIT 和 --build-aot 產物皆能編譯 Hello World，錯誤 emit 回傳 1。

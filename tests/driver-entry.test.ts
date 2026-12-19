@@ -99,3 +99,26 @@ test("stdin preserves UTF-8 for both emitters and rejects malformed input",async
     expect(await Bun.file(resolve(cwd,"rust_out.ll")).text()).toBe(ir);
   }finally{rmSync(cwd,{recursive:true,force:true});}
 });
+
+test("native AOT preserves the driver path, exit status and IR with zero causes",async()=>{
+  const cwd=mkdtempSync(resolve(tmpdir(),"rustc-driver-aot-"));
+  try{
+    const probe=resolve(cwd,process.platform==="win32"?"probe.exe":"probe");
+    const build=Bun.spawnSync([process.execPath,"compile","--no-script","--aot","--explain=json",
+      "--tsconfig-override=output/tsconfig.json","tests/driver-aot.ts","--outfile",probe],{cwd:root});
+    const log=build.stdout.toString()+"\n"+build.stderr.toString();
+    if(build.exitCode!==0)throw Error(log);
+    const summary=log.split("\n").find(line=>line.startsWith("{") && line.includes('"causes":'));
+    if(!summary)throw Error("missing AOT summary\n"+log);
+    expect(JSON.parse(summary).causes).toBe(0);
+    const result=Bun.spawnSync([probe,hello],{cwd});
+    expect(result.exitCode).toBe(0);
+    expect(result.stdout.toString()).toBe(await compileRust(hello)+"\n");
+    const broken=resolve(cwd,"broken.rs");
+    await Bun.write(broken,"fn main( {");
+    const failed=Bun.spawnSync([probe,broken],{cwd});
+    expect(failed.exitCode).toBe(1);
+    expect(failed.stdout.length).toBe(0);
+    expect(failed.stderr.toString()).toContain("unclosed delimiter");
+  }finally{rmSync(cwd,{recursive:true,force:true});}
+},60000);
