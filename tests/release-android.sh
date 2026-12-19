@@ -77,7 +77,7 @@ rc --readme > readme
 rc --version > version
 for doc in dev trans roadmap license notice; do rc --docs-$doc > "docs-$doc"; done
 rc --explain E0004 > explain
-for n in hello arithmetic control_flow forward rules; do rc --demo-$n > "$n.rs"; done
+for n in hello arithmetic control_flow; do rc --demo-$n > "$n.rs"; done
 for n in $CASES; do rc "$n.rs" --emit=ts,llvm-ir,mir; done
 rc mixed.rs --emit=llvm-ir,mir
 rc --demo-control_flow | rc - --emit=llvm-ir -o pipe.ll

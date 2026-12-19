@@ -10,7 +10,7 @@ import {Pair} from "../src/stream";
 import {Token} from "../src/mbe";
 
 const [,,path,inputPath]=process.argv;
-const file=String(path??"examples/rules.rs");
+const file=String(path??"tests/rules.rs");
 const sess=new Session({input:CompilerInput.File(file)});
 const p=await new_parser_from_file(sess.psess,file,StripTokens.Nothing,null);
 if(!(p instanceof Parser) || p.parse_ident().name!=="macro_rules" || !p.eat(exp.Bang))throw Error("macro");
@@ -19,7 +19,7 @@ const body=p.parse_delim_args();
 if(body.need_semicolon()&&!p.eat(exp.Semi))throw Error("semi");
 if(p.token.kind!==token.Eof)throw Error("eof");
 const expander=compile_declarative_macro(sess,null,{body,macro_rules:true,eii_declaration:null},ident,span(body.dspan),DUMMY_NODE_ID,Edition.Edition2024);
-const code=new Session({input:CompilerInput.File(String(inputPath??"examples/forward.rs"))});
+const code=new Session({input:CompilerInput.File(String(inputPath??"tests/forward.rs"))});
 const krate=await parse(code);
 if(!(krate instanceof Crate))throw Error("crate");
 for(const item of krate.items){

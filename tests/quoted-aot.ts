@@ -4,7 +4,7 @@ import {parse_one_tt,RulePart} from "../output/rustc_expand/src/mbe/quoted.parti
 import {compute_locs} from "../output/rustc_expand/src/mbe/macro_parser.partial";
 
 const [,,path]=process.argv;
-const file=String(path??"examples/rules.rs");
+const file=String(path??"tests/rules.rs");
 const sess=new Session({input:CompilerInput.File(file)});
 const p=await new_parser_from_file(sess.psess,file,StripTokens.Nothing,null);
 if(!(p instanceof Parser) || p.parse_ident().name!=="macro_rules" || !p.eat(exp.Bang))throw Error("macro");

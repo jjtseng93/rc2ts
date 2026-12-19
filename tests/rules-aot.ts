@@ -5,7 +5,7 @@ import {Session,CompilerInput,StripTokens,new_parser_from_file} from "../src/int
 import {Parser,Edition,token,exp} from "../src/quoted";
 
 const [,,path]=process.argv;
-const file=String(path??"examples/rules.rs");
+const file=String(path??"tests/rules.rs");
 const sess=new Session({input:CompilerInput.File(file)});
 const p=await new_parser_from_file(sess.psess,file,StripTokens.Nothing,null);
 if(!(p instanceof Parser) || p.parse_ident().name!=="macro_rules" || !p.eat(exp.Bang))throw Error("macro");

@@ -102,6 +102,7 @@ async function checkDemos(cwd:string,cmd:string[]){
     expect(list).toContain(flag+"  examples/"+file);
     expect(demo(flag).equals(await Bun.file(join(dir,file)).bytes())).toBeTrue();
   }
+  expect(list.trimEnd().split("\n")).toHaveLength(files.length);
   expect(list).not.toContain(".ts");
   expect(demo("--demo")).toEqual(demo("--demo-hello"));
   for(const args of [["--demo-missing"],["--demo-../rustc"],["--demo-hello","-o","copy.rs"]]){

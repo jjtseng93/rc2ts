@@ -4,8 +4,8 @@ import {lowerCrate,LoweredCrate} from "../src/driver";
 
 const [,,path,inputPath,mode]=process.argv;
 const standard=!!path && !inputPath;
-const input=String(standard?path:inputPath??"examples/forward.rs");
-const output=await lowerCrate(input,standard?undefined:String(path??"examples/rules.rs"),mode);
+const input=String(standard?path:inputPath??"tests/forward.rs");
+const output=await lowerCrate(input,standard?undefined:String(path??"tests/rules.rs"),mode);
 if(!(output instanceof LoweredCrate))throw Error("crate");
 for(const entry of output.functions){
   if(entry.body.value.kind.tag!=="Block")throw Error("HIR body");

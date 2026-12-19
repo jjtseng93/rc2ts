@@ -4311,7 +4311,7 @@ bun src/macro-source.ts ../rust/library/std/src/macros.rs println > /tmp/println
 bun tests/match-aot.ts /tmp/println.rs examples/hello.rs
 bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json tests/match-aot.ts --outfile /tmp/rc2ts-match
 /tmp/rc2ts-match /tmp/println.rs examples/hello.rs
-/tmp/rc2ts-match examples/rules.rs examples/forward.rs
+/tmp/rc2ts-match tests/rules.rs tests/forward.rs
 ```
 
 ARM64 Bun、ARM64 原生和 QEMU x64 Bun 的摘要一致。未測 x64 原生 AOT。Hello World 選中索引 1 的規則，arg 捕捉一個字串。forward 的空參數選中索引 0，帶中文與 emoji 的呼叫選中索引 1，捕捉字串、逗號與整組括號共三棵樹。測試入口仍負責載入指定的單一巨集定義，列印的是匹配摘要。尚待翻譯 transcribe.rs，將綁定代回規則右側。

@@ -48,7 +48,7 @@ test("transcription is regenerated and follows upstream spacing",async()=>{
 });
 
 test("forward macro preserves the call-site string and nested token trees",async()=>{
-  const text=await Bun.file("examples/rules.rs").text();
+  const text=await Bun.file("tests/rules.rs").text();
   const rules=text.slice(text.indexOf("{")+1,text.lastIndexOf("}"));
   const empty=expand(rules,"");
   expect(leaf(empty,0).ident()?.id.name).toBe("emit");

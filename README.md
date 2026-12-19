@@ -67,7 +67,7 @@ bunx @drxiaozhi/rustc --demo-control_flow | bunx @drxiaozhi/rustc - --emit=llvm-
 
 若使用 Git 原始碼，在專案根目錄將 `bunx @drxiaozhi/rustc` 換成 `bun ./rustc.ts`。若使用獨立 AOT 版，則換成 `./rustc`。
 
-`--demo-<檔名>` 將 `examples/` 下對應的 `.rs` 原文寫到標準輸出，保留底線、註解與換行。檔名省略 `.rs`。`--demo` 是 `--demo-hello` 的簡寫。只有用 shell 重新導向或交給下一個指令時才會寫檔或編譯。`forward.rs` 和 `rules.rs` 是巨集測試用的配對範例。
+`--demo-<檔名>` 將 `examples/` 下對應的 `.rs` 原文寫到標準輸出，保留底線、註解與換行。檔名省略 `.rs`。`--demo` 是 `--demo-hello` 的簡寫。只有用 shell 重新導向或交給下一個指令時才會寫檔或編譯。
 
 ### 用管線直接執行範例
 
