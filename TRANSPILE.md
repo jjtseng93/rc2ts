@@ -4834,3 +4834,9 @@ JS 的 Number 先轉 f64 再捨入 f32，若第一步捨入正好停在相鄰 f3
 從 rustc_middle 展開 THIR 的 Let、模式、運算式和 MIR 運算子。型別記錄提供 pat_binding_modes 和 user_provided_types，讓 pattern/mod.rs 的投影留下可變性、綁定 ID、來源 span 與使用者型別註記。每個 let 都有獨立的初始化 scope 和後續 scope，省略初始值仍保留 None。此處僅含簡單識別字與萬用模式。
 
 模式的工廠與 PatCtxt 放在同一個 class，依 Rust 的定義順序產生，從 56.62% 提升至 60.61%。thir.rs 66.79%，mir/syntax.rs 71.19%，THIR cx/block.rs 63.36%，cx/mod.rs 60.02%，cx/expr.rs 62.07%。六個產物及 THIR、driver、編譯器探針均 0 causes。17 項測試通過，包含中文綁定、明示底線的型別推導及沒有初始值的宣告。
+
+## Phase 2 · THIR 運算與引數順序
+
+依 cx/expr.rs 的 bin_op、assign_op 配對 HIR 與 MIR 運算子。保留短路運算、一般運算、賦值和複合賦值的區別，只有貼著字面值的負號折入 Literal。變數以同一函式內的 HirId 索引配對。格式參數的 tuple 維持原始求值順序，即使模板要求反向印出也一樣。
+
+cx/expr.rs 61.11%，產物、driver、THIR 和編譯器整合 AOT 均為 0 causes。四項 THIR 測試通過。

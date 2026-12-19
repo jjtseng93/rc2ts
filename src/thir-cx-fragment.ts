@@ -1,3 +1,4 @@
+import {assignmentCases,operationCases,operationArms,operatorTables} from "./thir-operation";
 import {select} from "./projection";
 import {resolve} from "node:path";
 import {item,top,parts} from "./fragment";
@@ -137,14 +138,14 @@ function blocks(impl:ReturnType<typeof item>,source:string[]){
 export async function thirCxFragment(kind:"block"|"expr"|"mod",input?:string){
   const path="rustc_mir_build/src/thir/cx/"+kind,file=resolve(import.meta.dir,"../compiler",path+".rs"),target=resolve(import.meta.dir,"../output",path+".partial.ts");
   const t=rustTokens(input??await Bun.file(file).text());
-  const names=kind==="block"?["hir","Idx","region","ThirBuildCx"]:kind==="expr"?["hir","HirId","Res","region","Span","ThirBuildCx","Ty"]:["LocalDefId","TyCtxt","Steal","ErrorGuaranteed"];
+  const names=kind==="block"?["hir","Idx","region","ThirBuildCx"]:kind==="expr"?["hir","HirId","Res","region","Span","ThirBuildCx","Ty","BinOp","AssignOp","UnOp"]:["LocalDefId","TyCtxt","Steal","ErrorGuaranteed"];
   const source=macroUses(t,names);
   const glob=t.findIndex((v,i)=>v==="thir" && t[i+2]==="*");
   check(glob>0,t);
   source.push(t.slice(glob-3,glob+4).join(" "));
   const impl=item(t,"impl","ThirBuildCx");
-  const imports=kind==="block"?"hir, region, BlockId, BlockSafety, Box, StmtId, StmtKind, Base, invalid, Span":kind==="expr"?"Definition, hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box":"LocalDefId, TyCtxt, Thir, BodyTy, Result, Ok, Steal, ErrorGuaranteed, ExprId, TypeckResults, hir, Box, Option, Pat, None";
-  const body=kind==="block"?blocks(impl,source):kind==="mod"?context(t,source):expressions(impl,source);
+  const imports=kind==="block"?"hir, region, BlockId, BlockSafety, Box, StmtId, StmtKind, Base, invalid, Span":kind==="expr"?"Definition, Binding, hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box, BinOp, AssignOp, UnOp, LogicalOp, LocalVarId, arms":"LocalDefId, TyCtxt, Thir, BodyTy, Result, Ok, Steal, ErrorGuaranteed, ExprId, TypeckResults, hir, Box, Option, Pat, None";
+  const body=kind==="block"?blocks(impl,source):kind==="mod"?context(t,source):expressions(t,impl,source);
   const ts='import { '+imports+' } from "'+modulePath(target,resolve(import.meta.dir,"thir-cx"))+'";\n\n'+body+"\n";
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
   return {target,ts,report};
@@ -157,7 +158,7 @@ if(import.meta.main){
   }
 }
 
-function expressions(impl:ReturnType<typeof item>,source:string[]){
+function expressions(t:Tokens,impl:ReturnType<typeof item>,source:string[]){
   const fn=(name:string)=>item(impl.body,"fn",name);
   const mirror=fn("mirror_expr"),make=fn("make_mirror_unadjusted"),path=fn("convert_path_expr"),convert=fn("convert_path");
   const h=mirror.body,b=make.body,c=convert.body;
@@ -193,12 +194,24 @@ function expressions(impl:ReturnType<typeof item>,source:string[]){
   const zst=c.slice(arrow,groupEnd(c,arrow+1));
   check(zst.join("")==="=>{letuser_ty=self.user_args_applied_to_res(hir_id,res);ExprKind::ZstLiteral{user_ty}}",zst);
   check(cases.slice(0,21).join("")==="Res::Def(DefKind::Fn,_)|Res::Def(DefKind::AssocFn,_)",cases);
-  source.push([...impl.head,"{",...mirror.head,"{",...scope,...unadjusted,...value,...wrap,"}",
-    ...make.head,"{",...prefix,...ordinary,...block,...lit,...qpath,...b.slice(end-1),"}",...path.tokens,
-    ...convert.head,"{ match res {",...cases.slice(0,21),...zst,"} } }"].join(" "));
+  const group=fn("mirror_exprs");
+  select(group.body,"exprs.iter().map(|expr|self.mirror_expr(expr)).collect()");
+  const {assignments,operations,tuple}=operationArms(b.slice(open,end));
+  const local=select(c,"Res::Local(var_hir_id)=>self.convert_var(var_hir_id),");
+  const variable=fn("convert_var");
+  const direct=select(variable.body,"ExprKind::VarRef{id:LocalVarId(var_hir_id)}");
+  source.push([...impl.head,"{",...group.tokens,...mirror.head,"{",...scope,...unadjusted,...value,...wrap,"}",
+    ...make.head,"{",...prefix,...ordinary,...block,...assignments,...lit,...operations,...qpath,...tuple,...b.slice(end-1),"}",...path.tokens,
+    ...convert.head,"{ match res {",...cases.slice(0,21),...zst,...local,"} }",...variable.head,"{",...direct,"} }"].join(" "));
+  const tables=operatorTables(t,source);
   return `import { ThirBuildCx as Base } from "./block.partial";
 
 export abstract class ThirBuildCx<tcx> extends Base<tcx> {
+    mirror_exprs(exprs: readonly hir.Expr<tcx>[]): Box<[ExprId]> {
+        let self = this;
+        return exprs.map(expr => self.mirror_expr(expr));
+    }
+
     mirror_expr(hir_expr: hir.Expr<tcx>): ExprId {
         let self = this;
         let expr_scope = region.Scope({ local_id: hir_expr.hir_id.local_id, data: region.ScopeData.Node });
@@ -233,14 +246,19 @@ export abstract class ThirBuildCx<tcx> extends Base<tcx> {
             case "Block":
                 kind = ExprKind.Block({ block: self.mirror_block(expr.kind.block) });
                 break;
+${assignmentCases}
             case "Lit":
                 kind = ExprKind.Literal({ lit: expr.kind.literal, neg: ${literal[1]} });
                 break;
+${operationCases}
             case "Path": {
                 let res = self.typeck_results.qpath_res(expr.kind.path, expr.hir_id);
                 kind = self.convert_path_expr(expr, res);
                 break;
             }
+            case "Tup":
+                kind = ExprKind.Tuple({ fields: self.mirror_exprs(expr.kind.tuple) });
+                break;
             default: throw SyntaxError();
         }
         return mk_expr(kind, expr_ty);
@@ -253,6 +271,7 @@ export abstract class ThirBuildCx<tcx> extends Base<tcx> {
 
     convert_path(hir_id: hir.HirId, temp_scope_id: hir.ItemLocalId, span: Span, res: Res): ExprKind<tcx> {
         let self = this;
+        if (res instanceof Binding) return self.convert_var(res.id);
         if (!(res instanceof Definition)) throw SyntaxError();
         if (res.kind === "Fn" || res.kind === "AssocFn") {
             let user_ty = self.user_args_applied_to_res(hir_id, res);
@@ -260,5 +279,11 @@ export abstract class ThirBuildCx<tcx> extends Base<tcx> {
         }
         throw SyntaxError();
     }
-}`;
+
+    convert_var(var_hir_id: hir.HirId): ExprKind<tcx> {
+        return ExprKind.VarRef({ id: LocalVarId(var_hir_id) });
+    }
+}
+
+${tables}`;
 }

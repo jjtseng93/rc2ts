@@ -99,3 +99,25 @@ test("THIR let bindings retain annotations, scope, mode and initialization",asyn
   expect(last.pattern.kind).toMatchObject({tag:"Binding",mode:Mutability.Not,name:"y",ty:"i16"});
   expect(last.pattern.extra?.ascriptions[0].annotation).toMatchObject({user_ty:"i16",inferred_ty:"i16"});
 });
+
+import {BinOp,AssignOp,UnOp} from "../output/rustc_middle/src/mir/syntax.partial";
+import {LogicalOp} from "../output/rustc_middle/src/thir.partial";
+
+test("THIR mirrors variable identity, folded negative literals, operators and format argument order",async()=>{
+  const thir=await mirror('let mut a=-3i32; let b=20; a=b; a+=2; println!("{1} {0}",a+b,!(a<b)||false);');
+  const expressions=thir.exprs.raw;
+  const first=thir.stmts.raw[0].kind;
+  if(first.tag!=="Let" || first.pattern.kind.tag!=="Binding")throw Error("binding");
+  const id=first.pattern.kind.var;
+  expect(expressions[0].kind).toMatchObject({tag:"Literal",lit:{node:{first:3n}},neg:true});
+  const refs=expressions.filter(e=>e.kind.tag==="VarRef" && e.kind.id.local_id.index()===id.local_id.index());
+  expect(refs.map(e=>e.ty)).toEqual(["i32","i32","i32","i32"]);
+  expect(expressions.some(e=>e.kind.tag==="Assign")).toBe(true);
+  expect(expressions.find(e=>e.kind.tag==="AssignOp")?.kind).toMatchObject({op:AssignOp.AddAssign});
+  expect(expressions.filter(e=>e.kind.tag==="Binary").map(e=>e.kind)).toMatchObject([{op:BinOp.Add},{op:BinOp.Lt}]);
+  expect(expressions.find(e=>e.kind.tag==="Unary")?.kind).toMatchObject({op:UnOp.Not});
+  expect(expressions.find(e=>e.kind.tag==="LogicalOp")?.kind).toMatchObject({op:LogicalOp.Or});
+  const tuple=expressions.find(e=>e.kind.tag==="Tuple")!.kind;
+  if(tuple.tag!=="Tuple")throw Error("tuple");
+  expect(tuple.fields.map(i=>thir.exprs.get(i).ty)).toEqual(["i32","bool"]);
+});
