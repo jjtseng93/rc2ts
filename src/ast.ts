@@ -77,7 +77,7 @@ export function triple<A,B,C>(){
 }
 // Only by-value identifier patterns are projected. BindingMode's remaining
 // discriminant is the mutability of the binding.
-export {Mutability} from "../output/rustc_ast_ir/src/lib.partial";
+export {Mutability,IntTyImpl,UintTyImpl,FloatTyImpl} from "../output/rustc_ast_ir/src/lib.partial";
 
 export function inner<T>(){
   return <K extends string>(tag:K)=>(inner:T)=>payload(tag,null,null,null,null,null,null,null,null,null,null,null,null,inner);
@@ -102,4 +102,12 @@ export function init<T>(){
 }
 export function binding<A,B,C>(){
   return <K extends string>(tag:K)=>(mode:A,ident:B,sub:C)=>({tag,mode,ident,sub});
+}
+
+export type Pu128=bigint;
+class Scalar<K,A,B>{
+  constructor(readonly tag:K,readonly first:A,readonly second:B){}
+}
+export function scalar<A,B=null>(){
+  return <K extends string>(tag:K)=>(first:A,second:B=null as B)=>new Scalar(tag,first,second);
 }

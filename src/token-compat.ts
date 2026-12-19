@@ -123,7 +123,7 @@ export { cases, Some, None } from "./compat";
 type Tagged = number | { tag:number };
 export function tag<T extends Tagged>(kind:T):T extends number ? T : T extends {tag:infer N} ? N : never;
 export function tag(kind:Tagged) {
-  if (typeof kind==="number") return kind;
+  if (typeof kind!=="object") return kind;
   // Bun Native AOT needs separate reads for each token payload layout.
   if (kind instanceof Triple) return kind.tag;
   if (kind instanceof TokenPair) return kind.tag;
@@ -171,7 +171,7 @@ export function pairRules<R extends Tagged>(
     const action=row.has(key)?row.get(key):row.get(null);
     if (action===undefined) throw new Error("missing pair fallback");
     if (typeof action==="number" || action===null) return action;
-    if (typeof right==="number" || !("first" in right) || !("second" in right))
+    if (typeof right!=="object" || !("first" in right) || !("second" in right))
       throw new Error("missing pair payload");
     return new TokenPair(action.tag,Symbol.intern(action.prefix+String(right.first)),right.second) as Extract<R,{tag:number;first:string;second:unknown}>;
   };

@@ -4786,3 +4786,9 @@ rustc_parse_format 投影 argument、position、word、integer、format、count 
 從 rustc_ast_ir/src/lib.rs 產生 IntTy、UintTy、FloatTy 的名稱與位元數、正負號轉換、指標寬度正規化和 Mutability。isize 與 usize 在指定目標前回傳 None，測試分別代入 16、32、64 位元。按上游 enum 和 match 配對擷取，未知值拒絕。沿用 token-compat 的 lookup 並擴充值域，保留 0 與 null。
 
 switch 48.73%，以 Map 閉包實作各方法 49.49%。保留方法和原順序的配對表達到 60.14%，但合併 enum/namespace 會有 18 個 computed-name。改用獨立的 Impl 物件後 60.56%，產物和兩個入口皆 0 causes。10 項相關測試與 185 檔嚴格檢查通過。此處包含上游 f16 和 f128 的名稱，實際編譯優先支援穩定的 f32 與 f64。
+
+## Phase 2 · 數值與布林字面值
+
+rustc_ast 的 LitKind 擴充到 Int、Float、Bool。用 rustc_span 的 sym 與上游 match 產生後綴對照，含 1f32 這類整數 token 轉浮點值的情況。使用 BigInt 實作 u128::from_str_radix 的相容層，限制有效位數與範圍，保留上游十進位浮點符號給後續型別推導。巨集要求字串時檢查實際變體。
+
+直接把符號轉成字串的初版 literal.rs 56.96%，保留 sym 與 ast 的名稱後為 60.19%。ast.rs 60.10%，symbol.rs 60.26%，util.rs 60.83%。以 Scalar 保存 tag 與兩欄負載，token 檢查正向區分物件，避免 AOT 把數字與 token 物件合流。四個產物、兩個入口、literal 與 parse 探針 0 causes。57 項測試與 230 檔嚴格檢查通過，涵蓋四種進位、u128 兩側邊界及錯誤後綴。

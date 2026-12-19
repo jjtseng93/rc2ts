@@ -59,7 +59,9 @@ export async function symbolFragment(input?:string) {
   const t=rustTokens(input??await Bun.file(file).text());
   const table=item(t,"symbols","!").body,open=top(table,"Keywords")+1;
   const entries=table.slice(open+1,groupEnd(table,open)-1);
-  const source=["use crate::{Edition,Span};symbols! { Keywords { "+entries.join(" ")+" } }"];
+  const sym=top(table,"Symbols")+1;
+  const numeric=parts(table.slice(sym+1,groupEnd(table,sym)-1)).filter(p=>/^(?:[iu](?:size|8|16|32|64|128)|f(?:16|32|64|128))$/.test(p[0]));
+  const source=["use crate::{Edition,Span};symbols! { Keywords { "+entries.join(" ")+" } Symbols { "+numeric.map(p=>p.join(" ")).join(",")+" } }"];
   const out=[
     'import { Edition, at_least_rust_2018, at_least_rust_2024 } from "'+
       modulePath(target,index.target(edition.file).replace(/\.ts$/,".partial.ts"))+'";',
@@ -69,6 +71,11 @@ export async function symbolFragment(input?:string) {
   for(const entry of parts(entries)) {
     check(entry.length===3 && entry[1]===":" && entry[2].startsWith('"'),entry);
     out.push("    "+entry[0]+": "+entry[2]+",");
+  }
+  out.push("} as const;","","export const sym = {");
+  for(const p of numeric){
+    check(p.length===1,p);
+    out.push("    "+p[0]+": "+JSON.stringify(p[0])+",");
   }
   out.push("} as const;","",
     "const ranks = new Map<string, number>();",

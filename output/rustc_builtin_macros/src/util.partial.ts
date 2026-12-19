@@ -18,7 +18,9 @@ export function expr_to_spanned_string(
 ): ExpandResult<ExprToSpannedStringResult, void> {
     if (expr.kind.tag !== "Lit") throw SyntaxError(err_msg);
     let token_lit = expr.kind.lit;
-    let { first: s, second: style } = ast.LitKind.from_token_lit(token_lit);
+    let lit = ast.LitKind.from_token_lit(token_lit);
+    if (lit.tag !== "Str") throw SyntaxError(err_msg);
+    let { first: s, second: style } = lit;
     return ExpandResult.Ready(Ok<ExprToSpannedString>({
         symbol: s,
         style,

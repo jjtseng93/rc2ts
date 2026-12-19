@@ -41,7 +41,9 @@ export async function utilFragment(input?:string){
   source.push([...fn.head,"{",...b.slice(m,end),"}","}","}"].join(" "));
   out.push("export function expr_to_spanned_string(","    cx: ExtCtxt,","    expr: Box<ast.Expr>,","    err_msg: str,",
     "): ExpandResult<ExprToSpannedStringResult, void> {",'    if (expr.kind.tag !== "Lit") throw SyntaxError(err_msg);',
-    "    let token_lit = expr.kind.lit;","    let { first: s, second: style } = ast.LitKind.from_token_lit(token_lit);",
+    "    let token_lit = expr.kind.lit;","    let lit = ast.LitKind.from_token_lit(token_lit);",
+    '    if (lit.tag !== "Str") throw SyntaxError(err_msg);',
+    "    let { first: s, second: style } = lit;",
     "    return ExpandResult.Ready(Ok<ExprToSpannedString>({");
   for(const field of parts(b.slice(fields+1,last-1))){
     check(["symbol:s","style","span:expr.span","uncooked_symbol:(token_lit.kind,token_lit.symbol)"].includes(field.join("")),field);

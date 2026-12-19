@@ -101,6 +101,7 @@ function dataEnum(name:string,body:Tokens) {
     if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
     check(p[1]==="(" && groupEnd(p,1)===p.length,p);
     const args=parts(p.slice(2,-1));
+    if(name==="LitKind")return "    "+p[0]+": scalar<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     if(args.length===3) return "    "+p[0]+": "+(name==="PatKind"?"binding":"triple")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     if(args.length===2) return "    "+p[0]+": "+(p[0]==="Call"?"call":p[0]==="Unary"?"unary":"dual")+"<"+args.map(a=>a.join("")).join(", ")+">()("+tag+"),";
     check(args.length===1,p);
@@ -153,10 +154,11 @@ export async function astFragment(input?:string) {
   const t=rustTokens(input??await Bun.file(file).text());
   const source=["pub use crate::format::*;pub use rustc_span::AttrId;use rustc_span::{Ident,Span,Symbol,kw};use thin_vec::{ThinVec,thin_vec};use crate::token::{CommentKind,Delimiter};",
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
+  source.push("use rustc_data_structures::packed::Pu128;");
   const out=[
     'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,',
     '    unit, variant, arg, ret, marked, Variant, entry, Spanned, inner, triple, local, init, binding, cases, arms, Mutability,',
-    '    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    '    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Pu128, scalar, IntTyImpl, UintTyImpl, FloatTyImpl, Symbol, FormatArgs, usize, u8 } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { CommentKind, Delimiter, Lit } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
     'import { ExprPrecedence, Fixity } from "./util/parser.partial";',
@@ -225,7 +227,22 @@ export async function astFragment(input?:string) {
   }
   source.push("}");
   out.push("};","");
-  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["DocComment"]],["LitKind",["Str"]],["ExprKind",["Array","Call","MethodCall","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn"]]] as const) {
+  // The prefix of each primitive type name retains its signedness. Intern
+  // the suffix spelling once in the enum constructors.
+  for(const name of ["LitIntType","LitFloatType"]){
+    const def=item(t,"enum",name);
+    source.push(def.tokens.join(" "));
+    out.push("export type "+name+" = Option<Symbol>;","export const "+name+" = {");
+    for(const v of parts(def.body)){
+      if(v.join("")==="Unsuffixed")out.push("    Unsuffixed: null,");
+      else {
+        check(v.length===4 && ["IntTy","UintTy","FloatTy"].includes(v[2]),v);
+        out.push("    "+v[0]+": "+v[2]+"Impl.name_str,");
+      }
+    }
+    out.push("};","");
+  }
+  for(const [name,tags] of [["PatKind",["Ident","Wild"]],["LocalKind",["Decl","Init"]],["AttrKind",["DocComment"]],["LitKind",["Str","Int","Float","Bool"]],["ExprKind",["Array","Call","MethodCall","Binary","Assign","AssignOp","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder","Path"]],["ItemKind",["Fn"]]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);

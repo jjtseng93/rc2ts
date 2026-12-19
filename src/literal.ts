@@ -1,7 +1,7 @@
 import {decodeRustString} from "./unescape";
 export {type Span} from "./parse-compat";
 export {LitKind,type MetaItemLit} from "../output/rustc_ast/src/ast.partial";
-export * as ast from "../output/rustc_ast/src/ast.partial";
+export * as ast from "./literal-ast";
 export * as token from "./literal-token";
 export type {u8,char,bool} from "./compat";
 export type Result<T,E>=T;
@@ -9,6 +9,10 @@ export function Ok<T>(value:T){return value;}
 export function Err(err:SyntaxError):never {throw err;}
 export type LitError=SyntaxError;
 export const LitError={
+  InvalidIntSuffix(text:string,suffix:string){return SyntaxError("invalid integer suffix "+suffix+" for "+text);},
+  InvalidFloatSuffix(suffix:string){return SyntaxError("invalid float suffix "+suffix);},
+  NonDecimalFloat(base:number){return SyntaxError("unsupported base "+base+" for float literal");},
+  IntTooLarge(base:number){return SyntaxError("integer literal is too large for u128 (base "+base+")");},
   InvalidSuffix(desc:string,suffix:string){
     return new SyntaxError("invalid "+desc+" suffix: "+suffix);
   }
@@ -74,3 +78,18 @@ export function unescape_str(s:Text,emit:(_:null,res:EscapeResult)=>void){
   }
   for(const value of decoded)emit(null,{ok:true,value});
 }
+
+export {kw,sym} from "../output/rustc_span/src/symbol.partial";
+export type {Option,u32} from "./compat";
+// Keep Rust's u128 range even where JS numbers would round the spelling.
+// Bound the significant input before asking Bun to construct a BigInt.
+export const u128={
+  from_str_radix(digits:string,base:number){
+    if(!digits.length)return null;
+    const s=digits.replace(/^0+/,"") || "0";
+    if(s.length>(base===16?32:base===8?43:base===2?128:39))return null;
+    const prefix=base===16?"0x":base===8?"0o":base===2?"0b":"";
+    const value=BigInt(prefix+s);
+    return value < (1n << 128n) ? value : null;
+  }
+};

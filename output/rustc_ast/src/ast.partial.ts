@@ -1,6 +1,6 @@
 import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,
     unit, variant, arg, ret, marked, Variant, entry, Spanned, inner, triple, local, init, binding, cases, arms, Mutability,
-    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
+    GenericParamKind, GenericBounds, WherePredicateKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Pu128, scalar, IntTyImpl, UintTyImpl, FloatTyImpl, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
 import { CommentKind, Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
 import { ExprPrecedence, Fixity } from "./util/parser.partial";
@@ -270,6 +270,19 @@ export const BindingMode = {
     MUT: Mutability.Mut,
 };
 
+export type LitIntType = Option<Symbol>;
+export const LitIntType = {
+    Signed: IntTyImpl.name_str,
+    Unsigned: UintTyImpl.name_str,
+    Unsuffixed: null,
+};
+
+export type LitFloatType = Option<Symbol>;
+export const LitFloatType = {
+    Suffixed: FloatTyImpl.name_str,
+    Unsuffixed: null,
+};
+
 export const PatKind = {
     Wild: unit("Wild"),
     Ident: binding<BindingMode, Ident, Option<Box<Pat>>>()("Ident"),
@@ -285,8 +298,13 @@ export type LocalKind = Variant<typeof LocalKind>;
 export type AttrKind = Pair<CommentKind, Symbol>;
 export const AttrKind = { DocComment: pair<CommentKind, Symbol>() };
 
-export type LitKind = Pair<Symbol, StrStyle>;
-export const LitKind = { Str: pair<Symbol, StrStyle>() };
+export const LitKind = {
+    Str: scalar<Symbol, StrStyle>()("Str"),
+    Int: scalar<Pu128, LitIntType>()("Int"),
+    Float: scalar<Symbol, LitFloatType>()("Float"),
+    Bool: scalar<bool>()("Bool"),
+};
+export type LitKind = Variant<typeof LitKind>;
 
 export const ExprKind = {
     Array: variant<ThinVec<Box<Expr>>>()("Array"),

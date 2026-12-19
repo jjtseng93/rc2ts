@@ -10,3 +10,4 @@ export function may_have_suffix(kind:LitKindValue){
 export function descr(kind:LitKindValue){
   return kind===Str || is_raw(kind)?"string":"literal";
 }
+export const Bool=LitKind.Bool,Integer=LitKind.Integer,Float=LitKind.Float;

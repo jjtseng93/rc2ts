@@ -85,6 +85,25 @@ export const kw = {
     Yeet: "yeet",
 } as const;
 
+export const sym = {
+    f16: "f16",
+    f32: "f32",
+    f64: "f64",
+    f128: "f128",
+    i8: "i8",
+    i16: "i16",
+    i32: "i32",
+    i64: "i64",
+    i128: "i128",
+    isize: "isize",
+    u8: "u8",
+    u16: "u16",
+    u32: "u32",
+    u64: "u64",
+    u128: "u128",
+    usize: "usize",
+} as const;
+
 const ranks = new Map<string, number>();
 for (const name of Object.values(kw)) ranks.set(name, ranks.size);
 function rank(text: string) { return ranks.get(text) ?? ranks.size; }
