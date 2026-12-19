@@ -12,7 +12,7 @@ function check(value:unknown,subject:string):asserts value{
   if(!value)throw SyntaxError("不支援的 codegen 片段 "+subject);
 }
 // Locate the impl by its self type, including impls with nested generic bounds.
-function methods(t:Tokens,name:string,anchor:string){
+export function methods(t:Tokens,name:string,anchor:string){
   const matches:Tokens[]=[];
   for(let i=0;i<t.length;i++){
     if(["{","(","["].includes(t[i])){i=groupEnd(t,i)-1;continue;}
@@ -131,14 +131,14 @@ export async function codegenFragment(name:"builder"|"block",input?:string){
   const source=macroUses(t,llvm?["BasicBlock","Value","FunctionSignature","GenericCx","Funclet","SmallVec","SmallCStr"]:
     ["Span","Spanned","FnAbi","PassMode","FunctionCx","CachedLlbb","Instance","Size","UnrollAttr"]);
   const types=llvm?"BasicBlock, Value, FunctionSignature, GenericCx, Funclet, SmallVec, SmallCStr, Option, ll, llvm, Base, Immediate, UNNAMED, math, Layout, OverflowOp, IntPredicate, RealPredicate, Signedness":
-    "mir, Span, Spanned, FnAbi, PassMode, Base, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool, Move";
+    "mir, Span, Spanned, FnAbi, PassMode, OperandRef, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool, Move";
   const ts='import { '+types+' } from "'+modulePath(target,resolve(import.meta.dir,llvm?"llvm":"codegen"))+'";\n\n'+
     (llvm?builder(t,source):block(t,source))+"\n";
   return {target,ts,report:checkSimilarity(path+".rs 片段",source.join("\n"),ts)};
 }
 function block(t:Tokens,source:string[]){
   const helper=methods(t,"TerminatorCodegenHelper","do_call"),fx=methods(t,"FunctionCx","codegen_block");
-  const out:string[]=[];
+  const out:string[]=['import { FunctionCx as Base } from "./statement.partial";',""];
   for(const name of ["MergingSucc","CallKind"]){
     const def=item(t,"enum",name);
     source.push(def.tokens.join(" "));
@@ -172,7 +172,7 @@ function block(t:Tokens,source:string[]){
 
     do_call(
         fx: FunctionCx<tcx>, bx: Bx, fn_abi: FnAbi, fn_ptr: Value,
-        return_slot: ReturnSlot, llargs: Value[],
+        return_slot: ReturnSlot, llargs: OperandRef[],
         destination: Option<{ret_dest: ReturnDest, target: mir.BasicBlock}>,
         unwind: mir.UnwindAction, lifetime_ends_after_call: [Value, Size][],
         instance: Instance, kind: CallKind, mergeable_succ: bool,
@@ -232,7 +232,7 @@ ${branches}
         let instance = Instance.expect_resolve(callee, fn_span);
         let fn_abi = bx.fn_abi_of_instance(instance);
         let arg_count = fn_abi.args.length;
-        let llargs: Value[] = [];
+        let llargs: OperandRef[] = [];
         let { return_dest, return_slot } = this.make_return_dest(bx, destination, fn_abi.ret);
         let dest = target === null ? null : { ret_dest: return_dest, target };
         let lifetime_ends_after_call: [Value, Size][] = [];

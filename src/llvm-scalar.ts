@@ -20,6 +20,12 @@ export class MemoryInst extends Immediate{
   }
 }
 
+export class ScalarAbi{
+  constructor(private readonly kind:ScalarType){}
+  primitive(){return this.kind;}
+  signedness(){return this.kind.signed()?Signedness.Signed:Signedness.Unsigned;}
+}
+
 export class Layout{
   readonly scalar:ScalarType;
   readonly immediate:string;
@@ -32,6 +38,7 @@ export class Layout{
     this.align=scalar.width===0?8:Math.max(1,scalar.width/8);
     this.memory=ty==="bool"?"i8":this.immediate;
   }
+  backend_repr(){return new ScalarAbi(this.scalar);}
   llvm_type(){return this.memory;}
   signedness(){return this.scalar.signed()?Signedness.Signed:Signedness.Unsigned;}
   is_floating_point(){return this.scalar.floating();}

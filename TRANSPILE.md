@@ -4882,3 +4882,11 @@ common.rs 66.79%，base.rs 64.67%。5 項測試 97 個斷言通過，含 6 種�
 ## Phase 2 · MIR 二元運算結果型別
 
 從 rustc_middle 的 BinOp::ty 讀取分支，區分同型別算術、帶溢位旗標的 pair、可跨寬度的位移和傳回 bool 的比較。新增 TyCtxt 的基本型別介面供 SSA 使用。產物相似度 60.94%，MIR statement、driver 和編譯器 AOT 均 0 causes，13 項測試 163 個斷言通過。
+
+## Phase 2 · 從 MIR 賦值走到 SSA
+
+投影 rustc_codegen_ssa 的 codegen_statement、codegen_rvalue、cast_immediate 整數分支、codegen_scalar_binop 和 checked 版本。記憶體中的純量使用入口 alloca、load/store 與生命週期標記，溢位 pair 的值和旗標直接以 SSA 欄位傳遞。區分 Copy/Move、格式引數 tuple 和函式回傳值。panic 走 stderr，正確換行、結束狀態 101。整數轉型目前供位移檢查使用，只接受等寬整數。
+
+第一版 rvalue 50.73%，statement 55.06%。保留 mir 路徑、OperandValue、ABI 與 TyCtxt 呼叫後 rvalue 60.21%、statement 60.35%、block 65.05%。初次整合有 765 個 AOT causes。改用具名 RvalueData、獨立的常數字串和格式樣板檢查、確認 IndexVec、PlaceRef 與 LocalPlace 後，三個產物、driver 與編譯器入口均為 0 causes。
+
+20 項測試 288 個斷言通過。JIT 和 Native 編譯器對含浮點、位移及短路除零的程式產生相同 IR。llvm-as-19 驗證通過，Clang 產生的執行檔輸出「完成🚀」，有號 i8 溢位測試走 panic，原 Hello World IR 不變。含引數的格式樣板已傳到輸出 ABI，下一步由最小 sysroot 實作格式寫入。

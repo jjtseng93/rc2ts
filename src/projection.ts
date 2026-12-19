@@ -39,10 +39,10 @@ export async function writeFragments(fragments:ReturnType<typeof projection>[]){
 // A method slice carries its real Rust signature and source-order body.
 // Only the selected arms participate in the similarity check.
 export function methods(impl:string[],source:string[],out:string[]){
-  return function method(name:string,signature:string,ranges:string[],ts:string){
+  return function method(name:string,signature:string,ranges:string[],ts:string,receiver=true){
     const fn=item(impl,"fn",name),body=select(fn.body,...ranges);
     source.push(fn.head.join(" ")+" { "+body.join(" ")+" }");
-    out.push("    "+name+signature+" {","        let self = this;",
+    out.push("    "+name+signature+" {",...(receiver?["        let self = this;"]:[]),
       ...ts.trim().split("\n").map(v=>"        "+v),"    }","");
   };
 }

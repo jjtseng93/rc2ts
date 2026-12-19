@@ -6,11 +6,46 @@ import {GenericCx} from "./llvm";
 import type {Span,Terminator,SourceInfo,UnrollAttr} from "./mir-cfg";
 import type {Operand,Place} from "../output/rustc_middle/src/mir/syntax.partial";
 import type {Builder} from "../output/rustc_mir_build/src/builder/expr/into.partial";
-import {Constant,Move} from "./mir-builder";
+import {RvalueData} from "./mir";
+import {Constant,Move,Copy,LocalPlace,BinOp,UnOp,IndexVec} from "./mir-values";
+import {Ty as MirTy} from "./mir-statement";
+import {ty} from "../output/rustc_middle/src/mir/statement.partial";
+import {OperandRef,OperandValue,PlaceRef} from "./codegen-value";
+import {ByteSymbol} from "./format-bytes";
+import {Layout,llvmFloat,type Immediate,type Signedness} from "./llvm-scalar";
+export {Signedness,OverflowOp} from "./llvm-scalar";
+export * from "./codegen-value";
+export {SBuilder};
+export {overflowing_to_wrapping} from "../output/rustc_middle/src/mir/statement.partial";
+export * as base from "../output/rustc_codegen_ssa/src/base.partial";
+export type Ty<tcx>=Layout;
+export const Ty=MirTy;
+export declare namespace abi{type Scalar=import("./llvm-scalar").ScalarAbi}
+export const mir={
+  BinOp,UnOp,ty,
+  // Keep each MIR payload concrete across the generic BlockAnd boundary.
+  check<T>(value:mir.Rvalue<T>):mir.Rvalue<T>{
+    if(!(value instanceof RvalueData))throw Error();
+    return value;
+  },
+  fields<T>(value:IndexVec<number,Operand<T>>){
+    if(!(value instanceof IndexVec))throw TypeError("expected MIR fields");
+    return value.raw;
+  },
+  Rvalue:{Use:"Use",Cast:"Cast",BinaryOp:"BinaryOp",UnaryOp:"UnaryOp",Aggregate:"Aggregate"} as const,
+  StatementKind:{Assign:"Assign",StorageLive:"StorageLive",StorageDead:"StorageDead"} as const,
+  as_local<T>(place:Place<T>){
+    if(!(place instanceof LocalPlace) || place.projection.length)throw Error("expected a local");
+    return place.local;
+  }
+};
 export {Move};
 export type {Value,Span,UnrollAttr};
 export type {Spanned,Option,bool} from "./mir";
 export declare namespace mir{
+  type Rvalue<T>=import("./mir").Rvalue<T>;
+  type BinOp=import("./mir-values").BinOp;
+  type Statement<T>=import("./mir").Statement<T>;
   type BasicBlock=number;
   type Terminator<T>=import("./mir").Terminator<T>;
   type Operand<T>=import("../output/rustc_middle/src/mir/syntax.partial").Operand<T>;
@@ -27,18 +62,32 @@ export enum CachedLlbb{None,Skip,Some}
 type Ret={mode:PassMode,ty:string};
 export type FnAbi={args:string[],ret:Ret,conv:string};
 export type Instance=string;
-const format="core::fmt::Arguments::from_str",print="std::io::stdio::_print",eprint="std::io::stdio::_eprint";
+const format="core::fmt::Arguments::from_str",newArgs="core::fmt::Arguments::new";
+const print="std::io::stdio::_print",eprint="std::io::stdio::_eprint";
 export const Instance={
-  expect_resolve(callee:Value,span:Span):Instance{
-    if(callee===format || callee===print || callee===eprint)return callee;
+  expect_resolve(value:OperandRef,span:Span):Instance{
+    const callee=value.immediate().text;
+    if(callee===format || callee===newArgs || callee===print || callee===eprint)return callee;
     throw SyntaxError("unsupported callee at "+span.lo);
   }
 };
-export declare namespace Bx{type BasicBlock=import("./llvm").BasicBlock}
+export declare namespace Bx{
+  type BasicBlock=import("./llvm").BasicBlock;
+  type Value=Immediate;
+  type Type=string;
+}
 export class Bx{
   constructor(readonly inner:SBuilder){}
   static build(cx:GenericCx,llbb:BasicBlock){return new Bx(SBuilder.build(cx,llbb));}
+  cx(){return this.inner.cx;}
+  tcx(){return this.inner.cx;}
+  intcast(imm:Immediate,ty:string,signedness:Signedness){
+    // MIR shift checks only reinterpret signed RHS bits at the same width.
+    if(imm.ty!==ty)throw TypeError("unsupported integer width change");
+    return imm;
+  }
   fn_abi_of_instance(instance:Instance):FnAbi{
+    if(instance===newArgs)return {conv:"Rust",args:["&[u8]","tuple"],ret:{mode:PassMode.Direct,ty:"core::fmt::Arguments"}};
     const ty=instance===format?"core::fmt::Arguments":"()";
     return {conv:"Rust",args:[instance===format?"&str":"core::fmt::Arguments"],ret:{mode:ty==="()"?PassMode.Ignore:PassMode.Direct,ty}};
   }
@@ -46,14 +95,23 @@ export class Bx{
     return {result:abi.ret.mode===PassMode.Ignore?"void":"%slice",params:["%slice"]};
   }
   get_fn_addr(instance:Instance){return '@"'+instance+'"';}
-  call(ty:FunctionSignature,attrs:null,abi:FnAbi,ptr:Value,slot:ReturnSlot,args:Value[],funclet:null,instance:Instance){
+  call(ty:FunctionSignature,attrs:null,abi:FnAbi,ptr:Value,slot:ReturnSlot,args:OperandRef[],funclet:null,instance:Instance):OperandRef{
+    const layout=this.cx().layout_of(abi.ret.ty);
     if(ptr==="@panic"){
-      const text="thread 'main' panicked at byte "+args[0]+":\\n"+instance+"\\n";
-      const slice=this.inner.cx.llmod.const_str(text);
+      const text="thread 'main' panicked at byte "+args[0].immediate().text+":\n"+instance+"\n";
+      const slice=this.cx().llmod.const_str(text);
       this.inner.call({result:"void",params:["i32","%slice"]},"@write_slice",["2",slice],null);
-      return this.inner.call({result:"void",params:["i32"]},"@exit",["101"],null);
+      this.inner.call({result:"void",params:["i32"]},"@exit",["101"],null);
+      return OperandRef.immediate(layout,"");
     }
-    return this.inner.call(ty,ptr,args,funclet);
+    if(instance===newArgs){
+      const template=args[0].val.template;
+      if(!template)throw TypeError("missing format template");
+      return new OperandRef(OperandValue.aggregate(template,args[1].val.fields),layout);
+    }
+    const arg=args[0];
+    if(arg.val.template)throw SyntaxError("unsupported format argument");
+    return OperandRef.immediate(layout,this.inner.call(ty,ptr,[arg.immediate().text],funclet));
   }
   append_sibling_block(name:string){return this.inner.append_sibling_block(name+this.inner.cx.llmod.blocks.length);}
   switch_to_block(block:BasicBlock){this.inner.switch_to_block(block);}
@@ -77,9 +135,11 @@ export class Base<tcx>{
   readonly cached_llbbs=new Map<number,CachedLlbb>();
   readonly predecessors=new Map<number,number>();
   private readonly blocks=new Map<number,BasicBlock>();
-  private readonly locals=new Map<number,Value>();
+  private readonly places:PlaceRef[]=[];
   private span:Span|null=null;
   constructor(readonly mir:ReturnType<Builder<tcx>["build"]>){
+    const bx=SBuilder.with_cx(this.cx);
+    for(const ty of mir.local_decls)this.places.push(new PlaceRef(this.cx.layout_of(ty),bx));
     let bb=0;
     for(const data of mir.basic_blocks.raw){
       const kind=data.terminator.kind;
@@ -98,7 +158,7 @@ export class Base<tcx>{
     if(target<=bb || target>=this.mir.basic_blocks.raw.length)throw SyntaxError("invalid forward edge");
     this.predecessors.set(target,this.predecessors.has(target)?-1:bb);
   }
-  get_caller_location(bx:Bx,info:SourceInfo){return String(info.span.lo);}
+  get_caller_location(bx:Bx,info:SourceInfo){return OperandRef.immediate(this.cx.layout_of("usize"),String(info.span.lo));}
   panic_function(msg:mir.AssertMessage<tcx>){return panic_function(msg);}
   build_langcall(bx:Bx,span:Span,lang_item:LangItem){
     const fn_abi:FnAbi={conv:"Rust",args:["location"],ret:{mode:PassMode.Ignore,ty:"!"}};
@@ -119,33 +179,51 @@ export class Base<tcx>{
     return new Successors(k.tag==="Call" || k.tag==="Goto"?k.target:null);
   }
   set_debug_loc(bx:Bx,info:SourceInfo){this.span=info.span;}
-  codegen_statement(bx:Bx,stmt:import("./mir").Statement<tcx>){throw Error("unsupported statement");}
   codegen_stmt_debuginfos(bx:Bx,infos:never[]){if(infos.length)throw Error("unsupported debug info");}
-  codegen_operand(bx:Bx,operand:Operand<tcx>):Value{
+  locals(n:number){
+    const loc=this.places[Number(n)];
+    if(!(loc instanceof PlaceRef))throw RangeError("invalid MIR local");
+    return loc;
+  }
+  define_local(index:number,operand:OperandRef){
+    const dest=this.locals(index);
+    if(dest.ptr || dest.layout.ty!==operand.layout.ty)throw TypeError("invalid MIR definition of "+dest.layout.ty+" with "+operand.layout.ty);
+    if(dest.operand && dest.layout.ty!=="()")throw Error("duplicate MIR definition");
+    dest.operand=operand;
+  }
+  codegen_operand(bx:Bx,operand:Operand<tcx>):OperandRef{
     if(operand instanceof Constant){
-      const value=operand.data.const_;
-      if(value.value===null)return String(value.ty);
-      if(value.ty==="&str")return this.cx.llmod.const_str(String(value.value));
+      const {ty,value}=operand.data.const_;
+      const layout=this.cx.layout_of(ty);
+      if(value===null)return OperandRef.immediate(layout,ty);
+      if(value instanceof ByteSymbol)return new OperandRef(OperandValue.aggregate(value.view(),[]),layout);
+      if(typeof value!=="string")throw TypeError("invalid constant");
+      if(ty==="&str")return OperandRef.immediate(layout,this.cx.llmod.const_str(value));
+      if(layout.is_floating_point())return OperandRef.immediate(layout,llvmFloat(value,layout.scalar.width));
+      if(layout.scalar.width)return OperandRef.immediate(layout,value);
     }
-    if(operand instanceof Move){
-      const local=Number(operand.data.local);
-      const value=this.locals.get(local);
-      if(value===undefined || operand.data.projection.length)throw Error("invalid MIR move");
-      this.locals.delete(local);
-      return value;
-    }
-    throw SyntaxError("unsupported operand at "+this.span?.lo);
+    if(operand instanceof Move)return this.codegen_consume(bx,operand.data);
+    if(operand instanceof Copy)return this.codegen_consume(bx,operand.data);
+    throw TypeError("unsupported operand at "+this.span?.lo);
+  }
+  codegen_consume(bx:Bx,place:Place<tcx>):OperandRef{
+    if(!(place instanceof LocalPlace))throw TypeError("invalid MIR place");
+    const value=this.locals(place.local).load(bx);
+    if(place.projection.length===0)return value;
+    const field=place.projection[0];
+    if(place.projection.length===1)return value.field(field.index,field.ty);
+    throw SyntaxError("unsupported projection at "+this.span?.lo);
   }
   make_return_dest(bx:Bx,destination:Place<tcx>,ret:Ret){
     const idx=Number(destination.local);
     if(idx<0 || idx>=this.mir.local_decls.length || destination.projection.length || this.mir.local_decls[idx]!==ret.ty)throw Error("return type");
     return {return_dest:destination.local,return_slot:"Direct" as const};
   }
-  store_return(bx:Bx,dest:number,ret:Ret,result:Value){
-    if(ret.mode!==PassMode.Ignore)this.locals.set(dest,result);
+  store_return(bx:Bx,dest:number,ret:Ret,result:OperandRef){
+    if(ret.mode!==PassMode.Ignore)this.define_local(dest,result);
   }
-  codegen_argument(bx:Bx,conv:string,op:Value,by_move:boolean,args:Value[],ty:string,ends:[Value,Size][]){
-    if(ty==="&str"?!op.startsWith("{"):ty!=="core::fmt::Arguments" || !by_move || !op.startsWith("%"))throw SyntaxError("argument type");
+  codegen_argument(bx:Bx,conv:string,op:OperandRef,by_move:boolean,args:OperandRef[],ty:string,ends:[Value,Size][]){
+    if(op.layout.ty!==ty && !(ty==="&[u8]" && op.layout.ty.startsWith("&[u8; ")))throw TypeError("expected "+ty+", got "+op.layout.ty);
     args.push(op);
   }
 }

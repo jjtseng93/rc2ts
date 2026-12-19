@@ -33,15 +33,16 @@ export const StatementKind={
 import type {Statement} from "../output/rustc_middle/src/mir/statement.partial";
 export type {Statement};
 export type Rvalue<tcx>=Value<tcx>;
-function rvalue<const T,A,B,C,D,E,F>(tag:T,operand:A,retag:B,op:C,operands:D,kind:E,ty:F){
-  return {tag,operand,retag,op,operands,kind,ty};
+export class RvalueData<const T,A,B,C,D,E,F>{
+  constructor(readonly tag:T,readonly operand:A,readonly retag:B,readonly op:C,
+    readonly operands:D,readonly kind:E,readonly ty:F){}
 }
 export const Rvalue={
-  Use<T>(operand:Operand<T>,retag:WithRetag):Value<T>{return rvalue("Use",operand,retag,null,null,null,null);},
-  Cast<T>(kind:{tag:"IntToInt"},operand:Operand<T>,ty:string):Value<T>{return rvalue("Cast",operand,null,null,null,kind,ty);},
-  UnaryOp<T>(op:UnOp,operand:Operand<T>):Value<T>{return rvalue("UnaryOp",operand,null,op,null,null,null);},
-  BinaryOp<T>(op:BinOp,operands:[Operand<T>,Operand<T>]):Value<T>{return rvalue("BinaryOp",null,null,op,operands,null,null);},
-  Aggregate<T>(kind:{tag:"Tuple"},operands:IndexVec<FieldIdx,Operand<T>>):Value<T>{return rvalue("Aggregate",null,null,null,operands,kind,null);}
+  Use<T>(operand:Operand<T>,retag:WithRetag):Value<T>{return new RvalueData("Use",operand,retag,null,null,null,null);},
+  Cast<T>(kind:{tag:"IntToInt"},operand:Operand<T>,ty:string):Value<T>{return new RvalueData("Cast",operand,null,null,null,kind,ty);},
+  UnaryOp<T>(op:UnOp,operand:Operand<T>):Value<T>{return new RvalueData("UnaryOp",operand,null,op,null,null,null);},
+  BinaryOp<T>(op:BinOp,operands:[Operand<T>,Operand<T>]):Value<T>{return new RvalueData("BinaryOp",null,null,op,operands,null,null);},
+  Aggregate<T>(kind:{tag:"Tuple"},operands:IndexVec<FieldIdx,Operand<T>>):Value<T>{return new RvalueData("Aggregate",null,null,null,operands,kind,null);}
 };
 export class Constant<tcx>{
   readonly tag="Constant";

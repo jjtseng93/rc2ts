@@ -30,6 +30,8 @@ export class FxIndexMap {
 }
 export class ByteSymbol {
   private constructor(readonly bytes:Uint8Array,readonly arguments_:readonly ArgumentRef[]){}
+  // Keep the backend view separate from the union of MIR constant payloads.
+  view(){return new ByteSymbol(this.bytes,this.arguments_);}
   static intern(bytecode:Vec,argmap:FxIndexMap){
     return new ByteSymbol(Uint8Array.from(bytecode.values),argmap.entries);
   }

@@ -19,7 +19,7 @@ export function branchMethods(fx:string[],source:string[]){
   return `    codegen_switchint_terminator(
         helper: TerminatorCodegenHelper<tcx>, bx: Bx, discr: mir.Operand<tcx>, targets: mir.SwitchTargets,
     ) {
-        let discr_value = this.codegen_operand(bx, discr);
+        let discr_value = this.codegen_operand(bx, discr).immediate().text;
         let [test_value, target, otherwise] = targets.as_static_if();
         let lltarget = this.llbb(target);
         let llotherwise = this.llbb(otherwise);
@@ -36,7 +36,7 @@ export function branchMethods(fx:string[],source:string[]){
         unwind: mir.UnwindAction, mergeable_succ: bool,
     ): MergingSucc {
         let span = terminator.source_info.span;
-        let value = this.codegen_operand(bx, cond);
+        let value = this.codegen_operand(bx, cond).immediate().text;
         let lltarget = this.llbb(target);
         let panic_block = bx.append_sibling_block("panic");
         if (expected) {

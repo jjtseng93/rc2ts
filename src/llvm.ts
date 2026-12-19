@@ -1,4 +1,4 @@
-import {scalarLLVM,overflow,Immediate} from "./llvm-scalar";
+import {scalarLLVM,overflow,Immediate,Layout} from "./llvm-scalar";
 export * from "./llvm-scalar";
 // Textual implementation of the LLVM builder API used by the translated backend.
 // Values are LLVM operands. Signatures supply their types at call sites.
@@ -53,6 +53,14 @@ export class Module{
 }
 export class GenericCx<L=ll>{
   readonly llmod=new Module();
+  readonly types={bool:"bool"};
+  private readonly layouts=new Map<string,Layout>();
+  layout_of(ty:string){
+    let layout=this.layouts.get(ty);
+    if(!layout){layout=new Layout(ty);this.layouts.set(ty,layout);}
+    return layout;
+  }
+  immediate_backend_type(layout:Layout){return layout.immediate;}
   llcx(){return this.llmod;}
 }
 export class Cursor{

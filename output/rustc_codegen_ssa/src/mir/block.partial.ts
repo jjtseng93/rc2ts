@@ -1,4 +1,8 @@
-import { mir, Span, Spanned, FnAbi, PassMode, Base, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool, Move } from "../../../../src/codegen";
+import { mir, Span, Spanned, FnAbi, PassMode, OperandRef, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool, Move } from "../../../../src/codegen";
+
+import { FunctionCx as Base } from "./statement.partial";
+
+
 
 enum MergingSucc { False, True }
 
@@ -20,7 +24,7 @@ class TerminatorCodegenHelper<tcx> {
 
     do_call(
         fx: FunctionCx<tcx>, bx: Bx, fn_abi: FnAbi, fn_ptr: Value,
-        return_slot: ReturnSlot, llargs: Value[],
+        return_slot: ReturnSlot, llargs: OperandRef[],
         destination: Option<{ret_dest: ReturnDest, target: mir.BasicBlock}>,
         unwind: mir.UnwindAction, lifetime_ends_after_call: [Value, Size][],
         instance: Instance, kind: CallKind, mergeable_succ: bool,
@@ -52,7 +56,7 @@ export class FunctionCx<tcx> extends Base<tcx> {
     codegen_switchint_terminator(
         helper: TerminatorCodegenHelper<tcx>, bx: Bx, discr: mir.Operand<tcx>, targets: mir.SwitchTargets,
     ) {
-        let discr_value = this.codegen_operand(bx, discr);
+        let discr_value = this.codegen_operand(bx, discr).immediate().text;
         let [test_value, target, otherwise] = targets.as_static_if();
         let lltarget = this.llbb(target);
         let llotherwise = this.llbb(otherwise);
@@ -69,7 +73,7 @@ export class FunctionCx<tcx> extends Base<tcx> {
         unwind: mir.UnwindAction, mergeable_succ: bool,
     ): MergingSucc {
         let span = terminator.source_info.span;
-        let value = this.codegen_operand(bx, cond);
+        let value = this.codegen_operand(bx, cond).immediate().text;
         let lltarget = this.llbb(target);
         let panic_block = bx.append_sibling_block("panic");
         if (expected) {
@@ -102,7 +106,7 @@ export class FunctionCx<tcx> extends Base<tcx> {
         let instance = Instance.expect_resolve(callee, fn_span);
         let fn_abi = bx.fn_abi_of_instance(instance);
         let arg_count = fn_abi.args.length;
-        let llargs: Value[] = [];
+        let llargs: OperandRef[] = [];
         let { return_dest, return_slot } = this.make_return_dest(bx, destination, fn_abi.ret);
         let dest = target === null ? null : { ret_dest: return_dest, target };
         let lifetime_ends_after_call: [Value, Size][] = [];
