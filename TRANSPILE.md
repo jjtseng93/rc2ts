@@ -4846,3 +4846,7 @@ cx/expr.rs 61.11%，產物、driver、THIR 和編譯器整合 AOT 均為 0 cause
 IR 型別翻譯可處理 Box 包住的二元組、多欄位 tuple variant 和巢狀泛型。StatementKind 包含 Assign 與儲存期界線，Rvalue 保留 Use、UnaryOp、BinaryOp、Aggregate。CFG 的 statements_mut、push、push_assign、push_assign_constant 從上游投影，已終結與尚未終結的區塊都能寫入敘述。
 
 mir/syntax.rs 66.96%，builder/cfg.rs 63.57%。兩個產物與兩個整合探針 AOT 均為 0 causes。14 項測試通過，包含完整 i128 最大值的儲存與區塊終結後的敘述插入。
+
+## Phase 2 · MIR 溢位運算子
+
+Statement 的結構和建構方法改由 statement.rs 產生，並投影 BinOp 的 HIR 對應與有無溢位旗標的雙向轉換。將 match 的無對應分支保留為 Option，排除上游 unreachable 分支，產物遇到無法映射的運算子仍會拒絕。相似度 62.30%，statement、cfg、driver 和編譯器 AOT 均為 0 causes。

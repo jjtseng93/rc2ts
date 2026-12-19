@@ -57,3 +57,20 @@ test("MIR stores a typed constant between the storage boundaries of a local",()=
   expect(stmts.map(stmt=>stmt.kind.tag)).toEqual(["StorageLive","Assign","StorageDead"]);
   expect(stmts[1].kind).toMatchObject({data:[place,{tag:"Use",operand:{tag:"Constant",data:constant},retag:WithRetag.Yes}]});
 });
+
+import {mirStatementFragment} from "../src/mir-statement-fragment";
+import {BinOp} from "../output/rustc_middle/src/mir/syntax.partial";
+import {is_overflowing,wrapping_to_overflowing,overflowing_to_wrapping,to_hir_binop} from "../output/rustc_middle/src/mir/statement.partial";
+
+test("checked and wrapping MIR operations share the source operator",async()=>{
+  const {ts,target}=await mirStatementFragment();
+  expect(await Bun.file(target).text()).toBe(ts);
+  for(const op of [BinOp.Add,BinOp.Sub,BinOp.Mul]){
+    const checked=wrapping_to_overflowing(op)!;
+    expect(is_overflowing(checked)).toBe(true);
+    expect(overflowing_to_wrapping(checked)).toBe(op);
+    expect(to_hir_binop(checked)).toBe(to_hir_binop(op));
+  }
+  expect(wrapping_to_overflowing(BinOp.Div)).toBeNull();
+  expect(is_overflowing(BinOp.Add)).toBe(false);
+});

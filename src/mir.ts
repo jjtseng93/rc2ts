@@ -24,11 +24,8 @@ export const StatementKind={
   StorageLive(data:number):StmtKind<unknown>{return {tag:"StorageLive",data};},
   StorageDead(data:number):StmtKind<unknown>{return {tag:"StorageDead",data};}
 };
-export class Statement<tcx>{
-  readonly debuginfos:StmtDebugInfos<tcx>=[];
-  constructor(readonly source_info:SourceInfo,readonly kind:StmtKind<tcx>){}
-  static new<T>(source_info:SourceInfo,kind:StmtKind<T>){return new Statement(source_info,kind);}
-}
+import type {Statement} from "../output/rustc_middle/src/mir/statement.partial";
+export type {Statement};
 export type Rvalue<tcx>=Value<tcx>;
 export const Rvalue={
   Use<T>(operand:Operand<T>,retag:WithRetag):Value<T>{return {tag:"Use",operand,retag};},
