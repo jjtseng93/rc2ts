@@ -55,6 +55,17 @@ test("TS translator shares nested comment scanning and reports the original line
   expect(()=>translate("f/**/n main(){}")).toThrow();
 });
 
+test("decode Rust string escapes before formatting, never inside comments",()=>{
+  const program=(text:string)=>'// \\u{not-a-scalar}\nfn main(){println!("'+text+'");}';
+  expect(translate(program("/\\x2f \\u{1_F469}\\u{1f3fd}\\u{200d}\\u{1f4bb} \\u{1f1f9}\\u{1f1fc} e\\u{301} /* */")))
+    .toBe(translate(program("// 👩🏽‍💻 🇹🇼 e\u0301 /* */")));
+  expect(translate(program("\\u{7b}\\x7b🦀\\x7d\\u{7d}"))).toContain('console.log("{🦀}")');
+  expect(translate(program("🦀\\\r\n   臺灣"))).toBe(translate(program("🦀臺灣")));
+  for(const text of ["\\u{dfff}","\\u{110000}","\\u{_0}","\\x80","\\x7b"]){
+    expect(()=>translate(program(text))).toThrow("第 2 行");
+  }
+});
+
 test("comments between declaration tokens stay out of the syntax and cannot end a JS comment",()=>{
   const tokens=["pub","const","COUNT",":","u32","=","1",";"];
   for(let i=1;i<tokens.length;i++){

@@ -3,6 +3,7 @@ import type { ResolveUse } from "./use";
 import { modulePath } from "./modules";
 import { hostCfg, identifierToken, importHeader, rustTokens } from "./rust";
 import { translateItems } from "./items";
+import { decodeRustString } from "./unescape";
 
 // Keep comments before the top-level declaration they interrupt, so that
 // "pub // ... \n const" still has adjacent pub and const tokens. Nested groups
@@ -106,7 +107,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     expect("(");
     const literal = peek();
     if (!literal?.startsWith('"') || literal.length<2 || !literal.endsWith('"')) fail("預期字串常值");
-    const message = decodeString(literal.slice(1, -1).replaceAll("\r\n","\n"), fail);
+    const message = formatLiteral(literal.slice(1, -1).replaceAll("\r\n","\n"), fail);
     pos++;
     expect(")");
     lines.push(`    console.log(${JSON.stringify(message)});`);
@@ -119,12 +120,15 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   return [...lines, "}", "", "main();", ""].join("\n");
 }
 
-function decodeString(value: string, fail: (message: string) => never): string {
-  const escapes: Record<string, string> = {
-    n: "\n", r: "\r", t: "\t", "0": "\0", '"': '"', "'": "'", "\\": "\\",
-  };
-  return value.replace(/\\[\s\S]|{{|}}|[{}]/g, (part) => {
-    if (part.startsWith("\\")) return escapes[part[1]] ?? fail("不支援的跳脫字元");
+function formatLiteral(value: string, fail: (message: string) => never): string {
+  let decoded:string;
+  try { decoded=decodeRustString(value); }
+  catch(error) {
+    if(error instanceof SyntaxError)fail(error.message);
+    throw error;
+  }
+  // println! interprets format braces after Rust has decoded the string.
+  return decoded.replace(/{{|}}|[{}]/g, (part) => {
     if (part.length === 1) fail("目前不支援 println! 格式化參數");
     return part[0];
   });

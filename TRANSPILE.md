@@ -4722,3 +4722,9 @@ ARM64 與 x64 以標準庫、套件快取、三份鎖檔、compiler 測試入口
 同一份程式加入六種註解與多層巢狀後，TS、MIR、LLVM IR 都與未加註解的版本逐位元組相同。原先範例的 IR 也與 Phase 1 相同。llvm-as-19 和 opt-19 驗證 IR，Clang 產生 ARM64 執行檔。Linux PRoot、Termux 原生及以臨時啟動碼連結的 QEMU x64 均印出 `Hello, 臺灣👩🏽‍💻 🇹🇼 é // /* */`，含換行共 51 位元組。x64 使用交叉編譯的應用程式，未在 x64 實機編譯 rustc。
 
 Linux PRoot 與原生 Termux ARM64 均使用 Bun 1.5.0-canary.1+086e1593d。兩邊分別檢查 44 個完整翻譯、64 個片段、output/rustc/src/deps.ts、src/rustc.ts 和 tests/driver-aot.ts，共 111 個入口，各自均為 0 causes。完整 CLI 內含翻譯器，另外以 --build-aot 的功能測試驗收。獨立重建 AST、Lexer、TokenStream、屬性、陳述式與 item 等 10 個片段後，檔案內容均與已提交的 output 相同。
+
+## 註解 · 字串中的跳脫與 emoji
+
+文件註解和字串內都可能出現反斜線。原本編譯器已能解讀 \u{1F469}\u{1f3fd}\u{200d}\u{1f4bb}，--emit=ts 的局部實作卻會拒絕。把已有的字串解碼器抽到 src/unescape.ts，兩邊共用 Unicode 純量、ASCII 十六進位和續行的處理。println! 在跳脫解碼之後才檢查成對的大括號。註解內的反斜線不會經過解碼器。
+
+Linux ARM64 的 32 項相關測試與 Termux 原生的 133 項測試通過。用直接書寫的 👩🏽‍💻 與 🇹🇼 比對跳脫版本的 TS 和 LLVM IR，並執行獨立 AOT CLI 產生的程式。另有非法代理碼與超過 U+10FFFF 的拒絕案例。兩邊重測 111 個 AOT 入口皆為 0 causes。

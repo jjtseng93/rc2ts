@@ -15,11 +15,12 @@ async function readmeHello(){
   return sample;
 }
 const greeting="臺灣👩🏽‍💻 e\u0301 🇹🇼 /// /* 🧑‍🚀 */";
+const escaped=greeting.replace("👩🏽‍💻","\\u{1F469}\\u{1f3fd}\\u{200d}\\u{1f4bb}").replace("🇹🇼","\\u{1f1f9}\\u{1f1fc}");
 const commented=[
   "// hello.rs", "//! 模組 🇹🇼", "/*! 內層 /* 巢狀 */ */", "/// main", "/** 👪 */",
   "fn/**/main(/* 🦀 */) {", "//! 說明", "/*! 測試 */", "//// 分隔", "/*** 普通 */",
   "/// 輸出", "/** 👨‍👩‍👧‍👦 */", 'println/*doc*/! ( // /*',
-  JSON.stringify(greeting)+" /* */ ) ;", "} // EOF",
+  '"'+escaped+'" /* */ ) ;', "} // EOF",
 ].join("\r\n");
 
 function run(cwd:string,args:string[],stdin="",success=true){
