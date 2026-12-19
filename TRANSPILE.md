@@ -5009,3 +5009,13 @@ Linux ARM64、Bun 1.5.0-canary.1+086e1593d，加入標準庫、鎖定的套件�
 兩個目標架構的批次報告各有 49 份通過，4 份 inactive，2,224 份語法或依賴未支援。新增的 5 份都是 [compile_fail](compiler/rustc_thread_pool/src/compile_fail) 內只含文件註解的模組。保留範例原文，沒有執行其中的 Rust。排除註解後兩邊均為空，相似度為 100%。其餘 44 份及 111 份輔助檔案與原始基準逐位元組相同。另以 Linux PRoot 和原生 Termux 的 ARM64 Bun 各檢查 198 個 AOT 入口，均為 0 causes。x64 的 cfg 在 ARM64 上檢查，另用 QEMU 與 x64 Bun 1.4.5 JIT 執行加法範例，尚未驗證 x64 原生 AOT。
 
 **仍有限制。** 型別推導、執行期溢位、一般迴圈、跨模組純量函式呼叫和完整格式化仍需擴充。上游 GCC 測試中的 [my_func](compiler/rustc_codegen_gcc/tests/hello-world/mylib/src/lib.rs) 使用範圍迴圈，其 [main](compiler/rustc_codegen_gcc/tests/hello-world/src/main.rs) 仍依賴尚未翻譯的函式。單一範例成功不代表這些路徑都已接通。
+
+## 通用翻譯器 · 註解位置與純量邊界
+
+在每個 token 間加入註解後，裸函式能執行，公開函式的參數和輸出巨集卻可能解析失敗。已讓函式簽名及純量運算式在向前讀取時略過註解。測試涵蓋中文參數名、借用字串、具名格式引數、巢狀註解與 emoji。這是語法相容性修正。逐字保留所有註解和原始位置仍未完成，[開發指南](DEVELOPMENT.md#註解與-utf-8) 說明目前行為。
+
+Rust 的 `char` 要求一個 Unicode 純量值。單個 🦀 與等值跳脫可直接翻成字串，組合 emoji 必須放在字串中。明確寬度的已知整數常值會檢查範圍。整數除法與餘數的除數若無法靜態確認，使用 Bun 內建 BigInt 運算後轉回 number，確保向零截斷且除以零會失敗。這個步驟不提供完整的 64 或 128 位元整數運算，也未實作 Rust 的 panic 診斷。
+
+已用原生 Termux 的 bunproot 建立兩個 [Android 容器](DEVELOPMENT.md#在-android-容器驗證)。在第一個容器從離線套件建置，第二個只放入獨立 rustc 和三份 Rust 來源並遮蔽 Bun 與 Node，兩邊的 Hello World、加法和混合型別共七份產物逐位元組相同。加法的 TS 和 Clang 連結後的執行檔均輸出 `30` 加換行。CLI 建置仍會提示動態正規式與建置目錄的警告，移動執行檔後可正常執行。
+
+Linux PRoot 和原生 Termux 各通過 66 份測試檔、934 項測試，嚴格型別檢查涵蓋 514 份檔案。只提供 `compiler/` 時有 28 份整檔通過。加入上面的相依來源後，ARM64 與 x64 的 2,277 筆檔名、狀態、分數與 causes 逐一相同。重新產生的 49 份整檔和輔助檔案沒有變動。

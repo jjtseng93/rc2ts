@@ -105,6 +105,44 @@ test("UTF-8 locals, raw strings, reserved names and shadowing remain valid TS",(
   expect(run(source)).toBe("✅🇹🇼 6 a\\n 🦀 100% %s {}\n-5 -2 true\n");
 });
 
+test("comments at every token boundary work in a public function and a forward call",()=>{
+  const tokens=["pub","fn","顯示","(","mut","數",":","i32",",","文字",":","&","str",")","->","(",")","{",
+    "數","+=","3",";","println","!","(","\"{文字} {n} {數}\"",",","n","=","數","*","2",")",";","}"];
+  for(const gap of [" ","/* 🏳️‍🌈 /* */ */","// 🦀\r\n","/** 🗻 */","/// 文件\n"]){
+    expect(run(tokens.join(gap)+'\nfn main(){顯示(4,"嗨👩🏽‍💻");}')).toBe("嗨👩🏽‍💻 14 7\n");
+  }
+});
+
+test("Rust chars use a single Unicode scalar and integer types constrain constants",()=>{
+  expect(run(`fn main(){
+    let a:char='🦀'; let b='\\u{1f600}'; let n=-128i8;
+    println!("{a} {b} {n}");
+  }`)).toBe("🦀 😀 -128\n");
+  for(const statement of ["let x:u8=256;","let x=255u8+1;","let x:i16=-32769;","let x:u32=-1;","let x=128i8;"]){
+    expect(()=>translate("fn main(){"+statement+"}")).toThrow("超出");
+  }
+  expect(()=>translate("fn main(){let x='👩🏽‍💻';}")).toThrow();
+});
+
+test("division and remainder with dynamic divisors never silently return Infinity or NaN",()=>{
+  const defs=`fn quotient(x:i32,y:i32)->i32{x/y}
+    fn remainder(mut x:i32,y:i32)->i32{x%=y; x}`;
+  expect(run(defs+'fn main(){println!("{} {}",quotient(-7,3),remainder(-7,3));}')).toBe("-2 -1\n");
+  for(const name of ["quotient","remainder"]){
+    expect(()=>run(defs+'fn main(){println!("{}",'+name+'(7,0));}')).toThrow("RangeError");
+  }
+});
+
+test("repeated shadowing keeps compact names and avoids temporaries for scalar captures",()=>{
+  const count=64;
+  const body=Array.from({length:count},(_,i)=>`let quantity=${i}; println!("{0} {0}",quantity);`).join("\n");
+  const source="fn main(){"+body+"}";
+  const ts=translate(source);
+  expect(ts).not.toContain("$$");
+  expect(ts).not.toContain("$arg");
+  expect(run(source)).toBe(Array.from({length:count},(_,i)=>i+" "+i+"\n").join(""));
+});
+
 test("arithmetic preserves identifiers independently of output name and passes Native AOT",async()=>{
   const cwd=mkdtempSync(join(tmpdir(),"rc2ts-expressions-"));
   try{

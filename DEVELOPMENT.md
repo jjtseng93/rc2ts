@@ -118,6 +118,12 @@ bun build/arithmetic.ts
 
 上面這條路徑只需要 Bun。它將整數表示為安全範圍內的 JS `number`，尚未實作完整型別推導、各種整數寬度的執行期溢位檢查、一般迴圈或完整的格式化規格。下方 [Phase 2 的功能表](#區域變數與基本運算) 描述 TS 版 rustc 的編譯路徑。
 
+兩個獨立程式各自宣告 `main`。若要一次對兩個示範執行 `bun check`，可明確指定每檔為獨立模組，並使用內建的 `console` 型別。
+
+```sh
+bun check --strict --moduleDetection=force --lib esnext,dom examples/hello.ts examples/arithmetic.ts
+```
+
 執行 `bun test` 可檢查翻譯結果。
 
 ## 用翻譯後的 rustc 編譯 Hello World
@@ -310,7 +316,9 @@ bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json 
 
 [rustc_lexer](output/rustc_lexer/src/lib.partial.ts) 先辨識種類和巢狀深度。[Lexer](output/rustc_parse/src/lexer/mod.partial.ts) 依 UTF-8 位元組範圍取出本文。[屬性解析器](output/rustc_parse/src/parser/attr.partial.ts) 再呼叫 [mk_doc_comment](output/rustc_ast/src/attr/mod.partial.ts)，把文件註解連同位置和工作階段內的唯一 ID 放入 AST。文字保留原始 Unicode 序列，包括組合字元、膚色修飾符和零寬連接符。原始碼載入時沿用 Rust 的 BOM 和 CRLF 處理。
 
-未結束的區塊註解會回報 `E0758`。錯置的內層文件註解與沒有對應陳述式的外層文件註解會在相應位置回報 `E0753` 或 `E0585`。一般 `#[...]` 屬性、完整診斷建議、未使用文件註解的 lint 及 rustdoc 尚未實作。單獨使用 `--emit=ts` 翻譯 Hello World 時會略過註解，不做文件屬性的位置檢查。
+未結束的區塊註解會回報 `E0758`。錯置的內層文件註解與沒有對應陳述式的外層文件註解會在相應位置回報 `E0753` 或 `E0585`。一般 `#[...]` 屬性、完整診斷建議、未使用文件註解的 lint 及 rustdoc 尚未實作。
+
+`--emit=ts` 會辨識註解並避免將內容當成程式碼，尚未逐字保留所有註解及其位置。單檔 Hello World 和純量運算式內的註解會略過。模組層級的行註解和公開宣告前的文件通常會保留，夾在宣告中的行註解可能移到宣告前。一般區塊註解會略過。保留區塊文件註解時，因 JS 不支援巢狀區塊註解，翻譯器會逐行加上 `//`。此路徑不做文件屬性的位置檢查。字串裡的註解符號始終視為字串內容。
 
 可在工作樹重建相關片段並執行回歸測試。
 
@@ -331,7 +339,7 @@ bun test --timeout 60000 tests/comments.test.ts tests/attr-fragment.test.ts test
 
 在原生 Termux 執行。假設專案和 bunproot 分別位於 `$HOME/rc2ts`、`$HOME/bunproot`，Termux 已安裝 Bun、npm、tar、Clang 和 LLD。以下指令以本機原始碼離線打包，暫存目錄會印在開頭，方便查看產物。
 
-1. 第一個容器使用 bunproot 預設提供的 Android Bun。從不含 `compiler/` 的套件產生 Hello World 的 LLVM IR 和 TS，另為算術範例和混合型別範例產生 MIR 與 LLVM IR，再建置單一 AOT 執行檔。
+1. 第一個容器使用 bunproot 預設提供的 Android Bun。從不含 `compiler/` 的套件為 Hello World 和加法範例產生 LLVM IR 和 TS，為加法和混合型別範例產生 MIR，另為混合型別範例產生 LLVM IR，再建置單一 AOT 執行檔。
 2. 第二個容器只放入 `rustc` 和三個 Rust 來源檔。遮蔽 Bun 和 Node 入口，清空可用命令搜尋路徑，比對兩個容器產生的檔案。
 3. 最後加入 Termux 的 Clang、LLD 和函式庫，在容器內連結並執行三個程式。若只需要中間輸出，可在加入 Clang 前結束。
 
@@ -372,9 +380,10 @@ RS
 "$pr" --android-container "$app" -w / /bin/sh -ec '
   export HOME=/ TMPDIR=/ PATH=/bin:/system/bin
   /bin/bun /rc2ts/rustc.ts hello.rs --emit=llvm-ir,ts
-  /bin/bun /rc2ts/rustc.ts arithmetic.rs --emit=mir,llvm-ir
+  /bin/bun /rc2ts/rustc.ts arithmetic.rs --emit=ts,mir,llvm-ir
   /bin/bun /rc2ts/rustc.ts mixed.rs --emit=mir,llvm-ir
   /bin/bun /hello.ts > /expected
+  /bin/bun /arithmetic.ts > /sum
   /bin/bun /rc2ts/rustc.ts --build-aot
 '
 cp "$app/rustc" "$app/hello.rs" "$app/arithmetic.rs" "$app/mixed.rs" "$solo/"
@@ -382,12 +391,13 @@ cp "$app/rustc" "$app/hello.rs" "$app/arithmetic.rs" "$app/mixed.rs" "$solo/"
   -b /dev/null:/bin/bun -b /dev/null:/bin/node /bin/sh -ec '
     export HOME=/ TMPDIR=/ PATH=/nonexistent
     /rustc hello.rs --emit=llvm-ir,ts
-    /rustc arithmetic.rs --emit=mir,llvm-ir
+    /rustc arithmetic.rs --emit=ts,mir,llvm-ir
     /rustc mixed.rs --emit=mir,llvm-ir
   '
-for f in hello.ll hello.ts arithmetic.mir arithmetic.ll mixed.mir mixed.ll; do
+for f in hello.ll hello.ts arithmetic.ts arithmetic.mir arithmetic.ll mixed.mir mixed.ll; do
   cmp "$app/$f" "$solo/$f"
 done
+printf '30\n' | cmp - "$app/sum"
 
 mkdir -p "$solo/tools" "$solo/tmp" "$solo$PREFIX/bin" "$solo$PREFIX/lib"
 cat > "$solo/tools/clang" <<'SHIM'
@@ -409,7 +419,7 @@ chmod 700 "$solo/tools/clang"
     /mixed > /mixed.result
   '
 cmp "$app/expected" "$solo/actual"
-printf '30\n' | cmp - "$solo/result"
+cmp "$app/sum" "$solo/result"
 printf '🚀 30 2.25 true\n' | cmp - "$solo/mixed.result"
 cat "$solo/actual" "$solo/result" "$solo/mixed.result"
 )

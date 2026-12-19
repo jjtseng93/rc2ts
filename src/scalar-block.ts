@@ -88,9 +88,14 @@ function render(tokens:string[],start:number,options:Options){
     return code;
   }
   let pos=start+1;
-  function peek(){
+  function peek(ahead=0){
     while(tokens[pos]?.startsWith("//"))pos++;
-    return tokens[pos];
+    let i=pos;
+    while(ahead-->0){
+      i++;
+      while(tokens[i]?.startsWith("//"))i++;
+    }
+    return tokens[i];
   }
   function take(word:string){
     if(peek()!==word)return false;
@@ -133,6 +138,14 @@ function render(tokens:string[],start:number,options:Options){
     if(integer.test(b) && a==="integer")return b;
     return fail("型別不符 "+a+" 與 "+b);
   }
+  function checkRange(value:Value,type=value.type){
+    const n=value.constant;
+    if(n===undefined || !integer.test(type) || type==="integer")return;
+    const width=type.endsWith("size")?64:Number(type.slice(1));
+    const signed=type.startsWith("i");
+    const limit=2**(signed?width-1:width);
+    if(n<(signed?-limit:0) || n>=limit)fail("整數超出 "+type+" 範圍");
+  }
   function stringLiteral(){
     const token=peek(),raw=/^r(#{0,255})"/.exec(token);
     if(!raw && !token?.startsWith('"'))fail("預期字串常值");
@@ -171,9 +184,15 @@ function render(tokens:string[],start:number,options:Options){
       return {code,type,constant:Number(code.replaceAll("_","")),simple:true};
     }
     if(/^(?:r#*)?"/.test(token))return {code:JSON.stringify(stringLiteral()),type:"str",simple:true};
+    if(token?.startsWith("'") && token.length>=3 && token.endsWith("'")){
+      const ch=decodeRustString(token.slice(1,-1));
+      if([...ch].length!==1)fail("預期單一 Unicode 純量值");
+      pos++;
+      return {code:JSON.stringify(ch),type:"char",simple:true};
+    }
     if(take("true") || take("false"))return {code:token,type:"bool",simple:true};
     if(result!=="()" && (!identifierToken(token) || keywords.has(token) ||
-        ["::","!","{","."].includes(tokens[pos+1]) ||
+        ["::","!","{","."].includes(peek(1)) ||
         (!scope.has(nameOf(token)) && !signatures.has(nameOf(token)))))throw otherExpression;
     const name=ident();
     if(!take("("))return reference(name);
@@ -183,7 +202,7 @@ function render(tokens:string[],start:number,options:Options){
     while(!take(")")){
       const arg=expression();
       if(args.length>=signature.params.length)fail("函式引數數量不符 "+name);
-      unify(signature.params[args.length],arg.type);
+      checkRange(arg,unify(signature.params[args.length],arg.type));
       args.push(arg.code);
       if(!take(",")){expect(")");break;}
     }
@@ -192,6 +211,8 @@ function render(tokens:string[],start:number,options:Options){
   }
   function binary(left:Value,op:string,right:Value):Value{
     const type=unify(left.type,right.type);
+    checkRange(left,type);
+    checkRange(right,type);
     const level=precedence.get(op)!;
     // unify has established that both operands use the same JS primitive.
     // Rust == and != therefore need no coercion or operator change.
@@ -201,6 +222,12 @@ function render(tokens:string[],start:number,options:Options){
     if(level<4 || !integer.test(type))fail("不支援的純量運算 "+type+" "+op);
     const a=left.constant,b=right.constant;
     if((op==="/" || op==="%") && b===0)fail("整數除數不可為零");
+    if((op==="/" || op==="%") && b===undefined){
+      // BigInt division truncates toward zero and rejects zero divisors.
+      // Each operand is evaluated once. A known nonzero divisor keeps the
+      // cheaper number operation below.
+      return {type,code:"Number(BigInt("+left.code+") "+op+" BigInt("+right.code+"))"};
+    }
     let constant:number|undefined;
     if(a!==undefined && b!==undefined){
       constant=op==="+"?a+b:op==="-"?a-b:op==="*"?a*b:op==="/"?Math.trunc(a/b):a%b;
@@ -214,14 +241,16 @@ function render(tokens:string[],start:number,options:Options){
     while(true){
       let op=peek();
       if(result!=="()" && [".","[","as","::"].includes(op))throw otherExpression;
-      if((op==="<" || op===">") && tokens[pos+1]==="=")op+="=";
+      if((op==="<" || op===">") && peek(1)==="=")op+="=";
       const level=precedence.get(op);
       if(!level || level<min)break;
       if(level===3 && compared)fail("不支援連續比較");
       compared=level===3;
-      pos+=op==="<=" || op===">="?2:1;
+      pos++;
+      if(op==="<=" || op===">=")expect("=");
       value=binary(value,op,expression(level+1));
     }
+    checkRange(value);
     return value;
   }
 
@@ -231,14 +260,15 @@ function render(tokens:string[],start:number,options:Options){
   let temporary=0;
   function output(macro:string){
     if(!standard(macro))fail("無法確認輸出巨集來源 "+macro);
-    pos+=2;
+    expect(macro);
+    expect("!");
     const close=take("(")?")":take("[")?"]":take("{")?"}":fail("預期輸出巨集引數");
     const at=pos;
     const newline=macro.endsWith("ln"),stderr=macro.startsWith("e");
     const text=newline && peek()===close?"":stringLiteral();
     const args:Value[]=[],named=new Map<string,number>();
     while(take(",") && peek()!==close){
-      if(identifierToken(peek()) && tokens[pos+1]==="="){
+      if(identifierToken(peek()) && peek(1)==="="){
         const name=ident();
         expect("=");
         if(named.has(name))fail("重複的格式化引數 "+name);
@@ -349,30 +379,34 @@ function render(tokens:string[],start:number,options:Options){
       expect("=");
       const value=expression();
       expect(";");
+      const type=annotation?unify(annotation,value.type):value.type;
+      checkRange(value,type);
       if(name==="_"){emit(value.code);continue;}
       if(value.type==="()")fail("需要有值的初始運算式");
       const code=localName(name);
-      const type=annotation?unify(annotation,value.type):value.type;
       scope.set(name,{code,type,mutable:mut,constant:mut?undefined:value.constant,simple:true});
       emit("let "+code+(annotation?": "+annotation:"")+" = "+value.code);
       continue;
     }
-    if(["println","eprintln","print","eprint"].includes(word) && tokens[pos+1]==="!"){
+    if(["println","eprintln","print","eprint"].includes(word) && peek(1)==="!"){
       output(word);
       continue;
     }
-    if(identifierToken(word) && (tokens[pos+1]==="=" ||
-        (["+","-","*","/","%"].includes(tokens[pos+1]) && tokens[pos+2]==="="))){
+    if(identifierToken(word) && (peek(1)==="=" ||
+        (["+","-","*","/","%"].includes(peek(1)) && peek(2)==="="))){
       const name=ident(),left=reference(name);
       if(!left.mutable)fail("不可重新賦值給 "+name);
       const op=peek()==="="?"":tokens[pos++];
       expect("=");
       const right=expression();
       expect(";");
-      unify(left.type,right.type);
+      checkRange(right,unify(left.type,right.type));
       if(op){
         const assigned=binary(left,op,{...right,code:"("+right.code+")"});
-        if(op==="/"){emit(left.code+" = "+assigned.code);continue;}
+        if(op==="/" || (op==="%" && right.constant===undefined)){
+          emit(left.code+" = "+assigned.code);
+          continue;
+        }
       }
       emit(left.code+" "+op+"= "+right.code);
       continue;
@@ -389,7 +423,7 @@ function render(tokens:string[],start:number,options:Options){
     const semi=take(";");
     if(!semi && peek()!=="}")fail("預期 ;");
     if(explicit || !semi){
-      unify(result,value.type);
+      checkRange(value,unify(result,value.type));
       returned=true;
     }
     emit((explicit || (!semi && result!=="()")?"return ":"")+value.code);
