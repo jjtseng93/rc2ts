@@ -7,7 +7,7 @@ export async function mirScopeFragment(input?:string){
   const impl=groups(t,"impl","Builder").find(imp=>imp.body.includes("new_source_scope"))!;
   const source=macroUses(t,["HirId","region","Span","BlockAnd","BlockAndExtension","Builder"]);
   source.push(select(t,"use rustc_middle::mir::{self,*};").join(" "),impl.head.join(" ")+" {");
-  const out=['import { HirId, region, Span, BlockAnd, BuilderBase, BasicBlock, SourceInfo, SourceScope, LintLevel, Local, DropKind, Operand, AssertMessage, bool, TerminatorKind } from "../../../../src/mir-builder";',"",
+  const out=['import { HirId, region, Span, BlockAnd, BuilderBase, BasicBlock, SourceInfo, SourceScope, LintLevel, Local, DropKind, ValueScope, Operand, AssertMessage, bool, TerminatorKind } from "../../../../src/mir-builder";',"",
     "export abstract class Builder<tcx> extends BuilderBase<tcx> {"];
   const method=methods(impl.body,source,out);
   method("push_scope","(region_scope: region.Scope)",["self.scopes.push_scope(region_scope,self.source_scope);"],
@@ -48,6 +48,30 @@ self.diverge_from(block);
 return success_block;`);
   source.push("}");
   out.push("}");
+  // Only normal exits and value drops. The scalar bridge consumes the
+  // ordered locals, with no unwind or coroutine edges in this subset.
+  source.push(select(t,"fn record_operands_moved","for local in locals_moved { if scope.drops.iter().any(|drop| drop.local == local && drop.kind == DropKind::Value) { scope.moved_locals.push(local); } } }",
+    "fn build_scope_drops","scope: &Scope,","for drop_data in scope.drops.iter().rev() {","let local = drop_data.local; match drop_data.kind { DropKind::Value => {",
+    "if scope.moved_locals.contains(&local) { continue; }","place: local.into(),").join(" "));
+  out.push("",`export function record_operands_moved<T>(scope: ValueScope<T>, locals_moved: T[]) {
+    for (let local of locals_moved) {
+        if (scope.drops.some(drop => Object.is(drop.local, local) && drop.kind == DropKind.Value)) {
+            scope.moved_locals.add(local);
+        }
+    }
+}
+
+export function build_scope_drops<T>(scope: ValueScope<T>) {
+    let result: T[] = [];
+    for (let drop_data of scope.drops.toReversed()) {
+        let local = drop_data.local;
+        if (drop_data.kind === DropKind.Value) {
+            if (scope.moved_locals.has(local)) continue;
+            result.push(local);
+        }
+    }
+    return result;
+}`);
   return projection(file,source,out);
 }
 if(import.meta.main)await writeFragments([await mirScopeFragment()]);

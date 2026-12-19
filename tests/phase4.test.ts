@@ -56,3 +56,17 @@ test("reject partial UTF-8 scalars, invalid ranges and unsafe dereferences",()=>
     ["let mut x=2;let p=&x;*p=0;","E0594"]
   ])expect(()=>translate("fn main(){"+stmt+"}")).toThrow(err);
 });
+
+test("Copy snapshots, destructuring, explicit drop and moved locals",async()=>{
+  await execute(await Bun.file("examples/drops.rs").text(),"moved 2\ndrop 2\ndrop 3\n5 8 13\ndrop 1\n");
+  expect(()=>translate("struct T { n:i32 } fn main(){let a=T{n:1};let b=a;println!(\"{}\",a.n);}")).toThrow("E0382");
+});
+test("record fields drop in declaration order after the owner",async()=>{
+  await execute(`
+    struct Item(i32);
+    impl Drop for Item { fn drop(&mut self){println!("{}",self.0);} }
+    struct Both { first:Item, second:Item }
+    impl Drop for Both { fn drop(&mut self){println!("owner");} }
+    fn main(){let pair=Both{second:Item(2),first:Item(1)};}
+  `,"owner\n1\n2\n");
+});

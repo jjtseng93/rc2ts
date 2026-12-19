@@ -5120,3 +5120,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - **已接通**。固定陣列的借用切片用常值範圍建立，使用有界 while 與純量選取函式走訪，元素初始化只執行一次。這條路徑適合短陣列，尚未涵蓋任意執行期下標或通用迭代器。UTF-8 的 len 以 Buffer.byteLength 計，字串常值切片及 is_char_boundary 以 Rust 位元組位置判斷。無效的常值範圍在編譯階段報錯。
 - **最小記憶體路徑**。以區域 place 的身分保留借用關係，`&mut` 和 `&raw mut` 的解參照寫回同一個 MIR local。原始指標必須在 unsafe 區塊解參照。尚無任意位址運算、跨函式指標 ABI、完整借用檢查或指標 provenance。
 - **驗證**。slices、pointers 的 JIT / 獨立 AOT × TS / LLVM IR 與原版結果相同。已加入 Android 隔離驗收腳本。
+
+### Phase 4 · 正常離開作用域時的 Drop
+
+- **A 已通過**。`bun src/mir-scope-fragment.ts` 增加上游 record_operands_moved 與 build_scope_drops 的正常返回片段。以物件身分辨認 local，反向走訪登記順序，排除已搬移的值。作用域順序和欄位順序不同，後者按宣告順序。
+- **目前範圍**。區域變數整體搬移、簡單 Copy 快照、tuple 與具名欄位解構、明確 drop 和區塊結束時呼叫析構函式。尚無分支條件 drop flag、提前返回清理、unwind 或借用檢查。橋接層在純量化前排出析構內容，不代表一般 MIR Drop terminator 已完成。
+- **驗證**。`examples/drops.rs` 中 second 移至內層區塊，依序印出 drop 2、drop 3、drop 1，與官方 rustc 相同。使用已移動的值回報 E0382。

@@ -59,3 +59,10 @@ export enum DeclareLetBindings{LetNotPermitted}
 export type LowerIfCondArgs={
   temp_scope_override:region.Scope|null,variable_source_info:SourceInfo,declare_let_bindings:DeclareLetBindings
 };
+
+// Normal-exit value drops before scalar replacement removes aggregate locals.
+export class ValueScope<T>{
+  readonly drops:{local:T,kind:DropKind}[]=[];
+  readonly moved_locals=new Set<T>();
+  schedule(local:T){this.drops.push({local,kind:DropKind.Value});}
+}

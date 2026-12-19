@@ -58,7 +58,8 @@ printf '3 4 9 3\n' > "$work/branches.expected"
 printf '🚀 30 2.25 true\n' > "$work/mixed.expected"
 printf '3 42 🌱\n10 true false\n' > "$work/slices.expected"
 printf '18\n' > "$work/pointers.expected"
-cases="hello arithmetic control_flow slices pointers unicode branches"
+printf 'moved 2\ndrop 2\ndrop 3\n5 8 13\ndrop 1\n' > "$work/drops.expected"
+cases="hello arithmetic control_flow slices pointers drops unicode branches"
 
 # Supply the same script to both shells, without mounting a checkout.
 emit=$(cat <<'SH'
@@ -79,7 +80,7 @@ rc --readme > readme
 rc --version > version
 for doc in dev trans roadmap license notice; do rc --docs-$doc > "docs-$doc"; done
 rc --explain E0004 > explain
-for n in hello arithmetic control_flow slices pointers; do rc --demo-$n > "$n.rs"; done
+for n in hello arithmetic control_flow slices pointers drops; do rc --demo-$n > "$n.rs"; done
 for n in $CASES; do rc "$n.rs" --emit=ts,llvm-ir,mir; done
 rc mixed.rs --emit=llvm-ir,mir
 rc --demo-control_flow | rc - --emit=llvm-ir -o pipe.ll

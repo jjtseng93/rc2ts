@@ -1,3 +1,5 @@
+import {build_scope_drops,record_operands_moved} from "../output/rustc_mir_build/src/builder/scope.partial";
+import {ValueScope} from "./mir-scopes";
 import {tokenize,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
 
 // Keep balanced groups as opaque handles in the parent list. Rust's lexer
@@ -211,12 +213,14 @@ class Aggregates {
       const kind=root[i++];
       if(kind===";"||kind==="pub")continue;
       if(kind==="#"){attrs.push(root[i++]);continue;}
-      const name=root[i++];
+      let name=root[i++];
       if(kind==="struct"){
         if(root[i]==="<"){while(i<root.length&&root[i++]!==">"){}}
         this.declare(name,root[i++],attrs);
         attrs=[];
       }else if(kind==="impl"){
+        const drop=name==="Drop"&&root[i]==="for";
+        if(drop){i++;name=root[i++];}
         const def=this.defs.get(name);
         if(!def)throw SyntaxError("unknown impl "+name);
         const methods=this.g.body(root[i++]);
@@ -225,7 +229,7 @@ class Aggregates {
           if(methods[j++]!=="fn")throw SyntaxError("impl item");
           const method=methods[j++];
           const params=this.g.body(methods[j++]);
-          if(params.join("")!=="&self")throw SyntaxError("expected &self");
+          if(params.join("")!==(drop?"&mutself":"&self")||drop!==(method==="drop")||drop&&def.copy)throw SyntaxError("expected &self");
           while(j<methods.length&&!methods[j].startsWith("{"))j++;
           def.methods.set(method,this.g.body(methods[j++]));
         }
@@ -247,6 +251,77 @@ class Aggregates {
   }
   // Scalar replacement for local, non-escaping places. A constructor's
   // expressions execute once, in source order, regardless of memory order.
+  private scope=new ValueScope<LocalPlace>();
+  private owners=new Map<LocalPlace,ValueScope<LocalPlace>>();
+  private schedule(p:LocalPlace){
+    if(!(p instanceof LocalPlace))throw TypeError("local place");
+    if(p.copy)return;
+    this.scope.schedule(p);
+    this.owners.set(p,this.scope);
+  }
+  private consume(p:LocalPlace){
+    if(!(p instanceof LocalPlace))throw TypeError("local place");
+    if(p.moved)throw SyntaxError("E0382 use of moved value");
+    if(p.copy)return;
+    const scope=this.owners.get(p);
+    if(scope)record_operands_moved(scope,[p]);
+    p.moved=true;
+  }
+  private transfer(p:LocalPlace,name:string,mut:boolean):LocalPlace{
+    if(!(p instanceof LocalPlace))throw TypeError("local place");
+    if(p.moved)throw SyntaxError("E0382 use of moved value");
+    const q=new LocalPlace(name,p.type,mut);
+    q.copy=p.copy;
+    q.text=p.text;
+    const ref=this.refs.get(p);
+    if(ref)this.refs.set(q,ref);
+    else if(!p.fields.size&&p.text===undefined){
+      this.code+="let "+(mut?"mut ":"")+name+" = "+p.name+";\n";
+    }
+    for(const [key,field] of p.fields){
+      q.fields.set(key,this.transfer(field,this.fresh(),mut));
+    }
+    this.consume(p);
+    return q;
+  }
+  private destroy(p:LocalPlace){
+    if(!(p instanceof LocalPlace))throw TypeError("local place");
+    if(p.moved||p.copy)return;
+    const def=this.defs.get(p.type);
+    const destructor=def?.methods.get("drop");
+    if(destructor){
+      const old=this.locals.get("self");
+      this.locals.set("self",p);
+      this.block(destructor);
+      if(old)this.locals.set("self",old);else this.locals.delete("self");
+    }
+    // A record's own destructor precedes its fields in declaration order.
+    if(def){
+      for(const key of def.fields.keys())this.destroy(p.field(key));
+    }else for(const field of p.fields.values())this.destroy(field);
+  }
+  private pattern(pattern:string[],p:LocalPlace){
+    if(!(p instanceof LocalPlace))throw TypeError("local place");
+    const name=pattern[0];
+    if(name==="_"){this.schedule(p);return;}
+    const named=pattern[1]?.startsWith("{");
+    const group=named?pattern[1]:name;
+    if(!this.g.nodes.has(group)){
+      if(pattern.length!==1)throw SyntaxError("pattern");
+      this.locals.set(name,p);
+      this.schedule(p);
+      return;
+    }
+    if(named&&p.type!==name)throw SyntaxError("E0308 pattern type");
+    if(this.defs.get(p.type)?.methods.has("drop"))throw SyntaxError("E0509 destructuring Drop");
+    const parts=split(this.g.body(group));
+    if(parts.length!==p.fields.size)throw SyntaxError("E0527 pattern length");
+    let index=0;
+    for(const part of parts){
+      const field=p.field(named?part[0]:String(index++));
+      this.pattern(named&&part[1]===":"?part.slice(2):part,field);
+    }
+  }
   view(rhs:string[]):LocalPlace{
     const start=rhs[0]==="&"?1:0;
     const base=this.locals.get(rhs[start]);
@@ -303,6 +378,9 @@ class Aggregates {
     this.code+="}\n";
   }
   bind(name:string,rhs:string[],mut:boolean,annotation:string[]=[]):LocalPlace{
+    const previous=rhs.length===1?this.locals.get(rhs[0]):undefined;
+    if(previous instanceof LocalPlace&&(previous.fields.size||this.refs.has(previous)||previous.text!==undefined))
+      return this.transfer(previous,name,mut);
     if(rhs[0].startsWith("[")&&rhs.length===1){
       const p=new LocalPlace(name,"array",mut);
       const parts=split(this.g.body(rhs[0]));
@@ -430,7 +508,21 @@ class Aggregates {
     return out;
   }
   block(list:string[]){
+    const saved=this.locals,scope=this.scope;
+    this.locals=new Map<string,LocalPlace>();
+    for(const [k,v] of saved)this.locals.set(k,v);
+    this.scope=new ValueScope<LocalPlace>();
+    this.statements(list);
+    for(const p of build_scope_drops(this.scope))this.destroy(p);
+    this.scope=scope;
+    this.locals=saved;
+  }
+  statements(list:string[]){
     for(let i=0;i<list.length;){
+      if(list[i].startsWith("{")){
+        this.block(this.g.body(list[i++]));
+        continue;
+      }
       if(list[i]==="unsafe"){
         this.unsafeDepth++;
         this.block(this.g.body(list[i+1]));
@@ -451,9 +543,17 @@ class Aggregates {
         const mut=stmt[1]==="mut";
         const name=stmt[mut?2:1];
         if(eq<0)throw SyntaxError("expected initializer");
-        const spec=stmt.slice(mut?4:3,eq);
-        const p=this.bind(name,stmt.slice(eq+1),mut,spec);
-        this.locals.set(name,p);
+        const colon=stmt.indexOf(":");
+        const spec=colon<0?[]:stmt.slice(colon+1,eq);
+        const pat=stmt.slice(mut?2:1,colon<0?eq:colon);
+        const p=this.bind(this.g.nodes.has(name)||pat.length>1?this.fresh():name,stmt.slice(eq+1),mut,spec);
+        this.pattern(pat,p);
+      }else if(stmt[0]==="drop"&&stmt.length===2){
+        const args=this.g.body(stmt[1]);
+        const p=this.locals.get(args[0]);
+        if(args.length!==1||!(p instanceof LocalPlace)||p.moved)throw SyntaxError("E0382 drop");
+        this.destroy(p);
+        this.consume(p);
       }else if(stmt[1]==="+="||stmt[1]==="-="){
         this.code+=stmt[0]+" = "+stmt[0]+" "+stmt[1][0]+" ("+this.expr(stmt.slice(2))+");";
       }else this.code+=this.expr(stmt)+(stop<0?"":";\n");
@@ -462,12 +562,16 @@ class Aggregates {
 }
 
 export function lowerAggregates(source:string){
-  if(!source.includes("main")||!source.includes("struct")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&"))return source;
+  if(!source.includes("main")||!source.includes("struct")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(","))return source;
   const groups=new Groups(source);
   const root=groups.root;
   if(root[root.indexOf("main")-1]!=="fn")return source;
   let active=root.includes("struct");
-  for(const tokens of groups.nodes.values())for(const token of tokens)if(token.startsWith("[")||token==="is_char_boundary"||token==="&")active=true;
+  for(const tokens of groups.nodes.values())for(let i=0;i<tokens.length;i++){
+    const token=tokens[i];
+    if(token.startsWith("[")||token==="is_char_boundary"||token==="&"&&tokens[i-1]==="=")active=true;
+    if(token.startsWith("(")&&(tokens[i-1]==="let"||tokens[i-1]==="=")&&groups.body(token).includes(","))active=true;
+  }
   if(!active)return source;
   return new Aggregates(groups,source).run();
 }

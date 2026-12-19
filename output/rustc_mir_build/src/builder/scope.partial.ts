@@ -1,4 +1,4 @@
-import { HirId, region, Span, BlockAnd, BuilderBase, BasicBlock, SourceInfo, SourceScope, LintLevel, Local, DropKind, Operand, AssertMessage, bool, TerminatorKind } from "../../../../src/mir-builder";
+import { HirId, region, Span, BlockAnd, BuilderBase, BasicBlock, SourceInfo, SourceScope, LintLevel, Local, DropKind, ValueScope, Operand, AssertMessage, bool, TerminatorKind } from "../../../../src/mir-builder";
 
 export abstract class Builder<tcx> extends BuilderBase<tcx> {
     push_scope(region_scope: region.Scope) {
@@ -55,4 +55,24 @@ export abstract class Builder<tcx> extends BuilderBase<tcx> {
         return success_block;
     }
 
+}
+
+export function record_operands_moved<T>(scope: ValueScope<T>, locals_moved: T[]) {
+    for (let local of locals_moved) {
+        if (scope.drops.some(drop => Object.is(drop.local, local) && drop.kind == DropKind.Value)) {
+            scope.moved_locals.add(local);
+        }
+    }
+}
+
+export function build_scope_drops<T>(scope: ValueScope<T>) {
+    let result: T[] = [];
+    for (let drop_data of scope.drops.toReversed()) {
+        let local = drop_data.local;
+        if (drop_data.kind === DropKind.Value) {
+            if (scope.moved_locals.has(local)) continue;
+            result.push(local);
+        }
+    }
+    return result;
 }
