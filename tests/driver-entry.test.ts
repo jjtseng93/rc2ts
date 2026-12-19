@@ -7,6 +7,7 @@ import {Invocation,invoke} from "../src/driver-interface";
 import {main} from "../output/rustc/src/main.partial";
 import {Callbacks,Compilation,compiler_entrypoint} from "../output/rustc_driver/src/lib.partial";
 import {compileRust} from "../src/rustc";
+import {buildProbe} from "./native-audit";
 
 const root=resolve(import.meta.dir,"..");
 const hello=resolve(root,"examples/hello.rs");
@@ -123,14 +124,8 @@ test("TS-only translation validates UTF-8 even in comments, from files, stdin an
 });
 
 function compileProbe(cwd:string,entry:string){
-  const probe=resolve(cwd,process.platform==="win32"?"probe.exe":"probe");
-  const build=Bun.spawnSync([process.execPath,"compile","--no-script","--aot","--explain=json",
-    "--tsconfig-override=output/tsconfig.json",entry,"--outfile",probe],{cwd:root});
-  const log=build.stdout.toString()+"\n"+build.stderr.toString();
-  if(build.exitCode!==0)throw Error(log);
-  const summary=log.split("\n").find(line=>line.startsWith("{") && line.includes('"causes":'));
-  if(!summary)throw Error("missing AOT summary\n"+log);
-  expect(JSON.parse(summary).causes).toBe(0);
+  const {probe,causes}=buildProbe(cwd,entry);
+  expect(causes).toBe(0);
   return probe;
 }
 
