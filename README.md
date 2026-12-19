@@ -2,7 +2,7 @@
 
 A TypeScript port of the Rust compiler, powered by Bun.
 
-> ⚠️ **本專案仍在非常早期的實驗階段，目前只能編譯 Hello World。** 尚無法編譯一般 Rust 程式或 rustc 本身。請保留原有的 Rust 工具鏈。
+> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版本能編譯 Hello World 和單一 `main` 內的區域變數、基本運算與格式化輸出。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
 
 `rc2ts` 用純 Bun 將 Rust 編譯器的原始碼翻譯成 TypeScript。npm 套件名稱是 `@drxiaozhi/rustc`，指令是 `rustc`。
 
@@ -62,7 +62,7 @@ bunx @drxiaozhi/rustc hello.rs
 
 支援重複 `--emit`、逗號清單和 `--emit=種類=路徑`。以 `-` 讀標準輸入，以 `-o -` 或 `--emit=llvm-ir=-` 寫標準輸出。預設執行檔位於目前工作目錄，不會自動執行。使用 `-o` 指定檔名，或用 `--out-dir` 指定目錄。
 
-這個 CLI 支援 rustc 的部分參數。限 `--crate-type=bin`，支援 `--crate-name`、`-O`、`-C opt-level` 和 `-C extra-filename`。`--edition` 檢查年份，尚未切換完整語言版本語意。MIR 文字與 cfg 資訊反映此實作支援的子集。指定 `--target` 或最佳化 LLVM IR 時也需要 Clang。跨目標連結需有目標平台的系統函式庫與連結器。未實作的選項會報錯，不呼叫系統 rustc。`bun run rc2ts` 保留原翻譯器用法。
+這個 CLI 支援 rustc 的部分參數。限 `--crate-type=bin`，支援 `--crate-name`、`-O`、`-C opt-level`、`-C extra-filename`、`-C overflow-checks` 和 `-C debug-assertions`。`--edition` 檢查年份，尚未切換完整語言版本語意。MIR 文字與 cfg 資訊反映此實作支援的子集。指定 `--target` 或最佳化 LLVM IR 時也需要 Clang。跨目標連結需有目標平台的系統函式庫與連結器。未實作的選項會報錯，不呼叫系統 rustc。`bun run rc2ts` 保留原翻譯器用法。
 
 ### 從原始碼執行
 
@@ -79,11 +79,28 @@ bun ./rustc.ts examples/hello.rs --emit=mir,asm,obj --out-dir build
 bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
 ```
 
+Git 工作樹還有一個[加法範例](examples/arithmetic.rs)，可同時取得 MIR、LLVM IR 和執行檔。
+
+```rust
+fn main() {
+    let a = 10;
+    let b = 20;
+    println!("{}", a + b);
+}
+```
+
+```sh
+bun ./rustc.ts examples/arithmetic.rs --emit=mir,llvm-ir,link --out-dir build
+./build/arithmetic
+```
+
+預期印出 `30`。只看中間結果時可省略 `link`，預設設定下只需 Bun。`--emit=ts` 走獨立的翻譯器，尚未支援這個 `main` 內的 `let` 和帶引數的 `println!`。詳見[區域變數與基本運算](DEVELOPMENT.md#區域變數與基本運算)。
+
 需要更新上游時，請見[更新與重新翻譯 rustc](#更新與重新翻譯-rustc)。
 
 ## Native AOT 建立獨立的 rustc
 
-`--build-aot` 使用 Bun 的 [Native AOT](https://bun.com/docs/compiler/aot)（`bun compile --aot`），目前仍是實驗功能。註解與 Unicode 測試使用下表的 Bun 1.5.0 Canary。早期版本的建置紀錄一併列出。可用 `bun --revision` 查看完整版本。
+`--build-aot` 使用 Bun 的 [Native AOT](https://bun.com/docs/compiler/aot)（`bun compile --aot`），目前仍是實驗功能。註解、Unicode 和基本運算測試使用下表的 Bun 1.5.0 Canary。早期版本的建置紀錄一併列出。可用 `bun --revision` 查看完整版本。
 
 | 建置環境 | 本次驗證 | 早期驗證 |
 |---|---|---|
@@ -113,11 +130,13 @@ clang hello.ll -o hello
 
 ## 目前進度與限制
 
-目前可編譯一個無參數、回傳單元型別的 `fn main()`，其中可呼叫 `print!`、`println!`、`eprint!` 和 `eprintln!`。只支援字串常值，兩個換行巨集也可不帶參數。尚未支援一般格式化參數或區域變數。
+目前可編譯一個無參數、回傳單元型別的 `fn main()`。支援 `let`、`let mut`、型別註記、基本推導、遮蔽、賦值與複合賦值。整數、`f32`、`f64` 和 `bool` 可依型別進行算術、比較、位元或短路運算。
+
+`print!`、`println!`、`eprint!` 和 `eprintln!` 接受字串常值格式，支援 `{}`、`{0}`、`{name}`、數字進位、固定寬度與精度等基本格式。兩個換行巨集也可不帶參數。尚未支援動態寬度與精度、自訂 trait、一般函式呼叫或迴圈。
 
 在上述語法範圍內，編譯器支援一般註解 `//`、`/* … */`、外層文件註解 `///`、`/** … */`，以及內層文件註解 `//!`、`/*! … */`。區塊可巢狀，字串中的註解符號會原樣保留。文件註解會成為 AST 屬性，尚未提供 rustdoc 或完整 lint。`--emit=ts` 翻譯 Hello World 時會略過註解。詳見[註解與 UTF-8 測試](DEVELOPMENT.md#註解與-utf-8)。
 
-最近一次 ARM64 和 x64 整樹翻譯各處理 2,277 個 Rust 檔案，**44 個完整翻譯**，其餘 2,233 個尚未完整支援。另有 **64 個局部翻譯片段**，用於串接 Hello World 編譯流程。詳見[整樹翻譯進度](TRANSPILE.md#整樹翻譯進度)。
+最近一次 ARM64 和 x64 整樹翻譯各處理 2,277 個 Rust 檔案，**44 個完整翻譯**，其餘 2,233 個尚未完整支援。另有 **95 份局部翻譯**，涵蓋從入口、解析、型別檢查到 MIR 和 LLVM 產碼的部分上游邏輯。詳見[整樹翻譯進度](TRANSPILE.md#整樹翻譯進度)。
 
 ## 編譯流程
 
@@ -129,11 +148,11 @@ hello.rs → rustc.ts
                                                                    └── 預設使用 Clang → hello
 ```
 
-[頂層 CLI](rustc.ts) 將一般編譯交給翻譯後的 [rustc 入口](output/rustc/src/main.partial.ts)。[driver](output/rustc_driver_impl/src/lib.partial.ts) 負責建立編譯設定、控制各階段與回傳退出碼。[相容層](src/driver-interface.ts) 串接現有的 [Query 與編譯核心](src/rustc.ts)。目前只涵蓋 Hello World 所需的上游流程。各階段的檢查方式見[開發指南](DEVELOPMENT.md#用翻譯後的-rustc-編譯-hello-world)。
+[頂層 CLI](rustc.ts) 將一般編譯交給翻譯後的 [rustc 入口](output/rustc/src/main.partial.ts)。[driver](output/rustc_driver_impl/src/lib.partial.ts) 負責建立編譯設定、控制各階段與回傳退出碼。[相容層](src/driver-interface.ts) 串接現有的 [Query 與編譯核心](src/rustc.ts)。各階段的檢查方式見[開發指南](DEVELOPMENT.md#用翻譯後的-rustc-編譯-hello-world)。
 
 ## Roadmap
 
-最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。下一階段要支援區域變數、基本運算與數值輸出。各階段的工作清單與驗收條件見 [ROADMAP.md](ROADMAP.md)。
+最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。下一階段要支援多函式、控制流程與遞迴。各階段的工作清單與驗收條件見 [ROADMAP.md](ROADMAP.md)。
 
 ## 專案目標
 
@@ -146,7 +165,7 @@ hello.rs → rustc.ts
 
 ## 更新與重新翻譯 rustc
 
-更新時整包替換 Git 專案中的 `compiler/`。先將翻譯結果寫入暫存目錄，避免清除 Hello World 需要的既有產物。
+更新時整包替換 Git 專案中的 `compiler/`。先將翻譯結果寫入暫存目錄，避免清除編譯器需要的既有產物。
 
 ```sh
 bun ./rustc.ts compiler/ --emit=ts --out-dir build/preview

@@ -8,7 +8,7 @@
 |---|---|
 | 更新上游 | [重新翻譯](#更新與重新翻譯-rustc)、[來源快取](#從鎖定檔建立獨立的原始碼快取)、[翻譯門檻](#翻譯遇到阻礙時) |
 | 驗證翻譯器 | [單檔測試](#單檔翻譯器的基本測試)、[整樹進度](TRANSPILE.md#整樹翻譯進度) |
-| 追蹤編譯流程 | [Hello World](#用翻譯後的-rustc-編譯-hello-world)、[HIR](#檢查-hir)、[THIR](#檢查-thir)、[MIR](#檢查-hello-world-的-mir)、[詞法解析](#單獨檢查詞法解析) |
+| 追蹤編譯流程 | [Hello World](#用翻譯後的-rustc-編譯-hello-world)、[區域變數與基本運算](#區域變數與基本運算)、[HIR](#檢查-hir)、[THIR](#檢查-thir)、[MIR](#檢查-hello-world-的-mir)、[詞法解析](#單獨檢查詞法解析) |
 | 檢查名稱解析 | [模組與匯入](#rust-模組與匯入)、[回呼](#重跑回呼路徑抽查)、[匯入稽核](#稽核匯入)、[程序巨集](#程序巨集與名稱解析) |
 | 驗證平台差異 | [跨作業系統](#跨作業系統查詢)、[ARM64 與 x64](#arm64-與-x64) |
 
@@ -102,7 +102,47 @@ clang hello.bc -o hello
 
 [編譯核心](src/rustc.ts) 將單一 `fn main()` 的 Rust 原始碼交給既有前端和 MIR 建構器。翻譯後的 [SSA 基本區塊](output/rustc_codegen_ssa/src/mir/block.partial.ts) 合併可合併的後繼區塊、處理呼叫和回傳，再由 [LLVM builder](output/rustc_codegen_llvm/src/builder.partial.ts) 透過 [LLVM 文字介面](src/llvm.ts) 產生 IR。執行 `bun src/codegen-fragment.ts` 可從 `compiler/` 重建這兩個後端片段。
 
-此路徑限於無參數、回傳單元型別的單一 main 和下方列出的輸出巨集。相容層用私有的 `{ ptr, i64 }` 表示字串與純字面值的格式化引數，提供 `Arguments::from_str`、`_print`、`_eprint` 和 C 入口。目標環境為 64 位元 POSIX，使用 `write` 依 UTF-8 位元組長度輸出。尚未實作完整 Rust ABI、標準庫、一般格式化參數或 unwind。
+此路徑限於無參數、回傳單元型別的單一 main。相容層用私有的 `{ ptr, i64 }` 表示字串與純字面值的格式化引數，提供 `Arguments::from_str`、`_print`、`_eprint` 和 C 入口。目標環境為 64 位元 POSIX，使用 `write` 依 UTF-8 位元組長度輸出。帶引數的格式化會另外傳遞樣板和運算結果。尚未實作完整 Rust ABI、標準庫或 unwind。
+
+### 區域變數與基本運算
+
+在專案根目錄用 [arithmetic.rs](examples/arithmetic.rs) 驗收 [Phase 2](ROADMAP.md#phase-2)。第一行只需 Bun。第二、三行用 LLVM 19 驗證，最後兩行由 Clang 連結並執行，預期 stdout 為 `30` 加換行。
+
+```sh
+bun ./rustc.ts examples/arithmetic.rs --emit=mir,llvm-ir --out-dir build
+llvm-as-19 build/arithmetic.ll -o build/arithmetic.bc
+opt-19 -passes=verify -disable-output build/arithmetic.bc
+clang build/arithmetic.ll -o build/arithmetic
+./build/arithmetic
+```
+
+`build/arithmetic.mir` 中，`debug a` 和 `debug b` 對應兩個不同的 `i32` 區域變數。`AddWithOverflow` 產生數值和溢位旗標，`assert` 成功後才把結果交給 `Arguments::new`。`build/arithmetic.ll` 應能找到 `store i32`、`load i32`、`llvm.sadd.with.overflow.i32` 和 `br i1`。數字轉成文字的程式碼在產生的執行檔內運作。只需要執行檔時可以直接用 `bun ./rustc.ts examples/arithmetic.rs --out-dir build`。
+
+下方第一行驗證型別診斷。預期出現 `E0277`，結束狀態為 1，stdout 為空。第二行可在 MIR 中檢查已關閉溢位檢查的 `Add`，第三行則會重新出現 `AddWithOverflow`。
+
+```sh
+printf '%s\n' 'fn main(){let a=10;let b=false;println!("{}",a+b);}' | bun ./rustc.ts - --emit=llvm-ir=-
+bun ./rustc.ts examples/arithmetic.rs -O --emit=mir=-
+bun ./rustc.ts examples/arithmetic.rs -O -C overflow-checks=yes --emit=mir=-
+```
+
+| 階段 | 支援範圍 |
+|---|---|
+| 解析和名稱解析 | `let`、`let mut`、單一識別字或 `_`、型別註記、延後初始化、遮蔽、重新賦值與複合賦值。支援十進位、二進位、八進位、十六進位整數及十進位浮點字面值。 |
+| [HIR 型別檢查](output/rustc_hir_typeck/src/expr.partial.ts) | 依宣告、初始化與後續使用推導型別。無其他約束的整數和浮點數分別預設為 `i32` 和 `f64`。檢查型別混用、未初始化、不可變變數重複賦值與字面值範圍。 |
+| [MIR](src/mir-builder.ts) | 整數寬度為 8、16、32、64、128，`isize` 與 `usize` 目前為 64 位元。支援 `f32`、`f64`、`bool`、算術、比較、位元運算與位移。`&&` 和 `\|\|` 只執行必要的右側運算。 |
+| [溢位檢查](output/rustc_mir_transform/src/known_panics_lint.partial.ts) | 可證明的算術溢位和必然 panic 會在編譯期報錯。執行期整數加減乘等檢查預設跟隨 `debug-assertions`，`-C overflow-checks` 可明確覆寫。整數除零、餘數除零及最小有號值除以 `-1` 的防護仍保留。執行期 panic 會寫入 stderr 並以 101 結束。 |
+| [格式化](src/fmt.ts) | 支援位置、具名、捕捉與重複引數。整數可用十進位、二進位、八進位和十六進位，浮點數可用 Display、Debug、`e` 和 `E`。布林、字串 Display 的固定寬度與精度以 Unicode 純量值計算，實際寫入長度以 UTF-8 位元組計算。 |
+
+浮點格式化暫用目標平台 libc 的 `snprintf`、`strtof` 和 `strtod`。浮點餘數的 IR 含 `frem`，手動連結時若需要數學函式庫，使用 `clang program.ll -lm -o program`。CLI 會自動加入 `-lm`。動態寬度、動態精度、字串 Debug、完整 trait 選擇與通用借用檢查都尚未支援。`--emit=ts` 由[單檔翻譯器](#單檔翻譯器的基本測試)處理，這個算術範例只適用於 TS 版 rustc 的編譯路徑。
+
+重跑主要測試可用下列指令。`tests/cli.test.ts` 同時測試獨立 AOT 入口。若要在相同上游版本下重建全部局部翻譯，請先確保工作樹中的 `output/` 變更已保留，再執行最後兩行。各產生器會檢查來源片段及相似度，產生器之間分別寫檔。重建後預期 `output/` 沒有差異。
+
+```sh
+bun test --timeout 60000 tests/phase2.test.ts tests/typeck-fragment.test.ts tests/lint-fragment.test.ts tests/const-operator.test.ts tests/known-panics.test.ts tests/session-codegen.test.ts tests/mir-local.test.ts tests/mir-pretty.test.ts tests/codegen-local.test.ts tests/cli.test.ts
+(set -e; for file in src/*-fragment.ts; do bun "$file"; done)
+git diff --exit-code -- output/
+```
 
 ### 驗證上游入口
 
@@ -132,6 +172,17 @@ cmp hello.ll native.ll
 
 [driver-aot.ts](tests/driver-aot.ts) 只接收一個輸入路徑，透過同一個翻譯入口輸出 LLVM IR。這項測量涵蓋 driver 和編譯核心。若要完整 CLI，使用 `bun ./rustc.ts --build-aot`。
 
+### 逐檔檢查 Native AOT
+
+在專案根目錄使用支援 Native AOT 的 Bun。第一行掃描 `output/` 中的非宣告 TS 檔，另檢查 `src/rustc.ts` 和各階段的執行測試。第二行只重跑指定的入口。
+
+```sh
+bun tests/native-audit.ts
+bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests/driver-aot.ts
+```
+
+[檢查程式](tests/native-audit.ts) 逐一建立暫存執行檔，讀取 `--explain=json`，列出各檔的 causes。建置失敗、缺少報告或任何 causes 非零都會回傳非零狀態。`tests/token-aot.ts` 負責產生四種測速程式，因此和翻譯器、完整 CLI 一樣分開評估。若要檢查它本身，可明確傳入路徑。
+
 ### 檢查 HIR
 
 直接讀取單一 Rust 檔案並檢查 HIR，可執行以下指令。
@@ -142,11 +193,11 @@ bun tests/expr-aot.ts examples/hello.rs
 
 [前端入口](src/driver.ts) 用翻譯後的 rustc 解析函式、展開標準庫輸出巨集並登記函式本體。測試從 HIR 印出 `std::io::stdio::_print`、路徑各段、`format_arguments from_str` 和字串。這個測試只顯示 HIR，完整的編譯指令見上方。
 
-上游標準庫更新時，用 `bun src/sysroot-macros.ts ../rust/library` 重建[標準庫巨集資料](output/@deps/sysroot-std/macros.data.ts)。資料包含原始 Rust 巨集和解析後的符號路徑，平時執行不需要另外讀取標準庫。目前支援無參數普通函式內以分號結尾的 `print!`、`println!`、`eprint!`、`eprintln!`，限字面值格式，另支援兩個換行巨集的空參數形式。
+上游標準庫更新時，用 `bun src/sysroot-macros.ts ../rust/library` 重建[標準庫巨集資料](output/@deps/sysroot-std/macros.data.ts)。資料包含原始 Rust 巨集和解析後的符號路徑，平時執行不需要另外讀取標準庫。目前支援無參數普通函式內以分號結尾的 `print!`、`println!`、`eprint!`、`eprintln!`。格式須為字串常值，可帶格式化引數，另支援兩個換行巨集的空參數形式。
 
 ### 檢查 THIR
 
-`bun tests/thir-aot.ts examples/hello.rs` 將上述 HIR 交給翻譯後的 `rustc_mir_build::thir::cx::thir_body`。第一行依序列出函式名稱、根運算式編號、區塊數和陳述式數。其後列出字面值和呼叫的型別。這條路徑用符號名稱表示已解析的函式，限於前述無參數函式和標準庫輸出巨集。完整型別推導尚待實作。
+`bun tests/thir-aot.ts examples/hello.rs` 將上述 HIR 交給翻譯後的 `rustc_mir_build::thir::cx::thir_body`。第一行依序列出函式名稱、根運算式編號、區塊數和陳述式數。其後列出字面值和呼叫的型別。這條路徑用符號名稱表示已解析的函式，並支援前述區域變數和基本運算。泛型與完整型別推導尚待實作。
 
 ### 檢查 Hello World 的 MIR
 
@@ -247,9 +298,9 @@ bun test --timeout 60000 tests/comments.test.ts tests/attr-fragment.test.ts test
 
 在原生 Termux 執行。假設專案和 bunproot 分別位於 `$HOME/rc2ts`、`$HOME/bunproot`，Termux 已安裝 Bun、npm、tar、Clang 和 LLD。以下指令以本機原始碼離線打包，暫存目錄會印在開頭，方便查看產物。
 
-1. 第一個容器使用 bunproot 預設提供的 Android Bun。從不含 `compiler/` 的套件產生 LLVM IR 和 TS、執行 TS，再建置單一 AOT 執行檔。
-2. 第二個容器只放入 `rustc` 和 `hello.rs`。遮蔽 Bun 和 Node 入口，清空可用命令搜尋路徑，比對兩份輸出。
-3. 最後加入 Termux 的 Clang、LLD 和函式庫，在容器內直接執行 `/rustc hello.rs` 並比對機器碼與 TS 程式的輸出。若只需要 LLVM IR 和 TS，可在前兩次 `cmp` 後結束。
+1. 第一個容器使用 bunproot 預設提供的 Android Bun。從不含 `compiler/` 的套件產生 Hello World 的 LLVM IR 和 TS，另為算術範例和混合型別範例產生 MIR 與 LLVM IR，再建置單一 AOT 執行檔。
+2. 第二個容器只放入 `rustc` 和三個 Rust 來源檔。遮蔽 Bun 和 Node 入口，清空可用命令搜尋路徑，比對兩個容器產生的檔案。
+3. 最後加入 Termux 的 Clang、LLD 和函式庫，在容器內連結並執行三個程式。若只需要中間輸出，可在加入 Clang 前結束。
 
 在這個環境，Clang 預設尋找自身的執行路徑時會嘗試用 Bun 啟動 `-cc1`。下方的容器啟動腳本只對容器內的 Clang 加上 `-no-canonical-prefixes`。專案 CLI 與主機 Clang 設定皆維持原樣。
 
@@ -265,6 +316,19 @@ solo="$work/solo"
 mkdir -p "$app/rc2ts" "$solo"
 npm pack --offline --ignore-scripts --silent --pack-destination "$work"
 tar -xzf "$work"/drxiaozhi-rustc-*.tgz --strip-components=1 -C "$app/rc2ts"
+test ! -d "$app/rc2ts/compiler"
+cp "$app/rc2ts/examples/arithmetic.rs" "$app/"
+cat > "$app/mixed.rs" <<'RS'
+fn main() {
+    /* 加法、餘數 /* UTF-8 */ */
+    let mut 金額 = 15u32;
+    金額 *= 2;
+    let x: f64 = 8.25 % 3.0;
+    let ok = 金額 >= 30 && x <= 2.25;
+    let label = "🚀成功";
+    println!("{label:.1} {金額} {x:.2} {ok}");
+}
+RS
 cat > "$app/hello.rs" <<'RS'
 // hello.rs
 //! 臺灣 🇹🇼
@@ -275,17 +339,22 @@ RS
 "$pr" --android-container "$app" -w / /bin/sh -ec '
   export HOME=/ TMPDIR=/ PATH=/bin:/system/bin
   /bin/bun /rc2ts/rustc.ts hello.rs --emit=llvm-ir,ts
+  /bin/bun /rc2ts/rustc.ts arithmetic.rs --emit=mir,llvm-ir
+  /bin/bun /rc2ts/rustc.ts mixed.rs --emit=mir,llvm-ir
   /bin/bun /hello.ts > /expected
   /bin/bun /rc2ts/rustc.ts --build-aot
 '
-cp "$app/rustc" "$app/hello.rs" "$solo/"
+cp "$app/rustc" "$app/hello.rs" "$app/arithmetic.rs" "$app/mixed.rs" "$solo/"
 "$pr" --android-container "$solo" -w / \
   -b /dev/null:/bin/bun -b /dev/null:/bin/node /bin/sh -ec '
     export HOME=/ TMPDIR=/ PATH=/nonexistent
     /rustc hello.rs --emit=llvm-ir,ts
+    /rustc arithmetic.rs --emit=mir,llvm-ir
+    /rustc mixed.rs --emit=mir,llvm-ir
   '
-cmp "$app/hello.ll" "$solo/hello.ll"
-cmp "$app/hello.ts" "$solo/hello.ts"
+for f in hello.ll hello.ts arithmetic.mir arithmetic.ll mixed.mir mixed.ll; do
+  cmp "$app/$f" "$solo/$f"
+done
 
 mkdir -p "$solo/tools" "$solo/tmp" "$solo$PREFIX/bin" "$solo$PREFIX/lib"
 cat > "$solo/tools/clang" <<'SHIM'
@@ -301,13 +370,19 @@ chmod 700 "$solo/tools/clang"
     export HOME=/ TMPDIR=/tmp PATH="/tools:$PREFIX/bin:/system/bin"
     /rustc hello.rs
     /hello > /actual
+    /rustc arithmetic.rs
+    /arithmetic > /result
+    /rustc mixed.rs
+    /mixed > /mixed.result
   '
 cmp "$app/expected" "$solo/actual"
-cat "$solo/actual"
+printf '30\n' | cmp - "$solo/result"
+printf '🚀 30 2.25 true\n' | cmp - "$solo/mixed.result"
+cat "$solo/actual" "$solo/result" "$solo/mixed.result"
 )
 ```
 
-預期最後一行為 `Hello, 👩🏽‍💻 // /* */`。Android 容器由 bunproot 掛入系統檔、動態連結器與 shell。單獨產生 IR 和 TS 不需掛入 Clang，直接連結執行檔則需要工具鏈。
+預期最後三行依序為 `Hello, 👩🏽‍💻 // /* */`、`30` 和 `🚀 30 2.25 true`。Android 容器由 bunproot 掛入系統檔、動態連結器與 shell。單獨產生 MIR、LLVM IR 和 TS 不需掛入 Clang，直接連結執行檔則需要工具鏈。
 
 ## Rust 模組與匯入
 

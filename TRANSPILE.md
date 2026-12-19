@@ -4600,6 +4600,8 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 ## 整樹翻譯進度
 
+[Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
+
 以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各完成 44／2,277 檔。最新增加的是 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)，其 compile_fail 範例保留在註解中。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
@@ -4956,3 +4958,19 @@ ARM64 和 x64 以 Clang 19 的 -O0、-O1、-O2、-O3、-Os、-Oz 分別檢查乘
 `println!("{b:x}")` 的 `b` 若為布林，原本只有輸出 LLVM 時會失敗，且缺少 placeholder span 時指向 byte 0。已讓 HIR 型別推導完成後的檢查及目標端格式化共用暫用標準庫的格式支援表。依 `Arguments::new` 的樣板查詢每個引數和 trait 配對，缺少 placeholder span 時採用原引數的 UTF-8 位元組位置。只要求 MIR 也會診斷。Rust 合法但相容層尚未實作的格式會顯示 unsupported，型別不符時回報 E0277。這張表只涵蓋目前支援的型別，通用 trait 選擇留到 Phase 5。
 
 初版有 5 個 AOT causes。固定位置的樣板及 tuple 透過索引讀取，先確認字面值為 Scalar。動態位置的引數仍以 at 取得。錯誤訊息取數字列舉的反向對映，改用 Object.values 後，THIR、MIR、編譯核心與 driver 都回到 0 causes。21 項測試通過。原生 driver 收到含 emoji 的不合法格式引數時指向 byte 52，回傳 1。
+
+## Phase 2 · 驗收結果
+
+[加法範例](examples/arithmetic.rs) 可經頂層 CLI、翻譯後的 driver、HIR、THIR 和 MIR 產生 LLVM IR，經 LLVM 19 驗證及 Clang 連結後輸出 `30` 加換行。MIR 保留 `a` 和 `b` 的區域變數，LLVM IR 先載入兩個值，再呼叫 `llvm.sadd.with.overflow.i32`。把 `b` 改成布林會回報 E0277，結束狀態為 1。Hello World 的 LLVM IR 和 Phase 2 開始前逐位元組相同。[驗證指令](DEVELOPMENT.md#區域變數與基本運算)包含成功、失敗與溢位選項。
+
+| 檢查 | 結果 |
+|---|---|
+| 片段重建 | 移除暫存副本中的局部翻譯後，自 `compiler/` 重建全部 95 份，均通過相似度門檻。再照開發指南重跑產生器，`output/` 內受 Git 追蹤的 771 個檔案均一致。 |
+| 本階段相似度 | 對照基準 d10c896，此階段新增或更新的 62 份局部翻譯，與各自選取的上游片段相比為 60.02% 至 74.36%。逐份報告的算術平均為 62.48%。整檔翻譯仍為 44 份。 |
+| 完整測試 | `bun test --timeout 60000` 在 Linux PRoot 與原生 Termux 各通過 66 份測試檔、921 項測試，共 32,009 個斷言。原生 Termux 另依開發指南重跑 52 項主要測試。 |
+| 嚴格型別 | `bun check` 以 `output/tsconfig.json` 的路徑設定檢查頂層入口、`src`、`tests` 和可執行的翻譯結果，含相依宣告共 505 檔通過。額外載入 DOM 型別時，基準版 `tests/published.test.ts` 的壓縮測資與 `Response` 型別不相容，已用 `Uint8Array` 保存實際位元組。 |
+| Bun Native AOT | Linux PRoot 與原生 Termux ARM64 均使用 `1.5.0-canary.1+086e1593d`。[逐檔檢查](DEVELOPMENT.md#逐檔檢查-native-aot)涵蓋 `output/` 內 165 個非宣告 TS 模組、`src/rustc.ts` 和 27 個測試入口，包含 driver。兩邊各 193 個入口皆為 0 causes。另指定主機端測速工具 `tests/token-aot.ts` 驗證失敗路徑，會報告 38 causes 並回傳 1。 |
+| CLI 與容器 | 使用 `--build-aot` 實測含翻譯器的完整 CLI。離線 npm 套件未包含 `compiler/`。在 [Android 容器](DEVELOPMENT.md#在-android-容器驗證)遮蔽 Bun、Node 並清空 PATH 後，獨立執行檔產生的六個檔案與 JIT 相同。加上工具鏈後可執行 Hello World、區域變數及混合型別範例。 |
+| x64 | QEMU 執行 musl 版 x64 Bun `1.4.5+a7733435c`。八組輸入的 MIR 與 LLVM IR 均與 ARM64 相同。Clang 19 產生 x86_64 物件檔，LLD 搭配暫用啟動碼、musl 和 libgcc 連結後在 QEMU 執行，stdout 和官方 rustc 產生的 ARM64 執行檔逐位元組相同。另從 ARM64 AOT 交叉編譯 512 個浮點值、每值五種格式，x64 的 2,560 筆結果都相符。本次未測 x64 Native AOT。 |
+
+目前支援的是單一 `fn main()` 的純量運算。相容層為標準庫輸出巨集提供最小格式化與目標端 ABI，完整標準庫、一般函式與控制流程仍按 [ROADMAP](ROADMAP.md) 分階段處理。`--emit=ts` 的單檔 main 翻譯仍限原先的 Hello World 子集。
