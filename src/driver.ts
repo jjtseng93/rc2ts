@@ -22,13 +22,18 @@ export class LoweredCrate {
 
 // An explicit macro file is used only by the macro expansion probes.
 export async function lowerCrate(input:string,macroFile?:string,mode?:string){
+  const code=new Session({input:CompilerInput.File(input)});
+  const krate=await parse(code);
+  const custom=macroFile===undefined?"":await new RealFileLoader().read_file(macroFile);
+  return lowerParsed(code,krate,macroFile,custom,mode);
+}
+
+export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom="",mode?:string){
   const output=new LoweredCrate();
   const standard=macroFile===undefined;
-  const file=macroFile??input;
-  const custom=standard?"":await new RealFileLoader().read_file(file);
   function compileMacro(name:string){
     const source=standard?macroDefinition(name):custom;
-    const filename=standard?"std::"+name:file;
+    const filename=standard?"std::"+name:macroFile!;
     const sess=new Session({input:CompilerInput.Str(filename,source)});
     const p=new_parser_from_source_str(sess.psess,filename,source,StripTokens.Nothing);
     if(!(p instanceof Parser) || p.parse_ident().name!=="macro_rules" || !p.eat(exp.Bang))throw Error("macro");
@@ -38,8 +43,6 @@ export async function lowerCrate(input:string,macroFile?:string,mode?:string){
     if(p.token.kind!==token.Eof)throw Error("eof");
     return compile_declarative_macro(sess,null,{body,macro_rules:true,eii_declaration:null},ident,span(body.dspan),DUMMY_NODE_ID,Edition.Edition2024);
   }
-  const code=new Session({input:CompilerInput.File(input)});
-  const krate=await parse(code);
   if(!(krate instanceof Crate))throw Error("crate");
   let ownerIndex=0,nodeIndex=0;
   for(const item of krate.items){

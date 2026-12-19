@@ -4618,3 +4618,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 從 output.rs 的 define_output_types! 讀取變體、簡寫、附檔名與說明。config.rs 投影 build_session_options 的 edition、crate_name、unstable_opts 和 output_types，連同 parse_output_types 與 split_out_file_name 重建。用 `bun src/session-fragment.ts` 產生，兩份片段相似度 97.37% 和 60.58%。穩定選項子集以外的 -Z 仍未支援，edition 只驗證年份。ts 由主機擴充。
 
 最初直接用 Map 改寫輸出解析只有 47.64%，保留輸出型別 API 並串接實際需要的 session 設定後通過。Bun 1.5.0 Canary Linux ARM64 單檔與實際呼叫皆為 0 causes。實際呼叫需在 list.split 前明確轉為字串。CLI 與 session 測試 7 項通過。
+
+## Phase 1 · 編譯期 Query 最小路徑
+
+先將 parse 和 lowerParsed 分開，讓 callbacks 可以在巨集展開前檢查 AST。每次編譯建立獨立 CompilerQueries，由 resolver_for_lowering、mir_built 和 codegen 依需要呼叫 provider。結果只在這次編譯內重用，偵測到遞迴時列出依賴鏈，發生錯誤後不在已變動的 AST 上重試。這一層尚無跨編譯的增量快取。
+
+Linux ARM64 Bun 1.5.0 Canary 上，以泛型 Query<T> 和 closure 混用 HIR、MIR、IR 的實驗得到 318 causes。改用有具體型別的欄位和直接方法，src/rustc.ts 回到 0 causes。Native AOT 產生的 Hello World IR 與先前驗證檔逐位元組一致，14 項測試通過。

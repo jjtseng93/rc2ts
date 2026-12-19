@@ -1,4 +1,8 @@
-import {lowerCrate,LoweredCrate} from "./driver";
+import {lowerParsed,LoweredCrate} from "./driver";
+import {Session,CompilerInput} from "./interface";
+import {parse} from "../output/rustc_interface/src/passes.partial";
+import {Crate} from "../output/rustc_ast/src/ast.partial";
+import {QueryStack} from "./query";
 import {TyCtxt} from "./thir-cx";
 import {thir_body} from "../output/rustc_mir_build/src/thir/cx/mod.partial";
 import {Builder} from "../output/rustc_mir_build/src/builder/expr/into.partial";
@@ -53,8 +57,7 @@ define i32 @main() {
   ret i32 0
 }`;
 
-export async function buildMir(input:string){
-  const krate=await lowerCrate(input);
+function mirProvider(krate:LoweredCrate){
   if(!(krate instanceof LoweredCrate))throw Error("crate");
   if(krate.functions.length!==1)throw SyntaxError("expected one main function");
   for(const fn of krate.functions){
@@ -65,7 +68,7 @@ export async function buildMir(input:string){
   throw SyntaxError("missing main");
 }
 
-export type MirBody=Awaited<ReturnType<typeof buildMir>>;
+export type MirBody=ReturnType<typeof mirProvider>;
 export function emitLLVM(mir:MirBody){
   const fx=new FunctionCx(mir);
   fx.codegen_block(0,fx.llbb(0));
@@ -75,8 +78,50 @@ export function emitLLVM(mir:MirBody){
   return fx.cx.llmod.render("@rust_main")+runtime;
 }
 
+export class CompilerQueries {
+  private readonly stack=new QueryStack();
+  private hir?:LoweredCrate;
+  private mir?:MirBody;
+  private ir?:string;
+  constructor(readonly sess:Session,readonly krate:Crate){}
+  resolver_for_lowering():LoweredCrate{
+    if(this.hir)return this.hir;
+    this.stack.enter("resolver_for_lowering");
+    try{return this.hir=lowerParsed(this.sess,this.krate);}
+    catch(error){return this.stack.abort(error);}
+    finally{this.stack.leave();}
+  }
+  mir_built():MirBody{
+    if(this.mir)return this.mir;
+    this.stack.enter("mir_built");
+    try{return this.mir=mirProvider(this.resolver_for_lowering());}
+    catch(error){return this.stack.abort(error);}
+    finally{this.stack.leave();}
+  }
+  codegen():string{
+    if(this.ir!==undefined)return this.ir;
+    this.stack.enter("codegen");
+    try{return this.ir=emitLLVM(this.mir_built());}
+    catch(error){return this.stack.abort(error);}
+    finally{this.stack.leave();}
+  }
+}
+
+async function queries(input:string){
+  const sess=new Session({input:CompilerInput.File(input)});
+  const krate=await parse(sess);
+  if(!(krate instanceof Crate))throw Error("crate");
+  return new CompilerQueries(sess,krate);
+}
+export async function buildMir(input:string){
+  const tcx=await queries(input);
+  if(!(tcx instanceof CompilerQueries))throw Error("queries");
+  return tcx.mir_built();
+}
 export async function compileRust(input:string){
-  return emitLLVM(await buildMir(input));
+  const tcx=await queries(input);
+  if(!(tcx instanceof CompilerQueries))throw Error("queries");
+  return tcx.codegen();
 }
 if(import.meta.main){
   const [,,input]=process.argv;
