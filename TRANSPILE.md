@@ -5047,3 +5047,26 @@ Linux PRoot 和原生 Termux 各通過 66 份測試檔、934 項測試，嚴格�
 以官方 rustc 1.96.0 核對 `2_i32.pow(3)`、`2.0_f64.powi(3)` 和 `2.0_f64.powf(3.0)`，三者都是 `8`。`2 ^ 3` 屬於位元運算，結果為 `1`。以 ARM64 的 JIT 和獨立 CLI 重跑，兩者均拒絕上述三種次方，LLVM 路徑可正確執行 XOR 和浮點四則。另在 QEMU 以 x64 Bun 1.4.5 JIT 測試變數形式，支援項目與 ARM64 相同，產生的 TS 和 LLVM IR 逐位元組一致。
 
 本輪 Linux PRoot 和原生 Termux 各通過 66 份測試檔的 936 項測試與 32,132 項斷言。兩個 ARM64 環境各檢查 199 個 Native AOT 入口，均為 0 causes。嚴格型別檢查涵蓋 515 份檔案。只有 `compiler/` 時 29 份整檔通過，提供鎖定的相依來源後為 50 份。ARM64 和 x64 設定下各檔的狀態、分數和 causes 相同，另有 15 份未支援的檔案因目標架構不同而在不同步驟報錯。x64 Native AOT 尚未驗證。
+
+## 數值方法與 Bun Native AOT
+
+**相容層已支援，直接呼叫仍有 causes。** [相容層](src/compat.ts) 在 `Number.prototype` 可擴充時為缺少的數值方法建立不可列舉屬性。以字面值指定屬性名，讓 Bun 能在建置時檢查寫入對象。動態名稱在本版 Bun 會產生 TS100014 警告。[測試](tests/number.test.ts)涵蓋同名屬性、凍結原型、整數安全範圍、指數型別、負零與非有限浮點值。
+
+Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。在獨立測試程序中，JIT 可覆寫 `Number.prototype.toFixed`。`bun --aot` 和編好的執行檔會警告 TS100014，執行該覆寫時拋出 `TypeError`。三個新增的名稱在上述環境都能使用。編譯相容層為 0 causes。若一個程式各呼叫一次 `pow`、`powi`、`powf`，會有三個 `unknown-object` 和三個 `unknown-callee`。這是當前版本的實測結果，不保證各版都能擴充原型。
+
+以配對的 `1.5.0-canary.1+6db105083` 和 aot-why 1153 重建最小範例，`origins` 在三個存取位置均顯示 `builtin-property`，`first-escapes` 沒有發現使用者物件逸出。`why-gone` 顯示 `run(n)` 的參數仍有基本型別資訊。為 `n` 補上 `typeof` 判斷或 TS 型別斷言也無法消除自訂原型方法的動態查找。
+
+以下在暫存目錄比較同一段 Rust 的六種 TS 表示。來源宣告 `integer_base: i32 = 2`、`floating_base: f64 = 2.0` 和 `radicand: f64 = 9.0`，分別執行 `.pow(3)`、`.powi(-2)` 和 `.powf(0.5)`，再用三個欄位印出結果。各方案通過嚴格型別檢查，JIT、ARM64 Native AOT 與官方 rustc 均輸出 `8 0.25 3`。以下分數包含呼叫端所需的匯入或型別宣告。
+
+| 表示 | 相似度 | causes | 限制 |
+|---|---:|---:|---|
+| `x.pow(3)` | 70.76% | 6 | 可直接使用原型方法，無法辨別原始整數寬度 |
+| `pow(x, 3)` | 58.51% | 0 | 三個函式與型別匯入佔比高 |
+| `i32.pow(x, 3)` | 60.66% | 0 | 靜態查找，調整了接收者的位置 |
+| `i32(x).pow(3)` | 71.27% | 0 | 接收者以欄位儲存，這組測資的暫時物件由 AOT 消除 |
+| `Math.pow(x, 3)` | 61.57% | 0 | 需另驗證整數溢位與浮點特例 |
+| `x ** 3` | 67.22% | 0 | 同上，負底數與巢狀運算要保留括號 |
+
+另將 `powi` 與 `powf` 的 198 組測資和官方 rustc 1.96.0 比對，NaN 只比較分類。兩種 Bun 執行方式均有 197 組完全一致，`2.0_f64.powf(-0.5)` 相差 1 ULP。Rust 的浮點次方沒有保證每次都產生相同的最末位元。`1.0_f64.powf(NaN)` 及 `(-1.0_f64).powf(±∞)` 會得到 `1`，相容層已處理與 JS 的差異。
+
+加入原型方法後，以專案的 `output/tsconfig.json` 重跑[逐檔 AOT 檢查](DEVELOPMENT.md#逐檔檢查-native-aot)。Linux PRoot 與原生 Termux 的 199 個入口各自維持 0 causes。這些入口尚未直接呼叫新增的原型方法，與上表的三次實際呼叫分開計算。

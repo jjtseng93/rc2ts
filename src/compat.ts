@@ -39,6 +39,62 @@ export type u8 = number;
 export type u16 = number;
 export type usize = number;
 export type isize = number;
+
+// A JS number has no Rust integer width or floating-point precision tag.
+// The prototype accepts safe integers and uses f64 precision for floats.
+declare global {
+  interface Number {
+    pow(exp:u32):number;
+    powi(exp:i32):f64;
+    powf(exp:f64):f64;
+  }
+}
+
+function integerPower(base:number,exp:u32):number {
+  if (!Number.isSafeInteger(base) || typeof exp!=="number" ||
+      !Number.isInteger(exp) || exp<0 || exp>0xffff_ffff)
+    throw new RangeError("expected integer.pow(u32)");
+  const result=Math.pow(base,exp);
+  if (!Number.isSafeInteger(result)) throw new RangeError("integer power exceeds safe range");
+  return result===0 ? 0 : result;
+}
+
+function floatPowerInt(base:f64,exp:i32):f64 {
+  if (typeof exp!=="number" || !Number.isInteger(exp) || exp< -0x8000_0000 || exp>0x7fff_ffff)
+    throw new RangeError("expected float.powi(i32)");
+  return Math.pow(base,exp);
+}
+
+function floatPower(base:f64,exp:f64):f64 {
+  if (typeof exp!=="number") throw new TypeError("expected float.powf(float)");
+  // Rust's powf returns 1 for 1^NaN and for (-1)^(±infinity).
+  if (base===1 || (base===-1 && (exp===Infinity || exp===-Infinity))) return 1;
+  return Math.pow(base,exp);
+}
+
+// Keep the keys literal so Bun AOT can check each addition. Never override
+// a native or third-party method, or require the host to allow extensions.
+if (Object.isExtensible(Number.prototype)) {
+  if (!Reflect.has(Number.prototype,"pow"))
+    Object.defineProperty(Number.prototype,"pow",{
+      value:function pow(this:number,exp:u32) {
+        return integerPower(Number.prototype.valueOf.call(this),exp);
+      },writable:true,configurable:true,
+    });
+  if (!Reflect.has(Number.prototype,"powi"))
+    Object.defineProperty(Number.prototype,"powi",{
+      value:function powi(this:number,exp:i32) {
+        return floatPowerInt(Number.prototype.valueOf.call(this),exp);
+      },writable:true,configurable:true,
+    });
+  if (!Reflect.has(Number.prototype,"powf"))
+    Object.defineProperty(Number.prototype,"powf",{
+      value:function powf(this:number,exp:f64) {
+        return floatPower(Number.prototype.valueOf.call(this),exp);
+      },writable:true,configurable:true,
+    });
+}
+
 // Named slots keep unlike tuple elements separate in Bun Native AOT.
 export type Pair<A,B> = { readonly first:A; readonly second:B };
 // Multiple arguments sharing N must not infer a union of different lengths.

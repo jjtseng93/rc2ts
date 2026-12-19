@@ -136,6 +136,22 @@ bun check --strict --moduleDetection=force --lib esnext,dom examples/hello.ts ex
 
 執行 `bun test` 可檢查翻譯結果。
 
+### 相容層的數值方法
+
+載入 [compat.ts](src/compat.ts) 會在當前 JS 執行環境的 `Number.prototype` 加上 `pow`、`powi` 和 `powf`。這會影響該環境中的所有數字。若原型不可擴充或已有同名屬性，就略過對應的新增操作。方法不可列舉。只匯入型別時，Bun 會移除匯入，因而不會安裝方法。
+
+```ts
+import "./src/compat";
+
+console.log((2).pow(3));      // 8
+console.log((2).powi(-2));    // 0.25
+console.log((9).powf(0.5));   // 3
+```
+
+`pow` 要求底數和結果都是 JS 安全整數，指數須落在 `u32` 範圍。`powi` 接受 `i32` 指數，`powf` 接受浮點指數。JS 的 `number` 沒有原始 Rust 型別的寬度資訊，這三種方法無法自行決定 `u8` 的溢位規則或按 `f32` 逐步捨入。Rust 來源的解析和翻譯支援範圍仍以[上表](#單檔與整樹共用的函式規則)為準。
+
+直接呼叫原型方法可在目前的 Bun Native AOT 執行，但會產生動態查找。詳見 [AOT 比較](TRANSPILE.md#數值方法與-bun-native-aot)。
+
 ## 用翻譯後的 rustc 編譯 Hello World
 
 從專案根目錄執行。倉庫已包含翻譯後的 TypeScript。第一行只需要 Bun，後續組譯和連結使用 LLVM 19 及 Clang。
