@@ -113,7 +113,10 @@ export class Ty {
   static require(ty:Ty){if(!(ty instanceof Ty))throw TypeError("expected type");return ty;}
   static new_int(_tcx:Context,name:string){return new Ty(name);}
   static new_uint(_tcx:Context,name:string){return new Ty(name);}
-  static new_float(_tcx:Context,name:string){return new Ty(name);}
+  static new_float(_tcx:Context,name:string){
+    if(!floating(name))throw SyntaxError("E0658: the type "+name+" is unstable");
+    return new Ty(name);
+  }
   static new_imm_ref(_tcx:Context,_lifetime:string,element:Ty){return new Ty("&"+element.name());}
   static new_array(_tcx:Context,element:Ty,len:number){if(typeof len!=="number")throw TypeError();return new Ty("["+element.name()+"; "+len+"]");}
   static new_static_str(tcx:Context){return tcx.types.str_;}
@@ -166,6 +169,7 @@ export class Variables {
   readonly unresolved_float:Ty[]=[];
 }
 export class Inference {
+  readonly warnings:string[]=[];
   readonly tcx=new Context();
   private readonly variables:Ty[]=[];
   private readonly types=new Map<number,Ty>();

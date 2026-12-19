@@ -46,3 +46,12 @@ export function methods(impl:string[],source:string[],out:string[]){
       ...ts.trim().split("\n").map(v=>"        "+v),"    }","");
   };
 }
+
+export function functions(tokens:string[],source:string[],out:string[]){
+  return function project(name:string,signature:string,ranges:string[],ts:string,exported=false){
+    const fn=item(tokens,"fn",name),body=select(fn.body,...ranges);
+    source.push(fn.head.join(" ")+" { "+body.join(" ")+" }");
+    const prefix=exported || fn.head.includes("pub")?"export ":"";
+    out.push(prefix+"function "+name+signature+" {",...ts.trim().split("\n").map(v=>"    "+v),"}","");
+  };
+}

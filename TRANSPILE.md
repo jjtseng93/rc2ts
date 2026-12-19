@@ -4820,3 +4820,11 @@ rustc_ast 的 LitKind 擴充到 Int、Float、Bool。用 rustc_span 的 sym 與�
 在 TyCtxt.typeck 執行 rustc_hir_typeck 的宣告、語句、區塊、呼叫、運算式和數值回退流程。區域變數依 HirId 連到可合併的型別變數，後續使用能約束先前未註記的型別。整數和浮點數分別回退到 i32、f64。內建運算依照 op.rs 的分類檢查，賦值另檢查已初始化和可變性。暫以 std 輸出函式及 fmt::Arguments 的已知簽名代替外部 crate 的型別資訊。支援純量的範圍內會先檢查負號與運算子，不包含一般 trait 求解、借用檢查或分支間的資料流分析。
 
 最初的 checks 只轉了部分字面值和宣告，47.83%。補足位元組陣列、區塊結果合併、實際引數檢查後 60.22%。op.rs 70.63%，callee.rs 62.95%，expr.rs 65.30%，fallback.rs 74.36%，THIR cx/expr.rs 61.96%。整合 AOT 從 13 個 causes 降到 0。HIR 獨立儲存一元數字代碼與帶跨度的二元運算，使用 Scalar、BindingPat、Definition 及型別變數的實際資料形狀檢查。THIR 原生探針也對 Scalar 做檢查。六個翻譯檔、編譯器與 driver、thir、hir、lower、expr 探針均 0 causes。27 項測試、425 個斷言通過。驗收範例此時能推導出兩個 i32，後續仍需在 THIR、MIR、LLVM 實作這些節點。
+
+## Phase 2 · 字面值溢位、整數範圍和浮點捨入
+
+沿用 rustc_abi 的 Integer 與 rustc_lint 的 TypeLimits。型別檢查時保留相關 HIR 節點的先序順序，數值推導完成後才檢查字面值和比較。以 HirId 配對直接負號，允許 -128i8，拒絕 128i8。運算結果的溢位另由 MIR 和後端負責。當前目標的指標寬度皆是 64 位元，isize 與 usize 依目標寬度正規化。警告與錯誤分開處理，超界整數可提供更合適的型別。
+
+JS 的 Number 先轉 f64 再捨入 f32，若第一步捨入正好停在相鄰 f32 的中點，第二步有機會捨入到另一側。只在這個窄範圍內用 bigint 計算精確中點並比較原始十進位，保留其他輸入的 Bun 原生路徑。5 個中點與邊界的 32 位元位元樣式都與原版 rustc 相同。
+
+整數 ABI 60.60%，types.rs 60.26%，types/literal.rs 60.60%。初版整合 AOT 有 46 個 causes，改用固定排列的範圍表、明確的 bigint 寬化與分開的警告入口後，三個產物、driver、THIR 和編譯器整合探針均為 0。13 項測試、304 個斷言通過，含 8 到 128 位元、無號、推導後的超界、比較方向、浮點無窮與次正規值。

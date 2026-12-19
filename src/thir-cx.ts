@@ -1,3 +1,6 @@
+import {LateContext} from "./lint";
+import type {Expectation,CallArgs,Ty as InferredTy} from "./typeck";
+import {TypeLimits} from "../output/rustc_lint/src/types.partial";
 import {FnCtxt} from "../output/rustc_hir_typeck/src/fallback.partial";
 import type {LoweredFunction} from "./driver";
 import type {Expr} from "./lowering-hir";
@@ -13,6 +16,22 @@ export type {Option,bool} from "./compat";
 export * from "../output/rustc_middle/src/thir.partial";
 
 export class TypeckResults extends FnCtxt {
+  // Preserve HIR preorder for TypeLimits. Check the final type of a literal
+  // only after the uses of its binding and numeric fallback are known.
+  private readonly lintNodes:Expr<unknown>[]=[];
+  check_expr_with_expectation_and_args(expr:Expr<unknown>,expected:Expectation,args:CallArgs|null):InferredTy{
+    const tag=expr.kind.tag;
+    if(tag==="Lit" || tag==="Unary" || tag==="Binary")this.lintNodes.push(expr);
+    return super.check_expr_with_expectation_and_args(expr,expected,args);
+  }
+  check_limits(){
+    const pass=TypeLimits.new(),cx=new LateContext(this);
+    for(const e of this.lintNodes){
+      TypeLimits.check_expr(pass,cx,e);
+      if(e.kind.tag==="Lit")TypeLimits.check_lit(pass,cx,e.hir_id,e.kind.literal,false);
+    }
+    this.lintNodes.length=0;
+  }
   liberated_fn_sigs(){return {inputs:[],output:"()"};}
 }
 
@@ -28,6 +47,8 @@ export class TyCtxt<tcx>{
     const results=new TypeckResults();
     results.check_expr_has_type_or_error(body.value,results.tcx.types.unit);
     results.type_inference_fallback();
+    results.check_limits();
+    for(const warning of results.warnings)console.error("warning: "+warning);
     return results;
   }
   alloc_steal_thir<T>(thir:T){return thir;}
