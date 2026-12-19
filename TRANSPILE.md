@@ -4914,3 +4914,9 @@ f32、f64 各抽驗 256 個值，含次正規值、最大有限值、二的冪�
 上游 config.rs 的 -O 對應 Aggressive，即 -C opt-level=3。原本 CLI 寫成 2，且僅傳給 Clang。改由收錄的 rustc_session 依最後一個旗標決定最佳化，debug-assertions 在未指定時隨 opt-level=0 開啟，overflow-checks 未指定時跟隨 debug-assertions。顯式開關優先。預設值與 CLI、MIR、cfg 及 Clang 共用同份編譯設定。除零和帶號最小值除以 -1 仍保留防護。
 
 options.rs 62.99%，session.rs 60.21%，config.rs 62.01%。driver 起初在 Invocation 的 super 初始化有兩個 causes，改為按需收集參數位置。三個產物、driver 和編譯器均 0 causes。24 項測試 220 個斷言通過，實測最佳化下 i8 環繞成 -128 及強制檢查時結束狀態 101。
+
+## Phase 2 · MIR 常數運算
+
+為已知 panic 的檢查翻譯 rustc_const_eval 的 operator.rs。涵蓋基本型別上的一元、二元運算，包含有號與無號位移、比較、運算結果及溢位旗標。BigInt 暫存完整值，先檢查 i128 或 u128，再按 MIR 型別縮窄。浮點遵守 f32 與 f64 舍入。無法合法求值的整數除法和餘數由呼叫端處理。
+
+初版預檢約 44%，改為保留上游整數運算函式表及 TyAndLayout。最終片段 60.19%。產物 AOT 0 causes，帶動態參數的測試入口原先 15 個，統一純量欄位並明確標示 BigInt 及布林比較的數值轉換後亦為 0。4 項測試 1,871 個斷言通過，涵蓋有號及無號各寬度、移位、NaN 與 f32。
