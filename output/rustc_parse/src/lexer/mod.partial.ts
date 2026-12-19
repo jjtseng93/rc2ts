@@ -1,7 +1,9 @@
-// Partial translation by rc2ts. Plain identifiers, punctuation and quoted strings.
-import { TokenKind as token, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "../../../rustc_ast/src/token.partial";
+// Partial translation by rc2ts. Identifiers, comments, punctuation and quoted strings.
+import { AttrStyle } from "../../../rustc_ast/src/ast.partial";
+import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "../../../rustc_ast/src/token.partial";
 import * as rustc_lexer from "../../../rustc_lexer/src/lib.partial";
-import { lookup, BytePos, Span, Symbol, Mode, utf8, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
+import { DocStyle } from "../../../rustc_lexer/src/lib.partial";
+import { lookup, BytePos, Span, Symbol, Mode, utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "../../../../src/parse-compat";
 
 export enum StripTokens { ShebangAndFrontmatter, Shebang, Nothing }
 
@@ -34,6 +36,11 @@ export class Lexer {
 
     constructor(public psess: ParseSess, public start_pos: BytePos, public pos: BytePos, public src: str, public cursor: rustc_lexer.Cursor, public override_span: Option<Span>) {}
 
+    dcx(): DiagCtxtHandle {
+        const self = this;
+        return self.psess.dcx();
+    }
+
     mk_sp(lo: BytePos, hi: BytePos): Span {
         const self = this;
         return self.override_span ?? Span.with_root_ctxt(lo, hi);
@@ -53,6 +60,29 @@ export class Lexer {
             }
             let kind: TokenKindValue;
             if (t === rustc_lexer.TokenKind.Ident) kind = self.ident(start);
+            else if (typeof t === "object" && "doc_style" in t) {
+                const doc_style = t.doc_style;
+                if (!("terminated" in t)) {
+                    if (doc_style === null) {
+                        preceded_by_whitespace = true;
+                        continue;
+                    }
+                    const content_start = start + BytePos(3);
+                    const content = self.str_from(content_start);
+                    kind = self.cook_doc_comment(content_start, content, CommentKind.Line, doc_style);
+                } else {
+                    const terminated = t.terminated;
+                    if (!terminated) self.report_unterminated_block_comment(start, doc_style);
+                    if (doc_style === null) {
+                        preceded_by_whitespace = true;
+                        continue;
+                    }
+                    const content_start = start + BytePos(3);
+                    const content_end = self.pos - BytePos(terminated ? 2 : 0);
+                    const content = self.str_from_to(content_start, content_end);
+                    kind = self.cook_doc_comment(content_start, content, CommentKind.Block, doc_style);
+                }
+            }
             else if (typeof t !== "number") {
                 if (!("suffix_start" in t) || t.tag !== rustc_lexer.TokenKind.Literal) throw Error("token");
                 const suffix_start = start + BytePos(t.suffix_start);
@@ -106,6 +136,27 @@ export class Lexer {
         const span = self.mk_sp(start, self.pos);
         self.psess.symbol_gallery.set(sym, span);
         return { tag: token.Ident, first: sym, second: IdentKind.Normal };
+    }
+
+    cook_doc_comment(content_start: BytePos, content: str, comment_kind: CommentKind, doc_style: DocStyle): TokenKindValue {
+        const self = this;
+        if (content.includes('\r')) {
+            let idx = Buffer.byteLength(content.slice(0,content.indexOf('\r')));
+            let span = self.mk_sp(content_start + BytePos(idx), content_start + BytePos(idx+1));
+            let block = comment_kind === CommentKind.Block;
+            self.dcx().emit_err(diagnostics.CrDocComment(span,block));
+        }
+        let attr_style = doc_style === DocStyle.Outer ? AttrStyle.Outer : AttrStyle.Inner;
+        return new Triple(token.DocComment, comment_kind, attr_style, Symbol.intern(content));
+    }
+
+    report_unterminated_block_comment(start: BytePos, doc_style: Option<DocStyle>): never {
+        const self = this;
+        let msg = doc_style !== null ? "unterminated block doc-comment" : "unterminated block comment";
+        const last_bpos = self.pos;
+        let err = self.dcx().struct_span_fatal(self.mk_sp(start, last_bpos), msg);
+        err.code("E0758");
+        return err.emit_fatal();
     }
 
     cook_lexer_literal(start: BytePos, end: BytePos, kind: rustc_lexer.LiteralKindValue): { kind: LitKindValue, symbol: Symbol } {

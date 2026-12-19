@@ -1,6 +1,6 @@
 export {Ident,Span} from "./parse-compat";
 export {type bool,type usize,Box,type Option} from "./compat";
-export type {AttrKind,AttrStyle,GenericArgs,RestrictionKind,
+export type {GenericArgs,RestrictionKind,
   LocalKind,PatKind,GenericParamKind,GenericBounds,WherePredicateKind} from "../output/rustc_ast/src/ast.types";
 export type {Variant} from "./compat";
 

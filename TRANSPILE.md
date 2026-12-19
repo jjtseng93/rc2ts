@@ -4664,3 +4664,9 @@ Linux ARM64 逐檔檢查 43 份完整翻譯與 62 份片段，另測 deps.ts、s
 原本 eat_until 把剩餘文字整份轉成 Buffer，整合入口出現 379 causes。直接熔合搜尋和切片讓 lexer 相似度降至 59.71%，未採用。改保留 memchr 和 match 呼叫，ASCII 用 indexOf 找位置，長度只量消耗的 UTF-8 前綴。非 ASCII 按實際位元組搜尋，切片拒絕落在多位元組字元內。用 suffix_start 欄位區分字串與註解的 payload 後，Linux ARM64 的 lexer、parse 和 driver 探針均為 0 causes。另測的 tests/cursor-aot.ts 有 1 cause，基準 df272da 的同一探針在相同位置也有 1 cause。
 
 rustc_lexer/src/lib.rs 片段相似度 60.42%，獨立游標測試的子片段 60.00%。43 項測試通過，包含 5,000 層巢狀、未結束的區塊、CRLF、中文、組合字元、旗幟和 ZWJ emoji。此步只完成低階掃描。
+
+## 註解 · rustc_parse 的 Lexer 與 rustc_ast
+
+從 next_token_from_cursor 翻譯兩種註解分支、cook_doc_comment 與 report_unterminated_block_comment。一般註解保留分隔效果，文件註解保留行或區塊、內或外、完整原文及 UTF-8 span。編譯器會回報 E0758 和文件註解中獨立的 CR。此片段未包含雙向文字 lint、未閉合巢狀註解的輔助標籤。此階段已建立 AST 文件屬性型別，尚未接到 parser 的屬性收集。
+
+第一版 Lexer 片段相似度 58.18%。保留上游的診斷建立、錯誤代碼與發出步驟後通過。DocComment 與 Ident 共用 first、second 會讓整合探針有 48 causes，將三欄 tuple 包進 value 也會讓字串 literal 的型別合流。改以 Triple 的獨立欄位、獨立標籤讀取和一欄變體的欄位檢查解決。Lexer 片段 60.94%，ast.rs 片段 60.20%。Linux ARM64 的兩個輸出、lexer、parse、src/rustc.ts 與 driver 整合探針均為 0 causes。73 項相關測試通過，包括 Unicode 原文、絕對位元組位置、標點黏合與引號內的註解符號。

@@ -35,6 +35,17 @@ test("tree methods follow Rust spacing and cursor expressions",async()=>{
   expect(changed.ts).toContain("self.calculate_spacing(self.token)");
 },20000);
 
+test("comments prevent punctuation glue without changing quoted comment markers",()=>{
+  for(const gap of ["/* /* 🦀 */ */","// 中文👩🏽‍💻\n","/**/","////\n"]){
+    const tokens=read("+"+gap+'="// /* 你好 */"');
+    expect(tokens.len()).toBe(3);
+    expect(leaf(tokens,0).first.kind).toBe(K.Plus);
+    expect(leaf(tokens,0).second).toBe(Spacing.Alone);
+    expect(leaf(tokens,1).first.kind).toBe(K.Eq);
+    expect(leaf(tokens,2).first.kind).toMatchObject({value:{symbol:"// /* 你好 */"}});
+  }
+});
+
 test("hello.rs builds nested token streams with byte spans",async()=>{
   const root=read(await Bun.file("examples/hello.rs").text());
   expect(root.len()).toBe(4);

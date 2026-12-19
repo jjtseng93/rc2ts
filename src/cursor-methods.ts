@@ -3,6 +3,7 @@ import { groupEnd, identifierToken, tsName } from "./rust";
 
 type Context = {
   ast:string;
+  astTypes:string;
   lexer:string;
   compat:string;
   variant:(path:string[])=>string;
@@ -28,11 +29,12 @@ function rustType(tokens:string[]):string {
   if (tokens[1]==="<" && tokens[2]==="'" && tokens[4]===">") return rustType(tokens.slice(0,1));
   if (value==="Cursor") return "rustc_lexer.Cursor";
   if (value==="TokenKind") return "TokenKindValue";
+  if (value==="!") return "never";
   if (value==="token::LitKind") return "LitKindValue";
   if (value==="rustc_lexer::LiteralKind") return "rustc_lexer.LiteralKindValue";
   if (value==="(Token,bool)") return "{ tok: Token, space: boolean }";
   if (value==="(token::LitKind,Symbol)") return "{ kind: LitKindValue, symbol: Symbol }";
-  if (value==="Option<Span>") return value;
+  if (value==="Option<Span>" || value==="Option<DocStyle>") return value;
   return id(value);
 }
 
@@ -80,6 +82,8 @@ export function renderCursor(tokens:string[],ctx:Context) {
     }
     if (t[0]==="if") {
       const at=top(t,"{"),end=groupEnd(t,at);
+      if (at===2 && t[end]==="else" && groupEnd(t,end+1)===t.length)
+        return expr([t[1]],bindings)+" ? "+expr(inner(t,at),bindings)+" : "+expr(inner(t,end+1),bindings);
       requireShape(t.slice(1,5).join("")==="!matches!(" && t[end]==="else",t);
       const [subject,pattern]=parts(inner(t,4));
       const x=expr(subject,bindings);
@@ -104,9 +108,10 @@ export function renderCursor(tokens:string[],ctx:Context) {
       if (t[i]==="(") {
         const args=parts(inner(t,i)).map(a=>expr(a,bindings));
         if (isVariant && i===3) {
-          const keys=args.length===1?["value"]:["first","second","third"];
+          const keys=args.length===1?["value"]:["first","second"];
           requireShape(args.length>0 && args.length<=3,t);
-          result="{ tag: "+result+", "+args.map((a,n)=>keys[n]+": "+a).join(", ")+" }";
+          result=args.length===3 ? "new Triple("+[result,...args].join(", ")+")" :
+            "{ tag: "+result+", "+args.map((a,n)=>keys[n]+": "+a).join(", ")+" }";
         } else result+="("+args.join(", ")+")";
         i=groupEnd(t,i);
       } else if (t[i]==="[") {
@@ -164,6 +169,64 @@ export function renderCursor(tokens:string[],ctx:Context) {
     ];
   }
 
+  function commentArm({pattern,value}:{pattern:string[];value:string[]}) {
+    const block=pattern[4]==="BlockComment";
+    requireShape(pattern.slice(5).join("")===(block?"{doc_style,terminated}":"{doc_style}"),pattern);
+    const result:string[]=[];
+    let body=inner(value,0);
+    if(block){
+      requireShape(body.slice(0,4).join("")==="if!terminated{",body);
+      result.push("const terminated = t.terminated;",
+        "if (!terminated) "+statement(inner(body,3).slice(0,-1)));
+      body=body.slice(groupEnd(body,3));
+    }
+    const [narrow,...fields]=parts(body,";"),tail=fields.pop()!;
+    requireShape(narrow.slice(0,9).join("")==="letSome(doc_style)=doc_styleelse{" &&
+      tail[2]==="cook_doc_comment",body);
+    result.push("if (doc_style === null) {",
+      ...indent(parts(inner(narrow,8),";").map(s=>statement(s))),"}",
+      ...fields.map(s=>statement(s)),"kind = "+expr(tail)+";");
+    return result;
+  }
+
+  function cookDoc(body:string[]) {
+    const guard=top(body,"{"),after=groupEnd(body,guard);
+    const cr=body.slice(0,guard).join("").match(/^ifcontent\.contains\(('\\r')\)$/);
+    const check=inner(body,guard).join("");
+    requireShape(cr && check.includes("content.char_indices()") && check.includes("CrDocComment{span,block}") &&
+      check.includes("matches!(comment_kind,CommentKind::Block)"),body);
+    const [style,tail]=parts(body.slice(after),";");
+    requireShape(style.slice(0,6).join("")==="letattr_style=matchdoc_style{",style);
+    const arms=matchArms(inner(style,5));
+    requireShape(arms.length===2 && arms.map(a=>a.pattern.join("")).join()==="DocStyle::Outer,DocStyle::Inner",style);
+    return [
+      "if (content.includes("+cr[1]+")) {",
+      "    let idx = Buffer.byteLength(content.slice(0,content.indexOf("+cr[1]+")));",
+      "    let span = self.mk_sp(content_start + BytePos(idx), content_start + BytePos(idx+1));",
+      "    let block = comment_kind === CommentKind.Block;",
+      "    self.dcx().emit_err(diagnostics.CrDocComment(span,block));",
+      "}",
+      "let attr_style = doc_style === "+expr(arms[0].pattern)+" ? "+expr(arms[0].value)+" : "+expr(arms[1].value)+";",
+      "return "+expr(tail)+";",
+    ];
+  }
+
+  function unterminated(body:string[]) {
+    const [message,last,error,code,fatal]=parts(body,";");
+    const arms=matchArms(inner(message,top(message,"{")));
+    requireShape(message.slice(0,5).join("")==="letmsg=matchdoc_style" &&
+      arms.map(a=>a.pattern.join("")).join()==="Some(_),None" &&
+      error.join("")==="letmuterr=self.dcx().struct_span_fatal(self.mk_sp(start,last_bpos),msg)" &&
+      /^err\.code\(E\d+\)$/.test(code.join("")) && fatal.join("")==="err.emit_fatal()",body);
+    return [
+      "let msg = doc_style !== null ? "+expr(arms[0].value)+" : "+expr(arms[1].value)+";",
+      statement(last),
+      statement(error),
+      'err.code("'+code[4]+'");',
+      "return "+expr(fatal)+";",
+    ];
+  }
+
   function dispatch(body:string[]) {
     const loop=top(body,"loop"),block=inner(body,loop+1);
     const statements=parts(block,";");
@@ -171,8 +234,9 @@ export function renderCursor(tokens:string[],ctx:Context) {
     const [read,start,advance,choose,span,ret]=statements;
     requireShape(choose.slice(0,6).join(" ")==="let kind = match "+read[1]+" ." && ret[0]==="return",block);
     const arms=matchArms(inner(choose,top(choose,"{")));
-    const [skip,plain,data,...remaining]=arms;
-    requireShape(skip.pattern.at(-1)==="Whitespace" && skip.value.includes("continue") &&
+    const [line,blockComment,skip,plain,data,...remaining]=arms;
+    requireShape(line.pattern[4]==="LineComment" && blockComment.pattern[4]==="BlockComment" &&
+      skip.pattern.at(-1)==="Whitespace" && skip.value.includes("continue") &&
       plain.pattern.at(-1)==="Ident" && data.pattern[5]==="{" &&
       remaining.some(a=>a.pattern.at(-1)==="Eof"),choose);
     const pairs=remaining.map(({pattern,value})=>{
@@ -190,6 +254,14 @@ export function renderCursor(tokens:string[],ctx:Context) {
       "}",
       "let kind: TokenKindValue;",
       "if (t === "+expr(plain.pattern)+") kind = "+expr(plain.value)+";",
+      'else if (typeof t === "object" && "doc_style" in t) {',
+      "    const doc_style = t.doc_style;",
+      '    if (!("terminated" in t)) {',
+      ...indent(indent(commentArm(line))),
+      "    } else {",
+      ...indent(indent(commentArm(blockComment))),
+      "    }",
+      "}",
       'else if (typeof t !== "number") {',
       ...indent(payload(data.pattern,data.value)),
       "} else {",
@@ -203,7 +275,9 @@ export function renderCursor(tokens:string[],ctx:Context) {
     return [statement(body.slice(0,loop-1)),"for (;;) {",...indent(lines),"}"];
   }
 
-  function method(body:string[]) {
+  function method(name:string,body:string[]) {
+    if (name==="cook_doc_comment") return cookDoc(body);
+    if (name==="report_unterminated_block_comment") return unterminated(body);
     if (top(body,"loop")<body.length) return dispatch(body);
     if (body[0]==="match") {
       const arms=matchArms(inner(body,top(body,"{")));
@@ -228,9 +302,11 @@ export function renderCursor(tokens:string[],ctx:Context) {
   }
 
   const lines=[
-    'import { TokenKind as token, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "'+ctx.ast+'";',
+    'import { AttrStyle } from "'+ctx.astTypes+'";',
+    'import { TokenKind as token, CommentKind, IdentKind, Token, LitKind, type TokenKindValue, type LitKindValue } from "'+ctx.ast+'";',
     'import * as rustc_lexer from "'+ctx.lexer+'";',
-    'import { lookup, BytePos, Span, Symbol, Mode, utf8, type ParseSess, type str, type usize, type u32, type Option } from "'+ctx.compat+'";',
+    'import { DocStyle } from "'+ctx.lexer+'";',
+    'import { lookup, BytePos, Span, Symbol, Mode, utf8, diagnostics, Triple, type DiagCtxtHandle, type ParseSess, type str, type usize, type u32, type Option } from "'+ctx.compat+'";',
     "","export class "+name+" {",
     "    constructor("+fields(record.body).map(f=>"public "+f).join(", ")+") {}",
   ];
@@ -239,7 +315,7 @@ export function renderCursor(tokens:string[],ctx:Context) {
     requireShape(methods[i]==="fn",methods.slice(i));
     const start=top(methods,"{",i);
     lines.push("","    "+signature(methods.slice(i,start))+" {","        const self = this;",
-      ...indent(indent(method(inner(methods,start)))),"    }");
+      ...indent(indent(method(methods[i+1],inner(methods,start)))),"    }");
     i=groupEnd(methods,start);
   }
   const fn=item(tokens,"fn","nfc_normalize");

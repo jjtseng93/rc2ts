@@ -1,7 +1,7 @@
-import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrKind, AttrStyle, AttrId,
+import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,
     unit, variant, arg, ret, marked, Variant, entry, PatKind,
     GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "../../../src/ast";
-import { Delimiter, Lit } from "./token.partial";
+import { CommentKind, Delimiter, Lit } from "./token.partial";
 import { DelimSpan, TokenStream } from "./tokenstream.partial";
 const kw = { PathRoot: "{{root}}" };
 
@@ -133,6 +133,9 @@ export const Safety = {
 };
 export type Safety = Variant<typeof Safety>;
 
+export type AttrKind = Pair<CommentKind, Symbol>;
+export const AttrKind = { DocComment: pair<CommentKind, Symbol>() };
+
 export type LitKind = Pair<Symbol, StrStyle>;
 export const LitKind = { Str: pair<Symbol, StrStyle>() };
 
@@ -165,6 +168,11 @@ export const ItemKind = {
     Fn: entry<Box<Fn>>()("Fn"),
 };
 export type ItemKind = Variant<typeof ItemKind>;
+
+export enum AttrStyle {
+    Outer,
+    Inner,
+}
 
 export enum Extern {
     None,

@@ -13,16 +13,20 @@ declare const opaque: unique symbol;
 type Opaque<T> = {readonly [opaque]: T};
 export type MetaVarKind = Opaque<"MetaVarKind">;
 export type ErrorGuaranteed = Opaque<"ErrorGuaranteed">;
-export type AttrStyle = Opaque<"AttrStyle">;
+export type {AttrStyle} from "../output/rustc_ast/src/ast.partial";
 
 // Keep tuple positions in separate slots so native code doesn't need to
 // bounds-check a heterogeneous array. Unit variants remain numeric.
-type Fields<T> = T extends [infer A] ? {value:A}
+// Distinct field names keep triples out of identifier/lifetime pair matches.
+export class Triple<K,A,B,C> {
+  constructor(readonly tag:K, readonly left:A, readonly middle:B, readonly right:C) {}
+}
+type Fields<K,T> = T extends [infer A] ? {value:A}
   : T extends [infer A,infer B] ? {first:A; second:B}
-  : T extends [infer A,infer B,infer C] ? {first:A; second:B; third:C}
+  : T extends [infer A,infer B,infer C] ? Triple<K,A,B,C>
   : never;
 export type Tuple<T,F extends Partial<Record<keyof T,readonly unknown[]>>> = {
-  [K in keyof T]: K extends keyof F ? {tag:T[K]} & Fields<F[K]> : T[K]
+  [K in keyof T]: K extends keyof F ? {tag:T[K]} & Fields<T[K],F[K]> : T[K]
 }[keyof T];
 
 import { Chars, u32 } from "./compat";
@@ -72,8 +76,26 @@ class IdentError {
   emit() { this.diagnostics.push(this.error); }
 }
 
+export type DiagCtxtHandle=ParseSess;
+class FatalDiagnostic {
+  private prefix="";
+  constructor(readonly span:Span,readonly message:string){}
+  code(code:string){this.prefix=code+": ";}
+  emit_fatal():never{throw SyntaxError(this.prefix+this.message+" at byte "+this.span.lo);}
+}
+
+export const diagnostics={
+  CrDocComment(span:Span,block:boolean){
+    return {span,message:"bare CR not allowed in "+(block?"block ":"")+"doc-comment"};
+  },
+};
+
 export class ParseSess {
   dcx(){return this;}
+  struct_span_fatal(span:Span,message:string){return new FatalDiagnostic(span,message);}
+  emit_err(diag:{span:Span,message:string}):never{
+    return this.struct_span_fatal(diag.span,diag.message).emit_fatal();
+  }
   create_err(diag:{span:Span,message:string}){return new SyntaxError(diag.message+" at "+diag.span.lo);}
   private readonly map=new SourceMap();
   source_map() { return this.map; }
@@ -108,7 +130,10 @@ export { cases, Some, None } from "./compat";
 type Tagged = number | { tag:number };
 export function tag<T extends Tagged>(kind:T):T extends number ? T : T extends {tag:infer N} ? N : never;
 export function tag(kind:Tagged) {
-  return typeof kind==="number" ? kind : kind.tag;
+  if (typeof kind==="number") return kind;
+  // Bun Native AOT needs separate reads for triples and the smaller records.
+  if (kind instanceof Triple) return kind.tag;
+  return kind.tag;
 }
 
 // A list of unit conversions, a unary payload forwarded unchanged, then
@@ -119,7 +144,7 @@ export function match<T extends Tagged, const P extends readonly (number|null)[]
 ):Outputs<P>|{tag:C;value:Extract<T,{tag:B;value:unknown}>["value"]}|null {
   if (typeof kind==="number") {
     for (let i=0;i<pairs.length;i+=2) if (kind===pairs[i]) return pairs[i+1] as Outputs<P>;
-  } else if (typeof kind==="object" && kind.tag===from && "value" in kind) {
+  } else if (typeof kind==="object" && "value" in kind && kind.tag===from) {
     return {tag:to,value:kind.value as Extract<T,{tag:B;value:unknown}>["value"]};
   }
   return fallback;
@@ -227,9 +252,11 @@ export function token_eq(a:Tagged,b:Tagged):boolean {
   if(typeof b==="number") return false;
   if(a===b)return true;
   if(typeof a!=="object" || typeof b!=="object" || a.tag!==b.tag) return false;
+  if(a instanceof Triple && b instanceof Triple)
+    return a.left===b.left && a.middle===b.middle && a.right===b.right;
   if("first" in a && "first" in b && "second" in a && "second" in b) {
     const same=a.first===b.first || (a.first instanceof Ident && b.first instanceof Ident && a.first.name===b.first.name);
-    return same && a.second===b.second && ("third" in a ? "third" in b && a.third===b.third : !("third" in b));
+    return same && a.second===b.second;
   }
   if(!("value" in a) || !("value" in b)) return false;
   const x=a.value,y=b.value;

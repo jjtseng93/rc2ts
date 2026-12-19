@@ -2,10 +2,11 @@ import {expect,test} from "bun:test";
 import { parseFragment,parseSource } from "../src/parse-fragment";
 import { renderCursor } from "../src/cursor-methods";
 import { rustTokens } from "../src/rust";
-import { ParseSess,utf8,type Span } from "../src/parse-compat";
+import { ParseSess,Triple,token_eq,utf8,type Span } from "../src/parse-compat";
 import { Lexer } from "../output/rustc_parse/src/lexer/mod.partial";
 import { Cursor,FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
-import { TokenKind as K,Token,IdentKind,LitKind,type TokenKindValue } from "../output/rustc_ast/src/token.partial";
+import { TokenKind as K,Token,IdentKind,LitKind,CommentKind,type TokenKindValue } from "../output/rustc_ast/src/token.partial";
+import { AttrStyle } from "../output/rustc_ast/src/ast.partial";
 
 function lexer(text:string,override:Span|null=null) {
   return new Lexer(new ParseSess(),8,8,text,Cursor.new(text,FrontmatterAllowed.Yes),override);
@@ -16,12 +17,46 @@ test("regenerate the parser lexer and follow modified upstream arms and prefix l
   expect(await Bun.file(target).text()).toBe(ts);
   const text=await Bun.file(import.meta.dir+"/../compiler/rustc_parse/src/lexer/mod.rs").text();
   const edited=text.replace("TokenKind::Semi => token::Semi","TokenKind::Semi => token::Comma")
+    .replace("content_start = start + BytePos(3)","content_start = start + BytePos(4)")
     .replace("token::Str, Mode::Str, start, end, 1, 1","token::Str, Mode::Str, start, end, 2, 1");
   const changed=renderCursor(parseSource(rustTokens(edited)),{
-    ast:"ast",lexer:"lexer",compat:"compat",variant:path=>["Str","Err"].includes(path.at(-1)!)?"LitKind":"TokenKind",
+    ast:"ast",astTypes:"astTypes",lexer:"lexer",compat:"compat",variant:path=>["Str","Err"].includes(path.at(-1)!)?"LitKind":"TokenKind",
   });
   expect(changed).toContain("rustc_lexer.TokenKind.Semi, token.Comma,");
   expect(changed).toContain("self.cook_quoted(LitKind.Str, Mode.Str, start, end, 2, 1)");
+  expect(changed).toContain("content_start = start + BytePos(4)");
+});
+
+test("ordinary comments are whitespace while doc tokens keep exact UTF-8 text and spans",()=>{
+  const text=" 中文👩🏽‍💻🇹🇼e\u0301 /* nested */ ";
+  for(const [open,close,kind,style] of [
+    ["///","",CommentKind.Line,AttrStyle.Outer],["//!","",CommentKind.Line,AttrStyle.Inner],
+    ["/**","*/",CommentKind.Block,AttrStyle.Outer],["/*!","*/",CommentKind.Block,AttrStyle.Inner],
+  ] as const){
+    const before="/*"+text+"*/////"+text+"\n",doc=open+text+close;
+    const lo=8+Buffer.byteLength(before),hi=lo+Buffer.byteLength(doc);
+    const input=lexer(before+doc+(close?"":"\n")+"+");
+    const {tok,space}=input.next_token_from_cursor();
+    expect(space).toBeTrue();
+    expect(tok.span).toEqual({lo,hi});
+    expect(tok.kind).toEqual(new Triple(K.DocComment,kind,style,text));
+    expect(token_eq(tok.kind,new Triple(K.DocComment,kind,style,text))).toBeTrue();
+    expect(token_eq(tok.kind,new Triple(K.DocComment,kind,style,text.normalize()))).toBeFalse();
+    expect(input.next_token_from_cursor()).toEqual({tok:Token.new(K.Plus,{lo:hi+(close?0:1),hi:hi+(close?1:2)}),space:!close});
+  }
+  expect(lexer("/**/ /***/ // 文末🦀").next_token_from_cursor()).toMatchObject({tok:{kind:K.Eof},space:true});
+});
+
+test("comment diagnostics point to the byte of the opening slash or bare CR",()=>{
+  const prefix="// 臺灣🧑‍🚀\n";
+  for(const open of ["/*","/**","/*!"]){
+    const message="E0758: unterminated block "+(open==="/*"?"":"doc-")+"comment at byte ";
+    expect(()=>lexer(prefix+open+" 👨‍👩‍👧 /* nested */").next_token_from_cursor()).toThrow(message+(8+Buffer.byteLength(prefix)));
+  }
+  for(const open of ["///","//!","/**","/*!"]){
+    const start=prefix+open+"字👩🏽‍💻e\u0301";
+    expect(()=>lexer(start+"\r here */").next_token_from_cursor()).toThrow("at byte "+(8+Buffer.byteLength(start)));
+  }
 });
 
 test("rustc_parse consumes all non-whitespace tokens and their absolute byte spans",async()=>{

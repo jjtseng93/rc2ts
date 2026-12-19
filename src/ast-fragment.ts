@@ -89,13 +89,13 @@ function dataEnum(name:string,body:Tokens) {
     return ["export type StrStyle = Option<u8>;","export const StrStyle = { Cooked: null, Raw: (n: u8) => n };",""];
   }
   // A single selected tuple variant needs no runtime discriminant.
-  if(name==="LitKind" && parts(body).length===1){
-    const [p]=parts(body),ty=p.slice(2,-1).join("").replace(",",", ");
-    check(p[1]==="(" && parts(p.slice(2,-1)).length===2,p);
+  const variants=parts(body),[p]=variants;
+  if(variants.length===1 && p[1]==="(" && groupEnd(p,1)===p.length && parts(p.slice(2,-1)).length===2){
+    const ty=p.slice(2,-1).join("").replace(",",", ");
     return ["export type "+name+" = Pair<"+ty+">;",
       "export const "+name+" = { "+p[0]+": pair<"+ty+">() };",""];
   }
-  const fields=parts(body).map(p=>{
+  const fields=variants.map(p=>{
     const tag=JSON.stringify(p[0]);
     if(p.length===1) return "    "+p[0]+": unit("+tag+"),";
     check(p[1]==="(" && groupEnd(p,1)===p.length,p);
@@ -149,13 +149,13 @@ export async function astFragment(input?:string) {
   const rootName=symbols(rustTokens(await Bun.file(sym.file).text())).get("kw.PathRoot");
   check(rootName,["PathRoot"]);
   const t=rustTokens(input??await Bun.file(file).text());
-  const source=["pub use crate::format::*;pub use rustc_span::AttrId;use rustc_span::{Ident,Span,Symbol,kw};use thin_vec::{ThinVec,thin_vec};use crate::token::Delimiter;",
+  const source=["pub use crate::format::*;pub use rustc_span::AttrId;use rustc_span::{Ident,Span,Symbol,kw};use thin_vec::{ThinVec,thin_vec};use crate::token::{CommentKind,Delimiter};",
     "use crate::tokenstream::{DelimSpan,LazyTokenStream,TokenStream};pub use crate::node_id::{DUMMY_NODE_ID,NodeId};"];
   const out=[
-    'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrKind, AttrStyle, AttrId,',
+    'import { Ident, Span, ThinVec, thin_vec, Box, Option, bool, NodeId, DUMMY_NODE_ID, LazyTokenStream, GenericArgs, RestrictionKind, AttrId,',
     '    unit, variant, arg, ret, marked, Variant, entry, PatKind,',
     '    GenericParamKind, GenericBounds, WherePredicateKind, LocalKind, dual, call, unary, mac, lit, fmt, expr, Pair, pair, Symbol, FormatArgs, usize, u8 } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
-    'import { Delimiter, Lit } from "'+path("Delimiter")+'";',
+    'import { CommentKind, Delimiter, Lit } from "'+path("Delimiter")+'";',
     'import { DelimSpan, TokenStream } from "'+path("TokenStream")+'";',
     'const kw = { PathRoot: '+rootName+' };',"",
   ];
@@ -209,7 +209,7 @@ export async function astFragment(input?:string) {
     })),"");
     else out.push(...dataEnum(name,def.body));
   }
-  for(const [name,tags] of [["LitKind",["Str"]],["ExprKind",["Array","Call","MethodCall","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder"]],["ItemKind",["Fn"]]] as const) {
+  for(const [name,tags] of [["AttrKind",["DocComment"]],["LitKind",["Str"]],["ExprKind",["Array","Call","MethodCall","Unary","Tup","Lit","Block","Path","MacCall","Paren","FormatArgs"]],["TyKind",["Never","Tup","Paren","Infer","FnPtr","UnsafeBinder"]],["ItemKind",["Fn"]]] as const) {
     const def=item(t,"enum",name);
     const selected=new Set<string>(tags);
     const kinds=parts(def.body).filter(p=>selected.delete(p[0])).flatMap(p=>[...p,","]);
@@ -218,7 +218,7 @@ export async function astFragment(input?:string) {
     out.push(...dataEnum(name,kinds));
   }
   // Only fieldless variants are reachable in unqualified free functions.
-  for(const name of ["Extern","VisibilityKind","Defaultness"]) {
+  for(const name of ["AttrStyle","Extern","VisibilityKind","Defaultness"]) {
     const def=item(t,"enum",name);
     const variants=parts(def.body).filter(p=>p.length===1);
     check(variants.length>0,def.body);
