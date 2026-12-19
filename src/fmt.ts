@@ -2,7 +2,7 @@ import {FormatTrait} from "../output/rustc_ast/src/format.partial";
 import type {SBuilder} from "../output/rustc_codegen_llvm/src/builder.partial";
 import {OperandRef} from "./codegen-value";
 import {Immediate,emitValue,IntPredicate,RealPredicate} from "./llvm-scalar";
-import {Arguments,Options} from "./fmt-arguments";
+import {Arguments,Options,formatter} from "./fmt-arguments";
 import {floatRuntime} from "./fmt-float";
 import {digits,padding,strPrefix} from "./fmt-runtime";
 
@@ -98,28 +98,22 @@ class Output{
     this.write(o,true,prefix,body);
   }
   private argument(v:OperandRef,trait:number,o:Options,lo:number){
-    const scalar=v.layout.scalar;
-    const display=trait===FormatTrait.Display || trait===FormatTrait.Debug;
-    if(scalar.integer() && (display || trait===FormatTrait.LowerHex || trait===FormatTrait.UpperHex ||
-        trait===FormatTrait.Octal || trait===FormatTrait.Binary)){
+    const kind=formatter(v.layout.ty,trait,lo);
+    if(kind==="Integer"){
       if(trait===FormatTrait.Debug && o.debug_hex())trait=o.debug_hex()===1?FormatTrait.LowerHex:FormatTrait.UpperHex;
       this.integer(v,trait,o);
       return;
     }
-    if(scalar.floating() && (display || trait===FormatTrait.LowerExp || trait===FormatTrait.UpperExp)){
+    if(kind==="Float"){
       this.floating(v,trait,o);
       return;
     }
-    if(v.layout.is_bool() && display){
+    if(kind==="Bool"){
       const body=this.select(v.immediate(),this.string("true"),this.string("false"));
       this.text(body,o);
       return;
     }
-    if(v.layout.ty==="&str" && trait===FormatTrait.Display){
-      this.text(v.immediate().text,o);
-      return;
-    }
-    throw SyntaxError("E0277: unsupported format for "+v.layout.ty+" at byte "+lo);
+    this.text(v.immediate().text,o);
   }
   write_fmt(value:OperandRef){
     const template=value.val.template;

@@ -4950,3 +4950,9 @@ Linux ARM64 上，兩個探針的 JIT 與原生執行結果分別相同，兩者
 擴大整數運算的差異測試後，Linux ARM64 的 Clang 19 在 -O0 會把 `llvm.smul.with.overflow.i128` 交給 `__muloti4`，預設 libgcc 沒有這個符號。保留上游 `checked_binop` 和 `call_intrinsic`，在 [LLVM 文字介面](src/llvm-scalar.ts) 將這個 intrinsic 展為兩個符號延伸、完整的 i256 乘積及截斷後的符號延伸比對，仍回傳 `{ i128, i1 }`。兩個 i128 的乘積都可用有號 i256 表示。其他寬度和運算沿用原路徑。
 
 ARM64 和 x64 以 Clang 19 的 -O0、-O1、-O2、-O3、-Os、-Oz 分別檢查乘法物件檔，這段程式碼都無外部符號。實際編譯測試包含乘積為 i128 最小值、相鄰範圍和執行期溢位。Linux PRoot 與原生 Termux 均可連結，執行期溢位會印出乘法診斷並以 101 結束。整合入口及 LLVM builder AOT 均為 0 causes。另以預設和 -O 比對各寬度的算術、位移、位元、比較、複合賦值及布林運算，六組輸出均與官方 rustc 相同。
+
+## Phase 2 · 在 MIR 前檢查基本格式型別
+
+`println!("{b:x}")` 的 `b` 若為布林，原本只有輸出 LLVM 時會失敗，且缺少 placeholder span 時指向 byte 0。已讓 HIR 型別推導完成後的檢查及目標端格式化共用暫用標準庫的格式支援表。依 `Arguments::new` 的樣板查詢每個引數和 trait 配對，缺少 placeholder span 時採用原引數的 UTF-8 位元組位置。只要求 MIR 也會診斷。Rust 合法但相容層尚未實作的格式會顯示 unsupported，型別不符時回報 E0277。這張表只涵蓋目前支援的型別，通用 trait 選擇留到 Phase 5。
+
+初版有 5 個 AOT causes。固定位置的樣板及 tuple 透過索引讀取，先確認字面值為 Scalar。動態位置的引數仍以 at 取得。錯誤訊息取數字列舉的反向對映，改用 Object.values 後，THIR、MIR、編譯核心與 driver 都回到 0 causes。21 項測試通過。原生 driver 收到含 emoji 的不合法格式引數時指向 byte 52，回傳 1。

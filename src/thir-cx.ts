@@ -1,4 +1,7 @@
 import {LateContext} from "./lint";
+import {formatter} from "./fmt-arguments";
+import {Scalar} from "./ast";
+import {ByteSymbol} from "./format-bytes";
 import type {Expectation,CallArgs,Ty as InferredTy} from "./typeck";
 import {TypeLimits} from "../output/rustc_lint/src/types.partial";
 import {FnCtxt} from "../output/rustc_hir_typeck/src/fallback.partial";
@@ -24,12 +27,31 @@ export class TypeckResults extends FnCtxt {
   private readonly lintNodes:Expr<unknown>[]=[];
   check_expr_with_expectation_and_args(expr:Expr<unknown>,expected:Expectation,args:CallArgs|null):InferredTy{
     const tag=expr.kind.tag;
-    if(tag==="Lit" || tag==="Unary" || tag==="Binary")this.lintNodes.push(expr);
+    if(tag==="Lit" || tag==="Unary" || tag==="Binary" || tag==="Call")this.lintNodes.push(expr);
     return super.check_expr_with_expectation_and_args(expr,expected,args);
+  }
+  private check_format_args(expr:Expr<unknown>){
+    const k=expr.kind;
+    if(k.tag!=="Call" || this.expr_ty(k.callee)!=="core::fmt::Arguments::new")return;
+    const template=k.args[0]?.kind,values=k.args[1]?.kind;
+    if(template?.tag!=="Lit" || !(template.literal.node instanceof Scalar) ||
+       template.literal.node.tag!=="ByteStr" || values?.tag!=="Tup")
+      throw TypeError("expected a format template and its arguments");
+    const data=template.literal.node.first;
+    if(!(data instanceof ByteSymbol))throw TypeError("expected a format template");
+    for(const arg of data.arguments_){
+      const value=values.tuple.at(Number(arg.index));
+      if(!value)throw RangeError("missing formatting argument");
+      formatter(this.expr_ty(value),arg.ty,arg.span?.lo??value.span.lo);
+    }
   }
   check_limits(){
     const pass=TypeLimits.new(),cx=new LateContext(this);
     for(const e of this.lintNodes){
+      if(e.kind.tag==="Call"){
+        this.check_format_args(e);
+        continue;
+      }
       TypeLimits.check_expr(pass,cx,e);
       if(e.kind.tag==="Lit")TypeLimits.check_lit(pass,cx,e.hir_id,e.kind.literal,false);
     }

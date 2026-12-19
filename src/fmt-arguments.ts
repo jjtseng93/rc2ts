@@ -1,4 +1,24 @@
 import {ArgumentRef,ByteSymbol} from "./format-bytes";
+import {FormatTrait} from "../output/rustc_ast/src/format.partial";
+import {scalarType} from "./scalar";
+
+// The temporary sysroot has a fixed set of formatting implementations.
+// Use the same selection after inference and when emitting a format call.
+export function formatter(ty:string,trait:number,lo:number){
+  const scalar=scalarType(ty);
+  const display=trait===FormatTrait.Display || trait===FormatTrait.Debug;
+  const exp=trait===FormatTrait.LowerExp || trait===FormatTrait.UpperExp;
+  if(scalar.integer() && (display || trait===FormatTrait.LowerHex || trait===FormatTrait.UpperHex ||
+      trait===FormatTrait.Octal || trait===FormatTrait.Binary))return "Integer";
+  if(scalar.floating() && (display || exp))return "Float";
+  if(ty==="bool" && display)return "Bool";
+  if(ty==="&str" && trait===FormatTrait.Display)return "Str";
+  // Numeric enum reverse mappings occupy the leading integer keys.
+  const name=Object.values(FormatTrait).at(trait);
+  if((ty==="&str" && (trait===FormatTrait.Debug || trait===FormatTrait.Pointer)) || (scalar.integer() && exp))
+    throw SyntaxError("unsupported format "+name+" for "+ty+" at byte "+lo);
+  throw SyntaxError("E0277: the trait "+name+" is not implemented for "+ty+" at byte "+lo);
+}
 
 // The wire format is emitted in rustc_ast_lowering/src/format.rs. All byte
 // lengths count UTF-8, even for multibyte fill characters and embedded NULs.

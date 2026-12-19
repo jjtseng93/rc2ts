@@ -62,6 +62,9 @@ test("shadowing, delayed initialization, compound assignment, wildcard evaluatio
   expect(statements.filter(k=>k.tag==="StorageDead").map(k=>k.data)).toEqual([x,b,a]);
   expect(statements.some(k=>k.tag==="Assign" && k.data[0].local===x && k.data[1].tag==="BinaryOp" && k.data[1].op===BinOp.Gt)).toBe(true);
 });
+test("an invalid format trait fails analysis even when codegen is not requested",async()=>{
+  await expect(build('let x=true;println!("{x:x}");')).rejects.toThrow("E0277");
+});
 test("logical operators branch around RHS checks and converge at the same destination",async()=>{
   for(const op of ["&&","||"]){
     const {basic_blocks}=await build(`let z=0;let a=${op==="||"} ${op} (1/z>0);`);

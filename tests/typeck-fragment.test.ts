@@ -46,6 +46,16 @@ test("fallback resolves unsuffixed integers and floats after checking all uses",
   expect(await check("let x:_=true; let y:_=25;")).toEqual(["bool","i32"]);
 });
 
+test("formatter requirements use inferred types and the argument's UTF-8 offset",async()=>{
+  const prefix='/* 🦀 */ println!("👩🏽‍💻 {:x}", ';
+  const lo=Buffer.byteLength("fn main() { "+prefix);
+  await expect(check(prefix+'true);')).rejects.toThrow("LowerHex is not implemented for bool at byte "+lo);
+  await expect(check('let x=1.0; println!("{x} {x:b}");')).rejects.toThrow("Binary is not implemented for f64");
+  await expect(check('let x=false;println!("{x:e}");')).rejects.toThrow("E0277");
+  await expect(check('println!("{:?}","str");')).rejects.toThrow("unsupported format Debug");
+  expect(await check('let x=2; println!("{x:b} {x:?}"); let y:u8=x;')).toEqual(["u8","()","u8"]);
+});
+
 test("operators preserve widths, constrain operands and return booleans or unit",async()=>{
   expect(await check('let mut 數=0x7f_i8; 數=-1; 數+=3; 數<<=2u32; let a=!(數 > -2) || true; println!("{數} {a}");'))
     .toEqual(["i8","()","()","()","bool","()"]);
