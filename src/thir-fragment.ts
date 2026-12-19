@@ -66,7 +66,7 @@ export async function thirFragment(input?:string){
   source.push(select(t,"pub struct LocalVarId(pub HirId);").join(" "));
   out.push("export type LocalVarId = HirId;","");
   record("Expr");
-  enumeration("ExprKind",["Scope","Call","Binary","LogicalOp","Unary","Block","Assign","AssignOp","VarRef","Tuple","Literal","ZstLiteral"]);
+  enumeration("ExprKind",["Scope","If","Loop","Break","Continue","Return","Call","Binary","LogicalOp","Unary","Block","Assign","AssignOp","VarRef","Tuple","Literal","ZstLiteral"]);
   const alias=top(t,"UserTy"),end=top(t,";",alias);
   check(t[alias-1]==="type" && t[alias+5]==="=",t.slice(alias-1,end));
   source.push(t.slice(alias-1,end+1).join(" "));

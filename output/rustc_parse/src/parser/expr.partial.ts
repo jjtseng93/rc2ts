@@ -1,4 +1,4 @@
-import { AttrVec, BlockCheckMode, Label, Option, BlockParser, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, Lit, LitKind, kw, literal, TokenType, Trailing, SeqSep, AssocOp, Fixity, Bound, ExprPrecedence, Spanned, respan, BinOp, AssignOp, bin_is_comparison, tag, Unary, UnOp, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement } from "../../../../src/expr";
+import { AttrVec, BlockCheckMode, Label, Option, BlockParser, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, Lit, LitKind, kw, literal, TokenType, Trailing, SeqSep, AssocOp, Fixity, Bound, ExprPrecedence, Spanned, respan, BinOp, AssignOp, bin_is_comparison, tag, Unary, UnOp, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement, control } from "../../../../src/expr";
 
 export interface Parser extends BlockParser {}
 export class Parser extends Base {
@@ -129,6 +129,13 @@ export class Parser extends Base {
         let lo = self.token.span;
         if (literal(self.token.kind)) return self.parse_expr_lit();
         if (self.check(exp.OpenParen)) return self.parse_expr_tuple_parens();
+        if (self.eat_keyword(exp.If)) return control.parse_expr_if(self, lo);
+        if (self.eat_keyword(exp.While)) return control.parse_expr_while(self, lo);
+        if (self.eat_keyword(exp.Loop)) return control.parse_expr_loop(self, lo);
+        if (self.eat_keyword(exp.Match)) return control.parse_expr_match(self, lo);
+        if (self.eat_keyword(exp.Return)) return control.parse_expr_return(self, lo);
+        if (self.eat_keyword(exp.Continue)) return control.parse_expr_continue(self, lo);
+        if (self.eat_keyword(exp.Break)) return control.parse_expr_break(self, lo);
         if (self.check(exp.OpenBrace)) {
             return self.parse_expr_block(null, lo, BlockCheckMode.Default);
         }

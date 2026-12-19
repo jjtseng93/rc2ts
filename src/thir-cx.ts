@@ -1,4 +1,4 @@
-import {FnSig,Ty as CheckedTy} from "./typeck";
+import {Local,FnSig,Ty as CheckedTy} from "./typeck";
 import {LateContext} from "./lint";
 import {formatter} from "./fmt-arguments";
 import {Scalar} from "./ast";
@@ -8,11 +8,13 @@ import {TypeLimits} from "../output/rustc_lint/src/types.partial";
 import {FnCtxt} from "../output/rustc_hir_typeck/src/fallback.partial";
 import {Signature} from "./scalar";
 import type {LoweredFunction} from "./driver";
-import type {Expr} from "./lowering-hir";
+import type {Expr,Block} from "./lowering-hir";
+import {Definition} from "./lowering";
 import type {Res} from "./hir";
 import type {HirId} from "./lowering-hir";
 import type {LocalDefId} from "./hir-id";
 export * as hir from "./lowering-hir";
+import {region} from "./thir";
 export {region,type Ty,type Box,type HirId,ty,type CanonicalUserTypeAnnotation,BinOp,UnOp,AssignOp} from "./thir";
 export {Span} from "./parse-compat";
 export {BindingPat} from "./hir";
@@ -23,14 +25,124 @@ export type {Res} from "./hir";
 export type {Option,bool} from "./compat";
 export * from "../output/rustc_middle/src/thir.partial";
 
+class BranchState {
+  readonly before:boolean;
+  left=false;
+  constructor(readonly local:Local){this.before=local.initialized;}
+}
+class LoopType {
+  exits=false;
+  constructor(readonly ty:CheckedTy,readonly conditional:boolean,readonly label:HirId){}
+}
 export class TypeckResults extends FnCtxt {
+  private readonly labels=new Map<number,HirId>();
+  isFlow(name:string){return name.startsWith("$") && name!=="$unreachable";}
+  control(id:HirId,name:string,args:readonly ExprId[]):Kind<unknown>{
+    const target=this.labels.get(id.local_id.index())??id;
+    const label=region.Scope({local_id:target.local_id,data:region.ScopeData.Node});
+    switch(name){
+      case "$if":return expression("If" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,label,args[0],args[1],args[2]??null);
+      case "$while":case "$loop":return expression("Loop" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,args[0]);
+      case "$return":return expression("Return" as const,null,args[0]??null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null);
+      case "$continue":return expression("Continue" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,label);
+      case "$break":return expression("Break" as const,null,args[0]??null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,label);
+      default:throw SyntaxError("unknown flow "+name);
+    }
+  }
+  private readonly loops:LoopType[]=[];
+  private readonly diverges=new Set<number>();
+  private snapshot(){
+    const state:BranchState[]=[];
+    for(const local of this.locals.values()){
+      if(!(local instanceof Local))throw TypeError();
+      state.push(new BranchState(local));
+    }
+    return state;
+  }
+  private restore(state:BranchState[]){
+    for(const v of state){
+      v.left=v.local.initialized;
+      v.local.initialized=v.before;
+    }
+  }
+  check_expr_block(blk:Block<unknown>,expected:Expectation):CheckedTy{
+    if(!blk.expr && blk.stmts.length){
+      for(const stmt of blk.stmts)this.check_stmt(stmt);
+      const k=blk.stmts[blk.stmts.length-1].kind;
+      const diverges=(k.tag==="Semi" || k.tag==="Expr") && this.diverges.has(k.statement.hir_id.local_id.index());
+      const ty=diverges?expected.to_option(this)??this.tcx.types.unit:this.tcx.types.unit;
+      if(diverges)this.diverges.add(blk.hir_id.local_id.index());
+      this.write_ty(blk.hir_id,ty);
+      return ty;
+    }
+    const ty=super.check_expr_block(blk,expected);
+    if(blk.expr && this.diverges.has(blk.expr.hir_id.local_id.index()))this.diverges.add(blk.hir_id.local_id.index());
+    return ty;
+  }
+  check_expr_call(call:Expr<unknown>,callee:Expr<unknown>,args:readonly Expr<unknown>[],expected:Expectation):CheckedTy{
+    const k=callee.kind;
+    const res=k.tag==="Path" && k.path.tag==="Resolved"?k.path.resolved.res:null;
+    if(!(res instanceof Definition) || !res.id.startsWith("$"))return super.check_expr_call(call,callee,args,expected);
+    this.check_expr(callee);
+    const id=res.id,unit=this.tcx.types.unit;
+    if(id==="$if"){
+      this.check_expr_has_type_or_error(args[0],this.tcx.types.bool);
+      const state=this.snapshot();
+      const ty=args.length===2?unit:expected.coercion_target_type(this,call.span);
+      this.check_expr_has_type_or_error(args[1],ty);
+      const a=this.diverges.has(args[1].hir_id.local_id.index());
+      this.restore(state);
+      if(args.length===3)this.check_expr_has_type_or_error(args[2],ty);
+      const b=args.length===3 && this.diverges.has(args[2].hir_id.local_id.index());
+      if(a && b){
+        this.diverges.add(call.hir_id.local_id.index());
+        if(ty.is_ty_var())ty.unify(call.span,unit);
+      }
+      for(const v of state)v.local.initialized=(a || v.left) && (b || v.local.initialized);
+      return ty;
+    }
+    if(id==="$while" || id==="$loop"){
+      const conditional=id==="$while";
+      const state=this.snapshot();
+      const ty=conditional?unit:expected.coercion_target_type(this,call.span);
+      const frame=new LoopType(ty,conditional,call.hir_id);
+      this.loops.push(frame);
+      this.check_expr_has_type_or_error(args[0],unit);
+      this.loops.pop();
+      this.restore(state);
+      if(!conditional && !frame.exits){
+        this.diverges.add(call.hir_id.local_id.index());
+        if(ty.is_ty_var())ty.unify(call.span,unit);
+      }
+      return ty;
+    }
+    if(id==="$break" || id==="$continue"){
+      const frame=this.loops.at(-1);
+      if(!(frame instanceof LoopType))throw SyntaxError("E0268: "+id.slice(1)+" outside of a loop");
+      this.labels.set(call.hir_id.local_id.index(),frame.label);
+      if(id==="$break"){
+        frame.exits=true;
+        if(args.length && frame.conditional)throw SyntaxError("E0571: break with value from while");
+        if(args.length)this.check_expr_has_type_or_error(args[0],frame.ty);
+        else this.demand_suptype(call.span,frame.ty,unit);
+      }
+    }else if(id==="$return"){
+      const output=new CheckedTy(this.signature.output);
+      if(args.length)this.check_expr_has_type_or_error(args[0],output);
+      else this.demand_suptype(call.span,output,unit);
+    }else if(id!=="$unreachable")throw SyntaxError("unknown control expression");
+    this.diverges.add(call.hir_id.local_id.index());
+    return expected.to_option(this)??unit;
+  }
   // Preserve HIR preorder for TypeLimits. Check the final type of a literal
   // only after the uses of its binding and numeric fallback are known.
   private readonly lintNodes:Expr<unknown>[]=[];
   check_expr_with_expectation_and_args(expr:Expr<unknown>,expected:Expectation,args:CallArgs|null):InferredTy{
     const tag=expr.kind.tag;
     if(tag==="Lit" || tag==="Unary" || tag==="Binary" || tag==="Call")this.lintNodes.push(expr);
-    return super.check_expr_with_expectation_and_args(expr,expected,args);
+    const ty=super.check_expr_with_expectation_and_args(expr,expected,args);
+    if(expr.kind.tag==="Block" && this.diverges.has(expr.kind.block.hir_id.local_id.index()))this.diverges.add(expr.hir_id.local_id.index());
+    return ty;
   }
   private check_format_args(expr:Expr<unknown>){
     const k=expr.kind;
@@ -135,10 +247,11 @@ export const StmtKind={
 export type ExprKind<tcx>=Kind<tcx>;
 type ExprData<T extends Kind<unknown>["tag"]>=Omit<Extract<Kind<unknown>,{tag:T}>,"tag">;
 // Use the same payload positions across all active variants for native inference.
-function expression<Tag,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R>(
-  tag:Tag,region_scope:A,value:B,hir_id:C,ty:D,fun:E,args:F,from_hir_call:G,fn_span:H,block:I,lit:J,neg:K,user_ty:L,id:M,op:N,lhs:O,rhs:P,arg:Q,fields:R
+function expression<Tag,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R,S=null,T=null,U=null,V=null,W=null,X=null>(
+  tag:Tag,region_scope:A,value:B,hir_id:C,ty:D,fun:E,args:F,from_hir_call:G,fn_span:H,block:I,lit:J,neg:K,user_ty:L,id:M,op:N,lhs:O,rhs:P,arg:Q,fields:R,
+  if_then_scope?:S,cond?:T,then?:U,else_opt?:V,body?:W,label?:X
 ){
-  return {tag,region_scope,value,hir_id,ty,fun,args,from_hir_call,fn_span,block,lit,neg,user_ty,id,op,lhs,rhs,arg,fields};
+  return {tag,region_scope,value,hir_id,ty,fun,args,from_hir_call,fn_span,block,lit,neg,user_ty,id,op,lhs,rhs,arg,fields,if_then_scope:if_then_scope!,cond:cond!,then:then!,else_opt:else_opt!,body:body!,label:label!};
 }
 export const ExprKind={
   Scope({region_scope,value,hir_id}:ExprData<"Scope">){

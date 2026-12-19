@@ -207,7 +207,8 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
       let label = "🚀成功";
       println!("{label:.1} {金額} {x:.2} {ok}");
     }`);
-    for(const source of ["arithmetic.rs","mixed.rs"]){
+    await Bun.write(join(other,"control_flow.rs"),Bun.file(resolve(import.meta.dir,"../examples/control_flow.rs")));
+    for(const source of ["arithmetic.rs","mixed.rs","control_flow.rs"]){
       for(const emit of ["--emit=mir=-","--emit=llvm-ir=-"]){
         expect(native(source,emit)).toBe(run(other,[source,emit]));
       }
@@ -239,7 +240,7 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
       const exe=Bun.spawnSync([join(other,"doc")]);
       expect(exe.exitCode).toBe(0);
       expect(exe.stdout.equals(js.stdout)).toBeTrue();
-      for(const [name,expected] of [["arithmetic","30\n"],["mixed","🚀 30 2.25 true\n"]]){
+      for(const [name,expected] of [["control_flow","fib(20) = 6765\ngcd(1071, 462) = 21\n"],["arithmetic","30\n"],["mixed","🚀 30 2.25 true\n"]]){
         const build=Bun.spawnSync([bin,name+".rs"],{cwd:other});
         if(build.exitCode)throw Error(build.stderr.toString());
         const result=Bun.spawnSync([join(other,name)]);

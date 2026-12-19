@@ -72,7 +72,7 @@ export async function asRvalueFragment(input?:string){
     "block.and(Rvalue::UnaryOp(op,arg))}",
     "ExprKind::Tuple{ref fields}=>{let fields:IndexVec<FieldIdx,_>=fields.into_iter().copied().map(|f|{unpack!(block=this.as_operand(block,scope,f,LocalInfo::Boring,NeedsTemporary::Maybe))}).collect();block.and(Rvalue::Aggregate(Box::new(AggregateKind::Tuple),fields))}",
     "ExprKind::Literal{..}","|ExprKind::ZstLiteral{..}","=>{let constant=this.as_constant(expr);block.and(Rvalue::Use(Operand::Constant(Box::new(constant)),WithRetag::Yes))}",
-    "ExprKind::Block{..}","|ExprKind::LogicalOp{..}|ExprKind::Call{..}","|ExprKind::VarRef{..}","=>{",
+    "ExprKind::Block{..}","|ExprKind::If{..}","|ExprKind::Loop{..}","|ExprKind::LogicalOp{..}|ExprKind::Call{..}","|ExprKind::VarRef{..}","|ExprKind::Break{..}|ExprKind::Continue{..}","|ExprKind::Return{..}","=>{",
     "let operand=unpack!(block=this.as_operand(block,scope,expr_id,LocalInfo::Boring,NeedsTemporary::No,));block.and(Rvalue::Use(operand,WithRetag::Yes))}","}"
   ],`let expr = this.thir.exprs.get(expr_id);
 let expr_span = expr.span;
@@ -110,7 +110,7 @@ switch (expr.kind.tag) {
         let constant = this.as_constant(expr);
         return BlockAnd.and(block, Rvalue.Use(Operand.Constant(constant), WithRetag.Yes));
     }
-    case "Block": case "LogicalOp": case "Call": case "VarRef": {
+    case "Block": case "If": case "Loop": case "Break": case "Continue": case "Return": case "LogicalOp": case "Call": case "VarRef": {
         let operand = unpack(b => block = b, this.as_operand(block, scope, expr_id, LocalInfo.Boring, NeedsTemporary.No));
         return BlockAnd.and(block, Rvalue.Use(operand, WithRetag.Yes));
     }

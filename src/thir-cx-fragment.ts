@@ -239,6 +239,10 @@ export abstract class ThirBuildCx<tcx> extends Base<tcx> {
                 let fun = expr.kind.callee;
                 let fn_ty = self.typeck_results.node_type(fun.hir_id);
                 let args = expr.kind.args.map(arg => self.mirror_expr(arg));
+                if (self.typeck_results.isFlow(fn_ty)) {
+                    kind = self.typeck_results.control(expr.hir_id, fn_ty, args);
+                    break;
+                }
                 kind = ExprKind.Call({ ty: fn_ty, fun: self.mirror_expr(fun), args,
                     from_hir_call: true, fn_span: expr.span });
                 break;

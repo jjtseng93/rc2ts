@@ -40,7 +40,30 @@ export const Category={
   of(kind:ExprKind<unknown>){return kind.tag==="Literal" || kind.tag==="ZstLiteral"?0:1;}
 };
 
+class LoopTarget<T>{constructor(readonly header:BasicBlock,readonly exit:BasicBlock,readonly dest:Place<T>){}}
 export abstract class BuilderBase<tcx>{
+  private readonly loops:LoopTarget<tcx>[]=[];
+  enterLoop(header:BasicBlock,exit:BasicBlock,dest:Place<tcx>){
+    this.loops.push(new LoopTarget(header,exit,dest));
+  }
+  leaveLoop(){this.loops.pop();}
+  unreachable(block:BasicBlock,info:SourceInfo){
+    this.cfg.terminate(block,info,TerminatorKind.Unreachable<tcx>());
+    return BlockAnd.unit(this.cfg.start_new_block());
+  }
+  exitScope(flow:Extract<ExprKind<tcx>,{tag:"Return"|"Break"|"Continue"}>,block:BasicBlock,info:SourceInfo){
+    if(flow.tag==="Return"){
+      if(flow.value!==null)block=this.expr_into_dest(Place.from(0),block,flow.value).block;
+      this.cfg.terminate(block,info,TerminatorKind.Return<tcx>());
+    }else{
+      const loop=this.loops.at(-1);
+      if(!(loop instanceof LoopTarget))throw SyntaxError("missing loop target");
+      if(flow.tag==="Break" && flow.value!==null)block=this.expr_into_dest(loop.dest,block,flow.value).block;
+      this.cfg.goto(block,info,flow.tag==="Continue"?loop.header:loop.exit);
+    }
+    // Keep building the remainder of the block without a predecessor.
+    return BlockAnd.unit(this.cfg.start_new_block());
+  }
   readonly block_context:number[]=[];
   readonly cfg=new CFG<tcx>();
   readonly local_decls:string[]=[];

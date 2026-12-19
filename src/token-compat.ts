@@ -35,6 +35,11 @@ import { Chars, u32 } from "./compat";
 export type { str, usize, u32 } from "./compat";
 export type BytePos = u32;
 export const BytePos = u32;
+function copySpan(lo:number,hi:number,edition:Span["edition"]):Span {
+  const result:Span={lo,hi};
+  if(edition!==undefined)result.edition=edition;
+  return result;
+}
 export const Span = {
   ctxt(span:Span) { return span.def_site ?? 0; },
   with_def_site_ctxt(span:Span,id:number):Span {
@@ -43,7 +48,7 @@ export const Span = {
   with_ctxt(span:Span,ctxt:number):Span {
     if(Span.ctxt(span)===ctxt)return span;
     const {lo,hi,edition}=span;
-    const result:Span=edition===undefined?{lo,hi}:{lo,hi,edition};
+    const result:Span=copySpan(lo,hi,edition);
     if(ctxt!==0)result.def_site=ctxt;
     return result;
   },
@@ -53,7 +58,7 @@ export const Span = {
   },
   with_lo(span:Span,lo:number):Span {
     const {hi,edition}=span;
-    return Span.with_ctxt(edition===undefined?{lo,hi}:{lo,hi,edition},Span.ctxt(span));
+    return Span.with_ctxt(copySpan(lo,hi,edition),Span.ctxt(span));
   },
   // Called only for ASCII punctuation in a compound operator.
   start_point(span:Span):Span { return Span.with_hi(span,span.lo+1); },

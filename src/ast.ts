@@ -125,3 +125,11 @@ export function tyPath<A,B>() {return <K extends string>(tag:K)=>(first:A,second
 export function tyUnit<K extends string>(tag:K){return tyShape(tag,null,null,null,null);}
 export function parent<T>(){return <K extends string>(tag:K)=>(parent:T)=>tyShape(tag,null,null,null,parent);}
 export type {ByteSymbol} from "./format-bytes";
+
+export function requiresSemi(expr:import("../output/rustc_ast/src/ast.partial").Expr){
+  const k=expr.kind;
+  if(k.tag==="Block")return false;
+  if(k.tag!=="Call" || k.fun.kind.tag!=="Path")return true;
+  const id=k.fun.kind.second.segments[0].ident.name;
+  return id!=="$if" && id!=="$loop" && id!=="$while";
+}

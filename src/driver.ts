@@ -14,7 +14,7 @@ import {compile_declarative_macro,expand} from "../output/rustc_expand/src/mbe/m
 import {span,AstFragmentKind} from "./rules";
 import {Session,CompilerInput,StripTokens,new_parser_from_source_str} from "./interface";
 import {Parser,Edition,token,exp} from "./quoted";
-import {Ty,Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
+import {type Block,Ty,Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
 import {parse} from "../output/rustc_interface/src/passes.partial";
 import {expand_format_args,expand_format_args_nl,parse_args} from "../output/rustc_builtin_macros/src/format.partial";
 
@@ -81,97 +81,115 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
     const lowering=new LoweringContext(new TyCtxt(),fn_id.owner);
     const block=item.kind.item.body;
     if(!block)throw Error("body");
-    block.id=++nodeIndex;
-    const expandedStmts:Stmt[]=[];
-    for(const stmt of block.stmts){
-      if(!(stmt instanceof Stmt))throw Error("stmt");
-      if(stmt.kind.tag!=="MacCall"){
-        expandedStmts.push(stmt);
-        continue;
-      }
-      const call=stmt.kind.data.mac;
-      const segments=call.path.segments;
-      const last=segments[segments.length-1];
-      if(!(last instanceof PathSegment) || (standard && segments.length!==1))throw Error("name");
-      const expander=compileMacro(last.ident.name);
-      if(last.ident.name!==expander.name.name)throw Error("name");
-      const cx=new ExtCtxt(code,{id:1,lint_node_id:DUMMY_NODE_ID,is_trailing_mac:false});
-      const result=expand(expander,cx,call.span(),call.args.tokens);
-      let fragment=result.make(AstFragmentKind.Stmts);
-      if(fragment.tag!=="Stmts")throw Error("fragment");
-      if(standard && fragment.stmts.length===1){
-        const first=fragment.stmts[0];
-        if(first instanceof Stmt && first.kind.tag==="MacCall"){
-          const forwarded=first.kind.data.mac;
-          const nested=compileMacro(forwardedMacro(forwarded.path));
-          fragment=expand(nested,cx,forwarded.span(),forwarded.args.tokens).make(AstFragmentKind.Stmts);
-          if(fragment.tag!=="Stmts")throw Error("forwarded fragment");
-        }
-      }
-      for(const outer of fragment.stmts){
-        if(!(outer instanceof Stmt))throw Error("outer");
-        if(outer.kind.tag==="MacCall"){
-          if(standard)throw SyntaxError("unexpanded macro");
-          console.log(outer.kind.data.mac.path.segments[0].ident.name);
-          continue;
-        }
-        if(outer.kind.tag!=="Expr" || outer.kind.expr.kind.tag!=="Block")throw Error("block");
-        outer.id=++nodeIndex;
-        outer.kind.expr.id=++nodeIndex;
-        const block=outer.kind.expr.kind.first;
-        block.id=++nodeIndex;
-        if(stmt.has_trailing_semicolon())outer.add_trailing_semicolon();
-        let complete=true;
-        for(const statement of block.stmts){
-          if(!(statement instanceof Stmt))throw Error("stmt");
-          if(statement.kind.tag==="MacCall"){
-            if(standard)throw SyntaxError("unexpanded inner macro");
-            complete=false;
-            console.log(statement.kind.data.mac.path.segments[0].ident.name);
-            continue;
-          }
-          if(statement.kind.tag!=="Semi")throw Error("semi");
-          statement.id=++nodeIndex;
-          const kind=statement.kind.expr.kind;
-          if(kind.tag!=="Call" || kind.fun.kind.tag!=="Path")throw Error("call");
-          statement.kind.expr.id=++nodeIndex;
-          kind.fun.id=++nodeIndex;
-          for(const segment of kind.fun.kind.second.segments)segment.id=++nodeIndex;
-          if(standard)bindMacroPath(lowering.tcx,kind.fun.id,kind.fun.kind.second);
-          if(!Array.isArray(kind.args))throw Error("args");
-          for(let i=0;i<kind.args.length;i++){
-            const arg=kind.args[i];
-            if(!(arg instanceof Expr)||arg.kind.tag!=="MacCall")throw Error("arg");
-            const mac=arg.kind.mac;
-            if(!(mac instanceof MacCall))throw Error("mac");
-            if(!standard)for(const segment of mac.path.segments)console.log(segment.ident.name);
-            if(mode==="--parse-only"){
-              const input=parse_args(cx,mac.span(),mac.args.tokens);
-              if(!input.is_direct_literal)throw Error("literal");
-              console.log(expr_to_spanned_string(cx,input.fmtstr,"format argument must be a string literal").symbol);
-              for(const item of input.args.all_args())console.log(item.kind.tag,item.original_span.lo,item.original_span.hi);
-              continue;
-            }
-            const name=standard?builtinMacro(mac.path):mac.path.segments[mac.path.segments.length-1].ident.name;
-            if(name!=="format_args_nl" && name!=="format_args" && name!=="const_format_args")throw Error("format");
-            const expanded=name==="format_args_nl"
-              ?expand_format_args_nl(cx,mac.span(),mac.args.tokens)
-              :expand_format_args(cx,mac.span(),mac.args.tokens);
-            const expr=expanded.make_expr();
-            if(!(expr instanceof Expr) || expr.kind.tag!=="FormatArgs")throw Error("format expression");
-            kind.args.splice(i,1,expr);
-            expr.id=++nodeIndex;
-          }
-        }
-        if(complete)expandedStmts.push(outer);
+    function expandNested(expr:Expr){
+      if(!(expr instanceof Expr))throw TypeError("expected AST expression");
+      const k=expr.kind;
+      switch(k.tag){
+        case "Block":expandBlock(k.first);break;
+        case "Binary":case "Assign":case "AssignOp":expandNested(k.two);expandNested(k.three);break;
+        case "Paren":expandNested(k.inner);break;
+        case "Unary":expandNested(k.operand);break;
+        case "Call":case "Tup":for(let i=0;i<k.args.length;i++)expandNested(k.args[i]);break;
       }
     }
-    if(mode==="--parse-only" || (!standard && !expandedStmts.length))continue;
-    block.stmts=expandedStmts;
+    function expandBlock(block:Block){
+      block.id=++nodeIndex;
+      const expandedStmts:Stmt[]=[];
+      for(const stmt of block.stmts){
+        if(!(stmt instanceof Stmt))throw Error("stmt");
+        if(stmt.kind.tag!=="MacCall"){
+          const kind=stmt.kind;
+          if(kind.tag==="Expr" || kind.tag==="Semi")expandNested(kind.expr);
+          if(kind.tag==="Let" && kind.local.kind.tag==="Init")expandNested(kind.local.kind.init);
+          expandedStmts.push(stmt);
+          continue;
+        }
+        const call=stmt.kind.data.mac;
+        const segments=call.path.segments;
+        const last=segments[segments.length-1];
+        if(!(last instanceof PathSegment) || (standard && segments.length!==1))throw Error("name");
+        const expander=compileMacro(last.ident.name);
+        if(last.ident.name!==expander.name.name)throw Error("name");
+        const cx=new ExtCtxt(code,{id:1,lint_node_id:DUMMY_NODE_ID,is_trailing_mac:false});
+        const result=expand(expander,cx,call.span(),call.args.tokens);
+        let fragment=result.make(AstFragmentKind.Stmts);
+        if(fragment.tag!=="Stmts")throw Error("fragment");
+        if(standard && fragment.stmts.length===1){
+          const first=fragment.stmts[0];
+          if(first instanceof Stmt && first.kind.tag==="MacCall"){
+            const forwarded=first.kind.data.mac;
+            const nested=compileMacro(forwardedMacro(forwarded.path));
+            fragment=expand(nested,cx,forwarded.span(),forwarded.args.tokens).make(AstFragmentKind.Stmts);
+            if(fragment.tag!=="Stmts")throw Error("forwarded fragment");
+          }
+        }
+        for(const outer of fragment.stmts){
+          if(!(outer instanceof Stmt))throw Error("outer");
+          if(outer.kind.tag==="MacCall"){
+            if(standard)throw SyntaxError("unexpanded macro");
+            console.log(outer.kind.data.mac.path.segments[0].ident.name);
+            continue;
+          }
+          if(outer.kind.tag!=="Expr" || outer.kind.expr.kind.tag!=="Block")throw Error("block");
+          outer.id=++nodeIndex;
+          outer.kind.expr.id=++nodeIndex;
+          const block=outer.kind.expr.kind.first;
+          block.id=++nodeIndex;
+          if(stmt.has_trailing_semicolon())outer.add_trailing_semicolon();
+          let complete=true;
+          for(const statement of block.stmts){
+            if(!(statement instanceof Stmt))throw Error("stmt");
+            if(statement.kind.tag==="MacCall"){
+              if(standard)throw SyntaxError("unexpanded inner macro");
+              complete=false;
+              console.log(statement.kind.data.mac.path.segments[0].ident.name);
+              continue;
+            }
+            if(statement.kind.tag!=="Semi")throw Error("semi");
+            statement.id=++nodeIndex;
+            const kind=statement.kind.expr.kind;
+            if(kind.tag!=="Call" || kind.fun.kind.tag!=="Path")throw Error("call");
+            statement.kind.expr.id=++nodeIndex;
+            kind.fun.id=++nodeIndex;
+            for(const segment of kind.fun.kind.second.segments)segment.id=++nodeIndex;
+            if(standard)bindMacroPath(lowering.tcx,kind.fun.id,kind.fun.kind.second);
+            if(!Array.isArray(kind.args))throw Error("args");
+            for(let i=0;i<kind.args.length;i++){
+              const arg=kind.args[i];
+              if(!(arg instanceof Expr)||arg.kind.tag!=="MacCall")throw Error("arg");
+              const mac=arg.kind.mac;
+              if(!(mac instanceof MacCall))throw Error("mac");
+              if(!standard)for(const segment of mac.path.segments)console.log(segment.ident.name);
+              if(mode==="--parse-only"){
+                const input=parse_args(cx,mac.span(),mac.args.tokens);
+                if(!input.is_direct_literal)throw Error("literal");
+                console.log(expr_to_spanned_string(cx,input.fmtstr,"format argument must be a string literal").symbol);
+                for(const item of input.args.all_args())console.log(item.kind.tag,item.original_span.lo,item.original_span.hi);
+                continue;
+              }
+              const name=standard?builtinMacro(mac.path):mac.path.segments[mac.path.segments.length-1].ident.name;
+              if(name!=="format_args_nl" && name!=="format_args" && name!=="const_format_args")throw Error("format");
+              const expanded=name==="format_args_nl"
+                ?expand_format_args_nl(cx,mac.span(),mac.args.tokens)
+                :expand_format_args(cx,mac.span(),mac.args.tokens);
+              const expr=expanded.make_expr();
+              if(!(expr instanceof Expr) || expr.kind.tag!=="FormatArgs")throw Error("format expression");
+              kind.args.splice(i,1,expr);
+              expr.id=++nodeIndex;
+            }
+          }
+          if(complete)expandedStmts.push(outer);
+        }
+      }
+      block.stmts=expandedStmts;
+    }
+    expandBlock(block);
+    if(mode==="--parse-only" || (!standard && !block.stmts.length))continue;
     if(standard){
       const resolver=new Resolver(lowering.tcx,nodeIndex);
       const visitor=new LateResolutionVisitor(resolver);
       const scope=visitor.ribs[0].last_mut().bindings;
+      for(const id of ["$if","$while","$loop","$return","$break","$continue","$unreachable"])scope.map.set(id,new Definition("Fn",id));
       for(const sibling of krate.items){
         const name=sibling.kind.item.ident.name;
         scope.map.set(name,new Definition("Fn","crate::"+name));

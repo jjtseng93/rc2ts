@@ -1,6 +1,6 @@
 import { TokenKind as token, Delimiter } from "../../../rustc_ast/src/token.partial";
 import { Path, AttrVec, Block, BlockCheckMode, Expr, ExprKind, Local, LocalKind, Ty, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "../../../rustc_ast/src/ast.partial";
-import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported, diagnostics } from "../../../../src/ast";
+import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported, requiresSemi, diagnostics } from "../../../../src/ast";
 import { PathStyle } from "./path.partial";
 import { Parser as Base, PatternLocation, RecoverComma } from "./pat.partial";
 import { Bound } from "../../../../src/expr";
@@ -122,7 +122,7 @@ export class Parser extends Base {
     public parse_full_stmt(recover: AttemptLocalParseRecovery): PResult<Stmt> {
         let self = this;
         let stmt = self.parse_stmt_without_recovery(true, ForceCollect.No, false);
-        if (stmt.kind.tag === "Expr" && stmt.kind.expr.kind.tag !== "Block" && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();
+        if (stmt.kind.tag === "Expr" && requiresSemi(stmt.kind.expr) && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();
         let eat_semi = true;
         let add_semi_to_stmt = false;
         if (stmt.kind.tag === "Let") {

@@ -82,6 +82,18 @@ function project(name:string,b:Tokens) {
     const code=blockLines(body);
     const paren=select(b,"if this.check(exp!(OpenParen)) { this.parse_expr_tuple_parens(restrictions) } else");
     code.splice(1,0,"if (literal(self.token.kind)) return self.parse_expr_lit();","if (self.check(exp.OpenParen)) return self.parse_expr_tuple_parens();");
+    const branches:string[]=[],guards:string[]=[];
+    for(const keyword of ["If","While","Loop","Match","Return","Continue","Break"]){
+      const name="parse_expr_"+keyword.toLowerCase();
+      const pos=b.indexOf(name),start=b.lastIndexOf("if",pos);
+      const arm=b.slice(start,groupEnd(b,pos+1));
+      check(arm.slice(0,arm.indexOf("{")).join("")==="ifthis.eat_keyword(exp!("+keyword+"))",arm);
+      branches.push(...arm,"}","else");
+      guards.push(
+        "if (self.eat_keyword(exp."+keyword+")) return control."+name+"(self, lo);");
+    }
+    code.splice(3,0,...guards);
+    body.splice(body.indexOf("if",1),0,...branches);
     code.push("return self.parse_expr_lit();");
     body.splice(lit-lo,0,...b.slice(lit,litEnd+1),...paren);
     return {body:[...body,...select(b.slice(call),"else { this.parse_expr_lit() }")],code};
@@ -150,7 +162,7 @@ export async function exprFragment(input?:string) {
   const source=["use core::ops::Bound;use rustc_ast::token;use rustc_ast::util::parser::{AssocOp,ExprPrecedence,Fixity};use rustc_ast::{AssignOp,AttrVec,BinOp,BinOpKind,BlockCheckMode,DUMMY_NODE_ID,Expr,ExprKind,Label,MacCall,UnOp};use rustc_errors::PResult;use rustc_span::{Span,Spanned,kw,respan};use thin_vec::ThinVec;use super::{AttrWrapper,Parser,PathStyle,Restrictions,SeqSep,TokenType,Trailing};use crate::exp;",impl.head.join(" ")+" {"];
   for(const name of ["ExprKind","TokenKind","PathStyle","exp"])path(name);
   const out=[
-    'import { AttrVec, BlockCheckMode, Label, Option, BlockParser, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, Lit, LitKind, kw, literal, TokenType, Trailing, SeqSep, AssocOp, Fixity, Bound, ExprPrecedence, Spanned, respan, BinOp, AssignOp, bin_is_comparison, tag, Unary, UnOp, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement } from "'+modulePath(target,resolve(import.meta.dir,"expr"))+'";',
+    'import { AttrVec, BlockCheckMode, Label, Option, BlockParser, DUMMY_NODE_ID, Expr, ExprKind, MacCall, token, Lit, LitKind, kw, literal, TokenType, Trailing, SeqSep, AssocOp, Fixity, Bound, ExprPrecedence, Spanned, respan, BinOp, AssignOp, bin_is_comparison, tag, Unary, UnOp, PResult, Span, ThinVec, Parser as Base, PathStyle, exp, Box, Ok, unsupported, parseElement, control } from "'+modulePath(target,resolve(import.meta.dir,"expr"))+'";',
     "","export interface Parser extends BlockParser {}","export class Parser extends Base {",
   ];
   for(const name of ["parse_expr","parse_expr_in_let","parse_expr_paren_seq","parse_expr_dot_or_call","parse_expr_dot_or_call_with","parse_expr_fn_call","parse_expr_bottom","parse_expr_path_start","parse_expr_lit","parse_token_lit","eat_token_lit","parse_opt_token_lit","parse_literal_maybe_minus","parse_expr_block","mk_unary","mk_binary","mk_assign_op","mk_call","mk_expr_with_attrs","mk_expr","mk_unit_expr"]){

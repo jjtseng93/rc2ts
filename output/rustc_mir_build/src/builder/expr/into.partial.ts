@@ -20,6 +20,25 @@ export class Builder<tcx> extends Base<tcx> {
                 let { block: ast_block } = expr.kind;
                 return this.ast_block(destination, block, ast_block, source_info);
             }
+            case "If": {
+                let {cond, then, else_opt} = expr.kind;
+                let then_span = this.thir.exprs.get(then).span;
+                let condition_scope = this.local_scope();
+                let [true_block, false_block] = this.lower_if_condition(block, cond, {
+                    temp_scope_override: condition_scope,
+                    variable_source_info: this.source_info(then_span),
+                    declare_let_bindings: DeclareLetBindings.LetNotPermitted,
+                });
+                true_block = this.expr_into_dest(destination, true_block, then).block;
+                if (else_opt !== null) {
+                    let else_expr = else_opt;
+                    false_block = this.expr_into_dest(destination, false_block, else_expr).block;
+                }
+                let join_block = this.cfg.start_new_block();
+                this.cfg.goto(true_block, source_info, join_block);
+                this.cfg.goto(false_block, source_info, join_block);
+                return BlockAnd.unit(join_block);
+            }
             case "LogicalOp": {
                 let {op, lhs, rhs} = expr.kind;
                 let condition_scope = this.local_scope();
@@ -41,8 +60,26 @@ export class Builder<tcx> extends Base<tcx> {
                 this.cfg.goto(short_circuit_block, source_info, join_block);
                 return BlockAnd.unit(join_block);
             }
+            case "Loop": {
+                let {body} = expr.kind;
+                let loop_block = this.cfg.start_new_block();
+                this.cfg.goto(block, source_info, loop_block);
+                let body_block = this.cfg.start_new_block();
+                this.cfg.goto(loop_block, source_info, body_block);
+                let exit = this.cfg.start_new_block();
+                this.enterLoop(loop_block, exit, destination);
+                let tmp = this.temp("()", expr_span);
+                let body_block_end = this.expr_into_dest(tmp, body_block, body).block;
+                this.cfg.goto(body_block_end, source_info, loop_block);
+                this.leaveLoop();
+                return BlockAnd.unit(exit);
+            }
+
+            case "Return": case "Continue": case "Break":
+                return this.exitScope(expr.kind, block, source_info);
             case "Call": {
                 let { fun, args, from_hir_call, fn_span } = expr.kind;
+                if (expr.kind.ty === "$unreachable") return this.unreachable(block, source_info);
                 let func = unpack(b => block = b, this.as_local_operand(block, fun));
                 let operands = args.map(arg => new Argument(
                     unpack(b => block = b, this.as_local_call_operand(block, arg)),

@@ -76,14 +76,19 @@ export interface Expr<tcx> {
 
 export type ExprKind<tcx> =
     | { tag: "Scope", region_scope: region.Scope, hir_id: HirId, value: ExprId }
+    | { tag: "If", if_then_scope: region.Scope, cond: ExprId, then: ExprId, else_opt: Option<ExprId> }
     | { tag: "Call", ty: Ty<tcx>, fun: ExprId, args: Box<[ExprId]>, from_hir_call: bool, fn_span: Span }
     | { tag: "Binary", op: BinOp, lhs: ExprId, rhs: ExprId }
     | { tag: "LogicalOp", op: LogicalOp, lhs: ExprId, rhs: ExprId }
     | { tag: "Unary", op: UnOp, arg: ExprId }
+    | { tag: "Loop", body: ExprId }
     | { tag: "Block", block: BlockId }
     | { tag: "Assign", lhs: ExprId, rhs: ExprId }
     | { tag: "AssignOp", op: AssignOp, lhs: ExprId, rhs: ExprId }
     | { tag: "VarRef", id: LocalVarId }
+    | { tag: "Break", label: region.Scope, value: Option<ExprId> }
+    | { tag: "Continue", label: region.Scope }
+    | { tag: "Return", value: Option<ExprId> }
     | { tag: "Tuple", fields: Box<[ExprId]> }
     | { tag: "Literal", lit: hir.Lit, neg: bool }
     | { tag: "ZstLiteral", user_ty: UserTy<tcx> };

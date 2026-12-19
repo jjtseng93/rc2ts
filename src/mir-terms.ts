@@ -11,6 +11,7 @@ function term<const K,A,B,C,D,E,F,G,H,I,J,L,M,N>(tag:K,func:A,args:B,destination
 }
 export const TerminatorKind={
   Return<T>():Kind<T>{return term("Return",null,[],null,null,null,null,null,null,null,null,null,null,null);},
+  Unreachable<T>():Kind<T>{return term("Unreachable",null,[],null,null,null,null,null,null,null,null,null,null,null);},
   Call<T>({func,args,destination,target,unwind,call_source,fn_span}:Fields<T,"Call">):Kind<T>{
     return term("Call",func,args,destination,target,unwind,call_source,fn_span,null,null,null,null,null,null);
   },

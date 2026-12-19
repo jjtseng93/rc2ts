@@ -1,4 +1,5 @@
-import {scalarArms,logicalCase,valueCases} from "./mir-into";
+import {select} from "./projection";
+import {ifCase,loopCase,scalarArms,logicalCase,valueCases} from "./mir-into";
 import {resolve} from "node:path";
 import {item,top,parts} from "./fragment";
 import {groupEnd,rustTokens} from "./rust";
@@ -27,6 +28,15 @@ function into(t:Tokens,source:string[]){
   check(head.join("")==="letthis=self;letexpr=&this.thir[expr_id];letexpr_span=expr.span;letsource_info=this.source_info(expr_span);",head);
   const start=top(b,"match"),body=b.slice(start+5,groupEnd(b,start+4)-1);
   const scope=arm(body,"Scope","region_scope,hir_id,value"),block=arm(body,"Block","block:ast_block");
+  const branches=select(body,
+    "ExprKind::If {cond,then,else_opt,if_then_scope}=>{let then_span=this.thir[then].span;", "let condition_scope=this.local_scope();",
+    "let (true_block,false_block)=", "this.lower_if_condition(block,cond,LowerIfCondArgs{temp_scope_override:Some(condition_scope),variable_source_info:source_info,declare_let_bindings:DeclareLetBindings::Yes,},).into_block();",
+    "this.expr_into_dest(destination,true_block,then)",
+    "if let Some(else_expr)=else_opt{false_block=this.expr_into_dest(destination,false_block,else_expr).into_block();}",
+    "let join_block=this.cfg.start_new_block();this.cfg.goto(true_block,source_info,join_block);this.cfg.goto(false_block,source_info,join_block);join_block.unit()}");
+  const loop=select(body,"ExprKind::Loop{body}=>{let loop_block=this.cfg.start_new_block();this.cfg.goto(block,source_info,loop_block);",
+    "let body_block=this.cfg.start_new_block();","let tmp=this.get_unit_temp();let body_block_end=this.expr_into_dest(tmp,body_block,body).into_block();",
+    "this.cfg.goto_with_hints(body_block_end,source_info,loop_block,loop_hint_attrs,);","}");
   const {logical,values}=scalarArms(body);
   const call=arm(body,"Call","ty:_,fun,refargs,from_hir_call,fn_span");
   check(scope.body.join("")==="letregion_scope=(region_scope,source_info);this.in_scope(region_scope,LintLevel::Explicit(hir_id),|this|{this.push_coverage_point_for_expr(block,source_info,hir_id);this.expr_into_dest(destination,block,value)})",scope.body);
@@ -40,7 +50,7 @@ function into(t:Tokens,source:string[]){
     diverge==="this.diverge_from(block)" && unit==="success.unit()",call.body);
   const fields=terminate.match(/^this\.cfg\.terminate\(block,source_info,TerminatorKind::Call\{func:fun,args,unwind:UnwindAction::(Continue|Unreachable),destination,target:Some\(success\),call_source:iffrom_hir_call\{CallSource::(\w+)\}else\{CallSource::(\w+)\},fn_span,\},\)$/);
   check(fields,call.body);
-  source.push([...impl.head,"{",...fn.head,"{",...head,...b.slice(start,start+5),...scope.tokens,...block.tokens,...logical,
+  source.push([...impl.head,"{",...fn.head,"{",...head,...b.slice(start,start+5),...scope.tokens,...block.tokens,...branches,...logical,...loop,
     ...call.tokens.slice(0,call.tokens.length-call.body.length-1),...steps.flatMap((p,i)=>i===steps.length-1?p:[...p,";"]),"}",...values,"} } }"].join(" "));
   return `export class Builder<tcx> extends Base<tcx> {
     expr_into_dest(destination: Place<tcx>, block: BasicBlock, expr_id: ExprId): BlockAnd<void> {
@@ -61,9 +71,14 @@ function into(t:Tokens,source:string[]){
                 let { block: ast_block } = expr.kind;
                 return this.ast_block(destination, block, ast_block, source_info);
             }
+${ifCase}
 ${logicalCase}
+${loopCase}
+            case "Return": case "Continue": case "Break":
+                return this.exitScope(expr.kind, block, source_info);
             case "Call": {
                 let { fun, args, from_hir_call, fn_span } = expr.kind;
+                if (expr.kind.ty === "$unreachable") return this.unreachable(block, source_info);
                 let func = unpack(b => block = b, this.as_local_operand(block, fun));
                 let operands = args.map(arg => new Argument(
                     unpack(b => block = b, this.as_local_call_operand(block, arg)),

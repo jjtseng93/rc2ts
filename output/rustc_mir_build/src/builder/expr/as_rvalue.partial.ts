@@ -51,7 +51,7 @@ export abstract class Builder<tcx> extends Base<tcx> {
                 let constant = this.as_constant(expr);
                 return BlockAnd.and(block, Rvalue.Use(Operand.Constant(constant), WithRetag.Yes));
             }
-            case "Block": case "LogicalOp": case "Call": case "VarRef": {
+            case "Block": case "If": case "Loop": case "Break": case "Continue": case "Return": case "LogicalOp": case "Call": case "VarRef": {
                 let operand = unpack(b => block = b, this.as_operand(block, scope, expr_id, LocalInfo.Boring, NeedsTemporary.No));
                 return BlockAnd.and(block, Rvalue.Use(operand, WithRetag.Yes));
             }

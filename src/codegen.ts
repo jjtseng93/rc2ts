@@ -183,8 +183,8 @@ export class Base<tcx>{
     }
   }
   private record_edge(bb:number,target:number){
-    if(target<=bb || target>=this.mir.basic_blocks.raw.length)throw SyntaxError("invalid forward edge");
-    this.predecessors.set(target,this.predecessors.has(target)?-1:bb);
+    if(target<0 || target>=this.mir.basic_blocks.raw.length)throw SyntaxError("invalid MIR edge");
+    this.predecessors.set(target,target<=bb || this.predecessors.has(target)?-1:bb);
   }
   get_caller_location(bx:Bx,info:SourceInfo){return OperandRef.immediate(this.cx.layout_of("usize"),String(info.span.lo));}
   panic_function(msg:mir.AssertMessage<tcx>){return panic_function(msg);}
@@ -209,6 +209,7 @@ export class Base<tcx>{
   set_debug_loc(bx:Bx,info:SourceInfo){this.span=info.span;}
   codegen_stmt_debuginfos(bx:Bx,infos:never[]){if(infos.length)throw Error("unsupported debug info");}
   locals(n:number){
+    if(Number(n)<0)throw RangeError("invalid MIR local");
     const loc=this.places.at(Number(n));
     if(!(loc instanceof PlaceRef))throw RangeError("invalid MIR local");
     return loc;

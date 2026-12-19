@@ -42,3 +42,4 @@ export {tag} from "./token-compat";
 export class Unary {
   constructor(readonly span:SourceSpan,readonly kind:Expr["kind"]){}
 }
+export * as control from "./control";

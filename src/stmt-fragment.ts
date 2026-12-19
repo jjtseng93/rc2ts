@@ -248,7 +248,7 @@ function render(fn:ReturnType<typeof item>,source:string[],visible:boolean) {
     "self.psess.emit_err(diagnostics.DocCommentDoesNotDocumentAnything({ span: last.span, missing_comma: null }));");
   else lines.push(...blockLines(body));
 
-  if(name==="parse_full_stmt") lines.splice(3,0,'if (stmt.kind.tag === "Expr" && stmt.kind.expr.kind.tag !== "Block" && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();');
+  if(name==="parse_full_stmt") lines.splice(3,0,'if (stmt.kind.tag === "Expr" && requiresSemi(stmt.kind.expr) && self.token.kind !== token.Eof && !matches(self.token.kind, token.Semi, token.CloseBrace)) unsupported();');
   if(name==="parse_stmt_without_recovery"){
     const branch=select(fn.body,"if self.token.is_keyword(kw::Let) {","this.expect_keyword(exp!(Let))?;let local = this.parse_local(None,attrs)?;",
       "this.mk_stmt(lo.to(this.prev_token.span),StmtKind::Let(local))","} else");
@@ -291,7 +291,7 @@ export async function stmtFragment(input?:string) {
     'import { TokenKind as token, Delimiter } from "'+path("TokenKind","Delimiter")+'";',
     'import { Path, AttrVec, Block, BlockCheckMode, Expr, ExprKind, Local, LocalKind, Ty, MacCall, MacCallStmt, MacStmtStyle, Stmt, StmtKind } from "'+
       path("MacCall","MacCallStmt","Block","Stmt","StmtKind","MacStmtStyle","BlockCheckMode")+'";',
-    'import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported, diagnostics } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
+    'import { DUMMY_NODE_ID, Span, ThinVec, Box, Option, PResult, Ok, matches, unsupported, requiresSemi, diagnostics } from "'+modulePath(target,resolve(import.meta.dir,"ast"))+'";',
     'import { PathStyle } from "'+path("PathStyle")+'";',
     'import { Parser as Base, PatternLocation, RecoverComma } from "./pat.partial";',
     'import { Bound } from "../../../../src/expr";',

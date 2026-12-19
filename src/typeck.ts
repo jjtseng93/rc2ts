@@ -164,7 +164,7 @@ class Context {
     return sig;
   }
 }
-class Local {
+export class Local {
   constructor(readonly ty:Ty,readonly name:string,readonly mutable:boolean,public initialized:boolean){}
 }
 export class Variables {
@@ -182,7 +182,7 @@ export class Inference {
   user_provided_types(){return this.user_types;}
   private readonly types=new Map<number,Ty>();
   private readonly negations:{ty:Ty,span:Span}[]=[];
-  private readonly locals=new Map<number,Local>();
+  protected readonly locals=new Map<number,Local>();
   private variable(name:string,span:Span){
     const ty=new Ty(name,span);
     this.variables.push(ty);
@@ -272,7 +272,7 @@ export class Inference {
       const res=path.resolved.res;
       if(res instanceof Binding)return res;
       if(res instanceof Definition){
-        if(this.tcx.functions.has(res.id))return res;
+        if(res.id.startsWith("$") || this.tcx.functions.has(res.id))return res;
         for(const entry of sysroot.paths)if(entry.kind==="Fn" && entry.id===res.id)return res;
       }
     }else if(path.ty.kind.tag==="Path"){
