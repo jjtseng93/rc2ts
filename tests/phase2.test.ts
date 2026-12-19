@@ -74,3 +74,44 @@ native("compound assignment, signed shifts and short circuit evaluation",async()
   `));
   expect(result).toEqual({status:0,stdout:"40 false true -3 127\n",stderr:""});
 });
+
+native("float display uses the source precision, shortest ties, and fixed rounding",async()=>{
+  const ir=await compile(`
+    let a=0.1f32+0.2;
+    let b=0.1+0.2;
+    println!("{} {} {:?} {:.2} {:E}",a,b,a,b,b);
+    println!("{} {} {} {:+05.1} {:.0e}",123456789012345.125f64,1234567.25f32,150000.125f32,1.25,-0.001);
+    let t=0.00001;
+    println!("{} {:?} {t:E} {t:.5E} {t:☆^15.4}",t,t);
+    println!("{:?} {} {} {:e}",1.0f32,1e24,1e-100,5e-324);
+  `);
+  const stdout="0.3 0.30000000000000004 0.3 0.30 3.0000000000000004E-1\n"+
+    "123456789012345.13 1234567.3 150000.13 +01.2 -1e-3\n"+
+    "0.00001 1e-5 1E-5 1.00000E-5 ☆☆☆☆0.0000☆☆☆☆☆\n"+
+    "1.0 1"+"0".repeat(24)+" 0."+"0".repeat(99)+"1 5e-324\n";
+  for(const level of [0,2])expect(execute(ir,level)).toEqual({status:0,stdout,stderr:""});
+});
+
+native("float comparison, signed zero, division by zero, infinity and NaN",async()=>{
+  const ir=await compile(`
+    let z=0.0f64;
+    let inf=1.0/z;
+    let nan=z/z;
+    println!("{} {} {} {:+} {:+} {:?}",z,-z,inf,-inf,nan,-z);
+    println!("{} {} {} {} {} {}",nan!=nan,nan==nan,nan<1.0,nan<=inf,nan>z,nan>=z);
+  `);
+  expect(execute(ir)).toEqual({status:0,stdout:"0 -0 inf -inf NaN -0.0\ntrue false false false false false\n",stderr:""});
+});
+
+native("root CLI links the math library for LLVM frem",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-frem-"));
+  try{
+    const file=join(dir,"modulus");
+    const src='fn main(){let x=5.5;let y=x%2.0;println!("{} {}",y,-5.5f32%2.0);}';
+    const result=Bun.spawnSync({cmd:[process.execPath,join(import.meta.dir,"../rustc.ts"),"-","-o",file],stdin:Buffer.from(src)});
+    if(result.exitCode!==0)throw Error(result.stderr.toString());
+    const run=Bun.spawnSync([file]);
+    expect(run.stdout.toString()).toBe("1.5 -1.5\n");
+    expect(run.exitCode).toBe(0);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});

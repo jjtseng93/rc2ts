@@ -1,8 +1,9 @@
 import {FormatTrait} from "../output/rustc_ast/src/format.partial";
 import type {SBuilder} from "../output/rustc_codegen_llvm/src/builder.partial";
 import {OperandRef} from "./codegen-value";
-import {Immediate,emitValue,IntPredicate} from "./llvm-scalar";
+import {Immediate,emitValue,IntPredicate,RealPredicate} from "./llvm-scalar";
 import {Arguments,Options} from "./fmt-arguments";
+import {floatRuntime} from "./fmt-float";
 import {digits,padding} from "./fmt-runtime";
 
 const slice="%slice";
@@ -66,6 +67,23 @@ class Output{
     const text=bx.call({result:slice,params:["ptr",n.ty]},fn.name,[bx.cx.llmod.format_buffer(),n.text],null);
     this.write(o,true,prefix,text);
   }
+  private floating(v:OperandRef,trait:number,o:Options){
+    const bx=this.bx,b=bx.llbuilder();
+    const n=v.immediate(),single=n.ty==="float";
+    const val=single?emitValue(b,"double","fpext "+n.typed()+" to double"):n;
+    // Read the sign bit directly so -0.0 keeps its minus sign.
+    const bits=emitValue(b,"i64","bitcast "+val.typed()+" to i64");
+    const neg=bx.icmp(IntPredicate.IntSLT,bits,new Immediate("i64","0"));
+    const nan=bx.fcmp(RealPredicate.RealUNO,val,val);
+    const sign=this.select(neg,this.string("-"),this.string(o.plus()?"+":""));
+    const prefix=this.select(nan,"zeroinitializer",sign);
+    const cap=Math.max(352,o.precision+320);
+    const style=trait===FormatTrait.UpperExp?"3":trait===FormatTrait.LowerExp?"2":trait===FormatTrait.Debug?"1":"0";
+    bx.cx.llmod.declarations.add(floatRuntime);
+    const body=bx.call({result:slice,params:["ptr","i64","double","i1","i32","i32"]},"@fmt.float",
+      [bx.cx.llmod.format_buffer(cap),String(cap),val.text,String(single),String(o.precision),style],null);
+    this.write(o,true,prefix,body);
+  }
   private argument(v:OperandRef,trait:number,o:Options,lo:number){
     const scalar=v.layout.scalar;
     const display=trait===FormatTrait.Display || trait===FormatTrait.Debug;
@@ -73,6 +91,10 @@ class Output{
     if(scalar.integer() && (display || trait===FormatTrait.LowerHex || trait===FormatTrait.UpperHex ||
         trait===FormatTrait.Octal || trait===FormatTrait.Binary)){
       this.integer(v,trait,o);
+      return;
+    }
+    if(scalar.floating() && (display || trait===FormatTrait.LowerExp || trait===FormatTrait.UpperExp)){
+      this.floating(v,trait,o);
       return;
     }
     if(v.layout.is_bool() && display){

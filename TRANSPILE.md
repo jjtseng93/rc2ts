@@ -4896,3 +4896,9 @@ common.rs 66.79%，base.rs 64.67%。5 項測試 97 個斷言通過，含 6 種�
 最小 sysroot 解讀 lowering 產生的位元組碼，依隱含與明確位置索引已求值的欄位。實際數字由目標程式執行 LLVM 無號除餘迴圈寫入共用緩衝區，保留最小負值和 u128 全寬。支援整數、bool、&str 的基本顯示，整數二、八、十、十六進位、正號、前綴、對齊和 UTF-8 填字。動態寬度及精度會明確拒絕。暫用 POSIX write 與私有 slice ABI，完整 core::fmt 留給 Phase 8。
 
 最初直接用 subarray 產生 3 個 causes。明確使用位元組陣列的 buffer 與 byteOffset 建立零拷貝檢視，並把引數索引限制為數字，driver 與編譯器皆為 0。examples/arithmetic.rs 經 JIT、Native、llvm-as-19、clang-19 與預設 CLI 輸出 30。改成 bool 相加得到 E0277。5 項端對端測試通過。極值、UTF-8、欄寬及 stderr 與本機原版 rustc 差異測試一致。
+
+## Phase 2 · 浮點輸出
+
+Display 需要能回讀成原浮點數的最短十進位數字。直接套用 C 的固定精度會失去原始位寬，也會在 123456789012345.125 這類恰好在中間的數字選錯結尾。暫時的目標端格式函式從 C locale 的精確十進位展開逐位嘗試，用 strtof 或 strtod 驗證相鄰候選，預設最短值同距時向上。指定精度交給 snprintf。分開處理負零、NaN、inf、Debug 和科學記號。只有用到浮點輸出的模組會包含這些函式。LLVM frem 在 Linux 連結時需 fmod，CLI 遇到該指令自動加 -lm。
+
+f32、f64 各抽驗 256 個值，含次正規值、最大有限值、二的冪及固定種子隨機位元，五種輸出格式共 2560 次比對與原版 rustc 一致。8 項端對端測試通過。JIT 與 Native IR 一致，兩個整合入口 AOT 均為 0 causes。仍依賴系統 libc，Phase 8 改用目標端標準庫。

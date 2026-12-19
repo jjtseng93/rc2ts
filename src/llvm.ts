@@ -29,12 +29,9 @@ export class Module{
   readonly declarations=new Set<string>();
   readonly allocations:string[]=[];
   next=0;
-  private formatBuffer=false;
-  format_buffer(){
-    if(!this.formatBuffer){
-      this.allocations.push("  %fmtbuf = alloca [128 x i8], align 16");
-      this.formatBuffer=true;
-    }
+  private formatCapacity=0;
+  format_buffer(capacity=128){
+    this.formatCapacity=Math.max(this.formatCapacity,capacity);
     return "%fmtbuf";
   }
   const_str(value:string){
@@ -52,7 +49,10 @@ export class Module{
     for(const bb of this.blocks){
       if(bb.parent!==fn || !bb.terminated)throw Error("invalid LLVM block");
       lines.push(bb.name+":");
-      if(bb===this.blocks[0] && this.allocations.length)lines.push(this.allocations.join("\n"));
+      if(bb===this.blocks[0]){
+        if(this.formatCapacity)lines.push("  %fmtbuf = alloca ["+this.formatCapacity+" x i8], align 16");
+        if(this.allocations.length)lines.push(this.allocations.join("\n"));
+      }
       lines.push(bb.body.join("\n"));
     }
     lines.push("}");

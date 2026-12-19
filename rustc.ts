@@ -244,7 +244,8 @@ async function cli(argv:string[]){
       if(!clang)throw Error("clang is required for this output");
       const dest=kind==="link" && linkStdout?join(tmp!,"bin"):path;
       const result=Bun.spawnSync([clang,"-x","ir","-","-Wno-override-module","-O"+level,
-        ...(v.target?["--target="+target]:[]),...flags,"-o",dest==="-"?"-":resolve(dest)],
+        ...(v.target?["--target="+target]:[]),...flags,
+        ...(kind==="link" && ir.includes(" frem ")?["-lm"]:[]),"-o",dest==="-"?"-":resolve(dest)],
         {stdin:Buffer.from(ir),stdout:"inherit",stderr:"inherit"});
       if(result.exitCode!==0)throw Error("clang failed");
       if(dest!==path)await Bun.write(Bun.stdout,Bun.file(dest));
