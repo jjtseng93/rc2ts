@@ -1,5 +1,6 @@
 import type {Span} from "./parse-compat";
-import type {TerminatorKind,StatementKind as StmtKind,Rvalue as Value,Place,Operand,WithRetag,UnOp,BinOp,ConstOperand} from "../output/rustc_middle/src/mir/syntax.partial";
+import {TerminatorKind} from "./mir-terms";
+import type {StatementKind as StmtKind,Rvalue as Value,Place,Operand,WithRetag,UnOp,BinOp,ConstOperand} from "../output/rustc_middle/src/mir/syntax.partial";
 import type {BasicBlockData,SourceInfo} from "../output/rustc_middle/src/mir/mod.partial";
 import {IndexVec} from "./thir";
 import type {ByteSymbol} from "./format-bytes";
@@ -8,7 +9,7 @@ export type {Place,ConstOperand};
 export type FieldIdx=number;
 export type {Span};
 export type {Ty,UnrollAttr,Option,Box,bool} from "./thir";
-export type {TerminatorKind};
+export {TerminatorKind};
 export type BasicBlock=number;
 export type Local=number;
 export type SourceScope=number;
@@ -32,12 +33,15 @@ export const StatementKind={
 import type {Statement} from "../output/rustc_middle/src/mir/statement.partial";
 export type {Statement};
 export type Rvalue<tcx>=Value<tcx>;
+function rvalue<const T,A,B,C,D,E,F>(tag:T,operand:A,retag:B,op:C,operands:D,kind:E,ty:F){
+  return {tag,operand,retag,op,operands,kind,ty};
+}
 export const Rvalue={
-  Use<T>(operand:Operand<T>,retag:WithRetag):Value<T>{return {tag:"Use",operand,retag};},
-  Cast<T>(kind:{tag:"IntToInt"},operand:Operand<T>,ty:string):Value<T>{return {tag:"Cast",kind,operand,ty};},
-  UnaryOp<T>(op:UnOp,operand:Operand<T>):Value<T>{return {tag:"UnaryOp",op,operand};},
-  BinaryOp<T>(op:BinOp,operands:[Operand<T>,Operand<T>]):Value<T>{return {tag:"BinaryOp",op,operands};},
-  Aggregate<T>(kind:{tag:"Tuple"},operands:IndexVec<FieldIdx,Operand<T>>):Value<T>{return {tag:"Aggregate",kind,operands};}
+  Use<T>(operand:Operand<T>,retag:WithRetag):Value<T>{return rvalue("Use",operand,retag,null,null,null,null);},
+  Cast<T>(kind:{tag:"IntToInt"},operand:Operand<T>,ty:string):Value<T>{return rvalue("Cast",operand,null,null,null,kind,ty);},
+  UnaryOp<T>(op:UnOp,operand:Operand<T>):Value<T>{return rvalue("UnaryOp",operand,null,op,null,null,null);},
+  BinaryOp<T>(op:BinOp,operands:[Operand<T>,Operand<T>]):Value<T>{return rvalue("BinaryOp",null,null,op,operands,null,null);},
+  Aggregate<T>(kind:{tag:"Tuple"},operands:IndexVec<FieldIdx,Operand<T>>):Value<T>{return rvalue("Aggregate",null,null,null,operands,kind,null);}
 };
 export class Constant<tcx>{
   readonly tag="Constant";

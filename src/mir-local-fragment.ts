@@ -24,7 +24,7 @@ export async function asPlaceFragment(input?:string){
     method(name,"(block: BasicBlock, expr_id: ExprId): BlockAnd<Place<tcx>>",[
       `let place_builder=unpack!(block=self.${name}_builder(block,expr_id));block.and(place_builder.to_place(self))`
     ],`let place_builder = unpack(b => block = b, self.${name}_builder(block, expr_id));
-return BlockAnd.and(block, place_builder.to_place(self));`);
+${read?"":"if (!(place_builder instanceof PlaceBuilder)) throw Error();\n"}return BlockAnd.and(block, place_builder.to_place(self));`);
     method(name+"_builder","(block: BasicBlock, expr_id: ExprId): BlockAnd<PlaceBuilder<tcx>>",[
       `self.expr_as_place(block,expr_id,Mutability::${mode},None)`
     ],`return self.expr_as_place(block, expr_id, Mutability.${mode}, null);`);

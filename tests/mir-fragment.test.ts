@@ -26,7 +26,7 @@ test("a block requires exactly one terminator and preserves its cleanup flag",()
   cfg.terminate(b,source,{tag:"Return"});
   cfg.terminate(c,source,{tag:"Unreachable"});
   const blocks=cfg.into_basic_blocks();
-  expect(blocks.get(a).terminator.kind).toEqual({tag:"Goto",target:b,loop_hint_attrs:[]});
+  expect(blocks.get(a).terminator.kind).toMatchObject({tag:"Goto",target:b,loop_hint_attrs:[]});
   expect(blocks.get(c).is_cleanup).toBe(true);
   expect(blocks.get(b).is_cleanup).toBe(false);
   expect(()=>cfg.assert_terminator(3)).toThrow();

@@ -129,7 +129,7 @@ export async function codegenFragment(name:"builder"|"block",input?:string){
   const source=macroUses(t,llvm?["BasicBlock","Value","FunctionSignature","GenericCx","Funclet","SmallVec","SmallCStr"]:
     ["Span","Spanned","FnAbi","PassMode","FunctionCx","CachedLlbb","Instance","Size","UnrollAttr"]);
   const types=llvm?"BasicBlock, Value, FunctionSignature, GenericCx, Funclet, SmallVec, SmallCStr, Option, ll, llvm, Base":
-    "mir, Span, Spanned, FnAbi, PassMode, Base, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool";
+    "mir, Span, Spanned, FnAbi, PassMode, Base, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool, Move";
   const ts='import { '+types+' } from "'+modulePath(target,resolve(import.meta.dir,llvm?"llvm":"codegen"))+'";\n\n'+
     (llvm?builder(t,source):block(t,source))+"\n";
   return {target,ts,report:checkSimilarity(path+".rs 片段",source.join("\n"),ts)};
@@ -237,7 +237,7 @@ ${branches}
         let i = 0;
         for (let arg of args) {
             let op = this.codegen_operand(bx, arg.node);
-            let by_move = arg.node.tag === "Move";
+            let by_move = arg.node instanceof Move;
             this.codegen_argument(bx, fn_abi.conv, op, by_move, llargs, fn_abi.args[i], lifetime_ends_after_call);
             i++;
         }

@@ -138,3 +138,14 @@ export const ExprKind={
     return expression("Tuple" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,fields);
   },
 };
+
+type BindingFields<T>=Extract<import("../output/rustc_middle/src/thir.partial").PatKind<T>,{tag:"Binding"}>;
+export class PatBinding<T> {
+  readonly tag="Binding";
+  readonly mode;readonly name;readonly var;readonly ty;
+  readonly subpattern;readonly is_primary;readonly is_shorthand;
+  constructor(k:Omit<BindingFields<T>,"tag">){
+    this.mode=k.mode;this.name=k.name;this.var=k.var;this.ty=k.ty;
+    this.subpattern=k.subpattern;this.is_primary=k.is_primary;this.is_shorthand=k.is_shorthand;
+  }
+}

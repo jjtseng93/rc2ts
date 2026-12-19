@@ -21,6 +21,13 @@ export class Scopes{
     const frame=this.stack.pop();
     if(!(frame instanceof Frame) || frame.region!==scope)throw Error("unbalanced MIR scope");
   }
+  remainder(){
+    for(let i=this.stack.length-1;i>=0;i--){
+      const frame=this.stack[i];
+      if(frame.region.data>0)return frame.region;
+    }
+    throw Error("missing let remainder");
+  }
   topmost(){const frame=this.stack.at(-1);return frame instanceof Frame?frame.region:null;}
   schedule_drop(scope:region.Scope,local:number,kind:DropKind){
     // Scalar and &str values have no destructor. Their storage still ends.
@@ -42,3 +49,13 @@ export class Scopes{
     return block;
   }
 }
+export const BlockFrame={
+  SubExpr:0,
+  Statement({ignores_expr_result}:{ignores_expr_result:boolean}){return ignores_expr_result?1:2;},
+  is_statement(frame:number){return frame===1 || frame===2;}
+};
+export type Scope=region.Scope;
+export enum DeclareLetBindings{LetNotPermitted}
+export type LowerIfCondArgs={
+  temp_scope_override:region.Scope|null,variable_source_info:SourceInfo,declare_let_bindings:DeclareLetBindings
+};

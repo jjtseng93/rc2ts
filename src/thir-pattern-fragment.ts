@@ -7,7 +7,7 @@ export async function thirPatternFragment(input?:string){
   const ctx=item(t,"struct","PatCtxt"),impl=item(t,"impl","PatCtxt");
   const source=macroUses(t,["LocalVarId","Pat","PatKind","Ascription","CanonicalUserTypeAnnotation","TyCtxt","ThirBuildCx"]);
   source.push([...ctx.head,"{",...select(ctx.body,"upper:&'ptcx mut ThirBuildCx<'tcx>,tcx:TyCtxt<'tcx>,","typeck_results:&'tcx ty::TypeckResults<'tcx>,"),"}"].join(" "));
-  const out=['import { hir, LocalVarId, Pat, PatKind, PatExtra, TypeckResults, TyCtxt, Base as ThirBuildCx, ty, Span, Option, Box, None, BindingPat, CanonicalUserTypeAnnotation } from "../../../../../src/thir-cx";',""];
+  const out=['import { hir, LocalVarId, Pat, PatKind, PatBinding, PatExtra, TypeckResults, TyCtxt, Base as ThirBuildCx, ty, Span, Option, Box, None, BindingPat, CanonicalUserTypeAnnotation } from "../../../../../src/thir-cx";',""];
   out.push("export class PatCtxt<tcx> {",
     "    constructor(readonly upper: ThirBuildCx<tcx>, readonly tcx: TyCtxt<tcx>, readonly typeck_results: TypeckResults) {}","");
   const factory:string[]=[];
@@ -59,12 +59,12 @@ if (pat.kind instanceof BindingPat) {
     if (mode === undefined) throw Error("missing binding mode");
     let var_ty = ty;
     let thir_pat_ty = ty;
-    kind = {
-        tag: "Binding", mode, name: ident.name, var: LocalVarId(id), ty: var_ty,
+    kind = new PatBinding({
+        mode, name: ident.name, var: LocalVarId(id), ty: var_ty,
         subpattern: self.lower_opt_pattern(sub),
         is_primary: id === pat.hir_id,
         is_shorthand: false,
-    };
+    });
     return { ty: thir_pat_ty, span: thir_pat_span, kind, extra: None };
 }
 kind = pat.kind;

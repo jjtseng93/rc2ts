@@ -100,7 +100,7 @@ export async function mirBlocks(input?:string){
 function cfgExpression(tokens:string[]){
   const expr=tokens.join("").replace(".unwrap()","").replace(/^&(?:mut)?/,"").replace(/^self\./,"this.")
     .replaceAll("::",".").replaceAll(",",", ").replaceAll(/\[(\w+)\]/g,".get($1)")
-    .replace("TerminatorKind.Goto{",'{ tag: "Goto", ');
+    .replace(/TerminatorKind\.Goto\{(.+)\}/,"TerminatorKind.Goto({ $1 })");
   if(!/^this\.[\w.(),: "{}]+$/.test(expr))throw SyntaxError(expr);
   return expr;
 }

@@ -1,10 +1,15 @@
-import {Place,Operand,scalarType,Constant,Move} from "./mir-values";
+import {Place,Operand,scalarType,Constant,Move,TerminatorKind} from "./mir-values";
 import {ByteSymbol} from "./format-bytes";
 import {Scopes,DropKind,type SourceScopeData,type LintLevel} from "./mir-scopes";
 export * from "./mir-values";
 export * from "./mir-scopes";
 import {Scalar} from "./ast";
-import {BlockSafety} from "./thir-cx";
+export {if_} from "../output/rustc_middle/src/mir/terminator.partial";
+export {LogicalOp,type Pat,type LocalVarId,type StmtId} from "../output/rustc_middle/src/thir.partial";
+export {PatBinding} from "./thir-cx";
+export type {BindingMode} from "./thir";
+export type {BlockId};
+import type {Pat} from "../output/rustc_middle/src/thir.partial";
 import type {Thir,Expr,ExprKind,BlockId,ExprId} from "../output/rustc_middle/src/thir.partial";
 import type {HirId,region,Span} from "./thir";
 import type {Spanned,BasicBlock} from "./mir";
@@ -36,6 +41,7 @@ export const Category={
 };
 
 export abstract class BuilderBase<tcx>{
+  readonly block_context:number[]=[];
   readonly cfg=new CFG<tcx>();
   readonly local_decls:string[]=["()"];
   readonly scopes=new Scopes();
@@ -57,6 +63,7 @@ export abstract class BuilderBase<tcx>{
     return this.scopes.leave(this.cfg,block,this.source_info(this.source_scopes[this.source_scope].span));
   }
   var_local_id(id:HirId,for_guard:number){
+    if(typeof id!=="object" || id===null)throw TypeError("expected local id");
     const index=this.var_indices.get(id.local_id.index());
     if(index===undefined || for_guard!==0)throw Error("missing MIR binding");
     return index;
@@ -88,6 +95,30 @@ export abstract class BuilderBase<tcx>{
     try{return f();}finally{this.exit(region,saved);}
   }
   in_rvalue_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_stmt_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_condition_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_block_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_statement_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_init_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
+    const saved=this.enter(region);
+    try{return f();}finally{this.exit(region,saved);}
+  }
+  in_decl_scope<T>(region:Region,lint:LintLevel,f:()=>T):T{
     const saved=this.enter(region);
     try{return f();}finally{this.exit(region,saved);}
   }
@@ -133,14 +164,11 @@ export abstract class BuilderBase<tcx>{
     const result=this.expr_into_dest(Place.from(local),block,id);
     return new Temp(result.block,local);
   }
-  ast_block(destination:Place<tcx>,block:BasicBlock,id:BlockId,source:SourceInfo):BlockAnd<void>{
-    const data=this.thir.blocks.get(id);
-    if(data.targeted_by_break || data.expr!==null || data.safety_mode!==BlockSafety.Safe)throw SyntaxError("unsupported MIR block");
-    for(const stmt of data.stmts){
-      const kind=this.thir.stmts.get(stmt).kind;
-      if(kind.tag!=="Expr" || this.thir.exprs.get(kind.expr).ty!=="()")throw SyntaxError("expected unit statement");
-      block=this.as_temp(block,{temp_lifetime:kind.scope,backwards_incompatible:null},kind.expr,Mutability.Mut).block;
-    }
+  lower_scrutinee(block:BasicBlock,id:ExprId){
+    return this.as_temp(block,{temp_lifetime:this.local_scope(),backwards_incompatible:null},id,Mutability.Not);
+  }
+  place_into_pattern(block:BasicBlock,pat:Pat<tcx>,local:number,set_match_place:boolean){
+    if(pat.kind.tag!=="Wild")throw SyntaxError("unsupported MIR pattern");
     return BlockAnd.unit(block);
   }
   build(expr:ExprId){
@@ -148,8 +176,7 @@ export abstract class BuilderBase<tcx>{
     this.source_scopes.push({span,parent_scope:null,inlined:null,inlined_parent_scope:null,local_data:{lint_root:null}});
     const start=this.cfg.start_new_block();
     const result=this.expr_into_dest(Place.from(0),start,expr);
-    // Match the Call layout for native property access. Only tag is meaningful here.
-    const ret={tag:"Return" as const,func:null,args:[],destination:null,target:null,unwind:null,call_source:null,fn_span:null};
+    const ret=TerminatorKind.Return<tcx>();
     this.cfg.terminate(result.block,this.source_info(this.thir.exprs.get(expr).span),ret);
     return {basic_blocks:this.cfg.into_basic_blocks(),local_decls:this.local_decls,var_debug_info:this.var_debug_info,source_scopes:this.source_scopes};
   }

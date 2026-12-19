@@ -63,7 +63,7 @@ export class CFG<tcx> {
     }
 
     goto_with_hints(origin: BasicBlock, source_info: SourceInfo, target: BasicBlock, loop_hint_attrs: ThinVec<UnrollAttr>): Terminator<tcx> {
-        return this.terminate(origin, source_info, { tag: "Goto", target, loop_hint_attrs});
+        return this.terminate(origin, source_info, TerminatorKind.Goto({ target, loop_hint_attrs }));
     }
 
 }

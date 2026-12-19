@@ -1,4 +1,4 @@
-import {item,matchArms} from "./fragment";
+import {item,matchArms,groups} from "./fragment";
 import {projection,select,upstream,writeFragments} from "./projection";
 import {macroUses} from "./mbe-fragment";
 
@@ -6,7 +6,7 @@ export async function mirTerminatorFragment(input?:string){
   const file="rustc_middle/src/mir/terminator",t=await upstream(file,input);
   const source=macroUses(t,["LangItem"]);
   source.push(select(t,"use super::*;").join(" "));
-  const out=['import { LangItem, BinOp, match, Overflow, OverflowNeg, DivisionByZero, RemainderByZero } from "../../../../src/mir-terminator";',""];
+  const out=['import { LangItem, BinOp, BasicBlock, Operand, TerminatorKind, SwitchTargets, ThinVec, match, Overflow, OverflowNeg, DivisionByZero, RemainderByZero } from "../../../../src/mir-terminator";',""];
   const kind=item(t,"impl","AssertKind"),f=item(kind.body,"fn","panic_function");
   const start=select(f.body,"use AssertKind::*;match self{");
   source.push(kind.head.join(" ")+" { "+f.head.join(" ")+" { "+start.join(" "));
@@ -25,6 +25,19 @@ export async function mirTerminatorFragment(input?:string){
   }
   source.push("} } }");
   out.push("export const panic_function = match<LangItem>([",...cases,"]);");
+  const impl=groups(t,"impl","TerminatorKind").find(i=>i.body.includes("if_"))!;
+  const branch=item(impl.body,"fn","if_");
+  select(branch.body,"TerminatorKind::SwitchInt{discr:cond,targets:SwitchTargets::static_if(0,f,t)}");
+  const go=item(impl.body,"fn","goto");
+  select(go.body,"TerminatorKind::Goto{target,loop_hint_attrs:ThinVec::new()}");
+  source.push(impl.head.join(" ")+" { "+branch.tokens.join(" ")+" "+go.tokens.join(" ")+" }");
+  out.push("",`export function if_<tcx>(cond: Operand<tcx>, t: BasicBlock, f: BasicBlock): TerminatorKind<tcx> {
+    return TerminatorKind.SwitchInt({ discr: cond, targets: SwitchTargets.static_if(0, f, t) });
+}
+
+export function goto<tcx>(target: BasicBlock): TerminatorKind<tcx> {
+    return TerminatorKind.Goto({ target, loop_hint_attrs: ThinVec.new() });
+}`);
   return projection(file,source,out);
 }
 if(import.meta.main)await writeFragments([await mirTerminatorFragment()]);

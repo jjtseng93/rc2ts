@@ -7,6 +7,7 @@ import type {Span,Terminator,SourceInfo,UnrollAttr} from "./mir-cfg";
 import type {Operand,Place} from "../output/rustc_middle/src/mir/syntax.partial";
 import type {Builder} from "../output/rustc_mir_build/src/builder/expr/into.partial";
 import {Constant,Move} from "./mir-builder";
+export {Move};
 export type {Value,Span,UnrollAttr};
 export type {Spanned,Option,bool} from "./mir";
 export declare namespace mir{

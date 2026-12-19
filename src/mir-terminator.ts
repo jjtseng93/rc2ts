@@ -34,3 +34,5 @@ export enum LangItem{
   PanicDivZero="attempt to divide by zero",
   PanicRemZero="attempt to calculate the remainder with a divisor of zero"
 }
+export {SwitchTargets,ThinVec,type BasicBlock,TerminatorKind} from "./mir";
+export type {Operand} from "../output/rustc_middle/src/mir/syntax.partial";

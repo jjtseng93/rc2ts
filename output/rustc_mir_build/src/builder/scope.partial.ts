@@ -1,4 +1,4 @@
-import { HirId, region, Span, BlockAnd, BuilderBase, BasicBlock, SourceInfo, SourceScope, LintLevel, Local, DropKind, Operand, AssertMessage, bool } from "../../../../src/mir-builder";
+import { HirId, region, Span, BlockAnd, BuilderBase, BasicBlock, SourceInfo, SourceScope, LintLevel, Local, DropKind, Operand, AssertMessage, bool, TerminatorKind } from "../../../../src/mir-builder";
 
 export abstract class Builder<tcx> extends BuilderBase<tcx> {
     push_scope(region_scope: region.Scope) {
@@ -17,7 +17,7 @@ export abstract class Builder<tcx> extends BuilderBase<tcx> {
         let self = this;
         let parent = self.source_scope;
         let scope_local_data = {
-            lint_root: lint_level ?? self.source_scopes[parent].local_data.lint_root,
+            lint_root: lint_level ?? self.source_scopes.at(parent)!.local_data.lint_root,
         };
         return self.source_scopes.push({
             span, parent_scope: parent, inlined: null, inlined_parent_scope: null, local_data: scope_local_data,
@@ -48,9 +48,9 @@ export abstract class Builder<tcx> extends BuilderBase<tcx> {
         let self = this;
         let source_info = self.source_info(span);
         let success_block = self.cfg.start_new_block();
-        self.cfg.terminate(block, source_info, {
-            tag: "Assert", cond, expected, msg, target: success_block, unwind: {tag: "Continue"},
-        });
+        self.cfg.terminate(block, source_info, TerminatorKind.Assert({
+            cond, expected, msg, target: success_block, unwind: {tag: "Continue"},
+        }));
         self.diverge_from(block);
         return success_block;
     }

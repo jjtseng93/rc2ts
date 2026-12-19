@@ -5,6 +5,7 @@ export abstract class Builder<tcx> extends Base<tcx> {
     as_place(block: BasicBlock, expr_id: ExprId): BlockAnd<Place<tcx>> {
         let self = this;
         let place_builder = unpack(b => block = b, self.as_place_builder(block, expr_id));
+        if (!(place_builder instanceof PlaceBuilder)) throw Error();
         return BlockAnd.and(block, place_builder.to_place(self));
     }
 

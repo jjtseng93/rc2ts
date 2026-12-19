@@ -4858,3 +4858,11 @@ Statement 的結構和建構方法改由 statement.rs 產生，並投影 BinOp �
 SSA block.rs 和 LLVM builder.rs 新增 SwitchInt、Assert 和條件分支。terminator.rs 的 panic_function 依上游 match 選出核心錯誤，SwitchTargets 目前用只容納布林分支的相容型別。暫用 write_slice 與 exit(101) 實作最小 panic ABI，位置顯示來源位元組。仍不支援 unwinding。
 
 as_rvalue.rs 初版 58.83%，加入檢查路徑後 64.77%。as_place.rs 63.01%，scope.rs 62.85%，as_operand.rs 65.26%，into.rs 62.33%，mir/syntax.rs 67.05%，mir/terminator.rs 60.34%，SSA block.rs 65.17%，LLVM builder.rs 61.53%。產物及 MIR、driver、編譯器探針均為 0 causes。15 項測試與 229 個斷言通過，這一步驗證檢查的 MIR 形狀，實際區域變數和純量的 LLVM 指令另接。
+
+## Phase 2 · 串接區域變數、賦值和短路控制流
+
+投影 builder/block.rs、matches/mod.rs、expr/stmt.rs 及 expr/into.rs。用函式內的 ItemLocalId 對應 Local，保留名稱、可變性、來源與可見範圍，沒有初始值也會開啟儲存期，離開區塊時逆序結束。賦值與純量複合賦值先求右邊，讀取透過 Copy。短路布林式以 SwitchInt 和 Goto 匯合到同一目的位置。只支援簡單綁定及萬用模式，後者保留初始化的求值，不需要完整模式決策樹。
+
+整合 driver 曾有 635 個 AOT causes。從暫存副本隔離出 lower_if_condition 多一個 unpack 回呼就會觸發大範圍 exposed-object。改成直接讀取 BlockAnd 的 block、value，讓 MIR 與 THIR 的向量分開配置。統一 terminator、rvalue 與 assertion 欄位排列，明確區分 PatBinding、LocalPlace、Move、Copy。階段內測過共用回呼、分開呼叫位置、不同欄位排列和類別，所有功能都保留的組合已通過 AOT。
+
+相似度 block.rs 62.00%，matches/mod.rs 60.39%，stmt.rs 62.63%，into.rs 68.09%，as_place.rs 61.09%，scope.rs 62.51%，cfg.rs 64.04%，THIR pattern 60.09%，mir/terminator.rs 61.82%，SSA block.rs 65.25%。10 個變動的產物及 THIR、MIR、driver、編譯器入口均為 0 causes。23 項測試和 345 個斷言通過。實際執行 Native MIR 探針，驗收程式產生 4 個區塊和 11 個 local，包含兩個使用者綁定。

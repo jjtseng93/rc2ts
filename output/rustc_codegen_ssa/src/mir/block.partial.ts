@@ -1,4 +1,4 @@
-import { mir, Span, Spanned, FnAbi, PassMode, Base, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool } from "../../../../src/codegen";
+import { mir, Span, Spanned, FnAbi, PassMode, Base, CachedLlbb, Instance, Size, UnrollAttr, Bx, Value, ReturnSlot, ReturnDest, Option, bool, Move } from "../../../../src/codegen";
 
 enum MergingSucc { False, True }
 
@@ -109,7 +109,7 @@ export class FunctionCx<tcx> extends Base<tcx> {
         let i = 0;
         for (let arg of args) {
             let op = this.codegen_operand(bx, arg.node);
-            let by_move = arg.node.tag === "Move";
+            let by_move = arg.node instanceof Move;
             this.codegen_argument(bx, fn_abi.conv, op, by_move, llargs, fn_abi.args[i], lifetime_ends_after_call);
             i++;
         }

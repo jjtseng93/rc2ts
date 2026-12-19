@@ -1,4 +1,4 @@
-import { LangItem, BinOp, match, Overflow, OverflowNeg, DivisionByZero, RemainderByZero } from "../../../../src/mir-terminator";
+import { LangItem, BinOp, BasicBlock, Operand, TerminatorKind, SwitchTargets, ThinVec, match, Overflow, OverflowNeg, DivisionByZero, RemainderByZero } from "../../../../src/mir-terminator";
 
 export const panic_function = match<LangItem>([
     [Overflow(BinOp.Add), LangItem.PanicAddOverflow],
@@ -12,3 +12,11 @@ export const panic_function = match<LangItem>([
     [DivisionByZero, LangItem.PanicDivZero],
     [RemainderByZero, LangItem.PanicRemZero],
 ]);
+
+export function if_<tcx>(cond: Operand<tcx>, t: BasicBlock, f: BasicBlock): TerminatorKind<tcx> {
+    return TerminatorKind.SwitchInt({ discr: cond, targets: SwitchTargets.static_if(0, f, t) });
+}
+
+export function goto<tcx>(target: BasicBlock): TerminatorKind<tcx> {
+    return TerminatorKind.Goto({ target, loop_hint_attrs: ThinVec.new() });
+}

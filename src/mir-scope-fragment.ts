@@ -7,7 +7,7 @@ export async function mirScopeFragment(input?:string){
   const impl=groups(t,"impl","Builder").find(imp=>imp.body.includes("new_source_scope"))!;
   const source=macroUses(t,["HirId","region","Span","BlockAnd","BlockAndExtension","Builder"]);
   source.push(select(t,"use rustc_middle::mir::{self,*};").join(" "),impl.head.join(" ")+" {");
-  const out=['import { HirId, region, Span, BlockAnd, BuilderBase, BasicBlock, SourceInfo, SourceScope, LintLevel, Local, DropKind, Operand, AssertMessage, bool } from "../../../../src/mir-builder";',"",
+  const out=['import { HirId, region, Span, BlockAnd, BuilderBase, BasicBlock, SourceInfo, SourceScope, LintLevel, Local, DropKind, Operand, AssertMessage, bool, TerminatorKind } from "../../../../src/mir-builder";',"",
     "export abstract class Builder<tcx> extends BuilderBase<tcx> {"];
   const method=methods(impl.body,source,out);
   method("push_scope","(region_scope: region.Scope)",["self.scopes.push_scope(region_scope,self.source_scope);"],
@@ -23,7 +23,7 @@ return BlockAnd.unit(block);`);
     "self.source_scopes.push(SourceScopeData{span,parent_scope:Some(parent),inlined:None,inlined_parent_scope:None,local_data:ClearCrossCrate::Set(scope_local_data),})"
   ],`let parent = self.source_scope;
 let scope_local_data = {
-    lint_root: lint_level ?? self.source_scopes[parent].local_data.lint_root,
+    lint_root: lint_level ?? self.source_scopes.at(parent)!.local_data.lint_root,
 };
 return self.source_scopes.push({
     span, parent_scope: parent, inlined: null, inlined_parent_scope: null, local_data: scope_local_data,
@@ -41,9 +41,9 @@ return self.source_scopes.push({
     "let source_info=self.source_info(span);let success_block=self.cfg.start_new_block();self.cfg.terminate(block,source_info,TerminatorKind::Assert{cond,expected,msg:Box::new(msg),target:success_block,unwind:UnwindAction::Continue,},);self.diverge_from(block);success_block"
   ],`let source_info = self.source_info(span);
 let success_block = self.cfg.start_new_block();
-self.cfg.terminate(block, source_info, {
-    tag: "Assert", cond, expected, msg, target: success_block, unwind: {tag: "Continue"},
-});
+self.cfg.terminate(block, source_info, TerminatorKind.Assert({
+    cond, expected, msg, target: success_block, unwind: {tag: "Continue"},
+}));
 self.diverge_from(block);
 return success_block;`);
   source.push("}");

@@ -1,3 +1,4 @@
+import {scalarArms,logicalCase,valueCases} from "./mir-into";
 import {resolve} from "node:path";
 import {item,top,parts} from "./fragment";
 import {groupEnd,rustTokens} from "./rust";
@@ -26,6 +27,7 @@ function into(t:Tokens,source:string[]){
   check(head.join("")==="letthis=self;letexpr=&this.thir[expr_id];letexpr_span=expr.span;letsource_info=this.source_info(expr_span);",head);
   const start=top(b,"match"),body=b.slice(start+5,groupEnd(b,start+4)-1);
   const scope=arm(body,"Scope","region_scope,hir_id,value"),block=arm(body,"Block","block:ast_block");
+  const {logical,values}=scalarArms(body);
   const call=arm(body,"Call","ty:_,fun,refargs,from_hir_call,fn_span");
   check(scope.body.join("")==="letregion_scope=(region_scope,source_info);this.in_scope(region_scope,LintLevel::Explicit(hir_id),|this|{this.push_coverage_point_for_expr(block,source_info,hir_id);this.expr_into_dest(destination,block,value)})",scope.body);
   check(block.body.join("")==="this.ast_block(destination,block,ast_block,source_info)",block.body);
@@ -38,8 +40,8 @@ function into(t:Tokens,source:string[]){
     diverge==="this.diverge_from(block)" && unit==="success.unit()",call.body);
   const fields=terminate.match(/^this\.cfg\.terminate\(block,source_info,TerminatorKind::Call\{func:fun,args,unwind:UnwindAction::(Continue|Unreachable),destination,target:Some\(success\),call_source:iffrom_hir_call\{CallSource::(\w+)\}else\{CallSource::(\w+)\},fn_span,\},\)$/);
   check(fields,call.body);
-  source.push([...impl.head,"{",...fn.head,"{",...head,...b.slice(start,start+5),...scope.tokens,...block.tokens,
-    ...call.tokens.slice(0,call.tokens.length-call.body.length-1),...steps.flatMap((p,i)=>i===steps.length-1?p:[...p,";"]),"} } } }"].join(" "));
+  source.push([...impl.head,"{",...fn.head,"{",...head,...b.slice(start,start+5),...scope.tokens,...block.tokens,...logical,
+    ...call.tokens.slice(0,call.tokens.length-call.body.length-1),...steps.flatMap((p,i)=>i===steps.length-1?p:[...p,";"]),"}",...values,"} } }"].join(" "));
   return `export class Builder<tcx> extends Base<tcx> {
     expr_into_dest(destination: Place<tcx>, block: BasicBlock, expr_id: ExprId): BlockAnd<void> {
         let self = this;
@@ -59,6 +61,7 @@ function into(t:Tokens,source:string[]){
                 let { block: ast_block } = expr.kind;
                 return this.ast_block(destination, block, ast_block, source_info);
             }
+${logicalCase}
             case "Call": {
                 let { fun, args, from_hir_call, fn_span } = expr.kind;
                 let func = unpack(b => block = b, this.as_local_operand(block, fun));
@@ -68,17 +71,17 @@ function into(t:Tokens,source:string[]){
                 ));
                 let success = this.cfg.start_new_block();
                 this.record_operands_moved(operands);
-                this.cfg.terminate(block, source_info, {
-                    tag: "Call", func, args: operands,
+                this.cfg.terminate(block, source_info, TerminatorKind.Call({
+                    func, args: operands,
                     unwind: { tag: "${fields[1]}" },
                     destination, target: success,
                     call_source: from_hir_call ? CallSource.${fields[2]} : CallSource.${fields[3]},
                     fn_span,
-                });
+                }));
                 this.diverge_from(block);
                 return BlockAnd.unit(success);
             }
-            default: throw SyntaxError();
+${valueCases}
         }
     }
 }`;
@@ -94,9 +97,9 @@ export async function mirExprFragment(name:"into"|"as_operand",input?:string){
     check(t.join("").includes(use.replace(" ","")),t);
     source.push(use);
   }
-  const types=name==="into"?"Argument, BlockAnd, LintLevel, unpack, Place, BasicBlock, ExprId, CallSource":"TempLifetime, BlockAnd, LintLevel, BasicBlock, ExprId, Operand, Category, LocalInfo, NeedsTemporary, Mutability, Place";
+  const types=name==="into"?"Argument, BlockAnd, LintLevel, unpack, Place, BasicBlock, ExprId, CallSource, TerminatorKind, LogicalOp, DeclareLetBindings, Rvalue, WithRetag":"TempLifetime, BlockAnd, LintLevel, BasicBlock, ExprId, Operand, Category, LocalInfo, NeedsTemporary, Mutability, Place";
   const ts='import { '+types+' } from "'+modulePath(target,resolve(import.meta.dir,"mir-builder"))+'";\n'+
-    (name==="into"?'import { Builder as Base } from "./as_rvalue.partial";\n\n'+into(t,source):'import { Builder as Base } from "../scope.partial";\n\n'+operand(t,source))+"\n";
+    (name==="into"?'import { Builder as Base } from "../block.partial";\n\n'+into(t,source):'import { Builder as Base } from "../scope.partial";\n\n'+operand(t,source))+"\n";
   return {ts,target,report:checkSimilarity(path+".rs 片段",source.join("\n"),ts)};
 }
 if(import.meta.main){
