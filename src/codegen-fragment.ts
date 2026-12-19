@@ -2,7 +2,7 @@ import {scalarBuilder} from "./llvm-scalar-fragment";
 import {branchMethods} from "./codegen-branch";
 import {resolve} from "node:path";
 import {rustTokens,groupEnd} from "./rust";
-import {item,top} from "./fragment";
+import {item,top,implMethods as methods} from "./fragment";
 import {macroUses} from "./mbe-fragment";
 import {modulePath} from "./modules";
 import {checkSimilarity} from "./similarity";
@@ -10,20 +10,6 @@ import {checkSimilarity} from "./similarity";
 type Tokens=string[];
 function check(value:unknown,subject:string):asserts value{
   if(!value)throw SyntaxError("不支援的 codegen 片段 "+subject);
-}
-// Locate the impl by its self type, including impls with nested generic bounds.
-export function methods(t:Tokens,name:string,anchor:string){
-  const matches:Tokens[]=[];
-  for(let i=0;i<t.length;i++){
-    if(["{","(","["].includes(t[i])){i=groupEnd(t,i)-1;continue;}
-    if(t[i]!=="impl")continue;
-    const start=top(t,"{",i);
-    if(!t.slice(i,start).includes(name))continue;
-    const body=t.slice(start+1,groupEnd(t,start)-1);
-    if(top(body,anchor)<body.length)matches.push(body);
-  }
-  check(matches.length===1,name+"::"+anchor);
-  return matches[0];
 }
 // Select ordered Rust expressions from the supported path. Missing or
 // reordered operations must stop regeneration on an upstream update.

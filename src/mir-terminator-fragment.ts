@@ -23,8 +23,28 @@ export async function mirTerminatorFragment(input?:string){
       cases.push("    [Overflow(BinOp."+op[1]+"), "+value+"],");
     }else cases.push("    ["+arm.pattern[0]+", "+value+"],");
   }
+  source.push("} }");
+  out.push("export const panic_function = match<LangItem>([",...cases,"]);","");
+  const args=item(kind.body,"fn","fmt_assert_args");
+  const prefix=select(args.body,"use AssertKind::*;match self{");
+  source.push(args.head.join(" ")+" { "+prefix.join(" "));
+  out.push("export const fmt_assert_args = match<string>([");
+  const remaining=new Set(cases.map(v=>v.slice(v.indexOf("[")+1,v.indexOf(","))));
+  for(const arm of matchArms(args.body.slice(prefix.length,-1))){
+    const p=arm.pattern.join("");
+    const op=/^Overflow\(BinOp::(\w+),(?:l|_),r\)$/.exec(p);
+    if(!op && !/^(OverflowNeg|DivisionByZero|RemainderByZero)\(op\)$/.test(p))continue;
+    const key=op?"Overflow(BinOp."+op[1]+")":arm.pattern[0];
+    if(!remaining.delete(key))throw SyntaxError("unknown assertion "+key);
+    const body=arm.value[0]==="{"?arm.value.slice(1,-1):arm.value;
+    if(body.length!==7 || body.slice(0,5).join("")!=="write!(f," || body[6]!==")" || !body[5].startsWith('"'))
+      throw SyntaxError("unsupported assert format");
+    source.push(arm.tokens.join(" "));
+    out.push("    ["+key+", "+body[5]+"],");
+  }
+  if(remaining.size)throw SyntaxError("incomplete assert formats");
   source.push("} } }");
-  out.push("export const panic_function = match<LangItem>([",...cases,"]);");
+  out.push("]);");
   const impl=groups(t,"impl","TerminatorKind").find(i=>i.body.includes("if_"))!;
   const branch=item(impl.body,"fn","if_");
   select(branch.body,"TerminatorKind::SwitchInt{discr:cond,targets:SwitchTargets::static_if(0,f,t)}");

@@ -13,6 +13,19 @@ export const panic_function = match<LangItem>([
     [RemainderByZero, LangItem.PanicRemZero],
 ]);
 
+export const fmt_assert_args = match<string>([
+    [OverflowNeg, "\"attempt to negate `{{}}`, which would overflow\", {op:?}"],
+    [DivisionByZero, "\"attempt to divide `{{}}` by zero\", {op:?}"],
+    [RemainderByZero, "\"attempt to calculate the remainder of `{{}}` with a divisor of zero\", {op:?}"],
+    [Overflow(BinOp.Add), "\"attempt to compute `{{}} + {{}}`, which would overflow\", {l:?}, {r:?}"],
+    [Overflow(BinOp.Sub), "\"attempt to compute `{{}} - {{}}`, which would overflow\", {l:?}, {r:?}"],
+    [Overflow(BinOp.Mul), "\"attempt to compute `{{}} * {{}}`, which would overflow\", {l:?}, {r:?}"],
+    [Overflow(BinOp.Div), "\"attempt to compute `{{}} / {{}}`, which would overflow\", {l:?}, {r:?}"],
+    [Overflow(BinOp.Rem), "\"attempt to compute the remainder of `{{}} % {{}}`, which would overflow\", {l:?}, {r:?}"],
+    [Overflow(BinOp.Shr), "\"attempt to shift right by `{{}}`, which would overflow\", {r:?}"],
+    [Overflow(BinOp.Shl), "\"attempt to shift left by `{{}}`, which would overflow\", {r:?}"],
+]);
+
 export function if_<tcx>(cond: Operand<tcx>, t: BasicBlock, f: BasicBlock): TerminatorKind<tcx> {
     return TerminatorKind.SwitchInt({ discr: cond, targets: SwitchTargets.static_if(0, f, t) });
 }

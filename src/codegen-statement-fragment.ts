@@ -1,4 +1,4 @@
-import {methods as implMethods} from "./codegen-fragment";
+import {implMethods} from "./fragment";
 import {macroUses} from "./mbe-fragment";
 import {upstream,select,methods,projection,writeFragments} from "./projection";
 

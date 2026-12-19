@@ -117,3 +117,18 @@ export function matchArms(body:string[]) {
   }
   return arms;
 }
+
+// Locate the impl by its self type, including impls with nested generic bounds.
+export function implMethods(t:string[],name:string,anchor:string){
+  const matches:string[][]=[];
+  for(let i=0;i<t.length;i++){
+    if(["{","(","["].includes(t[i])){i=groupEnd(t,i)-1;continue;}
+    if(t[i]!=="impl")continue;
+    const start=top(t,"{",i);
+    if(!t.slice(i,start).includes(name))continue;
+    const body=t.slice(start+1,groupEnd(t,start)-1);
+    if(groups(body,"fn",anchor).length)matches.push(body);
+  }
+  if(matches.length!==1)throw SyntaxError("expected one "+name+"::"+anchor);
+  return matches[0];
+}
