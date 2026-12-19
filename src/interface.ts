@@ -51,7 +51,7 @@ class Diagnostic {
   }
   emit_err(){return new SyntaxError(this.message+" at "+this.span.hi);}
 }
-class Diagnostics {
+export class Diagnostics {
   struct_span_err(span:Span,msg:string){return new Diagnostic(span,msg);}
   span_err(span:Span,msg:string){return this.struct_span_err(span,msg).emit_err();}
 }

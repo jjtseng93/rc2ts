@@ -4624,3 +4624,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 先將 parse 和 lowerParsed 分開，讓 callbacks 可以在巨集展開前檢查 AST。每次編譯建立獨立 CompilerQueries，由 resolver_for_lowering、mir_built 和 codegen 依需要呼叫 provider。結果只在這次編譯內重用，偵測到遞迴時列出依賴鏈，發生錯誤後不在已變動的 AST 上重試。這一層尚無跨編譯的增量快取。
 
 Linux ARM64 Bun 1.5.0 Canary 上，以泛型 Query<T> 和 closure 混用 HIR、MIR、IR 的實驗得到 318 causes。改用有具體型別的欄位和直接方法，src/rustc.ts 回到 0 causes。Native AOT 產生的 Hello World IR 與先前驗證檔逐位元組一致，14 項測試通過。
+
+## Phase 1 · rustc_interface 的 session 生命週期
+
+run_compiler 選取 backend 初始化、建立 session、psess_created、track_state、執行回呼與診斷結束流程。用 Bun 的 Promise 和例外承接 unwind，在回呼拋錯時仍會結束診斷並傳回原錯誤。尚未移植 thread pool、完整 target 設定與 rustc 的診斷格式。片段相似度 60.06%，Linux ARM64 單檔 AOT 0 causes。tests/driver-interface.test.ts 可驗證生成結果、執行順序與錯誤傳遞。
