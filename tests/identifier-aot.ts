@@ -1,6 +1,6 @@
 import { Lexer } from "../output/rustc_parse/src/lexer/tokentrees.partial";
 import { Cursor, FrontmatterAllowed } from "../output/rustc_lexer/src/lib.partial";
-import { ParseSess } from "../src/parse-compat";
+import { ParseSess, TokenPair } from "../src/parse-compat";
 import { Token,TokenKind as K,IdentKind } from "../output/rustc_ast/src/token.partial";
 import { TokenCursor } from "../output/rustc_ast/src/tokenstream.partial";
 import { exp } from "../output/rustc_parse/src/parser/token_type.partial";
@@ -19,5 +19,5 @@ for(;;) {
   }
   if(tok.kind===K.Eof) break;
 }
-const test=Token.new({tag:K.Lifetime,first:"'a",second:IdentKind.Normal},Token.dummy().span);
+const test=Token.new(new TokenPair(K.Lifetime,"'a",IdentKind.Normal),Token.dummy().span);
 if(!test.is_lifetime()) throw Error("lifetime");

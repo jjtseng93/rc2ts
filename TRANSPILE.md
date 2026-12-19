@@ -4928,3 +4928,9 @@ options.rs 62.99%，session.rs 60.21%，config.rs 62.01%。driver 起初在 Invo
 已解決兩道門檻交互影響的問題。直接穿透不同種類的 BlockAnd 資料，加上多個共用回呼，讓整合入口一度有 801 個 AOT causes。保留具體 LocalPlace、IndexVec、常數及運算元型別。常數求值以 null 代表無法傳播，浮點分支改成只執行選到的運算，補上上游對不相容型別的檢查和診斷。known_panics_lint.rs 60.04%，operator.rs 60.75%，as_rvalue.rs 64.27%。這三個片段、driver 及編譯核心皆為 0 causes。
 
 26 項測試、2,068 個斷言通過。與原版 rustc 分別在預設和 -O 比對各 37 組，成功、溢位及必然 panic 分類全部吻合。兩個 AOT 入口輸出的加法 IR 完全相同，經 LLVM 組譯及 Clang 連結後輸出 30。driver 遇到含 emoji 註解的 255u8 + 1 會結束於狀態 1，stdout 為空。
+
+## Phase 2 · 識別字和分隔符的 AOT 探針
+
+整合入口與翻譯產物皆為 0 causes，另測 `tests/identifier-aot.ts` 時發現新增數字 token 後，測試自行組裝的 lifetime 讓 `Token.new` 多出一種物件形狀。改用詞法分析器採用的 `TokenPair`。`tests/token-methods-aot.ts` 也改用相同的識別字表示，並補測帶有來源的不可見分隔符來回轉換。這讓 `match` 也執行帶資料的分支。
+
+Linux ARM64 上，兩個探針的 JIT 與原生執行結果分別相同，兩者都是 0 causes。基準 d10c896 分別為 0 和 1。`tests/token-aot.ts` 是產生四種測試程式的效能比較工具，建置該工具本身在基準與本次皆有 38 causes，與翻譯後的編譯核心分開計算。
