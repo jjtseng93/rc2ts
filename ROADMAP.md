@@ -19,8 +19,8 @@
 | 階段 | 可驗收的成果 | 狀態 |
 |---|---|---|
 | [0](#phase-0) | Hello World 經 LLVM IR 產生可執行檔 | ✅ 已完成最小路徑 |
-| [1](#phase-1) | 上游入口和 driver 接管編譯流程 | ⌛️ 下一階段 |
-| [2](#phase-2) | 區域變數、基本運算與數值輸出 | ⬜ 規劃中 |
+| [1](#phase-1) | 上游入口和 driver 接管編譯流程 | ✅ 已完成最小路徑 |
+| [2](#phase-2) | 區域變數、基本運算與數值輸出 | ⌛️ 下一階段 |
 | [3](#phase-3) | 多函式、控制流程與遞迴 | ⬜ 規劃中 |
 | [4](#phase-4) | 資料結構、參照與記憶體 | ⬜ 規劃中 |
 | [5](#phase-5) | 型別推導、泛型、trait 與單態化 | ⬜ 規劃中 |
@@ -104,12 +104,14 @@
 
 **讓上游入口和 driver 接管編譯 · A、B、C**
 
-- [ ] 從 `compiler/rustc/src/main.rs` 追到 `rustc_driver` 和 `rustc_driver_impl::main`，處理重新匯出、啟動與退出狀態。
-- [ ] 翻譯 `rustc_session` 的選項與設定、`rustc_interface` 的 callbacks 和階段控制，逐步接替 [driver.ts](src/driver.ts) 與 [rustc.ts 核心](src/rustc.ts)。
-- [ ] 建立最小 Query provider、快取及循環診斷。保留頂層 CLI 的專案擴充，支援的標準參數逐步交給上游。
-- [ ] 加入可重跑的成功及失敗案例，記錄實際經過的上游入口，避免手寫捷徑掩蓋未完成部分。
+- [x] 從 `compiler/rustc/src/main.rs` 追到 `rustc_driver` 和 `rustc_driver_impl::main`，處理重新匯出、啟動與退出狀態。
+- [x] 翻譯 `rustc_session` 的選項與設定、`rustc_interface` 的 callbacks 和階段控制，逐步接替 [driver.ts](src/driver.ts) 與 [rustc.ts 核心](src/rustc.ts)。
+- [x] 建立最小 Query provider、快取及循環診斷。保留頂層 CLI 的專案擴充，支援的標準參數逐步交給上游。
+- [x] 加入可重跑的成功及失敗案例，記錄實際經過的上游入口，避免手寫捷徑掩蓋未完成部分。
 
 **驗收**　從頂層執行 `rustc hello.rs --emit=llvm-ir` 時會進入翻譯後的上游 driver。比對 IR、錯誤選項、退出碼與原有 Hello World 結果。
+
+**完成範圍**　[入口測試](tests/driver-entry.test.ts) 經翻譯後的 main、driver 和 run_compiler，驗證成功、提前停止、錯誤診斷及編譯間隔離。支援的編譯選項包含 `--edition`、`--crate-name` 和 `--emit`。參數切分、資訊查詢、檔案寫入和 Clang 仍由主機端處理。Query 只在單次編譯內快取，完整語意檢查與增量編譯留到 [Phase 10](#phase-10)。[重跑驗收](DEVELOPMENT.md#驗證上游入口) · [翻譯紀錄](TRANSPILE.md#phase-1--上游入口與-driver-接管-hello-world)
 
 ## Phase 2
 

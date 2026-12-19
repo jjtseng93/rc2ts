@@ -48,7 +48,7 @@ compiler/rustc_lexer/src/lib.rs  →  output/rustc_lexer/src/lib.ts
 compiler/rustc/src/main.rs       →  output/rustc/src/main.ts
 ```
 
-這些路徑示範命名規則。目前第一版還無法翻譯這兩個檔案。批次模式會建立對應目錄，逐檔列出未支援的語法，繼續處理其他檔案，最後只要有失敗就回傳狀態碼 1。來源消失或無法再翻譯時，會清除帶有 rc2ts 產生標記的舊輸出。請將手寫的相容程式碼放在 `src/`，讓 `compiler/` 和 `output/` 都可整包替換。
+這些路徑示範命名規則。目前通用批次模式尚未完整翻譯這兩個檔案。Hello World 使用的入口片段可用下方的專用指令重建。批次模式會建立對應目錄，逐檔列出未支援的語法，繼續處理其他檔案，最後只要有失敗就回傳狀態碼 1。來源消失或無法再翻譯時，會清除帶有 rc2ts 產生標記的舊輸出。請將手寫的相容程式碼放在 `src/`，讓 `compiler/` 和 `output/` 都可整包替換。
 
 ## 單檔翻譯器的基本測試
 
@@ -100,17 +100,37 @@ clang hello.bc -o hello
 
 預期印出 `Hello, world!` 並換行。也可以直接執行 `clang hello.ll -o hello`。IR 留空目標架構，由 LLVM 工具選擇，Clang 可能提示正在覆寫目標架構。若 LLVM 指令沒有版本後綴，可將 `llvm-as-19` 換成 `llvm-as`。
 
-[編譯入口](src/rustc.ts) 將單一 `fn main()` 的 Rust 原始碼交給既有前端和 MIR 建構器。翻譯後的 [SSA 基本區塊](output/rustc_codegen_ssa/src/mir/block.partial.ts) 合併可合併的後繼區塊、處理呼叫和回傳，再由 [LLVM builder](output/rustc_codegen_llvm/src/builder.partial.ts) 透過 [LLVM 文字介面](src/llvm.ts) 產生 IR。執行 `bun src/codegen-fragment.ts` 可從 `compiler/` 重建這兩個後端片段。
+[編譯核心](src/rustc.ts) 將單一 `fn main()` 的 Rust 原始碼交給既有前端和 MIR 建構器。翻譯後的 [SSA 基本區塊](output/rustc_codegen_ssa/src/mir/block.partial.ts) 合併可合併的後繼區塊、處理呼叫和回傳，再由 [LLVM builder](output/rustc_codegen_llvm/src/builder.partial.ts) 透過 [LLVM 文字介面](src/llvm.ts) 產生 IR。執行 `bun src/codegen-fragment.ts` 可從 `compiler/` 重建這兩個後端片段。
 
 此路徑限於無參數、回傳單元型別的單一 main 和下方列出的輸出巨集。相容層用私有的 `{ ptr, i64 }` 表示字串與純字面值的格式化引數，提供 `Arguments::from_str`、`_print`、`_eprint` 和 C 入口。目標環境為 64 位元 POSIX，使用 `write` 依 UTF-8 位元組長度輸出。尚未實作完整 Rust ABI、標準庫、一般格式化參數或 unwind。
+
+### 驗證上游入口
+
+在含 `compiler/` 的工作樹執行以下指令。前兩行重建這個階段的片段，並檢查上游操作順序與相似度。其他編譯階段沿用已提交的翻譯結果。
+
+```sh
+bun src/session-fragment.ts
+bun src/driver-fragment.ts
+bun test tests/driver-entry.test.ts tests/driver-interface.test.ts tests/session-fragment.test.ts tests/query.test.ts tests/cli.test.ts
+RC2TS_TRACE=1 bun ./rustc.ts examples/hello.rs --emit=llvm-ir -o hello.ll
+RC2TS_TRACE=1 bun ./rustc.ts examples/hello.rs --emit=bogus
+```
+
+最後一行預期回傳 1，並在解析來源前顯示未知輸出類型。追蹤資料只寫到 stderr，包含取得引數時的呼叫堆疊、已執行階段與 driver 退出碼。成功時可看到 `run_compiler → parse → resolver_for_lowering → full_analysis → codegen → link → finish_diagnostics`，退出碼為 0。若後續檔案寫入或 Clang 失敗，CLI 仍會回傳 1。
+
+[main](output/rustc/src/main.partial.ts) 經 [rustc_driver](output/rustc_driver/src/lib.partial.ts) 重新匯出，進入 [driver 實作](output/rustc_driver_impl/src/lib.partial.ts)。[run_compiler](output/rustc_interface/src/interface.partial.ts) 建立 session 並結束診斷。解析、展開與最小分析之後的 callback 都可停止後續工作。僅要求 dep-info 時提早返回。只用 `--emit=ts` 時，CLI 直接呼叫翻譯器。混合輸出時，編譯和翻譯共用同一份來源。
+
+[主機端接合程式](src/driver-interface.ts) 將已切分的參數交給無參數的上游 main。raw_args 必須在第一次 await 前取走本次請求。後續狀態保存在各自的 Invocation、session 和 CompilerQueries 中。循環診斷會列出查詢依賴鏈。現階段的 full_analysis 取得 MIR，link 將 IR 交回 CLI，機器碼仍交給 Clang 產生。
 
 `bun test tests/codegen-fragment.test.ts` 檢查重新生成、SSA 資料流和實際執行結果。缺少 Clang 或 LLVM 組譯器時，機器碼測試會標記為跳過。支援原生 AOT 的 Bun 版本還可以執行以下指令。
 
 ```sh
-bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json src/rustc.ts --outfile ./rc2ts-rustc
+bun compile --no-script --explain=json --tsconfig-override=output/tsconfig.json tests/driver-aot.ts --outfile ./rc2ts-rustc
 ./rc2ts-rustc examples/hello.rs > native.ll
 cmp hello.ll native.ll
 ```
+
+[driver-aot.ts](tests/driver-aot.ts) 只接收一個輸入路徑，透過同一個翻譯入口輸出 LLVM IR。這項測量涵蓋 driver 和編譯核心。若要完整 CLI，使用 `bun ./rustc.ts --build-aot`。
 
 ### 檢查 HIR
 

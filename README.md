@@ -111,23 +111,23 @@ clang hello.ll -o hello
 
 目前可編譯一個無參數、回傳單元型別的 `fn main()`，其中可呼叫 `print!`、`println!`、`eprint!` 和 `eprintln!`。只支援字串常值，兩個換行巨集也可不帶參數。尚未支援一般格式化參數或區域變數。
 
-最近一次 ARM64 整樹翻譯中，2,277 個 Rust 檔案有 **43 個完整翻譯**，其餘 2,234 個尚未完整支援。另有 **55 個局部翻譯片段**，用於串接 Hello World 編譯流程。詳見[整樹翻譯進度](TRANSPILE.md#整樹翻譯進度)。
+最近一次 ARM64 整樹翻譯中，2,277 個 Rust 檔案有 **43 個完整翻譯**，其餘 2,234 個尚未完整支援。另有 **62 個局部翻譯片段**，用於串接 Hello World 編譯流程。詳見[整樹翻譯進度](TRANSPILE.md#整樹翻譯進度)。
 
 ## 編譯流程
 
 ```text
 hello.rs → rustc.ts
            ├── --emit=ts       → rc2ts 翻譯器 → hello.ts
-           └── 編譯 Rust       → HIR → THIR → MIR → LLVM IR
-                                                    ├── --emit=llvm-ir → hello.ll
-                                                    └── 預設使用 Clang → hello
+           └── 編譯 Rust       → rustc_driver → HIR → THIR → MIR → LLVM IR
+                                                                   ├── --emit=llvm-ir → hello.ll
+                                                                   └── 預設使用 Clang → hello
 ```
 
-[頂層 CLI](rustc.ts) 呼叫[編譯核心](src/rustc.ts)，由手寫的相容層串接 `output/` 中已翻譯的 rustc 模組。上游的 `rustc_driver::main()` 尚未完整翻譯。各階段的檢查方式見[開發指南](DEVELOPMENT.md#用翻譯後的-rustc-編譯-hello-world)。
+[頂層 CLI](rustc.ts) 將一般編譯交給翻譯後的 [rustc 入口](output/rustc/src/main.partial.ts)。[driver](output/rustc_driver_impl/src/lib.partial.ts) 負責建立編譯設定、控制各階段與回傳退出碼。[相容層](src/driver-interface.ts) 串接現有的 [Query 與編譯核心](src/rustc.ts)。目前只涵蓋 Hello World 所需的上游流程。各階段的檢查方式見[開發指南](DEVELOPMENT.md#用翻譯後的-rustc-編譯-hello-world)。
 
 ## Roadmap
 
-最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。下一階段要讓上游入口和 driver 接管現有的 Hello World 編譯流程。各階段的工作清單與驗收條件見 [ROADMAP.md](ROADMAP.md)。
+最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。下一階段要支援區域變數、基本運算與數值輸出。各階段的工作清單與驗收條件見 [ROADMAP.md](ROADMAP.md)。
 
 ## 專案目標
 
