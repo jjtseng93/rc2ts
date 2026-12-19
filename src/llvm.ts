@@ -29,6 +29,14 @@ export class Module{
   readonly declarations=new Set<string>();
   readonly allocations:string[]=[];
   next=0;
+  private formatBuffer=false;
+  format_buffer(){
+    if(!this.formatBuffer){
+      this.allocations.push("  %fmtbuf = alloca [128 x i8], align 16");
+      this.formatBuffer=true;
+    }
+    return "%fmtbuf";
+  }
   const_str(value:string){
     const bytes=Buffer.byteLength(value);
     const name="@str."+this.globals.length;

@@ -11,6 +11,7 @@ import {Constant,Move,Copy,LocalPlace,BinOp,UnOp,IndexVec} from "./mir-values";
 import {Ty as MirTy} from "./mir-statement";
 import {ty} from "../output/rustc_middle/src/mir/statement.partial";
 import {OperandRef,OperandValue,PlaceRef} from "./codegen-value";
+import {writeFormatted} from "./fmt";
 import {ByteSymbol} from "./format-bytes";
 import {Layout,llvmFloat,type Immediate,type Signedness} from "./llvm-scalar";
 export {Signedness,OverflowOp} from "./llvm-scalar";
@@ -110,7 +111,10 @@ export class Bx{
       return new OperandRef(OperandValue.aggregate(template,args[1].val.fields),layout);
     }
     const arg=args[0];
-    if(arg.val.template)throw SyntaxError("unsupported format argument");
+    if(arg.val.template){
+      writeFormatted(this.inner,instance===eprint,arg);
+      return OperandRef.immediate(layout,"");
+    }
     return OperandRef.immediate(layout,this.inner.call(ty,ptr,[arg.immediate().text],funclet));
   }
   append_sibling_block(name:string){return this.inner.append_sibling_block(name+this.inner.cx.llmod.blocks.length);}

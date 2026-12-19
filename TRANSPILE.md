@@ -4890,3 +4890,9 @@ common.rs 66.79%，base.rs 64.67%。5 項測試 97 個斷言通過，含 6 種�
 第一版 rvalue 50.73%，statement 55.06%。保留 mir 路徑、OperandValue、ABI 與 TyCtxt 呼叫後 rvalue 60.21%、statement 60.35%、block 65.05%。初次整合有 765 個 AOT causes。改用具名 RvalueData、獨立的常數字串和格式樣板檢查、確認 IndexVec、PlaceRef 與 LocalPlace 後，三個產物、driver 與編譯器入口均為 0 causes。
 
 20 項測試 288 個斷言通過。JIT 和 Native 編譯器對含浮點、位移及短路除零的程式產生相同 IR。llvm-as-19 驗證通過，Clang 產生的執行檔輸出「完成🚀」，有號 i8 溢位測試走 panic，原 Hello World IR 不變。含引數的格式樣板已傳到輸出 ABI，下一步由最小 sysroot 實作格式寫入。
+
+## Phase 2 · 格式樣板、整數輸出與第一個 30
+
+最小 sysroot 解讀 lowering 產生的位元組碼，依隱含與明確位置索引已求值的欄位。實際數字由目標程式執行 LLVM 無號除餘迴圈寫入共用緩衝區，保留最小負值和 u128 全寬。支援整數、bool、&str 的基本顯示，整數二、八、十、十六進位、正號、前綴、對齊和 UTF-8 填字。動態寬度及精度會明確拒絕。暫用 POSIX write 與私有 slice ABI，完整 core::fmt 留給 Phase 8。
+
+最初直接用 subarray 產生 3 個 causes。明確使用位元組陣列的 buffer 與 byteOffset 建立零拷貝檢視，並把引數索引限制為數字，driver 與編譯器皆為 0。examples/arithmetic.rs 經 JIT、Native、llvm-as-19、clang-19 與預設 CLI 輸出 30。改成 bool 相加得到 E0277。5 項端對端測試通過。極值、UTF-8、欄寬及 stderr 與本機原版 rustc 差異測試一致。
