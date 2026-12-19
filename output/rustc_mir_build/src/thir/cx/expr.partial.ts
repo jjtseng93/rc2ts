@@ -2,7 +2,7 @@ import { Definition, hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box } f
 
 import { ThirBuildCx as Base } from "./block.partial";
 
-export class ThirBuildCx<tcx> extends Base<tcx> {
+export abstract class ThirBuildCx<tcx> extends Base<tcx> {
     mirror_expr(hir_expr: hir.Expr<tcx>): ExprId {
         let self = this;
         let expr_scope = region.Scope({ local_id: hir_expr.hir_id.local_id, data: region.ScopeData.Node });

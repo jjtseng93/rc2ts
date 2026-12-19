@@ -1,6 +1,6 @@
 import {resolve} from "node:path";
 import {irTypes,ty,fields} from "./ir-types";
-import {item,parts} from "./fragment";
+import {groups,item,matchArms,parts} from "./fragment";
 import {groupEnd,rustTokens} from "./rust";
 import {macroUses} from "./mbe-fragment";
 import {modulePath} from "./modules";
@@ -21,19 +21,34 @@ async function fragment(path:string,names:string[],extra:string[],input?:string)
 
 export async function mirSyntax(input?:string){
   const {t,source,out,finish}=await fragment("rustc_middle/src/mir/syntax",
-    ["UnrollAttr","Span","Spanned","ThinVec","BasicBlock","Const","Local","List","UserTypeAnnotationIndex"],["Option","Box","PlaceElem"],input);
+    ["UnrollAttr","Span","Spanned","ThinVec","BasicBlock","Const","Local","List","UserTypeAnnotationIndex"],["Option","Box","PlaceElem","arms"],input);
   const {record,enumeration}=irTypes(t,source,out);
-  for(const name of ["CallSource","UnwindTerminateReason"]){
+  function units(name:string){
     const def=item(t,"enum",name);
     if(parts(def.body).some(v=>v.length!==1))throw SyntaxError(name);
     source.push(def.tokens.join(" "));
     out.push("export enum "+name+" { "+parts(def.body).flat().join(", ")+" }","");
   }
+  units("CallSource");
+  units("UnwindTerminateReason");
   enumeration("TerminatorKind",["Goto","Return","Unreachable","Call"]);
   enumeration("UnwindAction",["Continue","Unreachable","Terminate","Cleanup"]);
   record("Place");
   enumeration("Operand",["Copy","Move","Constant"]);
   record("ConstOperand");
+  units("UnOp");
+  units("BinOp");
+  units("AssignOp");
+  const conversion=groups(t,"impl","From").find(v=>v.head.join("")==="implFrom<AssignOp>forBinOp")!;
+  const from=item(conversion.body,"fn","from");
+  if(from.body.slice(0,3).join("")!=="matchop{")throw SyntaxError("AssignOp");
+  source.push(conversion.tokens.join(" "));
+  out.push("export const from_assign_op = arms<AssignOp, BinOp>([");
+  for(const {pattern,value} of matchArms(from.body.slice(3,-1))){
+    if(pattern[0]!=="AssignOp" || value[0]!=="BinOp" || pattern.length!==3 || value.length!==3)throw SyntaxError("AssignOp conversion");
+    out.push("    [[AssignOp."+pattern[2]+"], BinOp."+value[2]+"],");
+  }
+  out.push("]);","");
   return finish();
 }
 

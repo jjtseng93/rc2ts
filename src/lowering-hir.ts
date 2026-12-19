@@ -13,4 +13,4 @@ export class Arena {
   }
 }
 export type ImplicitSelfKind=never;
-export {UnOp} from "../output/rustc_ast/src/ast.partial";
+export {UnOp,BinOpKind,AssignOpKind} from "../output/rustc_ast/src/ast.partial";

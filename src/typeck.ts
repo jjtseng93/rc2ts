@@ -49,6 +49,10 @@ export class Declaration {
 export class GatherLocalsVisitor {
   static gather_from_local(fcx:Inference,local:LetStmt<unknown>){
     const ty=local.ty?fcx.lower_ty(local.ty):fcx.next_ty_var(local.pat.span);
+    if(local.ty){
+      fcx.write_ty(local.ty.hir_id,ty);
+      fcx.user_provided_types().set(local.ty.hir_id,ty.name());
+    }
     fcx.write_ty(local.hir_id,ty);
   }
 }
@@ -172,6 +176,10 @@ export class Inference {
   readonly warnings:string[]=[];
   readonly tcx=new Context();
   private readonly variables:Ty[]=[];
+  private readonly binding_modes=new Map<HirId,Mutability>();
+  private readonly user_types=new Map<HirId,string>();
+  pat_binding_modes(){return this.binding_modes;}
+  user_provided_types(){return this.user_types;}
   private readonly types=new Map<number,Ty>();
   private readonly negations:{ty:Ty,span:Span}[]=[];
   private readonly locals=new Map<number,Local>();
@@ -255,6 +263,7 @@ export class Inference {
     this.write_ty(pat.hir_id,ty);
     const k=pat.kind;
     if(k instanceof BindingPat){
+      this.binding_modes.set(pat.hir_id,k.annotation);
       this.locals.set(k.binding_id.local_id.index(),new Local(ty,k.ident.name,k.annotation===Mutability.Mut,origin!==null && origin.init!==null));
     }
   }

@@ -1,4 +1,4 @@
-import { hir, ExprVec, StmtVec, IndexVec, UnrollAttr, HirId, Span, region, FnSig, Ty, FxIndexMap, ThinVec, CanonicalUserType, Option, Box, Pat, bool, Id } from "../../../src/thir";
+import { hir, ExprVec, StmtVec, IndexVec, UnrollAttr, HirId, Span, region, FnSig, Ty, FxIndexMap, ThinVec, CanonicalUserType, Option, Box, CanonicalUserTypeAnnotation, ty, Vec, BindingMode, Symbol, BinOp, UnOp, AssignOp, bool, Id } from "../../../src/thir";
 
 export type ArmId = Id<"ArmId">;
 export type BlockId = Id<"BlockId">;
@@ -62,7 +62,10 @@ export interface Stmt<tcx> {
 }
 
 export type StmtKind<tcx> =
-    | { tag: "Expr", scope: region.Scope, expr: ExprId };
+    | { tag: "Expr", scope: region.Scope, expr: ExprId }
+    | { tag: "Let", remainder_scope: region.Scope, init_scope: region.Scope, pattern: Box<Pat<tcx>>, initializer: Option<ExprId>, else_block: Option<BlockId>, hir_id: HirId, span: Span };
+
+export type LocalVarId = HirId;
 
 export interface Expr<tcx> {
     kind: ExprKind<tcx>,
@@ -74,7 +77,14 @@ export interface Expr<tcx> {
 export type ExprKind<tcx> =
     | { tag: "Scope", region_scope: region.Scope, hir_id: HirId, value: ExprId }
     | { tag: "Call", ty: Ty<tcx>, fun: ExprId, args: Box<[ExprId]>, from_hir_call: bool, fn_span: Span }
+    | { tag: "Binary", op: BinOp, lhs: ExprId, rhs: ExprId }
+    | { tag: "LogicalOp", op: LogicalOp, lhs: ExprId, rhs: ExprId }
+    | { tag: "Unary", op: UnOp, arg: ExprId }
     | { tag: "Block", block: BlockId }
+    | { tag: "Assign", lhs: ExprId, rhs: ExprId }
+    | { tag: "AssignOp", op: AssignOp, lhs: ExprId, rhs: ExprId }
+    | { tag: "VarRef", id: LocalVarId }
+    | { tag: "Tuple", fields: Box<[ExprId]> }
     | { tag: "Literal", lit: hir.Lit, neg: bool }
     | { tag: "ZstLiteral", user_ty: UserTy<tcx> };
 
@@ -88,3 +98,28 @@ export interface Arm<tcx> {
     scope: region.Scope,
     span: Span,
 }
+
+export enum LogicalOp { And, Or }
+
+export interface PatExtra<tcx> {
+    expanded_const: Option<ty.AliasConstKind<tcx>>,
+    expanded_const_value: Option<ty.Value<tcx>>,
+    ascriptions: Vec<Ascription<tcx>>,
+}
+
+export interface Pat<tcx> {
+    ty: Ty<tcx>,
+    span: Span,
+    extra: Option<Box<PatExtra<tcx>>>,
+    kind: PatKind<tcx>,
+}
+
+export interface Ascription<tcx> {
+    annotation: CanonicalUserTypeAnnotation<tcx>,
+    variance: ty.Variance,
+}
+
+export type PatKind<tcx> =
+    | { tag: "Missing" }
+    | { tag: "Wild" }
+    | { tag: "Binding", name: Symbol, mode: BindingMode, var: LocalVarId, ty: Ty<tcx>, subpattern: Option<Box<Pat<tcx>>>, is_primary: bool, is_shorthand: bool };

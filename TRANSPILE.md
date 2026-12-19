@@ -4828,3 +4828,9 @@ rustc_ast 的 LitKind 擴充到 Int、Float、Bool。用 rustc_span 的 sym 與�
 JS 的 Number 先轉 f64 再捨入 f32，若第一步捨入正好停在相鄰 f32 的中點，第二步有機會捨入到另一側。只在這個窄範圍內用 bigint 計算精確中點並比較原始十進位，保留其他輸入的 Bun 原生路徑。5 個中點與邊界的 32 位元位元樣式都與原版 rustc 相同。
 
 整數 ABI 60.60%，types.rs 60.26%，types/literal.rs 60.60%。初版整合 AOT 有 46 個 causes，改用固定排列的範圍表、明確的 bigint 寬化與分開的警告入口後，三個產物、driver、THIR 和編譯器整合探針均為 0。13 項測試、304 個斷言通過，含 8 到 128 位元、無號、推導後的超界、比較方向、浮點無窮與次正規值。
+
+## Phase 2 · THIR 區域宣告和模式
+
+從 rustc_middle 展開 THIR 的 Let、模式、運算式和 MIR 運算子。型別記錄提供 pat_binding_modes 和 user_provided_types，讓 pattern/mod.rs 的投影留下可變性、綁定 ID、來源 span 與使用者型別註記。每個 let 都有獨立的初始化 scope 和後續 scope，省略初始值仍保留 None。此處僅含簡單識別字與萬用模式。
+
+模式的工廠與 PatCtxt 放在同一個 class，依 Rust 的定義順序產生，從 56.62% 提升至 60.61%。thir.rs 66.79%，mir/syntax.rs 71.19%，THIR cx/block.rs 63.36%，cx/mod.rs 60.02%，cx/expr.rs 62.07%。六個產物及 THIR、driver、編譯器探針均 0 causes。17 項測試通過，包含中文綁定、明示底線的型別推導及沒有初始值的宣告。

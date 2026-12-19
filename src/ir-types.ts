@@ -1,3 +1,4 @@
+import {groupEnd} from "./rust";
 import {item,parts} from "./fragment";
 type Tokens=string[];
 function check(ok:unknown,t:Tokens):asserts ok{
@@ -13,6 +14,13 @@ export function fields(t:Tokens){
   let start=0,depth=0;
   const fields:string[]=[];
   for(let i=0;i<=t.length;i++){
+    if(i===start && t[i]==="#" && t[i+1]==="["){
+      const end=groupEnd(t,i+1);
+      check(t.slice(i+2,end-1).join("")==="type_visitable(ignore)",t.slice(i,end));
+      start=end;
+      i=end-1;
+      continue;
+    }
     if(t[i]==="<")depth++;
     if(t[i]===">")depth--;
     if(!depth && (t[i]==="," || i===t.length)){

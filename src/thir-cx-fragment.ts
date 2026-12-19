@@ -1,3 +1,4 @@
+import {select} from "./projection";
 import {resolve} from "node:path";
 import {item,top,parts} from "./fragment";
 import {groupEnd,rustTokens} from "./rust";
@@ -22,9 +23,13 @@ function context(t:Tokens,source:string[]){
   check(n.slice(0,top(n,";")+1).join("")==="lettypeck_results=tcx.typeck(def);",n);
   const ret=n.slice(n.lastIndexOf("Self"));
   check(ret.join("").includes("thir:Thir::new(body_type),"),ret);
+  const pattern=item(impl.body,"fn","pattern_from_hir"),annotation=item(impl.body,"fn","pattern_from_hir_with_annotation");
+  select(pattern.body,"self.pattern_from_hir_with_annotation(pat,None)");
+  select(annotation.body,"crate::thir::pattern::pat_from_hir(self,self.tcx,self.typing_env,self.typeck_results,pat,let_stmt_type,)");
   source.push([...body.head,"{",...lookup,...result,"}",...cx.head,"{",...fields.flatMap(f=>[...f,","]),"}",
-    ...impl.head,"{",...init.head,"{",...n.slice(0,top(n,";")+1),"let body_type =",...branch,"; Self {",...ret.slice(2,ret.indexOf("typing_env")),"typeck_results, } } }"].join(" "));
+    ...impl.head,"{",...init.head,"{",...n.slice(0,top(n,";")+1),"let body_type =",...branch,"; Self {",...ret.slice(2,ret.indexOf("typing_env")),"typeck_results, } }",...pattern.tokens,...annotation.tokens,"}"].join(" "));
   return `import { ThirBuildCx as Base } from "./expr.partial";
+import { PatCtxt } from "../pattern/mod.partial";
 
 export function thir_body<tcx>(tcx: TyCtxt<tcx>, owner_def: LocalDefId): Result<{thir: Steal<Thir<tcx>>, expr: ExprId}, ErrorGuaranteed> {
     let body = tcx.hir_body_owned_by(owner_def);
@@ -42,6 +47,15 @@ export class ThirBuildCx<tcx> extends Base<tcx> {
         let body_type: BodyTy<tcx> = { tag:"Fn", data:typeck_results.liberated_fn_sigs() };
         return new ThirBuildCx(tcx, Thir.new(body_type), typeck_results);
     }
+
+    pattern_from_hir(pat: hir.Pat<tcx>): Box<Pat<tcx>> {
+        return this.pattern_from_hir_with_annotation(pat, None);
+    }
+
+    pattern_from_hir_with_annotation(pat: hir.Pat<tcx>, let_stmt_type: Option<hir.Ty<tcx>>): Box<Pat<tcx>> {
+        let self = this;
+        return PatCtxt.pat_from_hir(self, self.tcx, self.typeck_results, pat, let_stmt_type);
+    }
 }`;
 }
 function blocks(impl:ReturnType<typeof item>,source:string[]){
@@ -51,7 +65,11 @@ function blocks(impl:ReturnType<typeof item>,source:string[]){
   const open=s.indexOf("{",s.indexOf("match")),end=groupEnd(s,open);
   const selected=s.slice(open+1,top(s,"Let",open+1)-4);
   check(selected.join("")==="hir::StmtKind::Expr(expr)|hir::StmtKind::Semi(expr)=>{letstmt=Stmt{kind:StmtKind::Expr{scope:region::Scope{local_id:hir_id.local_id,data:region::ScopeData::Node,},expr:self.mirror_expr(expr),},};Some(self.thir.stmts.push(stmt))}hir::StmtKind::Item(..)=>{None}",selected);
-  source.push([...impl.head,"{",...block.tokens,...stmts.head,"{",...s.slice(0,open+1),...selected,...s.slice(end-1),"} }"].join(" "));
+  const local=select(s.slice(open,end),"hir::StmtKind::Let(local)=>{let remainder_scope=region::Scope{local_id:block_id,data:region::ScopeData::Remainder(region::FirstStatementIndex::new(index,)),};",
+    "let else_block=local.els.map(|els|self.mirror_block(els));let pattern=self.pattern_from_hir_with_annotation(local.pat,local.ty);",
+    "let span=match local.init{Some(init)if let Some(init_span)=init.span.find_ancestor_inside_same_ctxt(local.span)=>{local.span.with_hi(init_span.hi())}Some(_)|None=>local.span,};",
+    "let initializer=local.init.map(|init|self.mirror_expr(init));let stmt=Stmt{kind:StmtKind::Let{remainder_scope,init_scope:region::Scope{local_id:hir_id.local_id,data:region::ScopeData::Node,},pattern,initializer,else_block,hir_id:local.hir_id,span,},};Some(self.thir.stmts.push(stmt))}");
+  source.push([...impl.head,"{",...block.tokens,...stmts.head,"{",...s.slice(0,open+1),...selected,...local,...s.slice(end-1),"} }"].join(" "));
   return `export abstract class ThirBuildCx<tcx> extends Base<tcx> {
     mirror_block(block: hir.Block<tcx>): BlockId {
         let self = this;
@@ -84,6 +102,31 @@ function blocks(impl:ReturnType<typeof item>,source:string[]){
                     return [self.thir.stmts.push(stmt_)];
                 }
                 case "Item": return [];
+                case "Let": {
+                    let local = stmt.kind.local;
+                    let remainder_scope = region.Scope({
+                        local_id: block_id,
+                        data: region.ScopeData.Remainder(region.FirstStatementIndex.new(index)),
+                    });
+                    let else_block = local.els && self.mirror_block(local.els);
+                    let pattern = self.pattern_from_hir_with_annotation(local.pat, local.ty);
+                    let span = local.span;
+                    if (local.init) {
+                        let init_span = local.init.span;
+                        if (Span.contains(local.span, init_span) && Span.ctxt(local.span) === Span.ctxt(init_span)) {
+                            span = Span.with_hi(local.span, init_span.hi);
+                        }
+                    }
+                    let initializer = local.init && self.mirror_expr(local.init);
+                    let stmt_ = {
+                        kind: StmtKind.Let({
+                            remainder_scope,
+                            init_scope: region.Scope({ local_id: hir_id.local_id, data: region.ScopeData.Node }),
+                            pattern, initializer, else_block, hir_id: local.hir_id, span,
+                        }),
+                    };
+                    return [self.thir.stmts.push(stmt_)];
+                }
                 default: throw SyntaxError();
             }
         });
@@ -100,7 +143,7 @@ export async function thirCxFragment(kind:"block"|"expr"|"mod",input?:string){
   check(glob>0,t);
   source.push(t.slice(glob-3,glob+4).join(" "));
   const impl=item(t,"impl","ThirBuildCx");
-  const imports=kind==="block"?"hir, region, BlockId, BlockSafety, Box, StmtId, StmtKind, Base, invalid":kind==="expr"?"Definition, hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box":"LocalDefId, TyCtxt, Thir, BodyTy, Result, Ok, Steal, ErrorGuaranteed, ExprId, TypeckResults";
+  const imports=kind==="block"?"hir, region, BlockId, BlockSafety, Box, StmtId, StmtKind, Base, invalid, Span":kind==="expr"?"Definition, hir, region, Ty, Res, Span, Expr, ExprId, ExprKind, Box":"LocalDefId, TyCtxt, Thir, BodyTy, Result, Ok, Steal, ErrorGuaranteed, ExprId, TypeckResults, hir, Box, Option, Pat, None";
   const body=kind==="block"?blocks(impl,source):kind==="mod"?context(t,source):expressions(impl,source);
   const ts='import { '+imports+' } from "'+modulePath(target,resolve(import.meta.dir,"thir-cx"))+'";\n\n'+body+"\n";
   const report=checkSimilarity(path+".rs 片段",source.join("\n"),ts);
@@ -155,7 +198,7 @@ function expressions(impl:ReturnType<typeof item>,source:string[]){
     ...convert.head,"{ match res {",...cases.slice(0,21),...zst,"} } }"].join(" "));
   return `import { ThirBuildCx as Base } from "./block.partial";
 
-export class ThirBuildCx<tcx> extends Base<tcx> {
+export abstract class ThirBuildCx<tcx> extends Base<tcx> {
     mirror_expr(hir_expr: hir.Expr<tcx>): ExprId {
         let self = this;
         let expr_scope = region.Scope({ local_id: hir_expr.hir_id.local_id, data: region.ScopeData.Node });

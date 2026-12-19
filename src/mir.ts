@@ -38,3 +38,4 @@ export class Either<L,R>{
   right(){if(this.r===null)throw Error("already terminated");return this.r;}
 }
 export type CFGBlock<tcx>=Either<BasicBlockData<tcx>,UnterminatedBlockData<tcx>>;
+export {arms} from "./compat";

@@ -1,4 +1,4 @@
-import { hir, region, BlockId, BlockSafety, Box, StmtId, StmtKind, Base, invalid } from "../../../../../src/thir-cx";
+import { hir, region, BlockId, BlockSafety, Box, StmtId, StmtKind, Base, invalid, Span } from "../../../../../src/thir-cx";
 
 export abstract class ThirBuildCx<tcx> extends Base<tcx> {
     mirror_block(block: hir.Block<tcx>): BlockId {
@@ -32,6 +32,31 @@ export abstract class ThirBuildCx<tcx> extends Base<tcx> {
                     return [self.thir.stmts.push(stmt_)];
                 }
                 case "Item": return [];
+                case "Let": {
+                    let local = stmt.kind.local;
+                    let remainder_scope = region.Scope({
+                        local_id: block_id,
+                        data: region.ScopeData.Remainder(region.FirstStatementIndex.new(index)),
+                    });
+                    let else_block = local.els && self.mirror_block(local.els);
+                    let pattern = self.pattern_from_hir_with_annotation(local.pat, local.ty);
+                    let span = local.span;
+                    if (local.init) {
+                        let init_span = local.init.span;
+                        if (Span.contains(local.span, init_span) && Span.ctxt(local.span) === Span.ctxt(init_span)) {
+                            span = Span.with_hi(local.span, init_span.hi);
+                        }
+                    }
+                    let initializer = local.init && self.mirror_expr(local.init);
+                    let stmt_ = {
+                        kind: StmtKind.Let({
+                            remainder_scope,
+                            init_scope: region.Scope({ local_id: hir_id.local_id, data: region.ScopeData.Node }),
+                            pattern, initializer, else_block, hir_id: local.hir_id, span,
+                        }),
+                    };
+                    return [self.thir.stmts.push(stmt_)];
+                }
                 default: throw SyntaxError();
             }
         });

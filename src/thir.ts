@@ -6,8 +6,20 @@ export type tcx=unknown;
 export type Box<T>=T extends [infer E]?readonly E[]:T;
 export type ThinVec<T>=T[];
 export type UnrollAttr=never;
-export type Pat<tcx>=never;
-export type CanonicalUserType<tcx>=never;
+export type {Vec} from "./compat";
+export declare namespace ty {
+  type AliasConstKind<tcx>=never;
+  type Value<tcx>=never;
+  type Variance="Covariant";
+}
+export const ty={Covariant:"Covariant" as const};
+export type {Symbol} from "./compat";
+export type {BindingMode} from "../output/rustc_ast/src/ast.partial";
+export {BinOp,UnOp,AssignOp} from "../output/rustc_middle/src/mir/syntax.partial";
+export type CanonicalUserType<tcx>=string;
+export type CanonicalUserTypeAnnotation<tcx>={
+  user_ty:CanonicalUserType<tcx>,span:import("./parse-compat").Span,inferred_ty:Ty<tcx>
+};
 export type FnSig<tcx>={inputs:readonly string[],output:string};
 export type Ty<tcx>=string;
 export type Id<Name extends string>=number & {readonly indexKind:Name};
@@ -30,7 +42,8 @@ export type FxIndexMap<K,V>=Map<K,V>;
 export const FxIndexMap={default<K,V>(){return new Map<K,V>();}};
 type BlockScope={local_id:import("./hir-id").ItemLocalId,data:number};
 export declare namespace region {type Scope=BlockScope}
-export const region={ScopeData:{Node:0},Scope(value:BlockScope){return value;}};
+export const region={FirstStatementIndex:{new(i:number){return i;}},
+  ScopeData:{Node:0,Remainder(index:number){return index+1;}},Scope(value:BlockScope){return value;}};
 // Keep expression elements separate from other IndexVec instantiations for native inference.
 export class ExprVec<I extends number,T>{
   readonly raw:T[]=[];

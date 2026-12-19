@@ -8,9 +8,12 @@ import type {Res} from "./hir";
 import type {HirId} from "./lowering-hir";
 import type {LocalDefId} from "./hir-id";
 export * as hir from "./lowering-hir";
-export {region,type Ty,type Box,type Span,type HirId} from "./thir";
+export {region,type Ty,type Box,type HirId,ty,type CanonicalUserTypeAnnotation,BinOp,UnOp,AssignOp} from "./thir";
+export {Span} from "./parse-compat";
+export {BindingPat} from "./hir";
+export {arms,None} from "./compat";
 export type {LocalDefId} from "./hir-id";
-export {Definition} from "./lowering";
+export {Definition,Binding} from "./lowering";
 export type {Res} from "./hir";
 export type {Option,bool} from "./compat";
 export * from "../output/rustc_middle/src/thir.partial";
@@ -57,6 +60,7 @@ export class TyCtxt<tcx>{
 import type {Thir,ExprId,BlockSafety as Safety} from "../output/rustc_middle/src/thir.partial";
 export abstract class Base<tcx>{
   abstract mirror_expr(expr:Expr<tcx>):ExprId;
+  abstract pattern_from_hir_with_annotation(pat:import("./lowering-hir").Pat<tcx>,ty:import("./lowering-hir").Ty<tcx>|null):import("../output/rustc_middle/src/thir.partial").Pat<tcx>;
   constructor(readonly tcx:TyCtxt<tcx>,readonly thir:Thir<tcx>,readonly typeck_results:TypeckResults){}
   user_args_applied_to_res(_id:HirId,_res:Res){return null;}
 }
@@ -70,29 +74,67 @@ export type Steal<T>=T;
 export type ErrorGuaranteed=never;
 export const Ok=<T>(value:T)=>value;
 export function invalid():never{throw SyntaxError("unknown block safety");}
+import type {ExprKind as Kind, StmtKind as Statement,PatExtra as Extra} from "../output/rustc_middle/src/thir.partial";
+export type LocalVarId=HirId;
+export function LocalVarId(id:HirId){return id;}
+export type PatExtra<tcx>=Extra<tcx>;
+export const PatExtra={
+  default<tcx>():Extra<tcx>{return {expanded_const:null,expanded_const_value:null,ascriptions:[]};}
+};
+export type StmtKind<tcx>=Statement<tcx>;
+type StmtData<T extends Statement<unknown>["tag"]>=Omit<Extract<Statement<unknown>,{tag:T}>,"tag">;
 export const StmtKind={
-  Expr({scope,expr}:{scope:import("./thir").region.Scope,expr:ExprId}){
-    return {tag:"Expr" as const,scope,expr};
+  Expr({scope,expr}:StmtData<"Expr">){
+    return {tag:"Expr" as const,scope,expr,remainder_scope:null,init_scope:null,pattern:null,initializer:null,else_block:null,hir_id:null,span:null};
+  },
+  Let({remainder_scope,init_scope,pattern,initializer,else_block,hir_id,span}:StmtData<"Let">){
+    return {tag:"Let" as const,scope:null,expr:null,remainder_scope,init_scope,pattern,initializer,else_block,hir_id,span};
   }
 };
-import type {ExprKind as Kind, BlockId} from "../output/rustc_middle/src/thir.partial";
-import type {Lit} from "./lowering-hir";
-// Use the same payload positions across all active variants for native inference.
-export const ExprKind={
-  Scope({region_scope,value,hir_id}:Omit<Extract<Kind<unknown>,{tag:"Scope"}>,"tag">){
-    return {tag:"Scope" as const,region_scope,value,hir_id,ty:null,fun:null,args:null,from_hir_call:null,fn_span:null,block:null,lit:null,neg:null,user_ty:null};
-  },
-  Call({ty,fun,args,from_hir_call,fn_span}:Omit<Extract<Kind<unknown>,{tag:"Call"}>,"tag">){
-    return {tag:"Call" as const,region_scope:null,value:null,hir_id:null,ty,fun,args,from_hir_call,fn_span,block:null,lit:null,neg:null,user_ty:null};
-  },
-  Block({block}:{block:BlockId}){
-    return {tag:"Block" as const,region_scope:null,value:null,hir_id:null,ty:null,fun:null,args:null,from_hir_call:null,fn_span:null,block,lit:null,neg:null,user_ty:null};
-  },
-  Literal({lit,neg}:{lit:Lit,neg:boolean}){
-    return {tag:"Literal" as const,region_scope:null,value:null,hir_id:null,ty:null,fun:null,args:null,from_hir_call:null,fn_span:null,block:null,lit,neg,user_ty:null};
-  },
-  ZstLiteral({user_ty}:{user_ty:null}){
-    return {tag:"ZstLiteral" as const,region_scope:null,value:null,hir_id:null,ty:null,fun:null,args:null,from_hir_call:null,fn_span:null,block:null,lit:null,neg:null,user_ty};
-  }
-};
+
 export type ExprKind<tcx>=Kind<tcx>;
+type ExprData<T extends Kind<unknown>["tag"]>=Omit<Extract<Kind<unknown>,{tag:T}>,"tag">;
+// Use the same payload positions across all active variants for native inference.
+function expression<Tag,A,B,C,D,E,F,G,H,I,J,K,L,M,N,O,P,Q,R>(
+  tag:Tag,region_scope:A,value:B,hir_id:C,ty:D,fun:E,args:F,from_hir_call:G,fn_span:H,block:I,lit:J,neg:K,user_ty:L,id:M,op:N,lhs:O,rhs:P,arg:Q,fields:R
+){
+  return {tag,region_scope,value,hir_id,ty,fun,args,from_hir_call,fn_span,block,lit,neg,user_ty,id,op,lhs,rhs,arg,fields};
+}
+export const ExprKind={
+  Scope({region_scope,value,hir_id}:ExprData<"Scope">){
+    return expression("Scope" as const,region_scope,value,hir_id,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null);
+  },
+  Call({ty,fun,args,from_hir_call,fn_span}:ExprData<"Call">){
+    return expression("Call" as const,null,null,null,ty,fun,args,from_hir_call,fn_span,null,null,null,null,null,null,null,null,null,null);
+  },
+  Block({block}:ExprData<"Block">){
+    return expression("Block" as const,null,null,null,null,null,null,null,null,block,null,null,null,null,null,null,null,null,null);
+  },
+  Literal({lit,neg}:ExprData<"Literal">){
+    return expression("Literal" as const,null,null,null,null,null,null,null,null,null,lit,neg,null,null,null,null,null,null,null);
+  },
+  ZstLiteral({user_ty}:ExprData<"ZstLiteral">){
+    return expression("ZstLiteral" as const,null,null,null,null,null,null,null,null,null,null,null,user_ty,null,null,null,null,null,null);
+  },
+  VarRef({id}:ExprData<"VarRef">){
+    return expression("VarRef" as const,null,null,null,null,null,null,null,null,null,null,null,null,id,null,null,null,null,null);
+  },
+  Binary({op,lhs,rhs}:ExprData<"Binary">){
+    return expression("Binary" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,op,lhs,rhs,null,null);
+  },
+  LogicalOp({op,lhs,rhs}:ExprData<"LogicalOp">){
+    return expression("LogicalOp" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,op,lhs,rhs,null,null);
+  },
+  Unary({op,arg}:ExprData<"Unary">){
+    return expression("Unary" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,op,null,null,arg,null);
+  },
+  Assign({lhs,rhs}:ExprData<"Assign">){
+    return expression("Assign" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,null,lhs,rhs,null,null);
+  },
+  AssignOp({op,lhs,rhs}:ExprData<"AssignOp">){
+    return expression("AssignOp" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,op,lhs,rhs,null,null);
+  },
+  Tuple({fields}:ExprData<"Tuple">){
+    return expression("Tuple" as const,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,null,fields);
+  },
+};

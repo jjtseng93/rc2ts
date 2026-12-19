@@ -1,4 +1,4 @@
-import { UnrollAttr, Span, Spanned, ThinVec, BasicBlock, Const, Local, List, UserTypeAnnotationIndex, Option, Box, PlaceElem } from "../../../../src/mir";
+import { UnrollAttr, Span, Spanned, ThinVec, BasicBlock, Const, Local, List, UserTypeAnnotationIndex, Option, Box, PlaceElem, arms } from "../../../../src/mir";
 
 export enum CallSource { OverloadedOperator, MatchCmp, Misc, Use, Normal }
 
@@ -31,3 +31,22 @@ export interface ConstOperand<tcx> {
     user_ty: Option<UserTypeAnnotationIndex>,
     const_: Const<tcx>,
 }
+
+export enum UnOp { Not, Neg, PtrMetadata }
+
+export enum BinOp { Add, AddUnchecked, AddWithOverflow, Sub, SubUnchecked, SubWithOverflow, Mul, MulUnchecked, MulWithOverflow, Div, Rem, BitXor, BitAnd, BitOr, Shl, ShlUnchecked, Shr, ShrUnchecked, Eq, Lt, Le, Ne, Ge, Gt, Cmp, Offset }
+
+export enum AssignOp { AddAssign, SubAssign, MulAssign, DivAssign, RemAssign, BitXorAssign, BitAndAssign, BitOrAssign, ShlAssign, ShrAssign }
+
+export const from_assign_op = arms<AssignOp, BinOp>([
+    [[AssignOp.AddAssign], BinOp.Add],
+    [[AssignOp.SubAssign], BinOp.Sub],
+    [[AssignOp.MulAssign], BinOp.Mul],
+    [[AssignOp.DivAssign], BinOp.Div],
+    [[AssignOp.RemAssign], BinOp.Rem],
+    [[AssignOp.BitXorAssign], BinOp.BitXor],
+    [[AssignOp.BitAndAssign], BinOp.BitAnd],
+    [[AssignOp.BitOrAssign], BinOp.BitOr],
+    [[AssignOp.ShlAssign], BinOp.Shl],
+    [[AssignOp.ShrAssign], BinOp.Shr],
+]);

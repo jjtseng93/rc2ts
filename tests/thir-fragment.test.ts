@@ -45,7 +45,9 @@ test("follow scopes from main to the actual THIR string argument",async()=>{
     expect(block.safety_mode.tag).toBe("Safe");
     expect(block.expr).toBeNull();
     expect(block.stmts.length).toBe(1);
-    return thir.stmts.get(block.stmts[0]).kind.expr;
+    const s=thir.stmts.get(block.stmts[0]).kind;
+    if(s.tag!=="Expr")throw Error("expected expression");
+    return s.expr;
   }
   function argument(id:ExprId,name:string,result:string){
     const {kind,ty}=unwrap(id);
@@ -66,4 +68,34 @@ test("follow scopes from main to the actual THIR string argument",async()=>{
   expect(literal.ty).toBe("&str");
   expect(literal.kind.lit.node.first).toBe("Hello, world!\n");
   expect(literal.kind.neg).toBe(false);
+});
+
+import {thirPatternFragment} from "../src/thir-pattern-fragment";
+import {Mutability} from "../output/rustc_ast_ir/src/lib.partial";
+import {parse} from "../output/rustc_interface/src/passes.partial";
+import {CompilerInput,Session} from "../src/interface";
+import {lowerParsed} from "../src/driver";
+
+async function mirror(source:string){
+  const sess=new Session({input:CompilerInput.Str("locals.rs","fn main(){ "+source+" }")});
+  const fn=lowerParsed(sess,await parse(sess)).functions[0];
+  return thir_body(new TyCtxt(fn),fn.id.hir_id.owner.def_id).thir;
+}
+
+test("THIR let bindings retain annotations, scope, mode and initialization",async()=>{
+  const {ts,target}=await thirPatternFragment();
+  expect(await Bun.file(target).text()).toBe(ts);
+  const thir=await mirror("let mut 初: _=2u32; let _ = 7; let y:i16;");
+  const block=thir.blocks.raw[0];
+  const [first,wild,last]=block.stmts.map(id=>thir.stmts.get(id).kind);
+  if(first.tag!=="Let" || wild.tag!=="Let" || last.tag!=="Let")throw Error("let");
+  expect(first.pattern.kind).toMatchObject({tag:"Binding",mode:Mutability.Mut,name:"初",ty:"u32",is_primary:true});
+  expect(first.pattern.extra?.ascriptions[0].annotation).toMatchObject({user_ty:"_",inferred_ty:"u32"});
+  expect(first.remainder_scope.data).not.toBe(wild.remainder_scope.data);
+  expect(thir.exprs.get(first.initializer!).ty).toBe("u32");
+  expect(wild.pattern.kind.tag).toBe("Wild");
+  expect(wild.pattern.extra).toBeNull();
+  expect(last.initializer).toBeNull();
+  expect(last.pattern.kind).toMatchObject({tag:"Binding",mode:Mutability.Not,name:"y",ty:"i16"});
+  expect(last.pattern.extra?.ascriptions[0].annotation).toMatchObject({user_ty:"i16",inferred_ty:"i16"});
 });
