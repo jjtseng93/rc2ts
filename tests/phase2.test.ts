@@ -54,6 +54,24 @@ native("all integer widths retain signed minima and unsigned maxima",async()=>{
   expect(execute(await compile(body))).toEqual({status:0,stdout:out,stderr:""});
 });
 
+native("signed i128 checked multiplication links without compiler-rt and reports overflow",async()=>{
+  const min=-(1n<<127n);
+  const ir=await compile(`
+    let a=-18446744073709551616i128;
+    let b=9223372036854775808i128;
+    println!("{} {} {}",a*b,a*(b-1),(-a)*(b-1));
+    let mut x=${min}i128;
+    x *= -1;
+    println!("{x}");
+  `);
+  for(const level of [0,2]){
+    const result=execute(ir,level);
+    expect(result.status).toBe(101);
+    expect(result.stdout).toBe(`${min} ${min+(1n<<64n)} ${-min-(1n<<64n)}\n`);
+    expect(result.stderr).toContain("attempt to multiply with overflow");
+  }
+});
+
 native("captures, repeated positions, UTF-8 fill, NUL, and stderr",async()=>{
   const literal="\uFEFF中文🚀".repeat(26);
   const ir=await compile(`

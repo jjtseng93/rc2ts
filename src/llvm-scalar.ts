@@ -83,6 +83,19 @@ export function math(name:string){
 export function overflow(b:Cursor,name:string,width:number,lhs:Immediate,rhs:Immediate){
   const ty="i"+width,ret="{ "+ty+", i1 }",fn="@"+name+"."+ty;
   if(lhs.ty!==ty || rhs.ty!==ty)throw Error("overflow intrinsic layout");
+  // At -O0 LLVM can lower smul.with.overflow.i128 to __muloti4, which
+  // libgcc lacks. Form the exact signed product and test whether the low
+  // half sign-extends back to it. Keep the intrinsic's {result, flag} ABI.
+  if(width===128 && name==="llvm.smul.with.overflow"){
+    const wideLhs=emitValue(b,"i256","sext "+lhs.typed()+" to i256");
+    const wideRhs=emitValue(b,"i256","sext "+rhs.typed()+" to i256");
+    const product=emitValue(b,"i256","mul nsw "+wideLhs.typed()+", "+wideRhs.text);
+    const low=emitValue(b,ty,"trunc "+product.typed()+" to "+ty);
+    const extended=emitValue(b,"i256","sext "+low.typed()+" to i256");
+    const flag=emitValue(b,"i1","icmp ne "+product.typed()+", "+extended.text);
+    const pair=emitValue(b,ret,"insertvalue "+ret+" poison, "+low.typed()+", 0");
+    return emitValue(b,ret,"insertvalue "+pair.typed()+", "+flag.typed()+", 1");
+  }
   b.module.declarations.add("declare "+ret+" "+fn+"("+ty+", "+ty+")");
   return emitValue(b,ret,"call "+ret+" "+fn+"("+lhs.typed()+", "+rhs.typed()+")");
 }

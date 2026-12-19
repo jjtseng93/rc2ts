@@ -4944,3 +4944,9 @@ Linux ARM64 上，兩個探針的 JIT 與原生執行結果分別相同，兩者
 ## Phase 2 · 獨立版 rustc 的 CLI 回歸測試
 
 [CLI 測試](tests/cli.test.ts) 將 `--build-aot` 建出的執行檔搬到新目錄，清空 PATH 後，逐位元組比對 JIT 與 AOT 的 MIR、LLVM IR。涵蓋 `examples/arithmetic.rs`、中文區域變數、重複賦值、浮點餘數、短路比較及 Unicode 精度。型別錯誤與編譯期溢位均會失敗，沒有寫出目標檔。提供 Clang 後兩個程式分別印出 `30` 和 `🚀 30 2.25 true`。6 項測試共 131 個斷言通過。
+
+## Phase 2 · 有號 i128 乘法的連結
+
+擴大整數運算的差異測試後，Linux ARM64 的 Clang 19 在 -O0 會把 `llvm.smul.with.overflow.i128` 交給 `__muloti4`，預設 libgcc 沒有這個符號。保留上游 `checked_binop` 和 `call_intrinsic`，在 [LLVM 文字介面](src/llvm-scalar.ts) 將這個 intrinsic 展為兩個符號延伸、完整的 i256 乘積及截斷後的符號延伸比對，仍回傳 `{ i128, i1 }`。兩個 i128 的乘積都可用有號 i256 表示。其他寬度和運算沿用原路徑。
+
+ARM64 和 x64 以 Clang 19 的 -O0、-O1、-O2、-O3、-Os、-Oz 分別檢查乘法物件檔，這段程式碼都無外部符號。實際編譯測試包含乘積為 i128 最小值、相鄰範圍和執行期溢位。Linux PRoot 與原生 Termux 均可連結，執行期溢位會印出乘法診斷並以 101 結束。整合入口及 LLVM builder AOT 均為 0 causes。另以預設和 -O 比對各寬度的算術、位移、位元、比較、複合賦值及布林運算，六組輸出均與官方 rustc 相同。
