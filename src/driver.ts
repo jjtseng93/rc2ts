@@ -1,4 +1,7 @@
-import {LateResolutionVisitor} from "../output/rustc_resolve/src/late.partial";
+import {Decl,Parameter} from "./parse-element";
+import {Signature,scalarType} from "./scalar";
+import {Definition} from "./lowering";
+import {PatternSource,LateResolutionVisitor} from "../output/rustc_resolve/src/late.partial";
 import {Resolver} from "./late";
 import {RealFileLoader} from "../output/rustc_span/src/source_map.partial";
 import {bindMacroPath,builtinMacro,macroDefinition,forwardedMacro} from "./macro-resolver";
@@ -11,13 +14,13 @@ import {compile_declarative_macro,expand} from "../output/rustc_expand/src/mbe/m
 import {span,AstFragmentKind} from "./rules";
 import {Session,CompilerInput,StripTokens,new_parser_from_source_str} from "./interface";
 import {Parser,Edition,token,exp} from "./quoted";
-import {Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
+import {Ty,Crate,Expr,PathSegment,Stmt,MacCall} from "../output/rustc_ast/src/ast.partial";
 import {parse} from "../output/rustc_interface/src/passes.partial";
 import {expand_format_args,expand_format_args_nl,parse_args} from "../output/rustc_builtin_macros/src/format.partial";
 
 import type {Body,BodyId} from "../output/rustc_hir/src/hir.partial";
 
-export type LoweredFunction={name:string,id:BodyId,body:Body<unknown>};
+export type LoweredFunction={signatures?:Map<string,Signature>,name:string,id:BodyId,body:Body<unknown>};
 export class LoweredCrate {
   readonly functions:LoweredFunction[]=[];
 }
@@ -46,6 +49,32 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
     return compile_declarative_macro(sess,null,{body,macro_rules:true,eii_declaration:null},ident,span(body.dspan),DUMMY_NODE_ID,Edition.Edition2024);
   }
   if(!(krate instanceof Crate))throw Error("crate");
+  const signatures=new Map<string,Signature>();
+  function scalar(ty:Ty,allowUnit=false){
+    if(!(ty instanceof Ty))throw TypeError("invalid scalar type");
+    const kind=ty.kind;
+    if(allowUnit && kind.tag==="Tup" && !kind.arg.length)return "()";
+    if(kind.tag==="Path" && kind.second.segments.length===1){
+      const name=kind.second.segments[0].ident.name;
+      if(scalarType(name).width)return name;
+    }
+    throw SyntaxError("expected scalar type at byte "+ty.span.lo);
+  }
+  for(const item of krate.items){
+    const {ident,sig}=item.kind.item;
+    if(!(sig.decl instanceof Decl))throw TypeError();
+    const ret=sig.decl.output;
+    const output=ret.tag==="Default"?"()":scalar(ret.ret,true);
+    const name="crate::"+ident.name;
+    if(signatures.has(name))throw SyntaxError("E0428: duplicate function "+ident.name);
+    const inputs:string[]=[];
+    if(!Array.isArray(sig.decl.inputs))throw TypeError();
+    for(const param of sig.decl.inputs){
+      if(!(param instanceof Parameter))throw TypeError();
+      inputs.push(scalar(param.ty));
+    }
+    signatures.set(name,new Signature(inputs,output));
+  }
   let ownerIndex=0,nodeIndex=0;
   for(const item of krate.items){
     const fn_id=HirId.make_owner({local_def_index:++ownerIndex});
@@ -141,7 +170,29 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
     block.stmts=expandedStmts;
     if(standard){
       const resolver=new Resolver(lowering.tcx,nodeIndex);
-      new LateResolutionVisitor(resolver).visit_block(block);
+      const visitor=new LateResolutionVisitor(resolver);
+      const scope=visitor.ribs[0].last_mut().bindings;
+      for(const sibling of krate.items){
+        const name=sibling.kind.item.ident.name;
+        scope.map.set(name,new Definition("Fn","crate::"+name));
+      }
+      const names=new Set<string>();
+      const decl=item.kind.item.sig.decl;
+      if(!(decl instanceof Decl))throw TypeError();
+      const inputs=decl.inputs;
+      if(!Array.isArray(inputs))throw TypeError();
+      for(const param of inputs){
+        if(!(param instanceof Parameter))throw TypeError();
+        param.id=++resolver.nodeIndex;
+        param.pat.id=++resolver.nodeIndex;
+        if(param.pat.kind.tag==="Ident"){
+          const name=param.pat.kind.ident.name;
+          if(names.has(name))throw SyntaxError("E0415: duplicate parameter "+name);
+          names.add(name);
+        }
+        visitor.resolve_pattern_top(param.pat,PatternSource.FnParam);
+      }
+      visitor.visit_block(block);
       nodeIndex=resolver.nodeIndex;
     }
     const fn=item.kind.item;
@@ -152,7 +203,7 @@ export function lowerParsed(code:Session,krate:Crate,macroFile?:string,custom=""
       if(b.local_id.index()===id.hir_id.local_id.index())entry=b;
     }
     if(!entry || entry.body.value.kind.tag!=="Block")throw Error("HIR body");
-    output.functions.push({name:fn.ident.name,id,body:entry.body});
+    output.functions.push({signatures,name:fn.ident.name,id,body:entry.body});
   }
   return output;
 }

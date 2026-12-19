@@ -43,7 +43,7 @@ export const Category={
 export abstract class BuilderBase<tcx>{
   readonly block_context:number[]=[];
   readonly cfg=new CFG<tcx>();
-  readonly local_decls:string[]=["()"];
+  readonly local_decls:string[]=[];
   readonly scopes=new Scopes();
   readonly source_scopes:SourceScopeData[]=[];
   source_scope=0;
@@ -53,7 +53,7 @@ export abstract class BuilderBase<tcx>{
   readonly variable_scopes=new Map<number,region.Scope>();
   private moved=new Set<number>();
   readonly diverging:BasicBlock[]=[];
-  constructor(readonly thir:Thir<tcx>,readonly check_overflow=true){}
+  constructor(readonly thir:Thir<tcx>,readonly check_overflow=true,output="()"){this.local_decls.push(output);}
   abstract expr_into_dest(destination:Place<tcx>,block:BasicBlock,id:ExprId):BlockAnd<void>;
   abstract source_info(span:Span):SourceInfo;
   abstract local_scope():region.Scope|null;
@@ -181,6 +181,8 @@ export abstract class BuilderBase<tcx>{
     if(pat.kind.tag!=="Wild")throw SyntaxError("unsupported MIR pattern");
     return BlockAnd.unit(block);
   }
+  functionName="main";
+  signatures=new Map<string,import("./scalar").Signature>();
   build(expr:ExprId){
     const span=this.thir.exprs.get(expr).span;
     this.source_scopes.push({span,parent_scope:null,inlined:null,inlined_parent_scope:null,local_data:{lint_root:null}});
@@ -188,7 +190,7 @@ export abstract class BuilderBase<tcx>{
     const result=this.expr_into_dest(Place.from(0),start,expr);
     const ret=TerminatorKind.Return<tcx>();
     this.cfg.terminate(result.block,this.source_info(this.thir.exprs.get(expr).span),ret);
-    return {basic_blocks:this.cfg.into_basic_blocks(),local_decls:this.local_decls,var_debug_info:this.var_debug_info,
+    return {functionName:this.functionName,signatures:this.signatures,basic_blocks:this.cfg.into_basic_blocks(),local_decls:this.local_decls,var_debug_info:this.var_debug_info,
       source_scopes:this.source_scopes,shared_borrows:this.shared_borrows};
   }
 }

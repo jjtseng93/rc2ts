@@ -3,7 +3,7 @@ import { Case } from "../../../rustc_ast/src/util/case";
 import { Edition } from "../../../rustc_span/src/edition.partial";
 import { Parser as Base, AllowPlus, RecoverQPath, RecoverReturnSign } from "./ty.partial";
 import { looksFn } from "../../../../src/parse-cursor";
-import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, parseElement } from "../../../../src/parser";
+import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, Decl } from "../../../../src/parser";
 
 type ReqName = (edition: Edition, dots: IsDotDotDot) => boolean;
 
@@ -91,12 +91,12 @@ export class Parser extends Base {
 
     public parse_fn_decl(fn_parse_mode: FnParseMode, ret_allow_plus: AllowPlus, recover_return_sign: RecoverReturnSign): PResult<FnDecl> {
         let self = this;
-        return { inputs: self.parse_fn_params(fn_parse_mode), output: self.parse_ret_ty(ret_allow_plus, RecoverQPath.Yes, recover_return_sign) };
+        return new Decl(self.parse_fn_params(fn_parse_mode), self.parse_ret_ty(ret_allow_plus, RecoverQPath.Yes, recover_return_sign));
     }
 
     public parse_fn_params(fn_parse_mode: FnParseMode): PResult<ThinVec<Param>> {
         let self = this;
-        let [params] = self.parse_paren_comma_seq(parseElement("Param"));
+        let params = Decl.parse_paren_comma_seq(self);
         return params;
     }
 

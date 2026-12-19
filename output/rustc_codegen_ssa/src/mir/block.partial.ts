@@ -49,7 +49,11 @@ export class FunctionCx<tcx> extends Base<tcx> {
             case PassMode.Ignore: case PassMode.Indirect:
                 bx.ret_void();
                 return;
-            default: throw SyntaxError();
+            case PassMode.Direct: {
+                let op = this.locals(0).load(bx);
+                bx.ret(op.immediate());
+                return;
+            }
         }
     }
 

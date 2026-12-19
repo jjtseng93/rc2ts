@@ -1,3 +1,4 @@
+import {FnSig,Ty as CheckedTy} from "./typeck";
 import {LateContext} from "./lint";
 import {formatter} from "./fmt-arguments";
 import {Scalar} from "./ast";
@@ -5,6 +6,7 @@ import {ByteSymbol} from "./format-bytes";
 import type {Expectation,CallArgs,Ty as InferredTy} from "./typeck";
 import {TypeLimits} from "../output/rustc_lint/src/types.partial";
 import {FnCtxt} from "../output/rustc_hir_typeck/src/fallback.partial";
+import {Signature} from "./scalar";
 import type {LoweredFunction} from "./driver";
 import type {Expr} from "./lowering-hir";
 import type {Res} from "./hir";
@@ -57,7 +59,8 @@ export class TypeckResults extends FnCtxt {
     }
     this.lintNodes.length=0;
   }
-  liberated_fn_sigs(){return {inputs:[],output:"()"};}
+  signature=new Signature([],"()");
+  liberated_fn_sigs(){return this.signature;}
 }
 
 export class TyCtxt<tcx>{
@@ -68,9 +71,24 @@ export class TyCtxt<tcx>{
   }
   typeck(def:LocalDefId){
     const body=this.hir_body_owned_by(def);
-    if(body.params.length)throw SyntaxError("parameters");
     const results=new TypeckResults();
-    results.check_expr_has_type_or_error(body.value,results.tcx.types.unit);
+    if(this.fn.signatures){
+      for(const [id,sig] of this.fn.signatures){
+        if(!(sig instanceof Signature))throw TypeError();
+        const inputs:CheckedTy[]=[];
+        for(const t of sig.inputs)inputs.push(new CheckedTy(t));
+        results.tcx.functions.set(id,new FnSig(inputs,new CheckedTy(sig.output)));
+      }
+      const own=this.fn.signatures.get("crate::"+this.fn.name);
+      if(!(own instanceof Signature))throw TypeError();
+      results.signature=own;
+    }
+    const inputs=results.signature.inputs;
+    let index=0;
+    for(const param of body.params){
+      results.check_pat_top(param.pat,new CheckedTy(inputs[index++]),null,null,null);
+    }
+    results.check_expr_has_type_or_error(body.value,new CheckedTy(results.signature.output));
     results.type_inference_fallback();
     results.check_limits();
     for(const warning of results.warnings)console.error("warning: "+warning);

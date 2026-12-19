@@ -28,12 +28,19 @@ export class LoweringContext<hir> extends Base<hir> {
         return body_id;
     }
 
+    lower_param(param: FnDecl["inputs"][number]): hir.Param<hir> {
+        let hir_id = this.lower_node_id(param.id);
+        if (param.attrs.length || param.has_const_keyword) throw SyntaxError();
+        return { hir_id, pat: this.lower_pat(param.pat), ty_span: this.lower_span(param.ty.span), span: this.lower_span(param.span) };
+    }
+
     lower_fn_body(decl: FnDecl, contract: Option<FnContract>, body: (ctx: this) => hir.Expr<hir>): hir.BodyId {
         let self = this;
         return self.lower_body(() => {
             if (contract) throw SyntaxError();
-            let params = this.arena.alloc_from_iter_params(decl.inputs);
-            return {parameters: params, result: body(this)};
+            let params: hir.Param<hir>[] = [];
+            for (let x of hir.parameters(decl)) params.push(this.lower_param(x));
+            return {parameters: this.arena.alloc_from_iter_params(params), result: body(this)};
         });
     }
 

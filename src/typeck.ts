@@ -146,7 +146,7 @@ class Context {
     f32:new Ty("f32"), f64:new Ty("f64"), str_:new Ty("&str"), u8:new Ty("u8"),
     arguments:new Ty("core::fmt::Arguments"), tuple:new Ty("tuple")
   };
-  private readonly functions=new Map<string,FnSig>();
+  readonly functions=new Map<string,FnSig>();
   constructor(){
     const t=this.types;
     this.functions.set("core::fmt::Arguments::from_str",new FnSig([t.str_],t.arguments));
@@ -264,7 +264,7 @@ export class Inference {
     const k=pat.kind;
     if(k instanceof BindingPat){
       this.binding_modes.set(pat.hir_id,k.annotation);
-      this.locals.set(k.binding_id.local_id.index(),new Local(ty,k.ident.name,k.annotation===Mutability.Mut,origin!==null && origin.init!==null));
+      this.locals.set(k.binding_id.local_id.index(),new Local(ty,k.ident.name,k.annotation===Mutability.Mut,origin===null || origin.init!==null));
     }
   }
   qpath_res(path:QPath<unknown>,id:HirId):Res{
@@ -272,6 +272,7 @@ export class Inference {
       const res=path.resolved.res;
       if(res instanceof Binding)return res;
       if(res instanceof Definition){
+        if(this.tcx.functions.has(res.id))return res;
         for(const entry of sysroot.paths)if(entry.kind==="Fn" && entry.id===res.id)return res;
       }
     }else if(path.ty.kind.tag==="Path"){

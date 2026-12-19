@@ -1,3 +1,4 @@
+import {Signature} from "./scalar";
 import {panic_function} from "../output/rustc_middle/src/mir/terminator.partial";
 import type {LangItem} from "./mir-terminator";
 import {SBuilder} from "../output/rustc_codegen_llvm/src/builder.partial";
@@ -68,7 +69,7 @@ const print="std::io::stdio::_print",eprint="std::io::stdio::_eprint";
 export const Instance={
   expect_resolve(value:OperandRef,span:Span):Instance{
     const callee=value.immediate().text;
-    if(callee===format || callee===newArgs || callee===print || callee===eprint)return callee;
+    if(callee.startsWith('crate::') || callee===format || callee===newArgs || callee===print || callee===eprint)return callee;
     throw SyntaxError("unsupported callee at "+span.lo);
   }
 };
@@ -88,14 +89,17 @@ export class Bx{
     return imm;
   }
   fn_abi_of_instance(instance:Instance):FnAbi{
+    const sig=this.cx().signatures.get(instance);
+    if(sig instanceof Signature)return {conv:"Rust",args:sig.inputs,ret:{mode:sig.output==="()"?PassMode.Ignore:PassMode.Direct,ty:sig.output}};
     if(instance===newArgs)return {conv:"Rust",args:["&[u8]","tuple"],ret:{mode:PassMode.Direct,ty:"core::fmt::Arguments"}};
     const ty=instance===format?"core::fmt::Arguments":"()";
     return {conv:"Rust",args:[instance===format?"&str":"core::fmt::Arguments"],ret:{mode:ty==="()"?PassMode.Ignore:PassMode.Direct,ty}};
   }
   fn_decl_backend_type(abi:FnAbi):FunctionSignature{
-    return {result:abi.ret.mode===PassMode.Ignore?"void":"%slice",params:["%slice"]};
+    return {result:abi.ret.mode===PassMode.Ignore?"void":this.cx().layout_of(abi.ret.ty).immediate,
+      params:abi.args.map(t=>this.cx().layout_of(t).immediate)};
   }
-  get_fn_addr(instance:Instance){return '@"'+instance+'"';}
+  get_fn_addr(instance:Instance){if(instance==='crate::main')return '@rust_main';return '@"'+instance+'"';}
   call(ty:FunctionSignature,attrs:null,abi:FnAbi,ptr:Value,slot:ReturnSlot,args:OperandRef[],funclet:null,instance:Instance):OperandRef{
     const layout=this.cx().layout_of(abi.ret.ty);
     if(ptr==="@panic"){
@@ -110,6 +114,8 @@ export class Bx{
       if(!template)throw TypeError("missing format template");
       return new OperandRef(OperandValue.aggregate(template,args[1].val.fields),layout);
     }
+    if(instance.startsWith("crate::"))
+      return OperandRef.immediate(layout,this.inner.call(ty,ptr,args.map(a=>a.immediate().text),funclet));
     const arg=args[0];
     if(arg.val.template){
       writeFormatted(this.inner,instance===eprint,arg);
@@ -123,6 +129,7 @@ export class Bx{
   cond_br_with_expect(value:Value,yes:BasicBlock,no:BasicBlock,expect:null){this.inner.cond_br(value,yes,no);}
   br_with_attrs(target:BasicBlock,attrs:UnrollAttr[]){this.inner.br(target);}
   lifetime_end(tmp:Value,size:Size){throw Error("unexpected temporary");}
+  ret(value:Immediate){this.inner.ret(value.typed());}
   ret_void(){this.inner.ret_void();}
   unreachable(){this.inner.unreachable();}
 }
@@ -142,6 +149,8 @@ export class Base<tcx>{
   private readonly places:PlaceRef[]=[];
   private span:Span|null=null;
   constructor(readonly mir:ReturnType<Builder<tcx>["build"]>){
+    this.cx.signatures=mir.signatures;
+    if(mir.local_decls[0]!=="()")this.fn_abi.ret.mode=PassMode.Direct;
     const bx=SBuilder.with_cx(this.cx);
     for(const ty of mir.local_decls)this.places.push(new PlaceRef(this.cx.layout_of(ty),bx));
     let bb=0;
@@ -158,6 +167,21 @@ export class Base<tcx>{
       this.cached_llbbs.set(bb++,CachedLlbb.None);
     }
   }
+  get symbol(){return this.mir.functionName==="main"?"@rust_main":'@"crate::'+this.mir.functionName+'"';}
+  get signature():FunctionSignature{
+    const sig=this.mir.signatures.get("crate::"+this.mir.functionName);
+    return {result:this.cx.layout_of(this.mir.local_decls[0]).immediate||"void",
+      params:sig instanceof Signature?sig.inputs.map(t=>this.cx.layout_of(t).immediate):[]};
+  }
+  initArguments(){
+    const params=this.signature.params;
+    if(!params.length)return;
+    const bx=Bx.build(this.cx,this.llbb(0));
+    for(let i=0;i<params.length;i++){
+      const place=this.locals(i+1);
+      OperandRef.immediate(place.layout,"%arg"+i).store_with_annotation(bx,place);
+    }
+  }
   private record_edge(bb:number,target:number){
     if(target<=bb || target>=this.mir.basic_blocks.raw.length)throw SyntaxError("invalid forward edge");
     this.predecessors.set(target,this.predecessors.has(target)?-1:bb);
@@ -171,7 +195,7 @@ export class Base<tcx>{
   llbb(bb:number){
     let block=this.blocks.get(bb);
     if(!block){
-      block=SBuilder.append_block(this.cx,"@rust_main","bb"+bb);
+      block=SBuilder.append_block(this.cx,this.symbol,"bb"+bb);
       this.blocks.set(bb,block);
       this.cached_llbbs.set(bb,CachedLlbb.Some);
     }
@@ -185,7 +209,7 @@ export class Base<tcx>{
   set_debug_loc(bx:Bx,info:SourceInfo){this.span=info.span;}
   codegen_stmt_debuginfos(bx:Bx,infos:never[]){if(infos.length)throw Error("unsupported debug info");}
   locals(n:number){
-    const loc=this.places[Number(n)];
+    const loc=this.places.at(Number(n));
     if(!(loc instanceof PlaceRef))throw RangeError("invalid MIR local");
     return loc;
   }
@@ -224,7 +248,11 @@ export class Base<tcx>{
     return {return_dest:destination.local,return_slot:"Direct" as const};
   }
   store_return(bx:Bx,dest:number,ret:Ret,result:OperandRef){
-    if(ret.mode!==PassMode.Ignore)this.define_local(dest,result);
+    if(ret.mode!==PassMode.Ignore){
+      const place=this.locals(dest);
+      if(place.ptr)result.store_with_annotation(bx,place);
+      else this.define_local(dest,result);
+    }
   }
   codegen_argument(bx:Bx,conv:string,op:OperandRef,by_move:boolean,args:OperandRef[],ty:string,ends:[Value,Size][]){
     if(op.layout.ty!==ty && !(ty==="&[u8]" && op.layout.ty.startsWith("&[u8; ")))throw TypeError("expected "+ty+", got "+op.layout.ty);

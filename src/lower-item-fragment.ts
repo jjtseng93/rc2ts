@@ -19,6 +19,7 @@ export async function lowerItemFragment(input?:string){
   }
   const record=method("record_body","letbody=hir::Body{params,value:self.arena.alloc(value)};letid=body.id();assert_eq!(id.hir_id.owner,self.curr_owner.owner_id());self.curr_owner.bodies.push((id.hir_id.local_id,self.arena.alloc(body)));id");
   const lower=method("lower_body","letprev_coroutine_kind=self.coroutine_kind.take();lettask_context=self.task_context.take();let(parameters,result)=f(self);letbody_id=self.record_body(parameters,result);self.task_context=task_context;self.coroutine_kind=prev_coroutine_kind;body_id");
+  const param=method("lower_param","lethir_id=self.lower_node_id(param.id);self.lower_attrs(hir_id,&param.attrs,param.span,AstTarget::Param(param));hir::Param{hir_id,pat:self.lower_pat(&param.pat),ty_span:self.lower_span(param.ty.span),span:self.lower_span(param.span),}");
   const fn=method("lower_fn_body","self.lower_body(|this|{letparams=this.arena.alloc_from_iter(decl.inputs.iter().filter(|param|!param.is_const_param()).map(|x|this.lower_param(x)),);ifletSome(contract)=contract{(params,this.lower_contract(body,contract))}else{(params,body(this))}})");
   const block=method("lower_fn_body_block","self.lower_fn_body(decl,contract,|this|this.lower_block_expr(body))");
   const maybe=item(impl.body,"fn","lower_maybe_coroutine_body"),m=maybe.body;
@@ -27,7 +28,7 @@ export async function lowerItemFragment(input?:string){
      m.slice(first+1,second).join("")!=="letSome(coroutine_marker)=coroutine_markerelse{returnself.lower_fn_body_block(decl,body,contract);}")throw SyntaxError("coroutine branch");
   const b=fn.body;
   // Only the non-coroutine branch and the no-contract return are selected.
-  source.push([...impl.head,"{",...record.tokens,...lower.tokens,...fn.head,"{",...b.slice(0,b.indexOf("if")),...b.slice(b.indexOf("else")+2,-3),"} ) }",...block.tokens,...maybe.head,"{",...m.slice(0,7),";",...m.slice(first+1,second+1),"} }"].join(" "));
+  source.push([...impl.head,"{",...record.tokens,...lower.tokens,...param.tokens,...fn.head,"{",...b.slice(0,b.indexOf("if")),...b.slice(b.indexOf("else")+2,-3),"} ) }",...block.tokens,...maybe.head,"{",...m.slice(0,7),";",...m.slice(first+1,second+1),"} }"].join(" "));
   const ts=`import { hir, $hir, Block, FnDecl, FnContract, Option, None, assert_eq, Span, CoroutineMarker, rustc_attr_ir } from "${modulePath(target,resolve(import.meta.dir,"lowering"))}";
 import { LoweringContext as Base } from "./format.partial";
 
@@ -58,12 +59,19 @@ export class LoweringContext<hir> extends Base<hir> {
         return body_id;
     }
 
+    lower_param(param: FnDecl["inputs"][number]): hir.Param<hir> {
+        let hir_id = this.lower_node_id(param.id);
+        if (param.attrs.length || param.has_const_keyword) throw SyntaxError();
+        return { hir_id, pat: this.lower_pat(param.pat), ty_span: this.lower_span(param.ty.span), span: this.lower_span(param.span) };
+    }
+
     lower_fn_body(decl: FnDecl, contract: Option<FnContract>, body: (ctx: this) => hir.Expr<hir>): hir.BodyId {
         let self = this;
         return self.lower_body(() => {
             if (contract) throw SyntaxError();
-            let params = this.arena.alloc_from_iter_params(decl.inputs);
-            return {parameters: params, result: body(this)};
+            let params: hir.Param<hir>[] = [];
+            for (let x of hir.parameters(decl)) params.push(this.lower_param(x));
+            return {parameters: this.arena.alloc_from_iter_params(params), result: body(this)};
         });
     }
 

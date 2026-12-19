@@ -1,3 +1,4 @@
+import {Signature} from "./scalar";
 import {lowerParsed,LoweredCrate} from "./driver";
 import {Session,CompilerInput} from "./interface";
 import {parse} from "../output/rustc_interface/src/passes.partial";
@@ -10,6 +11,7 @@ import {KnownPanicsLint} from "../output/rustc_mir_transform/src/known_panics_li
 import {Body,TyCtxt as LintContext} from "./known-panics";
 import {FunctionCx} from "../output/rustc_codegen_ssa/src/mir/block.partial";
 import {overflow_checks} from "../output/rustc_session/src/session.partial";
+import {BindingPat} from "./hir";
 import {CachedLlbb} from "./codegen";
 
 // Literal-only std shims. Both &str and Arguments use the private %slice ABI.
@@ -60,30 +62,60 @@ define i32 @main() {
   ret i32 0
 }`;
 
-function mirProvider(krate:LoweredCrate,sess:Session){
+type SingleBody=ReturnType<Builder<unknown>["build"]>;
+export type MirBody=SingleBody & {siblings?:SingleBody[]};
+
+function mirProvider(krate:LoweredCrate,sess:Session):MirBody{
   if(!(krate instanceof LoweredCrate))throw Error("crate");
-  if(krate.functions.length!==1)throw SyntaxError("expected one main function");
+  const siblings:SingleBody[]=[];
+  let main:MirBody|undefined;
   for(const fn of krate.functions){
-    if(String(fn.name)!=="main")throw SyntaxError("missing main");
+    const sig=fn.signatures!.get("crate::"+fn.name)!;
+    if(!(sig instanceof Signature))throw TypeError();
+    if(fn.name==="main" && (sig.inputs.length || sig.output!=="()"))throw SyntaxError("E0580: invalid main signature");
     const {thir,expr}=thir_body(new TyCtxt(fn),fn.id.hir_id.owner.def_id);
-    const mir=new Builder(thir,overflow_checks(sess)).build(expr);
-    new KnownPanicsLint().run_lint(new LintContext(),new Body(mir,fn.id.hir_id));
-    return mir;
+    const builder=new Builder(thir,overflow_checks(sess),sig.output);
+    builder.functionName=fn.name;
+    builder.signatures=fn.signatures!;
+    for(let i=0;i<fn.body.params.length;i++){
+      const pat=fn.body.params[i].pat.kind;
+      builder.local_decls.push(sig.inputs[i]);
+      if(pat instanceof BindingPat)builder.var_indices.set(pat.binding_id.local_id.index(),i+1);
+    }
+    const mir=builder.build(expr);
+    new KnownPanicsLint().run_lint(new LintContext(),new Body(mir,fn.id.hir_id,sig.inputs.length));
+    if(fn.name==="main")main=mir;
+    else siblings.push(mir);
   }
-  throw SyntaxError("missing main");
+  if(!main)throw SyntaxError("missing main");
+  main.siblings=siblings;
+  return main;
 }
 
-export type MirBody=ReturnType<typeof mirProvider>;
-export function emitLLVM(mir:MirBody){
-  const fx=new FunctionCx(mir);
-  const cache=fx.cached_llbbs;
-  for(let bb=0;bb<mir.basic_blocks.raw.length;bb++){
-    if(cache.get(bb)!==CachedLlbb.Skip)fx.codegen_block(bb,fx.llbb(bb));
+export function emitLLVM(body:MirBody){
+  const declarations=new Set<string>();
+  let code="",index=0;
+  const bodies:SingleBody[]=[body];
+  if(body.siblings)for(const fn of body.siblings)bodies.push(fn);
+  for(const mir of bodies){
+    const fx=new FunctionCx(mir);
+    const module=fx.cx.llmod;
+    module.prefix=index?"f"+index+".":"";
+    fx.initArguments();
+    const cache=fx.cached_llbbs;
+    for(let bb=0;bb<mir.basic_blocks.raw.length;bb++){
+      if(cache.get(bb)!==CachedLlbb.Skip)fx.codegen_block(bb,fx.llbb(bb));
+    }
+    for(const status of fx.cached_llbbs.values()){
+      if(status===CachedLlbb.None)throw Error("unvisited basic block");
+    }
+    for(const decl of module.declarations)declarations.add(decl);
+    code+=module.render(fx.symbol,fx.signature,false);
+    index++;
   }
-  for(const status of fx.cached_llbbs.values()){
-    if(status===CachedLlbb.None)throw Error("unvisited basic block");
-  }
-  return fx.cx.llmod.render("@rust_main")+runtime;
+  let header="%slice = type { ptr, i64 }\n";
+  for(const decl of declarations)header+=decl+"\n";
+  return header+code+runtime;
 }
 
 export class CompilerQueries {

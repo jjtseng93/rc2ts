@@ -19,4 +19,4 @@ export const Box=class { static new<T>(value:T):Box<T> { return value; } };
 export function Some<T>(value:T):T { return value; }
 export {DUMMY_NODE_ID} from "./ast";
 
-export {parseElement} from "./parse-element";
+export {Decl,parseElement} from "./parse-element";

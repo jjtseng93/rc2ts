@@ -31,3 +31,5 @@ export function scalarType(name:string):ScalarType{
 }
 
 export {floatValue} from "./float-literal";
+
+export class Signature {constructor(readonly inputs:string[],readonly output:string){}}

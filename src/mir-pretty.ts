@@ -88,7 +88,7 @@ export function writeln(w:Formatter,pattern="",...args:Arg[]){w.push(format(patt
 export function assert_eq(a:number|null,b:number){if(a!==b)throw Error("invalid MIR structure");}
 export function start_location(block:number):Location{return {block,statement_index:0};}
 export type TyCtxt={sess:{verbose_internals():boolean}};
-export function write_mir_sig(tcx:TyCtxt,body:Body,w:Formatter){write(w,"fn main() -> () ");}
+export function write_mir_sig(tcx:TyCtxt,body:Body,w:Formatter){write(w,body.signature);}
 export function comment(tcx:TyCtxt,info:SourceInfo){
   return "scope "+info.scope+" at bytes "+info.span.lo+".."+info.span.hi;
 }
@@ -126,9 +126,12 @@ class Blocks{
 export class Body{
   readonly source_scopes:MirBody["source_scopes"];
   readonly var_debug_info:DebugInfo[];
-  readonly local_decls:{ty:string,mutability:MutabilityRef,source_info:SourceInfo}[]=[];
+  readonly local_decls=new Map<number,{ty:string,mutability:MutabilityRef,source_info:SourceInfo}>();
   readonly basic_blocks:Blocks;
+  readonly signature:string;
   constructor(body:MirBody){
+    const args=body.signatures.get("crate::"+body.functionName)?.inputs??[];
+    this.signature="fn "+body.functionName+"("+args.map((t,i)=>"_"+(i+1)+": "+t).join(", ")+") -> "+body.local_decls[0]+" ";
     this.source_scopes=body.source_scopes;
     this.var_debug_info=body.var_debug_info;
     this.basic_blocks=new Blocks(body.basic_blocks);
@@ -145,7 +148,7 @@ export class Body{
     }
     const root=SourceInfo.outermost(body.source_scopes[0].span);
     for(const [id,ty] of body.local_decls.entries()){
-      this.local_decls.push({ty,mutability:new MutabilityRef(modes.get(id)??Mutability.Mut),source_info:locations.get(id)??root});
+      if(id===0 || id>args.length)this.local_decls.set(id,{ty,mutability:new MutabilityRef(modes.get(id)??Mutability.Mut),source_info:locations.get(id)??root});
     }
   }
 }

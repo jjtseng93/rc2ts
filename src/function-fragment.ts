@@ -92,7 +92,7 @@ function project(name:string,b:Tokens) {
       "    quals.some(q => self.check_keyword_case(q, $case)) && self.look_ahead(1, looksFn(quals));"];
     return {body,code};
   }
-  if(name==="parse_fn_decl")return {body:b,code:["return "+expr(b)+";"]};
+  if(name==="parse_fn_decl")return {body:b,code:["return new Decl("+expr(b).replace("{ inputs: ","").replace(", output: ",", ").replace(/ }$/,"")+");"]};
   if(name==="parse_fn_params") {
     const start=top(b,"let",1),open=b.indexOf("{",start),end=groupEnd(b,open);
     const call=top(b,"let",top(b,";",top(b,";",open+1)+1)+1);
@@ -102,7 +102,7 @@ function project(name:string,b:Tokens) {
       b.slice(end-6,end).join("")==="first_param=false;param}",b.slice(start));
     const body=[...b.slice(start,open+1),
       ...b.slice(end-1,end+3),...b.slice(-4)];
-    return {body,code:['let [params] = self.parse_paren_comma_seq(parseElement("Param"));',"return params;"]};
+    return {body,code:['let params = Decl.parse_paren_comma_seq(self);',"return params;"]};
   }
   const body:Tokens=[],code:string[]=[];
   if(name==="parse_fn_front_matter") {
@@ -177,7 +177,7 @@ export async function functionFragment(input?:string) {
     'import { Edition } from "'+from("Edition")+'";',
     'import { Parser as Base, AllowPlus, RecoverQPath, RecoverReturnSign } from "'+from("AllowPlus")+'";',
     'import { looksFn } from "'+modulePath(target,resolve(import.meta.dir,"parse-cursor"))+'";',
-    'import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, parseElement } from "'+modulePath(target,resolve(import.meta.dir,"parser"))+'";',""
+    'import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, Decl } from "'+modulePath(target,resolve(import.meta.dir,"parser"))+'";',""
   ];
   const req=top(t,"ReqName"),alias=t.slice(req-1,top(t,";",req)+1);
   check(alias.join("")==="typeReqName=fn(Edition,IsDotDotDot)->bool;",alias);

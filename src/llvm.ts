@@ -28,6 +28,7 @@ export class Module{
   readonly globals:string[]=[];
   readonly declarations=new Set<string>();
   readonly allocations:string[]=[];
+  prefix="";
   next=0;
   private formatCapacity=0;
   format_buffer(capacity=128){
@@ -36,16 +37,18 @@ export class Module{
   }
   const_str(value:string){
     const bytes=Buffer.byteLength(value);
-    const name="@str."+this.globals.length;
+    const name="@str."+this.prefix+this.globals.length;
     // URI escaping leaves only LLVM-safe printable ASCII outside %HH.
     const text=encodeURIComponent(value).replaceAll("%","\\");
     this.globals.push(name+" = private unnamed_addr constant ["+bytes+' x i8] c"'+text+'", align 1');
     return "{ ptr "+name+", i64 "+bytes+" }";
   }
-  render(fn:Value){
-    const lines=["%slice = type { ptr, i64 }",this.globals.join("\n")];
-    for(const decl of this.declarations)lines.push(decl);
-    lines.push("define internal void "+fn+"() {");
+  render(fn:Value,sig:FunctionSignature={result:"void",params:[]},header=true){
+    const lines=header?["%slice = type { ptr, i64 }"]:[];
+    lines.push(this.globals.join("\n"));
+    if(header)for(const decl of this.declarations)lines.push(decl);
+    const args=sig.params.map((t,i)=>t+" %arg"+i);
+    lines.push("define internal "+sig.result+" "+fn+"("+args.join(", ")+") {");
     for(const bb of this.blocks){
       if(bb.parent!==fn || !bb.terminated)throw Error("invalid LLVM block");
       lines.push(bb.name+":");
@@ -60,6 +63,7 @@ export class Module{
   }
 }
 export class GenericCx<L=ll>{
+  signatures=new Map<string,import("./scalar").Signature>();
   readonly llmod=new Module();
   readonly types={bool:"bool"};
   private readonly layouts=new Map<string,Layout>();

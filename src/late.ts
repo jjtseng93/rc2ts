@@ -1,4 +1,4 @@
-import {Binding,Primitive,DUMMY_NODE_ID,PartialRes,type Res,type TyCtxt} from "./lowering";
+import {Definition,Binding,Primitive,DUMMY_NODE_ID,PartialRes,type Res,type TyCtxt} from "./lowering";
 import {Expr,Pat,PathSegment,Stmt,Ty,type Path,type Block,type Local} from "../output/rustc_ast/src/ast.partial";
 import type {Ident,Span} from "./parse-compat";
 export {BindingMode} from "../output/rustc_ast/src/ast.partial";
@@ -14,7 +14,7 @@ export class PathSource {
   static Expr(_parent:Expr|null){return new PathSource(ValueNS);}
   namespace(){return this.ns;}
   defer_to_typeck(){return true;}
-  is_expected(res:Res){return this.ns===TypeNS?res instanceof Primitive:res instanceof Binding;}
+  is_expected(res:Res){return this.ns===TypeNS?res instanceof Primitive:res instanceof Binding || res instanceof Definition && res.kind==="Fn";}
 }
 export type Segment=PathSegment;
 export const Segment={from_path(p:Path){return p.segments;}};

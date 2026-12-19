@@ -177,7 +177,8 @@ function block(t:Tokens,source:string[]){
     }
 }`);
   method(fx,"codegen_return_terminator",source,
-    "let llval = match &self.fn_abi.ret.mode { PassMode::Ignore | PassMode::Indirect { .. } => { bx.ret_void(); return; }","};");
+    "let llval = match &self.fn_abi.ret.mode { PassMode::Ignore | PassMode::Indirect { .. } => { bx.ret_void(); return; }",
+    "PassMode::Direct(_) | PassMode::Pair(..) => {let op = self.codegen_consume(bx, mir::Place::return_place().as_ref()); op.immediate_or_packed_pair(bx)}","};","bx.ret(llval);");
   const branches=branchMethods(fx,source);
   const call=method(fx,"codegen_call_terminator",source,
     "let source_info = mir::SourceInfo { span: fn_span, ..terminator.source_info };",
@@ -200,7 +201,11 @@ function block(t:Tokens,source:string[]){
             case PassMode.Ignore: case PassMode.Indirect:
                 bx.ret_void();
                 return;
-            default: throw SyntaxError();
+            case PassMode.Direct: {
+                let op = this.locals(0).load(bx);
+                bx.ret(op.immediate());
+                return;
+            }
         }
     }
 
