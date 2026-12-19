@@ -80,6 +80,7 @@ type AuditTrace={
 
 type Crate = {
   lockScope?:number;
+  binary?:boolean;
   name: string;
   entry: string;
   sourceRoot: string;
@@ -1576,6 +1577,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
     }
     const crate:Crate = {name, entry, sourceRoot, conditional, procMacro:spec.lib?.["proc-macro"], edition: spec.package?.edition ?? "2015", dependencies, cfg, external, macroSources, prelude, sourceRules, imports:new Map<string,string>(), macros:new Map<string,SymbolDef>()};
+    crate.binary=entry!==lib;
     if (targets.tests && entryRoot) {
       const testDeps=new Map<string,string>(),testExternal=new Set<string>();
       collect("dev-dependencies",testDeps,testExternal);
@@ -7778,7 +7780,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const found=parts.length===1 ? base : member(base,parts[1],new Set());
       if (found?.def===definition && visible(found,scope)) return found.variant;
     };
-    resolveItems.cfg = dynamic?.owner.crate.cfg ?? owner(resolve(file))?.cfg ?? flags;
+    const crate=dynamic?.owner.crate ?? owner(resolve(file));
+    if(crate)resolveItems.binaryRoot=crate.entry===resolve(file) &&
+      (builds.has(crate.entry) || crate.target==="standalone" || (!crate.target && !!crate.binary));
+    resolveItems.cfg = crate?.cfg ?? flags;
     resolveItems.include = tokens => includes(resolve(file),tokens,resolveItems.cfg!,false);
     return resolveItems;
   }

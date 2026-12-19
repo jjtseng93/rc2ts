@@ -4,12 +4,13 @@ import {existsSync,mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve,sep} from "node:path";
 import {translateTree,type TranslationResult} from "../src/main";
+import {InactiveCfgError} from "../src/items";
 import {SimilarityError} from "../src/similarity";
 import {isSourceOption,sourceOptions} from "../src/source-options";
 import {buildProbe} from "./native-audit";
 
 type Row = {file:string;score?:number;causes?:number;detail?:string;
-  status:"unsupported"|"similarity"|"build"|"causes"|"passed"};
+  status:"unsupported"|"inactive"|"similarity"|"build"|"causes"|"passed"};
 
 export async function auditTree(root:string,arch:string,args:string[]=[]){
   const source=resolve(root);
@@ -20,12 +21,14 @@ export async function auditTree(root:string,arch:string,args:string[]=[]){
     const results:TranslationResult[]=[];
     await translateTree(source,out,arch,sourceOptions(args),entry=>results.push(entry));
     const config=join(out,"tsconfig.json"),paths=existsSync(config)?config:null;
-    const counts={unsupported:0,similarity:0,build:0,causes:0,passed:0};
+    const counts={unsupported:0,inactive:0,similarity:0,build:0,causes:0,passed:0};
     const reasons=new Map<string,number>();
     function check(result:TranslationResult):Row {
       const {file}=result;
       if("error" in result){
         const {error}=result;
+        if(error instanceof InactiveCfgError)
+          return {file,status:"inactive",score:error.score,detail:error.message};
         if(error instanceof SimilarityError)
           return {file,status:"similarity",score:error.score,detail:error.message};
         const key=error.message.replace(/^第 \d+ 行：/,"");
@@ -64,7 +67,7 @@ if(import.meta.main){
     console.log(report.total,"files",report.counts);
     for(const [reason,count] of report.groups.slice(0,15))console.log(count,reason);
     for(const row of report.files)if(row.status!=="unsupported")
-      console.log(row.file,(row.score!*100).toFixed(2)+"%",row.status,row.detail??"");
+      console.log(row.file,row.score===undefined?"-":(row.score*100).toFixed(2)+"%",row.status,row.detail??"");
   }
   if(!report.total || report.counts.passed!==report.total)process.exitCode=1;
 }

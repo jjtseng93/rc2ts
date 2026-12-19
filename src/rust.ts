@@ -339,9 +339,45 @@ export function configure(tokens: string[], flags: ReadonlySet<string>, discover
   return configureAt(tokens,flags,discovery,0,blockMacros);
 }
 
+// Keep removal positions separate from the tokens. Discovery and name
+// resolution must see exactly the same stream as a normal cfg evaluation.
+export function configuredItems(input:string[],flags:ReadonlySet<string>){
+  const removed=new Set<number>();
+  const tokens=configureAt(input,flags,false,0,false,removed);
+  return {tokens,inactive:removed.size>0 && onlyDisabledBodies(tokens,removed)};
+}
+
+function onlyDisabledBodies(tokens:string[],removed:ReadonlySet<number>){
+  let i=0;
+  while(i<tokens.length){
+    if(tokens[i].startsWith("//")){i++;continue;}
+    if(tokens[i]==="#" && tokens[i+1]==="["){i=groupEnd(tokens,i+1);continue;}
+    if(tokens[i]==="pub"){
+      i++;
+      if(tokens[i]==="(")i=groupEnd(tokens,i);
+    }
+    if(tokens[i++]!=="fn")return false;
+    while(i<tokens.length && tokens[i]!=="{"){
+      if(tokens[i]===";")return false;
+      i=["(","["].includes(tokens[i])?groupEnd(tokens,i):i+1;
+    }
+    if(tokens[i++]!=="{")return false;
+    let disabled=false;
+    while(i<tokens.length){
+      if(removed.has(i))disabled=true;
+      if(tokens[i]==="}")break;
+      if(!tokens[i].startsWith("//") && tokens[i]!==";")return false;
+      i++;
+    }
+    if(!disabled || tokens[i++]!=="}")return false;
+  }
+  return true;
+}
+
 // cfg_select! splices the selected tokens into the surrounding context.
 // The braces delimiting an arm do not introduce a new scope.
-function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean,braces:number,blockMacros:boolean):string[] {
+function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean,braces:number,blockMacros:boolean,
+                     removed?:Set<number>):string[] {
   const out: string[] = [];
   let shadow:number|undefined;
   for (let i=0; i<tokens.length;) {
@@ -398,7 +434,10 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     }
     if (tokens[i] === "#" && tokens[i+1] === "!" && tokens[i+2] === "[" && tokens[i+3] === "cfg" && !braces) {
       const end = groupEnd(tokens,i+2);
-      if (!attribute(tokens.slice(i+3,end-1),flags)) return [];
+      if (!attribute(tokens.slice(i+3,end-1),flags)) {
+        removed?.add(0);
+        return [];
+      }
       i=end;
       continue;
     }
@@ -424,13 +463,20 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
     }
     let last=j+Number(tokens[j]==="::");
     while (tokens[last+1]==="::") last+=2;
-    const invocation=((discovery && (!braces || blockMacros)) || cfgSelectIndex(tokens,j,flags,shadow!==undefined)===last) && tokens[last+1]==="!" && closers.has(tokens[last+2]);
+    const invocation=((discovery && (!braces || blockMacros)) || (!discovery && braces && identifierToken(tokens[last])) ||
+      cfgSelectIndex(tokens,j,flags,shadow!==undefined)===last) && tokens[last+1]==="!" && closers.has(tokens[last+2]);
     if (braces && (tokens[j]==="if" || tokens[j]==="{" || tokens[j]==="let")) {
-      if (!enabled) i=tokens[j]==="if" ? conditionalEnd(tokens,j) : itemEnd(tokens,j);
+      if (!enabled) {
+        removed?.add(out.length);
+        i=tokens[j]==="if" ? conditionalEnd(tokens,j) : itemEnd(tokens,j);
+      }
       else if (!discovery) out.push(...attrs);
     } else if (!invocation && !["mod","use","fn","struct","union","enum","const","type","trait","impl","static","extern","unsafe","macro","macro_rules","include"].includes(tokens[j])) {
       out.push(...tokens.slice(start,i));
-    } else if (!enabled) i = invocation ? groupEnd(tokens,last+2) : itemEnd(tokens,j);
+    } else if (!enabled) {
+      removed?.add(out.length);
+      i = invocation ? groupEnd(tokens,last+2) : itemEnd(tokens,j);
+    }
     else if (discovery || tokens[j] === "mod" || tokens[j] === "use" || tokens[j] === "include" || (tokens[j] === "extern" && tokens[j+1] === "crate")) {
       // A declarative derive matches the configured item including its
       // remaining outer attributes, even those before the derive.

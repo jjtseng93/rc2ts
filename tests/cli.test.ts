@@ -149,6 +149,13 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
     expect(native("hello.rs","--emit=llvm-ir=-")).toBe(await compileRust(input)+"\n");
     expect(native("hello.rs","--emit=ts=-")).toBe(run(cwd,[input,"--emit=ts=-"]));
     await Bun.write(join(other,"arithmetic.rs"),Bun.file(resolve(import.meta.dir,"../examples/arithmetic.rs")));
+    const arithmetic=run(other,["arithmetic.rs","--emit=ts=-"]);
+    expect(native("arithmetic.rs","--emit=ts=-")).toBe(arithmetic);
+    native("arithmetic.rs","--emit=ts,mir,llvm-ir");
+    expect(await Bun.file(join(other,"arithmetic.ts")).text()).toBe(arithmetic);
+    const sum=Bun.spawnSync([process.execPath,"arithmetic.ts"],{cwd:other});
+    expect(sum.exitCode).toBe(0);
+    expect(sum.stdout.toString()).toBe("30\n");
     await Bun.write(join(other,"mixed.rs"),`fn main() {
       /* 🦀 */ let mut 金額 = 15u32;
       金額 *= 2;

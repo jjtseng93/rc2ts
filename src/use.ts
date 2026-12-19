@@ -61,6 +61,8 @@ export type Directives = {
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
+  // Undefined for a standalone input without an indexed crate.
+  binaryRoot?:boolean;
   recordImpl?:(tokens:string[])=>string|undefined;
   recordNamespace?:(name:string,fields:ReadonlyMap<string,string>)=>string|undefined;
   isSymbol?:(binding:Use)=>boolean;

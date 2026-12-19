@@ -4602,7 +4602,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各完成 44／2,277 檔。最新增加的是 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)，其 compile_fail 範例保留在註解中。下表記錄先前分階段加入依賴時的結果。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 各有 49／2,277 檔通過。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組，沒有新增編譯器演算法。未翻譯的 2,228 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
 | --- | ---: | --- |
@@ -4611,7 +4611,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 再加入 object 0.39.1 | 24 | [avr.rs](compiler/rustc_target/src/spec/base/avr.rs) |
 | 完整依賴設定，含 library 與 rustc-hash 2.1.4 | 30 | [write.rs](compiler/rustc_codegen_ssa/src/traits/write.rs)、[misc.rs](compiler/rustc_codegen_ssa/src/traits/misc.rs)、[debuginfo.rs](compiler/rustc_codegen_ssa/src/traits/debuginfo.rs)、[asm.rs](compiler/rustc_codegen_ssa/src/traits/asm.rs)、[type_.rs](compiler/rustc_codegen_ssa/src/traits/type_.rs)、[typetree.rs](compiler/rustc_ast/src/expand/typetree.rs) |
 
-最新一次只提供 compiler 的 ARM64 預覽能翻譯 23 個檔案，包含 [rustc_public](compiler/rustc_public/src/unstable/internal_cx/helpers.rs) 和 [rustc_public_bridge](compiler/rustc_public_bridge/src/context/helpers.rs) 的 helpers.rs、GCC 後端的 [coverageinfo.rs](compiler/rustc_codegen_gcc/src/coverageinfo.rs)、SSA 後端的 [intrinsic.rs](compiler/rustc_codegen_ssa/src/traits/intrinsic.rs)、[consts.rs](compiler/rustc_codegen_ssa/src/traits/consts.rs)、[abi.rs](compiler/rustc_codegen_ssa/src/traits/abi.rs)、[statics.rs](compiler/rustc_codegen_ssa/src/traits/statics.rs)、[coverageinfo.rs](compiler/rustc_codegen_ssa/src/traits/coverageinfo.rs) 和 [declare.rs](compiler/rustc_codegen_ssa/src/traits/declare.rs)，以及 [def_use.rs](compiler/rustc_borrowck/src/def_use.rs)、 [unicode.rs](compiler/rustc_ast/src/util/unicode.rs)、[conversions.rs](compiler/rustc_codegen_llvm/src/llvm/conversions.rs) 和只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。
+先前只提供 compiler 的 ARM64 預覽能翻譯 23 個檔案，包含 [rustc_public](compiler/rustc_public/src/unstable/internal_cx/helpers.rs) 和 [rustc_public_bridge](compiler/rustc_public_bridge/src/context/helpers.rs) 的 helpers.rs、GCC 後端的 [coverageinfo.rs](compiler/rustc_codegen_gcc/src/coverageinfo.rs)、SSA 後端的 [intrinsic.rs](compiler/rustc_codegen_ssa/src/traits/intrinsic.rs)、[consts.rs](compiler/rustc_codegen_ssa/src/traits/consts.rs)、[abi.rs](compiler/rustc_codegen_ssa/src/traits/abi.rs)、[statics.rs](compiler/rustc_codegen_ssa/src/traits/statics.rs)、[coverageinfo.rs](compiler/rustc_codegen_ssa/src/traits/coverageinfo.rs) 和 [declare.rs](compiler/rustc_codegen_ssa/src/traits/declare.rs)，以及 [def_use.rs](compiler/rustc_borrowck/src/def_use.rs)、 [unicode.rs](compiler/rustc_ast/src/util/unicode.rs)、[conversions.rs](compiler/rustc_codegen_llvm/src/llvm/conversions.rs) 和只轉送型別的 [method_autoderef.rs](compiler/rustc_trait_selection/src/traits/query/method_autoderef.rs)。
 
 完整依賴設定下，SSA 的 [traits](compiler/rustc_codegen_ssa/src/traits) 有 13 個子模組，其中 11 個已完整翻譯。`backend.rs` 和 `builder.rs` 還沒完成，因此 `traits/mod.rs` 的完整重新匯出也仍在等待。以 [write.ts](output/rustc_codegen_ssa/src/traits/write.ts) 為例，`WriteBackendMethods` 保留預設方法，`WriteBackendMethods.Static<Self>` 描述實作端要提供的關聯函式。這份介面沒有實作 LLVM 或 GCC 的 LTO 演算法。
 
@@ -4980,3 +4980,32 @@ ARM64 和 x64 以 Clang 19 的 -O0、-O1、-O2、-O3、-Os、-Oz 分別檢查乘
 原有整樹命令在首個低相似度單位停止。單獨檢查既有 output 也無法看出這一輪哪些檔案仍可由通用規則重建。已加入[批次檢查](DEVELOPMENT.md#批次驗證通用規則)，在暫存目錄沿用整樹翻譯、相似度檢查及 Native AOT 探針。未達標的單位不會寫入正式輸出。原本的單檔及建置模式仍維持低分中止。
 
 Linux ARM64、Bun 1.5.0-canary.1+086e1593d，加入標準庫、鎖定的套件快取及 compiler 測試入口後，2,277 份原始檔中有 44 份整檔通過，最低 60.00%，最高 97.65%，每一份均為 0 causes。另有 2,233 份語法或依賴尚未支援。只提供 compiler 的翻譯基準為 23 份。95 份局部翻譯另計。此次新增的批次測試驗證了低分阻擋、重複原因分組以及其餘檔案繼續執行 AOT 檢查。
+
+## 通用翻譯器 · 目標平台的 cfg 關閉整段程式
+
+[raw-dylib.rs](compiler/rustc_codegen_cranelift/example/raw-dylib.rs) 是 Windows 動態連結測試。它在 `#[cfg(windows)]` 區塊中以 `unsafe extern "C"` 宣告 `GetModuleFileNameA`，再檢查執行檔路徑。在 Linux ARM64 和 Linux x64 設定下，Rust 只保留空的 `fn main() {}`。相似度計算會排除屬性標記、註解和空白，仍包含原檔的 Windows 程式碼。若直接拿空函式的 TS 與整份 Rust 比較，兩種架構均只得 **4.64%**。
+
+**已解決統計與批次阻擋問題。** [cfg 篩選](src/rust.ts) 記錄實際移除的位置。當整個檔案受到條件編譯排除，或僅剩的函式都因移除條件區塊而失去全部內容，這份檔案列為**未翻譯**。批次報告用 `inactive` 標明原因，若有空函式候選則保留原檔分數。跳過該檔的寫入與 AOT，不當作 0 causes，不計入達標數，繼續處理其餘檔案。原本就是空函式的情況和仍有啟用程式碼的檔案照常驗收。整檔 60% 的算法與門檻維持不變。
+
+**仍待實作 Windows 語意。** 使用 Windows ARM64 與 x64 設定確認該區塊會啟用。目前翻譯器仍無法完整處理其中的原生連結屬性、外部函式及不安全指標操作。需在啟用的設定下完成翻譯，重新檢查相似度及 AOT，並在 Windows 驗證呼叫結果。
+
+## 通用翻譯器 · 函式、區域運算與格式化輸出
+
+**問題已解決。** [arithmetic.rs](examples/arithmetic.rs) 在 TS 版 rustc 中能產生 LLVM IR，原本的 `--emit=ts` 卻只接受一個由字串 `println!` 組成的 `fn main()`。上游也有區域變數及格式化引數，例如 [rustc_lexer 的 Cursor](compiler/rustc_lexer/src/lib.rs) 及 [rustc_parse 的測試](compiler/rustc_parse/src/parser/tests.rs)。局部翻譯涵蓋選定的陳述式，不能直接推論一般函式也能使用這些寫法。
+
+已移除該入口專用文法。一般函式與執行檔入口交由 [items.ts](src/items.ts) 解析簽名，區域宣告、函式呼叫、賦值、回傳與輸出引數共用 [scalar-block.ts](src/scalar-block.ts)。變數遮蔽會分配不衝突的 TS 識別字。基本型別以本地 type 宣告補齊。只有執行檔入口補上 main 呼叫，函式庫與巢狀模組的同名函式保留原樣。裸字串保留 UTF-8，重複或調換格式欄位時有副作用的引數只求值一次。區塊匯入的星號仍交給 use 解析規則。
+
+加法範例使用 Bun 的 `console.log("%s", a + b)` 保留格式字串與運算式。末尾保留分號是 59.02%，省略最後一個可選分號為 60.00%。翻譯器只在 Bun.Transpiler 確認兩份 JS 相同、且較短形式能過門檻時採用後者。未更動相似度公式。原有 Hello World 單檔示範仍維持原輸出，獨立範例不強制套用 compiler 的寫入門檻。
+
+| 測資 | 相似度 | ARM64 Native AOT | 實際輸出 |
+| --- | ---: | ---: | --- |
+| [加法](examples/arithmetic.ts) | 60.00% | 0 causes | 30 |
+| 改名、改值、改成減法 | 76.19% | 0 causes | 47 |
+| 中文識別字乘法 | 62.69% | 0 causes | 小計 🧾 45 |
+| 重複遮蔽、四則、餘數、比較和調換格式引數的 120 組測資 | 60.33% | 0 causes | 與 rustc 1.96.0 的 5,787 bytes 完全一致 |
+
+壓力測試最初為每次遮蔽增加一個前綴，TS 長度隨次數呈平方成長。改成計數後綴、只為可能需要重複求值的運算式建立暫存值，並在雙方為相同 JS 純量型別時保留 Rust 的等號運算子。測試中以官方 rustc 產生對照輸出，翻譯器本身仍是純 Bun。
+
+兩個目標架構的批次報告各有 49 份通過，4 份 inactive，2,224 份語法或依賴未支援。新增的 5 份都是 [compile_fail](compiler/rustc_thread_pool/src/compile_fail) 內只含文件註解的模組。保留範例原文，沒有執行其中的 Rust。排除註解後兩邊均為空，相似度為 100%。其餘 44 份及 111 份輔助檔案與原始基準逐位元組相同。另以 Linux PRoot 和原生 Termux 的 ARM64 Bun 各檢查 198 個 AOT 入口，均為 0 causes。x64 的 cfg 在 ARM64 上檢查，另用 QEMU 與 x64 Bun 1.4.5 JIT 執行加法範例，尚未驗證 x64 原生 AOT。
+
+**仍有限制。** 型別推導、執行期溢位、一般迴圈、跨模組純量函式呼叫和完整格式化仍需擴充。上游 GCC 測試中的 [my_func](compiler/rustc_codegen_gcc/tests/hello-world/mylib/src/lib.rs) 使用範圍迴圈，其 [main](compiler/rustc_codegen_gcc/tests/hello-world/src/main.rs) 仍依賴尚未翻譯的函式。單一範例成功不代表這些路徑都已接通。

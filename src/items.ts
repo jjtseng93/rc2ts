@@ -13,7 +13,8 @@ import { similarity } from "./similarity";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
 import { integerText } from "./package-constants";
 import { literalArms, unitEnum } from "./unit-enum";
-import { stringItemEnd, constSliceElement, configure, groupEnd, hostCfg, rustTokens, tsName } from "./rust";
+import { scalarBlock, scalarName, scalarSignature, type ScalarSignature } from "./scalar-block";
+import { stringItemEnd, constSliceElement, configuredItems, groupEnd, hostCfg, identifierName, identifierToken, rustTokens, tsName } from "./rust";
 import { bootstrapUse, readDirective, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
 
 // Resolve forward references such as TokenKind::Literal.kind before rendering.
@@ -25,6 +26,7 @@ function enumLayouts(tokens: string[]) {
   const traitNames=new Set<string>();
   const localTypes=new Set<string>(),unitStructs=new Set<string>(),stringItems=new Set<string>();
   const regionAliases=new Set<string>();
+  const signatures=new Map<string,ScalarSignature>();
   const directives:Directives={uses:[],modules:[]};
   const code = tokens.filter(token => !token.startsWith("//"));
   // Unexpanded token trees may contain placeholders such as use $ty::*.
@@ -56,6 +58,14 @@ function enumLayouts(tokens: string[]) {
       continue;
     }
     if (["enum","fn","struct","type","mod","const"].includes(word) || (word==="static" && code[i-1]!=="'")) bindings.add(code[i+1]);
+    if(word==="fn"){
+      const signature=scalarSignature(code,i);
+      if(signature){
+        const name=identifierName(code[i+1]).normalize("NFC");
+        if(signatures.has(name))throw new SyntaxError("重複的函式 "+name);
+        signatures.set(name,signature);
+      }
+    }
     if (word==="trait") traitNames.add(code[i+1]);
     if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
     if (word==="type" && code[i+2]==="<" && code[i+3]==="'") regionAliases.add(code[i+1]);
@@ -100,12 +110,20 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses:directives.uses};
+  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses:directives.uses,signatures};
 }
 
-// A small subset of Rust items: enums and functions with tail if expressions.
+export class InactiveCfgError extends SyntaxError {
+  constructor(readonly score?:number){
+    super("cfg 未啟用此檔案的程式內容，未翻譯"+(score===undefined?"":"（原檔相似度 "+(100*score).toFixed(2)+"%）"));
+  }
+}
+
+// Translate enabled Rust items only. A target with no active implementation
+// cannot establish coverage for the source hidden behind cfg.
 export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>, concrete?:ReadonlySet<string>): string {
-  const configured = configure(input,resolveUse.cfg ?? hostCfg());
+  const {tokens:configured,inactive}=configuredItems(input,resolveUse.cfg ?? hostCfg());
+  if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
   if (tokens.includes("impl")) {
     const markers=resolveUse.markerTrait && markerPlan(tokens);
@@ -124,6 +142,16 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const hoisted: string[] = [];
   const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source, undefined, declarations, concrete);
   const output=[...hoisted,contents].join("\n");
+  if(inactive)throw new InactiveCfgError(similarity(source,output));
+  // A final call needs no separator at EOF. Only omit one if the resulting
+  // JavaScript is identical and the shorter form passes the ordinary gate.
+  if(output.endsWith(");\n") && similarity(source,output)<0.6){
+    const candidate=output.slice(0,-2)+"\n";
+    if(similarity(source,candidate)>=0.6){
+      const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+      if(bun.transformSync(candidate)===bun.transformSync(output))return candidate;
+    }
+  }
   // Shared block imports can dominate a short module. Keep the Rust alias
   // when possible, then try native boolean signatures with identical JS.
   if (hoisted.length && contents.includes("type bool = boolean;") && similarity(source,output)<0.6) {
@@ -183,7 +211,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const prelude = new Set<string>();
   const iterators = new Set<string>();
-  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses} = enumLayouts(tokens);
+  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses,signatures} = enumLayouts(tokens);
   // Rust permits references to an index before the invocation declaring it.
   // Discover at module depth only and defer provider writes until parsing succeeds.
   type LocalIndex=NonNullable<ReturnType<NonNullable<ResolveUse["localIndex"]>>>;
@@ -2186,7 +2214,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return lines.join("\n");
   }
 
-  function parameters(receiver = false,docs?:Map<number,string[]>,mutables?:Set<string>): string[] {
+  function parameters(receiver = false,docs?:Map<number,string[]>,mutables?:Set<string>,free=false): string[] {
     iterators.clear();
     paramsByName.clear();
     locals.clear();
@@ -2209,14 +2237,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (take(")")) break;
       }
       const mutable=take("mut");
-      const param = ident();
+      const param = free && identifierToken(peek()) ? identifierName(tokens[pos++]).normalize("NFC") : ident();
+      if(free && paramsByName.has(param))throw new SyntaxError("重複的參數 "+param);
       if (mutable) mutables?.add(param);
       expect(":");
       const rustType = peek();
       const ty = type();
       const base=rustType==="&" && ty!=="str" ? ty.split("<")[0] : rustType;
       paramsByName.set(param,enumTypes.get(ty) ?? base);
-      params.push(param + ": " + ty);
+      params.push((free?scalarName(param):param) + ": " + ty);
       if (!take(",")) {
         expect(")");
         break;
@@ -3241,14 +3270,24 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return "export "+code;
   }
 
+  let entry=false;
   function functionItem(): string {
     const startFn=pos-1,dispatch=enumDispatch(tokens,startFn);
-    const name = ident();
+    const name = identifierToken(peek()) ? identifierName(tokens[pos++]).normalize("NFC") : ident();
     if (tokens.slice(pos+2,pos+5).join(" ")===": & mut" && tokens[pos+9]==="Option") return enumSlot(name);
     if (tokens.slice(pos+2,pos+7).join(" ")===": Vec < String >") return vectorParser(name);
-    const params = parameters();
+    const mutable=new Set<string>();
+    const signature=signatures.get(name);
+    const priorImports=signature && new Set(imports);
+    const params = parameters(false,undefined,mutable,true);
     const trailing=tokens[pos-2]==="," ? "," : "";
-    expect("->");
+    const typed=take("->");
+    const unit=!typed || (peek()==="(" && tokens[pos+1]===")");
+    if(typed && unit)pos+=2;
+    if(unit && !nested.length && name==="main" && resolveUse.binaryRoot!==false){
+      if(entry || params.length)throw new SyntaxError("執行檔需要唯一的無參數 main()");
+      entry=true;
+    }
     if (peek()==="String" && tokens[pos+1]==="{" && tokens[pos+2]==="format" &&
         !bindings.has("String") && !bindings.has("format") &&
         resolveUse.standardPrelude?.(nested,["String","format"],privateGlobs)) {
@@ -3275,7 +3314,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       return "export function "+name+"("+params.join(", ")+"): string {\n    return `"+value+escape(text.slice(start))+"`;\n}";
     }
-    const result = peek()==="String" && !bindings.has("String") &&
+    const result = unit ? "()" : peek()==="String" && !bindings.has("String") &&
       resolveUse.standardPrelude?.(nested,["String"],privateGlobs) && take("String") ? "string" : type();
     const args = params.length ? "\n    " + params.join(",\n    ") + trailing + "\n" : "";
     if (dispatch) {
@@ -3296,6 +3335,25 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const lookup=importedCases(startFn,name,params,result);
     if (lookup) return lookup;
+    const simple=signature && scalarBlock(tokens,pos,{source,signatures,params:paramsByName,mutable,result,
+      standard:id=>!bindings.has(id) && (resolveUse.binaryRoot===undefined ? !typeGlobs.length :
+        !!resolveUse.standardPrelude?.(nested,[id],typeGlobs))});
+    if(simple && signature && priorImports){
+      pos=simple.end;
+      // Primitive-only functions need no runtime compatibility module.
+      // Preserve imports that another item in this module already used.
+      const types=new Set([...simple.aliases,...signature.params,result]);
+      for(const ty of types){
+        if(ty==="()" || priorImports.has("type "+ty) || priorImports.has(ty))continue;
+        if(bindings.has(ty))throw new SyntaxError("純量型別名稱被遮蔽 "+ty);
+        imports.delete("type "+ty);
+        if(ty==="str")imports.delete(ty);
+        const native=ty==="bool"?"boolean":ty==="char" || ty==="str"?"string":"number";
+        prelude.add("type "+ty+" = "+native+";");
+      }
+      return "export function "+scalarName(name)+"("+params.join(", ")+")"+(unit?"":": "+result)+" "+simple.code;
+    }
+    if(unit)throw new SyntaxError("尚未支援的無回傳值函式內容 "+name);
     const body=block("",result);
     // A constant projection has no eager initializer. Keep a hoisted
     // declaration when a call could run before this definition.
@@ -5312,6 +5370,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
   // A runtime import also supplies the matching type in TypeScript.
   for (const name of ["Vec","str"]) if (imports.has(name)) imports.delete("type "+name);
+  for (const item of imports){
+    const id=item.replace(/^type /,"");
+    if(id==="str")prelude.delete("type str = string;");
+    else if(/^[iu](?:8|16|32|size)$/.test(id))prelude.delete("type "+id+" = number;");
+  }
   if (directives.stringImports) {
     const helpers=[...imports].filter(n=>["str","type str","type usize","type bool","type char"].includes(n));
     for (const name of helpers) imports.delete(name);
@@ -5498,6 +5561,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // Without a module marker, TS puts private top-level constants in global scope.
   if (privateConstants && !nested.length && !hoisted.length &&
       !items.some(item=>/^(?:import|export) /m.test(item))) items.push("export {};");
+  if(entry)items.push("main();");
   const output=items.join("\n\n") + "\n";
   // A Rust {self, T} group may use both paths in type positions. A
   // type-only barrel can forward the namespace and its named members.

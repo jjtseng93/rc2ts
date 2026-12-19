@@ -49,7 +49,7 @@ bun tests/translation-audit.ts compiler/ --arch=arm64 --json \
 
 [批次檢查](tests/translation-audit.ts) 在獨立暫存目錄呼叫 `translateTree`。低分單位會被攔下，其餘檔案繼續檢查。對每份整檔產物，使用本次產生的路徑設定與 Bun Native AOT 的 `--explain=json` 建置探針。`--arch` 選擇 Rust 的 cfg，AOT 使用執行 Bun 的主機。檢查過程不執行產物，不覆寫 `output/`。
 
-JSON 的 `files` 逐檔列出 `unsupported`（語法或依賴）、`similarity`（低於 60%）、`build`（建置或報告錯誤）、`causes`（非零）或 `passed`（兩項均通過）。`groups` 歸納各檔最先遇到的語法或依賴錯誤。同一檔可能還有其他未到達的問題。空樹或任何一檔未通過都會回傳 1。行為回歸、嚴格型別檢查和局部翻譯仍需分別驗證。
+JSON 的 `files` 逐檔列出 `unsupported`（語法或依賴）、`inactive`（[cfg 關閉全部程式內容](TRANSPILE.md#通用翻譯器--目標平台的-cfg-關閉整段程式)，列為未翻譯）、`similarity`（低於 60%）、`build`（建置或報告錯誤）、`causes`（非零）或 `passed`（兩項均通過）。`groups` 歸納各檔最先遇到的語法或依賴錯誤。同一檔可能還有其他未到達的問題。空樹或任何一檔未通過都會回傳 1。行為回歸、嚴格型別檢查和局部翻譯仍需分別驗證。
 
 ## 更新與重新翻譯 rustc
 
@@ -103,7 +103,20 @@ function main() {
 main();
 ```
 
-Rust 會自動執行入口函式，TypeScript 需要在檔案末尾呼叫 `main()`。兩者執行後都會印出 `Hello, world!`。
+Rust 會自動執行入口函式，TypeScript 需要在檔案末尾呼叫 `main()`。兩者執行後都會印出 `Hello, world!`。對有 crate 資訊的來源，翻譯器只在執行檔入口補上呼叫，函式庫和巢狀模組可以有自己的 `main` 而不自動執行。
+
+### 單檔與整樹共用的函式規則
+
+[項目翻譯器](src/items.ts) 先收集模組中的函式簽名，再翻譯各函式。`fn`、`pub fn` 與 `main` 共用[純量運算式與區塊規則](src/scalar-block.ts)。函式可呼叫同一模組中稍後宣告的純量函式。支援 `let`、`let mut`、型別註記、變數遮蔽、重新賦值、基本整數四則與餘數、比較、布林短路、括號和尾端回傳式。缺少的基本型別會在需要時補上 `type i32 = number;` 等宣告。
+
+`println!` 等輸出巨集支援 `{}`、`{0}`、`{name}`、具名引數及 `{{`、`}}`。重複或調換欄位時，明列的引數依原始順序各求值一次。輸出保留 UTF-8、emoji、Rust 原始字串與跳脫。範例可用以下指令直接執行。
+
+```sh
+bun ./rustc.ts examples/arithmetic.rs --emit=ts -o build/arithmetic.ts
+bun build/arithmetic.ts
+```
+
+上面這條路徑只需要 Bun。它將整數表示為安全範圍內的 JS `number`，尚未實作完整型別推導、各種整數寬度的執行期溢位檢查、一般迴圈或完整的格式化規格。下方 [Phase 2 的功能表](#區域變數與基本運算) 描述 TS 版 rustc 的編譯路徑。
 
 執行 `bun test` 可檢查翻譯結果。
 
@@ -154,7 +167,7 @@ bun ./rustc.ts examples/arithmetic.rs -O -C overflow-checks=yes --emit=mir=-
 | [溢位檢查](output/rustc_mir_transform/src/known_panics_lint.partial.ts) | 可證明的算術溢位和必然 panic 會在編譯期報錯。執行期整數加減乘等檢查預設跟隨 `debug-assertions`，`-C overflow-checks` 可明確覆寫。整數除零、餘數除零及最小有號值除以 `-1` 的防護仍保留。執行期 panic 會寫入 stderr 並以 101 結束。 |
 | [格式化](src/fmt.ts) | 支援位置、具名、捕捉與重複引數。整數可用十進位、二進位、八進位和十六進位，浮點數可用 Display、Debug、`e` 和 `E`。布林、字串 Display 的固定寬度與精度以 Unicode 純量值計算，實際寫入長度以 UTF-8 位元組計算。 |
 
-浮點格式化暫用目標平台 libc 的 `snprintf`、`strtof` 和 `strtod`。浮點餘數的 IR 含 `frem`，手動連結時若需要數學函式庫，使用 `clang program.ll -lm -o program`。CLI 會自動加入 `-lm`。動態寬度、動態精度、字串 Debug、完整 trait 選擇與通用借用檢查都尚未支援。`--emit=ts` 由[單檔翻譯器](#單檔翻譯器的基本測試)處理，這個算術範例只適用於 TS 版 rustc 的編譯路徑。
+浮點格式化暫用目標平台 libc 的 `snprintf`、`strtof` 和 `strtod`。浮點餘數的 IR 含 `frem`，手動連結時若需要數學函式庫，使用 `clang program.ll -lm -o program`。CLI 會自動加入 `-lm`。動態寬度、動態精度、字串 Debug、完整 trait 選擇與通用借用檢查都尚未支援。加法範例也支援 `--emit=ts`，可依[共用函式規則](#單檔與整樹共用的函式規則)產生 TS，與連結後的結果比對。
 
 重跑主要測試可用下列指令。`tests/cli.test.ts` 同時測試獨立 AOT 入口。若要在相同上游版本下重建全部局部翻譯，請先確保工作樹中的 `output/` 變更已保留，再執行最後兩行。各產生器會檢查來源片段及相似度，產生器之間分別寫檔。重建後預期 `output/` 沒有差異。
 

@@ -79,7 +79,7 @@ bun ./rustc.ts examples/hello.rs --emit=mir,asm,obj --out-dir build
 bun ./rustc.ts examples/hello.rs --emit=ts -o build/hello.ts
 ```
 
-Git 工作樹還有一個[加法範例](examples/arithmetic.rs)，可同時取得 MIR、LLVM IR 和執行檔。
+Git 工作樹還有一個[加法範例](examples/arithmetic.rs)，可同時取得 [TypeScript](examples/arithmetic.ts)、MIR、LLVM IR 和執行檔。
 
 ```rust
 fn main() {
@@ -90,11 +90,12 @@ fn main() {
 ```
 
 ```sh
-bun ./rustc.ts examples/arithmetic.rs --emit=mir,llvm-ir,link --out-dir build
+bun ./rustc.ts examples/arithmetic.rs --emit=ts,mir,llvm-ir,link --out-dir build
+bun build/arithmetic.ts
 ./build/arithmetic
 ```
 
-預期印出 `30`。只看中間結果時可省略 `link`，預設設定下只需 Bun。`--emit=ts` 走獨立的翻譯器，尚未支援這個 `main` 內的 `let` 和帶引數的 `println!`。詳見[區域變數與基本運算](DEVELOPMENT.md#區域變數與基本運算)。
+兩個程式都會印出 `30`。只需 Bun 時，將輸出選項改為 `--emit=ts,mir,llvm-ir`，執行到第二行即可。`--emit=ts` 會把區域宣告與運算式翻成 TS。MIR、LLVM IR 和連結由 TS 版 rustc 處理，兩條路徑的[支援範圍](DEVELOPMENT.md#區域變數與基本運算)仍有差異。
 
 需要更新上游時，請見[更新與重新翻譯 rustc](#更新與重新翻譯-rustc)。
 
@@ -136,7 +137,7 @@ clang hello.ll -o hello
 
 在上述語法範圍內，編譯器支援一般註解 `//`、`/* … */`、外層文件註解 `///`、`/** … */`，以及內層文件註解 `//!`、`/*! … */`。區塊可巢狀，字串中的註解符號會原樣保留。文件註解會成為 AST 屬性，尚未提供 rustdoc 或完整 lint。`--emit=ts` 翻譯 Hello World 時會略過註解。詳見[註解與 UTF-8 測試](DEVELOPMENT.md#註解與-utf-8)。
 
-最近一次 ARM64 和 x64 整樹翻譯各處理 2,277 個 Rust 檔案，**44 個完整翻譯**，其餘 2,233 個尚未完整支援。另有 **95 份局部翻譯**，涵蓋從入口、解析、型別檢查到 MIR 和 LLVM 產碼的部分上游邏輯。詳見[整樹翻譯進度](TRANSPILE.md#整樹翻譯進度)。
+最近一次 ARM64 和 x64 整樹翻譯各處理 2,277 個 Rust 檔案。**49 個整檔通過**，其中 5 個只含文件註解。未翻譯的 2,228 個檔案中，4 個由 `cfg` 停用，2,224 個仍有語法或依賴問題。另有 **95 份局部翻譯**，涵蓋從入口、解析、型別檢查到 MIR 和 LLVM 產碼的部分上游邏輯。詳見[整樹翻譯進度](TRANSPILE.md#整樹翻譯進度)。
 
 ## 編譯流程
 

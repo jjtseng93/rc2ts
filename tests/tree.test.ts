@@ -11,9 +11,13 @@ test("audit collects unsupported files and low scores without blocking independe
     await Bun.write(join(input,"short.rs"),"pub struct X;");
     await Bun.write(join(input,"first.rs"),"pub struct X<T>(T);");
     await Bun.write(join(input,"second.rs"),"pub struct Y<T>(T);");
+    await Bun.write(join(input,"inactive.rs"),'fn worker() { #[cfg(target_arch="aarch64")] { println!("arm"); } }');
     await Bun.write(join(input,"ok.rs"),'fn main() { println!("independent executable with Unicode 🦀"); }');
     const report=await auditTree(input,"x64");
-    expect(report.counts).toEqual({passed:1,unsupported:2,similarity:1,build:0,causes:0});
+    expect(report.counts).toEqual({passed:1,unsupported:2,inactive:1,similarity:1,build:0,causes:0});
+    const inactive=report.files.find(f=>f.file==="inactive.rs")!;
+    expect(inactive.score).toBeLessThan(0.6);
+    expect(inactive.causes).toBeUndefined();
     expect(report.groups[0][1]).toBe(2);
     expect(report.files.find(f=>f.file==="short.rs")?.score).toBeLessThan(0.6);
     expect(report.files.find(f=>f.file==="ok.rs")?.causes).toBe(0);
