@@ -274,7 +274,7 @@ export class Parser {
         let self = this;
         let args = self.parse_delim_args_inner();
         if (args !== null) {
-            return Ok(Box.new(args));
+            return Ok(args);
         } else { return unexpected_any(); }
     }
 

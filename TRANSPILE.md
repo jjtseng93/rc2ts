@@ -4798,3 +4798,7 @@ rustc_ast 的 LitKind 擴充到 Int、Float、Bool。用 rustc_span 的 sym 與�
 投影 rustc_ast_lowering 的 lower_local、lower_pat_ident、lower_ty、lower_res 與運算式分支。區域變數使用當前 owner 的 NodeId → ItemLocalId 對照。保留括號的 span、原始運算子與賦值位置，讓後續型別檢查及 MIR 能辨識同名的不同綁定。
 
 最初合併後 driver 有 484 個 causes。調整 AST 與 HIR 各自的 enum payload，將括號型別、tuple、賦值符號和運算元分欄。以 Ty、Binding、Scalar 等執行期類別確保資料來源。AST 一度 59.88%，依上游順序擷取實際 use 後達 60.19%。ty.rs 64.70%，hir.rs 60.58%，lowering 的 lib、expr、pat、block、path 分別 60.29%、61.25%、60.54%、63.78%、66.63%。這八份產物、src/rustc.ts、driver 與 expr 探針均為 0 causes。32 項相關測試通過。
+
+## Phase 2 · 原生註解測試回歸
+
+完整測試找出 cursor 與 parser 探針各有兩個 unknown-object。依 TokenPair 分辨識別字並獨立讀取 literal，讓原生編譯器看見各自的 payload。投影 Ok(Box::new(x)) 時直接保留 Ok(x)，避免共用 Box.new 混合 DelimArgs 與其他型別。parser/mod.rs 60.33%。游標、解析器、翻譯檔與兩個整合入口均回到 0 causes，20 項相關測試通過。另有一個既有的查詢匯入測試超過 5 秒，單獨以 30 秒上限重跑通過。

@@ -91,6 +91,10 @@ function expr(t:Tokens):string {
   if(raw==="self.token.span.with_lo(first_span.hi())")return "Span.with_lo(self.token.span, first_span.hi)";
   if(raw==="self.bump_with((Token::new(second,second_span),self.token_spacing))")
     return "self.bump_with(new Pair(Token.new(second, second_span), self.token_spacing))";
+  // Box<T> is T in the TS ABI. Avoid sending the delimiter through the
+  // shared Box.new call, which also receives statement and type records.
+  if(t.slice(0,6).join("")==="Ok(Box::new(" && groupEnd(t,5)===t.length-1)
+    return "Ok("+expr(t.slice(6,-2))+")";
   if(raw==="Ok(Recovered::No)")return "Recovered.No";
   if(raw==="self.token.span.shrink_to_lo()")return "Span.shrink_to_lo(self.token.span)";
   if(t.slice(0,4).join("")==="Ok(Visibility{" && t.slice(-2).join("")==="})")
