@@ -17,6 +17,14 @@ export function buildProbe(cwd:string,entry:string,tsconfig:string|null="output/
   return {probe,causes:Number(causes),log};
 }
 
+// These audits only need the compiler report. Release each executable
+// before the next build so two standalone Bun images need not coexist.
+export function auditProbe(cwd:string,entry:string,tsconfig?:string|null){
+  const {probe,causes,log}=buildProbe(cwd,entry,tsconfig);
+  rmSync(probe);
+  return {causes,log};
+}
+
 function entries(){
   const translated=Array.from(new Bun.Glob("output/**/*.ts").scanSync({cwd:root,onlyFiles:true}))
     .filter(file=>!file.endsWith(".d.ts"));
@@ -34,7 +42,7 @@ if(import.meta.main){
   try{
     let failed=0;
     for(const file of files){
-      const {causes,log}=buildProbe(cwd,file);
+      const {causes,log}=auditProbe(cwd,file);
       console.log(file,causes,"causes");
       if(causes){
         console.error(log);

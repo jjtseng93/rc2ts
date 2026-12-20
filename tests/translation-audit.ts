@@ -8,7 +8,7 @@ import {InactiveCfgError} from "../src/items";
 import {SimilarityError} from "../src/similarity";
 import {reviewReport,type Review} from "../src/similarity-review";
 import {isSourceOption,sourceOptions} from "../src/source-options";
-import {buildProbe} from "./native-audit";
+import {auditProbe} from "./native-audit";
 
 type Row = {file:string;score?:number;rawScore?:number;review?:Review;causes?:number;detail?:string;
   status:"unsupported"|"inactive"|"similarity"|"build"|"causes"|"passed"};
@@ -38,7 +38,7 @@ export async function auditTree(root:string,arch:string,args:string[]=[]){
       }
       const {target,score,rawScore,review}=result;
       try{
-        const {causes,log}=buildProbe(cwd,target,paths);
+        const {causes,log}=auditProbe(cwd,target,paths);
         return causes ? {file,status:"causes",score,rawScore,review,causes,detail:log}
                       : {file,status:"passed",score,rawScore,review,causes};
       }catch(error){
