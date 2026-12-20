@@ -21,12 +21,12 @@ export type { Unit as Self };
 
 export interface Unit extends Methods {
     name(): rustc_span.Symbol;
-    variant: ClassValue;
+    variant: Kind;
 }
 
 export function def_reg_class($arch: keyof typeof InlineAsmRegClass, tag: str, $classes: str[], methods: Make) {
     const values = new Map<str, Unit>();
-    for (const $class of $classes) values.set($class, new ClassValue(tag, $class, methods).v0!);
+    for (const $class of [...$classes]) values.set($class, new Kind(tag, $class, methods).v0!);
 
     function parse(name: rustc_span.Symbol): Result<Unit, $static<[rustc_span.Symbol]>> {
         const value = values.get(name);
@@ -51,8 +51,7 @@ export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
 }
 
 function from(tag: Tag, r: Unit) {
-    if (!tag(r)) return unreachable();
-    return r.variant;
+    return tag(r) ? r.variant : unreachable();
 }
 
 function map(r: Option<Unit>, tag: Tag) {
@@ -61,14 +60,11 @@ function map(r: Option<Unit>, tag: Tag) {
 
 type Tag = (r: Reg | Unit | null) => bool;
 function tag(type: str): Tag {
-    return r => (r ? r.variant.tag : "Err") === type;
+    return r => (r?.variant.tag ?? "Err") === type;
 }
 
-function wrap(cb: (r: RegValue) => void, tag: Tag) {
-    return (r: Reg) => {
-        if (!tag(r)) return unreachable();
-        cb(r.variant);
-    };
+function wrap(cb: (r: Item) => void, tag: Tag) {
+    return (r: Reg) => cb(tag(r) ? r.variant : unreachable());
 }
 
 class Reg {
@@ -76,7 +72,7 @@ class Reg {
     overlapping_regs(cb: (r: Reg) => void) {
         for (const r of this.peers) cb(r);
     }
-    constructor(readonly classes: Classes, readonly row: Row, readonly variant: RegValue, readonly emit: Emit) {}
+    constructor(readonly classes: Classes, readonly row: Row, readonly variant: Item, readonly emit: Emit) {}
     name(): str { return this.row.names[0]; }
     reg_class(): Unit { return this.classes.values.get(this.row.$class)!; }
 
@@ -87,19 +83,32 @@ class Reg {
         _target: Target,
         _is_clobber: bool,
     ): Result<void, str> {
-        if (this.row.filter) return this.row.filter(_arch, _reloc_model, _target_features, _target, _is_clobber);
+        for (const filter of this.row.filters) {
+            const r = filter(_arch, _reloc_model, _target_features, _target, _is_clobber);
+            if (!r.ok) return r;
+        }
         return Ok(undefined);
     }
 }
 
+type Filter = Reg["validate"];
+
+export function filter<F extends Filter>(
+    test: ((f: FxIndexSet<Symbol>) => bool) | str, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
+): Filter {
+    Object.freeze(yes);
+    Object.freeze(no);
+    return (a, m, f, t, c) => (typeof test === "string" ? f.has(test) : test(f)) &&
+        (flag == null || c === flag) ? yes : no;
+}
+
 type Classes = ReturnType<typeof def_reg_class>;
-type Row = { $reg: str; $class: str; extra: str[]; names: str[]; filter?: Reg["validate"]; prefix?: str };
-type Data = [str[] | str, str[]];
+type Row = { $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str };
 
 export function write_name(this: Reg, out: fmt.Write) {
     if (this.row.prefix) {
-        const result = out.write_str(this.row.prefix);
-        if (!result.ok) return result;
+        const r = out.write_str(this.row.prefix);
+        if (!r.ok) return r;
     }
     return out.write_str(this.name());
 }
@@ -107,25 +116,25 @@ export function write_name(this: Reg, out: fmt.Write) {
 type Emit = (out: fmt.Write, a: InlineAsmArch, m: Option<char>) => fmt.Result;
 
 export function def_regs(
-    $arch_regclass: Classes, $regs: Record<str, Data>, $errors: [str[], str][] = [],
+    $arch_regclass: Classes, $regs: Record<str, [str | str[], str[], str[]?]>, $errors: [str[], str][] = [],
     methods?: { impl: str; prefix?: str; emit: Emit; overlapping_regs?: Map<str, str[]> },
-    filters = new Map<str, Reg["validate"]>(),
+    rules = new Map<str, Filter>(),
 ) {
     const values = new Map<str, Reg>(), names = new Map<str, Reg>();
-    for (const [$reg, [$classes, labels]] of Object.entries($regs)) {
-        const keys = typeof $classes === "string" ? [$classes] : Array.from($classes);
-        const $class = keys[0], extra = keys.slice(1);
-        const row = { $reg, $class, extra, names: Array.from(labels), filter: filters.get($reg), prefix: methods?.prefix };
-        const value = new RegValue(methods!.impl, $arch_regclass, row, methods!.emit).v0;
-        values.set(row.$reg, value);
+    for (const [$reg, [$classes, labels, tests]] of Object.entries($regs)) {
+        const [$class, ...extra] = typeof $classes === "string" ? [$classes] : [...$classes];
+        const filters: Filter[] = [];
+        for (const k of [...(tests ?? [])]) filters.push(rules.get(k)!);
+        const row = { $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix };
+        const value = new Item(methods!.impl, $arch_regclass, row, methods!.emit).v0;
+        values.set($reg, value);
         for (const name of row.names) names.set(name, value);
     }
     const peers = methods?.overlapping_regs ?? new Map<str, str[]>();
     for (const r of values.values()) {
         const links = peers.get(r.row.$reg);
         if (links) {
-            const keys = [...links];
-            for (const key of keys) r.peers.push(values.get(key)!);
+            for (const key of [...links]) r.peers.push(values.get(key)!);
         } else r.peers.push(r);
     }
     function parse(name: str): Result<Reg, $static<str>> {
@@ -156,28 +165,26 @@ export function def_regs(
     return { values, parse, fill_reg_map };
 }
 
-type Table = Record<str, InlineAsmType[]>;
-
-export function cases<F extends Methods["supported_types"] | Methods["valid_modifiers"]>(
-    data: Record<str, ReturnType<F>>,
-    tests: [str, InlineAsmArch | bool, ReturnType<F>][] = [],
+export function cases<F extends Methods["supported_types"] | Methods["valid_modifiers"], T extends ReturnType<F> = ReturnType<F>>(
+    data: Record<str, T>,
+    tests: [str, InlineAsmArch | bool, T][] = [],
     message?: str,
 ) {
     const tables = new Map(Object.entries(data));
     return function(id: str) {
         const base = tables.get(id) ?? tables.get("_");
         const rows = [...(base ?? [])];
-        const lookup = new Map<InlineAsmArch | bool, ReturnType<F>>();
-        for (const [key, k, v] of tests) if (key === id) lookup.set(k, [...v] as ReturnType<F>);
+        const lookup = new Map<InlineAsmArch | bool, T>();
+        for (const [key, k, v] of tests) if (key === id) lookup.set(k, [...v] as T);
         return (a: InlineAsmArch, e = false) => {
             const hit = lookup.get(a) ?? lookup.get(e);
             if (!hit && !base) unreachable(message);
-            return (hit ?? rows) as ReturnType<F>;
+            return (hit ?? rows) as T;
         };
     };
 }
 
-export function types($rows: Table) {
+export function types($rows: Record<str, InlineAsmType[]>) {
     const result: [InlineAsmType, Option<Symbol>][] = [];
     for (const [$feature, $types] of Object.entries($rows)) {
         for (let i = 0; i < $types.length; i++) result.push([$types.at(i)!, $feature === "_" ? None : Some($feature)]);
@@ -239,8 +246,8 @@ export const InlineAsmReg = {
     CSKY: tag("CSKYInlineAsmReg"),
     Err: tag("Err"),
 } as const;
-export type InlineAsmReg = RegValue;
-class RegValue {
+export type InlineAsmReg = Item;
+class Item {
     readonly v0;
     constructor(readonly tag: str, c: Classes, row: Row, emit: Emit) {
         this.v0 = new Reg(c, row, this, emit);
@@ -286,7 +293,7 @@ class RegValue {
             Self.Msp430(r) ? from(InlineAsmRegClass.Msp430, r.reg_class()) :
             Self.M68k(r) ? from(InlineAsmRegClass.M68k, r.reg_class()) :
             Self.CSKY(r) ? from(InlineAsmRegClass.CSKY, r.reg_class()) :
-            Self.Err(r) ? new ClassValue("Err") :
+            Self.Err(r) ? new Kind("Err") :
             unreachable();
     }
     validate(arch: InlineAsmArch, reloc_model: RelocModel, target_features: FxIndexSet<Symbol>, target: Target, is_clobber: bool): Result<void, str> {
@@ -380,9 +387,9 @@ export const InlineAsmRegClass = {
     CSKY: tag("CSKYInlineAsmRegClass"),
     Err: tag("Err"),
 } as const;
-export type InlineAsmRegClass = ClassValue;
+export type InlineAsmRegClass = Kind;
 const Self = InlineAsmRegClass;
-class ClassValue {
+class Kind {
     readonly v0;
     constructor(readonly tag: str, id?: str, m?: Make) {
         this.v0 = m ? {

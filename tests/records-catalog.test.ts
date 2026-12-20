@@ -5,6 +5,7 @@ import {join} from "node:path";
 import {moduleIndex} from "../src/modules";
 import {callbacks} from "../src/record-callbacks";
 import {catalogInput,catalogRules,pairedSlice} from "../src/record-catalog";
+import {catalogFilters} from "../src/record-catalog-filters";
 import {dispatch} from "../src/record-delegates";
 import {declaration,type RecordScope} from "../src/record-index";
 import {groupEnd} from "../src/rust";
@@ -23,6 +24,8 @@ import {HexagonInlineAsmReg as H, HexagonInlineAsmRegClass as HC} from "../outpu
 import {S390xInlineAsmReg as Z, S390xInlineAsmRegClass as ZC} from "../output/rustc_target/src/asm/s390x";
 import {MipsInlineAsmReg as I, MipsInlineAsmRegClass as IC} from "../output/rustc_target/src/asm/mips";
 import {LoongArchInlineAsmReg as L, LoongArchInlineAsmRegClass as LC} from "../output/rustc_target/src/asm/loongarch";
+import {RiscVInlineAsmReg as RV, RiscVInlineAsmRegClass as RC} from "../output/rustc_target/src/asm/riscv";
+import {XtensaInlineAsmReg as XT, XtensaInlineAsmRegClass as XC} from "../output/rustc_target/src/asm/xtensa";
 import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
 
 const base=join(import.meta.dir,".."),root=join(base,"compiler"),out=join(base,"output");
@@ -32,7 +35,8 @@ const samples=[
   ["m68k",Arch.M68k,MC,M],["msp430",Arch.Msp430,PC,P],["csky",Arch.CSKY,CC,C],
   ["wasm",Arch.Wasm32,WC,W],["nvptx",Arch.Nvptx64,NC,N],["spirv",Arch.SpirV,SC,S],
   ["bpf",Arch.Bpf,BC,B],["hexagon",Arch.Hexagon,HC,H],["s390x",Arch.S390x,ZC,Z],
-  ["mips",Arch.Mips64,IC,I],["loongarch",Arch.LoongArch32,LC,L]
+  ["mips",Arch.Mips64,IC,I],["loongarch",Arch.LoongArch32,LC,L],
+  ["riscv",Arch.RiscV64,RC,RV],["xtensa",Arch.Xtensa,XC,XT]
 ] as const;
 
 function inputs(name:string){
@@ -47,7 +51,7 @@ function inputs(name:string){
   const {category,entry}=catalogRules(a.macro,b.macro);
   entry.label=category.name;
   entry.Value=pairedSlice(scope.macro(["types"])!);
-  return {file,tokens,owner:a.macro.owner,entry,source:catalogInput(scope,a,b,entry.invalid)};
+  return {file,tokens,scope,owner:a.macro.owner,entry,source:catalogInput(scope,a,b,entry.invalid)};
 }
 
 test("the full register files retain every alias, error, extra class and insertion order",()=>{
@@ -74,7 +78,8 @@ test("the full register files retain every alias, error, extra class and inserti
         expect(v.variant.supported_types(arch,enabled)).toBe(v.supported_types(arch,enabled));
       const registered=map.get(v.variant)!;
       expect([...registered].map(entry=>entry.name())).toEqual(
-        source.entries.filter(e=>e.classes.includes(cls)).map(e=>e.names[0]));
+        source.entries.filter(e=>e.classes.includes(cls)&&r.values.get(e.id)!
+          .validate(arch,cpu.options.relocation_model,features,cpu,false).ok).map(e=>e.names[0]));
       expect(c.regclass_map().get(v.variant)!.size).toBe(0);
       classes++;
     }
@@ -96,7 +101,7 @@ test("the full register files retain every alias, error, extra class and inserti
       errors++;
     }
   }
-  expect([classes,entries,errors]).toEqual([31,480,42]);
+  expect([classes,entries,errors]).toEqual([38,627,50]);
   expect(aliases).toBeGreaterThan(entries);
 });
 
@@ -163,6 +168,69 @@ test("architecture, experimental classes and fallback diagnostics remain indepen
   expect(()=>LC.values.get("reg")!.variant.supported_types(Arch.Mips,false)).toThrow("unsupported register class");
 });
 
+test("a clobber may be valid without being allocatable on the reduced instruction set",()=>{
+  const cpu=target(),model=cpu.options.relocation_model;
+  for(const arch of [Arch.RiscV32,Arch.RiscV64]){
+    for(const features of [new Set<string>(),new Set(["e"]),new Set(["E","🍊"])]){
+      const map=RC.regclass_map();
+      RV.fill_reg_map(arch,model,features,cpu,map);
+      for(const [id,r] of RV.values){
+        const allowed=!features.has("e")||!/^x(1[6-9]|[23]\d)$/.test(id);
+        const result=r.validate(arch,model,features,cpu,false);
+        expect(result.ok).toBe(allowed);
+        if(!result.ok)expect(result.error).toContain("target feature");
+        expect(r.variant.validate(arch,model,features,cpu,true).ok).toBe(true);
+        expect(map.get(r.reg_class().variant)!.has(r.variant)).toBe(allowed);
+      }
+    }
+    const types=RC.values.get("reg")!.variant.supported_types(arch,false);
+    expect(types.some(([v])=>v==="I64")).toBe(arch===Arch.RiscV64);
+  }
+});
+
+test("all 64 Xtensa feature combinations gate both validation and allocation",()=>{
+  const cpu=target(),model=cpu.options.relocation_model;
+  const names=["fp","windowed","loop","bool","mac16","s32c1i"];
+  for(let mask=0;mask<64;mask++){
+    const features=new Set(names.filter((_,i)=>mask&(1<<i)));
+    const map=XC.regclass_map();
+    XT.fill_reg_map(Arch.Xtensa,model,features,cpu,map);
+    for(const [id,r] of XT.values){
+      const required=id==="a7"||id==="a15"?"windowed":/^f\d/.test(id)?"fp":/^b\d/.test(id)?"bool":
+        id.startsWith("l")?"loop":/^m\d|^acc/.test(id)?"mac16":id==="scompare1"?"s32c1i":null;
+      const allowed=required===null||features.has(required)!==(id==="a7");
+      expect(r.variant.validate(Arch.Xtensa,model,features,cpu,false).ok).toBe(allowed);
+      expect(map.get(r.reg_class().variant)!.has(r.variant)).toBe(allowed);
+    }
+  }
+  const loop=XT.values.get("lbeg")!;
+  const failure=loop.validate(Arch.Xtensa,model,new Set(["Loop"]),cpu,true);
+  expect(Object.isFrozen(failure)).toBe(true);
+  expect(()=>Object.assign(failure,{ok:true})).toThrow();
+  expect(loop.validate(Arch.Xtensa,model,new Set(["Loop"]),cpu,true)).toEqual(Err("target does not support loop registers"));
+});
+
+test("catalogue filters verify helper bindings, arguments, guards and both result expressions",()=>{
+  const {scope,entry,owner,source}=inputs("riscv");
+  const group={n:entry,item:dispatch(owner,entry,false),target:"../spec"};
+  const fns=["is_e","not_e"].map(id=>({id,comments:[],body:scope.source().items.get(id)!.row}));
+  const translate=(items=fns)=>catalogFilters(scope,group,source,items);
+  expect(translate().locals).toEqual(["not_e","is_e"]);
+  const unicode=fns.map(fn=>({...fn,body:fn.body.map(t=>t==="'e'"?"'🍎'":t)}));
+  expect(translate(unicode).lines.join("\n")).toContain('.has("🍎")');
+  expect(()=>translate(fns.slice(0,1))).toThrow("missing filter");
+  expect(()=>translate(fns.slice(1))).toThrow("filter condition");
+  for(const [before,after] of [["&&","||"],["contains","insert"],["Err","Ok"],
+                              ["is_clobber","unbound"],["'e'","'🍎a'"],["bool","u32"]]){
+    const items=fns.map(({body,...rest})=>{
+      const row=body.slice(),i=row.lastIndexOf(before);
+      if(i>=0)row[i]=after;
+      return {...rest,body:row};
+    });
+    expect(()=>translate(items)).toThrow();
+  }
+});
+
 test("parent matches allow absent arms only for proven empty payloads and preserve argument order",()=>{
   const {owner,entry}=inputs("wasm");
   const item=dispatch(owner,entry,false),cls=dispatch(owner,entry,true);
@@ -210,7 +278,7 @@ test("a single native call graph exercises all catalogues with zero causes",()=>
       '["reg16","reg32","reg64"]',"reg16 3","reg32 5","reg64 7",'["reg"]',"reg 7",
       "reg 12","reg","reg_addr 4","reg_data 8","reg","r0 reg reg","🦀 r0","🦀 d1","🦀 r7","7",
       "w3 r3","r1:0 r1 r0","v5 f5","v18","d1","$f3 $w3","$f3 $vr3 $xr3","🦀 %","🦀 v5",
-      "5 7 w","5 7 wu","0 10","0 16",""
+      "5 7 w","5 7 wu","0 10","0 16","10,32,32 x16 false true","13,16,1,0 a7 false false","13,0,11,16 a7 true true",""
     ].join("\n");
     for(const cmd of [[process.execPath,entry],[probe]]){
       const result=Bun.spawnSync(cmd,{cwd:dir});

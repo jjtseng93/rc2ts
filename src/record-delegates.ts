@@ -121,7 +121,7 @@ function fallback(scope:RecordScope,kind:Flavor,expr:Row,key:string,n:Capture){
     const s=stringToken(expr[0]);
     if(s!==undefined)return JSON.stringify(s);
   }else if(kind==="convert"&&expr.join("")===n.OuterClass+"::"+key){
-    return 'new ClassValue('+JSON.stringify(key)+')';
+    return 'new Kind('+JSON.stringify(key)+')';
   }else if(expr[0]==="unreachable"&&scope.prelude(expr[0])&&expr[1]==="!"&&expr[2]==="("&&expr.at(-1)===")"){
     if(expr.length===4)return "unreachable()";
     const msg=expr.length===5?stringToken(expr[3]):undefined;
@@ -233,7 +233,7 @@ export function dispatch(scope:RecordScope,n:Capture,category:boolean):Dispatch{
   }
   const required:Flavor[]=category?["symbol","suggest","info","default","pairs","chars","empty"]:["text","convert","validate","write","visit"];
   for(const kind of required)if(!methods.has(kind))throw SyntaxError("missing "+kind+" delegation in "+name);
-  const carrier=category?"ClassValue":"RegValue";
+  const carrier=category?"Kind":"Item";
   const init=category?[
     "    constructor(readonly tag: str, id?: str, m?: Make) {",
     "        this.v0 = m ? {",

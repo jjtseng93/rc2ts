@@ -2,6 +2,7 @@ import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {catalogInput,catalogRules,type Catalog} from "./record-catalog";
 import {callbacks,visitGroups} from "./record-callbacks";
 import {characters,choiceRows} from "./record-catalog-choices";
+import {catalogFilters} from "./record-catalog-filters";
 import {catalogProjection,type CatalogProjection} from "./record-catalog-projection";
 import {indent,stringToken} from "./record-code";
 import type {Delegate} from "./record-delegates";
@@ -17,13 +18,23 @@ type Call=Block&{notes:Map<number,Row>};
 function plan(tokens:Row){
   if(!tokens.includes("impl")||!tokens.includes("!")||!tokens.includes("use"))return;
   const imports:Directives={uses:[],modules:[]},header:Row=[];
-  const calls:Call[]=[],impls:Block[]=[];
+  const calls:Call[]=[],impls:Block[]=[],functions:Block[]=[];
   let comments:Row=[];
   for(let i=0;i<tokens.length;){
     if(tokens[i].startsWith("//")){comments.push(tokens[i++]);continue;}
     if(!calls.length&&tokens[i]==="use"){
       header.push(...comments);comments=[];
       i=readDirective(tokens,i,imports);
+      continue;
+    }
+    if(tokens[i]==="fn"&&impls.length===1&&calls.length===1){
+      const h=functionHeader(tokens,i);
+      if(!h||tokens[h.body]!=="{")return;
+      const end=groupEnd(tokens,h.body),body:Row=[];
+      for(const t of tokens.slice(i,end))(t.startsWith("//")?comments:body).push(t);
+      functions.push({id:typeName(h.name),comments,body});
+      comments=[];
+      i=end;
       continue;
     }
     const impl=tokens[i]==="impl";
@@ -48,7 +59,7 @@ function plan(tokens:Row){
   if(calls.length!==2||!impls.length||calls[0].body[1]!==impls[0].id||
      impls[1]&&calls[1].body[1]!==impls[1].id||calls[0].body[0]!==calls[1].body[0]||
      calls[0].body[1]!==calls[1].body[2])return;
-  return {header,uses:imports.uses,calls,impls,footer:comments};
+  return {header,uses:imports.uses,calls,impls,functions,footer:comments};
 }
 
 function invocation(scope:RecordScope,call:Call):Invocation|undefined{
@@ -221,11 +232,11 @@ function entries(call:Call,c:Catalog){
   const rows:string[]=[],errors:string[]=[];
   let cursor=4;
   for(const e of c.entries){
-    if(e.filters.length)throw SyntaxError("untranslated catalogue filter "+e.filters[0]);
     if(call.body[cursor]!==e.id)throw SyntaxError("catalogue row position");
     const classes=e.classes.length===1?e.classes[0]:"["+e.classes.join(", ")+"]";
-    rows.push(...before(cursor),memberName(e.id)+": ["+classes+", "+list(e.names)+"],");
-    cursor=groupEnd(call.body,call.body.indexOf("[",cursor))+1;
+    const filters=e.filters.length?", "+list(e.filters):"";
+    rows.push(...before(cursor),memberName(e.id)+": ["+classes+", "+list(e.names)+filters+"],");
+    cursor=groupEnd(call.body,call.body.indexOf("[",cursor))+2*e.filters.length+1;
   }
   for(const [labels,msg] of c.errors){
     if(call.body[cursor]!=="#")throw SyntaxError("catalogue error position");
@@ -241,8 +252,9 @@ function entries(call:Call,c:Catalog){
 function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:CatalogProjection,c:Catalog,slice:Macro){
   const {n}=g,[first,second]=p.calls;
   const withItems=c.entries.length>0;
+  const checks=p.functions.length||c.entries.some(e=>e.filters.length)?catalogFilters(scope,g,c,p.functions):undefined;
   const original=[n.Arch,n.Value,n.Info];
-  const imports=new Set(["Symbol",...original,...(withItems?["fmt"]:[])]);
+  const imports=new Set(["Symbol",...original,...(withItems?["fmt"]:[]),...(checks?.uses??[])]);
   for(const u of p.uses){
     if(u.glob||u.vis||u.path.at(-1)!==u.local||!imports.delete(u.local))
       throw SyntaxError("unverified catalogue import "+u.local);
@@ -261,19 +273,20 @@ function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:Catal
   const classes=implementation(scope,g,c,slice,p.impls[0],true);
   const methods=withItems?implementation(scope,g,c,slice,p.impls[1],false):undefined;
   const flag=[...g.bucket.methods.values()].some(d=>d.params.slice(0,d.arities.get(c.tag)??0).some(p=>p.type==="bool"));
-  const compat=[...(withItems?["fmt"]:[]),"$static","Option","char","Symbol",...(flag?["bool"]:[])];
-  const parent=[...original,first.id,"Self","fixed","cases",slice.name,second.id,...(withItems?["write_name"]:[])];
+  const compat=[...(withItems?["fmt"]:[]),"$static","Option","char","Symbol",...(flag||checks?["bool"]:[]),...(checks?.compat??[])];
+  const parent=[...original,first.id,"Self","fixed","cases",slice.name,second.id,...(withItems?["write_name"]:[]),...(checks?["filter"]:[])];
   const names=withItems?c.classes.map(typeName):[];
-  const bound=[...compat,...parent,"Map","Object","Record",...names,c.bucket,c.item];
+  const bound=[...compat,...parent,"Map","Object","Record",...names,c.bucket,c.item,
+    ...(checks?[n.Model,n.Target,...checks.locals]:[])];
   if(new Set(bound).size!==bound.length)throw SyntaxError("conflicting catalogue names");
   const keys=names.length?"["+names.join(", ")+"]":list(c.classes);
   const lines=[...p.header,'import { '+compat.join(", ")+' } from "@rc2ts/compat";',
-    'import { '+parent.join(", ")+' } from ".";',"",
+    'import { '+parent.join(", ")+' } from ".";',...(checks?[checks.types]:[]),"",
     ...first.comments,...Array.from(first.notes.values()).flat(),...p.impls[0].comments,
     ...(names.length?["const "+names.map(id=>id+" = "+JSON.stringify(id)).join(", ")+";"]:[]),
     "export const "+c.bucket+" = "+first.id+"("+JSON.stringify(c.tag)+", "+JSON.stringify(c.bucket)+", "+keys+", "+classes+");","",
-    ...second.comments,...(p.impls[1]?.comments??[]),
-    "export const "+c.item+" = "+second.id+"("+c.bucket+", "+entries(second,c)+(methods?", "+methods:"")+");",
+    ...(checks?.lines??[]),...second.comments,...(p.impls[1]?.comments??[]),
+    "export const "+c.item+" = "+second.id+"("+c.bucket+", "+entries(second,c)+(methods?", "+methods:"")+(checks?", "+checks.rules:"")+");",
     ...p.footer];
   return lines.join("\n")+"\n";
 }

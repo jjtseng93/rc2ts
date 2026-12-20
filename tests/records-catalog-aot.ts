@@ -10,6 +10,8 @@ import {HexagonInlineAsmReg as H} from "../output/rustc_target/src/asm/hexagon";
 import {S390xInlineAsmReg as Z} from "../output/rustc_target/src/asm/s390x";
 import {MipsInlineAsmReg as I, MipsInlineAsmRegClass as IC} from "../output/rustc_target/src/asm/mips";
 import {LoongArchInlineAsmReg as L, LoongArchInlineAsmRegClass as LC} from "../output/rustc_target/src/asm/loongarch";
+import {RiscVInlineAsmReg as RV, RiscVInlineAsmRegClass as RC} from "../output/rustc_target/src/asm/riscv";
+import {XtensaInlineAsmReg as XT, XtensaInlineAsmRegClass as XC} from "../output/rustc_target/src/asm/xtensa";
 import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
 import {Ok} from "../src/compat";
 
@@ -78,3 +80,16 @@ for(const key of ["vreg","xreg"]){
   const value=LC.values.get(key)!.variant;
   console.log(value.supported_types(Arch.LoongArch32,false).length,value.supported_types(Arch.LoongArch32,true).length);
 }
+
+function checkFilters(classes:typeof RC,regs:typeof RV,arch:Arch,features:Set<string>,id:string){
+  const output=classes.regclass_map();
+  const model=cpu.options.relocation_model;
+  regs.fill_reg_map(arch,model,features,cpu,output);
+  const counts:number[]=[];
+  for(const c of output.keys())counts.push(output.get(c)!.size);
+  const r=regs.values.get(id)!.variant;
+  console.log(counts.join(","),id,r.validate(arch,model,features,cpu,false).ok,r.validate(arch,model,features,cpu,true).ok);
+}
+checkFilters(RC,RV,Arch.RiscV64,new Set(["e"]),"x16");
+checkFilters(XC,XT,Arch.Xtensa,new Set(["fp","windowed"]),"a7");
+checkFilters(XC,XT,Arch.Xtensa,new Set(["loop","mac16","bool","s32c1i"]),"a7");

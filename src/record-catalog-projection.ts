@@ -110,8 +110,8 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     if(v.fields||v.tuple)throw SyntaxError("expected scalar discriminator");
     return {name:typeName(v.name),docs:[]};
   });
-  const helpers=["Reg","Unit","Data","ClassValue","RegValue","Self","Kind","Row","Classes","from","map",
-    "Make","Methods","cases","fixed","write_name","Emit","Table","wrap","tag","Tag","FxIndexSet",
+  const helpers=["Reg","Unit","Item","Self","Kind","Row","Classes","from","map",
+    "Make","Methods","cases","fixed","write_name","Emit","filter","Filter","wrap","tag","Tag","FxIndexSet",
     "Map","Set","Object","Array","Record","Error","ReturnType","unreachable","rustc_span","rustc_data_structures",
     "str","bool","char","u64","Result","Option","None","Some","Symbol","Ok","OkValue","Err","fmt","Cow"];
   const ids=[first.name,second.name,slice.name,n.Value,n.Outer,n.OuterClass,n.Info,info.size,n.Arch,n.Model,n.Target];
