@@ -968,3 +968,45 @@ test("a repeated record macro derives typed columns from the template, without a
     source.replace("text:$text","order:$n"),source+" pub fn extra() {}",
   ])await expect(emit(other)).rejects.toThrow();
 });
+
+test("foreign declarations retain the selected link target, ABI and symbol through a glob",async()=>{
+  const source=`
+    pub mod bridge {
+      #[cfg_attr(all(), link(name = "cart"))]
+      #[cfg_attr(any(), link(name = "unused"))]
+      unsafe extern "C" {
+        #[link_name = "emit_bytes"]
+        pub fn emit(text: *const u8, ...) -> i32;
+        pub fn done(result: i32);
+        fn secret();
+      }
+      #[link(name = "platform")]
+      unsafe extern "system" {
+        #[unsafe(link_name = "cancel_native")]
+        pub fn cancel();
+      }
+      pub extern "C" fn local() -> i32 { 1 }
+    }
+    mod app;
+  `;
+  await indexed(source,{app:"use crate::bridge::*; use crate::bridge::emit as write;"},async(index,path)=>{
+    const file=path("app");
+    const scope=index.resolver(file,index.target(file),()=>undefined,true).recordIndex!().scope;
+    const emit=scope.find(["emit"]);
+    expect(emit?.foreignItem).toEqual({
+      header:rustTokens('#[link(name = "cart")] unsafe extern "C"'),
+      item:rustTokens('#[link_name = "emit_bytes"] pub fn emit(text: *const u8, ...) -> i32;')
+    });
+    expect(scope.find(["write"])?.foreignItem).toEqual(emit?.foreignItem);
+    expect(scope.find(["done"])?.foreignItem).toEqual({
+      header:emit!.foreignItem!.header,item:rustTokens("pub fn done(result: i32);")
+    });
+    expect(scope.find(["cancel"])?.foreignItem).toEqual({
+      header:rustTokens('#[link(name = "platform")] unsafe extern "system"'),
+      item:rustTokens('#[unsafe(link_name = "cancel_native")] pub fn cancel();')
+    });
+    expect(scope.find(["local"])?.kind).toBe("fn");
+    expect(scope.find(["local"])?.foreignItem).toBeUndefined();
+    expect(scope.find(["secret"])).toBeUndefined();
+  });
+});

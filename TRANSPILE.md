@@ -5602,3 +5602,9 @@ ARM64 與 x64 目標各有 437／2,277 份完整翻譯，通過清單、分數�
 [rustc_macros/build.rs](compiler/rustc_macros/build.rs) 的[整檔輸出](output/rustc_macros/build.ts)原始相似度 74.60%，Native AOT 0 causes。[測試](tests/records-runtime.test.ts)在 JIT 和 Native AOT 執行同一份產物，對照兩行標準輸出、缺值時的三行診斷與失敗訊息，另涵蓋空字串、UTF-8、名稱遮蔽和格式化錯誤。這是上游建置腳本的翻譯，測試不需啟動 Cargo。
 
 ARM64、x64 各有 438／2,277 份完整翻譯，其中 437 份原始分達標，1 份沿用人工核准。未支援 1,823 份，低分 12 份，cfg 停用 4 份。兩份通過清單和分數相同，沒有編譯失敗或非零 causes。
+
+### 外部函式的原始宣告
+
+**索引已補齊**　原本只能判斷函式是否位於外部區塊，探索階段會去掉 `#[link]` 和符號改名。`cfg_attr` 選定後，索引現保留連結屬性、ABI 和個別函式宣告。重新匯出、別名或萬用匯入都追到同一個宣告。含有 Rust 本體的 `extern "C" fn` 仍是普通函式。
+
+[測試](tests/records.test.ts)核對條件選擇的函式庫、`link_name`、相鄰區塊的不同 ABI、變長參數及私有符號。[上游的 C 介面](compiler/rustc_codegen_gcc/example/mini_core.rs)可解析到 `#[link(name = "c")]` 下的宣告。這一步只提供可核對的來源，尚未將任何外部函式直接連結到本機。ARM64 和 x64 的快速整樹掃描沿用 438 份通過清單，兩種設定的 572 份掃描產物逐位元組一致，沒有新增整檔。

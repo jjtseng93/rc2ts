@@ -510,9 +510,13 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
         if (removed && !discovery && !["path","macro_use","prelude_import"].includes(attrs[k+2]) &&
             !metadataAttribute(attrs.slice(k+2,end-1))) throw attributeError(attrs.slice(k+2,end-1));
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
+        // Resolution needs the actual library and symbol, including a
+        // target-specific rename selected by cfg_attr.
+        const linkage=["link","link_name","link_ordinal","linkage"].includes(
+          attrs[k+2]==="unsafe" && attrs[k+3]==="(" ? attrs[k+4] : attrs[k+2]);
         const recordDerive=["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
           (tokens[j]==="struct" || tokens[j]==="enum");
-        if (derived || attrs[k+2] === "path" || (discovery && (macro || declaration || recordDerive ||
+        if (derived || attrs[k+2] === "path" || (discovery && (macro || declaration || linkage || recordDerive ||
             attrs.slice(k,end).includes(pathMarker)))) out.push(...attrs.slice(k,end));
         k=end;
       }

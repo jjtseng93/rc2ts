@@ -269,6 +269,7 @@ type SymbolDef = {
   callback?: string[];
   callbackArgs?: string[];
   foreign?: boolean;
+  foreignItem?:{header:string[];item:string[]};
   foreignType?: boolean;
   generated?: string;
   generatedFile?: string;
@@ -396,9 +397,10 @@ function registerDeclaration(scope:Scope,def:SymbolDef,earlier?:SymbolDef) {
   scope.names.set(name,def);
 }
 
-function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreign = false) {
+function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,innerOnly?:boolean)=>Scope|undefined, depth = 0, foreignHeader?:string[]) {
   if (depth > 128) throw new SyntaxError("巨集展開過深");
-
+  const foreign=foreignHeader!==undefined;
+  let attributesFrom=-1;
 
   let exported = false, macroUse = false;
   let defaultAt=-1,debugAt=-1,copyAt=-1,builtinAt=-1;
@@ -436,7 +438,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const after=groupEnd(tokens,i+1);
       const derived=(name:string)=>["derive","derive_const"].includes(tokens[i+2]) &&
         tokens.slice(i+4,after-2).some((id,j)=>id===name && ["(",","].includes(tokens[i+3+j]) && [")",","].includes(tokens[i+5+j]));
-      if (derivesAt!==i) { derivePaths=[]; deriveAttrs=[]; }
+      if (derivesAt!==i) { attributesFrom=i; derivePaths=[]; deriveAttrs=[]; }
       if (!["derive","derive_const"].includes(tokens[i+2])) deriveAttrs.push(...tokens.slice(i,after));
       if (["derive","derive_const"].includes(tokens[i+2]) && tokens[i+3]==="(") {
         let start=i+4;
@@ -574,8 +576,11 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       end++;
       if (tokens[end]?.startsWith('"')) end++;
       if (tokens[end]==="{") {
+        // The enclosing ABI and link attributes are part of the declaration
+        // even when the function is reached through a renamed glob import.
+        const header=tokens.slice(derivesAt===i?attributesFrom:i,end);
         i=groupEnd(tokens,end);
-        scan(scope,tokens.slice(end+1,i-1),child,depth+1,true);
+        scan(scope,tokens.slice(end+1,i-1),child,depth+1,header);
         continue;
       }
     }
@@ -595,6 +600,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const earlier = scope.names.get(name);
       if (earlier?.kind === kind) throw new SyntaxError("重複宣告 " + name);
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
+      if(foreignHeader&&kind==="fn")
+        def.foreignItem={header:foreignHeader,item:tokens.slice(derivesAt===i?attributesFrom:i,itemEnd(tokens,end))};
       if (kind==="macro" && builtinAt===i) def.builtinMacro=true;
       if ((kind==="struct" || kind==="enum") && derivesAt===i && derivePaths.length && !foreign) {
         if (kind==="struct") def.derivePaths=derivePaths;
@@ -3174,7 +3181,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const flags=def.flags&&verifiedFlags(def);
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
-        return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,symbolType:spanSymbol(def),
+        return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
+          foreignItem:def.foreignItem,symbolType:spanSymbol(def),
           symbolValue:spanConstant(def),hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
