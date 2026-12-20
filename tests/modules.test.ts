@@ -7459,6 +7459,49 @@ test("LLVM memory operations resolve SSA flags in assertions and preserve error 
   });
 },30000);
 
+test("impl bitflags checks the existing field, retained bits, mask union, and expression macro expansion",async()=>{
+  const rules=flagSources["../flags/src/lib.rs"]
+    .replace("macro_rules! bitflags {",`macro_rules! bitflags {
+      (impl $name:ident : $ty:ty { $($fields:tt)* }) => {
+        $crate::__impl_public_bitflags_consts! { $name $($fields)* }
+        $crate::__impl_public_bitflags! { $name $ty }
+        $crate::__impl_public_bitflags_ops! { $name }
+      };`)
+    .replace("macro_rules! __impl_public_bitflags {",`macro_rules! __impl_public_bitflags_ops {
+      ($name:ident) => { impl BitOr for $name {
+        fn bitor(self, other: $name) -> Self {self.union(other)}
+      } }
+    }
+    #[macro_export] macro_rules! __impl_public_bitflags {
+      ($name:ident $ty:ty) => {
+        $crate::__impl_bitflags! { $name { Self(<$ty as $crate::Bits>::EMPTY) } { self.0 & other.0 == other.0 } }
+      };`)
+    .replace("pub const fn empty()",`pub const fn from_bits_retain(bits: u8) -> Self { Self(bits) }
+      pub const fn union(self, other: Self) -> Self {Self(self.0 | other.0)}
+      pub const fn empty()`);
+  for(const change of ["valid","width","retain","union","forward","bounds"]){
+    await fixture({...flagSources,
+      "../flags/src/lib.rs":rules.replace("Self(bits)",change==="retain"?"Self(0)":"Self(bits)")
+        .replace("self.0 | other.0",change==="union"?"self.0 & other.0":"self.0 | other.0")
+        .replace("self.union(other)",change==="forward"?"self.union(self)":"self.union(other)"),
+      "demo/Cargo.toml":manifest+'\n[dependencies]\nbitflags="2"',
+      "demo/src/lib.rs":`pub struct Choice(${change==="width"?"u16":"u8"});
+        bitflags::bitflags! { impl Choice: u8 {const BLUE = 1 << ${change==="bounds"?8:3};} }
+        macro_rules! words { ($($x:expr),+ $(,)?) => { ::std::borrow::Cow::Borrowed(&[$($x,)*]) }; }
+        pub(crate) use words; mod site;`,
+      "demo/src/site.rs":"use crate::{words,Choice};"
+    },async(src,out)=>{
+      const m=moduleIndex(src,out,hostCfg(),undefined,undefined,[join(out,"../flags")]);
+      const file=join(src,"demo/src/site.rs");
+      const index=m.resolver(file,m.target(file),()=>undefined,true).recordIndex!();
+      const b=index.scope.find(["Choice"])!;
+      expect(b.owner.source().items.get("Choice")?.vis).toBe("pub");
+      expect(b.flags?.members.has("BLUE")??false).toBe(change==="valid");
+      expect(index.scope.expand(["words"],['"🍋"',",",'"🌱"',","])).toEqual(rustTokens('::std::borrow::Cow::Borrowed(&["🍋","🌱",])'));
+    });
+  }
+});
+
 test("flag values require verified package rules, widths and constants",async()=>{
   const flags=`bits::bitflags! { pub struct MemFlags: u8 {
     const VOLATILE = 1 << 0;

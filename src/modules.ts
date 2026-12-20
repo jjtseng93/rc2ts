@@ -7,6 +7,7 @@ import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from ".
 import {fileImportContexts,importKeyword,tokenImportContext,pathIdentifier,retainsFunctionScope,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importPosition,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
+import {recordDeclarations,type RecordScope} from "./record-index";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
@@ -216,6 +217,7 @@ type SymbolDef = {
   dispatch?:EnumDispatch & {source:string};
   integer?:IntegerLiteral;
   tupleScalar?:string;
+  flagStorage?:string;
   tupleInteger?:{type:string;literal:string};
   stringSource?:string;
   neverType?:boolean;
@@ -633,6 +635,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       if (!foreign && vis==="pub" && kind==="struct" && tokens[end+2]==="(" && tokens[end+3]==="pub" &&
           /^u(8|16|32|64)$/.test(tokens[end+4]) && tokens[end+5]===")" && tokens[end+6]===";")
         def.tupleScalar=tokens[end+4];
+      if (!foreign&&!depth&&vis==="pub"&&kind==="struct"&&tokens[end+2]==="("&&
+          tokens[end+4]===")"&&tokens[end+5]===";"&&/^u(8|16|32)$/.test(tokens[end+3]))
+        def.flagStorage=tokens[end+3];
       if (!foreign && vis==="pub" && kind==="const" && tokens[end+2]===":" && tokens[end+4]==="=" &&
           tokens[end+3]===tokens[end+5] && tokens[end+6]==="(" && tokens[end+8]===")" && tokens[end+9]===";")
         def.tupleInteger={type:tokens[end+3],literal:tokens[end+7]};
@@ -3081,6 +3086,48 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   }
 
   const flagsCache=new Map<SymbolDef,ReturnType<typeof flagInfo>>();
+  const recordScopes=new Map<Scope,RecordScope>();
+  const originals=new Map<RecordScope,Scope>();
+  function recordScope(scope:Scope):RecordScope{
+    const cached=recordScopes.get(scope);
+    if(cached)return cached;
+    let source:ReturnType<typeof recordDeclarations>|undefined;
+    const view:RecordScope={
+      id:rustPath(scope),file:scope.file,
+      local:scope.crate.sourceRoot===root&&!scope.inline.length&&!scope.crate.fragments,
+      source(){
+        if(!view.local)throw SyntaxError("無法投影外部或行內模組 "+view.id);
+        if(!source){
+          const tokens=configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg,true,true);
+          source=recordDeclarations(includes(scope.file,tokens,scope.crate.cfg,true,root));
+        }
+        return source;
+      },
+      find(path){
+        const found=receiverType(scope,path.map(identifierName));
+        if(!found||found.variant||!visible(found,scope))return;
+        const def=found.def;
+        const flags=def.flags&&verifiedFlags(def);
+        const external=def.external?.join("::") ??
+          (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
+        return {name:def.name,owner:recordScope(def.owner),kind:def.kind,external,
+          expanded:def.expandedEnum,flags:flags&&{...flags,source:def.flags!.source}};
+      },
+      prelude(id){
+        return !scope.noPrelude&&scope.typePrelude!==false&&!scope.names.has(id)&&!scope.localMacros.has(id)&&
+          !scope.uses.some(u=>u.glob||u.local===id);
+      },
+      accessible(owner,vis){return visible({via:originals.get(owner)!,vis},scope);},
+      expand(path,input){
+        const def=macroPath(scope,path,new Set())?.def;
+        const rules=def&&invocationRules(def);
+        if(def&&rules)return expandImports(rules,input,macroOrigin(def.owner.crate,scope.crate));
+      },
+    };
+    recordScopes.set(scope,view);
+    originals.set(view,scope);
+    return view;
+  }
   function verifiedFlags(def:SymbolDef) {
     const input=def.flags;
     if (!input || input.path.length!==2 || def.owner.crate.sourceRoot!==root ||
@@ -3090,7 +3137,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const pkg=dir && owners.get(dir);
     if (!pkg || pkg.name!=="bitflags" || !packageRoots.has(pkg.sourceRoot)) return;
     const bits=lookup(rootScope(pkg),"Bits",new Set())?.def.owner.emptyBits;
-    const info=bits && flagInfo(input,id=>exportedRules(pkg,[id],false,def.owner.crate.edition),bits);
+    const info=bits && flagInfo(input,id=>exportedRules(pkg,[id],false,def.owner.crate.edition),bits,
+      def.flagStorage??def.tupleScalar);
     flagsCache.set(def,info);
     return info;
   }
@@ -6574,6 +6622,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       throw new SyntaxError("缺少靜態方法 "+def.name+"::"+name);
     }
+    if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
+      scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
+      provide(dep,key,ts){
+        const id=dep.id+"::@"+key;
+        return dependencyPaths.request(resolve(file),id,target(dep.file).replace(/\.ts$/,"."+key+".ts"),
+          ()=>ts,id.replaceAll("::","/"));
+      },
+      link(dep){
+        const spec=dep.id.replaceAll("::","/");
+        register(resolve(file),spec,dep.file);
+        return spec;
+      }
+    });
     resolveItems.recordLiteral=(path,nested,uses,frames)=>{
       const scope=scopeAt(nested);
       const item=imported(scope,{path,local:path.at(-1)!,vis:"",glob:false},[...frames,uses]);

@@ -66,6 +66,7 @@ export type ResolveUse = {
   // An indexed module can validate restricted items even without imports.
   visibilityLimit?:(vis:Visibility,nested:string[])=>void;
   recordImpl?:(tokens:string[])=>string|undefined;
+  recordIndex?:()=>import("./record-index").RecordIndex;
   recordNamespace?:(name:string,fields:ReadonlyMap<string,string>)=>string|undefined;
   isSymbol?:(binding:Use)=>boolean;
   symbolValue?:(binding:Use,id:string)=>string|undefined;

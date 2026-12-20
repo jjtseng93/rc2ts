@@ -1,0 +1,61 @@
+// A view of the ordinary Rust module index for record expressions. Both
+// callers and providers resolve paths in their own original scope.
+import {groupEnd,identifierName,itemEnd} from "./rust";
+import {visibility,type Visibility} from "./use";
+import type {Row} from "./item-syntax";
+
+export type RecordBinding={
+  name:string;kind:string;owner:RecordScope;external?:string;
+  expanded?:Row;flags?:{source:string;ts:string;members:Set<string>};
+};
+export type RecordScope={
+  id:string;file:string;local:boolean;
+  source:()=>ReturnType<typeof recordDeclarations>;
+  find:(path:Row)=>RecordBinding|undefined;
+  prelude:(id:string)=>boolean;
+  accessible:(owner:RecordScope,vis:Visibility)=>boolean;
+  expand:(path:Row,input:Row)=>Row|undefined;
+};
+export type RecordIndex={
+  scope:RecordScope;
+  env:ReadonlyMap<string,string>;
+  load:(scope:RecordScope)=>string|undefined;
+  provide:(scope:RecordScope,key:string,ts:string)=>string;
+  link:(scope:RecordScope)=>string;
+};
+
+export function attributes(row:Row,i=0){
+  const attrs:Row[]=[];
+  while(row[i]==="#"&&row[i+1]==="["){
+    const next=groupEnd(row,i+1);
+    attrs.push(row.slice(i+2,next-1));
+    i=next;
+  }
+  return {attrs,end:i};
+}
+
+export type Declaration={row:Row;vis:Visibility;start:number;attrs:Row[]};
+export function declaration(row:Row):Declaration{
+  const {attrs,end}=attributes(row);
+  const access=visibility(row,end);
+  return {row,vis:access.scope,start:access.end,attrs};
+}
+
+// Parse the configured source lazily, reusing the very same item boundaries
+// as the name index. An impl is only a candidate until its path is resolved.
+export function recordDeclarations(tokens:Row){
+  const items=new Map<string,Declaration>(),implementations:Declaration[]=[],uses:Row[]=[];
+  for(let i=0;i<tokens.length;){
+    if(tokens[i]==="#"&&tokens[i+1]==="!"&&tokens[i+2]==="["){i=groupEnd(tokens,i+2);continue;}
+    const k=visibility(tokens,attributes(tokens,i).end).end;
+    const end=itemEnd(tokens,k);
+    if(end<=i)throw SyntaxError("invalid declaration boundary");
+    const kind=tokens[k];
+    if(["enum","struct","type","fn"].includes(kind)){
+      items.set(identifierName(tokens[k+1]),declaration(tokens.slice(i,end)));
+    }else if(kind==="impl")implementations.push(declaration(tokens.slice(i,end)));
+    else if(kind==="use")uses.push(tokens.slice(i,end));
+    i=end;
+  }
+  return {items,implementations,uses};
+}
