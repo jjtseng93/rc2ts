@@ -1,7 +1,7 @@
 // The module index has flat tokens after cfg/include expansion. The program
 // reader has balanced groups from rustc_lexer. Keep each reader's original
 // tokens and positions, and share the grammar for declaration headers.
-import {groupEnd,identifierToken} from "./rust";
+import {groupEnd,identifierName,identifierToken,tsName} from "./rust";
 
 export type Row=string[];
 type Groups={body(id:string):Row};
@@ -38,6 +38,28 @@ export function parametersAt(row:Row,i:number){
   const params=end===i?[]:parts(row.slice(i+1,end-1));
   if(params.some(p=>!p.length))throw SyntaxError("empty generic parameter");
   return {end,params};
+}
+
+// First bind the names, then resolve the bounds in that scope. A bound on
+// one parameter may mention a type declared later in the same list.
+export function genericBindings(params:Row[]){
+  const regions=new Set<string>(),types=new Set<string>();
+  for(const part of params){
+    const lifetime=part[0]==="'",token=part[lifetime?1:0];
+    if(!identifierToken(token))throw SyntaxError("預期泛型參數名稱");
+    const name=identifierName(token).normalize("NFC");
+    if(lifetime){
+      if(types.size||part.length!==2||regions.has(name)||name==="static"||name==="_")
+        throw SyntaxError("無效的生命週期 "+name);
+      regions.add(name);
+    }else{
+      if(types.has(name)||tsName(name)!==name||["_","Self","const"].includes(name)||
+         part.length!==1&&(part[1]!==":"||part.length===2))
+        throw SyntaxError("不支援的型別參數 "+name);
+      types.add(name);
+    }
+  }
+  return {regions,types};
 }
 
 export function functionHeader(row:Row,start:number,groups?:Groups){

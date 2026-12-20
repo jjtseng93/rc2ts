@@ -1,3 +1,4 @@
+import {similarity} from "../src/similarity";
 import {genericTuple,namedFields} from "../src/generic-tuple";
 import {readDirective,type Directives} from "../src/use";
 import {expect,test} from "bun:test";
@@ -99,4 +100,109 @@ test("a projected group requires the same bindings, keeps aliases and rejects co
   expect(group("Node, Context","Node")).toBeUndefined();
   for(const names of ["Node, Context, Extra","Node, *","Node, Node","Context as Node, Context","self as Node, Context"])
     expect(group(names)).toBeUndefined();
+});
+
+test("generic records, functions and mixed lifetime arguments survive named and qualified imports",async()=>{
+  const input=`
+pub struct SearchResults<'a, Document> {
+    pub search_term: &'a str,
+    pub selected_document: &'a Document,
+    pub matching_documents: &'a [Document],
+}
+pub fn search_results<'a, Document>(
+    search_term: &'a str,
+    selected_document: &'a Document,
+    matching_documents: &'a [Document],
+) -> SearchResults<'a, Document> {
+    SearchResults { search_term, selected_document, matching_documents }
+}
+pub fn selected_document<'a, Document>(results: SearchResults<'a, Document>) -> &'a Document {
+    results.selected_document
+}
+pub fn matching_documents<'a, Document>(results: SearchResults<'a, Document>) -> &'a [Document] {
+    results.matching_documents
+}
+pub fn choose_document<Document>(prefer_first: bool, first: Document, second: Document) -> Document {
+    if prefer_first { first } else { second }
+}
+pub fn replace_selection<Document>(selection: &mut Document, replacement: Document) {
+    *selection = replacement;
+}
+`;
+  const history=`use crate::data::SearchResults as Results;
+    pub struct SearchHistory<'a, Document> {
+      pub current_results: Results<'a, Document>,
+      pub previous_results: Results<'a, Document>,
+    }
+    pub fn previous_results<'a, Document>(history: SearchHistory<'a, Document>) -> Results<'a, Document> {
+      history.previous_results
+    }`;
+  const qualified=history.replace("::SearchResults as Results","").replace(/\bResults</g,"data::SearchResults<");
+  const free=`use crate::data::SearchResults;
+    pub fn round_trip<'a, T>(value: SearchResults<'a, T>) -> SearchResults<'a, T> { value }`;
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-generics-"));
+  try{
+    const src=join(dir,"crate"),dest=join(dir,"ts"),path=(name:string)=>join(src,"src",name+".rs");
+    const files={data:input,history,qualified,free};
+    await Bun.write(join(src,"Cargo.toml"),'[package]\nname="fixture"\nedition="2024"');
+    await Bun.write(path("lib"),Object.keys(files).map(name=>"mod "+name+";").join("\n"));
+    for(const [name,rs] of Object.entries(files))await Bun.write(path(name),rs);
+    const index=moduleIndex(src,dest),outputs=new Map<string,string>();
+    function emit(name:string,rs:string){
+      const file=path(name),target=index.target(file);
+      return translate(rs,target,index.resolver(file,target,f=>outputs.get(f),true));
+    }
+    for(const [name,rs] of Object.entries(files)){
+      const file=path(name),ts=emit(name,rs);
+      expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+      outputs.set(file,ts);
+      await Bun.write(index.target(file),ts);
+    }
+    const ts=outputs.get(path("data"))!;
+    expect(ts).toContain("SearchResults<$a, Document>");
+    expect(ts).toContain("matching_documents: ref<readonly Document[], $a>");
+    expect(ts).toContain("selection.value = replacement;");
+    expect(outputs.get(path("history"))).toContain("Results<$a, Document>");
+    expect(outputs.get(path("qualified"))).toContain("data.SearchResults<$a, Document>");
+    expect(outputs.get(path("free"))).toContain("SearchResults<$a, T>");
+    await index.writePaths(outputs);
+    const api=await import(index.target(path("data")));
+    const docs=[{name:"貓😸"},{name:"📖"}];
+    const view=api.search_results("貓",docs[0],docs);
+    expect(api.selected_document(view)).toBe(docs[0]);
+    expect(api.matching_documents(view)).toBe(docs);
+    const slot={value:docs[0]};
+    api.replace_selection(slot,api.choose_document(false,...docs));
+    expect(slot.value).toBe(docs[1]);
+    expect(api.choose_document(true,1,2)).toBe(1);
+    expect((await import(index.target(path("history")))).previous_results({current_results:null,previous_results:view})).toBe(view);
+    expect(()=>emit("history",history.replace("Results<'a, Document>","Results<'a, Document, Document>"))).toThrow("泛型參數數量");
+    expect(()=>emit("qualified",qualified.replace("SearchResults<'a, Document>","SearchResults<'a,'a,Document>"))).toThrow("結構生命週期");
+    expect(()=>emit("free",free.replace("SearchResults<'a, T>","SearchResults<'b, T>"))).toThrow("未宣告的生命週期");
+    outputs.set(path("data"),ts.replace("SearchResults<$a, Document>","SearchResults<Document>"));
+    expect(()=>emit("history",history)).toThrow("結構生命週期");
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("generic bindings are scoped and unresolved bounds, fields and values are rejected",()=>{
+  const source=`pub trait Readable { fn enabled(&self) -> bool; }
+    pub fn bounded<T: Readable>(value:T) -> T { value }
+    pub fn from_where<T>(value:T) -> T where T: Readable { return value; }
+    pub fn 選擇<值>(輸入: 值) -> 值 { 輸入 }
+    pub fn combine<T,U>(a:T,b:U) -> (T,U) { (a,b) }
+    pub fn set<'a, T>(out: &'a mut T, val:T) -> () { *out = val; }`;
+  const ts=translate(source);
+  expect(ts.match(/<T extends Readable>/g)).toHaveLength(2);
+  expect(ts).toContain("選擇<值>(輸入: 值): 值");
+  expect(ts).toContain("return [a, b];");
+  expect(ts).toContain("out: mut<T, $a>");
+  for(const row of [
+    "pub fn f<T,'a>(x:T)->T{x}", "pub fn f<'a,'a,T>(x:T)->T{x}",
+    "pub fn f<T,T>(x:T)->T{x}", "pub fn f<T: Missing>(x:T)->T{x}",
+    "pub fn f<T>(x:T)->T where U: Missing{x}", "pub fn f<T>(x:T)->T{missing}",
+    "pub fn f<T>(x:T)->T{x.unknown}", "pub fn f<T>(x:T)->T{x.method()}",
+    "pub fn f<T>(x:T)->T{x} pub fn g<U>(y:T)->T{y}",
+    "pub fn f<T,U>(out:&mut T,val:U){*out=val;}", "pub struct Empty<T>{ value:bool }",
+    "pub struct R<'a,T>{ x:&'b T }", "pub struct R<'a,T>{ x:T }"
+  ])expect(()=>translate(row)).toThrow();
 });

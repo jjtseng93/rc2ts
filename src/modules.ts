@@ -670,7 +670,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         }
         if (params?.lifetimes) {
           def.lifetimes=params.lifetimes;
-          if (kind==="struct" && def.parameters?.length===0) def.recordRegions=params.regions;
+          if (kind==="struct" && def.parameters) def.recordRegions=params.regions;
           if (kind==="type" && params.regions)
             def.aliasHeader="export type "+name+"<"+[...params.regions.map(r=>"$"+r),...params.names].join(", ")+"> = ";
         }
@@ -6946,7 +6946,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (!type && item.def.unitStruct) checkUnitProvider(item.def);
       return {name:[base,...suffix].filter(Boolean).join("."),staticArity,layout:item.def.layout,unitStruct:item.def.unitStruct,
-        recordRegions:type && recordField ? recordRegionCount(item,path.join("::")) : undefined,
+        recordParams:type && recordField ? recordParams(item,path.join("::")) : undefined,
         stringValue:!type && validString(item.def),binding};
     };
     resolveItems.isDerive=(name,nested,helper)=>{
@@ -7770,16 +7770,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const item=lookup(scopeAt(nested),name,new Set());
       return !!item && !item.variant && item.def.layout==="tuple" && !!item.def.recordVariants?.has(variant);
     };
-    function recordRegionCount(item:Resolved,name:string) {
+    function recordParams(item:Resolved,name:string) {
       const def=item.def;
       if (!def.recordRegions || def.expansion || def.owner.crate.sourceRoot!==root) return;
       const ts=load(item.via.file,"type-only");
       if (ts===undefined) return;
       const provider=verifiedProvider(item,ts,name);
-      const params=def.recordRegions.map(id=>"$"+id+" = unknown").join(", ");
-      const header="export interface "+def.name+"<"+params+"> {";
+      const types=def.parameters??[];
+      const params=def.recordRegions.map(id=>"$"+id+(types.length?"":" = unknown"));
+      const header="export interface "+def.name+"<"+[...params,...types].join(", ")+"> {";
       if (!recordHeader(provider,header)) throw new SyntaxError("無法確認結構生命週期 "+name);
-      return def.recordRegions.length;
+      return {regions:params.length,types:types.length};
     }
     resolveItems.regionType=(name,nested,regions,args,binding)=>{
       const scope=scopeAt(nested);
@@ -7803,11 +7804,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (ts && projectedTypes(ts)) return true;
       }
       if (def.recordRegions && !def.expansion) {
-        const count=recordRegionCount(item,name);
-        if (count===undefined) return true;
-        if (regions.length!==count || args)
-          throw new SyntaxError("無法確認結構生命週期 "+name);
-        return regions.some(id=>id!=="_" && id!=="static");
+        return recordParams(item,name)??!!regions.length;
       }
       return item.def.kind==="trait" || (["type","struct","enum"].includes(item.def.kind) &&
         (item.def.expansion!==undefined || load(item.via.file)===undefined));

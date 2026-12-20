@@ -78,7 +78,7 @@ export type ResolveUse = {
   implPath?:(path:string[],nested:string[],kind:"trait"|"receiver"|"inherent")=>{arity:number;lifetimes:number;local:boolean};
   appliedAlias?:(name:string,source:string,uses:Use[])=>string|undefined;
   qualified?: (path:string[],nested:string[],type:boolean,frames:Use[][],binding?:Use,recordField?:boolean,regionAlias?:boolean)=>
-    {name:string; staticArity?:number; layout?:EnumLayout; unitStruct?:boolean; stringValue?:boolean; generic?:boolean; recordRegions?:number; binding?:Use; packageType?:{spec:string;crateModule?:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
+    {name:string; staticArity?:number; layout?:EnumLayout; unitStruct?:boolean; stringValue?:boolean; generic?:boolean; recordParams?:{regions:number;types:number}; binding?:Use; packageType?:{spec:string;crateModule?:string;compiler?:boolean;namespace?:string;arity:number;minimum:number;lifetimes:number}}|undefined;
   isDerive?: (name:string,nested:string[],helper?:string)=>boolean;
   primitiveStr?:(nested:string[],binding?:Use)=>boolean;
   stringValue?:(name:string,nested:string[],uses:Use[],frames:Use[][])=>boolean;
@@ -133,7 +133,7 @@ export type ResolveUse = {
   recordLiteral?:(path:string[],nested:string[],uses:Use[],frames:Use[][])=>ReadonlyMap<string,string>|undefined;
   recordVariant?: (name:string,variant:string,nested:string[])=>boolean;
   tuplePattern?: (name:string,nested:string[],uses:Use[])=>TuplePattern|undefined;
-  regionType?: (name:string,nested:string[],regions:string[],args:number,binding?:Use)=>boolean;
+  regionType?: (name:string,nested:string[],regions:string[],args:number,binding?:Use)=>boolean|{regions:number;types:number};
   enumLayout?: (name:string,nested:string[],signature?:boolean,uses?:Use[])=>EnumLayout|undefined;
   dispatchVariants?:(binding:Use,debug:boolean)=>readonly string[]|undefined;
   enumPattern?:(path:string[],uses:Use[])=>{constructor:string|undefined;members:ReadonlySet<string>}|undefined;

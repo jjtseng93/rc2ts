@@ -1,5 +1,7 @@
 import {recordModule} from "./record-modules";
 import {recordTable} from "./record-tables";
+import {instantiateFields,parameterBlock,type RecordInstance} from "./generic-functions";
+import {functionHeader,genericBindings,parametersAt} from "./item-syntax";
 import {argumentCall,argumentPrelude} from "./argument-prelude";
 import { turbofish } from "./associated-functions";
 import { markerPlan } from "./marker-trait";
@@ -29,6 +31,7 @@ function enumLayouts(tokens: string[]) {
   const traitNames=new Set<string>();
   const localTypes=new Set<string>(),unitStructs=new Set<string>(),stringItems=new Set<string>();
   const regionAliases=new Set<string>();
+  const recordParameters=new Map<string,{regions:number;types:number}>();
   const signatures=new Map<string,ScalarSignature>();
   const directives:Directives={uses:[],modules:[]};
   const code = tokens.filter(token => !token.startsWith("//"));
@@ -73,6 +76,13 @@ function enumLayouts(tokens: string[]) {
     if (["enum","struct","type"].includes(word)) localTypes.add(code[i+1]);
     if (word==="type" && code[i+2]==="<" && code[i+3]==="'") regionAliases.add(code[i+1]);
     if (word==="struct" && code[i+2]===";") unitStructs.add(code[i+1]);
+    if (word==="struct" && code[i+2]==="<") {
+      const {params,end}=parametersAt(code,i+2);
+      if (["{","where"].includes(code[end])) {
+        const regions=params.filter(row=>row[0]==="'").length;
+        recordParameters.set(code[i+1],{regions,types:params.length-regions});
+      }
+    }
     if ((word==="const" || word==="static") && stringItemEnd(code,i)) stringItems.add(code[i+1]);
     if (word !== "enum" || code[i+2] !== "{") continue;
     const name = code[i+1], members:string[]=[];
@@ -113,7 +123,7 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses:directives.uses,signatures};
+  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,recordParameters,unitStructs,stringItems,uses:directives.uses,signatures};
 }
 
 export class InactiveCfgError extends SyntaxError {
@@ -224,7 +234,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const nestedPayloads=new Set<string>();
   const payloadOrder=new Map<string,string[]>();
   const iterators = new Set<string>();
-  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,unitStructs,stringItems,uses,signatures} = enumLayouts(tokens);
+  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,recordParameters,unitStructs,stringItems,uses,signatures} = enumLayouts(tokens);
   // Rust permits references to an index before the invocation declaring it.
   // Discover at module depth only and defer provider writes until parsing succeeds.
   type LocalIndex=NonNullable<ReturnType<NonNullable<ResolveUse["localIndex"]>>>;
@@ -374,7 +384,71 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const aliasArities=new Map<string,{regions:number;minimum:number;maximum:number}>();
   const aliasReferences:{name:string;regions:number;args:number}[]=[];
   let signatureRegions:Set<string>|undefined;
+  let itemSignature=false;
+  const signatureTypes=new Set<string>();
   const mutableTargets=new Set<string>();
+  // The same type/lifetime scope covers the header, predicates and result.
+  // Render after reading where predicates so constraints stay on the TS
+  // type parameter, including bounds split across both Rust locations.
+  function itemGenerics(record:boolean) {
+    const {params,end}=parametersAt(tokens,pos);
+    const {regions,types}=genericBindings(params);
+    const bounds=new Map<string,string[]>();
+    inSignature=itemSignature=true;
+    signatureRegions=new Set();
+    regionsInScope.clear();
+    typeParams.clear();
+    for(const region of regions)regionsInScope.add(region);
+    for(const name of types)typeParams.add(name);
+    function bound(name:string){
+      if(!types.has(name))throw SyntaxError("未宣告的型別參數 "+name);
+      const list=bounds.get(name)??[];
+      do {
+        const root=peek();
+        if(!traitNames.has(root)&&!importedTypeName(root,true)&&tokens[pos+1]!=="::")
+          throw SyntaxError("無法確認 trait 約束 "+root);
+        const value=traitNames.has(root)&&tokens[pos+1]!=="<"?ident():type();
+        if(!list.includes(value))list.push(value);
+      }while(take("+"));
+      bounds.set(name,list);
+    }
+    if(take("<")){
+      for(let i=0;i<params.length;i++){
+        if(take("'"))pos++;
+        else{
+          const name=identifierName(tokens[pos++]).normalize("NFC");
+          if(take(":"))bound(name);
+        }
+        if(peek()===",")pos++;
+      }
+      expect(">");
+      if(pos!==end||!params.length)throw SyntaxError("無效的泛型參數");
+    }
+    return {
+      render(){
+        if(take("where"))do{
+          const name=identifierName(tokens[pos++]).normalize("NFC");
+          expect(":");
+          bound(name);
+        }while(take(",")&&peek()!=="{");
+        const args=[...regions].map(id=>"$"+id+(record&&!types.size?" = unknown":""));
+        for(const name of types){
+          const list=bounds.get(name);
+          args.push(name+(list?" extends "+list.join(" & "):""));
+        }
+        // A constraint is not a stored field.
+        if(record){signatureRegions!.clear();signatureTypes.clear();}
+        return args.length?"<"+args.join(", ")+">":"";
+      },
+      close(){
+        inSignature=itemSignature=false;
+        signatureTypes.clear();
+        signatureRegions=undefined;
+        regionsInScope.clear();
+        typeParams.clear();
+      }
+    };
+  }
   function regionParameters(defaults=false) {
     regionsInScope.clear();
     if (!take("<")) return "";
@@ -396,6 +470,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       return "$"+id;
     });
     return name+"<"+[...params,...args].join(", ")+">";
+  }
+  function recordType(name:string,shape:{regions:number;types:number},regions:string[],args:string[]){
+    if(regions.length&&regions.length!==shape.regions)throw SyntaxError("無法確認結構生命週期 "+name);
+    if(args.length!==shape.types)throw SyntaxError("結構泛型參數數量不符 "+name);
+    if(!args.length&&regions.every(id=>id==="_"||id==="static"))return name;
+    return withRegions(name,regions.length?regions:Array(shape.regions).fill("_"),args);
   }
   const factories=new Map<string,string>();
   let needsPair=false;
@@ -552,18 +632,27 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             return "str<$"+region+">";
           }
         }
-        if (context==="recordField" && signatureRegions && peek()==="str" && borrowRegion) {
+        if (itemSignature && peek()==="str" && borrowRegion && !typeParams.has("str")) {
           if (!regionsInScope.has(region)) throw new SyntaxError("未宣告的生命週期 "+region);
           if (localTypes.has("str") || bindings.has("str") || resolveUse.primitiveStr?.(nested)===false)
             throw new SyntaxError("無法確認借用字串型別 str");
           pos++;
-          signatureRegions.add("$"+region);
+          signatureRegions!.add("$"+region);
           imports.add("type str");
           return "str<$"+region+">";
         }
-        if ((aliasBody || contextImports && inSignature) && region!=="_" && region!=="static" && !regionsInScope.has(region))
+        if ((aliasBody || itemSignature || contextImports && inSignature) && borrowRegion && !regionsInScope.has(region))
           throw new SyntaxError("未宣告的生命週期 "+region);
       }
+      const localTarget=()=>itemSignature&&identifierToken(peek())&&(typeParams.has(identifierName(peek()).normalize("NFC"))||
+        localTypes.has(peek())||/^(?:[ui](?:8|16|32|64|size)|bool|char|f32|f64)$/.test(peek()));
+      const shared=(target:string)=>{
+        if(!itemSignature||!borrowRegion)return target;
+        if(bindings.has("ref")||typeParams.has("ref"))throw SyntaxError("借用型別名稱衝突 ref");
+        signatureRegions!.add("$"+borrowRegion);
+        imports.add("type ref");
+        return "ref<"+target+", $"+borrowRegion+">";
+      };
       if (constLength && inSignature && associated && peek()==="mut" && tokens[pos+1]==="Self" && tokens[pos+2]==="::") {
         expect("mut");
         constLength.imports.add("mut");
@@ -583,7 +672,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       if ((inSignature || standardSelf?.dispatch || standardSelf?.plain) && take("mut")) {
         if (bindings.has("mut") || typeParams.has("mut") ||
-            !(peek()==="::" || tokens[pos+1]==="::" || importedTypeName(peek())))
+            !(localTarget() || peek()==="::" || tokens[pos+1]==="::" || importedTypeName(peek())))
           throw new SyntaxError("未支援的可變借用 "+peek());
         if (borrowRegion && !regionsInScope.has(borrowRegion))
           throw new SyntaxError("未宣告的生命週期 "+borrowRegion);
@@ -601,11 +690,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const element=type();
         sliceDepth--;
         expect("]");
-        return element.startsWith("readonly ") ? "readonly ("+element+")[]" : "readonly "+element+"[]";
+        return shared(element.startsWith("readonly ") ? "readonly ("+element+")[]" : "readonly "+element+"[]");
       }
-      if (inSignature && ((peek()==="Option" && !bindings.has("Option")) || (standardSelf && peek()==="Self"))) return type();
+      if (inSignature && (localTarget() || (peek()==="Option" && !bindings.has("Option")) || (standardSelf && peek()==="Self"))) return shared(type());
       if (peek()!=="str" && peek()!=="mut" && (peek()==="::" || tokens[pos+1]==="::" || importedTypeName(peek()))) {
-        return type();
+        return shared(type());
       }
       expect("str");
       if (inSignature && !bindings.has("str")) return "string";
@@ -615,7 +704,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (peek()==="::" || tokens[pos+1]==="::") {
       const start=pos;
       const parts=segments();
-      const ref=qualified(parts,true,context==="recordField");
+      const ref=qualified(parts,true,context==="recordField"||itemSignature&&peek()==="<");
       if (!ref) throw new SyntaxError("需要模組解析器 "+parts.join("::"));
       if (ref.packageType) {
         const {spec,namespace,arity,crateModule}=ref.packageType;
@@ -642,11 +731,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (regions.length && (inSignature || args.length)) return withRegions(ref.name,regions,args);
         return ref.name+(args.length ? "<"+args.join(", ")+">" : "");
       }
-      if (ref.recordRegions && peek()==="<") {
+      if (ref.recordParams) {
         const {args,regions}=typeArguments(ref.name);
-        if (regions.length!==ref.recordRegions || args.length)
-          throw new SyntaxError("無法確認結構生命週期 "+ref.name);
-        return withRegions(ref.name,regions,args);
+        return recordType(ref.name,ref.recordParams,regions,args);
       }
       if (ref.generic) {
         const {args,regions}=typeArguments(ref.name);
@@ -659,10 +746,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       enumTypes.set(ty,ref.name);
       return ty;
     }
+    if (identifierToken(peek())&&typeParams.has(identifierName(peek()).normalize("NFC"))) {
+      erasedPositions.add(pos);
+      const param=identifierName(tokens[pos++]).normalize("NFC");
+      if(itemSignature)signatureTypes.add(param);
+      return param;
+    }
     erasedPositions.add(pos);
     const name = ident();
     if (name===constLength?.name) throw new SyntaxError("常數不可用作型別 "+name);
-    if (typeParams.has(name)) return name;
     globReferences.add(name);
     if (!nested.length && peek()==="<" && tokens.slice(pos,pos+5).join(" ")==="< [ u8 ] >") {
       const binding=uses.find(u=>u.local===name && !u.glob && !u.vis);
@@ -737,6 +829,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (args.length!==1 || regions.length) throw new SyntaxError("無法確認泛型列舉參數 "+name);
       return name+"<"+args[0]+">";
     }
+    const record=recordParameters.get(name);
+    if (record) {
+      const {args,regions}=typeArguments(name);
+      const ty=recordType(name,record,regions,args);
+      const fields=recordFields.get(name),params=recordVariables.get(name);
+      if(fields&&params){
+        const slots=regions.length?regions.map(id=>inSignature&&id!=="static"&&id!=="_"?"$"+id:"unknown"):
+          Array(record.regions).fill("unknown");
+        recordInstances.set(ty,{name,fields:instantiateFields(fields,params,[...slots,...args])});
+      }
+      return ty;
+    }
     if (peek()==="<" && !importedType && !aliasBody && !(bindings.has(name) && tokens[pos+1]==="'"))
       throw new SyntaxError("未支援的泛型 "+name);
     const {args,lifetimes:lifetimeArg,regions}=typeArguments(name);
@@ -763,8 +867,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       payloadTypes.add(name);
       return withRegions(name+"Value",regions,args,true);
     }
-    if (importedType && regions.length && (inSignature || args.length) && resolveUse.regionType?.(name,nested,regions,args.length,uses.find(u=>!u.glob && u.local===name))) {
-      return withRegions(name,regions,args);
+    if (importedType && (regions.length || itemSignature && args.length) && (inSignature || args.length)) {
+      const shape=resolveUse.regionType?.(name,nested,regions,args.length,uses.find(u=>!u.glob && u.local===name));
+      if(typeof shape==="object")return recordType(name,shape,regions,args);
+      if(shape&&regions.length)return withRegions(name,regions,args);
     }
     if (args.length) return name+"<"+args.join(", ")+">";
     if (!layouts.has(name) && resolveUse.enumLayout && uses.some(u=>u.glob || u.local===name)) {
@@ -1756,6 +1862,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   const recordFields=new Map<string,Map<string,string>>();
+  const recordVariables=new Map<string,string[]>();
+  const recordInstances=new Map<string,RecordInstance>();
   // Helper attributes belong to the derive on this item. Preserve their
   // spelling without treating their arguments as runtime expressions.
   function helperComment(start:number) {
@@ -1866,22 +1974,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   function structItem(itemDerives:readonly string[]): string {
     const name = ident();
-    const params=regionParameters(true);
+    const scope=peek()==="<"?itemGenerics(true):undefined;
+    const params=scope?.render()??"";
+    if(scope)recordVariables.set(name,[...[...regionsInScope].map(id=>"$"+id),...typeParams]);
     expect("{");
     const record=new Map<string,string>();
     recordFields.set(name,record);
-    if (params) {
-      signatureRegions=new Set();
-      inSignature=true;
-    }
     const fields=namedFields(true,itemDerives,false,record);
-    if (params) {
+    if (scope) {
+      for(const id of typeParams)if(!signatureTypes.has(id))throw SyntaxError("欄位型別未保留型別參數 "+id);
       // One borrowed field already carries a region in the exported type.
       for (const id of regionsInScope) if (!signatureRegions?.has("$"+id))
         throw new SyntaxError("欄位型別未保留生命週期 "+id);
-      signatureRegions=undefined;
-      inSignature=false;
-      regionsInScope.clear();
+      scope.close();
     }
     const namespace=!nested.length && !params && resolveUse.recordNamespace?.(name,record);
     return [`export interface ${name}${params} {`, ...fields, "}",...(namespace ? [namespace] : [])].join("\n");
@@ -3336,11 +3441,31 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   let entry=false;
+  function parameterizedFunction(name:string,bodyStart:number){
+    if(!nested.length&&name==="main"&&resolveUse.binaryRoot!==false)
+      throw SyntaxError("執行檔需要唯一的無參數 main()");
+    const scope=itemGenerics(false);
+    const params=parameters(false,undefined,new Set(),true);
+    const typed=take("->"),unit=typed&&peek()==="("&&tokens[pos+1]===")";
+    if(unit)pos+=2;
+    const result=typed&&!unit?type("result"):"void";
+    const generics=scope.render();
+    if(pos!==bodyStart)throw SyntaxError("無法確認泛型函式的簽名 "+name);
+    scope.close();
+    const head="export function "+scalarName(name)+generics+"("+params.join(", ")+")";
+    const end=groupEnd(tokens,pos),body=tokens.slice(pos+1,end-1);
+    const code=parameterBlock(body,params,result,recordInstances);
+    pos=end;
+    return head+(result==="void"?"":": "+result)+" "+code;
+  }
   function functionItem(): string {
     const startFn=pos-1,dispatch=enumDispatch(tokens,startFn);
     const name = identifierToken(peek()) ? identifierName(tokens[pos++]).normalize("NFC") : ident();
     if (tokens.slice(pos+2,pos+5).join(" ")===": & mut" && tokens[pos+9]==="Option") return enumSlot(name);
     if (tokens.slice(pos+2,pos+7).join(" ")===": Vec < String >") return vectorParser(name);
+    const header=functionHeader(tokens,startFn);
+    if(header&&(peek()==="<"||header.params.some(row=>row.includes("&")&&row.includes("mut"))))
+      return parameterizedFunction(name,header.body);
     const mutable=new Set<string>();
     const signature=signatures.get(name);
     const priorImports=signature && new Set(imports);

@@ -5328,3 +5328,13 @@ export function opts(): TargetOptions {
 原先限制借用字串必須和另一個欄位共用生命週期，因而會拒絕合法的單一借用。`struct Text<'a> { value: &'a str }` 現在可保留成 `interface Text<$a = unknown> { value: str<$a> }`。未宣告的生命週期、同名的自訂 `str` 和沒有任何欄位保留的生命週期仍會被拒絕。[匯入測試](tests/modules.test.ts) 驗證了單欄位、跨欄位和未使用的情形。
 
 [五個 GCC 診斷結構](compiler/rustc_codegen_gcc/src/diagnostics.rs) 因此進入整檔比對。原始分 48.60%，暫存產物 Native AOT 0 causes。將純型別的具名匯入改寫成 `import { … }` 仍只有 49.52%。以這個版本試算宣告的 `pub/export`、`struct/interface` 和 `use/import` 為 60.34%。未核准這組對照，維持阻擋。ARM64 重新掃描通過的檔案仍為 220 份。
+
+### 混合型別、生命週期和借用
+
+先前的整樹掃描有 215 份在泛型的 `<` 前期待參數括號，其中 205 份是一般函式。另有 78 份在預期字串借用時遇到 `mut`。[共用簽名](src/item-syntax.ts) 現在先綁定所有型別和生命週期，再解析行內與 `where` 的具名 trait 約束。單一泛型函式在 TS 中仍然只有一份。具名結構可混合兩種參數，模組索引會核對實際匯出的宣告與轉送。原先的試作在匯入端把 `Window<'a, T>` 寫成了 `Window<T>`，現在保留為 `Window<$a, T>` 並核對實參數量。
+
+[參數與欄位運算](src/generic-functions.ts) 支援讀取參數、投影本地結構欄位、具名建構、tuple、條件分支與可變借用寫回。共享借用只在 TS 型別中保存期限，字串和切片在 JS 仍沿用原值。可變借用沿用相容層的 `mut<T>` 槽位。這裡沒有推導任意生命週期、移動語意或 trait 方法，無法確認的操作仍會停止該檔。
+
+[搜尋結果測試](tests/item-syntax.test.ts) 四份合成來源的原始分依序為 72.63%、76.85%、78.39%、62.02%，個別和串起來執行都是 Native AOT 0 causes。嚴格型別檢查通過，JIT 和原生執行檔都印出 `橙🍊 葡萄🍇 true`，最後一項核對是否為同一個陣列。這些測資不列入 rustc 翻譯數量。模組和簽名測試共 598 項通過。
+
+ARM64 整樹重掃有 377 份的首個錯誤改變，完整檔案及分數不變。很多函式仍需要處理區域綁定、呼叫、方法與巨集。[rustc_incremental 的診斷結構](compiler/rustc_incremental/src/diagnostics.rs) 能進入整檔比對，原始分 53.06%，暫存輸出 0 causes。只試算結構宣告的 `pub/export` 和 `struct/interface` 為 61.41%。尚未核准，故不寫入。
