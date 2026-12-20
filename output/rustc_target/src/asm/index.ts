@@ -46,10 +46,6 @@ export function def_reg_class($arch: keyof typeof InlineAsmRegClass, tag: str, $
     return { $arch, values, parse, regclass_map };
 }
 
-export function chars<F extends Methods["valid_modifiers"]>(v: ReturnType<F>) {
-    return () => () => v;
-}
-
 export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
     return () => () => v;
 }
@@ -162,11 +158,22 @@ export function def_regs(
 
 type Table = Record<str, InlineAsmType[]>;
 
-export function cases<F extends Methods["supported_types"]>(data: Record<str, ReturnType<F>>) {
+export function cases<F extends Methods["supported_types"] | Methods["valid_modifiers"]>(
+    data: Record<str, ReturnType<F>>,
+    tests: [str, InlineAsmArch | bool, ReturnType<F>][] = [],
+    message?: str,
+) {
     const tables = new Map(Object.entries(data));
     return function(id: str) {
-        const rows = Array.from(tables.get(id)!);
-        return () => rows;
+        const base = tables.get(id) ?? tables.get("_");
+        const rows = [...(base ?? [])];
+        const lookup = new Map<InlineAsmArch | bool, ReturnType<F>>();
+        for (const [key, k, v] of tests) if (key === id) lookup.set(k, [...v] as ReturnType<F>);
+        return (a: InlineAsmArch, e = false) => {
+            const hit = lookup.get(a) ?? lookup.get(e);
+            if (!hit && !base) unreachable(message);
+            return (hit ?? rows) as ReturnType<F>;
+        };
     };
 }
 

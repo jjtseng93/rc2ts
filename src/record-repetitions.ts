@@ -97,27 +97,18 @@ export function emptyEnum(decl:Declaration){
 }
 
 // Split a tail match without splitting commas in calls or consuming the
-// next pattern after a block arm. Only direct, irrefutable tuple fields
-// and unit variants are admitted here.
-export function receiverMatch(body:Row,mode?:"unit-alternatives"|"wildcard-field"){
-  if(body[0]!=="match"||body[1]!=="self"||body[2]!=="{"||groupEnd(body,2)!==body.length)return;
-  const arms=new Map<string,{local?:string;expr:Row}>();
-  for(let i=3;i<body.length-1;){
-    if(body[i]!=="Self"||body[i+1]!=="::")return;
-    const keys=[memberName(body[i+2])];
-    i+=3;
-    if(mode==="unit-alternatives")while(body[i]==="|"){
-      if(body[i+1]!=="Self"||body[i+2]!=="::")return;
-      keys.push(memberName(body[i+3]));
-      i+=4;
+// next pattern after a block arm. Callers validate the patterns themselves.
+export function matchRows(body:Row,open:number){
+  if(body[0]!=="match"||body[open]!=="{"||groupEnd(body,open)!==body.length)return;
+  const rows:{pattern:Row;expr:Row}[]=[];
+  for(let i=open+1;i<body.length-1;){
+    const at=i;
+    while(i<body.length-1&&body[i]!=="=>"){
+      if(body[i]===","||body[i]===";")return;
+      i=["(","[","{"].includes(body[i])?groupEnd(body,i):i+1;
     }
-    let local:string|undefined;
-    if(body[i]==="("){
-      if(keys.length!==1||body[i+2]!==")"||!identifierToken(body[i+1]))return;
-      if(body[i+1]==="_"&&mode!=="wildcard-field")return;
-      local=body[i+1]==="_"?"_":typeName(body[i+1]);
-      i+=3;
-    }
+    if(at===i)return;
+    const pattern=body.slice(at,i);
     if(body[i++]!=="=>")return;
     const start=i;
     let expr:Row;
@@ -134,10 +125,27 @@ export function receiverMatch(body:Row,mode?:"unit-alternatives"|"wildcard-field
       if(body[i]===",")i++;
     }
     if(!expr.length)return;
-    for(const key of keys){
-      if(arms.has(key))return;
-      arms.set(key,{local,expr});
+    rows.push({pattern,expr});
+  }
+  return rows;
+}
+
+// Forwarding accepts only unit variants and irrefutable one-field patterns.
+export function receiverMatch(body:Row,mode?:"wildcard-field"){
+  const rows=body[1]==="self"&&matchRows(body,2);
+  if(!rows)return;
+  const arms=new Map<string,{local?:string;expr:Row}>();
+  for(const {pattern,expr} of rows){
+    if(pattern[0]!=="Self"||pattern[1]!=="::"||pattern.length<3)return;
+    const key=memberName(pattern[2]);
+    if(arms.has(key))return;
+    let local:string|undefined;
+    if(pattern.length!==3){
+      if(pattern.length!==6||pattern[3]!=="("||pattern[5]!==")"||!identifierToken(pattern[4]))return;
+      if(pattern[4]==="_"&&mode!=="wildcard-field")return;
+      local=pattern[4]==="_"?"_":typeName(pattern[4]);
     }
+    arms.set(key,{local,expr});
   }
   return arms;
 }

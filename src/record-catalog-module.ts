@@ -1,12 +1,13 @@
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {catalogInput,catalogRules,type Catalog} from "./record-catalog";
 import {callbacks,visitGroups} from "./record-callbacks";
+import {characters,choiceRows} from "./record-catalog-choices";
 import {catalogProjection,type CatalogProjection} from "./record-catalog-projection";
 import {indent,stringToken} from "./record-code";
 import type {Delegate} from "./record-delegates";
 import {memberName,typeName} from "./record-fields";
 import type {RecordIndex,RecordScope} from "./record-index";
-import {methodRows,receiverMatch,shape,type Invocation,type Macro} from "./record-repetitions";
+import {methodRows,shape,type Invocation,type Macro} from "./record-repetitions";
 import {groupEnd,identifierToken} from "./rust";
 import {readDirective,type Directives} from "./use";
 
@@ -98,35 +99,6 @@ function typedRows(scope:RecordScope,g:CatalogProjection,macro:Macro,input:Row){
   return macro.name+"({ "+fields.join(", ")+" })";
 }
 
-function slices(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,body:Row,params:string[]){
-  if(body[0]==="match"&&body[1]==="("&&shape(body.slice(1,6),"(self,@arch)",{arch:params[0]})){
-    // In (Self::X, _), the wildcard cannot inspect or bind the argument.
-    const simple=["match","self","{"];
-    if(body[6]!=="{"||groupEnd(body,6)!==body.length)throw SyntaxError("unsupported pair dispatch");
-    for(const arm of parts(body.slice(7,-1),true)){
-      if(!shape(arm.slice(0,8),"(Self::@key,_) =>"))throw SyntaxError("nontrivial second pattern");
-      simple.push(...arm.slice(1,4),...arm.slice(7),",");
-    }
-    body=[...simple,"}"];
-  }
-  const arms=receiverMatch(body,"unit-alternatives");
-  if(!arms||arms.size!==c.classes.length)throw SyntaxError("expected an exhaustive type table");
-  const cases:string[]=[];
-  for(const [id,{expr,local}] of arms){
-    if(!c.classes.includes(id)||local)throw SyntaxError("invalid table class "+id);
-    const key=c.entries.length?"["+id+"]":JSON.stringify(id);
-    if(expr.join("")==="&[]"){
-      cases.push(key+": [],");
-      continue;
-    }
-    if(expr[0]!==macro.name||expr[1]!=="!"||expr[2]!=="{"||groupEnd(expr,2)!==expr.length)
-      throw SyntaxError("unsupported table arm "+id);
-    const types=typedRows(scope,g,macro,expr.slice(3,-1));
-    cases.push(key+": "+types+",");
-  }
-  return "{\n"+indent(cases.join("\n"))+"\n}";
-}
-
 function member(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,row:Row,decl:Delegate){
   const h=functionHeader(row,0)!;
   const count=decl.arities.get(c.tag);
@@ -145,17 +117,26 @@ function member(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,row:
   const body=row.slice(h.body+1,-1),out=h.result.join("");
   const signature=(out:string)=>"("+params.join(", ")+") => "+out;
   const method=(factory:string,out:string,value:string)=>h.name+": "+factory+"<"+signature(out)+">("+value+"),";
+  const table=(value:(row:Row)=>string)=>choiceRows({
+    keys:c.classes,named:!!c.entries.length,arch:g.n.Arch,variants:g.arches,
+    params:ids,body,value,panic:scope.prelude("unreachable")
+  });
   switch(decl.kind){
     case "chars":
-      if(out!=="&'static[char]"||body.join("")!=="&[]")throw SyntaxError("unsupported modifier table");
-      return method("chars","$static<[char]>","[]");
+      if(out!=="&'static[char]")throw SyntaxError("unsupported modifier table");
+      return method("cases","$static<[char]>",body[0]==="match"?table(characters):"{ _: "+characters(body)+" }");
     case "suggest":case "default":case "info":
       if(out!==(decl.kind==="suggest"?"Option<Self>":decl.result)||body.join("")!=="None")
         throw SyntaxError("unsupported optional result in "+h.name);
       return method("fixed",out,"null");
     case "pairs":
       if(out!=="&'static[("+g.n.Value+",Option<Symbol>)]")throw SyntaxError("expected static paired slice");
-      return method("cases","$static<[["+g.n.Value+", Option<Symbol>]]>",slices(scope,g,c,macro,body,ids));
+      return method("cases","$static<[["+g.n.Value+", Option<Symbol>]]>",table(expr=>{
+        if(expr.join("")==="&[]")return "[]";
+        if(expr[0]!==macro.name||expr[1]!=="!"||expr[2]!=="{"||groupEnd(expr,2)!==expr.length)
+          throw SyntaxError("unsupported table value "+expr.slice(0,4).join(" "));
+        return typedRows(scope,g,macro,expr.slice(3,-1));
+      }));
     case "write":{
       if(out!=="fmt::Result")throw SyntaxError("unsupported format result");
       const names={out:ids[0],name:g.n.name};
@@ -279,8 +260,9 @@ function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:Catal
   }
   const classes=implementation(scope,g,c,slice,p.impls[0],true);
   const methods=withItems?implementation(scope,g,c,slice,p.impls[1],false):undefined;
-  const compat=[...(withItems?["fmt"]:[]),"$static","Option","char","Symbol"];
-  const parent=[...original,first.id,"Self","fixed","chars","cases",slice.name,second.id,...(withItems?["write_name"]:[])];
+  const flag=[...g.bucket.methods.values()].some(d=>d.params.slice(0,d.arities.get(c.tag)??0).some(p=>p.type==="bool"));
+  const compat=[...(withItems?["fmt"]:[]),"$static","Option","char","Symbol",...(flag?["bool"]:[])];
+  const parent=[...original,first.id,"Self","fixed","cases",slice.name,second.id,...(withItems?["write_name"]:[])];
   const names=withItems?c.classes.map(typeName):[];
   const bound=[...compat,...parent,"Map","Object","Record",...names,c.bucket,c.item];
   if(new Set(bound).size!==bound.length)throw SyntaxError("conflicting catalogue names");

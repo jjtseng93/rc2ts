@@ -5,6 +5,7 @@ import {importRules} from "../src/macro-imports";
 import {moduleIndex} from "../src/modules";
 import {catalogInput,catalogRules,pairedSlice} from "../src/record-catalog";
 import {callbacks,visitGroups} from "../src/record-callbacks";
+import {characters,choiceRows} from "../src/record-catalog-choices";
 import {declaration} from "../src/record-index";
 import {emptyEnum,enumRule,literalKeys,receiverMatch,shape,type Macro} from "../src/record-repetitions";
 import {groupEnd,rustTokens as t} from "../src/rust";
@@ -57,6 +58,31 @@ test("match parsing preserves nested expressions, block arms and Unicode",()=>{
       "Self::A(a,b) => a","Self::A=>a Self::B=>b","Self::A=>{}"])
     expect(receiverMatch(t("match self {"+bad+"}"))).toBeUndefined();
   expect(receiverMatch([...row,";"])).toBeUndefined();
+});
+
+test("slice choices validate disjoint keys, qualified patterns, fallback and Unicode",()=>{
+  const select=(text:string,panic=true)=>choiceRows({
+    keys:["紅","綠"],arch:"裝置",variants:new Set(["甲","乙"]),params:["機種","啟用"],
+    named:true,body:t(text),value:characters,panic
+  });
+  const source="match (self, 機種) { (Self::紅, 裝置::甲)=> &['🍊'], (Self::紅, _) => &[], "+
+    "(Self::綠, _) => { if 啟用 { &['綠','\\u{1F980}'] } else { &[] } } }";
+  const out=select(source);
+  expect(out).toContain('[紅, 裝置.甲, ["🍊"]]');
+  expect(out).toContain('[綠, true, ["綠", "🦀"]]');
+  expect(select("match self { Self::紅 | Self::綠 => { if 機種 == 裝置::乙 { &['光'] } else { &[] } } }"))
+    .toContain('[綠, 裝置.乙, ["光"]]');
+  expect(select("match self { Self::紅=>&[], _=>&['🌈'] }")).toContain('[綠]: ["🌈"]');
+  const fallback=source.replace("(Self::紅, _) => &[], ","").replace(/ }$/,', _=>unreachable!("無效 🦀") }');
+  expect(select(fallback)).toContain('"無效 🦀"');
+  expect(()=>select(fallback,false)).toThrow();
+  for(const [before,after] of [
+    ["裝置::甲","裝置::丙"],["Self::綠","Self::藍"],["(Self::紅, _) => &[],",""],
+    ["Self::紅, _","Self::紅, 裝置::甲"],["if 啟用","if 忽略"],["(self, 機種)","(self, 其他)"],
+    ["裝置::甲","_"],["&['🍊']","&['🍊',unknown()]"],["if 啟用","side_effect(); if 啟用"]
+  ])expect(()=>select(source.replace(before,after))).toThrow();
+  for(const bad of ["_=>&[], Self::紅=>&[]","Self::紅| => &[]","Self::紅=>&[],Self::紅=>&[]"])
+    expect(()=>select("match self { "+bad+" }")).toThrow();
 });
 
 test("proving an empty enum requires a concrete declaration without extra attributes",()=>{

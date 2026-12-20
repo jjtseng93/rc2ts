@@ -111,7 +111,7 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     return {name:typeName(v.name),docs:[]};
   });
   const helpers=["Reg","Unit","Data","ClassValue","RegValue","Self","Kind","Row","Classes","from","map",
-    "Make","Methods","cases","chars","fixed","write_name","Emit","Table","wrap","tag","Tag","FxIndexSet",
+    "Make","Methods","cases","fixed","write_name","Emit","Table","wrap","tag","Tag","FxIndexSet",
     "Map","Set","Object","Array","Record","Error","ReturnType","unreachable","rustc_span","rustc_data_structures",
     "str","bool","char","u64","Result","Option","None","Some","Symbol","Ok","OkValue","Err","fmt","Cow"];
   const ids=[first.name,second.name,slice.name,n.Value,n.Outer,n.OuterClass,n.Info,info.size,n.Arch,n.Model,n.Target];
@@ -131,11 +131,11 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     'import { fmt, Cow, $static, rustc_data_structures, FxIndexSet, Symbol, rustc_span, char, bool, str, u64, Result, Option, Ok, OkValue, Err, None, Some, unreachable } from "@rc2ts/compat";\n'+
       'import type { '+n.Model+', '+n.Target+' } from '+JSON.stringify(deps.spec)+';',
     info.ts,classRule(first.name,n,g,bucket),entryRule(second.name,first.name,n,item),
-    sliceRule(slice.name,n.Value,bucket),unitEnum(n.Arch,choices),item.ts,bucket.ts,value.ts,size.ts
+    sliceRule(slice.name,n.Value,n.Arch,bucket),unitEnum(n.Arch,choices),item.ts,bucket.ts,value.ts,size.ts
   ].join("\n\n")+"\n";
   const key="catalog."+n.Outer;
   checkSimilarity(parent.id+"::@"+key,source,ts);
-  return {source,ts,n,g,info,item,bucket,value,size,key,target:deps.spec};
+  return {source,ts,n,g,info,item,bucket,value,size,key,arches:new Set(choices.map(c=>c.name)),target:deps.spec};
 }
 
 const groups=new WeakMap<RecordScope,Map<string,ReturnType<typeof projection>>>();

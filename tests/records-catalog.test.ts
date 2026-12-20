@@ -21,6 +21,8 @@ import {SpirVInlineAsmReg as S, SpirVInlineAsmRegClass as SC} from "../output/ru
 import {BpfInlineAsmReg as B, BpfInlineAsmRegClass as BC} from "../output/rustc_target/src/asm/bpf";
 import {HexagonInlineAsmReg as H, HexagonInlineAsmRegClass as HC} from "../output/rustc_target/src/asm/hexagon";
 import {S390xInlineAsmReg as Z, S390xInlineAsmRegClass as ZC} from "../output/rustc_target/src/asm/s390x";
+import {MipsInlineAsmReg as I, MipsInlineAsmRegClass as IC} from "../output/rustc_target/src/asm/mips";
+import {LoongArchInlineAsmReg as L, LoongArchInlineAsmRegClass as LC} from "../output/rustc_target/src/asm/loongarch";
 import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
 
 const base=join(import.meta.dir,".."),root=join(base,"compiler"),out=join(base,"output");
@@ -29,7 +31,8 @@ const asm="rustc_target/src/asm";
 const samples=[
   ["m68k",Arch.M68k,MC,M],["msp430",Arch.Msp430,PC,P],["csky",Arch.CSKY,CC,C],
   ["wasm",Arch.Wasm32,WC,W],["nvptx",Arch.Nvptx64,NC,N],["spirv",Arch.SpirV,SC,S],
-  ["bpf",Arch.Bpf,BC,B],["hexagon",Arch.Hexagon,HC,H],["s390x",Arch.S390x,ZC,Z]
+  ["bpf",Arch.Bpf,BC,B],["hexagon",Arch.Hexagon,HC,H],["s390x",Arch.S390x,ZC,Z],
+  ["mips",Arch.Mips64,IC,I],["loongarch",Arch.LoongArch32,LC,L]
 ] as const;
 
 function inputs(name:string){
@@ -67,7 +70,8 @@ test("the full register files retain every alias, error, extra class and inserti
       const v=unit.value;
       expect(v.name()).toBe(cls);
       expect(v.variant.name()).toBe(cls);
-      expect(v.variant.supported_types(arch,true)).toBe(v.supported_types(arch));
+      for(const enabled of [false,true])
+        expect(v.variant.supported_types(arch,enabled)).toBe(v.supported_types(arch,enabled));
       const registered=map.get(v.variant)!;
       expect([...registered].map(entry=>entry.name())).toEqual(
         source.entries.filter(e=>e.classes.includes(cls)).map(e=>e.names[0]));
@@ -92,7 +96,7 @@ test("the full register files retain every alias, error, extra class and inserti
       errors++;
     }
   }
-  expect([classes,entries,errors]).toEqual([24,270,28]);
+  expect([classes,entries,errors]).toEqual([31,480,42]);
   expect(aliases).toBeGreaterThan(entries);
 });
 
@@ -136,6 +140,27 @@ test("features keep their order and a failed format write propagates untouched",
   const failName={write_str(s:string){seen.push(s);return s==="%"?Ok(undefined):failure;}};
   expect(v.emit(failName,Arch.S390x,null)).toBe(failure);
   expect(seen.slice(-2)).toEqual(["%","v8"]);
+});
+
+test("architecture, experimental classes and fallback diagnostics remain independent",()=>{
+  for(const [c,narrow,wide] of [[IC,Arch.Mips,Arch.Mips64],[LC,Arch.LoongArch32,Arch.LoongArch64]] as const){
+    const value=c.values.get("reg")!.variant;
+    expect(value.supported_types(narrow,true).map(row=>row[0])).toEqual(["I8","I16","I32","F16","F32"]);
+    expect(value.supported_types(wide,false).map(row=>row[0])).toEqual(["I8","I16","I32","I64","F16","F32","F64"]);
+    expect(value.valid_modifiers(narrow,true)).toEqual([]);
+  }
+  expect(IC.values.get("freg")!.variant.valid_modifiers(Arch.Mips,false)).toEqual(["w"]);
+  expect(LC.values.get("freg")!.variant.valid_modifiers(Arch.LoongArch64,false)).toEqual(["w","u"]);
+  for(const [name,count,feature] of [["vreg",10,"lsx"],["xreg",16,"lasx"]] as const){
+    const v=LC.values.get(name)!.variant;
+    expect(v.is_clobber_only(Arch.LoongArch32,false)).toBe(true);
+    const enabled=v.supported_types(Arch.LoongArch32,true);
+    expect(enabled).toHaveLength(count);
+    expect(enabled.every(row=>row[1]===feature)).toBe(true);
+    expect(v.supported_types(Arch.LoongArch32,false)).toEqual([]);
+    expect(v.supported_types(Arch.LoongArch32,true)).toBe(enabled);
+  }
+  expect(()=>LC.values.get("reg")!.variant.supported_types(Arch.Mips,false)).toThrow("unsupported register class");
 });
 
 test("parent matches allow absent arms only for proven empty payloads and preserve argument order",()=>{
@@ -184,7 +209,8 @@ test("a single native call graph exercises all catalogues with zero causes",()=>
       '["reg"]',"reg 2",'["reg","freg"]',"reg 3","freg 1",'["local"]',"local 6",
       '["reg16","reg32","reg64"]',"reg16 3","reg32 5","reg64 7",'["reg"]',"reg 7",
       "reg 12","reg","reg_addr 4","reg_data 8","reg","r0 reg reg","🦀 r0","🦀 d1","🦀 r7","7",
-      "w3 r3","r1:0 r1 r0","v5 f5","v18","d1","🦀 %","🦀 v5",""
+      "w3 r3","r1:0 r1 r0","v5 f5","v18","d1","$f3 $w3","$f3 $vr3 $xr3","🦀 %","🦀 v5",
+      "5 7 w","5 7 wu","0 10","0 16",""
     ].join("\n");
     for(const cmd of [[process.execPath,entry],[probe]]){
       const result=Bun.spawnSync(cmd,{cwd:dir});

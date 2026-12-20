@@ -8,6 +8,8 @@ import {SpirVInlineAsmReg as S, SpirVInlineAsmRegClass as SC} from "../output/ru
 import {BpfInlineAsmReg as B} from "../output/rustc_target/src/asm/bpf";
 import {HexagonInlineAsmReg as H} from "../output/rustc_target/src/asm/hexagon";
 import {S390xInlineAsmReg as Z} from "../output/rustc_target/src/asm/s390x";
+import {MipsInlineAsmReg as I, MipsInlineAsmRegClass as IC} from "../output/rustc_target/src/asm/mips";
+import {LoongArchInlineAsmReg as L, LoongArchInlineAsmRegClass as LC} from "../output/rustc_target/src/asm/loongarch";
 import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
 import {Ok} from "../src/compat";
 
@@ -58,9 +60,21 @@ const n=NC.parse("reg64");
 if(!n.ok)throw Error("type");
 console.log(n.value.supported_types(Arch.Nvptx64).length);
 const v5=Z.values.get("v5")!;
-for(const item of [B.values.get("w3")!,H.values.get("r1_0")!,Z.values.get("f5")!,Z.values.get("v18")!,m.value]){
+for(const item of [B.values.get("w3")!,H.values.get("r1_0")!,Z.values.get("f5")!,Z.values.get("v18")!,m.value,
+  I.values.get("f3")!,L.values.get("vr3")!]){
   const names:string[]=[];
   item.variant.overlapping_regs(v=>names.push(v.name()));
   console.log(names.join(" "));
 }
 v5.variant.emit(out,Arch.S390x,null);
+function widths(c:typeof IC,narrow:Arch,wide:Arch){
+  const value=c.values.get("reg")!.variant;
+  console.log(value.supported_types(narrow,false).length,value.supported_types(wide,false).length,
+    c.values.get("freg")!.variant.valid_modifiers(wide,true).join(""));
+}
+widths(IC,Arch.Mips,Arch.Mips64);
+widths(LC,Arch.LoongArch32,Arch.LoongArch64);
+for(const key of ["vreg","xreg"]){
+  const value=LC.values.get(key)!.variant;
+  console.log(value.supported_types(Arch.LoongArch32,false).length,value.supported_types(Arch.LoongArch32,true).length);
+}

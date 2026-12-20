@@ -45,10 +45,6 @@ export function ${id}($arch: keyof typeof ${n.OuterClass}, tag: str, $classes: s
     return { $arch, values, ${g.parse}, ${g.create} };
 }
 
-export function chars<F extends Methods["${method("chars")}"]>(v: ReturnType<F>) {
-    return () => () => v;
-}
-
 export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
     return () => () => v;
 }`;
@@ -165,15 +161,26 @@ export function ${id}(
 }`;
 }
 
-export function sliceRule(id:string,value:string,outer:Dispatch){
+export function sliceRule(id:string,value:string,arch:string,outer:Dispatch){
   const method=outer.methods.get("pairs")!.id;
   return `type Table = Record<str, ${value}[]>;
 
-export function cases<F extends Methods["${method}"]>(data: Record<str, ReturnType<F>>) {
+export function cases<F extends Methods["${method}"] | Methods["${outer.methods.get("chars")!.id}"]>(
+    data: Record<str, ReturnType<F>>,
+    tests: [str, ${arch} | bool, ReturnType<F>][] = [],
+    message?: str,
+) {
     const tables = new Map(Object.entries(data));
     return function(id: str) {
-        const rows = Array.from(tables.get(id)!);
-        return () => rows;
+        const base = tables.get(id) ?? tables.get("_");
+        const rows = [...(base ?? [])];
+        const lookup = new Map<${arch} | bool, ReturnType<F>>();
+        for (const [key, k, v] of tests) if (key === id) lookup.set(k, [...v] as ReturnType<F>);
+        return (a: ${arch}, e = false) => {
+            const hit = lookup.get(a) ?? lookup.get(e);
+            if (!hit && !base) unreachable(message);
+            return (hit ?? rows) as ReturnType<F>;
+        };
     };
 }
 
