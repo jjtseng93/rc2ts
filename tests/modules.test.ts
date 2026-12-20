@@ -14453,9 +14453,13 @@ test("local use macros feed aliases and reexports to the ordinary module resolve
 });
 
 test("unexpanded macro inputs cannot supply block globs or bypass item checks",()=>{
+  const index=moduleIndex("compiler","output");
   for (const file of ["rustc_query_impl/src/query_vtables.rs","rustc_middle/src/query/query_api.rs","rustc_metadata/src/rmeta/table.rs"]) {
-    const rust=readFileSync(join("compiler",file),"utf8");
-    expect(()=>translate(rust)).toThrow(/預期 fn|預期公開項目|需要同模組已宣告的 struct|需要匯入父 trait/);
+    const path=join(process.cwd(),"compiler",file),dest=index.target(path);
+    const rust=readFileSync(path,"utf8");
+    // Validate pub(super) against the real parent before reaching the macro.
+    expect(()=>translate(rust,dest,index.resolver(path,dest,()=>undefined)))
+      .toThrow(/預期 fn|預期公開項目|需要同模組已宣告的 struct|需要匯入父 trait/);
   }
   const macro="macro_rules! imports { () => { use Direction::*; pub fn side_effect() {} }; }";
   expect(()=>translate(macro+" imports!(); pub enum Direction { East, West }")).toThrow();
