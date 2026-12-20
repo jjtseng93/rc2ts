@@ -9,7 +9,7 @@ import {emptyEnum,metadata,receiverMatch,shape,type Capture} from "./record-repe
 import {groupEnd,itemEnd} from "./rust";
 import {visibility} from "./use";
 
-type Flavor="symbol"|"text"|"convert"|"validate"|"write"|"suggest"|"info"|"default"|"pairs"|"chars"|"empty";
+type Flavor="symbol"|"text"|"convert"|"validate"|"write"|"visit"|"suggest"|"info"|"default"|"pairs"|"chars"|"empty";
 type Route={key:string;binding?:RecordBinding;empty:boolean};
 type Params={name:string;type:string}[];
 export type Delegate={
@@ -46,7 +46,7 @@ function payloads(scope:RecordScope,name:string){
     if(tags.has(tag))throw SyntaxError("non-unique payload type "+tag);
     tags.add(tag);
     routes.set(key,{key,binding,empty});
-    items.push(typeName(key)+": "+JSON.stringify(tag)+",");
+    items.push(typeName(key)+": tag("+JSON.stringify(tag)+"),");
   }
   const ts="export const "+name+" = {\n"+indent(items.join("\n"))+"\n} as const;";
   return {routes,source:decl.source,ts};
@@ -57,6 +57,11 @@ function signature(row:Row,n:Capture,category:boolean){
   if(!h||h.generics.length||h.predicates.length||h.params[0]?.join("")!=="self"||
      row[h.body]!=="{"||groupEnd(row,h.body)!==row.length)return;
   const id=typeName(h.name);
+  if(!category&&h.params.length===2&&!h.result.length){
+    const visitor=shape(h.params[1],"mut @cb:impl FnMut(@outer)",{outer:n.Outer});
+    if(visitor)return {id,kind:"visit" as const,result:"void",body:row.slice(h.body+1,-1),
+      params:[{name:typeName(visitor.cb),type:"(r: "+n.Outer+") => void"}]};
+  }
   const args=h.params.slice(1).map(parameter);
   if(args.some(p=>!p||p.mutable))return;
   const params=args.map(p=>({name:typeName(p!.name),type:p!.type.join("")}));
@@ -128,9 +133,9 @@ function fallback(scope:RecordScope,kind:Flavor,expr:Row,key:string,n:Capture){
 type Header=NonNullable<ReturnType<typeof signature>>;
 function forward(scope:RecordScope,h:Header,routes:Map<string,Route>,n:Capture,category:boolean){
   const {id,kind,params,body}=h;
-  const arms=receiverMatch(body);
+  const arms=receiverMatch(body,kind==="visit"?"wildcard-field":undefined);
   if(!arms)throw SyntaxError("expected a receiver match in "+id);
-  const arities=new Map<string,number>(),cases:string[]=[];
+  const arities=new Map<string,number>(),cases=new Map<string,string>();
   const omitted=[...routes.values()].filter(r=>!arms.has(r.key));
   if(omitted.some(r=>!r.empty))throw SyntaxError("incomplete dispatch in "+id);
   let binding:string|undefined;
@@ -139,7 +144,11 @@ function forward(scope:RecordScope,h:Header,routes:Map<string,Route>,n:Capture,c
     if(!dest||!!dest.binding!==!!arm.local)throw SyntaxError("invalid payload for "+key);
     const {local}=arm;
     let result:string;
-    if(local){
+    if(local==="_"){
+      if(kind!=="visit"||!shape(arm.expr,"@cb(self)",{cb:params[0].name}))
+        throw SyntaxError("expected a direct callback for "+key);
+      result=params[0].name+"(this)";
+    }else if(local){
       if(binding&&local!==binding||params.some(p=>p.name===local))throw SyntaxError("inconsistent match bindings");
       binding=local;
       let expr=arm.expr;
@@ -155,24 +164,32 @@ function forward(scope:RecordScope,h:Header,routes:Map<string,Route>,n:Capture,c
         if(expr.slice(-4).join("")!==".into()")throw SyntaxError("expected a borrowed or owned slice");
         expr=expr.slice(0,-4);
       }
-      const args=callArgs(expr,local,id,params,kind==="pairs"||kind==="chars");
-      arities.set(key,args.length);
-      const call=local+"."+id+"("+args.join(", ")+")";
-      result=kind==="convert"?"from("+tag+", "+call+")":kind==="suggest"?"map("+call+", "+tag+")":call;
+      if(kind==="visit"){
+        const cb=params[0].name;
+        const pass=shape(expr,"@v.@method(|@inner| @cb(Self::@key(@inner)))",{v:local,method:id,cb,key});
+        if(!pass||pass.inner===cb||local===cb)
+          throw SyntaxError("mismatched callback forwarding in "+key);
+        arities.set(key,1);
+        result=local+"."+id+"(wrap("+cb+", Self."+key+"))";
+      }else{
+        const args=callArgs(expr,local,id,params,kind==="pairs"||kind==="chars");
+        arities.set(key,args.length);
+        const call=local+"."+id+"("+args.join(", ")+")";
+        result=kind==="convert"?"from("+tag+", "+call+")":kind==="suggest"?"map("+call+", "+tag+")":call;
+      }
     }else{
       result=fallback(scope,kind,arm.expr,key,n);
     }
-    cases.push("Self."+key+" === k ? "+result+" :");
+    cases.set(key,result);
   }
-  const reserved=["Self","k","map","from","unreachable",n.Outer,n.OuterClass];
+  const reserved=["Self","wrap","map","from","unreachable",n.Outer,n.OuterClass];
   if(!binding||reserved.includes(binding)||params.some(p=>reserved.includes(p.name)))
     throw SyntaxError("invalid dispatch receiver");
-  // One branch per source arm, with the discriminant evaluated once.
-  // Coverage was checked above, including uninhabited payloads.
-  cases.push("unreachable();");
+  const branches=Array.from(cases,([key,result])=>"Self."+key+"("+binding+") ? "+result+" :");
+  branches.push("unreachable();");
   const self=category?"":"Self = "+n.Outer+", ";
-  const setup="const "+self+binding+" = this.v0"+(category?"!":"")+", k = this.tag;";
-  return {code:setup+"\nreturn "+cases.join("\n    "),arities};
+  const setup="const "+self+binding+" = this.v0"+(category?"!":"")+";";
+  return {code:setup+"\nreturn "+branches.join("\n    "),arities};
 }
 
 function memberRows(scope:RecordScope,name:string){
@@ -214,31 +231,27 @@ export function dispatch(scope:RecordScope,n:Capture,category:boolean):Dispatch{
     methods.set(kind,{id,kind,params,result,arities,code:header+" {\n"+indent(body)+"\n}"});
     source.push(row.join(" "));
   }
-  const required:Flavor[]=category?["symbol","suggest","info","default","pairs","chars","empty"]:["text","convert","validate","write"];
+  const required:Flavor[]=category?["symbol","suggest","info","default","pairs","chars","empty"]:["text","convert","validate","write","visit"];
   for(const kind of required)if(!methods.has(kind))throw SyntaxError("missing "+kind+" delegation in "+name);
-  const key=category?"unitTags":"regTags",carrier=category?"ClassValue":"RegValue";
+  const carrier=category?"ClassValue":"RegValue";
   const init=category?[
-    "    constructor(arch: Kind, id?: str, m?: Make) {",
+    "    constructor(readonly tag: str, id?: str, m?: Make) {",
     "        this.v0 = m ? {",
     ...required.filter(k=>k!=="symbol"&&k!=="empty").map(k=>{
       const method=methods.get(k)!.id;
       return "            "+method+": m."+method+"(id!),";
     }),
     "            "+n.label+": () => id!, variant: this,",
-    "        } : null;",
-    "        this.tag = "+key+".get(arch)!;"
+    "        } : null;"
   ]:[
-    "    constructor(c: Classes, row: Row, emit: Emit) {",
-    "        this.v0 = new Reg(c, row, this, emit);",
-    "        this.tag = "+key+".get(c.$arch)!;"
+    "    constructor(readonly tag: str, c: Classes, row: Row, emit: Emit) {",
+    "        this.v0 = new Reg(c, row, this, emit);"
   ];
   const code=[
     table.ts,
-    "const "+key+" = new Map(Object.entries("+name+"));",
     "export type "+name+" = "+carrier+";",
     ...(category?["const Self = "+name+";"]:[]),
     "class "+carrier+" {",
-    "    readonly tag;",
     "    readonly v0;",
     ...init,
     "    }",

@@ -99,18 +99,23 @@ export function emptyEnum(decl:Declaration){
 // Split a tail match without splitting commas in calls or consuming the
 // next pattern after a block arm. Only direct, irrefutable tuple fields
 // and unit variants are admitted here.
-export function receiverMatch(body:Row){
+export function receiverMatch(body:Row,mode?:"unit-alternatives"|"wildcard-field"){
   if(body[0]!=="match"||body[1]!=="self"||body[2]!=="{"||groupEnd(body,2)!==body.length)return;
   const arms=new Map<string,{local?:string;expr:Row}>();
   for(let i=3;i<body.length-1;){
     if(body[i]!=="Self"||body[i+1]!=="::")return;
-    const key=memberName(body[i+2]);
-    if(arms.has(key))return;
+    const keys=[memberName(body[i+2])];
     i+=3;
+    if(mode==="unit-alternatives")while(body[i]==="|"){
+      if(body[i+1]!=="Self"||body[i+2]!=="::")return;
+      keys.push(memberName(body[i+3]));
+      i+=4;
+    }
     let local:string|undefined;
     if(body[i]==="("){
-      if(body[i+2]!==")"||!identifierToken(body[i+1])||body[i+1]==="_")return;
-      local=typeName(body[i+1]);
+      if(keys.length!==1||body[i+2]!==")"||!identifierToken(body[i+1]))return;
+      if(body[i+1]==="_"&&mode!=="wildcard-field")return;
+      local=body[i+1]==="_"?"_":typeName(body[i+1]);
       i+=3;
     }
     if(body[i++]!=="=>")return;
@@ -129,7 +134,10 @@ export function receiverMatch(body:Row){
       if(body[i]===",")i++;
     }
     if(!expr.length)return;
-    arms.set(key,{local,expr});
+    for(const key of keys){
+      if(arms.has(key))return;
+      arms.set(key,{local,expr});
+    }
   }
   return arms;
 }

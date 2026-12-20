@@ -16,15 +16,16 @@ export function classRule(id:string,n:Capture,g:Capture,outer:Dispatch){
 }
 
 type Make = { [K in keyof Methods]: (key: str) => Methods[K] };
+export type { Unit as Self };
 
 export interface Unit extends Methods {
     ${g.name}(): rustc_span.Symbol;
     variant: ClassValue;
 }
 
-export function ${id}($arch: Kind, $classes: str[], methods: Make) {
+export function ${id}($arch: keyof typeof ${n.OuterClass}, tag: str, $classes: str[], methods: Make) {
     const values = new Map<str, Unit>();
-    for (const $class of $classes) values.set($class, new ClassValue($arch, $class, methods).v0!);
+    for (const $class of $classes) values.set($class, new ClassValue(tag, $class, methods).v0!);
 
     function ${g.parse}(name: rustc_span.Symbol): Result<Unit, $static<[rustc_span.Symbol]>> {
         const value = values.get(name);
@@ -55,23 +56,40 @@ export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
 
 export function entryRule(id:string,buckets:string,n:Capture,outer:Dispatch){
   const write=outer.methods.get("write")!.id;
+  const visit=outer.methods.get("visit")!.id;
+  const units=[...outer.routes.values()].filter(r=>!r.binding);
+  if(units.length!==1)throw SyntaxError("expected a single unit alternative");
   const args=[n.a,n.r,n.f,n.t].join(", ");
   const params=`${n.a}: ${n.Arch},
         ${n.r}: ${n.Model},
         ${n.f}: rustc_data_structures.fx.FxIndexSet<Symbol>,
         ${n.t}: ${n.Target},`;
-  return `function from(tag: str, r: Unit) {
-    if (r.variant.tag !== tag) throw Error(tag);
+  return `function from(tag: Tag, r: Unit) {
+    if (!tag(r)) return unreachable();
     return r.variant;
 }
 
-function map(r: Option<Unit>, tag: str) {
+function map(r: Option<Unit>, tag: Tag) {
     return r ? from(tag, r) : None;
 }
 
-type Kind = keyof typeof ${n.OuterClass};
+type Tag = (r: Reg | Unit | null) => bool;
+function tag(type: str): Tag {
+    return r => (r ? r.variant.tag : ${JSON.stringify(units[0].key)}) === type;
+}
+
+function wrap(cb: (r: RegValue) => void, tag: Tag) {
+    return (r: Reg) => {
+        if (!tag(r)) return unreachable();
+        cb(r.variant);
+    };
+}
 
 class Reg {
+    readonly peers: Reg[] = [];
+    ${visit}(cb: (r: Reg) => void) {
+        for (const r of this.peers) cb(r);
+    }
     constructor(readonly classes: Classes, readonly row: Row, readonly variant: RegValue, readonly ${write}: Emit) {}
     ${n.name}(): str { return this.row.names[0]; }
     ${n.category}(): Unit { return this.classes.values.get(this.row.$class)!; }
@@ -85,27 +103,41 @@ class Reg {
     }
 }
 
-export function reg($reg: str, [$class, ...extra]: str[], names: str[], filter?: Reg["${n.validate}"]) {
-    return { $reg, $class, names, extra, filter };
-}
-
 type Classes = ReturnType<typeof ${buckets}>;
-type Row = ReturnType<typeof reg>;
+type Row = { $reg: str; $class: str; extra: str[]; names: str[]; filter?: Reg["${n.validate}"]; prefix?: str };
+type Data = [str[] | str, str[]];
 
 export function write_name(this: Reg, out: fmt.Write) {
+    if (this.row.prefix) {
+        const result = out.write_str(this.row.prefix);
+        if (!result.ok) return result;
+    }
     return out.write_str(this.${n.name}());
 }
 
 type Emit = (out: fmt.Write, a: ${n.Arch}, m: Option<char>) => fmt.Result;
 
 export function ${id}(
-    $arch_regclass: Classes, $regs: Row[], $errors: [str[], str][] = [], methods?: { ${write}: Emit }
+    $arch_regclass: Classes, $regs: Record<str, Data>, $errors: [str[], str][] = [],
+    methods?: { impl: str; prefix?: str; ${write}: Emit; ${visit}?: Map<str, str[]> },
+    filters = new Map<str, Reg["${n.validate}"]>(),
 ) {
     const values = new Map<str, Reg>(), names = new Map<str, Reg>();
-    for (const row of $regs) {
-        const value = new RegValue($arch_regclass, row, methods!.${write}).v0;
+    for (const [$reg, [$classes, labels]] of Object.entries($regs)) {
+        const keys = typeof $classes === "string" ? [$classes] : Array.from($classes);
+        const $class = keys[0], extra = keys.slice(1);
+        const row = { $reg, $class, extra, names: Array.from(labels), filter: filters.get($reg), prefix: methods?.prefix };
+        const value = new RegValue(methods!.impl, $arch_regclass, row, methods!.${write}).v0;
         values.set(row.$reg, value);
         for (const name of row.names) names.set(name, value);
+    }
+    const peers = methods?.${visit} ?? new Map<str, str[]>();
+    for (const r of values.values()) {
+        const links = peers.get(r.row.$reg);
+        if (links) {
+            const keys = [...links];
+            for (const key of keys) r.peers.push(values.get(key)!);
+        } else r.peers.push(r);
     }
     function ${n.parse}(name: str): Result<Reg, $static<str>> {
         const $reg = names.get(name);

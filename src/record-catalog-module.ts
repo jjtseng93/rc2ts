@@ -1,7 +1,8 @@
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {catalogInput,catalogRules,type Catalog} from "./record-catalog";
+import {callbacks,visitGroups} from "./record-callbacks";
 import {catalogProjection,type CatalogProjection} from "./record-catalog-projection";
-import {indent} from "./record-code";
+import {indent,stringToken} from "./record-code";
 import type {Delegate} from "./record-delegates";
 import {memberName,typeName} from "./record-fields";
 import type {RecordIndex,RecordScope} from "./record-index";
@@ -81,8 +82,11 @@ function typedRows(scope:RecordScope,g:CatalogProjection,macro:Macro,input:Row){
     if(fields[1].join("")!=="None"){
       const feature=shape(fields[1],"Some(rustc_span::sym::@feature)");
       const value=feature&&scope.find(["rustc_span","sym",feature.feature])?.symbolValue;
-      if(!value||value==="_"||!identifierToken(value))throw SyntaxError("unsupported table feature");
-      key=memberName(value);
+      // A Rust symbol's text can contain punctuation absent from its
+      // identifier. Integer property names would reorder the table in JS.
+      if(!value||value==="_"||value==="__proto__"||/^(0|[1-9][0-9]*)$/.test(value))
+        throw SyntaxError("unsupported table feature");
+      key=identifierToken(value)?memberName(value):JSON.stringify(value);
     }
     if(rows.has(key)&&last!==key)throw SyntaxError("non-contiguous feature "+key);
     const values=rows.get(key)??[];
@@ -105,14 +109,20 @@ function slices(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,body
     }
     body=[...simple,"}"];
   }
-  const arms=receiverMatch(body);
+  const arms=receiverMatch(body,"unit-alternatives");
   if(!arms||arms.size!==c.classes.length)throw SyntaxError("expected an exhaustive type table");
   const cases:string[]=[];
   for(const [id,{expr,local}] of arms){
-    if(!c.classes.includes(id)||local||expr[0]!==macro.name||expr[1]!=="!"||expr[2]!=="{"||groupEnd(expr,2)!==expr.length)
+    if(!c.classes.includes(id)||local)throw SyntaxError("invalid table class "+id);
+    const key=c.entries.length?"["+id+"]":JSON.stringify(id);
+    if(expr.join("")==="&[]"){
+      cases.push(key+": [],");
+      continue;
+    }
+    if(expr[0]!==macro.name||expr[1]!=="!"||expr[2]!=="{"||groupEnd(expr,2)!==expr.length)
       throw SyntaxError("unsupported table arm "+id);
     const types=typedRows(scope,g,macro,expr.slice(3,-1));
-    cases.push(JSON.stringify(id)+": "+types+",");
+    cases.push(key+": "+types+",");
   }
   return "{\n"+indent(cases.join("\n"))+"\n}";
 }
@@ -146,13 +156,50 @@ function member(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,row:
     case "pairs":
       if(out!=="&'static[("+g.n.Value+",Option<Symbol>)]")throw SyntaxError("expected static paired slice");
       return method("cases","$static<[["+g.n.Value+", Option<Symbol>]]>",slices(scope,g,c,macro,body,ids));
-    case "write":
-      if(out!=="fmt::Result"||!shape(body,"@out.write_str(self.@name())",{out:ids[0],name:g.n.name}))
-        throw SyntaxError("unsupported formatting body");
-      return h.name+": write_name satisfies "+signature(decl.result)+",";
+    case "write":{
+      if(out!=="fmt::Result")throw SyntaxError("unsupported format result");
+      const names={out:ids[0],name:g.n.name};
+      const emit=h.name+": write_name satisfies "+signature(decl.result)+",";
+      if(shape(body,"@out.write_str(self.@name())",names))return emit;
+      const pattern=body[5]&&stringToken(body[5]);
+      if(pattern&&/^[^{}]*\{\}$/.test(pattern)&&scope.prelude("write")&&
+         shape(body.toSpliced(5,1,"pattern"),"write!(@out,pattern,self.@name())",names))
+        return "prefix: "+JSON.stringify(pattern.slice(0,-2))+",\n"+emit;
+      throw SyntaxError("unsupported formatting body");
+    }
     default:throw SyntaxError("unimplemented catalogue method "+h.name);
   }
 }
+function callbackTable(c:Catalog,row:Row){
+  const program=callbacks(row,c.item,c.entries.map(e=>e.id));
+  const {name,local,captures}=program;
+  const groups=visitGroups(program);
+  const pairs=groups.length===1&&groups[0].positions.length===2;
+  if(["Map","Object","Record","links","rows"].includes(local))
+    throw SyntaxError("conflicting local rule name "+local);
+  const lines=["const links = new Map<string, string[]>();"];
+  for(const {positions,rows} of groups){
+    const slots=captures.length===positions.length?captures.map(typeName):positions.map((_,i)=>"r"+i);
+    if(new Set(slots).size!==slots.length||slots.some(v=>["links","rows","Object"].includes(v)))
+      throw SyntaxError("conflicting callback captures");
+    const source=pairs?"Object.entries(rows)":"[\n"+indent(rows.map(keys=>list(keys)+",").join("\n"))+"\n]";
+    lines.push("for (const ["+slots.join(", ")+"] of "+source+") {");
+    for(const [i,indices] of positions.entries())
+      lines.push("    links.set("+slots[i]+", ["+indices.map(j=>slots[j]).join(", ")+"]);");
+    lines.push("}");
+  }
+  lines.push("return links;");
+  // A two-column invocation can keep the original key: value spelling.
+  // The rule is called once, and each receiver keeps its ordered results.
+  if(pairs){
+    const entries=groups[0].rows.map(([key,value])=>memberName(key)+": "+JSON.stringify(value));
+    const body="function "+local+"(rows: Record<string, string>) {\n"+indent(lines.join("\n"))+"\n}\n"+
+      "return "+local+"({\n"+indent(entries.join(",\n"))+"\n});";
+    return name+": (function() {\n"+indent(body)+"\n})(),";
+  }
+  return name+": (function "+local+"() {\n"+indent(lines.join("\n"))+"\n})(),";
+}
+
 function implementation(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,block:Block,category:boolean){
   const delegates=category?g.bucket:g.item;
   const route=delegates.routes.get(c.tag);
@@ -160,13 +207,15 @@ function implementation(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Ma
     throw SyntaxError("inconsistent catalogue payload "+block.id);
   const required=new Map<string,Delegate>();
   for(const d of delegates.methods.values()){
-    if(category?["pairs","chars","default","info","suggest"].includes(d.kind):d.kind==="write")required.set(d.id,d);
+    if(category?["pairs","chars","default","info","suggest"].includes(d.kind):
+        d.kind==="write"||d.kind==="visit"&&d.arities.has(c.tag))required.set(d.id,d);
   }
   const rendered:string[]=[];
+  if(!category)rendered.push("impl: "+JSON.stringify(c.item)+",");
   for(const [id,row] of methodRows(block.body)){
     const d=required.get(id);
     if(!d)throw SyntaxError("unsupported payload method "+id);
-    rendered.push(member(scope,g,c,macro,row,d));
+    rendered.push(d.kind==="visit"?callbackTable(c,row):member(scope,g,c,macro,row,d));
     required.delete(id);
   }
   if(required.size)throw SyntaxError("missing payload method "+[...required.keys()][0]);
@@ -193,7 +242,8 @@ function entries(call:Call,c:Catalog){
   for(const e of c.entries){
     if(e.filters.length)throw SyntaxError("untranslated catalogue filter "+e.filters[0]);
     if(call.body[cursor]!==e.id)throw SyntaxError("catalogue row position");
-    rows.push(...before(cursor),"reg("+JSON.stringify(e.id)+", "+list(e.classes)+", "+list(e.names)+"),");
+    const classes=e.classes.length===1?e.classes[0]:"["+e.classes.join(", ")+"]";
+    rows.push(...before(cursor),memberName(e.id)+": ["+classes+", "+list(e.names)+"],");
     cursor=groupEnd(call.body,call.body.indexOf("[",cursor))+1;
   }
   for(const [labels,msg] of c.errors){
@@ -202,8 +252,9 @@ function entries(call:Call,c:Catalog){
     cursor=groupEnd(call.body,cursor+3)+3;
   }
   (errors.length?errors:rows).push(...before(call.body.length));
-  function array(input:Row){return input.length?"[\n"+indent(input.join("\n"))+"\n]":"[]";}
-  return array(rows)+(c.entries.length||errors.length?", "+array(errors):"");
+  const data=rows.length?"{\n"+indent(rows.join("\n"))+"\n}":"{}";
+  const diagnostics=errors.length?"[\n"+indent(errors.join("\n"))+"\n]":"[]";
+  return data+(c.entries.length||errors.length?", "+diagnostics:"");
 }
 
 function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:CatalogProjection,c:Catalog,slice:Macro){
@@ -229,13 +280,16 @@ function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:Catal
   const classes=implementation(scope,g,c,slice,p.impls[0],true);
   const methods=withItems?implementation(scope,g,c,slice,p.impls[1],false):undefined;
   const compat=[...(withItems?["fmt"]:[]),"$static","Option","char","Symbol"];
-  const parent=[...original,first.id,"Unit as Self","fixed","chars","cases",slice.name,second.id,...(withItems?["reg","write_name"]:[])];
-  const bound=[...compat,...parent,"Self","Unit",c.bucket,c.item];
+  const parent=[...original,first.id,"Self","fixed","chars","cases",slice.name,second.id,...(withItems?["write_name"]:[])];
+  const names=withItems?c.classes.map(typeName):[];
+  const bound=[...compat,...parent,"Map","Object","Record",...names,c.bucket,c.item];
   if(new Set(bound).size!==bound.length)throw SyntaxError("conflicting catalogue names");
+  const keys=names.length?"["+names.join(", ")+"]":list(c.classes);
   const lines=[...p.header,'import { '+compat.join(", ")+' } from "@rc2ts/compat";',
     'import { '+parent.join(", ")+' } from ".";',"",
     ...first.comments,...Array.from(first.notes.values()).flat(),...p.impls[0].comments,
-    "export const "+c.bucket+" = "+first.id+"("+JSON.stringify(c.tag)+", "+list(c.classes)+", "+classes+");","",
+    ...(names.length?["const "+names.map(id=>id+" = "+JSON.stringify(id)).join(", ")+";"]:[]),
+    "export const "+c.bucket+" = "+first.id+"("+JSON.stringify(c.tag)+", "+JSON.stringify(c.bucket)+", "+keys+", "+classes+");","",
     ...second.comments,...(p.impls[1]?.comments??[]),
     "export const "+c.item+" = "+second.id+"("+c.bucket+", "+entries(second,c)+(methods?", "+methods:"")+");",
     ...p.footer];

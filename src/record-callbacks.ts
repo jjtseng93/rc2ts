@@ -103,7 +103,9 @@ export function callbacks(row:Row,payload:string,variants:string[]){
     for(const {arms} of passes)steps.push(...arms.find(a=>a.fallback||a.keys.includes(key))!.visits);
     visits.set(key,steps.map(v=>v==="self"?key:v));
   }
-  return {name:h.name,cb,local,passes,prefix,visits};
+  const captures=rules.length===1?rules[0].pattern.filter((_,i,t)=>
+    t[i-1]==="$"&&t[i+1]===":"&&t[i+2]==="ident"):[];
+  return {name:h.name,cb,local,passes,prefix,visits,captures};
 }
 
 // Factor repeated call sequences by position in a row of macro arguments.

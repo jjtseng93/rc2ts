@@ -17,15 +17,16 @@ interface Methods {
 }
 
 type Make = { [K in keyof Methods]: (key: str) => Methods[K] };
+export type { Unit as Self };
 
 export interface Unit extends Methods {
     name(): rustc_span.Symbol;
     variant: ClassValue;
 }
 
-export function def_reg_class($arch: Kind, $classes: str[], methods: Make) {
+export function def_reg_class($arch: keyof typeof InlineAsmRegClass, tag: str, $classes: str[], methods: Make) {
     const values = new Map<str, Unit>();
-    for (const $class of $classes) values.set($class, new ClassValue($arch, $class, methods).v0!);
+    for (const $class of $classes) values.set($class, new ClassValue(tag, $class, methods).v0!);
 
     function parse(name: rustc_span.Symbol): Result<Unit, $static<[rustc_span.Symbol]>> {
         const value = values.get(name);
@@ -53,18 +54,32 @@ export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
     return () => () => v;
 }
 
-function from(tag: str, r: Unit) {
-    if (r.variant.tag !== tag) throw Error(tag);
+function from(tag: Tag, r: Unit) {
+    if (!tag(r)) return unreachable();
     return r.variant;
 }
 
-function map(r: Option<Unit>, tag: str) {
+function map(r: Option<Unit>, tag: Tag) {
     return r ? from(tag, r) : None;
 }
 
-type Kind = keyof typeof InlineAsmRegClass;
+type Tag = (r: Reg | Unit | null) => bool;
+function tag(type: str): Tag {
+    return r => (r ? r.variant.tag : "Err") === type;
+}
+
+function wrap(cb: (r: RegValue) => void, tag: Tag) {
+    return (r: Reg) => {
+        if (!tag(r)) return unreachable();
+        cb(r.variant);
+    };
+}
 
 class Reg {
+    readonly peers: Reg[] = [];
+    overlapping_regs(cb: (r: Reg) => void) {
+        for (const r of this.peers) cb(r);
+    }
     constructor(readonly classes: Classes, readonly row: Row, readonly variant: RegValue, readonly emit: Emit) {}
     name(): str { return this.row.names[0]; }
     reg_class(): Unit { return this.classes.values.get(this.row.$class)!; }
@@ -81,27 +96,41 @@ class Reg {
     }
 }
 
-export function reg($reg: str, [$class, ...extra]: str[], names: str[], filter?: Reg["validate"]) {
-    return { $reg, $class, names, extra, filter };
-}
-
 type Classes = ReturnType<typeof def_reg_class>;
-type Row = ReturnType<typeof reg>;
+type Row = { $reg: str; $class: str; extra: str[]; names: str[]; filter?: Reg["validate"]; prefix?: str };
+type Data = [str[] | str, str[]];
 
 export function write_name(this: Reg, out: fmt.Write) {
+    if (this.row.prefix) {
+        const result = out.write_str(this.row.prefix);
+        if (!result.ok) return result;
+    }
     return out.write_str(this.name());
 }
 
 type Emit = (out: fmt.Write, a: InlineAsmArch, m: Option<char>) => fmt.Result;
 
 export function def_regs(
-    $arch_regclass: Classes, $regs: Row[], $errors: [str[], str][] = [], methods?: { emit: Emit }
+    $arch_regclass: Classes, $regs: Record<str, Data>, $errors: [str[], str][] = [],
+    methods?: { impl: str; prefix?: str; emit: Emit; overlapping_regs?: Map<str, str[]> },
+    filters = new Map<str, Reg["validate"]>(),
 ) {
     const values = new Map<str, Reg>(), names = new Map<str, Reg>();
-    for (const row of $regs) {
-        const value = new RegValue($arch_regclass, row, methods!.emit).v0;
+    for (const [$reg, [$classes, labels]] of Object.entries($regs)) {
+        const keys = typeof $classes === "string" ? [$classes] : Array.from($classes);
+        const $class = keys[0], extra = keys.slice(1);
+        const row = { $reg, $class, extra, names: Array.from(labels), filter: filters.get($reg), prefix: methods?.prefix };
+        const value = new RegValue(methods!.impl, $arch_regclass, row, methods!.emit).v0;
         values.set(row.$reg, value);
         for (const name of row.names) names.set(name, value);
+    }
+    const peers = methods?.overlapping_regs ?? new Map<str, str[]>();
+    for (const r of values.values()) {
+        const links = peers.get(r.row.$reg);
+        if (links) {
+            const keys = [...links];
+            for (const key of keys) r.peers.push(values.get(key)!);
+        } else r.peers.push(r);
     }
     function parse(name: str): Result<Reg, $static<str>> {
         const $reg = names.get(name);
@@ -181,157 +210,174 @@ export enum InlineAsmArch {
 }
 
 export const InlineAsmReg = {
-    X86: "X86InlineAsmReg",
-    Arm: "ArmInlineAsmReg",
-    Amdgpu: "AmdgpuInlineAsmReg",
-    AArch64: "AArch64InlineAsmReg",
-    RiscV: "RiscVInlineAsmReg",
-    Nvptx: "NvptxInlineAsmReg",
-    PowerPC: "PowerPCInlineAsmReg",
-    Hexagon: "HexagonInlineAsmReg",
-    LoongArch: "LoongArchInlineAsmReg",
-    Mips: "MipsInlineAsmReg",
-    S390x: "S390xInlineAsmReg",
-    Sparc: "SparcInlineAsmReg",
-    SpirV: "SpirVInlineAsmReg",
-    Wasm: "WasmInlineAsmReg",
-    Xtensa: "XtensaInlineAsmReg",
-    Bpf: "BpfInlineAsmReg",
-    Avr: "AvrInlineAsmReg",
-    Msp430: "Msp430InlineAsmReg",
-    M68k: "M68kInlineAsmReg",
-    CSKY: "CSKYInlineAsmReg",
-    Err: "Err",
+    X86: tag("X86InlineAsmReg"),
+    Arm: tag("ArmInlineAsmReg"),
+    Amdgpu: tag("AmdgpuInlineAsmReg"),
+    AArch64: tag("AArch64InlineAsmReg"),
+    RiscV: tag("RiscVInlineAsmReg"),
+    Nvptx: tag("NvptxInlineAsmReg"),
+    PowerPC: tag("PowerPCInlineAsmReg"),
+    Hexagon: tag("HexagonInlineAsmReg"),
+    LoongArch: tag("LoongArchInlineAsmReg"),
+    Mips: tag("MipsInlineAsmReg"),
+    S390x: tag("S390xInlineAsmReg"),
+    Sparc: tag("SparcInlineAsmReg"),
+    SpirV: tag("SpirVInlineAsmReg"),
+    Wasm: tag("WasmInlineAsmReg"),
+    Xtensa: tag("XtensaInlineAsmReg"),
+    Bpf: tag("BpfInlineAsmReg"),
+    Avr: tag("AvrInlineAsmReg"),
+    Msp430: tag("Msp430InlineAsmReg"),
+    M68k: tag("M68kInlineAsmReg"),
+    CSKY: tag("CSKYInlineAsmReg"),
+    Err: tag("Err"),
 } as const;
-const regTags = new Map(Object.entries(InlineAsmReg));
 export type InlineAsmReg = RegValue;
 class RegValue {
-    readonly tag;
     readonly v0;
-    constructor(c: Classes, row: Row, emit: Emit) {
+    constructor(readonly tag: str, c: Classes, row: Row, emit: Emit) {
         this.v0 = new Reg(c, row, this, emit);
-        this.tag = regTags.get(c.$arch)!;
     }
     name(): Cow<$static<str>> {
-        const Self = InlineAsmReg, r = this.v0, k = this.tag;
-        return Self.X86 === k ? r.name() :
-            Self.Arm === k ? r.name() :
-            Self.AArch64 === k ? r.name() :
-            Self.Amdgpu === k ? r.name() :
-            Self.RiscV === k ? r.name() :
-            Self.PowerPC === k ? r.name() :
-            Self.Hexagon === k ? r.name() :
-            Self.LoongArch === k ? r.name() :
-            Self.Mips === k ? r.name() :
-            Self.S390x === k ? r.name() :
-            Self.Sparc === k ? r.name() :
-            Self.Xtensa === k ? r.name() :
-            Self.Bpf === k ? r.name() :
-            Self.Avr === k ? r.name() :
-            Self.Msp430 === k ? r.name() :
-            Self.M68k === k ? r.name() :
-            Self.CSKY === k ? r.name() :
-            Self.Err === k ? "<reg>" :
+        const Self = InlineAsmReg, r = this.v0;
+        return Self.X86(r) ? r.name() :
+            Self.Arm(r) ? r.name() :
+            Self.AArch64(r) ? r.name() :
+            Self.Amdgpu(r) ? r.name() :
+            Self.RiscV(r) ? r.name() :
+            Self.PowerPC(r) ? r.name() :
+            Self.Hexagon(r) ? r.name() :
+            Self.LoongArch(r) ? r.name() :
+            Self.Mips(r) ? r.name() :
+            Self.S390x(r) ? r.name() :
+            Self.Sparc(r) ? r.name() :
+            Self.Xtensa(r) ? r.name() :
+            Self.Bpf(r) ? r.name() :
+            Self.Avr(r) ? r.name() :
+            Self.Msp430(r) ? r.name() :
+            Self.M68k(r) ? r.name() :
+            Self.CSKY(r) ? r.name() :
+            Self.Err(r) ? "<reg>" :
             unreachable();
     }
     reg_class(): InlineAsmRegClass {
-        const Self = InlineAsmReg, r = this.v0, k = this.tag;
-        return Self.X86 === k ? from(InlineAsmRegClass.X86, r.reg_class()) :
-            Self.Arm === k ? from(InlineAsmRegClass.Arm, r.reg_class()) :
-            Self.AArch64 === k ? from(InlineAsmRegClass.AArch64, r.reg_class()) :
-            Self.Amdgpu === k ? from(InlineAsmRegClass.Amdgpu, r.reg_class()) :
-            Self.RiscV === k ? from(InlineAsmRegClass.RiscV, r.reg_class()) :
-            Self.PowerPC === k ? from(InlineAsmRegClass.PowerPC, r.reg_class()) :
-            Self.Hexagon === k ? from(InlineAsmRegClass.Hexagon, r.reg_class()) :
-            Self.LoongArch === k ? from(InlineAsmRegClass.LoongArch, r.reg_class()) :
-            Self.Mips === k ? from(InlineAsmRegClass.Mips, r.reg_class()) :
-            Self.S390x === k ? from(InlineAsmRegClass.S390x, r.reg_class()) :
-            Self.Sparc === k ? from(InlineAsmRegClass.Sparc, r.reg_class()) :
-            Self.Xtensa === k ? from(InlineAsmRegClass.Xtensa, r.reg_class()) :
-            Self.Bpf === k ? from(InlineAsmRegClass.Bpf, r.reg_class()) :
-            Self.Avr === k ? from(InlineAsmRegClass.Avr, r.reg_class()) :
-            Self.Msp430 === k ? from(InlineAsmRegClass.Msp430, r.reg_class()) :
-            Self.M68k === k ? from(InlineAsmRegClass.M68k, r.reg_class()) :
-            Self.CSKY === k ? from(InlineAsmRegClass.CSKY, r.reg_class()) :
-            Self.Err === k ? new ClassValue("Err") :
+        const Self = InlineAsmReg, r = this.v0;
+        return Self.X86(r) ? from(InlineAsmRegClass.X86, r.reg_class()) :
+            Self.Arm(r) ? from(InlineAsmRegClass.Arm, r.reg_class()) :
+            Self.AArch64(r) ? from(InlineAsmRegClass.AArch64, r.reg_class()) :
+            Self.Amdgpu(r) ? from(InlineAsmRegClass.Amdgpu, r.reg_class()) :
+            Self.RiscV(r) ? from(InlineAsmRegClass.RiscV, r.reg_class()) :
+            Self.PowerPC(r) ? from(InlineAsmRegClass.PowerPC, r.reg_class()) :
+            Self.Hexagon(r) ? from(InlineAsmRegClass.Hexagon, r.reg_class()) :
+            Self.LoongArch(r) ? from(InlineAsmRegClass.LoongArch, r.reg_class()) :
+            Self.Mips(r) ? from(InlineAsmRegClass.Mips, r.reg_class()) :
+            Self.S390x(r) ? from(InlineAsmRegClass.S390x, r.reg_class()) :
+            Self.Sparc(r) ? from(InlineAsmRegClass.Sparc, r.reg_class()) :
+            Self.Xtensa(r) ? from(InlineAsmRegClass.Xtensa, r.reg_class()) :
+            Self.Bpf(r) ? from(InlineAsmRegClass.Bpf, r.reg_class()) :
+            Self.Avr(r) ? from(InlineAsmRegClass.Avr, r.reg_class()) :
+            Self.Msp430(r) ? from(InlineAsmRegClass.Msp430, r.reg_class()) :
+            Self.M68k(r) ? from(InlineAsmRegClass.M68k, r.reg_class()) :
+            Self.CSKY(r) ? from(InlineAsmRegClass.CSKY, r.reg_class()) :
+            Self.Err(r) ? new ClassValue("Err") :
             unreachable();
     }
     validate(arch: InlineAsmArch, reloc_model: RelocModel, target_features: FxIndexSet<Symbol>, target: Target, is_clobber: bool): Result<void, str> {
-        const Self = InlineAsmReg, r = this.v0, k = this.tag;
-        return Self.X86 === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Arm === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.AArch64 === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Amdgpu === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.RiscV === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.PowerPC === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Hexagon === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.LoongArch === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Mips === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.S390x === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Sparc === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Bpf === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Avr === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Xtensa === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Msp430 === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.M68k === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.CSKY === k ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
-            Self.Err === k ? unreachable() :
+        const Self = InlineAsmReg, r = this.v0;
+        return Self.X86(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Arm(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.AArch64(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Amdgpu(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.RiscV(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.PowerPC(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Hexagon(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.LoongArch(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Mips(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.S390x(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Sparc(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Bpf(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Avr(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Xtensa(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Msp430(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.M68k(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.CSKY(r) ? r.validate(arch, reloc_model, target_features, target, is_clobber) :
+            Self.Err(r) ? unreachable() :
             unreachable();
     }
     emit(out: fmt.Write, arch: InlineAsmArch, modifier: Option<char>): fmt.Result {
-        const Self = InlineAsmReg, r = this.v0, k = this.tag;
-        return Self.X86 === k ? r.emit(out, arch, modifier) :
-            Self.Arm === k ? r.emit(out, arch, modifier) :
-            Self.AArch64 === k ? r.emit(out, arch, modifier) :
-            Self.Amdgpu === k ? r.emit(out, arch, modifier) :
-            Self.RiscV === k ? r.emit(out, arch, modifier) :
-            Self.PowerPC === k ? r.emit(out, arch, modifier) :
-            Self.Hexagon === k ? r.emit(out, arch, modifier) :
-            Self.LoongArch === k ? r.emit(out, arch, modifier) :
-            Self.Mips === k ? r.emit(out, arch, modifier) :
-            Self.S390x === k ? r.emit(out, arch, modifier) :
-            Self.Sparc === k ? r.emit(out, arch, modifier) :
-            Self.Xtensa === k ? r.emit(out, arch, modifier) :
-            Self.Bpf === k ? r.emit(out, arch, modifier) :
-            Self.Avr === k ? r.emit(out, arch, modifier) :
-            Self.Msp430 === k ? r.emit(out, arch, modifier) :
-            Self.M68k === k ? r.emit(out, arch, modifier) :
-            Self.CSKY === k ? r.emit(out, arch, modifier) :
-            Self.Err === k ? unreachable("Use of InlineAsmReg::Err") :
+        const Self = InlineAsmReg, r = this.v0;
+        return Self.X86(r) ? r.emit(out, arch, modifier) :
+            Self.Arm(r) ? r.emit(out, arch, modifier) :
+            Self.AArch64(r) ? r.emit(out, arch, modifier) :
+            Self.Amdgpu(r) ? r.emit(out, arch, modifier) :
+            Self.RiscV(r) ? r.emit(out, arch, modifier) :
+            Self.PowerPC(r) ? r.emit(out, arch, modifier) :
+            Self.Hexagon(r) ? r.emit(out, arch, modifier) :
+            Self.LoongArch(r) ? r.emit(out, arch, modifier) :
+            Self.Mips(r) ? r.emit(out, arch, modifier) :
+            Self.S390x(r) ? r.emit(out, arch, modifier) :
+            Self.Sparc(r) ? r.emit(out, arch, modifier) :
+            Self.Xtensa(r) ? r.emit(out, arch, modifier) :
+            Self.Bpf(r) ? r.emit(out, arch, modifier) :
+            Self.Avr(r) ? r.emit(out, arch, modifier) :
+            Self.Msp430(r) ? r.emit(out, arch, modifier) :
+            Self.M68k(r) ? r.emit(out, arch, modifier) :
+            Self.CSKY(r) ? r.emit(out, arch, modifier) :
+            Self.Err(r) ? unreachable("Use of InlineAsmReg::Err") :
+            unreachable();
+    }
+    overlapping_regs(cb: (r: InlineAsmReg) => void): void {
+        const Self = InlineAsmReg, r = this.v0;
+        return Self.X86(r) ? r.overlapping_regs(wrap(cb, Self.X86)) :
+            Self.Arm(r) ? r.overlapping_regs(wrap(cb, Self.Arm)) :
+            Self.AArch64(r) ? cb(this) :
+            Self.Amdgpu(r) ? r.overlapping_regs(wrap(cb, Self.Amdgpu)) :
+            Self.RiscV(r) ? cb(this) :
+            Self.PowerPC(r) ? r.overlapping_regs(wrap(cb, Self.PowerPC)) :
+            Self.Hexagon(r) ? r.overlapping_regs(wrap(cb, Self.Hexagon)) :
+            Self.LoongArch(r) ? r.overlapping_regs(wrap(cb, Self.LoongArch)) :
+            Self.Mips(r) ? r.overlapping_regs(wrap(cb, Self.Mips)) :
+            Self.S390x(r) ? r.overlapping_regs(wrap(cb, Self.S390x)) :
+            Self.Sparc(r) ? r.overlapping_regs(wrap(cb, Self.Sparc)) :
+            Self.Xtensa(r) ? cb(this) :
+            Self.Bpf(r) ? r.overlapping_regs(wrap(cb, Self.Bpf)) :
+            Self.Avr(r) ? r.overlapping_regs(wrap(cb, Self.Avr)) :
+            Self.Msp430(r) ? cb(this) :
+            Self.M68k(r) ? cb(this) :
+            Self.CSKY(r) ? cb(this) :
+            Self.Err(r) ? unreachable("Use of InlineAsmReg::Err") :
             unreachable();
     }
 }
 
 export const InlineAsmRegClass = {
-    X86: "X86InlineAsmRegClass",
-    Arm: "ArmInlineAsmRegClass",
-    AArch64: "AArch64InlineAsmRegClass",
-    Amdgpu: "AmdgpuInlineAsmRegClass",
-    RiscV: "RiscVInlineAsmRegClass",
-    Nvptx: "NvptxInlineAsmRegClass",
-    PowerPC: "PowerPCInlineAsmRegClass",
-    Hexagon: "HexagonInlineAsmRegClass",
-    LoongArch: "LoongArchInlineAsmRegClass",
-    Mips: "MipsInlineAsmRegClass",
-    S390x: "S390xInlineAsmRegClass",
-    Sparc: "SparcInlineAsmRegClass",
-    SpirV: "SpirVInlineAsmRegClass",
-    Wasm: "WasmInlineAsmRegClass",
-    Xtensa: "XtensaInlineAsmRegClass",
-    Bpf: "BpfInlineAsmRegClass",
-    Avr: "AvrInlineAsmRegClass",
-    Msp430: "Msp430InlineAsmRegClass",
-    M68k: "M68kInlineAsmRegClass",
-    CSKY: "CSKYInlineAsmRegClass",
-    Err: "Err",
+    X86: tag("X86InlineAsmRegClass"),
+    Arm: tag("ArmInlineAsmRegClass"),
+    AArch64: tag("AArch64InlineAsmRegClass"),
+    Amdgpu: tag("AmdgpuInlineAsmRegClass"),
+    RiscV: tag("RiscVInlineAsmRegClass"),
+    Nvptx: tag("NvptxInlineAsmRegClass"),
+    PowerPC: tag("PowerPCInlineAsmRegClass"),
+    Hexagon: tag("HexagonInlineAsmRegClass"),
+    LoongArch: tag("LoongArchInlineAsmRegClass"),
+    Mips: tag("MipsInlineAsmRegClass"),
+    S390x: tag("S390xInlineAsmRegClass"),
+    Sparc: tag("SparcInlineAsmRegClass"),
+    SpirV: tag("SpirVInlineAsmRegClass"),
+    Wasm: tag("WasmInlineAsmRegClass"),
+    Xtensa: tag("XtensaInlineAsmRegClass"),
+    Bpf: tag("BpfInlineAsmRegClass"),
+    Avr: tag("AvrInlineAsmRegClass"),
+    Msp430: tag("Msp430InlineAsmRegClass"),
+    M68k: tag("M68kInlineAsmRegClass"),
+    CSKY: tag("CSKYInlineAsmRegClass"),
+    Err: tag("Err"),
 } as const;
-const unitTags = new Map(Object.entries(InlineAsmRegClass));
 export type InlineAsmRegClass = ClassValue;
 const Self = InlineAsmRegClass;
 class ClassValue {
-    readonly tag;
     readonly v0;
-    constructor(arch: Kind, id?: str, m?: Make) {
+    constructor(readonly tag: str, id?: str, m?: Make) {
         this.v0 = m ? {
             suggest_class: m.suggest_class(id!),
             suggest_modifier: m.suggest_modifier(id!),
@@ -340,156 +386,155 @@ class ClassValue {
             valid_modifiers: m.valid_modifiers(id!),
             name: () => id!, variant: this,
         } : null;
-        this.tag = unitTags.get(arch)!;
     }
     name(): Symbol {
-        const r = this.v0!, k = this.tag;
-        return Self.X86 === k ? r.name() :
-            Self.Arm === k ? r.name() :
-            Self.AArch64 === k ? r.name() :
-            Self.Amdgpu === k ? r.name() :
-            Self.RiscV === k ? r.name() :
-            Self.Nvptx === k ? r.name() :
-            Self.PowerPC === k ? r.name() :
-            Self.Hexagon === k ? r.name() :
-            Self.LoongArch === k ? r.name() :
-            Self.Mips === k ? r.name() :
-            Self.S390x === k ? r.name() :
-            Self.Sparc === k ? r.name() :
-            Self.SpirV === k ? r.name() :
-            Self.Wasm === k ? r.name() :
-            Self.Xtensa === k ? r.name() :
-            Self.Bpf === k ? r.name() :
-            Self.Avr === k ? r.name() :
-            Self.Msp430 === k ? r.name() :
-            Self.M68k === k ? r.name() :
-            Self.CSKY === k ? r.name() :
-            Self.Err === k ? "reg" :
+        const r = this.v0!;
+        return Self.X86(r) ? r.name() :
+            Self.Arm(r) ? r.name() :
+            Self.AArch64(r) ? r.name() :
+            Self.Amdgpu(r) ? r.name() :
+            Self.RiscV(r) ? r.name() :
+            Self.Nvptx(r) ? r.name() :
+            Self.PowerPC(r) ? r.name() :
+            Self.Hexagon(r) ? r.name() :
+            Self.LoongArch(r) ? r.name() :
+            Self.Mips(r) ? r.name() :
+            Self.S390x(r) ? r.name() :
+            Self.Sparc(r) ? r.name() :
+            Self.SpirV(r) ? r.name() :
+            Self.Wasm(r) ? r.name() :
+            Self.Xtensa(r) ? r.name() :
+            Self.Bpf(r) ? r.name() :
+            Self.Avr(r) ? r.name() :
+            Self.Msp430(r) ? r.name() :
+            Self.M68k(r) ? r.name() :
+            Self.CSKY(r) ? r.name() :
+            Self.Err(r) ? "reg" :
             unreachable();
     }
     suggest_class(arch: InlineAsmArch, ty: InlineAsmType): Option<InlineAsmRegClass> {
-        const r = this.v0!, k = this.tag;
-        return Self.X86 === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.X86) :
-            Self.Arm === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Arm) :
-            Self.AArch64 === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.AArch64) :
-            Self.Amdgpu === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Amdgpu) :
-            Self.RiscV === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.RiscV) :
-            Self.Nvptx === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Nvptx) :
-            Self.PowerPC === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.PowerPC) :
-            Self.Hexagon === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Hexagon) :
-            Self.LoongArch === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.LoongArch) :
-            Self.Mips === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Mips) :
-            Self.S390x === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.S390x) :
-            Self.Sparc === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Sparc) :
-            Self.SpirV === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.SpirV) :
-            Self.Wasm === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Wasm) :
-            Self.Xtensa === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Xtensa) :
-            Self.Bpf === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Bpf) :
-            Self.Avr === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Avr) :
-            Self.Msp430 === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Msp430) :
-            Self.M68k === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.M68k) :
-            Self.CSKY === k ? map(r.suggest_class(arch, ty), InlineAsmRegClass.CSKY) :
-            Self.Err === k ? unreachable("Use of InlineAsmRegClass::Err") :
+        const r = this.v0!;
+        return Self.X86(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.X86) :
+            Self.Arm(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Arm) :
+            Self.AArch64(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.AArch64) :
+            Self.Amdgpu(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Amdgpu) :
+            Self.RiscV(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.RiscV) :
+            Self.Nvptx(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Nvptx) :
+            Self.PowerPC(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.PowerPC) :
+            Self.Hexagon(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Hexagon) :
+            Self.LoongArch(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.LoongArch) :
+            Self.Mips(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Mips) :
+            Self.S390x(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.S390x) :
+            Self.Sparc(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Sparc) :
+            Self.SpirV(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.SpirV) :
+            Self.Wasm(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Wasm) :
+            Self.Xtensa(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Xtensa) :
+            Self.Bpf(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Bpf) :
+            Self.Avr(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Avr) :
+            Self.Msp430(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.Msp430) :
+            Self.M68k(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.M68k) :
+            Self.CSKY(r) ? map(r.suggest_class(arch, ty), InlineAsmRegClass.CSKY) :
+            Self.Err(r) ? unreachable("Use of InlineAsmRegClass::Err") :
             unreachable();
     }
     suggest_modifier(arch: InlineAsmArch, ty: InlineAsmType): Option<ModifierInfo> {
-        const r = this.v0!, k = this.tag;
-        return Self.X86 === k ? r.suggest_modifier(arch, ty) :
-            Self.Arm === k ? r.suggest_modifier(arch, ty) :
-            Self.AArch64 === k ? r.suggest_modifier(arch, ty) :
-            Self.Amdgpu === k ? r.suggest_modifier(arch, ty) :
-            Self.RiscV === k ? r.suggest_modifier(arch, ty) :
-            Self.Nvptx === k ? r.suggest_modifier(arch, ty) :
-            Self.PowerPC === k ? r.suggest_modifier(arch, ty) :
-            Self.Hexagon === k ? r.suggest_modifier(arch, ty) :
-            Self.LoongArch === k ? r.suggest_modifier(arch, ty) :
-            Self.Mips === k ? r.suggest_modifier(arch, ty) :
-            Self.S390x === k ? r.suggest_modifier(arch, ty) :
-            Self.Sparc === k ? r.suggest_modifier(arch, ty) :
-            Self.SpirV === k ? r.suggest_modifier(arch, ty) :
-            Self.Wasm === k ? r.suggest_modifier(arch, ty) :
-            Self.Xtensa === k ? r.suggest_modifier(arch, ty) :
-            Self.Bpf === k ? r.suggest_modifier(arch, ty) :
-            Self.Avr === k ? r.suggest_modifier(arch, ty) :
-            Self.Msp430 === k ? r.suggest_modifier(arch, ty) :
-            Self.M68k === k ? r.suggest_modifier(arch, ty) :
-            Self.CSKY === k ? r.suggest_modifier(arch, ty) :
-            Self.Err === k ? unreachable("Use of InlineAsmRegClass::Err") :
+        const r = this.v0!;
+        return Self.X86(r) ? r.suggest_modifier(arch, ty) :
+            Self.Arm(r) ? r.suggest_modifier(arch, ty) :
+            Self.AArch64(r) ? r.suggest_modifier(arch, ty) :
+            Self.Amdgpu(r) ? r.suggest_modifier(arch, ty) :
+            Self.RiscV(r) ? r.suggest_modifier(arch, ty) :
+            Self.Nvptx(r) ? r.suggest_modifier(arch, ty) :
+            Self.PowerPC(r) ? r.suggest_modifier(arch, ty) :
+            Self.Hexagon(r) ? r.suggest_modifier(arch, ty) :
+            Self.LoongArch(r) ? r.suggest_modifier(arch, ty) :
+            Self.Mips(r) ? r.suggest_modifier(arch, ty) :
+            Self.S390x(r) ? r.suggest_modifier(arch, ty) :
+            Self.Sparc(r) ? r.suggest_modifier(arch, ty) :
+            Self.SpirV(r) ? r.suggest_modifier(arch, ty) :
+            Self.Wasm(r) ? r.suggest_modifier(arch, ty) :
+            Self.Xtensa(r) ? r.suggest_modifier(arch, ty) :
+            Self.Bpf(r) ? r.suggest_modifier(arch, ty) :
+            Self.Avr(r) ? r.suggest_modifier(arch, ty) :
+            Self.Msp430(r) ? r.suggest_modifier(arch, ty) :
+            Self.M68k(r) ? r.suggest_modifier(arch, ty) :
+            Self.CSKY(r) ? r.suggest_modifier(arch, ty) :
+            Self.Err(r) ? unreachable("Use of InlineAsmRegClass::Err") :
             unreachable();
     }
     default_modifier(arch: InlineAsmArch): Option<ModifierInfo> {
-        const r = this.v0!, k = this.tag;
-        return Self.X86 === k ? r.default_modifier(arch) :
-            Self.Arm === k ? r.default_modifier(arch) :
-            Self.AArch64 === k ? r.default_modifier(arch) :
-            Self.Amdgpu === k ? r.default_modifier(arch) :
-            Self.RiscV === k ? r.default_modifier(arch) :
-            Self.Nvptx === k ? r.default_modifier(arch) :
-            Self.PowerPC === k ? r.default_modifier(arch) :
-            Self.Hexagon === k ? r.default_modifier(arch) :
-            Self.LoongArch === k ? r.default_modifier(arch) :
-            Self.Mips === k ? r.default_modifier(arch) :
-            Self.S390x === k ? r.default_modifier(arch) :
-            Self.Sparc === k ? r.default_modifier(arch) :
-            Self.SpirV === k ? r.default_modifier(arch) :
-            Self.Wasm === k ? r.default_modifier(arch) :
-            Self.Xtensa === k ? r.default_modifier(arch) :
-            Self.Bpf === k ? r.default_modifier(arch) :
-            Self.Avr === k ? r.default_modifier(arch) :
-            Self.Msp430 === k ? r.default_modifier(arch) :
-            Self.M68k === k ? r.default_modifier(arch) :
-            Self.CSKY === k ? r.default_modifier(arch) :
-            Self.Err === k ? unreachable("Use of InlineAsmRegClass::Err") :
+        const r = this.v0!;
+        return Self.X86(r) ? r.default_modifier(arch) :
+            Self.Arm(r) ? r.default_modifier(arch) :
+            Self.AArch64(r) ? r.default_modifier(arch) :
+            Self.Amdgpu(r) ? r.default_modifier(arch) :
+            Self.RiscV(r) ? r.default_modifier(arch) :
+            Self.Nvptx(r) ? r.default_modifier(arch) :
+            Self.PowerPC(r) ? r.default_modifier(arch) :
+            Self.Hexagon(r) ? r.default_modifier(arch) :
+            Self.LoongArch(r) ? r.default_modifier(arch) :
+            Self.Mips(r) ? r.default_modifier(arch) :
+            Self.S390x(r) ? r.default_modifier(arch) :
+            Self.Sparc(r) ? r.default_modifier(arch) :
+            Self.SpirV(r) ? r.default_modifier(arch) :
+            Self.Wasm(r) ? r.default_modifier(arch) :
+            Self.Xtensa(r) ? r.default_modifier(arch) :
+            Self.Bpf(r) ? r.default_modifier(arch) :
+            Self.Avr(r) ? r.default_modifier(arch) :
+            Self.Msp430(r) ? r.default_modifier(arch) :
+            Self.M68k(r) ? r.default_modifier(arch) :
+            Self.CSKY(r) ? r.default_modifier(arch) :
+            Self.Err(r) ? unreachable("Use of InlineAsmRegClass::Err") :
             unreachable();
     }
     supported_types(arch: InlineAsmArch, allow_experimental_reg: bool): Cow<$static<[[InlineAsmType, Option<Symbol>]]>> {
-        const r = this.v0!, k = this.tag;
-        return Self.X86 === k ? r.supported_types(arch, allow_experimental_reg) :
-            Self.Arm === k ? r.supported_types(arch) :
-            Self.AArch64 === k ? r.supported_types(arch, allow_experimental_reg) :
-            Self.Amdgpu === k ? r.supported_types(arch) :
-            Self.RiscV === k ? r.supported_types(arch) :
-            Self.Nvptx === k ? r.supported_types(arch) :
-            Self.PowerPC === k ? r.supported_types(arch) :
-            Self.Hexagon === k ? r.supported_types(arch) :
-            Self.LoongArch === k ? r.supported_types(arch, allow_experimental_reg) :
-            Self.Mips === k ? r.supported_types(arch) :
-            Self.S390x === k ? r.supported_types(arch) :
-            Self.Sparc === k ? r.supported_types(arch) :
-            Self.SpirV === k ? r.supported_types(arch) :
-            Self.Wasm === k ? r.supported_types(arch) :
-            Self.Xtensa === k ? r.supported_types(arch) :
-            Self.Bpf === k ? r.supported_types(arch) :
-            Self.Avr === k ? r.supported_types(arch) :
-            Self.Msp430 === k ? r.supported_types(arch) :
-            Self.M68k === k ? r.supported_types(arch) :
-            Self.CSKY === k ? r.supported_types(arch) :
-            Self.Err === k ? unreachable("Use of InlineAsmRegClass::Err") :
+        const r = this.v0!;
+        return Self.X86(r) ? r.supported_types(arch, allow_experimental_reg) :
+            Self.Arm(r) ? r.supported_types(arch) :
+            Self.AArch64(r) ? r.supported_types(arch, allow_experimental_reg) :
+            Self.Amdgpu(r) ? r.supported_types(arch) :
+            Self.RiscV(r) ? r.supported_types(arch) :
+            Self.Nvptx(r) ? r.supported_types(arch) :
+            Self.PowerPC(r) ? r.supported_types(arch) :
+            Self.Hexagon(r) ? r.supported_types(arch) :
+            Self.LoongArch(r) ? r.supported_types(arch, allow_experimental_reg) :
+            Self.Mips(r) ? r.supported_types(arch) :
+            Self.S390x(r) ? r.supported_types(arch) :
+            Self.Sparc(r) ? r.supported_types(arch) :
+            Self.SpirV(r) ? r.supported_types(arch) :
+            Self.Wasm(r) ? r.supported_types(arch) :
+            Self.Xtensa(r) ? r.supported_types(arch) :
+            Self.Bpf(r) ? r.supported_types(arch) :
+            Self.Avr(r) ? r.supported_types(arch) :
+            Self.Msp430(r) ? r.supported_types(arch) :
+            Self.M68k(r) ? r.supported_types(arch) :
+            Self.CSKY(r) ? r.supported_types(arch) :
+            Self.Err(r) ? unreachable("Use of InlineAsmRegClass::Err") :
             unreachable();
     }
     valid_modifiers(arch: InlineAsmArch, allow_experimental_reg: bool): $static<[char]> {
-        const r = this.v0!, k = this.tag;
-        return Self.X86 === k ? r.valid_modifiers(arch) :
-            Self.Arm === k ? r.valid_modifiers(arch) :
-            Self.AArch64 === k ? r.valid_modifiers(arch, allow_experimental_reg) :
-            Self.Amdgpu === k ? r.valid_modifiers(arch) :
-            Self.RiscV === k ? r.valid_modifiers(arch) :
-            Self.Nvptx === k ? r.valid_modifiers(arch) :
-            Self.PowerPC === k ? r.valid_modifiers(arch) :
-            Self.Hexagon === k ? r.valid_modifiers(arch) :
-            Self.LoongArch === k ? r.valid_modifiers(arch) :
-            Self.Mips === k ? r.valid_modifiers(arch) :
-            Self.S390x === k ? r.valid_modifiers(arch) :
-            Self.Sparc === k ? r.valid_modifiers(arch) :
-            Self.SpirV === k ? r.valid_modifiers(arch) :
-            Self.Wasm === k ? r.valid_modifiers(arch) :
-            Self.Xtensa === k ? r.valid_modifiers(arch) :
-            Self.Bpf === k ? r.valid_modifiers(arch) :
-            Self.Avr === k ? r.valid_modifiers(arch) :
-            Self.Msp430 === k ? r.valid_modifiers(arch) :
-            Self.M68k === k ? r.valid_modifiers(arch) :
-            Self.CSKY === k ? r.valid_modifiers(arch) :
-            Self.Err === k ? unreachable("Use of InlineAsmRegClass::Err") :
+        const r = this.v0!;
+        return Self.X86(r) ? r.valid_modifiers(arch) :
+            Self.Arm(r) ? r.valid_modifiers(arch) :
+            Self.AArch64(r) ? r.valid_modifiers(arch, allow_experimental_reg) :
+            Self.Amdgpu(r) ? r.valid_modifiers(arch) :
+            Self.RiscV(r) ? r.valid_modifiers(arch) :
+            Self.Nvptx(r) ? r.valid_modifiers(arch) :
+            Self.PowerPC(r) ? r.valid_modifiers(arch) :
+            Self.Hexagon(r) ? r.valid_modifiers(arch) :
+            Self.LoongArch(r) ? r.valid_modifiers(arch) :
+            Self.Mips(r) ? r.valid_modifiers(arch) :
+            Self.S390x(r) ? r.valid_modifiers(arch) :
+            Self.Sparc(r) ? r.valid_modifiers(arch) :
+            Self.SpirV(r) ? r.valid_modifiers(arch) :
+            Self.Wasm(r) ? r.valid_modifiers(arch) :
+            Self.Xtensa(r) ? r.valid_modifiers(arch) :
+            Self.Bpf(r) ? r.valid_modifiers(arch) :
+            Self.Avr(r) ? r.valid_modifiers(arch) :
+            Self.Msp430(r) ? r.valid_modifiers(arch) :
+            Self.M68k(r) ? r.valid_modifiers(arch) :
+            Self.CSKY(r) ? r.valid_modifiers(arch) :
+            Self.Err(r) ? unreachable("Use of InlineAsmRegClass::Err") :
             unreachable();
     }
     is_clobber_only(arch: InlineAsmArch, allow_experimental_reg: bool): bool {

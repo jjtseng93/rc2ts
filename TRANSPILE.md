@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 467／2,277 檔通過，其中 466 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 470／2,277 檔通過，其中 469 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 467 份（20.51%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 417 份包含 `rustc_target` 398 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 470 份（20.64%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 420 份包含 `rustc_target` 401 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4631,6 +4631,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 具名模組匯入與結構更新共用目錄入口 | 9 | 458 |
 | 宣告巨集產生的同層模組表，補齊 346 個目標 | 3 | 461 |
 | 成對列舉巨集、暫存器別名和方法轉送 | 6 | 467 |
+| 區域巨集的重疊回呼、條件符號和格式化前綴 | 3 | 470 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -5791,3 +5792,28 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **已解決展開和順序驗證**　[回呼分析](src/record-callbacks.ts)讀取方法裡的 `macro_rules!`，對每一次呼叫選擇符合的規則，從實際展開結果讀取每個 `Self::X` 分支。會保留 `|` 合併分支、萬用字元、未匹配值的綁定、重複呼叫和先後順序。例如 BPF 的 `w3` 先回報自己再回報 `r3`，S390x 的 `f2` 先回報 `v2` 再回報自己。Hexagon 連續套用兩次同一個巨集。
 
 [逐項比對](tests/records-repetitions.test.ts)涵蓋 10 個架構、11 次呼叫、941 個輸入與 2,081 次回呼。只有不同資料列互相獨立、所有引用都在該列內、沒列出的值各自只回呼自己一次時，才使用同一組位置表示重複的動作。改名、中文識別字、缺少分支、跨列引用和額外副作用也有正反例。此步只驗證展開與分組，尚未增加整檔數。
+
+### 重疊暫存器與格式化寫入
+
+**已解決**　[輸出規則](src/record-catalog-module.ts)沿用 Rust 的具名類別和資料列鍵，重複引用同一個類別時使用同一個常數。兩欄的區域巨集保留具名函式和鍵值呼叫，三欄以上保留有順序的引數。翻譯器從展開後的分支推導每列要回呼哪些值，再由產生的程式在初始化時查找各個實體。用 `Array.from` 的映射函式直接查表會讓部分 AOT 呼叫無法解析。先複製鍵值清單再逐項加入，單檔和多架構合測都能確認呼叫來源。
+
+如果每個子模組各自實作 `emit`，單檔測試可以通過，合併九個架構時出現 43 個 causes。共用寫入方法後改用 `write!` 的原始字串前綴，依序傳遞寫入結果，第一段失敗就停止。空的型別切片維持空陣列，功能名稱從符號表讀取。例如 `hvx_length64b` 對應 `hvx-length64b`。
+
+| 架構 | 原始相似度 | Native AOT causes |
+| --- | ---: | ---: |
+| [BPF](output/rustc_target/src/asm/bpf.ts) | 60.12% | 0 |
+| [Hexagon](output/rustc_target/src/asm/hexagon.ts) | 66.36% | 0 |
+| [S390x](output/rustc_target/src/asm/s390x.ts) | 68.35% | 0 |
+| [CSKY](output/rustc_target/src/asm/csky.ts) | 76.28% | 0 |
+| [M68k](output/rustc_target/src/asm/m68k.ts) | 66.19% | 0 |
+| [MSP430](output/rustc_target/src/asm/msp430.ts) | 67.15% | 0 |
+| [NVPTX](output/rustc_target/src/asm/nvptx.ts) | 60.92% | 0 |
+| [WebAssembly](output/rustc_target/src/asm/wasm.ts) | 62.08% | 0 |
+| [SPIR-V](output/rustc_target/src/asm/spirv.ts) | 62.17% | 0 |
+| [父模組片段](output/rustc_target/src/asm/index.ts) | 61.22% | 0 |
+
+[逐筆驗證](tests/records-catalog.test.ts)覆蓋 24 個類別、270 個暫存器、28 組錯誤，逐一比對來源展開、具體值和外層列舉的回呼結果。S390x 的 `f5` 先回報 `v5` 再回報 `f5`，Hexagon 的 `r1:0` 會回報自己、`r1`、`r0`。組合測試在 ARM64 JIT、Native AOT 與 QEMU x64 的輸出相同，TS 版 rustc 入口維持 0 causes。
+
+**待解決**　依架構和開關選擇型別、含篩選函式的資料列及格式修飾字仍有未處理的寫法。九份子模組通過，父模組仍只計片段。
+
+**整樹驗證**　ARM64 和 x64 目標設定各通過 470／2,277 份，完整檔名、分數與 causes 逐筆相同，469 份達原始門檻。其餘 1,786 份缺少語法或依賴，17 份未達 60%，4 份由 `cfg` 停用。原生 Bun 執行 1,094 項測試、42,421 個斷言，全數通過。嚴格型別檢查通過 1,075 個檔案。

@@ -67,7 +67,7 @@ function abi(scope:RecordScope,parent:RecordScope){
   for(const site of [scope,parent]){
     if(!site.find(["Symbol"])?.symbolType||!site.find(["rustc_span","Symbol"])?.symbolType||
        !["char","bool","str","u64"].every(n=>site.primitive(n))||
-       !["Option","Result","None","Some","Ok","Err","unreachable"].every(n=>site.prelude(n)))
+       !["Option","Result","None","Some","Ok","Err","unreachable","FnMut"].every(n=>site.prelude(n)))
       throw SyntaxError("unexpected symbol, scalar or prelude binding in "+site.id);
     const table=site.find(["rustc_data_structures","fx","FxHashMap"]);
     const order=site.find(["rustc_data_structures","fx","FxIndexSet"]);
@@ -95,7 +95,8 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
   n.Value=pairedSlice(slice);
   n.label=g.name;
   const bucket=dispatch(parent,n,true),item=dispatch(parent,n,false);
-  const allNames=[n.name,n.category,n.validate,item.methods.get("write")!.id,"classes","variant","row"];
+  const allNames=[n.name,n.category,n.validate,item.methods.get("write")!.id,item.methods.get("visit")!.id,
+    "classes","variant","row","peers","tag"];
   if(new Set(allNames).size!==allNames.length||[...bucket.methods.values()].some(d=>d.id==="variant")||
      new Set([g.parse,g.create,"values"]).size!==3||new Set([n.parse,n.fill,"values"]).size!==3)
     throw SyntaxError("conflicting catalogue members");
@@ -109,8 +110,8 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     if(v.fields||v.tuple)throw SyntaxError("expected scalar discriminator");
     return {name:typeName(v.name),docs:[]};
   });
-  const helpers=["Reg","Unit","reg","ClassValue","RegValue","Self","Kind","Row","Classes","from","map",
-    "Make","Methods","cases","chars","fixed","write_name","Emit","Table","regTags","unitTags","FxIndexSet",
+  const helpers=["Reg","Unit","Data","ClassValue","RegValue","Self","Kind","Row","Classes","from","map",
+    "Make","Methods","cases","chars","fixed","write_name","Emit","Table","wrap","tag","Tag","FxIndexSet",
     "Map","Set","Object","Array","Record","Error","ReturnType","unreachable","rustc_span","rustc_data_structures",
     "str","bool","char","u64","Result","Option","None","Some","Symbol","Ok","OkValue","Err","fmt","Cow"];
   const ids=[first.name,second.name,slice.name,n.Value,n.Outer,n.OuterClass,n.Info,info.size,n.Arch,n.Model,n.Target];

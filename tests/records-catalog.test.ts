@@ -3,12 +3,13 @@ import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {moduleIndex} from "../src/modules";
+import {callbacks} from "../src/record-callbacks";
 import {catalogInput,catalogRules,pairedSlice} from "../src/record-catalog";
 import {dispatch} from "../src/record-delegates";
 import {declaration,type RecordScope} from "../src/record-index";
 import {groupEnd} from "../src/rust";
 import {similarity} from "../src/similarity";
-import {Err} from "../src/compat";
+import {Err,Ok} from "../src/compat";
 import {buildProbe} from "./native-audit";
 import {InlineAsmArch as Arch,types} from "../output/rustc_target/src/asm";
 import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
@@ -17,6 +18,9 @@ import {CSKYInlineAsmReg as C, CSKYInlineAsmRegClass as CC} from "../output/rust
 import {WasmInlineAsmReg as W, WasmInlineAsmRegClass as WC} from "../output/rustc_target/src/asm/wasm";
 import {NvptxInlineAsmReg as N, NvptxInlineAsmRegClass as NC} from "../output/rustc_target/src/asm/nvptx";
 import {SpirVInlineAsmReg as S, SpirVInlineAsmRegClass as SC} from "../output/rustc_target/src/asm/spirv";
+import {BpfInlineAsmReg as B, BpfInlineAsmRegClass as BC} from "../output/rustc_target/src/asm/bpf";
+import {HexagonInlineAsmReg as H, HexagonInlineAsmRegClass as HC} from "../output/rustc_target/src/asm/hexagon";
+import {S390xInlineAsmReg as Z, S390xInlineAsmRegClass as ZC} from "../output/rustc_target/src/asm/s390x";
 import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
 
 const base=join(import.meta.dir,".."),root=join(base,"compiler"),out=join(base,"output");
@@ -24,7 +28,8 @@ const modules=moduleIndex(root,out);
 const asm="rustc_target/src/asm";
 const samples=[
   ["m68k",Arch.M68k,MC,M],["msp430",Arch.Msp430,PC,P],["csky",Arch.CSKY,CC,C],
-  ["wasm",Arch.Wasm32,WC,W],["nvptx",Arch.Nvptx64,NC,N],["spirv",Arch.SpirV,SC,S]
+  ["wasm",Arch.Wasm32,WC,W],["nvptx",Arch.Nvptx64,NC,N],["spirv",Arch.SpirV,SC,S],
+  ["bpf",Arch.Bpf,BC,B],["hexagon",Arch.Hexagon,HC,H],["s390x",Arch.S390x,ZC,Z]
 ] as const;
 
 function inputs(name:string){
@@ -39,7 +44,7 @@ function inputs(name:string){
   const {category,entry}=catalogRules(a.macro,b.macro);
   entry.label=category.name;
   entry.Value=pairedSlice(scope.macro(["types"])!);
-  return {file,owner:a.macro.owner,entry,source:catalogInput(scope,a,b,entry.invalid)};
+  return {file,tokens,owner:a.macro.owner,entry,source:catalogInput(scope,a,b,entry.invalid)};
 }
 
 test("the full register files retain every alias, error, extra class and insertion order",()=>{
@@ -87,8 +92,30 @@ test("the full register files retain every alias, error, extra class and inserti
       errors++;
     }
   }
-  expect([classes,entries,errors]).toEqual([11,77,16]);
+  expect([classes,entries,errors]).toEqual([24,270,28]);
   expect(aliases).toBeGreaterThan(entries);
+});
+
+test("each direct and forwarded callback follows the source expansion in order",()=>{
+  for(const [name,,,catalog] of samples){
+    const {tokens,source}=inputs(name);
+    const at=tokens.indexOf("overlapping_regs");
+    const visits=at<0?undefined:callbacks(tokens.slice(at-1,groupEnd(tokens,tokens.indexOf("{",at))),
+      source.item,source.entries.map(e=>e.id)).visits;
+    for(const [id,value] of catalog.values){
+      const direct:string[]=[],outer:string[]=[];
+      value.overlapping_regs(v=>direct.push(v.name()));
+      value.variant.overlapping_regs(v=>outer.push(v.name()));
+      const expected=(visits?.get(id)??[id]).map(k=>catalog.values.get(k)!.name());
+      expect(direct).toEqual(expected);
+      expect(outer).toEqual(expected);
+    }
+  }
+  expect(HC.values.get("vreg")!.variant.supported_types(Arch.Hexagon,false)).toEqual([
+    [["VecI32",16n],"hvx-length64b"],[["VecI32",32n],"hvx-length128b"]
+  ]);
+  expect(HC.values.get("preg")!.variant.is_clobber_only(Arch.Hexagon,false)).toBe(true);
+  expect(ZC.values.get("areg")!.variant.is_clobber_only(Arch.S390x,true)).toBe(true);
 });
 
 test("features keep their order and a failed format write propagates untouched",()=>{
@@ -103,6 +130,12 @@ test("features keep their order and a failed format write propagates untouched",
   expect(parsed.value.emit(writer,Arch.CSKY,null)).toBe(failure);
   expect(parsed.value.variant.emit(writer,Arch.CSKY,null)).toBe(failure);
   expect(seen).toEqual(["fr31","fr31"]);
+  const v=Z.values.get("v8")!;
+  expect(v.variant.emit(writer,Arch.S390x,null)).toBe(failure);
+  expect(seen).toEqual(["fr31","fr31","%"]);
+  const failName={write_str(s:string){seen.push(s);return s==="%"?Ok(undefined):failure;}};
+  expect(v.emit(failName,Arch.S390x,null)).toBe(failure);
+  expect(seen.slice(-2)).toEqual(["%","v8"]);
 });
 
 test("parent matches allow absent arms only for proven empty payloads and preserve argument order",()=>{
@@ -136,9 +169,11 @@ test("parent matches allow absent arms only for proven empty payloads and preser
   expect(()=>dispatch(swapped,entry,false)).toThrow("mismatched forwarding");
   expect(()=>dispatch(renamed,entry,false)).toThrow("expected direct payload");
   expect(()=>dispatch(missing,entry,false)).toThrow("incomplete dispatch");
+  const wrong=change("cb ( Self :: X86 ( r ) )","cb ( Self :: Arm ( r ) )");
+  expect(()=>dispatch(wrong,entry,false)).toThrow("mismatched callback");
 });
 
-test("a single native call graph exercises all six catalogues with zero causes",()=>{
+test("a single native call graph exercises all catalogues with zero causes",()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-registers-"));
   try{
     const entry=join(import.meta.dir,"records-catalog-aot.ts");
@@ -148,7 +183,8 @@ test("a single native call graph exercises all six catalogues with zero causes",
       "12","11","54","0","0","0",'["reg","reg_addr","reg_data"]',"reg 2","reg_addr 2","reg_data 3",
       '["reg"]',"reg 2",'["reg","freg"]',"reg 3","freg 1",'["local"]',"local 6",
       '["reg16","reg32","reg64"]',"reg16 3","reg32 5","reg64 7",'["reg"]',"reg 7",
-      "reg 12","reg","reg_addr 4","reg_data 8","reg","r0 reg reg","🦀 r0","🦀 d1","🦀 r7","7",""
+      "reg 12","reg","reg_addr 4","reg_data 8","reg","r0 reg reg","🦀 r0","🦀 d1","🦀 r7","7",
+      "w3 r3","r1:0 r1 r0","v5 f5","v18","d1","🦀 %","🦀 v5",""
     ].join("\n");
     for(const cmd of [[process.execPath,entry],[probe]]){
       const result=Bun.spawnSync(cmd,{cwd:dir});

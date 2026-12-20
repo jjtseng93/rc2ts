@@ -5,6 +5,9 @@ import {CSKYInlineAsmReg as C, CSKYInlineAsmRegClass as CC} from "../output/rust
 import {WasmInlineAsmReg as W, WasmInlineAsmRegClass as WC} from "../output/rustc_target/src/asm/wasm";
 import {NvptxInlineAsmReg as N, NvptxInlineAsmRegClass as NC} from "../output/rustc_target/src/asm/nvptx";
 import {SpirVInlineAsmReg as S, SpirVInlineAsmRegClass as SC} from "../output/rustc_target/src/asm/spirv";
+import {BpfInlineAsmReg as B} from "../output/rustc_target/src/asm/bpf";
+import {HexagonInlineAsmReg as H} from "../output/rustc_target/src/asm/hexagon";
+import {S390xInlineAsmReg as Z} from "../output/rustc_target/src/asm/s390x";
 import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
 import {Ok} from "../src/compat";
 
@@ -54,3 +57,10 @@ p.value.emit(out,Arch.Msp430,null);
 const n=NC.parse("reg64");
 if(!n.ok)throw Error("type");
 console.log(n.value.supported_types(Arch.Nvptx64).length);
+const v5=Z.values.get("v5")!;
+for(const item of [B.values.get("w3")!,H.values.get("r1_0")!,Z.values.get("f5")!,Z.values.get("v18")!,m.value]){
+  const names:string[]=[];
+  item.variant.overlapping_regs(v=>names.push(v.name()));
+  console.log(names.join(" "));
+}
+v5.variant.emit(out,Arch.S390x,null);
