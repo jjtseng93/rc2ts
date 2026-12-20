@@ -1,0 +1,125 @@
+import type {Row} from "./item-syntax";
+import {recordItems,RecordFunctions,signature,type FunctionItem} from "./record-functions";
+import {projections,renderImports,type Projection} from "./record-projection";
+import {RecordSchema,type Definition,type Ref} from "./record-schema";
+import type {RecordIndex,RecordScope,RecordBinding} from "./record-index";
+import {type Expression} from "./record-code";
+import {checkSimilarity} from "./similarity";
+import {tsName} from "./rust";
+import type {Use} from "./use";
+
+type Family={
+  schema:RecordSchema;groups:Map<RecordScope,Projection>;full:Map<RecordScope,string>;
+  methods:Map<Definition,Map<string,FunctionItem>>;
+};
+const families=new WeakMap<RecordScope,Map<string,Family>>();
+
+// Project only a connected family of record types. Register dependencies on
+// each use, even when the expensive parsing and similarity check are cached.
+function family(ctx:RecordIndex,b:RecordBinding){
+  let cache=families.get(b.owner);
+  if(!cache)families.set(b.owner,cache=new Map());
+  let result=cache.get(b.name);
+  if(!result){
+    const schema=new RecordSchema(),root=schema.connect(b);
+    const full=new Map<RecordScope,string>(),methods:Family["methods"]=new Map();
+    for(const [scope,defs] of schema.modules){
+      if(scope===b.owner||![...defs.values()].every(d=>d.alias?.name==="BTreeMap"))continue;
+      const ts=ctx.load(scope);
+      if(ts&&[...defs.keys()].every(name=>ts.includes("export type "+name+" = ")&&ts.includes("export const "+name+" = BTreeMap;")))
+        full.set(scope,scope.id.replaceAll("::","/"));
+    }
+    const groups=projections(schema,root,ctx.env,full,methods);
+    schema.sealed=true;
+    for(const p of groups.values())checkSimilarity(p.spec,p.source,p.ts);
+    result={schema,groups,full,methods};
+    for(const [name,d] of schema.modules.get(b.owner)!)if(d.fields)cache.set(name,result);
+  }
+  for(const scope of result.full.keys())if(!ctx.load(scope))throw SyntaxError("missing record provider "+scope.id);
+  return result;
+}
+
+class Client extends RecordFunctions{
+  private links=new Map<RecordScope,string>();
+  private references=new Set<string>();
+  constructor(readonly ctx:RecordIndex,readonly family:Family,readonly uses:Use[]){
+    super(family.schema,ctx.scope,ctx.env);
+    this.methods=family.methods;
+  }
+  invoke(path:Row,args:Row[],call:boolean,expected?:Ref):Expression{
+    const b=path.length>1&&call?this.schema.find(this.scope,path):undefined;
+    if(!b||b.kind!=="fn"||b.owner===this.scope||!b.owner.local)return super.invoke(path,args,call,expected);
+    const decl=b.owner.source().items.get(b.name);
+    if(!decl||!this.scope.accessible(b.owner,decl.vis))throw SyntaxError("inaccessible function "+b.name);
+    const fn=signature(this.schema,b.owner,decl.row,decl.start,decl.vis);
+    const translated=this.ctx.load(b.owner);
+    if(!translated?.includes("export function "+tsName(fn.name)+"("))throw SyntaxError("untranslated function "+b.owner.id+"::"+b.name);
+    const name=tsName(path.at(-2)!);
+    if([...this.links].some(([s,n])=>n===name&&s!==b.owner)||this.functions.has(name)||this.locals.has(name))
+      throw SyntaxError("module binding collision "+name);
+    this.links.set(b.owner,name);
+    this.references.add(path[0]);
+    return this.call(fn,name+"."+tsName(fn.name),args);
+  }
+  macro(path:Row,input:Row,expected?:Ref):Expression{
+    const value=super.macro(path,input,expected);
+    this.references.add(path[0]);
+    return value;
+  }
+  importsForModule(){
+    const {ctx,family:f}=this;
+    for(const u of this.uses){
+      if(this.references.has(u.local))continue;
+      const target=this.imports.get(u.local);
+      const binding=this.schema.find(this.scope,u.path);
+      if(!target||!binding||target.id!==binding.name||target.scope&&target.scope!==binding.owner)
+        throw SyntaxError("unverified record import "+u.local);
+      if(binding.via!==binding.owner&&f.groups.get(binding.via)?.reexports.has(binding.name))
+        target.scope=binding.via;
+    }
+    const imports=renderImports(this.imports,s=>{
+      const spec=f.full.get(s)??f.groups.get(s)?.spec;
+      if(!spec)throw SyntaxError("missing provider "+s.id);
+      if(s.id.split("::")[0]===this.scope.id.split("::")[0]){
+        const relative=ctx.relative(s,f.groups.get(s)?.key);
+        if(relative.length<spec.length)return relative;
+      }
+      return spec;
+    },this.uses.map(u=>u.local));
+    for(const [scope,name] of this.links){
+      if(this.imports.has(name))throw SyntaxError("duplicate module import "+name);
+      const relative=ctx.relative(scope);
+      const path=scope.id.split("::")[0]===this.scope.id.split("::")[0]&&relative.length<scope.id.length?
+        relative:ctx.link(scope);
+      imports.push("import * as "+name+" from "+JSON.stringify(path)+";");
+    }
+    for(const scope of f.full.keys())ctx.link(scope);
+    for(const g of f.groups.values())ctx.provide(g.scope,g.key,g.ts);
+    return imports;
+  }
+}
+
+export function recordModule(tokens:Row,index:()=>RecordIndex){
+  if(!tokens.includes("use")||!tokens.includes("fn")||
+      !(tokens.includes("..")||tokens.some((t,i)=>t==="."&&tokens[i+2]==="=")||
+        tokens.some((t,i)=>t==="{"&&tokens[i+2]===":")))return;
+  const plan=recordItems(tokens);
+  if(!plan?.items.length||plan.items.some(item=>item.row[item.start]!=="fn"))return;
+  const item=plan.items.at(-1)!;
+  const row=item.row;
+  const arrow=row.indexOf("->",item.start);
+  if(arrow<0||row[arrow+2]!=="{")return;
+  const ctx=index(),scope=ctx.scope;
+  const binding=scope.find([row[arrow+1]]);
+  if(!binding||binding.kind!=="struct"||binding.owner===scope||!binding.owner.local)return;
+  const f=family(ctx,binding);
+  const code=new Client(ctx,f,plan.uses);
+  for(const {row,start,vis} of plan.items){
+    const fn=signature(f.schema,scope,row,start,vis);
+    if(code.functions.has(fn.name))throw SyntaxError("duplicate function "+fn.name);
+    code.functions.set(fn.name,fn);
+  }
+  const lines:string[]=[];
+  for(const {row,start,comments} of plan.items)lines.push(...comments,code.emit(code.functions.get(row[start+1])!),"");
+  return [...plan.header,...code.importsForModule(),"",...lines,...plan.footer].join("\n");
+}

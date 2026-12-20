@@ -3110,7 +3110,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const flags=def.flags&&verifiedFlags(def);
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
-        return {name:def.name,owner:recordScope(def.owner),kind:def.kind,external,
+        return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
           expanded:def.expandedEnum,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){
@@ -3122,6 +3122,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const def=macroPath(scope,path,new Set())?.def;
         const rules=def&&invocationRules(def);
         if(def&&rules)return expandImports(rules,input,macroOrigin(def.owner.crate,scope.crate));
+      },
+      macro(path){
+        const def=macroPath(scope,path,new Set())?.def;
+        if(def?.kind==="macro")return {name:def.name,owner:recordScope(def.owner)};
       },
     };
     recordScopes.set(scope,view);
@@ -6624,6 +6628,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
+      relative:(dep,key)=>modulePath(dest,key?target(dep.file).replace(/\.ts$/,"."+key+".ts"):target(dep.file)),
       provide(dep,key,ts){
         const id=dep.id+"::@"+key;
         return dependencyPaths.request(resolve(file),id,target(dep.file).replace(/\.ts$/,"."+key+".ts"),

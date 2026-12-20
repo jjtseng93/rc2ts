@@ -1,9 +1,9 @@
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {RecordCode,indent,type Expression} from "./record-code";
 import {attributes,type RecordScope} from "./record-index";
-import {memberName} from "./record-fields";
-import {type Ref,ref,RecordSchema,underlying,sameType} from "./record-schema";
-import {groupEnd,tsName} from "./rust";
+import {memberName,pathAt} from "./record-fields";
+import {type Ref,ref,RecordSchema,underlying,sameType,type Definition} from "./record-schema";
+import {groupEnd,identifierToken,tsName} from "./rust";
 import {readDirective,visibility,type Directives,type Visibility} from "./use";
 
 export type FunctionItem={
@@ -61,9 +61,17 @@ export function recordItems(input:Row){
 
 export class RecordFunctions extends RecordCode{
   functions=new Map<string,FunctionItem>();
+  methods=new Map<Definition,Map<string,FunctionItem>>();
   invoke(path:Row,args:Row[],call:boolean,expected?:Ref):Expression{
     const fn=path.length===1&&this.functions.get(path[0]);
     if(fn&&call)return this.call(fn,tsName(fn.name),args);
+    if(call&&path.length>1){
+      const def=this.schema.find(this.scope,path.slice(0,-1));
+      const type=def&&this.schema.modules.get(def.owner)?.get(def.name);
+      const method=type&&this.methods.get(type)?.get(path.at(-1)!);
+      if(type&&method&&this.scope.accessible(type.owner,method.vis))
+        return this.call(method,this.name(type,true,path.at(-2)!)+"."+method.name,args);
+    }
     return super.invoke(path,args,call,expected);
   }
   call(fn:FunctionItem,name:string,args:Row[]):Expression{
@@ -84,8 +92,66 @@ export class RecordFunctions extends RecordCode{
       indent(this.body(fn.body,fn.result))+"\n}";
   }
   body(row:Row,result:Ref):string{
-    const comments=row.filter(t=>t.startsWith("//"));
-    return [...comments,"return "+this.expr(row.filter(t=>!t.startsWith("//")),result).code+";"].join("\n");
+    const lines:string[]=[];
+    let start=0;
+    for(let i=0;i<=row.length;i++){
+      if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+      if(i<row.length&&row[i]!==";")continue;
+      const stmt=row.slice(start,i).filter(t=>{
+        if(!t.startsWith("//"))return true;
+        lines.push(t);return false;
+      });
+      start=i+1;
+      if(i===row.length){
+        const tail=stmt[0]==="return"?stmt.slice(1):stmt;
+        lines.push("return "+this.expr(tail,result).code+";");
+      }else if(stmt.length)lines.push(this.statement(stmt));
+    }
+    return lines.join("\n");
+  }
+  statement(row:Row):string{
+    if(row[0]==="let"){
+      const mutable=row[1]==="mut",start=mutable?2:1;
+      const key=memberName(row[start]),id=tsName(key),eq=row.indexOf("=");
+      if(this.locals.has(key)||this.functions.has(key)||eq<start+1||eq>start+1&&row[start+1]!==":")
+        throw SyntaxError("unsupported local binding "+key);
+      const annotation=row.slice(start+2,eq),rhs=row.slice(eq+1);
+      if(annotation.join("")==="&[_]"&&rhs[0]==="match")return this.sliceMatch(rhs,key,mutable);
+      const declared=annotation.length?this.schema.type(this.scope,annotation):undefined;
+      const value=this.expr(rhs,declared);
+      this.locals.set(key,{type:value.type,code:id,mutable});
+      return (mutable?"let ":"const ")+id+(declared?": "+this.type(declared):"")+" = "+value.code+";";
+    }
+    const local=this.locals.get(row[0]);
+    if(local&&row[1]==="."&&row[3]==="="){
+      const name=memberName(row[2]),def=local.type.def,field=def?.fields?.get(name);
+      if(!local.mutable)throw SyntaxError("E0594 immutable binding "+row[0]);
+      if(!def||!field||!this.scope.accessible(def.owner,field.vis))throw SyntaxError("unknown or private field "+name);
+      return local.code+"."+name+" = "+this.expr(row.slice(4),field.ref).code+";";
+    }
+    throw SyntaxError("unsupported record statement "+row.slice(0,6).join(" "));
+  }
+  // Bind an inferred slice only after checking the complete set of unit
+  // variants, and check every element against the first nonempty arm.
+  private sliceMatch(row:Row,key:string,mutable:boolean){
+    if(!identifierToken(row[1])||row[2]!=="{"||groupEnd(row,2)!==row.length)
+      throw SyntaxError("expected enum match");
+    const arg=this.expr([row[1]]),def=arg.type.def;
+    if(!def?.choices||[...def.choices.values()].some(c=>c.tuple||c.fields))throw SyntaxError("expected unit enum");
+    const remaining=new Set(def.choices.keys());
+    const cases=parts(row.slice(3,-1),true).map(arm=>{
+      const {path,end}=pathAt(arm);
+      if(arm[end]!=="=>"||arm[end+1]!=="&"||arm[end+2]!=="["||groupEnd(arm,end+2)!==arm.length||
+         !remaining.delete(path.at(-1)!))throw SyntaxError("invalid slice arm");
+      return {test:this.expr(arm.slice(0,end),arg.type).code,rhs:arm.slice(end+1)};
+    });
+    const first=cases.find(c=>c.rhs.length>3);
+    if(!first||remaining.size)throw SyntaxError("cannot infer exhaustive slice match");
+    const element=this.expr(parts(first.rhs.slice(2,-1),true)[0]).type;
+    const slice=ref("[]",[element]),name=tsName(key);
+    const lines=cases.map(c=>"    case "+c.test+": "+name+" = "+this.expr(c.rhs,slice).code+"; break;");
+    this.locals.set(key,{code:name,type:slice,mutable});
+    return ["let "+name+": "+this.type(slice)+";","switch ("+arg.code+") {",...lines,"}"].join("\n");
   }
   // A slice iterator's map closure borrows each source element. Only
   // eliminate an explicit dereference for scalars and immutable strings.

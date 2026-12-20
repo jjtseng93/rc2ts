@@ -1,3 +1,6 @@
+import {RecordSchema} from "../src/record-schema";
+import {projections} from "../src/record-projection";
+import {similarity,SimilarityError} from "../src/similarity";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
@@ -99,4 +102,87 @@ test("enum-keyed collections retain order, duplicates, borrowed strings and priv
     expect(()=>emit(source.replace("(*s).into()","(*day).into()"))).toThrow();
   });
   expect([...BTreeMap.collect([[11,"上"],[2,"下"],[11,"左"]])]).toEqual([[2,"下"],[11,"左"]]);
+});
+
+test("small providers still need a passing projection even with verified constructors and macros",async()=>{
+  const library=`use std::borrow::Cow;
+    enum Kind { Small, Large }
+    pub struct Limits {
+      pub max_count: Option<u64> = None,
+      pub enabled: bool = true,
+      pub greeting: Cow<'static, str> = Cow::Borrowed("嗨 🐣"),
+      pub names: Cow<'static,[Cow<'static,str>]> = words![],
+      pub flags: u16 = 3,
+    }
+    pub struct Menu { pub choices: Cow<'static,[Kind]> }
+    pub struct Output { pub limits: Limits, pub menu: Menu }
+    impl Menu {
+        pub fn choose(k: Kind) -> Menu {
+            let choices: &[_] = match k {
+              Kind::Small => &[Kind::Small],
+              Kind::Large => &[Kind::Small, Kind::Large],
+            };
+            Menu { choices: Cow::Borrowed(choices) }
+        }
+    }
+    macro_rules! words {
+        () => { ::std::borrow::Cow::Borrowed(&[]) };
+        ($($item:expr),+ $(,)?) => { ::std::borrow::Cow::Borrowed(&[$(::std::borrow::Cow::Borrowed($item),)*]) };
+    }
+    pub(crate) use words;
+    mod seed; mod consumer;`;
+  const seed=`use crate::{Limits, words};
+    pub(crate) fn make() -> Limits {
+      Limits { max_count: Some(18446744073709551615), names: words!["甲🦀","乙"], .. }
+    }`;
+  const consumer=`use crate::{Limits, Output, Menu, Kind as K, seed};
+    pub fn build() -> Output {
+      let mut config = seed::make();
+      config.enabled = false;
+      Output {
+        limits: Limits { flags: 42, ..config },
+        menu: Menu::choose(K::Large),
+      }
+    }`;
+  await indexed(library,{seed,consumer},async(m,path)=>{
+    const file=path("seed"),target=m.target(file);
+    const resolve=m.resolver(file,target,()=>undefined,true);
+    const {scope,env}=resolve.recordIndex!(),schema=new RecordSchema();
+    const root=schema.connect(scope.find(["Limits"])!);
+    const group=projections(schema,root,env).get(root.owner)!;
+    expect(group.ts).toContain('Cow.Borrowed("嗨 🐣")');
+    expect(group.ts).toContain("case Kind.Large: choices = [Kind.Small, Kind.Large]");
+    expect(group.ts).toContain("export function words<T>");
+    expect(similarity(group.source,group.ts)).toBeLessThan(0.6);
+    expect(()=>translate(seed,target,resolve)).toThrow(SimilarityError);
+  });
+});
+
+test("translated target factories use the upstream defaults, metadata and independent mutable bases",async()=>{
+  const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
+  const {StdCrate,StdSupport,Arch,CfgAbi}=await import(join(dir,"mod.Target.ts"));
+  const {target:riscv}=await import(join(dir,"targets/riscv32i_unknown_none_elf.ts"));
+  const {target:thumb}=await import(join(dir,"targets/thumbv7em_none_eabi.ts"));
+  const {target:arm}=await import(join(dir,"targets/aarch64_wrs_vxworks.ts"));
+  const {opts}=await import(join(dir,"base/arm_none.ts"));
+  const platform=riscv(),controller=thumb(),device=arm();
+  expect(platform.arch).toBe(Arch.RiscV32);
+  expect(platform.options.max_atomic_width).toBe(32n);
+  expect(platform.options.eh_frame_header).toBe(false);
+  expect(platform.options.default_address_space).toEqual([0]);
+  expect(device.options.vendor).toBe("wrs");
+  expect(device.options.max_atomic_width).toBe(128n);
+  expect(device.options.families).toEqual(["unix"]);
+  expect(controller.options.cfg_abi).toBe(CfgAbi.Eabi);
+  expect(controller.options.c_enum_min_bits).toBe(8n);
+  expect(controller.options.linker).toBe("rust-lld");
+  expect(controller.options.max_atomic_width).toBe(32n);
+  expect(opts().max_atomic_width).toBeNull();
+  expect(StdSupport.from_crate(StdCrate.Std).default).toEqual([StdCrate.Core,StdCrate.Alloc,StdCrate.Std]);
+  expect(StdSupport.from_crate(StdCrate.Core).default).toEqual([StdCrate.Core,StdCrate.Alloc]);
+  expect(StdSupport.from_crate(StdCrate.Alloc).supported).toEqual([StdCrate.Core]);
+  expect(StdSupport.empty().default).toEqual([]);
+  const seed=opts();
+  seed.pre_link_args.set(0,["example"]);
+  expect(opts().pre_link_args.size).toBe(0);
 });

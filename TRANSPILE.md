@@ -4602,7 +4602,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 52／2,277 檔通過，其中 51 份達到原始門檻，1 份經人工核准。以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 220／2,277 檔通過，其中 219 份達到原始門檻，1 份經人工核准。以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
 | --- | ---: | --- |
@@ -5281,3 +5281,44 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 單獨抽出 `CrtObjects` 別名和必要匯入只有 36.41%。[資料表翻譯](src/record-tables.ts) 現在能處理型別別名、不可變切片、tuple、解構的 `map` closure、`collect` 以及同模組函式互調。[來源](compiler/rustc_target/src/spec/crt_objects.rs) 的 12 個函式和別名都能翻譯，[整檔](output/rustc_target/src/spec/crt_objects.ts) 原始分 77.77%。保留真正的具名匯入與 [LinkOutputKind](output/rustc_target/src/spec/mod.records.LinkOutputKind.ts) 列舉。整樹兩種設定各有 52 份通過。原有的 `InlineAsmOptions(u16)` 也因巨集實作驗證成功，從不透明型別變成數值旗標。
 
 原生 `Map` 的迭代順序取決於插入順序，Rust 的 `BTreeMap` 依鍵排序。對隱含判別值的無資料列舉，[相容層](src/compat.ts) 先保留每個鍵最後寫入的值，再排序鍵並建立結果。直接排序鍵值對時，實際查表的 AOT 程式在排序處有 3 causes。改寫後 JIT 和 Native AOT 對 musl、WASI、重複鍵與 emoji 的結果一致，查表、模組、列舉和編譯核心各為 0 causes。僅支援這種已驗證鍵的建表和查詢，尚未實作一般的自訂 Ord 或任意插入後的有序迭代。
+
+### 連同預設值翻譯跨模組結構
+
+[結構模組](src/record-modules.ts) 依照實際的欄位型別、`use`、重新匯出及可見性找出相連的宣告。[完整宣告投影](output/rustc_target/src/spec/mod.Target.ts) 讀出 `TargetOptions` 124 個欄位和初值，保留 `StdSupport::from_crate` 的三個分支，以及具名的關聯建構函式。Rust 明寫的欄位優先於基底。只有可驗證的初值才支援省略基底的 `..`，每次建立各自的集合。把新值寫回既有物件的實驗有 3 個 AOT causes，使用類別欄位和 `{...base, ...fields}` 後為 0。由原始巨集的兩個分支確認借用切片的意義後保留 `cvs("unix")` 等呼叫。原本透過 `pub use` 匯出的名稱也保留具名匯入。
+
+| 同一組結構的相依片段 | 原始相似度 | AOT causes |
+| --- | ---: | ---: |
+| rustc_target 的目標結構、預設值、列舉和建構函式 | 68.65% | 0 |
+| rustc_abi 的數字型別、對齊和位址空間 | 60.06% | 0 |
+| rustc_abi 的呼叫慣例 | 61.64% | 0 |
+| rustc_structures 的 sanitizer 旗標 | 65.11% | 0 |
+
+`AddressSpace` 是單元素 tuple struct。類別靜態欄位的三個建構運算各有 1 個 cause，改成具名唯讀 tuple 與同名 namespace 的常數後為 0。`SanitizerSet` 採用型別和同名 namespace，原先物件型常數的 56.89% 未採用。以上片段不算完整檔案。
+
+2026-12-20 原生 Termux 上依序執行 ARM64、x64 的 Rust 目標設定稽核。各有 **220 份整檔**通過，較前一批增加 168 份。219 份達到原始門檻，1 份依原有人工核准通過。完整檔名、原始分、採用分和 AOT 結果均相同，沒有建置錯誤和 causes。另有 3 份 cfg 停用、2,052 份未支援、2 份相似度不足。這是 rustc 原始碼的翻譯進度，尚未讓 LLVM 後端能編譯所有這些平台。[執行測試](tests/records.test.ts) 驗證 RISC-V、Thumb、VxWorks 及基底的獨立性。
+
+#### 兩個短模組暫停翻譯
+
+| 檔案 | 直接使用完整模組路徑 | 同 crate 相對路徑 | 另試宣告與路徑對照 | 相對路徑 AOT causes |
+| --- | ---: | ---: | ---: | ---: |
+| `hurd_gnu.rs` | 36.82% | 41.25% | 51.25% | 0 |
+| `linux_uclibc.rs` | 37.68% | 41.57% | 51.81% | 0 |
+
+以 `hurd_gnu.rs` 為例，短函式需要第二條匯入才能使用子模組。
+
+```rust
+use crate::spec::{Env, TargetOptions, base};
+pub(crate) fn opts() -> TargetOptions {
+    TargetOptions { env: Env::Gnu, ..base::hurd::opts() }
+}
+```
+
+```ts
+import { Env, TargetOptions } from "../mod.Target";
+import * as hurd from "./hurd";
+export function opts(): TargetOptions {
+    return TargetOptions.with({ env: Env.Gnu }, hurd.opts());
+}
+```
+
+即使試算 `use/import`、`pub/export`、`fn/function`、`::/.`，仍低於門檻。這組沒有核准，也沒有新增到字典。先保留阻擋，透過 `--keep-going` 處理其他檔案。等原本的 `base` 模組能輸出完整命名空間後，可再試保留整組具名匯入和 `base.hurd.opts()`。不排除任何匯入。

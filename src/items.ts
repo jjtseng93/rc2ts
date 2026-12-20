@@ -1,3 +1,4 @@
+import {recordModule} from "./record-modules";
 import {recordTable} from "./record-tables";
 import {argumentCall,argumentPrelude} from "./argument-prelude";
 import { turbofish } from "./associated-functions";
@@ -136,6 +137,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(!inactive&&resolveUse.recordIndex){
     const tables=recordTable(tokens,resolveUse.recordIndex);
     if(tables)return tables;
+    const records=recordModule(tokens,resolveUse.recordIndex);
+    if(records)return records;
   }
   const records=cRecords(tokens,resolveUse.compatPath ?? compatPath);
   if (records) return records.ts;

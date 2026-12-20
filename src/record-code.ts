@@ -6,6 +6,7 @@ import {builtin,ref,sameType,scalar,typeText,underlying,RecordSchema,type Ref,ty
 import {recordInitializer} from "./record-syntax";
 import {groupEnd,tsName} from "./rust";
 import {decodeRustString} from "./unescape";
+import {importRules} from "./macro-imports";
 
 export type Expression={code:string;type:Ref};
 export type Local=Expression&{mutable?:boolean};
@@ -199,6 +200,37 @@ export class RecordCode {
   macro(path:Row,input:Row,expected?:Ref):Expression{
     const expanded=this.scope.expand(path,input);
     if(!expanded||expanded.includes("!"))throw SyntaxError("unsupported value macro "+path.join("::"));
+    const macro=this.scope.macro(path);
+    const type=expected&&underlying(expected);
+    if(macro&&type?.name==="Cow"&&type.args[0].name==="[]"){
+      const {owner,name}=macro;
+      let group=this.schema.sliceMacros.get(owner);
+      if(!group?.has(name)&&!this.schema.sealed&&owner===this.scope){
+        // Prove both arms including the optional comma. A same-named macro,
+        // a changed inner conversion or another Cow binding is not enough.
+        const row=owner.source().macros.get(name);
+        const rules=row&&importRules(row.slice(4,-1),true);
+        if(row&&rules?.length===2&&!rules[0].pattern.length){
+          const param=rules[1].pattern[3];
+          const prefix=rules[0].expansion.slice(0,-4),p=pathAt(prefix);
+          const cow=p.path.at(-1)==="Borrowed"&&this.schema.find(owner,p.path.slice(0,-1));
+          const call=prefix.slice(0,p.end+1);
+          if(cow&&builtin(cow)==="Cow"&&prefix.length===p.end+1&&prefix[p.end]==="("&&
+              rules[0].expansion.slice(-4).join("")==="&[])"&&
+              rules[1].pattern.join(" ")==="$ ( $ "+param+" : expr ) , + $ ( , ) ?"&&
+              rules[1].expansion.join(" ")===[...call,"&","[","$","(",...call,"$",param,")",",",")","*","]",")"].join(" ")){
+            if(!group)this.schema.sliceMacros.set(owner,group=new Map());
+            group.set(name,row);
+          }
+        }
+      }
+      if(group?.has(name)){
+        const element=underlying(type.args[0].args[0]);
+        if(input.length&&element.name!=="Cow")throw SyntaxError("unexpected borrowed element");
+        const values=parts(input,true).map(p=>this.expr(p,element.args[0]).code);
+        return {type,code:this.use(name,true,owner,path.at(-1)!)+"("+values.join(", ")+")"};
+      }
+    }
     return this.expr(expanded,expected);
   }
   invoke(path:Row,_args:Row[],_call:boolean,_expected?:Ref):Expression{

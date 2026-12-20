@@ -52,6 +52,8 @@ function aliasArgs(row:Row,start:number){
 
 export class RecordSchema{
   readonly modules=new Map<RecordScope,Map<string,Definition>>();
+  readonly sliceMacros=new Map<RecordScope,Map<string,Row>>();
+  sealed=false;
   private bindings=new Map<RecordScope,Map<string,RecordBinding|undefined>>();
   find(scope:RecordScope,path:Row){
     let cache=this.bindings.get(scope);
@@ -109,6 +111,7 @@ export class RecordSchema{
     if(!map)this.modules.set(owner,map=new Map());
     const cached=map.get(name);
     if(cached)return cached;
+    if(this.sealed)throw SyntaxError("type outside the current record family "+name);
     const decl=owner.source().items.get(name);
     if(!decl&&!expanded&&!flags)throw SyntaxError("missing record declaration "+owner.id+"::"+name);
     typeName(name);

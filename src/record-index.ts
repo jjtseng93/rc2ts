@@ -5,7 +5,7 @@ import {visibility,type Visibility} from "./use";
 import type {Row} from "./item-syntax";
 
 export type RecordBinding={
-  name:string;kind:string;owner:RecordScope;external?:string;
+  name:string;kind:string;owner:RecordScope;via:RecordScope;external?:string;
   expanded?:Row;flags?:{source:string;ts:string;members:Set<string>};
 };
 export type RecordScope={
@@ -15,6 +15,7 @@ export type RecordScope={
   prelude:(id:string)=>boolean;
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;
   expand:(path:Row,input:Row)=>Row|undefined;
+  macro:(path:Row)=>{name:string;owner:RecordScope}|undefined;
 };
 export type RecordIndex={
   scope:RecordScope;
@@ -22,6 +23,7 @@ export type RecordIndex={
   load:(scope:RecordScope)=>string|undefined;
   provide:(scope:RecordScope,key:string,ts:string)=>string;
   link:(scope:RecordScope)=>string;
+  relative:(scope:RecordScope,key?:string)=>string;
 };
 
 export function attributes(row:Row,i=0){
@@ -44,7 +46,7 @@ export function declaration(row:Row):Declaration{
 // Parse the configured source lazily, reusing the very same item boundaries
 // as the name index. An impl is only a candidate until its path is resolved.
 export function recordDeclarations(tokens:Row){
-  const items=new Map<string,Declaration>(),implementations:Declaration[]=[],uses:Row[]=[];
+  const items=new Map<string,Declaration>(),implementations:Declaration[]=[],uses:Row[]=[],macros=new Map<string,Row>();
   for(let i=0;i<tokens.length;){
     if(tokens[i]==="#"&&tokens[i+1]==="!"&&tokens[i+2]==="["){i=groupEnd(tokens,i+2);continue;}
     const k=visibility(tokens,attributes(tokens,i).end).end;
@@ -53,9 +55,11 @@ export function recordDeclarations(tokens:Row){
     const kind=tokens[k];
     if(["enum","struct","type","fn"].includes(kind)){
       items.set(identifierName(tokens[k+1]),declaration(tokens.slice(i,end)));
+    }else if(kind==="macro_rules"&&tokens[k+1]==="!"&&tokens[k+3]==="{"){
+      macros.set(tokens[k+2],tokens.slice(k,end));
     }else if(kind==="impl")implementations.push(declaration(tokens.slice(i,end)));
     else if(kind==="use")uses.push(tokens.slice(i,end));
     i=end;
   }
-  return {items,implementations,uses};
+  return {items,implementations,uses,macros};
 }

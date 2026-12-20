@@ -4,24 +4,27 @@ import type {RecordScope,RecordIndex} from "./record-index";
 import {unitEnum} from "./unit-enum";
 import {readDirective,type Directives} from "./use";
 import {checkSimilarity} from "./similarity";
+import {functionHeader} from "./item-syntax";
+import {RecordFunctions,signature,type FunctionItem} from "./record-functions";
 
-export type Projection={scope:RecordScope;key:string;spec:string;ts:string;source:string};
+export type Projection={scope:RecordScope;key:string;spec:string;ts:string;source:string;reexports:Set<string>};
 
 export function renderImports(imports:Imports,spec:(s:RecordScope)=>string,order:string[]=[]){
-  const byModule=new Map<string,{values:string[];types:string[]}>();
+  const byModule=new Map<string,{id:string;value:boolean}[]>();
   const entries=new Set([...order,...imports.keys()]);
   for(const name of entries){
     const binding=imports.get(name);
     if(!binding)continue;
     const from=binding.scope?spec(binding.scope):"@rc2ts/compat";
     let group=byModule.get(from);
-    if(!group)byModule.set(from,group={values:[],types:[]});
-    (binding.value?group.values:group.types).push(binding.id+(binding.id===name?"":" as "+name));
+    if(!group)byModule.set(from,group=[]);
+    group.push({id:binding.id+(binding.id===name?"":" as "+name),value:binding.value});
   }
   const lines:string[]=[];
-  for(const [from,{values,types}] of byModule){
-    const all=values.length?[...values,...types.map(t=>"type "+t)]:types;
-    lines.push("import "+(values.length?"":"type ")+"{ "+all.join(", ")+" } from "+JSON.stringify(from)+";");
+  for(const [from,bindings] of byModule){
+    const values=bindings.some(b=>b.value);
+    const all=bindings.map(b=>(values&&!b.value?"type ":"")+b.id);
+    lines.push("import "+(values?"":"type ")+"{ "+all.join(", ")+" } from "+JSON.stringify(from)+";");
   }
   return lines;
 }
@@ -30,11 +33,13 @@ export function renderImports(imports:Imports,spec:(s:RecordScope)=>string,order
 // Do not count other members of an original use group in the source.
 function projectionUses(scope:RecordScope,imports:Imports){
   const lines:string[]=[],order:string[]=[];
+  const reexports=new Set<string>();
   for(const row of scope.source().uses){
     const directives:Directives={uses:[],modules:[]};
     if(readDirective(row,0,directives)!==row.length)continue;
     const selected=directives.uses.filter(u=>!u.glob&&imports.has(u.local));
     if(!selected.length)continue;
+    for(const u of selected)if(u.vis==="pub"&&imports.get(u.local)?.scope)reexports.add(u.local);
     order.push(...selected.map(u=>u.local));
     if(selected.length===directives.uses.length)lines.push(row.join(" "));
     else{
@@ -45,7 +50,7 @@ function projectionUses(scope:RecordScope,imports:Imports){
       lines.push("use "+(pre.length?pre.join("::")+"::":"")+"{"+leaves.join(", ")+"};");
     }
   }
-  return {lines,order};
+  return {lines,order,reexports};
 }
 function enumeration(code:RecordCode,def:Definition){
   const choices=[...def.choices!.values()],name=def.name;
@@ -104,22 +109,61 @@ export function definition(code:RecordCode,def:Definition){
   return {ts:lines.join("\n"),source};
 }
 
-export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<string,string>){
+type Methods=Map<Definition,Map<string,FunctionItem>>;
+
+function constructors(code:RecordFunctions,def:Definition,methods:Methods){
+  const out:string[]=[],source:string[]=[];
+  if(!def.fields||hasDefaults(def))return;
+  for(const {row,start,vis} of code.schema.members(def)){
+    const h=functionHeader(row,start);
+    if(!h||h.result.join("")!==def.name||h.params.some(p=>p.includes("self"))||
+        !row.slice(h.body+1).some((t,i)=>t===def.name&&row[h.body+i+2]==="{"))continue;
+    const fn=signature(code.schema,def.owner,row,start,vis);
+    const set=methods.get(def)??new Map<string,FunctionItem>();
+    if(set.has(fn.name))throw SyntaxError("duplicate factory "+def.name+"::"+fn.name);
+    set.set(fn.name,fn);
+    methods.set(def,set);
+    out.push(indent(code.emit(fn,true))+",");
+    source.push(row.join(" "));
+  }
+  if(out.length)return {ts:["export const "+def.name+" = {",...out,"};"].join("\n"),
+    source:"impl "+def.name+" { "+source.join(" ")+" }"};
+}
+
+export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<string,string>,
+    full=new Map<RecordScope,string>(),methods:Methods=new Map()){
   const groups=new Map<RecordScope,Projection>();
+  const roots=[...schema.modules.get(root.owner)!.values()].filter(d=>d.fields);
+  const nested=new Set(roots.flatMap(d=>[...d.fields!.values()].map(f=>f.ref.def?.name)));
+  const primary=roots.map(d=>d.name).sort().find(n=>!nested.has(n))??root.name;
   for(const [scope,defs] of schema.modules){
+    if(full.has(scope))continue;
     const names=[...defs.keys()].sort();
-    const connected=names.filter(n=>defs.get(n)!.fields);
-    const nested=new Set(connected.flatMap(n=>[...defs.get(n)!.fields!.values()].map(f=>f.ref.def?.name)));
-    const key="records."+(scope===root.owner?connected.find(name=>!nested.has(name))??root.name:names.join("."));
+    const key=scope===root.owner&&root.fields?primary:"records."+(names.length>1?primary:names[0]);
     const spec=scope.id.replaceAll("::","/")+"/@"+key;
-    groups.set(scope,{scope,key,spec,ts:"",source:""});
+    groups.set(scope,{scope,key,spec,ts:"",source:"",reexports:new Set()});
   }
   for(const [scope,defs] of schema.modules){
-    const code=new RecordCode(schema,scope,env);
+    if(full.has(scope))continue;
+    const code=new RecordFunctions(schema,scope,env);
+    code.methods=methods;
     const group=groups.get(scope)!;
-    const items=[...defs.keys()].sort().map(name=>definition(code,defs.get(name)!));
+    const items:{ts:string;source:string}[]=[];
+    for(const name of [...defs.keys()].sort()){
+      const def=defs.get(name)!;
+      items.push(definition(code,def));
+      const impl=scope===root.owner&&constructors(code,def,methods);
+      if(impl)items.push(impl);
+    }
+    for(const [name,row] of schema.sliceMacros.get(scope)??[]){
+      code.use("Cow",true);
+      items.push({source:row.join(" "),ts:"export function "+name+"<T>(...values: T[]): Cow<readonly Cow<T>[]> {\n"+
+        "    return Cow.Borrowed(values);\n}"});
+    }
     const uses=projectionUses(scope,code.imports);
-    const imports=renderImports(code.imports,s=>groups.get(s)!.spec,uses.order);
+    const imports=renderImports(code.imports,s=>full.get(s)??groups.get(s)!.spec,uses.order);
+    group.reexports=uses.reexports;
+    if(group.reexports.size)imports.push("export { "+[...group.reexports].join(", ")+" };");
     group.ts=[...imports,"",...items.map(i=>i.ts+"\n")].join("\n").trimStart();
     group.source=[...uses.lines,...items.map(i=>i.source)].join("\n");
   }
