@@ -57,7 +57,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   // raw strings that contain text resembling aggregate declarations.
   if(tokens.some((t,i)=>t==="main"&&tokens[i-1]==="fn"&&tokens[i+1]==="("&&tokens[i+2]===")"&&tokens[i+3]==="{")&&tokens.some((t,i)=>
     t==="args"||t==="trait"||t==="<"||t==="|"||t==="||"||t==="struct"||t==="enum"||t==="["||t==="is_char_boundary"||
-    t==="&"&&tokens[i-1]==="="||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
+    t==="&"&&(tokens[i-1]==="="||tokens[i+1]==="mut"||tokens[i-1]===":")||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
     const groups=new Groups(source);
     if(tokens.includes("#")&&(tokens.includes("cfg")||tokens.includes("cfg_attr"))){
       const configured=configuredItems(groups.flat(),resolveUse?.cfg??hostCfg());

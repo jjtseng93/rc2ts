@@ -4454,6 +4454,7 @@
       "./rustc_codegen_gcc/tests/run/array.ts",
       "./rustc_codegen_gcc/tests/run/closure.ts",
       "./rustc_codegen_gcc/tests/run/condition.ts",
+      "./rustc_codegen_gcc/tests/run/mut_ref.ts",
       "./rustc_codegen_gcc/tests/run/operations.ts",
       "./rustc_codegen_gcc/tests/run/ptr_cast.ts",
       "./rustc_codegen_gcc/tests/run/return-tuple.ts",

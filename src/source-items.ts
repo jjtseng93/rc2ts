@@ -168,6 +168,10 @@ export class SourceItems extends RecordLayouts {
 
 export function structuredProgram(g:Groups){
   if(g.root.some((t,i)=>["struct","enum","trait","impl"].includes(t)||t==="fn"&&g.root[i+2]==="<"))return true;
+  for(let i=0;i<g.root.length;i++)if(g.root[i]==="fn"&&g.root[i+2]?.startsWith("(")){
+    const params=g.body(g.root[i+2]);
+    if(params.some((t,n)=>t==="&"&&/^[iu](8|16|32|size)$/.test(params[n+(params[n+1]==="mut"?2:1)])))return true;
+  }
   for(const row of g.nodes.values()){
     for(let i=0;i<row.length;i++){
       const t=row[i];

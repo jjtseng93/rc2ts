@@ -418,7 +418,7 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 ### 核對上游建置腳本與 C 入口的程式行為
 
-執行 `bun test tests/records-runtime.test.ts tests/records-c.test.ts`。腳本測試在程式啟動時分別設定空值、一般值或移除環境變數，核對成功及失敗時的輸出。C 入口測試讀取上游測試註解的 `stdout`，比對 JIT 與 Native AOT 的結果，另外測試入口參數、整數截斷和外部函式的來源。這些程式只用來衡量整樹 RS → TS 翻譯，不列入 LLVM 後端或快速開始的範例清單。
+執行 `bun test tests/records-runtime.test.ts tests/records-c.test.ts tests/records-borrows.test.ts`。腳本測試在程式啟動時分別設定空值、一般值或移除環境變數，核對成功及失敗時的輸出。C 入口測試讀取上游測試註解的 `stdout`，比對 JIT 與 Native AOT 的結果，另外測試入口參數、整數截斷和外部函式的來源。借用測試涵蓋一般 Rust 函式的參考傳遞、同名欄位、型別錯誤與重複可變借用。這些程式只用來衡量整樹 RS → TS 翻譯，不列入 LLVM 後端或快速開始的範例清單。
 
 固定長度陣列的常數索引在翻譯時檢查，動態索引在讀取時檢查。全域變數與參考的測試還會在取得參考後改寫原值，驗證所有參考讀到同一筆更新。整數位址只允許在安全整數範圍內往返轉型，沒有對應的原生記憶體存取。詳見[全域變數與陣列索引的驗證紀錄](TRANSPILE.md#全域變數參考陣列索引和內建函式)。
 

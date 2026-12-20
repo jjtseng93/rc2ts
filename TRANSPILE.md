@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 448／2,277 檔通過，其中 447 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 449／2,277 檔通過，其中 448 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 448 份（19.68%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 398 份包含 `rustc_target` 380 份、`rustc_codegen_gcc` 10 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 449 份（19.72%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 399 份包含 `rustc_target` 380 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4627,6 +4627,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | C 入口、結構和 tuple 的整數轉型 | 3 | 441 |
 | 全域變數、唯讀參考、陣列索引與遞迴 | 5 | 446 |
 | 閉包同名綁定與整數模式的位元組格式 | 2 | 448 |
+| 跨函式的可變借用和結構欄位 | 1 | 449 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -5666,3 +5667,19 @@ ARM64 和 x64 各有 446／2,277 份整檔通過，原始分、審核結果與 c
 這組 `match` 僅接受無副作用的整數模式、可驗證的位元組格式字串及最後一個萬用分支。不同進位寫出的相同整數也視作重複。試驗時直接索引有 1 個 cause，反射讀取有 2 個。最後使用 Bun 原生的 `Object.entries` 和 `Map` 選出字串，再只對命中的分支建立一次 Buffer。呼叫端原始分精確等於 0.6，未四捨五入放行，未啟用對照分。翻譯期檢查與各分支的 JIT、Native AOT 實測見[回歸測試](tests/records-c.test.ts)。
 
 ARM64 和 x64 各有 448／2,277 份整檔通過，原始分、審核結果與 causes 一致。其餘 1,804 份尚未支援，21 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,034 份，全套測試 1,072 項通過。10 份 C 入口的 ARM64、QEMU x64 行為比對通過。
+
+## 跨函式的可變借用和結構欄位
+
+**2026-12-21 已支援部分整數參考**　[函式本體翻譯器](src/source-program.ts)追蹤被借用的參數、區域變數和欄位。傳 `&mut T` 時共用 `{v: T}`，傳 `&T` 時以 `{readonly v: T}` 檢視同一份資料。欄位由結構型別與欄位名稱一起辨識，其他型別中的同名欄位仍用原來的值。可變參數從呼叫者取得值後才建立本地儲存格。這讓接收參考的函式可以直接修改資料，並保留原本的呼叫順序。
+
+| Rust | 產生的 TypeScript |
+| --- | --- |
+| `let mut test = test(argc);` | `let test$2 = test(argc.v);` |
+| `update_num(&mut test.field);` | `update_num(test$2.field);` |
+| `*num = *num + 5;` | `num.v = num.v + 5;` |
+
+先前使用單元素陣列和數字屬性物件的實驗分別有 1、13 個 causes。使用具名欄位後，[mut_ref](output/rustc_codegen_gcc/tests/run/mut_ref.ts) 原始分 60.66%、0 causes。無引數輸出 2、7、6、11，多兩個引數輸出 4、9、8、13。[static_alloc_shapes](output/rustc_codegen_gcc/tests/run/static_alloc_shapes.ts) 的原始分也從 60.51% 提高到 61.39%。`assign.rs` 實測結果正確、0 causes，原始分 57.17%。改成回傳元組會改動簽名且仍只有 58.26%，繼續保留原呼叫形式，這份未寫入正式輸出。
+
+[一般 Rust 函式的測試](tests/records-borrows.test.ts)在 JIT 與 Native AOT 下都輸出 `🦀 8 11 10`，並驗證唯讀寫入、重複可變引數、型別錯誤及不可變結構的欄位借用。這一輪涵蓋直接傳遞的 8、16、32 位元整數和可安全表示的 `isize`、`usize`。巢狀別名、生命週期、完整的 Copy 與借用檢查仍待支援。
+
+ARM64 和 x64 各有 449／2,277 份整檔通過，原始分、審核結果與 causes 一致。其餘 1,802 份尚未支援，22 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,036 份，全套測試 1,075 項通過。11 份 C 入口在 ARM64 和 QEMU x64 各以兩組引數執行，結果一致。

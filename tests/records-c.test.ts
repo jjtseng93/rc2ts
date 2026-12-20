@@ -20,7 +20,7 @@ function run(cmd:string[],args:string[],out:string,status=0){
 test("C entry points match the upstream stdout and preserve the argument count in Native AOT",()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-entry-"));
   try{
-    for(const name of ["operations","structs","return-tuple","always_inline","array","ptr_cast","static","static_alloc_shapes","closure","condition"]){
+    for(const name of ["operations","structs","return-tuple","always_inline","array","ptr_cast","static","static_alloc_shapes","closure","condition","mut_ref"]){
       const path="rustc_codegen_gcc/tests/run/"+name;
       const rs=readFileSync(join(root,"compiler",path+".rs"),"utf8");
       const entry="output/"+path+".ts";
@@ -45,7 +45,8 @@ test("C entry points match the upstream stdout and preserve the argument count i
           for(let argc=2;argc<=7;argc++)run(cmd,Array(argc-1).fill("🍊"),(argc<=5?argc:"_")+"\n");
         }else if(name==="closure"){
           run(cmd,["🍊","繁體中文"],"Arg: 3\nArgument: 3\nString arg: 3\nInt argument: 4\nBoth args: 13\n");
-        }else run(cmd,["🍊","繁體中文"],name==="operations"?"43\n37\n30\n":
+        }else if(name==="mut_ref")run(cmd,["🍊","繁體中文"],"4\n9\n8\n13\n");
+        else run(cmd,["🍊","繁體中文"],name==="operations"?"43\n37\n30\n":
           name==="static"?"10\n14\n3\n12\n12\n3\n":output);
       }
     }

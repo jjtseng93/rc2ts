@@ -63,7 +63,6 @@ export class CEntry {
   private indexing=false;
   private addresses=false;
   private matching=false;
-  private readonly borrowTypes=new Set<string>();
   private module?:string;
   private intrinsicModule?:string;
   private readonly types=new Set<string>(["u8"]);
@@ -77,12 +76,6 @@ export class CEntry {
   pointer(row:Row){
     if(row.join(" ")!=="* const * const u8")throw SyntaxError("unsupported C pointer");
     return "$const<$const<u8>>";
-  }
-  cell(type:string,shared=false){
-    this.borrowTypes.add("mut");
-    if(shared)this.borrowTypes.add("ref");
-    const storage="mut<"+type+">";
-    return shared?"ref<"+storage+">":storage;
   }
   address(value:string,pointee:string){
     this.types.add(pointee);
@@ -184,7 +177,6 @@ export class CEntry {
     if(this.cast)names.push(this.binding("cast"));
     if(this.indexing)names.push(this.binding("index"));
     if(this.addresses)names.push("$mut");
-    names.push(...this.borrowTypes);
     for(const name of numbers)this.types.add(name);
     for(const name of this.types){
       if(!this.scope.primitive(name))throw SyntaxError("shadowed type "+name);
