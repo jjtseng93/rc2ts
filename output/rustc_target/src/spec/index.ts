@@ -405,7 +405,7 @@ export interface TargetMetadata {
     standard_library_support: StdSupport,
 }
 
-export class TargetOptions {
+class TargetOptions {
     endian: Endian = Endian.Little;
     c_int: Integer = Integer.I32;
     os: Os = Os.None;
@@ -588,3 +588,16 @@ export function add_link_args(link_args: LinkArgs, flavor: LinkerFlavor, args: r
 export function cvs<T>(...values: T[]): Cow<readonly Cow<T>[]> {
     return Cow.Borrowed(values);
 }
+
+type makeTargetOptions = TargetOptions;
+function makeTargetOptions(fields: Partial<TargetOptions>, base?: TargetOptions): TargetOptions {
+    return TargetOptions.with(fields, base);
+}
+export { TargetOptions as TargetOptionsClass, makeTargetOptions as TargetOptions };
+
+import { opts as $base$hurd } from "./base/hurd";
+import { opts as $base$linux } from "./base/linux";
+export const base = {
+    hurd: class { static opts() { return $base$hurd(); } },
+    linux: class { static opts() { return $base$linux(); } },
+};

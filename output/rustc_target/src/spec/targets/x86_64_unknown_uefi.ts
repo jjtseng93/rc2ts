@@ -7,7 +7,7 @@
 // follows it: "x86_64-unknown-uefi" with LLVM 24 and later, "x86_64-unknown-windows" with LLVM 23
 // and earlier.
 import { CanonAbi, X86Call } from "rustc_abi/canon_abi/@records.Target";
-import { Arch, RustcAbi, StdSupport, type Target, type TargetMetadata } from "../mod.Target";
+import { Arch, RustcAbi, StdSupport, type Target, type TargetMetadata } from "..";
 import { Some, None } from "@rc2ts/compat";
 import * as uefi_msvc from "../base/uefi_msvc";
 

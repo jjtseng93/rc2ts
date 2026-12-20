@@ -6,7 +6,7 @@
 // features.
 //
 // For example, `-C target-cpu=cortex-a53`.
-import { Arch, Cc, LinkerFlavor, Lld, PanicStrategy, RelocModel, SanitizerSet, StackProbeType, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions } from "../mod.Target";
+import { Arch, Cc, LinkerFlavor, Lld, PanicStrategy, RelocModel, SanitizerSet, StackProbeType, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptionsClass as TargetOptions } from "..";
 import { Some } from "@rc2ts/compat";
 
 export function target(): Target {

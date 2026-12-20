@@ -9,6 +9,7 @@ import {factory} from "./record-factories";
 import {checkSimilarity} from "./similarity";
 import {tsName} from "./rust";
 import type {Use} from "./use";
+import {updateFactory,type RecordDirectory} from "./record-directory";
 
 type Family={
   schema:RecordSchema;groups:Map<RecordScope,Projection>;full:Map<RecordScope,string>;
@@ -38,6 +39,16 @@ function family(ctx:RecordIndex,b:RecordBinding){
     for(const [name,d] of schema.modules.get(b.owner)!)if(d.fields)cache.set(name,result);
   }
   for(const scope of result.full.keys())if(!ctx.load(scope))throw SyntaxError("missing record provider "+scope.id);
+  for(const {directory} of result.groups.values())if(directory){
+    for(const {members} of directory.branches.values())for(const member of members.values()){
+      if(member.scope===ctx.scope)continue;
+      const body=ctx.load(member.scope);
+      // During a tree build an empty string denotes a live cycle. The
+      // dependency walker checks both ends before publishing either file.
+      if(body===undefined||body&&!body.includes("export function "+tsName(member.fn)+"("))
+        throw SyntaxError("missing namespace provider "+member.scope.id);
+    }
+  }
   return result;
 }
 
@@ -46,9 +57,34 @@ class Client extends RecordFunctions{
   private direct=new Set<RecordScope>();
   private references=new Set<string>();
   private projected=new Map<RecordScope,{group:Projection;fn:FunctionItem}>();
-  constructor(readonly ctx:RecordIndex,readonly family:Family,readonly uses:Use[]){
+  private readonly directory?:RecordDirectory;
+  private readonly classAccess:boolean;
+  private readonly bound=new Set<string>();
+  constructor(readonly ctx:RecordIndex,readonly family:Family,readonly uses:Use[],tokens:Row){
     super(family.schema.fork(),ctx.scope,ctx.env);
     this.methods=family.methods;
+    this.directory=[...family.groups.values()].find(g=>g.directory)?.directory;
+    const d=this.directory;
+    // A Rust module and a local value can share the same name. In JS
+    // the let binding is already in scope inside its own initializer.
+    if(d)for(const [i,token] of tokens.entries()){
+      if(token==="let")this.bound.add(tokens[i+(tokens[i+1]==="mut"?2:1)]);
+      if(tokens[i+1]===":"||tokens[i-1]==="fn"||tokens[i-1]==="const")this.bound.add(token);
+    }
+    this.classAccess=!!d&&tokens.some((name,i)=>tokens[i+1]==="::"&&tokens[i+3]==="("&&
+      family.methods.get(d.record)?.has(tokens[i+2])&&this.schema.find(this.scope,[name])?.owner===d.owner&&
+      this.schema.find(this.scope,[name])?.name===d.record.name);
+  }
+  builder(def:Definition,local:string){
+    if(this.directory?.record===def&&!this.classAccess)return this.name(def,true,local);
+    return super.builder(def,local);
+  }
+  emitFunction(fn:FunctionItem){
+    const d=this.directory,body=fn.body;
+    const init=d&&!this.classAccess&&!fn.params.length&&fn.result.def===d.record&&body[0]===fn.result.name
+      ?updateFactory(body,d.record):undefined;
+    const arrow=!!init&&d?.branches.get(init.branch)?.members.get(init.leaf)?.fn===init.fn;
+    return this.emit(fn,false,false,arrow);
   }
   name(def:Definition,value=true,local=def.name){
     const namespace=this.links.get(def.owner);
@@ -72,18 +108,28 @@ class Client extends RecordFunctions{
         const spec=this.family.full.get(scope)??this.family.groups.get(scope)?.spec;
         if(!spec)throw SyntaxError("missing factory dependency "+scope.id);
         return spec;
-      });
+      },this.directory?.record);
       if(provider?.fn.name===b.name){
         this.projected.set(b.owner,provider);
         return this.call(provider.fn,this.use(tsName(b.name),true,b.owner,tsName(path[0])),args);
       }
     }
-    if(!translated?.includes("export function "+tsName(b.name)+"("))throw SyntaxError("untranslated function "+b.owner.id+"::"+b.name);
+    if(!translated?.includes("export function "+tsName(b.name)+"(")&&
+       !translated?.includes("export const "+tsName(b.name)+" = (): "))
+      throw SyntaxError("untranslated function "+b.owner.id+"::"+b.name);
     for(const [name,item] of b.owner.source().items){
       if(item.row[item.start]==="enum"&&translated.includes("export enum "+name+" {")&&
           this.scope.accessible(b.owner,item.vis))this.schema.unitEnum(b.owner,name);
     }
     const fn=signature(this.schema,b.owner,decl.row,decl.start,decl.vis);
+    const dir=this.directory;
+    const member=path.length===3&&dir?.branches.get(path[0])?.members.get(path[1]);
+    if(dir&&member&&member.scope===b.owner&&member.fn===b.name&&
+        this.uses.some(u=>u.local===path[0]&&u.path.at(-1)===path[0])){
+      this.references.add(path[0]);
+      const prefix=this.use(path[0],true,dir.owner,path[0]+(this.bound.has(path[0])?"$":""));
+      return this.call(fn,prefix+"."+path[1]+"."+tsName(fn.name),args);
+    }
     // Preserve explicit named imports. A sibling accessed directly through
     // super may define a function of exactly the same name as its caller.
     if(path.length===1||path[0]==="super"){
@@ -118,12 +164,17 @@ class Client extends RecordFunctions{
       if(binding.via!==binding.owner&&f.groups.get(binding.via)?.reexports.has(binding.name))
         target.scope=binding.via;
     }
+    if(this.directory&&this.classAccess){
+      const {owner,record}=this.directory;
+      for(const binding of this.imports.values())
+        if(binding.scope===owner&&binding.id===record.name)binding.id+="Class";
+    }
     const imports=renderImports(this.imports,s=>{
       const group=this.projected.get(s)?.group??f.groups.get(s);
       const spec=this.direct.has(s)?ctx.link(s):f.full.get(s)??group?.spec;
       if(!spec)throw SyntaxError("missing provider "+s.id);
       if(s.id.split("::")[0]===this.scope.id.split("::")[0]){
-        const relative=ctx.relative(s,group?.key);
+        const relative=ctx.relative(s,group?.key,!!group?.directory);
         if(relative.length<spec.length)return relative;
       }
       return spec;
@@ -136,7 +187,7 @@ class Client extends RecordFunctions{
       imports.push("import * as "+name+" from "+JSON.stringify(path)+";");
     }
     for(const scope of f.full.keys())ctx.link(scope);
-    for(const g of f.groups.values())ctx.provide(g.scope,g.key,g.ts);
+    for(const g of f.groups.values())ctx.provide(g.scope,g.key,g.ts,undefined,!!g.directory);
     for(const {group:g} of this.projected.values())ctx.provide(g.scope,g.key,g.ts);
     return imports;
   }
@@ -158,7 +209,7 @@ export function recordModule(tokens:Row,index:()=>RecordIndex){
     b=>b?.kind==="struct"&&b.owner!==scope&&b.owner.local);
   if(!binding)return;
   const f=family(ctx,binding);
-  const code=new Client(ctx,f,plan.uses);
+  const code=new Client(ctx,f,plan.uses,tokens);
   const enums=new Map<string,string>();
   for(const {row,start,vis,comments} of plan.items)if(row[start]==="enum"){
     const name=row[start+1],def=code.schema.unitEnum(scope,name);
@@ -195,7 +246,7 @@ export function recordModule(tokens:Row,index:()=>RecordIndex){
   const lines:string[]=[];
   for(const {row,start,comments} of plan.items){
     const name=row[start+1];
-    lines.push(...comments,enums.get(name)??constants.get(name)??code.emit(code.functions.get(name)!),"");
+    lines.push(...comments,enums.get(name)??constants.get(name)??code.emitFunction(code.functions.get(name)!),"");
   }
   return [...plan.header,...code.importsForModule(),"",...lines,...plan.footer].join("\n");
 }

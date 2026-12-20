@@ -9,7 +9,7 @@
 //! just get the default link script when you build a binary for this target.
 //! The default link script is very likely wrong, so you should use
 //! `-Clink-arg=-Tmy_script.ld` to override that with a correct linker script.
-import { Arch, CfgAbi, FloatAbi, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions, cvs } from "../mod.Target";
+import { Arch, CfgAbi, FloatAbi, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions, cvs } from "..";
 import { Some } from "@rc2ts/compat";
 import * as arm_none from "../base/arm_none";
 
@@ -26,7 +26,7 @@ export function target(): Target {
         pointer_width: 32,
         arch: Arch.Arm,
         data_layout: "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64",
-        options: TargetOptions.with({
+        options: TargetOptions({
             cfg_abi: CfgAbi.Eabi,
             llvm_floatabi: Some(FloatAbi.Soft),
             asm_args: cvs("-mthumb-interwork", "-march=armv4t", "-mlittle-endian"),

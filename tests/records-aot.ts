@@ -1,5 +1,5 @@
 import {BTreeMap} from "../src/compat";
-import {Cc,LinkerFlavor,Lld} from "../output/rustc_target/src/spec/mod.Target";
+import {Cc,LinkerFlavor,Lld} from "../output/rustc_target/src/spec/index";
 
 const args=BTreeMap.new<LinkerFlavor,string[]>();
 args.entry(LinkerFlavor.Bpf).or_default().extend(["後"]);

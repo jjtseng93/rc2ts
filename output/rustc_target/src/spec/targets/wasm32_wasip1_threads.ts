@@ -7,7 +7,7 @@
 //! This target inherits most of the other aspects of `wasm32-wasip1`.
 //!
 //! Historically this target was known as `wasm32-wasi-preview1-threads`.
-import { Arch, Cc, Env, LinkSelfContainedDefault, LinkerFlavor, Os, StdCrate, StdSupport, type Target, type TargetMetadata } from "../mod.Target";
+import { Arch, Cc, Env, LinkSelfContainedDefault, LinkerFlavor, Os, StdCrate, StdSupport, type Target, type TargetMetadata } from "..";
 import { None, Some } from "@rc2ts/compat";
 import * as wasm from "../base/wasm";
 import * as crt_objects from "../crt_objects";

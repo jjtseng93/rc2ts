@@ -161,7 +161,7 @@ test("small providers still need a passing projection even with verified constru
 
 test("translated target factories use the upstream defaults, metadata and independent mutable bases",async()=>{
   const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
-  const {StdCrate,StdSupport,Arch,CfgAbi}=await import(join(dir,"mod.Target.ts"));
+  const {StdCrate,StdSupport,Arch,CfgAbi}=await import(join(dir,"index.ts"));
   const {target:riscv}=await import(join(dir,"targets/riscv32i_unknown_none_elf.ts"));
   const {target:thumb}=await import(join(dir,"targets/thumbv7em_none_eabi.ts"));
   const {target:arm}=await import(join(dir,"targets/aarch64_wrs_vxworks.ts"));
@@ -259,7 +259,7 @@ test("a sibling impl resolves the receiver alias, visibility and build-time opti
 
 test("Linux GNU defaults call the projected payload constructor only for a supplied option",async()=>{
   const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
-  const {Cc,LinkerFlavor,Lld,LinkSelfContainedDefault,LinkSelfContainedComponents}=await import(join(dir,"mod.Target.ts"));
+  const {Cc,LinkerFlavor,Lld,LinkSelfContainedDefault,LinkSelfContainedComponents}=await import(join(dir,"index.ts"));
   const {opts}=await import(join(dir,"base/linux_gnu.ts"));
   const {target}=await import(join(dir,"targets/aarch64_unknown_linux_gnu.ts"));
   expect(opts().linker_flavor).toEqual(LinkerFlavor.Gnu(Cc.Yes,Lld.No));
@@ -268,8 +268,8 @@ test("Linux GNU defaults call the projected payload constructor only for a suppl
 });
 
 test("ordered keys compare enum payloads and UTF-8, keep vector identity and isolate independent maps",async()=>{
-  const {LinkerFlavor,Cc,Lld}=await import(join(import.meta.dir,"../output/rustc_target/src/spec/mod.Target.ts"));
-  const values=BTreeMap.new<import("../output/rustc_target/src/spec/mod.Target").LinkerFlavor,string[]>();
+  const {LinkerFlavor,Cc,Lld}=await import(join(import.meta.dir,"../output/rustc_target/src/spec/index.ts"));
+  const values=BTreeMap.new<import("../output/rustc_target/src/spec/index").LinkerFlavor,string[]>();
   const key=LinkerFlavor.Gnu(Cc.Yes,Lld.No);
   values.set(LinkerFlavor.Bpf,["後"]);
   expect(Object.keys(LinkerFlavor.Bpf)).toEqual(Object.keys(key));
@@ -318,7 +318,7 @@ test("ordered entries require representable keys and derived ordering of every c
 
 test("translated static and mutable methods share only the twin flavors specified by Rust",async()=>{
   const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
-  const {TargetOptions,LinkerFlavor:F,Cc,Lld,add_link_args}=await import(join(dir,"mod.Target.ts"));
+  const {TargetOptionsClass:TargetOptions,LinkerFlavor:F,Cc,Lld,add_link_args}=await import(join(dir,"index.ts"));
   const {target:linux}=await import(join(dir,"targets/x86_64_unknown_linux_gnu.ts"));
   const {target:windows}=await import(join(dir,"targets/x86_64_pc_windows_gnu.ts"));
   const {target:vega}=await import(join(dir,"targets/aarch64_vega_linux_gnu.ts"));
@@ -575,7 +575,7 @@ test("string macros preserve literal captures, UTF-8 comments and expression eva
 
 test("Wasm and L4Re reuse local string builders with independent linker arguments",async()=>{
   const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
-  const {LinkerFlavor:F,Cc}=await import(join(dir,"mod.Target.ts"));
+  const {LinkerFlavor:F,Cc}=await import(join(dir,"index.ts"));
   const {target:wasi2}=await import(join(dir,"targets/wasm32_wasip2.ts"));
   const {target:wasi3}=await import(join(dir,"targets/wasm32_wasip3.ts"));
   const {opts:linux}=await import(join(dir,"base/linux_wasm.ts"));
@@ -666,7 +666,7 @@ test("QNX linker paths use the current runtime environment, including empty valu
   const {env}=await import("../src/compat");
   const {target}=await import("../output/rustc_target/src/spec/targets/aarch64_unknown_nto_qnx710_iosock");
   const {target:plain}=await import("../output/rustc_target/src/spec/targets/aarch64_unknown_qnx");
-  const {Arch,Cc,Lld,LinkerFlavor}=await import("../output/rustc_target/src/spec/mod.Target");
+  const {Arch,Cc,Lld,LinkerFlavor}=await import("../output/rustc_target/src/spec/index");
   const previous=Bun.env.QNX_TARGET,key=LinkerFlavor.Gnu(Cc.Yes,Lld.No);
   try{
     if(!Object.hasOwn(Bun.env,"toString"))expect(env.var("toString")).toBeUndefined();
@@ -753,7 +753,7 @@ test("projected record factories follow reachable methods, shared borrows and Ru
 });
 
 test("all Apple target callers retain LLVM names, overrides and environment-dependent defaults",async()=>{
-  const {Arch,Os,Env,RustcAbi,FloatAbi,StackProbeType}=await import("../output/rustc_target/src/spec/mod.Target");
+  const {Arch,Os,Env,RustcAbi,FloatAbi,StackProbeType}=await import("../output/rustc_target/src/spec/index");
   const apple=await import("../output/rustc_target/src/spec/base/apple/mod.base");
   const rows=[
     ["aarch64_apple_darwin","arm64-apple-macosx","apple-m1"],

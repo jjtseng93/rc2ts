@@ -1,7 +1,7 @@
 import {target as wasi} from "../output/rustc_target/src/spec/targets/wasm32_wasip3";
 import {opts as linux} from "../output/rustc_target/src/spec/base/linux_wasm";
 import {opts as l4re} from "../output/rustc_target/src/spec/base/l4re";
-import {Cc,LinkerFlavor} from "../output/rustc_target/src/spec/mod.Target";
+import {Cc,LinkerFlavor} from "../output/rustc_target/src/spec/index";
 
 const direct=wasi().options.pre_link_args.get(LinkerFlavor.WasmLld(Cc.No));
 const wrapped=linux().pre_link_args.get(LinkerFlavor.WasmLld(Cc.Yes));

@@ -483,7 +483,7 @@
         "./rustc_target/src/spec/mod.records.LinkOutputKind.ts"
       ],
       "rustc_target/spec/@Target": [
-        "./rustc_target/src/spec/mod.Target.ts"
+        "./rustc_target/src/spec/index.ts"
       ],
       "rustc_target/spec/base/apple/@base": [
         "./rustc_target/src/spec/base/apple/mod.base.ts"
@@ -1801,6 +1801,12 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/base/hurd_gnu.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/base/hurd.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -1838,6 +1844,12 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/base/linux_ohos.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/base/linux_uclibc.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -2455,6 +2467,12 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/targets/armv5te_unknown_linux_uclibceabi.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/targets/armv6_none_eabi.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -2540,6 +2558,18 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/armv7_unknown_linux_ohos.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/armv7_unknown_linux_uclibceabi.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/armv7_unknown_linux_uclibceabihf.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -2765,6 +2795,12 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/targets/i686_unknown_hurd_gnu.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/targets/i686_unknown_linux_gnu.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -2903,6 +2939,12 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/targets/mips_unknown_linux_uclibc.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/targets/mips64_openwrt_linux_musl.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -2959,6 +3001,12 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/mipsel_unknown_linux_musl.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/mipsel_unknown_linux_uclibc.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -3840,6 +3888,12 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/targets/x86_64_unknown_hurd_gnu.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/targets/x86_64_unknown_hyperlight.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -4079,6 +4133,7 @@
       "./rustc_target/src/spec/base/helenos.ts",
       "./rustc_target/src/spec/base/hermit.ts",
       "./rustc_target/src/spec/base/hurd.ts",
+      "./rustc_target/src/spec/base/hurd_gnu.ts",
       "./rustc_target/src/spec/base/hyperlight.ts",
       "./rustc_target/src/spec/base/illumos.ts",
       "./rustc_target/src/spec/base/l4re.ts",
@@ -4086,6 +4141,7 @@
       "./rustc_target/src/spec/base/linux_gnu.ts",
       "./rustc_target/src/spec/base/linux_musl.ts",
       "./rustc_target/src/spec/base/linux_ohos.ts",
+      "./rustc_target/src/spec/base/linux_uclibc.ts",
       "./rustc_target/src/spec/base/linux_wasm.ts",
       "./rustc_target/src/spec/base/lynxos178.ts",
       "./rustc_target/src/spec/base/managarm_mlibc.ts",
@@ -4185,6 +4241,7 @@
       "./rustc_target/src/spec/targets/armv5te_none_eabi.ts",
       "./rustc_target/src/spec/targets/armv5te_unknown_linux_gnueabi.ts",
       "./rustc_target/src/spec/targets/armv5te_unknown_linux_musleabi.ts",
+      "./rustc_target/src/spec/targets/armv5te_unknown_linux_uclibceabi.ts",
       "./rustc_target/src/spec/targets/armv6_none_eabi.ts",
       "./rustc_target/src/spec/targets/armv6_none_eabihf.ts",
       "./rustc_target/src/spec/targets/armv6_unknown_freebsd.ts",
@@ -4200,6 +4257,8 @@
       "./rustc_target/src/spec/targets/armv7_unknown_linux_musleabi.ts",
       "./rustc_target/src/spec/targets/armv7_unknown_linux_musleabihf.ts",
       "./rustc_target/src/spec/targets/armv7_unknown_linux_ohos.ts",
+      "./rustc_target/src/spec/targets/armv7_unknown_linux_uclibceabi.ts",
+      "./rustc_target/src/spec/targets/armv7_unknown_linux_uclibceabihf.ts",
       "./rustc_target/src/spec/targets/armv7_unknown_netbsd_eabihf.ts",
       "./rustc_target/src/spec/targets/armv7_unknown_trusty.ts",
       "./rustc_target/src/spec/targets/armv7_vega_linux_gnueabihf.ts",
@@ -4236,6 +4295,7 @@
       "./rustc_target/src/spec/targets/i686_unknown_freebsd.ts",
       "./rustc_target/src/spec/targets/i686_unknown_haiku.ts",
       "./rustc_target/src/spec/targets/i686_unknown_helenos.ts",
+      "./rustc_target/src/spec/targets/i686_unknown_hurd_gnu.ts",
       "./rustc_target/src/spec/targets/i686_unknown_linux_gnu.ts",
       "./rustc_target/src/spec/targets/i686_unknown_linux_musl.ts",
       "./rustc_target/src/spec/targets/i686_unknown_netbsd.ts",
@@ -4264,11 +4324,13 @@
       "./rustc_target/src/spec/targets/mips_mti_none_elf.ts",
       "./rustc_target/src/spec/targets/mips_unknown_linux_gnu.ts",
       "./rustc_target/src/spec/targets/mips_unknown_linux_musl.ts",
+      "./rustc_target/src/spec/targets/mips_unknown_linux_uclibc.ts",
       "./rustc_target/src/spec/targets/mipsel_mti_none_elf.ts",
       "./rustc_target/src/spec/targets/mipsel_sony_psp.ts",
       "./rustc_target/src/spec/targets/mipsel_sony_psx.ts",
       "./rustc_target/src/spec/targets/mipsel_unknown_linux_gnu.ts",
       "./rustc_target/src/spec/targets/mipsel_unknown_linux_musl.ts",
+      "./rustc_target/src/spec/targets/mipsel_unknown_linux_uclibc.ts",
       "./rustc_target/src/spec/targets/mipsel_unknown_netbsd.ts",
       "./rustc_target/src/spec/targets/mipsel_unknown_none.ts",
       "./rustc_target/src/spec/targets/mipsisa32r6_unknown_linux_gnu.ts",
@@ -4414,6 +4476,7 @@
       "./rustc_target/src/spec/targets/x86_64_unknown_haiku.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_helenos.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_hermit.ts",
+      "./rustc_target/src/spec/targets/x86_64_unknown_hurd_gnu.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_hyperlight.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_illumos.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_l4re_uclibc.ts",

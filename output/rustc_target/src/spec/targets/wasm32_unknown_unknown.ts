@@ -10,7 +10,7 @@
 //!
 //! This target is more or less managed by the Rust and WebAssembly Working
 //! Group nowadays at <https://github.com/rustwasm>.
-import { Arch, Cc, LinkerFlavor, Os, StdCrate, StdSupport, type Target, type TargetMetadata } from "../mod.Target";
+import { Arch, Cc, LinkerFlavor, Os, StdCrate, StdSupport, type Target, type TargetMetadata } from "..";
 import { Some } from "@rc2ts/compat";
 import * as wasm from "../base/wasm";
 

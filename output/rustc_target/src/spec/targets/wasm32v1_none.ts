@@ -12,7 +12,7 @@
 //! them, and in order to get those libraries rebuilt you need to use the
 //! nightly Rust feature `-Zbuild-std`. This target is for people who want to
 //! use stable Rust, and target a stable set of WebAssembly features.
-import { Arch, Cc, LinkerFlavor, Os, StdCrate, StdSupport, type Target, type TargetMetadata } from "../mod.Target";
+import { Arch, Cc, LinkerFlavor, Os, StdCrate, StdSupport, type Target, type TargetMetadata } from "..";
 import { Some } from "@rc2ts/compat";
 import * as wasm from "../base/wasm";
 

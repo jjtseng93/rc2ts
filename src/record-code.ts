@@ -58,6 +58,9 @@ export class RecordCode {
     if(!d)throw SyntaxError("unknown record binding "+path.join("::"));
     return d;
   }
+  builder(def:Definition,local:string){
+    return this.name(def,true,local)+".with";
+  }
   literal(def:Definition,name:string,body:Row){
     const layout=def.fields;
     if(!layout)throw SyntaxError("not a named record "+name);
@@ -77,7 +80,7 @@ export class RecordCode {
     const text=fields.length?"{\n"+indent(fields.join(",\n")+",")+"\n}":"{}";
     let code=text;
     if(defaults){
-      code=this.name(def,true,name)+".with("+text+(base?", "+base:"")+")";
+      code=this.builder(def,name)+"("+text+(base?", "+base:"")+")";
     }else if(base){
       code=this.use("update",true)+"<"+this.name(def,false,name)+">("+text+", "+base+")";
     }else if(def.owner!==(this.self?.owner??this.scope))code=text+" satisfies "+this.name(def,false,name);

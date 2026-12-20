@@ -7,7 +7,7 @@
 //! entirely self-contained by default when using the standard library. Although
 //! the standard library is available, most of it returns an error immediately
 //! (e.g. trying to create a TCP stream or something like that).
-import { Arch, Cc, LinkerFlavor, Os, StdSupport, type Target, type TargetMetadata } from "../mod.Target";
+import { Arch, Cc, LinkerFlavor, Os, StdSupport, type Target, type TargetMetadata } from "..";
 import { Some, None } from "@rc2ts/compat";
 import * as wasm from "../base/wasm";
 

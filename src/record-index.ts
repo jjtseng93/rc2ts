@@ -13,6 +13,8 @@ export type RecordBinding={
 };
 export type RecordScope={
   id:string;file:string;local:boolean;
+  directory:()=>boolean;
+  child:(name:string)=>RecordScope|undefined;
   source:()=>ReturnType<typeof recordDeclarations>;
   find:(path:Row)=>RecordBinding|undefined;
   variant:(path:Row)=>{owner:RecordScope;name:string;variant:string}|undefined;
@@ -28,11 +30,11 @@ export type RecordIndex={
   scope:RecordScope;
   env:ReadonlyMap<string,string>;
   load:(scope:RecordScope)=>string|undefined;
-  provide:(scope:RecordScope,key:string,ts:string,spec?:string)=>string;
+  provide:(scope:RecordScope,key:string,ts:string,spec?:string,directory?:boolean)=>string;
   link:(scope:RecordScope,spec?:string)=>string;
   typeImport:(from:RecordScope,path:Row)=>string;
   includeText:(path:string)=>string;
-  relative:(scope:RecordScope,key?:string)=>string;
+  relative:(scope:RecordScope,key?:string,directory?:boolean)=>string;
 };
 
 export function attributes(row:Row,i=0){
@@ -56,6 +58,7 @@ export function declaration(row:Row):Declaration{
 // as the name index. An impl is only a candidate until its path is resolved.
 export function recordDeclarations(tokens:Row){
   const items=new Map<string,Declaration>(),implementations:Declaration[]=[],uses:Row[]=[],macros=new Map<string,Row>();
+  const modules=new Map<string,Declaration>();
   for(let i=0;i<tokens.length;){
     if(tokens[i]==="#"&&tokens[i+1]==="!"&&tokens[i+2]==="["){i=groupEnd(tokens,i+2);continue;}
     const k=visibility(tokens,attributes(tokens,i).end).end;
@@ -66,9 +69,10 @@ export function recordDeclarations(tokens:Row){
       items.set(identifierName(tokens[k+(kind==="const"?2:1)]),declaration(tokens.slice(i,end)));
     }else if(kind==="macro_rules"&&tokens[k+1]==="!"&&tokens[k+3]==="{"){
       macros.set(tokens[k+2],tokens.slice(k,end));
-    }else if(kind==="impl")implementations.push(declaration(tokens.slice(i,end)));
+    }else if(kind==="mod"&&tokens[k+2]===";")modules.set(identifierName(tokens[k+1]),declaration(tokens.slice(i,end)));
+    else if(kind==="impl")implementations.push(declaration(tokens.slice(i,end)));
     else if(kind==="use")uses.push(tokens.slice(i,end));
     i=end;
   }
-  return {items,implementations,uses,macros};
+  return {items,implementations,uses,macros,modules,tokens};
 }

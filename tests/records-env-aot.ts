@@ -1,7 +1,7 @@
 import {target as arm} from "../output/rustc_target/src/spec/targets/aarch64_unknown_nto_qnx710_iosock";
 import {target as x64} from "../output/rustc_target/src/spec/targets/x86_64_pc_nto_qnx710_iosock";
 import {target as x86} from "../output/rustc_target/src/spec/targets/i686_pc_nto_qnx700";
-import {Arch,Cc,LinkerFlavor,Lld} from "../output/rustc_target/src/spec/mod.Target";
+import {Arch,Cc,LinkerFlavor,Lld} from "../output/rustc_target/src/spec/index";
 
 const first=arm(),second=x64(),third=x86();
 const flavor=LinkerFlavor.Gnu(Cc.Yes,Lld.No);

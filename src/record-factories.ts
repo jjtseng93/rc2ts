@@ -16,7 +16,7 @@ type Member={fn:FunctionItem;owner?:Definition;ts?:string};
 // A record-returning tuple with local unit-enum arguments can be typed
 // entirely from the original function signature and the sealed family.
 export function factory(schema:RecordSchema,b:RecordBinding,decl:Declaration,
-    env:ReadonlyMap<string,string>,spec:(scope:RecordScope)=>string){
+    env:ReadonlyMap<string,string>,spec:(scope:RecordScope)=>string,callable?:Definition){
   const scope=b.owner,source=scope.source(),root=functionHeader(decl.row,decl.start);
   if(root?.result[0]!=="("||schema.modules.has(scope))return;
   const enums=new Map<string,Definition>();
@@ -86,6 +86,9 @@ export function factory(schema:RecordSchema,b:RecordBinding,decl:Declaration,
     member.ts=code.emit(member.fn,!!member.owner);
   }
   const uses=projectionUses(scope,imports);
+  if(callable)for(const binding of imports.values()){
+    if(binding.scope===callable.owner&&binding.id===callable.name)binding.id+="Class";
+  }
   const ts=renderImports(imports,spec,uses.order),rs=[...uses.lines];
   const code=new RecordFunctions(schema,scope,env);
   for(const name of source.items.keys()){

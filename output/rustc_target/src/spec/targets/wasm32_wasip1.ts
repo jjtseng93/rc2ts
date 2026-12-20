@@ -10,7 +10,7 @@
 //! Note that this target was historically called `wasm32-wasi` originally and
 //! was since renamed to `wasm32-wasip1` after the preview2 target was
 //! introduced.
-import { Arch, Cc, Env, LinkSelfContainedDefault, LinkerFlavor, Os, StdCrate, StdSupport, type Target, type TargetMetadata } from "../mod.Target";
+import { Arch, Cc, Env, LinkSelfContainedDefault, LinkerFlavor, Os, StdCrate, StdSupport, type Target, type TargetMetadata } from "..";
 import { Some } from "@rc2ts/compat";
 import * as wasm from "../base/wasm";
 import * as crt_objects from "../crt_objects";

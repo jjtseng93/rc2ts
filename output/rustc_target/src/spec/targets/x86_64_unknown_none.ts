@@ -4,11 +4,11 @@
 // Can be used in conjunction with the `target-feature` and
 // `target-cpu` compiler flags to opt-in more hardware-specific
 // features.
-import { Arch, Cc, CodeModel, LinkerFlavor, Lld, PanicStrategy, RelroLevel, RustcAbi, SanitizerSet, StackProbeType, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions } from "../mod.Target";
+import { Arch, Cc, CodeModel, LinkerFlavor, Lld, PanicStrategy, RelroLevel, RustcAbi, SanitizerSet, StackProbeType, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions } from "..";
 import { Some } from "@rc2ts/compat";
 
 export function target(): Target {
-    const opts = TargetOptions.with({
+    const opts = TargetOptions({
         cpu: "x86-64",
         plt_by_default: false,
         max_atomic_width: Some(64n),

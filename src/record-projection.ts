@@ -7,11 +7,12 @@ import {unitEnum} from "./unit-enum";
 import {readDirective,type Directives} from "./use";
 import {checkSimilarity,similarity} from "./similarity";
 import {functionHeader} from "./item-syntax";
-import {RecordFunctions,signature,type FunctionItem} from "./record-functions";
+import {recordItems,RecordFunctions,signature,type FunctionItem} from "./record-functions";
 import {tableMethods} from "./record-methods";
 import {checkedMethods} from "./record-checked";
+import {directoryExports,recordDirectory,type RecordDirectory} from "./record-directory";
 
-export type Projection={scope:RecordScope;key:string;spec:string;ts:string;source:string;reexports:Set<string>};
+export type Projection={scope:RecordScope;key:string;spec:string;ts:string;source:string;reexports:Set<string>;directory?:RecordDirectory};
 
 export function renderImports(imports:Imports,spec:(s:RecordScope)=>string,order:string[]=[]){
   const byModule=new Map<string,{id:string;value:boolean}[]>();
@@ -123,6 +124,31 @@ export function definition(code:RecordCode,def:Definition,methods?:{lines:string
 
 type Methods=Map<Definition,Map<string,FunctionItem>>;
 
+// A namespace becomes a dependency of every consumer of the directory.
+// Test the complete leaf in isolation before adding such an edge. A
+// further module dependency, unsupported expression or low score must not
+// invalidate clients that would otherwise only need the record definitions.
+function closedFactory(schema:RecordSchema,env:ReadonlyMap<string,string>,scope:RecordScope,record:Definition){
+  const {tokens}=scope.source(),plan=recordItems(tokens);
+  if(plan?.items.length!==1)return false;
+  const {row,start,vis}=plan.items[0];
+  const view=schema.fork();
+  view.sealed=true;
+  const code=new class extends RecordFunctions{
+    builder(def:Definition,local:string){
+      if(def!==record)throw SyntaxError("indirect record constructor");
+      return this.name(def,true,local);
+    }
+  }(view,scope,env);
+  const fn=signature(view,scope,row,start,vis);
+  code.functions.set(fn.name,fn);
+  const body=code.emit(fn);
+  if(plan.uses.some(u=>!code.imports.has(u.local)))return false;
+  if([...code.imports.values()].some(b=>b.scope&&b.scope!==record.owner))return false;
+  const imports=renderImports(code.imports,()=>"..",plan.uses.map(u=>u.local));
+  return similarity(tokens.join(" "),[...imports,body].join("\n"))>=0.6;
+}
+
 function constructors(code:RecordFunctions,def:Definition,methods:Methods){
   const out:string[]=[],sources=new Map<string,string[]>();
   const compact:string[]=[];
@@ -181,7 +207,7 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
     const code=new RecordFunctions(schema,scope,env);
     code.methods=methods;
     const group=groups.get(scope)!;
-    const items:{ts:string;source:string;compact?:string}[]=[];
+    const items:{ts:string;source:string;compact?:string;record?:Definition}[]=[];
     const helpers=new Map<string,{ts:string;source:string}>();
     let checked=false;
     for(const name of [...defs.keys()].sort()){
@@ -204,7 +230,7 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
       const members=scope===root.owner?tableMethods(code,def,helpers):undefined;
       const item=definition(code,def,impl??members);
       const compact=impl&&def.choices?enumeration(code,def,impl.compact):undefined;
-      items.push({...item,compact});
+      items.push({...item,compact,record:def});
       if(impl&&!def.choices)items.push({ts:impl.ts,source:impl.source});
     }
     if(helpers.size)for(const name of scope.source().items.keys())if(helpers.has(name))items.push(helpers.get(name)!);
@@ -219,6 +245,27 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
     if(group.reexports.size)imports.push("export { "+[...group.reexports].join(", ")+" };");
     group.ts=[...imports,"",...items.map(i=>i.ts+"\n")].join("\n").trimStart();
     group.source=[...uses.lines,...items.map(i=>i.source)].join("\n");
+    if(scope===root.owner&&root.fields){
+      try{
+        // Collect dependencies only after the defaults have registered
+        // their slice macros and the full family has been constructed.
+        const dir=recordDirectory(scope,defs,(m,d)=>closedFactory(schema,env,m.scope,d));
+        if(dir){
+          const extra=directoryExports(dir);
+          const dirSource=group.source+"\n"+extra.source;
+          const exposed=items.map(i=>i.record===dir.record?i.ts.slice("export ".length):i.ts);
+          const dirTS=[...imports,"",...exposed.map(ts=>ts+"\n"),extra.ts+"\n"].join("\n").trimStart();
+          if(similarity(dirSource,dirTS)>=0.6){
+            group.ts=dirTS;
+            group.source=dirSource;
+            group.directory=dir;
+          }
+        }
+      }catch(error){
+        // Resolving optional siblings must not disable direct imports.
+        if(!(error instanceof SyntaxError))throw error;
+      }
+    }
     if(checked){
       // A named type-only binding in a mixed import can be elided by Bun.
       // Keep every binding and only use the shorter spelling if it emits
@@ -248,5 +295,5 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
 
 export function publishProjections(ctx:RecordIndex,groups:Map<RecordScope,Projection>){
   for(const g of groups.values())checkSimilarity(g.spec,g.source,g.ts);
-  for(const {scope,key,ts} of groups.values())ctx.provide(scope,key,ts);
+  for(const {scope,key,ts,directory} of groups.values())ctx.provide(scope,key,ts,undefined,!!directory);
 }

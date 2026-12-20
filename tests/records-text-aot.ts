@@ -4,7 +4,7 @@ import {target as hexagon} from "../output/rustc_target/src/spec/targets/hexagon
 import {target as embedded} from "../output/rustc_target/src/spec/targets/thumbv7a_vex_v5";
 import {target as sgx} from "../output/rustc_target/src/spec/targets/x86_64_fortanix_unknown_sgx";
 import {opts as qtee} from "../output/rustc_target/src/spec/base/qtee";
-import {Cc,Lld,LinkerFlavor,SanitizerSet} from "../output/rustc_target/src/spec/mod.Target";
+import {Cc,Lld,LinkerFlavor,SanitizerSet} from "../output/rustc_target/src/spec/index";
 
 const widths=bpf().options.per_cpu_atomic_widths;
 if(!Bun.deepEquals(widths.get("v1"),[8n,0n]))throw Error("BPF atomic widths");

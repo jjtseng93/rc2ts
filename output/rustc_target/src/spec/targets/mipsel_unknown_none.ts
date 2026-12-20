@@ -2,7 +2,7 @@
 //! Bare MIPS32r2, little endian, softfloat, O32 calling convention
 //!
 //! Can be used for MIPS M4K core (e.g. on PIC32MX devices)
-import { Arch, Cc, LinkerFlavor, Lld, LlvmAbi, PanicStrategy, RelocModel, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions, cvs } from "../mod.Target";
+import { Arch, Cc, LinkerFlavor, Lld, LlvmAbi, PanicStrategy, RelocModel, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions, cvs } from "..";
 import { Some } from "@rc2ts/compat";
 
 export function target(): Target {
@@ -18,7 +18,7 @@ export function target(): Target {
         pointer_width: 32,
         data_layout: "e-m:m-p:32:32-i8:8:32-i16:16:32-i64:64-n32-S64",
         arch: Arch.Mips,
-        options: TargetOptions.with({
+        options: TargetOptions({
             linker_flavor: LinkerFlavor.Gnu(Cc.No, Lld.Yes),
             cpu: "mips32r2",
             features: "+mips32r2,+soft-float,+noabicalls",

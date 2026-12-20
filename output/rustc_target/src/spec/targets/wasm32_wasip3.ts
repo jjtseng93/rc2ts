@@ -4,7 +4,7 @@
 //! support in the component model itself.
 //!
 //! Like `wasm32-wasip2` this target produces a component by default.
-import { Cc, Env, LinkerFlavor, StdCrate, StdSupport, type Target, add_link_args, type TargetMetadata } from "../mod.Target";
+import { Cc, Env, LinkerFlavor, StdCrate, StdSupport, type Target, add_link_args, type TargetMetadata } from "..";
 import { target as super_target } from "./wasm32_wasip2";
 import { Some } from "@rc2ts/compat";
 

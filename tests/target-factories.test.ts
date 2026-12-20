@@ -4,7 +4,7 @@ import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
 import {rustTokens} from "../src/rust";
 import {decodeRustString} from "../src/unescape";
-import {Arch} from "../output/rustc_target/src/spec/mod.Target";
+import {Arch} from "../output/rustc_target/src/spec/index";
 import {buildProbe} from "./native-audit";
 
 const root=resolve(import.meta.dir,"..");
@@ -44,7 +44,7 @@ test("all generated target factories agree with Rust literals and run together i
     // into the same AOT analysis. A per-module build cannot catch that.
     const specifier=(path:string)=>JSON.stringify(path.replaceAll("\\","/"));
     const program=[
-      'import type {Target} from '+specifier(join(root,"output",spec,"mod.Target"))+';',
+      'import type {Target} from '+specifier(join(root,"output",spec,"index"))+';',
       'function probe(name:string,t:Target){',
       '  console.log(name,t.llvm_target,t.arch,t.pointer_width,t.data_layout,t.metadata.tier,',
       '    t.metadata.host_tools,t.metadata.std,t.options.os,t.options.env,t.options.cpu,',

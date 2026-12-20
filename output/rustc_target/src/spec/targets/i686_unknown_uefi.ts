@@ -5,7 +5,7 @@
 // force a single-CPU execution.
 // The cdecl ABI is used. It differs from the stdcall or fastcall ABI.
 // "i686-unknown-windows" is used to get the minimal subset of windows-specific features.
-import { Arch, LinkerFlavor, Lld, RustcAbi, StdSupport, type Target, type TargetMetadata, add_link_args } from "../mod.Target";
+import { Arch, LinkerFlavor, Lld, RustcAbi, StdSupport, type Target, type TargetMetadata, add_link_args } from "..";
 import { Some, None } from "@rc2ts/compat";
 import * as uefi_msvc from "../base/uefi_msvc";
 

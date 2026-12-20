@@ -4,11 +4,11 @@
 // This target assumes that the device has a FPU (Floating Point Unit)
 // and will use hardware floating point operations. This matches the NuttX EABI
 // configuration with hardware floating point support.
-import { Arch, Cc, CfgAbi, FloatAbi, LinkerFlavor, Lld, Os, PanicStrategy, RelocModel, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions, cvs } from "../mod.Target";
+import { Arch, Cc, CfgAbi, FloatAbi, LinkerFlavor, Lld, Os, PanicStrategy, RelocModel, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions, cvs } from "..";
 import { Some } from "@rc2ts/compat";
 
 export function target(): Target {
-    const opts = TargetOptions.with({
+    const opts = TargetOptions({
         cfg_abi: CfgAbi.EabiHf,
         llvm_floatabi: Some(FloatAbi.Hard),
         linker_flavor: LinkerFlavor.Gnu(Cc.No, Lld.Yes),

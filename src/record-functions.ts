@@ -202,6 +202,11 @@ export class RecordFunctions extends RecordCode{
       const result=this.expr(fn.body,fn.result);
       return fn.name+": ("+params.join(", ")+") => "+result.code;
     }
+    if(arrow&&!method&&!fn.receiver){
+      const expression=this.expr(fn.body,fn.result);
+      const access=fn.vis&&fn.vis!=="self"?"export ":"";
+      return access+"const "+tsName(fn.name)+" = ("+params.join(", ")+"): "+this.type(fn.result)+" => "+expression.code+";";
+    }
     const head=method==="class"?(fn.receiver?fn.name+" = function":"static "+fn.name):
       method?fn.name:(fn.vis&&fn.vis!=="self"?"export ":"")+"function "+tsName(fn.name);
     if(fn.receiver)params.unshift("this: "+fn.receiver.name);

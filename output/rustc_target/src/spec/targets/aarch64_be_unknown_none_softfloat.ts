@@ -7,11 +7,11 @@
 //
 // For example, `-C target-cpu=cortex-a53`.
 import { Endian } from "rustc_abi/@records.Target";
-import { Arch, Cc, CfgAbi, LinkerFlavor, Lld, PanicStrategy, RelocModel, RustcAbi, SanitizerSet, StackProbeType, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions } from "../mod.Target";
+import { Arch, Cc, CfgAbi, LinkerFlavor, Lld, PanicStrategy, RelocModel, RustcAbi, SanitizerSet, StackProbeType, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions } from "..";
 import { Some } from "@rc2ts/compat";
 
 export function target(): Target {
-    const opts = TargetOptions.with({
+    const opts = TargetOptions({
         cfg_abi: CfgAbi.SoftFloat,
         rustc_abi: Some(RustcAbi.Softfloat),
         linker_flavor: LinkerFlavor.Gnu(Cc.No, Lld.Yes),

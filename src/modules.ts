@@ -3160,6 +3160,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const view:RecordScope={
       id:rustPath(scope),file:scope.file,
       local:scope.crate.sourceRoot===root&&!scope.inline.length&&!scope.crate.fragments,
+      directory:()=>view.local&&basename(scope.file)==="mod.rs"&&
+        !existsSync(join(dirname(scope.file),"index.rs"))&&!existsSync(dirname(scope.file)+".rs"),
+      child(name){
+        const next=child(scope,name);
+        if(next&&next.parent===scope&&!next.inline.length)return recordScope(next);
+      },
       source(){
         if(!view.local)throw SyntaxError("無法投影外部或行內模組 "+view.id);
         if(!source){
@@ -6717,7 +6723,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
-      relative:(dep,key)=>modulePath(dest,key?target(dep.file).replace(/\.ts$/,"."+key+".ts"):target(dep.file)),
+      relative:(dep,key,directory)=>{
+        if(directory){
+          const path=modulePath(dest,join(dirname(target(dep.file)),"index.ts"));
+          return path==="./index"?"./":path.replace(/\/index$/,"");
+        }
+        return modulePath(dest,key?target(dep.file).replace(/\.ts$/,"."+key+".ts"):target(dep.file));
+      },
       includeText(path){
         const input=resolve(dirname(file),path);
         if(!within(root,input)||!statSync(input).isFile())throw SyntaxError("無法讀取 include_str! "+path);
@@ -6732,9 +6744,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         });
         return modulePath(dest,output).split(sep).join("/");
       },
-      provide(dep,key,ts,spec){
+      provide(dep,key,ts,spec,directory){
         const id=dep.id+"::@"+key;
-        return dependencyPaths.request(resolve(file),id,target(dep.file).replace(/\.ts$/,"."+key+".ts"),
+        const path=directory?join(dirname(target(dep.file)),"index.ts"):target(dep.file).replace(/\.ts$/,"."+key+".ts");
+        return dependencyPaths.request(resolve(file),id,path,
           ()=>ts,spec??id.replaceAll("::","/"));
       },
       link(dep,spec=dep.id.replaceAll("::","/")){

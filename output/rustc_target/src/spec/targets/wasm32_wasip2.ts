@@ -16,7 +16,7 @@
 //!
 //! You can see more about wasi at <https://wasi.dev> and the component model at
 //! <https://github.com/WebAssembly/component-model>.
-import { Arch, Env, LinkSelfContainedDefault, Os, RelocModel, StdCrate, StdSupport, type Target, type TargetMetadata } from "../mod.Target";
+import { Arch, Env, LinkSelfContainedDefault, Os, RelocModel, StdCrate, StdSupport, type Target, type TargetMetadata } from "..";
 import { Some } from "@rc2ts/compat";
 import * as wasm from "../base/wasm";
 import * as crt_objects from "../crt_objects";

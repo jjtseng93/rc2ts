@@ -9,7 +9,7 @@
 //
 // To opt-in to hardware accelerated floating point operations, you can use, for example,
 // `-C target-feature=+vfp4` or `-C target-cpu=cortex-m4`.
-import { Arch, CfgAbi, FloatAbi, Os, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions, cvs } from "../mod.Target";
+import { Arch, CfgAbi, FloatAbi, Os, StdCrate, StdSupport, type Target, type TargetMetadata, TargetOptions, cvs } from "..";
 import { None, Some } from "@rc2ts/compat";
 import * as arm_none from "../base/arm_none";
 
@@ -26,7 +26,7 @@ export function target(): Target {
         pointer_width: 32,
         data_layout: "e-m:e-p:32:32-Fi8-i64:64-v128:64:128-a:0:32-n32-S64",
         arch: Arch.Arm,
-        options: TargetOptions.with({
+        options: TargetOptions({
             families: cvs("unix"),
             os: Os.NuttX,
             cfg_abi: CfgAbi.Eabi,

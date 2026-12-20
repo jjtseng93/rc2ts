@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 449／2,277 檔通過，其中 448 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 458／2,277 檔通過，其中 457 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 449 份（19.72%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 399 份包含 `rustc_target` 380 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 458 份（20.11%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 408 份包含 `rustc_target` 389 份、`rustc_codegen_gcc` 11 份、`rustc_feature` 3 份、`rustc_middle` 3 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4628,6 +4628,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 全域變數、唯讀參考、陣列索引與遞迴 | 5 | 446 |
 | 閉包同名綁定與整數模式的位元組格式 | 2 | 448 |
 | 跨函式的可變借用和結構欄位 | 1 | 449 |
+| 具名模組匯入與結構更新共用目錄入口 | 9 | 458 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -5311,7 +5312,7 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 
 ### 連同預設值翻譯跨模組結構
 
-[結構模組](src/record-modules.ts) 依照實際的欄位型別、`use`、重新匯出及可見性找出相連的宣告。[完整宣告投影](output/rustc_target/src/spec/mod.Target.ts) 讀出 `TargetOptions` 124 個欄位和初值，保留 `StdSupport::from_crate` 的三個分支，以及具名的關聯建構函式。Rust 明寫的欄位優先於基底。只有可驗證的初值才支援省略基底的 `..`，每次建立各自的集合。把新值寫回既有物件的實驗有 3 個 AOT causes，使用類別欄位和 `{...base, ...fields}` 後為 0。由原始巨集的兩個分支確認借用切片的意義後保留 `cvs("unix")` 等呼叫。原本透過 `pub use` 匯出的名稱也保留具名匯入。
+[結構模組](src/record-modules.ts) 依照實際的欄位型別、`use`、重新匯出及可見性找出相連的宣告。[完整宣告投影](output/rustc_target/src/spec/index.ts) 讀出 `TargetOptions` 124 個欄位和初值，保留 `StdSupport::from_crate` 的三個分支，以及具名的關聯建構函式。Rust 明寫的欄位優先於基底。只有可驗證的初值才支援省略基底的 `..`，每次建立各自的集合。把新值寫回既有物件的實驗有 3 個 AOT causes，使用類別欄位和 `{...base, ...fields}` 後為 0。由原始巨集的兩個分支確認借用切片的意義後保留 `cvs("unix")` 等呼叫。原本透過 `pub use` 匯出的名稱也保留具名匯入。
 
 | 同一組結構的相依片段 | 原始相似度 | AOT causes |
 | --- | ---: | ---: |
@@ -5492,7 +5493,7 @@ ARM64 與 x64 設定各有 **431 份**整檔通過，430 份原始分達標，1 
 
 [共用規則](src/record-projection.ts)只對用作有序表鍵、含有 tuple 變體的列舉補齊缺席欄位。純無資料列舉維持原本的數字表示。呼叫端繼續使用 `LinkerFlavor.EmCc`、`LinkerFlavor.Gnu(cc, lld)`，型別內部的 `EmCc` 改為 `{ tag: 5, v0: undefined, v1: undefined }`。[有序表](src/ordered-map.ts)先比判別值，實際有資料時依宣告順序比較。沒有增加建構參數，也沒有讓空的 match 分支執行其他變體的動作。
 
-[目標結構片段](output/rustc_target/src/spec/mod.Target.ts)相似度由 65.48% 變為 64.08%，整檔分數和通過清單不變。新的[合併測試](tests/target-factories.test.ts)核對直接寫出的來源欄位，並檢查 JIT 與 Native AOT 摘要。336 份合併驗證與 6 組獨立行為測試均為 0 causes。另以 QEMU 執行 x64 Bun 1.4.5，336 筆目標摘要及 6 組行為測試的輸出都和 ARM64 一致。此測試沒有對 336 個目標各自執行機器碼。
+[目標結構片段](output/rustc_target/src/spec/index.ts)相似度由 65.48% 變為 64.08%，整檔分數和通過清單不變。新的[合併測試](tests/target-factories.test.ts)核對直接寫出的來源欄位，並檢查 JIT 與 Native AOT 摘要。336 份合併驗證與 6 組獨立行為測試均為 0 causes。另以 QEMU 執行 x64 Bun 1.4.5，336 筆目標摘要及 6 組行為測試的輸出都和 ARM64 一致。此測試沒有對 336 個目標各自執行機器碼。
 
 ## 泛型函式中的區域變數與 tuple 解構
 
@@ -5683,3 +5684,38 @@ ARM64 和 x64 各有 448／2,277 份整檔通過，原始分、審核結果與 c
 [一般 Rust 函式的測試](tests/records-borrows.test.ts)在 JIT 與 Native AOT 下都輸出 `🦀 8 11 10`，並驗證唯讀寫入、重複可變引數、型別錯誤及不可變結構的欄位借用。這一輪涵蓋直接傳遞的 8、16、32 位元整數和可安全表示的 `isize`、`usize`。巢狀別名、生命週期、完整的 Copy 與借用檢查仍待支援。
 
 ARM64 和 x64 各有 449／2,277 份整檔通過，原始分、審核結果與 causes 一致。其餘 1,802 份尚未支援，22 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,036 份，全套測試 1,075 項通過。11 份 C 入口在 ARM64 和 QEMU x64 各以兩組引數執行，結果一致。
+
+## 保留父模組的具名匯入和結構更新
+
+**2026-12-21 已解決兩個基底與七個目標的相依問題**　原先把同一行的 `base` 拆成另一個匯入，兩個短檔的原始分只有 41.25% 和 41.57%。[目錄解析](src/record-directory.ts)現在依照有效的 `mod` 宣告、群組 `use`、可見性、回傳型別和 `..模組::子模組::函式()` 找出要匯出的成員。會先試譯沒有額外模組相依的建構函式，並檢查加入所有新匯出後的父模組分數。若遇到既有的 `index.rs`、不完整的成員或過短的父模組，就保留原有的直接路徑。
+
+[上游](compiler/rustc_target/src/spec/base/hurd_gnu.rs)的欄位先求值，再呼叫基底函式。JS 的物件展開若把基底放在最後，會蓋掉前面的 `env`。因此[產物](output/rustc_target/src/spec/base/hurd_gnu.ts)以兩個引數保留求值及覆寫順序。
+
+```rust
+use crate::spec::{Env, TargetOptions, base};
+
+pub(crate) fn opts() -> TargetOptions {
+    TargetOptions { env: Env::Gnu, ..base::hurd::opts() }
+}
+```
+
+```ts
+import { Env, TargetOptions, base } from "..";
+
+export const opts = (): TargetOptions => TargetOptions({
+    env: Env.Gnu,
+}, base.hurd.opts());
+```
+
+[父模組片段](output/rustc_target/src/spec/index.ts)保留 `class TargetOptions` 和靜態方法，同名的匯出值用於直接建構。需用到靜態方法的檔案以 `TargetOptionsClass as TargetOptions` 取得 class。遇到 `let mut base = base::linux::opts()` 則在匯入處將模組命名為 `base$`，避開 JS 的暫時性死區。這次有 339 份既有檔案的原始分提高，40 份下降，既有通過檔案全部保留。父模組片段原始分 63.01%，[Apple 片段](output/rustc_target/src/spec/base/apple/mod.base.ts) 63.41%，都沒有計入整檔。
+
+| 已驗證的範圍 | 原始相似度 | Native AOT causes |
+| --- | ---: | ---: |
+| `base/hurd_gnu.rs` | 61.29% | 0 |
+| `base/linux_uclibc.rs` | 62.50% | 0 |
+| i686、x86_64 的 Hurd GNU 目標 | 72.18% 至 73.89% | 0 |
+| Armv5TE、兩個 Armv7、MIPS、MIPSel 的 Linux uClibc 目標 | 67.79% 至 71.01% | 0 |
+
+直接以 `Object.assign` 在函式上掛靜態方法時，合併執行有 330 個 causes。把完整模組物件直接放進父模組時，合併執行雖為零，單獨編譯 `hurd.ts` 及 `linux.ts` 卻各有 59 個。若改用具名函式配合巢狀物件，兩個入口清零，合併執行又有 10 個。最後只具名匯入已核對的函式，用靜態方法保留各模組的呼叫位置。父模組、兩個基底及 343 個目標的合併入口都達到 0 causes。[獨立模組測試](tests/records-directory.test.ts)另驗證改名、錯誤相依、同名變數和目錄衝突。
+
+ARM64、x64 各有 458／2,277 份整檔通過，原始分、審核結果與 causes 一致。其餘 1,795 份尚未支援，20 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,047 份，全套測試 1,077 項通過。343 份目標設定的 ARM64 JIT、Native AOT 和 QEMU x64 輸出一致，原有 336 份的輸出與上一版逐位元組相同。

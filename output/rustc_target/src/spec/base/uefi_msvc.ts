@@ -9,7 +9,7 @@
 // UEFI forbids running code on anything but the boot-CPU. No interrupts are allowed other than
 // the timer-interrupt. Device-drivers are required to use polling-based models. Furthermore, all
 // code runs in the same environment, no process separation is supported.
-import { LinkerFlavor, Lld, Os, PanicStrategy, StackProbeType, TargetOptions } from "../mod.Target";
+import { LinkerFlavor, Lld, Os, PanicStrategy, StackProbeType, TargetOptions } from "..";
 import { Some } from "@rc2ts/compat";
 import * as msvc from "./msvc";
 
@@ -30,7 +30,7 @@ export function opts(): TargetOptions {
     base.add_pre_link_args(LinkerFlavor.Msvc(Lld.No), ["/entry:efi_main", "/subsystem:efi_application"]);
     // LLVM does not emit inline assembly because the LLVM target does not get considered as…
     // "Windows".
-    return TargetOptions.with({
+    return TargetOptions({
         os: Os.Uefi,
         linker_flavor: LinkerFlavor.Msvc(Lld.Yes),
         disable_redzone: true,
