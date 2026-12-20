@@ -9,11 +9,20 @@ type Provider={target:string;body:string};
 export function generatedImports(out:string,prefix:string) {
   const providers=new Map<string,Provider>();
   const consumers=new Map<string,Set<string>>();
-  function request(file:string,name:string,target:string,render:()=>string,alias?:string) {
+  const projections=new Map<string,string>();
+  function request(file:string,name:string,target:string,render:string|(()=>string),alias?:string) {
     const spec=alias ?? prefix+name;
     const prior=providers.get(spec);
     if (prior && prior.target!==target) throw new SyntaxError("重複的輔助模組 "+spec);
-    if (!prior) providers.set(spec,{target,body:render()});
+    // Two consumers can discover the same provider through different
+    // paths. A computed projection must agree, even across specifiers.
+    if(typeof render==="string"){
+      const previous=projections.get(target);
+      if(previous!==undefined&&previous!==render||prior&&prior.body!==render)
+        throw new SyntaxError("輔助模組內容衝突 "+spec);
+      projections.set(target,render);
+    }
+    if (!prior) providers.set(spec,{target,body:typeof render==="string"?render:render()});
     const specs=consumers.get(file) ?? new Set<string>();
     specs.add(spec);
     consumers.set(file,specs);

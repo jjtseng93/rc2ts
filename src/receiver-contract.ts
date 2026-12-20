@@ -1,0 +1,227 @@
+import {metadataAttribute} from "./item-attributes";
+import {groupEnd} from "./rust";
+import {type Row} from "./item-syntax";
+import {memberName} from "./record-fields";
+import {type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
+import {indent,type Imports} from "./record-code";
+import {projectionUses} from "./record-projection";
+import {checkSimilarity} from "./similarity";
+import {tsName} from "./rust";
+import {boundOperations,id,inputShapes,type Input,type Operation} from "./receiver-inputs";
+import {scalar,bind,constraints,decl,equal,formals,members,method,region,render,resolve,ty,types,wherePredicates,
+  type Method,type Scope,type Type} from "./receiver-types";
+
+export type Bound=Map<string,Type>;
+export type Signature={fn:Method;params:Type[];result:Type};
+export function signature(s:RecordScope,fn:Method,vars:Scope):Signature{
+  if(fn.decl.attrs.some(a=>!metadataAttribute(a))||fn.decl.row[fn.decl.start]!=="fn"||
+      fn.params.some(p=>["this","self","super","BigInt"].includes(p.name))||
+      new Set(fn.params.map(p=>tsName(p.name))).size!==fn.params.length)throw SyntaxError("invalid method "+fn.name);
+  return {fn,params:fn.params.map(p=>resolve(s,p.type,vars)),result:resolve(s,fn.result,vars)};
+}
+
+export function contract(b:RecordBinding){
+  const d=decl(b);
+  if(b.kind!=="trait"||!b.owner.local||d.attrs.some(a=>!metadataAttribute(a)))throw SyntaxError("expected a visible trait");
+  const {params,end}=formals(b);
+  if(!params.length||params.some(r=>r[0]!=="'"&&r.length!==1))throw SyntaxError("unsupported trait parameters");
+  const generics=bind(params),vars=new Map(generics);
+  vars.set("Self",ty("Self"));
+  const w=wherePredicates(d.row,end),bounds=constraints(b.owner,w.rows,vars);
+  const methods=new Map<string,Signature>();
+  for(const item of members(d.row,w.end)){
+    const fn=method(item);
+    if(!fn||fn.generics.length||fn.predicates.length||methods.has(fn.name)||item.vis||
+       !fn.receiver&&(fn.result.join("")!=="Self"||fn.body))throw SyntaxError("unsupported trait item");
+    methods.set(fn.name,signature(b.owner,fn,vars));
+  }
+  if(!methods.size)throw SyntaxError("empty trait");
+  return {b,params,generics,bounds,methods};
+}
+export type Contract=ReturnType<typeof contract>;
+
+export function argumentsText(sig:Signature,text:(t:Type)=>string){
+  return sig.params.map((p,i)=>tsName(sig.fn.params[i].name)+": "+text(p)).join(", ");
+}
+export function genericText(params:Row[],bounds:Bound,text:(t:Type)=>string){
+  return types(params.map(p=>{
+    const name=region(p),value=bounds.get(name);
+    return name+(value?" extends "+text(value):"");
+  }));
+}
+export function boolBody(fn:Method){
+  if(fn.result.join("")!=="bool"||!fn.body||fn.body.length!==1||!["true","false"].includes(fn.body[0]))
+    throw SyntaxError("unsupported default method "+fn.name);
+  return "{ return "+fn.body[0]+"; }";
+}
+
+class Portion{
+  compat=new Set<string>();
+  items=new Map<string,{rs:string;ts:string}>();
+  imports=new Map<string,{spec:string;binding:RecordBinding}>();
+  constructor(readonly scope:RecordScope,readonly spec:string,readonly key:string){}
+  add(b:RecordBinding,rs:string,ts:string){
+    if(this.items.has(b.name))throw SyntaxError("duplicate receiver type "+b.name);
+    this.items.set(b.name,{rs,ts});
+  }
+  request(b:RecordBinding,name:string,spec:string){
+    const found=this.imports.get(name);
+    if(found&&(found.spec!==spec||id(found.binding)!==id(b)))throw SyntaxError("conflicting type "+name);
+    this.imports.set(name,{spec,binding:b});
+    return name;
+  }
+  header(order:string[]){
+    const groups=new Map<string,string[]>();
+    for(const name of new Set([...order,...this.imports.keys()])){
+      const entry=this.imports.get(name);
+      if(!entry)continue;
+      const names=groups.get(entry.spec)??[];
+      names.push(entry.binding.name+(entry.binding.name===name?"":" as "+name));
+      groups.set(entry.spec,names);
+    }
+    if(this.compat.size)groups.set("@rc2ts/compat",[...this.compat]);
+    return [...groups].map(([spec,values])=>"import { "+values.join(", ")+" } from "+JSON.stringify(spec)+";");
+  }
+  output(){
+    const imports:Imports=new Map([...this.imports].map(([k,v])=>[k,{id:v.binding.name,value:false}]));
+    const {lines,order}=projectionUses(this.scope,imports);
+    if([...this.imports.keys()].some(name=>!order.includes(name)&&this.imports.get(name)!.binding.owner!==this.scope))throw SyntaxError("missing projected import");
+    const body=[...this.scope.source().items.keys()].flatMap(key=>this.items.get(key)??[]);
+    const source=[...lines,...body.map(v=>v.rs)].join("\n");
+    const ts=[...this.header(order),"",...body.map(v=>v.ts+"\n")].join("\n");
+    return {source,ts};
+  }
+}
+
+export class ReceiverGraph{
+  inputs=inputShapes();
+  roots=new Map<string,RecordBinding>();
+  sections=new Map<RecordScope,Portion>();
+  caller:Portion;
+  base:Portion;
+  constructor(readonly ctx:RecordIndex,readonly api:Contract){
+    this.caller=new Portion(ctx.scope,"","");
+    this.base=this.section(api.b.owner);
+    this.roots.set(id(api.b),api.b);
+    for(const bound of api.bounds.values())this.roots.set(id(bound.binding!),bound.binding!);
+    for(const {params} of api.methods.values())for(const input of params){
+      if(input.borrow&&input.binding?.kind==="struct")this.inputs.visit(input.binding);
+    }
+    if(!this.inputs.shapes.size)throw SyntaxError("expected a method with a borrowed parameter");
+    for(const input of this.inputs.shapes.values()){
+      this.roots.set(id(input.b),input.b);
+      this.section(input.b.owner);
+    }
+    for(const input of this.inputs.shapes.values())for(const entry of input.ops.values())
+      for(const t of entry.params)if(t.name==="Option"&&t.args[0]?.binding)this.publicTuple(t.args[0].binding);
+    for(const bound of api.bounds.values())this.projectBound(bound.binding!);
+    for(const input of this.inputs.shapes.values())this.projectInput(input);
+    this.projectTrait();
+  }
+
+  publicTuple(b:RecordBinding){
+    if(this.roots.has(id(b))||!this.sections.has(b.owner))return;
+    const {row}=decl(b),{end}=formals(b);
+    if(row[end]!=="("||groupEnd(row,end)!==end+4||row[end+1]!=="pub"||!scalar(row[end+2]))return;
+    const part=this.section(b.owner),text=this.text(part,resolve(b.owner,[row[end+2]],new Map()));
+    this.roots.set(id(b),b);
+    part.add(b,row.join(" "),"export type "+b.name+" = readonly ["+text+"];");
+  }
+  section(s:RecordScope){
+    const item=this.sections.get(s);
+    if(item)return item;
+    const key=s===this.api.b.owner?this.api.b.name:"receivers";
+    const part=new Portion(s,"@/"+s.id.replaceAll("::","/"),key);
+    this.sections.set(s,part);
+    return part;
+  }
+
+  text(part:Portion,t:Type):string{
+    if(part!==this.caller&&!t.binding&&(scalar(t.name)||t.name==="Option")){
+      part.compat.add(t.name);
+      return t.name+types(t.args.map(a=>this.text(part,a)));
+    }
+    return render(t,(b,name)=>{
+      if(!this.roots.has(id(b)))return part.request(b,name,this.ctx.typeImport(b.owner,[b.name]));
+      const from=this.section(b.owner);
+      if(from===part)return b.name;
+      const local=part===this.caller&&from===this.base;
+      const spec=local?this.ctx.relative(b.owner,from.key,this.directory()):from.spec;
+      return part.request(b,name,spec);
+    });
+  }
+  directory(){
+    return this.api.b.owner.directory()&&this.ctx.scope.id.split("::").slice(0,-1).join("::")===this.api.b.owner.id;
+  }
+
+  operation(p:Portion,op:Operation,self?:Input){
+    const text=(t:Type)=>this.text(p,t);
+    const {fn}=op;
+    const named=fn.params.map((r,i)=>(r.name==="this"?"$this":tsName(r.name))+": "+text(op.params[i]));
+    if(self&&!op.bounds.size){
+      const receiver=self.inherited?"Self":self.params.length?"this":self.b.name;
+      named.unshift("this: "+receiver);
+    }
+    if(self&&op.bounds.size){
+      const args=self.params.map(r=>{
+        const key=region(r),bound=op.bounds.get(key);
+        return key+(bound?" & "+text(bound):"");
+      });
+      named.unshift("this: "+self.b.name+types(args));
+    }
+    return memberName(fn.name)+types(fn.generics.map(region))+"("+named.join(", ")+"): "+text(op.result)+";";
+  }
+  projectBound(b:RecordBinding){
+    const part=this.section(b.owner);
+    const {row}=decl(b),{params,items}=boundOperations(b,this.inputs.shapes);
+    const rs=row.slice(0,row.indexOf("{")+1).join(" ")+items.map(v=>v.fn.signature).join("\n")+"}";
+    const ts=["export interface "+b.name+types(params.map(region))+" {",
+      ...items.map(v=>indent(this.operation(part,v))),"}"].join("\n");
+    part.add(b,rs,ts);
+  }
+  projectInput(info:Input){
+    const {b,params,fields,ops,base}=info,p=this.section(b.owner);
+    const {row}=decl(b),{end}=formals(b);
+    const text=(t:Type)=>this.text(p,t);
+    const parents=base?" extends "+text({...base,args:[...base.args,ty(b.name,params.map(r=>ty(region(r))),b)]}):"";
+    const generics=params.map(region);
+    if(info.inherited)generics.push("Self");
+    const declaration=base?"interface":"declare abstract class";
+    const access=base?"":"public ";
+    const lines=["export "+declaration+" "+b.name+types(generics)+parents+" {"];
+    const rs=[row.slice(0,end+1).join(" ")];
+    for(const [key,f] of fields){
+      rs.push(f.row.join(" ")+",");
+      lines.push(indent(access+key+": "+text(f.type)+";"));
+    }
+    rs.push("}");
+    for(const op of ops.values()){
+      rs.push(op.fn.signature);
+      lines.push(indent(access+this.operation(p,op,info)));
+    }
+    lines.push("}");
+    p.add(b,rs.join("\n"),lines.join("\n"));
+  }
+  projectTrait(){
+    const p=this.base,{b,params,bounds,methods}=this.api;
+    const text=(t:Type)=>this.text(p,t);
+    const lines=["export abstract class "+b.name+genericText(params,bounds,text)+" {"];
+    for(const sig of methods.values()){
+      const f=sig.fn;
+      // TypeScript has no abstract static methods. Check every factory
+      // signature against the source trait at the implementation site.
+      if(!f.receiver)continue;
+      const header=memberName(f.name)+"("+["this: this",argumentsText(sig,text)].filter(Boolean).join(", ")+"): "+text(sig.result);
+      lines.push(indent(f.body?header+" "+boolBody(f):"abstract "+header+";"));
+    }
+    lines.push("}");
+    const {row}=decl(b);
+    const rs=[...row.slice(0,row.indexOf("{")+1),...[...methods.values()].filter(x=>x.fn.receiver).flatMap(x=>x.fn.decl.row),"}"];
+    p.add(b,rs.join(" "),lines.join("\n"));
+  }
+  publish(){
+    const plan=[...this.sections.values()].map(p=>({p,...p.output()}));
+    for(const {p,source,ts} of plan)checkSimilarity(p.spec,source,ts);
+    for(const {p,ts} of plan)this.ctx.provide(p.scope,p.key,ts,p.spec,p===this.base&&this.directory());
+  }
+}

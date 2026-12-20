@@ -1256,3 +1256,11 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 翻譯與稽核共用 `--macro-env=NAME=value`，只把明列的值提供給巨集解析器。上面的指令使用上游版本號當作稽核範例。若有實際建置使用的 CFG_RELEASE，請改用該值。未提供時，依賴環境變數的符號表仍列為推斷。工具不會自行讀取同名的主機環境變數。
 
 解析器支援部分 syn 輸入語法、quote 插值和查詢回呼。透過 `moduleIndex(...).resolvePath(...)` 查詢展開產生的名稱時，`expansion.origin` 記錄來源，`expansion.tokens` 保留這次展開用於匯入解析的 Rust token。以查詢為例，工具會先將簽名和修飾詞交給上游的 macro_rules 規則，再解析規則產生的模組和 use。報告的路徑總數因此可能增加。這些 token 用於定位名稱，尚未完整處理原始碼位置、文件註解、巨集衛生和型別檢查。
+
+### 檢查泛型方法與呼叫端
+
+執行 `bun test tests/records-receivers.test.ts`。這組測試會從 Rust 模組索引解析 trait 及參數，核對每個 TS 檔與型別片段的來源和相似度，並在 JIT 和 Native AOT 下記錄真正發生的方法呼叫。另一個獨立模組改用氣象站的泛型型別、中文類別和不同方法名，驗證同一組規則。
+
+`@/` 開頭的路徑指向翻譯器根據模組原始路徑產生的接收者型別和方法，對應表在 `output/tsconfig.json`。`export declare abstract class` 和 `interface` 描述呼叫者提供的物件，本身沒有執行期實作。靜態建構函式由翻譯器核對簽名後直接寫進各實作類別。測試用的記錄器只觀察呼叫和副作用，不能據此宣稱整個參數布局、ABI 或後端已翻譯。
+
+新增借用和方法規則時，要檢查泛型實參、接收者的可變性、`Copy` 限制和實際定義的可見性。透過 `Deref` 取得的欄位也必須核對方法本體。另一個模組若要寫到同一個投影檔，需要有一致的內容。測試必須涵蓋單獨編譯看不到的合併呼叫，包括短路、提前回傳、分支邊界和未選到的路徑。

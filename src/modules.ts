@@ -3211,6 +3211,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           symbolValue:spanConstant(def),symbolCharacter:spanCharacter(def),
           hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
+          indexType:def.kind==="struct"&&!!def.expansion&&!!indexType(def.name,def.expansion),
           expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){
@@ -6798,7 +6799,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const id=dep.id+"::@"+key;
         const path=directory?join(dirname(target(dep.file)),"index.ts"):target(dep.file).replace(/\.ts$/,"."+key+".ts");
         return dependencyPaths.request(resolve(file),id,path,
-          ()=>ts,spec??id.replaceAll("::","/"));
+          ts,spec??id.replaceAll("::","/"));
       },
       link(dep,spec=dep.id.replaceAll("::","/")){
         register(resolve(file),spec,dep.file);
