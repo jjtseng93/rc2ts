@@ -71,3 +71,15 @@ test("trait object calls use the chosen receiver and method slot",async()=>{
   expect(multi).toContain("i64 %arg1, i64 4");
   await rejects(source.replace(/impl Score for Bonus[^]+?fn evaluate/,"fn evaluate"),"E0277");
 });
+test("expected type, later inputs and turbofish precede integer fallback",async()=>{
+  await execute(`
+    enum Cell<T>{Full(T),Empty}
+    fn same<T>(x:T)->T{x}
+    fn first<T:Copy>(a:T,b:T)->T{a}
+    fn main(){
+      let x:Cell<u32>=Cell::Full(42);
+      let y=match x {Cell::Full(n)=>n,Cell::Empty=>0};
+      println!("{} {}",same::<u32>(2),first(42,y));
+    }`,"2 42\n");
+  await rejects("fn same<T>(x:T)->T{x} fn main(){let x=same::<bool>(1);}","E0308");
+});

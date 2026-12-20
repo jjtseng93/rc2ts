@@ -266,12 +266,31 @@ export class Specializer {
     const env=ps.env(args);
     const formal:Ty[]=[],given:Ty[]=[];
     for(const t of inputs)formal.push(substitute(t,env));
-    for(const x of actual)given.push(x.ty);
+
     // Output projections are only normalizable after input unification.
     const ret=ps.result.identText.startsWith("::")?unit:substitute(ps.result,env);
+    if(expected&&ret!==unit)rel.relate(ret,expected);
+    // Delay integer fallback until expected types and suffixed inputs
+    // constrain the same variables, independent of argument order.
+    const integers:Ty[]=[];
+    if(actual.length!==formal.length)throw TypeError("E0061 argument count");
+    for(let i=0;i<actual.length;i++){
+      const code=actual[i].code;
+      if(code.length===1&&/^[0-9][0-9_]*$/.test(code[0])){
+        const t=formal.at(i);
+        if(!(t instanceof Ty))throw TypeError("parameter type");
+        integers.push(t);
+        given.push(t);
+      }else given.push(actual[i].ty);
+    }
     formal.push(ret);
     given.push(expected&&ret!==unit?expected:ret);
     relate(rel,new FnSig(formal),new FnSig(given));
+    for(const value of integers){
+      const t=rel.shallow_resolve(value);
+      if(t.is_ty_var())rel.relate(t,new Ty("i32"));
+      else if(!/^[iu](8|16|32|size)$/.test(t.identText))throw TypeError("E0308 expected integer");
+    }
     const resolved:Ty[]=[];for(const t of args)resolved.push(rel.resolve(t));
     for(let i=0;i<resolved.length;i++){
       if(ps.params[i].constant!==/^\d+$/.test(resolved[i].identText))throw TypeError("E0747 generic argument kind");
@@ -655,6 +674,9 @@ export class Specializer {
       const st=row.slice(i,end<0?row.length:end);
       i=end<0?row.length:end+1;
       if(st[0]==="let"){
+        // The lexer joins >=, but a type argument list consumes only >.
+        const joint=st.indexOf(">=");
+        if(joint>0&&st.includes(":")&&(st.indexOf("=")<0||joint<st.indexOf("=")))st.splice(joint,1,">","=");
         const mut=st[1]==="mut",name=st[mut?2:1],eq=st.indexOf("="),colon=st.indexOf(":");
         if(["|","||","move"].includes(st[eq+1])){
           this.closure(name,st.slice(eq+1),s,out);

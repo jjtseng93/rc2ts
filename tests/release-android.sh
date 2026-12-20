@@ -87,6 +87,13 @@ for doc in dev trans roadmap license notice; do rc --docs-$doc > "docs-$doc"; do
 rc --explain E0004 > explain
 for n in hello arithmetic control_flow slices pointers drops tree generics iterator closures dispatch; do rc --demo-$n > "$n.rs"; done
 for n in $CASES; do rc "$n.rs" --emit=ts,llvm-ir,mir; done
+for target in ts llvm-ir; do
+  if printf '%s\n' 'trait Required { fn read(&self)->i32; } fn f<T:Required>(x:T)->i32{x.read()} fn main(){println!("{}",f(7));}' |
+      rc - --emit="$target=-" > "missing.$target.out" 2> "missing.$target.err"; then
+    exit 1
+  fi
+  test ! -s "missing.$target.out"
+done
 rc mixed.rs --emit=llvm-ir,mir
 rc --demo-control_flow | rc - --emit=llvm-ir -o pipe.ll
 if [ -d /node_modules ]; then
@@ -108,6 +115,7 @@ for file in "$app"/*.{ll,ts,mir} "$app"/{list,readme,explain} "$app"/docs-*; do
 done
 
 for root in "$app" "$solo"; do
+  for target in ts llvm-ir; do grep -q E0277 "$root/missing.$target.err"; done
   # Bun is needed to run emitted TypeScript, never to run the AOT compiler.
   "$pr" --android-container "$root" -w / -e "CASES=$cases" /bin/sh -ec '
     export HOME=/ TMPDIR=/ PATH=/bin:/system/bin

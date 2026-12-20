@@ -482,6 +482,64 @@ export function vtable_allocation_provider(tcx: TyCtxt, key: {ty:string, poly_tr
     vtable.mutability = Mutability.Not;
     return tcx.reserve_and_set_memory_alloc(tcx.mk_const_alloc(vtable));
 }`),
+    await project("rustc_infer/src/infer/relate/type_relating",[
+      "fn cx(&self) -> TyCtxt<'tcx> { self.infcx.tcx }",
+      "fn relate_ty_args","a_ty: Ty<'tcx>, b_ty: Ty<'tcx>, def_id: DefId, a_args: ty::GenericArgs<'tcx>, b_args: ty::GenericArgs<'tcx>,",
+      "if self.ambient_variance == ty::Invariant { relate_args_invariantly(self, a_args, b_args)?; Ok(a_ty) } else { let variances = self.cx().variances_of(def_id); combine_ty_args(self.infcx, self, a_ty, b_ty, variances, a_args, b_args, |_| a_ty) }",
+      "fn relate_with_variance","variance: ty::Variance, _info: ty::VarianceDiagInfo<TyCtxt<'tcx>>, a: T, b: T,",
+      "let old_ambient_variance = self.ambient_variance; self.ambient_variance = self.ambient_variance.xform(variance);",
+      "let r = if self.ambient_variance == ty::Bivariant { Ok(a) } else { self.relate(a, b) }; self.ambient_variance = old_ambient_variance; r",
+      "fn tys","a: Ty<'tcx>, b: Ty<'tcx>","if a == b { return Ok(a); } let infcx = self.infcx; let a = infcx.shallow_resolve(a); let b = infcx.shallow_resolve(b); match (a.kind(), b.kind()) { (ty::Infer(TyVar(a_id)), ty::Infer(TyVar(b_id))) => { match self.ambient_variance {",
+      "ty::Invariant => { infcx.inner.borrow_mut().type_variables().equate(a_id, b_id); } ty::Bivariant => { unreachable!(\"Expected bivariance to be handled in relate_with_variance\") }",
+      "(ty::Infer(TyVar(a_vid)), _) => { infcx.instantiate_ty_var(self, true, a_vid, self.ambient_variance, b)?; } (_, ty::Infer(TyVar(b_vid))) => { infcx.instantiate_ty_var(self, false, b_vid, self.ambient_variance.xform(ty::Contravariant), a, )?; }",
+      "_ => { super_combine_tys(infcx, self, a, b)?; } } Ok(a)"
+    ],`import * as ty from "../../../../../src/variance";
+
+export function cx(self: ty.TypeRelation) { return self.infcx.tcx; }
+
+export function relate_ty_args(self: ty.TypeRelation, a_ty: ty.Ty, b_ty: ty.Ty, def_id: string, a_args: ty.Ty[], b_args: ty.Ty[]) {
+    if (self.ambient_variance === ty.Invariant) {
+        ty.relate_args_invariantly(self, a_args, b_args);
+        return a_ty;
+    }
+    let variances = self.cx().variances_of(def_id);
+    return ty.combine_ty_args(self.infcx, self, a_ty, b_ty, variances, a_args, b_args, _ => a_ty);
+}
+
+export function relate_with_variance(self: ty.TypeRelation, variance: number, _info: number, a: ty.Ty, b: ty.Ty): ty.Ty {
+    let old_ambient_variance = self.ambient_variance;
+    self.ambient_variance = self.ambient_variance.xform(variance);
+    try {
+        let r = self.ambient_variance === ty.Bivariant ? a : self.relate(a, b);
+        return r;
+    } finally {
+        self.ambient_variance = old_ambient_variance;
+    }
+}
+
+export function tys(self: ty.TypeRelation, a: ty.Ty, b: ty.Ty): ty.Ty {
+    if (a === b) return a;
+    let infcx = self.infcx;
+    a = infcx.shallow_resolve(a);
+    b = infcx.shallow_resolve(b);
+    if (a.is_ty_var() && b.is_ty_var()) {
+        let a_id = a.vid, b_id = b.vid;
+        if (self.ambient_variance === ty.Invariant) {
+            infcx.inner.borrow_mut().type_variables().equate(a_id, b_id);
+        } else if (self.ambient_variance === ty.Bivariant) {
+            throw Error("Expected bivariance to be handled in relate_with_variance");
+        }
+    } else if (a.is_ty_var()) {
+        let a_vid = a.vid;
+        infcx.instantiate_ty_var(self, true, a_vid, self.ambient_variance, b);
+    } else if (b.is_ty_var()) {
+        let b_vid = b.vid;
+        infcx.instantiate_ty_var(self, false, b_vid, self.ambient_variance.xform(ty.Contravariant), a);
+    } else {
+        infcx.super_combine_tys(self, a, b);
+    }
+    return a;
+}`),
   ];
 }
 if(import.meta.main)await writeFragments(await genericFragments());
