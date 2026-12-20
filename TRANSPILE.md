@@ -5141,3 +5141,10 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - **已接通**。[樹狀範例](examples/tree.rs) 使用帶生命週期的 enum、借用子節點、遞迴的 `&self` 方法和 tuple 變體模式。當區域建構式的變體已知，先選擇對應手臂並展開方法，葉節點的函式呼叫和加法仍由目標程式執行。改變葉節點值及樹的連接方式也會改變結果。未涵蓋執行期才知道的變體、模式守衛、一般遞迴資料配置或 Box。
 - **入口相容性**。新流程曾誤把含逗號的 raw string 和函式庫內回傳 enum 的 main 當作資料結構程式。現以 token、函式簽名和聚合語法決定是否啟用。維持原本純量及模組翻譯途徑。
 - **驗證**。樹的總和為 42，修改樹後為 124。Header 的大小、對齊、length 偏移依序是 12、4、4，Tree 為 24、8。兩架構共用後端的 64 位元指標寬度。額外交叉產生四個範例的 x86_64 Linux 物件檔，用 LLD 和測試用的 _start、write、exit 連結後以 QEMU 執行，比對 ARM64 的輸出。這不涵蓋完整 x64 sysroot 或 x64 主機上的 Bun AOT。
+
+## Phase 5 · 泛型與實例收集
+
+- **A 上游片段**。執行 `bun src/generic-fragment.ts`，依序檢查型別變數、結構比對、泛型引數數量、推導與義務、impl 候選、trait 選擇及實例收集。比較範圍是選取的 Rust 片段，非七個完整 crate。已解析型別只做不變比對，尚無區域子型別、特化或完整 proof tree。
+- **B 介面**。用具名型別和候選集合銜接型別關係、巢狀義務與使用圖。第一次把 trait 選擇壓成 JS 陣列操作只有 48.71%，保留 retain、ControlFlow 和原本的選擇流程後為 65.98%。
+- **C 儲存**。用 Bun 的 Map、Set 和陣列保存等價類、實例與型別資料。獨立檔皆過關後，組合探針曾有 56 causes。改用確定的欄位存取、具名容器和有界索引後，`bun tests/native-audit.ts tests/generic-aot.ts` 為零。B/C 不計上游翻譯相似度。
+- 測試 `bun test tests/generic.test.ts` 包含結構循環、const 長度、預設參數、巢狀 trait、歧義及遞迴限制。此步只驗證元件。

@@ -1,0 +1,351 @@
+import {projection,select,upstream,writeFragments} from "./projection";
+
+// Only normal, invariant (fully resolved) types are used at these call sites.
+// Each range must still exist, in order, in the vendored compiler.
+async function project(file:string,ranges:string[],ts:string){
+  return projection(file,select(await upstream(file),...ranges),[ts]);
+}
+
+export async function genericFragments(){
+  return [
+    await project("rustc_infer/src/infer/type_variable",[
+      "impl<'tcx> TypeVariableTable<'_, 'tcx> {","fn var_origin(&self, vid: ty::TyVid) -> TypeVariableOrigin { self.storage.values[vid].origin }",
+      "fn equate(&mut self, a: ty::TyVid, b: ty::TyVid) { debug_assert!(self.probe(a).is_unknown()); debug_assert!(self.probe(b).is_unknown()); self.eq_relations().union(a, b);",
+      "fn instantiate(&mut self, vid: ty::TyVid, ty: Ty<'tcx>) { let vid = self.root_var(vid); debug_assert!(!ty.is_ty_var(), \"instantiating ty var with var: {vid:?} {ty:?}\"); debug_assert!(self.probe(vid).is_unknown());",
+      "self.eq_relations().union_value(vid, TypeVariableValue::Known { value: ty }); }",
+      "fn new_var(&mut self, universe: ty::UniverseIndex, origin: TypeVariableOrigin,) -> ty::TyVid { let eq_key = self.eq_relations().new_key(TypeVariableValue::Unknown { universe });",
+      "let index = self.storage.values.push(TypeVariableData { origin }); debug_assert_eq!(eq_key.vid, index);","index }",
+      "fn num_vars(&self) -> usize { self.storage.values.len() }",
+      "fn root_var(&mut self, vid: ty::TyVid) -> ty::TyVid { self.eq_relations().find(vid).vid }",
+      "fn probe(&mut self, vid: ty::TyVid) -> TypeVariableValue<'tcx> { self.inlined_probe(vid) }",
+      "fn inlined_probe(&mut self, vid: ty::TyVid) -> TypeVariableValue<'tcx> { self.eq_relations().inlined_probe_value(vid) }",
+      "fn eq_relations","self.storage.eq_relations"
+    ],`import { Ty, TyVid, TypeVariableStorage, TypeVariableValue, debug_assert } from "../../../../src/generic-types";
+
+export class TypeVariableTable {
+    storage = new TypeVariableStorage();
+    var_origin(vid: TyVid) { return this.storage.values.get(vid).origin; }
+    equate(a: TyVid, b: TyVid) {
+        let self = this;
+        debug_assert(self.probe(a).is_unknown());
+        debug_assert(self.probe(b).is_unknown());
+        self.eq_relations().union(a, b);
+    }
+    instantiate(vid: TyVid, ty: Ty) {
+        let self = this;
+        vid = self.root_var(vid);
+        debug_assert(!ty.is_ty_var(), "instantiating ty var with var: {vid:?} {ty:?}");
+        debug_assert(self.probe(vid).is_unknown());
+        self.eq_relations().union_value(vid, TypeVariableValue.Known({ value: ty }));
+    }
+    new_var(universe: number, origin: string) {
+        let self = this;
+        let eq_key = self.eq_relations().new_key(TypeVariableValue.Unknown({ universe }));
+        let index = self.storage.values.push({ origin }) - 1;
+        debug_assert(eq_key.vid === index);
+        return index;
+    }
+    num_vars() { let self = this; return self.storage.values.length; }
+    root_var(vid: TyVid) { let self = this; return self.eq_relations().find(vid).vid; }
+    probe(vid: TyVid) { let self = this; return self.inlined_probe(vid); }
+    inlined_probe(vid: TyVid) { let self = this; return self.eq_relations().inlined_probe_value(vid); }
+    eq_relations() { let self = this; return self.storage.eq_relations; }
+}`),
+    await project("rustc_type_ir/src/relate",[
+      "pub fn relate_args_invariantly","relation: &mut R, a_arg: I::GenericArgs, b_arg: I::GenericArgs,",
+      "relation.cx().mk_args_from_iter(iter::zip(a_arg.iter(), b_arg.iter()).map(|(a, b)| { relation.relate_with_variance(ty::Invariant, VarianceDiagInfo::default(), a, b) })) }",
+      "pub fn relate_args_with_variances","relation: &mut R, variances: I::VariancesOf, a_args: I::GenericArgs, b_args: I::GenericArgs,",
+      "let cx = relation.cx(); let args = iter::zip(a_args.iter(), b_args.iter()).enumerate().map(|(i, (a, b))| { let variance = variances.get(i).unwrap(); relation.relate_with_variance(variance, VarianceDiagInfo::None, a, b) }); cx.mk_args_from_iter(args)",
+      "relation: &mut R, a: ty::FnSig<I>, b: ty::FnSig<I>,",
+      "let cx = relation.cx(); if a.c_variadic() != b.c_variadic() { return Err(TypeError::VariadicMismatch(ExpectedFound::new(a.c_variadic(), b.c_variadic(),))); } if a.safety() != b.safety() { return Err(TypeError::SafetyMismatch(ExpectedFound::new(a.safety(), b.safety()))); } if a.abi() != b.abi() { return Err(TypeError::AbiMismatch(ExpectedFound::new(a.abi(), b.abi()))); }; if a.splatted() != b.splatted() { return Err(TypeError::SplatMismatch(ExpectedFound::new(a.splatted(), b.splatted()))); }",
+      "let a_inputs = a.inputs(); let b_inputs = b.inputs(); if a_inputs.len() != b_inputs.len() { return Err(TypeError::ArgCount); } let inputs_and_output = iter::zip(a_inputs.iter(), b_inputs.iter()).map(|(a,b)| ((a,b),false)).chain(iter::once(((a.output(), b.output()),true))).map(|((a,b),is_output)| { if is_output { relation.relate(a,b) } else { relation.relate_with_variance(ty::Contravariant, VarianceDiagInfo::default(),a,b,) } })",
+      "Ok(ty::FnSig { inputs_and_output: cx.mk_type_list_from_iter(inputs_and_output)?, fn_sig_kind: a.fn_sig_kind, })",
+      "pub fn structurally_relate_tys","relation: &mut R, a: I::Ty, b: I::Ty,","let cx = relation.cx(); match (a.kind(), b.kind()) { (ty::Infer(_), _) | (_, ty::Infer(_)) => { panic!(\"var types encountered in structurally_relate_tys\") }",
+      "if a == b => { Ok(a) }",
+      "(ty::Adt(a_def, a_args), ty::Adt(b_def, b_args)) if a_def == b_def => { if a_args.is_empty() { Ok(a) } else { relation.relate_ty_args(a, b, a_def.def_id().into(), a_args, b_args, |args| { Ty::new_adt(cx, a_def, args) }) } }",
+      "(ty::Array(a_t, sz_a), ty::Array(b_t, sz_b)) => { let t = relation.relate(a_t, b_t)?; match relation.relate(sz_a, sz_b) { Ok(sz) => Ok(Ty::new_array_with_const_len(cx, t, sz)),",
+      "_ => Err(TypeError::Sorts(ExpectedFound::new(a, b))),"
+    ],`import { Ty, TypeRelation, FnSig, iter, Contravariant, Invariant, VarianceDiagInfo, ExpectedFound } from "../../../src/generic-types";
+
+export function relate_args_invariantly(relation: TypeRelation, a_arg: Ty[], b_arg: Ty[]) {
+    return relation.cx().mk_args_from_iter(iter.zip(a_arg, b_arg).map(([a, b]) => {
+        return relation.relate_with_variance(Invariant, VarianceDiagInfo.default(), a, b);
+    }));
+}
+
+export function relate_args_with_variances(relation: TypeRelation, variances: number[], a_args: Ty[], b_args: Ty[]) {
+    let cx = relation.cx();
+    let args = iter.zip(a_args, b_args).map(([a, b], i) => {
+        let variance = variances.at(i)!;
+        return relation.relate_with_variance(variance, VarianceDiagInfo.None, a, b);
+    });
+    return cx.mk_args_from_iter(args);
+}
+
+export function relate(relation: TypeRelation, a: FnSig, b: FnSig) {
+    let cx = relation.cx();
+    if (a.c_variadic() !== b.c_variadic()) {
+        throw TypeError("VariadicMismatch " + ExpectedFound.new(a.c_variadic(), b.c_variadic()));
+    }
+    if (a.safety() !== b.safety()) {
+        throw TypeError("SafetyMismatch " + ExpectedFound.new(a.safety(), b.safety()));
+    }
+    if (a.abi() !== b.abi()) {
+        throw TypeError("AbiMismatch " + ExpectedFound.new(a.abi(), b.abi()));
+    }
+    if (a.splatted() !== b.splatted()) {
+        throw TypeError("SplatMismatch " + ExpectedFound.new(a.splatted(), b.splatted()));
+    }
+    let a_inputs = a.inputs();
+    let b_inputs = b.inputs();
+    if (a_inputs.length !== b_inputs.length) throw TypeError("E0061 ArgCount");
+    let inputs_and_output = iter.zip(a_inputs, b_inputs)
+        .map(([a, b]) => [[a, b], false] as [[Ty, Ty], boolean])
+        .concat([[[a.output(), b.output()], true]])
+        .map(([[a, b], is_output]) => {
+            if (is_output) {
+                return relation.relate(a, b);
+            } else {
+                return relation.relate_with_variance(Contravariant, VarianceDiagInfo.default(), a, b);
+            }
+        });
+    return new FnSig(cx.mk_type_list_from_iter(inputs_and_output), a.fn_sig_kind);
+}
+
+export function structurally_relate_tys(relation: TypeRelation, a: Ty, b: Ty): Ty {
+    let cx = relation.cx();
+    if (a.is_ty_var() || b.is_ty_var()) throw Error("var types encountered in structurally_relate_tys");
+    if (a === b) return a;
+    let a_def=a.name,b_def=b.name,a_args=a.args,b_args=b.args;
+    if (a_def === b_def && !a.is_array()) {
+        if (!a_args.length && !b_args.length) return a;
+        return relation.relate_ty_args(a, b, a_def, a_args, b_args, args => {
+            return Ty.new_adt(cx, a_def, args);
+        });
+    }
+    if (a.is_array() && b.is_array()) {
+        let [a_t, sz_a] = a_args, [b_t, sz_b] = b_args;
+        let t = relation.relate(a_t, b_t);
+        let sz = relation.relate(sz_a, sz_b);
+        return Ty.new_array_with_const_len(cx, t, sz);
+    }
+    throw TypeError(ExpectedFound.new(a, b));
+}`),
+    await project("rustc_hir_analysis/src/hir_ty_lowering/generics",[
+      "fn check_generic_arg_count","seg: &hir::PathSegment<'_>, gen_params: &ty::Generics,","has_self: bool,",
+      "let gen_args = seg.args(); let default_counts = gen_params.own_defaults(); let param_counts = gen_params.own_counts();",
+      "let synth_type_param_count = gen_params","let arg_const_param_count = gen_params.own_arg_pos_consts().count(); let named_type_param_count = param_counts.types - has_self as usize - synth_type_param_count; let named_const_param_count = param_counts.consts - arg_const_param_count;",
+      "let mut check_types_and_consts = |expected_min, expected_max, expected_max_with_synth, provided, params_offset, args_offset| {",
+      "if (expected_min..=expected_max).contains(&provided) { return Ok(()); } let num_default_params = expected_max - expected_min;",
+      "if provided > expected_max {","let num_redundant_args = provided - expected_max;",
+      "let synth_provided = provided <= expected_max_with_synth;","GenericArgsInfo::ExcessTypesOrConsts { num_redundant_args, num_default_params, args_offset,",
+      "let num_missing_args = expected_max - provided; GenericArgsInfo::MissingTypesOrConsts { num_missing_args, num_default_params, args_offset, }",
+      "let args_correct = { let expected_min = if seg.infer_args { 0 } else { named_const_param_count + named_type_param_count - default_counts.types - default_counts.consts };",
+      "let provided = gen_args.num_generic_params(); check_types_and_consts(expected_min, named_const_param_count + named_type_param_count, named_const_param_count + named_type_param_count + synth_type_param_count, provided, param_counts.lifetimes + has_self as usize, gen_args.num_lifetime_args(), )"
+    ],`import { PathSegment, Generics, GenericArgsInfo } from "../../../../src/generic-types";
+
+export function check_generic_arg_count(seg: PathSegment, gen_params: Generics, has_self = false) {
+    let gen_args = seg.args();
+    let default_counts = gen_params.own_defaults();
+    let param_counts = gen_params.own_counts();
+    let synth_type_param_count = gen_params.synthetic;
+    let arg_const_param_count = gen_params.own_arg_pos_consts().length;
+    let named_type_param_count = param_counts.types - Number(has_self) - synth_type_param_count;
+    let named_const_param_count = param_counts.consts - arg_const_param_count;
+    let check_types_and_consts = (expected_min: number, expected_max: number, expected_max_with_synth: number, provided: number, params_offset: number, args_offset: number) => {
+        if (expected_min <= provided && provided <= expected_max) return;
+        let num_default_params = expected_max - expected_min;
+        if (provided > expected_max) {
+            let num_redundant_args = provided - expected_max;
+            let synth_provided = provided <= expected_max_with_synth;
+            throw GenericArgsInfo.ExcessTypesOrConsts({ num_redundant_args, num_default_params, args_offset, synth_provided });
+        }
+        let num_missing_args = expected_max - provided;
+        throw GenericArgsInfo.MissingTypesOrConsts({ num_missing_args, num_default_params, args_offset });
+    };
+    let expected_min = seg.infer_args ? 0 :
+        named_const_param_count + named_type_param_count - default_counts.types - default_counts.consts;
+    let provided = gen_args.num_generic_params();
+    return check_types_and_consts(
+        expected_min,
+        named_const_param_count + named_type_param_count,
+        named_const_param_count + named_type_param_count + synth_type_param_count,
+        provided,
+        param_counts.lifetimes + Number(has_self),
+        gen_args.num_lifetime_args(),
+    );
+}`),
+    await project("rustc_hir_typeck/src/fn_ctxt/_impl",[
+      "fn inferred_kind","preceding_args: &[ty::GenericArg<'tcx>], param: &ty::GenericParamDef, infer_args: bool,","let tcx = self.fcx.tcx();",
+      "if !infer_args && let Some(default) = param.default_value(tcx) { return default.instantiate(tcx, preceding_args).skip_norm_wip(); } self.fcx.var_for_def(self.span, param)",
+      "self.add_required_obligations_for_hir(span, def_id, args, hir_id); let ty = tcx.type_of(def_id);",
+      "let ty_instantiated = self.normalize(span, ty.instantiate(tcx, args));",
+      "fn add_required_obligations_for_hir(&self, span: Span, def_id: DefId, args: GenericArgs<'tcx>, hir_id: HirId,) { self.add_required_obligations_with_code(span, def_id, args, |idx, span| { ObligationCauseCode::WhereClauseInExpr(def_id, span, hir_id, idx) }) }",
+      "fn add_required_obligations_with_code(&self, span: Span, def_id: DefId, args: GenericArgs<'tcx>, code: impl Fn(usize, Span) -> ObligationCauseCode<'tcx>,) { let param_env = self.param_env; let bounds = self.tcx.clauses_of(def_id).instantiate(self.tcx, args); for obligation in traits::predicates_for_generics( |idx, clause_span| self.cause(span, code(idx, clause_span)), |clause| self.normalize(span, clause), param_env, bounds, ) { self.register_predicate(obligation); } }"
+    ],`import { GenericParamDef, Ty, FnCtxt, ObligationCauseCode, traits } from "../../../../src/generic-types";
+
+export function inferred_kind(self: FnCtxt, preceding_args: Ty[], param: GenericParamDef, infer_args: boolean) {
+    let tcx = self.fcx.tcx;
+    if (!infer_args) {
+        let value = param.default_value(tcx);
+        if (value) return value.instantiate(tcx, preceding_args);
+    }
+    return self.fcx.var_for_def(self.span, param);
+}
+
+export function instantiate_value_path(self: FnCtxt, span: string, def_id: string, args: Ty[], hir_id: string) {
+    let tcx = self.tcx;
+    add_required_obligations_for_hir(self, span, def_id, args, hir_id);
+    let ty = tcx.type_of(def_id);
+    let ty_instantiated = self.normalize(span, ty.instantiate(tcx, args));
+    return ty_instantiated;
+}
+
+export function add_required_obligations_for_hir(self: FnCtxt, span: string, def_id: string, args: Ty[], hir_id: string) {
+    add_required_obligations_with_code(self, span, def_id, args, (idx, span) => {
+        return ObligationCauseCode.WhereClauseInExpr(def_id, span, hir_id, idx);
+    });
+}
+
+function add_required_obligations_with_code(self: FnCtxt, span: string, def_id: string, args: Ty[], code: (idx: number, span: string) => string) {
+    let param_env = self.param_env;
+    let bounds = self.tcx.clauses_of(def_id).instantiate(self.tcx, args);
+    traits.predicates_for_generics(
+        (idx, clause_span) => self.cause(span, code(idx, clause_span)),
+        clause => self.normalize(span, clause),
+        param_env, bounds,
+    ).forEach(obligation => {
+        self.register_predicate(obligation);
+    });
+}`),
+    await project("rustc_next_trait_solver/src/solve/assembly/mod",[
+      "fn assemble_impl_candidates","goal: Goal<I, G>, candidates: &mut Vec<Candidate<I>>,",
+      "let cx = self.cx(); let goal_trait_ref = goal.predicate.trait_ref(cx); cx.for_each_impl_reject_via_simplified_and_ground_self_ty( goal_trait_ref, |impl_def_id| -> Result<_, _> { let impl_trait_ref = cx.impl_trait_ref(impl_def_id); if !DeepRejectCtxt::relate_rigid_infer(cx).args_may_unify(goal_trait_ref.args, impl_trait_ref.skip_binder().args) { return Ok(()); } if cx.impl_is_default(impl_def_id) { return Ok(()); } match G::consider_impl_candidate(self, goal, goal_trait_ref, impl_def_id, |ecx| { ecx.evaluate_added_goals_and_make_canonical_response(Certainty::Yes) })","Ok(candidate) => candidates.push(candidate),"
+    ],`import { EvalCtxt, Goal, Candidate, DeepRejectCtxt, G, Certainty } from "../../../../../src/solver";
+
+export function assemble_impl_candidates(self: EvalCtxt, goal: Goal, candidates: Candidate[]) {
+    let cx = self.cx();
+    let goal_trait_ref = goal.predicate.trait_ref(cx);
+    cx.for_each_impl_reject_via_simplified_and_ground_self_ty(
+        goal_trait_ref, impl_def_id => {
+            let impl_trait_ref = cx.impl_trait_ref(impl_def_id);
+            if (!DeepRejectCtxt.relate_rigid_infer(cx)
+                .args_may_unify(goal_trait_ref.args, impl_trait_ref.skip_binder().args)) {
+                return;
+            }
+            if (cx.impl_is_default(impl_def_id)) return;
+            let candidate = G.consider_impl_candidate(self, goal, goal_trait_ref, impl_def_id, ecx => {
+                return ecx.evaluate_added_goals_and_make_canonical_response(Certainty.Yes);
+            });
+            if (candidate) candidates.push(candidate);
+        },
+    );
+}`),
+    await project("rustc_trait_selection/src/solve/select",[
+      "fn select_in_new_trait_solver","obligation: &PolyTraitObligation<'tcx>,","self.visit_proof_tree(Goal::new(self.tcx, obligation.param_env, obligation.predicate), &mut Select { span: obligation.cause.span }, ).break_value().unwrap()",
+      "struct Select { span: Span, }",
+      "fn visit_goal","let mut candidates = goal.candidates(); candidates.retain(|cand| cand.result().is_ok()); if candidates.is_empty() { return ControlFlow::Break(Err(SelectionError::Unimplemented)); } if candidates.len() == 1 { return ControlFlow::Break(Ok(to_selection(self.span, candidates.into_iter().next().unwrap(), ))); }",
+      "let mut i = 0; while i < candidates.len() { let should_drop_i = (0..candidates.len()).filter(|&j| i != j).any(|j| candidate_should_be_dropped_in_favor_of(&candidates[i], &candidates[j])); if should_drop_i { candidates.swap_remove(i); } else { i += 1; if i > 1 { return ControlFlow::Break(Ok(None)); } } } ControlFlow::Break(Ok(to_selection(self.span, candidates.into_iter().next().unwrap())))",
+      "fn candidate_should_be_dropped_in_favor_of","victim: &inspect::InspectCandidate<'_, 'tcx>, other: &inspect::InspectCandidate<'_, 'tcx>,",
+      "victim.kind()","other.kind()","(CandidateSource::Impl(victim_def_id), CandidateSource::Impl(other_def_id)) => { victim.goal().infcx().tcx.specializes((other_def_id, victim_def_id)) }","_ => false,"
+    ],`import { Goal, Candidate, SelectionError, to_selection, ControlFlow, Ok, Err, Obligation, EvalCtxt } from "../../../../src/solver";
+
+export function select_in_new_trait_solver(self: EvalCtxt, obligation: Obligation) {
+    return self.visit_proof_tree(
+        Goal.new(self.tcx, obligation.param_env, obligation.predicate),
+        new Select(obligation.cause.span),
+    ).break_value().unwrap();
+}
+
+export class Select {
+    constructor(public span: string) {}
+    visit_goal(goal: Goal) {
+        let self = this;
+        let candidates = goal.candidates();
+        candidates.retain(cand => cand.result().is_ok());
+        if (candidates.is_empty()) {
+            return ControlFlow.Break(Err(SelectionError.Unimplemented(self.span, goal)));
+        }
+        if (candidates.len() === 1) {
+            return ControlFlow.Break(Ok(to_selection(self.span, candidates.into_iter().next().unwrap())));
+        }
+        let i = 0;
+        while (i < candidates.len()) {
+            let should_drop_i = candidates.indices()
+                .filter(j => i !== j)
+                .some(j => candidate_should_be_dropped_in_favor_of(candidates.get(i), candidates.get(j)));
+            if (should_drop_i) {
+                candidates.swap_remove(i);
+            } else {
+                i += 1;
+                if (i > 1) return ControlFlow.Break(Ok(null));
+            }
+        }
+        return ControlFlow.Break(Ok(to_selection(self.span, candidates.into_iter().next().unwrap())));
+    }
+}
+
+function candidate_should_be_dropped_in_favor_of(victim: Candidate, other: Candidate) {
+    let victim_def_id = victim.kind();
+    let other_def_id = other.kind();
+    if (victim_def_id !== other_def_id) {
+        return victim.goal().infcx().tcx.specializes(other_def_id, victim_def_id);
+    }
+    return false;
+}`),
+    await project("rustc_monomorphize/src/collector",[
+      "fn collect_items_root","tcx: TyCtxt<'tcx>, starting_item: Spanned<MonoItem<'tcx>>, state: &SharedState<'tcx>, recursion_limit: Limit,",
+      "if !state.visited.lock().insert(starting_item.node) { return; } let mut recursion_depths = DefIdMap::default(); collect_items_rec(tcx, starting_item, state, &mut recursion_depths, recursion_limit, CollectionMode::UsedItems, );",
+      "fn collect_items_rec","tcx: TyCtxt<'tcx>, starting_item: Spanned<MonoItem<'tcx>>, state: &SharedState<'tcx>, recursion_depths: &mut DefIdMap<usize>, recursion_limit: Limit, mode: CollectionMode,",
+      "let mut used_items = MonoItems::new();","let recursion_depth_reset;","match starting_item.node","MonoItem::Fn(instance) => {",
+      "recursion_depth_reset = Some(check_recursion_limit(tcx, instance, starting_item.span, recursion_depths, recursion_limit, )); let Ok((used, mentioned)) = tcx.items_of_instance((instance, mode))",
+      "used_items.extend(used.into_iter().copied());","if mode == CollectionMode::UsedItems { state.usage_map.lock().record_used(starting_item.node, &used_items); }",
+      "if mode == CollectionMode::UsedItems { used_items.items.retain(|k, _| visited.get_mut_or_init(|| state.visited.lock()).insert(*k)); }",
+      "for used_item in used_items { collect_items_rec(tcx, used_item, state, recursion_depths, recursion_limit, CollectionMode::UsedItems, ); }",
+      "if let Some((def_id, depth)) = recursion_depth_reset { recursion_depths.insert(def_id, depth); }",
+      "fn check_recursion_limit","tcx: TyCtxt<'tcx>, instance: Instance<'tcx>, span: Span, recursion_depths: &mut DefIdMap<usize>, recursion_limit: Limit,",
+      "let def_id = instance.def_id(); let recursion_depth = recursion_depths.get(&def_id).cloned().unwrap_or(0);",
+      "let adjusted_recursion_depth =","recursion_depth };","if !recursion_limit.value_within_limit(adjusted_recursion_depth) {",
+      "let def_path_str = tcx.def_path_str(def_id);","recursion_depths.insert(def_id, recursion_depth + 1); (def_id, recursion_depth)"
+    ],`import { TyCtxt, MonoItem, SharedState, Limit, CollectionMode } from "../../../src/mono";
+
+export function collect_items_root(tcx: TyCtxt, starting_item: MonoItem, state: SharedState, recursion_limit: Limit) {
+    if (!state.visited.insert(starting_item.node)) return;
+    let recursion_depths = new Map<string, number>();
+    collect_items_rec(tcx, starting_item, state, recursion_depths, recursion_limit, CollectionMode.UsedItems);
+}
+
+function collect_items_rec(tcx: TyCtxt, starting_item: MonoItem, state: SharedState, recursion_depths: Map<string, number>, recursion_limit: Limit, mode: CollectionMode) {
+    let used_items: MonoItem[] = [];
+    let instance = starting_item.node;
+    let recursion_depth_reset = check_recursion_limit(tcx, instance, starting_item.span, recursion_depths, recursion_limit);
+    let used = tcx.items_of_instance(instance, mode);
+    for (let item of used) used_items.push(item);
+    if (mode === CollectionMode.UsedItems) {
+        state.usage_map.set(starting_item.node, used_items);
+    }
+    if (mode === CollectionMode.UsedItems) {
+        used_items = used_items.filter(k => state.visited.insert(k.node));
+    }
+    for (let i=0; i<used_items.length; i++) {
+        let used_item = used_items[i];
+        collect_items_rec(tcx, used_item, state, recursion_depths, recursion_limit, CollectionMode.UsedItems);
+    }
+    let [def_id, depth] = recursion_depth_reset;
+    recursion_depths.set(def_id, depth);
+}
+
+function check_recursion_limit(tcx: TyCtxt, instance: string, span: string, recursion_depths: Map<string, number>, recursion_limit: Limit): [string, number] {
+    let def_id = tcx.def_id(instance);
+    let recursion_depth = Number(recursion_depths.get(def_id) ?? 0);
+    let adjusted_recursion_depth = recursion_depth;
+    if (!recursion_limit.value_within_limit(adjusted_recursion_depth)) {
+        let def_path_str = tcx.def_path_str(def_id);
+        throw Error("recursion limit " + def_path_str + " at " + span);
+    }
+    recursion_depths.set(def_id, recursion_depth + 1);
+    return [def_id, recursion_depth];
+}`),
+  ];
+}
+if(import.meta.main)await writeFragments(await genericFragments());
