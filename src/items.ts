@@ -121,7 +121,7 @@ export class InactiveCfgError extends SyntaxError {
 
 // Translate enabled Rust items only. A target with no active implementation
 // cannot establish coverage for the source hidden behind cfg.
-export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>, concrete?:ReadonlySet<string>): string {
+export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./vtable").Dispatch): string {
   const {tokens:configured,inactive}=configuredItems(input,resolveUse.cfg ?? hostCfg());
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
@@ -140,7 +140,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const plan=resolveUse.providerTypes && providerModule(tokens);
   if (plan) return resolveUse.providerTypes!(plan)+"\n\n"+plan.body;
   const hoisted: string[] = [];
-  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source, undefined, declarations, concrete);
+  const contents = renderItems(tokens, resolveUse.compatPath ?? compatPath, resolveUse, [], hoisted, new Set(), source, undefined, declarations, concrete,virtuals);
   const output=[...hoisted,contents].join("\n");
   if(inactive)throw new InactiveCfgError(similarity(source,output));
   // A final call needs no separator at EOF. Only omit one if the resulting
@@ -191,7 +191,7 @@ export function matchesTraitType(ts:string,trait:string[],uses:Use[],resolver:Re
 }
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
-                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>, concrete?:ReadonlySet<string>): string {
+                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./vtable").Dispatch): string {
   const input=tokens;
   if (tokens.includes("macro_rules")) tokens=expandUseMacros(tokens,resolveUse.cfg ?? hostCfg());
   let pos = 0;
@@ -3399,7 +3399,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const native=ty==="bool"?"boolean":ty==="char" || ty==="str"?"string":"number";
         prelude.add("type "+ty+" = "+native+";");
       }
-      return "export function "+scalarName(name)+"("+params.join(", ")+")"+(unit?"":": "+result)+" "+simple.code;
+      return "export function "+scalarName(name)+"("+params.join(", ")+")"+(unit?"":": "+result)+" "+(virtuals?.calls.get(name)?.ts()??simple.code);
     }
     if(unit)throw new SyntaxError("尚未支援的無回傳值函式內容 "+name);
     const body=block("",result);

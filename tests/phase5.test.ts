@@ -57,3 +57,17 @@ test("closures pass a borrowed environment or a move snapshot",async()=>{
   await execute("fn main(){let n=3;let f=|| n+n;println!(\"{}\",f());}","6\n");
   await rejects(source.replace("move ",""),"E0506");
 });
+test("trait object calls use the chosen receiver and method slot",async()=>{
+  const source=await Bun.file(join(import.meta.dir,"../examples/dispatch.rs")).text();
+  const ir=await execute(source,"🎯 42 10\n");
+  expect(ir).toContain("private constant [2 x [4 x ptr]]");
+  expect(ir).toContain("load ptr, ptr %slot");
+  expect(ir).toContain("call i32 %method(i32 %arg0)");
+  expect(translate(source)).toMatch(/return \[\w+, \w+\]\[\w+\]\(\w+\)/);
+  const extra=source.replace("fn score(&self) -> i32;","fn other(&self)->i32; fn score(&self)->i32;")
+    .replaceAll("fn score(&self) -> i32 {","fn other(&self)->i32 { self.value } fn score(&self) -> i32 {")
+    .replace("input.score()","input.score()+input.other()");
+  const multi=await execute(extra,"🎯 63 18\n");
+  expect(multi).toContain("i64 %arg1, i64 4");
+  await rejects(source.replace(/impl Score for Bonus[^]+?fn evaluate/,"fn evaluate"),"E0277");
+});

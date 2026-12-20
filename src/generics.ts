@@ -1,3 +1,4 @@
+import {Method,DispatchTable,VirtualCall,Dispatch} from "./vtable";
 import {Closure,CaptureBy,UpvarCapture} from "./captures";
 import type {Groups} from "./aggregate";
 import {Ty,FnCtxt,Generics,GenericParamDef,PathSegment,FnSig,substitute} from "./generic-types";
@@ -55,12 +56,13 @@ class GenericItem {
 class GenericScope {
   vars=new Map<string,Ty>();
   mutable=new Set<string>();
+  dynIndex=new Map<string,string>();
   closures=new Map<string,Closure>();
   borrowed=new Set<string>();
   constructor(readonly bindings:Env,readonly returnType:Ty){}
 }
 class GenericInstance {
-  constructor(readonly item:GenericItem,readonly symbol:string,readonly scope:GenericScope){}
+  constructor(readonly item:GenericItem,readonly symbol:string,readonly lexical:GenericScope){}
 }
 const unit=new Ty("()");
 export function hasGenericItems(g:Groups){
@@ -88,7 +90,8 @@ export class Specializer {
   output:Tokens=[];
   prefix="__mono";
   id=0;
-  constructor(readonly g:Groups,src:string){
+  tables=new Map<string,DispatchTable>();
+  constructor(readonly g:Groups,src:string,readonly dispatch:Dispatch){
     while(src.includes(this.prefix))this.prefix+="_";
   }
   fresh(){return this.prefix+(this.id++);}
@@ -306,8 +309,95 @@ export class Specializer {
     this.used.push(new MonoItem(key,item.identText));
     return instance.symbol;
   }
+  traitObject(t:Ty){
+    if(t.identText!=="&"||t.args[0].identText!=="dyn")return "";
+    return t.args[0].args[0].identText;
+  }
+  virtualTable(trait:string){
+    const old=this.tables.get(trait);
+    if(old)return old;
+    const methods=this.traits.get(trait);
+    if(!methods)throw TypeError("E0405 unknown trait "+trait);
+    const table=new DispatchTable(trait);
+    for(const name of methods.keys()){
+      const sig=methods.get(name)!;
+      const safe=sig.params.size===1&&sig.params.get("self")?.identText==="&"&&
+        !sig.gen.params.length&&sig.gen.result.identText==="i32";
+      if(!safe)throw TypeError("unsupported dyn method "+name);
+      table.tcx.methods.push(new Method(name,safe));
+    }
+    for(const imp of this.solver.tcx.impls){
+      if(imp.trait!==trait)continue;
+      const t=imp.target,ty=t.identText,def=this.defs.get(ty);
+      if(imp.params.params.length||t.args.length)throw TypeError("generic dyn receiver");
+      let field="";
+      if(def){
+        if(def.fields.size!==1)throw TypeError("expected one scalar field for dyn receiver");
+        for(const k of def.fields.keys())field=k;
+        if(def.fields.get(field)?.identText!=="i32")throw TypeError("expected i32 field");
+      }else if(ty!=="i32")throw TypeError("expected i32 receiver");
+      this.solver.select(t,trait,"dyn");
+      for(const name of methods.keys()){
+        const id=imp.methods.get(name);
+        if(!id)throw TypeError("E0046 missing method "+name);
+        const fn=this.fns.get(id)!;
+        if(fn.gen.result.identText!=="i32"||fn.params.get("self")?.identText!=="&")throw TypeError("E0053 "+name);
+        const data=this.fresh(),body:Tokens=[];
+        for(let i=0;i<fn.body.length;i++){
+          const token=fn.body[i];
+          if(token==="self"&&field&&fn.body[i+1]==="."&&fn.body[i+2]===field){
+            body.push(data);i+=2;
+          }else if(token==="*"&&!field&&fn.body[i+1]==="self"){
+            body.push(data);i++;
+          }else body.push(token);
+        }
+        const params=new Map<string,Ty>();
+        params.set(data,new Ty("i32"));
+        const item=new GenericItem("fn",id,fn.gen,body,params);
+        this.schedule(id,item,new Map<string,Ty>(),fn.gen.result);
+        table.tcx.symbols.set(ty+"::"+name,id);
+      }
+      table.add(ty,field);
+    }
+    if(!table.rows.length)throw TypeError("E0277 no implementation for "+trait);
+    const entries=table.tcx.own_existential_vtable_entries(trait);
+    let slot=3;
+    for(const name of entries){
+      const symbol=this.fresh(),data=this.fresh(),index=this.fresh();
+      const params=this.node("(",[data,":","i32",",",index,":","usize"]);
+      const body:Tokens=[];
+      // MIR expresses the finite target set. Both backends consume the
+      // allocation for the same method slot to perform the indirect call.
+      for(let i=0;i<table.rows.length;i++){
+        const call=[table.rows[i].slots[slot],this.node("(",[data])];
+        if(i===table.rows.length-1)body.push(call[0],call[1]);
+        else body.push("if",index,"==",String(i),this.node("{",["return",call[0],call[1],";"]));
+      }
+      this.output.push("fn",symbol,params,"->","i32",this.node("{",body));
+      this.dispatch.calls.set(symbol,new VirtualCall(table,slot,data,index));
+      table.helpers.set(name,symbol);
+      slot++;
+    }
+    this.tables.set(trait,table);
+    return table;
+  }
+  dynamicCall(item:GenericItem,trait:string,arg:GenericExpr){
+    const table=this.virtualTable(trait),ty=arg.ty.identText;
+    const index=table.index(ty),field=table.receivers.get(ty);
+    if(arg.code.length!==2||arg.code[0]!=="&")throw TypeError("expected borrowed dyn receiver");
+    const args=[arg.code[1]];
+    if(field)args.push(".",field);
+    args.push(",",String(index));
+    const result=item.gen.result;
+    const name=this.schedule(item.identText,item,new Map<string,Ty>(),result);
+    return new GenericExpr([name,this.node("(",args)],result);
+  }
   call(item:GenericItem,explicit:Ty[],actual:GenericExpr[],expected?:Ty){
     const inputs:Ty[]=[];for(const t of item.params.values())inputs.push(t);
+    if(inputs.length===1&&actual.length===1){
+      const trait=this.traitObject(inputs[0]);
+      if(trait)return this.dynamicCall(item,trait,actual[0]);
+    }
     const {ty,env,args}=this.infer(item,explicit,inputs,actual,expected);
     const key=new Ty(item.identText,args).typeKey();
     const fn=this.schedule(key,item,env,ty);
@@ -423,6 +513,15 @@ export class Specializer {
       }
       const v=s.vars.get(t);if(v&&!(v instanceof Ty))throw TypeError("local");
       if(v&&next==="."&&row[i+3]?.startsWith("(")){
+        const trait=this.traitObject(v);
+        if(trait){
+          const symbol=this.virtualTable(trait).helpers.get(row[i+2]);
+          if(!symbol||this.g.body(row[i+3]).length)throw TypeError("E0599 dyn method");
+          out.push(symbol,this.node("(",[t,",",s.dynIndex.get(t)!]));
+          ty??=new Ty("i32");
+          i+=3;
+          continue;
+        }
         const value=this.invoke(t,row[i+2],this.g.body(row[i+3]),s);
         out.push(this.node("(",value.code));
         i+=3;
@@ -587,13 +686,17 @@ export class Specializer {
     this.used=[];
     const instance=this.instances.get(key);
     if(!(instance instanceof GenericInstance))throw Error("unknown instance");
-    const item=instance.item,s=instance.scope;
+    const item=instance.item,s=instance.lexical;
     if(!(item instanceof GenericItem)||!(s instanceof GenericScope))throw Error("invalid instance");
     const params:Tokens[]=[];
     for(const k of item.params.keys()){const t=item.params.get(k);
       if(!(t instanceof Ty))throw TypeError("type");
       const ty=this.normalize(t,s.bindings);
-      params.push([k,":",this.concrete(ty)]);
+      if(this.traitObject(ty)){
+        const index=this.fresh();
+        s.dynIndex.set(k,index);
+        params.push([k,":","i32"],[index,":","usize"]);
+      }else params.push([k,":",this.concrete(ty)]);
       s.vars.set(k,ty);
     }
     const body=this.block(item.body,s);

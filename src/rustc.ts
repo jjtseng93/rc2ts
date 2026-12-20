@@ -1,3 +1,4 @@
+import {Dispatch} from "./vtable";
 import {Signature} from "./scalar";
 import {lowerParsed,LoweredCrate} from "./driver";
 import {Session,CompilerInput} from "./interface";
@@ -92,12 +93,17 @@ function mirProvider(krate:LoweredCrate,sess:Session):MirBody{
   return main;
 }
 
-export function emitLLVM(body:MirBody){
+export function emitLLVM(body:MirBody,dispatch=new Dispatch()){
   const declarations=new Set<string>();
   let code="",index=0;
   const bodies:SingleBody[]=[body];
   if(body.siblings)for(const fn of body.siblings)bodies.push(fn);
   for(const mir of bodies){
+    const virtual=dispatch.calls.get(mir.functionName);
+    if(virtual){
+      code+=virtual.llvm(mir.functionName);
+      continue;
+    }
     const fx=new FunctionCx(mir);
     const module=fx.cx.llmod;
     module.prefix=index?"f"+index+".":"";
@@ -141,7 +147,7 @@ export class CompilerQueries {
   codegen():string{
     if(this.ir!==undefined)return this.ir;
     this.stack.enter("codegen");
-    try{return this.ir=emitLLVM(this.mir_built());}
+    try{return this.ir=emitLLVM(this.mir_built(),this.sess.files.dispatch);}
     catch(error){return this.stack.abort(error);}
     finally{this.stack.leave();}
   }

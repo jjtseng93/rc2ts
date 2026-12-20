@@ -1,3 +1,4 @@
+import {Dispatch} from "./vtable";
 import {lowerAggregates} from "./aggregate";
 import { resolve } from "node:path";
 import type { ResolveUse } from "./use";
@@ -39,6 +40,7 @@ function itemComments(tokens:string[]) {
 
 // A free function, including an entry point, is an ordinary Rust item.
 export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>): string {
+  const dispatch=new Dispatch();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
   // Keep scalar and library inputs on the original item path, including
@@ -46,7 +48,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   if(tokens.some((t,i)=>t==="main"&&tokens[i-1]==="fn"&&tokens[i+1]==="("&&tokens[i+2]===")"&&tokens[i+3]==="{")&&tokens.some((t,i)=>
     t==="trait"||t==="<"||t==="|"||t==="||"||t==="struct"||t==="enum"||t==="["||t==="is_char_boundary"||
     t==="&"&&tokens[i-1]==="="||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
-    const lowered=lowerAggregates(source);
+    const lowered=lowerAggregates(source,dispatch);
     if(lowered!==source){
       source=lowered;
       offsets.length=0;
@@ -69,5 +71,5 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     while(body[start]?.startsWith("//"))comments+=body[start++]+"\n";
   }
   const path=modulePath(target,resolve(import.meta.dir,"compat"));
-  return comments+translateItems(source,path,resolveUse,start ? body.slice(start) : body,declarations);
+  return comments+translateItems(source,path,resolveUse,start ? body.slice(start) : body,declarations,undefined,dispatch);
 }

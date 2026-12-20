@@ -379,6 +379,109 @@ export function determine_capture_info(capture_info_a: ty.CaptureInfo, capture_i
     }
     throw Error("Same capture can't be ByUse and ByValue at the same time");
 }`),
+    await project("rustc_trait_selection/src/traits/vtable",[
+      "fn own_existential_vtable_entries","trait_def_id: DefId","tcx.arena.alloc_from_iter(own_existential_vtable_entries_iter(tcx, trait_def_id))",
+      "fn own_existential_vtable_entries_iter","trait_def_id: DefId,","let trait_methods = tcx.associated_items(trait_def_id).in_definition_order().filter(|item| item.is_fn());",
+      "let own_entries = trait_methods.filter_map(move |&trait_method| {","let def_id = trait_method.def_id; if trait_method.defaultness(tcx).is_final() { return None; } if !is_vtable_safe_method(tcx, trait_def_id, trait_method) {","return None; } Some(def_id) }); own_entries",
+      "fn vtable_entries","trait_ref: ty::TraitRef<'tcx>,","let mut entries = vec![];",
+      "entries.extend(TyCtxt::COMMON_VTABLE_ENTRIES);","let existential_trait_ref = ty::ExistentialTraitRef::erase_self_ty(tcx, trait_ref); let own_existential_entries = tcx.own_existential_vtable_entries(existential_trait_ref.def_id); for &def_id in own_existential_entries {",
+      "let args = tcx.normalize_erasing_regions(","trait_ref.args","if tcx.instantiate_and_check_impossible_clauses((def_id, args)) {","entries.push(VtblEntry::Vacant); continue; } match ty::Instance::resolve_for_vtable(tcx, ty::TypingEnv::fully_monomorphized(), def_id, args, DUMMY_SP,) { Ok(instance) => entries.push(VtblEntry::Method(instance)),"
+    ],`import { TyCtxt, TraitRef, is_vtable_safe_method, VtblEntry, Instance } from "../../../../src/vtable";
+
+export function own_existential_vtable_entries(tcx: TyCtxt, trait_def_id: string) {
+    return tcx.arena.alloc_from_iter(own_existential_vtable_entries_iter(tcx, trait_def_id));
+}
+
+function own_existential_vtable_entries_iter(tcx: TyCtxt, trait_def_id: string) {
+    let trait_methods = tcx.associated_items(trait_def_id).in_definition_order().filter(item => item.is_fn());
+    let own_entries = trait_methods.filter_map(trait_method => {
+        let def_id = trait_method.def_id;
+        if (trait_method.defaultness(tcx).is_final()) return null;
+        if (!is_vtable_safe_method(tcx, trait_def_id, trait_method)) return null;
+        return def_id;
+    });
+    return own_entries;
+}
+
+export function vtable_entries(tcx: TyCtxt, trait_ref: TraitRef) {
+    if (!(trait_ref instanceof TraitRef)) throw Error("trait ref");
+    let entries: VtblEntry[] = [];
+    for (let entry of TyCtxt.COMMON_VTABLE_ENTRIES) entries.push(entry);
+    let existential_trait_ref = TraitRef.erase_self_ty(tcx, trait_ref);
+    let own_existential_entries = tcx.own_existential_vtable_entries(existential_trait_ref.def_id);
+    for (let def_id of own_existential_entries) {
+        let args = tcx.normalize_erasing_regions(trait_ref);
+        if (tcx.instantiate_and_check_impossible_clauses(def_id, args)) {
+            entries.push(VtblEntry.Vacant);
+            continue;
+        }
+        let instance = Instance.resolve_for_vtable(tcx, def_id, args);
+        entries.push(VtblEntry.Method(instance));
+    }
+    return entries;
+}`),
+    await project("rustc_middle/src/ty/vtable",[
+      "pub const COMMON_VTABLE_ENTRIES_DROPINPLACE: usize = 0; pub const COMMON_VTABLE_ENTRIES_SIZE: usize = 1; pub const COMMON_VTABLE_ENTRIES_ALIGN: usize = 2;",
+      "fn vtable_min_entries","trait_ref: Option<ty::ExistentialTraitRef<'tcx>>,","let mut count = TyCtxt::COMMON_VTABLE_ENTRIES.len(); let Some(trait_ref) = trait_ref else { return count; }; for def_id in elaborate::supertrait_def_ids(tcx, trait_ref.def_id) { count += tcx.own_existential_vtable_entries(def_id).len(); } count",
+      "fn vtable_allocation_provider","let (ty, poly_trait_ref) = key; let vtable_entries = if let Some(poly_trait_ref) = poly_trait_ref { let trait_ref = poly_trait_ref.with_self_ty(tcx, ty); let trait_ref = tcx.erase_and_anonymize_regions(trait_ref); tcx.vtable_entries(trait_ref)","} else { TyCtxt::COMMON_VTABLE_ENTRIES }; assert!(vtable_entries.len() >= vtable_min_entries(tcx, poly_trait_ref));",
+      "let layout = match tcx.layout_of(","ty","assert!(layout.is_sized(), \"can't create a vtable for an unsized type\"); let size = layout.size.bytes(); let align = layout.align.bytes(); let ptr_size = tcx.data_layout.pointer_size(); let ptr_align = tcx.data_layout.pointer_align(); let vtable_size = ptr_size * u64::try_from(vtable_entries.len()).unwrap(); let mut vtable = Allocation::new(vtable_size, ptr_align, AllocInit::Uninit, Mutability::Mut, ());",
+      "for (idx, entry) in vtable_entries.iter().enumerate() {","let scalar = match *entry { VtblEntry::MetadataDropInPlace => {","Scalar::from_maybe_pointer(Pointer::null(), &tcx)","VtblEntry::MetadataSize => Scalar::from_uint(size, ptr_size), VtblEntry::MetadataAlign => Scalar::from_uint(align, ptr_size), VtblEntry::Vacant => continue, VtblEntry::Method(instance) => { let fn_alloc_id = tcx.reserve_and_set_fn_alloc(instance, CTFE_ALLOC_SALT); let fn_ptr = Pointer::from(fn_alloc_id); Scalar::from_pointer(fn_ptr, &tcx)",
+      "vtable.write_scalar(&tcx, alloc_range(ptr_size * idx, ptr_size), scalar)","vtable.mutability = Mutability::Not; tcx.reserve_and_set_memory_alloc(tcx.mk_const_alloc(vtable))"
+    ],`import { TyCtxt, TraitRef, VtblEntry, Allocation, Scalar, Pointer, Mutability, alloc_range } from "../../../../src/vtable";
+
+export const COMMON_VTABLE_ENTRIES_DROPINPLACE = 0;
+export const COMMON_VTABLE_ENTRIES_SIZE = 1;
+export const COMMON_VTABLE_ENTRIES_ALIGN = 2;
+
+export function vtable_min_entries(tcx: TyCtxt, trait_ref: TraitRef | null) {
+    let count = TyCtxt.COMMON_VTABLE_ENTRIES.length;
+    if (!trait_ref) return count;
+    for (let def_id of tcx.supertrait_def_ids(trait_ref.def_id)) {
+        count += tcx.own_existential_vtable_entries(def_id).length;
+    }
+    return count;
+}
+
+export function vtable_allocation_provider(tcx: TyCtxt, key: {ty:string, poly_trait_ref:TraitRef | null}) {
+    let {ty, poly_trait_ref} = key;
+    let vtable_entries;
+    if (poly_trait_ref) {
+        let trait_ref = poly_trait_ref.with_self_ty(tcx, ty);
+        trait_ref = tcx.erase_and_anonymize_regions(trait_ref);
+        vtable_entries = tcx.vtable_entries(trait_ref);
+    } else {
+        vtable_entries = TyCtxt.COMMON_VTABLE_ENTRIES;
+    }
+    if (vtable_entries.length < vtable_min_entries(tcx, poly_trait_ref)) throw Error("vtable size");
+    let layout = tcx.layout_of(ty);
+    if (!layout.is_sized()) throw Error("can't create a vtable for an unsized type");
+    let size = layout.size.bytes();
+    let align = layout.align.bytes();
+    let ptr_size = tcx.data_layout.pointer_size();
+    let ptr_align = tcx.data_layout.pointer_align();
+    let vtable_size = ptr_size * vtable_entries.length;
+    let vtable = new Allocation(vtable_size, ptr_align);
+    for (let idx=0; idx<vtable_entries.length; idx++) {
+        let entry = vtable_entries[idx];
+        if (!(entry instanceof VtblEntry)) throw Error("vtable entry");
+        let scalar: string;
+        switch (entry.kind) {
+            case VtblEntry.MetadataDropInPlace:
+                scalar = Scalar.from_maybe_pointer(Pointer.null(), tcx);
+                break;
+            case VtblEntry.MetadataSize: scalar = Scalar.from_uint(size, ptr_size); break;
+            case VtblEntry.MetadataAlign: scalar = Scalar.from_uint(align, ptr_size); break;
+            case VtblEntry.Vacant.kind: continue;
+            default:
+                let fn_alloc_id = tcx.reserve_and_set_fn_alloc(entry.instance);
+                let fn_ptr = Pointer.from(fn_alloc_id);
+                scalar = Scalar.from_pointer(fn_ptr, tcx);
+        }
+        vtable.write_scalar(tcx, alloc_range(ptr_size * idx, ptr_size), scalar);
+    }
+    vtable.mutability = Mutability.Not;
+    return tcx.reserve_and_set_memory_alloc(tcx.mk_const_alloc(vtable));
+}`),
   ];
 }
 if(import.meta.main)await writeFragments(await genericFragments());

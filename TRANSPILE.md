@@ -5164,3 +5164,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 
 - 翻譯 rustc_hir_typeck 的 init_capture_kind_for_place、determine_capture_info。保留上游的 capture kind 與合併順序，片段 60.13%。B 介面以具名參數傳遞純量環境，move 建立快照，借用的值從呼叫端讀取。未實作逃逸 closure、FnMut、捕獲大物件或完整非詞法生命週期。
 - 組合稽核曾有四個 causes。改用模組常數與直接的引用型別判斷後核心歸零。四象限與官方 rustc 一致，另測相同變數多次捕獲和借用後寫入的診斷。
+
+### Phase 5 · 動態分派與 vtable
+
+- 上游 A 類片段從 trait 定義順序取出可放入 vtable 的方法，計算最少槽數，建立 drop、大小、對齊和方法指標配置。用既有布局查詢計算單一 i32 資料的大小和對齊。vtable.rs 兩段相似度分別為 66.47% 和 63.54%。
+- 目前的私有呼叫慣例以資料和表列索引傳遞區域 `&dyn Trait`。MIR 表達可達目標集合。LLVM IR 對同一配置使用 getelementptr、load 和間接 call，TS 依相同索引選取函式。表綁定在單次編譯，只有自動建立的符號可使用。僅限無析構的單一 i32 接收者與無額外參數、回傳 i32 的方法。未支援外部 ABI、父 trait 或物件轉型。
+- 異質 tuple 造成 AOT 混淆型別，改用具名查詢鍵。以雙實作、兩個方法槽和缺少實作的案例驗證。核心與範例 0 causes，四象限得到 🎯 42 10。
