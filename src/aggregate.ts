@@ -2,114 +2,16 @@ import {ProgramRuntime} from "./program-args";
 import {Specializer,hasGenericItems} from "./generics";
 import {build_scope_drops,record_operands_moved} from "../output/rustc_mir_build/src/builder/scope.partial";
 import {ValueScope} from "./mir-scopes";
-import {tokenize,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
-import {LayoutData,LayoutCx,LayoutTy,ReprOptions,IntRepr,Integer,Size} from "./layout";
+import {Groups,RecordLayouts,fieldIndex,boundary,split} from "./source-groups";
+import {LayoutData,Size} from "./layout";
 import {decodeRustString} from "./unescape";
 
-// Keep balanced groups as opaque handles in the parent list. Rust's lexer
-// gives byte lengths, so indexing the JavaScript string would split Unicode.
-export class Groups {
-  readonly nodes=new Map<string,string[]>();
-  root:string[]=[];
-  add(open:string,row:string[]){
-    const id=open+this.nodes.size;
-    this.nodes.set(id,row);
-    return id;
-  }
-  constructor(source:string){
-    let cursor=0;
-    const lexer=tokenize(source,FrontmatterAllowed.No);
-    let at=0,last=-1,current=this.root;
-    const parents:string[][]=[],ends:string[]=[];
-    for(let token=lexer.next();token!==null;token=lexer.next()){
-      const start=at;
-      at+=token.len;
-      const from=cursor;
-      for(let n=start;n<at;){
-        const cp=source.codePointAt(cursor)!;
-        cursor+=cp>65535?2:1;
-        n+=cp<128?1:cp<2048?2:cp<65536?3:4;
-      }
-      const t=source.slice(from,cursor);
-      if(t.trim()===""||t.startsWith("//"))continue;
-      if(t.startsWith("/*")){
-        if(!t.endsWith("*/"))throw SyntaxError("unterminated comment");
-        continue;
-      }
-      if(t==="("||t==="["||t==="{"){
-        const id=t+this.nodes.size;
-        current.push(id);
-        parents.push(current);
-        ends.push(t==="("?")":t==="["?"]":"}");
-        current=[];
-        this.nodes.set(id,current);
-      }else if(t===")"||t==="]"||t==="}"){
-        if(t!==ends.pop())throw SyntaxError("unexpected "+t);
-        current=parents.pop()!;
-      }else{
-        const joint=last===start?current[current.length-1]+t:"";
-        if(["::","=>","->","..","==","!=","&&","||","<=",">=","+=","-="].includes(joint))current.pop();
-        else {current.push(t);last=at;continue;}
-        current.push(joint);
-      }
-      last=at;
-    }
-    if(ends.length)throw SyntaxError("missing "+ends.pop());
-  }
-  render(list:string[]):string{
-    let out="";
-    for(const t of list){
-      const inner=this.nodes.get(t);
-      if(!inner)out+=t+" ";
-      else out+=t[0]+this.render(inner)+(t[0]==="("?")":t[0]==="["?"]":"}")+" ";
-    }
-    return out;
-  }
-  body(id:string){
-    const list=this.nodes.get(id);
-    if(!list)throw SyntaxError("expected group");
-    return list;
-  }
-}
-
-
-function split(list:string[],sep=","){
-  const result:string[][]=[];
-  let part:string[]=[];
-  for(const token of list){
-    if(token===sep){result.push(part);part=[];}
-    else part.push(token);
-  }
-  if(part.length)result.push(part);
-  return result;
-}
-class RecordDef {
-  variants=new Map<string,RecordDef>();
-  fields=new Map<string,string[]>();
-  methods=new Map<string,string[]>();
-  copy=false;
-  repr=new ReprOptions();
-  constructor(readonly name:string){}
-}
-function fieldIndex(def:RecordDef,name:string){
-  let i=0;for(const key of def.fields.keys()){if(key===name)return i;i++;}return -1;
-}
-function boundary(text:string,byte:number){
-  let at=0;
-  for(let i=0;i<text.length;){
-    if(at===byte)return i;
-    const cp=text.codePointAt(i)!;
-    at+=cp<128?1:cp<2048?2:cp<65536?3:4;
-    i+=cp>65535?2:1;
-  }
-  return at===byte?text.length:-1;
-}
 class LocalPlace {
   variant="";
   text?:string;
 
   isBoundary(n:number){if(this.text===undefined)throw TypeError("expected str");return boundary(this.text,n)>=0;}
-  len(){return this.text===undefined?this.fields.size:Buffer.byteLength(this.text);}
+  len(){return this.text===undefined?this.fields.size:Number(Buffer.byteLength(this.text));}
   fields=new Map<string,LocalPlace>();
   moved=false;
   copy=true;
@@ -137,16 +39,7 @@ class LocalPlace {
     return field;
   }
 }
-function integerBytes(name:string){
-  const bits=name.slice(1);
-  if(bits==="size")return 0;
-  if(!["8","16","32","64","128"].includes(bits))throw TypeError("unsupported integer "+name);
-  return Number(bits)/8;
-}
-class Aggregates {
-  readonly defs=new Map<string,RecordDef>();
-  readonly cx=new LayoutCx();
-  readonly types=new Map<string,LayoutTy>();
+class Aggregates extends RecordLayouts {
   refs=new Map<LocalPlace,LocalPlace>();
   unsafeDepth=0;
   helpers="";
@@ -154,95 +47,11 @@ class Aggregates {
   private seq=0;
   private prefix="__place";
   code="";
-  constructor(readonly g:Groups,source:string){
+  constructor(g:Groups,source:string){
+    super(g);
     while(source.includes(this.prefix))this.prefix+="_";
   }
   fresh(){return this.prefix+(this.seq++);}
-  ty(tokens:string[]):LayoutTy{
-    const t=tokens[0];
-    if(t==="&"||t==="*"){
-      const target=tokens[tokens.length-1];
-      const fat=target==="str"||target.startsWith("[")&&!this.g.body(target).includes(";");
-      return new LayoutTy(t==="&"?"Ref":"RawPtr",[fat?this.ty([target]):new LayoutTy("Tuple")]);
-    }
-    if(t.startsWith("("))return new LayoutTy("Tuple",split(this.g.body(t)).map(p=>this.ty(p)));
-    if(t.startsWith("[")){
-      const parts=split(this.g.body(t),";");
-      return new LayoutTy(parts.length===1?"Slice":"Array",[this.ty(parts[0])],parts.length===1?0:Number(parts[1][0]));
-    }
-    const cached=this.types.get(t);
-    if(cached)return cached;
-    const def=this.defs.get(t);
-    if(def){
-      const fields:LayoutTy[]=[];
-      for(const spec of def.fields.values())fields.push(this.ty(spec));
-      const variants:LayoutTy[]=[];
-      for(const variant of def.variants.values()){
-        const payload:LayoutTy[]=[];
-        for(const spec of variant.fields.values())payload.push(this.ty(spec));
-        variants.push(new LayoutTy("Adt",payload));
-      }
-      const ty=new LayoutTy("Adt",fields,0,def.repr,variants.length?variants:undefined);
-      this.types.set(t,ty);
-      return ty;
-    }
-    if(t==="str"||t==="bool"||t==="char")return new LayoutTy(t==="str"?"Str":t==="bool"?"Bool":"Char");
-    if(t.startsWith("i")||t.startsWith("u"))return new LayoutTy(t.startsWith("i")?"Int":"Uint",[],integerBytes(t));
-    throw TypeError("unknown layout "+t);
-  }
-  query(op:string,args:string[]){
-    const ty=this.ty(args);
-    if(!ty.is_sized(this.cx.tcx(),0))throw SyntaxError("E0277 unsized");
-    const layout=this.cx.layout_of(ty);
-    if(op==="size_of")return layout.size.bytes;
-    if(op==="align_of")return layout.align;
-    const def=this.defs.get(args[0]);
-    const key=args[2];
-    const index=def?fieldIndex(def,key):Number(key);
-    const offset=layout.fields.offsets.at(index);
-    if(index<0||!Number.isInteger(index)||!(offset instanceof Size))throw SyntaxError("E0609 offset_of");
-    return offset.bytes;
-  }
-  declare(name:string,id:string,attrs:string[],isEnum=false){
-    const def=new RecordDef(name);
-    this.defs.set(name,def);
-    for(const field of split(this.g.body(id))){
-      if(isEnum){
-        if(field.length!==2)throw SyntaxError("expected enum payload");
-        const child=this.declarePayload(field[0],field[1]);
-        def.variants.set(field[0],child);
-        continue;
-      }
-      this.addField(def,field,id);
-    }
-    for(const attr of attrs){
-      const [kind,group]=this.g.body(attr);
-      if(kind==="derive")def.copy=this.g.body(group).includes("Copy");
-      else if(kind==="repr"){
-        let c=false,align=0,pack=0,int:IntRepr|undefined;
-        for(const [option,value] of split(this.g.body(group))){
-          if(option==="C")c=true;
-          else if(option==="align")align=Number(this.g.body(value)[0]);
-          else if(option==="packed")pack=value?Number(this.g.body(value)[0]):1;
-          else if(option.startsWith("u"))int=new IntRepr(Math.log2(integerBytes(option)) as Integer);
-          else throw SyntaxError("unsupported repr "+option);
-        }
-        def.repr=new ReprOptions(c,align,pack,int);
-      }else throw SyntaxError("unsupported attribute "+kind);
-    }
-  }
-  addField(def:RecordDef,field:string[],id:string){
-      if(field[0]==="pub")field.shift();
-      if(id.startsWith("{")){
-        if(field[1]!==":")throw SyntaxError("field declaration");
-        def.fields.set(field[0],field.slice(2));
-      }else def.fields.set(String(def.fields.size),field);
-  }
-  declarePayload(name:string,id:string){
-    const child=new RecordDef(name);
-    for(const field of split(this.g.body(id)))this.addField(child,field,id);
-    return child;
-  }
   run(){
     const root=this.g.root;
     const functions:string[][]=[];

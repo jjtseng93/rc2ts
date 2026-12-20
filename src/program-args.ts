@@ -1,4 +1,4 @@
-import type {Groups} from "./aggregate";
+import type {Groups} from "./source-groups";
 import {Dispatch} from "./vtable";
 
 // Target program runtime. Never inspect the compiler's own argv here.

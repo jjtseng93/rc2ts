@@ -1,7 +1,7 @@
 import type {ProgramRuntime} from "./program-args";
 import {Method,DispatchTable,VirtualCall} from "./vtable";
 import {Closure,CaptureBy,UpvarCapture} from "./captures";
-import type {Groups} from "./aggregate";
+import type {Groups} from "./source-groups";
 import {Ty,FnCtxt,Generics,GenericParamDef,PathSegment,FnSig,substitute} from "./generic-types";
 import {TypeRelation} from "./relation";
 import {EvalCtxt,Impl,Candidate} from "./solver";
