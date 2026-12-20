@@ -55,7 +55,7 @@ export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:nu
 
 // A record module may contain multiple helpers. Match the complete stream
 // before translating any item or registering an import on the module graph.
-export function recordItems(input:Row){
+export function recordItems(input:Row,allowStatic=false){
   const directives:Directives={uses:[],modules:[]};
   const items:{row:Row;start:number;vis:Visibility;comments:string[]}[]=[];
   let comments:string[]=[],header:string[]=[];
@@ -64,7 +64,7 @@ export function recordItems(input:Row){
     const {attrs,end}=attributes(input,i);
     const access=visibility(input,end);
     const start=access.end;
-    if(!attrs.every(a=>input[start]==="enum"?enumAttribute(a):metadataAttribute(a)))return;
+    if(!attrs.every(a=>input[start]==="enum"?enumAttribute(a,allowStatic):metadataAttribute(a)))return;
     for(const attr of attrs)comments.push(attributeComment(["#","[",...attr,"]"]));
     if(input[start]==="use"&&!access.scope){
       const next=readDirective(input,end,directives);
@@ -78,7 +78,7 @@ export function recordItems(input:Row){
       const fn=functionHeader(input,start);
       if(!fn||fn.generics.length||fn.predicates.length||input[fn.body]!=="{")return;
       next=groupEnd(input,fn.body);
-    }else if(input[start]==="const"&&input[start+2]===":"){
+    }else if((input[start]==="const"||allowStatic&&input[start]==="static")&&input[start+2]===":"){
       next=itemEnd(input,start);
       if(input[next-1]!==";")return;
     }else if(input[start]==="type"&&input[start+2]==="="){

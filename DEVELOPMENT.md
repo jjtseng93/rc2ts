@@ -408,6 +408,10 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 執行 `bun test tests/records-arrays.test.ts`。這組測試直接讀取 [accepted.rs](compiler/rustc_feature/src/accepted.rs) 和 [removed.rs](compiler/rustc_feature/src/removed.rs) 的呼叫引數，逐筆比對生成表格的名稱、版本、議題、原因和選填的 PR 編號。測試也會重算兩個整檔及 [Feature 和 to_nonzero 片段](output/rustc_feature/src/lib.Feature.to_nonzero.ts) 的相似度，比較同一個呼叫端在 JIT 和 Native AOT 下的輸出，並檢查 0 causes。另有改名、調換欄位與負例測試，見 [records.test.ts](tests/records.test.ts)。
 
+### 核對符號查詢與方法指標
+
+執行 `bun test tests/records-symbols.test.ts`。測試從 Rust 原始切片取得所有鍵與函式指標，逐一檢查查詢結果、共用方法的身分，以及每個方法傳給接收端的符號。另以改名的匯入和不同的符號文字測試 Unicode。測試會實際編譯並執行 [合併呼叫端](tests/records-symbols-aot.ts)，因為只看各模組的 AOT 報告無法發現間接呼叫的 `many-functions`。
+
 ### 檢查 HIR
 
 直接讀取單一 Rust 檔案並檢查 HIR，可執行以下指令。

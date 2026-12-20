@@ -6,7 +6,7 @@ import type {Row} from "./item-syntax";
 
 export type RecordBinding={
   name:string;kind:string;owner:RecordScope;via:RecordScope;external?:string;
-  symbolType?:boolean;
+  symbolType?:boolean;symbolValue?:string;hashSet?:boolean;
   expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>};
 };
 export type RecordScope={
@@ -14,6 +14,7 @@ export type RecordScope={
   source:()=>ReturnType<typeof recordDeclarations>;
   find:(path:Row)=>RecordBinding|undefined;
   implementations:(name:string)=>Iterable<RecordScope>;
+  expandedImpls:()=>readonly Declaration[];
   prelude:(id:string)=>boolean;
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;
   expand:(path:Row,input:Row)=>Row|undefined;

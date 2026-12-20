@@ -64,10 +64,11 @@ export function scalarVariants(def:Definition){
     !v.args[0].def&&scalar.test(v.args[0].name));
 }
 
-export function enumAttribute(attr:Row){
+export function enumAttribute(attr:Row,debug=false){
   if(metadataAttribute(attr))return true;
   if(attr[0]!=="derive"||attr[1]!=="("||attr.at(-1)!==")")return false;
-  return parts(attr.slice(2,-1)).every(p=>p.length===1&&["Copy","Clone","PartialEq","Eq"].includes(p[0]));
+  return parts(attr.slice(2,-1)).every(p=>p.length===1&&
+    (["Copy","Clone","PartialEq","Eq"].includes(p[0])||debug&&p[0]==="Debug"));
 }
 // The native map can represent a typed empty map without Ord. Entry
 // operations additionally need proof of the default discriminant order.
@@ -124,7 +125,7 @@ export class RecordSchema{
   unitEnum(scope:RecordScope,name:string){
     const binding=this.find(scope,[name]),decl=scope.source().items.get(name);
     if(!binding||binding.owner!==scope||binding.name!==name||binding.kind!=="enum"||
-       !decl||decl.row[decl.start+2]!=="{"||!decl.attrs.every(enumAttribute))
+       !decl||decl.row[decl.start+2]!=="{"||!decl.attrs.every(a=>enumAttribute(a)))
       throw SyntaxError("expected local enum "+name);
     let types=this.modules.get(scope);
     if(!types)this.modules.set(scope,types=new Map());
@@ -149,9 +150,10 @@ export class RecordSchema{
     if(!cache.has(id))cache.set(id,scope.find(path));
     return cache.get(id);
   }
-  *members(def:Definition){
+  *members(def:RecordBinding,expanded=false){
     const scopes=new Set([def.owner,...def.owner.implementations(def.name)]);
-    for(const scope of scopes)for(const decl of scope.source().implementations){
+    for(const scope of scopes)for(const decl of expanded?
+        [...scope.source().implementations,...scope.expandedImpls()]:scope.source().implementations){
       const {row,start}=decl;
       if(decl.attrs.some(a=>!metadataAttribute(a))||!identifierToken(row[start+1]))continue;
       const target=pathAt(row,start+1);

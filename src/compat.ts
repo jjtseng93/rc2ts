@@ -10,6 +10,37 @@ declare const refRegion: unique symbol;
 // A shared borrow is a read-only view. Its region is erased at runtime.
 export type ref<T,L = unknown> = T extends null|undefined ? T : Readonly<T> & { readonly [refRegion]?: L };
 export type Symbol = string;
+// A single Bun isolate initializes each value once. If the initializer
+// throws, later dereferences must fail instead of retrying it.
+export class LazyLock<T> {
+  #initialize:(()=>T)|undefined;
+  #ready=false;
+  #value!:T;
+  private constructor(initialize:()=>T){this.#initialize=initialize;}
+  static new<T>(initialize:()=>T){return new LazyLock(initialize);}
+  force():T{
+    if(this.#ready)return this.#value;
+    const init=this.#initialize;
+    if(!init)throw Error("LazyLock instance has previously been poisoned");
+    this.#initialize=undefined;
+    this.#value=init();
+    this.#ready=true;
+    return this.#value;
+  }
+}
+
+// Symbol equality is string equality. Rust insert returns a bool, whereas
+// JS Set.add returns the set itself.
+export class FxHashSet<T extends string=string> {
+  readonly #keys=new Set<T>();
+  static default<T extends string=string>(){return new FxHashSet<T>();}
+  contains(key:T){return this.#keys.has(key);}
+  insert(key:T){
+    const size=this.#keys.size;
+    this.#keys.add(key);
+    return this.#keys.size!==size;
+  }
+}
 // Keep static strings unchanged and borrow [T] as a read-only slice.
 export type $static<T> = T extends [infer E] ? readonly E[] : T;
 export type i8 = number;

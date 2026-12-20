@@ -302,8 +302,23 @@
       "rustc_errors::E0799": [
         "./rustc_errors/src/codes.E0799.const.d.ts"
       ],
+      "rustc_feature::AttributeStability": [
+        "./rustc_feature/src/builtin_attrs.ts"
+      ],
+      "rustc_feature::find_gated_cfg": [
+        "./rustc_feature/src/builtin_attrs.ts"
+      ],
+      "rustc_feature::GatedCfg": [
+        "./rustc_feature/src/builtin_attrs.ts"
+      ],
+      "rustc_feature::is_builtin_attr_name": [
+        "./rustc_feature/src/builtin_attrs.ts"
+      ],
       "rustc_feature/@Feature.to_nonzero": [
         "./rustc_feature/src/lib.Feature.to_nonzero.ts"
+      ],
+      "rustc_feature/unstable/@Features.methods": [
+        "./rustc_feature/src/unstable.Features.methods.ts"
       ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
@@ -790,6 +805,10 @@
       "rustc_codegen_ssa::traits::TypeCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::TypeMembershipCodegenMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::WriteBackendMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
+      "rustc_feature::AttributeStability": "./rustc_feature/src/lib.ts",
+      "rustc_feature::find_gated_cfg": "./rustc_feature/src/lib.ts",
+      "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
+      "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
@@ -1651,6 +1670,9 @@
       ],
       "./rustc_feature/src/accepted.ts": [
         "rustc_feature/@Feature.to_nonzero"
+      ],
+      "./rustc_feature/src/builtin_attrs.ts": [
+        "rustc_feature/unstable/@Features.methods"
       ],
       "./rustc_feature/src/removed.ts": [
         "rustc_feature/@Feature.to_nonzero"
@@ -3978,6 +4000,7 @@
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
       "./rustc_feature/src/accepted.ts",
+      "./rustc_feature/src/builtin_attrs.ts",
       "./rustc_feature/src/removed.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_middle/src/diagnostics.ts",

@@ -7,7 +7,7 @@ import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from ".
 import {fileImportContexts,importKeyword,tokenImportContext,pathIdentifier,retainsFunctionScope,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importPosition,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
-import {recordDeclarations,type RecordScope} from "./record-index";
+import {declaration,recordDeclarations,type Declaration,type RecordScope} from "./record-index";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
@@ -144,6 +144,7 @@ type Scope = Directives & {
   borrowedTargets?:Map<string,NonNullable<ReturnType<typeof borrowedTarget>>>;
   inherentPredicates?:NonNullable<ReturnType<typeof inherentPredicates>>[];
   inherentFunctions?:InherentFunctions;
+  expandedImpls?:Declaration[];
   factoryImpl?:ReturnType<typeof factoryModule>;
   derefs?:Map<string,{field:string;target:string;borrowed?:boolean}>;
   enumMatches?:Map<string,LiteralMatch[]>;
@@ -297,7 +298,7 @@ function recordFlags(scope:Scope,path:string[],args:string[],source:string) {
   if (def && def.kind==="struct" && def.vis==="pub") def.flags={path,args,source};
 }
 
-function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
+function indexImpl(scope:Scope,tokens:string[],start:number,end:number,expanded=false) {
   // A macro may add impls after the first lookup in this crate.
   const impl=namedTraitImpl(tokens,start);
   if (impl) {
@@ -319,6 +320,10 @@ function indexImpl(scope:Scope,tokens:string[],start:number,end:number) {
   }
   const count=scope.inherentFunctions?.size ?? 0;
   scope.inherentFunctions=indexInherentFunctions(tokens,start,end,scope.inherentFunctions);
+  // Keep configured, expanded inherent impls alongside the name index.
+  // The original module text only contains the macro invocation.
+  if(expanded&&!impl&&tokens[start+2]==="{")
+    (scope.expandedImpls??=[]).push(declaration(tokens.slice(start,end)));
   if ((scope.inherentFunctions?.size ?? 0)>count) scope.crate.implIndex=undefined;
 }
 
@@ -891,7 +896,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     // side of a translated constructor attached to its defining struct
     // across public aliases, star reexports and dependency cycles.
     if (kind==="impl") {
-      if (!foreign) indexImpl(scope,tokens,end,i);
+      if (!foreign) indexImpl(scope,tokens,end,i,depth>0);
       if (!foreign && !depth && tokens[end+2]==="for" && tokens[end+4]==="{") {
         const impls=scope.unitImpls ??= new Map(),unit=tokens[end+3];
         const traits=impls.get(unit) ?? new Set<string>();
@@ -2189,7 +2194,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           }
         }
       } else if (body[start]==="impl") {
-        indexImpl(scope,body,start,end);
+        indexImpl(scope,body,start,end,true);
         scanLocals(scope,body,start,end,[],scope.textual,depth);
       } else if ((body[start]==="extern" && body[start+1]==="crate") ||
           (body[start+1]==="!" && scope.rules.has(body[start])) ||
@@ -3153,6 +3158,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return source;
       },
       implementations(name){return recordImplScopes(scope,name);},
+      expandedImpls(){
+        expandDeclarations(scope,new Set());
+        return scope.expandedImpls??[];
+      },
       find(path){
         const found=receiverType(scope,path.map(identifierName));
         if(!found||found.variant||!visible(found,scope))return;
@@ -3161,6 +3170,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
         return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,symbolType:spanSymbol(def),
+          symbolValue:spanConstant(def),hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
+            rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){
@@ -3205,6 +3216,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       rustPath(def.owner,def.name)==="rustc_span::symbol::Symbol";
   }
 
+  function spanConstant(def:SymbolDef){
+    if(def.kind!=="const"||!def.owner.parent||def.owner.crate.sourceRoot!==root||
+       rustPath(def.owner.parent)!=="rustc_span::symbol")return;
+    return def.owner.symbolValues?.get(def.name)??characterValue(def);
+  }
   function characterValue(def:SymbolDef) {
     const {owner,charSymbol}=def;
     if (!charSymbol || !owner.parent || owner.typePrelude===false) return;
@@ -6276,9 +6292,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const scope=scopeAt([]),mod=imported(scope,binding);
       if (!mod?.def.module || mod.def.module.crate.sourceRoot!==root || mod.def.module.crate.name!=="rustc_span") return;
       const item=member(mod,id,new Set());
-      const value=item && (item.def.owner.symbolValues?.get(item.def.name) ?? characterValue(item.def));
-      if (value!==undefined && item && item.def.kind==="const" && !item.variant && visible(item,scope) &&
-          item.def.owner.parent && rustPath(item.def.owner.parent)==="rustc_span::symbol") {
+      const value=item && spanConstant(item.def);
+      if (value!==undefined && item && !item.variant && visible(item,scope)) {
         if (id==="__proto__") throw new SyntaxError("無效的符號成員 "+id);
         return value;
       }

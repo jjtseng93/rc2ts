@@ -1,4 +1,5 @@
 import {recordArray} from "./record-arrays";
+import {symbolTable} from "./symbol-tables";
 import {recordModule} from "./record-modules";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
@@ -149,6 +150,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(!inactive&&resolveUse.recordIndex){
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);
     if(array)return array;
+    const symbols=symbolTable(tokens,resolveUse.recordIndex);
+    if(symbols)return symbols;
     const tables=recordTable(tokens,resolveUse.recordIndex);
     if(tables)return tables;
     const records=recordModule(tokens,resolveUse.recordIndex);
