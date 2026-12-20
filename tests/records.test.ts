@@ -893,3 +893,37 @@ test("u64 and NonZero operations preserve all bits; alignment keeps every upstre
   try{unwrap(failed);}catch(error){cause=(error as Error).cause;}
   expect(cause).toEqual(E.TooLarge(1n<<30n));
 });
+
+test("projections resolve inherited macro_rules at the module declaration, separately from path imports",async()=>{
+  const root=`
+    mod before;
+    macro_rules! entry { ($id:ident { $($key:ident: $($value:literal),+;)* }) => {
+        pub enum $id { $($key,)* }
+        fn names() { $(show($($value),+);)* }
+    } }
+    pub(crate) use entry as first_entry;
+    mod child;
+    macro_rules! entry { ($id:ident {}) => { pub struct $id; } }
+    mod after;
+  `;
+  await indexed(root,{before:"",child:"mod inner;","child/inner":"","after":"use crate::first_entry as entry;"},async(index,path)=>{
+    function scope(id:string){
+      const file=path(id);
+      return index.resolver(file,index.target(file),()=>undefined,true).recordIndex!().scope;
+    }
+    const names=rustTokens('Fruit { Apple: "🍎", "蘋果"; Orange: "橘子"; }');
+    const expected=rustTokens('pub enum Fruit { Apple, Orange, } fn names() { show("🍎", "蘋果"); show("橘子"); }');
+    expect(scope("before").macro(["entry"])).toBeUndefined();
+    for(const id of ["child","child/inner"]){
+      const s=scope(id);
+      expect(s.macro(["entry"])?.rules[0].expansion).toContain("enum");
+      expect(s.expand(["entry"],names)).toEqual(expected);
+      expect(s.expand(["entry"],rustTokens("Fruit { Apple: ; }"))).toBeUndefined();
+      expect(s.expand(["crate","entry"],names)).toBeUndefined();
+    }
+    const after=scope("after");
+    expect(after.expand(["entry"],rustTokens("Fruit {}"))).toEqual(rustTokens("pub struct Fruit;"));
+    expect(after.expand(["entry"],names)).toBeUndefined();
+    expect(after.expand(["crate","first_entry"],names)).toEqual(expected);
+  });
+});

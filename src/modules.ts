@@ -3121,10 +3121,26 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return byType.get(symbol)??[];
   }
+  // Inherit the chain captured at the child's mod statement. Reading the
+  // parent's final scope here would see later definitions and shadowing.
+  function inheritedMacro(scope:Scope,name:string){
+    const inherited=scope.parent?.moduleMacros?.get(moduleRef(scope).name);
+    for(let binding=inherited;binding;binding=binding.previous)
+      if(binding.name===name&&binding.def)return binding.def;
+  }
   function recordScope(scope:Scope):RecordScope{
     const cached=recordScopes.get(scope);
     if(cached)return cached;
     let source:ReturnType<typeof recordDeclarations>|undefined;
+    function definition(path:string[]){
+      // The local macro translator handles position-dependent definitions
+      // in this file. Qualified invocations only use the path namespace.
+      if(path.length===1&&!scope.localMacros.has(path[0])){
+        const inherited=inheritedMacro(scope,path[0]);
+        if(inherited)return inherited;
+      }
+      return macroPath(scope,path,new Set())?.def;
+    }
     const view:RecordScope={
       id:rustPath(scope),file:scope.file,
       local:scope.crate.sourceRoot===root&&!scope.inline.length&&!scope.crate.fragments,
@@ -3153,13 +3169,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       },
       accessible(owner,vis){return visible({via:originals.get(owner)!,vis},scope);},
       expand(path,input){
-        const def=macroPath(scope,path,new Set())?.def;
+        const def=definition(path);
         const rules=def&&invocationRules(def);
         if(def&&rules)return expandImports(rules,input,macroOrigin(def.owner.crate,scope.crate));
       },
       macro(path){
-        const def=macroPath(scope,path,new Set())?.def;
-        if(def?.kind==="macro")return {name:def.name,owner:recordScope(def.owner)};
+        const def=definition(path);
+        if(def?.kind==="macro")return {name:def.name,owner:recordScope(def.owner),rules:invocationRules(def)};
       },
     };
     recordScopes.set(scope,view);
@@ -8329,10 +8345,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const body=context.invocation?.body;
       return {owner,name,kind:"macro",vis:"",macroRules:body && importRules(body,true)};
     }
-    if (path.length===1 && base.parent) {
-      const inherited=base.parent.moduleMacros?.get(moduleRef(base).name);
-      for (let binding=inherited;binding;binding=binding.previous)
-        if (binding.name===name && binding.def) return binding.def;
+    if (path.length===1) {
+      const inherited=inheritedMacro(base,name);
+      if(inherited)return inherited;
     }
     if(textualOnly) return;
     return scopedMacro(from,path,frames) ??

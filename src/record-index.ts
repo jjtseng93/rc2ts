@@ -16,7 +16,7 @@ export type RecordScope={
   prelude:(id:string)=>boolean;
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;
   expand:(path:Row,input:Row)=>Row|undefined;
-  macro:(path:Row)=>{name:string;owner:RecordScope}|undefined;
+  macro:(path:Row)=>{name:string;owner:RecordScope;rules:readonly import("./macro-imports").Rule[]}|undefined;
 };
 export type RecordIndex={
   scope:RecordScope;
