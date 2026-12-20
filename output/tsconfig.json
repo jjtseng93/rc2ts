@@ -401,8 +401,17 @@
       "rustc_target::callconv::FnAbi": [
         "./rustc_target/src/callconv/mod.types.d.ts"
       ],
+      "rustc_target::spec::crt_objects": [
+        "./rustc_target/src/spec/crt_objects.ts"
+      ],
+      "rustc_target::spec::crt_objects::CrtObjects": [
+        "./rustc_target/src/spec/crt_objects.ts"
+      ],
       "rustc_target::spec::ef_avr_arch": [
         "./rustc_target/src/spec/base/avr.ts"
+      ],
+      "rustc_target/spec/@records.LinkOutputKind": [
+        "./rustc_target/src/spec/mod.records.LinkOutputKind.ts"
       ],
       "rustc_trait_selection::traits::query::method_autoderef": [
         "./rustc_trait_selection/src/traits/query/method_autoderef.ts"
@@ -1500,6 +1509,9 @@
       ],
       "./rustc_target/src/spec/base/avr.ts": [
         "dep:object-0.39.1::elf::@4d615ed5f3e39a13"
+      ],
+      "./rustc_target/src/spec/crt_objects.ts": [
+        "rustc_target/spec/@records.LinkOutputKind"
       ]
     },
     "compatUsers": [
@@ -1522,6 +1534,7 @@
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
       "./rustc_target/src/spec/base/avr.ts",
+      "./rustc_target/src/spec/crt_objects.ts",
       "./rustc_ty_utils/src/diagnostics.ts"
     ]
   }

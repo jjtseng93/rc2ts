@@ -9421,7 +9421,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       paths.set(name,path);
     }
     for (const [file,ts] of outputs) {
-      if (runtimeCompatUsers.has(file) || enumPaths.imports(file,compatSpecifier) || ts.includes(' from "'+compatSpecifier+'";') ||
+      if (runtimeCompatUsers.has(file) || enumPaths.imports(file,compatSpecifier) || dependencyPaths.imports(file,compatSpecifier) ||
+          ts.includes(' from "'+compatSpecifier+'";') ||
           [...namespaceRequests.get(file) ?? []].some(r=>typeof r!=="string" && r.extra?.some(e=>e.from===compatSpecifier)))
         compatUsers.add(disk(file));
       for (const [name,{dep,via}] of moduleAliases.get(file) ?? []) {

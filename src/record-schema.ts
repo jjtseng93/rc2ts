@@ -1,0 +1,177 @@
+import {close,parts,type Row} from "./item-syntax";
+import {pathAt,structure,typeName,variants,type Field,type Variant} from "./record-fields";
+import {attributes,declaration,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
+import {groupEnd,itemEnd} from "./rust";
+import {visibility} from "./use";
+
+export type Ref={name:string;args:Ref[];def?:Definition};
+export type TypedField=Field&{ref:Ref};
+export type Payload=Variant&{args:Ref[]};
+export type Definition=RecordBinding&{
+  decl?:Declaration;source:string;fields?:Map<string,TypedField>;choices?:Map<string,Payload>;
+  alias?:Ref;params?:string[];scalar?:Ref;
+  constants?:Map<string,Declaration>;
+};
+export const scalar=/^(?:bool|[ui](?:8|16|32|64|size)|str)$/;
+const containers=new Map([
+  ["std::borrow::Cow","Cow"],["alloc::borrow::Cow","Cow"],
+  ["std::collections::BTreeMap","BTreeMap"],["alloc::collections::btree::map::BTreeMap","BTreeMap"],
+]);
+export function builtin(b:RecordBinding){
+  return b.external&&containers.get(b.external);
+}
+export function ref(name:string,args:Ref[]=[],def?:Definition):Ref{return {name,args,def};}
+export function typeText(t:Ref):string{
+  if(t.name==="[]")return "readonly "+typeText(t.args[0])+"[]";
+  const args=t.args.map(typeText).join(", ");
+  if(t.name==="()")return "["+args+"]";
+  return t.name+(args?"<"+args+">":"");
+}
+export function underlying(t:Ref):Ref{
+  const seen=new Set<Definition>();
+  while(t.def?.alias){
+    const {def,args}=t;
+    if(seen.has(def))throw SyntaxError("cyclic type alias "+def.name);
+    seen.add(def);
+    const subst=(a:Ref):Ref=>args[def.params!.indexOf(a.name)]??ref(a.name,a.args.map(subst),a.def);
+    t=subst(def.alias!);
+  }
+  return t;
+}
+export function sameType(a:Ref,b:Ref):boolean{
+  const x=underlying(a),y=underlying(b);
+  return (x.def||y.def?x.def===y.def:x.name===y.name)&&x.args.length===y.args.length&&
+    x.args.every((p,i)=>sameType(p,y.args[i]));
+}
+function aliasArgs(row:Row,start:number){
+  if(row[start]!=="<")return {args:[],end:start};
+  const end=close(row,start)+1;
+  const args=parts(row.slice(start+1,end-1));
+  return {args,end};
+}
+
+export class RecordSchema{
+  readonly modules=new Map<RecordScope,Map<string,Definition>>();
+  private bindings=new Map<RecordScope,Map<string,RecordBinding|undefined>>();
+  find(scope:RecordScope,path:Row){
+    let cache=this.bindings.get(scope);
+    if(!cache)this.bindings.set(scope,cache=new Map());
+    const id=path.join("::");
+    if(!cache.has(id))cache.set(id,scope.find(path));
+    return cache.get(id);
+  }
+  *members(def:Definition){
+    for(const decl of def.owner.source().implementations){
+      const {row,start}=decl;
+      if(row[start+2]!=="{"||row[start+1]!==def.name)continue;
+      if(this.find(def.owner,[row[start+1]])?.owner!==def.owner)continue;
+      for(let i=start+3;i<row.length-1;){
+        const k=visibility(row,attributes(row,i).end).end;
+        const end=itemEnd(row,k);
+        if(end<=i)throw SyntaxError("invalid impl item "+def.name);
+        if(row[k]==="fn"||row[k]==="const")yield declaration(row.slice(i,end));
+        i=end;
+      }
+    }
+  }
+  type(owner:RecordScope,row:Row,params:Row=[]):Ref{
+    if(row[0]==="&"){
+      const i=row[1]==="'"&&row[2]==="static"?3:1;
+      if(row[i]!=="["&&row[i]!=="str")throw SyntaxError("unsupported record borrow "+row.join(" "));
+      return this.type(owner,row.slice(i),params);
+    }
+    if((row[0]==="["||row[0]==="(")&&groupEnd(row,0)===row.length){
+      const types=parts(row.slice(1,-1)).map(p=>this.type(owner,p,params));
+      if(row[0]==="["&&types.length!==1)throw SyntaxError("unsupported record slice");
+      return ref(row[0]+row.at(-1),types);
+    }
+    const {path,end}=pathAt(row),name=path.at(-1)!;
+    const app=aliasArgs(row,end);
+    if(app.end!==row.length)throw SyntaxError("unsupported field type "+row.join(" "));
+    if(path.length===1&&!app.args.length&&(params.includes(name)||scalar.test(name)&&owner.prelude(name)))return ref(name);
+    const prelude=path.length===1&&(name==="Option"||name==="Vec")&&owner.prelude(name);
+    const b=prelude?undefined:this.find(owner,path);
+    const native=prelude?name:b&&builtin(b);
+    if(native==="Cow"&&app.args[0]?.join(" ")==="' static")app.args.shift();
+    const args=app.args.map(p=>this.type(owner,p,params));
+    if(native){
+      if(args.length!==(native==="BTreeMap"?2:1))throw SyntaxError("incorrect type arity "+name);
+      return ref(native,args);
+    }
+    if(!b?.owner.local)throw SyntaxError("unresolved record type "+owner.id+" "+path.join("::"));
+    const def=this.include(b);
+    if(args.length!==(def.params?.length??0))throw SyntaxError("unexpected record type arguments "+name);
+    return ref(name,args,def);
+  }
+  include(binding:RecordBinding):Definition{
+    const {owner,name,kind,expanded,flags}=binding;
+    let map=this.modules.get(owner);
+    if(!map)this.modules.set(owner,map=new Map());
+    const cached=map.get(name);
+    if(cached)return cached;
+    const decl=owner.source().items.get(name);
+    if(!decl&&!expanded&&!flags)throw SyntaxError("missing record declaration "+owner.id+"::"+name);
+    typeName(name);
+    const source=expanded?"pub enum "+name+" { "+expanded.join(" ")+" }":
+      [(decl?.row??[]).join(" "),flags?.source].filter(Boolean).join("\n");
+    const def:Definition={...binding,decl,source};
+    map.set(name,def);
+    if(flags)return def;
+    const row=decl?.row??[],at=decl?.start??0;
+    if(!expanded&&row[at]!==kind)throw SyntaxError("declaration mismatch "+name);
+    if(kind==="type"){
+      const app=aliasArgs(row,at+2);
+      def.params=app.args.map(p=>{
+        if(p.length!==1)throw SyntaxError("unsupported alias parameters "+name);
+        return typeName(p[0]);
+      });
+      if(row[app.end]!=="="||row.at(-1)!==";")throw SyntaxError("unsupported alias "+name);
+      def.alias=this.type(owner,row.slice(app.end+1,-1),def.params);
+    }else if(kind==="struct"&&decl){
+      const fields=structure(decl);
+      if(fields){
+        def.fields=new Map();
+        for(const f of fields.values())def.fields.set(f.name,{...f,ref:this.type(owner,f.type)});
+      }else if(row[at+2]==="("&&row[at+3]==="pub"&&scalar.test(row[at+4])&&row.slice(at+5).join("")===");"){
+        def.scalar=this.type(owner,[row[at+4]]);
+        def.constants=new Map();
+        for(const member of this.members(def)){
+          const value=member.row.slice(member.start);
+          if(value[0]==="const"&&value[2]===":"&&value[3]==="Self"&&value[4]==="="&&
+              [name,"Self"].includes(value[5])&&value[6]==="("&&value.slice(8).join("")===");"){
+            def.constants.set(typeName(value[1]),member);
+          }
+        }
+      }else throw SyntaxError("unsupported record shape "+name);
+    }else if(kind==="enum"&&(expanded||row[at+2]==="{")){
+      def.choices=new Map();
+      for(const v of variants(expanded??row.slice(at+3,-1)).values()){
+        const types=v.tuple??[...v.fields?.values()??[]].map(f=>f.type);
+        def.choices.set(v.name,{...v,args:types.map(t=>this.type(owner,t))});
+      }
+    }else throw SyntaxError("unsupported record dependency "+name);
+    return def;
+  }
+  // A parent record and its by-value fields share one set of declarations.
+  // Discover incoming edges too, so importing either end produces exactly
+  // the same provider regardless of translation order or incremental runs.
+  connect(binding:RecordBinding){
+    const {owner}=binding;
+    const root=this.include(binding);
+    if(!root.fields)throw SyntaxError("expected named record "+root.name);
+    const defs=this.modules.get(owner)!;
+    let count=0;
+    while(count!==defs.size){
+      count=defs.size;
+      for(const [name,decl] of owner.source().items){
+        if(defs.has(name)||decl.row[decl.start]!=="struct")continue;
+        let fields;
+        try{fields=structure(decl);}catch(error){if(error instanceof SyntaxError)continue;throw error;}
+        if(!fields||![...fields.values()].some(f=>f.type.length===1&&defs.get(f.type[0])?.fields))continue;
+        const parent=this.find(owner,[name]);
+        if(parent?.owner===owner)this.include(parent);
+      }
+    }
+    return root;
+  }
+}

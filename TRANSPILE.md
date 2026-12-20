@@ -4602,7 +4602,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 51／2,277 檔通過，其中 50 份達到原始門檻，1 份經人工核准。以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 52／2,277 檔通過，其中 51 份達到原始門檻，1 份經人工核准。以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
 | --- | ---: | --- |
@@ -5275,3 +5275,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 跨檔案的結構初始值需要在宣告所在的 Rust 模組解析。新增[模組索引介面](src/record-index.ts)，共用原有的 cfg、include、匯入、可見性及巨集比對。用實際來源確認 `cvs!["🍋"]` 的展開包含內外兩層 `Cow::Borrowed`。不根據巨集名稱猜返回值。
 
 [旗標驗證](src/bitflags.ts) 現在也會讀取 `bitflags! { impl ... }`，先確認原有整數欄位寬度，並從鎖定套件驗證空集合、保留位元、聯集和 `BitOr` 實作。實測 `SanitizerSet` 的 14 個常數均可驗證。修改轉呼叫、運算子、位寬或索引越界時拒絕套用。[模組測試](tests/modules.test.ts) 連同原本宣告新結構的形式共 1,572 項斷言通過。此步只建立來源解析能力，ARM64 和 x64 整樹結果仍各為 51 份。
+
+### 整份翻譯列舉索引的資料表
+
+單獨抽出 `CrtObjects` 別名和必要匯入只有 36.41%。[資料表翻譯](src/record-tables.ts) 現在能處理型別別名、不可變切片、tuple、解構的 `map` closure、`collect` 以及同模組函式互調。[來源](compiler/rustc_target/src/spec/crt_objects.rs) 的 12 個函式和別名都能翻譯，[整檔](output/rustc_target/src/spec/crt_objects.ts) 原始分 77.77%。保留真正的具名匯入與 [LinkOutputKind](output/rustc_target/src/spec/mod.records.LinkOutputKind.ts) 列舉。整樹兩種設定各有 52 份通過。原有的 `InlineAsmOptions(u16)` 也因巨集實作驗證成功，從不透明型別變成數值旗標。
+
+原生 `Map` 的迭代順序取決於插入順序，Rust 的 `BTreeMap` 依鍵排序。對隱含判別值的無資料列舉，[相容層](src/compat.ts) 先保留每個鍵最後寫入的值，再排序鍵並建立結果。直接排序鍵值對時，實際查表的 AOT 程式在排序處有 3 causes。改寫後 JIT 和 Native AOT 對 musl、WASI、重複鍵與 emoji 的結果一致，查表、模組、列舉和編譯核心各為 0 causes。僅支援這種已驗證鍵的建表和查詢，尚未實作一般的自訂 Ord 或任意插入後的有序迭代。

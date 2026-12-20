@@ -1,3 +1,4 @@
+import {recordTable} from "./record-tables";
 import {argumentCall,argumentPrelude} from "./argument-prelude";
 import { turbofish } from "./associated-functions";
 import { markerPlan } from "./marker-trait";
@@ -131,6 +132,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if (markers) return resolveUse.markerTrait!(markers);
     const factories=resolveUse.recordImpl?.(tokens);
     if (factories) return factories;
+  }
+  if(!inactive&&resolveUse.recordIndex){
+    const tables=recordTable(tokens,resolveUse.recordIndex);
+    if(tables)return tables;
   }
   const records=cRecords(tokens,resolveUse.compatPath ?? compatPath);
   if (records) return records.ts;

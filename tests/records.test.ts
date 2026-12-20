@@ -1,3 +1,8 @@
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {moduleIndex} from "../src/modules";
+import {BTreeMap} from "../src/compat";
 import {expect,test} from "bun:test";
 import {recordInitializer} from "../src/record-syntax";
 import {rustTokens} from "../src/rust";
@@ -52,4 +57,46 @@ test("invalid struct construction and assignment stop before TypeScript emission
     ["a.x=9;","E0594"],
     ["let mut c=A{..a};c.z=9;","E0609"],
   ])expect(()=>program(stmt)).toThrow(message);
+});
+
+async function indexed<T>(lib:string,modules:Record<string,string>,
+    run:(index:ReturnType<typeof moduleIndex>,path:(name:string)=>string)=>Promise<T>){
+  const root=mkdtempSync(join(tmpdir(),"rust-struct-"));
+  const src=join(root,"src"),dst=join(root,"output"),path=(name:string)=>join(src,"data/src",name+".rs");
+  try{
+    await Bun.write(join(src,"data/Cargo.toml"),'[package]\nname="cart"\nedition="2021"\n');
+    await Bun.write(path("lib"),lib);
+    for(const [name,body] of Object.entries(modules))await Bun.write(path(name),body);
+    return await run(moduleIndex(src,dst),path);
+  }finally{rmSync(root,{recursive:true,force:true});}
+}
+
+test("enum-keyed collections retain order, duplicates, borrowed strings and private use bindings",async()=>{
+  const source=`use std::borrow::Cow;
+    use std::collections::BTreeMap;
+    use crate::Day;
+    pub type Schedule=BTreeMap<Day, Vec<Cow<'static,str>>>;
+    pub(super) fn new(rows:&[(Day,&[&'static str])])->Schedule {
+        rows.iter().map(|(day, line)| (*day, line.iter().map(|s| (*s).into()).collect())).collect()
+    }
+    pub fn weekdays()->Schedule {
+        new(&[(Day::Friday, &["週末☕"]), (Day::Monday, &["早安"]), (Day::Friday, &["午餐🍱", "回家"])])
+    }
+    pub fn weekend()->Schedule { new(&[]) }
+  `;
+  await indexed("pub enum Day { Monday, Tuesday, Wednesday, Thursday, Friday } mod meals;",{meals:source},async(m,path)=>{
+    const file=path("meals"),target=m.target(file);
+    const emit=(rs:string)=>translate(rs,target,m.resolver(file,target,()=>undefined,true));
+    const ts=emit(source);
+    expect(ts).toContain("rows.map(([day, line])");
+    expect(ts).toContain("import { Day }");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const api=await import(target);
+    expect([...api.weekdays()]).toEqual([[0,["早安"]],[4,["午餐🍱","回家"]]]);
+    expect(api.weekend().size).toBe(0);
+    expect(()=>emit(source.replace("Day::Monday","Day::Yesterday"))).toThrow();
+    expect(()=>emit(source.replace("(*s).into()","(*day).into()"))).toThrow();
+  });
+  expect([...BTreeMap.collect([[11,"上"],[2,"下"],[11,"左"]])]).toEqual([[2,"下"],[11,"左"]]);
 });

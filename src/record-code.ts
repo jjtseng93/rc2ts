@@ -1,0 +1,207 @@
+import {parts,type Row} from "./item-syntax";
+import {integerText} from "./package-constants";
+import {pathAt,memberName} from "./record-fields";
+import {type RecordScope} from "./record-index";
+import {builtin,ref,sameType,scalar,typeText,underlying,RecordSchema,type Ref,type Definition} from "./record-schema";
+import {recordInitializer} from "./record-syntax";
+import {groupEnd,tsName} from "./rust";
+import {decodeRustString} from "./unescape";
+
+export type Expression={code:string;type:Ref};
+export type Local=Expression&{mutable?:boolean};
+export type Imports=Map<string,{id:string;scope?:RecordScope;value:boolean}>;
+export const indent=(s:string)=>s.split("\n").map(line=>"    "+line).join("\n");
+export const hasDefaults=(d:Definition)=>!!d.fields?.size&&[...d.fields.values()].every(f=>f.initial);
+
+function stringToken(text:string){
+  const raw=/^r(#{0,255})"([\s\S]*)"\1$/.exec(text);
+  if(raw)return raw[2];
+  if(text.startsWith('"')&&text.endsWith('"'))return decodeRustString(text.slice(1,-1));
+}
+
+export class RecordCode {
+  imports:Imports=new Map();
+  locals=new Map<string,Local>();
+  constructor(readonly schema:RecordSchema,readonly scope:RecordScope,readonly env:ReadonlyMap<string,string>){}
+  use(id:string,value=false,owner?:RecordScope,name=id){
+    if(owner===this.scope&&name===id)return name;
+    const prior=this.imports.get(name);
+    if(prior&&(prior.id!==id||prior.scope!==owner))throw SyntaxError("conflicting record import "+name);
+    this.imports.set(name,{id,scope:owner,value:!!prior?.value||value});
+    return name;
+  }
+  name(def:Definition,value=true,local=def.name){return this.use(def.name,value,def.owner,local);}
+  type(t:Ref){
+    if(t.def)this.name(t.def,false,t.name);
+    else if(scalar.test(t.name)||["Cow","Option","Vec","BTreeMap"].includes(t.name))this.use(t.name);
+    for(const arg of t.args)this.type(arg);
+    return typeText(t);
+  }
+  binding(path:Row){
+    const b=this.schema.find(this.scope,path);
+    const d=b&&this.schema.modules.get(b.owner)?.get(b.name);
+    if(!d)throw SyntaxError("unknown record binding "+path.join("::"));
+    return d;
+  }
+  literal(def:Definition,name:string,body:Row){
+    const layout=def.fields;
+    if(!layout)throw SyntaxError("not a named record "+name);
+    const defaults=hasDefaults(def);
+    const parsed=recordInitializer(body,layout.keys(),defaults?new Set(layout.keys()):undefined);
+    const fields:string[]=[];
+    for(const f of layout.values())if(!this.scope.accessible(def.owner,f.vis))
+      throw SyntaxError("private field "+name+"."+f.name);
+    for(const f of parsed.fields){
+      const field=layout.get(f.key)!;
+      const expr=this.expr(f.value,field.ref);
+      fields.push(f.shorthand&&expr.code===f.key?f.key:f.key+": "+expr.code);
+    }
+    const type=ref(name,[],def);
+    const base=parsed.base?.length?this.expr(parsed.base,type).code:undefined;
+    const text=fields.length?"{\n"+indent(fields.join(",\n")+",")+"\n}":"{}";
+    let code=text;
+    if(defaults){
+      code=this.name(def,true,name)+".with("+text+(base?", "+base:"")+")";
+    }else if(base){
+      this.name(def,false,name);
+      code="(($fields: Partial<"+name+">) => ({..."+base+", ...$fields}))("+text+")";
+    }else if(def.owner!==this.scope)code=text+" satisfies "+this.name(def,false,name);
+    return {type,code};
+  }
+  expr(row:Row,expected?:Ref):Expression{
+    const result=this.expression(row,expected);
+    if(expected&&!sameType(result.type,expected))
+      throw SyntaxError("expected "+typeText(expected)+", got "+typeText(result.type)+" for "+row.slice(0,5).join(" "));
+    return result;
+  }
+  private expression(row:Row,expected?:Ref):Expression{
+    if(!row.length)throw SyntaxError("expected record value");
+    const t=expected&&underlying(expected);
+    const head=row[0];
+    if(row.length===1){
+      const local=this.locals.get(head);
+      if(local)return local;
+      if(head==="true"||head==="false")return {type:ref("bool"),code:head};
+      if(/^\d/.test(head)){
+        const literal=integerText(head,t?.name);
+        if(literal===undefined||!t)throw SyntaxError("invalid integer "+head+" as "+t?.name);
+        return {type:t,code:literal};
+      }
+      if(t?.name==="Option"&&head==="None"&&this.scope.prelude(head))
+        return {type:t,code:this.use(head,true)};
+    }
+    if(row.length===1||row.slice(1).join("")===".into()"){
+      const value=stringToken(head);
+      if(value!==undefined){
+        const cow=row.length>1;
+        if(cow&&t?.name!=="Cow")throw SyntaxError("unsupported string conversion");
+        return {type:cow?ref("Cow",[ref("str")]):ref("str"),code:JSON.stringify(value)};
+      }
+    }
+    if(head==="&"&&row[1]==="["&&groupEnd(row,1)===row.length&&t?.name==="[]"){
+      const values=parts(row.slice(2,-1),true).map(p=>this.expr(p,t.args[0]).code);
+      return {type:t,code:"["+values.join(", ")+"]"};
+    }
+    if(head==="("&&groupEnd(row,0)===row.length){
+      const values=parts(row.slice(1,-1),true);
+      if(t?.name!=="()"&&values.length===1)return this.expr(values[0],expected);
+      if(t?.name==="()"&&values.length===t.args.length)
+        return {type:t,code:"["+values.map((v,i)=>this.expr(v,t.args[i]).code).join(", ")+"]"};
+    }
+    if(head==="match"&&t?.name==="Option")return this.optionMatch(row,t);
+    if(t?.def?.flags&&row.includes("|")){
+      const terms:string[]=[];
+      let start=0;
+      for(let i=0;i<=row.length;i++){
+        if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+        if(row[i]==="|"||i===row.length){
+          if(!terms.length&&i===row.length)break;
+          terms.push(this.expr(row.slice(start,i),t).code);start=i+1;
+        }
+      }
+      if(terms.length)return {type:t,code:terms.join(" | ")};
+    }
+    const {path,end}=pathAt(row);
+    const id=path.at(-1)!;
+    if(row[end]==="!"&&groupEnd(row,end+1)===row.length){
+      const input=row.slice(end+2,-1);
+      if(path.length===1&&id==="option_env"&&this.scope.prelude(id)&&input.length===1){
+        const key=stringToken(input[0]);
+        if(key===undefined)throw SyntaxError("invalid option_env key");
+        return {type:ref("Option",[ref("str")]),code:JSON.stringify(this.env.get(key)??null)};
+      }
+      return this.macro(path,input,expected);
+    }
+    if(row[end]==="{"&&groupEnd(row,end)===row.length)return this.literal(this.binding(path),id,row.slice(end+1,-1));
+    const call=row[end]==="("&&groupEnd(row,end)===row.length;
+    if(!call&&end!==row.length)throw SyntaxError("unsupported record value "+row.slice(0,10).join(" "));
+    const args=call?parts(row.slice(end+1,-1),true):[];
+    if(path.length===1&&id==="Some"&&this.scope.prelude(id)&&args.length===1&&t?.name==="Option"){
+      const value=this.expr(args[0],t.args[0]);
+      if(underlying(value.type).name==="Option")throw SyntaxError("nested Option");
+      return {type:t,code:this.use(id,true)+"("+value.code+")"};
+    }
+    if(path.length>1){
+      const prefix=path.slice(0,-1),local=prefix.at(-1)!;
+      const b=this.schema.find(this.scope,prefix);
+      const def=b&&this.schema.modules.get(b.owner)?.get(b.name);
+      const native=b&&builtin(b);
+      if(call&&args.length===1&&id==="Borrowed"&&t?.name==="Cow"&&
+          (native==="Cow"||def?.alias?.name==="Cow")){
+        const value=this.expr(args[0],t.args[0]).code;
+        const cow=def?this.name(def,true,local):this.use("Cow",true);
+        return {type:t,code:cow+".Borrowed("+value+")"};
+      }
+      if(call&&!args.length&&id==="new"&&t?.name==="BTreeMap"&&
+          (native==="BTreeMap"||def?.alias&&sameType(ref(local,[],def),t))){
+        const ctor=def?this.name(def,true,local):this.use("BTreeMap",true);
+        return {type:t,code:ctor+".new()"};
+      }
+      if(def){
+        const constant=def.constants?.get(id);
+        if(constant&&!call&&this.scope.accessible(def.owner,constant.vis))
+          return {type:ref(local,[],def),code:this.name(def,true,local)+"."+id};
+        const choice=def.choices?.get(id);
+        if(choice&&!!choice.tuple===call&&!choice.fields&&choice.args.length===args.length){
+          const values=args.map((arg,i)=>this.expr(arg,choice.args[i]).code);
+          return {type:ref(local,[],def),code:this.name(def,true,local)+"."+id+(call?"("+values.join(", ")+")":"")};
+        }
+        if(def.flags&&(!call&&def.flags.members.has(id)||call&&!args.length&&id==="empty"))
+          return {type:ref(local,[],def),code:this.name(def,true,local)+"."+id+(call?"()":"")};
+      }
+    }
+    return this.invoke(path,args,call,expected);
+  }
+  private optionMatch(row:Row,type:Ref):Expression{
+    const open=row.indexOf("{");
+    if(open<0||groupEnd(row,open)!==row.length||!this.scope.prelude("None")||!this.scope.prelude("Some"))
+      throw SyntaxError("expected Option match");
+    const input=ref("str");
+    const value=this.expr(row.slice(1,open),ref("Option",[input]));
+    const arms=parts(row.slice(open+1,-1),true);
+    const names=new Set<string>();
+    const code=arms.map(arm=>{
+      const some=arm[0]==="Some"&&arm[1]==="("&&arm[3]===")";
+      const at=some?4:1;
+      if((!some&&arm[0]!=="None")||names.has(arm[0])||arm[at]!=="=>")throw SyntaxError("invalid Option arm");
+      names.add(arm[0]);
+      const param=some?memberName(arm[2]):"";
+      const old=this.locals;
+      this.locals=new Map(old);
+      if(some)this.locals.set(param,{code:tsName(param),type:input});
+      const rhs=this.expr(arm.slice(at+1),type).code;
+      this.locals=old;
+      return arm[0]+": ("+tsName(param)+") => "+rhs;
+    });
+    if(names.size!==2)throw SyntaxError("incomplete Option match");
+    return {type,code:this.use("match",true)+"<"+this.type(input)+", "+this.type(type)+">("+value.code+", { "+code.join(", ")+" })"};
+  }
+  macro(path:Row,input:Row,expected?:Ref):Expression{
+    const expanded=this.scope.expand(path,input);
+    if(!expanded||expanded.includes("!"))throw SyntaxError("unsupported value macro "+path.join("::"));
+    return this.expr(expanded,expected);
+  }
+  invoke(path:Row,_args:Row[],_call:boolean,_expected?:Ref):Expression{
+    throw SyntaxError("unsupported associated value "+this.scope.id+" "+path.join("::"));
+  }
+}

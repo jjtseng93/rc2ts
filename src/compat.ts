@@ -171,6 +171,23 @@ export type Any = unknown;
 export type Option<T> = T | null;
 export const None = null;
 export function Some<T extends {}>(value:T): Option<T> { return value; }
+// Immutable borrows use the original string or readonly slice. Mutation
+// through Cow::to_mut requires a distinct adapter and is not emitted here.
+export type Cow<T> = T;
+export const Cow = { Borrowed<T>(value:T):Cow<T> { return value; } };
+// Only unit enum keys currently reach collect. Their discriminants have
+// Rust's ordering. Keep the last value of a duplicate before sorting.
+export type BTreeMap<K,V> = Map<K,V>;
+export const BTreeMap = {
+  new<K,V>():BTreeMap<K,V> { return new Map<K,V>(); },
+  collect<K extends number,V>(entries:readonly [K,V][]):BTreeMap<K,V> {
+    const map=new Map<K,V>(entries),tree=new Map<K,V>();
+    const keys=[...map.keys()];
+    keys.sort((a,b)=>a-b);
+    for(const key of keys)tree.set(key,map.get(key)!);
+    return tree;
+  },
+};
 declare const mutRegion: unique symbol;
 export type mut<T,L = unknown> = { value:T; readonly [mutRegion]?: L };
 export type Vec<T> = T[];
