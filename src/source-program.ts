@@ -1,4 +1,5 @@
 import {parameter} from "./item-syntax";
+import {recordInitializer,updateLiteral} from "./record-syntax";
 import {Groups,boundary,split} from "./source-groups";
 import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
 import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude} from "./argument-prelude";
@@ -261,6 +262,13 @@ export class SourceProgram extends SourceItems{
         if(local)local.moved=true;
       }else{
         if(s.vars.get(t)?.borrowed&&["+=","-=","="].includes(stmt[1]))throw SyntaxError("E0506 captured value");
+        if(stmt[1]==="."&&["=","+=","-="].includes(stmt[3])){
+          const owner=s.vars.get(t);
+          if(owner&&this.defs.has(owner.type)){
+            if(!owner.mutable)throw SyntaxError("E0594 immutable field "+stmt[2]);
+            if(!this.defs.get(owner.type)!.fields.has(stmt[2]))throw SyntaxError("E0609 unknown field "+stmt[2]);
+          }
+        }
         lines.push((tail&&end<0?"return ":"")+this.expr(s,stmt)+";");
       }
       i=end<0?row.length:end+1;
@@ -302,7 +310,8 @@ export class SourceProgram extends SourceItems{
       const {name:key,type:ty}=binding;
       params.push(ident(key)+": "+this.type(ty));
       const param=item.generics.find(param=>param[0]===ty[0]);
-      scope.vars.set(key,{type:ty.at(-1)!,trait:param?this.traitBound(param)?.traits[0]:undefined});
+      scope.vars.set(key,{type:ty.at(-1)!,mutable:ty[0]==="&"?ty.includes("mut"):binding.mutable,
+        trait:param?this.traitBound(param)?.traits[0]:undefined});
     }
     const param=item.generics.find(p=>p[0]===item.result[0]);
     const bound=param&&this.traitBound(param);
@@ -319,6 +328,10 @@ export class SourceProgram extends SourceItems{
     return start+" "+this.block(scope,item.body,!!item.result.length);
   }
   private initializer(s:Scope,v:Local,rhs:Row,annotation:Row,drops:string[],key:string){
+    if(rhs.length===2&&rhs[1].startsWith("(")){
+      const result=this.functions.get(rhs[0])?.result;
+      if(result?.length===1&&this.records.has(result[0]))v.type=result[0];
+    }
     const owner=s.vars.get(rhs[0]);
     if(owner&&rhs.length===1){
       v.type=owner.type;
@@ -382,11 +395,30 @@ export class SourceProgram extends SourceItems{
         name+"."+tag+"("+parts(payload??[]).map(p=>this.expr(s,p)).join(", ")+")";
       return {code,end};
     }
-    const fields=parts(this.g.body(row[end])).map((p,i)=>{
-      if(row[end].startsWith("("))return i+": "+this.expr(s,p);
-      return ident(p[0])+": "+this.expr(s,p.length===1?p:p.slice(2));
-    });
-    const data="{"+fields.join(", ")+"}";
+    const input=this.g.body(row[end]),layout=this.defs.get(name)!.fields;
+    let data:string;
+    if(row[end].startsWith("(")){
+      const args=parts(input,true);
+      if(args.length!==layout.size)throw SyntaxError("wrong number of tuple fields");
+      data="{"+args.map((p,i)=>i+": "+this.expr(s,p)).join(", ")+"}";
+    }else{
+      const {fields,base,remaining}=recordInitializer(input,layout.keys());
+      const entries=fields.map(({key,value,shorthand})=>{
+        if(shorthand&&!s.vars.has(value[0]))throw SyntaxError("unknown local "+value[0]);
+        const rhs=this.expr(s,value);
+        return shorthand&&rhs===ident(key)?rhs:ident(key)+": "+rhs;
+      });
+      data="{"+entries.join(", ")+"}";
+      if(base){
+        const local=base.length===1?s.vars.get(base[0]):undefined;
+        const result=base.length===2&&base[1].startsWith("(")?this.functions.get(base[0])?.result[0]:undefined;
+        if((local?.type??result)!==name)throw SyntaxError("E0308 wrong update base for "+name);
+        if(record.generics.length||record.traits.includes("Drop")||
+            [...remaining].some(k=>!/^([iu](8|16|32|size)|bool|char)$/.test(layout.get(k)![0])))
+          throw SyntaxError("unsupported record update with non-scalar fields");
+        data=updateLiteral(name,entries,this.expr(s,base),!!local,fields.map(f=>f.value));
+      }
+    }
     return {code:record.methods.length?name+"("+data+")":data,end};
   }
   private generics(item:Item){
@@ -399,7 +431,7 @@ export class SourceProgram extends SourceItems{
   }
   private record(item:Item){
     const def=this.defs.get(item.name)!;
-    const fields=Array.from(def.fields,([name,ty])=>name+": "+(!item.methods.length&&/^[iu]\d+$/.test(ty[0])?"number":this.type(ty)));
+    const fields=Array.from(def.fields,([name,ty])=>(/^\d+$/.test(name)?name:ident(name))+": "+this.type(ty));
     if(!item.methods.length){
       this.outputs.push("type "+item.name+this.generics(item)+" = { "+fields.join(", ")+" };");
       return;

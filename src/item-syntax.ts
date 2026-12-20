@@ -12,12 +12,12 @@ function next(row:Row,i:number){
 
 // Split only at commas outside both generic arguments and token trees.
 // In particular, a comparison in a const block is not an angle bracket.
-export function parts(row:Row):Row[]{
+export function parts(row:Row,expressions=false):Row[]{
   const result:Row[]=[];
   let start=0,depth=0;
   for(let i=0;i<row.length;i=next(row,i)){
-    if(row[i]==="<")depth++;
-    if(row[i]===">")depth--;
+    if(row[i]==="<"&&(!expressions||depth||row[i-1]==="::"))depth++;
+    if(row[i]===">"&&depth)depth--;
     if(row[i]===","&&!depth){result.push(row.slice(start,i));start=i+1;}
   }
   if(start<row.length)result.push(row.slice(start));

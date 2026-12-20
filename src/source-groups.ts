@@ -186,6 +186,7 @@ export class RecordLayouts {
       if(field[0]==="pub")field.shift();
       if(id.startsWith("{")){
         if(field[1]!==":")throw SyntaxError("field declaration");
+        if(field[0]==="__proto__"||def.fields.has(field[0]))throw SyntaxError("invalid or duplicate field "+field[0]);
         def.fields.set(field[0],field.slice(2));
       }else def.fields.set(String(def.fields.size),field);
   }
