@@ -5247,3 +5247,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 ### 低分檔案阻擋整批翻譯
 
 已增加 `--keep-going`。目錄模式在同一份模組索引內收集失敗，只寫入通過分數及相依檢查的檔案，仍以非零狀態結束。原本預設的整批停寫保留。JIT 和獨立 AOT CLI 都驗證含 19 份合格、1 份低分和 1 份語法錯誤的目錄。另測試不可沿用低分檔案的舊產物來滿足匯入。用法與 AOT 稽核分工見[開發指南](DEVELOPMENT.md#更新與重新翻譯-rustc)。
+
+### GenericArgKind 具名匯入
+
+已解決前述欄位投影的低分。原先 Rust 片段只取 enum，TS 多了一條 `import type * as ty`，還在各欄位加上 `ty.`。原文另有 `use crate::{Const, Interner, Region};`。現在逐一確認來源群組完整、每個符號定義相同，再依原順序產生具名型別匯入。來源與產物都包含對應匯入後，命名空間寫法為 51.97%，具名寫法為 **67.65%**。未排除任何 import。別名、缺項、遮蔽與額外項目另有測試。三份相依產物以及呼叫 `GenericArgKind.Type("Rust🦀")` 的探針皆為 Native AOT 0 causes。
+
+兩個目標設定各仍為 50 份整檔通過、1 份低於門檻、3 份未啟用、2,223 份尚未支援。`delegation.rs` 接下來需要 `impl<'tcx> ParamIndexRemapper<'tcx>` 的方法翻譯，仍未列入整檔通過。

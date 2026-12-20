@@ -1,3 +1,5 @@
+import {genericTuple,namedFields} from "../src/generic-tuple";
+import {readDirective,type Directives} from "../src/use";
 import {expect,test} from "bun:test";
 import {rustTokens} from "../src/rust";
 import {Groups} from "../src/source-groups";
@@ -78,4 +80,23 @@ test("fields, restricted unit constructors and paths use the defining Rust modul
     expect(()=>emit("node","pub(in node) struct Secret;")).toThrow("可見性");
     expect(()=>emit("lib","pub(super) struct Secret;")).toThrow("可見性");
   }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("a projected group requires the same bindings, keeps aliases and rejects collisions",()=>{
+  const tokens=rustTokens("pub enum Term<T: Context> { Ref(Node<T>), Sym(T::Name) }");
+  const input=genericTuple(tokens,2,tokens.indexOf("{"))!;
+  function group(names:string,missing=""){
+    const source="use crate::{"+names+"};";
+    const d:Directives={uses:[],modules:[]};
+    readDirective(rustTokens(source),0,d);
+    return namedFields(input,{uses:d.uses,source},u=>u.local!==missing);
+  }
+  const valid=group("Cell as Node, Context")!;
+  expect(valid.code).toContain("import type { Cell as Node, Context }");
+  expect(valid.code).toContain("Ref: Node<T>");
+  expect(valid.source).toStartWith("use crate::{Cell as Node, Context};");
+  expect(valid.aliases).toEqual(["export type { Node as Cell };"]);
+  expect(group("Node, Context","Node")).toBeUndefined();
+  for(const names of ["Node, Context, Extra","Node, *","Node, Node","Context as Node, Context","self as Node, Context"])
+    expect(group(names)).toBeUndefined();
 });

@@ -7935,6 +7935,28 @@ test("TyKind imports keep generic fields, fixed tuple arities and nested InferTy
   });
 });
 
+test("projected enum fields keep the source's named imports and include both sides in the score",async()=>{
+  const root=join(process.cwd(),"compiler");
+  const file=join(root,"rustc_hir_analysis/src/delegation.rs");
+  const rs=readFileSync(join(root,"rustc_type_ir/src/generic_arg.rs"),"utf8");
+  const source=rs.match(/^use crate::\{[^}]+\};/m)![0]+"\n"+rs.match(/pub enum GenericArgKind[^]+?\n\}/)![0];
+  await fixture({},async(_,out)=>{
+    const m=moduleIndex(root,out);
+    const snip="use rustc_middle::ty; struct Args<'tcx> { arg: ty::GenericArgKind<'tcx> }";
+    const ts=translate(snip,m.target(file),m.resolver(file,m.target(file),()=>undefined,true));
+    expect(ts).toContain("ty.GenericArgKind<");
+    await Bun.write(m.target(file),ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const dir=join(out,"rustc_type_ir/src/generic_arg.GenericArgKind");
+    const fields=readFileSync(join(dir,"fields.ts"),"utf8");
+    expect(fields).toContain('import type { Const, Interner, Region } from "./ty";');
+    expect(fields).not.toContain("ty.");
+    expect(similarity(source,fields)).toBeGreaterThanOrEqual(.6);
+    const {GenericArgKind}=await import(join(dir,"generic_arg.GenericArgKind.enum.ts"));
+    expect(GenericArgKind.Type("編譯🦀")).toEqual({v1:"編譯🦀"});
+  });
+});
+
 test("generic enum imports verify associated types and nested argument arities at the definition",async()=>{
   const cases=[
     "T::Missing", "T::Private", "Wrapper<T, T::Item>", "Wrapper", "T::Item<u32>",

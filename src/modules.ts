@@ -11,7 +11,7 @@ import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
 import {querySignature,inherentSignature,providerContext,localQuery,localKeyType,hasKeyConversion} from "./query-provider";
-import { appliedAlias, compactShape, contextFields, sharedFields, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
+import { appliedAlias, compactShape, namedFields, contextFields, sharedFields, slotImpl, slotType, genericTuple, traitSlots, tupleConstructors, tupleShape } from "./generic-tuple";
 import { guardedCall, matchesInner, renderGuarded, type GuardedCall } from "./guarded-call";
 import {deriveDisplay} from "./record-display";
 import { builderActions } from "./field-method";
@@ -108,6 +108,7 @@ type Crate = {
 type TextualMacro = {name:string; rules:Rule[]; def?:SymbolDef; local?:boolean; previous?:TextualMacro};
 type NamedImpl=NonNullable<ReturnType<typeof namedTraitImpl>>;
 type Scope = Directives & {
+  importGroups?:{uses:Use[];source:string}[];
   namedImpls?:NamedImpl[];
   blankets?:NonNullable<ReturnType<typeof blanketImpl>>[];
   constrained?:NonNullable<ReturnType<typeof constrainedBlanket>>[];
@@ -491,6 +492,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
     const previousUses=scope.uses.length;
     const next = readDirective(tokens, i, scope);
     if (next !== i) {
+      if(!depth&&!foreign&&tokens[i]==="use"&&scope.uses.length>previousUses+1){
+        (scope.importGroups??=[]).push({uses:scope.uses.slice(previousUses),source:tokens.slice(i,next).join(" ")});
+      }
       // A path alias keeps the macro that was in scope at the use item,
       // even when a later macro_rules has the same name.
       for (let j=previousUses;j<scope.uses.length;j++) {
@@ -1371,7 +1375,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     indexedEnums.set(def,result);
     return result;
   }
-  type TupleShape={code:string;deps:Map<string,SymbolDef>};
+  type TupleShape={code:string;deps:Map<string,SymbolDef>;named?:ReturnType<typeof namedFields>};
   const tupleShapes=new WeakMap<SymbolDef,TupleShape|null>();
   function genericShape(def:SymbolDef) {
     const input=def.genericTuple;
@@ -1392,7 +1396,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       deps.set(local,dep);
       return true;
     });
-    const shape=code ? {code,deps} : null;
+    const shape:TupleShape|null=code ? {code,deps} : null;
+    if(shape&&deps.size)for(const group of def.owner.importGroups??[]){
+      const named=namedFields(input,group,u=>{
+        const item=imported(def.owner,u);
+        return !!item&&!!valid(item)&&item.def===(u.local===input.bound?trait.def:deps.get(u.local));
+      });
+      if(named){shape.named=named;break;}
+    }
     tupleShapes.set(def,shape);
     return shape;
   }
@@ -3459,7 +3470,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (shape) {
         const imports:string[]=[];
-        const input=def.genericTuple!,compact=compactShape(input,shape.code);
+        const input=def.genericTuple!,compact=shape.named?.code??compactShape(input,shape.code);
+        if(shape.named)imports.push(...shape.named.aliases);
         const context=compact && contextFields(input);
         for (const [local,dep] of shape.deps) {
           const id=rustPath(dep.owner,dep.name),binding=local===dep.name ? local : dep.name+" as "+local;
@@ -3484,7 +3496,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           const verified=genericShape(sibling);
           return verified && !verified.deps.size && compactShape(other,verified.code) ? [other] : [];
         })) : undefined;
-        checkSimilarity(key,group?.source ?? input.source,group?.code ?? compact ?? shape.code);
+        checkSimilarity(key,group?.source ?? shape.named?.source ?? input.source,group?.code ?? compact ?? shape.code);
         const directory=group ? target(via.file).replace(/\.ts$/,"."+input.bound+".fields") : base;
         const fields=compact ? join(directory,"fields.ts") : output;
         const companion=join(base,compact && shape.deps.size ? "ty.ts" : "types.ts");
@@ -3558,7 +3570,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       checkSimilarity(key,a.source,declaration);
       const spec=provideEnum(en,rustPath(en.owner,en.name),undefined,shape);
       const base=fieldRef(context);
-      if (contextFields(en.genericTuple) && compactShape(en.genericTuple,shape.code))
+      if (contextFields(en.genericTuple) && (shape.named||compactShape(en.genericTuple,shape.code)))
         fields.unshift(`    readonly $context: ${base}<${region}>;`);
       for (const [t,id] of deps) requestTypes(t.owner,declaredTypes(t.owner),id);
       const output=target(def.owner.file).replace(/\.ts$/,"."+def.name+(runtime ? ".enum.ts" : ".applied.d.ts"));

@@ -1,3 +1,4 @@
+import type {Use} from "./use";
 import { groupEnd, tsName } from "./rust";
 import { similarity } from "./similarity";
 
@@ -75,10 +76,10 @@ export function genericTuple(t:string[],start:number,brace:number) {
 }
 
 type GenericTuple=NonNullable<ReturnType<typeof genericTuple>>;
-function fieldType(f:Field,param:string):string {
+function fieldType(f:Field,param:string,prefix="ty."):string {
   if (f.path[0]===param) return f.path.length===1 ? param : param+'["'+f.path[1]+'"]';
-  const args=f.args.map(arg=>fieldType(arg,param));
-  return "ty."+f.path.at(-1)+(args.length ? "<"+args.join(", ")+">" : "");
+  const args=f.args.map(arg=>fieldType(arg,param,prefix));
+  return prefix+f.path.at(-1)+(args.length ? "<"+args.join(", ")+">" : "");
 }
 export function tupleShape(input:GenericTuple,resolve:(path:string[],arity:number)=>boolean) {
   const {name,param,bound,branches}=input;
@@ -95,8 +96,8 @@ export function tupleShape(input:GenericTuple,resolve:(path:string[],arity:numbe
   return [...lines,"}",""].join("\n");
 }
 
-function directFields({param,branches}:GenericTuple) {
-  return branches.map(({name,fields},i)=>"    "+name+": "+(fields.length ? fieldType(fields[0],param) : i)+",");
+function directFields({param,branches}:GenericTuple,prefix="ty.") {
+  return branches.map(({name,fields},i)=>"    "+name+": "+(fields.length ? fieldType(fields[0],param,prefix) : i)+",");
 }
 
 // A generic field such as Clause<I, I::Arg> needs both the original
@@ -107,6 +108,39 @@ export function contextFields(input:GenericTuple) {
   const fields=branches.flatMap(b=>b.fields).filter(f=>f.path[0]!==param);
   return fields.length>0 && fields.every(f=>f.args[0]?.path.length===1 && f.args[0].path[0]===param &&
     f.args.slice(1).every(a=>a.path.length===2 && a.path[0]===param));
+}
+
+// Only include a Rust use item in this projection if the whole group
+// supplies these fields. Keep its path, ordering and aliases in the score.
+export function namedFields(input:GenericTuple,group:{uses:Use[];source:string},matches:(u:Use)=>boolean){
+  if(!contextFields(input)||input.branches.some(b=>b.fields.length>1))return;
+  const {bound,name,param,branches}=input;
+  const required=new Set([bound]);
+  function visit(f:Field):boolean{
+    if(f.path[0]===param)return true;
+    if(f.path.length!==1)return false;
+    required.add(f.path[0]);
+    return f.args.every(visit);
+  }
+  if(!branches.every(b=>b.fields.every(visit))||group.uses.length!==required.size)return;
+  const names:string[]=[],aliases:string[]=[];
+  const reserved=new Set([...required,param,name,"$Fields","$Context"]);
+  for(const u of group.uses){
+    if(u.vis||u.glob||u.selfImport||u.extern||!required.delete(u.local)||!matches(u))return;
+    const original=u.path.at(-1)!;
+    if(original===u.local)names.push(original);
+    else{
+      if(!id(original)||reserved.has(original))return;
+      reserved.add(original);
+      names.push(original+" as "+u.local);
+      aliases.push("export type { "+u.local+" as "+original+" };");
+    }
+  }
+  const source=group.source+"\n"+input.source;
+  const code=['import type { '+names.join(", ")+' } from "./ty";',"",
+    `export type ${name}<${param} extends ${bound}> = {`,
+    ...directFields(input,""),"}",""].join("\n");
+  return {source,code,aliases};
 }
 
 // For single fields the constructor already knows the arity.
