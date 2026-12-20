@@ -24,5 +24,5 @@ export function target(): Target {
             mcount: "\u0001__gnu_mcount_nc",
             llvm_mcount_intrinsic: Some("llvm.arm.gnu.eabi.mcount"),
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

@@ -30,5 +30,5 @@ export function target(): Target {
             relocation_model: RelocModel.Static,
             emit_debug_gdb_scripts: false,
         }),
-    } satisfies Target;
+    };
 }

@@ -25,5 +25,5 @@ export function target(): Target {
             features: "+v7,+db,+dsp,+aclass,+perfmon,+vfp3d16,+thumb2",
             max_atomic_width: Some(64n),
         }, vxworks.opts()),
-    } satisfies Target;
+    };
 }

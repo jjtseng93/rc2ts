@@ -27,5 +27,5 @@ export function target(): Target {
             features: "+secure-plt",
             mcount: "_mcount",
         }, base),
-    } satisfies Target;
+    };
 }

@@ -24,6 +24,7 @@ export type RecordIndex={
   load:(scope:RecordScope)=>string|undefined;
   provide:(scope:RecordScope,key:string,ts:string)=>string;
   link:(scope:RecordScope)=>string;
+  includeText:(path:string)=>string;
   relative:(scope:RecordScope,key?:string)=>string;
 };
 

@@ -28,5 +28,5 @@ export function target(): Target {
             supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.KCFI | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.MEMTAG | SanitizerSet.THREAD | SanitizerSet.HWADDRESS | SanitizerSet.REALTIME,
             supports_xray: true,
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

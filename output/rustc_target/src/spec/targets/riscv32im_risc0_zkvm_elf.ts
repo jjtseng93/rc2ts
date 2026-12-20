@@ -39,5 +39,5 @@ export function target(): Target {
             eh_frame_header: false,
             singlethread: true,
         }),
-    } satisfies Target;
+    };
 }

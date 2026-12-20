@@ -28,5 +28,5 @@ export function target(): Target {
             supports_xray: true,
             direct_access_external_data: Some(false),
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

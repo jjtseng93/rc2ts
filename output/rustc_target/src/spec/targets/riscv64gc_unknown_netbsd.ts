@@ -24,5 +24,5 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             mcount: "__mcount",
         }, netbsd.opts()),
-    } satisfies Target;
+    };
 }

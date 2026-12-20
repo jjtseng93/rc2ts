@@ -24,5 +24,5 @@ export function target(): Target {
         data_layout: "e-m:e-p:64:64-i64:64-i128:128-n32:64-S128",
         arch: Arch.RiscV64,
         options: base,
-    } satisfies Target;
+    };
 }

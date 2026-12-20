@@ -26,5 +26,5 @@ export function target(): Target {
             llvm_abiname: LlvmAbi.N64,
             llvm_args: cvs("-mno-check-zero-division"),
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

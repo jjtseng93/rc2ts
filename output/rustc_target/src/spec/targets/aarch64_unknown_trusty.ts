@@ -31,5 +31,5 @@ export function target(): Target {
             relro_level: RelroLevel.Full,
             mcount: "\u0001_mcount",
         }),
-    } satisfies Target;
+    };
 }

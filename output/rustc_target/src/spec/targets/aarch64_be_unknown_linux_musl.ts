@@ -31,5 +31,5 @@ export function target(): Target {
             mcount: "\u0001_mcount",
             endian: Endian.Big,
         }, base),
-    } satisfies Target;
+    };
 }

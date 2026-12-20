@@ -26,5 +26,5 @@ export function target(): Target {
             max_atomic_width: Some(32n),
             mcount: "_mcount",
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

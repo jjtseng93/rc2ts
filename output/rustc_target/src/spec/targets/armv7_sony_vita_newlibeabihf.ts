@@ -39,5 +39,5 @@ export function target(): Target {
             has_thumb_interworking: true,
             max_atomic_width: Some(64n),
         }),
-    } satisfies Target;
+    };
 }

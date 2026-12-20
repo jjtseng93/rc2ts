@@ -26,5 +26,5 @@ export function target(): Target {
             max_atomic_width: Some(32n),
             cfg_abi: CfgAbi.V8Plus,
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

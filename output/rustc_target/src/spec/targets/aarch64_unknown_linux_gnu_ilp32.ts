@@ -27,5 +27,5 @@ export function target(): Target {
             stack_probes: StackProbeType.Inline,
             mcount: "\u0001_mcount",
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

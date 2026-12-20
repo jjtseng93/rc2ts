@@ -22,5 +22,5 @@ export function target(): Target {
             stack_probes: StackProbeType.Inline,
             supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.MEMORY | SanitizerSet.THREAD,
         }, freebsd.opts()),
-    } satisfies Target;
+    };
 }

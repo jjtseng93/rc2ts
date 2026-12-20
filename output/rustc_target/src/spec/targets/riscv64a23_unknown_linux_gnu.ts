@@ -25,5 +25,5 @@ export function target(): Target {
             supported_split_debuginfo: Cow.Borrowed([SplitDebuginfo.Off]),
             mcount: "\u0001_mcount",
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

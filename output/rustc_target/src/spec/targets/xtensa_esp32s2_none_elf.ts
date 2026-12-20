@@ -23,5 +23,5 @@ export function target(): Target {
             max_atomic_width: Some(32n),
             features: "+forced-atomics",
         }, xtensa.opts()),
-    } satisfies Target;
+    };
 }

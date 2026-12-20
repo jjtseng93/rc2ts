@@ -33,5 +33,5 @@ export function target(): Target {
             no_default_libraries: false,
             env: Env.Newlib,
         }),
-    } satisfies Target;
+    };
 }

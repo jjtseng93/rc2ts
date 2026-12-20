@@ -31,5 +31,5 @@ export function target(): Target {
             supported_sanitizers: SanitizerSet.ADDRESS,
             max_atomic_width: Some(64n),
         }, base),
-    } satisfies Target;
+    };
 }

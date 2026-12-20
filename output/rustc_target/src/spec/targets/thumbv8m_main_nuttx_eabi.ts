@@ -25,5 +25,5 @@ export function target(): Target {
             llvm_floatabi: Some(FloatAbi.Soft),
             max_atomic_width: Some(32n),
         }, arm_none.opts()),
-    } satisfies Target;
+    };
 }

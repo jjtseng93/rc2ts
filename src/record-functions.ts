@@ -1,12 +1,13 @@
 import {close,functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {attributeComment,metadataAttribute} from "./item-attributes";
-import {RecordCode,indent,type Expression,type Local} from "./record-code";
+import {RecordCode,indent,stringToken,type Expression,type Local} from "./record-code";
 import {attributes,type RecordScope} from "./record-index";
 import {memberName,pathAt} from "./record-fields";
-import {builtin,type Ref,ref,RecordSchema,underlying,sameType,type Definition} from "./record-schema";
-import {groupEnd,identifierToken,tsName} from "./rust";
+import {builtin,derives,type Ref,ref,RecordSchema,underlying,sameType,type Definition} from "./record-schema";
+import {groupEnd,identifierToken,itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives,type Visibility} from "./use";
 import {entryClosure,matchStatement,equalityAssertion} from "./record-patterns";
+import {recordDeref} from "./record-deref";
 
 export type FunctionItem={
   scope:RecordScope;
@@ -66,6 +67,9 @@ export function recordItems(input:Row){
       const fn=functionHeader(input,start);
       if(!fn||fn.generics.length||fn.predicates.length||input[fn.body]!=="{")return;
       next=groupEnd(input,fn.body);
+    }else if(input[start]==="const"&&input[start+2]===":"){
+      next=itemEnd(input,start);
+      if(input[next-1]!==";")return;
     }else if(input[start]==="type"&&input[start+2]==="="){
       next=input.indexOf(";",start)+1;
       if(!next)return;
@@ -81,8 +85,21 @@ export function recordItems(input:Row){
 
 export class RecordFunctions extends RecordCode{
   functions=new Map<string,FunctionItem>();
+  constants=new Map<string,Local>();
   methods=new Map<Definition,Map<string,FunctionItem>>();
   private plainCalls=new Set<string>();
+  private receiverPlace(place:Local,name:string,method=false){
+    const visited=new Set<Definition>();
+    for(;;){
+      const def=underlying(place.type).def;
+      if(!def||visited.has(def))return place;
+      if(method?this.methods.get(def)?.has(name)||def.unavailable?.has(name):def.fields?.has(name))return place;
+      visited.add(def);
+      const via=recordDeref(this.schema,def);
+      if(!via)return place;
+      place={code:place.code+"."+via.field.name,type:via.field.ref,mutable:via.mutable&&!!(place.mutable||place.borrow)};
+    }
+  }
   // Resolve a place only through the actual fields and visibility of its
   // receiver. A mutable borrow must refer to the existing storage.
   place(row:Row):Local{
@@ -91,7 +108,9 @@ export class RecordFunctions extends RecordCode{
     let value=local;
     for(let i=1;i<row.length;i+=2){
       if(row[i]!==".")throw SyntaxError("expected field access");
-      const name=memberName(row[i+1]),def=underlying(value.type).def,field=def?.fields?.get(name);
+      const name=memberName(row[i+1]);
+      value=this.receiverPlace(value,name);
+      const def=underlying(value.type).def,field=def?.fields?.get(name);
       if(!def||!field||!this.scope.accessible(def.owner,field.vis))throw SyntaxError("unknown or private field "+name);
       value={code:value.code+"."+name,type:field.ref,mutable:value.mutable||value.borrow};
     }
@@ -138,17 +157,18 @@ export class RecordFunctions extends RecordCode{
   private borrowedIterator(row:Row){
     // Eager materialisation is valid only for a slice of immutable strings
     // and the side-effect-free Cow::Borrowed constructor.
-    if(row.slice(1,12).join("")!==".iter().copied().map("||groupEnd(row,11)!==row.length)
+    if(![".iter().copied().map(",".iter().cloned().map("].includes(row.slice(1,12).join(""))||groupEnd(row,11)!==row.length)
       throw SyntaxError("unsupported iterator conversion");
     const {path,end}=pathAt(row,12);
     const binding=path.length>1&&this.schema.find(this.scope,path.slice(0,-1));
-    if(end!==row.length-1||path.at(-1)!=="Borrowed"||!binding||builtin(binding)!=="Cow")
+    const convert=path.at(-1)!;
+    if(end!==row.length-1||!["Borrowed","from"].includes(convert)||!binding||builtin(binding)!=="Cow")
       throw SyntaxError("expected borrowed Cow mapping");
     const slice=this.expr([row[0]],ref("[]",[ref("str")]));
-    return slice.code+".map("+this.use("Cow",true)+".Borrowed)";
+    return slice.code+".map("+this.use("Cow",true,undefined,path.at(-2)!)+"."+convert+")";
   }
   emit(fn:FunctionItem,method:boolean|"class"=false,infer=false,arrow=false){
-    this.locals=new Map();
+    this.locals=new Map(this.constants);
     this.plainCalls=new Set(fn.body.filter((_,i,row)=>row[i+1]==="("&&row[i-1]!=="::"&&row[i-1]!=="."));
     if(fn.receiver){
       if(method!=="class")throw SyntaxError("expected class receiver");
@@ -203,12 +223,17 @@ export class RecordFunctions extends RecordCode{
           break;
         }
         const tail=stmt[0]==="return"?stmt.slice(1):stmt;
-        lines.push("return "+this.expr(tail,result).code+";");
+        const value=this.expr(tail,result);
+        // The declared return type already checks this exact literal. Keep
+        // the explicit type for nested records and aliases at other sites.
+        const checked=value.type.name===result.name&&value.type.def===result.def&&value.literal;
+        lines.push("return "+(checked||value.code)+";");
       }else if(stmt.length)lines.push(this.statement(stmt));
     }
     return lines.join("\n");
   }
   statement(row:Row):string{
+    if(row[0]==="const")return this.constant(row,this.locals);
     if(row[0]==="let"){
       const mutable=row[1]==="mut",start=mutable?2:1;
       const key=memberName(row[start]),id=tsName(key),eq=row.indexOf("=");
@@ -232,6 +257,8 @@ export class RecordFunctions extends RecordCode{
     if(row[0]==="assert_eq"&&row[1]==="!")return equalityAssertion(this,row);
     const local=this.locals.get(row[0]);
     if(local&&row[1]==="."){
+      if(row.slice(1,9).join(" ")===". values_mut ( ) . for_each ( |")
+        return this.extendValues(row,local);
       let end=1;
       while(row[end]==="."&&identifierToken(row[end+1]))end+=2;
       if(row[end]==="="){
@@ -240,7 +267,8 @@ export class RecordFunctions extends RecordCode{
         return target.code+" = "+this.expr(row.slice(end+1),target.type).code+";";
       }
       if(end>1&&row[end]==="("&&groupEnd(row,end)===row.length){
-        const place=this.place(row.slice(0,end-2)),method=memberName(row[end-1]);
+        const method=memberName(row[end-1]);
+        const place=this.receiverPlace(this.place(row.slice(0,end-2)),method,true);
         const def=underlying(place.type).def;
         const fn=def&&this.methods.get(def)?.get(method);
         const unavailable=def?.unavailable?.get(method);
@@ -253,6 +281,37 @@ export class RecordFunctions extends RecordCode{
     }
     if(identifierToken(row[0])&&row.at(-1)===")")return this.expr(row,ref("void")).code+";";
     throw SyntaxError("unsupported record statement "+row.slice(0,6).join(" "));
+  }
+  private extendValues(row:Row,local:Local){
+    const map=underlying(local.type),vector=map.name==="BTreeMap"&&underlying(map.args[1]);
+    const param=memberName(row[9]);
+    if(!vector||vector.name!=="Vec"||!sameType(vector.args[0],ref("Cow",[ref("str")]))||
+        !local.mutable&&!local.borrow||row[10]!=="|"||row[11]!==row[9]||row[15]===param||
+        row.slice(12,15).join("")!==".extend_from_slice("||row.slice(16).join(" ")!==") )")
+      throw SyntaxError("unsupported mutable value closure");
+    const extra=this.expr([row[15]],ref("[]",[vector.args[0]]));
+    return local.code+".values_mut().for_each("+tsName(param)+" => "+this.use("Vec",true)+
+      ".extend_from_slice("+tsName(param)+", "+extra.code+"));";
+  }
+  constant(row:Row,bindings=this.constants){
+    const key=memberName(row[1]),name=tsName(key),eq=row.indexOf("=");
+    if(row[2]!==":"||eq<4||bindings.has(key)||this.functions.has(key))
+      throw SyntaxError("invalid record constant "+key);
+    const type=this.schema.type(this.scope,row.slice(3,eq)),body=row.slice(eq+1);
+    const t=underlying(type),element=t.name==="[]"?underlying(t.args[0]):t;
+    const cow=sameType(element,ref("Cow",[ref("str")]));
+    if(!cow&&element.name!=="str")throw SyntaxError("unsupported record constant type");
+    const items=t.name==="[]"&&body[0]==="&"&&body[1]==="["&&groupEnd(body,1)===body.length?
+      parts(body.slice(2,-1),true):[body];
+    for(const item of items){
+      if(!cow&&item.length===1&&stringToken(item[0])!==undefined)continue;
+      const {path,end}=pathAt(item);
+      if(!cow||path.at(-1)!=="Borrowed"||item[end]!=="("||item.length!==end+3||
+          stringToken(item[end+1])===undefined)throw SyntaxError("expected constant string");
+    }
+    const value=this.expr(body,type);
+    bindings.set(key,{type,code:name});
+    return "const "+name+": "+this.type(type)+" = "+value.code+";";
   }
   // Bind an inferred slice only after checking the complete set of unit
   // variants, and check every element against the first nonempty arm.
@@ -279,6 +338,12 @@ export class RecordFunctions extends RecordCode{
   // A slice iterator's map closure borrows each source element. Only
   // eliminate an explicit dereference for scalars and immutable strings.
   collection(row:Row,type:Ref):Expression|undefined{
+    if(row.slice(-4).join("")===".collect()"&&row[2]==="iter"&&["cloned","copied"].includes(row[6])){
+      const strings=ref("Cow",[ref("str")]);
+      if(!sameType(type,ref("Cow",[ref("[]",[strings])]))&&!sameType(type,ref("Vec",[strings])))
+        throw SyntaxError("expected collection of borrowed strings");
+      return {type,code:this.borrowedIterator(row.slice(0,-4))};
+    }
     if(row[1]!=="."||row.slice(2,7).join("")!=="iter().map"||row[7]!=="(")return;
     const end=groupEnd(row,7);
     if(row.slice(end).join("")!==".collect()")return;
@@ -317,6 +382,13 @@ export class RecordFunctions extends RecordCode{
   }
   expr(row:Row,expected?:Ref):Expression{
     if(this.locals.has(row[0])){
+      if(row.slice(-4).join("")===".clone()"){
+        const place=this.place(row.slice(0,-4)),type=underlying(place.type);
+        const key=type.name==="BTreeMap"&&underlying(type.args[0]);
+        if(!key||key.def&&!derives(key.def,"Copy")||!sameType(type.args[1],ref("Vec",[ref("Cow",[ref("str")])]))||
+            expected&&!sameType(type,expected))throw SyntaxError("unsupported map clone");
+        return {type:place.type,code:place.code+".clone()"};
+      }
       if(row.length===1&&(this.locals.get(row[0])?.iterator||this.locals.get(row[0])?.input))
         throw SyntaxError("unsupported use of iterator or closure");
       if(row[1]==="."&&row.every((t,i)=>i%2?t===".":identifierToken(t))){

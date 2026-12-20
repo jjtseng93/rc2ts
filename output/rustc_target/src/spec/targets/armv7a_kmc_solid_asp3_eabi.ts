@@ -26,5 +26,5 @@ export function target(): Target {
             disable_redzone: true,
             max_atomic_width: Some(64n),
         }, base),
-    } satisfies Target;
+    };
 }

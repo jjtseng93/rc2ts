@@ -25,5 +25,5 @@ export function target(): Target {
         options: TargetOptions.with({
             mcount: "__mcount",
         }, base),
-    } satisfies Target;
+    };
 }

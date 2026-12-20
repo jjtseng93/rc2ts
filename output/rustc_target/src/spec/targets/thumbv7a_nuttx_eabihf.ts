@@ -34,5 +34,5 @@ export function target(): Target {
             features: "+vfp3,+neon",
             max_atomic_width: Some(64n),
         }, arm_none.opts()),
-    } satisfies Target;
+    };
 }

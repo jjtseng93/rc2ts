@@ -25,5 +25,5 @@ export function target(): Target {
             endian: Endian.Big,
             mcount: "__mcount",
         }, base),
-    } satisfies Target;
+    };
 }

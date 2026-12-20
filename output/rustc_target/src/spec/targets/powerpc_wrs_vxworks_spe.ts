@@ -30,5 +30,5 @@ export function target(): Target {
             endian: Endian.Big,
             features: "+secure-plt,+msync,+spe",
         }, base),
-    } satisfies Target;
+    };
 }

@@ -23,5 +23,5 @@ export function target(): Target {
             llvm_abiname: LlvmAbi.Lp64d,
             max_atomic_width: Some(64n),
         }, openbsd.opts()),
-    } satisfies Target;
+    };
 }

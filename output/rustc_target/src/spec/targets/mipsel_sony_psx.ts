@@ -40,5 +40,5 @@ export function target(): Target {
             llvm_abiname: LlvmAbi.O32,
             panic_strategy: PanicStrategy.Abort,
         }),
-    } satisfies Target;
+    };
 }

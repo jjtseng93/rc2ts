@@ -43,7 +43,7 @@ import {generatedItems,outFilename} from "./build-imports";
 import { procSections, sectionNames, callbackItems, procCallback, forwarded, procInput, procShape, type ProcInput } from "./proc-imports";
 import { type Rule, type RuleUse, importRules, expandImports, builtinMacroKinds, definingHelper, definingCrateImports, selectImportRule, argumentMarker, emittedArgument } from "./macro-imports";
 import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceElement, cfgMatches, configure, CoreCfg, groupEnd, hostCfg, targetTriple, itemEnd, rustTokens, tsName } from "./rust";
-import { existsSync, realpathSync, readFileSync } from "node:fs";
+import { existsSync, realpathSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
 import { matchesTraitType, translateItems } from "./items";
@@ -6661,6 +6661,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
       relative:(dep,key)=>modulePath(dest,key?target(dep.file).replace(/\.ts$/,"."+key+".ts"):target(dep.file)),
+      includeText(path){
+        const input=resolve(dirname(file),path);
+        if(!within(root,input)||!statSync(input).isFile())throw SyntaxError("無法讀取 include_str! "+path);
+        const name=relative(root,input),output=join(out,name+".data.ts");
+        dependencyPaths.request(resolve(file),"text:"+name.split(sep).join("/"),output,()=>{
+          const bytes=readFileSync(input);
+          let text;
+          // Rust decodes the original bytes as &str, including a leading BOM.
+          try{text=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true}).decode(bytes);}
+          catch{throw SyntaxError("include_str! 需要 UTF-8 文字 "+path);}
+          return "export default "+JSON.stringify(text)+";\n";
+        });
+        return modulePath(dest,output).split(sep).join("/");
+      },
       provide(dep,key,ts){
         const id=dep.id+"::@"+key;
         return dependencyPaths.request(resolve(file),id,target(dep.file).replace(/\.ts$/,"."+key+".ts"),

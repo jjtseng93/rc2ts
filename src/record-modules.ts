@@ -1,9 +1,10 @@
 import type {Row} from "./item-syntax";
 import {recordItems,RecordFunctions,signature,type FunctionItem} from "./record-functions";
 import {projections,renderImports,type Projection} from "./record-projection";
-import {RecordSchema,type Definition,type Ref} from "./record-schema";
+import {ref,RecordSchema,type Definition,type Ref} from "./record-schema";
 import type {RecordIndex,RecordScope,RecordBinding} from "./record-index";
-import {type Expression} from "./record-code";
+import {stringToken,type Expression} from "./record-code";
+import {memberName} from "./record-fields";
 import {checkSimilarity} from "./similarity";
 import {tsName} from "./rust";
 import type {Use} from "./use";
@@ -122,22 +123,44 @@ export function recordModule(tokens:Row,index:()=>RecordIndex){
       !(tokens.includes("..")||tokens.some((t,i)=>t==="."&&tokens[i+2]==="=")||
         tokens.some((t,i)=>t==="{"&&tokens[i+2]===":")))return;
   const plan=recordItems(tokens);
-  if(!plan?.items.length||plan.items.some(item=>item.row[item.start]!=="fn"))return;
-  const item=plan.items.at(-1)!;
-  const row=item.row;
-  const arrow=row.indexOf("->",item.start);
-  if(arrow<0||row[arrow+2]!=="{")return;
+  if(!plan?.items.length||plan.items.some(item=>!["fn","const"].includes(item.row[item.start])))return;
+  const results=plan.items.flatMap(({row,start})=>{
+    const arrow=row.indexOf("->",start);
+    return row[start]==="fn"&&arrow>=0&&row[arrow+2]==="{"?[row[arrow+1]]:[];
+  });
+  if(!results.length)return;
   const ctx=index(),scope=ctx.scope;
-  const binding=scope.find([row[arrow+1]]);
-  if(!binding||binding.kind!=="struct"||binding.owner===scope||!binding.owner.local)return;
+  const binding=results.reverse().map(name=>scope.find([name])).find(
+    b=>b?.kind==="struct"&&b.owner!==scope&&b.owner.local);
+  if(!binding)return;
   const f=family(ctx,binding);
   const code=new Client(ctx,f,plan.uses);
   for(const {row,start,vis} of plan.items){
+    if(row[start]!=="fn")continue;
     const fn=signature(f.schema,scope,row,start,vis);
     if(code.functions.has(fn.name))throw SyntaxError("duplicate function "+fn.name);
     code.functions.set(fn.name,fn);
   }
+  const constants=new Map<string,string>();
+  for(const {row,start,vis,comments} of plan.items)if(row[start]==="const"){
+    const value=row.slice(start,-1).filter(t=>{
+      if(!t.startsWith("//"))return true;
+      comments.push(t);return false;
+    });
+    const expose=vis&&vis!=="self";
+    if(value.length===11&&value.slice(2,9).join(" ")===": & str = include_str ! ("&&value[10]===")"&&
+        scope.prelude("include_str")&&scope.prelude("str")){
+      const name=memberName(value[1]),id=tsName(name),path=stringToken(value[9]);
+      if(path===undefined||code.constants.has(name)||code.functions.has(name))throw SyntaxError("invalid text constant");
+      const spec=ctx.includeText(path);
+      code.constants.set(name,{type:ref("str"),code:id});
+      constants.set(value[1],"import "+id+" from "+JSON.stringify(spec)+";"+(expose?"\nexport { "+id+" };":""));
+    }else constants.set(row[start+1],(expose?"export ":"")+code.constant(value));
+  }
   const lines:string[]=[];
-  for(const {row,start,comments} of plan.items)lines.push(...comments,code.emit(code.functions.get(row[start+1])!),"");
+  for(const {row,start,comments} of plan.items){
+    const name=row[start+1];
+    lines.push(...comments,constants.get(name)??code.emit(code.functions.get(name)!),"");
+  }
   return [...plan.header,...code.importsForModule(),"",...lines,...plan.footer].join("\n");
 }

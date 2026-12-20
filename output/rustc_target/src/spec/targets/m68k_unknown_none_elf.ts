@@ -30,5 +30,5 @@ export function target(): Target {
         data_layout: "E-m:e-p:32:16:32-i8:8:8-i16:16:16-i32:16:32-n8:16:32-a:0:16-S16",
         arch: Arch.M68k,
         options,
-    } satisfies Target;
+    };
 }

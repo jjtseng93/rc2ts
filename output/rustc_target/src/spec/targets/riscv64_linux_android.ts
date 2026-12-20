@@ -25,5 +25,5 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             supported_split_debuginfo: Cow.Borrowed([SplitDebuginfo.Off]),
         }, android.opts()),
-    } satisfies Target;
+    };
 }

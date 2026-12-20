@@ -23,5 +23,5 @@ export function target(): Target {
             stack_probes: StackProbeType.Inline,
             endian: Endian.Big,
         }, netbsd.opts()),
-    } satisfies Target;
+    };
 }

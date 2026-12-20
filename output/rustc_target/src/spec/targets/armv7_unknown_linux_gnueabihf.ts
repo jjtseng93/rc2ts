@@ -28,5 +28,5 @@ export function target(): Target {
             llvm_mcount_intrinsic: Some("llvm.arm.gnu.eabi.mcount"),
             supported_sanitizers: SanitizerSet.ADDRESS,
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

@@ -30,5 +30,5 @@ export function target(): Target {
             default_uwtable: false,
             supported_sanitizers: SanitizerSet.ADDRESS,
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

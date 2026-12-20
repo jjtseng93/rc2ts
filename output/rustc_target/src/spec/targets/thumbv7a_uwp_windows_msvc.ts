@@ -24,5 +24,5 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             panic_strategy: PanicStrategy.Abort,
         }, windows_uwp_msvc.opts()),
-    } satisfies Target;
+    };
 }

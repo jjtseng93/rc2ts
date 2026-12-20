@@ -28,5 +28,5 @@ export function target(): Target {
         options: TargetOptions.with({
             supported_sanitizers: SanitizerSet.ADDRESS,
         }, base),
-    } satisfies Target;
+    };
 }

@@ -23,5 +23,5 @@ export function target(): Target {
             std: Some(true),
             standard_library_support: StdSupport.from_crate(StdCrate.Std),
         } satisfies TargetMetadata,
-    } satisfies Target;
+    };
 }

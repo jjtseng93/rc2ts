@@ -41,5 +41,5 @@ export function target(): Target {
             features: "+vfp4d16sp",
             max_atomic_width: Some(32n),
         }, arm_none.opts()),
-    } satisfies Target;
+    };
 }

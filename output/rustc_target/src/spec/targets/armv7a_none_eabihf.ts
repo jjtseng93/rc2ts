@@ -24,5 +24,5 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             has_thumb_interworking: true,
         }, arm_none.opts()),
-    } satisfies Target;
+    };
 }

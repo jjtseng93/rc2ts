@@ -44,5 +44,5 @@ export function target(): Target {
             supports_stack_protector: false,
             requires_lto: true,
         }),
-    } satisfies Target;
+    };
 }

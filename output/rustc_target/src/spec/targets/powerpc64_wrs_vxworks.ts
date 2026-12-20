@@ -27,5 +27,5 @@ export function target(): Target {
         options: TargetOptions.with({
             endian: Endian.Big,
         }, base),
-    } satisfies Target;
+    };
 }

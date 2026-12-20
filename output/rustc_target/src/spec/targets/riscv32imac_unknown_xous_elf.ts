@@ -28,5 +28,5 @@ export function target(): Target {
             panic_strategy: PanicStrategy.Unwind,
             relocation_model: RelocModel.Static,
         }),
-    } satisfies Target;
+    };
 }

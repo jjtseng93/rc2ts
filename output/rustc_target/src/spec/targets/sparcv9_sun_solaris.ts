@@ -30,5 +30,5 @@ export function target(): Target {
         data_layout: "E-m:e-i64:64-i128:128-n32:64-S128",
         arch: Arch.Sparc64,
         options: base,
-    } satisfies Target;
+    };
 }

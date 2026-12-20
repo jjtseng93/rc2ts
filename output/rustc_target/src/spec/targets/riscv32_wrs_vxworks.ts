@@ -23,5 +23,5 @@ export function target(): Target {
             features: "+m,+a,+f,+d,+c,+zicsr,+zifencei,+relax",
             stack_probes: StackProbeType.Inline,
         }, vxworks.opts()),
-    } satisfies Target;
+    };
 }

@@ -27,5 +27,5 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             mcount: "\u0001mcount",
         }, linux_ohos.opts()),
-    } satisfies Target;
+    };
 }

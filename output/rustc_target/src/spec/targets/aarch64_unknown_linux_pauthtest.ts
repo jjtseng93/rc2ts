@@ -33,5 +33,5 @@ export function target(): Target {
             link_self_contained: LinkSelfContainedDefault.False,
             mcount: "\u0001_mcount",
         }, linux.opts()),
-    } satisfies Target;
+    };
 }

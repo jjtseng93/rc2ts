@@ -27,5 +27,5 @@ export function target(): Target {
             relocation_model: RelocModel.Static,
             panic_strategy: PanicStrategy.Abort,
         }),
-    } satisfies Target;
+    };
 }

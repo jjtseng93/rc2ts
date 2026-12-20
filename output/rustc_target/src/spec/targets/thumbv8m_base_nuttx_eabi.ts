@@ -27,5 +27,5 @@ export function target(): Target {
             features: "+strict-align",
             max_atomic_width: Some(32n),
         }, arm_none.opts()),
-    } satisfies Target;
+    };
 }

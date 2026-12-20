@@ -35,5 +35,5 @@ export function target(): Target {
             position_independent_executables: true,
             static_position_independent_executables: true,
         }),
-    } satisfies Target;
+    };
 }

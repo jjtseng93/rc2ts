@@ -25,5 +25,5 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             llvm_abiname: LlvmAbi.Lp64d,
         }, hermit.opts()),
-    } satisfies Target;
+    };
 }

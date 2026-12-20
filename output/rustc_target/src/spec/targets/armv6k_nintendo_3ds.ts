@@ -37,5 +37,5 @@ export function target(): Target {
             no_default_libraries: false,
             has_thread_local: true,
         }),
-    } satisfies Target;
+    };
 }

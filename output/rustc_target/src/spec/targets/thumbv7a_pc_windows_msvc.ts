@@ -35,5 +35,5 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             panic_strategy: PanicStrategy.Abort,
         }, base),
-    } satisfies Target;
+    };
 }

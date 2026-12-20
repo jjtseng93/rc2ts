@@ -26,5 +26,5 @@ export function target(): Target {
             mcount: "_mcount",
             link_self_contained: LinkSelfContainedDefault.False,
         }, base),
-    } satisfies Target;
+    };
 }

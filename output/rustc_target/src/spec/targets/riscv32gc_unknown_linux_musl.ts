@@ -24,5 +24,5 @@ export function target(): Target {
             max_atomic_width: Some(32n),
             supported_split_debuginfo: Cow.Borrowed([SplitDebuginfo.Off]),
         }, linux_musl.opts()),
-    } satisfies Target;
+    };
 }

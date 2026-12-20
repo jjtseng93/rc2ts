@@ -30,5 +30,5 @@ export function target(): Target {
         pointer_width: 32,
         arch: Arch.Sparc,
         options,
-    } satisfies Target;
+    };
 }

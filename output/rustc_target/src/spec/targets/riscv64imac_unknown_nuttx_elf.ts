@@ -31,5 +31,5 @@ export function target(): Target {
             eh_frame_header: false,
             supported_sanitizers: SanitizerSet.KERNELADDRESS,
         }),
-    } satisfies Target;
+    };
 }

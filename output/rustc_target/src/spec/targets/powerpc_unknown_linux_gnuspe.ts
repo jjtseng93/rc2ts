@@ -28,5 +28,5 @@ export function target(): Target {
             features: "+secure-plt,+msync,+spe",
             mcount: "_mcount",
         }, base),
-    } satisfies Target;
+    };
 }

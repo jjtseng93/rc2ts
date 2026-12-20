@@ -30,5 +30,5 @@ export function target(): Target {
             features: "+soft-float,-neon",
             max_atomic_width: Some(64n),
         }, arm_none.opts()),
-    } satisfies Target;
+    };
 }

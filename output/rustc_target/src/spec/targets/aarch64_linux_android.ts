@@ -31,5 +31,5 @@ export function target(): Target {
             supported_sanitizers: SanitizerSet.CFI | SanitizerSet.HWADDRESS | SanitizerSet.MEMTAG | SanitizerSet.SHADOWCALLSTACK | SanitizerSet.ADDRESS,
             supports_xray: true,
         }, android.opts()),
-    } satisfies Target;
+    };
 }

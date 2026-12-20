@@ -23,5 +23,5 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             mcount: "\u0001__gnu_mcount_nc",
         }, freebsd.opts()),
-    } satisfies Target;
+    };
 }

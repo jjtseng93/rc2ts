@@ -2,9 +2,9 @@ import {orderedKey,RecordSchema} from "../src/record-schema";
 import {projections} from "../src/record-projection";
 import {RecordFunctions,signature} from "../src/record-functions";
 import {similarity,SimilarityError} from "../src/similarity";
-import {mkdtempSync,rmSync} from "node:fs";
+import {mkdtempSync,rmSync,symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
-import {join} from "node:path";
+import {dirname,join} from "node:path";
 import {moduleIndex} from "../src/modules";
 import {BTreeMap} from "../src/compat";
 import {expect,test} from "bun:test";
@@ -433,4 +433,98 @@ test("projected methods resolve renamed maps and reordered patterns in a vocabul
   await attempt(lib.replace("map(Cow::Borrowed)","map(Cow::Owned)"),err=>expect(err?.message).toContain("Cow mapping"));
   await attempt(lib.replaceAll(", Ord)",")"),err=>expect(err?.message).toContain("ordered key"));
   await attempt(lib.replace("Script::Traditional);","Language::Japanese);"),err=>expect(err?.message).toContain("expected Script"));
+});
+
+test("field lookup follows only verified direct Deref and DerefMut projections",async()=>{
+  const lib=`use std::ops::{Deref, DerefMut};
+    pub struct Inner { pub count: u32, pub enabled: bool }
+    pub struct Outer { pub other: Inner, pub nested: Inner, pub enabled: bool }
+    pub struct Sibling { pub count: u32, pub enabled: bool }
+    impl Deref for Outer {
+        type Target = Inner;
+        #[inline] fn deref(&self) -> &Self::Target { &self.nested }
+    }
+    impl DerefMut for Outer {
+        #[inline] fn deref_mut(&mut self) -> &mut Self::Target { &mut self.nested }
+    }
+    mod user;`;
+  const attempt=(source:string,write:boolean)=>indexed(source,{user:"use crate::Outer;"},async(m,path)=>{
+    const file=path("user"),ctx=m.resolver(file,m.target(file),()=>undefined,true).recordIndex!();
+    const schema=new RecordSchema(),root=schema.connect(ctx.scope.find(["Outer"])!);
+    const code=new RecordFunctions(schema,ctx.scope,ctx.env);
+    code.locals.set("root",{code:"root",type:{name:"Outer",args:[],def:root},mutable:true});
+    expect(code.expr(rustTokens("root.enabled")).code).toBe("root.enabled");
+    return write?code.statement(rustTokens("root.count=7")):code.expr(rustTokens("root.count")).code;
+  });
+  expect(await attempt(lib,false)).toBe("root.nested.count");
+  expect(await attempt(lib,true)).toBe("root.nested.count = 7;");
+  const different=lib.replace("&mut self.nested","&mut self.other");
+  expect(await attempt(different,false)).toBe("root.nested.count");
+  await expect(attempt(different,true)).rejects.toThrow("immutable binding");
+  await expect(attempt(lib.replace("pub count","count"),false)).resolves.toBe("root.nested.count");
+  await expect(attempt(lib.replace("Target = Inner","Target = Sibling"),false)).rejects.toThrow("unknown or private field");
+  await expect(attempt(lib.replace("&self.nested","get(self)"),false)).rejects.toThrow("unknown or private field");
+  await expect(attempt(lib.replace("use std::ops::{Deref, DerefMut};","trait Deref {} trait DerefMut {}"),true))
+    .rejects.toThrow("unknown or private field");
+});
+
+test("text includes keep UTF-8 bytes and reject invalid text and paths outside the source tree",async()=>{
+  await indexed("mod data;",{data:""},async(m,path)=>{
+    const file=path("data"),target=m.target(file);
+    const ctx=m.resolver(file,target,()=>undefined,true).recordIndex!();
+    const text="\uFEFF原文🦀\r\n\0 `\u0024{untrusted}\u2028末尾";
+    const dir=dirname(file),outside=join(dir,"../../../outside.txt");
+    await Bun.write(join(dir,"測試📄.txt"),text);
+    await Bun.write(join(dir,"broken.txt"),new Uint8Array([0xf4,0x90,0x80,0x80]));
+    await Bun.write(outside,"external");
+    expect(()=>ctx.includeText("broken.txt")).toThrow("UTF-8");
+    expect(()=>ctx.includeText("../../../outside.txt")).toThrow("include_str!");
+    if(process.platform!=="win32"){
+      symlinkSync(outside,join(dir,"link.txt"));
+      expect(()=>ctx.includeText("link.txt")).toThrow("include_str!");
+    }
+    expect(()=>ctx.includeText(".")).toThrow("include_str!");
+    const spec=ctx.includeText("./測試📄.txt");
+    const generated=join(dirname(target),spec+".ts");
+    expect(await Bun.file(generated).exists()).toBeFalse();
+    await m.writePaths(new Map());
+    expect(await Bun.file(generated).exists()).toBeFalse();
+    await m.writePaths(new Map([[file,"export {};"]]));
+    const literal=await import(generated);
+    expect(Buffer.from(literal.default)).toEqual(Buffer.from(text));
+    expect(await Bun.file(join(dirname(target),"broken.txt.data.ts")).exists()).toBeFalse();
+  });
+});
+
+test("vendored linker scripts are read verbatim by the translated factories",async()=>{
+  const root=join(import.meta.dir,".."),folder="rustc_target/src/spec/targets";
+  for(const target of ["aarch64_nintendo_switch_freestanding","mipsel_sony_psp","thumbv7a_vex_v5"]){
+    const src=await Bun.file(join(root,"compiler",folder,target+"_linker_script.ld")).bytes();
+    const mod=await import(join(root,"output",folder,target+".ts"));
+    expect(Buffer.from(mod.target().options.link_script)).toEqual(Buffer.from(src));
+  }
+});
+
+test("ordered map construction, borrowed string conversion and vector clones keep the Rust values",async()=>{
+  const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
+  const {target:bpf}=await import(join(dir,"targets/bpfeb_unknown_none.ts"));
+  const {target:hexagon}=await import(join(dir,"targets/hexagon_unknown_none_elf.ts"));
+  const {target:sgx}=await import(join(dir,"targets/x86_64_fortanix_unknown_sgx.ts"));
+  const {opts:qtee}=await import(join(dir,"base/qtee.ts"));
+  const {Vec}=await import("../src/compat");
+  expect([...bpf().options.per_cpu_atomic_widths.keys()]).toEqual(["generic","v1","v2","v3"]);
+  expect(hexagon().data_layout).toBe("e-m:e-p:32:32:32-a:0-n16:32-i64:64:64-i32:32:32-i16:16:16-i1:8:8-f32:32:32-f64:64:64-v32:32:32-v64:64:64-v512:512:512-v1024:1024:1024-v2048:2048:2048");
+  expect(sgx().options.override_export_symbols).toHaveLength(14);
+  expect(qtee().entry_name).toBe("tz_app_init");
+  expect(qtee().override_export_symbols.at(-1)).toBe("wrap_funcs_on_exit_ptr");
+  const table=BTreeMap.from<string,string[]>([["🦀",["1"]],["a",["2"]],["🦀",["3"]]]);
+  const cloned=table.clone();
+  cloned.values_mut().for_each(v=>Vec.extend_from_slice(v,["新"]));
+  expect([...table.values()]).toEqual([["2"],["3"]]);
+  expect([...cloned.values()]).toEqual([["2","新"],["3","新"]]);
+  const many=Array.from({length:150000},(_,i)=>i);
+  const out:number[]=[];
+  Vec.extend_from_slice(out,many);
+  expect(out.length).toBe(many.length);
+  expect(out.at(-1)).toBe(149999);
 });

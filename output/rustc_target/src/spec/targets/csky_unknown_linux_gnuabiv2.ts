@@ -24,5 +24,5 @@ export function target(): Target {
             late_link_args: TargetOptions.link_args(LinkerFlavor.Gnu(Cc.Yes, Lld.No), ["-l:libatomic.a"]),
             max_atomic_width: Some(32n),
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

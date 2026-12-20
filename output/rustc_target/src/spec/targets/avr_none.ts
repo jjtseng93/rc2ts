@@ -31,5 +31,5 @@ export function target(): Target {
             need_explicit_cpu: true,
             requires_consistent_cpu: true,
         }),
-    } satisfies Target;
+    };
 }

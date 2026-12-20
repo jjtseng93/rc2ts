@@ -28,5 +28,5 @@ export function target(): Target {
             features: "+v7,+thumb-mode,+thumb2,+vfp3,+neon",
             max_atomic_width: Some(64n),
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

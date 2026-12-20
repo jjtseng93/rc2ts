@@ -39,6 +39,12 @@ class VectorEntry<K extends Key,T>{
 export class BTreeMap<K extends Key,V>{
   private readonly storage=new Map<K,V>();
   static new<K extends Key,V>():BTreeMap<K,V>{return new BTreeMap<K,V>();}
+  static from<K extends Key,V>(entries:readonly [K,V][]):BTreeMap<K,V>{
+    const tree=new BTreeMap<K,V>();
+    // Constant tuple offsets keep the two independent types visible to AOT.
+    for(const entry of entries)tree.set(entry[0],entry[1]);
+    return tree;
+  }
   static collect<K extends number,V>(entries:readonly [K,V][]):BTreeMap<K,V>{
     const values=new Map<K,V>(entries),tree=new BTreeMap<K,V>();
     const keys=[...values.keys()];
@@ -49,6 +55,18 @@ export class BTreeMap<K extends Key,V>{
     return tree;
   }
   entry<T>(this:BTreeMap<K,T[]>,key:K){return new VectorEntry(this,key);}
+  clone<T extends string>(this:BTreeMap<K,T[]>):BTreeMap<K,T[]>{
+    const copy=new BTreeMap<K,T[]>();
+    for(const key of this.storage.keys()){
+      const values=this.storage.get(key)!;
+      copy.storage.set(key,values.slice());
+    }
+    return copy;
+  }
+  values_mut(){
+    const map=this.storage;
+    return {for_each(fn:(value:V)=>void){for(const value of map.values())fn(value);}};
+  }
   // The supported enum tables have few variants. Keep the insertion order
   // sorted, so iteration can use the native iterators without allocations.
   private key(input:K){

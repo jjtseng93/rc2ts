@@ -26,5 +26,5 @@ export function target(): Target {
             llvm_mcount_intrinsic: Some("llvm.arm.gnu.eabi.mcount"),
             has_thumb_interworking: true,
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }

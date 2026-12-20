@@ -28,5 +28,5 @@ export function target(): Target {
             panic_strategy: PanicStrategy.Abort,
             code_model: Some(CodeModel.Medium),
         }),
-    } satisfies Target;
+    };
 }

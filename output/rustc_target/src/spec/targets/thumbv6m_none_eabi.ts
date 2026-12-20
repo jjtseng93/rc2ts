@@ -29,5 +29,5 @@ export function target(): Target {
             features: "+strict-align,+atomics-32",
             atomic_cas: false,
         }, arm_none.opts()),
-    } satisfies Target;
+    };
 }

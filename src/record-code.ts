@@ -2,7 +2,7 @@ import {parts,type Row} from "./item-syntax";
 import {integerText} from "./package-constants";
 import {pathAt,memberName} from "./record-fields";
 import {type RecordScope} from "./record-index";
-import {builtin,ref,sameType,scalar,typeText,underlying,RecordSchema,type Ref,type Definition} from "./record-schema";
+import {builtin,orderedKey,ref,sameType,scalar,typeText,underlying,RecordSchema,type Ref,type Definition} from "./record-schema";
 import {recordInitializer} from "./record-syntax";
 import {groupEnd,tsName} from "./rust";
 import {decodeRustString} from "./unescape";
@@ -14,7 +14,7 @@ export type Imports=Map<string,{id:string;scope?:RecordScope;value:boolean}>;
 export const indent=(s:string)=>s.split("\n").map(line=>"    "+line).join("\n");
 export const hasDefaults=(d:Definition)=>!!d.fields?.size&&[...d.fields.values()].every(f=>f.initial);
 
-function stringToken(text:string){
+export function stringToken(text:string){
   const raw=/^r(#{0,255})"([\s\S]*)"\1$/.exec(text);
   if(raw)return raw[2];
   if(text.startsWith('"')&&text.endsWith('"'))return decodeRustString(text.slice(1,-1));
@@ -72,8 +72,7 @@ export class RecordCode {
     if(defaults){
       code=this.name(def,true,name)+".with("+text+(base?", "+base:"")+")";
     }else if(base){
-      this.name(def,false,name);
-      code="(($fields: Partial<"+name+">) => ({..."+base+", ...$fields}))("+text+")";
+      code=this.use("update",true)+"<"+this.name(def,false,name)+">("+text+", "+base+")";
     }else if(def.owner!==(this.self?.owner??this.scope))code=text+" satisfies "+this.name(def,false,name);
     return {type,code,literal:!defaults&&!base?text:undefined};
   }
@@ -107,6 +106,10 @@ export class RecordCode {
     if(!row.length)throw SyntaxError("expected record value");
     const t=expected&&underlying(expected);
     const head=row[0];
+    if(row.length>=5&&row.slice(-4).join("")===".into()"&&t&&sameType(t,ref("Cow",[ref("str")]))){
+      const inner=this.expr(row.slice(0,-4),ref("str"));
+      return {type:t,code:inner.code};
+    }
     if(head==="if"){
       const open=row.indexOf("{"),end=groupEnd(row,open);
       if(row[end]!=="else"||row[end+1]!=="{"||groupEnd(row,end+1)!==row.length)
@@ -128,13 +131,9 @@ export class RecordCode {
       if(t?.name==="Option"&&head==="None"&&this.scope.prelude(head))
         return {type:t,code:this.use(head,true)};
     }
-    if(row.length===1||row.slice(1).join("")===".into()"){
+    if(row.length===1){
       const value=stringToken(head);
-      if(value!==undefined){
-        const cow=row.length>1;
-        if(cow&&t?.name!=="Cow")throw SyntaxError("unsupported string conversion");
-        return {type:cow?ref("Cow",[ref("str")]):ref("str"),code:JSON.stringify(value)};
-      }
+      if(value!==undefined)return {type:ref("str"),code:JSON.stringify(value)};
     }
     if(head==="&"&&row[1]==="["&&groupEnd(row,1)===row.length&&(!t||t.name==="[]")){
       const items=parts(row.slice(2,-1),true);
@@ -164,7 +163,7 @@ export class RecordCode {
     }
     const {path,end}=pathAt(row);
     const id=path.at(-1)!;
-    if(row[end]==="!"&&groupEnd(row,end+1)===row.length){
+    if(row[end]==="!"&&["(","[","{"].includes(row[end+1])&&groupEnd(row,end+1)===row.length){
       const input=row.slice(end+2,-1);
       if(path.length===1&&id==="option_env"&&this.scope.prelude(id)&&input.length===1){
         const key=stringToken(input[0]);
@@ -196,6 +195,15 @@ export class RecordCode {
         return {type:t,code:cow+".Borrowed("+value+")"};
       }
       const alias=def?.alias?.name==="BTreeMap"&&!def.params?.length?ref(local,[],def):undefined;
+      if(call&&id==="from"&&args.length===1&&(native==="BTreeMap"||alias)){
+        const out=alias?underlying(alias):t;
+        if(out?.name!=="BTreeMap"||!orderedKey(out.args[0],true))throw SyntaxError("expected ordered map");
+        const rows=args[0];
+        if(rows[0]!=="["||groupEnd(rows,0)!==rows.length)throw SyntaxError("expected array of map entries");
+        const items=parts(rows.slice(1,-1),true).map(p=>this.expr(p,ref("()",out.args)).code);
+        const ctor=def?this.name(def,true,local):this.use("BTreeMap",true);
+        return {type:alias??out,code:ctor+".from(["+items.join(", ")+"])"};
+      }
       if(call&&!args.length&&id==="new"&&(native==="BTreeMap"&&t?.name==="BTreeMap"||alias)){
         const ctor=def?this.name(def,true,local):this.use("BTreeMap",true);
         return {type:alias??t!,code:ctor+".new()"};
@@ -240,6 +248,13 @@ export class RecordCode {
     return {type,code:this.use("match",true)+"<"+this.type(input)+", "+this.type(type)+">("+value.code+", { "+code.join(", ")+" })"};
   }
   macro(path:Row,input:Row,expected?:Ref):Expression{
+    if(path.length===1&&path[0]==="concat"&&this.scope.prelude("concat")){
+      const args=parts(input,true).map(p=>{
+        if(p.length!==1||stringToken(p[0])===undefined)throw SyntaxError("expected string literal in concat");
+        return this.expr(p,ref("str")).code;
+      });
+      return {type:ref("str"),code:this.use("concat",true)+"("+args.join(", ")+")"};
+    }
     const expanded=this.scope.expand(path,input);
     if(!expanded||expanded.includes("!"))throw SyntaxError("unsupported value macro "+path.join("::"));
     const macro=this.scope.macro(path);

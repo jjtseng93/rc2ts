@@ -28,5 +28,5 @@ export function target(): Target {
             features: "+fp-armv8d16sp",
             max_atomic_width: Some(32n),
         }, arm_none.opts()),
-    } satisfies Target;
+    };
 }

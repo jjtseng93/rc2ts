@@ -21,5 +21,5 @@ export function target(): Target {
             max_atomic_width: Some(128n),
             stack_probes: StackProbeType.Inline,
         }, vxworks.opts()),
-    } satisfies Target;
+    };
 }

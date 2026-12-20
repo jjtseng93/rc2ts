@@ -37,5 +37,5 @@ export function target(): Target {
             max_atomic_width: Some(32n),
             atomic_cas: true,
         }, xtensa.opts()),
-    } satisfies Target;
+    };
 }

@@ -31,5 +31,5 @@ export function target(): Target {
             frame_pointer: FramePointer.NonLeaf,
             mcount: "\u0001_mcount",
         }, base),
-    } satisfies Target;
+    };
 }

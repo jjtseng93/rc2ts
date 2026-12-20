@@ -27,5 +27,5 @@ export function target(): Target {
             llvm_args: cvs("-mno-check-zero-division"),
             mcount: "_mcount",
         }, base),
-    } satisfies Target;
+    };
 }

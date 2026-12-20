@@ -182,12 +182,24 @@ export function option_env(_name:string,configured?:str):Option<str> {
 // Immutable borrows use the original string or readonly slice. Mutation
 // through Cow::to_mut requires a distinct adapter and is not emitted here.
 export type Cow<T> = T;
-export const Cow = { Borrowed<T>(value:T):Cow<T> { return value; } };
+export const Cow = {
+  Borrowed<T>(value:T):Cow<T> { return value; },
+  from(value:str):Cow<str> { return value; },
+};
+export function concat(...parts:str[]):str { return parts.join(""); }
+// Rust evaluates the explicit fields first, then the update base.
+export function update<T extends object>(fields:Partial<T>,base:T):T {
+  return {...base,...fields};
+}
 export {BTreeMap} from "./ordered-map";
 declare const mutRegion: unique symbol;
 export type mut<T,L = unknown> = { value:T; readonly [mutRegion]?: L };
 export type Vec<T> = T[];
 export const Vec = {
+  extend_from_slice<T>(values:Vec<T>,extra:readonly T[]){
+    if(!Array.isArray(values))throw TypeError("expected vector");
+    for(const item of extra)values.push(item);
+  },
   Box: class<T> {
     constructor(public v: Vec<T>) {}
     map<U>(ctor: new (values: Vec<T>) => U, copy: (item: T) => T): U {

@@ -32,5 +32,5 @@ export function target(): Target {
             c_enum_min_bits: Some(8n),
             has_thumb_interworking: true,
         }),
-    } satisfies Target;
+    };
 }

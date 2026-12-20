@@ -25,5 +25,5 @@ export function target(): Target {
             endian: Endian.Big,
             features: "+secure-plt",
         }, base),
-    } satisfies Target;
+    };
 }

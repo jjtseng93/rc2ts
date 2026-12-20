@@ -28,5 +28,5 @@ export function target(): Target {
             features: "+msync,+spe",
             mcount: "_mcount",
         }, base),
-    } satisfies Target;
+    };
 }

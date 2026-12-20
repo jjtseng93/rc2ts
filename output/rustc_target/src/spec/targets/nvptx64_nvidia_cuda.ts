@@ -52,5 +52,5 @@ export function target(): Target {
             link_self_contained: LinkSelfContainedDefault.True,
             static_initializer_must_be_acyclic: true,
         }),
-    } satisfies Target;
+    };
 }

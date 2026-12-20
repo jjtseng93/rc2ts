@@ -67,5 +67,5 @@ export function target(): Target {
             panic_strategy: PanicStrategy.Abort,
             pre_link_args,
         }),
-    } satisfies Target;
+    };
 }

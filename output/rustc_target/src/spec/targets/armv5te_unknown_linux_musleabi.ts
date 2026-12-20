@@ -27,5 +27,5 @@ export function target(): Target {
             has_thumb_interworking: true,
             crt_static_default: true,
         }, linux_musl.opts()),
-    } satisfies Target;
+    };
 }

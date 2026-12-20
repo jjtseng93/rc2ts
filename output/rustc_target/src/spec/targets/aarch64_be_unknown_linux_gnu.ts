@@ -28,5 +28,5 @@ export function target(): Target {
             mcount: "\u0001_mcount",
             endian: Endian.Big,
         }, linux_gnu.opts()),
-    } satisfies Target;
+    };
 }
