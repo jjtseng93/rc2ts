@@ -80,7 +80,7 @@ function wrap(cb: (r: Item) => void, tag: Tag) {
     return (r: Reg) => cb(tag(r) ? r.variant : unreachable());
 }
 
-class Reg {
+export class Reg {
     readonly peers: Reg[] = [];
     ${visit}(cb: (r: Reg) => void) {
         for (const r of this.peers) cb(r);
@@ -104,16 +104,16 @@ class Reg {
 type Filter = Reg["${n.validate}"];
 
 export function filter<F extends Filter>(
-    test: ((f: FxIndexSet<Symbol>) => bool) | str, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
+    test: ((f: FxIndexSet<Symbol>) => bool) | str | ${n.Arch}, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
 ): Filter {
     Object.freeze(yes);
     Object.freeze(no);
-    return (a, m, f, t, c) => (typeof test === "string" ? f.has(test) : test(f)) &&
+    return (a, m, f, t, c) => (typeof test === "string" ? f.has(test) : typeof test === "number" ? a === test : test(f)) &&
         (flag == null || c === flag) ? yes : no;
 }
 
 type Classes = ReturnType<typeof ${buckets}>;
-type Row = { $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str };
+type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str };
 
 export function write_name(this: Reg, out: fmt.Write) {
     if (this.row.prefix) {
@@ -125,29 +125,26 @@ export function write_name(this: Reg, out: fmt.Write) {
 
 type Emit = (out: fmt.Write, a: ${n.Arch}, m: Option<char>) => fmt.Result;
 
-export function ${id}(
+export function ${id}<M extends object = {}>(
     $arch_regclass: Classes, $regs: Record<str, [str | str[], str[], str[]?]>, $errors: [str[], str][] = [],
     methods?: { impl: str; prefix?: str; ${write}: Emit; ${visit}?: Map<str, str[]> },
-    rules = new Map<str, Filter>(),
+    rules = new Map<str, Filter>(), impl?: M,
 ) {
-    const values = new Map<str, Reg>(), names = new Map<str, Reg>();
+    const values = new Map<str, Reg & M>(), names = new Map<str, Reg & M>();
     for (const [$reg, [$classes, labels, tests]] of Object.entries($regs)) {
         const [$class, ...extra] = typeof $classes === "string" ? [$classes] : [...$classes];
         const filters: Filter[] = [];
         for (const k of [...(tests ?? [])]) filters.push(rules.get(k)!);
-        const row = { $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix };
-        const value = new Item(methods!.impl, $arch_regclass, row, methods!.${write}).v0;
+        const row = { index: values.size, $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix };
+        const value = Object.assign(new Item(methods!.impl, $arch_regclass, row, methods!.${write}).v0, impl);
         values.set($reg, value);
         for (const name of row.names) names.set(name, value);
     }
-    const peers = methods?.${visit} ?? new Map<str, str[]>();
+    const peers = methods?.${visit};
     for (const r of values.values()) {
-        const links = peers.get(r.row.$reg);
-        if (links) {
-            for (const key of [...links]) r.peers.push(values.get(key)!);
-        } else r.peers.push(r);
+        for (const key of [...(peers?.get(r.row.$reg) ?? [r.row.$reg])]) r.peers.push(values.get(key)!);
     }
-    function ${n.parse}(name: str): Result<Reg, $static<str>> {
+    function ${n.parse}(name: str): Result<Reg & M, $static<str>> {
         const $reg = names.get(name);
         if ($reg) return new OkValue($reg);
         for (const [$bad_reg, $error] of $errors) if ($bad_reg.includes(name)) return Err($error);

@@ -35,7 +35,7 @@ function symbol(scope:RecordScope,row:Row,modules:Set<string>){
   throw SyntaxError("unresolved feature "+path.join("::"));
 }
 
-export function catalogFilters(scope:RecordScope,g:Pick<CatalogProjection,"n"|"item"|"target">,c:Catalog,items:FilterItem[]){
+export function catalogFilters(scope:RecordScope,g:Pick<CatalogProjection,"n"|"item"|"target"|"arches">,c:Catalog,items:FilterItem[]){
   const {n}=g,filters=new Set<string>(),helpers=new Set<string>(),modules=new Set<string>();
   const aliases=[n.Model,n.Target,"FxIndexSet"];
   const abi=g.item.methods.get("validate")!.params;
@@ -75,6 +75,8 @@ export function catalogFilters(scope:RecordScope,g:Pick<CatalogProjection,"n"|"i
       if(row[0]===features&&row[1]==="."&&row[2]==="contains"&&row[3]==="("&&row[4]==="&"&&
          !args.includes(row[5])&&groupEnd(row,3)===row.length)
         return symbol(scope,row.slice(5,-1),modules);
+      if(!helper&&row.length===5&&row[0]===args[0]&&row[1]==="=="&&row[2]===n.Arch&&row[3]==="::"&&g.arches.has(row[4]))
+        return n.Arch+"."+row[4];
       if(!helper&&helpers.has(row[0])&&shape(row,"@f(@arg)",{arg:features}))return row[0];
       throw SyntaxError("unsupported filter condition "+row.slice(0,8).join(" "));
     }

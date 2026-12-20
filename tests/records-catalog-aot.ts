@@ -1,4 +1,5 @@
-import {InlineAsmArch as Arch} from "../output/rustc_target/src/asm";
+import {InlineAsmArch as Arch,InlineAsmType} from "../output/rustc_target/src/asm";
+import {Arch as CpuArch} from "../output/rustc_target/src/spec";
 import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
 import {Msp430InlineAsmReg as P, Msp430InlineAsmRegClass as PC} from "../output/rustc_target/src/asm/msp430";
 import {CSKYInlineAsmReg as C, CSKYInlineAsmRegClass as CC} from "../output/rustc_target/src/asm/csky";
@@ -12,6 +13,7 @@ import {MipsInlineAsmReg as I, MipsInlineAsmRegClass as IC} from "../output/rust
 import {LoongArchInlineAsmReg as L, LoongArchInlineAsmRegClass as LC} from "../output/rustc_target/src/asm/loongarch";
 import {RiscVInlineAsmReg as RV, RiscVInlineAsmRegClass as RC} from "../output/rustc_target/src/asm/riscv";
 import {XtensaInlineAsmReg as XT, XtensaInlineAsmRegClass as XC} from "../output/rustc_target/src/asm/xtensa";
+import {SparcInlineAsmReg as SP,SparcInlineAsmRegClass as SPC} from "../output/rustc_target/src/asm/sparc";
 import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
 import {Ok} from "../src/compat";
 
@@ -93,3 +95,27 @@ function checkFilters(classes:typeof RC,regs:typeof RV,arch:Arch,features:Set<st
 checkFilters(RC,RV,Arch.RiscV64,new Set(["e"]),"x16");
 checkFilters(XC,XT,Arch.Xtensa,new Set(["fp","windowed"]),"a7");
 checkFilters(XC,XT,Arch.Xtensa,new Set(["loop","mac16","bool","s32c1i"]),"a7");
+
+let converted=0;
+for(const source of Object.values(CpuArch))if(typeof source==="number"){
+  if(Arch.from_arch(source)===null)throw Error("unknown architecture");
+  converted++;
+}
+console.log(converted,Arch.from_arch(CpuArch.Mips32r6)===Arch.Mips,Arch.from_arch(CpuArch.Other("新架構🦀")));
+let sumD=0,sumQ=0,count=0;
+for(const reg of SP.values.values()){
+  const found=SP.parse(reg.name());
+  if(!found.ok||found.value!==reg)throw Error("lost register alias");
+  sumD+=found.value.dreg_number()??0;
+  sumQ+=reg.qreg_number()??0;
+  count++;
+}
+console.log(count,sumD,sumQ);
+for(const a of [Arch.Sparc,Arch.Sparc64])for(const fs of [new Set<string>(),new Set(["v9"])]){
+  const sets=SPC.regclass_map(),counts:number[]=[];
+  SP.fill_reg_map(a,cpu.options.relocation_model,fs,cpu,sets);
+  for(const key of sets.keys())counts.push(sets.get(key)!.size);
+  console.log(counts.join(","));
+}
+const types:InlineAsmType[]=["I64","F16","SveVecBool",["VecI8",1n],["VecF128",18446744073709551615n]];
+for(const t of types)if(!InlineAsmType.fmt(t,out).ok)throw Error("failed to display type");

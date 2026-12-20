@@ -12,7 +12,8 @@ import {groupEnd} from "../src/rust";
 import {similarity} from "../src/similarity";
 import {Err,Ok} from "../src/compat";
 import {buildProbe} from "./native-audit";
-import {InlineAsmArch as Arch,types} from "../output/rustc_target/src/asm";
+import {InlineAsmArch as Arch,InlineAsmType,types} from "../output/rustc_target/src/asm";
+import {Arch as CpuArch} from "../output/rustc_target/src/spec";
 import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
 import {Msp430InlineAsmReg as P, Msp430InlineAsmRegClass as PC} from "../output/rustc_target/src/asm/msp430";
 import {CSKYInlineAsmReg as C, CSKYInlineAsmRegClass as CC} from "../output/rustc_target/src/asm/csky";
@@ -26,6 +27,7 @@ import {MipsInlineAsmReg as I, MipsInlineAsmRegClass as IC} from "../output/rust
 import {LoongArchInlineAsmReg as L, LoongArchInlineAsmRegClass as LC} from "../output/rustc_target/src/asm/loongarch";
 import {RiscVInlineAsmReg as RV, RiscVInlineAsmRegClass as RC} from "../output/rustc_target/src/asm/riscv";
 import {XtensaInlineAsmReg as XT, XtensaInlineAsmRegClass as XC} from "../output/rustc_target/src/asm/xtensa";
+import {SparcInlineAsmReg as SP,SparcInlineAsmRegClass as SPC} from "../output/rustc_target/src/asm/sparc";
 import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
 
 const base=join(import.meta.dir,".."),root=join(base,"compiler"),out=join(base,"output");
@@ -36,7 +38,7 @@ const samples=[
   ["wasm",Arch.Wasm32,WC,W],["nvptx",Arch.Nvptx64,NC,N],["spirv",Arch.SpirV,SC,S],
   ["bpf",Arch.Bpf,BC,B],["hexagon",Arch.Hexagon,HC,H],["s390x",Arch.S390x,ZC,Z],
   ["mips",Arch.Mips64,IC,I],["loongarch",Arch.LoongArch32,LC,L],
-  ["riscv",Arch.RiscV64,RC,RV],["xtensa",Arch.Xtensa,XC,XT]
+  ["riscv",Arch.RiscV64,RC,RV],["xtensa",Arch.Xtensa,XC,XT],["sparc",Arch.Sparc,SPC,SP]
 ] as const;
 
 function inputs(name:string){
@@ -101,7 +103,7 @@ test("the full register files retain every alias, error, extra class and inserti
       errors++;
     }
   }
-  expect([classes,entries,errors]).toEqual([38,627,50]);
+  expect([classes,entries,errors]).toEqual([43,733,56]);
   expect(aliases).toBeGreaterThan(entries);
 });
 
@@ -212,7 +214,7 @@ test("all 64 Xtensa feature combinations gate both validation and allocation",()
 
 test("catalogue filters verify helper bindings, arguments, guards and both result expressions",()=>{
   const {scope,entry,owner,source}=inputs("riscv");
-  const group={n:entry,item:dispatch(owner,entry,false),target:"../spec"};
+  const group={n:entry,item:dispatch(owner,entry,false),target:"../spec",arches:new Set<string>()};
   const fns=["is_e","not_e"].map(id=>({id,comments:[],body:scope.source().items.get(id)!.row}));
   const translate=(items=fns)=>catalogFilters(scope,group,source,items);
   expect(translate().locals).toEqual(["not_e","is_e"]);
@@ -278,7 +280,9 @@ test("a single native call graph exercises all catalogues with zero causes",()=>
       '["reg16","reg32","reg64"]',"reg16 3","reg32 5","reg64 7",'["reg"]',"reg 7",
       "reg 12","reg","reg_addr 4","reg_data 8","reg","r0 reg reg","🦀 r0","🦀 d1","🦀 r7","7",
       "w3 r3","r1:0 r1 r0","v5 f5","v18","d1","$f3 $w3","$f3 $vr3 $xr3","🦀 %","🦀 v5",
-      "5 7 w","5 7 wu","0 10","0 16","10,32,32 x16 false true","13,16,1,0 a7 false false","13,0,11,16 a7 true true",""
+      "5 7 w","5 7 wu","0 10","0 16","10,32,32 x16 false true","13,16,1,0 a7 false false","13,0,11,16 a7 true true",
+      "30 true null","106 992 480","24,32,16,8,1","24,32,32,16,1","25,32,16,8,1","25,32,32,16,1",
+      "🦀 i64","🦀 f16","🦀 svbool_t","🦀 i8x","🦀 1","🦀 f128x","🦀 18446744073709551615",""
     ].join("\n");
     for(const cmd of [[process.execPath,entry],[probe]]){
       const result=Bun.spawnSync(cmd,{cwd:dir});
@@ -287,3 +291,71 @@ test("a single native call graph exercises all catalogues with zero causes",()=>
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);
+
+test("conversions honor source ordinals, multiple patterns, renames and the payload fallback",()=>{
+  const rust=readFileSync(join(root,asm,"mod.rs"),"utf8");
+  const body=rust.slice(rust.indexOf("pub enum InlineAsmArch {"),rust.indexOf("impl InlineAsmArch {"));
+  const names=[...body.matchAll(/^    (\w+),/gm)].map(m=>m[1]);
+  const tags=new Map(names.map((id,i)=>[id,i]));
+  expect(names).toHaveLength(28);
+  for(const [name,value] of Object.entries(Arch))if(typeof value==="number")expect(tags.get(name)).toBe(value);
+  const table=rust.slice(rust.indexOf("impl InlineAsmArch {"),rust.indexOf("pub enum InlineAsmReg {"));
+  const expected=new Map<string,number>();
+  for(const m of table.matchAll(/^\s*((?:Arch::\w+(?: \| )?)+) => Some\(Self::(\w+)\),/gm)){
+    for(const original of m[1].split(" | "))expected.set(original.slice(6),tags.get(m[2])!);
+  }
+  expect(expected.size).toBe(30);
+  for(const [name,value] of Object.entries(CpuArch)){
+    if(typeof value==="number")expect<number|null>(Arch.from_arch(value)).toBe(expected.get(name)!);
+  }
+  expect(Arch.from_arch(CpuArch.Other("非預設架構 🦀"))).toBeNull();
+});
+
+test("all displayed scalar and vector types use the original spelling and stop on writer failure",()=>{
+  const rust=readFileSync(join(root,asm,"mod.rs"),"utf8");
+  const body=rust.slice(rust.indexOf("impl fmt::Display for InlineAsmType {")).split("\n}")[0];
+  const lines=[...body.matchAll(/Self::(\w+)(\(n\))? => (?:f\.write_str\(|write!\(f, )"([^"]+)"\),/g)];
+  expect(lines).toHaveLength(28);
+  for(const [,id,tuple,text] of lines){
+    for(const n of tuple?[0n,1n,18446744073709551615n]:[0n]){
+      const value=(tuple?[id,n]:id) as InlineAsmType;
+      const calls:string[]=[];
+      const result=InlineAsmType.fmt(value,{write_str(s){calls.push(s);return Ok(undefined);}});
+      expect(result).toEqual(Ok(undefined));
+      expect(calls.join("")).toBe(text.replace("{n}",String(n)));
+      expect(calls).toHaveLength(tuple?2:1);
+      for(let at=1;at<=calls.length;at++){
+        const seen:string[]=[],fail=Err(Error("writer stopped"));
+        expect(InlineAsmType.fmt(value,{write_str(s){
+          seen.push(s);
+          return seen.length===at?fail:Ok(undefined);
+        }})).toBe(fail);
+        expect(seen).toEqual(calls.slice(0,at));
+      }
+    }
+  }
+});
+
+test("SPARC filters and range methods use the declared ordinals at every boundary",()=>{
+  const cpu=target(),model=cpu.options.relocation_model;
+  const keys=[...SP.values.keys()];
+  expect(keys).toHaveLength(106);
+  expect(SP.parse("g5")).toEqual(Ok(SP.values.get("r5")!));
+  for(const [i,key] of keys.entries()){
+    const reg=SP.values.get(key)!;
+    expect(reg.row.index).toBe(i);
+    expect(reg.dreg_number()).toBe(key.startsWith("d")?Number(key.slice(1)):null);
+    expect(reg.qreg_number()).toBe(key.startsWith("q")?Number(key.slice(1)):null);
+    for(const arch of [Arch.Sparc,Arch.Sparc64])for(const v9 of [false,true]){
+      const features=new Set(v9?["v9"]:[]);
+      const upper=/^[dq]\d+$/.test(key)&&Number(key.slice(1))>=32;
+      const reason=key==="r5"&&arch===Arch.Sparc?"g5 is reserved for system on SPARC32":
+        upper&&!v9?"floating point registers in the upper half can only be used on SPARCv9":null;
+      for(const clobber of [true,false])
+        expect(reg.variant.validate(arch,model,features,cpu,clobber)).toEqual(reason?Err(reason):Ok(undefined));
+    }
+  }
+  const classes=SPC.values.get("reg")!;
+  expect(classes.supported_types(Arch.Sparc)).toEqual([["I8",null],["I16",null],["I32",null]]);
+  expect(classes.supported_types(Arch.Sparc64)).toEqual([["I8",null],["I16",null],["I32",null],["I64",null]]);
+});

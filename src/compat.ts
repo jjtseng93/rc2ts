@@ -33,6 +33,17 @@ export namespace fmt {
     write_str(value:str):Result;
   }
 }
+// A checked literal prefix followed by one captured unsigned integer.
+// Preserve the writer's first failure and the two write boundaries.
+export function write(out:fmt.Write,pattern:str,value:u64):fmt.Result {
+  const i=pattern.indexOf("{");
+  if(i>0){
+    const r=out.write_str(pattern.slice(0,i));
+    if(!r.ok)return r;
+  }
+  return out.write_str(String(value));
+}
+
 // A single Bun isolate initializes each value once. If the initializer
 // throws, later dereferences must fail instead of retrying it.
 export class LazyLock<T> {

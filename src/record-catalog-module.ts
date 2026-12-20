@@ -1,3 +1,4 @@
+import {OrdinalMethods} from "./record-ordinal";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {catalogInput,catalogRules,type Catalog} from "./record-catalog";
 import {callbacks,visitGroups} from "./record-callbacks";
@@ -171,7 +172,8 @@ function callbackTable(c:Catalog,row:Row){
     throw SyntaxError("conflicting local rule name "+local);
   const lines=["const links = new Map<string, string[]>();"];
   for(const {positions,rows} of groups){
-    const slots=captures.length===positions.length?captures.map(typeName):positions.map((_,i)=>"r"+i);
+    const matches=captures.filter(row=>row.length===positions.length);
+    const slots=matches.length===1?matches[0].map(typeName):positions.map((_,i)=>"r"+i);
     if(new Set(slots).size!==slots.length||slots.some(v=>["links","rows","Object"].includes(v)))
       throw SyntaxError("conflicting callback captures");
     const source=pairs?"Object.entries(rows)":"[\n"+indent(rows.map(keys=>list(keys)+",").join("\n"))+"\n]";
@@ -192,7 +194,7 @@ function callbackTable(c:Catalog,row:Row){
   return name+": (function "+local+"() {\n"+indent(lines.join("\n"))+"\n})(),";
 }
 
-function implementation(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,block:Block,category:boolean){
+function implementation(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,block:Block,category:boolean,extra?:OrdinalMethods){
   const delegates=category?g.bucket:g.item;
   const route=delegates.routes.get(c.tag);
   if(route?.binding?.owner!==scope||route.binding.name!==block.id||route.empty)
@@ -206,6 +208,7 @@ function implementation(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Ma
   if(!category)rendered.push("impl: "+JSON.stringify(c.item)+",");
   for(const [id,row] of methodRows(block.body)){
     const d=required.get(id);
+    if(!d&&extra?.add(id,row))continue;
     if(!d)throw SyntaxError("unsupported payload method "+id);
     rendered.push(d.kind==="visit"?callbackTable(c,row):member(scope,g,c,macro,row,d));
     required.delete(id);
@@ -271,10 +274,13 @@ function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:Catal
       throw SyntaxError("unproven empty catalogue");
   }
   const classes=implementation(scope,g,c,slice,p.impls[0],true);
-  const methods=withItems?implementation(scope,g,c,slice,p.impls[1],false):undefined;
+  const extra=new OrdinalMethods(scope,c,[n.name,n.category,n.validate,...[...g.item.methods.values()].map(d=>d.id)]);
+  const methods=withItems?implementation(scope,g,c,slice,p.impls[1],false,extra):undefined;
+  const additional=extra.methods.length?", {\n"+indent(extra.methods.join("\n"))+"\n}":"";
   const flag=[...g.bucket.methods.values()].some(d=>d.params.slice(0,d.arities.get(c.tag)??0).some(p=>p.type==="bool"));
   const compat=[...(withItems?["fmt"]:[]),"$static","Option","char","Symbol",...(flag||checks?["bool"]:[]),...(checks?.compat??[])];
   const parent=[...original,first.id,"Self","fixed","cases",slice.name,second.id,...(withItems?["write_name"]:[]),...(checks?["filter"]:[])];
+  if(additional){parent.push("Reg");compat.push("u32","Some","None");}
   const names=withItems?c.classes.map(typeName):[];
   const bound=[...compat,...parent,"Map","Object","Record",...names,c.bucket,c.item,
     ...(checks?[n.Model,n.Target,...checks.locals]:[])];
@@ -286,7 +292,8 @@ function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:Catal
     ...(names.length?["const "+names.map(id=>id+" = "+JSON.stringify(id)).join(", ")+";"]:[]),
     "export const "+c.bucket+" = "+first.id+"("+JSON.stringify(c.tag)+", "+JSON.stringify(c.bucket)+", "+keys+", "+classes+");","",
     ...(checks?.lines??[]),...second.comments,...(p.impls[1]?.comments??[]),
-    "export const "+c.item+" = "+second.id+"("+c.bucket+", "+entries(second,c)+(methods?", "+methods:"")+(checks?", "+checks.rules:"")+");",
+    ...(additional?[extra.tags()]:[]),
+    "export const "+c.item+" = "+second.id+"("+c.bucket+", "+entries(second,c)+(methods?", "+methods:"")+(checks?", "+checks.rules:additional?", undefined":"")+additional+");",
     ...p.footer];
   return lines.join("\n")+"\n";
 }

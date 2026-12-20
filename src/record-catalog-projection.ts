@@ -1,3 +1,5 @@
+import {enumDisplay} from "./enum-display";
+import {enumConversion} from "./enum-conversion";
 import {catalogRules,pairedSlice} from "./record-catalog";
 import {classRule,entryRule,sliceRule} from "./record-catalog-code";
 import {type Imports,indent} from "./record-code";
@@ -55,6 +57,7 @@ function dependencies(ctx:RecordIndex,scope:RecordScope,n:Capture){
     throw SyntaxError("missing record group "+n.Target);
   const path=ctx.relative(target.owner,main.key,!!main.directory);
   return {
+    definitions:family.schema.modules.get(target.owner)!,
     spec:path.length<main.spec.length?path:main.spec,
     publish(){
       for(const s of family.full.keys())ctx.link(s);
@@ -105,12 +108,13 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     return !dest||dest.binding?.owner!==r.binding?.owner||r.empty;
   }))throw SyntaxError("inconsistent enum families");
   const info=information(parent,n),value=pairedType(parent,n.Value),size=pairedType(parent,info.size);
+  const display=enumDisplay(parent,n.Value,value.cases);
   const arch=enumBody(parent,n.Arch);
   const choices=[...variants(arch.body).values()].map(v=>{
     if(v.fields||v.tuple)throw SyntaxError("expected scalar discriminator");
     return {name:typeName(v.name),docs:[]};
   });
-  const helpers=["Reg","Unit","Item","Self","Kind","Row","Classes","from","map",
+  const helpers=["Reg","Unit","Item","Self","Kind","Row","Classes","from","map","Variant","table","write",
     "Make","Methods","cases","fixed","write_name","Emit","filter","Filter","wrap","tag","Tag","FxIndexSet",
     "Map","Set","Object","Array","Record","Error","ReturnType","unreachable","rustc_span","rustc_data_structures",
     "str","bool","char","u64","Result","Option","None","Some","Symbol","Ok","OkValue","Err","fmt","Cow"];
@@ -119,6 +123,12 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     throw SyntaxError("conflicting names in catalogue");
   const deps=dependencies(ctx,parent,n);
   const imports:Imports=new Map(["fmt","Cow","FxIndexSet","Symbol",n.Model,n.Target].map(id=>[id,{id,value:false}]));
+  const conversion=enumConversion(parent,n.Arch,new Set(choices.map(v=>v.name)),deps.definitions);
+  if(conversion){
+    if(helpers.includes(conversion.from)||ids.includes(conversion.from))
+      throw SyntaxError("conflicting enum conversion type "+conversion.from);
+    imports.set(conversion.from,{id:conversion.from,value:true});
+  }
   const uses=projectionUses(parent,imports);
   if(uses.order.length!==imports.size||uses.reexports.size)throw SyntaxError("missing catalogue imports");
   const macros=[first,second,slice].map(m=>{
@@ -126,12 +136,16 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     if(!row)throw SyntaxError("missing catalogue macro "+m.name);
     return row.join(" ");
   });
-  const source=[...uses.lines,info.source,...macros,arch.source,item.source,bucket.source,value.source,size.source].join("\n");
+  const source=[...uses.lines,info.source,...macros,arch.source,...(conversion?[conversion.source]:[]),
+    item.source,bucket.source,value.source,size.source,...(display?[display.source]:[])].join("\n");
+  const targetTypes=conversion?"{ "+conversion.from+", type "+n.Model+", type "+n.Target+" }":
+    "type { "+n.Model+", "+n.Target+" }";
   const ts=[
-    'import { fmt, Cow, $static, rustc_data_structures, FxIndexSet, Symbol, rustc_span, char, bool, str, u64, Result, Option, Ok, OkValue, Err, None, Some, unreachable } from "@rc2ts/compat";\n'+
-      'import type { '+n.Model+', '+n.Target+' } from '+JSON.stringify(deps.spec)+';',
+    'import { fmt, '+(display?'write, ':'')+(conversion?'type Variant, ':'')+'Cow, $static, rustc_data_structures, FxIndexSet, Symbol, rustc_span, char, bool, str, u64, Result, Option, Ok, OkValue, Err, None, Some, unreachable } from "@rc2ts/compat";\n'+
+      'import '+targetTypes+' from '+JSON.stringify(deps.spec)+';',
     info.ts,classRule(first.name,n,g,bucket),entryRule(second.name,first.name,n,item),
-    sliceRule(slice.name,n.Value,n.Arch,bucket),unitEnum(n.Arch,choices),item.ts,bucket.ts,value.ts,size.ts
+    sliceRule(slice.name,n.Value,n.Arch,bucket),conversion?.ts??unitEnum(n.Arch,choices),
+    item.ts,bucket.ts,value.ts,size.ts,...(display?[display.ts]:[])
   ].join("\n\n")+"\n";
   const key="catalog."+n.Outer;
   checkSimilarity(parent.id+"::@"+key,source,ts);

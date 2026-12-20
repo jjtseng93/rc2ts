@@ -103,8 +103,18 @@ export function callbacks(row:Row,payload:string,variants:string[]){
     for(const {arms} of passes)steps.push(...arms.find(a=>a.fallback||a.keys.includes(key))!.visits);
     visits.set(key,steps.map(v=>v==="self"?key:v));
   }
-  const captures=rules.length===1?rules[0].pattern.filter((_,i,t)=>
-    t[i-1]==="$"&&t[i+1]===":"&&t[i+2]==="ident"):[];
+  // Each repetition can bind a different row shape. Keep its original
+  // names when the number of positions identifies just one repetition.
+  const captures:Row[]=[];
+  if(rules.length===1){
+    const pattern=rules[0].pattern;
+    for(let i=0;i<pattern.length;i++){
+      if(pattern[i]!=="$"||pattern[i+1]!=="(")continue;
+      const end=groupEnd(pattern,i+1);
+      captures.push(pattern.slice(i+2,end-1).filter((_,j,t)=>t[j-1]==="$"&&t[j+1]===":"&&t[j+2]==="ident"));
+      i=end-1;
+    }
+  }
   return {name:h.name,cb,local,passes,prefix,visits,captures};
 }
 
