@@ -26,8 +26,9 @@ export type RecordIndex={
   scope:RecordScope;
   env:ReadonlyMap<string,string>;
   load:(scope:RecordScope)=>string|undefined;
-  provide:(scope:RecordScope,key:string,ts:string)=>string;
-  link:(scope:RecordScope)=>string;
+  provide:(scope:RecordScope,key:string,ts:string,spec?:string)=>string;
+  link:(scope:RecordScope,spec?:string)=>string;
+  typeImport:(from:RecordScope,path:Row)=>string;
   includeText:(path:string)=>string;
   relative:(scope:RecordScope,key?:string)=>string;
 };

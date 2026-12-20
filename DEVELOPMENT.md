@@ -412,6 +412,10 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 執行 `bun test tests/records-symbols.test.ts`。測試從 Rust 原始切片取得所有鍵與函式指標，逐一檢查查詢結果、共用方法的身分，以及每個方法傳給接收端的符號。另以改名的匯入和不同的符號文字測試 Unicode。測試會實際編譯並執行 [合併呼叫端](tests/records-symbols-aot.ts)，因為只看各模組的 AOT 報告無法發現間接呼叫的 `many-functions`。
 
+### 核對關聯常數與列舉建構式
+
+執行 `bun test tests/records-traits.test.ts tests/records-attributes.test.ts`。第一組測試以單元結構檢查 trait 常數、預設值和型別錯誤。第二組直接從 Rust 的列舉宣告與原始規則清單讀取預期結果，逐筆核對變體標籤、布林值及順序。每個局部定義都連同必要的匯入計算相似度，測試也會實際編譯[呼叫端](tests/records-attributes-aot.ts)並比對 JIT 和 Native AOT 輸出。
+
 ### 檢查 HIR
 
 直接讀取單一 Rust 檔案並檢查 HIR，可執行以下指令。

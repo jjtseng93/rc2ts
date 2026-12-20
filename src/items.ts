@@ -1,3 +1,4 @@
+import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
 import {recordArray} from "./record-arrays";
 import {symbolTable} from "./symbol-tables";
@@ -151,6 +152,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(!inactive&&resolveUse.recordIndex){
     const constants=traitConstants(tokens,resolveUse.recordIndex);
     if(constants)return constants;
+    const values=traitValuesModule(tokens,resolveUse.recordIndex);
+    if(values)return values;
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);
     if(array)return array;
     const symbols=symbolTable(tokens,resolveUse.recordIndex);

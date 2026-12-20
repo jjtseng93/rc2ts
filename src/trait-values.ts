@@ -1,0 +1,244 @@
+import {attributeComment,metadataAttribute} from "./item-attributes";
+import {parts,type Row} from "./item-syntax";
+import {indent,stringToken} from "./record-code";
+import {memberName,pathAt,typeName} from "./record-fields";
+import {attributes,declaration,type RecordBinding,type RecordIndex} from "./record-index";
+import {recordInitializer} from "./record-syntax";
+import {groupEnd,itemEnd} from "./rust";
+import {predicates} from "./symbol-methods";
+import {constantImplementation,sameAssociatedType,type AssociatedType,type Implementation} from "./trait-constants";
+import {TraitProjections} from "./trait-projections";
+import type {Choice,Choices} from "./trait-variants";
+import {readDirective,visibility,type Directives} from "./use";
+
+const comment=(t:string)=>t.startsWith("//");
+type Unit={name:string;docs:Row;exported:boolean;body?:Row};
+
+// Select only complete modules composed of imports, unit structs and
+// corresponding trait impls. Other items must use the normal item parser.
+function units(tokens:Row){
+  const directives:Directives={uses:[],modules:[]};
+  const header:Row=[],values=new Map<string,Unit>();
+  let docs:Row=[];
+  for(let i=0;i<tokens.length;){
+    if(comment(tokens[i])){docs.push(tokens[i++]);continue;}
+    const attrs=attributes(tokens,i),start=visibility(tokens,attrs.end).end;
+    if(!attrs.attrs.every(a=>metadataAttribute(a)))return;
+    docs.push(...attrs.attrs.map(a=>attributeComment(["#","[",...a,"]"])));
+    const kind=tokens[start];
+    if(kind==="use"&&start===attrs.end&&!values.size){
+      const next=readDirective(tokens,start,directives);
+      if(next<=i)return;
+      header.push(...docs);docs=[];i=next;
+    }else if(kind==="struct"&&tokens[start+2]===";"){
+      const name=typeName(tokens[start+1]);
+      if(values.has(name))throw SyntaxError("duplicate unit "+name);
+      values.set(name,{name,exported:start>attrs.end,docs});
+      docs=[];i=start+3;
+    }else if(kind==="impl"&&tokens[start+2]==="for"&&tokens[start+4]==="{"){
+      const entry=values.get(tokens[start+3]),end=itemEnd(tokens,start);
+      if(!entry||entry.body||end<=start||tokens.slice(start+5,end).find(t=>!comment(t))!=="const")return;
+      entry.docs.push(...docs);docs=[];
+      entry.body=tokens.slice(start,end);
+      i=end;
+    }else return;
+  }
+  if(!values.size||[...values.values()].some(v=>!v.body)||!directives.uses.length||
+     directives.uses.some(u=>u.vis||u.extern||u.selfImport))return;
+  return {header,values,footer:docs,uses:directives.uses};
+}
+
+type Import={id:string;spec:string;value:boolean};
+class Values{
+  readonly imports=new Map<string,Import>();
+  readonly used=new Set<string>();
+  readonly constructors=new Map<string,Map<string,string>>();
+  readonly functions=new Map<string,string>();
+  constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex){}
+  use(b:RecordBinding,value=false,alias=b.name){
+    const link=this.graph.lookup(b);
+    const name=typeName(alias),group=this.graph.groups.get(b.owner);
+    const spec=group&&this.ctx.scope.id.split("::")[0]===b.owner.id.split("::")[0]?
+      this.ctx.relative(b.owner,group.key):link.spec;
+    const old=this.imports.get(name);
+    if(old&&(b.name!==old.id||spec!==old.spec))throw SyntaxError("conflicting associated import "+name);
+    this.imports.set(name,{id:b.name,spec,value:!!old?.value||value});
+    return name;
+  }
+  type(t:AssociatedType):string{
+    if(t.binding)return this.use(t.binding,false,t.name);
+    if(t.name==="&[]")return "readonly "+this.type(t.args[0])+"[]";
+    if(t.name==="bool")return "boolean";
+    if(t.name==="&str")return "string";
+    if(t.name==="fn"&&t.args.length===2){
+      const [input,out]=t.args;
+      const param=typeName(input.param??input.name.toLowerCase());
+      return "("+param+": "+this.type(input)+") => "+this.type(out);
+    }
+    throw SyntaxError("unsupported associated type "+t.name);
+  }
+  variant(path:Row,t:AssociatedType){
+    const v=this.ctx.scope.variant(path),b=t.binding;
+    if(!b||!v||b.name!==v.name||b.owner!==v.owner)throw SyntaxError("incompatible variant "+path.join("::"));
+    this.used.add(path[0]);
+    const model=this.graph.lookup(b).model,c=model?.members.get(v.variant);
+    if(!model||!c)throw SyntaxError("missing projected constructor "+v.variant);
+    return {c,model};
+  }
+  pointer(row:Row,t:AssociatedType){
+    const ignore=row.slice(0,3).join("")==="|_|";
+    const {path,end}=pathAt(row,ignore?3:0);
+    const [arg,out]=t.args;
+    if(t.args.length!==2||end!==row.length)throw SyntaxError("expected a constructor function");
+    const {c,model}=this.variant(path,out);
+    if(c.fields||model.layout!=="tagged"||(ignore?c.args.length!==0:
+       c.args.length!==1||!sameAssociatedType(arg,c.args[0])))
+      throw SyntaxError("invalid constructor pointer "+c.name);
+    return (ignore?"_ => ":"")+this.use(model.binding,true,out.name)+"."+c.name;
+  }
+  // Constructor aliases introduced by use Enum::Variant belong to the
+  // value namespace. Keep their original call sites and typed argument.
+  adapter(model:Choices,c:Choice,path:Row){
+    const id=memberName(path.at(-1)!),arg=this.type(c.args[0]);
+    const arrow="(value: "+arg+") => ({ "+c.name+": value })";
+    if(path.length===1){
+      if(this.functions.has(id)&&this.functions.get(id)!==arrow)throw SyntaxError("ambiguous constructor "+id);
+      this.functions.set(id,arrow);
+      return id;
+    }
+    const owner=this.use(model.binding,false,path.at(-2)!);
+    let methods=this.constructors.get(owner);
+    if(!methods)this.constructors.set(owner,methods=new Map());
+    methods.set(c.name,arrow);
+    return owner+"."+c.name;
+  }
+  macro(path:Row,input:Row,t:AssociatedType){
+    const scope=this.ctx.scope,row=scope.expand(path,input);
+    if(!row||row[0]!=="{"||row[1]!=="_"||row[2]!=="="||row.includes("!")||groupEnd(row,0)!==row.length)
+      throw SyntaxError("unsupported associated macro "+path.join("::"));
+    const item=pathAt(row,3),fn=item.path.pop()!;
+    const receiver=scope.find(item.path);
+    if(!receiver||row[item.end]!==";"||!predicates(this.ctx,receiver).methods.has(fn))
+      throw SyntaxError("unverified method assertion "+fn);
+    this.used.add(path[0]);
+    return this.expression(row.slice(item.end+1,-1),t);
+  }
+  expression(row:Row,t:AssociatedType):string{
+    if(t.name==="fn")return this.pointer(row,t);
+    if(!t.binding&&t.name==="bool"&&row.length===1&&["true","false"].includes(row[0]))return row[0];
+    if(!t.binding&&t.name==="&str"&&row.length===1){
+      const text=stringToken(row[0]);
+      if(text!==undefined)return JSON.stringify(text);
+    }
+    if(!t.binding&&t.name==="&[]"&&row[0]==="&"&&row[1]==="["&&groupEnd(row,1)===row.length){
+      const items=parts(row.slice(2,-1),true);
+      if(items.length<3&&!row.some(comment))return "["+items.map(r=>this.expression(r,t.args[0])).join(", ")+"]";
+      const lines:string[]=[];
+      for(const r of items){
+        const item=r.filter(token=>!comment(token));
+        lines.push(...r.filter(comment));
+        if(item.length||!r.length)lines.push(this.expression(item,t.args[0])+",");
+      }
+      return "[\n"+indent(lines.join("\n"))+"\n]";
+    }
+    const {path,end}=pathAt(row);
+    if(t.binding?.symbolType&&end===row.length){
+      const symbol=this.ctx.scope.find(path)?.symbolValue;
+      if(symbol===undefined)throw SyntaxError("unresolved symbol "+path.join("::"));
+      this.used.add(path[0]);
+      return JSON.stringify(symbol);
+    }
+    if(row[end]==="!"&&groupEnd(row,end+1)===row.length)return this.macro(path,row.slice(end+2,-1),t);
+    const {c,model}=this.variant(path,t);
+    const ctor=()=>this.use(model.binding,true,t.name)+"."+c.name;
+    if(!c.args.length){
+      if(end!==row.length)throw SyntaxError("unexpected unit payload "+c.name);
+      return model.layout==="object"?JSON.stringify(c.name):ctor();
+    }
+    if(groupEnd(row,end)!==row.length)throw SyntaxError("expected a complete constructor");
+    if(c.fields){
+      if(row[end]!=="{")throw SyntaxError("expected named variant");
+      const {fields,base}=recordInitializer(row.slice(end+1,-1),c.fields);
+      if(base||fields.some(f=>f.shorthand))throw SyntaxError("expected explicit fields");
+      const field=(key:string)=>this.expression(fields.find(f=>f.key===key)!.value,c.args[c.fields!.indexOf(key)]);
+      if(model.layout==="external")return ctor()+"("+c.fields.map(field).join(", ")+")";
+      const record="{ "+fields.map(f=>f.key+": "+field(f.key)).join(", ")+" }";
+      if(model.layout==="object")return "{ "+c.name+": "+record+" }";
+      return ctor()+"("+record+")";
+    }
+    const args=parts(row.slice(end+1,-1),true);
+    if(row[end]!=="("||args.length!==1)throw SyntaxError("expected one variant field");
+    const name=model.layout==="object"?this.adapter(model,c,path):ctor();
+    return name+"("+this.expression(args[0],c.args[0])+")";
+  }
+  implementation(plan:Implementation,entry:Unit){
+    const name=plan.name,base=this.use(plan.trait.binding,true,plan.path[0]);
+    const lines=[...entry.docs,(entry.exported?"export ":"")+"const "+name+" = new class "+name+" extends "+base+" {"];
+    let pos=5;
+    const body=entry.body!;
+    for(const c of plan.values.values()){
+      const type=this.type(c.type),at=body.indexOf("=",pos);
+      let end=at+1;
+      while(end<body.length&&body[end]!==";")end=["(","[","{"].includes(body[end])?groupEnd(body,end):end+1;
+      const raw=body.slice(at+1,end);
+      if(at<pos||body[end]!==";"||raw.filter(t=>!comment(t)).join(" ")!==c.value!.join(" "))
+        throw SyntaxError("inconsistent constant initializer "+c.name);
+      const docs=body.slice(pos,at).filter(comment);
+      const open=raw.indexOf("[");
+      const keep=open>0&&raw[open-1]==="&"&&!raw.slice(0,open).some(comment)&&!raw.slice(groupEnd(raw,open)).some(comment);
+      if(!keep)docs.push(...raw.filter(comment));
+      const value=this.expression(keep?raw:c.value!,c.type);
+      pos=end+1;
+      lines.push(...docs.map(indent),indent("readonly "+typeName(c.name)+": "+type+" = "+value+";"));
+    }
+    for(const token of body.slice(pos))if(comment(token))lines.push(indent(token));
+    lines.push("};","");
+    return lines;
+  }
+  render(order:string[]){
+    const groups=new Map<string,{names:string[];value:boolean}>();
+    for(const name of new Set([...order,...this.imports.keys()])){
+      const item=this.imports.get(name);
+      if(!item)continue;
+      const current=groups.get(item.spec)??{names:[],value:false};
+      current.names.push(item.id+(name===item.id?"":" as "+name));
+      current.value||=item.value;
+      groups.set(item.spec,current);
+    }
+    const lines:string[]=[];
+    for(const [spec,{names,value}] of groups)
+      lines.push("import "+(value?"":"type ")+"{ "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+    lines.push("");
+    for(const [id,value] of this.functions)lines.push("const "+id+" = "+value+";");
+    for(const [id,methods] of this.constructors)
+      lines.push("const "+id+" = { "+[...methods].map(([key,fn])=>key+": "+fn).join(", ")+" };");
+    return lines;
+  }
+}
+
+export function traitValuesModule(tokens:Row,index:()=>RecordIndex){
+  if(!tokens.includes("impl")||!tokens.includes("const")||!tokens.includes("for"))return;
+  const module=units(tokens);
+  if(!module)return;
+  const ctx=index(),impls:Implementation[]=[];
+  for(const item of module.values.values()){
+    const plan=constantImplementation(ctx.scope,declaration(item.body!.filter(t=>!comment(t))));
+    if(!plan||plan.methods.size||plan.types.size||plan.trait.binding.owner===ctx.scope)return;
+    impls.push(plan);
+  }
+  const graph=new TraitProjections(ctx),values=new Values(graph,ctx);
+  const lines:string[]=[];
+  for(const plan of impls){
+    graph.trait(plan.trait);
+    lines.push(...values.implementation(plan,module.values.get(plan.name)!));
+  }
+  const order:string[]=[];
+  for(const u of module.uses){
+    if(u.glob)continue;
+    if(!values.imports.has(u.local)&&!values.used.has(u.local))throw SyntaxError("unused associated import "+u.local);
+    order.push(u.local);
+  }
+  const ts=[...module.header,...values.render(order),"",...lines,...module.footer].join("\n");
+  graph.publish();
+  return ts;
+}

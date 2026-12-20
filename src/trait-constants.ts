@@ -29,15 +29,19 @@ export function associatedType(scope:RecordScope,row:Row,constant=false):Associa
   }
   if(row[0]==="&"){
     const i=row[1]==="'"?3:1;
+    const lifetime=i===3?row[2]:constant?"static":undefined;
+    if(row[i]==="str"&&row.length===i+1&&scope.primitive("str"))return {name:"&str",args:[],lifetime};
     if(row[i]!=="["||groupEnd(row,i)!==row.length)throw SyntaxError("expected a borrowed slice");
     // A borrowed associated constant has an implicit static lifetime.
     // A reference inside a fn pointer follows function lifetime elision.
-    return {name:"&[]",args:[associatedType(scope,row.slice(i+1,-1))],lifetime:i===3?row[2]:constant?"static":undefined};
+    return {name:"&[]",args:[associatedType(scope,row.slice(i+1,-1))],lifetime};
   }
   const {path,end}=pathAt(row);
   const name=path.at(-1)!;
   if(path[0]==="Self"&&path.length===2&&row.length===end)return {name:"Self::"+name,args:[]};
   if(path.length===1&&row.length===1&&scalar.test(name)&&scope.primitive(name))return {name,args:[]};
+  if(name==="Option"&&path.length===1&&scope.prelude(name)&&row[end]==="<"&&close(row,end)===row.length-1)
+    return {name,args:[associatedType(scope,row.slice(end+1,-1))]};
   const binding=scope.find(path);
   if(!binding||!["type","struct","enum"].includes(binding.kind))
     throw SyntaxError("unknown associated constant type "+path.join("::"));

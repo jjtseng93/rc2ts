@@ -6717,15 +6717,39 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         });
         return modulePath(dest,output).split(sep).join("/");
       },
-      provide(dep,key,ts){
+      provide(dep,key,ts,spec){
         const id=dep.id+"::@"+key;
         return dependencyPaths.request(resolve(file),id,target(dep.file).replace(/\.ts$/,"."+key+".ts"),
-          ()=>ts,id.replaceAll("::","/"));
+          ()=>ts,spec??id.replaceAll("::","/"));
       },
-      link(dep){
-        const spec=dep.id.replaceAll("::","/");
+      link(dep,spec=dep.id.replaceAll("::","/")){
         register(resolve(file),spec,dep.file);
         return spec;
+      },
+      typeImport(from,path){
+        const scope=originals.get(from)!;
+        const item=follow(scope,path);
+        if(!item||item.variant||!visible(item,scope))throw SyntaxError("unresolved type "+path.join("::"));
+        const {def}=item,owner=def.owner;
+        if(owner.crate.sourceRoot!==root||owner.inline.length||def.generated||def.inferred)
+          throw SyntaxError("unsupported type import "+path.join("::"));
+        const id=rustPath(owner,def.name);
+        if(def.kind==="enum"&&def.unitOnly){
+          const spec=ordinalSpec(def);
+          if(spec)return spec;
+        }
+        if(def.kind==="struct"&&def.vis==="crate"&&owner.crate===scope.crate){
+          const types=declaredTypes(owner,"crate");
+          if(types.has(def.name)){
+            const output=target(owner.file).replace(/\.ts$/,".crate.types.d.ts");
+            return typePaths.request(resolve(file),id,output,()=>
+              opaqueDeclarations(rustPath(owner),types,undefined,undefined,
+                name=>owner.names.get(name)?.lifetimes??0),id);
+          }
+        }
+        const forward=compilerType(item,true);
+        if(!forward)throw SyntaxError("cannot project type "+id);
+        return forward.spec;
       }
     });
     resolveItems.recordLiteral=(path,nested,uses,frames)=>{

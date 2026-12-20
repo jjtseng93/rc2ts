@@ -1,0 +1,202 @@
+import {functionHeader,parameter,parts,type Row} from "./item-syntax";
+import {indent,RecordCode,type Imports} from "./record-code";
+import {typeName} from "./record-fields";
+import {attributes,type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
+import {definition,projectionUses,type Projection} from "./record-projection";
+import {RecordSchema} from "./record-schema";
+import {checkSimilarity} from "./similarity";
+import {readDirective,type Directives,type Use} from "./use";
+import {unitEnum} from "./unit-enum";
+import {associatedType,type AssociatedType,type Contract} from "./trait-constants";
+import {choices,objectChoice,taggedChoice,type Choices} from "./trait-variants";
+
+type Part={source:string;ts:string};
+type Plan={owner:RecordScope;key:string;spec:string;uses:Map<string,Use>;imports:Map<string,string>;
+  parts:Map<string,Part>;tagged:boolean;opaqueAliases:Set<string>};
+type Link={spec:string;model?:Choices};
+
+function uses(scope:RecordScope){
+  const result=new Map<string,Use>();
+  for(const row of scope.source().uses){
+    const d:Directives={uses:[],modules:[]};
+    if(readDirective(row,0,d)!==row.length)continue;
+    for(const u of d.uses)if(!u.glob)result.set(u.local,u);
+  }
+  return result;
+}
+
+function route(owner:RecordScope,u:Use){
+  const path=[...u.path];
+  if(path[0]==="crate")path[0]=owner.id.split("::")[0];
+  else if(["self","super"].includes(path[0])){
+    const parent=owner.id.split("::");
+    while(path[0]==="super"){parent.pop();path.shift();}
+    if(path[0]==="self")path.shift();
+    path.unshift(...parent);
+  }
+  return path.join("::");
+}
+
+function projection(g:Plan):Projection{
+  const refs:Imports=new Map();
+  for(const id of g.imports.keys())refs.set(id,{id,value:false});
+  const {lines,order}=projectionUses(g.owner,refs);
+  const imports:string[]=[],groups=new Map<string,string[]>();
+  for(const id of order){
+    const spec=g.imports.get(id)!,u=g.uses.get(id)!;
+    const name=u.path.at(-1)!;
+    if(g.opaqueAliases.has(id)||u.vis){
+      imports.push((u.vis?"export ":"")+"type "+id+" = import("+JSON.stringify(spec)+")."+name+";");
+      continue;
+    }
+    const ids=groups.get(spec)??[];
+    ids.push(id===name?id:name+" as "+id);
+    groups.set(spec,ids);
+  }
+  for(const [spec,ids] of groups)imports.push("import { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
+  if(g.tagged)imports.push('import { variant as tag, type Variant } from "@rc2ts/compat";');
+  const body=[...g.owner.source().items.keys()].flatMap(id=>g.parts.get(id)??[]);
+  const source=[...lines,...body.map(d=>d.source)].join("\n");
+  const ts=[...imports,"",...body.map(d=>d.ts+"\n")].join("\n");
+  return {scope:g.owner,key:g.key,spec:g.spec,ts,source,reexports:new Set()};
+}
+
+export class TraitProjections{
+  readonly groups=new Map<RecordScope,Plan>();
+  readonly links=new Map<string,Link>();
+  constructor(readonly ctx:RecordIndex){}
+  group(b:RecordBinding,spec:string){
+    const current=this.groups.get(b.owner);
+    if(current)return current;
+    const group:Plan={owner:b.owner,key:b.name,spec,uses:uses(b.owner),imports:new Map(),
+      parts:new Map(),tagged:false,opaqueAliases:new Set()};
+    this.groups.set(b.owner,group);
+    return group;
+  }
+  result(){return [...this.groups.values()].map(projection);}
+  publish(){
+    const result=this.result();
+    for(const p of result)checkSimilarity(p.spec,p.source,p.ts);
+    for(const p of result)this.ctx.provide(p.scope,p.key,p.ts,p.spec);
+  }
+  id(b:RecordBinding){return b.owner.id+"::"+b.name;}
+  lookup(b:RecordBinding){
+    const result=this.links.get(this.id(b));
+    if(!result)throw SyntaxError("unprojected type "+this.id(b));
+    return result;
+  }
+  // Preserve the named import in the defining module, including through a
+  // public reexport. A crate-relative path is rooted in that crate.
+  private dependency(g:Plan,t:AssociatedType,payload?:RecordBinding){
+    const b=t.binding!,name=typeName(t.name),same=g.owner===b.owner;
+    const u=g.uses.get(name);
+    if(!same&&(!u||u.local!==b.name))throw SyntaxError("missing named dependency "+name);
+    const id=this.id(b);
+    let link=this.links.get(id);
+    if(!link){
+      const spec=same?id:route(g.owner,u!);
+      if(b.kind==="struct"){
+        if(same)throw SyntaxError("local opaque dependency "+id);
+        link={spec:this.ctx.typeImport(g.owner,u!.path)};
+        this.links.set(id,link);
+      }else{
+        const model=choices(b,payload);
+        if(!same&&model.layout==="unit"){
+          link={spec:this.ctx.typeImport(g.owner,u!.path),model};
+          this.links.set(id,link);
+        }else{
+          const full=!same&&!payload&&this.ctx.load(b.owner);
+          if(full){
+            // The named-field constructor below passes arguments in Rust
+            // declaration order. Require that exact provider representation.
+            const code=new RecordCode(new RecordSchema(true),b.owner,this.ctx.env);
+            const emitted=definition(code,code.schema.include(b));
+            if(!full.includes(emitted.ts))throw SyntaxError("unexpected enum representation "+id);
+            model.layout="external";
+            link={spec:this.ctx.link(b.owner,spec),model};
+            this.links.set(id,link);
+          }else{
+            const other=this.group(b,spec);
+            link={spec:other.spec,model};
+            this.links.set(id,link);
+            this.emitEnum(other,model);
+          }
+        }
+      }
+    }
+    if(!same)g.imports.set(name,link.spec);
+    return name;
+  }
+  type(g:Plan,t:AssociatedType,payload?:RecordBinding):string{
+    if(t.binding){
+      if(t.args.length)throw SyntaxError("unsupported parameterized enum "+t.name);
+      return this.dependency(g,t,payload);
+    }
+    if(t.name==="&[]")return "readonly "+this.type(g,t.args[0])+"[]";
+    if(t.name==="bool")return "boolean";
+    if(t.name==="&str")return "string";
+    if(t.name==="Option"&&t.args[0].name!=="Option")return this.type(g,t.args[0])+" | null";
+    if(t.name==="fn"&&t.args.length===2&&t.args[0].binding?.kind==="struct"){
+      const input=t.args[0],result=this.type(g,t.args[1],input.binding);
+      return "("+typeName(input.param??input.name.toLowerCase())+": "+this.type(g,input)+") => "+result;
+    }
+    throw SyntaxError("unresolved projected type "+t.name);
+  }
+  private emitEnum(g:Plan,model:Choices){
+    const {binding,source,layout}=model,{name}=binding,values=[...model.members.values()];
+    const type=(t:AssociatedType)=>this.type(g,t);
+    let ts:string;
+    if(layout==="unit")ts=unitEnum(name,values.map(v=>({name:v.name,docs:[]})));
+    else if(layout==="object"){
+      const entries=values.map(v=>objectChoice(v,type));
+      ts="export type "+name+" =\n"+entries.map(s=>"    | "+s).join("\n")+";";
+      // A union of tuple constructors can refer to other types solely in
+      // type position, via a TS import type query.
+      if(values.every(v=>!v.fields))for(const v of values)for(const arg of v.args)
+        if(arg.binding?.owner!==g.owner&&arg.binding)g.opaqueAliases.add(arg.name);
+    }else{
+      g.tagged=true;
+      ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,"tag"))),
+        "} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
+    }
+    g.parts.set(name,{source,ts});
+  }
+  trait(trait:Contract){
+    const {binding}=trait;
+    const g=this.group(binding,this.id(binding));
+    this.links.set(this.id(binding),{spec:g.spec});
+    const name=binding.name,lines:string[]=[];
+    if(trait.types.size)throw SyntaxError("associated types still required "+name);
+    for(const c of trait.constants.values()){
+      const type=this.type(g,c.type);
+      let value="";
+      if(c.value){
+        if(c.value.length!==3||c.value[1]!=="::"||!c.type.binding)throw SyntaxError("expected a unit enum default");
+        const v=g.owner.variant([c.value[0],c.value[2]]),b=c.type.binding;
+        const model=this.lookup(b).model;
+        if(!v||v.owner!==b.owner||v.name!==b.name||model?.members.get(v.variant)?.args.length!==0)
+          throw SyntaxError("invalid default "+c.name);
+        value=" = "+(model.layout==="object"?JSON.stringify(v.variant):b.name+"."+v.variant);
+      }
+      lines.push((value?"":"abstract ")+"readonly "+c.name+": "+type+value+";");
+    }
+    for(const row of trait.methods.values()){
+      const fn=functionHeader(row,attributes(row).end);
+      if(!fn||fn.generics.length||fn.predicates.length||fn.result.length||row.slice(fn.body).join("")!=="{}")
+        throw SyntaxError("expected an empty default hook");
+      const params=fn.params.map(tokens=>{
+        const p=parameter(tokens);
+        if(!p||p.mutable)throw SyntaxError("unsupported default hook input");
+        let type=p.type;
+        if(type[0]==="&")type=type.slice(type[1]==="mut"?2:1);
+        if(type[1]==="<"&&type.at(-1)===">"&&parts(type.slice(2,-1)).every(r=>r.join("")==="'_"))
+          type=type.slice(0,1);
+        return typeName(p.name)+": "+this.type(g,associatedType(g.owner,type));
+      });
+      lines.push(typeName(fn.name)+"("+params.join(", ")+") {}");
+    }
+    const source=g.owner.source().items.get(name)!.row.join(" ");
+    g.parts.set(name,{source,ts:["export abstract class "+name+" {",...lines.map(indent),"}"].join("\n")});
+    return g;
+  }
+}

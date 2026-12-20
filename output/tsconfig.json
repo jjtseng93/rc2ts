@@ -80,6 +80,9 @@
       "enum:rustc_session::config::DebugInfo": [
         "./rustc_session/src/config.DebugInfo.enum.ts"
       ],
+      "enum:rustc_span::edition::Edition": [
+        "./rustc_span/src/edition.Edition.enum.ts"
+      ],
       "enum:rustc_target::spec::SymbolVisibility": [
         "./rustc_target/src/spec/mod.SymbolVisibility.enum.ts"
       ],
@@ -170,6 +173,12 @@
       "rustc_ast::util::unicode::TEXT_FLOW_CONTROL_CHARS": [
         "./rustc_ast/src/util/unicode.ts"
       ],
+      "rustc_ast::visit::AssocCtxt": [
+        "./rustc_ast/src/visit.AssocCtxt.ts"
+      ],
+      "rustc_attr_ir::AttributeKind": [
+        "./rustc_attr_ir/src/data_structures.AttributeKind.ts"
+      ],
       "rustc_attr_ir::diagnostic_items": [
         "./rustc_attr_ir/src/diagnostic_items.ts"
       ],
@@ -178,6 +187,18 @@
       ],
       "rustc_attr_ir::Linkage": [
         "./rustc_attr_ir/src/data_structures.types.d.ts"
+      ],
+      "rustc_attr_ir::target::Target": [
+        "./rustc_attr_ir/src/target.Target.ts"
+      ],
+      "rustc_attr_parsing::attributes::NoArgsAttributeParser": [
+        "./rustc_attr_parsing/src/attributes/mod.NoArgsAttributeParser.ts"
+      ],
+      "rustc_attr_parsing::context::FinalizeCheckContext": [
+        "./rustc_attr_parsing/src/context.crate.types.d.ts"
+      ],
+      "rustc_attr_parsing::target_checking::AllowedTargets": [
+        "./rustc_attr_parsing/src/target_checking.AllowedTargets.ts"
       ],
       "rustc_codegen_gcc::builder::Builder": [
         "./rustc_codegen_gcc/src/builder.types.d.ts"
@@ -864,6 +885,11 @@
         "rustc_span::def_id::{DefId, DefIdMap}",
         "rustc_span::{Symbol}"
       ],
+      "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_codegen_gcc/src/coverageinfo.ts": [
         "rustc_codegen_gcc::builder::Builder",
         "rustc_middle::mir::coverage::CoverageKind",
@@ -1081,6 +1107,22 @@
       ]
     },
     "packageTypeUsers": {
+      "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        }
+      ],
       "./rustc_codegen_ssa/src/traits/asm.ts": [
         {
           "module": "types/rustc_ast",
@@ -1623,6 +1665,9 @@
       ]
     },
     "macroEnumUsers": {
+      "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [
+        "enum:rustc_span::edition::Edition"
+      ],
       "./rustc_borrowck/src/def_use.ts": [
         "enum:rustc_middle::mir::visit::PlaceContext",
         "enum:rustc_type_ir::Variance"
@@ -1667,6 +1712,13 @@
     "dependencyUsers": {
       "./rustc_ast/src/expand/typetree.ts": [
         "dep:rustc_ast::expand::typetree::@derive"
+      ],
+      "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing::attributes::NoArgsAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
       "./rustc_feature/src/accepted.ts": [
         "rustc_feature/@Feature.to_nonzero"
@@ -3989,6 +4041,7 @@
       "./rustc_ast/src/expand/allocator.ts",
       "./rustc_ast/src/expand/typetree.ts",
       "./rustc_ast/src/util/unicode.ts",
+      "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts",
       "./rustc_borrowck/src/def_use.ts",
       "./rustc_codegen_llvm/src/coverageinfo/ffi.ts",
       "./rustc_codegen_llvm/src/debuginfo/dwarf_const.ts",
