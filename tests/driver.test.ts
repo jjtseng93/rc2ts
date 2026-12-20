@@ -38,7 +38,7 @@ const stdout={tag:"Def" as const,kind:"Fn",id:"std::io::stdio::_print"};
 const stderr={tag:"Def" as const,kind:"Fn",id:"std::io::stdio::_eprint"};
 
 test("single Rust input reaches the std function declaration through the io reexport",async()=>{
-  expect(await calls("examples/hello.rs")).toEqual([["main",stdout,"Hello, world!\n"]]);
+  expect(await calls("tests/fixtures/hello.rs")).toEqual([["main",stdout,"Hello, world!\n"]]);
 });
 
 test("resolve mixed macros, forwarded empty arguments and different owners",async()=>{

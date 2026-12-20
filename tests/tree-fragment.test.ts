@@ -47,7 +47,7 @@ test("comments prevent punctuation glue without changing quoted comment markers"
 });
 
 test("hello.rs builds nested token streams with byte spans",async()=>{
-  const root=read(await Bun.file("examples/hello.rs").text());
+  const root=read(await Bun.file("tests/fixtures/hello.rs").text());
   expect(root.len()).toBe(4);
   const params=group(root,2);
   expect(params.third).toBe(Delimiter.Parenthesis);
@@ -90,7 +90,7 @@ test("unmatched, mismatched and missing delimiters reject input",()=>{
 });
 
 test("linear cursor restores delimiters, spacing and byte positions",async()=>{
-  const text=await Bun.file("examples/hello.rs").text();
+  const text=await Bun.file("tests/fixtures/hello.rs").text();
   const c=TokenCursor.new(read(text));
   const items=[];
   for(let i=0;i<13;i++) {

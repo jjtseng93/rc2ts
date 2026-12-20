@@ -32,7 +32,7 @@ async function execute(source:string,expected:string){
     }
   }finally{rmSync(cwd,{recursive:true,force:true});}
 }
-const sample="examples/control_flow.rs";
+const sample="tests/fixtures/control_flow.rs";
 test("MIR has distinct function bodies and LLVM has recursive scalar calls",async()=>{
   const body=await buildMir(sample);
   const mir=emitMir(body);

@@ -17,8 +17,14 @@ fn evaluate(input: &dyn Score) -> i32 {
     input.score()
 }
 
-fn main() {
-    let left = Double { value: 21 };
-    let right = Bonus { value: 8 };
+fn compare_scores(x: i32, y: i32) {
+    let left = Double { value: x };
+    let right = Bonus { value: y };
     println!("🎯 {} {}", evaluate(&left), evaluate(&right));
+}
+
+fn main() {
+    let x = std::env::args().nth(1).and_then(|s| s.parse::<i32>().ok()).unwrap_or(21);
+    let y = std::env::args().nth(2).and_then(|s| s.parse::<i32>().ok()).unwrap_or(8);
+    compare_scores(x, y);
 }

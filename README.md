@@ -4,7 +4,7 @@ A TypeScript port of the Rust compiler, powered by Bun.
 
 > ⚠️ **本專案仍在非常早期的實驗階段。** Git 版已能將 Hello World、**四則運算與簡單控制流程**編譯成可執行檔，支援函式呼叫、遞迴、條件分支和迴圈，也能執行[借用樹與切片](#樹切片與釋放順序)、[泛型與動態分派](#泛型與動態分派)等單檔範例。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
 
-[算術範例](examples/arithmetic.rs) 會印出 `30`（`10 + 20`）。[控制流程範例](examples/control_flow.rs) 用遞迴算出 `fib(20) = 6765`，再用 `while` 迴圈算出 `gcd(1071, 462) = 21`。可直接按照[快速開始](#算術運算)試跑這兩個範例。
+[算術範例](examples/arithmetic.rs) 會印出 `30`（`10 + 20`）。[控制流程範例](examples/control_flow.rs) 預設用迴圈算出 `fib(20) = 6765`，再用 `while` 迴圈算出 `gcd(1071, 462) = 21`。可直接按照[快速開始](#算術運算)試跑這兩個範例。
 
 `rc2ts` 用純 Bun 將 Rust 編譯器的原始碼翻譯成 TypeScript。npm 套件名稱是 `@drxiaozhi/rustc`，指令是 `rustc`。
 
@@ -115,8 +115,8 @@ bunx @drxiaozhi/rustc --demo-control_flow | bunx @drxiaozhi/rustc - --emit=llvm-
 
 ```rust
 fn main() {
-    let a = 10;
-    let b = 20;
+    let a = std::env::args().nth(1).and_then(|s| s.parse::<i32>().ok()).unwrap_or(10);
+    let b = std::env::args().nth(2).and_then(|s| s.parse::<i32>().ok()).unwrap_or(20);
     println!("{}", a + b);
 }
 ```
@@ -129,7 +129,7 @@ bun build/arithmetic.ts
 
 兩個程式都會印出 `30`。如果只有 Bun，將輸出選項改為 `--emit=ts,mir,llvm-ir`，執行到第二行即可。`--emit=ts` 會把區域宣告與運算式翻成 TS。MIR、LLVM IR 和連結由 TS 版 rustc 處理，兩條路徑的[支援範圍](DEVELOPMENT.md#區域變數與基本運算)仍有差異。
 
-### 用遞迴和迴圈計算 Fibonacci 與最大公因數
+### 用迴圈計算 Fibonacci 與最大公因數
 
 在專案根目錄用同一份[控制流程範例](examples/control_flow.rs) 產生 TypeScript、MIR、LLVM IR 和執行檔。
 
@@ -147,6 +147,31 @@ gcd(1071, 462) = 21
 ```
 
 若只安裝了 Bun，改用 `--emit=ts,mir,llvm-ir`，再執行 `bun build/control_flow.ts`。
+
+### 執行時傳入參數
+
+Git 版的 11 個範例都接受位置參數。把參數放在產物名稱後面，同一份產物可以重複執行。接續上面的指令，以下兩行都會印出 `fib(10) = 55` 和 `gcd(48, 18) = 6`。
+
+```sh
+bun build/control_flow.ts 10 48 18
+./build/control_flow 10 48 18
+```
+
+只傳 `10` 就能查第 10 項，GCD 仍使用預設值。Fibonacci 從第 0 項開始，接受 0 到 47，超出此範圍的有效 `u32` 會印出範圍提示。缺少參數、整數格式錯誤或超出輸入型別範圍時，該位置使用預設值。其餘數值範例使用 `i32`，請讓中間運算與結果也落在型別範圍內。
+
+| 範例 | 參數與預設值 | 用途 |
+|---|---|---|
+| `hello` | `world` | 問候指定名字，支援中文與 emoji |
+| `arithmetic` | `10 20` | 兩數相加 |
+| `control_flow` | `20 1071 462` | Fibonacci 索引及求 GCD 的兩數 |
+| `tree` | `5 12 20` | 第一個葉值加倍後求樹的總和 |
+| `slices` | `4 13 21` | 第一個值加倍後求切片總和 |
+| `pointers` | `5 4 2` | 起始值加上增量後乘以倍率 |
+| `drops` | `8 13 5` | 複製座標後修改原本的 x，對照新舊值 |
+| `generics` | `20 2` | 第一個值加倍再加第二個值，顯示批次長度 |
+| `iterator` | `1 7` | 從起點累加至終點之前，顯示總和與停止位置 |
+| `closures` | `2 40 14` | 指定偏移量及兩個輸入，分別加上原偏移量和乘上更新後的偏移量 |
+| `dispatch` | `21 8` | 透過兩種實作將第一個值加倍、第二個值加二 |
 
 ### 樹、切片與釋放順序
 

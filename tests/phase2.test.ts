@@ -25,7 +25,7 @@ function execute(ir:string,level=0){
 }
 
 test("Phase 2 comes from MIR loads and checked add, with type errors before LLVM",async()=>{
-  const ir=await compileRust("examples/arithmetic.rs");
+  const ir=await compileRust("tests/fixtures/arithmetic.rs");
   expect(ir).toContain("store i32 10");
   expect(ir).toContain("store i32 20");
   expect(ir).toMatch(/call \{ i32, i1 \} @llvm.sadd.with.overflow.i32\(i32 %v\d+, i32 %v\d+\)/);
@@ -38,7 +38,7 @@ test("Phase 2 comes from MIR loads and checked add, with type errors before LLVM
 });
 
 native("Phase 2 acceptance binary prints the computed sum",async()=>{
-  const ir=await compileRust("examples/arithmetic.rs");
+  const ir=await compileRust("tests/fixtures/arithmetic.rs");
   for(const level of [0,2])expect(execute(ir,level)).toEqual({status:0,stdout:"30\n",stderr:""});
 });
 

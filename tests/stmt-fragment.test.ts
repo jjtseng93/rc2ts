@@ -72,7 +72,7 @@ test("braced macros may precede another statement and expression continuations f
 });
 
 test("block parsing consumes the braces and extends only the statement span over a semicolon",async()=>{
-  const text=await Bun.file("examples/hello.rs").text();
+  const text=await Bun.file("tests/fixtures/hello.rs").text();
   const p=parse(text);
   expect(p.eat_keyword(exp.Fn)).toBe(true);
   expect(p.parse_ident().name).toBe("main");

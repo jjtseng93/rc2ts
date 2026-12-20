@@ -64,7 +64,22 @@ printf '🦀 42 2\n' > "$work/generics.expected"
 printf '🌱 21 7\n' > "$work/iterator.expected"
 printf '✨ 42 42\n' > "$work/closures.expected"
 printf '🎯 42 10\n' > "$work/dispatch.expected"
-cases="hello arithmetic control_flow slices pointers drops tree generics iterator closures dispatch unicode branches"
+demos="hello arithmetic control_flow slices pointers drops tree generics iterator closures dispatch"
+cp tests/fixtures/control_flow.rs "$app/recursive.rs"
+cp "$work/control_flow.expected" "$work/recursive.expected"
+cases="$demos recursive unicode branches"
+# Reuse the same emitted programs with different runtime inputs.
+printf 'Hello, 小明🦀!\n' > "$work/hello.args"
+printf '10\n' > "$work/arithmetic.args"
+printf 'fib(6) = 8\ngcd(4, 2) = 2\n' > "$work/control_flow.args"
+printf '3 18 🌱\n10 true false\n' > "$work/slices.args"
+printf '20\n' > "$work/pointers.args"
+printf 'moved 2\ndrop 2\ndrop 3\n2 6 4\ndrop 1\n' > "$work/drops.args"
+printf '🌳 18\n12 4 4\n24 8\n' > "$work/tree.args"
+printf '🦀 16 2\n' > "$work/generics.args"
+printf '🌱 0 6\n' > "$work/iterator.args"
+printf '✨ 10 14\n' > "$work/closures.args"
+printf '🎯 12 6\n' > "$work/dispatch.args"
 
 # Supply the same script to both shells, without mounting a checkout.
 emit=$(cat <<'SH'
@@ -85,7 +100,7 @@ rc --readme > readme
 rc --version > version
 for doc in dev trans roadmap license notice; do rc --docs-$doc > "docs-$doc"; done
 rc --explain E0004 > explain
-for n in hello arithmetic control_flow slices pointers drops tree generics iterator closures dispatch; do rc --demo-$n > "$n.rs"; done
+for n in $DEMOS; do rc --demo-$n > "$n.rs"; done
 for n in $CASES; do rc "$n.rs" --emit=ts,llvm-ir,mir; done
 for target in ts llvm-ir; do
   # PATH is empty in the standalone container. Feed stdin from the shell.
@@ -106,11 +121,11 @@ if [ -d /node_modules ]; then
 fi
 SH
 )
-"$pr" --android-container "$app" -w / -e "CASES=$cases" /bin/sh -ec "$emit"
+"$pr" --android-container "$app" -w / -e "CASES=$cases" -e "DEMOS=$demos" /bin/sh -ec "$emit"
 cmp "$app/bunx.rs" examples/hello.rs
-cp "$app"/{rustc,unicode.rs,branches.rs,mixed.rs} "$solo/"
+cp "$app"/{rustc,unicode.rs,branches.rs,mixed.rs,recursive.rs} "$solo/"
 mask=(-b /dev/null:/bin/bun -b /dev/null:/bin/node)
-"$pr" --android-container "$solo" -w / -e "CASES=$cases" "${mask[@]}" /bin/sh -ec "$emit"
+"$pr" --android-container "$solo" -w / -e "CASES=$cases" -e "DEMOS=$demos" "${mask[@]}" /bin/sh -ec "$emit"
 for file in examples/*.rs; do
   cmp "$file" "$app/${file##*/}"
   cmp "$file" "$solo/${file##*/}"
@@ -122,7 +137,7 @@ done
 for root in "$app" "$solo"; do
   for target in ts llvm-ir; do grep -q E0277 "$root/missing.$target.err"; done
   # Bun is needed to run emitted TypeScript, never to run the AOT compiler.
-  "$pr" --android-container "$root" -w / -e "CASES=$cases" /bin/sh -ec '
+  "$pr" --android-container "$root" -w / -e "CASES=$cases" -e "DEMOS=$demos" /bin/sh -ec '
     export HOME=/ TMPDIR=/ PATH=/bin:/system/bin
     if [ -d /node_modules ]; then
       rc(){ /bin/bun x --no-install @drxiaozhi/rustc "$@"; }
@@ -131,6 +146,11 @@ for root in "$app" "$solo"; do
     fi
     rc --demo-control_flow | rc - --emit=ts=- | /bin/bun - > stdin.out
     for n in $CASES; do /bin/bun "$n.ts" > "$n.ts.out" 2> "$n.ts.err"; done
+    for n in $DEMOS; do
+      set -- 6 4 2
+      if [ "$n" = hello ]; then set -- "小明🦀"; fi
+      /bin/bun "$n.ts" "$@" > "$n.ts.args" 2> "$n.ts.args.err"
+    done
   '
   mkdir -p "$root/tools" "$root/tmp" "$root$PREFIX/bin" "$root$PREFIX/lib"
   cat > "$root/tools/clang" <<'SHIM'
@@ -140,7 +160,7 @@ SHIM
   chmod 700 "$root/tools/clang"
   extra=()
   if [ "$root" = "$solo" ]; then extra=("${mask[@]}"); fi
-  "$pr" --android-container "$root" -w / -e "PREFIX=$PREFIX" -e "CASES=$cases" \
+  "$pr" --android-container "$root" -w / -e "PREFIX=$PREFIX" -e "CASES=$cases" -e "DEMOS=$demos" \
     "${extra[@]}" -b /dev/null:/dev/null \
     -b "$(realpath "$PREFIX/bin/clang"):$PREFIX/bin/clang" \
     -b "$(realpath "$PREFIX/bin/ld.lld"):$PREFIX/bin/ld.lld" \
@@ -149,6 +169,11 @@ SHIM
       for n in $CASES mixed pipe; do
         clang -Wno-override-module "$n.ll" -lm -o "$n"
         "/$n" > "$n.ll.out" 2> "$n.ll.err"
+      done
+      for n in $DEMOS; do
+        set -- 6 4 2
+        if [ "$n" = hello ]; then set -- "小明🦀"; fi
+        "/$n" "$@" > "$n.ll.args" 2> "$n.ll.args.err"
       done
       if [ -d /node_modules ]; then
         /bin/bun /node_modules/.bin/rustc control_flow.rs -o linked
@@ -164,6 +189,12 @@ SHIM
   for n in $cases mixed; do
     cmp "$work/$n.expected" "$root/$n.ll.out"
     test ! -s "$root/$n.ll.err"
+  done
+  for n in $demos; do
+    for mode in ts ll; do
+      cmp "$work/$n.args" "$root/$n.$mode.args"
+      test ! -s "$root/$n.$mode.args.err"
+    done
   done
   cmp "$work/control_flow.expected" "$root/stdin.out"
   for n in pipe.ll linked; do

@@ -5183,3 +5183,11 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - 四個新例子另交叉產生 x86_64 Linux IR，使用 Clang、LLD、測試用的 _start、write、exit 和 QEMU 執行，輸出與 ARM64 相同。未驗證 x64 主機 Bun AOT。詳見[實作範圍與重測方式](DEVELOPMENT.md#泛型與單態化)。
 - Termux 完整測試 979 項通過，0 失敗。含新範例輸出的臨時嚴格型別設定使用本機 Bun 宣告，557 個檔案通過。
 - bunproot Android 容器第一次測試時，獨立容器的 PATH 找不到 printf，使反例誤讀為空輸入。改以 shell here-document 傳入 Rust 原文後，在相同隔離條件下重跑。離線安裝的 npm tarball 和單一 AOT 執行檔各自通過 11 個範例、unicode、branches，四次缺少 trait 的測試皆為非零結束碼、空 stdout 與 E0277。沒有發佈套件。
+
+## 2026-12-20 · 在執行時讀取範例參數
+
+- **已解決**　[11 個範例](examples/) 共用 [參數解析規則](src/program-args.ts)。在編譯階段辨識 `std::env::args().nth(...)` 和後續方法，透過函式簽名把索引與預設值傳入執行階段。編譯器本身的命令列不會成為產物的輸入。
+- **已解決**　TS 保留方法鏈。只有讀取參數的程式才會內嵌 [Bun 相容層](src/std-args.ts)。直接索引 `Bun.argv` 曾產生 AOT causes，改用 `Array.from(Bun.argv, String)` 取得字串陣列。LLVM 版用 `argc`、`argv`，按 UTF-8 位元組長度輸出，逐位檢查十進位整數與溢位。
+- **驗收**　依 [ROADMAP](ROADMAP.md#標準庫有兩種用途) 分開計算原生 API 與翻譯呼叫端。[測試](tests/arguments.test.ts) 比對完整的 `main`，包括參數、後續呼叫和控制流程。11 個呼叫端相似度為 72.4% 到 84.7%，11 個 TS 產物均為 AOT 0 causes。JIT 與獨立 AOT 產生的 TS、MIR、LLVM IR 一致。預設值和傳入 `6 4 2` 時的執行結果均與官方 rustc 一致。
+- **整檔仍有差距**　只扣除內嵌標準庫實作，保留型別、其他函式與入口呼叫後，hello、arithmetic、control_flow、pointers 整檔為 70.3% 到 73.8%。slices、drops、tree、generics、iterator、closures、dispatch 整檔為 21.9% 到 42.6%。這七份的資料結構拆解、泛型單態化、閉包與動態分派會改寫其他函式，僅參數呼叫端通過片段門檻。
+- **部分支援**　目前限 [兩種方法鏈](DEVELOPMENT.md#執行時參數) 與有效 UTF-8 參數。任意迭代、其他數值型別、非 UTF-8 作業系統字串及完整 sysroot 仍待實作。Fibonacci 範例改用迴圈處理 `u32` 可表示的第 0 至 47 項，原遞迴版本保留在 [測試輸入](tests/fixtures/control_flow.rs)。

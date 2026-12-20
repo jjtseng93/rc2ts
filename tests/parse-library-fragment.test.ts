@@ -17,7 +17,7 @@ test("parse library regenerates token stripping and source calls",async()=>{
 });
 
 test("file and string parse through the same crate path",async()=>{
-  const path="examples/hello.rs";
+  const path="tests/fixtures/hello.rs";
   const disk=await new_parser_from_file(new ParseSess(),path,strip,null);
   const memory=new_parser_from_source_str(new ParseSess(),"<hello>",await Bun.file(path).text(),strip);
   expect(disk.parse_crate_mod()).toEqual(memory.parse_crate_mod());

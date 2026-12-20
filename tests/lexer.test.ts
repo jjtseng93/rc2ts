@@ -354,7 +354,7 @@ test("char dispatch follows changed Rust arms including non-BMP literals", async
   ]);
 });
 
-test("translated rustc_lexer consumes examples/hello.rs and UTF-8 string literals", async () => {
+test("translated rustc_lexer consumes tests/fixtures/hello.rs and UTF-8 string literals", async () => {
   const src = await Bun.file(import.meta.dir + "/../compiler/rustc_lexer/src/lib.rs").text();
   const section = (from: string, to?: string) => {
     const start = src.indexOf(from);
@@ -368,7 +368,7 @@ test("translated rustc_lexer consumes examples/hello.rs and UTF-8 string literal
     + section("    fn eat_literal_suffix(");
   const lexer = await advanceFragment(rs => rs + extra);
   const {tokenize, FrontmatterAllowed, TokenKind: K, LiteralKind: L} = lexer;
-  const hello = await Bun.file(import.meta.dir + "/../examples/hello.rs").text();
+  const hello = await Bun.file(import.meta.dir + "/../tests/fixtures/hello.rs").text();
   const tokens = tokenize(hello, FrontmatterAllowed.Yes);
   const literal = (terminated: boolean, suffix_start: number) =>
     ({tag: K.Literal, kind: {tag: L.Str, terminated}, suffix_start});

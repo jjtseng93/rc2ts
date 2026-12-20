@@ -18,7 +18,7 @@ async function rejects(source:string,code:string){
 test("generic enum, const array length, generic impl and two distinct function instances",async()=>{
   const source=await Bun.file(join(import.meta.dir,"../examples/generics.rs")).text();
   const ir=await execute(source,"🦀 42 2\n");
-  expect(ir.match(/define internal .*@"crate::/g)?.length).toBe(3);
+  expect(ir.match(/define internal .*@"crate::__mono/g)?.length).toBe(3);
 });
 test("unit and payload constructors use the declared names and generic arguments",async()=>{
   await execute(`
@@ -46,8 +46,8 @@ test("iterator state changes at runtime and empty producers skip the loop",async
   expect(ir).toContain("br i1");
   const renamed=source.replaceAll("Option","Step").replaceAll("Some","Yield")
     .replaceAll("None","Done").replaceAll("Item","Output").replaceAll("next","advance")
-    .replaceAll("Iterator","Producer").replace("end: 7","end: 1");
-  await execute(renamed,"🌱 0 1\n");
+    .replaceAll("Iterator","Producer");
+  await execute(renamed,"🌱 0 1\n",["1","1"]);
   await rejects(source.replace("let mut counter","let counter"),"E0596");
   await rejects(source.replace("-> Option<Self::Item> {","-> Option<bool> {"),"E0308");
 });

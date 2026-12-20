@@ -75,17 +75,17 @@ compiler/rustc/src/main.rs       →  output/rustc/src/main.ts
 只需安裝 Bun，無須安裝 Rust 工具鏈或第三方套件。在專案根目錄執行第一行翻譯，再用第二行執行結果。
 
 ```sh
-bun run rc2ts examples/hello.rs
-bun examples/hello.ts
+bun run rc2ts tests/fixtures/hello.rs
+bun tests/fixtures/hello.ts
 ```
 
 單檔模式下，`compiler/` 內的來源預設輸出到 `output/` 的對應位置，其餘來源預設在原檔旁產生同名的 `.ts`。也可以用第二個參數指定路徑。成功翻譯會覆寫既有的輸出檔。
 
 ```sh
-bun run rc2ts examples/hello.rs output.ts
+bun run rc2ts tests/fixtures/hello.rs output.ts
 ```
 
-### 輸入 `examples/hello.rs`
+### 輸入 `tests/fixtures/hello.rs`
 
 ```rust
 fn main() {
@@ -93,7 +93,7 @@ fn main() {
 }
 ```
 
-### 輸出 `examples/hello.ts`
+### 輸出 `tests/fixtures/hello.ts`
 
 ```ts
 function main() {
@@ -104,6 +104,17 @@ main();
 ```
 
 Rust 會自動執行入口函式，TypeScript 需要在檔案末尾呼叫 `main()`。兩者執行後都會印出 `Hello, world!`。對有 crate 資訊的來源，翻譯器只在執行檔入口補上呼叫，函式庫和巢狀模組可以有自己的 `main` 而不自動執行。
+
+### 執行時參數
+
+[範例參數表](README.md#執行時傳入參數)列出位置與預設值。目前支援 `std::env::args().nth(index)` 後接以下兩種呼叫鏈。
+
+- `.and_then(|s| s.parse::<i32>().ok()).unwrap_or(default)`，也可明列 `u32`。整數只接受十進位數字及合法的前置正負號。
+- `.as_deref().unwrap_or("world")`，在輸出時使用 UTF-8 字串。空字串與缺少參數有不同語意。
+
+[相容層](src/std-args.ts)從 `Bun.argv` 取得 TS 程式的參數。[LLVM 路徑](src/program-args.ts)從目標程式的 `main(argc, argv)` 取得參數，產物不依賴 Bun。兩條路徑都在執行時讀取參數。目前僅支援上述組合，尚未提供通用的 `Args` 迭代器、`FromStr` 或完整的目標標準庫。
+
+[回歸測試](tests/arguments.test.ts)按 [ROADMAP](ROADMAP.md#標準庫有兩種用途) 比對每個範例完整的 `main`，原生相容層不計入。另以 [Phase 3 固定輸入](tests/fixtures/control_flow.rs) 保留遞迴 Fibonacci 驗證。
 
 ### 單檔與整樹共用的函式規則
 
@@ -215,7 +226,7 @@ git diff --exit-code -- output/
 
 ### 控制流程與函式
 
-[Phase 3 範例](examples/control_flow.rs) 用遞迴計算 Fibonacci，並用 `while` 和餘數計算最大公因數。從專案根目錄執行下列指令。前三行需要 Bun 與 Clang，後兩行可用 LLVM 19 額外驗證 IR。
+[Phase 3 範例](examples/control_flow.rs) 用迴圈計算 Fibonacci，並用 `while` 和餘數計算最大公因數。從專案根目錄執行下列指令。前三行需要 Bun 與 Clang，後兩行可用 LLVM 19 額外驗證 IR。
 
 ```sh
 bun ./rustc.ts examples/control_flow.rs --emit=ts,mir,llvm-ir,link --out-dir build

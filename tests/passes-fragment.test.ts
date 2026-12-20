@@ -16,7 +16,7 @@ test("parse pass regenerates timing and parser options from upstream",async()=>{
 });
 
 test("interface parse dispatch preserves AST and session source map",async()=>{
-  const path="examples/hello.rs";
+  const path="tests/fixtures/hello.rs";
   const sess=new Session({input:CompilerInput.File(path)});
   const krate=await parse(sess);
   expect(krate).toBeInstanceOf(Crate);

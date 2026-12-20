@@ -17,7 +17,7 @@ test("regenerate the rustc SSA and LLVM backend fragments",async()=>{
 });
 
 test("translated rustc merges the three MIR blocks and passes the SSA value to print",async()=>{
-  const ir=await compileRust("examples/hello.rs");
+  const ir=await compileRust("tests/fixtures/hello.rs");
   const main=ir.split("define internal void @rust_main() {")[1].split("\n}")[0];
   expect(main.match(/^bb\d+:/gm)).toEqual(["bb0:"]);
   expect(main).toContain('%v0 = call %slice @"core::fmt::Arguments::from_str"(%slice { ptr @str.0, i64 14 })');
@@ -53,7 +53,7 @@ test.skipIf(!clang || !assembler)("assemble, link and run generated IR with exac
       expect(result.stdout).toEqual(Buffer.from(out));
       expect(result.stderr).toEqual(Buffer.from(err));
     }
-    await verify("examples/hello.rs","Hello, world!\n","");
+    await verify("tests/fixtures/hello.rs","Hello, world!\n","");
     const file=join(dir,"input.rs");
     await Bun.write(file,String.raw`fn main(){print!("測試👩🏽‍💻\0END"); eprintln!("🌞"); println!(); print!("%\"\\");}`);
     await verify(file,'測試👩🏽‍💻\0END\n%"\\',"🌞\n");

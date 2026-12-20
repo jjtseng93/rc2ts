@@ -10,7 +10,7 @@ import {compileRust} from "../src/rustc";
 import {buildProbe} from "./native-audit";
 
 const root=resolve(import.meta.dir,"..");
-const hello=resolve(root,"examples/hello.rs");
+const hello=resolve(root,"tests/fixtures/hello.rs");
 test("the driver regenerates from upstream and rejects changes to required calls",async()=>{
   for(const f of await driverFragments())expect(await Bun.file(f.target).text()).toBe(f.ts);
   const source=async (path:string)=>Bun.file(resolve(root,"compiler",path+".rs")).text();

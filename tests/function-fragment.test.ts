@@ -31,7 +31,7 @@ test("function signatures and body flags regenerate from rustc",async()=>{
 },20000);
 
 test("parse_fn reads the signature and macro block of hello.rs in one call",async()=>{
-  const p=parser(await Bun.file("examples/hello.rs").text());
+  const p=parser(await Bun.file("tests/fixtures/hello.rs").text());
   const {ident,sig,generics,contract,body}=parse(p);
   expect(ident.name).toBe("main");
   expect(sig.header).toEqual({constness:Const.No,safety:Safety.Default,coroutine_marker:null,ext:Extern.None});

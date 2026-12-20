@@ -60,7 +60,7 @@ test("comment diagnostics point to the byte of the opening slash or bare CR",()=
 });
 
 test("rustc_parse consumes all non-whitespace tokens and their absolute byte spans",async()=>{
-  const text=await Bun.file(import.meta.dir+"/../examples/hello.rs").text();
+  const text=await Bun.file(import.meta.dir+"/../tests/fixtures/hello.rs").text();
   const input=lexer(text);
   const ident=(first:string):TokenKindValue=>({tag:K.Ident,first,second:IdentKind.Normal});
   const expected:[TokenKindValue,number,number,boolean][]=[

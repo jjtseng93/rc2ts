@@ -20,11 +20,17 @@ impl Iterator for Counter<i32> {
     }
 }
 
-fn main() {
-    let mut counter = Counter { current: 1, end: 7 };
+fn sum_range(start: i32, stop: i32) {
+    let mut counter = Counter { current: start, end: stop };
     let mut total = 0;
     while let Option::Some(n) = counter.next() {
         total += n;
     }
     println!("🌱 {} {}", total, counter.current);
+}
+
+fn main() {
+    let start = std::env::args().nth(1).and_then(|s| s.parse::<i32>().ok()).unwrap_or(1);
+    let stop = std::env::args().nth(2).and_then(|s| s.parse::<i32>().ok()).unwrap_or(7);
+    sum_range(start, stop);
 }

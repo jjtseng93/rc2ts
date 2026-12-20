@@ -51,7 +51,7 @@ test("file loader preserves BOM for SourceFile and rejects malformed UTF-8 befor
 });
 
 test("parser accepts an rs path through SourceMap",()=>{
-  const result=Bun.spawnSync([process.execPath,"tests/parser-aot.ts","examples/hello.rs"]);
+  const result=Bun.spawnSync([process.execPath,"tests/parser-aot.ts","tests/fixtures/hello.rs"]);
   expect(result.exitCode).toBe(0);
   expect(result.stdout.toString()).toBe("main println Hello, world! 16 41\n1 12 43 44\n");
 });

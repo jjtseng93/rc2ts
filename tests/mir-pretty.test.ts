@@ -13,7 +13,7 @@ test("MIR writer regenerates and checks upstream successor labels",async()=>{
 });
 
 test("MIR text exposes bindings, checked results, assertions and call arguments",async()=>{
-  const body=await buildMir("examples/arithmetic.rs");
+  const body=await buildMir("tests/fixtures/arithmetic.rs");
   const text=emitMir(body);
   expect(text).toContain("debug a => _1;");
   expect(text).toContain("debug b => _2;");

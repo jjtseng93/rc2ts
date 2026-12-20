@@ -31,7 +31,7 @@ test("selected Parser fields and expressions regenerate from upstream",async()=>
 },20000);
 
 test("parser tracks failed expectations until a successful bump",async()=>{
-  const p=parse(await Bun.file("examples/hello.rs").text());
+  const p=parse(await Bun.file("tests/fixtures/hello.rs").text());
   expect(p.num_bump_calls).toBe(0);
   expect(p.prev_token.kind).toBe(K.Question);
   expect(p.token.is_keyword("fn")).toBe(true);

@@ -1,3 +1,4 @@
+import {withoutArgumentRuntime} from "../src/argument-prelude";
 import {expect,test} from "bun:test";
 import {mkdtempSync,readdirSync,renameSync,rmSync,symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -8,7 +9,7 @@ import {similarity} from "../src/similarity";
 import {buildProbe} from "./native-audit";
 
 const entry=resolve(import.meta.dir,"..",pkg.bin.rustc);
-const input=resolve(import.meta.dir,"../examples/hello.rs");
+const input=resolve(import.meta.dir,"../tests/fixtures/hello.rs");
 const fixture=()=>mkdtempSync(join(tmpdir(),"rustc-cli-"));
 async function readmeHello(){
   const readme=await Bun.file(resolve(import.meta.dir,"../README.md")).text();
@@ -130,7 +131,7 @@ test("TS, MIR and LLVM outputs dispatch independently and allow stdout",async()=
     const ir=await compileRust(input)+"\n";
     expect(run(cwd,[input,"--emit=llvm-ir=-"])).toBe(ir);
     expect(run(cwd,["--emit","llvm-ir","-o","-","-"],await Bun.file(input).text())).toBe(ir);
-    expect(run(cwd,[input,"--emit=ts=-"])).toBe(await Bun.file(resolve(import.meta.dir,"../examples/hello.ts")).text());
+    expect(run(cwd,[input,"--emit=ts=-"])).toBe(await Bun.file(resolve(import.meta.dir,"../tests/fixtures/hello.ts")).text());
     run(cwd,[input,"--emit=ts,llvm-ir","--emit","mir,dep-info,metadata","--out-dir","artifacts"]);
     const output=(file:string)=>Bun.file(join(cwd,"artifacts",file));
     expect(await output("hello.ll").text()).toBe(ir);
@@ -295,11 +296,14 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
     native("control_flow.rs","--emit=ts,mir,llvm-ir");
     const flow=await Bun.file(flowFile).text();
     expect(flow).toBe(run(other,["control_flow.rs","--emit=ts=-"]));
-    expect(similarity(flowSrc,flow)).toBeGreaterThanOrEqual(0.6);
+    expect(similarity(flowSrc,withoutArgumentRuntime(flow))).toBeGreaterThanOrEqual(0.6);
     const compiled=buildProbe(other,flowFile,null);
     expect(compiled.causes).toBe(0);
     for(const cmd of [[process.execPath,flowFile],[compiled.probe]]){
       const result=Bun.spawnSync(cmd,{cwd:other,timeout:3000});
+      const custom=Bun.spawnSync([...cmd,"47","48","18"],{cwd:other,timeout:3000});
+      expect(custom.exitCode).toBe(0);
+      expect(custom.stdout.toString()).toBe("fib(47) = 2971215073\ngcd(48, 18) = 6\n");
       expect(result.exitCode).toBe(0);
       expect(result.stdout.toString()).toBe("fib(20) = 6765\ngcd(1071, 462) = 21\n");
     }

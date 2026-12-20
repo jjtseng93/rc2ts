@@ -58,7 +58,7 @@ async function build(file:string){
 }
 
 test("Hello World MIR moves the format result into the print call",async()=>{
-  const {pair,basic_blocks,diverging}=await build("examples/hello.rs");
+  const {pair,basic_blocks,diverging}=await build("tests/fixtures/hello.rs");
   expect(basic_blocks.raw).toHaveLength(3);
   expect(diverging).toEqual([0,1]);
   expect(pair(0,"_print")).toBe("Hello, world!\n");

@@ -51,7 +51,7 @@ test("borrowed tree, recursive methods and tagged enum alignment",async()=>{
   const source=await Bun.file("examples/tree.rs").text();
   const ir=await execute(source,"🌳 42\n12 4 4\n24 8\n");
   expect(ir).toContain('call i32 @"crate::double"');
-  await execute(source.replace("double(5)","double(50)").replace("&pair, &right","&pair, &middle"),"🌳 124\n12 4 4\n24 8\n");
+  await execute(source.replace("&pair, &right","&pair, &middle"),"🌳 124\n12 4 4\n24 8\n",["50"]);
   expect(()=>translate(source.replace("Tree::Leaf(value) => *value,",""))).toThrow("E0004");
 });
 

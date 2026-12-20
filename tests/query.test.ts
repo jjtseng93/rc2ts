@@ -6,7 +6,7 @@ import {parse} from "../output/rustc_interface/src/passes.partial";
 import {QueryStack} from "../src/query";
 
 async function context(){
-  const sess=new Session({input:CompilerInput.File(resolve(import.meta.dir,"../examples/hello.rs"))});
+  const sess=new Session({input:CompilerInput.File(resolve(import.meta.dir,"../tests/fixtures/hello.rs"))});
   return new CompilerQueries(sess,await parse(sess));
 }
 

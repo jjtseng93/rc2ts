@@ -20,7 +20,7 @@ test("regenerate THIR definitions and mirroring methods from the compiler tree",
 });
 
 test("follow scopes from main to the actual THIR string argument",async()=>{
-  const {functions:[fn]}=await lowerCrate("examples/hello.rs");
+  const {functions:[fn]}=await lowerCrate("tests/fixtures/hello.rs");
   const tcx=new TyCtxt(fn);
   expect(()=>thir_body(tcx,{local_def_index:99})).toThrow("body owner");
   const {thir,expr}=thir_body(tcx,fn.id.hir_id.owner.def_id);

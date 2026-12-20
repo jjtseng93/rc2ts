@@ -28,11 +28,17 @@ impl Twice for i32 {
 fn apply<T: Twice>(x: T) -> T { x.twice() }
 fn id<T>(x: T) -> T { x }
 
-fn main() {
-    let batch = Batch { data: [20, 2] };
+fn summarize(base: i32, extra: i32) {
+    let batch = Batch { data: [base, extra] };
     let a = Option::Some(batch.first());
-    let b: Result<i32, i32> = Result::Err(2);
+    let b: Result<i32, i32> = Result::Err(extra);
     let x = match a { Option::Some(n) => n, Option::None => 0 };
     let y = match b { Result::Ok(n) => n, Result::Err(e) => e };
     println!("🦀 {} {}", apply(id(x)) + y, id(batch.count()));
+}
+
+fn main() {
+    let base = std::env::args().nth(1).and_then(|s| s.parse::<i32>().ok()).unwrap_or(20);
+    let extra = std::env::args().nth(2).and_then(|s| s.parse::<i32>().ok()).unwrap_or(2);
+    summarize(base, extra);
 }

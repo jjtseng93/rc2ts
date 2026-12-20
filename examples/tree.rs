@@ -24,13 +24,20 @@ fn double(n: i32) -> i32 {
     n * 2
 }
 
-fn main() {
-    let left = Tree::Leaf(double(5));
-    let middle = Tree::Leaf(12);
-    let right = Tree::Leaf(20);
+fn inspect_tree(a: i32, b: i32, c: i32) {
+    let left = Tree::Leaf(double(a));
+    let middle = Tree::Leaf(b);
+    let right = Tree::Leaf(c);
     let pair = Tree::Branch(&left, &middle);
     let root = Tree::Branch(&pair, &right);
     println!("🌳 {}", root.sum());
     println!("{} {} {}", std::mem::size_of::<Header>(), std::mem::align_of::<Header>(), std::mem::offset_of!(Header, length));
     println!("{} {}", std::mem::size_of::<Tree>(), std::mem::align_of::<Tree>());
+}
+
+fn main() {
+    let a = std::env::args().nth(1).and_then(|s| s.parse::<i32>().ok()).unwrap_or(5);
+    let b = std::env::args().nth(2).and_then(|s| s.parse::<i32>().ok()).unwrap_or(12);
+    let c = std::env::args().nth(3).and_then(|s| s.parse::<i32>().ok()).unwrap_or(20);
+    inspect_tree(a, b, c);
 }

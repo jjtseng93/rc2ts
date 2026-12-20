@@ -26,7 +26,7 @@ test("crate flags and item parsing mode are translated from both upstream impl b
 },30000);
 
 test("parse_crate_mod consumes the file and retains the macro AST",async()=>{
-  const p=parser(await Bun.file("examples/hello.rs").text());
+  const p=parser(await Bun.file("tests/fixtures/hello.rs").text());
   const krate=p.parse_crate_mod();
   expect(p.check(exp.Eof)).toBe(true);
   expect(p.approx_token_stream_pos()).toBe(12);

@@ -27,7 +27,7 @@ test("the checked-in partial lexer regenerates from compiler and rejects missing
     ['br""', "raw_double_quoted_string"], ['r""', "raw_double_quoted_string"]]) {
     expect(() => scan(input)).toThrow("untranslated: " + method);
   }
-  const input = await Bun.file(import.meta.dir + "/../examples/hello.rs").text();
+  const input = await Bun.file(import.meta.dir + "/../tests/fixtures/hello.rs").text();
   const source = input.replace("Hello, world!", "你好👩🏽‍💻");
   const tokens = scan(source);
   expect(tokens.length).toBe(17);

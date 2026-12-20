@@ -4,7 +4,7 @@ import {TyCtxt} from "../src/thir-cx";
 import {thir_body} from "../output/rustc_mir_build/src/thir/cx/mod.partial";
 
 const [,,input]=process.argv;
-const krate=await lowerCrate(String(input??"examples/hello.rs"));
+const krate=await lowerCrate(String(input??"tests/fixtures/hello.rs"));
 if(!(krate instanceof LoweredCrate))throw Error("crate");
 for(const fn of krate.functions){
   const {thir,expr}=thir_body(new TyCtxt(fn),fn.id.hir_id.owner.def_id);
