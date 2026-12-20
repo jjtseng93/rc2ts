@@ -420,6 +420,12 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 這組測試使用上游的資料表與轉送方法。[父模組輸出](output/rustc_target/src/asm/index.ts)僅包含已驗證的相依項目，另計片段相似度。整檔覆蓋率只計入通過的子模組。這裡的架構名稱代表資料來源，不能據此推斷指定架構的機器碼已可由 TS 版 rustc 產生。實驗過程見[成對列舉巨集](TRANSPILE.md#父模組的成對列舉巨集)。
 
+### 核對具名變體的實例方法
+
+執行 `bun test tests/records-enum.test.ts`。 [NativeLibKind](output/rustc_structures/src/native_lib_kind.ts) 保留上游宣告順序的標籤，`NativeLibKindValue` 則攜帶標籤、該變體的欄位和方法。測試會把 `None`、`Some(false)` 與 `Some(true)` 分開，逐筆檢查 [39 種組合](tests/records-enum-aot.ts)的 JIT 與 Native AOT 結果，以及組合呼叫端的 causes。
+
+新增 `match self` 分支時，檢查 `|` 的每個選項是否綁定相同名稱、來源欄位及型別。測試也涵蓋欄位改名、`..`、萬用分支、未窮舉和巨集引數。跨模組呼叫時，單純使用接收者型別可以將 `NameValue` 直接以原本的 Rust 區域名稱匯入。實作名稱、可見性與參數個數仍要從原始模組查證。
+
 ### 核對巨集產生的資料表
 
 執行 `bun test tests/records-arrays.test.ts`。這組測試直接讀取 [accepted.rs](compiler/rustc_feature/src/accepted.rs) 和 [removed.rs](compiler/rustc_feature/src/removed.rs) 的呼叫引數，逐筆比對生成表格的名稱、版本、議題、原因和選填的 PR 編號。測試也會重算兩個整檔及 [Feature 和 to_nonzero 片段](output/rustc_feature/src/lib.Feature.to_nonzero.ts) 的相似度，比較同一個呼叫端在 JIT 和 Native AOT 下的輸出，並檢查 0 causes。另有改名、調換欄位與負例測試，見 [records.test.ts](tests/records.test.ts)。

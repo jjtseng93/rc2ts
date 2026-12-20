@@ -399,6 +399,17 @@ type Exclusive<T, K extends PropertyKey = Keys<T>> =
   T extends object ? T & Partial<Record<Exclude<K, keyof T>, never>> : never;
 export type Match<T> = Exclusive<Variant<T>>;
 
+// Method receivers use a tagged object for every variant, including units.
+// Excluding the other variants' fields also keeps their shapes visible to AOT.
+type EnumCase<T> = T extends Tag<infer N, infer F> ? {tag:N} & F : {tag:T};
+export abstract class Enum<T extends Record<string, number>> {
+  constructor(readonly value: Readonly<Exclusive<EnumCase<T[keyof T]>>>) {}
+  matches(...patterns:T[keyof T][]): bool {
+    const tags: readonly number[]=patterns;
+    return tags.includes(this.value.tag);
+  }
+}
+
 export function matchOne<A extends number,R extends number>(arms:readonly [NoInfer<A>,R][],fallback:(a:A)=>never) {
   const values=new Map(arms);
   return (a:A):R=>values.get(a) ?? fallback(a);

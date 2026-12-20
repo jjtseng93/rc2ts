@@ -7,7 +7,7 @@ import { groupEnd, identifierName, identifierToken } from "./rust";
 export type Visibility = "" | "pub" | "crate" | "super" | "self" | `in ${string}`;
 export type Use = { path: string[]; local: string; vis: Visibility; glob: boolean; extern?: boolean; group?:number; selfImport?:boolean; enumNamespace?:boolean };
 export type ModuleDecl = { name: string; vis: Visibility; path?: string; body?: string[]; includeDir?:string; comments?:string[] };
-export type EnumLayout = "mixed" | "payload" | "tuple";
+export type EnumLayout = "mixed" | "payload" | "tuple" | "methods";
 export type Directives = {
   uses: Use[];
   modules: ModuleDecl[];
@@ -29,6 +29,7 @@ export type Directives = {
   flagCalls?:Set<string>;
   bugCalls?:Set<string>;
   payloadTypes?:Set<string>;
+  receiverTypes?:Set<string>;
   derives?:Set<string>;
   helperDerives?:Set<string>;
   helperConstants?:Set<string>;

@@ -464,6 +464,9 @@
       "rustc_structures::Limit": [
         "./rustc_structures/src/limit.types.d.ts"
       ],
+      "rustc_structures::NativeLibKind": [
+        "./rustc_structures/src/native_lib_kind.ts"
+      ],
       "rustc_structures/sanitizer_set/@records.SanitizerSet": [
         "./rustc_structures/src/sanitizer_set.records.SanitizerSet.ts"
       ],
@@ -821,6 +824,7 @@
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
+      "rustc_structures::NativeLibKind": "./rustc_structures/src/lib.ts",
       "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts"
     },
     "deriveUsers": {
@@ -861,6 +865,9 @@
         "derive:rustc_macros"
       ],
       "./rustc_structures/src/collapse_macro_debug_info.ts": [
+        "@rc2ts/derive/rustc_macros"
+      ],
+      "./rustc_structures/src/native_lib_kind.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
       "./rustc_ty_utils/src/diagnostics.ts": [
@@ -4232,6 +4239,7 @@
       "./rustc_monomorphize/src/diagnostics.ts",
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
+      "./rustc_structures/src/native_lib_kind.ts",
       "./rustc_target/src/asm/bpf.ts",
       "./rustc_target/src/asm/csky.ts",
       "./rustc_target/src/asm/hexagon.ts",

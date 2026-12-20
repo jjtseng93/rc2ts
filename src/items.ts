@@ -18,6 +18,7 @@ import {providerModule} from "./query-provider";
 import {displayRecord} from "./record-display";
 import { vectorCopy, vectorMethods } from "./vector-wrapper";
 import { enumDispatch, renderDispatch } from "./enum-dispatch";
+import {enumImplStart,enumPredicates,type EnumFields} from "./enum-methods";
 import { associatedTypes, traitIntersection } from "./associated-types";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
@@ -111,7 +112,7 @@ function enumLayouts(tokens: string[]) {
     }
     variants.set(name,members);
     if (tuples) layouts.set(name,"tuple");
-    else if (fields) layouts.set(name, units ? "mixed" : "payload");
+    else if (fields) layouts.set(name,units&&enumImplStart(code,i+1,name)<0?"mixed":"payload");
   }
   // Private globs from local enums can be resolved directly at use sites.
   // Do not hide public reexports, or compete with a nonlocal wildcard.
@@ -289,6 +290,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return members;
   }
   const payloadTypes=new Set<string>();
+  const receiverTypes=new Set<string>();
+  const receiverMethods=new Map<string,Set<string>>();
   const erasedPositions=new Set<number>();
   const fieldReads=new Map<string,Set<string>>();
   const lifetimeUses=new Map<string,Set<number>>();
@@ -930,6 +933,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       enumTypes.set(ty,name);
       return ty;
     }
+    if(layouts.get(name)==="methods"){
+      if(!nested.length&&uses.some(u=>!u.glob&&!u.vis&&u.local===name)){
+        receiverTypes.add(name);
+        return name;
+      }
+      payloadTypes.add(name);
+      return name+"Value";
+    }
     if (layouts.get(name)!=="payload") return name;
     payloadTypes.add(name);
     return name+"Value";
@@ -1246,6 +1257,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect(".");
       const member = ident();
       const paramType=paramsByName.get(value);
+      if(paramType&&(receiverTypes.has(paramType)||receiverMethods.has(paramType))){
+        if(locals.has(value)||receiverMethods.has(paramType)&&!receiverMethods.get(paramType)!.has(member))
+          throw SyntaxError("無法確認列舉方法 "+paramType+"::"+member);
+        sequence("(",")");
+        if(receiverTypes.has(paramType)){
+          const reads=fieldReads.get(paramType)??new Set<string>();
+          reads.add(member);
+          fieldReads.set(paramType,reads);
+        }
+        value+="."+member+"()";
+        continue;
+      }
       if (paramType && !nested.length && ["as_u32","as_usize","index"].includes(member)) {
         if (indexMembers(paramType)) {
           if (locals.has(value) || paramsByName.has(paramType) || locals.has(paramType) ||
@@ -2396,6 +2419,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       inSignature=true;
     }
     const trailingDocs:string[]=[];
+    const shapes:EnumFields=new Map();
     const variants: { name: string; docs: string[]; fields: string[]; value?: string }[] = [];
     expect("{");
     while (!take("}")) {
@@ -2404,7 +2428,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (take("}")) { trailingDocs.push(...docs); break; }
       while (peek()==="#") docs.push("    "+memberHelper(itemDerives),...comments("    "));
       const variant = ident();
-      const fields = take("{") ? namedFields(false,itemDerives) : [];
+      const shape=take("{")?new Map<string,string>():undefined;
+      const fields=shape?namedFields(false,itemDerives,false,shape):[];
+      if(shapes.has(variant))throw SyntaxError("重複列舉變體 "+variant);
+      shapes.set(variant,shape);
       let value: string | undefined;
       if (take("=")) {
         const negative=take("-");
@@ -2430,7 +2457,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (layout && variants.some(v => v.value !== undefined)) {
       throw new SyntaxError("帶資料的列舉尚不支援指定數值");
     }
-    if (layout === "payload") {
+    const impl=!generics&&layout==="payload"?enumImplStart(tokens,pos,name):-1;
+    if (layout === "payload"&&impl<0) {
       imports.add("type Tagged");
       const lines = [`export enum ${name} {`];
       for (const [i, v] of variants.entries()) {
@@ -2440,7 +2468,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       for (const v of variants) lines.push("    " + v.name + ": {", ...v.fields, "    },");
       return [...lines, "}>;"].join("\n");
     }
-    if (layout!=="mixed") return unitEnum(name,variants,trailingDocs);
+    if (layout!=="mixed"&&impl<0) return unitEnum(name,variants,trailingDocs);
     const lines = [`export const ${name} = {`];
     for (const [i, variant] of variants.entries()) {
       lines.push(...variant.docs);
@@ -2453,6 +2481,23 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       } else lines.push(`    ${variant.name}: ${i},`);
     }
     lines.push(...trailingDocs);
+    if(impl>=0){
+      const end=groupEnd(tokens,impl+2),docs=tokens.slice(pos,impl);
+      const builtins=["bool","Option","None","matches"];
+      if([...builtins,"Enum","Tag",name+"Value"].some(id=>bindings.has(id))||
+         resolveUse!==bootstrapUse&&!resolveUse.standardPrelude?.(nested,builtins,typeGlobs))
+        throw SyntaxError("無法確認列舉方法使用的標準型別或巨集 "+name);
+      const {methods,ts}=enumPredicates(name,shapes,tokens.slice(impl+3,end-1),imports);
+      receiverMethods.set(name,methods);
+      enumTypes.set(name+"Value",name);
+      pos=end;
+      if(prelude.delete("type Option<T> = T | null;"))imports.add("Option");
+      prelude.delete("type bool = boolean;");
+      imports.add("bool");
+      imports.add("Tag");
+      imports.add("Enum");
+      return [...lines,"} as const;","",...docs,ts].join("\n");
+    }
     imports.add("type Tag");
     imports.add("type Variant");
     lines.push("} as const;", `export type ${name} = Variant<typeof ${name}>;`);
@@ -5320,7 +5365,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     afterDefinition.set(name,[]);
   }
   const derives=new Set<string>();
-  const directives: Directives = {uses: [], modules: [], compat:imports, payloadTypes, afterDefinition, derives};
+  const directives: Directives = {uses: [], modules: [], compat:imports, payloadTypes, receiverTypes, afterDefinition, derives};
   while (pos < tokens.length) {
     const docs: string[] = [];
     while (peek()?.startsWith("//")) docs.push(tokens[pos++]);
@@ -5694,7 +5739,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   items.push(...after);
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
   // A runtime import also supplies the matching type in TypeScript.
-  for (const name of ["Vec","str","i32","f32","f64"]) if (imports.has(name)) imports.delete("type "+name);
+  for (const name of ["Vec","str","i32","f32","f64","bool","Option","Tag"]) if (imports.has(name)) imports.delete("type "+name);
   for (const item of imports){
     const id=item.replace(/^type /,"");
     if(id==="str")prelude.delete("type str = string;");

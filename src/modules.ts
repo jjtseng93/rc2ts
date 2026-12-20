@@ -7,6 +7,7 @@ import {callbackTemplate,macroPathContexts,namedRules,type MacroContext} from ".
 import {fileImportContexts,importKeyword,tokenImportContext,pathIdentifier,retainsFunctionScope,leadingSeparator,definingMacroCall,expandedPatternPaths,expandedBlockTypes,importPosition,localEnumAt,pathContext,positionedPath,attributeInputContext,qualifiedMember,tokenPathContext} from "./path-context";
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
+import {enumImplStart} from "./enum-methods";
 import {declaration,recordDeclarations,type Declaration,type RecordScope} from "./record-index";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
@@ -235,6 +236,7 @@ type SymbolDef = {
   sliceElement?:"char"|"str";
   stringFields?:Map<string,string>;
   layout?:EnumLayout;
+  enumMethods?:boolean;
   hasConstructor?:boolean;
   parameters?:string[];
   explicitParameters?:string[];
@@ -901,7 +903,10 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (tuples && !depth && !foreign && def.parameters?.length===1 && !def.lifetimes)
           def.choice=genericChoice(tokens,end+1);
         if (tuples && !depth && !def.choice) def.layout="tuple";
-        else if (fields) def.layout=fields===def.variants.length ? "payload" : "mixed";
+        else if (fields) {
+          def.enumMethods=!tuples&&!foreign&&!depth&&brace===end+2&&enumImplStart(tokens,groupEnd(tokens,brace),name)>=0;
+          def.layout=def.enumMethods||fields===def.variants.length ? "payload" : "mixed";
+        }
       }
     }
     const start = i;
@@ -3548,6 +3553,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if (def.kind==="enum" && def.layout==="tuple") return new RegExp("^export const "+name+" = \\{","m").test(ts);
     if (def.kind==="enum" && def.layout==="mixed") return declaration("const") && declaration("type");
+    if (def.enumMethods) return declaration("const") &&
+      ts.split("\n").some(line=>line.startsWith("export class "+name+"Value extends Enum<typeof "+name+">"));
     if (def.kind==="enum" && def.layout==="payload" && def.lifetimes)
       return declaration("enum") && ts.split("\n").some(line=>line.startsWith("export type "+name+"Value<"));
     return declaration(def.kind);
@@ -4520,6 +4527,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           return;
         }
         const alias = variant ? enumBinding(spec,name) : local;
+        // A private type-only use can keep the original local spelling.
+        // The discriminant object remains available to value imports.
+        if(directives.receiverTypes?.has(rustName)){
+          if(!enumAlias||!item.def.enumMethods||vis||payload||!directives.typeUses?.has(rustName)||
+             directives.valueUses?.has(rustName)||!ts||item.via!==item.def.owner||!hasExport(ts,item.def))
+            throw SyntaxError("無法確認列舉接收者型別 "+rustName);
+          for(const method of directives.fieldReads?.get(rustName)??[]){
+            const fn=inherentFunction(scope,item,method,true);
+            if(fn?.arity!==1||fn.def.owner!==item.def.owner)
+              throw SyntaxError("無法確認列舉方法 "+rustName+"::"+method);
+          }
+          const group=groups.get(spec)??[];
+          group.push("type "+name+"Value as "+local);
+          groups.set(spec,group);
+          (directives.compositeImports??=new Set()).add(spec);
+          return;
+        }
         const binding = (typeOnly ? "type " : "") + name + (alias === name ? "" : " as " + alias);
         const direct=directExports.has(item);
         if (typeOnly && item.def.compositeAlias && !direct)
@@ -7979,7 +8003,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           !(aliases && managed && item.def.owner.file!==scope.file && (scalarEnum(item.def) || indexEnum(item.def))) &&
           (item.via.file===scope.file || load(item.via.file)===undefined) &&
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
-      return item?.variant ? undefined : item?.def.layout;
+      return item?.variant ? undefined : item?.def.enumMethods?"methods":item?.def.layout;
     };
     if (aliases && managed) resolveItems.enumPattern=(path,uses)=>{
       const scope=scopeAt([]);
