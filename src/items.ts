@@ -22,6 +22,7 @@ import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
 import { integerText } from "./package-constants";
+import {decodeRustString} from "./unescape";
 import { literalArms, unitEnum } from "./unit-enum";
 import { scalarBlock, scalarName, scalarSignature, type ScalarSignature } from "./scalar-block";
 import { stringItemEnd, constSliceElement, configuredItems, groupEnd, hostCfg, identifierName, identifierToken, rustTokens, tsName } from "./rust";
@@ -509,15 +510,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   let partialSignature = false;
   // A slice only has a representation behind a borrow or an owning
   // pointer. Arrays carry their length even inside another type.
-  function arrayType(slice:boolean){
+  function arrayType(slice:boolean,shape?:{lengths:number[];scalar:string}):string{
     expect("[");
     compositeDepth++;
-    const element=type();
+    const start=pos,nested=shape&&peek()==="[";
+    const element=nested ? arrayType(false,shape) : type();
+    if(shape&&!nested){
+      if(pos!==start+1)throw SyntaxError("預期純量陣列元素");
+      shape.scalar=tokens[start];
+    }
     compositeDepth--;
     if(slice&&take("]"))return element.startsWith("readonly ") ? "readonly ("+element+")[]" : "readonly "+element+"[]";
     expect(";");
     const length=integerText(peek(),"usize");
     if(!length)throw SyntaxError("陣列長度需要可精確表示的 usize 常數");
+    shape?.lengths.push(Number(length.replaceAll("_","")));
     pos++;
     expect("]");
     if(bindings.has("Fixed")||typeParams.has("Fixed")||importedTypeName("Fixed"))
@@ -2207,10 +2214,65 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (textItem) return textItem;
     const name=ident();
     expect(":");
+    if (peek()==="[") return fixedItem(name);
     const ty=type();
     if (bindings.has("Object") || !/^readonly \w+\[\]$/.test(ty)) throw new SyntaxError("需要不可變的靜態切片 "+name);
     expect("=");
     const value=staticValue(ty,"");
+    expect(";");
+    return "export const "+name+": "+ty+" = "+value+";";
+  }
+
+  // arrayType checks the type and records its imports. Check the literal
+  // against each dimension before emitting a deeply immutable value.
+  function fixedItem(name:string) {
+    const shape={lengths:[] as number[],scalar:""};
+    const ty=arrayType(false,shape),{lengths,scalar}=shape;
+    lengths.reverse();
+    if(bindings.has(scalar)||importedTypeName(scalar)||bindings.has("Object")||
+       !/^(?:u(?:8|16|32|64|size)|i(?:8|16|32)|bool|char)$/.test(scalar))
+      throw SyntaxError("不支援的陣列元素型別 "+scalar);
+    function element(){
+      if(scalar==="char"){
+        const value=decodeRustString(character().slice(1,-1));
+        if([...value].length!==1)throw SyntaxError("預期單一 Unicode 純量值");
+        return JSON.stringify(value);
+      }
+      if(scalar==="bool"){
+        if(peek()!=="true"&&peek()!=="false")throw SyntaxError("預期布林值");
+        return tokens[pos++];
+      }
+      const signed=scalar.startsWith("i"),negative=signed&&take("-");
+      const token=tokens[pos++];
+      const raw=signed&&token?.endsWith(scalar)?token.slice(0,-scalar.length):token;
+      const value=integerText(raw,signed?undefined:scalar);
+      if(value===undefined||signed&&(Number(value.replaceAll("_",""))>=2**(Number(scalar.slice(1))-1)+Number(negative)))
+        throw SyntaxError("陣列常數超出型別範圍 "+scalar);
+      return (negative&&Number(value.replaceAll("_",""))!==0?"-":"")+value;
+    }
+    function array(level:number,indent:string):string{
+      expect("[");
+      const inner=indent+"    ",leaf=level+1===lengths.length,lines:string[]=[];
+      let count=0,multiline=!leaf;
+      while(true){
+        const before=comments(inner);
+        lines.push(...before);
+        multiline ||= before.length>0;
+        if(take("]"))break;
+        const value=leaf?element():array(level+1,inner);
+        const after=comments(inner);
+        multiline ||= after.length>0;
+        count++;
+        const comma=take(",");
+        lines.push(inner+value+(comma?",":""),...after);
+        if(!comma){expect("]");break;}
+      }
+      if(count!==lengths[level])throw SyntaxError("陣列長度不符 "+name+"，預期 "+lengths[level]+"，讀到 "+count);
+      const body=multiline?"\n"+lines.join("\n")+"\n"+indent:lines.map(l=>l.trimStart()).join(" ");
+      return "Object.freeze(["+body+"] as const)";
+    }
+    expect("=");
+    const value=array(0,"");
     expect(";");
     return "export const "+name+": "+ty+" = "+value+";";
   }
@@ -2220,6 +2282,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (textItem) return textItem;
     const name=ident();
     expect(":");
+    if (peek()==="[") return fixedItem(name);
     const hadStr=imports.has("str");
     const start=pos;
     const scalar=type();
@@ -5346,7 +5409,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       expect("]");
       docs.push(`// #[derive(${traits.join(", ")})]`,...comments(""));
     }
-    if (peek()==="static" && stringItemEnd(tokens,pos)) {
+    if (peek()==="static" && (stringItemEnd(tokens,pos) || tokens[pos+2]===":" && tokens[pos+3]==="[")) {
       pos++;
       privateConstants=true;
       items.push([...docs,staticItem().replace(/^export /,"")].join("\n"));
