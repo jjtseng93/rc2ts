@@ -4,6 +4,7 @@ import {join} from "node:path";
 import {importRules} from "../src/macro-imports";
 import {moduleIndex} from "../src/modules";
 import {catalogInput,catalogRules,pairedSlice} from "../src/record-catalog";
+import {callbacks,visitGroups} from "../src/record-callbacks";
 import {declaration} from "../src/record-index";
 import {emptyEnum,enumRule,literalKeys,receiverMatch,shape,type Macro} from "../src/record-repetitions";
 import {groupEnd,rustTokens as t} from "../src/rust";
@@ -133,4 +134,73 @@ test("bindings follow the macro and its template when names change, and changed 
     const input=second.input.map(word=>word===before?after:word);
     expect(()=>catalogInput(scope,first,{...second,input},"error")).toThrow();
   }
+});
+
+test("local receiver macros preserve every callback, including combined and repeated groups",()=>{
+  const totals=[0,0,0,0];
+  const plans=new Map<string,Map<string,string[]>>();
+  for(const file of readdirSync(dir)){
+    if(!file.endsWith(".rs")||["mod.rs","amdgpu.rs"].includes(file))continue;
+    const {scope,first,second}=catalog(file);
+    const row=scope.source().tokens;
+    const at=row.indexOf("overlapping_regs");
+    if(at<0)continue;
+    const {item,entries}=catalogInput(scope,first,second,"error");
+    const program=callbacks(row.slice(at-1,groupEnd(row,row.indexOf("{",at))),item,entries.map(e=>e.id));
+    const replay=new Map<string,string[]>();
+    for(const {positions,rows} of visitGroups(program)){
+      for(const keys of rows){
+        for(const [i,key] of keys.entries())replay.set(key,positions[i].map(j=>keys[j]));
+      }
+    }
+    for(const [key,visits] of program.visits){
+      expect(replay.get(key)??[key]).toEqual(visits);
+      totals[3]+=visits.length;
+    }
+    plans.set(file,program.visits);
+    totals[0]++;
+    totals[1]+=program.passes.length;
+    totals[2]+=entries.length;
+  }
+  expect(totals).toEqual([10,11,941,2081]);
+  expect(plans.get("x86.rs")!.get("al")).toEqual(["ax","al"]);
+  expect(plans.get("bpf.rs")!.get("w3")).toEqual(["w3","r3"]);
+  expect(plans.get("hexagon.rs")!.get("v31_30")).toEqual(["v31_30","v31","v30"]);
+  expect(plans.get("s390x.rs")!.get("f2")).toEqual(["v2","f2"]);
+});
+
+test("multiple callback invocations compose in source order and unsupported effects cannot disappear",()=>{
+  const source=`fn 相關(self, mut 記錄: impl FnMut(顏色)) {
+    記錄(self);
+    macro_rules! 關係 {
+      ($($a:ident : $b:ident),*) => {
+        match self {
+          $(Self::$a => { 記錄(Self::$b); 記錄(Self::$b); }
+            Self::$b => 記錄(Self::$a),)*
+          _ => {}
+        }
+      }
+    }
+    關係!{ 紅:綠 }
+    關係!{ 藍:黃 }
+  }`;
+  const check=(s:string)=>callbacks(t(s),"顏色",["紅","綠","藍","黃","白"]);
+  const p=check(source);
+  expect(p.visits.get("紅")).toEqual(["紅","綠","綠"]);
+  expect(p.visits.get("黃")).toEqual(["黃","藍"]);
+  expect(p.visits.get("白")).toEqual(["白"]);
+  expect(visitGroups(p)).toEqual([{positions:[[0,1,1],[1,0]],rows:[["紅","綠"],["藍","黃"]]}]);
+  const overlap=check(source.replace("藍:黃","紅:黃"));
+  expect(overlap.visits.get("紅")).toEqual(["紅","綠","綠","黃","黃"]);
+  expect(()=>visitGroups(overlap)).toThrow("cross-row");
+  const repeated=check(source.replace("藍:黃","紅:綠"));
+  expect(()=>visitGroups(repeated)).toThrow("repeated");
+  const cross=check(source.replace("記錄(Self::$a)","記錄(Self::白)"));
+  expect(()=>visitGroups(cross)).toThrow("cross-row");
+  for(const [before,after] of [
+    ["mut 記錄","記錄"],["FnMut","FnOnce"],["顏色","別的"],["記錄(self);","記錄(self)"],
+    ["記錄(self);","記錄(self); observe();"],["記錄(Self::$a)","skip(Self::$a)"],
+    ["紅:綠","紅:紅"],["藍:黃","藍:紫"],["_ => {}",""],["match self","match other"],
+    ["記錄(Self::$a)","記錄(Self::紫)"],["關係!{ 藍:黃 }","別的!{}"],
+  ])expect(()=>check(source.replace(before,after))).toThrow();
 });
