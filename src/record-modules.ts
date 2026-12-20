@@ -5,6 +5,7 @@ import {ref,RecordSchema,type Definition,type Ref} from "./record-schema";
 import type {RecordIndex,RecordScope,RecordBinding} from "./record-index";
 import {stringToken,type Expression} from "./record-code";
 import {memberName} from "./record-fields";
+import {factory} from "./record-factories";
 import {checkSimilarity} from "./similarity";
 import {tsName} from "./rust";
 import type {Use} from "./use";
@@ -44,6 +45,7 @@ class Client extends RecordFunctions{
   private links=new Map<RecordScope,string>();
   private direct=new Set<RecordScope>();
   private references=new Set<string>();
+  private projected=new Map<RecordScope,{group:Projection;fn:FunctionItem}>();
   constructor(readonly ctx:RecordIndex,readonly family:Family,readonly uses:Use[]){
     super(family.schema.fork(),ctx.scope,ctx.env);
     this.methods=family.methods;
@@ -51,8 +53,6 @@ class Client extends RecordFunctions{
   name(def:Definition,value=true,local=def.name){
     const namespace=this.links.get(def.owner);
     if(namespace)return namespace+"."+def.name;
-    if(def.owner!==this.scope&&this.schema.modules.get(this.scope)?.has(local))
-      local=tsName(def.owner.id.split("::").at(-1)!+"_"+local);
     return super.name(def,value,local);
   }
   invoke(path:Row,args:Row[],call:boolean,expected?:Ref):Expression{
@@ -67,6 +67,17 @@ class Client extends RecordFunctions{
     const decl=b.owner.source().items.get(b.name);
     if(!decl||!this.scope.accessible(b.owner,decl.vis))throw SyntaxError("inaccessible function "+b.name);
     const translated=this.ctx.load(b.owner);
+    if(translated===undefined&&path.length===1){
+      const provider=this.projected.get(b.owner)??factory(this.schema,b,decl,this.env,scope=>{
+        const spec=this.family.full.get(scope)??this.family.groups.get(scope)?.spec;
+        if(!spec)throw SyntaxError("missing factory dependency "+scope.id);
+        return spec;
+      });
+      if(provider?.fn.name===b.name){
+        this.projected.set(b.owner,provider);
+        return this.call(provider.fn,this.use(tsName(b.name),true,b.owner,tsName(path[0])),args);
+      }
+    }
     if(!translated?.includes("export function "+tsName(b.name)+"("))throw SyntaxError("untranslated function "+b.owner.id+"::"+b.name);
     for(const [name,item] of b.owner.source().items){
       if(item.row[item.start]==="enum"&&translated.includes("export enum "+name+" {")&&
@@ -108,10 +119,11 @@ class Client extends RecordFunctions{
         target.scope=binding.via;
     }
     const imports=renderImports(this.imports,s=>{
-      const spec=this.direct.has(s)?ctx.link(s):f.full.get(s)??f.groups.get(s)?.spec;
+      const group=this.projected.get(s)?.group??f.groups.get(s);
+      const spec=this.direct.has(s)?ctx.link(s):f.full.get(s)??group?.spec;
       if(!spec)throw SyntaxError("missing provider "+s.id);
       if(s.id.split("::")[0]===this.scope.id.split("::")[0]){
-        const relative=ctx.relative(s,f.groups.get(s)?.key);
+        const relative=ctx.relative(s,group?.key);
         if(relative.length<spec.length)return relative;
       }
       return spec;
@@ -125,6 +137,7 @@ class Client extends RecordFunctions{
     }
     for(const scope of f.full.keys())ctx.link(scope);
     for(const g of f.groups.values())ctx.provide(g.scope,g.key,g.ts);
+    for(const {group:g} of this.projected.values())ctx.provide(g.scope,g.key,g.ts);
     return imports;
   }
 }

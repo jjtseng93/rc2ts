@@ -677,3 +677,116 @@ test("QNX linker paths use the current runtime environment, including empty valu
     else Bun.env.QNX_TARGET=previous;
   }
 });
+
+test("projected record factories follow reachable methods, shared borrows and Rust shadowing",async()=>{
+  const lib=`pub struct Description {
+    pub allow_foreign_language: bool,
+    pub accept_online_reservations: bool,
+    pub require_payment_on_pickup: bool,
+    pub reserve_child_seats: bool,
+    pub display_departure_time: bool,
+    pub collect_contact_information: bool,
+    pub support_credit_cards: bool,
+  }
+  mod station;
+  mod orders;`;
+  const station=`use crate::Description;
+    #[derive(Clone, Copy, PartialEq)]
+    pub enum Destination { Mountain, Coast, City }
+    impl Destination {
+        fn arrival(self) -> &'static str {
+            match self {
+                Self::Mountain => "山 ⛰️",
+                Self::Coast => "海 🌊",
+                Self::City => "城 🏯",
+            }
+        }
+        fn unrelated(self) { unimplemented!() }
+    }
+    fn weekend_only(destination: &Destination) -> bool {
+        if *destination == Destination::Mountain { true } else { false }
+    }
+    pub fn ticket(destination: Destination) -> (Description, &'static str) {
+        let weekend_only = weekend_only(&destination);
+        let destination = destination.arrival();
+        let description = Description {
+            allow_foreign_language: true,
+            accept_online_reservations: true,
+            require_payment_on_pickup: false,
+            reserve_child_seats: true,
+            display_departure_time: weekend_only,
+            collect_contact_information: false,
+            support_credit_cards: true,
+        };
+        (description, destination)
+    }
+    fn excluded() -> usize { unimplemented!() }`;
+  const orders="use crate::station::{Destination, ticket};";
+  const project=(body:string)=>indexed(lib,{station:body,orders},async(m,path)=>{
+    const file=path("orders"),ctx=m.resolver(file,m.target(file),()=>undefined,true).recordIndex!();
+    const schema=new RecordSchema(),binding=ctx.scope.find(["ticket"])!;
+    schema.connect(binding.owner.find(["Description"])!);
+    schema.sealed=true;
+    const {factory}=await import("../src/record-factories");
+    return factory(schema.fork(),binding,binding.owner.source().items.get("ticket")!,ctx.env,()=>"cart/@Description")!.group;
+  });
+  const {source,ts}=await project(station);
+  expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.60);
+  expect(source).not.toContain("unimplemented");
+  expect(ts).toContain("DestinationImpl.arrival(destination)");
+  expect(ts).toContain("v0: description, v1: $destination");
+  const entry='\nfor(const d of [Destination.Mountain, Destination.Coast]){const x=ticket(d);console.log(x.v0.display_departure_time,x.v1)}';
+  const exec=Bun.spawnSync([process.execPath,"-"],{stdin:Buffer.from(ts+entry)});
+  expect(exec.stderr.toString()).toBe("");
+  expect(exec.stdout.toString()).toBe("true 山 ⛰️\nfalse 海 🌊\n");
+  await expect(project(station.replace("weekend_only(&destination)","weekend_only(destination)"))).rejects.toThrow("reference");
+  await expect(project(station.replace("Clone, Copy,","Clone,"))).rejects.toThrow("copyable");
+  await expect(project(station.replace(", PartialEq",""))).rejects.toThrow("equality");
+  await expect(project(station.replace("destination.arrival()","destination.unrelated()"))).rejects.toThrow();
+  await expect(project(station.replace("Self::City","Self::Coast"))).rejects.toThrow("duplicate");
+});
+
+test("all Apple target callers retain LLVM names, overrides and environment-dependent defaults",async()=>{
+  const {Arch,Os,Env,RustcAbi,FloatAbi,StackProbeType}=await import("../output/rustc_target/src/spec/mod.Target");
+  const apple=await import("../output/rustc_target/src/spec/base/apple/mod.base");
+  const rows=[
+    ["aarch64_apple_darwin","arm64-apple-macosx","apple-m1"],
+    ["aarch64_apple_ios","arm64-apple-ios","apple-a7"],
+    ["aarch64_apple_ios_macabi","arm64-apple-ios-macabi","apple-a12"],
+    ["aarch64_apple_ios_sim","arm64-apple-ios-simulator","apple-a12"],
+    ["aarch64_apple_tvos","arm64-apple-tvos","apple-a7"],
+    ["aarch64_apple_tvos_sim","arm64-apple-tvos-simulator","apple-a12"],
+    ["aarch64_apple_visionos","arm64-apple-xros","apple-a7"],
+    ["aarch64_apple_visionos_sim","arm64-apple-xros-simulator","apple-a12"],
+    ["aarch64_apple_watchos","arm64-apple-watchos","apple-a7"],
+    ["aarch64_apple_watchos_sim","arm64-apple-watchos-simulator","apple-a12"],
+    ["arm64_32_apple_watchos","arm64_32-apple-watchos","apple-s4"],
+    ["arm64e_apple_darwin","arm64e-apple-macosx","apple-m1"],
+    ["arm64e_apple_ios","arm64e-apple-ios","apple-a12"],
+    ["arm64e_apple_tvos","arm64e-apple-tvos","apple-a12"],
+    ["armv7k_apple_watchos","armv7k-apple-watchos","cortex-a8"],
+    ["armv7s_apple_ios","armv7s-apple-ios","swift"],
+    ["i386_apple_ios","i386-apple-ios-simulator","penryn"],
+    ["i686_apple_darwin","i686-apple-macosx","penryn"],
+    ["x86_64_apple_darwin","x86_64-apple-macosx","penryn"],
+    ["x86_64_apple_ios","x86_64-apple-ios-simulator","penryn"],
+    ["x86_64_apple_ios_macabi","x86_64-apple-ios-macabi","penryn"],
+    ["x86_64_apple_tvos","x86_64-apple-tvos-simulator","penryn"],
+    ["x86_64_apple_watchos_sim","x86_64-apple-watchos-simulator","penryn"],
+    ["x86_64h_apple_darwin","x86_64h-apple-macosx","core-avx2"],
+  ];
+  for(const [name,llvm,cpu] of rows){
+    const {target}=await import("../output/rustc_target/src/spec/targets/"+name+".ts");
+    const {arch,options,llvm_target}=target();
+    expect(llvm_target).toBe(llvm);
+    expect(options.cpu).toBe(cpu);
+    expect(options.env).toBe(llvm.endsWith("-macabi")?Env.MacAbi:llvm.endsWith("-simulator")?Env.Sim:Env.Unspecified);
+    expect(options.llvm_floatabi).toBe(arch===Arch.Arm?FloatAbi.Hard:null);
+    expect(options.stack_probes).toBe(arch===Arch.Arm?StackProbeType.None:StackProbeType.Inline);
+    expect(options.rustc_abi).toBe(arch===Arch.X86?RustcAbi.X86Sse2:null);
+    expect(options.link_env).toEqual([["ZERO_AR_DATE","1"]]);
+    expect(options.link_env_remove).toEqual(options.os===Os.MacOs?
+      ["IPHONEOS_DEPLOYMENT_TARGET","TVOS_DEPLOYMENT_TARGET","XROS_DEPLOYMENT_TARGET"]:["MACOSX_DEPLOYMENT_TARGET"]);
+  }
+  expect(()=>apple.base(Os.Linux,apple.Arch.I386,apple.TargetEnv.Normal)).toThrow("non-Apple platform");
+});

@@ -1,5 +1,5 @@
 import {parts,type Row} from "./item-syntax";
-import {indent} from "./record-code";
+import {indent,stringToken} from "./record-code";
 import {memberName,pathAt} from "./record-fields";
 import type {RecordFunctions} from "./record-functions";
 import {derives,orderedKey,ref,sameType,underlying,type Payload} from "./record-schema";
@@ -30,12 +30,16 @@ export function equalityAssertion(code:RecordFunctions,row:Row){
   if(row[2]!=="("||groupEnd(row,2)!==row.length||!code.scope.prelude("assert_eq"))
     throw SyntaxError("unverified equality macro");
   const args=parts(row.slice(3,-1),true);
-  if(args.length!==2)throw SyntaxError("unsupported assertion operands");
-  const left=code.expr(args[0]),right=code.expr(args[1],left.type);
+  if(args.length!==2&&args.length!==3)throw SyntaxError("unsupported assertion operands");
+  const message=args[2]?.length===1?stringToken(args[2][0]):undefined;
+  if(args.length===3&&(message===undefined||/[{}]/.test(message)))throw SyntaxError("expected plain assertion message");
+  const left=code.expr(args[0]);
+  const string=sameType(underlying(left.type),ref("Cow",[ref("str")]))||sameType(left.type,ref("str"));
+  const right=code.expr(args[1],string?ref("str"):left.type);
   const def=underlying(left.type).def;
-  if(!def?.choices||!derives(def,"PartialEq")||[...def.choices.values()].some(v=>v.tuple||v.fields))
+  if(!string&&(!def?.choices||!derives(def,"PartialEq")||[...def.choices.values()].some(v=>v.tuple||v.fields)))
     throw SyntaxError("expected unit enum equality");
-  return code.use("assert_eq",true)+"("+left.code+", "+right.code+");";
+  return code.use("assert_eq",true)+"("+left.code+", "+right.code+(message===undefined?"":", "+JSON.stringify(message))+");";
 }
 
 type Pattern={variant:Payload;tag:number;bindings:string[]};

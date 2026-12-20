@@ -23,10 +23,18 @@ export function builtin(b:RecordBinding){
   return b.external&&containers.get(b.external);
 }
 export function ref(name:string,args:Ref[]=[],def?:Definition):Ref{return {name,args,def};}
+// Bun infers one element type for destructured arrays. A tuple containing
+// records needs separate slots so primitive siblings cannot enter a record
+// method or field access. Use the same layout for types, values and patterns.
+export function tupleText(t:Ref,items:string[]){
+  if(t.name!=="()"||items.length!==t.args.length)throw SyntaxError("invalid tuple layout");
+  return t.args.some(arg=>underlying(arg).def?.fields)?
+    "{ "+items.map((item,i)=>"v"+i+": "+item).join(", ")+" }":"["+items.join(", ")+"]";
+}
 export function typeText(t:Ref):string{
   if(t.name==="[]")return "readonly "+typeText(t.args[0])+"[]";
+  if(t.name==="()")return tupleText(t,t.args.map(typeText));
   const args=t.args.map(typeText).join(", ");
-  if(t.name==="()")return "["+args+"]";
   return t.name+(args?"<"+args+">":"");
 }
 export function underlying(t:Ref):Ref{

@@ -6,7 +6,7 @@ import type {Row} from "./item-syntax";
 
 export type RecordBinding={
   name:string;kind:string;owner:RecordScope;via:RecordScope;external?:string;
-  expanded?:Row;flags?:{source:string;ts:string;members:Set<string>};
+  expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>};
 };
 export type RecordScope={
   id:string;file:string;local:boolean;

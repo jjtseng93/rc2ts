@@ -3,7 +3,7 @@ import {attributeComment,metadataAttribute} from "./item-attributes";
 import {RecordCode,indent,stringToken,type Expression,type Local} from "./record-code";
 import {attributes,type RecordScope} from "./record-index";
 import {memberName,pathAt} from "./record-fields";
-import {builtin,derives,enumAttribute,type Ref,ref,RecordSchema,underlying,sameType,type Definition} from "./record-schema";
+import {builtin,derives,enumAttribute,type Ref,ref,RecordSchema,tupleText,underlying,sameType,type Definition} from "./record-schema";
 import {groupEnd,identifierToken,itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives,type Visibility} from "./use";
 import {entryClosure,matchStatement,equalityAssertion} from "./record-patterns";
@@ -15,7 +15,7 @@ import {capturedFormat,environmentFallback} from "./record-strings";
 export type FunctionItem={
   scope:RecordScope;
   name:string;vis:Visibility;receiver?:Definition;
-  params:{name:string;type:Ref;mutable:boolean;borrow?:boolean;iterator?:boolean}[];
+  params:{name:string;type:Ref;mutable:boolean;borrow?:boolean;shared?:boolean;iterator?:boolean}[];
   result:Ref;body:Row;source:Row;
 };
 
@@ -24,7 +24,9 @@ export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:nu
   if(!fn||fn.generics.length||fn.predicates.length||row[fn.body]!=="{"||groupEnd(row,fn.body)!==row.length)
     throw SyntaxError("unsupported record function signature");
   const receiver=self&&fn.params[0]?.join(" ")==="& mut self"?self:undefined;
-  const params=fn.params.slice(receiver?1:0).map(p=>{
+  const params=fn.params.slice(receiver?1:0).map((p,i)=>{
+    if(i===0&&self?.choices&&p.length===1&&p[0]==="self")
+      return {name:"self",type:ref(self.name,[],self),mutable:false};
     const param=parameter(p);
     if(!param)throw SyntaxError("unsupported record parameter");
     const t=param.type;
@@ -32,6 +34,11 @@ export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:nu
       const type=schema.type(scope,t.slice(2));
       if(underlying(type).name!=="BTreeMap")throw SyntaxError("unsupported mutable parameter "+param.name);
       return {...param,type,borrow:true};
+    }
+    if(t[0]==="&"&&!["[","str","'"].includes(t[1])){
+      const type=schema.type(scope,t.slice(1));
+      if(!underlying(type).def?.choices)throw SyntaxError("expected shared enum parameter");
+      return {...param,type,shared:true};
     }
     if(t.slice(0,5).join(" ")==="impl Iterator < Item ="&&t.slice(-3).join(" ")==="> + Clone"&&
         close(t,2)===t.length-3&&scope.prelude("Iterator")&&scope.prelude("Clone")){
@@ -144,6 +151,11 @@ export class RecordFunctions extends RecordCode{
     const borrowed=new Set<string>();
     const values=args.map((arg,i)=>{
       const p=fn.params[i];
+      if(p.shared){
+        if(arg[0]==="&")return this.expr(arg.slice(1),p.type).code;
+        if(arg.length!==1||!this.locals.get(arg[0])?.shared)throw SyntaxError("expected immutable reference for "+p.name);
+        return this.expr(arg,p.type).code;
+      }
       if(p.borrow){
         const explicit=arg[0]==="&"&&arg[1]==="mut";
         const value=this.place(explicit?arg.slice(2):arg);
@@ -182,7 +194,7 @@ export class RecordFunctions extends RecordCode{
     const params=fn.params.map(p=>{
       const code=tsName(p.name);
       if(this.locals.has(p.name))throw SyntaxError("duplicate argument "+p.name);
-      this.locals.set(p.name,{type:p.type,code,mutable:p.mutable,borrow:p.borrow,iterator:p.iterator});
+      this.locals.set(p.name,{type:p.type,code,mutable:p.mutable,borrow:p.borrow,shared:p.shared,iterator:p.iterator});
       return code+": "+this.type(p.type);
     });
     if(arrow&&infer&&method){
@@ -252,13 +264,22 @@ export class RecordFunctions extends RecordCode{
     if(row[0]==="let"&&row[1]==="(")return this.bindTuple(row);
     if(row[0]==="let"){
       const mutable=row[1]==="mut",start=mutable?2:1;
-      const key=memberName(row[start]),id=tsName(key),eq=row.indexOf("=");
-      if(this.locals.has(key)||this.macros.has(key)||this.functions.has(key)&&this.plainCalls.has(key)||
+      const key=memberName(row[start]),eq=row.indexOf("=");
+      // A Rust let sees the outer name throughout its initializer. Keep
+      // that name visible until the right hand side has been translated.
+      let id=tsName(key);
+      const previous=this.locals.get(key);
+      if(previous||this.plainCalls.has(key)&&(this.functions.has(key)||this.schema.find(this.scope,[key])?.kind==="fn")){
+        if(previous?.borrow||previous?.iterator||previous?.input||this.constants.has(key))
+          throw SyntaxError("unsupported shadowed binding "+key);
+        id="$"+(previous?.code??id);
+      }
+      if(this.macros.has(key)||
           eq<start+1||eq>start+1&&row[start+1]!==":")
         throw SyntaxError("unsupported local binding "+key);
       const annotation=row.slice(start+2,eq),rhs=row.slice(eq+1);
-      if(annotation.join("")==="&[_]"&&rhs[0]==="match")return this.sliceMatch(rhs,key,mutable);
-      if(mutable&&!annotation.length&&rhs[0]==="|")return entryClosure(this,key,rhs);
+      if(annotation.join("")==="&[_]"&&rhs[0]==="match"&&id===tsName(key))return this.sliceMatch(rhs,key,mutable);
+      if(mutable&&!annotation.length&&rhs[0]==="|"&&id===tsName(key))return entryClosure(this,key,rhs);
       const declared=annotation.length?this.schema.type(this.scope,annotation):undefined;
       const value=this.expr(rhs,declared);
       if(value.type.name==="void")throw SyntaxError("unsupported unit binding");
@@ -329,7 +350,7 @@ export class RecordFunctions extends RecordCode{
     // A function returning a declared tuple already supplies the context.
     const literal=row[end+1]==="match"||row[end+1]==="(";
     const annotation=literal&&tuple.args.some(t=>!sameType(t,tuple.args[0]))?": "+this.type(tuple):"";
-    return (mutable?"let ":"const ")+"["+ids.join(", ")+"]"+annotation+" = "+value.code+";";
+    return (mutable?"let ":"const ")+tupleText(tuple,ids)+annotation+" = "+value.code+";";
   }
   private extendValues(row:Row,local:Local){
     const map=underlying(local.type),vector=map.name==="BTreeMap"&&underlying(map.args[1]);
@@ -421,10 +442,11 @@ export class RecordFunctions extends RecordCode{
       return code;
     });
     const target=map?ref("()",output.args):output.args[0];
-    const value=this.expr(closure.slice(close+1),target);
+    const body=closure.slice(close+1);
+    const value=map?this.entryPair(body,output.args):this.expr(body,target).code;
     this.locals=prev;
-    const param=tuple?"(["+names.join(", ")+"])":names[0];
-    const callback=param+" => "+value.code;
+    const param=tuple?"("+tupleText(element,names)+")":names[0];
+    const callback=param+" => "+value;
     const mapped=!map&&sameType(element,ref("str"))&&sameType(target,ref("Cow",[ref("str")]))?
       "Array.from("+input.code+", "+callback+")":input.code+".map("+callback+")";
     return {code:map?this.use("BTreeMap",true)+".collect("+mapped+")":mapped,type};
@@ -462,9 +484,10 @@ export class RecordFunctions extends RecordCode{
       const value=this.collection(row,expected);
       if(value)return value;
     }
-    if(expected&&row.length===2&&row[0]==="*"){
+    if(row.length===2&&row[0]==="*"){
       const local=this.locals.get(row[1]);
-      if(local&&sameType(local.type,expected)&&(local.type.name==="str"||local.type.def?.choices))return local;
+      if(local?.shared&&(!expected||sameType(local.type,expected)))return local;
+      if(local&&expected&&sameType(local.type,expected)&&(local.type.name==="str"||local.type.def?.choices))return local;
     }
     if(expected&&row[0]==="("&&row.slice(groupEnd(row,0)).join("")===".into()"&&
         sameType(expected,ref("Cow",[ref("str")]))){

@@ -2,14 +2,14 @@ import {parts,type Row} from "./item-syntax";
 import {integerText} from "./package-constants";
 import {pathAt,memberName} from "./record-fields";
 import {type RecordScope} from "./record-index";
-import {builtin,orderedKey,ref,sameType,scalar,typeText,underlying,RecordSchema,type Ref,type Definition} from "./record-schema";
+import {builtin,derives,orderedKey,ref,sameType,scalar,tupleText,typeText,underlying,RecordSchema,type Ref,type Definition} from "./record-schema";
 import {recordInitializer} from "./record-syntax";
 import {groupEnd,tsName} from "./rust";
 import {decodeRustString} from "./unescape";
 import {importRules} from "./macro-imports";
 
 export type Expression={code:string;type:Ref;literal?:string};
-export type Local=Expression&{mutable?:boolean;borrow?:boolean;iterator?:boolean;input?:Ref};
+export type Local=Expression&{mutable?:boolean;borrow?:boolean;shared?:boolean;iterator?:boolean;input?:Ref};
 export type Imports=Map<string,{id:string;scope?:RecordScope;value:boolean}>;
 export const indent=(s:string)=>s.split("\n").map(line=>"    "+line).join("\n");
 export const hasDefaults=(d:Definition)=>!!d.fields?.size&&[...d.fields.values()].every(f=>f.initial);
@@ -32,7 +32,12 @@ export class RecordCode {
     this.imports.set(name,{id,scope:owner,value:!!prior?.value||value});
     return name;
   }
-  name(def:Definition,value=true,local=def.name){return this.use(def.name,value,def.owner,local);}
+  name(def:Definition,value=true,local=def.name){
+    const scope=this.self?.owner??this.scope;
+    if(def.owner!==scope&&this.schema.modules.get(scope)?.has(local))
+      local=tsName(def.owner.id.split("::").at(-1)!+"_"+local);
+    return this.use(def.name,value,def.owner,local);
+  }
   type(t:Ref){
     const resolve=(ty:Ref):Ref=>{
       if(!ty.def&&ty.name==="String")return ref("string");
@@ -83,6 +88,17 @@ export class RecordCode {
       throw SyntaxError("expected "+typeText(expected)+", got "+typeText(result.type)+" for "+row.slice(0,5).join(" "));
     return result;
   }
+  // The native Map adapter always consumes JS entry pairs, independently
+  // of how a tuple returned from a Rust function is represented.
+  entryPair(row:Row,types:Ref[]){
+    if(types.some(t=>underlying(t).def?.fields)){
+      if(row[0]!=="("||groupEnd(row,0)!==row.length)throw SyntaxError("expected map entry tuple");
+      const fields=parts(row.slice(1,-1),true);
+      if(fields.length!==2)throw SyntaxError("expected pair in map");
+      return "["+fields.map((f,i)=>this.expr(f,types[i]).code).join(", ")+"]";
+    }
+    return this.expr(row,ref("()",types)).code;
+  }
   condition(row:Row):string{
     const check=row.at(-3);
     if(row.at(-4)==="."&&row.at(-2)==="("&&row.at(-1)===")"&&(check==="is_some"||check==="is_none")){
@@ -96,7 +112,15 @@ export class RecordCode {
         const left=this.expr(row.slice(0,i));
         const type=underlying(left.type);
         const inner=type.name==="Option"?underlying(type.args[0]):type;
-        if(!scalar.test(inner.name))throw SyntaxError("unsupported record equality "+inner.name);
+        if(!scalar.test(inner.name)){
+          // Numeric tags can be compared to a unit variant even when
+          // other variants are represented by payload objects.
+          const def=type.def,other=pathAt(row,i+1);
+          const choice=def?.choices?.get(other.path.at(-1)!);
+          if(!def||!choice||choice.tuple||choice.fields||other.end!==row.length||other.path.length<2||
+              this.binding(other.path.slice(0,-1))!==def||!def.partialEq&&!derives(def,"PartialEq"))
+            throw SyntaxError("unsupported record equality "+inner.name);
+        }
         const right=this.expr(row.slice(i+1),left.type);
         return left.code+" "+row[i]+"= "+right.code;
       }
@@ -148,10 +172,11 @@ export class RecordCode {
       const values=parts(row.slice(1,-1),true);
       if(values.length===1&&row.at(-2)!==",")return this.expr(values[0],expected);
       if(t?.name==="()"&&values.length===t.args.length)
-        return {type:t,code:"["+values.map((v,i)=>this.expr(v,t.args[i]).code).join(", ")+"]"};
+        return {type:t,code:tupleText(t,values.map((v,i)=>this.expr(v,t.args[i]).code))};
       if(!t&&values.length){
         const fields=values.map(v=>this.expr(v));
-        return {type:ref("()",fields.map(f=>f.type)),code:"["+fields.map(f=>f.code).join(", ")+"]"};
+        const type=ref("()",fields.map(f=>f.type));
+        return {type,code:tupleText(type,fields.map(f=>f.code))};
       }
     }
     if(head==="match"&&t?.name==="Option")return this.optionMatch(row,t);
@@ -206,7 +231,7 @@ export class RecordCode {
         if(out?.name!=="BTreeMap"||!orderedKey(out.args[0],true))throw SyntaxError("expected ordered map");
         const rows=args[0];
         if(rows[0]!=="["||groupEnd(rows,0)!==rows.length)throw SyntaxError("expected array of map entries");
-        const items=parts(rows.slice(1,-1),true).map(p=>this.expr(p,ref("()",out.args)).code);
+        const items=parts(rows.slice(1,-1),true).map(p=>this.entryPair(p,out.args));
         const ctor=def?this.name(def,true,local):this.use("BTreeMap",true);
         return {type:alias??out,code:ctor+".from(["+items.join(", ")+"])"};
       }

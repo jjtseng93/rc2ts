@@ -227,6 +227,7 @@ type SymbolDef = {
   enumBody?:string[];
   choice?:ReturnType<typeof genericChoice>;
   expandedEnum?:string[];
+  expandedPartialEq?:boolean;
   cowAlias?:string;
   sliceElement?:"char"|"str";
   stringFields?:Map<string,string>;
@@ -873,6 +874,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           def.enumBody=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
         if (brace===end+2 && depth>0 && vis==="pub" && !foreign && !fields) {
           def.expandedEnum=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
+          def.expandedPartialEq=derivesAt===i&&derivePaths.some(path=>path.length===1&&path[0]==="PartialEq");
           if (!def.unitOnly) def.layout="tuple";
         }
         if (tuples && !fields && !depth && !foreign && vis==="pub" && def.parameters?.length===1 && !def.lifetimes)
@@ -3143,7 +3145,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
         return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
-          expanded:def.expandedEnum,flags:flags&&{...flags,source:def.flags!.source}};
+          expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){
         return !scope.noPrelude&&scope.typePrelude!==false&&!scope.names.has(id)&&!scope.localMacros.has(id)&&

@@ -34,7 +34,7 @@ export function renderImports(imports:Imports,spec:(s:RecordScope)=>string,order
 
 // Select only real Rust bindings used by the projected declarations.
 // Do not count other members of an original use group in the source.
-function projectionUses(scope:RecordScope,imports:Imports){
+export function projectionUses(scope:RecordScope,imports:Imports){
   const lines:string[]=[],order:string[]=[];
   const reexports=new Set<string>();
   for(const row of scope.source().uses){

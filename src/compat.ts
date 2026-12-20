@@ -445,9 +445,9 @@ export function loop(body:()=>boolean|null):boolean {
   }
 }
 
-// The translator verifies either None or the same unit enum on both sides.
-export function assert_eq(value: unknown, expected: null | number): void {
-  if (value !== expected) throw new Error(expected===null?"assertion failed: expected None":"assertion failed: values differ");
+// Only None, unit variants of the same enum and strings reach this assertion.
+export function assert_eq(value: unknown, expected: null | number | string, message?: string): void {
+  if (value !== expected) throw new Error(message??(expected===null?"assertion failed: expected None":"assertion failed: values differ"));
 }
 
 export function debug_assert(condition: bool, message = "Rust debug assertion failed"): void {
