@@ -408,6 +408,14 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 針對 Rust 原文只有一次明確賦值的欄位，另比對直接寫出的 LLVM 目標、架構、指標寬度及資料配置。組合測試可找出不同呼叫端傳入多種列舉變體時才出現的問題。這裡只執行目標設定的建構函式，尚未在各平台上編譯或連結程式。覆蓋率仍以[批次驗證](#批次驗證通用規則)為準。
 
+### 核對暫存器和類別
+
+重建整樹後，執行 `bun test tests/records-repetitions.test.ts tests/records-catalog.test.ts`。前者驗證兩組巨集的輸入、展開與實際宣告一致。後者逐列比對完整輸出的主要類別、附加類別、別名、錯誤字串與反向索引，包含重複填入同一張表、呼叫失敗的寫入端，以及沒有實體暫存器的架構。
+
+[組合測試](tests/records-catalog-aot.ts)會在同一個程式中載入多個架構，依次透過具體值和外層列舉呼叫方法。單獨測試一個架構時，Bun 有時能確認方法的來源，載入另一個架構以後就無法判定。修改共用方法、回傳型別或鍵值表時，請同時比較組合測試的 JIT、Native AOT 輸出和 `--explain=json`。
+
+這組測試使用上游的資料表與轉送方法。[父模組輸出](output/rustc_target/src/asm/index.ts)僅包含已驗證的相依項目，另計片段相似度。整檔覆蓋率只計入通過的子模組。這裡的架構名稱代表資料來源，不能據此推斷指定架構的機器碼已可由 TS 版 rustc 產生。實驗過程見[成對列舉巨集](TRANSPILE.md#父模組的成對列舉巨集)。
+
 ### 核對巨集產生的資料表
 
 執行 `bun test tests/records-arrays.test.ts`。這組測試直接讀取 [accepted.rs](compiler/rustc_feature/src/accepted.rs) 和 [removed.rs](compiler/rustc_feature/src/removed.rs) 的呼叫引數，逐筆比對生成表格的名稱、版本、議題、原因和選填的 PR 編號。測試也會重算兩個整檔及 [Feature 和 to_nonzero 片段](output/rustc_feature/src/lib.Feature.to_nonzero.ts) 的相似度，比較同一個呼叫端在 JIT 和 Native AOT 下的輸出，並檢查 0 causes。另有改名、調換欄位與負例測試，見 [records.test.ts](tests/records.test.ts)。

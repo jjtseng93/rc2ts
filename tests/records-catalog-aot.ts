@@ -1,0 +1,56 @@
+import {InlineAsmArch as Arch} from "../output/rustc_target/src/asm";
+import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
+import {Msp430InlineAsmReg as P, Msp430InlineAsmRegClass as PC} from "../output/rustc_target/src/asm/msp430";
+import {CSKYInlineAsmReg as C, CSKYInlineAsmRegClass as CC} from "../output/rustc_target/src/asm/csky";
+import {WasmInlineAsmReg as W, WasmInlineAsmRegClass as WC} from "../output/rustc_target/src/asm/wasm";
+import {NvptxInlineAsmReg as N, NvptxInlineAsmRegClass as NC} from "../output/rustc_target/src/asm/nvptx";
+import {SpirVInlineAsmReg as S, SpirVInlineAsmRegClass as SC} from "../output/rustc_target/src/asm/spirv";
+import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
+import {Ok} from "../src/compat";
+
+const cpu=target(),arch=Arch.M68k,features=new Set<string>();
+const out={write_str(s:string){console.log("🦀",s);return Ok(undefined);}};
+for(const regs of [M,P,C,W,N,S]){
+  const unknown=regs.parse("錯誤☕️");
+  if(unknown.ok||unknown.error!=="unknown register")throw Error("register error");
+  console.log(regs.values.size);
+}
+
+function inspect(classes:typeof MC,arch:Arch){
+  const invalid=classes.parse("🍊");
+  if(invalid.ok)throw Error("invalid class");
+  console.log(JSON.stringify(invalid.error));
+  for(const v of classes.values.values()){
+    const b=v.variant;
+    if(v.name()!==b.name()||b.valid_modifiers(arch,false).length||b.default_modifier(arch)!==null||
+       b.suggest_modifier(arch,"I16")!==null||b.suggest_class(arch,"I32")!==null||
+       b.is_clobber_only(arch,false))throw Error("class dispatch");
+    console.log(b.name(),b.supported_types(arch,false).length);
+  }
+}
+inspect(MC,Arch.M68k);
+inspect(PC,Arch.Msp430);
+inspect(CC,Arch.CSKY);
+inspect(WC,Arch.Wasm32);
+inspect(NC,Arch.Nvptx64);
+inspect(SC,Arch.SpirV);
+
+const map=MC.regclass_map();
+M.fill_reg_map(arch,cpu.options.relocation_model,features,cpu,map);
+for(const klass of map.keys()){
+  const entries=map.get(klass)!;
+  console.log(klass.name(),entries.size);
+  for(const v of entries)if(v.name()==="d1"){
+    if(!v.validate(arch,cpu.options.relocation_model,features,cpu,true).ok)throw Error("validation");
+    console.log(v.reg_class().name());
+  }
+}
+const alias=C.parse("a0"),m=M.parse("d1"),p=P.parse("r7");
+if(!alias.ok||!m.ok||!p.ok)throw Error("register");
+console.log(alias.value.name(),m.value.reg_class().name(),p.value.variant.reg_class().name());
+alias.value.variant.emit(out,Arch.CSKY,null);
+m.value.emit(out,arch,null);
+p.value.emit(out,Arch.Msp430,null);
+const n=NC.parse("reg64");
+if(!n.ok)throw Error("type");
+console.log(n.value.supported_types(Arch.Nvptx64).length);

@@ -12,6 +12,27 @@ declare const refRegion: unique symbol;
 // A shared borrow is a read-only view. Its region is erased at runtime.
 export type ref<T,L = unknown> = T extends null|undefined ? T : Readonly<T> & { readonly [refRegion]?: L };
 export type Symbol = string;
+export namespace rustc_span {
+  export type Symbol=string;
+}
+
+// FxIndexSet preserves insertion order. Values from a data-less enum
+// are interned by their defining table before becoming Map or Set keys.
+export type FxIndexSet<T>=Set<T>;
+export namespace rustc_data_structures.fx {
+  export type FxHashMap<K,V>=Map<K,V>;
+  export type FxIndexSet<T>=Set<T>;
+  export const FxHashMap=Map;
+  export const FxIndexSet=Set;
+}
+
+type WriteResult=Result<void,Error>;
+export namespace fmt {
+  export type Result=WriteResult;
+  export interface Write {
+    write_str(value:str):Result;
+  }
+}
 // A single Bun isolate initializes each value once. If the initializer
 // throws, later dereferences must fail instead of retrying it.
 export class LazyLock<T> {
@@ -291,6 +312,12 @@ export const Vec = {
   },
 };
 export type Result<T,E> = { ok:true; value:T } | { ok:false; error:E };
+// A separate allocation site for a second concrete Ok payload. Bun AOT
+// can otherwise merge unrelated records returned from two parse methods.
+export class OkValue<T> {
+  readonly ok=true;
+  constructor(readonly value:T){}
+}
 export function Ok<T>(value:T):Result<T,never> { return {ok:true,value}; }
 export function Err<E>(error:E):Result<never,E> { return {ok:false,error}; }
 export function unwrap<T,E>(result:Result<T,E>):T {

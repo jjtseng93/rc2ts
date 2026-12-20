@@ -3,6 +3,7 @@ import {traitConstants} from "./trait-items";
 import {recordArray} from "./record-arrays";
 import {symbolTable} from "./symbol-tables";
 import {recordModule} from "./record-modules";
+import {catalogModule} from "./record-catalog-module";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
 import {instantiateFields,parameterBlock,type RecordInstance} from "./generic-functions";
@@ -151,6 +152,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if (factories) return factories;
   }
   if(!inactive&&resolveUse.recordIndex){
+    const catalog=catalogModule(tokens,resolveUse.recordIndex);
+    if(catalog)return catalog;
     const constants=traitConstants(tokens,resolveUse.recordIndex);
     if(constants)return constants;
     const values=traitValuesModule(tokens,resolveUse.recordIndex);

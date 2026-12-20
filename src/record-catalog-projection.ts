@@ -1,0 +1,170 @@
+import {catalogRules,pairedSlice} from "./record-catalog";
+import {classRule,entryRule,sliceRule} from "./record-catalog-code";
+import {type Imports,indent} from "./record-code";
+import {dispatch,enumBody} from "./record-delegates";
+import {structure,typeName,variants} from "./record-fields";
+import type {RecordIndex,RecordScope} from "./record-index";
+import {recordFamily} from "./record-modules";
+import {projectionUses} from "./record-projection";
+import {metadata,shape,type Capture,type Macro} from "./record-repetitions";
+import {checkSimilarity} from "./similarity";
+import {unitEnum} from "./unit-enum";
+
+function pairedType(scope:RecordScope,name:string){
+  const {body,source}=enumBody(scope,name);
+  const cases=variants(body);
+  const rows=[...cases.values()].map(v=>{
+    const tag=JSON.stringify(v.name);
+    if(!v.fields&&!v.tuple)return tag;
+    if(v.tuple?.length!==1||v.tuple[0].join("")!=="u64")
+      throw SyntaxError("unsupported catalogue value type "+name);
+    return "["+tag+", u64]";
+  });
+  const ts="export type "+name+" =\n    "+rows.join(" |\n    ")+";";
+  return {source,ts,cases};
+}
+
+function information(scope:RecordScope,n:Capture){
+  const decl=scope.source().items.get(n.Info);
+  const fields=decl&&structure(decl);
+  if(!decl||!fields||!metadata(decl.attrs)||decl.vis!=="pub")throw SyntaxError("missing description "+n.Info);
+  let size:string|undefined;
+  const rows=[...fields.values()].map(({name,type,vis,initial})=>{
+    if(initial||vis!=="pub")throw SyntaxError("invalid description field "+name);
+    const t=type.join("");
+    if(t==="char")return name+": char";
+    if(t==="&'staticstr")return name+": $static<str>";
+    if(type.length!==1||size)throw SyntaxError("unknown description type "+t);
+    size=typeName(t);
+    return name+": "+size;
+  });
+  if(!size)throw SyntaxError("missing description unit");
+  return {source:decl.row.join(" "),ts:"export interface "+n.Info+" {\n"+indent(rows.join(",\n"))+"\n}",size,fields};
+}
+
+function dependencies(ctx:RecordIndex,scope:RecordScope,n:Capture){
+  const target=scope.find([n.Target]),model=scope.find([n.Model]);
+  if(!target?.owner.local||target.kind!=="struct"||target.owner!==model?.owner||model.kind!=="enum"||
+      target.name!==n.Target||model.name!==n.Model||target.owner===scope||
+      scope.find(["crate",n.module,n.Target])?.owner!==target.owner||
+      scope.find(["crate",n.module,n.Model])?.owner!==model.owner)
+    throw SyntaxError("unverified input types for "+n.validate);
+  const family=recordFamily(ctx,target);
+  const main=family.groups.get(target.owner);
+  if(!main||!family.schema.modules.get(target.owner)?.has(n.Model))
+    throw SyntaxError("missing record group "+n.Target);
+  const path=ctx.relative(target.owner,main.key,!!main.directory);
+  return {
+    spec:path.length<main.spec.length?path:main.spec,
+    publish(){
+      for(const s of family.full.keys())ctx.link(s);
+      for(const g of family.groups.values())ctx.provide(g.scope,g.key,g.ts,undefined,!!g.directory);
+    }
+  };
+}
+
+function abi(scope:RecordScope,parent:RecordScope){
+  for(const site of [scope,parent]){
+    if(!site.find(["Symbol"])?.symbolType||!site.find(["rustc_span","Symbol"])?.symbolType||
+       !["char","bool","str","u64"].every(n=>site.primitive(n))||
+       !["Option","Result","None","Some","Ok","Err","unreachable"].every(n=>site.prelude(n)))
+      throw SyntaxError("unexpected symbol, scalar or prelude binding in "+site.id);
+    const table=site.find(["rustc_data_structures","fx","FxHashMap"]);
+    const order=site.find(["rustc_data_structures","fx","FxIndexSet"]);
+    const local=parent.find(["FxIndexSet"]);
+    if(table?.kind!=="type"||table.name!=="FxHashMap"||!table.owner.find(["FxHashSet"])?.hashSet||
+       order?.kind!=="type"||order.name!=="FxIndexSet"||order.owner.id!=="rustc_data_structures::fx"||
+       local?.owner!==order.owner||local.name!==order.name)
+      throw SyntaxError("unverified hash table or ordered set in "+site.id);
+    const alias=order.owner.source().items.get(order.name);
+    const set=order.owner.find(["indexmap","IndexSet"]),hasher=order.owner.find(["FxBuildHasher"]);
+    if(!alias||!shape(alias.row,"pub type FxIndexSet<@v> = indexmap::IndexSet<@v,FxBuildHasher>;")||
+       set?.kind!=="struct"||set.name!=="IndexSet"||set.owner.local||set.owner.id!=="indexmap::set"||
+       hasher?.owner!==table.owner||hasher.kind!=="struct"||hasher.name!=="FxBuildHasher")
+      throw SyntaxError("unverified ordered set alias in "+site.id);
+  }
+  if(parent.find(["Cow"])?.external!=="alloc::borrow::Cow"||
+      parent.find(["fmt","Write"])?.external!=="core::fmt::Write"||
+      parent.find(["fmt","Result"])?.external!=="core::fmt::Result")
+    throw SyntaxError("unresolved ownership or format API in "+parent.id);
+}
+
+function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
+  const parent=first.owner;
+  const {entry:n,category:g}=catalogRules(first,second);
+  n.Value=pairedSlice(slice);
+  n.label=g.name;
+  const bucket=dispatch(parent,n,true),item=dispatch(parent,n,false);
+  const allNames=[n.name,n.category,n.validate,item.methods.get("write")!.id,"classes","variant","row"];
+  if(new Set(allNames).size!==allNames.length||[...bucket.methods.values()].some(d=>d.id==="variant")||
+     new Set([g.parse,g.create,"values"]).size!==3||new Set([n.parse,n.fill,"values"]).size!==3)
+    throw SyntaxError("conflicting catalogue members");
+  if(bucket.routes.size!==item.routes.size||[...bucket.routes].some(([k,r])=>{
+    const dest=item.routes.get(k);
+    return !dest||dest.binding?.owner!==r.binding?.owner||r.empty;
+  }))throw SyntaxError("inconsistent enum families");
+  const info=information(parent,n),value=pairedType(parent,n.Value),size=pairedType(parent,info.size);
+  const arch=enumBody(parent,n.Arch);
+  const choices=[...variants(arch.body).values()].map(v=>{
+    if(v.fields||v.tuple)throw SyntaxError("expected scalar discriminator");
+    return {name:typeName(v.name),docs:[]};
+  });
+  const helpers=["Reg","Unit","reg","ClassValue","RegValue","Self","Kind","Row","Classes","from","map",
+    "Make","Methods","cases","chars","fixed","write_name","Emit","Table","regTags","unitTags","FxIndexSet",
+    "Map","Set","Object","Array","Record","Error","ReturnType","unreachable","rustc_span","rustc_data_structures",
+    "str","bool","char","u64","Result","Option","None","Some","Symbol","Ok","OkValue","Err","fmt","Cow"];
+  const ids=[first.name,second.name,slice.name,n.Value,n.Outer,n.OuterClass,n.Info,info.size,n.Arch,n.Model,n.Target];
+  if(new Set([...ids,...helpers]).size!==ids.length+helpers.length)
+    throw SyntaxError("conflicting names in catalogue");
+  const deps=dependencies(ctx,parent,n);
+  const imports:Imports=new Map(["fmt","Cow","FxIndexSet","Symbol",n.Model,n.Target].map(id=>[id,{id,value:false}]));
+  const uses=projectionUses(parent,imports);
+  if(uses.order.length!==imports.size||uses.reexports.size)throw SyntaxError("missing catalogue imports");
+  const macros=[first,second,slice].map(m=>{
+    const row=parent.source().macros.get(m.name);
+    if(!row)throw SyntaxError("missing catalogue macro "+m.name);
+    return row.join(" ");
+  });
+  const source=[...uses.lines,info.source,...macros,arch.source,item.source,bucket.source,value.source,size.source].join("\n");
+  const ts=[
+    'import { fmt, Cow, $static, rustc_data_structures, FxIndexSet, Symbol, rustc_span, char, bool, str, u64, Result, Option, Ok, OkValue, Err, None, Some, unreachable } from "@rc2ts/compat";\n'+
+      'import type { '+n.Model+', '+n.Target+' } from '+JSON.stringify(deps.spec)+';',
+    info.ts,classRule(first.name,n,g,bucket),entryRule(second.name,first.name,n,item),
+    sliceRule(slice.name,n.Value,bucket),unitEnum(n.Arch,choices),item.ts,bucket.ts,value.ts,size.ts
+  ].join("\n\n")+"\n";
+  const key="catalog."+n.Outer;
+  checkSimilarity(parent.id+"::@"+key,source,ts);
+  return {source,ts,n,g,info,item,bucket,value,size,key,target:deps.spec};
+}
+
+const groups=new WeakMap<RecordScope,Map<string,ReturnType<typeof projection>>>();
+
+// Validate the index and resolve the real dependencies for *every* client,
+// including the ones visiting an already projected parent.
+export function catalogProjection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
+  const parent=first.owner;
+  if(!parent.directory()||second.owner!==parent||slice.owner!==parent||ctx.relative(parent,"",true)!==".")
+    throw SyntaxError("expected inherited catalogue rules in the parent module");
+  abi(ctx.scope,parent);
+  let cache=groups.get(parent);
+  if(!cache)groups.set(parent,cache=new Map());
+  const key=[first.name,second.name,slice.name].map(typeName).join("!");
+  let group=cache.get(key);
+  if(!group){
+    group=projection(ctx,first,second,slice);
+    cache.set(key,group);
+  }
+  const {ts,n}=group;
+  for(const id of [n.Arch,n.Info,n.Value]){
+    const b=ctx.scope.find([id]);
+    if(b?.name!==id||b.owner!==parent)throw SyntaxError("unverified parent declaration "+id);
+  }
+  return {...group,publish(){
+    const deps=dependencies(ctx,parent,n);
+    if(deps.spec!==group.target)throw SyntaxError("inconsistent catalogue provider");
+    deps.publish();
+    ctx.provide(parent,group.key,ts,undefined,true);
+  }};
+}
+
+export type CatalogProjection=ReturnType<typeof catalogProjection>;

@@ -1,0 +1,159 @@
+import {expect,test} from "bun:test";
+import {mkdtempSync,readFileSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {moduleIndex} from "../src/modules";
+import {catalogInput,catalogRules,pairedSlice} from "../src/record-catalog";
+import {dispatch} from "../src/record-delegates";
+import {declaration,type RecordScope} from "../src/record-index";
+import {groupEnd} from "../src/rust";
+import {similarity} from "../src/similarity";
+import {Err} from "../src/compat";
+import {buildProbe} from "./native-audit";
+import {InlineAsmArch as Arch,types} from "../output/rustc_target/src/asm";
+import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
+import {Msp430InlineAsmReg as P, Msp430InlineAsmRegClass as PC} from "../output/rustc_target/src/asm/msp430";
+import {CSKYInlineAsmReg as C, CSKYInlineAsmRegClass as CC} from "../output/rustc_target/src/asm/csky";
+import {WasmInlineAsmReg as W, WasmInlineAsmRegClass as WC} from "../output/rustc_target/src/asm/wasm";
+import {NvptxInlineAsmReg as N, NvptxInlineAsmRegClass as NC} from "../output/rustc_target/src/asm/nvptx";
+import {SpirVInlineAsmReg as S, SpirVInlineAsmRegClass as SC} from "../output/rustc_target/src/asm/spirv";
+import {target} from "../output/rustc_target/src/spec/targets/m68k_unknown_none_elf";
+
+const base=join(import.meta.dir,".."),root=join(base,"compiler"),out=join(base,"output");
+const modules=moduleIndex(root,out);
+const asm="rustc_target/src/asm";
+const samples=[
+  ["m68k",Arch.M68k,MC,M],["msp430",Arch.Msp430,PC,P],["csky",Arch.CSKY,CC,C],
+  ["wasm",Arch.Wasm32,WC,W],["nvptx",Arch.Nvptx64,NC,N],["spirv",Arch.SpirV,SC,S]
+] as const;
+
+function inputs(name:string){
+  const file=join(root,asm,name+".rs");
+  const {scope}=modules.resolver(file,modules.target(file),()=>"",true).recordIndex!();
+  const tokens=scope.source().tokens;
+  function invocation(id:string){
+    const i=tokens.indexOf(id)+2;
+    return {name:id,input:tokens.slice(i+1,groupEnd(tokens,i)-1),macro:scope.macro([id])!};
+  }
+  const a=invocation("def_reg_class"),b=invocation("def_regs");
+  const {category,entry}=catalogRules(a.macro,b.macro);
+  entry.label=category.name;
+  entry.Value=pairedSlice(scope.macro(["types"])!);
+  return {file,owner:a.macro.owner,entry,source:catalogInput(scope,a,b,entry.invalid)};
+}
+
+test("the full register files retain every alias, error, extra class and insertion order",()=>{
+  const cpu=target(),features=new Set<string>();
+  let classes=0,entries=0,aliases=0,errors=0;
+  for(const [name,arch,c,r] of samples){
+    const {file,source}=inputs(name);
+    const rs=readFileSync(file,"utf8"),ts=readFileSync(join(out,asm,name+".ts"),"utf8");
+    expect(similarity(rs,ts)).toBeGreaterThanOrEqual(0.6);
+    for(const comment of rs.match(/^ *\/\/.*$/gm)??[])expect(ts).toContain(comment.trim());
+    expect([...c.values.keys()]).toEqual(source.classes);
+    expect([...r.values.keys()]).toEqual(source.entries.map(e=>e.id));
+    expect(c.parse("無效 🍊")).toEqual(Err(source.classes));
+    const map=c.regclass_map();
+    for(let i=0;i<2;i++)r.fill_reg_map(arch,cpu.options.relocation_model,features,cpu,map);
+    expect(c.regclass_map().size).toBe(source.classes.length);
+    for(const cls of source.classes){
+      const unit=c.parse(cls);
+      if(!unit.ok)throw Error(cls);
+      const v=unit.value;
+      expect(v.name()).toBe(cls);
+      expect(v.variant.name()).toBe(cls);
+      expect(v.variant.supported_types(arch,true)).toBe(v.supported_types(arch));
+      const registered=map.get(v.variant)!;
+      expect([...registered].map(entry=>entry.name())).toEqual(
+        source.entries.filter(e=>e.classes.includes(cls)).map(e=>e.names[0]));
+      expect(c.regclass_map().get(v.variant)!.size).toBe(0);
+      classes++;
+    }
+    for(const e of source.entries){
+      const v=r.values.get(e.id)!;
+      expect(v.reg_class()).toBe(c.values.get(e.classes[0])!);
+      expect(v.variant.reg_class()).toBe(v.reg_class().variant);
+      expect(v.variant.name()).toBe(e.names[0]);
+      for(const spelling of e.names){
+        const parsed=r.parse(spelling);
+        if(!parsed.ok)throw Error(spelling);
+        expect(parsed.value).toBe(v);
+        aliases++;
+      }
+      entries++;
+    }
+    for(const [labels,msg] of source.errors){
+      for(const label of labels)expect(r.parse(label)).toEqual(Err(msg));
+      errors++;
+    }
+  }
+  expect([classes,entries,errors]).toEqual([11,77,16]);
+  expect(aliases).toBeGreaterThan(entries);
+});
+
+test("features keep their order and a failed format write propagates untouched",()=>{
+  expect(types({_:["I8"],simd:["F32",["VecI8",16n]],寬:["I64"]})).toEqual([
+    ["I8",null],["F32","simd"],[["VecI8",16n],"simd"],["I64","寬"]
+  ]);
+  const parsed=C.parse("vr31");
+  if(!parsed.ok)throw Error("alias");
+  const seen:string[]=[];
+  const failure=Err(new Error("無法寫入 🦀"));
+  const writer={write_str(s:string){seen.push(s);return failure;}};
+  expect(parsed.value.emit(writer,Arch.CSKY,null)).toBe(failure);
+  expect(parsed.value.variant.emit(writer,Arch.CSKY,null)).toBe(failure);
+  expect(seen).toEqual(["fr31","fr31"]);
+});
+
+test("parent matches allow absent arms only for proven empty payloads and preserve argument order",()=>{
+  const {owner,entry}=inputs("wasm");
+  const item=dispatch(owner,entry,false),cls=dispatch(owner,entry,true);
+  expect([...item.routes.values()].filter(r=>r.empty).map(r=>r.key).sort()).toEqual(["Nvptx","SpirV","Wasm"]);
+  expect(item.methods.get("write")!.arities.size).toBe(17);
+  expect(cls.methods.get("pairs")!.arities.get("Wasm")).toBe(1);
+  expect(cls.methods.get("pairs")!.arities.get("X86")).toBe(2);
+  const ts=readFileSync(join(out,asm,"index.ts"),"utf8");
+  for(const def of [item,cls])expect(ts).toContain(def.ts);
+
+  const original=owner.source();
+  function change(before:string,after:string):RecordScope{
+    let count=0;
+    const implementations=original.implementations.map(d=>{
+      const pattern=before.split(" ");
+      const at=d.row.findIndex((token,i)=>token===pattern[0]&&pattern.every((p,j)=>d.row[i+j]===p));
+      if(at<0)return d;
+      count++;
+      const row=d.row.slice();
+      row.splice(at,pattern.length,...(after?after.split(" "):[]));
+      return declaration(row);
+    });
+    expect(count).toBeGreaterThan(0);
+    return {...owner,source:()=>({...original,implementations})};
+  }
+  const swapped=change("r . emit ( out , arch , modifier )","r . emit ( out , modifier , arch )");
+  const renamed=change("r . reg_class ( )","r . name ( )");
+  const missing=change("Self :: X86 ( r ) => r . name ( ) . into ( ) ,","");
+  expect(()=>dispatch(swapped,entry,false)).toThrow("mismatched forwarding");
+  expect(()=>dispatch(renamed,entry,false)).toThrow("expected direct payload");
+  expect(()=>dispatch(missing,entry,false)).toThrow("incomplete dispatch");
+});
+
+test("a single native call graph exercises all six catalogues with zero causes",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-registers-"));
+  try{
+    const entry=join(import.meta.dir,"records-catalog-aot.ts");
+    const {probe,causes,log}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    const expected=[
+      "12","11","54","0","0","0",'["reg","reg_addr","reg_data"]',"reg 2","reg_addr 2","reg_data 3",
+      '["reg"]',"reg 2",'["reg","freg"]',"reg 3","freg 1",'["local"]',"local 6",
+      '["reg16","reg32","reg64"]',"reg16 3","reg32 5","reg64 7",'["reg"]',"reg 7",
+      "reg 12","reg","reg_addr 4","reg_data 8","reg","r0 reg reg","🦀 r0","🦀 d1","🦀 r7","7",""
+    ].join("\n");
+    for(const cmd of [[process.execPath,entry],[probe]]){
+      const result=Bun.spawnSync(cmd,{cwd:dir});
+      expect(result.exitCode,result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString()).toBe(expected);
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60_000);

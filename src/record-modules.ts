@@ -20,7 +20,7 @@ const families=new WeakMap<RecordScope,Map<string,Family>>();
 
 // Project only a connected family of record types. Register dependencies on
 // each use, even when the expensive parsing and similarity check are cached.
-function family(ctx:RecordIndex,b:RecordBinding){
+export function recordFamily(ctx:RecordIndex,b:RecordBinding){
   let cache=families.get(b.owner);
   if(!cache)families.set(b.owner,cache=new Map());
   let result=cache.get(b.name);
@@ -233,7 +233,7 @@ function renderModule(tokens:Row,index:()=>RecordIndex,literalNone:boolean):stri
   const binding=results.reverse().map(name=>scope.find([name])).find(
     b=>b?.kind==="struct"&&b.owner!==scope&&b.owner.local);
   if(!binding)return;
-  const f=family(ctx,binding);
+  const f=recordFamily(ctx,binding);
   const code=new Client(ctx,f,plan.uses,tokens,literalNone);
   const enums=new Map<string,string>();
   for(const {row,start,vis,comments} of plan.items)if(row[start]==="enum"){
