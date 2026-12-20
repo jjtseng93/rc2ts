@@ -5484,3 +5484,9 @@ ARM64 與 x64 設定各有 **431 份**整檔通過，430 份原始分達標，1 
 [共用規則](src/record-projection.ts)只對用作有序表鍵、含有 tuple 變體的列舉補齊缺席欄位。純無資料列舉維持原本的數字表示。呼叫端繼續使用 `LinkerFlavor.EmCc`、`LinkerFlavor.Gnu(cc, lld)`，型別內部的 `EmCc` 改為 `{ tag: 5, v0: undefined, v1: undefined }`。[有序表](src/ordered-map.ts)先比判別值，實際有資料時依宣告順序比較。沒有增加建構參數，也沒有讓空的 match 分支執行其他變體的動作。
 
 [目標結構片段](output/rustc_target/src/spec/mod.Target.ts)相似度由 65.48% 變為 64.08%，整檔分數和通過清單不變。新的[合併測試](tests/target-factories.test.ts)核對直接寫出的來源欄位，並檢查 JIT 與 Native AOT 摘要。336 份合併驗證與 6 組獨立行為測試均為 0 causes。另以 QEMU 執行 x64 Bun 1.4.5，336 筆目標摘要及 6 組行為測試的輸出都和 ARM64 一致。此測試沒有對 336 個目標各自執行機器碼。
+
+## 泛型函式中的區域變數與 tuple 解構
+
+兩組架構原本各有 57 份檔案在泛型或可變借用函式內把 `let` 當作參數查詢。[區塊翻譯](src/generic-functions.ts)現可在原本的型別與生命週期作用域內判讀區域註記、tuple 解構與索引、`let mut`、同名遮蔽及分支內的提早回傳。初始化使用遮蔽前的綁定，離開區塊後恢復外層的名稱。遇到未解析的呼叫、模式或欄位會停在該處。
+
+ARM64 的這 57 份中，有 31 份接著需要欄位或方法解析、8 份需要其他名稱解析、14 份遇到新的運算式或綁定形式，其餘 4 份涉及結構推斷或複合模式。兩組架構仍各有 432 份整檔通過，沒有新增或遺失整檔，原始分數不變。ARM64 輸出逐檔相同。[測試](tests/item-syntax.test.ts)以多型的文件選擇與交換驗證分支及寫入順序，另以包含中文識別字和 emoji 的呼叫端驗證 JIT、Native AOT 結果一致，0 causes。

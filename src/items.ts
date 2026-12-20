@@ -605,7 +605,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       const ownedTuple=context==="ownedTuple";
       const tuple=(ownedTuple ? "[" : "readonly [")+fields.join(", ")+"]";
-      if (ownedTuple || context==="iteratorItem") tupleFields.set(tuple,fields);
+      if (itemSignature || ownedTuple || context==="iteratorItem") tupleFields.set(tuple,fields);
       return tuple;
     }
     if (take("impl")) {
@@ -3478,16 +3478,24 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if(!nested.length&&name==="main"&&resolveUse.binaryRoot!==false)
       throw SyntaxError("執行檔需要唯一的無參數 main()");
     const scope=itemGenerics(false);
-    const params=parameters(false,undefined,new Set(),true);
+    const mutables=new Set<string>();
+    const params=parameters(false,undefined,mutables,true);
     const typed=take("->"),unit=typed&&peek()==="("&&tokens[pos+1]===")";
     if(unit)pos+=2;
     const result=typed&&!unit?type("result"):"void";
     const generics=scope.render();
     if(pos!==bodyStart)throw SyntaxError("無法確認泛型函式的簽名 "+name);
-    scope.close();
     const head="export function "+scalarName(name)+generics+"("+params.join(", ")+")";
     const end=groupEnd(tokens,pos),body=tokens.slice(pos+1,end-1);
-    const code=parameterBlock(body,params,result,recordInstances);
+    const code=parameterBlock(body,params,result,{
+      records:recordInstances,tuples:tupleFields,mutables,
+      annotation(start){
+        pos=bodyStart+1+start;
+        const value=type();
+        return {type:value,end:pos-bodyStart-1};
+      },
+    });
+    scope.close();
     pos=end;
     return head+(result==="void"?"":": "+result)+" "+code;
   }

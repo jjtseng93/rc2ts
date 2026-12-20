@@ -224,6 +224,70 @@ test("generic bindings are scoped and unresolved bounds, fields and values are r
   ])expect(()=>translate(row)).toThrow();
 });
 
+test("lexical bindings in generic functions use the initializer's scope and preserve tuple shapes",async()=>{
+  const input=`pub struct Selection<Document> {
+    pub current: Document,
+    pub available: bool,
+}
+pub fn choose_document<Document>(selection: Selection<Document>, fallback: Document) -> Document {
+    // 優先使用已選文件 🐈
+    let selected: Document = selection.current;
+    let mut value = fallback;
+    if selection.available {
+        let candidate = selected;
+        value = candidate;
+    }
+    value
+}
+pub fn replace_document<Document>(out: &mut Document, selection: (Document, bool), fallback: Document) {
+    let (chosen, ready) = selection;
+    if !ready { *out = fallback; return; }
+    *out = chosen;
+}
+pub fn swap_documents<Document, Page>(current: Document, previous: Page) -> (Page, Document) {
+    let current = (current, previous);
+    let (current, previous) = current;
+    (previous, current)
+}
+pub fn 狀態<文件>(內容: 文件, 顯示: bool) -> Selection<文件> {
+    let 資料: Selection<文件> = Selection { current: 內容, available: 顯示 };
+    資料
+}
+`;
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-locals-"));
+  try{
+    const file=join(dir,"locals.ts"),ts=translate(input,file);
+    expect(similarity(input,ts)).toBeGreaterThanOrEqual(.6);
+    expect(ts).toContain("// 優先使用已選文件 🐈");
+    expect(ts).toContain("const [chosen, ready] = selection;");
+    expect(ts).toContain("let value = fallback;");
+    expect(ts).toContain("const current$1: readonly [Document, Page] = [current, previous];");
+    expect(ts).toContain("const 資料: Selection<文件>");
+    await Bun.write(file,ts);
+    const api=await import(file),chosen={name:"🐈"},other={name:"🐙"},out={value:other};
+    expect(api.choose_document(api.狀態(chosen,true),other)).toBe(chosen);
+    expect(api.choose_document(api.狀態(chosen,false),other)).toBe(other);
+    api.replace_document(out,[chosen,true],other);
+    expect(out.value).toBe(chosen);
+    api.replace_document(out,[chosen,false],other);
+    expect(out.value).toBe(other);
+    expect(api.swap_documents("🦀",121)).toEqual([121,"🦀"]);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+});
+
+test("generic locals validate scope, type and mutability before emitting JavaScript",()=>{
+  expect(translate("fn swap<T,U>(a:(T,U))->(U,T){let (x,y) = a; (y,x)}")).toContain("return [y, x]");
+  expect(translate("fn first<T,U>(x:(T,U))->T { let r = x.0; r }")).toContain("const r = x[0]");
+  expect(translate("fn set<T>(mut x:T, y:T)->T { x = y; x }")).toContain("x = y;");
+  for(const body of [
+    "let r = r; r", "let r: U = x; x", "let r: Missing = x; r",
+    "let r = x; r = x; r", "let mut r = x; r = y; r", "x = x; x",
+    "if b { let v = x; } v", "if b { x }", "let (v,w) = x; v",
+    "let (v,v) = (x,y); v", "let (v,) = (x,y); v", "let r = (x,y); r.2",
+    "let a = x", "let x = x; x;", "if b { let z = x; z } else { z }",
+  ])expect(()=>translate("pub fn bad<T,U>(x:T,y:U,b:bool)->T{"+body+"}")).toThrow();
+});
+
 test("unit, grouping, singleton and nested tuples keep their distinct types and values",async()=>{
   const input=`
     pub type Ignored = Option<()>;
