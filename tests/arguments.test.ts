@@ -1,13 +1,13 @@
 import {expect,test} from "bun:test";
 import {translate} from "../src/translate";
 import {checkSimilarity} from "../src/similarity";
-import {withoutArgumentRuntime} from "../src/argument-prelude";
+import {withoutNativeLibrary} from "../src/argument-prelude";
 import {execute} from "./execute";
 
 test("every demo keeps the full Rust main caller above 60% excluding only its native library",async()=>{
   for(const file of new Bun.Glob("examples/*.rs").scanSync(".")){
     const rust=await Bun.file(file).text();
-    const ts=withoutArgumentRuntime(translate(rust));
+    const ts=withoutNativeLibrary(translate(rust));
     const source=rust.match(/fn main\(\) \{[^]*?\n\}/)?.[0];
     const output=ts.match(/function main\(\) \{[^]*?\n\}/)?.[0];
     if(!source||!output)throw Error(file);

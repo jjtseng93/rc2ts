@@ -149,6 +149,7 @@ for root in "$app" "$solo"; do
     for n in $DEMOS; do
       set -- 6 4 2
       if [ "$n" = hello ]; then set -- "小明🦀"; fi
+      /bin/bun - < "$n.ts" > "$n.stdin" 2> "$n.stdin.err"
       /bin/bun "$n.ts" "$@" > "$n.ts.args" 2> "$n.ts.args.err"
     done
   '
@@ -191,6 +192,8 @@ SHIM
     test ! -s "$root/$n.ll.err"
   done
   for n in $demos; do
+    cmp "$work/$n.expected" "$root/$n.stdin"
+    test ! -s "$root/$n.stdin.err"
     for mode in ts ll; do
       cmp "$work/$n.args" "$root/$n.$mode.args"
       test ! -s "$root/$n.$mode.args.err"
@@ -204,4 +207,8 @@ SHIM
   echo "PASS ${root##*/}: $cases"
 done
 bun tests/example-audit.ts "$app" "$solo"
+# Both isolated compilers produced byte-identical TS. Audit each demo once.
+probes=()
+for n in $demos; do probes+=("$app/$n.ts"); done
+bun tests/native-audit.ts "${probes[@]}"
 sha256sum "$work"/*.tgz

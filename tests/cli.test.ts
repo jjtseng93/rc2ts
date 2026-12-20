@@ -1,4 +1,4 @@
-import {withoutArgumentRuntime} from "../src/argument-prelude";
+import {withoutNativeLibrary} from "../src/argument-prelude";
 import {expect,test} from "bun:test";
 import {mkdtempSync,readdirSync,renameSync,rmSync,symlinkSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -296,7 +296,7 @@ test("Native AOT builds a relocatable rustc in cwd with embedded docs",async()=>
     native("control_flow.rs","--emit=ts,mir,llvm-ir");
     const flow=await Bun.file(flowFile).text();
     expect(flow).toBe(run(other,["control_flow.rs","--emit=ts=-"]));
-    expect(similarity(flowSrc,withoutArgumentRuntime(flow))).toBeGreaterThanOrEqual(0.6);
+    expect(similarity(flowSrc,withoutNativeLibrary(flow))).toBeGreaterThanOrEqual(0.6);
     const compiled=buildProbe(other,flowFile,null);
     expect(compiled.causes).toBe(0);
     for(const cmd of [[process.execPath,flowFile],[compiled.probe]]){

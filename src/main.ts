@@ -1,3 +1,4 @@
+import {withoutNativeLibrary} from "./argument-prelude";
 import { isSourceOption, lockedDependencies, sourceOptions, type SourceOptions } from "./source-options";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
@@ -46,7 +47,7 @@ export async function translateFile(input: string, target?: string, roots = {sou
     return existsSync(path) ? readFileSync(path, "utf8") : undefined;
   }, mirrored) ?? Object.assign(bootstrapUse.bind(null),{cfg});
   const result = translate(source, dest, resolveUse);
-  if (inTree) (stdout?console.error:console.log)(checkSimilarity(input, source, result));
+  if (inTree) (stdout?console.error:console.log)(checkSimilarity(input, source, withoutNativeLibrary(result)));
   if(stdout){await Bun.write(Bun.stdout,result);return;}
   await Bun.write(dest, inside(roots.dest, dest) ? header + result : result);
   if (mirrored) await modules.writePaths(new Map([[resolve(input),result]]),true);
@@ -98,7 +99,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
           return undefined;
         }
       }, true));
-      const score=similarity(rs,result);
+      const score=similarity(rs,withoutNativeLibrary(result));
       checkScore(relative(source, file), score);
       cache.set(file, {code:result,score});
       return result;

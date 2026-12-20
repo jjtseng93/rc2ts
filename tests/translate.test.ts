@@ -1,4 +1,4 @@
-import {withoutArgumentRuntime} from "../src/argument-prelude";
+import {withoutNativeLibrary} from "../src/argument-prelude";
 import { expect, test } from "bun:test";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -153,7 +153,7 @@ test("arithmetic preserves identifiers independently of output name and passes N
       ['fn main(){ let 單價 = 15; let 數量 = 3; println!("小計 🧾 {}", 單價 * 數量); }',"小計 🧾 45\n"]]){
       const file=join(cwd,"another-name.ts"),ts=translate(source,file);
       expect(ts).toBe(translate(source));
-      expect(similarity(source,withoutArgumentRuntime(ts))).toBeGreaterThanOrEqual(0.6);
+      expect(similarity(source,withoutNativeLibrary(ts))).toBeGreaterThanOrEqual(0.6);
       await Bun.write(file,ts);
       const {probe,causes}=buildProbe(cwd,file,null);
       expect(causes).toBe(0);

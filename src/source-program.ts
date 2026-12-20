@@ -12,9 +12,10 @@ type Local={
 };
 class Scope {
   vars=new Map<string,Local>();
+  cells=new Set<string>();
   unsafe=false;
   constructor(parent?:Scope){
-    if(parent){this.vars=new Map(parent.vars);this.unsafe=parent.unsafe;}
+    if(parent){this.cells=parent.cells;this.vars=new Map(parent.vars);this.unsafe=parent.unsafe;}
   }
 }
 
@@ -25,19 +26,24 @@ export class SourceProgram extends SourceItems{
   private printing=false;
   private layouts=new Map<string,number[]>();
   private offsets=new Map<string,Map<string,number>>();
-  private cells=new Set<string>();
+
   private self="self";
   private outputs:string[]=[];
   constructor(g:Groups,readonly runtime:ProgramRuntime){
     super(g);
-    for(const row of g.nodes.values()){
+  }
+  // Only locals whose addresses are taken need shared mutable storage.
+  private findCells(s:Scope,row:Row){
+      for(const t of row){
+        const nested=this.g.nodes.get(t);
+        if(nested)this.findCells(s,nested);
+      }
       for(let i=0;i<row.length;i++)if(row[i]==="&"&&row[i-1]==="="){
         let at=i+1;
         if(row[at]==="raw")at++;
         if(row[at]==="mut"||row[at]==="const")at++;
-        if(!row[at+1]?.startsWith("["))this.cells.add(row[at]);
+        if(!row[at+1]?.startsWith("["))s.cells.add(row[at]);
       }
-    }
   }
   private type(row:Row):string{
     if(!row.length)return "void";
@@ -81,16 +87,16 @@ export class SourceProgram extends SourceItems{
     const text=decodeRustString(format[0].slice(1,-1));
     const args:string[]=[];
     let n=0;
-    const fmt=text.replaceAll("%","%%").replace(/\{\{|\}\}|\{([^{}]*)\}/g,(token,field)=>{
-      if(field===undefined)return token[0];
+    const fmt=text.replace(/\{\{|\}\}|\{([^{}]*)\}/g,(token,field)=>{
+      if(field===undefined)return token;
       const p=field?[field]:params[n++];
       if(!p)throw SyntaxError("missing format argument");
       args.push(this.expr(s,p));
-      return "%s";
+      return "{}";
     });
     if(n!==params.length)throw SyntaxError("unused format argument");
     this.printing=true;
-    return "println("+[JSON.stringify(fmt.replaceAll("%s","{}").replaceAll("%%","%")),...args].join(", ")+")";
+    return "println("+[JSON.stringify(fmt),...args].join(", ")+")";
   }
   private expr(s:Scope,row:Row):string{
     if(!row.length)return "";
@@ -202,8 +208,8 @@ export class SourceProgram extends SourceItems{
         prefix+=": "+this.type(element)+"[]";
       }
       init=this.expr(s,rhs);
-    }else init=this.initializer(s,local,rhs,annotation,lines,drops,name);
-    if(this.cells.has(name)&&!this.records.has(local.type)){
+    }else init=this.initializer(s,local,rhs,annotation,drops,name);
+    if(s.cells.has(name)&&!this.records.has(local.type)){
       init="{value: "+init+"}";local.alias=ident(name)+".value";
     }
     if(local.annotation)prefix+=": "+local.annotation;
@@ -239,7 +245,7 @@ export class SourceProgram extends SourceItems{
             this.block(child,body).replace("{\n","{\n    let {"+variant+": "+ident(variable)+"} = "+step+";\n"));
         }else{
           let code=t+" ("+this.expr(s,cond)+") "+this.block(child,body,tail);
-          if(row[at+1]==="else"){code+=" else "+this.block(new Scope(s),this.g.body(row[at+2]),tail);i+=2;}
+          if(row[at+1]==="else")code+=" else "+this.block(new Scope(s),this.g.body(row[at+2]),tail);
           lines.push(code);
         }
         i=at+(row[at+1]==="else"?3:1);
@@ -286,6 +292,7 @@ export class SourceProgram extends SourceItems{
   }
   private fn(item:Item,method=false,signature=false){
     const scope=new Scope();
+    this.findCells(scope,item.body);
     const params:string[]=[];
     for(const p of item.params){
       if(p.includes("self"))continue;
@@ -300,11 +307,15 @@ export class SourceProgram extends SourceItems{
     const gen=this.generics(item);
     const start=(method?"":"function ")+item.name+gen+"("+params.join(", ")+")"+result;
     if(signature)return start+";";
-    if(gen&&item.result.length&&!item.body.includes(";"))
-      return "const "+item.name+" = "+gen+"("+params.join(", ")+")"+result+" => "+this.expr(scope,item.body)+";";
+    if(gen&&item.result.length&&!item.body.includes(";")){
+      // Bun's stdin loader accepts JSX. A trailing comma disambiguates an
+      // unconstrained type parameter from an opening tag.
+      const paramsTS=gen.includes(",")||gen.includes(" extends ")?gen:gen.slice(0,-1)+",>";
+      return "const "+item.name+" = "+paramsTS+"("+params.join(", ")+")"+result+" => "+this.expr(scope,item.body)+";";
+    }
     return start+" "+this.block(scope,item.body,!!item.result.length);
   }
-  private initializer(s:Scope,v:Local,rhs:Row,annotation:Row,lines:string[],drops:string[],key:string){
+  private initializer(s:Scope,v:Local,rhs:Row,annotation:Row,drops:string[],key:string){
     const owner=s.vars.get(rhs[0]);
     if(owner&&rhs.length===1){
       v.type=owner.type;
@@ -318,6 +329,7 @@ export class SourceProgram extends SourceItems{
       v.type=record.name;
       drops.push(key);
       if(record.kind==="enum"&&record.generics.length)return this.variant(s,v,rhs,annotation);
+      if(record.kind==="struct"&&!record.methods.length&&!record.generics.length)v.annotation=record.name;
       if(record.generics.length&&rhs[1].startsWith("{")){
         const def=this.defs.get(record.name)!;
         v.types=new Map();
@@ -509,9 +521,11 @@ export class SourceProgram extends SourceItems{
       if(!type)throw SyntaxError("E0282 unknown payload");
       ty=item.name+"<"+this.type([type])+">";
     }
-    // With a declared concrete union TS narrows an initializer to its one
-    // known variant. Keep the complete type for subsequent match arms.
-    if(ann.length||explicit.length)return "<"+ty+">"+code;
+    const actual=ann.length?parts(ann.slice(2,-1)):explicit;
+    if(actual.length){
+      if(actual.length!==item.generics.length)throw SyntaxError("E0107");
+      local.types=new Map(item.generics.map(([name],i)=>[name,this.type(actual[i])]));
+    }
     local.annotation=ty;
     return code;
   }
@@ -534,8 +548,13 @@ export class SourceProgram extends SourceItems{
       if(!variant[1])return {test,code:this.expr(s,body)};
       const key=ident(this.g.body(arm[3])[0]);
       const inner=new Scope(s);
-      inner.vars.set(key,{type:""});
-      return {test,code:"(({"+tag+": "+key+"}) => "+this.expr(inner,body)+")("+value+")"};
+      // TS narrows an explicitly typed initializer to the constructed arm.
+      // In a different arm the 'in' check then gives an unknown payload.
+      const [payload]=this.g.body(variant[1]);
+      const ty=s.vars.get(row[1])?.types?.get(payload);
+      inner.vars.set(key,{type:ty??"",alias:ty?"("+key+" as "+ty+")":key});
+      const result=ty&&body.length===1&&body[0]===key?key+" as "+ty:this.expr(inner,body);
+      return {test,code:"(({"+tag+": "+key+"}) => "+result+")("+value+")"};
     });
     if(!cases.length||cases.at(-1)!.test&&seen.size!==variants.length)throw SyntaxError("E0004 non-exhaustive match");
     return cases.reduceRight((acc,c)=>acc?c.test+" ? "+c.code+" : "+acc:c.code,"");
@@ -545,7 +564,7 @@ export class SourceProgram extends SourceItems{
     const ty=this.type([item.name]);
     const members=item.methods.map(m=>{
       if(m.params.length!==1||m.result[0]!==item.name)throw SyntaxError("unsupported primitive impl");
-      return m.name+": (self: "+ty+"): "+ty+" => "+this.expr(new Scope(),m.body);
+      return m.name+": (self: "+ty+") => "+this.expr(new Scope(),m.body);
     });
     return "const "+trait+": "+trait+"<"+ty+"> = "+braces([members.join(",\n")])+";";
   }
@@ -564,8 +583,12 @@ export class SourceProgram extends SourceItems{
     this.outputs.push("type "+item.name+this.generics(item)+" = "+variants.join(" | ")+";");
   }
   run(){
+    let firstFunction:number|undefined;
     for(const item of this.items){
-      if(item.kind==="fn")this.outputs.push(this.fn(item));
+      if(item.kind==="fn"){
+        firstFunction??=this.outputs.length;
+        this.outputs.push(this.fn(item));
+      }
       else if(item.kind==="struct")this.record(item);
       else if(item.kind==="enum")this.enumeration(item);
       else if(item.kind==="impl"&&this.records.get(item.name)?.kind!=="enum")this.outputs.push(this.implementation(item));
@@ -575,11 +598,20 @@ export class SourceProgram extends SourceItems{
           continue;
         }
         const params=item.assoc.size?"<"+[...item.assoc.keys()].join(", ")+">":"";
-        this.outputs.push("interface "+item.name+params+" "+braces(item.methods.map(m=>this.fn(m,true,true))));
+        // Associated-type traits can clash with ambient JS declarations.
+        this.outputs.push((params?"export ":"")+"interface "+item.name+params+" "+braces(item.methods.map(m=>this.fn(m,true,true))));
       }
     }
-    if(this.layouts.size)this.outputs.splice(this.items.findIndex(item=>item.kind==="fn")-this.items.filter(item=>item.kind==="impl"&&this.records.get(item.name)?.kind==="enum").length,0,this.memoryTable());
+    if(this.layouts.size)this.outputs.splice(firstFunction??0,0,this.memoryTable());
     const aliases=Array.from(this.numbers,k=>"type "+k+" = number;").join("\n");
-    return [this.traits.has("Iterator")?"export {};":"",aliases,this.runtime.readers.size?argumentPrelude:"",this.stringAPI?strPrelude:"",this.printing?printPrelude:"",this.layouts.size?memPrelude:"",...this.outputs,"main();"].filter(Boolean).join("\n\n")+"\n";
+    return [
+      aliases,
+      this.runtime.readers.size?argumentPrelude:"",
+      this.stringAPI?strPrelude:"",
+      this.printing?printPrelude:"",
+      this.layouts.size?memPrelude:"",
+      ...this.outputs,
+      "main();"
+    ].filter(Boolean).join("\n\n")+"\n";
   }
 }
