@@ -8,7 +8,7 @@
 |---|---|
 | 更新上游 | [重新翻譯](#更新與重新翻譯-rustc)、[來源快取](#從鎖定檔建立獨立的原始碼快取)、[翻譯門檻](#翻譯遇到阻礙時) |
 | 驗證翻譯器 | [單檔測試](#單檔翻譯器的基本測試)、[整樹進度](TRANSPILE.md#整樹翻譯進度) |
-| 追蹤編譯流程 | [Hello World](#用翻譯後的-rustc-編譯-hello-world)、[區域變數與基本運算](#區域變數與基本運算)、[控制流程與函式](#控制流程與函式)、[資料結構與記憶體](#資料結構與記憶體)、[HIR](#檢查-hir)、[THIR](#檢查-thir)、[MIR](#檢查-hello-world-的-mir)、[詞法解析](#單獨檢查詞法解析) |
+| 追蹤編譯流程 | [Hello World](#用翻譯後的-rustc-編譯-hello-world)、[區域變數與基本運算](#區域變數與基本運算)、[控制流程與函式](#控制流程與函式)、[資料結構與記憶體](#資料結構與記憶體)、[泛型與單態化](#泛型與單態化)、[HIR](#檢查-hir)、[THIR](#檢查-thir)、[MIR](#檢查-hello-world-的-mir)、[詞法解析](#單獨檢查詞法解析) |
 | 檢查名稱解析 | [模組與匯入](#rust-模組與匯入)、[回呼](#重跑回呼路徑抽查)、[匯入稽核](#稽核匯入)、[程序巨集](#程序巨集與名稱解析) |
 | 驗證平台差異 | [跨作業系統](#跨作業系統查詢)、[ARM64 與 x64](#arm64-與-x64) |
 
@@ -282,7 +282,7 @@ bun tests/native-audit.ts
 ```sh
 mkdir -p build/jit build/aot
 (cd build && bun ../rustc.ts --build-aot)
-for n in tree slices pointers drops; do
+for n in tree slices pointers drops generics iterator closures dispatch; do
   rustc "examples/$n.rs" -o build/reference
   ./build/reference > build/expected
   bun ./rustc.ts "examples/$n.rs" --emit=ts,mir,llvm-ir --out-dir build/jit
@@ -299,6 +299,32 @@ done
 ```
 
 **限制**　目前只驗證 64 位元的固定大小值、明確表示法的布局、常值切片範圍、已知變體與無額外參數的 `&self` 方法。原始指標限區域別名的解參照。尚未支援執行期變體分派、任意動態索引、堆積配置、指標算術、niche 最佳化、完整借用檢查、提前離開或恐慌展開時的析構。這條過渡路徑沒有完整的聚合型別 MIR 或跨函式 ABI，不能用來驗證 unsafe 程式的安全性。
+
+### 泛型與單態化
+
+兩條輸出路徑共用 [generics.ts](src/generics.ts)。先從 lexer 的群組建立單檔宣告與引數，再由 `main` 出發收集實例。同一函式與相同型別、常數引數共用實例。另一個具體型別會得到不同的函式。例如 [generics.rs](examples/generics.rs) 中的 `id(x)` 和 `id(batch.count())` 分別產生 i32 與 usize 實例。
+
+| 類別 | 範圍 |
+|---|---|
+| A · 上游片段 | [片段產生器](src/generic-fragment.ts) 選取型別變數、型別關係、泛型引數計數、推導與義務登記、候選組裝和選擇、實例收集、closure 捕獲、vtable 方法與配置。每段從 vendor 取出原文量測，計入片段覆蓋。 |
+| B · API 相容層 | [型別與儲存介面](src/generic-types.ts)、[關係](src/relation.ts)、[候選與證明介面](src/solver.ts)、[實例](src/mono.ts)、[捕獲](src/captures.ts)和[符號配置](src/vtable.ts)銜接上游呼叫。 |
+| C · Bun 原生儲存 | Map 維護型別代換、等價類與實例查詢，Set 去重，陣列按宣告順序保存槽位。CLI 與測試仍由 Bun 執行檔案和工具操作。 |
+
+**尚未完整翻譯的部分**　單檔宣告與運算式擷取、型別代換、接收者展開、迭代器的產生與消費合併、closure 的環境參數、私有動態呼叫慣例仍有手寫過渡邏輯。這些部分不計為上游片段，也不能由相似度推論它們具備完整 Rust 語意。
+
+- **泛型與 trait**　以已知型別的不變關係比對，支援局部建構式與靜態已知變體。只處理可具體化的整數、布林及固定長度陣列等子集。尚無完整投影正規化、特化、型別區域或一般化的聚合值跨函式傳遞。
+- **Iterator**　限 `while let` 取用可展開的雙分支方法。一支更新狀態並產生帶一個值的變體，另一支回傳單位變體。條件與更新在目標程式執行。沒有任意狀態機與標準庫 Iterator 轉接器。
+- **Closure**　支援直接呼叫、不逃逸的唯讀純量運算式。move 在定義點建立快照。借用只做保守檢查，不支援 FnMut 或完整的生命週期推導。
+- **動態分派**　限單一 `&dyn Trait` 參數和單一 i32 資料，方法為 `fn(&self) -> i32`。編譯器以資料與表列索引作為私有參數。MIR 列出有限目標，TS 以索引呼叫函式，LLVM IR 從表中載入相同槽位的函式指標再間接呼叫。這套呼叫慣例無法直接和外部 Rust trait object 交換。
+
+重建需要 Git 工作樹內的 `compiler/`。執行前一節的四象限指令可同時核對 Phase 4 和 Phase 5。
+
+```sh
+bun src/generic-fragment.ts
+bun test tests/generic.test.ts tests/phase5.test.ts
+bun tests/native-audit.ts tests/generic-aot.ts src/rustc.ts
+bun tests/native-audit.ts
+```
 
 ### 驗證上游入口
 
@@ -463,7 +489,8 @@ bash tests/release-android.sh
 1. 腳本印出暫存目錄，建立 npm tarball 並離線安裝。第一個 bunproot Android 容器使用內建 Bun 和套件的 `node_modules/.bin/rustc`，確認沒有 `compiler/`，再以 JIT 產生 TS、MIR、LLVM IR 和獨立 AOT 編譯器。
 2. 第二個容器只放入獨立編譯器和額外測資，遮蔽 Bun、Node，將 PATH 指向不存在的目錄。兩個容器都從 `--demo-<檔名>` 取得內建範例，與 Git 中的 Rust 原文逐位元組比對，並比對 JIT 和 AOT 的同類產物。
 3. 完成編譯器隔離測試後，兩個容器各自使用 Bun 執行 TS，再掛入 Clang、LLD 和函式庫，直接連結先前輸出的 LLVM IR 並執行。容器內的 Clang 加上 `-no-canonical-prefixes`，避免尋找自身路徑時誤用 Bun 啟動 `-cc1`。腳本也會另測預設連結和標準輸入管線。
-4. [四象限驗收](ROADMAP.md#發佈前的四象限驗收)逐項核對結束碼、空的 stderr 及預期 stdout，涵蓋 Hello World、加法、Fib、GCD、巢狀註解、中文、emoji、常值 `match`、`loop`、`continue`、借用樹、布局、切片、區域指標與釋放順序。另測的混合格式化案例只驗證 LLVM 路徑，預期為 `🚀 30 2.25 true`。
+4. 測試也涵蓋泛型、Iterator、closure 與動態分派。兩個入口都要在兩種輸出模式下拒絕缺少 trait 實作的反例，檢查非零結束碼、空 stdout 和 stderr 中的 E0277。
+5. [四象限驗收](ROADMAP.md#發佈前的四象限驗收)逐項核對結束碼、空的 stderr 及預期 stdout，涵蓋 Hello World、加法、Fib、GCD、巢狀註解、中文、emoji、常值 `match`、`loop`、`continue`、借用樹、布局、切片、區域指標與釋放順序。另測的混合格式化案例只驗證 LLVM 路徑，預期為 `🚀 30 2.25 true`。
 
 成功時會看到 `PASS app`、`PASS solo` 和 tarball 的 SHA-256。暫存目錄保留兩個容器、測試產物及 `app/build.log`，可用 LLVM 19 的 `llvm-as-19` 和 `opt-19 -passes=verify` 再檢查每份 IR。
 

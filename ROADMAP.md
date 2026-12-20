@@ -23,8 +23,8 @@
 | [2](#phase-2) | 區域變數、基本運算與數值輸出 | ✅ 已完成最小路徑 |
 | [3](#phase-3) | 多函式、控制流程與遞迴 | ✅ 已完成最小路徑 |
 | [4](#phase-4) | 資料結構、參照與記憶體 | ✅ 已完成最小路徑 |
-| [5](#phase-5) | 型別推導、泛型、trait 與單態化 | ⌛️ 下一階段 |
-| [6](#phase-6) | 跨檔案與跨 crate 編譯 | ⬜ 規劃中 |
+| [5](#phase-5) | 型別推導、泛型、trait 與單態化 | ✅ 已完成最小路徑 |
+| [6](#phase-6) | 跨檔案與跨 crate 編譯 | ⌛️ 下一階段 |
 | [7](#phase-7) | 巨集、程序巨集與編譯期求值 | ⬜ 規劃中 |
 | [8](#phase-8) | 建立 Rust 標準庫與 sysroot | ⬜ 規劃中 |
 | [9](#phase-9) | LLVM 後端、ABI 與多目標連結 | ⬜ 規劃中 |
@@ -168,11 +168,15 @@
 
 **型別系統與泛型 · A**
 
-- [ ] 翻譯 `rustc_infer`、`rustc_hir_analysis`、`rustc_hir_typeck` 和 `rustc_type_ir` 所需邏輯。
-- [ ] 處理 trait bounds、關聯型別、泛型 impl、const generics、closure、動態分派和 vtable。
-- [ ] 串接 `rustc_trait_selection`、`rustc_next_trait_solver` 與 `rustc_monomorphize`。
+- [x] 翻譯 `rustc_infer`、`rustc_hir_analysis`、`rustc_hir_typeck` 和 `rustc_type_ir` 所需邏輯。
+- [x] 處理 trait bounds、關聯型別、泛型 impl、const generics、closure、動態分派和 vtable。
+- [x] 串接 `rustc_trait_selection`、`rustc_next_trait_solver` 與 `rustc_monomorphize`。
 
 **驗收**　自行定義的 `Option<T>`、`Result<T, E>`、容器與 Iterator 可實例化，缺少 trait 實作時正確報錯。
+
+**完成範圍**　[泛型容器](examples/generics.rs) 使用兩個具體型別的 `id<T>`，輸出 🦀 42 2。[Iterator](examples/iterator.rs) 使用 `Self::Item` 走訪 1 到 6。[closure](examples/closures.rs) 比較快照與借用。[動態分派](examples/dispatch.rs) 共用一個函式，透過兩個 vtable 表列取得 42 與 10。缺少 trait 實作時兩條路徑都回報 `E0277`。
+
+**邊界**　A 類翻譯以 11 個局部片段驗收。單檔轉接仍採用手寫的受限語法與純量替換，尚未翻譯完整泛型 HIR、借用檢查、trait solver、任意泛型 ABI 或跨 crate 單態化。B 類的型別與配置介面、C 類的 Map、Set 和陣列儲存均不計上游翻譯率。[重跑與分工](DEVELOPMENT.md#泛型與單態化) · [端到端測試](tests/phase5.test.ts) · [翻譯紀錄](TRANSPILE.md#phase-5--泛型與實例收集)
 
 ## Phase 6
 

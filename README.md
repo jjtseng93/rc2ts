@@ -2,7 +2,7 @@
 
 A TypeScript port of the Rust compiler, powered by Bun.
 
-> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版已能將 Hello World、**四則運算與簡單控制流程**編譯成可執行檔，支援函式呼叫、遞迴、條件分支和迴圈，也能執行[借用樹與切片範例](#樹切片與釋放順序)。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
+> ⚠️ **本專案仍在非常早期的實驗階段。** Git 版已能將 Hello World、**四則運算與簡單控制流程**編譯成可執行檔，支援函式呼叫、遞迴、條件分支和迴圈，也能執行[借用樹與切片](#樹切片與釋放順序)、[泛型與動態分派](#泛型與動態分派)等單檔範例。尚無法編譯一般 Rust 專案或 rustc 本身。請保留原有的 Rust 工具鏈。
 
 [算術範例](examples/arithmetic.rs) 會印出 `30`（`10 + 20`）。[控制流程範例](examples/control_flow.rs) 用遞迴算出 `fib(20) = 6765`，再用 `while` 迴圈算出 `gcd(1071, 462) = 21`。可直接按照[快速開始](#算術運算)試跑這兩個範例。
 
@@ -167,6 +167,25 @@ bun ./rustc.ts --demo-slices | bun ./rustc.ts - --emit=llvm-ir=- | clang -x ir -
 
 若 `bunx @drxiaozhi/rustc --demo-list` 已列出這些範例，可把指令中的 `bun ./rustc.ts` 換成 `bunx @drxiaozhi/rustc`。已建立獨立編譯器時也可換成 `./rustc`。
 
+### 泛型與動態分派
+
+在 Git 工作樹試跑。第一條管線執行翻譯出的 TS，第二條把 LLVM IR 交給 Clang。
+
+```sh
+bun ./rustc.ts --demo-generics | bun ./rustc.ts - --emit=ts=- | bun -
+bun ./rustc.ts --demo-dispatch | bun ./rustc.ts - --emit=llvm-ir=- | clang -x ir - -o dispatch
+./dispatch
+```
+
+| 範例 | 驗證內容 | 預期輸出 |
+|---|---|---|
+| [generics](examples/generics.rs) | 自訂 `Option<T>`、`Result<T, E>`、固定長度容器、trait 約束與兩種 `id<T>` 實例 | `🦀 42 2` |
+| [iterator](examples/iterator.rs) | 自訂 Iterator、`Self::Item`、`while let` 走訪與狀態更新 | `🌱 21 7` |
+| [closures](examples/closures.rs) | 純量環境的 `move` 快照與唯讀借用 | `✨ 42 42` |
+| [dispatch](examples/dispatch.rs) | 同一個 `&dyn Score` 函式透過 vtable 呼叫兩個實作 | `🎯 42 10` |
+
+這些型別和 trait 由範例自行宣告。尚未載入標準庫 prelude，也沒有完整的泛型與借用檢查。可用 `./rustc` 取代 `bun ./rustc.ts` 測試獨立 AOT 版。當 `bunx @drxiaozhi/rustc --demo-list` 已列出上述範例時，也可換成 `bunx @drxiaozhi/rustc`。
+
 ## CLI 使用方式
 
 用 `bunx @drxiaozhi/rustc` 加上以下選項。執行 `bunx @drxiaozhi/rustc --help` 可查看完整清單。
@@ -254,7 +273,7 @@ clang hello.ll -o hello
 | Bun JIT | ① 產生 TS，用 Bun 執行 | ② 產生 IR，用 Clang 連結並執行 |
 | 獨立 Native AOT | ③ 產生 TS，用 Bun 執行 | ④ 產生 IR，用 Clang 連結並執行 |
 
-[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs) 和[資料結構範例](#樹切片與釋放順序) 都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
+[Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs)、[資料結構](#樹切片與釋放順序)和[泛型範例](#泛型與動態分派)都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
 
 ### 共同支援範圍
 
@@ -263,6 +282,7 @@ clang hello.ll -o hello
 - `if`、`else if`、`else`、`while`、`loop`、無標籤的 `break` 和 `continue`。函式尾端的純量 `match` 可使用整數與布林常值、`|` 和末尾的 `_`。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
 - `print!`、`println!`、`eprint!`、`eprintln!` 的基本字串格式，包含 `{}`、`{0}` 和 `{name}`。
 - 局部 struct、tuple、固定陣列、可靜態判定的 enum 變體、常值切片和正常離開作用域的 Drop。目前採純量替換，未實作完整借用檢查或通用記憶體模型。詳見[實作範圍](DEVELOPMENT.md#資料結構與記憶體)。
+- 單檔泛型函式、局部泛型資料、`const N: usize`、受限的 trait 與關聯型別、非逃逸 closure、單一 i32 欄位的動態分派。缺少必要實作時回報 `E0277`。詳見[泛型的實作範圍](DEVELOPMENT.md#泛型與單態化)。
 
 **部分支援**　目前只有 TS 路徑可使用 `.pow()`、`.powi()`、`.powf()`。位元運算、寬整數、數字進位、固定寬度和精度則以 LLVM 路徑為主。這些功能尚未通過四象限驗收。詳見[兩條路徑的差異](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
 
@@ -286,7 +306,7 @@ hello.rs → rustc.ts
 
 最終目標是讓 TypeScript 版 rustc 編譯官方 Rust 編譯器，再由產生的原生 rustc 完成自舉。
 
-[Phase 1 至 4](ROADMAP.md#里程碑) 已完成最小路徑，涵蓋 Hello World、基本運算、函式、控制流程及[區域資料結構](ROADMAP.md#phase-4)。接下來的 [Phase 5](ROADMAP.md#phase-5) 聚焦型別推導、泛型、trait 與單態化。
+[Phase 1 至 5](ROADMAP.md#里程碑) 已完成最小路徑，涵蓋 Hello World、基本運算、函式、控制流程、[區域資料結構](ROADMAP.md#phase-4)與[泛型、trait 及單態化](ROADMAP.md#phase-5)。接下來的 [Phase 6](ROADMAP.md#phase-6) 聚焦跨檔案與跨 crate 編譯。
 
 ## 專案目標
 

@@ -5175,3 +5175,11 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 
 - 再將兩個推導變數合併、單邊具體化及結構比較的分支移到 `rustc_infer/src/infer/relate/type_relating.rs` 對應片段。最初省略變異性分支只得 54.17%，保留上游呼叫與 bivariance 防護後為 61.36%。目前只開放不變的具體型別。例外時由 finally 還原環境。
 - 獨立編譯曾有 7 causes。分開型別相依和執行期引入後，片段與核心各為零。補測型別標註與等號相鄰、明確指定引數、由後續參數限制整數型別，以及將整數傳給 bool 的錯誤。隔離測試也要求兩個編譯器入口以 TS 和 LLVM IR 分別拒絕缺少 trait 實作的輸入，且 stdout 為空。
+
+### Phase 5 · 驗收與已知限制
+
+- 11 個上游片段相似度 60.07% 至 79.72%，個別報告可用 `bun src/generic-fragment.ts` 重建。Termux 原生 Bun 1.5.0-canary.1+086e1593d 的完整 AOT 稽核為 215 個入口、0 causes。包含翻譯器的頂層 CLI 另按功能驗證。
+- Linux ARM64 的 11 個內建範例分別透過 JIT 與獨立 AOT 產生相同的 TS、MIR 和 LLVM IR。TS 由 Bun 執行，LLVM IR 經 opt-19 驗證與 Clang 連結後執行。兩者的 stdout 皆與官方 rustc 編譯結果相同。另以嚴格模式單獨檢查四個新 TS，臨時設定使用 ESNext 和 DOM 型別提供 console 宣告。
+- 四個新例子另交叉產生 x86_64 Linux IR，使用 Clang、LLD、測試用的 _start、write、exit 和 QEMU 執行，輸出與 ARM64 相同。未驗證 x64 主機 Bun AOT。詳見[實作範圍與重測方式](DEVELOPMENT.md#泛型與單態化)。
+- Termux 完整測試 979 項通過，0 失敗。含新範例輸出的臨時嚴格型別設定使用本機 Bun 宣告，557 個檔案通過。
+- bunproot Android 容器第一次測試時，獨立容器的 PATH 找不到 printf，使反例誤讀為空輸入。改以 shell here-document 傳入 Rust 原文後，在相同隔離條件下重跑。離線安裝的 npm tarball 和單一 AOT 執行檔各自通過 11 個範例、unicode、branches，四次缺少 trait 的測試皆為非零結束碼、空 stdout 與 E0277。沒有發佈套件。

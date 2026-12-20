@@ -88,8 +88,13 @@ rc --explain E0004 > explain
 for n in hello arithmetic control_flow slices pointers drops tree generics iterator closures dispatch; do rc --demo-$n > "$n.rs"; done
 for n in $CASES; do rc "$n.rs" --emit=ts,llvm-ir,mir; done
 for target in ts llvm-ir; do
-  if printf '%s\n' 'trait Required { fn read(&self)->i32; } fn f<T:Required>(x:T)->i32{x.read()} fn main(){println!("{}",f(7));}' |
-      rc - --emit="$target=-" > "missing.$target.out" 2> "missing.$target.err"; then
+  # PATH is empty in the standalone container. Feed stdin from the shell.
+  if rc - --emit="$target=-" > "missing.$target.out" 2> "missing.$target.err" <<'RS'
+trait Required { fn read(&self) -> i32; }
+fn f<T: Required>(x: T) -> i32 { x.read() }
+fn main() { println!("{}", f(7)); }
+RS
+  then
     exit 1
   fi
   test ! -s "missing.$target.out"
