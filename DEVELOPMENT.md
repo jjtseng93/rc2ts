@@ -25,7 +25,9 @@
 
 ### 範例整檔與結構驗收
 
-執行 `bun tests/example-audit.ts` 掃描所有 `examples/**/*.rs`。每份以完整 Rust 與 TS 計分，僅扣除標準正規化項目和內嵌的原生標準庫實作。任何低於 60% 或經過 `Aggregates`、`Specializer` 降階的範例都會列為 `BLOCK`，整批結束後回傳非零狀態。[隔離發佈測試](tests/release-android.sh) 也會逐位元組核對兩個容器實際產生的 TS。
+執行 `bun tests/example-audit.ts` 掃描所有 `examples/**/*.rs`。每份以完整 Rust 與 TS 計分，僅扣除標準正規化項目和可精確辨認的[原生標準庫實作](src/argument-prelude.ts)。型別宣告、使用者方法和布局查詢表都計入。整樹與單檔翻譯共用 [translate](src/translate.ts)。目錄模式會逐檔檢查分數，單檔模式只對上游來源自動執行相似度門檻。
+
+[稽核工具](tests/example-audit.ts) 讀取 Bun 建置的模組依賴清單。若 TS 入口可到達 `aggregate.ts`、`generics.ts`、`interface.ts` 或 `rustc.ts`，或任一檔案低於 60%，整批檢查回傳非零狀態。[隔離測試](tests/release-android.sh) 核對兩個容器實際產生的 TS，分別用檔案和 stdin 執行，再對相同的 TS 逐檔測試 AOT。
 
 此檢查能攔下已知的降階路徑。新規則仍須逐項確認型別、方法、呼叫關係及控制流程保留，並另驗 AOT 0 causes 和四象限。禁止以展開後的中間程式當作 Rust 比對基準。詳見 [ROADMAP](ROADMAP.md#ts-翻譯必須保留原始結構)。
 
@@ -276,7 +278,10 @@ bun test --timeout 60000 tests/phase3.test.ts tests/cli.test.ts
 
 ### 資料結構與記憶體
 
-Phase 4 先處理大小已知、留在函式內的資料。兩條路徑在 [aggregate.ts](src/aggregate.ts) 共用純量替換，把區域物件拆成欄位變數，保留建構時求值順序。已知變體的 `match` 和借用樹的方法在編譯時展開，葉節點的計算留在目標程式。切片的 `for` 會產生有界迴圈。查看 TS 或 MIR 時，會看到這些純量操作，原始碼的 byte span 也可能改變。
+Phase 4 先處理大小已知、留在函式內的資料。兩條路徑共用 [Rust 詞法分組與布局查詢](src/source-groups.ts)。
+
+- `--emit=ts` 從[原始宣告](src/source-items.ts)直接[產生 TS](src/source-program.ts)。借用樹使用類別和靜態建構方法，`sum()` 在執行時遞迴。簡單區域指標與可變參照共用同一份儲存。範例的唯讀陣列切片使用 JS `slice`，字串切片由 [UTF-8 相容層](src/std-str.ts)處理。記憶體布局的數值由編譯時查詢取得，輸出中保留 [std.mem 呼叫](src/std-mem.ts)和型別對應表。
+- LLVM 編譯路徑在 [aggregate.ts](src/aggregate.ts) 使用純量替換，把區域物件拆成欄位變數，保留建構時求值順序。已知變體的 `match` 和借用樹的方法在編譯時展開。切片的 `for` 會產生有界迴圈，原始碼的 byte span 也可能改變。
 
 | 類別 | 實作與驗證 |
 |---|---|
@@ -315,11 +320,13 @@ for n in tree slices pointers drops generics iterator closures dispatch; do
 done
 ```
 
-**限制**　目前只驗證 64 位元的固定大小值、明確表示法的布局、常值切片範圍、已知變體與無額外參數的 `&self` 方法。原始指標限區域別名的解參照。尚未支援執行期變體分派、任意動態索引、堆積配置、指標算術、niche 最佳化、完整借用檢查、提前離開或恐慌展開時的析構。這條過渡路徑沒有完整的聚合型別 MIR 或跨函式 ABI，不能用來驗證 unsafe 程式的安全性。
+**限制**　目前只驗證 64 位元的固定大小值、明確表示法的布局、常值切片範圍、已知變體與無額外參數的 `&self` 方法。原始指標限區域別名的解參照。LLVM 仍限靜態已知變體。兩條路徑尚未完整支援任意動態索引、堆積配置、指標算術、niche 最佳化、完整借用檢查、提前離開或恐慌展開時的析構。這條過渡路徑沒有完整的聚合型別 MIR 或跨函式 ABI，不能用來驗證 unsafe 程式的安全性。
 
 ### 泛型與單態化
 
-兩條輸出路徑共用 [generics.ts](src/generics.ts)。先從 lexer 的群組建立單檔宣告與引數，再由 `main` 出發收集實例。同一函式與相同型別、常數引數共用實例。另一個具體型別會得到不同的函式。例如 [generics.rs](examples/generics.rs) 中的 `id(x)` 和 `id(batch.count())` 分別產生 i32 與 usize 實例。
+TS 以型別聯集表示帶資料的泛型 enum，保留 `Batch<T, N>`、`id<T>` 和原呼叫位置。方法由物件提供，唯讀閉包保留為箭頭函式，`move` 捕獲會建立純量快照。JS 數字上的單一 trait 實作使用具名方法物件，無須修改 `Number.prototype`。Bun 的 stdin 解析器接受 JSX，單一無約束泛型箭頭使用 `<T,>`，避免誤讀為標籤。
+
+LLVM 使用 [generics.ts](src/generics.ts)。先從 lexer 的群組建立單檔宣告與引數，再由 `main` 出發收集實例。同一函式與相同型別、常數引數共用實例。另一個具體型別會得到不同的函式。例如 [generics.rs](examples/generics.rs) 中的 `id(x)` 和 `id(batch.count())` 分別產生 i32 與 usize 實例。
 
 | 類別 | 範圍 |
 |---|---|
@@ -332,7 +339,7 @@ done
 - **泛型與 trait**　以已知型別的不變關係比對，支援局部建構式與靜態已知變體。只處理可具體化的整數、布林及固定長度陣列等子集。尚無完整投影正規化、特化、型別區域或一般化的聚合值跨函式傳遞。
 - **Iterator**　限 `while let` 取用可展開的雙分支方法。一支更新狀態並產生帶一個值的變體，另一支回傳單位變體。條件與更新在目標程式執行。沒有任意狀態機與標準庫 Iterator 轉接器。
 - **Closure**　支援直接呼叫、不逃逸的唯讀純量運算式。move 在定義點建立快照。借用只做保守檢查，不支援 FnMut 或完整的生命週期推導。
-- **動態分派**　限單一 `&dyn Trait` 參數和單一 i32 資料，方法為 `fn(&self) -> i32`。編譯器以資料與表列索引作為私有參數。MIR 列出有限目標，TS 以索引呼叫函式，LLVM IR 從表中載入相同槽位的函式指標再間接呼叫。這套呼叫慣例無法直接和外部 Rust trait object 交換。
+- **動態分派**　限單一 `&dyn Trait` 參數和單一 i32 資料，方法為 `fn(&self) -> i32`。編譯器以資料與表列索引作為私有參數。MIR 列出有限目標，LLVM IR 從表中載入函式指標再間接呼叫。TS 透過介面保留原本的方法呼叫。LLVM 的私有呼叫慣例無法直接和外部 Rust trait object 交換。
 
 重建需要 Git 工作樹內的 `compiler/`。執行前一節的四象限指令可同時核對 Phase 4 和 Phase 5。
 

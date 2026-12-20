@@ -22,8 +22,8 @@
 | [1](#phase-1) | 上游入口和 driver 接管編譯流程 | ✅ 已完成最小路徑 |
 | [2](#phase-2) | 區域變數、基本運算與數值輸出 | ✅ 已完成最小路徑 |
 | [3](#phase-3) | 多函式、控制流程與遞迴 | ✅ 已完成最小路徑 |
-| [4](#phase-4) | 資料結構、參照與記憶體 | ⚠️ LLVM 最小路徑可執行，TS 結構待修 |
-| [5](#phase-5) | 型別推導、泛型、trait 與單態化 | ⚠️ LLVM 最小路徑可執行，TS 結構待修 |
+| [4](#phase-4) | 資料結構、參照與記憶體 | ✅ 已完成最小路徑 |
+| [5](#phase-5) | 型別推導、泛型、trait 與單態化 | ✅ 已完成最小路徑 |
 | [6](#phase-6) | 跨檔案與跨 crate 編譯 | ⌛️ 下一階段 |
 | [7](#phase-7) | 巨集、程序巨集與編譯期求值 | ⬜ 規劃中 |
 | [8](#phase-8) | 建立 Rust 標準庫與 sysroot | ⬜ 規劃中 |
@@ -163,7 +163,7 @@
 
 ## Phase 4
 
-- [ ] TS 保留資料結構、方法、參照與釋放語意，通過範例整檔與結構驗收。
+- [x] TS 保留資料結構、方法、參照與釋放語意，通過範例整檔與結構驗收。
 
 **資料結構與記憶體 · A、B，主機快取用 C**
 
@@ -175,11 +175,11 @@
 
 **完成範圍**　[借用樹](examples/tree.rs) 遞迴求和得到 `🌳 42`。64 位元目標的 Header 大小 12、對齊 4、第二欄偏移 4，Tree 大小 24、對齊 8。[切片](examples/slices.rs) 走訪得到 42，從 UTF-8 第 3 到第 7 位元組的半開區間取出 🌱。[指標](examples/pointers.rs) 更新同一個區域變數，[搬移與解構](examples/drops.rs) 驗證析構順序 2、3、1。四象限輸出與官方 rustc 相符。
 
-**邊界**　透過區域值純量替換、靜態已知變體和常值範圍完成最小路徑。完整聚合型別 MIR、動態分派、配置器、借用檢查、unwind 與完整 ABI 仍待實作。主機 Map、陣列與 UTF-8 API 不計入上游演算法的翻譯相似度。[重跑驗收與分工](DEVELOPMENT.md#資料結構與記憶體) · [測試](tests/phase4.test.ts) · [翻譯紀錄](TRANSPILE.md#phase-4--借用樹enum-與解構)
+**邊界**　TS 保留借用樹的建構及遞迴方法，LLVM 透過區域值純量替換、靜態已知變體和常值範圍完成最小路徑。完整聚合型別 MIR、動態分派、配置器、借用檢查、unwind 與完整 ABI 仍待實作。主機 Map、陣列與 UTF-8 API 不計入上游演算法的翻譯相似度。[重跑驗收與分工](DEVELOPMENT.md#資料結構與記憶體) · [測試](tests/phase4.test.ts) · [翻譯紀錄](TRANSPILE.md#phase-4--借用樹enum-與解構)
 
 ## Phase 5
 
-- [ ] TS 保留泛型、迭代器、閉包與動態方法呼叫，通過範例整檔與結構驗收。
+- [x] TS 保留泛型、迭代器、閉包與動態方法呼叫，通過範例整檔與結構驗收。
 
 **型別系統與泛型 · A**
 
@@ -189,9 +189,9 @@
 
 **驗收**　自行定義的 `Option<T>`、`Result<T, E>`、容器與 Iterator 可實例化，缺少 trait 實作時正確報錯。
 
-**完成範圍**　[泛型容器](examples/generics.rs) 使用兩個具體型別的 `id<T>`，輸出 🦀 42 2。[Iterator](examples/iterator.rs) 使用 `Self::Item` 走訪 1 到 6。[closure](examples/closures.rs) 比較快照與借用。[動態分派](examples/dispatch.rs) 共用一個函式，透過兩個 vtable 表列取得 42 與 10。缺少 trait 實作時兩條路徑都回報 `E0277`。
+**完成範圍**　[泛型容器](examples/generics.rs) 在 TS 保留一個 `id<T>`，LLVM 產生兩個具體型別的實例，輸出 🦀 42 2。[Iterator](examples/iterator.rs) 使用 `Self::Item` 走訪 1 到 6。[closure](examples/closures.rs) 比較快照與借用。[動態分派](examples/dispatch.rs) 共用一個函式，TS 保留 `input.score()`，LLVM 透過兩個 vtable 表列取得 42 與 10。缺少 trait 實作時兩條路徑都回報 `E0277`。
 
-**邊界**　A 類翻譯以 11 個局部片段驗收。單檔轉接仍採用手寫的受限語法與純量替換，尚未翻譯完整泛型 HIR、借用檢查、trait solver、任意泛型 ABI 或跨 crate 單態化。B 類的型別與配置介面、C 類的 Map、Set 和陣列儲存均不計上游翻譯率。[重跑與分工](DEVELOPMENT.md#泛型與單態化) · [端到端測試](tests/phase5.test.ts) · [翻譯紀錄](TRANSPILE.md#phase-5--泛型與實例收集)
+**邊界**　A 類翻譯以 11 個局部片段驗收。TS 直接翻譯和 LLVM 編譯仍限於單檔子集，純量替換僅用於 LLVM，尚未翻譯完整泛型 HIR、借用檢查、trait solver、任意泛型 ABI 或跨 crate 單態化。B 類的型別與配置介面、C 類的 Map、Set 和陣列儲存均不計上游翻譯率。[重跑與分工](DEVELOPMENT.md#泛型與單態化) · [端到端測試](tests/phase5.test.ts) · [翻譯紀錄](TRANSPILE.md#phase-5--泛型與實例收集)
 
 ## Phase 6
 

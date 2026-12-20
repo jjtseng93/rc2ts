@@ -173,6 +173,15 @@ bun build/control_flow.ts 10 48 18
 | `closures` | `2 40 14` | 指定偏移量及兩個輸入，分別加上原偏移量和乘上更新後的偏移量 |
 | `dispatch` | `21 8` | 透過兩種實作將第一個值加倍、第二個值加二 |
 
+可在 Git 工作樹一次翻譯整個範例目錄，再選擇執行其中一份。
+
+```sh
+bun ./rustc.ts examples --emit=ts --out-dir build/examples
+bun build/examples/tree.ts 6 4 2
+```
+
+執行 `tree.ts` 會先印出 `🌳 18`，接著印出兩行型別布局。打開 `build/examples/tree.ts` 可看到 `Tree.Branch(left, middle)`、`root.sum()` 和遞迴方法本身。
+
 ### 樹、切片與釋放順序
 
 Git 版可從專案根目錄試跑下列範例。第一行走 TS，第二行用 Clang 連結 LLVM IR。
@@ -204,10 +213,10 @@ bun ./rustc.ts --demo-dispatch | bun ./rustc.ts - --emit=llvm-ir=- | clang -x ir
 
 | 範例 | 驗證內容 | 預期輸出 |
 |---|---|---|
-| [generics](examples/generics.rs) | 自訂 `Option<T>`、`Result<T, E>`、固定長度容器、trait 約束與兩種 `id<T>` 實例 | `🦀 42 2` |
+| [generics](examples/generics.rs) | 自訂 `Option<T>`、`Result<T, E>`、固定長度容器、trait 約束與 `id<T>` 的兩種型別引數 | `🦀 42 2` |
 | [iterator](examples/iterator.rs) | 自訂 Iterator、`Self::Item`、`while let` 走訪與狀態更新 | `🌱 21 7` |
 | [closures](examples/closures.rs) | 純量環境的 `move` 快照與唯讀借用 | `✨ 42 42` |
-| [dispatch](examples/dispatch.rs) | 同一個 `&dyn Score` 函式透過 vtable 呼叫兩個實作 | `🎯 42 10` |
+| [dispatch](examples/dispatch.rs) | 同一個 `&dyn Score` 函式呼叫兩個實作，TS 保留方法呼叫，LLVM 使用 vtable | `🎯 42 10` |
 
 這些型別和 trait 由範例自行宣告。尚未載入標準庫 prelude，也沒有完整的泛型與借用檢查。可用 `./rustc` 取代 `bun ./rustc.ts` 測試獨立 AOT 版。當 `bunx @drxiaozhi/rustc --demo-list` 已列出上述範例時，也可換成 `bunx @drxiaozhi/rustc`。
 
@@ -300,7 +309,7 @@ clang hello.ll -o hello
 
 [Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs)、[資料結構](#樹切片與釋放順序)和[泛型範例](#泛型與動態分派)都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
 
-**目前暫停發佈。** 除了執行結果，每份範例都須符合 [TS 結構與整檔門檻](ROADMAP.md#ts-翻譯必須保留原始結構)。目前 11 份中有 8 份仍使用編譯器降階，詳見[差異紀錄](TRANSPILE.md#範例整檔與結構驗收)。
+每份範例還須符合 [TS 結構與整檔門檻](ROADMAP.md#ts-翻譯必須保留原始結構)。目前 11 份範例整檔相似度為 60.04% 至 78.28%，TS 產物均為 AOT 0 causes。[查看逐檔結果與限制](TRANSPILE.md#範例直接翻譯驗收)。
 
 ### 共同支援範圍
 
@@ -308,10 +317,7 @@ clang hello.ll -o hello
 - `let`、`let mut`、基本型別註記、遮蔽、重新賦值、四則運算、餘數、比較與布林短路。整數範圍受 TS 的安全整數限制。
 - `if`、`else if`、`else`、`while`、`loop`、無標籤的 `break` 和 `continue`。函式尾端的純量 `match` 可使用整數與布林常值、`|` 和末尾的 `_`。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
 - `print!`、`println!`、`eprint!`、`eprintln!` 的基本字串格式，包含 `{}`、`{0}` 和 `{name}`。
-
-**仍在實驗，TS 結構未達標**
-
-- 局部 struct、tuple、固定陣列、可靜態判定的 enum 變體、常值切片和正常離開作用域的 Drop。目前採純量替換，未實作完整借用檢查或通用記憶體模型。詳見[實作範圍](DEVELOPMENT.md#資料結構與記憶體)。
+- 局部 struct、tuple、固定陣列、可靜態判定的 enum 變體、常值切片和正常離開作用域的 Drop。TS 保留物件與方法，LLVM 對區域物件採純量替換。尚無完整借用檢查或通用記憶體模型。詳見[實作範圍](DEVELOPMENT.md#資料結構與記憶體)。
 - 單檔泛型函式、局部泛型資料、`const N: usize`、受限的 trait 與關聯型別、非逃逸 closure、單一 i32 欄位的動態分派。缺少必要實作時回報 `E0277`。詳見[泛型的實作範圍](DEVELOPMENT.md#泛型與單態化)。
 
 **部分支援**　目前只有 TS 路徑可使用 `.pow()`、`.powi()`、`.powf()`。位元運算、寬整數、數字進位、固定寬度和精度則以 LLVM 路徑為主。這些功能尚未通過四象限驗收。詳見[兩條路徑的差異](DEVELOPMENT.md#單檔與整樹共用的函式規則)。
