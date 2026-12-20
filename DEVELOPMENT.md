@@ -422,6 +422,8 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 固定長度陣列的常數索引在翻譯時檢查，動態索引在讀取時檢查。全域變數與參考的測試還會在取得參考後改寫原值，驗證所有參考讀到同一筆更新。整數位址只允許在安全整數範圍內往返轉型，沒有對應的原生記憶體存取。詳見[全域變數與陣列索引的驗證紀錄](TRANSPILE.md#全域變數參考陣列索引和內建函式)。
 
+新產生的 C 入口使用 `@rc2ts/c`，路徑由翻譯器寫入 `output/tsconfig.json`。同名閉包、數字模式、字串格式和增量移除對照都由 `tests/records-c.test.ts` 驗證。測試同時用 AOT 執行檔及 Bun 的 TS 入口遍歷每個數字分支。新增相容層函式時，也要重測整體 TS rustc 入口，詳見[閉包和數字模式](TRANSPILE.md#閉包重新綁定與數字模式)。
+
 ### 檢查 HIR
 
 直接讀取單一 Rust 檔案並檢查 HIR，可執行以下指令。

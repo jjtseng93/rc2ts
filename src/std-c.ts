@@ -1,11 +1,23 @@
+// C entry points need the shared types, without loading an unrelated host
+// API or changing the hot Option match function used by the TS compiler.
+export type {u8,u16,u32,usize,i8,i16,i32,isize,str,ref,mut} from "./compat";
+
 // Read-only byte strings and the argv vector passed to a C entry point.
 // A pointer is never exposed as a numeric JS address.
-export type $const<T> = T extends number ? Buffer : readonly T[];
+export type $const<T> = T extends number|string ? Buffer : readonly T[];
 // Only a round trip from usize back to usize. This brand gives an integer
 // address a distinct TS type without granting access to native memory.
 declare const address:unique symbol;
 export type $mut<T> = number & { readonly [address]:T };
-export function b(text:string):Buffer { return Buffer.from(text,"latin1"); }
+// Rust byte literals are checked ASCII. For str, encode the actual Unicode
+// string, including any embedded NUL, as UTF-8 before crossing the boundary.
+export function b(text:string):Buffer { return Buffer.from(text,"utf8"); }
+
+// Only literal, side-effect-free arms qualify. Form the buffer for the
+// selected arm once. Object.entries ignores inherited numeric properties.
+export function match(value:number,arms:{readonly [key:number]:string;readonly _:string}):Buffer {
+  return b(new Map(Object.entries(arms)).get(String(value))??arms._);
+}
 
 export function index<T>(values:readonly T[],at:number):T {
   if(!Number.isSafeInteger(at)||at<0||at>=values.length)throw RangeError("index out of bounds");

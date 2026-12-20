@@ -51,6 +51,7 @@ import { matchesTraitType, translateItems } from "./items";
 // Match the external declaration reached by Rust resolution. Local modules
 // and arbitrary crates with the same final identifier are not builtins.
 const compatSpecifier="@rc2ts/compat";
+const cRuntimeSpecifier="@rc2ts/c";
 const atomicOrders=["Relaxed","Release","Acquire","AcqRel","SeqCst"];
 const compatBindings = new Map([
   ["std::str::Chars","type Chars"],
@@ -5828,7 +5829,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       return [...imports,...associatedImports, ...declarations];
     };
-    if (aliases && managed) resolveItems.compatPath=compatSpecifier;
+    if (aliases && managed) {
+      resolveItems.compatPath=compatSpecifier;
+      resolveItems.cRuntimePath=cRuntimeSpecifier;
+    }
     if (aliases && managed) resolveItems.markerTrait=plan=>{
       const scope=scopeAt([]);
       const binding=(use:Use,kind:"trait"|"struct")=>{
@@ -9478,6 +9482,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const aliases=new Map<string,ModuleAlias>();
     const disk = (file:string) => "./" + relative(out,target(file)).split(sep).join("/");
     const compatUsers=new Set<string>();
+    const cRuntimeUsers=new Set<string>();
     const fallbackOwners=new Map<string,string>();
     // Older configs store one group per consumer as a single string.
     const traitGroupUsers=new Map<string,string|string[]>();
@@ -9508,13 +9513,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.compatUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) compatUsers.add(path);
       }
+      for (const path of old.rc2ts?.cRuntimeUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) cRuntimeUsers.add(path);
+      }
       prior=new Map(Object.entries(old.rc2ts?.moduleAliases ?? {}) as [string,ModuleAlias][]);
       for (const [name,link] of prior) {
         if (!updated.has(link.owner) && existsSync(resolve(out,link.owner)) && existsSync(resolve(out,link.target)))
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier) continue;
+        if (name===compatSpecifier||name===cRuntimeSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -9547,6 +9555,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       paths.set(name,path);
     }
     for (const [file,ts] of outputs) {
+      if (ts.includes(' from "'+cRuntimeSpecifier+'";')) cRuntimeUsers.add(disk(file));
       if (runtimeCompatUsers.has(file) || enumPaths.imports(file,compatSpecifier) || dependencyPaths.imports(file,compatSpecifier) ||
           ts.includes(' from "'+compatSpecifier+'";') ||
           [...namespaceRequests.get(file) ?? []].some(r=>typeof r!=="string" && r.extra?.some(e=>e.from===compatSpecifier)))
@@ -9688,14 +9697,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const enumNamespaceUsers=await enumNamespaces(out,paths,macroEnumUsers,activeNamespaces,previousNamespaces,dependencyUsers);
     projectAliases(paths,aliases);
     if (compatUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
+    if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
       moduleAliases:aliases.size ? Object.fromEntries([...aliases].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       compatUsers:compatUsers.size ? [...compatUsers].sort() : undefined,
+      cRuntimeUsers:cRuntimeUsers.size ? [...cRuntimeUsers].sort() : undefined,
     } : undefined;
     const json = {$comment:marker,compilerOptions:{paths:Object.fromEntries(entries)},rc2ts};
     await Bun.write(config, JSON.stringify(json,null,2) + "\n");

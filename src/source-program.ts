@@ -6,7 +6,7 @@ import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude} from ".
 import {decodeRustString} from "./unescape";
 import {typedIntegerText} from "./package-constants";
 import type {ProgramRuntime} from "./program-args";
-import type {CEntry} from "./c-entry";
+import {cStringLiteral,checkFormat,type CEntry} from "./c-entry";
 
 const indent=(s:string)=>s.split("\n").map(l=>"    "+l).join("\n");
 const braces=(lines:string[])=>"{\n"+indent(lines.join("\n"))+"\n}";
@@ -22,7 +22,8 @@ function integerInitializer(row:Row,type:string){
 type Local={
   type:string; annotation?:string; types?:Map<string,string>; trait?:string; mutable?:boolean; moved?:boolean; length?:number; text?:string;
   alias?:string; borrowed?:boolean; target?:string; raw?:boolean; global?:boolean;
-  address?:boolean; shared?:boolean;
+  address?:boolean; shared?:boolean; storage?:string; ordinal?:number;
+  closure?:Local[]; input?:boolean; formatArity?:number; byteFormat?:number;
 };
 class Scope {
   vars=new Map<string,Local>();
@@ -66,6 +67,7 @@ export class SourceProgram extends SourceItems{
     if(t==="*"&&this.host)return this.host.pointer(row);
     if(this.host&&t==="&"){
       const inner=row.at(-1)!;
+      if(row.length===2&&inner==="str")return "str";
       if(scalarBorrow(row))return this.host.cell(this.type([inner]),true);
       if(row.length===2&&inner.startsWith("[")&&!this.g.body(inner).includes(";"))
         return "readonly "+this.type([inner]);
@@ -148,6 +150,30 @@ export class SourceProgram extends SourceItems{
     this.printing=true;
     return "println("+[JSON.stringify(fmt),...args].join(", ")+")";
   }
+  // Infer a closure's format parameter from the cast at its use site.
+  // Every concrete call must still supply a checked, immutable string.
+  private formatValue(s:Scope,token:string,arity:number,bytes=false):string{
+    if(bytes){
+      const data=s.vars.get(token);
+      if(!data||data.mutable||data.byteFormat!==arity)throw SyntaxError("unverified match format");
+      return this.name(s,token);
+    }
+    if(token.startsWith('"')){
+      const text=decodeRustString(token.slice(1,-1));
+      checkFormat(text,arity);
+      return cStringLiteral(text);
+    }
+    const local=s.vars.get(token);
+    if(!local||local.mutable)throw SyntaxError("unverified format string");
+    if(local.input&&(local.type===""||local.type==="str")){
+      if(local.formatArity!==undefined&&local.formatArity!==arity)
+        throw SyntaxError("conflicting format argument counts");
+      local.formatArity=arity;
+      local.type="str";
+    }else if(local.text!==undefined)checkFormat(local.text,arity);
+    else throw SyntaxError("unverified format string");
+    return this.name(s,token);
+  }
   private expr(s:Scope,row:Row,index=false):string{
     if(!row.length)return "";
     if(row[0]==="unsafe"&&row.length===2&&row[1].startsWith("{")){
@@ -158,7 +184,7 @@ export class SourceProgram extends SourceItems{
       return this.expr(child,body);
     }
     if(this.host&&row[1]==="::"&&!s.vars.has(row[0])){
-      const output=this.host.call(row,s.unsafe,arg=>this.expr(s,arg));
+      const output=this.host.call(row,s.unsafe,arg=>this.expr(s,arg),(key,count,bytes)=>this.formatValue(s,key,count,bytes));
       if(output)return output;
     }
     if(this.host&&row.at(-2)==="as"){
@@ -179,7 +205,20 @@ export class SourceProgram extends SourceItems{
       const t=row[i],next=row[i+1],prev=row[i-1];
       const reader=this.runtime.readers.get(t);
       const trait=s.vars.get(t)?.trait;
-      if(trait&&next==="."&&row[i+3]?.startsWith("(")){
+      const closure=s.vars.get(t)?.closure;
+      if(closure){
+        if(!next?.startsWith("("))throw SyntaxError("unverified closure escape");
+        const args=parts(this.g.body(next),true);
+        if(args.length!==closure.length)throw SyntaxError("E0061 "+t);
+        const values=args.map((arg,n)=>{
+          const formal=closure[n];
+          if(formal.formatArity===undefined)return this.expr(s,arg);
+          if(arg.length!==1)throw SyntaxError("unverified format argument");
+          return this.formatValue(s,arg[0],formal.formatArity);
+        });
+        out.push(this.name(s,t)+"("+values.join(", ")+")");
+        i++;
+      }else if(trait&&next==="."&&row[i+3]?.startsWith("(")){
         const method=ident(row[i+2]);
         if(this.g.body(row[i+3]).length)throw SyntaxError("unsupported trait arguments");
         out.push(trait+"."+method+"("+ident(t)+")");
@@ -191,9 +230,9 @@ export class SourceProgram extends SourceItems{
       else if(t==="&"){
         if(this.host){
           const v=s.vars.get(next);
-          if(v?.alias&&i+2===row.length&&scalarInteger(v.type)){
+          if(v?.storage&&i+2===row.length&&scalarInteger(v.type)){
             this.name(s,next); // Check access before borrowing the storage.
-            out.push(ident(next));i++;
+            out.push(v.storage);i++;
             continue;
           }
           if(i+2!==row.length||!v||!(v.type.startsWith("[")||v.length!==undefined||this.records.has(v.type)))
@@ -211,7 +250,7 @@ export class SourceProgram extends SourceItems{
         }else if(ptr?.target){
           if(ptr.raw&&!s.unsafe)throw SyntaxError("E0133 unsafe raw pointer");
           if(!ptr.mutable&&row[i+2]==="=")throw SyntaxError("E0594 shared reference");
-          out.push(ident(next)+".value");i++;
+          out.push(this.name(s,next)+".value");i++;
         }else if(this.host)throw SyntaxError("unverified dereference");
       }else if(["=","+","-","*","/","%","+=","-=","<",">","==","!=","<=",">="].includes(t)){
         out.push(" "+t+" ");
@@ -219,7 +258,10 @@ export class SourceProgram extends SourceItems{
         const list=parts(this.g.body(t)).map(p=>this.expr(s,p));
         const array=t[0]==="["||list.length>1&&!prev;
         out.push((array?"[":"(")+list.join(", ")+(array?"]":")"));
-      }else if(t.startsWith('"'))out.push(JSON.stringify(decodeRustString(t.slice(1,-1))));
+      }else if(t.startsWith('"')){
+        const text=decodeRustString(t.slice(1,-1));
+        out.push(this.host?cStringLiteral(text):JSON.stringify(text));
+      }
       else if(/^\d+$/.test(t))out.push(t);
       else if(t==="."){
         if(/^\d+$/.test(next)){out.push("["+next+"]");i++;}
@@ -246,25 +288,41 @@ export class SourceProgram extends SourceItems{
     }
     return out.join("");
   }
-  private closure(s:Scope,name:string,rhs:Row,lines:string[]){
+  private closure(s:Scope,name:string,rhs:Row,lines:string[],binding:Local){
     const move=rhs[0]==="move";
     if(move)rhs=rhs.slice(1);
     const end=rhs[0]==="||"?0:rhs.indexOf("|",1);
+    if(end<0)throw SyntaxError("expected closure parameters");
     const inner=new Scope(s);
-    const args=parts(rhs.slice(1,end)).map(([key,,...ty])=>{
-      inner.vars.set(key,{type:ty[0]});
-      return ident(key)+": "+this.type(ty);
+    const params=parts(rhs.slice(1,end)).map(p=>{
+      const [key,,...ty]=p;
+      if(p.length!==1&&!parameter(p))throw SyntaxError("unsupported closure parameter");
+      const parameterType=ty.join(" ")==="& str"?"str":ty[0]??"";
+      const local:Local={type:parameterType,input:true};
+      inner.vars.set(key,local);
+      return {key,ty,local};
     });
     const body=rhs.slice(end+1);
+    const block=body[0]==="unsafe"&&body.length===2||body[0]?.startsWith("{")&&body.length===1;
+    const content=block?this.g.body(body.at(-1)!):body;
+    const mentions=(tokens:Row,key:string):boolean=>tokens.some(t=>t===key||
+      this.g.nodes.has(t)&&mentions(this.g.body(t),key));
     for(const [key,local] of s.vars){
-      if(inner.vars.get(key)!==local||!body.includes(key))continue;
+      if(local.global||inner.vars.get(key)!==local||!mentions(content,key))continue;
       if(!move){local.borrowed=true;continue;}
       let alias=ident(name)+"_"+ident(key);
       while(s.vars.has(alias))alias+="_";
       lines.push("const "+alias+" = "+this.name(s,key)+";");
-      inner.vars.set(key,{...local,alias});
+      inner.vars.set(key,{...local,alias,storage:undefined});
     }
-    return "("+args.join(", ")+") => "+this.expr(inner,body);
+    if(block&&body[0]==="unsafe")inner.unsafe=true;
+    const code=block?this.block(inner,content,true):this.expr(inner,content);
+    const args=params.map(({key,ty,local})=>{
+      if(!local.type)throw SyntaxError("E0282 closure parameter "+key);
+      return ident(key)+": "+this.type(ty.length?ty:[local.type]);
+    });
+    if(this.host)binding.closure=params.map(p=>p.local);
+    return "("+args.join(", ")+") => "+code;
   }
   private bind(s:Scope,stmt:Row,lines:string[],drops:string[]){
     const joint=stmt.indexOf(">=");
@@ -281,9 +339,20 @@ export class SourceProgram extends SourceItems{
     }
     const annotation=stmt[at+1]===":"?stmt.slice(at+2,eq):[];
     const local:Local={type:annotation[0]??"",mutable};
-    let prefix="let "+ident(name),init:string;
+    if(this.host&&(s.vars.has(name)||this.functions.has(name))){
+      local.ordinal=(s.vars.get(name)?.ordinal??1)+1;
+      local.alias=ident(name)+"$"+local.ordinal;
+    }
+    let prefix="let "+(local.alias??ident(name)),init:string;
     if(annotation[0]?.startsWith("("))prefix+=": "+this.type(annotation);
-    if(["|","||","move"].includes(head))init=this.closure(s,name,rhs,lines);
+    if(["|","||","move"].includes(head))init=this.closure(s,name,rhs,lines,local);
+    else if(this.host&&head==="match"&&rhs.length===3&&rhs[2].startsWith("{")&&
+            scalarInteger(s.vars.get(next)?.type??"")){
+      if(annotation.length||mutable)throw SyntaxError("unsupported match binding");
+      const result=this.host.byteMatch(this.name(s,next),s.vars.get(next)!.type,rhs[2]);
+      local.byteFormat=result.arity;
+      init=result.code;
+    }
     else if(this.host&&rhs.length===5&&rhs.slice(1,4).join(" ")==="as * mut"){
       if(s.vars.get(head)?.type!=="usize"||annotation.length||mutable)
         throw SyntaxError("unverified address cast");
@@ -296,15 +365,21 @@ export class SourceProgram extends SourceItems{
       if(!owner)throw SyntaxError("unknown reference");
       if(this.host){
         this.name(s,target);
-        if(!owner.alias||rhs.length!==(next==="mut"?3:2))throw SyntaxError("unverified borrow");
+        if(!owner.storage||rhs.length!==(next==="mut"?3:2))throw SyntaxError("unverified borrow");
       }
       local.target=target;local.raw=next==="raw";local.mutable=rhs.includes("mut");
       if(local.mutable&&!owner.mutable)throw SyntaxError("E0596");
-      init=ident(target);
+      init=owner.storage??ident(target);
     }else if(head.startsWith('"')){
-      this.stringAPI=true;
       local.text=decodeRustString(head.slice(1,-1));
-      init="new $str("+JSON.stringify(local.text)+")";
+      if(this.host){
+        if(rhs.length!==1)throw SyntaxError("unsupported string initializer");
+        init=cStringLiteral(local.text);
+        local.type="str";
+      }else{
+        this.stringAPI=true;
+        init="new $str("+JSON.stringify(local.text)+")";
+      }
     }else if(head.startsWith("[")){
       local.length=parts(this.g.body(head)).length;
       if(annotation.length){
@@ -315,7 +390,8 @@ export class SourceProgram extends SourceItems{
       init=this.expr(s,rhs);
     }else init=this.initializer(s,local,rhs,annotation,drops,name);
     if(s.cells.has(name)&&!this.records.has(local.type)&&(!this.host||local.length===undefined&&!local.type.startsWith("["))){
-      init="{value: "+init+"}";local.alias=ident(name)+".value";
+      local.storage=local.alias??ident(name);
+      init="{value: "+init+"}";local.alias=local.storage+".value";
     }
     if(local.annotation)prefix+=": "+local.annotation;
     s.vars.set(name,local);
@@ -367,6 +443,8 @@ export class SourceProgram extends SourceItems{
         if(local)local.moved=true;
       }else{
         if(s.vars.get(t)?.borrowed&&["+=","-=","="].includes(stmt[1]))throw SyntaxError("E0506 captured value");
+        if(this.host&&!s.vars.get(t)?.mutable&&["+=","-=","="].includes(stmt[1]))
+          throw SyntaxError("E0384 immutable variable "+t);
         if(s.vars.get(t)?.global&&["+=","-=","="].includes(stmt[1])){
           const local=s.vars.get(t)!;
           if(!local.mutable)throw SyntaxError("E0594 immutable static "+t);
@@ -453,6 +531,7 @@ export class SourceProgram extends SourceItems{
     }
     const owner=s.vars.get(rhs[0]);
     if(owner&&rhs.length===1){
+      if(owner.closure||owner.byteFormat!==undefined)throw SyntaxError("unverified closure or format alias");
       if(owner.global&&this.records.has(owner.type)&&!this.defs.get(owner.type)?.copy)
         throw SyntaxError("E0507 move out of static "+rhs[0]);
       v.type=owner.type;
@@ -745,8 +824,9 @@ export class SourceProgram extends SourceItems{
     if(!shared&&(result.length!==1||!(this.records.has(type)||integer||type.startsWith("["))))
       throw SyntaxError("unsupported static type");
     if(this.globals.vars.has(name)||this.functions.has(name))throw SyntaxError("E0428 "+name);
-    const alias=this.host&&integer&&this.globals.cells.has(name)?name+".value":undefined;
-    this.globals.vars.set(name,{type,mutable,global:true,alias,shared});
+    const storage=this.host&&integer&&this.globals.cells.has(name)?name:undefined;
+    const alias=storage?storage+".value":undefined;
+    this.globals.vars.set(name,{type,mutable,global:true,alias,shared,storage});
   }
   private staticValue(s:Scope,type:Row,body:Row):string{
     if(type.length===1&&scalarInteger(type[0]))return integerInitializer(body,type[0]);

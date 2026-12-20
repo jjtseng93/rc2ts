@@ -20,7 +20,7 @@ function run(cmd:string[],args:string[],out:string,status=0){
 test("C entry points match the upstream stdout and preserve the argument count in Native AOT",()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-entry-"));
   try{
-    for(const name of ["operations","structs","return-tuple","always_inline","array","ptr_cast","static","static_alloc_shapes"]){
+    for(const name of ["operations","structs","return-tuple","always_inline","array","ptr_cast","static","static_alloc_shapes","closure","condition"]){
       const path="rustc_codegen_gcc/tests/run/"+name;
       const rs=readFileSync(join(root,"compiler",path+".rs"),"utf8");
       const entry="output/"+path+".ts";
@@ -30,7 +30,7 @@ test("C entry points match the upstream stdout and preserve the argument count i
       const output=lines?lines.replaceAll(/\n\/\/ +/g,"\n")+"\n":"";
       if(lines){
         expect(ts).toContain("libc.printf(");
-        expect(ts).toContain("as $const<u8> as $const<i8>");
+        expect(ts).toMatch(/as \$const<(?:u8|str)> as \$const<i8>/);
       }else expect(ts).toContain("intrinsics.abort_immediate()");
       const {probe,causes,log}=buildProbe(dir,entry);
       expect(causes,log).toBe(0);
@@ -41,6 +41,10 @@ test("C entry points match the upstream stdout and preserve the argument count i
           const overflow=Bun.spawnSync([...cmd,"甲","乙"],{cwd:root});
           expect(overflow.exitCode).not.toBe(0);
           expect(overflow.stderr.toString()).toContain("index out of bounds");
+        }else if(name==="condition"){
+          for(let argc=2;argc<=7;argc++)run(cmd,Array(argc-1).fill("🍊"),(argc<=5?argc:"_")+"\n");
+        }else if(name==="closure"){
+          run(cmd,["🍊","繁體中文"],"Arg: 3\nArgument: 3\nString arg: 3\nInt argument: 4\nBoth args: 13\n");
         }else run(cmd,["🍊","繁體中文"],name==="operations"?"43\n37\n30\n":
           name==="static"?"10\n14\n3\n12\n12\n3\n":output);
       }
@@ -228,3 +232,87 @@ test("a defined C helper keeps its own body and an ordinary call",async()=>{
     expect(()=>render(src.replace("status:i32","status:*mut i32"))).toThrow();
   });
 });
+
+test("shadowed closures preserve UTF-8, infer format parameters and validate each call",async()=>{
+  const src=program("",String.raw`
+    let fmt = "🦀 中文 %d\n\0";
+    let f = || unsafe {
+      console_io::printf(fmt as *const str as *const i8, n);
+    };
+    f();
+    let f = |fmt, x:i32| unsafe {
+      console_io::printf(fmt as *const str as *const i8, x);
+    };
+    f("👨‍👩‍👧‍👧 一家 %d\n\0", n + 1);
+    f("👍🏾 %d\n\0", n + 2);
+    let f = |s: &str| unsafe {
+      console_io::printf(s as *const str as *const i8, n);
+    };
+    f("💡 %d\n\0");
+    0
+  `);
+  await fixture(src,library,async(render,dir)=>{
+    const text=render(src);
+    expect(text).toContain("(fmt: str, x: i32)");
+    expect(text).toContain("f$3(");
+    const entry=join(dir,"utf8.ts");
+    await Bun.write(entry,text);
+    const {probe,causes,log}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,"--tsconfig-override=output/tsconfig.json",entry],[probe]])
+      run(cmd,["🦀"],"🦀 中文 2\n👨‍👩‍👧‍👧 一家 3\n👍🏾 4\n💡 2\n");
+    for(const invalid of [
+      src.replace("👍🏾 %d","👍🏾 %s"),src.replace("👍🏾 %d","👍🏾 %d%d"),
+      src.replace("👍🏾 %d\\n\\0","👍🏾 %d"),src.replace(", n + 2);",");"),
+      src.replace("let fmt","let mut fmt"),src.replace("|| unsafe","||"),
+      src.replace("f();","let alias=f; alias();")
+    ])expect(()=>render(invalid)).toThrow();
+  });
+},60_000);
+
+test("the C runtime follows the active consumers in generated module paths",async()=>{
+  await fixture(app,library,async(render,dir)=>{
+    const src=join(dir,"src"),dest=join(dir,"output"),file=join(src,"app/src/main.rs");
+    const modules=moduleIndex(src,dest),entry=modules.target(file),ts=render(app);
+    await Bun.write(entry,ts);
+    await modules.writePaths(new Map([[file,ts]]));
+    const config=()=>JSON.parse(readFileSync(join(dest,"tsconfig.json"),"utf8"));
+    expect(config().compilerOptions.paths["@rc2ts/c"][0]).toEndWith("src/std-c.ts");
+    expect(config().compilerOptions.paths["@rc2ts/compat"]).toBeUndefined();
+    run([process.execPath,entry],[],"1%\n",7);
+    await moduleIndex(src,dest).writePaths(new Map(),true);
+    expect(config().compilerOptions.paths["@rc2ts/c"]).toBeDefined();
+    await moduleIndex(src,dest).writePaths(new Map([[file,"function main(){}\nmain();\n"]]),true);
+    expect(config().compilerOptions.paths["@rc2ts/c"]).toBeUndefined();
+  });
+});
+
+test("integer matches need disjoint, checked, side-effect-free formats and a final wildcard",async()=>{
+  const src=program("",String.raw`
+    let chosen = match n { 0x1 => b"A%d\n\0", 5 => b"B%d\n\0", _ => b"C%d\n\0", };
+    unsafe {
+      console_io::printf(chosen as *const u8 as *const i8, n);
+    }
+    0
+  `);
+  await fixture(src,library,async(render,dir)=>{
+    const text=render(src);
+    expect(text).toContain("match(n, {");
+    const entry=join(dir,"subject.ts");
+    await Bun.write(entry,text);
+    const {probe,causes,log}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,"--tsconfig-override=output/tsconfig.json",entry],[probe]]){
+      run(cmd,[],"A1\n");
+      run(cmd,["🍊"],"C2\n");
+      run(cmd,["甲","乙","丙","丁"],"B5\n");
+    }
+    for(const invalid of [
+      src.replace("0x1 =>","5 =>"),src.replace("5 =>","1 =>"),src.replace("_ =>","6 =>"),
+      src.replace("0x1 =>","_ =>"),src.replace("0x1 =>","0x80000000 =>"),
+      src.replace("A%d","A"),src.replace("B%d","B%s"),src.replace("B%d\\n\\0","B%d"),
+      src.replace("5 =>","5 if n==0 =>"),src.replace("let chosen","let mut chosen"),
+      src.replace("as *const i8, n","as *const i8")
+    ])expect(()=>render(invalid)).toThrow();
+  });
+},60_000);

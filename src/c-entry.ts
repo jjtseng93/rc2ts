@@ -4,6 +4,7 @@ import {attributes,type RecordBinding,type RecordScope} from "./record-index";
 import {groupEnd,identifierToken,itemEnd,tsName} from "./rust";
 import {Groups} from "./source-groups";
 import {decodeRustString} from "./unescape";
+import {typedIntegerText} from "./package-constants";
 import {readDirective,type Directives,type ResolveUse,visibility} from "./use";
 
 // Check the actual declaration. A Rust function with the same parameters or
@@ -46,18 +47,32 @@ function argumentsFor(text:string){
   return (format.match(/%(?:l?d|%)/g)??[]).filter(code=>code!=="%%").length;
 }
 
+export function cStringLiteral(text:string){
+  // A trailing Rust NUL escape is also valid TS. A digit after it
+  // would change the meaning, so only shorten the terminator.
+  return text.endsWith("\0")?JSON.stringify(text.slice(0,-1)).slice(0,-1)+'\\0"':JSON.stringify(text);
+}
+
+export function checkFormat(text:string,arity:number){
+  if(argumentsFor(text)!==arity)throw SyntaxError("incorrect printf argument count");
+}
+
 export class CEntry {
   private bytes=false;
   private cast=false;
   private indexing=false;
   private addresses=false;
+  private matching=false;
   private readonly borrowTypes=new Set<string>();
   private module?:string;
   private intrinsicModule?:string;
   private readonly types=new Set<string>(["u8"]);
   constructor(readonly g:Groups,private scope:RecordScope,private compat:string,
               private identifiers:ReadonlySet<string>){}
-  private local(name:string){return this.identifiers.has(name)?"$"+name:name;}
+  private local(name:string){
+    const taken=name!=="match"&&this.identifiers.has(name)||this.identifiers.has("r#"+name);
+    return taken?"$"+name:name;
+  }
   private binding(name:string,local=this.local(name)){return name===local?name:name+" as "+local;}
   pointer(row:Row){
     if(row.join(" ")!=="* const * const u8")throw SyntaxError("unsupported C pointer");
@@ -96,14 +111,28 @@ export class CEntry {
     this.cast=true;
     return this.local("cast")+"("+value+", "+JSON.stringify(to)+")";
   }
-  private useBytes(text:string){
-    this.bytes=true;
-    // A trailing Rust NUL escape is also valid TS. A digit after it
-    // would change the meaning, so only shorten the terminator.
-    const value=text.endsWith("\0") ? JSON.stringify(text.slice(0,-1)).slice(0,-1)+'\\0"' : JSON.stringify(text);
-    return this.local("b")+"("+value+")";
+  byteMatch(value:string,type:string,group:string){
+    const arms:string[]=[],seen=new Set<string>();
+    let arity:number|undefined,fallback=false;
+    for(const arm of parts(this.g.body(group),true)){
+      if(fallback||arm.length!==3||arm[1]!=="=>")throw SyntaxError("unsupported byte match");
+      const [pattern,,token]=arm;
+      const key=pattern==="_"?pattern:typedIntegerText(pattern,type);
+      if(!key)throw SyntaxError("unverified integer pattern");
+      fallback=key==="_";
+      const id=fallback?key:String(Number(key.replaceAll("_","")));
+      if(seen.has(id))throw SyntaxError("duplicate integer pattern");
+      seen.add(id);
+      const text=literal(token),count=argumentsFor(text);
+      if(arity!==undefined&&arity!==count)throw SyntaxError("conflicting match formats");
+      arity=count;
+      arms.push(key+": "+cStringLiteral(text));
+    }
+    if(!fallback||arity===undefined)throw SyntaxError("expected a final wildcard");
+    this.matching=true;
+    return {arity,code:this.local("match")+"("+value+", {"+arms.join(", ")+"})"};
   }
-  call(row:Row,unsafe:boolean,render:(arg:Row)=>string){
+  call(row:Row,unsafe:boolean,render:(arg:Row)=>string,formatValue:(key:string,arity:number,bytes:boolean)=>string){
     if(row.length!==4||row[1]!=="::"||!row[3].startsWith("("))return;
     const target=this.scope.find([row[0],row[2]]);
     const id=tsName(row[0]);
@@ -124,12 +153,24 @@ export class CEntry {
       return id+".exit("+render(args[0])+")";
     }
     const [format,...values]=args;
-    if(!format||format.slice(1).join(" ")!=="as * const u8 as * const i8")
+    const pointee=format?.[4];
+    if(!format||!["u8","str"].includes(pointee)||format.slice(1).join(" ")!=="as * const "+pointee+" as * const i8")
       throw SyntaxError("unverified printf pointer");
-    const value=literal(format[0]);
-    if(argumentsFor(value)!==values.length)throw SyntaxError("incorrect printf argument count");
+    let value:string;
+    if(pointee==="u8"&&!format[0].startsWith('b"'))value=formatValue(format[0],values.length,true);
+    else{
+      if(pointee==="str")value=formatValue(format[0],values.length,false);
+      else{
+        const text=literal(format[0]);
+        checkFormat(text,values.length);
+        value=cStringLiteral(text);
+      }
+      this.bytes=true;
+      value=this.local("b")+"("+value+")";
+    }
     this.types.add("i8");
-    const ptr=this.useBytes(value)+" as $const<u8> as $const<i8>";
+    this.types.add(pointee);
+    const ptr=value+" as $const<"+pointee+"> as $const<i8>";
     return id+".printf("+[ptr,...values.map(render)].join(", ")+")";
   }
   imports(numbers:ReadonlySet<string>){
@@ -139,6 +180,7 @@ export class CEntry {
     if(intrinsic===module)throw SyntaxError("conflicting host modules");
     if(intrinsic)names.push(this.binding("intrinsics",intrinsic));
     if(this.bytes)names.push(this.binding("b"));
+    if(this.matching)names.push(this.binding("match"));
     if(this.cast)names.push(this.binding("cast"));
     if(this.indexing)names.push(this.binding("index"));
     if(this.addresses)names.push("$mut");
@@ -146,7 +188,7 @@ export class CEntry {
     for(const name of numbers)this.types.add(name);
     for(const name of this.types){
       if(!this.scope.primitive(name))throw SyntaxError("shadowed type "+name);
-      if(!/^[iu](?:8|16|32|size)$/.test(name))throw SyntaxError("unsupported C integer width "+name);
+      if(name!=="str"&&!/^[iu](?:8|16|32|size)$/.test(name))throw SyntaxError("unsupported C integer width "+name);
     }
     names.push("$const",...this.types);
     return "import { "+names.join(", ")+" } from "+JSON.stringify(this.compat)+";";
@@ -157,7 +199,7 @@ export class CEntry {
 // Remove only a verified entry ABI. The regular function and statement
 // readers still own the Rust body and every helper in the compilation unit.
 export function cEntry(tokens:Row,resolve:ResolveUse){
-  if(!resolve.binaryRoot||!resolve.recordIndex||!resolve.compatPath||!tokens.includes("no_main"))return;
+  if(!resolve.binaryRoot||!resolve.recordIndex||!resolve.cRuntimePath||!tokens.includes("no_main"))return;
   const scope=resolve.recordIndex().scope;
   const items:Row=[],directives:Directives={uses:[],modules:[]};
   let noMain=false,entry=false;
@@ -211,5 +253,5 @@ export function cEntry(tokens:Row,resolve:ResolveUse){
   }
   const g=new Groups("");
   g.regroup(items);
-  return new CEntry(g,scope,resolve.compatPath,new Set(items));
+  return new CEntry(g,scope,resolve.cRuntimePath,new Set(items));
 }

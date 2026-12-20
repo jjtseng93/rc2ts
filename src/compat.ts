@@ -1,3 +1,4 @@
+// Older incremental outputs still import these from the common runtime.
 export {libc,b,cast,index,intrinsics,type $const,type $mut} from "./std-c";
 export { AtomicU32, AtomicU64, Ordering } from "./atomics";
 export { default as $displayFloat } from "./display-float";
