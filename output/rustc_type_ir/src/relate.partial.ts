@@ -49,7 +49,7 @@ export function structurally_relate_tys(relation: TypeRelation, a: Ty, b: Ty): T
     let cx = relation.cx();
     if (a.is_ty_var() || b.is_ty_var()) throw Error("var types encountered in structurally_relate_tys");
     if (a === b) return a;
-    let a_def=a.name,b_def=b.name,a_args=a.args,b_args=b.args;
+    let a_def=a.identText,b_def=b.identText,a_args=a.args,b_args=b.args;
     if (a_def === b_def && !a.is_array()) {
         if (!a_args.length && !b_args.length) return a;
         return relation.relate_ty_args(a, b, a_def, a_args, b_args, args => {

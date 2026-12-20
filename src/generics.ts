@@ -1,0 +1,500 @@
+import type {Groups} from "./aggregate";
+import {Ty,FnCtxt,Generics,GenericParamDef,PathSegment,FnSig,substitute} from "./generic-types";
+import {TypeRelation} from "./relation";
+import {EvalCtxt,Impl,Candidate} from "./solver";
+import {check_generic_arg_count} from "../output/rustc_hir_analysis/src/hir_ty_lowering/generics.partial";
+import {inferred_kind,instantiate_value_path} from "../output/rustc_hir_typeck/src/fn_ctxt/_impl.partial";
+import {relate} from "../output/rustc_type_ir/src/relate.partial";
+import {collect_items_root} from "../output/rustc_monomorphize/src/collector.partial";
+import {Limit,SharedState,MonoItem} from "./mono";
+
+type Tokens=string[];
+type Env=Map<string,Ty>;
+function parts(row:Tokens,sep=",",angles=true){
+  const out:Tokens[]=[];
+  let depth=0,start=0;
+  for(let i=0;i<row.length;i++){
+    const t=row[i];
+    if(angles&&t==="<")depth++;
+    if(angles&&t===">")depth--;
+    if(!depth&&t===sep){out.push(row.slice(start,i));start=i+1;}
+  }
+  if(start<row.length)out.push(row.slice(start));
+  return out;
+}
+function join(rows:Tokens[]){
+  const out:Tokens=[];
+  for(const row of rows){
+    if(out.length)out.push(",");
+    for(const t of row)out.push(t);
+  }
+  return out;
+}
+function angle(row:Tokens,start:number){
+  let n=0;
+  for(let i=start;i<row.length;i++){
+    if(row[i]==="<")n++;
+    if(row[i]===">"&&--n===0)return i;
+  }
+  throw SyntaxError("unclosed generic arguments");
+}
+function brace(row:Tokens,start:number){
+  for(let i=start;i<row.length;i++)if(row[i].startsWith("{"))return i;
+  throw SyntaxError("expected body");
+}
+class GenericExpr {
+  constructor(readonly code:Tokens,readonly ty:Ty){}
+}
+class GenericItem {
+  fields=new Map<string,Ty>();
+  variants=new Map<string,Ty[]>();
+  constructor(readonly kind:string,readonly identText:string,readonly gen:Generics,
+    readonly body:Tokens,readonly params=new Map<string,Ty>(),readonly attrs:Tokens=[]){}
+}
+class GenericScope {
+  vars=new Map<string,Ty>();
+  mutable=new Set<string>();
+  constructor(readonly bindings:Env,readonly returnType:Ty){}
+}
+class GenericInstance {
+  constructor(readonly item:GenericItem,readonly symbol:string,readonly scope:GenericScope){}
+}
+const unit=new Ty("()");
+export function hasGenericItems(g:Groups){
+  const row=g.root;
+  for(let i=0;i<row.length;i++){
+    if(row[i]==="trait"||row[i]==="impl"&&row[i+1]==="<")return true;
+    if(["struct","enum","fn"].includes(row[i])&&row[i+2]==="<"&&!row[i+3].startsWith("'"))return true;
+  }
+  for(const list of g.nodes.values()){
+    for(let i=1;i<list.length;i++)if(list[i-1]==="="&&["|","||"].includes(list[i]))return true;
+  }
+  return false;
+}
+
+// Front-end bridge from balanced token groups to the projected rustc queries.
+// Names are local to one crate. No specialization is keyed by file or example.
+export class Specializer {
+  solver=new EvalCtxt();
+  defs=new Map<string,GenericItem>();
+  fns=new Map<string,GenericItem>();
+  traits=new Map<string,Map<string,GenericItem>>();
+  symbols=new Map<string,string>();
+  instances=new Map<string,GenericInstance>();
+  used:MonoItem[]=[];
+  output:Tokens=[];
+  prefix="__mono";
+  id=0;
+  constructor(readonly g:Groups,src:string){
+    while(src.includes(this.prefix))this.prefix+="_";
+  }
+  fresh(){return this.prefix+(this.id++);}
+  node(open:string,row:Tokens){const strings:string[]=[];for(const t of row)strings.push(String(t));return this.g.add(open,strings);}
+  types(rows:Tokens[]){
+    const types:Ty[]=[];
+    for(const row of rows)types.push(this.type(row));
+    return types;
+  }
+  values(args:GenericExpr[]){
+    const rows:Tokens[]=[];
+    for(const a of args)rows.push(a.code);
+    return join(rows);
+  }
+  type(row:Tokens):Ty{
+    const name=row[0];
+    if(!name)return unit;
+    if(name==="&"||name==="dyn")return new Ty(name,[this.type(row.slice(1))]);
+    if(name.startsWith("[")){
+      const pair=parts(this.g.body(name),";");
+      if(pair.length!==2)throw SyntaxError("expected array length");
+      return new Ty("[]",this.types(pair));
+    }
+    if(row[1]==="::")return new Ty("::"+row[2],[new Ty(name)]);
+    if(row[1]==="=")return new Ty(name,[this.type(row.slice(2))]);
+    if(row[1]==="<"){
+      const end=angle(row,1);
+      if(end!==row.length-1)throw SyntaxError("trailing generic type");
+      return new Ty(name,this.types(parts(row.slice(2,end))));
+    }
+    if(row.length!==1)throw SyntaxError("unsupported type "+row.join(" "));
+    return new Ty(name);
+  }
+  generics(row:Tokens){
+    const params:GenericParamDef[]=[];
+    for(const p of parts(row)){
+      const constant=p[0]==="const",name=p[constant?1:0];
+      const eq=p.indexOf("="),end=eq<0?p.length:eq;
+      if(constant&&p[3]!=="usize")throw TypeError("expected const usize");
+      const bounds=constant||p[1]!==":"?[]:this.types(parts(p.slice(2,end),"+"));
+      params.push(new GenericParamDef(name,constant,bounds,eq<0?undefined:this.type(p.slice(eq+1))));
+    }
+    return params;
+  }
+  read(row:Tokens,methods?:Map<string,string>,assoc?:Env,trait?:Map<string,GenericItem>){
+    let attrs:Tokens=[];
+    for(let i=0;i<row.length;){
+      const kind=row[i++];
+      if(kind===";"||kind==="pub")continue;
+      if(kind==="#"){attrs.push("#",row[i++]);continue;}
+      const name=kind==="impl"?"":row[i++];
+      let ps:GenericParamDef[]=[];
+      if(row[i]==="<"){
+        const end=angle(row,i);
+        ps=this.generics(row.slice(i+1,end));
+        i=end+1;
+      }
+      if(kind==="type"){
+        const stop=row.indexOf(";",i);
+        if(stop<0)throw SyntaxError("associated type");
+        if(assoc)assoc.set(name,this.type(row.slice(i+1,stop)));
+        i=stop+1;
+      }else if(kind==="trait"){
+        const declared=new Map<string,GenericItem>();
+        this.traits.set(name,declared);
+        this.read(this.g.body(row[i++]),undefined,undefined,declared);
+      }else if(kind==="impl"){
+        const end=brace(row,i),head=row.slice(i,end),at=head.indexOf("for");
+        const impls=this.solver.tcx.impls;
+        const imp=new Impl(impls.length,at<0?"":head[0],this.type(head.slice(at+1)),new Generics(ps,unit));
+        impls.push(imp);
+        this.read(this.g.body(String(row.at(end))),imp.methods,imp.associated);
+        i=end+1;
+      }else if(kind==="fn"){
+        const params=new Map<string,Ty>();
+        for(const p of parts(this.g.body(row[i++]))){
+          if(p[p.length-1]==="self")params.set("self",new Ty(p.includes("mut")?"&mut":"&",[new Ty("Self")]));
+          else if(p[1]===":")params.set(p[0],this.type(p.slice(2)));
+          else throw SyntaxError("function parameter");
+        }
+        const start=i;
+        while(i<row.length&&!row[i].startsWith("{")&&row[i]!==";")i++;
+        if(i>=row.length)throw SyntaxError("missing function body");
+        const head=row.slice(start,i),where=head.indexOf("where");
+        if(where>=0){
+          for(const bound of parts(head.slice(where+1))){
+            let param:GenericParamDef|undefined;for(const v of ps)if(v.identText===bound[0])param=v;
+            if(!(param instanceof GenericParamDef)||bound[1]!==":")throw SyntaxError("where clause");
+            for(const b of parts(bound.slice(2),"+"))param.bounds.push(this.type(b));
+          }
+        }
+        const result=head[0]==="->"?this.type(head.slice(1,where<0?head.length:where)):unit;
+        const body=row[i]===";"?[]:this.g.body(row[i]);
+        const item=new GenericItem(kind,name,new Generics(ps,result),body,params);
+        if(trait)trait.set(name,item);
+        else{
+          const key=methods?this.fresh():name;
+          if(methods)methods.set(name,key);
+          this.fns.set(key,item);
+        }
+        i++;
+      }else if(kind==="enum"||kind==="struct"){
+        const body=this.g.body(row[i++]);
+        const variables:Ty[]=[];for(const p of ps)variables.push(new Ty(p.identText));
+        const item=new GenericItem(kind,name,new Generics(ps,new Ty(name,variables)),body,undefined,attrs);
+        for(const field of parts(body)){
+          if(kind==="enum"){
+            const types=field[1]?this.types(parts(this.g.body(field[1]))):[];
+            item.variants.set(field[0],types);
+          }else if(field[1]===":")item.fields.set(field[0],this.type(field.slice(2)));
+          else item.fields.set(String(item.fields.size),this.type(field));
+        }
+        this.defs.set(name,item);
+      }else throw SyntaxError("unsupported generic item "+kind);
+      attrs=[];
+    }
+  }
+  normalize(t:Ty,env:Env):Ty{
+    if(!(t instanceof Ty))throw TypeError("type");
+    if(!t.args.length)return env.get(t.identText)??t;
+    const args:Ty[]=[];for(const a of t.args)args.push(this.normalize(a,env));
+    if(t.identText.startsWith("::")){
+      const key=t.identText.slice(2);
+      const base=t.args.at(0);if(!(base instanceof Ty))throw TypeError("projection");
+      const local=env.get(base.identText+t.identText);
+      if(local)return local;
+      for(const impl of this.solver.tcx.impls){
+        if(!impl.associated.has(key))continue;
+        const a=args.at(0);if(!(a instanceof Ty))throw TypeError("projection");
+        const c=this.solver.select(a,impl.trait,key);
+        return substitute(c.impl.associated.get(key)!,c.env);
+      }
+      throw TypeError("E0220 "+key);
+    }
+    return new Ty(t.identText,args);
+  }
+  concrete(t:Ty):string{
+    if(!(t instanceof Ty))throw TypeError("type");
+    if(t.is_array()){
+      const a=t.args.at(0),n=t.args.at(1);
+      if(!(a instanceof Ty)||!(n instanceof Ty))throw TypeError("array");
+      return this.node("[",[this.concrete(a),";",n.identText]);
+    }
+    const item=this.defs.get(t.identText);
+    if(!(item instanceof GenericItem))return t.identText;
+    const key=t.typeKey(),prior=this.symbols.get(key);
+    if(prior)return prior;
+    const ps=item.gen;
+    check_generic_arg_count(new PathSegment(t.args.length,false),ps);
+    const name=this.fresh();
+    this.symbols.set(key,name);
+    const env=ps.env(t.args),fields:Tokens[]=[];
+    for(const field of item.fields.keys()){const ty=item.fields.get(field)!;fields.push([field,":",this.concrete(this.normalize(ty,env))]);}
+    for(const variant of item.variants.keys()){const args=item.variants.get(variant)!;
+      const types:Tokens[]=[];for(const a of args)types.push([this.concrete(this.normalize(a,env))]);
+      fields.push([variant,this.node("(",join(types))]);
+    }
+    for(const attr of item.attrs)this.output.push(attr);
+    this.output.push(item.kind,name,this.node("{",join(fields)));
+    return name;
+  }
+  infer(item:GenericItem,explicit:Ty[],inputs:Ty[],actual:GenericExpr[],expected?:Ty){
+    const ps=item.gen,rel=new TypeRelation(),infer=!explicit.length;
+    check_generic_arg_count(new PathSegment(explicit.length,infer),ps);
+    const cx=new FnCtxt(ps,rel,item.identText,o=>this.solver.prove(o.predicate,o.span));
+    const args=explicit.slice();
+    for(let i=args.length;i<ps.params.length;i++){
+      const p=ps.params[i];if(!(p instanceof GenericParamDef))throw Error("generic");
+      const t=inferred_kind(cx,args,p,infer);if(!(t instanceof Ty))throw Error("inference");
+      args.push(t);
+    }
+    const env=ps.env(args);
+    const formal:Ty[]=[],given:Ty[]=[];
+    for(const t of inputs)formal.push(substitute(t,env));
+    for(const x of actual)given.push(x.ty);
+    // Output projections are only normalizable after input unification.
+    const ret=ps.result.identText.startsWith("::")?unit:substitute(ps.result,env);
+    formal.push(ret);
+    given.push(expected&&ret!==unit?expected:ret);
+    relate(rel,new FnSig(formal),new FnSig(given));
+    const resolved:Ty[]=[];for(const t of args)resolved.push(rel.resolve(t));
+    for(let i=0;i<resolved.length;i++){
+      if(ps.params[i].constant!==/^\d+$/.test(resolved[i].identText))throw TypeError("E0747 generic argument kind");
+    }
+    const ty=instantiate_value_path(cx,item.identText,item.identText,resolved,item.identText);
+    return {ty:this.normalize(ty,ps.env(resolved)),env:ps.env(resolved),args:resolved};
+  }
+  construct(item:GenericItem,variant:string,group:string,explicit:Ty[],s:GenericScope,expected?:Ty){
+    const formals:Ty[]=[],values:GenericExpr[]=[],rows:Tokens[]=[];
+    const payload=variant?item.variants.get(variant):undefined;
+    if(variant&&!payload)throw TypeError("E0599 unknown variant "+variant);
+    const named=group?.startsWith("{");
+    if(group)for(const part of parts(this.g.body(group))){
+      const key=named?part[0]:String(formals.length);
+      const field=payload?payload.at(formals.length):item.fields.get(key);
+      if(!(field instanceof Ty))throw TypeError("E0560 field "+key);
+      formals.push(field);
+      const expr=this.expr(named&&part[1]===":"?part.slice(2):part,s);
+      values.push(expr);
+      rows.push(named?[key,":"].concat(expr.code):expr.code);
+    }
+    if(formals.length!==(payload?payload.length:item.fields.size))throw TypeError("E0063 missing fields");
+    const {ty}=this.infer(item,explicit,formals,values,expected);
+    const name=this.concrete(ty);
+    const code=variant?[name,"::",variant]:[name];
+    code.push(this.node(named?"{":"(",join(rows)));
+    return new GenericExpr(code,ty);
+  }
+  schedule(key:string,item:GenericItem,env:Env,result:Ty){
+    let instance=this.instances.get(key);
+    if(!instance){
+      instance=new GenericInstance(item,key===item.identText?key:this.fresh(),new GenericScope(env,result));
+      this.instances.set(key,instance);
+    }
+    this.used.push(new MonoItem(key,item.identText));
+    return instance.symbol;
+  }
+  call(item:GenericItem,explicit:Ty[],actual:GenericExpr[],expected?:Ty){
+    const inputs:Ty[]=[];for(const t of item.params.values())inputs.push(t);
+    const {ty,env,args}=this.infer(item,explicit,inputs,actual,expected);
+    const key=new Ty(item.identText,args).typeKey();
+    const fn=this.schedule(key,item,env,ty);
+    return new GenericExpr([fn,this.node("(",this.values(actual))],ty);
+  }
+  method(t:Ty,name:string){
+    const candidates:Candidate[]=[];
+    const seen=new Set<string>();
+    for(const imp of this.solver.tcx.impls){
+      if(seen.has(imp.trait)||!imp.methods.has(name))continue;
+      seen.add(imp.trait);
+      if(imp.trait===""&&imp.target.identText!==t.identText)continue;
+      candidates.push(this.solver.select(t,imp.trait,name));
+    }
+    if(!candidates.length)throw TypeError("E0599 method "+name+" on "+t.typeKey());
+    if(candidates.length>1)throw TypeError("E0034 multiple methods "+name);
+    const c=candidates[0],env=c.env;
+    env.set("Self",t);
+    for(const key of c.impl.associated.keys())env.set("Self::"+key,substitute(c.impl.associated.get(key)!,env));
+    const fn=this.fns.get(c.impl.methods.get(name)!)!;
+    const result=this.normalize(fn.gen.result,env);
+    const sig=this.traits.get(c.impl.trait)?.get(name);
+    if(sig)new TypeRelation().relate(this.normalize(sig.gen.result,env),result);
+    return {fn,env,result};
+  }
+  replace(row:Tokens,aliases:Map<string,string>):Tokens{
+    const out:Tokens=[];
+    for(const token of row){
+      const inner=this.g.nodes.get(token);
+      if(inner)out.push(this.node(token[0],this.replace(inner,aliases)));
+      else out.push(aliases.get(token)??token);
+    }
+    return out;
+  }
+  invoke(receiver:string,name:string,params:Tokens,s:GenericScope){
+    const t=s.vars.get(receiver)!;
+    const {fn,env,result}=this.method(t,name);
+    if(params.length||fn.params.size!==1)throw TypeError("E0061 method arguments");
+    if(fn.params.get("self")?.identText==="&mut"&&!s.mutable.has(receiver))throw TypeError("E0596 "+receiver);
+    const aliases=new Map<string,string>();
+    aliases.set("self",receiver);
+    for(const k of env.keys())aliases.set(k,env.get(k)!.identText);
+    let row=this.replace(fn.body,aliases);
+    if(String(row[0])==="*"&&String(row[1])===receiver)row=row.slice(1);
+    return new GenericExpr(row,result);
+  }
+  args(group:string,s:GenericScope){
+    const args:GenericExpr[]=[];for(const p of parts(this.g.body(group)))args.push(this.expr(p,s));return args;
+  }
+  expr(row:Tokens,s:GenericScope,expected?:Ty):GenericExpr{
+    if(!row.length)return new GenericExpr([],unit);
+    const first=row[0];
+    if(first==="match"){
+      const t=s.vars.get(row[1]);
+      if(!(t instanceof Ty))throw TypeError("match requires a local");
+      const name=this.concrete(t);
+      const arms:Tokens[]=[];
+      let result=expected;
+      for(const arm of parts(this.g.body(row[2]))){
+        const at=arm.indexOf("=>");
+        if(at<0)throw SyntaxError("match arm");
+        const pat=arm.slice(0,at);
+        const inner=new GenericScope(s.bindings,s.returnType);
+        for(const k of s.vars.keys())inner.vars.set(k,s.vars.get(k)!);
+        if(pat[0]===t.identText){
+          pat.splice(0,1,name);
+          const item=this.defs.get(t.identText)!;
+          const fields=item.variants.get(pat[2]);
+          if(!fields)throw TypeError("E0599 variant "+pat[2]);
+          const keys=pat[3]?parts(this.g.body(pat[3])):[];
+          for(let i=0;i<fields.length;i++)inner.vars.set(String(keys.at(i)?.at(0)),this.normalize(fields[i],item.gen.env(t.args)));
+        }
+        const body=this.expr(arm.slice(at+1),inner,result);
+        if(!result)result=body.ty;
+        else new TypeRelation().relate(result,body.ty);
+        arms.push(pat.concat(["=>"],body.code));
+      }
+      return new GenericExpr(["match",row[1],this.node("{",join(arms))],result??unit);
+    }
+    const out:Tokens=[];
+    let ty:Ty|undefined;
+    for(let i=0;i<row.length;i++){
+      const t=row[i],next=row[i+1];
+      const def=this.defs.get(t),fn=this.fns.get(t);
+      if((def||fn)&&row[i-1]!=="."){
+        let explicit:Ty[]=[];
+        if(next==="::"&&row[i+2]==="<"){
+          const stop=angle(row,i+2);
+          for(const part of parts(row.slice(i+3,stop)))explicit.push(this.normalize(this.type(part),s.bindings));
+          i=stop;
+        }
+        let value:GenericExpr;
+        if(def){
+          let variant="";
+          if(row[i+1]==="::")variant=row[i+=2];
+          const group=this.g.nodes.has(row[i+1])?row[++i]:"";
+          value=this.construct(def,variant,group,explicit,s,expected);
+        }else{
+          const args=this.args(row[++i],s);
+          value=this.call(fn!,explicit,args,expected);
+        }
+        for(const x of value.code)out.push(x);
+        ty??=value.ty;
+        continue;
+      }
+      const v=s.vars.get(t);if(v&&!(v instanceof Ty))throw TypeError("local");
+      if(v&&next==="."&&row[i+3]?.startsWith("(")){
+        const value=this.invoke(t,row[i+2],this.g.body(row[i+3]),s);
+        out.push(this.node("(",value.code));
+        i+=3;
+        ty??=value.ty;
+        continue;
+      }
+      if(v&&next==="."){
+        const item=this.defs.get(v.identText);
+        const field=item?.fields.get(row[i+2]);
+        if(item&&field)ty??=this.normalize(field,item.gen.env(v.args));
+      }
+      if(v)ty??=v;
+      if(t==="true"||t==="false")ty??=new Ty("bool");
+      if(/^\d/.test(t)){
+        const suffix=t.replace(/^[0-9_]+/, "");
+        ty??=suffix?new Ty(String(suffix)):expected??new Ty("i32");
+      }
+      const body=this.g.nodes.get(t);
+      if(body){
+        const args=this.args(t,s);
+        if(t.startsWith("[")){
+          const element=args[0].ty;
+          for(const e of args)new TypeRelation().relate(element,e.ty);
+          ty??=new Ty("[]",[element,new Ty(String(args.length))]);
+        }else ty??=args[0]?.ty;
+        out.push(this.node(t[0],this.values(args)));
+      }else out.push(s.bindings.get(t)?.identText??t);
+    }
+    return new GenericExpr(out,ty??unit);
+  }
+  block(row:Tokens,s:GenericScope){
+    const out:Tokens=[];
+    for(let i=0;i<row.length;){
+      const end=row.indexOf(";",i);
+      const st=row.slice(i,end<0?row.length:end);
+      i=end<0?row.length:end+1;
+      if(st[0]==="let"){
+        const mut=st[1]==="mut",name=st[mut?2:1],eq=st.indexOf("="),colon=st.indexOf(":");
+        const expected=colon>=0&&colon<eq?this.normalize(this.type(st.slice(colon+1,eq)),s.bindings):undefined;
+        const value=this.expr(st.slice(eq+1),s,expected);
+        if(expected)new TypeRelation().relate(expected,value.ty);
+        s.vars.set(name,value.ty);
+        if(mut)s.mutable.add(name);
+        out.push("let");
+        if(mut)out.push("mut");
+        out.push(name);
+        if(expected)out.push(":",this.concrete(expected));
+        out.push("=");
+        for(const t of value.code)out.push(t);
+      }else{
+        const expr=this.expr(st,s,end<0?s.returnType:undefined);
+        for(const t of expr.code)out.push(t);
+      }
+      if(end>=0)out.push(";");
+    }
+    return out;
+  }
+  def_id(key:string){return this.instances.get(key)!.item.identText;}
+  def_path_str(name:string){return name;}
+  items_of_instance(key:string){
+    this.used=[];
+    const instance=this.instances.get(key);
+    if(!(instance instanceof GenericInstance))throw Error("unknown instance");
+    const item=instance.item,s=instance.scope;
+    if(!(item instanceof GenericItem)||!(s instanceof GenericScope))throw Error("invalid instance");
+    const params:Tokens[]=[];
+    for(const k of item.params.keys()){const t=item.params.get(k);
+      if(!(t instanceof Ty))throw TypeError("type");
+      const ty=this.normalize(t,s.bindings);
+      params.push([k,":",this.concrete(ty)]);
+      s.vars.set(k,ty);
+    }
+    const body=this.block(item.body,s);
+    this.output.push("fn",instance.symbol,this.node("(",join(params)));
+    if(s.returnType.identText!=="()")this.output.push("->",this.concrete(s.returnType));
+    this.output.push(this.node("{",body));
+    return this.used;
+  }
+  run(){
+    this.read(this.g.root);
+    const entry=this.fns.get("main")!;
+    this.schedule("main",entry,new Map<string,Ty>(),unit);
+    collect_items_root(this,new MonoItem("main","main"),new SharedState(),new Limit());
+    this.g.root=[];for(const t of this.output)this.g.root.push(String(t));
+  }
+}

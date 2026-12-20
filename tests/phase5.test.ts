@@ -1,0 +1,42 @@
+import {test,expect} from "bun:test";
+import {execute} from "./execute";
+import {translate} from "../src/translate";
+import {compileRust} from "../src/rustc";
+import {mkdtempSync,rmSync} from "node:fs";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+
+async function rejects(source:string,code:string){
+  expect(()=>translate(source)).toThrow(code);
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-types-"));
+  try{
+    const file=join(dir,"bad.rs");
+    await Bun.write(file,source);
+    await expect(compileRust(file)).rejects.toThrow(code);
+  }finally{rmSync(dir,{recursive:true,force:true});}
+}
+test("generic enum, const array length, generic impl and two distinct function instances",async()=>{
+  const source=await Bun.file(join(import.meta.dir,"../examples/generics.rs")).text();
+  const ir=await execute(source,"🦀 42 2\n");
+  expect(ir.match(/define internal .*@"crate::/g)?.length).toBe(3);
+});
+test("unit and payload constructors use the declared names and generic arguments",async()=>{
+  await execute(`
+    enum Outcome<A,B> { Good(A), Bad(B), Empty }
+    fn same<X>(x:X)->X{x}
+    fn main(){
+      let one:Outcome<i32,bool> = Outcome::Empty;
+      let two=Outcome::<i32,bool>::Good(same(8));
+      let a=match one {Outcome::Empty=>2,_=>0};
+      let b=match two {Outcome::Good(v)=>v,_=>0};
+      println!("🧪 {}",same(a)+b);
+    }`,"🧪 10\n");
+});
+test("missing obligations, ambiguous arguments and incompatible array lengths fail in both paths",async()=>{
+  await rejects(`trait Show {fn show(&self)->i32;}
+    fn require<T>(x:T)->i32 where T:Show {x.show()}
+    fn main(){println!("{}",require(4));}`,"E0277");
+  await rejects("enum Choice<T>{None,Some(T)} fn main(){let x=Choice::None;}","E0282");
+  await rejects("fn f<T>(x:T)->T{x} fn main(){let x=f::<i32,bool>(1);}","E0107");
+  await rejects("struct S<const N:usize>{a:[i32;N]} fn main(){let x:S<3> = S{a:[1,2]};}","E0308");
+});

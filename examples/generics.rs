@@ -1,0 +1,38 @@
+enum Option<T> {
+    Some(T),
+    None,
+}
+
+enum Result<T, E> {
+    Ok(T),
+    Err(E),
+}
+
+struct Batch<T, const N: usize> {
+    data: [T; N],
+}
+
+impl<T: Copy, const N: usize> Batch<T, N> {
+    fn first(&self) -> T { self.data[0] }
+    fn count(&self) -> usize { N }
+}
+
+trait Twice {
+    fn twice(&self) -> Self;
+}
+
+impl Twice for i32 {
+    fn twice(&self) -> i32 { *self * 2 }
+}
+
+fn apply<T: Twice>(x: T) -> T { x.twice() }
+fn id<T>(x: T) -> T { x }
+
+fn main() {
+    let batch = Batch { data: [20, 2] };
+    let a = Option::Some(batch.first());
+    let b: Result<i32, i32> = Result::Err(2);
+    let x = match a { Option::Some(n) => n, Option::None => 0 };
+    let y = match b { Result::Ok(n) => n, Result::Err(e) => e };
+    println!("🦀 {} {}", apply(id(x)) + y, id(batch.count()));
+}

@@ -18,4 +18,4 @@ const result=instantiate_value_path(fn,"id","id",[rel.resolve(arg)],"main");
 const state=new SharedState();
 collect_items_root({items_of_instance:()=>[{node:"id",span:"call"}],def_id:s=>s,def_path_str:s=>s},
   {node:"main",span:"root"},state,new Limit());
-if(result.name!=="i32"||state.visited.seen.size!==2)throw Error("generic probe");
+if(result.identText!=="i32"||state.visited.seen.size!==2)throw Error("generic probe");

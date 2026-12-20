@@ -10,23 +10,24 @@ export class Impl {
   skip_binder(){return this;}
 }
 export class TraitRef {
-  constructor(readonly name:string,readonly args:Ty[]){}
+  constructor(readonly identText:string,readonly args:Ty[]){}
   trait_ref(_:Registry){return this;}
 }
-export type Obligation={cause:{span:string},predicate:TraitRef,param_env:string};
+class Cause {constructor(readonly span:string){}}
+export class Obligation {constructor(readonly cause:Cause,readonly predicate:TraitRef,readonly param_env:string){}}
 export class Registry {
   impls:Impl[]=[];
   impl_trait_ref(i:number){const imp=this.impls.at(i);if(!(imp instanceof Impl))throw Error("impl");return imp;}
   impl_is_default(_:number){return false;}
   specializes(_other:number,_victim:number){return false;} // no unstable specialization
   for_each_impl_reject_via_simplified_and_ground_self_ty(ref:TraitRef,f:(id:number)=>void){
-    for(const imp of this.impls)if(imp.trait===ref.name)f(imp.id);
+    for(const imp of this.impls)if(imp.trait===ref.identText)f(imp.id);
   }
 }
 export class Candidate {
   constructor(readonly owner:Goal,readonly impl:Impl,readonly env:Map<string,Ty>){}
   goal(){return this.owner;}
-  kind(){return this.impl.id;}
+  kind(){if(!(this.impl instanceof Impl))throw Error("impl");return this.impl.id;}
   result(){return this;}
   is_ok(){return true;} // only successful nested goals reach the candidate list
 }
@@ -54,7 +55,7 @@ export class Goal {
 }
 export const SelectionError={
   Unimplemented(span:string,g:Goal){
-    return TypeError("E0277 "+g.predicate.args[0].toString()+" does not implement "+g.predicate.name+" at "+span);
+    const t=g.predicate.args.at(0);if(!(t instanceof Ty))throw Error("trait ref");return TypeError("E0277 "+t.typeKey()+" does not implement "+g.predicate.identText+" at "+span);
   }
 };
 export function to_selection(_:string,c:Candidate){return c;}
@@ -70,7 +71,7 @@ export const Certainty={Yes:true};
 export class DeepRejectCtxt {
   static relate_rigid_infer(_:Registry){return new DeepRejectCtxt();}
   args_may_unify(a:Ty[],b:Ty[]){
-    return a.length===b.length&&(!b[0].args.length||a[0].name===b[0].name);
+    return a.length===b.length&&(!b[0].args.length||a[0].identText===b[0].identText);
   }
 }
 export class EvalCtxt {
@@ -82,22 +83,22 @@ export class EvalCtxt {
     return visitor.visit_goal(goal);
   }
   select(t:Ty,trait:string,span:string):Candidate{
-    const key=trait+":"+t.toString();
+    const key=trait+":"+t.typeKey();
     if(this.active.has(key)||this.active.size>=128)throw TypeError("E0275 overflow "+key);
     this.active.add(key);
     try{
-      const found=select_in_new_trait_solver(this,{cause:{span},predicate:new TraitRef(trait,[t]),param_env:span});
+      const found=select_in_new_trait_solver(this,new Obligation(new Cause(span),new TraitRef(trait,[t]),span));
       if(!found)throw TypeError("E0283 ambiguous implementation "+key);
       return found;
     }finally{this.active.delete(key);}
   }
   prove(p:Ty,span:string){
     const t=p.args[0];
-    if(p.name==="Copy"&&/^(bool|[iu](8|16|32|size))$/.test(t.name))return;
-    const c=this.select(t,p.name,span);
+    if(p.identText==="Copy"&&/^(bool|[iu](8|16|32|size))$/.test(t.identText))return;
+    const c=this.select(t,p.identText,span);
     for(const eq of p.args.slice(1)){
-      const actual=c.impl.associated.get(eq.name);
-      if(!actual||!eq.args.length)throw TypeError("E0220 unknown associated type "+eq.name);
+      const actual=c.impl.associated.get(eq.identText);
+      if(!actual||!eq.args.length)throw TypeError("E0220 unknown associated type "+eq.identText);
       new TypeRelation().relate(eq.args[0],substitute(actual,c.env));
     }
   }
@@ -112,7 +113,7 @@ class Nested {
 export const G={
   consider_impl_candidate(cx:EvalCtxt,goal:Goal,ref:TraitRef,id:number,check:(ecx:Nested)=>boolean){
     const imp=cx.tcx.impl_trait_ref(id),rel=new TypeRelation(),ps=imp.params;
-    const vars=ps.params.map(p=>rel.variable(p.name));
+    const vars:Ty[]=[];for(const p of ps.params)vars.push(rel.variable(p.identText));
     try{
       rel.relate(substitute(imp.target,ps.env(vars)),ref.args[0]);
       const args:Ty[]=[];for(let i=0;i<vars.length;i++)args.push(rel.resolve(vars[i]));

@@ -21,9 +21,10 @@ export class Select {
         }
         let i = 0;
         while (i < candidates.len()) {
-            let should_drop_i = candidates.indices()
-                .filter(j => i !== j)
-                .some(j => candidate_should_be_dropped_in_favor_of(candidates.get(i), candidates.get(j)));
+            let should_drop_i = false;
+            for (let j=0; j<candidates.len(); j++) {
+                if (i !== j && candidate_should_be_dropped_in_favor_of(candidates.get(i), candidates.get(j))) should_drop_i = true;
+            }
             if (should_drop_i) {
                 candidates.swap_remove(i);
             } else {

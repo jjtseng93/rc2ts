@@ -15,16 +15,18 @@ export class TypeRelation {
   resolve(t:Ty):Ty{
     t=this.shallow_resolve(t);
     if(t.is_ty_var())throw TypeError("E0282 cannot infer "+this.vars.var_origin(t.vid));
-    return t.args.length?new Ty(t.name,t.args.map(v=>this.resolve(v))):t;
+    if(!t.args.length)return t;const args:Ty[]=[];for(const v of t.args)args.push(this.resolve(v));return new Ty(t.identText,args);
   }
   occurs(id:number,t:Ty):boolean{
     t=this.shallow_resolve(t);
     if(t.is_ty_var())return this.vars.root_var(t.vid)===this.vars.root_var(id);
-    return t.args.some(x=>this.occurs(id,x));
+    for(const x of t.args)if(this.occurs(id,x))return true;return false;
   }
   relate(a:Ty,b:Ty):Ty{
     a=this.shallow_resolve(a);
+    if(!(a instanceof Ty))throw TypeError("expected type");
     b=this.shallow_resolve(b);
+    if(!(b instanceof Ty))throw TypeError("expected type");
     if(!a.is_ty_var()&&!b.is_ty_var())return structurally_relate_tys(this,a,b);
     if(!a.is_ty_var())return this.relate(b,a);
     if(b.is_ty_var())this.vars.equate(a.vid,b.vid);

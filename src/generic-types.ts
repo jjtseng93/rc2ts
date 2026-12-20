@@ -3,16 +3,17 @@ export type {TypeRelation};
 // Type handles for the closed, region-free subset. Const arguments are
 // ground leaves, so they participate in the same structural equality test.
 export class Ty {
-  constructor(readonly name:string,readonly args:Ty[]=[],readonly vid=-1){}
-  kind():[string,Ty[]]{return [this.name,this.args];}
+  readonly identText:string;
+  constructor(name:string,readonly args:Ty[]=[],readonly vid=-1){this.identText=String(name);}
+  kind():[string,Ty[]]{return [this.identText,this.args];}
   is_ty_var(){return this.vid>=0;}
-  is_array(){return this.name==="[]";}
+  is_array(){return this.identText==="[]";}
   static new_adt(_:TypeRelation,name:string,args:Ty[]){return new Ty(name,args);}
   static new_array_with_const_len(_:TypeRelation,t:Ty,n:Ty){return new Ty("[]",[t,n]);}
-  toString():string{
+  typeKey():string{
     if(this.is_ty_var())return "?"+this.vid;
-    if(!this.args.length)return this.name;
-    return this.name+"<"+this.args.map(t=>t.toString()).join(",")+">";
+    if(!this.args.length)return this.identText;
+    const list:string[]=[];for(const t of this.args){if(!(t instanceof Ty))throw Error("type");list.push(t.typeKey());}return this.identText+"<"+list.join(",")+">";
   }
 }
 export class TypeVariableValue {
@@ -57,7 +58,7 @@ export function debug_assert(ok:boolean,msg="invalid type variable"){if(!ok)thro
 export const Invariant=0,Contravariant=1;
 export const VarianceDiagInfo={None:0,default(){return 0;}};
 export const ExpectedFound={
-  new(a:unknown,b:unknown){return ("E0308 expected "+(a instanceof Ty?a.toString():String(a))+", found "+(b instanceof Ty?b.toString():String(b)));}
+  new(a:unknown,b:unknown){return ("E0308 expected "+(a instanceof Ty?a.typeKey():String(a))+", found "+(b instanceof Ty?b.typeKey():String(b)));}
 };
 export const iter={
   zip(a:Ty[],b:Ty[]){
@@ -77,11 +78,11 @@ export class FnSig {
   splatted(){return false;}
 }
 export function substitute(t:Ty,env:Map<string,Ty>):Ty{
-  if(!t.args.length)return env.get(t.name)??t;
-  return new Ty(t.name,t.args.map(a=>substitute(a,env)));
+  if(!t.args.length)return env.get(t.identText)??t;
+  const args:Ty[]=[];for(const a of t.args)args.push(substitute(a,env));return new Ty(t.identText,args);
 }
 export class GenericParamDef {
-  constructor(readonly name:string,readonly constant=false,readonly bounds:Ty[]=[],readonly fallback?:Ty){}
+  constructor(readonly identText:string,readonly constant=false,readonly bounds:Ty[]=[],readonly fallback?:Ty){}
   default_value(tcx:Generics){
     const t=this.fallback;
     return t?new Binder(tcx,t):null;
@@ -100,10 +101,10 @@ export class Generics {
     return {types:ps.length-consts,consts,lifetimes:0};
   }
   own_counts(){return this.counts(this.params);}
-  own_defaults(){return this.counts(this.params.filter(p=>!!p.fallback));}
+  own_defaults(){const ps:GenericParamDef[]=[];for(const p of this.params)if(p.fallback)ps.push(p);return this.counts(ps);}
   env(args:Ty[]){
     const env=new Map<string,Ty>();
-    for(let i=0;i<args.length;i++)env.set(this.params[i].name,args[i]);
+    for(let i=0;i<args.length;i++)env.set(this.params[i].identText,args[i]);
     return env;
   }
   type_of(_:string){return new Binder(this,this.result);}
@@ -111,7 +112,7 @@ export class Generics {
     return {instantiate:(tcx:Generics,args:Ty[])=>{
       const env=tcx.env(args),bounds:Ty[]=[];
       for(let i=0;i<args.length;i++){
-        for(const b of tcx.params[i].bounds)bounds.push(new Ty(b.name,[args[i],...substitute(b,env).args]));
+        for(const b of tcx.params[i].bounds){const params=[args[i]];for(const t of substitute(b,env).args)params.push(t);bounds.push(new Ty(b.identText,params));}
       }
       return bounds;
     }};
@@ -136,7 +137,7 @@ export const ObligationCauseCode={
 };
 export const traits={
   predicates_for_generics(cause:(idx:number,span:string)=>string,normalize:(t:Ty)=>Ty,env:string,bounds:Ty[]){
-    return new Obligations(bounds.map((t,i)=>({span:cause(i,env),predicate:normalize(t)})));
+    return new Obligations(bounds.map((t,i)=>(new Predicate(cause(i,env),normalize(t)))));
   }
 };
 export class FnCtxt {
@@ -144,11 +145,11 @@ export class FnCtxt {
   get param_env(){return this.span;}
   constructor(readonly tcx:Generics,readonly rel:TypeRelation,readonly span:string,
     readonly register_predicate:(o:{span:string,predicate:Ty})=>void){}
-  var_for_def(_:string,p:GenericParamDef){return this.rel.variable(p.name);}
+  var_for_def(_:string,p:GenericParamDef){return this.rel.variable(p.identText);}
   normalize(_:string,t:Ty){return this.rel.resolve(t);}
   cause(_:string,code:string){return code;}
 }
-type Predicate={span:string,predicate:Ty};
+class Predicate {constructor(readonly span:string,readonly predicate:Ty){}}
 class Obligations {
   constructor(readonly list:Predicate[]){}
   forEach(register:(o:Predicate)=>void){

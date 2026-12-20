@@ -16,7 +16,9 @@ function collect_items_rec(tcx: TyCtxt, starting_item: MonoItem, state: SharedSt
         state.usage_map.set(starting_item.node, used_items);
     }
     if (mode === CollectionMode.UsedItems) {
-        used_items = used_items.filter(k => state.visited.insert(k.node));
+        let retained: MonoItem[] = [];
+        for (let k of used_items) if (state.visited.insert(k.node)) retained.push(k);
+        used_items = retained;
     }
     for (let i=0; i<used_items.length; i++) {
         let used_item = used_items[i];

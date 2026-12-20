@@ -5148,3 +5148,9 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - **B 介面**。用具名型別和候選集合銜接型別關係、巢狀義務與使用圖。第一次把 trait 選擇壓成 JS 陣列操作只有 48.71%，保留 retain、ControlFlow 和原本的選擇流程後為 65.98%。
 - **C 儲存**。用 Bun 的 Map、Set 和陣列保存等價類、實例與型別資料。獨立檔皆過關後，組合探針曾有 56 causes。改用確定的欄位存取、具名容器和有界索引後，`bun tests/native-audit.ts tests/generic-aot.ts` 為零。B/C 不計上游翻譯相似度。
 - 測試 `bun test tests/generic.test.ts` 包含結構循環、const 長度、預設參數、巢狀 trait、歧義及遞迴限制。此步只驗證元件。
+
+### Phase 5 · 把義務與實例接到兩條輸出路徑
+
+- 共用 lexer 群組與型別介面將區域泛型宣告、建構式、函式和方法送交上游片段。從 main 走訪可達實例，依型別與常數引數去重。已知 enum 變體沿用 Phase 4 純量替換。未對檔名、型別名稱或變體名稱做特判。
+- 遇到整合後才出現的 AOT 型別資訊流失。將 Map 解構改為走訪鍵再取值，保留字串型別邊界。用迴圈處理候選、實例和型別引數，避免鏈式回呼及展開陣列。重新產生片段，最低 60.07%，核心和泛型探針皆為 0 causes。
+- `examples/generics.rs` 兩種 id 實例和 apply 實例，在 Linux JIT、獨立 AOT 的 TS 與 LLVM IR 皆印出 🦀 42 2，與官方 rustc 相同。缺少 Show 實作的反例四次都回報 E0277。輸出 MIR、TS、IR 在兩種模式逐位元組一致。

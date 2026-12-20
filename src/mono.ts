@@ -1,4 +1,4 @@
-export type MonoItem={node:string,span:string};
+export class MonoItem {constructor(readonly node:string,readonly span:string){}}
 export type TyCtxt={
   items_of_instance:(instance:string,mode:number)=>MonoItem[],
   def_id:(instance:string)=>string,

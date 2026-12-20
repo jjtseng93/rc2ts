@@ -1,3 +1,4 @@
+import {Specializer,hasGenericItems} from "./generics";
 import {build_scope_drops,record_operands_moved} from "../output/rustc_mir_build/src/builder/scope.partial";
 import {ValueScope} from "./mir-scopes";
 import {tokenize,FrontmatterAllowed} from "../output/rustc_lexer/src/lib.partial";
@@ -6,9 +7,14 @@ import {decodeRustString} from "./unescape";
 
 // Keep balanced groups as opaque handles in the parent list. Rust's lexer
 // gives byte lengths, so indexing the JavaScript string would split Unicode.
-class Groups {
+export class Groups {
   readonly nodes=new Map<string,string[]>();
-  readonly root:string[]=[];
+  root:string[]=[];
+  add(open:string,row:string[]){
+    const id=open+this.nodes.size;
+    this.nodes.set(id,row);
+    return id;
+  }
   constructor(source:string){
     let cursor=0;
     const lexer=tokenize(source,FrontmatterAllowed.No);
@@ -608,6 +614,12 @@ class Aggregates {
             place=undefined;break;
           }
           place=place.field(key);
+          if(!(place instanceof LocalPlace))throw TypeError("field");
+          if(tokens[i+1]?.startsWith("[")){
+            const sub=this.g.body(tokens[++i]);
+            if(sub.length!==1||!/^\d+$/.test(sub[0]))throw SyntaxError("expected constant index");
+            place=place.field(sub[0]);
+          }
         }
         if(!(place instanceof LocalPlace))continue;
         t=place.read();
@@ -676,11 +688,15 @@ class Aggregates {
 }
 
 export function lowerAggregates(source:string){
-  if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(","))return source;
+  if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait"))return source;
   const groups=new Groups(source);
   const root=groups.root;
   const entry=root.indexOf("main");
   if(root[entry-1]!=="fn"||!root[entry+2]?.startsWith("{")||groups.body(root[entry+1]).length)return source;
+  if(hasGenericItems(groups)){
+    new Specializer(groups,source).run();
+    return new Aggregates(groups,source).run();
+  }
   let active=root.includes("struct")||root.includes("enum");
   for(const tokens of groups.nodes.values())for(let i=0;i<tokens.length;i++){
     const token=tokens[i];

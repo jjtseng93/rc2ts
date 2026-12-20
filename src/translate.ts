@@ -44,7 +44,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   // Keep scalar and library inputs on the original item path, including
   // raw strings that contain text resembling aggregate declarations.
   if(tokens.some((t,i)=>t==="main"&&tokens[i-1]==="fn"&&tokens[i+1]==="("&&tokens[i+2]===")"&&tokens[i+3]==="{")&&tokens.some((t,i)=>
-    t==="struct"||t==="enum"||t==="["||t==="is_char_boundary"||
+    t==="trait"||t==="<"||t==="|"||t==="||"||t==="struct"||t==="enum"||t==="["||t==="is_char_boundary"||
     t==="&"&&tokens[i-1]==="="||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
     const lowered=lowerAggregates(source);
     if(lowered!==source){

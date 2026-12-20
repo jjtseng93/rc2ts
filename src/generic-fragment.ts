@@ -116,7 +116,7 @@ export function structurally_relate_tys(relation: TypeRelation, a: Ty, b: Ty): T
     let cx = relation.cx();
     if (a.is_ty_var() || b.is_ty_var()) throw Error("var types encountered in structurally_relate_tys");
     if (a === b) return a;
-    let a_def=a.name,b_def=b.name,a_args=a.args,b_args=b.args;
+    let a_def=a.identText,b_def=b.identText,a_args=a.args,b_args=b.args;
     if (a_def === b_def && !a.is_array()) {
         if (!a_args.length && !b_args.length) return a;
         return relation.relate_ty_args(a, b, a_def, a_args, b_args, args => {
@@ -271,9 +271,10 @@ export class Select {
         }
         let i = 0;
         while (i < candidates.len()) {
-            let should_drop_i = candidates.indices()
-                .filter(j => i !== j)
-                .some(j => candidate_should_be_dropped_in_favor_of(candidates.get(i), candidates.get(j)));
+            let should_drop_i = false;
+            for (let j=0; j<candidates.len(); j++) {
+                if (i !== j && candidate_should_be_dropped_in_favor_of(candidates.get(i), candidates.get(j))) should_drop_i = true;
+            }
             if (should_drop_i) {
                 candidates.swap_remove(i);
             } else {
@@ -325,7 +326,9 @@ function collect_items_rec(tcx: TyCtxt, starting_item: MonoItem, state: SharedSt
         state.usage_map.set(starting_item.node, used_items);
     }
     if (mode === CollectionMode.UsedItems) {
-        used_items = used_items.filter(k => state.visited.insert(k.node));
+        let retained: MonoItem[] = [];
+        for (let k of used_items) if (state.visited.insert(k.node)) retained.push(k);
+        used_items = retained;
     }
     for (let i=0; i<used_items.length; i++) {
         let used_item = used_items[i];
