@@ -179,6 +179,14 @@ export function Some<T extends {}>(value:T): Option<T> { return value; }
 export function option_env(_name:string,configured?:str):Option<str> {
   return configured??null;
 }
+// Only used for a Result whose error is ignored by unwrap_or_else.
+// An absent key can also resolve to an inherited Object member.
+export const env = {
+  var(key: str): str | undefined {
+    const value = Reflect.get(Bun.env, key);
+    return typeof value === "string" ? value : undefined;
+  },
+};
 // Immutable borrows use the original string or readonly slice. Mutation
 // through Cow::to_mut requires a distinct adapter and is not emitted here.
 export type Cow<T> = T;
@@ -446,8 +454,8 @@ export function debug_assert(condition: bool, message = "Rust debug assertion fa
   if (!condition) throw new Error(message);
 }
 
-export function unreachable(): never {
-  throw new Error("internal error: entered unreachable code");
+export function unreachable(message?: string): never {
+  throw new Error("internal error: entered unreachable code" + (message === undefined ? "" : ": " + message));
 }
 
 // Build once at module initialization. Calls use numeric discriminants.

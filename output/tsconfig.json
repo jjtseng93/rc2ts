@@ -1714,6 +1714,12 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/base/qnx_sdp.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/base/qtee.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -1982,6 +1988,24 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/targets/aarch64_unknown_nto_qnx700.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/aarch64_unknown_nto_qnx710_iosock.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/aarch64_unknown_nto_qnx710.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/targets/aarch64_unknown_nuttx.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -1989,6 +2013,12 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_unknown_openbsd.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/aarch64_unknown_qnx.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -2385,6 +2415,12 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/i686_oe_linux_gnu.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/i686_pc_nto_qnx700.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -3364,6 +3400,24 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/targets/x86_64_pc_nto_qnx710_iosock.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/x86_64_pc_nto_qnx710.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/x86_64_pc_qnx.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/targets/x86_64_pc_solaris.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -3669,6 +3723,7 @@
       "./rustc_target/src/spec/base/msvc.ts",
       "./rustc_target/src/spec/base/netbsd.ts",
       "./rustc_target/src/spec/base/openbsd.ts",
+      "./rustc_target/src/spec/base/qnx_sdp.ts",
       "./rustc_target/src/spec/base/qtee.ts",
       "./rustc_target/src/spec/base/redox.ts",
       "./rustc_target/src/spec/base/serenity.ts",
@@ -3714,8 +3769,12 @@
       "./rustc_target/src/spec/targets/aarch64_unknown_netbsd.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_none.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_none_softfloat.ts",
+      "./rustc_target/src/spec/targets/aarch64_unknown_nto_qnx700.ts",
+      "./rustc_target/src/spec/targets/aarch64_unknown_nto_qnx710.ts",
+      "./rustc_target/src/spec/targets/aarch64_unknown_nto_qnx710_iosock.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_nuttx.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_openbsd.ts",
+      "./rustc_target/src/spec/targets/aarch64_unknown_qnx.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_redox.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_serenity.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_teeos.ts",
@@ -3782,6 +3841,7 @@
       "./rustc_target/src/spec/targets/i586_unknown_redox.ts",
       "./rustc_target/src/spec/targets/i686_linux_android.ts",
       "./rustc_target/src/spec/targets/i686_oe_linux_gnu.ts",
+      "./rustc_target/src/spec/targets/i686_pc_nto_qnx700.ts",
       "./rustc_target/src/spec/targets/i686_pc_windows_gnu.ts",
       "./rustc_target/src/spec/targets/i686_pc_windows_gnullvm.ts",
       "./rustc_target/src/spec/targets/i686_pc_windows_msvc.ts",
@@ -3944,6 +4004,9 @@
       "./rustc_target/src/spec/targets/x86_64_lynx_lynxos178.ts",
       "./rustc_target/src/spec/targets/x86_64_oe_linux_gnu.ts",
       "./rustc_target/src/spec/targets/x86_64_pc_cygwin.ts",
+      "./rustc_target/src/spec/targets/x86_64_pc_nto_qnx710.ts",
+      "./rustc_target/src/spec/targets/x86_64_pc_nto_qnx710_iosock.ts",
+      "./rustc_target/src/spec/targets/x86_64_pc_qnx.ts",
       "./rustc_target/src/spec/targets/x86_64_pc_solaris.ts",
       "./rustc_target/src/spec/targets/x86_64_pc_windows_gnu.ts",
       "./rustc_target/src/spec/targets/x86_64_pc_windows_gnullvm.ts",

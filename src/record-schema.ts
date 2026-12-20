@@ -49,6 +49,12 @@ export function derives(def:Definition,trait:string){
   return def.decl?.attrs.some(a=>a[0]==="derive"&&a[1]==="("&&a.at(-1)===")"&&
     parts(a.slice(2,-1)).some(p=>p.length===1&&p[0]===trait))??false;
 }
+
+export function enumAttribute(attr:Row){
+  if(metadataAttribute(attr))return true;
+  if(attr[0]!=="derive"||attr[1]!=="("||attr.at(-1)!==")")return false;
+  return parts(attr.slice(2,-1)).every(p=>p.length===1&&["Copy","Clone","PartialEq","Eq"].includes(p[0]));
+}
 // The native map can represent a typed empty map without Ord. Entry
 // operations additionally need proof of the default discriminant order.
 export function orderedKey(type:Ref,requireOrd=false):boolean{
@@ -80,6 +86,39 @@ export class RecordSchema{
   readonly orderedEnums=new Set<Definition>();
   sealed=false;
   private bindings=new Map<RecordScope,Map<string,RecordBinding|undefined>>();
+  // Each dependent module may declare additional enums of its own. Keep
+  // their nominal identities out of the cached, shared record family.
+  fork(){
+    const out=new RecordSchema();
+    for(const [owner,defs] of this.modules)out.modules.set(owner,new Map(defs));
+    for(const [owner,macros] of this.sliceMacros)out.sliceMacros.set(owner,new Map(macros));
+    for(const [owner,fns] of this.procedures)out.procedures.set(owner,fns);
+    for(const d of this.orderedEnums)out.orderedEnums.add(d);
+    out.bindings=this.bindings;
+    out.sealed=this.sealed;
+    return out;
+  }
+  unitEnum(scope:RecordScope,name:string){
+    const binding=this.find(scope,[name]),decl=scope.source().items.get(name);
+    if(!binding||binding.owner!==scope||binding.name!==name||binding.kind!=="enum"||
+       !decl||decl.row[decl.start+2]!=="{"||!decl.attrs.every(enumAttribute))
+      throw SyntaxError("expected local enum "+name);
+    let types=this.modules.get(scope);
+    if(!types)this.modules.set(scope,types=new Map());
+    const cached=types.get(name);
+    if(cached){
+      if(!cached.choices||[...cached.choices.values()].some(v=>v.fields||v.tuple))throw SyntaxError("expected unit enum "+name);
+      return cached;
+    }
+    const choices=new Map<string,Payload>();
+    for(const v of variants(decl.row.slice(decl.start+3,-1)).values()){
+      if(v.tuple||v.fields)throw SyntaxError("expected unit variant "+v.name);
+      choices.set(v.name,{...v,args:[]});
+    }
+    const d:Definition={...binding,name:typeName(name),decl,source:decl.row.join(" "),choices};
+    types.set(name,d);
+    return d;
+  }
   find(scope:RecordScope,path:Row){
     let cache=this.bindings.get(scope);
     if(!cache)this.bindings.set(scope,cache=new Map());

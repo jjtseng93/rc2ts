@@ -1,6 +1,6 @@
 import type {Row} from "./item-syntax";
 import {recordItems,RecordFunctions,signature,type FunctionItem} from "./record-functions";
-import {projections,renderImports,type Projection} from "./record-projection";
+import {definition,projections,renderImports,type Projection} from "./record-projection";
 import {ref,RecordSchema,type Definition,type Ref} from "./record-schema";
 import type {RecordIndex,RecordScope,RecordBinding} from "./record-index";
 import {stringToken,type Expression} from "./record-code";
@@ -45,8 +45,15 @@ class Client extends RecordFunctions{
   private direct=new Set<RecordScope>();
   private references=new Set<string>();
   constructor(readonly ctx:RecordIndex,readonly family:Family,readonly uses:Use[]){
-    super(family.schema,ctx.scope,ctx.env);
+    super(family.schema.fork(),ctx.scope,ctx.env);
     this.methods=family.methods;
+  }
+  name(def:Definition,value=true,local=def.name){
+    const namespace=this.links.get(def.owner);
+    if(namespace)return namespace+"."+def.name;
+    if(def.owner!==this.scope&&this.schema.modules.get(this.scope)?.has(local))
+      local=tsName(def.owner.id.split("::").at(-1)!+"_"+local);
+    return super.name(def,value,local);
   }
   invoke(path:Row,args:Row[],call:boolean,expected?:Ref):Expression{
     const b=call&&(path.length>1||!this.locals.has(path[0]))?this.schema.find(this.scope,path):undefined;
@@ -59,9 +66,13 @@ class Client extends RecordFunctions{
     }
     const decl=b.owner.source().items.get(b.name);
     if(!decl||!this.scope.accessible(b.owner,decl.vis))throw SyntaxError("inaccessible function "+b.name);
-    const fn=signature(this.schema,b.owner,decl.row,decl.start,decl.vis);
     const translated=this.ctx.load(b.owner);
-    if(!translated?.includes("export function "+tsName(fn.name)+"("))throw SyntaxError("untranslated function "+b.owner.id+"::"+b.name);
+    if(!translated?.includes("export function "+tsName(b.name)+"("))throw SyntaxError("untranslated function "+b.owner.id+"::"+b.name);
+    for(const [name,item] of b.owner.source().items){
+      if(item.row[item.start]==="enum"&&translated.includes("export enum "+name+" {")&&
+          this.scope.accessible(b.owner,item.vis))this.schema.unitEnum(b.owner,name);
+    }
+    const fn=signature(this.schema,b.owner,decl.row,decl.start,decl.vis);
     // Preserve explicit named imports. A sibling accessed directly through
     // super may define a function of exactly the same name as its caller.
     if(path.length===1||path[0]==="super"){
@@ -123,7 +134,7 @@ export function recordModule(tokens:Row,index:()=>RecordIndex){
       !(tokens.includes("..")||tokens.some((t,i)=>t==="."&&tokens[i+2]==="=")||
         tokens.some((t,i)=>t==="{"&&tokens[i+2]===":")))return;
   const plan=recordItems(tokens);
-  if(!plan?.items.length||plan.items.some(item=>!["fn","const"].includes(item.row[item.start])))return;
+  if(!plan?.items.length||plan.items.some(item=>!["fn","const","enum"].includes(item.row[item.start])))return;
   const results=plan.items.flatMap(({row,start})=>{
     const arrow=row.indexOf("->",start);
     return row[start]==="fn"&&arrow>=0&&row[arrow+2]==="{"?[row[arrow+1]]:[];
@@ -135,10 +146,21 @@ export function recordModule(tokens:Row,index:()=>RecordIndex){
   if(!binding)return;
   const f=family(ctx,binding);
   const code=new Client(ctx,f,plan.uses);
+  const enums=new Map<string,string>();
+  for(const {row,start,vis,comments} of plan.items)if(row[start]==="enum"){
+    const name=row[start+1],def=code.schema.unitEnum(scope,name);
+    const source=row.filter(t=>{
+      if(!t.startsWith("//"))return true;
+      comments.push(t);return false;
+    });
+    if(enums.has(name)||def.source!==source.join(" "))throw SyntaxError("conflicting enum declaration "+name);
+    const ts=definition(code,def).ts;
+    enums.set(name,vis&&vis!=="self"?ts:ts.replace(/^export /,""));
+  }
   for(const {row,start,vis} of plan.items){
     if(row[start]!=="fn")continue;
-    const fn=signature(f.schema,scope,row,start,vis);
-    if(code.functions.has(fn.name))throw SyntaxError("duplicate function "+fn.name);
+    const fn=signature(code.schema,scope,row,start,vis);
+    if(code.functions.has(fn.name)||enums.has(fn.name))throw SyntaxError("duplicate function "+fn.name);
     code.functions.set(fn.name,fn);
   }
   const constants=new Map<string,string>();
@@ -160,7 +182,7 @@ export function recordModule(tokens:Row,index:()=>RecordIndex){
   const lines:string[]=[];
   for(const {row,start,comments} of plan.items){
     const name=row[start+1];
-    lines.push(...comments,constants.get(name)??code.emit(code.functions.get(name)!),"");
+    lines.push(...comments,enums.get(name)??constants.get(name)??code.emit(code.functions.get(name)!),"");
   }
   return [...plan.header,...code.importsForModule(),"",...lines,...plan.footer].join("\n");
 }

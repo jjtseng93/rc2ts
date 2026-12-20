@@ -35,6 +35,7 @@ export class RecordCode {
   name(def:Definition,value=true,local=def.name){return this.use(def.name,value,def.owner,local);}
   type(t:Ref){
     const resolve=(ty:Ref):Ref=>{
+      if(!ty.def&&ty.name==="String")return ref("string");
       const name=ty.def?this.name(ty.def,false,ty.name):ty.name;
       if(!ty.def&&(scalar.test(name)||["Cow","Option","Vec","BTreeMap"].includes(name)))this.use(name);
       return ref(name,ty.args.map(resolve),ty.def);
@@ -107,7 +108,8 @@ export class RecordCode {
     const t=expected&&underlying(expected);
     const head=row[0];
     if(row.length>=5&&row.slice(-4).join("")===".into()"&&t&&sameType(t,ref("Cow",[ref("str")]))){
-      const inner=this.expr(row.slice(0,-4),ref("str"));
+      const inner=this.expr(row.slice(0,-4));
+      if(!sameType(inner.type,ref("str"))&&!sameType(inner.type,ref("String")))throw SyntaxError("expected string conversion");
       return {type:t,code:inner.code};
     }
     if(head==="if"){
@@ -144,9 +146,13 @@ export class RecordCode {
     }
     if(head==="("&&groupEnd(row,0)===row.length){
       const values=parts(row.slice(1,-1),true);
-      if(t?.name!=="()"&&values.length===1)return this.expr(values[0],expected);
+      if(values.length===1&&row.at(-2)!==",")return this.expr(values[0],expected);
       if(t?.name==="()"&&values.length===t.args.length)
         return {type:t,code:"["+values.map((v,i)=>this.expr(v,t.args[i]).code).join(", ")+"]"};
+      if(!t&&values.length){
+        const fields=values.map(v=>this.expr(v));
+        return {type:ref("()",fields.map(f=>f.type)),code:"["+fields.map(f=>f.code).join(", ")+"]"};
+      }
     }
     if(head==="match"&&t?.name==="Option")return this.optionMatch(row,t);
     if(t?.def?.flags&&row.includes("|")){

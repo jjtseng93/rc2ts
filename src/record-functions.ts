@@ -3,12 +3,14 @@ import {attributeComment,metadataAttribute} from "./item-attributes";
 import {RecordCode,indent,stringToken,type Expression,type Local} from "./record-code";
 import {attributes,type RecordScope} from "./record-index";
 import {memberName,pathAt} from "./record-fields";
-import {builtin,derives,type Ref,ref,RecordSchema,underlying,sameType,type Definition} from "./record-schema";
+import {builtin,derives,enumAttribute,type Ref,ref,RecordSchema,underlying,sameType,type Definition} from "./record-schema";
 import {groupEnd,identifierToken,itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives,type Visibility} from "./use";
 import {entryClosure,matchStatement,equalityAssertion} from "./record-patterns";
 import {recordDeref} from "./record-deref";
 import {stringMacro,stringMacroCall,type StringMacro} from "./record-macros";
+import {matchReturns,matchExpression,matches,selection} from "./record-cases";
+import {capturedFormat,environmentFallback} from "./record-strings";
 
 export type FunctionItem={
   scope:RecordScope;
@@ -52,10 +54,10 @@ export function recordItems(input:Row){
   for(let i=0;i<input.length;){
     if(input[i].startsWith("//")){comments.push(input[i++]);continue;}
     const {attrs,end}=attributes(input,i);
-    if(attrs.some(a=>!metadataAttribute(a)))return;
-    for(const attr of attrs)comments.push(attributeComment(["#","[",...attr,"]"]));
     const access=visibility(input,end);
     const start=access.end;
+    if(!attrs.every(a=>input[start]==="enum"?enumAttribute(a):metadataAttribute(a)))return;
+    for(const attr of attrs)comments.push(attributeComment(["#","[",...attr,"]"]));
     if(input[start]==="use"&&!access.scope){
       const next=readDirective(input,end,directives);
       if(next<=i)return;
@@ -74,7 +76,7 @@ export function recordItems(input:Row){
     }else if(input[start]==="type"&&input[start+2]==="="){
       next=input.indexOf(";",start)+1;
       if(!next)return;
-    }else if(input[start]==="struct"&&input[start+2]==="{")next=groupEnd(input,start+2);
+    }else if(["struct","enum"].includes(input[start])&&input[start+2]==="{")next=groupEnd(input,start+2);
     else return;
     items.push({row:input.slice(i,next),start:start-i,vis:access.scope,comments});
     comments=[];
@@ -232,6 +234,10 @@ export class RecordFunctions extends RecordCode{
           break;
         }
         const tail=stmt[0]==="return"?stmt.slice(1):stmt;
+        if(this.enumMatch(tail)){
+          lines.push(matchReturns(selection(this,tail,result)));
+          break;
+        }
         const value=this.expr(tail,result);
         // The declared return type already checks this exact literal. Keep
         // the explicit type for nested records and aliases at other sites.
@@ -243,6 +249,7 @@ export class RecordFunctions extends RecordCode{
   }
   statement(row:Row):string{
     if(row[0]==="const")return this.constant(row,this.locals);
+    if(row[0]==="let"&&row[1]==="(")return this.bindTuple(row);
     if(row[0]==="let"){
       const mutable=row[1]==="mut",start=mutable?2:1;
       const key=memberName(row[start]),id=tsName(key),eq=row.indexOf("=");
@@ -295,7 +302,34 @@ export class RecordFunctions extends RecordCode{
   macro(path:Row,input:Row,expected?:Ref):Expression{
     const local=path.length===1&&this.macros.get(path[0]);
     if(local)return stringMacroCall(local,input);
+    if(path.length===1&&path[0]==="format")return capturedFormat(this,input);
+    if(path.length===1&&path[0]==="matches")return {type:ref("bool"),code:matches(this,input)};
     return super.macro(path,input,expected);
+  }
+  private enumMatch(row:Row){
+    const local=row[0]==="match"&&this.locals.get(row[1]);
+    return !!local&&!!underlying(local.type).def?.choices;
+  }
+  private bindTuple(row:Row){
+    const end=groupEnd(row,1),names=parts(row.slice(2,end-1),true);
+    if(row[end]!=="="||!names.length||names.length===1&&row[end-2]!==",")
+      throw SyntaxError("expected tuple pattern");
+    const value=this.expr(row.slice(end+1)),tuple=underlying(value.type);
+    if(tuple.name!=="()"||tuple.args.length!==names.length)throw SyntaxError("tuple arity mismatch");
+    let mutable=false;
+    const ids=names.map((p,i)=>{
+      const mut=p[0]==="mut",key=memberName(p[mut?1:0]),code=tsName(key);
+      if(p.length!==(mut?2:1)||this.locals.has(key)||this.macros.has(key)||this.plainCalls.has(key))
+        throw SyntaxError("duplicate or unsupported tuple binding "+key);
+      mutable||=mut;
+      this.locals.set(key,{code,type:tuple.args[i],mutable:mut});
+      return code;
+    });
+    // A literal with unlike fields would infer an array of unions in TS.
+    // A function returning a declared tuple already supplies the context.
+    const literal=row[end+1]==="match"||row[end+1]==="(";
+    const annotation=literal&&tuple.args.some(t=>!sameType(t,tuple.args[0]))?": "+this.type(tuple):"";
+    return (mutable?"let ":"const ")+"["+ids.join(", ")+"]"+annotation+" = "+value.code+";";
   }
   private extendValues(row:Row,local:Local){
     const map=underlying(local.type),vector=map.name==="BTreeMap"&&underlying(map.args[1]);
@@ -396,6 +430,18 @@ export class RecordFunctions extends RecordCode{
     return {code:map?this.use("BTreeMap",true)+".collect("+mapped+")":mapped,type};
   }
   expr(row:Row,expected?:Ref):Expression{
+    if(this.enumMatch(row))return matchExpression(selection(this,row,expected));
+    if(row.at(-11)==="unwrap_or_else"){
+      const value=environmentFallback(this,row);
+      if(expected&&!sameType(value.type,expected))throw SyntaxError("expected owned string");
+      return value;
+    }
+    if(row.length===5&&row.slice(1).join("")===".leak()"){
+      const local=this.locals.get(row[0]);
+      if(!local||!sameType(local.type,ref("String"))||!expected||!sameType(expected,ref("str")))
+        throw SyntaxError("expected owned string converted to a string slice");
+      return {code:local.code,type:expected};
+    }
     if(this.locals.has(row[0])){
       if(row.slice(-4).join("")===".clone()"){
         const place=this.place(row.slice(0,-4)),type=underlying(place.type);

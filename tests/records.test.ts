@@ -586,3 +586,94 @@ test("Wasm and L4Re reuse local string builders with independent linker argument
   expect(flags.pre_link_args.get(F.Unix(Cc.No))).toEqual(["-nostdlib","-dynamic-linker=rom/libld-l4.so"]);
   expect(flags.late_link_args.get(F.Unix(Cc.Yes))).toEqual(["-Wl,-lc","-Wl,-lgcc_eh"]);
 });
+
+test("unit enum matches are exhaustive and check nominal identity, alternatives, tuples and laziness",async()=>{
+  const declarations=`
+    #[derive(Copy, Clone, PartialEq)]
+    pub enum Fruit { Orange, Plum, Pear }
+    enum Other { Orange, Plum }
+    enum Data { Full(u8), Empty }
+    fn label(item: Fruit) -> &'static str {
+      let (en, emoji) = match item {
+         Fruit::Orange => ("orange", "🍊"),
+         Fruit::Plum => { ("plum", "🌸") }
+         Fruit::Pear => ("pear", "🍐"),
+      };
+      match item {
+         Fruit::Pear | Fruit::Orange => emoji,
+         Fruit::Plum => en,
+      }
+    }`;
+  await indexed("mod kitchen;",{kitchen:declarations},async(m,path)=>{
+    const file=path("kitchen"),ctx=m.resolver(file,m.target(file),()=>undefined,true).recordIndex!();
+    const parent=new RecordSchema(),schema=parent.fork(),scope=ctx.scope;
+    schema.sealed=true;
+    const fruit=schema.unitEnum(scope,"Fruit");
+    schema.unitEnum(scope,"Other");
+    expect(parent.modules.size).toBe(0);
+    expect(()=>schema.unitEnum(scope,"Data")).toThrow("unit variant");
+    const decl=scope.source().items.get("label")!;
+    const emit=(source:string)=>{
+      const code=new RecordFunctions(schema,scope,ctx.env);
+      const fn=signature(schema,scope,decl.row,decl.start,decl.vis);
+      expect(fn.params[0].type.def).toBe(fruit);
+      const input=rustTokens(source);
+      fn.body=input.slice(input.indexOf("{",input.indexOf("fn"))+1,-1);
+      return code.emit(fn);
+    };
+    const ts=emit(declarations);
+    expect(ts).toContain("const [en, emoji]");
+    expect(ts).toContain("case Fruit.Pear: case Fruit.Orange: return emoji;");
+    const exec=Bun.spawnSync([process.execPath,"-"],{stdin:Buffer.from(
+      'enum Fruit { Orange, Plum, Pear }\n'+ts+'\nconsole.log(label(0),label(1),label(2));')});
+    expect(exec.stdout.toString()).toBe("🍊 plum 🍐\n");
+    expect(()=>emit(declarations.replace("Fruit::Pear | ",""))).toThrow("non-exhaustive");
+    expect(()=>emit(declarations.replace("Fruit::Pear | ","Fruit::Plum | "))).toThrow("duplicate");
+    expect(()=>emit(declarations.replace("Fruit::Orange","Other::Orange"))).toThrow("pattern");
+    expect(()=>emit(declarations.replace("en, emoji","en, emoji, extra"))).toThrow("arity");
+    expect(()=>emit(declarations.replace("en, emoji","en, en"))).toThrow("duplicate");
+    expect(()=>emit(declarations.replace('"pear", "🍐"','"pear", true'))).toThrow("expected str");
+    const guarded=emit(declarations.replace('Fruit::Plum => en','_ => unreachable!("invalid fruit")'));
+    expect(guarded).toContain('default: return unreachable("invalid fruit")');
+    const conditional=emit(declarations.replace("let (en, emoji)", "let test=matches!(item,Fruit::Orange|Fruit::Pear); let (en, emoji)"));
+    expect(conditional).toContain("item === Fruit.Orange || item === Fruit.Pear");
+  });
+});
+
+test("captured string formatting escapes template syntax and validates the fallback provider",async()=>{
+  await indexed("mod printer;",{printer:"fn var(key:&str) {}"},async(m,path)=>{
+    const file=path("printer"),ctx=m.resolver(file,m.target(file),()=>undefined,true).recordIndex!();
+    const emit=(body:string)=>new RecordFunctions(new RecordSchema(),ctx.scope,ctx.env).body(rustTokens(body));
+    const source='let label = "咖啡☕"; let line = format!(r#"{{{label}}} ` ${{1+1}} \\ 🍋"#);';
+    const output=emit(source);
+    const exec=Bun.spawnSync([process.execPath,"-"],{stdin:Buffer.from(output+"\nconsole.log(line);")});
+    expect(exec.stdout.toString()).toBe('{咖啡☕} ` ${1+1} \\ 🍋\n');
+    expect(()=>emit(source.replace("{label}","{label:?}"))).toThrow("capture");
+    expect(()=>emit(source.replace("{label}","{other}"))).toThrow("capture");
+    expect(()=>emit(source.replace("咖啡☕","").replace('""',"true"))).toThrow("capture");
+    expect(()=>emit('let dir=var("BASE").unwrap_or_else(|_| "default".into());')).toThrow("std::env::var");
+    expect(()=>emit('let dir="hello"; let result=dir.leak();')).toThrow("owned string");
+  });
+});
+
+test("QNX linker paths use the current runtime environment, including empty values and Unicode",async()=>{
+  const {env}=await import("../src/compat");
+  const {target}=await import("../output/rustc_target/src/spec/targets/aarch64_unknown_nto_qnx710_iosock");
+  const {target:plain}=await import("../output/rustc_target/src/spec/targets/aarch64_unknown_qnx");
+  const {Arch,Cc,Lld,LinkerFlavor}=await import("../output/rustc_target/src/spec/mod.Target");
+  const previous=Bun.env.QNX_TARGET,key=LinkerFlavor.Gnu(Cc.Yes,Lld.No);
+  try{
+    if(!Object.hasOwn(Bun.env,"toString"))expect(env.var("toString")).toBeUndefined();
+    for(const dir of [undefined,"","/範例 🐾/✅"]){
+      if(dir===undefined)delete Bun.env.QNX_TARGET;
+      else Bun.env.QNX_TARGET=dir;
+      const path=dir??"QNX_TARGET_not_set_please_source_qnxsdp-env.sh";
+      expect(target().arch).toBe(Arch.AArch64);
+      expect(target().options.pre_link_args.get(key)).toEqual(["-Vgcc_ntoaarch64le_cxx","-L"+path+"/aarch64le/io-sock/lib"]);
+      expect(plain().options.pre_link_args.get(key)).toEqual(["-Vgcc_ntoaarch64le_cxx"]);
+    }
+  }finally{
+    if(previous===undefined)delete Bun.env.QNX_TARGET;
+    else Bun.env.QNX_TARGET=previous;
+  }
+});
