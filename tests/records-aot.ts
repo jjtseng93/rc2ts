@@ -29,4 +29,9 @@ if(!Bun.deepEquals(twin,["-m64","測試🧪"])||
     !Bun.deepEquals(gnu,["-fno-use-linker-plugin","-Wl,--dynamicbase","-Wl,--disable-auto-image-base","-m64","-Wl,--high-entropy-va"])||
     !Bun.deepEquals(msvc,["/NOLOGO","/APPCONTAINER","mincore.lib"]))
   throw Error("translated table calls");
+// Map.get can also return undefined. Check the actual vector before
+// calling join so Native AOT can recognize the receiver without a copy.
+if(!Array.isArray(twin)||twin.join(" ")!=="-m64 測試🧪"||
+   !Array.isArray(msvc)||msvc.join(" ")!=="/NOLOGO /APPCONTAINER mincore.lib")
+  throw Error("ordered linker arguments");
 console.log(twin,gnu,msvc);

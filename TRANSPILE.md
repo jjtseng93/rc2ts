@@ -5462,3 +5462,9 @@ ARM64 與 x64 設定各有 **431 份**整檔通過，430 份原始分達標，1 
 同一規則讓 rustc_privacy、rustc_monomorphize 和 rustc_ty_utils 的診斷檔各提高至 60.71%、64.38% 和 62.90%。rustc_codegen_gcc 為 49.29%，rustc_incremental 為 56.49%，這兩份仍未寫入。
 
 兩套 Rust 目標設定各有 432 份通過，431 份原始分達標，1 份沿用核准，未新增對照規則。兩邊各有 1,834 份仍有語法或依賴問題，7 份未達門檻，4 份由 cfg 停用。ARM64 主機逐檔 AOT 建置零失敗、0 causes。原生 Termux 與 Linux PRoot 生成的 557 份檔案內容一致，包含型別宣告和相依片段。1,032 項測試通過，嚴格檢查涵蓋 987 份檔案。6 組目標設定測試另以 QEMU 執行 x64 Bun 1.4.5，與 ARM64 Bun 的輸出逐位元組相同，包含多位元組環境變數。尚未驗證 x64 原生 AOT。
+
+## AOT 追蹤 · 有序表值的陣列方法
+
+在同一份[混合測試](tests/records-aot.ts)讀取四組連結參數後，另測八種 `join` 呼叫。直接使用選擇性串連、非空斷言、真值判斷、空陣列後備值或檢查 undefined，各有 1 個 `call-result`。使用 `Array.from` 有 8 個，先展開複製陣列為 0 個。採用 `Array.isArray` 核對取值後直接呼叫 `join`，0 causes 且保留原陣列。測試繼續逐項比對陣列，另外確認包含中文和 emoji 的連結參數次序。ARM64 JIT、Native AOT 與 QEMU x64 的輸出完全相同。
+
+此結果涵蓋已確認陣列的呼叫端。未檢查的 `get(key)?.join(" ")` 仍有 1 個 cause。相容層的 `get` 繼續支援任意值及缺席的鍵，沒有為字串陣列改變回傳行為。
