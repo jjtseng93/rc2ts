@@ -170,7 +170,9 @@ function forward(scope:RecordScope,h:Header,routes:Map<string,Route>,n:Capture,c
         if(!pass||pass.inner===cb||local===cb)
           throw SyntaxError("mismatched callback forwarding in "+key);
         arities.set(key,1);
-        result=local+"."+id+"(wrap("+cb+", Self."+key+"))";
+        const inner=typeName(pass.inner);
+        if(["Self","item"].includes(inner))throw SyntaxError("shadowed variant callback");
+        result=local+"."+id+"("+inner+" => "+cb+"(item(Self."+key+", "+inner+")))";
       }else{
         const args=callArgs(expr,local,id,params,kind==="pairs"||kind==="chars");
         arities.set(key,args.length);
@@ -182,7 +184,7 @@ function forward(scope:RecordScope,h:Header,routes:Map<string,Route>,n:Capture,c
     }
     cases.set(key,result);
   }
-  const reserved=["Self","wrap","map","from","unreachable",n.Outer,n.OuterClass];
+  const reserved=["Self","item","map","from","unreachable",n.Outer,n.OuterClass];
   if(!binding||reserved.includes(binding)||params.some(p=>reserved.includes(p.name)))
     throw SyntaxError("invalid dispatch receiver");
   const branches=Array.from(cases,([key,result])=>"Self."+key+"("+binding+") ? "+result+" :");
@@ -227,7 +229,8 @@ export function dispatch(scope:RecordScope,n:Capture,category:boolean):Dispatch{
       body=f.code;arities=f.arities;
     }
     if(methods.has(kind)||["tag","v0","constructor"].includes(id))throw SyntaxError("conflicting dispatch "+id);
-    const header=id+"("+params.map(p=>p.name+": "+p.type).join(", ")+"): "+result;
+    const header=id+"("+params.map(p=>p.name+((kind==="chars"||kind==="pairs")&&p.type==="bool"?
+      " = false":": "+p.type)).join(", ")+"): "+result;
     methods.set(kind,{id,kind,params,result,arities,code:header+" {\n"+indent(body)+"\n}"});
     source.push(row.join(" "));
   }

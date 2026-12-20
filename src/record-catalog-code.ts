@@ -7,11 +7,8 @@ import type {Capture} from "./record-repetitions";
 
 export function classRule(id:string,n:Capture,g:Capture,outer:Dispatch){
   const method=(f:"chars"|"pairs"|"info"|"default"|"suggest")=>outer.methods.get(f)!.id;
-  return `interface Methods {
-    ${method("chars")}(a: ${n.Arch}, e?: bool): $static<[char]>;
-    ${method("pairs")}(a: ${n.Arch}, e?: bool): $static<[[${n.Value}, Option<Symbol>]]>;
-    ${method("info")}(a: ${n.Arch}, t: ${n.Value}): Option<${n.Info}>;
-    ${method("default")}(a: ${n.Arch}): Option<${n.Info}>;
+  const inherited=[method("chars"),method("pairs"),method("info"),method("default")];
+  return `interface Methods extends Pick<Kind, ${inherited.map(k=>JSON.stringify(k)).join(" | ")}> {
     ${method("suggest")}(a: ${n.Arch}, t: ${n.Value}): Option<Unit>;
 }
 
@@ -53,8 +50,6 @@ export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
 export function entryRule(id:string,buckets:string,n:Capture,outer:Dispatch){
   const write=outer.methods.get("write")!.id;
   const visit=outer.methods.get("visit")!.id;
-  const units=[...outer.routes.values()].filter(r=>!r.binding);
-  if(units.length!==1)throw SyntaxError("expected a single unit alternative");
   const names=[n.a,n.r,n.f,n.t];
   if(new Set([...names,n.flag,"filter","r","Ok"]).size!==8||new Set([...names,n.map,"set","more","values"]).size!==8)
     throw SyntaxError("conflicting catalogue parameters");
@@ -63,24 +58,7 @@ export function entryRule(id:string,buckets:string,n:Capture,outer:Dispatch){
         ${n.r}: ${n.Model},
         ${n.f}: rustc_data_structures.fx.FxIndexSet<Symbol>,
         ${n.t}: ${n.Target},`;
-  return `function from(tag: Tag, r: Unit) {
-    return tag(r) ? r.variant : unreachable();
-}
-
-function map(r: Option<Unit>, tag: Tag) {
-    return r ? from(tag, r) : None;
-}
-
-type Tag = (r: Reg | Unit | null) => bool;
-function tag(type: str): Tag {
-    return r => (r?.variant.tag ?? ${JSON.stringify(units[0].key)}) === type;
-}
-
-function wrap(cb: (r: Item) => void, tag: Tag) {
-    return (r: Reg) => cb(tag(r) ? r.variant : unreachable());
-}
-
-export class Reg {
+  return `export class Reg {
     readonly peers: Reg[] = [];
     ${visit}(cb: (r: Reg) => void) {
         for (const r of this.peers) cb(r);
@@ -101,33 +79,9 @@ export class Reg {
     }
 }
 
-type Filter = Reg["${n.validate}"];
-
-export function filter<F extends Filter>(
-    test: ((f: FxIndexSet<Symbol>) => bool) | str | ${n.Arch}, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
-): Filter {
-    Object.freeze(yes);
-    Object.freeze(no);
-    return (a, m, f, t, c) => (typeof test === "string" ? f.has(test) : typeof test === "number" ? a === test : test(f)) &&
-        (flag == null || c === flag) ? yes : no;
-}
-
-type Classes = ReturnType<typeof ${buckets}>;
-type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str };
-
-export function write_name(this: Reg, out: fmt.Write) {
-    if (this.row.prefix) {
-        const r = out.write_str(this.row.prefix);
-        if (!r.ok) return r;
-    }
-    return out.write_str(this.${n.name}());
-}
-
-type Emit = (out: fmt.Write, a: ${n.Arch}, m: Option<char>) => fmt.Result;
-
 export function ${id}<M extends object = {}>(
     $arch_regclass: Classes, $regs: Record<str, [str | str[], str[], str[]?]>, $errors: [str[], str][] = [],
-    methods?: { impl: str; prefix?: str; ${write}: Emit; ${visit}?: Map<str, str[]> },
+    methods?: { impl: str; prefix?: str; ${write}: Emit; custom?: Emit; ${visit}?: Map<str, str[]> },
     rules = new Map<str, Filter>(), impl?: M,
 ) {
     const values = new Map<str, Reg & M>(), names = new Map<str, Reg & M>();
@@ -135,7 +89,7 @@ export function ${id}<M extends object = {}>(
         const [$class, ...extra] = typeof $classes === "string" ? [$classes] : [...$classes];
         const filters: Filter[] = [];
         for (const k of [...(tests ?? [])]) filters.push(rules.get(k)!);
-        const row = { index: values.size, $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix };
+        const row = { index: values.size, $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix, custom: methods?.custom };
         const value = Object.assign(new Item(methods!.impl, $arch_regclass, row, methods!.${write}).v0, impl);
         values.set($reg, value);
         for (const name of row.names) names.set(name, value);
@@ -167,6 +121,30 @@ export function ${id}<M extends object = {}>(
         }
     }
     return { values, ${n.parse}, ${n.fill} };
+}
+
+type Filter = Reg["${n.validate}"];
+
+export function filter<F extends Filter>(
+    test: ((f: FxIndexSet<Symbol>) => bool) | str | ${n.Arch}, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
+): Filter {
+    Object.freeze(yes);
+    Object.freeze(no);
+    return (a, m, f, t, c) => (typeof test === "string" ? f.has(test) : typeof test === "number" ? a === test : test(f)) &&
+        (flag == null || c === flag) ? yes : no;
+}
+
+type Classes = ReturnType<typeof ${buckets}>;
+type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str; custom?: Emit };
+type Emit = typeof write_name;
+
+export function write_name(this: Reg, out: fmt.Write, a: ${n.Arch}, m: Option<char>): fmt.Result {
+    if (this.row.custom) return this.row.custom.call(this, out, a, m);
+    if (this.row.prefix) {
+        const r = out.write_str(this.row.prefix);
+        if (!r.ok) return r;
+    }
+    return out.write_str(this.${n.name}());
 }`;
 }
 
@@ -197,5 +175,28 @@ export function ${id}($rows: Record<str, ${value}[]>) {
         for (let i = 0; i < $types.length; i++) result.push([$types.at(i)!, $feature === "_" ? None : Some($feature)]);
     }
     return result;
+}`;
+}
+
+// Separate the two constructors so that a callback returning an Item and
+// a class conversion returning a Kind stay distinct under native AOT.
+export function conversionRules(outer:Dispatch){
+  const units=[...outer.routes.values()].filter(r=>!r.binding);
+  if(units.length!==1)throw SyntaxError("expected a single unit alternative");
+  return `function from(tag: Tag, r: Unit) {
+    return tag(r) ? r.variant : unreachable();
+}
+
+function map(r: Option<Unit>, tag: Tag) {
+    return r ? from(tag, r) : None;
+}
+
+type Tag = (r: Reg | Unit | null) => bool;
+function tag(type: str): Tag {
+    return r => (r?.variant.tag ?? ${JSON.stringify(units[0].key)}) === type;
+}
+
+function item(test: Tag, r: Reg) {
+    return test(r) ? r.variant : unreachable();
 }`;
 }

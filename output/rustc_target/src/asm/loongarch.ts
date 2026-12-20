@@ -159,46 +159,49 @@ export const LoongArchInlineAsmReg = def_regs(LoongArchInlineAsmRegClass, {
 ], {
     impl: "LoongArchInlineAsmReg",
     emit: write_name satisfies (out: fmt.Write, _arch: InlineAsmArch, _modifier: Option<char>) => fmt.Result,
-    overlapping_regs: (function reg_conflicts() {
-        const links = new Map<string, string[]>();
-        for (const [f, v, x] of [
-            ["f0", "vr0", "xr0"],
-            ["f1", "vr1", "xr1"],
-            ["f2", "vr2", "xr2"],
-            ["f3", "vr3", "xr3"],
-            ["f4", "vr4", "xr4"],
-            ["f5", "vr5", "xr5"],
-            ["f6", "vr6", "xr6"],
-            ["f7", "vr7", "xr7"],
-            ["f8", "vr8", "xr8"],
-            ["f9", "vr9", "xr9"],
-            ["f10", "vr10", "xr10"],
-            ["f11", "vr11", "xr11"],
-            ["f12", "vr12", "xr12"],
-            ["f13", "vr13", "xr13"],
-            ["f14", "vr14", "xr14"],
-            ["f15", "vr15", "xr15"],
-            ["f16", "vr16", "xr16"],
-            ["f17", "vr17", "xr17"],
-            ["f18", "vr18", "xr18"],
-            ["f19", "vr19", "xr19"],
-            ["f20", "vr20", "xr20"],
-            ["f21", "vr21", "xr21"],
-            ["f22", "vr22", "xr22"],
-            ["f23", "vr23", "xr23"],
-            ["f24", "vr24", "xr24"],
-            ["f25", "vr25", "xr25"],
-            ["f26", "vr26", "xr26"],
-            ["f27", "vr27", "xr27"],
-            ["f28", "vr28", "xr28"],
-            ["f29", "vr29", "xr29"],
-            ["f30", "vr30", "xr30"],
-            ["f31", "vr31", "xr31"],
-        ]) {
-            links.set(f, [f, v, x]);
-            links.set(v, [f, v, x]);
-            links.set(x, [f, v, x]);
+    overlapping_regs: (function() {
+        function reg_conflicts(rows: Record<string, string[]>) {
+            const links = new Map<string, string[]>();
+            for (const [f, [v, x]] of Object.entries(rows)) {
+                links.set(f, [f, v, x]);
+                links.set(v, [f, v, x]);
+                links.set(x, [f, v, x]);
+            }
+            return links;
         }
-        return links;
+        return reg_conflicts({
+            f0: ["vr0", "xr0"],
+            f1: ["vr1", "xr1"],
+            f2: ["vr2", "xr2"],
+            f3: ["vr3", "xr3"],
+            f4: ["vr4", "xr4"],
+            f5: ["vr5", "xr5"],
+            f6: ["vr6", "xr6"],
+            f7: ["vr7", "xr7"],
+            f8: ["vr8", "xr8"],
+            f9: ["vr9", "xr9"],
+            f10: ["vr10", "xr10"],
+            f11: ["vr11", "xr11"],
+            f12: ["vr12", "xr12"],
+            f13: ["vr13", "xr13"],
+            f14: ["vr14", "xr14"],
+            f15: ["vr15", "xr15"],
+            f16: ["vr16", "xr16"],
+            f17: ["vr17", "xr17"],
+            f18: ["vr18", "xr18"],
+            f19: ["vr19", "xr19"],
+            f20: ["vr20", "xr20"],
+            f21: ["vr21", "xr21"],
+            f22: ["vr22", "xr22"],
+            f23: ["vr23", "xr23"],
+            f24: ["vr24", "xr24"],
+            f25: ["vr25", "xr25"],
+            f26: ["vr26", "xr26"],
+            f27: ["vr27", "xr27"],
+            f28: ["vr28", "xr28"],
+            f29: ["vr29", "xr29"],
+            f30: ["vr30", "xr30"],
+            f31: ["vr31", "xr31"]
+        });
     })(),
 });

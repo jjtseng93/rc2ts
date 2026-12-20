@@ -1,7 +1,8 @@
+import {pairedMethods,constructors} from "./enum-paired";
 import {enumDisplay} from "./enum-display";
 import {enumConversion} from "./enum-conversion";
 import {catalogRules,pairedSlice} from "./record-catalog";
-import {classRule,entryRule,sliceRule} from "./record-catalog-code";
+import {classRule,entryRule,sliceRule,conversionRules} from "./record-catalog-code";
 import {type Imports,indent} from "./record-code";
 import {dispatch,enumBody} from "./record-delegates";
 import {structure,typeName,variants} from "./record-fields";
@@ -23,7 +24,7 @@ function pairedType(scope:RecordScope,name:string){
     return "["+tag+", u64]";
   });
   const ts="export type "+name+" =\n    "+rows.join(" |\n    ")+";";
-  return {source,ts,cases};
+  return {name,source,ts,cases};
 }
 
 function information(scope:RecordScope,n:Capture){
@@ -109,14 +110,19 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
   }))throw SyntaxError("inconsistent enum families");
   const info=information(parent,n),value=pairedType(parent,n.Value),size=pairedType(parent,info.size);
   const display=enumDisplay(parent,n.Value,value.cases);
+  const valueMethods=pairedMethods(parent,value,size),sizeMethods=pairedMethods(parent,size);
+  if(display&&valueMethods?.members.has("fmt"))throw SyntaxError("ambiguous fmt method");
+  const methods=(name:string,rows:string[])=>rows.length?["export const "+name+" = {\n"+indent(rows.join(",\n"))+"\n};"]:[];
+  const sizeTS=methods(size.name,[...(valueMethods?constructors(size):[]),...(sizeMethods?.ts??[])]);
+  const valueTS=methods(value.name,[...(valueMethods?.ts??[]),...(display?[display.ts]:[])]);
   const arch=enumBody(parent,n.Arch);
   const choices=[...variants(arch.body).values()].map(v=>{
     if(v.fields||v.tuple)throw SyntaxError("expected scalar discriminator");
     return {name:typeName(v.name),docs:[]};
   });
   const helpers=["Reg","Unit","Item","Self","Kind","Row","Classes","from","map","Variant","table","write",
-    "Make","Methods","cases","fixed","write_name","Emit","filter","Filter","wrap","tag","Tag","FxIndexSet",
-    "Map","Set","Object","Array","Record","Error","ReturnType","unreachable","rustc_span","rustc_data_structures",
+    "Make","Methods","cases","fixed","write_name","Emit","filter","Filter","item","tag","Tag","FxIndexSet",
+    "Map","Set","Object","Array","Record","Pick","BigInt","Error","ReturnType","unreachable","rustc_span","rustc_data_structures",
     "str","bool","char","u64","Result","Option","None","Some","Symbol","Ok","OkValue","Err","fmt","Cow"];
   const ids=[first.name,second.name,slice.name,n.Value,n.Outer,n.OuterClass,n.Info,info.size,n.Arch,n.Model,n.Target];
   if(new Set([...ids,...helpers]).size!==ids.length+helpers.length)
@@ -137,15 +143,16 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     return row.join(" ");
   });
   const source=[...uses.lines,info.source,...macros,arch.source,...(conversion?[conversion.source]:[]),
-    item.source,bucket.source,value.source,size.source,...(display?[display.source]:[])].join("\n");
+    item.source,bucket.source,value.source,size.source,...(sizeMethods?[sizeMethods.source]:[]),
+    ...(valueMethods?[valueMethods.source]:[]),...(display?[display.source]:[])].join("\n");
   const targetTypes=conversion?"{ "+conversion.from+", type "+n.Model+", type "+n.Target+" }":
     "type { "+n.Model+", "+n.Target+" }";
   const ts=[
     'import { fmt, '+(display?'write, ':'')+(conversion?'type Variant, ':'')+'Cow, $static, rustc_data_structures, FxIndexSet, Symbol, rustc_span, char, bool, str, u64, Result, Option, Ok, OkValue, Err, None, Some, unreachable } from "@rc2ts/compat";\n'+
       'import '+targetTypes+' from '+JSON.stringify(deps.spec)+';',
     info.ts,classRule(first.name,n,g,bucket),entryRule(second.name,first.name,n,item),
-    sliceRule(slice.name,n.Value,n.Arch,bucket),conversion?.ts??unitEnum(n.Arch,choices),
-    item.ts,bucket.ts,value.ts,size.ts,...(display?[display.ts]:[])
+    sliceRule(slice.name,n.Value,n.Arch,bucket),conversionRules(item),conversion?.ts??unitEnum(n.Arch,choices),
+    item.ts,bucket.ts,value.ts,size.ts,...sizeTS,...valueTS
   ].join("\n\n")+"\n";
   const key="catalog."+n.Outer;
   checkSimilarity(parent.id+"::@"+key,source,ts);

@@ -1,4 +1,5 @@
-import {InlineAsmArch as Arch,InlineAsmType} from "../output/rustc_target/src/asm";
+import {InlineAsmArch as Arch,InlineAsmType,InlineAsmSize} from "../output/rustc_target/src/asm";
+import {AvrInlineAsmReg as AVR,AvrInlineAsmRegClass as AVRC} from "../output/rustc_target/src/asm/avr";
 import {Arch as CpuArch} from "../output/rustc_target/src/spec";
 import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
 import {Msp430InlineAsmReg as P, Msp430InlineAsmRegClass as PC} from "../output/rustc_target/src/asm/msp430";
@@ -119,3 +120,14 @@ for(const a of [Arch.Sparc,Arch.Sparc64])for(const fs of [new Set<string>(),new 
 }
 const types:InlineAsmType[]=["I64","F16","SveVecBool",["VecI8",1n],["VecF128",18446744073709551615n]];
 for(const t of types)if(!InlineAsmType.fmt(t,out).ok)throw Error("failed to display type");
+const operands:InlineAsmType[]=["I8","F128",["VecI16",64n],["VecF32",9007199254740995n],"SveVecBool"];
+for(const t of operands){
+  const size=InlineAsmType.size(t);
+  console.log(InlineAsmType.is_integer(t),InlineAsmSize.fixed_size_bytes(size));
+}
+console.log(AVRC.values.get("reg_pair")!.variant.valid_modifiers(Arch.Avr,false).join(","));
+for(const key of ["X","r25r24"]){
+  const r=AVR.values.get(key)!;
+  for(const m of [null,"h","l"])r.variant.emit(out,Arch.Avr,m);
+}
+AVR.values.get("r27")!.emit(out,Arch.Avr,"🦀");

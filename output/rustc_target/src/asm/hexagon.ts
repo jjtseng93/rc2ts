@@ -129,43 +129,46 @@ export const HexagonInlineAsmReg = def_regs(HexagonInlineAsmRegClass, {
 ], {
     impl: "HexagonInlineAsmReg",
     emit: write_name satisfies (out: fmt.Write, _arch: InlineAsmArch, _modifier: Option<char>) => fmt.Result,
-    overlapping_regs: (function reg_pair_conflicts() {
-        const links = new Map<string, string[]>();
-        for (const [pair, hi, lo] of [
-            ["r1_0", "r1", "r0"],
-            ["r3_2", "r3", "r2"],
-            ["r5_4", "r5", "r4"],
-            ["r7_6", "r7", "r6"],
-            ["r9_8", "r9", "r8"],
-            ["r11_10", "r11", "r10"],
-            ["r13_12", "r13", "r12"],
-            ["r15_14", "r15", "r14"],
-            ["r17_16", "r17", "r16"],
-            ["r21_20", "r21", "r20"],
-            ["r23_22", "r23", "r22"],
-            ["r25_24", "r25", "r24"],
-            ["r27_26", "r27", "r26"],
-            ["v1_0", "v1", "v0"],
-            ["v3_2", "v3", "v2"],
-            ["v5_4", "v5", "v4"],
-            ["v7_6", "v7", "v6"],
-            ["v9_8", "v9", "v8"],
-            ["v11_10", "v11", "v10"],
-            ["v13_12", "v13", "v12"],
-            ["v15_14", "v15", "v14"],
-            ["v17_16", "v17", "v16"],
-            ["v19_18", "v19", "v18"],
-            ["v21_20", "v21", "v20"],
-            ["v23_22", "v23", "v22"],
-            ["v25_24", "v25", "v24"],
-            ["v27_26", "v27", "v26"],
-            ["v29_28", "v29", "v28"],
-            ["v31_30", "v31", "v30"],
-        ]) {
-            links.set(pair, [pair, hi, lo]);
-            links.set(hi, [hi, pair]);
-            links.set(lo, [lo, pair]);
+    overlapping_regs: (function() {
+        function reg_pair_conflicts(rows: Record<string, string[]>) {
+            const links = new Map<string, string[]>();
+            for (const [pair, [hi, lo]] of Object.entries(rows)) {
+                links.set(pair, [pair, hi, lo]);
+                links.set(hi, [hi, pair]);
+                links.set(lo, [lo, pair]);
+            }
+            return links;
         }
-        return links;
+        return reg_pair_conflicts({
+            r1_0: ["r1", "r0"],
+            r3_2: ["r3", "r2"],
+            r5_4: ["r5", "r4"],
+            r7_6: ["r7", "r6"],
+            r9_8: ["r9", "r8"],
+            r11_10: ["r11", "r10"],
+            r13_12: ["r13", "r12"],
+            r15_14: ["r15", "r14"],
+            r17_16: ["r17", "r16"],
+            r21_20: ["r21", "r20"],
+            r23_22: ["r23", "r22"],
+            r25_24: ["r25", "r24"],
+            r27_26: ["r27", "r26"],
+            v1_0: ["v1", "v0"],
+            v3_2: ["v3", "v2"],
+            v5_4: ["v5", "v4"],
+            v7_6: ["v7", "v6"],
+            v9_8: ["v9", "v8"],
+            v11_10: ["v11", "v10"],
+            v13_12: ["v13", "v12"],
+            v15_14: ["v15", "v14"],
+            v17_16: ["v17", "v16"],
+            v19_18: ["v19", "v18"],
+            v21_20: ["v21", "v20"],
+            v23_22: ["v23", "v22"],
+            v25_24: ["v25", "v24"],
+            v27_26: ["v27", "v26"],
+            v29_28: ["v29", "v28"],
+            v31_30: ["v31", "v30"]
+        });
     })(),
 });

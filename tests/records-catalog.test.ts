@@ -6,13 +6,18 @@ import {moduleIndex} from "../src/modules";
 import {callbacks} from "../src/record-callbacks";
 import {catalogInput,catalogRules,pairedSlice} from "../src/record-catalog";
 import {catalogFilters} from "../src/record-catalog-filters";
+import {NameTable} from "../src/record-names";
+import type {Variant} from "../src/record-fields";
+import {pairedMethods} from "../src/enum-paired";
+import {methodRows} from "../src/record-repetitions";
 import {dispatch} from "../src/record-delegates";
 import {declaration,type RecordScope} from "../src/record-index";
-import {groupEnd} from "../src/rust";
+import {groupEnd,rustTokens} from "../src/rust";
 import {similarity} from "../src/similarity";
 import {Err,Ok} from "../src/compat";
 import {buildProbe} from "./native-audit";
-import {InlineAsmArch as Arch,InlineAsmType,types} from "../output/rustc_target/src/asm";
+import {InlineAsmArch as Arch,InlineAsmType,InlineAsmSize,types} from "../output/rustc_target/src/asm";
+import {AvrInlineAsmReg as AVR,AvrInlineAsmRegClass as AVRC} from "../output/rustc_target/src/asm/avr";
 import {Arch as CpuArch} from "../output/rustc_target/src/spec";
 import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
 import {Msp430InlineAsmReg as P, Msp430InlineAsmRegClass as PC} from "../output/rustc_target/src/asm/msp430";
@@ -38,7 +43,8 @@ const samples=[
   ["wasm",Arch.Wasm32,WC,W],["nvptx",Arch.Nvptx64,NC,N],["spirv",Arch.SpirV,SC,S],
   ["bpf",Arch.Bpf,BC,B],["hexagon",Arch.Hexagon,HC,H],["s390x",Arch.S390x,ZC,Z],
   ["mips",Arch.Mips64,IC,I],["loongarch",Arch.LoongArch32,LC,L],
-  ["riscv",Arch.RiscV64,RC,RV],["xtensa",Arch.Xtensa,XC,XT],["sparc",Arch.Sparc,SPC,SP]
+  ["riscv",Arch.RiscV64,RC,RV],["xtensa",Arch.Xtensa,XC,XT],["sparc",Arch.Sparc,SPC,SP],
+  ["avr",Arch.Avr,AVRC,AVR]
 ] as const;
 
 function inputs(name:string){
@@ -103,7 +109,7 @@ test("the full register files retain every alias, error, extra class and inserti
       errors++;
     }
   }
-  expect([classes,entries,errors]).toEqual([43,733,56]);
+  expect([classes,entries,errors]).toEqual([48,775,59]);
   expect(aliases).toBeGreaterThan(entries);
 });
 
@@ -282,7 +288,9 @@ test("a single native call graph exercises all catalogues with zero causes",()=>
       "w3 r3","r1:0 r1 r0","v5 f5","v18","d1","$f3 $w3","$f3 $vr3 $xr3","🦀 %","🦀 v5",
       "5 7 w","5 7 wu","0 10","0 16","10,32,32 x16 false true","13,16,1,0 a7 false false","13,0,11,16 a7 true true",
       "30 true null","106 992 480","24,32,16,8,1","24,32,32,16,1","25,32,16,8,1","25,32,32,16,1",
-      "🦀 i64","🦀 f16","🦀 svbool_t","🦀 i8x","🦀 1","🦀 f128x","🦀 18446744073709551615",""
+      "🦀 i64","🦀 f16","🦀 svbool_t","🦀 i8x","🦀 1","🦀 f128x","🦀 18446744073709551615",
+      "true 1n","false 16n","false 128n","false 36028797018963980n","false null",
+      "h,l","🦀 X","🦀 XH","🦀 XL","🦀 r25:r24","🦀 r25","🦀 r24","🦀 r27",""
     ].join("\n");
     for(const cmd of [[process.execPath,entry],[probe]]){
       const result=Bun.spawnSync(cmd,{cwd:dir});
@@ -358,4 +366,89 @@ test("SPARC filters and range methods use the declared ordinals at every boundar
   const classes=SPC.values.get("reg")!;
   expect(classes.supported_types(Arch.Sparc)).toEqual([["I8",null],["I16",null],["I32",null]]);
   expect(classes.supported_types(Arch.Sparc64)).toEqual([["I8",null],["I16",null],["I32",null],["I64",null]]);
+});
+test("modified spellings keep high, low, fallback and overlapping aliases distinct",()=>{
+  const rs=readFileSync(join(root,asm,"avr.rs"),"utf8");
+  const expected=new Map<string,string[]>();
+  for(const [,key,normal,high,low] of rs.matchAll(/^\s+(\w+) "([^"]+)" "([^"]+)" "([^"]+)",$/gm))
+    expected.set(key,[normal,high,low]);
+  expect(expected.size).toBe(14);
+  const failure=Err(Error("無法輸出 🦀"));
+  for(const key of AVR.values.keys()){
+    const reg=AVR.values.get(key)!;
+    const row=expected.get(key);
+    for(const m of [null,"h","l","🦀"]){
+      const seen:string[]=[];
+      const out={write_str(s:string){seen.push(s);return failure;}};
+      const wanted=row?row[m==="h"?1:m==="l"?2:0]:reg.name();
+      expect(reg.emit(out,Arch.Avr,m)).toBe(failure);
+      expect(reg.variant.emit(out,Arch.Avr,m)).toBe(failure);
+      expect(seen).toEqual([wanted,wanted]);
+    }
+  }
+  expect(AVR.parse("Z")).toEqual(AVR.parse("r31r30"));
+  expect(AVR.parse("ZL")).toEqual(AVR.parse("r30"));
+  expect(AVRC.values.get("reg_ptr")!.valid_modifiers(Arch.Avr)).toEqual(["h","l"]);
+  expect(AVRC.values.get("reg")!.valid_modifiers(Arch.Avr)).toEqual([]);
+});
+
+test("spelling macros verify their expansion, even after local renames and Unicode edits",()=>{
+  const {scope,source,tokens}=inputs("avr");
+  const at=tokens.indexOf("emit_pairs")-2;
+  const rule=tokens.slice(at,groupEnd(tokens,at+3));
+  const block=tokens.indexOf("impl",at)+2;
+  const emit=methodRows(tokens.slice(block+1,groupEnd(tokens,block)-1)).get("emit")!;
+  const body=emit.slice(emit.indexOf("{")+1,-1);
+  const args=["out","_arch","modifier"];
+  const params=["out: fmt.Write","_arch: InlineAsmArch","modifier: Option<char>"];
+  const render=(def:string[],expr:string[])=>new NameTable(scope,def,source).render(expr,args,"name","emit",params);
+  const rename=(v:string)=>v==="emit_pairs"?"select_names":v==="'h'"?"'🍎'":v==='"XH"'?'"高位🦀"':v;
+  const code=render(rule.map(rename),body.map(rename));
+  expect(code).toContain("select_names(this, modifier)");
+  expect(code).toContain('modifier === "🍎"');
+  expect(code).toContain('X: ["X", "高位🦀", "XL"]');
+  expect(()=>render(rule,body.map(v=>v==="Z"?"missing":v))).toThrow("unknown modified variant");
+  expect(()=>render(rule,body.map(v=>v==="Z"?"X":v))).toThrow("overlapping spelling");
+  expect(()=>render(rule.map(v=>v==="name"?"unknown":v),body)).toThrow("fallback");
+  expect(()=>render(rule.map(v=>v==="'h'"?"'l'":v),body)).toThrow("overlapping spelling");
+});
+
+test("u64 payloads, scalar and scalable size arms retain exact arithmetic",()=>{
+  const rust=readFileSync(join(root,asm,"mod.rs"),"utf8");
+  const body=rust.slice(rust.indexOf("pub enum InlineAsmType {")).split("\n}")[0];
+  const variants=[...body.matchAll(/^    (\w+)(\(u64\))?,/gm)];
+  expect(variants).toHaveLength(28);
+  const max=0xffff_ffff_ffff_ffffn;
+  for(const [,id,tuple] of variants){
+    const width=BigInt(id.match(/\d+$/)?.[0]??"0")/8n;
+    for(const count of tuple?[0n,1n,9007199254740993n,max/width]:[1n]){
+      const ty=(tuple?[id,count]:id) as InlineAsmType;
+      expect(InlineAsmType.is_integer(ty)).toBe(/^I\d+$/.test(id));
+      const size=InlineAsmType.size(ty);
+      expect(size).toEqual(id.startsWith("Sve")?"Scalable":["FixedBytes",width*count]);
+      expect(InlineAsmSize.fixed_size_bytes(size)).toBe(id.startsWith("Sve")?null:width*count);
+    }
+    if(tuple&&width>1n)expect(()=>InlineAsmType.size([id,max/width+1n] as InlineAsmType)).toThrow("invalid u64");
+  }
+  expect(()=>InlineAsmSize.FixedBytes(-1n)).toThrow("invalid u64");
+  expect(()=>InlineAsmSize.FixedBytes(max+1n)).toThrow("invalid u64");
+});
+
+test("tuple enum calls resolve bindings, integer width and coverage before generating any method",()=>{
+  const {owner}=inputs("avr"),original=owner.source();
+  const tuple=(name:string):Variant=>({name,tuple:[["u64"]]});
+  const from={name:"Shape",cases:new Map([["One",{name:"One"}],["Many",tuple("Many")],["Vec",tuple("Vec")]])};
+  const to={name:"Count",cases:new Map([["Bytes",tuple("Bytes")]])};
+  const body="Self::One => Count::Bytes(1), Self::Many(k) | Self::Vec(k) => Count::Bytes(k * 0x10_u64),";
+  function render(arms:string){
+    const row=rustTokens("impl Shape { pub fn bytes(self) -> Count { match self { "+arms+" } } }");
+    const scope={...owner,source:()=>({...original,implementations:[declaration(row)]})};
+    return pairedMethods(scope,from,to)!.ts[0];
+  }
+  expect(render(body)).toContain("Count.Bytes(BigInt(k) * 0x10n)");
+  expect(()=>render(body.replace("Self::Vec(k)","Self::Vec(n)"))).toThrow("different values");
+  expect(()=>render(body.replace(" | Self::Vec(k)",""))).toThrow("non-exhaustive");
+  expect(()=>render(body.replace("k *","q *"))).toThrow("tuple argument");
+  expect(()=>render(body.replace("0x10_u64","18446744073709551616"))).toThrow("u64 literal");
+  expect(()=>render(body.replace("Count::Bytes","Other::Bytes"))).toThrow("destination variant");
 });

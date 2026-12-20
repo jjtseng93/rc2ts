@@ -1,3 +1,4 @@
+import {NameTable} from "./record-names";
 import {OrdinalMethods} from "./record-ordinal";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {catalogInput,catalogRules,type Catalog} from "./record-catalog";
@@ -20,7 +21,7 @@ function plan(tokens:Row){
   if(!tokens.includes("impl")||!tokens.includes("!")||!tokens.includes("use"))return;
   const imports:Directives={uses:[],modules:[]},header:Row=[];
   const calls:Call[]=[],impls:Block[]=[],functions:Block[]=[];
-  let comments:Row=[];
+  let comments:Row=[],local:Row|undefined;
   for(let i=0;i<tokens.length;){
     if(tokens[i].startsWith("//")){comments.push(tokens[i++]);continue;}
     if(!calls.length&&tokens[i]==="use"){
@@ -35,6 +36,13 @@ function plan(tokens:Row){
       for(const t of tokens.slice(i,end))(t.startsWith("//")?comments:body).push(t);
       functions.push({id:typeName(h.name),comments,body});
       comments=[];
+      i=end;
+      continue;
+    }
+    if(!local&&tokens[i]==="macro_rules"&&tokens[i+1]==="!"&&tokens[i+3]==="{"&&calls.length===2&&impls.length===1){
+      const end=groupEnd(tokens,i+3);
+      local=[];
+      for(const t of tokens.slice(i,end))(t.startsWith("//")?comments:local).push(t);
       i=end;
       continue;
     }
@@ -60,7 +68,7 @@ function plan(tokens:Row){
   if(calls.length!==2||!impls.length||calls[0].body[1]!==impls[0].id||
      impls[1]&&calls[1].body[1]!==impls[1].id||calls[0].body[0]!==calls[1].body[0]||
      calls[0].body[1]!==calls[1].body[2])return;
-  return {header,uses:imports.uses,calls,impls,functions,footer:comments};
+  return {header,uses:imports.uses,calls,impls,functions,local,footer:comments};
 }
 
 function invocation(scope:RecordScope,call:Call):Invocation|undefined{
@@ -111,7 +119,7 @@ function typedRows(scope:RecordScope,g:CatalogProjection,macro:Macro,input:Row){
   return macro.name+"({ "+fields.join(", ")+" })";
 }
 
-function member(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,row:Row,decl:Delegate){
+function member(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,row:Row,decl:Delegate,writer?:NameTable){
   const h=functionHeader(row,0)!;
   const count=decl.arities.get(c.tag);
   if(h.params[0]?.join("")!=="self"||count===undefined||h.params.length!==count+1)
@@ -158,7 +166,8 @@ function member(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,row:
       if(pattern&&/^[^{}]*\{\}$/.test(pattern)&&scope.prelude("write")&&
          shape(body.toSpliced(5,1,"pattern"),"write!(@out,pattern,self.@name())",names))
         return "prefix: "+JSON.stringify(pattern.slice(0,-2))+",\n"+emit;
-      throw SyntaxError("unsupported formatting body");
+      if(!writer)throw SyntaxError("unsupported formatting body");
+      return writer.render(body,ids,g.n.name,h.name,params);
     }
     default:throw SyntaxError("unimplemented catalogue method "+h.name);
   }
@@ -167,7 +176,8 @@ function callbackTable(c:Catalog,row:Row){
   const program=callbacks(row,c.item,c.entries.map(e=>e.id));
   const {name,local,captures}=program;
   const groups=visitGroups(program);
-  const pairs=groups.length===1&&groups[0].positions.length===2;
+  const keyed=groups.length===1&&[2,3].includes(groups[0].positions.length);
+  const pairs=keyed&&groups[0].positions.length===2;
   if(["Map","Object","Record","links","rows"].includes(local))
     throw SyntaxError("conflicting local rule name "+local);
   const lines=["const links = new Map<string, string[]>();"];
@@ -176,25 +186,26 @@ function callbackTable(c:Catalog,row:Row){
     const slots=matches.length===1?matches[0].map(typeName):positions.map((_,i)=>"r"+i);
     if(new Set(slots).size!==slots.length||slots.some(v=>["links","rows","Object"].includes(v)))
       throw SyntaxError("conflicting callback captures");
-    const source=pairs?"Object.entries(rows)":"[\n"+indent(rows.map(keys=>list(keys)+",").join("\n"))+"\n]";
-    lines.push("for (const ["+slots.join(", ")+"] of "+source+") {");
+    const targets=keyed&&!pairs?slots[0]+", ["+slots.slice(1).join(", ")+"]":slots.join(", ");
+    const source=keyed?"Object.entries(rows)":"[\n"+indent(rows.map(keys=>list(keys)+",").join("\n"))+"\n]";
+    lines.push("for (const ["+targets+"] of "+source+") {");
     for(const [i,indices] of positions.entries())
       lines.push("    links.set("+slots[i]+", ["+indices.map(j=>slots[j]).join(", ")+"]);");
     lines.push("}");
   }
   lines.push("return links;");
-  // A two-column invocation can keep the original key: value spelling.
+  // Keyed rows preserve the identifier and keep the other columns ordered.
   // The rule is called once, and each receiver keeps its ordered results.
-  if(pairs){
-    const entries=groups[0].rows.map(([key,value])=>memberName(key)+": "+JSON.stringify(value));
-    const body="function "+local+"(rows: Record<string, string>) {\n"+indent(lines.join("\n"))+"\n}\n"+
+  if(keyed){
+    const entries=groups[0].rows.map(([key,...values])=>memberName(key)+": "+(pairs?JSON.stringify(values[0]):list(values)));
+    const body="function "+local+"(rows: Record<string, "+(pairs?"string":"string[]")+">) {\n"+indent(lines.join("\n"))+"\n}\n"+
       "return "+local+"({\n"+indent(entries.join(",\n"))+"\n});";
     return name+": (function() {\n"+indent(body)+"\n})(),";
   }
   return name+": (function "+local+"() {\n"+indent(lines.join("\n"))+"\n})(),";
 }
 
-function implementation(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,block:Block,category:boolean,extra?:OrdinalMethods){
+function implementation(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,block:Block,category:boolean,extra?:OrdinalMethods,writer?:NameTable){
   const delegates=category?g.bucket:g.item;
   const route=delegates.routes.get(c.tag);
   if(route?.binding?.owner!==scope||route.binding.name!==block.id||route.empty)
@@ -210,7 +221,7 @@ function implementation(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Ma
     const d=required.get(id);
     if(!d&&extra?.add(id,row))continue;
     if(!d)throw SyntaxError("unsupported payload method "+id);
-    rendered.push(d.kind==="visit"?callbackTable(c,row):member(scope,g,c,macro,row,d));
+    rendered.push(d.kind==="visit"?callbackTable(c,row):member(scope,g,c,macro,row,d,writer));
     required.delete(id);
   }
   if(required.size)throw SyntaxError("missing payload method "+[...required.keys()][0]);
@@ -275,14 +286,17 @@ function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:Catal
   }
   const classes=implementation(scope,g,c,slice,p.impls[0],true);
   const extra=new OrdinalMethods(scope,c,[n.name,n.category,n.validate,...[...g.item.methods.values()].map(d=>d.id)]);
-  const methods=withItems?implementation(scope,g,c,slice,p.impls[1],false,extra):undefined;
+  const writer=new NameTable(scope,p.local,c);
+  const methods=withItems?implementation(scope,g,c,slice,p.impls[1],false,extra,writer):undefined;
+  if(p.local&&!writer.id)throw SyntaxError("unused name macro");
   const additional=extra.methods.length?", {\n"+indent(extra.methods.join("\n"))+"\n}":"";
   const flag=[...g.bucket.methods.values()].some(d=>d.params.slice(0,d.arities.get(c.tag)??0).some(p=>p.type==="bool"));
   const compat=[...(withItems?["fmt"]:[]),"$static","Option","char","Symbol",...(flag||checks?["bool"]:[]),...(checks?.compat??[])];
   const parent=[...original,first.id,"Self","fixed","cases",slice.name,second.id,...(withItems?["write_name"]:[]),...(checks?["filter"]:[])];
-  if(additional){parent.push("Reg");compat.push("u32","Some","None");}
+  if(additional||writer.id)parent.push("Reg");
+  if(additional)compat.push("u32","Some","None");
   const names=withItems?c.classes.map(typeName):[];
-  const bound=[...compat,...parent,"Map","Object","Record",...names,c.bucket,c.item,
+  const bound=[...compat,...parent,"Map","Object","Record",...names,c.bucket,c.item,...(writer.id?[writer.id]:[]),
     ...(checks?[n.Model,n.Target,...checks.locals]:[])];
   if(new Set(bound).size!==bound.length)throw SyntaxError("conflicting catalogue names");
   const keys=names.length?"["+names.join(", ")+"]":list(c.classes);

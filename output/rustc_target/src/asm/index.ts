@@ -8,11 +8,7 @@ export interface ModifierInfo {
     size: InlineAsmSize
 }
 
-interface Methods {
-    valid_modifiers(a: InlineAsmArch, e?: bool): $static<[char]>;
-    supported_types(a: InlineAsmArch, e?: bool): $static<[[InlineAsmType, Option<Symbol>]]>;
-    suggest_modifier(a: InlineAsmArch, t: InlineAsmType): Option<ModifierInfo>;
-    default_modifier(a: InlineAsmArch): Option<ModifierInfo>;
+interface Methods extends Pick<Kind, "valid_modifiers" | "supported_types" | "suggest_modifier" | "default_modifier"> {
     suggest_class(a: InlineAsmArch, t: InlineAsmType): Option<Unit>;
 }
 
@@ -50,23 +46,6 @@ export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
     return () => () => v;
 }
 
-function from(tag: Tag, r: Unit) {
-    return tag(r) ? r.variant : unreachable();
-}
-
-function map(r: Option<Unit>, tag: Tag) {
-    return r ? from(tag, r) : None;
-}
-
-type Tag = (r: Reg | Unit | null) => bool;
-function tag(type: str): Tag {
-    return r => (r?.variant.tag ?? "Err") === type;
-}
-
-function wrap(cb: (r: Item) => void, tag: Tag) {
-    return (r: Reg) => cb(tag(r) ? r.variant : unreachable());
-}
-
 export class Reg {
     readonly peers: Reg[] = [];
     overlapping_regs(cb: (r: Reg) => void) {
@@ -91,33 +70,9 @@ export class Reg {
     }
 }
 
-type Filter = Reg["validate"];
-
-export function filter<F extends Filter>(
-    test: ((f: FxIndexSet<Symbol>) => bool) | str | InlineAsmArch, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
-): Filter {
-    Object.freeze(yes);
-    Object.freeze(no);
-    return (a, m, f, t, c) => (typeof test === "string" ? f.has(test) : typeof test === "number" ? a === test : test(f)) &&
-        (flag == null || c === flag) ? yes : no;
-}
-
-type Classes = ReturnType<typeof def_reg_class>;
-type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str };
-
-export function write_name(this: Reg, out: fmt.Write) {
-    if (this.row.prefix) {
-        const r = out.write_str(this.row.prefix);
-        if (!r.ok) return r;
-    }
-    return out.write_str(this.name());
-}
-
-type Emit = (out: fmt.Write, a: InlineAsmArch, m: Option<char>) => fmt.Result;
-
 export function def_regs<M extends object = {}>(
     $arch_regclass: Classes, $regs: Record<str, [str | str[], str[], str[]?]>, $errors: [str[], str][] = [],
-    methods?: { impl: str; prefix?: str; emit: Emit; overlapping_regs?: Map<str, str[]> },
+    methods?: { impl: str; prefix?: str; emit: Emit; custom?: Emit; overlapping_regs?: Map<str, str[]> },
     rules = new Map<str, Filter>(), impl?: M,
 ) {
     const values = new Map<str, Reg & M>(), names = new Map<str, Reg & M>();
@@ -125,7 +80,7 @@ export function def_regs<M extends object = {}>(
         const [$class, ...extra] = typeof $classes === "string" ? [$classes] : [...$classes];
         const filters: Filter[] = [];
         for (const k of [...(tests ?? [])]) filters.push(rules.get(k)!);
-        const row = { index: values.size, $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix };
+        const row = { index: values.size, $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix, custom: methods?.custom };
         const value = Object.assign(new Item(methods!.impl, $arch_regclass, row, methods!.emit).v0, impl);
         values.set($reg, value);
         for (const name of row.names) names.set(name, value);
@@ -162,6 +117,30 @@ export function def_regs<M extends object = {}>(
     return { values, parse, fill_reg_map };
 }
 
+type Filter = Reg["validate"];
+
+export function filter<F extends Filter>(
+    test: ((f: FxIndexSet<Symbol>) => bool) | str | InlineAsmArch, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
+): Filter {
+    Object.freeze(yes);
+    Object.freeze(no);
+    return (a, m, f, t, c) => (typeof test === "string" ? f.has(test) : typeof test === "number" ? a === test : test(f)) &&
+        (flag == null || c === flag) ? yes : no;
+}
+
+type Classes = ReturnType<typeof def_reg_class>;
+type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str; custom?: Emit };
+type Emit = typeof write_name;
+
+export function write_name(this: Reg, out: fmt.Write, a: InlineAsmArch, m: Option<char>): fmt.Result {
+    if (this.row.custom) return this.row.custom.call(this, out, a, m);
+    if (this.row.prefix) {
+        const r = out.write_str(this.row.prefix);
+        if (!r.ok) return r;
+    }
+    return out.write_str(this.name());
+}
+
 export function cases<F extends Methods["supported_types"] | Methods["valid_modifiers"], T extends ReturnType<F> = ReturnType<F>>(
     data: Record<str, T>,
     tests: [str, InlineAsmArch | bool, T][] = [],
@@ -187,6 +166,23 @@ export function types($rows: Record<str, InlineAsmType[]>) {
         for (let i = 0; i < $types.length; i++) result.push([$types.at(i)!, $feature === "_" ? None : Some($feature)]);
     }
     return result;
+}
+
+function from(tag: Tag, r: Unit) {
+    return tag(r) ? r.variant : unreachable();
+}
+
+function map(r: Option<Unit>, tag: Tag) {
+    return r ? from(tag, r) : None;
+}
+
+type Tag = (r: Reg | Unit | null) => bool;
+function tag(type: str): Tag {
+    return r => (r?.variant.tag ?? "Err") === type;
+}
+
+function item(test: Tag, r: Reg) {
+    return test(r) ? r.variant : unreachable();
 }
 
 const $Self = {
@@ -378,20 +374,20 @@ class Item {
     }
     overlapping_regs(cb: (r: InlineAsmReg) => void): void {
         const Self = InlineAsmReg, r = this.v0;
-        return Self.X86(r) ? r.overlapping_regs(wrap(cb, Self.X86)) :
-            Self.Arm(r) ? r.overlapping_regs(wrap(cb, Self.Arm)) :
+        return Self.X86(r) ? r.overlapping_regs(r => cb(item(Self.X86, r))) :
+            Self.Arm(r) ? r.overlapping_regs(r => cb(item(Self.Arm, r))) :
             Self.AArch64(r) ? cb(this) :
-            Self.Amdgpu(r) ? r.overlapping_regs(wrap(cb, Self.Amdgpu)) :
+            Self.Amdgpu(r) ? r.overlapping_regs(r => cb(item(Self.Amdgpu, r))) :
             Self.RiscV(r) ? cb(this) :
-            Self.PowerPC(r) ? r.overlapping_regs(wrap(cb, Self.PowerPC)) :
-            Self.Hexagon(r) ? r.overlapping_regs(wrap(cb, Self.Hexagon)) :
-            Self.LoongArch(r) ? r.overlapping_regs(wrap(cb, Self.LoongArch)) :
-            Self.Mips(r) ? r.overlapping_regs(wrap(cb, Self.Mips)) :
-            Self.S390x(r) ? r.overlapping_regs(wrap(cb, Self.S390x)) :
-            Self.Sparc(r) ? r.overlapping_regs(wrap(cb, Self.Sparc)) :
+            Self.PowerPC(r) ? r.overlapping_regs(r => cb(item(Self.PowerPC, r))) :
+            Self.Hexagon(r) ? r.overlapping_regs(r => cb(item(Self.Hexagon, r))) :
+            Self.LoongArch(r) ? r.overlapping_regs(r => cb(item(Self.LoongArch, r))) :
+            Self.Mips(r) ? r.overlapping_regs(r => cb(item(Self.Mips, r))) :
+            Self.S390x(r) ? r.overlapping_regs(r => cb(item(Self.S390x, r))) :
+            Self.Sparc(r) ? r.overlapping_regs(r => cb(item(Self.Sparc, r))) :
             Self.Xtensa(r) ? cb(this) :
-            Self.Bpf(r) ? r.overlapping_regs(wrap(cb, Self.Bpf)) :
-            Self.Avr(r) ? r.overlapping_regs(wrap(cb, Self.Avr)) :
+            Self.Bpf(r) ? r.overlapping_regs(r => cb(item(Self.Bpf, r))) :
+            Self.Avr(r) ? r.overlapping_regs(r => cb(item(Self.Avr, r))) :
             Self.Msp430(r) ? cb(this) :
             Self.M68k(r) ? cb(this) :
             Self.CSKY(r) ? cb(this) :
@@ -537,7 +533,7 @@ class Kind {
             Self.Err(r) ? unreachable("Use of InlineAsmRegClass::Err") :
             unreachable();
     }
-    supported_types(arch: InlineAsmArch, allow_experimental_reg: bool): Cow<$static<[[InlineAsmType, Option<Symbol>]]>> {
+    supported_types(arch: InlineAsmArch, allow_experimental_reg = false): Cow<$static<[[InlineAsmType, Option<Symbol>]]>> {
         const r = this.v0!;
         return Self.X86(r) ? r.supported_types(arch, allow_experimental_reg) :
             Self.Arm(r) ? r.supported_types(arch) :
@@ -562,7 +558,7 @@ class Kind {
             Self.Err(r) ? unreachable("Use of InlineAsmRegClass::Err") :
             unreachable();
     }
-    valid_modifiers(arch: InlineAsmArch, allow_experimental_reg: bool): $static<[char]> {
+    valid_modifiers(arch: InlineAsmArch, allow_experimental_reg = false): $static<[char]> {
         const r = this.v0!;
         return Self.X86(r) ? r.valid_modifiers(arch) :
             Self.Arm(r) ? r.valid_modifiers(arch) :
@@ -626,9 +622,35 @@ export type InlineAsmSize =
     ["FixedBytes", u64] |
     "Scalable";
 
+export const InlineAsmSize = {
+    FixedBytes(n: u64): InlineAsmSize { return ["FixedBytes", u64.check(n)]; },
+    Scalable: "Scalable" as const,
+    fixed_size_bytes(self: InlineAsmSize): Option<u64> {
+        return self === "Scalable" ? None : Some(self[1]);
+    }
+};
+
 export const InlineAsmType = {
+    is_integer(self: InlineAsmType): bool {
+        return self === "I8" || self === "I16" || self === "I32" || self === "I64" || self === "I128";
+    },
+    size(value: InlineAsmType): InlineAsmSize {
+        const [self, n] = Array.isArray(value) ? value : [value];
+        return self === "I8" ? InlineAsmSize.FixedBytes(1n) :
+            self === "I16" || self === "F16" ? InlineAsmSize.FixedBytes(2n) :
+            self === "I32" || self === "F32" ? InlineAsmSize.FixedBytes(4n) :
+            self === "I64" || self === "F64" ? InlineAsmSize.FixedBytes(8n) :
+            self === "I128" || self === "F128" ? InlineAsmSize.FixedBytes(16n) :
+            self === "VecI8" ? InlineAsmSize.FixedBytes(n) :
+            self === "VecI16" || self === "VecF16" ? InlineAsmSize.FixedBytes(BigInt(n) * 2n) :
+            self === "VecI32" || self === "VecF32" ? InlineAsmSize.FixedBytes(BigInt(n) * 4n) :
+            self === "VecI64" || self === "VecF64" ? InlineAsmSize.FixedBytes(BigInt(n) * 8n) :
+            self === "VecI128" || self === "VecF128" ? InlineAsmSize.FixedBytes(BigInt(n) * 16n) :
+            self === "SveVecI8" || self === "SveVecI16" || self === "SveVecI32" || self === "SveVecI64" || self === "SveVecI128" || self === "SveVecF16" || self === "SveVecF32" || self === "SveVecF64" || self === "SveVecF128" || self === "SveVecBool" ? InlineAsmSize.Scalable :
+            unreachable();
+    },
     fmt(value: InlineAsmType, f: fmt.Write): fmt.Result {
-        const [self, n] = typeof value === "string" ? [value] as const : value;
+        const [self, n] = Array.isArray(value) ? value : [value];
         return self === "I8" ? f.write_str("i8") :
             self === "I16" ? f.write_str("i16") :
             self === "I32" ? f.write_str("i32") :

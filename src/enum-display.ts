@@ -47,11 +47,10 @@ export function enumDisplay(scope:RecordScope,name:string,choices:Map<string,Var
       cases.push(match+f+".write_str("+JSON.stringify(literal)+") :");
     }
   }
-  if(remaining.size||!binding||new Set([binding,f,name,"value","self","write","fmt","unreachable"]).size!==8)
+  if(remaining.size||!binding||new Set([binding,f,name,"value","self","write","fmt","unreachable","Array"]).size!==9)
     throw SyntaxError("incomplete or shadowed display method for "+name);
-  const line="const [self, "+binding+"] = typeof value === \"string\" ? [value] as const : value;";
+  const line="const [self, "+binding+"] = Array.isArray(value) ? value : [value];";
   const statements=line+"\nreturn "+cases.join("\n    ")+"\n    unreachable();";
-  const ts="export const "+name+" = {\n"+indent(
-    "fmt(value: "+name+", "+f+": fmt.Write): fmt.Result {\n"+indent(statements)+"\n}")+"\n};";
+  const ts="fmt(value: "+name+", "+f+": fmt.Write): fmt.Result {\n"+indent(statements)+"\n}";
   return {source:row.join(" "),ts};
 }

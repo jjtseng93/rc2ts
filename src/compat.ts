@@ -99,12 +99,14 @@ class CheckedU64 {
   ok() { return this; }
   unwrap(): u64 {
     if (typeof this.value==="number" && !Number.isSafeInteger(this.value)) throw new RangeError("invalid u64");
-    const n=BigInt(this.value);
-    if (BigInt.asUintN(64,n)!==n) throw new RangeError("invalid u64");
-    return n;
+    return u64.check(BigInt(this.value));
   }
 }
 export const u64 = {
+  check(n:u64):u64 {
+    if(typeof n!=="bigint"||n<0n||n>0xffff_ffff_ffff_ffffn)throw RangeError("invalid u64");
+    return n;
+  },
   try_into(value: TryInto<u64>) { return new CheckedU64(value); },
   is_multiple_of(lhs:u64,rhs:u64):bool {
     if(typeof lhs!=="bigint"||typeof rhs!=="bigint")throw TypeError("expected u64");
