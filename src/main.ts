@@ -1,11 +1,11 @@
-import {withoutNativeLibrary} from "./argument-prelude";
+import {fileSimilarity,reviewReport,type FileScore} from "./similarity-review";
 import { isSourceOption, lockedDependencies, sourceOptions, type SourceOptions } from "./source-options";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmdirSync, unlinkSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { hostCfg } from "./rust";
 import { bootstrapUse, moduleIndex } from "./modules";
 import { translate } from "./translate";
-import { checkScore, checkSimilarity, similarity, SimilarityError } from "./similarity";
+import { checkScore, SimilarityError } from "./similarity";
 
 const compiler = resolve(import.meta.dir, "../compiler");
 const output = resolve(import.meta.dir, "../output");
@@ -47,14 +47,17 @@ export async function translateFile(input: string, target?: string, roots = {sou
     return existsSync(path) ? readFileSync(path, "utf8") : undefined;
   }, mirrored) ?? Object.assign(bootstrapUse.bind(null),{cfg});
   const result = translate(source, dest, resolveUse);
-  if (inTree) (stdout?console.error:console.log)(checkSimilarity(input, source, withoutNativeLibrary(result)));
+  if (inTree) {
+    const grade=fileSimilarity(relative(roots.source,input),source,result);
+    (stdout?console.error:console.log)(checkScore(input,grade.score,grade)+reviewReport(grade));
+  }
   if(stdout){await Bun.write(Bun.stdout,result);return;}
   await Bun.write(dest, inside(roots.dest, dest) ? header + result : result);
   if (mirrored) await modules.writePaths(new Map([[resolve(input),result]]),true);
 }
 
 export type TranslationResult = {file:string} & (
-  {target:string;score:number} | {error:SyntaxError | SimilarityError}
+  ({target:string} & FileScore) | {error:SyntaxError | SimilarityError}
 );
 
 type Audit=(result:TranslationResult)=>void;
@@ -74,7 +77,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
 
   // Resolve dependencies on demand, including those visited later in the tree.
   const modules = translationIndex(source,dest,hostCfg(arch,sources?.targets.targetOS),sources);
-  const cache = new Map<string, {code:string;score:number} | SyntaxError | SimilarityError>();
+  const cache = new Map<string, {code:string;grade:FileScore} | SyntaxError | SimilarityError>();
   const rejected = (error:unknown):error is SyntaxError | SimilarityError =>
     error instanceof SyntaxError || (keepGoing && error instanceof SimilarityError);
   const active = new Set<string>();
@@ -104,9 +107,9 @@ export async function translateTree(source: string, dest: string, arch?:string,s
           return undefined;
         }
       }, true));
-      const score=similarity(rs,withoutNativeLibrary(result));
-      checkScore(relative(source, file), score);
-      cache.set(file, {code:result,score});
+      const unit=relative(source,file),grade=fileSimilarity(unit,rs,result);
+      checkScore(unit,grade.score,grade);
+      cache.set(file,{code:result,grade});
       return result;
     } catch (error) {
       if (rejected(error)) cache.set(file, error);
@@ -199,7 +202,8 @@ export async function translateTree(source: string, dest: string, arch?:string,s
     writes.push(Bun.write(path,header+result.code));
     if(writes.length===batchSize)await Promise.all(writes.splice(0));
     files.add(relative(dest, path));
-    if(audit)accepted.push({file:relative(source,file),target:path,score:result.score});
+    if(audit)accepted.push({file:relative(source,file),target:path,...result.grade});
+    else if(result.grade.review)console.log(relative(source,file)+reviewReport(result.grade));
   }
   await Promise.all(writes);
   for (const doc of docs) copyFileSync(join(source, doc), join(dest, doc));

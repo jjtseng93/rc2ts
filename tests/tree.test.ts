@@ -114,3 +114,30 @@ test("full translation mirrors only error code documents and removes obsolete co
     rmSync(root, { recursive: true, force: true });
   }
 });
+
+test("only the reviewed pair may use matched unit declaration keywords",async()=>{
+  const {fileSimilarity}=await import("../src/similarity-review");
+  const {moduleIndex}=await import("../src/modules");
+  const {translate}=await import("../src/translate");
+  const unit="rustc_middle/src/query/modifiers.rs",file=join(process.cwd(),"compiler",unit);
+  const rs=await Bun.file(file).text();
+  const index=moduleIndex("compiler","output"),target=index.target(file);
+  const code=translate(rs,target,index.resolver(file,target,()=>undefined,true));
+  const result=fileSimilarity(unit,rs,code);
+  expect(result.rawScore).toBeCloseTo(.46831,5);
+  expect(result.review?.approved).toBe(true);
+  expect(result.review?.rules).toEqual(["pub/export","struct/class"]);
+  expect(result.score).toBeCloseTo(.70395,5);
+  for(const [path,source,output] of [[unit,rs+"// 改動",code],[unit,rs,code+"\n"],["elsewhere.rs",rs,code]]){
+    const changed=fileSimilarity(path,source,output);
+    expect(changed.review?.approved).toBe(false);
+    expect(changed.score).toBe(changed.rawScore);
+    expect(changed.score).toBeLessThan(.6);
+  }
+  expect(fileSimilarity(unit,rs,code.replace("arena_cache {}","another {}")).review).toBeUndefined();
+  expect(fileSimilarity("fields.rs","pub struct S { pub x:u8 }","export class S {}").review).toBeUndefined();
+  const approved=await import("data:text/javascript;base64,"+Buffer.from(new Bun.Transpiler({loader:"ts"}).transformSync(code)).toString("base64"));
+  const names=Array.from(rs.matchAll(/^pub\(crate\) struct (\w+);/gm),m=>m[1]);
+  expect(Object.keys(approved).sort()).toEqual(names.sort());
+  for(const k of names)expect(new approved[k]()).toBeInstanceOf(approved[k]);
+});

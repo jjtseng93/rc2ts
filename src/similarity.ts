@@ -1,3 +1,4 @@
+import type {FileScore} from "./similarity-review";
 // Rust attributes can contain nested brackets, comments and quoted delimiters.
 function normalize(text: string, rust: boolean): string[] {
   const literal = rust
@@ -90,14 +91,14 @@ export function similarity(rs: string, ts: string) {
 }
 
 export class SimilarityError extends Error {
-  constructor(readonly unit:string, readonly score:number, report:string) {
+  constructor(readonly unit:string, readonly score:number, report:string,readonly grade?:FileScore) {
     super(`${report} 低於 60%，停止翻譯，未寫入此檔`);
   }
 }
 
-export function checkScore(path:string, score:number) {
+export function checkScore(path:string, score:number,grade?:FileScore) {
   const report = `${path} 相似度 ${(100 * score).toFixed(2)}%`;
-  if (score < 0.6) throw new SimilarityError(path,score,report);
+  if (score < 0.6) throw new SimilarityError(path,score,report,grade);
   return report;
 }
 

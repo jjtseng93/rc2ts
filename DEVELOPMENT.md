@@ -23,6 +23,13 @@
 3. 以相同來源和等價測資執行 Bun Native AOT，檢查 `--explain=json`。翻譯產物和整合編譯核心要求 `causes = 0`。記錄動態查名、未知呼叫及執行期檢查，分開計算測試程式的成本。
 4. 在同時達標的候選中自動擇優。若沒有候選達標，暫停該項，在 [TRANSPILE.md](TRANSPILE.md) 列出原始碼、候選寫法、分數、AOT 差異、語意限制和推薦理由，等選定方案後再繼續。不可因分數太低就把核心規則移入相容層。
 
+### 相似度的人工審核與重審
+
+1. 先跑[整樹稽核](tests/translation-audit.ts)。`rawScore` 是依原本算法得到的分數，原始分達標即採用。試過可行的通用寫法仍無法達標時，提供原始碼與候選對照、各自分數、型別及執行測試、AOT 結果。
+2. [對照算法](src/similarity-review.ts) 目前只辨認同名單元結構與無欄位類別組成的檔案。在宣告位置對照 `pub` 與 `export`、`struct` 與 `class`。保留可見性限制 `(crate)`、分號與大括號的差距。不能移除 import、替換字串、任意對應 enum 與 type，或藉此免驗證跨 crate 的可見性。
+3. 稽核 JSON 中，候選的 `review.comparedScore` 只供比較。須經維護者明確核准，才將 `review` 中的 `file`、`rules`、`sourceHash` 和 `outputHash` 四欄記入[核准紀錄](src/similarity-reviews.json)，並在 [TRANSPILE.md](TRANSPILE.md) 記理由。路徑相對於來源樹，兩個 SHA-256 摘要分別使用解碼後的完整 Rust 文字與翻譯器輸出的完整 TS 文字，含原有註解，不含寫檔時才加上的產生器標頭。
+4. 重跑稽核。只有完全相符的紀錄才會顯示 `review.approved` 為 true 並以對照分作為 `score`，門檻仍是 60%。`reviewed` 計入通過 AOT 的核准檔案。其他低分檔案繼續阻擋。更新上游或翻譯器後若摘要改變，不可自行刷新核准紀錄。原始分已達標時不再需要對照。
+
 ### 範例整檔與結構驗收
 
 執行 `bun tests/example-audit.ts` 掃描所有 `examples/**/*.rs`。每份以完整 Rust 與 TS 計分，僅扣除標準正規化項目和可精確辨認的[原生標準庫實作](src/argument-prelude.ts)。型別宣告、使用者方法和布局查詢表都計入。整樹與單檔翻譯共用 [translate](src/translate.ts)。目錄模式會逐檔檢查分數，單檔模式只對上游來源自動執行相似度門檻。

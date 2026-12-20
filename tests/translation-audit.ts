@@ -6,10 +6,11 @@ import {join,resolve,sep} from "node:path";
 import {translateTree,type TranslationResult} from "../src/main";
 import {InactiveCfgError} from "../src/items";
 import {SimilarityError} from "../src/similarity";
+import {reviewReport,type Review} from "../src/similarity-review";
 import {isSourceOption,sourceOptions} from "../src/source-options";
 import {buildProbe} from "./native-audit";
 
-type Row = {file:string;score?:number;causes?:number;detail?:string;
+type Row = {file:string;score?:number;rawScore?:number;review?:Review;causes?:number;detail?:string;
   status:"unsupported"|"inactive"|"similarity"|"build"|"causes"|"passed"};
 
 export async function auditTree(root:string,arch:string,args:string[]=[]){
@@ -30,24 +31,25 @@ export async function auditTree(root:string,arch:string,args:string[]=[]){
         if(error instanceof InactiveCfgError)
           return {file,status:"inactive",score:error.score,detail:error.message};
         if(error instanceof SimilarityError)
-          return {file,status:"similarity",score:error.score,detail:error.message};
+          return {file,status:"similarity",score:error.score,...error.grade,detail:error.message};
         const key=error.message.replace(/^第 \d+ 行：/,"");
         reasons.set(key,(reasons.get(key)??0)+1);
         return {file,status:"unsupported",detail:error.message};
       }
-      const {target,score}=result;
+      const {target,score,rawScore,review}=result;
       try{
         const {causes,log}=buildProbe(cwd,target,paths);
-        return causes ? {file,status:"causes",score,causes,detail:log}
-                      : {file,status:"passed",score,causes};
+        return causes ? {file,status:"causes",score,rawScore,review,causes,detail:log}
+                      : {file,status:"passed",score,rawScore,review,causes};
       }catch(error){
-        return {file,status:"build",score,detail:String(error)};
+        return {file,status:"build",score,rawScore,review,detail:String(error)};
       }
     }
     const files=results.map(check).sort((a,b)=>a.file.localeCompare(b.file));
     for(const {status} of files)counts[status]++;
     const groups=[...reasons].sort(([a,x],[b,y])=>y-x || a.localeCompare(b));
-    return {arch,host:process.platform+"/"+process.arch,bun:Bun.version,total:files.length,counts,groups,files};
+    const reviewed=files.filter(row=>row.status==="passed"&&row.review?.approved).length;
+    return {arch,reviewed,host:process.platform+"/"+process.arch,bun:Bun.version,total:files.length,counts,groups,files};
   } finally {
     rmSync(cwd,{recursive:true,force:true});
   }
@@ -67,7 +69,7 @@ if(import.meta.main){
     console.log(report.total,"files",report.counts);
     for(const [reason,count] of report.groups.slice(0,15))console.log(count,reason);
     for(const row of report.files)if(row.status!=="unsupported")
-      console.log(row.file,row.score===undefined?"-":(row.score*100).toFixed(2)+"%",row.status,row.detail??"");
+      console.log(row.file,row.score===undefined?"-":(row.score*100).toFixed(2)+"%",row.status,row.review?reviewReport({score:row.score!,rawScore:row.rawScore!,review:row.review}):"",row.detail??"");
   }
   if(!report.total || report.counts.passed!==report.total)process.exitCode=1;
 }

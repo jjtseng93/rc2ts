@@ -4602,7 +4602,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。最近一次使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建，ARM64 與 x64 目標設定各有 50／2,277 檔通過。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 51／2,277 檔通過，其中 50 份達到原始門檻，1 份經人工核准。以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
 | 來源設定 | 完整檔案數 | 新增的翻譯 |
 | --- | ---: | --- |
@@ -5253,3 +5253,13 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 已解決前述欄位投影的低分。原先 Rust 片段只取 enum，TS 多了一條 `import type * as ty`，還在各欄位加上 `ty.`。原文另有 `use crate::{Const, Interner, Region};`。現在逐一確認來源群組完整、每個符號定義相同，再依原順序產生具名型別匯入。來源與產物都包含對應匯入後，命名空間寫法為 51.97%，具名寫法為 **67.65%**。未排除任何 import。別名、缺項、遮蔽與額外項目另有測試。三份相依產物以及呼叫 `GenericArgKind.Type("Rust🦀")` 的探針皆為 Native AOT 0 causes。
 
 兩個目標設定各仍為 50 份整檔通過、1 份低於門檻、3 份未啟用、2,223 份尚未支援。`delegation.rs` 接下來需要 `impl<'tcx> ParamIndexRemapper<'tcx>` 的方法翻譯，仍未列入整檔通過。
+
+### 單元結構的對照分審核
+
+2026-12-20 維護者逐案核准 [modifiers.rs](compiler/rustc_middle/src/query/modifiers.rs) 的十個單元結構。[產物](output/rustc_middle/src/query/modifiers.ts) 使用 `export class arena_cache {}` 等同名可建構類別。來源以 `pub(crate) struct arena_cache;` 宣告，供巨集引用並提供文件。只保留型別的介面沒有執行期值，改成空 enum 也沒有單元結構的建構子。以外層類別加靜態欄位雖有 60.56%，但欄位未初始化且 AOT 有 10 causes，因此不採用。
+
+| 原始分 | 核准的對照規則 | 保留的差異 | 對照分 | Native AOT |
+|---:|---|---|---:|---:|
+| 46.83% | 宣告的 `pub` 對應 `export`，`struct` 對應 `class` | `(crate)`、分號與空大括號 | 70.39% | 0 causes |
+
+[核准紀錄](src/similarity-reviews.json) 綁定完整來源和產物，未核准任何其他檔案。[測試](tests/tree.test.ts) 涵蓋來源、輸出、路徑和類別名稱變動，以及十個可建構的匯出項目。ARM64 與 x64 的 Rust 目標設定各有 50 份原始達標和 1 份核准通過，檔名、兩種分數與 causes 均相同。其餘 2,223 份未支援、3 份 cfg 未啟用。

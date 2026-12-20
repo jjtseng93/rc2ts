@@ -1,0 +1,8 @@
+[
+  {
+    "file": "rustc_middle/src/query/modifiers.rs",
+    "rules": ["pub/export", "struct/class"],
+    "sourceHash": "b2d81996f466613c0cadb8c1a3930c0e75e3a8b9a2874eb4a11c5154061e45a7",
+    "outputHash": "97767a17f76ae7374493e096891c19b0ec945e4b088d0d48ed284091eef80122"
+  }
+]
