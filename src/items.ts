@@ -1,3 +1,4 @@
+import {argumentPrelude} from "./argument-prelude";
 import { turbofish } from "./associated-functions";
 import { markerPlan } from "./marker-trait";
 import {expandUseMacros} from "./macro-imports";
@@ -121,7 +122,7 @@ export class InactiveCfgError extends SyntaxError {
 
 // Translate enabled Rust items only. A target with no active implementation
 // cannot establish coverage for the source hidden behind cfg.
-export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./vtable").Dispatch): string {
+export function translateItems(source: string, compatPath: string, resolveUse: ResolveUse = bootstrapUse, input=rustTokens(source,true), declarations?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./program-args").ProgramRuntime): string {
   const {tokens:configured,inactive}=configuredItems(input,resolveUse.cfg ?? hostCfg());
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
@@ -191,7 +192,7 @@ export function matchesTraitType(ts:string,trait:string[],uses:Use[],resolver:Re
 }
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
-                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./vtable").Dispatch): string {
+                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./program-args").ProgramRuntime): string {
   const input=tokens;
   if (tokens.includes("macro_rules")) tokens=expandUseMacros(tokens,resolveUse.cfg ?? hostCfg());
   let pos = 0;
@@ -263,6 +264,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const locals = new Set<string>();
   const paramsByName = new Map<string, string>();
   const items: string[] = [];
+  if(virtuals)for(const reader of virtuals.readers.values()){
+    const result=reader.result==="&str"?"str":reader.result;
+    signatures.set(reader.symbol,{params:["usize",result],result,emit:([index,fallback])=>{
+      const access=result==="str"?"as_deref()":'and_then(s => s.parse("'+result+'").ok())';
+      return "$std.env.args().nth("+index+")."+access+".unwrap_or("+fallback+")";
+    }});
+  }
+  if(virtuals?.readers.size)items.push(argumentPrelude);
   const implicit=new Map<string,Use>();
   const packageNamespaces=new Map<string,string>();
   const globReferences=new Set<string>();

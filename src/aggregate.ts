@@ -1,4 +1,4 @@
-import {Dispatch} from "./vtable";
+import {ProgramRuntime} from "./program-args";
 import {Specializer,hasGenericItems} from "./generics";
 import {build_scope_drops,record_operands_moved} from "../output/rustc_mir_build/src/builder/scope.partial";
 import {ValueScope} from "./mir-scopes";
@@ -55,6 +55,15 @@ export class Groups {
       last=at;
     }
     if(ends.length)throw SyntaxError("missing "+ends.pop());
+  }
+  render(list:string[]):string{
+    let out="";
+    for(const t of list){
+      const inner=this.nodes.get(t);
+      if(!inner)out+=t+" ";
+      else out+=t[0]+this.render(inner)+(t[0]==="("?")":t[0]==="["?"]":"}")+" ";
+    }
+    return out;
   }
   body(id:string){
     const list=this.nodes.get(id);
@@ -702,12 +711,13 @@ class Aggregates {
   }
 }
 
-export function lowerAggregates(source:string,dispatch=new Dispatch()){
-  if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait"))return source;
+export function lowerAggregates(source:string,dispatch=new ProgramRuntime()){
+  if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait")&&!source.includes("args"))return source;
   const groups=new Groups(source);
   const root=groups.root;
   const entry=root.indexOf("main");
   if(root[entry-1]!=="fn"||!root[entry+2]?.startsWith("{")||groups.body(root[entry+1]).length)return source;
+  if(source.includes("args"))dispatch.lower(groups,source);
   if(hasGenericItems(groups)){
     new Specializer(groups,source,dispatch).run();
     return new Aggregates(groups,source).run();
@@ -718,6 +728,6 @@ export function lowerAggregates(source:string,dispatch=new Dispatch()){
     if(token.startsWith("[")||token==="is_char_boundary"||token==="&"&&tokens[i-1]==="=")active=true;
     if(token.startsWith("(")&&(tokens[i-1]==="let"||tokens[i-1]==="=")&&groups.body(token).includes(","))active=true;
   }
-  if(!active)return source;
+  if(!active)return dispatch.readers.size?groups.render(root):source;
   return new Aggregates(groups,source).run();
 }

@@ -1,4 +1,5 @@
-import {Method,DispatchTable,VirtualCall,Dispatch} from "./vtable";
+import type {ProgramRuntime} from "./program-args";
+import {Method,DispatchTable,VirtualCall} from "./vtable";
 import {Closure,CaptureBy,UpvarCapture} from "./captures";
 import type {Groups} from "./aggregate";
 import {Ty,FnCtxt,Generics,GenericParamDef,PathSegment,FnSig,substitute} from "./generic-types";
@@ -91,7 +92,7 @@ export class Specializer {
   prefix="__mono";
   id=0;
   tables=new Map<string,DispatchTable>();
-  constructor(readonly g:Groups,src:string,readonly dispatch:Dispatch){
+  constructor(readonly g:Groups,src:string,readonly dispatch:ProgramRuntime){
     while(src.includes(this.prefix))this.prefix+="_";
   }
   fresh(){return this.prefix+(this.id++);}
@@ -500,6 +501,12 @@ export class Specializer {
     let ty:Ty|undefined;
     for(let i=0;i<row.length;i++){
       const t=row[i],next=row[i+1];
+      const reader=this.dispatch.readers.get(t);
+      if(reader&&next?.startsWith("(")){
+        out.push(t,next);
+        ty??=new Ty(reader.result);
+        i++;continue;
+      }
       const closure=s.closures.get(t);
       if(closure&&next?.startsWith("(")){
         const args=this.args(next,s);

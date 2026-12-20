@@ -9,7 +9,7 @@ import displaySource from "./display-float" with {type:"text"};
 // arguments and tail expressions. Never splice unparsed Rust into JavaScript.
 type Value={code:string;type:string;constant?:number;simple?:boolean;decimal?:string;asSingle?:()=>Value};
 type Binding=Value & {mutable:boolean};
-export type ScalarSignature={params:string[];result:string};
+export type ScalarSignature={params:string[];result:string;emit?:(args:string[])=>string};
 const integer=/^(?:[iu](?:8|16|32|size)|integer)$/;
 const floating=(ty:string)=>ty==="f32" || ty==="f64" || ty==="float";
 const scalar=(ty:string)=>(ty!=="integer" && integer.test(ty)) ||
@@ -268,7 +268,7 @@ function render(tokens:string[],start:number,options:Options){
       if(!take(",")){expect(")");break;}
     }
     if(args.length!==signature.params.length)fail("函式引數數量不符 "+name);
-    return {code:scalarName(name)+"("+args.join(", ")+")",type:signature.result};
+    return {code:signature.emit?signature.emit(args):scalarName(name)+"("+args.join(", ")+")",type:signature.result};
   }
   function power(base:Value,method:string,exponent:Value):Value{
     const type=base.type,isInt=method==="pow";

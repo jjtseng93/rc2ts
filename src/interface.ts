@@ -1,4 +1,4 @@
-import {Dispatch} from "./vtable";
+import {ProgramRuntime} from "./program-args";
 import {SourceMap} from "../output/rustc_span/src/source_map.partial";
 import {lowerAggregates} from "./aggregate";
 import {UnstableOptions,CodegenOptions} from "./session";
@@ -23,7 +23,7 @@ export class CompilerInput {
 
 type SessionOptions={unstable_opts:UnstableOptions,cg:CodegenOptions,debug_assertions:boolean};
 class CrateSourceMap extends SourceMap {
-  dispatch=new Dispatch();
+  dispatch=new ProgramRuntime();
   override new_source_file(filename:string,src:string){
     return super.new_source_file(filename,lowerAggregates(src,this.dispatch));
   }

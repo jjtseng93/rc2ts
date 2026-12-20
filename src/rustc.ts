@@ -1,4 +1,4 @@
-import {Dispatch} from "./vtable";
+import {ProgramRuntime} from "./program-args";
 import {Signature} from "./scalar";
 import {lowerParsed,LoweredCrate} from "./driver";
 import {Session,CompilerInput} from "./interface";
@@ -58,13 +58,14 @@ define internal void @"std::io::stdio::_eprint"(%slice %s) {
   ret void
 }
 
-define i32 @main() {
+`;
+const mainBody=`
   call void @rust_main()
   ret i32 0
 }`;
 
 type SingleBody=ReturnType<Builder<unknown>["build"]>;
-export type MirBody=SingleBody & {siblings?:SingleBody[]};
+export type MirBody=SingleBody & {siblings?:SingleBody[],runtime?:ProgramRuntime};
 
 function mirProvider(krate:LoweredCrate,sess:Session):MirBody{
   if(!(krate instanceof LoweredCrate))throw Error("crate");
@@ -90,10 +91,11 @@ function mirProvider(krate:LoweredCrate,sess:Session):MirBody{
   }
   if(!main)throw SyntaxError("missing main");
   main.siblings=siblings;
+  main.runtime=sess.files.dispatch;
   return main;
 }
 
-export function emitLLVM(body:MirBody,dispatch=new Dispatch()){
+export function emitLLVM(body:MirBody,dispatch=body.runtime??new ProgramRuntime()){
   const declarations=new Set<string>();
   let code="",index=0;
   const bodies:SingleBody[]=[body];
@@ -121,7 +123,7 @@ export function emitLLVM(body:MirBody,dispatch=new Dispatch()){
   }
   let header="%slice = type { ptr, i64 }\n";
   for(const decl of declarations)header+=decl+"\n";
-  return header+code+runtime;
+  return header+code+runtime+dispatch.entry()+mainBody;
 }
 
 export class CompilerQueries {
