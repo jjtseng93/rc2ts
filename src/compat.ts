@@ -8,7 +8,7 @@ declare const strRegion: unique symbol;
 export type str<L = unknown> = string & { readonly [strRegion]?: L };
 declare const refRegion: unique symbol;
 // A shared borrow is a read-only view. Its region is erased at runtime.
-export type ref<T,L = unknown> = Readonly<T> & { readonly [refRegion]?: L };
+export type ref<T,L = unknown> = T extends null|undefined ? T : Readonly<T> & { readonly [refRegion]?: L };
 export type Symbol = string;
 // Keep static strings unchanged and borrow [T] as a read-only slice.
 export type $static<T> = T extends [infer E] ? readonly E[] : T;

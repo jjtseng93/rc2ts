@@ -432,7 +432,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           expect(":");
           bound(name);
         }while(take(",")&&peek()!=="{");
-        const args=[...regions].map(id=>"$"+id+(record&&!types.size?" = unknown":""));
+        const args=[...regions].map(id=>"$"+id);
         for(const name of types){
           const list=bounds.get(name);
           args.push(name+(list?" extends "+list.join(" & "):""));
@@ -475,8 +475,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   function recordType(name:string,shape:{regions:number;types:number},regions:string[],args:string[]){
     if(regions.length&&regions.length!==shape.regions)throw SyntaxError("無法確認結構生命週期 "+name);
     if(args.length!==shape.types)throw SyntaxError("結構泛型參數數量不符 "+name);
-    if(!args.length&&regions.every(id=>id==="_"||id==="static"))return name;
-    return withRegions(name,regions.length?regions:Array(shape.regions).fill("_"),args);
+    // Only elided, anonymous and static uses need a placeholder. Keep
+    // lifetime parameters required in the struct's own declaration.
+    if(!shape.regions&&!args.length)return name;
+    return withRegions(name,regions.length?regions:Array(shape.regions).fill("_"),args,true);
   }
   const factories=new Map<string,string>();
   let needsPair=false;
@@ -486,13 +488,31 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return "{ "+[...tree].map(([key,value])=>key+": "+(typeof value==="string" ? value : unitNamespace(value))).join(", ")+" }";
   }
   const traitTypes=new Set<string>();
-  let sliceDepth=0;
+  let compositeDepth=0;
   let constLength:{name:string;used:boolean;imports:Set<string>}|undefined;
   const tupleFields=new Map<string,string[]>();
   const iteratorTuples=new Map<string,string[]>();
   const crateFields=new Map<string,string>();
   const sharedBytes=new Set<string>();
   let partialSignature = false;
+  // A slice only has a representation behind a borrow or an owning
+  // pointer. Arrays carry their length even inside another type.
+  function arrayType(slice:boolean){
+    expect("[");
+    compositeDepth++;
+    const element=type();
+    compositeDepth--;
+    if(slice&&take("]"))return element.startsWith("readonly ") ? "readonly ("+element+")[]" : "readonly "+element+"[]";
+    expect(";");
+    const length=integerText(peek(),"usize");
+    if(!length)throw SyntaxError("陣列長度需要可精確表示的 usize 常數");
+    pos++;
+    expect("]");
+    if(bindings.has("Fixed")||typeParams.has("Fixed")||importedTypeName("Fixed"))
+      throw SyntaxError("陣列型別名稱衝突 Fixed");
+    imports.add("type Fixed");
+    return "Fixed<"+element+", "+length+">";
+  }
   function type(context?:"implReceiver"|"recordField"|"result"|"ownedTuple"|"fixedElement"|"iteratorItem"): string {
     if (partialSignature && take("fn")) {
       expect("(");
@@ -509,7 +529,16 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       prelude.add("type Option<T> = T | null;");
       return "{ is_ok(): boolean; ok(): Option<" + ok + ">; err(): Option<" + err + "> }";
     }
-    if (inSignature && peek()==="Box" && tokens[pos+1]==="<" && !bindings.has("Box")) {
+    if (peek()==="Box" && tokens[pos+1]==="<" && tokens[pos+2]==="[" &&
+        !bindings.has("Box") && !typeParams.has("Box") && resolveUse.boxedSlice?.(nested) &&
+        resolveUse.standardPrelude?.(nested,["Box"],privateGlobs)) {
+      pos+=2;
+      const element=arrayType(true);
+      expect(">");
+      if(!imports.has("Box"))imports.add("type Box");
+      return "Box<"+element+">";
+    }
+    if (inSignature && peek()==="Box" && tokens[pos+1]==="<" && !bindings.has("Box") && !typeParams.has("Box")) {
       sequence("Box","<");
       const dyn=take("dyn"),id=peek(),binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
       if (!binding || tsName(id)!==id || resolveUse.standardIdentity?.(binding)!==(dyn ? "boxedAny" : "boxedTrait") ||
@@ -557,19 +586,19 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       constLength.imports.add("Fixed");
       return "Fixed<"+element+", "+constLength.name+">";
     }
-    if ((context==="recordField" || context==="implReceiver") && peek()==="(" && tokens[pos+1]===")") {
-      pos+=2;
-      return "undefined";
-    }
-    if ((sliceDepth || inSignature) && take("(")) {
+    if (peek()==="[")return arrayType(false);
+    if (take("(")) {
+      if(take(")"))return "undefined";
+      compositeDepth++;
       const first=type();
-      if (take(")")) return first;
+      if (take(")")) { compositeDepth--;return first; }
       expect(",");
       const fields=[first];
       while (!take(")")) {
         fields.push(type());
         if (!take(",")) { expect(")"); break; }
       }
+      compositeDepth--;
       if (constLength && context==="fixedElement" && fields.length===2) {
         constLength.imports.add("Pair");
         return "Pair<"+fields.join(", ")+">";
@@ -633,7 +662,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             return "str<$"+region+">";
           }
         }
-        if (itemSignature && peek()==="str" && borrowRegion && !typeParams.has("str")) {
+        if ((itemSignature||aliasBody) && peek()==="str" && borrowRegion && !typeParams.has("str")) {
           if (!regionsInScope.has(region)) throw new SyntaxError("未宣告的生命週期 "+region);
           if (localTypes.has("str") || bindings.has("str") || resolveUse.primitiveStr?.(nested)===false)
             throw new SyntaxError("無法確認借用字串型別 str");
@@ -645,10 +674,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if ((aliasBody || itemSignature || contextImports && inSignature) && borrowRegion && !regionsInScope.has(region))
           throw new SyntaxError("未宣告的生命週期 "+region);
       }
-      const localTarget=()=>itemSignature&&identifierToken(peek())&&(typeParams.has(identifierName(peek()).normalize("NFC"))||
+      const localTarget=()=>(itemSignature||aliasBody)&&identifierToken(peek())&&(typeParams.has(identifierName(peek()).normalize("NFC"))||
         localTypes.has(peek())||/^(?:[ui](?:8|16|32|64|size)|bool|char|f32|f64)$/.test(peek()));
       const shared=(target:string)=>{
-        if(!itemSignature||!borrowRegion)return target;
+        if(!(itemSignature||aliasBody)||!borrowRegion)return target;
         if(bindings.has("ref")||typeParams.has("ref"))throw SyntaxError("借用型別名稱衝突 ref");
         signatureRegions!.add("$"+borrowRegion);
         imports.add("type ref");
@@ -686,13 +715,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         signatureRegions?.add("$"+borrowRegion);
         return "mut<"+target+", $"+borrowRegion+">";
       }
-      if (take("[")) {
-        sliceDepth++;
-        const element=type();
-        sliceDepth--;
-        expect("]");
-        return shared(element.startsWith("readonly ") ? "readonly ("+element+")[]" : "readonly "+element+"[]");
-      }
+      if (peek()==="[")return shared(arrayType(true));
+      if (peek()==="(")return shared(type());
       if (inSignature && (localTarget() || (peek()==="Option" && !bindings.has("Option")) || (standardSelf && peek()==="Self"))) return shared(type());
       if (peek()!=="str" && peek()!=="mut" && (peek()==="::" || tokens[pos+1]==="::" || importedTypeName(peek()))) {
         return shared(type());
@@ -773,9 +797,9 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (directives.vectorWrapper && name==="Vec" && !bindings.has(name) && !inSignature && !aliasBody &&
         resolveUse.standardPrelude?.(nested,[name],privateGlobs)) {
       expect("<");
-      sliceDepth++;
+      compositeDepth++;
       const element=type();
-      sliceDepth--;
+      compositeDepth--;
       expect(">");
       imports.add("Vec");
       return "Vec<"+element+">";
@@ -806,11 +830,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       imports.add("str");
       return name;
     }
-    if ((inSignature || name==="i8") && !bindings.has(name) && !importedType && ["i8","i16","i32","i64","u128","f32","f64"].includes(name)) {
+    if ((inSignature || aliasBody || compositeDepth || context==="recordField" || name==="i8") && !bindings.has(name) && !importedType && ["i8","i16","i32","i64","u128","f32","f64"].includes(name)) {
       imports.add("type "+name);
       return name;
     }
-    const needsType=((inSignature || aliasBody) && !bindings.has(name)) || (sliceDepth && !localTypes.has(name));
+    const needsType=((inSignature || aliasBody) && !bindings.has(name)) || (compositeDepth && !localTypes.has(name));
     if (needsType && !importedType && !["u32","u8","u16","u64","usize","isize","bool","char","Option"].includes(name)) {
       throw new SyntaxError("無法解析型別 "+name);
     }
@@ -868,10 +892,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       payloadTypes.add(name);
       return withRegions(name+"Value",regions,args,true);
     }
-    if (importedType && (regions.length || itemSignature && args.length) && (inSignature || args.length)) {
+    if (importedType) {
       const shape=resolveUse.regionType?.(name,nested,regions,args.length,uses.find(u=>!u.glob && u.local===name));
       if(typeof shape==="object")return recordType(name,shape,regions,args);
-      if(shape&&regions.length)return withRegions(name,regions,args);
+      if(shape&&regions.length&&(inSignature||args.length))return withRegions(name,regions,args);
     }
     if (args.length) return name+"<"+args.join(", ")+">";
     if (!layouts.has(name) && resolveUse.enumLayout && uses.some(u=>u.glob || u.local===name)) {

@@ -10712,10 +10712,15 @@ pub struct SharedBorrowedStrings<'a, 'b> {
     expect(result).toContain("second: Pair<$b, $a>");
     expect(result).toContain("fixed: Pair<unknown, $b>");
     expect(render("glob",glob)).toContain("first: BorrowedPair<$a, $b>");
+    expect(ts).toContain("export interface RelatedBorrowedStrings<$left, $right> {");
+    expect(render("consumer",consumer.replace("Pair<'a, 'b>","Pair<'_, '_>"))).toContain("first: Pair<unknown, unknown>");
+    expect(render("consumer",consumer.replace("Pair<'a, 'b>","Pair"))).toContain("first: Pair<unknown, unknown>");
     expect(()=>render("consumer",consumer.replace("Pair<'a, 'b>","Pair<'a>"))).toThrow("結構生命週期");
     files.set(path("source"),"/*\n"+ts+"\n*/");
     expect(()=>render("consumer",consumer)).toThrow("結構生命週期");
-    files.set(path("source"),ts.replace("$left = unknown, $right = unknown","$right = unknown, $left = unknown"));
+    files.set(path("source"),ts.replace("$left, $right","$right, $left"));
+    expect(()=>render("consumer",consumer)).toThrow("結構生命週期");
+    files.set(path("source"),ts.replace("$left, $right","$left = unknown, $right = unknown"));
     expect(()=>render("consumer",consumer)).toThrow("結構生命週期");
     files.set(path("source"),ts);
     files.set(path("facade"),forwarded.replace("./source","./unrelated"));

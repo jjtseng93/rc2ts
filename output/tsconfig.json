@@ -284,6 +284,9 @@
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
       ],
+      "rustc_errors::codes::E0320": [
+        "./rustc_errors/src/codes.E0320.const.d.ts"
+      ],
       "rustc_errors::codes::E0391": [
         "./rustc_errors/src/codes.E0391.const.d.ts"
       ],
@@ -307,6 +310,12 @@
       ],
       "rustc_middle::dep_graph::IncrCompSession": [
         "./rustc_middle/src/dep_graph/mod.types.d.ts"
+      ],
+      "rustc_middle::diagnostics": [
+        "./rustc_middle/src/diagnostics.ts"
+      ],
+      "rustc_middle::diagnostics::DuplicateEiiImpls": [
+        "./rustc_middle/src/diagnostics.ts"
       ],
       "rustc_middle::hir::nested_filter": [
         "./rustc_middle/src/hir/nested_filter.ts"
@@ -497,6 +506,9 @@
       "sysroot-core/ops": [
         "./@deps/sysroot-core/sysroot-core/ops.exports.d.ts"
       ],
+      "sysroot-std/io": [
+        "./@deps/sysroot-std/sysroot-std/io.exports.d.ts"
+      ],
       "sysroot-std/path": [
         "./@deps/sysroot-std/sysroot-std/path.exports.d.ts"
       ],
@@ -680,6 +692,9 @@
       "type:rustc_structures::CrateType": [
         "./rustc_structures/src/crate_type.types.d.ts"
       ],
+      "type:rustc_structures::limit::Limit": [
+        "./rustc_structures/src/limit.types.d.ts"
+      ],
       "type:rustc_target::callconv": [
         "./rustc_target/src/callconv/mod.types.d.ts"
       ],
@@ -692,8 +707,14 @@
       "type:sysroot-core::cell::RefCell": [
         "./@deps/sysroot-core/cell/RefCell.types.d.ts"
       ],
+      "type:sysroot-core::io::error::Error": [
+        "./@deps/sysroot-core/io/error/Error.types.d.ts"
+      ],
       "type:sysroot-core::ops::range::Range": [
         "./@deps/sysroot-core/ops/range/Range.types.d.ts"
+      ],
+      "type:sysroot-std::path::Path": [
+        "./@deps/sysroot-std/path/Path.types.d.ts"
       ],
       "type:sysroot-std::path::PathBuf": [
         "./@deps/sysroot-std/path/PathBuf.types.d.ts"
@@ -736,6 +757,9 @@
       ],
       "types/rustc_span/def_id": [
         "./@deps/compiler/types/rustc_span/def_id.exports.d.ts"
+      ],
+      "types/rustc_structures": [
+        "./@deps/compiler/types/rustc_structures.exports.d.ts"
       ]
     }
   },
@@ -783,6 +807,9 @@
       ],
       "./rustc_infer/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
+      ],
+      "./rustc_middle/src/diagnostics.ts": [
+        "derive:rustc_macros"
       ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         "@rc2ts/derive/rustc_macros"
@@ -938,6 +965,16 @@
       ],
       "./rustc_infer/src/diagnostics.ts": [
         "rustc_span::Span"
+      ],
+      "./rustc_middle/src/diagnostics.ts": [
+        "rustc_errors::codes::E0320",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::instance::Instance",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol",
+        "type:rustc_structures::limit::Limit",
+        "type:sysroot-core::io::error::Error",
+        "type:sysroot-std::path::Path"
       ],
       "./rustc_middle/src/hir/nested_filter.ts": [
         "type:rustc_hir::intravisit::NestedFilter",
@@ -1332,6 +1369,57 @@
           "source": "type:rustc_span::symbol::Symbol",
           "name": "Symbol",
           "local": "Symbol"
+        }
+      ],
+      "./rustc_middle/src/diagnostics.ts": [
+        {
+          "module": "sysroot-std/io",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-core::io::error::Error",
+          "name": "Error",
+          "local": "Error"
+        },
+        {
+          "module": "types/rustc_structures",
+          "pkg": "compiler",
+          "source": "type:rustc_structures::limit::Limit",
+          "name": "Limit",
+          "local": "Limit"
+        },
+        {
+          "module": "sysroot-std/path",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-std::path::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::instance::Instance",
+          "name": "Instance",
+          "local": "Instance"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
         }
       ],
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
@@ -3881,6 +3969,7 @@
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
+      "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
       "./rustc_monomorphize/src/diagnostics.ts",
       "./rustc_privacy/src/diagnostics.ts",

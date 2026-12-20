@@ -35,6 +35,13 @@ export function parameterBlock(body:Row,params:string[],result:string,records:Ma
     return {code,type};
   }
   function read(row:Row):Value{
+    if(row[0]==="("&&groupEnd(row,0)===row.length){
+      const inner=row.slice(1,-1);
+      if(!inner.length)return {type:"undefined",code:"undefined"};
+      const fields=parts(inner,true).map(read);
+      if(fields.length===1&&inner.at(-1)!==",")return fields[0];
+      return {type:"readonly ["+fields.map(f=>f.type).join(", ")+"]",code:"["+fields.map(f=>f.code).join(", ")+"]"};
+    }
     const source=binding(row[0]);
     for(let i=1;i<row.length;i+=2){
       if(row[i]!=="."||!identifierToken(row[i+1]))throw SyntaxError("未支援的參數運算式 "+row[i]);
@@ -57,12 +64,6 @@ export function parameterBlock(body:Row,params:string[],result:string,records:Ma
       });
       return "{ "+entries.join(", ")+" }";
     }
-    if(row[0]==="("&&groupEnd(row,0)===row.length){
-      const items=parts(row.slice(1,-1)).map(read);
-      if(expected==="readonly ["+items.map(v=>v.type).join(", ")+"]")
-        return "["+items.map(v=>v.code).join(", ")+"]";
-      throw SyntaxError("tuple 回傳型別不符");
-    }
     const value=read(row);
     if(value.type!==expected)throw SyntaxError("參數型別不符 "+value.type+" / "+expected);
     return value.code;
@@ -79,6 +80,7 @@ export function parameterBlock(body:Row,params:string[],result:string,records:Ma
     }
     if(result==="void"){
       if(!row.length)return "{}";
+      if(["( )","( ) ;","return ( ) ;"].includes(row.join(" ")))return "{ return undefined; }";
       if(row[0]!=="*"||row[2]!=="="||row.at(-1)!==";")throw SyntaxError("未支援的可變借用敘述 "+row.slice(0,4).join(" "));
       const slot=binding(row[1]),value=read(row.slice(3,-1));
       if(slot.type!=="mut<"+value.type+">"&&!slot.type.startsWith("mut<"+value.type+", $"))

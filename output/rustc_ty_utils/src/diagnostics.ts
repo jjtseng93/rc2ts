@@ -7,7 +7,7 @@ import type { Variant, bool } from "@rc2ts/compat";
 
 // #[derive(Diagnostic)]
 // #[diag("overflow while checking whether `{$query_ty}` requires drop")]
-export interface NeedsDropOverflow<$tcx = unknown> {
+export interface NeedsDropOverflow<$tcx> {
     query_ty: Ty<$tcx>,
 }
 
@@ -92,14 +92,14 @@ export const GenericConstantTooComplexSub = {
 
 // #[derive(Diagnostic)]
 // #[diag("monomorphising SIMD type `{$ty}` with a non-primitive-scalar (integer/float/pointer) element type `{$e_ty}`")]
-export interface NonPrimitiveSimdType<$tcx = unknown> {
+export interface NonPrimitiveSimdType<$tcx> {
     ty: Ty<$tcx>,
     e_ty: Ty<$tcx>,
 }
 
 // #[derive(Diagnostic)]
 // #[diag("non-defining opaque type use in defining scope")]
-export interface DuplicateArg<$tcx = unknown> {
+export interface DuplicateArg<$tcx> {
     arg: GenericArg<$tcx>,
     // #[primary_span]
     // #[label("generic argument `{$arg}` used twice")]
@@ -110,7 +110,7 @@ export interface DuplicateArg<$tcx = unknown> {
 
 // #[derive(Diagnostic)]
 // #[diag("non-defining opaque type use in defining scope",code=E0792)]
-export interface NotParam<$tcx = unknown> {
+export interface NotParam<$tcx> {
     arg: GenericArg<$tcx>,
     // #[primary_span]
     // #[label("argument `{$arg}` is not a generic parameter")]

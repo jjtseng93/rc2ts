@@ -6994,7 +6994,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (!type && item.def.unitStruct) checkUnitProvider(item.def);
       return {name:[base,...suffix].filter(Boolean).join("."),staticArity,layout:item.def.layout,unitStruct:item.def.unitStruct,
-        recordParams:type && recordField ? recordParams(item,path.join("::")) : undefined,
+        recordParams:type && (recordField || def.recordRegions) ? recordParams(item,path.join("::")) : undefined,
         stringValue:!type && validString(item.def),binding};
     };
     resolveItems.isDerive=(name,nested,helper)=>{
@@ -7411,6 +7411,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       resolveItems.stringField=nested=>preludeIdentity(scopeAt(nested),"String","alloc::string::String");
       resolveItems.vectorField=nested=>preludeIdentity(scopeAt(nested),"Vec","alloc::vec::Vec");
+      resolveItems.boxedSlice=nested=>preludeIdentity(scopeAt(nested),"Box","alloc::boxed::Box");
       resolveItems.stringResult=nested=>{
         const scope=scopeAt(nested);
         return preludeIdentity(scope,"Result","core::result::Result") && preludeIdentity(scope,"String","alloc::string::String");
@@ -7825,7 +7826,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (ts===undefined) return;
       const provider=verifiedProvider(item,ts,name);
       const types=def.parameters??[];
-      const params=def.recordRegions.map(id=>"$"+id+(types.length?"":" = unknown"));
+      const params=def.recordRegions.map(id=>"$"+id);
       const header="export interface "+def.name+"<"+[...params,...types].join(", ")+"> {";
       if (!recordHeader(provider,header)) throw new SyntaxError("無法確認結構生命週期 "+name);
       return {regions:params.length,types:types.length};
@@ -7835,6 +7836,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const use=binding ?? scope.uses.find(u=>!u.glob && u.local===name);
       let item=use ? imported(scope,use) : lookup(scope,name,new Set());
       if (!item || !item.def.lifetimes) return false;
+      if (!regions.length && !item.def.recordRegions) return false;
       if (item.def.owner.crate.sourceRoot!==root) return standardCrate(item.def.owner.crate) || packageRoots.has(item.def.owner.crate.sourceRoot);
       const def=item.def;
       // lookup rebinds a glob to its consumer. Check the actual export chain.

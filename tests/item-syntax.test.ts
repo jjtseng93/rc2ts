@@ -8,7 +8,7 @@ import {functionHeader,parameter,parts} from "../src/item-syntax";
 import {scalarSignature} from "../src/scalar-block";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
-import {mkdtempSync,rmSync} from "node:fs";
+import {existsSync,mkdtempSync,rmSync} from "node:fs";
 import {translate} from "../src/translate";
 import {moduleIndex} from "../src/modules";
 
@@ -222,6 +222,70 @@ test("generic bindings are scoped and unresolved bounds, fields and values are r
     "pub fn f<T,U>(out:&mut T,val:U){*out=val;}", "pub struct Empty<T>{ value:bool }",
     "pub struct R<'a,T>{ x:&'b T }", "pub struct R<'a,T>{ x:T }"
   ])expect(()=>translate(row)).toThrow();
+});
+
+test("unit, grouping, singleton and nested tuples keep their distinct types and values",async()=>{
+  const input=`
+    pub type Ignored = Option<()>;
+    pub type Row<T> = (T,);
+    pub type Cell<T> = (T);
+    pub fn grouped<T>(x:T)->(T){(x)}
+    pub fn nested<T,U>(x:T,y:U)->((T,), ((), U)) { ((x,), ((), y)) }
+    pub fn done<T>(x:T)->(){ () }
+  `;
+  const ts=translate(input);
+  expect(ts).toContain("Ignored = Option<undefined>");
+  expect(ts).toContain("Row<T> = readonly [T]");
+  expect(ts).toContain("Cell<T> = T");
+  expect(ts).toContain("readonly [readonly [T], readonly [undefined, U]]");
+  const tmp=mkdtempSync(join(tmpdir(),"rc2ts-tuples-"));
+  try{
+    const path=join(tmp,"lib.ts");
+    await Bun.write(path,ts);
+    const lib=await import(path);
+    expect(lib.grouped("🪴")).toBe("🪴");
+    expect(lib.nested("葉子🍃",4)).toEqual([["葉子🍃"],[undefined,4]]);
+    expect(lib.done(42)).toBeUndefined();
+  }finally{rmSync(tmp,{recursive:true,force:true});}
+  for(const bad of ["(x)","()","(x,x)","(x,,)"])
+    expect(()=>translate("pub fn single<T>(x:T)->(T,){"+bad+"}")).toThrow();
+});
+
+test("fixed lengths survive nesting and references without treating unsized values as arrays",()=>{
+  const ts=translate(`
+    pub type Empty<T> = [T; 0];
+    pub type Grid<T> = [[T; 0x10]; 2usize];
+    pub type Block<'a,T> = &'a [(T, ()); 3];
+    pub type Words<'a> = &'a [(&'a str, i32)];
+    pub struct Data { source: [u8; 1_024], index: (i32, i16) }
+    pub fn same<T>(data:[T; 3]) -> [T;3] { data }
+  `);
+  expect(ts).toContain("Empty<T> = Fixed<T, 0>");
+  expect(ts).toContain("Grid<T> = Fixed<Fixed<T, 0x10>, 2>");
+  expect(ts).toContain("Block<$a, T> = ref<Fixed<readonly [T, undefined], 3>, $a>");
+  expect(ts).toContain("Words<$a> = ref<readonly (readonly [str<$a>, i32])[], $a>");
+  expect(ts).toContain("source: Fixed<u8, 1_024>");
+  expect(ts).toContain("index: readonly [i32, i16]");
+  expect(ts).toContain("same<T>(data: Fixed<T, 3>): Fixed<T, 3>");
+  for(const type of ["[T]","[T; 3u32]","[T; -1]","[T; 1 + 2]","[T; 9007199254740993]","[T; N]","[Missing; 2]"])
+    expect(()=>translate("pub type Bad<T> = "+type+";")).toThrow();
+  expect(()=>translate("pub type Bad<Fixed> = [Fixed; 2];")).toThrow("衝突");
+  expect(()=>translate("pub type Bad<'a,T> = &'b [T; 1];")).toThrow("生命週期");
+});
+
+test.skipIf(!existsSync("../rust/library/std/src/prelude/mod.rs"))("boxed slices require the standard Box in the current prelude",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-boxed-"));
+  try{
+    const src=join(dir,"crate"),dest=join(dir,"ts"),file=join(src,"src/lib.rs");
+    await Bun.write(join(src,"Cargo.toml"),'[package]\nname="fixture"\nedition="2024"');
+    const source="pub type Collection<T> = Box<[(T,())]>;";
+    await Bun.write(file,source);
+    const index=moduleIndex(src,dest,hostCfg(),new Map(),"../rust/library"),target=index.target(file);
+    const emit=(rs:string)=>translate(rs,target,index.resolver(file,target,()=>undefined,true));
+    expect(emit(source)).toContain("Collection<T> = Box<readonly (readonly [T, undefined])[]>");
+    expect(()=>emit(source.replace("<T>","<Box,T>"))).toThrow();
+    expect(()=>emit("pub struct Box; "+source)).toThrow();
+  }finally{rmSync(dir,{recursive:true,force:true});}
 });
 
 test("metadata stays inert, while active procedural and ABI attributes cannot silently disappear",()=>{

@@ -7,7 +7,7 @@ import type { u64, str, Vec, bool } from "@rc2ts/compat";
 
 // #[derive(Diagnostic)]
 // #[diag("reached the recursion limit while instantiating `{$instance}`")]
-export interface RecursionLimit<$tcx = unknown> {
+export interface RecursionLimit<$tcx> {
     // #[primary_span]
     span: Span,
     instance: Instance<$tcx>,
@@ -83,7 +83,7 @@ export interface OffloadItemResolveError {
 
 // #[derive(Diagnostic)]
 // #[diag("the above error was encountered while instantiating `{$kind} {$instance}`")]
-export interface EncounteredErrorWhileInstantiating<$tcx = unknown> {
+export interface EncounteredErrorWhileInstantiating<$tcx> {
     // #[primary_span]
     span: Span,
     kind: string,
@@ -115,7 +115,7 @@ export class StartNotFound {}
 //         *[false] SIMD
 //     } vector registers under the \"{$abi}\" ABI")]
 // #[help("consider enabling the missing target feature globally (`-C target-feature=+{$required_feature}`) or locally (`#[target_feature(enable=\"{$required_feature}\")]`)")]
-export interface AbiErrorDisabledVectorType<$a = unknown> {
+export interface AbiErrorDisabledVectorType<$a> {
     // #[primary_span]
     // #[label("function {$is_call ->
 //         [true] called
@@ -137,7 +137,7 @@ export interface AbiErrorDisabledVectorType<$a = unknown> {
 //         *[false] definition
 //     } uses unsized type `{$ty}` which is not supported with the chosen ABI")]
 // #[help("only rustic ABIs support unsized parameters")]
-export interface AbiErrorUnsupportedUnsizedParameter<$a = unknown> {
+export interface AbiErrorUnsupportedUnsizedParameter<$a> {
     // #[primary_span]
     // #[label("function {$is_call ->
 //             [true] called
@@ -154,7 +154,7 @@ export interface AbiErrorUnsupportedUnsizedParameter<$a = unknown> {
 //         [true] call
 //         *[false] definition
 //     } uses SIMD vector type `{$ty}` which is not currently supported with the chosen ABI")]
-export interface AbiErrorUnsupportedVectorType<$a = unknown> {
+export interface AbiErrorUnsupportedVectorType<$a> {
     // #[primary_span]
     // #[label("function {$is_call ->
 //             [true] called
@@ -175,7 +175,7 @@ export interface AbiErrorUnsupportedVectorType<$a = unknown> {
 //     *[false] {\"\"}
 // }")]
 // #[help("consider enabling it globally (`-C target-feature=+{$required_feature}`) or locally (`#[target_feature(enable=\"{$required_feature}\")]`)")]
-export interface AbiRequiredTargetFeature<$a = unknown> {
+export interface AbiRequiredTargetFeature<$a> {
     // #[primary_span]
     // #[label("function {$is_call ->
 //             [true] called
@@ -191,7 +191,7 @@ export interface AbiRequiredTargetFeature<$a = unknown> {
 // #[derive(Diagnostic)]
 // #[diag("static initializer forms a cycle involving `{$head}`")]
 // #[note("cyclic static initializers are not supported for target `{$target}`")]
-export interface StaticInitializerCyclic<$a = unknown> {
+export interface StaticInitializerCyclic<$a> {
     // #[primary_span]
     span: Span,
     // #[label("part of this cycle")]
