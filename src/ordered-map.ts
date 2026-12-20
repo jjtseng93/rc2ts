@@ -1,0 +1,78 @@
+// Native storage for Rust's ordered maps with derived enum ordering.
+// Payloads here contain one or two unit enums with numeric discriminants.
+type Tag={readonly tag:number;readonly v0:number;readonly v1?:number};
+type Key=number|string|bigint|boolean|Tag;
+
+function compare(a:Key,b:Key):number{
+  if(a===b)return 0;
+  if(typeof a==="string"&&typeof b==="string"){
+    // JS compares UTF-16 code units. Rust compares the UTF-8 representation.
+    return Buffer.compare(Buffer.from(a),Buffer.from(b));
+  }
+  if(typeof a==="bigint"&&typeof b==="bigint"||typeof a==="boolean"&&typeof b==="boolean")
+    return a<b?-1:1;
+  if(typeof a==="number"&&typeof b==="number")return a-b;
+  if((typeof a!=="number"&&typeof a!=="object")||(typeof b!=="number"&&typeof b!=="object"))
+    throw TypeError("incompatible ordered keys");
+  const [aTag,a0,a1]=parts(a),[bTag,b0,b1]=parts(b);
+  return Number(aTag)-Number(bTag)||Number(a0)-Number(b0)||Number(a1)-Number(b1);
+}
+function parts(key:number|Tag):[number,number,number]{
+  if(typeof key==="number")return [key,0,0];
+  return [key.tag,key.v0,key.v1??0];
+}
+
+// Borrow an existing vector. Repeated entry calls must observe prior
+// appends, including when the caller constructed a fresh, equal enum key.
+class VectorEntry<K extends Key,T>{
+  constructor(readonly map:BTreeMap<K,T[]>,readonly key:K){}
+  or_default(){
+    let value=this.map.get(this.key);
+    if(value===undefined){value=[];this.map.set(this.key,value);}
+    const vector=value;
+    return {value:vector,extend(items:readonly T[]){
+      for(const item of items)vector.push(item);
+    }};
+  }
+}
+
+export class BTreeMap<K extends Key,V>{
+  private readonly storage=new Map<K,V>();
+  static new<K extends Key,V>():BTreeMap<K,V>{return new BTreeMap<K,V>();}
+  static collect<K extends number,V>(entries:readonly [K,V][]):BTreeMap<K,V>{
+    const values=new Map<K,V>(entries),tree=new BTreeMap<K,V>();
+    const keys=[...values.keys()];
+    keys.sort((a,b)=>a-b);
+    for(const key of keys)tree.storage.set(key,values.get(key)!);
+    return tree;
+  }
+  entry<T>(this:BTreeMap<K,T[]>,key:K){return new VectorEntry(this,key);}
+  // The supported enum tables have few variants. Keep the insertion order
+  // sorted, so iteration can use the native iterators without allocations.
+  private key(input:K){
+    if(typeof input==="object")for(const k of this.storage.keys())if(compare(k,input)===0)return k;
+    return input;
+  }
+  get size(){return this.storage.size;}
+  get(key:K){return this.storage.get(this.key(key));}
+  has(key:K){return this.storage.has(this.key(key));}
+  delete(key:K){return this.storage.delete(this.key(key));}
+  clear(){this.storage.clear();}
+  set(input:K,value:V){
+    const key=this.key(input);
+    if(this.storage.has(key)){this.storage.set(key,value);return this;}
+    const after:K[]=[];
+    for(const k of this.storage.keys())if(compare(k,key)>0)after.push(k);
+    this.storage.set(key,value);
+    for(const k of after){
+      const old=this.storage.get(k)!;
+      this.storage.delete(k);
+      this.storage.set(k,old);
+    }
+    return this;
+  }
+  keys(){return this.storage.keys();}
+  values(){return this.storage.values();}
+  entries(){return this.storage.entries();}
+  [Symbol.iterator](){return this.storage[Symbol.iterator]();}
+}

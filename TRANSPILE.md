@@ -5356,3 +5356,11 @@ ARM64 整樹重掃有 377 份的首個錯誤改變，完整檔案及分數不變
 [Linux GNU](output/rustc_target/src/spec/base/linux_gnu.ts) 保留原本的條件分支和 `LinkSelfContainedDefault.with_linker()`。建置時只讀取明示的 `--macro-env`，空字串仍是有值。未設定時原始分 60.78%，設定 `CFG_DEFAULT_LINKER_SELF_CONTAINED_LLD_CC=1` 時 60.49%。兩份呼叫程式與投影各 0 causes，JIT 和原生輸出逐位元組相同，分別選到 `Lld.No` 和 `Lld.Yes`。額外在呼叫程式中加入兩次 `Bun.deepEquals` 比較物件的實驗得到 3 causes，直接輸出再於外部比對則為 0。
 
 兩種目標設定各有 **246 份**整檔通過，增加 1 份基底與 25 份目標設定。245 份原始分達標，1 份使用已核准的對照分。4 份相似度不足，4 份 cfg 未啟用，2,023 份未支援。新增的未啟用檔案是 Cranelift 的 `raw-dylib.rs`，因為程式本體限於 Windows。兩種設定通過的檔名、分數及 AOT 結果相同，PRoot 產物與原生掃描的 362 份 TS 及宣告一致。
+
+### 有資料的列舉作為有序表的鍵
+
+Rust 每次建構相同的列舉值，查找都應得到同一筆資料。JS 的 `Map` 用物件身分做查找，直接用兩次建構的物件會得到兩筆。[原生相容層](src/ordered-map.ts) 用判別值和欄位順序比對，保留向量的身分，讓 `entry(key).or_default().extend(...)` 可以連續追加。字串依 UTF-8 位元組排序，涵蓋 emoji、私用區字元和組合字元。數字鍵批次收集仍先合併重複鍵，再排序。
+
+目前有資料的鍵限於一或兩個無資料列舉欄位的 tuple 變體。查找這類鍵採線性比對，適合變體數少的表。建立空表只驗證型別能表示，新增 entry 時還要檢查各層的衍生 `Ord`。自訂比較、具名欄位、巢狀資料和更長的 tuple 尚未實作。相容層採 Bun 的 Map 及 Buffer API，呼叫端照常檢查相似度。
+
+[鍵與型別測試](tests/records.test.ts) 通過，包含不同物件重建相同鍵、覆寫與刪除、向量身分和不支援的型別。[混合鍵測試](tests/records-aot.ts) 及翻譯後的入口各自 Native AOT 皆為 0 causes。這一步補齊容器行為，未增加完整翻譯的檔案數。

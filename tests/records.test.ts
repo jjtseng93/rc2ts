@@ -1,4 +1,4 @@
-import {RecordSchema} from "../src/record-schema";
+import {orderedKey,RecordSchema} from "../src/record-schema";
 import {projections} from "../src/record-projection";
 import {similarity,SimilarityError} from "../src/similarity";
 import {mkdtempSync,rmSync} from "node:fs";
@@ -264,4 +264,50 @@ test("Linux GNU defaults call the projected payload constructor only for a suppl
   expect(opts().linker_flavor).toEqual(LinkerFlavor.Gnu(Cc.Yes,Lld.No));
   expect(LinkSelfContainedDefault.with_linker()).toEqual(LinkSelfContainedDefault.WithComponents(LinkSelfContainedComponents.LINKER));
   expect(target().llvm_target).toBe("aarch64-unknown-linux-gnu");
+});
+
+test("ordered keys compare enum payloads and UTF-8, keep vector identity and isolate independent maps",async()=>{
+  const {LinkerFlavor,Cc,Lld}=await import(join(import.meta.dir,"../output/rustc_target/src/spec/mod.Target.ts"));
+  const values=BTreeMap.new<import("../output/rustc_target/src/spec/mod.Target").LinkerFlavor,string[]>();
+  const key=LinkerFlavor.Gnu(Cc.Yes,Lld.No);
+  values.set(LinkerFlavor.Bpf,["後"]);
+  values.entry(key).or_default().extend(["first"]);
+  values.set(LinkerFlavor.Gnu(Cc.Yes,Lld.Yes),["前"]);
+  values.set(LinkerFlavor.Gnu(Cc.No,Lld.No),["另一組"]);
+  const borrowed=values.entry(LinkerFlavor.Gnu(Cc.Yes,Lld.No)).or_default();
+  borrowed.extend(["📄"]);
+  expect(values.size).toBe(4);
+  expect(values.get(LinkerFlavor.Gnu(Cc.Yes,Lld.No))).toBe(borrowed.value);
+  expect([...values.values()]).toEqual([["前"],["first","📄"],["另一組"],["後"]]);
+  expect(values.has(LinkerFlavor.Gnu(Cc.Yes,Lld.No))).toBeTrue();
+  values.set(LinkerFlavor.Gnu(Cc.Yes,Lld.No),["更新"]);
+  expect(values.get(key)).toEqual(["更新"]);
+  expect(values.delete(LinkerFlavor.Gnu(Cc.Yes,Lld.No))).toBeTrue();
+  expect(values.get(key)).toBeUndefined();
+  const names=BTreeMap.new<string,number>();
+  const input=["🦀","\uE000","中","a","👩🏿‍🔬","e\u0301","é"];
+  for(let i=0;i<input.length;i++)names.set(input[i],i);
+  expect([...names.keys()]).toEqual(["a","e\u0301","é","中","\uE000","👩🏿‍🔬","🦀"]);
+  expect([...BTreeMap.new<number,string>().set(9,"a").set(10,"b").set(1,"c").keys()]).toEqual([1,9,10]);
+});
+
+test("ordered entries require representable keys and derived ordering of every component",async()=>{
+  const lib=`use std::collections::BTreeMap;
+    #[derive(Ord)] enum Flag { On, Off }
+    enum Custom { On, Off }
+    #[derive(Ord)] enum Pair { All, Some(Flag, Flag) }
+    #[derive(Ord)] enum Other { Some(Custom) }
+    #[derive(Ord)] enum Named { Some { first: Flag } }
+    #[derive(Ord)] enum Nested { Some(Pair) }
+    #[derive(Ord)] enum Long { Some(Flag, Flag, Flag) }
+    #[derive(Ord)] enum Scalar { Some(u32) }`;
+  await indexed(lib,{},async(m,path)=>{
+    const file=path("lib"),schema=new RecordSchema();
+    const {scope}=m.resolver(file,m.target(file),()=>undefined,true).recordIndex!();
+    const key=(name:string)=>schema.type(scope,rustTokens("BTreeMap<"+name+", u16>")).args[0];
+    expect(orderedKey(key("Pair"),true)).toBeTrue();
+    expect(orderedKey(key("Other"),true)).toBeFalse();
+    expect(orderedKey(key("Custom"),true)).toBeFalse();
+    for(const name of ["Named","Nested","Long","Scalar"])expect(()=>key(name)).toThrow("unsupported ordered key");
+  });
 });

@@ -44,6 +44,27 @@ export function sameType(a:Ref,b:Ref):boolean{
   return (x.def||y.def?x.def===y.def:x.name===y.name)&&x.args.length===y.args.length&&
     x.args.every((p,i)=>sameType(p,y.args[i]));
 }
+export function derives(def:Definition,trait:string){
+  return def.decl?.attrs.some(a=>a[0]==="derive"&&a[1]==="("&&a.at(-1)===")"&&
+    parts(a.slice(2,-1)).some(p=>p.length===1&&p[0]===trait))??false;
+}
+// The native map can represent a typed empty map without Ord. Entry
+// operations additionally need proof of the default discriminant order.
+export function orderedKey(type:Ref,requireOrd=false):boolean{
+  const t=underlying(type);
+  if(!t.def)return scalar.test(t.name)||t.name==="Cow"&&sameType(t.args[0],ref("str"));
+  const def=t.def;
+  if(!def.choices||requireOrd&&!derives(def,"Ord"))return false;
+  for(const item of def.choices.values()){
+    if(item.fields||item.tuple&&(!item.args.length||item.args.length>2))return false;
+    for(const arg of item.args){
+      const nested=underlying(arg).def;
+      if(!nested?.choices||[...nested.choices.values()].some(v=>v.fields||v.tuple)||
+          requireOrd&&!derives(nested,"Ord"))return false;
+    }
+  }
+  return true;
+}
 function aliasArgs(row:Row,start:number){
   if(row[start]!=="<")return {args:[],end:start};
   const end=close(row,start)+1;
@@ -106,6 +127,7 @@ export class RecordSchema{
     const args=app.args.map(p=>this.type(owner,p,params));
     if(native){
       if(args.length!==(native==="BTreeMap"?2:1))throw SyntaxError("incorrect type arity "+name);
+      if(native==="BTreeMap"&&!orderedKey(args[0]))throw SyntaxError("unsupported ordered key "+typeText(args[0]));
       return ref(native,args);
     }
     if(!b?.owner.local)throw SyntaxError("unresolved record type "+owner.id+" "+path.join("::"));
