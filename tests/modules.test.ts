@@ -14527,7 +14527,7 @@ test("unexpanded macro inputs cannot supply block globs or bypass item checks",(
     const rust=readFileSync(path,"utf8");
     // Validate pub(super) against the real parent before reaching the macro.
     expect(()=>translate(rust,dest,index.resolver(path,dest,()=>undefined)))
-      .toThrow(/預期 fn|預期公開項目|需要同模組已宣告的 struct|需要匯入父 trait/);
+      .toThrow(/預期 fn|尚未支援的項目巨集|需要同模組已宣告的 struct|需要匯入父 trait/);
   }
   const macro="macro_rules! imports { () => { use Direction::*; pub fn side_effect() {} }; }";
   expect(()=>translate(macro+" imports!(); pub enum Direction { East, West }")).toThrow();

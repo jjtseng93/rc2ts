@@ -12,6 +12,23 @@ import {mkdtempSync,rmSync} from "node:fs";
 import {translate} from "../src/translate";
 import {moduleIndex} from "../src/modules";
 
+test("comments after derives stay attached to the declaration and preserve UTF-8",()=>{
+  const text="#[derive(Clone)]\n// 🦀 說明\n#[derive(Debug)]\n/// 文字\npub enum Visible { Left, Right }";
+  expect(translate(text)).toContain("// #[derive(Clone)]\n// 🦀 說明\n// #[derive(Debug)]\n/// 文字\nexport enum Visible");
+});
+
+test("untranslated items identify macro calls and definitions independently of visibility",()=>{
+  for(const [source,reason] of [
+    ["macro_rules! make { ($arg:tt) => { fn f() {} } }","項目巨集定義 macro_rules!"],
+    ["pub macro make() {}","項目巨集定義 macro"],
+    ["declare_lint! { pub LEFT, Warn, \"🦀\" }","項目巨集呼叫 declare_lint!"],
+    ["crate::規則::r#type! { pub struct A; }","項目巨集呼叫 crate::規則::r#type!"],
+    ["::a::b!(42);","項目巨集呼叫 ::a::b!"],
+    ["unsafe extern \"C\" { fn f(); }","項目 unsafe extern"],
+    ["unsafe impl T for A {}","項目 unsafe impl"],
+  ])expect(()=>translate(source)).toThrow(reason);
+});
+
 test("module and program signatures agree on nested types, lifetime parameters and where boundaries",()=>{
   const input=`fn 選擇<'a,T,const N: usize>(
       mut 值: &'a [Pair<T, T>; N], f: fn(T, T) -> T,

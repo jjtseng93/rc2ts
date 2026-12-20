@@ -6,6 +6,37 @@ import {groupEnd,identifierName,identifierToken,tsName} from "./rust";
 export type Row=string[];
 type Groups={body(id:string):Row};
 
+// Do not infer a missing 'pub' from an unhandled item. In particular the
+// visibility of an item produced by a macro is part of its expansion.
+export function unsupportedItem(row:Row,start:number){
+  let i=start;
+  function token(){
+    while(row[i]?.startsWith("//"))i++;
+    return row[i];
+  }
+  const first=token();
+  if(first==="macro")return SyntaxError("尚未支援的項目巨集定義 macro");
+  if(first==="unsafe"||first==="extern"){
+    i++;
+    const kind=first==="unsafe"&&["extern","impl","trait","fn"].includes(token())?"unsafe "+token():first;
+    return SyntaxError("尚未支援的項目 "+kind);
+  }
+  const path:string[]=[];
+  if(first==="::"){path.push("");i++;}
+  while(identifierToken(token())){
+    path.push(row[i++]);
+    if(token()==="!"){
+      i++;
+      if(path.length===1&&first==="macro_rules"&&identifierToken(token()))
+        return SyntaxError("尚未支援的項目巨集定義 macro_rules!");
+      return SyntaxError("尚未支援的項目巨集呼叫 "+path.join("::")+"!");
+    }
+    if(token()!=="::")break;
+    i++;
+  }
+  return SyntaxError("尚未支援的項目開頭 "+(first??"EOF"));
+}
+
 function next(row:Row,i:number){
   return ["(","[","{"].includes(row[i])?groupEnd(row,i):i+1;
 }

@@ -2,7 +2,7 @@ import {recordModule} from "./record-modules";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
 import {instantiateFields,parameterBlock,type RecordInstance} from "./generic-functions";
-import {functionHeader,genericBindings,parametersAt} from "./item-syntax";
+import {functionHeader,genericBindings,parametersAt,unsupportedItem} from "./item-syntax";
 import {argumentCall,argumentPrelude} from "./argument-prelude";
 import { turbofish } from "./associated-functions";
 import { markerPlan } from "./marker-trait";
@@ -5280,7 +5280,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         expect(")");
         expect("]");
         (directives.helperDerives??=new Set()).add(owner);
-        docs.push(helperComment(start));
+        docs.push(helperComment(start),...comments(""));
         continue;
       }
       if(peek()!=="derive")throw attributeError(tokens.slice(pos,groupEnd(tokens,pos-1)-1));
@@ -5300,7 +5300,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       } while (take(","));
       expect(")");
       expect("]");
-      docs.push(`// #[derive(${traits.join(", ")})]`);
+      docs.push(`// #[derive(${traits.join(", ")})]`,...comments(""));
     }
     if (peek()==="static" && stringItemEnd(tokens,pos)) {
       pos++;
@@ -5416,8 +5416,6 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       continue;
     }
     const access=itemVisibility();
-    if(!access&&!["struct","enum","type","trait","static"].includes(peek()))
-      throw new SyntaxError("預期公開項目");
     const local=!access||access==="self"||access==="in self";
     if(local)localDeclarations.add(tokens[pos+1]);
     let item: string;
@@ -5465,7 +5463,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     else if (take("static")) item = staticItem();
     else if (take("const")) item = constItem();
     else if (take("fn")) item = functionItem();
-    else throw new SyntaxError("目前僅支援 pub enum、pub struct、pub const 或 pub fn");
+    else throw unsupportedItem(tokens,pos);
     items.push([...docs,local?item.replace(/^export /gm,""):item].join("\n"));
   }
   if (parent && nested.length===1 && slotFunctions===items.length && slotEnums.size &&
