@@ -416,6 +416,10 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 執行 `bun test tests/records-traits.test.ts tests/records-attributes.test.ts`。第一組測試以單元結構檢查 trait 常數、預設值和型別錯誤。第二組直接從 Rust 的列舉宣告與原始規則清單讀取預期結果，逐筆核對變體標籤、布林值及順序。每個局部定義都連同必要的匯入計算相似度，測試也會實際編譯[呼叫端](tests/records-attributes-aot.ts)並比對 JIT 和 Native AOT 輸出。
 
+### 核對上游建置腳本與 C 入口的程式行為
+
+執行 `bun test tests/records-runtime.test.ts tests/records-c.test.ts`。腳本測試在程式啟動時分別設定空值、一般值或移除環境變數，核對成功及失敗時的輸出。C 入口測試讀取上游測試註解的 `stdout`，比對 JIT 與 Native AOT 的結果，另外測試入口參數、整數截斷和外部函式的來源。這些程式只用來衡量整樹 RS → TS 翻譯，不列入 LLVM 後端或快速開始的範例清單。
+
 ### 檢查 HIR
 
 直接讀取單一 Rust 檔案並檢查 HIR，可執行以下指令。

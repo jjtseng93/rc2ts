@@ -5,6 +5,7 @@ import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
 import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude} from "./argument-prelude";
 import {decodeRustString} from "./unescape";
 import type {ProgramRuntime} from "./program-args";
+import type {CEntry} from "./c-entry";
 
 const indent=(s:string)=>s.split("\n").map(l=>"    "+l).join("\n");
 const braces=(lines:string[])=>"{\n"+indent(lines.join("\n"))+"\n}";
@@ -31,7 +32,7 @@ export class SourceProgram extends SourceItems{
 
   private self="self";
   private outputs:string[]=[];
-  constructor(g:Groups,readonly runtime:ProgramRuntime,private readonly entry=true){
+  constructor(g:Groups,readonly runtime:ProgramRuntime,private readonly entry=true,private readonly host?:CEntry){
     super(g);
   }
   // Only locals whose addresses are taken need shared mutable storage.
@@ -50,6 +51,18 @@ export class SourceProgram extends SourceItems{
   private type(row:Row):string{
     if(!row.length)return "void";
     const t=row[0];
+    if(t==="*"&&this.host)return this.host.pointer(row);
+    if(this.host&&t==="&")throw SyntaxError("unverified reference parameter");
+    if(t==="fn"&&row[1]?.startsWith("(")){
+      if(row.length>2&&row[2]!=="->")throw SyntaxError("unsupported function pointer type");
+      const args=parts(this.g.body(row[1])).map((p,i)=>{
+        const named=parameter(p);
+        return (named?ident(named.name):"arg"+i)+": "+this.type(named?.type??p);
+      });
+      return "("+args.join(", ")+") => "+this.type(row.slice(3));
+    }
+    if(t.startsWith("(")&&row.length===1)
+      return "["+parts(this.g.body(t)).map(p=>this.type(p)).join(", ")+"]";
     if(t==="&"||t==="dyn"||t==="mut"||t.startsWith("'"))return this.type(row.slice(1));
     if(t.startsWith("[")){
       const [element,count]=split(this.g.body(t),";");
@@ -57,7 +70,7 @@ export class SourceProgram extends SourceItems{
     }
     if(/^\d+$/.test(t))return t;
     if(t==="bool")return "boolean";
-    if(t==="usize")return "number";
+    if(t==="usize"&&!this.host)return "number";
     if(/^[iu](8|16|32|64|128|size)$/.test(t))this.numbers.add(t);
     if(t==="Self"&&row[1]==="::")return ident(row[2]);
     if(row[1]==="<")return ident(t)+"<"+parts(row.slice(2,-1)).map(p=>this.type(p)).join(", ")+">";
@@ -102,6 +115,17 @@ export class SourceProgram extends SourceItems{
   }
   private expr(s:Scope,row:Row):string{
     if(!row.length)return "";
+    if(this.host&&row[1]==="::"&&!s.vars.has(row[0])){
+      const output=this.host.call(row,s.unsafe,arg=>this.expr(s,arg));
+      if(output)return output;
+    }
+    if(this.host&&row.at(-2)==="as"){
+      const arg=row.slice(0,-2);
+      const from=arg.length===1?s.vars.get(arg[0])?.type:
+        arg.length===2&&arg[1].startsWith("(")?this.functions.get(arg[0])?.result[0]:undefined;
+      if(!from)throw SyntaxError("unknown type of cast operand");
+      return this.host.integer(this.expr(s,arg),from,row.at(-1)!);
+    }
     if(row[0]==="println"&&row[1]==="!")return this.print(s,row[2]);
     if(row[0]==="match")return this.match(s,row);
     const out:string[]=[];
@@ -117,7 +141,9 @@ export class SourceProgram extends SourceItems{
       }else if(reader){
         const args=parts(this.g.body(row[++i])).map(p=>this.expr(s,p));
         out.push(argumentCall(reader.result,args[0],args[1]));
-      }else if(t==="&"){
+      }else if(t==="as")throw SyntaxError("unsupported cast");
+      else if(t==="&"){
+        if(this.host)throw SyntaxError("unverified borrow");
         if(next==="mut")i++;
       }else if(t==="*"&&(!prev||["=","+=","-=","+","-","*","/"].includes(prev))){
         const ptr=s.vars.get(next);
@@ -125,7 +151,7 @@ export class SourceProgram extends SourceItems{
           if(ptr.raw&&!s.unsafe)throw SyntaxError("E0133 unsafe raw pointer");
           if(!ptr.mutable&&row[i+2]==="=")throw SyntaxError("E0594 shared reference");
           out.push(ident(next)+".value");i++;
-        }
+        }else if(this.host)throw SyntaxError("unverified dereference");
       }else if(["=","+","-","*","/","%","+=","-=","<",">","==","!=","<=",">="].includes(t)){
         out.push(" "+t+" ");
       }else if(t.startsWith("(")||t.startsWith("[")){
@@ -150,7 +176,11 @@ export class SourceProgram extends SourceItems{
         out.push(call.code);i=call.end;
       }else if(next?.startsWith("(")&&this.functions.has(t)){
         out.push(this.call(s,t,next,[]));i++;
-      }else out.push(this.name(s,t));
+      }else{
+        if(this.host&&!s.vars.has(t)&&!this.functions.has(t)&&t!=="true"&&t!=="false")
+          throw SyntaxError("unknown value "+t);
+        out.push(this.name(s,t));
+      }
     }
     return out.join("");
   }
@@ -190,6 +220,7 @@ export class SourceProgram extends SourceItems{
     const annotation=stmt[at+1]===":"?stmt.slice(at+2,eq):[];
     const local:Local={type:annotation[0]??"",mutable};
     let prefix="let "+ident(name),init:string;
+    if(annotation[0]?.startsWith("("))prefix+=": "+this.type(annotation);
     if(["|","||","move"].includes(head))init=this.closure(s,name,rhs,lines);
     else if(head==="&"&&!rhs.at(-1)?.startsWith("[")){
       const target=rhs.at(-1)!;
@@ -222,10 +253,11 @@ export class SourceProgram extends SourceItems{
     const lines:string[]=[],drops:string[]=[];
     for(let i=0;i<row.length;){
       const t=row[i];
+      if(t.startsWith("//")){lines.push(t);i++;continue;}
       if(t===";"){i++;continue;}
       if(t.startsWith("{")||t==="unsafe"){
         const child=new Scope(s);
-        if(t==="unsafe"){child.unsafe=true;i++;}
+        if(t==="unsafe"){child.unsafe=true;i++;if(this.host)lines.push("// unsafe");}
         lines.push(this.block(child,this.g.body(row[i++])));
         continue;
       }
@@ -269,7 +301,8 @@ export class SourceProgram extends SourceItems{
             if(!this.defs.get(owner.type)!.fields.has(stmt[2]))throw SyntaxError("E0609 unknown field "+stmt[2]);
           }
         }
-        lines.push((tail&&end<0?"return ":"")+this.expr(s,stmt)+";");
+        if(t==="return")lines.push("return"+(stmt.length>1?" "+this.expr(s,stmt.slice(1)):"")+";");
+        else lines.push((tail&&end<0?"return ":"")+this.expr(s,stmt)+";");
       }
       i=end<0?row.length:end+1;
     }
@@ -283,6 +316,7 @@ export class SourceProgram extends SourceItems{
     const fn=this.functions.get(name)!;
     if(explicit.length&&explicit.length!==fn.generics.length)throw SyntaxError("E0107");
     const args=parts(this.g.body(group));
+    if(this.host&&args.length!==fn.params.length)throw SyntaxError("E0061 "+name);
     args.forEach((arg,i)=>{
       const p=fn.params[i];
       if(p?.includes("dyn")){
@@ -642,7 +676,7 @@ export class SourceProgram extends SourceItems{
         this.outputs[start]="export "+this.outputs[start];
     }
     if(this.layouts.size)this.outputs.splice(firstFunction??0,0,this.memoryTable());
-    const aliases=Array.from(this.numbers,k=>"type "+k+" = number;").join("\n");
+    const aliases=this.host?.imports(this.numbers)??Array.from(this.numbers,k=>"type "+k+" = number;").join("\n");
     return [
       aliases,
       this.runtime.readers.size?argumentPrelude:"",
@@ -650,7 +684,7 @@ export class SourceProgram extends SourceItems{
       this.printing?printPrelude:"",
       this.layouts.size?memPrelude:"",
       ...this.outputs,
-      this.entry?"main();":""
+      this.entry?(this.host?.start()??"main();"):""
     ].filter(Boolean).join("\n\n")+"\n";
   }
 }

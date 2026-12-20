@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 438／2,277 檔通過，其中 437 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 441／2,277 檔通過，其中 440 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 438 份（19.24%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 388 份包含 `rustc_target` 380 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 441 份（19.37%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 391 份包含 `rustc_target` 380 份、`rustc_codegen_gcc` 3 份、`rustc_feature` 3 份、`rustc_middle` 3 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4624,6 +4624,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 跨模組的關聯常數、列舉建構式與函式指標 | 1 | 436 |
 | 固定長度陣列常數和巢狀清單 | 1 | 437 |
 | 環境變數查詢與格式化 panic 巨集 | 1 | 438 |
+| C 入口、結構和 tuple 的整數轉型 | 3 | 441 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -5608,3 +5609,23 @@ ARM64、x64 各有 438／2,277 份完整翻譯，其中 437 份原始分達標�
 **索引已補齊**　原本只能判斷函式是否位於外部區塊，探索階段會去掉 `#[link]` 和符號改名。`cfg_attr` 選定後，索引現保留連結屬性、ABI 和個別函式宣告。重新匯出、別名或萬用匯入都追到同一個宣告。含有 Rust 本體的 `extern "C" fn` 仍是普通函式。
 
 [測試](tests/records.test.ts)核對條件選擇的函式庫、`link_name`、相鄰區塊的不同 ABI、變長參數及私有符號。[上游的 C 介面](compiler/rustc_codegen_gcc/example/mini_core.rs)可解析到 `#[link(name = "c")]` 下的宣告。這一步只提供可核對的來源，尚未將任何外部函式直接連結到本機。ARM64 和 x64 的快速整樹掃描沿用 438 份通過清單，兩種設定的 572 份掃描產物逐位元組一致，沒有新增整檔。
+
+## C 入口與唯讀位元組字串
+
+**2026-12-21 已支援部分執行測試**　具備來源模組索引時，[入口解析](src/c-entry.ts)檢查 `#![no_main]`、`#[no_mangle]` 或 `#[unsafe(no_mangle)]`、C 呼叫慣例、參數與回傳型別。函式本體、結構及 tuple 仍由[一般程式翻譯](src/source-program.ts)處理。外部函式沿 Rust 原來的匯入與可見性規則解析，確認連結至 C 函式庫且簽名相容後，才接受 `unsafe` 區塊裡的 `printf` 或 `exit`。未支援任意 FFI 連結、外部符號匯出或取用 argv 指標的內容。
+
+依 [ROADMAP](ROADMAP.md) 分工，[Bun 相容層](src/std-c.ts)用 `Bun.argv`、`Buffer` 和標準輸出執行這些主機操作。呼叫端的匯入、型別、轉型和啟動程式都參與原始相似度計算。第一版合併執行出現 12 個 AOT 原因，透過 `Array.from`、原生位元組搜尋和整行寫入降到 0。帶 NUL 結尾的 ASCII 格式字串保留 `\0`，檢查參數數量，只接受已處理的十進位格式及 `%%`。窄化整數會實際執行截斷及符號延伸，無損擴大才直接採用 `as`。
+
+| 上游執行測試 | 原始相似度 | Native AOT causes | 不傳額外參數的輸出 |
+| --- | ---: | ---: | --- |
+| [operations](output/rustc_codegen_gcc/tests/run/operations.ts) | 61.74% | 0 | 41、39、10 |
+| [structs](output/rustc_codegen_gcc/tests/run/structs.ts) | 61.05% | 0 | 1、2 |
+| [return-tuple](output/rustc_codegen_gcc/tests/run/return-tuple.ts) | 62.12% | 0 | 10、10、42 |
+
+[回歸測試](tests/records-c.test.ts)從上游讀取預期輸出，驗證 JIT、Native AOT、額外的 UTF-8 引數、模組改名、退出碼和誤接外部宣告的負例。QEMU x64 Bun 另驗證相同的三份程式各兩種引數，結果與 ARM64 相同。這批新增三個上游測試程式，尚未驗證 GCC 後端、C 連結器或原始 ABI 產生的機器碼。
+
+**仍在門檻外**　`empty_main`、`exit_code` 均為 39.23%，`exit` 40.00%，`tuple` 53.59%，`fun_ptr` 56.92%。這些試譯均為 0 causes，啟動碼、型別宣告和匯入占短檔案的比重高，維持阻擋。可變參考的原型未讓修改回到借用對象，已拒絕這些原型。未核准新的對照分。
+
+**數字模式仍在試驗**　`condition` 的 Map 版本原始分 54.31%，0 causes。將數字鍵的物件加入既有 `match` 多載，呼叫端原始分 60.06% 但有 3 個 causes，合併 TS rustc 更出現 1,304 個。撤掉多載後核心恢復 0，未將試驗版寫入輸出。這也是需要測試整個編譯器入口的原因。
+
+ARM64 和 x64 各有 441／2,277 份整檔通過，分數及 causes 一致。其餘 1,815 份尚未支援，17 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,027 份，全套測試 1,063 項通過。

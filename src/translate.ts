@@ -2,6 +2,7 @@ import {ProgramRuntime} from "./program-args";
 import {Groups} from "./source-groups";
 import {structuredProgram} from "./source-items";
 import {SourceProgram} from "./source-program";
+import {cEntry} from "./c-entry";
 import { resolve } from "node:path";
 import type { ResolveUse } from "./use";
 import { modulePath } from "./modules";
@@ -45,6 +46,13 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.binaryRoot&&tokens.includes("no_main")&&tokens.includes('"C"')){
+    const configured=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
+    if(!configured.inactive){
+      const host=cEntry(configured.tokens,resolveUse);
+      if(host)return new SourceProgram(host.g,dispatch,true,host).run();
+    }
+  }
   // Keep scalar and library inputs on the original item path, including
   // raw strings that contain text resembling aggregate declarations.
   if(tokens.some((t,i)=>t==="main"&&tokens[i-1]==="fn"&&tokens[i+1]==="("&&tokens[i+2]===")"&&tokens[i+3]==="{")&&tokens.some((t,i)=>
