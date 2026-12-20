@@ -16,7 +16,8 @@ test("named variants retain the declared order, docs, public methods and source 
   const out=readFileSync(join(root,"output",path+".ts"),"utf8");
   expect(similarity(rust,out)).toBeGreaterThanOrEqual(.6);
   for(const line of rust.match(/^ *\/\/.*$/gm)??[])expect(out).toContain(line.trim());
-  expect(Object.entries(tags)).toEqual(["Static","Dylib","RawDylib","Framework","LinkArg",
+  const entries:[string,number][]=Object.entries(tags);
+  expect(entries).toEqual(["Static","Dylib","RawDylib","Framework","LinkArg",
     "WasmImportModule","Unspecified"].map((id,i)=>[id,i]));
   for(const method of rust.matchAll(/pub fn (\w+)\(&self\)/g))
     expect(out).toContain("public "+method[1]+"(): bool");
