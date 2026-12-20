@@ -927,3 +927,44 @@ test("projections resolve inherited macro_rules at the module declaration, separ
     expect(after.expand(["crate","first_entry"],names)).toEqual(expected);
   });
 });
+
+test("a repeated record macro derives typed columns from the template, without a crate or name convention",async()=>{
+  const source=`//! 畫廊 🖼️
+    pub struct 標籤 { pub text: &'static str, pub order: u32, pub preview: Option<&'static str> }
+    macro_rules! entries {
+       ($( (row, $n:expr, $preview:expr, $text:expr), )+) => {
+          pub static GALLERY: &[標籤] = &[
+            $(標籤 { text:$text, order:$n, preview:$preview, }),+
+          ];
+       }
+    }
+    entries!(
+        // 第一張 🐈
+        (row, 0xFF_u32, Some("🍋"), r#"a"b"#),
+        (row, 42, None, "森林"),
+    );`;
+  async function emit(text:string,run=false){
+    return indexed("mod pictures;",{pictures:text},async(index,path)=>{
+      const file=path("pictures"),dest=index.target(file);
+      const ts=translate(text,dest,index.resolver(file,dest,()=>undefined,true));
+      if(!run)return;
+      await Bun.write(dest,ts);
+      await index.writePaths(new Map([[file,ts]]));
+      expect(ts).toContain("function entries(rows:");
+      expect(ts).toContain('str<"static">');
+      expect(ts).toContain("// 第一張 🐈");
+      expect(ts).toContain("text: $text");
+      expect((await import(dest)).GALLERY).toEqual([
+        {text:'a"b',order:255,preview:"🍋"},
+        {text:"森林",order:42,preview:null},
+      ]);
+    });
+  }
+  await emit(source,true);
+  for(const other of [
+    source.replace("row, 42","no, 42"),source.replace("0xFF_u32","0x100000000"),
+    source.replace("order:$n","order:$text"),source.replace("text:$text","text:$missing"),
+    source.replace("Some(\"🍋\")","Some(12)"),source.replace("None, \"森林\"","None"),
+    source.replace("text:$text","order:$n"),source+" pub fn extra() {}",
+  ])await expect(emit(other)).rejects.toThrow();
+});

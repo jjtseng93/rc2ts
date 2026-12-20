@@ -404,6 +404,10 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 針對 Rust 原文只有一次明確賦值的欄位，另比對直接寫出的 LLVM 目標、架構、指標寬度及資料配置。組合測試可找出不同呼叫端傳入多種列舉變體時才出現的問題。這裡只執行目標設定的建構函式，尚未在各平台上編譯或連結程式。覆蓋率仍以[批次驗證](#批次驗證通用規則)為準。
 
+### 核對巨集產生的資料表
+
+執行 `bun test tests/records-arrays.test.ts`。這組測試直接讀取 [accepted.rs](compiler/rustc_feature/src/accepted.rs) 和 [removed.rs](compiler/rustc_feature/src/removed.rs) 的呼叫引數，逐筆比對生成表格的名稱、版本、議題、原因和選填的 PR 編號。測試也會重算兩個整檔及 [Feature 和 to_nonzero 片段](output/rustc_feature/src/lib.Feature.to_nonzero.ts) 的相似度，比較同一個呼叫端在 JIT 和 Native AOT 下的輸出，並檢查 0 causes。另有改名、調換欄位與負例測試，見 [records.test.ts](tests/records.test.ts)。
+
 ### 檢查 HIR
 
 直接讀取單一 Rust 檔案並檢查 HIR，可執行以下指令。

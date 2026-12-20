@@ -6,6 +6,7 @@ import type {Row} from "./item-syntax";
 
 export type RecordBinding={
   name:string;kind:string;owner:RecordScope;via:RecordScope;external?:string;
+  symbolType?:boolean;
   expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>};
 };
 export type RecordScope={
@@ -55,8 +56,8 @@ export function recordDeclarations(tokens:Row){
     const end=itemEnd(tokens,k);
     if(end<=i)throw SyntaxError("invalid declaration boundary");
     const kind=tokens[k];
-    if(["enum","struct","type","fn"].includes(kind)){
-      items.set(identifierName(tokens[k+1]),declaration(tokens.slice(i,end)));
+    if(["enum","struct","type","fn"].includes(kind)||kind==="const"&&tokens[k+1]==="fn"){
+      items.set(identifierName(tokens[k+(kind==="const"?2:1)]),declaration(tokens.slice(i,end)));
     }else if(kind==="macro_rules"&&tokens[k+1]==="!"&&tokens[k+3]==="{"){
       macros.set(tokens[k+2],tokens.slice(k,end));
     }else if(kind==="impl")implementations.push(declaration(tokens.slice(i,end)));

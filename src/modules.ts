@@ -3160,7 +3160,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const flags=def.flags&&verifiedFlags(def);
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
-        return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
+        return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,symbolType:spanSymbol(def),
           expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){

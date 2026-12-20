@@ -46,18 +46,25 @@ export const u64 = {
     return rhs===0n?lhs===0n:lhs%rhs===0n;
   },
 };
-// NonZero<u64> has no zero case. Split the integer before converting
-// to Number so that Math.clz32 sees the exact low or high word.
-export class NonZero {
-  private constructor(private readonly raw:u64){}
-  static new(value:u64):Option<NonZero>{
-    if(typeof value!=="bigint"||value<0n||value>0xffff_ffff_ffff_ffffn)throw RangeError("invalid u64");
-    return value===0n?null:new NonZero(value);
+// Keep u32 as a JS number and u64 as a bigint. Check the input before
+// narrowing it to a machine word so wrapping cannot turn it into zero.
+export class NonZero<T extends u32|u64=u64> {
+  // A private slot gives Bun a stable access even when the value came
+  // through a heterogeneous tuple and an Option in the same loop.
+  readonly #raw:T;
+  private constructor(raw:T){ this.#raw=raw; }
+  static new<T extends u32|u64>(value:T):Option<NonZero<T>>{
+    if(typeof value==="number"){
+      if(!Number.isInteger(value)||value<0||value>0xffff_ffff)throw RangeError("invalid u32");
+    }else if(typeof value!=="bigint"||value<0n||value>0xffff_ffff_ffff_ffffn)throw RangeError("invalid u64");
+    return value===0||value===0n?null:new NonZero(value);
   }
-  get():u64 { return this.raw; }
+  get():T { return this.#raw; }
   trailing_zeros():u32 {
-    const lo=Number(this.raw&0xffff_ffffn);
-    const word=lo||Number(this.raw>>32n);
+    const raw:u32|u64=this.#raw;
+    if(typeof raw==="number")return 31-Math.clz32(raw & -raw);
+    const lo=Number(raw&0xffff_ffffn);
+    const word=lo||Number(raw>>32n);
     return (lo?31:63)-Math.clz32(word & -word);
   }
 }
@@ -194,6 +201,10 @@ export const Box = { new<T>(value:T):Box<T> { return value; } };
 export type Any = unknown;
 export type Option<T> = T | null;
 export const None = null;
+export function unwrapOption<T>(value:Option<T>):T {
+  if(value===null)throw Error("called Option::unwrap() on a None value");
+  return value;
+}
 export function Some<T extends {}>(value:T): Option<T> { return value; }
 export function then_some<T extends {}>(test:bool,value:T):Option<T>{ return test?value:None; }
 // The translator supplies only explicitly configured build-time values.

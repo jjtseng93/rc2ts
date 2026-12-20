@@ -6,7 +6,7 @@ import {visibility} from "./use";
 import {metadataAttribute} from "./item-attributes";
 import type {FunctionItem} from "./record-functions";
 
-export type Ref={name:string;args:Ref[];def?:Definition};
+export type Ref={name:string;args:Ref[];def?:Definition;staticStr?:boolean};
 export type TypedField=Field&{ref:Ref};
 export type Payload=Variant&{args:Ref[]};
 export type Definition=RecordBinding&{
@@ -17,6 +17,7 @@ export type Definition=RecordBinding&{
 export const scalar=/^(?:bool|[ui](?:8|16|32|64|size)|str)$/;
 const containers=new Map([
   ["std::borrow::Cow","Cow"],["alloc::borrow::Cow","Cow"],
+  ["core::num::nonzero::NonZero","NonZero"],
   ["std::collections::BTreeMap","BTreeMap"],["alloc::collections::btree::map::BTreeMap","BTreeMap"],
 ]);
 export function builtin(b:RecordBinding){
@@ -93,6 +94,7 @@ function aliasArgs(row:Row,start:number){
 }
 
 export class RecordSchema{
+  constructor(readonly explicitStatic=false){}
   readonly modules=new Map<RecordScope,Map<string,Definition>>();
   readonly sliceMacros=new Map<RecordScope,Map<string,Row>>();
   readonly procedures=new Map<RecordScope,Map<string,FunctionItem>>();
@@ -110,7 +112,7 @@ export class RecordSchema{
   // Each dependent module may declare additional enums of its own. Keep
   // their nominal identities out of the cached, shared record family.
   fork(){
-    const out=new RecordSchema();
+    const out=new RecordSchema(this.explicitStatic);
     for(const [owner,defs] of this.modules)out.modules.set(owner,new Map(defs));
     for(const [owner,macros] of this.sliceMacros)out.sliceMacros.set(owner,new Map(macros));
     for(const [owner,fns] of this.procedures)out.procedures.set(owner,fns);
@@ -173,7 +175,8 @@ export class RecordSchema{
     if(row[0]==="&"){
       const i=row[1]==="'"&&row[2]==="static"?3:1;
       if(row[i]!=="["&&row[i]!=="str")throw SyntaxError("unsupported record borrow "+row.join(" "));
-      return this.type(owner,row.slice(i),params);
+      const inner=this.type(owner,row.slice(i),params);
+      return this.explicitStatic&&i===3&&inner.name==="str"&&!inner.def?{...inner,staticStr:true}:inner;
     }
     if((row[0]==="["||row[0]==="(")&&groupEnd(row,0)===row.length){
       const types=parts(row.slice(1,-1)).map(p=>this.type(owner,p,params));
@@ -189,8 +192,11 @@ export class RecordSchema{
     const native=prelude?name:b&&builtin(b);
     if(native==="Cow"&&app.args[0]?.join(" ")==="' static")app.args.shift();
     const args=app.args.map(p=>this.type(owner,p,params));
+    if(b?.symbolType&&!args.length)return ref("Symbol");
     if(native){
       if(args.length!==(native==="BTreeMap"||native==="Result"?2:1))throw SyntaxError("incorrect type arity "+name);
+      if(native==="NonZero"&&(args[0].def||!["u32","u64"].includes(args[0].name)))
+        throw SyntaxError("unsupported NonZero width "+name);
       if(native==="BTreeMap"){
         if(!orderedKey(args[0]))throw SyntaxError("unsupported ordered key "+typeText(args[0]));
         const key=underlying(args[0]).def;

@@ -40,9 +40,10 @@ export class RecordCode {
   }
   type(t:Ref){
     const resolve=(ty:Ref):Ref=>{
+      if(ty.staticStr)return ref(this.use("str")+'<"static">');
       if(!ty.def&&ty.name==="String")return ref("string");
       const name=ty.def?this.name(ty.def,false,ty.name):ty.name;
-      if(!ty.def&&(scalar.test(name)||["Cow","Option","Vec","Result","BTreeMap"].includes(name)))this.use(name);
+      if(!ty.def&&(scalar.test(name)||["Cow","Option","Vec","Result","BTreeMap","Symbol","NonZero"].includes(name)))this.use(name);
       return ref(name,ty.args.map(resolve),ty.def);
     };
     return typeText(resolve(t));
@@ -219,6 +220,11 @@ export class RecordCode {
       const b=this.receiver(prefix);
       const def=b&&this.schema.modules.get(b.owner)?.get(b.name);
       const native=b&&builtin(b);
+      if(native==="NonZero"&&call&&id==="new"&&args.length===1&&t?.name==="Option"&&!t.def&&
+          t.args[0].name==="NonZero"&&!t.args[0].def){
+        const value=this.expr(args[0],t.args[0].args[0]);
+        return {type:t,code:this.use("NonZero",true,undefined,local)+".new("+value.code+")"};
+      }
       if(call&&args.length===1&&id==="Borrowed"&&t?.name==="Cow"&&
           (native==="Cow"||def?.alias?.name==="Cow")){
         const value=this.expr(args[0],t.args[0]).code;
@@ -258,7 +264,8 @@ export class RecordCode {
     const open=row.indexOf("{");
     if(open<0||groupEnd(row,open)!==row.length||!this.scope.prelude("None")||!this.scope.prelude("Some"))
       throw SyntaxError("expected Option match");
-    const input=ref("str");
+    const subject=open===2?this.locals.get(row[1]):undefined;
+    const input=subject?.type.name==="Option"&&!subject.type.def?subject.type.args[0]:ref("str");
     const value=this.expr(row.slice(1,open),ref("Option",[input]));
     const arms=parts(row.slice(open+1,-1),true);
     const names=new Set<string>();
@@ -276,6 +283,7 @@ export class RecordCode {
       return arm[0]+": ("+tsName(param)+") => "+rhs;
     });
     if(names.size!==2)throw SyntaxError("incomplete Option match");
+    if(subject)return {type,code:this.use("match",true)+"("+value.code+", { "+code.join(", ")+", })"};
     return {type,code:this.use("match",true)+"<"+this.type(input)+", "+this.type(type)+">("+value.code+", { "+code.join(", ")+" })"};
   }
   macro(path:Row,input:Row,expected?:Ref):Expression{

@@ -302,6 +302,9 @@
       "rustc_errors::E0799": [
         "./rustc_errors/src/codes.E0799.const.d.ts"
       ],
+      "rustc_feature/@Feature.to_nonzero": [
+        "./rustc_feature/src/lib.Feature.to_nonzero.ts"
+      ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
       ],
@@ -1645,6 +1648,12 @@
     "dependencyUsers": {
       "./rustc_ast/src/expand/typetree.ts": [
         "dep:rustc_ast::expand::typetree::@derive"
+      ],
+      "./rustc_feature/src/accepted.ts": [
+        "rustc_feature/@Feature.to_nonzero"
+      ],
+      "./rustc_feature/src/removed.ts": [
+        "rustc_feature/@Feature.to_nonzero"
       ],
       "./rustc_target/src/spec/base/aix.ts": [
         "rustc_abi/@records.Target",
@@ -3968,6 +3977,8 @@
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
+      "./rustc_feature/src/accepted.ts",
+      "./rustc_feature/src/removed.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
