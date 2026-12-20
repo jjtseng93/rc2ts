@@ -47,7 +47,7 @@ export type CrtObjects = BTreeMap<LinkOutputKind, Vec<Cow<str>>>;
 export const CrtObjects = BTreeMap;
 
 export function $new(obj_table: readonly [LinkOutputKind, readonly str[]][]): CrtObjects {
-    return BTreeMap.collect(obj_table.map(([z, k]) => [z, k.map(b => Cow.Borrowed(b))]));
+    return BTreeMap.collect(obj_table.map(([z, k]) => [z, Array.from(k, b => Cow.Borrowed(b))]));
 }
 
 export function all(obj: str): CrtObjects {

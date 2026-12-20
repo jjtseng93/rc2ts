@@ -425,9 +425,9 @@ export function loop(body:()=>boolean|null):boolean {
   }
 }
 
-// Only lowered for Option comparisons with None. Some(0) is still present.
-export function assert_eq(value: unknown, expected: null): void {
-  if (value !== expected) throw new Error("assertion failed: expected None");
+// The translator verifies either None or the same unit enum on both sides.
+export function assert_eq(value: unknown, expected: null | number): void {
+  if (value !== expected) throw new Error(expected===null?"assertion failed: expected None":"assertion failed: values differ");
 }
 
 export function debug_assert(condition: bool, message = "Rust debug assertion failed"): void {

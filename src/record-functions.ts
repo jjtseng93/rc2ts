@@ -1,28 +1,44 @@
-import {functionHeader,parameter,parts,type Row} from "./item-syntax";
+import {close,functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {attributeComment,metadataAttribute} from "./item-attributes";
-import {RecordCode,indent,type Expression} from "./record-code";
+import {RecordCode,indent,type Expression,type Local} from "./record-code";
 import {attributes,type RecordScope} from "./record-index";
 import {memberName,pathAt} from "./record-fields";
-import {type Ref,ref,RecordSchema,underlying,sameType,type Definition} from "./record-schema";
+import {builtin,type Ref,ref,RecordSchema,underlying,sameType,type Definition} from "./record-schema";
 import {groupEnd,identifierToken,tsName} from "./rust";
 import {readDirective,visibility,type Directives,type Visibility} from "./use";
+import {entryClosure,matchStatement,equalityAssertion} from "./record-patterns";
 
 export type FunctionItem={
   scope:RecordScope;
-  name:string;vis:Visibility;params:{name:string;type:Ref;mutable:boolean}[];result:Ref;body:Row;source:Row;
+  name:string;vis:Visibility;receiver?:Definition;
+  params:{name:string;type:Ref;mutable:boolean;borrow?:boolean;iterator?:boolean}[];
+  result:Ref;body:Row;source:Row;
 };
 
 export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:number,vis:Visibility,self?:Definition):FunctionItem{
   const fn=functionHeader(row,start);
   if(!fn||fn.generics.length||fn.predicates.length||row[fn.body]!=="{"||groupEnd(row,fn.body)!==row.length)
     throw SyntaxError("unsupported record function signature");
-  const params=fn.params.map(p=>{
+  const receiver=self&&fn.params[0]?.join(" ")==="& mut self"?self:undefined;
+  const params=fn.params.slice(receiver?1:0).map(p=>{
     const param=parameter(p);
     if(!param)throw SyntaxError("unsupported record parameter");
-    return {...param,type:schema.type(scope,param.type)};
+    const t=param.type;
+    if(t[0]==="&"&&t[1]==="mut"){
+      const type=schema.type(scope,t.slice(2));
+      if(underlying(type).name!=="BTreeMap")throw SyntaxError("unsupported mutable parameter "+param.name);
+      return {...param,type,borrow:true};
+    }
+    if(t.slice(0,5).join(" ")==="impl Iterator < Item ="&&t.slice(-3).join(" ")==="> + Clone"&&
+        close(t,2)===t.length-3&&scope.prelude("Iterator")&&scope.prelude("Clone")){
+      const element=schema.type(scope,t.slice(5,-3));
+      if(!sameType(element,ref("Cow",[ref("str")])))throw SyntaxError("unsupported iterator item");
+      return {...param,type:ref("[]",[element]),iterator:true};
+    }
+    return {...param,type:schema.type(scope,t)};
   });
-  const result=self&&fn.result.join("")==="Self"?ref(self.name,[],self):schema.type(scope,fn.result);
-  return {scope,name:fn.name,vis,params,result,body:row.slice(fn.body+1,-1),source:row};
+  const result=!fn.result.length?ref("void"):self&&fn.result.join("")==="Self"?ref(self.name,[],self):schema.type(scope,fn.result);
+  return {scope,name:fn.name,vis,params,result,body:row.slice(fn.body+1,-1),source:row,receiver};
 }
 
 // A record module may contain multiple helpers. Match the complete stream
@@ -66,38 +82,94 @@ export function recordItems(input:Row){
 export class RecordFunctions extends RecordCode{
   functions=new Map<string,FunctionItem>();
   methods=new Map<Definition,Map<string,FunctionItem>>();
+  private plainCalls=new Set<string>();
+  // Resolve a place only through the actual fields and visibility of its
+  // receiver. A mutable borrow must refer to the existing storage.
+  place(row:Row):Local{
+    const local=this.locals.get(row[0]);
+    if(!local||local.iterator||local.input)throw SyntaxError("invalid record place "+row[0]);
+    let value=local;
+    for(let i=1;i<row.length;i+=2){
+      if(row[i]!==".")throw SyntaxError("expected field access");
+      const name=memberName(row[i+1]),def=underlying(value.type).def,field=def?.fields?.get(name);
+      if(!def||!field||!this.scope.accessible(def.owner,field.vis))throw SyntaxError("unknown or private field "+name);
+      value={code:value.code+"."+name,type:field.ref,mutable:value.mutable||value.borrow};
+    }
+    return value;
+  }
   invoke(path:Row,args:Row[],call:boolean,expected?:Ref):Expression{
+    const closure=path.length===1?this.locals.get(path[0]):undefined;
+    if(call&&closure?.input){
+      if(args.length!==1)throw SyntaxError("invalid closure argument count");
+      return {type:ref("void"),code:closure.code+"("+this.expr(args[0],closure.input).code+")"};
+    }
     const fn=path.length===1&&this.functions.get(path[0]);
-    if(fn&&call)return this.call(fn,tsName(fn.name),args);
+    if(fn&&call&&!closure)return this.call(fn,tsName(fn.name),args);
     if(call&&path.length>1){
       const def=this.receiver(path.slice(0,-1));
       const type=def&&this.schema.modules.get(def.owner)?.get(def.name);
       const method=type&&this.methods.get(type)?.get(path.at(-1)!);
-      if(type&&method&&this.scope.accessible(method.scope,method.vis))
+      const unavailable=type?.unavailable?.get(path.at(-1)!);
+      if(unavailable)throw unavailable;
+      if(type&&method&&!method.receiver&&this.scope.accessible(method.scope,method.vis))
         return this.call(method,this.name(type,true,path.at(-2)!)+"."+method.name,args);
     }
     return super.invoke(path,args,call,expected);
   }
   call(fn:FunctionItem,name:string,args:Row[]):Expression{
     if(fn.params.length!==args.length)throw SyntaxError("argument count for "+fn.name);
-    const values=args.map((arg,i)=>this.expr(arg,fn.params[i].type).code);
+    const borrowed=new Set<string>();
+    const values=args.map((arg,i)=>{
+      const p=fn.params[i];
+      if(p.borrow){
+        const explicit=arg[0]==="&"&&arg[1]==="mut";
+        const value=this.place(explicit?arg.slice(2):arg);
+        if(!sameType(p.type,value.type)||!(value.borrow||explicit&&value.mutable))
+          throw SyntaxError("expected mutable borrow for "+p.name);
+        if(borrowed.has(value.code))throw SyntaxError("duplicate mutable borrow");
+        borrowed.add(value.code);
+        return value.code;
+      }
+      if(p.iterator)return this.borrowedIterator(arg);
+      return this.expr(arg,p.type).code;
+    });
     return {type:fn.result,code:name+"("+values.join(", ")+")"};
   }
-  emit(fn:FunctionItem,method=false,infer=false,arrow=false){
+  private borrowedIterator(row:Row){
+    // Eager materialisation is valid only for a slice of immutable strings
+    // and the side-effect-free Cow::Borrowed constructor.
+    if(row.slice(1,12).join("")!==".iter().copied().map("||groupEnd(row,11)!==row.length)
+      throw SyntaxError("unsupported iterator conversion");
+    const {path,end}=pathAt(row,12);
+    const binding=path.length>1&&this.schema.find(this.scope,path.slice(0,-1));
+    if(end!==row.length-1||path.at(-1)!=="Borrowed"||!binding||builtin(binding)!=="Cow")
+      throw SyntaxError("expected borrowed Cow mapping");
+    const slice=this.expr([row[0]],ref("[]",[ref("str")]));
+    return slice.code+".map("+this.use("Cow",true)+".Borrowed)";
+  }
+  emit(fn:FunctionItem,method:boolean|"class"=false,infer=false,arrow=false){
     this.locals=new Map();
+    this.plainCalls=new Set(fn.body.filter((_,i,row)=>row[i+1]==="("&&row[i-1]!=="::"&&row[i-1]!=="."));
+    if(fn.receiver){
+      if(method!=="class")throw SyntaxError("expected class receiver");
+      this.locals.set("self",{type:ref(fn.receiver.name,[],fn.receiver),code:"this",mutable:true});
+    }
     const params=fn.params.map(p=>{
       const code=tsName(p.name);
       if(this.locals.has(p.name))throw SyntaxError("duplicate argument "+p.name);
-      this.locals.set(p.name,{type:p.type,code,mutable:p.mutable});
+      this.locals.set(p.name,{type:p.type,code,mutable:p.mutable,borrow:p.borrow,iterator:p.iterator});
       return code+": "+this.type(p.type);
     });
     if(arrow&&infer&&method){
       const result=this.expr(fn.body,fn.result);
       return fn.name+": ("+params.join(", ")+") => "+result.code;
     }
-    const head=method?fn.name:(fn.vis&&fn.vis!=="self"?"export ":"")+"function "+tsName(fn.name);
-    return head+"("+params.join(", ")+")"+(infer?"":": "+this.type(fn.result))+" {\n"+
-      indent(this.body(fn.body,fn.result))+"\n}";
+    const head=method==="class"?(fn.receiver?fn.name+" = function":"static "+fn.name):
+      method?fn.name:(fn.vis&&fn.vis!=="self"?"export ":"")+"function "+tsName(fn.name);
+    if(fn.receiver)params.unshift("this: "+fn.receiver.name);
+    const result=fn.result.name==="void"?undefined:fn.result;
+    return head+"("+params.join(", ")+")"+(infer||!result?"":": "+this.type(result))+" {\n"+
+      indent(this.body(fn.body,result))+"\n}"+(fn.receiver?";":"");
   }
   body(row:Row,result?:Ref):string{
     const lines:string[]=[];
@@ -140,26 +212,46 @@ export class RecordFunctions extends RecordCode{
     if(row[0]==="let"){
       const mutable=row[1]==="mut",start=mutable?2:1;
       const key=memberName(row[start]),id=tsName(key),eq=row.indexOf("=");
-      if(this.locals.has(key)||this.functions.has(key)||eq<start+1||eq>start+1&&row[start+1]!==":")
+      if(this.locals.has(key)||this.functions.has(key)&&this.plainCalls.has(key)||eq<start+1||eq>start+1&&row[start+1]!==":")
         throw SyntaxError("unsupported local binding "+key);
       const annotation=row.slice(start+2,eq),rhs=row.slice(eq+1);
       if(annotation.join("")==="&[_]"&&rhs[0]==="match")return this.sliceMatch(rhs,key,mutable);
+      if(mutable&&!annotation.length&&rhs[0]==="|")return entryClosure(this,key,rhs);
       const declared=annotation.length?this.schema.type(this.scope,annotation):undefined;
       const value=this.expr(rhs,declared);
+      if(value.type.name==="void")throw SyntaxError("unsupported unit binding");
       this.locals.set(key,{type:value.type,code:id,mutable});
       // A satisfies expression would narrow the mutable field to its
       // initial variant or boolean literal and reject later Rust writes.
       if(mutable&&value.literal)
         return "let "+id+": "+this.type(declared??value.type)+" = "+value.literal+";";
-      return (mutable?"let ":"const ")+id+(declared?": "+this.type(declared):"")+" = "+value.code+";";
+      const explicit=declared??(value.code.endsWith(".new()")?value.type:undefined);
+      return (mutable?"let ":"const ")+id+(explicit?": "+this.type(explicit):"")+" = "+value.code+";";
     }
+    if(row[0]==="match")return matchStatement(this,row);
+    if(row[0]==="assert_eq"&&row[1]==="!")return equalityAssertion(this,row);
     const local=this.locals.get(row[0]);
-    if(local&&row[1]==="."&&row[3]==="="){
-      const name=memberName(row[2]),def=local.type.def,field=def?.fields?.get(name);
-      if(!local.mutable)throw SyntaxError("E0594 immutable binding "+row[0]);
-      if(!def||!field||!this.scope.accessible(def.owner,field.vis))throw SyntaxError("unknown or private field "+name);
-      return local.code+"."+name+" = "+this.expr(row.slice(4),field.ref).code+";";
+    if(local&&row[1]==="."){
+      let end=1;
+      while(row[end]==="."&&identifierToken(row[end+1]))end+=2;
+      if(row[end]==="="){
+        const target=this.place(row.slice(0,end));
+        if(!target.mutable)throw SyntaxError("E0594 immutable binding "+row[0]);
+        return target.code+" = "+this.expr(row.slice(end+1),target.type).code+";";
+      }
+      if(end>1&&row[end]==="("&&groupEnd(row,end)===row.length){
+        const place=this.place(row.slice(0,end-2)),method=memberName(row[end-1]);
+        const def=underlying(place.type).def;
+        const fn=def&&this.methods.get(def)?.get(method);
+        const unavailable=def?.unavailable?.get(method);
+        if(unavailable)throw unavailable;
+        if(!fn?.receiver||fn.result.name!=="void"||!this.scope.accessible(fn.scope,fn.vis))
+          throw SyntaxError("unknown or private record method "+method);
+        if(!place.mutable)throw SyntaxError("E0596 immutable receiver "+row[0]);
+        return this.call(fn,place.code+"."+method,parts(row.slice(end+1,-1),true)).code+";";
+      }
     }
+    if(identifierToken(row[0])&&row.at(-1)===")")return this.expr(row,ref("void")).code+";";
     throw SyntaxError("unsupported record statement "+row.slice(0,6).join(" "));
   }
   // Bind an inferred slice only after checking the complete set of unit
@@ -218,10 +310,21 @@ export class RecordFunctions extends RecordCode{
     const value=this.expr(closure.slice(close+1),target);
     this.locals=prev;
     const param=tuple?"(["+names.join(", ")+"])":names[0];
-    const mapped=input.code+".map("+param+" => "+value.code+")";
+    const callback=param+" => "+value.code;
+    const mapped=!map&&sameType(element,ref("str"))&&sameType(target,ref("Cow",[ref("str")]))?
+      "Array.from("+input.code+", "+callback+")":input.code+".map("+callback+")";
     return {code:map?this.use("BTreeMap",true)+".collect("+mapped+")":mapped,type};
   }
   expr(row:Row,expected?:Ref):Expression{
+    if(this.locals.has(row[0])){
+      if(row.length===1&&(this.locals.get(row[0])?.iterator||this.locals.get(row[0])?.input))
+        throw SyntaxError("unsupported use of iterator or closure");
+      if(row[1]==="."&&row.every((t,i)=>i%2?t===".":identifierToken(t))){
+        const place=this.place(row);
+        if(expected&&!sameType(place.type,expected))throw SyntaxError("unexpected field type "+place.code);
+        return place;
+      }
+    }
     if(expected&&row.length>7){
       const value=this.collection(row,expected);
       if(value)return value;

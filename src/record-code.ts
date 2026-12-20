@@ -9,7 +9,7 @@ import {decodeRustString} from "./unescape";
 import {importRules} from "./macro-imports";
 
 export type Expression={code:string;type:Ref;literal?:string};
-export type Local=Expression&{mutable?:boolean};
+export type Local=Expression&{mutable?:boolean;borrow?:boolean;iterator?:boolean;input?:Ref};
 export type Imports=Map<string,{id:string;scope?:RecordScope;value:boolean}>;
 export const indent=(s:string)=>s.split("\n").map(line=>"    "+line).join("\n");
 export const hasDefaults=(d:Definition)=>!!d.fields?.size&&[...d.fields.values()].every(f=>f.initial);
@@ -136,9 +136,12 @@ export class RecordCode {
         return {type:cow?ref("Cow",[ref("str")]):ref("str"),code:JSON.stringify(value)};
       }
     }
-    if(head==="&"&&row[1]==="["&&groupEnd(row,1)===row.length&&t?.name==="[]"){
-      const values=parts(row.slice(2,-1),true).map(p=>this.expr(p,t.args[0]).code);
-      return {type:t,code:"["+values.join(", ")+"]"};
+    if(head==="&"&&row[1]==="["&&groupEnd(row,1)===row.length&&(!t||t.name==="[]")){
+      const items=parts(row.slice(2,-1),true);
+      if(!t&&!items.length)throw SyntaxError("cannot infer empty slice");
+      const element=t?.args[0]??this.expr(items[0]).type;
+      const values=items.map(p=>this.expr(p,element).code);
+      return {type:ref("[]",[element]),code:"["+values.join(", ")+"]"};
     }
     if(head==="("&&groupEnd(row,0)===row.length){
       const values=parts(row.slice(1,-1),true);
@@ -192,10 +195,10 @@ export class RecordCode {
         const cow=def?this.name(def,true,local):this.use("Cow",true);
         return {type:t,code:cow+".Borrowed("+value+")"};
       }
-      if(call&&!args.length&&id==="new"&&t?.name==="BTreeMap"&&
-          (native==="BTreeMap"||def?.alias&&sameType(ref(local,[],def),t))){
+      const alias=def?.alias?.name==="BTreeMap"&&!def.params?.length?ref(local,[],def):undefined;
+      if(call&&!args.length&&id==="new"&&(native==="BTreeMap"&&t?.name==="BTreeMap"||alias)){
         const ctor=def?this.name(def,true,local):this.use("BTreeMap",true);
-        return {type:t,code:ctor+".new()"};
+        return {type:alias??t!,code:ctor+".new()"};
       }
       if(def){
         const constant=def.constants?.get(id);

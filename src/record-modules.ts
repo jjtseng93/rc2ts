@@ -41,19 +41,37 @@ function family(ctx:RecordIndex,b:RecordBinding){
 
 class Client extends RecordFunctions{
   private links=new Map<RecordScope,string>();
+  private direct=new Set<RecordScope>();
   private references=new Set<string>();
   constructor(readonly ctx:RecordIndex,readonly family:Family,readonly uses:Use[]){
     super(family.schema,ctx.scope,ctx.env);
     this.methods=family.methods;
   }
   invoke(path:Row,args:Row[],call:boolean,expected?:Ref):Expression{
-    const b=path.length>1&&call?this.schema.find(this.scope,path):undefined;
+    const b=call&&(path.length>1||!this.locals.has(path[0]))?this.schema.find(this.scope,path):undefined;
     if(!b||b.kind!=="fn"||b.owner===this.scope||!b.owner.local)return super.invoke(path,args,call,expected);
+    const helper=this.schema.procedures.get(b.owner)?.get(b.name);
+    if(helper&&!helper.params.some(p=>p.iterator)&&this.scope.accessible(b.owner,helper.vis)){
+      const local=tsName(path.at(-1)!);
+      if(path.length>1)this.references.add(path[0]);
+      return this.call(helper,this.use(tsName(b.name),true,b.owner,local),args);
+    }
     const decl=b.owner.source().items.get(b.name);
     if(!decl||!this.scope.accessible(b.owner,decl.vis))throw SyntaxError("inaccessible function "+b.name);
     const fn=signature(this.schema,b.owner,decl.row,decl.start,decl.vis);
     const translated=this.ctx.load(b.owner);
     if(!translated?.includes("export function "+tsName(fn.name)+"("))throw SyntaxError("untranslated function "+b.owner.id+"::"+b.name);
+    // Preserve explicit named imports. A sibling accessed directly through
+    // super may define a function of exactly the same name as its caller.
+    if(path.length===1||path[0]==="super"){
+      const id=tsName(fn.name),local=path.length===1?tsName(path[0]):"super_"+id;
+      const prior=this.imports.get(local);
+      if(!this.functions.has(local)&&!this.locals.has(local)&&(!prior||prior.scope===b.owner&&prior.id===id)){
+        this.direct.add(b.owner);
+        return this.call(fn,this.use(id,true,b.owner,local),args);
+      }
+      if(path.length===1)throw SyntaxError("conflicting function import "+local);
+    }
     const name=tsName(path.at(-2)!);
     if([...this.links].some(([s,n])=>n===name&&s!==b.owner)||this.functions.has(name)||this.locals.has(name))
       throw SyntaxError("module binding collision "+name);
@@ -78,7 +96,7 @@ class Client extends RecordFunctions{
         target.scope=binding.via;
     }
     const imports=renderImports(this.imports,s=>{
-      const spec=f.full.get(s)??f.groups.get(s)?.spec;
+      const spec=this.direct.has(s)?ctx.link(s):f.full.get(s)??f.groups.get(s)?.spec;
       if(!spec)throw SyntaxError("missing provider "+s.id);
       if(s.id.split("::")[0]===this.scope.id.split("::")[0]){
         const relative=ctx.relative(s,f.groups.get(s)?.key);

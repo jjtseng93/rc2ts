@@ -8,6 +8,7 @@ import {readDirective,type Directives} from "./use";
 import {checkSimilarity,similarity} from "./similarity";
 import {functionHeader} from "./item-syntax";
 import {RecordFunctions,signature,type FunctionItem} from "./record-functions";
+import {tableMethods} from "./record-methods";
 
 export type Projection={scope:RecordScope;key:string;spec:string;ts:string;source:string;reexports:Set<string>};
 
@@ -57,18 +58,22 @@ function projectionUses(scope:RecordScope,imports:Imports){
 function enumeration(code:RecordCode,def:Definition,factories:string[]=[]){
   const choices=[...def.choices!.values()],name=def.name;
   if(!choices.some(v=>v.fields||v.tuple))return unitEnum(name,choices.map(v=>({name:v.name,docs:[]})));
+  const pair=code.schema.orderedEnums.has(def)&&choices.some(v=>v.tuple?.length===2);
   const lines=choices.map((v,i)=>{
     if(!v.fields&&!v.tuple)return "    "+v.name+": "+i+",";
     const names=v.fields?[...v.fields.keys()]:v.args.map((_,j)=>"v"+j);
     const params=names.map((p,j)=>p+": "+code.type(v.args[j]));
-    return "    "+v.name+": ("+params.join(", ")+") => ({ tag: "+i+" as const, "+names.join(", ")+" }),";
+    // Keep tuple keys of the same enum on one object layout. Constructor
+    // arity and the set of Rust pattern bindings stay variant-specific.
+    const fields=pair&&names.length===1?[...names,"v1: undefined"]:names;
+    return "    "+v.name+": ("+params.join(", ")+") => ({ tag: "+i+" as const, "+fields.join(", ")+" }),";
   });
   lines.push(...factories);
   code.use("Variant");
   return ["export const "+name+" = {",...lines,"} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
 }
 
-export function definition(code:RecordCode,def:Definition,enumMethods?:{lines:string[];source:string}){
+export function definition(code:RecordCode,def:Definition,methods?:{lines:string[];source:string}){
   const {name,source}=def;
   if(def.flags){
     const values=def.flags.ts.trimEnd().split("\n").slice(1);
@@ -76,7 +81,7 @@ export function definition(code:RecordCode,def:Definition,enumMethods?:{lines:st
     return {source,ts:["export type "+name+" = number;","export namespace "+name+" {",
       ...values.map(indent),indent(empty),"}"].join("\n")};
   }
-  if(def.choices)return {source:source+(enumMethods?.source??""),ts:enumeration(code,def,enumMethods?.lines)};
+  if(def.choices)return {source:source+(methods?.source??""),ts:enumeration(code,def,methods?.lines)};
   if(def.alias){
     const params=def.params!.length?"<"+def.params!.join(", ")+">":"";
     const alias=code.type(def.alias);
@@ -107,9 +112,10 @@ export function definition(code:RecordCode,def:Definition,enumMethods?:{lines:st
     if(def.fields!.has("constructor"))throw SyntaxError("constructor field conflict");
     lines.push("","    static with(fields: Partial<"+name+">, base = new "+name+"()): "+name+" {",
       "        return {...base, ...fields};","    }");
+    if(methods)lines.push("",...methods.lines);
   }
   lines.push("}");
-  return {ts:lines.join("\n"),source};
+  return {ts:lines.join("\n"),source:source+(methods?.source??"")};
 }
 
 type Methods=Map<Definition,Map<string,FunctionItem>>;
@@ -173,14 +179,17 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
     code.methods=methods;
     const group=groups.get(scope)!;
     const items:{ts:string;source:string;compact?:string}[]=[];
+    const helpers=new Map<string,{ts:string;source:string}>();
     for(const name of [...defs.keys()].sort()){
       const def=defs.get(name)!;
       const impl=scope===root.owner?constructors(code,def,methods):undefined;
-      const item=definition(code,def,impl);
+      const members=scope===root.owner?tableMethods(code,def,helpers):undefined;
+      const item=definition(code,def,impl??members);
       const compact=impl&&def.choices?enumeration(code,def,impl.compact):undefined;
       items.push({...item,compact});
       if(impl&&!def.choices)items.push({ts:impl.ts,source:impl.source});
     }
+    if(helpers.size)for(const name of scope.source().items.keys())if(helpers.has(name))items.push(helpers.get(name)!);
     for(const [name,row] of schema.sliceMacros.get(scope)??[]){
       code.use("Cow",true);
       items.push({source:row.join(" "),ts:"export function "+name+"<T>(...values: T[]): Cow<readonly Cow<T>[]> {\n"+

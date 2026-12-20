@@ -1,6 +1,6 @@
 // Native storage for Rust's ordered maps with derived enum ordering.
 // Payloads here contain one or two unit enums with numeric discriminants.
-type Tag={readonly tag:number;readonly v0:number;readonly v1?:number};
+type Tag={readonly tag:number;readonly v0:number;readonly v1?:number|undefined};
 type Key=number|string|bigint|boolean|Tag;
 
 function compare(a:Key,b:Key):number{
@@ -18,8 +18,8 @@ function compare(a:Key,b:Key):number{
   return Number(aTag)-Number(bTag)||Number(a0)-Number(b0)||Number(a1)-Number(b1);
 }
 function parts(key:number|Tag):[number,number,number]{
-  if(typeof key==="number")return [key,0,0];
-  return [key.tag,key.v0,key.v1??0];
+  if(typeof key==="object")return [key.tag,key.v0,key.v1??0];
+  return [key,0,0];
 }
 
 // Borrow an existing vector. Repeated entry calls must observe prior
@@ -43,7 +43,9 @@ export class BTreeMap<K extends Key,V>{
     const values=new Map<K,V>(entries),tree=new BTreeMap<K,V>();
     const keys=[...values.keys()];
     keys.sort((a,b)=>a-b);
-    for(const key of keys)tree.storage.set(key,values.get(key)!);
+    // Re-establish the numeric key type at the native iterator boundary.
+    // Otherwise AOT merges the tuple's vector values with the key flow.
+    for(const key of keys)tree.storage.set(Number(key) as K,values.get(key)!);
     return tree;
   }
   entry<T>(this:BTreeMap<K,T[]>,key:K){return new VectorEntry(this,key);}

@@ -16,3 +16,17 @@ const names=BTreeMap.new<string,number>();
 names.set("🦀",4).set("中文",2).set("a",1).set("\uE000",3);
 if([...names.values()].join("")!=="1234")throw Error("UTF-8 order");
 console.log(found,[...names.keys()].join(" "));
+
+import {target as linux} from "../output/rustc_target/src/spec/targets/x86_64_unknown_linux_gnu";
+import {target as windows} from "../output/rustc_target/src/spec/targets/x86_64_pc_windows_gnu";
+import {opts as uwp} from "../output/rustc_target/src/spec/base/windows_uwp_msvc";
+const platform=linux().options;
+platform.add_pre_link_args(LinkerFlavor.Gnu(Cc.Yes,Lld.No),["測試🧪"]);
+const twin=platform.pre_link_args.get(LinkerFlavor.Gnu(Cc.Yes,Lld.Yes));
+const gnu=windows().options.pre_link_args.get(LinkerFlavor.Gnu(Cc.Yes,Lld.No));
+const msvc=uwp().pre_link_args.get(LinkerFlavor.Msvc(Lld.Yes));
+if(!Bun.deepEquals(twin,["-m64","測試🧪"])||
+    !Bun.deepEquals(gnu,["-fno-use-linker-plugin","-Wl,--dynamicbase","-Wl,--disable-auto-image-base","-m64","-Wl,--high-entropy-va"])||
+    !Bun.deepEquals(msvc,["/NOLOGO","/APPCONTAINER","mincore.lib"]))
+  throw Error("translated table calls");
+console.log(twin,gnu,msvc);

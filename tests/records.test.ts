@@ -1,5 +1,6 @@
 import {orderedKey,RecordSchema} from "../src/record-schema";
 import {projections} from "../src/record-projection";
+import {RecordFunctions,signature} from "../src/record-functions";
 import {similarity,SimilarityError} from "../src/similarity";
 import {mkdtempSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -310,4 +311,126 @@ test("ordered entries require representable keys and derived ordering of every c
     expect(orderedKey(key("Custom"),true)).toBeFalse();
     for(const name of ["Named","Nested","Long","Scalar"])expect(()=>key(name)).toThrow("unsupported ordered key");
   });
+});
+
+test("translated static and mutable methods share only the twin flavors specified by Rust",async()=>{
+  const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
+  const {TargetOptions,LinkerFlavor:F,Cc,Lld,add_link_args}=await import(join(dir,"mod.Target.ts"));
+  const {target:linux}=await import(join(dir,"targets/x86_64_unknown_linux_gnu.ts"));
+  const {target:windows}=await import(join(dir,"targets/x86_64_pc_windows_gnu.ts"));
+  const {target:vega}=await import(join(dir,"targets/aarch64_vega_linux_gnu.ts"));
+  const {opts:uwp}=await import(join(dir,"base/windows_uwp_msvc.ts"));
+  const cc=F.Gnu(Cc.Yes,Lld.No),lld=F.Gnu(Cc.Yes,Lld.Yes);
+  const base=linux().options;
+  expect(base.pre_link_args.get(cc)).toEqual(["-m64"]);
+  base.add_pre_link_args(cc,["檔案📄"]);
+  expect(base.pre_link_args.get(lld)).toEqual(["-m64","檔案📄"]);
+  expect(base.pre_link_args.get(lld)).not.toBe(base.pre_link_args.get(cc));
+  expect(linux().options.pre_link_args.get(cc)).toEqual(["-m64"]);
+  const win=windows().options;
+  expect(win.pre_link_args.get(lld)).toEqual(["-fno-use-linker-plugin","-Wl,--dynamicbase",
+    "-Wl,--disable-auto-image-base","-m64","-Wl,--high-entropy-va"]);
+  expect(win.late_link_args.get(cc).filter((s:string)=>s==="-lmsvcrt")).toHaveLength(2);
+  expect(uwp().pre_link_args.get(F.Msvc(Lld.Yes))).toEqual(["/NOLOGO","/APPCONTAINER","mincore.lib"]);
+  expect(vega().options.vendor).toBe("vega");
+  expect(vega().metadata.description).toContain("Vega");
+  const table=TargetOptions.link_args(F.Darwin(Cc.No,Lld.No),["🦀"]);
+  add_link_args(table,F.Unix(Cc.Yes),["獨立"]);
+  add_link_args(table,F.Bpf,["BPF"]);
+  expect(table.size).toBe(4);
+  expect(table.get(F.Darwin(Cc.No,Lld.Yes))).toEqual(["🦀"]);
+  expect(table.get(F.Unix(Cc.No))).toBeUndefined();
+  expect(table.get(F.Bpf)).toEqual(["BPF"]);
+  expect(()=>TargetOptions.link_args(lld,["invalid"])).toThrow("assertion failed");
+});
+
+test("projected methods resolve renamed maps and reordered patterns in a vocabulary module",async()=>{
+  const lib=`use std::borrow::Cow;
+    use std::collections::BTreeMap;
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)] pub enum Script { Traditional, Simplified }
+    #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)] pub enum Language {
+        English, Cantonese(Script), Mandarin(Script), Japanese
+    }
+    pub type WordLists = BTreeMap<Language, Vec<Cow<'static, str>>>;
+    pub struct Vocabulary {
+        pub translations: WordLists = WordLists::new(),
+        pub fallback_language: Language = Language::English,
+        pub preserve_duplicates: bool = true,
+    }
+    fn append_words(table: &mut WordLists, language: Language, words: &[&'static str]) {
+        save_translations(table, language, words.iter().copied().map(Cow::Borrowed))
+    }
+    fn save_translations(
+        table: &mut WordLists,
+        language: Language,
+        words: impl Iterator<Item = Cow<'static, str>> + Clone,
+    ) {
+        let mut append = |key| table.entry(key).or_default().extend(words.clone());
+        append(language);
+        match language {
+            Language::Mandarin(script) => {
+                assert_eq!(script, Script::Traditional);
+                append(Language::Cantonese(script));
+            }
+            Language::English | Language::Japanese | Language::Cantonese(..) => {}
+        }
+    }
+    impl Vocabulary {
+        pub fn initial_words(language: Language, words: &[&'static str]) -> WordLists {
+            let mut translations = WordLists::new();
+            append_words(&mut translations, language, words);
+            translations
+        }
+        pub fn append_translations(&mut self, language: Language, words: &[&'static str]) {
+            append_words(&mut self.translations, language, words);
+        }
+    }
+    mod glossary;`;
+  const caller=`use crate::{Language, Script, Vocabulary, append_words as store};
+    pub fn glossary() -> Vocabulary {
+        let mut translations = Vocabulary::initial_words(
+            Language::Mandarin(Script::Traditional), &["你好👋"]
+        );
+        store(&mut translations, Language::Japanese, &["こんにちは"]);
+        let mut glossary = Vocabulary { translations, .. };
+        glossary.append_translations(Language::Cantonese(Script::Traditional), &["早晨"]);
+        glossary
+    }`;
+  const attempt=(src:string,check?:(error:SyntaxError|undefined)=>void)=>indexed(src,{glossary:caller},async(m,path)=>{
+    const file=path("glossary"),target=m.target(file);
+    const resolve=m.resolver(file,target,()=>undefined,true);
+    const ctx=resolve.recordIndex!(),schema=new RecordSchema();
+    const root=schema.connect(ctx.scope.find(["Vocabulary"])!);
+    const code=new RecordFunctions(schema,ctx.scope,ctx.env);
+    const group=projections(schema,root,ctx.env,new Map(),code.methods).get(root.owner)!;
+    if(check)return check(root.unavailable?.get("initial_words"));
+    expect(group.ts).toContain("case 2:");
+    expect(group.ts).toContain("append(Language.Cantonese(script))");
+    expect(group.ts).toContain("assert_eq(script, Script.Traditional)");
+    expect(group.ts).not.toContain("case 1:");
+    const binding=schema.find(ctx.scope,["store"])!;
+    const helper=schema.procedures.get(binding.owner)!.get(binding.name)!;
+    code.functions.set("store",{...helper,name:"store"});
+    const emit=(body:string)=>{
+      const row=rustTokens(body),start=row.indexOf("fn");
+      const fn=signature(schema,ctx.scope,row.slice(start),0,"pub");
+      code.functions.set(fn.name,fn);
+      return code.emit(fn);
+    };
+    expect(emit(caller)).toContain('store(translations, Language.Japanese, ["こんにちは"])');
+    expect(emit(caller)).toContain('glossary.append_translations(Language.Cantonese(Script.Traditional), ["早晨"])');
+    expect(()=>emit(caller.replace("let mut glossary","let glossary"))).toThrow("immutable receiver");
+    expect(()=>emit(caller.replace("&mut translations","translations"))).toThrow("mutable borrow");
+    expect(()=>emit(caller.replace("let mut translations","let translations"))).toThrow("mutable borrow");
+    // Small projections still need the same similarity as full source files.
+    expect(similarity(group.source,group.ts)).toBeLessThan(0.6);
+    expect(()=>translate(caller,target,resolve)).toThrow(SimilarityError);
+    expect(await Bun.file(target).exists()).toBeFalse();
+  });
+  await attempt(lib);
+  await attempt(lib.replace("Language::Japanese | ",""),err=>expect(err?.message).toContain("incomplete"));
+  await attempt(lib.replace("Language::Japanese |","Language::English |"),err=>expect(err?.message).toContain("duplicate"));
+  await attempt(lib.replace("map(Cow::Borrowed)","map(Cow::Owned)"),err=>expect(err?.message).toContain("Cow mapping"));
+  await attempt(lib.replaceAll(", Ord)",")"),err=>expect(err?.message).toContain("ordered key"));
+  await attempt(lib.replace("Script::Traditional);","Language::Japanese);"),err=>expect(err?.message).toContain("expected Script"));
 });

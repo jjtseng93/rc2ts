@@ -4,6 +4,7 @@ import {attributes,declaration,type Declaration,type RecordBinding,type RecordSc
 import {groupEnd,identifierToken,itemEnd} from "./rust";
 import {visibility} from "./use";
 import {metadataAttribute} from "./item-attributes";
+import type {FunctionItem} from "./record-functions";
 
 export type Ref={name:string;args:Ref[];def?:Definition};
 export type TypedField=Field&{ref:Ref};
@@ -11,7 +12,7 @@ export type Payload=Variant&{args:Ref[]};
 export type Definition=RecordBinding&{
   decl?:Declaration;source:string;fields?:Map<string,TypedField>;choices?:Map<string,Payload>;
   alias?:Ref;params?:string[];scalar?:Ref;
-  constants?:Map<string,Declaration>;
+  constants?:Map<string,Declaration>;unavailable?:Map<string,SyntaxError>;
 };
 export const scalar=/^(?:bool|[ui](?:8|16|32|64|size)|str)$/;
 const containers=new Map([
@@ -75,6 +76,8 @@ function aliasArgs(row:Row,start:number){
 export class RecordSchema{
   readonly modules=new Map<RecordScope,Map<string,Definition>>();
   readonly sliceMacros=new Map<RecordScope,Map<string,Row>>();
+  readonly procedures=new Map<RecordScope,Map<string,FunctionItem>>();
+  readonly orderedEnums=new Set<Definition>();
   sealed=false;
   private bindings=new Map<RecordScope,Map<string,RecordBinding|undefined>>();
   find(scope:RecordScope,path:Row){
@@ -127,7 +130,11 @@ export class RecordSchema{
     const args=app.args.map(p=>this.type(owner,p,params));
     if(native){
       if(args.length!==(native==="BTreeMap"?2:1))throw SyntaxError("incorrect type arity "+name);
-      if(native==="BTreeMap"&&!orderedKey(args[0]))throw SyntaxError("unsupported ordered key "+typeText(args[0]));
+      if(native==="BTreeMap"){
+        if(!orderedKey(args[0]))throw SyntaxError("unsupported ordered key "+typeText(args[0]));
+        const key=underlying(args[0]).def;
+        if(key)this.orderedEnums.add(key);
+      }
       return ref(native,args);
     }
     if(!b?.owner.local)throw SyntaxError("unresolved record type "+owner.id+" "+path.join("::"));
