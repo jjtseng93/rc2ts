@@ -40,3 +40,14 @@ test("missing obligations, ambiguous arguments and incompatible array lengths fa
   await rejects("fn f<T>(x:T)->T{x} fn main(){let x=f::<i32,bool>(1);}","E0107");
   await rejects("struct S<const N:usize>{a:[i32;N]} fn main(){let x:S<3> = S{a:[1,2]};}","E0308");
 });
+test("iterator state changes at runtime and empty producers skip the loop",async()=>{
+  const source=await Bun.file(join(import.meta.dir,"../examples/iterator.rs")).text();
+  const ir=await execute(source,"🌱 21 7\n");
+  expect(ir).toContain("br i1");
+  const renamed=source.replaceAll("Option","Step").replaceAll("Some","Yield")
+    .replaceAll("None","Done").replaceAll("Item","Output").replaceAll("next","advance")
+    .replaceAll("Iterator","Producer").replace("end: 7","end: 1");
+  await execute(renamed,"🌱 0 1\n");
+  await rejects(source.replace("let mut counter","let counter"),"E0596");
+  await rejects(source.replace("-> Option<Self::Item> {","-> Option<bool> {"),"E0308");
+});

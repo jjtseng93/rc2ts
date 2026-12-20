@@ -442,9 +442,56 @@ export class Specializer {
     }
     return new GenericExpr(out,ty??unit);
   }
+  // Fuse the producer's two constructor branches with a while-let consumer.
+  // The condition and state updates remain inside the runtime loop.
+  whileLet(head:Tokens,body:Tokens,s:GenericScope){
+    const eq=head.indexOf("=");
+    if(eq!==6||head[3]!=="::"||head[eq+2]!==".")throw SyntaxError("while let pattern");
+    const receiver=head[eq+1],method=head[eq+3];
+    const next=this.invoke(receiver,method,this.g.body(String(head.at(eq+4))),s);
+    const t=next.ty,row=next.code,item=this.defs.get(t.identText);
+    if(!item||head[2]!==t.identText||row[0]!=="if")throw TypeError("E0308 iterator result");
+    const then=row.length-3;
+    if(row[then+1]!=="else"||then<2)throw SyntaxError("expected two producer branches");
+    const some=this.g.body(String(row.at(then))),none=this.g.body(String(row.at(then+2)));
+    const start=some.lastIndexOf(";")+1;
+    const variant=head[4],payload=item.variants.get(variant);
+    if(some[start]!==head[2]||some[start+1]!=="::"||some[start+2]!==variant||
+        none.length!==3||none[0]!==head[2]||none[1]!=="::"||none[2]===variant||
+        item.variants.get(none[2])?.length!==0||payload?.length!==1)throw SyntaxError("expected payload and unit variants");
+    const inner=this.child(s),binding=this.g.body(String(head.at(5)));
+    if(binding.length!==1)throw SyntaxError("while let binding");
+    const content=this.normalize(payload[0],item.gen.env(t.args));
+    // Producer temporaries must not shadow bindings in the consumer.
+    const names=new Map<string,string>();
+    for(let i=0;i<start;i++)if(some[i]==="let")names.set(some[i+1],this.fresh());
+    const init=this.replace(some.slice(0,start),names);
+    const value=this.replace(this.g.body(String(some.at(start+3))),names);
+    const steps=init.slice();
+    steps.push("let",binding[0],":",this.concrete(content),"=");
+    for(const v of value)steps.push(v);
+    steps.push(";");
+    inner.vars.set(binding[0],content);
+    for(const v of this.block(body,inner))steps.push(v);
+    return row.slice(1,then).concat([this.node("{",steps)]);
+  }
+  child(s:GenericScope){
+    const inner=new GenericScope(s.bindings,s.returnType);
+    for(const key of s.vars.keys())inner.vars.set(key,s.vars.get(key)!);
+    for(const k of s.mutable)inner.mutable.add(k);
+    return inner;
+  }
   block(row:Tokens,s:GenericScope){
     const out:Tokens=[];
     for(let i=0;i<row.length;){
+      if(row[i]==="while"&&row[i+1]==="let"){
+        const stop=brace(row,i);
+        const loop=this.whileLet(row.slice(i,stop),this.g.body(String(row.at(stop))),s);
+        out.push("while");
+        for(const token of loop)out.push(token);
+        i=stop+1;
+        continue;
+      }
       const end=row.indexOf(";",i);
       const st=row.slice(i,end<0?row.length:end);
       i=end<0?row.length:end+1;

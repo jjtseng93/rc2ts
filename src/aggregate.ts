@@ -655,6 +655,15 @@ class Aggregates {
         this.unsafeDepth--;
         i+=2;continue;
       }
+      if(list[i]==="while"){
+        let j=i+1;
+        while(j<list.length&&!list[j].startsWith("{"))j++;
+        this.code+="while "+this.expr(list.slice(i+1,j))+" {\n";
+        this.block(this.g.body(list[j]));
+        this.code+="}\n";
+        i=j+1;
+        continue;
+      }
       if(list[i]==="for"){
         let j=i+1;
         while(j<list.length&&!list[j].startsWith("{"))j++;
@@ -680,6 +689,11 @@ class Aggregates {
         if(args.length!==1||!(p instanceof LocalPlace)||p.moved)throw SyntaxError("E0382 drop");
         this.destroy(p);
         this.consume(p);
+      }else if(stmt[1]==="."&&(stmt[3]==="+="||stmt[3]==="-=")){
+        const owner=this.locals.get(stmt[0]);
+        if(!(owner instanceof LocalPlace)||!owner.mutable)throw TypeError("E0594 "+stmt[0]);
+        const lhs=this.expr(stmt.slice(0,3));
+        this.code+=lhs+" = "+lhs+stmt[3][0]+" ("+this.expr(stmt.slice(4))+");";
       }else if(stmt[1]==="+="||stmt[1]==="-="){
         this.code+=stmt[0]+" = "+stmt[0]+" "+stmt[1][0]+" ("+this.expr(stmt.slice(2))+");";
       }else this.code+=this.expr(stmt)+(stop<0?"":";\n");
