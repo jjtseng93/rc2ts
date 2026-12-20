@@ -52,7 +52,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     t==="&"&&tokens[i-1]==="="||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
     const groups=new Groups(source);
     if(tokens.includes("args"))dispatch.resolveArgumentCalls(groups,source);
-    if(structuredProgram(groups))return new SourceProgram(groups,dispatch).run();
+    if(structuredProgram(groups))return new SourceProgram(groups,dispatch,resolveUse?.binaryRoot!==false).run();
     if(dispatch.readers.size){
       source=groups.render(groups.root);
       offsets.length=0;

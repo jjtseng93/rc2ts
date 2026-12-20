@@ -5238,3 +5238,8 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 已共用 [item-syntax.ts](src/item-syntax.ts) 的函式簽名、泛型清單、參數型別和 `where` 分界。模組索引保留 cfg 與 include 展開後的 token，單檔程式保留 rustc_lexer 產生的群組，兩者可用相同的語法讀取。測試涵蓋巢狀泛型、生命週期、const 區塊中的比較、函式型別、UTF-8 名稱和接續宣告。複雜型別的解析與執行仍需由後續階段分別驗證。
 
 以鎖定相依及上游 library 來源稽核 2,277 份 Rust 檔案，arm64 與 x64 目標設定各維持 50 份整檔通過，原分數不變，3 份 cfg 未啟用，2,224 份尚未支援。Native AOT 在 Linux arm64 主機檢查。11 個範例維持通過。
+
+### 私有項目與可見性
+
+- **已解決**　模組能讀入未加 `pub` 的列舉、具名結構、單元結構和型別別名，並保留私有宣告。限制可見性的單元結構用既有 crate 索引檢查。欄位型別保留在 TS 結構中，Rust 端依定義模組檢查私有欄位、`pub(super)` 和 `pub(in …)`。測試包含以 `#[path]` 改變實際位置的子模組與兄弟模組。TS 本身沒有 Rust 的 crate 存取限制，直接寫 TS 讀取欄位不會經過這項檢查。
+- **未解決**　兩種架構設定各保留 50 份整檔與原分數。首個「預期公開項目」由 285 份降至 138 份，更多檔案接著遇到泛型參數、實作區塊或其他限制。兩個新抵達的低分候選均未寫入。`rustc_middle/src/query/modifiers.rs` 連續十個 `pub(crate) struct` 改為可建構的 `export class` 為 46.83%，僅存型別的 interface 為 50.35%，不能直接建構的 abstract class 為 53.40%。`rustc_hir_analysis/src/delegation.rs` 所需的 `GenericArgKind` 欄位型別投影採單元素元組為 39.01%，直接使用欄位型別為 53.54%，後兩項是片段分數。

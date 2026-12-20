@@ -183,9 +183,10 @@ test("Token through Base share one import and keep Rust field names", async () =
   expect(Token.new(literal, 15)).toEqual({ kind: literal, len: 15 });
 });
 
-test("standalone struct uses named fields and rejects unsupported visibility", () => {
+test("standalone struct keeps private fields and rejects scopes outside its root", () => {
   expect(translate("pub struct Item { pub tag: u32, pub valid: bool }")).toContain("export interface Item");
-  expect(() => translate("pub struct Private { hidden: bool }")).toThrow();
+  expect(translate("pub struct Private { hidden: bool }")).toContain("hidden: bool");
+  expect(()=>translate("pub struct Private { pub(super) hidden: bool }")).toThrow("可見性");
 });
 
 test("upstream tokenize pulls one token at a time and excludes Eof", async () => {

@@ -186,6 +186,7 @@ type SymbolDef = {
   dynamicBounds?:string[];
   unitStruct?:boolean;
   initializerBody?:string[];
+  fieldVisibility?:Map<string,Visibility>;
   setField?:string;
   plainBounds?:string[];
   boundedTrait?:string[];
@@ -762,6 +763,18 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             (def.genericFields ??= new Map()).set(tokens[j+1],{type,optional});
         }
       }
+      if (kind==="struct" && !foreign && tokens[open]==="{") {
+        // Track access separately from the subset of types that can be
+        // projected into declarations. A complete provider still has to
+        // respect the original field's defining scope.
+        for(let j=open+1;j<tokens.length&&tokens[j]!=="}";j++){
+          if(["(","[","{"].includes(tokens[j])){j=groupEnd(tokens,j)-1;continue;}
+          const access=visibility(tokens,j);
+          if(tokens[access.end+1]!==":"||!identifierToken(tokens[access.end]))continue;
+          (def.fieldVisibility??=new Map()).set(identifierName(tokens[access.end]),access.scope);
+          j=access.end+1;
+        }
+      }
       if (kind==="struct" && vis==="pub" && !foreign && tokens[open]==="{") {
         const stop=groupEnd(tokens,open)-1;
         if (!depth) {
@@ -1161,11 +1174,13 @@ function ancestor(scope: Scope, vis: Visibility): Scope | undefined {
   const parts = (vis.startsWith("in ") ? vis.slice(3) : vis).split("::");
   const chain: Scope[] = [];
   for (let s: Scope | undefined = scope; s; s=s.parent) chain.unshift(s);
-  let i = parts[0] === "crate" ? 0 : chain.length-1;
+  if(vis.startsWith("in ")&&scope.crate.edition!=="2015"&&!["crate","super","self"].includes(parts[0]))
+    throw new SyntaxError("可見性路徑需要 crate、self 或 super");
+  let i = parts[0] === "crate" || !["self","super"].includes(parts[0]) ? 0 : chain.length-1;
   if (parts[0] === "crate" || parts[0] === "self") parts.shift();
   for (const part of parts) {
     if (part === "super") i--;
-    else if (chain[i]?.children.get(part) === chain[i+1]) i++;
+    else if (chain[i+1] && chain[i]?.children.get(part) === chain[i+1]) i++;
     else throw new SyntaxError("可見性必須指向上層模組");
     if (!chain[i]) throw new SyntaxError("可見性超出 crate");
   }
@@ -4018,6 +4033,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
       }
       function emit(item: Resolved, rustName: string, vis: Visibility, sourceUse?:Use) {
+        for (const field of directives.fieldReads?.get(rustName) ?? []) {
+          const access=item.def.fieldVisibility?.get(field);
+          if(access!==undefined&&!visible({via:item.def.owner,vis:access},scope))
+            throw new SyntaxError("無法存取私有欄位 "+rustName+"."+field);
+        }
         const local = item.def.module && !block && !vis ? moduleName(scope,rustName) : tsName(rustName);
         const atomic=atomicBinding(item);
         if (atomic) {
@@ -7790,6 +7810,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const found=parts.length===1 ? base : member(base,parts[1],new Set());
       if (found?.def===definition && visible(found,scope)) return found.variant;
     };
+    if(crate)resolveItems.visibilityLimit=(vis,nested)=>{ancestor(scopeAt(nested),vis);};
     if(crate)resolveItems.binaryRoot=crate.entry===resolve(file) &&
       (builds.has(crate.entry) || crate.target==="standalone" || (!crate.target && !!crate.binary));
     resolveItems.cfg = crate?.cfg ?? flags;

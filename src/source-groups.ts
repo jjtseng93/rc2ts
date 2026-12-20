@@ -154,10 +154,10 @@ export class RecordLayouts {
     if(index<0||!Number.isInteger(index)||!(offset instanceof Size))throw SyntaxError("E0609 offset_of");
     return offset.bytes;
   }
-  declare(name:string,id:string,attrs:string[],isEnum=false){
+  declare(name:string,id:string,attrs:string[],isEnum=false,fields?:string[][]){
     const def=new RecordDef(name);
     this.defs.set(name,def);
-    for(const field of split(this.g.body(id))){
+    for(const field of fields??split(this.g.body(id))){
       if(isEnum){
         if(field.length!==2)throw SyntaxError("expected enum payload");
         const child=this.declarePayload(field[0],field[1]);

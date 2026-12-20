@@ -63,6 +63,8 @@ export type ResolveUse = {
   compatPath?:string;
   // Undefined for a standalone input without an indexed crate.
   binaryRoot?:boolean;
+  // An indexed module can validate restricted items even without imports.
+  visibilityLimit?:(vis:Visibility,nested:string[])=>void;
   recordImpl?:(tokens:string[])=>string|undefined;
   recordNamespace?:(name:string,fields:ReadonlyMap<string,string>)=>string|undefined;
   isSymbol?:(binding:Use)=>boolean;
@@ -254,8 +256,12 @@ export function readDirective(tokens: string[], start: number, output: Directive
   return i;
 }
 
-export function visibility(tokens: string[], i: number): {scope: Visibility; end: number} {
+export function visibility(tokens: string[], i: number, groups?:{body(id:string):string[]}): {scope: Visibility; end: number} {
   if (tokens[i] !== "pub") return {scope: "", end: i};
+  if(groups&&tokens[i+1]?.startsWith("(")){
+    const {scope}=visibility(["pub","(",...groups.body(tokens[i+1]),")"],0);
+    return {scope,end:i+2};
+  }
   if (tokens[i+1] !== "(") return {scope: "pub", end: i+1};
   const end = tokens.indexOf(")", i+2);
   if (end < 0) throw new SyntaxError("未結束的可見性");
@@ -263,7 +269,9 @@ export function visibility(tokens: string[], i: number): {scope: Visibility; end
   if (scope.length === 1 && ["crate","super","self"].includes(scope[0])) {
     return {scope: scope[0] as Visibility, end: end+1};
   }
-  if (scope[0] === "in") return {scope: `in ${scope.slice(1).join("")}`, end: end+1};
+  if (scope[0] === "in" && scope.length>=2 && scope.length%2===0 &&
+      scope.slice(1).every((token,i)=>i%2?token==="::":identifierToken(token)))
+    return {scope: `in ${scope.slice(1).map(identifierName).join("")}`,end:end+1};
   throw new SyntaxError("不支援的可見性");
 }
 

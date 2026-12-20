@@ -1778,6 +1778,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return helperComment(start);
   }
 
+  function itemVisibility(){
+    const {scope,end}=readVisibility(tokens,pos);
+    if(scope && scope!=="pub" && scope!=="self"){
+      if(resolveUse.visibilityLimit)resolveUse.visibilityLimit(scope,nested);
+      else if(scope!=="crate"&&scope!=="in crate"&&scope!=="in self")
+        throw new SyntaxError("限制可見性需要來源模組索引");
+    }
+    pos=end;
+    return scope;
+  }
+
   function namedFields(isStruct: boolean,itemDerives:readonly string[]=[],constructor=false,record?:Map<string,string>): string[] {
     const indent = isStruct ? "    " : "        ";
     const fields: string[] = [];
@@ -1791,7 +1802,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if (peek()==="}") throw new SyntaxError("欄位屬性後缺少欄位");
         continue;
       }
-      if (isStruct) expect("pub");
+      if (isStruct) itemVisibility();
       const field = ident();
       if (!isStruct && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
       expect(":");
@@ -5050,6 +5061,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const afterDefinition=new Map<string,string[]>();
   let privateConstants=false;
+  const localDeclarations=new Set<string>();
   const definitionPositions=new Map<string,number>();
   const structs=new Set<string>();
   function recordDefinition(name:string) {
@@ -5253,12 +5265,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
           continue;
         }
       }
-      items.push([...docs,constructorItem(name)].join("\n"));
+      const impl=constructorItem(name);
+      items.push([...docs,localDeclarations.has(name)?impl.replace(/^export /gm,""):impl].join("\n"));
       continue;
     }
-    const access = readVisibility(tokens, pos);
-    if (!access.scope) throw new SyntaxError("預期公開項目");
-    pos = access.end;
+    const access=itemVisibility();
+    if(!access&&!["struct","enum","type","trait","static"].includes(peek()))
+      throw new SyntaxError("預期公開項目");
+    const local=!access||access==="self"||access==="in self";
+    if(local)localDeclarations.add(tokens[pos+1]);
     let item: string;
     if (itemDerives.includes("Debug") && (peek()==="enum" || peek()==="struct")) debugTypes.add(tokens[pos+1]);
     if (take("enum")) {
@@ -5270,11 +5285,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const name = peek();
       if (itemDerives.includes("Clone")) cloneTypes.add(name);
       if (tokens[pos+1]===";") {
-        // A derived unit record needs a runtime constructor for sibling
-        // modules. Only the indexed crate can enforce its Rust visibility.
-        const crateRecord=access.scope==="crate" && !nested.length && resolveUse.compatPath &&
-          itemDerives.some(id=>resolveUse.isDerive?.(id,nested));
-        if (access.scope!=="pub" && !crateRecord) throw new SyntaxError("尚未支援限制可見性的無欄位結構 "+name);
+        if (access&&!local&&access!=="pub"&&!resolveUse.visibilityLimit)
+          throw new SyntaxError("限制可見性的無欄位結構需要來源模組索引 "+name);
         if (tsName(name)!==name) throw new SyntaxError("無欄位結構名稱衝突 "+name);
         recordDefinition(name);
         sequence(name,";");
@@ -5308,7 +5320,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     else if (take("const")) item = constItem();
     else if (take("fn")) item = functionItem();
     else throw new SyntaxError("目前僅支援 pub enum、pub struct、pub const 或 pub fn");
-    items.push([...docs, item].join("\n"));
+    items.push([...docs,local?item.replace(/^export /gm,""):item].join("\n"));
   }
   if (parent && nested.length===1 && slotFunctions===items.length && slotEnums.size &&
       items.every(item=>/^export function /m.test(item)) && uses.length===1 &&
@@ -5615,8 +5627,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (directives.payloadExports) lines.unshift(directives.payloadExports);
     items.unshift(lines.join("\n"));
   }
-  // Without a module marker, TS puts private top-level constants in global scope.
-  if (privateConstants && !nested.length && !hoisted.length &&
+  // Without a module marker, TS puts private top-level declarations in global scope.
+  if ((privateConstants||localDeclarations.size) && !nested.length && !hoisted.length &&
       !items.some(item=>/^(?:import|export) /m.test(item))) items.push("export {};");
   if(entry)items.push("main();");
   const output=items.join("\n\n") + "\n";

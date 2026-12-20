@@ -1,3 +1,4 @@
+import {visibility,type Visibility} from "./use";
 import {Groups,RecordLayouts} from "./source-groups";
 import {identifierToken,identifierName,tsName} from "./rust";
 
@@ -8,6 +9,7 @@ export function ident(token:string){
   return tsName(identifierName(token));
 }
 export class Item {
+  vis:Visibility="";
   params:Row[]=[];
   generics:Row[]=[];
   result:Row=[];
@@ -41,8 +43,12 @@ export class SourceItems extends RecordLayouts {
     const out:Item[]=[];
     let attrs:Row=[];
     for(let i=0;i<row.length;){
+      const access=visibility(row,i,this.g);
+      i=access.end;
       const kind=row[i++];
-      if(kind===";"||kind==="pub")continue;
+      if(kind===";")continue;
+      if(access.scope&&!["pub","crate","self","in crate","in self"].includes(access.scope))
+        throw SyntaxError("限制可見性需要來源模組索引");
       if(kind==="#"){attrs.push(row[i++]);continue;}
       if(kind==="use"){
         if(!["std","core"].includes(row[i])||row[i+2]!=="mem")throw SyntaxError("unsupported import");
@@ -75,6 +81,7 @@ export class SourceItems extends RecordLayouts {
       }
       const body=row[i++];
       const item=new Item(kind,name,body===";"?[]:this.g.body(body));
+      item.vis=access.scope;
       item.generics=gen;
       item.args=args;
       if(fn){
@@ -92,7 +99,15 @@ export class SourceItems extends RecordLayouts {
         else this.impls.push(item);
       }else{
         this.records.set(name,item);
-        if(kind==="struct"||!gen.length)this.declare(name,body,attrs,kind==="enum");
+        if(kind==="struct"){
+          const fields=parts(item.body).map(field=>{
+            const {scope,end}=visibility(field,0,this.g);
+            if(scope&&!["pub","crate","self","in crate","in self"].includes(scope))
+              throw SyntaxError("限制可見性需要來源模組索引");
+            return field.slice(end);
+          });
+          this.declare(name,body===";"?this.g.add("{",[]):body,attrs,false,fields);
+        }else if(!gen.length)this.declare(name,body,attrs,true);
       }
       attrs=[];
       out.push(item);

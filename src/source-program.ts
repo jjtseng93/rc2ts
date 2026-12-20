@@ -30,7 +30,7 @@ export class SourceProgram extends SourceItems{
 
   private self="self";
   private outputs:string[]=[];
-  constructor(g:Groups,readonly runtime:ProgramRuntime){
+  constructor(g:Groups,readonly runtime:ProgramRuntime,private readonly entry=true){
     super(g);
   }
   // Only locals whose addresses are taken need shared mutable storage.
@@ -588,6 +588,7 @@ export class SourceProgram extends SourceItems{
   run(){
     let firstFunction:number|undefined;
     for(const item of this.items){
+      const start=this.outputs.length;
       if(item.kind==="fn"){
         firstFunction??=this.outputs.length;
         this.outputs.push(this.fn(item));
@@ -597,13 +598,15 @@ export class SourceProgram extends SourceItems{
       else if(item.kind==="impl"&&this.records.get(item.name)?.kind!=="enum")this.outputs.push(this.implementation(item));
       else if(item.kind==="trait"){
         if(item.methods.some(m=>m.result[0]==="Self")){
-          this.outputs.push("interface "+item.name+"<Self> "+braces(item.methods.map(m=>m.name+"(self: Self): Self")));
+          this.outputs.push((item.vis==="pub"?"export ":"")+"interface "+item.name+"<Self> "+braces(item.methods.map(m=>m.name+"(self: Self): Self")));
           continue;
         }
         const params=item.assoc.size?"<"+[...item.assoc.keys()].join(", ")+">":"";
         // Associated-type traits can clash with ambient JS declarations.
         this.outputs.push((params?"export ":"")+"interface "+item.name+params+" "+braces(item.methods.map(m=>this.fn(m,true,true))));
       }
+      if(item.vis==="pub"&&this.outputs.length>start&&!this.outputs[start].startsWith("export "))
+        this.outputs[start]="export "+this.outputs[start];
     }
     if(this.layouts.size)this.outputs.splice(firstFunction??0,0,this.memoryTable());
     const aliases=Array.from(this.numbers,k=>"type "+k+" = number;").join("\n");
@@ -614,7 +617,7 @@ export class SourceProgram extends SourceItems{
       this.printing?printPrelude:"",
       this.layouts.size?memPrelude:"",
       ...this.outputs,
-      "main();"
+      this.entry?"main();":""
     ].filter(Boolean).join("\n\n")+"\n";
   }
 }
