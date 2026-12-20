@@ -6,10 +6,11 @@ import {indent,type Expression} from "./record-code";
 import {memberName,pathAt} from "./record-fields";
 import {RecordFunctions,signature,type FunctionItem} from "./record-functions";
 import {attributes} from "./record-index";
-import {ref,sameType,underlying,type Ref,type Definition,type RecordSchema} from "./record-schema";
+import {builtin,ref,sameType,underlying,type Ref,type Definition,type RecordSchema} from "./record-schema";
 import {groupEnd,tsName} from "./rust";
 
 export type RecordCalls={
+  classes?:ReadonlyMap<string,ReadonlySet<string>>;
   method:(type:Definition,name:string)=>FunctionItem;
   constant:(type:Definition,name:string)=>Ref;
 };
@@ -109,14 +110,17 @@ export class ResultBody extends RecordFunctions{
     if(call&&path.length===1&&expected?.name==="Result"&&!expected.def&&["Ok","Err"].includes(id)&&
         !this.locals.has(id)&&!this.functions.has(id)&&this.scope.prelude(id)&&args.length===1){
       const val=this.expr(args[0],expected.args[id==="Ok"?0:1]);
-      return {code:this.use(id,true)+"("+val.code+")",type:expected};
+      // Keep a distinct success shape across nested fallible constructors.
+      const call=id==="Ok"?"new "+this.use("OkValue",true):this.use(id,true);
+      return {code:call+"("+val.code+")",type:expected};
     }
     if(call&&path.length>1){
       const prefix=path.slice(0,-1),b=this.receiver(prefix);
-      if(id==="new"&&b?.external==="core::num::nonzero::NonZero"&&args.length===1){
+      if(id==="new"&&b&&builtin(b)==="NonZero"&&args.length===1){
         const val=this.expr(args[0],ref("u64"));
+        const input=this.calls.classes?this.use("u64",true)+".check("+val.code+")":val.code;
         return {type:ref("Option",[ref("NonZero",[val.type])]),
-          code:this.use("NonZero",true,undefined,prefix.at(-1)!)+".new("+val.code+")"};
+          code:this.use("NonZero",true,undefined,prefix.at(-1)!)+".new("+input+")"};
       }
       if(b?.kind==="struct"&&b.owner===this.scope){
         const def=this.schema.include(b),fn=this.calls.method(def,id);
@@ -125,6 +129,12 @@ export class ResultBody extends RecordFunctions{
       }
     }
     return super.invoke(path,args,call,expected);
+  }
+  literal(def:Definition,name:string,body:Row){
+    const value=super.literal(def,name,body);
+    if(!this.calls.classes?.has(def.name))return value;
+    if(!value.literal||def!==this.self)throw SyntaxError("expected a local class initializer");
+    return {type:value.type,code:"new "+def.name+"("+value.literal+")",literal:undefined};
   }
   expr(row:Row,expected?:Ref):Expression{
     const value=this.checked(row,expected);
@@ -186,6 +196,11 @@ export class ResultBody extends RecordFunctions{
     if(!def?.fields)return;
     const fn=this.calls.method(def,method);
     if(fn.params[0]?.name!=="self")throw SyntaxError("missing value receiver");
+    if(this.calls.classes?.has(def.name)){
+      if(fn.params.length!==1||args.length||!this.calls.classes.get(def.name)!.has(method))
+        throw SyntaxError("unsupported class accessor "+method);
+      return {type:fn.result,code:local.code+"."+tsName(method)+"()"};
+    }
     return this.call(fn,this.name(def)+"."+tsName(method),[[row[0]],...args]);
   }
 }

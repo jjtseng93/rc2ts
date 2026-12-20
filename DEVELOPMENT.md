@@ -1264,3 +1264,5 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 `@/` 開頭的路徑指向翻譯器根據模組原始路徑產生的接收者型別和方法，對應表在 `output/tsconfig.json`。`export declare abstract class` 和 `interface` 描述呼叫者提供的物件，本身沒有執行期實作。靜態建構函式由翻譯器核對簽名後直接寫進各實作類別。測試用的記錄器只觀察呼叫和副作用，不能據此宣稱整個參數布局、ABI 或後端已翻譯。
 
 新增借用和方法規則時，要檢查泛型實參、接收者的可變性、`Copy` 限制和實際定義的可見性。透過 `Deref` 取得的欄位也必須核對方法本體。另一個模組若要寫到同一個投影檔，需要有一致的內容。測試必須涵蓋單獨編譯看不到的合併呼叫，包括短路、提前回傳、分支邊界和未選到的路徑。
+
+執行 `bun test tests/records-size.test.ts` 可同時驗證兩組可失敗的建構函式。呼叫端以 `bigint` 傳入 `u64`，傳給 `impl TryInto<u64>` 的 JS 數字必須是安全整數。相容層負責整數邊界和標準庫操作。保留 Rust 方法內的轉換順序、位元運算、提前回傳與目標設定查詢。整合時同時執行 `tests/records-results-aot.ts` 和 `tests/records-size-aot.ts`，逐一比較 JIT、Native AOT 和 `--explain=json`。

@@ -1,3 +1,8 @@
+import {checkedMethods} from "./record-checked";
+import {RecordFunctions} from "./record-functions";
+import {RecordSchema} from "./record-schema";
+import {providerItems} from "./receiver-provider";
+import {scalarClasses} from "./receiver-scalar";
 import {metadataAttribute} from "./item-attributes";
 import {groupEnd} from "./rust";
 import {type Row} from "./item-syntax";
@@ -57,6 +62,7 @@ export function boolBody(fn:Method){
 
 class Portion{
   compat=new Set<string>();
+  aliases=new Map<string,string>();
   items=new Map<string,{rs:string;ts:string}>();
   imports=new Map<string,{spec:string;binding:RecordBinding}>();
   constructor(readonly scope:RecordScope,readonly spec:string,readonly key:string){}
@@ -79,11 +85,16 @@ class Portion{
       names.push(entry.binding.name+(entry.binding.name===name?"":" as "+name));
       groups.set(entry.spec,names);
     }
-    if(this.compat.size)groups.set("@rc2ts/compat",[...this.compat]);
+    if(this.compat.size)groups.set("@rc2ts/compat",[...this.compat].map(name=>{
+      if(this.imports.has(name)||this.items.has(name))throw SyntaxError("shadowed runtime import "+name);
+      const id=this.aliases.get(name);
+      return id?id+" as "+name:name;
+    }));
     return [...groups].map(([spec,values])=>"import { "+values.join(", ")+" } from "+JSON.stringify(spec)+";");
   }
   output(){
     const imports:Imports=new Map([...this.imports].map(([k,v])=>[k,{id:v.binding.name,value:false}]));
+    for(const name of this.compat)imports.set(name,{id:name,value:false});
     const {lines,order}=projectionUses(this.scope,imports);
     if([...this.imports.keys()].some(name=>!order.includes(name)&&this.imports.get(name)!.binding.owner!==this.scope))throw SyntaxError("missing projected import");
     const body=[...this.scope.source().items.keys()].flatMap(key=>this.items.get(key)??[]);
@@ -99,6 +110,7 @@ export class ReceiverGraph{
   sections=new Map<RecordScope,Portion>();
   caller:Portion;
   base:Portion;
+  classes:ReturnType<typeof scalarClasses>;
   constructor(readonly ctx:RecordIndex,readonly api:Contract){
     this.caller=new Portion(ctx.scope,"","");
     this.base=this.section(api.b.owner);
@@ -115,6 +127,17 @@ export class ReceiverGraph{
     for(const input of this.inputs.shapes.values())for(const entry of input.ops.values())
       for(const t of entry.params)if(t.name==="Option"&&t.args[0]?.binding)this.publicTuple(t.args[0].binding);
     for(const bound of api.bounds.values())this.projectBound(bound.binding!);
+    this.classes=scalarClasses(this.inputs.shapes.values());
+    for(const [owner,group] of this.classes){
+      const p=this.section(owner);
+      for(const cls of group.values())for(const context of cls.providers.values()){
+        if(p.items.has(context.trait.name))continue;
+        for(const item of providerItems(context,name=>{p.compat.add(name);return name;})){
+          this.roots.set(id(item.b),item.b);
+          p.add(item.b,item.rs,item.ts);
+        }
+      }
+    }
     for(const input of this.inputs.shapes.values())this.projectInput(input);
     this.projectTrait();
   }
@@ -181,6 +204,28 @@ export class ReceiverGraph{
   }
   projectInput(info:Input){
     const {b,params,fields,ops,base}=info,p=this.section(b.owner);
+    const cls=this.classes.get(b.owner)?.get(b.name);
+    if(cls){
+      const schema=new RecordSchema(),root=schema.include(b);
+      const code=new RecordFunctions(schema,b.owner,this.ctx.env);
+      const table=new Map<string,Set<string>>();
+      for(const [name,other] of cls.peers)table.set(name,new Set(other.methods.keys()));
+      const checked=checkedMethods(code,root,table);
+      const body=cls.emit(checked?.emitted);
+      if(body){
+        if(checked){
+          for(const [name,item] of code.imports){
+            if(item.scope||p.compat.has(name)&&(p.aliases.get(name)??name)!==item.id)throw SyntaxError("conflicting runtime import "+name);
+            p.compat.add(name);
+            if(name!==item.id)p.aliases.set(name,item.id);
+          }
+          for(const [def,item] of checked.errors)p.add(def,item.source,item.ts);
+        }
+        for(const name of body.imports)p.compat.add(name);
+        p.add(b,body.rs,body.ts);
+        return;
+      }
+    }
     const {row}=decl(b),{end}=formals(b);
     const text=(t:Type)=>this.text(p,t);
     const parents=base?" extends "+text({...base,args:[...base.args,ty(b.name,params.map(r=>ty(region(r))),b)]}):"";

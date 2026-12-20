@@ -15,7 +15,7 @@ export type Input={
 };
 export function id(b:RecordBinding){return b.owner.id+"::"+b.name;}
 
-function* implementations(b:RecordBinding){
+export function* implementations(b:RecordBinding){
   const {params}=formals(b);
   for(const {row,start} of b.owner.source().implementations){
     const a=parametersAt(row,start+1);

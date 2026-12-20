@@ -104,7 +104,7 @@ class CheckedU64 {
   constructor(private value: TryInto<u64>) {}
   ok() { return this; }
   unwrap(): u64 {
-    if (typeof this.value==="number" && !Number.isSafeInteger(this.value)) throw new RangeError("invalid u64");
+    if (typeof this.value!=="bigint" && !Number.isSafeInteger(this.value)) throw new RangeError("invalid u64");
     return u64.check(BigInt(this.value));
   }
 }
@@ -114,8 +114,18 @@ export const u64 = {
     return n;
   },
   try_into(value: TryInto<u64>) { return new CheckedU64(value); },
+  checked_add(lhs:u64,rhs:u64):Option<u64>{
+    const sum=BigInt(u64.check(lhs))+BigInt(u64.check(rhs));
+    return sum>0xffff_ffff_ffff_ffffn?None:sum;
+  },
+  checked_mul(lhs:u64,rhs:u64):Option<u64>{
+    const product=BigInt(u64.check(lhs))*BigInt(u64.check(rhs));
+    return product>0xffff_ffff_ffff_ffffn?None:product;
+  },
   is_multiple_of(lhs:u64,rhs:u64):bool {
     if(typeof lhs!=="bigint"||typeof rhs!=="bigint")throw TypeError("expected u64");
+    u64.check(lhs);
+    u64.check(rhs);
     return rhs===0n?lhs===0n:lhs%rhs===0n;
   },
 };
@@ -144,6 +154,16 @@ export class NonZero<T extends u32|u64=u64> {
 export type u8 = number;
 export type u16 = number;
 export type usize = number;
+class CheckedUsize {
+  constructor(private readonly value:u64){}
+  unwrap():usize {
+    const n=Number(u64.check(this.value));
+    if(!Number.isSafeInteger(n))throw RangeError("usize exceeds the exact JS integer range");
+    return n;
+  }
+}
+export const usize={try_into(value:u64){return new CheckedUsize(value);}};
+export function panic(message:string):never{throw Error(message);}
 export type isize = number;
 
 // A JS number has no Rust integer width or floating-point precision tag.

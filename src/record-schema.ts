@@ -17,7 +17,7 @@ export type Definition=RecordBinding&{
 export const scalar=/^(?:bool|[ui](?:8|16|32|64|size)|str)$/;
 const containers=new Map([
   ["std::borrow::Cow","Cow"],["alloc::borrow::Cow","Cow"],
-  ["core::num::nonzero::NonZero","NonZero"],
+  ["std::num::NonZero","NonZero"],["core::num::NonZero","NonZero"],["core::num::nonzero::NonZero","NonZero"],
   ["std::collections::BTreeMap","BTreeMap"],["alloc::collections::btree::map::BTreeMap","BTreeMap"],
 ]);
 export function builtin(b:RecordBinding){

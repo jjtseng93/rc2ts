@@ -16,7 +16,7 @@ type Group={
 // A result-returning constructor may need another scalar record, its
 // methods, and its own error variants. Discover this subgraph privately:
 // an unsupported method must not change the shared record layout.
-export function checkedMethods(parent:RecordFunctions,root:Definition){
+export function checkedMethods(parent:RecordFunctions,root:Definition,classes?:RecordCalls["classes"]){
   if(!root.fields||[...root.fields.values()].some(f=>!scalar.test(f.ref.name)||f.initial))return;
   const {scope,env}=parent,schema=parent.schema.fork();
   const code=new RecordFunctions(schema,scope,env);
@@ -52,7 +52,7 @@ export function checkedMethods(parent:RecordFunctions,root:Definition){
     }
     return group;
   }
-  const calls:RecordCalls={
+  const calls:RecordCalls={classes,
     method(def,name){
       const prior=methods.get(def)?.get(name);
       if(prior)return prior;
@@ -84,9 +84,13 @@ export function checkedMethods(parent:RecordFunctions,root:Definition){
   }
   if(!failures.size)return;
   for(const [fn,owner] of queue){
+    if(classes&&owner!==root){
+      if(!classes.get(owner.name)?.has(fn.name))throw SyntaxError("missing checked class dependency "+fn.name);
+      continue;
+    }
     const body=new ResultBody(schema,env,fn,calls,owner);
     body.imports=code.imports;
-    const ts=body.emit(fn);
+    const ts=classes?"public "+body.emit(fn,"class"):body.emit(fn);
     groups.get(owner)!.emitted.set(fn.name,{ts,source:fn.source.join(" ")});
   }
   const items:Item[]=[];
@@ -100,22 +104,25 @@ export function checkedMethods(parent:RecordFunctions,root:Definition){
     return {source:"impl "+def.name+" { "+lines.map(i=>i.source).join(" ")+" }",
       ts:"export namespace "+def.name+" {\n"+lines.map(i=>indent(i.ts)).join("\n")+"\n}"};
   }
-  for(const def of groups.keys())if(def!==root)items.push(definition(code,def),implementation(def));
-  items.push(definition(code,root));
+  if(!classes){
+    for(const def of groups.keys())if(def!==root)items.push(definition(code,def),implementation(def));
+    items.push(definition(code,root));
+  }
+  const errors=new Map<Definition,Item>();
   for(const def of failures){
     const lines:string[]=[];
     for(const v of def.choices!.values()){
       lines.push("    "+v.name+": "+code.use("variant",true)+"("+lines.length+")<"+code.type(v.args[0])+">,");
     }
     const name=def.name;
-    items.push({source:def.source,ts:["export const "+name+" = {",...lines,"} as const;",
+    errors.set(def,{source:def.source,ts:["export const "+name+" = {",...lines,"} as const;",
       "export type "+name+" = "+code.use("Variant")+"<typeof "+name+">;"].join("\n")});
   }
-  items.push(implementation(root));
+  if(!classes)items.push(...errors.values(),implementation(root));
   for(const def of schema.modules.get(scope)!.values())
     if(!parent.schema.modules.get(scope)?.has(def.name)&&!groups.has(def)&&!failures.has(def))
       throw SyntaxError("untranslated scalar dependency "+def.name);
   parent.imports=code.imports;
   parent.methods.set(root,methods.get(root)!);
-  return {ts:items.map(i=>i.ts).join("\n\n"),source:items.map(i=>i.source).join("\n")};
+  return {ts:items.map(i=>i.ts).join("\n\n"),source:items.map(i=>i.source).join("\n"),errors,emitted:groups.get(root)!.emitted};
 }
