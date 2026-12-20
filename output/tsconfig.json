@@ -4056,6 +4056,7 @@
       "./rustc_feature/src/builtin_attrs.ts",
       "./rustc_feature/src/removed.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
+      "./rustc_macros/build.ts",
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors.ts",

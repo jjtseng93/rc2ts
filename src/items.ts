@@ -3643,6 +3643,11 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (lookup) return lookup;
     const simple=signature && scalarBlock(tokens,pos,{source,signatures,params:paramsByName,mutable,result,
       sharedRuntime:!!resolveUse.compatPath && !Bun.isStandaloneExecutable,
+      environment:()=>{
+        if(nested.length||bindings.has("std")||bindings.has("env")||typeGlobs.length)return false;
+        if(resolveUse.binaryRoot===undefined)return true;
+        return resolveUse.recordIndex?.().scope.find(["std","env","var"])?.external==="std::env::var";
+      },
       standard:id=>!bindings.has(id) && (resolveUse.binaryRoot===undefined ? !typeGlobs.length :
         !!resolveUse.standardPrelude?.(nested,[id],typeGlobs))});
     if(simple && signature && priorImports){

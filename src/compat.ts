@@ -243,7 +243,7 @@ export function then_some<T extends {}>(test:bool,value:T):Option<T>{ return tes
 export function option_env(_name:string,configured?:str):Option<str> {
   return configured??null;
 }
-// Only used for a Result whose error is ignored by unwrap_or_else.
+// The caller only needs the success value or a presence check.
 // An absent key can also resolve to an inherited Object member.
 export const env = {
   var(key: str): str | undefined {

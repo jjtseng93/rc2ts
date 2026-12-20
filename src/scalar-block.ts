@@ -52,6 +52,7 @@ const precedence=new Map([
 type Options={
   source?:string;
   sharedRuntime:boolean;
+  environment?:()=>boolean;
   signatures:ReadonlyMap<string,ScalarSignature>;
   params:ReadonlyMap<string,string>;
   mutable:ReadonlySet<string>;
@@ -77,7 +78,7 @@ function render(tokens:string[],start:number,options:Options){
   function localName(name:string){
     const base=scalarName(name);
     let code=base;
-    if(occupied.has(code)){
+    if(occupied.has(code)||runtime.has(code)){
       // Rust identifiers cannot contain '$'. A numeric suffix keeps a
       // long sequence of shadowing declarations compact and collision-free.
       const version=(versions.get(base)??0)+1;
@@ -244,6 +245,26 @@ function render(tokens:string[],start:number,options:Options){
       return {code:JSON.stringify(ch),type:"char",simple:true};
     }
     if(take("true") || take("false"))return {code:token,type:"bool",simple:true};
+    if(token==="std"&&peek(1)==="::"&&peek(2)==="env"&&peek(3)==="::"&&peek(4)==="var"){
+      if(!options.environment?.())fail("無法確認 std::env::var");
+      for(const part of ["std","::","env","::","var","("])expect(part);
+      const key=coerce(expression(),"str");
+      take(",");
+      expect(")");
+      expect(".");
+      const method=ident();
+      if(method!=="is_ok"&&method!=="is_err")fail("未支援的環境變數查詢 "+method);
+      expect("(");
+      expect(")");
+      // A scalar query need not allocate a Result. Both helpers keep a
+      // present empty string distinct from a missing environment key.
+      const ok=method==="is_ok";
+      if(options.sharedRuntime&&!scope.has("env")&&!occupied.has("env")){
+        runtime.add("env");
+        return {code:"(env.var("+key.code+")"+(ok?" !== ":" === ")+"undefined)",type:"bool"};
+      }
+      return {code:"(typeof globalThis.Reflect.get(globalThis.Bun.env, "+key.code+")"+(ok?" === ":" !== ")+'"string")',type:"bool"};
+    }
     if(result!=="()" && (!identifierToken(token) || keywords.has(token) ||
         ["::","!"].includes(peek(1)) ||
         (peek(1)==="." && !["pow","powi","powf"].includes(peek(2))) ||
@@ -380,13 +401,14 @@ function render(tokens:string[],start:number,options:Options){
     return "$displayFloat("+code+", "+f32+")";
   }
   function output(macro:string){
-    if(!standard(macro))fail("無法確認輸出巨集來源 "+macro);
+    if(!standard(macro))fail("無法確認"+(macro==="panic"?"":"輸出")+"巨集來源 "+macro);
     expect(macro);
     expect("!");
     const close=take("(")?")":take("[")?"]":take("{")?"}":fail("預期輸出巨集引數");
     const at=pos;
     const newline=macro.endsWith("ln"),stderr=macro.startsWith("e");
-    const text=newline && peek()===close?"":stringLiteral();
+    const panics=macro==="panic";
+    const text=peek()===close&&(panics||newline) ? (panics?"explicit panic":"") : stringLiteral();
     const args:Value[]=[],named=new Map<string,number>();
     while(take(",") && peek()!==close){
       if(identifierToken(peek()) && peek(1)==="="){
@@ -448,7 +470,9 @@ function render(tokens:string[],start:number,options:Options){
     });
     const values=fields.map(id=>typeof id==="string"?id:rendered[id]);
     const log=stderr?"console.error":"console.log";
-    if(newline && (!values.length || !text.includes("%"))){
+    if(panics&&!values.length){
+      emit("throw new globalThis.Error("+JSON.stringify(parts[0])+")");
+    }else if(newline && (!values.length || !text.includes("%"))){
       // Bun's %s converts primitives without JS debug quoting. A percent
       // from Rust text must never become a Bun format directive.
       emit(log+"("+[JSON.stringify(parts.join("%s")),...values].join(", ")+")");
@@ -456,7 +480,8 @@ function render(tokens:string[],start:number,options:Options){
       const escape=(str:string)=>JSON.stringify(str).slice(1,-1).replace(/[\x60$]/g,"\\$&");
       let template=escape(parts[0]);
       for(let i=0;i<values.length;i++)template+="${"+values[i]+"}"+escape(parts[i+1]);
-      emit((newline?log:stderr?"process.stderr.write":"process.stdout.write")+"(\x60"+template+"\x60)");
+      const call=panics?"throw new globalThis.Error":newline?log:stderr?"process.stderr.write":"process.stdout.write";
+      emit(call+"(\x60"+template+"\x60)");
     }
   }
   for(const [name,type] of params){
@@ -653,8 +678,9 @@ function render(tokens:string[],start:number,options:Options){
         emit("let "+code+(annotation?": "+annotation:"")+" = "+value.code);
         continue;
       }
-      if(["println","eprintln","print","eprint"].includes(word) && peek(1)==="!"){
+      if(["println","eprintln","print","eprint","panic"].includes(word) && peek(1)==="!"){
         output(word);
+        if(word==="panic")returned=true;
         continue;
       }
       if(identifierToken(word) && (peek(1)==="=" ||
