@@ -504,7 +504,7 @@ test("text includes keep UTF-8 bytes and reject invalid text and paths outside t
 
 test("vendored linker scripts are read verbatim by the translated factories",async()=>{
   const root=join(import.meta.dir,".."),folder="rustc_target/src/spec/targets";
-  for(const target of ["aarch64_nintendo_switch_freestanding","mipsel_sony_psp","thumbv7a_vex_v5"]){
+  for(const target of ["aarch64_nintendo_switch_freestanding","aarch64_unknown_qtee","mipsel_sony_psp","thumbv7a_vex_v5"]){
     const src=await Bun.file(join(root,"compiler",folder,target+"_linker_script.ld")).bytes();
     const mod=await import(join(root,"output",folder,target+".ts"));
     expect(Buffer.from(mod.target().options.link_script)).toEqual(Buffer.from(src));

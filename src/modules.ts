@@ -3166,6 +3166,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const next=child(scope,name);
         if(next&&next.parent===scope&&!next.inline.length)return recordScope(next);
       },
+      inlineParent(){
+        const group=scope.parent,owner=group?.parent;
+        if(!view.local||!group||!owner||group.inline.length!==1||owner.inline.length||
+            group.dir!==dirname(scope.file)||existsSync(join(group.dir,"index.rs"))||
+            existsSync(group.dir+".rs"))return;
+        return {owner:recordScope(owner),group:recordScope(group),name:group.inline[0]};
+      },
       source(){
         if(!view.local)throw SyntaxError("無法投影外部或行內模組 "+view.id);
         if(!source){
@@ -6726,7 +6733,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       relative:(dep,key,directory)=>{
         if(directory){
           const path=modulePath(dest,join(dirname(target(dep.file)),"index.ts"));
-          return path==="./index"?"./":path.replace(/\/index$/,"");
+          return path==="./index"?".":path.replace(/\/index$/,"");
         }
         return modulePath(dest,key?target(dep.file).replace(/\.ts$/,"."+key+".ts"):target(dep.file));
       },

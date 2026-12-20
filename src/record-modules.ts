@@ -6,10 +6,11 @@ import type {RecordIndex,RecordScope,RecordBinding} from "./record-index";
 import {stringToken,type Expression} from "./record-code";
 import {memberName} from "./record-fields";
 import {factory} from "./record-factories";
-import {checkSimilarity} from "./similarity";
+import {checkSimilarity,similarity} from "./similarity";
 import {tsName} from "./rust";
 import type {Use} from "./use";
 import {updateFactory,type RecordDirectory} from "./record-directory";
+import {siblingDispatch} from "./record-dispatch";
 
 type Family={
   schema:RecordSchema;groups:Map<RecordScope,Projection>;full:Map<RecordScope,string>;
@@ -60,14 +61,16 @@ class Client extends RecordFunctions{
   private readonly directory?:RecordDirectory;
   private readonly classAccess:boolean;
   private readonly bound=new Set<string>();
-  constructor(readonly ctx:RecordIndex,readonly family:Family,readonly uses:Use[],tokens:Row){
+  dispatch?:NonNullable<ReturnType<typeof siblingDispatch>>;
+  constructor(readonly ctx:RecordIndex,readonly family:Family,readonly uses:Use[],tokens:Row,
+      readonly literalNone=false){
     super(family.schema.fork(),ctx.scope,ctx.env);
     this.methods=family.methods;
     this.directory=[...family.groups.values()].find(g=>g.directory)?.directory;
     const d=this.directory;
     // A Rust module and a local value can share the same name. In JS
     // the let binding is already in scope inside its own initializer.
-    if(d)for(const [i,token] of tokens.entries()){
+    for(const [i,token] of tokens.entries()){
       if(token==="let")this.bound.add(tokens[i+(tokens[i+1]==="mut"?2:1)]);
       if(tokens[i+1]===":"||tokens[i-1]==="fn"||tokens[i-1]==="const")this.bound.add(token);
     }
@@ -78,6 +81,9 @@ class Client extends RecordFunctions{
   builder(def:Definition,local:string){
     if(this.directory?.record===def&&!this.classAccess)return this.name(def,true,local);
     return super.builder(def,local);
+  }
+  noneValue(){
+    return this.literalNone?"null":super.noneValue();
   }
   emitFunction(fn:FunctionItem){
     const d=this.directory,body=fn.body;
@@ -122,6 +128,13 @@ class Client extends RecordFunctions{
           this.scope.accessible(b.owner,item.vis))this.schema.unitEnum(b.owner,name);
     }
     const fn=signature(this.schema,b.owner,decl.row,decl.start,decl.vis);
+    const dispatch=!args.length&&path.length===3?siblingDispatch(this.ctx,path,b.owner,fn.name):undefined;
+    if(dispatch&&(!this.dispatch||this.dispatch.local===dispatch.local)&&
+        !this.bound.has(dispatch.local)&&!this.functions.has(dispatch.local)&&!this.locals.has(dispatch.local)){
+      this.references.add(path[0]);
+      this.dispatch=dispatch;
+      return this.call(fn,dispatch.local+"["+JSON.stringify(dispatch.entry.label)+"]."+tsName(fn.name),args);
+    }
     const dir=this.directory;
     const member=path.length===3&&dir?.branches.get(path[0])?.members.get(path[1]);
     if(dir&&member&&member.scope===b.owner&&member.fn===b.name&&
@@ -179,13 +192,21 @@ class Client extends RecordFunctions{
       }
       return spec;
     },this.uses.map(u=>u.local));
+    const namespaces:string[]=[];
     for(const [scope,name] of this.links){
       if(this.imports.has(name))throw SyntaxError("duplicate module import "+name);
       const relative=ctx.relative(scope);
       const path=scope.id.split("::")[0]===this.scope.id.split("::")[0]&&relative.length<scope.id.length?
         relative:ctx.link(scope);
-      imports.push("import * as "+name+" from "+JSON.stringify(path)+";");
+      namespaces.push("import * as "+name+" from "+JSON.stringify(path)+";");
     }
+    if(this.dispatch){
+      const {table,local}=this.dispatch;
+      if(this.imports.has(local)||[...this.links.values()].includes(local))throw SyntaxError("duplicate module import "+local);
+      ctx.provide(ctx.scope,"members",table.ts,table.spec,true);
+      namespaces.push("import * as "+local+" from "+JSON.stringify(ctx.relative(ctx.scope,"members",true))+";");
+      imports.unshift(...namespaces);
+    }else imports.push(...namespaces);
     for(const scope of f.full.keys())ctx.link(scope);
     for(const g of f.groups.values())ctx.provide(g.scope,g.key,g.ts,undefined,!!g.directory);
     for(const {group:g} of this.projected.values())ctx.provide(g.scope,g.key,g.ts);
@@ -194,6 +215,10 @@ class Client extends RecordFunctions{
 }
 
 export function recordModule(tokens:Row,index:()=>RecordIndex){
+  return renderModule(tokens,index,false);
+}
+
+function renderModule(tokens:Row,index:()=>RecordIndex,literalNone:boolean):string|undefined{
   if(!tokens.includes("use")||!tokens.includes("fn")||
       !(tokens.includes("..")||tokens.some((t,i)=>t==="."&&tokens[i+2]==="=")||
         tokens.some((t,i)=>t==="{"&&tokens[i+2]===":")))return;
@@ -209,7 +234,7 @@ export function recordModule(tokens:Row,index:()=>RecordIndex){
     b=>b?.kind==="struct"&&b.owner!==scope&&b.owner.local);
   if(!binding)return;
   const f=family(ctx,binding);
-  const code=new Client(ctx,f,plan.uses,tokens);
+  const code=new Client(ctx,f,plan.uses,tokens,literalNone);
   const enums=new Map<string,string>();
   for(const {row,start,vis,comments} of plan.items)if(row[start]==="enum"){
     const name=row[start+1],def=code.schema.unitEnum(scope,name);
@@ -248,5 +273,25 @@ export function recordModule(tokens:Row,index:()=>RecordIndex){
     const name=row[start+1];
     lines.push(...comments,enums.get(name)??constants.get(name)??code.emitFunction(code.functions.get(name)!),"");
   }
-  return [...plan.header,...code.importsForModule(),"",...lines,...plan.footer].join("\n");
+  const imports=code.importsForModule();
+  const render=(head:string[])=>[...plan.header,...head,"",...lines,...plan.footer].join("\n");
+  let ts=render(imports);
+  const source=tokens.join("\n");
+  if(!code.dispatch&&similarity(source,ts)>=0.6)return ts;
+  // Keep all type bindings. Use an implicit type import only if Bun
+  // erases it identically, including the complete runtime import graph.
+  const named=render(imports.map(line=>line.replace(/^import type \{/,"import {").replaceAll(/([,{] )type /g,"$1")));
+  if(named!==ts&&similarity(source,named)>similarity(source,ts)){
+    const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+    if(bun.transformSync(named)===bun.transformSync(ts))ts=named;
+  }
+  const runtime=[...code.imports.values()].filter(b=>!b.scope);
+  // Option<T> uses null for the unit variant. If it is the only runtime
+  // dependency, re-emit the resolved expressions using that literal.
+  // Never replace a token in source text or remove a call to Some.
+  if(!literalNone&&runtime.length===1&&runtime[0].id==="None"){
+    const native=renderModule(tokens,()=>ctx,true);
+    if(native&&similarity(source,native)>similarity(source,ts))ts=native;
+  }
+  return ts;
 }

@@ -37,9 +37,9 @@ test("all generated target factories agree with Rust literals and run together i
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-targets-"));
   try{
     const sources=join(root,"compiler",targets),out=join(root,"output",targets);
-    const names=readdirSync(sources).filter(f=>f.endsWith(".rs")).map(f=>f.slice(0,-3))
-      .filter(name=>existsSync(join(out,name+".ts"))).sort();
+    const names=readdirSync(sources).filter(f=>f.endsWith(".rs")).map(f=>f.slice(0,-3)).sort();
     expect(names.length).toBeGreaterThan(0);
+    expect(names.filter(name=>!existsSync(join(out,name+".ts"))),"missing target factories").toEqual([]);
     // Static imports put unit and payload arguments from different callers
     // into the same AOT analysis. A per-module build cannot catch that.
     const specifier=(path:string)=>JSON.stringify(path.replaceAll("\\","/"));

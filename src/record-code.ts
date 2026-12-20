@@ -61,6 +61,9 @@ export class RecordCode {
   builder(def:Definition,local:string){
     return this.name(def,true,local)+".with";
   }
+  noneValue(){
+    return this.use("None",true);
+  }
   literal(def:Definition,name:string,body:Row){
     const layout=def.fields;
     if(!layout)throw SyntaxError("not a named record "+name);
@@ -159,7 +162,7 @@ export class RecordCode {
         return {type:t,code:literal};
       }
       if(t?.name==="Option"&&head==="None"&&this.scope.prelude(head))
-        return {type:t,code:this.use(head,true)};
+        return {type:t,code:this.noneValue()};
     }
     if(row.length===1){
       const value=stringToken(head);

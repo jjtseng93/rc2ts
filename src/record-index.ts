@@ -15,6 +15,7 @@ export type RecordScope={
   id:string;file:string;local:boolean;
   directory:()=>boolean;
   child:(name:string)=>RecordScope|undefined;
+  inlineParent:()=>{owner:RecordScope;group:RecordScope;name:string}|undefined;
   source:()=>ReturnType<typeof recordDeclarations>;
   find:(path:Row)=>RecordBinding|undefined;
   variant:(path:Row)=>{owner:RecordScope;name:string;variant:string}|undefined;
@@ -59,6 +60,7 @@ export function declaration(row:Row):Declaration{
 export function recordDeclarations(tokens:Row){
   const items=new Map<string,Declaration>(),implementations:Declaration[]=[],uses:Row[]=[],macros=new Map<string,Row>();
   const modules=new Map<string,Declaration>();
+  const calls:{row:Row;definition:Row}[]=[];
   for(let i=0;i<tokens.length;){
     if(tokens[i]==="#"&&tokens[i+1]==="!"&&tokens[i+2]==="["){i=groupEnd(tokens,i+2);continue;}
     const k=visibility(tokens,attributes(tokens,i).end).end;
@@ -70,9 +72,14 @@ export function recordDeclarations(tokens:Row){
     }else if(kind==="macro_rules"&&tokens[k+1]==="!"&&tokens[k+3]==="{"){
       macros.set(tokens[k+2],tokens.slice(k,end));
     }else if(kind==="mod"&&tokens[k+2]===";")modules.set(identifierName(tokens[k+1]),declaration(tokens.slice(i,end)));
-    else if(kind==="impl")implementations.push(declaration(tokens.slice(i,end)));
+    else if(tokens[k+1]==="!"&&tokens[k+2]==="{"){
+      // macro_rules! is textual. A later definition can shadow this name
+      // for subsequent calls, but not for the one we are looking at.
+      const definition=macros.get(kind);
+      if(definition)calls.push({row:tokens.slice(k,end),definition});
+    }else if(kind==="impl")implementations.push(declaration(tokens.slice(i,end)));
     else if(kind==="use")uses.push(tokens.slice(i,end));
     i=end;
   }
-  return {items,implementations,uses,macros,modules,tokens};
+  return {items,implementations,uses,macros,modules,tokens,calls};
 }

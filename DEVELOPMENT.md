@@ -402,7 +402,9 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 [目錄匯入測試](tests/records-directory.test.ts)用獨立的氣象站模組驗證具名匯入、同名區域變數、路徑衝突和不完整的相依模組。執行 `bun test tests/records-directory.test.ts`。當 Rust 的 `mod.rs` 定義一組有預設值的結構和可驗證的子模組時，翻譯器可以把這組宣告投影到同目錄的 `index.ts`。對應的路徑別名仍由 `output/tsconfig.json` 管理。這份投影不計入整檔數。如需檢查循環匯入，應分別以父模組、被呼叫的子模組及呼叫端為 AOT 入口，另測所有建構函式一起執行的情形。
 
-完成整樹翻譯後，執行 `bun test tests/target-factories.test.ts`。這個[測試](tests/target-factories.test.ts)從 `compiler/rustc_target/src/spec/targets/` 找出有對應整檔 TS 的來源，產生一份靜態匯入全部建構函式的暫存程式。它會在同一個入口逐一呼叫 `target()`，確認 Native AOT 為 0 causes，並逐位元組比對 JIT 和 AOT 輸出的設定摘要。
+完成整樹翻譯後，執行 `bun test tests/target-factories.test.ts tests/records-dispatch.test.ts`。[目標測試](tests/target-factories.test.ts)先檢查 `compiler/rustc_target/src/spec/targets/` 的每份 Rust 來源都有對應的整檔 TS，再產生一份靜態匯入全部建構函式的暫存程式。它會在同一個入口逐一呼叫 `target()`，確認 Native AOT 為 0 causes，並逐位元組比對 JIT 和 AOT 輸出的設定摘要。
+
+[同層模組測試](tests/records-dispatch.test.ts)在另一個工作目錄執行 JIT 和 Native AOT，檢查 i586 覆寫父目標的欄位時沒有修改 i686 的設定，並直接比對 QTEE 連結腳本的每個位元組。另用獨立的巨集和含 emoji 的字串鍵驗證重新命名、重複鍵、調包的函式路徑和缺失的分支。詳見[巨集的模組名稱表](TRANSPILE.md#從宣告巨集還原同層模組名稱表)。
 
 針對 Rust 原文只有一次明確賦值的欄位，另比對直接寫出的 LLVM 目標、架構、指標寬度及資料配置。組合測試可找出不同呼叫端傳入多種列舉變體時才出現的問題。這裡只執行目標設定的建構函式，尚未在各平台上編譯或連結程式。覆蓋率仍以[批次驗證](#批次驗證通用規則)為準。
 

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 458／2,277 檔通過，其中 457 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 461／2,277 檔通過，其中 460 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 458 份（20.11%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 408 份包含 `rustc_target` 389 份、`rustc_codegen_gcc` 11 份、`rustc_feature` 3 份、`rustc_middle` 3 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 461 份（20.25%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 411 份包含 `rustc_target` 392 份、`rustc_codegen_gcc` 11 份、`rustc_feature` 3 份、`rustc_middle` 3 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4629,6 +4629,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 閉包同名綁定與整數模式的位元組格式 | 2 | 448 |
 | 跨函式的可變借用和結構欄位 | 1 | 449 |
 | 具名模組匯入與結構更新共用目錄入口 | 9 | 458 |
+| 宣告巨集產生的同層模組表，補齊 346 個目標 | 3 | 461 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -5719,3 +5720,35 @@ export const opts = (): TargetOptions => TargetOptions({
 直接以 `Object.assign` 在函式上掛靜態方法時，合併執行有 330 個 causes。把完整模組物件直接放進父模組時，合併執行雖為零，單獨編譯 `hurd.ts` 及 `linux.ts` 卻各有 59 個。若改用具名函式配合巢狀物件，兩個入口清零，合併執行又有 10 個。最後只具名匯入已核對的函式，用靜態方法保留各模組的呼叫位置。父模組、兩個基底及 343 個目標的合併入口都達到 0 causes。[獨立模組測試](tests/records-directory.test.ts)另驗證改名、錯誤相依、同名變數和目錄衝突。
 
 ARM64、x64 各有 458／2,277 份整檔通過，原始分、審核結果與 causes 一致。其餘 1,795 份尚未支援，20 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,047 份，全套測試 1,077 項通過。343 份目標設定的 ARM64 JIT、Native AOT 和 QEMU x64 輸出一致，原有 336 份的輸出與上一版逐位元組相同。
+
+## 從宣告巨集還原同層模組名稱表
+
+**2026-12-21 目標設定 346／346 份整檔通過**　[巨集解析](src/record-dispatch.ts)會保留呼叫當下的 `macro_rules!` 定義。展開後，同時核對字串與識別字的配對、子模組宣告、`match` 中實際呼叫的函式和原作用域的模組路徑。重複的名稱、錯誤對應、不可見或缺失的宣告不會建立對照。規則不依平台名或檔名推斷，也不將底線機械地替換成連字號。
+
+```rust
+let mut base = super::i686_unknown_linux_musl::target();
+base.rustc_abi = None;
+```
+
+```ts
+import * as $super from ".";
+import { Target } from "..";
+
+// 函式內
+let base = $super["i686-unknown-linux-musl"].target();
+base.options.rustc_abi = null;
+```
+
+[模組名稱表](output/rustc_target/src/spec/targets/index.ts)只匯出被其他同層檔案直接呼叫的 10 個模組。每列使用上游的字串鍵和實際模組路徑，例如 `export * as "i686-unknown-linux-musl" from "./i686_unknown_linux_musl";`。依上游呼叫中的這 10 列計算，原始分 72.57%、0 causes。這是 [spec/mod.rs](compiler/rustc_target/src/spec/mod.rs) 的一份投影，整個父模組和巨集的完整載入函式仍待翻譯。試過在此處重新匯出全部 346 個模組，形成包含呼叫端自身的循環。整批程式可執行，但直接將該表當作 AOT 入口有 120 個 causes，因此未採用。
+
+[呼叫端](src/record-modules.ts)仍保留完整的具名綁定、型別和方法。只有經 `Bun.Transpiler` 比對後 JS 完全相同，才會改由 Bun 自行消除僅用於型別的匯入。若 `Option<T>` 的無資料變體 `None` 是唯一的相容層依賴，可以用執行期相同的 `null` 表示。這個選擇由型別及作用域決定，會保留 `Some(...)` 呼叫、同名的使用者宣告及註解，所有實際產出的匯入照常計分。
+
+| 新增整檔 | 原始分 | AOT causes | 執行驗證 |
+| --- | ---: | ---: | --- |
+| [i586 GNU](output/rustc_target/src/spec/targets/i586_unknown_linux_gnu.ts) | 60.12% | 0 | CPU、ABI、LLVM 目標及中繼資料 |
+| [i586 musl](output/rustc_target/src/spec/targets/i586_unknown_linux_musl.ts) | 60.95% | 0 | 靜態 CRT 預設值、CPU、ABI 及父目標獨立性 |
+| [AArch64 QTEE](output/rustc_target/src/spec/targets/aarch64_unknown_qtee.ts) | 61.36% | 0 | 繼承欄位、入口名稱及上游連結腳本的 1,741 個位元組 |
+
+其餘 14 份使用同層模組的既有檔案原始分全部提高，通過檔案沒有減少。[目標測試](tests/target-factories.test.ts)現在只要缺少任一上游目標的輸出就會失敗。[模組測試](tests/records-dispatch.test.ts)也以另一個巨集、不同方法名稱和含 emoji 的字串鍵測試這條規則。這些結果驗證建構目標設定的 TS 程式。尚未驗證在所有這些 CPU 和作業系統上產生或執行機器碼。
+
+ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 causes 一致。其餘 1,795 份尚未支援，17 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,055 份，全套測試 1,080 項通過。346 個目標設定的 ARM64 JIT、Native AOT 和 QEMU x64 執行結果一致，另有 11 組跨架構執行測試通過。

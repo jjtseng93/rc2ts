@@ -4,13 +4,13 @@
 //! support in the component model itself.
 //!
 //! Like `wasm32-wasip2` this target produces a component by default.
-import { Cc, Env, LinkerFlavor, StdCrate, StdSupport, type Target, add_link_args, type TargetMetadata } from "..";
-import { target as super_target } from "./wasm32_wasip2";
+import * as $super from ".";
+import { Cc, Env, LinkerFlavor, StdCrate, StdSupport, Target, add_link_args, TargetMetadata } from "..";
 import { Some } from "@rc2ts/compat";
 
 export function target(): Target {
     // For now wasip3 is a lightly-edited wasip2 target.
-    let target = super_target();
+    let target = $super["wasm32-wasip2"].target();
     target.llvm_target = "wasm32-wasip3";
     target.metadata = {
         description: Some("WebAssembly"),
