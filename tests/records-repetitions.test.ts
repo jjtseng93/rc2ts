@@ -162,6 +162,16 @@ test("bindings follow the macro and its template when names change, and changed 
   }
 });
 
+test("character symbol calls use the declaration's alphabet and UTF-8 fallback",()=>{
+  const {scope}=catalog("riscv.rs");
+  const fn=scope.find(["sym","character"])!.symbolCharacter!;
+  for(const scalar of ["e","9","B","零","🦀","\u{10FFFF}"])expect(fn(scalar)).toBe(scalar);
+  for(const invalid of ["","AB","👩‍💻","\uD800"])expect(fn(invalid)).toBeUndefined();
+  expect(scope.find(["sym","ascii_letter_digit"])?.symbolCharacter).toBeUndefined();
+  expect(scope.find(["sym","fp"])!.symbolValue).toBe("fp");
+  expect(catalog("xtensa.rs").scope.find(["kw","Loop"])!.symbolValue).toBe("loop");
+});
+
 test("local receiver macros preserve every callback, including combined and repeated groups",()=>{
   const totals=[0,0,0,0];
   const plans=new Map<string,Map<string,string[]>>();

@@ -34,7 +34,7 @@ import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaque
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
 import { containsAlias, projectAliases, type ModuleAlias } from "./module-paths";
 import { integrationTests, standaloneTargets, type AuditTargets } from "./audit-targets";
-import { symbolTokens, symbolRanges, type SymbolRange } from "./symbol-imports";
+import { characterConstructor, symbolTokens, symbolRanges, type SymbolRange } from "./symbol-imports";
 import { queryArguments } from "./query-imports";
 import { traitExpander } from "./trait-imports";
 import { quoteExpander, tryTemplate } from "./quote-imports";
@@ -224,6 +224,7 @@ type SymbolDef = {
   stringSource?:string;
   neverType?:boolean;
   charSymbol?:{fn:string;char:string};
+  charConstructor?:string;
   symbolRanges?:SymbolRange[];
   indexConstant?:{type:string;member:string};
   enumBody?:string[];
@@ -660,6 +661,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         def.tupleInteger={type:tokens[end+3],literal:tokens[end+7]};
       if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end-1]==="const" && tokens[end+5]==="char")
         def.symbolRanges=symbolRanges(tokens,end);
+      if (!foreign && !depth && vis==="pub" && kind==="fn" && tokens[end+5]==="char"&&tokens[end+8]==="Symbol")
+        def.charConstructor=characterConstructor(tokens,end);
       if (!foreign && !depth && vis==="pub" && kind==="const" && tokens[end+3]==="Symbol" &&
           /^'[a-zA-Z0-9]'$/.test(tokens[end+7]) && tokens.slice(end+2,end+14).join(" ")===
             ": Symbol = "+tokens[end+5]+" ( "+tokens[end+7]+" ) . unwrap ( ) ;")
@@ -3200,7 +3203,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
         return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
           foreignItem:def.foreignItem,intrinsic:def.intrinsic,symbolType:spanSymbol(def),
-          symbolValue:spanConstant(def),hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
+          symbolValue:spanConstant(def),symbolCharacter:spanCharacter(def),
+          hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
@@ -3253,17 +3257,22 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function spanConstant(def:SymbolDef){
     if(def.kind!=="const"||!def.owner.parent||def.owner.crate.sourceRoot!==root||
        rustPath(def.owner.parent)!=="rustc_span::symbol")return;
-    return def.owner.symbolValues?.get(def.name)??characterValue(def);
+    return def.owner.symbolValues?.get(def.name)??(def.charSymbol&&characterValue(def.owner,def.charSymbol));
   }
-  function characterValue(def:SymbolDef) {
-    const {owner,charSymbol}=def;
-    if (!charSymbol || !owner.parent || owner.typePrelude===false) return;
+  function spanCharacter(def:SymbolDef){
+    const fn=def.charConstructor,owner=def.owner;
+    if(!fn||!owner.parent||owner.crate.sourceRoot!==root||rustPath(owner.parent)!=="rustc_span::symbol")return;
+    return (char:string)=>Array.from(char).length===1&&char.isWellFormed()?
+      characterValue(owner,{fn,char},true):undefined;
+  }
+  function characterValue(owner:Scope,charSymbol:{fn:string;char:string},intern=false) {
+    if (!owner.parent || owner.typePrelude===false) return;
     expandDeclarations(owner.parent,new Set());
     const bases=owner.parent.symbolBases;
     if (!bases) return;
     // sym_generated::* also exports constants named Option, char and u32.
     // Value bindings do not shadow the types used in the const function.
-    for (const id of ["Option","char","u32"]) {
+    for (const id of intern?["Option","char","u32","Default","u8"]:["Option","char","u32"]) {
       const binding=lookup(owner,id,new Set());
       if (binding && !["const","static","fn","macro"].includes(binding.def.kind)) return;
     }
@@ -3272,7 +3281,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (!ranges || !symbol || !spanSymbol(symbol.def) || !visible(symbol,owner)) return;
     const n=charSymbol.char.charCodeAt(0);
     const range=ranges.find(r=>r.first<=n && n<=r.last);
-    if (!range) return;
+    if (!range) return intern?charSymbol.char:undefined;
     const table=bases.get(range.base);
     if (table && table.charCodeAt(0)===range.first && table.length>range.last-range.first)
       return table[n-range.first];

@@ -1,6 +1,6 @@
 import { queryArguments } from "../src/query-imports";
 import { procSections } from "../src/proc-imports";
-import { symbolTokens, symbolRanges } from "../src/symbol-imports";
+import { characterConstructor, symbolTokens, symbolRanges } from "../src/symbol-imports";
 import { moduleIndex } from "../src/modules";
 import { expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -120,6 +120,15 @@ test("symbol expansion respects source order, reserved ASCII values and explicit
   const wrong=tokens.slice();
   wrong[wrong.indexOf("-",at)]="+";
   expect(symbolRanges(wrong,at)).toBeUndefined();
+  const ctor=tokens.findIndex((v,i)=>v==="fn"&&tokens[i+1]==="character");
+  expect(characterConstructor(tokens,ctor)).toBe("ascii_letter_digit");
+  const renamed=tokens.map(v=>v==="ascii_letter_digit"?"尋找":v==="buf"?"位元組":v==="c"?"字元":v);
+  expect(characterConstructor(renamed,ctor)).toBe("尋找");
+  for(const name of ["encode_utf8","intern","MAX_LEN_UTF8","unwrap_or_else"]){
+    const changed=tokens.slice();
+    changed[changed.indexOf(name,ctor)]="other";
+    expect(characterConstructor(changed,ctor)).toBeUndefined();
+  }
   const changed=source.slice();
   changed[changed.lastIndexOf("prefill_letters")]="other";
   const unverified=new Map<string,string>();

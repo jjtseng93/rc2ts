@@ -1,8 +1,21 @@
-import { groupEnd } from "./rust";
+import { groupEnd, identifierToken } from "./rust";
 import { interpolate } from "./quote-imports";
 import type { procSections } from "./proc-imports";
 
 export type SymbolRange={first:number;last:number;base:string};
+
+// Recover the range lookup invoked by a single-character symbol constructor.
+// Check the UTF-8 fallback as well. The index validates the named function
+// and its generated alphabet before a caller can fold a literal.
+export function characterConstructor(tokens:string[],at:number){
+  const arg=tokens[at+3],lookup=tokens[at+10],buf=tokens[at+21];
+  if(!identifierToken(arg)||!identifierToken(lookup)||!identifierToken(buf)||
+     arg===lookup||arg===buf||tokens[at]!=="fn")return;
+  const expected="( "+arg+" : char ) -> Symbol { "+lookup+" ( "+arg+" ) . unwrap_or_else ( || { "+
+    "let mut "+buf+" : [ u8 ; char :: MAX_LEN_UTF8 ] = Default :: default ( ) ; "+
+    "Symbol :: intern ( "+arg+" . encode_utf8 ( & mut "+buf+" ) ) } ) }";
+  if(tokens.slice(at+2,at+53).join(" ")===expected)return lookup;
+}
 
 // Recognize a complete char -> Option<Symbol> conversion. Keep the base
 // identifiers until the defining module has expanded its symbols! table.
