@@ -5322,3 +5322,9 @@ export function opts(): TargetOptions {
 ```
 
 即使試算 `use/import`、`pub/export`、`fn/function`、`::/.`，仍低於門檻。這組沒有核准，也沒有新增到字典。先保留阻擋，透過 `--keep-going` 處理其他檔案。等原本的 `base` 模組能輸出完整命名空間後，可再試保留整組具名匯入和 `base.hurd.opts()`。不排除任何匯入。
+
+### 只有一個欄位使用具名生命週期
+
+原先限制借用字串必須和另一個欄位共用生命週期，因而會拒絕合法的單一借用。`struct Text<'a> { value: &'a str }` 現在可保留成 `interface Text<$a = unknown> { value: str<$a> }`。未宣告的生命週期、同名的自訂 `str` 和沒有任何欄位保留的生命週期仍會被拒絕。[匯入測試](tests/modules.test.ts) 驗證了單欄位、跨欄位和未使用的情形。
+
+[五個 GCC 診斷結構](compiler/rustc_codegen_gcc/src/diagnostics.rs) 因此進入整檔比對。原始分 48.60%，暫存產物 Native AOT 0 causes。將純型別的具名匯入改寫成 `import { … }` 仍只有 49.52%。以這個版本試算宣告的 `pub/export`、`struct/interface` 和 `use/import` 為 60.34%。未核准這組對照，維持阻擋。ARM64 重新掃描通過的檔案仍為 220 份。

@@ -10556,7 +10556,8 @@ pub fn derive_sub() {}`,
     expect(()=>render(rs.replace('#[label("borrowing','#[help("borrowing'))).toThrow("欄位屬性");
     expect(()=>render(rs.replace("Supported(#[primary_span]","Supported(#[missing]"))).toThrow("欄位屬性");
     expect(()=>render(rs.replace("query_ty: Ty<'tcx>","query_ty: Ty<'other>"))).toThrow("未宣告的生命週期");
-    expect(()=>render(rs.replace("query_ty: Ty<'tcx>","query_ty: &'tcx str"))).toThrow("未保留生命週期");
+    expect(render(rs.replace("query_ty: Ty<'tcx>","query_ty: &'tcx str"))).toContain("query_ty: str<$tcx>");
+    expect(()=>render(rs.replace("query_ty: Ty<'tcx>","query_ty: &'static str"))).toThrow("未保留生命週期");
   });
 });
 
@@ -10644,7 +10645,9 @@ pub fn derive_diag() {}`,
     expect(ts).toContain("ty: Ty<$a>");
     expect(ts).toContain("head: str<$a>,\n    target: str<$a>");
     expect(()=>render(rs.replace("head: &'a str","head: &'other str"))).toThrow("未宣告的生命週期");
-    expect(()=>render(rs.replace("head: &'a str","head: String"))).toThrow("未保留生命週期");
+    const one=rs.replace("head: &'a str","head: String");
+    expect(render(one)).toContain("target: str<$a>");
+    expect(()=>render(one.replace("target: &'a str","target: String"))).toThrow("未保留生命週期");
     expect(()=>render("use rustc_span::Span as str;\n"+rs)).toThrow("借用字串");
     await Bun.write(target,ts);
     await m.writePaths(new Map([[file,ts]]));

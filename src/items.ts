@@ -374,7 +374,6 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const aliasArities=new Map<string,{regions:number;minimum:number;maximum:number}>();
   const aliasReferences:{name:string;regions:number;args:number}[]=[];
   let signatureRegions:Set<string>|undefined;
-  let borrowedStrings:Map<string,number>|undefined;
   const mutableTargets=new Set<string>();
   function regionParameters(defaults=false) {
     regionsInScope.clear();
@@ -553,12 +552,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
             return "str<$"+region+">";
           }
         }
-        if (context==="recordField" && borrowedStrings && peek()==="str" && region!=="_" && region!=="static") {
+        if (context==="recordField" && signatureRegions && peek()==="str" && borrowRegion) {
           if (!regionsInScope.has(region)) throw new SyntaxError("未宣告的生命週期 "+region);
           if (localTypes.has("str") || bindings.has("str") || resolveUse.primitiveStr?.(nested)===false)
             throw new SyntaxError("無法確認借用字串型別 str");
           pos++;
-          borrowedStrings.set(region,(borrowedStrings.get(region)??0)+1);
+          signatureRegions.add("$"+region);
           imports.add("type str");
           return "str<$"+region+">";
         }
@@ -1873,15 +1872,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     recordFields.set(name,record);
     if (params) {
       signatureRegions=new Set();
-      borrowedStrings=new Map();
       inSignature=true;
     }
     const fields=namedFields(true,itemDerives,false,record);
     if (params) {
-      // Preserve regions shared with generic fields or between borrowed strings.
-      for (const id of regionsInScope) if (!signatureRegions?.has("$"+id) && (borrowedStrings?.get(id)??0)<2)
+      // One borrowed field already carries a region in the exported type.
+      for (const id of regionsInScope) if (!signatureRegions?.has("$"+id))
         throw new SyntaxError("欄位型別未保留生命週期 "+id);
-      borrowedStrings=undefined;
       signatureRegions=undefined;
       inSignature=false;
       regionsInScope.clear();
