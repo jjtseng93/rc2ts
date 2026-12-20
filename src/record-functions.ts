@@ -3,7 +3,7 @@ import {attributeComment,metadataAttribute} from "./item-attributes";
 import {RecordCode,indent,stringToken,type Expression,type Local} from "./record-code";
 import {attributes,type RecordScope} from "./record-index";
 import {memberName,pathAt} from "./record-fields";
-import {builtin,derives,enumAttribute,type Ref,ref,RecordSchema,tupleText,underlying,sameType,type Definition} from "./record-schema";
+import {builtin,derives,enumAttribute,type Ref,ref,RecordSchema,scalarVariants,tupleText,underlying,sameType,type Definition} from "./record-schema";
 import {groupEnd,identifierToken,itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives,type Visibility} from "./use";
 import {entryClosure,matchStatement,equalityAssertion} from "./record-patterns";
@@ -25,7 +25,7 @@ export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:nu
     throw SyntaxError("unsupported record function signature");
   const receiver=self&&fn.params[0]?.join(" ")==="& mut self"?self:undefined;
   const params=fn.params.slice(receiver?1:0).map((p,i)=>{
-    if(i===0&&self?.choices&&p.length===1&&p[0]==="self")
+    if(i===0&&self&&(self.choices||self.fields&&derives(self,"Copy"))&&p.length===1&&p[0]==="self")
       return {name:"self",type:ref(self.name,[],self),mutable:false};
     const param=parameter(p);
     if(!param)throw SyntaxError("unsupported record parameter");
@@ -48,7 +48,8 @@ export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:nu
     }
     return {...param,type:schema.type(scope,t)};
   });
-  const result=!fn.result.length?ref("void"):self&&fn.result.join("")==="Self"?ref(self.name,[],self):schema.type(scope,fn.result);
+  const result=!fn.result.length?ref("void"):self&&fn.result.join("")==="Self"?ref(self.name,[],self):
+    schema.type(scope,self?.owner===scope?fn.result.map(t=>t==="Self"?self.name:t):fn.result);
   return {scope,name:fn.name,vis,params,result,body:row.slice(fn.body+1,-1),source:row,receiver};
 }
 
@@ -452,6 +453,12 @@ export class RecordFunctions extends RecordCode{
     return {code:map?this.use("BTreeMap",true)+".collect("+mapped+")":mapped,type};
   }
   expr(row:Row,expected?:Ref):Expression{
+    if(row.length>4&&row.slice(-4).join("")===".unwrap()"){
+      const result=this.expr(row.slice(0,-4)),t=underlying(result.type);
+      if(t.def||t.name!=="Result"||!t.args[1]?.def||!scalarVariants(t.args[1].def)||
+        expected&&!sameType(expected,t.args[0]))throw SyntaxError("expected matching Result with scalar error payloads");
+      return {type:t.args[0],code:this.use("unwrap",true)+"("+result.code+")"};
+    }
     if(this.enumMatch(row))return matchExpression(selection(this,row,expected));
     if(row.at(-11)==="unwrap_or_else"){
       const value=environmentFallback(this,row);

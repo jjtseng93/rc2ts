@@ -790,3 +790,100 @@ test("all Apple target callers retain LLVM names, overrides and environment-depe
   }
   expect(()=>apple.base(Os.Linux,apple.Arch.I386,apple.TargetEnv.Normal)).toThrow("non-Apple platform");
 });
+
+test("fallible constructors resolve scalar methods and propagate errors without depending on upstream names",async()=>{
+  const model=`
+    #[derive(Clone, Copy)]
+    pub struct Packages { pub number_of_boxes: u64 }
+    impl Packages {
+      pub const NONE: Packages = Packages { number_of_boxes: 0 };
+      pub fn from_items(items: u64) -> Option<Self> {
+         items.is_multiple_of(3).then_some(Packages { number_of_boxes: items / 3 })
+      }
+      pub fn count(self) -> u64 { self.number_of_boxes }
+    }
+    pub struct Delivery { pub number_of_packages: u64 }
+    pub enum BookingError {
+        IncompletePackage(u64),
+        TooManyPackagesForDelivery(u64),
+        EmptyDelivery(u64),
+    }
+    impl Delivery {
+       pub const MAXIMUM: Delivery = Delivery { number_of_packages: 20 };
+       pub const MINIMUM: Delivery = Delivery { number_of_packages: 1 };
+       pub fn book(items:u64) -> Result<Delivery,BookingError> {
+           Delivery::reserve(Packages::from_items(items).ok_or(BookingError::IncompletePackage(items))?.count())
+       }
+       pub const fn reserve(number_of_packages:u64) -> Result<Delivery,BookingError> {
+           const fn full(number_of_packages:u64)->BookingError{
+               BookingError::TooManyPackagesForDelivery(number_of_packages)
+           }
+           if number_of_packages > Self::MAXIMUM.number_of_packages {
+               return Err(full(number_of_packages));
+           }
+           if number_of_packages < Self::MINIMUM.number_of_packages {
+               return Err(BookingError::EmptyDelivery(number_of_packages));
+           }
+           Ok(Delivery { number_of_packages })
+       }
+    }`;
+  const {checkedMethods}=await import("../src/record-checked");
+  const {renderImports}=await import("../src/record-projection");
+  const project=(input:string)=>indexed(input,{},async(m,path)=>{
+    const file=path("lib"),ctx=m.resolver(file,m.target(file),()=>undefined,true).recordIndex!();
+    const schema=new RecordSchema(),root=schema.include(ctx.scope.find(["Delivery"])!);
+    const code=new RecordFunctions(schema,ctx.scope,ctx.env);
+    const item=checkedMethods(code,root)!;
+    expect([...schema.modules.get(ctx.scope)!.keys()]).toEqual(["Delivery"]);
+    const imports=renderImports(code.imports,s=>s.id);
+    return {ts:[...imports,item.ts].join("\n"),source:item.source};
+  });
+  const {ts,source}=await project(model);
+  expect(ts).toContain("then_some(u64.is_multiple_of(items, 3n)");
+  expect(ts).toContain("Packages.count($value)");
+  expect(ts).toContain("Delivery.MAXIMUM.number_of_packages");
+  expect(source).toContain("EmptyDelivery");
+  const run=Bun.spawnSync([process.execPath,"-"],{stdin:Buffer.from(ts.replace('"@rc2ts/compat"','"./src/compat"')+
+    '\nfor(const n of [1n,0n,60n,63n]){const r=Delivery.book(n);if(r.ok)console.log(r.value.number_of_packages);else console.log(r.error.tag,r.error.v0);}')});
+  expect(run.stderr.toString()).toBe("");
+  expect(run.stdout.toString()).toBe("0 1n\n2 0n\n20n\n1 21n\n");
+  await expect(project(model.replace("?.count()","?.missing()"))).rejects.toThrow();
+  await expect(project(model.replace("IncompletePackage(items)","IncompletePackage(true)"))).rejects.toThrow();
+  await expect(project(model.replace("Self::MAXIMUM","Self::UNDECLARED"))).rejects.toThrow();
+  await expect(project(model.replace("items.is_multiple_of(3)", "items.is_multiple_of(false)"))).rejects.toThrow();
+  await expect(project("struct NonZero {value:u64} "+model.replace("Ok(Delivery { number_of_packages })",
+    "let Some(n) = NonZero::new(number_of_packages) else {return Err(full(number_of_packages));}; Ok(Delivery { number_of_packages })"))).rejects.toThrow();
+});
+
+test("u64 and NonZero operations preserve all bits; alignment keeps every upstream error and limit",async()=>{
+  const {Align,Size,AlignFromBytesError:E}=await import("../output/rustc_abi/src/lib.records.Target");
+  const {NonZero,u64,unwrap}=await import("../src/compat");
+  expect(NonZero.new(0n)).toBeNull();
+  expect(()=>NonZero.new(-1n)).toThrow();
+  expect(()=>NonZero.new(1n<<64n)).toThrow();
+  expect(u64.is_multiple_of(0n,0n)).toBeTrue();
+  expect(u64.is_multiple_of(1n,0n)).toBeFalse();
+  expect(u64.is_multiple_of(0n,4n)).toBeTrue();
+  const max=0xffff_ffff_ffff_ffffn;
+  for(let k=0;k<64;k++){
+    const n=1n<<BigInt(k),mask=max-(n-1n);
+    expect(NonZero.new(mask)?.get()).toBe(mask);
+    expect(NonZero.new(mask)?.trailing_zeros()).toBe(k);
+    expect(Align.from_bytes(n)).toEqual(k<=29?{ok:true,value:{pow2:k}}:{ok:false,error:E.TooLarge(n)});
+  }
+  expect(Align.from_bytes(0n)).toEqual({ok:false,error:E.NotPowerOfTwo(0n)});
+  expect(Align.from_bytes(max)).toEqual({ok:false,error:E.NotPowerOfTwo(max)});
+  expect(Align.from_bits(24n)).toEqual({ok:false,error:E.NotPowerOfTwo(3n)});
+  expect(Align.from_bits(max)).toEqual({ok:false,error:E.NotWholeNumberOfBytes(max)});
+  expect(Size.try_from_bits(7n)).toBeNull();
+  expect(Size.bytes(Size.try_from_bits(max-7n)!)).toBe(max>>3n);
+  expect(unwrap(Align.from_bits(8n))).toEqual(Align.ONE);
+  expect(unwrap(Align.from_bits(32n))).toEqual(Align.FOUR);
+  expect(unwrap(Align.from_bits(64n))).toEqual(Align.EIGHT);
+  expect(unwrap(Align.from_bits(1n<<32n))).toEqual(Align.MAX);
+  const failed=Align.from_bits(1n<<33n);
+  expect(failed).toEqual({ok:false,error:E.TooLarge(1n<<30n)});
+  let cause:unknown;
+  try{unwrap(failed);}catch(error){cause=(error as Error).cause;}
+  expect(cause).toEqual(E.TooLarge(1n<<30n));
+});

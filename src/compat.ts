@@ -39,7 +39,28 @@ class CheckedU64 {
     return n;
   }
 }
-export const u64 = { try_into(value: TryInto<u64>) { return new CheckedU64(value); } };
+export const u64 = {
+  try_into(value: TryInto<u64>) { return new CheckedU64(value); },
+  is_multiple_of(lhs:u64,rhs:u64):bool {
+    if(typeof lhs!=="bigint"||typeof rhs!=="bigint")throw TypeError("expected u64");
+    return rhs===0n?lhs===0n:lhs%rhs===0n;
+  },
+};
+// NonZero<u64> has no zero case. Split the integer before converting
+// to Number so that Math.clz32 sees the exact low or high word.
+export class NonZero {
+  private constructor(private readonly raw:u64){}
+  static new(value:u64):Option<NonZero>{
+    if(typeof value!=="bigint"||value<0n||value>0xffff_ffff_ffff_ffffn)throw RangeError("invalid u64");
+    return value===0n?null:new NonZero(value);
+  }
+  get():u64 { return this.raw; }
+  trailing_zeros():u32 {
+    const lo=Number(this.raw&0xffff_ffffn);
+    const word=lo||Number(this.raw>>32n);
+    return (lo?31:63)-Math.clz32(word & -word);
+  }
+}
 export type u8 = number;
 export type u16 = number;
 export type usize = number;
@@ -174,6 +195,7 @@ export type Any = unknown;
 export type Option<T> = T | null;
 export const None = null;
 export function Some<T extends {}>(value:T): Option<T> { return value; }
+export function then_some<T extends {}>(test:bool,value:T):Option<T>{ return test?value:None; }
 // The translator supplies only explicitly configured build-time values.
 // A later change to the environment must not affect a compiled module.
 export function option_env(_name:string,configured?:str):Option<str> {
@@ -227,6 +249,12 @@ export const Vec = {
 export type Result<T,E> = { ok:true; value:T } | { ok:false; error:E };
 export function Ok<T>(value:T):Result<T,never> { return {ok:true,value}; }
 export function Err<E>(error:E):Result<never,E> { return {ok:false,error}; }
+export function unwrap<T,E>(result:Result<T,E>):T {
+  if(result.ok)return result.value;
+  // Only scalar-payload errors are emitted here. Keep the payload (even
+  // bigint) without exposing the record's storage to an external caller.
+  throw new Error("called Result::unwrap() on an Err value",{cause:structuredClone(result.error)});
+}
 
 // The remaining count follows the source, including partial consumption.
 // Like Option<T>, these adapters reserve null for the end of iteration.
@@ -291,6 +319,9 @@ export type Tag<N extends number, Fields> = N & { readonly [payload]: Fields };
 type Value<T> = T extends Tag<infer N, infer Fields> ? { tag: N } & Fields :
   T extends (...args: never[]) => infer V ? V : T;
 export type Variant<T> = Value<T[keyof T]>;
+export function variant<const N extends number>(tag:N){
+  return <T>(v0:T)=>({tag,v0});
+}
 // Absent tuple properties read as undefined. Keep the alternatives exclusive.
 type Keys<T> = T extends unknown ? keyof T : never;
 type Exclusive<T, K extends PropertyKey = Keys<T>> =

@@ -42,7 +42,7 @@ export class RecordCode {
     const resolve=(ty:Ref):Ref=>{
       if(!ty.def&&ty.name==="String")return ref("string");
       const name=ty.def?this.name(ty.def,false,ty.name):ty.name;
-      if(!ty.def&&(scalar.test(name)||["Cow","Option","Vec","BTreeMap"].includes(name)))this.use(name);
+      if(!ty.def&&(scalar.test(name)||["Cow","Option","Vec","Result","BTreeMap"].includes(name)))this.use(name);
       return ref(name,ty.args.map(resolve),ty.def);
     };
     return typeText(resolve(t));

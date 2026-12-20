@@ -9,6 +9,7 @@ import {checkSimilarity,similarity} from "./similarity";
 import {functionHeader} from "./item-syntax";
 import {RecordFunctions,signature,type FunctionItem} from "./record-functions";
 import {tableMethods} from "./record-methods";
+import {checkedMethods} from "./record-checked";
 
 export type Projection={scope:RecordScope;key:string;spec:string;ts:string;source:string;reexports:Set<string>};
 
@@ -180,8 +181,23 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
     const group=groups.get(scope)!;
     const items:{ts:string;source:string;compact?:string}[]=[];
     const helpers=new Map<string,{ts:string;source:string}>();
+    let checked=false;
     for(const name of [...defs.keys()].sort()){
       const def=defs.get(name)!;
+      if(scope!==root.owner&&def.fields){
+        try{
+          const item=checkedMethods(code,def);
+          if(item){items.push(item);checked=true;continue;}
+        }catch(error){
+          if(!(error instanceof SyntaxError))throw error;
+          // An unavailable constructor cannot be called, but its record
+          // layout may still be needed without constructing a value.
+          for(const {row,start} of schema.members(def)){
+            const fn=functionHeader(row,start+(row[start]==="const"?1:0));
+            if(fn?.result[0]==="Result")(def.unavailable??=new Map()).set(fn.name,error);
+          }
+        }
+      }
       const impl=scope===root.owner?constructors(code,def,methods):undefined;
       const members=scope===root.owner?tableMethods(code,def,helpers):undefined;
       const item=definition(code,def,impl??members);
@@ -201,6 +217,15 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
     if(group.reexports.size)imports.push("export { "+[...group.reexports].join(", ")+" };");
     group.ts=[...imports,"",...items.map(i=>i.ts+"\n")].join("\n").trimStart();
     group.source=[...uses.lines,...items.map(i=>i.source)].join("\n");
+    if(checked){
+      // A named type-only binding in a mixed import can be elided by Bun.
+      // Keep every binding and only use the shorter spelling if it emits
+      // exactly the same JS and improves the ordinary source score.
+      const named=group.ts.replace(/^import \{ .+$/gm,line=>line.replaceAll(/([,{] )type /g,"$1"));
+      const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+      if(similarity(group.source,named)>similarity(group.source,group.ts)&&
+          bun.transformSync(named)===bun.transformSync(group.ts))group.ts=named;
+    }
     // Expression-only enum constructors can use the exact same arrow
     // form as the variants. Preserve all import paths and type arguments.
     if(items.some(i=>i.compact)&&similarity(group.source,group.ts)<0.6){

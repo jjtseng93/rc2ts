@@ -3210,6 +3210,24 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/targets/s390x_unknown_linux_gnu.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/s390x_unknown_linux_musl.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/s390x_unknown_none_softfloat.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/targets/sparc_unknown_linux_gnu.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -4140,6 +4158,9 @@
       "./rustc_target/src/spec/targets/riscv64im_unknown_none_elf.ts",
       "./rustc_target/src/spec/targets/riscv64imac_unknown_none_elf.ts",
       "./rustc_target/src/spec/targets/riscv64imac_unknown_nuttx_elf.ts",
+      "./rustc_target/src/spec/targets/s390x_unknown_linux_gnu.ts",
+      "./rustc_target/src/spec/targets/s390x_unknown_linux_musl.ts",
+      "./rustc_target/src/spec/targets/s390x_unknown_none_softfloat.ts",
       "./rustc_target/src/spec/targets/sparc64_unknown_helenos.ts",
       "./rustc_target/src/spec/targets/sparc64_unknown_linux_gnu.ts",
       "./rustc_target/src/spec/targets/sparc64_unknown_netbsd.ts",

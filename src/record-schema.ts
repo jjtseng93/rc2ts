@@ -58,6 +58,11 @@ export function derives(def:Definition,trait:string){
     parts(a.slice(2,-1)).some(p=>p.length===1&&p[0]===trait))??false;
 }
 
+export function scalarVariants(def:Definition){
+  return !!def.choices&&[...def.choices.values()].every(v=>v.tuple&&v.args.length===1&&
+    !v.args[0].def&&scalar.test(v.args[0].name));
+}
+
 export function enumAttribute(attr:Row){
   if(metadataAttribute(attr))return true;
   if(attr[0]!=="derive"||attr[1]!=="("||attr.at(-1)!==")")return false;
@@ -145,7 +150,8 @@ export class RecordSchema{
       if(receiver?.owner!==def.owner||receiver.name!==def.name)continue;
       for(let i=target.end+1;i<row.length-1;){
         const k=visibility(row,attributes(row,i).end).end;
-        const end=itemEnd(row,k);
+        let end=itemEnd(row,k);
+        if(row[k]==="const"&&row[k+1]!=="fn"&&row[end]===";")end++;
         if(end<=i)throw SyntaxError("invalid impl item "+def.name);
         if(row[k]==="fn"||row[k]==="const"){
           const member=declaration(row.slice(i,end));
@@ -170,13 +176,13 @@ export class RecordSchema{
     const app=aliasArgs(row,end);
     if(app.end!==row.length)throw SyntaxError("unsupported field type "+row.join(" "));
     if(path.length===1&&!app.args.length&&(params.includes(name)||scalar.test(name)&&owner.prelude(name)))return ref(name);
-    const prelude=path.length===1&&(name==="Option"||name==="Vec")&&owner.prelude(name);
+    const prelude=path.length===1&&["Option","Vec","Result"].includes(name)&&owner.prelude(name);
     const b=prelude?undefined:this.find(owner,path);
     const native=prelude?name:b&&builtin(b);
     if(native==="Cow"&&app.args[0]?.join(" ")==="' static")app.args.shift();
     const args=app.args.map(p=>this.type(owner,p,params));
     if(native){
-      if(args.length!==(native==="BTreeMap"?2:1))throw SyntaxError("incorrect type arity "+name);
+      if(args.length!==(native==="BTreeMap"||native==="Result"?2:1))throw SyntaxError("incorrect type arity "+name);
       if(native==="BTreeMap"){
         if(!orderedKey(args[0]))throw SyntaxError("unsupported ordered key "+typeText(args[0]));
         const key=underlying(args[0]).def;
