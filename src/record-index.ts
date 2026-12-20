@@ -12,6 +12,7 @@ export type RecordScope={
   id:string;file:string;local:boolean;
   source:()=>ReturnType<typeof recordDeclarations>;
   find:(path:Row)=>RecordBinding|undefined;
+  implementations:(name:string)=>Iterable<RecordScope>;
   prelude:(id:string)=>boolean;
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;
   expand:(path:Row,input:Row)=>Row|undefined;

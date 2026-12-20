@@ -8,10 +8,11 @@ import {groupEnd,identifierToken,tsName} from "./rust";
 import {readDirective,visibility,type Directives,type Visibility} from "./use";
 
 export type FunctionItem={
+  scope:RecordScope;
   name:string;vis:Visibility;params:{name:string;type:Ref;mutable:boolean}[];result:Ref;body:Row;source:Row;
 };
 
-export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:number,vis:Visibility):FunctionItem{
+export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:number,vis:Visibility,self?:Definition):FunctionItem{
   const fn=functionHeader(row,start);
   if(!fn||fn.generics.length||fn.predicates.length||row[fn.body]!=="{"||groupEnd(row,fn.body)!==row.length)
     throw SyntaxError("unsupported record function signature");
@@ -20,7 +21,8 @@ export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:nu
     if(!param)throw SyntaxError("unsupported record parameter");
     return {...param,type:schema.type(scope,param.type)};
   });
-  return {name:fn.name,vis,params,result:schema.type(scope,fn.result),body:row.slice(fn.body+1,-1),source:row};
+  const result=self&&fn.result.join("")==="Self"?ref(self.name,[],self):schema.type(scope,fn.result);
+  return {scope,name:fn.name,vis,params,result,body:row.slice(fn.body+1,-1),source:row};
 }
 
 // A record module may contain multiple helpers. Match the complete stream
@@ -68,10 +70,10 @@ export class RecordFunctions extends RecordCode{
     const fn=path.length===1&&this.functions.get(path[0]);
     if(fn&&call)return this.call(fn,tsName(fn.name),args);
     if(call&&path.length>1){
-      const def=this.schema.find(this.scope,path.slice(0,-1));
+      const def=this.receiver(path.slice(0,-1));
       const type=def&&this.schema.modules.get(def.owner)?.get(def.name);
       const method=type&&this.methods.get(type)?.get(path.at(-1)!);
-      if(type&&method&&this.scope.accessible(type.owner,method.vis))
+      if(type&&method&&this.scope.accessible(method.scope,method.vis))
         return this.call(method,this.name(type,true,path.at(-2)!)+"."+method.name,args);
     }
     return super.invoke(path,args,call,expected);
@@ -81,7 +83,7 @@ export class RecordFunctions extends RecordCode{
     const values=args.map((arg,i)=>this.expr(arg,fn.params[i].type).code);
     return {type:fn.result,code:name+"("+values.join(", ")+")"};
   }
-  emit(fn:FunctionItem,method=false){
+  emit(fn:FunctionItem,method=false,infer=false,arrow=false){
     this.locals=new Map();
     const params=fn.params.map(p=>{
       const code=tsName(p.name);
@@ -89,14 +91,33 @@ export class RecordFunctions extends RecordCode{
       this.locals.set(p.name,{type:p.type,code,mutable:p.mutable});
       return code+": "+this.type(p.type);
     });
+    if(arrow&&infer&&method){
+      const result=this.expr(fn.body,fn.result);
+      return fn.name+": ("+params.join(", ")+") => "+result.code;
+    }
     const head=method?fn.name:(fn.vis&&fn.vis!=="self"?"export ":"")+"function "+tsName(fn.name);
-    return head+"("+params.join(", ")+"): "+this.type(fn.result)+" {\n"+
+    return head+"("+params.join(", ")+")"+(infer?"":": "+this.type(fn.result))+" {\n"+
       indent(this.body(fn.body,fn.result))+"\n}";
   }
-  body(row:Row,result:Ref):string{
+  body(row:Row,result?:Ref):string{
     const lines:string[]=[];
     let start=0;
     for(let i=0;i<=row.length;i++){
+      if(i===start&&row[i]?.startsWith("//")){
+        lines.push(row[i]);start++;continue;
+      }
+      if(i===start&&row[i]==="if"){
+        const open=row.indexOf("{",i+1),end=groupEnd(row,open);
+        if(row[end]!=="else"){
+          const test=this.condition(row.slice(i+1,open));
+          const outer=this.locals;
+          this.locals=new Map(outer);
+          const branch=this.body(row.slice(open+1,end-1));
+          this.locals=outer;
+          lines.push("if ("+test+") {\n"+indent(branch)+"\n}");
+          start=end;i=end-1;continue;
+        }
+      }
       if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
       if(i<row.length&&row[i]!==";")continue;
       const stmt=row.slice(start,i).filter(t=>{
@@ -105,6 +126,10 @@ export class RecordFunctions extends RecordCode{
       });
       start=i+1;
       if(i===row.length){
+        if(!result){
+          if(stmt.length)lines.push(this.statement(stmt));
+          break;
+        }
         const tail=stmt[0]==="return"?stmt.slice(1):stmt;
         lines.push("return "+this.expr(tail,result).code+";");
       }else if(stmt.length)lines.push(this.statement(stmt));
@@ -122,6 +147,10 @@ export class RecordFunctions extends RecordCode{
       const declared=annotation.length?this.schema.type(this.scope,annotation):undefined;
       const value=this.expr(rhs,declared);
       this.locals.set(key,{type:value.type,code:id,mutable});
+      // A satisfies expression would narrow the mutable field to its
+      // initial variant or boolean literal and reject later Rust writes.
+      if(mutable&&value.literal)
+        return "let "+id+": "+this.type(declared??value.type)+" = "+value.literal+";";
       return (mutable?"let ":"const ")+id+(declared?": "+this.type(declared):"")+" = "+value.code+";";
     }
     const local=this.locals.get(row[0]);

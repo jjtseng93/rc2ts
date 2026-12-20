@@ -1,9 +1,11 @@
 import {indent,RecordCode,hasDefaults,type Imports} from "./record-code";
 import {RecordSchema,type Definition} from "./record-schema";
+import {pathAt} from "./record-fields";
+import {identifierToken} from "./rust";
 import type {RecordScope,RecordIndex} from "./record-index";
 import {unitEnum} from "./unit-enum";
 import {readDirective,type Directives} from "./use";
-import {checkSimilarity} from "./similarity";
+import {checkSimilarity,similarity} from "./similarity";
 import {functionHeader} from "./item-syntax";
 import {RecordFunctions,signature,type FunctionItem} from "./record-functions";
 
@@ -52,7 +54,7 @@ function projectionUses(scope:RecordScope,imports:Imports){
   }
   return {lines,order,reexports};
 }
-function enumeration(code:RecordCode,def:Definition){
+function enumeration(code:RecordCode,def:Definition,factories:string[]=[]){
   const choices=[...def.choices!.values()],name=def.name;
   if(!choices.some(v=>v.fields||v.tuple))return unitEnum(name,choices.map(v=>({name:v.name,docs:[]})));
   const lines=choices.map((v,i)=>{
@@ -61,11 +63,12 @@ function enumeration(code:RecordCode,def:Definition){
     const params=names.map((p,j)=>p+": "+code.type(v.args[j]));
     return "    "+v.name+": ("+params.join(", ")+") => ({ tag: "+i+" as const, "+names.join(", ")+" }),";
   });
+  lines.push(...factories);
   code.use("Variant");
   return ["export const "+name+" = {",...lines,"} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
 }
 
-export function definition(code:RecordCode,def:Definition){
+export function definition(code:RecordCode,def:Definition,enumMethods?:{lines:string[];source:string}){
   const {name,source}=def;
   if(def.flags){
     const values=def.flags.ts.trimEnd().split("\n").slice(1);
@@ -73,7 +76,7 @@ export function definition(code:RecordCode,def:Definition){
     return {source,ts:["export type "+name+" = number;","export namespace "+name+" {",
       ...values.map(indent),indent(empty),"}"].join("\n")};
   }
-  if(def.choices)return {source,ts:enumeration(code,def)};
+  if(def.choices)return {source:source+(enumMethods?.source??""),ts:enumeration(code,def,enumMethods?.lines)};
   if(def.alias){
     const params=def.params!.length?"<"+def.params!.join(", ")+">":"";
     const alias=code.type(def.alias);
@@ -112,22 +115,43 @@ export function definition(code:RecordCode,def:Definition){
 type Methods=Map<Definition,Map<string,FunctionItem>>;
 
 function constructors(code:RecordFunctions,def:Definition,methods:Methods){
-  const out:string[]=[],source:string[]=[];
-  if(!def.fields||hasDefaults(def))return;
-  for(const {row,start,vis} of code.schema.members(def)){
+  const out:string[]=[],sources=new Map<string,string[]>();
+  const compact:string[]=[];
+  const variants=def.choices&&[...def.choices.values()].some(v=>v.tuple||v.fields);
+  if(!(def.fields&&!hasDefaults(def)||variants))return;
+  for(const {row,start,vis,scope,receiver} of code.schema.members(def)){
     const h=functionHeader(row,start);
-    if(!h||h.result.join("")!==def.name||h.params.some(p=>p.includes("self"))||
-        !row.slice(h.body+1).some((t,i)=>t===def.name&&row[h.body+i+2]==="{"))continue;
-    const fn=signature(code.schema,def.owner,row,start,vis);
+    if(!h||h.generics.length||h.predicates.length||h.params.some(p=>p.includes("self"))||
+        !identifierToken(h.result[0]))continue;
+    const impl=new RecordFunctions(code.schema,scope,code.env,def);
+    const ty=pathAt(h.result);
+    if(ty.end!==h.result.length)continue;
+    const result=impl.receiver(ty.path);
+    if(result?.owner!==def.owner||result.name!==def.name)continue;
+    if(variants){
+      if(!identifierToken(row[h.body+1]))continue;
+      const {path,end}=pathAt(row,h.body+1);
+      const choice=def.choices!.get(path.at(-1)!);
+      if(path.length<2||!choice?.tuple||row[end]!=="(")continue;
+      const owner=impl.receiver(path.slice(0,-1));
+      if(owner?.owner!==def.owner||owner.name!==def.name)continue;
+    }else if(!row.slice(h.body+1).some((t,i)=>
+      [def.name,"Self",receiver.at(-1)!].includes(t)&&row[h.body+i+2]==="{"))continue;
+    const fn=signature(code.schema,scope,row,start,vis,def);
     const set=methods.get(def)??new Map<string,FunctionItem>();
-    if(set.has(fn.name))throw SyntaxError("duplicate factory "+def.name+"::"+fn.name);
+    if(set.has(fn.name)||def.choices?.has(fn.name))throw SyntaxError("duplicate factory "+def.name+"::"+fn.name);
     set.set(fn.name,fn);
     methods.set(def,set);
-    out.push(indent(code.emit(fn,true))+",");
-    source.push(row.join(" "));
+    impl.imports=code.imports;
+    impl.methods=methods;
+    out.push(indent(impl.emit(fn,true,!!variants))+",");
+    if(variants)compact.push(indent(impl.emit(fn,true,true,true))+",");
+    const key=receiver.join("::"),previous=sources.get(key)??[];
+    previous.push(row.join(" "));
+    sources.set(key,previous);
   }
-  if(out.length)return {ts:["export const "+def.name+" = {",...out,"};"].join("\n"),
-    source:"impl "+def.name+" { "+source.join(" ")+" }"};
+  if(out.length)return {lines:out,compact,ts:["export const "+def.name+" = {",...out,"};"].join("\n"),
+    source:[...sources].map(([ty,rows])=>"impl "+ty+" { "+rows.join(" ")+" }").join("\n")};
 }
 
 export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<string,string>,
@@ -148,12 +172,14 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
     const code=new RecordFunctions(schema,scope,env);
     code.methods=methods;
     const group=groups.get(scope)!;
-    const items:{ts:string;source:string}[]=[];
+    const items:{ts:string;source:string;compact?:string}[]=[];
     for(const name of [...defs.keys()].sort()){
       const def=defs.get(name)!;
-      items.push(definition(code,def));
-      const impl=scope===root.owner&&constructors(code,def,methods);
-      if(impl)items.push(impl);
+      const impl=scope===root.owner?constructors(code,def,methods):undefined;
+      const item=definition(code,def,impl);
+      const compact=impl&&def.choices?enumeration(code,def,impl.compact):undefined;
+      items.push({...item,compact});
+      if(impl&&!def.choices)items.push({ts:impl.ts,source:impl.source});
     }
     for(const [name,row] of schema.sliceMacros.get(scope)??[]){
       code.use("Cow",true);
@@ -166,6 +192,20 @@ export function projections(schema:RecordSchema,root:Definition,env:ReadonlyMap<
     if(group.reexports.size)imports.push("export { "+[...group.reexports].join(", ")+" };");
     group.ts=[...imports,"",...items.map(i=>i.ts+"\n")].join("\n").trimStart();
     group.source=[...uses.lines,...items.map(i=>i.source)].join("\n");
+    // Expression-only enum constructors can use the exact same arrow
+    // form as the variants. Preserve all import paths and type arguments.
+    if(items.some(i=>i.compact)&&similarity(group.source,group.ts)<0.6){
+      const short=[...imports,"",...items.map(i=>(i.compact??i.ts)+"\n")].join("\n").trimStart();
+      const aliases=short.replace(/^export interface (\w+) \{$/gm,"export type $1 = {");
+      const named=aliases.replace(/^import type \{/gm,"import {");
+      const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
+      for(const candidate of [short,aliases,named]){
+        if(similarity(group.source,candidate)>=0.6&&bun.transformSync(candidate)===bun.transformSync(short)){
+          group.ts=candidate;
+          break;
+        }
+      }
+    }
   }
   return groups;
 }

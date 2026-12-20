@@ -3088,6 +3088,37 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const flagsCache=new Map<SymbolDef,ReturnType<typeof flagInfo>>();
   const recordScopes=new Map<Scope,RecordScope>();
   const originals=new Map<RecordScope,Scope>();
+  const recordImpls=new WeakMap<NonNullable<Crate["implIndex"]>,Map<SymbolDef,Set<RecordScope>>>();
+  function recordImplScopes(owner:Scope,name:string){
+    const symbol=owner.names.get(name);
+    if(!symbol||owner.crate.sourceRoot!==root)return [];
+    const index=implIndex(owner.crate);
+    let byType=recordImpls.get(index);
+    if(!byType){
+      byType=new Map();
+      // Several methods share one receiver path. Resolve it once, in
+      // the impl's scope, comparing nominal types rather than spelling.
+      const scopes=new Set([...index.methods.values()].flat());
+      for(const candidate of scopes){
+        if(candidate.inline.length)continue;
+        const seen=new Set<string>();
+        for(const entries of candidate.inherentFunctions?.values()??[])for(const entry of entries){
+          const path=entry.path.join("::");
+          if(entry.pattern||seen.has(path))continue;
+          seen.add(path);
+          let receiver;
+          try{receiver=receiverType(candidate,entry.path);}
+          catch(e){if(e instanceof SyntaxError)continue;throw e;}
+          if(!receiver||receiver.variant||receiver.def.owner.crate!==owner.crate||!visible(receiver,candidate))continue;
+          let set=byType.get(receiver.def);
+          if(!set)byType.set(receiver.def,set=new Set());
+          set.add(recordScope(candidate));
+        }
+      }
+      recordImpls.set(index,byType);
+    }
+    return byType.get(symbol)??[];
+  }
   function recordScope(scope:Scope):RecordScope{
     const cached=recordScopes.get(scope);
     if(cached)return cached;
@@ -3098,11 +3129,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       source(){
         if(!view.local)throw SyntaxError("無法投影外部或行內模組 "+view.id);
         if(!source){
-          const tokens=configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg,true,true);
+          const tokens=configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg);
           source=recordDeclarations(includes(scope.file,tokens,scope.crate.cfg,true,root));
         }
         return source;
       },
+      implementations(name){return recordImplScopes(scope,name);},
       find(path){
         const found=receiverType(scope,path.map(identifierName));
         if(!found||found.variant||!visible(found,scope))return;

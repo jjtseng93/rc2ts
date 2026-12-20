@@ -174,6 +174,11 @@ export type Any = unknown;
 export type Option<T> = T | null;
 export const None = null;
 export function Some<T extends {}>(value:T): Option<T> { return value; }
+// The translator supplies only explicitly configured build-time values.
+// A later change to the environment must not affect a compiled module.
+export function option_env(_name:string,configured?:str):Option<str> {
+  return configured??null;
+}
 // Immutable borrows use the original string or readonly slice. Mutation
 // through Cow::to_mut requires a distinct adapter and is not emitted here.
 export type Cow<T> = T;

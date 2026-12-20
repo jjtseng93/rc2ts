@@ -1,8 +1,9 @@
 import {close,parts,type Row} from "./item-syntax";
 import {pathAt,structure,typeName,variants,type Field,type Variant} from "./record-fields";
 import {attributes,declaration,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
-import {groupEnd,itemEnd} from "./rust";
+import {groupEnd,identifierToken,itemEnd} from "./rust";
 import {visibility} from "./use";
+import {metadataAttribute} from "./item-attributes";
 
 export type Ref={name:string;args:Ref[];def?:Definition};
 export type TypedField=Field&{ref:Ref};
@@ -63,15 +64,22 @@ export class RecordSchema{
     return cache.get(id);
   }
   *members(def:Definition){
-    for(const decl of def.owner.source().implementations){
+    const scopes=new Set([def.owner,...def.owner.implementations(def.name)]);
+    for(const scope of scopes)for(const decl of scope.source().implementations){
       const {row,start}=decl;
-      if(row[start+2]!=="{"||row[start+1]!==def.name)continue;
-      if(this.find(def.owner,[row[start+1]])?.owner!==def.owner)continue;
-      for(let i=start+3;i<row.length-1;){
+      if(decl.attrs.some(a=>!metadataAttribute(a))||!identifierToken(row[start+1]))continue;
+      const target=pathAt(row,start+1);
+      if(row[target.end]!=="{")continue;
+      const receiver=this.find(scope,target.path);
+      if(receiver?.owner!==def.owner||receiver.name!==def.name)continue;
+      for(let i=target.end+1;i<row.length-1;){
         const k=visibility(row,attributes(row,i).end).end;
         const end=itemEnd(row,k);
         if(end<=i)throw SyntaxError("invalid impl item "+def.name);
-        if(row[k]==="fn"||row[k]==="const")yield declaration(row.slice(i,end));
+        if(row[k]==="fn"||row[k]==="const"){
+          const member=declaration(row.slice(i,end));
+          if(member.attrs.every(a=>metadataAttribute(a)))yield {...member,scope,receiver:target.path};
+        }
         i=end;
       }
     }

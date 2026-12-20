@@ -8,7 +8,7 @@ import {groupEnd,tsName} from "./rust";
 import {decodeRustString} from "./unescape";
 import {importRules} from "./macro-imports";
 
-export type Expression={code:string;type:Ref};
+export type Expression={code:string;type:Ref;literal?:string};
 export type Local=Expression&{mutable?:boolean};
 export type Imports=Map<string,{id:string;scope?:RecordScope;value:boolean}>;
 export const indent=(s:string)=>s.split("\n").map(line=>"    "+line).join("\n");
@@ -23,9 +23,10 @@ function stringToken(text:string){
 export class RecordCode {
   imports:Imports=new Map();
   locals=new Map<string,Local>();
-  constructor(readonly schema:RecordSchema,readonly scope:RecordScope,readonly env:ReadonlyMap<string,string>){}
+  constructor(readonly schema:RecordSchema,readonly scope:RecordScope,readonly env:ReadonlyMap<string,string>,
+    readonly self?:Definition){}
   use(id:string,value=false,owner?:RecordScope,name=id){
-    if(owner===this.scope&&name===id)return name;
+    if(owner===(this.self?.owner??this.scope))return id;
     const prior=this.imports.get(name);
     if(prior&&(prior.id!==id||prior.scope!==owner))throw SyntaxError("conflicting record import "+name);
     this.imports.set(name,{id,scope:owner,value:!!prior?.value||value});
@@ -33,13 +34,19 @@ export class RecordCode {
   }
   name(def:Definition,value=true,local=def.name){return this.use(def.name,value,def.owner,local);}
   type(t:Ref){
-    if(t.def)this.name(t.def,false,t.name);
-    else if(scalar.test(t.name)||["Cow","Option","Vec","BTreeMap"].includes(t.name))this.use(t.name);
-    for(const arg of t.args)this.type(arg);
-    return typeText(t);
+    const resolve=(ty:Ref):Ref=>{
+      const name=ty.def?this.name(ty.def,false,ty.name):ty.name;
+      if(!ty.def&&(scalar.test(name)||["Cow","Option","Vec","BTreeMap"].includes(name)))this.use(name);
+      return ref(name,ty.args.map(resolve),ty.def);
+    };
+    return typeText(resolve(t));
+  }
+  receiver(path:Row){
+    if(path.length===1&&path[0]==="Self"&&this.self)return this.self;
+    return this.schema.find(this.scope,path);
   }
   binding(path:Row){
-    const b=this.schema.find(this.scope,path);
+    const b=this.receiver(path);
     const d=b&&this.schema.modules.get(b.owner)?.get(b.name);
     if(!d)throw SyntaxError("unknown record binding "+path.join("::"));
     return d;
@@ -57,6 +64,7 @@ export class RecordCode {
       const expr=this.expr(f.value,field.ref);
       fields.push(f.shorthand&&expr.code===f.key?f.key:f.key+": "+expr.code);
     }
+    if(def===this.self)name=def.name;
     const type=ref(name,[],def);
     const base=parsed.base?.length?this.expr(parsed.base,type).code:undefined;
     const text=fields.length?"{\n"+indent(fields.join(",\n")+",")+"\n}":"{}";
@@ -66,8 +74,8 @@ export class RecordCode {
     }else if(base){
       this.name(def,false,name);
       code="(($fields: Partial<"+name+">) => ({..."+base+", ...$fields}))("+text+")";
-    }else if(def.owner!==this.scope)code=text+" satisfies "+this.name(def,false,name);
-    return {type,code};
+    }else if(def.owner!==(this.self?.owner??this.scope))code=text+" satisfies "+this.name(def,false,name);
+    return {type,code,literal:!defaults&&!base?text:undefined};
   }
   expr(row:Row,expected?:Ref):Expression{
     const result=this.expression(row,expected);
@@ -75,10 +83,39 @@ export class RecordCode {
       throw SyntaxError("expected "+typeText(expected)+", got "+typeText(result.type)+" for "+row.slice(0,5).join(" "));
     return result;
   }
+  condition(row:Row):string{
+    const check=row.at(-3);
+    if(row.at(-4)==="."&&row.at(-2)==="("&&row.at(-1)===")"&&(check==="is_some"||check==="is_none")){
+      const option=this.expr(row.slice(0,-4));
+      if(underlying(option.type).name!=="Option")throw SyntaxError("expected Option in condition");
+      return option.code+(check==="is_some"?" !== null":" === null");
+    }
+    for(let i=0;i<row.length;i++){
+      if(["(","["].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+      if(row[i]==="=="||row[i]==="!="){
+        const left=this.expr(row.slice(0,i));
+        const type=underlying(left.type);
+        const inner=type.name==="Option"?underlying(type.args[0]):type;
+        if(!scalar.test(inner.name))throw SyntaxError("unsupported record equality "+inner.name);
+        const right=this.expr(row.slice(i+1),left.type);
+        return left.code+" "+row[i]+"= "+right.code;
+      }
+    }
+    return this.expr(row,ref("bool")).code;
+  }
   private expression(row:Row,expected?:Ref):Expression{
     if(!row.length)throw SyntaxError("expected record value");
     const t=expected&&underlying(expected);
     const head=row[0];
+    if(head==="if"){
+      const open=row.indexOf("{"),end=groupEnd(row,open);
+      if(row[end]!=="else"||row[end+1]!=="{"||groupEnd(row,end+1)!==row.length)
+        throw SyntaxError("expected if expression with both branches");
+      const test=this.condition(row.slice(1,open));
+      const yes=this.expr(row.slice(open+1,end-1),expected);
+      const no=this.expr(row.slice(end+2,-1),yes.type);
+      return {code:"("+test+" ? "+yes.code+" : "+no.code+")",type:yes.type};
+    }
     if(row.length===1){
       const local=this.locals.get(head);
       if(local)return local;
@@ -129,7 +166,9 @@ export class RecordCode {
       if(path.length===1&&id==="option_env"&&this.scope.prelude(id)&&input.length===1){
         const key=stringToken(input[0]);
         if(key===undefined)throw SyntaxError("invalid option_env key");
-        return {type:ref("Option",[ref("str")]),code:JSON.stringify(this.env.get(key)??null)};
+        const configured=this.env.get(key);
+        const args=configured===undefined?JSON.stringify(key):JSON.stringify(key)+", "+JSON.stringify(configured);
+        return {type:ref("Option",[ref("str")]),code:this.use(id,true)+"("+args+")"};
       }
       return this.macro(path,input,expected);
     }
@@ -144,7 +183,7 @@ export class RecordCode {
     }
     if(path.length>1){
       const prefix=path.slice(0,-1),local=prefix.at(-1)!;
-      const b=this.schema.find(this.scope,prefix);
+      const b=this.receiver(prefix);
       const def=b&&this.schema.modules.get(b.owner)?.get(b.name);
       const native=b&&builtin(b);
       if(call&&args.length===1&&id==="Borrowed"&&t?.name==="Cow"&&

@@ -63,14 +63,14 @@ test("invalid struct construction and assignment stop before TypeScript emission
 });
 
 async function indexed<T>(lib:string,modules:Record<string,string>,
-    run:(index:ReturnType<typeof moduleIndex>,path:(name:string)=>string)=>Promise<T>){
+    run:(index:ReturnType<typeof moduleIndex>,path:(name:string)=>string)=>Promise<T>,macroEnv?:ReadonlyMap<string,string>){
   const root=mkdtempSync(join(tmpdir(),"rust-struct-"));
   const src=join(root,"src"),dst=join(root,"output"),path=(name:string)=>join(src,"data/src",name+".rs");
   try{
     await Bun.write(join(src,"data/Cargo.toml"),'[package]\nname="cart"\nedition="2021"\n');
     await Bun.write(path("lib"),lib);
     for(const [name,body] of Object.entries(modules))await Bun.write(path(name),body);
-    return await run(moduleIndex(src,dst),path);
+    return await run(moduleIndex(src,dst,undefined,undefined,undefined,undefined,undefined,undefined,macroEnv),path);
   }finally{rmSync(root,{recursive:true,force:true});}
 }
 
@@ -185,4 +185,83 @@ test("translated target factories use the upstream defaults, metadata and indepe
   const seed=opts();
   seed.pre_link_args.set(0,["example"]);
   expect(opts().pre_link_args.size).toBe(0);
+});
+
+
+test("a sibling impl resolves the receiver alias, visibility and build-time option presence",async()=>{
+  const lib=`
+  pub enum DeliveryStatus { Pending, InTransit(u32), Delivered }
+  pub struct DeliveryOptions {
+      pub delivery_status: DeliveryStatus,
+      pub estimated_delivery_time: u32,
+      pub allow_weekend_delivery: bool,
+      pub require_recipient_signature: bool,
+  }
+  pub struct Shipment {
+      pub tracking_number: u32,
+      pub delivery_options: DeliveryOptions,
+  }
+  mod builder;
+  mod factories;
+  mod another;
+  `;
+  const factories=`use crate::DeliveryStatus as State;
+    impl State {
+      pub(super) fn in_transit(tracking_number:u32) -> Self {
+         Self::InTransit(tracking_number)
+      }
+    }`;
+  const another=`enum DeliveryStatus { Small(u32), Big }
+    impl DeliveryStatus { pub fn in_transit(value:u32)->Self { Self::Small(value) } }`;
+  const builder=`use crate::{DeliveryOptions, DeliveryStatus, Shipment};
+  pub fn dispatch(tracking_number: u32) -> Shipment {
+      let mut delivery_options = DeliveryOptions {
+          delivery_status: DeliveryStatus::Pending,
+          estimated_delivery_time: 48,
+          allow_weekend_delivery: false,
+          require_recipient_signature: true,
+      };
+      if option_env!("WEEKEND_DELIVERY").is_some() {
+          delivery_options.delivery_status = DeliveryStatus::in_transit(tracking_number);
+          delivery_options.allow_weekend_delivery = true;
+      }
+      Shipment { tracking_number, delivery_options }
+  }`;
+  const attempt=(implementation:string,setting?:string)=>indexed(lib,{factories:implementation,builder,another},async(m,path)=>{
+    const file=path("builder"),target=m.target(file);
+    const resolver=m.resolver(file,target,()=>undefined,true);
+    const ctx=resolver.recordIndex!(),schema=new RecordSchema();
+    const root=schema.connect(ctx.scope.find(["Shipment"])!);
+    const group=projections(schema,root,ctx.env).get(root.owner)!;
+    const ts=translate(builder,target,resolver);
+    expect(similarity(group.source,group.ts)).toBeGreaterThanOrEqual(0.6);
+    expect(similarity(builder,ts)).toBeGreaterThanOrEqual(0.6);
+    expect(group.ts).toContain("DeliveryStatus.InTransit(tracking_number)");
+    expect(group.ts).not.toContain("Small");
+    expect(ts).toContain("DeliveryStatus.in_transit(tracking_number)");
+    expect(ts).toContain("let delivery_options: DeliveryOptions =");
+    await Bun.write(target,ts);
+    await m.writePaths(new Map([[file,ts]]));
+    const mod=await import(target);
+    return mod.dispatch(41).delivery_options;
+  },setting===undefined?new Map():new Map([["WEEKEND_DELIVERY",setting]]));
+  const absent=await attempt(factories);
+  expect(absent.allow_weekend_delivery).toBeFalse();
+  expect(absent.delivery_status).toBe(0);
+  const present=await attempt(factories,"");
+  expect(present.allow_weekend_delivery).toBeTrue();
+  expect(present.delivery_status).toEqual({tag:1,v0:41});
+  await expect(attempt(factories.replace("pub(super)",""))).rejects.toThrow("unsupported associated value");
+  await expect(attempt(factories.replace("Self::InTransit","Self::Missing"))).rejects.toThrow();
+  await expect(attempt(factories+" impl State { pub fn in_transit(x:u32)->Self { Self::InTransit(x) } }")).rejects.toThrow("duplicate factory");
+});
+
+test("Linux GNU defaults call the projected payload constructor only for a supplied option",async()=>{
+  const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
+  const {Cc,LinkerFlavor,Lld,LinkSelfContainedDefault,LinkSelfContainedComponents}=await import(join(dir,"mod.Target.ts"));
+  const {opts}=await import(join(dir,"base/linux_gnu.ts"));
+  const {target}=await import(join(dir,"targets/aarch64_unknown_linux_gnu.ts"));
+  expect(opts().linker_flavor).toEqual(LinkerFlavor.Gnu(Cc.Yes,Lld.No));
+  expect(LinkSelfContainedDefault.with_linker()).toEqual(LinkSelfContainedDefault.WithComponents(LinkSelfContainedComponents.LINKER));
+  expect(target().llvm_target).toBe("aarch64-unknown-linux-gnu");
 });
