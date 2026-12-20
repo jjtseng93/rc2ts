@@ -39,7 +39,7 @@ function itemComments(tokens:string[]) {
 }
 
 // A free function, including an entry point, is an ordinary Rust item.
-export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>): string {
+export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>, onLowering?:(step:string)=>void): string {
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
@@ -48,7 +48,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   if(tokens.some((t,i)=>t==="main"&&tokens[i-1]==="fn"&&tokens[i+1]==="("&&tokens[i+2]===")"&&tokens[i+3]==="{")&&tokens.some((t,i)=>
     t==="args"||t==="trait"||t==="<"||t==="|"||t==="||"||t==="struct"||t==="enum"||t==="["||t==="is_char_boundary"||
     t==="&"&&tokens[i-1]==="="||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
-    const lowered=lowerAggregates(source,dispatch);
+    const lowered=lowerAggregates(source,dispatch,onLowering);
     if(lowered!==source){
       source=lowered;
       offsets.length=0;

@@ -5191,3 +5191,18 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - **驗收**　依 [ROADMAP](ROADMAP.md#標準庫有兩種用途) 分開計算原生 API 與翻譯呼叫端。[測試](tests/arguments.test.ts) 比對完整的 `main`，包括參數、後續呼叫和控制流程。11 個呼叫端相似度為 72.4% 到 84.7%，11 個 TS 產物均為 AOT 0 causes。JIT 與獨立 AOT 產生的 TS、MIR、LLVM IR 一致。預設值和傳入 `6 4 2` 時的執行結果均與官方 rustc 一致。
 - **整檔仍有差距**　只扣除內嵌標準庫實作，保留型別、其他函式與入口呼叫後，hello、arithmetic、control_flow、pointers 整檔為 70.3% 到 73.8%。slices、drops、tree、generics、iterator、closures、dispatch 整檔為 21.9% 到 42.6%。這七份的資料結構拆解、泛型單態化、閉包與動態分派會改寫其他函式，僅參數呼叫端通過片段門檻。
 - **部分支援**　目前限 [兩種方法鏈](DEVELOPMENT.md#執行時參數) 與有效 UTF-8 參數。任意迭代、其他數值型別、非 UTF-8 作業系統字串及完整 sysroot 仍待實作。Fibonacci 範例改用迴圈處理 `u32` 可表示的第 0 至 47 項，原遞迴版本保留在 [測試輸入](tests/fixtures/control_flow.rs)。
+
+### 範例整檔與結構驗收
+
+**阻擋發佈。** 上一項的 `main` 分數僅驗證參數呼叫。先前把整個函式的降階結果送入 TS 輸出，遺失 Rust 的資料與呼叫關係。依 [ROADMAP](ROADMAP.md#ts-翻譯必須保留原始結構)，即使執行結果相同或分數達標，這種翻譯仍不合格。
+
+| 範例 | 整檔相似度 | 結果 |
+|---|---:|---|
+| arithmetic、control_flow、hello | 73.85%、72.37%、70.30% | 通過整檔與已知降階路徑檢查 |
+| pointers | 70.70% | 參照與指標被改寫為純量賦值 |
+| tree、slices、drops | 37.86%、41.80%、42.63% | 資料結構遭拆解，整檔未達標 |
+| generics、iterator、closures、dispatch | 21.95%、22.34%、22.88%、21.92% | 特化與降階改變原始結構，整檔未達標 |
+
+[驗收工具](tests/example-audit.ts) 在本機和既有隔離容器的 JIT、AOT 產物上標出相同的 8 份問題。這次加入發佈阻擋，舊版翻譯器仍能產生這些實驗結果。待修的是 [TS 入口](src/translate.ts) 共用的 `lowerAggregates`，LLVM 編譯路徑可繼續使用它。
+
+以 `tree.rs` 為例，上一版把 `root.sum()` 展開為加法。試用帶靜態建構方法的 TS class 保留 `Tree.Leaf`、`Tree.Branch` 及遞迴 `sum()`，AOT 0 causes，整檔僅 45.71%，未採用。後續優先比較以型別聯集搭配建構方法、或以個別變體類別實作共用介面。兩者都須保留遞迴呼叫、欄位關係及布局查詢，再實測相似度與 AOT。

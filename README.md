@@ -300,12 +300,17 @@ clang hello.ll -o hello
 
 [Hello World](examples/hello.rs)、[加法](examples/arithmetic.rs)、[Fibonacci 與 GCD](examples/control_flow.rs)、[資料結構](#樹切片與釋放順序)和[泛型範例](#泛型與動態分派)都是固定驗收範例。發佈前使用打包後的 npm 套件在 [bunproot 隔離環境](DEVELOPMENT.md#在-android-容器驗證)重跑。完整判準見 [ROADMAP](ROADMAP.md#品質門檻)。
 
+**目前暫停發佈。** 除了執行結果，每份範例都須符合 [TS 結構與整檔門檻](ROADMAP.md#ts-翻譯必須保留原始結構)。目前 11 份中有 8 份仍使用編譯器降階，詳見[差異紀錄](TRANSPILE.md#範例整檔與結構驗收)。
+
 ### 共同支援範圍
 
 - 同一檔案內的 `fn main()`、純量函式、互相呼叫與遞迴，使用尾端運算式或 `return` 回傳。
 - `let`、`let mut`、基本型別註記、遮蔽、重新賦值、四則運算、餘數、比較與布林短路。整數範圍受 TS 的安全整數限制。
 - `if`、`else if`、`else`、`while`、`loop`、無標籤的 `break` 和 `continue`。函式尾端的純量 `match` 可使用整數與布林常值、`|` 和末尾的 `_`。詳見[驗收步驟與限制](DEVELOPMENT.md#控制流程與函式)。
 - `print!`、`println!`、`eprint!`、`eprintln!` 的基本字串格式，包含 `{}`、`{0}` 和 `{name}`。
+
+**仍在實驗，TS 結構未達標**
+
 - 局部 struct、tuple、固定陣列、可靜態判定的 enum 變體、常值切片和正常離開作用域的 Drop。目前採純量替換，未實作完整借用檢查或通用記憶體模型。詳見[實作範圍](DEVELOPMENT.md#資料結構與記憶體)。
 - 單檔泛型函式、局部泛型資料、`const N: usize`、受限的 trait 與關聯型別、非逃逸 closure、單一 i32 欄位的動態分派。缺少必要實作時回報 `E0277`。詳見[泛型的實作範圍](DEVELOPMENT.md#泛型與單態化)。
 
@@ -334,6 +339,8 @@ hello.rs → rustc.ts
 [Phase 1 至 5](ROADMAP.md#里程碑) 已完成最小路徑，涵蓋 Hello World、基本運算、函式、控制流程、[區域資料結構](ROADMAP.md#phase-4)與[泛型、trait 及單態化](ROADMAP.md#phase-5)。接下來的 [Phase 6](ROADMAP.md#phase-6) 聚焦跨檔案與跨 crate 編譯。
 
 ## 專案目標
+
+- **TS 翻譯保留 Rust 原始結構**。禁止把編譯器降階結果當成 TS 原始碼翻譯。所有範例逐檔檢查 ≥ 60% 相似度及 AOT 0 causes。原生標準庫實作可排除，呼叫端仍須計入。
 
 - **支援範圍必須對稱**。新功能須通過[四象限驗收](#發佈前的四象限驗收)才能宣稱支援。已宣稱支援的功能有任何一格退步，就暫停發佈。
 - **跨 CPU 架構支援**。ARM64 和 x64 都要能使用翻譯器。預設依 Bun 執行環境選擇 Rust 的目標架構，並讓兩種架構的匯入與條件編譯各自接受測試。

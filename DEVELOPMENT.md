@@ -23,6 +23,12 @@
 3. 以相同來源和等價測資執行 Bun Native AOT，檢查 `--explain=json`。翻譯產物和整合編譯核心要求 `causes = 0`。記錄動態查名、未知呼叫及執行期檢查，分開計算測試程式的成本。
 4. 在同時達標的候選中自動擇優。若沒有候選達標，暫停該項，在 [TRANSPILE.md](TRANSPILE.md) 列出原始碼、候選寫法、分數、AOT 差異、語意限制和推薦理由，等選定方案後再繼續。不可因分數太低就把核心規則移入相容層。
 
+### 範例整檔與結構驗收
+
+執行 `bun tests/example-audit.ts` 掃描所有 `examples/**/*.rs`。每份以完整 Rust 與 TS 計分，僅扣除標準正規化項目和內嵌的原生標準庫實作。任何低於 60% 或經過 `Aggregates`、`Specializer` 降階的範例都會列為 `BLOCK`，整批結束後回傳非零狀態。[隔離發佈測試](tests/release-android.sh) 也會逐位元組核對兩個容器實際產生的 TS。
+
+此檢查能攔下已知的降階路徑。新規則仍須逐項確認型別、方法、呼叫關係及控制流程保留，並另驗 AOT 0 causes 和四象限。禁止以展開後的中間程式當作 Rust 比對基準。詳見 [ROADMAP](ROADMAP.md#ts-翻譯必須保留原始結構)。
+
 ### 主機端 API 與直接編譯的來源
 
 - 手寫相容層與主機端工具不套用相似度檢查。先定義同步或非同步行為、錯誤、資源生命週期與 Unicode 邊界，再以等價測資比較 Bun 原生 API 和替代實作。相容層以 0 causes 為最佳化目標，工具優先測量熱路徑。
@@ -114,7 +120,7 @@ Rust 會自動執行入口函式，TypeScript 需要在檔案末尾呼叫 `main(
 
 [相容層](src/std-args.ts)從 `Bun.argv` 取得 TS 程式的參數。[LLVM 路徑](src/program-args.ts)從目標程式的 `main(argc, argv)` 取得參數，產物不依賴 Bun。兩條路徑都在執行時讀取參數。目前僅支援上述組合，尚未提供通用的 `Args` 迭代器、`FromStr` 或完整的目標標準庫。
 
-[回歸測試](tests/arguments.test.ts)按 [ROADMAP](ROADMAP.md#標準庫有兩種用途) 比對每個範例完整的 `main`，原生相容層不計入。另以 [Phase 3 固定輸入](tests/fixtures/control_flow.rs) 保留遞迴 Fibonacci 驗證。
+[回歸測試](tests/arguments.test.ts)按 [ROADMAP](ROADMAP.md#標準庫有兩種用途) 額外比對每個範例的 `main`。這項參數測試不能代替整檔驗收。另以 [Phase 3 固定輸入](tests/fixtures/control_flow.rs) 保留遞迴 Fibonacci 驗證。
 
 ### 單檔與整樹共用的函式規則
 

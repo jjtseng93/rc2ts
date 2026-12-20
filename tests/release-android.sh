@@ -203,4 +203,5 @@ SHIM
   done
   echo "PASS ${root##*/}: $cases"
 done
+bun tests/example-audit.ts "$app" "$solo"
 sha256sum "$work"/*.tgz

@@ -711,7 +711,7 @@ class Aggregates {
   }
 }
 
-export function lowerAggregates(source:string,dispatch=new ProgramRuntime()){
+export function lowerAggregates(source:string,dispatch=new ProgramRuntime(),onLowering?:(step:string)=>void){
   if(!source.includes("main")||!source.includes("struct")&&!source.includes("enum")&&!source.includes("[")&&!source.includes("is_char_boundary")&&!source.includes("&")&&!source.includes(",")&&!source.includes("<")&&!source.includes("|")&&!source.includes("trait")&&!source.includes("args"))return source;
   const groups=new Groups(source);
   const root=groups.root;
@@ -719,6 +719,7 @@ export function lowerAggregates(source:string,dispatch=new ProgramRuntime()){
   if(root[entry-1]!=="fn"||!root[entry+2]?.startsWith("{")||groups.body(root[entry+1]).length)return source;
   if(source.includes("args"))dispatch.lower(groups,source);
   if(hasGenericItems(groups)){
+    onLowering?.("Specializer + Aggregates");
     new Specializer(groups,source,dispatch).run();
     return new Aggregates(groups,source).run();
   }
@@ -729,5 +730,6 @@ export function lowerAggregates(source:string,dispatch=new ProgramRuntime()){
     if(token.startsWith("(")&&(tokens[i-1]==="let"||tokens[i-1]==="=")&&groups.body(token).includes(","))active=true;
   }
   if(!active)return dispatch.readers.size?groups.render(root):source;
+  onLowering?.("Aggregates");
   return new Aggregates(groups,source).run();
 }
