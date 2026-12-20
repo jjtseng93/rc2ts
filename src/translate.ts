@@ -1,5 +1,7 @@
 import {ProgramRuntime} from "./program-args";
-import {lowerAggregates} from "./aggregate";
+import {Groups} from "./source-groups";
+import {structuredProgram} from "./source-items";
+import {SourceProgram} from "./source-program";
 import { resolve } from "node:path";
 import type { ResolveUse } from "./use";
 import { modulePath } from "./modules";
@@ -39,7 +41,7 @@ function itemComments(tokens:string[]) {
 }
 
 // A free function, including an entry point, is an ordinary Rust item.
-export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>, onLowering?:(step:string)=>void): string {
+export function translate(source: string, target = "main.ts", resolveUse?: ResolveUse, declarations?: ReadonlySet<string>): string {
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
@@ -48,9 +50,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   if(tokens.some((t,i)=>t==="main"&&tokens[i-1]==="fn"&&tokens[i+1]==="("&&tokens[i+2]===")"&&tokens[i+3]==="{")&&tokens.some((t,i)=>
     t==="args"||t==="trait"||t==="<"||t==="|"||t==="||"||t==="struct"||t==="enum"||t==="["||t==="is_char_boundary"||
     t==="&"&&tokens[i-1]==="="||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
-    const lowered=lowerAggregates(source,dispatch,onLowering);
-    if(lowered!==source){
-      source=lowered;
+    const groups=new Groups(source);
+    if(tokens.includes("args"))dispatch.resolveArgumentCalls(groups,source);
+    if(structuredProgram(groups))return new SourceProgram(groups,dispatch).run();
+    if(dispatch.readers.size){
+      source=groups.render(groups.root);
       offsets.length=0;
       tokens=rustTokens(source,"docs",offsets);
     }

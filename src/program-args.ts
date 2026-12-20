@@ -83,7 +83,7 @@ function method(g:Groups,row:string[],at:number,name:string){
 // token groups keep literals, comments and nested arguments out of matching.
 export class ProgramRuntime extends Dispatch {
   readers=new Map<string,ArgumentReader>();
-  lower(g:Groups,source:string){
+  resolveArgumentCalls(g:Groups,source:string){
     let prefix="__rust_arg_";
     while(source.includes(prefix))prefix+="_";
     for(const row of g.nodes.values()){

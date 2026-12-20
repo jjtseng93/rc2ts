@@ -1,0 +1,585 @@
+import {Groups,boundary,split} from "./source-groups";
+import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
+import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude} from "./argument-prelude";
+import {decodeRustString} from "./unescape";
+import type {ProgramRuntime} from "./program-args";
+
+const indent=(s:string)=>s.split("\n").map(l=>"    "+l).join("\n");
+const braces=(lines:string[])=>"{\n"+indent(lines.join("\n"))+"\n}";
+type Local={
+  type:string; annotation?:string; types?:Map<string,string>; trait?:string; mutable?:boolean; moved?:boolean; length?:number; text?:string;
+  alias?:string; borrowed?:boolean; target?:string; raw?:boolean;
+};
+class Scope {
+  vars=new Map<string,Local>();
+  unsafe=false;
+  constructor(parent?:Scope){
+    if(parent){this.vars=new Map(parent.vars);this.unsafe=parent.unsafe;}
+  }
+}
+
+export class SourceProgram extends SourceItems{
+  private nullable=new Set<string>();
+  private numbers=new Set<string>();
+  private stringAPI=false;
+  private printing=false;
+  private layouts=new Map<string,number[]>();
+  private offsets=new Map<string,Map<string,number>>();
+  private cells=new Set<string>();
+  private self="self";
+  private outputs:string[]=[];
+  constructor(g:Groups,readonly runtime:ProgramRuntime){
+    super(g);
+    for(const row of g.nodes.values()){
+      for(let i=0;i<row.length;i++)if(row[i]==="&"&&row[i-1]==="="){
+        let at=i+1;
+        if(row[at]==="raw")at++;
+        if(row[at]==="mut"||row[at]==="const")at++;
+        if(!row[at+1]?.startsWith("["))this.cells.add(row[at]);
+      }
+    }
+  }
+  private type(row:Row):string{
+    if(!row.length)return "void";
+    const t=row[0];
+    if(t==="&"||t==="dyn"||t==="mut"||t.startsWith("'"))return this.type(row.slice(1));
+    if(t.startsWith("[")){
+      const [element,count]=split(this.g.body(t),";");
+      return this.type(element)+"[]"+(count?" & {length: "+this.type(count)+"}":"");
+    }
+    if(/^\d+$/.test(t))return t;
+    if(t==="bool")return "boolean";
+    if(t==="usize")return "number";
+    if(/^[iu](8|16|32|64|128|size)$/.test(t))this.numbers.add(t);
+    if(t==="Self"&&row[1]==="::")return ident(row[2]);
+    if(row[1]==="<")return ident(t)+"<"+parts(row.slice(2,-1)).map(p=>this.type(p)).join(", ")+">";
+    return ident(t);
+  }
+  private name(s:Scope,t:string){
+    const v=s.vars.get(t);
+    if(v?.moved)throw SyntaxError("E0382 use of moved value "+t);
+    if(t==="self")return this.self;
+    return v?.alias??ident(t);
+  }
+  private range(s:Scope,name:string,group:string){
+    const row=this.g.body(group),i=row.indexOf("..");
+    const v=s.vars.get(name),base=this.name(s,name);
+    if(i<0)return base+"["+this.expr(s,row)+"]";
+    const lo=this.expr(s,row.slice(0,i))||"0",hi=this.expr(s,row.slice(i+1));
+    if(v){
+      for(const n of [lo,hi])if(n&&/^\d+$/.test(n)){
+        if(v.length!==undefined&&+n>v.length)throw SyntaxError("slice bounds");
+        if(v.text!==undefined&&boundary(v.text,+n)<0)throw SyntaxError("invalid UTF-8 boundary");
+      }
+      if(hi&&+hi<+lo)throw SyntaxError("slice bounds");
+    }
+    return base+".slice("+lo+(hi?", "+hi:"")+")";
+  }
+  private print(s:Scope,group:string){
+    const [format,...params]=parts(this.g.body(group));
+    if(!format?.[0]?.startsWith('"'))throw SyntaxError("expected format string");
+    const text=decodeRustString(format[0].slice(1,-1));
+    const args:string[]=[];
+    let n=0;
+    const fmt=text.replaceAll("%","%%").replace(/\{\{|\}\}|\{([^{}]*)\}/g,(token,field)=>{
+      if(field===undefined)return token[0];
+      const p=field?[field]:params[n++];
+      if(!p)throw SyntaxError("missing format argument");
+      args.push(this.expr(s,p));
+      return "%s";
+    });
+    if(n!==params.length)throw SyntaxError("unused format argument");
+    this.printing=true;
+    return "println("+[JSON.stringify(fmt.replaceAll("%s","{}").replaceAll("%%","%")),...args].join(", ")+")";
+  }
+  private expr(s:Scope,row:Row):string{
+    if(!row.length)return "";
+    if(row[0]==="println"&&row[1]==="!")return this.print(s,row[2]);
+    if(row[0]==="match")return this.match(s,row);
+    const out:string[]=[];
+    for(let i=0;i<row.length;i++){
+      const t=row[i],next=row[i+1],prev=row[i-1];
+      const reader=this.runtime.readers.get(t);
+      const trait=s.vars.get(t)?.trait;
+      if(trait&&next==="."&&row[i+3]?.startsWith("(")){
+        const method=ident(row[i+2]);
+        if(this.g.body(row[i+3]).length)throw SyntaxError("unsupported trait arguments");
+        out.push(trait+"."+method+"("+ident(t)+")");
+        i+=3;
+      }else if(reader){
+        const args=parts(this.g.body(row[++i])).map(p=>this.expr(s,p));
+        out.push(argumentCall(reader.result,args[0],args[1]));
+      }else if(t==="&"){
+        if(next==="mut")i++;
+      }else if(t==="*"&&(!prev||["=","+=","-=","+","-","*","/"].includes(prev))){
+        const ptr=s.vars.get(next);
+        if(ptr?.target){
+          if(ptr.raw&&!s.unsafe)throw SyntaxError("E0133 unsafe raw pointer");
+          if(!ptr.mutable&&row[i+2]==="=")throw SyntaxError("E0594 shared reference");
+          out.push(ident(next)+".value");i++;
+        }
+      }else if(["=","+","-","*","/","%","+=","-=","<",">","==","!=","<=",">="].includes(t)){
+        out.push(" "+t+" ");
+      }else if(t.startsWith("(")||t.startsWith("[")){
+        const list=parts(this.g.body(t)).map(p=>this.expr(s,p));
+        const array=t[0]==="["||list.length>1&&!prev;
+        out.push((array?"[":"(")+list.join(", ")+(array?"]":")"));
+      }else if(t.startsWith('"'))out.push(JSON.stringify(decodeRustString(t.slice(1,-1))));
+      else if(/^\d+$/.test(t))out.push(t);
+      else if(t==="."){
+        if(/^\d+$/.test(next)){out.push("["+next+"]");i++;}
+        else if(next==="len"&&s.vars.get(prev)?.text===undefined){out.push(".length");i+=2;}
+        else {out.push("."+ident(next));i++;}
+      }else if((t==="std"||t==="core")&&row[i+2]==="mem")i+=3;
+      else if(["size_of","align_of","offset_of"].includes(t)){
+        const end=t==="offset_of"?i+2:close(row,i+2)+1;
+        const arg=t==="offset_of"?this.g.body(row[end]):row.slice(i+3,end-1);
+        out.push(this.memory(t,arg));i=end;
+      }else if(next?.startsWith("[")&&s.vars.has(t)){
+        out.push(this.range(s,t,next));i++;
+      }else if(next==="::"||this.records.has(t)&&this.records.get(t)?.kind==="struct"){
+        const call=this.construct(s,row,i);
+        out.push(call.code);i=call.end;
+      }else if(next?.startsWith("(")&&this.functions.has(t)){
+        out.push(this.call(s,t,next,[]));i++;
+      }else out.push(this.name(s,t));
+    }
+    return out.join("");
+  }
+  private closure(s:Scope,name:string,rhs:Row,lines:string[]){
+    const move=rhs[0]==="move";
+    if(move)rhs=rhs.slice(1);
+    const end=rhs[0]==="||"?0:rhs.indexOf("|",1);
+    const inner=new Scope(s);
+    const args=parts(rhs.slice(1,end)).map(([key,,...ty])=>{
+      inner.vars.set(key,{type:ty[0]});
+      return ident(key)+": "+this.type(ty);
+    });
+    const body=rhs.slice(end+1);
+    for(const [key,local] of s.vars){
+      if(inner.vars.get(key)!==local||!body.includes(key))continue;
+      if(!move){local.borrowed=true;continue;}
+      let alias=ident(name)+"_"+ident(key);
+      while(s.vars.has(alias))alias+="_";
+      lines.push("const "+alias+" = "+this.name(s,key)+";");
+      inner.vars.set(key,{...local,alias});
+    }
+    return "("+args.join(", ")+") => "+this.expr(inner,body);
+  }
+  private bind(s:Scope,stmt:Row,lines:string[],drops:string[]){
+    const joint=stmt.indexOf(">=");
+    if(joint>0&&!stmt.includes("="))stmt.splice(joint,1,">","=");
+    const eq=stmt.indexOf("="),mutable=stmt[1]==="mut",at=mutable?2:1;
+    const name=stmt[at],rhs=stmt.slice(eq+1),[head,next]=rhs;
+    if(eq<0||!head)throw SyntaxError("expected initializer");
+    if(name.startsWith("(")||stmt[at+1]?.startsWith("{")){
+      const tuple=name.startsWith("("),group=tuple?name:stmt[at+1];
+      const keys=parts(this.g.body(group)).map(p=>ident(p[0]));
+      for(const k of keys)s.vars.set(k,{type:""});
+      lines.push("let "+(tuple?"[":"{")+keys.join(", ")+(tuple?"]":"}")+" = "+this.expr(s,rhs)+";");
+      return;
+    }
+    const annotation=stmt[at+1]===":"?stmt.slice(at+2,eq):[];
+    const local:Local={type:annotation[0]??"",mutable};
+    let prefix="let "+ident(name),init:string;
+    if(["|","||","move"].includes(head))init=this.closure(s,name,rhs,lines);
+    else if(head==="&"&&!rhs.at(-1)?.startsWith("[")){
+      const target=rhs.at(-1)!;
+      const owner=s.vars.get(target);
+      if(!owner)throw SyntaxError("unknown reference");
+      local.target=target;local.raw=next==="raw";local.mutable=rhs.includes("mut");
+      if(local.mutable&&!owner.mutable)throw SyntaxError("E0596");
+      init=ident(target);
+    }else if(head.startsWith('"')){
+      this.stringAPI=true;
+      local.text=decodeRustString(head.slice(1,-1));
+      init="new $str("+JSON.stringify(local.text)+")";
+    }else if(head.startsWith("[")){
+      local.length=parts(this.g.body(head)).length;
+      if(annotation.length){
+        const [element,count]=split(this.g.body(annotation[0]),";");
+        if(count&&+count[0]!==local.length)throw SyntaxError("E0308 array length");
+        prefix+=": "+this.type(element)+"[]";
+      }
+      init=this.expr(s,rhs);
+    }else init=this.initializer(s,local,rhs,annotation,lines,drops,name);
+    if(this.cells.has(name)&&!this.records.has(local.type)){
+      init="{value: "+init+"}";local.alias=ident(name)+".value";
+    }
+    if(local.annotation)prefix+=": "+local.annotation;
+    s.vars.set(name,local);
+    lines.push(prefix+" = "+init+";");
+  }
+  private block(s:Scope,row:Row,tail=false){
+    const lines:string[]=[],drops:string[]=[];
+    for(let i=0;i<row.length;){
+      const t=row[i];
+      if(t===";"){i++;continue;}
+      if(t.startsWith("{")||t==="unsafe"){
+        const child=new Scope(s);
+        if(t==="unsafe"){child.unsafe=true;i++;}
+        lines.push(this.block(child,this.g.body(row[i++])));
+        continue;
+      }
+      if(["for","if","while"].includes(t)){
+        const at=row.findIndex((v,j)=>j>i&&v.startsWith("{"));
+        if(at<0)throw SyntaxError("expected block");
+        const child=new Scope(s),body=this.g.body(row[at]),cond=row.slice(i+1,at);
+        if(t==="for"){
+          const name=cond[cond.indexOf("in")-1];
+          child.vars.set(name,{type:""});
+          lines.push("for (const "+ident(name)+" of "+this.expr(s,cond.slice(cond.indexOf("in")+1))+") "+this.block(child,body));
+        }else if(t==="while"&&cond[0]==="let"){
+          const variable=this.g.body(cond[4])[0],variant=ident(cond[3]);
+          const counter=s.vars.get(cond[6]);
+          if(!counter?.mutable)throw SyntaxError("E0596 iterator needs mut");
+          child.vars.set(variable,{type:""});
+          let step="step";while(child.vars.has(step))step+="_";
+          lines.push("let "+step+";","while (("+step+" = "+this.expr(s,cond.slice(6))+") !== null) "+
+            this.block(child,body).replace("{\n","{\n    let {"+variant+": "+ident(variable)+"} = "+step+";\n"));
+        }else{
+          let code=t+" ("+this.expr(s,cond)+") "+this.block(child,body,tail);
+          if(row[at+1]==="else"){code+=" else "+this.block(new Scope(s),this.g.body(row[at+2]),tail);i+=2;}
+          lines.push(code);
+        }
+        i=at+(row[at+1]==="else"?3:1);
+        continue;
+      }
+      const end=row.indexOf(";",i),stmt=row.slice(i,end<0?undefined:end);
+      if(t==="let")this.bind(s,stmt,lines,drops);
+      else if(t==="drop"&&stmt[1]?.startsWith("(")){
+        const key=this.g.body(stmt[1])[0];
+        lines.push(...this.destroy(this.name(s,key),s.vars.get(key)?.type??""));
+        const local=s.vars.get(key);
+        if(local)local.moved=true;
+      }else{
+        if(s.vars.get(t)?.borrowed&&["+=","-=","="].includes(stmt[1]))throw SyntaxError("E0506 captured value");
+        lines.push((tail&&end<0?"return ":"")+this.expr(s,stmt)+";");
+      }
+      i=end<0?row.length:end+1;
+    }
+    for(const k of drops.reverse()){
+      const local=s.vars.get(k);
+      if(local&&!local.moved)lines.push(...this.destroy(ident(k),local.type));
+    }
+    return braces(lines);
+  }
+  private call(s:Scope,name:string,group:string,explicit:Row[]){
+    const fn=this.functions.get(name)!;
+    if(explicit.length&&explicit.length!==fn.generics.length)throw SyntaxError("E0107");
+    const args=parts(this.g.body(group));
+    args.forEach((arg,i)=>{
+      const p=fn.params[i];
+      if(p?.includes("dyn")){
+        const trait=p[p.indexOf("dyn")+1],ty=s.vars.get(arg.at(-1)!)?.type;
+        if(!ty||!this.records.get(ty)?.traits.includes(trait))throw SyntaxError("E0277 missing trait "+trait);
+      }
+      const generic=fn.generics.findIndex(v=>v[0]===p?.[2]);
+      if(generic>=0){
+        const bound=fn.generics[generic][2];
+        if(bound&&bound!=="Copy"&&!this.impls.some(v=>v.traits.includes(bound)))throw SyntaxError("E0277 "+bound);
+        if(explicit[generic]?.[0]==="bool"&&/^\d/.test(arg[0]))throw SyntaxError("E0308");
+      }
+    });
+    const gen=explicit.length?"<"+explicit.map(p=>this.type(p)).join(", ")+">":"";
+    return ident(name)+gen+"("+args.map(a=>this.expr(s,a)).join(", ")+")";
+  }
+  private fn(item:Item,method=false,signature=false){
+    const scope=new Scope();
+    const params:string[]=[];
+    for(const p of item.params){
+      if(p.includes("self"))continue;
+      const key=p[p.indexOf(":")-1],ty=p.slice(p.indexOf(":")+1);
+      params.push(ident(key)+": "+this.type(ty));
+      const param=item.generics.find(param=>param[0]===ty[0]);
+      scope.vars.set(key,{type:ty.at(-1)!,trait:param?this.traitBound(param)?.traits[0]:undefined});
+    }
+    const param=item.generics.find(p=>p[0]===item.result[0]);
+    const bound=param&&this.traitBound(param);
+    const result=item.result.length&&!bound?": "+this.type(item.result):"";
+    const gen=this.generics(item);
+    const start=(method?"":"function ")+item.name+gen+"("+params.join(", ")+")"+result;
+    if(signature)return start+";";
+    if(gen&&item.result.length&&!item.body.includes(";"))
+      return "const "+item.name+" = "+gen+"("+params.join(", ")+")"+result+" => "+this.expr(scope,item.body)+";";
+    return start+" "+this.block(scope,item.body,!!item.result.length);
+  }
+  private initializer(s:Scope,v:Local,rhs:Row,annotation:Row,lines:string[],drops:string[],key:string){
+    const owner=s.vars.get(rhs[0]);
+    if(owner&&rhs.length===1){
+      v.type=owner.type;
+      const code=this.name(s,rhs[0]);
+      if(this.defs.get(v.type)?.copy)return "{..."+code+"}";
+      if(this.records.has(v.type)){owner.moved=true;drops.push(key);}
+      return code;
+    }
+    const record=this.records.get(rhs[0]);
+    if(record){
+      v.type=record.name;
+      drops.push(key);
+      if(record.kind==="enum"&&record.generics.length)return this.variant(s,v,rhs,annotation);
+      if(record.generics.length&&rhs[1].startsWith("{")){
+        const def=this.defs.get(record.name)!;
+        v.types=new Map();
+        for(const field of parts(this.g.body(rhs[1]))){
+          const ty=def.fields.get(field[0])?.[0];
+          if(!ty)throw SyntaxError("E0609 unknown field");
+          const array=ty.startsWith("[");
+          const param=array?this.g.body(ty)[0]:ty;
+          const arg=array?this.g.body(field[2])[0]:field[2];
+          const actual=s.vars.get(arg)?.type||(/^\d+$/.test(arg)?"i32":"");
+          if(actual)v.types.set(param,actual);
+        }
+      }
+      if(annotation[1]==="<"&&record.generics.some(p=>p[0]==="const")){
+        const n=record.generics.findIndex(p=>p[0]==="const");
+        const count=parts(annotation.slice(2,-1))[n]?.[0];
+        for(const field of parts(this.g.body(rhs[1]))){
+          if(field[2]?.startsWith("[")&&parts(this.g.body(field[2])).length!==Number(count))throw SyntaxError("E0308");
+        }
+      }
+    }
+    return this.expr(s,rhs);
+  }
+  private destroy(name:string,type:string):string[]{
+    const record=this.records.get(type);
+    if(!record||record.kind==="enum")return [];
+    const out=record.traits.includes("Drop")?[name+".drop();"]:[];
+    for(const [field,ty] of this.defs.get(type)!.fields){
+      if(this.records.has(ty[0]))out.push(...this.destroy(name+"."+ident(field),ty[0]));
+    }
+    return out;
+  }
+  private construct(s:Scope,row:Row,start:number){
+    const name=row[start],record=this.records.get(name);
+    let end=start+1;
+    if(row[end]==="::"&&row[end+1]==="<"){
+      const limit=close(row,end+1);
+      const types=parts(row.slice(end+2,limit));
+      if(this.functions.has(name))return {code:this.call(s,name,row[limit+1],types),end:limit+1};
+      end=limit+1;
+    }
+    if(!record)throw SyntaxError("unknown constructor "+name);
+    if(record.kind==="enum"){
+      const tag=ident(row[++end]);
+      const payload=row[end+1]?.startsWith("(")?this.g.body(row[++end]):undefined;
+      const code=record.generics.length?(payload?"{"+tag+": "+this.expr(s,payload)+"}":this.nullable.has(name)?"null":"{"+tag+": true}"):
+        name+"."+tag+"("+parts(payload??[]).map(p=>this.expr(s,p)).join(", ")+")";
+      return {code,end};
+    }
+    const fields=parts(this.g.body(row[end])).map((p,i)=>{
+      if(row[end].startsWith("("))return i+": "+this.expr(s,p);
+      return ident(p[0])+": "+this.expr(s,p.length===1?p:p.slice(2));
+    });
+    const data="{"+fields.join(", ")+"}";
+    return {code:record.methods.length?name+"("+data+")":data,end};
+  }
+  private generics(item:Item){
+    const gen=item.generics.map(p=>{
+      if(p[0]==="const")return ident(p[1])+" extends "+this.type(p.slice(3));
+      const impl=item.kind==="fn"?this.traitBound(p):undefined;
+      return ident(p[0])+(impl?" extends "+this.type([impl.name]):"");
+    });
+    return gen.length?"<"+gen.join(", ")+">":"";
+  }
+  private record(item:Item){
+    const def=this.defs.get(item.name)!;
+    const fields=Array.from(def.fields,([name,ty])=>name+": "+(!item.methods.length&&/^[iu]\d+$/.test(ty[0])?"number":this.type(ty)));
+    if(!item.methods.length){
+      this.outputs.push("type "+item.name+this.generics(item)+" = { "+fields.join(", ")+" };");
+      return;
+    }
+    this.outputs.push("interface "+item.name+this.generics(item)+" { "+fields.join(", ")+" }");
+  }
+  private implementation(item:Item){
+    if(!this.records.has(item.name))return this.primitiveTrait(item);
+    const trait=this.traits.get(item.traits[0]);
+    const methods=item.methods;
+    const mutable=methods.some(m=>m.params[0]?.includes("mut"));
+    this.self=mutable?"this":"self";
+    const def=this.defs.get(item.name)!;
+    const members=Array.from(def.fields.keys(),key=>key+": self"+(/^\d/.test(key)?"["+key+"]":"."+key));
+    const gen=this.generics(item);
+    const input=item.name+(item.args.length?"<"+parts(item.args).map(a=>this.type(a)).join(", ")+">":"");
+    if(gen&&!mutable)members.splice(0,members.length,"...self");
+    for(const method of methods){
+      const expected=trait?.methods.find(m=>m.name===method.name);
+      if(expected&&expected.result.join("")!==method.result.join(""))throw SyntaxError("E0308 trait return");
+      if(item.assoc.size){
+        const result=method.result.slice();
+        for(const [k,v] of item.assoc){
+          const at=result.indexOf(k);
+          if(at>=2)result.splice(at-2,3,...v);
+        }
+        method.result=result;
+      }
+      if(gen&&!mutable&&method.params.length===1&&!method.body.includes(";")){
+        const constant=item.generics.find(p=>p[0]==="const"&&p[1]===method.body[0]);
+        const field=constant&&[...def.fields].find(([,ty])=>ty[0].startsWith("[")&&this.g.body(ty[0]).includes(constant[1]));
+        const expr=field?"self."+ident(field[0])+".length":this.expr(new Scope(),method.body);
+        members.push(method.name+": (): "+this.type(method.result)+" => "+expr);
+      }else members.push(this.fn(method,true));
+    }
+    this.self="self";
+    return "function "+item.name+gen+"(self: "+input+") "+braces(["return "+braces(members.map((m,i)=>m+(i+1<members.length?",":"")))+";"]);
+  }
+  private memory(op:string,arg:Row){
+    const type=arg[0];
+    if(!this.records.has(type))return String(this.query(op,arg));
+    if(!this.layouts.has(type)){
+      this.layouts.set(type,[this.query("size_of",[type]),this.query("align_of",[type])]);
+    }
+    const args=[JSON.stringify(type)];
+    if(op==="offset_of"){
+      const field=arg[2];
+      let offsets=this.offsets.get(type);
+      if(!offsets)this.offsets.set(type,offsets=new Map());
+      offsets.set(field,this.query(op,arg));
+      args.push(JSON.stringify(field));
+    }
+    return "std.mem."+op+"("+args.join(", ")+")";
+  }
+  private memoryTable(){
+    const types=Array.from(this.layouts,([k,v])=>ident(k)+": ["+v.join(", ")+"]");
+    const fields=Array.from(this.offsets,([k,v])=>ident(k)+": {"+Array.from(v,([f,n])=>ident(f)+": "+n).join(", ")+"}");
+    return "const std = $mem({"+types.join(", ")+"}, {"+fields.join(", ")+"});";
+  }
+  // Recursive sum types with a scalar variant and a branch of borrowed
+  // children. Keep the constructor calls and evaluate every match at runtime.
+  private recursiveEnum(item:Item){
+    const def=this.defs.get(item.name)!;
+    if(def.variants.size!==2||!item.methods.length)throw SyntaxError("unsupported enum shape");
+    const arms=new Map<string,Row>();
+    const first=item.methods[0];
+    if(first.body[0]!=="match"||first.body[1]!=="self")throw SyntaxError("expected match self");
+    for(const arm of parts(this.g.body(first.body[2])))arms.set(arm[2],arm);
+    const variants=Array.from(def.variants,([name,v])=>{
+      const arm=arms.get(name);
+      if(!arm)throw SyntaxError("E0004 missing match arm "+name);
+      const names=parts(this.g.body(arm[3])).map(p=>ident(p[0]));
+      if(names.length!==v.fields.size)throw SyntaxError("E0023");
+      return {name:ident(name),names,types:[...v.fields.values()]};
+    });
+    const scalar=variants.find(v=>v.types.length===1&&/^[iu]\d+$/.test(v.types[0][0]));
+    const branch=variants.find(v=>v.types.length&&v.types.every(t=>t[0]==="&"&&t.includes(item.name)));
+    if(!scalar||!branch)throw SyntaxError("unsupported recursive variant");
+    const value=scalar.names[0],ty=this.type(scalar.types[0]),children=branch.names;
+    const params=children.map(n=>n+": "+item.name);
+    const members=[
+      "static "+scalar.name+"("+value+": "+ty+") { return new "+item.name+"("+value+"); }",
+      "static "+branch.name+"("+params.join(", ")+") { return new "+item.name+"(0, "+children.join(", ")+"); }",
+      "constructor(public "+value+": "+ty+", "+children.map(n=>"public "+n+"?: "+item.name).join(", ")+") {}"
+    ];
+    for(const method of item.methods){
+      if(method.body[0]!=="match"||method.body[1]!=="self")throw SyntaxError("expected match self");
+      const code=(variant:typeof variants[number])=>{
+        const arm=parts(this.g.body(method.body[2])).find(a=>a[2]===variant.name);
+        if(!arm)throw SyntaxError("E0004");
+        const scope=new Scope();
+        parts(this.g.body(arm[3])).forEach(([n],i)=>scope.vars.set(n,{type:"",alias:variant.names[i]}));
+        return this.expr(scope,arm.slice(arm.indexOf("=>")+1));
+      };
+      members.push(method.name+"(): "+this.type(method.result)+" "+braces([
+        "let {"+[value,...children].join(", ")+"} = this;",
+        "if ("+children.map(n=>"!"+n).join(" || ")+") return "+code(scalar)+";",
+        "return "+code(branch)+";"
+      ]));
+    }
+    this.outputs.push("class "+item.name+" "+braces(members));
+  }
+
+  private variant(s:Scope,local:Local,rhs:Row,ann:Row){
+    const item=this.records.get(rhs[0])!;
+    const explicit=rhs[2]==="<"?parts(rhs.slice(3,close(rhs,2))):[];
+    let ty:string;
+    const code=this.expr(s,rhs);
+    if(ann.length)ty=this.type(ann);
+    else if(explicit.length)ty=item.name+"<"+explicit.map(p=>this.type(p)).join(", ")+">";
+    else{
+      const group=rhs.at(-1)!;
+      if(!group.startsWith("(")||item.generics.length!==1)throw SyntaxError("E0282 missing type");
+      const payload=this.g.body(group);
+      const owner=s.vars.get(payload[0]);
+      let type=owner?.type;
+      if(payload[1]==="."&&owner){
+        const method=this.records.get(owner.type)?.methods.find(m=>m.name===payload[2]);
+        type=owner.types?.get(method?.result[0]??"");
+      }
+      if(!type&&/^\d+$/.test(payload[0]))type="i32";
+      if(!type)throw SyntaxError("E0282 unknown payload");
+      ty=item.name+"<"+this.type([type])+">";
+    }
+    // With a declared concrete union TS narrows an initializer to its one
+    // known variant. Keep the complete type for subsequent match arms.
+    if(ann.length||explicit.length)return "<"+ty+">"+code;
+    local.annotation=ty;
+    return code;
+  }
+  private match(s:Scope,row:Row):string{
+    const value=this.name(s,row[1]);
+    const item=this.records.get(s.vars.get(row[1])?.type??"");
+    if(!item)throw SyntaxError("unknown match type");
+    const variants=parts(item.body);
+    const arms=parts(this.g.body(row[2]));
+    const seen=new Set<string>();
+    const cases=arms.map(arm=>{
+      const arrow=arm.indexOf("=>");
+      const body=arm.slice(arrow+1);
+      if(arm[0]==="_")return {test:"",code:this.expr(s,body)};
+      const tag=ident(arm[2]);
+      const variant=variants.find(v=>v[0]===tag);
+      if(!variant||arm[0]!==item.name)throw SyntaxError("E0308 match arm");
+      seen.add(tag);
+      const test=JSON.stringify(tag)+" in "+value;
+      if(!variant[1])return {test,code:this.expr(s,body)};
+      const key=ident(this.g.body(arm[3])[0]);
+      const inner=new Scope(s);
+      inner.vars.set(key,{type:""});
+      return {test,code:"(({"+tag+": "+key+"}) => "+this.expr(inner,body)+")("+value+")"};
+    });
+    if(!cases.length||cases.at(-1)!.test&&seen.size!==variants.length)throw SyntaxError("E0004 non-exhaustive match");
+    return cases.reduceRight((acc,c)=>acc?c.test+" ? "+c.code+" : "+acc:c.code,"");
+  }
+  private primitiveTrait(item:Item){
+    const [trait]=item.traits;
+    const ty=this.type([item.name]);
+    const members=item.methods.map(m=>{
+      if(m.params.length!==1||m.result[0]!==item.name)throw SyntaxError("unsupported primitive impl");
+      return m.name+": (self: "+ty+"): "+ty+" => "+this.expr(new Scope(),m.body);
+    });
+    return "const "+trait+": "+trait+"<"+ty+"> = "+braces([members.join(",\n")])+";";
+  }
+  private traitBound(p:Row){
+    if(!p[2]||p[2]==="Copy")return;
+    const impls=this.impls.filter(i=>i.traits.includes(p[2]));
+    if(!impls.length)throw SyntaxError("E0277 "+p[2]);
+    if(impls.length!==1)throw SyntaxError("ambiguous trait bound");
+    return impls[0];
+  }
+  private enumeration(item:Item){
+    if(!item.generics.length)return this.recursiveEnum(item);
+    const nullable=this.impls.some(impl=>impl.methods.some(m=>m.result[0]===item.name&&m.result.includes("Self")));
+    if(nullable)this.nullable.add(item.name);
+    const variants=parts(item.body).map(([name,group])=>group?"{"+ident(name)+": "+this.type(this.g.body(group))+"}":nullable?"null":"{"+ident(name)+": true}");
+    this.outputs.push("type "+item.name+this.generics(item)+" = "+variants.join(" | ")+";");
+  }
+  run(){
+    for(const item of this.items){
+      if(item.kind==="fn")this.outputs.push(this.fn(item));
+      else if(item.kind==="struct")this.record(item);
+      else if(item.kind==="enum")this.enumeration(item);
+      else if(item.kind==="impl"&&this.records.get(item.name)?.kind!=="enum")this.outputs.push(this.implementation(item));
+      else if(item.kind==="trait"){
+        if(item.methods.some(m=>m.result[0]==="Self")){
+          this.outputs.push("interface "+item.name+"<Self> "+braces(item.methods.map(m=>m.name+"(self: Self): Self")));
+          continue;
+        }
+        const params=item.assoc.size?"<"+[...item.assoc.keys()].join(", ")+">":"";
+        this.outputs.push("interface "+item.name+params+" "+braces(item.methods.map(m=>this.fn(m,true,true))));
+      }
+    }
+    if(this.layouts.size)this.outputs.splice(this.items.findIndex(item=>item.kind==="fn")-this.items.filter(item=>item.kind==="impl"&&this.records.get(item.name)?.kind==="enum").length,0,this.memoryTable());
+    const aliases=Array.from(this.numbers,k=>"type "+k+" = number;").join("\n");
+    return [this.traits.has("Iterator")?"export {};":"",aliases,this.runtime.readers.size?argumentPrelude:"",this.stringAPI?strPrelude:"",this.printing?printPrelude:"",this.layouts.size?memPrelude:"",...this.outputs,"main();"].filter(Boolean).join("\n\n")+"\n";
+  }
+}

@@ -1,4 +1,4 @@
-import {argumentPrelude} from "./argument-prelude";
+import {argumentCall,argumentPrelude} from "./argument-prelude";
 import { turbofish } from "./associated-functions";
 import { markerPlan } from "./marker-trait";
 import {expandUseMacros} from "./macro-imports";
@@ -267,8 +267,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   if(virtuals)for(const reader of virtuals.readers.values()){
     const result=reader.result==="&str"?"str":reader.result;
     signatures.set(reader.symbol,{params:["usize",result],result,emit:([index,fallback])=>{
-      const access=result==="str"?"as_deref()":'and_then(s => s.parse("'+result+'").ok())';
-      return "$std.env.args().nth("+index+")."+access+".unwrap_or("+fallback+")";
+      return argumentCall(result,index,fallback);
     }});
   }
   if(virtuals?.readers.size)items.push(argumentPrelude);
