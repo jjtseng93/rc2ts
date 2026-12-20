@@ -270,6 +270,7 @@ type SymbolDef = {
   callbackArgs?: string[];
   foreign?: boolean;
   foreignItem?:{header:string[];item:string[]};
+  intrinsic?:string[];
   foreignType?: boolean;
   generated?: string;
   generatedFile?: string;
@@ -602,6 +603,8 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       const def: SymbolDef = {owner: scope, name, vis, kind, foreign};
       if(foreignHeader&&kind==="fn")
         def.foreignItem={header:foreignHeader,item:tokens.slice(derivesAt===i?attributesFrom:i,itemEnd(tokens,end))};
+      if(!foreign&&kind==="fn"&&derivesAt===i&&deriveAttrs.includes("rustc_intrinsic"))
+        def.intrinsic=tokens.slice(attributesFrom,itemEnd(tokens,end));
       if (kind==="macro" && builtinAt===i) def.builtinMacro=true;
       if ((kind==="struct" || kind==="enum") && derivesAt===i && derivePaths.length && !foreign) {
         if (kind==="struct") def.derivePaths=derivePaths;
@@ -3182,7 +3185,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
         return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
-          foreignItem:def.foreignItem,symbolType:spanSymbol(def),
+          foreignItem:def.foreignItem,intrinsic:def.intrinsic,symbolType:spanSymbol(def),
           symbolValue:spanConstant(def),hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};

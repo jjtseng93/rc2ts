@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 441／2,277 檔通過，其中 440 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 446／2,277 檔通過，其中 445 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 441 份（19.37%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 391 份包含 `rustc_target` 380 份、`rustc_codegen_gcc` 3 份、`rustc_feature` 3 份、`rustc_middle` 3 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 446 份（19.59%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 396 份包含 `rustc_target` 380 份、`rustc_codegen_gcc` 8 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4625,6 +4625,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 固定長度陣列常數和巢狀清單 | 1 | 437 |
 | 環境變數查詢與格式化 panic 巨集 | 1 | 438 |
 | C 入口、結構和 tuple 的整數轉型 | 3 | 441 |
+| 全域變數、唯讀參考、陣列索引與遞迴 | 5 | 446 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -5629,3 +5630,23 @@ ARM64、x64 各有 438／2,277 份完整翻譯，其中 437 份原始分達標�
 **數字模式仍在試驗**　`condition` 的 Map 版本原始分 54.31%，0 causes。將數字鍵的物件加入既有 `match` 多載，呼叫端原始分 60.06% 但有 3 個 causes，合併 TS rustc 更出現 1,304 個。撤掉多載後核心恢復 0，未將試驗版寫入輸出。這也是需要測試整個編譯器入口的原因。
 
 ARM64 和 x64 各有 441／2,277 份整檔通過，分數及 causes 一致。其餘 1,815 份尚未支援，17 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,027 份，全套測試 1,063 項通過。
+
+## 全域變數、參考、陣列索引和內建函式
+
+**2026-12-21 已支援一部分**　[項目解析器](src/rust.ts)以分號判定 `static` 和 `const` 初始值的結尾，能跨過中間的結構大括號。陣列、靜態整數使用[同一份範圍與後綴檢查](src/package-constants.ts)。[程式翻譯器](src/source-program.ts)以物件保存結構的身分，會被借用的全域純量則放入共用儲存格，以 `ref<mut<T>>` 表達唯讀檢視。取用可變全域值會檢查 `unsafe`。尚未支援通用借用檢查、以參考寫入任意欄位或任意全域初始運算式。
+
+| 新增整檔 | 原始相似度 | Native AOT causes | 無額外引數時的行為 |
+| --- | ---: | ---: | --- |
+| [always_inline](output/rustc_codegen_gcc/tests/run/always_inline.ts) | 67.33% | 0 | 遞迴和相互遞迴的結果相同，退出碼 0 |
+| [array](output/rustc_codegen_gcc/tests/run/array.ts) | 63.14% | 0 | 42、7、5、10 |
+| [ptr_cast](output/rustc_codegen_gcc/tests/run/ptr_cast.ts) | 65.49% | 0 | 10、10、42、1 |
+| [static](output/rustc_codegen_gcc/tests/run/static.ts) | 67.72% | 0 | 10、14、1、12、12、1 |
+| [static_alloc_shapes](output/rustc_codegen_gcc/tests/run/static_alloc_shapes.ts) | 60.51% | 0 | 8、12、5、7、7、9 |
+
+常數索引先確認陣列長度，成功時保留 `BYTES8[7]`。原先每個位置都用 `index(BYTES8, 7)`，最後一份只有 58.39%。長度或索引來自執行期時仍由[相容層](src/std-c.ts)檢查。負的有號整數轉為 `usize` 會超過 JS 陣列上限，直接索引時同樣攔截。只支援安全整數範圍內的 `usize → *mut T → usize` 位址往返。這個型別沒有讀寫原生記憶體的功能。回歸測試發現第二次轉型後區域變數遺失型別，已補上轉型結果的推斷。
+
+[模組解析](src/modules.ts)保留 `#[rustc_intrinsic]` 及原始函式宣告。解析出確實宣告為 `fn abort_immediate() -> !;` 的安全內建函式時，才會對應到 Bun 的 `process.abort()`。使用者自行定義的純量 C 函式保留自己的函式本體。JIT 和 Native AOT 分別在獨立子程序試跑，`abort1` 與 `abort2` 皆收到預期的 SIGABRT。兩者原始分 51.23%、46.86%，`custom_abort` 退出碼 42、原始分 46.07%，`slice` 輸出 5、原始分 54.72%。四份試譯均為 0 causes，皆未寫入正式輸出。
+
+[回歸測試](tests/records-c.test.ts)比對上游的輸出，也透過額外引數驗證動態索引、同一個純量的兩個參考、邊界錯誤、模組改名和同名函式辨識。8 份通過的 C 入口在 ARM64 和 QEMU x64 的 Bun 各以兩組引數執行，輸出相同。這些測試只檢查 TS 程式能觀察的結果，未驗證實際 C 記憶體配置、原生呼叫慣例、函式是否內聯或 Windows 連結。
+
+ARM64 和 x64 各有 446／2,277 份整檔通過，原始分、審核結果與 causes 一致。其餘 1,806 份尚未支援，21 份低於門檻，4 份由 cfg 停用。嚴格型別檢查通過 1,032 份，全套測試 1,069 項通過。

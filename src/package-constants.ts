@@ -24,6 +24,19 @@ export function integerText(literal:string,expected?:string):string|undefined {
   return /__|_$|^0[xbo]_/.test(raw) ? clean : raw;
 }
 
+// The unary minus is a separate Rust token. A negative signed literal can
+// represent one more magnitude than a positive literal of the same width.
+export function typedIntegerText(token:string,scalar:string,negative=false){
+  if(!scalar.startsWith("i"))return negative?undefined:integerText(token,scalar);
+  if(!/^i(8|16|32|size)$/.test(scalar))return;
+  const raw=token?.endsWith(scalar)?token.slice(0,-scalar.length):token;
+  const value=integerText(raw);
+  if(value===undefined)return;
+  const n=Number(value.replaceAll("_",""));
+  if(scalar!=="isize"&&n>=2**(Number(scalar.slice(1))-1)+Number(negative))return;
+  return (negative&&n!==0?"-":"")+value;
+}
+
 // Reject expressions, references, casts and mismatched suffixes.
 export function integerLiteral(tokens:string[],start:number):IntegerLiteral|undefined {
   if (tokens[start]!==":" || tokens[start+2]!=="=" || tokens[start+4]!==";") return;

@@ -165,7 +165,9 @@ export function itemEnd(tokens: string[], start: number): number {
   }
   // Struct patterns, block initializers and let-else can each contain
   // braces before the semicolon that terminates the whole statement.
-  const semicolon = tokens[start] === "let" || tokens[start] === "use" || tokens[start+1] === "use";
+  const item=tokens[start]==="pub"?(tokens[start+1]==="("?groupEnd(tokens,start+1):start+1):start;
+  const semicolon = tokens[start] === "let" || tokens[item] === "use" || tokens[item] === "static" ||
+    tokens[item]==="const"&&tokens[item+2]===":";
   for (let i=start; i<tokens.length; i++) {
     if (tokens[i] === ";") return i+1;
     if (tokens[i] === "}") return i;
@@ -512,7 +514,7 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
         // Resolution needs the actual library and symbol, including a
         // target-specific rename selected by cfg_attr.
-        const linkage=["link","link_name","link_ordinal","linkage"].includes(
+        const linkage=["link","link_name","link_ordinal","linkage","rustc_intrinsic"].includes(
           attrs[k+2]==="unsafe" && attrs[k+3]==="(" ? attrs[k+4] : attrs[k+2]);
         const recordDerive=["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
           (tokens[j]==="struct" || tokens[j]==="enum");

@@ -1,4 +1,4 @@
-export {libc,b,cast,type $const} from "./std-c";
+export {libc,b,cast,index,intrinsics,type $const,type $mut} from "./std-c";
 export { AtomicU32, AtomicU64, Ordering } from "./atomics";
 export { default as $displayFloat } from "./display-float";
 

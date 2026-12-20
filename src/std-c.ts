@@ -1,7 +1,20 @@
 // Read-only byte strings and the argv vector passed to a C entry point.
 // A pointer is never exposed as a numeric JS address.
 export type $const<T> = T extends number ? Buffer : readonly T[];
+// Only a round trip from usize back to usize. This brand gives an integer
+// address a distinct TS type without granting access to native memory.
+declare const address:unique symbol;
+export type $mut<T> = number & { readonly [address]:T };
 export function b(text:string):Buffer { return Buffer.from(text,"latin1"); }
+
+export function index<T>(values:readonly T[],at:number):T {
+  if(!Number.isSafeInteger(at)||at<0||at>=values.length)throw RangeError("index out of bounds");
+  return values[at];
+}
+
+export const intrinsics:{abort_immediate():never}={
+  abort_immediate(){return process.abort();}
+};
 
 export function cast(n:number,to:"u8"|"i8"|"u16"|"i16"|"u32"|"i32"):number{
   switch(to){

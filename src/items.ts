@@ -21,7 +21,7 @@ import { associatedTypes, traitIntersection } from "./associated-types";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
-import { integerText } from "./package-constants";
+import { integerText, typedIntegerText } from "./package-constants";
 import {decodeRustString} from "./unescape";
 import { literalArms, unitEnum } from "./unit-enum";
 import { scalarBlock, scalarName, scalarSignature, type ScalarSignature } from "./scalar-block";
@@ -2242,13 +2242,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         if(peek()!=="true"&&peek()!=="false")throw SyntaxError("預期布林值");
         return tokens[pos++];
       }
-      const signed=scalar.startsWith("i"),negative=signed&&take("-");
-      const token=tokens[pos++];
-      const raw=signed&&token?.endsWith(scalar)?token.slice(0,-scalar.length):token;
-      const value=integerText(raw,signed?undefined:scalar);
-      if(value===undefined||signed&&(Number(value.replaceAll("_",""))>=2**(Number(scalar.slice(1))-1)+Number(negative)))
-        throw SyntaxError("陣列常數超出型別範圍 "+scalar);
-      return (negative&&Number(value.replaceAll("_",""))!==0?"-":"")+value;
+      const negative=scalar.startsWith("i")&&take("-");
+      const value=typedIntegerText(tokens[pos++],scalar,negative);
+      if(value===undefined)throw SyntaxError("陣列常數超出型別範圍 "+scalar);
+      return value;
     }
     function array(level:number,indent:string):string{
       expect("[");

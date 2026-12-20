@@ -23,6 +23,14 @@ export function cFunction(found?:RecordBinding){
   if(found.name==="exit"&&(signature==="i32 ) ;"||signature==="i32 ) -> ! ;"))return "exit";
 }
 
+function abortIntrinsic(found?:RecordBinding){
+  const row=found?.intrinsic;
+  if(!row||found?.name!=="abort_immediate")return false;
+  const {attrs,end}=attributes(row);
+  return attrs.length===1&&attrs[0].join("")==="rustc_intrinsic"&&
+    row.slice(visibility(row,end).end).join(" ")==="fn abort_immediate ( ) -> ! ;";
+}
+
 function literal(token:string){
   if(!token?.startsWith('b"')||!token.endsWith('"'))throw SyntaxError("expected a byte string");
   const value=decodeRustString(token.slice(2,-1));
@@ -41,15 +49,37 @@ function argumentsFor(text:string){
 export class CEntry {
   private bytes=false;
   private cast=false;
+  private indexing=false;
+  private addresses=false;
+  private readonly borrowTypes=new Set<string>();
   private module?:string;
+  private intrinsicModule?:string;
   private readonly types=new Set<string>(["u8"]);
   constructor(readonly g:Groups,private scope:RecordScope,private compat:string,
-              private byteName:string){}
+              private identifiers:ReadonlySet<string>){}
+  private local(name:string){return this.identifiers.has(name)?"$"+name:name;}
+  private binding(name:string,local=this.local(name)){return name===local?name:name+" as "+local;}
   pointer(row:Row){
     if(row.join(" ")!=="* const * const u8")throw SyntaxError("unsupported C pointer");
     return "$const<$const<u8>>";
   }
-  integer(value:string,from:string,to:string){
+  cell(type:string,shared=false){
+    this.borrowTypes.add("mut");
+    if(shared)this.borrowTypes.add("ref");
+    const storage="mut<"+type+">";
+    return shared?"ref<"+storage+">":storage;
+  }
+  address(value:string,pointee:string){
+    this.types.add(pointee);
+    this.types.add("usize");
+    this.addresses=true;
+    return value+" as $mut<"+pointee+">";
+  }
+  index(array:string,offset:string){
+    this.indexing=true;
+    return this.local("index")+"("+array+", "+offset+")";
+  }
+  integer(value:string,from:string,to:string,index=false){
     const integer=/^([iu])(8|16|32|size)$/;
     const origin=integer.exec(from),target=integer.exec(to);
     if(!origin||!target)throw SyntaxError("unsupported numeric cast "+from+" as "+to);
@@ -58,26 +88,34 @@ export class CEntry {
     this.types.add(to);
     // A TS assertion preserves the original call only for a lossless
     // conversion. Narrowing and signedness changes need a real conversion.
-    if(origin[1]===target[1]?a<=b:origin[1]==="u"&&a<b)
+    // Negative signed values cast to usize exceed every JS array length.
+    // The checked indexing operation rejects these before any access.
+    if(index&&to==="usize"||(origin[1]===target[1]?a<=b:origin[1]==="u"&&a<b))
       return value+" as "+to;
     if(target[2]==="size")throw SyntaxError("inexact pointer-width cast");
     this.cast=true;
-    return "cast("+value+", "+JSON.stringify(to)+")";
+    return this.local("cast")+"("+value+", "+JSON.stringify(to)+")";
   }
   private useBytes(text:string){
     this.bytes=true;
     // A trailing Rust NUL escape is also valid TS. A digit after it
     // would change the meaning, so only shorten the terminator.
     const value=text.endsWith("\0") ? JSON.stringify(text.slice(0,-1)).slice(0,-1)+'\\0"' : JSON.stringify(text);
-    return this.byteName+"("+value+")";
+    return this.local("b")+"("+value+")";
   }
   call(row:Row,unsafe:boolean,render:(arg:Row)=>string){
     if(row.length!==4||row[1]!=="::"||!row[3].startsWith("("))return;
     const target=this.scope.find([row[0],row[2]]);
+    const id=tsName(row[0]);
+    if(row[2]===target?.name&&abortIntrinsic(target)){
+      if(this.intrinsicModule&&this.intrinsicModule!==id)throw SyntaxError("conflicting intrinsic bindings");
+      if(this.g.body(row[3]).length)throw SyntaxError("E0061 "+row[2]);
+      this.intrinsicModule=id;
+      return id+"."+row[2]+"()";
+    }
     const name=cFunction(target);
     if(!name)return;
     if(!unsafe)throw SyntaxError("E0133 unsafe C call");
-    const id=tsName(row[0]);
     if(this.module&&this.module!==id||name!==row[2])throw SyntaxError("conflicting C bindings");
     this.module=id;
     const args=parts(this.g.body(row[3]),true);
@@ -95,10 +133,16 @@ export class CEntry {
     return id+".printf("+[ptr,...values.map(render)].join(", ")+")";
   }
   imports(numbers:ReadonlySet<string>){
-    const module=this.module??"libc";
-    const names=[module==="libc"?module:"libc as "+module];
-    if(this.bytes)names.push(this.byteName==="b"?"b":"b as "+this.byteName);
-    if(this.cast)names.push("cast");
+    const module=this.module??this.local("libc");
+    const names=[this.binding("libc",module)];
+    const intrinsic=this.intrinsicModule;
+    if(intrinsic===module)throw SyntaxError("conflicting host modules");
+    if(intrinsic)names.push(this.binding("intrinsics",intrinsic));
+    if(this.bytes)names.push(this.binding("b"));
+    if(this.cast)names.push(this.binding("cast"));
+    if(this.indexing)names.push(this.binding("index"));
+    if(this.addresses)names.push("$mut");
+    names.push(...this.borrowTypes);
     for(const name of numbers)this.types.add(name);
     for(const name of this.types){
       if(!this.scope.primitive(name))throw SyntaxError("shadowed type "+name);
@@ -107,7 +151,7 @@ export class CEntry {
     names.push("$const",...this.types);
     return "import { "+names.join(", ")+" } from "+JSON.stringify(this.compat)+";";
   }
-  start(){return (this.module??"libc")+".start(main);";}
+  start(){return (this.module??this.local("libc"))+".start(main);";}
 }
 
 // Remove only a verified entry ABI. The regular function and statement
@@ -132,21 +176,28 @@ export function cEntry(tokens:Row,resolve:ResolveUse){
     const {attrs,end}=attributes(tokens,i),access=visibility(tokens,end);
     let at=access.end;
     if(tokens[at]==="extern"){
-      if(!noMain||entry||tokens[at+1]!=='"C"'||tokens[at+2]!=="fn"||
+      if(!noMain||tokens[at+1]!=='"C"'||tokens[at+2]!=="fn"||
          attrs.length!==1||!["no_mangle","unsafe(no_mangle)"].includes(attrs[0].join("")))return;
       at+=2;
       const f=functionHeader(tokens,at);
-      if(!f||f.name!=="main"||f.generics.length||f.predicates.length||f.params.length!==2||
-          f.result.join("")!=="i32"||tokens[f.body]!=="{")return;
-      const count=parameter(f.params[0]),argv=parameter(f.params[1]);
-      if(!count||!argv||count.type.length!==1||!["isize","i32"].includes(count.type[0])||
-          argv.type.join(" ")!=="* const * const u8")return;
-      if(tokens.slice(f.body,groupEnd(tokens,f.body)).includes(argv.name))
-        throw SyntaxError("unsupported argv pointer access");
+      if(!f||f.generics.length||f.predicates.length||tokens[f.body]!=="{")return;
+      if(f.name==="main"){
+        if(entry||f.params.length!==2||f.result.join("")!=="i32")return;
+        const count=parameter(f.params[0]),argv=parameter(f.params[1]);
+        if(!count||!argv||count.type.length!==1||!["isize","i32"].includes(count.type[0])||
+            argv.type.join(" ")!=="* const * const u8")return;
+        if(tokens.slice(f.body,groupEnd(tokens,f.body)).includes(argv.name))
+          throw SyntaxError("unsupported argv pointer access");
+        entry=true;
+      }else{
+        // Other C definitions are ordinary exported TS functions. Only
+        // accept direct calls with scalar values, never a native link.
+        const scalar=(ty?:Row)=>ty?.length===1&&/^[iu](8|16|32|size)$/.test(ty[0]);
+        if(f.params.some(p=>!scalar(parameter(p)?.type))||f.result.length&&!scalar(f.result))return;
+      }
       items.push(attributeComment(tokens.slice(i,end)),'// extern "C"',"pub");
-      entry=true;
     }else{
-      if(!["fn","struct"].includes(tokens[at])||tokens[at+1]==="main")return;
+      if(!["fn","struct","static"].includes(tokens[at])||tokens[at+1]==="main")return;
       items.push(...tokens.slice(i,at));
     }
     const next=itemEnd(tokens,at);
@@ -160,5 +211,5 @@ export function cEntry(tokens:Row,resolve:ResolveUse){
   }
   const g=new Groups("");
   g.regroup(items);
-  return new CEntry(g,scope,resolve.compatPath,items.includes("b")?"$b":"b");
+  return new CEntry(g,scope,resolve.compatPath,new Set(items));
 }

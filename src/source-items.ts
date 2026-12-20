@@ -15,6 +15,7 @@ export class Item {
   params:Row[]=[];
   generics:Row[]=[];
   result:Row=[];
+  mutable=false;
   methods:Item[]=[];
   traits:Row=[];
   args:Row=[];
@@ -76,6 +77,21 @@ export class SourceItems extends RecordLayouts {
         const end=row.indexOf(";",i);
         if(end<0)throw SyntaxError("associated type");
         parent.assoc.set(row[i],row.slice(i+2,end));
+        i=end+1;
+        continue;
+      }
+      if(kind==="static"&&!parent){
+        const mutable=row[i]==="mut";
+        if(mutable)i++;
+        const name=ident(row[i++]),eq=row.indexOf("=",i),end=row.indexOf(";",i);
+        if(row[i]!==":"||eq<=i+1||end<=eq+1)throw SyntaxError("expected static initializer");
+        const item=new Item(kind,name,row.slice(eq+1,end));
+        item.notes=notes;
+        notes=[];
+        item.vis=access.scope;
+        item.mutable=mutable;
+        item.result=row.slice(i+1,eq);
+        out.push(item);
         i=end+1;
         continue;
       }

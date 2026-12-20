@@ -5,7 +5,8 @@ import {join,resolve} from "node:path";
 import {moduleIndex} from "../src/modules";
 import {similarity} from "../src/similarity";
 import {translate} from "../src/translate";
-import {cast} from "../src/std-c";
+import {cast,index} from "../src/std-c";
+import {itemEnd,rustTokens} from "../src/rust";
 import {buildProbe} from "./native-audit";
 
 const root=resolve(import.meta.dir,"..");
@@ -19,24 +20,48 @@ function run(cmd:string[],args:string[],out:string,status=0){
 test("C entry points match the upstream stdout and preserve the argument count in Native AOT",()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-entry-"));
   try{
-    for(const name of ["operations","structs","return-tuple"]){
+    for(const name of ["operations","structs","return-tuple","always_inline","array","ptr_cast","static","static_alloc_shapes"]){
       const path="rustc_codegen_gcc/tests/run/"+name;
       const rs=readFileSync(join(root,"compiler",path+".rs"),"utf8");
       const entry="output/"+path+".ts";
       const ts=readFileSync(join(root,entry),"utf8");
       expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
-      expect(ts).toContain("libc.printf(");
-      expect(ts).toContain("as $const<u8> as $const<i8>");
-      const output=rs.match(/\/\/   stdout: (.*(?:\n\/\/     .*)*)/)![1].replaceAll("\n//     ","\n")+"\n";
+      const lines=rs.match(/\/\/   stdout: (.*(?:\n\/\/     .*)*)/)?.[1];
+      const output=lines?lines.replaceAll(/\n\/\/ +/g,"\n")+"\n":"";
+      if(lines){
+        expect(ts).toContain("libc.printf(");
+        expect(ts).toContain("as $const<u8> as $const<i8>");
+      }else expect(ts).toContain("intrinsics.abort_immediate()");
       const {probe,causes,log}=buildProbe(dir,entry);
       expect(causes,log).toBe(0);
       for(const cmd of [[process.execPath,entry],[probe]]){
         run(cmd,[],output);
-        run(cmd,["🍊","繁體中文"],name==="operations"?"43\n37\n30\n":output);
+        if(name==="array"){
+          run(cmd,["🍊"],"42\n7\n5\n5\n");
+          const overflow=Bun.spawnSync([...cmd,"甲","乙"],{cwd:root});
+          expect(overflow.exitCode).not.toBe(0);
+          expect(overflow.stderr.toString()).toContain("index out of bounds");
+        }else run(cmd,["🍊","繁體中文"],name==="operations"?"43\n37\n30\n":
+          name==="static"?"10\n14\n3\n12\n12\n3\n":output);
       }
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
-},60_000);
+},120_000);
+
+test("item boundaries include the semicolon of braced initializers and exclude the next item",()=>{
+  for(const source of ["static mut T: X = X { f: 1 };","pub(crate) static Y: X = { X { f: 2 } };",
+    "const ITEM: X = X { f: 3 };","pub const fn f()->i32{0}","static V: &u8=unsafe{&DATA};"]){
+    const tokens=rustTokens(source+" fn next(){}");
+    expect(tokens.slice(0,itemEnd(tokens,0))).toEqual(rustTokens(source));
+  }
+});
+
+test("integer indexing checks every boundary, including signed offsets cast to usize",()=>{
+  const values=[0,255];
+  expect(index(values,0)).toBe(0);
+  expect(index(values,1)).toBe(255);
+  for(const n of [-1,2,2.5,NaN,Infinity,Number.MAX_SAFE_INTEGER])expect(()=>index(values,n)).toThrow(RangeError);
+});
 
 test("integer casts truncate at the target width and preserve signed minima",()=>{
   for(const value of [-0x100000001,-65537,-32768,-255,-129,-128,0,127,128,255,65535,0x80000000,0x1ffffffff]){
@@ -110,4 +135,96 @@ test("similar names, incompatible C declarations and symbol overrides cannot sel
     library.replace("pub fn printf","fn printf"),
     "pub mod screen {pub fn printf() {}}"
   ])await fixture(app,bad,render=>expect(()=>render(app)).toThrow());
+});
+
+function program(items:string,body:string){
+  return app.slice(0,app.indexOf("#[unsafe(no_mangle)]"))+items+`
+    #[no_mangle]
+    extern "C" fn main(n:i32, words:*const *const u8)->i32 { ${body} }
+  `;
+}
+
+test("a shared scalar reference reads the original static, including through a field",async()=>{
+  const src=program(`
+    struct Container { ptr:&'static i32 }
+    static mut DATA: i32 = -2147483648;
+    static ALIAS: &i32 = unsafe { &DATA };
+    static OBJECT: Container = Container { ptr: unsafe { &DATA } };
+    static VALUES: [u8;3] = [0,2,255];
+    fn lookup(s:&[u8],index:usize)->u8 { s[index] }
+  `,String.raw`
+    unsafe {
+      console_io::printf(b"%d %d\n\0" as *const u8 as *const i8, *ALIAS, *OBJECT.ptr);
+      DATA = n;
+      console_io::printf(b"%d %d\n\0" as *const u8 as *const i8, *ALIAS, *OBJECT.ptr);
+      console_io::printf(b"%d %d\n\0" as *const u8 as *const i8, VALUES[2], lookup(&VALUES, 1));
+    }
+    0
+  `);
+  await fixture(src,library,async(render,dir)=>{
+    const text=render(src);
+    expect(text).toContain("VALUES[2]");
+    expect(text).toContain("index as $index");
+    const entry=join(dir,"shared.ts");
+    await Bun.write(entry,text);
+    const {probe,causes,log}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,"--tsconfig-override=output/tsconfig.json",entry],[probe]])
+      run(cmd,["🦀","橙"],"-2147483648 -2147483648\n3 3\n255 2\n");
+    expect(()=>render(src.replace("DATA = n","*ALIAS = n"))).toThrow("E0594");
+    expect(()=>render(src.replace("DATA = n","*OBJECT.ptr = n"))).toThrow("E0594");
+    expect(()=>render(src.replace("unsafe { &DATA }","&DATA"))).toThrow("E0133");
+    expect(()=>render(src.replace("VALUES[2]","VALUES[3]"))).toThrow("out of bounds");
+    expect(()=>render(src.replace("0,2,255","0,2,256"))).toThrow();
+    expect(()=>render(src.replace("0,2,255","0,2"))).toThrow("E0308");
+    expect(()=>render(src.replace("2147483648","2147483649"))).toThrow();
+    expect(()=>render(src.replace("&DATA","&VALUES"))).toThrow();
+  });
+},60_000);
+
+test("integer addresses permit only an opaque round trip",async()=>{
+  const src=program("static OFFSET:usize=4;","let ptr=OFFSET as *mut u32; let value=ptr as usize; value as i32");
+  await fixture(src,library,async(render,dir)=>{
+    const ts=render(src);
+    expect(ts).toContain("OFFSET as $mut<u32>");
+    const entry=join(dir,"address.ts");
+    await Bun.write(entry,ts);
+    const {probe,causes,log}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    run([probe],[],"",4);
+    run([process.execPath,"--tsconfig-override=output/tsconfig.json",entry],[],"",4);
+    expect(()=>render(src.replace("ptr as usize","*ptr"))).toThrow();
+    expect(()=>render(src.replace("ptr as usize","ptr + 1"))).toThrow();
+    expect(()=>render(src.replace("OFFSET:usize","OFFSET:i32"))).toThrow();
+  });
+});
+
+test("only an actual safe diverging intrinsic resolves, with the original module alias",async()=>{
+  const declaration="pub mod screen { #[cfg_attr(all(),rustc_intrinsic)] pub fn abort_immediate() -> !; }";
+  const src=program("fn fail()->! {console_io::abort_immediate()}","if n==0 { fail(); } 0");
+  await fixture(src,declaration,render=>{
+    const text=render(src);
+    expect(text).toContain("intrinsics as console_io");
+    expect(text).toContain("function fail(): never");
+    expect(()=>render(src.replace("abort_immediate()","abort_immediate(1)"))).toThrow("E0061");
+  });
+  for(const bad of [
+    declaration.replace("all()","any()"),
+    declaration.replace("-> !","-> i32"),
+    declaration.replace("fn abort","unsafe fn abort"),
+    declaration.replace("!;","! { loop {} }"),
+    "pub mod screen { pub fn abort_immediate() -> ! {loop {}} }"
+  ])await fixture(src,bad,render=>expect(()=>render(src)).toThrow());
+});
+
+test("a defined C helper keeps its own body and an ordinary call",async()=>{
+  const src=program('#[no_mangle] extern "C" fn stop(status:i32){ unsafe{ console_io::exit(status); } }',"stop(42); 0");
+  await fixture(src,library,async(render,dir)=>{
+    const text=render(src);
+    expect(text).toContain("export function stop(status: i32)");
+    const entry=join(dir,"stop.ts");
+    await Bun.write(entry,text);
+    run([process.execPath,"--tsconfig-override=output/tsconfig.json",entry],[],"",42);
+    expect(()=>render(src.replace("status:i32","status:*mut i32"))).toThrow();
+  });
 });
