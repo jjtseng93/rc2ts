@@ -242,6 +242,7 @@ bun ./rustc.ts --demo-dispatch | bun ./rustc.ts - --emit=llvm-ir=- | clang -x ir
 | `--explain E0004` | 讀取上游錯誤碼說明 |
 | `--print` | 支援 `host-tuple`、`target-list`、`cfg`、`crate-name` 和 `file-names` |
 | `--emit=ts` | 沿用翻譯器的單檔與整樹規則，預設寫到來源旁或 compiler 對應的 output 路徑 |
+| `--keep-going` | 搭配 `--emit=ts` 和來源目錄，跳過未達相似度門檻的檔案並繼續翻譯。只要有失敗仍回傳 1。[整樹翻譯](DEVELOPMENT.md#更新與重新翻譯-rustc) |
 | `--emit=llvm-ir`、`mir`、`dep-info`、`metadata` | 從 TS 版 rustc 的單一輸入產生 IR、MIR 文字、依賴或 bin crate 的空 metadata 檔 |
 | `--emit=link`、`asm`、`obj`、`llvm-bc` | TS 版 rustc 產生 IR，再用 Clang 連結或產生對應檔案 |
 

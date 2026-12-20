@@ -64,10 +64,12 @@ JSON 的 `files` 逐檔列出 `unsupported`（語法或依賴）、`inactive`（
 頂層的 `compiler/` 原樣保留上游 Rust 的整個 `compiler/` 目錄。上游更新時，整包替換這個目錄。先用另一個目錄檢查翻譯結果，避免清除現有產物。
 
 ```sh
-bun ./rustc.ts compiler/ --emit=ts --out-dir build/preview
+bun ./rustc.ts compiler/ --emit=ts --keep-going --out-dir build/preview
 ```
 
-要寫入 `output/`，請確認[整樹翻譯的依賴設定](#從鎖定檔建立獨立的原始碼快取)後使用 `bun run rc2ts`。完整掃描會把 `compiler/rustc_error_codes/src/error_codes/E*.md` 原樣同步到 `output/` 對應位置，供 `--explain` 和 `--build-aot` 使用。這些文件不計入翻譯成功數。局部翻譯的 `.partial.ts` 和標準庫巨集資料由各自的產生器重建。
+預設遇到低於 60% 的檔案或相依投影即停止，整批不寫入。目錄模式可加 `--keep-going`。獨立檔案分批平行讀寫，模組解析共用同一份索引並依序確認相依關係。低分檔案、無法翻譯的檔案與缺少必要相依的檔案都會列在 stderr，其他通過相似度的檔案照常輸出。有任何失敗便回傳 1。完整重建會清除失效的舊產物。此選項不略過 I/O 錯誤，也不執行 AOT 驗收。發佈前仍須跑[批次檢查](tests/translation-audit.ts)。
+
+要寫入 `output/`，請確認[整樹翻譯的依賴設定](#從鎖定檔建立獨立的原始碼快取)後使用 `bun run rc2ts --keep-going` 搭配相同來源選項。完整掃描會把 `compiler/rustc_error_codes/src/error_codes/E*.md` 原樣同步到 `output/` 對應位置，供 `--explain` 和 `--build-aot` 使用。這些文件不計入翻譯成功數。局部翻譯的 `.partial.ts` 和標準庫巨集資料由各自的產生器重建。
 
 `output/` 直接對應 `compiler/` 下的相對路徑。每個翻譯成功的 `.rs` 會產生一個同名 `.ts`。例如：
 

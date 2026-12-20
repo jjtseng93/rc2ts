@@ -57,10 +57,15 @@ export type TranslationResult = {file:string} & (
   {target:string;score:number} | {error:SyntaxError | SimilarityError}
 );
 
-// An audit in a scratch tree needs every rejection. Normal builds still
-// stop before writing anything if a translation misses the similarity gate.
+type Audit=(result:TranslationResult)=>void;
+type TreeOptions={keepGoing?:boolean};
+
+// Keep the audit callback for scratch trees. The production CLI must opt
+// in to continuing past a failed score. Neither mode accepts a low score.
 export async function translateTree(source: string, dest: string, arch?:string,sources?:SourceOptions,
-                                    audit?:(result:TranslationResult)=>void) {
+                                    mode?:Audit|TreeOptions) {
+  const audit=typeof mode==="function"?mode:undefined;
+  const keepGoing=typeof mode==="function"||!!mode?.keepGoing;
   const errors: string[] = [];
   const files = new Set<string>();
   const dirs = new Set<string>();
@@ -71,10 +76,10 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   const modules = translationIndex(source,dest,hostCfg(arch,sources?.targets.targetOS),sources);
   const cache = new Map<string, {code:string;score:number} | SyntaxError | SimilarityError>();
   const rejected = (error:unknown):error is SyntaxError | SimilarityError =>
-    error instanceof SyntaxError || (!!audit && error instanceof SimilarityError);
+    error instanceof SyntaxError || (keepGoing && error instanceof SimilarityError);
   const active = new Set<string>();
   const dependencies = new Map<string, Set<string>>();
-  function compile(file: string): string {
+  function compile(file: string, input?:Uint8Array): string {
     const cached = cache.get(file);
     if (cached instanceof Error) throw cached;
     if (cached !== undefined) return cached.code;
@@ -83,7 +88,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
     if (active.has(file)) return "";
     active.add(file);
     try {
-      const rs = decodeSource(readFileSync(file));
+      const rs = decodeSource(input??readFileSync(file));
       const target = modules.target(file);
       const result = translate(rs, target, modules.resolver(file, target, (dep,probe) => {
         // A projected type can use the Rust declaration while its parent
@@ -111,6 +116,27 @@ export async function translateTree(source: string, dest: string, arch?:string,s
     }
   }
 
+  // Overlap independent file reads. Keep the resolver and dependency cache
+  // ordered, since a cycle can observe a declaration before its definition.
+  const batchSize=keepGoing?16:1;
+  const batch:string[]=[];
+  async function flush(){
+    const paths=batch.splice(0);
+    const inputs=keepGoing?await Promise.all(paths.map(path=>{
+      const file=resolve(source,path);
+      return cache.has(file)?undefined:Bun.file(file).bytes();
+    })):[];
+    for(const [i,path] of paths.entries()){
+      try{
+        compile(resolve(source,path),inputs[i]);
+      }catch(error){
+        if(!rejected(error))throw error;
+        errors.push(path+"："+error.message);
+        audit?.({file:path,error});
+      }
+    }
+  }
+
   async function visit(dir: string) {
     dirs.add(dir);
     mkdirSync(join(dest, dir), { recursive: true });
@@ -121,13 +147,8 @@ export async function translateTree(source: string, dest: string, arch?:string,s
       } else if (!partial && dir === errorCodes && entry.isFile() && errorCodeDoc.test(entry.name)) {
         docs.add(path);
       } else if (entry.isFile() && path.endsWith(".rs") && modules.includesFile(resolve(source,path))) {
-        try {
-          compile(resolve(source, path));
-        } catch (error) {
-          if (!rejected(error)) throw error;
-          errors.push(`${path}：${error.message}`);
-          audit?.({file:path,error});
-        }
+        batch.push(path);
+        if(batch.length===batchSize)await flush();
       }
     }
   }
@@ -149,6 +170,7 @@ export async function translateTree(source: string, dest: string, arch?:string,s
   }
 
   await visit("");
+  if(batch.length)await flush();
   // Delay writes until every member of a dependency cycle has succeeded.
   let changed = true;
   while (changed) {
@@ -168,17 +190,22 @@ export async function translateTree(source: string, dest: string, arch?:string,s
     }
   }
   const outputs = new Map<string,string>();
+  const writes:Promise<number>[]=[];
+  const accepted:TranslationResult[]=[];
   for (const [file, result] of cache) {
     if (result instanceof Error) continue;
     outputs.set(file,result.code);
     const path = modules.target(file);
-    await Bun.write(path, header + result.code);
+    writes.push(Bun.write(path,header+result.code));
+    if(writes.length===batchSize)await Promise.all(writes.splice(0));
     files.add(relative(dest, path));
-    audit?.({file:relative(source,file),target:path,score:result.score});
+    if(audit)accepted.push({file:relative(source,file),target:path,score:result.score});
   }
+  await Promise.all(writes);
   for (const doc of docs) copyFileSync(join(source, doc), join(dest, doc));
   if (!partial) await prune("");
   await modules.writePaths(outputs,partial);
+  if(audit)for(const entry of accepted)audit(entry);
   return { written: files.size, errors };
 }
 
@@ -188,16 +215,18 @@ if (import.meta.main) {
     if (options.length>1) throw new SyntaxError("每次翻譯只能指定一個架構");
     const arch=options[0]?.slice("--arch=".length);
     const sources=sourceOptions(Bun.argv.slice(2));
-    const args = Bun.argv.slice(2).filter(x=>!x.startsWith("--arch=") && !isSourceOption(x));
+    const keepGoing=Bun.argv.slice(2).includes("--keep-going");
+    const args = Bun.argv.slice(2).filter(x=>!x.startsWith("--arch=") && !isSourceOption(x) && x!=="--keep-going");
+    if(args.length&&keepGoing)throw new SyntaxError("--keep-going 只適用整樹翻譯");
     if (!args.length) {
-      const { written, errors } = await translateTree(compiler, output, arch,sources);
+      const { written, errors } = await translateTree(compiler, output, arch,sources,{keepGoing});
       for (const error of errors) console.error(error);
       console.log(`compiler/ → output/：成功 ${written}，未支援 ${errors.length}`);
       if (errors.length) process.exitCode = 1;
     } else if (args.length <= 2) {
       await translateFile(args[0], args[1],undefined,arch,sources);
     } else {
-      throw new Error("用法：bun run rc2ts [--arch=x64|arm64] [--target-os=linux|windows|macos] [--tests] [--crate-root=crate] [--out-dir=package-version=path] [--macro-env=NAME=value] [--cfg=crate:flag] [--without-cfg=crate:flag] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
+      throw new Error("用法：bun run rc2ts [--keep-going] [--arch=x64|arm64] [--target-os=linux|windows|macos] [--tests] [--crate-root=crate] [--out-dir=package-version=path] [--macro-env=NAME=value] [--cfg=crate:flag] [--without-cfg=crate:flag] [--feature=crate:name] [--no-default-features=crate] [input.rs [output.ts]]");
     }
   } catch (error) {
     console.error("rc2ts:", error instanceof Error ? error.message : error);

@@ -39,6 +39,7 @@ ${Bun.isStandaloneExecutable?"":"        --build-aot             Build a native 
         --emit KIND[=PATH],...  ${[...extensions.keys()].join(", ")} (default: link)
     -o FILENAME                 Write output to FILENAME
         --out-dir DIR           Write compiler-named files to DIR
+        --keep-going            Continue after failed scores in --emit=ts directory mode
         --crate-name NAME       Specify the crate name
         --crate-type bin        Build an executable crate
         --edition YEAR          2015, 2018, 2021 or 2024
@@ -63,7 +64,7 @@ function cfg(target:string,debug_assertions:boolean){
   return values.map(x=>x.replace(/=(.*)$/,'="$1"')).sort().join("\n");
 }
 
-async function translate(input:string,dest:string|undefined,outDir:string|undefined,options:string[],target?:string){
+async function translate(input:string,dest:string|undefined,outDir:string|undefined,options:string[],target?:string,keepGoing=false){
   const {translateTree,translateFile}=await import("./src/main");
   const {sourceOptions}=await import("./src/source-options");
   const sources=sourceOptions(options);
@@ -75,7 +76,7 @@ async function translate(input:string,dest:string|undefined,outDir:string|undefi
     if(dest)throw Error("use --out-dir for a source tree");
     const root=resolve(input),out=resolve(outDir??"output");
     if(root===out || out.startsWith(root+sep) || root.startsWith(out+sep))throw Error("source and output trees must be separate");
-    const {written,errors}=await translateTree(root,out,arch,sources);
+    const {written,errors}=await translateTree(root,out,arch,sources,{keepGoing});
     for(const error of errors)console.error(error);
     console.log(input+" → "+out+" 成功 "+written+"，未支援 "+errors.length);
     if(errors.length)process.exitCode=1;
@@ -192,7 +193,7 @@ async function cli(argv:string[]){
   });
   const {values:v,positionals,tokens}=parseArgs({args,allowPositionals:true,tokens:true,options:{
     help:{type:"boolean",short:"h"},version:{type:"boolean",short:"V"},verbose:{type:"boolean",short:"v"},
-    readme:{type:"boolean"},docs:{type:"boolean"},"build-aot":{type:"boolean"},
+    readme:{type:"boolean"},docs:{type:"boolean"},"build-aot":{type:"boolean"},"keep-going":{type:"boolean"},
     explain:{type:"string"},emit:{type:"string",multiple:true},o:{type:"string"},"out-dir":{type:"string"},
     "crate-name":{type:"string"},"crate-type":{type:"string"},edition:{type:"string"},target:{type:"string"},
     print:{type:"string",multiple:true},O:{type:"boolean"},codegen:{type:"string",multiple:true,short:"C"},
@@ -213,6 +214,7 @@ async function cli(argv:string[]){
   }
   const emit=v.emit??[];
   const tsOnly=emit.length>0 && emit.every(list=>list.split(",").every(arg=>arg.split("=")[0]==="ts"));
+  if(v["keep-going"]&&(!tsOnly||v.print))throw Error("--keep-going requires --emit=ts with a source directory");
   if(!tsOnly && options.length)throw Error(options[0]+" requires --emit=ts");
   const seen=new Set<string>();
   for(const token of tokens){
@@ -272,7 +274,8 @@ async function cli(argv:string[]){
   }
   if(!input)throw Error("no input filename given");
   const tree=tsOnly && input!=="-" && statSync(input).isDirectory();
-  if(tree)return translate(input,emits.get("ts")??v.o,dir,options,v.target);
+  if(v["keep-going"]&&!tree)throw Error("--keep-going requires a source directory");
+  if(tree)return translate(input,emits.get("ts")??v.o,dir,options,v.target,v["keep-going"]);
   const adapt=v.o && [...emits.values()].filter(x=>x===undefined).length>1;
   if(adapt)console.error("warning: output file name will be adapted for each output type");
   const paths=new Map<string,string>();
