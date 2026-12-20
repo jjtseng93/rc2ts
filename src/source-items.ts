@@ -1,29 +1,11 @@
 import {Groups,RecordLayouts} from "./source-groups";
 import {identifierToken,identifierName,tsName} from "./rust";
 
-export type Row=string[];
+import {close,parts,parametersAt,functionHeader,type Row} from "./item-syntax";
+export {close,parts,type Row} from "./item-syntax";
 export function ident(token:string){
   if(!identifierToken(token))throw SyntaxError("expected identifier, got "+token);
   return tsName(identifierName(token));
-}
-export function parts(row:Row):Row[]{
-  const result:Row[]=[];
-  let start=0,depth=0;
-  for(let i=0;i<row.length;i++){
-    if(row[i]==="<")depth++;
-    if(row[i]===">")depth--;
-    if(row[i]===","&&!depth){result.push(row.slice(start,i));start=i+1;}
-  }
-  if(start<row.length)result.push(row.slice(start));
-  return result;
-}
-export function close(row:Row,i:number){
-  let depth=0;
-  for(;i<row.length;i++){
-    if(row[i]==="<")depth++;
-    if(row[i]===">"&&!--depth)return i;
-  }
-  throw SyntaxError("missing >");
 }
 export class Item {
   params:Row[]=[];
@@ -75,13 +57,12 @@ export class SourceItems extends RecordLayouts {
         continue;
       }
       if(!["struct","enum","trait","impl","fn"].includes(kind))throw SyntaxError("unsupported item "+kind);
+      const fn=kind==="fn"?functionHeader(row,i-1,this.g):undefined;
+      if(kind==="fn"&&!fn)throw SyntaxError("expected function signature");
       let name=kind==="impl"?"":ident(row[i++]);
-      let gen:Row[]=[];
-      if(row[i]==="<"){
-        const end=close(row,i);
-        gen=parts(row.slice(i+1,end)).filter(p=>!p[0].startsWith("'"));
-        i=end+1;
-      }
+      const header=fn?{params:fn.generics,end:fn.body}:parametersAt(row,i);
+      const gen=header.params.filter(p=>!p[0].startsWith("'"));
+      i=header.end;
       let args:Row=[],trait="";
       if(kind==="impl"){
         if(row[i+1]==="for"){trait=ident(row[i]);i+=2;}
@@ -92,19 +73,14 @@ export class SourceItems extends RecordLayouts {
           i=end+1;
         }
       }
-      const params=kind==="fn"?parts(this.g.body(row[i++])):[];
-      const start=i;
-      if(kind==="fn")while(i<row.length&&row[i]!==";"&&!row[i].startsWith("{"))i++;
       const body=row[i++];
       const item=new Item(kind,name,body===";"?[]:this.g.body(body));
       item.generics=gen;
       item.args=args;
-      item.params=params;
-      if(kind==="fn"){
-        const where=row.indexOf("where",start);
-        const hasWhere=where>=start&&where<i;
-        if(row[start]==="->")item.result=row.slice(start+1,hasWhere?where:i-1);
-        if(hasWhere)for(const bound of parts(row.slice(where+1,i-1))){
+      if(fn){
+        item.params=fn.params;
+        item.result=fn.result;
+        for(const bound of fn.predicates){
           const p=gen.find(p=>p[0]===bound[0]);
           if(p)p.push(...bound.slice(1));
         }

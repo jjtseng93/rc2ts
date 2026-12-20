@@ -1,3 +1,4 @@
+import {functionHeader,parameter} from "./item-syntax";
 import {integerText} from "./package-constants";
 import {groupEnd,identifierName,identifierToken,rustTokens,tsName} from "./rust";
 import {decodeRustString} from "./unescape";
@@ -26,30 +27,21 @@ export function scalarName(name:string){
 // Record free function signatures at module depth before translating bodies,
 // so calls can precede declarations. Complex types use the item resolver.
 export function scalarSignature(code:string[],i:number):ScalarSignature|undefined{
-  if(!identifierToken(code[i+1]) || code[i+2]!=="(")return;
+  const fn=functionHeader(code,i);
+  if(!fn||fn.generics.length||fn.predicates.length||code[fn.body]!=="{")return;
+  function scalarType(tokens:string[]){
+    if(tokens.length===2&&tokens[0]==="&"&&tokens[1]==="str")return "str";
+    if(tokens.length===1&&scalar(tokens[0]))return tokens[0];
+  }
   const params:string[]=[];
-  let j=i+3;
-  function ty(){
-    if(code[j]==="&" && code[j+1]==="str"){j+=2;return "str";}
-    return code[j++];
+  for(const row of fn.params){
+    const p=parameter(row),type=p&&scalarType(p.type);
+    if(!type)return;
+    params.push(type);
   }
-  while(code[j]!==")"){
-    if(code[j]==="mut")j++;
-    if(!identifierToken(code[j]) || code[j+1]!==":")return;
-    j+=2;
-    params.push(ty());
-    if(code[j]!==",")break;
-    j++;
-  }
-  if(code[j++]!==")")return;
-  let result="()";
-  if(code[j]==="->"){
-    j++;
-    if(code[j]==="(" && code[j+1]===")")j+=2;
-    else result=ty();
-  }
-  if(code[j]==="{" && params.every(scalar) && (result==="()" || scalar(result)))
-    return {params,result};
+  const unit=!fn.result.length||fn.result.length===2&&fn.result[0]==="("&&fn.result[1]===")";
+  const result=unit?"()":scalarType(fn.result);
+  if(result)return {params,result};
 }
 
 const precedence=new Map([

@@ -1,3 +1,4 @@
+import {parameter} from "./item-syntax";
 import {Groups,boundary,split} from "./source-groups";
 import {SourceItems,Item,ident,parts,close,type Row} from "./source-items";
 import {argumentCall,argumentPrelude,strPrelude,memPrelude,printPrelude} from "./argument-prelude";
@@ -296,7 +297,9 @@ export class SourceProgram extends SourceItems{
     const params:string[]=[];
     for(const p of item.params){
       if(p.includes("self"))continue;
-      const key=p[p.indexOf(":")-1],ty=p.slice(p.indexOf(":")+1);
+      const binding=parameter(p);
+      if(!binding)throw SyntaxError("unsupported function parameter");
+      const {name:key,type:ty}=binding;
       params.push(ident(key)+": "+this.type(ty));
       const param=item.generics.find(param=>param[0]===ty[0]);
       scope.vars.set(key,{type:ty.at(-1)!,trait:param?this.traitBound(param)?.traits[0]:undefined});

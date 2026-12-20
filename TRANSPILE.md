@@ -5230,3 +5230,11 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 - **執行**　JIT 與獨立 AOT 的整樹翻譯各成功 11 份。逐檔產生的 TS、MIR、LLVM IR 一致。預設值與自訂參數均和官方 rustc 比對，LLVM IR 通過 opt 驗證並由 Clang 連結。x64 機器碼另以 QEMU 跑過全部範例。11 份 TS 全數通過嚴格型別檢查與 Native AOT 0 causes。Termux 的 [bunproot 隔離測試](tests/release-android.sh) 驗證 npm 套件與獨立執行檔兩個容器。
 - **stdin**　Bun 從 stdin 讀取泛型箭頭時也辨認 JSX。使用 `<T,>` 消除歧義，改用變數型別標註保留泛型 enum 型別。發佈檢查用檔案和 `bun -` 兩種方式執行全部範例。
 - **限制**　目前驗證的是單檔子集。遞迴 enum 限一個整數變體與一個借用子節點的變體，切片僅驗證唯讀走訪，區域指標只模擬共用儲存。泛型 trait 在本階段限可確定的實作，尚無完整借用檢查與任意泛型推導。
+
+## 2026-12-20 · 整樹共用語法與相依模組
+
+### 函式宣告與參數邊界
+
+已共用 [item-syntax.ts](src/item-syntax.ts) 的函式簽名、泛型清單、參數型別和 `where` 分界。模組索引保留 cfg 與 include 展開後的 token，單檔程式保留 rustc_lexer 產生的群組，兩者可用相同的語法讀取。測試涵蓋巢狀泛型、生命週期、const 區塊中的比較、函式型別、UTF-8 名稱和接續宣告。複雜型別的解析與執行仍需由後續階段分別驗證。
+
+以鎖定相依及上游 library 來源稽核 2,277 份 Rust 檔案，arm64 與 x64 目標設定各維持 50 份整檔通過，原分數不變，3 份 cfg 未啟用，2,224 份尚未支援。Native AOT 在 Linux arm64 主機檢查。11 個範例維持通過。
