@@ -51,3 +51,9 @@ test("iterator state changes at runtime and empty producers skip the loop",async
   await rejects(source.replace("let mut counter","let counter"),"E0596");
   await rejects(source.replace("-> Option<Self::Item> {","-> Option<bool> {"),"E0308");
 });
+test("closures pass a borrowed environment or a move snapshot",async()=>{
+  const source=await Bun.file(join(import.meta.dir,"../examples/closures.rs")).text();
+  await execute(source,"✨ 42 42\n");
+  await execute("fn main(){let n=3;let f=|| n+n;println!(\"{}\",f());}","6\n");
+  await rejects(source.replace("move ",""),"E0506");
+});

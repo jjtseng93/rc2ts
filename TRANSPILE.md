@@ -5159,3 +5159,8 @@ Linux PRoot 與原生 Termux ARM64 均使用 Bun `1.5.0-canary.1+086e1593d`。�
 
 - `Self::Item` 由選中的 impl 代換，比對 trait 與實作回傳型別。對區域接收者的 `while let`，將產生器的 if 條件、狀態更新與 payload 綁定接到同一個執行期迴圈，避免建立隨即解構的暫時 enum。支援單一 payload 成功分支與無副作用的單位變體結束分支。尚未涵蓋任意控制流程的迭代器。
 - 產生器內的純量暫存改名後交給 Phase 4 區塊處理，避免重複泛型分析。核心 0 causes。四象限與官方 rustc 都輸出 🌱 21 7。另測空集合、改名、不可變接收者和回傳型別不符。
+
+### Phase 5 · Closure 捕獲
+
+- 翻譯 rustc_hir_typeck 的 init_capture_kind_for_place、determine_capture_info。保留上游的 capture kind 與合併順序，片段 60.13%。B 介面以具名參數傳遞純量環境，move 建立快照，借用的值從呼叫端讀取。未實作逃逸 closure、FnMut、捕獲大物件或完整非詞法生命週期。
+- 組合稽核曾有四個 causes。改用模組常數與直接的引用型別判斷後核心歸零。四象限與官方 rustc 一致，另測相同變數多次捕獲和借用後寫入的診斷。

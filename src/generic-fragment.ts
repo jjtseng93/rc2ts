@@ -349,6 +349,36 @@ function check_recursion_limit(tcx: TyCtxt, instance: string, span: string, recu
     recursion_depths.set(def_id, recursion_depth + 1);
     return [def_id, recursion_depth];
 }`),
+    await project("rustc_hir_typeck/src/upvar",[
+      "fn init_capture_kind_for_place","place: &Place<'tcx>, capture_clause: hir::CaptureBy, ) -> ty::UpvarCapture { match capture_clause {",
+      "hir::CaptureBy::Value { .. } if !place.deref_tys().any(Ty::is_ref) => { ty::UpvarCapture::ByValue } hir::CaptureBy::Use { .. } if !place.deref_tys().any(Ty::is_ref) => { ty::UpvarCapture::ByUse } hir::CaptureBy::Value { .. } | hir::CaptureBy::Use { .. } | hir::CaptureBy::Ref => { ty::UpvarCapture::ByRef(BorrowKind::Immutable) }",
+      "fn determine_capture_info(capture_info_a: ty::CaptureInfo, capture_info_b: ty::CaptureInfo,) -> ty::CaptureInfo { match capture_info_a.capture_kind.partial_cmp(&capture_info_b.capture_kind) { Some(cmp::Ordering::Equal) => { match (capture_info_a.capture_kind_expr_id, capture_info_b.capture_kind_expr_id) { (Some(_), _) | (None, None) => capture_info_a, (None, Some(_)) => capture_info_b, } } Some(cmp::Ordering::Greater) => capture_info_a, Some(cmp::Ordering::Less) => capture_info_b, None => bug!(\"Same capture can't be ByUse and ByValue at the same time\"),"
+    ],`import * as ty from "../../../src/captures";
+
+export function init_capture_kind_for_place(place: ty.Place, capture_clause: ty.CaptureBy): ty.UpvarCapture {
+    switch (capture_clause) {
+        case ty.CaptureBy.Value:
+            if (!place.deref_tys().any_is_ref()) return ty.UpvarCapture.ByValue;
+            break;
+        case ty.CaptureBy.Use:
+            if (!place.deref_tys().any_is_ref()) return ty.UpvarCapture.ByUse;
+            break;
+    }
+    return ty.UpvarCapture.ByRef(ty.BorrowKind.Immutable);
+}
+
+export function determine_capture_info(capture_info_a: ty.CaptureInfo, capture_info_b: ty.CaptureInfo): ty.CaptureInfo {
+    switch (capture_info_a.capture_kind.partial_cmp(capture_info_b.capture_kind)) {
+        case ty.Ordering.Equal:
+            if (capture_info_a.capture_kind_expr_id != null || capture_info_b.capture_kind_expr_id == null) {
+                return capture_info_a;
+            }
+            return capture_info_b;
+        case ty.Ordering.Greater: return capture_info_a;
+        case ty.Ordering.Less: return capture_info_b;
+    }
+    throw Error("Same capture can't be ByUse and ByValue at the same time");
+}`),
   ];
 }
 if(import.meta.main)await writeFragments(await genericFragments());

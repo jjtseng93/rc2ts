@@ -3,6 +3,7 @@ export type {TypeRelation};
 // Type handles for the closed, region-free subset. Const arguments are
 // ground leaves, so they participate in the same structural equality test.
 export class Ty {
+  static is_ref(t:Ty){return t.identText==="&";}
   readonly identText:string;
   constructor(name:string,readonly args:Ty[]=[],readonly vid=-1){this.identText=String(name);}
   kind():[string,Ty[]]{return [this.identText,this.args];}

@@ -62,7 +62,8 @@ printf 'moved 2\ndrop 2\ndrop 3\n5 8 13\ndrop 1\n' > "$work/drops.expected"
 printf '🌳 42\n12 4 4\n24 8\n' > "$work/tree.expected"
 printf '🦀 42 2\n' > "$work/generics.expected"
 printf '🌱 21 7\n' > "$work/iterator.expected"
-cases="hello arithmetic control_flow slices pointers drops tree generics iterator unicode branches"
+printf '✨ 42 42\n' > "$work/closures.expected"
+cases="hello arithmetic control_flow slices pointers drops tree generics iterator closures unicode branches"
 
 # Supply the same script to both shells, without mounting a checkout.
 emit=$(cat <<'SH'
@@ -83,7 +84,7 @@ rc --readme > readme
 rc --version > version
 for doc in dev trans roadmap license notice; do rc --docs-$doc > "docs-$doc"; done
 rc --explain E0004 > explain
-for n in hello arithmetic control_flow slices pointers drops tree generics iterator; do rc --demo-$n > "$n.rs"; done
+for n in hello arithmetic control_flow slices pointers drops tree generics iterator closures; do rc --demo-$n > "$n.rs"; done
 for n in $CASES; do rc "$n.rs" --emit=ts,llvm-ir,mir; done
 rc mixed.rs --emit=llvm-ir,mir
 rc --demo-control_flow | rc - --emit=llvm-ir -o pipe.ll

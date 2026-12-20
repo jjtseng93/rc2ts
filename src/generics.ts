@@ -1,3 +1,4 @@
+import {Closure,CaptureBy,UpvarCapture} from "./captures";
 import type {Groups} from "./aggregate";
 import {Ty,FnCtxt,Generics,GenericParamDef,PathSegment,FnSig,substitute} from "./generic-types";
 import {TypeRelation} from "./relation";
@@ -54,6 +55,8 @@ class GenericItem {
 class GenericScope {
   vars=new Map<string,Ty>();
   mutable=new Set<string>();
+  closures=new Map<string,Closure>();
+  borrowed=new Set<string>();
   constructor(readonly bindings:Env,readonly returnType:Ty){}
 }
 class GenericInstance {
@@ -67,7 +70,7 @@ export function hasGenericItems(g:Groups){
     if(["struct","enum","fn"].includes(row[i])&&row[i+2]==="<"&&!row[i+3].startsWith("'"))return true;
   }
   for(const list of g.nodes.values()){
-    for(let i=1;i<list.length;i++)if(list[i-1]==="="&&["|","||"].includes(list[i]))return true;
+    for(let i=1;i<list.length;i++)if((list[i-1]==="="||list[i-1]==="move")&&["|","||"].includes(list[i]))return true;
   }
   return false;
 }
@@ -388,6 +391,14 @@ export class Specializer {
     let ty:Ty|undefined;
     for(let i=0;i<row.length;i++){
       const t=row[i],next=row[i+1];
+      const closure=s.closures.get(t);
+      if(closure&&next?.startsWith("(")){
+        const args=this.args(next,s);
+        for(const k of closure.values)args.push(new GenericExpr([k],unit));
+        out.push(closure.symbol,this.node("(",this.values(args)));
+        ty??=closure.result;
+        i++;continue;
+      }
       const def=this.defs.get(t),fn=this.fns.get(t);
       if((def||fn)&&row[i-1]!=="."){
         let explicit:Ty[]=[];
@@ -479,7 +490,56 @@ export class Specializer {
     const inner=new GenericScope(s.bindings,s.returnType);
     for(const key of s.vars.keys())inner.vars.set(key,s.vars.get(key)!);
     for(const k of s.mutable)inner.mutable.add(k);
+    for(const k of s.closures.keys())inner.closures.set(k,s.closures.get(k)!);
+    for(const k of s.borrowed)inner.borrowed.add(k);
     return inner;
+  }
+  findCaptures(row:Tokens,s:GenericScope,params:Env,c:Closure){
+    for(let i=0;i<row.length;i++){
+      const token=row[i],body=this.g.nodes.get(token);
+      if(body)this.findCaptures(body,s,params,c);
+      else if(row[i-1]!=="."&&s.vars.has(token)&&!params.has(token))c.record(token,i);
+    }
+  }
+  closure(name:string,rhs:Tokens,s:GenericScope,out:Tokens){
+    const move=rhs[0]==="move",bar=move?1:0;
+    const end=rhs[bar]==="||"?bar:rhs.indexOf("|",bar+1);
+    if(end<0)throw SyntaxError("closure parameters");
+    const params=new Map<string,Ty>();
+    for(const p of parts(rhs.slice(bar+1,end))){
+      params.set(p[0],p[1]===":"?this.type(p.slice(2)):new Ty("i32"));
+    }
+    let body=rhs.slice(end+1),result:Ty|undefined;
+    if(body[0]==="->"){
+      result=this.type(body.slice(1,-1));
+      body=body.slice(-1);
+    }
+    if(body[0]?.startsWith("{"))body=this.g.body(body[0]);
+    if(body.includes(";")||body.includes("="))throw SyntaxError("expected a read-only closure expression");
+    const inner=this.child(s);
+    for(const k of params.keys())inner.vars.set(k,params.get(k)!);
+    const expr=this.expr(body,inner,result);
+    if(result)new TypeRelation().relate(result,expr.ty);
+    const symbol=this.fresh();
+    const closure=new Closure(symbol,move?CaptureBy.Value:CaptureBy.Ref,expr.ty);
+    this.findCaptures(body,s,params,closure);
+    for(const k of closure.info.keys()){
+      const t=s.vars.get(k)!;
+      if(!/^(bool|[iu](8|16|32|size))$/.test(t.identText))throw TypeError("expected scalar capture");
+      params.set(k,t);
+      const info=closure.info.get(k)!;
+      if(info.capture_kind===UpvarCapture.ByValue){
+        const snapshot=this.fresh();
+        out.push("let",snapshot,"=",k,";");
+        closure.values.push(snapshot);
+      }else{
+        s.borrowed.add(k);
+        closure.values.push(k);
+      }
+    }
+    const item=new GenericItem("fn",symbol,new Generics([],expr.ty),body,params);
+    this.schedule(symbol,item,s.bindings,expr.ty);
+    s.closures.set(name,closure);
   }
   block(row:Tokens,s:GenericScope){
     const out:Tokens=[];
@@ -497,6 +557,10 @@ export class Specializer {
       i=end<0?row.length:end+1;
       if(st[0]==="let"){
         const mut=st[1]==="mut",name=st[mut?2:1],eq=st.indexOf("="),colon=st.indexOf(":");
+        if(["|","||","move"].includes(st[eq+1])){
+          this.closure(name,st.slice(eq+1),s,out);
+          continue;
+        }
         const expected=colon>=0&&colon<eq?this.normalize(this.type(st.slice(colon+1,eq)),s.bindings):undefined;
         const value=this.expr(st.slice(eq+1),s,expected);
         if(expected)new TypeRelation().relate(expected,value.ty);
@@ -509,6 +573,7 @@ export class Specializer {
         out.push("=");
         for(const t of value.code)out.push(t);
       }else{
+        if(s.borrowed.has(st[0])&&["=","+=","-="].includes(st[1]))throw TypeError("E0506 "+st[0]);
         const expr=this.expr(st,s,end<0?s.returnType:undefined);
         for(const t of expr.code)out.push(t);
       }
