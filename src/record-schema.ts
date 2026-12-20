@@ -97,6 +97,14 @@ export class RecordSchema{
   readonly sliceMacros=new Map<RecordScope,Map<string,Row>>();
   readonly procedures=new Map<RecordScope,Map<string,FunctionItem>>();
   readonly orderedEnums=new Set<Definition>();
+  // orderedKey has checked every payload before the enum enters this set.
+  // Keep all of its keys on a single object layout, even unit variants.
+  orderedSlots(def:Definition){
+    if(!this.orderedEnums.has(def)||!def.choices)return 0;
+    let slots=0;
+    for(const v of def.choices.values())slots=Math.max(slots,v.args.length);
+    return slots;
+  }
   sealed=false;
   private bindings=new Map<RecordScope,Map<string,RecordBinding|undefined>>();
   // Each dependent module may declare additional enums of its own. Keep

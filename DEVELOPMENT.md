@@ -398,6 +398,12 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 [檢查程式](tests/native-audit.ts) 逐一建立暫存執行檔，讀取 `--explain=json`，列出各檔的 causes。建置失敗、缺少報告或任何 causes 非零都會回傳非零狀態。`tests/token-aot.ts` 負責產生四種測速程式，因此和翻譯器、完整 CLI 一樣分開評估。若要檢查它本身，可明確傳入路徑。
 
+### 合併執行目標設定
+
+完成整樹翻譯後，執行 `bun test tests/target-factories.test.ts`。這個[測試](tests/target-factories.test.ts)從 `compiler/rustc_target/src/spec/targets/` 找出有對應整檔 TS 的來源，產生一份靜態匯入全部建構函式的暫存程式。它會在同一個入口逐一呼叫 `target()`，確認 Native AOT 為 0 causes，並逐位元組比對 JIT 和 AOT 輸出的設定摘要。
+
+針對 Rust 原文只有一次明確賦值的欄位，另比對直接寫出的 LLVM 目標、架構、指標寬度及資料配置。組合測試可找出不同呼叫端傳入多種列舉變體時才出現的問題。這裡只執行目標設定的建構函式，尚未在各平台上編譯或連結程式。覆蓋率仍以[批次驗證](#批次驗證通用規則)為準。
+
 ### 檢查 HIR
 
 直接讀取單一 Rust 檔案並檢查 HIR，可執行以下指令。

@@ -105,6 +105,6 @@ export function matchStatement(code:RecordFunctions,row:Row){
   }
   if(remaining.size||!lines.length)throw SyntaxError("incomplete or inactive enum match");
   const match="switch ("+value.code+".tag) {\n"+indent(lines.join("\n"))+"\n}";
-  if(![...def.choices.values()].some(v=>!v.tuple))return match;
+  if(code.schema.orderedSlots(def)||![...def.choices.values()].some(v=>!v.tuple))return match;
   return 'if (typeof '+value.code+' !== "number") {\n'+indent(match)+"\n}";
 }

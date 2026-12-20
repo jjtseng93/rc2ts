@@ -1,6 +1,7 @@
 // Native storage for Rust's ordered maps with derived enum ordering.
 // Payloads here contain one or two unit enums with numeric discriminants.
-type Tag={readonly tag:number;readonly v0:number;readonly v1?:number|undefined};
+type Tag={readonly tag:number;readonly v0:number;readonly v1?:number|undefined}
+  | {readonly tag:number;readonly v0:undefined;readonly v1?:undefined};
 type Key=number|string|bigint|boolean|Tag;
 
 function compare(a:Key,b:Key):number{
@@ -18,7 +19,7 @@ function compare(a:Key,b:Key):number{
   return Number(aTag)-Number(bTag)||Number(a0)-Number(b0)||Number(a1)-Number(b1);
 }
 function parts(key:number|Tag):[number,number,number]{
-  if(typeof key==="object")return [key.tag,key.v0,key.v1??0];
+  if(typeof key==="object")return [key.tag,key.v0??0,key.v1??0];
   return [key,0,0];
 }
 

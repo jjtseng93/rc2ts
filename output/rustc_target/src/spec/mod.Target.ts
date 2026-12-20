@@ -174,9 +174,9 @@ export const LinkerFlavor = {
     WasmLld: (v0: Cc) => ({ tag: 2 as const, v0, v1: undefined }),
     Unix: (v0: Cc) => ({ tag: 3 as const, v0, v1: undefined }),
     Msvc: (v0: Lld) => ({ tag: 4 as const, v0, v1: undefined }),
-    EmCc: 5,
-    Bpf: 6,
-    Llbc: 7,
+    EmCc: { tag: 5, v0: undefined, v1: undefined },
+    Bpf: { tag: 6, v0: undefined, v1: undefined },
+    Llbc: { tag: 7, v0: undefined, v1: undefined },
 } as const;
 export type LinkerFlavor = Variant<typeof LinkerFlavor>;
 
@@ -186,13 +186,13 @@ export const LinkerFlavorCli = {
     WasmLld: (v0: Cc) => ({ tag: 2 as const, v0, v1: undefined }),
     Unix: (v0: Cc) => ({ tag: 3 as const, v0, v1: undefined }),
     Msvc: (v0: Lld) => ({ tag: 4 as const, v0, v1: undefined }),
-    EmCc: 5,
-    Bpf: 6,
-    Llbc: 7,
-    Gcc: 8,
-    Ld: 9,
+    EmCc: { tag: 5, v0: undefined, v1: undefined },
+    Bpf: { tag: 6, v0: undefined, v1: undefined },
+    Llbc: { tag: 7, v0: undefined, v1: undefined },
+    Gcc: { tag: 8, v0: undefined, v1: undefined },
+    Ld: { tag: 9, v0: undefined, v1: undefined },
     Lld: (v0: LldFlavor) => ({ tag: 10 as const, v0, v1: undefined }),
-    Em: 11,
+    Em: { tag: 11, v0: undefined, v1: undefined },
 } as const;
 export type LinkerFlavorCli = Variant<typeof LinkerFlavorCli>;
 
@@ -556,29 +556,27 @@ export enum TlsModel {
 function add_link_args_iter(link_args: LinkArgs, flavor: LinkerFlavor, args: readonly StaticCow<str>[]) {
     const insert = (flavor: LinkerFlavor) => link_args.entry(flavor).or_default().extend(args.slice());
     insert(flavor);
-    if (typeof flavor !== "number") {
-        switch (flavor.tag) {
-            case 0:
-            {
-                const { v0: cc, v1: lld } = flavor;
-                assert_eq(lld, Lld.No);
-                insert(LinkerFlavor.Gnu(cc, Lld.Yes));
-                break;
-            }
-            case 1:
-            {
-                const { v0: cc, v1: lld } = flavor;
-                assert_eq(lld, Lld.No);
-                insert(LinkerFlavor.Darwin(cc, Lld.Yes));
-                break;
-            }
-            case 4:
-            {
-                const { v0: lld } = flavor;
-                assert_eq(lld, Lld.No);
-                insert(LinkerFlavor.Msvc(Lld.Yes));
-                break;
-            }
+    switch (flavor.tag) {
+        case 0:
+        {
+            const { v0: cc, v1: lld } = flavor;
+            assert_eq(lld, Lld.No);
+            insert(LinkerFlavor.Gnu(cc, Lld.Yes));
+            break;
+        }
+        case 1:
+        {
+            const { v0: cc, v1: lld } = flavor;
+            assert_eq(lld, Lld.No);
+            insert(LinkerFlavor.Darwin(cc, Lld.Yes));
+            break;
+        }
+        case 4:
+        {
+            const { v0: lld } = flavor;
+            assert_eq(lld, Lld.No);
+            insert(LinkerFlavor.Msvc(Lld.Yes));
+            break;
         }
     }
 }

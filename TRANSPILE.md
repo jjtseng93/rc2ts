@@ -5468,3 +5468,19 @@ ARM64 與 x64 設定各有 **431 份**整檔通過，430 份原始分達標，1 
 在同一份[混合測試](tests/records-aot.ts)讀取四組連結參數後，另測八種 `join` 呼叫。直接使用選擇性串連、非空斷言、真值判斷、空陣列後備值或檢查 undefined，各有 1 個 `call-result`。使用 `Array.from` 有 8 個，先展開複製陣列為 0 個。採用 `Array.isArray` 核對取值後直接呼叫 `join`，0 causes 且保留原陣列。測試繼續逐項比對陣列，另外確認包含中文和 emoji 的連結參數次序。ARM64 JIT、Native AOT 與 QEMU x64 的輸出完全相同。
 
 此結果涵蓋已確認陣列的呼叫端。未檢查的 `get(key)?.join(" ")` 仍有 1 個 cause。相容層的 `get` 繼續支援任意值及缺席的鍵，沒有為字串陣列改變回傳行為。
+
+## AOT 追蹤 · 同時執行所有已翻譯的目標設定
+
+在同一個程式靜態匯入 336 份目標設定並呼叫每個 `target()`，第一版的 JIT 和 AOT 摘要相同，但合併建置有 1 個 `property-read` cause。[Wasm 基底](compiler/rustc_target/src/spec/base/wasm.rs)傳入無資料的 `LinkerFlavor::EmCc`，其他目標傳入 `Gnu(cc, lld)` 等帶資料的變體。只編譯個別模組時，Bun 看不到這些值同時進入 `add_link_args_iter`。
+
+| 產物寫法 | 合併 AOT causes |
+| --- | ---: |
+| 無資料變體使用數字，進入 switch 前排除數字 | 1 |
+| 改用 `typeof flavor === "object"` | 2 |
+| 只保留 `{ tag }` | 3 |
+| 使用 `{ tag, v0: undefined }` | 2 |
+| 同一列舉的所有鍵共用最長 tuple 的欄位配置 | 0 |
+
+[共用規則](src/record-projection.ts)只對用作有序表鍵、含有 tuple 變體的列舉補齊缺席欄位。純無資料列舉維持原本的數字表示。呼叫端繼續使用 `LinkerFlavor.EmCc`、`LinkerFlavor.Gnu(cc, lld)`，型別內部的 `EmCc` 改為 `{ tag: 5, v0: undefined, v1: undefined }`。[有序表](src/ordered-map.ts)先比判別值，實際有資料時依宣告順序比較。沒有增加建構參數，也沒有讓空的 match 分支執行其他變體的動作。
+
+[目標結構片段](output/rustc_target/src/spec/mod.Target.ts)相似度由 65.48% 變為 64.08%，整檔分數和通過清單不變。新的[合併測試](tests/target-factories.test.ts)核對直接寫出的來源欄位，並檢查 JIT 與 Native AOT 摘要。336 份合併驗證與 6 組獨立行為測試均為 0 causes。另以 QEMU 執行 x64 Bun 1.4.5，336 筆目標摘要及 6 組行為測試的輸出都和 ARM64 一致。此測試沒有對 336 個目標各自執行機器碼。

@@ -272,6 +272,9 @@ test("ordered keys compare enum payloads and UTF-8, keep vector identity and iso
   const values=BTreeMap.new<import("../output/rustc_target/src/spec/mod.Target").LinkerFlavor,string[]>();
   const key=LinkerFlavor.Gnu(Cc.Yes,Lld.No);
   values.set(LinkerFlavor.Bpf,["後"]);
+  expect(Object.keys(LinkerFlavor.Bpf)).toEqual(Object.keys(key));
+  expect(values.get({...LinkerFlavor.Bpf})).toEqual(["後"]);
+  expect(values.has(LinkerFlavor.EmCc)).toBeFalse();
   values.entry(key).or_default().extend(["first"]);
   values.set(LinkerFlavor.Gnu(Cc.Yes,Lld.Yes),["前"]);
   values.set(LinkerFlavor.Gnu(Cc.No,Lld.No),["另一組"]);
@@ -406,6 +409,9 @@ test("projected methods resolve renamed maps and reordered patterns in a vocabul
     if(check)return check(root.unavailable?.get("initial_words"));
     expect(group.ts).toContain("case 2:");
     expect(group.ts).toContain("append(Language.Cantonese(script))");
+    expect(group.ts).toContain("English: { tag: 0, v0: undefined }");
+    expect(group.ts).toContain("switch (language.tag)");
+    expect(group.ts).not.toContain("typeof language");
     expect(group.ts).toContain("assert_eq(script, Script.Traditional)");
     expect(group.ts).not.toContain("case 1:");
     const binding=schema.find(ctx.scope,["store"])!;

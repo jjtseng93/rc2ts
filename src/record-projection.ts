@@ -59,14 +59,16 @@ export function projectionUses(scope:RecordScope,imports:Imports){
 function enumeration(code:RecordCode,def:Definition,factories:string[]=[]){
   const choices=[...def.choices!.values()],name=def.name;
   if(!choices.some(v=>v.fields||v.tuple))return unitEnum(name,choices.map(v=>({name:v.name,docs:[]})));
-  const pair=code.schema.orderedEnums.has(def)&&choices.some(v=>v.tuple?.length===2);
+  const slots=code.schema.orderedSlots(def);
   const lines=choices.map((v,i)=>{
-    if(!v.fields&&!v.tuple)return "    "+v.name+": "+i+",";
+    const unit=!v.fields&&!v.tuple;
+    if(unit&&!slots)return "    "+v.name+": "+i+",";
     const names=v.fields?[...v.fields.keys()]:v.args.map((_,j)=>"v"+j);
     const params=names.map((p,j)=>p+": "+code.type(v.args[j]));
-    // Keep tuple keys of the same enum on one object layout. Constructor
-    // arity and the set of Rust pattern bindings stay variant-specific.
-    const fields=pair&&names.length===1?[...names,"v1: undefined"]:names;
+    // Padding never changes the constructor arity or Rust pattern bindings.
+    const fields=[...names];
+    while(fields.length<slots)fields.push("v"+fields.length+": undefined");
+    if(unit)return "    "+v.name+": { tag: "+i+", "+fields.join(", ")+" },";
     return "    "+v.name+": ("+params.join(", ")+") => ({ tag: "+i+" as const, "+fields.join(", ")+" }),";
   });
   lines.push(...factories);
