@@ -71,7 +71,7 @@ test("slice choices validate disjoint keys, qualified patterns, fallback and Uni
   expect(out).toContain('[紅, 裝置.甲, ["🍊"]]');
   expect(out).toContain('[綠, true, ["綠", "🦀"]]');
   expect(select("match self { Self::紅 | Self::綠 => { if 機種 == 裝置::乙 { &['光'] } else { &[] } } }"))
-    .toContain('[綠, 裝置.乙, ["光"]]');
+    .toContain('[[紅, 綠], 裝置.乙, ["光"]]');
   expect(select("match self { Self::紅=>&[], _=>&['🌈'] }")).toContain('[綠]: ["🌈"]');
   const fallback=source.replace("(Self::紅, _) => &[], ","").replace(/ }$/,', _=>unreachable!("無效 🦀") }');
   expect(select(fallback)).toContain('"無效 🦀"');

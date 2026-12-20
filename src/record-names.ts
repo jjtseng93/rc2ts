@@ -1,5 +1,6 @@
 // Verify the actual expansion before grouping per-variant spellings. The
 // selected arm may depend on an Option<char> or only on the receiver.
+import {rangeNames} from "./record-name-ranges";
 import {integerText} from "./package-constants";
 import type {Row} from "./item-syntax";
 import {expandImports,importRules} from "./macro-imports";
@@ -31,7 +32,8 @@ export class NameTable {
   id?:string;
   readonly uses:Row=[];
   readonly tags=new Map<string,number>();
-  constructor(readonly scope:RecordScope,readonly def:Row|undefined,readonly catalog:Catalog){}
+  readonly calls:string[]=[];
+  constructor(readonly scope:RecordScope,readonly def:Row|undefined,readonly catalog:Catalog,readonly arch?:string,readonly arches?:Set<string>){}
 
   render(body:Row,ids:Row,method:string,name:string,params:Row){
     const [out,,modifier]=ids;
@@ -155,6 +157,46 @@ export class NameTable {
         "    return "+out+".write_str(this."+method+"());",
         "}",
       ].join("\n"))+"\n},";
+    }
+    if(body[0]==="let"&&body[1]==="("){
+      const defaults=body.flatMap((t,i)=>t==="unwrap_or"?[i+2]:[]);
+      const slots=[...defaults,body.indexOf("<")+1,body.lastIndexOf(",")+1];
+      if(defaults.length!==2||slots.some(i=>i<1||i>=body.length))throw SyntaxError("incomplete ordinal formatter");
+      const mask=[...body];
+      slots.forEach((i,k)=>mask[i]=["first","second","limit","pattern"][k]);
+      const m=shape(mask,`let (@prefix,@index) = if let Some(@index) = self.@a() {
+        (@modifier.unwrap_or(first),@index)
+      } else if let Some(@index) = self.@b() {
+        (@modifier.unwrap_or(second),@index)
+      } else { return @out.write_str(self.@method()); };
+      assert!(@index < limit);
+      write!(@out,pattern)`,{modifier,out,method});
+      if(!m||!["Some","assert","write"].every(id=>this.scope.prelude(id)))throw SyntaxError("invalid indexed format");
+      const [a,b,width,pattern]=slots.map(i=>body[i]);
+      const limit=integerText(width,"u32"),label=stringToken(pattern);
+      const index=typeName(m.index),prefix=typeName(m.prefix);
+      const locals=[...ids,index,prefix,"write","assert","self","$impl"];
+      if(new Set(locals).size!==locals.length||!limit||label!=="{"+prefix+"}{"+index+"}")
+        throw SyntaxError("unsupported ordinal capture");
+      const char=(s:string)=>characters(["&","[",s,"]"]).slice(1,-1);
+      this.calls.push(typeName(m.a),typeName(m.b));
+      this.uses.push("write","assert");
+      return name+": write_name,\nindexed(this: Reg, "+params.join(", ")+"): fmt.Result {\n"+indent([
+        "const self = this as Reg & typeof $impl;",
+        "let "+index+" = self."+m.a+"();",
+        "let "+prefix+" = "+modifier+" ?? "+char(a)+";",
+        "if ("+index+" === null) {",
+        "    "+index+" = self."+m.b+"();",
+        "    if ("+index+" === null) return "+out+".write_str(self."+method+"());",
+        "    "+prefix+" = "+modifier+" ?? "+char(b)+";",
+        "}",
+        "assert("+index+" < "+limit+");",
+        "return write("+out+", "+JSON.stringify(label)+", "+prefix+", "+index+");",
+      ].join("\n"))+"\n},";
+    }
+    if(body[0]==="let"&&body[3]==="match"&&this.arch&&this.arches){
+      this.uses.push("write","unreachable");
+      return rangeNames(this.scope,this.catalog,body,params,ids,method,name,this.arch,this.arches,this.tags);
     }
     throw SyntaxError("unsupported formatting body");
   }

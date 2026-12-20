@@ -8,6 +8,12 @@ export interface ModifierInfo {
     size: InlineAsmSize
 }
 
+export const ModifierInfo = {
+    from([modifier, result, size]: [char, $static<str>, InlineAsmSize]): ModifierInfo {
+        return { modifier, result, size };
+    }
+};
+
 interface Methods extends Pick<Kind, "valid_modifiers" | "supported_types" | "suggest_modifier" | "default_modifier"> {
     suggest_class(a: InlineAsmArch, t: InlineAsmType): Option<Unit>;
 }
@@ -58,11 +64,14 @@ export class Reg {
         _target: Target,
         _is_clobber: bool,
     ): Result<void, str> {
-        const { tests, rules, methods: { guard, chain } } = this.row;
+        const { tests, rules, methods: { guard, check, chain, select } } = this.row;
+        const a = _arch, m = _reloc_model, f = _target_features, t = _target, c = _is_clobber;
         for (const key of tests) {
-            const r = guard?.(key, _arch, _reloc_model, _target_features, _target, _is_clobber)
-                ?? chain?.(key, _arch, _reloc_model, _target_features, _target, _is_clobber)
-                ?? rules.get(key)!(_arch, _reloc_model, _target_features, _target, _is_clobber);
+            const r = guard?.(key, a, m, f, t, c)
+                ?? chain?.(key, a, m, f, t, c)
+                ?? select?.(key, a, m, f, t, c)
+                ?? check?.(key, a, m, f, t, c)
+                ?? rules.get(key)!(a, m, f, t, c);
             if (!r.ok) return r;
         }
         return Ok(undefined);
@@ -127,8 +136,8 @@ export function filter<F extends Filter>(
 }
 
 type Impl = {
-    impl: str; prefix?: str; emit: Emit; guard?: Run; chain?: Run;
-    custom?: Emit; ordinal?: Emit; spelling?: Emit; overlapping_regs?: Map<str, str[]>;
+    impl: str; prefix?: str; emit: Emit; guard?: Run; select?: Run; chain?: Run; check?: Run;
+    custom?: Emit; ordinal?: Emit; spelling?: Emit; indexed?: Emit; ranges?: Emit; overlapping_regs?: Map<str, str[]>;
 };
 type Classes = ReturnType<typeof def_reg_class>;
 type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; tests: str[]; rules: Map<str, Filter>; methods: Impl };
@@ -136,9 +145,10 @@ type Emit = typeof write_name;
 
 export function write_name(this: Reg, out: fmt.Write, a: InlineAsmArch, m: Option<char>): fmt.Result {
     const ops = this.row.methods;
-    if (ops.spelling) return ops.spelling.call(this, out, a, m);
-    if (ops.ordinal) return ops.ordinal.call(this, out, a, m);
-    if (ops.custom) return ops.custom.call(this, out, a, m);
+    const result = ops.spelling?.call(this, out, a, m) ?? ops.ranges?.call(this, out, a, m)
+        ?? ops.indexed?.call(this, out, a, m) ?? ops.ordinal?.call(this, out, a, m)
+        ?? ops.custom?.call(this, out, a, m);
+    if (result) return result;
     if (ops.prefix) {
         const r = out.write_str(ops.prefix);
         if (!r.ok) return r;
@@ -146,7 +156,7 @@ export function write_name(this: Reg, out: fmt.Write, a: InlineAsmArch, m: Optio
     return out.write_str(this.name());
 }
 
-export { fixed, matchTable as cases } from "@rc2ts/compat";
+export { opt, fixed, keyed, matchTable as cases } from "@rc2ts/compat";
 
 export function types($rows: Record<str, InlineAsmType[]>) {
     const result: [InlineAsmType, Option<Symbol>][] = [];
@@ -614,7 +624,9 @@ export const InlineAsmSize = {
     FixedBytes(n: u64): InlineAsmSize { return ["FixedBytes", u64.check(n)]; },
     Scalable: "Scalable" as const,
     fixed_size_bytes(self: InlineAsmSize): Option<u64> {
-        return self === "Scalable" ? None : Some(self[1]);
+        if (self === "Scalable") return None;
+        const [, size] = self;
+        return Some(size);
     }
 };
 

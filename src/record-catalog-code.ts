@@ -47,9 +47,9 @@ export function entryRule(id:string,buckets:string,n:Capture,outer:Dispatch){
   const write=outer.methods.get("write")!.id;
   const visit=outer.methods.get("visit")!.id;
   const names=[n.a,n.r,n.f,n.t];
-  const locals=[...names,n.flag,"tests","rules","guard","chain","key","r","Ok"];
+  const locals=[...names,n.flag,"tests","rules","guard","check","chain","select","a","m","f","t","c","key","r","Ok"];
   if(new Set(locals).size!==locals.length||new Set([...names,n.map,"set","more","values"]).size!==8||
-     new Set([write,visit,"impl","prefix","guard","chain","custom","ordinal","spelling"]).size!==9)
+     new Set([write,visit,"impl","prefix","guard","check","chain","custom","ordinal","spelling","indexed","ranges","select"]).size!==13)
     throw SyntaxError("conflicting catalogue parameters");
   const args=names.join(", ");
   const params=`${n.a}: ${n.Arch},
@@ -69,11 +69,14 @@ export function entryRule(id:string,buckets:string,n:Capture,outer:Dispatch){
         ${params}
         ${n.flag}: bool,
     ): Result<void, str> {
-        const { tests, rules, methods: { guard, chain } } = this.row;
+        const { tests, rules, methods: { guard, check, chain, select } } = this.row;
+        const a = ${n.a}, m = ${n.r}, f = ${n.f}, t = ${n.t}, c = ${n.flag};
         for (const key of tests) {
-            const r = guard?.(key, ${args}, ${n.flag})
-                ?? chain?.(key, ${args}, ${n.flag})
-                ?? rules.get(key)!(${args}, ${n.flag});
+            const r = guard?.(key, a, m, f, t, c)
+                ?? chain?.(key, a, m, f, t, c)
+                ?? select?.(key, a, m, f, t, c)
+                ?? check?.(key, a, m, f, t, c)
+                ?? rules.get(key)!(a, m, f, t, c);
             if (!r.ok) return r;
         }
         return Ok(undefined);
@@ -135,8 +138,8 @@ export function filter<F extends Filter>(
 }
 
 type Impl = {
-    impl: str; prefix?: str; ${write}: Emit; guard?: Run; chain?: Run;
-    custom?: Emit; ordinal?: Emit; spelling?: Emit; ${visit}?: Map<str, str[]>;
+    impl: str; prefix?: str; ${write}: Emit; guard?: Run; select?: Run; chain?: Run; check?: Run;
+    custom?: Emit; ordinal?: Emit; spelling?: Emit; indexed?: Emit; ranges?: Emit; ${visit}?: Map<str, str[]>;
 };
 type Classes = ReturnType<typeof ${buckets}>;
 type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; tests: str[]; rules: Map<str, Filter>; methods: Impl };
@@ -144,9 +147,10 @@ type Emit = typeof write_name;
 
 export function write_name(this: Reg, out: fmt.Write, a: ${n.Arch}, m: Option<char>): fmt.Result {
     const ops = this.row.methods;
-    if (ops.spelling) return ops.spelling.call(this, out, a, m);
-    if (ops.ordinal) return ops.ordinal.call(this, out, a, m);
-    if (ops.custom) return ops.custom.call(this, out, a, m);
+    const result = ops.spelling?.call(this, out, a, m) ?? ops.ranges?.call(this, out, a, m)
+        ?? ops.indexed?.call(this, out, a, m) ?? ops.ordinal?.call(this, out, a, m)
+        ?? ops.custom?.call(this, out, a, m);
+    if (result) return result;
     if (ops.prefix) {
         const r = out.write_str(ops.prefix);
         if (!r.ok) return r;
@@ -156,7 +160,7 @@ export function write_name(this: Reg, out: fmt.Write, a: ${n.Arch}, m: Option<ch
 }
 
 export function sliceRule(id:string,value:string){
-  return `export { fixed, matchTable as cases } from "@rc2ts/compat";
+  return `export { opt, fixed, keyed, matchTable as cases } from "@rc2ts/compat";
 
 export function ${id}($rows: Record<str, ${value}[]>) {
     const result: [${value}, Option<Symbol>][] = [];

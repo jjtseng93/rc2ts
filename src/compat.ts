@@ -33,15 +33,21 @@ export namespace fmt {
     write_str(value:str):Result;
   }
 }
-// A checked literal prefix followed by one captured unsigned integer.
-// Preserve the writer's first failure and the two write boundaries.
-export function write(out:fmt.Write,pattern:str,value:u64):fmt.Result {
+
+// The translator checks a literal prefix/suffix and one capture, or two
+// adjacent captures. Return the first error before writing any later piece.
+export function write(out:fmt.Write,pattern:str,value:u64|str,index?:u32):fmt.Result {
   const i=pattern.indexOf("{");
   if(i>0){
     const r=out.write_str(pattern.slice(0,i));
     if(!r.ok)return r;
   }
-  return out.write_str(String(value));
+  const written=out.write_str(String(value));
+  if(!written.ok)return written;
+  if(index!==undefined)return out.write_str(String(index));
+  const end=pattern.indexOf("}")+1;
+  if(end<pattern.length)return out.write_str(pattern.slice(end));
+  return written;
 }
 
 // A single Bun isolate initializes each value once. If the initializer
@@ -703,21 +709,45 @@ export function matches(value: number | StringVariant, ...patterns: (number | ((
   return false;
 }
 
-// Static results and guarded slice matches. Build lookup tables once.
-// Numeric discriminants, booleans and string keys cannot alias in a Map.
-export function fixed<F extends (...args: never[]) => unknown>(v:ReturnType<F>){
-  return () => () => v;
+// Keep methods returning another member of the same set separate from
+// methods producing a value. Mixing both loses their object shapes in AOT.
+export function opt<A extends unknown[],R>(fn:(id:string,...args:A)=>R):(id:string)=>(...args:A)=>R;
+export function opt<F extends (...args:never[])=>unknown>(fn:null):(id:string)=>(...args:Parameters<F>)=>null;
+export function opt<F extends (...args:never[])=>unknown>(fn:null|((id:string,...args:Parameters<F>)=>ReturnType<F>)){
+  return (id:string)=>(...args:Parameters<F>)=>fn?fn(id,...args):None;
 }
 
+type Keyed<A extends unknown[],R>={
+  value:R;
+  unary:(id:string,...args:A)=>R;
+  binary:(id:string,...args:A)=>R;
+  guard:(id:string,...args:A)=>R;
+  branch:(id:string,...args:A)=>R;
+};
+type OneOf<T>={[K in keyof T]: Pick<T,K> & Partial<Record<Exclude<keyof T,K>,never>>}[keyof T];
+
+export function fixed<F extends (...args: never[]) => unknown>(value:ReturnType<F>){
+  return keyed<Parameters<F>,ReturnType<F>>({value});
+}
+
+// One closure shape for every receiver, with separate call sites for
+// unary/binary methods and their guarded counterparts.
+export function keyed<A extends unknown[],R>(cases:OneOf<Keyed<A,R>>){
+  const {binary,unary,branch,guard,value}=cases;
+  return (id:string)=>(...args:A)=>binary ? binary(id,...args) : unary ? unary(id,...args) :
+    branch ? branch(id,...args) : guard ? guard(id,...args) : value!;
+}
+
+// Numeric discriminants, booleans and strings cannot alias in a Map.
 export function matchTable<F extends (...args: never[]) => readonly unknown[], T extends ReturnType<F> = ReturnType<F>>(
-  data:Record<string,T>, tests:[string,Parameters<F>[0]|boolean,T][]=[],message?:string,
+  data:Record<string,T>, tests:[string|string[],Parameters<F>[0]|boolean,T][]=[],message?:string,
 ){
   const tables=new Map(Object.entries(data));
   return function(id:string){
     const base=tables.get(id)??tables.get("_");
     const rows=[...(base??[])];
     const lookup=new Map<Parameters<F>[0]|boolean,T>();
-    for(const [key,k,v] of tests)if(key===id)lookup.set(k,[...v] as T);
+    for(const [key,k,v] of tests)if(key===id||Array.isArray(key)&&key.includes(id))lookup.set(k,[...v] as T);
     return (a:Parameters<F>[0],e=false)=>{
       const hit=lookup.get(a)??lookup.get(e);
       if(!hit&&!base)unreachable(message);

@@ -1,3 +1,4 @@
+import {optionalMatch} from "./record-optional-match";
 import {NameTable} from "./record-names";
 import {OrdinalMethods} from "./record-ordinal";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
@@ -148,9 +149,10 @@ function member(scope:RecordScope,g:CatalogProjection,c:Catalog,macro:Macro,row:
       if(out!=="&'static[char]")throw SyntaxError("unsupported modifier table");
       return method("cases","$static<[char]>",body[0]==="match"?table(characters):"{ _: "+characters(body)+" }");
     case "suggest":case "default":case "info":
-      if(out!==(decl.kind==="suggest"?"Option<Self>":decl.result)||body.join("")!=="None")
+      if(out!==(decl.kind==="suggest"?"Option<Self>":decl.result))
         throw SyntaxError("unsupported optional result in "+h.name);
-      return method("fixed",out,"null");
+      if(body.join("")==="None")return method(decl.kind==="suggest"?"opt":"fixed",out,"None");
+      return optionalMatch(c,g,decl,ids,params,body,out);
     case "pairs":
       if(out!=="&'static[("+g.n.Value+",Option<Symbol>)]")throw SyntaxError("expected static paired slice");
       return method("cases","$static<[["+g.n.Value+", Option<Symbol>]]>",table(expr=>{
@@ -271,7 +273,16 @@ function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:Catal
   const withItems=c.entries.length>0;
   const checks=p.functions.length||c.entries.some(e=>e.filters.length)?catalogFilters(scope,g,c,p.functions):undefined;
   const original=[n.Arch,n.Value,n.Info];
-  const imports=new Set(["Symbol",...original,...(withItems?["fmt"]:[]),...(checks?.uses??[])]);
+  const typed=p.impls[0].body.includes(g.size.name);
+  if(typed){
+    const size=scope.find([g.size.name]);
+    if(!size||size.name!==g.size.name||size.owner!==slice.owner||!g.info.convertible)
+      throw SyntaxError("missing tuple conversion or size type");
+    original.splice(1,0,g.size.name);
+    if(!scope.prelude("Into")&&scope.find(["Into"])?.external!=="core::convert::Into")
+      throw SyntaxError("unverified Into binding");
+  }
+  const imports=new Set(["Symbol",...original,...(typed&&!scope.prelude("Into")?["Into"]:[]),...(withItems?["fmt"]:[]),...(checks?.uses??[])]);
   for(const u of p.uses){
     if(u.glob||u.vis||u.path.at(-1)!==u.local||!imports.delete(u.local))
       throw SyntaxError("unverified catalogue import "+u.local);
@@ -289,29 +300,38 @@ function render(p:NonNullable<ReturnType<typeof plan>>,scope:RecordScope,g:Catal
   }
   const classes=implementation(scope,g,c,slice,p.impls[0],true);
   const extra=new OrdinalMethods(scope,c,[n.name,n.category,n.validate,...[...g.item.methods.values()].map(d=>d.id)]);
-  const writer=new NameTable(scope,p.local,c);
+  const writer=new NameTable(scope,p.local,c,n.Arch,g.arches);
   const methods=withItems?implementation(scope,g,c,slice,p.impls[1],false,extra,writer,checks?.dispatch):undefined;
   if(p.local&&!writer.id)throw SyntaxError("unused name macro");
-  const additional=extra.methods.length?", {\n"+indent(extra.methods.join("\n"))+"\n}":"";
+  const methodsBody="{\n"+indent(extra.methods.join("\n"))+"\n}";
+  const additional=extra.methods.length?", "+(writer.calls.length?"$impl":methodsBody):"";
+  for(const id of writer.calls){
+    if(!extra.names.has(id))throw SyntaxError("missing ordinal method "+id);
+  }
   const flag=[...g.bucket.methods.values()].some(d=>d.params.slice(0,d.arities.get(c.tag)??0).some(p=>p.type==="bool"));
   const compat=[...(withItems?["fmt"]:[]),"$static","Option","char","Symbol",...(flag||checks?["bool"]:[]),...(checks?.compat??[])];
-  const parent=[...original,first.id,"Self","fixed","cases",slice.name,second.id,...(withItems?["write_name"]:[]),...(checks?.factory?["filter"]:[])];
+  const parent=[...original,first.id,"Self","opt",...(classes.includes(": fixed<")?["fixed"]:[]),
+    ...(typed?["keyed"]:[]),"cases",slice.name,second.id,...(withItems?["write_name"]:[]),...(checks?.factory?["filter"]:[])];
   if(additional||writer.id||writer.uses.length)parent.push("Reg");
-  compat.push(...writer.uses);
+  for(const id of writer.uses)if(!compat.includes(id))compat.push(id);
   for(const [k,v] of writer.tags)extra.ordinals.set(k,v);
-  if(additional)compat.push("u32","Some","None");
+  if(additional)compat.push("u32");
+  if((additional||typed)&&!compat.includes("Some"))compat.push("Some");
+  if(!compat.includes("None"))compat.push("None");
   const names=withItems?c.classes.map(typeName):[];
-  const bound=[...compat,...parent,"Map","Object","Record",...names,c.bucket,c.item,...(writer.id?[writer.id]:[]),
+  const bound=[...compat,...parent,"Map","Object","Record",...(typed?["from","Error","BigInt"]:[]),...names,c.bucket,c.item,...(writer.id?[writer.id]:[]),
     ...(checks?[n.Model,n.Target,...checks.locals,...checks.values]:[])];
   if(new Set(bound).size!==bound.length)throw SyntaxError("conflicting catalogue names");
   const keys=names.length?"["+names.join(", ")+"]":list(c.classes);
   const lines=[...p.header,'import { '+compat.join(", ")+' } from "@rc2ts/compat";',
     'import { '+parent.join(", ")+' } from ".";',...(checks?[checks.types]:[]),"",
     ...first.comments,...Array.from(first.notes.values()).flat(),...p.impls[0].comments,
+    ...(typed?["const { from } = "+n.Info+";"]:[]),
     ...(names.length?["const "+names.map(id=>id+" = "+JSON.stringify(id)).join(", ")+";"]:[]),
     "export const "+c.bucket+" = "+first.id+"("+JSON.stringify(c.tag)+", "+JSON.stringify(c.bucket)+", "+keys+", "+classes+");","",
     ...(checks?.lines??[]),...second.comments,...(p.impls[1]?.comments??[]),
-    ...(extra.ordinals.size?[extra.tags()]:[]),
+    ...(extra.ordinals.size?[extra.tags()]:[]),...extra.tables,
+    ...(writer.calls.length?["const $impl = "+methodsBody+";"]:[]),
     "export const "+c.item+" = "+second.id+"("+c.bucket+", "+entries(second,c)+(methods?", "+methods:"")+(checks?.rules?", "+checks.rules:additional?", undefined":"")+additional+");",
     ...p.footer];
   return lines.join("\n")+"\n";

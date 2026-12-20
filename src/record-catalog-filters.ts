@@ -249,7 +249,9 @@ export function catalogFilters(scope:RecordScope,g:FilterContext,c:Catalog,items
   const routes=keys.map(id=>"case "+JSON.stringify(id)+": return "+id+"(a, m, f, t, c);");
   if(complex&&["Error","id","a","m","f","t","c"].some(k=>filters.has(k)||helpers.has(k)))
     throw SyntaxError("conflicting filter dispatch name");
-  const dispatch=complex?(fallible?"chain":"guard")+"(id, a, m, f, t, c) {\n"+
+  const mode=fallible?"chain":signatures.every(s=>s.expr[0]==="match")?"select":
+    signatures.some(s=>s.helper&&s.positions.length>1)?"check":"guard";
+  const dispatch=complex?mode+"(id, a, m, f, t, c) {\n"+
     "    switch (id) {\n"+indent(indent(routes.join("\n")))+"\n        default: throw Error(id);\n    }\n}":undefined;
   const pairs=keys.map(id=>"["+JSON.stringify(id)+", "+id+"],");
   const rules=complex?undefined:"new Map([\n"+indent(pairs.join("\n"))+"\n])";

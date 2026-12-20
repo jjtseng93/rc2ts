@@ -30,6 +30,8 @@ export function choiceRows({keys,named,arch,variants,params,body,value,panic}:Ch
   const arms=matchRows(body,pair?6:2);
   if(!arms||!pair&&body[1]!=="self")throw SyntaxError("expected a class match");
   const groups=new Map<string,Table>();
+  // One Rust OR pattern can guard a whole slice shared by several keys.
+  const alternatives=new Map<Row,string[]>(),shared=new Map<string,string[]>();
   function variant(id:string){
     if(!variants.has(id))throw SyntaxError("unknown "+arch+" variant "+id);
     return arch+"."+id;
@@ -48,6 +50,10 @@ export function choiceRows({keys,named,arch,variants,params,body,value,panic}:Ch
       const end=groupEnd(expr,start);
       if(expr[end]!=="else"||expr[end+1]!=="{"||groupEnd(expr,end+1)!==expr.length)
         throw SyntaxError("incomplete choice in "+key);
+      const labels=alternatives.get(expr)??[];
+      labels.push(named?key:JSON.stringify(key));
+      alternatives.set(expr,labels);
+      shared.set(key,labels);
       group.cases.set(check,value(expr.slice(start+1,end-1)));
       group.otherwise=value(expr.slice(end+2,-1));
     }else if(test)group.cases.set(test,value(expr));
@@ -91,7 +97,10 @@ export function choiceRows({keys,named,arch,variants,params,body,value,panic}:Ch
       if(group.otherwise===undefined)throw SyntaxError("missing fallback for "+id);
       defaults.push((named?"["+id+"]":key)+": "+group.otherwise+",");
     }
-    for(const [test,result] of group.cases)tests.push("["+key+", "+test+", "+result+"],");
+    const labels=shared.get(id);
+    if(labels&&labels[0]!==key)continue;
+    const label=labels&&labels.length>1?"["+labels.join(", ")+"]":key;
+    for(const [test,result] of group.cases)tests.push("["+label+", "+test+", "+result+"],");
   }
   const base=defaults.length?"{\n"+indent(defaults.join("\n"))+"\n}":"{}";
   const overrides=tests.length?", [\n"+indent(tests.join("\n"))+"\n]":"";

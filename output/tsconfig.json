@@ -1736,6 +1736,13 @@
       "./rustc_feature/src/removed.ts": [
         "rustc_feature/@Feature.to_nonzero"
       ],
+      "./rustc_target/src/asm/aarch64.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/asm/@catalog.InlineAsmReg",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/asm/arm.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -1842,6 +1849,13 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/asm/wasm.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/asm/@catalog.InlineAsmReg",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/asm/x86.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -4282,6 +4296,7 @@
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
       "./rustc_structures/src/native_lib_kind.ts",
+      "./rustc_target/src/asm/aarch64.ts",
       "./rustc_target/src/asm/arm.ts",
       "./rustc_target/src/asm/avr.ts",
       "./rustc_target/src/asm/bpf.ts",
@@ -4298,6 +4313,7 @@
       "./rustc_target/src/asm/sparc.ts",
       "./rustc_target/src/asm/spirv.ts",
       "./rustc_target/src/asm/wasm.ts",
+      "./rustc_target/src/asm/x86.ts",
       "./rustc_target/src/asm/xtensa.ts",
       "./rustc_target/src/spec/base/aix.ts",
       "./rustc_target/src/spec/base/android.ts",

@@ -420,6 +420,8 @@ bun tests/native-audit.ts output/rustc_codegen_llvm/src/builder.partial.ts tests
 
 加入新的重疊規則時，先展開來源中的每個區域巨集，把每個分支的回呼引數依序記下。再透過具體值和外層列舉各跑一次翻譯結果，逐一比對清單。不能把清單轉成集合，因為重複次數和順序都影響呼叫者。若 `write!` 的前綴寫入失敗，測試也要確認後面的名稱沒有寫出。
 
+執行 `bun test tests/records-modifiers.test.ts` 可核對 AArch64 缺號後的索引、x86 各種寬度的拼字、別名和修飾字建議。巢狀 `match` 的 `Some` 綁定必須與原始分支一致。把元組轉成結構前，要先核對 `From` 的來源、型別、欄位和順序。`None` 不應與零長度或數字標籤零混淆。另以 `tests/records-catalog-aot.ts` 檢查所有已翻譯的架構同時載入與執行時的輸出。
+
 檢查修飾字時要分開比較 `name()`、可解析的別名及 `emit` 實際寫出的字串。例如 AVR 的 `X` 和 `r27r26` 指向同一對暫存器，`name()` 是 `r27r26`，但輸出可能是 `X`、`XH` 或 `XL`。未指定修飾字、無關的 Unicode 純量和名稱回退也要覆蓋。型別大小用 `bigint` 測試，包含零、超過 JS 安全整數範圍、最大 `u64`、乘積溢位和沒有固定大小的向量。
 
 [組合測試](tests/records-catalog-aot.ts)會在同一個程式中載入多個架構，依次透過具體值和外層列舉呼叫方法。單獨測試一個架構時，Bun 有時能確認方法的來源，載入另一個架構以後就無法判定。修改共用方法、回傳型別或鍵值表時，請同時比較組合測試的 JIT、Native AOT 輸出和 `--explain=json`。

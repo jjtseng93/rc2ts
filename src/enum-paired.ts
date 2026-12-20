@@ -90,7 +90,8 @@ function method(scope:RecordScope,owner:Enum,target:Enum|undefined,id:string,row
   // the receiver to its tuple. Never test a whole tuple against a string.
   if(!other&&branches.length===2&&!branches[1].binding&&
      branches[0].value==="Some("+field+")"&&branches[1].value==="None"){
-    return id+"(self: "+owner.name+"): "+out+" {\n    return "+branches[1].test+" ? None : Some(self[1]);\n}";
+    return id+"(self: "+owner.name+"): "+out+" {\n    if ("+branches[1].test+") return None;\n"+
+      "    const [, "+field+"] = self;\n    return Some("+field+");\n}";
   }
   const tests=branches.map(({test,value})=>test+" ? "+value+" :");
   const statements="const [self, "+field+'] = Array.isArray(value) ? value : [value];\n'+

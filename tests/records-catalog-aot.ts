@@ -157,3 +157,54 @@ for(const f of [new Set<string>(),new Set(["thumb-mode"]),new Set(["thumb-mode",
  console.log(counts.join(","));
 }
 for(const m of [null,"e","f"])ARM.values.get("q3")!.variant.emit(out,Arch.Arm,m);
+import {AArch64InlineAsmReg as AA,AArch64InlineAsmRegClass as AAC,target_reserves_x18} from "../output/rustc_target/src/asm/aarch64";
+for(const a of [Arch.AArch64,Arch.Arm64EC])for(const features of [new Set<string>(),new Set(["reserve-x18"])]){
+  const map=AAC.regclass_map();
+  AA.fill_reg_map(a,cpu.options.relocation_model,features,cpu,map);
+  const counts:number[]=[];
+  for(const c of map.keys())counts.push(map.get(c)!.size);
+  console.log(target_reserves_x18(cpu,features),counts.join(","));
+}
+for(const c of AAC.values.values()){
+  const v=c.variant, a=Arch.AArch64;
+  console.log(c.name(),v.valid_modifiers(a,true).join(""),v.supported_types(a,false).length,v.supported_types(a,true).length);
+  const def=v.default_modifier(a);
+  if(def)console.log(def.modifier,def.result,String(def.size));
+  for(const t of ["I8","I16","I32","F64","I128","SveVecF16",["VecI8",32n]] as InlineAsmType[]){
+    const info=v.suggest_modifier(a,t);
+    if(info)console.log(info.modifier,info.result,String(info.size));
+  }
+}
+for(const id of ["x0","x20","x30","v0","v31","ffr","p3"]){
+  const r=AA.values.get(id)!;
+  console.log(r.reg_index(),r.vreg_index());
+  r.variant.emit(out,Arch.AArch64,null);
+  r.emit(out,Arch.AArch64,"🍎");
+}
+import {X86InlineAsmReg as X,X86InlineAsmRegClass as XC86} from "../output/rustc_target/src/asm/x86";
+for(const a of [Arch.X86,Arch.X86_64]){
+  const map=XC86.regclass_map(),model=cpu.options.relocation_model;
+  X.fill_reg_map(a,model,features,cpu,map);
+  const counts:number[]=[];
+  for(const c of map.keys())counts.push(map.get(c)!.size);
+  console.log(counts.join(","));
+  for(const key of ["ax","ah","si","r10","r9b","xmm8","ymm7","zmm29","k2"]){
+    const r=X.values.get(key)!, peers:string[]=[];
+    r.overlapping_regs(v=>{peers.push(v.name());});
+    console.log(r.variant.validate(a,model,features,cpu,false).ok,peers.join("/"));
+    r.variant.emit(out,a,null);
+  }
+  for(const c of XC86.values.values()){
+    const v=c.variant;
+    console.log(v.name(),v.valid_modifiers(a,false).join(""),v.supported_types(a,false).length);
+    const def=v.default_modifier(a);
+    if(def)console.log(def.modifier,def.result,String(def.size));
+    for(const t of ["I8","I16","I32","F64","I128","SveVecF16",["VecI8",32n]] as InlineAsmType[]){
+      const info=v.suggest_modifier(a,t);
+      if(info)console.log(info.modifier,info.result,String(info.size));
+      const other=v.suggest_class(a,t);
+      if(other)console.log(other.name());
+    }
+  }
+}
+for(const m of ["x","l","e","h","r"])X.values.get("ax")!.emit(out,Arch.X86_64,m);

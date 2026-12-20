@@ -24,25 +24,44 @@ function pairedType(scope:RecordScope,name:string){
     return "["+tag+", u64]";
   });
   const ts="export type "+name+" =\n    "+rows.join(" |\n    ")+";";
-  return {name,source,ts,cases};
+  const partialEq=scope.source().items.get(name)!.attrs.some(a=>a[0]==="derive"&&a.includes("PartialEq"));
+  return {name,source,ts,cases,partialEq};
 }
 
 function information(scope:RecordScope,n:Capture){
   const decl=scope.source().items.get(n.Info);
   const fields=decl&&structure(decl);
   if(!decl||!fields||!metadata(decl.attrs)||decl.vis!=="pub")throw SyntaxError("missing description "+n.Info);
-  let size:string|undefined;
+  const sizes:string[]=[];
   const rows=[...fields.values()].map(({name,type,vis,initial})=>{
     if(initial||vis!=="pub")throw SyntaxError("invalid description field "+name);
     const t=type.join("");
     if(t==="char")return name+": char";
     if(t==="&'staticstr")return name+": $static<str>";
-    if(type.length!==1||size)throw SyntaxError("unknown description type "+t);
-    size=typeName(t);
-    return name+": "+size;
+    if(type.length!==1||sizes.length)throw SyntaxError("unknown description type "+t);
+    sizes.push(typeName(t));
+    return name+": "+sizes[0];
   });
+  const [size]=sizes;
   if(!size)throw SyntaxError("missing description unit");
-  return {source:decl.row.join(" "),ts:"export interface "+n.Info+" {\n"+indent(rows.join(",\n"))+"\n}",size,fields};
+  const source=[decl.row.join(" ")],ts=["export interface "+n.Info+" {\n"+indent(rows.join(",\n"))+"\n}"];
+  const [a,b,c]=fields.keys();
+  const conversions=scope.source().implementations.filter(d=>metadata(d.attrs)&&shape(d.row.slice(d.start),`
+    impl From<(char, &'static str, @size)> for @type {
+      fn from((@a, @b, @c): (char, &'static str, @size)) -> Self {
+        Self { @a, @b, @c }
+      }
+    }`,{size,type:n.Info,a,b,c}));
+  const convertible=conversions.length===1&&fields.size===3&&scope.prelude("From")&&
+    fields.get(a)?.type.join("")==="char"&&fields.get(b)?.type.join("")==="&'staticstr"&&fields.get(c)?.type.join("")===size;
+  if(convertible){
+    const tuple=[a,b,c].join(", ");
+    source.push(conversions[0].row.join(" "));
+    ts.push("export const "+n.Info+" = {\n"+
+      "    from(["+tuple+"]: [char, $static<str>, "+size+"]): "+n.Info+" {\n"+
+      "        return { "+tuple+" };\n    }\n};");
+  }
+  return {source:source.join("\n"),ts:ts.join("\n\n"),size,fields,convertible};
 }
 
 function dependencies(ctx:RecordIndex,scope:RecordScope,n:Capture){
@@ -122,7 +141,7 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
     return {name:typeName(v.name),docs:[]};
   });
   const helpers=["Reg","Unit","Item","Self","Kind","Row","Classes","from","map","Variant","table","write",
-    "Make","Methods","cases","fixed","write_name","Emit","filter","Filter","Run","Impl","Parameters","item","tag","Tag","FxIndexSet",
+    "Make","Methods","cases","fixed","keyed","opt","write_name","Emit","filter","Filter","Run","Impl","Parameters","item","tag","Tag","FxIndexSet",
     "Map","Set","Object","Array","Record","Pick","BigInt","Error","ReturnType","unreachable","rustc_span","rustc_data_structures",
     "str","bool","char","u64","Result","Option","None","Some","Symbol","Ok","OkValue","Err","fmt","Cow"];
   const ids=[first.name,second.name,slice.name,n.Value,n.Outer,n.OuterClass,n.Info,info.size,n.Arch,n.Model,n.Target];
@@ -157,7 +176,7 @@ function projection(ctx:RecordIndex,first:Macro,second:Macro,slice:Macro){
   ].join("\n\n")+"\n";
   const key="catalog."+n.Outer;
   checkSimilarity(parent.id+"::@"+key,source,ts);
-  return {source,ts,n,g,info,item,bucket,value,size,key,arches:new Set(choices.map(c=>c.name)),target:deps.spec,schema:deps.schema};
+  return {source,ts,n,g,info,item,bucket,value,size,key,arches:new Set(choices.map(c=>c.name)),target:deps.spec,schema:deps.schema,valueMethods,sizeMethods};
 }
 
 const groups=new WeakMap<RecordScope,Map<string,ReturnType<typeof projection>>>();

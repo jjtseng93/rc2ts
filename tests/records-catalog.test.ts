@@ -8,10 +8,12 @@ import {catalogInput,catalogRules,pairedSlice} from "../src/record-catalog";
 import {catalogFilters} from "../src/record-catalog-filters";
 import {RecordSchema,type Definition} from "../src/record-schema";
 import {NameTable} from "../src/record-names";
-import {structure,type Variant} from "../src/record-fields";
+import {OrdinalMethods} from "../src/record-ordinal";
+import {optionalMatch} from "../src/record-optional-match";
+import {structure,variants,type Variant} from "../src/record-fields";
 import {pairedMethods} from "../src/enum-paired";
 import {methodRows} from "../src/record-repetitions";
-import {dispatch} from "../src/record-delegates";
+import {dispatch,enumBody} from "../src/record-delegates";
 import {declaration,type RecordScope} from "../src/record-index";
 import {groupEnd,rustTokens} from "../src/rust";
 import {similarity} from "../src/similarity";
@@ -22,6 +24,8 @@ import {AvrInlineAsmReg as AVR,AvrInlineAsmRegClass as AVRC} from "../output/rus
 import {Arch as CpuArch,RelocModel,RustcAbi} from "../output/rustc_target/src/spec";
 import {PowerPCInlineAsmReg as PPC,PowerPCInlineAsmRegClass as PPCC,is_spe} from "../output/rustc_target/src/asm/powerpc";
 import {ArmInlineAsmReg as ARM,ArmInlineAsmRegClass as ARMC} from "../output/rustc_target/src/asm/arm";
+import {AArch64InlineAsmReg as AA,AArch64InlineAsmRegClass as AAC} from "../output/rustc_target/src/asm/aarch64";
+import {X86InlineAsmReg as X,X86InlineAsmRegClass as XC86} from "../output/rustc_target/src/asm/x86";
 import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
 import {Msp430InlineAsmReg as P, Msp430InlineAsmRegClass as PC} from "../output/rustc_target/src/asm/msp430";
 import {CSKYInlineAsmReg as C, CSKYInlineAsmRegClass as CC} from "../output/rustc_target/src/asm/csky";
@@ -47,7 +51,8 @@ const samples=[
   ["bpf",Arch.Bpf,BC,B],["hexagon",Arch.Hexagon,HC,H],["s390x",Arch.S390x,ZC,Z],
   ["mips",Arch.Mips64,IC,I],["loongarch",Arch.LoongArch32,LC,L],
   ["riscv",Arch.RiscV64,RC,RV],["xtensa",Arch.Xtensa,XC,XT],["sparc",Arch.Sparc,SPC,SP],
-  ["avr",Arch.Avr,AVRC,AVR],["arm",Arch.Arm,ARMC,ARM],["powerpc",Arch.PowerPC,PPCC,PPC]
+  ["avr",Arch.Avr,AVRC,AVR],["arm",Arch.Arm,ARMC,ARM],["powerpc",Arch.PowerPC,PPCC,PPC],
+  ["aarch64",Arch.AArch64,AAC,AA],["x86",Arch.X86_64,XC86,X]
 ] as const;
 
 function inputs(name:string){
@@ -112,7 +117,7 @@ test("the full register files retain every alias, error, extra class and inserti
       errors++;
     }
   }
-  expect([classes,entries,errors]).toEqual([67,1037,67]);
+  expect([classes,entries,errors]).toEqual([83,1243,74]);
   expect(aliases).toBeGreaterThan(entries);
 });
 
@@ -299,10 +304,21 @@ test("a single native call graph exercises all catalogues with zero causes",()=>
       "11,32,16,32,16,8,16,8,4","6,32,16,32,16,8,16,8,4","11,32,16,32,16,8,16,8,4",
       "🦀 q3","🦀 d","🦀 6","🦀 d","🦀 7",""
     ].join("\n");
+    let jit:string|undefined;
     for(const cmd of [[process.execPath,entry],[probe]]){
       const result=Bun.spawnSync(cmd,{cwd:dir});
       expect(result.exitCode,result.stderr.toString()).toBe(0);
-      expect(result.stdout.toString()).toBe(expected);
+      const output=result.stdout.toString();
+      expect(output.slice(0,expected.length)).toBe(expected);
+      const modifiers=output.slice(expected.length);
+      expect(modifiers).toStartWith("false 29,32,16,16,1\ntrue 28,32,16,16,1\nfalse 24,16,16,0,0\ntrue 23,16,16,0,0\n");
+      expect(modifiers).toContain("vreg bhsdqvz 22 32\n");
+      expect(modifiers).toContain("z z0 Scalable\n");
+      expect(modifiers).toContain("5,4,8,8,8,8,7,1,8,8,0\n");
+      expect(modifiers).toContain("13,3,13,16,16,32,7,1,8,8,8\n");
+      expect(modifiers).toContain("reg lxer 6\nr rax FixedBytes,8\nreg_byte\nx ax FixedBytes,2\ne eax FixedBytes,4\n");
+      if(jit!==undefined)expect(output).toBe(jit);
+      else jit=output;
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);
@@ -467,9 +483,15 @@ test("guarded tables preserve false, numeric zero, wildcard results and diagnost
   expect(row(0,false)).toEqual([]);
   expect(row(1,false)).toEqual(["無"]);
   expect(row(1,true)).toEqual(["🍎"]);
+  const shared=matchTable<Query>({_:["🌳"]},[[["first","second"],true,["相同","🌸"]]]);
+  for(const id of ["first","second"]){
+    expect(shared(id)(0,true)).toEqual(["相同","🌸"]);
+    expect(shared(id)(0,false)).toEqual(["🌳"]);
+  }
+  expect(shared("third")(0,true)).toEqual(["🌳"]);
   expect(table("u")(1,true)).toEqual(["🦀"]);
   expect(()=>matchTable<Query>({},[],"錯誤")("empty")(0)).toThrow("錯誤");
-  expect(fixed<()=>number>(0)()()).toBe(0);
+  expect(fixed<()=>number>(0)("v")()).toBe(0);
 });
 
 test("Target dereferences and Option variants control all PowerPC filters",()=>{
@@ -604,4 +626,80 @@ test("direct catalogue calls check signatures, target fields, guards, OR pattern
       expect(()=>change("is_spe ( target )","is_spe ( _arch )")).toThrow("unknown predicate");
     }
   }
+});
+
+function spellings(name:string){
+  const {scope,source,entry}=inputs(name);
+  const d=scope.source().implementations.find(d=>d.row[d.start+1]===source.item)!;
+  const members=methodRows(d.row.slice(d.start+3,-1)),fn=members.get("emit")!;
+  const body=fn.slice(fn.indexOf("{")+1,-1);
+  const arch=name==="x86"?"arch":"_arch",args=["out",arch,"modifier"];
+  const params=["out: fmt.Write",arch+": InlineAsmArch","modifier: Option<char>"];
+  const render=(input:string[])=>new NameTable(scope,undefined,source,entry.Arch,new Set(["X86","X86_64"]))
+    .render(input,args,"name","emit",params);
+  return {scope,source,members,render,body};
+}
+
+test("range formatters verify the array bound, architecture, fallback, capture and Unicode",()=>{
+  const {render,body}=spellings("x86");
+  const replace=(a:string,b:string)=>render(body.map(t=>t===a?b:t));
+  expect(replace("'a'","'🍎'")).toContain('["🍎", "b", "c", "d"]');
+  expect(replace('"e{root}x"','"前{root}🦀"')).toContain('write(out, "前{root}🦀", root)');
+  expect(()=>replace("X86_64","X86")).toThrow("invalid modifier default");
+  expect(()=>replace("dx","si")).toThrow("index out of bounds");
+  expect(()=>replace("ax","cx")).toThrow("index out of bounds");
+  expect(()=>replace("xmm0","ymm0")).toThrow("prefix and offset");
+  expect(()=>replace("'l'","'x'")).toThrow("modifier key");
+  expect(()=>replace("'d'","'超長'")).toThrow("character");
+  expect(()=>replace('"e{root}x"','"{other}"')).toThrow("capture");
+  expect(()=>replace("unreachable","other")).toThrow();
+  expect(()=>replace("r15","missing")).toThrow("unknown ordinal");
+});
+
+test("optional ordinal tables use explicit payloads and verify variant and method identities",()=>{
+  const {scope,source,members,body,render}=spellings("aarch64");
+  const table=members.get("reg_index")!,range=members.get("vreg_index")!;
+  function add(id:string,row:string[]){
+    const state=new OrdinalMethods(scope,source,[]);
+    if(!state.add(id,row))throw SyntaxError("invalid ordinal method");
+    return state;
+  }
+  expect(add("reg_index",table.map(v=>v==="20"?"42":v)).tables[0]).toContain("x20: 42");
+  expect(add("vreg_index",range).ordinals.get("v0")).toBe(29);
+  for(const [key,value] of [["x20","x18"],["x0","x19"],["20","4294967296"],["None","Some"],[source.item,"Other"]]){
+    expect(()=>add("reg_index",table.map(v=>v===key?value:v))).toThrow();
+  }
+  expect(()=>add("vreg_index",range.map(v=>v==="v31"?"x30":v))).toThrow("range");
+  expect(render(body.map(t=>t==="'v'"?"'🌐'":t))).toContain('modifier ?? "🌐"');
+  expect(()=>render(body.map(t=>t==="32"?"4294967296":t))).toThrow("capture");
+  expect(()=>render(body.map(t=>t==='"{prefix}{index}"'?'"{index}{prefix}"':t))).toThrow("capture");
+});
+
+test("nested guards reject differently bound sizes, conversion payloads and unreachable cases",()=>{
+  const {owner,source,scope,entry:n}=inputs("x86");
+  const value={name:n.Value,cases:variants(enumBody(owner,n.Value).body)};
+  const size={name:"InlineAsmSize",cases:variants(enumBody(owner,"InlineAsmSize").body),partialEq:true};
+  const group={n,info:{convertible:true},size,valueMethods:pairedMethods(owner,value,size),
+    sizeMethods:pairedMethods(owner,size),arches:new Set(["X86","X86_64"])};
+  const methods=dispatch(owner,n,true).methods;
+  const block=scope.source().implementations.find(d=>d.row[d.start+1]===source.bucket)!;
+  const bodies=methodRows(block.row.slice(block.start+3,-1));
+  function render(kind:"suggest"|"info",key:string,replacement:string,ctx=group){
+    const decl=methods.get(kind)!,fn=bodies.get(decl.id)!;
+    const body=fn.slice(fn.indexOf("{")+1,-1);
+    expect(body).toContain(key);
+    const ids=kind==="suggest"?["_arch","ty"]:["arch","ty"];
+    const params=[ids[0]+": InlineAsmArch","ty: InlineAsmType"];
+    return optionalMatch(source,ctx,decl,ids,params,body.map(v=>v===key?replacement:v),kind==="suggest"?"Option<Self>":decl.result);
+  }
+  expect(render("info",'"eax"','"結果🍊"')).toContain('"結果🍊"');
+  expect(render("info","64","0x40_u64")).toContain("case 0x40n");
+  for(const [key,value] of [["size","is_integer"],["arch","other"],["into","into_iter"],["Self","Other"],
+    ["64","32"],["X86_64","unknown"],["FixedBytes","Scalable"],["2","18446744073709551616"]]){
+    expect(()=>render("info",key,value)).toThrow();
+  }
+  expect(()=>render("info","ty","ty",{...group,info:{convertible:false}})).toThrow("unresolved");
+  expect(()=>render("suggest","reg_byte","unknown")).toThrow("suggested class");
+  expect(()=>render("suggest","==","!=")).toThrow("class guard");
+  expect(()=>render("suggest","ty","ty",{...group,size:{...size,partialEq:false}})).toThrow("class guard");
 });
