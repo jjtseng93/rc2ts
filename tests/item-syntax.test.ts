@@ -1,8 +1,8 @@
 import {similarity} from "../src/similarity";
 import {genericTuple,namedFields} from "../src/generic-tuple";
-import {readDirective,type Directives} from "../src/use";
+import {bootstrapUse,readDirective,type Directives,type ResolveUse} from "../src/use";
 import {expect,test} from "bun:test";
-import {rustTokens} from "../src/rust";
+import {hostCfg,rustTokens} from "../src/rust";
 import {Groups} from "../src/source-groups";
 import {functionHeader,parameter,parts} from "../src/item-syntax";
 import {scalarSignature} from "../src/scalar-block";
@@ -205,4 +205,55 @@ test("generic bindings are scoped and unresolved bounds, fields and values are r
     "pub fn f<T,U>(out:&mut T,val:U){*out=val;}", "pub struct Empty<T>{ value:bool }",
     "pub struct R<'a,T>{ x:&'b T }", "pub struct R<'a,T>{ x:T }"
   ])expect(()=>translate(row)).toThrow();
+});
+
+test("metadata stays inert, while active procedural and ABI attributes cannot silently disappear",()=>{
+  const source=`#![feature(rustc_private)]
+    #[doc="指引📒\u2028globalThis.unexpected()"]
+    #[allow(unused_parens,clippy::type_complexity,reason="測試")]
+    #[cfg_attr(all(), inline(always), must_use="🦀")]
+    pub fn select_result<T>(preferred: bool, primary: T, alternate: T) -> T {
+      if preferred { primary } else { alternate }
+    }`;
+  const ts=translate(source);
+  expect(similarity(source,ts)).toBeGreaterThanOrEqual(0.6);
+  expect(ts).toContain('// #[doc="指引📒\\u{2028}globalThis.unexpected()"]');
+  expect(ts).toContain('clippy::type_complexity,reason="測試"');
+  expect(ts).toContain("// #[inline(always)]");
+  expect(ts).toContain('// #[must_use="🦀"]');
+  const output=new Bun.Transpiler({loader:"ts"}).transformSync(ts);
+  expect(output).not.toContain("unexpected");
+  expect(output).toContain("select_result");
+  expect(translate('#[rustfmt::skip] pub struct Info { #[doc(hidden)] #[allow(dead_code)] value:u32 }')).toContain("// #[doc(hidden)]");
+  for(const attr of ["test","should_panic","track_caller","instrument","tracing::instrument","unsafe(no_mangle)",
+                    'doc=include_str!("file")',"allow(not a lint)","inline(maybe)"]){
+    for(const name of ["pub fn read() -> bool { true }","fn main(){ let a = [1,2]; }"])
+      expect(()=>translate("#["+attr+"] "+name)).toThrow(/屬性|測試|呼叫/);
+  }
+  expect(()=>translate("#[instrument] use crate::Types;")).toThrow("instrument");
+  expect(()=>translate("#![cfg_attr(true,no_std)] pub fn read()->bool{true}")).toThrow("crate 屬性");
+});
+
+test("structured programs evaluate cfg before reading fields and attached attributes",()=>{
+  const input=`#![feature(rustc_private)]
+    #[cfg_attr(target_arch="aarch64",doc="ARM🍋")]
+    struct Point {
+      #[cfg(target_arch="aarch64")] value:i32,
+      #[cfg(not(target_arch="aarch64"))] value:u32,
+    }
+    #[cfg(any())] #[instrument] fn inactive() { missing!() }
+    #[inline(never)] fn main(){
+      let point = Point { value: 5 };
+      println!("🦀 {}",point.value);
+    }`;
+  for(const arch of ["arm64","x64"]){
+    const resolver:ResolveUse=Object.assign((...args:Parameters<ResolveUse>)=>bootstrapUse(...args),{cfg:hostCfg(arch)});
+    const ts=translate(input,"example.ts",resolver);
+    expect(ts).toContain("value: "+(arch==="arm64"?"i32":"u32"));
+    expect(ts.includes("ARM🍋")).toBe(arch==="arm64");
+    expect(ts).not.toContain("inactive");
+    expect(ts).toContain("// #[inline(never)]");
+    expect(()=>translate(input.replace("cfg(any())","cfg(all())"),"example.ts",resolver)).toThrow("instrument");
+    expect(()=>translate("#![cfg(false)] "+input,"example.ts",resolver)).toThrow("cfg 未啟用");
+  }
 });

@@ -620,6 +620,7 @@ export class SourceProgram extends SourceItems{
   run(){
     let firstFunction:number|undefined;
     for(const item of this.items){
+      if(item.notes.length)this.outputs.push(item.notes.join("\n"));
       const start=this.outputs.length;
       if(item.kind==="fn"){
         firstFunction??=this.outputs.length;

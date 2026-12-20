@@ -1,4 +1,5 @@
 import {recordModule} from "./record-modules";
+import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
 import {instantiateFields,parameterBlock,type RecordInstance} from "./generic-functions";
 import {functionHeader,genericBindings,parametersAt} from "./item-syntax";
@@ -1867,8 +1868,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // Helper attributes belong to the derive on this item. Preserve their
   // spelling without treating their arguments as runtime expressions.
   function helperComment(start:number) {
-    return "// "+tokens.slice(start,pos).join("").replace(/\r\n?|\n/g,"\n// ")
-      .replaceAll("\u2028","\\u{2028}").replaceAll("\u2029","\\u{2029}");
+    return attributeComment(tokens.slice(start,pos));
+  }
+  function metadata(start:number,member=false){
+    const end=groupEnd(tokens,start+1);
+    if(!metadataAttribute(tokens.slice(start+2,end-1),member?"member":"item"))return;
+    for(let i=start;i<end;i++)erasedPositions.add(i);
+    pos=end;
+    return helperComment(start);
   }
 
   // The lexer has already delimited this Rust string. Preserve its spelling
@@ -1880,6 +1887,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   function memberHelper(itemDerives:readonly string[]) {
     const start=pos;
+    const attr=metadata(start,true);
+    if(attr)return attr;
     sequence("#","[");
     const helper=ident();
     const owner=itemDerives.find(name=>resolveUse.isDerive?.(name,nested,helper));
@@ -5242,8 +5251,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const itemDerives:string[]=[];
     while (take("#")) {
+      if(peek()==="!"&&tokens[pos+1]==="[")
+        throw attributeError(tokens.slice(pos+2,groupEnd(tokens,pos+1)-1),true);
       expect("[");
-      if (take("inline")) { expect("]"); docs.push("// #[inline]"); continue; }
+      const attr=metadata(pos-2);
+      if(attr){
+        docs.push(attr,...comments(""));
+        continue;
+      }
       if (peek()!=="derive" && itemDerives.length) {
         const start=pos-2;
         const helper=ident();
@@ -5268,6 +5283,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         docs.push(helperComment(start));
         continue;
       }
+      if(peek()!=="derive")throw attributeError(tokens.slice(pos,groupEnd(tokens,pos-1)-1));
       expect("derive");
       expect("(");
       const traits: string[] = [];

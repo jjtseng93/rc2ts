@@ -5,8 +5,8 @@ import {SourceProgram} from "./source-program";
 import { resolve } from "node:path";
 import type { ResolveUse } from "./use";
 import { modulePath } from "./modules";
-import { hostCfg, importHeader, rustTokens } from "./rust";
-import { translateItems } from "./items";
+import { configuredItems, hostCfg, importHeader, rustTokens } from "./rust";
+import { InactiveCfgError, translateItems } from "./items";
 
 // Keep comments before the top-level declaration they interrupt, so that
 // "pub // ... \n const" still has adjacent pub and const tokens. Nested groups
@@ -51,8 +51,14 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     t==="args"||t==="trait"||t==="<"||t==="|"||t==="||"||t==="struct"||t==="enum"||t==="["||t==="is_char_boundary"||
     t==="&"&&tokens[i-1]==="="||t==="("&&(tokens[i-1]==="let"||tokens[i-1]==="="))){
     const groups=new Groups(source);
-    if(tokens.includes("args"))dispatch.resolveArgumentCalls(groups,source);
-    if(structuredProgram(groups))return new SourceProgram(groups,dispatch,resolveUse?.binaryRoot!==false).run();
+    if(tokens.includes("#")&&(tokens.includes("cfg")||tokens.includes("cfg_attr"))){
+      const configured=configuredItems(groups.flat(),resolveUse?.cfg??hostCfg());
+      if(configured.inactive)throw new InactiveCfgError();
+      groups.regroup(configured.tokens);
+    }
+    const main=groups.root.some((t,i)=>t==="fn"&&groups.root[i+1]==="main");
+    if(main&&tokens.includes("args"))dispatch.resolveArgumentCalls(groups,source);
+    if(main&&structuredProgram(groups))return new SourceProgram(groups,dispatch,resolveUse?.binaryRoot!==false).run();
     if(dispatch.readers.size){
       source=groups.render(groups.root);
       offsets.length=0;

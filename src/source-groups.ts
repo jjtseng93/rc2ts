@@ -59,6 +59,40 @@ export class Groups {
     }
     return out;
   }
+  // Apply the same cfg pass as the module reader without turning tokens
+  // back into source text. Re-lexing spaced tokens would lose adjacency
+  // in compound operators and could change the spelling of literals.
+  flat(){
+    const out:string[]=[];
+    const walk=(list:string[])=>{
+      for(const t of list){
+        const body=this.nodes.get(t);
+        if(!body){out.push(t);continue;}
+        out.push(t[0]);
+        walk(body);
+        out.push(t[0]==="("?")":t[0]==="["?"]":"}");
+      }
+    };
+    walk(this.root);
+    return out;
+  }
+  regroup(tokens:string[]){
+    this.nodes.clear();
+    let i=0;
+    const read=(end?:string):string[]=>{
+      const out:string[]=[];
+      while(i<tokens.length){
+        const t=tokens[i++];
+        if(t===end)return out;
+        if([")","]","}"].includes(t))throw SyntaxError("unexpected "+t);
+        if(["(","[","{"].includes(t))out.push(this.add(t,read(t==="("?")":t==="["?"]":"}")));
+        else out.push(t);
+      }
+      if(end)throw SyntaxError("missing "+end);
+      return out;
+    };
+    this.root=read();
+  }
   body(id:string){
     const list=this.nodes.get(id);
     if(!list)throw SyntaxError("expected group");
@@ -168,7 +202,7 @@ export class RecordLayouts {
     }
     for(const attr of attrs){
       const [kind,group]=this.g.body(attr);
-      if(kind==="derive")def.copy=this.g.body(group).includes("Copy");
+      if(kind==="derive")def.copy ||= this.g.body(group).includes("Copy");
       else if(kind==="repr"){
         let c=false,align=0,pack=0,int:IntRepr|undefined;
         for(const [option,value] of split(this.g.body(group))){

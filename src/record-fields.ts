@@ -1,3 +1,4 @@
+import {metadataAttribute} from "./item-attributes";
 import {parts,type Row} from "./item-syntax";
 import {attributes,type Declaration} from "./record-index";
 import {groupEnd,identifierName,identifierToken,tsName} from "./rust";
@@ -33,7 +34,7 @@ export function recordFields(body:Row){
   const fields=new Map<string,Field>();
   for(const part of parts(body)){
     const {attrs,end}=attributes(part);
-    for(const attr of attrs)if(!["doc","allow","expect","serde","rustc_lint_opt_deny_field_access"].includes(attr[0]))
+    for(const attr of attrs)if(!metadataAttribute(attr,"member")&&!["serde","rustc_lint_opt_deny_field_access"].includes(attr[0]))
       throw SyntaxError("unsupported record field attribute "+attr[0]);
     const {scope:vis,end:i}=visibility(part,end);
     const name=memberName(part[i]);
@@ -56,7 +57,7 @@ export function variants(body:Row){
   const result=new Map<string,Variant>();
   for(const entry of parts(body)){
     const {attrs,end}=attributes(entry);
-    for(const attr of attrs)if(!["doc","allow","default","serde","deprecated"].includes(attr[0]))
+    for(const attr of attrs)if(!metadataAttribute(attr,"member")&&!["default","serde"].includes(attr[0]))
       throw SyntaxError("unsupported variant attribute "+attr[0]);
     const name=memberName(entry[end]);
     if(result.has(name))throw SyntaxError("duplicate variant "+name);

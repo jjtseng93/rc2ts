@@ -1,4 +1,5 @@
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
+import {attributeComment,metadataAttribute} from "./item-attributes";
 import {RecordCode,indent,type Expression} from "./record-code";
 import {attributes,type RecordScope} from "./record-index";
 import {memberName,pathAt} from "./record-fields";
@@ -31,7 +32,8 @@ export function recordItems(input:Row){
   for(let i=0;i<input.length;){
     if(input[i].startsWith("//")){comments.push(input[i++]);continue;}
     const {attrs,end}=attributes(input,i);
-    if(attrs.some(a=>!["allow","warn","deny","expect","doc","inline","must_use","cold"].includes(a[0])))return;
+    if(attrs.some(a=>!metadataAttribute(a)))return;
+    for(const attr of attrs)comments.push(attributeComment(["#","[",...attr,"]"]));
     const access=visibility(input,end);
     const start=access.end;
     if(input[start]==="use"&&!access.scope){

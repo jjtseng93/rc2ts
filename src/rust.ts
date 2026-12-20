@@ -1,4 +1,5 @@
 import { openSync, readSync, closeSync } from "node:fs";
+import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 // Shared lexer for import discovery and the item translator. A raw string or
 // nested comment must never create a module or change a delimiter's depth.
 export function rustTokens(source: string, keepComments: boolean | "docs" = false, offsets?: number[]): string[] {
@@ -214,14 +215,7 @@ export function importHeader(tokens:string[],flags:ReadonlySet<string>):string[]
     if (attrs===null) return tokens;
     for (let j=0;j<attrs.length;) {
       const after=groupEnd(attrs,j+1);
-      const [name,...args]=attrs.slice(j+2,after-1);
-      if (name==="feature" || name==="register_tool") {
-        if (!/^\( \w+(?: , \w+)*(?: ,)? \)$/.test(args.join(" "))) return tokens;
-      } else if (name==="recursion_limit") {
-        if (args.length!==2 || args[0]!=="=" || !/^"\d+"$/.test(args[1])) return tokens;
-      } else if (name==="rustc_diagnostic_item") {
-        if (args.length!==2 || args[0]!=="=" || !/^"\w+"$/.test(args[1])) return tokens;
-      } else if (!["allow","deny","warn","expect","forbid","doc"].includes(name)) return tokens;
+      if (!metadataAttribute(attrs.slice(j+2,after-1),"crate")) return tokens;
       j=after;
     }
     prefix.push(...tokens.slice(i,end).filter(t=>t.startsWith("//")));
@@ -441,10 +435,23 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
       while (i < end) out.push(tokens[i++]);
       continue;
     }
-    if (!discovery && tokens[i]==="#" && tokens[i+1]==="!" && tokens[i+2]==="[" &&
-        ["allow","warn","deny","forbid","expect","doc"].includes(tokens[i+3])) {
-      i=groupEnd(tokens,i+2);
-      continue;
+    if (!discovery && tokens[i]==="#" && tokens[i+1]==="!" && tokens[i+2]==="[" && tokens[i+3]!=="cfg") {
+      const end=groupEnd(tokens,i+2);
+      const body=tokens.slice(i+3,end-1).filter(t=>!t.startsWith("//"));
+      const ordinary=["allow","warn","deny","forbid","expect","doc"].includes(body[0]);
+      if(ordinary&&metadataAttribute(body,"crate")){i=end;continue;}
+      if(removed&&!braces&&out.every(t=>t.startsWith("//"))){
+        const attrs=attribute(body,flags);
+        if(attrs===null){removed.add(0);return [];}
+        let j=0;
+        while(j<attrs.length){
+          const after=groupEnd(attrs,j+1);
+          if(!metadataAttribute(attrs.slice(j+2,after-1),"crate"))break;
+          out.push(attributeComment(["#","!",...attrs.slice(j+1,after)]));
+          j=after;
+        }
+        if(j===attrs.length){i=end;continue;}
+      }
     }
     if (tokens[i] === "#" && tokens[i+1] === "!" && tokens[i+2] === "[" && tokens[i+3] === "cfg" && !braces) {
       const end = groupEnd(tokens,i+2);
@@ -500,6 +507,8 @@ function configureAt(tokens:string[],flags:ReadonlySet<string>,discovery:boolean
         if (attrs[k]?.startsWith("//")) { k++; continue; }
         const end=groupEnd(attrs,k+1);
         const macro = ["prelude_import","macro_use","macro_export","rustc_builtin_macro","proc_macro_derive","proc_macro","proc_macro_attribute"].includes(attrs[k+2]);
+        if (removed && !discovery && !["path","macro_use","prelude_import"].includes(attrs[k+2]) &&
+            !metadataAttribute(attrs.slice(k+2,end-1))) throw attributeError(attrs.slice(k+2,end-1));
         const declaration = tokens[j] === "impl" && attrs.slice(k,end).includes("trait");
         const recordDerive=["derive","derive_const"].includes(attrs[k+2]) && attrs[k+3]==="(" &&
           (tokens[j]==="struct" || tokens[j]==="enum");

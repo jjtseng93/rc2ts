@@ -1,6 +1,7 @@
 import {visibility,type Visibility} from "./use";
 import {Groups,RecordLayouts} from "./source-groups";
-import {identifierToken,identifierName,tsName} from "./rust";
+import {identifierToken,identifierName,rustTokens,tsName} from "./rust";
+import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 
 import {close,parts,parametersAt,functionHeader,type Row} from "./item-syntax";
 export {close,parts,type Row} from "./item-syntax";
@@ -9,6 +10,7 @@ export function ident(token:string){
   return tsName(identifierName(token));
 }
 export class Item {
+  notes:string[]=[];
   vis:Visibility="";
   params:Row[]=[];
   generics:Row[]=[];
@@ -41,15 +43,30 @@ export class SourceItems extends RecordLayouts {
   }
   read(row:Row,parent?:Item){
     const out:Item[]=[];
-    let attrs:Row=[];
+    let attrs:Row=[],notes:Row=[];
+    const annotation=(group:string)=>rustTokens(this.g.render(this.g.body(group)));
     for(let i=0;i<row.length;){
       const access=visibility(row,i,this.g);
       i=access.end;
       const kind=row[i++];
+      if(kind.startsWith("//")){notes.push(kind);continue;}
       if(kind===";")continue;
       if(access.scope&&!["pub","crate","self","in crate","in self"].includes(access.scope))
         throw SyntaxError("限制可見性需要來源模組索引");
-      if(kind==="#"){attrs.push(row[i++]);continue;}
+      if(kind==="#"){
+        const inner=row[i]==="!";
+        if(inner)i++;
+        const group=row[i++];
+        if(!group?.startsWith("["))throw SyntaxError("預期屬性");
+        const attr=annotation(group);
+        if(metadataAttribute(attr,inner?"crate":"item")){
+          if(inner&&(out.length||parent))throw attributeError(attr,true);
+          notes.push(attributeComment([inner?"#!":"#","[",...attr,"]"]));
+        }else if(!inner&&["repr","derive"].includes(attr[0]))attrs.push(group);
+        else throw attributeError(attr,inner);
+        continue;
+      }
+      if(attrs.length&&kind!=="struct"&&kind!=="enum")throw attributeError(annotation(attrs[0]));
       if(kind==="use"){
         if(!["std","core"].includes(row[i])||row[i+2]!=="mem")throw SyntaxError("unsupported import");
         i+=5;
@@ -81,6 +98,8 @@ export class SourceItems extends RecordLayouts {
       }
       const body=row[i++];
       const item=new Item(kind,name,body===";"?[]:this.g.body(body));
+      item.notes=notes;
+      notes=[];
       item.vis=access.scope;
       item.generics=gen;
       item.args=args;
@@ -99,9 +118,24 @@ export class SourceItems extends RecordLayouts {
         else this.impls.push(item);
       }else{
         this.records.set(name,item);
+        for(const id of attrs){
+          const [attr,group,...rest]=this.g.body(id);
+          if(!group?.startsWith("(")||rest.length)throw attributeError(annotation(id));
+          if(attr==="derive"&&parts(this.g.body(group)).some(p=>p.length!==1||
+              !["Clone","Copy","Debug","Default","Eq","Hash","Ord","PartialEq","PartialOrd"].includes(p[0])))
+            throw SyntaxError("不支援的 derive");
+          if(attr==="repr"&&kind==="enum"&&gen.length)throw attributeError(annotation(id));
+        }
         if(kind==="struct"){
           const fields=parts(item.body).map(field=>{
-            const {scope,end}=visibility(field,0,this.g);
+            let i=0;
+            while(field[i]==="#"){
+              const attr=annotation(field[i+1]);
+              if(!metadataAttribute(attr,"member"))throw attributeError(attr);
+              item.notes.push(attributeComment(["#","[",...attr,"]"]));
+              i+=2;
+            }
+            const {scope,end}=visibility(field,i,this.g);
             if(scope&&!["pub","crate","self","in crate","in self"].includes(scope))
               throw SyntaxError("限制可見性需要來源模組索引");
             return field.slice(end);
