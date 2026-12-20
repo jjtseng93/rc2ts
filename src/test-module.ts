@@ -1,0 +1,170 @@
+// A unit-test module is executable when invoked directly. Importing it must
+// have no side effects. Only verified Rust bindings may become TS imports.
+import {attributeComment,metadataAttribute} from "./item-attributes";
+import {functionHeader,parameter,parts,type Row} from "./item-syntax";
+import {typedIntegerText} from "./package-constants";
+import {indent,stringToken} from "./record-code";
+import {typeName} from "./record-fields";
+import {attributes,type RecordIndex} from "./record-index";
+import {groupEnd,identifierToken} from "./rust";
+import {textHeader,textScalars} from "./scalar-text";
+import {readDirective,type Directives,type ResolveUse,type Use} from "./use";
+
+type Assertion={name:string;args:Row[];comments:Row};
+type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
+
+function readTests(tokens:Row){
+  const directives:Directives={uses:[],modules:[]},tests:Suite[]=[],header:Row=[];
+  let comments:Row=[];
+  const macros=new Set<string>();
+  for(let i=0;i<tokens.length;){
+    if(tokens[i].startsWith("//")){comments.push(tokens[i++]);continue;}
+    if(tokens[i]==="use"){
+      i=readDirective(tokens,i,directives);
+      header.push(...comments);comments=[];
+      continue;
+    }
+    const {attrs,end}=attributes(tokens,i);
+    if(attrs.filter(a=>a.length===1&&a[0]==="test").length!==1)return;
+    for(const a of attrs){
+      if(a.length===1&&a[0]==="test")continue;
+      if(!metadataAttribute(a))return;
+      comments.push(attributeComment(["#","[",...a,"]"]));
+    }
+    const fn=functionHeader(tokens,end);
+    if(!fn||fn.params.length||fn.generics.length||fn.predicates.length||fn.result.length||
+       tokens[fn.body]!=="{"||fn.name==="main"||typeName(fn.name)!==fn.name)return;
+    const last=groupEnd(tokens,fn.body)-1;
+    const suite:Suite={name:fn.name,comments,checks:[],footer:[]};
+    tests.push(suite);comments=[];
+    i=fn.body+1;
+    while(i<last){
+      if(tokens[i].startsWith("//")){comments.push(tokens[i++]);continue;}
+      const name=tokens[i];
+      if(!["assert","assert_eq"].includes(name)||tokens[i+1]!=="!"||tokens[i+2]!=="(")return;
+      const close=groupEnd(tokens,i+2);
+      const args=parts(tokens.slice(i+3,close-1),true);
+      if(args.length!==(name==="assert"?1:2)||args.some(t=>!t.length))return;
+      if(close!==last&&tokens[close]!==";")return;
+      macros.add(name);
+      suite.checks.push({name,args,comments});comments=[];
+      i=close+Number(close!==last);
+    }
+    if(!suite.checks.length)return;
+    suite.footer=comments;comments=[];
+    i=last+1;
+  }
+  if(!tests.length||directives.uses.some(u=>u.vis||u.extern||u.local==="_"))return;
+  return {header,footer:comments,tests,macros,uses:directives.uses};
+}
+
+type Value={code:string;type:string};
+type Call={params:string[];result:string;module:string;name:string};
+class TestExpressions {
+  readonly functions=new Map<string,Call>();
+  readonly used=new Set<Use>();
+
+  constructor(readonly index:RecordIndex,readonly uses:Use[],readonly reserved:Set<string>){}
+
+  function(id:string){
+    const cached=this.functions.get(id);
+    if(cached)return cached;
+    const {scope}=this.index,b=scope.find([id]);
+    if(!b||b.kind!=="fn"||!b.owner.local||b.owner===scope||this.reserved.has(id)||typeName(id)!==id)
+      throw SyntaxError("unresolved test function "+id);
+    const u=this.uses.find(u=>{
+      if(!u.glob&&u.local!==id)return false;
+      const target=scope.find(u.glob?[...u.path,id]:u.path);
+      return target?.owner===b.owner&&target.name===b.name;
+    });
+    if(!u)throw SyntaxError("missing test import "+id);
+    const decl=b.owner.source().items.get(b.name);
+    const fn=decl&&functionHeader(decl.row,decl.start);
+    if(!fn||fn.generics.length||fn.predicates.length||fn.result.length!==1||!textScalars.has(fn.result[0]))
+      throw SyntaxError("unsupported test function "+id);
+    const args=new Map<string,{type:string}>();
+    for(const row of fn.params){
+      const p=parameter(row);
+      if(!p||p.type.length!==1||!textScalars.has(p.type[0])||args.has(p.name))
+        throw SyntaxError("unsupported test parameter "+id);
+      args.set(p.name,{type:p.type[0]});
+    }
+    const result=fn.result[0],header="export "+textHeader(b.name,args,result);
+    if(!this.index.testExport(b.owner,b.name,header))throw SyntaxError("unverified test provider "+id);
+    const call={name:b.name,module:this.index.relative(b.owner),params:[...args.values()].map(a=>a.type),result};
+    this.used.add(u);this.functions.set(id,call);
+    return call;
+  }
+
+  expression(row:Row,expected?:string):Value{
+    const value=this.read(row,expected);
+    if(expected&&expected!==value.type)throw SyntaxError("expected "+expected+", found "+value.type);
+    return value;
+  }
+
+  read(row:Row,expected?:string):Value{
+    const [head,op]=row;
+    if(!head)throw SyntaxError("empty assertion operand");
+    if(head==="!")return {code:"!"+this.expression(row.slice(1),"bool").code,type:"bool"};
+    if(op==="("&&identifierToken(head)&&groupEnd(row,1)===row.length){
+      const fn=this.function(head),args=parts(row.slice(2,-1),true);
+      if(args.length!==fn.params.length)throw SyntaxError("incorrect test call arity "+head);
+      const inputs=args.map((a,i)=>this.expression(a,fn.params[i]).code);
+      return {code:head+"("+inputs.join(", ")+")",type:fn.result};
+    }
+    const literal=stringToken(head);
+    if(literal!==undefined&&(row.length===1||row.slice(1).join(" ")===". to_string ( )"))
+      return {code:JSON.stringify(literal),type:row.length===1?"&str":"String"};
+    if(row.length===1&&(head==="true"||head==="false"))return {code:head,type:"bool"};
+    const neg=head==="-",token=row[Number(neg)];
+    if(row.length===1+Number(neg)&&/^\d/.test(token)){
+      if(/^(\d[\d_]*(?:\.\d[\d_]*)?(?:[eE][+-]?[\d_]*\d[\d_]*)?)(?:f64)?$/.test(token)&&
+         /[.eE]|f64$/.test(token)){
+        const raw=token.replace(/f64$/,""),digits=raw.replaceAll("_","");
+        if(Number.isFinite(Number(digits))){
+          const text=/^0\d/.test(digits)||/_(?!\d)|\D_/.test(raw)?digits.replace(/^0+(?=\d)/,""):raw;
+          return {code:(neg?"-":"")+text,type:"f64"};
+        }
+      }
+      const ty=expected??token.match(/(?:usize|isize|[ui](?:8|16|32))$/)?.[0]??"i32";
+      const code=typedIntegerText(token,ty,neg);
+      if(code!==undefined)return {code,type:ty};
+    }
+    throw SyntaxError("unsupported test operand "+row.slice(0,5).join(" "));
+  }
+
+  assertion({name,args,comments}:Assertion){
+    const input=args.map(row=>this.expression(row));
+    if(name==="assert"&&input[0].type!=="bool")throw SyntaxError("expected a boolean assertion");
+    if(name==="assert_eq"&&input[0].type!==input[1].type&&
+        !input.every(x=>["&str","String"].includes(x.type)))throw SyntaxError("mismatched test operands");
+    return [...comments,name+"("+input.map(x=>x.code).join(", ")+");"];
+  }
+}
+
+export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
+  if(!resolver.cfg?.has("test")||!resolver.recordIndex||!tokens.includes("test"))return;
+  const p=readTests(tokens);
+  if(!p)return;
+  const names=new Set(["test",...p.macros,"ToString"]);
+  if(!resolver.standardPrelude?.([],[...names],p.uses.filter(u=>u.glob)))
+    throw SyntaxError("unverified test macro or ToString binding");
+  for(const test of p.tests){
+    if(names.has(test.name))throw SyntaxError("duplicate test name "+test.name);
+    names.add(test.name);
+  }
+  const ctx=new TestExpressions(resolver.recordIndex(),p.uses,names);
+  const tests=p.tests.map(test=>{
+    const checks=test.checks.flatMap(a=>ctx.assertion(a));
+    return [...test.comments,"export function "+test.name+"() {",indent([...checks,...test.footer].join("\n")),"}"].join("\n");
+  });
+  if(p.uses.some(u=>!ctx.used.has(u)))throw SyntaxError("unverified or unused test import");
+  const imports=new Map([[compat,[...p.macros]]]);
+  for(const [local,{module,name}] of ctx.functions){
+    if(!imports.has(module))imports.set(module,[]);
+    imports.get(module)!.push(local===name?name:name+" as "+local);
+  }
+  const lines=[...imports].map(([path,ids])=>"import { "+ids.join(", ")+" } from "+JSON.stringify(path)+";");
+  const run=indent(p.tests.map(t=>t.name+"();").join("\n"));
+  return [...p.header,...lines,"",tests.join("\n\n"),...p.footer,"","if (import.meta.main) {",run,"}",""].join("\n");
+}

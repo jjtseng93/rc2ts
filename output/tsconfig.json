@@ -311,6 +311,18 @@
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
       ],
+      "rustc_data_structures::thousands": [
+        "./rustc_data_structures/src/thousands/mod.ts"
+      ],
+      "rustc_data_structures::thousands::f64p1_with_underscores": [
+        "./rustc_data_structures/src/thousands/mod.ts"
+      ],
+      "rustc_data_structures::thousands::isize_with_underscores": [
+        "./rustc_data_structures/src/thousands/mod.ts"
+      ],
+      "rustc_data_structures::thousands::usize_with_underscores": [
+        "./rustc_data_structures/src/thousands/mod.ts"
+      ],
       "rustc_errors::codes::E0320": [
         "./rustc_errors/src/codes.E0320.const.d.ts"
       ],
@@ -4228,6 +4240,8 @@
       "./rustc_codegen_ssa/src/traits/intrinsic.ts",
       "./rustc_codegen_ssa/src/traits/type_.ts",
       "./rustc_codegen_ssa/src/traits/write.ts",
+      "./rustc_data_structures/src/thousands/mod.ts",
+      "./rustc_data_structures/src/thousands/tests.ts",
       "./rustc_feature/src/accepted.ts",
       "./rustc_feature/src/builtin_attrs.ts",
       "./rustc_feature/src/removed.ts",

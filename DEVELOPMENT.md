@@ -770,6 +770,8 @@ bun run rc2ts --arch=x64 --tests \
 
 `--tests` 讓測試專用模組使用 `cfg(test)` 和所在套件的開發依賴。一般模組仍使用原本的設定。整合測試各自擁有 crate 根。若同一來源由多個測試入口載入，翻譯器會列出候選入口，避免在同一份 TS 中混用不同的 `super`。用相對於 `compiler/` 的 `--test-entry` 指定優先入口，這個選項會自動啟用 `--tests`。指定套件的 lib.rs 可優先使用該套件的單元測試設定。
 
+若單元測試模組只包含可解析的匯入、無參數的 `#[test]` 函式和支援的斷言，可直接用 Bun 執行翻譯後的檔案。例如 `bun output/rustc_data_structures/src/thousands/tests.ts` 會依序執行上游的四個測試，成功時沒有輸出。用 `import` 載入時可以個別呼叫匯出的測試函式，不會自動跑整組測試。這個入口尚未支援 `#[ignore]`、`#[should_panic]` 或完整的 Rust 測試框架。
+
 可重複使用 `--feature=crate:name`。獨立範例也能使用稽核工具的 `--root`、`--edition`、`--extern`，或用 `--without-cfg=crate:flag` 測試條件分支。這些選項決定模組歸屬和名稱解析。整樹翻譯仍逐一嘗試所有 Rust 檔案，未支援的語法會列入錯誤。
 
 獨立入口可用 `--root=tools/demo.rs --feature=tools/demo.rs:master`。路徑相對於來源根目錄，必須符合已指定的入口。這會為該入口及其子模組設定 `cfg(feature = "master")`，同目錄的其他入口維持原設定。可重複指定多個 feature。`--compiler-targets` 依照上游 GCC 測試腳本，為 `alloc_system.rs` 和 `std_example.rs` 啟用 `master`。後者的 `std::arch::x86_64::*` 仍只在 x64 啟用。

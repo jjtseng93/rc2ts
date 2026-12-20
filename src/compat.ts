@@ -449,12 +449,23 @@ export class Chars {
   len(): usize { return this.bytes; }
   next_or(fallback: char): char { return this.next() ?? fallback; }
 
+  advance_bytes(index:usize): void {
+    const remaining=this.bytes-index;
+    if (!Number.isSafeInteger(index) || remaining<0 || index<0)
+      throw new RangeError("UTF-8 offset out of bounds");
+    if (this.bytes===this.text.length-this.offset) {
+      this.bytes=remaining;
+      this.offset+=index;
+      return;
+    }
+    while (this.len()>remaining) this.next();
+    if (this.len()!==remaining) throw new RangeError("Invalid UTF-8 boundary");
+  }
+
   as_str_from(index:usize): Str {
-    const cursor=this.clone(), remaining=this.bytes-index;
-    if (remaining<0 || index<0) throw new RangeError("UTF-8 offset out of bounds");
-    while (cursor.len()>remaining) cursor.next();
-    if (cursor.len()!==remaining) throw new RangeError("Invalid UTF-8 boundary");
-    return new Str(cursor.as_str(),remaining);
+    const cursor=this.clone();
+    cursor.advance_bytes(index);
+    return new Str(cursor.as_str(),cursor.len());
   }
 
   next(): char | null {
@@ -487,11 +498,63 @@ class Str {
   chars(): Chars {
     return new Chars(this.text,0,this.len());
   }
+
+  find(predicate:ReturnType<typeof is_digit>,expected=true):Option<usize> {
+    const it=this.chars(),bytes=it.len();
+    while(it.len()){
+      const offset=bytes-it.len();
+      if(predicate(it.next()!)===expected)return offset;
+    }
+    return None;
+  }
 }
 
 export function str(text: str, byteOffset: usize = 0): Str {
   if (byteOffset === 0) return new Str(text);
   return new Chars(text).as_str_from(byteOffset);
+}
+
+// Reuse one predicate body for every radix. Rust never calls it on empty input.
+export function is_digit(radix:u32) {
+  return (c:char):bool=>{
+    if(!Number.isInteger(radix)||radix<2||radix>36)throw RangeError("radix must lie in [2, 36]");
+    const n=c.charCodeAt(0);
+    if(c.length!==1)return false;
+    if(n>=48&&n<=57)return n-48<radix;
+    const lower=n|32;
+    return lower>=97&&lower<=122&&lower-87<radix;
+  };
+}
+
+// Rust String::insert uses byte positions. Slice JS strings only after
+// reaching an exact Unicode scalar boundary, including supplementary planes.
+export function insert(s:str,index:usize,c:char):str {
+  if(!c.isWellFormed()||c.length!==(c.codePointAt(0)!>0xffff?2:1))throw RangeError("invalid insertion");
+  const it=new Chars(s);
+  it.advance_bytes(index);
+  const at=it.utf16_offset();
+  return s.slice(0,at)+c+s.slice(at);
+}
+
+// A single checked integer capture or fixed-precision f64 capture.
+export function format(pattern:str,value:number):str {
+  const dot=pattern.indexOf(":.");
+  if(dot<0){
+    if(!Number.isSafeInteger(value))throw RangeError("integer outside the safe range");
+    return String(value);
+  }
+  const precision=Number(pattern.slice(dot+2,-1));
+  if(Number.isNaN(value))return "NaN";
+  const sign=value<0||Object.is(value,-0)?"-":"",x=Math.abs(value);
+  if(!Number.isFinite(x))return sign+"inf";
+  if(x>=1e21)return sign+BigInt(x).toString()+(precision?"."+"0".repeat(precision):"");
+  let digits=x.toFixed(precision);
+  // toFixed rounds an exact tie upwards. Multiplying by 2^p is exact.
+  // Since 5^p is 1 modulo 4, a remainder of 0.5 modulo 2 identifies
+  // precisely the ties whose lower decimal neighbour is even.
+  if((x*2**precision)%2===0.5)
+    digits=digits.slice(0,-1)+String.fromCharCode(digits.charCodeAt(digits.length-1)-1);
+  return sign+digits;
 }
 
 // Searching for an ASCII delimiter never needs a copy of the whole remaining
@@ -558,8 +621,8 @@ export function loop(body:()=>boolean|null):boolean {
   }
 }
 
-// Only None, unit variants of the same enum and strings reach this assertion.
-export function assert_eq(value: unknown, expected: null | number | string, message?: string): void {
+// Only None, unit variants of the same enum and scalar values reach this assertion.
+export function assert_eq(value: unknown, expected: null | number | string | boolean, message?: string): void {
   if (value !== expected) throw new Error(message??(expected===null?"assertion failed: expected None":"assertion failed: values differ"));
 }
 

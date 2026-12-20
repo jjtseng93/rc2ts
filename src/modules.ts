@@ -8,7 +8,7 @@ import {fileImportContexts,importKeyword,tokenImportContext,pathIdentifier,retai
 import {restrictedTupleConstructor,matchesReceiver,blanketImpl,constrainedBlanket,parameterBounds,projectionBounds,supertraitPaths,selfType,aliasReceiver,namedTraitImpl,hasStaticMethod,indexInherentFunctions,traitValues,type InherentFunctions} from "./associated-functions";
 import {factoryModule,renderFactories} from "./record-impl";
 import {enumImplStart} from "./enum-methods";
-import {declaration,recordDeclarations,type Declaration,type RecordScope} from "./record-index";
+import {declaration,recordDeclarations,testProviderTokens,type Declaration,type RecordScope} from "./record-index";
 import { cRecords } from "./c-records";
 import {constantTable,type ConstantTable} from "./constant-table";
 import { defaultFields, recordFactory } from "./record-defaults";
@@ -6763,6 +6763,16 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
+      testExport(dep,name,header){
+        if(!dep.local||dep.file===file||!scopeAt([]).crate.cfg.has("test"))return false;
+        const emitted=recordScope(locate(dep.file));
+        if(dep!==emitted){
+          const a=testProviderTokens(dep),b=testProviderTokens(emitted);
+          if(a.length!==b.length||a.some((t,i)=>t!==b[i]))return false;
+        }
+        const ts=load(dep.file);
+        return !!ts&&hasRuntimeExport(ts,name)&&recordHeader(ts,header);
+      },
       relative:(dep,key,directory)=>{
         if(directory){
           const path=modulePath(dest,join(dirname(target(dep.file)),"index.ts"));
@@ -8071,6 +8081,24 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if(crate)resolveItems.binaryRoot=crate.entry===resolve(file) &&
       (builds.has(crate.entry) || crate.target==="standalone" || (!crate.target && !!crate.binary));
     resolveItems.cfg = crate?.cfg ?? flags;
+    if(crate&&units.has(crate.entry))resolveItems.testChildUses=name=>{
+      const unit=units.get(crate.entry)!;
+      indexTarget(unit);
+      const parent=scopes.get(scopeKey(unit,resolve(file)));
+      const def=parent?.names.get(name);
+      if(!parent||!def||def.kind!=="fn"||def.owner!==parent)return false;
+      for(const mod of parent.modules){
+        const sub=parent.children.get(mod.name);
+        if(!sub||sub.file===parent.file)continue;
+        for(const use of sub.uses){
+          const local=use.glob?name:use.local;
+          if(!sub.references.has(local))continue;
+          const ref=lookup(sub,local,new Set());
+          if(ref?.def===def&&!ref.variant&&visible(ref,sub))return true;
+        }
+      }
+      return false;
+    };
     resolveItems.include = tokens => includes(resolve(file),tokens,resolveItems.cfg!,false);
     return resolveItems;
   }

@@ -31,6 +31,7 @@ export type RecordIndex={
   scope:RecordScope;
   env:ReadonlyMap<string,string>;
   load:(scope:RecordScope)=>string|undefined;
+  testExport:(scope:RecordScope,name:string,header:string)=>boolean;
   provide:(scope:RecordScope,key:string,ts:string,spec?:string,directory?:boolean)=>string;
   link:(scope:RecordScope,spec?:string)=>string;
   typeImport:(from:RecordScope,path:Row)=>string;
@@ -53,6 +54,22 @@ export function declaration(row:Row):Declaration{
   const {attrs,end}=attributes(row);
   const access=visibility(row,end);
   return {row,vis:access.scope,start:access.end,attrs};
+}
+
+// A unit test can see a different configuration of its parent from the
+// one emitted by the library build. Ignore out-of-line module declarations
+// only. Check the helpers the exported function calls as well as its body.
+export function testProviderTokens(scope:RecordScope){
+  const {tokens}=scope.source(),output:Row=[];
+  for(let i=0;i<tokens.length;){
+    const start=visibility(tokens,attributes(tokens,i).end).end;
+    if(tokens[start]==="mod"&&tokens[start+2]===";"){i=start+3;continue;}
+    const end=itemEnd(tokens,start);
+    if(end<=i)throw SyntaxError("invalid test provider");
+    for(let j=i;j<end;j++)output.push(tokens[j]);
+    i=end;
+  }
+  return output;
 }
 
 // Parse the configured source lazily, reusing the very same item boundaries

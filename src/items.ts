@@ -4,6 +4,8 @@ import {recordArray} from "./record-arrays";
 import {symbolTable} from "./symbol-tables";
 import {recordModule} from "./record-modules";
 import {catalogModule} from "./record-catalog-module";
+import {textFunctions} from "./scalar-text";
+import {testModule} from "./test-module";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
 import {instantiateFields,parameterBlock,type RecordInstance} from "./generic-functions";
@@ -146,6 +148,12 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   const {tokens:configured,inactive}=configuredItems(input,resolveUse.cfg ?? hostCfg());
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
+  if(!inactive){
+    const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
+    if(tests)return tests;
+    const text=textFunctions(tokens,resolveUse,resolveUse.compatPath??compatPath);
+    if(text)return text;
+  }
   if (tokens.includes("impl")) {
     const markers=resolveUse.markerTrait && markerPlan(tokens);
     if (markers) return resolveUse.markerTrait!(markers);

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 475／2,277 檔通過，其中 474 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 477／2,277 檔通過，其中 476 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 475 份（20.86%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 425 份包含 `rustc_target` 405 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份、`rustc_structures` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 477 份（20.95%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 427 份包含 `rustc_target` 405 份、`rustc_codegen_gcc` 11 份、`rustc_feature` 3 份、`rustc_middle` 3 份、`rustc_data_structures` 2 份、`rustc_structures` 1 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4635,6 +4635,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 架構條件、修飾字和實驗開關 | 2 | 472 |
 | 同一暫存器的特徵條件與 clobber 參數 | 2 | 474 |
 | 具名列舉的實例方法與多重分支 | 1 | 475 |
+| UTF-8 字串搜尋和插入、數字格式化、獨立單元測試 | 2 | 477 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -5867,3 +5868,17 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 
 - [ReversedGraph](compiler/rustc_data_structures/src/graph/reversed.rs) 的 `successors` 需要內層型別支援 `Predecessors`，反向也一樣。直接限制整個類別會要求兩個方向都可用，縮小原本能建構的範圍。在每個方法上限制 `this` 的幾種草稿約 38%～47%。以獨立的泛型函式表示實作約 52%，其最簡化的結構比較約 55%，仍須解決方法綁定。
 - [UnionFind](compiler/rustc_data_structures/src/union_find.rs) 的同名 `interface` 與 `class` 草稿約 63.5%，但它用到的 `Idx`、`IndexVec` 和 `IndexSlice` 片段分別只有約 39%、46%、24%。這些都是編譯器程式碼。還需要讓索引檢查、帶型別的索引建構及連續切片的表示符合 Rust 行為，不能略過這些片段，或把它們改列為標準庫。
+
+### UTF-8 字串處理與獨立單元測試
+
+**已解決**　[字串函式](src/scalar-text.ts)保留上游的條件式、迴圈、區域變數和函式呼叫。Rust 的 `String` 在這組函式中用 JS 字串表示。`find` 回傳相對於切片起點的位元組位置，`insert` 只接受有效 UTF-8 邊界和一個 Unicode 純量。ASCII 使用直接索引，非 ASCII 走與切片共用的游標。以單一字元判斷函式接收進位和預期真假值，避免把不同閉包傳給同一處 Native AOT 呼叫時出現 `many-functions`。
+
+`format!` 的數字捕捉先驗證參數與精度。固定小數位使用 Bun 的 `toFixed`，精確落在中點時依 Rust 的規則取偶數，保留負零。絕對值達 `1e21` 時改用 `BigInt` 取完整整數部分。整數只接受 JS 可精確表示的安全範圍。
+
+**已解決**　直接使用 `bun:test` 的試作在獨立 AOT 入口出現 1 個 `exposed-variable`，獨立執行時也缺少測試執行環境。[測試模組](src/test-module.ts)現在用 `import.meta.main` 保護入口。依照單元測試的 `cfg` 解析具名、別名和萬用匯入，只為確實被子模組引用的私有函式加上匯出。比對兩種配置下的實作與 TS 匯出簽名，避免測到另一個版本的函式。
+
+[千分位模組](output/rustc_data_structures/src/thousands/mod.ts)保留原來跳過負號、尋找第一個非數字和從右往左插入底線的步驟。[上游測試](output/rustc_data_structures/src/thousands/tests.ts)保留四個函式與 35 個斷言。[回歸測試](tests/records-format.test.ts)會改錯暫存副本中的期望值，確認直接執行失敗，單純匯入成功，另測中英文混排、組合字元和 emoji 的邊界。
+
+**待解決**　目前僅涵蓋單一數字捕捉與部分字串操作。測試入口支援無參數的斷言函式，遇到忽略、預期 panic、未驗證的型別或其他測試流程時保留診斷。
+
+**整樹驗證**　兩份原始相似度為 60.89% 和 80.32%，都沒有 AOT causes。ARM64 和 x64 目標設定的 477／2,277 份完整檔名、分數及 causes 相同，前一批 475 份的分數全部維持。1,779 份缺少語法或依賴，17 份低於門檻，4 份由 `cfg` 停用。原生 Bun 執行 1,110 項測試、54,527 個斷言全過。嚴格型別檢查通過 1,091 份檔案。14 組執行測試在 ARM64 和 QEMU x64 輸出一致。

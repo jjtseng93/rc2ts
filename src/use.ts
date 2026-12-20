@@ -62,6 +62,7 @@ export type Directives = {
 export type ResolveUse = {
   (items: Directives, after: string[], nested?: string[], block?: string[], hoisted?: string[]): string[];
   compatPath?:string;
+  testChildUses?:(name:string)=>boolean;
   cRuntimePath?:string;
   // Undefined for a standalone input without an indexed crate.
   binaryRoot?:boolean;
