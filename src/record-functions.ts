@@ -8,6 +8,7 @@ import {groupEnd,identifierToken,itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives,type Visibility} from "./use";
 import {entryClosure,matchStatement,equalityAssertion} from "./record-patterns";
 import {recordDeref} from "./record-deref";
+import {stringMacro,stringMacroCall,type StringMacro} from "./record-macros";
 
 export type FunctionItem={
   scope:RecordScope;
@@ -86,6 +87,7 @@ export function recordItems(input:Row){
 export class RecordFunctions extends RecordCode{
   functions=new Map<string,FunctionItem>();
   constants=new Map<string,Local>();
+  macros=new Map<string,StringMacro>();
   methods=new Map<Definition,Map<string,FunctionItem>>();
   private plainCalls=new Set<string>();
   private receiverPlace(place:Local,name:string,method=false){
@@ -169,6 +171,7 @@ export class RecordFunctions extends RecordCode{
   }
   emit(fn:FunctionItem,method:boolean|"class"=false,infer=false,arrow=false){
     this.locals=new Map(this.constants);
+    this.macros=new Map();
     this.plainCalls=new Set(fn.body.filter((_,i,row)=>row[i+1]==="("&&row[i-1]!=="::"&&row[i-1]!=="."));
     if(fn.receiver){
       if(method!=="class")throw SyntaxError("expected class receiver");
@@ -198,14 +201,20 @@ export class RecordFunctions extends RecordCode{
       if(i===start&&row[i]?.startsWith("//")){
         lines.push(row[i]);start++;continue;
       }
+      if(i===start&&row[i]==="macro_rules"&&row[i+1]==="!"&&row[i+3]==="{"){
+        const end=groupEnd(row,i+3);
+        lines.push(stringMacro(this,row.slice(i,end)));
+        start=end;i=end-1;continue;
+      }
       if(i===start&&row[i]==="if"){
         const open=row.indexOf("{",i+1),end=groupEnd(row,open);
         if(row[end]!=="else"){
           const test=this.condition(row.slice(i+1,open));
-          const outer=this.locals;
+          const outer=this.locals,macros=this.macros;
           this.locals=new Map(outer);
+          this.macros=new Map(macros);
           const branch=this.body(row.slice(open+1,end-1));
-          this.locals=outer;
+          this.locals=outer;this.macros=macros;
           lines.push("if ("+test+") {\n"+indent(branch)+"\n}");
           start=end;i=end-1;continue;
         }
@@ -237,7 +246,8 @@ export class RecordFunctions extends RecordCode{
     if(row[0]==="let"){
       const mutable=row[1]==="mut",start=mutable?2:1;
       const key=memberName(row[start]),id=tsName(key),eq=row.indexOf("=");
-      if(this.locals.has(key)||this.functions.has(key)&&this.plainCalls.has(key)||eq<start+1||eq>start+1&&row[start+1]!==":")
+      if(this.locals.has(key)||this.macros.has(key)||this.functions.has(key)&&this.plainCalls.has(key)||
+          eq<start+1||eq>start+1&&row[start+1]!==":")
         throw SyntaxError("unsupported local binding "+key);
       const annotation=row.slice(start+2,eq),rhs=row.slice(eq+1);
       if(annotation.join("")==="&[_]"&&rhs[0]==="match")return this.sliceMatch(rhs,key,mutable);
@@ -281,6 +291,11 @@ export class RecordFunctions extends RecordCode{
     }
     if(identifierToken(row[0])&&row.at(-1)===")")return this.expr(row,ref("void")).code+";";
     throw SyntaxError("unsupported record statement "+row.slice(0,6).join(" "));
+  }
+  macro(path:Row,input:Row,expected?:Ref):Expression{
+    const local=path.length===1&&this.macros.get(path[0]);
+    if(local)return stringMacroCall(local,input);
+    return super.macro(path,input,expected);
   }
   private extendValues(row:Row,local:Local){
     const map=underlying(local.type),vector=map.name==="BTreeMap"&&underlying(map.args[1]);

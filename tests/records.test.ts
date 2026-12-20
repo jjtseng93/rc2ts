@@ -528,3 +528,61 @@ test("ordered map construction, borrowed string conversion and vector clones kee
   expect(out.length).toBe(many.length);
   expect(out.at(-1)).toBe(149999);
 });
+
+test("string macros preserve literal captures, UTF-8 comments and expression evaluation boundaries",async()=>{
+  await indexed("mod builder;",{builder:""},async(m,path)=>{
+    const file=path("builder"),ctx=m.resolver(file,m.target(file),()=>undefined,true).recordIndex!();
+    const emit=(body:string)=>{
+      const code=new RecordFunctions(new RecordSchema(),ctx.scope,ctx.env);
+      return code.body(rustTokens(body,true));
+    };
+    const source=`macro_rules! captions {
+      ($lang:literal) => { &[
+        // 國際化🌈
+        concat!($lang, "：早安"), concat!("👋", $lang),
+      ] };
+    }
+    let names=captions!("中文");
+    let second=captions!(r#"原文"#);`;
+    const result=emit(source);
+    expect(result).toContain("const captions = (lang: str) => [");
+    expect(result).toContain('// 國際化🌈\n    concat(lang, "：早安")');
+    expect(result).toContain('const names = captions("中文")');
+    expect(result).toContain('const second = captions("原文")');
+    expect(()=>emit(source.replace('!("中文")','!(fetch())'))).toThrow("string literals");
+    expect(()=>emit(source.replace('!("中文")','!("中文",)'))).toThrow("count");
+    expect(()=>emit(source.replaceAll("concat!","renamed!"))).toThrow("concat!");
+    expect(()=>emit(source.replace("($lang:literal)","($lang:expr)"))).toThrow("macro pattern");
+    const repeat=`macro_rules! words {
+        ($($text:expr),+) => {{
+            let joined=&[$(concat!("✍️", $text)),+];
+            joined
+        }};
+    }
+    let test=words!("甲","乙");`;
+    expect(emit(repeat)).toContain('text.map($item => concat("✍️", $item))');
+    expect(()=>emit(repeat.replace('"乙"','side_effect()'))).toThrow("string literals");
+    expect(()=>emit(repeat.replace(",$text",",$unknown").replace(", $text",", $unknown"))).toThrow("capture");
+    expect(()=>emit(repeat.replace('"甲","乙"',""))).toThrow("count");
+  });
+});
+
+test("Wasm and L4Re reuse local string builders with independent linker arguments",async()=>{
+  const dir=join(import.meta.dir,"../output/rustc_target/src/spec");
+  const {LinkerFlavor:F,Cc}=await import(join(dir,"mod.Target.ts"));
+  const {target:wasi2}=await import(join(dir,"targets/wasm32_wasip2.ts"));
+  const {target:wasi3}=await import(join(dir,"targets/wasm32_wasip3.ts"));
+  const {opts:linux}=await import(join(dir,"base/linux_wasm.ts"));
+  const {opts:l4re}=await import(join(dir,"base/l4re.ts"));
+  const plain=["-z","stack-size=1048576","--stack-first","--no-demangle"];
+  expect(wasi2().options.pre_link_args.get(F.WasmLld(Cc.No))).toEqual(plain);
+  const latest=wasi3();
+  expect(latest.llvm_target).toBe("wasm32-wasip3");
+  expect(latest.options.pre_link_args.get(F.WasmLld(Cc.No))).toEqual([...plain,
+    "--cooperative-threading","--export-if-defined=__wasm_task_hook"]);
+  expect(latest.options.pre_link_args.get(F.WasmLld(Cc.Yes))).toEqual(plain.map(v=>"-Wl,"+v));
+  expect(linux().pre_link_args.get(F.WasmLld(Cc.Yes))).toContain("-Wl,--allow-undefined");
+  const flags=l4re();
+  expect(flags.pre_link_args.get(F.Unix(Cc.No))).toEqual(["-nostdlib","-dynamic-linker=rom/libld-l4.so"]);
+  expect(flags.late_link_args.get(F.Unix(Cc.Yes))).toEqual(["-Wl,-lc","-Wl,-lgcc_eh"]);
+});

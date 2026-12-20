@@ -455,6 +455,9 @@
       "rustc_target/spec/targets/riscv64gc_unknown_linux_gnu": [
         "./rustc_target/src/spec/targets/riscv64gc_unknown_linux_gnu.ts"
       ],
+      "rustc_target/spec/targets/wasm32_wasip2": [
+        "./rustc_target/src/spec/targets/wasm32_wasip2.ts"
+      ],
       "rustc_target/spec/targets/x86_64_unknown_linux_gnu": [
         "./rustc_target/src/spec/targets/x86_64_unknown_linux_gnu.ts"
       ],
@@ -1639,6 +1642,12 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/base/l4re.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/base/linux_gnu.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -1652,6 +1661,12 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/base/linux_ohos.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/base/linux_wasm.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -1748,6 +1763,12 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/base/vxworks.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/base/wasm.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -1896,6 +1917,12 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/aarch64_unknown_illumos.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/aarch64_unknown_l4re_uclibc.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -3241,6 +3268,72 @@
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
         "rustc_target/spec/@Target"
       ],
+      "./rustc_target/src/spec/targets/wasm32_none_component.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm32_unknown_emscripten.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm32_unknown_unknown.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm32_wali_linux_musl.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm32_wasip1_threads.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm32_wasip1.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm32_wasip2.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm32_wasip3.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm32v1_none.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm64_unknown_emscripten.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/wasm64_unknown_unknown.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/spec/targets/x86_64_fortanix_unknown_sgx.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -3344,6 +3437,12 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/spec/targets/x86_64_unknown_illumos.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/spec/targets/x86_64_unknown_l4re_uclibc.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -3558,10 +3657,12 @@
       "./rustc_target/src/spec/base/hurd.ts",
       "./rustc_target/src/spec/base/hyperlight.ts",
       "./rustc_target/src/spec/base/illumos.ts",
+      "./rustc_target/src/spec/base/l4re.ts",
       "./rustc_target/src/spec/base/linux.ts",
       "./rustc_target/src/spec/base/linux_gnu.ts",
       "./rustc_target/src/spec/base/linux_musl.ts",
       "./rustc_target/src/spec/base/linux_ohos.ts",
+      "./rustc_target/src/spec/base/linux_wasm.ts",
       "./rustc_target/src/spec/base/lynxos178.ts",
       "./rustc_target/src/spec/base/managarm_mlibc.ts",
       "./rustc_target/src/spec/base/motor.ts",
@@ -3577,6 +3678,7 @@
       "./rustc_target/src/spec/base/uefi_msvc.ts",
       "./rustc_target/src/spec/base/unikraft_linux_musl.ts",
       "./rustc_target/src/spec/base/vxworks.ts",
+      "./rustc_target/src/spec/base/wasm.ts",
       "./rustc_target/src/spec/base/windows_gnu.ts",
       "./rustc_target/src/spec/base/windows_gnullvm.ts",
       "./rustc_target/src/spec/base/windows_msvc.ts",
@@ -3602,6 +3704,7 @@
       "./rustc_target/src/spec/targets/aarch64_unknown_hermit.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_hyperlight.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_illumos.ts",
+      "./rustc_target/src/spec/targets/aarch64_unknown_l4re_uclibc.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_linux_gnu.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_linux_gnu_ilp32.ts",
       "./rustc_target/src/spec/targets/aarch64_unknown_linux_musl.ts",
@@ -3825,6 +3928,17 @@
       "./rustc_target/src/spec/targets/thumbv8m_main_nuttx_eabi.ts",
       "./rustc_target/src/spec/targets/thumbv8m_main_nuttx_eabihf.ts",
       "./rustc_target/src/spec/targets/thumbv8r_none_eabihf.ts",
+      "./rustc_target/src/spec/targets/wasm32_none_component.ts",
+      "./rustc_target/src/spec/targets/wasm32_unknown_emscripten.ts",
+      "./rustc_target/src/spec/targets/wasm32_unknown_unknown.ts",
+      "./rustc_target/src/spec/targets/wasm32_wali_linux_musl.ts",
+      "./rustc_target/src/spec/targets/wasm32_wasip1.ts",
+      "./rustc_target/src/spec/targets/wasm32_wasip1_threads.ts",
+      "./rustc_target/src/spec/targets/wasm32_wasip2.ts",
+      "./rustc_target/src/spec/targets/wasm32_wasip3.ts",
+      "./rustc_target/src/spec/targets/wasm32v1_none.ts",
+      "./rustc_target/src/spec/targets/wasm64_unknown_emscripten.ts",
+      "./rustc_target/src/spec/targets/wasm64_unknown_unknown.ts",
       "./rustc_target/src/spec/targets/x86_64_fortanix_unknown_sgx.ts",
       "./rustc_target/src/spec/targets/x86_64_linux_android.ts",
       "./rustc_target/src/spec/targets/x86_64_lynx_lynxos178.ts",
@@ -3843,6 +3957,7 @@
       "./rustc_target/src/spec/targets/x86_64_unknown_hermit.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_hyperlight.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_illumos.ts",
+      "./rustc_target/src/spec/targets/x86_64_unknown_l4re_uclibc.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_linux_gnu.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_linux_gnuasan.ts",
       "./rustc_target/src/spec/targets/x86_64_unknown_linux_gnumsan.ts",
