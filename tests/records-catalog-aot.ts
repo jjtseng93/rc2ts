@@ -131,3 +131,29 @@ for(const key of ["X","r25r24"]){
   for(const m of [null,"h","l"])r.variant.emit(out,Arch.Avr,m);
 }
 AVR.values.get("r27")!.emit(out,Arch.Avr,"🦀");
+import {PowerPCInlineAsmReg as PPC,PowerPCInlineAsmRegClass as PPCC,is_spe} from "../output/rustc_target/src/asm/powerpc";
+import {target as spe} from "../output/rustc_target/src/spec/targets/powerpc_unknown_linux_gnuspe";
+import {target as unix} from "../output/rustc_target/src/spec/targets/powerpc_unknown_linux_gnu";
+import {target as aix} from "../output/rustc_target/src/spec/targets/powerpc64_ibm_aix";
+for(const pc of [spe(),unix(),aix()]){
+  const a=Arch.from_arch(pc.arch)!;
+  const map=PPCC.regclass_map();
+  PPC.fill_reg_map(a,pc.options.relocation_model,features,pc,map);
+  const counts:number[]=[];
+  for(const c of map.keys())counts.push(map.get(c)!.size);
+  console.log(is_spe(pc),a,counts.join(","));
+}
+for(const k of ["v0","vs63","r3","cr","cr0","lr","spe_acc"]){
+ const r=PPC.values.get(k)!;
+ r.variant.emit(out,Arch.PowerPC,null);
+}
+import {ArmInlineAsmReg as ARM,ArmInlineAsmRegClass as ARMC} from "../output/rustc_target/src/asm/arm";
+import {RelocModel} from "../output/rustc_target/src/spec";
+for(const f of [new Set<string>(),new Set(["thumb-mode"]),new Set(["thumb-mode","thumb2"])]){
+ const map=ARMC.regclass_map();
+ ARM.fill_reg_map(Arch.Arm,RelocModel.Rwpi,f,cpu,map);
+ const counts:number[]=[];
+ for(const c of map.keys())counts.push(map.get(c)!.size);
+ console.log(counts.join(","));
+}
+for(const m of [null,"e","f"])ARM.values.get("q3")!.variant.emit(out,Arch.Arm,m);

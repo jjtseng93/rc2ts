@@ -42,10 +42,6 @@ export function def_reg_class($arch: keyof typeof InlineAsmRegClass, tag: str, $
     return { $arch, values, parse, regclass_map };
 }
 
-export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
-    return () => () => v;
-}
-
 export class Reg {
     readonly peers: Reg[] = [];
     overlapping_regs(cb: (r: Reg) => void) {
@@ -62,8 +58,11 @@ export class Reg {
         _target: Target,
         _is_clobber: bool,
     ): Result<void, str> {
-        for (const filter of this.row.filters) {
-            const r = filter(_arch, _reloc_model, _target_features, _target, _is_clobber);
+        const { tests, rules, methods: { guard, chain } } = this.row;
+        for (const key of tests) {
+            const r = guard?.(key, _arch, _reloc_model, _target_features, _target, _is_clobber)
+                ?? chain?.(key, _arch, _reloc_model, _target_features, _target, _is_clobber)
+                ?? rules.get(key)!(_arch, _reloc_model, _target_features, _target, _is_clobber);
             if (!r.ok) return r;
         }
         return Ok(undefined);
@@ -72,15 +71,13 @@ export class Reg {
 
 export function def_regs<M extends object = {}>(
     $arch_regclass: Classes, $regs: Record<str, [str | str[], str[], str[]?]>, $errors: [str[], str][] = [],
-    methods?: { impl: str; prefix?: str; emit: Emit; custom?: Emit; overlapping_regs?: Map<str, str[]> },
+    methods?: Impl,
     rules = new Map<str, Filter>(), impl?: M,
 ) {
     const values = new Map<str, Reg & M>(), names = new Map<str, Reg & M>();
     for (const [$reg, [$classes, labels, tests]] of Object.entries($regs)) {
         const [$class, ...extra] = typeof $classes === "string" ? [$classes] : [...$classes];
-        const filters: Filter[] = [];
-        for (const k of [...(tests ?? [])]) filters.push(rules.get(k)!);
-        const row = { index: values.size, $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix, custom: methods?.custom };
+        const row = { index: values.size, $reg, $class, extra, names: [...labels], tests: [...(tests ?? [])], rules, methods: methods! };
         const value = Object.assign(new Item(methods!.impl, $arch_regclass, row, methods!.emit).v0, impl);
         values.set($reg, value);
         for (const name of row.names) names.set(name, value);
@@ -118,6 +115,7 @@ export function def_regs<M extends object = {}>(
 }
 
 type Filter = Reg["validate"];
+type Run = (key: str, ...args: Parameters<Filter>) => ReturnType<Filter>;
 
 export function filter<F extends Filter>(
     test: ((f: FxIndexSet<Symbol>) => bool) | str | InlineAsmArch, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
@@ -128,37 +126,27 @@ export function filter<F extends Filter>(
         (flag == null || c === flag) ? yes : no;
 }
 
+type Impl = {
+    impl: str; prefix?: str; emit: Emit; guard?: Run; chain?: Run;
+    custom?: Emit; ordinal?: Emit; spelling?: Emit; overlapping_regs?: Map<str, str[]>;
+};
 type Classes = ReturnType<typeof def_reg_class>;
-type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str; custom?: Emit };
+type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; tests: str[]; rules: Map<str, Filter>; methods: Impl };
 type Emit = typeof write_name;
 
 export function write_name(this: Reg, out: fmt.Write, a: InlineAsmArch, m: Option<char>): fmt.Result {
-    if (this.row.custom) return this.row.custom.call(this, out, a, m);
-    if (this.row.prefix) {
-        const r = out.write_str(this.row.prefix);
+    const ops = this.row.methods;
+    if (ops.spelling) return ops.spelling.call(this, out, a, m);
+    if (ops.ordinal) return ops.ordinal.call(this, out, a, m);
+    if (ops.custom) return ops.custom.call(this, out, a, m);
+    if (ops.prefix) {
+        const r = out.write_str(ops.prefix);
         if (!r.ok) return r;
     }
     return out.write_str(this.name());
 }
 
-export function cases<F extends Methods["supported_types"] | Methods["valid_modifiers"], T extends ReturnType<F> = ReturnType<F>>(
-    data: Record<str, T>,
-    tests: [str, InlineAsmArch | bool, T][] = [],
-    message?: str,
-) {
-    const tables = new Map(Object.entries(data));
-    return function(id: str) {
-        const base = tables.get(id) ?? tables.get("_");
-        const rows = [...(base ?? [])];
-        const lookup = new Map<InlineAsmArch | bool, T>();
-        for (const [key, k, v] of tests) if (key === id) lookup.set(k, [...v] as T);
-        return (a: InlineAsmArch, e = false) => {
-            const hit = lookup.get(a) ?? lookup.get(e);
-            if (!hit && !base) unreachable(message);
-            return (hit ?? rows) as T;
-        };
-    };
-}
+export { fixed, matchTable as cases } from "@rc2ts/compat";
 
 export function types($rows: Record<str, InlineAsmType[]>) {
     const result: [InlineAsmType, Option<Symbol>][] = [];

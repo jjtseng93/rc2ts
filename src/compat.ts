@@ -702,3 +702,26 @@ export function matches(value: number | StringVariant, ...patterns: (number | ((
   }
   return false;
 }
+
+// Static results and guarded slice matches. Build lookup tables once.
+// Numeric discriminants, booleans and string keys cannot alias in a Map.
+export function fixed<F extends (...args: never[]) => unknown>(v:ReturnType<F>){
+  return () => () => v;
+}
+
+export function matchTable<F extends (...args: never[]) => readonly unknown[], T extends ReturnType<F> = ReturnType<F>>(
+  data:Record<string,T>, tests:[string,Parameters<F>[0]|boolean,T][]=[],message?:string,
+){
+  const tables=new Map(Object.entries(data));
+  return function(id:string){
+    const base=tables.get(id)??tables.get("_");
+    const rows=[...(base??[])];
+    const lookup=new Map<Parameters<F>[0]|boolean,T>();
+    for(const [key,k,v] of tests)if(key===id)lookup.set(k,[...v] as T);
+    return (a:Parameters<F>[0],e=false)=>{
+      const hit=lookup.get(a)??lookup.get(e);
+      if(!hit&&!base)unreachable(message);
+      return (hit??rows) as T;
+    };
+  };
+}

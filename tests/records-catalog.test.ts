@@ -6,19 +6,22 @@ import {moduleIndex} from "../src/modules";
 import {callbacks} from "../src/record-callbacks";
 import {catalogInput,catalogRules,pairedSlice} from "../src/record-catalog";
 import {catalogFilters} from "../src/record-catalog-filters";
+import {RecordSchema,type Definition} from "../src/record-schema";
 import {NameTable} from "../src/record-names";
-import type {Variant} from "../src/record-fields";
+import {structure,type Variant} from "../src/record-fields";
 import {pairedMethods} from "../src/enum-paired";
 import {methodRows} from "../src/record-repetitions";
 import {dispatch} from "../src/record-delegates";
 import {declaration,type RecordScope} from "../src/record-index";
 import {groupEnd,rustTokens} from "../src/rust";
 import {similarity} from "../src/similarity";
-import {Err,Ok} from "../src/compat";
+import {Err,Ok,fixed,matchTable} from "../src/compat";
 import {buildProbe} from "./native-audit";
 import {InlineAsmArch as Arch,InlineAsmType,InlineAsmSize,types} from "../output/rustc_target/src/asm";
 import {AvrInlineAsmReg as AVR,AvrInlineAsmRegClass as AVRC} from "../output/rustc_target/src/asm/avr";
-import {Arch as CpuArch} from "../output/rustc_target/src/spec";
+import {Arch as CpuArch,RelocModel,RustcAbi} from "../output/rustc_target/src/spec";
+import {PowerPCInlineAsmReg as PPC,PowerPCInlineAsmRegClass as PPCC,is_spe} from "../output/rustc_target/src/asm/powerpc";
+import {ArmInlineAsmReg as ARM,ArmInlineAsmRegClass as ARMC} from "../output/rustc_target/src/asm/arm";
 import {M68kInlineAsmReg as M, M68kInlineAsmRegClass as MC} from "../output/rustc_target/src/asm/m68k";
 import {Msp430InlineAsmReg as P, Msp430InlineAsmRegClass as PC} from "../output/rustc_target/src/asm/msp430";
 import {CSKYInlineAsmReg as C, CSKYInlineAsmRegClass as CC} from "../output/rustc_target/src/asm/csky";
@@ -44,7 +47,7 @@ const samples=[
   ["bpf",Arch.Bpf,BC,B],["hexagon",Arch.Hexagon,HC,H],["s390x",Arch.S390x,ZC,Z],
   ["mips",Arch.Mips64,IC,I],["loongarch",Arch.LoongArch32,LC,L],
   ["riscv",Arch.RiscV64,RC,RV],["xtensa",Arch.Xtensa,XC,XT],["sparc",Arch.Sparc,SPC,SP],
-  ["avr",Arch.Avr,AVRC,AVR]
+  ["avr",Arch.Avr,AVRC,AVR],["arm",Arch.Arm,ARMC,ARM],["powerpc",Arch.PowerPC,PPCC,PPC]
 ] as const;
 
 function inputs(name:string){
@@ -109,7 +112,7 @@ test("the full register files retain every alias, error, extra class and inserti
       errors++;
     }
   }
-  expect([classes,entries,errors]).toEqual([48,775,59]);
+  expect([classes,entries,errors]).toEqual([67,1037,67]);
   expect(aliases).toBeGreaterThan(entries);
 });
 
@@ -290,7 +293,11 @@ test("a single native call graph exercises all catalogues with zero causes",()=>
       "30 true null","106 992 480","24,32,16,8,1","24,32,32,16,1","25,32,16,8,1","25,32,32,16,1",
       "🦀 i64","🦀 f16","🦀 svbool_t","🦀 i8x","🦀 1","🦀 f128x","🦀 18446744073709551615",
       "true 1n","false 16n","false 128n","false 36028797018963980n","false null",
-      "h,l","🦀 X","🦀 XH","🦀 XL","🦀 r25:r24","🦀 r25","🦀 r24","🦀 r27",""
+      "h,l","🦀 X","🦀 XH","🦀 XL","🦀 r25:r24","🦀 r25","🦀 r24","🦀 r27",
+      "true 14 26,25,32,32,64,9,1,1,1,1","false 14 26,25,32,32,64,9,1,1,1,0","false 15 27,26,32,20,52,9,1,1,1,0",
+      "🦀 0","🦀 63","🦀 3","🦀 cr","🦀 0","🦀 lr","🦀 spe_acc",
+      "11,32,16,32,16,8,16,8,4","6,32,16,32,16,8,16,8,4","11,32,16,32,16,8,16,8,4",
+      "🦀 q3","🦀 d","🦀 6","🦀 d","🦀 7",""
     ].join("\n");
     for(const cmd of [[process.execPath,entry],[probe]]){
       const result=Bun.spawnSync(cmd,{cwd:dir});
@@ -451,4 +458,150 @@ test("tuple enum calls resolve bindings, integer width and coverage before gener
   expect(()=>render(body.replace("k *","q *"))).toThrow("tuple argument");
   expect(()=>render(body.replace("0x10_u64","18446744073709551616"))).toThrow("u64 literal");
   expect(()=>render(body.replace("Count::Bytes","Other::Bytes"))).toThrow("destination variant");
+});
+
+test("guarded tables preserve false, numeric zero, wildcard results and diagnostics",()=>{
+  type Query=(kind:number,enabled:boolean)=>readonly string[];
+  const table=matchTable<Query>({_:["🦀"]},[["v",0,[]],["v",false,["無"]],["v",true,["🍎"]]]);
+  const row=table("v");
+  expect(row(0,false)).toEqual([]);
+  expect(row(1,false)).toEqual(["無"]);
+  expect(row(1,true)).toEqual(["🍎"]);
+  expect(table("u")(1,true)).toEqual(["🦀"]);
+  expect(()=>matchTable<Query>({},[],"錯誤")("empty")(0)).toThrow("錯誤");
+  expect(fixed<()=>number>(0)()()).toBe(0);
+});
+
+test("Target dereferences and Option variants control all PowerPC filters",()=>{
+  const cpu=target(),model=cpu.options.relocation_model,f=new Set<string>();
+  for(const abi of [null,RustcAbi.Softfloat,RustcAbi.PowerPcSpe]){
+    cpu.options.rustc_abi=abi;
+    expect(is_spe(cpu)).toBe(abi===RustcAbi.PowerPcSpe);
+    for(const aix of [true,false])for(const arch of [Arch.PowerPC,Arch.PowerPC64]){
+      cpu.options.is_like_aix=aix;
+      const map=PPCC.regclass_map();
+      PPC.fill_reg_map(arch,model,f,cpu,map);
+      for(const [id,r] of PPC.values){
+        const allowed=id==="r13"?aix&&arch===Arch.PowerPC:id==="r29"?arch!==Arch.PowerPC:
+          /^v(2\d|3[01])$|^vs(5[2-9]|6[0-3])$/.test(id)?!aix:id!=="spe_acc"||abi===RustcAbi.PowerPcSpe;
+        expect(r.validate(arch,model,f,cpu,true).ok).toBe(allowed);
+        expect(r.variant.validate(arch,model,f,cpu,false).ok).toBe(allowed);
+        expect(map.get(r.reg_class().variant)!.has(r.variant)).toBe(allowed);
+      }
+    }
+  }
+  const source=readFileSync(join(root,asm,"powerpc.rs"),"utf8").split("do_emit! {")[1];
+  const emitted=new Map([...source.matchAll(/\((\w+), "([^"]+)"\)/g)].map(m=>[m[1],m[2]]));
+  expect(emitted.size).toBe(PPC.values.size);
+  for(const [id,r] of PPC.values){
+    const seen:string[]=[];
+    const sink={write_str(s:string){seen.push(s);return Ok(undefined);}};
+    expect(r.variant.emit(sink,Arch.PowerPC64,"🍊").ok).toBe(true);
+    expect(seen).toEqual([emitted.get(id)!]);
+  }
+});
+
+test("conditional frame pointers and fallible calls preserve the first error on ARM",()=>{
+  const cpu=target();
+  for(let mask=0;mask<16;mask++){
+    const darwin=cpu.options.is_like_darwin=!!(mask&1);
+    const windows=cpu.options.is_like_windows=!!(mask&2);
+    const thumb=!!(mask&4),thumb2=!!(mask&8),r7=darwin||(!windows&&thumb);
+    const features=new Set<string>(["🌐"]);
+    if(thumb)features.add("thumb-mode");
+    if(thumb2)features.add("thumb2");
+    for(const model of [RelocModel.Static,RelocModel.Ropi,RelocModel.Rwpi,RelocModel.RopiRwpi]){
+      const map=ARMC.regclass_map();
+      ARM.fill_reg_map(Arch.Arm,model,features,cpu,map);
+      const rwpi=model===RelocModel.Rwpi||model===RelocModel.RopiRwpi;
+      for(const n of [7,8,9,10,11,12,14])for(const clobber of [false,true]){
+        const r=ARM.values.get("r"+n)!;
+        const error=n>=8&&thumb&&!thumb2&&!clobber?"Thumb-1":n===9&&rwpi?"RWPI":
+          (n===7&&r7||n===11&&!r7)?"frame pointer":null;
+        const result=r.variant.validate(Arch.Arm,model,features,cpu,clobber);
+        expect(result.ok).toBe(error===null);
+        if(!result.ok)expect(result.error).toContain(error!);
+        if(!clobber)expect(map.get(r.reg_class().variant)!.has(r.variant)).toBe(!error);
+      }
+    }
+  }
+});
+
+test("ordinal formatting checks bounds, modifiers and both writer failures",()=>{
+  const seen:string[]=[];
+  const sink={write_str(s:string){seen.push(s);return Ok(undefined);}};
+  for(let i=0;i<16;i++){
+    const r=ARM.values.get("q"+i)!;
+    for(const modifier of [null,"e","f","🍎"]){
+      seen.length=0;
+      expect(r.emit(sink,Arch.Arm,modifier).ok).toBe(true);
+      expect(seen).toEqual(modifier===null?["q"+i]:["d",String(i*2+Number(modifier==="f"))]);
+    }
+  }
+  expect(()=>ARM.values.get("r3")!.emit(sink,Arch.Arm,"e")).toThrow("assertion failed");
+  for(const stop of [1,2]){
+    seen.length=0;
+    const failure=Err(new Error("錯誤🍎"));
+    const writer={write_str(s:string){seen.push(s);return seen.length===stop?failure:Ok(undefined);}};
+    expect(ARM.values.get("q3")!.variant.emit(writer,Arch.Arm,"f")).toBe(failure);
+    expect(seen).toEqual(["d","7"].slice(0,stop));
+  }
+});
+
+test("direct catalogue calls check signatures, target fields, guards, OR patterns and Option paths",()=>{
+  for(const name of ["powerpc","arm"]){
+    const {scope,entry,owner,source}=inputs(name);
+    const schema=new RecordSchema(),spec=scope.find([entry.Target])!.owner;
+    // Load only the fields under test. The unrelated linker flags require
+    // a locked external macro dependency in the full compiler build.
+    const groupDefs=new Map<string,Definition>();
+    schema.modules.set(spec,groupDefs);
+    for(const [id,fields] of [["TargetOptions",["is_like_darwin","is_like_windows","is_like_aix","rustc_abi"]],
+                             ["Target",["options"]]] as const){
+      const decl=spec.source().items.get(id)!,original=structure(decl)!;
+      const def:Definition={...spec.find([id])!,source:decl.row.join(" "),decl,fields:new Map()};
+      for(const key of fields){
+        const f=original.get(key)!;
+        def.fields!.set(key,{...f,ref:schema.type(spec,f.type)});
+      }
+      groupDefs.set(id,def);
+    }
+    schema.include(spec.find([entry.Model])!);
+    const arches=new Set(Object.keys(Arch).filter(k=>typeof Arch[k as keyof typeof Arch]==="number"));
+    const group={n:entry,item:dispatch(owner,entry,false),target:"../spec",arches,schema};
+    const fns=[...scope.source().items].filter(([,d])=>d.row[d.start]==="fn").map(([id,d])=>({
+      id,comments:[],body:d.row.slice(d.start),exported:d.vis==="crate",
+    }));
+    function change(before:string,after:string){
+      let touched=false;
+      const pattern=before.split(" ");
+      const edited=fns.map(f=>{
+        const body=f.body.slice();
+        const i=body.findIndex((_,i)=>pattern.every((v,j)=>body[i+j]===v));
+        if(i>=0){
+          body.splice(i,pattern.length,...after.split(" "));
+          touched=true;
+        }
+        return {...f,body};
+      });
+      expect(touched).toBe(true);
+      return catalogFilters(scope,group,source,edited);
+    }
+    const direct=catalogFilters(scope,group,source,fns);
+    expect(direct.dispatch).toContain("switch (id)");
+    if(name==="arm"){
+      expect(direct.lines.join("\n")).toContain("if (!result.ok) return result;");
+      expect(()=>change("? ;",";")).toThrow("fallible");
+      expect(()=>change("target , is_clobber ) ?","is_clobber , target ) ?")).toThrow("fallible");
+      expect(()=>change("RopiRwpi","Rwpi")).toThrow("repeated");
+      expect(()=>change("| RelocModel :: RopiRwpi","|")).toThrow("incomplete");
+      expect(()=>change("is_like_darwin","absent_field")).toThrow();
+    }else{
+      expect(direct.lines.join("\n")).toContain("export function is_spe(");
+      expect(()=>change("PowerPcSpe","Missing")).toThrow("record equality");
+      expect(()=>change("RustcAbi","RelocModel")).toThrow("record equality");
+      expect(()=>change("Some","Ok")).toThrow();
+      expect(()=>change("is_spe ( target )","is_spe ( _arch )")).toThrow("unknown predicate");
+    }
+  }
 });

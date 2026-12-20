@@ -40,10 +40,6 @@ export function ${id}($arch: keyof typeof ${n.OuterClass}, tag: str, $classes: s
         return map;
     }
     return { $arch, values, ${g.parse}, ${g.create} };
-}
-
-export function fixed<F extends (...a: never[]) => unknown>(v: ReturnType<F>) {
-    return () => () => v;
 }`;
 }
 
@@ -51,7 +47,9 @@ export function entryRule(id:string,buckets:string,n:Capture,outer:Dispatch){
   const write=outer.methods.get("write")!.id;
   const visit=outer.methods.get("visit")!.id;
   const names=[n.a,n.r,n.f,n.t];
-  if(new Set([...names,n.flag,"filter","r","Ok"]).size!==8||new Set([...names,n.map,"set","more","values"]).size!==8)
+  const locals=[...names,n.flag,"tests","rules","guard","chain","key","r","Ok"];
+  if(new Set(locals).size!==locals.length||new Set([...names,n.map,"set","more","values"]).size!==8||
+     new Set([write,visit,"impl","prefix","guard","chain","custom","ordinal","spelling"]).size!==9)
     throw SyntaxError("conflicting catalogue parameters");
   const args=names.join(", ");
   const params=`${n.a}: ${n.Arch},
@@ -71,8 +69,11 @@ export function entryRule(id:string,buckets:string,n:Capture,outer:Dispatch){
         ${params}
         ${n.flag}: bool,
     ): Result<void, str> {
-        for (const filter of this.row.filters) {
-            const r = filter(${args}, ${n.flag});
+        const { tests, rules, methods: { guard, chain } } = this.row;
+        for (const key of tests) {
+            const r = guard?.(key, ${args}, ${n.flag})
+                ?? chain?.(key, ${args}, ${n.flag})
+                ?? rules.get(key)!(${args}, ${n.flag});
             if (!r.ok) return r;
         }
         return Ok(undefined);
@@ -81,15 +82,13 @@ export function entryRule(id:string,buckets:string,n:Capture,outer:Dispatch){
 
 export function ${id}<M extends object = {}>(
     $arch_regclass: Classes, $regs: Record<str, [str | str[], str[], str[]?]>, $errors: [str[], str][] = [],
-    methods?: { impl: str; prefix?: str; ${write}: Emit; custom?: Emit; ${visit}?: Map<str, str[]> },
+    methods?: Impl,
     rules = new Map<str, Filter>(), impl?: M,
 ) {
     const values = new Map<str, Reg & M>(), names = new Map<str, Reg & M>();
     for (const [$reg, [$classes, labels, tests]] of Object.entries($regs)) {
         const [$class, ...extra] = typeof $classes === "string" ? [$classes] : [...$classes];
-        const filters: Filter[] = [];
-        for (const k of [...(tests ?? [])]) filters.push(rules.get(k)!);
-        const row = { index: values.size, $reg, $class, extra, names: [...labels], filters, prefix: methods?.prefix, custom: methods?.custom };
+        const row = { index: values.size, $reg, $class, extra, names: [...labels], tests: [...(tests ?? [])], rules, methods: methods! };
         const value = Object.assign(new Item(methods!.impl, $arch_regclass, row, methods!.${write}).v0, impl);
         values.set($reg, value);
         for (const name of row.names) names.set(name, value);
@@ -124,6 +123,7 @@ export function ${id}<M extends object = {}>(
 }
 
 type Filter = Reg["${n.validate}"];
+type Run = (key: str, ...args: Parameters<Filter>) => ReturnType<Filter>;
 
 export function filter<F extends Filter>(
     test: ((f: FxIndexSet<Symbol>) => bool) | str | ${n.Arch}, yes: ReturnType<F>, no: ReturnType<F>, flag?: bool,
@@ -134,40 +134,29 @@ export function filter<F extends Filter>(
         (flag == null || c === flag) ? yes : no;
 }
 
+type Impl = {
+    impl: str; prefix?: str; ${write}: Emit; guard?: Run; chain?: Run;
+    custom?: Emit; ordinal?: Emit; spelling?: Emit; ${visit}?: Map<str, str[]>;
+};
 type Classes = ReturnType<typeof ${buckets}>;
-type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; filters: Filter[]; prefix?: str; custom?: Emit };
+type Row = { index: number; $reg: str; $class: str; extra: str[]; names: str[]; tests: str[]; rules: Map<str, Filter>; methods: Impl };
 type Emit = typeof write_name;
 
 export function write_name(this: Reg, out: fmt.Write, a: ${n.Arch}, m: Option<char>): fmt.Result {
-    if (this.row.custom) return this.row.custom.call(this, out, a, m);
-    if (this.row.prefix) {
-        const r = out.write_str(this.row.prefix);
+    const ops = this.row.methods;
+    if (ops.spelling) return ops.spelling.call(this, out, a, m);
+    if (ops.ordinal) return ops.ordinal.call(this, out, a, m);
+    if (ops.custom) return ops.custom.call(this, out, a, m);
+    if (ops.prefix) {
+        const r = out.write_str(ops.prefix);
         if (!r.ok) return r;
     }
     return out.write_str(this.${n.name}());
 }`;
 }
 
-export function sliceRule(id:string,value:string,arch:string,outer:Dispatch){
-  const method=outer.methods.get("pairs")!.id;
-  return `export function cases<F extends Methods["${method}"] | Methods["${outer.methods.get("chars")!.id}"], T extends ReturnType<F> = ReturnType<F>>(
-    data: Record<str, T>,
-    tests: [str, ${arch} | bool, T][] = [],
-    message?: str,
-) {
-    const tables = new Map(Object.entries(data));
-    return function(id: str) {
-        const base = tables.get(id) ?? tables.get("_");
-        const rows = [...(base ?? [])];
-        const lookup = new Map<${arch} | bool, T>();
-        for (const [key, k, v] of tests) if (key === id) lookup.set(k, [...v] as T);
-        return (a: ${arch}, e = false) => {
-            const hit = lookup.get(a) ?? lookup.get(e);
-            if (!hit && !base) unreachable(message);
-            return (hit ?? rows) as T;
-        };
-    };
-}
+export function sliceRule(id:string,value:string){
+  return `export { fixed, matchTable as cases } from "@rc2ts/compat";
 
 export function ${id}($rows: Record<str, ${value}[]>) {
     const result: [${value}, Option<Symbol>][] = [];

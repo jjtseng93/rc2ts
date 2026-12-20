@@ -1,5 +1,6 @@
 // Verify the actual expansion before grouping per-variant spellings. The
 // selected arm may depend on an Option<char> or only on the receiver.
+import {integerText} from "./package-constants";
 import type {Row} from "./item-syntax";
 import {expandImports,importRules} from "./macro-imports";
 import type {Catalog} from "./record-catalog";
@@ -28,12 +29,14 @@ function text(row:Row){
 
 export class NameTable {
   id?:string;
+  readonly uses:Row=[];
+  readonly tags=new Map<string,number>();
   constructor(readonly scope:RecordScope,readonly def:Row|undefined,readonly catalog:Catalog){}
 
   render(body:Row,ids:Row,method:string,name:string,params:Row){
     const [out,,modifier]=ids;
     const head="function "+name+"(this: Reg, "+params.join(", ")+"): fmt.Result";
-    const wrap=(lines:Row)=>name+": write_name,\ncustom: (function() {\n"+indent(lines.join("\n"))+"\n})(),";
+    const wrap=(lines:Row)=>name+": write_name,\n"+(this.def?"custom":"spelling")+": (function() {\n"+indent(lines.join("\n"))+"\n})(),";
     const keys=new Set(this.catalog.entries.map(e=>e.id));
     const rows:Row[]=[];
     if(this.def){
@@ -118,6 +121,40 @@ export class NameTable {
         "}));",
         "return "+name+";",
       ]);
+    }
+    if(body[0]==="if"&&body[1]==="let"){
+      const slots=[body.indexOf("<"),body.indexOf("*"),body.indexOf("=="),body.lastIndexOf(",")];
+      if(slots.some(i=>i<0||i+1>=body.length))throw SyntaxError("missing formatting operands");
+      const [limit,factor,literal,pattern]=slots.map(i=>body[i+1]);
+      const mask=[...body];
+      slots.forEach((i,k)=>mask[i+1]=["limit","factor","literal","pattern"][k]);
+      const m=shape(mask,`if let Some(@modifier) = @modifier {
+        let @index = self as u32 - Self::@base as u32;
+        assert!(@index < limit);
+        let @index = @index * factor + (@modifier == literal) as u32;
+        write!(@out,pattern)
+      } else { @out.write_str(self.@method()) }`,{modifier,out,method});
+      if(!m||!this.scope.primitive("u32")||!["Some","write","assert"].every(s=>this.scope.prelude(s)))
+        throw SyntaxError("invalid conditional formatting rule");
+      const start=this.catalog.entries.findIndex(e=>e.id===m.base),index=typeName(m.index);
+      const ch=characters(["&","[",literal,"]"]).slice(1,-1),label=stringToken(pattern);
+      const width=integerText(limit,"u32"),scale=integerText(factor,"u32");
+      if(!label?.endsWith("{"+index+"}")||/[{}]/.test(label.slice(0,-index.length-2))||
+        !width||!scale||start<0||(Number(width.replaceAll("_",""))-1)*Number(scale.replaceAll("_",""))+1>0xffff_ffff||
+        new Set([...ids,index,"write","assert","$Self","BigInt","Number"]).size!==ids.length+6)
+        throw SyntaxError("unsupported formatting bounds or capture");
+      this.uses.push("write","assert");
+      this.tags.set(m.base,start);
+      return name+": write_name,\nordinal(this: Reg, "+params.join(", ")+"): fmt.Result {\n"+indent([
+        "if ("+modifier+" !== null) {",
+        "    let "+index+" = this.row.index - $Self."+m.base+";",
+        "    assert("+index+" >= 0 && "+index+" < "+width+");",
+        "    "+index+" = "+index+" * "+scale+" + Number("+modifier+" === "+ch+");",
+        "    return write("+out+", "+JSON.stringify(label)+", BigInt("+index+"));",
+        "} else {",
+        "    return "+out+".write_str(this."+method+"());",
+        "}",
+      ].join("\n"))+"\n},";
     }
     throw SyntaxError("unsupported formatting body");
   }

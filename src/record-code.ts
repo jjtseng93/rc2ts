@@ -122,9 +122,13 @@ export class RecordCode {
         if(!scalar.test(inner.name)){
           // Numeric tags can be compared to a unit variant even when
           // other variants are represented by payload objects.
-          const def=type.def,other=pathAt(row,i+1);
+          const rhs=row.slice(i+1);
+          const some=type.name==="Option"&&!type.def&&rhs[0]==="Some"&&this.scope.prelude("Some")&&
+            rhs[1]==="("&&groupEnd(rhs,1)===rhs.length;
+          const target=some?rhs.slice(2,-1):rhs;
+          const def=some?inner.def:type.def,other=pathAt(target,0);
           const choice=def?.choices?.get(other.path.at(-1)!);
-          if(!def||!choice||choice.tuple||choice.fields||other.end!==row.length||other.path.length<2||
+          if(!def||!choice||choice.tuple||choice.fields||other.end!==target.length||other.path.length<2||
               this.binding(other.path.slice(0,-1))!==def||!def.partialEq&&!derives(def,"PartialEq"))
             throw SyntaxError("unsupported record equality "+inner.name);
         }

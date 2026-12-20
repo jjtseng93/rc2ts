@@ -1736,6 +1736,13 @@
       "./rustc_feature/src/removed.ts": [
         "rustc_feature/@Feature.to_nonzero"
       ],
+      "./rustc_target/src/asm/arm.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/asm/@catalog.InlineAsmReg",
+        "rustc_target/spec/@Target"
+      ],
       "./rustc_target/src/asm/avr.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
@@ -1793,6 +1800,13 @@
         "rustc_target/spec/@Target"
       ],
       "./rustc_target/src/asm/nvptx.ts": [
+        "rustc_abi/@records.Target",
+        "rustc_abi/canon_abi/@records.Target",
+        "rustc_structures/sanitizer_set/@records.SanitizerSet",
+        "rustc_target/asm/@catalog.InlineAsmReg",
+        "rustc_target/spec/@Target"
+      ],
+      "./rustc_target/src/asm/powerpc.ts": [
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_structures/sanitizer_set/@records.SanitizerSet",
@@ -4268,6 +4282,7 @@
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
       "./rustc_structures/src/native_lib_kind.ts",
+      "./rustc_target/src/asm/arm.ts",
       "./rustc_target/src/asm/avr.ts",
       "./rustc_target/src/asm/bpf.ts",
       "./rustc_target/src/asm/csky.ts",
@@ -4277,6 +4292,7 @@
       "./rustc_target/src/asm/mips.ts",
       "./rustc_target/src/asm/msp430.ts",
       "./rustc_target/src/asm/nvptx.ts",
+      "./rustc_target/src/asm/powerpc.ts",
       "./rustc_target/src/asm/riscv.ts",
       "./rustc_target/src/asm/s390x.ts",
       "./rustc_target/src/asm/sparc.ts",
