@@ -13,9 +13,11 @@ export type RecordScope={
   id:string;file:string;local:boolean;
   source:()=>ReturnType<typeof recordDeclarations>;
   find:(path:Row)=>RecordBinding|undefined;
+  variant:(path:Row)=>{owner:RecordScope;name:string;variant:string}|undefined;
   implementations:(name:string)=>Iterable<RecordScope>;
   expandedImpls:()=>readonly Declaration[];
   prelude:(id:string)=>boolean;
+  primitive:(id:string)=>boolean;
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;
   expand:(path:Row,input:Row)=>Row|undefined;
   macro:(path:Row)=>{name:string;owner:RecordScope;rules:readonly import("./macro-imports").Rule[]}|undefined;
@@ -57,7 +59,7 @@ export function recordDeclarations(tokens:Row){
     const end=itemEnd(tokens,k);
     if(end<=i)throw SyntaxError("invalid declaration boundary");
     const kind=tokens[k];
-    if(["enum","struct","type","fn"].includes(kind)||kind==="const"&&tokens[k+1]==="fn"){
+    if(["enum","struct","type","fn","trait"].includes(kind)||kind==="const"&&tokens[k+1]==="fn"){
       items.set(identifierName(tokens[k+(kind==="const"?2:1)]),declaration(tokens.slice(i,end)));
     }else if(kind==="macro_rules"&&tokens[k+1]==="!"&&tokens[k+3]==="{"){
       macros.set(tokens[k+2],tokens.slice(k,end));

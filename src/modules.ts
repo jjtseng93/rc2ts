@@ -3162,6 +3162,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         expandDeclarations(scope,new Set());
         return scope.expandedImpls??[];
       },
+      variant(path){
+        const found=receiverType(scope,path.map(identifierName));
+        if(!found?.variant||found.def.kind!=="enum"||!visible(found,scope))return;
+        return {owner:recordScope(found.def.owner),name:found.def.name,variant:found.variant};
+      },
       find(path){
         const found=receiverType(scope,path.map(identifierName));
         if(!found||found.variant||!visible(found,scope))return;
@@ -3177,6 +3182,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       prelude(id){
         return !scope.noPrelude&&scope.typePrelude!==false&&!scope.names.has(id)&&!scope.localMacros.has(id)&&
           !scope.uses.some(u=>u.glob||u.local===id);
+      },
+      primitive(id){
+        const item=lookup(scope,id,new Set());
+        return item?!!item.def.module:!scope.uses.some(u=>!u.glob&&u.local===id);
       },
       accessible(owner,vis){return visible({via:originals.get(owner)!,vis},scope);},
       expand(path,input){
