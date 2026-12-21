@@ -1286,3 +1286,5 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 對 `use super::*` 等萬用匯入，先查詢名稱，再確認每條可見的轉匯出路徑。`bun test tests/records-prelude.test.ts` 檢查同名遮蔽、列舉變體、私有路徑、匯入循環及找不到的來源。無法解析的萬用匯入不能作為名稱不存在的證據。
 
 執行 `bun test tests/records-retain.test.ts` 會從已索引的原始結構建出四個相互引用的投影，各自檢查相似度，再一起執行。`retain_mut` 必須維持陣列與保留項目的身分，失敗時僅移除先前已判定應刪除的項目。另檢查跳過項目的除錯資訊是否依序轉移、最後一筆是否交給區塊，以及配置好的空向量和 `None` 的區別。若上游 `outline` 增加其他操作，先停止套用直接轉交閉包的實作。
+
+執行 `bun test tests/records-static-strings.test.ts` 可驗證靜態字串與執行緒區域快取。只在上下文能證明位元組迴圈邊界和借用生命週期時使用這組規則。`@rc2ts/flow` 透過自動產生的 `tsconfig.json` 解析，沿用每次翻譯開始時的路徑快照，最後一個引用消失時清除對應路徑。主機負責編解碼、索引與儲存，原始掃描迴圈、大小寫條件和映射表命中分支必須由 Rust 翻譯產生。

@@ -6035,3 +6035,11 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **原生儲存**　[相容層](src/collections.ts)使用 `copyWithin` 與 `splice` 原地壓縮。回呼中途失敗會保留目前項目與未訪問的尾端。一般向量與 `Option<ThinVec<T>>` 的可變借用分開，交換時搬移完整的緩衝區。合併測試的 AOT 從 22 個原因降到 8 個，再降至 0。這些是單執行緒儲存操作，尚未模擬一般 Rust 析構。
 
 **驗證**　`mir/mod.rs` 的相關欄位與方法 60.56%，`basic_blocks.rs` 60.09%，`statement.rs` 60.77%，`syntax.rs` 69.65%。[測試](tests/records-retain.test.ts)涵蓋長度 0 至 7 的所有保留組合及各個拋錯位置，另有借用型別、方法與交換操作的反例。四組相關測試共 11 項，9,098 個斷言。ARM64 JIT、Native AOT 與 QEMU x64 JIT 的合併測試結果一致，TS rustc 入口 0 causes。這四份投影尚未計入整檔。兩架構全部來源重譯的狀態、相似度及輸出均未變。
+
+### 靜態字串、位元組掃描與執行緒區域快取
+
+**已解決**　[位元組迴圈](src/byte-scans.ts)保留原始掃描方向、邊界、分割位置、同名繫結與 UTF-8 解碼分支。[字串快取](src/thread-strings.ts)核對 `thread_local!`、`RefCell`、`Entry` 與映射表來源，命中直接回傳，未命中才執行 `chars().flat_map(...).collect()`、格式化和插入。從 [pass_manager.rs](compiler/rustc_mir_transform/src/pass_manager.rs) 抽取的快取及兩個輔助函式連同匯入為 63.86%。只以對應原文計分，未列為完整檔。
+
+**原生實作與 AOT**　[主機相容層](src/flow.ts)用 Bun 的編解碼器、同一份 UTF-8 緩衝區的範圍和 `Map`。最初直接使用動態欄位、切片與通用條件回呼，組合探針出現 11 個原因。改用固定欄位的範圍、原生方法與已驗證的表項分支，最後為 0 causes。每個 JS worker 各自初始化。只接受同步、不洩漏可變借用的呼叫。`String::leak` 以不可變 JS 字串交回持有者，沒有模擬配置器。`type_name` 限具名、未改名的類別，僅供驗證過的類別名稱取用。
+
+**驗證**　[4 項測試](tests/records-static-strings.test.ts)共 263 個斷言，涵蓋前導 BOM、中文、組合字元、emoji 的每個位元組邊界、同名快取、匯入遮蔽和實作變動。原始巨集與函式產物的 ARM64 JIT、Native AOT、QEMU x64 JIT 相符。TS rustc 入口仍為 0 causes。兩架構重新掃描 2,277 份來源，整檔結果及輸出均未改變。

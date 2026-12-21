@@ -515,6 +515,12 @@ export class Chars {
     return String.fromCodePoint(scalar);
   }
 
+  flat_map(f:(c:char)=>readonly char[]) {
+    let out="";
+    for(let c=this.next();c!==null;c=this.next())out+=f(c).join("");
+    return {collect(){return out;}};
+  }
+
   all(predicate: (c: char) => bool): bool {
     // Stop at the first failure, leaving any remaining scalars available.
     for (let c = this.next(); c !== null; c = this.next()) {
