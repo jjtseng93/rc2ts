@@ -1,7 +1,8 @@
 import {checkedMethods} from "./record-checked";
 import {RecordFunctions} from "./record-functions";
 import {RecordSchema} from "./record-schema";
-import {providerItems} from "./receiver-provider";
+import {collectFactories} from "./receiver-into";
+import {provider,providerItems} from "./receiver-provider";
 import {scalarClasses} from "./receiver-scalar";
 import {metadataAttribute} from "./item-attributes";
 import {groupEnd} from "./rust";
@@ -60,9 +61,10 @@ export function boolBody(fn:Method){
   return "{ return "+fn.body[0]+"; }";
 }
 
-class Portion{
+export class Portion{
   compat=new Set<string>();
   aliases=new Map<string,string>();
+  forward=new Set<string>();
   items=new Map<string,{rs:string;ts:string}>();
   imports=new Map<string,{spec:string;binding:RecordBinding}>();
   constructor(readonly scope:RecordScope,readonly spec:string,readonly key:string){}
@@ -90,7 +92,9 @@ class Portion{
       const id=this.aliases.get(name);
       return id?id+" as "+name:name;
     }));
-    return [...groups].map(([spec,values])=>"import { "+values.join(", ")+" } from "+JSON.stringify(spec)+";");
+    const lines=[...groups].map(([spec,values])=>"import { "+values.join(", ")+" } from "+JSON.stringify(spec)+";");
+    if(this.forward.size)lines.push("export { "+[...this.forward].join(", ")+" };");
+    return lines;
   }
   output(){
     const imports:Imports=new Map([...this.imports].map(([k,v])=>[k,{id:v.binding.name,value:false}]));
@@ -111,6 +115,7 @@ export class ReceiverGraph{
   caller:Portion;
   base:Portion;
   classes:ReturnType<typeof scalarClasses>;
+  factories:ReturnType<typeof collectFactories>;
   constructor(readonly ctx:RecordIndex,readonly api:Contract){
     this.caller=new Portion(ctx.scope,"","");
     this.base=this.section(api.b.owner);
@@ -125,14 +130,21 @@ export class ReceiverGraph{
       this.section(input.b.owner);
     }
     for(const input of this.inputs.shapes.values())for(const entry of input.ops.values())
-      for(const t of entry.params)if(t.name==="Option"&&t.args[0]?.binding)this.publicTuple(t.args[0].binding);
+      for(const t of entry.params){
+        const b=t.name==="Option"?t.args[0]?.binding:t.binding;
+        if(b)this.publicTuple(b);
+      }
     for(const bound of api.bounds.values())this.projectBound(bound.binding!);
     this.classes=scalarClasses(this.inputs.shapes.values());
+    this.factories=collectFactories(this);
     for(const [owner,group] of this.classes){
       const p=this.section(owner);
       for(const cls of group.values())for(const context of cls.providers.values()){
         if(p.items.has(context.trait.name))continue;
-        for(const item of providerItems(context,name=>{p.compat.add(name);return name;})){
+        const known=new Map<string,unknown>(group);
+        for(const name of p.items.keys())known.set(name,true);
+        const full=provider(owner,context.trait.name,known);
+        for(const item of providerItems(full,name=>{p.compat.add(name);return name;})){
           this.roots.set(id(item.b),item.b);
           p.add(item.b,item.rs,item.ts);
         }
@@ -150,11 +162,11 @@ export class ReceiverGraph{
     this.roots.set(id(b),b);
     part.add(b,row.join(" "),"export type "+b.name+" = readonly ["+text+"];");
   }
-  section(s:RecordScope){
+  section(s:RecordScope,visiblePath?:string){
     const item=this.sections.get(s);
     if(item)return item;
     const key=s===this.api.b.owner?this.api.b.name:"receivers";
-    const part=new Portion(s,"@/"+s.id.replaceAll("::","/"),key);
+    const part=new Portion(s,visiblePath??"@/"+s.id.replaceAll("::","/"),key);
     this.sections.set(s,part);
     return part;
   }
@@ -166,6 +178,8 @@ export class ReceiverGraph{
     }
     return render(t,(b,name)=>{
       if(!this.roots.has(id(b)))return part.request(b,name,this.ctx.typeImport(b.owner,[b.name]));
+      if(part===this.caller&&this.directory()&&this.base.forward.has(b.name)&&id(this.base.imports.get(b.name)!.binding)===id(b))
+        return part.request(b,name,this.ctx.relative(this.base.scope,this.base.key,true));
       const from=this.section(b.owner);
       if(from===part)return b.name;
       const local=part===this.caller&&from===this.base;
@@ -192,7 +206,8 @@ export class ReceiverGraph{
       });
       named.unshift("this: "+self.b.name+types(args));
     }
-    return memberName(fn.name)+types(fn.generics.map(region))+"("+named.join(", ")+"): "+text(op.result)+";";
+    const generics=op.into?[region(fn.generics[0])+" extends "+op.into.map(text).join(" | ")]:fn.generics.map(region);
+    return memberName(fn.name)+types(generics)+"("+named.join(", ")+"): "+text(op.result)+";";
   }
   projectBound(b:RecordBinding){
     const part=this.section(b.owner);

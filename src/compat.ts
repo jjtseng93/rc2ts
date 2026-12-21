@@ -775,3 +775,14 @@ export function matchTable<F extends (...args: never[]) => readonly unknown[], T
     };
   };
 }
+// Tuple variants also have a value-level constructor. Their shape matches
+// the positional union used in type-only imports.
+export function tuple<const K extends string>(tag:K){
+  return <T extends unknown[]>(...fields:T):[K,...T]=>[tag,...fields];
+}
+
+// A macro can produce many functions from a single closure. Give each
+// function its own Rust identifier for traces, just as a declaration does.
+export function namedFn<F extends (...args:never[])=>unknown>(name:string,fn:F):F{
+  return Object.defineProperty(fn,"name",{value:name,configurable:true});
+}

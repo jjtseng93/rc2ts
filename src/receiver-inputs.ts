@@ -8,7 +8,7 @@ import {groupEnd} from "./rust";
 import {bind,constraints,decl,equal,formals,members,method,region,resolve,scalar,ty,
   type Type,type Scope,type Method} from "./receiver-types";
 
-export type Operation={fn:Method;params:Type[];result:Type;bounds:Map<string,Type>};
+export type Operation={fn:Method;params:Type[];result:Type;bounds:Map<string,Type>;into?:Type[]};
 export type Input={
   b:RecordBinding;params:Row[];inherited:boolean;fields:Map<string,{type:Type;row:Row}>;
   ops:Map<string,Operation>;base?:Type;
@@ -76,6 +76,12 @@ function borrowedBase(b:RecordBinding){
   return result;
 }
 
+function publicScalarTuple(t:Type){
+  const b=t.binding;
+  if(b?.kind!=="struct"||t.args.length||!b.owner.local)return false;
+  const {row}=decl(b),{end}=formals(b);
+  return row[end]==="("&&groupEnd(row,end)===end+4&&row[end+1]==="pub"&&scalar(row[end+2])&&b.owner.primitive(row[end+2]);
+}
 function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
   if(!fn.receiver||!fn.body||fn.params.length>1||
       fn.result.length&&(fn.result.length!==1||!scalar(fn.result[0])))return;
@@ -87,7 +93,7 @@ function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
     if(fn.generics.length!==1||fn.generics[0].length!==1||bounds.size!==1||params.length!==1||
        params[0].name!==fn.generics[0][0]||params[0].borrow!=="shared"||
        ![...bounds.values()][0].args.some(t=>t.name===params[0].name))return;
-  }else if(bounds.size||params.some(t=>t.borrow||!(scalar(t.name)||t.name==="Option"&&
+  }else if(bounds.size||params.some(t=>t.borrow||!(scalar(t.name)||publicScalarTuple(t)||t.name==="Option"&&
            t.args[0].binding?.kind==="struct"&&!t.args[0].args.length)))return;
   return {fn,params,result,bounds};
 }

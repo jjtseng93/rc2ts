@@ -3,6 +3,7 @@
 import {parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
+import {typeName} from "./record-fields";
 import {groupEnd,tsName} from "./rust";
 import {bind,decl,equal,scalar,ty,type Type,type Scope} from "./receiver-types";
 import {id,type Operation} from "./receiver-inputs";
@@ -85,6 +86,10 @@ export class Calls{
       infer(value.type,expected,vars,slots);
       return value.text;
     });
+    if("into" in op&&op.into){
+      const actual=vars.get(op.params[0].name);
+      if(!actual||!op.into.some(t=>equal(t,actual)))throw SyntaxError("missing conversion for "+fn.name);
+    }
     for(const [k,required] of op.bounds){
       const param=vars.get(k),actual=param&&this.plan.bounds.get(param.name);
       if(!actual||!equal(subst(required,vars),actual))throw SyntaxError("unsatisfied bound "+required.name);
@@ -160,38 +165,74 @@ export class Calls{
         if(text!==undefined)return {text,type:expected};
       }
     }
+    if(row[1]==="::"&&row[3]==="("&&groupEnd(row,3)===row.length){
+      const b=this.graph.ctx.scope.find([row[0]]),model=b&&this.graph.factories.models.get(id(b));
+      const ctor=model?.constructors.get(row[2]),args=parts(row.slice(4,-1),true);
+      if(!ctor||!b||this.locals.has(row[0])||args.length!==ctor.params.length)
+        throw SyntaxError("unsupported receiver factory "+row.slice(0,3).join(""));
+      const target=this.graph.text(this.graph.caller,ty(row[0],[],b));
+      const values=args.map((arg,i)=>{
+        const value=this.expr(arg,ctor.params[i]);
+        this.match(value.type,ctor.params[i]);
+        return value.text;
+      });
+      return {text:target+"."+row[2]+"("+values.join(", ")+")",type:ctor.result};
+    }
     const fn=this.functions.get(row[0]);
     if(fn&&row[1]==="("&&groupEnd(row,1)===row.length)return this.call(row.slice(2,-1),fn);
     return this.access(row);
   }
+  branch(row:Row,i:number,docs:Map<number,Row>,offset:number):{text:string;end:number;comments:Row}{
+    const start=row.indexOf("{",i+1),comments:Row=[];
+    if(start<0)throw SyntaxError("expected if body");
+    for(let j=i;j<=start;j++)comments.push(...docs.get(offset+j)??[]);
+    const condition=this.expr(row.slice(i+1,start));
+    this.match(condition.type,ty("bool"));
+    let end=groupEnd(row,start);
+    let text="if ("+condition.text+") "+this.block(row.slice(start+1,end-1),docs,offset+start+1);
+    if(row[end]==="else"){
+      comments.push(...docs.get(end+offset)??[]);
+      if(row[end+1]==="if"){
+        const next=this.branch(row,end+1,docs,offset);
+        comments.push(...next.comments);
+        text+=" else "+next.text;
+        end=next.end;
+      }else{
+        if(row[end+1]!=="{")throw SyntaxError("expected else block");
+        comments.push(...docs.get(end+1+offset)??[]);
+        const close=groupEnd(row,end+1);
+        text+=" else "+this.block(row.slice(end+2,close-1),docs,offset+end+2);
+        end=close;
+      }
+    }
+    return {text,end,comments};
+  }
   block(row:Row,docs:Map<number,Row>,offset=0){
+    const bound:string[]=[];
     const result:string[]=[];
     const emit=(i:number,end=i+1)=>{
       for(;i<end;i++)result.push(...docs.get(i+offset)??[]);
     };
     for(let i=0;i<row.length;){
       if(row[i]==="if"){
-        const start=row.indexOf("{",i+1);
-        if(start<0)throw SyntaxError("expected if body");
-        emit(i,start+1);
-        const condition=this.expr(row.slice(i+1,start));
-        this.match(condition.type,ty("bool"));
-        let end=groupEnd(row,start);
-        let text="if ("+condition.text+") "+this.block(row.slice(start+1,end-1),docs,offset+start+1);
-        if(row[end]==="else"){
-          if(row[end+1]!=="{")throw SyntaxError("expected else block");
-          emit(end,end+2);
-          const close=groupEnd(row,end+1);
-          text+=" else "+this.block(row.slice(end+2,close-1),docs,offset+end+2);
-          end=close;
-        }
-        result.push(text);
+        const {comments,text,end}=this.branch(row,i,docs,offset);
+        result.push(...comments,text);
         i=end;
       }else{
         const end=row.indexOf(";",i);
         if(end<0)throw SyntaxError("expected terminated receiver statement");
         emit(i,end+1);
-        if(row[i]==="return"&&i+1===end)result.push("return;");
+        if(row[i]==="let"){
+          const name=typeName(row[i+1]);
+          if(row[i+2]!=="="||this.locals.has(name)||this.functions.has(name)||["BigInt","self","this"].includes(name))
+            throw SyntaxError("unsupported receiver binding "+name);
+          const value=this.expr(row.slice(i+3,end));
+          if(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[i+4]!=="."))
+            throw SyntaxError("uncopyable field "+name);
+          this.locals.set(name,{text:name,type:plain(value.type)});
+          bound.push(name);
+          result.push("let "+name+" = "+value.text+";");
+        }else if(row[i]==="return"&&i+1===end)result.push("return;");
         else{
           const value=this.expr(row.slice(i,end));
           this.match(value.type,ty("()"));
@@ -201,6 +242,7 @@ export class Calls{
       }
     }
     emit(row.length);
+    for(const key of bound)this.locals.delete(key);
     return "{\n"+result.map(indent).join("\n")+"\n}";
   }
 }

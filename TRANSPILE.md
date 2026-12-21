@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 486／2,277 檔通過，其中 485 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 487／2,277 檔通過，其中 486 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 486 份（21.34%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 436 份包含 `rustc_target` 414 份、`rustc_codegen_gcc` 11 份、`rustc_feature` 3 份、`rustc_middle` 3 份、`rustc_data_structures` 2 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份、`rustc_structures` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 487 份（21.39%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 437 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_data_structures` 2 份、`rustc_structures` 1 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4641,6 +4641,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 跨目標欄位、可失敗的呼叫與依序號選擇名稱 | 2 | 481 |
 | 巢狀大小比對、列舉投影和格式字串 | 2 | 483 |
 | 泛型 trait、借用參數和實作方法 | 3 | 486 |
+| 關聯建構式巨集、Into 參數與分支區域變數 | 1 | 487 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -5959,3 +5960,23 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **限制與驗證**　`usize` 仍以 JS 的安全整數表示，超出安全範圍直接報錯。上溢的普通整數運算採檢查模式。[測試](tests/records-size.test.ts)包含全 64 個位元位置、上下界、錯誤參數、呼叫順序、不同命名的票數模型和 Unicode 訊息。由呼叫者提供的 `TargetDataLayout` 只有介面宣告。`Size` 和 `Align` 的上述方法已能執行，其他方法尚未全部翻譯。
 
 **整樹驗證**　ARM64 和 x64 目標設定都維持 486／2,277 份通過，檔案和原始分數相同，0 建置失敗、0 causes。嚴格型別檢查涵蓋 1,122 份檔案，1,142 項測試共 92,751 個斷言通過。Termux 原生重建 690 個 AOT 入口均為 0 causes。16 組執行測試在 ARM64 與 QEMU x64 的輸出一致。
+
+### 建構式巨集、泛型轉換與區域綁定
+
+**已解決**　[CSKY](output/rustc_target/src/callconv/csky.ts) 整檔保留 `ret.cast_to(Uniform.new(Reg.i32(), total))`。翻譯器追蹤 `use` 和轉匯出，確認 `Reg` 的公開路徑和私有模組指向同一個定義。從方法的 `T: Into<...>` 與實際 `From<T>` 簽章推得可接受的來源，核對參數順序、借用與分支內的 `Copy` 值。這一步只翻譯呼叫端、建構式和必要型別。接受參數的物件仍由呼叫者提供，`ArgAbi.cast_to` 的內部轉換尚未完成。
+
+| 來源 | 驗證範圍 | 原始相似度 |
+| --- | --- | ---: |
+| `rustc_target/src/callconv/csky.rs` | 整檔 | 69.99% |
+| `rustc_target/src/callconv/mod.rs` | 介面與 `Uniform` 建構式 | 60.10% |
+| `rustc_abi/src/callconv/reg.rs` | `RegKind`、`Reg` 和建構式 | 61.64% |
+| `rustc_abi/src/lib.rs` | 整數、浮點數、基礎型別與布局 | 60.99% |
+| `rustc_abi/src/layout/ty.rs` | 型別與布局介面 | 61.69% |
+
+**相似度和 AOT**　用物件展開或 `Object.fromEntries` 組裝巨集建構式，試算分別達 63.14% 和 63.20%，但呼叫時各有 30 causes。匿名閉包為 56.83% 和 0 causes。最終保留靜態屬性和巨集呼叫，將原函式名稱交給 `namedFn`，讓堆疊也顯示原名。檢查每個實際巨集的匹配器、展開結果與宣告順序。原始組合的呼叫端介面只有 58.95%，整理簽章後為 59.89%，保留經過驗證的公開匯入後才達標。布局片段從 59.98% 增至 60.99%，包含現已解析的 `AddressSpace` 與 `Integer` 相關宣告。
+
+**未解決**　整份 `reg.rs` 還有 `RegKind.from_primitive` 和 `scratch_align`。直接分支版本 46.52%，動態組合方法 60.62% 但有 40 causes，另一個靜態版本只有 52.21% 且尚缺完整錯誤格式。上述整檔嘗試均未採用。額外的 JS 反射實驗中，直接查詢三個函式的 `.name` 有 3 個 `builtin-property`，使用屬性描述符有 19 個原因。名稱由 JIT 測試驗證，翻譯出的 Rust 呼叫端不依賴反射。
+
+**驗證**　[測試](tests/records-conversions.test.ts)涵蓋 10 個具名建構式、向量提示、不同命名的顏料與重量模型、錯誤型別、錯誤作用域和 80 組傳參情境。四項測試共 205 個斷言。17 組執行測試在 ARM64 與 QEMU x64 輸出相同。
+
+**整樹驗證**　ARM64 和 x64 目標設定各有 487／2,277 個整檔通過。兩份清單、原始分與原因數相同，既有 486 個檔案分數不變。其餘 1,769 份語法或依賴未完成，17 份低於門檻，4 份由 `cfg` 停用。嚴格型別檢查通過 1,129 份檔案。1,146 項測試共 92,962 個斷言通過，Termux 原生重建 693 個 AOT 入口全部 0 causes。

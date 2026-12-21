@@ -8,6 +8,9 @@
       "@/rustc_abi/layout/ty": [
         "./rustc_abi/src/layout/ty.receivers.ts"
       ],
+      "@/rustc_abi/Reg": [
+        "./rustc_abi/src/callconv/reg.receivers.ts"
+      ],
       "@/rustc_target/callconv": [
         "./rustc_target/src/callconv/index.ts"
       ],
@@ -1158,6 +1161,17 @@
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_hashes::Hash64"
       ],
+      "./rustc_target/src/callconv/csky.ts": [
+        "type:rustc_abi::BackendRepr",
+        "type:rustc_abi::FieldsShape",
+        "type:rustc_abi::Niche",
+        "type:rustc_abi::PointeeInfo",
+        "type:rustc_abi::Variants",
+        "type:rustc_abi::canon_abi::CanonAbi",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_hashes::Hash64"
+      ],
       "./rustc_target/src/callconv/m68k.ts": [
         "type:rustc_abi::BackendRepr",
         "type:rustc_abi::FieldsShape",
@@ -1797,6 +1811,71 @@
           "local": "CanonAbi"
         }
       ],
+      "./rustc_target/src/callconv/csky.ts": [
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::PointeeInfo",
+          "name": "PointeeInfo",
+          "local": "PointeeInfo"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::FieldsShape",
+          "name": "FieldsShape",
+          "local": "FieldsShape"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Variants",
+          "name": "Variants",
+          "local": "Variants"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendRepr",
+          "name": "BackendRepr",
+          "local": "BackendRepr"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Niche",
+          "name": "Niche",
+          "local": "Niche"
+        },
+        {
+          "module": "types/rustc_hashes",
+          "pkg": "compiler",
+          "source": "type:rustc_hashes::Hash64",
+          "name": "Hash64",
+          "local": "Hash64"
+        },
+        {
+          "module": "types/rustc_abi/canon_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::canon_abi::CanonAbi",
+          "name": "CanonAbi",
+          "local": "CanonAbi"
+        }
+      ],
       "./rustc_target/src/callconv/m68k.ts": [
         {
           "module": "types/rustc_abi/layout",
@@ -2144,16 +2223,25 @@
       ],
       "./rustc_target/src/callconv/avr.ts": [
         "@/rustc_abi",
+        "@/rustc_abi/Reg",
+        "@/rustc_abi/layout/ty",
+        "@/rustc_target/callconv"
+      ],
+      "./rustc_target/src/callconv/csky.ts": [
+        "@/rustc_abi",
+        "@/rustc_abi/Reg",
         "@/rustc_abi/layout/ty",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/m68k.ts": [
         "@/rustc_abi",
+        "@/rustc_abi/Reg",
         "@/rustc_abi/layout/ty",
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/msp430.ts": [
         "@/rustc_abi",
+        "@/rustc_abi/Reg",
         "@/rustc_abi/layout/ty",
         "@/rustc_target/callconv"
       ],
@@ -4604,6 +4692,7 @@
       "./rustc_target/src/asm/x86.ts",
       "./rustc_target/src/asm/xtensa.ts",
       "./rustc_target/src/callconv/avr.ts",
+      "./rustc_target/src/callconv/csky.ts",
       "./rustc_target/src/callconv/m68k.ts",
       "./rustc_target/src/callconv/msp430.ts",
       "./rustc_target/src/spec/base/aix.ts",
