@@ -1,3 +1,4 @@
+import {callbackMacros} from "./callback-macros";
 import {receiverModule} from "./receiver-module";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
@@ -150,6 +151,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(inactive && configured.every(t=>t.startsWith("//")))throw new InactiveCfgError();
   const tokens = resolveUse.include?.(configured) ?? configured;
   if(!inactive){
+    const callbacks=callbackMacros(tokens);
+    if(callbacks)return callbacks;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(tests)return tests;
     const text=textFunctions(tokens,resolveUse,resolveUse.compatPath??compatPath);
