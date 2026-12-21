@@ -122,7 +122,8 @@ export function availableMethods(b:RecordBinding){
     if(trait.length)continue;
     for(const d of members(row,open)){
       if(d.vis!=="pub"||d.attrs.some(a=>!metadataAttribute(a)))continue;
-      if(d.row[d.start]!=="fn"&&d.row[d.start]!=="const")continue;
+      const i=d.start+Number(d.row[d.start]==="const");
+      if(d.row[i]!=="fn"||d.row[i+2]==="<")continue;
       const fn=method(d);
       if(!fn||!fn.body||fn.generics.length||fn.predicates.length)continue;
       if(result.has(fn.name))throw SyntaxError("ambiguous inherent method "+fn.name);

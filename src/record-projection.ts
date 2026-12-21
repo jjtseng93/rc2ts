@@ -36,12 +36,21 @@ export function renderImports(imports:Imports,spec:(s:RecordScope)=>string,order
 
 // Select only real Rust bindings used by the projected declarations.
 // Do not count other members of an original use group in the source.
-export function projectionUses(scope:RecordScope,imports:Imports,include?:(use:Use)=>boolean){
+export function projectionUses(scope:RecordScope,imports:Imports,include?:(use:Use)=>boolean,
+                               glob?:(use:Use)=>string[]|undefined){
   const lines:string[]=[],order:string[]=[];
   const reexports=new Set<string>();
   for(const row of scope.source().uses){
     const directives:Directives={uses:[],modules:[]};
     if(readDirective(row,0,directives)!==row.length)continue;
+    if(glob&&directives.uses.length===1&&directives.uses[0].glob){
+      const names=glob(directives.uses[0]);
+      if(names?.length){
+        lines.push(row.join(" "));
+        order.push(...names);
+      }
+      continue;
+    }
     const selected=directives.uses.filter(u=>!u.glob&&imports.has(u.local)&&(!include||include(u)));
     if(!selected.length)continue;
     for(const u of selected)if(u.vis==="pub"&&imports.get(u.local)?.scope)reexports.add(u.local);

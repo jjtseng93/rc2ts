@@ -9,6 +9,22 @@ import {bind,decl,formals,region,types,scalar} from "./receiver-types";
 import {groupEnd} from "./rust";
 import {metadataAttribute} from "./item-attributes";
 
+type Conditions=Map<string,"tuple"|"record"|"unit">;
+export function variantTypes(key:string,helper:string,choices:ReturnType<typeof variants>,text:(field:Row)=>string,
+                             conditions?:Conditions){
+  const lines=["export type "+key+" = "+helper+"<{"];
+  for(const v of choices.values()){
+    if(v.fields?.has("tag")||v.fields&&[...v.fields.values()].some(f=>f.initial||f.vis)||v.tuple?.length===0)
+      throw SyntaxError("unsupported variant fields "+v.name);
+    conditions?.set(v.name,v.fields?"record":v.tuple?"tuple":"unit");
+    const data=v.fields?"{ "+[...v.fields.values()].map(f=>f.name+": "+text(f.type)).join(", ")+" }":
+      "["+(v.tuple??[]).map(text).join(", ")+"]";
+    lines.push("    "+v.name+": "+data+",");
+  }
+  lines.push("}>;");
+  return lines;
+}
+
 export function variantMap(ctx:RecordIndex,root:RecordBinding) {
   if(root.kind!=="enum"||!root.owner.local)throw SyntaxError("expected a compiler data enum");
   const scope=root.owner,items=scope.source().items;
@@ -86,16 +102,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
       defs.set(name,"export enum "+name+" { "+[...choices.keys()].join(", ")+" }");
       continue;
     }
-    const lines=["export type "+key+" = "+compat("Cases")+"<{"];
-    for(const v of choices.values()){
-      if(v.fields?.has("tag")||v.fields&&[...v.fields.values()].some(f=>f.initial||f.vis)||v.tuple?.length===0)
-        throw SyntaxError("unsupported variant fields "+v.name);
-      if(b.name===root.name)conditions.set(v.name,v.fields?"record":v.tuple?"tuple":"unit");
-      const data=v.fields?"{ "+[...v.fields.values()].map(f=>f.name+": "+text(f.type)).join(", ")+" }":
-        "["+(v.tuple??[]).map(text).join(", ")+"]";
-      lines.push("    "+v.name+": "+data+",");
-    }
-    lines.push("}>;");
+    const lines=variantTypes(key,compat("Cases"),choices,text,b.name===root.name?conditions:undefined);
     if(b.name===root.name){
       lines.push("export const "+name+" = {",...[...choices.keys()].map(k=>"    "+k+": "+JSON.stringify(k)+","),"} as const;");
     }
@@ -108,7 +115,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     sources.push(d.row.join(" "));
     code.push("",defs.get(name)!);
   }
-  return {source:sources.join("\n"),ts:code.join("\n")+"\n",root,conditions};
+  return {source:sources.join("\n"),ts:code.join("\n")+"\n",root,conditions,declared:new Set(defs.keys())};
 }
 
 // A pattern that ignores payloads still has to match the shape, and the

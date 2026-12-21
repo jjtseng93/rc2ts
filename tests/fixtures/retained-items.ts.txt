@@ -1,0 +1,51 @@
+import { BasicBlockData,Body,StatementKind,type Local,type SourceInfo } from "@/rustc_middle/mir";
+import { BasicBlocks } from "@/rustc_middle/mir/basic_blocks";
+import { Statement } from "@/rustc_middle/mir/statement";
+import { Arc } from "@rc2ts/collections";
+import { matchTag } from "@rc2ts/compat";
+import type { Terminator,MirSource } from "types/rustc_middle/mir";
+const source_info={} as SourceInfo, term={} as Terminator<unknown>;
+const data=BasicBlockData.new(term,false);
+function dbg(n:number){return {tag:"InvalidAssign" as const,data:n as Local};}
+function add(k:StatementKind<unknown>,n:number){
+  const item=Statement.new(source_info,k);
+  item.debuginfos.push(dbg(n));
+  data.statements.push(item);
+}
+add({tag:"Nop"},0);
+add({tag:"PlaceMention",data:{local:1 as Local,projection:[] as unknown as import("@/rustc_middle/mir").Place<unknown>["projection"]}},1);
+add({tag:"ConstEvalCounter"},2);
+add({tag:"Nop"},3);
+add({tag:"StorageLive",data:2 as Local},4);
+add({tag:"StorageDead",data:1 as Local},5);
+add({tag:"Nop"},6);
+data.after_last_stmt_debuginfos.push(dbg(7));
+const blocks=BasicBlocks.new([data]);
+const body:Body<unknown>={source:{} as MirSource<unknown>,basic_blocks:blocks};
+function run1(body:Body<unknown>){
+  for(const row of body.basic_blocks.as_mut_preserves_cfg())
+      row.retain_statements(s=>matchTag(s.kind,[StatementKind.PlaceMention,StatementKind.Nop],false,true));
+}
+function run2(body:Body<unknown>){
+  for(const row of body.basic_blocks.as_mut_preserves_cfg())
+      row.retain_statements(s=>matchTag(s.kind,[StatementKind.StorageLive,StatementKind.StorageDead,StatementKind.Nop],false,true));
+}
+function dump(){
+ for(const stmt of data.statements.as_slice()){
+  let row=stmt.kind.tag+":";
+  for(const d of stmt.debuginfos.as_slice()) if(d.tag==="InvalidAssign")row+=Number(d.data);
+  console.log(row);
+ }
+ let row="end:";
+ for(const d of data.after_last_stmt_debuginfos.as_slice()) if(d.tag==="InvalidAssign")row+=Number(d.data);
+ console.log(row);
+}
+const cache=blocks.cfg_cache();
+run1(body);
+dump();
+run2(body);
+dump();
+const q=blocks.cfg_cache();
+console.log(Arc.ptr_eq(cache,q));
+cache.release();
+q.release();

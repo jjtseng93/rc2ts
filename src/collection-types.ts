@@ -106,6 +106,7 @@ const leaf=(text:string):ElementType=>({name:text,text,args:[]});
 export class CollectionTypes{
   imports:ProjectionImports;
   nearby=new Map<RecordScope,string>();
+  provide?:(binding:RecordBinding,local:string)=>string|undefined;
   internal=new Map<string,RecordBinding>();
   constructor(readonly ctx:RecordIndex,readonly scope:RecordScope){
     this.imports=new ProjectionImports(ctx,scope);
@@ -157,7 +158,10 @@ export class CollectionTypes{
       const params=b.indexType?[]:formals(b).params;
       if(params.length!==args.length||params.some((r,i)=>(r[0]==="'")!==(g.params[i][0]==="'")))
         throw SyntaxError("type parameter mismatch for "+name);
-      if(b.owner===this.scope&&name===b.name){
+      const source=this.provide?.(b,name);
+      if(source){
+        local=this.imports.path(path,b,{spec:source});
+      }else if(b.owner===this.scope&&name===b.name){
         this.internal.set(name,b);
         local=name;
       }else{

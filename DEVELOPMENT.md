@@ -1284,3 +1284,5 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/records-storage.test.ts`。透明包裝轉為主機陣列前，須驗證索引參數、儲存欄位、`IntoIterator`、`DerefMut` 和切片實作。上游如果改成自訂迭代順序就要重新處理。`@rc2ts/collections` 提供單一 JS 執行環境內的儲存介面。替換 `Arc` 時將舊擁有者交給 `Arc.new` 釋放，測試中持有的複本也要明確釋放。上游的重設條件和分支保留在產物並納入相似度。
 
 對 `use super::*` 等萬用匯入，先查詢名稱，再確認每條可見的轉匯出路徑。`bun test tests/records-prelude.test.ts` 檢查同名遮蔽、列舉變體、私有路徑、匯入循環及找不到的來源。無法解析的萬用匯入不能作為名稱不存在的證據。
+
+執行 `bun test tests/records-retain.test.ts` 會從已索引的原始結構建出四個相互引用的投影，各自檢查相似度，再一起執行。`retain_mut` 必須維持陣列與保留項目的身分，失敗時僅移除先前已判定應刪除的項目。另檢查跳過項目的除錯資訊是否依序轉移、最後一筆是否交給區塊，以及配置好的空向量和 `None` 的區別。若上游 `outline` 增加其他操作，先停止套用直接轉交閉包的實作。

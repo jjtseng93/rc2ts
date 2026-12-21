@@ -10,6 +10,8 @@ import {readDirective,type Directives,type Use} from "./use";
 export class ProjectionImports {
   private routes=new Map<string,Use[]>();
   private selected=new Map<string,string>();
+  private globs=new Map<string,{use:Use;names:Set<string>}>();
+  private forward=new Map<string,boolean>();
   private use:Imports=new Map();
   private entries=new Map<string,{spec:string;id:string;namespace:boolean}>();
   constructor(private ctx:RecordIndex,private scope:RecordScope){
@@ -17,6 +19,7 @@ export class ProjectionImports {
       const directives:Directives={uses:[],modules:[]};
       if(readDirective(row,0,directives)!==row.length)continue;
       for(const u of directives.uses){
+        if(u.glob&&directives.uses.length===1)this.globs.set(u.path.join("::"),{use:u,names:new Set()});
         if(u.glob||u.local==="_")continue;
         this.routes.set(u.local,[...this.routes.get(u.local)??[],u]);
       }
@@ -54,8 +57,21 @@ export class ProjectionImports {
     this.add(local,spec,qualified?"*":provider?.name??typeName(full.at(-1)!),qualified);
     return qualified?local+"."+typeName(path[1]):local;
   }
+  glob(name:string,b:RecordBinding,reexport?:boolean){
+    const matches=[...this.globs.values()].filter(({use})=>{
+      if(use.vis!=="pub")return false;
+      const path=use.path[0]==="self"?use.path.slice(1):use.path;
+      if(path.length!==1||this.scope.child(path[0])!==b.owner)return false;
+      const found=this.scope.find([...use.path,name]);
+      return found&&found.owner===b.owner&&found.name===b.name&&found.kind===b.kind;
+    });
+    if(matches.length!==1||this.routes.has(name))throw SyntaxError("unverified wildcard export "+name);
+    matches[0].names.add(name);
+    if(reexport!==undefined)this.forward.set(name,reexport);
+  }
   render(){
-    const {lines,order}=projectionUses(this.scope,this.use,u=>this.selected.get(u.local)===u.path.join("::"));
+    const {lines,order}=projectionUses(this.scope,this.use,u=>this.selected.get(u.local)===u.path.join("::"),
+      u=>[...this.globs.get(u.path.join("::"))?.names??[]]);
     const specifiers=new Map<string,string[]>();
     for(const name of new Set([...order,...this.entries.keys()])){
       const e=this.entries.get(name);
@@ -64,11 +80,12 @@ export class ProjectionImports {
         specifiers.set("*"+name,[`import * as ${name} from ${JSON.stringify(e.spec)};`]);
       }else{
         const slot=e.id===name?name:e.id+" as "+name;
-        specifiers.set(e.spec,[...specifiers.get(e.spec)??[],slot]);
+        const key=(this.forward.has(name)?"+":"")+e.spec;
+        specifiers.set(key,[...specifiers.get(key)??[],(this.forward.get(name)===false?"type ":"")+slot]);
       }
     }
     const code=[...specifiers].map(([spec,names])=>spec.startsWith("*")?names[0]:
-      "import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      (spec.startsWith("+")?"export":"import")+" { "+names.join(", ")+" } from "+JSON.stringify(spec.replace(/^\+/,""))+";");
     return {lines,code};
   }
 }
