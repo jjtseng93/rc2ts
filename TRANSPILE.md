@@ -6043,3 +6043,9 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **原生實作與 AOT**　[主機相容層](src/flow.ts)用 Bun 的編解碼器、同一份 UTF-8 緩衝區的範圍和 `Map`。最初直接使用動態欄位、切片與通用條件回呼，組合探針出現 11 個原因。改用固定欄位的範圍、原生方法與已驗證的表項分支，最後為 0 causes。每個 JS worker 各自初始化。只接受同步、不洩漏可變借用的呼叫。`String::leak` 以不可變 JS 字串交回持有者，沒有模擬配置器。`type_name` 限具名、未改名的類別，僅供驗證過的類別名稱取用。
 
 **驗證**　[4 項測試](tests/records-static-strings.test.ts)共 263 個斷言，涵蓋前導 BOM、中文、組合字元、emoji 的每個位元組邊界、同名快取、匯入遮蔽和實作變動。原始巨集與函式產物的 ARM64 JIT、Native AOT、QEMU x64 JIT 相符。TS rustc 入口仍為 0 causes。兩架構重新掃描 2,277 份來源，整檔結果及輸出均未改變。
+
+### 無資料列舉的常數方法
+
+**已解決**　[單元列舉方法](src/unit-methods.ts)依照實際列舉產生具名值和共享的建立函式。每個變體各有一個實例，保留 `OptLevel.Aggressive.mir_opt_level()` 等方法呼叫。方法內仍有原始的模式、聯集、萬用分支和回傳值。只有每一臂都是可驗證的常數才可直接建立分支表。另一個沒有方法的回傳列舉沿用 TS 數字列舉。這組投影目前用於身分比對和方法呼叫，尚未提供數值轉型和外部 ABI。
+
+**驗證**　TS 靜態欄位方案有 6 個 `static-field`，合併命名空間有 1 個 `other-function`。改為建立函式後，[config.rs](compiler/rustc_session/src/config.rs) 的兩個列舉與兩個方法為 61.61%，JIT、Native AOT 0 causes 和 QEMU x64 JIT 都得到 `1 0`、`2 1`、`2 2`、`2 2`、`2 3`、`2 3`。[測試](tests/records-unit-methods.test.ts)以另一份列舉驗證替換名稱、模式完整性、重複、型別和整數範圍。這份投影不計入整檔。

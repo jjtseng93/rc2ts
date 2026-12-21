@@ -71,3 +71,10 @@ export function as_bytes(text:string){
   const data=TextEncoder.prototype.encode.call(new TextEncoder(),text);
   return new Bytes(data,0,data.length);
 }
+export function cases<T extends object,R extends number>(self:T,arms:readonly (readonly [T,...T[],R])[],other?:R):R{
+  for(const arm of arms){
+    for(let i=0;i<arm.length-1;i++)if(arm[i]===self)return arm[arm.length-1] as R;
+  }
+  if(other!==undefined)return other;
+  throw Error("unmatched variant");
+}
