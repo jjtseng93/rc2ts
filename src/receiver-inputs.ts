@@ -1,11 +1,11 @@
 // Public operations supplied by the caller. A method signature is a type
 // projection, never a generated implementation of the provider's body.
 import {parametersAt,parts,type Row} from "./item-syntax";
-import {recordFields,typeName} from "./record-fields";
-import {type RecordBinding} from "./record-index";
+import {pathAt,recordFields,typeName} from "./record-fields";
+import {type RecordBinding,type RecordScope} from "./record-index";
 import {visibility} from "./use";
 import {groupEnd} from "./rust";
-import {bind,constraints,decl,equal,formals,members,method,region,resolve,scalar,ty,
+import {bind,subst,constraints,decl,equal,formals,members,method,region,resolve,scalar,ty,
   type Type,type Scope,type Method} from "./receiver-types";
 
 export type Operation={fn:Method;params:Type[];result:Type;bounds:Map<string,Type>;into?:Type[]};
@@ -15,62 +15,88 @@ export type Input={
 };
 export function id(b:RecordBinding){return b.owner.id+"::"+b.name;}
 
-export function* implementations(b:RecordBinding){
+// A '_ in the target consumes a lifetime slot but introduces no name
+// into the impl. Other consumers still require their original binders.
+export function* implementations(b:RecordBinding,includeElided=false){
   const {params}=formals(b);
   for(const {row,start} of b.owner.source().implementations){
     const a=parametersAt(row,start+1);
-    if(a.params.length!==params.length||a.params.some((r,i)=>region(r)!==region(params[i])))continue;
+    if(!includeElided&&a.params.length!==params.length)continue;
     const open=row.indexOf("{",a.end);
     if(open<0||row[open-1]===",")continue;
     const x=row.indexOf("for",a.end),target=x>0&&x<open?x+1:a.end;
     if(row[target]!==b.name)continue;
     const own=parametersAt(row,target+1);
-    if(own.end!==open||own.params.length!==params.length||
-       own.params.some((r,i)=>r.join("")!==params[i].slice(0,r[0]==="'"?2:1).join("")))continue;
-    yield {row,open,trait:row.slice(a.end,target===a.end?a.end:target-1),params:a.params};
+    if(own.end!==open||own.params.length!==params.length)continue;
+    let formal=0;
+    const elided=own.params.map((r,i)=>includeElided&&r.join(" ")==="' _"&&params[i][0]==="'");
+    if(own.params.some((r,i)=>{
+      if(elided[i])return false;
+      const v=a.params[formal++];
+      return !v||region(v)!==region(params[i])||r.join("")!==params[i].slice(0,r[0]==="'"?2:1).join("");
+    })||formal!==a.params.length)continue;
+    yield {row,open,trait:row.slice(a.end,target===a.end?a.end:target-1),params:a.params,elided};
   }
 }
 
-function fieldAt(t:Type,key:string){
+// Field visibility depends on the module doing the read. In particular,
+// a Deref implementation can read its own private field. Another module
+// cannot read that field directly through the public wrapper.
+function directField(t:Type,key:string,from:RecordScope){
   const b=t.binding;
   if(!b||b.kind!=="struct")throw SyntaxError("invalid dereference field");
-  const {params,end}=formals(b),{row}=decl(b),locals=bind(params,t.args);
+  const {params,end}=formals(b),{row}=b.expandedRecord??decl(b),locals=bind(params,t.args);
   const contents=row.slice(end+1,groupEnd(row,end)-1);
   if(row[end]==="("){
     const slot=parts(contents)[Number(key)];
-    if(!slot||!/^(0|[1-9]\d*)$/.test(key)||visibility(slot,0).scope!=="pub")throw SyntaxError("invalid tuple field");
-    return resolve(b.owner,slot.slice(1),locals);
+    if(!slot||!/^(0|[1-9]\d*)$/.test(key))throw SyntaxError("invalid tuple field");
+    const vis=visibility(slot,0);
+    if(!from.accessible(b.owner,vis.scope))throw SyntaxError("private tuple field");
+    return resolve(b.owner,slot.slice(vis.end),locals);
   }
+  if(row[end]!=="{")throw SyntaxError("expected named fields");
   const f=recordFields(contents).get(key);
-  if(!f||f.vis!=="pub")throw SyntaxError("invalid named field "+key);
+  if(!f)return;
+  if(!from.accessible(b.owner,f.vis))throw SyntaxError("private field "+key);
   return resolve(b.owner,f.type,locals);
 }
 
-// Check Deref::Target and the complete chain of ordinary fields. Only a
-// shared borrow can provide access to these inherited members.
-function borrowedBase(b:RecordBinding){
+// An implementation can borrow a field or return a reference field by
+// value. The latter supplies &Target directly, not an extra reference.
+export function borrowedBase(b:RecordBinding){
   let result:Type|undefined;
-  for(const {row,open,trait,params} of implementations(b)){
-    if(trait.join("")!=="Deref")continue;
-    const external=b.owner.find(trait)?.external;
-    if(!external||!/^(?:std|core)::ops::(?:deref::)?Deref$/.test(external))
+  for(const {row,open,trait,params,elided} of implementations(b,true)){
+    if(!trait.length||trait.at(-1)!=="Deref"&&!(row.includes("deref")&&trait.length===1))continue;
+    const path=pathAt(trait);
+    if(path.end!==trait.length)throw SyntaxError("invalid Deref path");
+    const external=b.owner.find(path.path)?.external;
+    if(!external||!/^(?:std|core)::ops::(?:deref::)?Deref$/.test(external)){
+      if(trait.at(-1)!=="Deref")continue;
       throw SyntaxError("unverified Deref import");
+    }
     const [item,fn,...other]=members(row,open);
-    if(!item||!fn||other.length||result||item.row.slice(0,4).join(" ")!=="type Target = &")
+    if(!item||!fn||other.length||result||item.row.slice(0,3).join(" ")!=="type Target =")
       throw SyntaxError("unsupported Deref implementation");
     const locals=bind(params),target=resolve(b.owner,item.row.slice(3,-1),locals);
     const h=method(fn);
     const returns=h?.result[0]==="&&"?["&","&",...h.result.slice(1)]:h?.result;
     if(!h?.body||h.name!=="deref"||h.receiver!=="shared"||h.params.length||h.generics.length||
-       h.predicates.length||returns?.[0]!=="&"||!equal(resolve(b.owner,returns.slice(1),locals),target)||
-       h.body[0]!=="&"||h.body[1]!=="self"||h.body.length<4||target.borrow!=="shared"||!target.binding)
+       h.predicates.length||returns?.[0]!=="&"||!target.binding||target.borrow==="mut"||
+       (returns.slice(1).join(" ")!=="Self :: Target"&&!equal(resolve(b.owner,returns.slice(1),locals),target)))
       throw SyntaxError("unsupported Deref signature");
-    let field=ty(b.name,[...locals.values()],b);
-    for(let i=2;i<h.body.length;i+=2){
-      if(h.body[i]!==".")throw SyntaxError("expected a dereference field");
-      field=fieldAt(field,h.body[i+1]);
+    const borrow=h.body[0]==="&",start=Number(borrow);
+    if(h.body[start]!=="self"||h.body.length<start+3)throw SyntaxError("expected a dereference field");
+    const supplied=[...locals.values()];
+    let k=0,field=ty(b.name,elided.map(v=>v?ty("$_"):supplied[k++]),b);
+    for(let i=start+1;i<h.body.length;i+=2){
+      if(h.body[i]!=="."||!h.body[i+1])throw SyntaxError("expected a dereference field");
+      const next=directField(field,h.body[i+1],b.owner);
+      if(!next)throw SyntaxError("unknown dereference field "+h.body[i+1]);
+      field=next;
     }
-    if(!equal(field,target))throw SyntaxError("wrong Deref target");
+    const valid=borrow?equal(field,target):!target.borrow&&equal(field,{...target,borrow:"shared"});
+    if(!valid)
+      throw SyntaxError("wrong Deref target");
     result={...target,borrow:undefined};
   }
   return result;
@@ -171,4 +197,22 @@ export function boundOperations(b:RecordBinding,shapes:Map<string,Input>){
   }
   if(!items.length)throw SyntaxError("no verified receiver operations on "+b.name);
   return {params,items};
+}
+
+// A read may require several shared auto-dereferences. Never continue
+// through an inaccessible or ill-typed field of the same name.
+export function fieldAt(t:Type,key:string,from:RecordScope):Type{
+  const visited=new Set<string>();
+  let current=t;
+  for(;;){
+    const b=current.binding;
+    if(!b||b.kind!=="struct")throw SyntaxError("not a record "+current.name);
+    if(visited.has(id(b)))throw SyntaxError("recursive Deref for "+b.name);
+    visited.add(id(b));
+    const field=directField(current,key,from);
+    if(field)return field;
+    const base=borrowedBase(b);
+    if(!base)throw SyntaxError("unknown field "+b.name+"."+key);
+    current=subst(base,bind(formals(b).params,current.args));
+  }
 }

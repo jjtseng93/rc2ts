@@ -7,9 +7,9 @@ import {typeName,memberName} from "./record-fields";
 import {attributes,declaration,type Declaration,type RecordIndex} from "./record-index";
 import {itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives} from "./use";
-import {Calls,subst,type FunctionPlan} from "./receiver-calls";
+import {Calls,type FunctionPlan} from "./receiver-calls";
 import {ReceiverGraph,argumentsText,boolBody,contract,genericText,signature} from "./receiver-contract";
-import {bind,constraints,equal,members,method,region,resolve,ty,types,wherePredicates,type Method,type Type} from "./receiver-types";
+import {bind,constraints,equal,members,method,region,resolve,subst,ty,types,wherePredicates,type Method,type Type} from "./receiver-types";
 
 type Located={d:Declaration;docs:Map<number,Row>};
 

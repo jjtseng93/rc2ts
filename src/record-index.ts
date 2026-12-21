@@ -9,6 +9,7 @@ export type RecordBinding={
   foreignItem?:{header:Row;item:Row};
   intrinsic?:Row;
   symbolType?:boolean;symbolValue?:string;symbolCharacter?:(value:string)=>string|undefined;hashSet?:boolean;
+  expandedRecord?:Declaration;
   indexType?:boolean;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>};
 };
 export type RecordScope={

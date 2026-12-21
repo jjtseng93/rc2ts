@@ -231,6 +231,7 @@ type SymbolDef = {
   enumBody?:string[];
   choice?:ReturnType<typeof genericChoice>;
   expandedEnum?:string[];
+  expandedRecord?:Declaration;
   expandedPartialEq?:boolean;
   cowAlias?:string;
   sliceElement?:"char"|"str";
@@ -808,6 +809,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (kind==="struct" && vis==="pub" && !foreign && tokens[open]==="{") {
         const stop=groupEnd(tokens,open)-1;
+        // A macro-defined struct can supply field types. Retain the matched
+        // declaration separately, never as source text for similarity.
+        if(depth>0&&open===end+2)def.expandedRecord=declaration(tokens.slice(i,stop+1));
         if (!depth) {
           def.namedStruct=true;
           if (def.parameters?.length===0 && !def.lifetimes) {
@@ -3212,7 +3216,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           indexType:def.kind==="struct"&&!!def.expansion&&!!indexType(def.name,def.expansion),
-          expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
+          expandedRecord:def.expandedRecord,expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){
         return !scope.noPrelude&&scope.typePrelude!==false&&!scope.names.has(id)&&!scope.localMacros.has(id)&&

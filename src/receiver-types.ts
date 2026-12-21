@@ -12,6 +12,14 @@ export const ty=(name:string,args:Type[]=[],binding?:RecordBinding):Type=>({name
 export const types=(args:string[])=>args.length?"<"+args.join(", ")+">":"";
 export const region=(r:Row)=>r[0]==="'"?"$"+r[1]:r[0];
 export const scalar=(n:string)=>/^(?:bool|[ui](?:8|16|32|64|size))$/.test(n);
+export function subst(t:Type,vars:Scope):Type{
+  if(!t.binding&&vars.has(t.name)){
+    const value=vars.get(t.name)!;
+    return {...value,borrow:t.borrow??value.borrow};
+  }
+  return {...t,args:t.args.map(a=>subst(a,vars))};
+}
+
 export function equal(a:Type,b:Type):boolean{
   return (a.binding||b.binding?a.binding?.owner===b.binding?.owner&&a.binding?.name===b.binding?.name:a.name===b.name)
     &&a.copy===b.copy&&a.borrow===b.borrow&&a.args.length===b.args.length&&a.args.every((x,i)=>equal(x,b.args[i]));
@@ -23,7 +31,7 @@ export function decl(b:RecordBinding){
   return d;
 }
 export function formals(b:RecordBinding){
-  const {row,start}=decl(b);
+  const {row,start}=b.expandedRecord??decl(b);
   return parametersAt(row,start+2);
 }
 export function bind(params:Row[],args?:Type[],outer?:Scope){

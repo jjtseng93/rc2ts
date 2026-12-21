@@ -5,21 +5,14 @@ import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
 import {groupEnd,tsName} from "./rust";
-import {bind,decl,equal,scalar,ty,type Type,type Scope} from "./receiver-types";
-import {id,type Operation} from "./receiver-inputs";
+import {bind,subst,decl,equal,scalar,ty,type Type,type Scope} from "./receiver-types";
+import {fieldAt,id,type Operation} from "./receiver-inputs";
 import {type Bound,type Signature,type ReceiverGraph} from "./receiver-contract";
 
 export type FunctionPlan=Signature&{vars:Scope;bounds:Bound};
 type Value={text:string;type:Type;place?:string};
 const plain=(t:Type):Type=>({...t,borrow:undefined});
 
-export function subst(t:Type,vars:Scope):Type{
-  if(!t.binding&&vars.has(t.name)){
-    const value=vars.get(t.name)!;
-    return {...value,borrow:t.borrow??value.borrow};
-  }
-  return {...t,args:t.args.map(a=>subst(a,vars))};
-}
 function infer(actual:Type,expected:Type,vars:Scope,slots:Scope){
   if(expected.name==="$_")return;
   if(expected.borrow&&actual.borrow!==expected.borrow&&
@@ -120,7 +113,10 @@ export class Calls{
         }
         if(!call&&field){
           if(!t.borrow)throw SyntaxError("expected a borrowed receiver field");
-          v={text:v.text+"."+key,place:v.place,type:{...subst(field.type,vars),borrow:t.borrow}};
+          const next=subst(field.type,vars);
+          if(seen.size>1&&!equal(fieldAt(v.type,key,this.graph.ctx.scope),next))
+            throw SyntaxError("shadowed receiver field "+key);
+          v={text:v.text+"."+key,place:v.place,type:{...next,borrow:t.borrow}};
           break;
         }
         if(!input.base)throw SyntaxError("unknown receiver member "+key);
