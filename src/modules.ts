@@ -3157,6 +3157,27 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     for(let binding=inherited;binding;binding=binding.previous)
       if(binding.name===name&&binding.def)return binding.def;
   }
+  // A glob does not mask the entire prelude. An unresolved glob, on the
+  // other hand, is not evidence of absence. Inspect visible reexports too,
+  // and break cycles such as a parent exporting a child that imports it.
+  function knownPreludeGlobs(from:Scope,scope:Scope,id:string,seen:Set<Scope>):boolean{
+    if(seen.has(scope))return true;
+    seen.add(scope);
+    for(const u of scope.uses){
+      if(scope!==from&&!visible({via:scope,vis:u.vis},from))continue;
+      if(!u.glob){
+        if(u.local===id)return false;
+        continue;
+      }
+      const source=follow(scope,u.path,new Set(),u.extern,true);
+      if(!source||source.def.external||source.variant||!visible(source,scope))return false;
+      const target=source.def.module;
+      if(target){
+        if(!knownPreludeGlobs(from,target,id,seen))return false;
+      }else if(!source.def.variants)return false;
+    }
+    return true;
+  }
   function recordScope(scope:Scope):RecordScope{
     const cached=recordScopes.get(scope);
     if(cached)return cached;
@@ -3220,8 +3241,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           expandedRecord:def.expandedRecord,expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){
-        return !scope.noPrelude&&scope.typePrelude!==false&&!scope.names.has(id)&&!scope.localMacros.has(id)&&
-          !scope.uses.some(u=>u.glob||u.local===id);
+        if(scope.noPrelude||scope.typePrelude===false||scope.noImplicitPrelude||scope.crate.explicitPrelude||
+           scope.names.has(id)||scope.localMacros.has(id)||scope.uses.some(u=>!u.glob&&u.local===id))return false;
+        if(!scope.uses.some(u=>u.glob))return true;
+        return !lookup(scope,id,new Set())&&knownPreludeGlobs(scope,scope,id,new Set());
       },
       primitive(id){
         const item=lookup(scope,id,new Set());
