@@ -1278,3 +1278,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 列舉的資料型別和忽略內容的模式
 
 執行 `bun test tests/records-variants.test.ts`。從實際列舉沿欄位型別收集同一模組內的宣告。保留單元、元組和具名欄位的區別，驗證型別參數和每條 `use` 的定義身分。`T::Case(..)` 只忽略資料內容，仍須檢查變體和種類。別名和具名引入必須保留，原始碼透過模組名稱限定的型別才使用命名空間。只投影被引用的型別，不計入同檔案內的其他型別或方法。
+
+### 共享儲存與可變迭代
+
+執行 `bun test tests/records-storage.test.ts`。透明包裝轉為主機陣列前，須驗證索引參數、儲存欄位、`IntoIterator`、`DerefMut` 和切片實作。上游如果改成自訂迭代順序就要重新處理。`@rc2ts/collections` 提供單一 JS 執行環境內的儲存介面。替換 `Arc` 時將舊擁有者交給 `Arc.new` 釋放，測試中持有的複本也要明確釋放。上游的重設條件和分支保留在產物並納入相似度。

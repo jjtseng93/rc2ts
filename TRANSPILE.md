@@ -6011,3 +6011,13 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **執行驗證**　從 [StatementKind](compiler/rustc_middle/src/mir/syntax.rs) 沿實際依賴解析 23 個宣告。執行時動態建立名稱表得 72.39%，有 3 個 AOT causes。改由翻譯器根據宣告產生 `as const` 變體表得 69.65%，0 causes。13 個變體全部保留，沒有加入未使用的 `TerminatorKind`。[測試](tests/records-variants.test.ts)共 39 個斷言，包含錯誤分支、泛型參數、Unicode 與別名。JIT 和 AOT 皆移除 `Nop` 並保留 `ConstEvalCounter`。整合編譯器仍為 0 causes，嚴格檢查通過 1,137 份檔案。
 
 **限制**　目前以獨立投影驗證，未翻譯整份 `syntax.rs`。未支援任意變體建構、繫結及 guard。兩個架構的整樹重譯產物均未變，整檔維持 488／2,277。
+
+### 保留快取的可變迭代
+
+**已解決**　[共享儲存投影](src/shared-storage.ts)按照實際欄位、關聯方法和型別收集所需宣告。在 [BasicBlocks](compiler/rustc_middle/src/mir/basic_blocks.rs) 驗證了 `new`、`cfg_cache`、`as_mut`、`as_mut_preserves_cfg`、`invalidate_cfg_cache` 五個方法、`Predecessors` 別名與快取欄位。重設時遵循 `Arc::get_mut` 成功與失敗兩條分支，重新配置後釋放原來的擁有者。保留控制流程時仍是同一份快取。私有欄位和 Rust 匯入順序都保留。`StableHash` 同時是 trait 和 derive 巨集，現在只核對投影確實用到的定義。
+
+**原生儲存**　[型別驗證](src/collection-types.ts)檢查透明陣列的實際佈局、可變迭代實作和取用切片的方式。[相容層](src/collections.ts)提供主機陣列、共享控制塊和同步初始化。直接呼叫兩個不同的初始化閉包有 1 個 `many-functions`，改為 Bun 的 `Map.getOrInsertComputed` 後為 0 causes。初始化丟出錯誤可以重試。僅涵蓋單一 JS 執行環境內的顯式擁有者操作，尚未提供跨執行緒同步或一般的 Rust 離開作用域自動析構。
+
+**相似度與驗證**　單一借用方法和欄位試算 54.39%。連同同一結構的建立、快取管理和實際依賴保留完整分支，靜態箭頭欄位得到 60.04% 且有 1 個 `static-field`。靜態方法得到 60.09%，嚴格型別檢查和 Native AOT 0 causes 通過。[測試](tests/records-storage.test.ts)驗證共享、釋放、重設、保留、初始化失敗、Unicode、改名與迭代順序反例。配合列舉測試共 74 個斷言，專案嚴格檢查通過 1,142 份檔案。
+
+**限制**　僅測試上述投影，沒有宣稱翻完圖的走訪及支配關係演算法。兩個架構逐檔重譯及產物比對相同，完整翻譯仍為 488／2,277。

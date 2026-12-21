@@ -4,7 +4,7 @@ import {pathAt} from "./record-fields";
 import {identifierToken} from "./rust";
 import type {RecordScope,RecordIndex} from "./record-index";
 import {unitEnum} from "./unit-enum";
-import {readDirective,type Directives} from "./use";
+import {readDirective,type Directives,type Use} from "./use";
 import {checkSimilarity,similarity} from "./similarity";
 import {functionHeader} from "./item-syntax";
 import {recordItems,RecordFunctions,signature,type FunctionItem} from "./record-functions";
@@ -36,13 +36,13 @@ export function renderImports(imports:Imports,spec:(s:RecordScope)=>string,order
 
 // Select only real Rust bindings used by the projected declarations.
 // Do not count other members of an original use group in the source.
-export function projectionUses(scope:RecordScope,imports:Imports){
+export function projectionUses(scope:RecordScope,imports:Imports,include?:(use:Use)=>boolean){
   const lines:string[]=[],order:string[]=[];
   const reexports=new Set<string>();
   for(const row of scope.source().uses){
     const directives:Directives={uses:[],modules:[]};
     if(readDirective(row,0,directives)!==row.length)continue;
-    const selected=directives.uses.filter(u=>!u.glob&&imports.has(u.local));
+    const selected=directives.uses.filter(u=>!u.glob&&imports.has(u.local)&&(!include||include(u)));
     if(!selected.length)continue;
     for(const u of selected)if(u.vis==="pub"&&imports.get(u.local)?.scope)reexports.add(u.local);
     order.push(...selected.map(u=>u.local));
