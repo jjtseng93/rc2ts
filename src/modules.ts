@@ -6809,7 +6809,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         register(resolve(file),spec,dep.file);
         return spec;
       },
-      typeImport(from,path){
+      typeImport(from,path,group=false){
         const scope=originals.get(from)!;
         const item=follow(scope,path);
         if(!item||item.variant||!visible(item,scope))throw SyntaxError("unresolved type "+path.join("::"));
@@ -6819,6 +6819,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const id=rustPath(owner,def.name);
         if(def.kind==="enum"&&def.unitOnly){
           const spec=ordinalSpec(def);
+          if(spec&&group&&item.vis==="pub"&&item.via.crate.sourceRoot===root){
+            const module="types/"+rustPath(item.via).replaceAll("::","/");
+            externalTypes.request(resolve(file),{module,pkg:"compiler",source:spec,name:def.name,local:item.name});
+            return module;
+          }
           if(spec)return spec;
         }
         if(def.kind==="struct"&&def.vis==="crate"&&owner.crate===scope.crate){
@@ -9759,6 +9764,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (recordHeader(ts,def.aliasHeader)) paths.set(spec,path);
     }
     const dependencyUsers=await dependencyPaths.write(paths,outputs,disk,previousDependencies);
+    // Type-only reexports can also refer to an ordinal enum declaration.
+    const macroEnumUsers=await enumPaths.write(paths,outputs,disk,previousEnums);
     const packageTypeUsers=await externalTypes.write(paths,outputs,disk,previousPackageTypes,binding=>{
       // Preserve elided lifetimes at the namespace boundary. A public
       // reexport can expose an alias defined in a private Rust module.
@@ -9776,7 +9783,6 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const args=Array.from({length:def.lifetimes!},(_,i)=>"$L"+i);
       return `export type ${local}<${args.map(x=>x+" = unknown").join(", ")}> = import("${spec}").${name}<${args.join(", ")}>;`;
     });
-    const macroEnumUsers=await enumPaths.write(paths,outputs,disk,previousEnums);
     const activeNamespaces=new Map<string,EnumNamespace[]>();
     for (const file of outputs.keys()) activeNamespaces.set(disk(file),[...namespaceRequests.get(file) ?? []]
       .sort((a,b)=>JSON.stringify(a).localeCompare(JSON.stringify(b))));

@@ -6001,3 +6001,13 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **驗證**　[新增的測試](tests/records-deref.test.ts)沿著 MIR pass 的 `PassCtx<'_>`、`Session` 和 `EarlySession` 找到選項，確認 `ctx.opts.unstable_opts.mir_preserve_ub` 是 `bool`。兩個 pretty printer 的 `State<'_>` 可以解析到同一個 `Printer`。另有別名、Unicode 欄位、遮蔽與錯誤型別等反例。`Diag` 還需要解開 `Option<Box<_>>`，現階段會拒絕。
 
 **計數**　這一步只完善解析。ARM64 與 x64 重譯的逐檔分數及所有產物均與前次稽核相同，維持 488／2,277。嚴格型別檢查 1,134 份檔案通過，完整測試 1,152 項通過、0 失敗。
+
+### 帶資料的列舉與變體檢查
+
+**已解決**　[型別投影](src/variant-map.ts)沿著欄位解析泛型、別名、具名欄位、元組和共用參考。`Cases` 依照每個變體的欄位決定 `tag` 和實際資料型別，模式使用 `(..)` 或 `{ .. }` 時仍要核對列舉身分和欄位種類。沒有用只含標籤的型別取代整個列舉。
+
+**匯入**　第一輪把各型別引向實際定義模組，原始分 57.69%。[核對原始路徑](src/projection-imports.ts)後，同一組 `use` 可以保留原來的公開路徑及別名，得到 60.53%。型別命名空間現在也能匯出另一個模組定義的數字列舉。`ty::Variance` 和 `ty::Const` 使用同一個 `ty`，後者與 `super::Const` 是兩種不同型別。
+
+**執行驗證**　從 [StatementKind](compiler/rustc_middle/src/mir/syntax.rs) 沿實際依賴解析 23 個宣告。執行時動態建立名稱表得 72.39%，有 3 個 AOT causes。改由翻譯器根據宣告產生 `as const` 變體表得 69.65%，0 causes。13 個變體全部保留，沒有加入未使用的 `TerminatorKind`。[測試](tests/records-variants.test.ts)共 39 個斷言，包含錯誤分支、泛型參數、Unicode 與別名。JIT 和 AOT 皆移除 `Nop` 並保留 `ConstEvalCounter`。整合編譯器仍為 0 causes，嚴格檢查通過 1,137 份檔案。
+
+**限制**　目前以獨立投影驗證，未翻譯整份 `syntax.rs`。未支援任意變體建構、繫結及 guard。兩個架構的整樹重譯產物均未變，整檔維持 488／2,277。

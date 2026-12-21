@@ -786,3 +786,16 @@ export function tuple<const K extends string>(tag:K){
 export function namedFn<F extends (...args:never[])=>unknown>(name:string,fn:F):F{
   return Object.defineProperty(fn,"name",{value:name,configurable:true});
 }
+
+// A Rust variant is a unit, a tuple or a record. Keep the discriminant
+// separate even for single-field tuple variants and positional tuples.
+export type Cases<F> = {
+  [K in keyof F]: F[K] extends [] ? {tag:K} :
+    F[K] extends [infer T] ? {tag:K,data:T} :
+    F[K] extends readonly unknown[] ? {tag:K,data:F[K]} :
+    {tag:K}&F[K]
+}[keyof F];
+
+export function matchTag<K extends string,V>(value:{tag:K},patterns:readonly NoInfer<K>[],yes:V,no:V):V {
+  return patterns.includes(value.tag)?yes:no;
+}

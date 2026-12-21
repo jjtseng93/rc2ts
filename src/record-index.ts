@@ -35,7 +35,7 @@ export type RecordIndex={
   testExport:(scope:RecordScope,name:string,header:string)=>boolean;
   provide:(scope:RecordScope,key:string,ts:string,spec?:string,directory?:boolean)=>string;
   link:(scope:RecordScope,spec?:string)=>string;
-  typeImport:(from:RecordScope,path:Row)=>string;
+  typeImport:(from:RecordScope,path:Row,group?:boolean)=>string;
   includeText:(path:string)=>string;
   relative:(scope:RecordScope,key?:string,directory?:boolean)=>string;
 };

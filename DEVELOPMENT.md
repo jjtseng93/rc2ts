@@ -1274,3 +1274,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/records-callback.test.ts`。傳給巨集的字面值需要保留原始詞法、順序、重複項與尾逗號，直到下一個匹配器使用它們。型別片段需要能還原相同 token，例如 `&'tcx T` 的生命週期與型別名稱之間不可刪除空白。除了逐項檢查，還要使用呼叫端的實際匹配器還原宣告或方法，並比較 JIT 與 Native AOT 的結果。
 
 執行 `bun test tests/records-deref.test.ts` 可核對多層自動解參照。以實作模組的可見性核對 `deref` 取用的欄位，讀取外部欄位則使用呼叫端的可見性。匿名生命週期 `'_` 只佔用實參位置。巨集產生的結構可供型別查詢，比對相似度時仍須使用原始宣告。
+
+### 列舉的資料型別和忽略內容的模式
+
+執行 `bun test tests/records-variants.test.ts`。從實際列舉沿欄位型別收集同一模組內的宣告。保留單元、元組和具名欄位的區別，驗證型別參數和每條 `use` 的定義身分。`T::Case(..)` 只忽略資料內容，仍須檢查變體和種類。別名和具名引入必須保留，原始碼透過模組名稱限定的型別才使用命名空間。只投影被引用的型別，不計入同檔案內的其他型別或方法。
