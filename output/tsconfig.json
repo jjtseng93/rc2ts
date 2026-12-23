@@ -8587,6 +8587,7 @@
       "./rustc_codegen_cranelift/build_system/path.ts",
       "./rustc_codegen_cranelift/build_system/rustc_info.ts",
       "./rustc_codegen_cranelift/build_system/shared_utils.ts",
+      "./rustc_codegen_cranelift/example/gen_block_iterate.ts",
       "./rustc_codegen_cranelift/example/track-caller-attribute.ts",
       "./rustc_codegen_cranelift/scripts/cargo-clif.ts",
       "./rustc_codegen_cranelift/scripts/rustc-clif.ts",

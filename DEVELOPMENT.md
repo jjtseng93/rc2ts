@@ -1508,3 +1508,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證 Rust 的來源位置
 
 `bun test tests/host-location.test.ts tests/comments.test.ts --timeout 120000` 核對直接呼叫、連續追蹤、檔名、行號與欄位。從 1 起算，欄位依 Unicode 純量計數，分開計入組合字元，略過來源開頭的 BOM。檢查時切換來源及輸出目錄，並確認 TS 的位置常數與生成檔路徑和 JS 呼叫堆疊無關。
+
+### 檢查產生器的延遲執行
+
+`bun test tests/host-gen.test.ts tests/host-location.test.ts --timeout 120000` 會用不同的動態上下界、語句順序與提早返回測試原生產生器。檢查每次呼叫前後的事件，包含第一次取值前、迴圈開始前及已結束後的連續呼叫。以 `null` 對應 `None` 時，不能接受產生 `null` 或 `undefined` 的項目型別。

@@ -1,7 +1,8 @@
 // Host values stay primitive where Rust only needs an immutable view.
 import {env} from "./host-exec";
 export {env,HostPath,OsString,expect,extend} from "./host-exec";
-export {option_env,panic,assert,Vec,Some,unwrapOption,type Option,type bool} from "./compat";
+export {gen,type Iterator} from "./host-gen";
+export {option_env,panic,assert,Vec,Some,None,unwrapOption,type Option,type bool} from "./compat";
 export type str=string;
 export type static_str=import("./compat").str<"static">;
 export type String=string;

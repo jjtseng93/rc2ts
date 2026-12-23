@@ -60,7 +60,8 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
       if(host)return new SourceProgram(host.g,dispatch,true,host).run();
     }
   }
-  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("std")&&tokens.includes("Command")&&tokens.includes("main")){
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("main")&&
+     (tokens.includes("std")&&tokens.includes("Command")||tokens.includes("gen")&&tokens.includes("Iterator"))){
     const cfg=resolveUse.cfg??hostCfg(),configured=configuredItems(itemComments(tokens),cfg);
     if(!configured.inactive){
       const host=hostModule(configured.tokens,resolveUse.recordIndex,cfg,true);

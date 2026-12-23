@@ -3,7 +3,7 @@ import {indent} from "./record-code";
 import {recordItems} from "./record-functions";
 import {attributes,type RecordIndex} from "./record-index";
 import {pathAt} from "./record-fields";
-import {sameType,type Ref} from "./record-schema";
+import {ref,sameType,type Ref} from "./record-schema";
 import {cfgMatches,groupEnd} from "./rust";
 import {includedFunctions,type Includes,type Emitted} from "./host-include";
 import {HostTypes} from "./host-types";
@@ -18,7 +18,7 @@ function stop(row:Row,i:number,token:string){
 
 type Block={code:string;type?:Ref};
 
-function branch(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,expression:boolean):Block{
+function branch(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,expression:boolean,yields?:Ref):Block{
   if(expression&&row.includes("return"))throw SyntaxError("nonlocal return in a conditional expression");
   const open=stop(row,1,"{"),end=groupEnd(row,open),calls=new HostCalls(ctx,locals);
   const nested=new Map(locals),condition=row.slice(1,open);
@@ -35,11 +35,11 @@ function branch(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,expres
     test=id+" !== "+(ok?"undefined":"null");
   }else test=checked(calls.expr(condition),"bool");
   const mode=expression?"infer":"unit";
-  const yes=block(ctx,nested,row.slice(open+1,end-1),result,mode);
+  const yes=block(ctx,nested,row.slice(open+1,end-1),result,mode,yields);
   let body="if ("+test+") {\n"+indent(yes.code)+"\n}";
   if(end!==row.length){
     if(row[end]!=="else"||row[end+1]!=="{"||groupEnd(row,end+1)!==row.length)throw SyntaxError("unexpected branch");
-    const no=block(ctx,new Map(locals),row.slice(end+2,-1),result,mode);
+    const no=block(ctx,new Map(locals),row.slice(end+2,-1),result,mode,yields);
     if(expression&&(!yes.type||!no.type||!sameType(yes.type,no.type)))throw SyntaxError("incompatible branches");
     body+=" else {\n"+indent(no.code)+"\n}";
   }else if(expression)throw SyntaxError("missing else expression");
@@ -80,7 +80,7 @@ function match(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref):Block{
   return {code:"(() => {\n"+indent("switch ("+input.code+") {\n"+indent(out.join("\n"))+"\n}")+"\n})()",type};
 }
 
-function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"function"|"infer"|"unit"="function"):Block{
+function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"function"|"infer"|"unit"="function",yields?:Ref):Block{
   const out:(string|(()=>string))[]=[],calls=new HostCalls(ctx,locals);
   // Rust allows a new binding to refer to the preceding binding of the
   // same name. Keep the old name available while evaluating the RHS.
@@ -107,13 +107,34 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
       i=enabled?end:groupEnd(row,path.end)+1;
       continue;
     }
+    if(yields&&row[i]==="for"){
+      const open=stop(row,i+1,"{"),end=groupEnd(row,open);
+      const head=row.slice(i+1,open);
+      out.push(...head.filter(t=>t.startsWith("//")));
+      const args=head.filter(t=>!t.startsWith("//")),op=stop(args,2,"..");
+      if(args[1]!=="in"||op===args.length)throw SyntaxError("expected an integer range");
+      const name=ctx.binding(args[0]),id=fresh(name),inclusive=args[op+1]==="=";
+      const lo=checked(calls.expr(args.slice(2,op)),"u32");
+      const hi=checked(calls.expr(args.slice(op+(inclusive?2:1))),"u32");
+      // Both bounds run once, left-to-right, when the generator reaches
+      // this loop. In the inclusive case the final increment fits in JS.
+      const bound=/^\d+$/.test(hi)?hi:"$range$end";
+      const initial=id+" = "+lo+(bound===hi?"":", "+bound+" = "+hi);
+      const test=id+(inclusive?" <= ":" < ")+bound;
+      const nested=new Map(locals);
+      nested.set(name,value("u32",id));
+      const inner=block(ctx,nested,row.slice(open+1,end-1),result,"unit",yields);
+      out.push("for (let "+initial+"; "+test+"; "+id+"++) {\n"+indent(inner.code)+"\n}");
+      i=end+Number(row[end]===";");
+      continue;
+    }
     if(row[i]==="if"){
       const open=stop(row,i+1,"{");
       let end=groupEnd(row,open);
       if(row[end]==="else")end=groupEnd(row,end+1);
       const part=row.slice(i,end).filter((t,j)=>j>open-i||!t.startsWith("//"));
       out.push(...row.slice(i+1,open).filter(t=>t.startsWith("//")));
-      out.push(branch(ctx,locals,part,result,false).code);
+      out.push(branch(ctx,locals,part,result,false,yields).code);
       i=end;
       if(row[i]===";")i++;
       continue;
@@ -121,7 +142,9 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
     const end=stop(row,i,";"),comments=row.slice(i,end).filter(t=>t.startsWith("//"));
     const part=row.slice(i,end).filter(t=>!t.startsWith("//"));
     out.push(...comments);
-    if(part[0]==="let"){
+    if(part[0]==="yield"&&yields){
+      out.push("yield "+checked(calls.expr(part.slice(1),yields),yields)+";");
+    }else if(part[0]==="let"){
       const mutable=part[1]==="mut",at=mutable?2:1,name=ctx.binding(part[at]);
       const vec=part.slice(at+1,at+6).join(" ")===": Vec < _ >";
       const eq=at+(vec?6:1);
@@ -134,6 +157,8 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
       if(!rhs.type||rhs.type.name==="void"||rhs.type.name==="Command"&&!("writable" in rhs&&rhs.writable))
         throw SyntaxError("invalid host initializer");
       const id=fresh(name),ty=rhs.type;
+      if(yields&&!["str","String","u32","bool","char"].includes(ty.name))
+        throw SyntaxError("expected scalar generator local");
       locals.set(name,value(ty,id,mutable));
       if(ty.name==="Vec"&&(vec||ty.args[0].name==="_")){
         out.push(()=>{
@@ -149,8 +174,20 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
       const explicit=part[0]==="return",tail=end===row.length;
       if(explicit||mode==="function"&&tail&&result.name!=="void"){
         if(mode==="infer")throw SyntaxError("nonlocal return in branch");
-        const rhs=calls.expr(explicit?part.slice(1):part,result);
-        out.push("return "+checked(rhs,result)+";");
+        const expr=explicit?part.slice(1):part;
+        if(yields&&!expr.length&&result.name==="void")out.push("return;");
+        else if(result.name==="Iterator"&&expr[0]==="gen"){
+          const moved=expr[1]==="move",open=moved?2:1;
+          if(expr[open]!=="{"||groupEnd(expr,open)!==expr.length||!moved&&locals.size)
+            throw SyntaxError("expected a closed gen block or gen move");
+          if([...locals.values()].some(v=>!["str","String","u32","bool","char"].includes(v.type.name)))
+            throw SyntaxError("expected scalar generator captures");
+          // This is a tail return. Captured locals cannot subsequently be
+          // reassigned by an enclosing continuation.
+          const body=block(ctx,new Map(locals),expr.slice(open+1,-1),ref("void"),"unit",result.args[0]);
+          ctx.used=true;
+          out.push("return "+ctx.use("gen")+"(function* () {\n"+indent(body.code)+"\n});");
+        }else out.push("return "+checked(calls.expr(expr,result),result)+";");
         returned=true;
       }else{
         const rhs=calls.expr(part);
@@ -169,6 +206,7 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
 
 function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordIndex,cfg?:ReadonlySet<string>,entry=false,includes?:Includes,source?:HostSource):Emitted|undefined{
   const ctx=new HostTypes(index.scope,parsed.uses,index.env,cfg);
+  ctx.generators=entry&&!source&&!includes&&parsed.items.some(i=>i.row.includes("gen"));
   if(source){
     const locations=[...ctx.imports].filter(([,name])=>name==="Location");
     const file=index.sourcePath;
@@ -181,7 +219,7 @@ function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordInd
     const header=functionHeader(row,start);
     if(!header||header.generics.length||header.predicates.length||row[header.body]!=="{")
       throw SyntaxError("unsupported host declaration");
-    const name=ctx.binding(header.name),result=ctx.read(header.result);
+    const name=ctx.binding(header.name),result=ctx.readResult(header.result);
     if(name==="main"&&(!entry||header.params.length||result.name!=="void")||ctx.functions.has(name))throw SyntaxError("invalid host function");
     if(ctx.locations){
       const tracked=attributes(row).attrs.filter(a=>a[0]==="track_caller");
@@ -221,7 +259,8 @@ function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordInd
 }
 
 export function hostModule(tokens:Row,index:()=>RecordIndex,cfg?:ReadonlySet<string>,entry=false,source?:HostSource){
-  if(!tokens.includes("fn")||!tokens.includes("std")&&!(source&&tokens.includes("core")))return;
+  const generators=entry&&tokens.includes("gen")&&tokens.includes("Iterator");
+  if(!tokens.includes("fn")||!generators&&!tokens.includes("std")&&!(source&&tokens.includes("core")))return;
   try{
     if(source){
       const parsed=recordItems(tokens,false,true);
@@ -230,7 +269,7 @@ export function hostModule(tokens:Row,index:()=>RecordIndex,cfg?:ReadonlySet<str
     }
     if(!entry&&tokens.includes("struct")&&tokens.includes("impl")&&tokens.includes("PathBuf"))
       return hostRecords(tokens,index(),cfg);
-    if(!tokens.includes("var")&&!tokens.includes("Command"))return;
+    if(!generators&&!tokens.includes("var")&&!tokens.includes("Command"))return;
     const includes=entry&&tokens.includes("include")?includedFunctions(tokens,index(),parsed=>emit(parsed,index(),cfg)):undefined;
     const parsed=recordItems(includes?.tokens??tokens);
     if(parsed)return emit(parsed,index(),cfg,entry,includes)?.ts;

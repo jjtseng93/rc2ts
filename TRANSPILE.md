@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 540／2,277 檔通過，其中 539 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 541／2,277 檔通過，其中 540 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 540 份（23.72%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 490 份包含 `rustc_target` 423 份、`rustc_codegen_gcc` 21 份、`rustc_codegen_cranelift` 7 份、`rustc_attr_parsing` 6 份、`rustc_data_structures` 5 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_attr_ir` 2 份、`rustc_lint_defs` 1 份、`rustc_pattern_analysis` 1 份、`rustc_driver_impl` 1 份、`rustc_structures` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份、`rustc_incremental` 1 份、`rustc_span` 1 份、`rustc_interface` 1 份、`rustc_macros` 1 份、`rustc_error_codes` 1 份、`rustc_metadata` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 541 份（23.76%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 491 份包含 `rustc_target` 423 份、`rustc_codegen_gcc` 21 份、`rustc_codegen_cranelift` 8 份、`rustc_attr_parsing` 6 份、`rustc_data_structures` 5 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_interface` 1 份、`rustc_macros` 1 份、`rustc_metadata` 1 份、`rustc_incremental` 1 份、`rustc_pattern_analysis` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份、`rustc_driver_impl` 1 份、`rustc_error_codes` 1 份、`rustc_lint_defs` 1 份、`rustc_span` 1 份、`rustc_structures` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4682,6 +4682,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 查詢金鑰、迭代器和按插入順序收集記錄 | 1 | 537 |
 | 可變元組元素、單欄位排序和 MIPS 呼叫慣例 | 1 | 538 |
 | 沿呼叫鏈傳遞 Rust 檔名、行號與 Unicode 純量欄位 | 2 | 540 |
+| 原生產生器、整數範圍與延後取值 | 1 | 541 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6436,3 +6437,11 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 Cranelift 和 GCC 的 `track-caller-attribute.rs` 同時通過，原始相似度分別為 65.60% 和 65.93%。[位置紀錄](src/host-location.ts)在分割運算式之前用 Rust token 的位置找出真正的呼叫點。連續的私有 `#[track_caller]` 函式傳遞 `$caller`，未標記的函式使用自己的呼叫位置。這個範圍也支援 `file!()`、`line!()`、`column!()`。檔名使用來源根目錄下的相對 `.rs` 路徑，不包含裝置的絕對位置。尚未支援的位置來源或無法確認的巨集展開會停止該份翻譯。
 
 在兩份上游範例與替代路徑中驗證符號別名、巢狀傳遞、區域遮蔽、BOM、CRLF、組合字元與 emoji。57 項回歸、3,523 個斷言、1,393 份檔案的型別檢查通過。ARM64 和 x64 目標各有 540／2,277 份通過，建置失敗及 Native AOT causes 均為 0。其餘 1,717 份缺語法或依賴、16 份低於門檻、4 份停用。
+
+### 原生 gen 區塊與迭代器終止
+
+[Cranelift 的產生器範例](output/rustc_codegen_cranelift/example/gen_block_iterate.ts) 原始相似度 63.47%。`gen` 和 `gen move` 變成原生 `function*`，保留 `yield`、迴圈、條件與提前返回。上下界依原順序在到達迴圈時各計算一次。每次 `next()` 取出一筆，結束後持續回傳 `null`。
+
+直接讀取 JS 產生器的 `.next()` 在不同試作出現 1 到 4 個 causes。[相容層](src/host-gen.ts)對新建且由它獨佔的迭代器實例設定自己的 `return` 屬性，讓單一元素解構不會在每次讀取後提前關閉產生器。原型保持原樣。目前限定 `u32` 項目和純量捕獲，不接收有 `Drop` 或其他清理需求的生成器。
+
+67 項測試、3,749 個斷言與 1,396 份檔案的型別檢查通過。ARM64 和 x64 設定各有 541 份通過，0 建置失敗與 0 causes。其餘 16 份低分、4 份停用、1,716 份仍缺語法或依賴。

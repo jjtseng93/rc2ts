@@ -41,7 +41,8 @@ export class HostCalls {
       return value(id==="file"?"str":"u32",this.ctx.locations.macro(id));
     if(id==="assert_eq"&&args.length===2){
       const a=this.expr(args[0]),b=this.expr(args[1],a.type);
-      if(!["str","u32","bool","char"].includes(a.type.name))throw SyntaxError("expected scalar equality");
+      if(!["str","u32","bool","char"].includes(a.type.name)&&!(a.type.name==="Option"&&a.type.args[0].name==="u32"))
+        throw SyntaxError("expected scalar equality");
       return value("void",this.ctx.prelude(id)+"("+a.code+", "+checked(b,a.type)+")");
     }
     if(id==="cfg"&&args.length===1&&this.ctx.scope.prelude(id))
@@ -81,7 +82,8 @@ export class HostCalls {
     if(path.length===1){
       if(name==="Some"&&args.length===1){
         const arg=this.expr(args[0]);
-        if(!["str","String"].includes(arg.type.name))throw SyntaxError("expected text payload");
+        if(!["str","String"].includes(arg.type.name)&&!(this.ctx.generators&&arg.type.name==="u32"))
+          throw SyntaxError("expected a scalar payload");
         return value(ref("Option",[arg.type]),this.ctx.prelude("Some")+"("+arg.code+")");
       }
       const fn=this.ctx.functions.get(name);
@@ -93,7 +95,7 @@ export class HostCalls {
           return checked(arg,type);
         });
         if(site)inputs.push(site);
-        return value(fn.result,name+"("+inputs.join(", ")+")");
+        return value(fn.result,name+"("+inputs.join(", ")+")",fn.result.name==="Iterator");
       }
     }
     if(owner.length===1){
@@ -151,7 +153,7 @@ export class HostCalls {
       const v=this.expr(cursor.group("("),hint);
       return {...v,code:"("+v.code+")"};
     }
-    if(this.ctx.locations&&/^\d[\d_]*(?:u32)?$/.test(token)&&this.ctx.scope.primitive("u32")){
+    if((this.ctx.locations||this.ctx.generators)&&/^\d[\d_]*(?:u32)?$/.test(token)&&this.ctx.scope.primitive("u32")){
       const n=Number(token.replaceAll("_","").replace(/u32$/,""));
       if(!Number.isSafeInteger(n)||n>0xffffffff)throw SyntaxError("u32 out of range");
       cursor.take();
@@ -179,6 +181,8 @@ export class HostCalls {
     }
     if(cursor.peek()==="(")return this.call(path,parts(cursor.group("("),true),hint);
     const bound=path.length===1&&this.locals.get(path[0]);
+    if(!bound&&this.ctx.generators&&path.length===1&&path[0]==="None"&&hint?.name==="Option")
+      return value(hint,this.ctx.prelude("None"));
     if(!bound)throw SyntaxError("unknown host variable "+path.join("::"));
     return bound;
   }
@@ -220,6 +224,8 @@ export class HostCalls {
     if(this.pure&&(!["str","String","OsString","View"].includes(type.name)||
        !["is_empty","trim","contains","to_owned","to_string","to_str","is_some_and","starts_with","clone"].includes(name)))
       throw SyntaxError("unsupported adapter call "+name);
+    if(type.name==="Iterator"&&v.writable&&name==="next"&&!args.length)
+      return value(ref("Option",type.args),code+".next()");
     if(type.name==="Location"&&!args.length&&["file","line","column"].includes(name))
       return value(name==="file"?"str":"u32",code+"."+name+"()");
     if(type.name==="Iter"&&name!=="is_some_and"||type.name==="View"&&name==="is_some_and"&&type.args[0].name==="str")
@@ -288,6 +294,8 @@ export class HostCalls {
     }
     if(type.name==="Path"&&name==="to_owned"&&!args.length)return value("PathBuf",this.ctx.use("Path")+".to_owned("+code+")");
     if(type.name==="String"||type.name==="str"){
+      if(this.ctx.generators&&type.name==="String"&&name==="clear"&&v.writable&&!args.length)
+        return value("void",code+' = ""');
       if(name==="clone"&&!args.length&&type.name==="String")return value(type,this.ctx.use("borrow")+"("+code+").clone()");
       if((name==="to_owned"||name==="to_string")&&!args.length)
         return value("String",this.ctx.use("borrow")+"("+code+")."+name+"()");
@@ -318,6 +326,8 @@ export class HostCalls {
       if(i<0)continue;
       const a=this.expr(row.slice(0,i)),b=this.expr(row.slice(i+1)),op=row[i];
       if(op==="+")return value("String",checked(a,"String")+" + "+checked(b,"str"));
+      if((op==="=="||op==="!=")&&a.type.name==="u32"&&sameType(a.type,b.type))
+        return value("bool",a.code+" "+op+"= "+b.code);
       if((op==="=="||op==="!=")&&a.type.name==="Option"&&sameType(a.type,b.type)&&a.type.args[0].name==="str")
         return value("bool",a.code+" "+op+"= "+b.code);
       if(op==="=="||op==="!=")

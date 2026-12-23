@@ -25,6 +25,7 @@ export class HostTypes {
   readonly functions=new Map<string,Signature>();
   readonly locals=new Set<string>();
   used=false;
+  generators=false;
   locations?:CallerSites;
   constructor(readonly scope:RecordScope,uses:Use[],readonly env:ReadonlyMap<string,string>,
               readonly cfg:ReadonlySet<string>=hostCfg()){
@@ -51,7 +52,7 @@ export class HostTypes {
     const parts:Row=[];
     for(const [local,name] of this.imports){
       if(this.locals.has(local))throw SyntaxError("shadowed host binding "+local);
-      parts.push((name==="CommandExt"?"type ":"")+(local===name?name:name+" as "+local));
+      parts.push((name==="CommandExt"||name==="Iterator"?"type ":"")+(local===name?name:name+" as "+local));
     }
     return 'import { '+parts.join(", ")+' } from "@rc2ts/host";';
   }
@@ -64,21 +65,25 @@ export class HostTypes {
   // use alias also applies to the value namespace of associated functions.
   type(t:Ref):string{
     if(t.name==="Location"&&this.locations)return this.locations.alias+"<'static'>";
-    if(t.name==="u32"&&this.locations)return "number";
+    if(t.name==="Iterator"&&this.generators)return this.prelude("Iterator")+"<"+this.type(t.args[0])+">";
     const local=(t:Ref):Ref=>{
       const name=t.name;
+      if(name==="u32"&&(this.locations||this.generators))return ref("number");
       if(name==="[]"||name==="()")return ref(name,t.args.map(local));
       const alias=[...this.imports].find(([,key])=>key===name)?.[0];
       return ref(alias??this.use(name),t.args.map(local));
     };
     return typeText(local(t));
   }
+  readResult(row:Row):Ref{
+    if(this.generators&&row.join(" ")==="impl Iterator < Item = u32 >"&&this.scope.primitive("u32")&&this.scope.prelude("Iterator"))
+      return ref("Iterator",[ref("u32")]);
+    return this.read(row);
+  }
   read(row:Row):Ref{
     if(!row.length)return ref("void");
-    if(this.locations){
-      if(row.join(" ")==="& ' static "+this.locations.alias+" < ' static >")return ref("Location");
-      if(row.length===1&&row[0]==="u32"&&this.scope.primitive("u32"))return ref("u32");
-    }
+    if((this.locations||this.generators)&&row.length===1&&row[0]==="u32"&&this.scope.primitive("u32"))return ref("u32");
+    if(this.locations&&row.join(" ")==="& ' static "+this.locations.alias+" < ' static >")return ref("Location");
     if(row[0]==="("&&groupEnd(row,0)===row.length){
       const fields=parts(row.slice(1,-1));
       if(fields.length<2)throw SyntaxError("expected tuple type");
