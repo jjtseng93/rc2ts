@@ -7,6 +7,7 @@ import {receiverModule} from "./receiver-module";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
 import {associatedImpl} from "./associated-impl";
+import {scalarTrait} from "./associated-impl-scalar";
 import {recordArray} from "./record-arrays";
 import {symbolTable} from "./symbol-tables";
 import {recordModule} from "./record-modules";
@@ -201,6 +202,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(array)return array;
     const associated=associatedImpl(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
     if(associated)return associated;
+    const scalar=scalarTrait(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions")??true);
+    if(scalar)return scalar;
     const symbols=symbolTable(tokens,resolveUse.recordIndex);
     if(symbols)return symbols;
     const tables=recordTable(tokens,resolveUse.recordIndex);

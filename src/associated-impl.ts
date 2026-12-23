@@ -7,43 +7,18 @@ import {typeName} from "./record-fields";
 import {attributes,declaration,type Declaration,type RecordIndex} from "./record-index";
 import {indent} from "./record-code";
 import {itemEnd} from "./rust";
-import {readDirective,visibility,type Directives,type Use} from "./use";
+import type {Use} from "./use";
+import {implementationItems,type Entry} from "./associated-impl-syntax";
 import {scalar,types,type Method,type Type} from "./receiver-types";
 import {InputPaths} from "./input-paths";
 import {InputContracts} from "./input-contracts";
 import {helper,implementation,resolveType,trait} from "./associated-impl-types";
 import {helperBody,methodBody,type Call} from "./associated-impl-calls";
 
-type Entry={d:Declaration;at:number;kind:string};
 function parse(tokens:Row){
-  const row:Row=[],comments=new Map<number,Row>();
-  const groups:Use[][]=[],items:Entry[]=[];
-  for(const token of tokens){
-    if(token.startsWith("//"))comments.set(row.length,[...comments.get(row.length)??[],token]);
-    else row.push(token);
-  }
-  for(let i=0;i<row.length;){
-    const start=visibility(row,attributes(row,i).end).end,kind=row[start],end=itemEnd(row,start);
-    if(end<=start)return;
-    if(kind==="use"&&start===i&&!items.length){
-      const dir:Directives={uses:[],modules:[]};
-      if(readDirective(row,i,dir)!==end||dir.uses.some(u=>u.vis||u.extern))return;
-      groups.push(dir.uses);
-    }else{
-      if(!["trait","impl","fn"].includes(kind))return;
-      items.push({d:declaration(row.slice(i,end)),at:i,kind});
-    }
-    i=end;
-  }
-  const traits=items.filter(e=>e.kind==="trait");
-  if(traits.length!==1||!items.some(e=>e.kind==="impl"))return;
-  const pending=[...comments];let cursor=0;
-  function notes(end:number){
-    const lines:Row=[];
-    while(cursor<pending.length&&pending[cursor][0]<end)lines.push(...pending[cursor++][1]);
-    return lines;
-  }
-  return {items,groups,notes,base:traits[0]};
+  const plan=implementationItems(tokens,["trait","impl","fn"]);
+  const traits=plan?.items.filter(e=>e.kind==="trait");
+  if(plan&&traits?.length===1)return {...plan,base:traits[0]};
 }
 
 function translate(plan:NonNullable<ReturnType<typeof parse>>,ctx:RecordIndex,compat:string){

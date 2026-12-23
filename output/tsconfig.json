@@ -371,6 +371,21 @@
       "rustc_data_structures::thousands::usize_with_underscores": [
         "./rustc_data_structures/src/thousands/mod.ts"
       ],
+      "rustc_data_structures::unhash": [
+        "./rustc_data_structures/src/unhash.ts"
+      ],
+      "rustc_data_structures::unhash::Unhasher": [
+        "./rustc_data_structures/src/unhash.ts"
+      ],
+      "rustc_data_structures::unhash::UnhashMap": [
+        "./rustc_data_structures/src/unhash.ts"
+      ],
+      "rustc_data_structures::unhash::UnhashSet": [
+        "./rustc_data_structures/src/unhash.ts"
+      ],
+      "rustc_data_structures::unhash::UnindexMap": [
+        "./rustc_data_structures/src/unhash.ts"
+      ],
       "rustc_error_codes": [
         "./rustc_error_codes/src/lib.ts"
       ],
@@ -5410,6 +5425,7 @@
       "./rustc_codegen_ssa/src/traits/write.ts",
       "./rustc_data_structures/src/thousands/mod.ts",
       "./rustc_data_structures/src/thousands/tests.ts",
+      "./rustc_data_structures/src/unhash.ts",
       "./rustc_feature/src/accepted.ts",
       "./rustc_feature/src/builtin_attrs.ts",
       "./rustc_feature/src/removed.ts",

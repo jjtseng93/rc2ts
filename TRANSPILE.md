@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 497／2,277 檔通過，其中 496 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 498／2,277 檔通過，其中 497 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 497 份（21.83%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 447 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 4 份、`rustc_codegen_cranelift` 4 份、`rustc_feature` 3 份、`rustc_data_structures` 2 份、`rustc_mir_transform` 2 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份、`rustc_structures` 1 份、`rustc_error_codes` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 498 份（21.87%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 448 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_codegen_cranelift` 4 份、`rustc_middle` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份、`rustc_error_codes` 1 份、`rustc_codegen_ssa` 1 份、`rustc_next_trait_solver` 1 份、`rustc_structures` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4649,6 +4649,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 標準庫環境變數、字串迭代及子程序呼叫 | 2 | 494 |
 | trait 關聯型別、泛型配置與 Option／Result 的提早回傳 | 1 | 495 |
 | Unix 啟動程式、編譯時環境與命令列引數 | 2 | 497 |
+| 預設純量欄位、Hasher 方法與集合型別別名 | 1 | 498 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6149,3 +6150,11 @@ ARM64、x64 各 495／2,277 份整檔通過，0 建置失敗、0 causes。兩份
 Bun 的 `process.execve` 負責 Unix 行程替換。這一批只涵蓋能用 UTF-8 表示的引數和路徑。`current_exe` 在 JIT 指向 Bun，在 AOT 指向執行檔。尚未驗證 Windows 或含無效 UTF-8 的原生位元組。測試以隔離的命令擷取器核對兩份上游程式的 JIT 和 AOT 行為，並未執行外部編譯器。
 
 ARM64、x64 各 497／2,277 份整檔通過，0 建置失敗、0 causes，先前的 495 份分數不變。
+
+### 預設純量欄位與標準 trait 的實作
+
+`rustc_data_structures/src/unhash.rs` 原始相似度 60.73%。翻譯器依 `use` 的實際來源核對 `Hasher`、`BuildHasherDefault` 及各種集合，檢查方法的參數、可變性與回傳型別。`derive(Default)` 的純量欄位在每個實例分開初始化，私有欄位用 JS `#` 保留封裝。`write` 的 `unimplemented!` 與 `write_u64` 的 `debug_assert_eq!` 仍由上游方法決定。後者依翻譯目標的 `debug_assertions` 設定生效。
+
+集合別名保留雜湊器型別參數。Bun `Map`／`Set` 只適合鍵比較符合原生身分規則的呼叫端，型別別名本身不會替 JS 集合安裝自訂雜湊器。
+
+[測試](tests/associated-impl-scalar.test.ts)核對重命名的匯入、不同結構與方法，以及 `u64` 最大值、重複寫入、錯誤路徑和 UTF-8。兩種目標各 498／2,277 份整檔通過，0 建置失敗、0 causes，原有 497 份分數不變。
