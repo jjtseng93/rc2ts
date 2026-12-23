@@ -84,7 +84,7 @@ test("worker-local string transformations preserve case, Unicode and byte scan o
     expect(ts).toContain("Entry.Occupied");
     expect(ts).toContain("str(type_name).chars().flat_map(");
     const text=ts+`
-class Original {}
+class Original { readonly type_name="app::Original"; }
 for(const s of ["Baz","fn::foo::FooBaz<'a, 'b>","🌏測試-AßΙ","xyz::🍎🌼AB","FooBaz","",std.any.type_name(new Original())]){
   const name=simplify_pass_type_name(s);
   console.log(to_profiler_name(name));
@@ -130,6 +130,6 @@ test("unverified imports, map mutations, invalid split offsets and unexpected wr
       expect(()=>render()).toThrow();
     }
     scope.find=original;
-    expect(render().ts).toContain("return matchResult");
+    expect(render().ts).toContain("return matchOk");
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);

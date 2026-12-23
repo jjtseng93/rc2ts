@@ -67,7 +67,7 @@ function decode(scope:RecordScope,c:MethodSyntax,bytes:string,use:(s:string)=>st
   c.accept(",");
   c.need("}");
   c.done();
-  return "return "+use("matchResult")+"("+use("std")+".str.from_utf8("+bytes+"), {\n    Ok: "+value+" => "+value+
+  return "return "+use("matchOk")+"("+use("std")+".str.from_utf8("+bytes+"), {\n    Ok: "+value+" => "+value+
     ",\n    Err: _ => "+use("panic")+"(),\n});";
 }
 
@@ -77,7 +77,7 @@ export function byteScan(b:RecordBinding,imports:ProjectionImports){
   const bytes=ident(c);
   if(bytes===arg)throw SyntaxError("unsupported shadowed input");
   c.need("=",arg,".","as_bytes","(",")",";");
-  const lines=["let "+bytes+" = "+use("as_bytes")+"("+arg+");"],vars=new Set<string>();
+  const lines=["let "+bytes+" = "+use("str")+"("+arg+").as_bytes();"],vars=new Set<string>();
   while(c.accept("let","mut")){
     const i=ident(c);
     if(i===bytes||i===arg)throw SyntaxError("shadowed index");

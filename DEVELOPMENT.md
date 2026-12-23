@@ -1292,3 +1292,5 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/records-unit-methods.test.ts` 可核對無資料列舉的固有方法。共享借用只讀取變體時，允許以穩定的單一實例表示每個變體。每個方法都要檢查覆蓋、順序和回傳型別。可直接建立資料表的回傳值只限純常數，具副作用的呼叫須保留惰性求值。
 
 執行 `bun test tests/records-{deref,generated-queries}.test.ts` 可檢查跨模組的方法與欄位追蹤。對巨集產生的查詢，接收者依照定義身分辨識，參數和結果則從產生該方法的模組解析。鍵型別相同仍須檢查轉換本體。實作若在轉換時增加其他行為，禁止直接傳回參數。
+
+- 追蹤使用 `trace(pattern)?.(value)` 或 `trace(fields,pattern)?.(value)` 延遲取值，透過 `onTrace` 訂閱及解除。新增列舉比對時先驗證各臂、型別與覆蓋範圍，有副作用的分支用固定參數的惰性回呼，測試見 `tests/records-flow.test.ts`。

@@ -50,7 +50,7 @@ function transform(c:MethodSyntax,ch:string,use:Use):string{
           const op=ident(c);
           if(op!=="to_ascii_lowercase")throw SyntaxError("unsupported character operation");
           c.need("(",")");
-          values.push(use(op)+"("+ch+")");
+          values.push(use("char")+"."+op+"("+ch+")");
         }else values.push(ch);
       }else values.push(literal(c.take()));
       if(!c.accept(",")){c.need("]");break;}
@@ -64,7 +64,7 @@ function transform(c:MethodSyntax,ch:string,use:Use):string{
     const op=ident(c);
     if(op!=="is_ascii_uppercase")throw SyntaxError("unsupported ASCII test");
     c.need("(",")");
-    test=use(op)+"("+ch+")";
+    test=use("char")+"."+op+"("+ch+")";
   }else {
     const eq=c.accept("==");
     if(!eq)c.need("!=");
@@ -122,7 +122,7 @@ export function threadString(b:RecordBinding,imports:ProjectionImports){
   c.need("}",")");
   c.done();
   const lines=[
-    "const "+e+" = "+names+".borrow_mut().entry("+arg+");",
+    "let "+e+" = "+names+".borrow_mut().entry("+arg+");",
     "if ("+e+".tag === "+entry+".Occupied) return "+e+".get();",
     "else {\n"+indent(branch)+"\n}",
   ];

@@ -6055,3 +6055,9 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **已解決**　[模組索引](src/modules.ts)可以從接收者所在 crate 反查其他模組的巨集展開，核對實作接收者與可見性，並在巨集呼叫的模組中解析鍵和回傳型別。[查詢驗證](src/generated-queries.ts)檢查 `impl Trait<Key>` 的鍵型別，只有來源確實有 `impl<K> Trait<K> for K` 且方法只回傳 `self` 才保留原值。`TyCtxt::def_kind` 使用 `DefId` 並回傳 `DefKind`，`codegen_fn_attrs` 使用相同的鍵並回傳共享借用的 `CodegenFnAttrs`。
 
 **範圍與測試**　這是查詢消費端的簽章驗證。查詢實作和記憶化仍由呼叫端供應，未算入整檔。[反例](tests/records-generated-queries.test.ts)包含 `LocalDefId`、不相符的同名輸入、找不到的查詢、變更轉換目標和改寫恆等方法。連同自動解參照測試有 45 個斷言，嚴格型別檢查通過 1,156 份檔案。兩種架構重新翻譯後的分數、拒絕原因及產物一致。
+
+### 條件追蹤及惰性分支
+
+**已解決**　[flow 相容層](src/flow.ts)提供帶欄位的事件接收者、`iter().rev().find_map` 和只執行選中分支的列舉比對。使用 `trace(pattern)?.(value)`，未設定接收者就不讀取 `value`。事件保留格式字串、原值和具名欄位。尚未涵蓋 tracing 的完整輸出格式與過濾器。Rust 型別名稱由產生的型別資訊提供，字串方法用原生 UTF-8 編解碼和 ASCII 規則，重新量測兩個名稱函式連同快取為 65.58%。
+
+**驗證**　合併不同分支數的回呼曾出現 1 個 `many-functions`，按分支數保留固定參數後回到 0 causes。[副作用測試](tests/records-flow.test.ts)在 JIT 和 Native AOT 下驗證未選中的分支及停用的追蹤都不讀取值。另驗證 `false` 能結束搜尋、重複名稱由最後一個覆寫、解除訂閱及非 ASCII 字元。連同字串和單元列舉共 9 項測試、308 個斷言。以上均為共用功能，未增加整檔計數。
