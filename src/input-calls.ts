@@ -10,33 +10,52 @@ import {MethodSyntax} from "./method-syntax";
 import {recordVars,sameBinding,type Vars} from "./input-shapes";
 import {lookupOperation,readField} from "./input-operations";
 import {type InputContracts} from "./input-contracts";
+import {type Value,InputLoops} from "./host-iterator";
+import {byValue} from "./host-inputs";
+import {id} from "./receiver-inputs";
 
-type Value={ts:string;type:Type;mutable:boolean;tail?:string};
 export class InputCalls{
   private locals=new Map<string,Value>();
   private reassignable=new Set<string>();
+  private temporaries=new Set<string>();
   constructor(private scope:RecordScope,private vars:Vars,private contracts:InputContracts,private runtime:Set<string>,private debugAssertions:boolean,
-    private variants?:ReadonlyMap<string,ReadonlyMap<string,Type>>){}
+    private variants?:ReadonlyMap<string,ReadonlyMap<string,Type>>,private loops?:InputLoops){}
   bind(key:string,type:Type,mutable=false){
     typeName(key);
-    if(this.locals.has(key)||this.runtime.has(key)||["this","super","constructor","__proto__"].includes(key))
+    if(this.taken(key)||this.loops?.paths.adapters.has(key)||["this","super","constructor","__proto__"].includes(key))
       throw SyntaxError("invalid input binding "+key);
     if(mutable&&!type.borrow&&!type.binding&&scalar(type.name))this.reassignable.add(key);
     this.locals.set(key,{ts:key,type,mutable:type.borrow?type.borrow==="mut":mutable});
   }
+  private taken=(key:string)=>this.locals.has(key)||this.runtime.has(key)||this.temporaries.has(key);
+  private expr=(row:Row,key?:string,t?:Type)=>{
+    if(key&&t)this.bind(key,t);
+    const result=this.branch(row);
+    if(key)this.locals.delete(key);
+    return result;
+  };
   private access(c:MethodSyntax,value:Value):Value{
     const key=memberName(c.take()),target=value.ts+"."+key;
     if(c.peek()!=="("){
       const field=readField(this.scope,value.type,key,this.vars);
       this.contracts.field(field);
-      return {ts:target,type:field.actual,mutable:value.mutable&&field.actual.borrow!=="shared"};
+      return {ts:target,type:field.actual,mutable:value.mutable&&field.actual.borrow!=="shared",
+        loan:!!value.loan||!!value.type.borrow};
     }
+    const adapted=this.loops?.access(c,value,key,this.expr,this.taken);
+    if(adapted)return adapted;
     const list=c.group("("),args=parts(list,true).map(row=>this.branch(row));
-    const call=lookupOperation(this.scope,value.type,key,this.vars,args.map(v=>v.type),this.contracts.view);
+    const call=lookupOperation(this.scope,value.type,key,this.vars,args.map(v=>v.type),this.contracts.view,!!this.loops);
+    if(this.loops){
+      if(call.fn.receiver==="value"&&(value.loan||value.type.borrow)&&!byValue({...value.type,borrow:undefined}))
+        throw SyntaxError("move through a shared input");
+      if(call.result.name==="impl Iterator"||!call.fn.body&&call.b.kind==="struct")
+        this.loops.paths.receivers.add(id(call.b));
+    }
     if(call.fn.receiver==="mut"&&!value.mutable)throw SyntaxError("expected a mutable receiver "+key);
     if(args.length!==call.args.length)throw SyntaxError("wrong argument count for "+key);
     const values=args.map((actual,i)=>{
-      if(!equal(call.args[i],actual.type))
+      if(!equal(call.args[i],actual.type)||this.loops&&actual.loan&&!byValue(actual.type))
         throw SyntaxError("wrong argument "+(i+1)+" to "+key);
       return actual.ts;
     });
@@ -156,11 +175,47 @@ export class InputCalls{
     if(value.type.borrow||mutable&&!value.mutable)throw SyntaxError("invalid reference "+first);
     return {...value,type:{...value.type,borrow:mutable?"mut":"shared"},mutable};
   }
-  body(row:Row,returns:Type,notes:(end:number)=>Row,end=";"){
+  body(row:Row,returns:Type,notes:(end:number)=>Row,end=";",inside=false):string{
     const c=new MethodSyntax(row),lines:string[]=[];
     const emit=(ts:string)=>lines.push(...notes(row.length-c.rest().length),ts);
+    const block=(head:string,bindings:Map<string,Type>,first?:string)=>{
+      const before=new Map(this.locals),assignments=new Set(this.reassignable);
+      for(const [key,t] of bindings)this.bind(key,t);
+      const start=row.length-c.rest().length+1,prefix=notes(start);
+      const body=this.body(c.group("{"),ty("()"),at=>notes(start+at),end,true);
+      this.locals=before;
+      this.reassignable=assignments;
+      lines.push(...prefix,head+" {\n"+indent(first?first+"\n"+body:body)+"\n}");
+    };
     let found=false;
     while(c.peek()!==undefined){
+      if(this.loops&&c.accept("for")){
+        const key=typeName(c.take());
+        c.need("in");
+        const sequence=this.value(c),item=this.loops.item(sequence.type);
+        block("for (const "+key+" of "+sequence.ts+")",new Map([[key,item]]));
+        continue;
+      }
+      if(this.loops&&inside&&c.accept("continue",";")){
+        emit("continue;");
+        continue;
+      }
+      if(this.loops&&inside&&c.accept("if")){
+        if(c.accept("let")){
+          const {binding,condition,declaration,bindings}=this.loops.destructure(c,q=>this.value(q),field=>{
+            let name=typeName(field);
+            while(this.taken(name)||this.loops?.paths.adapters.has(name))name+="$";
+            this.temporaries.add(name);
+            return name;
+          });
+          emit(binding);
+          block("if ("+condition+")",bindings,declaration);
+        }else{
+          const test=this.loops.test(c,this.expr,this.taken);
+          block("if ("+test+")",new Map());
+        }
+        continue;
+      }
       if(c.accept("debug_assert","!")){
         if(!this.debugAssertions||!this.scope.prelude("debug_assert")||this.locals.has("debug_assert"))throw SyntaxError("unverified debug_assert");
         const cond=this.branch(c.group("("));
@@ -187,8 +242,9 @@ export class InputCalls{
       if(c.accept("let")){
         const mutable=c.accept("mut"),local=typeName(c.take());
         c.need("=");
-        const expr=this.logical(c);
+        const expr=this.loops?.initial(c,returns,this.taken)??this.logical(c);
         c.need(";");
+        if(this.loops&&"loan" in expr&&expr.loan&&!byValue(expr.type))throw SyntaxError("move from a borrowed field");
         this.bind(local,expr.type,mutable);
         emit("let "+local+" = "+expr.ts+";");
         continue;
@@ -203,6 +259,7 @@ export class InputCalls{
         emit(local.ts+" = "+value.ts+";");
         continue;
       }
+      if(inside&&c.peek()==="return")throw SyntaxError("unsupported loop return");
       const explicit=c.accept("return"),value=this.logical(c);
       if(c.accept(";")&&!explicit){
         emit((!end&&value.ts.startsWith("(")?";":"")+value.ts+";");

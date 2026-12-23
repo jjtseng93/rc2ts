@@ -3,13 +3,14 @@
 // call. A name match alone never provides a method or a field.
 import {parametersAt,parts} from "./item-syntax";
 import {recordFields,typeName} from "./record-fields";
-import {type Declaration,type RecordScope} from "./record-index";
+import {declaration,type Declaration,type RecordScope} from "./record-index";
 import {equal,members,method,ty,type Method,type Type,type Scope} from "./receiver-types";
 import {constrain,inputType,parameters,plain,recordVars,sameBinding,substitute,substitutions,verifyBounds,type Vars} from "./input-shapes";
 import {methodArgument,methodBounds,traitMethod} from "./input-traits";
 import {borrowedAlias} from "./input-alias";
 import {projectedInput,impliedBounds} from "./input-projected";
 import {sharedVectorView} from "./collection-types";
+import {generatedQuery} from "./generated-queries";
 
 export function implementation(scope:RecordScope,d:Declaration){
   const {row,start}=d;
@@ -123,7 +124,7 @@ function operation(scope:RecordScope,d:Declaration,fn:Method,receiver:Type,vars:
 }
 
 type View=(vector:NonNullable<Type["binding"]>,slice:NonNullable<Type["binding"]>)=>void;
-export function lookupOperation(from:RecordScope,receiver:Type,name:string,vars:Vars,values:Type[],view:View){
+export function lookupOperation(from:RecordScope,receiver:Type,name:string,vars:Vars,values:Type[],view:View,supplied=false){
   const b=receiver.binding;
   if(!b)return traitMethod(vars,receiver,name);
   const matches:ReturnType<typeof operation>[]=[];
@@ -144,6 +145,14 @@ export function lookupOperation(from:RecordScope,receiver:Type,name:string,vars:
     }
   }
   if(!matches.length&&b.kind==="type")matches.push(...borrowedAlias(from,receiver,name,values));
+  if(supplied&&values.length===1&&b.owner.generatedMethod(b.name,name)){
+    if(matches.length)throw SyntaxError("ambiguous generated method "+name);
+    const {signature,input,result}=generatedQuery(receiver,name,values[0],true);
+    const fn=method(declaration(["fn",name,...signature,";"]));
+    if(!fn||fn.receiver!=="value"||fn.params.length!==1||input.args.length||result.args.length)
+      throw SyntaxError("unsupported generated method "+name);
+    return {b,fn,params:[] as string[],args:[input],result,formal:[{name:fn.params[0].name,type:input}],returns:result};
+  }
   if(matches.length!==1)throw SyntaxError("unknown or ambiguous method "+b.name+"."+name);
   return matches[0];
 }

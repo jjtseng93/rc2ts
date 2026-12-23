@@ -22,7 +22,7 @@ export function format(pattern:str,...args:str[]){
 // The translator admits only pure adapters over finite input. Each split
 // owns its storage, so collect can transfer that array to the caller.
 class Iter<T>{
-  constructor(private readonly items:T[]){}
+  constructor(private readonly items:readonly T[],private readonly borrowed=false){}
   map<U>(fn:(item:T)=>U){return new Iter(Array.from(this.items,fn));}
   filter(fn:(item:T)=>boolean){
     const out:T[]=[];
@@ -36,9 +36,11 @@ class Iter<T>{
   chain(other:readonly T[]){
     return new Iter([...this.items,...other]);
   }
-  collect(){return this.items;}
+  collect(){return this.borrowed?this.items.slice():this.items as T[];}
 }
-export function iter<T>(values:T[]){return new Iter(Array.from(values));}
+// Keep the shared view until map visits each item. Only a bare collect
+// needs a copy of the original sequence.
+export function iter<T>(values:readonly T[]){return new Iter(values,true);}
 export function into_iter<T>(values:T[]){return new Iter(values);}
 export const IntoIterator={into_iter};
 
@@ -161,6 +163,7 @@ const processApi={Command,Stdio};
 export {processApi as process};
 export const std={env,process:processApi,path};
 
+export {FxIndexMap} from "./host-index";
 export {f32,f64,box,type Expr} from "./host-floats";
 export {Atomic,Word,NonZero,black_box,assert_eq,transmute,SeqCst,type $const,
   AtomicI8,AtomicI16,AtomicI32,AtomicI64,AtomicIsize,AtomicU8,AtomicU16,AtomicU32,AtomicU64,AtomicUsize,

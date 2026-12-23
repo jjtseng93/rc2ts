@@ -458,6 +458,9 @@
       "rustc_codegen_ssa/common": [
         "./rustc_codegen_ssa/src/common.enums.ts"
       ],
+      "rustc_crate_store": [
+        "./@deps/compiler/rustc_crate_store.exports.d.ts"
+      ],
       "rustc_data_structures::fx::{FxIndexMap}": [
         "./rustc_data_structures/src/fx.types.d.ts"
       ],
@@ -538,6 +541,12 @@
       ],
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
+      ],
+      "rustc_hir": [
+        "./@deps/compiler/rustc_hir.exports.d.ts"
+      ],
+      "rustc_hir/def": [
+        "./@deps/compiler/rustc_hir/def.exports.d.ts"
       ],
       "rustc_interface::diagnostics": [
         "./rustc_interface/src/diagnostics.ts"
@@ -1091,6 +1100,9 @@
       "rustc_middle/mir/coverage": [
         "./@deps/compiler/rustc_middle/mir/coverage.exports.d.ts"
       ],
+      "rustc_middle/query": [
+        "./@deps/compiler/rustc_middle/query.exports.d.ts"
+      ],
       "rustc_pattern_analysis::diagnostics": [
         "./rustc_pattern_analysis/src/diagnostics.ts"
       ],
@@ -1159,6 +1171,9 @@
       ],
       "rustc_span::Span": [
         "./rustc_span/src/span_encoding.types.d.ts"
+      ],
+      "rustc_span/def_id": [
+        "./@deps/compiler/rustc_span/def_id.exports.d.ts"
       ],
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
@@ -1339,6 +1354,9 @@
       ],
       "type:rustc_abi::callconv::reg::Reg": [
         "./rustc_abi/src/callconv/reg.types.d.ts"
+      ],
+      "type:rustc_abi::extern_abi::ExternAbi::@input": [
+        "./rustc_abi/src/extern_abi.ExternAbi.input.d.ts"
       ],
       "type:rustc_abi::FieldsShape": [
         "./rustc_abi/src/lib.types.d.ts"
@@ -1535,6 +1553,9 @@
       "type:rustc_codegen_ssa::traits::type_::@use": [
         "./rustc_codegen_ssa/src/traits/@type_.d.ts"
       ],
+      "type:rustc_crate_store::cstore::ForeignModule::@input": [
+        "./rustc_crate_store/src/cstore.ForeignModule.input.d.ts"
+      ],
       "type:rustc_data_structures::fx::FxIndexMap": [
         "./rustc_data_structures/src/fx.types.d.ts"
       ],
@@ -1553,11 +1574,29 @@
       "type:rustc_hashes::Hash64": [
         "./rustc_hashes/src/lib.types.d.ts"
       ],
+      "type:rustc_hir_id::OwnerId::@input": [
+        "./rustc_hir_id/src/lib.OwnerId.input.d.ts"
+      ],
       "type:rustc_hir::def_id::CrateNum": [
         "./rustc_span/src/def_id.types.d.ts"
       ],
       "type:rustc_hir::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
+      ],
+      "type:rustc_hir::def::DefKind::@input": [
+        "./rustc_hir/src/def.DefKind.input.d.ts"
+      ],
+      "type:rustc_hir::hir::ForeignItemId::@input": [
+        "./rustc_hir/src/hir.ForeignItemId.input.d.ts"
+      ],
+      "type:rustc_hir::hir::Item::@input": [
+        "./rustc_hir/src/hir.Item.input.d.ts"
+      ],
+      "type:rustc_hir::hir::ItemId::@input": [
+        "./rustc_hir/src/hir.ItemId.input.d.ts"
+      ],
+      "type:rustc_hir::hir::ItemKind::@input": [
+        "./rustc_hir/src/hir.ItemKind.input.d.ts"
       ],
       "type:rustc_hir::intravisit::NestedFilter": [
         "./rustc_hir/src/intravisit.NestedFilter.trait.d.ts"
@@ -1582,6 +1621,9 @@
       ],
       "type:rustc_lint_defs::ToolOptions": [
         "./rustc_lint_defs/src/lib.types.d.ts"
+      ],
+      "type:rustc_metadata::foreign_modules::@inputs": [
+        "./rustc_metadata/src/@foreign_modules.d.ts"
       ],
       "type:rustc_middle::arena::Arena::@input": [
         "./rustc_middle/src/arena.Arena.input.d.ts"
@@ -1639,6 +1681,9 @@
       ],
       "type:rustc_middle::query::arena_cached::@inputs": [
         "./rustc_middle/src/query/@arena_cached.d.ts"
+      ],
+      "type:rustc_middle::query::keys::LocalCrate::@input": [
+        "./rustc_middle/src/query/keys.LocalCrate.input.d.ts"
       ],
       "type:rustc_middle::traits::query": [
         "./rustc_middle/src/traits/query.types.d.ts"
@@ -2379,6 +2424,20 @@
       ],
       "./rustc_lint_defs/src/builtin.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
+      "./rustc_metadata/src/foreign_modules.ts": [
+        "type:rustc_abi::extern_abi::ExternAbi::@input",
+        "type:rustc_crate_store::cstore::ForeignModule::@input",
+        "type:rustc_hir::def::DefKind::@input",
+        "type:rustc_hir::hir::ForeignItemId::@input",
+        "type:rustc_hir::hir::Item::@input",
+        "type:rustc_hir::hir::ItemId::@input",
+        "type:rustc_hir::hir::ItemKind::@input",
+        "type:rustc_hir_id::OwnerId::@input",
+        "type:rustc_metadata::foreign_modules::@inputs",
+        "type:rustc_middle::query::keys::LocalCrate::@input",
+        "type:rustc_middle::ty::context::TyCtxt",
+        "type:rustc_span::def_id::DefId::@input"
       ],
       "./rustc_middle/src/diagnostics.ts": [
         "rustc_errors::codes::E0320",
@@ -3766,6 +3825,58 @@
           "source": "type:rustc_ast::attr::version::RustcVersion::@input",
           "name": "RustcVersion",
           "local": "RustcVersion"
+        }
+      ],
+      "./rustc_metadata/src/foreign_modules.ts": [
+        {
+          "module": "types/rustc_middle/ty/context",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::context::TyCtxt",
+          "name": "TyCtxt",
+          "local": "TyCtxt"
+        },
+        {
+          "module": "rustc_middle/query",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::query::keys::LocalCrate::@input",
+          "name": "LocalCrate",
+          "local": "LocalCrate"
+        },
+        {
+          "module": "rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId::@input",
+          "name": "DefId",
+          "local": "DefId"
+        },
+        {
+          "module": "rustc_crate_store",
+          "pkg": "compiler",
+          "source": "type:rustc_crate_store::cstore::ForeignModule::@input",
+          "name": "ForeignModule",
+          "local": "ForeignModule"
+        },
+        {
+          "module": "rustc_hir/def",
+          "pkg": "compiler",
+          "source": "type:rustc_hir::def::DefKind::@input",
+          "name": "DefKind",
+          "local": "DefKind"
+        },
+        {
+          "module": "rustc_hir",
+          "pkg": "compiler",
+          "source": "type:rustc_hir::hir::ItemKind::@input",
+          "name": "ItemKind",
+          "local": "ItemKind"
+        },
+        {
+          "module": "rustc_hir",
+          "pkg": "compiler",
+          "source": "rustc_hir",
+          "name": "self",
+          "local": "self",
+          "namespace": true
         }
       ],
       "./rustc_middle/src/diagnostics.ts": [
@@ -8406,7 +8517,8 @@
       "./rustc_codegen_gcc/tests/run/atomic_extremum.ts",
       "./rustc_codegen_gcc/tests/run/float.ts",
       "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
-      "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts"
+      "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
+      "./rustc_metadata/src/foreign_modules.ts"
     ],
     "collectionUsers": [
       "./rustc_attr_ir/src/encode_cross_crate.ts",

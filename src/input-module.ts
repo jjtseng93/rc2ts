@@ -14,6 +14,8 @@ import {implementation} from "./input-operations";
 import {InputCalls} from "./input-calls";
 import {InputPaths} from "./input-paths";
 import {InputContracts} from "./input-contracts";
+import {iterType} from "./host-inputs";
+import {InputLoops} from "./host-iterator";
 
 type Decl={d:Declaration;offset:number};
 function parse(tokens:Row){
@@ -83,7 +85,8 @@ function translate(parsed:NonNullable<ReturnType<typeof parse>>,ctx:RecordIndex,
     const vars=constrain(scope,fn.generics,fn.predicates,receiver?.vars);
     if(fn.receiverLifetime)inputType(scope,["'",fn.receiverLifetime],vars);
     contracts.bounds(vars);
-    const call=new InputCalls(scope,vars,contracts,paths.runtime,debugAssertions);
+    const loops=iterType(fn.body)?new InputLoops(scope,vars,contracts,paths):undefined;
+    const call=new InputCalls(scope,vars,contracts,paths.runtime,debugAssertions,undefined,loops);
     if(receiver)call.bind("self",receiver.self,fn.receiver==="mut");
     const args=fn.params.map(p=>{
       const t=inputType(scope,p.type,vars);
@@ -131,8 +134,8 @@ ${indent(indent(lines.join(",\n")))}
     for(const {d,offset} of parsed.items)result.push(render(d,offset),"");
   }
   if(!reads)throw SyntaxError("no supplied method or field");
-  const imports=paths.render();
-  contracts.publish();
+  const imports=paths.render(contracts);
+  contracts.publish(paths.exclude);
   return [...parsed.header,...imports,"",...result,...parsed.notes(Infinity)].join("\n").trimEnd()+"\n";
 }
 

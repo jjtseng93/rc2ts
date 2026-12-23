@@ -4,11 +4,12 @@
 import {type Row,parametersAt} from "./item-syntax";
 import {pathAt,typeName} from "./record-fields";
 import {id} from "./receiver-inputs";
-import {type Type,types} from "./receiver-types";
+import {type Type,types,formals,region} from "./receiver-types";
 import {type RecordBinding,type RecordIndex} from "./record-index";
 import {type Use} from "./use";
 import {sameBinding} from "./input-shapes";
-import {supplied} from "./input-contracts";
+import {supplied,type InputContracts} from "./input-contracts";
+import {indexAlias} from "./host-inputs";
 import {flowSpecifier} from "./byte-scans";
 
 type Resolved={spec?:string;binding?:RecordBinding;id:string};
@@ -19,6 +20,9 @@ export class InputPaths{
   private external=new Map<string,{path:Row;b:RecordBinding;namespace:boolean|"module"}>();
   private local=new Map<string,string>();
   readonly runtime=new Set<string>();
+  readonly adapters=new Set<string>();
+  readonly receivers=new Set<string>();
+  readonly exclude=new Set<string>();
   constructor(private ctx:RecordIndex,private groups:Use[][]){
     for(const group of groups)for(const u of group){
       if(u.glob&&!u.vis&&!u.extern){
@@ -60,8 +64,14 @@ export class InputPaths{
       this.local.set(b.name,spec);
       this.selected.set(first,{id:last,binding:b});
     }else{
-      const spec=full.slice(0,module?-2:-1).join("/");
-      this.external.set(first+"="+full.join("::"),{path:full,b,namespace:module?"module":namespace});
+      // A reexported module can have a different canonical path. Require
+      // both paths to be visible here and resolve to the same definition.
+      const declaration=scope.find(full)!;
+      const actual=!namespace&&declaration.via.id!==full.slice(0,-1).join("::")
+        ?[...declaration.via.id.split("::"),b.name]:full;
+      if(actual!==full&&!sameBinding(scope.find(actual),b))throw SyntaxError("inaccessible input module");
+      const spec=actual.slice(0,module?-2:-1).join("/");
+      this.external.set(first+"="+actual.join("::"),{path:actual,b,namespace:module?"module":namespace});
       this.selected.set(first,{id:last,binding:b,spec});
     }
     return path.map(typeName).join(".");
@@ -72,6 +82,7 @@ export class InputPaths{
     if(entries.length!==1)throw SyntaxError("unknown or ambiguous bound "+b.name);
     return this.use([entries[0].local],b);
   };
+  pattern(path:Row,b:RecordBinding){return this.use(path,b);}
   type(row:Row,t:Type):string{
     if(row[0]==="&"){
       let i=row[1]==="'"?3:1;
@@ -91,6 +102,12 @@ export class InputPaths{
       return supplied(t,this.bound);
     }
     const p=pathAt(row),g=parametersAt(row,p.end),name=this.use(p.path,t.binding);
+    if(indexAlias(t)){
+      if(p.path.length!==1)throw SyntaxError("expected a named map alias");
+      this.local.delete(t.binding.name);
+      this.selected.set(name,{id:"FxIndexMap",binding:t.binding,spec:"@rc2ts/host"});
+      this.exclude.add(id(t.binding));
+    }
     if(g.end!==row.length||g.params.length>t.args.length)throw SyntaxError("invalid input type arguments");
     return name+types(g.params.map((a,i)=>this.type(a,t.args[i])));
   }
@@ -102,13 +119,36 @@ export class InputPaths{
     this.selected.set(local,{id:"instrument",spec:flowSpecifier});
     return local;
   }
-  render(){
+  render(contracts?:InputContracts){
+    for(const name of this.adapters)if(this.routes.has(name))throw SyntaxError("shadowed iterator adapter "+name);
     if(this.selected.size!==this.routes.size||[...this.stars.values()].some(m=>!m.size))
       throw SyntaxError("unused input imports");
-    for(const {path,b,namespace} of this.external.values())this.ctx.contractExport(path,b,namespace);
-    const local=this.local.size?this.ctx.inputs(this.ctx.scope,[...this.local]
-      .map(([name,spec])=>"export type { "+name+" } from "+JSON.stringify(spec)+";\n").join("")):undefined;
+    const definitions=[...this.local].map(([name,spec])=>"export type { "+name+" } from "+JSON.stringify(spec)+";\n");
+    for(const [name,entry] of this.selected){
+      const b=entry.binding;
+      if(!contracts||!b||!this.receivers.has(id(b)))continue;
+      if(!entry.spec||entry.id!==b.name||this.exclude.has(id(b)))throw SyntaxError("ambiguous input receiver");
+      const args=formals(b).params;
+      if(args.some(a=>a[0]!=="'"||a.length!==2))throw SyntaxError("unresolved receiver parameter");
+      const params=types(args.map(region));
+      const source=this.ctx.typeImport(b.owner,[b.name]);
+      const refine=contracts.refinement(b,(dep,lifetimes=[])=>{
+        const parameters=lifetimes.map(t=>{
+          if(!["$_","$static"].includes(t.name)&&!args.some(a=>region(a)===t.name))
+            throw SyntaxError("unresolved receiver lifetime "+t.name);
+          return supplied(t,this.bound);
+        });
+        return 'import("type:'+id(dep)+'::@input").'+dep.name+types(parameters);
+      });
+      if(!refine)throw SyntaxError("empty receiver refinement");
+      definitions.push("export type "+b.name+params+" = import("+JSON.stringify(source)+")."+b.name+params+refine+";\n");
+      this.selected.set(name,{id:b.name,binding:b});
+      this.exclude.add(id(b));
+    }
+    for(const {path,b,namespace} of this.external.values())if(!this.exclude.has(id(b)))this.ctx.contractExport(path,b,namespace);
+    const local=definitions.length?this.ctx.inputs(this.ctx.scope,definitions.join("")):undefined;
     const lines:string[]=[];
+    let adapters=[...this.adapters];
     for(const group of this.stars.size?[this.groups.flat()]:this.groups){
       const modules=new Map<string,string[]>();
       for(const u of group.flatMap(u=>u.glob?[...this.stars.get(u)!.values()]:[u])){
@@ -117,9 +157,12 @@ export class InputPaths{
         if(!spec)throw SyntaxError("missing input source "+name);
         modules.set(spec,[...modules.get(spec)??[],name]);
       }
-      for(const [spec,names] of modules)
+      for(const [spec,names] of modules){
+        if(spec==="@rc2ts/host"){names.push(...adapters);adapters=[];}
         lines.push("import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      }
     }
+    if(adapters.length)lines.push('import { '+adapters.join(", ")+' } from "@rc2ts/host";');
     if(this.runtime.size)lines.push("import { "+[...this.runtime].join(", ")+" } from "+JSON.stringify(flowSpecifier)+";");
     return lines;
   }

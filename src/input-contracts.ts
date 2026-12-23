@@ -5,14 +5,14 @@ import {basename} from "node:path";
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {id} from "./receiver-inputs";
 import {equal,formals,region,scalar,types,type Type} from "./receiver-types";
-import {associatedItems,concreteDefault,parameters,recordVars,type Vars} from "./input-shapes";
+import {associatedItems,concreteDefault,parameters,recordVars,inputType,substitute,substitutions,type Vars} from "./input-shapes";
 import type {InputField,InputOperation} from "./input-operations";
-import {typeName} from "./record-fields";
+import {typeName,variants} from "./record-fields";
 import {shape} from "./record-repetitions";
 import {indent} from "./record-code";
 
 type Item={b:RecordBinding;fields:Map<string,Type>;ops:Map<string,InputOperation>;
-  associated:Set<string>;constraints?:string[];view?:RecordBinding};
+  associated:Set<string>;variants?:Map<string,Map<string,Type>>;constraints?:string[];view?:RecordBinding};
 type Use=(b:RecordBinding)=>string;
 export function supplied(t:Type,use:Use):string{
   if(t.binding)return use(t.binding)+types(t.args.map(a=>supplied(a,use)));
@@ -94,6 +94,25 @@ export class InputContracts{
     this.item(field.b).fields.set(field.key,field.declared);
     this.observe(field.declared,recordVars(field.b).vars);
   }
+  // Project only payload fields observed by this consumer. All alternatives
+  // keep their original discriminants, including those it never opens.
+  variant(t:Type,vars:Vars,key:string,record:boolean){
+    const b=t.binding;
+    if(!b||b.kind!=="enum")throw SyntaxError("expected a supplied enum");
+    const input=recordVars(b),v=variants(input.row.slice(input.open+1,-1)).get(key);
+    if(!v||v.tuple||!!v.fields!==record||v.fields?.has("tag"))
+      throw SyntaxError("wrong variant shape "+key);
+    const fields=new Map<string,Type>(),actual=new Map<string,Type>(),map=substitutions(t,vars);
+    for(const [name,field] of v.fields??[]){
+      if(field.vis||field.initial)throw SyntaxError("unsupported enum field");
+      const type=inputType(b.owner,field.type,input.vars);
+      fields.set(name,type);
+      this.observe(type,input.vars);
+      actual.set(name,substitute(type,map,vars));
+    }
+    (this.item(b).variants??=new Map()).set(key,fields);
+    return actual;
+  }
   view=(vector:RecordBinding,slice:RecordBinding)=>{
     this.item(slice);
     this.item(vector).view=slice;
@@ -113,7 +132,7 @@ export class InputContracts{
   }
   private declaration(item:Item){
     const {b,fields,ops,associated}=item;
-    if(b.kind!=="trait"&&!fields.size&&!ops.size)return opaque(b,item.view);
+    if(b.kind!=="trait"&&!fields.size&&!ops.size&&!item.variants)return opaque(b,item.view);
     const use=(other:RecordBinding)=>{
       if(b.owner===other.owner&&b.name===other.name)return b.name;
       if(!this.items.has(id(other)))throw SyntaxError("missing input dependency "+other.name);
@@ -152,6 +171,17 @@ export class InputContracts{
       for(const [key,t] of [...fields].sort(([a],[b])=>a.localeCompare(b)))
         lines.push(key+": "+supplied(t,use)+";");
     }
+    if(item.variants){
+      if(fields.size||ops.size)throw SyntaxError("mixed enum operations");
+      const {row,open}=recordVars(b),alternatives:string[]=[];
+      for(const [key,v] of variants(row.slice(open+1,-1))){
+        const tag=JSON.stringify(key);
+        const payload=["readonly tag: "+tag];
+        for(const [k,t] of item.variants.get(key)??[])payload.push("readonly "+k+": "+supplied(t,use));
+        alternatives.push("{ "+payload.join("; ")+" }");
+      }
+      return "export type "+b.name+types(header)+" =\n    | "+alternatives.join("\n    | ")+";\n";
+    }
     for(const [key,op] of [...ops].sort(([a],[b])=>a.localeCompare(b))){
       const args=op.formal.map(p=>p.name+": "+supplied(p.type,use));
       lines.push(key+types(op.params)+"("+args.join(", ")+"): "+supplied(op.returns,use)+";");
@@ -161,19 +191,23 @@ export class InputContracts{
   }
   // Intersect a nominal type import with exactly the operations and
   // reads checked for this caller. Elided receiver lifetimes stay local.
-  refinement(b:RecordBinding,use:Use,seen=new Set<string>()):string{
+  refinement(b:RecordBinding,use:(b:RecordBinding,args?:Type[])=>string,seen=new Set<string>(),regions:Type[]=[]):string{
     const item=this.items.get(id(b));
     if(!item)return "";
     const lines:string[]=[];
     const key=id(b),branches=this.alternatives.get(key);
     if(seen.has(key))throw SyntaxError("recursive input contract "+key);
+    const actual=new Map<string,Type>();
+    if(regions.length)for(const [i,p] of formals(b).params.entries())actual.set(region(p),regions[i]);
     const type=(t:Type):string=>{
       if(!t.binding&&t.name==="Option")return type(t.args[0])+" | null";
-      if(!t.binding&&t.name==="impl Iterator")return "Iterable<"+type(t.args[0])+">";
       if(!t.binding&&t.name==="[]")return "ReadonlyArray<"+type(t.args[0])+">";
       if(!t.binding&&t.name==="Vec<>")return "Array<"+type(t.args[0])+">";
-      if(t.binding&&t.args.every(a=>a.name.startsWith("$")))
-        return use(t.binding)+this.refinement(t.binding,use,new Set([...seen,key]));
+      if(!t.binding&&t.name==="impl Iterator")return "Iterable<"+type(t.args[0])+">";
+      if(t.binding&&t.args.every(a=>a.name.startsWith("$"))){
+        const args=t.args.map(a=>actual.get(a.name)??a);
+        return use(t.binding,args)+this.refinement(t.binding,use,new Set([...seen,key]),args);
+      }
       if(t.name.startsWith("$")||!t.binding&&t.name.includes("::"))
         throw SyntaxError("unresolved lifetime or associated input");
       return supplied(t,use);
@@ -219,7 +253,7 @@ export class InputContracts{
     }
     return "export interface "+name+" {\n"+lines.map(indent).join("\n")+"\n}";
   }
-  publish(){
+  publish(exclude:ReadonlySet<string>=new Set()){
     for(const {b,fields,ops} of this.items.values()){
       if(b.kind!=="trait"&&(fields.size||ops.size))this.bounds(recordVars(b).vars);
       if(!b.indexType&&b.kind!=="trait"&&!b.symbolType)
@@ -228,6 +262,6 @@ export class InputContracts{
           if(t?.binding)this.item(t.binding);
         }
     }
-    for(const item of this.items.values())this.ctx.contractType(item.b,this.declaration(item));
+    for(const [key,item] of this.items)if(!exclude.has(key))this.ctx.contractType(item.b,this.declaration(item));
   }
 }

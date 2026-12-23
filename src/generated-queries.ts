@@ -32,7 +32,28 @@ function identity(b:RecordBinding){
   return matches.length===1;
 }
 
-function argument(s:RecordScope,row:Row,vars:ReturnType<typeof bind>):Type{
+// The supplied receiver accepts the source key itself. Prove that the
+// declaring crate provides an impl of the same conversion trait, with
+// exactly that source type and the query's declared target type.
+function accepts(b:RecordBinding,source:Type,target:Type){
+  if(!source.binding||source.args.length||source.borrow||!target.binding||target.args.length||target.borrow)return false;
+  const scope=b.owner,body=decl(b),[fn]=members(body.row,formals(b).end),op=method(fn)!;
+  const matches=scope.source().implementations.filter(d=>{
+    const {row,start}=d,open=start+7;
+    if(row[start+1]!==b.name||row[start+2]!=="<"||row[start+4]!==">"||row[start+5]!=="for"||
+       row[open]!=="{"||d.attrs.some(a=>!metadataAttribute(a)))return false;
+    if(!equal(resolve(scope,[row[start+3]],new Map()),target)||
+       !equal(resolve(scope,[row[start+6]],new Map()),source))return false;
+    const [item,...others]=members(row,open);
+    if(!item||others.length||item.attrs.some(a=>!metadataAttribute(a)))return false;
+    const m=method(item);
+    return m&&m.name===op.name&&m.receiver==="value"&&m.body&&!m.generics.length&&!m.params.length&&
+      !m.predicates.length&&equal(resolve(scope,m.result,new Map()),target);
+  });
+  return matches.length===1;
+}
+
+function argument(s:RecordScope,row:Row,vars:ReturnType<typeof bind>,actual?:Type):Type{
   const input=new MethodSyntax(row);
   input.need("self",",");
   input.take();
@@ -51,10 +72,11 @@ function argument(s:RecordScope,row:Row,vars:ReturnType<typeof bind>):Type{
     throw SyntaxError("unverified identity conversion "+conversion.path.join("::"));
   const type=resolve(s,key,vars);
   if(!equal(type,resolve(s,parameters.params[0],vars)))throw SyntaxError("converted key type mismatch");
+  if(actual&&!equal(actual,type)&&accepts(t,actual,type))return actual;
   return type;
 }
 
-export function generatedQuery(receiver:Type,name:string,key:Type){
+export function generatedQuery(receiver:Type,name:string,key:Type,supplied=false){
   const b=receiver.binding;
   if(!b||b.kind!=="struct"||!b.owner.local||receiver.borrow||key.borrow)
     throw SyntaxError("expected a by-value query receiver and key");
@@ -64,7 +86,7 @@ export function generatedQuery(receiver:Type,name:string,key:Type){
   const args=c.group("(");
   c.need("->");
   const vars=bind(formals(b).params,receiver.args);
-  const input=argument(scope,args,vars);
+  const input=argument(scope,args,vars,supplied?key:undefined);
   if(!equal(input,key))throw SyntaxError("unexpected query key "+name);
   const result=resolve(scope,c.rest(),vars);
   if(!result.binding||result.borrow==="mut")throw SyntaxError("expected a record or enum result");

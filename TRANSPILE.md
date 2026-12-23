@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 536／2,277 檔通過，其中 535 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 537／2,277 檔通過，其中 536 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 536 份（23.54%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 486 份包含 `rustc_target` 422 份、`rustc_codegen_gcc` 20 份、`rustc_codegen_cranelift` 6 份、`rustc_attr_parsing` 6 份、`rustc_data_structures` 5 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_macros` 1 份、`rustc_next_trait_solver` 1 份、`rustc_pattern_analysis` 1 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_span` 1 份、`rustc_structures` 1 份、`rustc_error_codes` 1 份、`rustc_incremental` 1 份、`rustc_driver_impl` 1 份、`rustc_codegen_ssa` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 537 份（23.58%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 487 份包含 `rustc_target` 422 份、`rustc_codegen_gcc` 20 份、`rustc_attr_parsing` 6 份、`rustc_codegen_cranelift` 6 份、`rustc_data_structures` 5 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_attr_ir` 2 份、`rustc_pattern_analysis` 1 份、`rustc_driver_impl` 1 份、`rustc_structures` 1 份、`rustc_span` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_error_codes` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份、`rustc_macros` 1 份、`rustc_metadata` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4679,6 +4679,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 借用列舉的完整比對與巢狀診斷呼叫 | 1 | 534 |
 | 巢狀元組、旗標寫入與暫存器轉換 | 1 | 535 |
 | 迭代借用、let-else、元組解構與可變參照 | 1 | 536 |
+| 查詢金鑰、迭代器和按插入順序收集記錄 | 1 | 537 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6413,3 +6414,11 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 方法來自具體別名時，[解析器](src/input-alias.ts)會檢查泛型宣告、實作、可見性和 `std::borrow::Borrow<T>` 的身分。僅當底層型別就是 `T` 時採用標準庫的反身借用。其他使用者定義的轉換仍須翻譯。
 
 以 535 份版本為基準，完整回歸 1,302 項通過，795 個含片段及合併測試的入口均為 0 causes。這一輪新增後，17 項相關測試、607 個斷言與 1,379 份檔案的型別檢查通過。ARM64 和 x64 目標設定各有 536 份整檔通過，既有檔案分數不變，16 份未達門檻，4 份由 `cfg` 停用，1,721 份仍缺語法或依賴。
+
+### 查詢輸入、借用迭代與保留插入順序的集合
+
+[rustc_metadata/src/foreign_modules.rs](compiler/rustc_metadata/src/foreign_modules.rs) 的[完整翻譯](output/rustc_metadata/src/foreign_modules.ts)保留 `hir_free_items()`、`def_kind`、`hir_item`、外層迴圈、`map` 與 `collect`。即使外部模組沒有項目也會插入。輸入契約檢查查詢宣告、實際的 `IntoQueryKey` 實作、列舉欄位、可見性和借用方式。這裡只翻譯收集函式，執行仍需要提供實際的查詢上下文。
+
+[相容層](src/host-index.ts)以 Bun 的 `Map` 維持插入順序。當鍵是已確認有 `Copy` 和衍生相等比較的整數記錄，按欄位名與值比較，保存首次插入的鍵。覆寫相等的鍵不改變順序。自訂相等比較、巢狀物件與寬整數鍵仍不適用。
+
+**已修復一次回歸**　直接複製借用陣列的 `Array.from(this.items)` 在既有 `cargo-clif.rs` 產生 1 個 `builtin-property`，兩種目標設定都重現。改用 `slice()` 後重跑整樹，兩組各有 537 份通過，0 建置錯誤、0 causes。新增整檔原始分 60.05%。1,384 份檔案通過型別檢查，37 項相關測試與 1,283 個斷言通過。

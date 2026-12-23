@@ -1494,3 +1494,9 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證迭代過程的短路和可變參照
 
 `bun test tests/trait-control.test.ts tests/trait-conversions.test.ts tests/trait-match.test.ts tests/records-attributes.test.ts --timeout 120000` 會檢查方法的輸入、別名、符號、遮蔽和分支結果。[合併入口](tests/trait-control-aot.ts)用相同輸入執行 JIT 與 Native AOT。除了結果，還要比對取用串列、迭代、無效項目與重複鍵的事件順序，避免重複取值或更新到複本。儲存舊值及寫入的 `mem.replace` 屬於標準庫相容層。選擇位置、分支、呼叫及建構變體都計入原始碼相似度。
+
+### 檢查迭代器與查詢契約
+
+`bun test tests/host-iterator.test.ts tests/host-include.test.ts tests/records-input-bindings.test.ts --timeout 120000` 除了確認新檔能建置，也重新執行原有的命令列迭代路徑。測試覆蓋單次求值、欄位順序不同的相等鍵、空模組、重新插入和原始輸入未被修改。
+
+驗證外部方法要分開測量翻譯出的呼叫端與注入實作的合併入口。測試用的查詢提供者若在兩種不同物件形狀間切換，或改用另一套內嵌的陣列映射，曾分別出現 1 和 2 個 causes。保留會記錄查詢次數的測試提供者，JIT 與 AOT 結果相同且為 0 causes。未來實際查詢提供者翻譯完成時仍須分別重測。
