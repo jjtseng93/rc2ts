@@ -10,7 +10,7 @@ import {groupEnd} from "./rust";
 
 export type Constraint={trait:RecordBinding;args:Type[];bindings:Map<string,Type>};
 export type Bounds=Map<string,Constraint>;
-export type Vars={types:Scope;bounds:Bounds};
+export type Vars={types:Scope;bounds:Bounds;outlives:Map<string,string>};
 export const plain=(value:Type):Type=>({...value,borrow:undefined});
 export const sameBinding=(a:RecordBinding|undefined,b:RecordBinding)=>!!a&&a.name===b.name&&a.owner===b.owner&&a.kind===b.kind;
 
@@ -32,7 +32,7 @@ function slot(p:Row){
 }
 
 export function parameters(params:Row[],outer?:Vars):Vars{
-  const vars:Vars={types:new Map(outer?.types),bounds:new Map(outer?.bounds)};
+  const vars:Vars={types:new Map(outer?.types),bounds:new Map(outer?.bounds),outlives:new Map(outer?.outlives)};
   for(const p of params){
     const name=slot(p);
     if(vars.types.has(name))throw SyntaxError("shadowed type parameter "+name);
@@ -86,8 +86,18 @@ function traitBound(scope:RecordScope,row:Row,vars:Vars){
 }
 
 export function constrain(scope:RecordScope,params:Row[],where:Row[],outer?:Vars){
-  const vars=parameters(params,outer);
-  for(const row of [...params.filter(p=>p[1]===":"),...where]){
+  const bounded=(p:Row)=>p[0]==="'"&&p[2]===":";
+  const vars=parameters(params.map(p=>bounded(p)?p.slice(0,2):p),outer);
+  for(const row of [...params.filter(p=>p[1]===":"||bounded(p)),...where]){
+    if(bounded(row)){
+      const longer=region(row),shorter=region(row.slice(3));
+      if(row.length!==5||row[3]!=="'"||!vars.types.has(longer)||!vars.types.has(shorter)||vars.outlives.has(longer))
+        throw SyntaxError("unsupported lifetime bound "+row.join(""));
+      for(let next:string|undefined=shorter;next;next=vars.outlives.get(next))
+        if(next===longer)throw SyntaxError("cyclic lifetime bounds");
+      vars.outlives.set(longer,shorter);
+      continue;
+    }
     const key=row[0];
     if(!vars.types.has(key)||row[1]!==":"||vars.bounds.has(key))
       throw SyntaxError("invalid bound "+row.join(" "));
@@ -134,6 +144,7 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
   }
   const g=parametersAt(row,end),args=g.params.map(p=>inputType(scope,p,vars));
   if(g.end!==row.length||vars.types.has(path[0]))throw SyntaxError("unsupported input type "+row.join(" "));
+  if(row.length===1&&row[0]==="String"&&scope.prelude("String"))return ty("string");
   if(path.join("::")==="Option"&&args.length===1&&scope.prelude("Option"))return ty("Option",args);
   const b=symbol(scope,path),params=b.indexType?[]:formals(b).params;
   if(b.kind==="trait"||args.length>params.length)
@@ -168,6 +179,13 @@ export function substitute(t:Type,bindings:Scope,vars:Vars):Type{
 }
 
 export function verifyBounds(required:Vars,bindings:Scope,actual:Vars){
+  for(const [longer,shorter] of required.outlives){
+    const lhs=bindings.get(longer)?.name,rhs=bindings.get(shorter)?.name;
+    if(!lhs||!rhs||lhs==="$_"||rhs==="$_")throw SyntaxError("unknown lifetime argument");
+    let proof:string|undefined=lhs;
+    while(proof&&proof!==rhs&&proof!=="$static")proof=actual.outlives.get(proof);
+    if(!proof)throw SyntaxError("missing lifetime bound "+lhs+": "+rhs);
+  }
   for(const [key,bound] of required.bounds){
     const value=bindings.get(key),have=value&&actual.bounds.get(value.name);
     if(!have||!sameBinding(have.trait,bound.trait)||bound.args.length!==have.args.length||

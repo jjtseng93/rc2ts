@@ -47,6 +47,10 @@ export type Option<T> = T | null;
 class OptionMethods<T> {
   constructor(private readonly value:Option<T>){}
   unwrap():T {return unwrapOption(this.value);}
+  map<U extends {}>(fn:(value:T)=>U):OptionMethods<U> {
+    return new OptionMethods(this.value===null?null:fn(this.value));
+  }
+  unwrap_or_default(this:OptionMethods<string>):string {return this.value??"";}
 }
 export function Option<T>(value:Option<T>){return new OptionMethods(value);}
 export const None = null;

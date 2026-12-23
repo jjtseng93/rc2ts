@@ -10,6 +10,7 @@ import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
 import {associatedImpl} from "./associated-impl";
 import {scalarTrait} from "./associated-impl-scalar";
+import {vectorRecord} from "./vector-records";
 import {recordArray} from "./record-arrays";
 import {symbolTable} from "./symbol-tables";
 import {recordModule} from "./record-modules";
@@ -2864,6 +2865,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   function constructorItem(name: string): string {
     const record=recordFields.get(name);
+    if (record && !nested.length && tokens[pos+5]==="<" && resolveUse.recordIndex && resolveUse.vectorField?.(nested)) {
+      const factory=vectorRecord(tokens,pos,name,record,resolveUse.recordIndex(),uses);
+      if (factory) {
+        for (const id of factory.selected) boundImports.add(id);
+        for (let i=pos+2;i<factory.headerEnd;i++) erasedPositions.add(i);
+        for (const line of factory.imports) prelude.add(line);
+        for (const id of factory.runtime) imports.add(id);
+        pos=factory.end;
+        return factory.code;
+      }
+    }
     if (record && sharedBytes.size && [...sharedBytes].some(id=>[...record.values()].includes(id+"<[u8]>")))
       return sharedRecordImpl(name,record);
     sequence(name,"{");
@@ -5859,7 +5871,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   items.push(...after);
   if (!items.length && !declarations.length && !nested.length) throw new SyntaxError("缺少可翻譯的項目");
   // A runtime import also supplies the matching type in TypeScript.
-  for (const name of ["Vec","str","i32","f32","f64","bool","Option","Tag"]) if (imports.has(name)) imports.delete("type "+name);
+  for (const name of ["Vec","str","i32","f32","f64","bool","Option","Tag","usize"]) if (imports.has(name)) imports.delete("type "+name);
   for (const item of imports){
     const id=item.replace(/^type /,"");
     if(id==="str")prelude.delete("type str = string;");

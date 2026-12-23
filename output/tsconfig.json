@@ -560,6 +560,12 @@
       "rustc_middle/mir/coverage": [
         "./@deps/compiler/rustc_middle/mir/coverage.exports.d.ts"
       ],
+      "rustc_pattern_analysis::diagnostics": [
+        "./rustc_pattern_analysis/src/diagnostics.ts"
+      ],
+      "rustc_pattern_analysis::diagnostics::Uncovered": [
+        "./rustc_pattern_analysis/src/diagnostics.ts"
+      ],
       "rustc_public_bridge::context::AllocRangeHelpers": [
         "./rustc_public_bridge/src/context/helpers.ts"
       ],
@@ -1097,6 +1103,15 @@
       "type:rustc_next_trait_solver::solve::project_goals::anon_const::@inputs": [
         "./rustc_next_trait_solver/src/solve/project_goals/@anon_const.d.ts"
       ],
+      "type:rustc_pattern_analysis::diagnostics::@inputs": [
+        "./rustc_pattern_analysis/src/@diagnostics.d.ts"
+      ],
+      "type:rustc_pattern_analysis::rustc::RustcPatCtxt::@input": [
+        "./rustc_pattern_analysis/src/rustc.RustcPatCtxt.input.d.ts"
+      ],
+      "type:rustc_pattern_analysis::rustc::WitnessPat::@input": [
+        "./rustc_pattern_analysis/src/rustc.WitnessPat.input.d.ts"
+      ],
       "type:rustc_session::session::PointerAuthSchema": [
         "./rustc_session/src/session.types.d.ts"
       ],
@@ -1350,6 +1365,9 @@
       ],
       "./rustc_monomorphize/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
+      ],
+      "./rustc_pattern_analysis/src/diagnostics.ts": [
+        "derive:rustc_macros"
       ],
       "./rustc_privacy/src/diagnostics.ts": [
         "derive:rustc_macros"
@@ -1708,6 +1726,13 @@
         "type:rustc_type_ir::solve::QueryResultOrRerunNonErased::@input",
         "type:rustc_type_ir::ty::alias::AliasConst::@input",
         "type:rustc_type_ir::ty::alias::AliasTerm::@input"
+      ],
+      "./rustc_pattern_analysis/src/diagnostics.ts": [
+        "rustc_middle::ty::Ty",
+        "rustc_span::Span",
+        "type:rustc_pattern_analysis::diagnostics::@inputs",
+        "type:rustc_pattern_analysis::rustc::RustcPatCtxt::@input",
+        "type:rustc_pattern_analysis::rustc::WitnessPat::@input"
       ],
       "./rustc_privacy/src/diagnostics.ts": [
         "rustc_errors::codes::E0446",
@@ -6396,6 +6421,7 @@
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts",
       "./rustc_monomorphize/src/diagnostics.ts",
+      "./rustc_pattern_analysis/src/diagnostics.ts",
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
       "./rustc_span/src/edition.ts",

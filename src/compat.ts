@@ -1,4 +1,4 @@
-import {type Option,None} from "./std-checked";
+import {Option,None} from "./std-checked";
 export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-checked";
 // Older incremental outputs still import these from the common runtime.
 export {libc,b,cast,index,intrinsics,type $const,type $mut} from "./std-c";
@@ -147,7 +147,14 @@ class CheckedUsize {
     return n;
   }
 }
-export const usize={try_into(value:u64){return new CheckedUsize(value);}};
+export const usize={
+  try_into(value:u64){return new CheckedUsize(value);},
+  saturating_sub(value:usize,amount:usize):usize {
+    if(!Number.isSafeInteger(value)||!Number.isSafeInteger(amount)||value<0||amount<0)
+      throw RangeError("invalid usize");
+    return value<amount?0:value-amount;
+  },
+};
 export function panic(message:string):never{throw Error(message);}
 export type isize = number;
 
@@ -307,7 +314,24 @@ export {BTreeMap} from "./ordered-map";
 declare const mutRegion: unique symbol;
 export type mut<T,L = unknown> = { value:T; readonly [mutRegion]?: L };
 export type Vec<T> = T[];
+// Read the backing vector without copying. Option's nullable
+// representation is used only when the element type is non-nullable.
+class VecSlice<T extends {}> {
+  constructor(private readonly items:readonly T[]){}
+  len():usize {return this.items.length;}
+  get(index:usize){
+    if(!Number.isSafeInteger(index)||index<0)throw RangeError("invalid vector index");
+    if(index>=this.items.length)return Option<T>(null);
+    const item=this.items[index];
+    if(item==null)throw TypeError("invalid slice element");
+    return Option<T>(item);
+  }
+}
 export const Vec = {
+  as_slice<T extends {}>(items:Vec<T>){
+    if(!Array.isArray(items))throw TypeError("expected vector");
+    return new VecSlice(items);
+  },
   extend_from_slice<T>(values:Vec<T>,extra:readonly T[]){
     if(!Array.isArray(values))throw TypeError("expected vector");
     for(const item of extra)values.push(item);

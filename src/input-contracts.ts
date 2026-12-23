@@ -4,7 +4,7 @@
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {id} from "./receiver-inputs";
 import {equal,formals,region,scalar,types,type Type} from "./receiver-types";
-import {associatedItems,parameters,recordVars,type Bounds,type Vars} from "./input-shapes";
+import {associatedItems,parameters,recordVars,type Vars} from "./input-shapes";
 import type {InputField,InputOperation} from "./input-operations";
 import {typeName} from "./record-fields";
 import {shape} from "./record-repetitions";
@@ -26,8 +26,10 @@ export function supplied(t:Type,use:Use):string{
   return key;
 }
 
-function constraints(bound:Bounds,name:string,use:Use){
-  const trait=bound.get(name);
+function constraints(vars:Vars,name:string,use:Use){
+  const shorter=vars.outlives.get(name);
+  if(shorter)return " extends "+shorter;
+  const trait=vars.bounds.get(name);
   if(!trait)return "";
   const args=[...trait.args,...trait.bindings.values()].map(t=>supplied(t,use));
   return " extends "+use(trait.trait)+types(args);
@@ -93,7 +95,7 @@ export class InputContracts{
     this.observe(op.returns,vars);
   }
   generics(env:Vars,use:Use){
-    return types([...env.types.keys()].map(key=>key+constraints(env.bounds,key,use)));
+    return types([...env.types.keys()].map(key=>key+constraints(env,key,use)));
   }
   private declaration(item:Item){
     const {b,fields,ops,associated}=item;
@@ -122,7 +124,7 @@ export class InputContracts{
       const {params,vars}=recordVars(b);
       for(const p of params){
         const name=region(p);
-        let suffix=constraints(vars.bounds,name,use);
+        let suffix=constraints(vars,name,use);
         if(p[1]==="="){
           const match=shape(p.slice(2),"<@t as @trait>::@item");
           if(!match||!vars.bounds.get(match.t)?.bindings.has(match.item))
