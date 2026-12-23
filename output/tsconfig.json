@@ -275,6 +275,9 @@
       "rustc_ast::visit::AssocCtxt": [
         "./rustc_ast/src/visit.AssocCtxt.ts"
       ],
+      "rustc_ast/attr/version": [
+        "./@deps/compiler/rustc_ast/attr/version.exports.d.ts"
+      ],
       "rustc_attr_ir::AttributeKind": [
         "./rustc_attr_ir/src/data_structures.AttributeKind.ts"
       ],
@@ -484,6 +487,471 @@
       ],
       "rustc_interface::diagnostics": [
         "./rustc_interface/src/diagnostics.ts"
+      ],
+      "rustc_lint_defs::builtin": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::AARCH64_SOFTFLOAT_NEON": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::ABSOLUTE_PATHS_NOT_STARTING_WITH_CRATE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::ALIGNED_FIELDS_IN_PACKED": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::AMBIGUOUS_ASSOCIATED_ITEMS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::AMBIGUOUS_DERIVE_HELPERS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::AMBIGUOUS_GLOB_IMPORTED_TRAITS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::AMBIGUOUS_GLOB_IMPORTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::AMBIGUOUS_GLOB_REEXPORTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::AMBIGUOUS_IMPORT_VISIBILITIES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::AMBIGUOUS_PANIC_IMPORTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::ARITHMETIC_OVERFLOW": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::ASM_SUB_REGISTER": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::BAD_ASM_STYLE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::BARE_TRAIT_OBJECTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::BINDINGS_WITH_VARIANT_NAME": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::BREAK_WITH_LABEL_AND_LOOP": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::COHERENCE_LEAK_CHECK": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::CONST_EVALUATABLE_UNCHECKED": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::CONST_ITEM_MUTATION": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DEAD_CODE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DEAD_CODE_PUB_IN_BINARY": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DEPRECATED": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DEPRECATED_IN_FUTURE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DEPRECATED_LLVM_INTRINSIC": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DEPRECATED_SAFE_2024": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DEPRECATED_WHERE_CLAUSE_LOCATION": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DUPLICATE_FEATURES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DUPLICATE_MACRO_ATTRIBUTES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::DUPLICATE_TOOLS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::ELIDED_LIFETIMES_IN_PATHS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::EXPLICIT_BUILTIN_CFGS_IN_FLAGS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::EXPLICIT_OUTLIVES_REQUIREMENTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::EXPORTED_PRIVATE_DEPENDENCIES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::FFI_UNWIND_CALLS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::FLOAT_LITERAL_F32_FALLBACK": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::FORBIDDEN_LINT_GROUPS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::FUNCTION_ITEM_REFERENCES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::HIDDEN_GLOB_REEXPORTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::ILL_FORMED_ATTRIBUTE_INPUT": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::INCOMPLETE_INCLUDE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::INEFFECTIVE_UNSTABLE_REEXPORTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::INEFFECTIVE_UNSTABLE_TRAIT_IMPL": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::INLINE_NO_SANITIZE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::INVALID_DOC_ATTRIBUTES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::INVALID_MACRO_EXPORT_ARGUMENTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::INVALID_TYPE_PARAM_DEFAULT": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::IRREFUTABLE_LET_PATTERNS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::LARGE_ASSIGNMENTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::LATE_BOUND_LIFETIME_ARGUMENTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::LEGACY_DERIVE_HELPERS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::LINKER_INFO": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::LINKER_MESSAGES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::LONG_RUNNING_CONST_EVAL": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MACRO_EXPANDED_MACRO_EXPORTS_ACCESSED_BY_ABSOLUTE_PATHS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MACRO_USE_EXTERN_CRATE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MALFORMED_DIAGNOSTIC_ATTRIBUTES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MALFORMED_DIAGNOSTIC_FILTERS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MALFORMED_DIAGNOSTIC_FORMAT_LITERALS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::META_VARIABLE_MISUSE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::METHOD_CALL_ON_DIVERGING_INFER_VAR": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MISPLACED_DIAGNOSTIC_ATTRIBUTES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MISSING_ABI": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MISSING_UNSAFE_ON_EXTERN": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::MUST_NOT_SUSPEND": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::NAMED_ARGUMENTS_USED_POSITIONALLY": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::NEVER_TYPE_FALLBACK_FLOWING_INTO_UNSAFE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::NO_LINK_ATTRIBUTES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::NON_CONTIGUOUS_RANGE_ENDPOINTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::NON_EXHAUSTIVE_OMITTED_PATTERNS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::OUT_OF_SCOPE_MACRO_CALLS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::OVERLAPPING_RANGE_ENDPOINTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::PARTIAL_STACK_PROTECTOR": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::PATTERNS_IN_FNS_WITHOUT_BODY": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::PRIVATE_BOUNDS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::PRIVATE_INTERFACES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::PRIVATE_MACRO_USE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::PROC_MACRO_DERIVE_RESOLUTION_FALLBACK": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::PUB_USE_OF_PRIVATE_EXTERN_CRATE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RECURSION_DEPTH_EXCEEDING_LIMIT": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::REDUNDANT_IMPORTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::REDUNDANT_LIFETIMES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::REFINING_IMPL_TRAIT_INTERNAL": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::REFINING_IMPL_TRAIT_REACHABLE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RENAMED_AND_REMOVED_LINTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::REPEATED_REPRS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::REPR_C_ENUMS_LARGER_THAN_INT": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RESOLVING_TO_ITEMS_SHADOWING_SUPERTRAIT_ITEMS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RTSAN_NONBLOCKING_ASYNC": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RUST_2021_INCOMPATIBLE_CLOSURE_CAPTURES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RUST_2021_INCOMPATIBLE_OR_PATTERNS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RUST_2021_PRELUDE_COLLISIONS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RUST_2024_GUARDED_STRING_INCOMPATIBLE_SYNTAX": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RUST_2024_INCOMPATIBLE_PAT": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::RUST_2024_PRELUDE_COLLISIONS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::SELF_CONSTRUCTOR_FROM_OUTER_ITEM": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::SEMICOLON_IN_EXPRESSIONS_FROM_MACROS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::SEMICOLON_IN_EXPRESSIONS_FROM_NON_LOCAL_MACROS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::SHADOWING_SUPERTRAIT_ITEMS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::SINGLE_USE_LIFETIMES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::STABLE_FEATURES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::TAIL_CALL_TRACK_CALLER": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::TAIL_EXPR_DROP_ORDER": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::TEST_UNSTABLE_LINT": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::TEXT_DIRECTION_CODEPOINT_IN_COMMENT": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::TEXT_DIRECTION_CODEPOINT_IN_LITERAL": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::TRIVIAL_CASTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::TRIVIAL_NUMERIC_CASTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::TYVAR_BEHIND_RAW_POINTER": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNCONDITIONAL_PANIC": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNCONDITIONAL_RECURSION": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNCOVERED_PARAM_IN_PROJECTION": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNEVALUATED_DEFAULT_FIELD_VALUE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNEXPECTED_CFGS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNFULFILLED_LINT_EXPECTATIONS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNINHABITED_STATIC": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNKNOWN_CRATE_TYPES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNKNOWN_DIAGNOSTIC_ATTRIBUTES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNKNOWN_LINTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNNAMEABLE_TEST_ITEMS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNNAMEABLE_TYPES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNREACHABLE_CFG_SELECT_PREDICATES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNREACHABLE_CODE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNREACHABLE_PATTERNS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNSAFE_ATTR_OUTSIDE_UNSAFE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNSAFE_CODE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNSAFE_OP_IN_UNSAFE_FN": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNSAFE_PANIC_HANDLERS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNSTABLE_IMPORTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNSTABLE_NAME_COLLISIONS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNSTABLE_SYNTAX_PRE_EXPANSION": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNSUPPORTED_CALLING_CONVENTIONS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_ASSIGNMENTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_ASSOCIATED_TYPE_BOUNDS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_ATTRIBUTES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_CRATE_DEPENDENCIES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_DOC_COMMENTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_EXTERN_CRATES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_FEATURES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_IMPORTS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_LABELS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_LIFETIMES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_MACRO_RULES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_MACROS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_MUT": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_QUALIFICATIONS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_UNSAFE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_VARIABLES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::UNUSED_VISIBILITIES": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::USELESS_DEPRECATED": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::VARARGS_WITHOUT_PATTERN": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::WARNINGS": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs::builtin::X86_SOFTFLOAT_SSE": [
+        "./rustc_lint_defs/src/builtin.ts"
+      ],
+      "rustc_lint_defs/@Lint.statics": [
+        "./rustc_lint_defs/src/lib.Lint.statics.ts"
       ],
       "rustc_macros::Diagnostic": [
         "./rustc_macros/src/lib.derive.d.ts"
@@ -808,6 +1276,9 @@
       ],
       "type:rustc_ast::attr::data_structures::CfgEntry": [
         "./rustc_ast/src/attr/data_structures.types.d.ts"
+      ],
+      "type:rustc_ast::attr::version::RustcVersion::@input": [
+        "./rustc_ast/src/attr/version.RustcVersion.input.d.ts"
       ],
       "type:rustc_ast::token::DocFragmentKind": [
         "./rustc_ast/src/token.types.d.ts"
@@ -1598,6 +2069,9 @@
         "type:rustc_span::symbol::Symbol",
         "type:sysroot-core::io::error::Error",
         "type:sysroot-std::path::Path"
+      ],
+      "./rustc_lint_defs/src/builtin.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
       ],
       "./rustc_middle/src/diagnostics.ts": [
         "rustc_errors::codes::E0320",
@@ -2650,6 +3124,15 @@
           "source": "type:rustc_span::symbol::Symbol",
           "name": "Symbol",
           "local": "Symbol"
+        }
+      ],
+      "./rustc_lint_defs/src/builtin.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
         }
       ],
       "./rustc_middle/src/diagnostics.ts": [
@@ -3801,6 +4284,9 @@
       ],
       "./rustc_feature/src/removed.ts": [
         "rustc_feature/@Feature.to_nonzero"
+      ],
+      "./rustc_lint_defs/src/builtin.ts": [
+        "rustc_lint_defs/@Lint.statics"
       ],
       "./rustc_mir_transform/src/remove_place_mention.ts": [
         "@/rustc_middle/mir",
@@ -6413,6 +6899,7 @@
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
       "./rustc_incremental/src/diagnostics.ts",
       "./rustc_interface/src/diagnostics.ts",
+      "./rustc_lint_defs/src/builtin.ts",
       "./rustc_macros/build.ts",
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",

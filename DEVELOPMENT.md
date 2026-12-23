@@ -1406,3 +1406,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 有界陣列前後的寬度
 
 `tests/payload-receivers-aot.ts` 同時檢查 `ArrayVec` 插入前後的元素身分與位寬。執行 `bun test tests/payload-receivers.test.ts` 可比較 JIT 和 Native AOT 結果，並確認共用檢查函式裡的 `Size.bits()` 呼叫沒有回退。
+
+### 驗證巨集產生的靜態記錄
+
+執行 `bun test tests/host-statics.test.ts`。從原始碼的列表和靜態宣告各自取得順序與數量，檢查重複呼叫是否建立不同的向量，並比較預設層級、版本、未來不相容原因、旗標及自訂文字。巨集別名必須回到同一個定義，缺少欄位或來源時保留錯誤。

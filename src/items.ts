@@ -4,6 +4,7 @@ import {inputModule} from "./input-module";
 import {payloadMatches} from "./payload-matches";
 import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
+import {staticRecords} from "./host-statics";
 import {filterVisitor} from "./filter-visitors";
 import {receiverModule} from "./receiver-module";
 import {traitValuesModule} from "./trait-values";
@@ -206,6 +207,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(host)return host;
     const formatted=formattedEnum(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(formatted)return formatted;
+    const statics=staticRecords(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(statics)return statics;
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);
     if(array)return array;
     const associated=associatedImpl(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
