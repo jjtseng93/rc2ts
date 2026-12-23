@@ -6049,3 +6049,9 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **已解決**　[單元列舉方法](src/unit-methods.ts)依照實際列舉產生具名值和共享的建立函式。每個變體各有一個實例，保留 `OptLevel.Aggressive.mir_opt_level()` 等方法呼叫。方法內仍有原始的模式、聯集、萬用分支和回傳值。只有每一臂都是可驗證的常數才可直接建立分支表。另一個沒有方法的回傳列舉沿用 TS 數字列舉。這組投影目前用於身分比對和方法呼叫，尚未提供數值轉型和外部 ABI。
 
 **驗證**　TS 靜態欄位方案有 6 個 `static-field`，合併命名空間有 1 個 `other-function`。改為建立函式後，[config.rs](compiler/rustc_session/src/config.rs) 的兩個列舉與兩個方法為 61.61%，JIT、Native AOT 0 causes 和 QEMU x64 JIT 都得到 `1 0`、`2 1`、`2 2`、`2 2`、`2 3`、`2 3`。[測試](tests/records-unit-methods.test.ts)以另一份列舉驗證替換名稱、模式完整性、重複、型別和整數範圍。這份投影不計入整檔。
+
+### 跨模組巨集產生的查詢方法
+
+**已解決**　[模組索引](src/modules.ts)可以從接收者所在 crate 反查其他模組的巨集展開，核對實作接收者與可見性，並在巨集呼叫的模組中解析鍵和回傳型別。[查詢驗證](src/generated-queries.ts)檢查 `impl Trait<Key>` 的鍵型別，只有來源確實有 `impl<K> Trait<K> for K` 且方法只回傳 `self` 才保留原值。`TyCtxt::def_kind` 使用 `DefId` 並回傳 `DefKind`，`codegen_fn_attrs` 使用相同的鍵並回傳共享借用的 `CodegenFnAttrs`。
+
+**範圍與測試**　這是查詢消費端的簽章驗證。查詢實作和記憶化仍由呼叫端供應，未算入整檔。[反例](tests/records-generated-queries.test.ts)包含 `LocalDefId`、不相符的同名輸入、找不到的查詢、變更轉換目標和改寫恆等方法。連同自動解參照測試有 45 個斷言，嚴格型別檢查通過 1,156 份檔案。兩種架構重新翻譯後的分數、拒絕原因及產物一致。

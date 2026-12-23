@@ -3121,6 +3121,37 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   const recordScopes=new Map<Scope,RecordScope>();
   const originals=new Map<RecordScope,Scope>();
   const recordImpls=new WeakMap<NonNullable<Crate["implIndex"]>,Map<SymbolDef,Set<RecordScope>>>();
+  // A macro may implement methods on a receiver originally defined in
+  // another module. Inspect the expansion in the defining crate, retaining
+  // the invocation scope for resolving its argument and return types.
+  const generatedMethods=new WeakMap<SymbolDef,Map<string,ReturnType<RecordScope["generatedMethod"]>>>();
+  function generatedMethod(owner:Scope,receiver:string,name:string){
+    const symbol=owner.names.get(receiver);
+    if(!symbol||symbol.owner!==owner||owner.crate.sourceRoot!==root)return;
+    let cache=generatedMethods.get(symbol);
+    if(!cache)generatedMethods.set(symbol,cache=new Map());
+    if(cache.has(name))return cache.get(name);
+    const results:{scope:RecordScope;signature:string[]}[]=[],seen=new Set<string[]>();
+    visitTarget(owner.crate,candidate=>{
+      if(candidate.inline.length)return;
+      if(candidate.calls.some(call=>call.args.includes(name)))expandDeclarations(candidate,new Set());
+      for(const def of candidate.names.values()){
+        const tokens=def.expansion?.tokens;
+        if(!tokens||seen.has(tokens))continue;
+        seen.add(tokens);
+        if(!tokens.includes(name)||!tokens.includes(receiver))continue;
+        const signature=inherentSignature(tokens,receiver,name);
+        if(!signature)continue;
+        const local=receiverType(candidate,[receiver]);
+        if(local?.def===symbol&&!local.variant&&visible(local,candidate)){
+          results.push({scope:recordScope(candidate),signature:signature.split(" ")});
+        }
+      }
+    });
+    if(results.length>1)throw SyntaxError("ambiguous generated method "+name);
+    cache.set(name,results[0]);
+    return results[0];
+  }
   function recordImplScopes(owner:Scope,name:string){
     const symbol=owner.names.get(name);
     if(!symbol||owner.crate.sourceRoot!==root)return [];
@@ -3217,6 +3248,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return source;
       },
       implementations(name){return recordImplScopes(scope,name);},
+      generatedMethod:(receiver,name)=>generatedMethod(scope,receiver,name),
       expandedImpls(){
         expandDeclarations(scope,new Set());
         return scope.expandedImpls??[];

@@ -22,6 +22,7 @@ export type RecordScope={
   variant:(path:Row)=>{owner:RecordScope;name:string;variant:string}|undefined;
   implementations:(name:string)=>Iterable<RecordScope>;
   expandedImpls:()=>readonly Declaration[];
+  generatedMethod:(receiver:string,name:string)=>{scope:RecordScope;signature:Row}|undefined;
   prelude:(id:string)=>boolean;
   primitive:(id:string)=>boolean;
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;

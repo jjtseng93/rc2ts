@@ -1290,3 +1290,5 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/records-static-strings.test.ts` 可驗證靜態字串與執行緒區域快取。只在上下文能證明位元組迴圈邊界和借用生命週期時使用這組規則。`@rc2ts/flow` 透過自動產生的 `tsconfig.json` 解析，沿用每次翻譯開始時的路徑快照，最後一個引用消失時清除對應路徑。主機負責編解碼、索引與儲存，原始掃描迴圈、大小寫條件和映射表命中分支必須由 Rust 翻譯產生。
 
 執行 `bun test tests/records-unit-methods.test.ts` 可核對無資料列舉的固有方法。共享借用只讀取變體時，允許以穩定的單一實例表示每個變體。每個方法都要檢查覆蓋、順序和回傳型別。可直接建立資料表的回傳值只限純常數，具副作用的呼叫須保留惰性求值。
+
+執行 `bun test tests/records-{deref,generated-queries}.test.ts` 可檢查跨模組的方法與欄位追蹤。對巨集產生的查詢，接收者依照定義身分辨識，參數和結果則從產生該方法的模組解析。鍵型別相同仍須檢查轉換本體。實作若在轉換時增加其他行為，禁止直接傳回參數。
