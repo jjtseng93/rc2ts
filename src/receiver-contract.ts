@@ -13,7 +13,7 @@ import {indent,type Imports} from "./record-code";
 import {projectionUses} from "./record-projection";
 import {checkSimilarity} from "./similarity";
 import {tsName} from "./rust";
-import {boundOperations,id,inputShapes,type Input,type Operation} from "./receiver-inputs";
+import {boundOperations,id,inputShapes,outerInputs,type Input,type Operation} from "./receiver-inputs";
 import {scalar,bind,constraints,decl,equal,formals,members,method,region,render,resolve,ty,types,wherePredicates,
   type Method,type Scope,type Type} from "./receiver-types";
 
@@ -125,6 +125,7 @@ export class ReceiverGraph{
       if(input.borrow&&input.binding?.kind==="struct")this.inputs.visit(input.binding);
     }
     if(!this.inputs.shapes.size)throw SyntaxError("expected a method with a borrowed parameter");
+    outerInputs(api.b.owner,this.inputs.shapes);
     for(const input of this.inputs.shapes.values()){
       this.roots.set(id(input.b),input.b);
       this.section(input.b.owner);
@@ -246,8 +247,8 @@ export class ReceiverGraph{
     const parents=base?" extends "+text({...base,args:[...base.args,ty(b.name,params.map(r=>ty(region(r))),b)]}):"";
     const generics=params.map(region);
     if(info.inherited)generics.push("Self");
-    const declaration=base?"interface":"declare abstract class";
-    const access=base?"":"public ";
+    const declaration=base||info.fieldsOnly?"interface":"declare abstract class";
+    const access=base||info.fieldsOnly?"":"public ";
     const lines=["export "+declaration+" "+b.name+types(generics)+parents+" {"];
     const rs=[row.slice(0,end+1).join(" ")];
     for(const [key,f] of fields){

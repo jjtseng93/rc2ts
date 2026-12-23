@@ -8,9 +8,9 @@ import {groupEnd} from "./rust";
 import {bind,subst,constraints,decl,equal,formals,members,method,region,resolve,scalar,ty,
   type Type,type Scope,type Method} from "./receiver-types";
 
-export type Operation={fn:Method;params:Type[];result:Type;bounds:Map<string,Type>;into?:Type[]};
+export type Operation={fn:Method;params:Type[];result:Type;bounds:Map<string,Type>;into?:Type[];target?:RecordBinding};
 export type Input={
-  b:RecordBinding;params:Row[];inherited:boolean;fields:Map<string,{type:Type;row:Row}>;
+  b:RecordBinding;params:Row[];inherited:boolean;fieldsOnly?:boolean;fields:Map<string,{type:Type;row:Row}>;
   ops:Map<string,Operation>;base?:Type;
 };
 export function id(b:RecordBinding){return b.owner.id+"::"+b.name;}
@@ -214,5 +214,29 @@ export function fieldAt(t:Type,key:string,from:RecordScope):Type{
     const base=borrowedBase(b);
     if(!base)throw SyntaxError("unknown field "+b.name+"."+key);
     current=subst(base,bind(formals(b).params,current.args));
+  }
+}
+
+// An outer record can pass a mutable member to a helper accepting the
+// already checked receiver. Preserve the member's own lifetime arguments.
+export function outerInputs(scope:RecordScope,shapes:Map<string,Input>){
+  const roots=new Set([...shapes.values()].filter(s=>s.b.owner===scope&&s.params.length).map(s=>s.b.name));
+  if(!roots.size)return;
+  for(const [name,d]of scope.source().items){
+    const {row,start}=d;
+    if(row[start]!=="struct"||d.vis!=="pub"||roots.has(name)||!row.some(t=>roots.has(t)))continue;
+    const g=parametersAt(row,start+2);
+    if(row[g.end]!=="{"||!g.params.length||g.params.some(p=>p.length!==(p[0]==="'"?2:1)))continue;
+    const fields:Input["fields"]=new Map(),vars=bind(g.params);
+    for(const part of parts(row.slice(g.end+1,-1))){
+      if(part[0]!=="pub"||part[2]!==":"||!roots.has(part[3]))continue;
+      const type=resolve(scope,part.slice(3),vars);
+      if(!type.binding||!shapes.has(id(type.binding)))continue;
+      fields.set(typeName(part[1]),{type,row:part});
+    }
+    if(!fields.size)continue;
+    const b=scope.find([name]);
+    if(!b||b.owner!==scope||b.kind!=="struct")throw SyntaxError("unverified receiver container "+name);
+    shapes.set(id(b),{b,params:g.params,inherited:false,fieldsOnly:true,fields,ops:new Map()});
   }
 }

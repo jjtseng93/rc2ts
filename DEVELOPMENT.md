@@ -1386,3 +1386,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 屬性 parser 與 glob 匯入
 
 執行 `bun test tests/records-attributes.test.ts`。重建後核對 `tests/records-attributes-aot.ts` 中四個 parser 的路徑、適用目標順序、穩定性與帶資料的建構器。單獨驗證共享的 trait 與列舉投影，避免其中一份使用不同的變體序號。
+
+### 檢查區間和轉換建構器
+
+執行 `bun test tests/payload-receivers.test.ts tests/records-receivers.test.ts tests/records-conversions.test.ts`。對照 Rust 的範圍端點，保留小於與小於等於的差異。除了單獨檢查模組，也要跑 `tests/payload-receivers-aot.ts`，檢查函式回傳值、`FnAbi` 欄位、陣列容量和實際位寬。

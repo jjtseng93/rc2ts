@@ -1,6 +1,8 @@
 // Resolve calls on input records without treating method names as global.
 // The callee's type variables belong to its defining module, not the caller.
 import {parts,type Row} from "./item-syntax";
+import {receiverMatch} from "./payload-receiver";
+import {receiverValue} from "./payload-values";
 import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
@@ -10,7 +12,7 @@ import {fieldAt,id,type Operation} from "./receiver-inputs";
 import {type Bound,type Signature,type ReceiverGraph} from "./receiver-contract";
 
 export type FunctionPlan=Signature&{vars:Scope;bounds:Bound};
-type Value={text:string;type:Type;place?:string};
+type Value={text:string;type:Type;place?:string;member?:boolean};
 const plain=(t:Type):Type=>({...t,borrow:undefined});
 
 function infer(actual:Type,expected:Type,vars:Scope,slots:Scope){
@@ -74,6 +76,7 @@ export class Calls{
     const codes=args.map((r,i)=>{
       const expected=op.params[i];
       const value=this.expr(r,expected);
+      if(expected.borrow&&value.member)throw SyntaxError("expected an explicit member borrow");
       if(value.place)hold(value,expected.borrow==="mut");
       if(!expected.borrow&&value.type.borrow)throw SyntaxError("expected a value");
       infer(value.type,expected,vars,slots);
@@ -116,7 +119,7 @@ export class Calls{
           const next=subst(field.type,vars);
           if(seen.size>1&&!equal(fieldAt(v.type,key,this.graph.ctx.scope),next))
             throw SyntaxError("shadowed receiver field "+key);
-          v={text:v.text+"."+key,place:v.place,type:{...next,borrow:t.borrow}};
+          v={text:v.text+"."+key,place:v.place,type:{...next,borrow:t.borrow},member:true};
           break;
         }
         if(!input.base)throw SyntaxError("unknown receiver member "+key);
@@ -161,6 +164,13 @@ export class Calls{
         if(text!==undefined)return {text,type:expected};
       }
     }
+    if(row[0]==="&"){
+      const mut=row[1]==="mut",v=this.access(row.slice(mut?2:1));
+      if(!v.place||!v.member||!v.type.borrow||mut&&v.type.borrow!=="mut")throw SyntaxError("invalid receiver borrow");
+      return {...v,member:false,type:{...v.type,borrow:mut?"mut":"shared"}};
+    }
+    const constructor=receiverValue(this,row);
+    if(constructor)return constructor;
     if(row[1]==="::"&&row[3]==="("&&groupEnd(row,3)===row.length){
       const b=this.graph.ctx.scope.find([row[0]]),model=b&&this.graph.factories.models.get(id(b));
       const ctor=model?.constructors.get(row[2]),args=parts(row.slice(4,-1),true);
@@ -210,7 +220,11 @@ export class Calls{
       for(;i<end;i++)result.push(...docs.get(i+offset)??[]);
     };
     for(let i=0;i<row.length;){
-      if(row[i]==="if"){
+      if(row[i]==="match"){
+        const arm=receiverMatch(this,row,i,docs,offset);
+        result.push(arm.text);
+        i=arm.end;
+      }else if(row[i]==="if"){
         const {comments,text,end}=this.branch(row,i,docs,offset);
         result.push(...comments,text);
         i=end;

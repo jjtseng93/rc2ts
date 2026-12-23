@@ -783,3 +783,19 @@ export type Cases<F> = {
 export function matchTag<K extends string,V>(value:{tag:K},patterns:readonly NoInfer<K>[],yes:V,no:V):V {
   return patterns.includes(value.tag)?yes:no;
 }
+
+// Capacity is part of both the Rust type and the runtime invariant.
+export class ArrayVec<T,const N extends number>{
+  private readonly items:T[]=[];
+  constructor(private readonly limit:N){
+    if(!Number.isInteger(limit)||limit<0||limit>0xffff_ffff)throw RangeError("invalid capacity");
+  }
+  len(){return this.items.length;}
+  is_empty(){return this.items.length===0;}
+  capacity(){return this.limit;}
+  push(value:T){
+    if(this.items.length===this.limit)throw RangeError("ArrayVec capacity exceeded");
+    this.items.push(value);
+  }
+  as_slice():readonly T[]{return this.items;}
+}

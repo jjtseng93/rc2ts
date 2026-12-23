@@ -1,0 +1,44 @@
+import type {Calls} from "./receiver-calls";
+import {parts,type Row} from "./item-syntax";
+import {id} from "./receiver-inputs";
+import {ty,type Type} from "./receiver-types";
+import {recordInitializer} from "./record-syntax";
+import {groupEnd} from "./rust";
+
+// Record expressions and paths in a call must refer to the exact types
+// projected for the callee's Into bound, including through reexports.
+export function receiverValue(c:Calls,row:Row):{type:Type;text:string}|undefined{
+  const [name,sep,key]=row;
+  if(!["{","::"].includes(sep)||c.locals.has(name))return;
+  const g=c.graph,b=g.ctx.scope.find([name]);
+  if(!b)return;
+  const type=ty(name,[],b),target=()=>g.text(g.caller,type);
+  if(sep==="{"){
+    const model=g.factories.models.get(id(b));
+    if(!model||groupEnd(row,1)!==row.length)throw SyntaxError("unknown receiver initializer "+name);
+    const {fields,base}=recordInitializer(row.slice(2,-1),model.fields.keys());
+    if(base)throw SyntaxError("unsupported factory update");
+    const values=fields.map(({key,value,shorthand})=>{
+      const t=model.fields.get(key)!,v=c.expr(value,t);
+      c.match(v.type,t);
+      return shorthand&&v.text===key?key:key+": "+v.text;
+    });
+    target();
+    return {type,text:"{ "+values.join(", ")+" }"};
+  }
+  if(row.length===3){
+    const info=g.factories.enums.tables.get(id(b));
+    const choice=info?.cases.get(key);
+    if(!choice||!info||choice.fields||choice.tuple)throw SyntaxError("unknown unit constructor "+key);
+    const text=info.mode==="named"?JSON.stringify(key)+" satisfies "+target():target()+"."+key;
+    return {type,text};
+  }
+  const cls=g.classes.get(b.owner)?.get(b.name),fn=cls?.methods.get(key);
+  if(!fn||fn.instance||fn.type!==b.name||fn.params.join("")!=="TryInto<u64>")return;
+  if(row[3]!=="("||groupEnd(row,3)!==row.length)throw SyntaxError("invalid scalar constructor");
+  const args=parts(row.slice(4,-1),true);
+  if(args.length!==1)throw SyntaxError("wrong scalar arity");
+  const n=ty("u64"),v=c.expr(args[0],n);
+  c.match(v.type,n);
+  return {type,text:target()+"."+key+"("+v.text+")"};
+}

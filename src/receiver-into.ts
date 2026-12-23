@@ -8,6 +8,7 @@ import {typeName} from "./record-fields";
 import {type RecordBinding} from "./record-index";
 import {type ReceiverGraph} from "./receiver-contract";
 import {Factories} from "./receiver-factory";
+import {projectConversions} from "./payload-products";
 import {id,implementations,type Input} from "./receiver-inputs";
 import {bind,equal,formals,members,method,resolve,scalar,ty,type Method,type Type} from "./receiver-types";
 
@@ -43,7 +44,7 @@ function intoReceiver(input:Input,fn:Method){
   if(!target.binding||target.binding.owner!==owner||target.borrow||target.args.length||!owner.prelude("Into"))
     throw SyntaxError("unresolved Into bound");
   const param=ty(typeName(g[0]));
-  return {fn,params:[param,...fn.params.slice(1).map(p=>resolve(owner,p.type,new Map()))],result:ty("()"),bounds:new Map<string,Type>(),into:fromSources(target.binding)};
+  return {fn,params:[param,...fn.params.slice(1).map(p=>resolve(owner,p.type,new Map()))],result:ty("()"),bounds:new Map<string,Type>(),into:fromSources(target.binding),target:target.binding};
 }
 
 // Use the visible re-export when it resolves to the exact same item.
@@ -93,5 +94,11 @@ export function collectFactories(graph:ReceiverGraph){
       }
     }
   }
+  const targets=new Map<string,RecordBinding>();
+  for(const input of graph.inputs.shapes.values())for(const op of input.ops.values())
+    if(op.target)targets.set(id(op.target),op.target);
+  const converted=projectConversions(factories,targets.values());
+  for(const input of graph.inputs.shapes.values())for(const op of input.ops.values())
+    if(op.target&&converted.has(id(op.target)))op.into!.push(ty(op.target.name,[],op.target));
   return factories;
 }
