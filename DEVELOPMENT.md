@@ -1462,3 +1462,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 寬整數與內建函式
 
 `bun test tests/host-counts.test.ts tests/host-words.test.ts tests/records-c.test.ts` 比對多種位元寬度的邊界值、第一次和最後一次失敗、非區域回傳 0 與 128 位高低半部不同的分支。未使用 libc 的 C 入口可以直接具名引入 `start`，仍須驗證與其他匯入或區域名稱不衝突。
+
+### 內嵌旗標
+
+`bun test tests/payload-bitflags.test.ts` 由相依套件的巨集與別名重建遮罩，測試模組內遮蔽、錯誤位寬、非法常數和無法確認的寫入。`tests/payload-flag-rules.ts` 提供可在無本機套件快取時使用的測試來源。

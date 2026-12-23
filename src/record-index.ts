@@ -10,7 +10,7 @@ export type RecordBinding={
   intrinsic?:Row;
   symbolType?:boolean;symbolValue?:string;symbolCharacter?:(value:string)=>string|undefined;hashSet?:boolean;hashMap?:boolean;
   expandedRecord?:Declaration;expandedDeclaration?:Declaration;
-  indexType?:boolean;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>};
+  indexType?:boolean;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>;values:ReadonlyMap<string,string>;orAssign:boolean};
 };
 export type RecordScope={
   id:string;file:string;local:boolean;

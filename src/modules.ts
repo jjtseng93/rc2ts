@@ -3300,7 +3300,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const found=receiverType(scope,path.map(identifierName));
         if(!found||found.variant||!visible(found,scope))return;
         const def=found.def;
-        const flags=def.flags&&verifiedFlags(def);
+        const flags=def.flags&&verifiedFlags(def,true);
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
         return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
@@ -3338,14 +3338,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     originals.set(view,scope);
     return view;
   }
-  function verifiedFlags(def:SymbolDef) {
+  function verifiedFlags(def:SymbolDef,inline=false) {
     const input=def.flags;
     if (!input || input.path.length!==2 || def.owner.crate.sourceRoot!==root ||
-        def.owner.inline.length || def.owner.crate.macroSources.has(input.path[0])) return;
+        !inline&&def.owner.inline.length || def.owner.crate.macroSources.has(input.path[0])) return;
     if (flagsCache.has(def)) return flagsCache.get(def);
     const dir=def.owner.crate.dependencies.get(input.path[0]);
     const pkg=dir && owners.get(dir);
     if (!pkg || pkg.name!=="bitflags" || !packageRoots.has(pkg.sourceRoot)) return;
+    if (def.owner.inline.length) {
+      // A local name in this inline module may shadow the extern crate.
+      // Resolve the macro again at this exact site before exposing flags.
+      const macro=macroPath(def.owner,input.path,new Set())?.def;
+      if (!macro || macro!==pkg.macros.get("bitflags") || input.args[0]!=="impl" || !def.flagStorage) return;
+    }
     const bits=lookup(rootScope(pkg),"Bits",new Set())?.def.owner.emptyBits;
     const info=bits && flagInfo(input,id=>exportedRules(pkg,[id],false,def.owner.crate.edition),bits,
       def.flagStorage??def.tupleScalar);

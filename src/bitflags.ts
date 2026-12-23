@@ -40,33 +40,50 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
   if (!methods.includes("pub const fn empty ( ) -> Self { Self ( < "+type+" as bitflags :: Bits > :: EMPTY ) }"))return;
   const forward=existing?methods:child(child(outer,"__impl_public_bitflags_forward"),"__impl_bitflags").join(" ");
   if(!forward.includes("impl "+name+" {"))return;
+  let orAssign=false;
   if(existing){
     // The impl arm operates on the existing integer field directly.
     const ops=child(outer,"__impl_public_bitflags_ops").join(" ");
     if(!methods.includes("pub const fn from_bits_retain ( bits : "+type+" ) -> Self { Self ( bits ) }")||
         !methods.includes("pub const fn union ( self , other : Self ) -> Self { Self ( self . 0 | other . 0 ) }")||
         !ops.includes("fn bitor ( self , other : "+name+" ) -> Self { self . union ( other ) }"))return;
+    // A valid BitOr does not prove BitOrAssign. Check both the forwarding
+    // method and the exact write performed by insert on the existing field.
+    const assign=ops.replaceAll("# [ inline ] ","");
+    orAssign=assign.includes("impl bitflags :: __private :: core :: ops :: BitOrAssign for "+name+
+      " { fn bitor_assign ( & mut self , other : Self ) { self . insert ( other ) ; } }")&&
+      methods.includes("pub fn insert ( & mut self , other : Self ) { * self = Self ( self . 0 ) . union ( other ) ; }");
   }else{
     const declaration=child(outer,"__declare_public_bitflags").join(" ");
     if(!declaration.endsWith("pub struct "+name+" ( < "+name+" as bitflags :: __private :: PublicFlags > :: Internal ) ;")||
        !forward.includes("pub const fn empty ( ) -> Self { Self ( InternalBitFlags :: empty ( ) ) }"))return;
   }
   const lines=["type "+name+" = number;","export const empty = (): "+name+" => 0;"];
-  const seen=new Set<string>();
-  for (let i=start+2;i<args.length-1;i+=8) {
-    const id=args[i+1],shift=args[i+6];
-    if (!id || !/^[a-zA-Z_]\w*$/.test(id) || tsName(id)!==id || [name,"empty","_"].includes(id) || seen.has(id) ||
-        args[i]!=="const" || args.slice(i+2,i+6).join(" ")!=="= 1 < <" || args[i+7]!==";" ||
-        !/^(0|[1-9]\d*)$/.test(shift) || Number(shift)>=Math.min(31,width) ||
-        !constants.includes("pub const "+id+" : Self = Self :: from_bits_retain ( 1 < < "+shift+" ) ;"))
-      return;
-    seen.add(id);
-    lines.push("export const "+id+" = 1 << "+shift+";");
+  const values=new Map<string,string>();
+  for (let i=start+2;i<args.length-1;) {
+    const id=args[i+1],literal=args[i+3];
+    if (!id || !/^[a-zA-Z_]\w*$/.test(id) || tsName(id)!==id || [name,"empty","_"].includes(id) || values.has(id) ||
+        args[i]!=="const" || args[i+2]!=="=") return;
+    const shift=args[i+6];
+    let text:string,original:string;
+    if (literal==="1" && args[i+4]==="<" && args[i+5]==="<" && args[i+7]===";" &&
+        /^(0|[1-9]\d*)$/.test(shift) && Number(shift)<Math.min(31,width)) {
+      original="1 < < "+shift;
+      text="1 << "+shift;
+      i+=8;
+    } else if (/^0b[01](?:_?[01])*$/.test(literal) && args[i+4]===";" &&
+               Number(literal.replaceAll("_",""))<2**Math.min(31,width)) {
+      text=original=literal;
+      i+=5;
+    } else return;
+    if (!constants.includes("pub const "+id+" : Self = Self :: from_bits_retain ( "+original+" ) ;")) return;
+    values.set(id,text);
+    lines.push("export const "+id+" = "+text+";");
   }
   // The public method forwards to the internal representation. Only
   // enable subset tests when both expanded bodies have this meaning.
   const signature="pub const fn contains ( & self , other : Self ) -> bool { ";
   const contains=(existing||forward.includes(signature+"self . 0 . contains ( other . 0 ) }")) &&
     methods.includes(signature+"self . 0 & other . 0 == other . 0 }");
-  return {members:seen,contains,ts:lines.join("\n")+"\n"};
+  return {members:new Set(values.keys()),values,orAssign,contains,ts:lines.join("\n")+"\n"};
 }
