@@ -1,6 +1,11 @@
-// Rust's black_box returns the exact argument. Reflect.get keeps an
-// observable read at the call site without assuming an optimizer barrier.
-export function black_box<T>(value:T):T {return Reflect.get({value},"value");}
+// Evaluate the argument once and read it through a native array slot.
+// Return the original value so Bun AOT keeps each receiver's concrete
+// type and identity. Like Rust's black_box this is best effort. No caller
+// can rely on an optimizer barrier or on the slot being materialized.
+export function black_box<T>(value:T):T {
+  [value].at(0);
+  return value;
+}
 
 // Keep u32 as a JS number and u64 as a bigint. Check the input before
 // narrowing it to a machine word so wrapping cannot turn it into zero.

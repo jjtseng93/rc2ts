@@ -69,7 +69,7 @@ function imported(scope:RecordScope,u:Use,local:boolean){
 export class WordBindings {
   readonly imports=new Map<string,string>();
   readonly used=new Set<string>();
-  readonly reserved=new Set<string>(["main","Math"]);
+  readonly reserved=new Set<string>(["main","Math","BigInt"]);
   constructor(readonly scope:RecordScope,readonly cfg:ReadonlySet<string>,uses:Use[],local=false){
     for(const u of uses)this.bind(imported(scope,u,local),typeName(u.local));
     if(!cfg.has("target_pointer_width=64"))throw SyntaxError("unsupported pointer width");
@@ -224,7 +224,11 @@ export class WordBody {
       width(a,type);width(b,shift?b.type||"i32":type);
       if(b.literal===undefined||(shift?b.literal<0n||b.literal>=bits(type):b.literal===0n||b.literal===-1n))
         throw SyntaxError("unchecked divisor or shift count");
-      return {kind:"integer",type,code:a.code+" "+op+" "+b.code};
+      // Rust permits a shift count of a different integer type. JS needs
+      // two bigints. Re-establish that domain for a dynamic count even
+      // when linked callers pass other types through the same black_box.
+      const rhs=shift&&!wordLiteral(row.slice(split+2))?"BigInt("+b.code+")":b.code;
+      return {kind:"integer",type,code:a.code+" "+op+" "+rhs};
     }
     if(row.length>5&&row.slice(-5).join(" ")==="as * const ( )"){
       const value=width(this.expr(row.slice(0,-5),unsafe),"usize");

@@ -6483,3 +6483,9 @@ Cranelift 和 GCC 的 `track-caller-attribute.rs` 同時通過，原始相似度
 [`cfi_encoding.rs`](compiler/rustc_attr_parsing/src/attributes/cfi_encoding.rs) 和 [`dummy.rs`](compiler/rustc_attr_parsing/src/attributes/dummy.rs) 已可產生候選譯文，只有 51.79% 和 51.10%，仍未輸出。把列舉建構式集中到宣告端的試作使原本 61.35% 的型別投影降至 60% 以下，保留現行寫法。
 
 619 項測試、23,467 個斷言和 1,431 份檔案的型別檢查通過。兩個設定各有 546 份通過，0 建置失敗、0 causes。尚有 1,709 份語法或依賴問題、18 份原始分過低、4 份停用。
+
+### 多種 black_box 輸入和動態位移
+
+多份單獨合格的範例放在同一個入口，`Reflect.get` 使不同接收者的型別合併。現在以 `[value].at(0)` 做一次原生槽位讀取，再回傳原參數。測試保留物件身分、負零、NaN、無窮大及整數值。這和 Rust 的 `black_box` 一樣只能盡力阻止最佳化，不能依賴它作為屏障。
+
+合併 6 個入口還揭露動態位移原有的 1 個 cause。翻譯器現在於執行期位移量已驗證為整數時明確轉成 `BigInt`，常數位移維持原寫法。[受影響的完整譯文](output/rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts)從 66.28% 變為 65.42%，其他完整檔案分數不變。48 項測試、1,645 個斷言及 1,432 份檔案的型別檢查通過。合併探針和兩個目標設定的 546 份檔案均為 0 causes，0 建置失敗。

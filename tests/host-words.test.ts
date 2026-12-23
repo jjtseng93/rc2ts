@@ -59,7 +59,7 @@ for(const [name,rs] of [["atomics",atomic],["integer widths",shift],["address bi
           expect(ts).toContain("value.fetch_min(black_box(-1n), SeqCst)");
         }
         if(rs===shift){
-          expect(ts).toContain("value >> black_box($shift)");
+          expect(ts).toContain("value >> BigInt(black_box($shift))");
           expect(ts).toContain("0x8000_0000_0000_0000_0000_0000_0000_0001n");
         }
         if(rs===pointer)expect(ts).toContain("transmute<$const<void>, isize>(pointer, isize)");
@@ -181,3 +181,35 @@ test("float casts saturate at exact integer bounds and truncate towards zero",()
   expect(read()).toBe(-32768n);
   expect(read()).toBe(-32768n);
 });
+
+test("linking different black_box inputs keeps dynamic shifts in the bigint domain",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-mixed-words-"));
+  try{
+    const root=join(dir,"src"),out=join(dir,"out");
+    const names=["atomic_extremum","compare_bytes_signed_len","float","nonzero_div_ceil","ptr_to_int_div","transmuted_unsigned_shift"];
+    const roots=names.map(name=>name+".rs");
+    for(const name of names)await Bun.write(join(root,name+".rs"),upstream(name));
+    const index=moduleIndex(root,out,hostCfg(),new Map(),undefined,[],new Map(),new Map(),new Map(),{roots});
+    const output=new Map<string,string>();
+    for(const name of names){
+      const file=join(root,name+".rs"),target=index.target(file);
+      const source=upstream(name),ts=translate(source,target,index.resolver(file,target,()=>undefined,true));
+      expect(similarity(source,ts)).toBeGreaterThanOrEqual(.6);
+      output.set(file,ts);
+      await Bun.write(target,ts);
+    }
+    await index.writePaths(output);
+    const target=join(out,"mixed.ts");
+    await Bun.write(target,[
+      "import "+JSON.stringify(join(import.meta.dir,"host-black-box-aot.ts"))+";",
+      ...names.map(name=>'import "./'+name+'.ts";'),
+    ].join("\n"));
+    const {causes,probe,log}=buildProbe(dir,target,join(out,"tsconfig.json"));
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,target],[probe]]){
+      const run=Bun.spawnSync(cmd,{cwd:out});
+      expect(run.exitCode,run.stderr.toString()).toBe(0);
+      expect(run.stdout.toString()).toBe("");
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},60_000);

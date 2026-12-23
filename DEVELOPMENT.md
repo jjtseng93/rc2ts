@@ -1528,3 +1528,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 測試關聯型別的多種回傳值
 
 `bun test tests/trait-options.test.ts tests/records-attributes.test.ts --timeout 120000` 會比較兩份同名方法的輸入契約，再從原始列舉位置檢查所有可用變體的標籤。`tests/trait-options-aot.ts` 用不同的屬性、項目與值的 span 記錄事件。對照 27 組輸出，可辨認早退、錯誤的借用來源或多計算一次的備用值。`str` 的解析也涵蓋只提供 `use std::str` 而未載入標準庫原始碼的情況。
+
+### 合併測試 black_box 呼叫
+
+`bun test tests/host-words.test.ts --timeout 120000` 會將不同整數、浮點數、切片與物件放進同一個原生入口，驗證 `black_box` 沒有改變值或身分。修改共用泛型函式時，同時檢查單檔和合併入口。個別呼叫點都通過，仍可能因另一個輸入型別加入而改變整個入口的 AOT 推斷。

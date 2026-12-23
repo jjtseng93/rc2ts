@@ -9,7 +9,7 @@ import { black_box, transmute, NonZero, u8, type Word, unwrapOption, assert_eq, 
 
 function check($ty: Word, $value: bigint, $shift: bigint, $expected: bigint) {
     const value: bigint = transmute(black_box(unwrapOption(NonZero.new($value, $ty.BITS))), $ty);
-    assert_eq(value >> black_box($shift), $expected);
+    assert_eq(value >> BigInt(black_box($shift)), $expected);
 }
 
 function main() {
