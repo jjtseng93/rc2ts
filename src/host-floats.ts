@@ -1,6 +1,8 @@
 import {black_box} from "./std-checked";
 import type {Word} from "./host-words";
 
+export type f32=number;
+export type f64=number;
 const max=2**128-2**104;
 export const f32=Object.freeze({
   NAN:NaN,INFINITY:Infinity,NEG_INFINITY:-Infinity,MAX:max,MIN:-max,

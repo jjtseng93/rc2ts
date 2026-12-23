@@ -1520,3 +1520,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 交叉檢查旗標呼叫和輸入宣告
 
 `bun test tests/payload-flag-record.test.ts tests/input-data.test.ts --timeout 120000` 測試 256 種遮罩搭配四組型別查詢結果，並比對 JIT 和 Native AOT 的參數身分、呼叫次數和短路順序。連同共用輸入的另一個呼叫端共核對 1,030 行。用正序、反序及增量方式產生宣告，確認只有參數傳遞的模組不會清除其他模組已驗證的欄位。
+
+### 檢查位元組和 SIMD 原生操作
+
+`bun test tests/host-bytes.test.ts tests/host-simd.test.ts --timeout 120000` 涵蓋子切片、無號順序、邊界、無效操作、同名函式與別名。使用相同輸入從兩個方向測試 NaN、無窮大和正負零。實際萬用匯入的測試需要 `../rust/library`，未提供時會標為跳過。一般 UTF-8 字串與 Rust 位元組常值分開解碼，不能在共用字串解碼路徑把非 ASCII 文字轉成位元組截斷。

@@ -7,13 +7,13 @@ import type {RecordScope} from "./record-index";
 import {groupEnd} from "./rust";
 import type {Use} from "./use";
 
-type Role="integer"|"pointer"|"word"|"atomic"|"cell"|"nonzero";
+type Role="integer"|"pointer"|"word"|"atomic"|"cell"|"nonzero"|"slice"|"byte_ptr"|"bool"|"unit";
 export type Term={kind:Role;type:string;code:string;literal?:bigint;negative?:boolean};
-const integer=/^[ui](?:8|16|32|64|128|size)$/;
+export const integer=/^[ui](?:8|16|32|64|128|size)$/;
 const atomic=/^Atomic([UI])(8|16|32|64|size)$/;
-const bits=(type:string)=>type.endsWith("size")?64:Number(type.slice(1));
+export const bits=(type:string)=>type.endsWith("size")?64:Number(type.slice(1));
 
-function width(value:Term,type:string):Term{
+export function width(value:Term,type:string):Term{
   if(!integer.test(type)||value.kind!=="integer"||value.type&&value.type!==type)
     throw SyntaxError("mismatched integer type "+type);
   if(value.literal!==undefined){
@@ -57,6 +57,7 @@ function imported(scope:RecordScope,u:Use,local:boolean){
   const native=path.replace(/^(?:std|core)::/,"");
   if(native===path)throw SyntaxError("nonstandard numeric import");
   if(native==="hint::black_box")return "black_box";
+  if(native==="intrinsics::compare_bytes")return "compare_bytes";
   if(native==="mem::transmute"||native==="intrinsics::transmute")return "transmute";
   if(native==="num::NonZero"||native==="num::nonzero::NonZero")return "NonZero";
   if(native==="sync::atomic::Ordering::SeqCst")return "SeqCst";
@@ -172,7 +173,7 @@ export class WordBody {
     }
     if(!arg&&id==="black_box"&&row[1]==="("&&groupEnd(row,1)===row.length){
       const value=this.expr(row.slice(2,-1),unsafe,expected);
-      if(!["integer","pointer","nonzero"].includes(value.kind))throw SyntaxError("unsupported opaque value");
+      if(!["integer","pointer","nonzero","slice"].includes(value.kind))throw SyntaxError("unsupported opaque value");
       return {...value,code:this.env.use(id,token)+"("+value.code+")"};
     }
     if(!arg&&id==="NonZero"&&row[1]==="::"&&row[2]==="<"&&close(row,2)===4&&
@@ -205,7 +206,7 @@ export class WordBody {
     }
     throw SyntaxError("unverified numeric expression "+row.slice(0,4).join(" "));
   }
-  private expr(row:Row,unsafe=false,expected?:Term):Term{
+  protected expr(row:Row,unsafe=false,expected?:Term):Term{
     let split=-1;
     for(let i=0;i<row.length;i++){
       const t=row[i];

@@ -16,6 +16,16 @@ export class Word {
     return x;
   }
 }
+export type u8=bigint;
+export type u16=bigint;
+export type u32=bigint;
+export type u64=bigint;
+export type u128=bigint;
+export type i8=bigint;
+export type i16=bigint;
+export type i32=bigint;
+export type i64=bigint;
+export type i128=bigint;
 export type usize=bigint;
 export type isize=bigint;
 export const u8=new Word(8,false),u16=new Word(16,false),u32=new Word(32,false);

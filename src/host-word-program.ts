@@ -1,3 +1,5 @@
+import {reprSimd} from "./host-repr-simd";
+import {wordFunctions} from "./host-word-functions";
 import {parts,type Row} from "./item-syntax";
 import {importRules,expandImports,type Rule} from "./macro-imports";
 import {indent} from "./record-code";
@@ -156,7 +158,13 @@ function render(tokens:Row,index:RecordIndex,cfg:ReadonlySet<string>){
 }
 
 export function wordProgram(tokens:Row,index:()=>RecordIndex,cfg:ReadonlySet<string>){
-  try{return render(tokens,index(),cfg);}
+  try{
+    if(tokens.includes("simd")&&tokens.includes("repr"))return reprSimd(tokens,index().scope);
+    if(!tokens.includes("macro_rules")&&(tokens.includes("type")||tokens.includes("intrinsics")||
+       tokens.some((t,i)=>t==="fn"&&tokens[i+1]!=="main")))
+      return wordFunctions(tokens,index(),cfg);
+    return render(tokens,index(),cfg);
+  }
   catch(error){
     if(!(error instanceof SyntaxError))throw error;
   }

@@ -6,7 +6,15 @@ function hex(c:number){
   if(c>=97 && c<=102)return c-87;
   throw SyntaxError("invalid hex digit");
 }
-export function decodeRustString(s:string){
+export function decodeRustString(s:string){return decode(s,false);}
+
+// A cooked byte string admits escaped bytes up to 0xff but no literal
+// non-ASCII scalar or Unicode escape. Each output code unit is one byte.
+export function decodeRustBytes(s:string){
+  if(/[^\x00-\x7f]/.test(s))throw SyntaxError("non-ASCII byte string");
+  return decode(s,true);
+}
+function decode(s:string,bytes:boolean){
   let out="",start=0;
   for(let i=0;i<s.length;){
     const next=s.indexOf("\\",i);
@@ -25,11 +33,12 @@ export function decodeRustString(s:string){
         break;
       case "x":{
         const byte=hex(s.charCodeAt(i++))*16+hex(s.charCodeAt(i++));
-        if(byte>127)throw SyntaxError("non-ASCII hex escape");
+        if(!bytes&&byte>127)throw SyntaxError("non-ASCII hex escape");
         out+=String.fromCharCode(byte);
         break;
       }
       case "u":{
+        if(bytes)throw SyntaxError("Unicode escape in byte string");
         if(s[i++]!=="{")throw SyntaxError("missing Unicode escape brace");
         let cp=0,digits=0;
         while(i<s.length && s[i]!=="}"){

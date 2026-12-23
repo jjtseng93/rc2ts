@@ -1,6 +1,8 @@
 // Host values stay primitive where Rust only needs an immutable view.
 import {env} from "./host-exec";
 export {env,HostPath,OsString,expect,extend} from "./host-exec";
+export {simd_transmute,simd_minimum_number_nsz,simd_maximum_number_nsz,assert_lanes_eq,type Lanes} from "./host-simd";
+export {bytes,ByteSlice,compare_bytes} from "./host-bytes";
 export {gen,type Iterator} from "./host-gen";
 export {option_env,panic,assert,Vec,Some,None,unwrapOption,type Option,type bool} from "./compat";
 export type str=string;
