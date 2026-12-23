@@ -1,3 +1,4 @@
+import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
 import {inputModule} from "./input-module";
 import {filterVisitor} from "./filter-visitors";
@@ -1968,11 +1969,18 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return helperComment(start);
   }
 
-  // The lexer has already delimited this Rust string. Preserve its spelling
-  // in a comment, including multiline messages and line continuations.
-  function helperString() {
-    if (!/^(?:"[\s\S]*"|r(#{0,255})"[\s\S]*"\1)$/.test(peek())) throw new SyntaxError("預期屬性字串常值");
-    pos++;
+  function helperOptions(member:boolean){
+    const {end,constants}=helperArguments(tokens,pos,member);
+    pos=end;
+    for(const index of constants){
+      const name=identifierName(tokens[index]).normalize("NFC");
+      erasedPositions.add(index);
+      if (!uses.some(u=>!u.glob && u.local===name)) {
+        if (!privateGlobs.length || bindings.has(name)) throw new SyntaxError("缺少屬性常數匯入 "+name);
+        globReferences.add(name);
+      }
+      (directives.helperConstants??=new Set()).add(name);
+    }
   }
 
   function memberHelper(itemDerives:readonly string[]) {
@@ -1983,11 +1991,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const helper=ident();
     const owner=itemDerives.find(name=>resolveUse.isDerive?.(name,nested,helper));
     if (!owner) throw new SyntaxError("未由目前 derive 宣告的欄位屬性 "+helper);
-    if (take("(")) {
-      if (/^(?:r#*)?"/.test(peek())) helperString();
-      else ident();
-      expect(")");
-    }
+    helperOptions(true);
     expect("]");
     return helperComment(start);
   }
@@ -5470,20 +5474,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const helper=ident();
         const owner=itemDerives.find(name=>resolveUse.isDerive?.(name,nested,helper));
         if (!owner) throw new SyntaxError("未由目前 derive 宣告的項目屬性 "+helper);
-        expect("(");
-        helperString();
-        if (take(",")) {
-          ident();
-          expect("=");
-          erasedPositions.add(pos);
-          const name=ident();
-          if (!uses.some(u=>!u.glob && u.local===name)) {
-            if (!privateGlobs.length || bindings.has(name)) throw new SyntaxError("缺少屬性常數匯入 "+name);
-            globReferences.add(name);
-          }
-          (directives.helperConstants??=new Set()).add(name);
-        }
-        expect(")");
+        helperOptions(false);
         expect("]");
         (directives.helperDerives??=new Set()).add(owner);
         docs.push(helperComment(start),...comments(""));
