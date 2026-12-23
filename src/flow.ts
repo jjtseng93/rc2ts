@@ -2,7 +2,7 @@
 // with callbacks proven to finish synchronously and not leak the borrow.
 import {OnceLock} from "./collections";
 import {Chars,type str as Text} from "./compat";
-export {type bool, type usize, Some, None, matchTag} from "./compat";
+export {type bool, type usize, Some, None, matchTag, debug_assert} from "./compat";
 export type str<L=unknown>=Text<L>;
 class TextRef {
   constructor(readonly text:string){}

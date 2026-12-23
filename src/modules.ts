@@ -6911,7 +6911,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const output=target(b.owner.file).replace(/\.ts$/,"."+b.name+".input.d.ts");
         return typePaths.request(resolve(file),spec,output,content);
       },
-      contractExport(path,b,namespace=false){
+      contractExport(path,b,namespace:boolean|"module"=false){
         const main=scopeAt([]);
         const item=follow(main,path);
         if(!item||item.variant||!visible(item,main)||item.def.owner!==originals.get(b.owner)||
@@ -6922,7 +6922,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(module!==path.slice(0,-1).join("/"))throw SyntaxError("noncanonical input path "+module);
         const source="type:"+b.owner.id+"::"+b.name+"::@input";
         externalTypes.request(resolve(file),{module,pkg:"compiler",source,name:b.name,local:b.name});
-        if(namespace)
+        if(namespace==="module"){
+          const name=path.at(-2)!;
+          externalTypes.request(resolve(file),{module:path.slice(0,-2).join("/"),pkg:"compiler",source:module,name,local:name,namespace:true});
+        }else if(namespace)
           externalTypes.request(resolve(file),{module,pkg:"compiler",source:module,name:"self",local:"self",namespace:true});
         return module;
       },

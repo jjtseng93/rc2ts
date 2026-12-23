@@ -16,8 +16,9 @@ export class InputPaths{
   private routes=new Map<string,Use>();
   private stars=new Map<Use,Map<string,Use>>();
   private selected=new Map<string,Resolved>();
-  private external=new Map<string,{path:Row;b:RecordBinding;namespace:boolean}>();
+  private external=new Map<string,{path:Row;b:RecordBinding;namespace:boolean|"module"}>();
   private local=new Map<string,string>();
+  readonly runtime=new Set<string>();
   constructor(private ctx:RecordIndex,private groups:Use[][]){
     for(const group of groups)for(const u of group){
       if(u.glob&&!u.vis&&!u.extern){
@@ -43,20 +44,24 @@ export class InputPaths{
   }
   private use(path:Row,b:RecordBinding){
     const [first]=path,route=this.find(first,b);
-    if(!route||path.length!==(route.selfImport?2:1))throw SyntaxError("missing input import "+path.join("::"));
+    const namespace=path.length===2;
+    if(!route||!namespace&&(path.length!==1||route.selfImport))throw SyntaxError("missing input import "+path.join("::"));
+    // A named child module is imported from its parent. A crate alias
+    // and an explicit self binding refer to the module itself.
+    const module=namespace&&!route.selfImport&&route.path.length>1;
     const full=[...route.path,...path.slice(1)],scope=this.ctx.scope;
     if(!sameBinding(scope.find(path),b)||!sameBinding(scope.find(full),b)||full.at(-1)!==b.name)
       throw SyntaxError("rebound input "+full.join("::"));
-    const last=route.selfImport?"self":b.name;
+    const last=module?route.path.at(-1)!:namespace?"self":b.name;
     if(["crate","self","super"].includes(full[0])){
-      if(route.selfImport)throw SyntaxError("unsupported local namespace");
+      if(namespace)throw SyntaxError("unsupported local namespace");
       const spec="type:"+id(b)+"::@input";
       if(this.local.has(b.name)&&this.local.get(b.name)!==spec)throw SyntaxError("ambiguous local input "+b.name);
       this.local.set(b.name,spec);
       this.selected.set(first,{id:last,binding:b});
     }else{
-      const spec=full.slice(0,-1).join("/");
-      this.external.set(full.join("::"),{path:full,b,namespace:!!route.selfImport});
+      const spec=full.slice(0,module?-2:-1).join("/");
+      this.external.set(first+"="+full.join("::"),{path:full,b,namespace:module?"module":namespace});
       this.selected.set(first,{id:last,binding:b,spec});
     }
     return path.map(typeName).join(".");
@@ -74,7 +79,12 @@ export class InputPaths{
       return this.type(row.slice(i),t);
     }
     if(!t.binding){
-      if(t.name==="Option")throw SyntaxError("unhandled optional input");
+      if(t.name==="Option"){
+        const g=parametersAt(row,1),item=t.args[0];
+        if(g.end!==row.length||g.params.length!==1||!item||!item.binding&&item.name==="Option")
+          throw SyntaxError("unhandled optional input");
+        return this.type(g.params[0],item)+" | null";
+      }
       return supplied(t,this.bound);
     }
     const p=pathAt(row),g=parametersAt(row,p.end),name=this.use(p.path,t.binding);
@@ -107,6 +117,7 @@ export class InputPaths{
       for(const [spec,names] of modules)
         lines.push("import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
     }
+    if(this.runtime.size)lines.push("import { "+[...this.runtime].join(", ")+" } from "+JSON.stringify(flowSpecifier)+";");
     return lines;
   }
 }

@@ -1346,3 +1346,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證純量 trait 方法
 
 執行 `bun test tests/associated-impl-scalar.test.ts`。額外的 `tests/associated-impl-scalar-aot.ts` 直接匯入產出檔並比較多個實例、`bigint` 精度及集合的原生鍵行為。測試同時涵蓋除錯斷言開關與錯誤來源的同名 trait。
+
+### 核對短路呼叫
+
+執行 `bun test tests/records-controls.test.ts`。修正跨模組條件式時，除檢查輸出真假值，也要核對條件中兩個方法各自的呼叫次數。特別保留 `Some(false)` 的測例，避免用 JS 的真假值判斷代替 `Option` 分支。

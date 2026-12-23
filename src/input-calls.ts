@@ -3,7 +3,7 @@
 // from how a value happens to be used.
 import {type Row,parts} from "./item-syntax";
 import type {RecordScope} from "./record-index";
-import {equal,type Type} from "./receiver-types";
+import {equal,ty,type Type} from "./receiver-types";
 import {memberName,typeName} from "./record-fields";
 import {indent} from "./record-code";
 import {MethodSyntax} from "./method-syntax";
@@ -11,13 +11,13 @@ import {recordVars,type Vars} from "./input-shapes";
 import {lookupOperation,readField} from "./input-operations";
 import {type InputContracts} from "./input-contracts";
 
-type Value={ts:string;type:Type;mutable:boolean};
+type Value={ts:string;type:Type;mutable:boolean;tail?:string};
 export class InputCalls{
   private locals=new Map<string,Value>();
-  constructor(private scope:RecordScope,private vars:Vars,private contracts:InputContracts){}
+  constructor(private scope:RecordScope,private vars:Vars,private contracts:InputContracts,private runtime:Set<string>,private debugAssertions:boolean){}
   bind(key:string,type:Type,mutable=false){
     typeName(key);
-    if(this.locals.has(key)||["this","super","constructor","__proto__"].includes(key))
+    if(this.locals.has(key)||this.runtime.has(key)||["this","super","constructor","__proto__"].includes(key))
       throw SyntaxError("invalid input binding "+key);
     this.locals.set(key,{ts:key,type,mutable:mutable||type.borrow==="mut"});
   }
@@ -41,8 +41,20 @@ export class InputCalls{
     this.contracts.operation(call);
     return {ts:target+"("+text+")",type:call.result,mutable:call.result.borrow==="mut"};
   }
+  private logical(c:MethodSyntax){
+    const first=this.value(c);
+    if(c.peek()!=="&&"&&c.peek()!=="||")return first;
+    if(!equal(first.type,ty("bool")))throw SyntaxError("expected bool before "+c.peek());
+    let ts=first.ts;
+    while(c.peek()==="&&"||c.peek()==="||"){
+      const op=c.take(),right=this.value(c);
+      if(!equal(right.type,ty("bool")))throw SyntaxError("expected bool after "+op);
+      ts+=" "+op+" "+right.ts;
+    }
+    return {ts,type:first.type,mutable:false};
+  }
   private branch(row:Row){
-    const c=new MethodSyntax(row),result=this.value(c);
+    const c=new MethodSyntax(row),result=this.logical(c);
     c.done();
     return result;
   }
@@ -64,12 +76,32 @@ export class InputCalls{
     // Numeric indices, zero and false are valid Some values.
     const b=t.args[0].binding,record=b?.kind==="struct"&&!b.indexType?recordVars(b):undefined;
     const test=record&&record.row[record.open]==="{"?key:key+" !== null";
-    const ts="(() => {\n"+indent("let "+key+" = "+source.ts+";\nif ("+test+") {\n"+indent("return "+some.ts+";")+
-      "\n} else {\n"+indent("return "+none.ts+";")+"\n}")+"\n})()";
-    return {ts,type:some.type,mutable:some.type.borrow==="mut"};
+    const tail="let "+key+" = "+source.ts+";\nif ("+test+") {\n"+indent("return "+some.ts+";")+
+      "\n} else {\n"+indent("return "+none.ts+";")+"\n}";
+    return {ts:"(() => {\n"+indent(tail)+"\n})()",tail,type:some.type,mutable:some.type.borrow==="mut"};
   }
   private value(c:MethodSyntax):Value{
-    if(c.accept("if"))return this.optional(c);
+    if(c.accept("if")){
+      if(c.peek()==="let")return this.optional(c);
+      const condition=this.logical(c);
+      if(!equal(condition.type,ty("bool")))throw SyntaxError("expected bool in if");
+      const yes=this.branch(c.group("{"));
+      c.need("else");
+      const no=this.branch(c.group("{"));
+      if(!equal(yes.type,no.type))throw SyntaxError("mismatched if arms");
+      const tail="if ("+condition.ts+") {\n"+indent("return "+yes.ts+";")+"\n} else {\n"+indent("return "+no.ts+";")+"\n}";
+      return {ts:"("+condition.ts+" ? "+yes.ts+" : "+no.ts+")",tail,type:yes.type,mutable:yes.mutable&&no.mutable};
+    }
+    if(c.peek()==="("){
+      const value=this.branch(c.group("("));
+      return {...value,ts:"("+value.ts+")"};
+    }
+    if(c.accept("!")){
+      const value=this.value(c);
+      if(!equal(value.type,ty("bool")))throw SyntaxError("expected bool in negation");
+      return {ts:"!"+value.ts,type:value.type,mutable:false};
+    }
+    if(c.peek()==="true"||c.peek()==="false")return {ts:c.take(),type:ty("bool"),mutable:false};
     const borrowed=c.accept("&"),mutable=borrowed&&c.accept("mut");
     const first=c.take(),local=this.locals.get(first);
     if(!local)throw SyntaxError("unknown input "+first);
@@ -84,23 +116,32 @@ export class InputCalls{
     const emit=(ts:string)=>lines.push(...notes(row.length-c.rest().length),ts);
     let found=false;
     while(c.peek()!==undefined){
+      if(c.accept("debug_assert","!")){
+        if(!this.debugAssertions||!this.scope.prelude("debug_assert")||this.locals.has("debug_assert"))throw SyntaxError("unverified debug_assert");
+        const cond=this.branch(c.group("("));
+        if(!equal(cond.type,ty("bool")))throw SyntaxError("expected bool in debug_assert");
+        c.need(";");
+        this.runtime.add("debug_assert");
+        emit("debug_assert("+cond.ts+");");
+        continue;
+      }
       if(c.accept("let")){
         const mutable=c.accept("mut"),local=typeName(c.take());
         c.need("=");
-        const expr=this.value(c);
+        const expr=this.logical(c);
         c.need(";");
         this.bind(local,expr.type,mutable);
         emit("let "+local+" = "+expr.ts+";");
         continue;
       }
-      const explicit=c.accept("return"),value=this.value(c);
+      const explicit=c.accept("return"),value=this.logical(c);
       if(c.accept(";")&&!explicit){
         emit(value.ts+";");
         continue;
       }
       c.done();
       if(!equal(returns,value.type))throw SyntaxError("incorrect input method result");
-      emit((explicit||returns.name!=="()"?"return ":"")+value.ts+";");
+      emit(value.tail??(explicit||returns.name!=="()"?"return ":"")+value.ts+";");
       found=true;
     }
     if(!found&&returns.name!=="()")throw SyntaxError("missing tail value");

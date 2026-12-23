@@ -62,7 +62,7 @@ function attribute(fn:Method,paths:InputPaths){
   return trace;
 }
 
-function translate(parsed:NonNullable<ReturnType<typeof parse>>,ctx:RecordIndex){
+function translate(parsed:NonNullable<ReturnType<typeof parse>>,ctx:RecordIndex,debugAssertions:boolean){
   const scope=ctx.scope,paths=new InputPaths(ctx,parsed.groups),contracts=new InputContracts(ctx);
   const result:Row=[],bound=new Set<string>();
   let reads=false;
@@ -82,7 +82,7 @@ function translate(parsed:NonNullable<ReturnType<typeof parse>>,ctx:RecordIndex)
     bound.add(name);
     const vars=constrain(scope,fn.generics,fn.predicates,receiver?.vars);
     contracts.bounds(vars);
-    const call=new InputCalls(scope,vars,contracts);
+    const call=new InputCalls(scope,vars,contracts,paths.runtime,debugAssertions);
     if(receiver)call.bind("self",receiver.self,fn.receiver==="mut");
     const args=fn.params.map(p=>{
       const t=inputType(scope,p.type,vars);
@@ -135,14 +135,13 @@ ${indent(indent(lines.join(",\n")))}
   return [...parsed.header,...imports,"",...result,...parsed.notes(Infinity)].join("\n").trimEnd()+"\n";
 }
 
-export function inputModule(tokens:Row,index:()=>RecordIndex){
+export function inputModule(tokens:Row,index:()=>RecordIndex,debugAssertions=true){
   // Pure field access already uses the type-only facade resolver, which
   // checks the exports of the translated provider. Only claim actual calls.
-  if(!tokens.includes("fn")||!tokens.includes("use")||!tokens.some((t,i)=>t==="."&&tokens[i+2]==="(")||
-     !tokens.includes("impl")&&!tokens.includes("where")&&!tokens.includes("<"))return;
+  if(!tokens.includes("fn")||!tokens.includes("use")||!tokens.some((t,i)=>t==="."&&tokens[i+2]==="("))return;
   try{
     const parsed=parse(tokens);
-    if(parsed)return translate(parsed,index());
+    if(parsed)return translate(parsed,index(),debugAssertions);
   }catch(e){
     // More general expressions, data types and local functions are
     // handled by the ordinary item translator.
