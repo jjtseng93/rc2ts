@@ -66,6 +66,8 @@ export function boolBody(fn:Method){
 export class Portion{
   compat=new Set<string>();
   aliases=new Map<string,string>();
+  qualified=new Set<string>();
+  nativeUses=new Map<string,RecordBinding>();
   forward=new Set<string>();
   typeExports=new Map<string,string>();
   items=new Map<string,{rs:string;ts:string}>();

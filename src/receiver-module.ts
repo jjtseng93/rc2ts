@@ -14,9 +14,11 @@ import {ReceiverGraph,argumentsText,boolBody,contract,genericText,signature} fro
 import {bind,constraints,equal,satisfies,members,method,region,resolve,subst,ty,types,wherePredicates,type Method,type Type} from "./receiver-types";
 
 type Located={d:Declaration;docs:Map<number,Row>};
+type Pair={unit:Located;impl:Located};
 
 function parse(input:Row){
   const directives:Directives={uses:[],modules:[]},fns:(Located&{after:boolean})[]=[],header:Row=[];
+  const pairs:Pair[]=[];
   let unit:Located|undefined,impl:Located|undefined,inherent:Located|undefined;
   const tokens:Row=[],comments=new Map<number,Row>();
   for(const t of input){
@@ -35,16 +37,23 @@ function parse(input:Row){
       if(readDirective(tokens,i,directives)!==end)return;
       for(const values of docs.values())header.push(...values);
     }else if(tokens[k]==="fn"||tokens[k]==="const"&&tokens[k+2]===":")fns.push({d,docs,after:!!impl});
-    else if(!unit&&tokens[k]==="struct"&&[";","{"].includes(tokens[k+2]))unit={d,docs};
+    else if(tokens[k]==="struct"&&[";","{"].includes(tokens[k+2])){
+      if(unit){
+        if(!impl||inherent||fns.some(f=>f.after))return;
+        pairs.push({unit,impl});
+        impl=undefined;
+      }
+      unit={d,docs};
+    }
     else if(unit&&!impl&&tokens[k]==="impl"&&tokens[k+1]==="<")impl={d,docs};
     else if(unit&&!impl&&!inherent&&tokens[k]==="impl"&&tokens[k+1]===unit.d.row[unit.d.start+1]&&
       tokens[k+2]==="{"&&!d.vis)inherent={d,docs};
     else return;
     i=end;
   }
-  if(!unit||!impl||!directives.uses.length||directives.uses.some(v=>v.glob||v.vis||v.extern||v.selfImport))return;
+  if(!unit||!impl||pairs.length&&inherent||!directives.uses.length||directives.uses.some(v=>v.glob||v.vis||v.extern||v.selfImport))return;
   if(tokens.includes("BigInt"))throw SyntaxError("shadowed BigInt binding");
-  return {unit,impl,inherent,fns,header,footer:comments.get(tokens.length)??[],uses:directives.uses};
+  return {pairs:[...pairs,{unit,impl}],inherent,fns,header,footer:comments.get(tokens.length)??[],uses:directives.uses};
 }
 type Module=NonNullable<ReturnType<typeof parse>>;
 
@@ -58,7 +67,7 @@ function located(docs:Map<number,Row>,offset:number,fn:Method){
   return {before,inside};
 }
 
-function translate(p:Module,ctx:RecordIndex,checked:boolean){
+function implementation(p:Pair,ctx:RecordIndex){
   const {scope}=ctx,{row,start}=p.impl.d,name=typeName(p.unit.d.row[p.unit.d.start+1]);
   const g=parametersAt(row,start+1),vars=bind(g.params),names=g.params.map(region);
   const trait=parametersAt(row,g.end+1);
@@ -77,8 +86,16 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
       return !target||!satisfies(target,t,declared);
     }))
     throw SyntaxError("trait and implementation bounds differ");
-  const graph=new ReceiverGraph(ctx,api),functions=new Map<string,FunctionPlan>(),methods=new Set<string>();
-  const state=new ReceiverState(graph,p.unit.d,new Set(api.methods.keys()),checked);
+  return {...p,name,row,g,vars,names,base,api,bounds,implBounds,declared};
+}
+
+function translate(p:Module,ctx:RecordIndex,checked:boolean){
+  const {scope}=ctx,impls=p.pairs.map(pair=>implementation(pair,ctx));
+  const {api,implBounds}=impls[0],classes=new Set(impls.map(v=>v.name));
+  if(classes.size!==impls.length||impls.some(v=>v.api.b.owner!==api.b.owner||v.api.b.name!==api.b.name))
+    throw SyntaxError("unexpected receiver implementations");
+  const graph=new ReceiverGraph(ctx,api),functions=new Map<string,FunctionPlan>();
+  const state=new ReceiverState(graph,impls[0].unit.d,new Set(api.methods.keys()),checked);
   graph.accessors=contextAccessors(graph,implBounds);
   const text=(t:Type)=>state.type(t);
   const fns=p.fns.map(entry=>{
@@ -88,7 +105,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     }
     const fn=method(entry.d);
     if(!fn||fn.receiver||!fn.body||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
-       functions.has(fn.name)||fn.name===name)throw SyntaxError("unsupported receiver helper");
+       functions.has(fn.name)||classes.has(fn.name))throw SyntaxError("unsupported receiver helper");
     const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
     const plan={...signature(scope,fn,vars),vars,bounds};
     if(plan.result.borrow||plan.result.name!=="()"&&plan.result.name!=="bool"&&fn.body[0]!=="match")
@@ -97,7 +114,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     return {entry,plan};
   });
 
-  if(state.constants.has(name)||state.constants.has("MutU32")||functions.has("MutU32")||name==="MutU32")
+  if([...classes].some(name=>state.constants.has(name))||state.constants.has("MutU32")||functions.has("MutU32")||classes.has("MutU32"))
     throw SyntaxError("conflicting receiver identifier");
   // A private inherent impl has its own namespace. It can coexist with a
   // free function with the same spelling, and Self:: stays explicit.
@@ -120,14 +137,14 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     if(!associated.length)throw SyntaxError("empty inherent impl");
   }
 
-  const body=(plan:FunctionPlan,docs:Map<number,Row>)=>{
+  const body=(plan:FunctionPlan,docs:Map<number,Row>,receiver=state)=>{
     const {fn}=plan;
     if(plan.result.name==="bool"&&fn.body!.length===1){
       if(docs.size)throw SyntaxError("unsupported comments in returned expression");
       return boolBody(fn);
     }
     const calls=new Calls(graph,plan,functions);
-    calls.state=state;
+    calls.state=receiver;
     return calls.block(fn.body!,docs);
   };
   // Resolve every helper first, including forward references. Emit a
@@ -147,59 +164,71 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     (entry.after?after:lines).push(...before,head+"("+argumentsText(plan,text)+")"+result+" "+body(plan,inside),"");
   }
 
-  const implemented=text(base);
-  const generics=genericText(g.params,implBounds,text);
-  for(const values of p.unit.docs.values())lines.push(...values);
-  if(p.inherent){
-    for(const [k,values] of p.inherent.docs)if(k<p.inherent.d.start+3)lines.push(...values);
-    lines.push("const Self = {");
-    for(const {plan,before,inside} of associated){
-      const head=memberName(plan.fn.name)+genericText(plan.fn.generics,plan.bounds,text);
-      lines.push(...before.map(indent),indent(head+"("+argumentsText(plan,text)+") "+body(plan,inside)+","));
+  for(const [i,item] of impls.entries()){
+    const receiver=i?new ReceiverState(graph,item.unit.d,new Set(api.methods.keys()),checked):state;
+    if(i){
+      lines.push("");
+      for(const [k,v] of state.constants)receiver.constants.set(k,v);
     }
-    lines.push(...(p.inherent.docs.get(end)??[]).map(indent),"};","");
-  }
-  for(const [k,values] of p.impl.docs)if(k<=bounds.end)lines.push(...values);
-  lines.push((p.unit.d.vis?"export ":"")+"class "+name+generics+" extends "+implemented+" {");
-  const ctor=state.constructorText();
-  if(ctor)lines.push(indent(ctor),"");
-  let offset=bounds.end+1;
-  const local=new Map(vars);
-  local.set("Self",ty("Self"));
-  for(const item of members(row,bounds.end)){
-    const fn=method(item),parent=fn&&api.methods.get(fn.name);
-    if(!fn?.body||item.vis||!parent||methods.has(fn.name)||fn.generics.length||fn.predicates.length||
-       fn.receiver!==parent.fn.receiver||fn.name==="constructor"||fn.name==="prototype")
-      throw SyntaxError("unexpected trait method");
-    const current=signature(scope,fn,local);
-    if(current.params.length!==parent.params.length||!equal(subst(parent.result,declared),current.result)||
-       parent.params.some((t,i)=>!equal(subst(t,declared),current.params[i])))throw SyntaxError("wrong method signature "+fn.name);
-    if(fn.params.some(p=>state.constants.has(p.name)))throw SyntaxError("ambiguous method parameter");
-    const plan={...current,vars,bounds:implBounds};
-    const {before,inside}=located(p.impl.docs,offset,fn);
-    offset+=item.row.length;
-    const key=memberName(fn.name);
-    const args=argumentsText(plan,text);
-    if(fn.receiver){
-      const result=plan.result.name==="()"?"":": "+text(plan.result);
-      lines.push(...before.map(indent),indent(key+"("+args+")"+result+" "+body(plan,inside)),"");
-    }else{
-      if(inside.size||fn.params.some(p=>tsName(p.name)===name||state.constants.has(p.name)))
-        throw SyntaxError("expected unit constructor");
-      lines.push(...before.map(indent),indent("static "+key+generics+"("+args+") {\n    return new "+name+types(names)+"("+state.initializer(plan)+");\n}"),"");
+    for(const values of item.unit.docs.values())lines.push(...values);
+    if(p.inherent){
+      for(const [k,values] of p.inherent.docs)if(k<p.inherent.d.start+3)lines.push(...values);
+      lines.push("const Self = {");
+      for(const {plan,before,inside} of associated){
+        const head=memberName(plan.fn.name)+genericText(plan.fn.generics,plan.bounds,text);
+        lines.push(...before.map(indent),indent(head+"("+argumentsText(plan,text)+") "+body(plan,inside)+","));
+      }
+      lines.push(...(p.inherent.docs.get(end)??[]).map(indent),"};","");
     }
-    methods.add(fn.name);
+    const {name,row,g,vars,names,base,bounds,implBounds,declared,unit,impl}=item;
+    const implemented=text(base),methods=new Set<string>();
+    const generics=genericText(g.params,implBounds,text);
+    for(const [k,values] of impl.docs)if(k<=bounds.end)lines.push(...values);
+    lines.push((unit.d.vis?"export ":"")+"class "+name+generics+" extends "+implemented+" {");
+    const ctor=receiver.constructorText();
+    if(ctor)lines.push(indent(ctor),"");
+    let offset=bounds.end+1;
+    const local=new Map(vars);
+    local.set("Self",ty("Self"));
+    for(const item of members(row,bounds.end)){
+      const fn=method(item),parent=fn&&api.methods.get(fn.name);
+      if(!fn?.body||item.vis||!parent||methods.has(fn.name)||fn.generics.length||fn.predicates.length||
+         fn.receiver!==parent.fn.receiver||fn.name==="constructor"||fn.name==="prototype")
+        throw SyntaxError("unexpected trait method");
+      const current=signature(scope,fn,local);
+      if(current.params.length!==parent.params.length||!equal(subst(parent.result,declared),current.result)||
+         parent.params.some((t,i)=>!equal(subst(t,declared),current.params[i])))throw SyntaxError("wrong method signature "+fn.name);
+      if(fn.params.some(p=>receiver.constants.has(p.name)))throw SyntaxError("ambiguous method parameter");
+      const plan={...current,vars,bounds:implBounds};
+      const {before,inside}=located(impl.docs,offset,fn);
+      offset+=item.row.length;
+      const key=memberName(fn.name);
+      const args=argumentsText(plan,text);
+      if(fn.receiver){
+        const result=plan.result.name==="()"?"":": "+text(plan.result);
+        lines.push(...before.map(indent),indent(key+"("+args+")"+result+" "+body(plan,inside,receiver)),"");
+      }else{
+        if(inside.size||fn.params.some(p=>tsName(p.name)===name||receiver.constants.has(p.name)))
+          throw SyntaxError("expected unit constructor");
+        lines.push(...before.map(indent),indent("static "+key+generics+"("+args+") {\n    return new "+name+types(names)+"("+receiver.initializer(plan)+");\n}"),"");
+      }
+      methods.add(fn.name);
+    }
+    if(lines.at(-1)==="")lines.pop();
+    for(const [key,sig] of api.methods)if(!sig.fn.body&&!methods.has(key))throw SyntaxError("missing trait method "+key);
+    lines.push(...(impl.docs.get(offset)??[]).map(indent),"}");
   }
-  if(lines.at(-1)==="")lines.pop();
-  for(const [key,sig] of api.methods)if(!sig.fn.body&&!methods.has(key))throw SyntaxError("missing trait method "+key);
-  lines.push(...(p.impl.docs.get(offset)??[]).map(indent),"}");
   if(after.length)lines.push("",...after.slice(0,-1));
   const order=p.uses.map(u=>{
-    const b=scope.find(u.path),found=graph.caller.imports.get(u.local)?.binding;
+    const b=scope.find(u.path),found=graph.caller.imports.get(u.local)?.binding??graph.caller.nativeUses.get(u.local);
     if(!found||b?.owner!==found.owner||b.name!==found.name)throw SyntaxError("unmatched import "+u.local);
     return u.local;
   });
-  if(new Set(order).size!==order.length||graph.caller.imports.size!==order.length)throw SyntaxError("incomplete receiver imports");
+  // A verified qualified path need not have a separate Rust use item.
+  const declared=new Set(order);
+  for(const name of graph.caller.qualified)declared.add(name);
+  if(new Set(order).size!==order.length||graph.caller.imports.size+graph.caller.nativeUses.size!==declared.size)
+    throw SyntaxError("incomplete receiver imports");
   const ts=[...p.header,...graph.caller.header(order),"",...lines,...p.footer].join("\n")+"\n";
   graph.publish();
   return ts;

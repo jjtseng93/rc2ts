@@ -117,9 +117,10 @@ function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
   const params=fn.params.map(p=>resolve(b.owner,p.type,vars));
   const bounds=constraints(b.owner,fn.predicates,vars);
   if(fn.generics.length){
-    if(fn.generics.length!==1||fn.generics[0].length!==1||bounds.size!==1||params.length!==1||
-       params[0].name!==fn.generics[0][0]||params[0].borrow!=="shared"||
-       ![...bounds.values()][0].args.some(t=>t.name===params[0].name))return;
+    const param=fn.generics[0][0];
+    if(fn.generics.length!==1||fn.generics[0].length!==1||bounds.size!==1||
+       params.length&&(params[0].name!==param||params[0].borrow!=="shared")||
+       ![...bounds.values()][0].args.some(t=>t.name===param))return;
   }else if(bounds.size||params.some(t=>t.borrow||!(scalar(t.name)||publicScalarTuple(t)||t.name==="Option"&&
            t.args[0].binding?.kind==="struct"&&!t.args[0].args.length)))return;
   return {fn,params,result,bounds};
@@ -165,7 +166,10 @@ export function inputShapes(){
       // Scalar and generic public fields can be used directly. Preserve
       // the underlying data fields exposed via a verified Deref as well.
       const generic=!deref&&data.some(v=>vars.has(v));
-      if(!generic&&!deref&&!(data.length===1&&scalar(data[0])))continue;
+      if(!generic&&!deref&&!(data.length===1&&scalar(data[0]))){
+        const local=data.length===1&&b.owner.find(data);
+        if(!local||local.owner!==b.owner||local.kind!=="enum"||formals(local).params.length)continue;
+      }
       const t=resolve(b.owner,data,vars);
       if(t.borrow)continue;
       if(t.binding&&t.binding.kind==="struct"&&(generic||

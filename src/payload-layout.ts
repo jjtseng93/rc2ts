@@ -1,5 +1,6 @@
 // The payloads are supplied by a borrowed input record. Project each
 // variant and the operations callable on the values that it carries.
+import {parametersAt,type Row} from "./item-syntax";
 import type {ReceiverGraph,Portion} from "./receiver-contract";
 import type {RecordBinding} from "./record-index";
 import {decl,formals,members,method,resolve,scalar} from "./receiver-types";
@@ -34,14 +35,24 @@ function checkedExports(g:ReceiverGraph,p:Portion,aliases:Map<string,Forward>){
 }
 
 export function payloadLayouts(g:ReceiverGraph){
+  const keyed=new Set<string>();
   const tables:Tables=new Map(),inputs=new Map<string,Input>(),aliases=new Map<string,Forward>();
   function render(p:Portion,b:RecordBinding,cases:Map<string,PayloadCase>){
     p.compat.add("Cases");
-    return variantTypes(b.name,"Cases",cases,row=>{
+    function text(row:Row):string{
+      if(["Box","Option"].includes(row[0])&&b.owner.prelude(row[0])){
+        const args=parametersAt(row,1);
+        if(args.params.length!==1||args.end!==row.length)throw SyntaxError("unsupported payload type "+row.join(""));
+        p.compat.add(row[0]);
+        return row[0]+"<"+text(args.params[0])+">";
+      }
       const t=valueType(b,row);
       if(t.binding?.kind==="struct")g.publicTuple(t.binding);
+      if(t.binding?.kind==="enum"&&t.binding.owner===b.owner&&!g.roots.has(id(t.binding)))
+        g.factories.enums.add(t.binding);
       return g.text(p,t);
-    }).join("\n");
+    }
+    return variantTypes(b.name,"Cases",cases,text).join("\n");
   }
   function fieldInput(b:RecordBinding,p:Portion){
     if(b.owner!==p.scope||!copied(b)||formals(b).params.length)throw SyntaxError("unsupported enum payload "+b.name);
@@ -72,7 +83,7 @@ export function payloadLayouts(g:ReceiverGraph){
   for(const input of g.inputs.shapes.values())for(const {type} of input.fields.values()){
     const b=type.binding;
     if(!b||b.kind!=="enum"||!b.owner.local||type.args.length||g.roots.has(id(b))||
-       b.owner!==input.b.owner||!copied(b))continue;
+       b.owner!==input.b.owner)continue;
     const {row}=decl(b),{end}=formals(b);
     if(!row.slice(end+1,-1).includes("(")||!row.slice(end+1,-1).includes("{"))continue;
     const variants=payloadCases(b),p=g.section(b.owner);
@@ -86,10 +97,19 @@ export function payloadLayouts(g:ReceiverGraph){
     if(b.owner.find([name]))throw SyntaxError("conflicting payload name "+name);
     const fields=render(p,b,variants).split("\n").slice(1,-1);
     const values=[...variants.keys()].map(v=>indent(v+","));
-    const lines=["export type "+name+" = Cases<{",...fields,"}, typeof "+b.name+">;",
+    // A one-field tuple uses its payload directly. Wider tuples are
+    // arrays. Distinct keys keep these shapes separate under native AOT.
+    const widths=new Set([...variants.values()].flatMap(v=>v.tuple?[v.tuple.length]:[]));
+    if(widths.size>1){
+      if(b.name==="tag"||[...variants.values()].some(v=>v.name===b.name||v.fields?.has(b.name)))
+        throw SyntaxError("conflicting payload key "+b.name);
+      keyed.add(id(b));
+    }
+    const key=keyed.has(id(b))?", "+JSON.stringify(b.name):"";
+    const lines=["export type "+name+" = Cases<{",...fields,"}, typeof "+b.name+key+">;",
                  "export enum "+b.name+" {",...values,"}"];
     p.add(b,row.join(" "),lines.join("\n"));
   }
   for(const p of g.sections.values())checkedExports(g,p,aliases);
-  return {tables,inputs,aliases};
+  return {tables,inputs,aliases,keyed};
 }

@@ -797,11 +797,12 @@ export function namedFn<F extends (...args:never[])=>unknown>(name:string,fn:F):
 
 // A Rust variant is a unit, a tuple or a record. Keep the discriminant
 // separate even for single-field tuple variants and positional tuples.
-export type Cases<F,Tag extends {[K in keyof F]:unknown}={[K in keyof F]:K}> = {
-  [K in keyof F]: F[K] extends [] ? {tag:Tag[K]} :
-    F[K] extends [infer T] ? {tag:Tag[K],data:T} :
-    F[K] extends readonly unknown[] ? {tag:Tag[K],data:F[K]} :
-    {tag:Tag[K]}&F[K]
+// With a named discriminant, store each tuple under its own variant key.
+export type Cases<F,Tag extends {[K in keyof F]:unknown}={[K in keyof F]:K},TagKey extends string="tag"> = {
+  [K in keyof F]: F[K] extends [] ? Record<TagKey,Tag[K]> :
+    F[K] extends [infer T] ? Record<TagKey,Tag[K]> & Record<TagKey extends "tag"?"data":K,T> :
+    F[K] extends readonly unknown[] ? Record<TagKey,Tag[K]> & Record<TagKey extends "tag"?"data":K,F[K]> :
+    Record<TagKey,Tag[K]>&F[K]
 }[keyof F];
 
 export function matchTag<K extends string,V>(value:{tag:K},patterns:readonly NoInfer<K>[],yes:V,no:V):V {

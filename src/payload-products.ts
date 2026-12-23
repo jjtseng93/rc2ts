@@ -12,6 +12,7 @@ import {id,implementations} from "./receiver-inputs";
 import {indent} from "./record-code";
 import {projectionUses} from "./record-projection";
 import {typedIntegerText} from "./package-constants";
+import {arrayVector} from "./payload-vectors";
 import type {Factories,Model} from "./receiver-factory";
 
 type Product=Model&{source:Row;headers:Row;methods:Map<string,string>};
@@ -60,8 +61,7 @@ class Products{
       return ty(name,[this.field(g.params[0],product)]);
     const b=this.scope.find([name]);
     if(!b||b.name!==typeName(name))throw SyntaxError("unknown factory dependency "+name);
-    const path=b.external??(!b.owner.local?id(b):"");
-    if(path==="arrayvec::ArrayVec"||path==="arrayvec::arrayvec::ArrayVec"){
+    if(arrayVector(b)){
       const size=g.params[1]?.[0],limit=size&&typedIntegerText(size,"u32");
       if(g.params.length!==2||g.params[1].length!==1||!limit)throw SyntaxError("invalid vector capacity");
       base.compat.add("ArrayVec");

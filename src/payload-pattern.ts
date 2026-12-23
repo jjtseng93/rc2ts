@@ -2,19 +2,22 @@ import {type Row,parts} from "./item-syntax";
 import {type Calls} from "./receiver-calls";
 import {type RecordBinding} from "./record-index";
 import {type PayloadCase} from "./payload-inputs";
-import {typeName} from "./record-fields";
+import {pathAt,typeName} from "./record-fields";
 import {valueType} from "./receiver-enum";
 import {id} from "./receiver-inputs";
 import {equal,ty,type Type} from "./receiver-types";
 import {groupEnd} from "./rust";
 
 function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number){
-  const [name,op,variant]=row.slice(at,at+3);
-  const choice=c.graph.ctx.scope.variant([name,variant]);
-  if(op!=="::"||!choice||choice.name!==b.name||choice.owner!==b.owner||choice.variant!==variant||c.locals.has(name))
-    throw SyntaxError("unresolved variant "+name+"::"+variant);
+  const {path,end}=pathAt(row,at);
+  const variant=path.at(-1)!,name=typeName(path.at(-2)??"");
+  const scope=c.graph.ctx.scope,choice=scope.variant(path),owner=scope.find(path.slice(0,-1));
+  if(!owner||id(owner)!==id(b)||!choice||choice.name!==b.name||choice.owner!==b.owner||choice.variant!==variant||
+     c.locals.has(name)||c.functions.has(name)||c.state?.constants.has(name))
+    throw SyntaxError("unresolved variant "+path.join("::"));
+  if(path.length>2)c.graph.caller.qualified.add(name);
   const text=c.graph.text(c.graph.caller,ty(name,[],b),true)+"."+variant;
-  return {variant,text,name};
+  return {variant,text,name,end};
 }
 
 type Local={name:string;type:Type;from:string};
@@ -27,15 +30,16 @@ export class VariantPatterns{
     const alternatives:Row=[];
     let local:Local|undefined;
     for(let i=0;i<row.length;){
-      const {variant,text}=resolveVariant(this.c,this.b,row,i);
+      const {variant,text,end:next}=resolveVariant(this.c,this.b,row,i);
       const v=this.table.get(variant);
       if(!v||this.covered.has(variant))throw SyntaxError("unavailable or repeated pattern "+variant);
-      i+=3;
+      i=next;
       let condition=text+" === "+this.tag,complete=true;
       if(v.tuple){
         if(row[i]!=="(")throw SyntaxError("expected tuple pattern");
         const end=groupEnd(row,i),args=parts(row.slice(i+1,end-1));
-        if(args.length!==1||args[0].length!==1||v.tuple.length!==1&&args[0][0]!=="..")
+        const rest=args.length===1&&args[0].join("")==="..";
+        if(!rest&&(args.length!==v.tuple.length||args.some(a=>a.length!==1||args.length>1&&a[0]!=="_")))
           throw SyntaxError("unexpected tuple pattern arity");
         const key=args[0][0];
         if(key!=="_"&&key!==".."){
@@ -43,7 +47,8 @@ export class VariantPatterns{
             throw SyntaxError("ambiguous payload binding "+key);
           const type=valueType(this.b,v.tuple[0]);
           if(!this.c.copy(type))throw SyntaxError("expected a copied tuple member");
-          local={name:typeName(key),type,from:this.subject+".data"};
+          const field=this.c.graph.payloads.keyed.has(id(this.b))?variant:"data";
+          local={name:typeName(key),type,from:this.subject+"."+field};
         }
         i=end;
       }else if(v.fields){

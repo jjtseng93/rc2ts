@@ -6,7 +6,14 @@ import { usize, Option, bool } from "@rc2ts/compat";
 
 export interface TyAndLayout<$a, Ty> extends LayoutData<FieldIdx, VariantIdx, TyAndLayout<$a, Ty>> {
     ty: Ty;
+    is_adt<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
+    is_enum<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
+    is_never<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
+    is_tuple<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
+    is_unit<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
+    is_transparent<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
     is_complex_number<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>, cx: C): bool;
+    is_scalable_vector<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
     is_x87_f80<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>, cx: C): bool;
     pass_indirectly_in_non_rustic_abis<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>, cx: C): bool;
     has_variant_dependent_padding<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>, cx: C): bool;

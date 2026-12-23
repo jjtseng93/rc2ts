@@ -1422,3 +1422,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 泛型方法轉送的聯合檢查
 
 `bun test tests/associated-impl-bound.test.ts` 包含實際的 `Upcast`、更換名稱和參數順序的雙方法 trait，以及缺少限制、錯用型別和多餘副作用的反例。`tests/associated-impl-bound-aot.ts` 需要在同一個行程呼叫三種提供者才能重現閉包捕捉時的回退。透過回傳物件呼叫方法，讓 `this` 保有對應的提供者。
+
+### 同一份輸入多種 ABI 實作
+
+`bun test tests/payload-modes.test.ts tests/payload-pattern.test.ts` 同時編譯帶資料的傳參模式與不同的呼叫慣例。`tests/payload-combined-aot.ts` 在同一入口帶入多種資料配置，避免單獨驗證時漏掉跨模組的 Native AOT 回退。更動 `Cases` 時需同時核對混合元組、單欄元組及具名欄位的執行期表示。

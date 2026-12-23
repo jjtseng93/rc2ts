@@ -27,6 +27,9 @@ export function receiverValue(c:Calls,row:Row):{type:Type;text:string}|undefined
     return {type,text:"{ "+values.join(", ")+" }"};
   }
   if(row.length===3){
+    const cls=g.classes.get(b.owner)?.get(b.name);
+    if(cls?.items.some(item=>item.code&&item.d.vis==="pub"&&item.d.row[item.d.start+1]===key))
+      return {type,text:target()+"."+key};
     const info=g.factories.enums.tables.get(id(b));
     const choice=info?.cases.get(key);
     if(!choice||!info||choice.fields||choice.tuple)throw SyntaxError("unknown unit constructor "+key);

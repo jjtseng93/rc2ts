@@ -1,4 +1,4 @@
-// All seven consumers exercise the same caller-supplied ABI surface.
+// All nine consumers exercise the same caller-supplied ABI surface.
 // Each receives the same input, including the same context and methods.
 import {AvrCallConv} from "../output/rustc_target/src/callconv/avr";
 import {M64KCallConv} from "../output/rustc_target/src/callconv/m68k";
@@ -7,7 +7,8 @@ import {CSkyCallConv} from "../output/rustc_target/src/callconv/csky";
 import {HexagonCallConv} from "../output/rustc_target/src/callconv/hexagon";
 import {BpfCallConv} from "../output/rustc_target/src/callconv/bpf";
 import {X86Win64CallConv} from "../output/rustc_target/src/callconv/x86_win64";
-import type {ArgAbi,Reg,Uniform,CastTarget} from "../output/rustc_target/src/callconv";
+import {Nvptx64CallConv,Nvptx64KernelCallConv} from "../output/rustc_target/src/callconv/nvptx64";
+import {ArgAttributes,PassMode,type PassModeData,type ArgAbi,type Reg,type Uniform,type CastTarget} from "../output/rustc_target/src/callconv";
 import {BackendRepr,Integer,Primitive,Signedness,Size,type CanonAbi,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
 import {RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
 
@@ -26,6 +27,16 @@ const csky=CSkyCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const hexagon=HexagonCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const bpf=BpfCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const win=X86Win64CallConv.new<unknown,Ty,Context>(cx,abi,false);
+
+const regular=Nvptx64CallConv.new<unknown,Ty,Context>(cx,abi,false);
+const kernel=Nvptx64KernelCallConv.new<unknown,Ty,Context>(cx,abi,false);
+
+function mode(flags:number):PassModeData{
+  if(flags&8)return {PassMode:PassMode.Ignore};
+  const a=ArgAttributes.new();
+  if(flags&1)return {PassMode:PassMode.Pair,Pair:[a,ArgAttributes.new()]};
+  return {PassMode:PassMode.Direct,Direct:a};
+}
 
 function run(bytes:bigint,flags:number){
   const log:string[]=[];
@@ -46,13 +57,15 @@ function run(bytes:bigint,flags:number){
     backend_repr:repr,
     is_aggregate(){return !!(flags&1);},
     is_sized(){return !(flags&2);},
+    is_unit(){return !!(flags&1);},
+    is_never(){return !(flags&1);},
     pass_indirectly_in_non_rustic_abis(context:Context){
       if(context!==cx)throw Error("wrong context");
       return !!(flags&4);
     },
   };
   const arg={
-    layout,
+    layout,mode:mode(flags),
     is_ignore(){return !!(flags&8);},
     make_indirect(){log.push("M");},
     make_indirect_from_ignore(){log.push("F");},
@@ -84,6 +97,12 @@ function run(bytes:bigint,flags:number){
   log.push("/");
   bpf.compute_ret_abi(cx,arg);
   bpf.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  regular.compute_ret_abi(cx,arg);
+  regular.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  kernel.compute_ret_abi(cx,arg);
+  kernel.compute_arg_abi(cx,arg,false);
   return log.join("");
 }
 for(let f=0;f<32;f++)for(const n of [0n,1n,2n,3n,4n,5n,8n,9n,16n,17n,1n<<54n])

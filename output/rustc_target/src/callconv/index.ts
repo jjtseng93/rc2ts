@@ -2,8 +2,31 @@
 import { AddressSpace, Align, Signedness, Size } from "@/rustc_abi";
 import { Reg } from "@/rustc_abi/Reg";
 import { TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
-import { bool, ArrayVec, u16, Option, u64, u8 } from "@rc2ts/compat";
+import { bool, ArrayVec, u16, Option, Cases, u8, Box, u64 } from "@rc2ts/compat";
 export { Reg };
+
+export enum IndirectMode {
+    Pointer,
+    OnStack,
+    AmdgpuKernelArg,
+}
+
+export type PassModeData = Cases<{
+    Ignore: [],
+    Direct: [ArgAttributes],
+    Pair: [ArgAttributes, ArgAttributes],
+    Cast: { pad_i32_count: u8, cast: Box<CastTarget> },
+    Indirect: { attrs: ArgAttributes, address_space: Option<AddressSpace>, mode: IndirectMode },
+    IndirectUnsized: { attrs: ArgAttributes, meta_attrs: ArgAttributes },
+}, typeof PassMode, "PassMode">;
+export enum PassMode {
+    Ignore,
+    Direct,
+    Pair,
+    Cast,
+    Indirect,
+    IndirectUnsized,
+}
 
 export interface ArgExtension {
     signedness: Signedness;
@@ -62,6 +85,7 @@ export const CastTarget = {
 
 export declare abstract class ArgAbi<$a, Ty> {
     public layout: TyAndLayout<$a, Ty>;
+    public mode: PassModeData;
     public make_indirect(this: this): void;
     public make_indirect_addrspace(this: this, addrspace: AddressSpace): void;
     public make_indirect_from_ignore(this: this): void;

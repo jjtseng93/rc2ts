@@ -8,7 +8,7 @@ import {typedIntegerText} from "./package-constants";
 import {matchRows} from "./record-repetitions";
 import {groupEnd} from "./rust";
 import {indent,stringToken} from "./record-code";
-import {scalar} from "./receiver-types";
+import {scalar,type Type} from "./receiver-types";
 
 function exact(literal:string){
   const token=literal.replaceAll("_","").replace(/n$/,"");
@@ -45,7 +45,7 @@ function condition(pattern:Row,name:string,subject:string){
   return arms.join(" || ");
 }
 
-function diverging(c:Calls,row:Row){
+export function diverging(c:Calls,row:Row){
   const [name,bang,open]=row;
   if(!["unreachable","panic"].includes(name)||bang!=="!"||open!=="(")return;
   if(!c.graph.ctx.scope.prelude(name)||c.locals.has(name)||c.functions.has(name)||groupEnd(row,2)!==row.length)
@@ -67,6 +67,31 @@ function diverging(c:Calls,row:Row){
   return name+"("+message+")";
 }
 
+// A simple scalar binding may be tested more than once without
+// duplicating side effects. Only the selected arm is evaluated at runtime.
+export function matchValue(c:Calls,row:Row,expected?:Type){
+  const local=c.locals.get(row[1]);
+  if(!local||local.type.binding||local.type.borrow||!scalar(local.type.name)||row[2]!=="{"||
+     groupEnd(row,2)!==row.length)throw SyntaxError("expected a local scalar match input");
+  const arms=matchRows(row,2,true);
+  if(!arms?.length||arms.at(-1)!.pattern.join("")!=="_")throw SyntaxError("expected final default arm");
+  let type=expected,text="";
+  for(const [i,{pattern,expr}] of arms.entries()){
+    if(i!==arms.length-1)text+=condition(pattern,local.type.name,local.text)+" ? ";
+    const panic=diverging(c,expr);
+    if(panic)text+=panic;
+    else{
+      const value=c.expr(expr,type);
+      type??=value.type;
+      c.match(value.type,type);
+      text+=value.text;
+    }
+    if(i!==arms.length-1)text+=" :\n    ";
+  }
+  if(!type||type.borrow||!c.copy(type))throw SyntaxError("expected copied branch result");
+  return {type,text};
+}
+
 export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offset:number){
   let open=i+1;
   while(open<row.length&&row[open]!=="{")
@@ -80,14 +105,17 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
   const table=binding&&c.graph.payloads.tables.get(id(binding));
   if(!table&&(binding||borrow||!/^(?:u(?:8|16|32|64|size)|i(?:8|16|32|size))$/.test(name)))
     throw SyntaxError("unsupported match input "+name);
-  if(table&&(returns||!c.copy(value.type)))throw SyntaxError("expected a copied input variant");
+  if(table&&(returns||!value.member&&!c.copy(value.type)))throw SyntaxError("expected a borrowed or copied input variant");
   const key=table?"v":offset?"n":"$value";
   const target=c.plan.fn.body!.includes(key)||c.locals.has(key)?"$value":key;
   const tag=c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
   const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag):undefined;
   const init=name==="u64"?"BigInt("+value.text+")":value.text;
   const lines=["const "+target+" = "+init+";"];
-  if(choices)lines.push("const { "+(tag==="tag"?tag:"tag: "+tag)+" } = "+target+";");
+  if(choices){
+    const key=c.graph.payloads.keyed.has(id(choices.b))?choices.b.name:"tag";
+    lines.push("const { "+(tag===key?tag:key+": "+tag)+" } = "+target+";");
+  }
   let remaining=true,cursor=open+1;
   const comments=(a:number,b:number)=>{
     for(let j=a;j<b;j++)lines.push(...docs.get(j+offset)??[]);

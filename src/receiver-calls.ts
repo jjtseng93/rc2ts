@@ -5,7 +5,8 @@ import {conditional,ifEnd,scalarAccess,statementEnd,writeScalar} from "./receive
 import type {ReceiverState} from "./receiver-state";
 import {contextValue,optionComparable} from "./payload-context";
 import {tuplePredicate} from "./payload-pattern";
-import {receiverMatch} from "./payload-receiver";
+import {diverging,matchValue,receiverMatch} from "./payload-receiver";
+import {vectorBinding,vectorPush} from "./payload-vectors";
 import {receiverValue} from "./payload-values";
 import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
@@ -16,7 +17,7 @@ import {fieldAt,id,type Operation} from "./receiver-inputs";
 import {type Bound,type Signature,type ReceiverGraph} from "./receiver-contract";
 
 export type FunctionPlan=Signature&{vars:Scope;bounds:Bound;associated?:boolean};
-type Value={text:string;type:Type;place?:string;member?:boolean};
+type Value={text:string;type:Type;place?:string;member?:boolean;exact?:boolean};
 const plain=(t:Type):Type=>({...t,borrow:undefined});
 
 function infer(actual:Type,expected:Type,vars:Scope,slots:Scope){
@@ -94,13 +95,13 @@ export class Calls{
     for(const [k,required] of op.bounds){
       const param=vars.get(k),actual=param&&this.plan.bounds.get(param.name);
       if(!actual)throw SyntaxError("missing bound "+required.name);
-      // Region variables can appear only in where predicates, not in
-      // the arguments of a helper whose parameter uses the '_ lifetime.
-      const regions=new Map([...slots].filter(([key])=>key.startsWith("$")&&!vars.has(key)));
-      if(regions.size)for(const trait of boundTraits(required)){
+      // A type or lifetime may occur only in a where predicate. Resolve
+      // its slots from the matching trait on the actual parameter.
+      const missing=new Map([...slots].filter(([key])=>!vars.has(key)));
+      if(missing.size)for(const trait of boundTraits(required)){
         const binding=trait.binding;
         const provided=boundTraits(actual).find(t=>binding&&t.binding&&id(binding)===id(t.binding));
-        if(provided)infer(provided,subst(trait,vars),vars,regions);
+        if(provided)infer(provided,subst(trait,vars),vars,missing);
       }
       if(!satisfies(actual,required,vars))throw SyntaxError("unsatisfied bound "+required.name);
     }
@@ -144,6 +145,7 @@ export class Calls{
   }
   expr(row:Row,expected?:Type):Value{
     if(!row.length)throw SyntaxError("missing receiver expression");
+    if(row[0]==="match")return matchValue(this,row,expected);
     if(row[0]==="if")return conditional(this,row,expected);
     if(row[0]==="matches"&&row[1]==="!")return tuplePredicate(this,row);
     if(row[0]==="("&&groupEnd(row,0)===row.length){
@@ -163,8 +165,16 @@ export class Calls{
       // Numeric values cross an external method boundary. Keep the call
       // lazy inside && and || and give Bun an exact bigint operand.
       const wide=a.type.name==="i64"||a.type.name==="u64";
-      const left=wide?"BigInt("+a.text+")":a.text;
+      const left=wide&&!a.exact?"BigInt("+a.text+")":a.text;
       return {text:left+" "+operator+(option?"=":"")+" "+b.text,type:ty("bool")};
+    }
+    const div=split(row,["/"]);
+    if(div>0){
+      if(split(row.slice(div+1),["/"])>=0)throw SyntaxError("unsupported chained division");
+      const a=this.expr(row.slice(0,div),expected),b=this.expr(row.slice(div+1),a.type);
+      this.match(a.type,ty("u64"));
+      this.match(b.type,a.type);
+      return {type:a.type,text:"BigInt("+a.text+") / "+b.text,exact:true};
     }
     if(row[0]==="!"){
       const a=this.expr(row.slice(1));
@@ -181,7 +191,7 @@ export class Calls{
         if(text!==undefined)return {text,type:expected};
       }
     }
-    const member=this.state?.member(row,this.plan)??scalarAccess(this,row)??contextValue(this,row,expected);
+    const member=vectorPush(this,row)??this.state?.member(row,this.plan)??scalarAccess(this,row)??contextValue(this,row,expected);
     if(member)return member;
     if(row.length===1&&this.state?.constants.has(row[0]))return this.state.constants.get(row[0])!;
     if(row[0]==="&"){
@@ -211,7 +221,8 @@ export class Calls{
     }
     const fn=this.functions.get(row[0]);
     if(fn&&row[1]==="("&&groupEnd(row,1)===row.length)return this.call(row.slice(2,-1),fn);
-    return this.access(row);
+    const result=this.access(row);
+    return result.member&&expected&&!expected.borrow&&this.copy(result.type)?{...result,type:plain(result.type)}:result;
   }
   branch(row:Row,i:number,docs:Map<number,Row>,offset:number,tail=false):{text:string;end:number;comments:Row}{
     const start=row.indexOf("{",i+1),comments:Row=[];
@@ -259,20 +270,22 @@ export class Calls{
       }else{
         const end=statementEnd(row,i);
         if(end<0){
-          if(!tail)throw SyntaxError("expected terminated receiver statement");
-          const value=this.expr(row.slice(i),this.plan.result);
-          this.match(value.type,this.plan.result);
+          const expected=tail?this.plan.result:ty("()");
+          const value=this.expr(row.slice(i),expected);
+          this.match(value.type,expected);
           emit(i,row.length);
-          result.push("return "+value.text+";");tail=false;
+          result.push((tail?"return ":"")+value.text+";");tail=false;
           break;
         }
         emit(i,end+1);
         if(row[i]==="let"){
-          const name=typeName(row[i+1]);
-          if(row[i+2]!=="="||this.locals.has(name)||this.state?.constants.has(name)||this.functions.has(name)||["BigInt","self","this"].includes(name))
+          const mutable=row[i+1]==="mut",at=i+1+Number(mutable),name=typeName(row[at]);
+          if(row[at+1]!=="="||this.locals.has(name)||this.state?.constants.has(name)||this.functions.has(name)||["BigInt","self","this"].includes(name))
             throw SyntaxError("unsupported receiver binding "+name);
-          const value=this.expr(row.slice(i+3,end));
-          if(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[i+4]!=="."))
+          const vector=mutable?vectorBinding(this,row,name,at+2,end):undefined;
+          if(mutable&&!vector)throw SyntaxError("unsupported mutable binding "+name);
+          const value:Value=vector??this.expr(row.slice(at+2,end));
+          if(!vector&&(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[at+3]!==".")))
             throw SyntaxError("uncopyable field "+name);
           this.locals.set(name,{text:name,type:plain(value.type)});
           bound.push(name);
@@ -289,7 +302,8 @@ export class Calls{
           if(end+1===row.length)tail=false;
         }else if(row[i]==="*")result.push(writeScalar(this,row.slice(i,end)));
         else{
-          const value=this.expr(row.slice(i,end));
+          const panic=diverging(this,row.slice(i,end));
+          const value=panic?{text:panic,type:ty("()")}:this.expr(row.slice(i,end));
           const effect=this.functions.get(row[i])?.params.some(p=>p.borrow==="mut");
           if(!effect||row[i+1]!=="("||groupEnd(row,i+1)!==end)this.match(value.type,ty("()"));
           result.push(value.text+";");
