@@ -7,7 +7,7 @@ import {equal,scalar,ty,type Type} from "./receiver-types";
 import {memberName,typeName} from "./record-fields";
 import {indent} from "./record-code";
 import {MethodSyntax} from "./method-syntax";
-import {recordVars,type Vars} from "./input-shapes";
+import {recordVars,sameBinding,type Vars} from "./input-shapes";
 import {lookupOperation,readField} from "./input-operations";
 import {type InputContracts} from "./input-contracts";
 
@@ -15,7 +15,8 @@ type Value={ts:string;type:Type;mutable:boolean;tail?:string};
 export class InputCalls{
   private locals=new Map<string,Value>();
   private reassignable=new Set<string>();
-  constructor(private scope:RecordScope,private vars:Vars,private contracts:InputContracts,private runtime:Set<string>,private debugAssertions:boolean){}
+  constructor(private scope:RecordScope,private vars:Vars,private contracts:InputContracts,private runtime:Set<string>,private debugAssertions:boolean,
+    private variants?:ReadonlyMap<string,ReadonlyMap<string,Type>>){}
   bind(key:string,type:Type,mutable=false){
     typeName(key);
     if(this.locals.has(key)||this.runtime.has(key)||["this","super","constructor","__proto__"].includes(key))
@@ -60,7 +61,7 @@ export class InputCalls{
     c.done();
     return result;
   }
-  private optional(c:MethodSyntax):Value{
+  private some(c:MethodSyntax){
     c.need("let","Some","(");
     const key=typeName(c.take());
     c.need(")","=");
@@ -68,21 +69,63 @@ export class InputCalls{
     if(this.locals.has("Some")||!this.scope.prelude("Some")||t.name!=="Option"||t.binding||t.borrow||t.args.length!==1||
        t.args[0].name==="Option"&&!t.args[0].binding)
       throw SyntaxError("expected an optional input");
-    this.bind(key,t.args[0]);
+    // Named-field records are always objects. Integers, false and the
+    // empty string are valid Some values and require an explicit null test.
+    const b=t.args[0].binding,record=b?.kind==="struct"&&!b.indexType?recordVars(b):undefined;
+    return {key,source,inner:t.args[0],object:record&&record.row[record.open]==="{"};
+  }
+  private optional(c:MethodSyntax):Value{
+    const {key,source,inner,object}=this.some(c);
+    this.bind(key,inner);
     const some=this.branch(c.group("{"));
     this.locals.delete(key);
     c.need("else");
     const none=this.branch(c.group("{"));
     if(!equal(some.type,none.type))throw SyntaxError("mismatched branches for "+key);
-    // Only a named-field record is guaranteed to be a non-null object.
-    // Numeric indices, zero and false are valid Some values.
-    const b=t.args[0].binding,record=b?.kind==="struct"&&!b.indexType?recordVars(b):undefined;
-    const test=record&&record.row[record.open]==="{"?key:key+" !== null";
+    const test=object?key:key+" !== null";
     const tail="let "+key+" = "+source.ts+";\nif ("+test+") {\n"+indent("return "+some.ts+";")+
       "\n} else {\n"+indent("return "+none.ts+";")+"\n}";
     return {ts:"(() => {\n"+indent(tail)+"\n})()",tail,type:some.type,mutable:some.type.borrow==="mut"};
   }
+  private matches(row:Row):Value{
+    if(!this.scope.prelude("matches")||this.locals.has("matches"))
+      throw SyntaxError("shadowed matches macro");
+    const c=new MethodSyntax(row),input=this.value(c),b=input.type.binding;
+    // The guard can read the discriminated payload again. Never duplicate
+    // a call, evaluate a projection through a reference, or project another
+    // provider's enum using the representation of this module.
+    if(!b||b.kind!=="enum"||b.owner!==this.scope||input.type.borrow||input.ts.includes("("))
+      throw SyntaxError("expected a local variant on a stable place");
+    c.need(",");
+    const name=typeName(c.take());
+    if(!sameBinding(this.scope.find([name]),b))throw SyntaxError("different pattern type");
+    c.need("::");
+    const key=memberName(c.take()),payload=this.variants?.get(b.name)?.get(key);
+    if(!payload)throw SyntaxError("unknown tuple variant "+key);
+    const tag=JSON.stringify(key)+" in "+input.ts;
+    c.need("(");
+    const variable=c.take();
+    c.accept(",");
+    c.need(")");
+    let guard="";
+    if(variable!=="_"){
+      typeName(variable);
+      c.need("if");
+      const left=c.take(),op=c.take(),right=c.take();
+      const local=this.locals.get(left===variable?right:left);
+      if((left===variable)===(right===variable)||!local||!equal(local.type,payload)||
+        (payload.binding?!payload.binding.symbolType:!scalar(payload.name)&&payload.name!=="string")||
+        !["==","!="].includes(op))
+        throw SyntaxError("unsupported pattern guard");
+      const value=input.ts+"."+key;
+      guard=" && "+(left===variable?value:local.ts)+(op==="=="?" === ":" !== ")+(right===variable?value:local.ts);
+    }
+    c.accept(",");
+    c.done();
+    return {ts:"("+tag+guard+")",tail:"return "+tag+guard+";",type:ty("bool"),mutable:false};
+  }
   private value(c:MethodSyntax):Value{
+    if(this.variants&&c.accept("matches","!"))return this.matches(c.group("("));
     if(c.accept("if")){
       if(c.peek()==="let")return this.optional(c);
       const condition=this.logical(c);
@@ -113,7 +156,7 @@ export class InputCalls{
     if(value.type.borrow||mutable&&!value.mutable)throw SyntaxError("invalid reference "+first);
     return {...value,type:{...value.type,borrow:mutable?"mut":"shared"},mutable};
   }
-  body(row:Row,returns:Type,notes:(end:number)=>Row){
+  body(row:Row,returns:Type,notes:(end:number)=>Row,end=";"){
     const c=new MethodSyntax(row),lines:string[]=[];
     const emit=(ts:string)=>lines.push(...notes(row.length-c.rest().length),ts);
     let found=false;
@@ -125,6 +168,20 @@ export class InputCalls{
         c.need(";");
         this.runtime.add("debug_assert");
         emit("debug_assert("+cond.ts+");");
+        continue;
+      }
+      if(c.peek()==="let"&&c.rest()[1]==="Some"&&c.rest()[2]==="("){
+        const {key,source,inner,object}=this.some(c);
+        c.need("else");
+        const fallback=new MethodSyntax(c.group("{"));
+        fallback.need("return");
+        const alt=this.logical(fallback);
+        fallback.accept(";");
+        fallback.done();
+        c.need(";");
+        if(!equal(returns,alt.type))throw SyntaxError("wrong let-else return type");
+        this.bind(key,inner);
+        emit("let "+key+" = "+source.ts+end+"\nif ("+(object?"!"+key:key+" === null")+") return "+alt.ts+end);
         continue;
       }
       if(c.accept("let")){
@@ -148,12 +205,13 @@ export class InputCalls{
       }
       const explicit=c.accept("return"),value=this.logical(c);
       if(c.accept(";")&&!explicit){
-        emit(value.ts+";");
+        emit((!end&&value.ts.startsWith("(")?";":"")+value.ts+";");
         continue;
       }
       c.done();
       if(!equal(returns,value.type))throw SyntaxError("incorrect input method result");
-      emit(value.tail??(explicit||returns.name!=="()"?"return ":"")+value.ts+";");
+      const result=value.tail??(explicit||returns.name!=="()"?"return ":"")+value.ts+";";
+      emit(end?result:result.replace(/;$/,""));
       found=true;
     }
     if(!found&&returns.name!=="()")throw SyntaxError("missing tail value");

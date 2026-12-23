@@ -1,3 +1,4 @@
+import {deriveRegistration} from "./derivation";
 import {expect,test} from "bun:test";
 import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
@@ -27,19 +28,8 @@ function compare(dir:string,entry:string,expected:string,config?:string){
 test("the borrowed coverage site follows its supertrait, shared vector view and derived bound",async()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-coverage-"));
   try{
-    const out=join(dir,"out"),syn=join(dir,"syn.rs");
-    // Supply the proc-macro registration locally. The handler being
-    // inspected is the original Rust implementation in the compiler tree.
-    await Bun.write(syn,`#[macro_export]
-macro_rules! decl_derive {
-  ([$name:ident $($attr:tt)*] => $handler:path) => {
-    #[proc_macro_derive($name $($attr)*)]
-    pub fn $name(input: TokenStream) -> TokenStream {
-        helper::MacroResult::into_stream($handler(input))
-    }
-  };
-}`);
-    const index=moduleIndex(root,out,undefined,new Map([["synstructure",{file:syn}]]));
+    const out=join(dir,"out");
+    const index=moduleIndex(root,out,undefined,await deriveRegistration(dir));
     const target=index.target(file),resolver=index.resolver(file,target,()=>undefined,true);
     const ctx=resolver.recordIndex!(),scope=ctx.scope;
     const run=(rs:string)=>inputModule(rustTokens(rs,true),()=>ctx);

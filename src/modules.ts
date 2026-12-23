@@ -3587,6 +3587,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     return false;
   }
+  // An exported data union is already the value type. The Rust tuple
+  // syntax alone does not imply a TS constructor exists at runtime.
+  function dataAlias(ts:string|undefined,def:SymbolDef){
+    return ts!==undefined&&def.kind==="enum"&&!def.unitOnly&&!def.parameters?.length&&!def.lifetimes&&
+      !hasRuntimeExport(ts,def.name)&&recordHeader(ts,"export type "+def.name+" =");
+  }
   function hasExport(ts:string,def:SymbolDef,load?:(dep:string)=>string|undefined) {
     const name=def.name;
     if (!/^\w+$/.test(name)) return false;
@@ -4018,6 +4024,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           !(["struct","type"].includes(def.kind) || (def.kind==="enum" && !def.unitOnly)) ||
           tsName(item.name)!==item.name || load(via.file)!==undefined) return;
       const existing=load(provider.file);
+      if (dataAlias(existing,def)){
+        const source=rustPath(provider,def.name);
+        const spec=(route==="public" ? "" : route+"/")+rustPath(via).replaceAll("::","/");
+        register(resolve(file),source,provider.file);
+        externalTypes.request(resolve(file),{module:spec,pkg:"compiler",source,name:def.name,local:item.name});
+        return {spec,compiler:true,arity:0,minimum:0,lifetimes:0};
+      }
       if (existing!==undefined && !(def.aliasHeader && (publicScope(provider) || !def.parameters?.length) &&
           recordHeader(existing,def.aliasHeader))) return;
       const types=declaredTypes(provider,restricted ? "crate" : "pub");
@@ -6955,6 +6968,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       },
       inputs(dep,content){
         if(!dep.local)throw SyntaxError("external record module");
+        if(content.includes(' from "'+compatSpecifier+'";'))runtimeCompatUsers.add(resolve(file));
         const base="@"+basename(dep.file,".rs");
         typePaths.request(resolve(file),dep.id+"::@inputs",join(dirname(target(dep.file)),base+".d.ts"),content);
         return "./"+base;
@@ -8237,6 +8251,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           !(aliases && managed && item.def.owner.file!==scope.file && (scalarEnum(item.def) || indexEnum(item.def))) &&
           (item.via.file===scope.file || load(item.via.file)===undefined) &&
           (item.via.file===item.def.owner.file || load(item.def.owner.file)===undefined)) return;
+      if ((item?.def.layout==="tuple" || signature && item?.def.layout==="payload") &&
+          !item.variant && item.def.owner.file!==scope.file && !item.def.expandedEnum &&
+          dataAlias(load(item.def.owner.file),item.def)) return;
       return item?.variant ? undefined : item?.def.enumMethods?"methods":item?.def.layout;
     };
     if (aliases && managed) resolveItems.enumPattern=(path,uses)=>{

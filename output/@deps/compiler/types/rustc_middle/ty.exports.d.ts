@@ -6,7 +6,7 @@ export type { ExistentialTraitRef } from "type:rustc_middle::ty::predicate::Exis
 export type { GenericArg } from "type:rustc_middle::ty::generic_args::GenericArg";
 export type { GenericArgs } from "type:rustc_middle::ty::generic_args::GenericArgs";
 export type { Instance } from "type:rustc_middle::ty::instance::Instance";
-export type { Intrinsic } from "type:rustc_middle::ty::intrinsic::Intrinsic";
+export type { Intrinsic } from "rustc_middle::ty::intrinsic::Intrinsic";
 export type { List } from "type:rustc_middle::ty::list::List";
 export type { Region } from "type:rustc_middle::ty::region::Region";
 export type { Term } from "type:rustc_middle::ty::Term";

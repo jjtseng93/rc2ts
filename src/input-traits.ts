@@ -74,7 +74,7 @@ export function traitMethod(vars:Vars,receiver:Type,key:string){
     formal:fn.params.map(p=>({name:p.name,type:formal(p.type)})),returns:formal(fn.result)};
 }
 
-function copied(t:Type){
+export function copied(t:Type){
   if(!t.binding)return scalar(t.name);
   const b=t.binding;
   return !b.indexType&&b.owner.prelude("Copy")&&decl(b).attrs.some(a=>
@@ -112,4 +112,32 @@ export function methodBounds(scope:RecordScope,rows:Row[],vars:Vars,declared:Var
     }
   }
   return used;
+}
+// A supplied method can take an anonymous type parameter. Its caller
+// must satisfy every bound. For a reflexive blanket impl, check that
+// the same unconstrained variable appears on both sides of "for".
+function reflexive(scope:RecordScope,trait:Row,env:Vars,actual:Type){
+  const use=pathAt(trait),wanted=scope.find(use.path);
+  if(wanted?.kind!=="trait"||!wanted.owner.local||actual.borrow)return false;
+  const g=parametersAt(trait,use.end);
+  if(g.end!==trait.length||g.params.length!==1||formals(wanted).params.length!==1||
+     !equal(inputType(scope,g.params[0],env),actual))return false;
+  return wanted.owner.source().implementations.some(({start,row,attrs})=>{
+    if(row[start+1]!=="<"||row[start+3]!==">"||attrs.length)return false;
+    const name=row[start+2],path=pathAt(row,start+4);
+    return path.path.length!==0&&["<",name,">","for",name,"{"].every((t,i)=>t===row[path.end+i])&&
+      sameBinding(wanted.owner.find(path.path),wanted);
+  });
+}
+
+export function methodArgument(scope:RecordScope,row:Row,vars:Vars,value:Type){
+  if(row[0]!=="impl")return inputType(scope,row,vars);
+  if(!value.binding||value.borrow||value.args.length||row.length===1||row.at(-1)==="+")
+    throw SyntaxError("expected a concrete input for an anonymous type parameter");
+  for(const trait of bounds(row.slice(1))){
+    if(trait.join("")==="Copy"&&scope.prelude("Copy")&&copied(value))continue;
+    if(!reflexive(scope,trait,vars,value)&&!derived(value,scope,trait,vars))
+      throw SyntaxError("unverified argument bound "+trait.join(" "));
+  }
+  return value;
 }

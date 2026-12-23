@@ -1034,6 +1034,9 @@
       "rustc_middle::ty::Instance": [
         "./rustc_middle/src/ty/instance.types.d.ts"
       ],
+      "rustc_middle::ty::intrinsic::Intrinsic": [
+        "./rustc_middle/src/ty/intrinsic.ts"
+      ],
       "rustc_middle::ty::Ty": [
         "./rustc_middle/src/ty/mod.types.d.ts"
       ],
@@ -1553,8 +1556,8 @@
       "type:rustc_middle::ty::instance::Instance::@input": [
         "./rustc_middle/src/ty/instance.Instance.input.d.ts"
       ],
-      "type:rustc_middle::ty::intrinsic::Intrinsic": [
-        "./rustc_middle/src/ty/intrinsic.types.d.ts"
+      "type:rustc_middle::ty::intrinsic::@inputs": [
+        "./rustc_middle/src/ty/@intrinsic.d.ts"
       ],
       "type:rustc_middle::ty::layout": [
         "./rustc_middle/src/ty/layout.types.d.ts"
@@ -1636,6 +1639,9 @@
       ],
       "type:rustc_span::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
+      ],
+      "type:rustc_span::def_id::DefId::@input": [
+        "./rustc_span/src/def_id.DefId.input.d.ts"
       ],
       "type:rustc_span::def_id::LocalDefId": [
         "./rustc_span/src/def_id.types.d.ts"
@@ -1881,6 +1887,9 @@
       "./rustc_middle/src/middle/dependency_format.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
+      "./rustc_middle/src/ty/intrinsic.ts": [
+        "@rc2ts/derive/rustc_macros"
+      ],
       "./rustc_mir_dataflow/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
       ],
@@ -2051,7 +2060,6 @@
         "type:rustc_codegen_ssa::traits::backend::BackendTypes",
         "type:rustc_middle::ty::Ty",
         "type:rustc_middle::ty::instance::Instance",
-        "type:rustc_middle::ty::intrinsic::Intrinsic",
         "type:rustc_middle::ty::predicate::ExistentialTraitRef",
         "type:rustc_session::session::PointerAuthSchema",
         "type:rustc_session::session::Session",
@@ -2161,6 +2169,11 @@
         "type:rustc_middle::query::arena_cached::@inputs",
         "type:rustc_middle::ty::context::TyCtxt::@input",
         "type:rustc_span::ErrorGuaranteed::@input"
+      ],
+      "./rustc_middle/src/ty/intrinsic.ts": [
+        "type:rustc_middle::ty::intrinsic::@inputs",
+        "type:rustc_span::def_id::DefId::@input",
+        "type:rustc_span::symbol::Symbol::@input"
       ],
       "./rustc_middle/src/util/bug.ts": [
         "type:rustc_middle::queries::Providers",
@@ -2956,7 +2969,7 @@
         {
           "module": "types/rustc_middle/ty",
           "pkg": "compiler",
-          "source": "type:rustc_middle::ty::intrinsic::Intrinsic",
+          "source": "rustc_middle::ty::intrinsic::Intrinsic",
           "name": "Intrinsic",
           "local": "Intrinsic"
         },
@@ -7200,6 +7213,7 @@
       "./rustc_middle/src/middle/debugger_visualizer.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors.ts",
       "./rustc_middle/src/query/arena_cached.ts",
+      "./rustc_middle/src/ty/intrinsic.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts",
       "./rustc_monomorphize/src/diagnostics.ts",

@@ -1,6 +1,7 @@
 // Type-only input contracts. Only types observed at a field read or
 // method call expose members. Other inputs remain nominally distinct.
 // Keep the underlying Rust identity even when reexported by another crate.
+import {basename} from "node:path";
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {id} from "./receiver-inputs";
 import {equal,formals,region,scalar,types,type Type} from "./receiver-types";
@@ -148,6 +149,35 @@ export class InputContracts{
     }
     if(!lines.length)return opaque(b);
     return "export interface "+b.name+types(header)+" {\n"+lines.map(indent).join("\n")+"\n}\n";
+  }
+  // A consumer can declare both its own data and methods on an
+  // external input. Expose the exact observed calls here, without
+  // replacing the input used by another consumer of the same Rust type.
+  localInput(receiver:RecordBinding,local:ReadonlySet<string>,name:string){
+    const scope=this.ctx.scope,host=this.item(receiver),key=id(receiver);
+    const spec=(b:RecordBinding)=>"type:"+id(b)+"::@input";
+    const use=(b:RecordBinding)=>{
+      if(b.owner===scope&&local.has(b.name))
+        return 'import('+JSON.stringify("./"+basename(scope.file,".rs"))+').'+b.name;
+      if(id(b)===key)return name;
+      if(!this.items.has(id(b)))throw SyntaxError("unknown input dependency "+b.name);
+      return 'import('+JSON.stringify(spec(b))+').'+b.name;
+    };
+    if(host.fields.size||!host.ops.size)throw SyntaxError("expected a supplied method");
+    const lines:string[]=[];
+    for(const [method,op] of host.ops){
+      if(op.params.length||op.args.length!==op.formal.length)
+        throw SyntaxError("unresolved generic receiver method");
+      const args=op.args.map((type,i)=>op.formal[i].name+": "+supplied(type,use));
+      lines.push(method+"("+args.join(", ")+"): "+supplied(op.result,use)+";");
+    }
+    for(const item of this.items.values()){
+      const {b}=item;
+      if(id(b)===key||b.owner===scope&&local.has(b.name))continue;
+      if(item.ops.size||item.fields.size||b.kind==="trait")throw SyntaxError("unexpected external access "+b.name);
+      this.ctx.contractType(b,this.declaration(item));
+    }
+    return "export interface "+name+" {\n"+lines.map(indent).join("\n")+"\n}";
   }
   publish(){
     for(const {b,fields,ops} of this.items.values()){

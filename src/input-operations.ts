@@ -6,7 +6,7 @@ import {recordFields,typeName} from "./record-fields";
 import {type Declaration,type RecordScope} from "./record-index";
 import {equal,members,method,ty,type Method,type Type,type Scope} from "./receiver-types";
 import {constrain,inputType,parameters,plain,recordVars,sameBinding,substitute,substitutions,verifyBounds,type Vars} from "./input-shapes";
-import {methodBounds,traitMethod} from "./input-traits";
+import {methodArgument,methodBounds,traitMethod} from "./input-traits";
 import {sharedVectorView} from "./collection-types";
 
 export function implementation(scope:RecordScope,d:Declaration){
@@ -60,7 +60,7 @@ function operation(scope:RecordScope,d:Declaration,fn:Method,receiver:Type,vars:
     throw SyntaxError("unsupported operation "+fn.name);
   verifyBounds(model.vars,mapping,vars);
   const local=parameters(fn.generics),env=parameters(fn.generics,model.vars);
-  const args=fn.params.map(p=>inputType(scope,p.type,env));
+  const args=fn.params.map((p,i)=>methodArgument(scope,p.type,env,values[i]));
   const result=inputType(scope,fn.result,env);
   const actual=(v:Type)=>substitute(v,mapping,vars);
   // The callee may name a shared slice while the input owns the vector.

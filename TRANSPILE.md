@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 515／2,277 檔通過，其中 514 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 516／2,277 檔通過，其中 515 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 515 份（22.62%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 465 份包含 `rustc_target` 419 份、`rustc_codegen_gcc` 12 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_attr_parsing` 2 份、`rustc_span` 1 份、`rustc_driver_impl` 1 份、`rustc_type_ir` 1 份、`rustc_lint_defs` 1 份、`rustc_next_trait_solver` 1 份、`rustc_error_codes` 1 份、`rustc_incremental` 1 份、`rustc_structures` 1 份、`rustc_codegen_ssa` 1 份、`rustc_macros` 1 份、`rustc_interface` 1 份、`rustc_pattern_analysis` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 516 份（22.66%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 466 份包含 `rustc_target` 419 份、`rustc_codegen_gcc` 12 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 5 份、`rustc_feature` 3 份、`rustc_data_structures` 3 份、`rustc_mir_transform` 2 份、`rustc_attr_ir` 2 份、`rustc_attr_parsing` 2 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_pattern_analysis` 1 份、`rustc_type_ir` 1 份、`rustc_error_codes` 1 份、`rustc_codegen_ssa` 1 份、`rustc_next_trait_solver` 1 份、`rustc_structures` 1 份、`rustc_incremental` 1 份、`rustc_driver_impl` 1 份、`rustc_macros` 1 份、`rustc_span` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4666,6 +4666,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 具名 trait 限制與泛型方法轉送 | 1 | 513 |
 | 同檔多個實作、元組變體與固定容量向量 | 1 | 514 |
 | 單元列舉的對應符號、同名 derive 與 trait、巢狀靜態資料 | 1 | 515 |
+| 跨模組輸入、局部記錄與條件式變體比對 | 1 | 516 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6304,3 +6305,11 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 ### 靜態資料的不可變性
 
 靜態根物件、巢狀記錄、元組和變體資料都在建構完成後凍結。驗證 153 項靜態資料及 149 項清單，`lint_vec()` 的回傳向量仍可修改且指向相同的靜態值。`builtin.rs` 原始分 68.59%，共用投影 66.21%，直接入口和完整遍歷的測試為 0 causes。在額外實驗中，呼叫端串接可空值與自訂元組下標仍可能有 2 個 causes，往後新增此類呼叫須獨立驗證。
+
+### 跨模組的接收者回傳本地資料
+
+`rustc_middle/src/ty/intrinsic.rs` 在同檔宣告記錄、帶資料列舉及外部型別的固有方法。`self.intrinsic(def_id)` 由來源中的 `TyCtxt` 簽名核對，`impl IntoQueryKey<DefId>` 經 `impl<K> IntoQueryKey<K> for K` 確認。每個呼叫端只要求實際讀取的介面，`@intrinsic.d.ts` 參考完整的本地記錄。查詢本身由傳入的接收者執行。這一步沒有把整份 `TyCtxt` 或查詢引擎算進來。
+
+新增 `let Some(...) = ... else { return ... }` 及單欄變體的 `matches!` 條件。先確認變體身分及參數型別，再執行相等或不等判斷。只有具名記錄能以真假值判斷 `None`，數字、布林或空字串仍要檢查 `null`。JIT 及 Native AOT 以 19 次查詢比較缺值、空字串、組合字元、emoji、內嵌零字元和不符變體，並核對每次只查一次。
+
+第一次整樹測試讓 `misc.rs` 從 62.06% 降到 58.32%，連帶阻擋 `type_.rs`。匯入端曾把 `export type Intrinsic` 誤認為執行期建構器。現在核對實際匯出與 Rust 公開路徑，保留 `Instance, Intrinsic, Ty` 同組匯入，兩份分數均已恢復。新整檔原始分 60.05%。兩個目標各 516 份通過，建置失敗與 causes 都是 0。

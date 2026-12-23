@@ -1430,3 +1430,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### lint 符號與靜態資料
 
 `bun test tests/enum-symbols.test.ts tests/host-statics.test.ts tests/payload-matches.test.ts` 檢查同名巨集及 trait、原始符號表、帶資料變體如何取得已完成的記錄型別，以及不可變靜態值和可變向量。改動 `Object.freeze` 的時機時，對每個物件完成更新後再凍結，並保留原來的型別與物件身分。
+
+### 本地記錄與外部方法
+
+`bun test tests/input-data.test.ts tests/records-coverage.test.ts tests/records-input-bindings.test.ts tests/modules.test.ts` 會檢查實際查詢、改名的接收者、反向比較與錯誤的泛型限制。`tests/derivation.ts` 為獨立測試提供 `decl_derive!` 的註冊形式，整樹檢查使用實際相依來源。新增純型別列舉時確認原有使用者仍能沿著 Rust 轉匯出取得同一個型別，避免產生 `typeof` 指向已被 TypeScript 擦除的值。
