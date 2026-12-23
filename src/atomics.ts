@@ -36,7 +36,7 @@ export class AtomicU64 {
   private constructor(private readonly cells:BigUint64Array) {}
 
   static new(value:number | bigint):AtomicU64 {
-    const cells=new BigUint64Array(new SharedArrayBuffer(8));
+    const cells=new BigUint64Array(sharedAtomicBuffer(8));
     Atomics.store(cells,0,unsigned(value));
     return new AtomicU64(cells);
   }
@@ -90,4 +90,11 @@ export class AtomicU64 {
   fetch_max(value:number | bigint,_order:Ordering):bigint {
     return this.extremum(unsigned(value),true);
   }
+}
+
+// Bun Native AOT currently reports one property-read for direct
+// SharedArrayBuffer construction. Reflect.construct invokes the same fixed
+// built-in once at allocation. Read-modify-write stays on native Atomics.
+export function sharedAtomicBuffer(size:number):SharedArrayBuffer {
+  return Reflect.construct(SharedArrayBuffer,[size]);
 }

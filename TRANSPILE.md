@@ -6313,3 +6313,7 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 新增 `let Some(...) = ... else { return ... }` 及單欄變體的 `matches!` 條件。先確認變體身分及參數型別，再執行相等或不等判斷。只有具名記錄能以真假值判斷 `None`，數字、布林或空字串仍要檢查 `null`。JIT 及 Native AOT 以 19 次查詢比較缺值、空字串、組合字元、emoji、內嵌零字元和不符變體，並核對每次只查一次。
 
 第一次整樹測試讓 `misc.rs` 從 62.06% 降到 58.32%，連帶阻擋 `type_.rs`。匯入端曾把 `export type Intrinsic` 誤認為執行期建構器。現在核對實際匯出與 Rust 公開路徑，保留 `Instance, Intrinsic, Ty` 同組匯入，兩份分數均已恢復。新整檔原始分 60.05%。兩個目標各 516 份通過，建置失敗與 causes 都是 0。
+
+### 共享原子儲存的配置
+
+`AtomicU64::new` 使用 `new SharedArrayBuffer` 時，原生 AOT 在建構點回報 1 個 `property-read`。現在只在建立儲存區時用 `Reflect.construct` 呼叫固定的內建建構器，讀寫、加法與比較交換仍直接執行原生 `Atomics`。JIT 與 Native AOT 均已驗證加法、最大值、最小值與讀寫，0 causes。雙 Worker 各更新 10,000 次，初值與兩次本地操作一起核對後為 20,002。

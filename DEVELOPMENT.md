@@ -1434,3 +1434,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 本地記錄與外部方法
 
 `bun test tests/input-data.test.ts tests/records-coverage.test.ts tests/records-input-bindings.test.ts tests/modules.test.ts` 會檢查實際查詢、改名的接收者、反向比較與錯誤的泛型限制。`tests/derivation.ts` 為獨立測試提供 `decl_derive!` 的註冊形式，整樹檢查使用實際相依來源。新增純型別列舉時確認原有使用者仍能沿著 Rust 轉匯出取得同一個型別，避免產生 `typeof` 指向已被 TypeScript 擦除的值。
+
+### 共用原子儲存
+
+`bun test tests/atomics.test.ts` 覆蓋單執行緒及共享記憶體的行為。`tests/host-atomics-aot.ts` 在同一可執行檔中建立緩衝區、呼叫不同原子操作，再讀取結果。修改此路徑也要執行 `tests/modules.test.ts` 中的 `AtomicU64` 跨模組 Worker 測試。
