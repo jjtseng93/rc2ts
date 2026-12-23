@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 495／2,277 檔通過，其中 494 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 497／2,277 檔通過，其中 496 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 495 份（21.74%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 445 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 4 份、`rustc_feature` 3 份、`rustc_codegen_cranelift` 2 份、`rustc_mir_transform` 2 份、`rustc_data_structures` 2 份、`rustc_structures` 1 份、`rustc_codegen_ssa` 1 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份、`rustc_error_codes` 1 份、`rustc_next_trait_solver` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 497 份（21.83%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 447 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 4 份、`rustc_codegen_cranelift` 4 份、`rustc_feature` 3 份、`rustc_data_structures` 2 份、`rustc_mir_transform` 2 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份、`rustc_structures` 1 份、`rustc_error_codes` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4648,6 +4648,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 父 trait 方法、共用切片及可選值分支 | 1 | 492 |
 | 標準庫環境變數、字串迭代及子程序呼叫 | 2 | 494 |
 | trait 關聯型別、泛型配置與 Option／Result 的提早回傳 | 1 | 495 |
+| Unix 啟動程式、編譯時環境與命令列引數 | 2 | 497 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6140,3 +6141,11 @@ ARM64 與 x64 目標設定各 494／2,277 份整檔通過，通過的檔案與�
 [測試](tests/associated-impl.test.ts)驗證不同名稱的 trait、多個方法、簽名和錯誤借用。合併探針在 JIT 和 AOT 都驗證 `Err`、`None` 不呼叫配置器，`false`、`0`、Unicode 字串與物件身分均保留，0 causes。直接把泛型物件交給 `console.log` 的實驗曾出現 3 個物件逸出相關 causes，正式測試在呼叫端檢查身分並印出布林結果，尚未保證任意外部消費方式都能達標。
 
 ARM64、x64 各 495／2,277 份整檔通過，0 建置失敗、0 causes。兩份通過清單與分數相同，先前的 494 份分數不變。
+
+### Unix 啟動程式與編譯時環境
+
+`rustc-clif.rs` 和 `rustdoc-clif.rs` 的原始分為 65.31% 與 65.41%。翻譯器先核對匯入來源及 `cfg(unix)`，保留 `args_os`、路徑操作、選項判斷和 `Command` 的呼叫順序。`option_env!` 只讀翻譯時明確提供的 `--macro-env`。未指定工具或工具鏈時，譯出的程式仍會依上游 `expect` 報錯。
+
+Bun 的 `process.execve` 負責 Unix 行程替換。這一批只涵蓋能用 UTF-8 表示的引數和路徑。`current_exe` 在 JIT 指向 Bun，在 AOT 指向執行檔。尚未驗證 Windows 或含無效 UTF-8 的原生位元組。測試以隔離的命令擷取器核對兩份上游程式的 JIT 和 AOT 行為，並未執行外部編譯器。
+
+ARM64、x64 各 497／2,277 份整檔通過，0 建置失敗、0 causes，先前的 495 份分數不變。

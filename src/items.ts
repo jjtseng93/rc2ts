@@ -195,7 +195,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(methods)return methods;
     const inputs=inputModule(tokens,resolveUse.recordIndex);
     if(inputs)return inputs;
-    const host=hostModule(tokens,resolveUse.recordIndex);
+    const host=hostModule(tokens,resolveUse.recordIndex,resolveUse.cfg);
     if(host)return host;
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);
     if(array)return array;

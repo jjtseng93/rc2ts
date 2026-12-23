@@ -1338,3 +1338,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 泛型記憶體操作
 
 用 `bun test tests/associated-impl.test.ts` 檢查泛型實例化及簽名。`bun tests/associated-impl-aot.ts` 會對照兩個配置器執行實際呼叫。`mem<T>` 的建構參數來自已知的型別資訊，不可將未知型別預設為不需要析構。
+
+### 驗證 Unix 命令列引數
+
+執行 `bun test tests/host-exec.test.ts`。測試翻譯時將工具名稱指定為暫存目錄內的 `capture`，子行程的 `PATH` 限定在該目錄。核對空字串、中文與 emoji、字面上的 `$HOME`、已有與未指定 `--sysroot`、環境及離開狀態 23。驗證這類啟動程式時，請先確認目標命令是測試替身，避免意外啟動建置。

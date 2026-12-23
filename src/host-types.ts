@@ -4,10 +4,12 @@ import {parametersAt,parts,type Row} from "./item-syntax";
 import {pathAt,typeName} from "./record-fields";
 import type {RecordScope} from "./record-index";
 import {ref,typeText,type Ref} from "./record-schema";
-import {groupEnd} from "./rust";
+import {hostCfg,groupEnd} from "./rust";
 import type {Use} from "./use";
 
 const paths=new Map([
+  ["std::os::unix::process::CommandExt","CommandExt"],
+  ["std::ffi::OsString","OsString"],["std::ffi::os_str::OsString","OsString"],
   ["std::env","env"],["std::path","path"],["std::process","process"],
   ["std::path::Path","Path"],["std::path::PathBuf","PathBuf"],
   ["std::process::Command","Command"],["std::process::Stdio","Stdio"],
@@ -20,7 +22,8 @@ export class HostTypes {
   readonly functions=new Map<string,Signature>();
   readonly locals=new Set<string>();
   used=false;
-  constructor(readonly scope:RecordScope,uses:Use[]){
+  constructor(readonly scope:RecordScope,uses:Use[],readonly env:ReadonlyMap<string,string>,
+              readonly cfg:ReadonlySet<string>=hostCfg()){
     for(const use of uses){
       const b=scope.find(use.path),key=b?.external&&paths.get(b.external);
       if(!key||this.imports.has(use.local)||scope.find([use.local])?.external!==b?.external)
@@ -44,7 +47,7 @@ export class HostTypes {
     const parts:Row=[];
     for(const [local,name] of this.imports){
       if(this.locals.has(local))throw SyntaxError("shadowed host binding "+local);
-      parts.push(local===name?name:name+" as "+local);
+      parts.push((name==="CommandExt"?"type ":"")+(local===name?name:name+" as "+local));
     }
     return 'import { '+parts.join(", ")+' } from "@rc2ts/host";';
   }
@@ -90,7 +93,7 @@ export class HostTypes {
       return ref(name,args);
     }
     const b=this.scope.find(path),key=b?.external&&paths.get(b.external);
-    if(params.length||!key||!(key==="Command"&&start===2||key==="Path"&&start===1||key==="PathBuf"&&!start))
+    if(params.length||!key||!(key==="Command"&&start===2||key==="Path"&&start===1||["PathBuf","OsString"].includes(key)&&!start))
       throw SyntaxError("unsupported std type "+path.join("::"));
     return ref(key);
   }

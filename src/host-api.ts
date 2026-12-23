@@ -1,6 +1,7 @@
 // Host values stay primitive where Rust only needs an immutable view.
-import {env} from "./compat";
-export {env,assert,Vec,unwrapOption,type Option,type bool} from "./compat";
+import {env} from "./host-exec";
+export {env,OsString,expect,iter,extend} from "./host-exec";
+export {option_env,panic,assert,Vec,unwrapOption,type Option,type bool} from "./compat";
 export type str=string;
 export type String=string;
 export type Path=string;
@@ -78,26 +79,43 @@ class OutputResult {
     return this.value;
   }
 }
-export class Command{
+export interface CommandExt {exec():str;}
+export class Command implements CommandExt{
   private readonly cmd:string[];
   private readonly overrides=new Map<string,string>();
   private error:"inherit"|"pipe"="pipe";
-  private constructor(bin:string){this.cmd=[bin];}
+  private constructor(private readonly bin:string){this.cmd=[bin];}
   static new(bin:Path){return new Command(bin);}
   stderr(stream:"inherit"){this.error=stream;return this;}
   arg(arg:string){this.cmd.push(arg);return this;}
-  args(values:readonly string[]){for(const arg of values)this.cmd.push(arg);return this;}
+  args(values:readonly string[]){
+    for(const arg of values)this.cmd.push(arg);
+    return this;
+  }
   env(name:string,value:string){this.overrides.set(name,value);return this;}
+  private environment(){
+    // As in Command, inherit at spawn time. Keep overrides local to this
+    // invocation and pass the argv array directly, without a shell.
+    const vars={...Bun.env};
+    for(const [name,value] of this.overrides){
+      if(!name||/[=\0]/.test(name)||value.includes("\0"))throw Error("invalid environment");
+      Object.defineProperty(vars,name,{value,enumerable:true});
+    }
+    if(this.cmd.some(arg=>arg.includes("\0")))throw Error("invalid process argument");
+    return vars;
+  }
+  exec(){
+    try{
+      if(!process.execve)throw Error("native process replacement unavailable");
+      const vars=this.environment();
+      const file=this.bin.includes("/")?this.bin:Bun.which(this.bin,{PATH:this.overrides.get("PATH")??env.var("PATH")});
+      if(!file)throw Error("command not found: "+this.bin);
+      return process.execve(file,this.cmd,vars);
+    }catch(error){return globalThis.String(error);}
+  }
   output(){
     try{
-      // As in Command, inherit at spawn time. Keep overrides local to this
-      // invocation and pass the argv array directly, without a shell.
-      const vars={...Bun.env};
-      for(const [name,value] of this.overrides){
-        if(!name||/[=\0]/.test(name)||value.includes("\0"))throw Error("invalid environment");
-        Object.defineProperty(vars,name,{value,enumerable:true});
-      }
-      if(this.cmd.some(arg=>arg.includes("\0")))throw Error("invalid process argument");
+      const vars=this.environment();
       const child=Bun.spawnSync({cmd:this.cmd,env:vars,stdin:"ignore",stdout:"pipe",stderr:this.error});
       const stdout=Reflect.get(child,"stdout"),status=Reflect.get(child,"exitCode");
       const stderr=Reflect.get(child,"stderr")??new Uint8Array();
@@ -107,5 +125,6 @@ export class Command{
     }catch(error){return new OutputResult(undefined,error);}
   }
 }
-export const process={Command,Stdio};
-export const std={env,process,path};
+const processApi={Command,Stdio};
+export {processApi as process};
+export const std={env,process:processApi,path};
