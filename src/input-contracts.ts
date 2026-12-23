@@ -53,6 +53,12 @@ export type ${b.name}${types(signature)} = ${base}{ readonly [$rustType]: readon
 
 export class InputContracts{
   private items=new Map<string,Item>();
+  private alternatives=new Map<string,ReadonlyMap<string,Type|undefined>>();
+  variants(b:RecordBinding,types:ReadonlyMap<string,Type|undefined>){
+    if(b.kind!=="enum"||!types.size)throw SyntaxError("expected input alternatives");
+    this.item(b);
+    this.alternatives.set(id(b),types);
+  }
   constructor(private ctx:RecordIndex){}
   private item(b:RecordBinding){
     const key=id(b);
@@ -150,20 +156,22 @@ export class InputContracts{
     if(!lines.length)return opaque(b);
     return "export interface "+b.name+types(header)+" {\n"+lines.map(indent).join("\n")+"\n}\n";
   }
-  // A consumer can declare both its own data and methods on an
-  // external input. Expose the exact observed calls here, without
-  // replacing the input used by another consumer of the same Rust type.
   // Intersect a nominal type import with exactly the operations and
   // reads checked for this caller. Elided receiver lifetimes stay local.
-  refinement(b:RecordBinding,use:Use){
+  refinement(b:RecordBinding,use:Use,seen=new Set<string>()):string{
     const item=this.items.get(id(b));
     if(!item)return "";
     const lines:string[]=[];
-    function type(t:Type):string{
+    const key=id(b),branches=this.alternatives.get(key);
+    if(seen.has(key))throw SyntaxError("recursive input contract "+key);
+    const type=(t:Type):string=>{
+      if(!t.binding&&t.name==="Option")return type(t.args[0])+" | null";
+      if(t.binding&&t.args.every(a=>a.name.startsWith("$")))
+        return use(t.binding)+this.refinement(t.binding,use,new Set([...seen,key]));
       if(t.name.startsWith("$")||!t.binding&&t.name.includes("::"))
         throw SyntaxError("unresolved lifetime or associated input");
       return supplied(t,use);
-    }
+    };
     for(const [key,t] of item.fields)lines.push("readonly "+key+": "+type(t)+";");
     for(const [key,op] of item.ops){
       if(op.params.length||op.args.length!==op.formal.length)
@@ -171,8 +179,14 @@ export class InputContracts{
       const args=op.formal.map(p=>p.name+": "+type(p.type));
       lines.push(key+"("+args.join(", ")+"): "+type(op.returns)+";");
     }
-    return lines.length?" & {\n"+lines.map(indent).join("\n")+"\n}":"";
+    const variants=branches?[...branches].map(([name,t])=>indent("| { readonly tag: "+JSON.stringify(name)+
+      (t?"; readonly v0: "+type(t):"")+" }")):[];
+    return (lines.length?" & {\n"+lines.map(indent).join("\n")+"\n}":"")+
+      (variants.length?" & (\n"+variants.join("\n")+"\n)":"");
   }
+  // A consumer can declare both its own data and methods on an
+  // external input. Expose the exact observed calls here, without
+  // replacing the input used by another consumer of the same Rust type.
   localInput(receiver:RecordBinding,local:ReadonlySet<string>,name:string){
     const scope=this.ctx.scope,host=this.item(receiver),key=id(receiver);
     const spec=(b:RecordBinding)=>"type:"+id(b)+"::@input";

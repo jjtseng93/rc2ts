@@ -59,15 +59,15 @@ function operation(scope:RecordScope,d:Declaration,fn:Method,receiver:Type,vars:
   infer(model.vars,model.self,plain(receiver),mapping);
   if(mapping.size!==model.vars.types.size||!fn.receiver||!fn.body||fn.params.length!==values.length)
     throw SyntaxError("unsupported operation "+fn.name);
-  if(model.params.every(p=>p[0]==="'")){
+  const regionsOnly=model.params.every(p=>p[0]==="'");
+  verifyBounds(regionsOnly?impliedBounds(model.self,model.vars,mapping):model.vars,mapping,vars);
+  if(regionsOnly){
     const concrete=projectedInput(scope,fn,model.vars,values);
     if(concrete){
-      verifyBounds(impliedBounds(model.self,model.vars,mapping),mapping,vars);
       return {b:model.b,fn,params:[] as string[],...concrete,
         formal:fn.params.map((p,i)=>({name:typeName(p.name),type:concrete.args[i]})),returns:concrete.result};
     }
   }
-  verifyBounds(model.vars,mapping,vars);
   const local=parameters(fn.generics),env=parameters(fn.generics,model.vars);
   const args=fn.params.map((p,i)=>methodArgument(scope,p.type,env,values[i]));
   const result=inputType(scope,fn.result,env);

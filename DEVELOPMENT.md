@@ -1478,3 +1478,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 泛型索引表
 
 `bun test tests/indexed-records.test.ts` 執行翻譯後的上游測試，再比對同秩合併、交換、路徑壓縮及快照。另行驗證泛型欄位改名、迭代順序、無效索引及缺少來源實作的情況。`tests/indexed-records-aot.ts` 會以多次呼叫確認合併入口的 JIT 與 Native AOT 行為。
+
+### 輸入列舉與診斷分支
+
+`tests/trait-match.test.ts` 使用實際 trait 與接收者，另外對改名、模式遮蔽、缺漏、重複、錯誤的借用和私有欄位進行檢查。`tests/trait-match-aot.ts` 在第二欄的回呼中變更第一欄來源，確認第一欄在比對之前已讀取。分開驗證沒有參數、空字串、UTF-8、無效字串，以及清單格式應送往診斷的位置。

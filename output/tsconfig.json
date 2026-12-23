@@ -350,6 +350,9 @@
       "rustc_attr_parsing::AttributeTemplate": [
         "./rustc_attr_parsing/src/template.AttributeTemplate.ts"
       ],
+      "rustc_attr_parsing::context::AttributeDiagnosticContext": [
+        "./rustc_attr_parsing/src/context.crate.types.d.ts"
+      ],
       "rustc_attr_parsing::context::FinalizeCheckContext": [
         "./rustc_attr_parsing/src/context.crate.types.d.ts"
       ],
@@ -1445,6 +1448,9 @@
       "type:rustc_attr_ir::DebuggerVisualizerType": [
         "./rustc_attr_ir/src/data_structures.types.d.ts"
       ],
+      "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed": [
+        "./rustc_attr_ir/src/diagnostic.types.d.ts"
+      ],
       "type:rustc_attr_ir::diagnostic::Directive": [
         "./rustc_attr_ir/src/diagnostic.types.d.ts"
       ],
@@ -1469,6 +1475,9 @@
       "type:rustc_attr_parsing::attributes::@inputs": [
         "./rustc_attr_parsing/src/attributes/@mod.d.ts"
       ],
+      "type:rustc_attr_parsing::attributes::must_use::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@must_use.d.ts"
+      ],
       "type:rustc_attr_parsing::attributes::path::@inputs": [
         "./rustc_attr_parsing/src/attributes/@path.d.ts"
       ],
@@ -1482,6 +1491,9 @@
         "./rustc_attr_parsing/src/context.types.d.ts"
       ],
       "type:rustc_attr_parsing::parser::ArgParser": [
+        "./rustc_attr_parsing/src/parser.types.d.ts"
+      ],
+      "type:rustc_attr_parsing::parser::MetaItemListParser": [
         "./rustc_attr_parsing/src/parser.types.d.ts"
       ],
       "type:rustc_attr_parsing::parser::NameValueParser": [
@@ -2131,6 +2143,20 @@
         "rustc_lint_defs::{LintName}",
         "type:rustc_attr_ir::lint::@use",
         "type:rustc_attr_ir::pretty_printing::PrintAttribute",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_parsing/src/attributes/must_use.ts": [
+        "rustc_attr_parsing::context::AttributeDiagnosticContext",
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+        "type:rustc_attr_parsing::attributes::@inputs",
+        "type:rustc_attr_parsing::attributes::must_use::@inputs",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::parser::MetaItemListParser",
+        "type:rustc_attr_parsing::parser::NameValueParser",
+        "type:rustc_attr_parsing::template::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
@@ -2979,6 +3005,71 @@
           "source": "type:rustc_span::symbol::Symbol",
           "name": "Symbol",
           "local": "Symbol"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/must_use.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span/span_encoding",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::NameValueParser",
+          "name": "NameValueParser",
+          "local": "NameValueParser"
+        },
+        {
+          "module": "types/rustc_attr_ir/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+          "name": "AttrErrorGuaranteed",
+          "local": "AttrErrorGuaranteed"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemListParser",
+          "name": "MetaItemListParser",
+          "local": "MetaItemListParser"
         }
       ],
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [
@@ -5044,6 +5135,15 @@
       ],
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
         "rustc_attr_ir/data_structures/@AttributeKind.variants"
+      ],
+      "./rustc_attr_parsing/src/attributes/must_use.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::SingleAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [
         "rustc_ast::visit::AssocCtxt",
@@ -7714,6 +7814,7 @@
       "./rustc_ast/src/expand/typetree.ts",
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
+      "./rustc_attr_parsing/src/attributes/must_use.ts",
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts",
       "./rustc_attr_parsing/src/attributes/path.ts",
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts",

@@ -13,7 +13,7 @@ import {lookupOperation,readField} from "./input-operations";
 import type {Implementation} from "./trait-constants";
 import type {Values} from "./trait-values";
 
-type Value={text:string;type:Type};
+import {borrowedMatch,type Value} from "./trait-match";
 
 export function traitMethod(v:Values,plan:Implementation,key:string){
   const scope=v.ctx.scope,owner=plan.trait.binding.owner;
@@ -21,7 +21,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
   if(!fn?.body||!formal||formal.body||fn.params.length!==formal.params.length||
      [fn,formal].some(f=>f.receiver||f.predicates.length||f.generics.length||f.decl.vis||f.decl.row[f.decl.start]!=="fn"))
     throw SyntaxError("unsupported associated method "+key);
-  const vars=parameters([]),locals=new Map<string,Type>();
+  const vars=parameters([]),locals=new Map<string,Type>(),aliases=new Map<string,string>();
   const args=fn.params.map((p,i)=>{
     const name=typeName(p.name),t=inputType(scope,p.type,vars);
     const declared=inputType(owner,formal.params[i].type,vars);
@@ -38,7 +38,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
   function local(name:string):Value{
     const type=locals.get(name);
     if(!type)throw SyntaxError("unresolved value "+name);
-    return {text:name,type};
+    return {text:aliases.get(name)??name,type};
   }
   function builtin(name:string){
     if(locals.has(name)||!scope.prelude(name))throw SyntaxError("shadowed option constructor "+name);
@@ -48,19 +48,20 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
       builtin("None");
       return {text:"null",type:ty("$None")};
     }
-    const base=local(row[0]);
-    if(row.length===1)return base;
-    if(row[1]!=="."||row.length<3)throw SyntaxError("expected member access");
-    const name=memberName(row[2]),text=base.text+"."+name;
-    if(row.length===3){
+    if(row.length===1)return local(row[0]);
+    let i=1;
+    while(row[i]==="."&&row[i+2]==="("&&groupEnd(row,i+2)<row.length)i=groupEnd(row,i+2);
+    if(row[i]!=="."||i+1>=row.length)throw SyntaxError("expected member access");
+    const base=value(row.slice(0,i)),name=memberName(row[i+1]),text=base.text+"."+name;
+    if(row.length===i+2){
       const field=readField(scope,base.type,name,vars);
       v.inputs.field(field);
       return {text,type:field.actual};
     }
-    if(row[3]!=="("||groupEnd(row,3)!==row.length)throw SyntaxError("expected method arguments");
-    const inputs=parts(row.slice(4,-1),true).map(value);
+    if(row[i+2]!=="("||groupEnd(row,i+2)!==row.length)throw SyntaxError("expected method arguments");
+    const inputs=parts(row.slice(i+3,-1),true).map(value);
     const op=lookupOperation(scope,base.type,name,vars,inputs.map(x=>x.type),v.inputs.view);
-    if(op.fn.receiver==="mut"&&base.type.borrow!=="mut"||op.fn.receiver==="value"||
+    if(op.fn.receiver==="mut"&&base.type.borrow!=="mut"&&!(i>1&&!base.type.borrow)||op.fn.receiver==="value"||
        op.args.some((t,i)=>!equal(t,inputs[i].type)&&!(t.name==="Option"&&!t.binding&&inputs[i].type.name==="$None")))
       throw SyntaxError("incompatible call to "+name);
     v.inputs.operation(op);
@@ -88,7 +89,21 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     if(c.fields&&inner[end]==="{"){
       const {fields,base}=recordInitializer(payload,c.fields);
       if(base)throw SyntaxError("unexpected result base");
-      const entries=fields.map(f=>(f.shorthand?"":f.key+": ")+checked(f.value,c.fields!.indexOf(f.key)));
+      const hasMatch=fields.some(f=>f.value[0]==="match");
+      const entries=fields.map(f=>{
+        const i=c.fields!.indexOf(f.key);
+        if(!hasMatch||f.shorthand)return (f.shorthand?"":f.key+": ")+checked(f.value,i);
+        const key=typeName(f.key);
+        if(locals.has(key))throw SyntaxError("shadowed result field "+key);
+        if(f.value[0]==="match"){
+          const t=borrowedMatch(v,f.value,key,locals,aliases,value,builtin,lines);
+          if(!equal(t,c.args[i]))throw SyntaxError("unexpected match field "+key);
+        }else{
+          lines.push("const "+key+" = "+checked(f.value,i)+";");
+          locals.set(key,c.args[i]);
+        }
+        return key;
+      });
       return ctor+"({ "+entries.join(", ")+" })";
     }
     const args=parts(payload,true);
@@ -103,6 +118,11 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     if(body[i+2]!=="="||locals.has(name))throw SyntaxError("unexpected method binding");
     let end=i+3;
     while(end<body.length&&body[end]!==";")end=["(","[","{"].includes(body[end])?groupEnd(body,end):end+1;
+    if(body[end]===";"&&body[i+3]==="match"){
+      borrowedMatch(v,body.slice(i+3,end),name,locals,aliases,value,builtin,lines);
+      i=end+1;
+      continue;
+    }
     if(body[end]!==";"||body[end-1]!=="?")throw SyntaxError("expected optional try");
     const init=value(body.slice(i+3,end-1)),t=init.type;
     if(t.name!=="Option"||t.binding||t.borrow||t.args[0].name==="Option"||!t.args[0].binding)
@@ -111,7 +131,8 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     locals.set(name,t.args[0]);
     i=end+1;
   }
-  lines.push("return "+tail(body.slice(i))+";");
+  const resultText=tail(body.slice(i));
+  lines.push("return "+resultText+";");
   v.optional=true;
   return typeName(key)+"("+args.join(", ")+"): Option<"+target+"> {\n"+indent(lines.join("\n"))+"\n}";
 }

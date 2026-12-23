@@ -81,8 +81,9 @@ function implied(self:Type,longer:string,shorter:string,seen=new Set<string>()):
       if(value.borrow){
         if(f.type[1]==="'"&&map.get("$"+f.type[2])?.name===shorter&&value.binding?.kind==="struct"&&
           value.args.some(x=>x.name===longer))return true;
-      }else if(value.args.some(x=>x.name===longer)&&value.args.some(x=>x.name===shorter)&&
-        implied(value,longer,shorter,new Set([...seen,id])))return true;
+      }
+      if(value.args.some(x=>x.name===longer)&&value.args.some(x=>x.name===shorter)&&
+        implied(plain(value),longer,shorter,new Set([...seen,id])))return true;
     }catch{continue;} // Other fields supply no proof.
   }
   return false;
