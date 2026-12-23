@@ -1442,3 +1442,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 可變借用和整數運算
 
 `bun test tests/payload-arithmetic.test.ts tests/payload-modes.test.ts tests/payload-pattern.test.ts` 檢查 64 位元邊界、許多次連續呼叫後的暫存器數量和實際寫回欄位。合併測試必須在同一個 Native AOT 模組中讀寫不同的列舉配置，並核對 JIT 和 Native AOT 的最終狀態。
+
+### 固定字寬巨集與原生整數
+
+`bun test tests/host-words.test.ts tests/atomics.test.ts` 檢查不同字寬的巨集呼叫、別名、負例、邊界值、共享記憶體與真正會失敗的斷言。`src/host-word-program.ts` 核對入口和巨集參數，`src/host-word-expr.ts` 做型別驗證，`src/host-words.ts` 提供 Bun 原生運算。擴充時要同時驗證來源的重新命名與錯誤文字常值，確認程式仍逐次執行巨集運算。

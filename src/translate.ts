@@ -1,3 +1,4 @@
+import {wordProgram} from "./host-word-program";
 import {ProgramRuntime} from "./program-args";
 import {Groups} from "./source-groups";
 import {structuredProgram} from "./source-items";
@@ -60,6 +61,14 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     if(!configured.inactive){
       const host=hostModule(configured.tokens,resolveUse.recordIndex,cfg,true);
       if(host)return host;
+    }
+  }
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("main")&&tokens.includes("use")&&
+      (tokens.includes("macro_rules")||tokens.includes("transmute")||tokens.includes("atomic"))){
+    const cfg=resolveUse.cfg??hostCfg(),configured=configuredItems(itemComments(tokens),cfg);
+    if(!configured.inactive){
+      const words=wordProgram(configured.tokens,resolveUse.recordIndex,cfg);
+      if(words)return words;
     }
   }
   if(resolveUse?.binaryRoot!==false&&tokens.includes("main")&&tokens.some((t,i)=>

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 517／2,277 檔通過，其中 516 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 520／2,277 檔通過，其中 519 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 517 份（22.71%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 467 份包含 `rustc_target` 420 份、`rustc_codegen_gcc` 12 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 5 份、`rustc_feature` 3 份、`rustc_data_structures` 3 份、`rustc_attr_parsing` 2 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_error_codes` 1 份、`rustc_span` 1 份、`rustc_structures` 1 份、`rustc_type_ir` 1 份、`rustc_macros` 1 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份、`rustc_pattern_analysis` 1 份、`rustc_driver_impl` 1 份、`rustc_incremental` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 520 份（22.84%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 470 份包含 `rustc_target` 420 份、`rustc_codegen_gcc` 15 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 5 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_attr_parsing` 2 份、`rustc_mir_transform` 2 份、`rustc_attr_ir` 2 份、`rustc_pattern_analysis` 1 份、`rustc_codegen_ssa` 1 份、`rustc_lint_defs` 1 份、`rustc_macros` 1 份、`rustc_incremental` 1 份、`rustc_driver_impl` 1 份、`rustc_structures` 1 份、`rustc_error_codes` 1 份、`rustc_next_trait_solver` 1 份、`rustc_type_ir` 1 份、`rustc_interface` 1 份、`rustc_span` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4668,6 +4668,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 單元列舉的對應符號、同名 derive 與 trait、巢狀靜態資料 | 1 | 515 |
 | 跨模組輸入、局部記錄與條件式變體比對 | 1 | 516 |
 | 可變整數借用、帶資料分支寫回及精確 64 位元運算 | 1 | 517 |
+| 整數巨集、原生原子操作與同寬位元重解 | 3 | 520 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6324,3 +6325,9 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 `xtensa.rs` 用 `&mut u64` 傳遞剩餘暫存器數量。局部借用和結構欄位都必須寫回同一個儲存位置。使用 `bigint` 保留整數精度，按來源設定選擇中間結果的溢位檢查或環繞行為。`div_ceil` 和 `saturating_sub` 包含 64 位元邊界測試。`ref mut` 綁定的列舉欄位則直接寫回所匹配的物件。
 
 若先保存判別值再修改欄位，Native AOT 曾在指標模式的賦值出現 1 個 `unknown-object`。將變體檢查放在同一物件的寫入前，單獨執行 2,400 組案例及合併 10 個呼叫端皆為 0 causes。原始分 65.25%，關閉運算溢位檢查時為 64.06%。兩個目標各有 517 份整檔通過，建置失敗與 causes 都是 0。
+
+### 固定字寬巨集、原子操作和同寬位元轉換
+
+有些 GCC 測試讓同一個巨集依序接受不同字寬的參數。現在可依巨集定義產生一個具名函式，每次呼叫核對文字常值、參數型別與運算元，保留 `black_box` 與 `assert_eq` 等呼叫。固定寬度整數使用 `bigint`，原子儲存選取相應寬度與有號性的共享陣列。這一批只接受 `SeqCst`，比較與更新使用原生 `Atomics`。`transmute` 限於能核對的同寬整數和非零值，指標僅處理已知的空指標位元，沒有實作任意位址讀寫。
+
+`atomic_extremum.rs`、`transmuted_unsigned_shift.rs` 和 `ptr_to_int_div.rs` 原始分分別為 80.17%、66.28% 和 60.87%。3 份皆經 JIT 和 Native AOT 執行成功。刻意傳入錯誤斷言或解開空值則兩路都會失敗。支援目前 64 位元目標、具原始模組索引的二進位入口。兩個目標各 520 份通過，建置失敗與 causes 都是 0。

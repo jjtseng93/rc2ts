@@ -7747,7 +7747,10 @@
       "./rustc_codegen_cranelift/build_system/shared_utils.ts",
       "./rustc_codegen_cranelift/scripts/cargo-clif.ts",
       "./rustc_codegen_cranelift/scripts/rustc-clif.ts",
-      "./rustc_codegen_cranelift/scripts/rustdoc-clif.ts"
+      "./rustc_codegen_cranelift/scripts/rustdoc-clif.ts",
+      "./rustc_codegen_gcc/tests/run/atomic_extremum.ts",
+      "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
+      "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts"
     ],
     "collectionUsers": [
       "./rustc_attr_ir/src/encode_cross_crate.ts",
