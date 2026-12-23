@@ -26,8 +26,7 @@ function one(): isize {
 export function main(argc: i32, _argv: $const<$const<u8>>): i32 {
     let test: Test = {field: one()};
     let two: Two = {two: 2};
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, test.field);
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, two.two);
     }

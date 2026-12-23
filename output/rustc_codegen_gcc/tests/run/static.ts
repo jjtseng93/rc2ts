@@ -32,8 +32,7 @@ let WITH_REF: WithRef = {refe: TEST};
 // extern "C"
 
 export function main(argc: isize, _argv: $const<$const<u8>>): i32 {
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, CONSTANT);
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, TEST2.field);
         TEST2.field = argc;

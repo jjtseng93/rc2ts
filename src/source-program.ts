@@ -89,9 +89,9 @@ export class SourceProgram extends SourceItems{
     }
     if(t==="fn"&&row[1]?.startsWith("(")){
       if(row.length>2&&row[2]!=="->")throw SyntaxError("unsupported function pointer type");
-      const args=parts(this.g.body(row[1])).map((p,i)=>{
+      const args=parts(this.g.body(row[1])).map((p,i,all)=>{
         const named=parameter(p);
-        return (named?ident(named.name):"arg"+i)+": "+this.type(named?.type??p);
+        return (named?ident(named.name):all.length===1?"_":"arg"+i)+": "+this.type(named?.type??p);
       });
       return "("+args.join(", ")+") => "+this.type(row.slice(3));
     }
@@ -426,9 +426,12 @@ export class SourceProgram extends SourceItems{
       if(t===";"){i++;continue;}
       if(t.startsWith("{")||t==="unsafe"){
         const child=new Scope(s);
-        if(t==="unsafe"){child.unsafe=true;i++;if(this.host)lines.push("// unsafe");}
+        if(t==="unsafe"){child.unsafe=true;i++;}
+        // A JavaScript block label keeps the unsafe boundary visible after
+        // the Rust access checks. Do not shadow an enclosing label.
+        const prefix=this.host&&t==="unsafe"?(s.unsafe?"// unsafe\n":"unsafe: "):"";
         const body=this.g.body(row[i++]);
-        lines.push(this.block(child,body,tail&&i===row.length));
+        lines.push(prefix+this.block(child,body,tail&&i===row.length));
         continue;
       }
       if(["for","if","while"].includes(t)){

@@ -1446,3 +1446,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 固定字寬巨集與原生整數
 
 `bun test tests/host-words.test.ts tests/atomics.test.ts` 檢查不同字寬的巨集呼叫、別名、負例、邊界值、共享記憶體與真正會失敗的斷言。`src/host-word-program.ts` 核對入口和巨集參數，`src/host-word-expr.ts` 做型別驗證，`src/host-words.ts` 提供 Bun 原生運算。擴充時要同時驗證來源的重新命名與錯誤文字常值，確認程式仍逐次執行巨集運算。
+
+### C 入口的區塊標籤
+
+`bun test tests/records-c.test.ts tests/host-words.test.ts` 檢查函式指標、引數、巢狀 unsafe 及 64 位元整數的邊界。`unsafe:` 只標示 Rust 區塊的範圍，在 JavaScript 中仍是普通區塊。勿用此標籤改變對非法存取的判定。

@@ -25,8 +25,7 @@ let ONE: usize = 1;
 
 export function main(argc: i32, _argv: $const<$const<u8>>): i32 {
     let [a, b, c, d, e, f, g, h, i, j] = int_cast(10, 42);
-    // unsafe
-    {
+    unsafe: {
         libc.printf($b("%d\n\0") as $const<u8> as $const<i8>, c);
         libc.printf($b("%ld\n\0") as $const<u8> as $const<i8>, d);
         libc.printf($b("%ld\n\0") as $const<u8> as $const<i8>, j);

@@ -15,8 +15,7 @@ import { libc, b, $const, u8, i8, i32 } from "@rc2ts/c";
 // extern "C"
 
 export function main(argc: i32, _argv: $const<$const<u8>>): i32 {
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, 40 + argc);
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, 40 - argc);
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, 10 * argc);

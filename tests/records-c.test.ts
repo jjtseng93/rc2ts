@@ -20,7 +20,7 @@ function run(cmd:string[],args:string[],out:string,status=0){
 test("C entry points match the upstream stdout and preserve the argument count in Native AOT",()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-entry-"));
   try{
-    for(const name of ["operations","structs","return-tuple","always_inline","array","ptr_cast","static","static_alloc_shapes","closure","condition","mut_ref"]){
+    for(const name of ["operations","structs","return-tuple","always_inline","array","ptr_cast","static","static_alloc_shapes","closure","condition","mut_ref","assign","fun_ptr"]){
       const path="rustc_codegen_gcc/tests/run/"+name;
       const rs=readFileSync(join(root,"compiler",path+".rs"),"utf8");
       const entry="output/"+path+".ts";
@@ -28,6 +28,8 @@ test("C entry points match the upstream stdout and preserve the argument count i
       expect(similarity(rs,ts)).toBeGreaterThanOrEqual(.6);
       const lines=rs.match(/\/\/   stdout: (.*(?:\n\/\/     .*)*)/)?.[1];
       const output=lines?lines.replaceAll(/\n\/\/ +/g,"\n")+"\n":"";
+      if(name==="assign")expect(ts.match(/unsafe: \{/g)).toHaveLength(3);
+      if(name==="fun_ptr")expect(ts).toContain("func: (_: i16) => i8");
       if(lines){
         expect(ts).toContain("libc.printf(");
         expect(ts).toMatch(/as \$const<(?:u8|str)> as \$const<i8>/);
@@ -46,7 +48,11 @@ test("C entry points match the upstream stdout and preserve the argument count i
         }else if(name==="closure"){
           run(cmd,["🍊","繁體中文"],"Arg: 3\nArgument: 3\nString arg: 3\nInt argument: 4\nBoth args: 13\n");
         }else if(name==="mut_ref")run(cmd,["🍊","繁體中文"],"4\n9\n8\n13\n");
-        else run(cmd,["🍊","繁體中文"],name==="operations"?"43\n37\n30\n":
+        else if(name==="assign")run(cmd,["🍊","繁體中文"],"4\n9 10\n10\n");
+        else if(name==="fun_ptr"){
+          run(cmd,["🍊","繁體中文"],"3\n");
+          run(cmd,Array(127).fill("x"),"-128\n");
+        }else run(cmd,["🍊","繁體中文"],name==="operations"?"43\n37\n30\n":
           name==="static"?"10\n14\n3\n12\n12\n3\n":output);
       }
     }
@@ -118,6 +124,9 @@ test("a renamed C module resolves by declaration and runs as both a JIT script a
     expect(text).toContain("libc as console_io");
     expect(text).toContain("// 顯示參數個數 🍋");
     expect(text).toContain("console_io.printf(");
+    const nested=render(app.replace("unsafe {","unsafe { unsafe {").replace("    }\n    7","    } }\n    7"));
+    expect(nested.match(/unsafe: \{/g)).toHaveLength(1);
+    expect(nested).toContain("// unsafe");
     const entry=join(dir,"app.ts");
     await Bun.write(entry,text);
     const {probe,causes,log}=buildProbe(dir,entry);

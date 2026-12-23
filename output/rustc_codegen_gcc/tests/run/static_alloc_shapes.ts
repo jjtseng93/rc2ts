@@ -41,8 +41,7 @@ let TWO_REFS: TwoRefs = {first: VALUE, second: OTHER};
 // extern "C"
 
 export function main(_argc: isize, _argv: $const<$const<u8>>): i32 {
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, BYTES8[7] as isize);
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, BYTES12[11] as isize);
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, BYTES5[4] as isize);

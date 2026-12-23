@@ -26,8 +26,7 @@ function make_array(): u8[] & {length: 3} {
 export function main(argc: i32, _argv: $const<$const<u8>>): i32 {
     let array = [42, 7, 5];
     let array2 = make_array();
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, index(array, ONE - 1));
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, index(array, ONE));
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, index(array, ONE + 1));

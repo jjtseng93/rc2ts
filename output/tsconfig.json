@@ -7760,8 +7760,10 @@
     "cRuntimeUsers": [
       "./rustc_codegen_gcc/tests/run/always_inline.ts",
       "./rustc_codegen_gcc/tests/run/array.ts",
+      "./rustc_codegen_gcc/tests/run/assign.ts",
       "./rustc_codegen_gcc/tests/run/closure.ts",
       "./rustc_codegen_gcc/tests/run/condition.ts",
+      "./rustc_codegen_gcc/tests/run/fun_ptr.ts",
       "./rustc_codegen_gcc/tests/run/mut_ref.ts",
       "./rustc_codegen_gcc/tests/run/operations.ts",
       "./rustc_codegen_gcc/tests/run/ptr_cast.ts",

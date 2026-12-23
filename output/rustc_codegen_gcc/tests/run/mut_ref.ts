@@ -29,24 +29,20 @@ function update_num(num: {v: isize}) {
 export function main($argc: isize, _argv: $const<$const<u8>>): i32 {
     let argc = {v: $argc};
     let test$2 = test(argc.v);
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, test$2.field.v);
     }
     update_num(test$2.field);
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, test$2.field.v);
     }
     update_num(argc);
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, argc.v);
     }
     let refe = argc;
     refe.v = refe.v + 5;
-    // unsafe
-    {
+    unsafe: {
         libc.printf(b("%ld\n\0") as $const<u8> as $const<i8>, argc.v);
     }
     return 0;
