@@ -1354,3 +1354,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證 `include!` 的作用域
 
 執行 `bun test tests/host-include.test.ts`。在相對路徑不變時，替換提供端實際譯出的函式、增加同名巨集或改成私有宣告，都應讓不再等價的具名匯入失效。驗證命令轉送時使用暫存的 `capture`，腳本的 `PATH`、`HOME` 及工作目錄皆在測試目錄裡。
+
+### 診斷模組的純型別出口
+
+`bun test tests/associated-impl-derive.test.ts` 會檢查具名型別、完整的 `use` 群組、單元類別與欄位屬性。`@diagnostics.d.ts` 由翻譯器隨相依圖產生，只包含可追溯來源的 `export type`，不計入通過的 Rust 整檔數。`Bun.Transpiler` 必須確認調整前後的執行程式碼相同。

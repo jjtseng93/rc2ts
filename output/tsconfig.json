@@ -428,6 +428,9 @@
       "rustc_hash": [
         "./@deps/rustc-hash-2.1.4/rustc_hash.exports.d.ts"
       ],
+      "rustc_interface::diagnostics": [
+        "./rustc_interface/src/diagnostics.ts"
+      ],
       "rustc_macros::Diagnostic": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
@@ -548,6 +551,9 @@
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
       ],
+      "rustc_structures::CrateType": [
+        "./rustc_structures/src/crate_type.types.d.ts"
+      ],
       "rustc_structures::Limit": [
         "./rustc_structures/src/limit.types.d.ts"
       ],
@@ -571,6 +577,9 @@
       ],
       "rustc_target::spec::ef_avr_arch": [
         "./rustc_target/src/spec/base/avr.ts"
+      ],
+      "rustc_target::spec::TargetTuple": [
+        "./rustc_target/src/spec/tuple.types.d.ts"
       ],
       "rustc_target/asm/@catalog.InlineAsmReg": [
         "./rustc_target/src/asm/index.ts"
@@ -755,6 +764,9 @@
       "type:rustc_hir::intravisit::NestedFilter": [
         "./rustc_hir/src/intravisit.NestedFilter.trait.d.ts"
       ],
+      "type:rustc_incremental::diagnostics::@use": [
+        "./rustc_incremental/src/@diagnostics.d.ts"
+      ],
       "type:rustc_index::IndexVec": [
         "./rustc_index/src/vec.types.d.ts"
       ],
@@ -766,6 +778,9 @@
       ],
       "type:rustc_index::vec::IndexVec::@input": [
         "./rustc_index/src/vec.IndexVec.input.d.ts"
+      ],
+      "type:rustc_interface::diagnostics::@use": [
+        "./rustc_interface/src/@diagnostics.d.ts"
       ],
       "type:rustc_middle::arena::Arena::@input": [
         "./rustc_middle/src/arena.Arena.input.d.ts"
@@ -1107,7 +1122,13 @@
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
         "rustc_macros::Diagnostic"
       ],
+      "./rustc_incremental/src/diagnostics.ts": [
+        "rustc_macros::Diagnostic"
+      ],
       "./rustc_infer/src/diagnostics.ts": [
+        "rustc_macros::Diagnostic"
+      ],
+      "./rustc_interface/src/diagnostics.ts": [
         "rustc_macros::Diagnostic"
       ],
       "./rustc_middle/src/diagnostics.ts": [
@@ -1285,8 +1306,25 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_incremental/src/diagnostics.ts": [
+        "type:rustc_incremental::diagnostics::@use",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol",
+        "type:sysroot-core::io::error::Error",
+        "type:sysroot-std::path::Path",
+        "type:sysroot-std::path::PathBuf"
+      ],
       "./rustc_infer/src/diagnostics.ts": [
         "rustc_span::Span"
+      ],
+      "./rustc_interface/src/diagnostics.ts": [
+        "rustc_structures::CrateType",
+        "rustc_target::spec::TargetTuple",
+        "type:rustc_interface::diagnostics::@use",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol",
+        "type:sysroot-core::io::error::Error",
+        "type:sysroot-std::path::Path"
       ],
       "./rustc_middle/src/diagnostics.ts": [
         "rustc_errors::codes::E0320",
@@ -1829,6 +1867,73 @@
         }
       ],
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        }
+      ],
+      "./rustc_incremental/src/diagnostics.ts": [
+        {
+          "module": "sysroot-std/io",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-core::io::error::Error",
+          "name": "Error",
+          "local": "Error"
+        },
+        {
+          "module": "sysroot-std/path",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-std::path::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "sysroot-std/path",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-std::path::PathBuf",
+          "name": "PathBuf",
+          "local": "PathBuf"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        }
+      ],
+      "./rustc_interface/src/diagnostics.ts": [
+        {
+          "module": "sysroot-std/io",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-core::io::error::Error",
+          "name": "Error",
+          "local": "Error"
+        },
+        {
+          "module": "sysroot-std/path",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-std::path::Path",
+          "name": "Path",
+          "local": "Path"
+        },
         {
           "module": "types/rustc_span",
           "pkg": "compiler",
@@ -5430,6 +5535,8 @@
       "./rustc_feature/src/builtin_attrs.ts",
       "./rustc_feature/src/removed.ts",
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts",
+      "./rustc_incremental/src/diagnostics.ts",
+      "./rustc_interface/src/diagnostics.ts",
       "./rustc_macros/build.ts",
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",

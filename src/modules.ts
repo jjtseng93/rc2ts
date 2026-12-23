@@ -5234,7 +5234,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         throw new SyntaxError("型別轉出路徑衝突 "+dest);
       };
-      if (directives.markerBounds && !block && !nested.length) enableLocalTypeGroup();
+      if ((directives.markerBounds || directives.helperDerives?.size && managed && aliases) && !block && !nested.length) enableLocalTypeGroup();
       // Retain the defining path of a constant used by a derive helper.
       // A type declaration cannot substitute for its value in executable code.
       const helperNames=new Set(directives.helperConstants);

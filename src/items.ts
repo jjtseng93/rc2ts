@@ -33,6 +33,7 @@ import { associatedTypes, traitIntersection } from "./associated-types";
 import {payloadType,tupleArity,type Payload,type PayloadInstance} from "./payload-enum";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
+import { derivedImports } from "./derive-imports";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
 import { integerText, typedIntegerText } from "./package-constants";
 import {decodeRustString} from "./unescape";
@@ -6082,6 +6083,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
   }
   const projected=views.size || predicates.size;
+  if (group && !projected && directives.helperDerives?.size && !contextDefaults && source && !hoisted.length &&
+      declarations.length && items.slice(1).every(item=>/^export (?:interface |class [\p{ID_Start}_$][\p{ID_Continue}$]* \{\}$)/mu.test(item)) &&
+      similarity(source,output)<0.6) {
+    const result=derivedImports(source,output,items.slice(1).join("\n\n")+"\n",uses,[...declarations,...prelude],group.path);
+    if (result) {
+      group.write(result.types);
+      return result.ts;
+    }
+  }
   if (group && !contextDefaults && source && !hoisted.length && declarations.length>1 &&
       declarations.every(line=>typeImport.test(line) || (directives.supertraits && /^import \{ .* \} from "/.test(line))) &&
       items.slice(1).every(item=>/^export (type|interface|abstract class) /m.test(item)) && (projected || similarity(source,output)<0.6)) {
