@@ -1,0 +1,23 @@
+import {impl} from "../output/rustc_next_trait_solver/src/solve/project_goals/anon_const";
+import type {EvalCtxt,Goal} from "../output/rustc_next_trait_solver/src/solve/project_goals/@anon_const";
+import type {ProjectionClause} from "../output/rustc_type_ir/src/predicate.ProjectionClause.input";
+import type {QueryResultOrRerunNonErased} from "../output/rustc_type_ir/src/solve/mod.QueryResultOrRerunNonErased.input";
+import type {AliasConst} from "../output/rustc_type_ir/src/ty/alias.AliasConst.input";
+import {onSpan} from "../src/flow";
+type I={ParamEnv:string;Term:number};
+type D={Interner:I};
+const term={} as AliasConst<I>,res={} as QueryResultOrRerunNonErased<I>;
+let requests="";
+const raw={expect_ct(){requests+="A";return term}};
+const cx:EvalCtxt<'_',D>={evaluate_const(env,pt,x,alias){
+ if(pt!==raw||alias!==term||x!==9||env!=="測試🦀")throw Error("argument identity changed");
+ requests+="B";
+ return res;
+}};
+const g:Goal<I,ProjectionClause<I>>={param_env:"測試🦀",predicate:{projection_term:raw,term:9}};
+const bound=impl<D,I>(cx);
+console.log(bound.normalize_anon_const(g)===res,requests);
+const stop=onSpan(({name,field,value})=>console.log(name,field,value===g?"arg":value===res?"ret":"wrong"));
+console.log(bound.normalize_anon_const(g)===res,requests);
+stop();
+console.log(bound.normalize_anon_const(g)===res,requests);

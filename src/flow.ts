@@ -150,3 +150,20 @@ class Iter<T>{
     return null;
   }
 }
+// A synchronous trace-level span for one recorded argument. The caller
+// supplies the name from the declaration, which also survives AOT builds.
+export type SpanEvent={name:string;field:string;value:unknown};
+const spans=new Set<(event:SpanEvent)=>void>();
+export function onSpan(visit:(event:SpanEvent)=>void){
+  spans.add(visit);
+  return ()=>spans.delete(visit);
+}
+export function instrument<T,R>(name:string,field:string,fn:(arg:T)=>R){
+  return (arg:T)=>{
+    if(!spans.size)return fn(arg);
+    for(const sink of spans)sink({name,field,value:arg});
+    const value=fn(arg);
+    for(const sink of spans)sink({name,field:"return",value});
+    return value;
+  };
+}

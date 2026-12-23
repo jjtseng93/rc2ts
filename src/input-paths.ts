@@ -1,0 +1,93 @@
+// The Rust spelling of a source parameter matters: it may be a named
+// import, a module alias, or a generic bound. Validate both the spelling
+// and the original route before writing a type-only reexport.
+import {type Row,parametersAt} from "./item-syntax";
+import {pathAt,typeName} from "./record-fields";
+import {id} from "./receiver-inputs";
+import {type Type,types} from "./receiver-types";
+import {type RecordBinding,type RecordIndex} from "./record-index";
+import {type Use} from "./use";
+import {sameBinding} from "./input-shapes";
+import {supplied} from "./input-contracts";
+import {flowSpecifier} from "./byte-scans";
+
+type Resolved={spec?:string;binding?:RecordBinding;id:string};
+export class InputPaths{
+  private routes=new Map<string,Use>();
+  private selected=new Map<string,Resolved>();
+  private external=new Map<string,{path:Row;b:RecordBinding;namespace:boolean}>();
+  private local=new Map<string,string>();
+  constructor(private ctx:RecordIndex,private groups:Use[][]){
+    for(const group of groups)for(const u of group){
+      typeName(u.local);
+      if(this.routes.has(u.local)||u.glob||u.vis||u.extern)throw SyntaxError("unsupported receiver import "+u.local);
+      this.routes.set(u.local,u);
+    }
+  }
+  private use(path:Row,b:RecordBinding){
+    const [first]=path,route=this.routes.get(first);
+    if(!route||path.length!==(route.selfImport?2:1))throw SyntaxError("missing input import "+path.join("::"));
+    const full=[...route.path,...path.slice(1)],scope=this.ctx.scope;
+    if(!sameBinding(scope.find(path),b)||!sameBinding(scope.find(full),b)||full.at(-1)!==b.name)
+      throw SyntaxError("rebound input "+full.join("::"));
+    const last=route.selfImport?"self":b.name;
+    if(["crate","self","super"].includes(full[0])){
+      if(route.selfImport)throw SyntaxError("unsupported local namespace");
+      const spec="type:"+id(b)+"::@input";
+      if(this.local.has(b.name)&&this.local.get(b.name)!==spec)throw SyntaxError("ambiguous local input "+b.name);
+      this.local.set(b.name,spec);
+      this.selected.set(first,{id:last,binding:b});
+    }else{
+      const spec=full.slice(0,-1).join("/");
+      this.external.set(full.join("::"),{path:full,b,namespace:!!route.selfImport});
+      this.selected.set(first,{id:last,binding:b,spec});
+    }
+    return path.map(typeName).join(".");
+  }
+  bound=(b:RecordBinding)=>{
+    const entries=[...this.routes.values()].filter(u=>!u.selfImport&&sameBinding(this.ctx.scope.find(u.path),b));
+    if(entries.length!==1)throw SyntaxError("unknown or ambiguous bound "+b.name);
+    return this.use([entries[0].local],b);
+  };
+  type(row:Row,t:Type):string{
+    if(row[0]==="&"){
+      let i=row[1]==="'"?3:1;
+      if(row[i]==="mut")i++;
+      return this.type(row.slice(i),t);
+    }
+    if(!t.binding){
+      if(t.name==="Option")throw SyntaxError("unhandled optional input");
+      return supplied(t,this.bound);
+    }
+    const p=pathAt(row),g=parametersAt(row,p.end),name=this.use(p.path,t.binding);
+    if(g.end!==row.length||g.params.length>t.args.length)throw SyntaxError("invalid input type arguments");
+    return name+types(g.params.map((a,i)=>this.type(a,t.args[i])));
+  }
+  instrument(local:string){
+    const route=this.routes.get(local),scope=this.ctx.scope,m=scope.macro([local]);
+    if(route?.path.join("::")!=="tracing::instrument"||!m||m.name!=="instrument"||
+        m.owner.id!=="tracing_attributes"||m.owner.local||scope.macro(route.path)?.owner!==m.owner)
+      throw SyntaxError("unverified tracing attribute");
+    this.selected.set(local,{id:"instrument",spec:flowSpecifier});
+    return local;
+  }
+  render(){
+    if(this.selected.size!==this.routes.size)throw SyntaxError("unused input imports");
+    for(const {path,b,namespace} of this.external.values())this.ctx.contractExport(path,b,namespace);
+    const local=this.local.size?this.ctx.inputs(this.ctx.scope,[...this.local]
+      .map(([name,spec])=>"export type { "+name+" } from "+JSON.stringify(spec)+";\n").join("")):undefined;
+    const lines:string[]=[];
+    for(const group of this.groups){
+      const modules=new Map<string,string[]>();
+      for(const u of group){
+        const entry=this.selected.get(u.local)!,name=entry.id===u.local?u.local:entry.id+" as "+u.local;
+        const spec=entry.spec??local;
+        if(!spec)throw SyntaxError("missing input source "+name);
+        modules.set(spec,[...modules.get(spec)??[],name]);
+      }
+      for(const [spec,names] of modules)
+        lines.push("import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+    }
+    return lines;
+  }
+}

@@ -1,0 +1,135 @@
+// Type-only input contracts. Only types observed at a field read or
+// method call expose members. Other inputs remain nominally distinct.
+// Keep the underlying Rust identity even when reexported by another crate.
+import type {RecordBinding,RecordIndex} from "./record-index";
+import {id} from "./receiver-inputs";
+import {formals,region,scalar,types,type Type} from "./receiver-types";
+import {associatedItems,recordVars,type Bounds,type Vars} from "./input-shapes";
+import type {InputField,InputOperation} from "./input-operations";
+import {typeName} from "./record-fields";
+import {shape} from "./record-repetitions";
+import {indent} from "./record-code";
+
+type Item={b:RecordBinding;fields:Map<string,Type>;ops:Map<string,InputOperation>;
+  associated:Set<string>;constraints?:string[]};
+type Use=(b:RecordBinding)=>string;
+export function supplied(t:Type,use:Use):string{
+  if(t.binding)return use(t.binding)+types(t.args.map(a=>supplied(a,use)));
+  if(t.name==="()")return "void";
+  if(t.name==="bool")return "boolean";
+  if(t.name==="$_")return "'_'";
+  if(t.name==="$static")return "'static'";
+  if(scalar(t.name))return t.name.endsWith("64")?"bigint":"number";
+  if(t.name==="Option")return supplied(t.args[0],use)+" | null";
+  const [key,item]=t.name.split("::");
+  if(item)return key+'["'+item+'"]';
+  return key;
+}
+
+function constraints(bound:Bounds,name:string,use:Use){
+  const trait=bound.get(name);
+  if(!trait)return "";
+  const args=[...trait.args,...trait.bindings.values()].map(t=>supplied(t,use));
+  return " extends "+use(trait.trait)+types(args);
+}
+
+function opaque(b:RecordBinding){
+  const params=formals(b).params.map(region);
+  const tag=['"'+id(b)+'"',...params];
+  return `declare const $rustType: unique symbol;
+export type ${b.name}${types(params)} = { readonly [$rustType]: readonly [${tag.join(", ")}] };
+`;
+}
+
+export class InputContracts{
+  private items=new Map<string,Item>();
+  constructor(private ctx:RecordIndex){}
+  private item(b:RecordBinding){
+    const key=id(b);
+    const cached=this.items.get(key);
+    if(cached)return cached;
+    const data:Item={b,fields:new Map(),ops:new Map(),associated:new Set()};
+    this.items.set(key,data);
+    return data;
+  }
+  observe(t:Type,env:Vars){
+    if(t.binding)this.item(t.binding);
+    for(const a of t.args)this.observe(a,env);
+    if(!t.binding&&t.name.includes("::")){
+      const [name,member]=t.name.split("::"),trait=env.bounds.get(name)?.trait;
+      if(!trait||!associatedItems(trait).has(member))throw SyntaxError("unknown associated input "+t.name);
+      this.item(trait).associated.add(member);
+    }
+  }
+  bounds(env:Vars){
+    for(const constraint of env.bounds.values()){
+      const item=this.item(constraint.trait);
+      const keys=[...constraint.bindings.keys()];
+      if(item.constraints&&item.constraints.join(" ")!==keys.join(" "))
+        throw SyntaxError("conflicting associated argument lists");
+      item.constraints=keys;
+      for(const t of [...constraint.args,...constraint.bindings.values()])this.observe(t,env);
+    }
+  }
+  field(field:InputField){
+    this.item(field.b).fields.set(field.key,field.declared);
+    this.observe(field.declared,recordVars(field.b).vars);
+  }
+  operation(op:InputOperation){
+    this.item(op.b).ops.set(op.fn.name,op);
+    const {vars}=recordVars(op.b);
+    for(const p of op.formal)this.observe(p.type,vars);
+    this.observe(op.returns,vars);
+  }
+  generics(env:Vars,use:Use){
+    return types([...env.types.keys()].map(key=>key+constraints(env.bounds,key,use)));
+  }
+  private declaration(item:Item){
+    const {b,fields,ops,associated}=item;
+    if(b.kind!=="trait"&&!fields.size&&!ops.size)return opaque(b);
+    const use=(other:RecordBinding)=>{
+      if(b.owner===other.owner&&b.name===other.name)return b.name;
+      if(!this.items.has(id(other)))throw SyntaxError("missing input dependency "+other.name);
+      return 'import("type:'+id(other)+'::@input").'+other.name;
+    };
+    const header:string[]=[],lines:string[]=[];
+    if(b.kind==="trait"){
+      const named=item.constraints??[];
+      if(formals(b).params.length)throw SyntaxError("unhandled generic trait contract");
+      for(const name of named){
+        typeName(name);
+        header.push(name);
+        lines.push("readonly "+name+": "+name+";");
+      }
+      for(const name of [...associated].sort()){
+        if(!named.includes(name))lines.push("readonly "+typeName(name)+": unknown;");
+      }
+    }else{
+      const {params,vars}=recordVars(b);
+      for(const p of params){
+        const name=region(p);
+        let suffix=constraints(vars.bounds,name,use);
+        if(p[1]==="="){
+          const match=shape(p.slice(2),"<@t as @trait>::@item");
+          if(!match||!vars.bounds.get(match.t)?.bindings.has(match.item))
+            throw SyntaxError("unsupported associated default");
+          suffix+=' = '+match.t+'["'+match.item+'"]';
+        }
+        header.push(name+suffix);
+      }
+      for(const [key,t] of [...fields].sort(([a],[b])=>a.localeCompare(b)))
+        lines.push(key+": "+supplied(t,use)+";");
+      for(const [key,op] of [...ops].sort(([a],[b])=>a.localeCompare(b))){
+        const args=op.formal.map(p=>p.name+": "+supplied(p.type,use));
+        lines.push(key+"("+args.join(", ")+"): "+supplied(op.returns,use)+";");
+      }
+    }
+    if(!lines.length)return opaque(b);
+    return "export interface "+b.name+types(header)+" {\n"+lines.map(indent).join("\n")+"\n}\n";
+  }
+  publish(){
+    for(const {b,fields,ops} of this.items.values())
+      if(b.kind!=="trait"&&(fields.size||ops.size))this.bounds(recordVars(b).vars);
+    for(const item of this.items.values())this.ctx.contractType(item.b,this.declaration(item));
+  }
+}

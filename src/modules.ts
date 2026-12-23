@@ -6876,6 +6876,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         register(resolve(file),spec,dep.file);
         return spec;
       },
+      contractType(b,content){
+        if(!b.owner.local||!["trait","struct","type","enum"].includes(b.kind))
+          throw SyntaxError("unverified input "+b.name);
+        const spec=b.owner.id+"::"+b.name+"::@input";
+        const output=target(b.owner.file).replace(/\.ts$/,"."+b.name+".input.d.ts");
+        return typePaths.request(resolve(file),spec,output,content);
+      },
+      contractExport(path,b,namespace=false){
+        const main=scopeAt([]);
+        const item=follow(main,path);
+        if(!item||item.variant||!visible(item,main)||item.def.owner!==originals.get(b.owner)||
+           item.def.name!==b.name||item.def.kind!==b.kind||item.via.crate.sourceRoot!==root||
+           item.vis!=="pub"||path.length<2||path.at(-1)!==b.name)
+          throw SyntaxError("unverified public input path "+path.join("::"));
+        const module=rustPath(item.via).replaceAll("::","/");
+        if(module!==path.slice(0,-1).join("/"))throw SyntaxError("noncanonical input path "+module);
+        const source="type:"+b.owner.id+"::"+b.name+"::@input";
+        externalTypes.request(resolve(file),{module,pkg:"compiler",source,name:b.name,local:b.name});
+        if(namespace)
+          externalTypes.request(resolve(file),{module,pkg:"compiler",source:module,name:"self",local:"self",namespace:true});
+        return module;
+      },
       inputs(dep,content){
         if(!dep.local)throw SyntaxError("external record module");
         const base="@"+basename(dep.file,".rs");

@@ -1300,3 +1300,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/records-passes.test.ts --timeout 120000` 核對整檔翻譯、投影門檻、匯入身分和翻譯順序。`tests/records-passes-aot.ts` 同時使用兩份產物並記錄查詢次數。正式翻譯由鎖定的 tracing 原始碼驗證巨集展開，測試也會傳入錯誤層級的同名巨集，確保不能套用。
 
 `output/rustc_mir_transform/src/index.ts` 提供 `PassCtx.for_body(tcx, def_id)`。先以 `const should_run_pass = specialize(RemovePlaceMention)` 建立泛型函式，再把不同 pass 及上下文傳給 `should_run_pass(pass, ctx)`。型別名稱、追蹤訊息和刪除條件來自 Rust。完整的查詢引擎、Session 和通用排程仍待接入。擴充 pass 時要同時檢查單獨編譯、共用呼叫、實際刪除結果、除錯資訊的轉移及快取身分。
+
+### 跨模組方法的輸入型別
+
+執行 `bun test tests/records-inputs.test.ts --timeout 120000` 驗證關聯型別預設值、方法解析和追蹤。另以 `tests/records-inputs-aot.ts` 同時測試接收者和引數的身分。翻譯前先從 Rust 宣告核對方法和可見性，保留原始呼叫。呼叫端提供介面中的具體方法。`.input.d.ts` 無執行邏輯，不能當成方法實作。新增輸入型別時也要跑 `tests/modules.test.ts`，確認純欄位存取和既有的轉匯出不受影響。

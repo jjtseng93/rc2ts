@@ -575,6 +575,9 @@
       "rustc_trait_selection/traits/query/method_autoderef": [
         "./rustc_trait_selection/src/traits/query/method_autoderef.ts"
       ],
+      "rustc_type_ir": [
+        "./@deps/compiler/rustc_type_ir.exports.d.ts"
+      ],
       "rustc_type_ir::lang_items": [
         "./rustc_type_ir/src/lang_items.ts"
       ],
@@ -586,6 +589,9 @@
       ],
       "rustc_type_ir::lang_items::SolverTraitLangItem": [
         "./rustc_type_ir/src/lang_items.ts"
+      ],
+      "rustc_type_ir/solve": [
+        "./@deps/compiler/rustc_type_ir/solve.exports.d.ts"
       ],
       "sysroot-core/cell": [
         "./@deps/sysroot-core/sysroot-core/cell.exports.d.ts"
@@ -827,6 +833,15 @@
       "type:rustc_mir_transform::pass_manager::@inputs": [
         "./rustc_mir_transform/src/@pass_manager.d.ts"
       ],
+      "type:rustc_next_trait_solver::delegate::SolverDelegate::@input": [
+        "./rustc_next_trait_solver/src/delegate.SolverDelegate.input.d.ts"
+      ],
+      "type:rustc_next_trait_solver::solve::eval_ctxt::EvalCtxt::@input": [
+        "./rustc_next_trait_solver/src/solve/eval_ctxt/mod.EvalCtxt.input.d.ts"
+      ],
+      "type:rustc_next_trait_solver::solve::project_goals::anon_const::@inputs": [
+        "./rustc_next_trait_solver/src/solve/project_goals/@anon_const.d.ts"
+      ],
       "type:rustc_session::session::PointerAuthSchema": [
         "./rustc_session/src/session.types.d.ts"
       ],
@@ -859,6 +874,24 @@
       ],
       "type:rustc_target::callconv": [
         "./rustc_target/src/callconv/mod.types.d.ts"
+      ],
+      "type:rustc_type_ir::interner::Interner::@input": [
+        "./rustc_type_ir/src/interner.Interner.input.d.ts"
+      ],
+      "type:rustc_type_ir::predicate::ProjectionClause::@input": [
+        "./rustc_type_ir/src/predicate.ProjectionClause.input.d.ts"
+      ],
+      "type:rustc_type_ir::solve::Goal::@input": [
+        "./rustc_type_ir/src/solve/mod.Goal.input.d.ts"
+      ],
+      "type:rustc_type_ir::solve::QueryResultOrRerunNonErased::@input": [
+        "./rustc_type_ir/src/solve/mod.QueryResultOrRerunNonErased.input.d.ts"
+      ],
+      "type:rustc_type_ir::ty::alias::AliasConst::@input": [
+        "./rustc_type_ir/src/ty/alias.AliasConst.input.d.ts"
+      ],
+      "type:rustc_type_ir::ty::alias::AliasTerm::@input": [
+        "./rustc_type_ir/src/ty/alias.AliasTerm.input.d.ts"
       ],
       "type:rustc-hash-2.1.4::FxHashMap": [
         "./@deps/rustc-hash-2.1.4/FxHashMap.types.d.ts"
@@ -1273,6 +1306,17 @@
         "type:rustc_middle::ty::instance::Instance",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts": [
+        "type:rustc_next_trait_solver::delegate::SolverDelegate::@input",
+        "type:rustc_next_trait_solver::solve::eval_ctxt::EvalCtxt::@input",
+        "type:rustc_next_trait_solver::solve::project_goals::anon_const::@inputs",
+        "type:rustc_type_ir::interner::Interner::@input",
+        "type:rustc_type_ir::predicate::ProjectionClause::@input",
+        "type:rustc_type_ir::solve::Goal::@input",
+        "type:rustc_type_ir::solve::QueryResultOrRerunNonErased::@input",
+        "type:rustc_type_ir::ty::alias::AliasConst::@input",
+        "type:rustc_type_ir::ty::alias::AliasTerm::@input"
       ],
       "./rustc_privacy/src/diagnostics.ts": [
         "rustc_errors::codes::E0446",
@@ -2179,6 +2223,37 @@
           "source": "type:rustc_span::symbol::Symbol",
           "name": "Symbol",
           "local": "Symbol"
+        }
+      ],
+      "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts": [
+        {
+          "module": "rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::interner::Interner::@input",
+          "name": "Interner",
+          "local": "Interner"
+        },
+        {
+          "module": "rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::predicate::ProjectionClause::@input",
+          "name": "ProjectionClause",
+          "local": "ProjectionClause"
+        },
+        {
+          "module": "rustc_type_ir",
+          "pkg": "compiler",
+          "source": "rustc_type_ir",
+          "name": "self",
+          "local": "self",
+          "namespace": true
+        },
+        {
+          "module": "rustc_type_ir/solve",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::solve::QueryResultOrRerunNonErased::@input",
+          "name": "QueryResultOrRerunNonErased",
+          "local": "QueryResultOrRerunNonErased"
         }
       ],
       "./rustc_privacy/src/diagnostics.ts": [
@@ -5654,7 +5729,8 @@
     ],
     "flowUsers": [
       "./rustc_mir_transform/src/remove_place_mention.ts",
-      "./rustc_mir_transform/src/remove_storage_markers.ts"
+      "./rustc_mir_transform/src/remove_storage_markers.ts",
+      "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts"
     ],
     "collectionUsers": [
       "./rustc_mir_transform/src/remove_place_mention.ts",
