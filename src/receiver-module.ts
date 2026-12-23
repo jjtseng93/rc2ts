@@ -1,4 +1,4 @@
-// Generic trait implementations on unit structs. Keep the class, factory,
+// Generic trait implementations on records. Keep the class, factory,
 // helper functions, receiver calls and branch order of the source.
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {parametersAt,type Row} from "./item-syntax";
@@ -7,6 +7,7 @@ import {typeName,memberName} from "./record-fields";
 import {attributes,declaration,type Declaration,type RecordIndex} from "./record-index";
 import {itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives} from "./use";
+import {ReceiverState} from "./receiver-state";
 import {Calls,type FunctionPlan} from "./receiver-calls";
 import {ReceiverGraph,argumentsText,boolBody,contract,genericText,signature} from "./receiver-contract";
 import {bind,constraints,equal,satisfies,members,method,region,resolve,subst,ty,types,wherePredicates,type Method,type Type} from "./receiver-types";
@@ -32,8 +33,8 @@ function parse(input:Row){
     if(tokens[k]==="use"&&i===k&&!fns.length&&!unit&&!impl){
       if(readDirective(tokens,i,directives)!==end)return;
       for(const values of docs.values())header.push(...values);
-    }else if(tokens[k]==="fn")fns.push({d,docs,after:!!impl});
-    else if(!unit&&tokens[k]==="struct"&&tokens[k+2]===";")unit={d,docs};
+    }else if(tokens[k]==="fn"||tokens[k]==="const"&&tokens[k+2]===":")fns.push({d,docs,after:!!impl});
+    else if(!unit&&tokens[k]==="struct"&&[";","{"].includes(tokens[k+2]))unit={d,docs};
     else if(unit&&!impl&&tokens[k]==="impl"&&tokens[k+1]==="<")impl={d,docs};
     else return;
     i=end;
@@ -54,7 +55,7 @@ function located(docs:Map<number,Row>,offset:number,fn:Method){
   return {before,inside};
 }
 
-function translate(p:Module,ctx:RecordIndex){
+function translate(p:Module,ctx:RecordIndex,checked:boolean){
   const {scope}=ctx,{row,start}=p.impl.d,name=typeName(p.unit.d.row[p.unit.d.start+1]);
   const g=parametersAt(row,start+1),vars=bind(g.params),names=g.params.map(region);
   const trait=parametersAt(row,g.end+1);
@@ -74,34 +75,51 @@ function translate(p:Module,ctx:RecordIndex){
     }))
     throw SyntaxError("trait and implementation bounds differ");
   const graph=new ReceiverGraph(ctx,api),functions=new Map<string,FunctionPlan>(),methods=new Set<string>();
-  const text=(t:Type)=>graph.text(graph.caller,t);
+  const state=new ReceiverState(graph,p.unit.d,new Set(api.methods.keys()),checked);
+  const text=(t:Type)=>state.type(t);
   const fns=p.fns.map(entry=>{
+    if(entry.d.row[entry.d.start]==="const"){
+      const constant=state.constant(entry.d);
+      return {entry,constant};
+    }
     const fn=method(entry.d);
-    if(!fn||fn.receiver||!fn.body||fn.result.length||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
+    if(!fn||fn.receiver||!fn.body||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
        functions.has(fn.name)||fn.name===name)throw SyntaxError("unsupported receiver helper");
     const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
     const plan={...signature(scope,fn,vars),vars,bounds};
+    if(plan.result.borrow||plan.result.name!=="()"&&plan.result.name!=="bool"&&fn.body[0]!=="match")
+      throw SyntaxError("unsupported receiver return type "+plan.result.name);
     functions.set(fn.name,plan);
     return {entry,plan};
   });
 
+  if(state.constants.has(name)||state.constants.has("MutU32")||functions.has("MutU32")||name==="MutU32")
+    throw SyntaxError("conflicting receiver identifier");
   const body=(plan:FunctionPlan,docs:Map<number,Row>)=>{
     const {fn}=plan;
-    if(plan.result.name==="bool"){
+    if(plan.result.name==="bool"&&fn.body!.length===1){
       if(docs.size)throw SyntaxError("unsupported comments in returned expression");
       return boolBody(fn);
     }
-    if(plan.result.name!=="()")throw SyntaxError("expected a receiver statement");
-    return new Calls(graph,plan,functions).block(fn.body!,docs);
+    const calls=new Calls(graph,plan,functions);
+    calls.state=state;
+    return calls.block(fn.body!,docs);
   };
   // Resolve every helper first, including forward references. Emit a
   // free function on the same side of the implementation as in Rust.
   const lines:Row=[],after:Row=[];
-  for(const {entry,plan} of fns){
+  for(const {entry,plan,constant} of fns){
+    if(!plan){
+      (entry.after?after:lines).push(...[...entry.docs.values()].flat(),constant!,"");
+      continue;
+    }
+    if(state.constants.has(plan.fn.name)||plan.fn.params.some(p=>state.constants.has(p.name)))
+      throw SyntaxError("ambiguous receiver name");
     const {fn}=plan,{before,inside}=located(entry.docs,0,fn);
     const generics=genericText(fn.generics,plan.bounds,text);
     const head=(entry.d.vis?"export ":"")+"function "+typeName(fn.name)+generics;
-    (entry.after?after:lines).push(...before,head+"("+argumentsText(plan,text)+") "+body(plan,inside),"");
+    const result=plan.result.name==="()"?"":": "+text(plan.result);
+    (entry.after?after:lines).push(...before,head+"("+argumentsText(plan,text)+")"+result+" "+body(plan,inside),"");
   }
 
   const implemented=text(base);
@@ -109,6 +127,8 @@ function translate(p:Module,ctx:RecordIndex){
   for(const values of p.unit.docs.values())lines.push(...values);
   for(const [k,values] of p.impl.docs)if(k<=bounds.end)lines.push(...values);
   lines.push((p.unit.d.vis?"export ":"")+"class "+name+generics+" extends "+implemented+" {");
+  const ctor=state.constructorText();
+  if(ctor)lines.push(indent(ctor),"");
   let offset=bounds.end+1;
   const local=new Map(vars);
   local.set("Self",ty("Self"));
@@ -120,6 +140,7 @@ function translate(p:Module,ctx:RecordIndex){
     const current=signature(scope,fn,local);
     if(current.params.length!==parent.params.length||!equal(subst(parent.result,declared),current.result)||
        parent.params.some((t,i)=>!equal(subst(t,declared),current.params[i])))throw SyntaxError("wrong method signature "+fn.name);
+    if(fn.params.some(p=>state.constants.has(p.name)))throw SyntaxError("ambiguous method parameter");
     const plan={...current,vars,bounds:implBounds};
     const {before,inside}=located(p.impl.docs,offset,fn);
     offset+=item.row.length;
@@ -129,9 +150,9 @@ function translate(p:Module,ctx:RecordIndex){
       const result=plan.result.name==="()"?"":": "+text(plan.result);
       lines.push(...before.map(indent),indent(key+"("+args+")"+result+" "+body(plan,inside)),"");
     }else{
-      if(fn.body.join(" ")!=="Self"||inside.size||fn.params.some(p=>tsName(p.name)===name))
+      if(inside.size||fn.params.some(p=>tsName(p.name)===name||state.constants.has(p.name)))
         throw SyntaxError("expected unit constructor");
-      lines.push(...before.map(indent),indent("static "+key+generics+"("+args+") {\n    return new "+name+types(names)+"();\n}"),"");
+      lines.push(...before.map(indent),indent("static "+key+generics+"("+args+") {\n    return new "+name+types(names)+"("+state.initializer(plan)+");\n}"),"");
     }
     methods.add(fn.name);
   }
@@ -150,9 +171,9 @@ function translate(p:Module,ctx:RecordIndex){
   return ts;
 }
 
-export function receiverModule(tokens:Row,index:()=>RecordIndex){
+export function receiverModule(tokens:Row,index:()=>RecordIndex,checked=true){
   if(!tokens.includes("struct")||!tokens.includes("impl")||!tokens.includes("for")||
      !tokens.includes("where")||!tokens.includes("self"))return;
   const p=parse(tokens);
-  if(p)return translate(p,index());
+  if(p)return translate(p,index(),checked);
 }

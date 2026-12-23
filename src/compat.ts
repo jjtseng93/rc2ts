@@ -799,3 +799,15 @@ export class ArrayVec<T,const N extends number>{
   }
   as_slice():readonly T[]{return this.items;}
 }
+
+// Borrowed scalar storage. Keep the checked u32 width on every write.
+export class MutU32 {
+  #value:u32;
+  constructor(value:u32,private readonly checked=true){this.#value=u32(value);}
+  get v(){return this.#value;}
+  set v(next:u32){this.#value=this.checked?u32(next):next>>>0;}
+  is_multiple_of(rhs:u32){
+    const n=u32(rhs);
+    return n===0?this.#value===0:this.#value%n===0;
+  }
+}

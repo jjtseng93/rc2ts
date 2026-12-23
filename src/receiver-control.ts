@@ -1,0 +1,61 @@
+import type {Calls} from "./receiver-calls";
+import {groupEnd} from "./rust";
+import {ty,type Type} from "./receiver-types";
+import type {Row} from "./item-syntax";
+import {mutableWord} from "./receiver-state";
+
+export function conditional(c:Calls,row:Row,expected?:Type){
+  const open=row.indexOf("{"),next=groupEnd(row,open);
+  if(open<2||row[next]!=="else"||row[next+1]!=="{"||groupEnd(row,next+1)!==row.length)
+    throw SyntaxError("expected two scalar branches");
+  const predicate=c.expr(row.slice(1,open));
+  c.match(predicate.type,ty("bool"));
+  const yes=row.slice(open+1,next-1),no=row.slice(next+2,-1);
+  // An unsuffixed literal obtains its width from the opposite branch.
+  // Type inference must not change runtime order or evaluate both values.
+  const lastFirst=!expected&&(yes[0]==="if"||/^\d/.test(yes[0]));
+  const a=c.expr(lastFirst?no:yes,expected),type=expected??a.type;
+  c.match(a.type,type);
+  const b=c.expr(lastFirst?yes:no,type);
+  c.match(b.type,type);
+  if(type.borrow||!c.copy(type))throw SyntaxError("unsupported branch result");
+  const [left,right]=lastFirst?[b,a]:[a,b];
+  return {type,text:"("+predicate.text+" ? "+left.text+" : "+right.text+")"};
+}
+
+export function ifEnd(row:Row,at:number){
+  for(;;){
+    const start=row.indexOf("{",at+1);
+    if(start<0)throw SyntaxError("expected condition");
+    const end=groupEnd(row,start);
+    if(row[end]!=="else")return end;
+    if(row[end+1]==="if"){at=end+1;continue;}
+    return groupEnd(row,end+1);
+  }
+}
+export function statementEnd(row:Row,i:number){
+  for(;i<row.length;i++){
+    if(["{","(","["].includes(row[i]))i=groupEnd(row,i)-1;
+    else if(row[i]===";")return i;
+  }
+  return -1;
+}
+
+export function scalarAccess(c:Calls,row:Row){
+  const local=c.locals.get(row[0]==="*"?row[1]:row[0]);
+  if(!local||!mutableWord(local.type))return;
+  if(row.length===2&&row[0]==="*")return {text:local.text+".v",type:ty("u32")};
+  if(row[1]==="."&&row[2]==="is_multiple_of"&&row[3]==="("&&groupEnd(row,3)===row.length){
+    const rhs=c.expr(row.slice(4,-1),ty("u32"));
+    c.match(rhs.type,ty("u32"));
+    return {text:local.text+".is_multiple_of("+rhs.text+")",type:ty("bool")};
+  }
+}
+export function writeScalar(c:Calls,row:Row){
+  const place=scalarAccess(c,row.slice(0,2));
+  const i=row[2]==="+"||row[2]==="-"?3:2;
+  if(!place||row[i]!=="=")throw SyntaxError("expected a mutable scalar");
+  const value=c.expr(row.slice(i+1),place.type);
+  c.match(value.type,place.type);
+  return place.text+" "+row.slice(2,i+1).join("")+" "+value.text+";";
+}

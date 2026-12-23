@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 508／2,277 檔通過，其中 507 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 509／2,277 檔通過，其中 508 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 508 份（22.31%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 458 份包含 `rustc_target` 416 份、`rustc_codegen_gcc` 12 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 4 份、`rustc_feature` 3 份、`rustc_data_structures` 3 份、`rustc_mir_transform` 2 份、`rustc_attr_parsing` 2 份、`rustc_interface` 1 份、`rustc_span` 1 份、`rustc_incremental` 1 份、`rustc_attr_ir` 1 份、`rustc_next_trait_solver` 1 份、`rustc_structures` 1 份、`rustc_codegen_ssa` 1 份、`rustc_macros` 1 份、`rustc_driver_impl` 1 份、`rustc_error_codes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 509 份（22.35%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 459 份包含 `rustc_target` 417 份、`rustc_codegen_gcc` 12 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_attr_parsing` 2 份、`rustc_macros` 1 份、`rustc_span` 1 份、`rustc_codegen_ssa` 1 份、`rustc_error_codes` 1 份、`rustc_structures` 1 份、`rustc_incremental` 1 份、`rustc_next_trait_solver` 1 份、`rustc_attr_ir` 1 份、`rustc_interface` 1 份、`rustc_driver_impl` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4659,6 +4659,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 列舉格式化、字串解析與完整模組型別連結 | 1 | 506 |
 | 依公開再匯出追蹤星號匯入的關聯常數 | 1 | 507 |
 | 整數範圍比對、借用欄位與轉換目標 | 1 | 508 |
+| 可變純量欄位、共用狀態與條件運算式 | 1 | 509 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6235,3 +6236,9 @@ ARM64 和 x64 目標各通過 506 份整檔，無舊檔退出。Native AOT 整�
 `rustc_target/src/callconv/bpf.rs` 的整數比對先取值一次，依來源順序判斷區間、聯集和預設分支。保留 `CastTarget.from(Uniform.new(Reg.i64(), Size.from_bytes(16n)))` 的巢狀呼叫。輸入欄位的可變借用須符合提供端，轉換建構器從原始型別及 `From` 實作導出。標準集合相容層的 `ArrayVec` 會檢查容量。
 
 整檔原始分 61.78%，四份共用投影分別達標。ARM64 和 x64 目標各有 508 份整檔通過，無建置失敗或 AOT causes。實際呼叫涵蓋 144 組輸入和 `u64::MAX`。額外探測中讀取 `Reg.i16().size.bits()` 曾觸發 Bun 的兩項回退，容量與元素順序測試改用物件身分比對。程式實際使用的 `Reg.i64()` 仍直接驗證位數。
+
+### 可變純量借用與跨呼叫的狀態
+
+`rustc_target/src/callconv/hexagon.rs` 的 `&mut self.regs_left` 會交給多個輔助函式。如果直接傳入 JS 數字，後續引數無法觀察前面的扣減。現在在建立物件時為每份可變 `u32` 欄位配置獨立儲存，借用沿用同一份，解參照的讀寫對應 `.v`。檢查模式會驗證寬度，關閉檢查時的加減按 32 位元回繞。巢狀 `if` 運算式依兩支的型別推導整數寬度，只求值選中的一支。
+
+這份整檔達 63.48%。兩個目標各有 509 份整檔通過，無建置失敗或 AOT causes。真實呼叫測試檢查隱藏回傳指標、成對暫存器對齊、暫存器耗盡、堆疊自然對齊與新物件的狀態。適用範圍限於已核對的欄位和輔助函式簽名。

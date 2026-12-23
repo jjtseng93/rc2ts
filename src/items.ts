@@ -195,7 +195,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(values)return values;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
     if(visitor)return visitor;
-    const methods=receiverModule(tokens,resolveUse.recordIndex);
+    const methods=receiverModule(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions"));
     if(methods)return methods;
     const matches=payloadMatches(tokens,resolveUse.recordIndex);
     if(matches)return matches;

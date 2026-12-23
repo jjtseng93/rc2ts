@@ -1390,3 +1390,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 檢查區間和轉換建構器
 
 執行 `bun test tests/payload-receivers.test.ts tests/records-receivers.test.ts tests/records-conversions.test.ts`。對照 Rust 的範圍端點，保留小於與小於等於的差異。除了單獨檢查模組，也要跑 `tests/payload-receivers-aot.ts`，檢查函式回傳值、`FnAbi` 欄位、陣列容量和實際位寬。
+
+### 驗證有狀態的呼叫慣例
+
+執行 `bun test tests/records-state.test.ts`。`tests/records-state-aot.ts` 透過提供端的呼叫紀錄觀察是否改走堆疊。保留連續呼叫、重新建立物件、零除數的倍數判定及最大無號值。共用 `MutU32` 的變更還要比較開啟和關閉溢位檢查時的結果。
