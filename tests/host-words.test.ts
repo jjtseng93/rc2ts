@@ -8,10 +8,13 @@ import {similarity} from "../src/similarity";
 import {translate} from "../src/translate";
 import {wordProgram} from "../src/host-word-program";
 import {AtomicI8,AtomicU32,AtomicUsize,NonZero,SeqCst,isize,transmute} from "../src/host-words";
+import {box,f32,f64,floatCast} from "../src/host-floats";
+import {i16,i64,u64,i128,u128} from "../src/host-words";
 import {buildProbe} from "./native-audit";
 
 const upstream=(file:string)=>readFileSync(join(import.meta.dir,"../compiler/rustc_codegen_gcc/tests/run",file+".rs"),"utf8");
 const atomic=upstream("atomic_extremum"),shift=upstream("transmuted_unsigned_shift"),pointer=upstream("ptr_to_int_div");
+const floats=upstream("float");
 const aliases=`use core::hint::black_box as opaque;
 use std::sync::atomic::{AtomicU16 as Store, AtomicU32 as Wide, Ordering::SeqCst as Order};
 
@@ -39,7 +42,7 @@ async function program(dir:string,source:string,arch:string){
   return {file,out,index,cfg,target,resolver};
 }
 
-for(const [name,rs] of [["atomics",atomic],["integer widths",shift],["address bits",pointer],["aliases",aliases]]){
+for(const [name,rs] of [["atomics",atomic],["integer widths",shift],["address bits",pointer],["aliases",aliases],["float casts",floats]]){
   test("integer operations preserve Rust values and calls in JIT and AOT, "+name,async()=>{
     const dir=mkdtempSync(join(tmpdir(),"rc2ts-words-"));
     try{
@@ -60,6 +63,12 @@ for(const [name,rs] of [["atomics",atomic],["integer widths",shift],["address bi
           expect(ts).toContain("0x8000_0000_0000_0000_0000_0000_0000_0001n");
         }
         if(rs===pointer)expect(ts).toContain("transmute<$const<void>, isize>(pointer, isize)");
+        if(rs===floats){
+          expect(ts).toContain("box as black_box");
+          expect(ts).toContain("black_box(Math.fround(0.0)).as(i32)");
+          expect(ts).toContain("black_box(f64.NAN).as(i64)");
+          expect(ts.match(/\$expr\(\)/g)).toHaveLength(2);
+        }
         if(rs===aliases){
           expect(ts).toContain("AtomicU16 as Store");
           expect(ts).toContain("SeqCst as Order");
@@ -100,6 +109,14 @@ test("numeric macros reject unsupported, mistyped and shadowed operands",async()
       pointer.replace("*const ();","*mut ();"),
       pointer.replace("black_box(2)","black_box(0)"),
       pointer+"fn extra() {}",
+      floats.replace("::hint::black_box","::hint::another"),
+      floats.replace("0.0f32","some_call()"),
+      floats.replace("0.0f32","0.1f32"),
+      floats.replace("0.0f32","0.0"),
+      floats.replace("as i32","as u32"),
+      floats.replace("f32::NAN","f32::UNSUPPORTED"),
+      floats.replace("black_box;","black_box as Math;").replaceAll("black_box(","Math("),
+      floats.replace("const EXPECTED","const check"),
     ]){
       const {cfg,resolver}=await program(dir,rs,"arm64");
       const tokens=configuredItems(rustTokens(rs),cfg).tokens;
@@ -126,6 +143,7 @@ test("numeric assertions and Option unwrap still fail in the translated program"
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-word-runtime-"));
   try{
     for(const [rs,diagnostic] of [
+      [floats.replace("assert_eq!($expr, EXPECTED);","assert_eq!($expr, EXPECTED); assert_eq!(EXPECTED, 1);"),"assertion failed"],
       [aliases.replace("counter.load(Order), 7","counter.load(Order), 8"),"assertion failed"],
       [shift.replace("0x82, 4","0x00, 4"),"called Option::unwrap()"],
     ]){
@@ -144,3 +162,22 @@ test("numeric assertions and Option unwrap still fail in the translated program"
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);
+
+test("float casts saturate at exact integer bounds and truncate towards zero",()=>{
+  expect(f32.MAX).toBe(Math.fround(3.4028234663852886e38));
+  expect(f32.MIN).toBe(-f32.MAX);
+  for(const word of [i16,i64,u64,i128,u128]){
+    expect(floatCast(f32.NAN,word)).toBe(0n);
+    expect(floatCast(f64.INFINITY,word)).toBe(word.MAX);
+    expect(floatCast(f64.NEG_INFINITY,word)).toBe(word.MIN);
+    expect(floatCast(f64.MAX,word)).toBe(word.MAX);
+    expect(floatCast(f64.MIN,word)).toBe(word.MIN);
+    expect(floatCast(-15.99,word)).toBe(word.signed?-15n:0n);
+    expect(floatCast(15.99,word)).toBe(15n);
+  }
+  expect(floatCast(2**64,u64)).toBe((1n<<64n)-1n);
+  expect(floatCast(f32.MAX,u128)).toBe((1n<<128n)-(1n<<104n));
+  const read=box(-32768.75).as(i16);
+  expect(read()).toBe(-32768n);
+  expect(read()).toBe(-32768n);
+});

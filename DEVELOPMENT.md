@@ -1466,3 +1466,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 內嵌旗標
 
 `bun test tests/payload-bitflags.test.ts` 由相依套件的巨集與別名重建遮罩，測試模組內遮蔽、錯誤位寬、非法常數和無法確認的寫入。`tests/payload-flag-rules.ts` 提供可在無本機套件快取時使用的測試來源。
+
+### 浮點轉型與巨集求值
+
+`tests/host-words.test.ts` 直接驗證浮點轉型的已知答案，並在 JIT 及 Native AOT 執行原始與故意觸發斷言的巨集。比對 NaN、正負無限、窄整數截斷及 64、128 位的上下限時，勿只用同一個轉型函式產生預期值和實際值。

@@ -49,10 +49,11 @@ function external(scope:RecordScope,path:Row){
 
 // A std reexport may resolve to a core definition when the library
 // source tree is available. Require the use and its alias to agree.
-function imported(scope:RecordScope,u:Use){
+function imported(scope:RecordScope,u:Use,local:boolean){
   if(u.vis||u.glob||u.selfImport||u.extern)throw SyntaxError("expected named value import");
   const path=external(scope,u.path);
-  if(!path||external(scope,[u.local])!==path)throw SyntaxError("unverified numeric import "+u.local);
+  if(!path||(local?scope.find([u.local])||["std","core"].includes(u.local):external(scope,[u.local])!==path))
+    throw SyntaxError("unverified numeric import "+u.local);
   const native=path.replace(/^(?:std|core)::/,"");
   if(native===path)throw SyntaxError("nonstandard numeric import");
   if(native==="hint::black_box")return "black_box";
@@ -67,9 +68,9 @@ function imported(scope:RecordScope,u:Use){
 export class WordBindings {
   readonly imports=new Map<string,string>();
   readonly used=new Set<string>();
-  readonly reserved=new Set<string>(["main"]);
-  constructor(readonly scope:RecordScope,readonly cfg:ReadonlySet<string>,uses:Use[]){
-    for(const u of uses)this.bind(imported(scope,u),typeName(u.local));
+  readonly reserved=new Set<string>(["main","Math"]);
+  constructor(readonly scope:RecordScope,readonly cfg:ReadonlySet<string>,uses:Use[],local=false){
+    for(const u of uses)this.bind(imported(scope,u,local),typeName(u.local));
     if(!cfg.has("target_pointer_width=64"))throw SyntaxError("unsupported pointer width");
   }
   private bind(id:string,key:string){
@@ -86,6 +87,33 @@ export class WordBindings {
   primitive(key:string){
     if(!integer.test(key)||!this.scope.primitive(key))throw SyntaxError("expected an integer type "+key);
     return this.use(key);
+  }
+  // A block macro may read its expr parameter more than once. A float
+  // cast is an expression thunk, not a precomputed integer argument.
+  deferred(row:Row){
+    const key=row[0],id=this.imports.get(key);
+    if((id!=="black_box"&&id!=="box")||row[1]!=="("||groupEnd(row,1)!==row.length-2||row.at(-2)!=="as")
+      throw SyntaxError("unsupported deferred numeric expression");
+    if(id==="black_box"&&this.used.has(key))throw SyntaxError("mixed eager and deferred intrinsic");
+    const target=this.primitive(row.at(-1)!),args=row.slice(2,-3);
+    let value:string;
+    const f=(name:string)=>{
+      if(!/^f(32|64)$/.test(name)||!this.scope.primitive(name))throw SyntaxError("expected primitive float");
+      return name;
+    };
+    if(args.length===3&&args[1]==="::"&&["MIN","MAX","NAN","INFINITY","NEG_INFINITY"].includes(args[2])){
+      value=this.use(f(args[0]))+"."+args[2];
+    }else{
+      const neg=args[0]==="-",literal=args.at(-1)?.match(/^(0|[1-9]\d*)(\.\d+)?(f32|f64)$/);
+      if(!literal||args.length!==1+Number(neg))throw SyntaxError("expected a typed float literal");
+      const type=f(literal[3]),text=(neg?"-":"")+literal[1]+(literal[2]??"");
+      // Avoid double rounding of a long decimal through a JS Number.
+      if(type==="f32"&&Math.fround(Number(text))!==Number(text)||!Number.isFinite(Number(text)))
+        throw SyntaxError("unsupported rounded float literal");
+      value=type==="f32"?"Math.fround("+text+")":text;
+    }
+    this.imports.set(key,"box");
+    return {type:target,code:this.use("box",key)+"("+value+").as("+target+")"};
   }
   argument(key:string):Term{
     const id=this.imports.get(key);
@@ -204,6 +232,17 @@ export class WordBody {
     return this.operation(row,unsafe,expected);
   }
   statement(row:Row){
+    if(row[0]==="const"&&row[2]===":"&&row[4]==="="){
+      const key=typeName(row[1]);
+      if(this.locals.has(key)||this.env.imports.has(key)||this.env.reserved.has(key))
+        throw SyntaxError("shadowed numeric constant");
+      const target=this.descriptor(row[3]),rhs=row.slice(5);
+      if(!wordLiteral(rhs)&&(rhs.length!==1||!rhs[0].startsWith("$")))
+        throw SyntaxError("unverified constant expression");
+      const value=width(this.expr(rhs,false,target),target.type);
+      this.locals.set(key,{...value,code:key});
+      return "const "+key+" = "+target.code+".check("+value.code+");";
+    }
     if(row[0]==="let"){
       const name=typeName(row[1]),eq=row.indexOf("=");
       if(eq!==2&&(eq!==4||row[2]!==":")||this.locals.has(name)||this.env.imports.has(name)||this.env.reserved.has(name))

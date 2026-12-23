@@ -8001,6 +8001,7 @@
       "./rustc_codegen_cranelift/scripts/rustc-clif.ts",
       "./rustc_codegen_cranelift/scripts/rustdoc-clif.ts",
       "./rustc_codegen_gcc/tests/run/atomic_extremum.ts",
+      "./rustc_codegen_gcc/tests/run/float.ts",
       "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts"
     ],

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 528／2,277 檔通過，其中 527 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 529／2,277 檔通過，其中 528 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 528 份（23.19%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 478 份包含 `rustc_target` 421 份、`rustc_codegen_gcc` 19 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_attr_parsing` 2 份、`rustc_mir_transform` 2 份、`rustc_attr_ir` 2 份、`rustc_structures` 1 份、`rustc_driver_impl` 1 份、`rustc_interface` 1 份、`rustc_pattern_analysis` 1 份、`rustc_codegen_ssa` 1 份、`rustc_error_codes` 1 份、`rustc_macros` 1 份、`rustc_span` 1 份、`rustc_incremental` 1 份、`rustc_next_trait_solver` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 529 份（23.23%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 479 份包含 `rustc_target` 421 份、`rustc_codegen_gcc` 20 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_attr_parsing` 2 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_structures` 1 份、`rustc_span` 1 份、`rustc_pattern_analysis` 1 份、`rustc_macros` 1 份、`rustc_error_codes` 1 份、`rustc_driver_impl` 1 份、`rustc_codegen_ssa` 1 份、`rustc_lint_defs` 1 份、`rustc_next_trait_solver` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4673,6 +4673,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 泛型資料、限定關聯型別與具名變體 | 3 | 525 |
 | 遞迴欄位巡訪、關聯常數與呼叫慣例 | 1 | 526 |
 | 整數內建函式、巨集提前回傳與寬整數 match | 2 | 528 |
+| 區塊巨集中的浮點轉整數與重複求值 | 1 | 529 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6363,3 +6364,9 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 ### 內嵌模組的 bitflags 寫入
 
 `bitflags!` 的 `impl` 形式可在內嵌模組中核對來源套件及原始巨集。先確認沒有被同名定義遮蔽，再核對 `from_bits_retain`、儲存寬度和原始二進位常數。一般的按位或運算無法證明 `|=` 會修改原值，需要另核對 `BitOrAssign::bitor_assign` 及 `insert` 方法的寫入。這一批提供後續翻譯所需的資訊，沒有新整檔，ARM64 重譯後 528 份及原始分數皆不變。
+
+### 函式內匯入及浮點轉整數
+
+函式內具名 `use` 先查證來源與遮蔽。巨集的 `expr` 參數可以在兩處各自求值，`black_box` 仍作用在浮點值上。`f32`、`f64` 常數用凍結物件，明確的單精度字面值用 `Math.fround`。轉整數時朝零截斷、NaN 對應零、超出範圍飽和，最後以 `BigInt` 比對完整整數邊界。單精度字面值若需額外捨入，暫停該項翻譯。現階段只接受可確認的純常數運算，巨集內的 `const` 對應區域常數，未實作通用 Rust 編譯期求值器。
+
+`rustc_codegen_gcc/tests/run/float.rs` 原始相似度 60.53%。兩個目標設定均 529 份通過，建置失敗和 causes 都是 0。

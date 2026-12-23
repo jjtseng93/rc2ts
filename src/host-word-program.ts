@@ -34,8 +34,8 @@ function block(row:Row,body:WordBody,macros?:Map<string,BlockMacro>){
 }
 
 // A single block arm over type names and simple integer literals can
-// become one TS function. Restrict expr captures to literals so repeated
-// references, skipped operands and changes of evaluation order stay pure.
+// become one TS function. An expr is a pure literal or a thunk whose
+// intrinsic and cast are evaluated on each reference in the macro body.
 export class BlockTemplate {
   readonly formals=new Map<string,string>();
   readonly body:Row=[];
@@ -81,8 +81,15 @@ class BlockMacro extends BlockTemplate {
       const row=params[values.length];
       const arg=part==="expr"||part==="literal"?wordLiteral(row):
         row.length===1?env.argument(row[0]):undefined;
-      if(!arg||part==="ty"&&arg.kind!=="word")throw SyntaxError("incompatible macro argument");
       const id="$"+key;
+      if(!arg&&part==="expr"){
+        const deferred=env.deferred(row);
+        locals.set(id,{kind:"integer",type:deferred.type,code:id+"()"});
+        signature.push(id+": "+env.use("Expr"));
+        values.push(deferred.code);
+        continue;
+      }
+      if(!arg||part==="ty"&&arg.kind!=="word")throw SyntaxError("incompatible macro argument");
       locals.set(id,{...arg,code:id});
       signature.push(id+": "+(arg.kind==="integer"?"bigint":env.use(arg.kind==="atomic"?"Atomic":"Word")));
       values.push(arg.code);
@@ -101,8 +108,22 @@ function render(tokens:Row,index:RecordIndex,cfg:ReadonlySet<string>){
     if(tokens[i]!=="use")break;
     i=readDirective(tokens,i,d);
   }
+  // A leading use in a single standalone function has a lexical alias
+  // only in that body. Verify the canonical source before hoisting it.
+  const local=!d.uses.length&&tokens.slice(i,i+5).join(" ")==="fn main ( ) {";
+  let end=0;
+  if(local){
+    end=groupEnd(tokens,i+4);
+    if(tokens.slice(end).some(t=>!t.startsWith("//")))return;
+    i+=5;
+    while(i<end){
+      if(tokens[i].startsWith("//")){header.push(tokens[i++]);continue;}
+      if(tokens[i]!=="use")break;
+      i=readDirective(tokens,i,d);
+    }
+  }
   if(!d.uses.length)return;
-  const env=new WordBindings(index.scope,cfg,d.uses),macros=new Map<string,BlockMacro>();
+  const env=new WordBindings(index.scope,cfg,d.uses,local),macros=new Map<string,BlockMacro>();
   const output:(string|BlockMacro)[]=[];
   while(i<tokens.length){
     if(tokens[i].startsWith("//")){output.push(tokens[i++]);continue;}
@@ -116,18 +137,22 @@ function render(tokens:Row,index:RecordIndex,cfg:ReadonlySet<string>){
     output.push(macro,"");
     i=end;
   }
-  if(tokens.slice(i,i+5).join(" ")!=="fn main ( ) {")return;
-  const end=groupEnd(tokens,i+4);
-  if(tokens.slice(end).some(t=>!t.startsWith("//")))return;
-  output.push("function main() "+block(tokens.slice(i+5,end-1),new WordBody(env),macros));
-  output.push(...tokens.slice(end),"","main();");
+  if(!local){
+    if(tokens.slice(i,i+5).join(" ")!=="fn main ( ) {")return;
+    end=groupEnd(tokens,i+4);
+    if(tokens.slice(end).some(t=>!t.startsWith("//")))return;
+    i+=5;
+  }
+  const body=block(tokens.slice(i,end-1),new WordBody(env),macros);
   if(env.imports.size!==env.used.size||[...macros.values()].some(m=>!m.code))return;
   const names=[...env.imports].map(([key,id])=>{
-    const kind=["Word","Atomic","$const"].includes(id)?"type ":"";
+    const kind=["Word","Atomic","$const","Expr"].includes(id)?"type ":"";
     return kind+id+(id===key?"":" as "+key);
   });
   const imports='import { '+names.join(", ")+' } from "@rc2ts/host";';
-  return [...header,imports,"",...output.map(t=>typeof t==="string"?t:t.code!),""].join("\n");
+  const defs=output.map(t=>typeof t==="string"?t:t.code!);
+  const fn="function main() "+(local&&defs.length?"{\n"+indent(defs.join("\n").trimEnd())+"\n\n"+body.slice(2):body);
+  return [...header,imports,"",...(local?[]:defs),fn,...tokens.slice(end),"","main();",""].join("\n");
 }
 
 export function wordProgram(tokens:Row,index:()=>RecordIndex,cfg:ReadonlySet<string>){
