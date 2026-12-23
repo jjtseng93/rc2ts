@@ -1,3 +1,4 @@
+import {CountIntrinsics} from "./host-word-control";
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {attributes,type RecordBinding,type RecordScope} from "./record-index";
@@ -66,8 +67,9 @@ export class CEntry {
   private module?:string;
   private intrinsicModule?:string;
   private readonly types=new Set<string>(["u8"]);
+  readonly wide=new Set<string>();
   constructor(readonly g:Groups,private scope:RecordScope,private compat:string,
-              private identifiers:ReadonlySet<string>){}
+              private identifiers:ReadonlySet<string>,readonly counts:CountIntrinsics){}
   private local(name:string){
     const taken=name!=="match"&&this.identifiers.has(name)||this.identifiers.has("r#"+name);
     return taken?"$"+name:name;
@@ -167,32 +169,34 @@ export class CEntry {
     return id+".printf("+[ptr,...values.map(render)].join(", ")+")";
   }
   imports(numbers:ReadonlySet<string>){
-    const module=this.module??this.local("libc");
-    const names=[this.binding("libc",module)];
+    const entry=this.module?this.binding("libc",this.module):this.binding("start");
+    const names=[entry,...this.counts.imports()];
     const intrinsic=this.intrinsicModule;
-    if(intrinsic===module)throw SyntaxError("conflicting host modules");
+    if(intrinsic&&intrinsic===this.module)throw SyntaxError("conflicting host modules");
     if(intrinsic)names.push(this.binding("intrinsics",intrinsic));
     if(this.bytes)names.push(this.binding("b"));
     if(this.matching)names.push(this.binding("match"));
     if(this.cast)names.push(this.binding("cast"));
     if(this.indexing)names.push(this.binding("index"));
     if(this.addresses)names.push("$mut");
+    if(this.counts.counters.size)this.types.add("u32");
     for(const name of numbers)this.types.add(name);
     for(const name of this.types){
       if(!this.scope.primitive(name))throw SyntaxError("shadowed type "+name);
       if(name!=="str"&&!/^[iu](?:8|16|32|size)$/.test(name))throw SyntaxError("unsupported C integer width "+name);
     }
-    names.push("$const",...this.types);
-    return "import { "+names.join(", ")+" } from "+JSON.stringify(this.compat)+";";
+    for(const name of this.wide)if(!this.scope.primitive(name))throw SyntaxError("shadowed type "+name);
+    names.push("$const",...this.types,...this.wide);
+    return "import { "+names.join(", ")+" } from "+JSON.stringify(this.compat)+";"+this.counts.exports();
   }
-  start(){return (this.module??this.local("libc"))+".start(main);";}
+  start(){return (this.module?this.module+".start":this.local("start"))+"(main);";}
 }
 
 // Remove only a verified entry ABI. The regular function and statement
 // readers still own the Rust body and every helper in the compilation unit.
 export function cEntry(tokens:Row,resolve:ResolveUse){
   if(!resolve.binaryRoot||!resolve.recordIndex||!resolve.cRuntimePath||!tokens.includes("no_main"))return;
-  const scope=resolve.recordIndex().scope;
+  const scope=resolve.recordIndex().scope,counts=new CountIntrinsics(scope);
   const items:Row=[],directives:Directives={uses:[],modules:[]};
   let noMain=false,entry=false;
   for(let i=0;i<tokens.length;){
@@ -209,6 +213,13 @@ export function cEntry(tokens:Row,resolve:ResolveUse){
     if(n>i){i=n;continue;}
     const {attrs,end}=attributes(tokens,i),access=visibility(tokens,end);
     let at=access.end;
+    if(tokens[at]==="const"&&tokens[at+1]==="fn"&&attrs.some(a=>a[0]==="rustc_intrinsic")){
+      const next=itemEnd(tokens,at+1);
+      counts.declare(tokens.slice(i,next));
+      items.push(attributeComment(tokens.slice(i,end)));
+      i=next;
+      continue;
+    }
     if(tokens[at]==="extern"){
       if(!noMain||tokens[at+1]!=='"C"'||tokens[at+2]!=="fn"||
          attrs.length!==1||!["no_mangle","unsafe(no_mangle)"].includes(attrs[0].join("")))return;
@@ -241,9 +252,10 @@ export function cEntry(tokens:Row,resolve:ResolveUse){
   }
   if(!entry||directives.modules.length)return;
   for(const use of directives.uses){
+    if(!use.vis&&counts.bind(use))continue;
     if(use.vis||scope.find(use.path)?.kind!=="mod")throw SyntaxError("unverified C import "+use.path.join("::"));
   }
   const g=new Groups("");
   g.regroup(items);
-  return new CEntry(g,scope,resolve.cRuntimePath,new Set(items));
+  return new CEntry(g,scope,resolve.cRuntimePath,new Set(items),counts);
 }

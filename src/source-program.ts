@@ -1,3 +1,4 @@
+import {wideMatches} from "./host-wide-match";
 import {parameter} from "./item-syntax";
 import {recordInitializer,updateLiteral} from "./record-syntax";
 import {Groups,boundary,split} from "./source-groups";
@@ -580,6 +581,12 @@ export class SourceProgram extends SourceItems{
     const gen=this.generics(item);
     const start=(method?"":"function ")+item.name+gen+"("+params.join(", ")+")"+result;
     if(signature)return start+";";
+    if(this.host&&!method&&!gen&&!prefix.length&&result===": i32"){
+      const host=this.host,reserved=new Set(scope.vars.keys());
+      const body=item.body.includes("macro_rules")?host.counts.control(this.g.flat(item.body),reserved):
+        wideMatches(this.g,item.body,reserved,host.wide,host.counts);
+      if(body)return start+" "+body;
+    }
     if(gen&&item.result.length&&!item.body.includes(";")){
       // Bun's stdin loader accepts JSX. A trailing comma disambiguates an
       // unconstrained type parameter from an opening tag.

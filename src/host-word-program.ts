@@ -36,9 +36,9 @@ function block(row:Row,body:WordBody,macros?:Map<string,BlockMacro>){
 // A single block arm over type names and simple integer literals can
 // become one TS function. Restrict expr captures to literals so repeated
 // references, skipped operands and changes of evaluation order stay pure.
-class BlockMacro {
-  private readonly formals=new Map<string,string>();
-  private readonly body:Row=[];
+export class BlockTemplate {
+  readonly formals=new Map<string,string>();
+  readonly body:Row=[];
   private readonly rule:Rule;
   code?:string;
   constructor(readonly name:string,tokens:Row){
@@ -62,11 +62,21 @@ class BlockMacro {
       this.body.push("$"+key);
     }
   }
-  call(env:WordBindings,args:Row){
+  match(args:Row){
     const params=parts(args,true);
     if(params.length!==this.formals.size||!expandImports([this.rule],args))
       throw SyntaxError("macro arguments do not match");
-    const locals=new Map<string,Term>(),signature:Row=[],values:Row=[];
+    return params;
+  }
+  render(code:string){
+    if(this.code&&this.code!==code)throw SyntaxError("different numeric macro bodies");
+    this.code=code;
+  }
+}
+
+class BlockMacro extends BlockTemplate {
+  call(env:WordBindings,args:Row){
+    const params=this.match(args),locals=new Map<string,Term>(),signature:Row=[],values:Row=[];
     for(const [key,part] of this.formals){
       const row=params[values.length];
       const arg=part==="expr"||part==="literal"?wordLiteral(row):
@@ -78,8 +88,7 @@ class BlockMacro {
       values.push(arg.code);
     }
     const code="function "+this.name+"("+signature.join(", ")+") "+block(this.body,new WordBody(env,locals));
-    if(this.code&&this.code!==code)throw SyntaxError("different numeric macro bodies");
-    this.code=code;
+    this.render(code);
     return this.name+"("+values.join(", ")+");";
   }
 }

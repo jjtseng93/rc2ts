@@ -8016,13 +8016,15 @@
       "./rustc_codegen_gcc/tests/run/closure.ts",
       "./rustc_codegen_gcc/tests/run/condition.ts",
       "./rustc_codegen_gcc/tests/run/fun_ptr.ts",
+      "./rustc_codegen_gcc/tests/run/int_intrinsics.ts",
       "./rustc_codegen_gcc/tests/run/mut_ref.ts",
       "./rustc_codegen_gcc/tests/run/operations.ts",
       "./rustc_codegen_gcc/tests/run/ptr_cast.ts",
       "./rustc_codegen_gcc/tests/run/return-tuple.ts",
       "./rustc_codegen_gcc/tests/run/static.ts",
       "./rustc_codegen_gcc/tests/run/static_alloc_shapes.ts",
-      "./rustc_codegen_gcc/tests/run/structs.ts"
+      "./rustc_codegen_gcc/tests/run/structs.ts",
+      "./rustc_codegen_gcc/tests/run/switchint_128bit.ts"
     ]
   }
 }

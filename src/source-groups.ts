@@ -67,7 +67,7 @@ export class Groups {
   // Apply the same cfg pass as the module reader without turning tokens
   // back into source text. Re-lexing spaced tokens would lose adjacency
   // in compound operators and could change the spelling of literals.
-  flat(){
+  flat(items=this.root){
     const out:string[]=[];
     const walk=(list:string[])=>{
       for(const t of list){
@@ -78,7 +78,7 @@ export class Groups {
         out.push(t[0]==="("?")":t[0]==="["?"]":"}");
       }
     };
-    walk(this.root);
+    walk(items);
     return out;
   }
   regroup(tokens:string[]){

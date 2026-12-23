@@ -1458,3 +1458,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 巢狀欄位的呼叫慣例
 
 `tests/payload-traversal.test.ts` 以 256 組輸入比較 JIT 和 Native AOT，涵蓋一至四層結構、固定及可變長向量、不合法的純量寬度、位址空間和超出安全整數的位元組數。`tests/payload-combined-aot.ts` 再把多個呼叫慣例接到同一入口，檢查共享表示是否仍為 0 causes。平行修改時，整樹驗收應從固定版本讀取翻譯器、既有 lexer 與相容層，避免各個 AOT 程序讀到不同批次的檔案。
+
+### 寬整數與內建函式
+
+`bun test tests/host-counts.test.ts tests/host-words.test.ts tests/records-c.test.ts` 比對多種位元寬度的邊界值、第一次和最後一次失敗、非區域回傳 0 與 128 位高低半部不同的分支。未使用 libc 的 C 入口可以直接具名引入 `start`，仍須驗證與其他匯入或區域名稱不衝突。

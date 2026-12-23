@@ -1,6 +1,7 @@
 // C entry points need the shared types, without loading an unrelated host
 // API or changing the hot Option match function used by the TS compiler.
-export type {u8,u16,u32,usize,i8,i16,i32,isize,str,ref,mut} from "./compat";
+export type {i128,u128} from "./abi-integer";
+export type {u8,u16,u32,u64,usize,i8,i16,i32,i64,isize,str,ref,mut} from "./compat";
 
 // Read-only byte strings and the argv vector passed to a C entry point.
 // A pointer is never exposed as a numeric JS address.
@@ -69,3 +70,6 @@ export const libc={
   },
   exit(status:number):never{return process.exit(status);}
 };
+// A C entry without libc calls only needs the start function.
+export const start=libc.start;
+export {ctlz,cttz,black_box,type BitCount} from "./host-counts";
