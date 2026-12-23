@@ -42,3 +42,24 @@ test("failed modules expose multiple item and method blockers without promoting 
     expect(existsSync(join(input,"accepted.ts"))).toBeFalse();
   }finally{rmSync(dir,{recursive:true,force:true});}
 },20_000);
+test("a second probe isolates unused names without hiding a failed full-group import",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-gap-imports-"));
+  try{
+    await Bun.write(join(dir,"Cargo.toml"),'[package]\nname="demo"\nversion="0.1.0"\nedition="2024"');
+    await Bun.write(join(dir,"src/lib.rs"),"pub mod codes; pub mod data;");
+    await Bun.write(join(dir,"src/codes.rs"),"pub enum Status { Pending, Complete, Disconnected, WrongInput }");
+    await Bun.write(join(dir,"src/data.rs"),`use crate::codes::{Status as State, Unavailable};
+      pub struct Request { pub state:State }
+      pub struct Process { pub handle:Unavailable }
+    `);
+    const r=await translationGaps(dir,"arm64");
+    const file=r.files.find(row=>row.file==="src/data.rs")!;
+    expect(file.error).toBeTruthy();
+    const [request,process]=file.items;
+    expect(request.error).toBeTruthy();
+    expect(request.focused).toEqual({error:undefined});
+    expect(process.error).toBeTruthy();
+    expect(process.focused?.error).toBeTruthy();
+    expect(r.items.imports).toEqual({compared:2,unblocked:1,regressed:0});
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},20_000);

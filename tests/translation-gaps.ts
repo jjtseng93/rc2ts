@@ -6,14 +6,14 @@ import {tmpdir} from "node:os";
 import {join,resolve,sep} from "node:path";
 import {decodeSource,translateTree,translationIndex,type TranslationResult} from "../src/main";
 import {InactiveCfgError,translateItems} from "../src/items";
-import {configuredItems,groupEnd,hostCfg,itemEnd,rustTokens} from "../src/rust";
+import {configuredItems,groupEnd,hostCfg,identifierName,itemEnd,rustTokens} from "../src/rust";
 import {attributes,declaration,type Declaration} from "../src/record-index";
 import {members} from "../src/receiver-types";
 import {readDirective,visibility,type Directives,type ResolveUse} from "../src/use";
 import {SimilarityError} from "../src/similarity";
 import {isSourceOption,sourceOptions} from "../src/source-options";
 
-type Probe={kind:string;name:string;tokens:number;error?:string;members?:Probe[];memberError?:string};
+type Probe={kind:string;name:string;tokens:number;error?:string;focused?:{error?:string};members?:Probe[];memberError?:string};
 type File={file:string;error:string;items:Probe[];scanError?:string};
 const message=(e:unknown)=>{
   if(e instanceof SimilarityError)return "similarity < 60% · "+e.unit;
@@ -33,11 +33,28 @@ function header({row,start}:Declaration){
   return {kind,name:row[i+1]??""};
 }
 
+type Imports={row:string[];bindings:Directives["uses"]};
+
+// A grouped use may mention names needed only in other declarations.
+// Compare both contexts, without changing the original translation or
+// reinterpreting public exports, raw identifiers or self imports.
+function focus(u:Imports,used:Set<string>){
+  if(u.bindings.some(b=>b.vis||b.extern||b.selfImport)||u.row.some(t=>t.startsWith("r#")))return u.row;
+  const wanted=u.bindings.filter(b=>b.glob||b.local==="_"||used.has(b.local));
+  if(wanted.length===u.bindings.length)return u.row;
+  return wanted.flatMap(b=>{
+    const path=b.path.flatMap((name,i)=>i?["::",name]:name?[name]:[]);
+    if(b.glob)path.push("::","*");
+    else if(b.local!==b.path.at(-1))path.push("as",b.local);
+    return ["use",...path,";"];
+  });
+}
+
 function inspect(source:string,resolver:ResolveUse,cfg:Set<string>){
   const enabled=configuredItems(rustTokens(source),resolver.cfg??cfg).tokens;
   const tokens=(resolver.include?.(enabled)??enabled).filter(t=>!t.startsWith("//"));
   const items:Declaration[]=[],types=new Map<string,Declaration>();
-  const uses:{row:string[];bindings:Directives["uses"]}[]=[];
+  const uses:Imports[]=[];
   for(let i=0;i<tokens.length;){
     if(tokens[i]==="#"&&tokens[i+1]==="!"){i=groupEnd(tokens,i+2);continue;}
     if(tokens[i]===";"){i++;continue;}
@@ -71,13 +88,19 @@ function inspect(source:string,resolver:ResolveUse,cfg:Set<string>){
         for(const word of dep.row){head.add(word);used.add(word);}
       }
     }
-    const imports=uses.filter(u=>u.bindings.some(b=>b.glob||used.has(b.local))).flatMap(u=>u.row);
-    const input=imports.concat(items.filter(item=>context.has(item)).flatMap(item=>item.row),body);
-    const result:Probe={kind,name,tokens:d.row.length};
-    try{
-      const ts=translateItems(input.join(" "),"@rc2ts/compat",resolver,input);
-      if(!ts.trim())result.error="empty output";
-    }catch(e){result.error=message(e);}
+    for(const word of used)if(word.startsWith("r#"))used.add(identifierName(word));
+    const selected=uses.filter(u=>u.bindings.some(b=>b.glob||b.local==="_"||used.has(b.local)));
+    const rows=items.filter(item=>context.has(item)).flatMap(item=>item.row).concat(body);
+    function trial(groups:string[][]){
+      const input=groups.flat().concat(rows);
+      try{
+        const ts=translateItems(input.join(" "),"@rc2ts/compat",resolver,input);
+        if(!ts.trim())return "empty output";
+      }catch(e){return message(e);}
+    }
+    const result:Probe={kind,name,tokens:d.row.length,error:trial(selected.map(u=>u.row))};
+    const focused=selected.map(u=>focus(u,used));
+    if(focused.some((row,i)=>row!==selected[i].row))result.focused={error:trial(focused)};
     return result;
   }
   return items.map(item=>{
@@ -88,7 +111,7 @@ function inspect(source:string,resolver:ResolveUse,cfg:Set<string>){
         p.members=Array.from(members(item.row,open),m=>{
           const body=item.row.slice(0,open+1).concat(m.row,"}");
           const part=body.length===item.row.length?p:probe(item,body);
-          return {...header(m),tokens:m.row.length,error:part.error};
+          return {...header(m),tokens:m.row.length,error:part.error,focused:part.focused};
         });
       }catch(e){p.memberError=message(e);}
     }
@@ -105,9 +128,15 @@ function reason(p:Probe){
 function summarize(files:File[],methods:boolean){
   const groups=new Map<string,{files:number;only:number;probes:number}>();
   let total=0,blocked=0,multiple=0;
+  const imports={compared:0,unblocked:0,regressed:0};
   for(const file of files){
     const selected=methods?file.items.flatMap(p=>p.members??[]):file.items;
     const failed=selected.filter(p=>p.error);
+    for(const probe of selected)if(probe.focused){
+      imports.compared++;
+      if(probe.error&&!probe.focused.error)imports.unblocked++;
+      if(!probe.error&&probe.focused.error)imports.regressed++;
+    }
     total+=selected.length;
     blocked+=failed.length;
     const keys=new Set(failed.map(reason));
@@ -122,7 +151,7 @@ function summarize(files:File[],methods:boolean){
   }
   const ranked=Array.from(groups,([error,counts])=>({error,...counts}))
     .sort((a,b)=>b.files-a.files||b.probes-a.probes||a.error.localeCompare(b.error));
-  return {total,blocked,multiple,ranked};
+  return {total,blocked,multiple,imports,ranked};
 }
 export async function translationGaps(root:string,arch:string,args:string[]=[]){
   const source=resolve(root),tmp=mkdtempSync(join(tmpdir(),"rc2ts-gaps-"));
@@ -165,8 +194,8 @@ if(import.meta.main){
   else{
     console.log(report.arch,"diagnostic only, AOT not checked",report.counts);
     for(const key of ["items","members"] as const){
-      const {total,blocked,multiple,ranked}=report[key];
-      console.log(key,{total,blocked,multiple});
+      const {total,blocked,multiple,imports,ranked}=report[key];
+      console.log(key,{total,blocked,multiple,imports});
       console.table(ranked.slice(0,20));
     }
   }
