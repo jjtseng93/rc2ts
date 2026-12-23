@@ -107,6 +107,7 @@ export type ResolveUse = {
   vectorField?:(nested:string[])=>boolean;
   boxedSlice?:(nested:string[])=>boolean;
   stringResult?:(nested:string[])=>boolean;
+  boxedInput?:(binding:Use)=>{spec:string;name:string}|undefined;
   standardIdentity?:(binding:Use)=>"sharedBytes"|"copyEnum"|"never"|"boxedAny"|"boxedTrait"|undefined;
   standardBound?:(path:string[],binding?:Use,kind?:"iterator"|"auto",siblings?:Use[])=>{spec:string;name:string;empty:boolean;marker?:boolean;asBase?:()=>void}|undefined;
   standardPrelude?:(nested:string[],names:string[],globs?:Use[])=>boolean;

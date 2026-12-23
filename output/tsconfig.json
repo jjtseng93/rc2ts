@@ -695,6 +695,12 @@
       "sysroot-core/ops": [
         "./@deps/sysroot-core/sysroot-core/ops.exports.d.ts"
       ],
+      "sysroot-std": [
+        "./@deps/sysroot-std/sysroot-std.exports.d.ts"
+      ],
+      "sysroot-std/error": [
+        "./@deps/sysroot-std/sysroot-std/error.exports.d.ts"
+      ],
       "sysroot-std/io": [
         "./@deps/sysroot-std/sysroot-std/io.exports.d.ts"
       ],
@@ -874,6 +880,9 @@
       ],
       "type:rustc_data_structures::graph::dominators::Dominators": [
         "./rustc_data_structures/src/graph/dominators/mod.types.d.ts"
+      ],
+      "type:rustc_driver_impl::diagnostics::@use": [
+        "./rustc_driver_impl/src/@diagnostics.d.ts"
       ],
       "type:rustc_error_messages::diagnostic_impls::DiagArgFromDisplay": [
         "./rustc_error_messages/src/diagnostic_impls.types.d.ts"
@@ -1136,6 +1145,9 @@
       "type:sysroot-core::cell::RefCell": [
         "./@deps/sysroot-core/cell/RefCell.types.d.ts"
       ],
+      "type:sysroot-core::error::Error": [
+        "./@deps/sysroot-core/error/Error.types.d.ts"
+      ],
       "type:sysroot-core::io::error::Error": [
         "./@deps/sysroot-core/io/error/Error.types.d.ts"
       ],
@@ -1284,6 +1296,9 @@
       ],
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "derive:rustc_macros::StableHash"
+      ],
+      "./rustc_driver_impl/src/diagnostics.ts": [
+        "derive:rustc_macros"
       ],
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
         "rustc_macros::Diagnostic"
@@ -1500,6 +1515,13 @@
         "type:trait:core::clone::Clone",
         "type:trait:core::marker::Send",
         "type:trait:core::marker::Sync"
+      ],
+      "./rustc_driver_impl/src/diagnostics.ts": [
+        "type:rustc_driver_impl::diagnostics::@use",
+        "type:sysroot-core::error::Error",
+        "type:sysroot-core::io::error::Error",
+        "type:sysroot-std::path::Path",
+        "type:sysroot-std::path::PathBuf"
       ],
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
         "rustc_errors::E0799",
@@ -2397,6 +2419,52 @@
           "local": "PathBuf"
         }
       ],
+      "./rustc_driver_impl/src/diagnostics.ts": [
+        {
+          "module": "sysroot-std/io",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-core::io::error::Error",
+          "name": "Error",
+          "local": "Error"
+        },
+        {
+          "module": "sysroot-std",
+          "pkg": "sysroot-std",
+          "source": "sysroot-std/io",
+          "name": "io",
+          "local": "io",
+          "namespace": true
+        },
+        {
+          "module": "sysroot-std/path",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-std::path::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "sysroot-std",
+          "pkg": "sysroot-std",
+          "source": "sysroot-std/path",
+          "name": "path",
+          "local": "path",
+          "namespace": true
+        },
+        {
+          "module": "sysroot-std/path",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-std::path::PathBuf",
+          "name": "PathBuf",
+          "local": "PathBuf"
+        },
+        {
+          "module": "sysroot-std/error",
+          "pkg": "sysroot-std",
+          "source": "type:sysroot-core::error::Error",
+          "name": "Error",
+          "local": "Error"
+        }
+      ],
       "./rustc_hir_analysis/src/diagnostics/precise_captures.ts": [
         {
           "module": "types/rustc_span",
@@ -2420,6 +2488,14 @@
           "source": "type:sysroot-core::io::error::Error",
           "name": "Error",
           "local": "Error"
+        },
+        {
+          "module": "sysroot-std",
+          "pkg": "sysroot-std",
+          "source": "sysroot-std/io",
+          "name": "io",
+          "local": "io",
+          "namespace": true
         },
         {
           "module": "sysroot-std/path",
@@ -6085,6 +6161,7 @@
       "./rustc_data_structures/src/thousands/mod.ts",
       "./rustc_data_structures/src/thousands/tests.ts",
       "./rustc_data_structures/src/unhash.ts",
+      "./rustc_driver_impl/src/diagnostics.ts",
       "./rustc_feature/src/accepted.ts",
       "./rustc_feature/src/builtin_attrs.ts",
       "./rustc_feature/src/removed.ts",

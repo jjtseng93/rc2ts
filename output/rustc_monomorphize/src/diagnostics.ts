@@ -2,8 +2,7 @@
 import type { Diagnostic } from "rustc_macros::Diagnostic";
 import type { Instance, Ty } from "types/rustc_middle/ty";
 import type { Span, Symbol } from "types/rustc_span";
-type Option<T> = T | null;
-import type { u64, str, Vec, bool } from "@rc2ts/compat";
+import type { u64, str, Vec, Option, bool } from "@rc2ts/compat";
 
 // #[derive(Diagnostic)]
 // #[diag("reached the recursion limit while instantiating `{$instance}`")]

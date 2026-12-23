@@ -2,4 +2,4 @@
 export type { Path, PathBuf } from "sysroot-std/path";
 export type { Diagnostic } from "rustc_macros::Diagnostic";
 export type { str, ref, bool } from "@rc2ts/compat";
-export type * as std__io from "sysroot-std/io";
+export type * as std from "sysroot-std";

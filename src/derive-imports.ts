@@ -17,7 +17,7 @@ export function derivedImports(source:string,output:string,body:string,uses:Use[
     const named=/^import type \{ (.+) \} from "[^"]+";$/.exec(line);
     const ns=/^import type \* as (.+) from "[^"]+";$/.exec(line);
     if(!named&&!ns)return;
-    const names=named?named[1].split(", "):[ns![1]];
+    const names=named?named[1].split(", ").map(part=>part.split(" as ").at(-1)!):[ns![1]];
     for(const name of names){
       if(!/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(name)||all.has(name))return;
       all.add(name);

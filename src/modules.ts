@@ -3910,14 +3910,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const spec=record ? dependencyPaths.request(resolve(file),key,output,()=>packageEnum(def.name,def.enumBody!,key)) : "dep:"+key;
       return spec;
     }
-    function packageType(item:Resolved,arities?:ReadonlySet<number>) {
+    function packageType(item:Resolved,arities?:ReadonlySet<number>,traitObject=false) {
       const {def,via}=item;
       const provider=def.owner;
       const standard=standardCrate(provider.crate) && standardCrate(via.crate);
       const pkg=standard ? "sysroot-"+provider.crate.name : packageRoots.get(provider.crate.sourceRoot);
       const parameters=def.parameters ?? def.explicitParameters;
       if (!aliases || !managed || !pkg || (!standard && (via.crate!==provider.crate || item.route)) || item.variant ||
-          !(["struct","type"].includes(def.kind) || (def.kind==="enum" && (standard || !!def.lifetimes))) || def.vis!=="pub" || item.vis!=="pub" || def.foreign || def.inferred ||
+          !(["struct","type"].includes(def.kind) || (def.kind==="enum" && (standard || !!def.lifetimes)) ||
+            (traitObject && standard && def.kind==="trait")) || def.vis!=="pub" || item.vis!=="pub" || def.foreign || def.inferred ||
           // Explicit OUT_DIR sources provide a complete struct declaration.
           // Published evidence and inferred names cannot authorize TS output.
           (def.generated && (def.published || def.kind!=="struct")) || def.external || def.expansion || !parameters) return;
@@ -7160,6 +7161,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if (type && !local && !nested.length && !anchored && !absolute) {
           const ref=packageType(item);
           if (ref) {
+            // Preserve a canonical sysroot namespace with one type-only
+            // re-export per module. The original definition and public
+            // path have already been checked by packageType.
+            if (dep.crate===sysroot.get(first) && dep.crate===item.via.crate && path.at(-1)===item.name &&
+                path.slice(0,-1).join("::")===rustPath(item.via) && path.every(id=>/^[A-Za-z_]\w*$/.test(id) && tsName(id)===id)) {
+              const pkg="sysroot-"+first;
+              let spec=ref.spec;
+              for (let i=path.length-2;i>0;i--) {
+                const module=[pkg,...path.slice(1,i)].join("/"),name=path[i];
+                externalTypes.request(resolve(file),{module,pkg,source:spec,name,local:name,namespace:true});
+                spec=module;
+              }
+              return {name:path.join("."),packageType:{...ref,namespace:first,spec}};
+            }
             const namespace=path.slice(0,-1).map(tsName).join("__");
             return {name:namespace+"."+item.name,packageType:{...ref,namespace}};
           }
@@ -7708,6 +7723,17 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const t=follow(s,["",s.typePrelude ?? "std","prelude","rust_"+s.crate.edition,id])?.def;
         return !!t && standardCrate(t.owner.crate) && rustPath(t.owner,t.name)===identity;
       }
+      // An opaque input records the source trait identity only. Calls
+      // through the trait still need a separate dispatch implementation.
+      resolveItems.boxedInput=binding=>{
+        const scope=scopeAt([]),item=imported(scope,binding);
+        if (!item || item.variant || !visible(item,scope) || !preludeIdentity(scope,"Box","alloc::boxed::Box")) return;
+        const {def}=item;
+        if (def.kind!=="trait" || def.lifetimes || def.owner.crate!==sysroot.get("core") ||
+            rustPath(def.owner,def.name)!=="core::error::Error") return;
+        const ref=packageType(item,new Set([0]),true);
+        if (ref) return {spec:ref.spec,name:item.name};
+      };
       resolveItems.stringField=nested=>preludeIdentity(scopeAt(nested),"String","alloc::string::String");
       resolveItems.vectorField=nested=>preludeIdentity(scopeAt(nested),"Vec","alloc::vec::Vec");
       resolveItems.boxedSlice=nested=>preludeIdentity(scopeAt(nested),"Box","alloc::boxed::Box");

@@ -610,6 +610,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if(!imports.has("Box"))imports.add("type Box");
       return "Box<"+element+">";
     }
+    if (context==="recordField" && !nested.length && peek()==="Box" && tokens[pos+1]==="<" &&
+        tokens[pos+2]==="dyn" && tokens[pos+4]===">" && !bindings.has("Box") && !typeParams.has("Box")) {
+      const id=tokens[pos+3],binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
+      const input=binding && !typeParams.has(id) && tsName(id)===id && resolveUse.boxedInput?.(binding);
+      if (!input || !resolveUse.standardPrelude?.(nested,["Box"],privateGlobs)) throw new SyntaxError("無法確認裝箱型別 "+id);
+      sequence("Box","<","dyn");
+      erasedPositions.add(pos);
+      sequence(id,">");
+      boundImports.add(id);
+      boxedInputs.add(id);
+      if (!imports.has("Box")) imports.add("type Box");
+      const {name,spec}=input;
+      prelude.add("import type { "+name+(name===id ? "" : " as "+id)+" } from "+JSON.stringify(spec)+";");
+      return "Box<"+id+">";
+    }
     if (inSignature && peek()==="Box" && tokens[pos+1]==="<" && !bindings.has("Box") && !typeParams.has("Box")) {
       sequence("Box","<");
       const dyn=take("dyn"),id=peek(),binding=uses.find(u=>u.local===id && !u.glob && !u.vis);
@@ -3917,6 +3932,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return traitIntersection(name,region,members,alias);
   }
   const boundImports=new Set<string>();
+  const boxedInputs=new Set<string>();
   let contextImports=false,contextDefaults=false;
   const boundAliases=new Set<string>();
   type StandardBound=NonNullable<ReturnType<NonNullable<ResolveUse["standardBound"]>>>;
@@ -5744,6 +5760,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       throw new SyntaxError("別名泛型參數數量不符 "+ref.name);
   }
   for (const bound of localBounds) if (!simpleTraits.has(bound)) throw new SyntaxError("無法確認本地 trait "+bound);
+  for (const id of boxedInputs) if (typeUses.has(id)) throw new SyntaxError("裝箱 trait 仍有其他型別用途 "+id);
   if (boundAliases.size || contextImports || boundImports.size) {
     // Only consume imports proven to be type-only. A second, executable
     // reference to the module still requires a runtime provider.
@@ -5852,7 +5869,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     declarations.push(directives.stringImports(helpers));
   }
   if (imports.size) {
-    if ((directives.associated || imports.has("Some") || imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
+    if ((directives.associated || (directives.helperDerives?.size && resolveUse.compatPath) || imports.has("Some") || imports.has("type Tag") || imports.has("type Tagged") || imports.has("type Chars")) && prelude.delete("type Option<T> = T | null;")) imports.add("type Option");
     if (prelude.delete("type bool = boolean;")) imports.add("type bool");
     if (prelude.delete("type char = string;")) imports.add("type char");
     if (!nested.length) {

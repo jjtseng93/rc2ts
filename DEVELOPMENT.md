@@ -1366,3 +1366,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 路徑欄位的執行測試
 
 執行 `bun test tests/host-records.test.ts`。用上游靜態工廠建立不同的路徑基底，再呼叫同一個實例方法。驗證字串時檢查路徑物件的 `text`，並確認原目錄沒有被 `join` 修改。保留單檔與含呼叫端兩種 Native AOT 探針。
+
+### 驗證裝箱型別與名稱遮蔽
+
+執行 `bun test tests/associated-impl-derive.test.ts tests/records-inputs.test.ts`。將標準庫的 `Error` 改名後仍需追到相同的 trait。改成同名本地項目或加入未支援的 trait 約束，應拒絕輸出。檢查 `std` 的型別出口能沿著原路徑指到具體宣告。
