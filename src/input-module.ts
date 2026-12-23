@@ -15,7 +15,7 @@ import {InputCalls} from "./input-calls";
 import {InputPaths} from "./input-paths";
 import {InputContracts} from "./input-contracts";
 
-type Decl={d:Declaration;docs:Row};
+type Decl={d:Declaration;offset:number};
 function parse(tokens:Row){
   const row:Row=[],comments=new Map<number,Row>();
   const groups:Use[][]=[],header:Row=[],items:Decl[]=[];
@@ -27,22 +27,28 @@ function parse(tokens:Row){
   for(let i=0;i<row.length;){
     const j=visibility(row,attributes(row,i).end).end,end=itemEnd(row,j);
     if(end<=i)return;
-    const docs:Row=[];
-    for(const [at,lines] of comments)if(at>=i&&at<end)docs.push(...lines);
     if(row[j]==="use"&&i===j&&!kind){
       const dir:Directives={uses:[],modules:[]};
       if(readDirective(row,i,dir)!==end||!dir.uses.length)return;
       groups.push(dir.uses);
-      header.push(...docs);
+      for(const [at,lines] of comments)if(at>=i&&at<end)header.push(...lines);
     }else{
       if(!["impl","fn"].includes(row[j])||kind&&kind!==row[j])return;
       kind=row[j];
-      items.push({d:declaration(row.slice(i,end)),docs});
+      items.push({d:declaration(row.slice(i,end)),offset:i});
     }
     i=end;
   }
   if(!groups.length||!items.length||kind==="impl"&&items.length!==1)return;
-  return {groups,header,items,kind,footer:comments.get(row.length)??[]};
+  // Preserve comment order at the enclosing declaration or statement.
+  const pending=[...comments].filter(([at])=>at>=items[0].offset);
+  let cursor=0;
+  function notes(end:number){
+    const lines:Row=[];
+    while(cursor<pending.length&&pending[cursor][0]<end)lines.push(...pending[cursor++][1]);
+    return lines;
+  }
+  return {groups,header,items,kind,notes};
 }
 
 function attribute(fn:Method,paths:InputPaths){
@@ -68,7 +74,7 @@ function translate(parsed:NonNullable<ReturnType<typeof parse>>,ctx:RecordIndex)
     contracts.bounds(receiver.vars);
     contracts.observe(receiver.self,receiver.vars);
   }
-  function render(d:Declaration){
+  function render(d:Declaration,offset:number){
     const fn=method(d);
     if(!fn?.body||!d.vis||d.row[d.start]!=="fn"||!!fn.receiver!==!!receiver||fn.receiver==="value"||
        bound.has(fn.name)||fn.name==="constructor"||fn.name==="__proto__")throw SyntaxError("unsupported input method");
@@ -87,25 +93,33 @@ function translate(parsed:NonNullable<ReturnType<typeof parse>>,ctx:RecordIndex)
     const type=inputType(scope,fn.result,vars);
     contracts.observe(type,vars);
     const suffix=type.name==="()"?"":": "+paths.type(fn.result,type);
-    const body=call.body(fn.body,type);
+    const start=offset+d.row.length-fn.body.length-1;
+    const docs=parsed.notes(start).map(t=>t+"\n").join("");
+    const body=call.body(fn.body,type,end=>parsed.notes(start+end));
     reads||=fn.body.includes(".");
     const generics=contracts.generics({...vars,types:new Map([...vars.types].filter(([k])=>!receiver?.vars.types.has(k)))},paths.bound);
     if(trace){
       if(generics||!receiver)throw SyntaxError("unsupported instrumented function");
       const field=typeName(fn.params[0].name);
-      return `${name}: ${trace}("${name}", "${field}", (
+      return docs+`${name}: ${trace}("${name}", "${field}", (
     ${args[0]},
 )${suffix} => {
 ${indent(body)}
 })`;
     }
     const head=(receiver?"":"export function ")+name+generics+"("+args.join(", ")+")"+suffix;
-    return head+" {\n"+indent(body)+"\n}";
+    return docs+head+" {\n"+indent(body)+"\n}";
   }
   if(receiver){
-    const {d,docs}=parsed.items[0];
+    const {d,offset}=parsed.items[0];
     const g=contracts.generics(receiver.vars,paths.bound),target=paths.type(receiver.receiver,receiver.self);
-    const lines=[...members(d.row,receiver.open)].map(render);
+    let at=offset+receiver.open+1;
+    const docs=parsed.notes(at);
+    const lines=[...members(d.row,receiver.open)].map(item=>{
+      const result=render(item,at);
+      at+=item.row.length;
+      return result;
+    });
     if(!lines.length)throw SyntaxError("empty implementation");
     result.push(...docs,`export function impl${g}(self: ${target}) {
     return {
@@ -113,12 +127,12 @@ ${indent(indent(lines.join(",\n")))}
     };
 }`);
   }else{
-    for(const {d,docs} of parsed.items)result.push(...docs,render(d),"");
+    for(const {d,offset} of parsed.items)result.push(render(d,offset),"");
   }
   if(!reads)throw SyntaxError("no supplied method or field");
   const imports=paths.render();
   contracts.publish();
-  return [...parsed.header,...imports,"",...result,...parsed.footer].join("\n").trimEnd()+"\n";
+  return [...parsed.header,...imports,"",...result,...parsed.notes(Infinity)].join("\n").trimEnd()+"\n";
 }
 
 export function inputModule(tokens:Row,index:()=>RecordIndex){

@@ -5,7 +5,9 @@ import {parametersAt,parts} from "./item-syntax";
 import {recordFields,typeName} from "./record-fields";
 import {type Declaration,type RecordScope} from "./record-index";
 import {equal,members,method,ty,type Method,type Type,type Scope} from "./receiver-types";
-import {constrain,inputType,plain,recordVars,sameBinding,substitute,substitutions,verifyBounds,type Vars} from "./input-shapes";
+import {constrain,inputType,parameters,plain,recordVars,sameBinding,substitute,substitutions,verifyBounds,type Vars} from "./input-shapes";
+import {methodBounds,traitMethod} from "./input-traits";
+import {sharedVectorView} from "./collection-types";
 
 export function implementation(scope:RecordScope,d:Declaration){
   const {row,start}=d;
@@ -42,8 +44,8 @@ function infer(impl:Vars,declared:Type,actual:Type,mapping:Scope){
   if(declared.borrow!==actual.borrow)throw SyntaxError("unexpected reference");
   if(!declared.binding&&impl.types.has(declared.name)){
     const previous=mapping.get(declared.name);
-    if(previous&&!equal(previous,actual))throw SyntaxError("inconsistent substitution "+declared.name);
-    mapping.set(declared.name,actual);
+    if(previous&&!equal(previous,plain(actual)))throw SyntaxError("inconsistent substitution "+declared.name);
+    mapping.set(declared.name,plain(actual));
     return;
   }
   if(!equal({...declared,args:[]},{...actual,args:[]})||declared.args.length!==actual.args.length)
@@ -51,27 +53,60 @@ function infer(impl:Vars,declared:Type,actual:Type,mapping:Scope){
   declared.args.forEach((arg,i)=>infer(impl,arg,actual.args[i],mapping));
 }
 
-function operation(scope:RecordScope,d:Declaration,fn:Method,receiver:Type,vars:Vars){
+function operation(scope:RecordScope,d:Declaration,fn:Method,receiver:Type,vars:Vars,values:Type[],view:View){
   const model=implementation(scope,d),mapping:Scope=new Map();
   infer(model.vars,model.self,plain(receiver),mapping);
-  if(mapping.size!==model.vars.types.size||fn.generics.length||fn.predicates.length||!fn.receiver||!fn.body)
+  if(mapping.size!==model.vars.types.size||!fn.receiver||!fn.body||fn.params.length!==values.length)
     throw SyntaxError("unsupported operation "+fn.name);
   verifyBounds(model.vars,mapping,vars);
-  const args=fn.params.map(p=>inputType(scope,p.type,model.vars));
-  const result=inputType(scope,fn.result,model.vars);
+  const local=parameters(fn.generics),env=parameters(fn.generics,model.vars);
+  const args=fn.params.map(p=>inputType(scope,p.type,env));
+  const result=inputType(scope,fn.result,env);
   const actual=(v:Type)=>substitute(v,mapping,vars);
+  // The callee may name a shared slice while the input owns the vector.
+  // No conversion is needed at runtime for a verified transparent view.
+  const call=args.map((type,i)=>{
+    const value=values[i];
+    if(value.borrow==="shared"&&type.borrow==="shared"&&value.binding&&type.binding&&
+       !sameBinding(value.binding,type.binding)&&sharedVectorView(value.binding,type.binding)){
+      view(value.binding,type.binding);
+      return {...type,name:value.name,binding:value.binding};
+    }
+    return type;
+  });
+  if(local.types.size){
+    const inferred:Scope=new Map();
+    for(const [i,t] of call.entries())infer(local,actual(t),values[i],inferred);
+    if(inferred.size!==local.types.size)throw SyntaxError("uninferred method type");
+    for(const [k,v] of inferred)mapping.set(k,v);
+  }
+  const restricted=methodBounds(scope,[...fn.generics.filter(p=>p[1]===":"),...fn.predicates],local,vars,mapping);
   // Express the signature with the record's own binders, not the
   // caller's. A method on a specialized concrete type cannot be widened.
   const own=recordVars(model.b).vars,rename:Scope=new Map();
   infer(model.vars,model.self,ty(model.b.name,[...own.types.values()],model.b),rename);
+  // Publish a bounded parameter only for the argument for which its
+  // predicates were checked. Keep unbounded lifetimes polymorphic.
+  const params=[...local.types.keys()].filter(k=>!restricted.has(k));
+  if(params.some(p=>own.types.has(p)))throw SyntaxError("shadowed method type");
+  const ownerType=(t:Type):Type=>{
+    if(!t.binding&&vars.types.has(t.name)){
+      const keys=[...mapping].filter(([key,x])=>rename.has(key)&&equal(x,t));
+      if(keys.length!==1)throw SyntaxError("unresolved method specialization");
+      return rename.get(keys[0][0])!;
+    }
+    return {...t,args:t.args.map(ownerType)};
+  };
+  for(const key of restricted)rename.set(key,ownerType(mapping.get(key)!));
   const general=(v:Type)=>substitute(v,rename,own);
   const formal=fn.params.map((param,i)=>({name:typeName(param.name),type:general(args[i])}));
-  return {b:model.b,fn,args:args.map(actual),result:actual(result),formal,returns:general(result)};
+  return {b:model.b,fn,params,args:call.map(actual),result:actual(result),formal,returns:general(result)};
 }
 
-export function lookupOperation(from:RecordScope,receiver:Type,name:string,vars:Vars){
+type View=(vector:NonNullable<Type["binding"]>,slice:NonNullable<Type["binding"]>)=>void;
+export function lookupOperation(from:RecordScope,receiver:Type,name:string,vars:Vars,values:Type[],view:View){
   const b=receiver.binding;
-  if(!b)throw SyntaxError("unresolved input method "+name);
+  if(!b)return traitMethod(vars,receiver,name);
   const matches:ReturnType<typeof operation>[]=[];
   for(const scope of new Set([b.owner,...b.owner.implementations(b.name)])){
     for(const d of scope.source().implementations){
@@ -84,7 +119,7 @@ export function lookupOperation(from:RecordScope,receiver:Type,name:string,vars:
         const j=item.start+Number(item.row[item.start]==="const");
         if(item.row[j]!=="fn"||item.row[j+1]!==name||!from.accessible(scope,item.vis))continue;
         const fn=method(item);
-        if(fn)matches.push(operation(scope,d,fn,receiver,vars));
+        if(fn)matches.push(operation(scope,d,fn,receiver,vars,values,view));
       }
     }
   }

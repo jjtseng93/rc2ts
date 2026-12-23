@@ -14,18 +14,35 @@ import {flowSpecifier} from "./byte-scans";
 type Resolved={spec?:string;binding?:RecordBinding;id:string};
 export class InputPaths{
   private routes=new Map<string,Use>();
+  private stars=new Map<Use,Map<string,Use>>();
   private selected=new Map<string,Resolved>();
   private external=new Map<string,{path:Row;b:RecordBinding;namespace:boolean}>();
   private local=new Map<string,string>();
   constructor(private ctx:RecordIndex,private groups:Use[][]){
     for(const group of groups)for(const u of group){
+      if(u.glob&&!u.vis&&!u.extern){
+        this.stars.set(u,new Map());
+        continue;
+      }
       typeName(u.local);
-      if(this.routes.has(u.local)||u.glob||u.vis||u.extern)throw SyntaxError("unsupported receiver import "+u.local);
+      if(this.routes.has(u.local)||u.vis||u.extern)throw SyntaxError("unsupported receiver import "+u.local);
       this.routes.set(u.local,u);
     }
   }
+  // A glob contributes only unshadowed names. Check resolution twice:
+  // at the call site and through the module that supplies the glob.
+  private find(name:string,b:RecordBinding){
+    const direct=this.routes.get(name);
+    if(direct)return direct;
+    const sources=[...this.stars].filter(([u])=>sameBinding(this.ctx.scope.find([...u.path,name]),b));
+    if(sources.length!==1)return;
+    const [u,names]=sources[0],route={...u,path:[...u.path,name],local:name,glob:false};
+    names.set(name,route);
+    this.routes.set(name,route);
+    return route;
+  }
   private use(path:Row,b:RecordBinding){
-    const [first]=path,route=this.routes.get(first);
+    const [first]=path,route=this.find(first,b);
     if(!route||path.length!==(route.selfImport?2:1))throw SyntaxError("missing input import "+path.join("::"));
     const full=[...route.path,...path.slice(1)],scope=this.ctx.scope;
     if(!sameBinding(scope.find(path),b)||!sameBinding(scope.find(full),b)||full.at(-1)!==b.name)
@@ -46,6 +63,7 @@ export class InputPaths{
   }
   bound=(b:RecordBinding)=>{
     const entries=[...this.routes.values()].filter(u=>!u.selfImport&&sameBinding(this.ctx.scope.find(u.path),b));
+    if(!entries.length&&this.stars.size)return this.use([b.name],b);
     if(entries.length!==1)throw SyntaxError("unknown or ambiguous bound "+b.name);
     return this.use([entries[0].local],b);
   };
@@ -72,14 +90,15 @@ export class InputPaths{
     return local;
   }
   render(){
-    if(this.selected.size!==this.routes.size)throw SyntaxError("unused input imports");
+    if(this.selected.size!==this.routes.size||[...this.stars.values()].some(m=>!m.size))
+      throw SyntaxError("unused input imports");
     for(const {path,b,namespace} of this.external.values())this.ctx.contractExport(path,b,namespace);
     const local=this.local.size?this.ctx.inputs(this.ctx.scope,[...this.local]
       .map(([name,spec])=>"export type { "+name+" } from "+JSON.stringify(spec)+";\n").join("")):undefined;
     const lines:string[]=[];
-    for(const group of this.groups){
+    for(const group of this.stars.size?[this.groups.flat()]:this.groups){
       const modules=new Map<string,string[]>();
-      for(const u of group){
+      for(const u of group.flatMap(u=>u.glob?[...this.stars.get(u)!.values()]:[u])){
         const entry=this.selected.get(u.local)!,name=entry.id===u.local?u.local:entry.id+" as "+u.local;
         const spec=entry.spec??local;
         if(!spec)throw SyntaxError("missing input source "+name);

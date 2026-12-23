@@ -172,3 +172,32 @@ export class CollectionTypes{
     return {name,binding:b,storage,text:local+types(args.map(a=>a.text)),args};
   }
 }
+// Check the shared Deref path independently. A mutable view need not use
+// the same field or even the same slice as the read-only accessor.
+export function sharedVectorView(vector:RecordBinding,slice:RecordBinding){
+  if(!indexedVector(vector)||slice.kind!=="struct"||!slice.owner.local||slice.indexType)return false;
+  const g=formals(vector),[[k],[v]]=g.params;
+  const array=recordFields(vector.owner.source().items.get(vector.name)!.row.slice(g.end+1,-1)).keys().next().value!;
+  const derefs=[...implementations(vector)].filter(i=>i.trait.length&&
+    /^(?:core|std)::ops::(?:deref::)?Deref$/.test(vector.owner.find(i.trait)?.external??""));
+  if(derefs.length!==1)return false;
+  const [decl,body,...rest]=members(derefs[0].row,derefs[0].open);
+  if(!decl||!body||rest.length||!same(decl.row,["type","Target","=",decl.row[3],"<",k,",",v,">",";"]))return false;
+  const target=vector.owner.find([decl.row[3]]);
+  if(!target||target.owner!==slice.owner||target.name!==slice.name)return false;
+  const d=method(body);
+  if(d?.receiver!=="shared"||d.params.length||!d.body||!same(d.result,["&","Self","::","Target"])||
+     !same(d.body,["self",".",d.body[2],"(",")"]))return false;
+  const view=inherent(vector,d.body[2]);
+  if(view?.receiver!=="shared"||view.params.length||!view.body||
+     !same(view.result,["&",decl.row[3],"<",k,",",v,">"])||
+     !same(view.body,[decl.row[3],"::",view.body[2],"(","&","self",".",array,")"]))return false;
+  const raw=inherent(slice,view.body[2]),s=formals(slice),item=slice.owner.source().items.get(slice.name);
+  if(s.params.length!==2||!item?.attrs.some(a=>a.join("")==="repr(transparent)")||s.params[1].length!==1)return false;
+  const element=s.params[1][0];
+  if(!raw?.body||raw.receiver||raw.params.length!==1||!same(raw.params[0].type,["&","[",element,"]"])||
+     !same(raw.result,["&","Self"]))return false;
+  const ptr=raw.body[1];
+  return same(raw.body,["let",ptr,":","*","const","[",element,"]","=",raw.params[0].name,";",
+    "unsafe","{","&","*","(",ptr,"as","*","const","Self",")","}"]);
+}

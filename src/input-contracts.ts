@@ -3,15 +3,15 @@
 // Keep the underlying Rust identity even when reexported by another crate.
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {id} from "./receiver-inputs";
-import {formals,region,scalar,types,type Type} from "./receiver-types";
-import {associatedItems,recordVars,type Bounds,type Vars} from "./input-shapes";
+import {equal,formals,region,scalar,types,type Type} from "./receiver-types";
+import {associatedItems,parameters,recordVars,type Bounds,type Vars} from "./input-shapes";
 import type {InputField,InputOperation} from "./input-operations";
 import {typeName} from "./record-fields";
 import {shape} from "./record-repetitions";
 import {indent} from "./record-code";
 
 type Item={b:RecordBinding;fields:Map<string,Type>;ops:Map<string,InputOperation>;
-  associated:Set<string>;constraints?:string[]};
+  associated:Set<string>;constraints?:string[];view?:RecordBinding};
 type Use=(b:RecordBinding)=>string;
 export function supplied(t:Type,use:Use):string{
   if(t.binding)return use(t.binding)+types(t.args.map(a=>supplied(a,use)));
@@ -33,11 +33,12 @@ function constraints(bound:Bounds,name:string,use:Use){
   return " extends "+use(trait.trait)+types(args);
 }
 
-function opaque(b:RecordBinding){
-  const params=formals(b).params.map(region);
+function opaque(b:RecordBinding,view?:RecordBinding){
+  const params=b.indexType?[]:formals(b).params.map(region);
+  const base=view?'import("type:'+id(view)+'::@input").'+view.name+types(params)+' & ':"";
   const tag=['"'+id(b)+'"',...params];
   return `declare const $rustType: unique symbol;
-export type ${b.name}${types(params)} = { readonly [$rustType]: readonly [${tag.join(", ")}] };
+export type ${b.name}${types(params)} = ${base}{ readonly [$rustType]: readonly [${tag.join(", ")}] };
 `;
 }
 
@@ -75,9 +76,17 @@ export class InputContracts{
     this.item(field.b).fields.set(field.key,field.declared);
     this.observe(field.declared,recordVars(field.b).vars);
   }
+  view=(vector:RecordBinding,slice:RecordBinding)=>{
+    this.item(slice);
+    this.item(vector).view=slice;
+  };
   operation(op:InputOperation){
-    this.item(op.b).ops.set(op.fn.name,op);
-    const {vars}=recordVars(op.b);
+    const ops=this.item(op.b).ops,old=ops.get(op.fn.name);
+    if(old&&(old.params.join()!==op.params.join()||old.formal.length!==op.formal.length||
+       old.formal.some((p,i)=>!equal(p.type,op.formal[i].type))||!equal(old.returns,op.returns)))
+      throw SyntaxError("incompatible method projections for "+op.fn.name);
+    ops.set(op.fn.name,op);
+    const vars=op.b.kind==="trait"?parameters(formals(op.b).params):recordVars(op.b).vars;
     for(const p of op.formal)this.observe(p.type,vars);
     this.observe(op.returns,vars);
   }
@@ -86,7 +95,7 @@ export class InputContracts{
   }
   private declaration(item:Item){
     const {b,fields,ops,associated}=item;
-    if(b.kind!=="trait"&&!fields.size&&!ops.size)return opaque(b);
+    if(b.kind!=="trait"&&!fields.size&&!ops.size)return opaque(b,item.view);
     const use=(other:RecordBinding)=>{
       if(b.owner===other.owner&&b.name===other.name)return b.name;
       if(!this.items.has(id(other)))throw SyntaxError("missing input dependency "+other.name);
@@ -95,7 +104,10 @@ export class InputContracts{
     const header:string[]=[],lines:string[]=[];
     if(b.kind==="trait"){
       const named=item.constraints??[];
-      if(formals(b).params.length)throw SyntaxError("unhandled generic trait contract");
+      for(const p of formals(b).params){
+        if(p[0]!=="'"||p.length!==2)throw SyntaxError("unhandled generic trait contract");
+        header.push(region(p));
+      }
       for(const name of named){
         typeName(name);
         header.push(name);
@@ -119,10 +131,10 @@ export class InputContracts{
       }
       for(const [key,t] of [...fields].sort(([a],[b])=>a.localeCompare(b)))
         lines.push(key+": "+supplied(t,use)+";");
-      for(const [key,op] of [...ops].sort(([a],[b])=>a.localeCompare(b))){
-        const args=op.formal.map(p=>p.name+": "+supplied(p.type,use));
-        lines.push(key+"("+args.join(", ")+"): "+supplied(op.returns,use)+";");
-      }
+    }
+    for(const [key,op] of [...ops].sort(([a],[b])=>a.localeCompare(b))){
+      const args=op.formal.map(p=>p.name+": "+supplied(p.type,use));
+      lines.push(key+types(op.params)+"("+args.join(", ")+"): "+supplied(op.returns,use)+";");
     }
     if(!lines.length)return opaque(b);
     return "export interface "+b.name+types(header)+" {\n"+lines.map(indent).join("\n")+"\n}\n";

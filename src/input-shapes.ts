@@ -135,7 +135,7 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
   const g=parametersAt(row,end),args=g.params.map(p=>inputType(scope,p,vars));
   if(g.end!==row.length||vars.types.has(path[0]))throw SyntaxError("unsupported input type "+row.join(" "));
   if(path.join("::")==="Option"&&args.length===1&&scope.prelude("Option"))return ty("Option",args);
-  const b=symbol(scope,path),params=formals(b).params;
+  const b=symbol(scope,path),params=b.indexType?[]:formals(b).params;
   if(b.kind==="trait"||args.length>params.length)
     throw SyntaxError("unexpected type arguments "+path.join("::"));
   for(const [i,p] of params.entries()){
@@ -147,6 +147,7 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
 }
 
 export function recordVars(b:RecordBinding){
+  if(b.indexType)return {params:[],vars:parameters([]),open:-1,row:[]};
   const d=decl(b),g=formals(b),row=d.row;
   const open=row[g.end]==="where"?row.indexOf("{",g.end):g.end;
   if(open<0)throw SyntaxError("invalid input declaration");

@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 491／2,277 檔通過，其中 490 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 492／2,277 檔通過，其中 491 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 491 份（21.56%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 441 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_feature` 3 份、`rustc_middle` 3 份、`rustc_data_structures` 2 份、`rustc_mir_transform` 2 份、`rustc_error_codes` 1 份、`rustc_structures` 1 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份、`rustc_next_trait_solver` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 492 份（21.61%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 442 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_data_structures` 2 份、`rustc_error_codes` 1 份、`rustc_macros` 1 份、`rustc_structures` 1 份、`rustc_attr_parsing` 1 份、`rustc_codegen_ssa` 1 份、`rustc_next_trait_solver` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4645,6 +4645,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 以巨集路徑轉發字面值清單 | 1 | 488 |
 | 跨 crate 的借用條件、巢狀迭代和 MIR 陳述式過濾 | 2 | 490 |
 | 跨檔案固有實作、關聯型別預設值及輸入方法 | 1 | 491 |
+| 父 trait 方法、共用切片及可選值分支 | 1 | 492 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6081,3 +6082,13 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 [型別解析](src/input-shapes.ts)會核對 `D: SolverDelegate<Interner = I>` 和預設參數 `<D as SolverDelegate>::Interner`。動用的欄位、方法簽章和可見性取自各自宣告。`use rustc_type_ir::{self as ty, Interner}` 仍有對應的具名匯入。`.input.d.ts` 只描述呼叫端需要的介面，不增加整檔數。原本只讀欄位的函式沿用既有的 `import type` 解析。測試曾發現新規則攔截這些函式，現已限制新入口必須有實際方法呼叫。
 
 **驗證**　追蹤函式若在執行時讀取 `.name` 會有 2 個 AOT causes。改用翻譯時取得的原始方法名，保留請求追蹤的引數及成功回傳事件，沒有實作完整的 tracing 後端。[測試](tests/records-inputs.test.ts)另用不同的結構和方法確認泛型代入、錯誤引數、借用方式、私有方法、UTF-8 和 emoji。兩個目標設定各 491／2,277 份通過，0 causes。嚴格型別檢查通過 1,184 份，20 組 ARM64 與 QEMU x64 Bun 輸出相同。全套 1,181 項測試、102,617 個斷言通過。
+
+### 萬用匯入、父 trait 與可選輸入
+
+**已通過**　[coverageinfo.rs](compiler/rustc_codegen_ssa/src/mir/coverageinfo.rs) 的[完整翻譯](output/rustc_codegen_ssa/src/mir/coverageinfo.ts)保留 `inlined_instance`、`monomorphize` 和 `add_coverage` 的接收者及引數順序。`use crate::traits::*` 從原本的作用域及完整匯入路徑核對 `BuilderMethods`。產物具名匯入該 trait。[方法解析](src/input-traits.ts)沿著父 trait 找到覆蓋率介面，代入生命週期。`monomorphize` 的已用引數會檢查 `Copy`，並從原始 derive 處理函式讀取 `bound_impl` 的 trait 和泛型。這只涵蓋可解析的宣告，並未執行程序巨集或驗證所有欄位的 trait 義務。
+
+**分支**　`if let Some` 在區域作用域取得一次結果，僅求值選中的分支。所有輸入都用 `!== null` 時這份來源只有 59.28%。當輸入確定是具名欄位的結構物件，直接判斷物件即可區分 `Some` 和 `None`，原始相似度達 60.12%。布林與數字仍會比較 `null`，已實測 `Some(false)` 和 `Some(0)`。處理 `&IndexVec` 到 `&IndexSlice` 的強制轉型時會核對共用借用的 `Deref`、底層欄位及透明檢視，並保留同一個物件。
+
+**邊界**　輸入介面只產生型別宣告。查詢來源範圍、執行單態化及後端計數的實作由呼叫端提供。此進度不代表 CLI 已支援覆蓋率插樁。[測試](tests/records-coverage.test.ts)檢查方法使用次數、引數身分、錯誤的泛型與借用、匯入可見性及註解位置。兩次呼叫各走一個分支，來源查詢兩次，單態化與讀取原始實例各一次。JIT、Native AOT 輸出一致，合併呼叫及 TS rustc 入口各 0 causes。
+
+**驗證**　全套 1,184 項測試、102,691 個斷言通過，嚴格型別檢查通過 1,188 份，21 組 ARM64 與 QEMU x64 Bun 輸出相同。兩個目標設定各 492／2,277 份通過，0 causes。4 份停用、17 份低於門檻、1,764 份仍有語法或相依缺口。

@@ -3257,6 +3257,28 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       },
       implementations(name){return recordImplScopes(scope,name);},
       generatedMethod:(receiver,name)=>generatedMethod(scope,receiver,name),
+      derivedBounds(name){
+        const bounds:string[][]=[];
+        const def=scope.names.get(name);
+        for(const path of def?.deriveInput?.paths??[]){
+          if(path.length===1&&scope.localMacros.has(path[0]))continue;
+          const macro=macroPath(scope,path,new Set())?.def;
+          if(!macro?.deriveHandler)continue;
+          const handler=follow(macro.owner,macro.deriveHandler,new Set())?.def;
+          if(handler?.kind!=="fn"||handler.owner.crate.sourceRoot!==root)continue;
+          const source=recordScope(handler.owner);
+          const row=source.local&&source.source().items.get(handler.name)?.row;
+          if(!row)continue;
+          for(let i=0;i<row.length;i++){
+            if(row[i]!=="bound_impl"||row[i+1]!=="("||row[i+2]!=="quote"||row[i+3]!=="!"||
+               !["(","[","{"].includes(row[i+4])||row[i+5]!=="::"||
+               deriveImplQuote(row,i+6)!==handler.name)continue;
+            const quoted=row.slice(i+5,groupEnd(row,i+4)-1);
+            if(!quoted.includes("#"))bounds.push(quoted);
+          }
+        }
+        return bounds;
+      },
       expandedImpls(){
         expandDeclarations(scope,new Set());
         return scope.expandedImpls??[];

@@ -476,6 +476,12 @@
       "rustc_middle::util::Providers": [
         "./rustc_middle/src/util/mod.ts"
       ],
+      "rustc_middle/mir": [
+        "./@deps/compiler/rustc_middle/mir.exports.d.ts"
+      ],
+      "rustc_middle/mir/coverage": [
+        "./@deps/compiler/rustc_middle/mir/coverage.exports.d.ts"
+      ],
       "rustc_public_bridge::context::AllocRangeHelpers": [
         "./rustc_public_bridge/src/context/helpers.ts"
       ],
@@ -677,8 +683,17 @@
       "type:rustc_codegen_ssa::back::write": [
         "./rustc_codegen_ssa/src/back/write.types.d.ts"
       ],
+      "type:rustc_codegen_ssa::mir::coverageinfo::@inputs": [
+        "./rustc_codegen_ssa/src/mir/@coverageinfo.d.ts"
+      ],
+      "type:rustc_codegen_ssa::mir::FunctionCx::@input": [
+        "./rustc_codegen_ssa/src/mir/mod.FunctionCx.input.d.ts"
+      ],
       "type:rustc_codegen_ssa::traits::backend::BackendTypes": [
         "./rustc_codegen_ssa/src/traits/BackendTypes.d.ts"
+      ],
+      "type:rustc_codegen_ssa::traits::builder::BuilderMethods::@input": [
+        "./rustc_codegen_ssa/src/traits/builder.BuilderMethods.input.d.ts"
       ],
       "type:rustc_codegen_ssa::traits::type_::@ScalarMethods": [
         "./rustc_codegen_ssa/src/traits/type_.Scalar.accessors.d.ts"
@@ -713,8 +728,14 @@
       "type:rustc_index::IndexVec": [
         "./rustc_index/src/vec.types.d.ts"
       ],
+      "type:rustc_index::slice::IndexSlice::@input": [
+        "./rustc_index/src/slice.IndexSlice.input.d.ts"
+      ],
       "type:rustc_index::vec::IndexVec": [
         "./rustc_index/src/vec.types.d.ts"
+      ],
+      "type:rustc_index::vec::IndexVec::@input": [
+        "./rustc_index/src/vec.IndexVec.input.d.ts"
       ],
       "type:rustc_middle::hooks::Providers": [
         "./rustc_middle/src/hooks.types.d.ts"
@@ -725,11 +746,17 @@
       "type:rustc_middle::mir::Body": [
         "./rustc_middle/src/mir/mod.types.d.ts"
       ],
+      "type:rustc_middle::mir::Body::@input": [
+        "./rustc_middle/src/mir/mod.Body.input.d.ts"
+      ],
       "type:rustc_middle::mir::consts::Const": [
         "./rustc_middle/src/mir/consts.types.d.ts"
       ],
       "type:rustc_middle::mir::coverage::CoverageKind": [
         "./rustc_middle/src/mir/coverage.types.d.ts"
+      ],
+      "type:rustc_middle::mir::coverage::CoverageKind::@input": [
+        "./rustc_middle/src/mir/coverage.CoverageKind.input.d.ts"
       ],
       "type:rustc_middle::mir::interpret::pointer::CtfeProvenance": [
         "./rustc_middle/src/mir/interpret/pointer.types.d.ts"
@@ -742,6 +769,12 @@
       ],
       "type:rustc_middle::mir::SourceInfo": [
         "./rustc_middle/src/mir/mod.types.d.ts"
+      ],
+      "type:rustc_middle::mir::SourceScope::@input": [
+        "./rustc_middle/src/mir/mod.SourceScope.input.d.ts"
+      ],
+      "type:rustc_middle::mir::SourceScopeData::@input": [
+        "./rustc_middle/src/mir/mod.SourceScopeData.input.d.ts"
       ],
       "type:rustc_middle::mir::terminator::Terminator": [
         "./rustc_middle/src/mir/terminator.types.d.ts"
@@ -778,6 +811,9 @@
       ],
       "type:rustc_middle::ty::instance::Instance": [
         "./rustc_middle/src/ty/instance.types.d.ts"
+      ],
+      "type:rustc_middle::ty::instance::Instance::@input": [
+        "./rustc_middle/src/ty/instance.Instance.input.d.ts"
       ],
       "type:rustc_middle::ty::intrinsic::Intrinsic": [
         "./rustc_middle/src/ty/intrinsic.types.d.ts"
@@ -1078,6 +1114,18 @@
         "rustc_codegen_gcc::builder::Builder",
         "rustc_middle::mir::coverage::CoverageKind",
         "rustc_middle::ty::Instance"
+      ],
+      "./rustc_codegen_ssa/src/mir/coverageinfo.ts": [
+        "type:rustc_codegen_ssa::mir::FunctionCx::@input",
+        "type:rustc_codegen_ssa::mir::coverageinfo::@inputs",
+        "type:rustc_codegen_ssa::traits::builder::BuilderMethods::@input",
+        "type:rustc_index::slice::IndexSlice::@input",
+        "type:rustc_index::vec::IndexVec::@input",
+        "type:rustc_middle::mir::Body::@input",
+        "type:rustc_middle::mir::SourceScope::@input",
+        "type:rustc_middle::mir::SourceScopeData::@input",
+        "type:rustc_middle::mir::coverage::CoverageKind::@input",
+        "type:rustc_middle::ty::instance::Instance::@input"
       ],
       "./rustc_codegen_ssa/src/traits/abi.ts": [
         "type:rustc_codegen_ssa::traits::backend::BackendTypes"
@@ -1416,6 +1464,22 @@
           "source": "type:rustc_span::span_encoding::Span",
           "name": "Span",
           "local": "Span"
+        }
+      ],
+      "./rustc_codegen_ssa/src/mir/coverageinfo.ts": [
+        {
+          "module": "rustc_middle/mir/coverage",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::coverage::CoverageKind::@input",
+          "name": "CoverageKind",
+          "local": "CoverageKind"
+        },
+        {
+          "module": "rustc_middle/mir",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::mir::SourceScope::@input",
+          "name": "SourceScope",
+          "local": "SourceScope"
         }
       ],
       "./rustc_codegen_ssa/src/traits/asm.ts": [
