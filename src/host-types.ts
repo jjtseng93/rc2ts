@@ -6,8 +6,11 @@ import type {RecordScope} from "./record-index";
 import {ref,typeText,type Ref} from "./record-schema";
 import {hostCfg,groupEnd} from "./rust";
 import type {Use} from "./use";
+import type {CallerSites} from "./host-location";
 
 const paths=new Map([
+  ["std::panic::Location","Location"],["core::panic::Location","Location"],
+  ["core::panic::location::Location","Location"],
   ["std::os::unix::process::CommandExt","CommandExt"],
   ["std::ffi::OsString","OsString"],["std::ffi::os_str::OsString","OsString"],
   ["std::env","env"],["std::path","path"],["std::process","process"],
@@ -22,6 +25,7 @@ export class HostTypes {
   readonly functions=new Map<string,Signature>();
   readonly locals=new Set<string>();
   used=false;
+  locations?:CallerSites;
   constructor(readonly scope:RecordScope,uses:Use[],readonly env:ReadonlyMap<string,string>,
               readonly cfg:ReadonlySet<string>=hostCfg()){
     for(const use of uses){
@@ -59,6 +63,8 @@ export class HostTypes {
   // TypeScript uses a named import for a fully-qualified type. An explicit
   // use alias also applies to the value namespace of associated functions.
   type(t:Ref):string{
+    if(t.name==="Location"&&this.locations)return this.locations.alias+"<'static'>";
+    if(t.name==="u32"&&this.locations)return "number";
     const local=(t:Ref):Ref=>{
       const name=t.name;
       if(name==="[]"||name==="()")return ref(name,t.args.map(local));
@@ -69,6 +75,10 @@ export class HostTypes {
   }
   read(row:Row):Ref{
     if(!row.length)return ref("void");
+    if(this.locations){
+      if(row.join(" ")==="& ' static "+this.locations.alias+" < ' static >")return ref("Location");
+      if(row.length===1&&row[0]==="u32"&&this.scope.primitive("u32"))return ref("u32");
+    }
     if(row[0]==="("&&groupEnd(row,0)===row.length){
       const fields=parts(row.slice(1,-1));
       if(fields.length<2)throw SyntaxError("expected tuple type");

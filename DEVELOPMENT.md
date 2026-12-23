@@ -1504,3 +1504,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 核對 ABI 參數之間的位移
 
 `bun test tests/payload-cells.test.ts tests/payload-pattern.test.ts tests/records-size.test.ts --timeout 120000` 以獨立的對齊公式核對 [MIPS 的呼叫端](tests/payload-cells-aot.ts)，包含後一個參數是否需要額外填補。每次變動共用元組判別或 `Size` 時，也要用 [ABI 合併入口](tests/payload-combined-aot.ts) 檢查 Native AOT。只測單一平台容易漏掉多種資料形狀共用方法時發生的退步。
+
+### 驗證 Rust 的來源位置
+
+`bun test tests/host-location.test.ts tests/comments.test.ts --timeout 120000` 核對直接呼叫、連續追蹤、檔名、行號與欄位。從 1 起算，欄位依 Unicode 純量計數，分開計入組合字元，略過來源開頭的 BOM。檢查時切換來源及輸出目錄，並確認 TS 的位置常數與生成檔路徑和 JS 呼叫堆疊無關。

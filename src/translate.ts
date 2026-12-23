@@ -49,6 +49,10 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("Location")&&tokens.includes("caller")){
+    const host=hostModule(tokens,resolveUse.recordIndex,resolveUse.cfg,true,{text:source,offsets});
+    if(host)return host;
+  }
   if(resolveUse?.binaryRoot&&tokens.includes("no_main")&&tokens.includes('"C"')){
     const configured=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
     if(!configured.inactive){

@@ -37,6 +37,13 @@ function literal(token:string){
 export class HostCalls {
   constructor(readonly ctx:HostTypes,readonly locals=new Map<string,Value>(),readonly pure=false){}
   private macro(id:string,args:Row[]):Value{
+    if(this.ctx.locations&&!args.length&&["file","line","column"].includes(id)&&this.ctx.scope.prelude(id))
+      return value(id==="file"?"str":"u32",this.ctx.locations.macro(id));
+    if(id==="assert_eq"&&args.length===2){
+      const a=this.expr(args[0]),b=this.expr(args[1],a.type);
+      if(!["str","u32","bool","char"].includes(a.type.name))throw SyntaxError("expected scalar equality");
+      return value("void",this.ctx.prelude(id)+"("+a.code+", "+checked(b,a.type)+")");
+    }
     if(id==="cfg"&&args.length===1&&this.ctx.scope.prelude(id))
       return value("bool",String(cfgMatches(args[0],this.ctx.cfg)));
     if(id==="option_env"&&args.length===1&&args[0].length===1){
@@ -79,15 +86,21 @@ export class HostCalls {
       }
       const fn=this.ctx.functions.get(name);
       if(fn&&fn.params.length===args.length){
+        const site=this.ctx.locations?.tracked.has(name)?this.ctx.locations.caller(name):undefined;
         const inputs=fn.params.map(({type,mutable},i)=>{
           const arg=this.expr(args[i],type);
           if(mutable&&!arg.writable)throw SyntaxError("immutable command argument");
           return checked(arg,type);
         });
+        if(site)inputs.push(site);
         return value(fn.result,name+"("+inputs.join(", ")+")");
       }
     }
     if(owner.length===1){
+      if(owner[0]===this.ctx.locations?.alias&&name==="caller"&&!args.length){
+        this.ctx.used=true;
+        return value("Location",this.ctx.locations.caller(path.join("::")));
+      }
       if(owner[0]==="IntoIterator"&&name==="into_iter"&&args.length===1){
         const arg=this.expr(args[0]);
         expect(arg,"Vec","[]");
@@ -137,6 +150,12 @@ export class HostCalls {
     if(token==="("){
       const v=this.expr(cursor.group("("),hint);
       return {...v,code:"("+v.code+")"};
+    }
+    if(this.ctx.locations&&/^\d[\d_]*(?:u32)?$/.test(token)&&this.ctx.scope.primitive("u32")){
+      const n=Number(token.replaceAll("_","").replace(/u32$/,""));
+      if(!Number.isSafeInteger(n)||n>0xffffffff)throw SyntaxError("u32 out of range");
+      cursor.take();
+      return value("u32",String(n));
     }
     const item=literal(token);
     if(item){cursor.take();return item;}
@@ -201,6 +220,8 @@ export class HostCalls {
     if(this.pure&&(!["str","String","OsString","View"].includes(type.name)||
        !["is_empty","trim","contains","to_owned","to_string","to_str","is_some_and","starts_with","clone"].includes(name)))
       throw SyntaxError("unsupported adapter call "+name);
+    if(type.name==="Location"&&!args.length&&["file","line","column"].includes(name))
+      return value(name==="file"?"str":"u32",code+"."+name+"()");
     if(type.name==="Iter"&&name!=="is_some_and"||type.name==="View"&&name==="is_some_and"&&type.args[0].name==="str")
       return this.iterator(v,name,args);
     if(type.name==="Entry"&&name==="map")return this.iterator(v,name,args);

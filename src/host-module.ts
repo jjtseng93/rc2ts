@@ -7,6 +7,7 @@ import {sameType,type Ref} from "./record-schema";
 import {cfgMatches,groupEnd} from "./rust";
 import {includedFunctions,type Includes,type Emitted} from "./host-include";
 import {HostTypes} from "./host-types";
+import {CallerSites,type HostSource} from "./host-location";
 import {hostRecords} from "./host-records";
 import {HostCalls,checked,value,type Value} from "./host-calls";
 
@@ -83,7 +84,11 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
   const out:(string|(()=>string))[]=[],calls=new HostCalls(ctx,locals);
   // Rust allows a new binding to refer to the preceding binding of the
   // same name. Keep the old name available while evaluating the RHS.
-  const fresh=(name:string)=>locals.has(name)?"$"+locals.get(name)!.code:name;
+  const fresh=(name:string)=>{
+    const previous=locals.get(name)?.code??(ctx.functions.has(name)?name:undefined);
+    if(!previous)return name;
+    return ctx.locations?previous+"$":"$"+previous;
+  };
   let returned=false,type:Ref|undefined;
   for(let i=0;i<row.length;){
     if(row[i].startsWith("//")){out.push(row[i++]);continue;}
@@ -162,43 +167,67 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
   return {code:out.map(line=>typeof line==="string"?line:line()).join("\n"),type};
 }
 
-function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordIndex,cfg?:ReadonlySet<string>,entry=false,includes?:Includes):Emitted|undefined{
+function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordIndex,cfg?:ReadonlySet<string>,entry=false,includes?:Includes,source?:HostSource):Emitted|undefined{
   const ctx=new HostTypes(index.scope,parsed.uses,index.env,cfg);
+  if(source){
+    const locations=[...ctx.imports].filter(([,name])=>name==="Location");
+    const file=index.sourcePath;
+    if(!entry||includes||!file||/^(?:[a-zA-Z]:|\/)/.test(file)||file.includes("\\")||
+       file.split("/").includes("..")||locations.length!==1)return;
+    ctx.locations=new CallerSites(source,file,locations[0][0]);
+  }
   if(includes)for(const [name,fn] of includes.functions)ctx.functions.set(ctx.binding(name),fn);
-  const functions=parsed.items.map(({row,start,vis,comments})=>{
+  const functions=parsed.items.map(({row,start,vis,comments,offset})=>{
     const header=functionHeader(row,start);
     if(!header||header.generics.length||header.predicates.length||row[header.body]!=="{")
       throw SyntaxError("unsupported host declaration");
     const name=ctx.binding(header.name),result=ctx.read(header.result);
     if(name==="main"&&(!entry||header.params.length||result.name!=="void")||ctx.functions.has(name))throw SyntaxError("invalid host function");
+    if(ctx.locations){
+      const tracked=attributes(row).attrs.filter(a=>a[0]==="track_caller");
+      if(tracked.length){
+        if(tracked.length!==1||name==="main"||vis)throw SyntaxError("unsupported tracked entry");
+        ctx.locations.tracked.add(name);
+      }
+    }
     const params=header.params.map(row=>{
       const p=parameter(row);
       if(!p)throw SyntaxError("expected named host parameter");
       return {name:ctx.binding(p.name),type:ctx.read(p.type),mutable:p.type[1]==="mut"};
     });
     ctx.functions.set(name,{params,result});
-    return {name,vis,comments,params,result,body:row.slice(header.body+1,-1)};
+    return {name,vis,comments,params,result,body:row.slice(header.body+1,-1),offset:offset+header.body+1};
   });
-  const output=functions.map(({name,vis,comments,params,result,body})=>{
+  const output=functions.map(({name,vis,comments,params,result,body,offset})=>{
+    ctx.locations?.enter(name,body,offset);
     const locals=new Map<string,Value>();
     const inputs=params.map(p=>{
       if(locals.has(p.name))throw SyntaxError("duplicate host parameter");
       locals.set(p.name,value(p.type,p.name,p.mutable));
       return p.name+": "+ctx.type(p.type);
     });
+    if(ctx.locations?.tracked.has(name))inputs.push("$caller: "+ctx.locations.alias+"<'static'>");
     const suffix=result.name==="void"?"":": "+ctx.type(result);
     const head=(vis&&vis!=="self"?"export ":"")+"function "+name+"("+inputs.join(", ")+")"+suffix+" {";
-    return [...comments,head,indent(block(ctx,locals,body,result).code),"}"].join("\n");
+    const code=block(ctx,locals,body,result).code;
+    ctx.locations?.end();
+    return [...comments,head,indent(code),"}"].join("\n");
   });
   if(!ctx.used||entry&&!ctx.functions.has("main"))return;
+  if(ctx.locations)output.unshift("const $file = "+JSON.stringify(ctx.locations.path)+";");
   if(entry)output.push("main();");
   const ts=[...parsed.header,ctx.render(),...includes?.imports??[],...includes?.exports??[],"",output.join("\n\n"),...parsed.footer,""].join("\n");
   return {ts,functions:ctx.functions};
 }
 
-export function hostModule(tokens:Row,index:()=>RecordIndex,cfg?:ReadonlySet<string>,entry=false){
-  if(!tokens.includes("std")||!tokens.includes("fn"))return;
+export function hostModule(tokens:Row,index:()=>RecordIndex,cfg?:ReadonlySet<string>,entry=false,source?:HostSource){
+  if(!tokens.includes("fn")||!tokens.includes("std")&&!(source&&tokens.includes("core")))return;
   try{
+    if(source){
+      const parsed=recordItems(tokens,false,true);
+      if(parsed)return emit(parsed,index(),cfg,entry,undefined,source)?.ts;
+      return;
+    }
     if(!entry&&tokens.includes("struct")&&tokens.includes("impl")&&tokens.includes("PathBuf"))
       return hostRecords(tokens,index(),cfg);
     if(!tokens.includes("var")&&!tokens.includes("Command"))return;

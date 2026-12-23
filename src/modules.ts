@@ -6895,6 +6895,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
+      get sourcePath(){return within(root,file)?relative(root,file).split(sep).join("/"):undefined;},
       testExport(dep,name,header){
         if(!dep.local||dep.file===file||!scopeAt([]).crate.cfg.has("test"))return false;
         const emitted=recordScope(locate(dep.file));

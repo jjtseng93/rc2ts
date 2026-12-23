@@ -33,6 +33,7 @@ export type RecordScope={
 };
 export type RecordIndex={
   scope:RecordScope;
+  sourcePath?:string;
   env:ReadonlyMap<string,string>;
   load:(scope:RecordScope)=>string|undefined;
   testExport:(scope:RecordScope,name:string,header:string)=>boolean;

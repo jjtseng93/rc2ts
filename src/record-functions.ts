@@ -56,16 +56,17 @@ export function signature(schema:RecordSchema,scope:RecordScope,row:Row,start:nu
 
 // A record module may contain multiple helpers. Match the complete stream
 // before translating any item or registering an import on the module graph.
-export function recordItems(input:Row,allowStatic=false){
+export function recordItems(input:Row,allowStatic=false,allowTrack=false){
   const directives:Directives={uses:[],modules:[]};
-  const items:{row:Row;start:number;vis:Visibility;comments:string[]}[]=[];
+  const items:{row:Row;start:number;vis:Visibility;comments:string[];offset:number}[]=[];
   let comments:string[]=[],header:string[]=[];
   for(let i=0;i<input.length;){
     if(input[i].startsWith("//")){comments.push(input[i++]);continue;}
     const {attrs,end}=attributes(input,i);
     const access=visibility(input,end);
     const start=access.end;
-    if(!attrs.every(a=>input[start]==="enum"?enumAttribute(a,allowStatic):metadataAttribute(a)))return;
+    if(!attrs.every(a=>input[start]==="enum"?enumAttribute(a,allowStatic):metadataAttribute(a)||
+      allowTrack&&input[start]==="fn"&&a.length===1&&a[0]==="track_caller"))return;
     for(const attr of attrs)comments.push(attributeComment(["#","[",...attr,"]"]));
     if(input[start]==="use"&&!access.scope){
       const next=readDirective(input,end,directives);
@@ -87,7 +88,7 @@ export function recordItems(input:Row,allowStatic=false){
       if(!next)return;
     }else if(["struct","enum"].includes(input[start])&&input[start+2]==="{")next=groupEnd(input,start+2);
     else return;
-    items.push({row:input.slice(i,next),start:start-i,vis:access.scope,comments});
+    items.push({row:input.slice(i,next),start:start-i,vis:access.scope,comments,offset:i});
     comments=[];
     i=next;
   }
