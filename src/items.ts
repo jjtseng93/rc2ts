@@ -1,5 +1,6 @@
 import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
+import {flagRecords} from "./payload-flag-record";
 import {localInputModule} from "./input-data";
 import {inputModule} from "./input-module";
 import {payloadMatches} from "./payload-matches";
@@ -211,6 +212,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(matches)return matches;
     const inputs=inputModule(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions"));
     if(inputs)return inputs;
+    const flags=flagRecords(tokens,resolveUse,resolveUse.compatPath??compatPath);
+    if(flags)return flags;
     const data=localInputModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(data)return data;
     const host=hostModule(tokens,resolveUse.recordIndex,resolveUse.cfg);

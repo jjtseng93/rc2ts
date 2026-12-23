@@ -4,7 +4,7 @@
 import {implementationItems,type Entry} from "./associated-impl-syntax";
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {parts,type Row} from "./item-syntax";
-import {type Declaration,type RecordBinding} from "./record-index";
+import {type Declaration,type RecordBinding,type RecordScope} from "./record-index";
 import {type ResolveUse,type Use} from "./use";
 import {groupEnd} from "./rust";
 import {decl,members,method,scalar,type Type} from "./receiver-types";
@@ -18,6 +18,26 @@ import {InputCalls} from "./input-calls";
 import {InputContracts} from "./input-contracts";
 
 type Plan=NonNullable<ReturnType<typeof implementationItems>>;
+export function inputAttributes(scope:RecordScope,macros:Use[],derived:Set<string>){
+  return function attributes(d:Declaration,data=false){
+    const own=new Set<string>();
+    return d.attrs.map(a=>{
+      if(data&&a[0]==="derive"&&a[1]==="("&&groupEnd(a,1)===a.length){
+        for(const p of parts(a.slice(2,-1))){
+          const name=typeName(p[0]);
+          if(p.length!==1||own.has(name))throw SyntaxError("invalid derive");
+          if(["Debug","Copy","Clone","Hash","Eq","PartialEq","PartialOrd","Ord"].includes(name)){
+            if(!scope.prelude(name)||scope.macro([name]))throw SyntaxError("shadowed derive "+name);
+          }else if(!macros.some(m=>m.local===name))throw SyntaxError("unknown derive "+name);
+          derived.add(name);
+          own.add(name);
+        }
+      }else if(!metadataAttribute(a))throw SyntaxError("unsupported input attribute");
+      return attributeComment(["#","[",...a,"]"]);
+    });
+  };
+}
+
 function emit(plan:Plan,resolve:ResolveUse,compat:string){
   const ctx=resolve.recordIndex!(),{scope}=ctx,contracts=new InputContracts(ctx);
   const uses=plan.groups.flat(),imports=new Map<string,RecordBinding>();
@@ -42,23 +62,7 @@ function emit(plan:Plan,resolve:ResolveUse,compat:string){
     names.add(name);
     local.add(name);
   }
-  function attributes(d:Declaration,data=false){
-    const own=new Set<string>();
-    return d.attrs.map(a=>{
-      if(data&&a[0]==="derive"&&a[1]==="("&&groupEnd(a,1)===a.length){
-        for(const p of parts(a.slice(2,-1))){
-          const name=typeName(p[0]);
-          if(p.length!==1||own.has(name))throw SyntaxError("invalid derive");
-          if(["Debug","Copy","Clone","Hash","Eq","PartialEq","PartialOrd","Ord"].includes(name)){
-            if(!scope.prelude(name)||scope.macro([name]))throw SyntaxError("shadowed derive "+name);
-          }else if(!macros.some(m=>m.local===name))throw SyntaxError("unknown derive "+name);
-          derived.add(name);
-          own.add(name);
-        }
-      }else if(!metadataAttribute(a))throw SyntaxError("unsupported input attribute");
-      return attributeComment(["#","[",...a,"]"]);
-    });
-  }
+  const attributes=inputAttributes(scope,macros,derived);
   function display(row:Row){
     const type=inputType(scope,row,env),name=typeName(row[0]),b=type.binding;
     if(row.length!==1||type.args.length||type.borrow)throw SyntaxError("unsupported input field");

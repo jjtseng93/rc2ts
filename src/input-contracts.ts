@@ -130,6 +130,15 @@ export class InputContracts{
   generics(env:Vars,use:Use){
     return types([...env.types.keys()].map(key=>key+constraints(env,key,use)));
   }
+  // A lifetime-only input with no observed members can also be passed
+  // through another consumer's checked interface for that same struct.
+  private publishItem(item:Item){
+    const {b}=item;
+    const fallback=b.kind==="struct"&&!b.indexType&&!b.symbolType&&!item.view&&
+      formals(b).params.every(p=>p[0]==="'"&&p.length===2)
+      ?{base:opaque(b),head:"export interface "+b.name+types(formals(b).params.map(region))+" {\n"}:undefined;
+    this.ctx.contractType(b,this.declaration(item),fallback);
+  }
   private declaration(item:Item){
     const {b,fields,ops,associated}=item;
     if(b.kind!=="trait"&&!fields.size&&!ops.size&&!item.variants)return opaque(b,item.view);
@@ -249,7 +258,7 @@ export class InputContracts{
       const {b}=item;
       if(id(b)===key||b.owner===scope&&local.has(b.name))continue;
       if(item.ops.size||item.fields.size||b.kind==="trait")throw SyntaxError("unexpected external access "+b.name);
-      this.ctx.contractType(b,this.declaration(item));
+      this.publishItem(item);
     }
     return "export interface "+name+" {\n"+lines.map(indent).join("\n")+"\n}";
   }
@@ -262,6 +271,6 @@ export class InputContracts{
           if(t?.binding)this.item(t.binding);
         }
     }
-    for(const [key,item] of this.items)if(!exclude.has(key))this.ctx.contractType(item.b,this.declaration(item));
+    for(const [key,item] of this.items)if(!exclude.has(key))this.publishItem(item);
   }
 }

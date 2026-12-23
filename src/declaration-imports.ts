@@ -28,6 +28,22 @@ export function generatedImports(out:string,prefix:string) {
     consumers.set(file,specs);
     return spec;
   }
+  // A verified input with no field or method demand can share a more
+  // specific declaration. Register the same nominal base in either order.
+  // A checked interface wins only if its own consumer actually compiled.
+  const inputs=new Map<string,{head:string;readers:Set<string>;body?:string}>();
+  function input(file:string,name:string,target:string,body:string,opaque?:{base:string;head:string}){
+    if(!opaque)return request(file,name,target,body);
+    const spec=prefix+name,prior=inputs.get(spec);
+    if(prefix!=="type:"||!name.endsWith("::@input")||prior&&prior.head!==opaque.head||
+      body!==opaque.base&&(!body.startsWith(opaque.head)||prior?.body&&body!==prior.body))
+      throw new SyntaxError("輔助模組內容衝突 "+spec);
+    request(file,name,target,opaque.base);
+    const data=prior??{head:opaque.head,readers:new Set<string>(),body:undefined};
+    if(body!==opaque.base){data.readers.add(file);data.body=body;}
+    inputs.set(spec,data);
+    return spec;
+  }
   async function write(paths:Map<string,string>,outputs:ReadonlyMap<string,string>,disk:(file:string)=>string,
                        previous?:Record<string,string[]>,implementations?:ReadonlyMap<string,string>) {
     const users=new Map<string,string[]>();
@@ -37,6 +53,7 @@ export function generatedImports(out:string,prefix:string) {
       const retained=specs.filter(spec=>!implementations?.has(spec));
       if (retained.length) users.set(file,retained);
     }
+    const retainedInputs=new Set([...users.values()].flat().filter(s=>inputs.has(s)));
     const active=new Set<string>();
     for (const file of outputs.keys()) {
       const specs=consumers.get(file);
@@ -56,8 +73,17 @@ export function generatedImports(out:string,prefix:string) {
       const mapped="./"+relative(out,path).split(sep).join("/");
       if (!spec.startsWith(prefix) && paths.has(spec) && paths.get(spec)!==mapped)
         throw new SyntaxError("輔助模組路徑衝突 "+spec);
-      if (existsSync(path) && !readFileSync(path,"utf8").startsWith(header)) throw new SyntaxError("保留手寫檔案 "+path);
-      await Bun.write(path,header+body);
+      const previous=existsSync(path)?readFileSync(path,"utf8"):undefined;
+      if(previous!==undefined&&!previous.startsWith(header))throw new SyntaxError("保留手寫檔案 "+path);
+      const input=inputs.get(spec);
+      let result=header+(input&&[...input.readers].some(file=>outputs.has(file))?input.body!:body);
+      // A partial build may omit the consumer that needs the interface.
+      if(input&&retainedInputs.has(spec)&&previous&&previous!==header+body){
+        if(!previous.startsWith(header+input.head)||result!==header+body&&previous!==result)
+          throw new SyntaxError("輔助模組內容衝突 "+spec);
+        result=previous;
+      }
+      await Bun.write(path,result);
       paths.set(spec,mapped);
     }
     return users.size ? Object.fromEntries([...users].sort(([a],[b])=>a.localeCompare(b))) : undefined;
@@ -66,7 +92,7 @@ export function generatedImports(out:string,prefix:string) {
     const from=' from "'+specifier+'";';
     return [...consumers.get(file) ?? []].some(spec=>providers.get(spec)?.body.includes(from));
   }
-  return {request,write,imports};
+  return {request,input,write,imports};
 }
 
 // Rust places lifetime parameters before types. Keep their arity separate

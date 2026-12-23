@@ -10,7 +10,7 @@ export type RecordBinding={
   intrinsic?:Row;
   symbolType?:boolean;symbolValue?:string;symbolCharacter?:(value:string)=>string|undefined;hashSet?:boolean;hashMap?:boolean;
   expandedRecord?:Declaration;expandedDeclaration?:Declaration;
-  indexType?:boolean;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>;values:ReadonlyMap<string,string>;orAssign:boolean};
+  indexType?:boolean;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>;values:ReadonlyMap<string,string>;bitOr:boolean;orAssign:boolean;contains:boolean};
 };
 export type RecordScope={
   id:string;file:string;local:boolean;
@@ -40,7 +40,7 @@ export type RecordIndex={
   provide:(scope:RecordScope,key:string,ts:string,spec?:string,directory?:boolean)=>string;
   link:(scope:RecordScope,spec?:string)=>string;
   inputs:(dep:RecordScope,content:string)=>string;
-  contractType:(b:RecordBinding,content:string)=>string;
+  contractType:(b:RecordBinding,content:string,opaque?:{base:string;head:string})=>string;
   contractExport:(path:Row,b:RecordBinding,namespace?:boolean|"module")=>string;
   typeImport:(from:RecordScope,path:Row,group?:boolean)=>string;
   includeText:(path:string)=>string;

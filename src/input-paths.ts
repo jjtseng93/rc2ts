@@ -119,11 +119,12 @@ export class InputPaths{
     this.selected.set(local,{id:"instrument",spec:flowSpecifier});
     return local;
   }
-  render(contracts?:InputContracts){
+  render(contracts?:InputContracts,extra?:{names:Row;exports:Row}){
     for(const name of this.adapters)if(this.routes.has(name))throw SyntaxError("shadowed iterator adapter "+name);
     if(this.selected.size!==this.routes.size||[...this.stars.values()].some(m=>!m.size))
       throw SyntaxError("unused input imports");
     const definitions=[...this.local].map(([name,spec])=>"export type { "+name+" } from "+JSON.stringify(spec)+";\n");
+    if(extra)definitions.unshift(...extra.exports);
     for(const [name,entry] of this.selected){
       const b=entry.binding;
       if(!contracts||!b||!this.receivers.has(id(b)))continue;
@@ -148,7 +149,7 @@ export class InputPaths{
     for(const {path,b,namespace} of this.external.values())if(!this.exclude.has(id(b)))this.ctx.contractExport(path,b,namespace);
     const local=definitions.length?this.ctx.inputs(this.ctx.scope,definitions.join("")):undefined;
     const lines:string[]=[];
-    let adapters=[...this.adapters];
+    let adapters=[...this.adapters],named=extra?.names;
     for(const group of this.stars.size?[this.groups.flat()]:this.groups){
       const modules=new Map<string,string[]>();
       for(const u of group.flatMap(u=>u.glob?[...this.stars.get(u)!.values()]:[u])){
@@ -159,8 +160,15 @@ export class InputPaths{
       }
       for(const [spec,names] of modules){
         if(spec==="@rc2ts/host"){names.push(...adapters);adapters=[];}
-        lines.push("import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+        if(named&&spec===local){
+          lines.push("import type { "+[...named,...names].join(", ")+" } from "+JSON.stringify(spec)+";");
+          named=undefined;
+        }else lines.push("import { "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
       }
+    }
+    if(named){
+      if(!local)throw SyntaxError("missing input declarations");
+      lines.unshift("import type { "+named.join(", ")+" } from "+JSON.stringify(local)+";");
     }
     if(adapters.length)lines.push('import { '+adapters.join(", ")+' } from "@rc2ts/host";');
     if(this.runtime.size)lines.push("import { "+[...this.runtime].join(", ")+" } from "+JSON.stringify(flowSpecifier)+";");

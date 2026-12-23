@@ -1516,3 +1516,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證 MIR 走訪與位元集合
 
 `bun test tests/visitor-collect.test.ts --timeout 120000` 會改動方法呼叫與欄位順序，並在投影列舉加入變體，檢查原本的窮舉比對是否仍成立。用 `tests/visitor-collect-aot.ts` 驗證常數、位置、複合除錯資訊及逆序投影的走訪順序。位元集合另外核對重複插入、越界、31／32／33 和 63／64 的邊界。改用其他儲存寬度時仍要保留無號高位元的判斷和回傳值。
+
+### 交叉檢查旗標呼叫和輸入宣告
+
+`bun test tests/payload-flag-record.test.ts tests/input-data.test.ts --timeout 120000` 測試 256 種遮罩搭配四組型別查詢結果，並比對 JIT 和 Native AOT 的參數身分、呼叫次數和短路順序。連同共用輸入的另一個呼叫端共核對 1,030 行。用正序、反序及增量方式產生宣告，確認只有參數傳遞的模組不會清除其他模組已驗證的欄位。

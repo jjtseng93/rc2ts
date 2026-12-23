@@ -39,6 +39,7 @@ impl_bits!(u32,i32,);
 #[macro_export] macro_rules! __impl_public_bitflags_ops {
   ($name:ident) => {
     impl $crate::__private::core::ops::BitOr for $name {
+      type Output = Self;
       fn bitor(self, other: $name) -> Self {self.union(other)}
     }
     impl $crate::__private::core::ops::BitOrAssign for $name {

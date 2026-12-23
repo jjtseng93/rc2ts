@@ -1,5 +1,5 @@
 import { expandImports, type Rule } from "./macro-imports";
-import { groupEnd, tsName } from "./rust";
+import { groupEnd, identifierToken, tsName } from "./rust";
 
 export type FlagInvocation={path:string[];args:string[];source:string};
 
@@ -40,7 +40,7 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
   if (!methods.includes("pub const fn empty ( ) -> Self { Self ( < "+type+" as bitflags :: Bits > :: EMPTY ) }"))return;
   const forward=existing?methods:child(child(outer,"__impl_public_bitflags_forward"),"__impl_bitflags").join(" ");
   if(!forward.includes("impl "+name+" {"))return;
-  let orAssign=false;
+  let bitOr=false,orAssign=false;
   if(existing){
     // The impl arm operates on the existing integer field directly.
     const ops=child(outer,"__impl_public_bitflags_ops").join(" ");
@@ -50,6 +50,8 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
     // A valid BitOr does not prove BitOrAssign. Check both the forwarding
     // method and the exact write performed by insert on the existing field.
     const assign=ops.replaceAll("# [ inline ] ","");
+    bitOr=assign.includes("impl bitflags :: __private :: core :: ops :: BitOr for "+name+
+      " { type Output = Self ; fn bitor ( self , other : "+name+" ) -> Self { self . union ( other ) } }");
     orAssign=assign.includes("impl bitflags :: __private :: core :: ops :: BitOrAssign for "+name+
       " { fn bitor_assign ( & mut self , other : Self ) { self . insert ( other ) ; } }")&&
       methods.includes("pub fn insert ( & mut self , other : Self ) { * self = Self ( self . 0 ) . union ( other ) ; }");
@@ -62,7 +64,7 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
   const values=new Map<string,string>();
   for (let i=start+2;i<args.length-1;) {
     const id=args[i+1],literal=args[i+3];
-    if (!id || !/^[a-zA-Z_]\w*$/.test(id) || tsName(id)!==id || [name,"empty","_"].includes(id) || values.has(id) ||
+    if (!identifierToken(id) || id.startsWith("r#") || tsName(id)!==id || [name,"empty","_"].includes(id) || values.has(id) ||
         args[i]!=="const" || args[i+2]!=="=") return;
     const shift=args[i+6];
     let text:string,original:string;
@@ -85,5 +87,5 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
   const signature="pub const fn contains ( & self , other : Self ) -> bool { ";
   const contains=(existing||forward.includes(signature+"self . 0 . contains ( other . 0 ) }")) &&
     methods.includes(signature+"self . 0 & other . 0 == other . 0 }");
-  return {members:new Set(values.keys()),values,orAssign,contains,ts:lines.join("\n")+"\n"};
+  return {members:new Set(values.keys()),values,bitOr,orAssign,contains,ts:lines.join("\n")+"\n"};
 }

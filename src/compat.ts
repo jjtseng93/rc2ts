@@ -145,6 +145,26 @@ export const u64 = {
   },
 };
 export type u8 = number;
+
+// An impl-style bitflags value keeps every bit, including unknown bits.
+// The original macro checks the subset in the unsigned storage type.
+class BitFlags<Name extends string> {
+  declare private readonly name: Name;
+  constructor(private readonly bits:number,width:8|16|32){
+    if(!Number.isInteger(bits)||bits<0||bits>=2**width)throw RangeError("flag bits out of range");
+  }
+  contains(mask:number){return ((this.bits & mask) >>> 0)===mask;}
+}
+export class BitFlags8<Name extends string> extends BitFlags<Name> {
+  constructor(bits:u8){super(bits,8);}
+}
+export class BitFlags16<Name extends string> extends BitFlags<Name> {
+  constructor(bits:u16){super(bits,16);}
+}
+export class BitFlags32<Name extends string> extends BitFlags<Name> {
+  constructor(bits:u32){super(bits,32);}
+}
+
 export const u8 = {from(value:bool):u8{return Number(value);}};
 export type u16 = number;
 export type usize = number;

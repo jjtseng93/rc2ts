@@ -6952,12 +6952,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         register(resolve(file),spec,dep.file);
         return spec;
       },
-      contractType(b,content){
+      contractType(b,content,opaque){
         if(!b.owner.local||!["trait","struct","type","enum"].includes(b.kind))
           throw SyntaxError("unverified input "+b.name);
         const spec=b.owner.id+"::"+b.name+"::@input";
         const output=target(b.owner.file).replace(/\.ts$/,"."+b.name+".input.d.ts");
-        return typePaths.request(resolve(file),spec,output,content);
+        return typePaths.input(resolve(file),spec,output,content,opaque);
       },
       contractExport(path,b,namespace:boolean|"module"=false){
         const main=scopeAt([]);

@@ -1055,6 +1055,15 @@
       "rustc_middle::middle::debugger_visualizer::DebuggerVisualizerFile": [
         "./rustc_middle/src/middle/debugger_visualizer.ts"
       ],
+      "rustc_middle::middle::deduced_param_attrs": [
+        "./rustc_middle/src/middle/deduced_param_attrs.ts"
+      ],
+      "rustc_middle::middle::deduced_param_attrs::DeducedParamAttrs": [
+        "./rustc_middle/src/middle/deduced_param_attrs.ts"
+      ],
+      "rustc_middle::middle::deduced_param_attrs::UsageSummary": [
+        "./rustc_middle/src/middle/deduced_param_attrs.ts"
+      ],
       "rustc_middle::middle::dependency_format": [
         "./rustc_middle/src/middle/dependency_format.ts"
       ],
@@ -1649,6 +1658,9 @@
       "type:rustc_middle::hooks::Providers": [
         "./rustc_middle/src/hooks.types.d.ts"
       ],
+      "type:rustc_middle::middle::deduced_param_attrs::@inputs": [
+        "./rustc_middle/src/middle/@deduced_param_attrs.d.ts"
+      ],
       "type:rustc_middle::mir::BasicBlock": [
         "./rustc_middle/src/mir/mod.types.d.ts"
       ],
@@ -1781,11 +1793,17 @@
       "type:rustc_middle::ty::Ty": [
         "./rustc_middle/src/ty/mod.types.d.ts"
       ],
+      "type:rustc_middle::ty::Ty::@input": [
+        "./rustc_middle/src/ty/mod.Ty.input.d.ts"
+      ],
       "type:rustc_middle::ty::typeck_results::UserTypeAnnotationIndex": [
         "./rustc_middle/src/ty/typeck_results.types.d.ts"
       ],
       "type:rustc_middle::ty::TypingEnv": [
         "./rustc_middle/src/ty/mod.types.d.ts"
+      ],
+      "type:rustc_middle::ty::TypingEnv::@input": [
+        "./rustc_middle/src/ty/mod.TypingEnv.input.d.ts"
       ],
       "type:rustc_middle::util::@fields": [
         "./rustc_middle/src/util/@mod.d.ts"
@@ -2138,6 +2156,9 @@
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
+      "./rustc_middle/src/middle/deduced_param_attrs.ts": [
+        "@rc2ts/derive/rustc_macros"
+      ],
       "./rustc_middle/src/middle/dependency_format.ts": [
         "@rc2ts/derive/rustc_macros"
       ],
@@ -2486,6 +2507,12 @@
       "./rustc_middle/src/middle/debugger_visualizer.ts": [
         "type:rustc_attr_ir::DebuggerVisualizerType",
         "type:sysroot-std::path::PathBuf"
+      ],
+      "./rustc_middle/src/middle/deduced_param_attrs.ts": [
+        "type:rustc_middle::middle::deduced_param_attrs::@inputs",
+        "type:rustc_middle::ty::Ty::@input",
+        "type:rustc_middle::ty::TypingEnv::@input",
+        "type:rustc_middle::ty::context::TyCtxt::@input"
       ],
       "./rustc_middle/src/middle/dependency_format.ts": [
         "type:rustc_data_structures::fx::FxIndexMap",
@@ -8291,6 +8318,7 @@
       "./rustc_macros/build.ts",
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
+      "./rustc_middle/src/middle/deduced_param_attrs.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors.ts",
       "./rustc_middle/src/query/arena_cached.ts",
       "./rustc_middle/src/ty/intrinsic.ts",

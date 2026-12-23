@@ -2,7 +2,7 @@
 // Do not create a provider from an unknown call or guess an output type
 // from how a value happens to be used.
 import {type Row,parts} from "./item-syntax";
-import type {RecordScope} from "./record-index";
+import type {RecordBinding,RecordScope} from "./record-index";
 import {equal,scalar,ty,type Type} from "./receiver-types";
 import {memberName,typeName} from "./record-fields";
 import {indent} from "./record-code";
@@ -18,6 +18,7 @@ export class InputCalls{
   private locals=new Map<string,Value>();
   private reassignable=new Set<string>();
   private temporaries=new Set<string>();
+  private masks?:ReadonlyMap<string,RecordBinding>;
   constructor(private scope:RecordScope,private vars:Vars,private contracts:InputContracts,private runtime:Set<string>,private debugAssertions:boolean,
     private variants?:ReadonlyMap<string,ReadonlyMap<string,Type>>,private loops?:InputLoops){}
   bind(key:string,type:Type,mutable=false){
@@ -26,6 +27,11 @@ export class InputCalls{
       throw SyntaxError("invalid input binding "+key);
     if(mutable&&!type.borrow&&!type.binding&&scalar(type.name))this.reassignable.add(key);
     this.locals.set(key,{ts:key,type,mutable:type.borrow?type.borrow==="mut":mutable});
+  }
+  bindThis(type:Type,masks:ReadonlyMap<string,RecordBinding>){
+    this.bind("self",type);
+    this.locals.get("self")!.ts="this";
+    this.masks=masks;
   }
   private taken=(key:string)=>this.locals.has(key)||this.runtime.has(key)||this.temporaries.has(key);
   private expr=(row:Row,key?:string,t?:Type)=>{
@@ -41,6 +47,25 @@ export class InputCalls{
       this.contracts.field(field);
       return {ts:target,type:field.actual,mutable:value.mutable&&field.actual.borrow!=="shared",
         loan:!!value.loan||!!value.type.borrow};
+    }
+    // Only the defining module emits a checked mask class. A similarly
+    // named field or another module's flags may have a different layout.
+    const b=value.type.binding;
+    if(b&&this.masks?.has(b.name)&&sameBinding(this.masks.get(b.name),b)){
+      if(key!=="contains"||!b.flags?.contains||value.type.args.length)throw SyntaxError("unverified flag operation "+key);
+      const arg=new MethodSyntax(c.group("(")),terms:string[]=[];
+      do{
+        const name=typeName(arg.take());
+        arg.need("::");
+        const field=memberName(arg.take());
+        if(name!==b.name||this.taken(name)||this.vars.types.has(name)||!sameBinding(this.scope.find([name]),b)||!b.flags.members.has(field))
+          throw SyntaxError("unknown flag "+name+"::"+field);
+        terms.push(name+"."+field);
+      }while(arg.accept("|"));
+      arg.accept(",");
+      arg.done();
+      if(terms.length>1&&!b.flags.bitOr)throw SyntaxError("unverified BitOr for "+b.name);
+      return {ts:target+"("+terms.join(" | ")+")",type:ty("bool"),mutable:false};
     }
     const adapted=this.loops?.access(c,value,key,this.expr,this.taken);
     if(adapted)return adapted;
@@ -215,6 +240,21 @@ export class InputCalls{
           block("if ("+test+")",new Map());
         }
         continue;
+      }
+      if(!inside&&c.peek()==="if"){
+        const row=c.rest();
+        if(row[1]!=="let"&&row[row.indexOf("{")+1]==="return"){
+          c.need("if");
+          const test=this.logical(c),then=new MethodSyntax(c.group("{"));
+          then.need("return");
+          const value=this.logical(then);
+          then.accept(";");
+          then.done();
+          if(!equal(test.type,ty("bool"))||!equal(returns,value.type))
+            throw SyntaxError("invalid conditional return");
+          emit("if ("+test.ts+") {\n"+indent("return "+value.ts+end)+"\n}");
+          continue;
+        }
       }
       if(c.accept("debug_assert","!")){
         if(!this.debugAssertions||!this.scope.prelude("debug_assert")||this.locals.has("debug_assert"))throw SyntaxError("unverified debug_assert");

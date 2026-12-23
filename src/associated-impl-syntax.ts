@@ -22,7 +22,12 @@ export function implementationItems(tokens:Row,kinds:Row){
       if(readDirective(row,i,dir)!==end||dir.uses.some(u=>u.vis||u.extern))return;
       groups.push(dir.uses);
     }else{
-      if(!kinds.includes(kind))return;
+      if(!kinds.includes(kind)){
+        if(!kinds.includes("!"))return;
+        let name=start+Number(row[start]==="::");
+        while(row[name+1]==="::")name+=2;
+        if(row[name+1]!=="!"||row[name+2]!=="{")return;
+      }
       items.push({d:declaration(row.slice(i,end)),at:i,kind});
     }
     i=end;
