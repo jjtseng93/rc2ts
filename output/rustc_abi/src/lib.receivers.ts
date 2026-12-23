@@ -109,7 +109,7 @@ export class Align {
         function too_large(align: u64): AlignFromBytesError {
             return AlignFromBytesError.TooLarge(align);
         }
-        const $align = NonZero.new(u64.check(align));
+        const $align = NonZero.new(align);
         if ($align === null) {
             return Err(not_power_of_2(align));
         }

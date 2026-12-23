@@ -1,6 +1,7 @@
 import {ProgramRuntime} from "./program-args";
 import {Groups} from "./source-groups";
 import {structuredProgram} from "./source-items";
+import {recordProgram} from "./record-program";
 import {SourceProgram} from "./source-program";
 import {hostModule} from "./host-module";
 import {cEntry} from "./c-entry";
@@ -59,6 +60,15 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     if(!configured.inactive){
       const host=hostModule(configured.tokens,resolveUse.recordIndex,cfg,true);
       if(host)return host;
+    }
+  }
+  if(resolveUse?.binaryRoot!==false&&tokens.includes("main")&&tokens.some((t,i)=>
+      t==="for"&&tokens[i+1]==="("&&tokens.includes("[")||
+      t==="::"&&["black_box","NonZero"].includes(tokens[i+1]))){
+    const configured=configuredItems(itemComments(tokens),resolveUse?.cfg??hostCfg());
+    if(!configured.inactive){
+      const program=recordProgram(configured.tokens,resolveUse?.recordIndex);
+      if(program)return program;
     }
   }
   // Keep scalar and library inputs on the original item path, including

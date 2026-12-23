@@ -6149,6 +6149,7 @@
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts",
       "./rustc_borrowck/src/def_use.ts",
+      "./rustc_codegen_gcc/tests/run/nonzero_div_ceil.ts",
       "./rustc_codegen_llvm/src/coverageinfo/ffi.ts",
       "./rustc_codegen_llvm/src/debuginfo/dwarf_const.ts",
       "./rustc_codegen_llvm/src/llvm/metadata_kind.ts",

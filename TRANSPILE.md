@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 504／2,277 檔通過，其中 503 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 505／2,277 檔通過，其中 504 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 504 份（22.13%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 454 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 4 份、`rustc_feature` 3 份、`rustc_data_structures` 3 份、`rustc_mir_transform` 2 份、`rustc_codegen_ssa` 1 份、`rustc_macros` 1 份、`rustc_next_trait_solver` 1 份、`rustc_attr_ir` 1 份、`rustc_structures` 1 份、`rustc_driver_impl` 1 份、`rustc_error_codes` 1 份、`rustc_attr_parsing` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 505 份（22.18%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 455 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 12 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 4 份、`rustc_feature` 3 份、`rustc_data_structures` 3 份、`rustc_mir_transform` 2 份、`rustc_next_trait_solver` 1 份、`rustc_attr_ir` 1 份、`rustc_error_codes` 1 份、`rustc_structures` 1 份、`rustc_interface` 1 份、`rustc_codegen_ssa` 1 份、`rustc_incremental` 1 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份、`rustc_driver_impl` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4655,6 +4655,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 含資料列舉的完整分支與跨模組動態方法 | 1 | 502 |
 | Unix 路徑欄位與不可變記錄 | 1 | 503 |
 | 標準庫模組、錯誤 trait 與具名裝箱型別 | 1 | 504 |
+| 整數寬度、元組陣列走訪與 NonZero 除法 | 1 | 505 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6199,3 +6200,9 @@ ARM64、x64 各 497／2,277 份整檔通過，0 建置失敗、0 causes，先前
 `rustc_driver_impl/src/diagnostics.rs` 的 `Box<dyn Error>` 和 `std::io::Error` 有不同的來源與用途。現在先解析標準 prelude 裡的 `Box`，再沿著具名匯入追到 `core::error::Error`。欄位可以保存裝箱輸入，型別宣告保留標準庫路徑，例如 `std.io.Error` 和 `std.path.PathBuf`。遇到遮蔽、附加約束或未確認的 trait 時仍停止。這一層尚未實作動態分派，也沒有執行診斷衍生巨集。
 
 driver 的原始相似度達 60.55%。同一規則將 incremental 的診斷檔由 60.33% 提至 60.46%，monomorphize 由 64.38% 提至 65.20%。ARM64 和 x64 目標各通過 504 份整檔，Native AOT 建置失敗與 causes 都是 0。
+
+### 元組陣列、整數寬度和非零除數
+
+`rustc_codegen_gcc/tests/run/nonzero_div_ceil.rs` 需要走訪元組陣列，重新綁定同名變數，再呼叫 `NonZero::new(...).unwrap()` 和 `div_ceil`。改用 `unwrapOption(...)` 的試譯原始分只有 57.41%。保留原本的方法呼叫和具名匯入後，整檔達 65.77%。ARM64 和 x64 目標各有 505 份整檔通過，建置失敗和 Native AOT causes 皆為 0。
+
+翻譯器檢查各欄的型別、整數寬度和作用域。標準庫相容層以 `number` 處理無號 8、16、32 位元整數，以 `bigint` 保存 64 位元值。向上取整使用 `1 + (x - 1) / y` 的整數商，避免先將兩個大數相加。`black_box` 保留求值及原值，Bun 的最佳化器仍可能簡化計算。獨立 `--emit ts` 和目錄翻譯共用實作。此處只驗證 Rust 轉 TS，LLVM 後端尚未支援這組程式。

@@ -10,6 +10,7 @@ import {entryClosure,matchStatement,equalityAssertion} from "./record-patterns";
 import {recordDeref} from "./record-deref";
 import {stringMacro,stringMacroCall,type StringMacro} from "./record-macros";
 import {matchReturns,matchExpression,matches,selection} from "./record-cases";
+import {literalIteration,nonzeroMethod} from "./record-iteration";
 import {capturedFormat,environmentFallback} from "./record-strings";
 
 export type FunctionItem={
@@ -225,6 +226,11 @@ export class RecordFunctions extends RecordCode{
         const end=groupEnd(row,i+3);
         lines.push(stringMacro(this,row.slice(i,end)));
         start=end;i=end-1;continue;
+      }
+      if(i===start&&row[i]==="for"){
+        const loop=literalIteration(this,row,i);
+        lines.push(loop.code);
+        start=loop.end;i=start-1;continue;
       }
       if(i===start&&row[i]==="if"){
         const open=row.indexOf("{",i+1),end=groupEnd(row,open);
@@ -458,8 +464,12 @@ export class RecordFunctions extends RecordCode{
     return {code:map?this.use("BTreeMap",true)+".collect("+mapped+")":mapped,type};
   }
   expr(row:Row,expected?:Ref):Expression{
+    const numeric=nonzeroMethod(this,row,expected);
+    if(numeric)return numeric;
     if(row.length>4&&row.slice(-4).join("")===".unwrap()"){
       const result=this.expr(row.slice(0,-4)),t=underlying(result.type);
+      if(!t.def&&t.name==="Option"&&underlying(t.args[0]).name!=="Option"&&(!expected||sameType(t.args[0],expected)))
+        return {type:t.args[0],code:this.use("Option",true)+"("+result.code+").unwrap()"};
       if(t.def||t.name!=="Result"||!t.args[1]?.def||!scalarVariants(t.args[1].def)||
         expected&&!sameType(expected,t.args[0]))throw SyntaxError("expected matching Result with scalar error payloads");
       return {type:t.args[0],code:this.use("unwrap",true)+"("+result.code+")"};

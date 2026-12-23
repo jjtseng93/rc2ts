@@ -1,0 +1,67 @@
+// Rust's black_box returns the exact argument. Reflect.get keeps an
+// observable read at the call site without assuming an optimizer barrier.
+export function black_box<T>(value:T):T {return Reflect.get({value},"value");}
+
+// Keep u32 as a JS number and u64 as a bigint. Check the input before
+// narrowing it to a machine word so wrapping cannot turn it into zero.
+export class NonZero<T extends number|bigint=bigint> {
+  // A private slot gives Bun a stable access even when the value came
+  // through a heterogeneous tuple and an Option in the same loop.
+  readonly #raw:T;
+  private constructor(raw:T){ this.#raw=raw; }
+  // Widen TS literal types at the Rust integer boundary. NonZero::new(3u8)
+  // and NonZero::new(2u8) are values of the same Rust type.
+  static new(value:number):Option<NonZero<number>>;
+  static new(value:bigint):Option<NonZero<bigint>>;
+  static new<T extends number|bigint>(value:T):Option<NonZero<T>>;
+  static new<T extends number|bigint>(value:T):Option<NonZero<T>>{
+    if(typeof value==="number"){
+      if(!Number.isInteger(value)||value<0||value>0xffff_ffff)throw RangeError("invalid u32");
+      return value===0?null:new NonZero(value);
+    }
+    if(typeof value!=="bigint"||value<0n||value>0xffff_ffff_ffff_ffffn)throw RangeError("invalid u64");
+    return value===0n?null:new NonZero(value);
+  }
+  get():T { return this.#raw; }
+  div_ceil(rhs:NonZero<T>):NonZero<T>{
+    const x:number|bigint=this.#raw,y:number|bigint=rhs.#raw;
+    // Never add the divisor to the dividend at the source width.
+    if(typeof x==="bigint"&&typeof y==="bigint")
+      return new NonZero((1n+(x-1n)/y) as T);
+    if(typeof x==="number"&&typeof y==="number")
+      return new NonZero((1+Math.floor((x-1)/y)) as T);
+    throw TypeError("incompatible NonZero widths");
+  }
+  trailing_zeros():number {
+    const raw:number|bigint=this.#raw;
+    if(typeof raw==="number")return 31-Math.clz32(raw & -raw);
+    const lo=Number(raw&0xffff_ffffn);
+    const word=lo||Number(raw>>32n);
+    return (lo?31:63)-Math.clz32(word & -word);
+  }
+}
+
+export type Option<T> = T | null;
+// Keep Option values nullable at module boundaries. The method view
+// survives only for the duration of a chain, including the None case.
+class OptionMethods<T> {
+  constructor(private readonly value:Option<T>){}
+  unwrap():T {return unwrapOption(this.value);}
+}
+export function Option<T>(value:Option<T>){return new OptionMethods(value);}
+export const None = null;
+export function unwrapOption<T>(value:Option<T>):T {
+  if(value===null)throw Error("called Option::unwrap() on a None value");
+  return value;
+}
+export function Some<T extends {}>(value:T): Option<T> { return value; }
+
+// Only None, unit variants of the same enum and scalar values reach this assertion.
+export function assert_eq(value: unknown, expected: null | number | bigint | string | boolean, message?: string): void {
+  // Destructuring a mixed array can merge bigint and string slots in
+  // native AOT. Narrow the type tag before comparing the payload.
+  if (typeof expected==="bigint") {
+    if(typeof value==="bigint"&&value===expected)return;
+  } else if (value===expected) return;
+  throw new Error(message??(expected===null?"assertion failed: expected None":"assertion failed: values differ"));
+}

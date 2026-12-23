@@ -37,7 +37,8 @@ export function equalityAssertion(code:RecordFunctions,row:Row){
   const string=sameType(underlying(left.type),ref("Cow",[ref("str")]))||sameType(left.type,ref("str"));
   const right=code.expr(args[1],string?ref("str"):left.type);
   const def=underlying(left.type).def;
-  if(!string&&(!def?.choices||!derives(def,"PartialEq")||[...def.choices.values()].some(v=>v.tuple||v.fields)))
+  const scalar=!def&&/^(?:bool|[ui](?:8|16|32|64))$/.test(left.type.name);
+  if(!string&&!scalar&&(!def?.choices||!derives(def,"PartialEq")||[...def.choices.values()].some(v=>v.tuple||v.fields)))
     throw SyntaxError("expected unit enum equality");
   return code.use("assert_eq",true)+"("+left.code+", "+right.code+(message===undefined?"":", "+JSON.stringify(message))+");";
 }

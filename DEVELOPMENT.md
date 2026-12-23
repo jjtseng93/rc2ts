@@ -1370,3 +1370,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證裝箱型別與名稱遮蔽
 
 執行 `bun test tests/associated-impl-derive.test.ts tests/records-inputs.test.ts`。將標準庫的 `Error` 改名後仍需追到相同的 trait。改成同名本地項目或加入未支援的 trait 約束，應拒絕輸出。檢查 `std` 的型別出口能沿著原路徑指到具體宣告。
+
+### 驗證非零除法與元組走訪
+
+執行 `bun test tests/records-iterations.test.ts`。測試包含改名匯入、不同欄位寬度、`u64::MAX`、零值觸發 `unwrap` 失敗、Unicode 字串及獨立的 TypeScript 產物。變更 `NonZero` 時也要驗證 `rustc_abi` 的 `Align.from_bytes`，兩者共用建構器和寬度檢查。

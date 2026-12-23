@@ -197,7 +197,7 @@ export class RecordSchema{
     if(b?.symbolType&&!args.length)return ref("Symbol");
     if(native){
       if(args.length!==(native==="BTreeMap"||native==="Result"?2:1))throw SyntaxError("incorrect type arity "+name);
-      if(native==="NonZero"&&(args[0].def||!["u32","u64"].includes(args[0].name)))
+      if(native==="NonZero"&&(args[0].def||!["u8","u16","u32","u64"].includes(args[0].name)))
         throw SyntaxError("unsupported NonZero width "+name);
       if(native==="BTreeMap"){
         if(!orderedKey(args[0]))throw SyntaxError("unsupported ordered key "+typeText(args[0]));

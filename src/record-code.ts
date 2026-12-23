@@ -161,9 +161,11 @@ export class RecordCode {
       if(local)return local;
       if(head==="true"||head==="false")return {type:ref("bool"),code:head};
       if(/^\d/.test(head)){
-        const literal=integerText(head,t?.name);
-        if(literal===undefined||!t)throw SyntaxError("invalid integer "+head+" as "+t?.name);
-        return {type:t,code:literal};
+        const suffix=/(u(?:8|16|32|64))$/.exec(head)?.[1];
+        const type=t??(suffix?ref(suffix):undefined);
+        const literal=integerText(head,type?.name);
+        if(literal===undefined||!type)throw SyntaxError("invalid integer "+head+" as "+type?.name);
+        return {type,code:literal};
       }
       if(t?.name==="Option"&&head==="None"&&this.scope.prelude(head))
         return {type:t,code:this.noneValue()};
@@ -220,6 +222,11 @@ export class RecordCode {
     const call=row[end]==="("&&groupEnd(row,end)===row.length;
     if(!call&&end!==row.length)throw SyntaxError("unsupported record value "+row.slice(0,10).join(" "));
     const args=call?parts(row.slice(end+1,-1),true):[];
+    if(call&&args.length===1&&!this.locals.has(path[0])&&
+       /^(?:std|core)::hint::black_box$/.test(this.schema.find(this.scope,path)?.external??"")){
+      const arg=this.expr(args[0],expected);
+      return {type:arg.type,code:this.use("black_box",true,undefined,tsName(id))+"("+arg.code+")"};
+    }
     if(path.length===1&&id==="Some"&&this.scope.prelude(id)&&args.length===1&&t?.name==="Option"){
       const value=this.expr(args[0],t.args[0]);
       if(underlying(value.type).name==="Option")throw SyntaxError("nested Option");
@@ -230,10 +237,13 @@ export class RecordCode {
       const b=this.receiver(prefix);
       const def=b&&this.schema.modules.get(b.owner)?.get(b.name);
       const native=b&&builtin(b);
-      if(native==="NonZero"&&call&&id==="new"&&args.length===1&&t?.name==="Option"&&!t.def&&
-          t.args[0].name==="NonZero"&&!t.args[0].def){
-        const value=this.expr(args[0],t.args[0].args[0]);
-        return {type:t,code:this.use("NonZero",true,undefined,local)+".new("+value.code+")"};
+      if(native==="NonZero"&&call&&id==="new"&&args.length===1){
+        const inner=t?.name==="Option"&&!t.def&&underlying(t.args[0]);
+        const hint=inner&&inner.name==="NonZero"&&!inner.def?inner.args[0]:undefined;
+        const value=this.expr(args[0],hint),width=underlying(value.type);
+        if(width.def||!/^u(8|16|32|64)$/.test(width.name))throw SyntaxError("unsupported NonZero width");
+        const type=ref("Option",[ref("NonZero",[value.type])]);
+        return {type,code:this.use("NonZero",true,undefined,local)+".new("+value.code+")"};
       }
       if(call&&args.length===1&&id==="Borrowed"&&t?.name==="Cow"&&
           (native==="Cow"||def?.alias?.name==="Cow")){
