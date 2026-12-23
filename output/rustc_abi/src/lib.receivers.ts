@@ -3,7 +3,7 @@ import { Hash64 } from "types/rustc_hashes";
 import { RegKind } from "@/rustc_abi/Reg";
 import { WrappingRange } from "types/rustc_abi/wrapping_range";
 import { BackendLaneCount, FieldsShape, Variants, Niche } from "types/rustc_abi";
-import { u32, tuple, Variant, u64, Cases, bool, u8, usize, Option, Result, Err, NonZero, OkValue, variant, TryInto, then_some, panic } from "@rc2ts/compat";
+import { u32, tuple, Variant, Vec, u64, Cases, bool, u8, usize, Option, Result, Err, NonZero, OkValue, variant, Ord, Mut, panic, TryInto, then_some } from "@rc2ts/compat";
 export type { RegKind };
 export { CanonAbi } from "@/rustc_abi/canon_abi";
 export type { Layout, TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
@@ -24,6 +24,7 @@ export declare abstract class TargetDataLayout {
     public f64_align: Align;
     public x87_f80_align: Align;
     public f128_align: Align;
+    public vector_align: Vec<[Size, Align]>;
     public default_address_space: AddressSpace;
     public instruction_address_space: AddressSpace;
     public c_enum_min_size: Integer;
@@ -99,17 +100,19 @@ export class Size {
         if (bytes === null) return null;
         if (bytes < dl.obj_size_bound()) { return Size.from_bytes(bytes); } else { return null; }
     }
+    public add(this: Size, other: Size): Size { return Size.from_bytes(u64.checked_add(this.bytes(), other.bytes()) ?? panic("Size::add: {} + {} doesn't fit in u64", this.bytes(), other.bytes())); }
     public static mul(self: u64, size: Size): Size { return size.mul(self); }
-    public mul(count: u64): Size {
+    public mul(this: Size, count: u64): Size {
         const bytes = u64.checked_mul(this.bytes(), count);
         if (bytes !== null) { return Size.from_bytes(bytes); }
-        return panic("Size::mul: " + this.bytes() + " * " + count + " doesn't fit in u64");
+        return panic("Size::mul: {} * {} doesn't fit in u64", this.bytes(), count);
     }
+    public static add_assign(self: Mut<Size>, other: Size): void { self.v = self.v.add(other); }
 }
 
-export class Align {
-    private readonly pow2: u8;
-    private constructor({ pow2 }: { pow2: u8 }) { this.pow2 = pow2; }
+export class Align extends Ord<u8> {
+    private get pow2(): u8 { return this.value; }
+    private constructor({ pow2 }: { pow2: u8 }) { super(pow2); }
     static get ONE(): Align { return new Align({ pow2: 0 }); }
     static get FOUR(): Align { return new Align({ pow2: 2 }); }
     static get EIGHT(): Align { return new Align({ pow2: 3 }); }
@@ -245,6 +248,7 @@ export declare abstract class LayoutData<FieldIdx, VariantIdx, Self> {
     public randomization_seed: Hash64;
     public is_aggregate(this: Self): bool;
     public is_uninhabited(this: Self): bool;
+    public is_variant_uninhabited(this: Self, variant: VariantIdx): bool;
     public has_trivial_abi(this: Self): bool;
     public is_unsized(this: Self): bool;
     public is_sized(this: Self): bool;

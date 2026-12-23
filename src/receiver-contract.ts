@@ -4,7 +4,7 @@ import {checkedMethods} from "./record-checked";
 import {RecordFunctions} from "./record-functions";
 import {RecordSchema} from "./record-schema";
 import {collectFactories} from "./receiver-into";
-import {provider,providerItems} from "./receiver-provider";
+import {provider,providerItems,providerInput,type Provider} from "./receiver-provider";
 import {scalarClasses} from "./receiver-scalar";
 import {metadataAttribute} from "./item-attributes";
 import {scalarOperators,type Operators} from "./payload-operators";
@@ -134,6 +134,7 @@ export class ReceiverGraph{
   inputs=inputShapes();
   roots=new Map<string,RecordBinding>();
   constants=new Map<string,Set<string>>();
+  providers=new Map<string,Provider>();
   operators=new Map<string,Operators>();
   fieldInputs=new Map<string,Input>();
   sections=new Map<RecordScope,Portion>();
@@ -181,6 +182,7 @@ export class ReceiverGraph{
           known.set(item.name,true);
         }
         const full=provider(owner,context.trait.name,known);
+        this.providers.set(id(full.trait),full);
         for(const item of providerItems(full,name=>{p.compat.add(name);return name;})){
           this.roots.set(id(item.b),item.b);
           p.add(item.b,item.rs,item.ts);
@@ -191,6 +193,11 @@ export class ReceiverGraph{
     for(const input of this.inputs.shapes.values())this.projectInput(input);
     for(const [key,input] of this.payloads.inputs)this.inputs.shapes.set(key,input);
     for(const [key,input] of this.fieldInputs)this.inputs.shapes.set(key,input);
+    for(const context of this.providers.values()){
+      const name=id(context.record);
+      if(this.inputs.shapes.has(name))throw SyntaxError("conflicting context provider");
+      this.inputs.shapes.set(name,providerInput(context));
+    }
     this.projectTrait();
   }
 
@@ -305,7 +312,8 @@ export class ReceiverGraph{
       const table=new Map<string,Set<string>>();
       for(const [name,other] of cls.peers)table.set(name,new Set(other.methods.keys()));
       const checked=checkedMethods(code,root,table);
-      const body=cls.emit(checked?.emitted);
+      const {ops:traits,original,methods}=scalarOperators(p,b,cls.methods,cls.width);
+      const body=cls.emit(checked?.emitted,traits.ord);
       if(body){
         if(checked){
           for(const [name,item] of code.imports){
@@ -316,7 +324,17 @@ export class ReceiverGraph{
           for(const [def,item] of checked.errors)p.add(def,item.source,item.ts);
         }
         for(const name of body.imports)p.compat.add(name);
-        this.operators.set(id(b),scalarOperators(p,b,body.methods,body));
+        this.operators.set(id(b),traits);
+        if(methods.length){
+          body.rs+="\n"+original.join("\n");
+          body.ts=body.ts.slice(0,-1)+methods.join("\n")+"\n}";
+        }
+        for(const [name,{instance,fn,type,params}] of body.methods){
+          if(!instance||fn.generics.length||ops.has(name)||fn.predicates.length||
+             params.some(n=>!scalar(n)&&!cls.peers.has(n))||!scalar(type)&&!cls.peers.has(type))continue;
+          const from=(s:string)=>resolve(b.owner,[s],new Map());
+          ops.set(name,{fn,params:params.map(from),result:from(type),bounds:new Map()});
+        }
         p.add(b,body.rs,body.ts);
         return;
       }

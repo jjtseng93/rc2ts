@@ -1,5 +1,6 @@
 // Evaluate the scrutinee once. In particular, open ranges may overlap,
 // so checking the predicates and their bodies in source order matters.
+import {diagnostic} from "./payload-predicate";
 import {VariantPatterns} from "./payload-pattern";
 import {id} from "./receiver-inputs";
 import type {Calls} from "./receiver-calls";
@@ -48,7 +49,8 @@ function condition(pattern:Row,name:string,subject:string){
 
 export function diverging(c:Calls,row:Row){
   const [name,bang,open]=row;
-  if(!["unreachable","panic"].includes(name)||bang!=="!"||open!=="(")return;
+  if(bang!=="!"||open!=="(")return;
+  if(!["unreachable","panic"].includes(name))return diagnostic(c,row);
   if(!c.graph.ctx.scope.prelude(name)||c.locals.has(name)||c.functions.has(name)||groupEnd(row,2)!==row.length)
     throw SyntaxError("invalid panic macro");
   c.graph.caller.compat.add(name);
@@ -98,7 +100,7 @@ export function matchValue(c:Calls,row:Row,expected?:Type){
   return {type,text};
 }
 
-export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offset:number,tail:boolean){
+export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offset:number,tail:boolean,result:Type=c.plan.result){
   let open=i+1;
   while(open<row.length&&row[open]!=="{")
     open=["(","["].includes(row[open])?groupEnd(row,open):open+1;
@@ -171,7 +173,7 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
       else{
         let code=diverging(c,expr);
         if(!code){
-          const expected=returns?c.plan.result:ty("()"),action=c.expr(expr,expected);
+          const expected=returns?result:ty("()"),action=c.expr(expr,expected);
           c.match(action.type,expected);
           code=action.text;
         }

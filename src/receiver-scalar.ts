@@ -328,13 +328,18 @@ class ScalarClass{
     if(!ops.size||[...ops.keys()].some(key=>!this.methods.get(key)?.instance))
       throw SyntaxError("incomplete scalar receiver "+this.name);
   }
-  emit(extra?:Map<string,{source:string;ts:string}>){
+  emit(extra?:Map<string,{source:string;ts:string}>,ordered=false){
     const {b}=this.info;
     const items=this.items.filter(i=>!i.name||extra?.has(i.name));
     if(items.filter(i=>i.name).length!==(extra?.size??0))throw SyntaxError("missing checked constructor");
     const field=this.field,type=field+": "+this.width;
-    const lines=["export class "+this.name+" {","    private readonly "+type+";",
-      "    private constructor({ "+field+" }: { "+type+" }) { this."+field+" = "+field+"; }"];
+    if(ordered&&[field,...this.methods.keys()].some(k=>["value","min","max"].includes(k)))
+      throw SyntaxError("conflicting derived ordering member");
+    const base=ordered?" extends "+this.use("Ord")+"<"+this.width+">":"";
+    const property=ordered?"private get "+field+"(): "+this.width+" { return this.value; }":"private readonly "+type+";";
+    const init=ordered?"super("+field+");":"this."+field+" = "+field+";";
+    const lines=["export class "+this.name+base+" {","    "+property,
+      "    private constructor({ "+field+" }: { "+type+" }) { "+init+" }"];
     for(const {code,sig,name} of items)lines.push(indent(name?extra!.get(name)!.ts:code??new ScalarBody(this,!!sig?.instance).code(sig!)));
     lines.push("}");
     const rs=decl(b).row.join(" ")+" impl "+b.name+" { "+items.map(i=>i.d.row.join(" ")).join(" ")+" }";

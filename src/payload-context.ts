@@ -59,6 +59,18 @@ export function contextAccessors(g:ReceiverGraph,bounds:Bound){
 }
 
 export function contextValue(c:Calls,row:Row,expected?:Type){
+  if(row.length===5&&row[1]==="."&&row[3]==="("&&row[4]===")"){
+    const local=c.locals.get(row[0]),bound=local?.type.borrow&&c.plan.bounds.get(local.type.name);
+    if(local&&bound){
+      const candidates=boundTraits(bound).flatMap(({binding})=>{
+        const item=binding&&c.graph.providers.get(id(binding));
+        return item?.get.name===row[2]?[item]:[];
+      });
+      if(candidates.length!==1)throw SyntaxError("unresolved context method "+row[2]);
+      const item=candidates[0],type=resolve(item.trait.owner,item.get.result,new Map());
+      return {type,text:local.text+"."+item.get.name+"()",place:local.place,provider:true};
+    }
+  }
   if(row.length===7&&row[1]==="."&&row[3]==="("&&row[4]===")"&&row[5]==="."){
     const local=c.locals.get(row[0]),bound=local?.type.borrow&&c.plan.bounds.get(local.type.name);
     if(!local||!bound)return;

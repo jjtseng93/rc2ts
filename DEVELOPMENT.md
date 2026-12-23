@@ -1500,3 +1500,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 `bun test tests/host-iterator.test.ts tests/host-include.test.ts tests/records-input-bindings.test.ts --timeout 120000` 除了確認新檔能建置，也重新執行原有的命令列迭代路徑。測試覆蓋單次求值、欄位順序不同的相等鍵、空模組、重新插入和原始輸入未被修改。
 
 驗證外部方法要分開測量翻譯出的呼叫端與注入實作的合併入口。測試用的查詢提供者若在兩種不同物件形狀間切換，或改用另一套內嵌的陣列映射，曾分別出現 1 和 2 個 causes。保留會記錄查詢次數的測試提供者，JIT 與 AOT 結果相同且為 0 causes。未來實際查詢提供者翻譯完成時仍須分別重測。
+
+### 核對 ABI 參數之間的位移
+
+`bun test tests/payload-cells.test.ts tests/payload-pattern.test.ts tests/records-size.test.ts --timeout 120000` 以獨立的對齊公式核對 [MIPS 的呼叫端](tests/payload-cells-aot.ts)，包含後一個參數是否需要額外填補。每次變動共用元組判別或 `Size` 時，也要用 [ABI 合併入口](tests/payload-combined-aot.ts) 檢查 Native AOT。只測單一平台容易漏掉多種資料形狀共用方法時發生的退步。

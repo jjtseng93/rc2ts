@@ -9,6 +9,7 @@ import {diverging,matchValue,receiverMatch} from "./payload-receiver";
 import {vectorBinding,vectorPush} from "./payload-vectors";
 import {assignLocal,wordMethod,wordOperation,receiverAssert} from "./payload-arithmetic";
 import {receiverValue} from "./payload-values";
+import {predicate} from "./payload-predicate";
 import {flagUpdate} from "./payload-flags";
 import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
@@ -19,7 +20,7 @@ import {fieldAt,id,type Operation} from "./receiver-inputs";
 import {type Bound,type Signature,type ReceiverGraph} from "./receiver-contract";
 
 export type FunctionPlan=Signature&{vars:Scope;bounds:Bound;associated?:boolean};
-type Value={text:string;type:Type;place?:string;member?:boolean;exact?:boolean;mutable?:boolean;storage?:string;owned?:boolean;moved?:boolean};
+type Value={text:string;type:Type;place?:string;member?:boolean;exact?:boolean;mutable?:boolean;storage?:string;owned?:boolean;moved?:boolean;provider?:boolean;predicate?:Type};
 const plain=(t:Type):Type=>({...t,borrow:undefined});
 
 function infer(actual:Type,expected:Type,vars:Scope,slots:Scope){
@@ -115,6 +116,7 @@ export class Calls{
   access(row:Row):Value{
     let v=this.locals.get(row[0]);
     if(!v||v.moved)throw SyntaxError("missing or moved argument "+row[0]);
+    if(row.length>1&&v.type.borrow==="mut"&&this.state?.scalarRecord(v.type))v={...v,text:v.text+".v"};
     for(let i=1;i<row.length;){
       if(row[i++]!=="."||!v.type.binding)throw SyntaxError("invalid record access "+row.join(""));
       const key=row[i++],call=row[i]==="(";
@@ -126,6 +128,14 @@ export class Calls{
         seen.add(keyId);
         const vars=bind(input.params,t.args);
         const field=input.fields.get(key),op=input.ops.get(key);
+        if(call&&!op&&(key==="max"||key==="min")&&this.graph.operators.get(keyId)?.ord){
+          const end=groupEnd(row,i),args=parts(row.slice(i+1,end-1),true),type=plain(t);
+          if(args.length!==1||!this.copy(t))throw SyntaxError("invalid ordering arguments");
+          const other=this.expr(args[0],type);
+          this.match(other.type,type);
+          v={text:v.text+"."+key+"("+other.text+")",type};
+          i=end;break;
+        }
         if(call&&op){
           const end=groupEnd(row,i);
           v=this.call(row.slice(i+1,end-1),op,{...v,type:t});
@@ -216,6 +226,14 @@ export class Calls{
       if(!associated||!this.plan.fn.receiver&&!this.plan.associated)throw SyntaxError("unknown associated helper "+row[2]);
       return this.call(row.slice(4,-1),associated);
     }
+    if(row[0]==="u8"&&row[1]==="::"&&row[2]==="from"&&row[3]==="("&&groupEnd(row,3)===row.length){
+      if(this.locals.has("u8")||this.functions.has("u8")||!this.graph.ctx.scope.primitive("u8")||
+         !this.graph.ctx.scope.prelude("From"))throw SyntaxError("unresolved byte conversion");
+      const arg=this.expr(row.slice(4,-1),ty("bool"));
+      this.match(arg.type,ty("bool"));
+      this.graph.caller.compat.add("u8");
+      return {text:"u8.from("+arg.text+")",type:ty("u8")};
+    }
     const constructor=receiverValue(this,row);
     if(constructor)return constructor;
     if(row[1]==="::"&&row[3]==="("&&groupEnd(row,3)===row.length){
@@ -233,6 +251,15 @@ export class Calls{
         return value.text;
       });
       return {text:target+"."+member+"("+values.join(", ")+")",type:ctor.result};
+    }
+    const predicate=this.locals.get(row[0])?.predicate;
+    if(predicate){
+      if(row[1]!=="("||groupEnd(row,1)!==row.length)throw SyntaxError("expected a predicate invocation");
+      const args=parts(row.slice(2,-1),true);
+      if(args.length!==1)throw SyntaxError("incorrect predicate arity");
+      const value=this.expr(args[0],predicate);
+      this.match(value.type,predicate);
+      return {text:row[0]+"("+value.text+")",type:ty("bool")};
     }
     const fn=this.functions.get(row[0]);
     if(fn&&row[1]==="("&&groupEnd(row,1)===row.length)return this.call(row.slice(2,-1),fn);
@@ -324,25 +351,34 @@ export class Calls{
           result.push((tail?"return ":"")+value.text+";");tail=false;
           break;
         }
-        emit(i,end+1);
+        const closure=row[i]==="let"&&row[i+3]==="|";
+        emit(i,closure?i+6:end+1);
         if(row[i]==="let"){
           const mutable=row[i+1]==="mut",at=i+1+Number(mutable),name=typeName(row[at]);
           if(row[at+1]!=="="||this.locals.has(name)||this.state?.constants.has(name)||this.functions.has(name)||["BigInt","self","this"].includes(name))
             throw SyntaxError("unsupported receiver binding "+name);
+          if(closure){
+            const closure=predicate(this,name,row.slice(at+2,end),docs,offset+at+2);
+            this.locals.set(name,{text:name,type:ty("Fn"),predicate:closure.input});
+            result.push(closure.text);
+            bound.push(name);
+            i=end+1;
+            continue;
+          }
           const vector=mutable?vectorBinding(this,row,name,at+2,end):undefined;
           const value:Value=vector??this.expr(row.slice(at+2,end));
-          const type=plain(value.type);
+          const type=value.provider?value.type:plain(value.type);
           const model=type.binding&&this.graph.factories.models.get(id(type.binding));
           const owned=!!(mutable&&model&&!value.type.borrow&&row[at+3]==="::"&&model.constructors.has(row[at+4]));
           if(mutable&&!vector&&!owned&&(type.binding||!["bool","u64"].includes(type.name)))
             throw SyntaxError("unsupported mutable binding "+name);
-          if(!vector&&!owned&&(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[at+3]!==".")))
+          if(!vector&&!owned&&!value.provider&&(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[at+3]!==".")))
             throw SyntaxError("uncopyable field "+name);
           const cell=mutable&&!vector&&row.some((v,k)=>k>end&&v===name&&row[k-1]==="mut"&&row[k-2]==="&");
           if(cell&&(!this.state||type.name!=="u64"||this.locals.has("MutU64")||name==="MutU64"))
             throw SyntaxError("unsupported local borrow "+name);
           const storage=cell?name:undefined;
-          this.locals.set(name,{text:cell?name+".v":name,type,mutable,storage,owned,place:storage});
+          this.locals.set(name,{text:cell?name+".v":name,type,mutable,storage,owned,place:value.provider?value.place:storage});
           bound.push(name);
           const initializer=cell?this.state!.cell(type,value.text):value.text;
           result.push("let "+name+" = "+initializer+";");

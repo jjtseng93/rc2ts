@@ -131,7 +131,7 @@ function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
        params.length&&(params[0].name!==param||params[0].borrow!=="shared")||
        params.slice(1).some(t=>t.borrow||t.binding||!scalar(t.name))||
        ![...bounds.values()][0].args.some(t=>t.name===param))return;
-  }else if(bounds.size||params.some(t=>t.borrow||!(scalar(t.name)||publicScalarTuple(t)||t.name==="Option"&&
+  }else if(bounds.size||params.some(t=>t.borrow||!(scalar(t.name)||!t.binding&&locals.has(t.name)&&!t.args.length||publicScalarTuple(t)||t.name==="Option"&&
            t.args[0].binding?.kind==="struct"&&!t.args[0].args.length)))return;
   return {fn,params,result,bounds};
 }

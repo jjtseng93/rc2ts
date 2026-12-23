@@ -1,23 +1,8 @@
-import {Align, Endian, Integer, Size, type TargetDataLayout} from "../output/rustc_abi/src/lib.receivers";
+import {targetLayout} from "./payload-target";
+import {Align, Size} from "../output/rustc_abi/src/lib.receivers";
 
 const log:string[]=[];
-const layout:TargetDataLayout={
-  endian:Endian.Little,
-  i16_align:Align.ONE,i32_align:Align.FOUR,i64_align:Align.EIGHT,i128_align:Align.EIGHT,
-  f16_align:Align.ONE,f32_align:Align.FOUR,f64_align:Align.EIGHT,x87_f80_align:Align.EIGHT,f128_align:Align.EIGHT,
-  default_address_space:[0],instruction_address_space:[0],c_enum_min_size:Integer.I32,
-  obj_size_bound(){log.push("bound");return 1024n;},
-  obj_size_bound_in(){return this.obj_size_bound();},
-  ptr_sized_integer(){return Integer.I64;},
-  ptr_sized_integer_in(){return this.ptr_sized_integer();},
-  rust_vector_align(){return this.i64_align;},
-  pointer_size(){return Size.from_bits(64);},
-  pointer_offset(){return Size.ZERO;},
-  pointer_align(){return this.i64_align;},
-  pointer_align_in(){return this.pointer_align();},
-  pointer_offset_in(){return this.pointer_offset();},
-  pointer_size_in(){return this.pointer_size();},
-};
+const layout=targetLayout(()=>Size.from_bits(64),()=>{log.push("bound");return 1024n;});
 const cx={data_layout(){log.push("layout");return layout;}};
 console.log("🦀",Size.ZERO.bits().toString(),Align.ONE.bytes_usize(),Align.MAX.bytes_usize());
 for(const n of [0n,1n,4n,8n,9n,32n,63n,64n,1023n,1024n,(1n<<29n),(1n<<30n),(1n<<61n)-1n,1n<<63n]){

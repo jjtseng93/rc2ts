@@ -2,6 +2,7 @@ import type {Calls} from "./receiver-calls";
 import {groupEnd} from "./rust";
 import {ty,type Type} from "./receiver-types";
 import type {Row} from "./item-syntax";
+import {id} from "./receiver-inputs";
 import {mutableWord} from "./receiver-state";
 
 export function conditional(c:Calls,row:Row,expected?:Type){
@@ -43,6 +44,8 @@ export function statementEnd(row:Row,i:number){
 
 export function scalarAccess(c:Calls,row:Row){
   const local=c.locals.get(row[0]==="*"?row[1]:row[0]);
+  if(row.length===2&&row[0]==="*"&&local?.type.borrow==="mut"&&c.state?.scalarRecord(local.type))
+    return {text:local.text+".v",type:{...local.type,borrow:undefined}};
   if(!local||!mutableWord(local.type))return;
   const t=ty(local.type.name);
   if(row.length===2&&row[0]==="*")return {text:local.text+".v",type:t};
@@ -59,5 +62,11 @@ export function writeScalar(c:Calls,row:Row){
   if(!place||row[i]!=="=")throw SyntaxError("expected a mutable scalar");
   const value=c.expr(row.slice(i+1),place.type);
   c.match(value.type,place.type);
+  if(i===3&&place.type.binding){
+    const b=place.type.binding;
+    if(row[2]!=="+"||!c.graph.operators.get(id(b))?.assign)throw SyntaxError("unsupported scalar assignment");
+    const target=c.graph.text(c.graph.caller,place.type);
+    return target+".add_assign("+c.locals.get(row[1])!.text+", "+value.text+");";
+  }
   return place.text+" "+row.slice(2,i+1).join("")+" "+value.text+";";
 }

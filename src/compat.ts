@@ -145,6 +145,7 @@ export const u64 = {
   },
 };
 export type u8 = number;
+export const u8 = {from(value:bool):u8{return Number(value);}};
 export type u16 = number;
 export type usize = number;
 class CheckedUsize {
@@ -163,7 +164,14 @@ export const usize={
     return value<amount?0:value-amount;
   },
 };
-export function panic(message:string):never{throw Error(message);}
+export function panic(message:string):never;
+export function panic(message:string,left:u64,right:u64):never;
+export function panic(message:string,left?:u64,right?:u64):never{
+  if(left===undefined||right===undefined)throw Error(message);
+  const parts=message.split("{}");
+  if(parts.length!==3)throw Error("invalid panic arguments");
+  throw Error(parts[0]+left+parts[1]+right+parts[2]);
+}
 export type isize = number;
 
 // A JS number has no Rust integer width or floating-point precision tag.
@@ -833,6 +841,18 @@ export class ArrayVec<T,const N extends number>{
   as_slice():readonly T[]{return this.items;}
 }
 
+// A copied newtype with a single ordered field derives comparison from
+// that field. Rust's max keeps the last equal value and min the first.
+export abstract class Ord<T extends number>{
+  protected constructor(protected readonly value:T){}
+  max(other:this):this{return Number(this.value)>Number(other.value)?this:other;}
+  min(other:this):this{return Number(this.value)<=Number(other.value)?this:other;}
+}
+
+export class Mut<T>{
+  constructor(public v:T){}
+}
+
 // Borrowed scalar storage. Keep the checked u32 width on every write.
 export class MutU32 {
   #value:u32;
@@ -858,7 +878,7 @@ export class MutU64 {
 // a list per match or indexing an array of unknown native shape.
 export function tupleIs<T extends number>([head]:readonly [T,...unknown[]],
     a:NoInfer<T>,b?:NoInfer<T>,c?:NoInfer<T>,d?:NoInfer<T>){
-  return head===a||head===b||head===c||head===d;
+  const n=Number(head);return n===a||n===b||n===c||n===d;
 }
 
 // The public signature pairs each tag with its own numeric first field.

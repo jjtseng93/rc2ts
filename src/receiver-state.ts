@@ -15,19 +15,28 @@ export function mutableWord(t:Type){return !t.binding&&["u32","u64"].includes(t.
 export class ReceiverState{
   readonly fields=new Map<string,Field>();
   readonly constants=new Map<string,{type:Type;text:string;exactValue?:bigint}>();
+  scalarRecord(t:Type){
+    const b=t.binding;
+    return !!b&&b.kind==="struct"&&!t.args.length&&!!this.graph.classes.get(b.owner)?.has(b.name);
+  }
   constructor(readonly graph:ReceiverGraph,d:Declaration,names:Set<string>,readonly checked:boolean){
     if(d.row[d.start+2]===";")return;
     const fields=structure(d);
     if(!fields?.size)throw SyntaxError("expected named receiver fields");
     for(const f of fields.values()){
       const name=typeName(f.name),type=resolve(graph.ctx.scope,f.type,new Map());
+      const record=this.scalarRecord(type);
       if(names.has(name)||f.vis||f.initial||type.borrow||type.args.length||
-         !type.binding&&!["bool","u32","u64"].includes(type.name)||type.binding&&type.binding.kind!=="enum")
+         !type.binding&&!["bool","u32","u64"].includes(type.name)||type.binding&&!record&&type.binding.kind!=="enum")
         throw SyntaxError("unsupported receiver field "+name);
-      this.fields.set(name,{type,cell:type.name!=="bool"&&!type.binding,name});
+      this.fields.set(name,{type,cell:record||type.name!=="bool"&&!type.binding,name});
     }
   }
   type(t:Type):string{
+    if(t.borrow==="mut"&&this.scalarRecord(t)){
+      this.graph.caller.compat.add("Mut");
+      return "Mut<"+this.type({...t,borrow:undefined})+">";
+    }
     if(mutableWord(t)){
       const storage=t.name==="u32"?"MutU32":"MutU64";
       this.graph.caller.compat.add(storage);
@@ -72,7 +81,7 @@ export class ReceiverState{
     return "private constructor("+params.join(", ")+") { super(); }";
   }
   cell(type:Type,text:string){
-    return "new "+this.type({...type,borrow:"mut"})+"("+text+(this.checked?"":", false")+")";
+    return "new "+this.type({...type,borrow:"mut"})+"("+text+(this.checked||type.binding?"":", false")+")";
   }
   initializer(plan:FunctionPlan){
     const body=plan.fn.body!;
@@ -84,11 +93,20 @@ export class ReceiverState{
     const values=new Map<string,string>();
     for(const row of parts(body.slice(2,-1),true)){
       const key=memberName(row[0]),field=this.fields.get(key);
+      if(field?.cell&&field.type.binding&&row.length===5&&row[1]===":"&&row[3]==="::"){
+        const b=field.type.binding,cls=this.graph.classes.get(b.owner)?.get(b.name);
+        const ctor=this.graph.ctx.scope.find([row[2]]);
+        if(values.has(key)||!ctor||ctor.owner!==b.owner||ctor.name!==b.name||
+           !cls?.items.some(item=>item.code&&item.d.vis==="pub"&&item.d.row[item.d.start+1]===row[4]))
+          throw SyntaxError("unknown receiver constant "+row[4]);
+        values.set(key,this.cell(field.type,this.type(field.type)+"."+memberName(row[4])));
+        continue;
+      }
       if(!field||values.has(key)||row.length!==1&&(row[1]!==":"||row.length!==3))throw SyntaxError("invalid field "+key);
       const source=row.at(-1)!,i=plan.fn.params.findIndex(p=>p.name===source);
       const value=i>=0?{type:plan.params[i],text:tsName(source)}:this.constants.get(source);
       let text=value?.text;
-      if(!value)text=field.type.name==="bool"&&["true","false"].includes(source)?source:typedIntegerText(source,field.type.name);
+      if(!value&&!field.type.binding)text=field.type.name==="bool"&&["true","false"].includes(source)?source:typedIntegerText(source,field.type.name);
       if(!text||value&&!equal(value.type,field.type))throw SyntaxError("invalid receiver initializer "+source);
       values.set(key,field.cell?this.cell(field.type,text):text);
     }

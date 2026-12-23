@@ -1,4 +1,4 @@
-// All twelve consumers exercise the same caller-supplied ABI surface.
+// All thirteen consumers exercise the same caller-supplied ABI surface.
 // Each receives the same input, including the same context and methods.
 import {AvrCallConv} from "../output/rustc_target/src/callconv/avr";
 import {M64KCallConv} from "../output/rustc_target/src/callconv/m68k";
@@ -9,16 +9,22 @@ import {BpfCallConv} from "../output/rustc_target/src/callconv/bpf";
 import {X86Win64CallConv} from "../output/rustc_target/src/callconv/x86_win64";
 import {Nvptx64CallConv,Nvptx64KernelCallConv} from "../output/rustc_target/src/callconv/nvptx64";
 import {XtensaCallConv} from "../output/rustc_target/src/callconv/xtensa";
+import {MipsCallConv} from "../output/rustc_target/src/callconv/mips";
+import {targetLayout} from "./payload-target";
 import {SparcCallConv} from "../output/rustc_target/src/callconv/sparc";
 import {AmdGpuCallConv} from "../output/rustc_target/src/callconv/amdgpu";
 import {ArgAttributes,PassMode,IndirectMode,type PassModeData,type ArgAbi,type Reg,type Uniform,type CastTarget} from "../output/rustc_target/src/callconv";
-import {BackendRepr,Float,Integer,Numeric,Primitive,Signedness,Size,CanonAbi,type AddressSpace,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
+import {Align,BackendRepr,Float,Integer,Numeric,Primitive,Signedness,Size,CanonAbi,type AddressSpace,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
 import {RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
 
 const options={code_model:null,default_visibility:null,llvm_floatabi:null,rustc_abi:null as RustcAbi|null};
+const layoutTarget=targetLayout(()=>Size.from_bytes(4n),()=>1n<<31n);
+const align=Align.from_bytes(2n);
+if(!align.ok)throw Error("invalid alignment");
+const sharedAlign=align.value;
 const cx={
   target_spec(){return {options};},
-  data_layout():never{throw Error("unused data layout");},
+  data_layout(){return layoutTarget;},
 };
 type Context=typeof cx;
 type Ty=TyAbiInterface<unknown,Context>;
@@ -67,7 +73,7 @@ function run(bytes:bigint,flags:number){
         {tag:BackendRepr.SimdVector,element:scalar,count:3};
       return {...this,backend_repr,aggregate:false};
     },
-    align:{bytes(){return 2n;},bits(){return 16n;}},
+    align:sharedAlign,
     is_zst(){return zero;},
     backend_repr:repr,
     aggregate:!!(flags&1),
@@ -100,6 +106,7 @@ function run(bytes:bigint,flags:number){
       log.push("A"+id);
     },
     pass_by_stack_offset(pad:unknown){log.push(pad===null?"K":"invalid padding");},
+    cast_to_and_pad_i32(value:Uniform,count:number){log.push("P"+count+":"+value.total.bytes());},
     cast_to(value:Reg|Uniform|CastTarget){
       if("rest" in value)log.push("T"+value.rest.total.bytes());
       else if("unit" in value)log.push("U"+value.total.bytes());
@@ -142,6 +149,10 @@ function run(bytes:bigint,flags:number){
   log.push("/");
   sparc.compute_ret_abi(cx,arg);
   sparc.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  const mips=MipsCallConv.new<unknown,Ty,Context>(cx,abi,false);
+  mips.compute_ret_abi(cx,arg);
+  mips.compute_arg_abi(cx,arg,false);
   return log.join("");
 }
 for(let f=0;f<32;f++)for(const n of [0n,1n,2n,3n,4n,5n,8n,9n,16n,17n,1n<<54n])
