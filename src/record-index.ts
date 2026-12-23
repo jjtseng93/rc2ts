@@ -16,6 +16,7 @@ export type RecordScope={
   id:string;file:string;local:boolean;
   directory:()=>boolean;
   child:(name:string)=>RecordScope|undefined;
+  children:()=>Iterable<RecordScope>;
   inlineParent:()=>{owner:RecordScope;group:RecordScope;name:string}|undefined;
   source:()=>ReturnType<typeof recordDeclarations>;
   find:(path:Row)=>RecordBinding|undefined;
@@ -36,6 +37,7 @@ export type RecordIndex={
   testExport:(scope:RecordScope,name:string,header:string)=>boolean;
   provide:(scope:RecordScope,key:string,ts:string,spec?:string,directory?:boolean)=>string;
   link:(scope:RecordScope,spec?:string)=>string;
+  inputs:(dep:RecordScope,content:string)=>string;
   typeImport:(from:RecordScope,path:Row,group?:boolean)=>string;
   includeText:(path:string)=>string;
   relative:(scope:RecordScope,key?:string,directory?:boolean)=>string;

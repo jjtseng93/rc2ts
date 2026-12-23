@@ -1294,3 +1294,9 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/records-{deref,generated-queries}.test.ts` 可檢查跨模組的方法與欄位追蹤。對巨集產生的查詢，接收者依照定義身分辨識，參數和結果則從產生該方法的模組解析。鍵型別相同仍須檢查轉換本體。實作若在轉換時增加其他行為，禁止直接傳回參數。
 
 - 追蹤使用 `trace(pattern)?.(value)` 或 `trace(fields,pattern)?.(value)` 延遲取值，透過 `onTrace` 訂閱及解除。新增列舉比對時先驗證各臂、型別與覆蓋範圍，有副作用的分支用固定參數的惰性回呼，測試見 `tests/records-flow.test.ts`。
+
+### MIR 訪問方法和排程條件
+
+執行 `bun test tests/records-passes.test.ts --timeout 120000` 核對整檔翻譯、投影門檻、匯入身分和翻譯順序。`tests/records-passes-aot.ts` 同時使用兩份產物並記錄查詢次數。正式翻譯由鎖定的 tracing 原始碼驗證巨集展開，測試也會傳入錯誤層級的同名巨集，確保不能套用。
+
+`output/rustc_mir_transform/src/index.ts` 提供 `PassCtx.for_body(tcx, def_id)`。先以 `const should_run_pass = specialize(RemovePlaceMention)` 建立泛型函式，再把不同 pass 及上下文傳給 `should_run_pass(pass, ctx)`。型別名稱、追蹤訊息和刪除條件來自 Rust。完整的查詢引擎、Session 和通用排程仍待接入。擴充 pass 時要同時檢查單獨編譯、共用呼叫、實際刪除結果、除錯資訊的轉移及快取身分。

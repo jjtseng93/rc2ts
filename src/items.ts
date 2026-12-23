@@ -1,4 +1,5 @@
 import {callbackMacros} from "./callback-macros";
+import {filterVisitor} from "./filter-visitors";
 import {receiverModule} from "./receiver-module";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
@@ -171,6 +172,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(constants)return constants;
     const values=traitValuesModule(tokens,resolveUse.recordIndex);
     if(values)return values;
+    const visitor=filterVisitor(tokens,resolveUse.recordIndex);
+    if(visitor)return visitor;
     const methods=receiverModule(tokens,resolveUse.recordIndex);
     if(methods)return methods;
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);

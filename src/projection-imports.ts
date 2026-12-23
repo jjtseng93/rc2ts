@@ -33,6 +33,20 @@ export class ProjectionImports {
     return local;
   }
   compat=(name:string)=>this.add(name,"@rc2ts/compat");
+  route(local:string){
+    const choices=this.routes.get(local);
+    if(choices?.length!==1)throw SyntaxError("ambiguous or missing named import "+local);
+    return choices[0].path;
+  }
+  macro(local:string,spec:string){
+    const route=this.route(local);
+    const found=this.scope.macro(route),actual=this.scope.macro([local]);
+    if(!found||!actual||found.owner!==actual.owner||found.name!==actual.name)
+      throw SyntaxError("unverified macro source "+local);
+    this.use.set(local,{id:local,value:true});
+    this.selected.set(local,route.join("::"));
+    return this.add(local,spec,found.name);
+  }
   path(path:Row,b:RecordBinding,provider?:{spec:string;name?:string}){
     const [first]=path;
     const choices=this.routes.get(first);

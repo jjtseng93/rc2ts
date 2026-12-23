@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 488／2,277 檔通過，其中 487 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 490／2,277 檔通過，其中 489 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 488 份（21.43%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 438 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_data_structures` 2 份、`rustc_structures` 1 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份、`rustc_error_codes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 490 份（21.52%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 440 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_data_structures` 2 份、`rustc_mir_transform` 2 份、`rustc_macros` 1 份、`rustc_error_codes` 1 份、`rustc_attr_parsing` 1 份、`rustc_structures` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4643,6 +4643,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 泛型 trait、借用參數和實作方法 | 3 | 486 |
 | 關聯建構式巨集、Into 參數與分支區域變數 | 1 | 487 |
 | 以巨集路徑轉發字面值清單 | 1 | 488 |
+| 跨 crate 的借用條件、巢狀迭代和 MIR 陳述式過濾 | 2 | 490 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6061,3 +6062,13 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 **已解決**　[flow 相容層](src/flow.ts)提供帶欄位的事件接收者、`iter().rev().find_map` 和只執行選中分支的列舉比對。使用 `trace(pattern)?.(value)`，未設定接收者就不讀取 `value`。事件保留格式字串、原值和具名欄位。尚未涵蓋 tracing 的完整輸出格式與過濾器。Rust 型別名稱由產生的型別資訊提供，字串方法用原生 UTF-8 編解碼和 ASCII 規則，重新量測兩個名稱函式連同快取為 65.58%。
 
 **驗證**　合併不同分支數的回呼曾出現 1 個 `many-functions`，按分支數保留固定參數後回到 0 causes。[副作用測試](tests/records-flow.test.ts)在 JIT 和 Native AOT 下驗證未選中的分支及停用的追蹤都不讀取值。另驗證 `false` 能結束搜尋、重複名稱由最後一個覆寫、解除訂閱及非 ASCII 字元。連同字串和單元列舉共 9 項測試、308 個斷言。以上均為共用功能，未增加整檔計數。
+
+### 跨 crate 的 MIR 過濾方法
+
+**整檔已通過**　[remove_place_mention.rs](compiler/rustc_mir_transform/src/remove_place_mention.rs) 為 62.26%，[remove_storage_markers.rs](compiler/rustc_mir_transform/src/remove_storage_markers.rs) 為 63.93%。[訪問方法](src/filter-visitors.ts)從 trait 實作、借用型別和迴圈取得接收者、過濾方法及變體，核對 `use …::*` 的來源。具名匯入仍有具名綁定。更改結構名、閉包參數、訊息或比對變體時會產生相應的 TS。不存在的欄位、錯誤的借用、額外的敘述、遮蔽的巨集或不符的變體形狀會拒絕翻譯。
+
+**共用部分**　[trait 與預設方法](src/flow-traits.ts)、[建構函式](src/context-factories.ts)、[啟用條件](src/conditional-enum.ts)和[覆寫查詢](src/flow-selectors.ts)從原始宣告組成 `pass_manager` 投影，原始相似度為 60.28%。`OptLevel` 為 61.61%，四份 MIR 資料結構及方法投影為 60.09% 到 69.65%。只在已驗證型別名稱函式會去除模組前綴的單元結構上使用短名稱。`TyCtxt` 和 `Session` 仍由呼叫端提供。`@pass_manager.d.ts` 對照上游的欄位、方法和查詢簽章產生，測試交換翻譯次序也得到相同的宣告。這些投影沒有計入整檔，現有 CLI 的 LLVM 路徑尚未接管通用 MIR 排程。
+
+**AOT**　直接把兩個實作傳入同一個泛型函式時，`pass.policy(ctx)` 出現 1 個 `unknown-callee`。改成箭頭函式仍有 1 個，`call` 有 3 個，`bind` 有 69 個。`specialize(P)` 讓 Bun 能依建構式辨認兩個方法呼叫位置，兩邊都保留原始呼叫，各次只執行一次。回傳的 `should_run_pass(pass, ctx)` 保留參數順序。此驗證涵蓋兩種實作，增加實作時需重新測試組合。
+
+**驗證**　[測試](tests/records-passes.test.ts)涵蓋 32 組最佳化條件、惰性查詢、旗標順序、追蹤、除錯資訊和控制流程快取。1,177 項測試共 102,547 個斷言通過，嚴格型別檢查通過 1,175 份，19 組 ARM64 與 QEMU x64 Bun 輸出一致。兩種目標設定各 490／2,277 份整檔通過，0 causes。4 份停用、17 份低於門檻、1,766 份尚有語法或依賴缺口。

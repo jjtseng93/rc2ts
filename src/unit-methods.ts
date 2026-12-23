@@ -15,9 +15,11 @@ import {copied} from "./receiver-enum";
 import {MethodSyntax} from "./method-syntax";
 import {flowSpecifier} from "./byte-scans";
 
-export function units(b:RecordBinding){
+// Match-only imports use a separately validated ordinal definition.
+// Derive-generated methods are never projected for this operation.
+export function units(b:RecordBinding,readOnly=false){
   const d=decl(b),g=formals(b);
-  if(b.kind!=="enum"||!b.owner.local||d.vis!=="pub"||!metadata(d.attrs)||
+  if(b.kind!=="enum"||!b.owner.local||d.vis!=="pub"||!metadata(d.attrs.filter(a=>!(readOnly&&a[0]==="derive")))||
       g.params.length||d.row[g.end]!=="{"||groupEnd(d.row,g.end)!==d.row.length||!copied(b))
     throw SyntaxError("unsupported unit enum "+b.name);
   const entries=variants(d.row.slice(g.end+1,-1));

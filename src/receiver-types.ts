@@ -101,7 +101,7 @@ export function* members(row:Row,start:number){
   }
 }
 
-export function method(d:Declaration){
+export function method(d:Declaration,allowIgnored=false){
   const {row,start}=d;
   const i=start+Number(row[start]==="const");
   const h=functionHeader(row,i);
@@ -111,7 +111,7 @@ export function method(d:Declaration){
   const params=h.params.slice(Number(!!receiver)).map(r=>{
     const p=parameter(r);
     if(!p||p.mutable)throw SyntaxError("unsupported parameter "+r.join(" "));
-    return {name:memberName(p.name),type:p.type};
+    return {name:allowIgnored&&p.name==="_"?"_":memberName(p.name),type:p.type};
   });
   return {...h,receiver,params,decl:d,body:row[h.body]===";"?undefined:row.slice(h.body+1,-1),
     signature:row.slice(0,h.body).join(" ")+";"};

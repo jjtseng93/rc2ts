@@ -55,7 +55,8 @@ function byteLoop(c:MethodSyntax,bytes:string,i:string,use:(s:string)=>string){
   c.need("{",i,step,"=","1",";","}");
   const check=forward?i+" < "+bytes+".len()":i+" > 0";
   const index=forward?i:i+" - 1";
-  return "while ("+check+" && "+bytes+".at("+index+") "+op+" "+rhs+") {\n    "+i+" "+step+"= 1;\n}";
+  const ts="while ("+check+" && "+bytes+".at("+index+") "+op+" "+rhs+") {\n    "+i+" "+step+"= 1;\n}";
+  return {ts,strip:!forward&&op==="!=="&&rhs==="b(':')"};
 }
 
 function decode(scope:RecordScope,c:MethodSyntax,bytes:string,use:(s:string)=>string){
@@ -78,6 +79,7 @@ export function byteScan(b:RecordBinding,imports:ProjectionImports){
   if(bytes===arg)throw SyntaxError("unsupported shadowed input");
   c.need("=",arg,".","as_bytes","(",")",";");
   const lines=["let "+bytes+" = "+use("str")+"("+arg+").as_bytes();"],vars=new Set<string>();
+  let stripsModule=false;
   while(c.accept("let","mut")){
     const i=ident(c);
     if(i===bytes||i===arg)throw SyntaxError("shadowed index");
@@ -88,15 +90,17 @@ export function byteScan(b:RecordBinding,imports:ProjectionImports){
       value=bytes+".len()";
     }
     c.need(";");
-    lines.push((vars.has(i)?"":"let ")+i+" = "+value+";",byteLoop(c,bytes,i,use));
+    const loop=byteLoop(c,bytes,i,use);
+    lines.push((vars.has(i)?"":"let ")+i+" = "+value+";",loop.ts);
     vars.add(i);
     c.need("let","(");
     const tail=c.accept("_",",",bytes);
+    if(vars.size===1&&lines.length===3)stripsModule=tail&&value!=="0"&&loop.strip;
     if(!tail)c.need(bytes,",","_");
     c.need(")","=",bytes,".","split_at","(",i,")",";");
     lines.push("["+(tail?", ":"")+bytes+"] = "+bytes+".split_at("+i+");");
   }
   if(!vars.size)throw SyntaxError("expected a byte loop");
   lines.push(decode(b.owner,c,bytes,use));
-  return {source,ts:header+" {\n"+lines.map(indent).join("\n")+"\n}"};
+  return {source,stripsModule,ts:header+" {\n"+lines.map(indent).join("\n")+"\n}"};
 }

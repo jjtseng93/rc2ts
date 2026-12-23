@@ -3232,6 +3232,14 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const next=child(scope,name);
         if(next&&next.parent===scope&&!next.inline.length)return recordScope(next);
       },
+      *children(){
+        expandDeclarations(scope,new Set());
+        for(const mod of scope.modules){
+          if(mod.body)continue;
+          const item=view.child(mod.name);
+          if(item?.local)yield item;
+        }
+      },
       inlineParent(){
         const group=scope.parent,owner=group?.parent;
         if(!view.local||!group||!owner||group.inline.length!==1||owner.inline.length||
@@ -6867,6 +6875,12 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       link(dep,spec=dep.id.replaceAll("::","/")){
         register(resolve(file),spec,dep.file);
         return spec;
+      },
+      inputs(dep,content){
+        if(!dep.local)throw SyntaxError("external record module");
+        const base="@"+basename(dep.file,".rs");
+        typePaths.request(resolve(file),dep.id+"::@inputs",join(dirname(target(dep.file)),base+".d.ts"),content);
+        return "./"+base;
       },
       typeImport(from,path,group=false){
         const scope=originals.get(from)!;
