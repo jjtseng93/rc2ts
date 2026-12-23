@@ -174,21 +174,21 @@ export async function functionFragment(input?:string) {
   const out=[
     'import { AttrVec, Block, BlockCheckMode, FnContract, FnDecl, FnHeader, FnSig, Generics, Param, Visibility } from "'+from("FnSig")+'";',
     'import { Case } from "'+from("Case",false)+'";',
-    'import { Edition } from "'+from("Edition")+'";',
+    'import type { Edition } from "'+from("Edition",false)+'";',
     'import { Parser as Base, AllowPlus, RecoverQPath, RecoverReturnSign } from "'+from("AllowPlus")+'";',
     'import { looksFn } from "'+modulePath(target,resolve(import.meta.dir,"parse-cursor"))+'";',
-    'import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, Decl } from "'+modulePath(target,resolve(import.meta.dir,"parser"))+'";',""
+    'import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, Decl, bool } from "'+modulePath(target,resolve(import.meta.dir,"parser"))+'";',""
   ];
   const req=top(t,"ReqName"),alias=t.slice(req-1,top(t,";",req)+1);
   check(alias.join("")==="typeReqName=fn(Edition,IsDotDotDot)->bool;",alias);
   source.push(alias.join(" "));
-  out.push("type ReqName = (edition: Edition, dots: IsDotDotDot) => boolean;","");
+  out.push("type ReqName = (edition: Edition, dots: IsDotDotDot) => bool;","");
   for(const name of ["IsDotDotDot","FnParseMode","FnContext","FrontMatterParsingMode"]) {
     const def=item(t,name==="FnParseMode"?"struct":"enum",name);
     source.push("pub(crate) "+def.tokens.join(" "));
     if(name==="FnParseMode")out.push("export interface FnParseMode {",...parts(def.body).map(p=>{
       check(p.slice(0,4).join("")==="pub(super)" && p[5]===":",p);
-      return "    "+p[4]+": "+p[6].replace(/^bool$/,"boolean")+",";
+      return "    "+p[4]+": "+p[6]+",";
     }),"}","");
     else out.push(unitEnum(name,parts(def.body).map(p=>{
       check(p.length===1,p);
@@ -206,7 +206,7 @@ export async function functionFragment(input?:string) {
     const visible=impl.body.slice(pos-4,pos).join("")==="pub(super)";
     const {body,code}=project(name,m.body);
     source.push((visible?"pub(super) ":"")+head.join(" ")+" { "+body.join(" ")+" }");
-    const type=(p:Tokens)=>p.join("").replace(/^&(?:mut)?/,"").replace("PResult<'a,","PResult<").replace(/^bool$/,"boolean");
+    const type=(p:Tokens)=>p.join("").replace(/^&(?:mut)?/,"").replace("PResult<'a,","PResult<");
     const result=type(head.slice(end+1)).replace("(Ident,FnSig,Generics,Option<Box<FnContract>>,Option<Box<Block>>)",
       "{ ident: Ident, sig: FnSig, generics: Generics, contract: Option<Box<FnContract>>, body: Option<Box<Block>> }");
     out.push("    "+(visible?"public ":"")+name+"("+args.map(p=>tsName(p[0])+": "+type(p.slice(2))).join(", ")+"): "+result+" {",

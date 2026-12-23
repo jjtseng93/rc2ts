@@ -6,7 +6,7 @@ export {TokenKind as token} from "../output/rustc_ast/src/token.partial";
 export {Parser} from "../output/rustc_parse/src/parser/stmt.partial";
 export {exp} from "../output/rustc_parse/src/parser/token_type.partial";
 export {Ident,Span} from "./parse-compat";
-export {None,type Option} from "./compat";
+export {None,type Option,type bool} from "./compat";
 export type PResult<T>=T;
 export function Ok<T>(value:T):PResult<T> { return value; }
 export type ThinVec<T>=T[];

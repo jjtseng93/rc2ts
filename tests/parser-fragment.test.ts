@@ -1,5 +1,5 @@
 import {Case,eq_ignore_ascii_case} from "../src/parse-compat";
-import {Edition} from "../output/rustc_span/src/edition.partial";
+import {Edition} from "../output/rustc_span/src/edition";
 import {Const,Safety,CoroutineKind,Extern} from "../output/rustc_ast/src/ast.partial";
 import {expect,test} from "bun:test";
 import {parserFragment} from "../src/parser-fragment";

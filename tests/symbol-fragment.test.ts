@@ -1,6 +1,6 @@
 import {expect,test} from "bun:test";
-import {editionFragment,symbolFragment} from "../src/symbol-fragment";
-import {ALL_EDITIONS,DEFAULT_EDITION,Edition,LATEST_STABLE_EDITION} from "../output/rustc_span/src/edition.partial";
+import {symbolFragment} from "../src/symbol-fragment";
+import {ALL_EDITIONS,DEFAULT_EDITION,Edition,LATEST_STABLE_EDITION} from "../output/rustc_span/src/edition";
 import {Ident,kw} from "../output/rustc_span/src/symbol.partial";
 import {Token,TokenKind as K,IdentKind} from "../output/rustc_ast/src/token.partial";
 import {TokenStream,TokenTree} from "../output/rustc_ast/src/tokenstream.partial";
@@ -8,11 +8,10 @@ import {Parser,Recovery} from "../output/rustc_parse/src/parser/mod.partial";
 import {ParseSess} from "../src/parse-compat";
 import {Vec} from "../src/stream";
 
-test("edition constants and symbol predicates regenerate from upstream",async()=>{
-  for(const build of [editionFragment,symbolFragment]) {
-    const {target,ts}=await build();
-    expect(await Bun.file(target).text()).toBe(ts);
-  }
+test("symbol predicates regenerate from upstream and refer to the full enum",async()=>{
+  const {target,ts}=await symbolFragment();
+  expect(await Bun.file(target).text()).toBe(ts);
+  expect(ts).toContain('from "./edition"');
   const src=await Bun.file("compiler/rustc_span/src/symbol.rs").text();
   const changed=await symbolFragment(src.replace("self <= kw::While","self <= kw::Where")
     .replace('Async:              "async"','Async:              "other"'));

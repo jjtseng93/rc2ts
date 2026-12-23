@@ -31,7 +31,7 @@ import { genericChoice, tupleFields, tupleMembers, tupleObject, indexedTuple, tu
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, integerText, type IntegerLiteral } from "./package-constants";
 import { macroEnumPattern, macroEnum } from "./macro-enum";
-import { literalMatch, enumWithMatches, type LiteralMatch, numericEnum, packageEnum } from "./unit-enum";
+import { literalMatch, enumWithMatches, type LiteralMatch, matchesNumericEnum, numericEnum, packageEnum } from "./unit-enum";
 import { projectedTypes, borrowedField, enumNamespaces, generatedImports, opaqueDeclarations, typeParameters, type AppliedDefault, type EnumNamespace, type ForwardMember } from "./declaration-imports";
 import { activatePackages, type DependencyTables, type PackageFeatures, type Edge } from "./features";
 import { containsAlias, projectAliases, type ModuleAlias } from "./module-paths";
@@ -6962,7 +6962,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const id=rustPath(owner,def.name);
         if(def.kind==="trait"&&def.vis==="pub"&&item.vis==="pub")return accessorTrait(def);
         if(def.kind==="enum"&&def.unitOnly){
-          const spec=ordinalSpec(def);
+          // Once a complete module is available, the type and all its
+          // consumers must share its actual enum. Check the declaration,
+          // including order and explicit discriminants, before linking it.
+          const full=load(owner.file);
+          let spec:string|undefined;
+          if(full!==undefined){
+            if(!projectableUnit(def)||!hasRuntimeExport(full,def.name)||
+               !matchesNumericEnum(full,numericEnum(def.name,def.enumBody!,id,def.deriveDefault).ts))
+              throw SyntaxError("unexpected numeric enum provider "+id);
+            spec=id;
+            register(resolve(file),spec,owner.file);
+          }else spec=ordinalSpec(def);
           if(spec&&group&&item.vis==="pub"&&item.via.crate.sourceRoot===root){
             const module="types/"+rustPath(item.via).replaceAll("::","/");
             externalTypes.request(resolve(file),{module,pkg:"compiler",source:spec,name:def.name,local:item.name});

@@ -31,7 +31,10 @@ export namespace rustc_data_structures.fx {
 }
 
 type WriteResult=Result<void,Error>;
+export type FromStr<T,E>=(text:str)=>Result<T,E>;
 export namespace fmt {
+  export type Formatter=Write;
+  export interface Display<T> {fmt(self:T,f:Formatter):Result;}
   export type Result=WriteResult;
   export interface Write {
     write_str(value:str):Result;

@@ -2,7 +2,7 @@ export type { u8, u16, Option, bool } from "./compat";
 export type Symbol = string;
 
 // Track root and local opaque definition-site marks. Mixed-site hygiene is not modeled.
-import {Edition,DEFAULT_EDITION,at_least_rust_2024} from "../output/rustc_span/src/edition.partial";
+import {Edition,DEFAULT_EDITION,at_least_rust_2024} from "../output/rustc_span/src/edition";
 import {Ident} from "../output/rustc_span/src/symbol.partial";
 export {Ident};
 export type Span = {lo:number; hi:number; edition?:Edition; def_site?:number};

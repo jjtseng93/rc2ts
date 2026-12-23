@@ -1,5 +1,5 @@
 import { integerText } from "./package-constants";
-import { groupEnd, tsName } from "./rust";
+import { groupEnd, rustTokens, tsName } from "./rust";
 import { checkSimilarity, similarity } from "./similarity";
 
 type UnitVariant={name:string; docs:string[]; value?:string};
@@ -94,6 +94,20 @@ export function numericEnum(name:string,body:string[],identity:string,deriveDefa
     if (similarity(source,extended)>=0.6) return {ts:extended+"\n",hasDefault:true,selected,discriminants};
   }
   return {ts:ts+"\n",hasDefault:false,selected,discriminants,variants:[...discriminants.keys()]};
+}
+
+// Compare only a top-level, exported numeric enum. Documentation and
+// formatting can differ between a complete module and its projection.
+export function matchesNumericEnum(source:string,projected:string){
+  const expected=rustTokens(projected),tokens=rustTokens(source);
+  if(tokens.includes("`")||expected[0]!=="export"||expected[1]!=="enum"||expected[3]!=="{")return false;
+  const end=groupEnd(expected,3);
+  for(let i=0;i<tokens.length;i++){
+    if(["(","[","{"].includes(tokens[i]))i=groupEnd(tokens,i)-1;
+    else if(tokens[i]==="export"&&tokens[i+1]==="enum"&&tokens[i+2]===expected[2])
+      return expected.slice(0,end).every((t,j)=>tokens[i+j]===t);
+  }
+  return false;
 }
 
 export type LiteralMatch={id:string;source:string;qualified?:boolean;arms:{names:string[];value:string}[]};

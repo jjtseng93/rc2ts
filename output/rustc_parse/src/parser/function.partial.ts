@@ -1,11 +1,11 @@
 import { AttrVec, Block, BlockCheckMode, FnContract, FnDecl, FnHeader, FnSig, Generics, Param, Visibility } from "../../../rustc_ast/src/ast.partial";
 import { Case } from "../../../rustc_ast/src/util/case";
-import { Edition } from "../../../rustc_span/src/edition.partial";
+import type { Edition } from "../../../rustc_span/src/edition";
 import { Parser as Base, AllowPlus, RecoverQPath, RecoverReturnSign } from "./ty.partial";
 import { looksFn } from "../../../../src/parse-cursor";
-import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, Decl } from "../../../../src/parser";
+import { PResult, Box, Ident, Span, Option, None, Some, ThinVec, token as TokenKind, exp, err, Decl, bool } from "../../../../src/parser";
 
-type ReqName = (edition: Edition, dots: IsDotDotDot) => boolean;
+type ReqName = (edition: Edition, dots: IsDotDotDot) => bool;
 
 export enum IsDotDotDot {
     Yes,
@@ -15,8 +15,8 @@ export enum IsDotDotDot {
 export interface FnParseMode {
     req_name: ReqName,
     context: FnContext,
-    req_body: boolean,
-    allow_const_params: boolean,
+    req_body: bool,
+    allow_const_params: bool,
 }
 
 export enum FnContext {
@@ -50,7 +50,7 @@ export class Parser extends Base {
         return { ident, sig: { header, decl, span: fn_sig_span }, generics, contract, body };
     }
 
-    parse_fn_body(attrs: AttrVec, ident: Ident, sig_hi: Span, req_body: boolean, fn_params_end: Option<Span>): PResult<Option<Box<Block>>> {
+    parse_fn_body(attrs: AttrVec, ident: Ident, sig_hi: Span, req_body: bool, fn_params_end: Option<Span>): PResult<Option<Box<Block>>> {
         let self = this;
         let has_semi = req_body ? self.token.kind === TokenKind.Semi : self.check(exp.Semi);
         if (has_semi) {
@@ -70,7 +70,7 @@ export class Parser extends Base {
         }
     }
 
-    public check_fn_front_matter(check_pub: boolean, $case: Case): boolean {
+    public check_fn_front_matter(check_pub: bool, $case: Case): bool {
         let self = this;
         if ($case !== Case.Sensitive) return err();
         const ALL_QUALS = [exp.Pub, exp.Gen, exp.Const, exp.Async, exp.Unsafe, exp.Safe, exp.Extern];

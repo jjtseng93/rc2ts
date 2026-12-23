@@ -2,7 +2,7 @@ export {Ident,Span,Token,NonterminalKind,DelimSpan,DelimSpacing,type Delimiter,t
 export {IdentKind,TokenKind as token,open_delim,close_delim,is_delim} from "../output/rustc_ast/src/token.partial";
 export {Parser} from "../output/rustc_parse/src/parser/item.partial";
 export {exp} from "../output/rustc_parse/src/parser/token_type.partial";
-export {Edition} from "../output/rustc_span/src/edition.partial";
+export {Edition} from "../output/rustc_span/src/edition";
 export {kw} from "../output/rustc_span/src/symbol.partial";
 export {Session} from "./interface";
 export {TokenPair} from "./token-compat";

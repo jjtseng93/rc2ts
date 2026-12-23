@@ -1378,3 +1378,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 檢查額外的 trait 約束
 
 執行 `bun test tests/records-bounds.test.ts`。測試變換條件順序、縮小輔助函式的需求，再分別拿掉必要條件。同名型別需要解析到提供端的 trait，並檢查 `HasTargetSpec` 型別出口的方法。
+
+### 驗證完整模組接替局部的列舉
+
+執行 `bun test tests/{host-format,records-attributes,symbol-fragment,parser-fragment,function-fragment}.test.ts`。整樹重建供應端後再執行 `bun src/symbol-fragment.ts` 和 `bun src/function-fragment.ts`。測試包含新舊消費端、字串解析和格式化失敗，以及調換成員、變更判別值、註解內假宣告和巢狀同名列舉。比較兩次整樹時要核對成功的檔名集合，避免檔數相同卻丟失原本的呼叫端。

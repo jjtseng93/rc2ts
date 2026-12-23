@@ -2,7 +2,6 @@ import {resolve} from "node:path";
 import {groups,item,parts,top} from "./fragment";
 import {moduleIndex,modulePath} from "./modules";
 import {groupEnd,rustTokens} from "./rust";
-import {unitEnum} from "./unit-enum";
 import {checkSimilarity} from "./similarity";
 
 type Tokens=string[];
@@ -11,34 +10,6 @@ function check(ok:unknown,t:Tokens):asserts ok {
 }
 
 const root=resolve(import.meta.dir,"../compiler"),output=resolve(import.meta.dir,"../output");
-export async function editionFragment(input?:string) {
-  const file=resolve(root,"rustc_span/src/edition.rs"),target=resolve(output,"rustc_span/src/edition.partial.ts");
-  const t=rustTokens(input??await Bun.file(file).text());
-  const def=item(t,"enum","Edition"),impl=item(t,"impl","Edition");
-  const source=[def.tokens.join(" ")],out=[unitEnum("Edition",parts(def.body).map(p=>{
-    check(p.length===1,p);
-    return {name:p[0],docs:[]};
-  })),""];
-  for(const name of ["ALL_EDITIONS","EDITION_NAME_LIST","EDITION_NAME_LIST_STABLE","DEFAULT_EDITION","LATEST_STABLE_EDITION"]) {
-    const pos=top(t,name),decl=t.slice(pos-2,top(t,";",pos)+1);
-    check(decl.slice(0,3).join("")==="pubconst"+name,decl);
-    source.push(decl.join(" "));
-    out.push("export const "+name+": "+decl.slice(4,top(decl,"=")).join("").replace("&[Edition]","readonly Edition[]").replace("&str","string")+
-      " = "+decl.slice(top(decl,"=")+1).join("").replace(/^&/,"").replaceAll("::",".").replaceAll(",",", "));
-  }
-  source.push("impl Edition {");
-  for(const name of ["is_rust_2015","at_least_rust_2018","at_least_rust_2021","at_least_rust_2024","at_least_edition_future"]) {
-    const m=item(impl.body,"fn",name);
-    check(/^self(==|>=)Edition::\w+$/.test(m.body.join("")),m.body);
-    source.push(m.tokens.join(" "));
-    out.push("","export function "+name+"(self: Edition): boolean {",
-      "    return "+m.body.join("").replace("::",".").replace("=="," === ").replace(">="," >= ")+";","}");
-  }
-  source.push("}");
-  const ts=out.join("\n")+"\n";
-  const report=checkSimilarity("rustc_span/src/edition.rs 片段",source.join("\n"),ts);
-  return {target,report,ts};
-}
 
 function predicate(owner:string,body:Tokens) {
   check(body.every(v=>/^(?:\w+|\.|::|==|[<>=]|&&|\|\||\(|\))$/.test(v)),body);
@@ -64,7 +35,7 @@ export async function symbolFragment(input?:string) {
   const source=["use crate::{Edition,Span};symbols! { Keywords { "+entries.join(" ")+" } Symbols { "+primitives.map(p=>p.join(" ")).join(",")+" } }"];
   const out=[
     'import { Edition, at_least_rust_2018, at_least_rust_2024 } from "'+
-      modulePath(target,index.target(edition.file).replace(/\.ts$/,".partial.ts"))+'";',
+      modulePath(target,index.target(edition.file))+'";',
     'import { Span } from "'+modulePath(target,resolve(import.meta.dir,"token-compat"))+'";',"",
     "export const kw = {",
   ];
@@ -125,8 +96,7 @@ export async function symbolFragment(input?:string) {
 }
 
 if(import.meta.main) {
-  for(const {target,ts,report} of [await editionFragment(),await symbolFragment()]) {
-    console.log(report);
-    await Bun.write(target,ts);
-  }
+  const {target,ts,report}=await symbolFragment();
+  console.log(report);
+  await Bun.write(target,ts);
 }

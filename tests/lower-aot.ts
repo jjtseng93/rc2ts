@@ -1,4 +1,4 @@
-import {DEFAULT_EDITION} from "../output/rustc_span/src/edition.partial";
+import {DEFAULT_EDITION} from "../output/rustc_span/src/edition";
 import {LoweringContext} from "../output/rustc_ast_lowering/src/format.partial";
 import {TyCtxt} from "../src/lowering";
 import {FormatArguments,FormatArgsPiece} from "../output/rustc_ast/src/format.partial";

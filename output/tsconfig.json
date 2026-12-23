@@ -173,9 +173,6 @@
       "enum:rustc_session::config::DebugInfo": [
         "./rustc_session/src/config.DebugInfo.enum.ts"
       ],
-      "enum:rustc_span::edition::Edition": [
-        "./rustc_span/src/edition.Edition.enum.ts"
-      ],
       "enum:rustc_span::hygiene::Transparency": [
         "./rustc_span/src/hygiene.Transparency.enum.ts"
       ],
@@ -598,6 +595,27 @@
       ],
       "rustc_span::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
+      ],
+      "rustc_span::edition": [
+        "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span::edition::ALL_EDITIONS": [
+        "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span::edition::DEFAULT_EDITION": [
+        "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span::edition::Edition": [
+        "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span::edition::EDITION_NAME_LIST": [
+        "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span::edition::EDITION_NAME_LIST_STABLE": [
+        "./rustc_span/src/edition.ts"
+      ],
+      "rustc_span::edition::LATEST_STABLE_EDITION": [
+        "./rustc_span/src/edition.ts"
       ],
       "rustc_span::Span": [
         "./rustc_span/src/span_encoding.types.d.ts"
@@ -1332,6 +1350,9 @@
       ],
       "./rustc_query_impl/src/diagnostics.ts": [
         "derive:rustc_macros"
+      ],
+      "./rustc_span/src/edition.ts": [
+        "@rc2ts/derive/rustc_macros"
       ],
       "./rustc_structures/src/collapse_macro_debug_info.ts": [
         "@rc2ts/derive/rustc_macros"
@@ -3493,9 +3514,6 @@
         "enum:rustc_attr_ir::data_structures::WindowsSubsystemKind",
         "enum:rustc_span::hygiene::Transparency",
         "enum:rustc_structures::crate_type::CrateType"
-      ],
-      "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [
-        "enum:rustc_span::edition::Edition"
       ],
       "./rustc_borrowck/src/def_use.ts": [
         "enum:rustc_middle::mir::visit::PlaceContext",
@@ -6179,6 +6197,7 @@
       "./rustc_monomorphize/src/diagnostics.ts",
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
+      "./rustc_span/src/edition.ts",
       "./rustc_structures/src/native_lib_kind.ts",
       "./rustc_target/src/asm/aarch64.ts",
       "./rustc_target/src/asm/arm.ts",
