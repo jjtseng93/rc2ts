@@ -108,7 +108,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
        functions.has(fn.name)||classes.has(fn.name))throw SyntaxError("unsupported receiver helper");
     const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
     const plan={...signature(scope,fn,vars),vars,bounds};
-    if(plan.result.borrow||plan.result.name!=="()"&&plan.result.name!=="bool"&&fn.body[0]!=="match")
+    if(plan.result.borrow||!["()","bool","Option"].includes(plan.result.name)&&fn.body[0]!=="match")
       throw SyntaxError("unsupported receiver return type "+plan.result.name);
     functions.set(fn.name,plan);
     return {entry,plan};

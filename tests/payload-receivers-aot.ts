@@ -1,13 +1,12 @@
 import {BpfCallConv,compute_rust_abi_info} from "../output/rustc_target/src/callconv/bpf";
 import {Reg,Uniform,CastTarget,type ArgAbi} from "../output/rustc_target/src/callconv";
-import {Size} from "../output/rustc_abi/src/lib.receivers";
+import {Size,CanonAbi} from "../output/rustc_abi/src/lib.receivers";
 import type {TyAbiInterface} from "../output/rustc_abi/src/layout/ty.receivers";
-import type {CanonAbi} from "../output/rustc_abi/src/canon_abi.types";
 
 const cx={name:"🦀"};
 type C=typeof cx;
 type Ty=TyAbiInterface<unknown,C>;
-const cc=BpfCallConv.new<unknown,Ty,C>(cx,0 as unknown as CanonAbi,false);
+const cc=BpfCallConv.new<unknown,Ty,C>(cx,CanonAbi.C,false);
 
 // Use a real non-default conversion and make sure each Default::default()
 // constructs its own bounded container.

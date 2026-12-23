@@ -4,14 +4,14 @@ import {parametersAt,parts,type Row} from "./item-syntax";
 import {pathAt,recordFields,typeName} from "./record-fields";
 import {type RecordBinding,type RecordScope} from "./record-index";
 import {visibility} from "./use";
-import {groupEnd} from "./rust";
+import {groupEnd,identifierToken} from "./rust";
 import {bind,subst,constraints,decl,equal,formals,members,method,region,resolve,scalar,ty,
   type Type,type Scope,type Method} from "./receiver-types";
 
 export type Operation={fn:Method;params:Type[];result:Type;bounds:Map<string,Type>;into?:Type[];target?:RecordBinding};
 export type Input={
-  b:RecordBinding;params:Row[];inherited:boolean;fieldsOnly?:boolean;fields:Map<string,{type:Type;row:Row}>;
-  ops:Map<string,Operation>;base?:Type;
+  b:RecordBinding;params:Row[];inherited:boolean;fieldsOnly?:boolean;transparent?:boolean;fields:Map<string,{type:Type;row:Row}>;
+  ops:Map<string,Operation>;base?:Type;wrapped?:Type;
 };
 export function id(b:RecordBinding){return b.owner.id+"::"+b.name;}
 
@@ -48,6 +48,7 @@ function directField(t:Type,key:string,from:RecordScope){
   const {params,end}=formals(b),{row}=b.expandedRecord??decl(b),locals=bind(params,t.args);
   const contents=row.slice(end+1,groupEnd(row,end)-1);
   if(row[end]==="("){
+    if(identifierToken(key))return;
     const slot=parts(contents)[Number(key)];
     if(!slot||!/^(0|[1-9]\d*)$/.test(key))throw SyntaxError("invalid tuple field");
     const vis=visibility(slot,0);
@@ -110,23 +111,26 @@ function publicScalarTuple(t:Type){
   return row[end]==="("&&groupEnd(row,end)===end+4&&row[end+1]==="pub"&&scalar(row[end+2])&&b.owner.primitive(row[end+2]);
 }
 function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
-  if(!fn.receiver||!fn.body||fn.params.length>1||
-      fn.result.length&&(fn.result.length!==1||!scalar(fn.result[0])))return;
+  const self=fn.result.length===1&&fn.result[0]==="Self"&&fn.receiver==="value"&&
+    fn.generics.length===1&&fn.params.length===2;
+  if(!fn.receiver||!fn.body||!self&&(fn.params.length>1||
+      fn.result.length&&(fn.result.length!==1||!scalar(fn.result[0]))))return;
   const vars=bind(fn.generics,undefined,locals);
-  const result=resolve(b.owner,fn.result,vars);
+  const result=self?ty(b.name,formals(b).params.map(p=>vars.get(region(p))!),b):resolve(b.owner,fn.result,vars);
   const params=fn.params.map(p=>resolve(b.owner,p.type,vars));
   const bounds=constraints(b.owner,fn.predicates,vars);
   if(fn.generics.length){
     const param=fn.generics[0][0];
     if(fn.generics.length!==1||fn.generics[0].length!==1||bounds.size!==1||
        params.length&&(params[0].name!==param||params[0].borrow!=="shared")||
+       params.slice(1).some(t=>t.borrow||t.binding||!scalar(t.name))||
        ![...bounds.values()][0].args.some(t=>t.name===param))return;
   }else if(bounds.size||params.some(t=>t.borrow||!(scalar(t.name)||publicScalarTuple(t)||t.name==="Option"&&
            t.args[0].binding?.kind==="struct"&&!t.args[0].args.length)))return;
   return {fn,params,result,bounds};
 }
 
-function operations(b:RecordBinding,locals:Scope){
+export function operations(b:RecordBinding,locals:Scope){
   const ops=new Map<string,Operation>();
   for(const {row,open,trait,params} of implementations(b)){
     if(trait.length)continue;
@@ -155,7 +159,7 @@ export function inputShapes(){
     if(row[end]!=="{"||groupEnd(row,end)!==row.length)throw SyntaxError("unsupported input structure "+b.name);
     const vars=bind(params),ops=operations(b,vars);
     const fields:Input["fields"]=new Map();
-    const base=borrowedBase(b);
+    const path:Row=[],base=borrowedBase(b,path);
     const info:Input={b,params,inherited:deref,ops,fields,base};
     shapes.set(id(b),info);
     for(const rowPart of parts(row.slice(end+1,-1))){
@@ -165,6 +169,23 @@ export function inputShapes(){
       const data=rowPart.slice(i+2);
       // Scalar and generic public fields can be used directly. Preserve
       // the underlying data fields exposed via a verified Deref as well.
+      // Preserve an explicit intermediate wrapper only when both Deref
+      // implementations lead through exactly the same sequence of fields.
+      if(base&&path.length>1&&path[0]===name){
+        const field=resolve(b.owner,data,vars),wrapper=field.binding;
+        if(wrapper?.kind==="struct"&&wrapper.owner===b.owner&&!field.borrow){
+          const {params,end}=formals(wrapper);
+          const nested:Row=[],target=borrowedBase(wrapper,nested);
+          if(decl(wrapper).row[end]==="("&&target?.binding&&nested.join(".")===path.slice(1).join(".")&&
+             equal(subst(target,bind(params,field.args)),base)){
+            if(!shapes.has(id(wrapper)))shapes.set(id(wrapper),{b:wrapper,params,base:target,transparent:true,
+              inherited:false,ops:new Map(),fields:new Map()});
+            info.wrapped=field;
+            fields.set(name,{type:field,row:rowPart});
+            continue;
+          }
+        }
+      }
       const generic=!deref&&data.some(v=>vars.has(v));
       if(!generic&&!deref&&!(data.length===1&&scalar(data[0]))){
         const local=data.length===1&&b.owner.find(data);

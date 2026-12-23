@@ -3,14 +3,13 @@ import {M64KCallConv} from "../output/rustc_target/src/callconv/m68k";
 import {MSP430CallConv} from "../output/rustc_target/src/callconv/msp430";
 import type {ArgAbi,ComputeCallConv} from "../output/rustc_target/src/callconv";
 import type {TyAbiInterface} from "../output/rustc_abi/src/layout/ty.receivers";
-import type {CanonAbi} from "../output/rustc_abi/src/canon_abi.types";
-import {CanonAbi as Abi} from "../output/rustc_abi/src/canon_abi.records.Target";
+import {CanonAbi} from "../output/rustc_abi/src/lib.receivers";
 
 const cx={label:"測試 🦀"};
 type Context=typeof cx;
 type Ty=TyAbiInterface<unknown,Context>;
 type Conv=ComputeCallConv<unknown,Ty,Context>;
-const abi=Abi.C as unknown as CanonAbi;
+const abi=CanonAbi.C;
 const avr=AvrCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const m68k=M64KCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const msp=MSP430CallConv.new<unknown,Ty,Context>(cx,abi,true);

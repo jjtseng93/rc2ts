@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 525／2,277 檔通過，其中 524 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 526／2,277 檔通過，其中 525 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 525 份（23.06%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 475 份包含 `rustc_target` 420 份、`rustc_codegen_gcc` 17 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_data_structures` 3 份、`rustc_attr_parsing` 2 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_macros` 1 份、`rustc_incremental` 1 份、`rustc_structures` 1 份、`rustc_interface` 1 份、`rustc_driver_impl` 1 份、`rustc_lint_defs` 1 份、`rustc_error_codes` 1 份、`rustc_next_trait_solver` 1 份、`rustc_pattern_analysis` 1 份、`rustc_span` 1 份、`rustc_codegen_ssa` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 526 份（23.10%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 476 份包含 `rustc_target` 421 份、`rustc_codegen_gcc` 17 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_data_structures` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_attr_parsing` 2 份、`rustc_interface` 1 份、`rustc_macros` 1 份、`rustc_pattern_analysis` 1 份、`rustc_incremental` 1 份、`rustc_structures` 1 份、`rustc_span` 1 份、`rustc_lint_defs` 1 份、`rustc_driver_impl` 1 份、`rustc_next_trait_solver` 1 份、`rustc_error_codes` 1 份、`rustc_codegen_ssa` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4671,6 +4671,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 整數巨集、原生原子操作與同寬位元重解 | 3 | 520 |
 | 保留 unsafe 區塊與未命名函式指標參數 | 2 | 522 |
 | 泛型資料、限定關聯型別與具名變體 | 3 | 525 |
+| 遞迴欄位巡訪、關聯常數與呼叫慣例 | 1 | 526 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6345,3 +6346,9 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 `derive_where` 等屬性先解析到實際巨集宣告，核對輔助屬性及條件。帶泛型的列舉用具名 class 提供變體建構方法，`Variant<PatternKind<I>>` 對應其值。保留 `Eq` 標記實作、`PartialEq` 前提、`Copy` 限制和 Interner 的關聯型別。`<I as Interner>::TraitAssocTyId` 對應 `As<I, Interner>["TraitAssocTyId"]`，從原 trait 限定可選的名稱，再取出實際 `I` 的欄位型別。僅核對並保留巨集的來源及型別資訊，未生成所有 derive 的執行期方法。
 
 `rustc_type_ir/src/pattern.rs`、`solve/inspect.rs`、`ty/alias.rs` 原始分各為 60.29%、65.45%、61.37%，單獨與合併呼叫均為 0 causes。兩個目標各 525 份通過，建置失敗與 causes 都是 0。另有兩份從未支援進入相似度檢查，`generic_arg.rs` 為 54.68%，`ty/mod.rs` 為 6.55%。後者只有私有子模組及一個公開 glob，原本產生兩份具名清單，即使改為單行 `export * from "./alias"` 也只有 25.00%，未寫入這兩份。
+
+### 遞迴巡訪欄位與 AMDGPU 呼叫慣例
+
+`rustc_target/src/callconv/amdgpu.rs` 遞迴尋找單一欄位結構內的純量或固定寬度向量。方法與欄位都從原始接收者查證，`Option` 解包只求值一次。從元組結構的原始 `impl` 匯出已核實的數字常數，如 `AddressSpace::GPU_CONSTANT`。同一型別的轉匯同時保留值與型別，向量若含填充或外層有多個欄位，仍走原本的間接傳參。
+
+本檔相似度 62.53%，兩個目標設定各 526 份整檔通過，建置失敗和 causes 都是 0。首次跑到一半更新相容層，有一份舊檔在讀取 `std-c.ts` 時出現缺少匯出的建置錯誤，固定程式版本後從頭重驗兩個目標。此處驗證呼叫慣例的分支與輸入契約，未執行 GPU 機器碼。

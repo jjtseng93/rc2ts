@@ -1454,3 +1454,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 泛型資料定義
 
 `bun test tests/derived-data.test.ts` 驗證條件 derive、具名欄位、元組、巢狀變體和別名中的關聯型別。`tests/derived-data-aot.ts` 將三份實際模組放入同一入口，包含 UTF-8 字串、emoji 與多個 `Copy` 提供者。新增限定路徑時應核對原 trait 中是否宣告該關聯型別。
+
+### 巢狀欄位的呼叫慣例
+
+`tests/payload-traversal.test.ts` 以 256 組輸入比較 JIT 和 Native AOT，涵蓋一至四層結構、固定及可變長向量、不合法的純量寬度、位址空間和超出安全整數的位元組數。`tests/payload-combined-aot.ts` 再把多個呼叫慣例接到同一入口，檢查共享表示是否仍為 0 causes。平行修改時，整樹驗收應從固定版本讀取翻譯器、既有 lexer 與相容層，避免各個 AOT 程序讀到不同批次的檔案。

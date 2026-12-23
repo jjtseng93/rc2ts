@@ -6,9 +6,10 @@ import type {Calls} from "./receiver-calls";
 import {parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
 import {matchRows} from "./record-repetitions";
-import {groupEnd} from "./rust";
+import {groupEnd,identifierToken} from "./rust";
+import {typeName} from "./record-fields";
 import {indent,stringToken} from "./record-code";
-import {scalar,type Type} from "./receiver-types";
+import {scalar,ty,type Type} from "./receiver-types";
 
 function exact(literal:string){
   const token=literal.replaceAll("_","").replace(/n$/,"");
@@ -55,7 +56,12 @@ export function diverging(c:Calls,row:Row){
   if(!fmt)return name==="panic"?'panic("explicit panic")':"unreachable()";
   const raw=fmt.length===1?stringToken(fmt[0]):undefined;
   if(raw===undefined)throw SyntaxError("expected a format string");
-  const chunks=raw.split("{}");
+  const format=args.length?raw:raw.replace(/\{([_\p{ID_Start}][_\p{ID_Continue}]*)\}/gu,(_,key:string)=>{
+    if(!c.locals.has(key))throw SyntaxError("unknown format capture "+key);
+    args.push([key]);
+    return "{}";
+  });
+  const chunks=format.split("{}");
   if(chunks.length!==args.length+1||chunks.some(s=>/[{}]/.test(s)))throw SyntaxError("unsupported format expression");
   let message=JSON.stringify(chunks[0]);
   for(const [i,arg] of args.entries()){
@@ -92,31 +98,31 @@ export function matchValue(c:Calls,row:Row,expected?:Type){
   return {type,text};
 }
 
-export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offset:number){
+export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offset:number,tail:boolean){
   let open=i+1;
   while(open<row.length&&row[open]!=="{")
     open=["(","["].includes(row[open])?groupEnd(row,open):open+1;
   if(open>=row.length)throw SyntaxError("expected receiver match body");
   const end=groupEnd(row,open),arms=matchRows(row.slice(i,end),open-i,true);
   if(!arms?.length)throw SyntaxError("empty receiver match");
-  const returns=c.plan.result.name!=="()";
-  if(returns&&(i!==0||offset!==0||end!==row.length))throw SyntaxError("expected a single returned match");
+  const returns=tail&&end===row.length;
   const value=c.expr(row.slice(i+1,open)),{name,binding,borrow}=value.type;
   const table=binding&&c.graph.payloads.tables.get(id(binding));
   if(!table&&(binding||borrow||!/^(?:u(?:8|16|32|64|size)|i(?:8|16|32|size))$/.test(name)))
     throw SyntaxError("unsupported match input "+name);
-  if(table&&(returns&&arms.at(-1)!.pattern.join("")!=="_"||!value.member&&!c.copy(value.type)))throw SyntaxError("expected a borrowed or copied input variant");
+  if(table&&!value.member&&!c.copy(value.type))throw SyntaxError("expected a borrowed or copied input variant");
   const key=table?"v":offset?"n":"$value";
   const target=c.plan.fn.body!.includes(key)||c.locals.has(key)?"$value":key;
-  // Compare the discriminant on the object being updated. A separate
-  // destructured value loses the object refinement in native Bun.
-  const writes=table&&arms.some(a=>a.pattern.some((t,i)=>t==="ref"&&a.pattern[i+1]==="mut"));
+  // Check the original discriminant when binding named fields.
+  // Destructuring it separately loses native Bun's object refinement.
+  const direct=table&&arms.some(({pattern})=>pattern.some((t,i)=>
+    t==="ref"&&pattern[i+1]==="mut"||pattern[i-1]==="{"&&identifierToken(t)&&pattern[i+1]===","));
   const field=binding&&c.graph.payloads.keyed.has(id(binding))?binding.name:"tag";
-  const tag=writes?target+"."+field:c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
+  const tag=direct?target+"."+field:c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
   const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag):undefined;
   const init=name==="u64"?"BigInt("+value.text+")":value.text;
   const lines=["const "+target+" = "+init+";"];
-  if(choices&&!writes)lines.push("const { "+(tag===field?tag:field+": "+tag)+" } = "+target+";");
+  if(choices&&!direct)lines.push("const { "+(tag===field?tag:field+": "+tag)+" } = "+target+";");
   let remaining=true,cursor=open+1;
   const comments=(a:number,b:number)=>{
     for(let j=a;j<b;j++)lines.push(...docs.get(j+offset)??[]);
@@ -130,7 +136,16 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
     const block=row[cursor]==="{",at=cursor+Number(block);
     cursor+=expr.length+2*Number(block);
     remaining=pattern.join("")!=="_";
-    const choice=remaining?choices?.read(pattern):undefined,local=choice?.local;
+    const choice=remaining?choices?.read(pattern):undefined;
+    let local=choice?.local;
+    if(!choices&&remaining&&pattern.length===1&&identifierToken(pattern[0])){
+      const key=typeName(pattern[0]);
+      if(c.locals.has(key)||c.functions.has(key)||c.state?.constants.has(key)||c.graph.ctx.scope.find([key])||
+         ["BigInt","self","this","true","false"].includes(key))
+        throw SyntaxError("ambiguous match binding "+key);
+      local={name:key,type:value.type,from:target};
+      remaining=false;
+    }
     if(local&&!local.mutable)c.locals.set(local.name,{type:local.type,text:local.name});
     let body:string;
     if(local?.mutable){
@@ -144,20 +159,20 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
       c.match(rhs.type,local.type);
       comments(at-Number(block),cursor);
       body="{ "+local.from+" = "+rhs.text+"; }";
-    }else if(block&&!returns){
+    }else if(block){
       comments(at-1,at);
-      const statements=expr.length&&expr.at(-1)!==";"&&expr.at(-1)!=="}"?[...expr,";"]:expr;
+      const statements=!returns&&expr.length&&expr.at(-1)!==";"&&expr.at(-1)!=="}"?[...expr,";"]:expr;
       const inner=statements===expr?docs:new Map([...docs].filter(([k])=>k<offset+cursor));
-      body=c.block(statements,inner,offset+at);
+      body=c.block(statements,inner,offset+at,returns);
       if(!body.slice(1,-1).trim())body="{}";
     }else{
       comments(at-Number(block),cursor);
-      if(!returns&&expr.length===1&&expr[0]==="return")body="{ return; }";
+      if(!returns&&c.plan.result.name==="()"&&expr.length===1&&expr[0]==="return")body="{ return; }";
       else{
         let code=diverging(c,expr);
         if(!code){
-          const action=c.expr(expr,c.plan.result);
-          c.match(action.type,c.plan.result);
+          const expected=returns?c.plan.result:ty("()"),action=c.expr(expr,expected);
+          c.match(action.type,expected);
           code=action.text;
         }
         body="{ "+(returns?"return ":"")+code+"; }";
@@ -166,13 +181,15 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
     if(row[cursor]===","){comments(cursor,cursor+1);cursor++;}
     if(local&&!local.mutable){
       c.locals.delete(local.name);
-      body="{\n    const "+local.name+" = "+local.from+";"+body.slice(1);
+      const rest=body[1]==="\n"?body.slice(1):"\n    "+body.slice(1,-1).trim()+"\n}";
+      body="{\n    const "+local.name+" = "+local.from+";"+rest;
     }
-    const predicate=remaining?"if ("+(choice?.test??condition(pattern,name,target))+") ":"";
+    const last=returns&&choices&&j===arms.length-1&&choices.covered.size===choices.table.size;
+    const predicate=remaining&&!last?"if ("+(choice?.test??condition(pattern,name,target))+") ":"";
     lines.push((j?"else ":"")+predicate+body);
   }
   if(remaining&&(!choices||choices.covered.size!==choices.table.size))throw SyntaxError("non-exhaustive receiver match");
   comments(cursor,end+Number(row[end]===";"));
-  const whole=i===0&&end===row.length;
-  return {text:whole?lines.join("\n"):"{\n"+indent(lines.join("\n"))+"\n}",end:end+Number(row[end]===";")};
+  const whole=(i===0||returns)&&end===row.length;
+  return {returns,text:whole?lines.join("\n"):"{\n"+indent(lines.join("\n"))+"\n}",end:end+Number(row[end]===";")};
 }

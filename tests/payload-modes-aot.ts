@@ -1,10 +1,10 @@
 import {Nvptx64CallConv,Nvptx64KernelCallConv} from "../output/rustc_target/src/callconv/nvptx64";
 import {ArgAttributes,CastTarget,PassMode,IndirectMode,Reg,Uniform,type PassModeData,type ArgAbi} from "../output/rustc_target/src/callconv";
-import {Align,Size,type CanonAbi,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
+import {Align,Size,CanonAbi,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
 
 const cx={data_layout():never{throw Error("unexpected data layout request");}};
 type Ty=TyAbiInterface<unknown,typeof cx>;
-const abi=0 as unknown as CanonAbi;
+const abi=CanonAbi.C;
 const regular=Nvptx64CallConv.new<unknown,Ty,typeof cx>(cx,abi,false);
 const kernel=Nvptx64KernelCallConv.new<unknown,Ty,typeof cx>(cx,abi,false);
 

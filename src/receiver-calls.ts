@@ -131,11 +131,11 @@ export class Calls{
           break;
         }
         if(!call&&field){
-          if(!t.borrow)throw SyntaxError("expected a borrowed receiver field");
+          if(!t.borrow&&!this.copy(t))throw SyntaxError("expected a borrowed or Copy receiver field");
           const next=subst(field.type,vars);
           if(seen.size>1&&!equal(fieldAt(v.type,key,this.graph.ctx.scope),next))
             throw SyntaxError("shadowed receiver field "+key);
-          v={text:v.text+"."+key,place:v.place,type:{...next,borrow:t.borrow},member:true};
+          v={text:v.text+"."+key,place:v.place??row[0],type:{...next,borrow:t.borrow??"shared"},member:true};
           break;
         }
         if(!input.base)throw SyntaxError("unknown receiver member "+key);
@@ -159,15 +159,20 @@ export class Calls{
       const pair=(row[i]===">"||row[i]==="<")&&row[i+1]==="=";
       const operator=pair?row[i]+"=":row[i];
       const a=this.expr(row.slice(0,i)),b=this.expr(row.slice(i+1+Number(pair)),a.type);
-      const option=["==","!="].includes(operator)&&optionComparable(this.graph,a.type);
-      if(a.type.borrow||!scalar(a.type.name)&&!option||keys.length===1&&a.type.name!=="bool")
+      const choice=row.slice(i+1+Number(pair)),owner=a.type.binding;
+      const info=owner&&this.graph.factories.enums.tables.get(id(owner)),unit=info?.cases.get(choice[2]);
+      const singleton=owner&&choice.length===3&&choice[1]==="::"&&info?.mode==="ordinal"&&
+        unit&&!unit.fields&&!unit.tuple&&owner.owner.prelude("PartialEq")&&decl(owner).attrs.some(r=>r[0]==="derive"&&
+          parts(r.slice(2,-1)).some(path=>path.length===1&&path[0]==="PartialEq"));
+      const strict=["==","!="].includes(operator)&&(singleton||optionComparable(this.graph,a.type));
+      if(a.type.borrow||!scalar(a.type.name)&&!strict||keys.length===1&&a.type.name!=="bool")
         throw SyntaxError("expected scalar predicate");
       this.match(b.type,a.type);
       // Numeric values cross an external method boundary. Keep the call
       // lazy inside && and || and give Bun an exact bigint operand.
       const wide=a.type.name==="i64"||a.type.name==="u64";
       const left=wide&&!a.exact?"BigInt("+a.text+")":a.text;
-      return {text:left+" "+operator+(option?"=":"")+" "+b.text,type:ty("bool")};
+      return {text:left+" "+operator+(strict?"=":"")+" "+b.text,type:ty("bool")};
     }
     const arithmetic=wordOperation(this,row,expected);
     if(arithmetic)return arithmetic;
@@ -179,8 +184,13 @@ export class Calls{
     if(row.length===1){
       const token=row[0];
       if(token==="true"||token==="false")return {text:token,type:ty("bool")};
-      if(token==="None"&&expected?.name==="Option"&&this.graph.ctx.scope.prelude("None"))
+      if(token==="None"&&expected?.name==="Option"&&this.graph.ctx.scope.prelude("None")){
+        if(expected===this.plan.result){
+          this.graph.caller.compat.add("None");
+          return {text:"None",type:expected};
+        }
         return {text:"null",type:expected};
+      }
       if(expected&&!expected.borrow&&scalar(expected.name)&&expected.name!=="bool"){
         const text=typedIntegerText(token,expected.name);
         if(text!==undefined)return {text,type:expected,exact:expected.name==="u64"};
@@ -224,10 +234,12 @@ export class Calls{
     const start=row.indexOf("{",i+1),comments:Row=[];
     if(start<0)throw SyntaxError("expected if body");
     for(let j=i;j<=start;j++)comments.push(...docs.get(offset+j)??[]);
-    const condition=this.expr(row.slice(i+1,start));
+    const binding=row[i+1]==="let"?this.optionBinding(row.slice(i+2,start)):undefined;
+    const condition=binding?.test??this.expr(row.slice(i+1,start));
     this.match(condition.type,ty("bool"));
     let end=groupEnd(row,start);
     let text="if ("+condition.text+") "+this.block(row.slice(start+1,end-1),docs,offset+start+1,tail);
+    if(binding)this.locals.delete(binding.name);
     if(tail&&row[end]!=="else")throw SyntaxError("missing returning else");
     if(row[end]==="else"){
       comments.push(...docs.get(end+offset)??[]);
@@ -244,7 +256,24 @@ export class Calls{
         end=close;
       }
     }
+    if(binding){
+      text=binding.init+"\n"+text;
+      if(i!==0||end!==row.length)text="{\n"+indent(text)+"\n}";
+    }
     return {text,end,comments};
+  }
+  optionBinding(row:Row){
+    if(row[0]!=="Some"||row[1]!=="("||row[3]!==")"||row[4]!=="="||!this.graph.ctx.scope.prelude("Some"))
+      throw SyntaxError("expected Some(value) in if let");
+    const name=typeName(row[2]);
+    if(this.locals.has(name)||this.functions.has(name)||this.state?.constants.has(name)||
+       this.graph.ctx.scope.find([name])||["BigInt","self","this"].includes(name))
+      throw SyntaxError("unsupported if let binding "+name);
+    const value=this.expr(row.slice(5)),inner=value.type.args[0];
+    if(value.type.name!=="Option"||value.type.binding||value.type.borrow||!inner||inner.name==="Option"&&!inner.binding)
+      throw SyntaxError("expected an option");
+    this.locals.set(name,{text:name,type:inner});
+    return {name,init:"const "+name+" = "+value.text+";",test:{text:name+" !== null",type:ty("bool")}};
   }
   block(row:Row,docs:Map<number,Row>,offset=0,tail=offset===0&&this.plan.result.name!=="()"){
     const bound:string[]=[];
@@ -254,9 +283,9 @@ export class Calls{
     };
     for(let i=0;i<row.length;){
       if(row[i]==="match"){
-        const arm=receiverMatch(this,row,i,docs,offset);
+        const arm=receiverMatch(this,row,i,docs,offset,tail);
         result.push(arm.text);
-        i=arm.end;tail=false;
+        i=arm.end;if(arm.returns)tail=false;
       }else if(row[i]==="if"){
         const returning=tail&&ifEnd(row,i)===row.length;
         const {comments,text,end}=this.branch(row,i,docs,offset,returning);

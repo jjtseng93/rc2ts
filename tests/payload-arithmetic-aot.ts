@@ -1,13 +1,13 @@
 import {XtensaCallConv} from "../output/rustc_target/src/callconv/xtensa";
 import {ArgAttributes,PassMode,IndirectMode,type ArgAbi,type PassModeData,type Reg,type Uniform} from "../output/rustc_target/src/callconv";
-import {Align,BackendRepr,Size,type CanonAbi,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
+import {Align,BackendRepr,Size,CanonAbi,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
 
 const cx={
   data_layout():never{throw Error("unexpected data layout request");},
   target_spec():never{throw Error("unexpected target spec request");},
 };
 type Ty=TyAbiInterface<unknown,typeof cx>;
-const abi=0 as unknown as CanonAbi;
+const abi=CanonAbi.C;
 function mode(kind:number):PassModeData{
   const attrs=ArgAttributes.new();
   attrs.pointee_size=Size.from_bytes(37n);

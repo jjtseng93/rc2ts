@@ -27,11 +27,15 @@ export class ReceiverState{
       this.fields.set(name,{type,cell:type.name!=="bool"&&!type.binding,name});
     }
   }
-  type(t:Type){
+  type(t:Type):string{
     if(mutableWord(t)){
       const storage=t.name==="u32"?"MutU32":"MutU64";
       this.graph.caller.compat.add(storage);
       return storage;
+    }
+    if(t.name==="Option"&&!t.binding&&t.args.length===1){
+      this.graph.caller.compat.add(t.name);
+      return t.name+"<"+this.type(t.args[0])+">";
     }
     if(t.name==="u64"&&!t.binding&&!t.borrow){
       this.graph.caller.compat.add(t.name);

@@ -18,7 +18,7 @@ export function valueType(b:RecordBinding,row:Row){
   if(t.borrow||t.args.length||row.length!==1||t.name!==row[0])throw SyntaxError("expected a simple value type");
   return t;
 }
-type EnumInfo={cases:Map<string,Variant>;mode:"unit"|"named"|"tuple"};
+type EnumInfo={cases:Map<string,Variant>;mode:"unit"|"named"|"tuple"|"ordinal"};
 export class ValueEnums{
   tables=new Map<string,EnumInfo>();
   constructor(readonly graph:ReceiverGraph){}
@@ -27,7 +27,7 @@ export class ValueEnums{
     if(t.binding&&!this.graph.roots.has(id(t.binding)))throw SyntaxError("unsupported constructor field "+t.name);
     return this.graph.text(p,t);
   }
-  add(b:RecordBinding){
+  add(b:RecordBinding,ordinal=false){
     const known=this.tables.get(id(b));
     if(known)return known;
     const {row,vis}=decl(b),{end,params}=formals(b);
@@ -36,7 +36,7 @@ export class ValueEnums{
     const cases=variants(row.slice(end+1,-1)),list=[...cases.values()],hasTuple=list.some(c=>c.tuple);
     const name=typeName(b.name),p=this.graph.section(b.owner);
     if(!cases.size||hasTuple&&list.some(c=>c.fields))throw SyntaxError("unsupported enum payloads");
-    const mode=hasTuple?"tuple":list.some(c=>c.fields)?"named":"unit";
+    const mode=hasTuple?ordinal?"ordinal":"tuple":list.some(c=>c.fields)?"named":"unit";
     const table:EnumInfo={cases,mode};
     this.tables.set(id(b),table);
     if(this.graph.roots.has(id(b)))throw SyntaxError("conflicting constructor type "+name);
@@ -45,6 +45,15 @@ export class ValueEnums{
     let ts:string;
     if(mode==="unit"){
       ts=["export enum "+name+" {",...list.map(c=>"    "+memberName(c.name)+","),"}"].join("\n");
+    }else if(mode==="ordinal"){
+      p.compat.add("variant");
+      p.compat.add("Variant");
+      const arms=list.map((c,i)=>{
+        if(c.tuple&&c.tuple.length!==1)throw SyntaxError("expected a single enum field "+c.name);
+        const expr=c.tuple?"variant("+i+")<"+text(c.tuple[0])+">":String(i);
+        return "    "+memberName(c.name)+": "+expr+",";
+      });
+      ts=["export const "+name+" = {",...arms,"} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
     }else if(mode==="named"){
       const arms=list.map(c=>{
         if(!c.fields)return JSON.stringify(c.name);

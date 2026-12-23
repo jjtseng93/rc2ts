@@ -2,6 +2,7 @@ import type {Calls} from "./receiver-calls";
 import {parts,type Row} from "./item-syntax";
 import {id} from "./receiver-inputs";
 import {ty,type Type} from "./receiver-types";
+import {valueType} from "./receiver-enum";
 import {recordInitializer} from "./record-syntax";
 import {groupEnd} from "./rust";
 
@@ -26,7 +27,20 @@ export function receiverValue(c:Calls,row:Row):{type:Type;text:string}|undefined
     target();
     return {type,text:"{ "+values.join(", ")+" }"};
   }
+  if(row[3]==="{"&&groupEnd(row,3)===row.length){
+    const info=g.factories.enums.tables.get(id(b)),choice=info?.cases.get(key);
+    if(info?.mode!=="named"||!choice?.fields)throw SyntaxError("unverified named variant "+key);
+    const {fields,base}=recordInitializer(row.slice(4,-1),choice.fields.keys());
+    if(base)throw SyntaxError("unsupported variant update");
+    const data=fields.map(item=>{
+      const field=choice.fields!.get(item.key)!,type=valueType(b,field.type),value=c.expr(item.value,type);
+      c.match(value.type,type);
+      return item.shorthand&&item.key===value.text?item.key:item.key+": "+value.text;
+    });
+    return {type,text:"{ "+key+": { "+data.join(", ")+" } } satisfies "+target()};
+  }
   if(row.length===3){
+    if(g.constants.get(id(b))?.has(key))return {type,text:target()+"."+key};
     const cls=g.classes.get(b.owner)?.get(b.name);
     if(cls?.items.some(item=>item.code&&item.d.vis==="pub"&&item.d.row[item.d.start+1]===key))
       return {type,text:target()+"."+key};

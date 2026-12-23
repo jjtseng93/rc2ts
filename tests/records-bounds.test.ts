@@ -43,10 +43,10 @@ test("move no free functions across impl and check every extra where predicate",
     const entry=join(out,"probe.ts");
     await Bun.write(entry,`
 import {ExampleConv} from "./rustc_target/src/callconv/arm";
-import type {CanonAbi} from "types/rustc_abi/canon_abi";
+import {CanonAbi} from "@/rustc_abi";
 import type {ArgAbi} from "./rustc_target/src/callconv";
 const cx={data_layout():never {throw Error("unused");},target_spec():never {throw Error("unused");}};
-const unit=ExampleConv.new<unknown,never,typeof cx>(cx,{} as CanonAbi,false);
+const unit=ExampleConv.new<unknown,never,typeof cx>(cx,CanonAbi.C,false);
 const events:string[]=[];
 const arg={
     layout:{

@@ -55,7 +55,14 @@ export class VariantPatterns{
         if(row[i]!=="{")throw SyntaxError("expected field pattern");
         const end=groupEnd(row,i),data=parts(row.slice(i+1,end-1));
         i=end;
-        if(data.some(r=>r.includes("ref"))){
+        if(data.length===2&&data[0].length===1&&data[1].join("")===".."){
+          const key=typeName(data[0][0]),f=v.fields.get(key);
+          if(!f||alternatives.length||end!==row.length||this.c.locals.has(key)||this.c.functions.has(key))
+            throw SyntaxError("invalid named field binding "+key);
+          const type=valueType(this.b,f.type);
+          if(!this.c.copy(type))throw SyntaxError("expected a copied field");
+          local={name:key,type,from:this.subject+"."+key};
+        }else if(data.some(r=>r.includes("ref"))){
           if(alternatives.length||end!==row.length)throw SyntaxError("ambiguous mutable variant");
           const seen=new Set<string>();
           const rest=data.at(-1)?.join("")==="..";

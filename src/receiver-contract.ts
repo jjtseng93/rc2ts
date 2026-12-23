@@ -9,13 +9,14 @@ import {scalarClasses} from "./receiver-scalar";
 import {metadataAttribute} from "./item-attributes";
 import {groupEnd} from "./rust";
 import {type Row} from "./item-syntax";
+import {typedIntegerText} from "./package-constants";
 import {memberName} from "./record-fields";
 import {type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
 import {indent,type Imports} from "./record-code";
 import {projectionUses} from "./record-projection";
 import {checkSimilarity} from "./similarity";
 import {tsName} from "./rust";
-import {boundOperations,id,inputShapes,outerInputs,type Input,type Operation} from "./receiver-inputs";
+import {boundOperations,id,inputShapes,outerInputs,implementations,operations,type Input,type Operation} from "./receiver-inputs";
 import {scalar,bind,constraints,decl,equal,formals,members,method,region,render,resolve,ty,types,wherePredicates,
   type Method,type Scope,type Type} from "./receiver-types";
 
@@ -70,6 +71,7 @@ export class Portion{
   nativeUses=new Map<string,RecordBinding>();
   forward=new Set<string>();
   typeExports=new Map<string,string>();
+  valueExports=new Set<string>();
   items=new Map<string,{rs:string;ts:string}>();
   imports=new Map<string,{spec:string;binding:RecordBinding}>();
   constructor(readonly scope:RecordScope,readonly spec:string,readonly key:string){}
@@ -98,10 +100,18 @@ export class Portion{
       return id?id+" as "+name:name;
     }));
     const lines=[...groups].map(([spec,values])=>"import { "+values.join(", ")+" } from "+JSON.stringify(spec)+";");
+    const forwards=new Map<string,{spec:string;prefix:string;names:Row}>();
     for(const name of order){
-      const type=this.typeExports.get(name);
-      if(type)lines.push("export type { "+name+" } from "+JSON.stringify(type)+";");
+      const spec=this.typeExports.get(name);
+      if(!spec)continue;
+      const prefix=this.valueExports.has(name)?"export ":"export type ";
+      const key=prefix+spec;
+      const group=forwards.get(key)??{spec,prefix,names:[]};
+      group.names.push(name);
+      forwards.set(key,group);
     }
+    for(const {spec,prefix,names} of forwards.values())
+      lines.push(prefix+"{ "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
     if(this.forward.size)lines.push("export { "+[...this.forward].join(", ")+" };");
     return lines;
   }
@@ -120,6 +130,8 @@ export class Portion{
 export class ReceiverGraph{
   inputs=inputShapes();
   roots=new Map<string,RecordBinding>();
+  constants=new Map<string,Set<string>>();
+  fieldInputs=new Map<string,Input>();
   sections=new Map<RecordScope,Portion>();
   caller:Portion;
   base:Portion;
@@ -165,6 +177,7 @@ export class ReceiverGraph{
     this.payloads=payloadLayouts(this);
     for(const input of this.inputs.shapes.values())this.projectInput(input);
     for(const [key,input] of this.payloads.inputs)this.inputs.shapes.set(key,input);
+    for(const [key,input] of this.fieldInputs)this.inputs.shapes.set(key,input);
     this.projectTrait();
   }
 
@@ -174,7 +187,29 @@ export class ReceiverGraph{
     if(row[end]!=="("||groupEnd(row,end)!==end+4||row[end+1]!=="pub"||!scalar(row[end+2]))return;
     const part=this.section(b.owner),text=this.text(part,resolve(b.owner,[row[end+2]],new Map()));
     this.roots.set(id(b),b);
-    part.add(b,row.join(" "),"export type "+b.name+" = readonly ["+text+"];");
+    const source:Row=[],lines=["export type "+b.name+" = readonly ["+text+"];"];
+    const keys=new Set<string>(),constants:Row=[];
+    for(const {row,open,trait} of implementations(b)){
+      if(trait.length)continue;
+      const entries:Row=[];
+      for(const d of members(row,open)){
+        const item=d.row.slice(d.start);
+        if(d.vis!=="pub"||d.attrs.some(a=>!metadataAttribute(a))||item.length!==10||item[0]!=="const"||
+           item.slice(2,5).join("")!==":Self="||![b.name,"Self"].includes(item[5])||
+           item[6]!=="("||item.slice(8).join("")!==");")continue;
+        const key=memberName(item[1]),value=typedIntegerText(item[7],text);
+        if(keys.has(key)||!value)throw SyntaxError("invalid tuple constant "+key);
+        keys.add(key);
+        entries.push(d.row.join(" "));
+        constants.push("    export const "+key+": "+b.name+" = ["+value+"];");
+      }
+      if(entries.length)source.push(row.slice(0,open+1).join(" "),...entries,"}");
+    }
+    if(keys.size){
+      this.constants.set(id(b),keys);
+      lines.push("export namespace "+b.name+" {",...constants,"}");
+    }
+    part.add(b,[row.join(" "),...source].join("\n"),lines.join("\n"));
   }
   section(s:RecordScope,visiblePath?:string){
     const item=this.sections.get(s);
@@ -263,16 +298,36 @@ export class ReceiverGraph{
     }
     const {row}=decl(b),{end}=formals(b);
     const text=(t:Type)=>this.text(p,t);
-    const parents=base?" extends "+text({...base,args:[...base.args,ty(b.name,params.map(r=>ty(region(r))),b)]}):"";
     const generics=params.map(region);
+    const parent=info.wrapped??(base&&{...base,args:[...base.args,ty(b.name,generics.map(k=>ty(k)),b)]});
+    if(info.transparent&&parent){
+      p.add(b,row.join(" "),"export type "+b.name+types(generics)+" = "+text(parent)+";");
+      return;
+    }
+    const parents=parent?" extends "+text(parent):"";
     if(info.inherited)generics.push("Self");
     const declaration=base||info.fieldsOnly?"interface":"declare abstract class";
     const access=base||info.fieldsOnly?"":"public ";
     const lines=["export "+declaration+" "+b.name+types(generics)+parents+" {"];
-    const rs=[row.slice(0,end+1).join(" ")];
+    const rs=[row.slice(0,end+1).join(" ")],methods:string[]=[];
     for(const [key,f] of fields){
       rs.push(f.row.join(" ")+",");
-      lines.push(indent(access+key+": "+text(f.type)+";"));
+      let field=text(f.type);
+      const nested=f.type.binding;
+      if(nested?.kind==="enum"&&nested.owner===b.owner&&f.type.args.length&&!this.roots.has(id(nested))){
+        const args=formals(nested).params,ops=new Map([...operations(nested,bind(args))].filter(([,op])=>
+          op.fn.receiver==="shared"&&!op.fn.params.length&&!op.fn.generics.length&&scalar(op.result.name)));
+        if(ops.size){
+          const input={b:nested,params:args,fields:new Map(),inherited:false,ops};
+          this.fieldInputs.set(id(nested),input);
+          const declarations=[...ops.values()].map(op=>{
+            methods.push(op.fn.signature);
+            return this.operation(p,op);
+          });
+          field+=" & { "+declarations.join(" ")+" }";
+        }
+      }
+      lines.push(indent(access+key+": "+field+";"));
     }
     rs.push("}");
     for(const op of ops.values()){
@@ -280,7 +335,7 @@ export class ReceiverGraph{
       lines.push(indent(access+this.operation(p,op,info)));
     }
     lines.push("}");
-    p.add(b,rs.join("\n"),lines.join("\n"));
+    p.add(b,[...methods,...rs].join("\n"),lines.join("\n"));
   }
   projectTrait(){
     const p=this.base,{b,params,bounds,methods}=this.api;

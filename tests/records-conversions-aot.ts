@@ -1,13 +1,12 @@
 import {CSkyCallConv} from "../output/rustc_target/src/callconv/csky";
 import {Reg,Uniform,type ArgAbi} from "../output/rustc_target/src/callconv";
-import {Size} from "../output/rustc_abi/src/lib.receivers";
+import {Size,CanonAbi} from "../output/rustc_abi/src/lib.receivers";
 import type {TyAbiInterface} from "../output/rustc_abi/src/layout/ty.receivers";
-import type {CanonAbi} from "../output/rustc_abi/src/canon_abi.types";
 
 const cx={name:"🦀"};
 type C=typeof cx;
 type Ty=TyAbiInterface<unknown,C>;
-const cc=CSkyCallConv.new<unknown,Ty,C>(cx,0 as unknown as CanonAbi,false);
+const cc=CSkyCallConv.new<unknown,Ty,C>(cx,CanonAbi.C,false);
 const regs=[Reg.i8(),Reg.i16(),Reg.i32(),Reg.i64(),Reg.i128(),Reg.f16(),Reg.f32(),Reg.f64(),Reg.x87_f80(),Reg.f128(),Reg.opaque_vector(Size.from_bits(256))];
 for(const v of regs){
   const one=Uniform.from(v),many=Uniform.consecutive(v,Size.from_bytes(17));

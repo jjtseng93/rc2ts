@@ -19,13 +19,24 @@ function checkedExports(g:ReceiverGraph,p:Portion,aliases:Map<string,Forward>){
   // Follow original public re-exports when a trait signature imports a
   // type from one of this module's children.
   const types=[...g.api.bounds.values(),...[...g.api.methods.values()].flatMap(s=>s.params)];
+  for(const input of g.inputs.shapes.values())for(const f of input.fields.values())
+    if(f.type.binding&&g.inputs.shapes.get(id(f.type.binding))?.base)types.push(f.type);
+  for(const model of g.factories.models.values())for(const field of model.fields.values())
+    if(field.binding&&g.factories.enums.tables.get(id(field.binding))?.mode==="named")types.push(field);
   for(const t of types){
     const b=t.binding;
-    if(!b||b.owner===p.scope||!["trait","enum"].includes(b.kind)||!b.owner.id.startsWith(p.scope.id+"::"))continue;
+    if(!b||b.owner===p.scope||!["trait","enum","struct"].includes(b.kind)||!b.owner.id.startsWith(p.scope.id+"::"))continue;
     const item=p.scope.find([b.name]);
     if(!item||id(item)!==id(b)||p.imports.has(b.name))continue;
     const {order}=projectionUses(p.scope,new Map([[b.name,{id:b.name,value:false}]]),use=>use.vis==="pub");
     if(order.length!==1)continue;
+    if(b.kind==="enum"&&b.owner.local&&copied(b)&&!g.roots.has(id(b))&&!formals(b).params.length){
+      const cases=payloadCases(b);
+      if([...cases.values()].every(c=>!c.fields&&(!c.tuple||c.tuple.length===1))){
+        g.factories.enums.add(b,true);
+        p.valueExports.add(b.name);
+      }
+    }
     const spec=g.roots.has(id(b))?g.section(b.owner).spec:g.ctx.typeImport(b.owner,[b.name]);
     p.typeExports.set(b.name,spec);
     const visible=projectionUses(g.ctx.scope,new Map([[b.name,{id:b.name,value:false}]]),

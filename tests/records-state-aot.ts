@@ -1,11 +1,9 @@
 import {HexagonCallConv} from "../output/rustc_target/src/callconv/hexagon";
 import type {Reg,ArgAbi} from "../output/rustc_target/src/callconv";
-import type {CanonAbi} from "../output/rustc_abi/src/canon_abi.types";
-import {CanonAbi as Abi} from "../output/rustc_abi/src/canon_abi.records.Target";
-import {Size} from "../output/rustc_abi/src/lib.receivers";
+import {Size,CanonAbi} from "../output/rustc_abi/src/lib.receivers";
 
 const cx={data_layout():never { throw Error("unexpected data_layout call"); }};
-const abi=Abi.C as unknown as CanonAbi;
+const abi=CanonAbi.C;
 function fresh(){
   return HexagonCallConv.new<unknown,never,typeof cx>(cx,abi,false);
 }

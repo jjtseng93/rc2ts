@@ -1,4 +1,4 @@
-// All ten consumers exercise the same caller-supplied ABI surface.
+// All eleven consumers exercise the same caller-supplied ABI surface.
 // Each receives the same input, including the same context and methods.
 import {AvrCallConv} from "../output/rustc_target/src/callconv/avr";
 import {M64KCallConv} from "../output/rustc_target/src/callconv/m68k";
@@ -9,8 +9,9 @@ import {BpfCallConv} from "../output/rustc_target/src/callconv/bpf";
 import {X86Win64CallConv} from "../output/rustc_target/src/callconv/x86_win64";
 import {Nvptx64CallConv,Nvptx64KernelCallConv} from "../output/rustc_target/src/callconv/nvptx64";
 import {XtensaCallConv} from "../output/rustc_target/src/callconv/xtensa";
+import {AmdGpuCallConv} from "../output/rustc_target/src/callconv/amdgpu";
 import {ArgAttributes,PassMode,IndirectMode,type PassModeData,type ArgAbi,type Reg,type Uniform,type CastTarget} from "../output/rustc_target/src/callconv";
-import {BackendRepr,Integer,Primitive,Signedness,Size,type CanonAbi,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
+import {BackendRepr,Integer,Primitive,Signedness,Size,CanonAbi,type AddressSpace,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
 import {RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
 
 const options={code_model:null,default_visibility:null,llvm_floatabi:null,rustc_abi:null as RustcAbi|null};
@@ -20,7 +21,7 @@ const cx={
 };
 type Context=typeof cx;
 type Ty=TyAbiInterface<unknown,Context>;
-const abi=0 as unknown as CanonAbi;
+const abi=CanonAbi.C;
 const avr=AvrCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const m68k=M64KCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const msp=MSP430CallConv.new<unknown,Ty,Context>(cx,abi,false);
@@ -29,6 +30,7 @@ const hexagon=HexagonCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const bpf=BpfCallConv.new<unknown,Ty,Context>(cx,abi,false);
 const win=X86Win64CallConv.new<unknown,Ty,Context>(cx,abi,false);
 
+const amdgpu=AmdGpuCallConv.new<unknown,Ty,Context>(cx,CanonAbi.GpuKernel,false);
 const regular=Nvptx64CallConv.new<unknown,Ty,Context>(cx,abi,false);
 const kernel=Nvptx64KernelCallConv.new<unknown,Ty,Context>(cx,abi,false);
 
@@ -54,12 +56,20 @@ function run(bytes:bigint,flags:number){
     flags&2?{tag:BackendRepr.ScalarPair,a:scalar,b:scalar,b_offset:size}:
     {tag:BackendRepr.Scalar,data:scalar};
   const zero=BigInt(bytes)===0n;
+  const parent={size,fields:{count(){return zero||flags&2?0:1;}}};
   const layout={
-    size,
+    size,layout:parent,
+    field(context:Context,index:number){
+      if(context!==cx||index!==0)throw Error("invalid field request");
+      const backend_repr=flags&16?{tag:BackendRepr.ScalarPair,a:scalar,b:scalar,b_offset:size}:
+        {tag:BackendRepr.SimdVector,element:scalar,count:3};
+      return {...this,backend_repr,aggregate:false};
+    },
     align:{bytes(){return 2n;},bits(){return 16n;}},
     is_zst(){return zero;},
     backend_repr:repr,
-    is_aggregate(){return !!(flags&1);},
+    aggregate:!!(flags&1),
+    is_aggregate(){return this.aggregate;},
     is_sized(){return !(flags&2);},
     is_unit(){return !!(flags&1);},
     is_never(){return !(flags&1);},
@@ -74,6 +84,11 @@ function run(bytes:bigint,flags:number){
     make_indirect(){log.push("M");},
     make_indirect_from_ignore(){log.push("F");},
     extend_integer_width_to(width:bigint){log.push("W"+width);},
+    pass_amdgpu_kernel_arg(space:AddressSpace|null){
+      if(!space)throw Error("missing address space");
+      const [id]=space;
+      log.push("A"+id);
+    },
     pass_by_stack_offset(pad:unknown){log.push(pad===null?"K":"invalid padding");},
     cast_to(value:Reg|Uniform|CastTarget){
       if("rest" in value)log.push("T"+value.rest.total.bytes());
@@ -111,6 +126,9 @@ function run(bytes:bigint,flags:number){
   const xtensa=XtensaCallConv.new<unknown,Ty,Context>(cx,abi,false);
   xtensa.compute_ret_abi(cx,arg);
   xtensa.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  amdgpu.compute_ret_abi(cx,arg);
+  amdgpu.compute_arg_abi(cx,arg,false);
   return log.join("");
 }
 for(let f=0;f<32;f++)for(const n of [0n,1n,2n,3n,4n,5n,8n,9n,16n,17n,1n<<54n])

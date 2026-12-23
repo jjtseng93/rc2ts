@@ -2,9 +2,10 @@
 import { Hash64 } from "types/rustc_hashes";
 import { WrappingRange } from "types/rustc_abi/wrapping_range";
 import { BackendLaneCount, FieldsShape, Variants, Niche } from "types/rustc_abi";
-import { u32, tuple, Variant, u64, Cases, bool, u8, Option, Result, Err, NonZero, OkValue, variant, usize, TryInto, then_some, panic } from "@rc2ts/compat";
-export type { CanonAbi } from "types/rustc_abi/canon_abi";
-export type { TyAbiInterface } from "@/rustc_abi/layout/ty";
+import { u32, tuple, Variant, u64, Cases, bool, u8, usize, Option, Result, Err, NonZero, OkValue, variant, TryInto, then_some, panic } from "@rc2ts/compat";
+export type { RegKind } from "@/rustc_abi/Reg";
+export { CanonAbi } from "@/rustc_abi/canon_abi";
+export type { Layout, TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
 
 export enum Signedness {
     Unsigned,
@@ -185,6 +186,11 @@ export type Scalar = Cases<{
 };
 
 export type AddressSpace = readonly [u32];
+export namespace AddressSpace {
+    export const ZERO: AddressSpace = [0];
+    export const GPU_CONSTANT: AddressSpace = [4];
+    export const GPU_WORKGROUP: AddressSpace = [3];
+}
 
 export type NumScalableVectors = readonly [u8];
 
@@ -204,7 +210,7 @@ export enum BackendRepr {
 }
 
 export declare abstract class LayoutData<FieldIdx, VariantIdx, Self> {
-    public fields: FieldsShape<FieldIdx>;
+    public fields: FieldsShape<FieldIdx> & { count(): usize; };
     public variants: Variants<FieldIdx, VariantIdx>;
     public backend_repr: BackendReprData;
     public largest_niche: Option<Niche>;

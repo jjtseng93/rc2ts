@@ -4,8 +4,12 @@ import { LayoutData, Size } from "@/rustc_abi";
 import { PointeeInfo } from "types/rustc_abi";
 import { usize, Option, bool } from "@rc2ts/compat";
 
-export interface TyAndLayout<$a, Ty> extends LayoutData<FieldIdx, VariantIdx, TyAndLayout<$a, Ty>> {
+export type Layout<$a> = LayoutData<FieldIdx, VariantIdx, Layout<$a>>;
+
+export interface TyAndLayout<$a, Ty> extends Layout<$a> {
     ty: Ty;
+    layout: Layout<$a>;
+    field<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>, cx: C, i: usize): TyAndLayout<$a, Ty>;
     is_adt<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
     is_enum<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
     is_never<C>(this: TyAndLayout<$a, Ty & TyAbiInterface<$a, C>>): bool;
