@@ -21,6 +21,9 @@ export function supplied(t:Type,use:Use):string{
   if(t.name==="$_")return "'_'";
   if(t.name==="$static")return "'static'";
   if(scalar(t.name))return t.name.endsWith("64")?"bigint":"number";
+  if(t.name==="[]")return "ReadonlyArray<"+supplied(t.args[0],use)+">";
+  if(t.name==="Vec<>")return "Array<"+supplied(t.args[0],use)+">";
+  if(t.name==="impl Iterator")return "Iterable<"+supplied(t.args[0],use)+">";
   if(t.name==="Option")return supplied(t.args[0],use)+" | null";
   const [key,item]=t.name.split("::");
   if(item)return key+'["'+item+'"]';
@@ -166,6 +169,9 @@ export class InputContracts{
     if(seen.has(key))throw SyntaxError("recursive input contract "+key);
     const type=(t:Type):string=>{
       if(!t.binding&&t.name==="Option")return type(t.args[0])+" | null";
+      if(!t.binding&&t.name==="impl Iterator")return "Iterable<"+type(t.args[0])+">";
+      if(!t.binding&&t.name==="[]")return "ReadonlyArray<"+type(t.args[0])+">";
+      if(!t.binding&&t.name==="Vec<>")return "Array<"+type(t.args[0])+">";
       if(t.binding&&t.args.every(a=>a.name.startsWith("$")))
         return use(t.binding)+this.refinement(t.binding,use,new Set([...seen,key]));
       if(t.name.startsWith("$")||!t.binding&&t.name.includes("::"))

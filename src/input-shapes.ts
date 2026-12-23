@@ -135,6 +135,8 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
   if(row[0]==="&"){
     let i=1;
     if(row[i]==="'"){inputType(scope,row.slice(i,i+2),vars);i+=2;}
+    if(row[i]==="["&&i+2<row.length&&groupEnd(row,i)===row.length)
+      return {...ty("[]",[inputType(scope,row.slice(i+1,-1),vars)]),borrow:"shared"};
     const mut=row[i]==="mut",t=inputType(scope,row.slice(i+Number(mut)),vars);
     if(t.borrow)throw SyntaxError("nested references require a reborrow");
     return {...t,borrow:mut?"mut":"shared"};
@@ -146,6 +148,12 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
     return actual;
   }
   if(row.length===1&&scalar(row[0])&&scope.primitive(row[0]))return ty(row[0]);
+  if(row[0]==="impl"&&row[1]==="Iterator"&&scope.prelude("Iterator")&&!vars.types.has(row[1])){
+    const g=parametersAt(row,2),[item]=g.params;
+    if(g.end!==row.length||g.params.length!==1||item[0]!=="Item"||item[1]!=="="||item.length===2)
+      throw SyntaxError("expected impl Iterator<Item = T>");
+    return ty("impl Iterator",[inputType(scope,item.slice(2),vars)]);
+  }
   const {path,end}=pathAt(row);
   if(end===row.length&&vars.types.has(path[0])){
     const value=vars.types.get(path[0])!;
@@ -158,6 +166,7 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
   const g=parametersAt(row,end),args=g.params.map(p=>inputType(scope,p,vars));
   if(g.end!==row.length||vars.types.has(path[0]))throw SyntaxError("unsupported input type "+row.join(" "));
   if(row.length===1&&row[0]==="String"&&scope.prelude("String"))return ty("string");
+  if(path.join("::")==="Vec"&&args.length===1&&scope.prelude("Vec")&&!vars.types.has("Vec"))return ty("Vec<>",args);
   if(path.join("::")==="Option"&&args.length===1&&scope.prelude("Option"))return ty("Option",args);
   const b=symbol(scope,path),params=b.indexType?[]:formals(b).params;
   if(b.kind==="trait"||args.length>params.length)

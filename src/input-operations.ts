@@ -7,6 +7,7 @@ import {type Declaration,type RecordScope} from "./record-index";
 import {equal,members,method,ty,type Method,type Type,type Scope} from "./receiver-types";
 import {constrain,inputType,parameters,plain,recordVars,sameBinding,substitute,substitutions,verifyBounds,type Vars} from "./input-shapes";
 import {methodArgument,methodBounds,traitMethod} from "./input-traits";
+import {borrowedAlias} from "./input-alias";
 import {projectedInput,impliedBounds} from "./input-projected";
 import {sharedVectorView} from "./collection-types";
 
@@ -69,6 +70,15 @@ function operation(scope:RecordScope,d:Declaration,fn:Method,receiver:Type,vars:
     }
   }
   const local=parameters(fn.generics),env=parameters(fn.generics,model.vars);
+  // A lifetime occurring only on outer references is erased by
+  // inputType. Prove a unique input borrow for each such binder.
+  for(const p of fn.generics){
+    if(p[0]!=="'"||p.length!==2)continue;
+    const uses=fn.params.filter(arg=>arg.type[0]==="&"&&arg.type[1]==="'"&&arg.type[2]===p[1]);
+    const positions=[fn.result,...fn.params.map(x=>x.type)].every(r=>
+      r.every((x,i)=>x!=="'"||r[i+1]!==p[1]||r[i-1]==="&"));
+    if(positions&&uses.length===1&&!fn.predicates.length)local.types.delete("$"+p[1]);
+  }
   const args=fn.params.map((p,i)=>methodArgument(scope,p.type,env,values[i]));
   const result=inputType(scope,fn.result,env);
   const actual=(v:Type)=>substitute(v,mapping,vars);
@@ -133,6 +143,7 @@ export function lookupOperation(from:RecordScope,receiver:Type,name:string,vars:
       }
     }
   }
+  if(!matches.length&&b.kind==="type")matches.push(...borrowedAlias(from,receiver,name,values));
   if(matches.length!==1)throw SyntaxError("unknown or ambiguous method "+b.name+"."+name);
   return matches[0];
 }

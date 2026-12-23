@@ -39,6 +39,7 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
         if(r.length===4&&r[0]==="Option"&&r[1]==="<"&&r[3]===">"&&owner.prelude(r[0]))
           return accepts([r[2]]);
         if(r.length!==1)return false;
+        if(r[0]==="bool")return owner.primitive(r[0]);
         const t=owner.find(r);
         return !!t&&(!!t.symbolType||t.name===payload.name&&t.owner===payload.owner);
       };

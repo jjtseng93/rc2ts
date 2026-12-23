@@ -39,14 +39,14 @@ test("constructor tags use original declaration indices across skipped variants"
     const payload=parts(entry.slice(2,-1));
     const names=payload.map(f=>f.slice(named?2:0).join(""));
     if(entry.length!==1&&(!["(","{"].includes(entry[1])||!names.length||names.length>2||
-       names.some(n=>!["Span","Symbol","Option<Symbol>","Option<Span>"].includes(n))))continue;
+       names.some(n=>!["Span","Symbol","bool","Option<Symbol>","Option<Span>","Option<bool>"].includes(n))))continue;
     selected.push(key);
     const value=AttributeKind[key as keyof typeof AttributeKind];
     if(!names.length){
       expect<unknown>(value).toBe(index);
       continue;
     }
-    const args=names.map(n=>n==="Span"?span:n==="Symbol"?"參數🍊":null);
+    const args=names.map(n=>n==="Span"?span:n==="Symbol"?"參數🍊":n==="bool"?true:null);
     const values=named?[Object.fromEntries(payload.map((r,i)=>[r[0],args[i]]))]:args;
     expect(typeof value,key).toBe("function");
     const record=Reflect.apply(value as Function,undefined,values) as {tag:number;v0:unknown;v1?:unknown};

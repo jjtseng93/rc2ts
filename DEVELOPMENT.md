@@ -1490,3 +1490,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 暫存器組合、位元旗標與欄位布局
 
 `tests/payload-tuples.test.ts` 比對 773 組 SPARC 相關輸入，包括多種暫存器、失敗的乘法、旗標和所有權移動。`tests/payload-combined-aot.ts` 以同一個資料布局提供者執行 12 種呼叫慣例，比對 352 組 JIT 與 Native AOT 輸出。測試用資料布局也需提供符合原始宣告的 `endian` 成員。
+
+### 驗證迭代過程的短路和可變參照
+
+`bun test tests/trait-control.test.ts tests/trait-conversions.test.ts tests/trait-match.test.ts tests/records-attributes.test.ts --timeout 120000` 會檢查方法的輸入、別名、符號、遮蔽和分支結果。[合併入口](tests/trait-control-aot.ts)用相同輸入執行 JIT 與 Native AOT。除了結果，還要比對取用串列、迭代、無效項目與重複鍵的事件順序，避免重複取值或更新到複本。儲存舊值及寫入的 `mem.replace` 屬於標準庫相容層。選擇位置、分支、呼叫及建構變體都計入原始碼相似度。

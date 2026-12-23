@@ -79,6 +79,9 @@ export class InputPaths{
       return this.type(row.slice(i),t);
     }
     if(!t.binding){
+      if(t.name==="[]")return "ReadonlyArray<"+this.type(row.slice(1,-1),t.args[0])+">";
+      if(t.name==="Vec<>")return "Array<"+this.type(parametersAt(row,1).params[0],t.args[0])+">";
+      if(t.name==="impl Iterator")throw SyntaxError("expected an external iterator");
       if(t.name==="Option"){
         const g=parametersAt(row,1),item=t.args[0];
         if(g.end!==row.length||g.params.length!==1||!item||!item.binding&&item.name==="Option")

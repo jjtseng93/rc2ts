@@ -7,5 +7,10 @@ export class mem<T> {
     if(typeof needsDrop!=="boolean")throw TypeError("missing needs_drop information");
     this.#drop=needsDrop;
   }
+  static replace<T>(place:{value:T},next:T){
+    const old=place.value;
+    place.value=next;
+    return old;
+  }
   needs_drop(){return this.#drop;}
 }

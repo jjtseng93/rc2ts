@@ -14,6 +14,7 @@ import type {Implementation} from "./trait-constants";
 import type {Values} from "./trait-values";
 
 import {borrowedMatch,type Value} from "./trait-match";
+import {methodStatements} from "./trait-control";
 
 export function traitMethod(v:Values,plan:Implementation,key:string){
   const scope=v.ctx.scope,owner=plan.trait.binding.owner;
@@ -35,10 +36,11 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
      result.args[0]?.binding?.kind!=="enum"||result.args[0].borrow||result.args[0].args.length)
     throw SyntaxError("expected optional enum result");
   const output=result.args[0],target=v.use(output.binding!,true);
+  const cells=new Set<string>();
   function local(name:string):Value{
     const type=locals.get(name);
     if(!type)throw SyntaxError("unresolved value "+name);
-    return {text:aliases.get(name)??name,type};
+    return {text:cells.has(name)?name+".value":aliases.get(name)??name,type};
   }
   function builtin(name:string){
     if(locals.has(name)||!scope.prelude(name))throw SyntaxError("shadowed option constructor "+name);
@@ -48,7 +50,38 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
       builtin("None");
       return {text:"null",type:ty("$None")};
     }
+    if(row.length===1&&["true","false"].includes(row[0])&&scope.primitive("bool"))
+      return {text:row[0],type:ty("bool")};
     if(row.length===1)return local(row[0]);
+    if(row[0]==="&"&&row[1]==="["&&groupEnd(row,1)===row.length){
+      const args=parts(row.slice(2,-1),true).map(value);
+      if(!args.length||!args[0].type.binding?.symbolType||!args.every(x=>equal(x.type,args[0].type)))
+        throw SyntaxError("expected a non-empty symbol slice");
+      return {type:{...ty("[]",[args[0].type]),borrow:"shared"},text:"["+args.map(x=>x.text).join(", ")+"]"};
+    }
+    if(row[1]==="::"){
+      const p=pathAt(row),actual=scope.find(p.path);
+      if(locals.has(row[0])||!actual)throw SyntaxError("unknown value path");
+      if(p.end===row.length&&actual.symbolValue!==undefined){
+        const b=scope.find(["Symbol"]);
+        if(!b?.symbolType)throw SyntaxError("expected a symbol");
+        v.used.add(row[0]);
+        return {text:JSON.stringify(actual.symbolValue),type:ty(b.name,[],b)};
+      }
+      const module=scope.find([row[0]]);
+      if(p.path.length!==2||!module||!["std::mem","core::mem"].includes(module.external??"")||
+         actual.external!==module.external+"::replace"||row[p.end]!=="("||groupEnd(row,p.end)!==row.length)
+        throw SyntaxError("unsupported associated operation");
+      const args=parts(row.slice(p.end+1,-1),true).map(value);
+      if(args.length!==2||args[0].type.borrow!=="mut"||!locals.has(args[0].text)||
+         !equal({...args[0].type,borrow:undefined},ty("bool"))||!equal(args[1].type,ty("bool")))
+        throw SyntaxError("incompatible reference or replacement");
+      const name=typeName(row[0]);
+      if(v.imports.has(name)&&v.imports.get(name)!.owner!==module.owner)
+        throw SyntaxError("conflicting standard library import");
+      v.imports.set(name,{owner:module.owner,id:module.name,value:true,spec:"@rc2ts/compat"});
+      return {text:name+".replace("+args[0].text+", "+args[1].text+")",type:args[1].type};
+    }
     let i=1;
     while(row[i]==="."&&row[i+2]==="("&&groupEnd(row,i+2)<row.length)i=groupEnd(row,i+2);
     if(row[i]!=="."||i+1>=row.length)throw SyntaxError("expected member access");
@@ -92,7 +125,10 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
       const hasMatch=fields.some(f=>f.value[0]==="match");
       const entries=fields.map(f=>{
         const i=c.fields!.indexOf(f.key);
-        if(!hasMatch||f.shorthand)return (f.shorthand?"":f.key+": ")+checked(f.value,i);
+        if(!hasMatch||f.shorthand){
+          const init=checked(f.value,i);
+          return f.shorthand&&init===f.key?init:f.key+": "+init;
+        }
         const key=typeName(f.key);
         if(locals.has(key))throw SyntaxError("shadowed result field "+key);
         if(f.value[0]==="match"){
@@ -112,25 +148,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     return ctor+"("+args.map(checked).join(", ")+")";
   }
   const body=fn.body,lines:string[]=[];
-  let i=0;
-  while(body[i]==="let"){
-    const name=typeName(body[i+1]);
-    if(body[i+2]!=="="||locals.has(name))throw SyntaxError("unexpected method binding");
-    let end=i+3;
-    while(end<body.length&&body[end]!==";")end=["(","[","{"].includes(body[end])?groupEnd(body,end):end+1;
-    if(body[end]===";"&&body[i+3]==="match"){
-      borrowedMatch(v,body.slice(i+3,end),name,locals,aliases,value,builtin,lines);
-      i=end+1;
-      continue;
-    }
-    if(body[end]!==";"||body[end-1]!=="?")throw SyntaxError("expected optional try");
-    const init=value(body.slice(i+3,end-1)),t=init.type;
-    if(t.name!=="Option"||t.binding||t.borrow||t.args[0].name==="Option"||!t.args[0].binding)
-      throw SyntaxError("unsupported try type");
-    lines.push("let "+name+" = "+init.text+";","if ("+name+" === null) return null;");
-    locals.set(name,t.args[0]);
-    i=end+1;
-  }
+  const i=methodStatements({v,locals,aliases,cells,value,builtin},body,lines);
   const resultText=tail(body.slice(i));
   lines.push("return "+resultText+";");
   v.optional=true;
