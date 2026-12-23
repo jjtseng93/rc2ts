@@ -1402,3 +1402,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 跨模組方法的可變綁定
 
 執行 `bun test tests/records-input-bindings.test.ts tests/records-controls.test.ts`。測例同時使用具名型別及純量作泛型預設值，透過 `&'a self` 呼叫傳入物件的方法，再重新綁定函式參數及區域純量。刪除 `mut`、使用未宣告的生命週期及錯誤的型別都應被拒絕。
+
+### 有界陣列前後的寬度
+
+`tests/payload-receivers-aot.ts` 同時檢查 `ArrayVec` 插入前後的元素身分與位寬。執行 `bun test tests/payload-receivers.test.ts` 可比較 JIT 和 Native AOT 結果，並確認共用檢查函式裡的 `Size.bits()` 呼叫沒有回退。

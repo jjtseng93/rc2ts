@@ -15,6 +15,13 @@ const uniform=Uniform.consecutive(Reg.f32(),Size.from_bytes(51));
 const first=CastTarget.from(uniform),second=CastTarget.from(uniform);
 const prefix=Reg.i16();
 first.prefix.push(prefix);
+// Bind the concrete Size at the call boundary, both before and after
+// crossing the generic ArrayVec. A lost width must fail this probe.
+function assertWidth(size:Size,expected:bigint){
+  if(!(size instanceof Size)||size.bits()!==expected)throw Error("unexpected register width");
+}
+assertWidth(prefix.size,16n);
+assertWidth(first.prefix.as_slice()[0].size,16n);
 console.log(cx.name,String(first.rest.total.bytes()),first.rest.unit.kind,first.rest.is_consecutive,
   first.prefix.capacity(),first.prefix.len(),first.prefix.as_slice()[0]===prefix,second.prefix.is_empty());
 
