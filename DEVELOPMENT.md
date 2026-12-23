@@ -62,6 +62,19 @@ bun tests/translation-audit.ts compiler/ --arch=arm64 --json \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" > report.json
 ```
 
+只看每份檔案的第一個錯誤會低估重疊的問題。可以執行 `bun tests/translation-gaps.ts compiler/ --arch=arm64`，也可以將上面第二行的 `translation-audit.ts` 換成 `translation-gaps.ts`，保留同一批來源和選項，另存為 `gaps.json`。
+
+[共同缺口檢查](tests/translation-gaps.ts) 在暫存目錄完成整樹翻譯，再逐一探測未支援檔案的宣告與方法。探測會保留相關匯入群組、萬用匯入及簽名用到的本地型別。同一檔案可能有多種原因，無法拆分或讀取的檔案記入 `scanErrors`。
+
+| 欄位 | 如何解讀 |
+| --- | --- |
+| `counts.emitted` | 通過翻譯和相似度的整檔數，尚未驗 AOT |
+| `items`、`members` | 分別統計頂層宣告與 impl、trait 裡的成員，兩組可能重疊 |
+| `multiple` | 在這組探測中出現至少兩類錯誤的檔案數 |
+| `ranked` 裡的 `files`、`only`、`probes` | 遇到這類錯誤的檔案數、只觀察到這類錯誤的檔案數、出現次數 |
+
+拆開後的作用域、相依宣告與整檔可能不同，一個方法也可能先卡在外層的 impl 宣告。因此 `only` 不能預測能新增幾份整檔。這些探測沒有寫入 `output/`，也不計入翻譯進度。最終以整樹稽核及實際行為測試為準。
+
 [批次檢查](tests/translation-audit.ts) 在獨立暫存目錄呼叫 `translateTree`。低分單位會被攔下，其餘檔案繼續檢查。對每份整檔產物，使用本次產生的路徑設定與 Bun Native AOT 的 `--explain=json` 建置探針。`--arch` 選擇 Rust 的 cfg，AOT 使用執行 Bun 的主機。檢查過程不執行產物，不覆寫 `output/`。
 
 JSON 的 `files` 逐檔列出 `unsupported`（語法或依賴）、`inactive`（[cfg 關閉全部程式內容](TRANSPILE.md#通用翻譯器--目標平台的-cfg-關閉整段程式)，列為未翻譯）、`similarity`（低於 60%）、`build`（建置或報告錯誤）、`causes`（非零）或 `passed`（兩項均通過）。`groups` 歸納各檔最先遇到的語法或依賴錯誤。同一檔可能還有其他未到達的問題。空樹或任何一檔未通過都會回傳 1。行為回歸、嚴格型別檢查和局部翻譯仍需分別驗證。
