@@ -7178,14 +7178,19 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
             // path have already been checked by packageType.
             if (dep.crate===sysroot.get(first) && dep.crate===item.via.crate && path.at(-1)===item.name &&
                 path.slice(0,-1).join("::")===rustPath(item.via) && path.every(id=>/^[A-Za-z_]\w*$/.test(id) && tsName(id)===id)) {
-              const pkg="sysroot-"+first;
-              let spec=ref.spec;
-              for (let i=path.length-2;i>0;i--) {
-                const module=[pkg,...path.slice(1,i)].join("/"),name=path[i];
-                externalTypes.request(resolve(file),{module,pkg,source:spec,name,local:name,namespace:true});
-                spec=module;
-              }
-              return {name:path.join("."),packageType:{...ref,namespace:first,spec}};
+              // An inline import in a type alias can use the leaf module
+              // directly. Only publish the parent chain for a named root.
+              const qualified={member:item.name,root(){
+                const pkg="sysroot-"+first;
+                let spec=ref.spec;
+                for (let i=path.length-2;i>0;i--) {
+                  const module=[pkg,...path.slice(1,i)].join("/"),name=path[i];
+                  externalTypes.request(resolve(file),{module,pkg,source:spec,name,local:name,namespace:true});
+                  spec=module;
+                }
+                return spec;
+              }};
+              return {name:path.join("."),packageType:{...ref,namespace:first,qualified}};
             }
             const namespace=path.slice(0,-1).map(tsName).join("__");
             return {name:namespace+"."+item.name,packageType:{...ref,namespace}};

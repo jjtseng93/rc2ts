@@ -838,14 +838,15 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         const {args,regions}=typeArguments(parts.join("::"),ref.packageType.lifetimes);
         if (args.length<ref.packageType.minimum || args.length>arity) throw new SyntaxError("無法確認套件型別參數 "+parts.join("::"));
         if (namespace && !ref.packageType.compiler && regions.length && aliasBody) {
-          const member=ref.name.slice(namespace.length+1);
+          const member=ref.packageType.qualified?.member??ref.name.slice(namespace.length+1);
           return withRegions("import("+JSON.stringify(spec)+")."+member,regions,args);
         }
         if (namespace) {
-          if (packageNamespaces.has(namespace) && packageNamespaces.get(namespace)!==spec)
+          const root=ref.packageType.qualified?.root()??spec;
+          if (packageNamespaces.has(namespace) && packageNamespaces.get(namespace)!==root)
             throw new SyntaxError("套件型別命名空間衝突 "+namespace);
-          packageNamespaces.set(namespace,spec);
-          prelude.add("import type * as "+namespace+" from "+JSON.stringify(spec)+";");
+          packageNamespaces.set(namespace,root);
+          prelude.add("import type * as "+namespace+" from "+JSON.stringify(root)+";");
         }
         if (regions.length && (inSignature || args.length)) return withRegions(ref.name,regions,args);
         return ref.name+(args.length ? "<"+args.join(", ")+">" : "");

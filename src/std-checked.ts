@@ -62,10 +62,14 @@ export function Some<T extends {}>(value:T): Option<T> { return value; }
 
 // Only None, unit variants of the same enum and scalar values reach this assertion.
 export function assert_eq(value: unknown, expected: null | number | bigint | string | boolean, message?: string): void {
-  // Destructuring a mixed array can merge bigint and string slots in
-  // native AOT. Narrow the type tag before comparing the payload.
-  if (typeof expected==="bigint") {
-    if(typeof value==="bigint"&&value===expected)return;
-  } else if (value===expected) return;
+  // Mixed tuples and linked target modules can merge types in native
+  // AOT. Compare values only after resolving both primitive tags.
+  switch(typeof expected){
+    case "bigint": if(typeof value==="bigint"&&value===expected)return;break;
+    case "number": if(typeof value==="number"&&value===expected)return;break;
+    case "string": if(typeof value==="string"&&value===expected)return;break;
+    case "boolean": if(typeof value==="boolean"&&value===expected)return;break;
+    default: if(value===null&&expected===null)return;
+  }
   throw new Error(message??(expected===null?"assertion failed: expected None":"assertion failed: values differ"));
 }

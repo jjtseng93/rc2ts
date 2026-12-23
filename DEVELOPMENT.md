@@ -1410,3 +1410,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證巨集產生的靜態記錄
 
 執行 `bun test tests/host-statics.test.ts`。從原始碼的列表和靜態宣告各自取得順序與數量，檢查重複呼叫是否建立不同的向量，並比較預設層級、版本、未來不相容原因、旗標及自訂文字。巨集別名必須回到同一個定義，缺少欄位或來源時保留錯誤。
+
+### 標準庫共用路徑的回歸
+
+`bun test tests/modules.test.ts tests/target-factories.test.ts tests/records-iterations.test.ts` 同時涵蓋具名與內嵌的型別匯入、所有目標工廠、混合型別斷言和獨立的元組程式。只測各目標的單檔 Native AOT 容易漏掉共享函式的型別合流。

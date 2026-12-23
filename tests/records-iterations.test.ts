@@ -6,7 +6,7 @@ import {moduleIndex} from "../src/modules";
 import {translate} from "../src/translate";
 import {hostCfg} from "../src/rust";
 import {similarity} from "../src/similarity";
-import {black_box,NonZero,Option} from "../src/compat";
+import {assert_eq,black_box,NonZero,Option} from "../src/compat";
 import {buildProbe} from "./native-audit";
 
 const fixture=`use std::hint::black_box as opaque;
@@ -145,4 +145,14 @@ fn main() {
   expect(()=>translate(sample.replace("let numerator","let Option = 0u16; let numerator"))).toThrow();
   const result=Bun.spawnSync([process.execPath,"-"],{stdin:Buffer.from(ts)});
   expect(result.exitCode,result.stderr.toString()).toBe(0);
+});
+test("mixed scalar assertions compare the original primitive types without coercion",()=>{
+  for(const value of [null,false,true,0,-1,0n,0xffff_ffff_ffff_ffffn,"","字🦀"]){
+    assert_eq(value,value);
+  }
+  expect(()=>assert_eq(0n,0)).toThrow("values differ");
+  expect(()=>assert_eq(0,"0")).toThrow("values differ");
+  expect(()=>assert_eq(null,false)).toThrow("values differ");
+  expect(()=>assert_eq(false,null)).toThrow("expected None");
+  expect(()=>assert_eq(1n,0n,"自訂訊息 🦀")).toThrow("自訂訊息 🦀");
 });
