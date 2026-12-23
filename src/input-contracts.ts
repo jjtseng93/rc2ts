@@ -34,6 +34,8 @@ function constraints(bound:Bounds,name:string,use:Use){
 }
 
 function opaque(b:RecordBinding,view?:RecordBinding){
+  // Use the same checked scalar representation as other type-only imports.
+  if(b.symbolType&&!view)return "export type "+b.name+" = string;\n";
   const params=b.indexType?[]:formals(b).params.map(region);
   const base=view?'import("type:'+id(view)+'::@input").'+view.name+types(params)+' & ':"";
   const tag=['"'+id(b)+'"',...params];

@@ -109,7 +109,8 @@ export function lookupOperation(from:RecordScope,receiver:Type,name:string,vars:
   if(!b)return traitMethod(vars,receiver,name);
   const matches:ReturnType<typeof operation>[]=[];
   for(const scope of new Set([b.owner,...b.owner.implementations(b.name)])){
-    for(const d of scope.source().implementations){
+    const impls=scope.source().implementations;
+    for(const d of b.kind==="enum"?[...impls,...scope.expandedImpls()]:impls){
       if(!d.row.includes(name))continue;
       const open=d.row.indexOf("{",d.start);
       if(open<0||d.row.slice(d.start,open).includes("for"))continue;

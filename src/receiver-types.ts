@@ -26,7 +26,7 @@ export function equal(a:Type,b:Type):boolean{
 }
 
 export function decl(b:RecordBinding){
-  const d=b.owner.source().items.get(b.name);
+  const d=b.owner.source().items.get(b.name)??b.expandedDeclaration;
   if(!d||d.row[d.start]!==b.kind)throw SyntaxError("unavailable type declaration "+b.name);
   return d;
 }

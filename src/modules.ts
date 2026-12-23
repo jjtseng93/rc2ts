@@ -237,6 +237,7 @@ type SymbolDef = {
   payloadRegions?:string[];
   choice?:ReturnType<typeof genericChoice>;
   expandedEnum?:string[];
+  expandedDeclaration?:Declaration;
   expandedRecord?:Declaration;
   expandedPartialEq?:boolean;
   cowAlias?:string;
@@ -907,6 +908,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           def.enumBody=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
         if (brace===end+2 && depth>0 && vis==="pub" && !foreign && !fields) {
           def.expandedEnum=tokens.slice(brace+1,groupEnd(tokens,brace)-1);
+          def.expandedDeclaration=declaration(tokens.slice(derivesAt===i?attributesFrom:i,groupEnd(tokens,brace)));
           def.expandedPartialEq=derivesAt===i&&derivePaths.some(path=>path.length===1&&path[0]==="PartialEq");
           if (!def.unitOnly) def.layout="tuple";
         }
@@ -3309,7 +3311,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           hashSet:def.kind==="type"&&def.name==="FxHashSet"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),
           indexType:def.kind==="struct"&&!!def.expansion&&!!indexType(def.name,def.expansion),
-          expandedRecord:def.expandedRecord,expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
+          expandedDeclaration:def.expandedDeclaration,expandedRecord:def.expandedRecord,expanded:def.expandedEnum,partialEq:def.expandedPartialEq,flags:flags&&{...flags,source:def.flags!.source}};
       },
       prelude(id){
         if(scope.noPrelude||scope.typePrelude===false||scope.noImplicitPrelude||scope.crate.explicitPrelude||

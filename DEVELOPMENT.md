@@ -1358,3 +1358,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 診斷模組的純型別出口
 
 `bun test tests/associated-impl-derive.test.ts` 會檢查具名型別、完整的 `use` 群組、單元類別與欄位屬性。`@diagnostics.d.ts` 由翻譯器隨相依圖產生，只包含可追溯來源的 `export type`，不計入通過的 Rust 整檔數。`Bun.Transpiler` 必須確認調整前後的執行程式碼相同。
+
+### 驗證大型列舉的分支
+
+執行 `bun test tests/payload-matches.test.ts`，並以 `tests/payload-matches-aot.ts` 驗證新舊建構器的值可交由同一套方法判斷。檢查常值分支時由原始 Rust 的宣告順序推導序號，動態分支另外檢查實際方法呼叫次數。修改資料形狀後也要跑 `tests/records-attributes.test.ts` 和 `tests/records-inputs.test.ts`。

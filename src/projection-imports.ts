@@ -71,6 +71,24 @@ export class ProjectionImports {
     this.add(local,spec,qualified?"*":provider?.name??typeName(full.at(-1)!),qualified);
     return qualified?local+"."+typeName(path[1]):local;
   }
+  // A field may be supplied by a private or public glob. Keep just the
+  // selected name, after checking the module and the resulting binding.
+  field(path:Row,b:RecordBinding,provider?:{spec:string;name?:string}){
+    const [name]=path;
+    if(this.routes.has(name)||path.length!==1||b.owner===this.scope)
+      return this.path(path,b,provider);
+    const routes=[...this.globs.values()].filter(({use})=>{
+      const module=this.scope.find(use.path);
+      if(module?.kind!=="mod"||module.owner.child(module.name)!==b.owner)return false;
+      const found=this.scope.find([...use.path,name]);
+      return found?.owner===b.owner&&found.name===b.name&&found.kind===b.kind;
+    });
+    if(routes.length!==1)throw SyntaxError("unverified wildcard input "+name);
+    const [route]=routes;
+    route.names.add(name);
+    const spec=provider?.spec??this.ctx.typeImport(this.scope,[...route.use.path,name],true);
+    return this.add(name,spec,provider?.name??b.name);
+  }
   glob(name:string,b:RecordBinding,reexport?:boolean){
     const matches=[...this.globs.values()].filter(({use})=>{
       if(use.vis!=="pub")return false;

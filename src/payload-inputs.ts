@@ -1,0 +1,90 @@
+// Project every declared payload, including the fields ignored by a pattern.
+// Constructor ordinals always come from the configured enum, never arm order.
+import {parametersAt,parts,type Row} from "./item-syntax";
+import {typeName,pathAt,variants,type Variant} from "./record-fields";
+import type {RecordBinding,RecordIndex} from "./record-index";
+import {decl,formals,scalar,types} from "./receiver-types";
+import {metadataAttribute} from "./item-attributes";
+import {ProjectionImports} from "./projection-imports";
+import {collections,storageKind} from "./collection-types";
+import {id} from "./receiver-inputs";
+import {groupEnd} from "./rust";
+import {checkSimilarity} from "./similarity";
+
+export type PayloadCase=Variant&{tag:number};
+export function payloadCases(b:RecordBinding){
+  const d=decl(b),g=formals(b);
+  if(b.kind!=="enum"||!b.owner.local||d.vis!=="pub"||g.params.length||d.row[g.end]!=="{"||
+     groupEnd(d.row,g.end)!==d.row.length||d.attrs.some(a=>a[0]!=="derive"&&!metadataAttribute(a)))
+    throw SyntaxError("unavailable payload declaration "+b.name);
+  const entries=variants(d.row.slice(g.end+1,-1)),cases=new Map<string,PayloadCase>();
+  for(const v of entries.values()){
+    if(v.name==="constructor"||v.tuple&&(!v.tuple.length||v.tuple.length>2)||
+       v.fields&&[...v.fields.values()].some(f=>f.initial||f.vis))
+      throw SyntaxError("unsupported payload "+v.name);
+    cases.set(v.name,{...v,tag:cases.size});
+  }
+  return cases;
+}
+
+export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<string,PayloadCase>,
+                                  observed:Set<string>,receivers:Map<number,number>){
+  const scope=root.owner,imports=new ProjectionImports(ctx,scope),name=typeName(root.name);
+  const cls=name+"Variants";
+  function render(row:Row):string{
+    const first=row[0];
+    if(first==="("&&groupEnd(row,0)===row.length){
+      const fields=parts(row.slice(1,-1)).map(render);
+      if(fields.length===1&&row.at(-2)!==",")return fields[0];
+      return "["+fields.join(", ")+"]";
+    }
+    if(row.length===1&&scalar(first)&&scope.primitive(first))return imports.compat(first);
+    const {path,end}=pathAt(row),g=parametersAt(row,end);
+    if(g.end!==row.length||path.length!==1||first===cls||first===name)
+      throw SyntaxError("unsupported payload type "+row.join(" "));
+    const args=g.params.map(render);
+    if(["Option","Box","Vec"].includes(first)&&scope.prelude(first)&&args.length===1)
+      return imports.compat(first)+types(args);
+    const b=scope.find(path);
+    if(!b||!["struct","enum","type"].includes(b.kind))throw SyntaxError("unknown payload type "+first);
+    if(!b.owner.local){
+      const storage=storageKind(b);
+      if(storage!=="ThinVec"||args.length!==1)throw SyntaxError("unsupported external payload "+first);
+      return imports.field(path,b,{spec:collections,name:storage})+types(args);
+    }
+    if(args.length||!b.indexType&&formals(b).params.length)throw SyntaxError("unbound payload "+first);
+    const projected=observed.has(id(b))?"type:"+id(b)+"::@input":undefined;
+    const source=projected?undefined:ctx.load(b.owner);
+    if(source&&!source.split("\n").includes("export enum "+b.name+" {"))throw SyntaxError("unverified field export "+first);
+    const spec=projected??(source?ctx.link(b.owner):undefined);
+    return imports.field(path,b,spec?{spec,name:b.name}:undefined);
+  }
+  // A class instance gives native Bun a stable layout even for large sets
+  // of constructors. The public table stays read-only and calls keep E.V().
+  const lines=["class "+cls+" {"];
+  for(const v of cases.values()){
+    if(!v.tuple&&!v.fields){
+      lines.push("    readonly "+v.name+" = "+v.tag+";");
+      continue;
+    }
+    const args=v.fields?["{ "+[...v.fields].map(([k,f])=>k+": "+render(f.type)).join(", ")+" }"]:
+      v.tuple!.map(render);
+    const receiver=receivers.get(v.tag);
+    if(receiver!==undefined){
+      const params=args.map((type,i)=>"v"+i+": "+type);
+      const fields=args.length===1?"v0, v1: undefined":"v0, v1";
+      lines.push("    "+v.name+" = ("+params.join(", ")+") => ({ tag: "+v.tag+", "+fields+", input: v"+receiver+" } as const);");
+    }else{
+      const factory=args.length===2?imports.add("pair","@rc2ts/compat","taggedPair"):
+        imports.add("tag","@rc2ts/compat","variant");
+      lines.push("    "+v.name+" = "+factory+"("+v.tag+")"+types(args)+";");
+    }
+  }
+  lines.push("}","export const "+name+": Readonly<"+cls+"> = new "+cls+"();",
+    "export type "+name+" = "+imports.compat("Variant")+"<"+cls+">;");
+  const {lines:uses,code}=imports.render();
+  const source=[...uses,decl(root).row.join(" ")].join("\n");
+  const ts=[...code,"",...lines,""].join("\n");
+  checkSimilarity(id(root),source,ts);
+  return {source,ts};
+}
