@@ -9,6 +9,7 @@ import {bind,decl,formals,region,types,type Method} from "./receiver-types";
 import {CollectionTypes,type ElementType} from "./collection-types";
 import {availableMethods,derivesDefault} from "./shared-storage";
 import {MethodSyntax} from "./method-syntax";
+import {retainMembers} from "./optional-retain";
 import {indent} from "./record-code";
 
 const flat=(row:Row)=>row.join(" ");
@@ -28,7 +29,7 @@ export function coldForwarder(b:RecordBinding){
     flat(row.slice(h.body))==="{ "+arg+" ( ) }";
 }
 
-type Effect="empty"|"clear"|"push"|"append"|"extend"|"prepend"|"slice"|"sliceMut";
+type Effect="empty"|"clear"|"push"|"append"|"extend"|"prepend"|"slice"|"sliceMut"|"retain";
 type Operation={effect:Effect;ts:string;requires?:[string,Effect][]};
 
 function thunk(env:CollectionTypes,row:Row){
@@ -46,7 +47,7 @@ function matchOption(env:CollectionTypes,fn:Method,vars:Set<string>,elem:Element
   const input=new MethodSyntax(fn.body!);
   input.need("match","&");
   const mut=input.accept("mut");
-  if(fn.params.length||(mut?"mut":"shared")!==fn.receiver||!env.scope.prelude("None")||!env.scope.prelude("Some"))
+  if(fn.params.length>1||(mut?"mut":"shared")!==fn.receiver||!env.scope.prelude("None")||!env.scope.prelude("Some"))
     throw SyntaxError("invalid optional match");
   input.need("self",".","0");
   const [empty,some,...others]=parts(input.group("{"),true);
@@ -57,6 +58,10 @@ function matchOption(env:CollectionTypes,fn:Method,vars:Set<string>,elem:Element
   const value=typeName(arm.take());
   arm.need(")","=>");
   const inner=thunk(env,arm.rest()),call=new MethodSyntax(inner.body);
+  if(fn.params.length){
+    if(flat(empty.slice(2))!=="( )")throw SyntaxError("unexpected missing filter value");
+    return {effect:"retain",ts:retainMembers(env,fn,elem,value,inner)};
+  }
   call.need(value,".");
   const op=call.take();
   call.need("(",")");
@@ -67,11 +72,16 @@ function matchOption(env:CollectionTypes,fn:Method,vars:Set<string>,elem:Element
     if(type.name!=="slice"||type.args[0].text!==elem.text||
         type.borrow!==fn.receiver||op!==(mut?"as_mut_slice":"as_slice")||
         whenMissing!==(mut?"& mut [ ]":"& [ ]"))throw SyntaxError("unsupported slice borrow");
-    // ThinVec is always an object. Only None can be falsy here. Keep
-    // the two slice results at this call site for native specialization.
-    const ts=[fn.name+"(): "+(mut?"":"readonly ")+type.text+" {","    let "+value+" = this.#_0.get();",
+    if(mut){
+      const ts=[fn.name+"(): "+type.text+" {","    return "+env.host("match")+"(this.#_0, {",
+        "        None: () => [],","        Some: "+value+" => "+expr+",","    });","}"].join("\n");
+      return {effect:"sliceMut",ts};
+    }
+    // Keep both shared slice results at the read site so that AOT can
+    // distinguish the element types of adjacent collection traversals.
+    const ts=[fn.name+"(): readonly "+type.text+" {","    let "+value+" = this.#_0.get();",
       "    return !"+value+" ? [] : "+expr+";","}"].join("\n");
-    return {effect:mut?"sliceMut":"slice",ts};
+    return {effect:"slice",ts};
   }
   const clear=op==="clear"&&mut&&whenMissing==="( )"&&!fn.result.length;
   const emptyCheck=op==="is_empty"&&!mut&&whenMissing==="true"&&flat(fn.result)==="bool";
@@ -155,7 +165,7 @@ export function optionalVector(env:CollectionTypes,b:RecordBinding){
     const r=fn.body!;
     let op:Operation;
     if(typeName(id)==="constructor"||id==="default")throw SyntaxError("reserved optional method");
-    if(!fn.params.length&&r[0]==="match")op=matchOption(env,fn,vars,elem);
+    if(r[0]==="match"&&(!fn.params.length||r.includes("retain")))op=matchOption(env,fn,vars,elem);
     else if(fn.params.length===1&&fn.receiver==="mut"&&!fn.result.length){
       const param=fn.params[0],arg=typeName(param.name);
       if(param.type.at(-1)==="Self"&&r[0]==="if")op=guarded(env,fn,key);

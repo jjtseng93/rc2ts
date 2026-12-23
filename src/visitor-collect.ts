@@ -78,10 +78,10 @@ function publish(ctx:RecordIndex,trait:RecordBinding,root:RecordScope,a:Capture)
   return {spec,visitSpec};
 }
 
-function collect(tokens:Row,ctx:RecordIndex){
+export function visitorDefinition(tokens:Row,scope:RecordScope){
   const plan=implementationItems(tokens,["struct","impl","fn"]);
   if(!plan||plan.items.some(e=>!metadata(e.d.attrs)))return;
-  const {scope}=ctx,a:Capture=Object.create(null);
+  const a:Capture=Object.create(null);
   const tuples=plan.items.filter(e=>e.kind==="struct"),impls=plan.items.filter(e=>e.kind==="impl");
   if(tuples.length!==1||impls.length!==1)return;
   const tuple=tuples[0].d,impl=impls[0].d;
@@ -131,6 +131,13 @@ function collect(tokens:Row,ctx:RecordIndex){
   const base=uses.filter(u=>u.glob&&u!==owner[0]&&verified(u.path,data));
   if(uses.length!==3||imported.length!==1||base.length!==1||!verified(owner[0].path,api))return;
   indexedStorage(binding(root,a.vector,"struct"),bitSetContract(storage.binding));
+  return {a,plan,owner,uses,imported,data,functions,objectTS,trait,root,set:storage.binding,key:index.binding};
+}
+
+function collect(tokens:Row,ctx:RecordIndex){
+  const model=visitorDefinition(tokens,ctx.scope);
+  if(!model)return;
+  const {a,plan,owner,uses,imported,data,functions,objectTS,trait,root}=model;
   const {spec,visitSpec}=publish(ctx,trait,root,a);
   const slot=a.set==="DenseBitSet"?a.set:"DenseBitSet as "+a.set;
   const lines=[...plan.notes(plan.items[0].at),...uses.map(u=>

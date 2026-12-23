@@ -1,6 +1,7 @@
 // Type projection for data enums whose discriminants are examined without
 // unpacking the fields. A tuple of one field has a scalar 'data' value;
 // multiple fields retain their positions, and named fields keep their names.
+import {collections,storageKind} from "./collection-types";
 import {parts,parametersAt,type Row} from "./item-syntax";
 import {pathAt,recordFields,typeName,variants} from "./record-fields";
 import {attributes,type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
@@ -33,6 +34,10 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
   const conditions=new Map<string,"tuple"|"record"|"unit">();
   function render(row:Row,params:Map<string,unknown>):string{
     const token=row[0];
+    if(token==="["&&groupEnd(row,0)===row.length){
+      if(row.at(-3)===";")throw SyntaxError("unsupported fixed array payload");
+      return render(row.slice(1,-1),params)+"[]";
+    }
     if(token==="("&&groupEnd(row,0)===row.length){
       const members=parts(row.slice(1,-1)).map(r=>render(r,params));
       if(members.length===1&&row.at(-2)!==",")return members[0];
@@ -51,6 +56,9 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
       return compat(name)+types(args);
     }
     const b=scope.find(path);
+    const storage=b&&(!b.owner.local||b.external)?storageKind(b):undefined;
+    if(b&&storage==="ThinVec"&&args.length===1)
+      return imports.path(path,b,{spec:collections,name:storage})+types(args);
     if(!b||!["struct","enum","type"].includes(b.kind))throw SyntaxError("unresolved enum field "+path.join("::"));
     if(b.owner!==scope||name!==b.name||path.length!==1||b.indexType||!supported(b))
       return imports.path(path,b)+types(args);
@@ -63,6 +71,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
   function supported(b:RecordBinding){
     const d=items.get(b.name);
     if(!d||d.vis!=="pub"||d.row[formals(b).end]!==(b.kind==="type"?"=":"{"))return false;
+    if(b.kind==="struct"&&[...recordFields(d.row.slice(formals(b).end+1,-1)).values()].some(f=>f.vis!=="pub"))return false;
     return !d.row.includes("as");
   }
   for(const name of selected){
@@ -96,7 +105,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
       defs.set(name,["export interface "+key+" {",...lines,"}"].join("\n"));
       continue;
     }
-    const choices=variants(body);
+    const choices=variants(body,a=>["type_foldable(identity)","type_visitable(ignore)"].includes(a.join("")));
     if(![...choices.values()].some(v=>v.fields||v.tuple)){
       if(name===root.name||g.params.length)throw SyntaxError("expected a data enum");
       defs.set(name,"export enum "+name+" { "+[...choices.keys()].join(", ")+" }");

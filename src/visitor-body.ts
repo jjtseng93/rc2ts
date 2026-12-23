@@ -36,11 +36,16 @@ function move(value:Value,type:Type){
   return value.code;
 }
 
-function inputField(body:RecordBinding,key:string,a:Capture):Type{
+export function publicField(body:RecordBinding,key:string){
   const row=decl(body).row,fields=parts(row.slice(formals(body).end+1,-1));
   const selected=fields.filter(f=>f[0]==="pub"&&f[1]===key);
   const field=recordFields(selected.flatMap(f=>[...f,","])).get(key);
   if(field?.vis!=="pub")throw SyntaxError("unknown visitor input "+key);
+  return field;
+}
+
+function inputField(body:RecordBinding,key:string,a:Capture):Type{
+  const field=publicField(body,key);
   if(field.type[0]==="Vec"&&body.owner.prelude("Vec")){
     requireShape(field.type,"Vec<@record<'@life>>",a);
     remember(a,"sequence",key);

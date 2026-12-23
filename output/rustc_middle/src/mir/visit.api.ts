@@ -86,12 +86,10 @@ export class Visitor<$tcx> {
                 this.visit_ty(ty, { Location: location });
             }
         }
-        switch (value.kind) {
-            case "Const": {
-                this.visit_const_operand(value.Const, location);
-                break;
-            }
-            case "Place": this.visit_place(value.Place, { tag: "NonUse", data: "VarDebugInfo" }, location);
+        if ("Const" in value) {
+            this.visit_const_operand(value.Const, location);
+        } else if ("Place" in value) {
+            this.visit_place(value.Place, { tag: "NonUse", data: "VarDebugInfo" }, location);
         }
     }
     super_source_scope(_scope: SourceScope) {}
@@ -100,11 +98,15 @@ export class Visitor<$tcx> {
         this.visit_span(span);
         switch (const_.tag) {
             case "Ty": {
-                this.visit_ty_const(const_.data[1], location);
+                let [, ct] = const_.data;
+                this.visit_ty_const(ct, location);
                 break;
             }
             case "Val":
-            case "Unevaluated": this.visit_ty(const_.data[1], { Location: location });
+            case "Unevaluated": {
+                let [, ty] = const_.data;
+                this.visit_ty(ty, { Location: location });
+            }
         }
     }
     super_ty_const(_ct: TyConst<$tcx>, _location: Location) {}

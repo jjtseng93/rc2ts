@@ -1,0 +1,16 @@
+import {StmtDebugInfos} from "../output/rustc_middle/src/mir/statement.api";
+import type {Local,Place} from "../output/rustc_middle/src/mir";
+import {DenseBitSet} from "../src/bit_set";
+const items=StmtDebugInfos.default<unknown>();
+const key=1 as Local, keep=31 as Local;
+const locals=DenseBitSet.new_empty<Local>(32);
+items.retain_locals(locals);
+const place={local:key,projection:[] as unknown as Place<unknown>["projection"]};
+items.push({tag:"AssignRef",data:[key,place]});
+items.push({tag:"InvalidAssign",data:keep});
+items.push({tag:"InvalidAssign",data:key});
+items.push({tag:"AssignRef",data:[keep,place]});
+locals.insert(keep);
+items.retain_locals(locals);
+for(const item of items.as_slice())console.log(item.tag,item.tag==="AssignRef"?item.data[0]:item.data);
+console.log(items.as_mut_slice().length);

@@ -1,6 +1,6 @@
 import type {ConstValue, UnevaluatedConst} from "../output/rustc_middle/src/mir/consts.types";
 import {debuginfo_locals} from "../output/rustc_mir_dataflow/src/debuginfo";
-import {Indexed,ThinVec} from "../src/collections";
+import {Indexed,OwnedVec} from "../src/collections";
 import {DenseBitSet} from "../src/bit_set";
 import type {Body,Local,PlaceElem,SourceScope,Span,Ty,TyConst,VarDebugInfo} from "../output/rustc_middle/src/mir/mod.view";
 import type {LocalDecl} from "../output/rustc_middle/src/mir/mod.types";
@@ -8,7 +8,7 @@ import type {FieldIdx} from "../output/rustc_abi/src/layout.types";
 
 const ty={} as Ty<unknown>,span={} as Span;
 const source_info={span,scope:0 as SourceScope};
-const var_debug_info=ThinVec.new<VarDebugInfo<unknown>>();
+const var_debug_info=OwnedVec.new<VarDebugInfo<unknown>>();
 const body:Body<unknown>={
     local_decls:Indexed.from_fn_n((_:Local)=>({} as LocalDecl<unknown>),66),
     var_debug_info,

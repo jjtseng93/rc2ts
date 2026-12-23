@@ -150,3 +150,110 @@ console.log(pass.policy(ctx)===PassPolicy.Required,run(pass,ctx));
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },120_000);
+
+test("guarded pass options and membership filters resolve their actual providers",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-guarded-pass-"));
+  try{
+    const {out,index}=await fixture(dir);
+    const file=join(root,"rustc_mir_transform/src/strip_debuginfo.rs");
+    const collector=join(root,"rustc_mir_dataflow/src/debuginfo.rs");
+    const outputs=new Map<string,string>();
+    function render(src:string,rs=read(src)){
+      const entry=index.target(src);
+      return translate(rs,entry,index.resolver(src,entry,p=>outputs.get(p),true));
+    }
+    expect(()=>render(file)).toThrow();
+    // The collector is compiled here rather than mocked. No other
+    // consumer should be needed to establish the shared projection.
+    for(const src of [collector,file,...files]){
+      const ts=render(src);
+      expect(similarity(read(src),ts)).toBeGreaterThanOrEqual(.6);
+      expect(read(join(import.meta.dir,"../output",relative(out,index.target(src))))).toEndWith(ts);
+      outputs.set(src,ts);
+      await Bun.write(index.target(src),ts);
+    }
+    const rs=read(file);
+    for(const [before,after] of [
+      ["!= MirStripDebugInfo::None","!= MirStripDebugInfo::Missing"],
+      ["match tcx.sess.opts","match tcx.opts"],
+      ["if let TerminatorKind::Return","if let TerminatorKind::Missing"],
+      ["basic_blocks[START_BLOCK]","basic_blocks[RETURN_PLACE]"],
+      ["terminator.kind","terminator.missing"],
+      ["LocalsInTinyFunctions => return,","AllLocals => return,"],
+      ["vdi.value","vdi.missing"],
+      ["place.local.as_usize()","place.local"],
+      ["body.arg_count","body.local_decls"],
+      ["place.local != RETURN_PLACE","place.local != START_BLOCK"],
+      ["VarDebugInfoContents::Place","VarDebugInfoContents::Const"],
+      ["debuginfo_locals(body)","another(body)"],
+      ["as_mut_preserves_cfg()","as_mut()"],
+      ["statements.iter_mut()","statements.iter()"],
+      ["stmt.debuginfos","data.statements"],
+      ["retain_locals(&debuginfo_locals)","retain_locals(&body)"],
+      ["retain_locals(&debuginfo_locals)","clear(&debuginfo_locals)"],
+      ["drop_invalid_debuginfos(body);","missing(body);"],
+      ["rustc_session::config::MirStripDebugInfo","rustc_middle::mir::MirStripDebugInfo"],
+    ]){
+      expect(rs).toContain(before);
+      expect(()=>render(file,rs.replace(before,after)),after).toThrow();
+    }
+    // Reorder actual operations, change both comparison operators, and
+    // distribute the two loops across independent helper functions.
+    const alt=rs
+      .replace("TerminatorKind::Return","TerminatorKind::Unreachable")
+      .replace("<= body.arg_count && place.local !=",">= body.arg_count || place.local ==")
+      .replace("drop_invalid_debuginfos(body);","filter_tail(body);\n        drop_invalid_debuginfos(body);")
+      .replace("        data.after_last_stmt_debuginfos.retain_locals(&debuginfo_locals);","")
+      .replace("let debuginfo_locals =","let selected =")
+      .replace("retain_locals(&debuginfo_locals)","retain_locals(&selected)")+`
+pub(super) fn filter_tail(body: &mut Body<'_>) {
+    let retained = debuginfo_locals(body);
+    for block in body.basic_blocks.as_mut_preserves_cfg() {
+        block.after_last_stmt_debuginfos.retain_locals(&retained);
+    }
+}`;
+    const extra=render(file,alt);
+    expect(similarity(alt,extra)).toBeGreaterThanOrEqual(.6);
+    expect(extra).toContain("=== TerminatorKind.Unreachable");
+    expect(extra).toContain(">= body.arg_count ||");
+    expect(extra).toContain("=== mir.RETURN_PLACE");
+    expect(extra).toContain("stmt.debuginfos.retain_locals(selected);");
+    expect(extra).toContain("block.after_last_stmt_debuginfos.retain_locals(retained);");
+    expect(extra.indexOf("filter_tail(body);")).toBeLessThan(extra.indexOf("drop_invalid_debuginfos(body);"));
+    outputs.set(file,extra);
+    await Bun.write(index.target(file),extra);
+    await index.writePaths(outputs);
+    const script=join(out,"guarded.ts");
+    const probe=read(join(import.meta.dir,"visitor-select-aot.ts"))
+      .replaceAll("../output/","./").replaceAll("../src/","@rc2ts/");
+    await Bun.write(script,probe);
+    comparePasses(dir,script,true,join(out,"tsconfig.json"));
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120_000);
+
+function comparePasses(dir:string,script:string,alternate=false,conf?:string){
+  const {probe,causes,log}=buildProbe(dir,script,conf);
+  expect(causes,log).toBe(0);
+  const expected:string[]=[];
+  for(const mode of [0,1,2])for(const tag of ["Return","Unreachable"]){
+    const strip=mode===2||mode===1&&tag===(alternate?"Unreachable":"Return");
+    const fields=["變數🙂0","變數🙂1","變數🙂2","變數🙂3","變數🙂32","變數🙂65","常數","y","z"];
+    const values=!strip?fields:alternate?[fields[0],...fields.slice(2,6)]:fields.slice(1,3);
+    // The local of an index projection is retained even when there is no
+    // remaining VarDebugInfo with that local as its base.
+    const locals=!strip?"0,1,2,3,32,65,":alternate?"0,2,3,32,65,":"1,2,32,";
+    expected.push([mode,tag,mode!==0,true].join(" "),values.join(""),"2,"+locals+(strip&&alternate?"":"R"),locals);
+  }
+  expected.push("12");
+  for(const cmd of [[process.execPath,...(conf?["--tsconfig-override="+conf]:[]),script],[probe]]){
+    const run=Bun.spawnSync(cmd,{cwd:dir});
+    expect(run.exitCode,run.stderr.toString()).toBe(0);
+    expect(run.stdout.toString()).toBe(expected.join("\n")+"\n");
+  }
+}
+
+test("three passes share CFG storage, debug data, option guards and projection visits in JIT and AOT",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-pass-graph-"));
+  try{comparePasses(dir,join(import.meta.dir,"visitor-select-aot.ts"));}
+  finally{rmSync(dir,{recursive:true,force:true});}
+},60_000);

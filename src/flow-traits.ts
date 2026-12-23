@@ -11,7 +11,8 @@ import {ProjectionImports} from "./projection-imports";
 import {byteScan,flowSpecifier} from "./byte-scans";
 import {threadString} from "./thread-strings";
 import {binding,boolean,shared} from "./flow-bindings";
-import {conditionalEnum,condition,type BooleanRead} from "./conditional-enum";
+import {fieldAt} from "./receiver-inputs";
+import {conditionalEnum,condition,type EnumRead,type BooleanRead} from "./conditional-enum";
 import {contextFactory,type Factory} from "./context-factories";
 import {selector} from "./flow-selectors";
 
@@ -106,6 +107,25 @@ function contract(ctx:RecordIndex,impl:UnitImpl,imports:ProjectionImports){
   return {info,factory,select,parts:[...titles.parts,info,projection,factory,select]};
 }
 
+// A policy comparison and a match on a session field must resolve to the
+// same option, even when the session is reached through Deref in one site.
+export function matchedOption(scope:RecordScope,impl:UnitImpl,read:EnumRead,field:string){
+  const fn=impl.run,tokens=fn.body!,root=fn.params[0].name;
+  if(tokens[0]!=="match"||tokens[1]!==root)throw SyntaxError("missing input match");
+  const path:Row=[];
+  let i=2,t=impl.receiver;
+  while(tokens[i]==="."){
+    const key=typeName(tokens[i+1]);
+    t=fieldAt(t,key,scope);
+    path.push(key);
+    i+=2;
+  }
+  if(tokens[i]!=="{"||path[0]!==field||path.slice(1).join(".")!==read.keys.join(".")||!t.binding||
+     t.binding.owner.id+"::"+t.binding.name!==read.path.join("::"))
+    throw SyntaxError("mismatched policy and input selector");
+  return {path:[typeName(root),...path],binding:t.binding};
+}
+
 // Discover the inputs in the defining crate, including modules declared
 // by macros. Never let the first translated child determine a shared API.
 function extraReads(impl:UnitImpl,model:ReturnType<typeof contract>,eligible:(scope:RecordScope,item:UnitImpl)=>void){
@@ -119,8 +139,9 @@ function extraReads(impl:UnitImpl,model:ReturnType<typeof contract>,eligible:(sc
            other.check.name!==impl.check.name||other.run.name!==impl.run.name||
            other.data.binding?.owner!==impl.data.binding?.owner||other.data.name!==impl.data.name||
            other.receiver.binding?.owner!==impl.receiver.binding?.owner||other.receiver.name!==impl.receiver.name)continue;
-        eligible(scope,other);
         const c=condition(scope,other.check,model.info,model.factory.context);
+        if(c.reads.length===1&&c.reads[0].kind==="enum")matchedOption(scope,other,c.reads[0],model.factory.external.field);
+        else eligible(scope,other);
         reads.push(...c.reads);
       }catch(e){
         // Other implementations may use arbitrary predicates. Only
@@ -132,13 +153,14 @@ function extraReads(impl:UnitImpl,model:ReturnType<typeof contract>,eligible:(sc
   return reads;
 }
 
-function declarations(factory:Factory,path:Row,reads:BooleanRead[]){
+function declarations(ctx:RecordIndex,factory:Factory,path:Row,reads:BooleanRead[]){
   const {session,sessionSpec,get,inputs}=factory.external;
   const fields=new Map<string,string>(),methods=new Set<string>();
   for(const read of reads){
     if(read.kind==="method")methods.add(read.key);
     else if(read.keys.length===path.length&&read.keys.slice(0,-1).join(".")===path.slice(0,-1).join("."))
-      fields.set(read.keys.at(-1)!,"boolean");
+      fields.set(read.keys.at(-1)!,read.kind==="enum"?
+        'import("'+ctx.typeImport(ctx.scope,read.path)+'").'+read.name:"boolean");
     else throw SyntaxError("unsupported input path "+read.keys.join("."));
   }
   fields.set(path.at(-1)!,`import("${flowSpecifier}").Vec<[string, boolean]>`);
@@ -161,12 +183,12 @@ export function flowTrait(ctx:RecordIndex,impl:UnitImpl,eligible:(scope:RecordSc
   const reads=extraReads(impl,model,eligible);
   if(policy.reads.some(r=>!reads.some(other=>JSON.stringify(other)===JSON.stringify(r))))
     throw SyntaxError("predicate is missing from the shared input contract");
-  const spec=ctx.inputs(scope,declarations(factory,select.path,reads));
+  const spec=ctx.inputs(scope,declarations(ctx,factory,select.path,reads));
   imports.path([impl.receiver.name],impl.receiver.binding!,{spec});
   imports.path([factory.external.session],factory.context.base.binding,{spec});
   const {lines,code}=imports.render();
   const source=[...lines,...parts.map(p=>p.source)].join("\n");
   const ts=[code.join("\n"),...parts.map(p=>p.ts)].join("\n\n")+"\n";
   const portions=[{...factory.level,scope:factory.level.b.owner},{scope:root,source,ts,directory:true}];
-  return {policy:policy.text,info,portions};
+  return {policy:policy.text,reads:policy.reads,field:factory.external.field,inputs:spec,info,portions};
 }

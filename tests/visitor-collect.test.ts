@@ -192,10 +192,10 @@ pub fn selected(body: &Body<'_>, key: Local, enabled: bool) -> DenseBitSet<Local
     expect(data).toContain("projection: PlaceElem<$tcx>[],\n    ty: Ty<$tcx>");
     const extra=join(dir,"probe.ts");
     await Bun.write(extra,`import {selected} from "./rustc_mir_dataflow/src/debuginfo";
-import {Indexed,ThinVec} from "@rc2ts/collections";
+import {Indexed,OwnedVec} from "@rc2ts/collections";
 import type {Body,Local,VarDebugInfo,Span,SourceScope} from "@/rustc_middle/mir/view";
 import type {LocalDecl} from "types/rustc_middle/mir";
-const rows=ThinVec.new<VarDebugInfo<unknown>>(),key=32 as Local;
+const rows=OwnedVec.new<VarDebugInfo<unknown>>(),key=32 as Local;
 const input:Body<unknown>={
     local_decls:Indexed.from_fn_n((_:Local)=>({} as LocalDecl<unknown>),33),
     var_debug_info:rows,

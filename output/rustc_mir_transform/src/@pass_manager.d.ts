@@ -4,6 +4,7 @@ export type Session = import("types/rustc_session").Session & {
         readonly unstable_opts: {
             readonly mir_enable_passes: import("@rc2ts/flow").Vec<[string, boolean]>;
             readonly mir_preserve_ub: boolean;
+            readonly mir_strip_debuginfo: import("enum:rustc_session::config::MirStripDebugInfo").MirStripDebugInfo;
         };
     };
     mir_opt_level(): number;

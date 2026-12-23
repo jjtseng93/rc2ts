@@ -1,3 +1,4 @@
+export {DenseBitSet} from "./bit_set";
 export {Indexed,Ordering,Ord,mem,assert_eq,assert_ne,debug_assert,debug_assert_eq,type Idx} from "./indexed-storage";
 // Host storage for compiler collections. IndexVec carries its Rust index
 // type without changing the actual JavaScript array.
@@ -7,6 +8,31 @@ declare const indexType:unique symbol;
 export type IndexVec<I,T> = T[] & {readonly [indexType]?:(index:I)=>I};
 export type SmallVec<A extends [unknown,number]> = A[0][];
 export type Vec<T> = T[];
+
+// Vec, ThinVec and the optional buffer use separate retain loops.
+// A single generic loop mixes all three element types in Bun AOT,
+// including when the callback is wrapped in a local closure.
+// copyWithin keeps dense arrays and object identity. On unwind only the
+// already rejected items are removed, leaving the unvisited suffix intact.
+export class OwnedVec<T>{
+  private readonly items:T[]=[];
+  static new<T>(){return new OwnedVec<T>();}
+  push(value:T){this.items.push(value);}
+  iter():readonly T[]{return this.items;}
+  retain(test:(item:T)=>boolean){
+    const data=this.items;
+    let read=0,write=0;
+    try{
+      for(;read<data.length;read++)if(test(data[read])){
+        if(write<read)data.copyWithin(write,read,read+1);
+        write++;
+      }
+    }finally{
+      if(write<read)data.splice(write,read-write);
+    }
+  }
+}
+
 export class ThinVec<T>{
   private readonly items:T[]=[];
   static new<T>(){return new ThinVec<T>();}
@@ -16,26 +42,20 @@ export class ThinVec<T>{
   iter():readonly T[]{return this.items;}
   as_slice():readonly T[]{return this.items;}
   as_mut_slice(){return this.items;}
-  // Rust retain_mut preserves order. Keep the current value and remaining
-  // tail on unwind, and preserve the original array object on both paths.
-  retain_mut(test:(item:T)=>boolean){
-    const data=this.items,n=data.length;
+  iter_mut(){return this.items;}
+  retain(test:(item:T)=>boolean){
+    const data=this.items;
     let read=0,write=0;
     try{
-      for(;read<n;read++){
-        const item=data[read];
-        if(test(item)){
-          if(write<read)data.copyWithin(write,read,read+1);
-          write++;
-        }
+      for(;read<data.length;read++)if(test(data[read])){
+        if(write<read)data.copyWithin(write,read,read+1);
+        write++;
       }
     }finally{
-      if(write<read){
-        data.copyWithin(write,read);
-        data.splice(n+write-read);
-      }
+      if(write<read)data.splice(write,read-write);
     }
   }
+  retain_mut(test:(item:T)=>boolean){this.retain(test);}
 }
 
 // A mutable handle inside Option owns its buffer until a swap. It stays
@@ -49,6 +69,18 @@ class VecRef<T>{
   clear(){this.items.length=0;}
   as_slice():readonly T[]{return this.items;}
   as_mut_slice(){return this.items;}
+  retain(test:(item:T)=>boolean){
+    const data=this.items;
+    let read=0,write=0;
+    try{
+      for(;read<data.length;read++)if(test(data[read])){
+        if(write<read)data.copyWithin(write,read,read+1);
+        write++;
+      }
+    }finally{
+      if(write<read)data.splice(write,read-write);
+    }
+  }
   extend_from_slice(source:readonly T[]){
     const n=source.length;
     for(let i=0;i<n;i++)this.items.push(source[i]);

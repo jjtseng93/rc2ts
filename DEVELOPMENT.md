@@ -1532,3 +1532,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 合併測試 black_box 呼叫
 
 `bun test tests/host-words.test.ts --timeout 120000` 會將不同整數、浮點數、切片與物件放進同一個原生入口，驗證 `black_box` 沒有改變值或身分。修改共用泛型函式時，同時檢查單檔和合併入口。個別呼叫點都通過，仍可能因另一個輸入型別加入而改變整個入口的 AOT 推斷。
+
+### 驗證 MIR 集合更新
+
+`bun test tests/records-passes.test.ts tests/records-retain.test.ts tests/visitor-collect.test.ts --timeout 120000` 核對選項、語句、位置和常數混用時的效果。`tests/visitor-select-aot.ts` 在同一份 body 接續執行移除儲存標記、位置提及和除錯資訊的 pass，檢查 CFG 身分、終止符以及跨越位元集合邊界的索引。改變守衛或拆分輔助函式時，產物和實際保留的元素也應隨之改變。

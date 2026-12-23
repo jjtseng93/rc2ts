@@ -37,7 +37,8 @@ export const ${name} = {
 export type Conditional=ReturnType<typeof conditionalEnum>;
 
 export type ReadContext={type:Type;base:Type;getter:string};
-export type BooleanRead={kind:"field";keys:string[]}|{kind:"method";key:string};
+export type EnumRead={kind:"enum";keys:string[];path:string[];name:string};
+export type BooleanRead={kind:"field";keys:string[]}|{kind:"method";key:string}|EnumRead;
 
 // Boolean expressions on a borrowed wrapper can mix its own scalar
 // getter with fields and methods supplied by the Deref target.
@@ -80,8 +81,23 @@ export function condition(scope:RecordScope,fn:Method,info:Conditional,ctx:ReadC
     while(c.accept("."))keys.push(memberName(c.take()));
     let t=ctx.type;
     for(const field of keys)t=fieldAt(t,field,scope);
-    if(!equal(t,ty("bool"))||!equal(fieldAt(ctx.type,key,scope),fieldAt(ctx.base,key,scope)))
-      throw SyntaxError("expected a borrowed boolean option");
+    if(!equal(fieldAt(ctx.type,key,scope),fieldAt(ctx.base,key,scope)))
+      throw SyntaxError("shadowed borrowed option");
+    const b=t.binding;
+    if(b?.kind==="enum"&&!t.borrow&&!t.args.length&&b.owner.local){
+      const op=c.take(),name=typeName(c.take());
+      c.need("::");
+      const choice=typeName(c.take()),v=scope.variant([name,choice]);
+      if(!["==","!="].includes(op)||!v||v.name!==b.name||v.owner!==b.owner||v.variant!==choice||name!==b.name)
+        throw SyntaxError("unresolved enum comparison");
+      const cases=variants(decl(b).row.slice(formals(b).end+1,-1));
+      if(!cases.has(choice)||[...cases.values()].some(v=>v.tuple||v.fields))
+        throw SyntaxError("expected unit-only options");
+      const path=[...b.owner.id.split("::"),b.name];
+      reads.push({kind:"enum",keys,name,path});
+      return id+".deref()."+keys.join(".")+" "+op+"= "+name+"."+choice;
+    }
+    if(!equal(t,ty("bool")))throw SyntaxError("expected a borrowed boolean option");
     reads.push({kind:"field",keys});
     return id+".deref()."+keys.join(".");
   }

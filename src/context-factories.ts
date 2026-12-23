@@ -142,7 +142,7 @@ ${indent(indent(body))}
     ${test}(${id}: import("${keySpec}").${keyName}): { ${flag}(): boolean };
     ${level.query}(${id}: import("${keySpec}").${keyName}): { readonly ${level.field}: import("${level.ordinal}").${level.name} };
 };`;
-  const external={session,sessionSpec,get,inputs};
+  const external={session,sessionSpec,get,inputs,field};
   const type={...ty(name,[ty("$_")],b),borrow:"shared" as const};
   return {scope,b,receiver,context:{type,base,getter},source:w.source,ts,level:level.level,external};
 }

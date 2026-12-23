@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {ThinVec,Option,swap} from "../src/collections";
+import {ThinVec,OwnedVec,Option,swap} from "../src/collections";
 import {collectionGraph,publishPortions} from "../src/collection-graph";
 import {moduleIndex} from "../src/modules";
 import {similarity} from "../src/similarity";
@@ -29,6 +29,28 @@ test("retain_mut preserves identity, order and the unvisited suffix on a thrown 
     expect(data.as_slice()).toBe(before);
     expect(before).toEqual(expected);
     expect(before.every((item,i)=>item===expected[i]&&item.visited===(item.index<=stop))).toBe(true);
+  }
+});
+
+test("owned vectors and optional buffers keep the unvisited suffix on a throwing retain",()=>{
+  const failure=Error("stop");
+  for(let n=0;n<=6;n++)for(let mask=0;mask<(1<<n);mask++)for(let stop=0;stop<=n;stop++){
+    const storage=new Option<ThinVec<number>>();
+    for(const data of [OwnedVec.new<number>(),storage.get_or_insert_default()]){
+      for(let i=0;i<n;i++)data.push(i);
+      const read=()=>"iter" in data?data.iter():data.as_slice();
+      const items=read(),expected=items.filter(i=>i>=stop||!!(mask&(1<<i)));
+      let error;
+      try{
+        data.retain(i=>{
+          if(i===stop)throw failure;
+          return !!(mask&(1<<i));
+        });
+      }catch(e){error=e;}
+      expect(error).toBe(stop<n?failure:undefined);
+      expect(read()).toBe(items);
+      expect(items).toEqual(expected);
+    }
   }
 });
 
@@ -65,7 +87,8 @@ test("an indexed loop, nested predicate and optional transfers form four indepen
     const graph=collectionGraph(ctx,b,loop,new Set(["source"]));
     expect(graph.portions.length).toBe(4);
     for(const p of graph.portions)expect(similarity(p.source,p.ts),p.scope.id).toBeGreaterThanOrEqual(.6);
-    expect(graph.element.defaults.get("debuginfos")?.ops.size).toBe(8);
+    expect(graph.element.defaults.get("debuginfos")?.ops.size).toBe(9);
+    expect(graph.element.defaults.get("debuginfos")?.ops.get("retain_locals")?.effect).toBe("retain");
     expect(graph.element.ts).toContain("swap(debuginfos.#_0, this.#_0)");
     expect(graph.record.ts).toContain("this.after_last_stmt_debuginfos.prepend(debuginfos);");
     expect(graph.record.ts).toContain("let retain = f(stmt);");
@@ -103,7 +126,27 @@ test("reject invalid fields, mutable filter inputs, swapped targets and nontrivi
   owner.row=old.map(t=>t==="swap"?"replace":t);
   expect(()=>render()).toThrow();
   owner.row=old;
+  for(const [from,to] of [["contains","insert"],["AssignRef","InvalidAssign"],["DenseBitSet","Option"]]){
+    expect(old).toContain(from);
+    owner.row=old.map(t=>t===from?to:t);
+    expect(()=>render()).toThrow();
+    owner.row=old;
+  }
   const hint=item.find(["outline"])!.owner.source().items.get("outline")!;
   hint.row.splice(hint.row.length-1,0,";","f","(",")");
   expect(()=>render()).toThrow("unverified callback wrapper");
+},60_000);
+
+
+test("optional vectors keep matching keys from all tuple positions in JIT and native code",()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-retain-members-"));
+  try{
+    const entry=join(import.meta.dir,"retained-members-aot.ts"),{probe,causes,log}=buildProbe(dir,entry);
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,entry],[probe]]){
+      const run=Bun.spawnSync(cmd);
+      expect(run.exitCode,run.stderr.toString()).toBe(0);
+      expect(run.stdout.toString()).toBe("InvalidAssign 31\nAssignRef 31\n2\n");
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);

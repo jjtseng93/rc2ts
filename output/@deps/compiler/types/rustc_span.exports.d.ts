@@ -3,4 +3,5 @@ export type { BytePos } from "type:rustc_span::BytePos";
 export type { Ident } from "type:rustc_span::symbol::Ident";
 export type { SourceFile } from "type:rustc_span::SourceFile";
 export type { Span } from "type:rustc_span::span_encoding::Span";
+export type { Spanned } from "type:rustc_span::Spanned";
 export type { Symbol } from "type:rustc_span::symbol::Symbol";

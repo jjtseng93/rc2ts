@@ -16,6 +16,19 @@ import {typeAlias,type VisitorSchema} from "./visitor-schema";
 import {layout} from "./visitor-patterns";
 import {substitute} from "./visitor-walker";
 
+// A newtype index can declare its own zero-valued sentinel. The named
+// item and the index must come from the same Rust declaration.
+export function indexOrigin(root:RecordScope,id:string){
+  const b=binding(root,id,"struct"),tokens=root.source().tokens;
+  if(!b.indexType||b.owner!==root)throw SyntaxError("unresolved origin index");
+  for(let i=0;i<tokens.length-8;i++){
+    if(tokens[i]!=="pub"||tokens[i+1]!=="struct"||tokens[i+2]!==id||tokens[i+3]!=="{")continue;
+    const row=tokens.slice(i,groupEnd(tokens,i+3)),candidate=shape(row,"pub struct @id{const @name=0;}",{id});
+    if(!candidate||binding(root,candidate.name,"const").owner!==root)continue;
+    return {name:candidate.name,source:row.join(" "),ts:"export const "+typeName(candidate.name)+" = 0 as "+typeName(id)+";"};
+  }
+}
+
 function startLocation(root:RecordScope,a:Capture){
   const location=binding(root,a.location,"struct");
   for(const {row,start} of root.source().implementations){
@@ -28,20 +41,12 @@ function startLocation(root:RecordScope,a:Capture){
       const key=fields.get(a.block),position=fields.get(a.position);
       if(fields.size!==2||key?.vis!=="pub"||position?.vis!=="pub"||position.type.join("")!=="usize"||key.type.length!==1)
         throw SyntaxError("expected an indexed starting position");
-      const block=binding(root,a.blockType=key.type[0],"struct");
-      if(!block.indexType)throw SyntaxError("invalid starting index type");
-      const c=binding(root,a.first,"const"),tokens=root.source().tokens;
-      if(c.owner!==root)throw SyntaxError("invalid starting index");
-      for(let i=0;i<tokens.length-8;i++){
-        if(tokens[i]!=="pub"||tokens[i+1]!=="struct"||tokens[i+2]!==block.name||tokens[i+3]!=="{")continue;
-        const data=tokens.slice(i,groupEnd(tokens,i+3));
-        if(!shape(data,"pub struct @blockType{const @first=0;}",{...a}))continue;
-        return {source:data.join(" ")+"\nimpl "+location.name+" { "+d.row.join(" ")+" }",
-          ts:substitute(`export const @first = 0 as @blockType;
-export const @location = {
+      const origin=indexOrigin(root,key.type[0]);
+      if(!origin||origin.name!==a.first)throw SyntaxError("invalid starting index");
+      return {source:origin.source+"\nimpl "+location.name+" { "+d.row.join(" ")+" }",
+        ts:origin.ts+"\n"+substitute(`export const @location = {
     @start: { @block: @first, @position: 0 },
 };`,a)};
-      }
     }
   }
   throw SyntaxError("unverified starting location");
@@ -108,7 +113,7 @@ export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema
     requireShape(field(id,a.projection).type,id===a.place?"&'@life @list<@placeElement<'@life>>":"&'@life [@placeElement<'@life>]",a);
   }
   imports.path([a.vector],binding(root,a.vector,"struct"),{spec:collections,name:"Indexed"});
-  imports.add("Vec",collections,"ThinVec");
+  imports.add("Vec",collections,"OwnedVec");
   const qualified=new Map<string,RecordBinding>();
   function read(owner:RecordScope,row:Row,params:Set<string>):string{
     if(row[0]==="&"){
@@ -185,6 +190,8 @@ export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema
     }
     if(b.name===a.location){source.push(start.source);code.push(start.ts);}
   }
+  const origin=indexOrigin(root,a.index);
+  if(origin){source.push(origin.source);code.push(origin.ts);}
   // These public globs select definitions merged into the view. Check
   // visibility and target, but never score them as separate re-exports.
   const routes=new ProjectionImports(ctx,root);

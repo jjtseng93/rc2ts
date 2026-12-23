@@ -95,7 +95,7 @@ export function visitorPatterns(schema:VisitorSchema){
       }else if(open)throw SyntaxError("unexpected enum payload");
       return {name,payload,ids,values};
     }
-    return {choices,discriminant,arm};
+    return {choices,discriminant,arm,named};
   }
 
   function guard(row:Row,input:Value,env:Locals){
@@ -111,18 +111,25 @@ export function visitorPatterns(schema:VisitorSchema){
     const e=enumData(input),seen=new Set<string>(),lines:Row=[];
     const groups=matchRows(["match","{",...block,"}"],1,true);
     if(!groups?.length)throw SyntaxError("empty visitor match");
+    // A one-field named variant is also the discriminant. Direct checks
+    // let the native compiler follow the payload through a vector which
+    // has previously been filtered in place.
+    const keys=e.named&&groups.length===e.choices.size&&
+      [...e.choices.values()].every(v=>v.tuple?.length===1&&!(v.name in Object.prototype));
     for(const [i,{pattern,expr}] of groups.entries()){
       const cases:ReturnType<typeof e.arm>[]=[],inner=new Map(env),body:Row=[];
       for(let at=0;at<pattern.length;){
         const end=outside(pattern,"|",at),v=e.arm(pattern.slice(at,end));
         if(seen.has(v.name))throw SyntaxError("duplicate visitor arm");
         seen.add(v.name);
-        lines.push("case "+JSON.stringify(v.name)+":");
+        if(!keys)lines.push("case "+JSON.stringify(v.name)+":");
         cases.push(v);
         at=end+1;
       }
       const first=cases[0].values;
       if(cases.some(v=>v.values.size!==first.size))throw SyntaxError("mismatched visitor bindings");
+      const head=cases[0];
+      const tuple=!e.named&&head.ids.length>1&&first.size&&cases.every(v=>v.ids.join()===head.ids.join());
       for(const [id,value] of first){
         const labels=cases.map(v=>{
           const slot=v.values.get(id);
@@ -130,19 +137,29 @@ export function visitorPatterns(schema:VisitorSchema){
           return {name:v.name,code:expectType(slot,value.type).code};
         });
         const distinct=labels.some(({code})=>code!==value.code);
-        if(distinct||cases.length===1&&expr.includes("if")){
+        if(tuple){
+          if(input.code===id)throw SyntaxError("shadowed tuple input");
+          local(inner,id,{type:value.type,code:id});
+        }
+        else if(distinct||cases.length===1&&expr.includes("if")){
           const code=labels.map((v,j)=>j===labels.length-1?v.code:e.discriminant+" === "+JSON.stringify(v.name)+" ? "+v.code).join(" : ");
           body.push("let "+id+" = "+code+";");
           local(inner,id,{type:value.type,code:id});
         }else local(inner,id,value);
       }
+      if(tuple)body.push("let ["+head.ids.join(", ")+"] = "+head.payload+";");
       const actions=emit(expr,inner);
       if(actions)body.push(actions);
+      if(keys){
+        lines.push("if ("+JSON.stringify(head.name)+" in "+input.code+") {\n"+indent(body.join("\n"))+"\n}");
+        continue;
+      }
       if(i!==groups.length-1)body.push("break;");
       const label=lines.pop()!,text=body.join("\n");
       lines.push(label+(text.includes("\n")||text.includes("let ")?" {\n"+indent(text)+"\n}":text?" "+text:" {}"));
     }
     if(seen.size!==e.choices.size)throw SyntaxError("incomplete visitor match");
+    if(keys)return lines.join(" else ");
     return "switch ("+e.discriminant+") {\n"+indent(lines.join("\n"))+"\n}";
   }
   return {pattern,guard,field,match};

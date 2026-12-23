@@ -120,5 +120,5 @@ export function collectionGraph(ctx:RecordIndex,b:RecordBinding,loop:ItemLoop,re
   const api=recordPieces(env,new Map<string,{source:string;ts:string}>([[b.name,{source:root.source,ts:shell.join("\n")}],[item.name,record]]));
   const portions:Portion[]=[{...api,scope,directory:true},{...holder,scope:storage.owner},
     {...element,scope:provider},{...tags,scope:choice.binding.owner}];
-  return {portions,api,tags,element,holder,record,container};
+  return {portions,api,tags,element,holder,record,container,info};
 }
