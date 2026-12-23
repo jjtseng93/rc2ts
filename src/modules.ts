@@ -48,6 +48,7 @@ import { identifierName, identifierToken, enumBody, stringItemEnd, constSliceEle
 import { existsSync, realpathSync, readFileSync, statSync } from "node:fs";
 import { basename, dirname, join, relative, resolve, sep } from "node:path";
 import { bootstrap, bootstrapUse, readDirective, visibility, type Directives, type EnumLayout, type ResolveUse, type Use, type Visibility } from "./use";
+import {bitSetSpecifier} from "./bit-set-contract";
 import { matchesTraitType, translateItems } from "./items";
 
 // Match the external declaration reached by Rust resolution. Local modules
@@ -9833,6 +9834,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const compatUsers=new Set<string>();
     const cRuntimeUsers=new Set<string>();
     const collectionUsers=new Set<string>();
+    const bitSetUsers=new Set<string>();
     const flowUsers=new Set<string>();
     const hostUsers=new Set<string>();
     const fallbackOwners=new Map<string,string>();
@@ -9874,6 +9876,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.collectionUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) collectionUsers.add(path);
       }
+      for (const path of old.rc2ts?.bitSetUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) bitSetUsers.add(path);
+      }
       for (const path of old.rc2ts?.cRuntimeUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) cRuntimeUsers.add(path);
       }
@@ -9883,7 +9888,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier||name===cRuntimeSpecifier||name===collectionsSpecifier||name===flowSpecifier||name===hostSpecifier) continue;
+        if (name===compatSpecifier||name===cRuntimeSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -9923,6 +9928,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         hostUsers.add(disk(file));
       if (dependencyPaths.imports(file,collectionsSpecifier)||ts.includes(' from "'+collectionsSpecifier+'";'))
         collectionUsers.add(disk(file));
+      if (dependencyPaths.imports(file,bitSetSpecifier)||ts.includes(' from "'+bitSetSpecifier+'";'))
+        bitSetUsers.add(disk(file));
       if (runtimeCompatUsers.has(file) || enumPaths.imports(file,compatSpecifier) || dependencyPaths.imports(file,compatSpecifier) ||
           ts.includes(' from "'+compatSpecifier+'";') ||
           [...namespaceRequests.get(file) ?? []].some(r=>typeof r!=="string" && r.extra?.some(e=>e.from===compatSpecifier)))
@@ -10068,10 +10075,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     if (flowUsers.size) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
     if (hostUsers.size) paths.set(hostSpecifier,"./"+relative(out,join(import.meta.dir,"host-api.ts")).split(sep).join("/"));
     if (collectionUsers.size) paths.set(collectionsSpecifier,"./"+relative(out,join(import.meta.dir,"collections.ts")).split(sep).join("/"));
+    if (bitSetUsers.size) paths.set(bitSetSpecifier,"./"+relative(out,join(import.meta.dir,"bit_set.ts")).split(sep).join("/"));
     if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || collectionUsers.size || flowUsers.size || hostUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
@@ -10080,6 +10088,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       flowUsers:flowUsers.size ? [...flowUsers].sort() : undefined,
       hostUsers:hostUsers.size ? [...hostUsers].sort() : undefined,
       collectionUsers:collectionUsers.size ? [...collectionUsers].sort() : undefined,
+      bitSetUsers:bitSetUsers.size ? [...bitSetUsers].sort() : undefined,
       cRuntimeUsers:cRuntimeUsers.size ? [...cRuntimeUsers].sort() : undefined,
     } : undefined;
     const json = {$comment:marker,compilerOptions:{paths:Object.fromEntries(entries)},rc2ts};

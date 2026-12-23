@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 541／2,277 檔通過，其中 540 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 542／2,277 檔通過，其中 541 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 541 份（23.76%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 491 份包含 `rustc_target` 423 份、`rustc_codegen_gcc` 21 份、`rustc_codegen_cranelift` 8 份、`rustc_attr_parsing` 6 份、`rustc_data_structures` 5 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_interface` 1 份、`rustc_macros` 1 份、`rustc_metadata` 1 份、`rustc_incremental` 1 份、`rustc_pattern_analysis` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份、`rustc_driver_impl` 1 份、`rustc_error_codes` 1 份、`rustc_lint_defs` 1 份、`rustc_span` 1 份、`rustc_structures` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 542 份（23.80%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 492 份包含 `rustc_target` 423 份、`rustc_codegen_gcc` 21 份、`rustc_codegen_cranelift` 8 份、`rustc_attr_parsing` 6 份、`rustc_middle` 5 份、`rustc_data_structures` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_attr_ir` 2 份、`rustc_next_trait_solver` 1 份、`rustc_lint_defs` 1 份、`rustc_pattern_analysis` 1 份、`rustc_incremental` 1 份、`rustc_span` 1 份、`rustc_interface` 1 份、`rustc_driver_impl` 1 份、`rustc_structures` 1 份、`rustc_mir_dataflow` 1 份、`rustc_macros` 1 份、`rustc_error_codes` 1 份、`rustc_metadata` 1 份、`rustc_codegen_ssa` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4683,6 +4683,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 可變元組元素、單欄位排序和 MIPS 呼叫慣例 | 1 | 538 |
 | 沿呼叫鏈傳遞 Rust 檔名、行號與 Unicode 純量欄位 | 2 | 540 |
 | 原生產生器、整數範圍與延後取值 | 1 | 541 |
+| 泛型 Visitor、MIR 除錯資訊走訪與位元集合 | 1 | 542 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6445,3 +6446,11 @@ Cranelift 和 GCC 的 `track-caller-attribute.rs` 同時通過，原始相似度
 直接讀取 JS 產生器的 `.next()` 在不同試作出現 1 到 4 個 causes。[相容層](src/host-gen.ts)對新建且由它獨佔的迭代器實例設定自己的 `return` 屬性，讓單一元素解構不會在每次讀取後提前關閉產生器。原型保持原樣。目前限定 `u32` 項目和純量捕獲，不接收有 `Drop` 或其他清理需求的生成器。
 
 67 項測試、3,749 個斷言與 1,396 份檔案的型別檢查通過。ARM64 和 x64 設定各有 541 份通過，0 建置失敗與 0 causes。其餘 16 份低分、4 份停用、1,716 份仍缺語法或依賴。
+
+### 從 MIR 方法呼叫追蹤 Visitor 走訪
+
+[debuginfo.rs](compiler/rustc_mir_dataflow/src/debuginfo.rs) 的[完整譯文](output/rustc_mir_dataflow/src/debuginfo.ts)相似度 60.38%。先解析走訪巨集和 trait 預設方法，再從呼叫點找出實際需要的 22 個方法，按來源順序翻譯 `let`、`if`、`for`、`match` 與方法呼叫。[MIR 欄位投影](output/rustc_middle/src/mir/mod.view.ts)為 61.06%，[Visitor 投影](output/rustc_middle/src/mir/visit.api.ts)為 60.52%。三個來源再匯出項目另行核對，這兩份投影不增加完整檔案數。
+
+混合變體與向量的初版合併探針有 12 個 causes。保留變體名稱和各欄位的型別，讓接收者可以辨認實際分支後降到 0。`DenseBitSet` 的儲存層使用 [Uint32Array](src/bit_set.ts)，保留 `new_empty`、`insert` 和 `contains` 的呼叫與索引邊界。目前只支援集合操作，不提供 Rust 私有字組排列、雜湊或序列化格式。
+
+25 項測試、9,217 個斷言和 1,413 份檔案的型別檢查通過。ARM64 初次同時執行多輪時出現 3 個建置失敗。用原快照降低並行量重跑後，兩個設定各 542／2,277 份通過，建置失敗和 Native AOT causes 均為 0。

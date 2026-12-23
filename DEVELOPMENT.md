@@ -1512,3 +1512,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 檢查產生器的延遲執行
 
 `bun test tests/host-gen.test.ts tests/host-location.test.ts --timeout 120000` 會用不同的動態上下界、語句順序與提早返回測試原生產生器。檢查每次呼叫前後的事件，包含第一次取值前、迴圈開始前及已結束後的連續呼叫。以 `null` 對應 `None` 時，不能接受產生 `null` 或 `undefined` 的項目型別。
+
+### 驗證 MIR 走訪與位元集合
+
+`bun test tests/visitor-collect.test.ts --timeout 120000` 會改動方法呼叫與欄位順序，並在投影列舉加入變體，檢查原本的窮舉比對是否仍成立。用 `tests/visitor-collect-aot.ts` 驗證常數、位置、複合除錯資訊及逆序投影的走訪順序。位元集合另外核對重複插入、越界、31／32／33 和 63／64 的邊界。改用其他儲存寬度時仍要保留無號高位元的判斷和回傳值。

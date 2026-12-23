@@ -67,7 +67,7 @@ function checkedIndices(vec:RecordBinding,slice:RecordBinding,idx:RecordBinding,
   }
 }
 
-function storage(vec:RecordBinding,idx:RecordBinding){
+export function indexedStorage(vec:RecordBinding,idx:RecordBinding){
   if(!indexedVector(vec)||idx.kind!=="trait"||!idx.owner.local)throw SyntaxError("unverified indexed vector");
   const [index,entry]=formals(vec).params;
   if(!sameBinding(vec.owner.find([index[2]]),idx))throw SyntaxError("unexpected vector index bound");
@@ -149,7 +149,7 @@ export function indexedModel(tokens:Row,scope:RecordScope){
   imports.set("Idx",index);
   imports.set("Indexed",vec);
   if(imports.size!==symbols.size||!scope.primitive("usize")||!scope.primitive("u32"))return;
-  const supported=storage(vector,idx),methods=new Map<string,Method>();
+  const supported=indexedStorage(vector,idx),methods=new Map<string,Method>();
   const types=new Set([key,"u32","usize"]),scalars=new Set<string>();
   for(const f of entry.fields.values()){
     if(f.type.length!==1||!types.has(f.type[0]))return;

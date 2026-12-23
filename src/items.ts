@@ -7,6 +7,7 @@ import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
 import {filterVisitor} from "./filter-visitors";
+import {collectingVisitor} from "./visitor-collect";
 import {receiverModule} from "./receiver-module";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
@@ -200,6 +201,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(constants)return constants;
     const values=traitValuesModule(tokens,resolveUse.recordIndex,source);
     if(values)return values;
+    const collecting=collectingVisitor(tokens,resolveUse.recordIndex);
+    if(collecting)return collecting;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
     if(visitor)return visitor;
     const methods=receiverModule(tokens,resolveUse.recordIndex,resolveUse.cfg?.has("debug_assertions"));

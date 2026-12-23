@@ -29,6 +29,7 @@ export class Indexed<I extends Idx,T>{
     for(let i=0;i<n;i++)rows.raw.push(f(i as I));
     return rows;
   }
+  len(){return this.raw.length;}
   at(key:I):T{
     const data=this.raw,i=key>>>0;
     if(i!==key||i>=data.length)throw RangeError("index out of bounds");
@@ -57,6 +58,7 @@ class Mapped<I extends Idx,T>{
 // allocation sites so Bun can prove the element type of the input.
 class Collected<I extends Idx,T> implements Indexed<I,T>{
   readonly raw:T[]=[];
+  len(){return this.raw.length;}
   at(key:I):T{
     const data=this.raw,i=key>>>0;
     if(i!==key||i>=data.length)throw RangeError("index out of bounds");

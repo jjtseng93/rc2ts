@@ -2,6 +2,7 @@ export {Indexed,Ordering,Ord,mem,assert_eq,assert_ne,debug_assert,debug_assert_e
 // Host storage for compiler collections. IndexVec carries its Rust index
 // type without changing the actual JavaScript array.
 export type {Cases,bool,u8,u16,u32,u64,usize,i8,i16,i32,i64,isize} from "./compat";
+export type NamedCases<F> = import("./compat").Cases<F,{[K in keyof F]:K},"kind">;
 declare const indexType:unique symbol;
 export type IndexVec<I,T> = T[] & {readonly [indexType]?:(index:I)=>I};
 export type SmallVec<A extends [unknown,number]> = A[0][];
@@ -12,6 +13,7 @@ export class ThinVec<T>{
   is_empty(){return this.items.length===0;}
   push(value:T){this.items.push(value);}
   clear(){this.items.length=0;}
+  iter():readonly T[]{return this.items;}
   as_slice():readonly T[]{return this.items;}
   as_mut_slice(){return this.items;}
   // Rust retain_mut preserves order. Keep the current value and remaining
