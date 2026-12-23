@@ -6960,6 +6960,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         if(owner.crate.sourceRoot!==root||owner.inline.length||def.generated||def.inferred)
           throw SyntaxError("unsupported type import "+path.join("::"));
         const id=rustPath(owner,def.name);
+        if(def.kind==="trait"&&def.vis==="pub"&&item.vis==="pub")return accessorTrait(def);
         if(def.kind==="enum"&&def.unitOnly){
           const spec=ordinalSpec(def);
           if(spec&&group&&item.vis==="pub"&&item.via.crate.sourceRoot===root){

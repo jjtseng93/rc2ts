@@ -52,7 +52,7 @@ export function argumentsText(sig:Signature,text:(t:Type)=>string){
 export function genericText(params:Row[],bounds:Bound,text:(t:Type)=>string){
   return types(params.map(p=>{
     const name=region(p),value=bounds.get(name);
-    return name+(value?" extends "+text(value):"");
+    return name+(value?" extends "+[value,...value.additional??[]].map(text).join(" & "):"");
   }));
 }
 export function boolBody(fn:Method){

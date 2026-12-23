@@ -9,12 +9,12 @@ import {itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives} from "./use";
 import {Calls,type FunctionPlan} from "./receiver-calls";
 import {ReceiverGraph,argumentsText,boolBody,contract,genericText,signature} from "./receiver-contract";
-import {bind,constraints,equal,members,method,region,resolve,subst,ty,types,wherePredicates,type Method,type Type} from "./receiver-types";
+import {bind,constraints,equal,satisfies,members,method,region,resolve,subst,ty,types,wherePredicates,type Method,type Type} from "./receiver-types";
 
 type Located={d:Declaration;docs:Map<number,Row>};
 
 function parse(input:Row){
-  const directives:Directives={uses:[],modules:[]},fns:Located[]=[],header:Row=[];
+  const directives:Directives={uses:[],modules:[]},fns:(Located&{after:boolean})[]=[],header:Row=[];
   let unit:Located|undefined,impl:Located|undefined;
   const tokens:Row=[],comments=new Map<number,Row>();
   for(const t of input){
@@ -32,7 +32,7 @@ function parse(input:Row){
     if(tokens[k]==="use"&&i===k&&!fns.length&&!unit&&!impl){
       if(readDirective(tokens,i,directives)!==end)return;
       for(const values of docs.values())header.push(...values);
-    }else if(tokens[k]==="fn")fns.push({d,docs});
+    }else if(tokens[k]==="fn")fns.push({d,docs,after:!!impl});
     else if(!unit&&tokens[k]==="struct"&&tokens[k+2]===";")unit={d,docs};
     else if(unit&&!impl&&tokens[k]==="impl"&&tokens[k+1]==="<")impl={d,docs};
     else return;
@@ -64,13 +64,13 @@ function translate(p:Module,ctx:RecordIndex){
   const base=resolve(scope,row.slice(g.end,trait.end),vars);
   if(!base.binding||base.args.some((t,i)=>!equal(t,vars.get(names[i])!)))throw SyntaxError("unexpected impl arguments");
   const api=contract(base.binding),bounds=wherePredicates(row,trait.end+2);
-  const implBounds=constraints(scope,bounds.rows,vars);
+  const implBounds=constraints(scope,bounds.rows,vars,true);
   // The names on the implementation need not match those on the trait.
   // Match the resolved arguments, including their lifetime slots.
   const declared=bind(api.params,base.args);
-  if(api.bounds.size!==implBounds.size||[...api.bounds].some(([key,t])=>{
+  if([...api.bounds].some(([key,t])=>{
       const target=implBounds.get(declared.get(key)!.name);
-      return !target||!equal(subst(t,declared),target);
+      return !target||!satisfies(target,t,declared);
     }))
     throw SyntaxError("trait and implementation bounds differ");
   const graph=new ReceiverGraph(ctx,api),functions=new Map<string,FunctionPlan>(),methods=new Set<string>();
@@ -79,7 +79,7 @@ function translate(p:Module,ctx:RecordIndex){
     const fn=method(entry.d);
     if(!fn||fn.receiver||!fn.body||fn.result.length||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
        functions.has(fn.name)||fn.name===name)throw SyntaxError("unsupported receiver helper");
-    const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars);
+    const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
     const plan={...signature(scope,fn,vars),vars,bounds};
     functions.set(fn.name,plan);
     return {entry,plan};
@@ -94,12 +94,14 @@ function translate(p:Module,ctx:RecordIndex){
     if(plan.result.name!=="()")throw SyntaxError("expected a receiver statement");
     return new Calls(graph,plan,functions).block(fn.body!,docs);
   };
-  const lines:Row=[];
+  // Resolve every helper first, including forward references. Emit a
+  // free function on the same side of the implementation as in Rust.
+  const lines:Row=[],after:Row=[];
   for(const {entry,plan} of fns){
     const {fn}=plan,{before,inside}=located(entry.docs,0,fn);
     const generics=genericText(fn.generics,plan.bounds,text);
     const head=(entry.d.vis?"export ":"")+"function "+typeName(fn.name)+generics;
-    lines.push(...before,head+"("+argumentsText(plan,text)+") "+body(plan,inside),"");
+    (entry.after?after:lines).push(...before,head+"("+argumentsText(plan,text)+") "+body(plan,inside),"");
   }
 
   const implemented=text(base);
@@ -136,6 +138,7 @@ function translate(p:Module,ctx:RecordIndex){
   if(lines.at(-1)==="")lines.pop();
   for(const [key,sig] of api.methods)if(!sig.fn.body&&!methods.has(key))throw SyntaxError("missing trait method "+key);
   lines.push(...(p.impl.docs.get(offset)??[]).map(indent),"}");
+  if(after.length)lines.push("",...after.slice(0,-1));
   const order=p.uses.map(u=>{
     const b=scope.find(u.path),found=graph.caller.imports.get(u.local)?.binding;
     if(!found||b?.owner!==found.owner||b.name!==found.name)throw SyntaxError("unmatched import "+u.local);

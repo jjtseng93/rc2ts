@@ -5,7 +5,7 @@ import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
 import {groupEnd,tsName} from "./rust";
-import {bind,subst,decl,equal,scalar,ty,type Type,type Scope} from "./receiver-types";
+import {bind,subst,decl,equal,satisfies,scalar,ty,type Type,type Scope} from "./receiver-types";
 import {fieldAt,id,type Operation} from "./receiver-inputs";
 import {type Bound,type Signature,type ReceiverGraph} from "./receiver-contract";
 
@@ -85,7 +85,7 @@ export class Calls{
     }
     for(const [k,required] of op.bounds){
       const param=vars.get(k),actual=param&&this.plan.bounds.get(param.name);
-      if(!actual||!equal(subst(required,vars),actual))throw SyntaxError("unsatisfied bound "+required.name);
+      if(!actual||!satisfies(actual,required,vars))throw SyntaxError("unsatisfied bound "+required.name);
     }
     if([...slots.keys()].some(k=>!vars.has(k)))throw SyntaxError("undetermined generic argument");
     const text=(receiver?receiver.text+".":"")+tsName(fn.name)+"("+codes.join(", ")+")";

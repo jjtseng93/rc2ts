@@ -1,12 +1,12 @@
 // Type identities for a call through a borrowed record. Keep lifetime
 // arguments in the TS signatures. They do not become runtime parameters.
-import {functionHeader,genericBindings,parameter,parametersAt,parts,type Row} from "./item-syntax";
+import {close,functionHeader,genericBindings,parameter,parametersAt,parts,type Row} from "./item-syntax";
 import {memberName,typeName,pathAt} from "./record-fields";
 import {attributes,declaration,type Declaration,type RecordBinding,type RecordScope} from "./record-index";
 import {groupEnd,itemEnd} from "./rust";
 import {visibility} from "./use";
 
-export type Type={name:string;args:Type[];binding?:RecordBinding;copy?:boolean;borrow?:"shared"|"mut"};
+export type Type={name:string;args:Type[];binding?:RecordBinding;copy?:boolean;additional?:Type[];borrow?:"shared"|"mut"};
 export type Scope=Map<string,Type>;
 export const ty=(name:string,args:Type[]=[],binding?:RecordBinding):Type=>({name,args,binding});
 export const types=(args:string[])=>args.length?"<"+args.join(", ")+">":"";
@@ -118,14 +118,44 @@ export function method(d:Declaration,allowIgnored=false){
 }
 export type Method=NonNullable<ReturnType<typeof method>>;
 
-export function constraints(s:RecordScope,rows:Row[],locals:Scope){
+// A where clause is a set of requirements. Keep Rust's source order in
+// the TS intersection, and compare traits by original owner after binding.
+export function boundTraits(t:Type){
+  const {copy,additional,...first}=t;
+  return [first,...additional??[]];
+}
+export function satisfies(actual:Type,required:Type,vars:Scope){
+  if(required.copy&&!actual.copy)return false;
+  const available=boundTraits(actual);
+  return boundTraits(required).every(item=>{
+    const bound=subst(item,vars);
+    return available.some(t=>equal(bound,t));
+  });
+}
+export function constraints(s:RecordScope,rows:Row[],locals:Scope,multiple=false){
   const result=new Map<string,Type>();
   for(const row of rows){
     if(!locals.has(row[0])||row[1]!==":"||result.has(row[0]))throw SyntaxError("invalid where predicate");
-    const copied=row.at(-2)==="+"&&row.at(-1)==="Copy"&&s.prelude("Copy");
-    const trait=resolve(s,row.slice(2,copied?-2:undefined),locals);
-    if(trait.binding?.kind!=="trait"||trait.borrow)throw SyntaxError("unsupported trait bound");
-    result.set(row[0],{...trait,copy:copied});
+    const traits:Type[]=[];
+    let copied=false,start=2;
+    for(let i=start;i<=row.length;i++){
+      if(row[i]==="<"){i=close(row,i);continue;}
+      if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+      if(i!==row.length&&row[i]!=="+")continue;
+      const part=row.slice(start,i);
+      start=i+1;
+      if(part.length===1&&part[0]==="Copy"&&s.prelude("Copy")){
+        if(copied)throw SyntaxError("duplicate Copy");
+        copied=true;
+        continue;
+      }
+      const trait=resolve(s,part,locals);
+      if(trait.binding?.kind!=="trait"||trait.borrow||traits.some(t=>equal(t,trait)))
+        throw SyntaxError("unsupported trait bound");
+      traits.push(trait);
+    }
+    if(!traits.length||!multiple&&traits.length>1)throw SyntaxError("unsupported trait constraints");
+    result.set(row[0],{...traits[0],copy:copied,additional:traits.slice(1)});
   }
   return result;
 }

@@ -1374,3 +1374,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證非零除法與元組走訪
 
 執行 `bun test tests/records-iterations.test.ts`。測試包含改名匯入、不同欄位寬度、`u64::MAX`、零值觸發 `unwrap` 失敗、Unicode 字串及獨立的 TypeScript 產物。變更 `NonZero` 時也要驗證 `rustc_abi` 的 `Align.from_bytes`，兩者共用建構器和寬度檢查。
+
+### 檢查額外的 trait 約束
+
+執行 `bun test tests/records-bounds.test.ts`。測試變換條件順序、縮小輔助函式的需求，再分別拿掉必要條件。同名型別需要解析到提供端的 trait，並檢查 `HasTargetSpec` 型別出口的方法。
