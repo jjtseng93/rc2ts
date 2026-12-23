@@ -191,7 +191,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(catalog)return catalog;
     const constants=traitConstants(tokens,resolveUse.recordIndex);
     if(constants)return constants;
-    const values=traitValuesModule(tokens,resolveUse.recordIndex);
+    const values=traitValuesModule(tokens,resolveUse.recordIndex,source);
     if(values)return values;
     const visitor=filterVisitor(tokens,resolveUse.recordIndex);
     if(visitor)return visitor;

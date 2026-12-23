@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 506／2,277 檔通過，其中 505 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 507／2,277 檔通過，其中 506 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 506 份（22.22%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 456 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 12 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_macros` 1 份、`rustc_incremental` 1 份、`rustc_next_trait_solver` 1 份、`rustc_attr_parsing` 1 份、`rustc_structures` 1 份、`rustc_attr_ir` 1 份、`rustc_driver_impl` 1 份、`rustc_span` 1 份、`rustc_interface` 1 份、`rustc_codegen_ssa` 1 份、`rustc_error_codes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 507 份（22.27%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 457 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 12 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_attr_parsing` 2 份、`rustc_mir_transform` 2 份、`rustc_next_trait_solver` 1 份、`rustc_attr_ir` 1 份、`rustc_span` 1 份、`rustc_structures` 1 份、`rustc_interface` 1 份、`rustc_macros` 1 份、`rustc_driver_impl` 1 份、`rustc_error_codes` 1 份、`rustc_incremental` 1 份、`rustc_codegen_ssa` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4657,6 +4657,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 標準庫模組、錯誤 trait 與具名裝箱型別 | 1 | 504 |
 | 整數寬度、元組陣列走訪與 NonZero 除法 | 1 | 505 |
 | 列舉格式化、字串解析與完整模組型別連結 | 1 | 506 |
+| 依公開再匯出追蹤星號匯入的關聯常數 | 1 | 507 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6221,3 +6222,9 @@ driver 的原始相似度達 60.55%。同一規則將 incremental 的診斷檔�
 第一次整合時 `no_implicit_prelude.rs` 仍要求局部的列舉，造成一增一減。現在會核對完整模組的頂層匯出、成員、順序和判別值，再以原始 Rust 名稱連到同一個 `Edition`。原本的 `edition.partial.ts` 和 `edition.Edition.enum.ts` 都已移除。改用完整來源時函式解析片段曾只有 59.99%，保留 `bool` 和型別匯入後達 60.08%。符號片段達 60.27%。
 
 ARM64 和 x64 目標各通過 506 份整檔，無舊檔退出。Native AOT 整檔、解析片段、編譯器入口及實際呼叫測試均為 0 causes。另一次獨立實驗在模組頂層暫存失敗的 `Result` 再重複取值，Bun 曾回報 1 個 `unknown-object`。目前一般函式內同時讀取成功狀態和錯誤值已驗證為 0。
+
+### 從 glob 匯入還原關聯常數的來源
+
+`rustc_attr_parsing/src/attributes/semantics.rs` 在 `use super::*` 後實作四組 parser。以前分散產生的名稱和重複標註使整檔只有 54.55%。現在從實際的 `pub use` 核對名稱、原始定義、呼叫端和投影順序。執行時依賴保留具名匯入，純型別共用由翻譯器產生的 `@semantics.d.ts`。可推導的常數以建構器與判別值確認型別，無法確認來源時仍沿用原本的檢查。
+
+整檔達 60.02%，原有的 `no_implicit_prelude.rs` 和共用投影都保留。兩組目標各 507 份整檔通過、15 份相似度受阻、4 份停用、1,751 份仍有語法或依賴問題。四組 parser 在 JIT、Native AOT 下的屬性、啟用條件和建構結果一致，0 causes。其餘較短的直接匯入案例仍未達標，沒有新增對照分核准。

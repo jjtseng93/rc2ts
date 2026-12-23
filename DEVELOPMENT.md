@@ -1382,3 +1382,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證完整模組接替局部的列舉
 
 執行 `bun test tests/{host-format,records-attributes,symbol-fragment,parser-fragment,function-fragment}.test.ts`。整樹重建供應端後再執行 `bun src/symbol-fragment.ts` 和 `bun src/function-fragment.ts`。測試包含新舊消費端、字串解析和格式化失敗，以及調換成員、變更判別值、註解內假宣告和巢狀同名列舉。比較兩次整樹時要核對成功的檔名集合，避免檔數相同卻丟失原本的呼叫端。
+
+### 屬性 parser 與 glob 匯入
+
+執行 `bun test tests/records-attributes.test.ts`。重建後核對 `tests/records-attributes-aot.ts` 中四個 parser 的路徑、適用目標順序、穩定性與帶資料的建構器。單獨驗證共享的 trait 與列舉投影，避免其中一份使用不同的變體序號。

@@ -12,6 +12,7 @@ import {translate} from "../src/translate";
 import {AttributeKind} from "../output/rustc_attr_ir/src/data_structures.AttributeKind";
 import {Target} from "../output/rustc_attr_ir/src/target.Target";
 import {OnDuplicate} from "../output/rustc_attr_parsing/src/attributes/mod.NoArgsAttributeParser";
+import {MayDangleParser,ComptimeParser,AlwaysGcaParser,UncheckedTypeAliasParser} from "../output/rustc_attr_parsing/src/attributes/semantics";
 import {NoImplicitPreludeParser as parser} from "../output/rustc_attr_parsing/src/attributes/no_implicit_prelude";
 import {AttributeStability} from "../output/rustc_feature/src/builtin_attrs";
 import type {Span} from "../output/rustc_span/src/span_encoding.types";
@@ -76,6 +77,24 @@ test("every allowed target matches the upstream policy, payload and order",()=>{
   expect<unknown>(parser.ALLOWED_TARGETS).toEqual({AllowList:expected});
 });
 
+test("glob imports keep the checked symbol, gate, target and constructor for each implementation",()=>{
+  const span={} as Span;
+  const entries=[
+    [MayDangleParser,"may_dangle","dropck_eyepatch",[Target.TypeParam,Target.LifetimeParam],AttributeKind.MayDangle(span)],
+    [ComptimeParser,"rustc_comptime","rustc_attrs",[Target.Method("Inherent"),Target.Fn,Target.Impl({of_trait:false})],AttributeKind.RustcComptime(span)],
+    [AlwaysGcaParser,"rustc_always_gca","gca_min_const_items",[Target.AssocConst("Trait")],AttributeKind.AlwaysGca],
+    [UncheckedTypeAliasParser,"rustc_unchecked_type_alias","marked_unchecked_type_aliases",[Target.TyAlias],AttributeKind.UncheckedTypeAlias],
+  ] as const;
+  for(const [item,symbol,gate,targets,expected] of entries){
+    expect<unknown>(item.PATH).toEqual([symbol]);
+    expect(item.ON_DUPLICATE).toBe(OnDuplicate.Error);
+    expect(item.SAFETY).toBe("Normal");
+    expect(item.STABILITY).toEqual(AttributeStability.Unstable(gate,[]));
+    expect<unknown>(item.ALLOWED_TARGETS).toEqual({AllowList:targets.map(Allow=>({Allow}))});
+    expect<unknown>(item.CREATE(span)).toEqual(expected);
+  }
+});
+
 test("all related trait and constructor projections pass independently with imports",async()=>{
   const out=mkdtempSync(join(tmpdir(),"rc2ts-attr-"));
   try{
@@ -99,6 +118,19 @@ test("all related trait and constructor projections pass independently with impo
       expect(similarity(part.source,part.ts),part.spec).toBeGreaterThanOrEqual(.6);
       expect(disk(relative(src,part.scope.file).replace(/\.rs$/,"."+part.key+".ts"))).toBe(part.ts);
     }
+    const sibling=path.replace("no_implicit_prelude","semantics"),siblingFile=join(src,sibling);
+    const target=index.target(siblingFile),module=index.resolver(siblingFile,target,readOutput,true);
+    const rs=read(sibling),generated=translate(rs,target,module);
+    expect(similarity(rs,generated)).toBeGreaterThanOrEqual(.6);
+    expect(disk(sibling.replace(/\.rs$/,".ts"))).toBe(generated);
+    expect(generated).toContain('import { Target } from "rustc_attr_ir/target";');
+    expect(generated).toContain('import type { Span, Symbol, AllowedTargets } from "./@semantics";');
+    expect(generated).toContain('readonly PATH: readonly [Symbol]');
+    expect(disk("rustc_attr_parsing/src/attributes/@semantics.d.ts")).toContain('export type { AllowedTargets } from "../target_checking.AllowedTargets";');
+    expect(()=>translate(rs.replace("unstable!(rustc_attrs)","unstable!(unknown_gate_for_test)"),target,module)).toThrow("method assertion");
+    expect(()=>translate(rs.replace("Target::TypeParam","AttributeKind::AlwaysGca"),target,module)).toThrow("incompatible variant");
+    expect(()=>translate(rs.replace("AttributeKind::MayDangle","AttributeKind::AlwaysGca"),target,module)).toThrow("constructor pointer");
+    expect(()=>translate(rs.replace("MethodKind::Inherent","AssocCtxt::Trait"),target,module)).toThrow("incompatible variant");
     const bad=(from:string,to:string)=>()=>translate(read(path).replace(from,to),dest,resolver);
     expect(bad("Target::Crate","AttributeKind::Coroutine")).toThrow("incompatible variant");
     expect(bad("Target::Crate","Target::Method")).toThrow();

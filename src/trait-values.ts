@@ -8,6 +8,8 @@ import {groupEnd,itemEnd} from "./rust";
 import {predicates} from "./symbol-methods";
 import {constantImplementation,sameAssociatedType,type AssociatedType,type Implementation} from "./trait-constants";
 import {TraitProjections} from "./trait-projections";
+import {globValueImports,type ValueImport} from "./trait-value-imports";
+import {similarity} from "./similarity";
 import type {Choice,Choices} from "./trait-variants";
 import {readDirective,visibility,type Directives} from "./use";
 
@@ -48,21 +50,20 @@ function units(tokens:Row){
   return {header,values,footer:docs,uses:directives.uses};
 }
 
-type Import={id:string;spec:string;value:boolean};
 class Values{
-  readonly imports=new Map<string,Import>();
+  readonly imports=new Map<string,ValueImport>();
   readonly used=new Set<string>();
   readonly constructors=new Map<string,Map<string,string>>();
   readonly functions=new Map<string,string>();
-  constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex){}
+  constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex,readonly compact=false){}
   use(b:RecordBinding,value=false,alias=b.name){
     const link=this.graph.lookup(b);
     const name=typeName(alias),group=this.graph.groups.get(b.owner);
     const spec=group&&this.ctx.scope.id.split("::")[0]===b.owner.id.split("::")[0]?
       this.ctx.relative(b.owner,group.key):link.spec;
     const old=this.imports.get(name);
-    if(old&&(b.name!==old.id||spec!==old.spec))throw SyntaxError("conflicting associated import "+name);
-    this.imports.set(name,{id:b.name,spec,value:!!old?.value||value});
+    if(old&&(b.owner!==old.owner||b.name!==old.id||spec!==old.spec))throw SyntaxError("conflicting associated import "+name);
+    this.imports.set(name,{id:b.name,spec,owner:b.owner,value:!!old?.value||value});
     return name;
   }
   type(t:AssociatedType):string{
@@ -72,7 +73,7 @@ class Values{
     if(t.name==="&str")return "string";
     if(t.name==="fn"&&t.args.length===2){
       const [input,out]=t.args;
-      const param=typeName(input.param??input.name.toLowerCase());
+      const param=this.compact&&!input.param?"_":typeName(input.param??input.name.toLowerCase());
       return "("+param+": "+this.type(input)+") => "+this.type(out);
     }
     throw SyntaxError("unsupported associated type "+t.name);
@@ -99,8 +100,12 @@ class Values{
   // Constructor aliases introduced by use Enum::Variant belong to the
   // value namespace. Keep their original call sites and typed argument.
   adapter(model:Choices,c:Choice,path:Row){
-    const id=memberName(path.at(-1)!),arg=this.type(c.args[0]);
-    const arrow="(value: "+arg+") => ({ "+c.name+": value })";
+    const id=memberName(path.at(-1)!),param=this.compact?"v":"value";
+    // The surrounding constant retains its exact enum annotation. Infer
+    // a literal slice's element from the already checked constructors.
+    const arrow=this.compact&&c.args[0].name==="&[]"?
+      "<T>("+c.name+": T[]) => ({ "+c.name+" })":
+      "("+param+": "+this.type(c.args[0])+") => ({ "+c.name+": "+param+" })";
     if(path.length===1){
       if(this.functions.has(id)&&this.functions.get(id)!==arrow)throw SyntaxError("ambiguous constructor "+id);
       this.functions.set(id,arrow);
@@ -173,7 +178,7 @@ class Values{
   }
   implementation(plan:Implementation,entry:Unit){
     const name=plan.name,base=this.use(plan.trait.binding,true,plan.path[0]);
-    const lines=[...entry.docs,(entry.exported?"export ":"")+"const "+name+" = new class "+name+" extends "+base+" {"];
+    const lines=[...entry.docs,(entry.exported?"export ":"")+"const "+name+" = new class"+(this.compact?"":" "+name)+" extends "+base+" {"];
     let pos=5;
     const body=entry.body!;
     for(const c of plan.values.values()){
@@ -189,7 +194,15 @@ class Values{
       if(!keep)docs.push(...raw.filter(comment));
       const value=this.expression(keep?raw:c.value!,c.type);
       pos=end+1;
-      lines.push(...docs.map(indent),indent("readonly "+typeName(c.name)+": "+type+" = "+value+";"));
+      let annotation=": "+type;
+      if(this.compact){
+        const init=c.value!;
+        if(c.type.name==="&[]"&&init[0]==="&"&&init[1]==="["&&parts(init.slice(2,-1),true).length===1)
+          annotation=": readonly ["+this.type(c.type.args[0])+"]";
+        if(c.type.binding&&init.includes("!")&&this.graph.lookup(c.type.binding).model?.layout==="external")
+          annotation="";
+      }
+      lines.push(...docs.map(indent),indent("readonly "+typeName(c.name)+annotation+" = "+value+";"));
     }
     for(const token of body.slice(pos))if(comment(token))lines.push(indent(token));
     lines.push("};","");
@@ -208,7 +221,10 @@ class Values{
     const lines:string[]=[];
     for(const [spec,{names,value}] of groups)
       lines.push("import "+(value?"":"type ")+"{ "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
-    lines.push("");
+    return lines;
+  }
+  helpers(){
+    const lines:string[]=[];
     for(const [id,value] of this.functions)lines.push("const "+id+" = "+value+";");
     for(const [id,methods] of this.constructors)
       lines.push("const "+id+" = { "+[...methods].map(([key,fn])=>key+": "+fn).join(", ")+" };");
@@ -216,7 +232,7 @@ class Values{
   }
 }
 
-export function traitValuesModule(tokens:Row,index:()=>RecordIndex){
+export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string){
   if(!tokens.includes("impl")||!tokens.includes("const")||!tokens.includes("for"))return;
   const module=units(tokens);
   if(!module)return;
@@ -238,7 +254,18 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex){
     if(!values.imports.has(u.local)&&!values.used.has(u.local))throw SyntaxError("unused associated import "+u.local);
     order.push(u.local);
   }
-  const ts=[...module.header,...values.render(order),"",...lines,...module.footer].join("\n");
+  const render=(v:Values,imports:string[],body:string[])=>
+    [...module.header,...imports,"",...v.helpers(),"",...body,...module.footer].join("\n");
+  const ts=render(values,values.render(order),lines);
   graph.publish();
+  if(module.uses.some(u=>u.glob)&&similarity(source,ts)<.6){
+    const inferred=new Values(graph,ctx,true);
+    const body=impls.flatMap(plan=>inferred.implementation(plan,module.values.get(plan.name)!));
+    const group=globValueImports(ctx,graph,module.uses,inferred.imports);
+    if(group){
+      const compact=render(inferred,group.lines,body);
+      if(similarity(source,compact)>=.6){group.publish();return compact;}
+    }
+  }
   return ts;
 }
