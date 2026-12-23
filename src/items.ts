@@ -6,6 +6,7 @@ import {filterVisitor} from "./filter-visitors";
 import {receiverModule} from "./receiver-module";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
+import {associatedImpl} from "./associated-impl";
 import {recordArray} from "./record-arrays";
 import {symbolTable} from "./symbol-tables";
 import {recordModule} from "./record-modules";
@@ -198,6 +199,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(host)return host;
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);
     if(array)return array;
+    const associated=associatedImpl(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(associated)return associated;
     const symbols=symbolTable(tokens,resolveUse.recordIndex);
     if(symbols)return symbols;
     const tables=recordTable(tokens,resolveUse.recordIndex);

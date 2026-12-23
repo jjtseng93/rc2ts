@@ -152,6 +152,9 @@
       "rustc_abi/canon_abi/@records.Target": [
         "./rustc_abi/src/canon_abi.records.Target.ts"
       ],
+      "rustc_arena": [
+        "./@deps/compiler/rustc_arena.exports.d.ts"
+      ],
       "rustc_ast::entry": [
         "./rustc_ast/src/entry.ts"
       ],
@@ -512,6 +515,9 @@
       "rustc_session::Session": [
         "./rustc_session/src/session.types.d.ts"
       ],
+      "rustc_span": [
+        "./@deps/compiler/rustc_span.exports.d.ts"
+      ],
       "rustc_span::{Symbol}": [
         "./rustc_span/src/symbol.types.d.ts"
       ],
@@ -671,6 +677,12 @@
       "type:rustc_abi::Variants": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
+      "type:rustc_arena::DroplessArena::@input": [
+        "./rustc_arena/src/lib.DroplessArena.input.d.ts"
+      ],
+      "type:rustc_arena::TypedArena::@input": [
+        "./rustc_arena/src/lib.TypedArena.input.d.ts"
+      ],
       "type:rustc_ast::ast::InlineAsmOptions": [
         "./rustc_ast/src/ast.types.d.ts"
       ],
@@ -740,6 +752,9 @@
       "type:rustc_index::vec::IndexVec::@input": [
         "./rustc_index/src/vec.IndexVec.input.d.ts"
       ],
+      "type:rustc_middle::arena::Arena::@input": [
+        "./rustc_middle/src/arena.Arena.input.d.ts"
+      ],
       "type:rustc_middle::hooks::Providers": [
         "./rustc_middle/src/hooks.types.d.ts"
       ],
@@ -791,6 +806,9 @@
       "type:rustc_middle::queries::Providers": [
         "./rustc_middle/src/queries.types.d.ts"
       ],
+      "type:rustc_middle::query::arena_cached::@inputs": [
+        "./rustc_middle/src/query/@arena_cached.d.ts"
+      ],
       "type:rustc_middle::traits::query": [
         "./rustc_middle/src/traits/query.types.d.ts"
       ],
@@ -805,6 +823,9 @@
       ],
       "type:rustc_middle::ty::context::TyCtxt": [
         "./rustc_middle/src/ty/context.types.d.ts"
+      ],
+      "type:rustc_middle::ty::context::TyCtxt::@input": [
+        "./rustc_middle/src/ty/context.TyCtxt.input.d.ts"
       ],
       "type:rustc_middle::ty::generic_args::GenericArg": [
         "./rustc_middle/src/ty/generic_args.types.d.ts"
@@ -895,6 +916,9 @@
       ],
       "type:rustc_span::def_id::LocalDefId": [
         "./rustc_span/src/def_id.types.d.ts"
+      ],
+      "type:rustc_span::ErrorGuaranteed::@input": [
+        "./rustc_span/src/lib.ErrorGuaranteed.input.d.ts"
       ],
       "type:rustc_span::SourceFile": [
         "./rustc_span/src/lib.types.d.ts"
@@ -1272,6 +1296,14 @@
         "type:rustc_hir::def_id::CrateNum",
         "type:rustc_index::IndexVec",
         "type:rustc_structures::CrateType"
+      ],
+      "./rustc_middle/src/query/arena_cached.ts": [
+        "type:rustc_arena::DroplessArena::@input",
+        "type:rustc_arena::TypedArena::@input",
+        "type:rustc_middle::arena::Arena::@input",
+        "type:rustc_middle::query::arena_cached::@inputs",
+        "type:rustc_middle::ty::context::TyCtxt::@input",
+        "type:rustc_span::ErrorGuaranteed::@input"
       ],
       "./rustc_middle/src/util/bug.ts": [
         "type:rustc_middle::queries::Providers",
@@ -1855,6 +1887,22 @@
           "source": "type:sysroot-std::path::PathBuf",
           "name": "PathBuf",
           "local": "PathBuf"
+        }
+      ],
+      "./rustc_middle/src/query/arena_cached.ts": [
+        {
+          "module": "rustc_arena",
+          "pkg": "compiler",
+          "source": "type:rustc_arena::TypedArena::@input",
+          "name": "TypedArena",
+          "local": "TypedArena"
+        },
+        {
+          "module": "rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::ErrorGuaranteed::@input",
+          "name": "ErrorGuaranteed",
+          "local": "ErrorGuaranteed"
         }
       ],
       "./rustc_middle/src/util/mod.ts": [
@@ -5370,6 +5418,7 @@
       "./rustc_middle/src/diagnostics.ts",
       "./rustc_middle/src/middle/debugger_visualizer.ts",
       "./rustc_middle/src/ptrauth/llvm_siphash/llvm_siphash_vectors.ts",
+      "./rustc_middle/src/query/arena_cached.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts",
       "./rustc_monomorphize/src/diagnostics.ts",

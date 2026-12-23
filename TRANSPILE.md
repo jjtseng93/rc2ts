@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 494／2,277 檔通過，其中 493 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 495／2,277 檔通過，其中 494 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 494 份（21.70%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 444 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_data_structures` 2 份、`rustc_codegen_cranelift` 2 份、`rustc_codegen_ssa` 1 份、`rustc_macros` 1 份、`rustc_next_trait_solver` 1 份、`rustc_attr_parsing` 1 份、`rustc_structures` 1 份、`rustc_error_codes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 495 份（21.74%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 445 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 4 份、`rustc_feature` 3 份、`rustc_codegen_cranelift` 2 份、`rustc_mir_transform` 2 份、`rustc_data_structures` 2 份、`rustc_structures` 1 份、`rustc_codegen_ssa` 1 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份、`rustc_error_codes` 1 份、`rustc_next_trait_solver` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4647,6 +4647,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 跨檔案固有實作、關聯型別預設值及輸入方法 | 1 | 491 |
 | 父 trait 方法、共用切片及可選值分支 | 1 | 492 |
 | 標準庫環境變數、字串迭代及子程序呼叫 | 2 | 494 |
+| trait 關聯型別、泛型配置與 Option／Result 的提早回傳 | 1 | 495 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6129,3 +6130,13 @@ ARM64 與 x64 目標設定各 494／2,277 份整檔通過，通過的檔案與�
 過去帶資料的變體只讀一個位置欄位，也無法同時保留列舉的生命週期、型別參數與具名欄位。現在先建立每個變體的欄位及引數數目，再對照回傳型別逐一代入參數。`State::Pair(a, b)` 對應 `State.Pair(a, b)`，仍區分兩個位置欄位和一個內含 tuple 的欄位。無資料變體保留原本的取值形式。匯入別名會回查原定義及此次翻譯出的提供者，缺少相依檔案、引數數量錯誤、欄位名稱或型別不合便拒絕。
 
 [跨模組測例](tests/payload-enum.test.ts) 的宣告端和呼叫端分別通過 60% 原始分，單檔與合併探針均為 0 causes，JIT 及 AOT 的中文與 emoji 一致。既有 ARM64 和 x64 兩邊 494 份整檔的輸出與相似度不變。許多 enum 所在的 Rust 檔案另含未支援的 derive、型別和方法，能獨立翻譯變體不列入整檔進度。
+
+### 帶關聯型別的 trait、配置與提早回傳
+
+`rustc_middle/src/query/arena_cached.rs` 以 61.25% 原始分通過。先對照 trait 與各實作的關聯型別及方法簽名，再從接收者形狀選用具名工廠。`&T`、`Option<&T>`、`Result<&T, E>` 仍分別走原有的配置邏輯。共用的 `do_alloc` 保留 `mem.needs_drop()` 和兩條配置器呼叫。巨集產生的泛型結構現在保留宣告和定義端的 `$crate` 來源，能核對經過自動解參照後的欄位路徑。
+
+目前是有條件的子集。TS 無法從已擦除的泛型推知 Rust 析構行為，實例化端須提供已知的 `mem<T>`，遺漏時拒絕。配置器由輸入物件提供。`Option<T>` 使用 `null` 表示空值，僅接受可與空值區別的內容。此進度不代表已翻譯完整配置器或接通新的 LLVM 路徑。
+
+[測試](tests/associated-impl.test.ts)驗證不同名稱的 trait、多個方法、簽名和錯誤借用。合併探針在 JIT 和 AOT 都驗證 `Err`、`None` 不呼叫配置器，`false`、`0`、Unicode 字串與物件身分均保留，0 causes。直接把泛型物件交給 `console.log` 的實驗曾出現 3 個物件逸出相關 causes，正式測試在呼叫端檢查身分並印出布林結果，尚未保證任意外部消費方式都能達標。
+
+ARM64、x64 各 495／2,277 份整檔通過，0 建置失敗、0 causes。兩份通過清單與分數相同，先前的 494 份分數不變。

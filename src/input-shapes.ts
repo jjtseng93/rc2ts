@@ -148,7 +148,7 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
 
 export function recordVars(b:RecordBinding){
   if(b.indexType)return {params:[],vars:parameters([]),open:-1,row:[]};
-  const d=decl(b),g=formals(b),row=d.row;
+  const d=b.expandedRecord??decl(b),g=formals(b),row=d.row;
   const open=row[g.end]==="where"?row.indexOf("{",g.end):g.end;
   if(open<0)throw SyntaxError("invalid input declaration");
   const vars=constrain(b.owner,g.params,open===g.end?[]:parts(row.slice(g.end+1,open)));

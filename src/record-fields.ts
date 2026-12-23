@@ -21,7 +21,8 @@ export function pathAt(row:Row,start=0){
   let i=start;
   const path:Row=[];
   if(row[i]==="::"){path.push("");i++;}
-  while(identifierToken(row[i])){
+  // Only an expanded macro path can start with the hygienic crate token.
+  while(identifierToken(row[i])||i===start&&row[i]?.startsWith("$crate:")){
     path.push(identifierName(row[i++]));
     if(row[i]!=="::"||!identifierToken(row[i+1]))break;
     i++;

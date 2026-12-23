@@ -816,9 +816,9 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
       }
       if (kind==="struct" && vis==="pub" && !foreign && tokens[open]==="{") {
         const stop=groupEnd(tokens,open)-1;
-        // A macro-defined struct can supply field types. Retain the matched
+        // A macro-defined struct can supply generic fields. Retain the matched
         // declaration separately, never as source text for similarity.
-        if(depth>0&&open===end+2)def.expandedRecord=declaration(tokens.slice(i,stop+1));
+        if(depth>0)def.expandedRecord=declaration(tokens.slice(i,stop+1));
         if (!depth) {
           def.namedStruct=true;
           if (def.parameters?.length===0 && !def.lifetimes) {

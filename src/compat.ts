@@ -2,6 +2,7 @@
 export {libc,b,cast,index,intrinsics,type $const,type $mut} from "./std-c";
 export { AtomicU32, AtomicU64, Ordering } from "./atomics";
 export { default as $displayFloat } from "./display-float";
+export {mem} from "./associated-impl-memory";
 
 // Rust char is one Unicode scalar, which can span two UTF-16 code units.
 export type char = string;
