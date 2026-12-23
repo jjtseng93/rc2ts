@@ -1470,3 +1470,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 浮點轉型與巨集求值
 
 `tests/host-words.test.ts` 直接驗證浮點轉型的已知答案，並在 JIT 及 Native AOT 執行原始與故意觸發斷言的巨集。比對 NaN、正負無限、窄整數截斷及 64、128 位的上下限時，勿只用同一個轉型函式產生預期值和實際值。
+
+### 屬性解析方法的輸入契約
+
+`bun test tests/records-attributes.test.ts tests/trait-conversions.test.ts` 會比對真實變體的序號與欄位、巨集展開、兩次借用方法呼叫、缺少輸入時的提早回傳，以及兩種 trait 共用時的投影。`tests/trait-conversions-aot.ts` 提供測試用的解析環境，對空字串、UTF-8 與 emoji 比對 JIT 和 Native AOT 的輸出與呼叫順序。

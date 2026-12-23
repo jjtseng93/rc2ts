@@ -1,3 +1,5 @@
+import {InputContracts} from "./input-contracts";
+import {traitMethod} from "./trait-methods";
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {parts,type Row} from "./item-syntax";
 import {indent,stringToken} from "./record-code";
@@ -50,12 +52,16 @@ function units(tokens:Row){
   return {header,values,footer:docs,uses:directives.uses};
 }
 
-class Values{
+export class Values{
   readonly imports=new Map<string,ValueImport>();
   readonly used=new Set<string>();
   readonly constructors=new Map<string,Map<string,string>>();
   readonly functions=new Map<string,string>();
-  constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex,readonly compact=false){}
+  readonly inputs:InputContracts;
+  optional=false;
+  constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex,readonly compact=false){
+    this.inputs=new InputContracts(ctx);
+  }
   use(b:RecordBinding,value=false,alias=b.name){
     const link=this.graph.lookup(b);
     const name=typeName(alias),group=this.graph.groups.get(b.owner);
@@ -118,7 +124,28 @@ class Values{
     return owner+"."+c.name;
   }
   macro(path:Row,input:Row,t:AssociatedType){
-    const scope=this.ctx.scope,row=scope.expand(path,input);
+    const scope=this.ctx.scope;
+    let row=scope.expand(path,input);
+    if(t.binding?.kind==="struct"&&row){
+      const record=this.graph.lookup(t.binding).record;
+      if(!record)throw SyntaxError("record unavailable "+t.name);
+      const seen=new Set<string>();
+      for(let depth=0;;depth++){
+        if(depth>=32||!row||seen.has(row.join(" ")))throw SyntaxError("recursive macro expansion");
+        seen.add(row.join(" "));
+        const v=pathAt(row);
+        if(row[v.end]!=="!")break;
+        if(groupEnd(row,v.end+1)!==row.length)throw SyntaxError("trailing macro arguments");
+        row=scope.expand(v.path,row.slice(v.end+2,-1));
+      }
+      const p=pathAt(row),b=scope.find(p.path);
+      if(!b||b.owner!==t.binding.owner||b.name!==t.binding.name||row[p.end]!=="{"||groupEnd(row,p.end)!==row.length)
+        throw SyntaxError("unexpected expanded record type");
+      const fields=recordInitializer(row.slice(p.end+1,-1),record.fields.keys());
+      if(fields.base||fields.fields.some(f=>f.shorthand))throw SyntaxError("unsupported record base");
+      this.used.add(path[0]);
+      return "{ "+fields.fields.map(f=>f.key+": "+this.expression(f.value,record.fields.get(f.key)!)).join(", ")+" }";
+    }
     if(!row||row[0]!=="{"||row[1]!=="_"||row[2]!=="="||row.includes("!")||groupEnd(row,0)!==row.length)
       throw SyntaxError("unsupported associated macro "+path.join("::"));
     const item=pathAt(row,3),fn=item.path.pop()!;
@@ -130,6 +157,12 @@ class Values{
   }
   expression(row:Row,t:AssociatedType):string{
     if(t.name==="fn")return this.pointer(row,t);
+    if(!t.binding&&t.name==="Option"&&t.args.length===1&&t.args[0].name!=="Option"){
+      if(row.length===1&&row[0]==="None"&&this.ctx.scope.prelude("None"))return "null";
+      if(row[0]==="Some"&&row[1]==="("&&groupEnd(row,1)===row.length&&this.ctx.scope.prelude("Some"))
+        return this.expression(row.slice(2,-1),t.args[0]);
+      throw SyntaxError("invalid accompanying Option value");
+    }
     if(!t.binding&&t.name==="bool"&&row.length===1&&["true","false"].includes(row[0]))return row[0];
     if(!t.binding&&t.name==="&str"&&row.length===1){
       const text=stringToken(row[0]);
@@ -204,6 +237,15 @@ class Values{
       }
       lines.push(...docs.map(indent),indent("readonly "+typeName(c.name)+annotation+" = "+value+";"));
     }
+    for(const [key,row] of plan.methods){
+      const end=body.indexOf("fn",pos);
+      if(end<pos||body.slice(pos,end).some(t=>!comment(t)))throw SyntaxError("unexpected trait member");
+      const next=itemEnd(body,end),part=body.slice(pos,next);
+      if(part.filter(t=>!comment(t)).join(" ")!==row.join(" "))throw SyntaxError("inconsistent trait method");
+      lines.push("",...part.filter(comment).map(indent),indent(traitMethod(this,plan,key)));
+      pos=next;
+    }
+    if(body.slice(pos,-1).some(t=>!comment(t)))throw SyntaxError("untranslated associated item");
     for(const token of body.slice(pos))if(comment(token))lines.push(indent(token));
     lines.push("};","");
     return lines;
@@ -239,13 +281,13 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   const ctx=index(),impls:Implementation[]=[];
   for(const item of module.values.values()){
     const plan=constantImplementation(ctx.scope,declaration(item.body!.filter(t=>!comment(t))));
-    if(!plan||plan.methods.size||plan.types.size||plan.trait.binding.owner===ctx.scope)return;
+    if(!plan||plan.types.size||plan.trait.binding.owner===ctx.scope)return;
     impls.push(plan);
   }
-  const graph=new TraitProjections(ctx),values=new Values(graph,ctx);
+  const graph=new TraitProjections(ctx),values=new Values(graph,ctx,impls.some(p=>p.methods.size));
   const lines:string[]=[];
+  for(const plan of impls)graph.trait(plan.trait);
   for(const plan of impls){
-    graph.trait(plan.trait);
     lines.push(...values.implementation(plan,module.values.get(plan.name)!));
   }
   const order:string[]=[];
@@ -256,9 +298,11 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   }
   const render=(v:Values,imports:string[],body:string[])=>
     [...module.header,...imports,"",...v.helpers(),"",...body,...module.footer].join("\n");
-  const ts=render(values,values.render(order),lines);
+  const group=values.optional?globValueImports(ctx,graph,module.uses,values.imports,values.inputs):undefined;
+  if(values.optional&&!group)throw SyntaxError("unresolved trait method imports");
+  const ts=render(values,group?.lines??values.render(order),lines);
   graph.publish();
-  if(module.uses.some(u=>u.glob)&&similarity(source,ts)<.6){
+  if(!group&&module.uses.some(u=>u.glob)&&similarity(source,ts)<.6){
     const inferred=new Values(graph,ctx,true);
     const body=impls.flatMap(plan=>inferred.implementation(plan,module.values.get(plan.name)!));
     const group=globValueImports(ctx,graph,module.uses,inferred.imports);
@@ -267,5 +311,6 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
       if(similarity(source,compact)>=.6){group.publish();return compact;}
     }
   }
+  group?.publish();
   return ts;
 }

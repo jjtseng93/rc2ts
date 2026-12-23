@@ -33,9 +33,18 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
     if(rest.length&&(!["(","{"].includes(rest[0])||groupEnd(rest,0)!==rest.length))
       throw SyntaxError("non-ordinal variant "+name+"::"+id);
     if(payload&&rest.length){
-      if(rest.length!==3||rest[0]!=="(")continue;
-      const type=owner.find([rest[1]]);
-      if(!type||type.name!==payload.name||type.owner!==payload.owner)continue;
+      // Include field records and pairs made of the same payload and
+      // interned string type. The original position remains the tag.
+      const accepts=(r:Row):boolean=>{
+        if(r.length===4&&r[0]==="Option"&&r[1]==="<"&&r[3]===">"&&owner.prelude(r[0]))
+          return accepts([r[2]]);
+        if(r.length!==1)return false;
+        const t=owner.find(r);
+        return !!t&&(!!t.symbolType||t.name===payload.name&&t.owner===payload.owner);
+      };
+      const args=parts(rest.slice(1,-1));
+      if(!args.length||args.length>2||args.some(field=>rest[0]==="("? !accepts(field):
+        field[1]!==":"||!accepts(field.slice(2))))continue;
     }
     if(attrs.some(a=>!metadataAttribute(a,"member")&&a.join("")!=="default")||members.has(id))
       throw SyntaxError("unsupported variant "+id);
@@ -49,8 +58,8 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
       });
     }else if(rest[0]==="("){
       const values=parts(rest.slice(1,-1));
-      if(values.length!==1)throw SyntaxError("expected a single variant argument "+id);
-      args=[associatedType(owner,values[0])];
+      if(values.length!==1&&!(payload&&values.length===2))throw SyntaxError("expected a single variant argument "+id);
+      args=values.map(t=>associatedType(owner,t));
       if(args[0].name==="&[]"){
         if(!lifetime||lifetime!==args[0].lifetime)throw SyntaxError("mismatched slice lifetime");
         slices++;
@@ -75,6 +84,8 @@ export function objectChoice(c:Choice,type:(t:AssociatedType)=>string){
 
 export function taggedChoice(c:Choice,type:(t:AssociatedType)=>string,ctor:string){
   if(!c.args.length)return c.name+": "+c.tag+",";
+  if(!c.fields&&c.args.length===2)
+    return typeName(c.name)+": taggedPair("+c.tag+")<"+c.args.map(type).join(", ")+">,";
   const payload=c.fields?"{ "+c.fields.map((key,i)=>key+": "+type(c.args[i])).join(", ")+" }":type(c.args[0]);
   return typeName(c.name)+": "+ctor+"("+c.tag+")<"+payload+">,";
 }

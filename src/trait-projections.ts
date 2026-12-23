@@ -1,3 +1,5 @@
+import {basename} from "node:path";
+import {constantRecord,type RecordProjection} from "./trait-record";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
 import {indent,RecordCode,type Imports} from "./record-code";
 import {typeName} from "./record-fields";
@@ -12,8 +14,8 @@ import {choices,objectChoice,taggedChoice,type Choices} from "./trait-variants";
 
 type Part={source:string;ts:string};
 type Plan={owner:RecordScope;key:string;spec:string;uses:Map<string,Use>;imports:Map<string,string>;
-  parts:Map<string,Part>;tagged:boolean;opaqueAliases:Set<string>};
-type Link={spec:string;model?:Choices};
+  parts:Map<string,Part>;tagged:boolean;opaqueAliases:Set<string>;borrowed:Set<string>;optional?:boolean};
+type Link={spec:string;model?:Choices;record?:RecordProjection};
 
 function uses(scope:RecordScope){
   const result=new Map<string,Use>();
@@ -37,7 +39,8 @@ function route(owner:RecordScope,u:Use){
   return path.join("::");
 }
 
-function projection(g:Plan):Projection{
+type TypedProjection=Projection&{inputs?:string;declarations?:string};
+function projection(g:Plan):TypedProjection{
   const refs:Imports=new Map();
   for(const id of g.imports.keys())refs.set(id,{id,value:false});
   const {lines,order}=projectionUses(g.owner,refs);
@@ -54,11 +57,33 @@ function projection(g:Plan):Projection{
     groups.set(spec,ids);
   }
   for(const [spec,ids] of groups)imports.push("import { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
-  if(g.tagged)imports.push('import { variant as tag, type Variant } from "@rc2ts/compat";');
+  if(g.tagged){
+    const pair=[...g.parts.values()].some(p=>p.ts.includes(": taggedPair("));
+    imports.push('import { variant as tag, '+(pair?"taggedPair, ":"")+'type Variant } from "@rc2ts/compat";');
+  }
   const body=[...g.owner.source().items.keys()].flatMap(id=>g.parts.get(id)??[]);
   const source=[...lines,...body.map(d=>d.source)].join("\n");
   const ts=[...imports,"",...body.map(d=>d.ts+"\n")].join("\n");
-  return {scope:g.owner,key:g.key,spec:g.spec,ts,source,reexports:new Set()};
+  const result={scope:g.owner,key:g.key,spec:g.spec,ts,source,reexports:new Set<string>()};
+  if(g.borrowed.size&&g.optional&&imports.length===groups.size&&!g.tagged){
+    const header:string[]=[],exports:string[]=[],names:string[]=[];
+    let at=-1;
+    for(const [spec,items] of groups){
+      if(!items.every(item=>g.borrowed.has(item))){
+        header.push("import { "+items.join(", ")+" } from "+JSON.stringify(spec)+";");
+        continue;
+      }
+      if(at<0)at=header.length;
+      names.push(...items);
+      exports.push("export type { "+items.join(", ")+" } from "+JSON.stringify(spec)+";");
+    }
+    if(at<0||order.includes("Option"))throw SyntaxError("invalid optional input group");
+    header.splice(at,0,'import type { '+[...names,"Option"].join(", ")+' } from "./@'+basename(g.owner.file,".rs")+'";');
+    exports.push("export type Option<T> = T | null;");
+    const compact=[...header,"",...body.map(d=>d.ts+"\n")].join("\n");
+    return {...result,ts:compact,inputs:exports.join("\n")+"\n"};
+  }
+  return result;
 }
 
 export class TraitProjections{
@@ -69,15 +94,21 @@ export class TraitProjections{
     const current=this.groups.get(b.owner);
     if(current)return current;
     const group:Plan={owner:b.owner,key:b.name,spec,uses:uses(b.owner),imports:new Map(),
-      parts:new Map(),tagged:false,opaqueAliases:new Set()};
+      parts:new Map(),tagged:false,opaqueAliases:new Set(),borrowed:new Set()};
     this.groups.set(b.owner,group);
     return group;
   }
-  result(){return [...this.groups.values()].map(projection);}
+  result():TypedProjection[]{
+    return [...[...this.groups.values()].map(projection),...[...this.links.values()].flatMap(l=>l.record??[])];
+  }
   publish(){
     const result=this.result();
     for(const p of result)checkSimilarity(p.spec,p.source,p.ts);
-    for(const p of result)this.ctx.provide(p.scope,p.key,p.ts,p.spec);
+    for(const p of result){
+      if(p.inputs)this.ctx.inputs(p.scope,p.inputs);
+      if(p.declarations)this.ctx.inputs(p.scope,p.declarations);
+      this.ctx.provide(p.scope,p.key,p.ts,p.spec);
+    }
   }
   id(b:RecordBinding){return b.owner.id+"::"+b.name;}
   lookup(b:RecordBinding){
@@ -87,7 +118,7 @@ export class TraitProjections{
   }
   // Preserve the named import in the defining module, including through a
   // public reexport. A crate-relative path is rooted in that crate.
-  private dependency(g:Plan,t:AssociatedType,payload?:RecordBinding){
+  private dependency(g:Plan,t:AssociatedType,payload?:RecordBinding,constant=false){
     const b=t.binding!,name=typeName(t.name),same=g.owner===b.owner;
     const u=g.uses.get(name);
     if(!same&&(!u||u.local!==b.name))throw SyntaxError("missing named dependency "+name);
@@ -97,7 +128,8 @@ export class TraitProjections{
       const spec=same?id:route(g.owner,u!);
       if(b.kind==="struct"){
         if(same)throw SyntaxError("local opaque dependency "+id);
-        link={spec:this.ctx.typeImport(g.owner,u!.path)};
+        const record=constant?constantRecord(this.ctx,b,spec):undefined;
+        link=record?{spec,record}:{spec:this.ctx.typeImport(g.owner,u!.path)};
         this.links.set(id,link);
       }else{
         const model=choices(b,payload);
@@ -164,11 +196,17 @@ export class TraitProjections{
   trait(trait:Contract){
     const {binding}=trait;
     const g=this.group(binding,this.id(binding));
-    this.links.set(this.id(binding),{spec:g.spec});
     const name=binding.name,lines:string[]=[];
+    if(g.parts.has(name))return g;
+    if(g.key!==name){
+      g.key="traits";
+      g.spec=g.owner.id+"::@traits";
+    }
+    this.links.set(this.id(binding),{spec:g.spec});
     if(trait.types.size)throw SyntaxError("associated types still required "+name);
     for(const c of trait.constants.values()){
-      const type=this.type(g,c.type);
+      const type=c.type.binding?.kind==="struct"&&!c.type.args.length?
+        this.dependency(g,c.type,undefined,true):this.type(g,c.type);
       let value="";
       if(c.value){
         if(c.value.length!==3||c.value[1]!=="::"||!c.type.binding)throw SyntaxError("expected a unit enum default");
@@ -182,7 +220,8 @@ export class TraitProjections{
     }
     for(const row of trait.methods.values()){
       const fn=functionHeader(row,attributes(row).end);
-      if(!fn||fn.generics.length||fn.predicates.length||fn.result.length||row.slice(fn.body).join("")!=="{}")
+      const required=fn&&row[fn.body]===";";
+      if(!fn||fn.generics.length||fn.predicates.length||!required&&(fn.result.length||row.slice(fn.body).join("")!=="{}"))
         throw SyntaxError("expected an empty default hook");
       const params=fn.params.map(tokens=>{
         const p=parameter(tokens);
@@ -191,9 +230,35 @@ export class TraitProjections{
         if(type[0]==="&")type=type.slice(type[1]==="mut"?2:1);
         if(type[1]==="<"&&type.at(-1)===">"&&parts(type.slice(2,-1)).every(r=>r.join("")==="'_"))
           type=type.slice(0,1);
-        return typeName(p.name)+": "+this.type(g,associatedType(g.owner,type));
+        const t=associatedType(g.owner,type);
+        if(t.binding&&p.type[0]==="&")g.borrowed.add(t.name);
+        if(t.binding?.kind==="enum"&&required){
+          const b=t.binding,route=g.uses.get(t.name)!;
+          const spec=this.ctx.typeImport(g.owner,route.path);
+          this.links.set(this.id(b),{spec});
+          g.imports.set(t.name,spec);
+        }
+        return typeName(p.name)+": "+this.type(g,t);
       });
-      lines.push(typeName(fn.name)+"("+params.join(", ")+") {}");
+      const signature=typeName(fn.name)+"("+params.join(", ")+")";
+      if(required){
+        const result=associatedType(g.owner,fn.result);
+        if(result.name!=="Option"||result.args[0].binding?.kind!=="enum")throw SyntaxError("expected optional enum");
+        const refs=new Set<RecordBinding>();
+        for(const method of trait.methods.values()){
+          const decl=functionHeader(method,attributes(method).end)!;
+          for(const p of decl.params){
+            const r=parameter(p)?.type;
+            if(r?.length!==1)continue;
+            const b=g.owner.find(r);
+            if(b?.kind==="struct")refs.add(b);
+          }
+        }
+        if(refs.size!==1)throw SyntaxError("ambiguous result payload");
+        const output=this.type(g,result.args[0],[...refs][0]);
+        g.optional=true;
+        lines.push("abstract "+signature+": Option<"+output+">;");
+      }else lines.push(signature+" {}");
     }
     const source=g.owner.source().items.get(name)!.row.join(" ");
     g.parts.set(name,{source,ts:["export abstract class "+name+" {",...lines.map(indent),"}"].join("\n")});

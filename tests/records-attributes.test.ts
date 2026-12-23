@@ -35,15 +35,24 @@ test("constructor tags use original declaration indices across skipped variants"
   const actual=variants("rustc_attr_ir/src/data_structures.rs","AttributeKind");
   const selected:string[]=[];
   for(const [index,entry] of actual.entries()){
-    if(entry.length!==1&&entry.slice(1).join("")!=="(Span)")continue;
-    const key=entry[0];
+    const named=entry[1]==="{",key=entry[0];
+    const payload=parts(entry.slice(2,-1));
+    const names=payload.map(f=>f.slice(named?2:0).join(""));
+    if(entry.length!==1&&(!["(","{"].includes(entry[1])||!names.length||names.length>2||
+       names.some(n=>!["Span","Symbol","Option<Symbol>","Option<Span>"].includes(n))))continue;
     selected.push(key);
     const value=AttributeKind[key as keyof typeof AttributeKind];
-    if(typeof value==="function"){
-      const record=value(span);
-      expect<number>(record.tag).toBe(index);
-      expect(record.v0).toBe(span);
-    }else expect<number>(value).toBe(index);
+    if(!names.length){
+      expect<unknown>(value).toBe(index);
+      continue;
+    }
+    const args=names.map(n=>n==="Span"?span:n==="Symbol"?"參數🍊":null);
+    const values=named?[Object.fromEntries(payload.map((r,i)=>[r[0],args[i]]))]:args;
+    expect(typeof value,key).toBe("function");
+    const record=Reflect.apply(value as Function,undefined,values) as {tag:number;v0:unknown;v1?:unknown};
+    expect(record.tag).toBe(index);
+    expect(record.v0).toBe(values[0]);
+    expect(record.v1).toBe(values[1]);
   }
   expect(Object.keys(AttributeKind)).toEqual(selected);
 });
