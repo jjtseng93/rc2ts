@@ -1438,3 +1438,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 共用原子儲存
 
 `bun test tests/atomics.test.ts` 覆蓋單執行緒及共享記憶體的行為。`tests/host-atomics-aot.ts` 在同一可執行檔中建立緩衝區、呼叫不同原子操作，再讀取結果。修改此路徑也要執行 `tests/modules.test.ts` 中的 `AtomicU64` 跨模組 Worker 測試。
+
+### 可變借用和整數運算
+
+`bun test tests/payload-arithmetic.test.ts tests/payload-modes.test.ts tests/payload-pattern.test.ts` 檢查 64 位元邊界、許多次連續呼叫後的暫存器數量和實際寫回欄位。合併測試必須在同一個 Native AOT 模組中讀寫不同的列舉配置，並核對 JIT 和 Native AOT 的最終狀態。

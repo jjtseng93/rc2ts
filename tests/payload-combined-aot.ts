@@ -1,4 +1,4 @@
-// All nine consumers exercise the same caller-supplied ABI surface.
+// All ten consumers exercise the same caller-supplied ABI surface.
 // Each receives the same input, including the same context and methods.
 import {AvrCallConv} from "../output/rustc_target/src/callconv/avr";
 import {M64KCallConv} from "../output/rustc_target/src/callconv/m68k";
@@ -8,7 +8,8 @@ import {HexagonCallConv} from "../output/rustc_target/src/callconv/hexagon";
 import {BpfCallConv} from "../output/rustc_target/src/callconv/bpf";
 import {X86Win64CallConv} from "../output/rustc_target/src/callconv/x86_win64";
 import {Nvptx64CallConv,Nvptx64KernelCallConv} from "../output/rustc_target/src/callconv/nvptx64";
-import {ArgAttributes,PassMode,type PassModeData,type ArgAbi,type Reg,type Uniform,type CastTarget} from "../output/rustc_target/src/callconv";
+import {XtensaCallConv} from "../output/rustc_target/src/callconv/xtensa";
+import {ArgAttributes,PassMode,IndirectMode,type PassModeData,type ArgAbi,type Reg,type Uniform,type CastTarget} from "../output/rustc_target/src/callconv";
 import {BackendRepr,Integer,Primitive,Signedness,Size,type CanonAbi,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
 import {RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
 
@@ -34,6 +35,7 @@ const kernel=Nvptx64KernelCallConv.new<unknown,Ty,Context>(cx,abi,false);
 function mode(flags:number):PassModeData{
   if(flags&8)return {PassMode:PassMode.Ignore};
   const a=ArgAttributes.new();
+  if(flags&16)return {PassMode:PassMode.Indirect,attrs:a,address_space:[23],mode:IndirectMode.OnStack};
   if(flags&1)return {PassMode:PassMode.Pair,Pair:[a,ArgAttributes.new()]};
   return {PassMode:PassMode.Direct,Direct:a};
 }
@@ -51,9 +53,11 @@ function run(bytes:bigint,flags:number){
   const repr=flags&1?{tag:BackendRepr.Memory,sized:!(flags&2)}:
     flags&2?{tag:BackendRepr.ScalarPair,a:scalar,b:scalar,b_offset:size}:
     {tag:BackendRepr.Scalar,data:scalar};
+  const zero=BigInt(bytes)===0n;
   const layout={
     size,
-    align:{bytes(){return 2n;}},
+    align:{bytes(){return 2n;},bits(){return 16n;}},
+    is_zst(){return zero;},
     backend_repr:repr,
     is_aggregate(){return !!(flags&1);},
     is_sized(){return !(flags&2);},
@@ -103,6 +107,10 @@ function run(bytes:bigint,flags:number){
   log.push("/");
   kernel.compute_ret_abi(cx,arg);
   kernel.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  const xtensa=XtensaCallConv.new<unknown,Ty,Context>(cx,abi,false);
+  xtensa.compute_ret_abi(cx,arg);
+  xtensa.compute_arg_abi(cx,arg,false);
   return log.join("");
 }
 for(let f=0;f<32;f++)for(const n of [0n,1n,2n,3n,4n,5n,8n,9n,16n,17n,1n<<54n])

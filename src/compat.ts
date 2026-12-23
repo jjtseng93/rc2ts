@@ -129,6 +129,14 @@ export const u64 = {
     const product=BigInt(u64.check(lhs))*BigInt(u64.check(rhs));
     return product>0xffff_ffff_ffff_ffffn?None:product;
   },
+  div_ceil(lhs:u64,rhs:u64):u64 {
+    const n=BigInt(u64.check(lhs)),d=BigInt(u64.check(rhs));
+    return n/d+(n%d===0n?0n:1n);
+  },
+  saturating_sub(lhs:u64,rhs:u64):u64 {
+    const a=BigInt(u64.check(lhs)),b=BigInt(u64.check(rhs));
+    return a>b?a-b:0n;
+  },
   is_multiple_of(lhs:u64,rhs:u64):bool {
     if(typeof lhs!=="bigint"||typeof rhs!=="bigint")throw TypeError("expected u64");
     u64.check(lhs);
@@ -835,6 +843,15 @@ export class MutU32 {
     const n=u32(rhs);
     return n===0?this.#value===0:this.#value%n===0;
   }
+}
+
+export class MutU64 {
+  #value:u64;
+  constructor(value:u64,private readonly checked=true){this.#value=u64.check(value);}
+  get v(){return this.#value;}
+  set v(next:u64){this.#value=this.checked?u64.check(next):BigInt.asUintN(64,next);}
+  saturating_sub(rhs:u64){return u64.saturating_sub(this.#value,rhs);}
+  is_multiple_of(rhs:u64){return u64.is_multiple_of(this.#value,rhs);}
 }
 
 // The public signature pairs each tag with its own numeric first field.

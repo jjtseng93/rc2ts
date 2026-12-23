@@ -10,11 +10,11 @@ import {equal,resolve,ty,type Type} from "./receiver-types";
 import {groupEnd,tsName} from "./rust";
 
 type Field={type:Type;cell:boolean;name:string};
-export function mutableWord(t:Type){return !t.binding&&t.name==="u32"&&t.borrow==="mut";}
+export function mutableWord(t:Type){return !t.binding&&["u32","u64"].includes(t.name)&&t.borrow==="mut";}
 
 export class ReceiverState{
   readonly fields=new Map<string,Field>();
-  readonly constants=new Map<string,{type:Type;text:string}>();
+  readonly constants=new Map<string,{type:Type;text:string;exactValue?:bigint}>();
   constructor(readonly graph:ReceiverGraph,d:Declaration,names:Set<string>,readonly checked:boolean){
     if(d.row[d.start+2]===";")return;
     const fields=structure(d);
@@ -22,24 +22,41 @@ export class ReceiverState{
     for(const f of fields.values()){
       const name=typeName(f.name),type=resolve(graph.ctx.scope,f.type,new Map());
       if(names.has(name)||f.vis||f.initial||type.borrow||type.args.length||
-         !type.binding&&!["bool","u32"].includes(type.name)||type.binding&&type.binding.kind!=="enum")
+         !type.binding&&!["bool","u32","u64"].includes(type.name)||type.binding&&type.binding.kind!=="enum")
         throw SyntaxError("unsupported receiver field "+name);
-      this.fields.set(name,{type,cell:type.name==="u32"&&!type.binding,name});
+      this.fields.set(name,{type,cell:type.name!=="bool"&&!type.binding,name});
     }
   }
   type(t:Type){
     if(mutableWord(t)){
-      this.graph.caller.compat.add("MutU32");
-      return "MutU32";
+      const storage=t.name==="u32"?"MutU32":"MutU64";
+      this.graph.caller.compat.add(storage);
+      return storage;
+    }
+    if(t.name==="u64"&&!t.binding&&!t.borrow){
+      this.graph.caller.compat.add(t.name);
+      return t.name;
     }
     return this.graph.text(this.graph.caller,t);
   }
   constant({start,row,vis}:Declaration){
     const name=typeName(row[start+1]),type=resolve(this.graph.ctx.scope,row.slice(start+3,start+4),new Map());
-    const literal=typedIntegerText(row[start+5],type.name);
-    if(vis||this.constants.has(name)||type.binding||row[start+2]!==":"||row[start+4]!=="="||
-        !literal||row.length!==start+7||row.at(-1)!==";")throw SyntaxError("unsupported receiver constant "+name);
-    this.constants.set(name,{type,text:name});
+    if(vis||this.constants.has(name)||type.binding||row[start+2]!==":"||row[start+4]!=="="||row.at(-1)!==";")
+      throw SyntaxError("unsupported receiver constant "+name);
+    let literal:string|undefined,exactValue:bigint|undefined;
+    if(row.length===start+7){
+      literal=typedIntegerText(row[start+5],type.name);
+      if(literal&&type.name==="u64")exactValue=BigInt(literal.replaceAll("_","").slice(0,-1));
+    }else if(row.length===start+9&&row[start+6]==="*"&&type.name==="u64"){
+      const lhs=this.constants.get(row[start+5]),rhs=typedIntegerText(row[start+7],"u64");
+      if(lhs?.exactValue!==undefined&&rhs){
+        exactValue=lhs.exactValue*BigInt(rhs.replaceAll("_","").slice(0,-1));
+        if(exactValue>0xffff_ffff_ffff_ffffn)throw SyntaxError("constant multiplication overflow");
+        literal=lhs.text+" * "+rhs;
+      }
+    }
+    if(!literal)throw SyntaxError("unsupported receiver constant "+name);
+    this.constants.set(name,{type,text:name,exactValue});
     return "const "+name+": "+this.type(type)+" = "+literal+";";
   }
   constructorText(){
@@ -49,6 +66,9 @@ export class ReceiverState{
       return "private readonly "+name+": "+storage;
     });
     return "private constructor("+params.join(", ")+") { super(); }";
+  }
+  cell(type:Type,text:string){
+    return "new "+this.type({...type,borrow:"mut"})+"("+text+(this.checked?"":", false")+")";
   }
   initializer(plan:FunctionPlan){
     const body=plan.fn.body!;
@@ -66,7 +86,7 @@ export class ReceiverState{
       let text=value?.text;
       if(!value)text=field.type.name==="bool"&&["true","false"].includes(source)?source:typedIntegerText(source,field.type.name);
       if(!text||value&&!equal(value.type,field.type))throw SyntaxError("invalid receiver initializer "+source);
-      values.set(key,field.cell?"new MutU32("+text+(this.checked?"":", false")+")":text);
+      values.set(key,field.cell?this.cell(field.type,text):text);
     }
     if(values.size!==this.fields.size)throw SyntaxError("incomplete receiver initializer");
     return [...this.fields.keys()].map(name=>values.get(name)!).join(", ");

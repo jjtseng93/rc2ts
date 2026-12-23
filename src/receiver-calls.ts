@@ -7,6 +7,7 @@ import {contextValue,optionComparable} from "./payload-context";
 import {tuplePredicate} from "./payload-pattern";
 import {diverging,matchValue,receiverMatch} from "./payload-receiver";
 import {vectorBinding,vectorPush} from "./payload-vectors";
+import {assignLocal,wordMethod,wordOperation,receiverAssert} from "./payload-arithmetic";
 import {receiverValue} from "./payload-values";
 import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
@@ -17,7 +18,7 @@ import {fieldAt,id,type Operation} from "./receiver-inputs";
 import {type Bound,type Signature,type ReceiverGraph} from "./receiver-contract";
 
 export type FunctionPlan=Signature&{vars:Scope;bounds:Bound;associated?:boolean};
-type Value={text:string;type:Type;place?:string;member?:boolean;exact?:boolean};
+type Value={text:string;type:Type;place?:string;member?:boolean;exact?:boolean;mutable?:boolean;storage?:string};
 const plain=(t:Type):Type=>({...t,borrow:undefined});
 
 function infer(actual:Type,expected:Type,vars:Scope,slots:Scope){
@@ -168,14 +169,8 @@ export class Calls{
       const left=wide&&!a.exact?"BigInt("+a.text+")":a.text;
       return {text:left+" "+operator+(option?"=":"")+" "+b.text,type:ty("bool")};
     }
-    const div=split(row,["/"]);
-    if(div>0){
-      if(split(row.slice(div+1),["/"])>=0)throw SyntaxError("unsupported chained division");
-      const a=this.expr(row.slice(0,div),expected),b=this.expr(row.slice(div+1),a.type);
-      this.match(a.type,ty("u64"));
-      this.match(b.type,a.type);
-      return {type:a.type,text:"BigInt("+a.text+") / "+b.text,exact:true};
-    }
+    const arithmetic=wordOperation(this,row,expected);
+    if(arithmetic)return arithmetic;
     if(row[0]==="!"){
       const a=this.expr(row.slice(1));
       this.match(a.type,ty("bool"));
@@ -188,14 +183,15 @@ export class Calls{
         return {text:"null",type:expected};
       if(expected&&!expected.borrow&&scalar(expected.name)&&expected.name!=="bool"){
         const text=typedIntegerText(token,expected.name);
-        if(text!==undefined)return {text,type:expected};
+        if(text!==undefined)return {text,type:expected,exact:expected.name==="u64"};
       }
     }
-    const member=vectorPush(this,row)??this.state?.member(row,this.plan)??scalarAccess(this,row)??contextValue(this,row,expected);
+    const member=wordMethod(this,row)??vectorPush(this,row)??this.state?.member(row,this.plan)??scalarAccess(this,row)??contextValue(this,row,expected);
     if(member)return member;
     if(row.length===1&&this.state?.constants.has(row[0]))return this.state.constants.get(row[0])!;
     if(row[0]==="&"){
       const mut=row[1]==="mut",v=this.access(row.slice(mut?2:1));
+      if(mut&&v.storage&&row.length===3)return {text:v.storage,type:{...v.type,borrow:"mut"},place:v.storage};
       if(!v.place||!v.member||!v.type.borrow||mut&&v.type.borrow!=="mut")throw SyntaxError("invalid receiver borrow");
       return {...v,member:false,type:{...v.type,borrow:mut?"mut":"shared"}};
     }
@@ -283,13 +279,20 @@ export class Calls{
           if(row[at+1]!=="="||this.locals.has(name)||this.state?.constants.has(name)||this.functions.has(name)||["BigInt","self","this"].includes(name))
             throw SyntaxError("unsupported receiver binding "+name);
           const vector=mutable?vectorBinding(this,row,name,at+2,end):undefined;
-          if(mutable&&!vector)throw SyntaxError("unsupported mutable binding "+name);
           const value:Value=vector??this.expr(row.slice(at+2,end));
+          const type=plain(value.type);
+          if(mutable&&!vector&&(type.binding||!["bool","u64"].includes(type.name)))
+            throw SyntaxError("unsupported mutable binding "+name);
           if(!vector&&(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[at+3]!==".")))
             throw SyntaxError("uncopyable field "+name);
-          this.locals.set(name,{text:name,type:plain(value.type)});
+          const cell=mutable&&!vector&&row.some((v,k)=>k>end&&v===name&&row[k-1]==="mut"&&row[k-2]==="&");
+          if(cell&&(!this.state||type.name!=="u64"||this.locals.has("MutU64")||name==="MutU64"))
+            throw SyntaxError("unsupported local borrow "+name);
+          const storage=cell?name:undefined;
+          this.locals.set(name,{text:cell?name+".v":name,type,mutable,storage,place:storage});
           bound.push(name);
-          result.push("let "+name+" = "+value.text+";");
+          const initializer=cell?this.state!.cell(type,value.text):value.text;
+          result.push("let "+name+" = "+initializer+";");
         }else if(row[i]==="return"){
           if(i+1===end){
             this.match(this.plan.result,ty("()"));
@@ -301,9 +304,10 @@ export class Calls{
           }
           if(end+1===row.length)tail=false;
         }else if(row[i]==="*")result.push(writeScalar(this,row.slice(i,end)));
+        else if(["=","+","-"].includes(row[i+1]))result.push(assignLocal(this,row.slice(i,end)));
         else{
           const panic=diverging(this,row.slice(i,end));
-          const value=panic?{text:panic,type:ty("()")}:this.expr(row.slice(i,end));
+          const value=panic?{text:panic,type:ty("()")}:receiverAssert(this,row.slice(i,end))??this.expr(row.slice(i,end));
           const effect=this.functions.get(row[i])?.params.some(p=>p.borrow==="mut");
           if(!effect||row[i+1]!=="("||groupEnd(row,i+1)!==end)this.match(value.type,ty("()"));
           result.push(value.text+";");

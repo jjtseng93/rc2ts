@@ -105,17 +105,18 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
   const table=binding&&c.graph.payloads.tables.get(id(binding));
   if(!table&&(binding||borrow||!/^(?:u(?:8|16|32|64|size)|i(?:8|16|32|size))$/.test(name)))
     throw SyntaxError("unsupported match input "+name);
-  if(table&&(returns||!value.member&&!c.copy(value.type)))throw SyntaxError("expected a borrowed or copied input variant");
+  if(table&&(returns&&arms.at(-1)!.pattern.join("")!=="_"||!value.member&&!c.copy(value.type)))throw SyntaxError("expected a borrowed or copied input variant");
   const key=table?"v":offset?"n":"$value";
   const target=c.plan.fn.body!.includes(key)||c.locals.has(key)?"$value":key;
-  const tag=c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
+  // Compare the discriminant on the object being updated. A separate
+  // destructured value loses the object refinement in native Bun.
+  const writes=table&&arms.some(a=>a.pattern.some((t,i)=>t==="ref"&&a.pattern[i+1]==="mut"));
+  const field=binding&&c.graph.payloads.keyed.has(id(binding))?binding.name:"tag";
+  const tag=writes?target+"."+field:c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
   const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag):undefined;
   const init=name==="u64"?"BigInt("+value.text+")":value.text;
   const lines=["const "+target+" = "+init+";"];
-  if(choices){
-    const key=c.graph.payloads.keyed.has(id(choices.b))?choices.b.name:"tag";
-    lines.push("const { "+(tag===key?tag:key+": "+tag)+" } = "+target+";");
-  }
+  if(choices&&!writes)lines.push("const { "+(tag===field?tag:field+": "+tag)+" } = "+target+";");
   let remaining=true,cursor=open+1;
   const comments=(a:number,b:number)=>{
     for(let j=a;j<b;j++)lines.push(...docs.get(j+offset)??[]);
@@ -130,9 +131,20 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
     cursor+=expr.length+2*Number(block);
     remaining=pattern.join("")!=="_";
     const choice=remaining?choices?.read(pattern):undefined,local=choice?.local;
-    if(local)c.locals.set(local.name,{type:local.type,text:local.name});
+    if(local&&!local.mutable)c.locals.set(local.name,{type:local.type,text:local.name});
     let body:string;
-    if(block&&!returns){
+    if(local?.mutable){
+      // A single write through ref mut is a write on the matched object.
+      // No wrapper or local copy may hide the update from the caller.
+      const assignment=expr.at(-1)===";"?expr.slice(0,-1):expr;
+      if(!value.member||borrow!=="mut"||returns||assignment.length!==6||assignment[0]!=="*"||
+         assignment[1]!==local.name||assignment[2]!=="="||assignment[4]!=="::")
+        throw SyntaxError("expected one mutable variant assignment");
+      const rhs=c.expr(assignment.slice(3),local.type);
+      c.match(rhs.type,local.type);
+      comments(at-Number(block),cursor);
+      body="{ "+local.from+" = "+rhs.text+"; }";
+    }else if(block&&!returns){
       comments(at-1,at);
       const statements=expr.length&&expr.at(-1)!==";"&&expr.at(-1)!=="}"?[...expr,";"]:expr;
       const inner=statements===expr?docs:new Map([...docs].filter(([k])=>k<offset+cursor));
@@ -152,7 +164,7 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
       }
     }
     if(row[cursor]===","){comments(cursor,cursor+1);cursor++;}
-    if(local){
+    if(local&&!local.mutable){
       c.locals.delete(local.name);
       body="{\n    const "+local.name+" = "+local.from+";"+body.slice(1);
     }

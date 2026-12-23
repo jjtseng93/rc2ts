@@ -114,7 +114,8 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     return {entry,plan};
   });
 
-  if([...classes].some(name=>state.constants.has(name))||state.constants.has("MutU32")||functions.has("MutU32")||classes.has("MutU32"))
+  if([...classes].some(name=>state.constants.has(name))||["MutU32","MutU64"].some(k=>
+     state.constants.has(k)||functions.has(k)||classes.has(k)))
     throw SyntaxError("conflicting receiver identifier");
   // A private inherent impl has its own namespace. It can coexist with a
   // free function with the same spelling, and Self:: stays explicit.

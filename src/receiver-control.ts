@@ -44,11 +44,13 @@ export function statementEnd(row:Row,i:number){
 export function scalarAccess(c:Calls,row:Row){
   const local=c.locals.get(row[0]==="*"?row[1]:row[0]);
   if(!local||!mutableWord(local.type))return;
-  if(row.length===2&&row[0]==="*")return {text:local.text+".v",type:ty("u32")};
-  if(row[1]==="."&&row[2]==="is_multiple_of"&&row[3]==="("&&groupEnd(row,3)===row.length){
-    const rhs=c.expr(row.slice(4,-1),ty("u32"));
-    c.match(rhs.type,ty("u32"));
-    return {text:local.text+".is_multiple_of("+rhs.text+")",type:ty("bool")};
+  const t=ty(local.type.name);
+  if(row.length===2&&row[0]==="*")return {text:local.text+".v",type:t};
+  const saturating=t.name==="u64"&&row[2]==="saturating_sub";
+  if(row[1]==="."&&(saturating||row[2]==="is_multiple_of")&&row[3]==="("&&groupEnd(row,3)===row.length){
+    const rhs=c.expr(row.slice(4,-1),t);
+    c.match(rhs.type,t);
+    return {text:local.text+"."+row[2]+"("+rhs.text+")",type:saturating?t:ty("bool")};
   }
 }
 export function writeScalar(c:Calls,row:Row){

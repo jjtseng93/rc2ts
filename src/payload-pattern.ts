@@ -20,7 +20,7 @@ function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number){
   return {variant,text,name,end};
 }
 
-type Local={name:string;type:Type;from:string};
+type Local={name:string;type:Type;from:string;mutable?:boolean};
 export class VariantPatterns{
   readonly covered=new Set<string>();
   readonly partial=new Map<string,string>();
@@ -55,7 +55,27 @@ export class VariantPatterns{
         if(row[i]!=="{")throw SyntaxError("expected field pattern");
         const end=groupEnd(row,i),data=parts(row.slice(i+1,end-1));
         i=end;
-        if(data.length!==1||data[0].join("")!==".."){
+        if(data.some(r=>r.includes("ref"))){
+          if(alternatives.length||end!==row.length)throw SyntaxError("ambiguous mutable variant");
+          const seen=new Set<string>();
+          const rest=data.at(-1)?.join("")==="..";
+          for(const part of rest?data.slice(0,-1):data){
+            const explicit=part[1]===":",pattern=explicit?part.slice(2):part;
+            const field=explicit?part[0]:part[2],entry=v.fields.get(field);
+            if(!entry||seen.has(field))throw SyntaxError("unavailable variant field "+field);
+            seen.add(field);
+            if(explicit&&pattern.join("")==="_")continue;
+            const key=pattern[2];
+            if(local||pattern.length!==3||pattern[0]!=="ref"||pattern[1]!=="mut"||
+               this.c.locals.has(key)||this.c.functions.has(key)||this.c.state?.constants.has(key))
+              throw SyntaxError("unsupported mutable variant binding");
+            const type=valueType(this.b,entry.type);
+            if(!type.binding||this.c.graph.factories.enums.tables.get(id(type.binding))?.mode!=="unit")
+              throw SyntaxError("expected a mutable unit enum field");
+            local={name:typeName(key),type,from:this.subject+"."+field,mutable:true};
+          }
+          if(!local||!rest&&seen.size!==v.fields.size)throw SyntaxError("incomplete mutable variant pattern");
+        }else if(data.length!==1||data[0].join("")!==".."){
           const [field,sep,literal]=data[0]??[],f=v.fields.get(field);
           if(data.length!==1||data[0].length!==3||v.fields.size!==1||sep!==":"||!f||
              !equal(valueType(this.b,f.type),ty("bool"))||!["true","false"].includes(literal))

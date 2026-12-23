@@ -109,7 +109,7 @@ test("Win64 JIT and Native AOT preserve scalar, pair, vector and memory paths wi
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);
 
-test("all nine ABI consumers share one input provider in a single native executable",()=>{
+test("all ten ABI consumers share one input provider in a single native executable",()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-shared-abi-"));
   try{
     const entry=join(import.meta.dir,"payload-combined-aot.ts");
@@ -121,9 +121,9 @@ test("all nine ABI consumers share one input provider in a single native executa
     expect(native.stdout).toEqual(jit.stdout);
     const rows=jit.stdout.toString().trimEnd().split("\n");
     expect(rows).toHaveLength(32*11);
-    expect(rows).toContain("0 16 X16M//W32W32/W16W16/W32W32/W32W32/T16T16//");
-    expect(rows).toContain("1 5 MM/MM/MK/MM/U5U5/R8K/R5R5/U5U5/U5");
-    expect(rows).toContain("1 16 MM/MM/MK/MM/MU16/MK/T16T16/U16U16/U16");
-    expect(rows).toContain("8 3 FF//W32W32/W16/W32W32/W32W32/W32W32//");
+    expect(rows).toContain("0 16 X16M//W32W32/W16W16/W32W32/W32W32/T16T16///");
+    expect(rows).toContain("1 5 MM/MM/MK/MM/U5U5/R8K/R5R5/U5U5/U5/U8U8");
+    expect(rows).toContain("1 16 MM/MM/MK/MM/MU16/MK/T16T16/U16U16/U16/U16U16");
+    expect(rows).toContain("8 3 FF//W32W32/W16/W32W32/W32W32/W32W32///W32");
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);
