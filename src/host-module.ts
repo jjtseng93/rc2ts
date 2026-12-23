@@ -7,6 +7,7 @@ import {sameType,type Ref} from "./record-schema";
 import {cfgMatches,groupEnd} from "./rust";
 import {includedFunctions,type Includes,type Emitted} from "./host-include";
 import {HostTypes} from "./host-types";
+import {hostRecords} from "./host-records";
 import {HostCalls,checked,value,type Value} from "./host-calls";
 
 function stop(row:Row,i:number,token:string){
@@ -196,8 +197,11 @@ function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordInd
 }
 
 export function hostModule(tokens:Row,index:()=>RecordIndex,cfg?:ReadonlySet<string>,entry=false){
-  if(!tokens.includes("std")||!tokens.includes("fn")||!tokens.includes("var")&&!tokens.includes("Command"))return;
+  if(!tokens.includes("std")||!tokens.includes("fn"))return;
   try{
+    if(!entry&&tokens.includes("struct")&&tokens.includes("impl")&&tokens.includes("PathBuf"))
+      return hostRecords(tokens,index(),cfg);
+    if(!tokens.includes("var")&&!tokens.includes("Command"))return;
     const includes=entry&&tokens.includes("include")?includedFunctions(tokens,index(),parsed=>emit(parsed,index(),cfg)):undefined;
     const parsed=recordItems(includes?.tokens??tokens);
     if(parsed)return emit(parsed,index(),cfg,entry,includes)?.ts;

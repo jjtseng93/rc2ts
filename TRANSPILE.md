@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 502／2,277 檔通過，其中 501 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 503／2,277 檔通過，其中 502 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 502 份（22.05%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 452 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_codegen_cranelift` 5 份、`rustc_middle` 4 份、`rustc_feature` 3 份、`rustc_data_structures` 3 份、`rustc_mir_transform` 2 份、`rustc_attr_ir` 1 份、`rustc_error_codes` 1 份、`rustc_incremental` 1 份、`rustc_attr_parsing` 1 份、`rustc_macros` 1 份、`rustc_next_trait_solver` 1 份、`rustc_structures` 1 份、`rustc_codegen_ssa` 1 份、`rustc_interface` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 503 份（22.09%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 453 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_incremental` 1 份、`rustc_attr_parsing` 1 份、`rustc_structures` 1 份、`rustc_macros` 1 份、`rustc_next_trait_solver` 1 份、`rustc_codegen_ssa` 1 份、`rustc_error_codes` 1 份、`rustc_interface` 1 份、`rustc_attr_ir` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4653,6 +4653,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 核對 include! 與兩個作用域的共用函式 | 1 | 499 |
 | 按原始 use 群組轉出純型別與保留診斷宣告 | 2 | 501 |
 | 含資料列舉的完整分支與跨模組動態方法 | 1 | 502 |
+| Unix 路徑欄位與不可變記錄 | 1 | 503 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6185,3 +6186,9 @@ ARM64、x64 各 497／2,277 份整檔通過，0 建置失敗、0 causes，先前
 `rustc_attr_ir/src/encode_cross_crate.rs` 原始分 66.63%，`AttributeKind` 的完整相依宣告 62.60%。展開後的列舉保留來源宣告、每個變體的位置與欄位型別。翻譯器先核對名稱與窮盡性。常值分支用明確的變體編號建立 `Map`，必須讀取欄位與呼叫方法的分支以 `switch` 保留實際呼叫。同一個變體在局部與完整投影中沿用上游序號。位置欄位保留固定的物件形狀，另為需要呼叫方法的物件保留同一參照，避免 Bun 把它和其他變體的純量混用。
 
 [測試](tests/payload-matches.test.ts)對照 197 個變體，含 113 個帶資料的變體，另核對 `Linkage`、`link_name()` 的空值、空字串、中文與 emoji，以及不同欄位位置的合成測例。輸入方法使用有簽名的提供端測例，`LangItem` 所在模組仍不計整檔。ARM64、x64 各 502／2,277 份整檔通過，0 建置失敗、0 causes。
+
+### 不可變欄位、路徑和列舉分派
+
+`rustc_codegen_cranelift/build_system/path.rs` 以 60.57% 原始分通過。翻譯器先核對 `std::path::PathBuf` 及匯入別名，再將需要方法的路徑欄位連到既有 `HostPath`，保留 `dirs.source_dir.join(self.suffix)`。公開欄位放在唯讀建構參數，私有記錄透過具名工廠建立。`&'static str` 保留為 `static_str` 型別。無資料列舉的每個 `match` 分支都必須能核對。
+
+曾嘗試用 `Object.assign` 建立欄位，單獨編譯為 0 causes，實際呼叫卻出現 6 個。改成私有建構子後兩個探針均為 0。[測試](tests/host-records.test.ts)涵蓋相對路徑、絕對路徑、空字串、中文與 emoji。範圍限於已驗證的 Unix 路徑行為。兩種目標各 503／2,277 份整檔通過，先前分數不變，0 建置失敗、0 causes。

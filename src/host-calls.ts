@@ -325,6 +325,8 @@ export class HostCalls {
     let v=this.primary(cursor,hint);
     while(cursor.accept(".")){
       const name=identifierName(cursor.take());
+      const field=v.type.def?.fields?.get(name);
+      if(field){v=value(field.ref,v.code+"."+name);continue;}
       if(name==="collect"&&cursor.accept("::","<","Vec","<","_",">",">")&&!this.ctx.scope.prelude("Vec"))
         throw SyntaxError("unexpected collection type");
       if(v.type.name==="Output"&&name==="stdout")v=value("Bytes",v.code+".stdout");

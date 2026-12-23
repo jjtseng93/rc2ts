@@ -1362,3 +1362,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證大型列舉的分支
 
 執行 `bun test tests/payload-matches.test.ts`，並以 `tests/payload-matches-aot.ts` 驗證新舊建構器的值可交由同一套方法判斷。檢查常值分支時由原始 Rust 的宣告順序推導序號，動態分支另外檢查實際方法呼叫次數。修改資料形狀後也要跑 `tests/records-attributes.test.ts` 和 `tests/records-inputs.test.ts`。
+
+### 路徑欄位的執行測試
+
+執行 `bun test tests/host-records.test.ts`。用上游靜態工廠建立不同的路徑基底，再呼叫同一個實例方法。驗證字串時檢查路徑物件的 `text`，並確認原目錄沒有被 `join` 修改。保留單檔與含呼叫端兩種 Native AOT 探針。
