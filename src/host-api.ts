@@ -1,0 +1,111 @@
+// Host values stay primitive where Rust only needs an immutable view.
+import {env} from "./compat";
+export {env,assert,Vec,unwrapOption,type Option,type bool} from "./compat";
+export type str=string;
+export type String=string;
+export type Path=string;
+export type PathBuf=string;
+export const Path={
+  new(path:string){return path;},
+  to_owned(path:string){return path;},
+};
+export const PathBuf={from(path:string){return path;}};
+export const path={Path,PathBuf};
+
+export function format(pattern:str,...args:str[]){
+  let i=0;
+  return pattern.replaceAll("{}",()=>args[i++]);
+}
+
+// The translator admits only pure adapters over finite input. Each split
+// owns its storage, so collect can transfer that array to the caller.
+class Iter<T>{
+  constructor(private readonly items:T[]){}
+  map<U>(fn:(item:T)=>U){return new Iter(Array.from(this.items,fn));}
+  filter(fn:(item:T)=>boolean){
+    const out:T[]=[];
+    for(const item of this.items)if(fn(item))out.push(item);
+    return new Iter(out);
+  }
+  collect(){return this.items;}
+}
+export const str={
+  trim(text:str){
+    // ECMAScript additionally trims U+FEFF and omits U+0085. All Unicode
+    // White_Space scalars currently fit in one UTF-16 code unit.
+    if(!text.includes("\u0085")&&!text.includes("\uFEFF"))return text.trim();
+    let lo=0,hi=text.length;
+    while(lo<hi&&/\p{White_Space}/u.test(text[lo]))lo++;
+    while(lo<hi&&/\p{White_Space}/u.test(text[hi-1]))hi--;
+    return text.slice(lo,hi);
+  },
+  to_string(text:str){return text;},
+  to_owned(text:str){return text;},
+  contains(text:str,pattern:str){return text.includes(pattern);},
+  is_empty(text:str){return text==="";},
+  split_once(text:str,pattern:str):[str,str]|null{
+    const i=text.indexOf(pattern);
+    return i<0?null:[text.slice(0,i),text.slice(i+pattern.length)];
+  },
+  split(text:str,pattern:str){
+    return new Iter(pattern?text.split(pattern):["",...text,""]);
+  },
+};
+
+// Keep text and subprocess results at distinct allocation sites. Combining
+// their payloads in one generic class loses the output record's AOT type.
+class TextResult {
+  constructor(private readonly value:string|undefined,private readonly error?:unknown){}
+  unwrap(){
+    if(this.value===undefined)throw Error("called Result::unwrap() on an Err value",{cause:this.error});
+    return this.value;
+  }
+}
+const decoder=new TextDecoder("utf-8",{fatal:true,ignoreBOM:true});
+export const String={
+  from_utf8(bytes:Uint8Array){
+    try{return new TextResult(TextDecoder.prototype.decode.call(decoder,bytes));}
+    catch(error){return new TextResult(undefined,error);}
+  }
+};
+
+export const Stdio={inherit(){return "inherit" as const;}};
+type Output={stdout:Uint8Array;stderr:Uint8Array;status:number|null};
+class OutputResult {
+  constructor(private readonly value:Output|undefined,private readonly error?:unknown){}
+  unwrap(){
+    if(!this.value)throw Error("called Result::unwrap() on an Err value",{cause:this.error});
+    return this.value;
+  }
+}
+export class Command{
+  private readonly cmd:string[];
+  private readonly overrides=new Map<string,string>();
+  private error:"inherit"|"pipe"="pipe";
+  private constructor(bin:string){this.cmd=[bin];}
+  static new(bin:Path){return new Command(bin);}
+  stderr(stream:"inherit"){this.error=stream;return this;}
+  arg(arg:string){this.cmd.push(arg);return this;}
+  args(values:readonly string[]){for(const arg of values)this.cmd.push(arg);return this;}
+  env(name:string,value:string){this.overrides.set(name,value);return this;}
+  output(){
+    try{
+      // As in Command, inherit at spawn time. Keep overrides local to this
+      // invocation and pass the argv array directly, without a shell.
+      const vars={...Bun.env};
+      for(const [name,value] of this.overrides){
+        if(!name||/[=\0]/.test(name)||value.includes("\0"))throw Error("invalid environment");
+        Object.defineProperty(vars,name,{value,enumerable:true});
+      }
+      if(this.cmd.some(arg=>arg.includes("\0")))throw Error("invalid process argument");
+      const child=Bun.spawnSync({cmd:this.cmd,env:vars,stdin:"ignore",stdout:"pipe",stderr:this.error});
+      const stdout=Reflect.get(child,"stdout"),status=Reflect.get(child,"exitCode");
+      const stderr=Reflect.get(child,"stderr")??new Uint8Array();
+      if(!(stdout instanceof Uint8Array)||!(stderr instanceof Uint8Array)||status!==null&&typeof status!=="number")
+        throw Error("invalid process output");
+      return new OutputResult({stdout,stderr,status});
+    }catch(error){return new OutputResult(undefined,error);}
+  }
+}
+export const process={Command,Stdio};
+export const std={env,process,path};

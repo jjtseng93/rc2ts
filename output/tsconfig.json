@@ -47,6 +47,9 @@
       "@rc2ts/flow": [
         "./../src/flow.ts"
       ],
+      "@rc2ts/host": [
+        "./../src/host-api.ts"
+      ],
       "crate-types/rustc_middle/hooks": [
         "./@deps/compiler/crate-types/rustc_middle/hooks.exports.d.ts"
       ],
@@ -5795,6 +5798,10 @@
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts",
       "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts"
+    ],
+    "hostUsers": [
+      "./rustc_codegen_cranelift/build_system/rustc_info.ts",
+      "./rustc_codegen_cranelift/build_system/shared_utils.ts"
     ],
     "collectionUsers": [
       "./rustc_mir_transform/src/remove_place_mention.ts",

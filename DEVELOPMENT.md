@@ -1328,3 +1328,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/records-positional.test.ts tests/tree.test.ts`。檢查 `pub (T, U)`、`pub(crate) T`、借用字串、錯誤的解構、建構子和連續欄位。測試整樹的失敗路徑時使用實際缺少的型別。合法的 `struct X<T>(T);` 已能翻譯，但單獨檔案夠短，仍可用來檢查相似度阻擋。
 
 檢查 derive 輔助屬性時可執行 `bun test tests/payload-attributes.test.ts`。測例使用兩個提供者，分別提供 derive 和常數，並涵蓋未知屬性、無法解析的常數、重複選項與清單中的函式呼叫。
+
+### 標準庫的程序和字串測試
+
+執行 `bun test tests/host-std.test.ts`。測試會建一個使用當前 Bun 的臨時命令，將測試中的 `PATH` 限制在該目錄，不需要外部編譯器。Android 的巢狀子程序若缺少 Termux 的執行支援，會在啟動暫存腳本時得到 `EACCES`。測試只在 Android 傳遞原本的 `LD_PRELOAD` 供啟動環境使用，保持命令搜尋路徑隔離。使用者自己執行譯出的建置輔助函式時，仍會依上游邏輯查詢外部工具。

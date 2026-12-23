@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 492／2,277 檔通過，其中 491 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 494／2,277 檔通過，其中 493 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 492 份（21.61%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 442 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_data_structures` 2 份、`rustc_error_codes` 1 份、`rustc_macros` 1 份、`rustc_structures` 1 份、`rustc_attr_parsing` 1 份、`rustc_codegen_ssa` 1 份、`rustc_next_trait_solver` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 494 份（21.70%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 444 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_middle` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_data_structures` 2 份、`rustc_codegen_cranelift` 2 份、`rustc_codegen_ssa` 1 份、`rustc_macros` 1 份、`rustc_next_trait_solver` 1 份、`rustc_attr_parsing` 1 份、`rustc_structures` 1 份、`rustc_error_codes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4646,6 +4646,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 跨 crate 的借用條件、巢狀迭代和 MIR 陳述式過濾 | 2 | 490 |
 | 跨檔案固有實作、關聯型別預設值及輸入方法 | 1 | 491 |
 | 父 trait 方法、共用切片及可選值分支 | 1 | 492 |
+| 標準庫環境變數、字串迭代及子程序呼叫 | 2 | 494 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6114,3 +6115,11 @@ ARM64 和 x64 各有 461／2,277 份整檔通過，原始分、審核結果與 c
 ### 拆測時同組 use 的其他名稱會干擾診斷，已加入對照
 
 例如 `use crate::codes::{Status as State, Unavailable};` 中，若缺少 `Unavailable`，只用 `State` 的結構宣告在完整群組下也會失敗。保留主要統計，同時對適用的私有具名匯入以較小範圍複測。在上述同批來源上有 12,939 次頂層對照，其中 2,405 次可越過原本的錯誤並產生 TS，另有 18,032 次成員對照中的 75 次可產生 TS。兩組皆無原本可輸出而在對照中失敗的項目。此功能只供診斷，正式整檔匯入規則、計分方式與通過數均維持原狀。
+
+### 環境變數、字串迭代和子程序，已支援建置工具用到的子集
+
+`rustc_codegen_cranelift/build_system/shared_utils.rs`（64.79%）及 `rustc_info.rs`（68.05%）通過。兩份原始碼共用環境變數、路徑、命令參數與 UTF-8 處理。先由來源索引確認標準庫身分和型別，再翻譯 `if let Ok`、區塊遮蔽、字串切分和純函式迭代。呼叫端仍完整計分。Bun 原生的環境和子程序操作在 `src/host-api.ts`，依照 [ROADMAP](ROADMAP.md) 的標準庫原則驗證實際行為。沒有改變建置工具要呼叫的命令名稱或寫死工具的路徑。
+
+空值和不存在的環境變數分開處理。字串修剪採 Rust 的 Unicode 空白集合，UTF-8 無效位元組會回報錯誤並保留有效輸入開頭的 BOM。子程序以參數陣列執行，覆寫環境限於該命令。這裡只支援字串形式的路徑和已驗證為純函式的有限迭代器，目前不涵蓋任意 OS 位元組、帶副作用的惰性迭代或完整建置流程。翻譯器本身未引入 Rust 工具鏈相依。
+
+ARM64 與 x64 目標設定各 494／2,277 份整檔通過，通過的檔案與相似度逐筆相同，0 建置失敗、0 causes。原有 492 份的分數未變。`tests/host-std.test.ts` 的受控命令在 PRoot 及 Termux 原生環境以 JIT、AOT 執行，參數、環境、中文和 emoji 相同。整合 TS rustc 為 0 causes。

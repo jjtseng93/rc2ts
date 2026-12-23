@@ -1,0 +1,201 @@
+import {parts,type Row} from "./item-syntax";
+import {MethodSyntax} from "./method-syntax";
+import {stringToken,type Expression} from "./record-code";
+import {pathAt} from "./record-fields";
+import {ref,sameType,type Ref} from "./record-schema";
+import {identifierName,identifierToken} from "./rust";
+import {decodeRustString} from "./unescape";
+import {HostTypes} from "./host-types";
+
+export type Value=Expression&{writable?:boolean};
+export function value(type:string|Ref,code:string,writable=false):Value{
+  return {type:typeof type==="string"?ref(type):type,code,writable};
+}
+export function checked(v:Value,t:Ref|string){
+  if(!(typeof t==="string"?v.type.name===t:sameType(t,v.type)))throw SyntaxError("unexpected type "+v.type.name);
+  return v.code;
+}
+function expect(v:Value,...names:string[]){
+  if(!names.includes(v.type.name))throw SyntaxError("unexpected argument "+v.type.name);
+  return v.code;
+}
+const text=(v:Value)=>expect(v,"String","str");
+const pathText=(v:Value)=>expect(v,"String","str","Path","PathBuf");
+function literal(token:string){
+  const s=stringToken(token);
+  if(s!==undefined&&s.isWellFormed()){
+    if(token.startsWith('"')&&!/\\(?:u|0|\n)/.test(token)&&!token.includes("\n"))return value("str",token);
+    return value("str",JSON.stringify(s));
+  }
+  if(token.startsWith("'")&&token.endsWith("'")){
+    const char=decodeRustString(token.slice(1,-1));
+    if(!char.isWellFormed()||Array.from(char).length!==1)throw SyntaxError("invalid character");
+    return value("char",/\\(?:u|0)/.test(token)?JSON.stringify(char):token);
+  }
+}
+
+export class HostCalls {
+  constructor(readonly ctx:HostTypes,readonly locals=new Map<string,Value>(),readonly pure=false){}
+  private macro(id:string,args:Row[]):Value{
+    if(id==="assert"&&args.length===1)
+      return value("void",this.ctx.prelude(id)+"("+checked(this.expr(args[0]),"bool")+")");
+    if(id==="format"&&args[0]?.length===1){
+      const pattern=stringToken(args[0][0]);
+      if(pattern===undefined||/[{}]/.test(pattern.replaceAll("{}",""))||pattern.split("{}").length!==args.length)
+        throw SyntaxError("expected one argument per {}");
+      return value("String",this.ctx.prelude(id)+"("+[JSON.stringify(pattern),...args.slice(1).map(a=>text(this.expr(a)))].join(", ")+")");
+    }
+    throw SyntaxError("unsupported host macro "+id);
+  }
+  private call(path:Row,args:Row[],hint?:Ref):Value{
+    const name=path.at(-1)!,owner=path.slice(0,-1),raw=path.join(".");
+    if(path.length===1&&this.locals.has(name))throw SyntaxError("shadowed function "+name);
+    if(path.length===1){
+      const fn=this.ctx.functions.get(name);
+      if(fn&&fn.params.length===args.length){
+        const inputs=fn.params.map(({type,mutable},i)=>{
+          const arg=this.expr(args[i],type);
+          if(mutable&&!arg.writable)throw SyntaxError("immutable command argument");
+          return checked(arg,type);
+        });
+        return value(fn.result,name+"("+inputs.join(", ")+")");
+      }
+    }
+    if(owner.length===1){
+      if(owner[0]==="Vec"&&name==="new"&&!args.length&&hint?.name==="Vec")
+        return value(hint,this.ctx.prelude("Vec")+".new()");
+      if(owner[0]==="String"&&name==="from_utf8"&&args.length===1)
+        return value(ref("Result",[ref("String")]),this.ctx.prelude("String")+".from_utf8("+checked(this.expr(args[0]),"Bytes")+")");
+    }
+    if(name==="var"&&args.length===1&&owner.length&&this.ctx.scope.find(path)?.external==="std::env::var"){
+      this.ctx.used=true;
+      if(path[0]==="std")this.ctx.use("std");
+      else if(this.ctx.imports.get(path[0])!=="env")throw SyntaxError("expected env import");
+      return value("Env",raw+"("+text(this.expr(args[0]))+")");
+    }
+    const b=owner.length&&this.ctx.scope.find(owner);
+    if(!b||!b.external)throw SyntaxError("unsupported host call "+raw);
+    if(path[0]==="std")this.ctx.use("std");
+    else if(!this.ctx.imports.has(path[0]))throw SyntaxError("missing import "+path[0]);
+    if(b.external==="std::process::Command"&&name==="new"&&args.length===1){
+      this.ctx.used=true;
+      return value("Command",raw+"("+pathText(this.expr(args[0]))+")",true);
+    }
+    if(b.external==="std::process::Stdio"&&name==="inherit"&&!args.length)return value("Stdio",raw+"()");
+    if(b.external==="std::path::Path"&&name==="new"&&args.length===1)return value("Path",raw+"("+pathText(this.expr(args[0]))+")");
+    if(b.external==="std::path::PathBuf"&&name==="from"&&args.length===1)return value("PathBuf",raw+"("+pathText(this.expr(args[0]))+")");
+    throw SyntaxError("unsupported host call "+raw);
+  }
+  private primary(cursor:MethodSyntax,hint?:Ref):Value{
+    const token=cursor.peek();
+    if(!token)throw SyntaxError("empty expression");
+    if(token==="["){
+      const items=parts(cursor.group("["),true).map(a=>text(this.expr(a)));
+      return value(ref("[]",[ref("str")]),"["+items.join(", ")+"]");
+    }
+    if(token==="("){
+      const v=this.expr(cursor.group("("),hint);
+      return {...v,code:"("+v.code+")"};
+    }
+    const item=literal(token);
+    if(item){cursor.take();return item;}
+    if(cursor.accept("true")||cursor.accept("false"))return value("bool",token);
+    const {path,end}=pathAt(cursor.rest());
+    for(let i=0;i<end;i++)cursor.take();
+    if(this.pure&&["(","!"].includes(cursor.peek()))throw SyntaxError("impure iterator adapter");
+    if(path.length===1&&cursor.accept("!"))return this.macro(path[0],parts(cursor.group("("),true));
+    if(cursor.peek()==="(")return this.call(path,parts(cursor.group("("),true),hint);
+    const bound=path.length===1&&this.locals.get(path[0]);
+    if(!bound)throw SyntaxError("unknown host variable "+path.join("::"));
+    return bound;
+  }
+  private iterator(v:Value,name:string,args:Row[]):Value{
+    const element=v.type.args[0];
+    if(name==="collect"&&!args.length)return value(ref("Vec",[element]),v.code+".collect()");
+    const input=args[0];
+    if((name==="map"||name==="filter")&&args.length===1){
+      let fn:string,result:Ref;
+      if(name==="map"&&input.length===3&&input[0]==="str"&&input[1]==="::"&&
+         ["trim","to_string"].includes(input[2])&&element.name==="str"){
+        result=ref(input[2]==="trim"?"str":"String");
+        fn=this.ctx.prelude("str")+"."+input[2];
+      }else{
+        const [bar,binding,end,...body]=input;
+        if(bar!=="|"||end!=="|"||!identifierToken(binding))throw SyntaxError("expected a closure");
+        const id=this.ctx.binding(binding);
+        const nested=new HostCalls(this.ctx,new Map([[id,value(element,id)]]),true);
+        const expr=nested.expr(body);
+        if(name==="filter")checked(expr,"bool");
+        fn=id+" => "+expr.code;
+        result=name==="map"?expr.type:element;
+      }
+      return value(ref("Iter",[result]),v.code+"."+name+"("+fn+")");
+    }
+    throw SyntaxError("unsupported iterator adapter "+name);
+  }
+  private method(v:Value,name:string,args:Row[]):Value{
+    const {code,type}=v;
+    if(this.pure&&(!["str","String"].includes(type.name)||!["is_empty","trim","contains","to_owned","to_string"].includes(name)))
+      throw SyntaxError("unsupported adapter call "+name);
+    if(type.name==="Iter")return this.iterator(v,name,args);
+    if(name==="unwrap"&&!args.length){
+      if(type.name==="Result")return value(type.args[0],code+".unwrap()");
+      if(type.name==="Option")return value(type.args[0],this.ctx.use("unwrapOption")+"("+code+")");
+    }
+    if(type.name==="Command"&&v.writable){
+      if(name==="output"&&!args.length)return value(ref("Result",[ref("Output")]),code+".output()");
+      const values=args.map(a=>this.expr(a));
+      let inputs:Row|undefined;
+      if(name==="env"&&values.length===2)inputs=values.map(pathText);
+      if(name==="stderr"&&values.length===1)inputs=[checked(values[0],"Stdio")];
+      if(name==="arg"&&values.length===1)inputs=[pathText(values[0])];
+      if(name==="args"&&values.length===1&&["[]","Vec"].includes(values[0].type.name)&&
+         ["str","String"].includes(values[0].type.args[0].name))inputs=[values[0].code];
+      if(inputs)return value("Command",code+"."+name+"("+inputs.join(", ")+")",true);
+    }
+    if(type.name==="Path"&&name==="to_owned"&&!args.length)return value("PathBuf",this.ctx.use("Path")+".to_owned("+code+")");
+    if(type.name==="String"||type.name==="str"){
+      const fn=this.ctx.prelude("str")+"."+name+"("+code;
+      if(!args.length){
+        if(name==="to_owned"||name==="to_string")return value("String",fn+")");
+        if(name==="trim")return value("str",fn+")");
+        if(name==="is_empty")return value("bool",fn+")");
+      }
+      if(args.length===1){
+        const input=expect(this.expr(args[0]),"str","char"),call=fn+", "+input+")";
+        if(name==="contains")return value("bool",call);
+        if(name==="split")return value(ref("Iter",[ref("str")]),call);
+        if(name==="split_once")return value(ref("Option",[ref("()",[ref("str"),ref("str")])]),call);
+      }
+    }
+    if((type.name==="[]"||type.name==="Vec")&&["String","str"].includes(type.args[0].name)&&name==="join"&&args.length===1)
+      return value("String",code+".join("+text(this.expr(args[0]))+")");
+    throw SyntaxError("unsupported host method "+type.name+"."+name);
+  }
+  expr(row:Row,hint?:Ref):Value{
+    if(row[0]==="!")return value("bool","!"+checked(this.expr(row.slice(1)),"bool"));
+    if(row[0]==="&"){
+      if(row[1]==="mut"&&row.length===3){
+        const slot=this.locals.get(row[2]);
+        if(slot?.type.name==="Command"&&slot.writable)return slot;
+        throw SyntaxError("expected mutable command");
+      }
+      const arg=this.expr(row.slice(1));
+      if(arg.type.name==="String")return value("str",arg.code);
+      if(arg.type.name==="PathBuf")return value("Path",arg.code);
+      if(arg.type.name==="str"||arg.type.name==="[]")return arg;
+      throw SyntaxError("unsupported host borrow");
+    }
+    const cursor=new MethodSyntax(row);
+    let v=this.primary(cursor,hint);
+    while(cursor.accept(".")){
+      const name=identifierName(cursor.take());
+      if(v.type.name==="Output"&&name==="stdout")v=value("Bytes",v.code+".stdout");
+      else if(v.type.name==="()"&&/^(?:0|[1-9]\d*)$/.test(name)&&v.type.args[Number(name)])
+        v=value(v.type.args[Number(name)],v.code+"["+name+"]");
+      else v=this.method(v,name,parts(cursor.group("("),true));
+    }
+    cursor.done();
+    return v;
+  }
+}
