@@ -2,7 +2,7 @@ import {expect,test} from "bun:test";
 import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {moduleIndex} from "../src/modules";
+import {flagIndex} from "./payload-flag-rules";
 import {ReceiverGraph,contract} from "../src/receiver-contract";
 import {receiverModule} from "../src/receiver-module";
 import {contextAccessors} from "../src/payload-context";
@@ -16,7 +16,7 @@ import {BackendRepr,Float,Integer,Primitive,Signedness} from "../output/rustc_ab
 
 const root=join(import.meta.dir,".."),compiler=join(root,"compiler"),output=join(root,"output");
 const file=join(compiler,"rustc_target/src/callconv/x86_win64.rs"),source=readFileSync(file,"utf8");
-const modules=moduleIndex(compiler,output),dest=modules.target(file),resolver=modules.resolver(file,dest,()=>undefined,true);
+const modules=flagIndex(compiler,output),dest=modules.target(file),resolver=modules.resolver(file,dest,()=>undefined,true);
 
 test("grouped public re-exports and caller-supplied variant and context inputs all retain their own scores",()=>{
   const ts=translate(source,dest,resolver);
@@ -109,7 +109,7 @@ test("Win64 JIT and Native AOT preserve scalar, pair, vector and memory paths wi
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);
 
-test("all eleven ABI consumers share one input provider in a single native executable",()=>{
+test("all twelve ABI consumers share one input provider in a single native executable",()=>{
   const dir=mkdtempSync(join(tmpdir(),"rc2ts-shared-abi-"));
   try{
     const entry=join(import.meta.dir,"payload-combined-aot.ts");
@@ -121,10 +121,10 @@ test("all eleven ABI consumers share one input provider in a single native execu
     expect(native.stdout).toEqual(jit.stdout);
     const rows=jit.stdout.toString().trimEnd().split("\n");
     expect(rows).toHaveLength(32*11);
-    expect(rows).toContain("0 16 X16M//W32W32/W16W16/W32W32/W32W32/T16T16////");
-    expect(rows).toContain("1 5 MM/MM/MK/MM/U5U5/R8K/R5R5/U5U5/U5/U8U8/U5");
-    expect(rows).toContain("1 16 MM/MM/MK/MM/MU16/MK/T16T16/U16U16/U16/U16U16/U16");
-    expect(rows).toContain("8 3 FF//W32W32/W16/W32W32/W32W32/W32W32///W32/");
-    expect(rows).toContain("17 4 R4R4/MM/MK/W16W16/R4R4/R4K/R4R4/U4U4/U4/R4R4/A4");
+    expect(rows).toContain("0 16 X16M//W32W32/W16W16/W32W32/W32W32/T16T16/////T16R4");
+    expect(rows).toContain("1 5 MM/MM/MK/MM/U5U5/R8K/R5R5/U5U5/U5/U8U8/U5/T5R4");
+    expect(rows).toContain("1 16 MM/MM/MK/MM/MU16/MK/T16T16/U16U16/U16/U16U16/U16/T16R4");
+    expect(rows).toContain("8 3 FF//W32W32/W16/W32W32/W32W32/W32W32///W32//F");
+    expect(rows).toContain("17 4 R4R4/MM/MK/W16W16/R4R4/R4K/R4R4/U4U4/U4/R4R4/A4/T16M");
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);

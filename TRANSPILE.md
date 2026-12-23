@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 534／2,277 檔通過，其中 533 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 535／2,277 檔通過，其中 534 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 534 份（23.45%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 484 份包含 `rustc_target` 421 份、`rustc_codegen_gcc` 20 份、`rustc_codegen_cranelift` 6 份、`rustc_attr_parsing` 5 份、`rustc_data_structures` 5 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_lint_defs` 1 份、`rustc_codegen_ssa` 1 份、`rustc_structures` 1 份、`rustc_pattern_analysis` 1 份、`rustc_next_trait_solver` 1 份、`rustc_span` 1 份、`rustc_error_codes` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_macros` 1 份、`rustc_driver_impl` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 535 份（23.50%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 485 份包含 `rustc_target` 422 份、`rustc_codegen_gcc` 20 份、`rustc_codegen_cranelift` 6 份、`rustc_attr_parsing` 5 份、`rustc_middle` 5 份、`rustc_data_structures` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_lint_defs` 1 份、`rustc_macros` 1 份、`rustc_incremental` 1 份、`rustc_next_trait_solver` 1 份、`rustc_pattern_analysis` 1 份、`rustc_structures` 1 份、`rustc_error_codes` 1 份、`rustc_codegen_ssa` 1 份、`rustc_span` 1 份、`rustc_interface` 1 份、`rustc_driver_impl` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4677,6 +4677,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 泛型借用、關聯型別與屬性解析方法 | 2 | 531 |
 | 泛型索引表、可變欄位與索引收集 | 2 | 533 |
 | 借用列舉的完整比對與巢狀診斷呼叫 | 1 | 534 |
+| 巢狀元組、旗標寫入與暫存器轉換 | 1 | 535 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6397,3 +6398,9 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 ### 共用政策列舉的無資料分支
 
 核對 `PassPolicy::Required` 實際對應的單元變體後，產生 `PassPolicy.Required` 與使用同一成員的選擇器，必要政策不讀取開關覆寫。在 59 個 MIR pass 實作中，既有結構辨識接受 33 個，能翻譯的政策從其中 19 個增加到 31 個。共用片段相似度 60.10%。兩個目標重新翻譯後仍為 534 份，沒有把單獨翻出的政策當作整檔。
+
+### 巢狀元組比對與暫存器轉換
+
+以真實元組型別和變體查證忽略欄位及多個候選，保留 `checked_mul` 的失敗分支、旗標的原地更新和 `From` 的轉換選擇。移動所有權後再讀取會被拒絕。直接讀取未知形狀的元組下標讓合併入口出現 2 個 causes，改以解構參數和固定數量的候選比對，不在每次比對建立陣列。共用資料布局另從原始欄位提供 `endian`。
+
+`rustc_target/src/callconv/sparc.rs` 相似度 63.69%，共用片段最低 60.16%，兩個目標設定各 535 份通過，建置失敗和 causes 均為 0。這是呼叫慣例演算法與輸入提供者的測試，尚未在 SPARC 硬體執行目標機器碼。

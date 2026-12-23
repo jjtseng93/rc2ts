@@ -1355,9 +1355,6 @@
       "type:rustc_abi::Niche": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
-      "type:rustc_abi::PointeeInfo": [
-        "./rustc_abi/src/lib.types.d.ts"
-      ],
       "type:rustc_abi::Primitive::@tuple": [
         "./rustc_abi/src/lib.Primitive.tuple.d.ts"
       ],
@@ -2527,7 +2524,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2538,7 +2534,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2549,7 +2544,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2560,7 +2554,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2571,7 +2564,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2582,7 +2574,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2593,7 +2584,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2604,7 +2594,16 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
+        "type:rustc_abi::Variants",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
+        "type:rustc_hashes::Hash64"
+      ],
+      "./rustc_target/src/callconv/sparc.ts": [
+        "type:rustc_abi::BackendLaneCount",
+        "type:rustc_abi::FieldsShape",
+        "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2615,7 +2614,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -2626,7 +2624,6 @@
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
-        "type:rustc_abi::PointeeInfo",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -4314,13 +4311,6 @@
           "local": "VariantIdx"
         },
         {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
-        },
-        {
           "module": "types/rustc_abi/wrapping_range",
           "pkg": "compiler",
           "source": "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4377,13 +4367,6 @@
           "source": "type:rustc_abi::layout::VariantIdx",
           "name": "VariantIdx",
           "local": "VariantIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
         },
         {
           "module": "types/rustc_abi/wrapping_range",
@@ -4444,13 +4427,6 @@
           "local": "VariantIdx"
         },
         {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
-        },
-        {
           "module": "types/rustc_abi/wrapping_range",
           "pkg": "compiler",
           "source": "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4507,13 +4483,6 @@
           "source": "type:rustc_abi::layout::VariantIdx",
           "name": "VariantIdx",
           "local": "VariantIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
         },
         {
           "module": "types/rustc_abi/wrapping_range",
@@ -4574,13 +4543,6 @@
           "local": "VariantIdx"
         },
         {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
-        },
-        {
           "module": "types/rustc_abi/wrapping_range",
           "pkg": "compiler",
           "source": "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4637,13 +4599,6 @@
           "source": "type:rustc_abi::layout::VariantIdx",
           "name": "VariantIdx",
           "local": "VariantIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
         },
         {
           "module": "types/rustc_abi/wrapping_range",
@@ -4704,13 +4659,6 @@
           "local": "VariantIdx"
         },
         {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
-        },
-        {
           "module": "types/rustc_abi/wrapping_range",
           "pkg": "compiler",
           "source": "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4769,11 +4717,62 @@
           "local": "VariantIdx"
         },
         {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::FieldsShape",
+          "name": "FieldsShape",
+          "local": "FieldsShape"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Variants",
+          "name": "Variants",
+          "local": "Variants"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Niche",
+          "name": "Niche",
+          "local": "Niche"
+        },
+        {
+          "module": "types/rustc_hashes",
+          "pkg": "compiler",
+          "source": "type:rustc_hashes::Hash64",
+          "name": "Hash64",
+          "local": "Hash64"
+        }
+      ],
+      "./rustc_target/src/callconv/sparc.ts": [
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
         },
         {
           "module": "types/rustc_abi/wrapping_range",
@@ -4834,13 +4833,6 @@
           "local": "VariantIdx"
         },
         {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
-        },
-        {
           "module": "types/rustc_abi/wrapping_range",
           "pkg": "compiler",
           "source": "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4897,13 +4889,6 @@
           "source": "type:rustc_abi::layout::VariantIdx",
           "name": "VariantIdx",
           "local": "VariantIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::PointeeInfo",
-          "name": "PointeeInfo",
-          "local": "PointeeInfo"
         },
         {
           "module": "types/rustc_abi/wrapping_range",
@@ -5389,6 +5374,13 @@
         "@/rustc_target/callconv"
       ],
       "./rustc_target/src/callconv/nvptx64.ts": [
+        "@/rustc_abi",
+        "@/rustc_abi/Reg",
+        "@/rustc_abi/canon_abi",
+        "@/rustc_abi/layout/ty",
+        "@/rustc_target/callconv"
+      ],
+      "./rustc_target/src/callconv/sparc.ts": [
         "@/rustc_abi",
         "@/rustc_abi/Reg",
         "@/rustc_abi/canon_abi",
@@ -7882,6 +7874,7 @@
       "./rustc_target/src/callconv/m68k.ts",
       "./rustc_target/src/callconv/msp430.ts",
       "./rustc_target/src/callconv/nvptx64.ts",
+      "./rustc_target/src/callconv/sparc.ts",
       "./rustc_target/src/callconv/x86_win64.ts",
       "./rustc_target/src/callconv/xtensa.ts",
       "./rustc_target/src/spec/base/aix.ts",

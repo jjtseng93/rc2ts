@@ -5,6 +5,7 @@ import {ty,type Type} from "./receiver-types";
 import {parts,type Row} from "./item-syntax";
 import {groupEnd} from "./rust";
 import {stringToken} from "./record-code";
+import {product as scalarProduct} from "./payload-operators";
 
 function imported(c:Calls,name:string){
   if(c.locals.has(name)||c.functions.has(name)||c.state?.constants.has(name))
@@ -20,13 +21,15 @@ function arithmetic(c:Calls,expr:string){
 export function wordOperation(c:Calls,row:Row,expected?:Type){
   let sum=-1,product=-1;
   for(let i=0;i<row.length;i++){
-    if(["(","["].includes(row[i])){i=groupEnd(row,i)-1;continue;}
+    if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
     if(!i||["+","-","*","/","%"].includes(row[i-1]))continue;
     if(row[i]==="+"||row[i]==="-")sum=i;
     if(["*","/","%"].includes(row[i]))product=i;
   }
   const op=sum<0?product:sum;
   if(op<0)return;
+  const custom=scalarProduct(c,row,op,expected);
+  if(custom)return custom;
   const a=c.expr(row.slice(0,op),expected);
   c.match(a.type,ty("u64"));
   const b=c.expr(row.slice(op+1),a.type);
@@ -51,6 +54,11 @@ export function wordMethod(c:Calls,row:Row){
 }
 export function assignLocal(c:Calls,row:Row){
   const local=c.locals.get(row[0]),compound=["+","-"].includes(row[1]);
+  if(local?.owned&&local.mutable&&!local.moved&&row[1]==="="&&row[3]==="::"){
+    const value=c.expr(row.slice(2),local.type);
+    c.match(value.type,local.type);
+    return local.text+" = "+value.text+";";
+  }
   if(!local?.mutable||local.type.binding||!["bool","u64"].includes(local.type.name)||
      row[1+Number(compound)]!=="="||compound&&local.type.name!=="u64")
     throw SyntaxError("invalid local assignment "+row[0]);

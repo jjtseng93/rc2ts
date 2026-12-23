@@ -34,17 +34,30 @@ export interface ArgExtension {
 }
 
 export type ArgAttribute = readonly [u16];
-export const ArgAttribute = { default(): ArgAttribute { return [0]; } };
+export const ArgAttribute = {
+    default(): ArgAttribute { return [0]; },
+    CapturesNone: [0b111],
+    CapturesAddress: [0b110],
+    CapturesReadOnly: [0b100],
+    NoAlias: [1 << 3],
+    NonNull: [1 << 4],
+    ReadOnly: [1 << 5],
+    InReg: [1 << 6],
+    NoUndef: [1 << 7],
+    Writable: [1 << 8],
+    NoFree: [1 << 9],
+} as const;
 export interface ArgAttributes {
     regular: ArgAttribute;
     arg_ext: Option<ArgExtension>;
     pointee_size: Size;
     pointee_align: Option<Align>;
+    set(attr: ArgAttribute): ArgAttributes;
 }
 
 export const ArgAttributes = {
     new(): ArgAttributes {
-        return { regular: ArgAttribute.default(), arg_ext: null, pointee_size: Size.ZERO, pointee_align: null };
+        return { regular: ArgAttribute.default(), arg_ext: null, pointee_size: Size.ZERO, pointee_align: null, set(attr: ArgAttribute): ArgAttributes { this.regular = [this.regular[0] | attr[0]]; return this; } };
     },
 };
 
@@ -75,11 +88,19 @@ export interface CastTarget {
 }
 
 export const CastTarget = {
+    fromReg(unit: Reg): CastTarget {
+        return CastTarget.from(Uniform.from(unit));
+    },
     from(uniform: Uniform): CastTarget {
         return CastTarget.prefixed(new ArrayVec<Reg, 8>(8), uniform);
     },
     prefixed(prefix: ArrayVec<Reg, 8>, rest: Uniform): CastTarget {
         return { prefix, rest_offset: null, rest, attrs: ArgAttributes.new(), pass_via_x87_floating_point_stack: false };
+    },
+    pair(a: Reg, b: Reg): CastTarget {
+        let prefix = new ArrayVec<Reg, 8>(8);
+        prefix.push(a);
+        return CastTarget.prefixed(prefix, Uniform.from(b));
     },
 };
 

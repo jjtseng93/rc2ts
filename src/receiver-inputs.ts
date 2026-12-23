@@ -1,7 +1,7 @@
 // Public operations supplied by the caller. A method signature is a type
 // projection, never a generated implementation of the provider's body.
 import {parametersAt,parts,type Row} from "./item-syntax";
-import {pathAt,recordFields,typeName} from "./record-fields";
+import {pathAt,recordFields,typeName,structure} from "./record-fields";
 import {type RecordBinding,type RecordScope} from "./record-index";
 import {visibility} from "./use";
 import {groupEnd,identifierToken} from "./rust";
@@ -113,10 +113,16 @@ function publicScalarTuple(t:Type){
 function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
   const self=fn.result.length===1&&fn.result[0]==="Self"&&fn.receiver==="value"&&
     fn.generics.length===1&&fn.params.length===2;
-  if(!fn.receiver||!fn.body||!self&&(fn.params.length>1||
+  const optional=fn.receiver==="shared"&&fn.generics.length===1&&fn.params.length===1&&
+    fn.result.length===4&&fn.result[0]==="Option"&&fn.result[1]==="<"&&fn.result[3]===">";
+  if(!fn.receiver||!fn.body||!self&&!optional&&(fn.params.length>1||
       fn.result.length&&(fn.result.length!==1||!scalar(fn.result[0]))))return;
   const vars=bind(fn.generics,undefined,locals);
   const result=self?ty(b.name,formals(b).params.map(p=>vars.get(region(p))!),b):resolve(b.owner,fn.result,vars);
+  if(optional){
+    const item=result.args[0]?.binding;
+    if(result.binding||!item||item.kind!=="enum"||!item.owner.local||decl(item).vis!=="pub"||formals(item).params.length)return;
+  }
   const params=fn.params.map(p=>resolve(b.owner,p.type,vars));
   const bounds=constraints(b.owner,fn.predicates,vars);
   if(fn.generics.length){
@@ -223,6 +229,25 @@ export function boundOperations(b:RecordBinding,shapes:Map<string,Input>){
   }
   if(!items.length)throw SyntaxError("no verified receiver operations on "+b.name);
   return {params,items};
+}
+
+// Include public records returned by a bound through Option. Reject a
+// partial shape if a private field or an unprojected dependency is needed.
+export function optionalRecord(t:Type,roots:ReadonlyMap<string,RecordBinding>):Input|undefined{
+  const b=t.name==="Option"&&!t.binding&&t.args[0]?.binding;
+  if(!b||b.kind!=="struct"||!b.owner.local||roots.has(id(b))||formals(b).params.length)return;
+  const d=decl(b),items=structure(d);
+  if(d.vis!=="pub"||!items?.size)return;
+  const fields:Input["fields"]=new Map();
+  for(const [name,f] of items){
+    if(f.vis!=="pub"||f.initial)return;
+    const type=resolve(b.owner,f.type,new Map());
+    const inner=type.name==="Option"&&!type.binding?type.args[0]:type,record=inner.binding;
+    if(inner.borrow||inner.args.length||(!record?!scalar(inner.name):
+       record.owner!==b.owner||!roots.has(id(record))&&record.kind!=="enum"))return;
+    fields.set(name,{type,row:["pub",name,":",...f.type]});
+  }
+  return {b,fields,params:[],ops:new Map(),fieldsOnly:true,inherited:false};
 }
 
 // A read may require several shared auto-dereferences. Never continue

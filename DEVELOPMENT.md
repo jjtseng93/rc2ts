@@ -1486,3 +1486,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 必要與可選的 MIR 政策
 
 `bun test tests/records-passes.test.ts` 比對必要政策略過覆寫、可選政策的查詢次序和相同來源以不同順序載入的結果。變體和建構方法須為不同的名稱。共用投影與既有兩個呼叫端各自檢查 Native AOT。
+
+### 暫存器組合、位元旗標與欄位布局
+
+`tests/payload-tuples.test.ts` 比對 773 組 SPARC 相關輸入，包括多種暫存器、失敗的乘法、旗標和所有權移動。`tests/payload-combined-aot.ts` 以同一個資料布局提供者執行 12 種呼叫慣例，比對 352 組 JIT 與 Native AOT 輸出。測試用資料布局也需提供符合原始宣告的 `endian` 成員。

@@ -4,11 +4,12 @@ import {parts,type Row} from "./item-syntax";
 import {conditional,ifEnd,scalarAccess,statementEnd,writeScalar} from "./receiver-control";
 import type {ReceiverState} from "./receiver-state";
 import {contextValue,optionComparable} from "./payload-context";
-import {tuplePredicate} from "./payload-pattern";
+import {tupleCheck,tuplePredicate,variantBinding} from "./payload-pattern";
 import {diverging,matchValue,receiverMatch} from "./payload-receiver";
 import {vectorBinding,vectorPush} from "./payload-vectors";
 import {assignLocal,wordMethod,wordOperation,receiverAssert} from "./payload-arithmetic";
 import {receiverValue} from "./payload-values";
+import {flagUpdate} from "./payload-flags";
 import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
@@ -18,7 +19,7 @@ import {fieldAt,id,type Operation} from "./receiver-inputs";
 import {type Bound,type Signature,type ReceiverGraph} from "./receiver-contract";
 
 export type FunctionPlan=Signature&{vars:Scope;bounds:Bound;associated?:boolean};
-type Value={text:string;type:Type;place?:string;member?:boolean;exact?:boolean;mutable?:boolean;storage?:string};
+type Value={text:string;type:Type;place?:string;member?:boolean;exact?:boolean;mutable?:boolean;storage?:string;owned?:boolean;moved?:boolean};
 const plain=(t:Type):Type=>({...t,borrow:undefined});
 
 function infer(actual:Type,expected:Type,vars:Scope,slots:Scope){
@@ -38,7 +39,7 @@ function infer(actual:Type,expected:Type,vars:Scope,slots:Scope){
 
 function split(row:Row,keys:string[]){
   for(let i=0;i<row.length;i++){
-    if(row[i]==="("){i=groupEnd(row,i)-1;continue;}
+    if(["(","[","{"].includes(row[i])){i=groupEnd(row,i)-1;continue;}
     if(keys.includes(row[i]))return i;
   }
   return -1;
@@ -87,6 +88,7 @@ export class Calls{
       if(value.place)hold(value,expected.borrow==="mut");
       if(!expected.borrow&&value.type.borrow)throw SyntaxError("expected a value");
       infer(value.type,expected,vars,slots);
+      if(value.owned&&!expected.borrow)value.moved=true;
       return value.text;
     });
     if("into" in op&&op.into){
@@ -112,7 +114,7 @@ export class Calls{
   }
   access(row:Row):Value{
     let v=this.locals.get(row[0]);
-    if(!v)throw SyntaxError("unknown argument "+row[0]);
+    if(!v||v.moved)throw SyntaxError("missing or moved argument "+row[0]);
     for(let i=1;i<row.length;){
       if(row[i++]!=="."||!v.type.binding)throw SyntaxError("invalid record access "+row.join(""));
       const key=row[i++],call=row[i]==="(";
@@ -158,9 +160,13 @@ export class Calls{
       if(i<0)continue;
       const pair=(row[i]===">"||row[i]==="<")&&row[i+1]==="=";
       const operator=pair?row[i]+"=":row[i];
-      const a=this.expr(row.slice(0,i)),b=this.expr(row.slice(i+1+Number(pair)),a.type);
-      const choice=row.slice(i+1+Number(pair)),owner=a.type.binding;
+      const a=this.expr(row.slice(0,i)),choice=row.slice(i+1+Number(pair)),owner=a.type.binding;
       const info=owner&&this.graph.factories.enums.tables.get(id(owner)),unit=info?.cases.get(choice[2]);
+      if(["==","!="].includes(operator)&&info?.mode==="tuple"&&choice[1]==="::"&&choice[3]==="("&&groupEnd(choice,3)===choice.length){
+        const test=tupleCheck(this,a,choice,true);
+        return operator==="=="?test:{...test,text:"!"+test.text};
+      }
+      const b=this.expr(choice,a.type);
       const singleton=owner&&choice.length===3&&choice[1]==="::"&&info?.mode==="ordinal"&&
         unit&&!unit.fields&&!unit.tuple&&owner.owner.prelude("PartialEq")&&decl(owner).attrs.some(r=>r[0]==="derive"&&
           parts(r.slice(2,-1)).some(path=>path.length===1&&path[0]==="PartialEq"));
@@ -218,12 +224,15 @@ export class Calls{
       if(!ctor||!b||this.locals.has(row[0])||args.length!==ctor.params.length)
         throw SyntaxError("unsupported receiver factory "+row.slice(0,3).join(""));
       const target=this.graph.text(this.graph.caller,ty(row[0],[],b));
+      let member=row[2];
       const values=args.map((arg,i)=>{
         const value=this.expr(arg,ctor.params[i]);
-        this.match(value.type,ctor.params[i]);
+        const conversion=model?.conversion;
+        if(member==="from"&&args.length===1&&conversion&&equal(value.type,conversion.type))member=conversion.alias;
+        else this.match(value.type,ctor.params[i]);
         return value.text;
       });
-      return {text:target+"."+row[2]+"("+values.join(", ")+")",type:ctor.result};
+      return {text:target+"."+member+"("+values.join(", ")+")",type:ctor.result};
     }
     const fn=this.functions.get(row[0]);
     if(fn&&row[1]==="("&&groupEnd(row,1)===row.length)return this.call(row.slice(2,-1),fn);
@@ -234,12 +243,12 @@ export class Calls{
     const start=row.indexOf("{",i+1),comments:Row=[];
     if(start<0)throw SyntaxError("expected if body");
     for(let j=i;j<=start;j++)comments.push(...docs.get(offset+j)??[]);
-    const binding=row[i+1]==="let"?this.optionBinding(row.slice(i+2,start)):undefined;
+    const binding=row[i+1]==="let"?this.letBinding(row.slice(i+2,start)):undefined;
     const condition=binding?.test??this.expr(row.slice(i+1,start));
     this.match(condition.type,ty("bool"));
     let end=groupEnd(row,start);
     let text="if ("+condition.text+") "+this.block(row.slice(start+1,end-1),docs,offset+start+1,tail);
-    if(binding)this.locals.delete(binding.name);
+    if(binding?.name)this.locals.delete(binding.name);
     if(tail&&row[end]!=="else")throw SyntaxError("missing returning else");
     if(row[end]==="else"){
       comments.push(...docs.get(end+offset)??[]);
@@ -256,11 +265,23 @@ export class Calls{
         end=close;
       }
     }
-    if(binding){
+    if(binding?.init){
       text=binding.init+"\n"+text;
       if(i!==0||end!==row.length)text="{\n"+indent(text)+"\n}";
     }
     return {text,end,comments};
+  }
+  letBinding(row:Row){
+    const eq=split(row,["="]),and=split(row,["&&"]);
+    if(eq<1||and>=0&&and<eq||split(row,["||"])>=0)throw SyntaxError("invalid let chain");
+    const head=and<0?row:row.slice(0,and);
+    const binding=row[0]==="Some"?this.optionBinding(head):variantBinding(this,head.slice(0,eq),head.slice(eq+1));
+    if(and>=0){
+      const guard=this.expr(row.slice(and+1));
+      this.match(guard.type,ty("bool"));
+      binding.test.text+=" && ("+guard.text+")";
+    }
+    return binding;
   }
   optionBinding(row:Row){
     if(row[0]!=="Some"||row[1]!=="("||row[3]!==")"||row[4]!=="="||!this.graph.ctx.scope.prelude("Some"))
@@ -292,6 +313,7 @@ export class Calls{
         if(returning)tail=false;
         result.push(...comments,text);
         i=end;
+        if(row[i]===";"){emit(i);i++;}
       }else{
         const end=statementEnd(row,i);
         if(end<0){
@@ -310,15 +332,17 @@ export class Calls{
           const vector=mutable?vectorBinding(this,row,name,at+2,end):undefined;
           const value:Value=vector??this.expr(row.slice(at+2,end));
           const type=plain(value.type);
-          if(mutable&&!vector&&(type.binding||!["bool","u64"].includes(type.name)))
+          const model=type.binding&&this.graph.factories.models.get(id(type.binding));
+          const owned=!!(mutable&&model&&!value.type.borrow&&row[at+3]==="::"&&model.constructors.has(row[at+4]));
+          if(mutable&&!vector&&!owned&&(type.binding||!["bool","u64"].includes(type.name)))
             throw SyntaxError("unsupported mutable binding "+name);
-          if(!vector&&(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[at+3]!==".")))
+          if(!vector&&!owned&&(!this.copy(plain(value.type))||value.type.borrow&&(!value.place||row[at+3]!==".")))
             throw SyntaxError("uncopyable field "+name);
           const cell=mutable&&!vector&&row.some((v,k)=>k>end&&v===name&&row[k-1]==="mut"&&row[k-2]==="&");
           if(cell&&(!this.state||type.name!=="u64"||this.locals.has("MutU64")||name==="MutU64"))
             throw SyntaxError("unsupported local borrow "+name);
           const storage=cell?name:undefined;
-          this.locals.set(name,{text:cell?name+".v":name,type,mutable,storage,place:storage});
+          this.locals.set(name,{text:cell?name+".v":name,type,mutable,storage,owned,place:storage});
           bound.push(name);
           const initializer=cell?this.state!.cell(type,value.text):value.text;
           result.push("let "+name+" = "+initializer+";");
@@ -336,7 +360,7 @@ export class Calls{
         else if(["=","+","-"].includes(row[i+1]))result.push(assignLocal(this,row.slice(i,end)));
         else{
           const panic=diverging(this,row.slice(i,end));
-          const value=panic?{text:panic,type:ty("()")}:receiverAssert(this,row.slice(i,end))??this.expr(row.slice(i,end));
+          const value=panic?{text:panic,type:ty("()")}:receiverAssert(this,row.slice(i,end))??flagUpdate(this,row.slice(i,end))??this.expr(row.slice(i,end));
           const effect=this.functions.get(row[i])?.params.some(p=>p.borrow==="mut");
           if(!effect||row[i+1]!=="("||groupEnd(row,i+1)!==end)this.match(value.type,ty("()"));
           result.push(value.text+";");

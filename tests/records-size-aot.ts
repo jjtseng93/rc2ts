@@ -1,7 +1,8 @@
-import {Align, Integer, Size, type TargetDataLayout} from "../output/rustc_abi/src/lib.receivers";
+import {Align, Endian, Integer, Size, type TargetDataLayout} from "../output/rustc_abi/src/lib.receivers";
 
 const log:string[]=[];
 const layout:TargetDataLayout={
+  endian:Endian.Little,
   i16_align:Align.ONE,i32_align:Align.FOUR,i64_align:Align.EIGHT,i128_align:Align.EIGHT,
   f16_align:Align.ONE,f32_align:Align.FOUR,f64_align:Align.EIGHT,x87_f80_align:Align.EIGHT,f128_align:Align.EIGHT,
   default_address_space:[0],instruction_address_space:[0],c_enum_min_size:Integer.I32,

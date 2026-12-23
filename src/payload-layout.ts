@@ -27,7 +27,9 @@ function checkedExports(g:ReceiverGraph,p:Portion,aliases:Map<string,Forward>){
     const b=t.binding;
     if(!b||b.owner===p.scope||!["trait","enum","struct"].includes(b.kind)||!b.owner.id.startsWith(p.scope.id+"::"))continue;
     const item=p.scope.find([b.name]);
-    if(!item||id(item)!==id(b)||p.imports.has(b.name))continue;
+    if(!item||id(item)!==id(b))continue;
+    const local=p.imports.get(b.name);
+    if(local&&id(local.binding)!==id(b))throw SyntaxError("conflicting re-export "+b.name);
     const {order}=projectionUses(p.scope,new Map([[b.name,{id:b.name,value:false}]]),use=>use.vis==="pub");
     if(order.length!==1)continue;
     if(b.kind==="enum"&&b.owner.local&&copied(b)&&!g.roots.has(id(b))&&!formals(b).params.length){
@@ -65,19 +67,27 @@ export function payloadLayouts(g:ReceiverGraph){
     }
     return variantTypes(b.name,"Cases",cases,text).join("\n");
   }
-  function fieldInput(b:RecordBinding,p:Portion){
+  function fieldInput(b:RecordBinding,p:Portion,returned=false){
     if(b.owner!==p.scope||!copied(b)||formals(b).params.length)throw SyntaxError("unsupported enum payload "+b.name);
     if(g.roots.has(id(b)))return;
     const cases=payloadCases(b),ops:Input["ops"]=new Map();
     g.roots.set(id(b),b);
-    const rs=[decl(b).row.join(" ")],lines=[render(p,b,cases).slice(0,-1)+" & {"];
+    const rs=[decl(b).row.join(" ")],lines:Row=[];
+    const shape=render(p,b,cases);
+    if(returned){
+      if([...cases.values()].some(c=>!c.tuple||c.name===b.name))throw SyntaxError("unsupported returned input variant");
+      tables.set(id(b),cases);
+      const constants=[...cases.keys()].map(k=>memberName(k)+": "+JSON.stringify(k));
+      lines.push("export const "+b.name+" = { "+constants.join(", ")+" } as const;");
+      lines.push(shape.slice(0,-2)+", typeof "+b.name+"> & {");
+    }else lines.push(shape.slice(0,-1)+" & {");
     for(const {row,open,trait} of implementations(b)){
       if(trait.length)continue;
       for(const item of members(row,open)){
         if(item.vis!=="pub"||item.attrs.some(a=>!metadataAttribute(a)))continue;
         let fn;
         try{fn=method(item);}catch{continue;}
-        if(!fn?.body||fn.receiver!=="shared"||fn.generics.length||fn.predicates.length||
+        if(!fn?.body||fn.receiver!=="shared"&&!(returned&&fn.receiver==="value")||fn.generics.length||fn.predicates.length||
             fn.params.length||fn.result.length!==1||fn.result[0]==="Self")continue;
         const result=resolve(b.owner,fn.result,new Map());
         if(result.binding?!g.roots.has(id(result.binding)):!scalar(result.name))continue;
@@ -92,6 +102,10 @@ export function payloadLayouts(g:ReceiverGraph){
     p.add(b,rs.join("\n"),[...lines,"};"].join("\n"));
   }
   for(const input of g.inputs.shapes.values())for(const {type} of input.fields.values()){
+    if(input.fieldsOnly&&type.name==="Option"&&!type.binding&&type.args[0]?.binding?.kind==="enum"){
+      const item=type.args[0].binding;
+      if(!g.roots.has(id(item)))g.factories.enums.add(item);
+    }
     const b=type.binding;
     if(!b||b.kind!=="enum"||!b.owner.local||type.args.length||g.roots.has(id(b))||
        b.owner!==input.b.owner)continue;
@@ -120,6 +134,13 @@ export function payloadLayouts(g:ReceiverGraph){
     const lines=["export type "+name+" = Cases<{",...fields,"}, typeof "+b.name+key+">;",
                  "export enum "+b.name+" {",...values,"}"];
     p.add(b,row.join(" "),lines.join("\n"));
+  }
+  for(const input of g.inputs.shapes.values())for(const {result} of input.ops.values()){
+    const b=result.name==="Option"&&!result.binding&&result.args[0]?.binding;
+    if(!b||b.kind!=="enum"||!b.owner.local||g.roots.has(id(b)))continue;
+    const variants=payloadCases(b);
+    if([...variants.values()].every(v=>!v.tuple&&!v.fields))g.factories.enums.add(b);
+    else fieldInput(b,g.section(b.owner),true);
   }
   for(const p of g.sections.values())checkedExports(g,p,aliases);
   return {tables,inputs,aliases,keyed};

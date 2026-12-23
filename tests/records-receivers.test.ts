@@ -3,6 +3,7 @@ import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,relative} from "node:path";
 import {moduleIndex} from "../src/modules";
+import {flagIndex} from "./payload-flag-rules";
 import {generatedImports} from "../src/declaration-imports";
 import {ReceiverGraph,contract} from "../src/receiver-contract";
 import {receiverModule} from "../src/receiver-module";
@@ -12,7 +13,7 @@ import {translate} from "../src/translate";
 import {buildProbe} from "./native-audit";
 
 const root=join(import.meta.dir,".."),src=join(root,"compiler"),out=join(root,"output");
-const modules=moduleIndex(src,out);
+const modules=flagIndex(src,out);
 const read=(path:string)=>readFileSync(path,"utf8");
 function input(name:string){
   const file=join(src,"rustc_target/src/callconv",name+".rs"),dest=modules.target(file);

@@ -5,7 +5,6 @@ export type { BackendLaneCount } from "type:rustc_abi::BackendLaneCount";
 export type { FieldIdx } from "type:rustc_abi::layout::FieldIdx";
 export type { FieldsShape } from "type:rustc_abi::FieldsShape";
 export type { Niche } from "type:rustc_abi::Niche";
-export type { PointeeInfo } from "type:rustc_abi::PointeeInfo";
 export type { Reg } from "type:rustc_abi::callconv::reg::Reg";
 export type { Scalar } from "type:rustc_abi::Scalar";
 export type { Size } from "type:rustc_abi::Size";

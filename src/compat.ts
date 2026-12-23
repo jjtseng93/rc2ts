@@ -854,6 +854,13 @@ export class MutU64 {
   is_multiple_of(rhs:u64){return u64.is_multiple_of(this.#value,rhs);}
 }
 
+// Compare the first slot against numeric unit cases without allocating
+// a list per match or indexing an array of unknown native shape.
+export function tupleIs<T extends number>([head]:readonly [T,...unknown[]],
+    a:NoInfer<T>,b?:NoInfer<T>,c?:NoInfer<T>,d?:NoInfer<T>){
+  return head===a||head===b||head===c||head===d;
+}
+
 // The public signature pairs each tag with its own numeric first field.
 // Fixed arguments and destructuring keep the native path allocation-free.
 type TuplePattern<V>=V extends readonly [infer K extends string,infer A extends number,...unknown[]]?[K,A]:never;

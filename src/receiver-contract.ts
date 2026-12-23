@@ -7,16 +7,18 @@ import {collectFactories} from "./receiver-into";
 import {provider,providerItems} from "./receiver-provider";
 import {scalarClasses} from "./receiver-scalar";
 import {metadataAttribute} from "./item-attributes";
+import {scalarOperators,type Operators} from "./payload-operators";
 import {groupEnd} from "./rust";
 import {type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
-import {memberName} from "./record-fields";
+import {memberName,structure,variants} from "./record-fields";
+import {copied} from "./receiver-enum";
 import {type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
 import {indent,type Imports} from "./record-code";
 import {projectionUses} from "./record-projection";
 import {checkSimilarity} from "./similarity";
 import {tsName} from "./rust";
-import {boundOperations,id,inputShapes,outerInputs,implementations,operations,type Input,type Operation} from "./receiver-inputs";
+import {boundOperations,id,inputShapes,outerInputs,implementations,operations,optionalRecord,type Input,type Operation} from "./receiver-inputs";
 import {scalar,bind,constraints,decl,equal,formals,members,method,region,render,resolve,ty,types,wherePredicates,
   type Method,type Scope,type Type} from "./receiver-types";
 
@@ -106,18 +108,19 @@ export class Portion{
       if(!spec)continue;
       const prefix=this.valueExports.has(name)?"export ":"export type ";
       const key=prefix+spec;
-      const group=forwards.get(key)??{spec,prefix,names:[]};
+      const local=this.imports.get(name)?.spec===spec;
+      const group=forwards.get(key+Number(local))??{spec:local?"":spec,prefix,names:[]};
       group.names.push(name);
-      forwards.set(key,group);
+      forwards.set(key+Number(local),group);
     }
     for(const {spec,prefix,names} of forwards.values())
-      lines.push(prefix+"{ "+names.join(", ")+" } from "+JSON.stringify(spec)+";");
+      lines.push(prefix+"{ "+names.join(", ")+" }"+(spec?" from "+JSON.stringify(spec):"")+";");
     if(this.forward.size)lines.push("export { "+[...this.forward].join(", ")+" };");
     return lines;
   }
   output(){
     const imports:Imports=new Map([...this.imports].map(([k,v])=>[k,{id:v.binding.name,value:false}]));
-    for(const name of [...this.compat,...this.typeExports.keys()])imports.set(name,{id:name,value:false});
+    for(const name of [...this.compat,...this.typeExports.keys(),...this.nativeUses.keys()])imports.set(name,{id:name,value:false});
     const {lines,order}=projectionUses(this.scope,imports);
     if([...this.imports.keys()].some(name=>!order.includes(name)&&this.imports.get(name)!.binding.owner!==this.scope))throw SyntaxError("missing projected import");
     const body=[...this.scope.source().items.keys()].flatMap(key=>this.items.get(key)??[]);
@@ -131,6 +134,7 @@ export class ReceiverGraph{
   inputs=inputShapes();
   roots=new Map<string,RecordBinding>();
   constants=new Map<string,Set<string>>();
+  operators=new Map<string,Operators>();
   fieldInputs=new Map<string,Input>();
   sections=new Map<RecordScope,Portion>();
   caller:Portion;
@@ -167,6 +171,15 @@ export class ReceiverGraph{
         if(p.items.has(context.trait.name))continue;
         const known=new Map<string,unknown>(group);
         for(const name of p.items.keys())known.set(name,true);
+        for(const f of structure(decl(context.record))?.values()??[]){
+          if(f.vis!=="pub"||f.initial||f.type.length!==1||known.has(f.type[0]))continue;
+          const item=owner.find(f.type);
+          if(!item||item.owner!==owner||item.kind!=="enum"||decl(item).vis!=="pub"||!copied(item))continue;
+          const {params,end}=formals(item);
+          if(params.length||[...variants(decl(item).row.slice(end+1,-1)).values()].some(v=>v.fields||v.tuple))continue;
+          this.factories.enums.add(item);
+          known.set(item.name,true);
+        }
         const full=provider(owner,context.trait.name,known);
         for(const item of providerItems(full,name=>{p.compat.add(name);return name;})){
           this.roots.set(id(item.b),item.b);
@@ -226,9 +239,13 @@ export class ReceiverGraph{
       return t.name+types(t.args.map(a=>this.text(part,a)));
     }
     return render(t,(b,name)=>{
-      if(!discriminant&&this.payloads?.tables.has(id(b))){
+      if(!discriminant&&this.payloads?.tables.has(id(b))&&!this.payloads.inputs.has(id(b))){
         if(part.scope!==b.owner)throw SyntaxError("unexpected external payload type "+name);
         return b.name+"Data";
+      }
+      if(b.flags&&this.constants.has(id(b))){
+        if(part===this.base)return b.name;
+        return part.request(b,name,part===this.caller?this.ctx.relative(this.base.scope,this.base.key,this.directory()):this.base.spec);
       }
       const via=part===this.caller&&this.payloads?.aliases.get(id(b));
       if(via)return part.request(b,name,via.spec);
@@ -262,11 +279,18 @@ export class ReceiverGraph{
       named.unshift("this: "+self.b.name+types(args));
     }
     const generics=op.into?[region(fn.generics[0])+" extends "+op.into.map(text).join(" | ")]:fn.generics.map(region);
-    return memberName(fn.name)+types(generics)+"("+named.join(", ")+"): "+text(op.result)+";";
+    const result=self&&fn.result.join("")==="Self"?"this":text(op.result);
+    return memberName(fn.name)+types(generics)+"("+named.join(", ")+"): "+result+";";
   }
   projectBound(b:RecordBinding){
     const part=this.section(b.owner);
     const {row}=decl(b),{params,items}=boundOperations(b,this.inputs.shapes);
+    for(const op of items){
+      const record=optionalRecord(op.result,this.roots);
+      if(!record)continue;
+      this.roots.set(id(record.b),record.b);
+      this.inputs.shapes.set(id(record.b),record);
+    }
     const rs=row.slice(0,row.indexOf("{")+1).join(" ")+items.map(v=>v.fn.signature).join("\n")+"}";
     const ts=["export interface "+b.name+types(params.map(region))+" {",
       ...items.map(v=>indent(this.operation(part,v))),"}"].join("\n");
@@ -292,6 +316,7 @@ export class ReceiverGraph{
           for(const [def,item] of checked.errors)p.add(def,item.source,item.ts);
         }
         for(const name of body.imports)p.compat.add(name);
+        this.operators.set(id(b),scalarOperators(p,b,body.methods,body));
         p.add(b,body.rs,body.ts);
         return;
       }

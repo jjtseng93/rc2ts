@@ -3,6 +3,7 @@ import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {moduleIndex} from "../src/modules";
+import {flagIndex} from "./payload-flag-rules";
 import {ReceiverGraph,contract} from "../src/receiver-contract";
 import {receiverModule} from "../src/receiver-module";
 import {rustTokens} from "../src/rust";
@@ -14,7 +15,7 @@ import {Float,Integer,Primitive,Signedness,Size} from "../output/rustc_abi/src/l
 const root=join(import.meta.dir,".."),compiler=join(root,"compiler"),output=join(root,"output");
 const read=(path:string)=>readFileSync(path,"utf8");
 test("a caller keeps the original grouped import and checks every factory signature",()=>{
-  const m=moduleIndex(compiler,output),file=join(compiler,"rustc_target/src/callconv/csky.rs"),dest=m.target(file);
+  const m=flagIndex(compiler,output),file=join(compiler,"rustc_target/src/callconv/csky.rs"),dest=m.target(file);
   const ctx=m.resolver(file,dest,()=>undefined,true).recordIndex!();
   const graph=new ReceiverGraph(ctx,contract(ctx.scope.find(["ComputeCallConv"])!));
   const paths=JSON.parse(read(join(output,"tsconfig.json"))).compilerOptions.paths;

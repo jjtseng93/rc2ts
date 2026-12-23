@@ -5,7 +5,7 @@ import {type PayloadCase} from "./payload-inputs";
 import {pathAt,typeName} from "./record-fields";
 import {valueType} from "./receiver-enum";
 import {id} from "./receiver-inputs";
-import {equal,ty,type Type} from "./receiver-types";
+import {decl,equal,ty,type Type} from "./receiver-types";
 import {groupEnd} from "./rust";
 
 function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number){
@@ -24,6 +24,7 @@ type Local={name:string;type:Type;from:string;mutable?:boolean};
 export class VariantPatterns{
   readonly covered=new Set<string>();
   readonly partial=new Map<string,string>();
+  readonly units=new Map<string,Set<string>>();
   constructor(readonly c:Calls,readonly b:RecordBinding,readonly table:Map<string,PayloadCase>,
               readonly subject:string,readonly tag:string){}
   read(row:Row){
@@ -39,10 +40,39 @@ export class VariantPatterns{
         if(row[i]!=="(")throw SyntaxError("expected tuple pattern");
         const end=groupEnd(row,i),args=parts(row.slice(i+1,end-1));
         const rest=args.length===1&&args[0].join("")==="..";
-        if(!rest&&(args.length!==v.tuple.length||args.some(a=>a.length!==1||args.length>1&&a[0]!=="_")))
+        if(!rest&&(args.length!==v.tuple.length||args.slice(1).some(a=>a.join("")!=="_")))
           throw SyntaxError("unexpected tuple pattern arity");
         const key=args[0][0];
-        if(key!=="_"&&key!==".."){
+        if(args[0].length>1){
+          const type=valueType(this.b,v.tuple[0]),b=type.binding;
+          const unit=b&&this.c.graph.factories.enums.tables.get(id(b));
+          if(!b||unit?.mode!=="unit")throw SyntaxError("expected a unit enum subpattern");
+          const field=this.c.graph.payloads.keyed.has(id(this.b))?variant:"data";
+          const read=this.subject+"."+field;
+          const nested=args[0],tests:Row=[],seen=this.units.get(variant)??new Set<string>();
+          for(let k=0;k<nested.length;){
+            const arm=resolveVariant(this.c,b,nested,k);
+            if(seen.has(arm.variant)||!unit.cases.has(arm.variant))throw SyntaxError("repeated or unknown subpattern");
+            seen.add(arm.variant);
+            tests.push(arm.text);
+            k=arm.end;
+            if(k===nested.length)break;
+            if(nested[k++]!=="|"||k===nested.length)throw SyntaxError("expected a unit alternative");
+          }
+          this.units.set(variant,seen);
+          complete=seen.size===unit.cases.size;
+          const guards:Row=[];
+          if(v.tuple.length>1){
+            const c=this.c;
+            if(c.locals.has("tupleIs")||c.functions.has("tupleIs")||c.state?.constants.has("tupleIs"))
+              throw SyntaxError("shadowed tuple matcher");
+            c.graph.caller.compat.add("tupleIs");
+            for(let i=0;i<tests.length;i+=4)
+              guards.push("tupleIs("+read+", "+tests.slice(i,i+4).join(", ")+")");
+          }else for(const item of tests)guards.push(read+" === "+item);
+          condition+=" && "+(guards.length===1?guards[0]:"("+guards.join(" || ")+")");
+        }else if(key!=="_"&&key!==".."){
+          if(v.tuple.length!==1)throw SyntaxError("unexpected tuple pattern arity");
           if(alternatives.length||end!==row.length||this.c.locals.has(key)||this.c.functions.has(key))
             throw SyntaxError("ambiguous payload binding "+key);
           const type=valueType(this.b,v.tuple[0]);
@@ -111,7 +141,10 @@ export function tuplePredicate(c:Calls,row:Row){
   const args=parts(row.slice(3,-1),true),pattern=args[1];
   if(args.length!==2||pattern[3]!=="("||groupEnd(pattern,3)!==pattern.length)
     throw SyntaxError("expected a single tuple pattern");
-  const value=c.expr(args[0]),b=value.type.binding;
+  return tupleCheck(c,c.expr(args[0]),pattern,false);
+}
+export function tupleCheck(c:Calls,value:{text:string;type:Type},pattern:Row,equality:boolean){
+  const b=value.type.binding;
   if(!b||value.type.borrow)throw SyntaxError("expected tuple enum");
   const info=c.graph.factories.enums.tables.get(id(b)),{variant,name}=resolveVariant(c,b,pattern,0);
   const tuple=info?.cases.get(variant)?.tuple,fields=parts(pattern.slice(4,-1));
@@ -119,10 +152,32 @@ export function tuplePredicate(c:Calls,row:Row){
       fields[0][1]!=="::"||fields.slice(1).some(f=>f.join("")!=="_"))throw SyntaxError("invalid tuple pattern");
   const check=valueType(b,tuple[0]),unit=check.binding&&c.graph.factories.enums.tables.get(id(check.binding));
   if(unit?.mode!=="unit")throw SyntaxError("expected a unit enum pattern");
+  if(equality){
+    if(tuple.length!==1||!check.binding||![b,check.binding].every(item=>item.owner.prelude("PartialEq")&&
+       decl(item).attrs.some(a=>a[0]==="derive"&&parts(a.slice(2,-1)).some(p=>p.length===1&&p[0]==="PartialEq"))))
+      throw SyntaxError("unverified tuple equality");
+  }
   const test=c.expr(fields[0],check);
   c.match(test.type,check);
   if(c.locals.has("matchesTuple")||c.functions.has("matchesTuple")||c.state?.constants.has("matchesTuple"))
     throw SyntaxError("shadowed tuple matcher");
   c.graph.caller.compat.add("matchesTuple");
   return {text:"matchesTuple<"+name+">("+value.text+", "+JSON.stringify(variant)+", "+test.text+")",type:ty("bool")};
+}
+
+// Keep the scrutinee alive through the guard and body without evaluating
+// a method or field access twice. Locals are read only inside this branch.
+export function variantBinding(c:Calls,pattern:Row,subject:Row){
+  const value=c.expr(subject),b=value.type.binding,table=b&&c.graph.payloads.tables.get(id(b));
+  if(!b||!table||!value.member&&!c.copy(value.type))throw SyntaxError("unverified variant in if let");
+  const reused=subject.length===1&&c.locals.has(subject[0])&&!value.mutable&&!value.type.borrow;
+  const name=reused?value.text:c.plan.fn.body!.includes("v")?"$value":"v";
+  const key=c.graph.payloads.keyed.has(id(b))?b.name:"tag";
+  const match=new VariantPatterns(c,b,table,name,name+"."+key).read(pattern);
+  const local=match.local;
+  if(local){
+    if(local.mutable||c.state?.constants.has(local.name))throw SyntaxError("unexpected if let binding");
+    c.locals.set(local.name,{type:local.type,text:local.from});
+  }
+  return {name:local?.name,init:reused?"":"const "+name+" = "+value.text+";",test:{text:match.test,type:ty("bool")}};
 }

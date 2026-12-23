@@ -13,9 +13,35 @@ import {indent} from "./record-code";
 import {projectionUses} from "./record-projection";
 import {typedIntegerText} from "./package-constants";
 import {arrayVector} from "./payload-vectors";
+import {forwarding,vectorFactories,vectorPrefix} from "./payload-forward";
+import {flagsObject,flagSetters} from "./payload-flags";
 import type {Factories,Model} from "./receiver-factory";
 
-type Product=Model&{source:Row;headers:Row;methods:Map<string,string>};
+type Product=Model&{source:Row;headers:Row;methods:Map<string,string>;selected:Map<Row,Map<string,string|undefined>>};
+// Keep one source block per actual impl, in declaration order, even when a
+// nested constructor is discovered before its enclosing factory.
+function include(p:Product,row:Row,item:Row,key?:string){
+  const kept=p.selected.get(row)??new Map<string,string|undefined>();
+  kept.set(item.join(" "),key);
+  p.selected.set(row,kept);
+}
+function source(p:Product){
+  const lines=[...p.source],methods:Row=[];
+  for(const {row,open} of implementations(p.b)){
+    const items=p.selected.get(row);
+    if(!items)continue;
+    const body=[...members(row,open)].map(d=>d.row.join(" ")).filter(item=>items.has(item));
+    if(body.length!==items.size)throw SyntaxError("ambiguous factory declaration");
+    for(const statement of body){
+      const name=items.get(statement);
+      if(name)methods.push(p.methods.get(name)!);
+    }
+    lines.push(row.slice(0,open+1).join(" ")+" "+body.join("\n")+" }");
+  }
+  if(lines.length!==p.source.length+p.selected.size)throw SyntaxError("missing factory declaration");
+  if(methods.length!==p.methods.size||methods.some(m=>!m))throw SyntaxError("missing factory body");
+  return {rs:lines.join("\n"),methods};
+}
 const concrete=(b:RecordBinding)=>ty(b.name,[],b);
 
 // A re-exported tuple struct in an inline module can supply derived Default
@@ -38,9 +64,8 @@ function inlineDefault(scope:RecordScope,b:RecordBinding){
       const field=d.row[d.start+3];
       if(!scope.primitive(field)||!scalar(field)||local.items.has(field)||local.uses.some(r=>r.includes(field)))return;
       const value=field==="bool"?"false":field.endsWith("64")?"0n":"0";
-      const rs=lines[0]+"\n"+tokens.slice(at,at+3).join(" ")+" "+d.row.join(" ")+" }";
-      return {field,rs,ts:"export type "+b.name+" = readonly ["+field+"];\n"+
-        "export const "+b.name+" = { default(): "+b.name+" { return ["+value+"]; } };"};
+      const rs=lines[0]+"\n"+tokens.slice(at,at+3).join(" ")+" "+d.row.join(" ")+(b.flags?" "+b.flags.source:"")+" }";
+      return {field,rs,ts:flagsObject(b,field,value)};
     }
     i=end;
   }
@@ -49,7 +74,7 @@ function inlineDefault(scope:RecordScope,b:RecordBinding){
 class Products{
   readonly scope:RecordScope;
   readonly products=new Map<string,Product>();
-  readonly defaults=new Set<string>();
+  readonly defaults=new Map<string,string>();
   constructor(readonly family:Factories){
     this.scope=family.graph.api.b.owner;
   }
@@ -72,7 +97,8 @@ class Products{
       const value=inlineDefault(this.scope,b);
       if(value){
         base.compat.add(value.field);
-        this.defaults.add(id(b));
+        this.defaults.set(id(b),value.field);
+        if(b.flags)this.family.graph.constants.set(id(b),b.flags.members);
         product.source.unshift(value.rs);
         product.headers.push(value.ts);
       }else this.product(b);
@@ -91,13 +117,14 @@ class Products{
     const d=decl(b),fields=structure(d);
     if(!fields?.size||d.vis!=="pub"||d.attrs.some(a=>a[0]!=="derive"&&!metadataAttribute(a)))
       throw SyntaxError("expected a public conversion record "+b.name);
-    const p:Product={b,fields:new Map(),constructors:new Map(),source:[d.row.join(" ")],headers:[],methods:new Map()};
+    const p:Product={b,fields:new Map(),constructors:new Map(),source:[d.row.join(" ")],headers:[],methods:new Map(),selected:new Map()};
     this.products.set(id(b),p);
     this.family.graph.roots.set(id(b),b);
     for(const [key,f] of fields){
       if(f.vis!=="pub"||f.initial)throw SyntaxError("unavailable conversion field "+key);
       p.fields.set(key,this.field(f.type,p));
     }
+    p.setters=flagSetters(p,(row,item)=>include(p,row,item),this.defaults);
     return p;
   }
   expression(p:Product,locals:Map<string,Type>,row:Row,want:Type):string{
@@ -121,6 +148,7 @@ class Products{
         const value=this.expression(p,locals,f.value,p.fields.get(f.key)!);
         return f.shorthand?value:f.key+": "+value;
       });
+      for(const fn of p.setters?.values()??[])args.push(fn.body);
       return "{ "+args.join(", ")+" }";
     }
     if(op!=="::")throw SyntaxError("expected static factory");
@@ -133,15 +161,15 @@ class Products{
     if(row[3]!=="("||groupEnd(row,3)!==row.length)throw SyntaxError("invalid conversion call");
     if(this.defaults.has(id(b))&&key==="default"&&row.length===5)return b.name+".default()";
     const target=this.products.get(id(b)),args=parts(row.slice(4,-1),true);
-    if(!target||key==="from")throw SyntaxError("unverified static constructor "+key);
-    const ctor=this.method(target,key);
+    const ctor=target&&key!=="from"?this.method(target,key):this.family.models.get(id(b))?.constructors.get(key);
+    if(!ctor||!equal(ctor.result,want))throw SyntaxError("unverified static constructor "+key);
     if(args.length!==ctor.params.length)throw SyntaxError("incorrect factory arity");
     return b.name+"."+key+"("+args.map((a,i)=>this.expression(p,locals,a,ctor.params[i])).join(", ")+")";
   }
   method(p:Product,key:string){
     const old=p.constructors.get(key);
     if(old)return old;
-    let selected:Method|undefined,owner:string|undefined;
+    let selected:Method|undefined,owner:Row|undefined;
     for(const {row,open,trait} of implementations(p.b)){
       const from=key==="from";
       if(from?trait.length!==4||trait[0]!=="From"||trait[1]!=="<"||trait[3]!==">":trait.length)continue;
@@ -158,7 +186,7 @@ class Products{
         }else if(d.vis!=="pub")continue;
         if(selected)throw SyntaxError("ambiguous conversion "+key);
         selected=fn;
-        owner=row.slice(0,open+1).join(" ")+" "+d.row.join(" ")+" }";
+        owner=row;
       }
     }
     if(!selected||!owner||p.methods.has(key))throw SyntaxError("missing or recursive constructor "+key);
@@ -168,23 +196,29 @@ class Products{
       if(locals.has(name))throw SyntaxError("duplicate conversion argument");
       locals.set(name,type);
     }
-    p.source.push(owner);
+    include(p,owner,selected.decl.row,key);
     p.methods.set(key,"");
     const args=[...locals].map(([k,t])=>k+": "+this.text(t));
-    const result=concrete(p.b),body=this.expression(p,locals,selected.body!,result);
-    p.methods.set(key,key+"("+args.join(", ")+"): "+p.b.name+" {\n    return "+body+";\n},");
-    const ctor={params:[...locals.values()],result};
+    const result=concrete(p.b),params=[...locals.values()];
+    const {lines,tail}=vectorPrefix(p,selected,locals,t=>this.text(t));
+    lines.push("return "+this.expression(p,locals,tail,result)+";");
+    p.methods.set(key,key+"("+args.join(", ")+"): "+p.b.name+" {\n"+lines.map(indent).join("\n")+"\n},");
+    const ctor={params,result};
     p.constructors.set(key,ctor);
     return ctor;
   }
   publish(){
     for(const p of this.products.values()){
+      forwarding(this.family,p,(row,item,key)=>include(p,row,item,key));
+      vectorFactories(p,name=>this.method(p,name));
       this.family.models.set(id(p.b),p);
       const lines=[...p.headers,"export interface "+p.b.name+" {"];
       for(const [key,t] of p.fields)lines.push("    "+key+": "+this.text(t)+";");
+      for(const fn of p.setters?.values()??[])lines.push("    "+fn.decl);
       lines.push("}");
-      if(p.methods.size)lines.push("","export const "+p.b.name+" = {",...[...p.methods.values()].map(indent),"};");
-      this.family.graph.base.add(p.b,p.source.join("\n"),lines.join("\n"));
+      const {rs,methods}=source(p);
+      if(methods.length)lines.push("","export const "+p.b.name+" = {",...methods.map(indent),"};");
+      this.family.graph.base.add(p.b,rs,lines.join("\n"));
     }
   }
 }

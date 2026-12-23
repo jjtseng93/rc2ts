@@ -64,7 +64,7 @@ export function providerItems(p:Provider,use:(key:string)=>string){
   rs.push("}");
   for(const [key,fn] of methods){
     rs.push(fn.signature);
-    const args=["this: "+record.name,...fn.params.map(x=>typeName(x.name)+": "+text(x.type[0]))];
+    const args=["this: this",...fn.params.map(x=>typeName(x.name)+": "+text(x.type[0]))];
     ts.push("    public "+key+"("+args.join(", ")+"): "+text(fn.result[0])+";");
   }
   ts.push("}");

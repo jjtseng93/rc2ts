@@ -14,7 +14,7 @@ import {id,implementations} from "./receiver-inputs";
 import {decl,equal,members,method,ty,type Type} from "./receiver-types";
 
 export type Constructor={params:Type[];result:Type};
-export type Model={b:RecordBinding;fields:Map<string,Type>;constructors:Map<string,Constructor>};
+export type Model={b:RecordBinding;fields:Map<string,Type>;constructors:Map<string,Constructor>;conversion?:{alias:string;type:Type};setters?:Map<string,import("./payload-flags").Setter>};
 type Capture={name:string;kind:string;type?:string;actual?:string};
 type Macro={name:string;args:Capture[];rule:Rule;ts:string};
 const check=(type:Type,wanted?:Type)=>{
