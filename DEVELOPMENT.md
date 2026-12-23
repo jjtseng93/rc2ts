@@ -1418,3 +1418,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 多種呼叫慣例共用列舉
 
 `bun test tests/payload-pattern.test.ts tests/records-bounds.test.ts` 會同時檢查帶資料的分支、元組條件、固有方法與 trait 的方法，以及具名匯出。更新共用表示法時一併檢查 `tests/payload-combined-aot.ts`。測試刻意讓不同列舉出現相同的數字，並驗證對應的 `Target` 型別及其方法簽名都出現在具名匯入指向的模組中。
+
+### 泛型方法轉送的聯合檢查
+
+`bun test tests/associated-impl-bound.test.ts` 包含實際的 `Upcast`、更換名稱和參數順序的雙方法 trait，以及缺少限制、錯用型別和多餘副作用的反例。`tests/associated-impl-bound-aot.ts` 需要在同一個行程呼叫三種提供者才能重現閉包捕捉時的回退。透過回傳物件呼叫方法，讓 `this` 保有對應的提供者。

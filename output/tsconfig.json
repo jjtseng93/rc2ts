@@ -1184,6 +1184,12 @@
       "rustc_type_ir::lang_items::SolverTraitLangItem": [
         "./rustc_type_ir/src/lang_items.ts"
       ],
+      "rustc_type_ir::Upcast": [
+        "./rustc_type_ir/src/upcast.ts"
+      ],
+      "rustc_type_ir::UpcastFrom": [
+        "./rustc_type_ir/src/upcast.ts"
+      ],
       "rustc_type_ir/solve": [
         "./@deps/compiler/rustc_type_ir/solve.exports.d.ts"
       ],
@@ -1804,7 +1810,9 @@
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
       "rustc_structures::NativeLibKind": "./rustc_structures/src/lib.ts",
-      "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts"
+      "rustc_target::spec::ef_avr_arch": "./rustc_target/src/spec/mod.ts",
+      "rustc_type_ir::Upcast": "./rustc_type_ir/src/lib.ts",
+      "rustc_type_ir::UpcastFrom": "./rustc_type_ir/src/lib.ts"
     },
     "deriveUsers": {
       "./rustc_ast/src/expand/allocator.ts": [
