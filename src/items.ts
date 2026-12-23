@@ -34,7 +34,7 @@ import {decodeRustString} from "./unescape";
 import { literalArms, unitEnum } from "./unit-enum";
 import { scalarBlock, scalarName, scalarSignature, type ScalarSignature } from "./scalar-block";
 import { stringItemEnd, constSliceElement, configuredItems, groupEnd, hostCfg, identifierName, identifierToken, rustTokens, tsName } from "./rust";
-import { bootstrapUse, readDirective, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
+import { bootstrapUse, readDirective, publicTupleField, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
 
 // Resolve forward references such as TokenKind::Literal.kind before rendering.
 function enumLayouts(tokens: string[]) {
@@ -92,7 +92,7 @@ function enumLayouts(tokens: string[]) {
     if (word==="struct" && code[i+2]===";") unitStructs.add(code[i+1]);
     if (word==="struct" && code[i+2]==="<") {
       const {params,end}=parametersAt(code,i+2);
-      if (["{","where"].includes(code[end])) {
+      if (["{","(","where"].includes(code[end])) {
         const regions=params.filter(row=>row[0]==="'").length;
         recordParameters.set(code[i+1],{regions,types:params.length-regions});
       }
@@ -907,7 +907,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if(fields&&params){
         const slots=regions.length?regions.map(id=>inSignature&&id!=="static"&&id!=="_"?"$"+id:"unknown"):
           Array(record.regions).fill("unknown");
-        recordInstances.set(ty,{name,fields:instantiateFields(fields,params,[...slots,...args])});
+        recordInstances.set(ty,{name,positional:positionalRecords.has(name),fields:instantiateFields(fields,params,[...slots,...args],tupleFields)});
       }
       return ty;
     }
@@ -1953,6 +1953,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
 
   const recordFields=new Map<string,Map<string,string>>();
   const recordVariables=new Map<string,string[]>();
+  const positionalRecords=new Map<string,{fields:Map<string,string>;params:string[]}>();
   const recordInstances=new Map<string,RecordInstance>();
   // Helper attributes belong to the derive on this item. Preserve their
   // spelling without treating their arguments as runtime expressions.
@@ -2070,15 +2071,41 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return [head,...methods.lines,"}"].join("\n");
   }
 
+  // A tuple struct has its own constructor and type identity. Its fields
+  // are numbered in Rust, unlike an unwrapped tuple or a named record.
+  function positionalFields(name:string,record:Map<string,string>,derives:readonly string[]){
+    if(tsName(name)!==name)throw SyntaxError("tuple struct 名稱衝突 "+name);
+    const lines:string[]=[];
+    while(!take(")")){
+      if(peek()?.startsWith("//")){lines.push("        "+tokens[pos++]);continue;}
+      while(peek()==="#")lines.push("        "+memberHelper(derives));
+      if(publicTupleField(tokens,pos))pos++;
+      else itemVisibility();
+      const key=String(record.size),t=type("recordField");
+      record.set(key,t);
+      lines.push("        public v"+key+": "+t+",");
+      if(!take(",")){expect(")");break;}
+    }
+    expect(";");
+    const params=recordVariables.get(name)??[];
+    positionalRecords.set(name,{fields:record,params});
+    if(!params.length)recordInstances.set(name,{name,fields:record,positional:true});
+    const ctor=lines.length===record.size&&lines.join("").length<90?
+      "("+lines.map(l=>l.trim().slice(0,-1)).join(", ")+")":
+      "(\n"+lines.join("\n")+"\n    )";
+    return "    constructor"+ctor+" {}";
+  }
+
   function structItem(itemDerives:readonly string[]): string {
     const name = ident();
-    const scope=peek()==="<"?itemGenerics(true):undefined;
+    const scope=peek()==="<"||peek()==="("?itemGenerics(true):undefined;
     const params=scope?.render()??"";
-    if(scope)recordVariables.set(name,[...[...regionsInScope].map(id=>"$"+id),...typeParams]);
-    expect("{");
+    if(params)recordVariables.set(name,[...[...regionsInScope].map(id=>"$"+id),...typeParams]);
+    const positional=take("(");
+    if(!positional)expect("{");
     const record=new Map<string,string>();
     recordFields.set(name,record);
-    const fields=namedFields(true,itemDerives,false,record);
+    const fields=positional?[positionalFields(name,record,itemDerives)]:namedFields(true,itemDerives,false,record);
     if (scope) {
       for(const id of typeParams)if(!signatureTypes.has(id))throw SyntaxError("欄位型別未保留型別參數 "+id);
       // One borrowed field already carries a region in the exported type.
@@ -2086,6 +2113,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         throw new SyntaxError("欄位型別未保留生命週期 "+id);
       scope.close();
     }
+    if(positional)return ["export class "+name+params+" {",...fields,"}"].join("\n");
     const namespace=!nested.length && !params && resolveUse.recordNamespace?.(name,record);
     return [`export interface ${name}${params} {`, ...fields, "}",...(namespace ? [namespace] : [])].join("\n");
   }
@@ -3628,7 +3656,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const head="export function "+scalarName(name)+generics+"("+params.join(", ")+")";
     const end=groupEnd(tokens,pos),body=tokens.slice(pos+1,end-1);
     const code=parameterBlock(body,params,result,{
-      records:recordInstances,tuples:tupleFields,mutables,
+      records:recordInstances,constructors:positionalRecords,tuples:tupleFields,mutables,
       annotation(start){
         pos=bodyStart+1+start;
         const value=type();
@@ -3645,7 +3673,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     if (tokens.slice(pos+2,pos+5).join(" ")===": & mut" && tokens[pos+9]==="Option") return enumSlot(name);
     if (tokens.slice(pos+2,pos+7).join(" ")===": Vec < String >") return vectorParser(name);
     const header=functionHeader(tokens,startFn);
-    if(header&&(peek()==="<"||header.params.some(row=>row.includes("&")&&row.includes("mut"))))
+    if(header&&(peek()==="<"||header.params.some(row=>row.includes("&")&&row.includes("mut"))||
+        positionalRecords.size&&tokens.slice(pos,groupEnd(tokens,header.body)).some(t=>positionalRecords.has(t))))
       return parameterizedFunction(name,header.body);
     const mutable=new Set<string>();
     const signature=signatures.get(name);
@@ -5623,7 +5652,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         recordMethodsActive=conversionsToCheck.some(c=>c.target===name);
         item=structItem(itemDerives);
         recordMethodsActive=false;
-        if (!nested.length && peek()==="impl" && tokens[pos+1]===name && tokens[pos+2]==="{" &&
+        if (!positionalRecords.has(name) && !nested.length && peek()==="impl" && tokens[pos+1]===name && tokens[pos+2]==="{" &&
             tokens.slice(pos+3,pos+5).join(" ")==="pub fn" &&
             tokens.slice(pos+6,pos+13).join(" ")==="( & self ) -> bool {" &&
             tokens[pos+13]==="matches" && resolveUse.standardPrelude?.([],["bool","matches"],privateGlobs)) {

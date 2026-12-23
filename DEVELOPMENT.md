@@ -1306,3 +1306,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/records-inputs.test.ts --timeout 120000` 驗證關聯型別預設值、方法解析和追蹤。另以 `tests/records-inputs-aot.ts` 同時測試接收者和引數的身分。翻譯前先從 Rust 宣告核對方法和可見性，保留原始呼叫。呼叫端提供介面中的具體方法。`.input.d.ts` 無執行邏輯，不能當成方法實作。新增輸入型別時也要跑 `tests/modules.test.ts`，確認純欄位存取和既有的轉匯出不受影響。
 
 執行 `bun test tests/records-{inputs,coverage}.test.ts --timeout 120000` 核對跨模組呼叫。使用 `tests/records-coverage-aot.ts` 比較有無內聯資料時的回呼順序與執行次數。若放寬 `Option` 的表示方式，需要同時測試零、`false`、沒有值和有副作用的備用分支。若放寬共用切片的轉型，要分別確認 `Deref` 與 `DerefMut` 的來源。父模組私下匯入的名稱在子模組仍可見。萬用匯入與具名匯入一律以原始模組的名稱解析為準。
+
+### 位置欄位的回歸測試
+
+執行 `bun test tests/records-positional.test.ts tests/tree.test.ts`。檢查 `pub (T, U)`、`pub(crate) T`、借用字串、錯誤的解構、建構子和連續欄位。測試整樹的失敗路徑時使用實際缺少的型別。合法的 `struct X<T>(T);` 已能翻譯，但單獨檔案夠短，仍可用來檢查相似度阻擋。

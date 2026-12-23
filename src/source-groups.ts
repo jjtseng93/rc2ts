@@ -40,6 +40,11 @@ export class Groups {
       }else if(t===")"||t==="]"||t==="}"){
         if(t!==ends.pop())throw SyntaxError("unexpected "+t);
         current=parents.pop()!;
+      }else if(current.at(-1)==="."&&/^(0|[1-9]\d*)\.(0|[1-9]\d*)$/.test(t)){
+        // The lexer sees a float in x.0.1. After a field operator those
+        // digits name two successive tuple fields. Leave 0.1 and ..0.1 alone.
+        const [outer,inner]=t.split(".");
+        current.push(outer,".",inner);
       }else{
         const joint=last===start?current[current.length-1]+t:"";
         if(["::","=>","->","..","==","!=","&&","||","<=",">=","+=","-="].includes(joint))current.pop();

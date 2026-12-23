@@ -1,5 +1,5 @@
 import {identifierName,identifierToken,groupEnd,itemEnd,rustTokens} from "./rust";
-import {visibility,type Visibility} from "./use";
+import {visibility,publicTupleField,type Visibility} from "./use";
 
 type Pattern={kind:"param"} | {kind:"exact";path:string[]} | {kind:"slice";element:Pattern} | {kind:"named";path:string[];args:Pattern[]};
 export type InherentFunctions=Map<string,{kind:"fn"|"const";pattern?:Pattern[];path:string[];vis:Visibility;arity:number;hasSelf:boolean}[]>;
@@ -30,10 +30,7 @@ export function restrictedTupleConstructor(t:string[],start:number) {
   if (open===undefined || t[open]!=="(") return false;
   return list(t,open)?.parts.some(field=>{
     if (field[0]==="#" || field[0]?.startsWith("//")) return false;
-    if (field[0]!=="pub") return true;
-    // pub (T, U) is a public field whose type is a tuple.
-    return field[1]==="(" && (field[2]==="in" ||
-      (["crate","self","super"].includes(field[2]) && field[3]===")"));
+    return !publicTupleField(field);
   }) ?? false;
 }
 

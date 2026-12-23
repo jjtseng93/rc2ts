@@ -261,6 +261,13 @@ export function readDirective(tokens: string[], start: number, output: Directive
   return i;
 }
 
+// In a tuple struct, pub (A, B) is a public field of tuple type.
+// Only the explicit Rust visibility forms consume the parentheses.
+export function publicTupleField(row:string[],i=0){
+  return row[i]==="pub"&&(row[i+1]!=="("||row[i+2]!=="in"&&
+    !(["crate","self","super"].includes(row[i+2])&&row[i+3]===")"));
+}
+
 export function visibility(tokens: string[], i: number, groups?:{body(id:string):string[]}): {scope: Visibility; end: number} {
   if (tokens[i] !== "pub") return {scope: "", end: i};
   if(groups&&tokens[i+1]?.startsWith("(")){

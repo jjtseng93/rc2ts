@@ -28,7 +28,7 @@ test("private module lists link the active children without exporting their name
     const audit=await auditTree(src,"x64");
     expect(audit.files.find(f=>f.file==="src/lib.rs")?.status).toBe("similarity");
     // A previously generated copy of the child must not satisfy load().
-    await Bun.write(join(src,"src/arithmetic_data.rs"),"pub struct Unfinished<T>(T);");
+    await Bun.write(join(src,"src/arithmetic_data.rs"),"pub struct Unfinished<T>(T, Missing);");
     const failed=await translateTree(src,out,"arm64");
     expect(failed.written).toBe(1);
     expect(failed.errors.some(e=>e.includes("依賴未翻譯 src/arithmetic_data.rs"))).toBeTrue();
@@ -42,12 +42,14 @@ test("audit collects unsupported files and low scores without blocking independe
   const input=mkdtempSync(join(tmpdir(),"rc2ts-batch-"));
   try {
     await Bun.write(join(input,"short.rs"),"pub struct X;");
-    await Bun.write(join(input,"first.rs"),"pub struct X<T>(T);");
-    await Bun.write(join(input,"second.rs"),"pub struct Y<T>(T);");
+    await Bun.write(join(input,"tuple.rs"),"pub struct X<T>(T);");
+    await Bun.write(join(input,"first.rs"),"pub struct X<T>(T, Missing);");
+    await Bun.write(join(input,"second.rs"),"pub struct Y<T>(T, Missing);");
     await Bun.write(join(input,"inactive.rs"),'fn worker() { #[cfg(target_arch="aarch64")] { println!("arm"); } }');
     await Bun.write(join(input,"ok.rs"),'fn main() { println!("independent executable with Unicode 🦀"); }');
     const report=await auditTree(input,"x64");
-    expect(report.counts).toEqual({passed:1,unsupported:2,inactive:1,similarity:1,build:0,causes:0});
+    expect(report.counts).toEqual({passed:1,unsupported:2,inactive:1,similarity:2,build:0,causes:0});
+    expect(report.files.find(f=>f.file==="tuple.rs")?.status).toBe("similarity");
     const inactive=report.files.find(f=>f.file==="inactive.rs")!;
     expect(inactive.score).toBeLessThan(0.6);
     expect(inactive.causes).toBeUndefined();
@@ -72,7 +74,7 @@ test("mirror compiler, report unsupported files and prune previous output", asyn
     await Bun.write(join(input, "lib.rs"), "pub struct X;");
     await expect(translateTree(input,output)).rejects.toThrow("低於 60%");
     expect(existsSync(join(output,"lib.ts"))).toBe(false);
-    await Bun.write(join(input,"lib.rs"),"pub struct X<T>(T);");
+    await Bun.write(join(input,"lib.rs"),"pub struct X<T>(T, Missing);");
     const first = await translateTree(input, output);
     expect(first.written).toBe(1);
     expect(first.errors[0]).toContain("lib.rs");

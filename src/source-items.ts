@@ -1,4 +1,4 @@
-import {visibility,type Visibility} from "./use";
+import {visibility,publicTupleField,type Visibility} from "./use";
 import {Groups,RecordLayouts} from "./source-groups";
 import {identifierToken,identifierName,rustTokens,tsName} from "./rust";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
@@ -151,6 +151,8 @@ export class SourceItems extends RecordLayouts {
               item.notes.push(attributeComment(["#","[",...attr,"]"]));
               i+=2;
             }
+            if(body.startsWith("(")&&field[i]==="pub"&&field[i+1]?.startsWith("(")&&
+                publicTupleField(["pub","(",...this.g.body(field[i+1]),")"]))return field.slice(i+1);
             const {scope,end}=visibility(field,i,this.g);
             if(scope&&!["pub","crate","self","in crate","in self"].includes(scope))
               throw SyntaxError("限制可見性需要來源模組索引");
