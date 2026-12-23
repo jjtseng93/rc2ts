@@ -11,7 +11,7 @@ export function target(): Target {
         plt_by_default: false,
         max_atomic_width: Some(64n),
         relro_level: RelroLevel.Full,
-        supported_sanitizers: SanitizerSet.KCFI | SanitizerSet.KERNELADDRESS,
+        supported_sanitizers: SanitizerSet.KCFI.union(SanitizerSet.KERNELADDRESS),
     }, hyperlight.opts());
     return {
         llvm_target: "x86_64-unknown-none-elf",

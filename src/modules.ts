@@ -3233,7 +3233,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return macroPath(scope,path,new Set())?.def;
     }
     const view:RecordScope={
-      id:rustPath(scope),file:scope.file,
+      id:rustPath(scope),file:scope.file,registry:packageRoots.get(scope.crate.sourceRoot),
+      packageTokens:packageRoots.has(scope.crate.sourceRoot)&&!scope.inline.length&&!scope.crate.fragments
+        ?()=>configure(rustTokens(readFileSync(scope.file,"utf8")),scope.crate.cfg):undefined,
       local:scope.crate.sourceRoot===root&&!scope.inline.length&&!scope.crate.fragments,
       directory:()=>view.local&&basename(scope.file)==="mod.rs"&&
         !existsSync(join(dirname(scope.file),"index.rs"))&&!existsSync(dirname(scope.file)+".rs"),
@@ -6898,19 +6900,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       throw new SyntaxError("缺少靜態方法 "+def.name+"::"+name);
     }
+    function recordExport(dep:RecordScope,name:string,header:string){
+      if(!dep.local||dep.file===file)return false;
+      const emitted=recordScope(locate(dep.file));
+      if(dep!==emitted){
+        const a=testProviderTokens(dep),b=testProviderTokens(emitted);
+        if(a.length!==b.length||a.some((t,i)=>t!==b[i]))return false;
+      }
+      const ts=load(dep.file);
+      return !!ts&&hasRuntimeExport(ts,name)&&recordHeader(ts,header);
+    }
     if(aliases&&managed&&!dynamic&&!aliasScope)resolveItems.recordIndex=()=>({
       scope:recordScope(scopeAt([])),env:macroEnv,load:dep=>load(dep.file),
       get sourcePath(){return within(root,file)?relative(root,file).split(sep).join("/"):undefined;},
-      testExport(dep,name,header){
-        if(!dep.local||dep.file===file||!scopeAt([]).crate.cfg.has("test"))return false;
-        const emitted=recordScope(locate(dep.file));
-        if(dep!==emitted){
-          const a=testProviderTokens(dep),b=testProviderTokens(emitted);
-          if(a.length!==b.length||a.some((t,i)=>t!==b[i]))return false;
-        }
-        const ts=load(dep.file);
-        return !!ts&&hasRuntimeExport(ts,name)&&recordHeader(ts,header);
-      },
+      recordExport,
+      testExport:(dep,name,header)=>scopeAt([]).crate.cfg.has("test")&&recordExport(dep,name,header),
       relative:(dep,key,directory)=>{
         if(directory){
           const path=modulePath(dest,join(dirname(target(dep.file)),"index.ts"));

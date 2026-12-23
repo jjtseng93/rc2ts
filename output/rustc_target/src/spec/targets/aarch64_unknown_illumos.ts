@@ -7,7 +7,7 @@ export function target(): Target {
     let base = illumos.opts();
     base.add_pre_link_args(LinkerFlavor.Unix(Cc.Yes), ["-std=c99"]);
     base.max_atomic_width = Some(128n);
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI);
     base.features = "+v8a";
     // LLVM does not currently have a separate illumos target,
     // so we still pass Solaris to it

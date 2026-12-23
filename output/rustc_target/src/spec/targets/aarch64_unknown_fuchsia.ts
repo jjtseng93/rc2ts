@@ -9,7 +9,7 @@ export function target(): Target {
     base.features = "+v8a,+crc,+aes,+sha2,+neon,+fix-cortex-a53-835769,+outline-atomics";
     base.max_atomic_width = Some(128n);
     base.stack_probes = StackProbeType.Inline;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.HWADDRESS | SanitizerSet.LEAK | SanitizerSet.SHADOWCALLSTACK;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.HWADDRESS).union(SanitizerSet.LEAK).union(SanitizerSet.SHADOWCALLSTACK);
     base.default_sanitizers = SanitizerSet.SHADOWCALLSTACK;
     base.supports_xray = true;
     // Enable the Cortex-A53 errata 843419 mitigation by default

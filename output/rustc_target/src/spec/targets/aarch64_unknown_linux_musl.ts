@@ -9,7 +9,7 @@ export function target(): Target {
     base.supports_xray = true;
     base.features = "+v8a,+outline-atomics";
     base.stack_probes = StackProbeType.Inline;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.THREAD;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.THREAD);
     // FIXME(compiler-team#422): musl targets should be dynamically linked by default.
     base.crt_static_default = true;
     // the AAPCS64 expects use of non-leaf frame pointers per

@@ -19,7 +19,7 @@ export function target(): Target {
         arch,
         options: TargetOptions({
             max_atomic_width: Some(128n),
-            supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.LEAK | SanitizerSet.THREAD,
+            supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.LEAK).union(SanitizerSet.THREAD),
         }, opts),
     };
 }

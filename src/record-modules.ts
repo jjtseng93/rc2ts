@@ -1,3 +1,4 @@
+import {setHeader} from "./payload-set-calls";
 import type {Row} from "./item-syntax";
 import {recordItems,RecordFunctions,signature,type FunctionItem} from "./record-functions";
 import {definition,projections,renderImports,type Projection} from "./record-projection";
@@ -28,7 +29,16 @@ export function recordFamily(ctx:RecordIndex,b:RecordBinding){
     const schema=new RecordSchema(),root=schema.connect(b);
     const full=new Map<RecordScope,string>(),methods:Family["methods"]=new Map();
     for(const [scope,defs] of schema.modules){
-      if(scope===b.owner||![...defs.values()].every(d=>d.alias?.name==="BTreeMap"))continue;
+      if(scope===b.owner)continue;
+      // A completed flag provider is the canonical class for all users.
+      // A projected numeric mask remains valid when no provider exists.
+      const def=defs.size===1?[...defs.values()][0]:undefined,header=def&&setHeader(def);
+      if(def&&header&&ctx.recordExport?.(scope,def.name,header)){
+        def.flagClass=true;
+        full.set(scope,scope.id.replaceAll("::","/"));
+        continue;
+      }
+      if(![...defs.values()].every(d=>d.alias?.name==="BTreeMap"))continue;
       const ts=ctx.load(scope);
       if(ts&&[...defs.keys()].every(name=>ts.includes("export type "+name+" = ")&&ts.includes("export const "+name+" = BTreeMap;")))
         full.set(scope,scope.id.replaceAll("::","/"));

@@ -10,7 +10,7 @@ export function target(): Target {
     base.supports_xray = true;
     base.features = "+v8a,+outline-atomics";
     base.stack_probes = StackProbeType.Inline;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.THREAD;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.THREAD);
     // the AAPCS64 expects use of non-leaf frame pointers per
     // https://github.com/ARM-software/abi-aa/blob/4492d1570eb70c8fd146623e0db65b2d241f12e7/aapcs64/aapcs64.rst#the-frame-pointer
     // and we tend to encounter interesting bugs in AArch64 unwinding code if we do not

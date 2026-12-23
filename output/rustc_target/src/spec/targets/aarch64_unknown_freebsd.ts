@@ -20,7 +20,7 @@ export function target(): Target {
             features: "+v8a,+outline-atomics",
             max_atomic_width: Some(128n),
             stack_probes: StackProbeType.Inline,
-            supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.MEMORY | SanitizerSet.THREAD,
+            supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.MEMORY).union(SanitizerSet.THREAD),
         }, freebsd.opts()),
     };
 }

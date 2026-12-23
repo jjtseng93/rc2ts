@@ -10,7 +10,7 @@ export function target(): Target {
     base.max_atomic_width = Some(64n);
     base.add_pre_link_args(LinkerFlavor.Gnu(Cc.Yes, Lld.No), ["-m64"]);
     base.stack_probes = StackProbeType.Inline;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.THREAD;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.THREAD);
     base.supports_fentry = true;
     base.supports_xray = true;
     // FIXME(compiler-team#422): musl targets should be dynamically linked by default.

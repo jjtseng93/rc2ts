@@ -10,7 +10,7 @@ export function target(): Target {
     base.add_pre_link_args(LinkerFlavor.Gnu(Cc.Yes, Lld.No), ["-m64"]);
     base.stack_probes = StackProbeType.Inline;
     base.static_position_independent_executables = true;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.THREAD;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.THREAD);
     base.supports_xray = true;
     return {
         llvm_target: "x86_64-unknown-linux-ohos",

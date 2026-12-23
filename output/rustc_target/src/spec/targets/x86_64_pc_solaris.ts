@@ -10,7 +10,7 @@ export function target(): Target {
         vendor: "pc",
         max_atomic_width: Some(64n),
         stack_probes: StackProbeType.Inline,
-        supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.THREAD,
+        supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.THREAD),
     }, solaris.opts());
     base.add_pre_link_args(LinkerFlavor.Unix(Cc.Yes), ["-m64"]);
     return {

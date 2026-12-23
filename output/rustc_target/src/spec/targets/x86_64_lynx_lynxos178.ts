@@ -10,7 +10,7 @@ export function target(): Target {
     base.max_atomic_width = Some(64n);
     base.stack_probes = StackProbeType.Inline;
     base.static_position_independent_executables = false;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.KCFI | SanitizerSet.DATAFLOW | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.SAFESTACK | SanitizerSet.THREAD;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.KCFI).union(SanitizerSet.DATAFLOW).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.SAFESTACK).union(SanitizerSet.THREAD);
     base.supports_xray = true;
     return {
         llvm_target: "x86_64-unknown-unknown-gnu",

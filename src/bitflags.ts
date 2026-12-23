@@ -40,7 +40,7 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
   if (!methods.includes("pub const fn empty ( ) -> Self { Self ( < "+type+" as bitflags :: Bits > :: EMPTY ) }"))return;
   const forward=existing?methods:child(child(outer,"__impl_public_bitflags_forward"),"__impl_bitflags").join(" ");
   if(!forward.includes("impl "+name+" {"))return;
-  let bitOr=false,orAssign=false;
+  let bitOr=false,orAssign=false,setOps=false;
   if(existing){
     // The impl arm operates on the existing integer field directly.
     const ops=child(outer,"__impl_public_bitflags_ops").join(" ");
@@ -52,6 +52,11 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
     const assign=ops.replaceAll("# [ inline ] ","");
     bitOr=assign.includes("impl bitflags :: __private :: core :: ops :: BitOr for "+name+
       " { type Output = Self ; fn bitor ( self , other : "+name+" ) -> Self { self . union ( other ) } }");
+    setOps=assign.includes("impl bitflags :: __private :: core :: ops :: SubAssign for "+name+
+      " { fn sub_assign ( & mut self , other : Self ) { self . remove ( other ) ; } }")&&
+      methods.includes("pub fn remove ( & mut self , other : Self ) { * self = Self ( self . 0 ) . difference ( other ) ; }")&&
+      methods.includes("pub const fn difference ( self , other : Self ) -> Self { Self ( self . 0 & ! other . 0 ) }")&&
+      methods.includes("pub const fn bits ( & self ) -> "+type+" { self . 0 }");
     orAssign=assign.includes("impl bitflags :: __private :: core :: ops :: BitOrAssign for "+name+
       " { fn bitor_assign ( & mut self , other : Self ) { self . insert ( other ) ; } }")&&
       methods.includes("pub fn insert ( & mut self , other : Self ) { * self = Self ( self . 0 ) . union ( other ) ; }");
@@ -87,5 +92,25 @@ export function flagInfo(input:FlagInvocation,lookup:(name:string)=>Rule[]|undef
   const signature="pub const fn contains ( & self , other : Self ) -> bool { ";
   const contains=(existing||forward.includes(signature+"self . 0 . contains ( other . 0 ) }")) &&
     methods.includes(signature+"self . 0 & other . 0 == other . 0 }");
-  return {members:new Set(values.keys()),values,bitOr,orAssign,contains,ts:lines.join("\n")+"\n"};
+  // Iteration is observable. The Flags metadata, the const all() loop
+  // and IntoIterator must refer to exactly the same list of named flags.
+  let iterable=false;
+  if(existing&&setOps&&bitOr&&contains){
+    const order=[...constants.matchAll(/Flag :: new \( __bitflags_flag_names :: (\S+) , (\S+) :: (\S+) \)/g)];
+    const keys=[...values.keys()],iter=child(outer,"__impl_public_bitflags_iter").join(" ").replaceAll("# [ inline ] ","");
+    const step="bitflags :: __bitflags_expr_safe_attrs ! ( { { truncated | = < "+name+
+      " as bitflags :: Flags > :: FLAGS [ _i ] . value ( ) . bits ( ) ; _i + = 1 ; } } ) ; ";
+    const body="pub const fn all ( ) -> Self { const ALL : "+name+" = { let mut truncated = < "+type+
+      " as bitflags :: Bits > :: EMPTY ; let mut _i = 0 ; "+step.repeat(keys.length)+name+" ( truncated ) } ; ALL }";
+    const input=name+" :: from_bits_retain ( self . bits ( ) ) , ";
+    const iterator=(fn:string,t:string)=>"pub const fn "+fn+" ( & self ) -> bitflags :: iter :: "+t+" < "+name+
+      " > { bitflags :: iter :: "+t+" :: __private_const_new ( < "+name+
+      " as bitflags :: Flags > :: FLAGS , "+input+input+") }";
+    iterable=order.length===keys.length&&order.every((m,i)=>m[1]===keys[i]&&m[2]===name&&m[3]===keys[i])&&
+      constants.includes("impl bitflags :: Flags for "+name+" { const FLAGS : & ' static [ bitflags :: Flag < "+name+" > ] =")&&
+      methods.includes(body)&&iter==="impl "+name+" { "+iterator("iter","Iter")+" "+iterator("iter_names","IterNames")+
+        " } impl bitflags :: __private :: core :: iter :: IntoIterator for "+name+" { type Item = "+name+
+        " ; type IntoIter = bitflags :: iter :: Iter < "+name+" > ; fn into_iter ( self ) -> Self :: IntoIter { self . iter ( ) } }";
+  }
+  return {members:new Set(values.keys()),values,bitOr,orAssign,contains,iterable,ts:lines.join("\n")+"\n"};
 }

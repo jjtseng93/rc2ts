@@ -8,7 +8,7 @@ export function target(): Target {
     const opts = TargetOptions({
         features: "+v8.1a,+strict-align,+neon,+fp-armv8",
         direct_access_external_data: Some(true),
-        supported_sanitizers: SanitizerSet.KCFI | SanitizerSet.KERNELADDRESS | SanitizerSet.KERNELHWADDRESS,
+        supported_sanitizers: SanitizerSet.KCFI.union(SanitizerSet.KERNELADDRESS).union(SanitizerSet.KERNELHWADDRESS),
         max_atomic_width: Some(128n),
         default_uwtable: true,
         supports_xray: true,

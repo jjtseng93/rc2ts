@@ -2,6 +2,7 @@ import {Option,None} from "./std-checked";
 export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-checked";
 // Older incremental outputs still import these from the common runtime.
 export {libc,b,cast,index,intrinsics,type $const,type $mut} from "./std-c";
+export {type FlagPairs,FlagSet8,FlagSet16,FlagSet32,matchFlags,parseFlags,schemars,serde} from "./payload-set-runtime";
 export { AtomicU32, AtomicU64, Ordering } from "./atomics";
 export { default as $displayFloat } from "./display-float";
 export {mem} from "./associated-impl-memory";

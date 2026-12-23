@@ -9,7 +9,7 @@ export function target(): Target {
     base.cpu = "x86-64";
     base.plt_by_default = false;
     base.max_atomic_width = Some(64n);
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.THREAD;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.THREAD);
     // LLVM does not currently have a separate illumos target,
     // so we still pass Solaris to it
     return {

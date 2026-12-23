@@ -20,7 +20,7 @@ export function target(): Target {
         options: TargetOptions({
             features: "+neon,+apple-a7",
             max_atomic_width: Some(128n),
-            supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.THREAD | SanitizerSet.REALTIME,
+            supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.THREAD).union(SanitizerSet.REALTIME),
         }, opts),
     };
 }

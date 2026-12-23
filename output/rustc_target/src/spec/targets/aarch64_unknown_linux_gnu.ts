@@ -25,7 +25,7 @@ export function target(): Target {
             mcount: "\u0001_mcount",
             max_atomic_width: Some(128n),
             stack_probes: StackProbeType.Inline,
-            supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.KCFI | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.MEMTAG | SanitizerSet.THREAD | SanitizerSet.HWADDRESS | SanitizerSet.REALTIME,
+            supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.KCFI).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.MEMTAG).union(SanitizerSet.THREAD).union(SanitizerSet.HWADDRESS).union(SanitizerSet.REALTIME),
             supports_xray: true,
         }, linux_gnu.opts()),
     };

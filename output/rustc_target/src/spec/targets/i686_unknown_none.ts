@@ -15,7 +15,7 @@ export function target(): Target {
         linker: Some("rust-lld"),
         rustc_abi: Some(RustcAbi.Softfloat),
         features: "-mmx,-sse,-sse2,-sse3,-ssse3,-sse4.1,-sse4.2,-avx,-avx2,+soft-float",
-        supported_sanitizers: SanitizerSet.KCFI | SanitizerSet.KERNELADDRESS,
+        supported_sanitizers: SanitizerSet.KCFI.union(SanitizerSet.KERNELADDRESS),
         disable_redzone: true,
         panic_strategy: PanicStrategy.Abort,
     });

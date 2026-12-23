@@ -9,6 +9,11 @@ const third=bare().options.min_global_align;
 if(first?.pow2!==1||second?.pow2!==1||third?.pow2!==1)throw Error("target alignment");
 for(const bits of [0n,1n,8n,16n,24n,32n,1n<<32n,1n<<33n,1n<<63n,(1n<<64n)-1n]){
     const result=Align.from_bits(bits);
-    if(result.ok)console.log(bits,"ok",result.value.pow2);
-    else console.log(bits,"err",result.error.tag,result.error.v0);
+    if("error" in result){
+        if(result.ok)throw Error("invalid error tag");
+        console.log(bits,"err",result.error.tag,result.error.v0);
+    }else{
+        if(!result.ok)throw Error("invalid success tag");
+        console.log(bits,"ok",result.value.pow2);
+    }
 }

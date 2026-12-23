@@ -22,7 +22,7 @@ export function target(): Target {
             mcount: "\u0001mcount",
             cpu: "apple-m1",
             max_atomic_width: Some(128n),
-            supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.THREAD,
+            supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.THREAD),
         }, opts),
     };
 }

@@ -28,7 +28,7 @@ export function target(): Target {
             features: "+v8a,+neon,+outline-atomics",
             frame_pointer: FramePointer.NonLeaf,
             stack_probes: StackProbeType.Inline,
-            supported_sanitizers: SanitizerSet.CFI | SanitizerSet.HWADDRESS | SanitizerSet.MEMTAG | SanitizerSet.SHADOWCALLSTACK | SanitizerSet.ADDRESS,
+            supported_sanitizers: SanitizerSet.CFI.union(SanitizerSet.HWADDRESS).union(SanitizerSet.MEMTAG).union(SanitizerSet.SHADOWCALLSTACK).union(SanitizerSet.ADDRESS),
             supports_xray: true,
         }, android.opts()),
     };

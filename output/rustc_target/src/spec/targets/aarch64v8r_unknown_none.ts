@@ -8,7 +8,7 @@ export function target(): Target {
     const opts = TargetOptions({
         linker_flavor: LinkerFlavor.Gnu(Cc.No, Lld.Yes),
         linker: Some("rust-lld"),
-        supported_sanitizers: SanitizerSet.KCFI | SanitizerSet.KERNELADDRESS | SanitizerSet.KERNELHWADDRESS,
+        supported_sanitizers: SanitizerSet.KCFI.union(SanitizerSet.KERNELADDRESS).union(SanitizerSet.KERNELHWADDRESS),
         relocation_model: RelocModel.Static,
         disable_redzone: true,
         max_atomic_width: Some(128n),

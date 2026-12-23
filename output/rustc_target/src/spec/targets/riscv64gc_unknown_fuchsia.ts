@@ -11,7 +11,7 @@ export function target(): Target {
     base.llvm_abiname = LlvmAbi.Lp64d;
     base.max_atomic_width = Some(64n);
     base.stack_probes = StackProbeType.Inline;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.SHADOWCALLSTACK;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.SHADOWCALLSTACK);
     base.default_sanitizers = SanitizerSet.SHADOWCALLSTACK;
     base.supports_xray = true;
     return {

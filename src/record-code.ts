@@ -203,7 +203,8 @@ export class RecordCode {
           terms.push(this.expr(row.slice(start,i),t).code);start=i+1;
         }
       }
-      if(terms.length)return {type:t,code:terms.join(" | ")};
+      if(terms.length)return {type:t,code:t.def.flagClass?
+        terms.reduce((a,b)=>a+".union("+b+")"):terms.join(" | ")};
     }
     const {path,end}=pathAt(row);
     const id=path.at(-1)!;

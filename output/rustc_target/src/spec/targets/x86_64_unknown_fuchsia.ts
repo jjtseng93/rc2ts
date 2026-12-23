@@ -12,7 +12,7 @@ export function target(): Target {
     base.features = "+cmpxchg16b,+lahfsahf,+popcnt,+sse3,+sse4.1,+sse4.2,+ssse3";
     base.max_atomic_width = Some(128n);
     base.stack_probes = StackProbeType.Inline;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK);
     base.supports_xray = true;
     return {
         llvm_target: "x86_64-unknown-fuchsia",

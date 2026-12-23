@@ -25,7 +25,7 @@ export function target(): Target {
             frame_pointer: FramePointer.NonLeaf,
             mcount: "\u0001_mcount",
             stack_probes: StackProbeType.Inline,
-            supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.MEMTAG | SanitizerSet.THREAD | SanitizerSet.HWADDRESS,
+            supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.MEMTAG).union(SanitizerSet.THREAD).union(SanitizerSet.HWADDRESS),
         }, base),
     };
 }

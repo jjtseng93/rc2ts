@@ -10,7 +10,7 @@ export function target(): Target {
     base.max_atomic_width = Some(64n);
     base.add_pre_link_args(LinkerFlavor.Gnu(Cc.Yes, Lld.No), ["-m64"]);
     base.stack_probes = StackProbeType.Inline;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.KCFI | SanitizerSet.DATAFLOW | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.SAFESTACK | SanitizerSet.THREAD | SanitizerSet.REALTIME;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.KCFI).union(SanitizerSet.DATAFLOW).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.SAFESTACK).union(SanitizerSet.THREAD).union(SanitizerSet.REALTIME);
     base.supports_fentry = true;
     base.supports_xray = true;
     return {

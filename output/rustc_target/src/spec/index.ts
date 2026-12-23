@@ -3,7 +3,7 @@ import { Cow, BTreeMap, type str, type Variant, type Vec, type u32, type u16, ty
 import { type Align, Endian, Integer, AddressSpace } from "rustc_abi/@records.Target";
 import { CanonAbi } from "rustc_abi/canon_abi/@records.Target";
 import { CrtObjects } from "rustc_target/spec/crt_objects";
-import { SanitizerSet } from "rustc_structures/sanitizer_set/@records.SanitizerSet";
+import { SanitizerSet } from "rustc_structures/sanitizer_set";
 export { SanitizerSet };
 
 export const Arch = {

@@ -13,7 +13,7 @@ export function target(): Target {
     base.min_global_align = Some(unwrap(Align.from_bits(16n)));
     base.static_position_independent_executables = true;
     base.stack_probes = StackProbeType.Inline;
-    base.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.THREAD;
+    base.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.THREAD);
     base.supports_fentry = true;
     return {
         llvm_target: "s390x-unknown-linux-musl",

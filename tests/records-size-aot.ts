@@ -9,7 +9,13 @@ for(const n of [0n,1n,4n,8n,9n,32n,63n,64n,1023n,1024n,(1n<<29n),(1n<<30n),(1n<<
   const bytes=Size.from_bytes(n);
   const align=Align.from_bytes(n),bits=Align.from_bits(n);
   if(align.ok)console.log(n,"aligned",align.value.bytes());else console.log(n,"bad",align.error.tag,align.error.v0);
-  if(bits.ok)console.log(n,"bits",bits.value.bits());else console.log(n,"err",bits.error.tag,bits.error.v0);
+  if("error" in bits){
+    if(bits.ok)throw Error("invalid error tag");
+    console.log(n,"err",bits.error.tag,bits.error.v0);
+  }else{
+    if(!bits.ok)throw Error("invalid success tag");
+    console.log(n,"bits",bits.value.bits());
+  }
   console.log(n,bytes.is_aligned(Align.EIGHT),String(bytes.align_to(Align.EIGHT).bytes()),String(Size.try_from_bits(n)?.bytes()));
   log.length=0;
   const plus=bytes.checked_add(Size.from_bytes(1),cx),twice=bytes.checked_mul(2n,cx);

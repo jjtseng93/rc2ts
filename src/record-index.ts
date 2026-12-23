@@ -10,10 +10,10 @@ export type RecordBinding={
   intrinsic?:Row;
   symbolType?:boolean;symbolValue?:string;symbolCharacter?:(value:string)=>string|undefined;hashSet?:boolean;hashMap?:boolean;
   expandedRecord?:Declaration;expandedDeclaration?:Declaration;
-  indexType?:boolean;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>;values:ReadonlyMap<string,string>;bitOr:boolean;orAssign:boolean;contains:boolean};
+  indexType?:boolean;expanded?:Row;partialEq?:boolean;flags?:{source:string;ts:string;members:Set<string>;values:ReadonlyMap<string,string>;bitOr:boolean;orAssign:boolean;contains:boolean;iterable:boolean};
 };
 export type RecordScope={
-  id:string;file:string;local:boolean;
+  id:string;file:string;local:boolean;registry?:string;packageTokens?:()=>Row;
   directory:()=>boolean;
   child:(name:string)=>RecordScope|undefined;
   children:()=>Iterable<RecordScope>;
@@ -36,6 +36,7 @@ export type RecordIndex={
   sourcePath?:string;
   env:ReadonlyMap<string,string>;
   load:(scope:RecordScope)=>string|undefined;
+  recordExport?:(scope:RecordScope,name:string,header:string)=>boolean;
   testExport:(scope:RecordScope,name:string,header:string)=>boolean;
   provide:(scope:RecordScope,key:string,ts:string,spec?:string,directory?:boolean)=>string;
   link:(scope:RecordScope,spec?:string)=>string;

@@ -10,6 +10,7 @@ import {collections,storageKind} from "./collection-types";
 import {id} from "./receiver-inputs";
 import {groupEnd} from "./rust";
 import {checkSimilarity} from "./similarity";
+import {setHeader} from "./payload-set-calls";
 
 export type PayloadCase=Variant&{tag:number};
 export function payloadCases(b:RecordBinding){
@@ -68,7 +69,10 @@ export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<s
     if(args.length||!b.indexType&&formals(b).params.length)throw SyntaxError("unbound payload "+first);
     const projected=observed.has(id(b))?"type:"+id(b)+"::@input":undefined;
     const source=projected?undefined:ctx.load(b.owner);
-    if(source!==undefined&&!completeField(b,source))throw SyntaxError("unverified field export "+first);
+    if(source!==undefined&&!completeField(b,source)){
+      const header=setHeader(b);
+      if(!header||!ctx.recordExport?.(b.owner,b.name,header))throw SyntaxError("unverified field export "+first);
+    }
     const spec=projected??(source?ctx.link(b.owner):undefined);
     return imports.field(path,b,spec?{spec,name:b.name}:undefined);
   }

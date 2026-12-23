@@ -6,7 +6,7 @@ import { Some, assert_eq } from "@rc2ts/compat";
 export function target(): Target {
     let { v0: opts, v1: llvm_target, v2: arch } = base(Os.MacOs, Arch.X86_64h, TargetEnv.Normal);
     opts.max_atomic_width = Some(128n);
-    opts.supported_sanitizers = SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.THREAD;
+    opts.supported_sanitizers = SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.THREAD);
     // x86_64h is core2-avx without a few of the features which would otherwise
     // be guaranteed, so we need to disable those. This imitates clang's logic:
     // - https://github.com/llvm/llvm-project/blob/bd1f7c417/clang/lib/Driver/ToolChains/Arch/X86.cpp#L77-L78

@@ -24,7 +24,7 @@ export function target(): Target {
             max_atomic_width: Some(64n),
             mcount: "_mcount",
             pre_link_args: TargetOptions.link_args(LinkerFlavor.Gnu(Cc.Yes, Lld.No), ["-Wl,--no-rosegment"]),
-            supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.MEMORY | SanitizerSet.THREAD,
+            supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.MEMORY).union(SanitizerSet.THREAD),
             supports_xray: true,
             direct_access_external_data: Some(false),
         }, linux_gnu.opts()),

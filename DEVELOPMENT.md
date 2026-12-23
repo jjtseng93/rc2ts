@@ -1067,7 +1067,7 @@ bun src/cache-sources.ts "$cache" "$cache/base.json" \
   compiler/rustc_codegen_cranelift/Cargo.lock \
   --include=cranelift-control,cranelift-srcgen,cranelift-codegen-shared,cranelift-entity,cranelift-codegen-meta \
   --include=unic-langid-macros-impl,unic-langid-macros,unic-langid-impl,colorchoice,tracing-attributes \
-  --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive
+  --include=serde_core,rand_core,md-5,jobserver,lock_api,digest,serde_derive,schemars
 bun src/import-audit.ts --json --library=../rust/library --registry="$cache" \
   --macro-env=CFG_RELEASE="$(cat ../rust/src/version)" \
   --lockfile=../rust/Cargo.lock --lockfile=compiler/rustc_codegen_gcc/Cargo.lock \
@@ -1540,3 +1540,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證可攜式 SIMD
 
 執行 `bun test tests/host-portable.test.ts --timeout 120000`。標準庫解析測試需要 `../rust/library/portable-simd`，缺少來源時會跳過該項。測試比較 ARM64 和 x64 目標設定的譯文，並核對別名、飽和邊界、浮點轉型、超出範圍的索引、遮罩內的空指標和重複寫入的順序。修改共用相容層後，另以 `bun test tests/host*.test.ts --timeout 120000` 檢查合併入口。
+
+### 驗證旗標集合與目標設定
+
+依[快取步驟](#從鎖定檔建立獨立的原始碼快取)準備與鎖定檔相符的 `schemars` 等來源，再做整樹翻譯。`bun test tests/payload-flag-set.test.ts --timeout 120000` 會核對[上游旗標表](compiler/rustc_structures/src/sanitizer_set.rs)、目標設定和測試模組是否共用同一個類別。測試從 Rust 宣告讀出 14 個旗標及 31 對互斥關係，計算所有組合的預期結果，再逐行比對 JIT 和 Native AOT 的輸出。`bun output/rustc_structures/src/tests.ts` 可單獨執行 4 個翻譯後的上游測試。

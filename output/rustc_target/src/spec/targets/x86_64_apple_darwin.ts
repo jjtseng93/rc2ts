@@ -21,7 +21,7 @@ export function target(): Target {
         options: TargetOptions({
             mcount: "\u0001mcount",
             max_atomic_width: Some(128n),
-            supported_sanitizers: SanitizerSet.ADDRESS | SanitizerSet.CFI | SanitizerSet.LEAK | SanitizerSet.THREAD | SanitizerSet.REALTIME,
+            supported_sanitizers: SanitizerSet.ADDRESS.union(SanitizerSet.CFI).union(SanitizerSet.LEAK).union(SanitizerSet.THREAD).union(SanitizerSet.REALTIME),
             supports_xray: true,
         }, opts),
     };

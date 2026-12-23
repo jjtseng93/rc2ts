@@ -18,7 +18,7 @@ import {InputCalls} from "./input-calls";
 import {InputContracts} from "./input-contracts";
 
 type Plan=NonNullable<ReturnType<typeof implementationItems>>;
-export function inputAttributes(scope:RecordScope,macros:Use[],derived:Set<string>){
+export function inputAttributes(scope:RecordScope,macros:Use[],derived:Set<string>,defaulted=false){
   return function attributes(d:Declaration,data=false){
     const own=new Set<string>();
     return d.attrs.map(a=>{
@@ -26,7 +26,7 @@ export function inputAttributes(scope:RecordScope,macros:Use[],derived:Set<strin
         for(const p of parts(a.slice(2,-1))){
           const name=typeName(p[0]);
           if(p.length!==1||own.has(name))throw SyntaxError("invalid derive");
-          if(["Debug","Copy","Clone","Hash","Eq","PartialEq","PartialOrd","Ord"].includes(name)){
+          if(defaulted&&name==="Default"||["Debug","Copy","Clone","Hash","Eq","PartialEq","PartialOrd","Ord"].includes(name)){
             if(!scope.prelude(name)||scope.macro([name]))throw SyntaxError("shadowed derive "+name);
           }else if(!macros.some(m=>m.local===name))throw SyntaxError("unknown derive "+name);
           derived.add(name);

@@ -9,8 +9,9 @@ import {attributes,type RecordIndex} from "./record-index";
 import {groupEnd,identifierToken} from "./rust";
 import {textHeader,textScalars} from "./scalar-text";
 import {readDirective,type Directives,type ResolveUse,type Use} from "./use";
+import {SetCalls} from "./payload-set-calls";
 
-type Assertion={name:string;args:Row[];comments:Row};
+type Assertion={name:string;binding?:string;args:Row[];comments:Row};
 type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
 
 function readTests(tokens:Row){
@@ -41,6 +42,13 @@ function readTests(tokens:Row){
     while(i<last){
       if(tokens[i].startsWith("//")){comments.push(tokens[i++]);continue;}
       const name=tokens[i];
+      if(name==="let"&&identifierToken(tokens[i+1])&&tokens[i+2]==="="){
+        const end=tokens.indexOf(";",i+3);
+        if(end<=i+3||end>=last)return;
+        suite.checks.push({name,binding:tokens[i+1],args:[tokens.slice(i+3,end)],comments});
+        comments=[];i=end+1;
+        continue;
+      }
       if(!["assert","assert_eq"].includes(name)||tokens[i+1]!=="!"||tokens[i+2]!=="(")return;
       const close=groupEnd(tokens,i+2);
       const args=parts(tokens.slice(i+3,close-1),true);
@@ -50,7 +58,7 @@ function readTests(tokens:Row){
       suite.checks.push({name,args,comments});comments=[];
       i=close+Number(close!==last);
     }
-    if(!suite.checks.length)return;
+    if(!suite.checks.some(a=>!a.binding))return;
     suite.footer=comments;comments=[];
     i=last+1;
   }
@@ -64,7 +72,10 @@ class TestExpressions {
   readonly functions=new Map<string,Call>();
   readonly used=new Set<Use>();
 
-  constructor(readonly index:RecordIndex,readonly uses:Use[],readonly reserved:Set<string>){}
+  readonly sets:SetCalls;
+  constructor(readonly index:RecordIndex,readonly uses:Use[],readonly reserved:Set<string>){
+    this.sets=new SetCalls(index,uses,reserved,this.used);
+  }
 
   function(id:string){
     const cached=this.functions.get(id);
@@ -133,7 +144,10 @@ class TestExpressions {
     throw SyntaxError("unsupported test operand "+row.slice(0,5).join(" "));
   }
 
-  assertion({name,args,comments}:Assertion){
+  assertion({name,binding,args,comments}:Assertion){
+    if(binding)return [...comments,this.sets.bind(binding,args[0])];
+    if(name==="assert_eq"&&args.some(a=>a[1]==="::"||this.sets.locals.has(a[0])))
+      return [...comments,this.sets.equal(args[0],args[1])];
     const input=args.map(row=>this.expression(row));
     if(name==="assert"&&input[0].type!=="bool")throw SyntaxError("expected a boolean assertion");
     if(name==="assert_eq"&&input[0].type!==input[1].type&&
@@ -155,12 +169,13 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   }
   const ctx=new TestExpressions(resolver.recordIndex(),p.uses,names);
   const tests=p.tests.map(test=>{
+    ctx.sets.locals.clear();
     const checks=test.checks.flatMap(a=>ctx.assertion(a));
     return [...test.comments,"export function "+test.name+"() {",indent([...checks,...test.footer].join("\n")),"}"].join("\n");
   });
   if(p.uses.some(u=>!ctx.used.has(u)))throw SyntaxError("unverified or unused test import");
   const imports=new Map([[compat,[...p.macros]]]);
-  for(const [local,{module,name}] of ctx.functions){
+  for(const [local,{module,name}] of [...ctx.functions,...ctx.sets.imports]){
     if(!imports.has(module))imports.set(module,[]);
     imports.get(module)!.push(local===name?name:name+" as "+local);
   }
