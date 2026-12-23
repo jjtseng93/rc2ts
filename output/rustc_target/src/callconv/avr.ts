@@ -30,8 +30,7 @@
 //! to note that the core AVR ABI implementation within LLVM itself is ABI
 //! compatible with AVR-GCC - Rust and AVR-GCC only differ in the small amount
 //! of compiler frontend specific calling convention logic implemented here.
-import { CanonAbi } from "types/rustc_abi/canon_abi";
-import { TyAbiInterface } from "@/rustc_abi/layout/ty";
+import { CanonAbi, TyAbiInterface } from "@/rustc_abi";
 import { ArgAbi, ComputeCallConv } from ".";
 
 function classify_ret_ty<Ty>(ret: ArgAbi<unknown, Ty>) {

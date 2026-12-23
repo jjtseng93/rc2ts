@@ -1414,3 +1414,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 標準庫共用路徑的回歸
 
 `bun test tests/modules.test.ts tests/target-factories.test.ts tests/records-iterations.test.ts` 同時涵蓋具名與內嵌的型別匯入、所有目標工廠、混合型別斷言和獨立的元組程式。只測各目標的單檔 Native AOT 容易漏掉共享函式的型別合流。
+
+### 多種呼叫慣例共用列舉
+
+`bun test tests/payload-pattern.test.ts tests/records-bounds.test.ts` 會同時檢查帶資料的分支、元組條件、固有方法與 trait 的方法，以及具名匯出。更新共用表示法時一併檢查 `tests/payload-combined-aot.ts`。測試刻意讓不同列舉出現相同的數字，並驗證對應的 `Target` 型別及其方法簽名都出現在具名匯入指向的模組中。

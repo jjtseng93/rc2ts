@@ -1,5 +1,7 @@
 // Evaluate the scrutinee once. In particular, open ranges may overlap,
 // so checking the predicates and their bodies in source order matters.
+import {VariantPatterns} from "./payload-pattern";
+import {id} from "./receiver-inputs";
 import type {Calls} from "./receiver-calls";
 import {parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
@@ -70,15 +72,22 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
   while(open<row.length&&row[open]!=="{")
     open=["(","["].includes(row[open])?groupEnd(row,open):open+1;
   if(open>=row.length)throw SyntaxError("expected receiver match body");
-  const end=groupEnd(row,open),arms=matchRows(row.slice(i,end),open-i);
+  const end=groupEnd(row,open),arms=matchRows(row.slice(i,end),open-i,true);
   if(!arms?.length)throw SyntaxError("empty receiver match");
   const returns=c.plan.result.name!=="()";
   if(returns&&(i!==0||offset!==0||end!==row.length))throw SyntaxError("expected a single returned match");
   const value=c.expr(row.slice(i+1,open)),{name,binding,borrow}=value.type;
-  if(binding||borrow||!/^(?:u(?:8|16|32|64|size)|i(?:8|16|32|size))$/.test(name))
+  const table=binding&&c.graph.payloads.tables.get(id(binding));
+  if(!table&&(binding||borrow||!/^(?:u(?:8|16|32|64|size)|i(?:8|16|32|size))$/.test(name)))
     throw SyntaxError("unsupported match input "+name);
-  const target="$value",init=name==="u64"?"BigInt("+value.text+")":value.text;
+  if(table&&(returns||!c.copy(value.type)))throw SyntaxError("expected a copied input variant");
+  const key=table?"v":offset?"n":"$value";
+  const target=c.plan.fn.body!.includes(key)||c.locals.has(key)?"$value":key;
+  const tag=c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
+  const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag):undefined;
+  const init=name==="u64"?"BigInt("+value.text+")":value.text;
   const lines=["const "+target+" = "+init+";"];
+  if(choices)lines.push("const { "+(tag==="tag"?tag:"tag: "+tag)+" } = "+target+";");
   let remaining=true,cursor=open+1;
   const comments=(a:number,b:number)=>{
     for(let j=a;j<b;j++)lines.push(...docs.get(j+offset)??[]);
@@ -91,12 +100,16 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
     comments(part,cursor);
     const block=row[cursor]==="{",at=cursor+Number(block);
     cursor+=expr.length+2*Number(block);
+    remaining=pattern.join("")!=="_";
+    const choice=remaining?choices?.read(pattern):undefined,local=choice?.local;
+    if(local)c.locals.set(local.name,{type:local.type,text:local.name});
     let body:string;
     if(block&&!returns){
       comments(at-1,at);
-      const statements=expr.at(-1)!==";"&&expr.at(-1)!=="}"?[...expr,";"]:expr;
+      const statements=expr.length&&expr.at(-1)!==";"&&expr.at(-1)!=="}"?[...expr,";"]:expr;
       const inner=statements===expr?docs:new Map([...docs].filter(([k])=>k<offset+cursor));
       body=c.block(statements,inner,offset+at);
+      if(!body.slice(1,-1).trim())body="{}";
     }else{
       comments(at-Number(block),cursor);
       if(!returns&&expr.length===1&&expr[0]==="return")body="{ return; }";
@@ -111,11 +124,15 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
       }
     }
     if(row[cursor]===","){comments(cursor,cursor+1);cursor++;}
-    remaining=pattern.join("")!=="_";
-    const predicate=remaining?"if ("+condition(pattern,name,target)+") ":"";
+    if(local){
+      c.locals.delete(local.name);
+      body="{\n    const "+local.name+" = "+local.from+";"+body.slice(1);
+    }
+    const predicate=remaining?"if ("+(choice?.test??condition(pattern,name,target))+") ":"";
     lines.push((j?"else ":"")+predicate+body);
   }
-  if(remaining)throw SyntaxError("integer match requires a final wildcard");
+  if(remaining&&(!choices||choices.covered.size!==choices.table.size))throw SyntaxError("non-exhaustive receiver match");
   comments(cursor,end+Number(row[end]===";"));
-  return {text:returns?lines.join("\n"):"{\n"+indent(lines.join("\n"))+"\n}",end:end+Number(row[end]===";")};
+  const whole=i===0&&end===row.length;
+  return {text:whole?lines.join("\n"):"{\n"+indent(lines.join("\n"))+"\n}",end:end+Number(row[end]===";")};
 }

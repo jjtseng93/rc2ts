@@ -1,3 +1,5 @@
+import type {contextAccessors} from "./payload-context";
+import {payloadLayouts} from "./payload-layout";
 import {checkedMethods} from "./record-checked";
 import {RecordFunctions} from "./record-functions";
 import {RecordSchema} from "./record-schema";
@@ -65,6 +67,7 @@ export class Portion{
   compat=new Set<string>();
   aliases=new Map<string,string>();
   forward=new Set<string>();
+  typeExports=new Map<string,string>();
   items=new Map<string,{rs:string;ts:string}>();
   imports=new Map<string,{spec:string;binding:RecordBinding}>();
   constructor(readonly scope:RecordScope,readonly spec:string,readonly key:string){}
@@ -93,12 +96,16 @@ export class Portion{
       return id?id+" as "+name:name;
     }));
     const lines=[...groups].map(([spec,values])=>"import { "+values.join(", ")+" } from "+JSON.stringify(spec)+";");
+    for(const name of order){
+      const type=this.typeExports.get(name);
+      if(type)lines.push("export type { "+name+" } from "+JSON.stringify(type)+";");
+    }
     if(this.forward.size)lines.push("export { "+[...this.forward].join(", ")+" };");
     return lines;
   }
   output(){
     const imports:Imports=new Map([...this.imports].map(([k,v])=>[k,{id:v.binding.name,value:false}]));
-    for(const name of this.compat)imports.set(name,{id:name,value:false});
+    for(const name of [...this.compat,...this.typeExports.keys()])imports.set(name,{id:name,value:false});
     const {lines,order}=projectionUses(this.scope,imports);
     if([...this.imports.keys()].some(name=>!order.includes(name)&&this.imports.get(name)!.binding.owner!==this.scope))throw SyntaxError("missing projected import");
     const body=[...this.scope.source().items.keys()].flatMap(key=>this.items.get(key)??[]);
@@ -116,6 +123,8 @@ export class ReceiverGraph{
   base:Portion;
   classes:ReturnType<typeof scalarClasses>;
   factories:ReturnType<typeof collectFactories>;
+  payloads:ReturnType<typeof payloadLayouts>;
+  accessors:ReturnType<typeof contextAccessors>=new Map();
   constructor(readonly ctx:RecordIndex,readonly api:Contract){
     this.caller=new Portion(ctx.scope,"","");
     this.base=this.section(api.b.owner);
@@ -151,7 +160,9 @@ export class ReceiverGraph{
         }
       }
     }
+    this.payloads=payloadLayouts(this);
     for(const input of this.inputs.shapes.values())this.projectInput(input);
+    for(const [key,input] of this.payloads.inputs)this.inputs.shapes.set(key,input);
     this.projectTrait();
   }
 
@@ -172,12 +183,18 @@ export class ReceiverGraph{
     return part;
   }
 
-  text(part:Portion,t:Type):string{
+  text(part:Portion,t:Type,discriminant=false):string{
     if(part!==this.caller&&!t.binding&&(scalar(t.name)||t.name==="Option")){
       part.compat.add(t.name);
       return t.name+types(t.args.map(a=>this.text(part,a)));
     }
     return render(t,(b,name)=>{
+      if(!discriminant&&this.payloads?.tables.has(id(b))){
+        if(part.scope!==b.owner)throw SyntaxError("unexpected external payload type "+name);
+        return b.name+"Data";
+      }
+      const via=part===this.caller&&this.payloads?.aliases.get(id(b));
+      if(via)return part.request(b,name,via.spec);
       if(!this.roots.has(id(b)))return part.request(b,name,this.ctx.typeImport(b.owner,[b.name]));
       if(part===this.caller&&this.directory()&&this.base.forward.has(b.name)&&id(this.base.imports.get(b.name)!.binding)===id(b))
         return part.request(b,name,this.ctx.relative(this.base.scope,this.base.key,true));

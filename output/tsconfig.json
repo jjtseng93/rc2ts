@@ -32,6 +32,9 @@
       "@/rustc_target/callconv": [
         "./rustc_target/src/callconv/index.ts"
       ],
+      "@/rustc_target/spec": [
+        "./rustc_target/src/spec/mod.receivers.ts"
+      ],
       "@rc2ts/c": [
         "./../src/std-c.ts"
       ],
@@ -1217,7 +1220,7 @@
       "type:rustc_abi::Align": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
-      "type:rustc_abi::BackendRepr": [
+      "type:rustc_abi::BackendLaneCount": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
       "type:rustc_abi::callconv::reg::Reg": [
@@ -1258,6 +1261,9 @@
       ],
       "type:rustc_abi::Variants": [
         "./rustc_abi/src/lib.types.d.ts"
+      ],
+      "type:rustc_abi::wrapping_range::WrappingRange": [
+        "./rustc_abi/src/wrapping_range.types.d.ts"
       ],
       "type:rustc_arena::DroplessArena::@input": [
         "./rustc_arena/src/lib.DroplessArena.input.d.ts"
@@ -1687,6 +1693,9 @@
       ],
       "types/rustc_abi/layout": [
         "./@deps/compiler/types/rustc_abi/layout.exports.d.ts"
+      ],
+      "types/rustc_abi/wrapping_range": [
+        "./@deps/compiler/types/rustc_abi/wrapping_range.exports.d.ts"
       ],
       "types/rustc_ast": [
         "./@deps/compiler/types/rustc_ast.exports.d.ts"
@@ -2237,7 +2246,7 @@
         "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_target/src/callconv/avr.ts": [
-        "type:rustc_abi::BackendRepr",
+        "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::PointeeInfo",
@@ -2245,10 +2254,11 @@
         "type:rustc_abi::canon_abi::CanonAbi",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
         "type:rustc_hashes::Hash64"
       ],
       "./rustc_target/src/callconv/bpf.ts": [
-        "type:rustc_abi::BackendRepr",
+        "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::PointeeInfo",
@@ -2256,10 +2266,11 @@
         "type:rustc_abi::canon_abi::CanonAbi",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
         "type:rustc_hashes::Hash64"
       ],
       "./rustc_target/src/callconv/csky.ts": [
-        "type:rustc_abi::BackendRepr",
+        "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::PointeeInfo",
@@ -2267,10 +2278,11 @@
         "type:rustc_abi::canon_abi::CanonAbi",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
         "type:rustc_hashes::Hash64"
       ],
       "./rustc_target/src/callconv/hexagon.ts": [
-        "type:rustc_abi::BackendRepr",
+        "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::PointeeInfo",
@@ -2278,10 +2290,11 @@
         "type:rustc_abi::canon_abi::CanonAbi",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
         "type:rustc_hashes::Hash64"
       ],
       "./rustc_target/src/callconv/m68k.ts": [
-        "type:rustc_abi::BackendRepr",
+        "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::PointeeInfo",
@@ -2289,10 +2302,11 @@
         "type:rustc_abi::canon_abi::CanonAbi",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
         "type:rustc_hashes::Hash64"
       ],
       "./rustc_target/src/callconv/msp430.ts": [
-        "type:rustc_abi::BackendRepr",
+        "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::PointeeInfo",
@@ -2300,6 +2314,19 @@
         "type:rustc_abi::canon_abi::CanonAbi",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
+        "type:rustc_hashes::Hash64"
+      ],
+      "./rustc_target/src/callconv/x86_win64.ts": [
+        "type:rustc_abi::BackendLaneCount",
+        "type:rustc_abi::FieldsShape",
+        "type:rustc_abi::Niche",
+        "type:rustc_abi::PointeeInfo",
+        "type:rustc_abi::Variants",
+        "type:rustc_abi::canon_abi::CanonAbi",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
         "type:rustc_hashes::Hash64"
       ],
       "./rustc_trait_selection/src/traits/query/method_autoderef.ts": [
@@ -3792,6 +3819,27 @@
           "local": "PointeeInfo"
         },
         {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/canon_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::canon_abi::CanonAbi",
+          "name": "CanonAbi",
+          "local": "CanonAbi"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -3815,13 +3863,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::BackendRepr",
-          "name": "BackendRepr",
-          "local": "BackendRepr"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -3832,13 +3873,6 @@
           "source": "type:rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
-        },
-        {
-          "module": "types/rustc_abi/canon_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::canon_abi::CanonAbi",
-          "name": "CanonAbi",
-          "local": "CanonAbi"
         }
       ],
       "./rustc_target/src/callconv/bpf.ts": [
@@ -3857,6 +3891,27 @@
           "local": "PointeeInfo"
         },
         {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/canon_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::canon_abi::CanonAbi",
+          "name": "CanonAbi",
+          "local": "CanonAbi"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -3880,13 +3935,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::BackendRepr",
-          "name": "BackendRepr",
-          "local": "BackendRepr"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -3897,13 +3945,6 @@
           "source": "type:rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
-        },
-        {
-          "module": "types/rustc_abi/canon_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::canon_abi::CanonAbi",
-          "name": "CanonAbi",
-          "local": "CanonAbi"
         }
       ],
       "./rustc_target/src/callconv/csky.ts": [
@@ -3922,6 +3963,27 @@
           "local": "PointeeInfo"
         },
         {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/canon_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::canon_abi::CanonAbi",
+          "name": "CanonAbi",
+          "local": "CanonAbi"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -3945,13 +4007,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::BackendRepr",
-          "name": "BackendRepr",
-          "local": "BackendRepr"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -3962,13 +4017,6 @@
           "source": "type:rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
-        },
-        {
-          "module": "types/rustc_abi/canon_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::canon_abi::CanonAbi",
-          "name": "CanonAbi",
-          "local": "CanonAbi"
         }
       ],
       "./rustc_target/src/callconv/hexagon.ts": [
@@ -3987,6 +4035,27 @@
           "local": "PointeeInfo"
         },
         {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/canon_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::canon_abi::CanonAbi",
+          "name": "CanonAbi",
+          "local": "CanonAbi"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -4010,13 +4079,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::BackendRepr",
-          "name": "BackendRepr",
-          "local": "BackendRepr"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -4027,13 +4089,6 @@
           "source": "type:rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
-        },
-        {
-          "module": "types/rustc_abi/canon_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::canon_abi::CanonAbi",
-          "name": "CanonAbi",
-          "local": "CanonAbi"
         }
       ],
       "./rustc_target/src/callconv/m68k.ts": [
@@ -4052,6 +4107,27 @@
           "local": "PointeeInfo"
         },
         {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/canon_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::canon_abi::CanonAbi",
+          "name": "CanonAbi",
+          "local": "CanonAbi"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -4075,13 +4151,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::BackendRepr",
-          "name": "BackendRepr",
-          "local": "BackendRepr"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Niche",
           "name": "Niche",
           "local": "Niche"
@@ -4092,13 +4161,6 @@
           "source": "type:rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
-        },
-        {
-          "module": "types/rustc_abi/canon_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::canon_abi::CanonAbi",
-          "name": "CanonAbi",
-          "local": "CanonAbi"
         }
       ],
       "./rustc_target/src/callconv/msp430.ts": [
@@ -4117,6 +4179,27 @@
           "local": "PointeeInfo"
         },
         {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/canon_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::canon_abi::CanonAbi",
+          "name": "CanonAbi",
+          "local": "CanonAbi"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -4140,9 +4223,74 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::BackendRepr",
-          "name": "BackendRepr",
-          "local": "BackendRepr"
+          "source": "type:rustc_abi::Niche",
+          "name": "Niche",
+          "local": "Niche"
+        },
+        {
+          "module": "types/rustc_hashes",
+          "pkg": "compiler",
+          "source": "type:rustc_hashes::Hash64",
+          "name": "Hash64",
+          "local": "Hash64"
+        }
+      ],
+      "./rustc_target/src/callconv/x86_win64.ts": [
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::PointeeInfo",
+          "name": "PointeeInfo",
+          "local": "PointeeInfo"
+        },
+        {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/canon_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::canon_abi::CanonAbi",
+          "name": "CanonAbi",
+          "local": "CanonAbi"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::FieldsShape",
+          "name": "FieldsShape",
+          "local": "FieldsShape"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Variants",
+          "name": "Variants",
+          "local": "Variants"
         },
         {
           "module": "types/rustc_abi",
@@ -4157,13 +4305,6 @@
           "source": "type:rustc_hashes::Hash64",
           "name": "Hash64",
           "local": "Hash64"
-        },
-        {
-          "module": "types/rustc_abi/canon_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::canon_abi::CanonAbi",
-          "name": "CanonAbi",
-          "local": "CanonAbi"
         }
       ],
       "./rustc_ty_utils/src/diagnostics.ts": [
@@ -4472,6 +4613,13 @@
         "@/rustc_abi/Reg",
         "@/rustc_abi/layout/ty",
         "@/rustc_target/callconv"
+      ],
+      "./rustc_target/src/callconv/x86_win64.ts": [
+        "@/rustc_abi",
+        "@/rustc_abi/Reg",
+        "@/rustc_abi/layout/ty",
+        "@/rustc_target/callconv",
+        "@/rustc_target/spec"
       ],
       "./rustc_target/src/spec/base/aix.ts": [
         "rustc_abi/@records.Target",
@@ -6938,6 +7086,7 @@
       "./rustc_target/src/callconv/hexagon.ts",
       "./rustc_target/src/callconv/m68k.ts",
       "./rustc_target/src/callconv/msp430.ts",
+      "./rustc_target/src/callconv/x86_win64.ts",
       "./rustc_target/src/spec/base/aix.ts",
       "./rustc_target/src/spec/base/android.ts",
       "./rustc_target/src/spec/base/arm_none.ts",

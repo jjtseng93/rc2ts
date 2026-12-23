@@ -7,6 +7,7 @@ import {typeName,memberName} from "./record-fields";
 import {attributes,declaration,type Declaration,type RecordIndex} from "./record-index";
 import {itemEnd,tsName} from "./rust";
 import {readDirective,visibility,type Directives} from "./use";
+import {contextAccessors} from "./payload-context";
 import {ReceiverState} from "./receiver-state";
 import {Calls,type FunctionPlan} from "./receiver-calls";
 import {ReceiverGraph,argumentsText,boolBody,contract,genericText,signature} from "./receiver-contract";
@@ -16,7 +17,7 @@ type Located={d:Declaration;docs:Map<number,Row>};
 
 function parse(input:Row){
   const directives:Directives={uses:[],modules:[]},fns:(Located&{after:boolean})[]=[],header:Row=[];
-  let unit:Located|undefined,impl:Located|undefined;
+  let unit:Located|undefined,impl:Located|undefined,inherent:Located|undefined;
   const tokens:Row=[],comments=new Map<number,Row>();
   for(const t of input){
     if(t.startsWith("//"))comments.set(tokens.length,[...comments.get(tokens.length)??[],t]);
@@ -36,12 +37,14 @@ function parse(input:Row){
     }else if(tokens[k]==="fn"||tokens[k]==="const"&&tokens[k+2]===":")fns.push({d,docs,after:!!impl});
     else if(!unit&&tokens[k]==="struct"&&[";","{"].includes(tokens[k+2]))unit={d,docs};
     else if(unit&&!impl&&tokens[k]==="impl"&&tokens[k+1]==="<")impl={d,docs};
+    else if(unit&&!impl&&!inherent&&tokens[k]==="impl"&&tokens[k+1]===unit.d.row[unit.d.start+1]&&
+      tokens[k+2]==="{"&&!d.vis)inherent={d,docs};
     else return;
     i=end;
   }
   if(!unit||!impl||!directives.uses.length||directives.uses.some(v=>v.glob||v.vis||v.extern||v.selfImport))return;
   if(tokens.includes("BigInt"))throw SyntaxError("shadowed BigInt binding");
-  return {unit,impl,fns,header,footer:comments.get(tokens.length)??[],uses:directives.uses};
+  return {unit,impl,inherent,fns,header,footer:comments.get(tokens.length)??[],uses:directives.uses};
 }
 type Module=NonNullable<ReturnType<typeof parse>>;
 
@@ -76,6 +79,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     throw SyntaxError("trait and implementation bounds differ");
   const graph=new ReceiverGraph(ctx,api),functions=new Map<string,FunctionPlan>(),methods=new Set<string>();
   const state=new ReceiverState(graph,p.unit.d,new Set(api.methods.keys()),checked);
+  graph.accessors=contextAccessors(graph,implBounds);
   const text=(t:Type)=>state.type(t);
   const fns=p.fns.map(entry=>{
     if(entry.d.row[entry.d.start]==="const"){
@@ -95,6 +99,27 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
 
   if(state.constants.has(name)||state.constants.has("MutU32")||functions.has("MutU32")||name==="MutU32")
     throw SyntaxError("conflicting receiver identifier");
+  // A private inherent impl has its own namespace. It can coexist with a
+  // free function with the same spelling, and Self:: stays explicit.
+  const associated:{plan:FunctionPlan;before:Row;inside:Map<number,Row>}[]=[];
+  let end=0;
+  if(p.inherent){
+    const {d,docs}=p.inherent;
+    end=d.start+3;
+    for(const item of members(d.row,d.start+2)){
+      const fn=method(item);
+      if(!fn?.body||item.vis||fn.receiver||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
+         functions.has("Self::"+fn.name)||api.methods.has(fn.name))throw SyntaxError("unsupported associated helper");
+      const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
+      const plan={...signature(scope,fn,vars),vars,bounds,associated:true};
+      if(plan.result.name!=="()")throw SyntaxError("expected an associated statement helper");
+      functions.set("Self::"+fn.name,plan);
+      associated.push({plan,...located(docs,end,fn)});
+      end+=item.row.length;
+    }
+    if(!associated.length)throw SyntaxError("empty inherent impl");
+  }
+
   const body=(plan:FunctionPlan,docs:Map<number,Row>)=>{
     const {fn}=plan;
     if(plan.result.name==="bool"&&fn.body!.length===1){
@@ -125,6 +150,15 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
   const implemented=text(base);
   const generics=genericText(g.params,implBounds,text);
   for(const values of p.unit.docs.values())lines.push(...values);
+  if(p.inherent){
+    for(const [k,values] of p.inherent.docs)if(k<p.inherent.d.start+3)lines.push(...values);
+    lines.push("const Self = {");
+    for(const {plan,before,inside} of associated){
+      const head=memberName(plan.fn.name)+genericText(plan.fn.generics,plan.bounds,text);
+      lines.push(...before.map(indent),indent(head+"("+argumentsText(plan,text)+") "+body(plan,inside)+","));
+    }
+    lines.push(...(p.inherent.docs.get(end)??[]).map(indent),"};","");
+  }
   for(const [k,values] of p.impl.docs)if(k<=bounds.end)lines.push(...values);
   lines.push((p.unit.d.vis?"export ":"")+"class "+name+generics+" extends "+implemented+" {");
   const ctor=state.constructorText();

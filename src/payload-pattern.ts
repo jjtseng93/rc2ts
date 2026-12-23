@@ -1,0 +1,96 @@
+import {type Row,parts} from "./item-syntax";
+import {type Calls} from "./receiver-calls";
+import {type RecordBinding} from "./record-index";
+import {type PayloadCase} from "./payload-inputs";
+import {typeName} from "./record-fields";
+import {valueType} from "./receiver-enum";
+import {id} from "./receiver-inputs";
+import {equal,ty,type Type} from "./receiver-types";
+import {groupEnd} from "./rust";
+
+function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number){
+  const [name,op,variant]=row.slice(at,at+3);
+  const choice=c.graph.ctx.scope.variant([name,variant]);
+  if(op!=="::"||!choice||choice.name!==b.name||choice.owner!==b.owner||choice.variant!==variant||c.locals.has(name))
+    throw SyntaxError("unresolved variant "+name+"::"+variant);
+  const text=c.graph.text(c.graph.caller,ty(name,[],b),true)+"."+variant;
+  return {variant,text,name};
+}
+
+type Local={name:string;type:Type;from:string};
+export class VariantPatterns{
+  readonly covered=new Set<string>();
+  readonly partial=new Map<string,string>();
+  constructor(readonly c:Calls,readonly b:RecordBinding,readonly table:Map<string,PayloadCase>,
+              readonly subject:string,readonly tag:string){}
+  read(row:Row){
+    const alternatives:Row=[];
+    let local:Local|undefined;
+    for(let i=0;i<row.length;){
+      const {variant,text}=resolveVariant(this.c,this.b,row,i);
+      const v=this.table.get(variant);
+      if(!v||this.covered.has(variant))throw SyntaxError("unavailable or repeated pattern "+variant);
+      i+=3;
+      let condition=text+" === "+this.tag,complete=true;
+      if(v.tuple){
+        if(row[i]!=="(")throw SyntaxError("expected tuple pattern");
+        const end=groupEnd(row,i),args=parts(row.slice(i+1,end-1));
+        if(args.length!==1||args[0].length!==1||v.tuple.length!==1&&args[0][0]!=="..")
+          throw SyntaxError("unexpected tuple pattern arity");
+        const key=args[0][0];
+        if(key!=="_"&&key!==".."){
+          if(alternatives.length||end!==row.length||this.c.locals.has(key)||this.c.functions.has(key))
+            throw SyntaxError("ambiguous payload binding "+key);
+          const type=valueType(this.b,v.tuple[0]);
+          if(!this.c.copy(type))throw SyntaxError("expected a copied tuple member");
+          local={name:typeName(key),type,from:this.subject+".data"};
+        }
+        i=end;
+      }else if(v.fields){
+        if(row[i]!=="{")throw SyntaxError("expected field pattern");
+        const end=groupEnd(row,i),data=parts(row.slice(i+1,end-1));
+        i=end;
+        if(data.length!==1||data[0].join("")!==".."){
+          const [field,sep,literal]=data[0]??[],f=v.fields.get(field);
+          if(data.length!==1||data[0].length!==3||v.fields.size!==1||sep!==":"||!f||
+             !equal(valueType(this.b,f.type),ty("bool"))||!["true","false"].includes(literal))
+            throw SyntaxError("unsupported variant guard");
+          const prior=this.partial.get(variant);
+          if(prior===literal)throw SyntaxError("repeated boolean pattern");
+          complete=prior!==undefined;
+          this.partial.set(variant,literal);
+          condition+=" && "+(literal==="false"?"!":"")+this.subject+"."+field;
+        }
+      }
+      if(complete)this.covered.add(variant);
+      alternatives.push(condition);
+      if(i===row.length)break;
+      if(row[i++]!=="|"||i===row.length)throw SyntaxError("invalid or-pattern");
+    }
+    return {test:alternatives.join(" || "),local};
+  }
+}
+
+// The tuple's first payload is tested against a unit enum. Validate the
+// variant owner and every ignored slot before generating a single read.
+export function tuplePredicate(c:Calls,row:Row){
+  if(row[0]!=="matches"||row[1]!=="!"||row[2]!=="("||groupEnd(row,2)!==row.length||
+     !c.graph.ctx.scope.prelude("matches"))throw SyntaxError("invalid matches invocation");
+  const args=parts(row.slice(3,-1),true),pattern=args[1];
+  if(args.length!==2||pattern[3]!=="("||groupEnd(pattern,3)!==pattern.length)
+    throw SyntaxError("expected a single tuple pattern");
+  const value=c.expr(args[0]),b=value.type.binding;
+  if(!b||value.type.borrow)throw SyntaxError("expected tuple enum");
+  const info=c.graph.factories.enums.tables.get(id(b)),{variant,name}=resolveVariant(c,b,pattern,0);
+  const tuple=info?.cases.get(variant)?.tuple,fields=parts(pattern.slice(4,-1));
+  if(info?.mode!=="tuple"||!tuple?.length||tuple.length!==fields.length||fields[0].length!==3||
+      fields[0][1]!=="::"||fields.slice(1).some(f=>f.join("")!=="_"))throw SyntaxError("invalid tuple pattern");
+  const check=valueType(b,tuple[0]),unit=check.binding&&c.graph.factories.enums.tables.get(id(check.binding));
+  if(unit?.mode!=="unit")throw SyntaxError("expected a unit enum pattern");
+  const test=c.expr(fields[0],check);
+  c.match(test.type,check);
+  if(c.locals.has("matchesTuple")||c.functions.has("matchesTuple")||c.state?.constants.has("matchesTuple"))
+    throw SyntaxError("shadowed tuple matcher");
+  c.graph.caller.compat.add("matchesTuple");
+  return {text:"matchesTuple<"+name+">("+value.text+", "+JSON.stringify(variant)+", "+test.text+")",type:ty("bool")};
+}

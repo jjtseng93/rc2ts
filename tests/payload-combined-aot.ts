@@ -1,0 +1,90 @@
+// All seven consumers exercise the same caller-supplied ABI surface.
+// Each receives the same input, including the same context and methods.
+import {AvrCallConv} from "../output/rustc_target/src/callconv/avr";
+import {M64KCallConv} from "../output/rustc_target/src/callconv/m68k";
+import {MSP430CallConv} from "../output/rustc_target/src/callconv/msp430";
+import {CSkyCallConv} from "../output/rustc_target/src/callconv/csky";
+import {HexagonCallConv} from "../output/rustc_target/src/callconv/hexagon";
+import {BpfCallConv} from "../output/rustc_target/src/callconv/bpf";
+import {X86Win64CallConv} from "../output/rustc_target/src/callconv/x86_win64";
+import type {ArgAbi,Reg,Uniform,CastTarget} from "../output/rustc_target/src/callconv";
+import {BackendRepr,Integer,Primitive,Signedness,Size,type CanonAbi,type Scalar,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
+import {RustcAbi} from "../output/rustc_target/src/spec/mod.receivers";
+
+const options={code_model:null,default_visibility:null,llvm_floatabi:null,rustc_abi:null as RustcAbi|null};
+const cx={
+  target_spec(){return {options};},
+  data_layout():never{throw Error("unused data layout");},
+};
+type Context=typeof cx;
+type Ty=TyAbiInterface<unknown,Context>;
+const abi=0 as unknown as CanonAbi;
+const avr=AvrCallConv.new<unknown,Ty,Context>(cx,abi,false);
+const m68k=M64KCallConv.new<unknown,Ty,Context>(cx,abi,false);
+const msp=MSP430CallConv.new<unknown,Ty,Context>(cx,abi,false);
+const csky=CSkyCallConv.new<unknown,Ty,Context>(cx,abi,false);
+const hexagon=HexagonCallConv.new<unknown,Ty,Context>(cx,abi,false);
+const bpf=BpfCallConv.new<unknown,Ty,Context>(cx,abi,false);
+const win=X86Win64CallConv.new<unknown,Ty,Context>(cx,abi,false);
+
+function run(bytes:bigint,flags:number){
+  const log:string[]=[];
+  options.rustc_abi=flags&16?RustcAbi.Softfloat:null;
+  const scalar:Scalar={
+    tag:"Union",value:Primitive.Int(Integer.I128,Signedness.Unsigned),
+    is_bool(){return false;},
+    is_uninit_valid(){return true;},
+    primitive(){return this.value;},
+  };
+  const size=Size.from_bytes(bytes);
+  const repr=flags&1?{tag:BackendRepr.Memory,sized:!(flags&2)}:
+    flags&2?{tag:BackendRepr.ScalarPair,a:scalar,b:scalar,b_offset:size}:
+    {tag:BackendRepr.Scalar,data:scalar};
+  const layout={
+    size,
+    align:{bytes(){return 2n;}},
+    backend_repr:repr,
+    is_aggregate(){return !!(flags&1);},
+    is_sized(){return !(flags&2);},
+    pass_indirectly_in_non_rustic_abis(context:Context){
+      if(context!==cx)throw Error("wrong context");
+      return !!(flags&4);
+    },
+  };
+  const arg={
+    layout,
+    is_ignore(){return !!(flags&8);},
+    make_indirect(){log.push("M");},
+    make_indirect_from_ignore(){log.push("F");},
+    extend_integer_width_to(width:bigint){log.push("W"+width);},
+    pass_by_stack_offset(pad:unknown){log.push(pad===null?"K":"invalid padding");},
+    cast_to(value:Reg|Uniform|CastTarget){
+      if("rest" in value)log.push("T"+value.rest.total.bytes());
+      else if("unit" in value)log.push("U"+value.total.bytes());
+      else log.push((value.kind==="Integer"?"R":"X")+value.size.bytes());
+    },
+  } as unknown as ArgAbi<unknown,Ty>;
+  win.compute_ret_abi(cx,arg);
+  win.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  avr.compute_ret_abi(cx,arg);
+  avr.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  m68k.compute_ret_abi(cx,arg);
+  m68k.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  msp.compute_ret_abi(cx,arg);
+  msp.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  csky.compute_ret_abi(cx,arg);
+  csky.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  hexagon.compute_ret_abi(cx,arg);
+  hexagon.compute_arg_abi(cx,arg,false);
+  log.push("/");
+  bpf.compute_ret_abi(cx,arg);
+  bpf.compute_arg_abi(cx,arg,false);
+  return log.join("");
+}
+for(let f=0;f<32;f++)for(const n of [0n,1n,2n,3n,4n,5n,8n,9n,16n,17n,1n<<54n])
+  console.log(f,String(n),run(n,f));

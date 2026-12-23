@@ -34,8 +34,12 @@ test("move no free functions across impl and check every extra where predicate",
     await index.writePaths(new Map([[file,ts]]));
     const settings=join(out,"tsconfig.json");
     const paths=JSON.parse(readFileSync(settings,"utf8")).compilerOptions.paths;
-    const name=Object.keys(paths).find(n=>n.endsWith("::HasTargetSpec"))!;
-    expect(readFileSync(join(out,paths[name][0]),"utf8")).toContain("target_spec():");
+    // The trait now shares its source module with the projected Target.
+    const spec="@/rustc_target/spec";
+    expect(ts).toContain('import { HasTargetSpec } from "'+spec+'";');
+    const layout=readFileSync(join(out,paths[spec][0]),"utf8");
+    expect(layout).toContain("export interface HasTargetSpec {");
+    expect(layout).toContain("target_spec(this: this): Target;");
     const entry=join(out,"probe.ts");
     await Bun.write(entry,`
 import {ExampleConv} from "./rustc_target/src/callconv/arm";

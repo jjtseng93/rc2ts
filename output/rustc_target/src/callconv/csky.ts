@@ -4,8 +4,7 @@
 //
 // Reference: Clang CSKY lowering code
 // https://github.com/llvm/llvm-project/blob/4a074f32a6914f2a8d7215d78758c24942dddc3d/clang/lib/CodeGen/Targets/CSKY.cpp#L76-L162
-import { CanonAbi } from "types/rustc_abi/canon_abi";
-import { TyAbiInterface } from "@/rustc_abi/layout/ty";
+import { CanonAbi, TyAbiInterface } from "@/rustc_abi";
 import { ArgAbi, ComputeCallConv, Reg, Uniform } from ".";
 
 function classify_ret<Ty>(ret: ArgAbi<unknown, Ty>) {

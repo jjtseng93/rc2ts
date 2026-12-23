@@ -797,11 +797,11 @@ export function namedFn<F extends (...args:never[])=>unknown>(name:string,fn:F):
 
 // A Rust variant is a unit, a tuple or a record. Keep the discriminant
 // separate even for single-field tuple variants and positional tuples.
-export type Cases<F> = {
-  [K in keyof F]: F[K] extends [] ? {tag:K} :
-    F[K] extends [infer T] ? {tag:K,data:T} :
-    F[K] extends readonly unknown[] ? {tag:K,data:F[K]} :
-    {tag:K}&F[K]
+export type Cases<F,Tag extends {[K in keyof F]:unknown}={[K in keyof F]:K}> = {
+  [K in keyof F]: F[K] extends [] ? {tag:Tag[K]} :
+    F[K] extends [infer T] ? {tag:Tag[K],data:T} :
+    F[K] extends readonly unknown[] ? {tag:Tag[K],data:F[K]} :
+    {tag:Tag[K]}&F[K]
 }[keyof F];
 
 export function matchTag<K extends string,V>(value:{tag:K},patterns:readonly NoInfer<K>[],yes:V,no:V):V {
@@ -834,4 +834,13 @@ export class MutU32 {
     const n=u32(rhs);
     return n===0?this.#value===0:this.#value%n===0;
   }
+}
+
+// The public signature pairs each tag with its own numeric first field.
+// Fixed arguments and destructuring keep the native path allocation-free.
+type TuplePattern<V>=V extends readonly [infer K extends string,infer A extends number,...unknown[]]?[K,A]:never;
+export function matchesTuple<V extends readonly [string,...unknown[]]>(value:V,...pattern:TuplePattern<V>):boolean;
+export function matchesTuple(value:readonly [string,...unknown[]],tag:string,first:number){
+  const [name,field]=value;
+  return name===tag&&field===first;
 }

@@ -98,7 +98,7 @@ export function emptyEnum(decl:Declaration){
 
 // Split a tail match without splitting commas in calls or consuming the
 // next pattern after a block arm. Callers validate the patterns themselves.
-export function matchRows(body:Row,open:number){
+export function matchRows(body:Row,open:number,emptyBlocks=false){
   if(body[0]!=="match"||body[open]!=="{"||groupEnd(body,open)!==body.length)return;
   const rows:{pattern:Row;expr:Row}[]=[];
   for(let i=open+1;i<body.length-1;){
@@ -124,7 +124,7 @@ export function matchRows(body:Row,open:number){
       expr=body.slice(start,i);
       if(body[i]===",")i++;
     }
-    if(!expr.length)return;
+    if(!expr.length&&(!emptyBlocks||body[start]!=="{"))return;
     rows.push({pattern,expr});
   }
   return rows;

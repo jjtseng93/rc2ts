@@ -1,0 +1,86 @@
+// Resolve a generic argument's accessor through the bound in its own
+// scope, then follow the real Deref path to any public Option<Enum> field.
+import type {Calls} from "./receiver-calls";
+import type {Bound,ReceiverGraph} from "./receiver-contract";
+import type {Row} from "./item-syntax";
+import {structure} from "./record-fields";
+import {boundTraits,decl,equal,resolve,ty,type Type} from "./receiver-types";
+import {borrowedBase,fieldAt,id} from "./receiver-inputs";
+import {provider} from "./receiver-provider";
+import {payloadCases} from "./payload-inputs";
+import {copied} from "./receiver-enum";
+
+type Accessor={name:string;via:string;fields:Map<string,Type>};
+export function contextAccessors(g:ReceiverGraph,bounds:Bound){
+  const result=new Map<string,Accessor>();
+  for(const bound of bounds.values())for(const {binding:b,args} of boundTraits(bound)){
+    if(!b||!b.owner.local||args.length||g.roots.has(id(b)))continue;
+    const s=b.owner,path:Row=[];
+    let context;
+    try{context=provider(s,b.name,new Map());}catch(e){if(e instanceof SyntaxError)continue;throw e;}
+    const {record,get}=context;
+    const base=borrowedBase(record,path),inner=base?.binding;
+    if(!inner||inner.owner!==s||inner.kind!=="struct"||path.length!==1)continue;
+    const outer=structure(decl(record)),contents=structure(decl(inner)),via=path[0],source=outer?.get(via);
+    if(!outer||!contents||source?.vis!=="pub"||source.initial||source.type.join("")!==inner.name||
+       decl(inner).vis!=="pub"||!s.prelude("Option")||!s.prelude("None"))continue;
+    const fields=new Map<string,Type>(),original:Row=[],items:Row=[],rs:Row=[],ts:Row=[];
+    for(const [name,f] of contents){
+      if(f.type.length!==4||f.type[0]!=="Option"||f.type[1]!=="<"||f.type[3]!==">"||
+         f.vis!=="pub"||f.initial&&f.initial.join("")!=="None"||outer.has(name))continue;
+      const item=s.find([f.type[2]]);
+      if(!item||item.kind!=="enum"||item.owner!==s||item.name!==f.type[2]||!copied(item))continue;
+      const variants=payloadCases(item);
+      if([...variants.values()].some(v=>v.tuple||v.fields))continue;
+      const type=resolve(s,f.type,new Map());
+      if(!equal(type,fieldAt(ty(record.name,[],record),name,g.ctx.scope)))throw SyntaxError("hidden provider field "+name);
+      if(!g.roots.has(id(item))){
+        g.roots.set(id(item),item);
+        g.factories.enums.tables.set(id(item),{cases:variants,mode:"unit"});
+        original.push(decl(item).row.join(" "));
+        items.push("export enum "+item.name+" {\n    "+[...variants.keys()].join(",\n    ")+",\n}");
+      }
+      fields.set(name,type);
+      rs.push("pub "+name+": "+f.type.join(" ")+(f.initial?" = None":"")+",");
+      ts.push("    "+name+": Option<"+item.name+">;");
+    }
+    if(!fields.size)continue;
+    const p=g.section(s);
+    p.compat.add("Option");
+    for(const item of [b,record,inner])g.roots.set(id(item),item);
+    original.push("pub struct "+record.name+" { pub "+via+": "+inner.name+", }");
+    items.push("export interface "+record.name+" {\n    "+via+": "+inner.name+";\n}");
+    p.add(record,original.join("\n"),items.join("\n\n"));
+    p.add(b,decl(b).row.join(" "),"export interface "+b.name+" {\n    "+get.name+"(this: this): "+record.name+";\n}");
+    p.add(inner,"pub struct "+inner.name+" { "+rs.join(" ")+" }","export interface "+inner.name+" {\n"+ts.join("\n")+"\n}");
+    result.set(id(b),{name:get.name,via,fields});
+  }
+  return result;
+}
+
+export function contextValue(c:Calls,row:Row,expected?:Type){
+  if(row.length===7&&row[1]==="."&&row[3]==="("&&row[4]===")"&&row[5]==="."){
+    const local=c.locals.get(row[0]),bound=local?.type.borrow&&c.plan.bounds.get(local.type.name);
+    if(!local||!bound)return;
+    const candidates=boundTraits(bound).flatMap(({binding})=>{
+      const item=binding&&c.graph.accessors.get(id(binding));
+      return item?.name===row[2]?[item]:[];
+    });
+    if(candidates.length!==1)throw SyntaxError("unresolved context accessor "+row[2]);
+    const [item]=candidates,type=item.fields.get(row[6]);
+    if(!type)throw SyntaxError("unavailable provider field "+row[6]);
+    return {type,text:local.text+"."+item.name+"()."+item.via+"."+row[6]};
+  }
+  if(expected?.name==="Option"&&!expected.binding&&row[0]==="Some"&&row[1]==="("&&row.at(-1)===")"&&
+     !c.locals.has("Some")&&!c.functions.has("Some")&&!c.state?.constants.has("Some")&&c.graph.ctx.scope.prelude("Some")){
+    const inner=expected.args[0],value=c.expr(row.slice(2,-1),inner);
+    c.match(value.type,inner);
+    c.graph.caller.compat.add("Some");
+    return {type:expected,text:"Some("+value.text+")"};
+  }
+}
+
+export function optionComparable(g:ReceiverGraph,t:Type){
+  const b=t.name==="Option"&&!t.binding&&t.args[0]?.binding;
+  return b&&g.factories.enums.tables.get(id(b))?.mode==="unit";
+}

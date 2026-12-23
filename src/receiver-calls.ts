@@ -3,17 +3,19 @@
 import {parts,type Row} from "./item-syntax";
 import {conditional,ifEnd,scalarAccess,statementEnd,writeScalar} from "./receiver-control";
 import type {ReceiverState} from "./receiver-state";
+import {contextValue,optionComparable} from "./payload-context";
+import {tuplePredicate} from "./payload-pattern";
 import {receiverMatch} from "./payload-receiver";
 import {receiverValue} from "./payload-values";
 import {typedIntegerText} from "./package-constants";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
 import {groupEnd,tsName} from "./rust";
-import {bind,subst,decl,equal,satisfies,scalar,ty,type Type,type Scope} from "./receiver-types";
+import {bind,subst,decl,equal,satisfies,boundTraits,scalar,ty,type Type,type Scope} from "./receiver-types";
 import {fieldAt,id,type Operation} from "./receiver-inputs";
 import {type Bound,type Signature,type ReceiverGraph} from "./receiver-contract";
 
-export type FunctionPlan=Signature&{vars:Scope;bounds:Bound};
+export type FunctionPlan=Signature&{vars:Scope;bounds:Bound;associated?:boolean};
 type Value={text:string;type:Type;place?:string;member?:boolean};
 const plain=(t:Type):Type=>({...t,borrow:undefined});
 
@@ -91,17 +93,26 @@ export class Calls{
     }
     for(const [k,required] of op.bounds){
       const param=vars.get(k),actual=param&&this.plan.bounds.get(param.name);
-      if(!actual||!satisfies(actual,required,vars))throw SyntaxError("unsatisfied bound "+required.name);
+      if(!actual)throw SyntaxError("missing bound "+required.name);
+      // Region variables can appear only in where predicates, not in
+      // the arguments of a helper whose parameter uses the '_ lifetime.
+      const regions=new Map([...slots].filter(([key])=>key.startsWith("$")&&!vars.has(key)));
+      if(regions.size)for(const trait of boundTraits(required)){
+        const binding=trait.binding;
+        const provided=boundTraits(actual).find(t=>binding&&t.binding&&id(binding)===id(t.binding));
+        if(provided)infer(provided,subst(trait,vars),vars,regions);
+      }
+      if(!satisfies(actual,required,vars))throw SyntaxError("unsatisfied bound "+required.name);
     }
     if([...slots.keys()].some(k=>!vars.has(k)))throw SyntaxError("undetermined generic argument");
-    const text=(receiver?receiver.text+".":"")+tsName(fn.name)+"("+codes.join(", ")+")";
+    const text=(receiver?receiver.text+".":"associated" in op&&op.associated?"Self.":"")+tsName(fn.name)+"("+codes.join(", ")+")";
     return {text,type:subst(op.result,vars)};
   }
   access(row:Row):Value{
     let v=this.locals.get(row[0]);
     if(!v)throw SyntaxError("unknown argument "+row[0]);
     for(let i=1;i<row.length;){
-      if(row[i++]!=="."||!v.type.binding)throw SyntaxError("invalid record access");
+      if(row[i++]!=="."||!v.type.binding)throw SyntaxError("invalid record access "+row.join(""));
       const key=row[i++],call=row[i]==="(";
       let t:Type=v.type;
       const seen=new Set<string>();
@@ -134,6 +145,7 @@ export class Calls{
   expr(row:Row,expected?:Type):Value{
     if(!row.length)throw SyntaxError("missing receiver expression");
     if(row[0]==="if")return conditional(this,row,expected);
+    if(row[0]==="matches"&&row[1]==="!")return tuplePredicate(this,row);
     if(row[0]==="("&&groupEnd(row,0)===row.length){
       const x=this.expr(row.slice(1,-1),expected);
       return {...x,text:"("+x.text+")"};
@@ -144,14 +156,15 @@ export class Calls{
       const pair=(row[i]===">"||row[i]==="<")&&row[i+1]==="=";
       const operator=pair?row[i]+"=":row[i];
       const a=this.expr(row.slice(0,i)),b=this.expr(row.slice(i+1+Number(pair)),a.type);
-      if(a.type.borrow||!scalar(a.type.name)||keys.length===1&&a.type.name!=="bool")
+      const option=["==","!="].includes(operator)&&optionComparable(this.graph,a.type);
+      if(a.type.borrow||!scalar(a.type.name)&&!option||keys.length===1&&a.type.name!=="bool")
         throw SyntaxError("expected scalar predicate");
       this.match(b.type,a.type);
       // Numeric values cross an external method boundary. Keep the call
       // lazy inside && and || and give Bun an exact bigint operand.
       const wide=a.type.name==="i64"||a.type.name==="u64";
       const left=wide?"BigInt("+a.text+")":a.text;
-      return {text:left+" "+operator+" "+b.text,type:ty("bool")};
+      return {text:left+" "+operator+(option?"=":"")+" "+b.text,type:ty("bool")};
     }
     if(row[0]==="!"){
       const a=this.expr(row.slice(1));
@@ -168,13 +181,18 @@ export class Calls{
         if(text!==undefined)return {text,type:expected};
       }
     }
-    const member=this.state?.member(row,this.plan)??scalarAccess(this,row);
+    const member=this.state?.member(row,this.plan)??scalarAccess(this,row)??contextValue(this,row,expected);
     if(member)return member;
     if(row.length===1&&this.state?.constants.has(row[0]))return this.state.constants.get(row[0])!;
     if(row[0]==="&"){
       const mut=row[1]==="mut",v=this.access(row.slice(mut?2:1));
       if(!v.place||!v.member||!v.type.borrow||mut&&v.type.borrow!=="mut")throw SyntaxError("invalid receiver borrow");
       return {...v,member:false,type:{...v.type,borrow:mut?"mut":"shared"}};
+    }
+    if(row[0]==="Self"&&row[1]==="::"&&row[3]==="("&&groupEnd(row,3)===row.length){
+      const associated=this.functions.get("Self::"+row[2]);
+      if(!associated||!this.plan.fn.receiver&&!this.plan.associated)throw SyntaxError("unknown associated helper "+row[2]);
+      return this.call(row.slice(4,-1),associated);
     }
     const constructor=receiverValue(this,row);
     if(constructor)return constructor;

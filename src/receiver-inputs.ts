@@ -63,7 +63,7 @@ function directField(t:Type,key:string,from:RecordScope){
 
 // An implementation can borrow a field or return a reference field by
 // value. The latter supplies &Target directly, not an extra reference.
-export function borrowedBase(b:RecordBinding){
+export function borrowedBase(b:RecordBinding,projection?:Row){
   let result:Type|undefined;
   for(const {row,open,trait,params,elided} of implementations(b,true)){
     if(!trait.length||trait.at(-1)!=="Deref"&&!(row.includes("deref")&&trait.length===1))continue;
@@ -92,6 +92,7 @@ export function borrowedBase(b:RecordBinding){
       if(h.body[i]!=="."||!h.body[i+1])throw SyntaxError("expected a dereference field");
       const next=directField(field,h.body[i+1],b.owner);
       if(!next)throw SyntaxError("unknown dereference field "+h.body[i+1]);
+      projection?.push(h.body[i+1]);
       field=next;
     }
     const valid=borrow?equal(field,target):!target.borrow&&equal(field,{...target,borrow:"shared"});
