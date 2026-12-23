@@ -42,6 +42,7 @@ export type Directives = {
   valueUses?:Set<string>;
   indexMethods?:Set<string>;
   symbols?:Map<string,Map<string,string>>;
+  enumSymbols?:{modules:Set<string>;methods:Set<string>;aliases:Map<Use,string>};
   stringImports?:(helpers:string[])=>string;
   recordConstants?:Map<string,Set<string>>;
   globReferences?:Set<string>;

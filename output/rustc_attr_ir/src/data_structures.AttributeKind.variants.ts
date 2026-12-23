@@ -11,7 +11,7 @@ import { CrateType, Limit, SanitizerSet } from "types/rustc_structures";
 import { ThinVec } from "@rc2ts/collections";
 import { Directive } from "types/rustc_attr_ir/diagnostic";
 import { LangItem } from "type:rustc_attr_ir::lang_items::LangItem::@input";
-import { LintCheck } from "types/rustc_attr_ir/lint";
+import { LintCheck } from "rustc_attr_ir/lint";
 import { DefaultBodyStability, PartialConstStability, Stability } from "types/rustc_attr_ir/stability";
 import { variant as tag, taggedPair as pair, Option, bool, Box, u16, u8, usize, Variant } from "@rc2ts/compat";
 import { CoverageAttrKind, MirDialect, MirPhase, DebugVisualizer, Deprecation, DocAttribute, EiiDecl, EiiImpl, InlineAttr, InstructionSetAttr, InstrumentFnAttr, LinkEntry, Linkage, MacroUseArgs, OptimizeAttr, ReprAttr, RustcAbiAttrKind, RustcAssertVarianceKind, RustcAutodiff, CguFields, RustcCleanAttribute, RustcDumpLayoutKind, RustcMirKind, RustcShowSpansKind, RtsanSetting, UnrollAttr, UnstableRemovedFeature, UsedBy, WindowsSubsystemKind } from "types/rustc_attr_ir/data_structures";

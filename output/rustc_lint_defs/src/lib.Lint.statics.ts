@@ -15,8 +15,9 @@ export enum Level {
 export class Lint {
     constructor(readonly name: str<'static'>, readonly default_level: Level, readonly desc: str<'static'>, opts?: Partial<Lint>) {
         Object.assign(this, opts);
+        Object.freeze(this);
     }
-    readonly edition_lint_opts: Option<[Edition, Level]> = None;
+    readonly edition_lint_opts: Option<readonly [Edition, Level]> = None;
     readonly report_in_external_macro: bool = false;
     readonly future_incompatible: Option<FutureIncompatibleInfo> = None;
     readonly is_externally_loaded: bool = false;
@@ -47,34 +48,31 @@ export enum ReportInDeps {
     Yes,
 }
 
-export type FutureIncompatibilityReason =
+export type FutureIncompatibilityReason = Readonly<
     | { FutureReleaseError: ReleaseFcw }
     | { FutureReleaseSemanticsChange: ReleaseFcw }
     | { EditionError: EditionFcw }
     | { EditionSemanticsChange: EditionFcw }
     | { EditionAndFutureReleaseError: EditionFcw }
-    | { EditionAndFutureReleaseSemanticsChange: [EditionFcw, ReleaseFcw] }
-    | { Custom: [str<'static'>, ReleaseFcw] };
+    | { EditionAndFutureReleaseSemanticsChange: readonly [EditionFcw, ReleaseFcw] }
+    | { Custom: readonly [str<'static'>, ReleaseFcw] }
+>;
 
 export const future_release_error = (issue_number: usize, report_in_deps: ReportInDeps): FutureIncompatibleInfo =>
-    FutureIncompatibleInfo.new({ FutureReleaseError: { issue_number, report_in_deps } });
+    FutureIncompatibleInfo.new(Object.freeze({ FutureReleaseError: Object.freeze({ issue_number, report_in_deps }) }));
 
 export const edition_error = (edition: Edition, page_slug: str<'static'>): FutureIncompatibleInfo =>
-    FutureIncompatibleInfo.new({ EditionError: { edition, page_slug } });
+    FutureIncompatibleInfo.new(Object.freeze({ EditionError: Object.freeze({ edition, page_slug }) }));
 
 export const edition_semantics_change = (edition: Edition, page_slug: str<'static'>): FutureIncompatibleInfo =>
-    FutureIncompatibleInfo.new({ EditionSemanticsChange: { edition, page_slug } });
+    FutureIncompatibleInfo.new(Object.freeze({ EditionSemanticsChange: Object.freeze({ edition, page_slug }) }));
 
 export const custom_future_incompatible = (message: str<'static'>, issue_number: usize, report_in_deps: ReportInDeps): FutureIncompatibleInfo =>
-    FutureIncompatibleInfo.new({ Custom: [message, { issue_number, report_in_deps }] });
+    FutureIncompatibleInfo.new(Object.freeze({ Custom: Object.freeze([message, Object.freeze({ issue_number, report_in_deps })] as const) }));
 
 export const FutureIncompatibleInfo = {
-    new(reason: FutureIncompatibilityReason): FutureIncompatibleInfo {
-        return { reason, explain_reason: true };
-    },
-    dont_explain_reason(self: FutureIncompatibleInfo): FutureIncompatibleInfo {
-        return { ...self, explain_reason: false };
-    },
+    new: (reason: FutureIncompatibilityReason): FutureIncompatibleInfo => ({ reason, explain_reason: true }),
+    dont_explain_reason: (self: FutureIncompatibleInfo): FutureIncompatibleInfo => ({ reason: self.reason, explain_reason: false }),
 };
 
 export type LintVec = Lint[];

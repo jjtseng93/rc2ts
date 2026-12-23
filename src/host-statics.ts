@@ -54,7 +54,7 @@ class Initializer {
     if(expected[0]==="("&&row[0]==="("&&groupEnd(row,0)===row.length){
       const types=parts(expected.slice(1,-1)),args=parts(row.slice(1,-1),true);
       if(types.length!==args.length)throw SyntaxError("wrong tuple arity");
-      return "["+types.map((t,i)=>this.value(args[i],t)).join(", ")+"]";
+      return "Object.freeze(["+types.map((t,i)=>this.value(args[i],t)).join(", ")+"] as const)";
     }
     if(row[1]==="("&&this.helpers.has(row[0])){
       const end=groupEnd(row,1),args=parts(row.slice(2,end-1),true);
@@ -211,6 +211,7 @@ function render(tokens:Row,index:RecordIndex,compat:string){
     if(names.has(id))return;
     names.add(id);
   }
+  if(names.has("Object")||table.freezes&&names.has("Readonly"))return;
   const importedName=(name:string)=>name+(aliases.has(name)&&aliases.get(name)!==name?" as "+aliases.get(name):"");
   const {spec,outside}=table.publish();
   const imports:Row=[];
@@ -218,6 +219,10 @@ function render(tokens:Row,index:RecordIndex,compat:string){
   imports.push('import { '+projected.map(importedName).join(", ")+' } from '+JSON.stringify(spec)+';');
   for(const [name,path] of outside)if(table.used.has(name))imports.push('import { '+importedName(name)+' } from '+JSON.stringify(path)+';');
   if(native.size)imports.push('import { '+[...native].join(", ")+' } from '+JSON.stringify(compat)+';');
+  // Some(Object.freeze(record)) leaves the builtin result unknown in
+  // native Bun. Freeze before sharing and return the original typed value.
+  if(table.freezes)imports.push("", "function $freeze<T extends object>(record: T): Readonly<T> {",
+    "    Object.freeze(record);", "    return record;", "}");
   return [...imports,"",...header,...output].join("\n");
 }
 

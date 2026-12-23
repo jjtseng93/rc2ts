@@ -4172,7 +4172,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const localDeclarations=new WeakMap<Use,SymbolDef>();
     const resolveItems: ResolveUse = (directives, after, nested = [], block, hoisted = []) => {
       const {uses, modules} = directives;
-      if (!directives.symbols && !modules.length && uses.length && uses.every(u => bootstrap.has(u.path.join("::")))) {
+      if (!directives.symbols && !directives.enumSymbols && !modules.length && uses.length && uses.every(u => bootstrap.has(u.path.join("::")))) {
         // The upstream span module still needs macros that cannot be translated.
         const dir = owner(resolve(file))?.dependencies.get(uses[0].path[0]);
         const entry = dir && owners.get(dir)?.entry;
@@ -5237,7 +5237,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         throw new SyntaxError("型別轉出路徑衝突 "+dest);
       };
-      if ((directives.markerBounds || directives.helperDerives?.size && managed && aliases) && !block && !nested.length) enableLocalTypeGroup();
+      if ((directives.markerBounds || (directives.helperDerives?.size || directives.enumSymbols) && managed && aliases) && !block && !nested.length) enableLocalTypeGroup();
       // Retain the defining path of a constant used by a derive helper.
       // A type declaration cannot substitute for its value in executable code.
       const helperNames=new Set(directives.helperConstants);
@@ -5591,6 +5591,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           if (key !== "_" && names.has(key)) throw new SyntaxError("重複名稱 " + u.local);
           names.add(key);
           rebind(scope, u.local, u.vis, item);
+          if (pair && item.def.derive) directives.enumSymbols?.aliases.set(u,key);
+          if (directives.enumSymbols?.modules.has(u.local)) {
+            if (u.vis || block || nested.length || !item.def.module || !directives.valueUses ||
+                directives.valueUses.has(u.local) || directives.typeUses?.has(u.local))
+              throw SyntaxError("symbol namespace still referenced "+u.local);
+            continue;
+          }
           const signatureGroup=signatureGroups.get(u);
           if (signatureGroup) {
             const group=erasedGroups.get(signatureGroup) ?? [];

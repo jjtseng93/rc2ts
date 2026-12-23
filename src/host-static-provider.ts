@@ -26,6 +26,7 @@ export function innerOption(row:Row){
 }
 
 export class StaticProvider {
+  freezes=false;
   readonly fields:Map<string,Field>;
   readonly defaults=new Set<string>();
   readonly required:Row=[];
@@ -59,11 +60,14 @@ export class StaticProvider {
     }
     if(!params.length||!lines.length)throw SyntaxError("expected explicit fields and default fields");
     // Each generated call has already checked the keys against the declared
-    // default fields. Object.assign copies only those own, named options.
+    // default fields. Freeze the completed record and each owned child at
+    // construction, while callers may still change their own vector.
+    if(this.fields.has("Object"))throw SyntaxError("shadowed static initializer");
     let opts="opts";
     while(this.fields.has(opts))opts+="_";
     params.push(opts+"?: Partial<"+name+">");
-    const init="constructor("+params.join(", ")+") {\n    Object.assign(this, "+opts+");\n}";
+    const body=["Object.assign(this, "+opts+");","Object.freeze(this);"];
+    const init="constructor("+params.join(", ")+") {\n"+indent(body.join("\n"))+"\n}";
     this.add(name,this.item(name).row,"export class "+name+" {\n"+indent([init,...lines].join("\n"))+"\n}");
     this.used.add(name);
   }
@@ -112,7 +116,7 @@ export class StaticProvider {
     if(row[0]==="("&&groupEnd(row,0)===row.length){
       const tuple=parts(row.slice(1,-1));
       if(tuple.length<2)throw SyntaxError("expected a tuple");
-      return "["+tuple.map(t=>this.type(t)).join(", ")+"]";
+      return "readonly ["+tuple.map(t=>this.type(t)).join(", ")+"]";
     }
     if(row.length!==1)throw SyntaxError("unsupported projected type "+row.join(" "));
     const name=typeName(row[0]);
@@ -137,10 +141,10 @@ export class StaticProvider {
           const arms=cases.map(v=>{
             if(!v.tuple?.length)throw SyntaxError("expected a tuple variant");
             const fields=v.tuple.map(t=>this.type(t));
-            const value=fields.length===1?fields[0]:"["+fields.join(", ")+"]";
+            const value=fields.length===1?fields[0]:"readonly ["+fields.join(", ")+"]";
             return "| { "+typeName(v.name)+": "+value+" }";
           });
-          this.add(name,d.row,"export type "+name+" =\n"+indent(arms.join("\n"))+";");
+          this.add(name,d.row,"export type "+name+" = Readonly<\n"+indent(arms.join("\n"))+"\n>;");
         }
       }else{
         const fields=[...this.record(name).values()].map(f=>{
@@ -179,7 +183,7 @@ export class StaticProvider {
   }
 
 
-  private expression(expr:Row,expected:Row,locals:Map<string,Row>,receiver?:string):string{
+  private expression(expr:Row,expected:Row,locals:Map<string,Row>,receiver?:string,nested=false):string{
     const name=expected[0];
     if(expr.length===1){
       const key=expr[0],actual=locals.get(key);
@@ -188,15 +192,16 @@ export class StaticProvider {
     }
     if(expected.length!==1||this.binding(name).owner!==this.owner||locals.has(name))
       throw SyntaxError("unexpected constructor argument");
-    const read:Body=(r,t)=>this.expression(r,t,locals,receiver);
+    const read:Body=(r,t)=>this.expression(r,t,locals,receiver,true);
     if(expr[0]===name&&expr[1]==="::"&&expr[3]==="("&&groupEnd(expr,3)===expr.length){
       const member=memberName(expr[2]),args=parts(expr.slice(4,-1),true);
       const variant=this.enums.get(name)?.get(member);
       if(variant?.tuple){
         const values=this.arguments(args,variant.tuple,read);
-        return "{ "+member+": "+(values.length===1?values[0]:"["+values.join(", ")+"]")+" }";
+        const value=values.length===1?values[0]:"Object.freeze(["+values.join(", ")+"] as const)";
+        return "Object.freeze({ "+member+": "+value+" })";
       }
-      if(receiver)throw SyntaxError("nested inherent call");
+      if(receiver||nested)throw SyntaxError("nested inherent call");
       const call=this.method(name,member,false);
       return name+"."+member+"("+this.arguments(args,call.params,read).join(", ")+")";
     }
@@ -207,13 +212,16 @@ export class StaticProvider {
       if(data.base){
         if(name!==receiver||!locals.has("self")||!equal(data.base,["self"])||data.fields.some(f=>f.value.length!==1))
           throw SyntaxError("unsupported record update");
-        entries.push("...self");
+        // The Rust fields are known. A dynamic spread loses their shape in
+        // Bun AOT once a record contains frozen values.
+        for(const key of data.remaining)entries.push(key+": self."+key);
       }
       for(const f of data.fields){
         const code=read(f.value,fields.get(f.key)!.type);
         entries.push(f.shorthand?code:f.key+": "+code);
       }
-      return "{ "+entries.join(", ")+" }";
+      const literal="{ "+entries.join(", ")+" }";
+      return nested?"Object.freeze("+literal+")":"("+literal+")";
     }
     throw SyntaxError("unsupported static constructor expression");
   }
@@ -234,13 +242,13 @@ export class StaticProvider {
         return "self: "+result;
       }
       const p=parameter(arg);
-      if(!p||p.mutable||locals.has(p.name)||p.name===result||p.name==="self")throw SyntaxError("invalid constructor parameter");
+      if(!p||p.mutable||locals.has(p.name)||p.name===result||p.name==="self"||p.name==="Object")throw SyntaxError("invalid constructor parameter");
       locals.set(typeName(p.name),p.type);
       return p.name+": "+this.type(p.type);
     });
     const expression=this.expression(row.slice(h.body+1,end-1),[result],locals,receiver);
-    const name=memberName(h.name),head=name+"("+args.join(", ")+"): "+result;
-    return {name,end,receiver:takesSelf,params:[...locals.values()],args,result,expression,code:head+" {\n    return "+expression+";\n}"};
+    const name=memberName(h.name),head=name+": ("+args.join(", ")+"): "+result+" => ";
+    return {name,end,receiver:takesSelf,params:[...locals.values()],args,result,expression,code:head+expression};
   }
   private method(name:string,member:string,receiver:boolean){
     if(this.binding(name).owner!==this.owner||this.enums.has(name))throw SyntaxError("expected local inherent method");
@@ -268,17 +276,20 @@ export class StaticProvider {
     if(fn.end!==d.row.length||fn.name!==name||!equal(functionHeader(d.row,d.start+1)!.result,result))
       throw SyntaxError("wrong factory result");
     if(!this.selected.has(name)){
-      const value=fn.expression.startsWith("{")?"("+fn.expression+")":fn.expression;
-      const code="export const "+name+" = ("+fn.args.join(", ")+"): "+fn.result+" =>\n"+indent(value)+";";
+      const code="export const "+name+" = ("+fn.args.join(", ")+"): "+fn.result+" =>\n"+indent(fn.expression)+";";
       this.add(name,d.row,code);
     }
     this.used.add(name);
     const call=name+"("+this.arguments(args,fn.params,read).join(", ")+")";
-    if(!update)return call;
+    // A by-value update consumes the factory result before its final
+    // value is borrowed as a static. Keep the intermediate unshared.
+    if(result.length!==1||this.owner.find(result)?.kind!=="struct")throw SyntaxError("expected a record factory");
+    this.freezes=true;
+    if(!update)return "$freeze("+call+")";
     const m=this.method(result[0],memberName(update),true);
     if(m.params.length!==1)throw SyntaxError("expected a by-value setter");
     this.used.add(result[0]);
-    return result[0]+"."+update+"("+call+")";
+    return "$freeze("+result[0]+"."+update+"("+call+"))";
   }
 
   publish(){
@@ -288,7 +299,7 @@ export class StaticProvider {
       const code="export const "+name+" = {\n"+indent(used.map(m=>m.code+",").join("\n"))+"\n};";
       this.add(name+"::impl",d.row,code,source);
     }
-    for(const reserved of ["Partial","Object"])if(this.selected.has(reserved)||this.extern.has(reserved))
+    for(const reserved of ["Partial","Object","Readonly"])if(this.selected.has(reserved)||this.extern.has(reserved))
       throw SyntaxError("shadowed constructor name "+reserved);
     const imports:Imports=new Map(),contracts=new InputContracts(this.index);
     for(const [id,b] of this.extern)imports.set(id,{id,scope:b.owner,value:this.used.has(id)});

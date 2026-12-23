@@ -11,13 +11,17 @@ export function derivedImports(source:string,output:string,body:string,uses:Use[
     if(u.glob||u.vis||u.extern||order.has(u.local))return;
     order.set(u.local,i);
   }
-  const all=new Set<string>();
+  const all=new Set<string>(),aliases=new Set<string>();
   const entries=[];
   for(const line of lines){
     const named=/^import type \{ (.+) \} from "[^"]+";$/.exec(line);
     const ns=/^import type \* as (.+) from "[^"]+";$/.exec(line);
-    if(!named&&!ns)return;
-    const names=named?named[1].split(", ").map(part=>part.split(" as ").at(-1)!):[ns![1]];
+    // A closed nullable alias can precede the explicit Rust uses.
+    // Only its own type parameter may appear on the right-hand side.
+    const alias=/^type (\w+)<(\w+)> = \2 \| null;$/.exec(line)?.[1];
+    if(!named&&!ns&&!alias)return;
+    if(alias)aliases.add(alias);
+    const names=alias?[alias]:named?named[1].split(", ").map(part=>part.split(" as ").at(-1)!):[ns![1]];
     for(const name of names){
       if(!/^[\p{ID_Start}_$][\p{ID_Continue}$]*$/u.test(name)||all.has(name))return;
       all.add(name);
@@ -25,7 +29,7 @@ export function derivedImports(source:string,output:string,body:string,uses:Use[
     const positions=names.map(n=>order.get(n)??-1);
     entries.push({line,names,ns:!!ns,first:Math.min(...positions),last:Math.max(...positions)});
   }
-  const rank=(id:string)=>order.get(id)??uses.length;
+  const rank=(id:string)=>order.get(id)??(aliases.has(id)?-1:uses.length);
   for(let i=1;i<=uses.length;i++){
     if(uses[i-1].group!==undefined&&uses[i-1].group===uses[i]?.group)continue;
     if(entries.some(e=>e.first<i&&e.last>=i))continue;
@@ -38,6 +42,6 @@ export function derivedImports(source:string,output:string,body:string,uses:Use[
     if(similarity(source,ts)<0.6)continue;
     const bun=new Bun.Transpiler({loader:"ts",trimUnusedImports:true});
     if(bun.transformSync(ts)!==bun.transformSync(output))continue;
-    return {ts,types:local.map(e=>e.line.replace(/^import /,"export ")).join("\n")+"\n"};
+    return {ts,types:local.map(e=>"export "+e.line.replace(/^import /,"")).join("\n")+"\n"};
   }
 }

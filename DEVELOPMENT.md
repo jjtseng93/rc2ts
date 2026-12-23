@@ -1426,3 +1426,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 同一份輸入多種 ABI 實作
 
 `bun test tests/payload-modes.test.ts tests/payload-pattern.test.ts` 同時編譯帶資料的傳參模式與不同的呼叫慣例。`tests/payload-combined-aot.ts` 在同一入口帶入多種資料配置，避免單獨驗證時漏掉跨模組的 Native AOT 回退。更動 `Cases` 時需同時核對混合元組、單欄元組及具名欄位的執行期表示。
+
+### lint 符號與靜態資料
+
+`bun test tests/enum-symbols.test.ts tests/host-statics.test.ts tests/payload-matches.test.ts` 檢查同名巨集及 trait、原始符號表、帶資料變體如何取得已完成的記錄型別，以及不可變靜態值和可變向量。改動 `Object.freeze` 的時機時，對每個物件完成更新後再凍結，並保留原來的型別與物件身分。

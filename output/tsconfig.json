@@ -47,6 +47,9 @@
       "@rc2ts/derive/rustc_macros": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
+      "@rc2ts/derive/rustc_macros::PrintAttribute": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
       "@rc2ts/flow": [
         "./../src/flow.ts"
       ],
@@ -78,6 +81,12 @@
         "./rustc_target/src/spec/targets/thumbv7a_vex_v5_linker_script.ld.data.ts"
       ],
       "derive:rustc_macros": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
+      "derive:rustc_macros::Decodable": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
+      "derive:rustc_macros::Encodable": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
       "derive:rustc_macros::StableHash": [
@@ -281,6 +290,9 @@
       "rustc_ast/attr/version": [
         "./@deps/compiler/rustc_ast/attr/version.exports.d.ts"
       ],
+      "rustc_attr_ir::{HashIgnoredAttrId}": [
+        "./rustc_attr_ir/src/attr.types.d.ts"
+      ],
       "rustc_attr_ir::AttributeKind": [
         "./rustc_attr_ir/src/data_structures.AttributeKind.ts"
       ],
@@ -296,11 +308,23 @@
       "rustc_attr_ir::Linkage": [
         "./rustc_attr_ir/src/data_structures.types.d.ts"
       ],
+      "rustc_attr_ir::lint": [
+        "./rustc_attr_ir/src/lint.ts"
+      ],
+      "rustc_attr_ir::lint::LintCheck": [
+        "./rustc_attr_ir/src/lint.ts"
+      ],
+      "rustc_attr_ir::lint::LintCheckKind": [
+        "./rustc_attr_ir/src/lint.ts"
+      ],
       "rustc_attr_ir::target::Target": [
         "./rustc_attr_ir/src/target.Target.ts"
       ],
       "rustc_attr_ir/data_structures/@AttributeKind.variants": [
         "./rustc_attr_ir/src/data_structures.AttributeKind.variants.ts"
+      ],
+      "rustc_attr_ir/lint": [
+        "./rustc_attr_ir/src/lint.ts"
       ],
       "rustc_attr_ir/target": [
         "./rustc_attr_ir/src/target.Target.ts"
@@ -490,6 +514,9 @@
       ],
       "rustc_interface::diagnostics": [
         "./rustc_interface/src/diagnostics.ts"
+      ],
+      "rustc_lint_defs::{LintName}": [
+        "./rustc_lint_defs/src/lint_name.types.d.ts"
       ],
       "rustc_lint_defs::builtin": [
         "./rustc_lint_defs/src/builtin.ts"
@@ -1349,8 +1376,11 @@
       "type:rustc_attr_ir::lang_items::LangItem::@input": [
         "./rustc_attr_ir/src/lang_items.LangItem.input.d.ts"
       ],
-      "type:rustc_attr_ir::lint::LintCheck": [
-        "./rustc_attr_ir/src/lint.types.d.ts"
+      "type:rustc_attr_ir::lint::@use": [
+        "./rustc_attr_ir/src/@lint.d.ts"
+      ],
+      "type:rustc_attr_ir::pretty_printing::PrintAttribute": [
+        "./rustc_attr_ir/src/pretty_printing.PrintAttribute.trait.d.ts"
       ],
       "type:rustc_attr_ir::stability::DefaultBodyStability": [
         "./rustc_attr_ir/src/stability.types.d.ts"
@@ -1718,9 +1748,6 @@
       "types/rustc_attr_ir/diagnostic": [
         "./@deps/compiler/types/rustc_attr_ir/diagnostic.exports.d.ts"
       ],
-      "types/rustc_attr_ir/lint": [
-        "./@deps/compiler/types/rustc_attr_ir/lint.exports.d.ts"
-      ],
       "types/rustc_attr_ir/stability": [
         "./@deps/compiler/types/rustc_attr_ir/stability.exports.d.ts"
       ],
@@ -1824,6 +1851,12 @@
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "derive:rustc_macros::StableHash"
       ],
+      "./rustc_attr_ir/src/lint.ts": [
+        "@rc2ts/derive/rustc_macros::PrintAttribute",
+        "derive:rustc_macros::Decodable",
+        "derive:rustc_macros::Encodable",
+        "derive:rustc_macros::StableHash"
+      ],
       "./rustc_driver_impl/src/diagnostics.ts": [
         "derive:rustc_macros"
       ],
@@ -1904,7 +1937,6 @@
         "type:rustc_attr_ir::data_structures::UnstableRemovedFeature",
         "type:rustc_attr_ir::diagnostic::Directive",
         "type:rustc_attr_ir::lang_items::LangItem::@input",
-        "type:rustc_attr_ir::lint::LintCheck",
         "type:rustc_attr_ir::stability::DefaultBodyStability",
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
@@ -1915,6 +1947,14 @@
         "type:rustc_span::symbol::Symbol::@input",
         "type:rustc_structures::limit::Limit",
         "type:rustc_structures::sanitizer_set::SanitizerSet"
+      ],
+      "./rustc_attr_ir/src/lint.ts": [
+        "rustc_attr_ir::{HashIgnoredAttrId}",
+        "rustc_lint_defs::{LintName}",
+        "type:rustc_attr_ir::lint::@use",
+        "type:rustc_attr_ir::pretty_printing::PrintAttribute",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [
         "rustc_attr_parsing::context::FinalizeCheckContext",
@@ -2503,13 +2543,6 @@
           "local": "Linkage"
         },
         {
-          "module": "types/rustc_attr_ir/lint",
-          "pkg": "compiler",
-          "source": "type:rustc_attr_ir::lint::LintCheck",
-          "name": "LintCheck",
-          "local": "LintCheck"
-        },
-        {
           "module": "types/rustc_attr_ir/data_structures",
           "pkg": "compiler",
           "source": "type:rustc_attr_ir::data_structures::MacroUseArgs",
@@ -2690,6 +2723,22 @@
           "source": "enum:rustc_attr_ir::data_structures::WindowsSubsystemKind",
           "name": "WindowsSubsystemKind",
           "local": "WindowsSubsystemKind"
+        }
+      ],
+      "./rustc_attr_ir/src/lint.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
         }
       ],
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts": [

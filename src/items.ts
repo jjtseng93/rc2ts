@@ -38,6 +38,7 @@ import { associatedTypes, traitIntersection } from "./associated-types";
 import {payloadType,tupleArity,type Payload,type PayloadInstance} from "./payload-enum";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
+import {enumSymbols} from "./enum-symbols";
 import { derivedImports } from "./derive-imports";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
 import { integerText, typedIntegerText } from "./package-constants";
@@ -2605,6 +2606,21 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       lines.push(...trailingDocs,"}", "", `export type ${name}Value${generics} = Tagged<typeof ${name}, {`);
       for (const v of variants) lines.push("    " + v.name + ": {", ...v.fields, "    },");
       return [...lines, "}>;"].join("\n");
+    }
+    if (!layout&&!generics&&!nested.length) {
+      const methods=enumSymbols(tokens,pos,name,variants.map(v=>v.name),uses,resolveUse);
+      if (methods) {
+        const symbols=directives.enumSymbols??={modules:new Set(),methods:new Set(),aliases:new Map()};
+        for (const module of methods.modules) symbols.modules.add(module);
+        for (const id of methods.methods) {
+          if (symbols.methods.has(id)||bindings.has(id)&&!methods.modules.has(id))
+            throw SyntaxError("conflicting enum method "+id);
+          symbols.methods.add(id);
+        }
+        for (const result of methods.results) typeUses.set(result,new Set([...typeUses.get(result)??[],0]));
+        for (;pos<methods.end;pos++) erasedPositions.add(pos);
+        return unitEnum(name,variants,trailingDocs)+"\n\n"+methods.ts;
+      }
     }
     if (layout!=="mixed"&&impl<0) return unitEnum(name,variants,trailingDocs);
     const lines = [`export const ${name} = {`];
@@ -6125,10 +6141,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
   }
   const projected=views.size || predicates.size;
-  if (group && !projected && directives.helperDerives?.size && !contextDefaults && source && !hoisted.length &&
-      declarations.length && items.slice(1).every(item=>/^export (?:interface |class [\p{ID_Start}_$][\p{ID_Continue}$]* \{\}$)/mu.test(item)) &&
+  if (group && !projected && (directives.helperDerives?.size || directives.enumSymbols) && !contextDefaults && source && !hoisted.length &&
+      declarations.length && items.slice(1).every(item=>/^export (?:interface |class [\p{ID_Start}_$][\p{ID_Continue}$]* \{\}$)/mu.test(item) ||
+        directives.enumSymbols && /^export enum /m.test(item)) &&
       similarity(source,output)<0.6) {
-    const result=derivedImports(source,output,items.slice(1).join("\n\n")+"\n",uses,[...declarations,...prelude],group.path);
+    const original=directives.enumSymbols?directives.uses.map(u=>({...u,local:directives.enumSymbols!.aliases.get(u)??u.local})):uses;
+    const result=derivedImports(source,output,items.slice(1).join("\n\n")+"\n",original,[...declarations,...prelude],group.path);
     if (result) {
       group.write(result.types);
       return result.ts;

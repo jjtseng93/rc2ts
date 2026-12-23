@@ -1,7 +1,7 @@
 // Project every declared payload, including the fields ignored by a pattern.
 // Constructor ordinals always come from the configured enum, never arm order.
 import {parametersAt,parts,type Row} from "./item-syntax";
-import {typeName,pathAt,variants,type Variant} from "./record-fields";
+import {typeName,pathAt,structure,variants,type Variant} from "./record-fields";
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {decl,formals,scalar,types} from "./receiver-types";
 import {metadataAttribute} from "./item-attributes";
@@ -25,6 +25,19 @@ export function payloadCases(b:RecordBinding){
     cases.set(v.name,{...v,tag:cases.size});
   }
   return cases;
+}
+
+// A previously opaque payload may acquire a complete provider. Reuse its
+// exported type only when the public named fields and their types agree.
+function completeField(b:RecordBinding,source:string){
+  const lines=source.split("\n").filter(line=>!line.trimStart().startsWith("//"));
+  if(b.kind==="enum")return lines.includes("export enum "+b.name+" {");
+  if(b.kind!=="struct")return false;
+  const d=decl(b),fields=structure(d);
+  const start=lines.indexOf("export interface "+b.name+" {");
+  if(!fields?.size||d.vis!=="pub"||start<0||lines[start+fields.size+1]!=="}")return false;
+  return [...fields.values()].every((field,i)=>field.vis==="pub"&&!field.initial&&
+    lines[start+i+1].replace(/\s/g,"")===field.name+":"+field.type.join("")+",");
 }
 
 export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<string,PayloadCase>,
@@ -55,7 +68,7 @@ export function payloadProjection(ctx:RecordIndex,root:RecordBinding,cases:Map<s
     if(args.length||!b.indexType&&formals(b).params.length)throw SyntaxError("unbound payload "+first);
     const projected=observed.has(id(b))?"type:"+id(b)+"::@input":undefined;
     const source=projected?undefined:ctx.load(b.owner);
-    if(source&&!source.split("\n").includes("export enum "+b.name+" {"))throw SyntaxError("unverified field export "+first);
+    if(source!==undefined&&!completeField(b,source))throw SyntaxError("unverified field export "+first);
     const spec=projected??(source?ctx.link(b.owner):undefined);
     return imports.field(path,b,spec?{spec,name:b.name}:undefined);
   }

@@ -46,7 +46,22 @@ test("expanded statics preserve all lint records and the ordered hardwired subse
     await Bun.write(caller,`
 import {hardwired,${names.join(", ")}} from "./${base}";
 const one=hardwired.lint_vec(),two=hardwired.lint_vec();
-if(one===two||one[0]!==two[0])throw Error("expected fresh vectors of shared statics");
+if(one===two||one[0]!==two[0]||Object.isFrozen(one))throw Error("expected fresh vectors of shared statics");
+const last=one.pop();
+if(!last||two.length!==one.length+1)throw Error("expected independently mutable vectors");
+one.push(last);
+for(const item of one){
+  if(!Object.isFrozen(item))throw Error("mutable static");
+  if(item.edition_lint_opts&&!Object.isFrozen(item.edition_lint_opts))throw Error("mutable edition tuple");
+  if(item.future_incompatible&&(!Object.isFrozen(item.future_incompatible)||
+     !Object.isFrozen(item.future_incompatible.reason)))throw Error("mutable nested record");
+}
+const info=COHERENCE_LEAK_CHECK.future_incompatible;
+if(!info)throw Error("missing release metadata");
+for(const value of Object.values(info.reason)){
+  if(!Object.isFrozen(value))throw Error("mutable variant payload");
+  for(const nested of Object.values(value))if(!Object.isFrozen(nested))throw Error("mutable tuple record");
+}
 console.log(JSON.stringify([${names.join(", ")}]));
 console.log(JSON.stringify(one));
 `);

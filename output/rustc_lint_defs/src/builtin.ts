@@ -3,6 +3,11 @@ import { ReportInDeps, Lint, Level, future_release_error, custom_future_incompat
 import { Edition } from "rustc_span::edition::Edition";
 import { Some } from "@rc2ts/compat";
 
+function $freeze<T extends object>(record: T): Readonly<T> {
+    Object.freeze(record);
+    return record;
+}
+
 //! Some lints that are built in to the compiler.
 //!
 //! These are the built-in lints that are emitted direct in the main
@@ -199,7 +204,7 @@ export namespace hardwired {
 // triggers in cases (like #80988) where you have `forbid(warnings)`,
 // and so if we turned that into an error, it'd defeat the purpose of the
 // future compatibility warning.
-export const FORBIDDEN_LINT_GROUPS = new Lint("FORBIDDEN_LINT_GROUPS", Level.Warn, "applying forbid to lint-groups", { ignore_deny_warnings: true, future_incompatible: Some(future_release_error(81670, ReportInDeps.Yes)) });
+export const FORBIDDEN_LINT_GROUPS = new Lint("FORBIDDEN_LINT_GROUPS", Level.Warn, "applying forbid to lint-groups", { ignore_deny_warnings: true, future_incompatible: Some($freeze(future_release_error(81670, ReportInDeps.Yes))) });
 
 /// The `ill_formed_attribute_input` lint detects ill-formed attribute
 /// inputs that were previously accepted and used in practice.
@@ -227,7 +232,7 @@ export const FORBIDDEN_LINT_GROUPS = new Lint("FORBIDDEN_LINT_GROUPS", Level.War
 /// [issue #57571]: https://github.com/rust-lang/rust/issues/57571
 /// [attribute reference]: https://doc.rust-lang.org/nightly/reference/attributes.html
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const ILL_FORMED_ATTRIBUTE_INPUT = new Lint("ILL_FORMED_ATTRIBUTE_INPUT", Level.Deny, "ill-formed attribute inputs that were previously accepted and used in practice", { crate_level_only: true, future_incompatible: Some(future_release_error(57571, ReportInDeps.Yes)) });
+export const ILL_FORMED_ATTRIBUTE_INPUT = new Lint("ILL_FORMED_ATTRIBUTE_INPUT", Level.Deny, "ill-formed attribute inputs that were previously accepted and used in practice", { crate_level_only: true, future_incompatible: Some($freeze(future_release_error(57571, ReportInDeps.Yes))) });
 
 /// The `repeated_reprs` lint detects when the same representation is
 /// specified more than once in a `#[repr(..)]` attribute.
@@ -1183,7 +1188,7 @@ export const EXPORTED_PRIVATE_DEPENDENCIES = new Lint("EXPORTED_PRIVATE_DEPENDEN
 ///
 /// [issue #127909]: https://github.com/rust-lang/rust/issues/127909
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const PUB_USE_OF_PRIVATE_EXTERN_CRATE = new Lint("PUB_USE_OF_PRIVATE_EXTERN_CRATE", Level.Deny, "detect public re-exports of private extern crates", { future_incompatible: Some(future_release_error(127909, ReportInDeps.Yes)) });
+export const PUB_USE_OF_PRIVATE_EXTERN_CRATE = new Lint("PUB_USE_OF_PRIVATE_EXTERN_CRATE", Level.Deny, "detect public re-exports of private extern crates", { future_incompatible: Some($freeze(future_release_error(127909, ReportInDeps.Yes))) });
 
 /// The `invalid_type_param_default` lint detects type parameter defaults
 /// erroneously allowed in an invalid location.
@@ -1205,7 +1210,7 @@ export const PUB_USE_OF_PRIVATE_EXTERN_CRATE = new Lint("PUB_USE_OF_PRIVATE_EXTE
 ///
 /// [issue #36887]: https://github.com/rust-lang/rust/issues/36887
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const INVALID_TYPE_PARAM_DEFAULT = new Lint("INVALID_TYPE_PARAM_DEFAULT", Level.Deny, "type parameter default erroneously allowed in invalid location", { future_incompatible: Some(future_release_error(36887, ReportInDeps.Yes)) });
+export const INVALID_TYPE_PARAM_DEFAULT = new Lint("INVALID_TYPE_PARAM_DEFAULT", Level.Deny, "type parameter default erroneously allowed in invalid location", { future_incompatible: Some($freeze(future_release_error(36887, ReportInDeps.Yes))) });
 
 /// The `renamed_and_removed_lints` lint detects lints that have been
 /// renamed or removed.
@@ -1328,7 +1333,7 @@ export const CONST_ITEM_MUTATION = new Lint("CONST_ITEM_MUTATION", Level.Warn, "
 /// [identifier patterns]: https://doc.rust-lang.org/reference/patterns.html#identifier-patterns
 /// [issue #35203]: https://github.com/rust-lang/rust/issues/35203
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const PATTERNS_IN_FNS_WITHOUT_BODY = new Lint("PATTERNS_IN_FNS_WITHOUT_BODY", Level.Deny, "patterns in functions without body were erroneously allowed", { future_incompatible: Some(future_release_error(35203, ReportInDeps.No)) });
+export const PATTERNS_IN_FNS_WITHOUT_BODY = new Lint("PATTERNS_IN_FNS_WITHOUT_BODY", Level.Deny, "patterns in functions without body were erroneously allowed", { future_incompatible: Some($freeze(future_release_error(35203, ReportInDeps.No))) });
 
 /// The `late_bound_lifetime_arguments` lint detects generic lifetime
 /// arguments in path segments with late bound lifetime parameters.
@@ -1362,7 +1367,7 @@ export const PATTERNS_IN_FNS_WITHOUT_BODY = new Lint("PATTERNS_IN_FNS_WITHOUT_BO
 ///
 /// [issue #42868]: https://github.com/rust-lang/rust/issues/42868
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const LATE_BOUND_LIFETIME_ARGUMENTS = new Lint("LATE_BOUND_LIFETIME_ARGUMENTS", Level.Warn, "detects generic lifetime arguments in path segments with late bound lifetime parameters", { future_incompatible: Some(future_release_error(42868, ReportInDeps.No)) });
+export const LATE_BOUND_LIFETIME_ARGUMENTS = new Lint("LATE_BOUND_LIFETIME_ARGUMENTS", Level.Warn, "detects generic lifetime arguments in path segments with late bound lifetime parameters", { future_incompatible: Some($freeze(future_release_error(42868, ReportInDeps.No))) });
 
 /// The `coherence_leak_check` lint detects conflicting implementations of
 /// a trait that are only distinguished by the old leak-check code.
@@ -1394,7 +1399,7 @@ export const LATE_BOUND_LIFETIME_ARGUMENTS = new Lint("LATE_BOUND_LIFETIME_ARGUM
 /// [issue #56105]: https://github.com/rust-lang/rust/issues/56105
 /// [newtypes]: https://doc.rust-lang.org/book/ch19-04-advanced-types.html#using-the-newtype-pattern-for-type-safety-and-abstraction
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const COHERENCE_LEAK_CHECK = new Lint("COHERENCE_LEAK_CHECK", Level.Warn, "distinct impls distinguished only by the leak-check code", { future_incompatible: Some(custom_future_incompatible("the behavior may change in a future release", 56105, ReportInDeps.No)) });
+export const COHERENCE_LEAK_CHECK = new Lint("COHERENCE_LEAK_CHECK", Level.Warn, "distinct impls distinguished only by the leak-check code", { future_incompatible: Some($freeze(custom_future_incompatible("the behavior may change in a future release", 56105, ReportInDeps.No))) });
 
 /// The `deprecated` lint detects use of deprecated items.
 ///
@@ -1477,7 +1482,7 @@ export const UNUSED_MUT = new Lint("UNUSED_MUT", Level.Warn, "detect mut variabl
 /// In Rust 2024 and above, the `mut` keyword does not reset the pattern binding mode,
 /// and nor do `&` or `&mut` patterns. The lint will suggest code that
 /// has the same meaning in all editions.
-export const RUST_2024_INCOMPATIBLE_PAT = new Lint("RUST_2024_INCOMPATIBLE_PAT", Level.Allow, "detects patterns whose meaning will change in Rust 2024", { future_incompatible: Some(edition_semantics_change(Edition.Edition2024, "match-ergonomics")) });
+export const RUST_2024_INCOMPATIBLE_PAT = new Lint("RUST_2024_INCOMPATIBLE_PAT", Level.Allow, "detects patterns whose meaning will change in Rust 2024", { future_incompatible: Some($freeze(edition_semantics_change(Edition.Edition2024, "match-ergonomics"))) });
 
 /// The `unconditional_recursion` lint detects functions that cannot
 /// return without calling themselves.
@@ -1601,7 +1606,7 @@ export const REDUNDANT_LIFETIMES = new Lint("REDUNDANT_LIFETIMES", Level.Allow, 
 /// [arbitrary self types]: https://github.com/rust-lang/rust/issues/44874
 /// [issue #46906]: https://github.com/rust-lang/rust/issues/46906
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const TYVAR_BEHIND_RAW_POINTER = new Lint("TYVAR_BEHIND_RAW_POINTER", Level.Warn, "raw pointer to an inference variable", { future_incompatible: Some(edition_error(Edition.Edition2018, "tyvar-behind-raw-pointer")) });
+export const TYVAR_BEHIND_RAW_POINTER = new Lint("TYVAR_BEHIND_RAW_POINTER", Level.Warn, "raw pointer to an inference variable", { future_incompatible: Some($freeze(edition_error(Edition.Edition2018, "tyvar-behind-raw-pointer"))) });
 
 /// The `elided_lifetimes_in_paths` lint detects the use of hidden
 /// lifetime parameters.
@@ -1656,7 +1661,7 @@ export const ELIDED_LIFETIMES_IN_PATHS = new Lint("ELIDED_LIFETIMES_IN_PATHS", L
 /// with [`impl Trait`].
 ///
 /// [`impl Trait`]: https://doc.rust-lang.org/book/ch10-02-traits.html#traits-as-parameters
-export const BARE_TRAIT_OBJECTS = new Lint("BARE_TRAIT_OBJECTS", Level.Warn, "suggest using `dyn Trait` for trait objects", { future_incompatible: Some(edition_error(Edition.Edition2021, "warnings-promoted-to-error")) });
+export const BARE_TRAIT_OBJECTS = new Lint("BARE_TRAIT_OBJECTS", Level.Warn, "suggest using `dyn Trait` for trait objects", { future_incompatible: Some($freeze(edition_error(Edition.Edition2021, "warnings-promoted-to-error"))) });
 
 /// The `absolute_paths_not_starting_with_crate` lint detects fully
 /// qualified paths that start with a module name instead of `crate`,
@@ -1702,7 +1707,7 @@ export const BARE_TRAIT_OBJECTS = new Lint("BARE_TRAIT_OBJECTS", Level.Warn, "su
 ///
 /// [editions]: https://doc.rust-lang.org/edition-guide/
 /// [`cargo fix`]: https://doc.rust-lang.org/cargo/commands/cargo-fix.html
-export const ABSOLUTE_PATHS_NOT_STARTING_WITH_CRATE = new Lint("ABSOLUTE_PATHS_NOT_STARTING_WITH_CRATE", Level.Allow, "fully qualified paths that start with a module name instead of `crate`, `self`, or an extern crate name", { future_incompatible: Some(edition_error(Edition.Edition2018, "path-changes")) });
+export const ABSOLUTE_PATHS_NOT_STARTING_WITH_CRATE = new Lint("ABSOLUTE_PATHS_NOT_STARTING_WITH_CRATE", Level.Allow, "fully qualified paths that start with a module name instead of `crate`, `self`, or an extern crate name", { future_incompatible: Some($freeze(edition_error(Edition.Edition2018, "path-changes"))) });
 
 /// The `unstable_name_collisions` lint detects that you have used a name
 /// that the standard library plans to add in the future.
@@ -1744,7 +1749,7 @@ export const ABSOLUTE_PATHS_NOT_STARTING_WITH_CRATE = new Lint("ABSOLUTE_PATHS_N
 /// [`feature` attribute]: https://doc.rust-lang.org/nightly/unstable-book/
 // Note: this item represents future incompatibility of all unstable functions in the
 //       standard library, and thus should never be removed or changed to an error.
-export const UNSTABLE_NAME_COLLISIONS = new Lint("UNSTABLE_NAME_COLLISIONS", Level.Warn, "detects name collision with an existing but unstable method", { future_incompatible: Some(custom_future_incompatible("once this associated item is added to the standard library, the ambiguity may cause an error or change in behavior!", 48919, ReportInDeps.No)) });
+export const UNSTABLE_NAME_COLLISIONS = new Lint("UNSTABLE_NAME_COLLISIONS", Level.Warn, "detects name collision with an existing but unstable method", { future_incompatible: Some($freeze(custom_future_incompatible("once this associated item is added to the standard library, the ambiguity may cause an error or change in behavior!", 48919, ReportInDeps.No))) });
 
 /// The `irrefutable_let_patterns` lint detects [irrefutable patterns]
 /// in [`if let`]s, [`while let`]s, and `if let` guards.
@@ -1856,7 +1861,7 @@ export const UNUSED_LABELS = new Lint("UNUSED_LABELS", Level.Warn, "detects labe
 ///
 /// [issue #50504]: https://github.com/rust-lang/rust/issues/50504
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const PROC_MACRO_DERIVE_RESOLUTION_FALLBACK = new Lint("PROC_MACRO_DERIVE_RESOLUTION_FALLBACK", Level.Deny, "detects proc macro derives using inaccessible names from parent modules", { future_incompatible: Some(future_release_error(83583, ReportInDeps.Yes)) });
+export const PROC_MACRO_DERIVE_RESOLUTION_FALLBACK = new Lint("PROC_MACRO_DERIVE_RESOLUTION_FALLBACK", Level.Deny, "detects proc macro derives using inaccessible names from parent modules", { future_incompatible: Some($freeze(future_release_error(83583, ReportInDeps.Yes))) });
 
 /// The `macro_use_extern_crate` lint detects the use of the [`macro_use` attribute].
 ///
@@ -1945,7 +1950,7 @@ export const MACRO_USE_EXTERN_CRATE = new Lint("MACRO_USE_EXTERN_CRATE", Level.A
 ///
 /// [issue #53495]: https://github.com/rust-lang/rust/issues/53495
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const MACRO_EXPANDED_MACRO_EXPORTS_ACCESSED_BY_ABSOLUTE_PATHS = new Lint("MACRO_EXPANDED_MACRO_EXPORTS_ACCESSED_BY_ABSOLUTE_PATHS", Level.Deny, "macro-expanded `macro_export` macros from the current crate cannot be referred to by absolute paths", { crate_level_only: true, future_incompatible: Some(future_release_error(52234, ReportInDeps.Yes)) });
+export const MACRO_EXPANDED_MACRO_EXPORTS_ACCESSED_BY_ABSOLUTE_PATHS = new Lint("MACRO_EXPANDED_MACRO_EXPORTS_ACCESSED_BY_ABSOLUTE_PATHS", Level.Deny, "macro-expanded `macro_export` macros from the current crate cannot be referred to by absolute paths", { crate_level_only: true, future_incompatible: Some($freeze(future_release_error(52234, ReportInDeps.Yes))) });
 
 /// The `explicit_outlives_requirements` lint detects unnecessary
 /// lifetime bounds that can be inferred.
@@ -2080,7 +2085,7 @@ export const DEPRECATED_IN_FUTURE = new Lint("DEPRECATED_IN_FUTURE", Level.Allow
 /// [RFC 2338]: https://rust-lang.github.io/rfcs/2338-type-alias-enum-variants.html
 /// [qualified path]: https://doc.rust-lang.org/reference/paths.html#qualified-paths
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const AMBIGUOUS_ASSOCIATED_ITEMS = new Lint("AMBIGUOUS_ASSOCIATED_ITEMS", Level.Deny, "ambiguous associated items", { future_incompatible: Some(future_release_error(57644, ReportInDeps.No)) });
+export const AMBIGUOUS_ASSOCIATED_ITEMS = new Lint("AMBIGUOUS_ASSOCIATED_ITEMS", Level.Deny, "ambiguous associated items", { future_incompatible: Some($freeze(future_release_error(57644, ReportInDeps.No))) });
 
 /// The `inline_no_sanitize` lint detects incompatible use of
 /// [`#[inline(always)]`][inline] and [`#[sanitize(xyz = "off")]`][sanitize].
@@ -2265,7 +2270,7 @@ export const BAD_ASM_STYLE = new Lint("BAD_ASM_STYLE", Level.Warn, "incorrect us
 /// [unsafe]: https://doc.rust-lang.org/reference/unsafety.html
 /// [RFC #2585]: https://rust-lang.github.io/rfcs/2585-unsafe-block-in-unsafe-fn.html
 /// [issue #71668]: https://github.com/rust-lang/rust/issues/71668
-export const UNSAFE_OP_IN_UNSAFE_FN = new Lint("UNSAFE_OP_IN_UNSAFE_FN", Level.Allow, "unsafe operations in unsafe functions without an explicit unsafe block are deprecated", { future_incompatible: Some(FutureIncompatibleInfo.dont_explain_reason(edition_error(Edition.Edition2024, "unsafe-op-in-unsafe-fn"))), edition_lint_opts: Some([Edition.Edition2024, Level.Warn]) });
+export const UNSAFE_OP_IN_UNSAFE_FN = new Lint("UNSAFE_OP_IN_UNSAFE_FN", Level.Allow, "unsafe operations in unsafe functions without an explicit unsafe block are deprecated", { future_incompatible: Some($freeze(FutureIncompatibleInfo.dont_explain_reason(edition_error(Edition.Edition2024, "unsafe-op-in-unsafe-fn")))), edition_lint_opts: Some(Object.freeze([Edition.Edition2024, Level.Warn] as const)) });
 
 /// The `const_evaluatable_unchecked` lint detects a generic constant used
 /// in a type.
@@ -2297,7 +2302,7 @@ export const UNSAFE_OP_IN_UNSAFE_FN = new Lint("UNSAFE_OP_IN_UNSAFE_FN", Level.A
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
 /// [issue #76200]: https://github.com/rust-lang/rust/issues/76200
-export const CONST_EVALUATABLE_UNCHECKED = new Lint("CONST_EVALUATABLE_UNCHECKED", Level.Warn, "detects a generic constant is used in a type without a emitting a warning", { future_incompatible: Some(future_release_error(76200, ReportInDeps.No)) });
+export const CONST_EVALUATABLE_UNCHECKED = new Lint("CONST_EVALUATABLE_UNCHECKED", Level.Warn, "detects a generic constant is used in a type without a emitting a warning", { future_incompatible: Some($freeze(future_release_error(76200, ReportInDeps.No))) });
 
 /// The `function_item_references` lint detects function references that are
 /// formatted with [`fmt::Pointer`] or transmuted.
@@ -2344,7 +2349,7 @@ export const FUNCTION_ITEM_REFERENCES = new Lint("FUNCTION_ITEM_REFERENCES", Lev
 /// However, this can be side-stepped with an `extern static`, leading to problems later in the
 /// compiler which assumes that there are no initialized uninhabited places (such as locals or
 /// statics). This was accidentally allowed, but is being phased out.
-export const UNINHABITED_STATIC = new Lint("UNINHABITED_STATIC", Level.Deny, "uninhabited static", { future_incompatible: Some(future_release_error(74840, ReportInDeps.Yes)) });
+export const UNINHABITED_STATIC = new Lint("UNINHABITED_STATIC", Level.Deny, "uninhabited static", { future_incompatible: Some($freeze(future_release_error(74840, ReportInDeps.Yes))) });
 
 /// The `unnameable_test_items` lint detects [`#[test]`][test] functions
 /// that are not able to be run by the test harness because they are in a
@@ -2483,7 +2488,7 @@ export const INEFFECTIVE_UNSTABLE_TRAIT_IMPL = new Lint("INEFFECTIVE_UNSTABLE_TR
 ///
 /// The `Self` type alias should not be reachable because nested items are not associated with
 /// the scope of the parameters from the parent item.
-export const SELF_CONSTRUCTOR_FROM_OUTER_ITEM = new Lint("SELF_CONSTRUCTOR_FROM_OUTER_ITEM", Level.Warn, "detect unsupported use of `Self` from outer item", { future_incompatible: Some(future_release_error(124186, ReportInDeps.No)) });
+export const SELF_CONSTRUCTOR_FROM_OUTER_ITEM = new Lint("SELF_CONSTRUCTOR_FROM_OUTER_ITEM", Level.Warn, "detect unsupported use of `Self` from outer item", { future_incompatible: Some($freeze(future_release_error(124186, ReportInDeps.No))) });
 
 /// The `semicolon_in_expressions_from_macros` lint detects trailing semicolons
 /// in macro bodies when the macro is invoked in expression position.
@@ -2521,7 +2526,7 @@ export const SELF_CONSTRUCTOR_FROM_OUTER_ITEM = new Lint("SELF_CONSTRUCTOR_FROM_
 ///
 /// [issue #79813]: https://github.com/rust-lang/rust/issues/79813
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const SEMICOLON_IN_EXPRESSIONS_FROM_MACROS = new Lint("SEMICOLON_IN_EXPRESSIONS_FROM_MACROS", Level.Deny, "trailing semicolon in macro body used as expression", { future_incompatible: Some(future_release_error(79813, ReportInDeps.Yes)) });
+export const SEMICOLON_IN_EXPRESSIONS_FROM_MACROS = new Lint("SEMICOLON_IN_EXPRESSIONS_FROM_MACROS", Level.Deny, "trailing semicolon in macro body used as expression", { future_incompatible: Some($freeze(future_release_error(79813, ReportInDeps.Yes))) });
 
 /// The `semicolon_in_expressions_from_non_local_macros` lint detects trailing semicolons in
 /// macro bodies when the macro is invoked in expression position. This was previously accepted,
@@ -2577,7 +2582,7 @@ export const SEMICOLON_IN_EXPRESSIONS_FROM_MACROS = new Lint("SEMICOLON_IN_EXPRE
 ///
 /// [issue #79813]: https://github.com/rust-lang/rust/issues/79813
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const SEMICOLON_IN_EXPRESSIONS_FROM_NON_LOCAL_MACROS = new Lint("SEMICOLON_IN_EXPRESSIONS_FROM_NON_LOCAL_MACROS", Level.Warn, "trailing semicolon in macro body used as expression", { future_incompatible: Some(future_release_error(79813, ReportInDeps.No)) });
+export const SEMICOLON_IN_EXPRESSIONS_FROM_NON_LOCAL_MACROS = new Lint("SEMICOLON_IN_EXPRESSIONS_FROM_NON_LOCAL_MACROS", Level.Warn, "trailing semicolon in macro body used as expression", { future_incompatible: Some($freeze(future_release_error(79813, ReportInDeps.No))) });
 
 /// The `legacy_derive_helpers` lint detects derive helper attributes
 /// that are used before they are introduced.
@@ -2616,7 +2621,7 @@ export const SEMICOLON_IN_EXPRESSIONS_FROM_NON_LOCAL_MACROS = new Lint("SEMICOLO
 /// #[serde(rename_all = "camelCase")]
 /// struct S { /* fields */ }
 /// ```
-export const LEGACY_DERIVE_HELPERS = new Lint("LEGACY_DERIVE_HELPERS", Level.Deny, "detects derive helper attributes that are used before they are introduced", { future_incompatible: Some(future_release_error(79202, ReportInDeps.Yes)) });
+export const LEGACY_DERIVE_HELPERS = new Lint("LEGACY_DERIVE_HELPERS", Level.Deny, "detects derive helper attributes that are used before they are introduced", { future_incompatible: Some($freeze(future_release_error(79202, ReportInDeps.Yes))) });
 
 /// The `large_assignments` lint detects when objects of large
 /// types are being moved around.
@@ -2758,7 +2763,7 @@ export const EXPLICIT_BUILTIN_CFGS_IN_FLAGS = new Lint("EXPLICIT_BUILTIN_CFGS_IN
 ///
 /// [issue #154045]: https://github.com/rust-lang/rust/issues/154045
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const UNSTABLE_SYNTAX_PRE_EXPANSION = new Lint("UNSTABLE_SYNTAX_PRE_EXPANSION", Level.Warn, "unstable syntax can change at any point in the future, causing a hard error!", { future_incompatible: Some(future_release_error(154045, ReportInDeps.No)) });
+export const UNSTABLE_SYNTAX_PRE_EXPANSION = new Lint("UNSTABLE_SYNTAX_PRE_EXPANSION", Level.Warn, "unstable syntax can change at any point in the future, causing a hard error!", { future_incompatible: Some($freeze(future_release_error(154045, ReportInDeps.No))) });
 
 /// The `ambiguous_glob_reexports` lint detects cases where names re-exported via globs
 /// collide. Downstream users trying to use the same name re-exported from multiple globs
@@ -2971,7 +2976,7 @@ export const UNUSED_DOC_COMMENTS = new Lint("UNUSED_DOC_COMMENTS", Level.Warn, "
 /// In the above example, only `fptr.0` is captured in Rust 2021.
 /// The field is of type `*mut i32`, which doesn't implement `Send`,
 /// making the code invalid as the field cannot be sent between threads safely.
-export const RUST_2021_INCOMPATIBLE_CLOSURE_CAPTURES = new Lint("RUST_2021_INCOMPATIBLE_CLOSURE_CAPTURES", Level.Allow, "detects closures affected by Rust 2021 changes", { future_incompatible: Some(FutureIncompatibleInfo.dont_explain_reason(edition_semantics_change(Edition.Edition2021, "disjoint-capture-in-closures"))) });
+export const RUST_2021_INCOMPATIBLE_CLOSURE_CAPTURES = new Lint("RUST_2021_INCOMPATIBLE_CLOSURE_CAPTURES", Level.Allow, "detects closures affected by Rust 2021 changes", { future_incompatible: Some($freeze(FutureIncompatibleInfo.dont_explain_reason(edition_semantics_change(Edition.Edition2021, "disjoint-capture-in-closures")))) });
 
 /// The `missing_abi` lint detects cases where the ABI is omitted from
 /// `extern` declarations.
@@ -3048,7 +3053,7 @@ export const INVALID_DOC_ATTRIBUTES = new Lint("INVALID_DOC_ATTRIBUTES", Level.W
 /// ### Explanation
 ///
 /// In Rust 2021, the `pat` matcher will match additional patterns, which include the `|` character.
-export const RUST_2021_INCOMPATIBLE_OR_PATTERNS = new Lint("RUST_2021_INCOMPATIBLE_OR_PATTERNS", Level.Allow, "detects usage of old versions of or-patterns", { future_incompatible: Some(edition_error(Edition.Edition2021, "or-patterns-macro-rules")) });
+export const RUST_2021_INCOMPATIBLE_OR_PATTERNS = new Lint("RUST_2021_INCOMPATIBLE_OR_PATTERNS", Level.Allow, "detects usage of old versions of or-patterns", { future_incompatible: Some($freeze(edition_error(Edition.Edition2021, "or-patterns-macro-rules"))) });
 
 /// The `rust_2021_prelude_collisions` lint detects the usage of trait methods which are ambiguous
 /// with traits added to the prelude in future editions.
@@ -3088,7 +3093,7 @@ export const RUST_2021_INCOMPATIBLE_OR_PATTERNS = new Lint("RUST_2021_INCOMPATIB
 /// is called directly on a type.
 ///
 /// [prelude changes]: https://blog.rust-lang.org/inside-rust/2021/03/04/planning-rust-2021.html#prelude-changes
-export const RUST_2021_PRELUDE_COLLISIONS = new Lint("RUST_2021_PRELUDE_COLLISIONS", Level.Allow, "detects the usage of trait methods which are ambiguous with traits added to the prelude in future editions", { future_incompatible: Some(edition_error(Edition.Edition2021, "prelude")) });
+export const RUST_2021_PRELUDE_COLLISIONS = new Lint("RUST_2021_PRELUDE_COLLISIONS", Level.Allow, "detects the usage of trait methods which are ambiguous with traits added to the prelude in future editions", { future_incompatible: Some($freeze(edition_error(Edition.Edition2021, "prelude"))) });
 
 /// The `rust_2024_prelude_collisions` lint detects the usage of trait methods which are ambiguous
 /// with traits added to the prelude in future editions.
@@ -3119,7 +3124,7 @@ export const RUST_2021_PRELUDE_COLLISIONS = new Lint("RUST_2021_PRELUDE_COLLISIO
 /// to call when an existing `poll`/`into_future` method is called via dot-call syntax or
 /// a `poll`/`into_future` associated function is called directly on a type.
 ///
-export const RUST_2024_PRELUDE_COLLISIONS = new Lint("RUST_2024_PRELUDE_COLLISIONS", Level.Allow, "detects the usage of trait methods which are ambiguous with traits added to the prelude in future editions", { future_incompatible: Some(edition_error(Edition.Edition2024, "prelude")) });
+export const RUST_2024_PRELUDE_COLLISIONS = new Lint("RUST_2024_PRELUDE_COLLISIONS", Level.Allow, "detects the usage of trait methods which are ambiguous with traits added to the prelude in future editions", { future_incompatible: Some($freeze(edition_error(Edition.Edition2024, "prelude"))) });
 
 /// The `rust_2021_prefixes_incompatible_syntax` lint detects identifiers that will be parsed as a
 /// prefix instead in Rust 2021.
@@ -3148,7 +3153,7 @@ export const RUST_2024_PRELUDE_COLLISIONS = new Lint("RUST_2024_PRELUDE_COLLISIO
 /// to keep them separated in Rust 2021.
 // Allow this lint -- rustdoc doesn't yet support threading edition into this lint's parser.
 // #[allow(rustdoc::invalid_rust_codeblocks)]
-export const RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX = new Lint("RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX", Level.Allow, "identifiers that will be parsed as a prefix in Rust 2021", { crate_level_only: true, future_incompatible: Some(edition_semantics_change(Edition.Edition2021, "reserving-syntax")) });
+export const RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX = new Lint("RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX", Level.Allow, "identifiers that will be parsed as a prefix in Rust 2021", { crate_level_only: true, future_incompatible: Some($freeze(edition_semantics_change(Edition.Edition2021, "reserving-syntax"))) });
 
 /// The `unsupported_calling_conventions` lint is output whenever there is a use of the
 /// `stdcall`, `fastcall`, and `cdecl` calling conventions (or their unwind
@@ -3187,7 +3192,7 @@ export const RUST_2021_PREFIXES_INCOMPATIBLE_SYNTAX = new Lint("RUST_2021_PREFIX
 /// On most of the targets, the behaviour of `stdcall` and similar calling conventions is not
 /// defined at all, but was previously accepted due to a bug in the implementation of the
 /// compiler.
-export const UNSUPPORTED_CALLING_CONVENTIONS = new Lint("UNSUPPORTED_CALLING_CONVENTIONS", Level.Warn, "use of unsupported calling convention", { future_incompatible: Some(future_release_error(137018, ReportInDeps.No)) });
+export const UNSUPPORTED_CALLING_CONVENTIONS = new Lint("UNSUPPORTED_CALLING_CONVENTIONS", Level.Warn, "use of unsupported calling convention", { future_incompatible: Some($freeze(future_release_error(137018, ReportInDeps.No))) });
 
 /// The `break_with_label_and_loop` lint detects labeled `break` expressions with
 /// an unlabeled loop as their value expression.
@@ -3629,7 +3634,7 @@ export const NEVER_TYPE_FALLBACK_FLOWING_INTO_UNSAFE = new Lint("NEVER_TYPE_FALL
 /// The only valid argument is `#[macro_export(local_inner_macros)]` or no argument (`#[macro_export]`).
 /// You can't have multiple arguments in a `#[macro_export(..)]`, or mention arguments other than `local_inner_macros`.
 ///
-export const INVALID_MACRO_EXPORT_ARGUMENTS = new Lint("INVALID_MACRO_EXPORT_ARGUMENTS", Level.Deny, "\"invalid_parameter\" isn't a valid argument for `#[macro_export]`", { future_incompatible: Some(future_release_error(57571, ReportInDeps.Yes)) });
+export const INVALID_MACRO_EXPORT_ARGUMENTS = new Lint("INVALID_MACRO_EXPORT_ARGUMENTS", Level.Deny, "\"invalid_parameter\" isn't a valid argument for `#[macro_export]`", { future_incompatible: Some($freeze(future_release_error(57571, ReportInDeps.Yes))) });
 
 /// The `ambiguous_derive_helpers` lint detects cases where a derive macro's helper attribute
 /// is the same name as that of a built-in attribute.
@@ -3691,7 +3696,7 @@ export const INVALID_MACRO_EXPORT_ARGUMENTS = new Lint("INVALID_MACRO_EXPORT_ARG
 /// 3 | #[derive(Trait)]
 ///   |          ^^^^^
 /// ```
-export const AMBIGUOUS_DERIVE_HELPERS = new Lint("AMBIGUOUS_DERIVE_HELPERS", Level.Warn, "detects derive helper attributes that are ambiguous with built-in attributes", { future_incompatible: Some(future_release_error(151276, ReportInDeps.No)) });
+export const AMBIGUOUS_DERIVE_HELPERS = new Lint("AMBIGUOUS_DERIVE_HELPERS", Level.Warn, "detects derive helper attributes that are ambiguous with built-in attributes", { future_incompatible: Some($freeze(future_release_error(151276, ReportInDeps.No))) });
 
 /// The `private_interfaces` lint detects types in a primary interface of an item,
 /// that are more private than the item itself. Primary interface of an item is all
@@ -3907,7 +3912,7 @@ export const MALFORMED_DIAGNOSTIC_FILTERS = new Lint("MALFORMED_DIAGNOSTIC_FILTE
 /// hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const AMBIGUOUS_GLOB_IMPORTS = new Lint("AMBIGUOUS_GLOB_IMPORTS", Level.Deny, "detects certain glob imports that require reporting an ambiguity error", { future_incompatible: Some(future_release_error(114095, ReportInDeps.Yes)) });
+export const AMBIGUOUS_GLOB_IMPORTS = new Lint("AMBIGUOUS_GLOB_IMPORTS", Level.Deny, "detects certain glob imports that require reporting an ambiguity error", { future_incompatible: Some($freeze(future_release_error(114095, ReportInDeps.Yes))) });
 
 /// The `ambiguous_glob_imported_traits` lint reports uses of traits that are
 /// imported ambiguously via glob imports. Previously, this was not enforced
@@ -3972,7 +3977,7 @@ export const AMBIGUOUS_GLOB_IMPORTS = new Lint("AMBIGUOUS_GLOB_IMPORTS", Level.D
 /// hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const AMBIGUOUS_GLOB_IMPORTED_TRAITS = new Lint("AMBIGUOUS_GLOB_IMPORTED_TRAITS", Level.Warn, "detects uses of ambiguously glob imported traits", { future_incompatible: Some(future_release_error(152822, ReportInDeps.No)) });
+export const AMBIGUOUS_GLOB_IMPORTED_TRAITS = new Lint("AMBIGUOUS_GLOB_IMPORTED_TRAITS", Level.Warn, "detects uses of ambiguously glob imported traits", { future_incompatible: Some($freeze(future_release_error(152822, ReportInDeps.No))) });
 
 /// The `ambiguous_panic_imports` lint detects ambiguous core and std panic imports, but
 /// previously didn't do that due to `#[macro_use]` prelude macro import.
@@ -4000,7 +4005,7 @@ export const AMBIGUOUS_GLOB_IMPORTED_TRAITS = new Lint("AMBIGUOUS_GLOB_IMPORTED_
 /// This is a [future-incompatible] lint to transition this to a hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const AMBIGUOUS_PANIC_IMPORTS = new Lint("AMBIGUOUS_PANIC_IMPORTS", Level.Warn, "detects ambiguous core and std panic imports", { future_incompatible: Some(future_release_error(147319, ReportInDeps.No)) });
+export const AMBIGUOUS_PANIC_IMPORTS = new Lint("AMBIGUOUS_PANIC_IMPORTS", Level.Warn, "detects ambiguous core and std panic imports", { future_incompatible: Some($freeze(future_release_error(147319, ReportInDeps.No))) });
 
 /// The `ambiguous_import_visibilities` lint detects imports that should report ambiguity
 /// errors, but previously didn't do that due to rustc bugs.
@@ -4042,7 +4047,7 @@ export const AMBIGUOUS_PANIC_IMPORTS = new Lint("AMBIGUOUS_PANIC_IMPORTS", Level
 /// hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const AMBIGUOUS_IMPORT_VISIBILITIES = new Lint("AMBIGUOUS_IMPORT_VISIBILITIES", Level.Warn, "detects certain glob imports that require reporting an ambiguity error", { future_incompatible: Some(future_release_error(149145, ReportInDeps.No)) });
+export const AMBIGUOUS_IMPORT_VISIBILITIES = new Lint("AMBIGUOUS_IMPORT_VISIBILITIES", Level.Warn, "detects certain glob imports that require reporting an ambiguity error", { future_incompatible: Some($freeze(future_release_error(149145, ReportInDeps.No))) });
 
 /// The `refining_impl_trait_reachable` lint detects `impl Trait` return
 /// types in method signatures that are refined by a publically reachable
@@ -4185,7 +4190,7 @@ export const REFINING_IMPL_TRAIT_INTERNAL = new Lint("REFINING_IMPL_TRAIT_INTERN
 /// hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const PRIVATE_MACRO_USE = new Lint("PRIVATE_MACRO_USE", Level.Deny, "detects certain macro bindings that should not be re-exported", { future_incompatible: Some(future_release_error(120192, ReportInDeps.Yes)) });
+export const PRIVATE_MACRO_USE = new Lint("PRIVATE_MACRO_USE", Level.Deny, "detects certain macro bindings that should not be re-exported", { future_incompatible: Some($freeze(future_release_error(120192, ReportInDeps.Yes))) });
 
 /// The `uncovered_param_in_projection` lint detects a violation of one of Rust's orphan rules for
 /// foreign trait implementations that concerns the use of type parameters inside trait associated
@@ -4242,7 +4247,7 @@ export const PRIVATE_MACRO_USE = new Lint("PRIVATE_MACRO_USE", Level.Deny, "dete
 /// ### Explanation
 ///
 /// FIXME(fmease): Write explainer.
-export const UNCOVERED_PARAM_IN_PROJECTION = new Lint("UNCOVERED_PARAM_IN_PROJECTION", Level.Warn, "impl contains type parameters that are not covered", { future_incompatible: Some(future_release_error(124559, ReportInDeps.No)) });
+export const UNCOVERED_PARAM_IN_PROJECTION = new Lint("UNCOVERED_PARAM_IN_PROJECTION", Level.Warn, "impl contains type parameters that are not covered", { future_incompatible: Some($freeze(future_release_error(124559, ReportInDeps.No))) });
 
 /// The `deprecated_safe_2024` lint detects unsafe functions being used as
 /// safe functions.
@@ -4282,7 +4287,7 @@ export const UNCOVERED_PARAM_IN_PROJECTION = new Lint("UNCOVERED_PARAM_IN_PROJEC
 /// future.
 ///
 /// [editions]: https://doc.rust-lang.org/edition-guide/
-export const DEPRECATED_SAFE_2024 = new Lint("DEPRECATED_SAFE_2024", Level.Allow, "detects unsafe functions being used as safe functions", { future_incompatible: Some(edition_error(Edition.Edition2024, "newly-unsafe-functions")) });
+export const DEPRECATED_SAFE_2024 = new Lint("DEPRECATED_SAFE_2024", Level.Allow, "detects unsafe functions being used as safe functions", { future_incompatible: Some($freeze(edition_error(Edition.Edition2024, "newly-unsafe-functions"))) });
 
 /// The `missing_unsafe_on_extern` lint detects missing unsafe keyword on extern declarations.
 ///
@@ -4310,7 +4315,7 @@ export const DEPRECATED_SAFE_2024 = new Lint("DEPRECATED_SAFE_2024", Level.Allow
 /// hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const MISSING_UNSAFE_ON_EXTERN = new Lint("MISSING_UNSAFE_ON_EXTERN", Level.Allow, "detects missing unsafe keyword on extern declarations", { future_incompatible: Some(edition_error(Edition.Edition2024, "unsafe-extern")) });
+export const MISSING_UNSAFE_ON_EXTERN = new Lint("MISSING_UNSAFE_ON_EXTERN", Level.Allow, "detects missing unsafe keyword on extern declarations", { future_incompatible: Some($freeze(edition_error(Edition.Edition2024, "unsafe-extern"))) });
 
 /// The `unsafe_attr_outside_unsafe` lint detects a missing unsafe keyword
 /// on attributes considered unsafe.
@@ -4343,7 +4348,7 @@ export const MISSING_UNSAFE_ON_EXTERN = new Lint("MISSING_UNSAFE_ON_EXTERN", Lev
 ///
 /// [editions]: https://doc.rust-lang.org/edition-guide/
 /// [issue #82499]: https://github.com/rust-lang/rust/issues/82499
-export const UNSAFE_ATTR_OUTSIDE_UNSAFE = new Lint("UNSAFE_ATTR_OUTSIDE_UNSAFE", Level.Allow, "detects unsafe attributes outside of unsafe", { future_incompatible: Some(edition_error(Edition.Edition2024, "unsafe-attributes")) });
+export const UNSAFE_ATTR_OUTSIDE_UNSAFE = new Lint("UNSAFE_ATTR_OUTSIDE_UNSAFE", Level.Allow, "detects unsafe attributes outside of unsafe", { future_incompatible: Some($freeze(edition_error(Edition.Edition2024, "unsafe-attributes"))) });
 
 /// The `out_of_scope_macro_calls` lint detects `macro_rules` called when they are not in scope,
 /// above their definition, which may happen in key-value attributes.
@@ -4374,7 +4379,7 @@ export const UNSAFE_ATTR_OUTSIDE_UNSAFE = new Lint("UNSAFE_ATTR_OUTSIDE_UNSAFE",
 /// hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const OUT_OF_SCOPE_MACRO_CALLS = new Lint("OUT_OF_SCOPE_MACRO_CALLS", Level.Deny, "detects out of scope calls to `macro_rules` in key-value attributes", { future_incompatible: Some(future_release_error(124535, ReportInDeps.Yes)) });
+export const OUT_OF_SCOPE_MACRO_CALLS = new Lint("OUT_OF_SCOPE_MACRO_CALLS", Level.Deny, "detects out of scope calls to `macro_rules` in key-value attributes", { future_incompatible: Some($freeze(future_release_error(124535, ReportInDeps.Yes))) });
 
 /// The `resolving_to_items_shadowing_supertrait_items` lint detects when the
 /// usage of an item that is provided by both a subtrait and supertrait
@@ -4514,7 +4519,7 @@ export const SHADOWING_SUPERTRAIT_ITEMS = new Lint("SHADOWING_SUPERTRAIT_ITEMS",
 ///     value.get()
 /// }
 /// ```
-export const TAIL_EXPR_DROP_ORDER = new Lint("TAIL_EXPR_DROP_ORDER", Level.Allow, "Detect and warn on significant change in drop order in tail expression location", { future_incompatible: Some(edition_semantics_change(Edition.Edition2024, "temporary-tail-expr-scope")) });
+export const TAIL_EXPR_DROP_ORDER = new Lint("TAIL_EXPR_DROP_ORDER", Level.Allow, "Detect and warn on significant change in drop order in tail expression location", { future_incompatible: Some($freeze(edition_semantics_change(Edition.Edition2024, "temporary-tail-expr-scope"))) });
 
 /// The `rust_2024_guarded_string_incompatible_syntax` lint detects `#` tokens
 /// that will be parsed as part of a guarded string literal in Rust 2024.
@@ -4545,7 +4550,7 @@ export const TAIL_EXPR_DROP_ORDER = new Lint("TAIL_EXPR_DROP_ORDER", Level.Allow
 /// and the string to keep them separated in Rust 2024.
 // Allow this lint -- rustdoc doesn't yet support threading edition into this lint's parser.
 // #[allow(rustdoc::invalid_rust_codeblocks)]
-export const RUST_2024_GUARDED_STRING_INCOMPATIBLE_SYNTAX = new Lint("RUST_2024_GUARDED_STRING_INCOMPATIBLE_SYNTAX", Level.Allow, "will be parsed as a guarded string in Rust 2024", { crate_level_only: true, future_incompatible: Some(edition_error(Edition.Edition2024, "reserved-syntax")) });
+export const RUST_2024_GUARDED_STRING_INCOMPATIBLE_SYNTAX = new Lint("RUST_2024_GUARDED_STRING_INCOMPATIBLE_SYNTAX", Level.Allow, "will be parsed as a guarded string in Rust 2024", { crate_level_only: true, future_incompatible: Some($freeze(edition_error(Edition.Edition2024, "reserved-syntax"))) });
 
 /// The `aarch64_softfloat_neon` lint detects usage of `#[target_feature(enable = "neon")]` on
 /// softfloat aarch64 targets. Enabling this target feature causes LLVM to alter the ABI of
@@ -4578,7 +4583,7 @@ export const RUST_2024_GUARDED_STRING_INCOMPATIBLE_SYNTAX = new Lint("RUST_2024_
 /// and without the `neon` target feature. The target feature should never have been stabilized
 /// on this target due to this issue, but the problem was not known at the time of
 /// stabilization.
-export const AARCH64_SOFTFLOAT_NEON = new Lint("AARCH64_SOFTFLOAT_NEON", Level.Deny, "detects code that could be affected by ABI issues on aarch64 softfloat targets", { future_incompatible: Some(future_release_error(134375, ReportInDeps.Yes)) });
+export const AARCH64_SOFTFLOAT_NEON = new Lint("AARCH64_SOFTFLOAT_NEON", Level.Deny, "detects code that could be affected by ABI issues on aarch64 softfloat targets", { future_incompatible: Some($freeze(future_release_error(134375, ReportInDeps.Yes))) });
 
 /// The `x86_softfloat_sse` lint detects usage of `#[target_feature(enable = "sse")]` or target
 /// features that imply SSE on softfloat x86 and x86-64 targets. Enabling this target feature
@@ -4609,7 +4614,7 @@ export const AARCH64_SOFTFLOAT_NEON = new Lint("AARCH64_SOFTFLOAT_NEON", Level.D
 /// LLVM does not support combining the `soft-float` target feature (which is implicitly enabled
 /// on these targets) with `sse`. This can lead to crashes of the backend. To prevent that,
 /// Rust is turning that combination into an error.
-export const X86_SOFTFLOAT_SSE = new Lint("X86_SOFTFLOAT_SSE", Level.Deny, "detects code that could be affected by LLVM backend issues on x86 softfloat targets", { future_incompatible: Some(future_release_error(117938, ReportInDeps.Yes)) });
+export const X86_SOFTFLOAT_SSE = new Lint("X86_SOFTFLOAT_SSE", Level.Deny, "detects code that could be affected by LLVM backend issues on x86 softfloat targets", { future_incompatible: Some($freeze(future_release_error(117938, ReportInDeps.Yes))) });
 
 /// The `tail_call_track_caller` lint detects usage of `become` attempting to tail call
 /// a function marked with `#[track_caller]`.
@@ -4677,7 +4682,7 @@ export const TAIL_CALL_TRACK_CALLER = new Lint("TAIL_CALL_TRACK_CALLER", Level.W
 ///
 /// Therefore, `repr(C)` enums in Rust require that either all discriminants to fit into a C
 /// `int` or they all fit into an `unsigned int`.
-export const REPR_C_ENUMS_LARGER_THAN_INT = new Lint("REPR_C_ENUMS_LARGER_THAN_INT", Level.Deny, "repr(C) enums with discriminant values that do not fit into a C int", { future_incompatible: Some(future_release_error(124403, ReportInDeps.Yes)) });
+export const REPR_C_ENUMS_LARGER_THAN_INT = new Lint("REPR_C_ENUMS_LARGER_THAN_INT", Level.Deny, "repr(C) enums with discriminant values that do not fit into a C int", { future_incompatible: Some($freeze(future_release_error(124403, ReportInDeps.Yes))) });
 
 /// The `varargs_without_pattern` lint detects when `...` is used as an argument to a
 /// non-foreign function without any pattern being specified.
@@ -4715,7 +4720,7 @@ export const REPR_C_ENUMS_LARGER_THAN_INT = new Lint("REPR_C_ENUMS_LARGER_THAN_I
 /// This is a [future-incompatible] lint to transition this to a hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const VARARGS_WITHOUT_PATTERN = new Lint("VARARGS_WITHOUT_PATTERN", Level.Deny, "detects usage of `...` arguments without a pattern in non-foreign items", { future_incompatible: Some(future_release_error(145544, ReportInDeps.Yes)) });
+export const VARARGS_WITHOUT_PATTERN = new Lint("VARARGS_WITHOUT_PATTERN", Level.Deny, "detects usage of `...` arguments without a pattern in non-foreign items", { future_incompatible: Some($freeze(future_release_error(145544, ReportInDeps.Yes))) });
 
 /// The `deprecated_llvm_intrinsic` lint detects usage of deprecated LLVM intrinsics.
 ///
@@ -4802,7 +4807,7 @@ export const DEPRECATED_LLVM_INTRINSIC = new Lint("DEPRECATED_LLVM_INTRINSIC", L
 ///
 /// [issue #154024]: https://github.com/rust-lang/rust/issues/154024
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const FLOAT_LITERAL_F32_FALLBACK = new Lint("FLOAT_LITERAL_F32_FALLBACK", Level.Warn, "detects unsuffixed floating point literals whose type fallback to `f32`", { future_incompatible: Some(future_release_error(154024, ReportInDeps.No)) });
+export const FLOAT_LITERAL_F32_FALLBACK = new Lint("FLOAT_LITERAL_F32_FALLBACK", Level.Warn, "detects unsuffixed floating point literals whose type fallback to `f32`", { future_incompatible: Some($freeze(future_release_error(154024, ReportInDeps.No))) });
 
 /// The `unsafe_code` lint catches usage of `unsafe` code and other
 /// potentially unsound constructs like `no_mangle`, `export_name`,
@@ -4871,7 +4876,7 @@ export const UNSAFE_CODE = new Lint("UNSAFE_CODE", Level.Allow, "usage of `unsaf
 /// - result.map(|x| x.convert_error())?;
 /// + result.map(|x| x as ErrorType)?;
 /// ```
-export const METHOD_CALL_ON_DIVERGING_INFER_VAR = new Lint("METHOD_CALL_ON_DIVERGING_INFER_VAR", Level.Warn, "detects method calls on a result of never-to-any coercion", { future_incompatible: Some(future_release_error(156047, ReportInDeps.Yes)) });
+export const METHOD_CALL_ON_DIVERGING_INFER_VAR = new Lint("METHOD_CALL_ON_DIVERGING_INFER_VAR", Level.Warn, "detects method calls on a result of never-to-any coercion", { future_incompatible: Some($freeze(future_release_error(156047, ReportInDeps.Yes))) });
 
 /// The `recursion_depth_exceeding_limit` lint detects cases where the compiler does not
 /// correctly track the recursion depth in obligation evaluation.
@@ -4920,7 +4925,7 @@ export const METHOD_CALL_ON_DIVERGING_INFER_VAR = new Lint("METHOD_CALL_ON_DIVER
 /// This is a [future-incompatible] lint to transition this to a hard error in the future.
 ///
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const RECURSION_DEPTH_EXCEEDING_LIMIT = new Lint("RECURSION_DEPTH_EXCEEDING_LIMIT", Level.Warn, "detects trait solving overflow that only happens with the next solver", { future_incompatible: Some(future_release_error(159228, ReportInDeps.No)) });
+export const RECURSION_DEPTH_EXCEEDING_LIMIT = new Lint("RECURSION_DEPTH_EXCEEDING_LIMIT", Level.Warn, "detects trait solving overflow that only happens with the next solver", { future_incompatible: Some($freeze(future_release_error(159228, ReportInDeps.No))) });
 
 /// The `duplicate_tools` lint detects duplicate tools found in crate-level
 /// [`register_tool` attributes] (including `register_attribute_tool` or `register_lint_tool`).
@@ -4982,7 +4987,7 @@ export const ALIGNED_FIELDS_IN_PACKED = new Lint("ALIGNED_FIELDS_IN_PACKED", Lev
 /// Previous versions of Rust accidentally allowed certain imports through unstable modules
 /// because stability information of modules was not correctly accounted for if the imported
 /// item was stable itself.
-export const UNSTABLE_IMPORTS = new Lint("UNSTABLE_IMPORTS", Level.Deny, "lints on accidentally allowed unstable imports", { future_incompatible: Some(future_release_error(163160, ReportInDeps.Yes)) });
+export const UNSTABLE_IMPORTS = new Lint("UNSTABLE_IMPORTS", Level.Deny, "lints on accidentally allowed unstable imports", { future_incompatible: Some($freeze(future_release_error(163160, ReportInDeps.Yes))) });
 
 /// The `unsafe_panic_handlers` lint detects unsafe functions with
 /// the `#[panic_handler]` attribute.
@@ -5014,7 +5019,7 @@ export const UNSTABLE_IMPORTS = new Lint("UNSTABLE_IMPORTS", Level.Deny, "lints 
 /// error in the future. See [issue #163263] for more details.
 ///
 /// [issue #163263]: https://github.com/rust-lang/rust/issues/163263
-export const UNSAFE_PANIC_HANDLERS = new Lint("UNSAFE_PANIC_HANDLERS", Level.Warn, "detects unsafe functions with the `#[panic_handler]` attribute", { future_incompatible: Some(future_release_error(163263, ReportInDeps.No)) });
+export const UNSAFE_PANIC_HANDLERS = new Lint("UNSAFE_PANIC_HANDLERS", Level.Warn, "detects unsafe functions with the `#[panic_handler]` attribute", { future_incompatible: Some($freeze(future_release_error(163263, ReportInDeps.No))) });
 
 /// The `partial_stack_protector` lint detects uses of the `-Z stack-protector`
 /// compile flag to build a program that contains crates that are not protected
@@ -5065,7 +5070,7 @@ export const UNSAFE_PANIC_HANDLERS = new Lint("UNSAFE_PANIC_HANDLERS", Level.War
 /// [issue #154613]: https://github.com/rust-lang/rust/issues/154613
 /// [RFC 3855]: https://github.com/rust-lang/rfcs/blob/master/text/3855-mitigation-enforcement.md
 /// [future-incompatible]: ../index.md#future-incompatible-lints
-export const PARTIAL_STACK_PROTECTOR = new Lint("PARTIAL_STACK_PROTECTOR", Level.Warn, "partial use of stack-protector that was previously accepted and used in practice", { crate_level_only: true, future_incompatible: Some(future_release_error(154613, ReportInDeps.No)) });
+export const PARTIAL_STACK_PROTECTOR = new Lint("PARTIAL_STACK_PROTECTOR", Level.Warn, "partial use of stack-protector that was previously accepted and used in practice", { crate_level_only: true, future_incompatible: Some($freeze(future_release_error(154613, ReportInDeps.No))) });
 
 /// The `unevaluated_default_field_value` lint detects default field values that don't get
 /// evaluated at the definition site because the corresponding struct or enum has type or const
@@ -5119,4 +5124,4 @@ export const UNEVALUATED_DEFAULT_FIELD_VALUE = new Lint("UNEVALUATED_DEFAULT_FIE
 /// defined to run. Using it doesn't have an effect on the size of the produced
 /// binaries except when it defines a `#[used]` static given that we remove all unused
 /// functions and statics at link time already.
-export const NO_LINK_ATTRIBUTES = new Lint("NO_LINK_ATTRIBUTES", Level.Deny, "detects usage of `#[no_link]` on `extern crate` items", { future_incompatible: Some(future_release_error(164032, ReportInDeps.Yes)) });
+export const NO_LINK_ATTRIBUTES = new Lint("NO_LINK_ATTRIBUTES", Level.Deny, "detects usage of `#[no_link]` on `extern crate` items", { future_incompatible: Some($freeze(future_release_error(164032, ReportInDeps.Yes))) });
