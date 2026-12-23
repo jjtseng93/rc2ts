@@ -1524,3 +1524,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 檢查位元組和 SIMD 原生操作
 
 `bun test tests/host-bytes.test.ts tests/host-simd.test.ts --timeout 120000` 涵蓋子切片、無號順序、邊界、無效操作、同名函式與別名。使用相同輸入從兩個方向測試 NaN、無窮大和正負零。實際萬用匯入的測試需要 `../rust/library`，未提供時會標為跳過。一般 UTF-8 字串與 Rust 位元組常值分開解碼，不能在共用字串解碼路徑把非 ASCII 文字轉成位元組截斷。
+
+### 測試關聯型別的多種回傳值
+
+`bun test tests/trait-options.test.ts tests/records-attributes.test.ts --timeout 120000` 會比較兩份同名方法的輸入契約，再從原始列舉位置檢查所有可用變體的標籤。`tests/trait-options-aot.ts` 用不同的屬性、項目與值的 span 記錄事件。對照 27 組輸出，可辨認早退、錯誤的借用來源或多計算一次的備用值。`str` 的解析也涵蓋只提供 `use std::str` 而未載入標準庫原始碼的情況。

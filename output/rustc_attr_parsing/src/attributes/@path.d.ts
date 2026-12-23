@@ -3,9 +3,11 @@ export type { Symbol } from "types/rustc_span";
 export type { ArgParser } from "types/rustc_attr_parsing/parser";
 export type { AllowedTargets } from "../target_checking.AllowedTargets";
 export type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+type Span = import("types/rustc_span/span_encoding").Span;
+type NameValueParser = import("types/rustc_attr_parsing/parser").NameValueParser;
 export type AcceptContext = import("types/rustc_attr_parsing/context").AcceptContext & {
-    readonly attr_span: import("types/rustc_span/span_encoding").Span;
-    expect_name_value(arg: import("types/rustc_attr_parsing/parser").ArgParser, span: import("types/rustc_span/span_encoding").Span, name: import("types/rustc_span/symbol").Symbol | null): import("types/rustc_attr_parsing/parser").NameValueParser | null;
-    expect_string_literal(arg: import("types/rustc_attr_parsing/parser").NameValueParser): import("types/rustc_span/symbol").Symbol | null;
+    readonly attr_span: Span;
+    expect_name_value(arg: ArgParser, span: Span, name: import("types/rustc_span/symbol").Symbol | null): NameValueParser | null;
+    expect_string_literal(arg: NameValueParser): import("types/rustc_span/symbol").Symbol | null;
 };
 export type Option<T> = T | null;

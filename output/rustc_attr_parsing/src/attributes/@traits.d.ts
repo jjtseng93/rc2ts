@@ -4,29 +4,34 @@ export type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
 export type { AttributeSafety } from "./mod.traits";
 export type { ArgParser } from "types/rustc_attr_parsing/parser";
 export type { AllowedTargets } from "../target_checking.AllowedTargets";
+type OwnedPathParser = import("types/rustc_attr_parsing/parser").OwnedPathParser & {
+    word_sym(): import("types/rustc_span/symbol").Symbol | null;
+    span(): import("types/rustc_span/span_encoding").Span;
+};
+type MetaItemParser = import("types/rustc_attr_parsing/parser").MetaItemParser & {
+    args(): ArgParser;
+    path(): OwnedPathParser;
+    span(): import("types/rustc_span/span_encoding").Span;
+};
+type MetaItemOrLitParser = import("types/rustc_attr_parsing/parser").MetaItemOrLitParser & {
+    meta_item(): MetaItemParser | null;
+    span(): import("types/rustc_span/span_encoding").Span;
+};
+type MetaItemListParser = import("types/rustc_attr_parsing/parser").MetaItemListParser & {
+    readonly span: import("types/rustc_span/span_encoding").Span;
+    is_empty(): boolean;
+    mixed(): Iterable<MetaItemOrLitParser>;
+};
+type AttrErrorGuaranteed = import("types/rustc_attr_ir/diagnostic").AttrErrorGuaranteed;
 export type AcceptContext = import("types/rustc_attr_parsing/context").AcceptContext & {
     readonly attr_span: import("types/rustc_span/span_encoding").Span;
-    expect_list(args: import("types/rustc_attr_parsing/parser").ArgParser, span: import("types/rustc_span/span_encoding").Span): import("types/rustc_attr_parsing/parser").MetaItemListParser & {
-        readonly span: import("types/rustc_span/span_encoding").Span;
-        is_empty(): boolean;
-        mixed(): Iterable<import("types/rustc_attr_parsing/parser").MetaItemOrLitParser & {
-            meta_item(): import("types/rustc_attr_parsing/parser").MetaItemParser & {
-                args(): import("types/rustc_attr_parsing/parser").ArgParser;
-                path(): import("types/rustc_attr_parsing/parser").OwnedPathParser & {
-                    word_sym(): import("types/rustc_span/symbol").Symbol | null;
-                    span(): import("types/rustc_span/span_encoding").Span;
-                };
-                span(): import("types/rustc_span/span_encoding").Span;
-            } | null;
-            span(): import("types/rustc_span/span_encoding").Span;
-        }>;
-    } | null;
+    expect_list(args: ArgParser, span: import("types/rustc_span/span_encoding").Span): MetaItemListParser | null;
     adcx(): import("rustc_attr_parsing::context::AttributeDiagnosticContext").AttributeDiagnosticContext & {
-        expected_at_least_one_argument(span: import("types/rustc_span/span_encoding").Span): import("types/rustc_attr_ir/diagnostic").AttrErrorGuaranteed;
-        expected_not_literal(span: import("types/rustc_span/span_encoding").Span): import("types/rustc_attr_ir/diagnostic").AttrErrorGuaranteed;
-        expected_specific_argument(span: import("types/rustc_span/span_encoding").Span, possibilities: ReadonlyArray<import("types/rustc_span/symbol").Symbol>): import("types/rustc_attr_ir/diagnostic").AttrErrorGuaranteed;
-        duplicate_key(span: import("types/rustc_span/span_encoding").Span, key: import("types/rustc_span/symbol").Symbol): import("types/rustc_attr_ir/diagnostic").AttrErrorGuaranteed;
+        expected_at_least_one_argument(span: import("types/rustc_span/span_encoding").Span): AttrErrorGuaranteed;
+        expected_not_literal(span: import("types/rustc_span/span_encoding").Span): AttrErrorGuaranteed;
+        expected_specific_argument(span: import("types/rustc_span/span_encoding").Span, possibilities: ReadonlyArray<import("types/rustc_span/symbol").Symbol>): AttrErrorGuaranteed;
+        duplicate_key(span: import("types/rustc_span/span_encoding").Span, key: import("types/rustc_span/symbol").Symbol): AttrErrorGuaranteed;
     };
-    expect_no_args(arg: import("types/rustc_attr_parsing/parser").ArgParser): void | null;
+    expect_no_args(arg: ArgParser): void | null;
 };
 export type Option<T> = T | null;

@@ -121,3 +121,12 @@ export function parameter(row:Row){
   if(!identifierToken(row[start])||row[start+1]!==":"||row.length<start+3)return;
   return {name:row[start],mutable:!!start,type:row.slice(start+2)};
 }
+
+// Skip balanced token trees while looking for a delimiter at the current level.
+export function outside(row:Row,stop:string,start=0){
+  for(let i=start;i<row.length;){
+    if(row[i]===stop)return i;
+    i=["(","[","{"].includes(row[i])?groupEnd(row,i):i+1;
+  }
+  return row.length;
+}

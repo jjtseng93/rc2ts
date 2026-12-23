@@ -135,6 +135,8 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
   if(row[0]==="&"){
     let i=1;
     if(row[i]==="'"){inputType(scope,row.slice(i,i+2),vars);i+=2;}
+    if(row[i]==="str"&&i+1===row.length&&scope.primitive("str")&&!vars.types.has("str"))
+      return {...ty("str"),borrow:"shared"};
     if(row[i]==="["&&i+2<row.length&&groupEnd(row,i)===row.length)
       return {...ty("[]",[inputType(scope,row.slice(i+1,-1),vars)]),borrow:"shared"};
     const mut=row[i]==="mut",t=inputType(scope,row.slice(i+Number(mut)),vars);
@@ -167,6 +169,7 @@ export function inputType(scope:RecordScope,row:Row,vars:Vars):Type{
   if(g.end!==row.length||vars.types.has(path[0]))throw SyntaxError("unsupported input type "+row.join(" "));
   if(row.length===1&&row[0]==="String"&&scope.prelude("String"))return ty("string");
   if(path.join("::")==="Vec"&&args.length===1&&scope.prelude("Vec")&&!vars.types.has("Vec"))return ty("Vec<>",args);
+  if(path.join("::")==="Result"&&args.length===2&&scope.prelude("Result"))return ty("Result",args);
   if(path.join("::")==="Option"&&args.length===1&&scope.prelude("Option"))return ty("Option",args);
   const b=symbol(scope,path),params=b.indexType?[]:formals(b).params;
   if(b.kind==="trait"||args.length>params.length)

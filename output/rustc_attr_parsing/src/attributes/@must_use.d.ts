@@ -2,18 +2,22 @@
 export type { Symbol } from "types/rustc_span";
 export type { AllowedTargets } from "../target_checking.AllowedTargets";
 export type { AttributeTemplate } from "rustc_attr_parsing::AttributeTemplate";
+type Span = import("types/rustc_span/span_encoding").Span;
+type NameValueParser = import("types/rustc_attr_parsing/parser").NameValueParser;
+type AttrErrorGuaranteed = import("types/rustc_attr_ir/diagnostic").AttrErrorGuaranteed;
 export type AcceptContext = import("types/rustc_attr_parsing/context").AcceptContext & {
-    readonly attr_span: import("types/rustc_span/span_encoding").Span;
-    expect_string_literal(arg: import("types/rustc_attr_parsing/parser").NameValueParser): import("types/rustc_span/symbol").Symbol | null;
+    readonly attr_span: Span;
+    expect_string_literal(arg: NameValueParser): import("types/rustc_span/symbol").Symbol | null;
     adcx(): import("rustc_attr_parsing::context::AttributeDiagnosticContext").AttributeDiagnosticContext & {
-        expected_nv_or_no_args(span: import("types/rustc_span/span_encoding").Span): import("types/rustc_attr_ir/diagnostic").AttrErrorGuaranteed;
+        expected_nv_or_no_args(span: Span): AttrErrorGuaranteed;
     };
+};
+type MetaItemListParser = import("types/rustc_attr_parsing/parser").MetaItemListParser & {
+    readonly span: Span;
 };
 export type ArgParser = import("types/rustc_attr_parsing/parser").ArgParser & (
     | { readonly tag: "NoArgs" }
-    | { readonly tag: "List"; readonly v0: import("types/rustc_attr_parsing/parser").MetaItemListParser & {
-        readonly span: import("types/rustc_span/span_encoding").Span;
-    } }
-    | { readonly tag: "NameValue"; readonly v0: import("types/rustc_attr_parsing/parser").NameValueParser }
+    | { readonly tag: "List"; readonly v0: MetaItemListParser }
+    | { readonly tag: "NameValue"; readonly v0: NameValueParser }
 );
 export type Option<T> = T | null;

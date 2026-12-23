@@ -180,3 +180,12 @@ export {f32,f64,box,type Expr} from "./host-floats";
 export {Atomic,Word,NonZero,black_box,assert_eq,transmute,SeqCst,type $const,
   AtomicI8,AtomicI16,AtomicI32,AtomicI64,AtomicIsize,AtomicU8,AtomicU16,AtomicU32,AtomicU64,AtomicUsize,
   i8,i16,i32,i64,i128,isize,u8,u16,u32,u64,u128,usize} from "./host-words";
+
+// Arguments are evaluated before unwrap_or. and_then calls the closure
+// only for Some and preserves null for None.
+export function unwrap_or<T>(value:T|null,fallback:T):T{
+  return value===null?fallback:value;
+}
+export function and_then<T,U>(value:T|null,next:(value:T)=>U|null):U|null{
+  return value===null?null:next(value);
+}

@@ -41,7 +41,17 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
         if(r.length!==1)return false;
         if(r[0]==="bool")return owner.primitive(r[0]);
         const t=owner.find(r);
-        return !!t&&(!!t.symbolType||t.name===payload.name&&t.owner===payload.owner);
+        if(!t)return false;
+        if(t.symbolType||t.name===payload.name&&t.owner===payload.owner)return true;
+        if(!t.owner.local||t.name!==r[0])return false;
+        const item=t.owner.source().items.get(t.name);
+        if(!item||item.vis!=="pub")return false;
+        if(t.kind==="enum"&&t.owner===owner&&t.name!==name){
+          const {row,start}=item;
+          return row[start+2]==="{"&&parts(row.slice(start+3,-1)).every(s=>s.length===1);
+        }
+        return t.kind==="struct"&&t.owner!==owner&&item.row[item.start+2]==="{"&&
+          t.owner.prelude("Clone")&&item.attrs.some(a=>a[0]==="derive"&&parts(a.slice(2,-1)).some(s=>s.join("")==="Clone"));
       };
       const args=parts(rest.slice(1,-1));
       if(!args.length||args.length>2||args.some(field=>rest[0]==="("? !accepts(field):

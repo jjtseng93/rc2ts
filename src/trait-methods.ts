@@ -1,7 +1,7 @@
 // Associated functions returning Option<Enum>. Parameter and output
 // identity is determined twice, in the trait and then in the impl. A
 // borrowed method call is an input contract, never an invented stub.
-import {parts,type Row} from "./item-syntax";
+import {outside,parts,type Row} from "./item-syntax";
 import {pathAt,typeName,memberName} from "./record-fields";
 import {declaration} from "./record-index";
 import {recordInitializer} from "./record-syntax";
@@ -14,6 +14,9 @@ import type {Implementation} from "./trait-constants";
 import type {Values} from "./trait-values";
 
 import {borrowedMatch,type Value} from "./trait-match";
+import {clonedTupleField,displayAlias} from "./input-alias";
+import {optionBind} from "./trait-option";
+import {importedStatic} from "./trait-static";
 import {methodStatements} from "./trait-control";
 
 export function traitMethod(v:Values,plan:Implementation,key:string){
@@ -46,13 +49,37 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     if(locals.has(name)||!scope.prelude(name))throw SyntaxError("shadowed option constructor "+name);
   }
   function value(row:Row):Value{
+    const at=outside(row,"!=");
+    if(at<row.length){
+      const left=value(row.slice(0,at)),right=value(row.slice(at+1));
+      if(!left.type.binding?.symbolType||left.type.borrow||!equal(left.type,right.type))
+        throw SyntaxError("expected comparable symbols");
+      return {text:left.text+" !== "+right.text,type:ty("bool")};
+    }
+    if(row[1]==="("&&locals.get(row[0])?.name==="$closure"&&groupEnd(row,1)===row.length){
+      const closure=local(row[0]),args=parts(row.slice(2,-1),true).map(value);
+      if(args.length!==1||!equal(args[0].type,closure.type.args[0]))
+        throw SyntaxError("incompatible closure argument");
+      return {text:closure.text+"("+args[0].text+")",type:closure.type.args[1]};
+    }
     if(row.length===1&&row[0]==="None"){
       builtin("None");
       return {text:"null",type:ty("$None")};
     }
     if(row.length===1&&["true","false"].includes(row[0])&&scope.primitive("bool"))
       return {text:row[0],type:ty("bool")};
-    if(row.length===1)return local(row[0]);
+    if(row.length===1){
+      if(!locals.has(row[0])&&scope.find(row)?.kind==="static")
+        return importedStatic(v,row[0]);
+      return local(row[0]);
+    }
+    if(row[0]==="Some"&&row[1]==="("&&groupEnd(row,1)===row.length){
+      builtin(row[0]);
+      const arg=value(row.slice(2,-1));
+      if(arg.type.name==="Option"||arg.type.name==="$None"||!arg.type.binding&&arg.type.name!=="string")
+        throw SyntaxError("unsupported optional argument");
+      return {text:arg.text,type:ty("Option",[arg.type])};
+    }
     if(row[0]==="&"&&row[1]==="["&&groupEnd(row,1)===row.length){
       const args=parts(row.slice(2,-1),true).map(value);
       if(!args.length||!args[0].type.binding?.symbolType||!args.every(x=>equal(x.type,args[0].type)))
@@ -85,19 +112,53 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     let i=1;
     while(row[i]==="."&&row[i+2]==="("&&groupEnd(row,i+2)<row.length)i=groupEnd(row,i+2);
     if(row[i]!=="."||i+1>=row.length)throw SyntaxError("expected member access");
-    const base=value(row.slice(0,i)),name=memberName(row[i+1]),text=base.text+"."+name;
+    const base=value(row.slice(0,i)),b=base.type.binding;
+    if(row[i+1]==="0"&&b&&row.slice(i+2).join("")===".clone()"){
+      const t=clonedTupleField(scope,base.type);
+      if(!t)throw SyntaxError("unverified tuple field clone");
+      v.inputs.cloneField(b,t);
+      return {text:base.text+"._0.clone()",type:t};
+    }
+    const name=memberName(row[i+1]),text=base.text+"."+name;
     if(row.length===i+2){
       const field=readField(scope,base.type,name,vars);
       v.inputs.field(field);
       return {text,type:field.actual};
     }
     if(row[i+2]!=="("||groupEnd(row,i+2)!==row.length)throw SyntaxError("expected method arguments");
+    if(base.type.name==="Option"&&!base.type.binding&&!base.type.borrow&&name==="and_then")
+      return optionBind(ctx,base,row.slice(i+3,-1));
     const inputs=parts(row.slice(i+3,-1),true).map(value);
+    if(base.type.name==="str"&&!base.type.binding&&base.type.borrow==="shared"&&!inputs.length&&
+       (name==="trim"||name==="is_empty")){
+      if(locals.has("str")||v.imports.has("str")||!scope.primitive("str"))
+        throw SyntaxError("shadowed string operation");
+      v.host.add("str");
+      return {text:"str."+name+"("+base.text+")",type:name==="trim"?base.type:ty("bool")};
+    }
+    if(base.type.name==="Option"&&!base.type.binding&&!base.type.borrow&&name==="unwrap_or"){
+      const [t]=base.type.args;
+      if(locals.has(name)||v.imports.has(name)||inputs.length!==1||!equal(t,inputs[0].type))
+        throw SyntaxError("invalid optional default");
+      v.host.add(name);
+      return {type:t,text:name+"("+base.text+", "+inputs[0].text+")"};
+    }
+    if(name==="to_string"&&b?.kind==="type"&&!inputs.length&&displayAlias(scope,base.type)){
+      v.inputs.display(b);
+      return {text:text+"()",type:ty("string")};
+    }
     const op=lookupOperation(scope,base.type,name,vars,inputs.map(x=>x.type),v.inputs.view);
+    for(const [i,arg] of inputs.entries()){
+      if(arg.type.name==="$inferred"&&!arg.type.binding&&op.args[i]?.binding)
+        Object.assign(arg.type,op.args[i]);
+    }
     if(op.fn.receiver==="mut"&&base.type.borrow!=="mut"&&!(i>1&&!base.type.borrow)||op.fn.receiver==="value"||
        op.args.some((t,i)=>!equal(t,inputs[i].type)&&!(t.name==="Option"&&!t.binding&&inputs[i].type.name==="$None")))
       throw SyntaxError("incompatible call to "+name);
-    v.inputs.operation(op);
+    if(base.type.binding?.symbolType&&name==="as_str"&&!inputs.length&&op.fn.receiver==="shared"&&
+       !op.result.binding&&op.result.name==="str"&&op.result.borrow==="shared")
+      return {text:base.text,type:op.result};
+    v.inputs.operation(op,true);
     return {text:text+"("+inputs.map(x=>x.text).join(", ")+")",type:op.result};
   }
   function tail(row:Row):string{
@@ -132,7 +193,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
         const key=typeName(f.key);
         if(locals.has(key))throw SyntaxError("shadowed result field "+key);
         if(f.value[0]==="match"){
-          const t=borrowedMatch(v,f.value,key,locals,aliases,value,builtin,lines);
+          const t=borrowedMatch(ctx,f.value,key,lines);
           if(!equal(t,c.args[i]))throw SyntaxError("unexpected match field "+key);
         }else{
           lines.push("const "+key+" = "+checked(f.value,i)+";");
@@ -148,7 +209,8 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     return ctor+"("+args.map(checked).join(", ")+")";
   }
   const body=fn.body,lines:string[]=[];
-  const i=methodStatements({v,locals,aliases,cells,value,builtin},body,lines);
+  const ctx={v,locals,aliases,cells,value,builtin};
+  const i=methodStatements(ctx,body,lines);
   const resultText=tail(body.slice(i));
   lines.push("return "+resultText+";");
   v.optional=true;

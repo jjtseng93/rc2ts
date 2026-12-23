@@ -1,6 +1,7 @@
 // Specialize a method whose concrete borrowed argument is constrained
 // by a trait, including a lifetime-dependent associated result. Both
 // sides are resolved in their original scopes before emitting a call.
+import {groupEnd} from "./rust";
 import {parts,parametersAt} from "./item-syntax";
 import {pathAt,recordFields,typeName} from "./record-fields";
 import type {RecordBinding,RecordScope} from "./record-index";
@@ -58,6 +59,16 @@ export function projectedInput(scope:RecordScope,fn:Method,vars:Vars,values:Type
     ![";","whereSelf:"+t.params[0].join("")+";"].includes(header.slice(t.end).join(""))||
     slot[s.end]!=="="||slot.at(-1)!==";")throw SyntaxError("invalid associated result");
   const value=slot.slice(s.end+1,-1);
+  if(value[0]==="("&&groupEnd(value,0)===value.length){
+    const pair=parts(value.slice(1,-1));
+    const borrow="&"+s.params[0].join("");
+    if(pair.length!==2||pair[0].length!==1||pair[1].slice(0,3).join("")!==borrow)
+      throw SyntaxError("expected a value and a borrowed projection");
+    const fields=pair.map(row=>inputType(implementation.scope,row,parameters(s.params)));
+    if(fields.some(t=>!t.binding||t.args.length)||fields[0].borrow||fields[1].borrow!=="shared")
+      throw SyntaxError("invalid associated tuple");
+    return {args,result:ty("Option",[ty("(,)",fields)])};
+  }
   if(value.slice(0,3).join("")!=="&"+s.params[0].join(""))
     throw SyntaxError("return reference does not borrow the input");
   const result=inputType(implementation.scope,value,parameters(s.params));

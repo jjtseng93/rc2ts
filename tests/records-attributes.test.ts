@@ -34,19 +34,26 @@ test("constructor tags use original declaration indices across skipped variants"
   const span={} as Span;
   const actual=variants("rustc_attr_ir/src/data_structures.rs","AttributeKind");
   const selected:string[]=[];
+  const enums=new Set(["InstructionSetAttr","InstrumentFnAttr","CoverageAttrKind","RustcAbiAttrKind",
+    "UsedBy","Linkage","WindowsSubsystemKind","RustcAssertVarianceKind"]);
+  const records=new Set(["Align","Path","Ident","DefaultBodyStability","PartialConstStability","Stability","Span"]);
+  function supported(name:string){
+    const inner=name.replace(/^Option<(\w+)>$/,"$1");
+    return enums.has(inner)||records.has(inner)||inner==="Symbol"||inner==="bool";
+  }
   for(const [index,entry] of actual.entries()){
     const named=entry[1]==="{",key=entry[0];
     const payload=parts(entry.slice(2,-1));
     const names=payload.map(f=>f.slice(named?2:0).join(""));
     if(entry.length!==1&&(!["(","{"].includes(entry[1])||!names.length||names.length>2||
-       names.some(n=>!["Span","Symbol","bool","Option<Symbol>","Option<Span>","Option<bool>"].includes(n))))continue;
+       !names.every(supported)))continue;
     selected.push(key);
     const value=AttributeKind[key as keyof typeof AttributeKind];
     if(!names.length){
       expect<unknown>(value).toBe(index);
       continue;
     }
-    const args=names.map(n=>n==="Span"?span:n==="Symbol"?"參數🍊":n==="bool"?true:null);
+    const args=names.map(n=>n==="Span"?span:n==="Symbol"?"參數🍊":n==="bool"?true:enums.has(n)?0:records.has(n)?{}:null);
     const values=named?[Object.fromEntries(payload.map((r,i)=>[r[0],args[i]]))]:args;
     expect(typeof value,key).toBe("function");
     const record=Reflect.apply(value as Function,undefined,values) as {tag:number;v0:unknown;v1?:unknown};

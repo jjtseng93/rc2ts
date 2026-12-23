@@ -1,17 +1,11 @@
 // Keep balanced Rust statements in source order. A block in a pattern,
 // a match arm or a call argument does not end the enclosing statement.
-import {parts,type Row} from "./item-syntax";
+import {outside,parts,type Row} from "./item-syntax";
 import {MethodSyntax} from "./method-syntax";
 import {memberName,pathAt} from "./record-fields";
 import {groupEnd} from "./rust";
 
-export function outside(row:Row,stop:string,start=0){
-  for(let i=start;i<row.length;){
-    if(row[i]===stop)return i;
-    i=["(","[","{"].includes(row[i])?groupEnd(row,i):i+1;
-  }
-  return row.length;
-}
+export {outside} from "./item-syntax";
 
 type Statement={kind:string;head:Row;block?:Row;otherwise?:Row;at:number;tail:boolean};
 export function* statements(row:Row):Generator<Statement>{

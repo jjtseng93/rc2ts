@@ -11,12 +11,13 @@ import {typeName,variants} from "./record-fields";
 import {shape} from "./record-repetitions";
 import {indent} from "./record-code";
 
-type Item={b:RecordBinding;fields:Map<string,Type>;ops:Map<string,InputOperation>;
+type Item={cloneField?:Type;display?:boolean;overloads?:InputOperation[];b:RecordBinding;fields:Map<string,Type>;ops:Map<string,InputOperation>;
   associated:Set<string>;variants?:Map<string,Map<string,Type>>;constraints?:string[];view?:RecordBinding};
 type Use=(b:RecordBinding)=>string;
 export function supplied(t:Type,use:Use):string{
   if(t.binding)return use(t.binding)+types(t.args.map(a=>supplied(a,use)));
   if(t.name==="()")return "void";
+  if(t.name==="str"&&t.borrow==="shared")return "string";
   if(t.name==="bool")return "boolean";
   if(t.name==="$_")return "'_'";
   if(t.name==="$static")return "'static'";
@@ -24,6 +25,8 @@ export function supplied(t:Type,use:Use):string{
   if(t.name==="[]")return "ReadonlyArray<"+supplied(t.args[0],use)+">";
   if(t.name==="Vec<>")return "Array<"+supplied(t.args[0],use)+">";
   if(t.name==="impl Iterator")return "Iterable<"+supplied(t.args[0],use)+">";
+  if(t.name==="Result")return 'import("@rc2ts/compat").Result<'+t.args.map(a=>supplied(a,use)).join(", ")+">";
+  if(t.name==="(,)")return "{ "+t.args.map((a,i)=>"_"+i+": "+supplied(a,use)).join(", ")+" }";
   if(t.name==="Option")return supplied(t.args[0],use)+" | null";
   const [key,item]=t.name.split("::");
   if(item)return key+'["'+item+'"]';
@@ -117,15 +120,36 @@ export class InputContracts{
     this.item(slice);
     this.item(vector).view=slice;
   };
-  operation(op:InputOperation){
-    const ops=this.item(op.b).ops,old=ops.get(op.fn.name);
-    if(old&&(old.params.join()!==op.params.join()||old.formal.length!==op.formal.length||
-       old.formal.some((p,i)=>!equal(p.type,op.formal[i].type))||!equal(old.returns,op.returns)))
-      throw SyntaxError("incompatible method projections for "+op.fn.name);
-    ops.set(op.fn.name,op);
+  operation(op:InputOperation,specialized=false){
+    const item=this.item(op.b),ops=item.ops,old=ops.get(op.fn.name);
+    const same=(other:InputOperation)=>other.params.join()===op.params.join()&&other.formal.length===op.formal.length&&
+      other.formal.every((p,i)=>equal(p.type,op.formal[i].type));
+    if(old&&!same(old)){
+      // One generic operation can project different associated outputs
+      // for different concrete inputs. Only the input view uses overloads.
+      if(!specialized||!op.fn.generics.length||op.params.length||old.params.length||
+         old.fn.decl.row.join(" ")!==op.fn.decl.row.join(" "))
+        throw SyntaxError("incompatible method projections for "+op.fn.name);
+      const alternatives=item.overloads??=[];
+      const previous=alternatives.find(x=>x.fn.name===op.fn.name&&same(x));
+      if(previous&&!equal(previous.returns,op.returns))throw SyntaxError("ambiguous result "+op.fn.name);
+      if(!previous)alternatives.push(op);
+    }else{
+      if(old&&!equal(old.returns,op.returns))throw SyntaxError("incompatible method projections for "+op.fn.name);
+      ops.set(op.fn.name,op);
+    }
     const vars=op.b.kind==="trait"?parameters(formals(op.b).params):recordVars(op.b).vars;
     for(const p of op.formal)this.observe(p.type,vars);
     this.observe(op.returns,vars);
+  }
+  hasRefinement(b:RecordBinding){
+    return this.items.has(id(b));
+  }
+  display(b:RecordBinding){
+    this.item(b).display=true;
+  }
+  cloneField(b:RecordBinding,field:Type){
+    this.item(b).cloneField=field;
   }
   generics(env:Vars,use:Use){
     return types([...env.types.keys()].map(key=>key+constraints(env,key,use)));
@@ -200,7 +224,7 @@ export class InputContracts{
   }
   // Intersect a nominal type import with exactly the operations and
   // reads checked for this caller. Elided receiver lifetimes stay local.
-  refinement(b:RecordBinding,use:(b:RecordBinding,args?:Type[])=>string,seen=new Set<string>(),regions:Type[]=[]):string{
+  refinement(b:RecordBinding,use:(b:RecordBinding,args?:Type[])=>string,seen=new Set<string>(),regions:Type[]=[],local?:(b:RecordBinding)=>string|undefined):string{
     const item=this.items.get(id(b));
     if(!item)return "";
     const lines:string[]=[];
@@ -209,20 +233,29 @@ export class InputContracts{
     const actual=new Map<string,Type>();
     if(regions.length)for(const [i,p] of formals(b).params.entries())actual.set(region(p),regions[i]);
     const type=(t:Type):string=>{
+      if(!t.binding&&t.name==="Result")return 'import("@rc2ts/compat").Result<'+t.args.map(type).join(", ")+">";
+      if(!t.binding&&t.name==="(,)")return "{ "+t.args.map((a,i)=>"_"+i+": "+type(a)).join(", ")+" }";
       if(!t.binding&&t.name==="Option")return type(t.args[0])+" | null";
       if(!t.binding&&t.name==="[]")return "ReadonlyArray<"+type(t.args[0])+">";
       if(!t.binding&&t.name==="Vec<>")return "Array<"+type(t.args[0])+">";
       if(!t.binding&&t.name==="impl Iterator")return "Iterable<"+type(t.args[0])+">";
       if(t.binding&&t.args.every(a=>a.name.startsWith("$"))){
         const args=t.args.map(a=>actual.get(a.name)??a);
-        return use(t.binding,args)+this.refinement(t.binding,use,new Set([...seen,key]),args);
+        const alias=!args.length&&local?.(t.binding);
+        return alias||use(t.binding,args)+this.refinement(t.binding,use,new Set([...seen,key]),args,local);
       }
       if(t.name.startsWith("$")||!t.binding&&t.name.includes("::"))
         throw SyntaxError("unresolved lifetime or associated input");
       return supplied(t,use);
     };
+    if(item.display)lines.push("to_string(): string;");
+    if(item.cloneField){
+      const inner=type(item.cloneField);
+      lines.push("readonly _0: "+inner+" & { clone(): "+inner+" };");
+    }
     for(const [key,t] of item.fields)lines.push("readonly "+key+": "+type(t)+";");
-    for(const [key,op] of item.ops){
+    for(const op of [...item.ops.values(),...item.overloads??[]]){
+      const key=op.fn.name;
       if(op.params.length||op.args.length!==op.formal.length)
         throw SyntaxError("unresolved input operation "+key);
       const args=op.formal.map(p=>p.name+": "+type(p.type));

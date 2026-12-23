@@ -3322,6 +3322,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       },
       primitive(id){
         const item=lookup(scope,id,new Set());
+        // An import of the standard str module still leaves the primitive
+        // available in type position when indexing without library sources.
+        if(id==="str"&&item?.def.external&&["std::str","core::str"].includes(item.def.external.join("::")))
+          return true;
         return item?!!item.def.module:!scope.uses.some(u=>!u.glob&&u.local===id);
       },
       accessible(owner,vis){return visible({via:originals.get(owner)!,vis},scope);},

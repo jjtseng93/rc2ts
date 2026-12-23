@@ -6,20 +6,22 @@ import {pathAt,typeName} from "./record-fields";
 import {groupEnd} from "./rust";
 import {equal,ty,type Type} from "./receiver-types";
 import {inputType,parameters} from "./input-shapes";
+import {optionDiscriminant} from "./trait-option";
+import {copied} from "./input-traits";
 import type {Values} from "./trait-values";
 import {borrowedMatch,type Value} from "./trait-match";
 
-type Context={
+export type Context={
   v:Values;locals:Map<string,Type>;aliases:Map<string,string>;cells:Set<string>;
   value:(row:Row)=>Value;builtin:(key:string)=>void;
 };
-function before(body:Row,start:number,stop:string){
+function before(body:Row,start:number,stop:string,optional=false){
   let i=start;
   while(i<body.length&&body[i]!==stop)i=["(","[","{"].includes(body[i])?groupEnd(body,i):i+1;
-  if(i===body.length)throw SyntaxError("missing "+stop+" in block");
+  if(i===body.length&&!optional)throw SyntaxError("missing "+stop+" in block");
   return i;
 }
-function scope<T>(ctx:Context,run:()=>T){
+export function scope<T>(ctx:Context,run:()=>T){
   const {locals,aliases,cells}=ctx;
   const names=new Map(locals),old=new Map(aliases),refs=new Set(cells);
   const out=run();
@@ -29,7 +31,7 @@ function scope<T>(ctx:Context,run:()=>T){
   for(const k of refs)cells.add(k);
   return out;
 }
-function bind(ctx:Context,name:string,type:Type,target=name){
+export function bind(ctx:Context,name:string,type:Type,target=name){
   if(name==="_"||ctx.cells.has(name)||target===name&&ctx.locals.has(name))
     throw SyntaxError("shadowed method binding "+name);
   ctx.locals.set(name,type);
@@ -47,10 +49,9 @@ function exit(r:Row,ctx:Context,loop:boolean){
     ctx.builtin("None");
   }
   const end=r.length-(skip?2:3),lines:Row=[];
-  for(let i=0;i<end;){
-    const at=before(r,i,";");
-    lines.push(effect(r.slice(i,at),ctx));i=at+1;
-  }
+  scope(ctx,()=>{
+    if(methodStatements(ctx,r.slice(0,end),lines,loop)!==end)throw SyntaxError("unsupported diverging block");
+  });
   lines.push(skip?"continue;":"return null;");
   return indent(lines.join("\n"));
 }
@@ -135,14 +136,46 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
       }
       i=end;continue;
     }
-    if(body[i]!=="let")break;
+    if(body[i]!=="let"){
+      if(![".","("].includes(body[i+1]))break;
+      const end=before(body,i,";",true);
+      if(end===body.length)break;
+      lines.push(effect(body.slice(i,end),ctx));
+      i=end+1;continue;
+    }
     const end=before(body,i+1,";"),raw=body.slice(i+1,end);
     i=end+1;
     if(raw[0]==="("){
-      lines.push(...tupleMatch(raw,ctx,loop));continue;
+      const end=groupEnd(raw,0);
+      if(raw[end]==="="&&raw.at(-1)==="?"){
+        const names=parts(raw.slice(1,end-1)),source=value(raw.slice(end+1,-1));
+        const t=source.type;
+        if(t.name!=="Option"||t.binding||t.borrow||t.args[0]?.name!=="(,)"||names.length!==2||
+           names.some(n=>n.length!==1||locals.has(n[0])||n[0]==="_"))throw SyntaxError("expected optional pair");
+        const [first,second]=names.map(n=>typeName(n[0])),temp="$"+first;
+        bind(ctx,first,t.args[0].args[0]);
+        bind(ctx,second,t.args[0].args[1]);
+        lines.push("let "+temp+" = "+source.text+";","if ("+temp+" === null) return null;",
+          "let { _0: "+first+", _1: "+second+" } = "+temp+";");
+      }else lines.push(...tupleMatch(raw,ctx,loop));
+      continue;
     }
     if(raw[0]==="mut"){
       const name=typeName(raw[1]);
+      if(raw.slice(2,4).join("")==="=|"&&raw[5]==="|"){
+        const arg=typeName(raw[4]);
+        if(arg===name||locals.has(arg)||locals.has(name))throw SyntaxError("duplicate closure binding");
+        const input=ty("$inferred");
+        const result=scope(ctx,()=>{
+          bind(ctx,arg,input);
+          return value(raw.slice(6));
+        });
+        if(!input.binding||input.args.length||input.borrow||!result.text.endsWith(")"))
+          throw SyntaxError("closure parameter requires an input type");
+        bind(ctx,name,ty("$closure",[input,result.type]));
+        lines.push("let "+name+" = ("+arg+": "+v.use(input.binding)+") => "+result.text+";");
+        continue;
+      }
       if(raw.length!==4||raw[2]!=="="||!["true","false"].includes(raw[3])||!v.ctx.scope.primitive("bool"))
         throw SyntaxError("unsupported mutable initializer");
       bind(ctx,name,ty("bool"));
@@ -153,11 +186,14 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
     if(raw[0]==="_"&&raw[1]==="="){
       lines.push(effect(raw.slice(2),ctx));continue;
     }
+    if(raw[1]===":"&&raw[4]==="match"){
+      optionDiscriminant(ctx,raw,lines);continue;
+    }
     const unwrap=raw[0]==="Some"&&raw[1]==="(";
     const name=typeName(raw[unwrap?2:0]),id=locals.has(name)?"$"+name:name;
     if(raw[unwrap?4:1]!=="="||aliases.has(name))throw SyntaxError("unexpected method binding");
     if(!unwrap&&raw[2]==="match"){
-      borrowedMatch(v,raw.slice(2),name,locals,aliases,value,builtin,lines);
+      borrowedMatch(ctx,raw.slice(2),name,lines);
       continue;
     }
     const attempt=!unwrap&&raw.at(-1)==="?",stop=unwrap?before(raw,5,"else"):raw.length-Number(attempt);
@@ -175,7 +211,12 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
       lines.push("let "+id+" = "+init.text+";","if ("+id+" === null) "+guard);
       bind(ctx,name,t.args[0],id);
     }else{
-      if(t.name==="$None"||!t.binding||!t.borrow)throw SyntaxError("expected borrowed initializer");
+      if(!t.binding&&t.name==="Option"&&!t.borrow&&t.args[0].name==="string"){
+        lines.push("let "+id+" = "+init.text+";");
+        bind(ctx,name,t,id);
+        continue;
+      }
+      if(!t.binding||!t.borrow&&!copied(t))throw SyntaxError("expected borrowed or copy initializer");
       lines.push("let "+id+" = "+init.text+";");
       bind(ctx,name,t,id);
     }

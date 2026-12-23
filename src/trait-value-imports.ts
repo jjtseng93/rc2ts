@@ -1,10 +1,10 @@
 import type {InputContracts} from "./input-contracts";
 import {basename} from "node:path";
-import type {RecordIndex,RecordScope} from "./record-index";
+import type {RecordBinding,RecordIndex,RecordScope} from "./record-index";
 import type {TraitProjections} from "./trait-projections";
 import {readDirective,type Directives,type Use} from "./use";
 
-export type ValueImport={id:string;spec:string;value:boolean;owner:RecordScope};
+export type ValueImport={id:string;spec:string;value:boolean;owner:RecordScope;staticType?:RecordBinding};
 
 // Resolve a glob against the original public use groups. Keep the declared
 // order and verify that the unqualified name sees the same definition.
@@ -58,6 +58,31 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
   const extra:string[]=[];
   const types=new Map<string,string[]>(),groups=new Map<string,string[]>();
   const local="./@"+basename(ctx.scope.file,".rs");
+  const shared=new Map<string,RecordBinding>();
+  function imported(dep:RecordBinding){
+    for(const item of imports.values()){
+      if(item.staticType?.owner===dep.owner&&item.staticType?.name===dep.name)
+        return "typeof import("+JSON.stringify(item.spec)+")."+item.id;
+    }
+    const spec=ctx.typeImport(dep.owner,[dep.name]);
+    return "import("+JSON.stringify(spec)+")."+dep.name;
+  }
+  // Reuse local type names for nested operations. Register the name
+  // before reading its children so a method may return an earlier input.
+  function nested(dep:RecordBinding):string|undefined{
+    const name=dep.name,ref=imports.get(name);
+    if(ref||name==="Option"){
+      if(ref&&!ref.value&&ref.owner===dep.owner&&ref.id===name&&dep.kind==="enum")return name;
+      return;
+    }
+    if(!inputs?.hasRefinement(dep))return;
+    const prior=shared.get(name);
+    if(prior)return prior.owner===dep.owner?name:undefined;
+    shared.set(name,dep);
+    const view=inputs.refinement(dep,imported,new Set(),[],nested);
+    extra.push("type "+name+" = "+imported(dep)+view+";");
+    return name;
+  }
   for(const id of order){
     const entry=imports.get(id)!;
     const spec=entry.value?aliases.get(entry.spec)??entry.spec:local;
@@ -68,10 +93,7 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
       if(inputs){
         const b=ctx.scope.find([id]);
         if(!b||b.name!==entry.id||b.owner!==entry.owner)return;
-        const refine=inputs.refinement(b,dep=>{
-          const spec=ctx.typeImport(dep.owner,[dep.name]);
-          return "import("+JSON.stringify(spec)+")."+dep.name;
-        });
+        const refine=inputs.refinement(b,imported,new Set(),[],nested);
         if(refine){
           extra.push("export type "+id+" = import("+JSON.stringify(entry.spec)+")."+entry.id+refine+";");
           groups.set(spec,group);

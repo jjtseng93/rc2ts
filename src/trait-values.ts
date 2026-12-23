@@ -57,6 +57,7 @@ export class Values{
   readonly used=new Set<string>();
   readonly constructors=new Map<string,Map<string,string>>();
   readonly functions=new Map<string,string>();
+  readonly host=new Set<string>();
   readonly inputs:InputContracts;
   optional=false;
   constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex,readonly compact=false){
@@ -297,7 +298,8 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
     order.push(u.local);
   }
   const render=(v:Values,imports:string[],body:string[])=>
-    [...module.header,...imports,"",...v.helpers(),"",...body,...module.footer].join("\n");
+    [...module.header,...imports,...(v.host.size?['import { '+[...v.host].join(", ")+' } from "@rc2ts/host";']:[]),
+      "",...v.helpers(),"",...body,...module.footer].join("\n");
   const group=values.optional?globValueImports(ctx,graph,module.uses,values.imports,values.inputs):undefined;
   if(values.optional&&!group)throw SyntaxError("unresolved trait method imports");
   const ts=render(values,group?.lines??values.render(order),lines);
