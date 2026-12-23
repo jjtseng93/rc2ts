@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 498／2,277 檔通過，其中 497 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 499／2,277 檔通過，其中 498 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 498 份（21.87%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 448 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_codegen_cranelift` 4 份、`rustc_middle` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_macros` 1 份、`rustc_attr_parsing` 1 份、`rustc_error_codes` 1 份、`rustc_codegen_ssa` 1 份、`rustc_next_trait_solver` 1 份、`rustc_structures` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 499 份（21.91%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 449 份包含 `rustc_target` 415 份、`rustc_codegen_gcc` 11 份、`rustc_codegen_cranelift` 5 份、`rustc_middle` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_next_trait_solver` 1 份、`rustc_attr_parsing` 1 份、`rustc_error_codes` 1 份、`rustc_codegen_ssa` 1 份、`rustc_structures` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4650,6 +4650,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | trait 關聯型別、泛型配置與 Option／Result 的提早回傳 | 1 | 495 |
 | Unix 啟動程式、編譯時環境與命令列引數 | 2 | 497 |
 | 預設純量欄位、Hasher 方法與集合型別別名 | 1 | 498 |
+| 核對 include! 與兩個作用域的共用函式 | 1 | 499 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6164,3 +6165,9 @@ ARM64、x64 各 497／2,277 份整檔通過，0 建置失敗、0 causes，先前
 對照 `use orchard as store` 與 `use orchard::fruit as data` 時，需在真正宣告該模組的父層核對匯出。現在會產生具名匯入，並沿用接收者和方法簽名檢查，普通函式也能走這條路徑。`if let Some` 會先求值一次，以 `!== null` 區分 `Some(false)` 和 `None`。`!`、`&&`、`||` 保留原來的優先序與短路行為。`debug_assert!` 只在能核對標準巨集且目標開啟除錯斷言時呼叫。
 
 [測試](tests/records-controls.test.ts)比對 JIT 和 AOT 的真假值及每個方法的呼叫次數。共 150 個相關測試通過。兩個目標的 498 份既有檔案全部相同。這次補齊了部分函式的呼叫和條件判斷，泛型別名與關聯方法的型別來源仍可能阻擋同一份檔案。
+
+### 相對路徑的 `include!` 和呼叫端名稱解析
+
+`rustc_codegen_cranelift/scripts/cargo-clif.rs` 以 62.25% 原始分通過。這裡的 `include!` 原本會把另一個檔案的函式引入呼叫端的作用域。僅當兩邊的函式來源、名稱解析及譯文都一致，而且提供端已整檔通過，才能以具名匯入與轉出保留呼叫。支援頂層、固定相對路徑、無額外上下文的公開函式群組。提供端有私有函式、額外匯入、巢狀展開、條件屬性、巨集遮蔽、名稱衝突、無效 UTF-8 或輸出不同，都會拒絕這條路徑。
+
+`args`、`get`、`remove`、`map`、`chain` 與 `into_iter` 的標準庫操作由 Bun 適配。限能驗證借用生命週期及迭代副作用的形式。相關 11 個測試驗證原始引數、`clif`／`jit` 分支、旗標、空字串、UTF-8 與離開狀態，沒有呼叫 Cargo。兩種目標各 499／2,277 份整檔通過，0 建置失敗、0 causes。三份既有產物相似度提高，沒有降分。

@@ -71,6 +71,7 @@ export const env={
   consts:{DLL_PREFIX:"lib",DLL_SUFFIX:process.platform==="darwin"?".dylib":".so"},
   current_exe(){return new PathResult(new HostPath(process.execPath));},
   args_os(){return new ArgsOs();},
+  args(){return new ArgsOs();},
   set_var(name:string,value:string){
     if(!name||/[=\0]/.test(name)||value.includes("\0"))throw Error("invalid environment");
     if(!Reflect.set(Bun.env,name,value))throw Error("cannot set environment");
@@ -81,9 +82,3 @@ export function expect<T>(value:T|null,message:string):T{
   return value;
 }
 export function extend<T>(dest:T[],src:readonly T[]){for(const item of src)dest.push(item);}
-export function iter<T>(values:readonly T[]){
-  return {any(predicate:(item:T)=>boolean){
-    for(const value of values)if(predicate(value))return true;
-    return false;
-  }};
-}

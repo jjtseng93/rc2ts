@@ -5,6 +5,7 @@ import {attributes,type RecordIndex} from "./record-index";
 import {pathAt} from "./record-fields";
 import {sameType,type Ref} from "./record-schema";
 import {cfgMatches,groupEnd} from "./rust";
+import {includedFunctions,type Includes,type Emitted} from "./host-include";
 import {HostTypes} from "./host-types";
 import {HostCalls,checked,value,type Value} from "./host-calls";
 
@@ -42,6 +43,39 @@ function branch(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,expres
   }else if(expression)throw SyntaxError("missing else expression");
   if(expression)return {code:"(() => {\n"+indent(prefix+body)+"\n})()",type:yes.type};
   return {code:prefix?"{\n"+indent(prefix+body)+"\n}":body};
+}
+
+function match(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref):Block{
+  const open=stop(row,1,"{"),calls=new HostCalls(ctx,locals);
+  if(groupEnd(row,open)!==row.length||row.includes("return"))throw SyntaxError("expected match arms");
+  const input=calls.expr(row.slice(1,open));
+  if(input.type.name!=="Option"||input.type.args[0].name!=="str")throw SyntaxError("expected a string option");
+  const arms:Row[]=[];
+  for(let i=open+1;i<row.length-1;){
+    const arrow=stop(row,i,"=>"),start=arrow+1;
+    if(arrow>=row.length-1)throw SyntaxError("missing match arm");
+    const end=row[start]==="{"?groupEnd(row,start):Math.min(stop(row,start,","),row.length-1);
+    arms.push(row.slice(i,end));
+    i=end+Number(row[end]===",");
+  }
+  let type:Ref|undefined,fallback=false;
+  const out:Row=[];
+  for(const arm of arms){
+    const i=arm.indexOf("=>"),pat=arm.slice(0,i),body=arm.slice(i+1);
+    let label:string;
+    if(fallback||i===-1)throw SyntaxError("invalid option match");
+    if(pat.length===1&&pat[0]==="_"){label="default:";fallback=true;}
+    else if(pat.length===4&&pat[0]==="Some"&&pat[1]==="("&&pat[3]===")"&&pat[2].startsWith('"'))
+      label="case "+checked(calls.expr(pat),input.type)+":";
+    else throw SyntaxError("unsupported string pattern");
+    if(body[0]==="{"&&groupEnd(body,0)!==body.length)throw SyntaxError("incomplete match arm");
+    const code=block(ctx,new Map(locals),body[0]==="{"?body.slice(1,-1):body,result,"infer");
+    if(!code.type||type&&!sameType(type,code.type))throw SyntaxError("incompatible match results");
+    type=code.type;
+    out.push(label+" {\n"+indent(code.code)+"\n}");
+  }
+  if(!fallback)throw SyntaxError("non-exhaustive option match");
+  return {code:"(() => {\n"+indent("switch ("+input.code+") {\n"+indent(out.join("\n"))+"\n}")+"\n})()",type};
 }
 
 function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"function"|"infer"|"unit"="function"):Block{
@@ -83,15 +117,19 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
     out.push(...comments);
     if(part[0]==="let"){
       const mutable=part[1]==="mut",at=mutable?2:1,name=ctx.binding(part[at]);
-      if(part[at+1]!=="="||end===row.length)
+      const vec=part.slice(at+1,at+6).join(" ")===": Vec < _ >";
+      const eq=at+(vec?6:1);
+      if(part[eq]!=="="||end===row.length)
         throw SyntaxError("unsupported host variable "+name);
-      const expr=part.slice(at+2);
-      const rhs=expr[0]==="if"?branch(ctx,locals,expr,result,true):calls.expr(expr);
+      const expr=part.slice(eq+1);
+      const rhs=expr[0]==="if"?branch(ctx,locals,expr,result,true):
+        expr[0]==="match"?match(ctx,locals,expr,result):calls.expr(expr);
+      if(vec&&(!ctx.scope.prelude("Vec")||rhs.type?.name!=="Vec"))throw SyntaxError("expected vector");
       if(!rhs.type||rhs.type.name==="void"||rhs.type.name==="Command"&&!("writable" in rhs&&rhs.writable))
         throw SyntaxError("invalid host initializer");
       const id=fresh(name),ty=rhs.type;
       locals.set(name,value(ty,id,mutable));
-      if(ty.name==="Vec"&&ty.args[0].name==="_"){
+      if(ty.name==="Vec"&&(vec||ty.args[0].name==="_")){
         out.push(()=>{
           if(!["str","String","OsString","PathBuf","Path","bool"].includes(ty.args[0].name))throw SyntaxError("unknown vector element");
           return "let "+id+": "+ctx.type(ty)+" = "+rhs.code+";";
@@ -123,8 +161,9 @@ function block(ctx:HostTypes,locals:Map<string,Value>,row:Row,result:Ref,mode:"f
   return {code:out.map(line=>typeof line==="string"?line:line()).join("\n"),type};
 }
 
-function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordIndex,cfg?:ReadonlySet<string>,entry=false){
+function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordIndex,cfg?:ReadonlySet<string>,entry=false,includes?:Includes):Emitted|undefined{
   const ctx=new HostTypes(index.scope,parsed.uses,index.env,cfg);
+  if(includes)for(const [name,fn] of includes.functions)ctx.functions.set(ctx.binding(name),fn);
   const functions=parsed.items.map(({row,start,vis,comments})=>{
     const header=functionHeader(row,start);
     if(!header||header.generics.length||header.predicates.length||row[header.body]!=="{")
@@ -152,14 +191,16 @@ function emit(parsed:NonNullable<ReturnType<typeof recordItems>>,index:RecordInd
   });
   if(!ctx.used||entry&&!ctx.functions.has("main"))return;
   if(entry)output.push("main();");
-  return [...parsed.header,ctx.render(),"",output.join("\n\n"),...parsed.footer,""].join("\n");
+  const ts=[...parsed.header,ctx.render(),...includes?.imports??[],...includes?.exports??[],"",output.join("\n\n"),...parsed.footer,""].join("\n");
+  return {ts,functions:ctx.functions};
 }
 
 export function hostModule(tokens:Row,index:()=>RecordIndex,cfg?:ReadonlySet<string>,entry=false){
   if(!tokens.includes("std")||!tokens.includes("fn")||!tokens.includes("var")&&!tokens.includes("Command"))return;
   try{
-    const parsed=recordItems(tokens);
-    if(parsed)return emit(parsed,index(),cfg,entry);
+    const includes=entry&&tokens.includes("include")?includedFunctions(tokens,index(),parsed=>emit(parsed,index(),cfg)):undefined;
+    const parsed=recordItems(includes?.tokens??tokens);
+    if(parsed)return emit(parsed,index(),cfg,entry,includes)?.ts;
   }catch(e){
     // An unsupported type or expression leaves the complete module to
     // the ordinary translator. No partial host output has been registered.

@@ -1350,3 +1350,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 核對短路呼叫
 
 執行 `bun test tests/records-controls.test.ts`。修正跨模組條件式時，除檢查輸出真假值，也要核對條件中兩個方法各自的呼叫次數。特別保留 `Some(false)` 的測例，避免用 JS 的真假值判斷代替 `Option` 分支。
+
+### 驗證 `include!` 的作用域
+
+執行 `bun test tests/host-include.test.ts`。在相對路徑不變時，替換提供端實際譯出的函式、增加同名巨集或改成私有宣告，都應讓不再等價的具名匯入失效。驗證命令轉送時使用暫存的 `capture`，腳本的 `PATH`、`HOME` 及工作目錄皆在測試目錄裡。

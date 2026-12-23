@@ -1,7 +1,7 @@
 // Host values stay primitive where Rust only needs an immutable view.
 import {env} from "./host-exec";
-export {env,OsString,expect,iter,extend} from "./host-exec";
-export {option_env,panic,assert,Vec,unwrapOption,type Option,type bool} from "./compat";
+export {env,OsString,expect,extend} from "./host-exec";
+export {option_env,panic,assert,Vec,Some,unwrapOption,type Option,type bool} from "./compat";
 export type str=string;
 export type String=string;
 export type Path=string;
@@ -28,8 +28,39 @@ class Iter<T>{
     for(const item of this.items)if(fn(item))out.push(item);
     return new Iter(out);
   }
+  any(predicate:(value:T)=>boolean){
+    for(const value of this.items)if(predicate(value))return true;
+    return false;
+  }
+  chain(other:readonly T[]){
+    return new Iter([...this.items,...other]);
+  }
   collect(){return this.items;}
 }
+export function iter<T>(values:T[]){return new Iter(Array.from(values));}
+export function into_iter<T>(values:T[]){return new Iter(values);}
+export const IntoIterator={into_iter};
+
+class Entry<T>{
+  constructor(private readonly item:T|undefined){}
+  map<U>(fn:(v:T)=>U){return this.item===undefined?null:fn(this.item);}
+}
+export function get<T>(values:readonly T[],at:number){
+  if(!Number.isSafeInteger(at)||at<0)throw RangeError("invalid vector index");
+  return new Entry(values.at(at));
+}
+export function remove<T>(values:T[],at:number){
+  if(!Number.isSafeInteger(at)||at<0||at>=values.length)throw RangeError("index out of bounds");
+  const [item]=values.splice(at,1);return item;
+}
+
+class TextView{
+  constructor(private readonly text:string){}
+  clone(){return this.text;}
+  to_owned(){return this.text;}
+  to_string(){return this.text;}
+}
+export function borrow(text:str){return new TextView(text);}
 export const str={
   trim(text:str){
     // ECMAScript additionally trims U+FEFF and omits U+0085. All Unicode

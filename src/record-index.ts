@@ -43,6 +43,7 @@ export type RecordIndex={
   contractExport:(path:Row,b:RecordBinding,namespace?:boolean|"module")=>string;
   typeImport:(from:RecordScope,path:Row,group?:boolean)=>string;
   includeText:(path:string)=>string;
+  includedModule?:(path:string)=>{scope:RecordScope;source:string;spec:string}|undefined;
   relative:(scope:RecordScope,key?:string,directory?:boolean)=>string;
 };
 

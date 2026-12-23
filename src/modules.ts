@@ -6880,6 +6880,20 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         }
         return modulePath(dest,key?target(dep.file).replace(/\.ts$/,"."+key+".ts"):target(dep.file));
       },
+      includedModule(path){
+        const input=resolve(dirname(file),path);
+        if(!within(root,input)||input===resolve(file)||!input.endsWith(".rs")||!statSync(input).isFile())return;
+        const scope=recordScope(locate(input));
+        if(!scope.local||scope.file!==input||scope.id===recordScope(scopeAt([])).id)return;
+        let source:string;
+        const bytes=readFileSync(input);
+        try{source=new TextDecoder("utf-8",{fatal:true}).decode(bytes);}
+        catch(e){
+          if(e instanceof TypeError)throw SyntaxError("invalid UTF-8 in included Rust source");
+          throw e;
+        }
+        return {scope,source,spec:modulePath(dest,target(input))};
+      },
       includeText(path){
         const input=resolve(dirname(file),path);
         if(!within(root,input)||!statSync(input).isFile())throw SyntaxError("無法讀取 include_str! "+path);

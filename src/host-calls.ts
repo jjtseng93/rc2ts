@@ -72,6 +72,11 @@ export class HostCalls {
     const name=path.at(-1)!,owner=path.slice(0,-1),raw=path.join(".");
     if(path.length===1&&this.locals.has(name))throw SyntaxError("shadowed function "+name);
     if(path.length===1){
+      if(name==="Some"&&args.length===1){
+        const arg=this.expr(args[0]);
+        if(!["str","String"].includes(arg.type.name))throw SyntaxError("expected text payload");
+        return value(ref("Option",[arg.type]),this.ctx.prelude("Some")+"("+arg.code+")");
+      }
       const fn=this.ctx.functions.get(name);
       if(fn&&fn.params.length===args.length){
         const inputs=fn.params.map(({type,mutable},i)=>{
@@ -83,18 +88,24 @@ export class HostCalls {
       }
     }
     if(owner.length===1){
+      if(owner[0]==="IntoIterator"&&name==="into_iter"&&args.length===1){
+        const arg=this.expr(args[0]);
+        expect(arg,"Vec","[]");
+        return value(ref("Iter",arg.type.args),this.ctx.prelude(owner[0])+".into_iter("+arg.code+")");
+      }
       if(owner[0]==="Vec"&&name==="new"&&!args.length&&hint?.name==="Vec")
         return value(hint,this.ctx.prelude("Vec")+".new()");
       if(owner[0]==="String"&&name==="from_utf8"&&args.length===1)
         return value(ref("Result",[ref("String")]),this.ctx.prelude("String")+".from_utf8("+checked(this.expr(args[0]),"Bytes")+")");
     }
-    if(owner.length&&["var","current_exe","args_os","set_var"].includes(name)&&
+    if(owner.length&&["var","current_exe","args","args_os","set_var"].includes(name)&&
        this.ctx.scope.find(path)?.external==="std::env::"+name){
       this.ctx.used=true;
       if(path[0]==="std")this.ctx.use("std");
       else if(this.ctx.imports.get(path[0])!=="env")throw SyntaxError("expected env import");
       if(name==="var"&&args.length===1)return value("Env",raw+"("+text(this.expr(args[0]))+")");
-      if(name==="args_os"&&!args.length)return value("ArgsOs",raw+"()");
+      if((name==="args"||name==="args_os")&&!args.length)
+        return value(ref("ArgsOs",[ref(name==="args"?"String":"OsString")]),raw+"()");
       if(name==="current_exe"&&!args.length&&this.ctx.cfg.has("unix"))
         return value(ref("View",[ref("HostPath")]),raw+"()");
       if(name==="set_var"&&args.length===2)return value("void",raw+"("+args.map(a=>text(this.expr(a))).join(", ")+")");
@@ -118,8 +129,10 @@ export class HostCalls {
     const token=cursor.peek();
     if(!token)throw SyntaxError("empty expression");
     if(token==="["){
-      const items=parts(cursor.group("["),true).map(a=>text(this.expr(a)));
-      return value(ref("[]",[ref("str")]),"["+items.join(", ")+"]");
+      const items=parts(cursor.group("["),true).map(a=>this.expr(a));
+      const element=items[0]?.type??ref("str");
+      if(!["str","String"].includes(element.name))throw SyntaxError("expected an array of text");
+      return value(ref("[]",[element]),"["+items.map(v=>checked(v,element)).join(", ")+"]");
     }
     if(token==="("){
       const v=this.expr(cursor.group("("),hint);
@@ -152,6 +165,14 @@ export class HostCalls {
   }
   private iterator(v:Value,name:string,args:Row[]):Value{
     const element=v.type.args[0];
+    if(name==="chain"&&args.length===1){
+      const other=this.expr(args[0]);
+      expect(other,"[]","Vec","Iter");
+      if(!sameType(element,other.type.args[0]))throw SyntaxError("incompatible iterator element");
+      // Keep arrays and iterator records at different AOT call sites.
+      const append=other.type.name==="Iter"?other.code+".collect()":other.code;
+      return value(v.type,v.code+".chain("+append+")");
+    }
     if(name==="collect"&&!args.length)return value(ref("Vec",[element]),v.code+".collect()");
     const input=args[0];
     if(["map","filter","any","is_some_and"].includes(name)&&args.length===1){
@@ -170,7 +191,7 @@ export class HostCalls {
         fn=id+" => "+expr.code;
         result=name==="map"?expr.type:element;
       }
-      const type=name==="any"||name==="is_some_and"?ref("bool"):ref("Iter",[result]);
+      const type=name==="any"||name==="is_some_and"?ref("bool"):ref(v.type.name==="Entry"?"Option":"Iter",[result]);
       return value(type,v.code+"."+name+"("+fn+")");
     }
     throw SyntaxError("unsupported iterator adapter "+name);
@@ -178,10 +199,11 @@ export class HostCalls {
   private method(v:Value,name:string,args:Row[]):Value{
     const {code,type}=v;
     if(this.pure&&(!["str","String","OsString","View"].includes(type.name)||
-       !["is_empty","trim","contains","to_owned","to_string","to_str","is_some_and","starts_with"].includes(name)))
+       !["is_empty","trim","contains","to_owned","to_string","to_str","is_some_and","starts_with","clone"].includes(name)))
       throw SyntaxError("unsupported adapter call "+name);
     if(type.name==="Iter"&&name!=="is_some_and"||type.name==="View"&&name==="is_some_and"&&type.args[0].name==="str")
       return this.iterator(v,name,args);
+    if(type.name==="Entry"&&name==="map")return this.iterator(v,name,args);
     if(type.name==="View"&&name==="unwrap"&&!args.length)return value(type.args[0],code+".unwrap()");
     if(type.name==="Option"&&name==="expect"&&args.length===1)
       return value(type.args[0],this.ctx.use("expect")+"("+code+", "+text(this.expr(args[0]))+")");
@@ -203,11 +225,16 @@ export class HostCalls {
     }
     if(type.name==="ArgsOs"){
       if(name==="skip"&&args.length===1&&args[0].length===1&&/^\d+$/.test(args[0][0])&&Number.isSafeInteger(Number(args[0][0])))
-        return value("ArgsOs",code+".skip("+Number(args[0][0])+")");
-      if(name==="collect"&&!args.length)return value(ref("Vec",[ref("OsString")]),code+".collect()");
+        return value(type,code+".skip("+Number(args[0][0])+")");
+      if(name==="collect"&&!args.length)return value(ref("Vec",type.args),code+".collect()");
     }
     if(type.name==="Vec"){
-      if(name==="iter"&&!args.length)return value(ref("Iter",type.args),this.ctx.use("iter")+"("+code+")");
+      if((name==="iter"||name==="into_iter")&&!args.length)return value(ref("Iter",type.args),this.ctx.use(name)+"("+code+")");
+      if((name==="get"||name==="remove"&&v.writable)&&args.length===1&&args[0].length===1&&
+         /^\d+$/.test(args[0][0])&&Number.isSafeInteger(Number(args[0][0]))&&type.args[0].name==="String"){
+        const out=name==="get"?ref("Entry",[ref("StringRef")]):type.args[0];
+        return value(out,this.ctx.use(name)+"("+code+", "+Number(args[0][0])+")");
+      }
       if(name==="is_empty"&&!args.length)return value("bool","("+code+".length === 0)");
       if(v.writable&&name==="clear"&&!args.length)return value("void",code+".length = 0");
       if(v.writable&&name==="push"&&args.length===1){
@@ -240,9 +267,11 @@ export class HostCalls {
     }
     if(type.name==="Path"&&name==="to_owned"&&!args.length)return value("PathBuf",this.ctx.use("Path")+".to_owned("+code+")");
     if(type.name==="String"||type.name==="str"){
+      if(name==="clone"&&!args.length&&type.name==="String")return value(type,this.ctx.use("borrow")+"("+code+").clone()");
+      if((name==="to_owned"||name==="to_string")&&!args.length)
+        return value("String",this.ctx.use("borrow")+"("+code+")."+name+"()");
       const fn=this.ctx.prelude("str")+"."+name+"("+code;
       if(!args.length){
-        if(name==="to_owned"||name==="to_string")return value("String",fn+")");
         if(name==="trim")return value("str",fn+")");
         if(name==="is_empty")return value("bool",fn+")");
       }
@@ -268,6 +297,8 @@ export class HostCalls {
       if(i<0)continue;
       const a=this.expr(row.slice(0,i)),b=this.expr(row.slice(i+1)),op=row[i];
       if(op==="+")return value("String",checked(a,"String")+" + "+checked(b,"str"));
+      if((op==="=="||op==="!=")&&a.type.name==="Option"&&sameType(a.type,b.type)&&a.type.args[0].name==="str")
+        return value("bool",a.code+" "+op+"= "+b.code);
       if(op==="=="||op==="!=")
         return value("bool",expect(a,"String","str","OsString")+" "+op+"= "+expect(b,"String","str","OsString"));
       return value("bool",checked(a,"bool")+" "+op+" "+checked(b,"bool"));
@@ -277,6 +308,7 @@ export class HostCalls {
       return value("bool","!"+inner);
     }
     if(row[0]==="&"){
+      if(row[1]==="*"&&row[2]==="*"&&row.length===4)return value("str",checked(this.expr(row.slice(3)),"StringRef"));
       if(row[1]==="mut"&&row.length===3){
         const slot=this.locals.get(row[2]);
         if(slot?.type.name==="Command"&&slot.writable)return slot;
@@ -285,7 +317,8 @@ export class HostCalls {
       const arg=this.expr(row.slice(1));
       if(arg.type.name==="String")return value("str",arg.code);
       if(arg.type.name==="PathBuf")return value("Path",arg.code);
-      if(arg.type.name==="str"||arg.type.name==="[]")return arg;
+      if(arg.type.name==="Vec")return value(ref("[]",arg.type.args),arg.code);
+      if(["str","[]"].includes(arg.type.name))return value(arg.type,arg.code);
       throw SyntaxError("unsupported host borrow");
     }
     const cursor=new MethodSyntax(row);
