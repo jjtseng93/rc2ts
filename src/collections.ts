@@ -1,3 +1,4 @@
+export {Indexed,Ordering,Ord,mem,assert_eq,assert_ne,debug_assert,debug_assert_eq,type Idx} from "./indexed-storage";
 // Host storage for compiler collections. IndexVec carries its Rust index
 // type without changing the actual JavaScript array.
 export type {Cases,bool,u8,u16,u32,u64,usize,i8,i16,i32,i64,isize} from "./compat";

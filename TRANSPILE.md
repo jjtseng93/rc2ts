@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 531／2,277 檔通過，其中 530 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 533／2,277 檔通過，其中 532 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 531 份（23.32%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 481 份包含 `rustc_target` 421 份、`rustc_codegen_gcc` 20 份、`rustc_codegen_cranelift` 6 份、`rustc_middle` 5 份、`rustc_attr_parsing` 4 份、`rustc_type_ir` 4 份、`rustc_data_structures` 3 份、`rustc_feature` 3 份、`rustc_attr_ir` 2 份、`rustc_mir_transform` 2 份、`rustc_error_codes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_incremental` 1 份、`rustc_macros` 1 份、`rustc_codegen_ssa` 1 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_span` 1 份、`rustc_driver_impl` 1 份、`rustc_structures` 1 份、`rustc_next_trait_solver` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 533 份（23.41%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 483 份包含 `rustc_target` 421 份、`rustc_codegen_gcc` 20 份、`rustc_codegen_cranelift` 6 份、`rustc_data_structures` 5 份、`rustc_middle` 5 份、`rustc_type_ir` 4 份、`rustc_attr_parsing` 4 份、`rustc_feature` 3 份、`rustc_mir_transform` 2 份、`rustc_attr_ir` 2 份、`rustc_error_codes` 1 份、`rustc_codegen_ssa` 1 份、`rustc_lint_defs` 1 份、`rustc_pattern_analysis` 1 份、`rustc_next_trait_solver` 1 份、`rustc_span` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_driver_impl` 1 份、`rustc_structures` 1 份、`rustc_macros` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4675,6 +4675,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 整數內建函式、巨集提前回傳與寬整數 match | 2 | 528 |
 | 區塊巨集中的浮點轉整數與重複求值 | 1 | 529 |
 | 泛型借用、關聯型別與屬性解析方法 | 2 | 531 |
+| 泛型索引表、可變欄位與索引收集 | 2 | 533 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6379,3 +6380,9 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 `template!` 沿著實際巨集規則展開，查證具名欄位與靜態字串、切片型別。`AttributeKind` 的具名欄位及雙參數變體使用原始宣告序號。輸入的外部方法只產生呼叫所需的型別契約，由提供者執行，沒有把整份 `context.rs` 或 `parser.rs` 計入完成。`SingleAttributeParser`、兩種 trait 共用的投影、`AttributeTemplate`、`AttributeKind` 分別為 60.35%、62.59%、60.43%、73.65%。
 
 `rustc_attr_parsing/src/attributes/path.rs` 和 `rustc_allocator.rs` 檔案原始分 64.63%、60.05%。兩個目標各 531 份通過，建置失敗與 causes 都是 0。
+
+### 泛型索引表、路徑壓縮與快照
+
+從 `Idx`、`IndexVec`、`IndexSlice` 及 `Index`、`IndexMut`、`IntoSliceIdx`、`FromIterator` 的真實宣告確認讀寫與收集。`self.table[key]` 對應 `self.table.at(key)`，拒絕越界、負數及非整數。保留方法、回呼、比較分支與 `indices().map(...).collect()` 的順序。存放結構與收集純量的陣列分開建立，解決實際呼叫時 Bun AOT 無法確認元素形狀的問題。支援已核對的 `u32`、`usize` 鍵，表格長度受 JS 陣列上限約束。
+
+`rustc_data_structures/src/union_find.rs` 及其 `tests.rs` 原始分為 60.18%、66.72%。兩個目標設定各有 533 份通過，建置失敗和 causes 都是 0。

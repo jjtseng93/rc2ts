@@ -12,6 +12,7 @@ import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
 import {associatedImpl} from "./associated-impl";
 import {derivedData} from "./derived-data";
+import {indexedRecords} from "./indexed-records";
 import {boundImpl} from "./associated-impl-bound";
 import {scalarTrait} from "./associated-impl-scalar";
 import {vectorRecord} from "./vector-records";
@@ -217,6 +218,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(statics)return statics;
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);
     if(array)return array;
+    const indexed=indexedRecords(tokens,resolveUse);
+    if(indexed)return indexed;
     const derived=derivedData(tokens,resolveUse,source);
     if(derived)return derived;
     const associated=associatedImpl(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);

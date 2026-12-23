@@ -1,0 +1,10 @@
+import {UnionFind} from "../output/rustc_data_structures/src/union_find";
+import {empty,transitive} from "../output/rustc_data_structures/src/union_find/tests";
+empty();
+transitive();
+const rows=UnionFind.new<number>(8);
+rows.unify(0,2);
+rows.unify(1,3);
+rows.unify(2,3);
+rows.unify(4,0);
+console.log(rows.snapshot().raw.join(","));

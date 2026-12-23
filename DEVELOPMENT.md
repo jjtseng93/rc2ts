@@ -1474,3 +1474,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 屬性解析方法的輸入契約
 
 `bun test tests/records-attributes.test.ts tests/trait-conversions.test.ts` 會比對真實變體的序號與欄位、巨集展開、兩次借用方法呼叫、缺少輸入時的提早回傳，以及兩種 trait 共用時的投影。`tests/trait-conversions-aot.ts` 提供測試用的解析環境，對空字串、UTF-8 與 emoji 比對 JIT 和 Native AOT 的輸出與呼叫順序。
+
+### 泛型索引表
+
+`bun test tests/indexed-records.test.ts` 執行翻譯後的上游測試，再比對同秩合併、交換、路徑壓縮及快照。另行驗證泛型欄位改名、迭代順序、無效索引及缺少來源實作的情況。`tests/indexed-records-aot.ts` 會以多次呼叫確認合併入口的 JIT 與 Native AOT 行為。

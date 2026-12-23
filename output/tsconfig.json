@@ -488,6 +488,12 @@
       "rustc_data_structures::unhash::UnindexMap": [
         "./rustc_data_structures/src/unhash.ts"
       ],
+      "rustc_data_structures::union_find": [
+        "./rustc_data_structures/src/union_find.ts"
+      ],
+      "rustc_data_structures::union_find::UnionFind": [
+        "./rustc_data_structures/src/union_find.ts"
+      ],
       "rustc_error_codes": [
         "./rustc_error_codes/src/lib.ts"
       ],
@@ -8193,6 +8199,8 @@
     ],
     "collectionUsers": [
       "./rustc_attr_ir/src/encode_cross_crate.ts",
+      "./rustc_data_structures/src/union_find.ts",
+      "./rustc_data_structures/src/union_find/tests.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts"
     ],
