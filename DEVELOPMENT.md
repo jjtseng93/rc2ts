@@ -1398,3 +1398,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證向量與診斷工廠
 
 執行 `bun test tests/vector-records.test.ts tests/records-inputs.test.ts`。`tests/vector-records-aot.ts` 以零、一、二及四個輸入檢查輸出順序、缺值預設、超過顯示上限的剩餘數量與回呼次數。保留中文、emoji 和結合字元，避免無意間改成依 UTF-16 單位切割。
+
+### 跨模組方法的可變綁定
+
+執行 `bun test tests/records-input-bindings.test.ts tests/records-controls.test.ts`。測例同時使用具名型別及純量作泛型預設值，透過 `&'a self` 呼叫傳入物件的方法，再重新綁定函式參數及區域純量。刪除 `mut`、使用未宣告的生命週期及錯誤的型別都應被拒絕。

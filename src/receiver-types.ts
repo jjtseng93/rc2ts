@@ -101,19 +101,22 @@ export function* members(row:Row,start:number){
   }
 }
 
-export function method(d:Declaration,allowIgnored=false){
+export function method(d:Declaration,allowIgnored=false,bindings=false){
   const {row,start}=d;
   const i=start+Number(row[start]==="const");
   const h=functionHeader(row,i);
   if(!h)return;
-  const first=h.params[0]?.join(" ");
+  let first=h.params[0]?.join(" ");
+  const explicit=bindings&&h.params[0]?.[0]==="&"&&h.params[0][1]==="'"&&
+    ["self","mut self"].includes(h.params[0].slice(3).join(" "))?h.params[0][2]:undefined;
+  if(explicit)first="& "+h.params[0].slice(3).join(" ");
   const receiver=first==="self"?"value":first==="& self"?"shared":first==="& mut self"?"mut":undefined;
   const params=h.params.slice(Number(!!receiver)).map(r=>{
     const p=parameter(r);
-    if(!p||p.mutable)throw SyntaxError("unsupported parameter "+r.join(" "));
-    return {name:allowIgnored&&p.name==="_"?"_":memberName(p.name),type:p.type};
+    if(!p||p.mutable&&!bindings)throw SyntaxError("unsupported parameter "+r.join(" "));
+    return {name:allowIgnored&&p.name==="_"?"_":memberName(p.name),type:p.type,mutable:p.mutable};
   });
-  return {...h,receiver,params,decl:d,body:row[h.body]===";"?undefined:row.slice(h.body+1,-1),
+  return {...h,receiver,receiverLifetime:explicit,params,decl:d,body:row[h.body]===";"?undefined:row.slice(h.body+1,-1),
     signature:row.slice(0,h.body).join(" ")+";"};
 }
 export type Method=NonNullable<ReturnType<typeof method>>;

@@ -4,7 +4,7 @@
 import type {RecordBinding,RecordIndex} from "./record-index";
 import {id} from "./receiver-inputs";
 import {equal,formals,region,scalar,types,type Type} from "./receiver-types";
-import {associatedItems,parameters,recordVars,type Vars} from "./input-shapes";
+import {associatedItems,concreteDefault,parameters,recordVars,type Vars} from "./input-shapes";
 import type {InputField,InputOperation} from "./input-operations";
 import {typeName} from "./record-fields";
 import {shape} from "./record-repetitions";
@@ -39,10 +39,14 @@ function opaque(b:RecordBinding,view?:RecordBinding){
   // Use the same checked scalar representation as other type-only imports.
   if(b.symbolType&&!view)return "export type "+b.name+" = string;\n";
   const params=b.indexType?[]:formals(b).params.map(region);
+  const signature=b.indexType?[]:formals(b).params.map((p,i)=>{
+    const t=p[1]==="="?concreteDefault(b,p.slice(2)):undefined;
+    return params[i]+(t?" = "+supplied(t,ref=>'import("type:'+id(ref)+'::@input").'+ref.name):"");
+  });
   const base=view?'import("type:'+id(view)+'::@input").'+view.name+types(params)+' & ':"";
   const tag=['"'+id(b)+'"',...params];
   return `declare const $rustType: unique symbol;
-export type ${b.name}${types(params)} = ${base}{ readonly [$rustType]: readonly [${tag.join(", ")}] };
+export type ${b.name}${types(signature)} = ${base}{ readonly [$rustType]: readonly [${tag.join(", ")}] };
 `;
 }
 
@@ -125,7 +129,9 @@ export class InputContracts{
       for(const p of params){
         const name=region(p);
         let suffix=constraints(vars,name,use);
-        if(p[1]==="="){
+        const concrete=p[1]==="="?concreteDefault(b,p.slice(2)):undefined;
+        if(concrete)suffix+=" = "+supplied(concrete,use);
+        else if(p[1]==="="){
           const match=shape(p.slice(2),"<@t as @trait>::@item");
           if(!match||!vars.bounds.get(match.t)?.bindings.has(match.item))
             throw SyntaxError("unsupported associated default");
@@ -144,8 +150,14 @@ export class InputContracts{
     return "export interface "+b.name+types(header)+" {\n"+lines.map(indent).join("\n")+"\n}\n";
   }
   publish(){
-    for(const {b,fields,ops} of this.items.values())
+    for(const {b,fields,ops} of this.items.values()){
       if(b.kind!=="trait"&&(fields.size||ops.size))this.bounds(recordVars(b).vars);
+      if(!b.indexType&&b.kind!=="trait"&&!b.symbolType)
+        for(const p of formals(b).params){
+          const t=p[1]==="="?concreteDefault(b,p.slice(2)):undefined;
+          if(t?.binding)this.item(t.binding);
+        }
+    }
     for(const item of this.items.values())this.ctx.contractType(item.b,this.declaration(item));
   }
 }

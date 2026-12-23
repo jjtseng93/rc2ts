@@ -3,7 +3,7 @@
 // from how a value happens to be used.
 import {type Row,parts} from "./item-syntax";
 import type {RecordScope} from "./record-index";
-import {equal,ty,type Type} from "./receiver-types";
+import {equal,scalar,ty,type Type} from "./receiver-types";
 import {memberName,typeName} from "./record-fields";
 import {indent} from "./record-code";
 import {MethodSyntax} from "./method-syntax";
@@ -14,12 +14,14 @@ import {type InputContracts} from "./input-contracts";
 type Value={ts:string;type:Type;mutable:boolean;tail?:string};
 export class InputCalls{
   private locals=new Map<string,Value>();
+  private reassignable=new Set<string>();
   constructor(private scope:RecordScope,private vars:Vars,private contracts:InputContracts,private runtime:Set<string>,private debugAssertions:boolean){}
   bind(key:string,type:Type,mutable=false){
     typeName(key);
     if(this.locals.has(key)||this.runtime.has(key)||["this","super","constructor","__proto__"].includes(key))
       throw SyntaxError("invalid input binding "+key);
-    this.locals.set(key,{ts:key,type,mutable:mutable||type.borrow==="mut"});
+    if(mutable&&!type.borrow&&!type.binding&&scalar(type.name))this.reassignable.add(key);
+    this.locals.set(key,{ts:key,type,mutable:type.borrow?type.borrow==="mut":mutable});
   }
   private access(c:MethodSyntax,value:Value):Value{
     const key=memberName(c.take()),target=value.ts+"."+key;
@@ -132,6 +134,16 @@ export class InputCalls{
         c.need(";");
         this.bind(local,expr.type,mutable);
         emit("let "+local+" = "+expr.ts+";");
+        continue;
+      }
+      if(c.rest()[1]==="="){
+        const key=c.take(),local=this.locals.get(key);
+        if(!local||!this.reassignable.has(key))throw SyntaxError("immutable scalar "+key);
+        c.need("=");
+        const value=this.logical(c);
+        if(!equal(local.type,value.type))throw SyntaxError("invalid assignment to "+key);
+        c.need(";");
+        emit(local.ts+" = "+value.ts+";");
         continue;
       }
       const explicit=c.accept("return"),value=this.logical(c);

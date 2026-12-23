@@ -75,19 +75,20 @@ function translate(parsed:NonNullable<ReturnType<typeof parse>>,ctx:RecordIndex,
     contracts.observe(receiver.self,receiver.vars);
   }
   function render(d:Declaration,offset:number){
-    const fn=method(d);
+    const fn=method(d,false,true);
     if(!fn?.body||!d.vis||d.row[d.start]!=="fn"||!!fn.receiver!==!!receiver||fn.receiver==="value"||
        bound.has(fn.name)||fn.name==="constructor"||fn.name==="__proto__")throw SyntaxError("unsupported input method");
     const name=typeName(fn.name),trace=attribute(fn,paths);
     bound.add(name);
     const vars=constrain(scope,fn.generics,fn.predicates,receiver?.vars);
+    if(fn.receiverLifetime)inputType(scope,["'",fn.receiverLifetime],vars);
     contracts.bounds(vars);
     const call=new InputCalls(scope,vars,contracts,paths.runtime,debugAssertions);
     if(receiver)call.bind("self",receiver.self,fn.receiver==="mut");
     const args=fn.params.map(p=>{
       const t=inputType(scope,p.type,vars);
       contracts.observe(t,vars);
-      call.bind(p.name,t);
+      call.bind(p.name,t,p.mutable);
       return typeName(p.name)+": "+paths.type(p.type,t);
     });
     const type=inputType(scope,fn.result,vars);

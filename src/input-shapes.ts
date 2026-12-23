@@ -106,7 +106,20 @@ export function constrain(scope:RecordScope,params:Row[],where:Row[],outer?:Vars
   return vars;
 }
 
+// A concrete type default is resolved in the declaration's module. The
+// caller's imports must not change the meaning of a named default.
+export function concreteDefault(b:RecordBinding,row:Row){
+  if(row.length!==1||formals(b).params.some(p=>p[0]===row[0]))return;
+  if(scalar(row[0])&&b.owner.primitive(row[0]))return ty(row[0]);
+  const target=symbol(b.owner,row);
+  if(target.kind==="trait"||sameBinding(target,b)||!target.indexType&&formals(target).params.length)
+    throw SyntaxError("unsupported concrete default "+row[0]);
+  return ty(target.name,[],target);
+}
+
 function defaultOf(b:RecordBinding,row:Row,args:Type[],vars:Vars){
+  const concrete=concreteDefault(b,row);
+  if(concrete)return concrete;
   const p=shape(row,"<@t as @bound>::@item");
   if(!p)throw SyntaxError("unsupported type default "+b.name);
   const input=args[formals(b).params.findIndex(r=>r[0]===p.t)];
