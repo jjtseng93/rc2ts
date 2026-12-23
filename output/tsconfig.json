@@ -9583,6 +9583,7 @@
       "./rustc_codegen_gcc/tests/run/compare_bytes_signed_len.ts",
       "./rustc_codegen_gcc/tests/run/float.ts",
       "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
+      "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
       "./rustc_metadata/src/foreign_modules.ts"
     ],

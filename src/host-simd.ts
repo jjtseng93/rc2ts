@@ -1,3 +1,5 @@
+import {assert_eq} from "./std-checked";
+
 // repr(simd) floating lanes are stored in order. The generator verifies
 // the scalar type, the fixed lane count and the target array layout.
 export type Lanes<T,N extends number>=T[]&{readonly length:N};
@@ -28,5 +30,5 @@ export function simd_maximum_number_nsz<N extends number>(a:FloatVector<N>,b:Flo
 
 export function assert_lanes_eq<T extends number|bigint|boolean>(x:readonly T[],y:readonly T[]){
   if(x.length!==y.length)throw Error("assertion failed: different array lengths");
-  for(let i=0;i<x.length;i++)if(x[i]!==y[i])throw Error("assertion failed: different values at lane "+i);
+  for(let i=0;i<x.length;i++)assert_eq(x.at(i),y.at(i)!);
 }

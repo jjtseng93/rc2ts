@@ -1536,3 +1536,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 驗證 MIR 集合更新
 
 `bun test tests/records-passes.test.ts tests/records-retain.test.ts tests/visitor-collect.test.ts --timeout 120000` 核對選項、語句、位置和常數混用時的效果。`tests/visitor-select-aot.ts` 在同一份 body 接續執行移除儲存標記、位置提及和除錯資訊的 pass，檢查 CFG 身分、終止符以及跨越位元集合邊界的索引。改變守衛或拆分輔助函式時，產物和實際保留的元素也應隨之改變。
+
+### 驗證可攜式 SIMD
+
+執行 `bun test tests/host-portable.test.ts --timeout 120000`。標準庫解析測試需要 `../rust/library/portable-simd`，缺少來源時會跳過該項。測試比較 ARM64 和 x64 目標設定的譯文，並核對別名、飽和邊界、浮點轉型、超出範圍的索引、遮罩內的空指標和重複寫入的順序。修改共用相容層後，另以 `bun test tests/host*.test.ts --timeout 120000` 檢查合併入口。

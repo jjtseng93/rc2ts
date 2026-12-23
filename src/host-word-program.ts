@@ -1,3 +1,4 @@
+import {portableSimd} from "./host-portable-program";
 import {reprSimd} from "./host-repr-simd";
 import {wordFunctions} from "./host-word-functions";
 import {parts,type Row} from "./item-syntax";
@@ -159,7 +160,7 @@ function render(tokens:Row,index:RecordIndex,cfg:ReadonlySet<string>){
 
 export function wordProgram(tokens:Row,index:()=>RecordIndex,cfg:ReadonlySet<string>){
   try{
-    if(tokens.includes("simd")&&tokens.includes("repr"))return reprSimd(tokens,index().scope);
+    if(tokens.includes("simd"))return tokens.includes("repr")?reprSimd(tokens,index().scope):portableSimd(tokens,index().scope,cfg);
     if(!tokens.includes("macro_rules")&&(tokens.includes("type")||tokens.includes("intrinsics")||
        tokens.some((t,i)=>t==="fn"&&tokens[i+1]!=="main")))
       return wordFunctions(tokens,index(),cfg);

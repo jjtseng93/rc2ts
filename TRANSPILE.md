@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 547／2,277 檔通過，其中 546 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 548／2,277 檔通過，其中 547 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 547 份（24.02%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 497 份包含 `rustc_target` 423 份、`rustc_codegen_gcc` 22 份、`rustc_codegen_cranelift` 9 份、`rustc_attr_parsing` 7 份、`rustc_middle` 6 份、`rustc_data_structures` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_mir_transform` 3 份、`rustc_attr_ir` 2 份、`rustc_pattern_analysis` 1 份、`rustc_error_codes` 1 份、`rustc_codegen_ssa` 1 份、`rustc_structures` 1 份、`rustc_macros` 1 份、`rustc_driver_impl` 1 份、`rustc_incremental` 1 份、`rustc_lint_defs` 1 份、`rustc_metadata` 1 份、`rustc_next_trait_solver` 1 份、`rustc_interface` 1 份、`rustc_span` 1 份、`rustc_mir_dataflow` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 548 份（24.07%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 498 份包含 `rustc_target` 423 份、`rustc_codegen_gcc` 23 份、`rustc_codegen_cranelift` 9 份、`rustc_attr_parsing` 7 份、`rustc_middle` 6 份、`rustc_data_structures` 5 份、`rustc_type_ir` 4 份、`rustc_feature` 3 份、`rustc_mir_transform` 3 份、`rustc_attr_ir` 2 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_mir_dataflow` 1 份、`rustc_next_trait_solver` 1 份、`rustc_metadata` 1 份、`rustc_structures` 1 份、`rustc_macros` 1 份、`rustc_codegen_ssa` 1 份、`rustc_error_codes` 1 份、`rustc_span` 1 份、`rustc_pattern_analysis` 1 份、`rustc_incremental` 1 份、`rustc_driver_impl` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4688,6 +4688,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 受邊界檢查的位元組比較與浮點 SIMD 極值 | 2 | 545 |
 | Option 閉包、異質元組與診斷靜態值 | 1 | 546 |
 | MIR 選項、保留集合與條件式除錯資訊清理 | 1 | 547 |
+| 可攜式 SIMD、飽和運算與遮罩讀寫 | 1 | 548 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6498,3 +6499,9 @@ Cranelift 和 GCC 的 `track-caller-attribute.rs` 同時通過，原始相似度
 混合 `Vec`、`ThinVec` 和可選集合時，初版出現 14 個 causes，各自保有型別明確的 `retain` 操作後還有 5 個。改用具名欄位辨認變體，按元組位置解構所需型別後，同一份 MIR 依序執行三個 pass 的合併測試為 0。陳述式、MIR、Visitor 與終止符投影分別為 60.20%、60.61%、60.16%、73.32%。
 
 23 項測試、15,220 個斷言與 1,441 份檔案的型別檢查通過。兩個設定各通過 547／2,277 份，建置失敗及 Native AOT causes 均為 0。其餘 1,708 份缺語法或依賴、18 份低分、4 份停用。
+
+### 可攜式 SIMD 的飽和運算與遮罩讀寫
+
+[simd.rs](compiler/rustc_codegen_gcc/tests/run/simd.rs) 的[完整譯文](output/rustc_codegen_gcc/tests/run/simd.ts)達 74.07%。從標準庫追蹤 `core::simd` 的別名和萬用引入，逐項核對元素型別、向量寬度和遮罩。Bun 相容層逐元素執行飽和算術，以 `Math.fround` 保留 `f32` 精度。指標限於可追溯的區域變數與空指標。停用的欄位不讀取指標，多次寫入同一位置時依來源順序更新。未驗證硬體 SIMD 加速。
+
+52 項測試、1,776 個斷言與 1,445 份檔案的型別檢查通過。兩個目標設定各從 547 增至 548 份，原有檔案全數保留。單檔與合併入口的 Native AOT causes 均為 0。

@@ -69,7 +69,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     }
   }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("main")&&tokens.includes("use")&&
-      (tokens.includes("macro_rules")||tokens.includes("transmute")||tokens.includes("atomic")||tokens.includes("intrinsics"))){
+      (tokens.includes("macro_rules")||tokens.includes("transmute")||tokens.includes("atomic")||tokens.includes("intrinsics")||tokens.includes("simd"))){
     const cfg=resolveUse.cfg??hostCfg(),configured=configuredItems(itemComments(tokens),cfg);
     if(!configured.inactive){
       const words=wordProgram(configured.tokens,resolveUse.recordIndex,cfg);
