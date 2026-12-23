@@ -51,6 +51,7 @@ function simplify_pass_type_name(name: str<'static'>): str<'static'> {
 
 export type PassPolicy = "Required" | { Optional: { enabled_by_default: bool } };
 export const PassPolicy = {
+    Required: "Required" as const,
     optional(enabled_by_default: bool): PassPolicy { return { Optional: { enabled_by_default } }; }
 };
 
@@ -91,7 +92,7 @@ export function specialize(P: Function) {
         let pass_override = () => ctx.deref().opts.unstable_opts.mir_enable_passes.iter().rev()
             .find_map(([name_, polarity]) => name === name_ ? Some(polarity) : None);
         return select(pass instanceof P ? pass.policy(ctx) : pass.policy(ctx),
-            "Required", () => true,
+            PassPolicy.Required, () => true,
             "Optional", ({ enabled_by_default }) => {
                 let o = pass_override();
                 if (o !== None) {

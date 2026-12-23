@@ -122,7 +122,7 @@ export function selector(b:RecordBinding,info:Conditional,context:ReadContext,po
         let ${key} = ${pass}.${getName}();
 ${indent(indent(use.ts))}
         return ${op}(${pass} instanceof ${P} ? ${call} : ${call},
-            "${info.unit}", () => ${result},
+            ${info.name}.${info.unit}, () => ${result},
             "${info.record}", ({ ${info.field} }) => {
 ${indent(indent(indent(indent(body))))}
             }

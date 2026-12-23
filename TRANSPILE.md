@@ -6393,3 +6393,7 @@ Win64 整檔原始分 60.99%，`rustc_abi` 共用投影 60.28%，先前 6 份呼
 從輸入列舉查證每個變體和攜帶型別，拒絕重複、遺漏、不同來源或型別不合的分支。在具名欄位中碰到有 `return` 的 `match`，依原先順序先讀取前面的欄位，再用 `switch` 保留分支和提早回傳。外部提供者按型別契約給出 `tag` 名稱和原來的 `v0` 引用。巢狀診斷呼叫也逐層查證接收者及參數。`must_use.rs` 原始分 63.05%，兩個目標均 534 份通過，建置失敗和 causes 皆為 0。
 
 短檔 `must_not_suspend.rs` 的 `let reason = match args` 中，`NameValue(reason)` 要遮蔽外層名稱。TS 以 `const $reason = args.v0` 保留內層綁定，再執行 `reason = cx.expect_string_literal($reason)`。整檔原始分 48.01%，現有對照表不適用。`loop_match.rs`、`pin_v2.rs` 分別為 45.54%、53.53%，三份隔離候選的單檔 AOT 都是 0 causes。試將共同轉匯放回 `prelude`，`loop_match.rs` 呼叫端可升至 61.65%，但該轉匯片段僅 37.92%。這些低分候選未寫入專案輸出，保留原始門檻。
+
+### 共用政策列舉的無資料分支
+
+核對 `PassPolicy::Required` 實際對應的單元變體後，產生 `PassPolicy.Required` 與使用同一成員的選擇器，必要政策不讀取開關覆寫。在 59 個 MIR pass 實作中，既有結構辨識接受 33 個，能翻譯的政策從其中 19 個增加到 31 個。共用片段相似度 60.10%。兩個目標重新翻譯後仍為 534 份，沒有把單獨翻出的政策當作整檔。

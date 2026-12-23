@@ -1482,3 +1482,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 輸入列舉與診斷分支
 
 `tests/trait-match.test.ts` 使用實際 trait 與接收者，另外對改名、模式遮蔽、缺漏、重複、錯誤的借用和私有欄位進行檢查。`tests/trait-match-aot.ts` 在第二欄的回呼中變更第一欄來源，確認第一欄在比對之前已讀取。分開驗證沒有參數、空字串、UTF-8、無效字串，以及清單格式應送往診斷的位置。
+
+### 必要與可選的 MIR 政策
+
+`bun test tests/records-passes.test.ts` 比對必要政策略過覆寫、可選政策的查詢次序和相同來源以不同順序載入的結果。變體和建構方法須為不同的名稱。共用投影與既有兩個呼叫端各自檢查 Native AOT。

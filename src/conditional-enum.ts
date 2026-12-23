@@ -26,8 +26,10 @@ export function conditionalEnum(b:RecordBinding,imports:ProjectionImports){
      !shape(ctor.body!,"Self::@record { @field }",{record:record.name,field}))
     throw SyntaxError("unverified record variant constructor");
   const bool=imports.add("bool",flowSpecifier),make=ctor.name;
+  if(unit.name===make)throw SyntaxError("ambiguous conditional variant and constructor");
   const ts=`export type ${name} = "${unit.name}" | { ${record.name}: { ${field}: ${bool} } };
 export const ${name} = {
+    ${unit.name}: "${unit.name}" as const,
     ${make}(${field}: ${bool}): ${name} { return { ${record.name}: { ${field} } }; }
 };`;
   return {b,name,make,unit:unit.name,record:record.name,field,ctor,source:d.row.join(" ")+"\n"+impl.source,ts};
@@ -45,7 +47,13 @@ export function condition(scope:RecordScope,fn:Method,info:Conditional,ctx:ReadC
   const result=resolve(scope,fn.result,new Map());
   if(!equal(result,ty(info.name,[],info.b))||!equal(resolve(scope,fn.params[0].type,new Map()),ctx.type)||
       !scope.accessible(info.b.owner,info.ctor.decl.vis))throw SyntaxError("incompatible policy signature");
-  const c=new MethodSyntax(fn.body!),reads:BooleanRead[]=[];
+  const signature=fn.name+"("+id+": crate."+ctx.type.name+"<unknown>): "+info.name+" {";
+  const reads:BooleanRead[]=[];
+  if(shape(fn.body!,"@type::@unit",{type:info.name,unit:info.unit})){
+    const text=signature+"\n"+indent("return "+info.name+"."+info.unit+";")+"\n}";
+    return {text,reads};
+  }
+  const c=new MethodSyntax(fn.body!);
   c.need(info.name,"::",info.make,"(");
   function atom():string{
     if(c.accept("!"))return "!"+atom();
@@ -91,7 +99,7 @@ export function condition(scope:RecordScope,fn:Method,info:Conditional,ctx:ReadC
   c.accept(",");
   c.need(")");
   c.done();
-  const text=fn.name+"("+id+": crate."+ctx.type.name+"<unknown>): "+info.name+" {\n"+
+  const text=signature+"\n"+
     indent("return "+info.name+"."+info.make+"("+value+");")+"\n}";
   return {text,reads};
 }

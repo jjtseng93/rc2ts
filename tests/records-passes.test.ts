@@ -114,3 +114,39 @@ test("MIR visitor policy, overrides, tracing, statement retention and CFG identi
     }
   }finally{rmSync(dir,{recursive:true,force:true});}
 },60_000);
+
+test("the unit policy skips both the flag override and its lookup",async()=>{
+  const dir=mkdtempSync(join(tmpdir(),"rc2ts-required-"));
+  try{
+    const {out,index,caller}=await fixture(dir);
+    const file=files[1],{entry,run}=caller(file);
+    const rust=read(file).replace(/PassPolicy::optional\(.*\)/,"PassPolicy::Required");
+    expect(()=>run(rust.replace("::Required","::Missing"))).toThrow();
+    expect(()=>run(rust.replace("::Required","::Required()"))).toThrow();
+    const ts=run(rust);
+    expect(similarity(rust,ts)).toBeGreaterThanOrEqual(.6);
+    expect(ts).toContain("return PassPolicy.Required;");
+    await Bun.write(entry,ts);
+    await index.writePaths(new Map([[file,ts]]));
+    const script=join(out,"probe.ts");
+    await Bun.write(script,`import {PassCtx,PassPolicy,specialize} from "./rustc_mir_transform/src";
+import {RemoveStorageMarkers} from "./rustc_mir_transform/src/remove_storage_markers";
+import type {TyCtxt} from "./rustc_mir_transform/src/@pass_manager";
+import type {DefId} from "./rustc_span/src/def_id.types";
+const tcx={
+  sess:{mir_opt_level(){return 0;},get opts(){throw Error("queried flags for a mandatory pass");}},
+  def_kind(){return {has_codegen_attrs(){return false;}};}
+} as unknown as TyCtxt<unknown>;
+const ctx=PassCtx.for_body(tcx,{} as DefId),pass=new RemoveStorageMarkers<unknown>();
+const run=specialize(RemoveStorageMarkers);
+console.log(pass.policy(ctx)===PassPolicy.Required,run(pass,ctx));
+`);
+    const {probe,causes,log}=buildProbe(dir,script,join(out,"tsconfig.json"));
+    expect(causes,log).toBe(0);
+    for(const cmd of [[process.execPath,script],[probe]]){
+      const result=Bun.spawnSync(cmd);
+      expect(result.exitCode,result.stderr.toString()).toBe(0);
+      expect(result.stdout.toString()).toBe("true true\n");
+    }
+  }finally{rmSync(dir,{recursive:true,force:true});}
+},120_000);
