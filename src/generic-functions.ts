@@ -1,5 +1,6 @@
 import {groupEnd,identifierName,identifierToken} from "./rust";
 import {parts,type Row} from "./item-syntax";
+import {payloadCall,type PayloadInstance} from "./payload-enum";
 import {recordInitializer} from "./record-syntax";
 import {scalarName} from "./scalar-block";
 
@@ -26,6 +27,7 @@ type Environment={
   records:Map<string,RecordInstance>;
   constructors:ReadonlyMap<string,{fields:Map<string,string>;params:string[]}>;
   tuples:Map<string,string[]>;
+  payloads?:ReadonlyMap<string,PayloadInstance>;
   mutables:ReadonlySet<string>;
   annotation(start:number):{type:string;end:number};
 };
@@ -93,6 +95,14 @@ export function parameterBlock(body:Row,params:string[],result:string,env:Enviro
       }
       const code="new "+(target?type:name)+"("+args.join(", ")+")";
       return project({type,code},row,end);
+    }
+    if(expected&&row[1]==="::"){
+      const instance=env.payloads?.get(expected);
+      if(instance){
+        if(values.has(scalarName(row[0])))throw SyntaxError("列舉建構名稱遭遮蔽 "+row[0]);
+        const code=payloadCall(row,instance,(arg,type)=>expression(arg,type).code);
+        return {type:expected,code};
+      }
     }
     if(row[1]==="{"&&groupEnd(row,1)===row.length){
       const candidates=expected?[expected]:[...records].filter(([,r])=>r.name===row[0]).map(([key])=>key);

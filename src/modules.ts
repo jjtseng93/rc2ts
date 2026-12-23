@@ -26,6 +26,7 @@ import { BoundReader, contextBinding, contextResult, methodOffset } from "./trai
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
 import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
+import {tupleArity} from "./payload-enum";
 import { genericChoice, tupleFields, tupleMembers, tupleObject, indexedTuple, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
 import { constantModule, integerLiteral, integerText, type IntegerLiteral } from "./package-constants";
@@ -215,6 +216,7 @@ type SymbolDef = {
   recordVariants?: Set<string>;
   // Tuple variant → direct type parameter index, or -1 for other payloads.
   variantParameter?:Map<string,number>;
+  variantArity?:Map<string,number>;
   unitOnly?:boolean;
   deriveDefault?:boolean;
   derivePaths?:string[][];
@@ -232,6 +234,7 @@ type SymbolDef = {
   symbolRanges?:SymbolRange[];
   indexConstant?:{type:string;member:string};
   enumBody?:string[];
+  payloadRegions?:string[];
   choice?:ReturnType<typeof genericChoice>;
   expandedEnum?:string[];
   expandedRecord?:Declaration;
@@ -697,6 +700,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
         if (params?.lifetimes) {
           def.lifetimes=params.lifetimes;
           if (kind==="struct" && def.parameters) def.recordRegions=params.regions;
+          if (kind==="enum" && def.parameters) def.payloadRegions=params.regions;
           if (kind==="type" && params.regions)
             def.aliasHeader="export type "+name+"<"+[...params.regions.map(r=>"$"+r),...params.names].join(", ")+"> = ";
         }
@@ -884,6 +888,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
           }
           if (tokens[j]==="(") {
             tuples=true;
+            (def.variantArity??=new Map()).set(variant,tupleArity(tokens,j));
             if (def.parameters?.length && !def.lifetimes) {
               let field=j+1;
               while (tokens[field]==="#" && tokens[field+1]==="[") field=groupEnd(tokens,field+1);
@@ -7018,6 +7023,11 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const item=imported(scope,explicitUse);
         const fn=item && visible(item,scope) && staticCall(scope,item,path[1]);
         if (fn) return {name:tsName(first)+"."+path[1],staticArity:fn.arity};
+        if (item && !item.variant && item.def.layout==="tuple" && visible(item,scope) &&
+            item.def.owner.file!==scope.file && !item.def.expansion && !item.def.foreign && !item.def.generated) {
+          const arity=item.def.variantArity?.get(path[1]);
+          if(arity!==undefined)return {name:tsName(first)+"."+path[1],staticArity:arity};
+        }
         if (item && visible(item,scope) && recordMember(item.def,path[1]))
           return {name:tsName(first)+"."+path[1]};
         if (item && appliedVariant(item,path[1])) {
@@ -7264,7 +7274,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       }
       if (!type && item.def.unitStruct) checkUnitProvider(item.def);
       return {name:[base,...suffix].filter(Boolean).join("."),staticArity,layout:item.def.layout,unitStruct:item.def.unitStruct,
-        recordParams:type && (recordField || def.recordRegions) ? recordParams(item,path.join("::")) : undefined,
+        recordParams:type && (recordField || def.recordRegions || def.layout==="tuple") ? recordParams(item,path.join("::")) : undefined,
         stringValue:!type && validString(item.def),binding};
     };
     resolveItems.isDerive=(name,nested,helper)=>{
@@ -8091,7 +8101,18 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     };
     function recordParams(item:Resolved,name:string) {
       const def=item.def;
-      if (!def.recordRegions || def.expansion || def.owner.crate.sourceRoot!==root) return;
+      if (def.expansion || def.owner.crate.sourceRoot!==root) return;
+      if (def.layout==="tuple" && !def.choice && def.parameters && (def.parameters.length || def.payloadRegions)) {
+        const ts=load(item.via.file,"type-only");
+        if(ts===undefined)return;
+        const provider=verifiedProvider(item,ts,name);
+        const args=(def.payloadRegions??[]).map(id=>"$"+id).concat(def.parameters);
+        const header="export type "+def.name+"<"+args.join(", ")+"> = ";
+        if(!hasExport(provider,def,load)||!recordHeader(provider,header))
+          throw SyntaxError("無法確認泛型列舉 "+name);
+        return {regions:def.lifetimes??0,types:def.parameters.length};
+      }
+      if (!def.recordRegions) return;
       const ts=load(item.via.file,"type-only");
       if (ts===undefined) return;
       const provider=verifiedProvider(item,ts,name);
@@ -8105,8 +8126,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       const scope=scopeAt(nested);
       const use=binding ?? scope.uses.find(u=>!u.glob && u.local===name);
       let item=use ? imported(scope,use) : lookup(scope,name,new Set());
-      if (!item || !item.def.lifetimes) return false;
-      if (!regions.length && !item.def.recordRegions) return false;
+      if (!item) return false;
+      const generic=item.def.layout==="tuple" && !item.def.choice && (item.def.payloadRegions || item.def.parameters?.length);
+      if (!generic && !item.def.lifetimes) return false;
+      if (!generic && !regions.length && !item.def.recordRegions) return false;
       if (item.def.owner.crate.sourceRoot!==root) return standardCrate(item.def.owner.crate) || packageRoots.has(item.def.owner.crate.sourceRoot);
       const def=item.def;
       // lookup rebinds a glob to its consumer. Check the actual export chain.
@@ -8114,6 +8137,10 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const source=globMember(scope,name,scope.uses.filter(u=>u.glob));
         if (!source || source.def!==def) return false;
         item=source;
+      }
+      if(generic){
+        const shape=recordParams(item,name);
+        if(shape)return shape;
       }
       if (def.aliasHeader && def.parameters?.length && def.vis==="pub" && item.via===def.owner &&
           recordHeader(load(def.owner.file) ?? "",def.aliasHeader)) return true;

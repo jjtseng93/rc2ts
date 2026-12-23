@@ -1332,3 +1332,5 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 標準庫的程序和字串測試
 
 執行 `bun test tests/host-std.test.ts`。測試會建一個使用當前 Bun 的臨時命令，將測試中的 `PATH` 限制在該目錄，不需要外部編譯器。Android 的巢狀子程序若缺少 Termux 的執行支援，會在啟動暫存腳本時得到 `EACCES`。測試只在 Android 傳遞原本的 `LD_PRELOAD` 供啟動環境使用，保持命令搜尋路徑隔離。使用者自己執行譯出的建置輔助函式時，仍會依上游邏輯查詢外部工具。
+
+帶資料的列舉可執行 `bun test tests/payload-enum.test.ts tests/records-positional.test.ts`。同時覆蓋無資料、位置欄位、具名欄位及跨模組別名。修改欄位解析時要分別測 `Variant(A, B)` 與 `Variant((A, B))`，兩者在 Rust 的引數數量不同。

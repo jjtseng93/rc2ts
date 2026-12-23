@@ -4622,7 +4622,12 @@ test("tuple type-only use does not request typeof an unavailable runtime object"
     const ts=translate(source,target,m.resolver(file,target,()=>undefined,true));
     expect(ts).toContain('import type { State } from "type:library::State"');
     expect(ts).not.toContain("typeof State");
-    expect(()=>translate("pub enum State { Idle, Pair(bool, bool) }")).toThrow();
+    const pair="pub enum State { Idle, Pair(bool, bool) }";
+    expect(translate(pair)).toContain("Pair: (...v: [bool, bool]) => ({ v1: v })");
+    for(const args of ["flag","flag, flag, flag"]){
+      const call="pub fn make(flag:bool) -> State { State::Pair("+args+") }";
+      expect(()=>translate(pair+call)).toThrow("引數數量不符");
+    }
     expect(()=>translate("pub enum State { Idle = 1, Running(bool) }")).toThrow();
   });
 });

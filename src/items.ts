@@ -28,6 +28,7 @@ import { vectorCopy, vectorMethods } from "./vector-wrapper";
 import { enumDispatch, renderDispatch } from "./enum-dispatch";
 import {enumImplStart,enumPredicates,type EnumFields} from "./enum-methods";
 import { associatedTypes, traitIntersection } from "./associated-types";
+import {payloadType,tupleArity,type Payload,type PayloadInstance} from "./payload-enum";
 import { genericChoice, type TuplePattern } from "./tuple-enum";
 import { similarity } from "./similarity";
 import { constructorObject, type CheckedConstructor } from "./record-constants";
@@ -42,6 +43,7 @@ import { bootstrapUse, readDirective, publicTupleField, visibility as readVisibi
 function enumLayouts(tokens: string[]) {
   const layouts = new Map<string, EnumLayout>();
   const variants=new Map<string,string[]>();
+  const arities=new Map<string,number>(),multi=new Set<string>();
   const recordVariants=new Set<string>();
   const bindings=new Set<string>();
   const traitNames=new Set<string>();
@@ -100,16 +102,22 @@ function enumLayouts(tokens: string[]) {
       }
     }
     if ((word==="const" || word==="static") && stringItemEnd(code,i)) stringItems.add(code[i+1]);
-    if (word !== "enum" || code[i+2] !== "{") continue;
+    if (word !== "enum") continue;
+    const {params,end}=parametersAt(code,i+2);
+    if (code[end]!=="{" || (params.length && genericChoice(code,i+1))) continue;
     const name = code[i+1], members:string[]=[];
     let units = false, fields = false, tuples=false;
-    i += 3;
+    i = end+1;
     while (i < code.length && code[i] !== "}") {
       if (code[i]==="#" && code[i+1]==="[") { i=groupEnd(code,i+1); continue; }
       members.push(code[i++]);
       if (code[i] === "(" || code[i] === "{") {
-        if (code[i]==="(") tuples=true;
-        else recordVariants.add(name+"."+code[i-1]);
+        if (code[i]==="(") {
+          tuples=true;
+          const count=tupleArity(code,i);
+          arities.set(name+"."+code[i-1],count);
+          if (count!==1) multi.add(name);
+        } else recordVariants.add(name+"."+code[i-1]);
         fields = true;
         i=groupEnd(code,i);
       } else {
@@ -117,6 +125,11 @@ function enumLayouts(tokens: string[]) {
         if (code[i] === "=") i += code[i+1]==="-" ? 3 : 2;
       }
       if (code[i] === ",") i++;
+    }
+    if (params.length) {
+      if (!tuples) continue;
+      const regions=params.filter(row=>row[0]==="'").length;
+      recordParameters.set(name,{regions,types:params.length-regions});
     }
     variants.set(name,members);
     if (tuples) layouts.set(name,"tuple");
@@ -139,7 +152,7 @@ function enumLayouts(tokens: string[]) {
       }
     }
   }
-  return {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,recordParameters,unitStructs,stringItems,uses:directives.uses,signatures};
+  return {layouts,variants,arities,multi,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,recordParameters,unitStructs,stringItems,uses:directives.uses,signatures};
 }
 
 export class InactiveCfgError extends SyntaxError {
@@ -276,7 +289,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const nestedPayloads=new Set<string>();
   const payloadOrder=new Map<string,string[]>();
   const iterators = new Set<string>();
-  const {layouts,variants,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,recordParameters,unitStructs,stringItems,uses,signatures} = enumLayouts(tokens);
+  const {layouts,variants,arities,multi,recordVariants,direct,imported,bindings,localTypes,traitNames,regionAliases,recordParameters,unitStructs,stringItems,uses,signatures} = enumLayouts(tokens);
   // Rust permits references to an index before the invocation declaring it.
   // Discover at module depth only and defer provider writes until parsing succeeds.
   type LocalIndex=NonNullable<ReturnType<NonNullable<ResolveUse["localIndex"]>>>;
@@ -908,10 +921,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       const {args,regions}=typeArguments(name);
       const ty=recordType(name,record,regions,args);
       const fields=recordFields.get(name),params=recordVariables.get(name);
-      if(fields&&params){
+      const members=payloadMembers.get(name);
+      if((fields||members)&&params){
         const slots=regions.length?regions.map(id=>inSignature&&id!=="static"&&id!=="_"?"$"+id:"unknown"):
           Array(record.regions).fill("unknown");
-        recordInstances.set(ty,{name,positional:positionalRecords.has(name),fields:instantiateFields(fields,params,[...slots,...args],tupleFields)});
+        if(fields)recordInstances.set(ty,{name,positional:positionalRecords.has(name),fields:instantiateFields(fields,params,[...slots,...args],tupleFields)});
+        if(members){
+          const concrete=new Map<string,Payload>();
+          for(const [variant,{kind,fields}] of members)
+            concrete.set(variant,{kind,fields:instantiateFields(fields,params,[...slots,...args],tupleFields)});
+          payloadInstances.set(ty,{name,members:concrete});
+        }
       }
       return ty;
     }
@@ -1265,7 +1285,10 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (!bindings.has("unicode_ident") && (name === "unicode_ident.is_xid_start" || name === "unicode_ident.is_xid_continue")) {
         imports.add("unicode_ident");
       }
-      value += callArgs(staticArities.get(start));
+      const arity=staticArities.get(start)??arities.get(name);
+      if (arity===undefined && parts.length===2 && variants.get(parts[0])?.includes(parts[1]) &&
+          layouts.get(parts[0])==="tuple") throw SyntaxError("不可呼叫非元組變體 "+name);
+      value += callArgs(arity);
     }
     while (peek() === "." || peek() === "[") {
       if (take("[")) {
@@ -1944,6 +1967,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   }
 
   function constructorField():string {
+    if (itemSignature) return type("recordField");
     if (peek()==="bool" && !bindings.has("bool") && (!privateGlobs.length || direct)) {
       pos++;
       return "boolean";
@@ -1955,6 +1979,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     return type();
   }
 
+  const payloadMembers=new Map<string,Map<string,Payload>>();
+  const payloadInstances=new Map<string,PayloadInstance>();
   const recordFields=new Map<string,Map<string,string>>();
   const recordVariables=new Map<string,string[]>();
   const positionalRecords=new Map<string,{fields:Map<string,string>;params:string[]}>();
@@ -2025,7 +2051,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       if (isStruct) itemVisibility();
       const field = ident();
-      if (!isStruct && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
+      if (!isStruct && !constructor && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
       expect(":");
       const start=pos;
       const ty = constructor ? constructorField() : type(isStruct || itemDerives.length ? "recordField" : undefined);
@@ -2408,8 +2434,14 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   // access. Variant<typeof E> recovers the union of constructor results.
   function tupleEnum(name:string,itemDerives:readonly string[]):string {
     directives.tupleConstructors=true;
-    const lines=["export const "+name+" = {"];
-    const seen=new Set<string>();
+    const scope=peek()==="<"||multi.has(name)?itemGenerics(true):undefined;
+    const params=scope?.render()??"";
+    const lines=["export const "+name+" = {"],types:string[]=[];
+    const members=new Map<string,Payload>();
+    if (params) {
+      recordVariables.set(name,[...[...regionsInScope].map(id=>"$"+id),...typeParams]);
+      payloadMembers.set(name,members);
+    }
     function helpers() {
       while (peek()==="#") lines.push("    "+memberHelper(itemDerives),...comments("    "));
     }
@@ -2418,25 +2450,40 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       lines.push(...comments("    "));
       if (take("}")) break;
       helpers();
-      const member=ident(),index=seen.size;
-      if (member==="__proto__" || seen.has(member)) throw new SyntaxError("無效的列舉成員 "+member);
-      seen.add(member);
+      const member=ident(),index=members.size;
+      if (member==="__proto__" || members.has(member)) throw new SyntaxError("無效的列舉成員 "+member);
+      const fields=new Map<string,string>();
       const prefix="    "+member+": ";
       const result=") => ({ v"+index+": v }),";
+      const branch:Payload={kind:"unit",fields};
+      members.set(member,branch);
       if (take("(")) {
-        lines.push(...comments("    "));
-        helpers();
-        const field=constructorField();
-        take(",");
-        lines.push(...comments("    "));
-        expect(")");
-        lines.push(prefix+"(v: "+field+result);
+        branch.kind="tuple";
+        while (true) {
+          lines.push(...comments("    "));
+          if (take(")")) break;
+          helpers();
+          fields.set(String(fields.size),constructorField());
+          lines.push(...comments("    "));
+          if (!take(",")) { expect(")"); break; }
+        }
+        const args=(fields.size===1?"v: ":"...v: ")+payloadType(branch);
+        lines.push(prefix+params+"("+args+result);
       } else if (take("{")) {
-        lines.push(prefix+"(v: {",...namedFields(false,itemDerives,true),"    }"+result);
+        branch.kind="record";
+        lines.push(prefix+params+"(v: {",...namedFields(false,itemDerives,true,fields),"    }"+result);
       } else lines.push(prefix+index+",");
+      if (params) types.push(branch.kind==="unit"?String(index):"{ v"+index+": "+payloadType(branch)+" }");
       if (!take(",")) { expect("}"); break; }
     }
-    return [...lines,"} as const;"].join("\n");
+    lines.push("} as const;");
+    if (params) {
+      for(const id of typeParams)if(!signatureTypes.has(id))throw SyntaxError("欄位型別未保留型別參數 "+id);
+      for(const id of regionsInScope)if(!signatureRegions?.has("$"+id))throw SyntaxError("欄位型別未保留生命週期 "+id);
+      lines.push("export type "+name+params+" = "+types.join(" | ")+";");
+    }
+    scope?.close();
+    return lines.join("\n");
   }
 
   function enumItem(itemDerives:readonly string[]): string {
@@ -3663,7 +3710,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     const head="export function "+scalarName(name)+generics+"("+params.join(", ")+")";
     const end=groupEnd(tokens,pos),body=tokens.slice(pos+1,end-1);
     const code=parameterBlock(body,params,result,{
-      records:recordInstances,constructors:positionalRecords,tuples:tupleFields,mutables,
+      records:recordInstances,constructors:positionalRecords,tuples:tupleFields,payloads:payloadInstances,mutables,
       annotation(start){
         pos=bodyStart+1+start;
         const value=type();
