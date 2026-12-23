@@ -3706,6 +3706,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     // Register transitive declaration files for each consumer, even when a
     // previous consumer has already rendered the shared declaration body.
     const registered=new Set<Scope>();
+    function deriveType(provider:Crate,alias?:string){
+      return derivePaths.request(resolve(file),provider.name,target(provider.entry).replace(/\.ts$/,".derive.d.ts"),()=>{
+        const names=[...provider.macros.values()].filter(def=>def.derive).map(def=>def.name).sort();
+        return "// Rust derive identities only. No runtime implementation.\n"+names.map(name=>
+          "export type "+name+" = { readonly derive: "+JSON.stringify(provider.name+"::"+name)+" };").join("\n")+"\n";
+      },alias);
+    }
     function requestTypes(provider:Scope,types:Map<string,string[]>,name:string,alias?:string) {
       const output=target(provider.file).replace(/\.ts$/,".types.d.ts");
       const spec=typePaths.request(resolve(file),name,output,()=>compilerTypes(provider,types),alias);
@@ -5747,11 +5754,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
                 rustPath(item.def.owner,item.def.name) :
               directives.vectorWrapper ? "derive:"+provider.name :
               compactTypes ? "derive:"+provider.name+"::"+item.def.name : undefined;
-            const spec=derivePaths.request(resolve(file),provider.name,target(provider.entry).replace(/\.ts$/,".derive.d.ts"),()=>{
-              const names=[...provider.macros.values()].filter(def=>def.derive).map(def=>def.name).sort();
-              return "// Rust derive identities only. No runtime implementation.\n"+names.map(name=>
-                "export type "+name+" = { readonly derive: "+JSON.stringify(provider.name+"::"+name)+" };").join("\n")+"\n";
-            },alias);
+            const spec=deriveType(provider,alias);
             const table=directives.displayRecord ? displayDerives : erasedGroups;
             const group=table.get(spec) ?? [];
             group.push(item.def.name+(item.def.name===key ? "" : " as "+tsName(key)));
@@ -7348,6 +7351,23 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       return {name:[base,...suffix].filter(Boolean).join("."),staticArity,layout:item.def.layout,unitStruct:item.def.unitStruct,
         recordParams:type && (recordField || def.recordRegions || def.layout==="tuple") ? recordParams(item,path.join("::")) : undefined,
         stringValue:!type && validString(item.def),binding};
+    };
+    if(aliases&&managed)resolveItems.deriveType=u=>{
+      const scope=scopeAt([]),item=imported(scope,u),def=item?.def;
+      if(!item||item.variant||!visible(item,scope)||def?.kind!=="macro"||u.glob||u.vis||u.extern)return;
+      const provider=def.owner.crate;
+      if(provider.macros.get(def.name)!==def||def.owner.parent)return;
+      if(def.derive&&provider.sourceRoot===root&&!load(provider.entry))
+        return {attribute:false,name:def.name,spec:deriveType(provider,provider.name)};
+      // Only the registry attribute paired with its declared derive helper
+      // can enter the derive_where grammar. Arbitrary attributes may rewrite data.
+      if(def.proc?.attribute&&packageRoots.has(provider.sourceRoot)&&provider.name==="derive_where"&&def.name==="derive_where"&&
+         provider.macros.get("DeriveWhere")?.deriveHelpers?.includes(def.name)){
+        const id=rustPath(def.owner,def.name);
+        const spec=typePaths.request(resolve(file),id,join(out,"@deps",provider.name+".attribute.d.ts"),
+          "export type "+def.name+" = { readonly attribute: "+JSON.stringify(id)+" };\n",provider.name);
+        return {attribute:true,name:def.name,spec};
+      }
     };
     resolveItems.isDerive=(name,nested,helper)=>{
       const scope=scopeAt(nested);

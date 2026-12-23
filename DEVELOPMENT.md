@@ -1450,3 +1450,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### C 入口的區塊標籤
 
 `bun test tests/records-c.test.ts tests/host-words.test.ts` 檢查函式指標、引數、巢狀 unsafe 及 64 位元整數的邊界。`unsafe:` 只標示 Rust 區塊的範圍，在 JavaScript 中仍是普通區塊。勿用此標籤改變對非法存取的判定。
+
+### 泛型資料定義
+
+`bun test tests/derived-data.test.ts` 驗證條件 derive、具名欄位、元組、巢狀變體和別名中的關聯型別。`tests/derived-data-aot.ts` 將三份實際模組放入同一入口，包含 UTF-8 字串、emoji 與多個 `Copy` 提供者。新增限定路徑時應核對原 trait 中是否宣告該關聯型別。
