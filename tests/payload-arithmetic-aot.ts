@@ -6,7 +6,7 @@ const cx={
   data_layout():never{throw Error("unexpected data layout request");},
   target_spec():never{throw Error("unexpected target spec request");},
 };
-type Ty=TyAbiInterface<unknown,typeof cx>;
+type Ty=TyAbiInterface<unknown,typeof cx,Ty>;
 const abi=CanonAbi.C;
 function mode(kind:number):PassModeData{
   const attrs=ArgAttributes.new();

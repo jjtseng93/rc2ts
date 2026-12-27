@@ -7,7 +7,7 @@ import {CanonAbi} from "../output/rustc_abi/src/lib.receivers";
 
 const cx={label:"測試 🦀"};
 type Context=typeof cx;
-type Ty=TyAbiInterface<unknown,Context>;
+type Ty=TyAbiInterface<unknown,Context,Ty>;
 type Conv=ComputeCallConv<unknown,Ty,Context>;
 const abi=CanonAbi.C;
 const avr=AvrCallConv.new<unknown,Ty,Context>(cx,abi,false);

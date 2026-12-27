@@ -1637,3 +1637,9 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 完整 UTF-8 掃描、LEB128 與跨模組走訪
 
 執行 `bun test ./tests/{byte-dispatch,utf8-scan,source-file-fragment,source-map-fragment,parser-fragment,unwind-module,guard,leb-cli,integer-traits,index-locations,walk-collect,index-range,ordered-module,host-words}.test.ts --timeout 300000`。Linux 可先執行 `ulimit -c 0`。再跑 `bun tests/native-audit.ts src/rustc.ts tests/{byte-dispatch,utf8-scan,parser,leb-cli,trait-iterator,indexed-records}-aot.ts`。整樹比較應檢查 analyze_source_file.features.ts 是否反映實際目標，分別對 ARM64 和 x64 執行 UTF-8 邊界測試，不能把目標選擇視為執行主機已經更換。
+
+### 檢查保留掃描結果的呼叫端和建置工具
+
+執行 `bun test ./tests/{byte-dispatch,utf8-scan,build-command,reduction,diagnostic-methods,payload-loop}.test.ts --timeout 300000`。位元組掃描測試會分別產生 SSE2、LSX、未開啟 SSE2 與 ARM64 設定，並以 SourceFile 保留結果，涵蓋只有接入呼叫端才會出現的 AOT 問題。重建各目標的輸出後可執行 `bun tests/native-audit.ts src/rustc.ts tests/{parser,utf8-scan,byte-dispatch,payload-loop}-aot.ts`。
+
+Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和稽核命令中明確傳入 `--target-os=linux`。主機平台、Rust cfg 和 Bun 產生機器碼的 CPU 須分開記錄。驗證 Windows 資源需安裝可執行的 llvm-rc，測試會比較 JIT 和 Native 產生的資源以及連結指令。

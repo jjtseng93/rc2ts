@@ -3,7 +3,7 @@ import { CanonAbi, Float, HasDataLayout, Integer, Numeric, RegKind, Size, TyAbiI
 import { Reg, ArgAbi, CastTarget, ComputeCallConv, Uniform } from ".";
 import { Mut, tupleIs, bug, u8 } from "@rc2ts/compat";
 
-function classify_ret<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(cx: C, ret: ArgAbi<$a, Ty>, offset: Mut<Size>) {
+function classify_ret<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(cx: C, ret: ArgAbi<$a, Ty>, offset: Mut<Size>) {
     let dl = cx.data_layout();
     let size = ret.layout.size;
     // Complex types with unsupported component types are returned as an aggregate.
@@ -38,7 +38,7 @@ function classify_ret<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLay
     }
 }
 
-function classify_arg<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(cx: C, arg: ArgAbi<$a, Ty>, offset: Mut<Size>) {
+function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(cx: C, arg: ArgAbi<$a, Ty>, offset: Mut<Size>) {
     if (!arg.layout.is_sized()) {
         // FIXME: Update offset?
         // Not touching this...
@@ -61,10 +61,10 @@ function classify_arg<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLay
     offset.v = offset.v.align_to(align).add(size.align_to(align));
 }
 
-export class MipsCallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
+export class MipsCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
     private constructor(private readonly offset: Mut<Size>) { super(); }
 
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
         return new MipsCallConv<$a, Ty, C>(new Mut<Size>(Size.ZERO));
     }
 

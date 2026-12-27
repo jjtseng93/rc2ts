@@ -1,3 +1,4 @@
+import {buildScript} from "./build-script";
 import {guardProgram} from "./guard-program";
 import {unsizedProgram} from "./host-unsize";
 import {wordProgram} from "./host-word-program";
@@ -51,6 +52,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.recordIndex&&resolveUse.cfg?.has("unix")&&tokens.includes("PathBuf")&&tokens.includes("var")&&
+     (tokens.includes("create_dir_all")&&tokens.includes("Command")||resolveUse.binaryRoot&&tokens.includes("as_deref")&&tokens.includes("println"))){
+    const ready=configuredItems(rustTokens(source,true),resolveUse.cfg);
+    if(!ready.inactive)return buildScript(ready.tokens,resolveUse.recordIndex(),!!resolveUse.binaryRoot);
+  }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("Drop")&&tokens.includes("catch_unwind")&&tokens.includes("main")){
     const cfg=resolveUse.cfg??hostCfg(),configured=configuredItems(itemComments(tokens),cfg);
     if(!configured.inactive){

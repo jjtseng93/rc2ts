@@ -7,8 +7,31 @@ export class DenseBitSet<T extends number>{
     this.words=new Uint32Array(Math.ceil(domain_size/32));
   }
   static new_empty<T extends number>(domain_size:number){return new DenseBitSet<T>(domain_size);}
+  static new_filled<T extends number>(domain_size:number){
+    const set=new DenseBitSet<T>(domain_size);
+    const words=set.words,tail=domain_size%32;
+    words.fill(0xffff_ffff);
+    if(tail!==0)words[words.length-1]=0xffff_ffff>>>(32-tail);
+    return set;
+  }
+  is_empty(){
+    for(let i=0;i<this.words.length;i++)if(this.words[i]!==0)return false;
+    return true;
+  }
+  remove(value:T){
+    this.check(value);
+    const index=Math.floor(value/32),word=this.words[index];
+    const next=(word&~(1<<(value%32)))>>>0;
+    this.words[index]=next;
+    return next!==word;
+  }
   private check(value:T){
     if(!Number.isSafeInteger(value)||value<0||value>=this.domain_size)throw RangeError("bit index out of bounds");
+  }
+  debug(){
+    const items:number[]=[];
+    for(let i=0;i<this.domain_size;i++)if(this.contains(i as T))items.push(i);
+    return "["+items.join(", ")+"]";
   }
   count(){
     let n=0;

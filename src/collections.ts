@@ -183,6 +183,7 @@ export {u32 as checkedU32} from "./compat";
 declare const keyType:unique symbol;
 export type IndexView<I extends number,T>=readonly T[] & {readonly [keyType]?:I};
 export {BTreeSet} from "./ordered-map";
+export {expect,iter_nodes,assert_strings_eq,index,Slots,Rows,join} from "./collection-rows";
 
 // A single-payload enum constructor retains its Rust call shape.
 export function variant<K extends string>(tag:K){

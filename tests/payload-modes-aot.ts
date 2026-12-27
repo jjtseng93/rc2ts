@@ -3,7 +3,7 @@ import {ArgAttributes,CastTarget,PassMode,IndirectMode,Reg,Uniform,type PassMode
 import {Align,Size,CanonAbi,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
 
 const cx={data_layout():never{throw Error("unexpected data layout request");}};
-type Ty=TyAbiInterface<unknown,typeof cx>;
+type Ty=TyAbiInterface<unknown,typeof cx,Ty>;
 const abi=CanonAbi.C;
 const regular=Nvptx64CallConv.new<unknown,Ty,typeof cx>(cx,abi,false);
 const kernel=Nvptx64KernelCallConv.new<unknown,Ty,typeof cx>(cx,abi,false);

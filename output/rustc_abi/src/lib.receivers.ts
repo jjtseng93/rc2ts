@@ -2,8 +2,8 @@
 import { Hash64 } from "types/rustc_hashes";
 import { RegKind } from "@/rustc_abi/Reg";
 import { WrappingRange } from "types/rustc_abi/wrapping_range";
-import { BackendLaneCount, FieldsShape, Variants, Niche } from "types/rustc_abi";
-import { u32, tuple, Variant, Vec, u64, Cases, bool, u8, usize, Option, Result, Err, NonZero, OkValue, variant, Ord, Mut, panic, TryInto, then_some } from "@rc2ts/compat";
+import { BackendLaneCount, Variants, Niche } from "types/rustc_abi";
+import { u32, tuple, Variant, Vec, u64, Cases, bool, u8, NonZero, usize, IndexVec, Option, Result, Err, OkValue, variant, Ord, Mut, panic, TryInto, then_some } from "@rc2ts/compat";
 export type { RegKind };
 export { CanonAbi } from "@/rustc_abi/canon_abi";
 export type { Layout, TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
@@ -210,6 +210,17 @@ export type Scalar = Cases<{
     is_uninit_valid(this: Scalar): bool;
 };
 
+export enum FieldsShape { Primitive, Union, Array, Arbitrary }
+export type FieldsShapeData<FieldIdx> = Cases<{
+    Primitive: [],
+    Union: [NonZero<usize>],
+    Array: { stride: Size, count: u64 },
+    Arbitrary: { offsets: IndexVec<FieldIdx, Size>, in_memory_order: IndexVec<u32, FieldIdx> },
+}, typeof FieldsShape> & {
+    count(): usize;
+    offset(i: usize): Size;
+};
+
 export type AddressSpace = readonly [u32];
 export namespace AddressSpace {
     export const ZERO: AddressSpace = [0];
@@ -235,7 +246,7 @@ export enum BackendRepr {
 }
 
 export declare abstract class LayoutData<FieldIdx, VariantIdx, Self> {
-    public fields: FieldsShape<FieldIdx> & { count(): usize; };
+    public fields: FieldsShapeData<FieldIdx>;
     public variants: Variants<FieldIdx, VariantIdx>;
     public backend_repr: BackendReprData;
     public largest_niche: Option<Niche>;

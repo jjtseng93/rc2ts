@@ -122,7 +122,13 @@ class Mapped<T,U> implements Cursor<U>{
     const data=this.batch??=this.values.map(this.fn!);
     return data[this.i++];
   }
-  *enumerate():Generator<[number,U]>{let i=0;while(this.i<this.values.length)yield [i++,this.advance()];}
+  // Keep the closure bound to the mapped iterator when a generic
+  // function forwards it as a trait object. Both cursors remain lazy.
+  enumerate():Iterable<[number,U]>{
+    const self=this;
+    let i=0;
+    return {*[Symbol.iterator](){while(self.i<self.values.length)yield [i++,self.advance()];}};
+  }
   *[Symbol.iterator](){while(this.i<this.values.length)yield this.advance();}
 }
 export function checkIndexed(actual:number|readonly (number|null)[],expected:number|readonly (number|null)[]){

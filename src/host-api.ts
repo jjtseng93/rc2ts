@@ -140,6 +140,8 @@ class OutputResult {
     return this.value;
   }
 }
+import {ExitStatus} from "./host-build";
+export {BuildEnv,BuildFs,BuildPath,find_msvc_tools,buildFormat,buildPrintln} from "./host-build";
 export interface CommandExt {exec():str;}
 export class Command implements CommandExt{
   private readonly cmd:string[];
@@ -173,6 +175,20 @@ export class Command implements CommandExt{
       if(!file)throw Error("command not found: "+this.bin);
       return process.execve(file,this.cmd,vars);
     }catch(error){return globalThis.String(error);}
+  }
+  status(){
+    try{
+      // Extract the primitive exit status once at the Bun boundary. Signal
+      // termination has a null exitCode and may expose a named signal.
+      const result=Bun.spawnSync({cmd:this.cmd,env:this.environment(),stdin:"inherit",stdout:"inherit",stderr:"inherit"});
+      let code:number|null=null,signal:string|number|undefined;
+      for(const [name,value] of Object.entries(result)){
+        if(name==="exitCode"&&typeof value==="number")code=value;
+        if(name==="signalCode"&&(typeof value==="string"||typeof value==="number"))signal=value;
+      }
+      if(code===null&&!signal)throw Error("missing child status");
+      return new ExitStatus(code??-1,globalThis.String(signal??""));
+    }catch(e){return new ExitStatus(-1,"",globalThis.String(e));}
   }
   output(){
     try{
@@ -208,3 +224,5 @@ export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmet
 export {fs,RowVec,pair,eprintln} from "./host-lines";
 export {match_env,panic_env} from "./host-exec";
 export {type Result,Ok,Err} from "./compat";
+export {type DiagMessage,type DiagArgMap,Default,Suggestions} from "./host-diagnostics";
+export type Into<T> = T;

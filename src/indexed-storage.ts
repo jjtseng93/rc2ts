@@ -18,7 +18,10 @@ export function assert_ne(a:number,b:number){
 function update<T,K extends keyof T>(row:T,field:K,amount:number){
   const value=row[field];
   if(typeof value!=="number")throw TypeError("expected u32");
-  row[field]=u32(value+amount) as T[K];
+  // Generated rows have plain scalar fields. Check overflow before
+  // executing the original +=, even when reached via a reducer.
+  u32(value+amount);
+  (row[field] as number)+=amount;
 }
 
 export class Indexed<I extends Idx,T>{

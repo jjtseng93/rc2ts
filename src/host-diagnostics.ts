@@ -44,3 +44,11 @@ export function unwrap_diag<T>(result:import("./compat").Result<T,Diag>){
   if(result.ok)return result.value;
   throw Error("called Result::unwrap() on an Err value: "+result.error.message);
 }
+
+// Raw messages are string views. An inline Fluent template is a separate
+// value, so a string containing braces is never treated as a translation.
+export type DiagMessage=string|{inline:string};
+export type DiagArgMap=Map<string,string|number>;
+export const Default={default():DiagArgMap{return new Map();}};
+export type Suggestions={tag:"Enabled";data:never[]};
+export const Suggestions={Enabled(data:never[]):Suggestions{return {tag:"Enabled",data};}};

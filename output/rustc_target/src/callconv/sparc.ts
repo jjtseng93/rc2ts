@@ -37,7 +37,7 @@ function classify_complex_ret<$a, Ty>(ret: ArgAbi<$a, Ty>, component: Numeric) {
     ret.cast_to(cast);
 }
 
-function classify_arg<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(cx: C, arg: ArgAbi<$a, Ty>) {
+function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(cx: C, arg: ArgAbi<$a, Ty>) {
     if (!arg.layout.is_sized()) {
         // Not touching this...
         return;
@@ -60,8 +60,8 @@ function classify_arg<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLay
     classify_shared(arg);
 }
 
-export class SparcCallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
+export class SparcCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
         return new SparcCallConv<$a, Ty, C>();
     }
 

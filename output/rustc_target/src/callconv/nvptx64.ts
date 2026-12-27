@@ -11,7 +11,7 @@ function classify_ret<Ty>(ret: ArgAbi<unknown, Ty>) {
     }
 }
 
-function classify_arg<$a, Ty extends TyAbiInterface<$a, C>, C>(cx: C, arg: ArgAbi<$a, Ty>) {
+function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C>(cx: C, arg: ArgAbi<$a, Ty>) {
     if (arg.layout.pass_indirectly_in_non_rustic_abis(cx)) {
         arg.make_indirect();
         return;
@@ -42,7 +42,7 @@ function classify_aggregate<Ty>(arg: ArgAbi<unknown, Ty>) {
     }
 }
 
-function classify_arg_kernel<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(_cx: C, arg: ArgAbi<$a, Ty>) {
+function classify_arg_kernel<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(_cx: C, arg: ArgAbi<$a, Ty>) {
     {
         const v = arg.mode;
         const { PassMode: tag } = v;
@@ -72,8 +72,8 @@ function classify_arg_kernel<$a, Ty extends TyAbiInterface<$a, C>, C extends Has
     }
 }
 
-export class Nvptx64CallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
+export class Nvptx64CallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
         return new Nvptx64CallConv<$a, Ty, C>();
     }
 
@@ -91,8 +91,8 @@ export class Nvptx64CallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends Has
     }
 }
 
-export class Nvptx64KernelCallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
+export class Nvptx64KernelCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
         return new Nvptx64KernelCallConv<$a, Ty, C>();
     }
 

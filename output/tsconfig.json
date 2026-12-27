@@ -26,6 +26,9 @@
       "@/rustc_middle/mir/basic_blocks": [
         "./rustc_middle/src/mir/basic_blocks.api.ts"
       ],
+      "@/rustc_middle/mir/coverage/indexed": [
+        "./rustc_middle/src/mir/coverage.indexed.ts"
+      ],
       "@/rustc_middle/mir/statement": [
         "./rustc_middle/src/mir/statement.api.ts"
       ],
@@ -80,6 +83,9 @@
       "@rc2ts/derive/rustc_macros": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
+      "@rc2ts/derive/rustc_macros::Diagnostic": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
       "@rc2ts/derive/rustc_macros::PrintAttribute": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
@@ -97,6 +103,9 @@
       ],
       "@rc2ts/radix": [
         "./../src/std-radix.ts"
+      ],
+      "crate-types/rustc_borrowck/diagnostics": [
+        "./@deps/compiler/crate-types/rustc_borrowck/diagnostics.exports.d.ts"
       ],
       "crate-types/rustc_middle/hooks": [
         "./@deps/compiler/crate-types/rustc_middle/hooks.exports.d.ts"
@@ -121,6 +130,9 @@
       ],
       "dep:text:rustc_target/src/spec/targets/thumbv7a_vex_v5_linker_script.ld": [
         "./rustc_target/src/spec/targets/thumbv7a_vex_v5_linker_script.ld.data.ts"
+      ],
+      "dep:text:rustc_windows_rc/rustc.rc.in": [
+        "./rustc_windows_rc/rustc.rc.in.data.ts"
       ],
       "derive_where": [
         "./@deps/derive_where.attribute.d.ts"
@@ -229,6 +241,9 @@
       ],
       "enum:rustc_codegen_ssa::common::RealPredicate": [
         "./rustc_codegen_ssa/src/common.RealPredicate.enum.ts"
+      ],
+      "enum:rustc_errors::Style": [
+        "./rustc_errors/src/lib.Style.enum.ts"
       ],
       "enum:rustc_hir::hir::RangeEnd": [
         "./rustc_hir/src/hir.RangeEnd.enum.ts"
@@ -581,6 +596,9 @@
       "rustc_attr_parsing/target_checking/@Policy": [
         "./rustc_attr_parsing/src/target_checking.Policy.ts"
       ],
+      "rustc_borrowck/session_diagnostics/@imports": [
+        "./rustc_borrowck/src/session_diagnostics.imports.ts"
+      ],
       "rustc_borrowck/type_check/liveness/local_use_map/@imports": [
         "./rustc_borrowck/src/type_check/liveness/local_use_map.imports.ts"
       ],
@@ -848,11 +866,17 @@
       "rustc_error_codes": [
         "./rustc_error_codes/src/lib.ts"
       ],
+      "rustc_error_messages/@labels": [
+        "./rustc_error_messages/src/lib.labels.ts"
+      ],
       "rustc_errors::Applicability": [
         "./rustc_lint_defs/src/lib.types.d.ts"
       ],
       "rustc_errors::codes::E0130": [
         "./rustc_errors/src/codes.E0130.const.d.ts"
+      ],
+      "rustc_errors::codes::E0161": [
+        "./rustc_errors/src/codes.E0161.const.d.ts"
       ],
       "rustc_errors::codes::E0198": [
         "./rustc_errors/src/codes.E0198.const.d.ts"
@@ -889,6 +913,9 @@
       ],
       "rustc_errors::codes::E0472": [
         "./rustc_errors/src/codes.E0472.const.d.ts"
+      ],
+      "rustc_errors::codes::E0505": [
+        "./rustc_errors/src/codes.E0505.const.d.ts"
       ],
       "rustc_errors::codes::E0554": [
         "./rustc_errors/src/codes.E0554.const.d.ts"
@@ -955,6 +982,15 @@
       ],
       "rustc_errors::E0799": [
         "./rustc_errors/src/codes.E0799.const.d.ts"
+      ],
+      "rustc_errors::MultiSpan": [
+        "./rustc_error_messages/src/lib.types.d.ts"
+      ],
+      "rustc_errors/diagnostic/@state": [
+        "./rustc_errors/src/diagnostic.state.ts"
+      ],
+      "rustc_errors/diagnostic/@state_api": [
+        "./rustc_errors/src/diagnostic.state_api.ts"
       ],
       "rustc_feature::AttributeStability": [
         "./rustc_feature/src/builtin_attrs.ts"
@@ -1952,6 +1988,12 @@
       "rustc_type_ir/solve": [
         "./@deps/compiler/rustc_type_ir/solve.exports.d.ts"
       ],
+      "rustc_windows_rc": [
+        "./rustc_windows_rc/src/lib.ts"
+      ],
+      "rustc_windows_rc::VersionInfoFileType": [
+        "./rustc_windows_rc/src/lib.ts"
+      ],
       "sysroot-alloc/borrow": [
         "./@deps/sysroot-alloc/sysroot-alloc/borrow.exports.d.ts"
       ],
@@ -1996,9 +2038,6 @@
       ],
       "type:rustc_abi::extern_abi::ExternAbi::@input": [
         "./rustc_abi/src/extern_abi.ExternAbi.input.d.ts"
-      ],
-      "type:rustc_abi::FieldsShape": [
-        "./rustc_abi/src/lib.types.d.ts"
       ],
       "type:rustc_abi::HasDataLayout": [
         "./rustc_abi/src/lib.HasDataLayout.trait.d.ts"
@@ -2222,6 +2261,9 @@
       "type:rustc_attr_parsing::template::@inputs": [
         "./rustc_attr_parsing/src/@template.d.ts"
       ],
+      "type:rustc_borrowck::diagnostics::region_name::RegionName": [
+        "./rustc_borrowck/src/diagnostics/region_name.crate.types.d.ts"
+      ],
       "type:rustc_codegen_cranelift::linkage::@inputs": [
         "./rustc_codegen_cranelift/src/@linkage.d.ts"
       ],
@@ -2276,14 +2318,29 @@
       "type:rustc_error_messages::MultiSpan": [
         "./rustc_error_messages/src/lib.types.d.ts"
       ],
+      "type:rustc_errors::codes::ErrCode": [
+        "./rustc_errors/src/codes.types.d.ts"
+      ],
       "type:rustc_errors::DiagCtxtHandle": [
         "./rustc_errors/src/lib.types.d.ts"
       ],
       "type:rustc_errors::diagnostic::Diag": [
         "./rustc_errors/src/diagnostic.types.d.ts"
       ],
+      "type:rustc_errors::diagnostic::Diagnostic": [
+        "./rustc_errors/src/diagnostic.Diagnostic.trait.d.ts"
+      ],
+      "type:rustc_errors::diagnostic::IsLint": [
+        "./rustc_errors/src/diagnostic.types.d.ts"
+      ],
+      "type:rustc_errors::diagnostic::Subdiag": [
+        "./rustc_errors/src/diagnostic.types.d.ts"
+      ],
       "type:rustc_errors::diagnostic::Subdiagnostic": [
         "./rustc_errors/src/diagnostic.Subdiagnostic.trait.d.ts"
+      ],
+      "type:rustc_errors::Level": [
+        "./rustc_errors/src/lib.types.d.ts"
       ],
       "type:rustc_hashes::Hash64": [
         "./rustc_hashes/src/lib.types.d.ts"
@@ -2609,6 +2666,12 @@
       "type:rustc_mir_transform::body_is_nounwind::@providers": [
         "./rustc_mir_transform/src/@body_is_nounwind.d.ts"
       ],
+      "type:rustc_mir_transform::coverage::counters::node_flow::@inputs": [
+        "./rustc_mir_transform/src/coverage/counters/@node_flow.d.ts"
+      ],
+      "type:rustc_mir_transform::coverage::counters::node_flow::tests::@inputs": [
+        "./rustc_mir_transform/src/coverage/counters/node_flow/@tests.d.ts"
+      ],
       "type:rustc_mir_transform::pass_manager::@inputs": [
         "./rustc_mir_transform/src/@pass_manager.d.ts"
       ],
@@ -2855,6 +2918,9 @@
       "types/rustc_errors": [
         "./@deps/compiler/types/rustc_errors.exports.d.ts"
       ],
+      "types/rustc_errors/diagnostic": [
+        "./@deps/compiler/types/rustc_errors/diagnostic.exports.d.ts"
+      ],
       "types/rustc_hashes": [
         "./@deps/compiler/types/rustc_hashes.exports.d.ts"
       ],
@@ -3033,6 +3099,10 @@
         "derive:rustc_macros::Decodable",
         "derive:rustc_macros::Encodable",
         "derive:rustc_macros::StableHash"
+      ],
+      "./rustc_borrowck/src/session_diagnostics.ts": [
+        "@rc2ts/derive/rustc_macros::Diagnostic",
+        "derive:rustc_macros"
       ],
       "./rustc_driver_impl/src/diagnostics.ts": [
         "derive:rustc_macros"
@@ -3640,6 +3710,22 @@
         "type:rustc_span::symbol::Symbol",
         "type:rustc_target::asm::InlineAsmRegOrRegClass"
       ],
+      "./rustc_borrowck/src/session_diagnostics.ts": [
+        "rustc_errors::MultiSpan",
+        "rustc_errors::codes::E0161",
+        "rustc_errors::codes::E0505",
+        "rustc_span::Span",
+        "type:rustc_borrowck::diagnostics::region_name::RegionName",
+        "type:rustc_errors::DiagCtxtHandle",
+        "type:rustc_errors::Level",
+        "type:rustc_errors::codes::ErrCode",
+        "type:rustc_errors::diagnostic::Diagnostic",
+        "type:rustc_errors::diagnostic::IsLint",
+        "type:rustc_errors::diagnostic::Subdiag",
+        "type:rustc_middle::ty::Ty",
+        "type:rustc_middle::ty::generic_args::GenericArg",
+        "type:rustc_span::span_encoding::Span"
+      ],
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts": [
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -4053,6 +4139,12 @@
         "type:rustc_mir_transform::body_is_nounwind::@providers",
         "type:rustc_span::def_id::LocalDefId"
       ],
+      "./rustc_mir_transform/src/coverage/counters/node_flow.ts": [
+        "type:rustc_mir_transform::coverage::counters::node_flow::@inputs"
+      ],
+      "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts": [
+        "type:rustc_mir_transform::coverage::counters::node_flow::tests::@inputs"
+      ],
       "./rustc_mir_transform/src/remove_place_mention.ts": [
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
@@ -4199,7 +4291,6 @@
       ],
       "./rustc_target/src/callconv/amdgpu.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4209,7 +4300,6 @@
       ],
       "./rustc_target/src/callconv/avr.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4219,7 +4309,6 @@
       ],
       "./rustc_target/src/callconv/bpf.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4229,7 +4318,6 @@
       ],
       "./rustc_target/src/callconv/csky.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4239,7 +4327,6 @@
       ],
       "./rustc_target/src/callconv/hexagon.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4249,7 +4336,6 @@
       ],
       "./rustc_target/src/callconv/m68k.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4259,7 +4345,6 @@
       ],
       "./rustc_target/src/callconv/mips.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4269,7 +4354,6 @@
       ],
       "./rustc_target/src/callconv/msp430.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4279,7 +4363,15 @@
       ],
       "./rustc_target/src/callconv/nvptx64.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
+        "type:rustc_abi::Niche",
+        "type:rustc_abi::Variants",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
+        "type:rustc_hashes::Hash64"
+      ],
+      "./rustc_target/src/callconv/s390x.ts": [
+        "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4289,7 +4381,6 @@
       ],
       "./rustc_target/src/callconv/sparc.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4299,7 +4390,6 @@
       ],
       "./rustc_target/src/callconv/x86_win64.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -4309,7 +4399,6 @@
       ],
       "./rustc_target/src/callconv/xtensa.ts": [
         "type:rustc_abi::BackendLaneCount",
-        "type:rustc_abi::FieldsShape",
         "type:rustc_abi::Niche",
         "type:rustc_abi::Variants",
         "type:rustc_abi::layout::FieldIdx",
@@ -7358,6 +7447,71 @@
           "local": "ReifyReason"
         }
       ],
+      "./rustc_borrowck/src/session_diagnostics.ts": [
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::generic_args::GenericArg",
+          "name": "GenericArg",
+          "local": "GenericArg"
+        },
+        {
+          "module": "types/rustc_middle/ty",
+          "pkg": "compiler",
+          "source": "type:rustc_middle::ty::Ty",
+          "name": "Ty",
+          "local": "Ty"
+        },
+        {
+          "module": "crate-types/rustc_borrowck/diagnostics",
+          "pkg": "compiler",
+          "source": "type:rustc_borrowck::diagnostics::region_name::RegionName",
+          "name": "RegionName",
+          "local": "RegionName"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::DiagCtxtHandle",
+          "name": "DiagCtxtHandle",
+          "local": "DiagCtxtHandle"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::Level",
+          "name": "Level",
+          "local": "Level"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::codes::ErrCode",
+          "name": "ErrCode",
+          "local": "ErrCode"
+        },
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::Subdiag",
+          "name": "Subdiag",
+          "local": "Subdiag"
+        },
+        {
+          "module": "types/rustc_errors/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::IsLint",
+          "name": "IsLint",
+          "local": "IsLint"
+        }
+      ],
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts": [
         {
           "module": "types/rustc_span",
@@ -9652,13 +9806,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Variants",
           "name": "Variants",
           "local": "Variants"
@@ -9706,13 +9853,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
         },
         {
           "module": "types/rustc_abi",
@@ -9768,13 +9908,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Variants",
           "name": "Variants",
           "local": "Variants"
@@ -9822,13 +9955,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
         },
         {
           "module": "types/rustc_abi",
@@ -9884,13 +10010,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Variants",
           "name": "Variants",
           "local": "Variants"
@@ -9938,13 +10057,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
         },
         {
           "module": "types/rustc_abi",
@@ -10000,13 +10112,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Variants",
           "name": "Variants",
           "local": "Variants"
@@ -10054,13 +10159,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
         },
         {
           "module": "types/rustc_abi",
@@ -10116,9 +10214,53 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
+          "source": "type:rustc_abi::Variants",
+          "name": "Variants",
+          "local": "Variants"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Niche",
+          "name": "Niche",
+          "local": "Niche"
+        },
+        {
+          "module": "types/rustc_hashes",
+          "pkg": "compiler",
+          "source": "type:rustc_hashes::Hash64",
+          "name": "Hash64",
+          "local": "Hash64"
+        }
+      ],
+      "./rustc_target/src/callconv/s390x.ts": [
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        },
+        {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
         },
         {
           "module": "types/rustc_abi",
@@ -10174,13 +10316,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Variants",
           "name": "Variants",
           "local": "Variants"
@@ -10232,13 +10367,6 @@
         {
           "module": "types/rustc_abi",
           "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
           "source": "type:rustc_abi::Variants",
           "name": "Variants",
           "local": "Variants"
@@ -10286,13 +10414,6 @@
           "source": "type:rustc_abi::layout::FieldIdx",
           "name": "FieldIdx",
           "local": "FieldIdx"
-        },
-        {
-          "module": "types/rustc_abi",
-          "pkg": "compiler",
-          "source": "type:rustc_abi::FieldsShape",
-          "name": "FieldsShape",
-          "local": "FieldsShape"
         },
         {
           "module": "types/rustc_abi",
@@ -10539,6 +10660,9 @@
         "enum:rustc_middle::mir::syntax::WithRetag",
         "enum:rustc_middle::ty::instance::ReifyReason",
         "enum:rustc_type_ir::Variance"
+      ],
+      "./rustc_borrowck/src/session_diagnostics.ts": [
+        "enum:rustc_errors::Style"
       ],
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts": [
         "enum:rustc_middle::mir::syntax::BackwardIncompatibleDropReason",
@@ -10877,6 +11001,12 @@
       "./rustc_borrowck/src/polonius/legacy/location.ts": [
         "rustc_middle/mir/@Locations"
       ],
+      "./rustc_borrowck/src/session_diagnostics.ts": [
+        "rustc_borrowck/session_diagnostics/@imports",
+        "rustc_error_messages/@labels",
+        "rustc_errors/diagnostic/@state",
+        "rustc_errors/diagnostic/@state_api"
+      ],
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts": [
         "@/rustc_middle/mir/visit/walk",
         "@/rustc_middle/mir/walk",
@@ -10913,6 +11043,9 @@
       ],
       "./rustc_data_structures/src/profiling/tests.ts": [
         "rustc_data_structures/profiling/@display"
+      ],
+      "./rustc_driver/build.ts": [
+        "dep:text:rustc_windows_rc/rustc.rc.in"
       ],
       "./rustc_expand/src/diagnostics.ts": [
         "rustc_lexer/@char"
@@ -11016,6 +11149,12 @@
       ],
       "./rustc_mir_dataflow/src/points.ts": [
         "rustc_middle/mir/@Locations"
+      ],
+      "./rustc_mir_transform/src/coverage/counters/node_flow.ts": [
+        "@/rustc_middle/mir/coverage/indexed"
+      ],
+      "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts": [
+        "@/rustc_middle/mir/coverage/indexed"
       ],
       "./rustc_mir_transform/src/remove_place_mention.ts": [
         "@/rustc_middle/mir",
@@ -11233,6 +11372,14 @@
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
         "@/rustc_target/callconv"
+      ],
+      "./rustc_target/src/callconv/s390x.ts": [
+        "@/rustc_abi",
+        "@/rustc_abi/Reg",
+        "@/rustc_abi/canon_abi",
+        "@/rustc_abi/layout/ty",
+        "@/rustc_target/callconv",
+        "@/rustc_target/spec"
       ],
       "./rustc_target/src/callconv/sparc.ts": [
         "@/rustc_abi",
@@ -13255,6 +13402,12 @@
       ],
       "./rustc_type_ir/src/opaque_ty.ts": [
         "rustc_type_ir/opaque_ty/@imports"
+      ],
+      "./rustc_windows_rc/src/lib.ts": [
+        "dep:text:rustc_windows_rc/rustc.rc.in"
+      ],
+      "./rustc/build.ts": [
+        "dep:text:rustc_windows_rc/rustc.rc.in"
       ]
     },
     "compatUsers": [
@@ -13293,6 +13446,7 @@
       "./rustc_attr_parsing/src/attributes/unroll.ts",
       "./rustc_borrowck/src/def_use.ts",
       "./rustc_borrowck/src/diagnostics/find_all_local_uses.ts",
+      "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_borrowck/src/type_check/liveness/local_use_map.ts",
       "./rustc_codegen_cranelift/example/dst-field-align.ts",
       "./rustc_codegen_cranelift/src/linkage.ts",
@@ -13389,6 +13543,7 @@
       "./rustc_target/src/callconv/mips.ts",
       "./rustc_target/src/callconv/msp430.ts",
       "./rustc_target/src/callconv/nvptx64.ts",
+      "./rustc_target/src/callconv/s390x.ts",
       "./rustc_target/src/callconv/sparc.ts",
       "./rustc_target/src/callconv/x86_win64.ts",
       "./rustc_target/src/callconv/xtensa.ts",
@@ -13792,7 +13947,8 @@
       "./rustc_type_ir/src/generic_arg.ts",
       "./rustc_type_ir/src/opaque_ty.ts",
       "./rustc_type_ir/src/pattern.ts",
-      "./rustc_type_ir/src/solve/inspect.ts"
+      "./rustc_type_ir/src/solve/inspect.ts",
+      "./rustc_windows_rc/src/lib.ts"
     ],
     "flowUsers": [
       "./rustc_data_structures/src/profiling/tests.ts",
@@ -13809,9 +13965,11 @@
       "./rustc_data_structures/src/base_n/tests.ts"
     ],
     "hostUsers": [
+      "./rustc/build.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/unroll.ts",
+      "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_codegen_cranelift/build_system/config.ts",
       "./rustc_codegen_cranelift/build_system/path.ts",
       "./rustc_codegen_cranelift/build_system/rustc_info.ts",
@@ -13832,6 +13990,7 @@
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
       "./rustc_codegen_ssa/src/back/linker/tests.ts",
+      "./rustc_driver/build.ts",
       "./rustc_feature/src/tests.ts",
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_serialize/src/int_overflow.ts",
@@ -13840,10 +13999,12 @@
       "./rustc_session/src/config/externs.ts",
       "./rustc_session/src/config/externs/tests.ts",
       "./rustc_session/src/config/native_libs/tests.ts",
-      "./rustc_session/src/macros.ts"
+      "./rustc_session/src/macros.ts",
+      "./rustc_windows_rc/src/lib.ts"
     ],
     "linkedUsers": [
       "./rustc_borrowck/src/polonius/legacy/location.ts",
+      "./rustc_borrowck/src/session_diagnostics.ts",
       "./rustc_data_structures/src/graph/linked_graph/mod.ts",
       "./rustc_data_structures/src/graph/linked_graph/tests.ts"
     ],
@@ -13891,6 +14052,8 @@
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
       "./rustc_mir_dataflow/src/points.ts",
+      "./rustc_mir_transform/src/coverage/counters/node_flow.ts",
+      "./rustc_mir_transform/src/coverage/counters/node_flow/tests.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",
       "./rustc_mir_transform/src/remove_storage_markers.ts",
       "./rustc_mir_transform/src/strip_debuginfo.ts"

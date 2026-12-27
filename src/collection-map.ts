@@ -30,6 +30,12 @@ export class Iterator<T extends number>{
   *filter(test:(v:T)=>boolean){for(let v=this.next();v!==null;v=this.next())if(test(v))yield v;}
   *[Symbol.iterator](){for(let v=this.next();v!==null;v=this.next())yield v;}
   cloned(){return this;}
+  reduce(f:(a:T,b:T)=>T):T|null{
+    let acc=this.next();
+    if(acc===null)return null;
+    for(let v=this.next();v!==null;v=this.next())acc=f(acc,v);
+    return acc;
+  }
   any(fn:(v:T)=>boolean){for(let n=this.next();n!==null;n=this.next())if(fn(n))return true;return false;}
   next():T|null{
     if(this.offset===this.stop)return null;

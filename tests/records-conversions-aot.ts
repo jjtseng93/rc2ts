@@ -5,7 +5,7 @@ import type {TyAbiInterface} from "../output/rustc_abi/src/layout/ty.receivers";
 
 const cx={name:"🦀"};
 type C=typeof cx;
-type Ty=TyAbiInterface<unknown,C>;
+type Ty=TyAbiInterface<unknown,C,Ty>;
 const cc=CSkyCallConv.new<unknown,Ty,C>(cx,CanonAbi.C,false);
 const regs=[Reg.i8(),Reg.i16(),Reg.i32(),Reg.i64(),Reg.i128(),Reg.f16(),Reg.f32(),Reg.f64(),Reg.x87_f80(),Reg.f128(),Reg.opaque_vector(Size.from_bits(256))];
 for(const v of regs){

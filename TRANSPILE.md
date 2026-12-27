@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 647／2,277 檔通過，其中 646 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 654／2,277 檔通過，其中 653 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 647 份（28.41%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 597 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 32 份、`rustc_attr_parsing` 23 份、`rustc_data_structures` 19 份、`rustc_lint` 15 份、`rustc_codegen_cranelift` 13 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_span` 5 份、`rustc_feature` 4 份、`rustc_session` 4 份、`rustc_structures` 3 份、`rustc_attr_ir` 3 份、`rustc_serialize` 3 份、`rustc_borrowck` 3 份、`rustc_ast` 3 份、`rustc_mir_transform` 3 份、`rustc_codegen_ssa` 2 份、`rustc_macros` 2 份、`rustc_mir_dataflow` 2 份、`rustc_lint_defs` 1 份、`rustc_ast_passes` 1 份、`rustc_interface` 1 份、`rustc_metadata` 1 份、`rustc_driver_impl` 1 份、`rustc_error_codes` 1 份、`rustc_index` 1 份、`rustc_pattern_analysis` 1 份、`rustc_incremental` 1 份、`rustc_mir_build` 1 份、`rustc_thread_pool` 1 份、`rustc_hir` 1 份、`rustc_next_trait_solver` 1 份、`rustc_expand` 1 份、`rustc_codegen_llvm` 1 份、`rustc_ast_lowering` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 654 份（28.72%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 604 份包含 `rustc_target` 426 份、`rustc_codegen_gcc` 32 份、`rustc_attr_parsing` 23 份、`rustc_data_structures` 19 份、`rustc_lint` 15 份、`rustc_codegen_cranelift` 13 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_mir_transform` 5 份、`rustc_span` 5 份、`rustc_borrowck` 4 份、`rustc_session` 4 份、`rustc_feature` 4 份、`rustc_structures` 3 份、`rustc_ast` 3 份、`rustc_attr_ir` 3 份、`rustc_serialize` 3 份、`rustc_macros` 2 份、`rustc_mir_dataflow` 2 份、`rustc_codegen_ssa` 2 份、`rustc_expand` 1 份、`rustc_pattern_analysis` 1 份、`rustc_hir` 1 份、`rustc_codegen_llvm` 1 份、`rustc_index` 1 份、`rustc_error_codes` 1 份、`rustc_driver` 1 份、`rustc_ast_lowering` 1 份、`rustc_interface` 1 份、`rustc_driver_impl` 1 份、`rustc_thread_pool` 1 份、`rustc_ast_passes` 1 份、`rustc_lint_defs` 1 份、`rustc_incremental` 1 份、`rustc` 1 份、`rustc_mir_build` 1 份、`rustc_metadata` 1 份、`rustc_next_trait_solver` 1 份、`rustc_windows_rc` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4711,6 +4711,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | MIR 走訪、位置索引與列舉巨集 | 4 | 639 |
 | 借用迭代器、索引範圍與清理順序 | 3 | 642 |
 | 完整 UTF-8 掃描、LEB128 與跨模組走訪 | 5 | 647 |
+| 覆蓋率計數、S390x 呼叫慣例、借用診斷與 Windows 資源 | 7 | 654 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6701,3 +6702,12 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [LEB128](output/rustc_serialize/src/leb128.ts) 60.17%，[上游測試](output/rustc_serialize/src/leb128/tests.ts) 63.25%。覆蓋有號與無號整數、邊界、截斷和溢位，opaque 的位元組操作仍是投影。[區域變數使用鏈](output/rustc_borrowck/src/type_check/liveness/local_use_map.ts) 60.80%，連結 MIR 的走訪、位置索引與可暫停的後繼節點迭代。
 - [執行緒池展開](output/rustc_thread_pool/src/unwind.ts) 60.14%。以 using 配合反向釋放，檢查成功回傳、失敗和預期的中止訊號。只驗證支援的 panic 載荷，跨 Worker 傳輸尚未涵蓋。
 - ARM64、x64 目標設定各通過 647／2,277，原有 642 份全部保留，其中清理測試提高到 61.20%。1,619 份尚未支援、7 份相似度不足、4 份 cfg 停用。Linux ARM64 主機兩組逐檔建置失敗和 AOT causes 均為 0。嚴格檢查 1,926 份，54 項測試共 1,228 個斷言，另測 20 個 Native 入口均為 0 causes。11 個範例分別用 JIT 和單一執行檔產生 TS 和 LLVM IR，每個範例同格式均逐位元組一致。hello 的 IR 經 Clang 連結後與 TS 執行輸出均為「Hello, 測試🦀!」。
+
+### 走訪、診斷與建置工具的跨模組驗證
+
+- [覆蓋率計數](output/rustc_mir_transform/src/coverage/counters/node_flow.ts) 63.67%，[測試](output/rustc_mir_transform/src/coverage/counters/node_flow/tests.ts) 60.51%。保留圖上的優先順序、索引歸併、計數器溢位與發生錯誤時的中止點。索引資料的局部投影另計。
+- [S390x](output/rustc_target/src/callconv/s390x.ts) 62.81%。支援可變的值接收者、複製參數、重複判斷判別值及巢狀模式。直接取出迴圈中被重新賦值的聯集資料會留下 1 個 AOT cause，改在對應分支解構欄位後歸零。
+- [借用檢查的診斷](output/rustc_borrowck/src/session_diagnostics.ts) 60.11%。實作診斷回呼、多重位置標記及追蹤呼叫端的輸入合約。
+- [Windows 資源](output/rustc_windows_rc/src/lib.ts) 74.65%，兩個建置程式 [driver](output/rustc_driver/build.ts) 74.73% 和 [rustc](output/rustc/build.ts) 80.88%。用 Bun 執行依序寫檔和呼叫外部程式，驗證連結參數、失敗時的停止點及含 emoji 的路徑。Android 的 llvm-rc 會把開頭的 `/data` 當成 `/D` 定義，測試改傳相對 OUT_DIR 後能驗證實際的 .res 位元組。相容層仍逐項傳遞原始引數。此處尚未在 Windows 主機驗證。
+- [UTF-8 掃描器](output/rustc_span/src/analyze_source_file.ts) 的 x64 設定單獨稽核有 0 causes，接到保留行首陣列的 SourceFile 時出現 2 個。先計算位元組位置再呼叫原來的 push，原始分 62.56%，完整編譯器、解析器及包含 SSE2、LSX 的回歸測試均歸零。
+- 純 Bun 以 Linux ARM64、x64 為 Rust 目標設定，分別通過 654／2,277 份，原有 647 份全數保留。尚有 1,612 份待支援、7 份相似度不足、4 份 cfg 未啟用。兩種設定的 AOT 都在 ARM64 主機上執行。

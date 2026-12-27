@@ -32,7 +32,7 @@ function classify_ret<Ty>(ret: ArgAbi<unknown, Ty>) {
     }
 }
 
-function classify_arg<$a, Ty extends TyAbiInterface<$a, C>, C>(cx: C, arg: ArgAbi<$a, Ty>) {
+function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C>(cx: C, arg: ArgAbi<$a, Ty>) {
     if (!arg.layout.is_sized()) {
         // Not touching this...
         return;
@@ -48,8 +48,8 @@ function classify_arg<$a, Ty extends TyAbiInterface<$a, C>, C>(cx: C, arg: ArgAb
     }
 }
 
-export class BpfCallConv<$a, Ty extends TyAbiInterface<$a, C>, C> extends ComputeCallConv<$a, Ty, C> {
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
+export class BpfCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C> extends ComputeCallConv<$a, Ty, C> {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
         return new BpfCallConv<$a, Ty, C>();
     }
 

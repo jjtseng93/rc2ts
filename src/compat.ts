@@ -1,3 +1,4 @@
+export type {IndexVec} from "./collections";
 export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,$freeze} from "./lint-runtime";
 import {Option,None} from "./std-checked";
 import {Components,writeNumbers} from "./host-components";
@@ -810,7 +811,9 @@ export abstract class Struct {
 // Only for verified enums with numeric units and one string constructor.
 // A wildcard matches any payload without constructing a comparison object.
 type StringVariant = { tag: number; v: string };
-export function matches(value: number | StringVariant, ...patterns: (number | ((v: string) => StringVariant))[]): boolean {
+export function matches(value: number | StringVariant, ...patterns: (number | ((v: string) => StringVariant))[]): boolean;
+export function matches(value: number | {tag:number}, ...patterns: number[]): boolean;
+export function matches(value: number | {tag:number}, ...patterns: (number | ((v: string) => StringVariant))[]): boolean {
   for (const pattern of patterns) {
     if (typeof pattern === "function" ? typeof value === "object" : value === pattern) return true;
   }

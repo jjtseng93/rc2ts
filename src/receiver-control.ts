@@ -24,9 +24,18 @@ export function conditional(c:Calls,row:Row,expected?:Type){
   return {type,text:"("+predicate.text+" ? "+left.text+" : "+right.text+")"};
 }
 
+export function branchBody(row:Row,at:number){
+  let binding=row[at+1]==="let";
+  for(let i=at+1;i<row.length;i++){
+    if(row[i]==="=")binding=false;
+    else if(row[i]==="{"&&!binding)return i;
+    else if(["(","[","{"].includes(row[i]))i=groupEnd(row,i)-1;
+  }
+  return -1;
+}
 export function ifEnd(row:Row,at:number){
   for(;;){
-    const start=row.indexOf("{",at+1);
+    const start=branchBody(row,at);
     if(start<0)throw SyntaxError("expected condition");
     const end=groupEnd(row,start);
     if(row[end]!=="else")return end;

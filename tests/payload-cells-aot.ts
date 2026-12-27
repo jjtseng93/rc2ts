@@ -9,7 +9,7 @@ let pointer=4n;
 const dl=targetLayout(()=>{trace.push("P");return Size.from_bytes(pointer);},()=>{throw Error("unexpected bound check");});
 const cx={data_layout(){trace.push("D");return dl;}};
 type Context=typeof cx;
-type Ty=TyAbiInterface<unknown,Context>;
+type Ty=TyAbiInterface<unknown,Context,Ty>;
 const widths=[1n,2n,4n,8n,16n,2n,2n,4n,8n,10n,16n,16n];
 const ints=[Integer.I8,Integer.I16,Integer.I32,Integer.I64,Integer.I128];
 const floats=[Float.F16,Float.F16B,Float.F32,Float.F64,Float.X87F80,Float.F128,Float.PpcF128];

@@ -54,6 +54,11 @@ export function wordMethod(c:Calls,row:Row){
 }
 export function assignLocal(c:Calls,row:Row){
   const local=c.locals.get(row[0]),compound=["+","-"].includes(row[1]);
+  if(local?.mutable&&local.type.binding&&!local.type.borrow&&c.copy(local.type)&&row[1]==="="){
+    const rhs=c.expr(row.slice(2),local.type);
+    c.match(rhs.type,local.type);
+    return local.text+" = "+rhs.text+";";
+  }
   if(local?.owned&&local.mutable&&!local.moved&&row[1]==="="&&row[3]==="::"){
     const value=c.expr(row.slice(2),local.type);
     c.match(value.type,local.type);

@@ -1,14 +1,14 @@
 import {X86Win64CallConv} from "../output/rustc_target/src/callconv/x86_win64";
 import {Reg,type ArgAbi} from "../output/rustc_target/src/callconv";
 import {BackendRepr,Integer,Float,Primitive,Signedness,Size,type Scalar,CanonAbi,type TyAbiInterface} from "../output/rustc_abi/src/lib.receivers";
-import {RustcAbi,type HasTargetSpec} from "../output/rustc_target/src/spec/mod.receivers";
+import {TargetOptions,RustcAbi,type HasTargetSpec} from "../output/rustc_target/src/spec/mod.receivers";
 
-type Ty=TyAbiInterface<unknown,HasTargetSpec>;
+type Ty=TyAbiInterface<unknown,HasTargetSpec,Ty>;
 
 function run(flags:number,choice:number,bytes:bigint){
   const log:string[]=[];
-  const options={code_model:null,default_visibility:null,llvm_floatabi:null,
-    rustc_abi:flags&4?RustcAbi.Softfloat:flags&8?RustcAbi.X86Sse2:null};
+  const options=new TargetOptions();
+  options.rustc_abi=flags&4?RustcAbi.Softfloat:flags&8?RustcAbi.X86Sse2:null;
   const cx={target_spec(){log.push("T");return {options};}};
   const cc=X86Win64CallConv.new<unknown,Ty,HasTargetSpec>(cx,CanonAbi.C,false);
   if(!cc.passes_zsts())throw Error("ignored ZST policy");

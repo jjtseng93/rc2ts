@@ -5,7 +5,7 @@ import {BackendRepr,CanonAbi,Float,Integer,Numeric,Primitive,Signedness,Size,
 
 const cx={data_layout():never{throw Error("unexpected data layout request");}};
 type Context=typeof cx;
-type Ty=TyAbiInterface<unknown,Context>;
+type Ty=TyAbiInterface<unknown,Context,Ty>;
 const conv=SparcCallConv.new<unknown,Ty,Context>(cx,CanonAbi.C,false);
 if(!conv.passes_zsts())throw Error("incorrect ZST policy");
 

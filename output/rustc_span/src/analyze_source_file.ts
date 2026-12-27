@@ -65,7 +65,8 @@ function analyze_source_file_dispatch(src: Bytes, lines: RelativeBytePos[], mult
                     const output_offset = RelativeBytePos.from_usize(chunk_index * CHUNK_SIZE + 1);
                     while (newlines_mask !== 0) {
                         const index = trailing_zeros(newlines_mask);
-                        lines.push(RelativeBytePos.from_u32(index) + output_offset);
+                        const pos$0 = RelativeBytePos.from_u32(index) + output_offset;
+                        lines.push(pos$0);
                         // Clear the bit, so we can find the next one.
                         newlines_mask &= newlines_mask - 1;
                     }
@@ -120,7 +121,8 @@ function analyze_source_file_dispatch(src: Bytes, lines: RelativeBytePos[], mult
                     const output_offset = RelativeBytePos.from_usize(chunk_index * CHUNK_SIZE + 1);
                     while ($newlines_mask !== 0) {
                         const index = trailing_zeros($newlines_mask);
-                        lines.push(RelativeBytePos.from_u32(index) + output_offset);
+                        const pos$0 = RelativeBytePos.from_u32(index) + output_offset;
+                        lines.push(pos$0);
                         // Clear the bit, so we can find the next one.
                         $newlines_mask &= $newlines_mask - 1;
                     }

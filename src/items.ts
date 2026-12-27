@@ -21,6 +21,7 @@ import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
 import {filterVisitor} from "./filter-visitors";
+import {diagnosticMethods} from "./diagnostic-methods";
 import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
@@ -40,6 +41,7 @@ import {collectionRecord} from "./collection-record";
 import {indexedConst} from "./indexed-const";
 import {linkedModule} from "./linked-module";
 import {orderedModule} from "./ordered-module";
+import {reductions} from "./reduction-module";
 import {traversal} from "./traversal";
 import {boundImpl} from "./associated-impl-bound";
 import {scalarTrait} from "./associated-impl-scalar";
@@ -81,7 +83,7 @@ import { integerText, typedIntegerText } from "./package-constants";
 import {decodeRustString} from "./unescape";
 import { literalArms, unitEnum } from "./unit-enum";
 import { scalarBlock, scalarName, scalarSignature, type ScalarSignature } from "./scalar-block";
-import { stringItemEnd, constSliceElement, configuredItems, groupEnd, hostCfg, identifierName, identifierToken, rustTokens, tsName } from "./rust";
+import { itemEnd, stringItemEnd, constSliceElement, configuredItems, groupEnd, hostCfg, identifierName, identifierToken, rustTokens, tsName } from "./rust";
 import { bootstrapUse, readDirective, publicTupleField, visibility as readVisibility, type EnumLayout, type Directives, type ResolveUse, type Use } from "./use";
 
 // Resolve forward references such as TokenKind::Literal.kind before rendering.
@@ -259,6 +261,9 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(mapping)return mapping;
     const values=traitValuesModule(tokens,resolveUse.recordIndex,source);
     if(values)return values;
+    const diagnostic=diagnosticMethods(tokens,resolveUse.recordIndex,(rows,classes)=>
+      renderItems(rows,resolveUse.compatPath??compatPath,resolveUse,[],[],new Set(),source,undefined,undefined,undefined,undefined,classes));
+    if(diagnostic)return diagnostic;
     const lists=linkedVisitor(tokens,resolveUse);
     if(lists)return lists;
     const walker=walkingCollector(tokens,resolveUse.recordIndex);
@@ -301,6 +306,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(linked)return linked;
     const ordered=orderedModule(tokens,resolveUse);
     if(ordered)return ordered;
+    const reduced=reductions(tokens,resolveUse);
+    if(reduced)return reduced;
     const constOutput=indexedConst(tokens,resolveUse.recordIndex);
     if(constOutput)return constOutput;
     const view=collectionView(tokens,resolveUse);
@@ -390,7 +397,8 @@ export function matchesTraitType(ts:string,trait:string[],uses:Use[],resolver:Re
 }
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
-                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./program-args").ProgramRuntime): string {
+                     nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./program-args").ProgramRuntime,
+                     owned?:ReadonlyMap<string,string>): string {
   const input=tokens;
   if (tokens.includes("macro_rules")) tokens=expandUseMacros(tokens,resolveUse.cfg ?? hostCfg());
   let pos = 0;
@@ -552,7 +560,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
   const simpleTraits=new Map<string,Map<string,string>>();
   const localBounds=new Set<string>();
   let associatedOwner="Self";
-  const genericRecords=new Map<string,number>();
+  const genericRecords=new Map<string,{regions:number;args:number}>();
   const choices=new Set<string>();
   function bindAssociated(base:string) {
     if (!uses.some(u=>!u.glob && u.local===base)) throw new SyntaxError("需要匯入父 trait "+base);
@@ -1086,7 +1094,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     }
     const arity=genericRecords.get(name);
     if (arity!==undefined) {
-      if (lifetimeArg!==1 || args.length!==arity) throw new SyntaxError("無法確認列舉泛型參數 "+name);
+      if (lifetimeArg!==arity.regions || args.length!==arity.args) throw new SyntaxError("無法確認列舉泛型參數 "+name);
       return withRegions(name+"Value",regions,args,true);
     }
     if (importedType) {
@@ -2645,6 +2653,13 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       regionsInScope.add(region);
       if (bindings.has(name+"Value")) throw new SyntaxError("列舉資料型別名稱衝突 "+name+"Value");
       generics="<$"+region;
+      while(peek()===","&&tokens[pos+1]==="'"){
+        pos+=2;
+        const id=ident();
+        if(regionsInScope.has(id)||id==="static"||id==="_")throw SyntaxError("無效的生命週期 "+id);
+        generics+=", $"+id;
+        regionsInScope.add(id);
+      }
       if (take(",")) {
         associatedOwner=ident();
         if (bindings.has(associatedOwner) || ["Types","Self"].includes(associatedOwner))
@@ -2657,7 +2672,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       }
       expect(">");
       generics+=">";
-      genericRecords.set(name,associated ? 1 : 0);
+      genericRecords.set(name,{regions:regionsInScope.size,args:associated ? 1 : 0});
       inSignature=true;
     }
     const trailingDocs:string[]=[];
@@ -5889,7 +5904,12 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
     else if (take("struct")) {
       const name = peek();
       if (itemDerives.includes("Clone")) cloneTypes.add(name);
-      if (tokens[pos+1]===";") {
+      if(owned?.has(name)){
+        recordDefinition(name);
+        item=owned.get(name)!;
+        const end=itemEnd(tokens,pos-1);
+        while(pos<end)erasedPositions.add(pos++);
+      } else if (tokens[pos+1]===";") {
         if (access&&!local&&access!=="pub"&&!resolveUse.visibilityLimit)
           throw new SyntaxError("限制可見性的無欄位結構需要來源模組索引 "+name);
         if (tsName(name)!==name) throw new SyntaxError("無欄位結構名稱衝突 "+name);

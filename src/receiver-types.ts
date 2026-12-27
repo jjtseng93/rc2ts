@@ -101,7 +101,7 @@ export function* members(row:Row,start:number){
   }
 }
 
-export function method(d:Declaration,allowIgnored=false,bindings=false){
+export function method(d:Declaration,allowIgnored=false,bindings=false,ownedReceiver=false){
   const {row,start}=d;
   const i=start+Number(row[start]==="const");
   const h=functionHeader(row,i);
@@ -110,7 +110,7 @@ export function method(d:Declaration,allowIgnored=false,bindings=false){
   const explicit=bindings&&h.params[0]?.[0]==="&"&&h.params[0][1]==="'"&&
     ["self","mut self"].includes(h.params[0].slice(3).join(" "))?h.params[0][2]:undefined;
   if(explicit)first="& "+h.params[0].slice(3).join(" ");
-  const receiver=first==="self"?"value":first==="& self"?"shared":first==="& mut self"?"mut":undefined;
+  const receiver=first==="self"||ownedReceiver&&first==="mut self"?"value":first==="& self"?"shared":first==="& mut self"?"mut":undefined;
   const params=h.params.slice(Number(!!receiver)).map(r=>{
     const p=parameter(r);
     if(!p||p.mutable&&!bindings)throw SyntaxError("unsupported parameter "+r.join(" "));

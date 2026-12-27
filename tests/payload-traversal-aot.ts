@@ -4,7 +4,7 @@ import {BackendRepr,CanonAbi,Integer,Primitive,Signedness,Size,type AddressSpace
 import {ArmCall} from "../output/rustc_abi/src/canon_abi.receivers";
 
 const cx={data_layout():never{throw Error("unexpected data layout request");}};
-type Ty=TyAbiInterface<unknown,typeof cx>;
+type Ty=TyAbiInterface<unknown,typeof cx,Ty>;
 const kernel=AmdGpuCallConv.new<unknown,Ty,typeof cx>(cx,CanonAbi.GpuKernel,false);
 const regular=AmdGpuCallConv.new<unknown,Ty,typeof cx>(cx,CanonAbi.C,false);
 const other=AmdGpuCallConv.new<unknown,Ty,typeof cx>(cx,CanonAbi.Arm(ArmCall.Aapcs),false);

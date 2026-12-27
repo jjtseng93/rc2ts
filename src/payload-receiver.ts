@@ -3,6 +3,7 @@
 import {diagnostic} from "./payload-predicate";
 import {VariantPatterns} from "./payload-pattern";
 import {id} from "./receiver-inputs";
+import {payloadCases} from "./payload-inputs";
 import type {Calls} from "./receiver-calls";
 import {parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
@@ -100,7 +101,7 @@ export function matchValue(c:Calls,row:Row,expected?:Type){
   return {type,text};
 }
 
-export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offset:number,tail:boolean,result:Type=c.plan.result){
+export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offset:number,tail:boolean,result:Type=c.plan.result,depth=0){
   let open=i+1;
   while(open<row.length&&row[open]!=="{")
     open=["(","["].includes(row[open])?groupEnd(row,open):open+1;
@@ -109,22 +110,27 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
   if(!arms?.length)throw SyntaxError("empty receiver match");
   const returns=tail&&end===row.length;
   const value=c.expr(row.slice(i+1,open)),{name,binding,borrow}=value.type;
-  const table=binding&&c.graph.payloads.tables.get(id(binding));
+  const positional=!!binding&&c.graph.factories.enums.tables.get(id(binding))?.mode==="tuple";
+  const table=binding&&(positional?payloadCases(binding):c.graph.payloads.tables.get(id(binding)));
   if(!table&&(binding||borrow||!/^(?:u(?:8|16|32|64|size)|i(?:8|16|32|size))$/.test(name)))
     throw SyntaxError("unsupported match input "+name);
   if(table&&!value.member&&!c.copy(value.type))throw SyntaxError("expected a borrowed or copied input variant");
   const key=table?"v":offset?"n":"$value";
-  const target=c.plan.fn.body!.includes(key)||c.locals.has(key)?"$value":key;
+  const target=depth?key+"$"+depth:c.plan.fn.body!.includes(key)||c.locals.has(key)?"$value":key;
   // Check the original discriminant when binding named fields.
   // Destructuring it separately loses native Bun's object refinement.
-  const direct=table&&arms.some(({pattern})=>pattern.some((t,i)=>
-    t==="ref"&&pattern[i+1]==="mut"||pattern[i-1]==="{"&&identifierToken(t)&&pattern[i+1]===","));
+  const direct=table&&!positional&&(c.loops>0||arms.some(({pattern})=>pattern.some((t,i)=>
+    t==="ref"&&pattern[i+1]==="mut"||pattern[i-1]==="{"&&identifierToken(t)&&pattern[i+1]===",")));
   const field=binding&&c.graph.payloads.keyed.has(id(binding))?binding.name:"tag";
-  const tag=direct?target+"."+field:c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
-  const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag):undefined;
+  const tag=direct?target+"."+field:depth?"tag$"+depth:c.plan.fn.body!.includes("tag")||c.locals.has("tag")?"$tag":"tag";
+  const choices=table&&binding?new VariantPatterns(c,binding,table,target,tag,positional):undefined;
   const init=name==="u64"?"BigInt("+value.text+")":value.text;
   const lines=["const "+target+" = "+init+";"];
-  if(choices&&!direct)lines.push("const { "+(tag===field?tag:field+": "+tag)+" } = "+target+";");
+  if(positional&&binding){
+    const type=c.graph.text(c.graph.caller,value.type);
+    lines[0]="const "+target+": "+type+" = "+init+";";
+    lines.push("const "+tag+" = "+target+"[0];");
+  }else if(choices&&!direct)lines.push("const { "+(tag===field?tag:field+": "+tag)+" } = "+target+";");
   let remaining=true,cursor=open+1;
   const comments=(a:number,b:number)=>{
     for(let j=a;j<b;j++)lines.push(...docs.get(j+offset)??[]);
@@ -161,6 +167,10 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
       c.match(rhs.type,local.type);
       comments(at-Number(block),cursor);
       body="{ "+local.from+" = "+rhs.text+"; }";
+    }else if(!block&&returns&&expr[0]==="match"){
+      const match=receiverMatch(c,expr,0,docs,offset+at,true,result,depth+1);
+      if(!match.returns)throw SyntaxError("expected a nested match expression");
+      body="{\n"+indent(match.text)+"\n}";
     }else if(block){
       comments(at-1,at);
       const statements=!returns&&expr.length&&expr.at(-1)!==";"&&expr.at(-1)!=="}"?[...expr,";"]:expr;
@@ -184,7 +194,12 @@ export function receiverMatch(c:Calls,row:Row,i:number,docs:Map<number,Row>,offs
     if(local&&!local.mutable){
       c.locals.delete(local.name);
       const rest=body[1]==="\n"?body.slice(1):"\n    "+body.slice(1,-1).trim()+"\n}";
-      body="{\n    const "+local.name+" = "+local.from+";"+rest;
+      // On a loop back edge, keep the tag test on the original object.
+      // A destructured field then retains that refinement in Bun AOT.
+      const binding=c.loops&&direct&&local.from.startsWith(target+".")?
+        "{ "+local.from.slice(target.length+1)+": "+local.name+" } = "+target:
+        local.name+" = "+local.from;
+      body="{\n    const "+binding+";"+rest;
     }
     const last=returns&&choices&&j===arms.length-1&&choices.covered.size===choices.table.size;
     const predicate=remaining&&!last?"if ("+(choice?.test??condition(pattern,name,target))+") ":"";

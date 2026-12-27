@@ -92,6 +92,26 @@ test("cfg_select, SSE2, LSX and the scalar path give equal byte offsets in JIT a
         expect(result.stdout.toString()).toBe(expected);
       }
       rmSync(probe);
+      if(arch==="x64"||arch==="loongarch64"){
+        // A caller retaining the arrays through SourceFile exercises a
+        // different AOT path from immediately serializing the scan result.
+        await Bun.write(join(out,"file.ts"),read("output/rustc_span/src/lib.partial.ts")
+          .replace('"./analyze_source_file"','"./sample/src/inspect"')
+          .replace('"../../../src/source"',JSON.stringify(join(root,"src/source"))));
+        const retained=join(out,"retained.ts");
+        await Bun.write(retained,`import {SourceFile} from "./file";
+          const file=SourceFile.new("測試🦀.rs","123456789\\n123456\\n甲🦀");
+          console.log(JSON.stringify([file.lines.Lines,file.multibyte_chars]));`);
+        const hold=buildProbe(dir,retained,join(out,"tsconfig.json"));
+        expect(hold.causes,hold.log).toBe(0);
+        const rec=reference("123456789\n123456\n甲🦀");
+        for(const cmd of [[process.execPath,retained],[hold.probe]]){
+          const r=Bun.spawnSync(cmd,{cwd:out});
+          expect(r.exitCode,r.stderr.toString()).toBe(0);
+          expect(r.stdout.toString()).toBe(JSON.stringify([rec._0,rec._1])+"\n");
+        }
+        rmSync(hold.probe);
+      }
       if(arch==="arm64"){
         expect(emit(rs.replaceAll("intra_chunk_offset","overflow"))).toContain("let overflow = 0;");
         for(const [a,b] of [["CHUNK_SIZE: usize = 16","CHUNK_SIZE: usize = 32"],[".enumerate()",".rev()"],

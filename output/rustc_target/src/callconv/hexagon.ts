@@ -3,7 +3,7 @@ import { CanonAbi, HasDataLayout, Size, TyAbiInterface } from "@/rustc_abi";
 import { ArgAbi, ComputeCallConv, Reg } from ".";
 import { MutU32, unreachable } from "@rc2ts/compat";
 
-function classify_ret<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(_cx: C, ret: ArgAbi<$a, Ty>) {
+function classify_ret<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(_cx: C, ret: ArgAbi<$a, Ty>) {
     if (!ret.layout.is_sized()) {
         return;
     }
@@ -53,7 +53,7 @@ function adjust_regs_left(size: Size, regs_left: MutU32): boolean {
     }
 }
 
-function classify_arg<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(cx: C, arg: ArgAbi<$a, Ty>, regs_left: MutU32) {
+function classify_arg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(cx: C, arg: ArgAbi<$a, Ty>, regs_left: MutU32) {
     if (!arg.layout.is_sized()) {
         return;
     }
@@ -98,10 +98,10 @@ function smallest_int_reg(size: Size): Reg {
 
 /// Note that, matching clang, the hidden pointer for an indirect return value does not use up
 /// any of the argument registers.
-export class HexagonCallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
+export class HexagonCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
     private constructor(private readonly regs_left: MutU32) { super(); }
 
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
         return new HexagonCallConv<$a, Ty, C>(new MutU32(ARG_REGS));
     }
 

@@ -1,3 +1,4 @@
+import {fieldEnum} from "./receiver-field-enum";
 import type {contextAccessors} from "./payload-context";
 import {payloadLayouts} from "./payload-layout";
 import {checkedMethods} from "./record-checked";
@@ -54,10 +55,13 @@ export type Contract=ReturnType<typeof contract>;
 export function argumentsText(sig:Signature,text:(t:Type)=>string){
   return sig.params.map((p,i)=>tsName(sig.fn.params[i].name)+": "+text(p)).join(", ");
 }
-export function genericText(params:Row[],bounds:Bound,text:(t:Type)=>string){
+function traitInstance(t:Type,name:string,selfTypes:ReadonlySet<string>){
+  return t.binding&&selfTypes.has(id(t.binding))?{...t,args:[...t.args,ty(name)]}:t;
+}
+export function genericText(params:Row[],bounds:Bound,text:(t:Type)=>string,selfTypes:ReadonlySet<string>){
   return types(params.map(p=>{
     const name=region(p),value=bounds.get(name);
-    return name+(value?" extends "+[value,...value.additional??[]].map(text).join(" & "):"");
+    return name+(value?" extends "+[value,...value.additional??[]].map(t=>text(traitInstance(t,name,selfTypes))).join(" & "):"");
   }));
 }
 export function boolBody(fn:Method){
@@ -136,7 +140,9 @@ export class ReceiverGraph{
   constants=new Map<string,Set<string>>();
   providers=new Map<string,Provider>();
   operators=new Map<string,Operators>();
+  readonly selfTypes=new Set<string>();
   fieldInputs=new Map<string,Input>();
+  fieldTags=new Map<string,ReturnType<typeof variants>>();
   sections=new Map<RecordScope,Portion>();
   caller:Portion;
   base:Portion;
@@ -161,7 +167,7 @@ export class ReceiverGraph{
     for(const input of this.inputs.shapes.values())for(const entry of input.ops.values())
       for(const t of entry.params){
         const b=t.name==="Option"?t.args[0]?.binding:t.binding;
-        if(b)this.publicTuple(b);
+        if(b&&!b.indexType&&!this.inputs.shapes.has(id(b)))this.publicTuple(b);
       }
     for(const bound of api.bounds.values())this.projectBound(bound.binding!);
     this.classes=scalarClasses(this.inputs.shapes.values());
@@ -246,7 +252,7 @@ export class ReceiverGraph{
       return t.name+types(t.args.map(a=>this.text(part,a)));
     }
     return render(t,(b,name)=>{
-      if(!discriminant&&this.payloads?.tables.has(id(b))&&!this.payloads.inputs.has(id(b))){
+      if(!discriminant&&(this.fieldTags.has(id(b))||this.payloads?.tables.has(id(b))&&!this.payloads.inputs.has(id(b)))){
         if(part.scope!==b.owner)throw SyntaxError("unexpected external payload type "+name);
         return b.name+"Data";
       }
@@ -281,11 +287,14 @@ export class ReceiverGraph{
     if(self&&op.bounds.size){
       const args=self.params.map(r=>{
         const key=region(r),bound=op.bounds.get(key);
-        return key+(bound?" & "+text(bound):"");
+        return key+(bound?" & "+text(traitInstance(bound,key,this.selfTypes)):"");
       });
       named.unshift("this: "+self.b.name+types(args));
     }
-    const generics=op.into?[region(fn.generics[0])+" extends "+op.into.map(text).join(" | ")]:fn.generics.map(region);
+    const generics=op.into?[region(fn.generics[0])+" extends "+op.into.map(text).join(" | ")]:fn.generics.map(r=>{
+      const name=region(r),bound=op.bounds.get(name);
+      return name+(bound?" extends "+text(bound):"");
+    });
     const result=self&&fn.result.join("")==="Self"?"this":text(op.result);
     return memberName(fn.name)+types(generics)+"("+named.join(", ")+"): "+result+";";
   }
@@ -299,7 +308,8 @@ export class ReceiverGraph{
       this.inputs.shapes.set(id(record.b),record);
     }
     const rs=row.slice(0,row.indexOf("{")+1).join(" ")+items.map(v=>v.fn.signature).join("\n")+"}";
-    const ts=["export interface "+b.name+types(params.map(region))+" {",
+    this.selfTypes.add(id(b));
+    const ts=["export interface "+b.name+types([...params.map(region),"Self"])+" {",
       ...items.map(v=>indent(this.operation(part,v))),"}"].join("\n");
     part.add(b,rs,ts);
   }
@@ -355,22 +365,24 @@ export class ReceiverGraph{
     const rs=[row.slice(0,end+1).join(" ")],methods:string[]=[];
     for(const [key,f] of fields){
       rs.push(f.row.join(" ")+",");
-      let field=text(f.type);
+      let members="";
       const nested=f.type.binding;
       if(nested?.kind==="enum"&&nested.owner===b.owner&&f.type.args.length&&!this.roots.has(id(nested))){
         const args=formals(nested).params,ops=new Map([...operations(nested,bind(args))].filter(([,op])=>
-          op.fn.receiver==="shared"&&!op.fn.params.length&&!op.fn.generics.length&&scalar(op.result.name)));
+          op.fn.receiver==="shared"&&!op.fn.generics.length&&
+            (!op.fn.params.length&&scalar(op.result.name)||op.params.length===1&&op.params[0].name==="usize"&&
+             !!op.result.binding&&this.roots.has(id(op.result.binding))&&copied(op.result.binding))));
         if(ops.size){
           const input={b:nested,params:args,fields:new Map(),inherited:false,ops};
           this.fieldInputs.set(id(nested),input);
-          const declarations=[...ops.values()].map(op=>{
+          if([...ops.values()].some(op=>op.params.length))fieldEnum(this,p,nested,ops);
+          else members=" & { "+[...ops.values()].map(op=>{
             methods.push(op.fn.signature);
             return this.operation(p,op);
-          });
-          field+=" & { "+declarations.join(" ")+" }";
+          }).join(" ")+" }";
         }
       }
-      lines.push(indent(access+key+": "+field+";"));
+      lines.push(indent(access+key+": "+text(f.type)+members+";"));
     }
     rs.push("}");
     for(const op of ops.values()){
@@ -383,7 +395,7 @@ export class ReceiverGraph{
   projectTrait(){
     const p=this.base,{b,params,bounds,methods}=this.api;
     const text=(t:Type)=>this.text(p,t);
-    const lines=["export abstract class "+b.name+genericText(params,bounds,text)+" {"];
+    const lines=["export abstract class "+b.name+genericText(params,bounds,text,this.selfTypes)+" {"];
     for(const sig of methods.values()){
       const f=sig.fn;
       // TypeScript has no abstract static methods. Check every factory

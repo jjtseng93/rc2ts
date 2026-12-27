@@ -25,6 +25,7 @@ class Component{
     return new First(this.raw);
   }
   unwrap_or(s:string){return this.raw===undefined?new Component(s):this;}
+  is_some(){return this.raw!==undefined;}
 
   parse(bits:8|16|32){
     const text=this.raw;

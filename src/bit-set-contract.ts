@@ -13,7 +13,7 @@ import {visibility} from "./use";
 const body=(d:Declaration)=>d.row.slice(d.start);
 export const bitSetSpecifier="@rc2ts/bit_set";
 
-export function bitSetContract(b:RecordBinding){
+export function bitSetContract(b:RecordBinding,filled=false){
   const {owner,name}=b;
   if(!owner.local||b.kind!=="struct"||b.indexType||decl(b).vis!=="pub")throw SyntaxError("expected a public bit set");
   const layout=shape(body(decl(b)),"struct @set<@t>{@size:usize,@words:Box<[@word]>,@marker:@phantom<@t>,}",{set:name});
@@ -32,7 +32,11 @@ export function bitSetContract(b:RecordBinding){
     if(!head)continue;
     for(const d of members(row,open)){
       const r=body(d);
-      if(d.vis!=="pub"||r[0]!=="fn"||!["new_empty","contains","insert"].includes(r[1]))continue;
+      if(r[0]!=="fn")continue;
+      if(filled&&r[1]==="clear_excess_bits"){
+        if(d.vis)throw SyntaxError("unexpected public tail clear");
+      }else if(d.vis!=="pub"||!["new_empty","contains","insert"].includes(r[1])&&
+          !(filled&&["new_filled","remove","is_empty"].includes(r[1])))continue;
       if(functions.has(r[1])||idx&&idx!==head.idx)throw SyntaxError("ambiguous bit set operation");
       idx=head.idx;
       functions.set(r[1],r);
@@ -77,5 +81,19 @@ export function bitSetContract(b:RecordBinding){
   const sizes:Capture={bits:unit.bits,word};
   requireShape(constants.get(unit.bits)??[],"const @bits:usize=@bytes*8;",sizes);
   requireShape(constants.get(sizes.bytes)??[],"const @bytes:usize=size_of::<@word>();",sizes);
+  if(filled){
+    requireShape(functions.get("new_filled")??[],
+      "fn new_filled(@size:usize)->@set<@t>{let @n=@len(@size); let mut @r=@set{@size,@words:vec![!0;@n].into_boxed_slice(),@marker:@phantom,}; @r.clear_excess_bits(); @r}",{...make});
+    const clear:Capture={size,words};
+    requireShape(functions.get("clear_excess_bits")??[],
+      "fn clear_excess_bits(&mut self){ @trim(self.@size,&mut self.@words); }",clear);
+    requireShape(helper(clear.trim),
+      "fn @trim(@size:usize,@w:&mut [@word]){let @n=@size%@bits; if @n>0 {let @m=(1<<@n)-1; @w[@w.len()-1]&=@m;}}",
+      {trim:clear.trim,word,bits:unit.bits});
+    requireShape(functions.get("remove")??[],
+      "fn remove(&mut self,@v:@t)->bool{assert!(@v.index()<self.@size);let (@i,@m)=@mask(@v);let @a=&mut self.@words[@i];let @b=*@a;let @c=@b & !@m;*@a=@c;@c!=@b}",
+      {t,size,words,mask:read.mask});
+    requireShape(functions.get("is_empty")??[],"fn is_empty(&self)->bool{self.@words.iter().all(|@x| *@x==0)}",{words});
+  }
   return index;
 }

@@ -5,7 +5,7 @@ import type {TyAbiInterface} from "../output/rustc_abi/src/layout/ty.receivers";
 
 const cx={name:"🦀"};
 type C=typeof cx;
-type Ty=TyAbiInterface<unknown,C>;
+type Ty=TyAbiInterface<unknown,C,Ty>;
 const cc=BpfCallConv.new<unknown,Ty,C>(cx,CanonAbi.C,false);
 
 // Use a real non-default conversion and make sure each Default::default()

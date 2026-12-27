@@ -18,7 +18,7 @@ const MAX_ARG_IN_REGS_SIZE: u64 = NUM_ARG_GPRS * 32n;
 
 const MAX_RET_IN_REGS_SIZE: u64 = NUM_RET_GPRS * 32n;
 
-function classify_ret_ty<$a, Ty extends TyAbiInterface<$a, C>, C>(cx: C, arg: ArgAbi<$a, Ty>) {
+function classify_ret_ty<$a, Ty extends TyAbiInterface<$a, C, Ty>, C>(cx: C, arg: ArgAbi<$a, Ty>) {
     if (arg.is_ignore()) {
         return;
     }
@@ -35,7 +35,7 @@ function classify_ret_ty<$a, Ty extends TyAbiInterface<$a, C>, C>(cx: C, arg: Ar
     }
 }
 
-function classify_arg_ty<$a, Ty extends TyAbiInterface<$a, C>, C>(cx: C, arg: ArgAbi<$a, Ty>, arg_gprs_left: MutU64, is_ret: boolean) {
+function classify_arg_ty<$a, Ty extends TyAbiInterface<$a, C, Ty>, C>(cx: C, arg: ArgAbi<$a, Ty>, arg_gprs_left: MutU64, is_ret: boolean) {
     assert(BigInt(arg_gprs_left.v) <= NUM_ARG_GPRS, "Arg GPR tracking underflow");
     let max_size = (is_ret ? MAX_RET_IN_REGS_SIZE : MAX_ARG_IN_REGS_SIZE);
     if (!is_ret && arg.layout.pass_indirectly_in_non_rustic_abis(cx)) {
@@ -88,10 +88,10 @@ function classify_arg_ty<$a, Ty extends TyAbiInterface<$a, C>, C>(cx: C, arg: Ar
     }
 }
 
-export class XtensaCallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout & HasTargetSpec> extends ComputeCallConv<$a, Ty, C> {
+export class XtensaCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout & HasTargetSpec> extends ComputeCallConv<$a, Ty, C> {
     private constructor(private readonly arg_gprs_left: MutU64) { super(); }
 
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout & HasTargetSpec>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout & HasTargetSpec>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
         return new XtensaCallConv<$a, Ty, C>(new MutU64(NUM_ARG_GPRS));
     }
 

@@ -34,6 +34,7 @@ const operations=new Map<string,string[]>([
 export class ByteKernel {
   constructor(readonly helpers:Set<string>,readonly position:string,readonly scan:string,
     readonly feature:string,readonly arch:Row,readonly notes:Map<number,Row>){}
+  private temporary=0;
   private use(id:string){
     this.helpers.add(id);
     return id;
@@ -48,8 +49,13 @@ export class ByteKernel {
         return {kind:"split",code:this.use(id)+"("+typed(base,"bytes")+", "+width.code+")"};
       }
       need(!c.types.length,"method arguments");
-      if(id==="push"&&values.length===1)
-        return {kind:"unit",code:typed(base,"lines")+".push("+typed(values[0],"pos")+")"};
+      if(id==="push"&&values.length===1){
+        // A nested position conversion in push loses the array receiver in
+        // Bun Native when SourceFile also retains the completed line table.
+        // A local evaluates the argument once before the original push.
+        const pos="pos$"+this.temporary++;
+        return {kind:"unit",code:"const "+pos+" = "+typed(values[0],"pos")+";\n"+typed(base,"lines")+".push("+pos+")"};
+      }
       need(!values.length,"nullary method");
       if(id==="as_ptr")return {kind:"ptr",code:typed(base,"chunk")};
       if(id==="as_bytes")return {kind:"bytes",code:typed(base,"str")};

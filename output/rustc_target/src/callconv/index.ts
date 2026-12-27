@@ -126,7 +126,7 @@ export interface FnAbi<$a, Ty> {
     ret: ArgAbi<$a, Ty>;
 }
 
-export abstract class ComputeCallConv<$a, Ty extends TyAbiInterface<$a, C>, C> {
+export abstract class ComputeCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C> {
     passes_zsts(this: this): bool { return false; }
     abstract compute_ret_abi(this: this, cx: C, ret: ArgAbi<$a, Ty>): void;
     abstract compute_arg_abi(this: this, cx: C, arg: ArgAbi<$a, Ty>, is_vararg: bool): void;

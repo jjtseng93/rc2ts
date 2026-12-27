@@ -6,7 +6,7 @@ import { panic, matchesTuple, Some } from "@rc2ts/compat";
 
 // Win64 ABI: https://docs.microsoft.com/en-us/cpp/build/parameter-passing
 const Self = {
-    fixup<$a, Ty extends TyAbiInterface<$a, C>, C extends HasTargetSpec>(cx: C, a: ArgAbi<unknown, Ty>, is_ret: boolean) {
+    fixup<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasTargetSpec>(cx: C, a: ArgAbi<unknown, Ty>, is_ret: boolean) {
         const v = a.layout.backend_repr;
         const { tag } = v;
         if (BackendRepr.Memory === tag && !v.sized) {}
@@ -42,8 +42,8 @@ const Self = {
     },
 };
 
-export class X86Win64CallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends HasTargetSpec> extends ComputeCallConv<$a, Ty, C> {
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C extends HasTargetSpec>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
+export class X86Win64CallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasTargetSpec> extends ComputeCallConv<$a, Ty, C> {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasTargetSpec>(_cx: C, _conv: CanonAbi, _c_variadic: boolean) {
         return new X86Win64CallConv<$a, Ty, C>();
     }
 

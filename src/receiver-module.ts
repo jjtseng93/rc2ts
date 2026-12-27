@@ -103,7 +103,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
       const constant=state.constant(entry.d);
       return {entry,constant};
     }
-    const fn=method(entry.d);
+    const fn=method(entry.d,false,true);
     if(!fn||fn.receiver||!fn.body||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
        functions.has(fn.name)||classes.has(fn.name))throw SyntaxError("unsupported receiver helper");
     const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
@@ -159,7 +159,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     if(state.constants.has(plan.fn.name)||plan.fn.params.some(p=>state.constants.has(p.name)))
       throw SyntaxError("ambiguous receiver name");
     const {fn}=plan,{before,inside}=located(entry.docs,0,fn);
-    const generics=genericText(fn.generics,plan.bounds,text);
+    const generics=genericText(fn.generics,plan.bounds,text,graph.selfTypes);
     const head=(entry.d.vis?"export ":"")+"function "+typeName(fn.name)+generics;
     const result=plan.result.name==="()"?"":": "+text(plan.result);
     (entry.after?after:lines).push(...before,head+"("+argumentsText(plan,text)+")"+result+" "+body(plan,inside),"");
@@ -176,14 +176,14 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
       for(const [k,values] of p.inherent.docs)if(k<p.inherent.d.start+3)lines.push(...values);
       lines.push("const Self = {");
       for(const {plan,before,inside} of associated){
-        const head=memberName(plan.fn.name)+genericText(plan.fn.generics,plan.bounds,text);
+        const head=memberName(plan.fn.name)+genericText(plan.fn.generics,plan.bounds,text,graph.selfTypes);
         lines.push(...before.map(indent),indent(head+"("+argumentsText(plan,text)+") "+body(plan,inside)+","));
       }
       lines.push(...(p.inherent.docs.get(end)??[]).map(indent),"};","");
     }
     const {name,row,g,vars,names,base,bounds,implBounds,declared,unit,impl}=item;
     const implemented=text(base),methods=new Set<string>();
-    const generics=genericText(g.params,implBounds,text);
+    const generics=genericText(g.params,implBounds,text,graph.selfTypes);
     for(const [k,values] of impl.docs)if(k<=bounds.end)lines.push(...values);
     lines.push((unit.d.vis?"export ":"")+"class "+name+generics+" extends "+implemented+" {");
     const ctor=receiver.constructorText();

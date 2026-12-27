@@ -6,7 +6,7 @@ import { Option, assert, None, panic, Some } from "@rc2ts/compat";
 // For reference, see llvm-project/clang/lib/CodeGen/Targets/AMDGPU.cpp
 /// If the given type is a (potentially nested) struct containing a single scalar, return
 /// a `Uniform` for the contained, single element.
-function single_element_struct_to_reg<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(cx: C, ty: TyAndLayout<$a, Ty>): Option<Uniform> {
+function single_element_struct_to_reg<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(cx: C, ty: TyAndLayout<$a, Ty>): Option<Uniform> {
     assert(ty.is_aggregate(), "Only handles aggregate types");
     if (ty.layout.fields.count() != 1) {
         return None;
@@ -48,10 +48,10 @@ function single_element_struct_to_reg<$a, Ty extends TyAbiInterface<$a, C>, C ex
     else { return None; }
 }
 
-export class AmdGpuCallConv<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
+export class AmdGpuCallConv<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout> extends ComputeCallConv<$a, Ty, C> {
     private constructor(private readonly conv: CanonAbi) { super(); }
 
-    static new<$a, Ty extends TyAbiInterface<$a, C>, C extends HasDataLayout>(_cx: C, conv: CanonAbi, _c_variadic: boolean) {
+    static new<$a, Ty extends TyAbiInterface<$a, C, Ty>, C extends HasDataLayout>(_cx: C, conv: CanonAbi, _c_variadic: boolean) {
         return new AmdGpuCallConv<$a, Ty, C>(conv);
     }
 

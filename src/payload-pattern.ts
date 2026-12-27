@@ -8,7 +8,7 @@ import {id} from "./receiver-inputs";
 import {decl,equal,ty,type Type} from "./receiver-types";
 import {groupEnd} from "./rust";
 
-function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number){
+function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number,literal=false){
   const {path,end}=pathAt(row,at);
   const variant=path.at(-1)!,name=typeName(path.at(-2)??"");
   const scope=c.graph.ctx.scope,choice=scope.variant(path),owner=scope.find(path.slice(0,-1));
@@ -16,7 +16,7 @@ function resolveVariant(c:Calls,b:RecordBinding,row:Row,at:number){
      c.locals.has(name)||c.functions.has(name)||c.state?.constants.has(name))
     throw SyntaxError("unresolved variant "+path.join("::"));
   if(path.length>2)c.graph.caller.qualified.add(name);
-  const text=c.graph.text(c.graph.caller,ty(name,[],b),true)+"."+variant;
+  const text=literal?JSON.stringify(variant):c.graph.text(c.graph.caller,ty(name,[],b),true)+"."+variant;
   return {variant,text,name,end};
 }
 
@@ -26,12 +26,12 @@ export class VariantPatterns{
   readonly partial=new Map<string,string>();
   readonly units=new Map<string,Set<string>>();
   constructor(readonly c:Calls,readonly b:RecordBinding,readonly table:Map<string,PayloadCase>,
-              readonly subject:string,readonly tag:string){}
+              readonly subject:string,readonly tag:string,readonly positional=false){}
   read(row:Row){
     const alternatives:Row=[];
     let local:Local|undefined;
     for(let i=0;i<row.length;){
-      const {variant,text,end:next}=resolveVariant(this.c,this.b,row,i);
+      const {variant,text,end:next}=resolveVariant(this.c,this.b,row,i,this.positional);
       const v=this.table.get(variant);
       if(!v||this.covered.has(variant))throw SyntaxError("unavailable or repeated pattern "+variant);
       i=next;
@@ -43,6 +43,7 @@ export class VariantPatterns{
         if(!rest&&(args.length!==v.tuple.length||args.slice(1).some(a=>a.join("")!=="_")))
           throw SyntaxError("unexpected tuple pattern arity");
         const key=args[0][0];
+        if(this.positional&&!rest&&args[0].join("")!=="_")throw SyntaxError("expected ignored positional fields");
         if(args[0].length>1){
           const type=valueType(this.b,v.tuple[0]),b=type.binding;
           const unit=b&&this.c.graph.factories.enums.tables.get(id(b));
@@ -139,6 +140,33 @@ export function tuplePredicate(c:Calls,row:Row){
   if(row[0]!=="matches"||row[1]!=="!"||row[2]!=="("||groupEnd(row,2)!==row.length||
      !c.graph.ctx.scope.prelude("matches"))throw SyntaxError("invalid matches invocation");
   const args=parts(row.slice(3,-1),true),pattern=args[1];
+  if(args.length===2&&pattern[1]==="::"&&(pattern.length===3||pattern[3]==="|")){
+    const value=c.expr(args[0]),b=value.type.binding;
+    const table=b&&c.graph.factories.enums.tables.get(id(b));
+    if(!b||!table||table.mode!=="ordinal"||value.type.borrow)throw SyntaxError("expected an ordinal input");
+    const tests:string[]=[];
+    for(let i=0;i<pattern.length;){
+      const arm=resolveVariant(c,b,pattern,i),v=table.cases.get(arm.variant);
+      if(!v||v.tuple||v.fields||tests.includes(arm.text))throw SyntaxError("invalid unit alternatives");
+      tests.push(arm.text);
+      i=arm.end;
+      if(i===pattern.length)break;
+      if(pattern[i++]!=="|"||i===pattern.length)throw SyntaxError("expected unit alternatives");
+    }
+    if(c.locals.has("matches")||c.functions.has("matches")||c.state?.constants.has("matches"))
+      throw SyntaxError("shadowed pattern matcher");
+    c.graph.caller.compat.add("matches");
+    return {type:ty("bool"),text:"matches("+value.text+", "+tests.join(", ")+")"};
+  }
+  if(args.length===2&&pattern[3]==="{"){
+    const value=c.expr(args[0]),b=value.type.binding;
+    if(!b||pattern.slice(3).join("")!=="{..}")throw SyntaxError("expected a record discriminant");
+    const {text,variant}=resolveVariant(c,b,pattern,0);
+    const entry=c.graph.payloads.tables.get(id(b))??c.graph.fieldTags.get(id(b));
+    if(!entry?.get(variant)?.fields)throw SyntaxError("expected a record variant");
+    const key=c.graph.payloads.keyed.has(id(b))?b.name:"tag";
+    return {type:ty("bool"),text:value.text+"."+key+" === "+text};
+  }
   if(args.length!==2||pattern[3]!=="("||groupEnd(pattern,3)!==pattern.length)
     throw SyntaxError("expected a single tuple pattern");
   return tupleCheck(c,c.expr(args[0]),pattern,false);
@@ -169,6 +197,12 @@ export function tupleCheck(c:Calls,value:{text:string;type:Type},pattern:Row,equ
 // a method or field access twice. Locals are read only inside this branch.
 export function variantBinding(c:Calls,pattern:Row,subject:Row){
   const value=c.expr(subject),b=value.type.binding,table=b&&c.graph.payloads.tables.get(id(b));
+  if(b&&c.graph.fieldInputs.has(id(b))&&value.member){
+    const {variant,end,text}=resolveVariant(c,b,pattern,0);
+    const item=c.graph.fieldTags.get(id(b))?.get(variant);
+    if(!item?.fields||pattern.slice(end).join("")!=="{..}")throw SyntaxError("expected an ignored record pattern");
+    return {name:undefined,init:"",test:{text:value.text+".tag === "+text,type:ty("bool")}};
+  }
   if(!b||!table||!value.member&&!c.copy(value.type))throw SyntaxError("unverified variant in if let");
   const reused=subject.length===1&&c.locals.has(subject[0])&&!value.mutable&&!value.type.borrow;
   const name=reused?value.text:c.plan.fn.body!.includes("v")?"$value":"v";

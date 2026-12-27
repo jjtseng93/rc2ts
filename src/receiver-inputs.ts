@@ -112,10 +112,13 @@ function publicScalarTuple(t:Type){
 }
 function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
   const self=fn.result.length===1&&fn.result[0]==="Self"&&fn.receiver==="value"&&
-    fn.generics.length===1&&fn.params.length===2;
+    fn.generics.length===1&&[1,2].includes(fn.params.length);
   const optional=fn.receiver==="shared"&&fn.generics.length===1&&fn.params.length===1&&
     fn.result.length===4&&fn.result[0]==="Option"&&fn.result[1]==="<"&&fn.result[3]===">";
-  if(!fn.receiver||!fn.body||!self&&!optional&&(fn.params.length>1||
+  const indexed=b.kind==="enum"&&fn.receiver==="shared"&&!fn.generics.length&&fn.params.length===1&&
+    fn.params[0].type.join("")==="usize"&&fn.result.length===1;
+  const context=fn.receiver==="value"&&fn.generics.length===1&&fn.params.length===2&&fn.result.join("")==="bool";
+  if(!fn.receiver||!fn.body||!self&&!optional&&!indexed&&!context&&(fn.params.length>1||
       fn.result.length&&(fn.result.length!==1||!scalar(fn.result[0]))))return;
   const vars=bind(fn.generics,undefined,locals);
   const result=self?ty(b.name,formals(b).params.map(p=>vars.get(region(p))!),b):resolve(b.owner,fn.result,vars);
@@ -127,9 +130,9 @@ function operation(b:RecordBinding,fn:Method,locals:Scope):Operation|undefined{
   const bounds=constraints(b.owner,fn.predicates,vars);
   if(fn.generics.length){
     const param=fn.generics[0][0];
-    if(fn.generics.length!==1||fn.generics[0].length!==1||bounds.size!==1||
+    if(fn.generics.length!==1||fn.generics[0].length!==1||(!context&&bounds.size!==1||context&&(bounds.size!==2||!bounds.has(param)))||
        params.length&&(params[0].name!==param||params[0].borrow!=="shared")||
-       params.slice(1).some(t=>t.borrow||t.binding||!scalar(t.name))||
+       params.slice(1).some(t=>t.borrow||!(context&&t.binding?.kind==="struct"&&t.binding.owner.local&&!t.args.length||!t.binding&&scalar(t.name)))||
        ![...bounds.values()][0].args.some(t=>t.name===param))return;
   }else if(bounds.size||params.some(t=>t.borrow||!(scalar(t.name)||!t.binding&&locals.has(t.name)&&!t.args.length||publicScalarTuple(t)||t.name==="Option"&&
            t.args[0].binding?.kind==="struct"&&!t.args[0].args.length)))return;
@@ -145,7 +148,7 @@ export function operations(b:RecordBinding,locals:Scope){
       if(d.vis!=="pub")continue;
       let op:Operation|undefined;
       try{
-        const fn=method(d);
+        const fn=method(d,false,false,true);
         op=fn&&operation(b,fn,locals);
       }catch{continue;}
       if(!op)continue;
@@ -216,7 +219,7 @@ export function inputShapes(){
 export function boundOperations(b:RecordBinding,shapes:Map<string,Input>){
   const {row}=decl(b),{params,end}=formals(b);
   const locals=bind(params),open=row.indexOf("{",end);
-  locals.set("Self",ty("this"));
+  locals.set("Self",ty("Self"));
   const items:Operation[]=[];
   for(const d of members(row,open)){
     const m=method(d);

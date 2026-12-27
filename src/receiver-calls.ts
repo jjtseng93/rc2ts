@@ -1,7 +1,7 @@
 // Resolve calls on input records without treating method names as global.
 // The callee's type variables belong to its defining module, not the caller.
 import {parts,type Row} from "./item-syntax";
-import {conditional,ifEnd,scalarAccess,statementEnd,writeScalar} from "./receiver-control";
+import {conditional,branchBody,ifEnd,scalarAccess,statementEnd,writeScalar} from "./receiver-control";
 import type {ReceiverState} from "./receiver-state";
 import {contextValue,optionComparable} from "./payload-context";
 import {tupleCheck,tuplePredicate,variantBinding} from "./payload-pattern";
@@ -49,10 +49,13 @@ function split(row:Row,keys:string[]){
 export class Calls{
   readonly locals=new Map<string,Value>();
   state?:ReceiverState;
+  loops=0;
   constructor(readonly graph:ReceiverGraph,readonly plan:FunctionPlan,readonly functions:Map<string,FunctionPlan>){
     for(const [i,p] of plan.fn.params.entries()){
       if(functions.has(p.name))throw SyntaxError("shadowed helper "+p.name);
-      this.locals.set(p.name,{text:tsName(p.name),place:p.name,type:plan.params[i]});
+      const type=plan.params[i];
+      if(p.mutable&&(type.borrow||!type.binding||!this.copy(type)))throw SyntaxError("expected a mutable Copy argument");
+      this.locals.set(p.name,{text:tsName(p.name),place:p.name,type,mutable:p.mutable});
     }
   }
   copy(t:Type):boolean{
@@ -267,7 +270,7 @@ export class Calls{
     return result.member&&expected&&!expected.borrow&&this.copy(result.type)?{...result,type:plain(result.type)}:result;
   }
   branch(row:Row,i:number,docs:Map<number,Row>,offset:number,tail=false):{text:string;end:number;comments:Row}{
-    const start=row.indexOf("{",i+1),comments:Row=[];
+    const start=branchBody(row,i),comments:Row=[];
     if(start<0)throw SyntaxError("expected if body");
     for(let j=i;j<=start;j++)comments.push(...docs.get(offset+j)??[]);
     const binding=row[i+1]==="let"?this.letBinding(row.slice(i+2,start)):undefined;
@@ -330,7 +333,28 @@ export class Calls{
       for(;i<end;i++)result.push(...docs.get(i+offset)??[]);
     };
     for(let i=0;i<row.length;){
-      if(row[i]==="match"){
+      if(row[i]==="loop"){
+        if(row[i+1]!=="{"||groupEnd(row,i+1)!==row.length)throw SyntaxError("expected a final loop");
+        emit(i,i+2);
+        this.loops++;
+        result.push("while (true) "+this.block(row.slice(i+2,-1),docs,offset+i+2,false));
+        this.loops--;
+        tail=false;
+        break;
+      }else if(row[i]==="continue"&&row[i+1]===";"&&this.loops&&i+2===row.length){
+        emit(i,i+2);
+        result.push("continue;");
+        tail=false;
+        break;
+      }else if(row[i]==="return"&&row[i+1]==="match"&&row.at(-1)===";"){
+        const arm=receiverMatch(this,row.slice(0,-1),i+1,docs,offset,true);
+        if(!arm.returns)throw SyntaxError("expected a final returned match");
+        emit(i);
+        result.push(arm.text);
+        emit(row.length-1);
+        tail=false;
+        break;
+      }else if(row[i]==="match"){
         const arm=receiverMatch(this,row,i,docs,offset,tail);
         result.push(arm.text);
         i=arm.end;if(arm.returns)tail=false;

@@ -169,3 +169,21 @@ export function compositeTraversal(ctx:RecordIndex,uses:Use[]){
   }))throw SyntaxError("missing blanket supertrait implementation");
   return {...graphContract(ctx,idx,imports,traits,alias.name),aggregate:alias.name};
 }
+
+// A scalar graph may override iter_nodes. The runtime uses that method
+// when present and otherwise applies the verified contiguous default.
+export function successorContract(ctx:RecordIndex,mod:string,idx:RecordBinding){
+  const base=ctx.scope.find([mod,"DirectedGraph"]),out=ctx.scope.find([mod,"Successors"]);
+  if(!base||!out||base.kind!=="trait"||out.kind!=="trait"||base.owner!==out.owner||!base.owner.local)
+    throw SyntaxError("missing successor graph contract");
+  const methods=new Map([[base.name,base],[out.name,out]]);
+  const c=graphContract(ctx,idx,methods,new Set(methods.keys()));
+  const d=decl(base),ops=[...members(d.row,d.row.indexOf("{",d.start))];
+  const bound=ops.some(m=>shape(m.row.slice(m.start),
+    "fn iter_nodes(&self,)->impl Iterator<Item=Self::Node>+DoubleEndedIterator+ExactSizeIterator{(0..self.num_nodes()).map(<Self::Node as Idx>::new)}"));
+  if(c.slot!=="Node"||!bound||!sameBinding(base.owner.find(["Idx"]),idx)||
+      c.methods.get("num_nodes")?.result!=="usize"||c.methods.get("num_nodes")?.params!==0||
+      c.methods.get("successors")?.result!=="Iterator<usize>"||c.methods.get("successors")?.params!==1)
+    throw SyntaxError("unsupported node and successor iterator");
+  return c;
+}
