@@ -1577,3 +1577,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/body-associated.test.ts tests/trait-direct.test.ts tests/trait-mapped.test.ts tests/character-factory.test.ts tests/record-tests.test.ts --timeout 180000`。把目標型別代回 trait 的參數後，在約束所指的實作模組解析關聯型別。型別別名須沿每一層的定義作用域解析，再與實作簽名比對。保留外部 trait 的介面、每種接收者的獨立 class、方法名、生命週期和元組。如果只有語法相似或只在呼叫端找得到同名宣告，不能通過。
 
 測試模組應載入實際提供端，依原始 cfg 檢查相同宣告和測試可見性。對字元述詞的投影要比對整組公開簽名與個別行為。投影、再匯出與輸入型別均不增加完成檔案數。
+
+### 整數巨集與泛型方法驗證
+
+執行 `bun test tests/{body-methods,body-associated,body-bounds,host-arithmetic,host-words,host-portable}.test.ts --timeout 180000`。檢查整數方法時，分別覆蓋正負邊界、零除數、位移和巨集內重複求值。型別參數與生命週期必須在方法作用域中解析。別名要核對來源，模式要核對全部明列欄位及剩餘欄位是否合法。測試應從實際呼叫端執行包含 unwrap 的整條呼叫鏈。

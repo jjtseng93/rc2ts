@@ -188,6 +188,7 @@ type SymbolDef = {
   applied?:ReturnType<typeof appliedAlias>;
   receiverPath?:string[];
   aliasHeader?:string;
+  fixedAlias?:boolean;
   slots?:Set<string>;
   genericTuple?:ReturnType<typeof genericTuple>;
   associatedBody?:string[];
@@ -707,6 +708,7 @@ function scan(scope: Scope, tokens: string[], child: (scope:Scope,name:string,in
             def.aliasHeader="export type "+name+"<"+[...params.regions.map(r=>"$"+r),...params.names].join(", ")+"> = ";
         }
       }
+      if(!depth&&!foreign&&kind==="type"&&tokens[end+2]==="=")def.fixedAlias=true;
       const lifetimeOnly=tokens[end+2]==="<" && tokens[end+3]==="'" &&
         /^[A-Za-z_]\w*$/.test(tokens[end+4]) && tokens[end+5]===">";
       const open=end+(lifetimeOnly ? 6 : 2);
@@ -3307,7 +3309,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         const external=def.external?.join("::") ??
           (sysroot.get(def.owner.crate.name)===def.owner.crate?rustPath(def.owner,def.name):undefined);
         return {name:def.name,owner:recordScope(def.owner),via:recordScope(found.via),kind:def.kind,external,
-          foreignItem:def.foreignItem,intrinsic:def.intrinsic,symbolType:spanSymbol(def),
+          fixedAlias:def.fixedAlias,foreignItem:def.foreignItem,intrinsic:def.intrinsic,symbolType:spanSymbol(def),
           symbolValue:spanConstant(def),symbolCharacter:spanCharacter(def),
           hashMap:def.kind==="type"&&def.name==="FxHashMap"&&
             rustPath(def.owner)==="rustc_hash"&&packageRoots.has(def.owner.crate.sourceRoot),

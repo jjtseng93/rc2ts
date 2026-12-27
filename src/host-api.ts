@@ -190,3 +190,4 @@ export function unwrap_or<T>(value:T|null,fallback:T):T{
 export function and_then<T,U>(value:T|null,next:(value:T)=>U|null):U|null{
   return value===null?null:next(value);
 }
+export {Integer,narrow,shift,assert_int_eq,type IntResult} from "./host-arithmetic";

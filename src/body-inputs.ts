@@ -22,6 +22,17 @@ export function readType(scope:RecordScope,row:Row,vars:Vars):Type{
     if(args.length===1&&row.at(-2)!==",")return args[0];
     return ty("tuple",args);
   }
+  // A registry type can cross the boundary without exposing any fields.
+  // Accept only a directly resolved, non-parameterized name and preserve
+  // the package identity behind its local alias.
+  const offset=row[0]==="&"?(row[1]==="mut"?2:1):0;
+  if(row.length===offset+1&&!vars.types.has(row[offset])&&/^[A-Z]/.test(row[offset])){
+    const external=scope.find([row[offset]]);
+    if(external?.owner.registry&&external.kind==="type"&&external.fixedAlias){
+      const t=ty(external.name,[],external);
+      return offset?{...t,borrow:offset===1?"shared":"mut"}:t;
+    }
+  }
   return inputType(scope,row,vars);
 }
 
@@ -54,6 +65,10 @@ export class BodyInputs{
   }
   internal=(t:Type):string=>{
     if(!t.binding&&t.name==="tuple")return "["+t.args.map(this.internal).join(", ")+"]";
+    if(!t.binding&&t.name==="Option"){
+      ensure(t.args.length===1&&t.args[0].binding,"unsupported input Option");
+      return 'import("@rc2ts/collections").Option<'+this.internal(t.args[0])+">";
+    }
     return supplied(t,b=>this.view(b).name);
   };
   use(path:Row,b:RecordBinding){
@@ -134,7 +149,11 @@ export class BodyInputs{
     this.member(b,"into","into(): "+this.internal(target)+";");
     return target;
   }
+  dispatch?: (base:Type,key:string,values:Type[],vars:Vars)=>Type;
   call(base:Type,key:string,values:Type[],vars:Vars,mutable:boolean,want?:Type){
+    if(!base.binding&&base.name==="Option"&&!base.borrow&&key==="unwrap"&&!values.length&&
+      base.args.length===1&&base.args[0].binding)return base.args[0];
+    if(this.dispatch)return this.dispatch(base,key,values,vars);
     if(key==="into"&&want&&!values.length&&base.binding){
       for(const {row,open} of implementations(base.binding)){
         if(!row.includes("into"))continue;
@@ -162,11 +181,11 @@ export class BodyInputs{
     let opaque=false;
     for(const {b,name,members,contract} of this.seen.values()){
       if(contract){ensure(!members.size,"overlapping input trait");lines.push(contract);continue;}
-      const params=b.indexType?[]:formals(b).params;
+      const params=b.indexType||b.owner.registry?[]:formals(b).params;
       ensure(params.every(p=>p[0]==="'"?p.length===2:p.length===1||
         p.length===3&&p[1]===":"&&b.owner.find([p[2]])?.kind==="trait"),"unsupported input constraints "+b.name);
       const keys=params.map(region),head=name+types(keys);
-      if(b.kind==="type"&&!members.size&&this.aliasTarget){
+      if(b.kind==="type"&&b.owner.local&&!members.size&&this.aliasTarget){
         const target=this.aliasTarget(ty(b.name,keys.map(k=>ty(k)),b));
         lines.push("export type "+head+" = "+this.internal(target)+";");
       }else if(members.size)lines.push("export interface "+head+" {\n"+indent([...members.values()].join("\n"))+"\n}");

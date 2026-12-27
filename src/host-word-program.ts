@@ -1,3 +1,4 @@
+import {integerMacros} from "./host-int-macros";
 import {portableSimd} from "./host-portable-program";
 import {reprSimd} from "./host-repr-simd";
 import {wordFunctions} from "./host-word-functions";
@@ -128,7 +129,8 @@ function render(tokens:Row,index:RecordIndex,cfg:ReadonlySet<string>){
   if(!d.uses.length)return;
   const env=new WordBindings(index.scope,cfg,d.uses,local),macros=new Map<string,BlockMacro>();
   const output:(string|BlockMacro)[]=[];
-  while(i<tokens.length){
+  const nested=local&&tokens.includes("type")&&tokens.includes("macro_rules");
+  while(!nested&&i<tokens.length){
     if(tokens[i].startsWith("//")){output.push(tokens[i++]);continue;}
     if(tokens[i]!=="macro_rules")break;
     if(tokens[i+1]!=="!"||tokens[i+3]!=="{")return;
@@ -146,10 +148,10 @@ function render(tokens:Row,index:RecordIndex,cfg:ReadonlySet<string>){
     if(tokens.slice(end).some(t=>!t.startsWith("//")))return;
     i+=5;
   }
-  const body=block(tokens.slice(i,end-1),new WordBody(env),macros);
+  const body=nested? integerMacros(tokens.slice(i,end-1),env):block(tokens.slice(i,end-1),new WordBody(env),macros);
   if(env.imports.size!==env.used.size||[...macros.values()].some(m=>!m.code))return;
   const names=[...env.imports].map(([key,id])=>{
-    const kind=["Word","Atomic","$const","Expr"].includes(id)?"type ":"";
+    const kind=["IntResult","Option","bool","Word","Atomic","$const","Expr"].includes(id)?"type ":"";
     return kind+id+(id===key?"":" as "+key);
   });
   const imports='import { '+names.join(", ")+' } from "@rc2ts/host";';

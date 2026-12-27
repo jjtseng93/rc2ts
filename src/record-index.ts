@@ -6,6 +6,7 @@ import type {Row} from "./item-syntax";
 
 export type RecordBinding={
   name:string;kind:string;owner:RecordScope;via:RecordScope;external?:string;
+  fixedAlias?:boolean;
   foreignItem?:{header:Row;item:Row};
   intrinsic?:Row;
   symbolType?:boolean;symbolValue?:string;symbolCharacter?:(value:string)=>string|undefined;hashSet?:boolean;hashMap?:boolean;

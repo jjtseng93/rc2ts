@@ -2,6 +2,7 @@
 // includes the trait arguments as well as the receiver. In particular two
 // conversions from the same input must not overwrite each other.
 import {BodyInputs,ensure,readType} from "./body-inputs";
+import {bindMethod,checkMethod,methodParams,traitDispatch} from "./body-bounds";
 import {alias,bindTrait,equivalent,observeTrait} from "./body-associated";
 import {BodyMethods} from "./body-methods";
 import {metadataAttribute} from "./item-attributes";
@@ -35,12 +36,12 @@ function items(input:Row){
   }
   return {items,uses,header,footer:notes.get(t.length)??[]};
 }
-function methods(d:Declaration,open:number,required:boolean){
+function methods(d:Declaration,open:number,required:boolean,bounded=false){
   const result=new Map<string,Method>();
   for(const item of members(d.row,open)){
     const fn=method(item,true,true);
     ensure(fn&&fn.receiver&&fn.receiver!=="mut"&&item.row[item.start]==="fn"&&!item.vis&&
-      item.attrs.every(a=>metadataAttribute(a))&&!fn.predicates.length&&!fn.generics.length&&
+      item.attrs.every(a=>metadataAttribute(a))&&!fn.predicates.length&&(bounded||!fn.generics.length)&&
       !!fn.body!==required&&!result.has(memberName(fn.name)),"unsupported trait member");
     result.set(fn.name,fn);
   }
@@ -118,13 +119,14 @@ function impl(d:Item,view:BodyInputs,trait:ReturnType<typeof localTrait>){
 function externalTrait(b:RecordBinding,view:BodyInputs){
   const d=decl(b),g=formals(b);
   ensure(b.kind==="trait"&&d.row[g.end]==="{"&&d.vis,"external trait expected");
-  const required=methods(d,g.end,true);
+  const required=methods(d,g.end,true,true);
   const {env,observed}=observeTrait(b,[...required.values()].flatMap(f=>[...f.params.map(p=>p.type),f.result]));
   const lines:Row=[];
   for(const [key,fn] of required){
-    const result=readType(b.owner,fn.result,env);
-    const fields=["self: Self",...fn.params.map(p=>typeName(p.name)+": "+view.internal(readType(b.owner,p.type,env)))];
-    lines.push(key+"("+fields.join(", ")+"): "+view.internal(result)+";");
+    const m=bindMethod(b.owner,fn,env);
+    const result=readType(b.owner,fn.result,m.env);
+    const fields=["self: Self",...fn.params.map(p=>typeName(p.name)+": "+view.internal(readType(b.owner,p.type,m.env)))];
+    lines.push(key+types(methodParams(m,view,false))+"("+fields.join(", ")+"): "+view.internal(result)+";");
   }
   const params=g.params.map(p=>{
     const keys=observed.get(region(p));
@@ -144,7 +146,8 @@ function externalImpl(d:Item,view:BodyInputs){
   const values=args.params.map(r=>readType(scope,r,vars));
   const receiver=row.slice(args.end+1,open),self=readType(scope,receiver,vars);
   ensure(!self.borrow,"borrowed blanket impl");
-  const id=self.name==="tuple"&&!self.binding?self.args.map(name).join(""):name(self);
+  const polymorphic=!args.params.length&&!!self.binding;
+  const id=polymorphic?key+"_for_"+name(self):self.name==="tuple"&&!self.binding?self.args.map(name).join(""):name(self);
   ensure(id&&!vars.types.has(id)&&!vars.types.has(key),"shadowed implementation name");
   const {observed,required}=externalTrait(b,view),env=bindTrait(b,values,observed);
   for(const [param,entry] of env.bounds){
@@ -159,8 +162,10 @@ function externalImpl(d:Item,view:BodyInputs){
     for(const [k,t] of entry.bindings)view.member(actual.binding,k,"readonly "+k+": "+view.internal(subst(t,rename))+";");
   }
   env.types.set("Self",self);
-  const fns=methods(d,open,false);
+  const fns=methods(d,open,false,true);
   ensure(fns.size===required.size,"missing trait methods");
+  if(polymorphic)ensure([...fns.values()].some(f=>f.generics.length),"expected polymorphic operation");
+  view.dispatch=polymorphic?traitDispatch(view,b,required):undefined;
   const header=view.type(receiver,self);
   const target=view.use([key],b)+types([...values.map((t,i)=>view.type(args.params[i],t)),header]);
   vars.types.set("Self",self);
@@ -168,22 +173,27 @@ function externalImpl(d:Item,view:BodyInputs){
   for(const [k,fn] of fns){
     const spec=required.get(k);
     ensure(spec&&spec.receiver===fn.receiver&&spec.params.length===fn.params.length,"unknown method "+k);
-    const result=readType(scope,fn.result,vars);
-    ensure(equivalent(readType(b.owner,spec.result,env),result),"wrong trait result "+k);
-    const checker=new BodyMethods(view,vars,result);
+    const declared=bindMethod(b.owner,spec,env),actual=bindMethod(scope,fn,vars);
+    checkMethod(declared,actual);
+    const result=readType(scope,fn.result,actual.env);
+    ensure(equivalent(readType(b.owner,spec.result,declared.env),result),"wrong trait result "+k);
+    const checker=new BodyMethods(view,actual.env,result);
+    const params=methodParams(actual,view,true);
     checker.bind("self",{type:fn.receiver==="shared"?{...self,borrow:"shared"}:self,ts:"self"});
     const fields:Row=["self: "+header];
     for(const [i,p] of fn.params.entries()){
-      const type=readType(scope,p.type,vars);
-      ensure(equivalent(readType(b.owner,spec.params[i].type,env),type),"wrong trait argument "+k+"."+p.name);
+      const type=readType(scope,p.type,actual.env);
+      ensure(equivalent(readType(b.owner,spec.params[i].type,declared.env),type),"wrong trait argument "+k+"."+p.name);
       const arg=p.name==="_"?"_"+i:typeName(p.name);
       checker.bind(arg,{ts:arg,type,mutable:type.borrow==="mut"});
       fields.push(arg+": "+view.type(p.type,type));
     }
     const returns=fn.result.join("")==="Self"?"typeof self":view.type(fn.result,result);
-    const head=k+"("+fields.join(", ")+"): "+returns;
+    const head=(polymorphic?"static ":"")+k+types(polymorphic?[...g.params.map(region),...params]:params)+
+      "("+fields.join(", ")+")"+(returns==="void"?"":": "+returns);
     table.push(head+" {\n"+indent(checker.body(fn.body!))+"\n}");
   }
+  if(polymorphic)return {id,code:"export class "+id+" {\n"+indent(table.join("\n\n"))+"\n}"};
   return {id,code:"export class "+id+types(g.params.map(region))+" implements "+target+" {\n"+indent(table.join("\n"))+"\n}"};
 }
 

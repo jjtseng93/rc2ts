@@ -1,5 +1,6 @@
 // Body checking is deliberately separate from parsing. All operations on
 // incoming values must resolve at the declaration, before we emit their TS.
+import {unpackRecord} from "./body-bounds";
 import {BodyReader,type Expr,type Statement} from "./body-syntax";
 import {BodyInputs,ensure} from "./body-inputs";
 import {memberName,typeName} from "./record-fields";
@@ -71,8 +72,15 @@ export class BodyMethods{
     for(const [i,s] of list.entries()){
       ensure(!complete&&s.attrs.every(a=>metadataAttribute(a)),"unreachable or attributed statement");
       if(s.kind==="let"){
-        ensure(!s.annotation&&!s.otherwise&&s.pattern.length===1&&s.value,"unsupported binding");
-        const name=typeName(s.pattern[0]),value=this.expr(s.value);
+        ensure(!s.annotation&&!s.otherwise&&s.value,"unsupported binding");
+        const value=this.expr(s.value);
+        if(s.pattern.length>1){
+          const slots=unpackRecord(this.inputs,this.vars,s.pattern,value.type);
+          for(const {name,type} of slots)if(type)this.bind(name,{ts:name,type,mutable:type.borrow==="mut"});
+          lines.push("let { "+slots.map(v=>v.ts).join(", ")+" } = "+value.ts+";");
+          continue;
+        }
+        const name=typeName(s.pattern[0]);
         this.bind(name,{ts:name,type:value.type,mutable:value.type.borrow==="mut"});
         lines.push("let "+name+" = "+value.ts+";");
       }else if(s.kind==="expr"){

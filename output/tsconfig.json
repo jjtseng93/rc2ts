@@ -1868,6 +1868,9 @@
       "type:rustc_hir::intravisit::NestedFilter": [
         "./rustc_hir/src/intravisit.NestedFilter.trait.d.ts"
       ],
+      "type:rustc_hir::stable_hash_impls::@inputs": [
+        "./rustc_hir/src/@stable_hash_impls.d.ts"
+      ],
       "type:rustc_incremental::diagnostics::@use": [
         "./rustc_incremental/src/@diagnostics.d.ts"
       ],
@@ -3021,6 +3024,9 @@
         "rustc_errors::E0799",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_hir/src/stable_hash_impls.ts": [
+        "type:rustc_hir::stable_hash_impls::@inputs"
       ],
       "./rustc_incremental/src/diagnostics.ts": [
         "type:rustc_incremental::diagnostics::@use",
@@ -10765,6 +10771,7 @@
       "./rustc_codegen_gcc/tests/run/atomic_extremum.ts",
       "./rustc_codegen_gcc/tests/run/compare_bytes_signed_len.ts",
       "./rustc_codegen_gcc/tests/run/float.ts",
+      "./rustc_codegen_gcc/tests/run/int.ts",
       "./rustc_codegen_gcc/tests/run/ptr_to_int_div.ts",
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
