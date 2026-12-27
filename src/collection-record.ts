@@ -25,7 +25,7 @@ function render(tokens:Row,ctx:RecordIndex){
     if(!b||u.selfImport||!sameBinding(scope.find([u.local]),b))return;
     const local=typeName(u.local);
     let id;
-    if(!map&&b.external==="rustc_hash::FxHashMap"){map=local;id="FxHashMap";}
+    if(!map&&(b.hashMap||b.external==="rustc_hash::FxHashMap")){map=local;id="FxHashMap";}
     else if(!max&&/^(?:std|core)::cmp::max$/.test(b.external??"")){max=local;id="max";}
     else return;
     imports.push(id+(local===id?"":" as "+local));

@@ -3,10 +3,10 @@
 import type {RecordIndex,RecordScope} from "./record-index";
 import {parts,outside,type Row} from "./item-syntax";
 import {MethodSyntax} from "./method-syntax";
-import {recordFields,typeName,pathAt} from "./record-fields";
+import {recordFields,typeName,pathAt,variants} from "./record-fields";
 import {recordInitializer} from "./record-syntax";
 import {rustTokens,groupEnd} from "./rust";
-import {indent} from "./record-code";
+import {indent,stringToken} from "./record-code";
 import {shape} from "./record-repetitions";
 import {attributeTag} from "./lint-find";
 import {numericEnum} from "./unit-enum";
@@ -26,6 +26,18 @@ export class ItemHandler{
   readonly macros=new Set<string>();
   readonly constants:Row=[];
   readonly imports=new Map<string,string>();
+  readonly modules=new Map<string,Map<string,string>>();
+  unit=false;
+  private usePath=false;
+  readonly tagged=new Map<string,string>();
+  private literal(path:Row,value:string){
+    const [id,name]=path.map(typeName);
+    verify(path.length===2&&this.uses.some(u=>u.local===id)&&!this.vars.has(id),"unshadowed imported module");
+    const entries=this.modules.get(id)??new Map<string,string>();
+    verify(!entries.has(name)||entries.get(name)===value,"consistent constant");
+    entries.set(name,value);this.modules.set(id,entries);
+    return id+"."+name;
+  }
   private vars=new Map<string,string>();
   private output?:string;
   private scope:RecordScope;
@@ -134,6 +146,42 @@ export class ItemHandler{
       "return "+pred+" !== null && "+filters.join("\n    && ")+";"];
     return {code:code+".iter_identity_copied().filter("+value+" => {\n"+indent(body.join("\n"))+"\n})",type:"Iterator"};
   }
+  private matches(row:Row){
+    verify(this.scope.prelude("matches")&&!this.scope.macro(["matches"]),"builtin matches!");
+    const args=parts(row,true);
+    verify(args.length===2,"matches operands");
+    const input=this.expr(args[0]),pattern=args[1];
+    if(input.type==="Symbol"){
+      const keys:Row=[];
+      for(let i=0;i<pattern.length;){
+        const {path,end}=pathAt(pattern,i),binding=this.scope.find(path);
+        verify(binding?.symbolValue!==undefined,"symbol pattern");
+        keys.push(this.literal(path,binding.symbolValue));
+        if(end===pattern.length)break;
+        verify(pattern[end]==="|"&&end+1<pattern.length,"or pattern");i=end+1;
+      }
+      verify(keys.length,"empty match");
+      this.runtime.add("matchesTag");
+      return "matchesTag("+[input.code,...keys].join(", ")+")";
+    }
+    verify(input.type==="OptionRes"&&pattern[0]==="Some"&&pattern[1]==="("&&
+      this.scope.prelude("Some")&&!this.scope.find(["Some"])&&!this.vars.has("Some"),"optional resolution");
+    const {path,end}=pathAt(pattern,2),v=this.scope.variant(path);
+    const guard=shape(pattern.slice(end),"(_, @id)) if @id.is_local()");
+    verify(v&&v.name==="Res"&&v.owner===this.hir.find(["Res"])?.owner&&guard&&!this.vars.has(guard.id)&&!this.scope.find([guard.id]),"tuple variant guard");
+    const d=v.owner.source().items.get(v.name)!;
+    const choices=variants(d.row.slice(d.row.indexOf("{",d.start)+1,-1));
+    const fields=choices.get(v.variant)?.tuple;
+    verify(fields&&fields.length===2&&fields[0].join("")==="DefKind"&&fields[1].join("")==="DefId","resolution payload");
+    const other=[...choices.keys()].filter(id=>id!==v.variant).map(id=>JSON.stringify(id)).join(" | ");
+    verify(other&&(!this.tagged.size||this.tagged.has(v.variant)),"one resolution projection");
+    this.types.add("type Res = { readonly tag: "+JSON.stringify(v.variant)+"; readonly v0: unknown; readonly v1: { is_local(): boolean } } | { readonly tag: "+other+" };");
+    signature(v.owner.find(["DefId"])?.owner,"pub fn is_local(self)->bool");
+    this.runtime.add("matchesSome");
+    verify(path.length===4&&path[0]===this.p.module&&path[1]==="def"&&path[2]===v.name&&path[3]===v.variant,"qualified variant");
+    this.tagged.set(v.variant,v.variant);
+    return "matchesSome("+input.code+", "+path.join(".")+")?.v1.is_local()";
+  }
   private expr(row:Row,want?:string):Value{
     const c=new MethodSyntax(row),id=c.take();
     let code=id,type=this.vars.get(id);
@@ -144,6 +192,17 @@ export class ItemHandler{
         if(type==="Context"&&k==="tcx")type="TyCtxt";
         else if(type==="Item"&&k==="owner_id")type="OwnerId";
         else if(type==="Item"&&k==="span")type="Span";
+        else if(type==="UsePath"&&k==="res")type="PerNS";
+        else if(type==="UsePath"&&k==="segments")type="Segments";
+        else if(type==="PerNS"&&["type_ns","value_ns","macro_ns"].includes(k)){
+          signature(this.hir.find(["PerNS"])?.owner,"pub "+k+":T,");
+          type="OptionRes";
+        }else if(type==="PathSegment"&&k==="ident")type="Ident";
+        else if(type==="Ident"&&["name","span"].includes(k))type=k==="name"?"Symbol":"Span";
+        else if(type==="OwnerId"&&k==="def_id"){
+          verify(this.usePath,"owner id field");
+          type="LocalDefId";
+        }
         else if(type==="TyCtxt"&&k==="sess"){
           signature(this.tcx,"pub sess: &'tcx Session,");
           type="Session";
@@ -152,7 +211,23 @@ export class ItemHandler{
         continue;
       }
       const args=parts(c.group("("),true);
-      if(type==="OwnerId"&&k==="to_def_id"&&!args.length){
+      if(type==="Item"&&k==="hir_id"&&!args.length){
+        signature(this.hir,"pub fn hir_id(&self)->HirId { HirId::make_owner(self.owner_id.def_id) }");
+        verify(this.usePath,"item identity");
+        type="HirId";code+="()";
+      }else if(type==="TyCtxt"&&args.length===1&&["hir_get_parent_item","hir_node_by_def_id"].includes(k)){
+        const map=this.tcx.find(["crate","hir"])?.owner.child("hir")?.child("map"),parent=k==="hir_get_parent_item";
+        const input=parent?"HirId":"LocalDefId";
+        signature(map,parent?"pub fn hir_get_parent_item(self,hir_id:HirId)->OwnerId":"pub fn hir_node_by_def_id(self,id:LocalDefId)->Node<'tcx>");
+        type=parent?"OwnerId":"Node";code+="("+this.expr(args[0],input).code+")";
+        this.types.add("interface Node { fn_kind(): object | string | number | null }");
+        this.methods.add(k+"(id: "+input+"): "+type+";");
+      }else if(type==="Node"&&k==="fn_kind"&&!args.length){
+        signature(this.hir,"pub fn fn_kind(self)->Option<FnKind<'hir>>");
+        type="OptionFnKind";code+="()";
+      }else if(type==="OptionFnKind"&&k==="is_some"&&!args.length){
+        type="bool";code=code.slice(0,-8)+" !== null";
+      }else if(type==="OwnerId"&&k==="to_def_id"&&!args.length){
         type="DefId";code+="()";
       }else if(type==="TyCtxt"&&args.length===1){
         code+="("+this.expr(args[0],"DefId").code+")";
@@ -191,6 +266,12 @@ export class ItemHandler{
   private diagnostic(row:Row){
     const {path,end}=pathAt(row),b=this.scope.find(path),d=b?.owner.source().items.get(b.name);
     verify(b&&b.kind==="struct"&&d&&d.attrs.some(a=>shape(a,"derive(Diagnostic)")),"diagnostic record");
+    if(d.row[d.start+2]===";"&&end===row.length){
+      const attr=d.attrs.find(a=>a[0]==="diag"),message=attr&&stringToken(attr[2]);
+      verify(!this.output&&attr?.length===4&&message!==undefined&&!/[{}]/.test(message)&&d.attrs.length===2&&this.scope.accessible(b.owner,d.vis),"unit diagnostic");
+      this.output="string";this.unit=true;
+      return this.literal(path,message);
+    }
     const open=d.row.indexOf("{",d.start);
     verify(open>=0&&groupEnd(d.row,open)===d.row.length&&row[end]==="{"&&groupEnd(row,end)===row.length,"literal");
     const fields=recordFields(d.row.slice(open+1,-1),a=>["label","suggestion"].includes(a[0]));
@@ -220,7 +301,21 @@ export class ItemHandler{
     const c=new MethodSyntax(row);
     if(c.accept("let")){
       const name=c.take();
+      if(name==="Some"&&c.accept("(")){
+        verify(this.scope.prelude("Some")&&!this.scope.find(["Some"])&&!this.vars.has("Some"),"optional element");
+        const local=typeName(c.take());
+        c.need(")","=");
+        const init=c.rest(),dot=outside(init,".");
+        verify(dot>0&&shape(init.slice(dot),".segments.first() else {return}"),"first slice element");
+        const segments=this.expr(init.slice(0,dot+2),"Segments");
+        this.bind(local,"PathSegment");
+        return "let "+local+" = "+segments.code+"[0];\nif (!"+local+") return;";
+      }
       if(c.accept("=")){
+        if(c.peek()==="matches"){
+          const test=this.condition(c.rest());this.bind(name,"bool");
+          return "let "+name+" = !!("+test+");";
+        }
         const value=this.expr(c.rest());
         this.bind(name,value.type);
         return "let "+name+" = "+value.code+";";
@@ -229,6 +324,33 @@ export class ItemHandler{
       verify(v&&v.owner===this.hir&&v.name==="ItemKind"&&!this.kind,"pattern");
       const item=this.hir.source().items.get(v.name)!;
       verify(item.row.some((t,j)=>t===v.variant&&item.row[j+1]==="("),"tuple variant");
+      const pattern=shape(row.slice(end),"(@root::@type { @field: @id, .. }) = @arg.kind else { return }",{arg:this.p.arg});
+      if(pattern){
+        const b=this.scope.find([pattern.root,pattern.type]);
+        verify(b?.owner===this.hir&&b.name==="UseTree"&&b.kind==="struct"&&pattern.field==="prefix","use tree projection");
+        const at=item.row.findIndex((t,j)=>t===v.variant&&item.row[j+1]==="(");
+        verify(shape(item.row.slice(at+1,groupEnd(item.row,at+1)),"(UseTree<'hir>)"),"item payload");
+        signature(this.hir,"pub struct UseTree<'hir> { pub prefix:&'hir UsePath<'hir>,");
+        signature(this.hir,"pub type UsePath<'hir> = Path<'hir,PerNS<Option<Res>>>;");
+        signature(this.hir,"pub res:R,pub segments:&'hir [PathSegment<'hir>],");
+        signature(this.hir.find(["PerNS"])?.owner,"pub struct PerNS<T> {pub value_ns:T,pub type_ns:T,pub macro_ns:T,}");
+        signature(this.hir,"pub struct PathSegment<'hir> { pub ident:Ident,");
+        signature(this.hir.find(["Ident"])?.owner,"pub name: Symbol, pub span: Span,");
+        this.types.add("interface Ident { readonly name:string; readonly span:Span }");
+        const ids=this.hir.find(["OwnerId"])?.owner;
+        signature(ids,"pub struct HirId { pub owner:OwnerId,pub local_id:ItemLocalId,");
+        signature(ids,"pub struct OwnerId { pub def_id:LocalDefId, }");
+        signature(ids?.find(["LocalDefId"])?.owner,"pub struct LocalDefId { pub local_def_index:DefIndex, }");
+        this.types.add("interface HirId { readonly owner: OwnerId }");
+        this.types.add("interface LocalDefId { readonly local_def_index: unknown }");
+        this.types.add("interface OwnerId { readonly def_id: LocalDefId }");
+        this.types.add("interface UsePath { readonly segments: readonly { ident: Ident }[]; readonly res: { value_ns: Res | null; type_ns: Res | null; macro_ns: Res | null } }");
+        this.usePath=true;
+        this.kind="hir_id(): HirId; readonly kind: { readonly "+v.variant+": { readonly prefix:UsePath } } | { readonly tag:string }";
+        this.bind(pattern.id,"UsePath");
+        const kind=this.p.arg+".kind";
+        return 'if (!("'+v.variant+'" in '+kind+')) return;\nlet { '+pattern.field+': '+pattern.id+' } = '+kind+'.'+v.variant+';';
+      }
       verify(shape(row.slice(end),"(..) = @arg.kind else { return }",{arg:this.p.arg}),"early return");
       this.kind="readonly kind: { readonly tag: string }";
       return 'if ('+this.p.arg+'.kind.tag !== "'+v.variant+'") return;';
@@ -244,6 +366,7 @@ export class ItemHandler{
     const or=outside(row,"||");
     if(or<row.length)return this.condition(row.slice(0,or))+" || "+this.condition(row.slice(or+1));
     if(row[1]==="!"&&row[2]==="("&&groupEnd(row,2)===row.length){
+      if(row[0]==="matches")return this.matches(row.slice(3,-1));
       const args=row.slice(3,-1),a=shape(args,"@cx.tcx,@id,@name",{cx:this.p.cx});
       verify(a&&this.vars.get(a.id)==="DefId"&&!this.vars.has(a.name)&&!this.macros.size,"attribute test");
       const tag=attributeTag(this.scope,row[0],args,a.cx,a.id,a.name);
@@ -258,6 +381,7 @@ export class ItemHandler{
       verify(test+2===row.length&&/^\d+$/.test(row[test+1])&&Number.isSafeInteger(Number(row[test+1])),"count");
       return this.expr(row.slice(0,test),"usize").code+" > "+row[test+1];
     }
+    if(row[0]==="!"&&row.length===2)return "!"+this.expr(row.slice(1),"bool").code;
     return this.expr(row,"bool").code;
   }
   block(row:Row):string{
@@ -310,6 +434,7 @@ export class ItemHandler{
   }
   inputs(trait:string,fn:string,spec:string){
     verify(this.kind&&this.output,"diagnostic output");
+    if(this.usePath)verify(this.tagged.size,"unverified use path");
     const {module,context}=this.p;
     const methods=`export interface ${context} {
     readonly tcx: {

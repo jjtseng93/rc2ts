@@ -13,6 +13,11 @@ export function BytePos(value:number){return value>>>0;}
 
 // Contextually check each borrowed diagnostic literal at the call site.
 export function record<T>(fields:T):T{return fields;}
+// An optional enum carries a pair only on matching tuple variants.
+// Preserve Rust guard evaluation order and avoid inspecting None.
+export function matchesSome<A,B>(value:{tag:string;v0:A;v1:B}|{tag:string}|null,tag:string){
+  return value!==null&&value.tag===tag&&"v0" in value?value:null;
+}
 export function matchesTag(value:string,...names:string[]){return names.includes(value);}
 
 // A verified unit AttributeKind is represented by its numeric discriminant.

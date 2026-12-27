@@ -9,6 +9,7 @@ import {indent,stringToken} from "./record-code";
 import {typeName} from "./record-fields";
 import {attributes,type RecordIndex} from "./record-index";
 import {groupEnd,identifierToken} from "./rust";
+import {caseFunctions} from "./case-predicates";
 import {textHeader,textScalars} from "./scalar-text";
 import {readDirective,type Directives,type ResolveUse,type Use} from "./use";
 import {SetCalls} from "./payload-set-calls";
@@ -79,6 +80,7 @@ function readTests(tokens:Row){
 type Value={code:string;type:string};
 type Call={params:string[];result:string;module:string;name:string};
 class TestExpressions {
+  readonly cases=new Map<string,string>();
   readonly functions=new Map<string,Call>();
   readonly used=new Set<Use>();
 
@@ -101,6 +103,22 @@ class TestExpressions {
     if(!u)throw SyntaxError("missing test import "+id);
     const decl=b.owner.source().items.get(b.name);
     const fn=decl&&functionHeader(decl.row,decl.start);
+    if(fn&&!u.glob&&fn.params.length===1&&parameter(fn.params[0])?.type.join("")==="&str"){
+      let module=this.cases.get(b.owner.id);
+      if(!module){
+        const wanted=new Set(this.uses.flatMap(route=>{
+          if(route.glob)return [];
+          const other=scope.find(route.path);
+          return other?.kind==="fn"&&other.owner===b.owner?[other.name]:[];
+        }));
+        if(!wanted.has(b.name))throw SyntaxError("missing explicit import "+id);
+        module=caseFunctions(this.index,b.owner,wanted);
+        this.cases.set(b.owner.id,module);
+      }
+      const call={name:b.name,module,params:["&str"],result:fn.result[0]};
+      this.used.add(u);this.functions.set(id,call);
+      return call;
+    }
     if(!fn||fn.generics.length||fn.predicates.length||fn.result.length!==1||!textScalars.has(fn.result[0]))
       throw SyntaxError("unsupported test function "+id);
     const args=new Map<string,{type:string}>();

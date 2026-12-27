@@ -1585,3 +1585,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 跨 crate 的模式與來源掃描
 
 執行 `bun src/source-file-fragment.ts` 重新產生來源掃描片段，再跑兩種 cfg 的整樹翻譯。執行 `bun test tests/{body-*,trait-*,utf8-scan,source-file-fragment,source-map-fragment,records-static-strings,records-flow,collection-record,indexed-records,records-variants}.test.ts --timeout 240000`。檢查 UTF-8 正規化前後的位元組位移、每個 THIR 標籤、失敗才需要的 Debug 值、重複 pattern 的 guard、數字零與缺值的區別。進一步用 `bun tests/native-audit.ts src/rustc.ts tests/body-control-aot.ts tests/body-classify-aot.ts tests/utf8-scan-aot.ts` 檢查合併呼叫。
+
+### 集合、Unicode 命名與匯入路徑
+
+執行 `bun test tests/{unicode-case,utf8-scan,collection-record,lint-*}.test.ts --timeout 240000`。本機有上游 Rust 標準庫時，另核對 TITLECASE_LUT 全部例外。匯入容器型別需分別驗證只有外部路徑和有實體 registry 兩種情境。索引圖要檢查空集合、重複連線、缺少的節點和獨立的迭代游標。

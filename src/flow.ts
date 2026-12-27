@@ -4,6 +4,8 @@ import {OnceLock} from "./collections";
 import {Chars,type str as Text} from "./compat";
 export {type bool, type usize, Some, None, matchTag, debug_assert} from "./compat";
 import {Bytes,as_bytes} from "./source";
+import {last,trim_matches} from "./unicode-case";
+export {scalar} from "./unicode-case";
 export {Bytes,as_bytes,RelativeBytePos,assert,type u8} from "./source";
 export function assert_deep_eq(actual:unknown,expected:unknown,name:string){
   if(!Bun.deepEquals(actual,expected,true))throw Error("assertion failed: "+name);
@@ -12,6 +14,13 @@ export type str<L=unknown>=Text<L>;
 class TextRef {
   constructor(readonly text:string){}
   as_bytes(){return as_bytes(this.text);}
+  trim_matches(c:string){return trim_matches(this.text,c);}
+  last(){return last(this.text);}
+  first(){
+    const c=this.chars().next();
+    if(c===null)throw Error("called unwrap on None");
+    return c;
+  }
   chars(){return new Chars(this.text);}
 }
 export function str(s:string){return new TextRef(s);}

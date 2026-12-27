@@ -144,6 +144,7 @@ function render(tokens:Row,index:RecordIndex,compat:string){
   const runtime=!node?["declare_lint_pass","record"]:["declare_lint_pass","matchesTag","record","BytePos"];
   runtime.push(...native);
   if(handler instanceof ItemHandler){
+    if(handler.unit)runtime.splice(runtime.indexOf("record"),1);
     runtime.unshift(...handler.macros);
     runtime.push(...handler.runtime);
   }
@@ -179,9 +180,30 @@ function render(tokens:Row,index:RecordIndex,compat:string){
     imported.unshift("import { "+ast.join(", ")+" } from "+JSON.stringify(handler.astSpec)+";");
     typeHead="{ "+ordered.filter(id=>id===trait||id===params.context||handler.diags.has(id)).join(", ")+" }";
   }
+  let bindings="import type "+typeHead+" from "+JSON.stringify(inputs)+";";
+  if(handler instanceof ItemHandler&&(handler.modules.size||handler.tagged.size)){
+    const types=[module,...qualifiers,...handler.diags.keys()];
+    const values=handler.modules;
+    const ids=d.uses.map(u=>u.local).filter(id=>types.includes(id)||values.has(id));
+    requireMatch(ids.length===types.length+values.size,"diagnostic and symbol modules");
+    const lines=["export type { "+types.filter(id=>!handler.tagged.size||id!==module).join(", ")+" } from "+JSON.stringify(inputs)+";"];
+    if(handler.tagged.size){
+      const tags=[...handler.tagged].map(([id,tag])=>id+": "+JSON.stringify(tag)).join(", ");
+      lines.push("export namespace "+module+" {",
+        "    export type Item = import("+JSON.stringify(inputs)+")."+module+".Item;",
+        "    export const def = { Res: { "+tags+" } } as const;",
+        "}");
+    }
+    for(const [id,entries] of values){
+      requireMatch(!names.includes(id)&&!runtime.includes(id),"unique module "+id);
+      lines.push("export const "+id+" = { "+[...entries].map(([k,v])=>k+": "+JSON.stringify(v)).join(", ")+" } as const;");
+    }
+    index.provide(scope,"imports",lines.join("\n")+"\n");
+    const specs=ids.map(id=>values.has(id)||handler.tagged.size&&id===module?id:"type "+id);
+    bindings="import { "+specs.join(", ")+" } from "+JSON.stringify(index.relative(scope,"imports"))+";";
+  }
   return [
-    ...imported,
-    "import type "+typeHead+" from "+JSON.stringify(inputs)+";",
+    ...imported,bindings,
     "",...(handler instanceof ItemHandler?handler.constants:[]),...docs,def,"",...notes,
     "export class "+name+" extends declare_lint_pass<Lint> implements "+ns+trait+" {",
     "    constructor() { super("+JSON.stringify(name)+", ["+key+"]); }",
