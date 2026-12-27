@@ -21,6 +21,7 @@ import {readDirective,type Directives,type ResolveUse,type Use} from "./use";
 import {SetCalls} from "./payload-set-calls";
 import {splitRecordTests} from "./split-record";
 import {argumentTests} from "./argument-tests";
+import {sequenceTests} from "./sequence-tests";
 
 type Assertion={name:string;binding?:string;args:Row[];comments:Row};
 export type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
@@ -198,6 +199,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(nums)return nums;
   const args=argumentTests(tokens,resolver);
   if(args)return args;
+  const sequence=sequenceTests(tokens,resolver,compat);
+  if(sequence)return sequence;
   const splits=splitRecordTests(tokens,resolver);
   if(splits)return splits;
   if(tokens.includes("macro_rules")){

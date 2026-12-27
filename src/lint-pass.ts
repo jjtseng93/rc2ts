@@ -1,3 +1,4 @@
+import {blockLint} from "./lint-block";
 // A lint declaration, a unit pass and its visitor method form one item
 // family. Expand both exported rules in the caller's scope; the third
 // rule is reached through the hygienic definition-site path.
@@ -123,7 +124,7 @@ function render(tokens:Row,index:RecordIndex,compat:string){
   const ctx=scope.find(rooted?["crate",params.context]:[params.context]);
   const statement=!early&&params.expr==="Stmt"&&!params.module;
   requireMatch(early||statement||params.module,"input path");
-  requireMatch(!after.length||statement&&!qualified&&!rooted,"postfix helper");
+  requireMatch(!after.length||(statement||early)&&!qualified&&!rooted,"postfix helper");
   const input=scope.find(early||statement?[params.expr]:[params.module,params.expr]);
   requireMatch(input?.kind==="struct"&&input.name===params.expr&&
     input.owner===binding.owner.find([early?"rustc_ast":"rustc_hir",params.expr])?.owner&&ctx?.name===(early?"EarlyContext":"LateContext")&&
@@ -136,6 +137,12 @@ function render(tokens:Row,index:RecordIndex,compat:string){
     const cg=ctx.owner.source().tokens;
     requireMatch(has(cg,early?"impl LintContext for EarlyContext<'_> {":"impl<'tcx> LintContext for LateContext<'tcx> {")&&
       has(cg,"fn emit_span_lint<S: Into<MultiSpan>>(&self, lint: &'static Lint, span: S, decorator: impl for<'a> Diagnostic<'a>,)"),"span emission");
+  }
+  if(early&&after.length){
+    requireMatch(early&&!rooted&&!qualified&&!functions.length&&after.length===1&&table.used.size===2&&!native.size&&!table.freezes,"block helper");
+    const body=method.group("{");method.done();
+    return blockLint(index,compat,input.owner,owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params,docs,notes,def,body},d.uses,after[0]);
   }
   const local=!early&&params.expr==="LetStmt";
   requireMatch(!local||!qualified,"local trait import");

@@ -21,9 +21,8 @@ function indexKey(t:Type){
   return !!fields.size&&[...fields.values()].every(f=>integer(inputType(b.owner,f.type,parameters([]))));
 }
 
-export function indexAlias(t:Type){
-  const b=t.binding;
-  if(!b||b.kind!=="type"||t.borrow||t.args.length!==2)return false;
+export function indexMapAlias(b:RecordBinding){
+  if(b.kind!=="type")return false;
   const d=decl(b),{params,end}=formals(b);
   if(params.length!==2||params.some(p=>p.length!==1))return false;
   const [k,v]=params.flat();
@@ -32,7 +31,11 @@ export function indexAlias(t:Type){
   return !!map&&(map.external==="indexmap::IndexMap"||map.kind==="struct"&&map.name==="IndexMap"&&
       !map.owner.local&&map.owner.id==="indexmap::map")&&
     !!hash&&(hash.external==="rustc_hash::FxBuildHasher"||hash.kind==="struct"&&hash.name==="FxBuildHasher"&&
-      !hash.owner.local&&hash.owner.id==="rustc_hash")&&
+      !hash.owner.local&&hash.owner.id==="rustc_hash");
+}
+
+export function indexAlias(t:Type){
+  return !!t.binding&&!t.borrow&&t.args.length===2&&indexMapAlias(t.binding)&&
     indexKey(t.args[0])&&!t.args[1].borrow&&!!t.args[1].binding;
 }
 

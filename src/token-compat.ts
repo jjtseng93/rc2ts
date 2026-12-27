@@ -1,5 +1,6 @@
 export type { u8, u16, Option, bool } from "./compat";
-export type Symbol = string;
+import {Symbol} from "./text-symbol";
+export {Symbol};
 
 // Track root and local opaque definition-site marks. Mixed-site hygiene is not modeled.
 import {Edition,DEFAULT_EDITION,at_least_rust_2024} from "../output/rustc_span/src/edition";
@@ -74,7 +75,6 @@ export const Span = {
     return {lo:u32(lo),hi:u32(hi)};
   },
 };
-export const Symbol = { intern(text:string) { return text; } };
 export enum Mode { Str }
 
 export const diagnostics={

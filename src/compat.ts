@@ -1,4 +1,4 @@
-export {declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,$freeze} from "./lint-runtime";
+export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,$freeze} from "./lint-runtime";
 import {Option,None} from "./std-checked";
 export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-checked";
 // Older incremental outputs still import these from the common runtime.
@@ -17,7 +17,8 @@ export type str<L = unknown> = string & { readonly [strRegion]?: L };
 declare const refRegion: unique symbol;
 // A shared borrow is a read-only view. Its region is erased at runtime.
 export type ref<T,L = unknown> = T extends null|undefined ? T : Readonly<T> & { readonly [refRegion]?: L };
-export type Symbol = string;
+export {Symbol,SessionGlobals,SESSION_GLOBALS} from "./text-symbol";
+export {cmp,chars,range,vec,assert_ne} from "./sequence-runtime";
 export namespace rustc_span {
   export type Symbol=string;
 }
@@ -179,6 +180,11 @@ class CheckedUsize {
   }
 }
 export const usize={
+  // The sentinel bounds lengths of JS-resident slices. Arithmetic and
+  // storage at machine width use the bigint host API.
+  MAX:Number.MAX_SAFE_INTEGER,
+  abs_diff(a:usize,b:usize){return Math.abs(a-b);},
+  div_ceil(a:usize,b:usize){return Math.ceil(a/b);},
   try_into(value:u64){return new CheckedUsize(value);},
   saturating_sub(value:usize,amount:usize):usize {
     if(!Number.isSafeInteger(value)||!Number.isSafeInteger(amount)||value<0||amount<0)
@@ -951,3 +957,4 @@ export function panic_debug(pattern:string,...args:string[]):never {
   for(let i=0;i<args.length;i++)text+=args[i]+parts[i+1];
   throw Error(text);
 }
+export {SymbolIndexMap, type Iterator} from "./symbol-index";

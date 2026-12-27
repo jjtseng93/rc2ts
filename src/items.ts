@@ -41,6 +41,7 @@ import {numericRecords} from "./numeric-records";
 import {recordModule} from "./record-modules";
 import {catalogModule} from "./record-catalog-module";
 import {textFunctions} from "./scalar-text";
+import {sequenceFunctions} from "./sequence-functions";
 import {testModule} from "./test-module";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
@@ -210,6 +211,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(operations)return operations;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(tests)return tests;
+    const sequences=sequenceFunctions(tokens,resolveUse);
+    if(sequences)return sequences;
     const text=textFunctions(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(text)return text;
   }

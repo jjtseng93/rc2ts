@@ -1609,3 +1609,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 支配樹與整數運算
 
 執行 `bun test ./tests/{radix,integer-traits,derived-*,indexed-*,traversal*,ordered-module,collection-view,records-passes,records-storage,records-retain,records-deref}.test.ts --timeout 300000`。比較圖上不可達節點、環和多條路徑。原本的型別宣告轉為實際類別時，先以完整相依關係測試舊的使用者，再用錯誤來源和泛型界限驗證拒絕行為。進位與溢位測試涵蓋 bigint 最大值、無效輸入、debug 與 release 行為。zip 呼叫端須驗證提早停止及原本的迭代順序。
+
+### Unicode 編輯距離與符號索引
+
+執行 `bun test ./tests/{derived-*,sequence,host-iterator,lint-block,lint-early,lint-statement,host-lines,trait-guard}.test.ts --timeout 300000`。用含 emoji 和組合字元的輸入比較完整矩陣與滾動計算，核對上限兩側和相鄰交換。符號表要驗證不同物件的值相等、重複插入和工作階段退出後的清理。

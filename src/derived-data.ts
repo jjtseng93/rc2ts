@@ -1,3 +1,4 @@
+import {derivedMaps} from "./derived-maps";
 import {derivedZips} from "./derived-zips";
 // Generic data with a marker Eq impl. A class is the constructor table
 // bound to one generic context. Its values use the same per-variant keys
@@ -149,6 +150,7 @@ export function derivedData(tokens:Row,resolve:ResolveUse,source:string){
      !tokens.includes("#")||!tokens.includes("PartialEq"))return;
   try{
     const plan=implementationItems(tokens,["struct","enum","impl","type"]);
+    if(plan&&tokens.includes("insert")&&tokens.includes("copied"))return derivedMaps(plan,resolve.recordIndex(),resolve);
     if(plan&&tokens.includes("zip")&&plan.groups.some(g=>g.some(u=>u.glob)))return derivedZips(plan,resolve.recordIndex(),resolve);
     if(plan)return render(plan,resolve.recordIndex(),resolve,source);
   }catch(error){

@@ -35,3 +35,15 @@ export function $freeze<T extends object>(record:T):Readonly<T>{
   Object.freeze(record);
   return record;
 }
+
+// A borrowed Rust Option can be cleared by a callback. Take the pair
+// before the first early return so it cannot be reported twice.
+export class MutableOption<T extends {}>{
+  static None<T extends {}>(){return new MutableOption<T>();}
+  value:T|null=null;
+  take(){
+    const current=this.value;
+    this.value=null;
+    return current;
+  }
+}

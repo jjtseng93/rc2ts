@@ -356,6 +356,9 @@
       "rustc_ast::visit::AssocCtxt": [
         "./rustc_ast/src/visit.AssocCtxt.ts"
       ],
+      "rustc_ast/ast/@Block": [
+        "./rustc_ast/src/ast.Block.ts"
+      ],
       "rustc_ast/ast/@ExprKind.tags": [
         "./rustc_ast/src/ast.ExprKind.tags.ts"
       ],
@@ -367,6 +370,9 @@
       ],
       "rustc_attr_ir::AttributeKind": [
         "./rustc_attr_ir/src/data_structures.AttributeKind.ts"
+      ],
+      "rustc_attr_ir::CanonicalSymbol": [
+        "./rustc_attr_ir/src/canonical_symbols.ts"
       ],
       "rustc_attr_ir::diagnostic_items": [
         "./rustc_attr_ir/src/diagnostic_items.ts"
@@ -394,6 +400,9 @@
       ],
       "rustc_attr_ir::target::Target": [
         "./rustc_attr_ir/src/target.Target.ts"
+      ],
+      "rustc_attr_ir/canonical_symbols/@map": [
+        "./rustc_attr_ir/src/canonical_symbols.map.ts"
       ],
       "rustc_attr_ir/data_structures/@AttributeKind.variants": [
         "./rustc_attr_ir/src/data_structures.AttributeKind.variants.ts"
@@ -691,6 +700,9 @@
       ],
       "rustc_data_structures::union_find::UnionFind": [
         "./rustc_data_structures/src/union_find.ts"
+      ],
+      "rustc_data_structures/fx/@FxIndexMap": [
+        "./rustc_data_structures/src/fx.FxIndexMap.ts"
       ],
       "rustc_data_structures/graph/@traversal": [
         "./rustc_data_structures/src/graph/mod.traversal.ts"
@@ -1310,6 +1322,9 @@
       "rustc_lint_defs::builtin::X86_SOFTFLOAT_SSE": [
         "./rustc_lint_defs/src/builtin.ts"
       ],
+      "rustc_lint_defs/@declare_lint": [
+        "./rustc_lint_defs/src/lib.declare_lint.ts"
+      ],
       "rustc_lint_defs/@Lint.future": [
         "./rustc_lint_defs/src/lib.Lint.future.ts"
       ],
@@ -1330,6 +1345,9 @@
       ],
       "rustc_lint/nonstandard_style/@case": [
         "./rustc_lint/src/nonstandard_style.case.ts"
+      ],
+      "rustc_lint/redundant_semicolon/@imports": [
+        "./rustc_lint/src/redundant_semicolon.imports.ts"
       ],
       "rustc_lint/unqualified_local_imports/@imports": [
         "./rustc_lint/src/unqualified_local_imports.imports.ts"
@@ -1505,6 +1523,24 @@
       "rustc_span::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
       ],
+      "rustc_span::edit_distance": [
+        "./rustc_span/src/edit_distance.ts"
+      ],
+      "rustc_span::edit_distance::edit_distance": [
+        "./rustc_span/src/edit_distance.ts"
+      ],
+      "rustc_span::edit_distance::edit_distance_with_substrings": [
+        "./rustc_span/src/edit_distance.ts"
+      ],
+      "rustc_span::edit_distance::find_best_match_for_name": [
+        "./rustc_span/src/edit_distance.ts"
+      ],
+      "rustc_span::edit_distance::find_best_match_for_name_with_substrings": [
+        "./rustc_span/src/edit_distance.ts"
+      ],
+      "rustc_span::edit_distance::find_best_match_for_names": [
+        "./rustc_span/src/edit_distance.ts"
+      ],
       "rustc_span::edition": [
         "./rustc_span/src/edition.ts"
       ],
@@ -1529,11 +1565,17 @@
       "rustc_span::Span": [
         "./rustc_span/src/span_encoding.types.d.ts"
       ],
+      "rustc_span/@session": [
+        "./rustc_span/src/lib.session.ts"
+      ],
       "rustc_span/analyze_source_file/@scan": [
         "./rustc_span/src/analyze_source_file.scan.ts"
       ],
       "rustc_span/def_id": [
         "./@deps/compiler/rustc_span/def_id.exports.d.ts"
+      ],
+      "rustc_span/edition": [
+        "./rustc_span/src/edition.ts"
       ],
       "rustc_structures::CollapseMacroDebuginfo": [
         "./rustc_structures/src/collapse_macro_debug_info.ts"
@@ -2390,11 +2432,17 @@
       "type:rustc_span::BytePos": [
         "./rustc_span/src/lib.types.d.ts"
       ],
+      "type:rustc_span::def_id::CrateNum::@input": [
+        "./rustc_span/src/def_id.CrateNum.input.d.ts"
+      ],
       "type:rustc_span::def_id::DefId": [
         "./rustc_span/src/def_id.types.d.ts"
       ],
       "type:rustc_span::def_id::DefId::@input": [
         "./rustc_span/src/def_id.DefId.input.d.ts"
+      ],
+      "type:rustc_span::def_id::DefIndex::@input": [
+        "./rustc_span/src/def_id.DefIndex.input.d.ts"
       ],
       "type:rustc_span::def_id::LocalDefId": [
         "./rustc_span/src/def_id.types.d.ts"
@@ -2670,6 +2718,7 @@
   },
   "rc2ts": {
     "fallbackOwners": {
+      "rustc_attr_ir::CanonicalSymbol": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::EncodeCrossCrate": "./rustc_attr_ir/src/lib.ts",
       "rustc_codegen_cranelift::BackendConfig": "./rustc_codegen_cranelift/src/lib.ts",
       "rustc_codegen_ssa::traits::AbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
@@ -2729,6 +2778,9 @@
       ],
       "./rustc_ast/src/expand/typetree.ts": [
         "derive:rustc_macros"
+      ],
+      "./rustc_attr_ir/src/canonical_symbols.ts": [
+        "rustc_macros"
       ],
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "derive:rustc_macros::StableHash"
@@ -2866,6 +2918,12 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_ir/src/canonical_symbols.ts": [
+        "type:rustc_span::def_id::CrateNum::@input",
+        "type:rustc_span::def_id::DefId::@input",
+        "type:rustc_span::def_id::DefIndex::@input",
+        "type:rustc_span::symbol::Symbol::@input"
       ],
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "rustc_data_structures::fx::{FxIndexMap}",
@@ -3472,6 +3530,9 @@
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::precedence::@inputs"
       ],
+      "./rustc_lint/src/redundant_semicolon.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
       "./rustc_lint/src/unit_bindings.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::unit_bindings::@inputs"
@@ -3992,6 +4053,22 @@
           "source": "type:rustc_span::symbol::Symbol",
           "name": "Symbol",
           "local": "Symbol"
+        }
+      ],
+      "./rustc_attr_ir/src/canonical_symbols.ts": [
+        {
+          "module": "rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol::@input",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "rustc_span/def_id",
+          "pkg": "compiler",
+          "source": "type:rustc_span::def_id::DefId::@input",
+          "name": "DefId",
+          "local": "DefId"
         }
       ],
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
@@ -6769,6 +6846,15 @@
           "local": "RustcVersion"
         }
       ],
+      "./rustc_lint/src/redundant_semicolon.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
       "./rustc_lint/src/unit_bindings.ts": [
         {
           "module": "rustc_ast/attr/version",
@@ -9140,6 +9226,10 @@
       "./rustc_ast/src/expand/typetree.ts": [
         "dep:rustc_ast::expand::typetree::@derive"
       ],
+      "./rustc_attr_ir/src/canonical_symbols.ts": [
+        "rustc_attr_ir/canonical_symbols/@map",
+        "rustc_data_structures/fx/@FxIndexMap"
+      ],
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
         "rustc_attr_ir/data_structures/@AttributeKind.variants"
       ],
@@ -9381,6 +9471,12 @@
         "rustc_ast/ast/@ExprKind.tags",
         "rustc_lint_defs/@Lint.pass"
       ],
+      "./rustc_lint/src/redundant_semicolon.ts": [
+        "rustc_ast/ast/@Block",
+        "rustc_lint/redundant_semicolon/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint"
+      ],
       "./rustc_lint/src/unit_bindings.ts": [
         "rustc_hir/hir/@tuple",
         "rustc_lint_defs/@Lint.pass"
@@ -9432,6 +9528,9 @@
       ],
       "./rustc_span/src/analyze_source_file/tests.ts": [
         "rustc_span/analyze_source_file/@scan"
+      ],
+      "./rustc_span/src/edit_distance/tests.ts": [
+        "rustc_span/@session"
       ],
       "./rustc_target/src/asm/aarch64.ts": [
         "rustc_abi/@records.Target",
@@ -11639,6 +11738,7 @@
       "./rustc_ast/src/util/unicode.ts",
       "./rustc_ast_lowering/src/diagnostics.ts",
       "./rustc_ast_passes/src/diagnostics.ts",
+      "./rustc_attr_ir/src/canonical_symbols.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
@@ -11693,6 +11793,7 @@
       "./rustc_lint/src/multiple_supertrait_upcastable.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
       "./rustc_lint/src/precedence.ts",
+      "./rustc_lint/src/redundant_semicolon.ts",
       "./rustc_lint/src/unit_bindings.ts",
       "./rustc_lint/src/unmarked_unchecked_type_aliases.ts",
       "./rustc_lint/src/unqualified_local_imports.ts",
@@ -11713,6 +11814,8 @@
       "./rustc_pattern_analysis/src/diagnostics.ts",
       "./rustc_privacy/src/diagnostics.ts",
       "./rustc_query_impl/src/diagnostics.ts",
+      "./rustc_span/src/edit_distance.ts",
+      "./rustc_span/src/edit_distance/tests.ts",
       "./rustc_span/src/edition.ts",
       "./rustc_structures/src/native_lib_kind.ts",
       "./rustc_structures/src/sanitizer_set.ts",
