@@ -13,6 +13,7 @@ import type {RecordIndex,RecordScope} from "./record-index";
 import {readDirective,type Directives} from "./use";
 import {importRules,expandImports} from "./macro-imports";
 import {ItemHandler} from "./lint-item";
+import {LocalBody} from "./lint-local";
 import {EarlyBody} from "./lint-early";
 import {Handler} from "./lint-handler";
 
@@ -126,7 +127,12 @@ function render(tokens:Row,index:RecordIndex,compat:string){
     requireMatch(has(cg,early?"impl LintContext for EarlyContext<'_> {":"impl<'tcx> LintContext for LateContext<'tcx> {")&&
       has(cg,"fn emit_span_lint<S: Into<MultiSpan>>(&self, lint: &'static Lint, span: S, decorator: impl for<'a> Diagnostic<'a>,)"),"span emission");
   }
-  const handler=early?new EarlyBody(scope,key,params,input.owner):node?new Handler(scope,key,params):new ItemHandler(index,key,params,input.owner,ctx.owner,d.uses,qualified);
+  const local=!early&&params.expr==="LetStmt";
+  requireMatch(!local||!qualified,"local trait import");
+  const handler=local?new LocalBody(scope,key,params,input.owner,ctx.owner,rooted):
+    early?new EarlyBody(scope,key,params,input.owner):
+    node?new Handler(scope,key,params):
+    new ItemHandler(index,key,params,input.owner,ctx.owner,d.uses,qualified);
   const body=handler.block(method.group("{"));method.done();
   const module=early?params.expr:params.module;
   const names=[key,name,module,params.context,trait,...handler.diags.keys(),
@@ -142,7 +148,8 @@ function render(tokens:Row,index:RecordIndex,compat:string){
     runtime.push(...handler.runtime);
   }
   if(table.freezes)runtime.push("$freeze");
-  if(handler instanceof EarlyBody)handler.publish(index);
+  if(handler instanceof LocalBody)runtime.push(...handler.runtime);
+  if(handler instanceof EarlyBody||handler instanceof LocalBody)handler.publish(index);
   const inputs=index.inputs(scope,handler.inputs(trait,fn,provider.spec));
   const imported=[
     'import { '+[...table.used].join(", ")+' } from '+JSON.stringify(provider.spec)+';',
@@ -160,6 +167,10 @@ function render(tokens:Row,index:RecordIndex,compat:string){
   const ns=qualified&&handler instanceof ItemHandler?"crate.":"";
   const qualifiers=ns?["crate"]:[params.context,trait];
   let typeHead="{ "+[module,...qualifiers,...handler.diags.keys()].join(", ")+" }";
+  if(handler instanceof LocalBody){
+    imported.unshift("import * as "+module+" from "+JSON.stringify(handler.spec)+";");
+    typeHead="{ "+[...handler.diags.keys(),rooted?"crate":params.context,trait].join(", ")+" }";
+  }
   if(handler instanceof EarlyBody){
     const ordered=d.uses.map(u=>u.local);
     const ast=ordered.filter(id=>["Expr","MethodCall","LitKind","ExprKind","UnOp"].includes(id));
@@ -175,7 +186,7 @@ function render(tokens:Row,index:RecordIndex,compat:string){
     "export class "+name+" extends declare_lint_pass<Lint> implements "+ns+trait+" {",
     "    constructor() { super("+JSON.stringify(name)+", ["+key+"]); }",
     "    static lint_vec() { return new "+name+"().get_lints(); }",
-    "    "+fn+"("+params.cx+": "+ns+params.context+", "+params.arg+": "+(early?"":module+".")+params.expr+") {",
+    "    "+fn+"("+params.cx+": "+(local&&rooted?"crate.":ns)+params.context+", "+params.arg+": "+(early?"":module+".")+params.expr+") {",
     indent(indent(body)),"    }","}",""
   ].join("\n");
 }

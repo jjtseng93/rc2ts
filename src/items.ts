@@ -1,3 +1,4 @@
+import {methodTables} from "./body-module";
 import {macroTranscribers} from "./macro-transcribers";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
@@ -17,6 +18,8 @@ import {receiverModule} from "./receiver-module";
 import {traitValuesModule} from "./trait-values";
 import {traitConstants} from "./trait-items";
 import {associatedImpl} from "./associated-impl";
+import {tupleTraitForward} from "./tuple-trait-forward";
+import {enumTraitConversion} from "./enum-trait-conversion";
 import {derivedData} from "./derived-data";
 import {indexedRecords} from "./indexed-records";
 import {boundImpl} from "./associated-impl-bound";
@@ -255,6 +258,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(numbers)return numbers;
     const records=recordModule(tokens,resolveUse.recordIndex);
     if(records)return records;
+    const tablesOfMethods=methodTables(tokens,resolveUse.recordIndex);
+    if(tablesOfMethods)return tablesOfMethods;
   }
   const records=cRecords(tokens,resolveUse.compatPath ?? compatPath);
   if (records) return records.ts;
@@ -2117,7 +2122,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         continue;
       }
       if (isStruct) itemVisibility();
-      const field = ident();
+      const field = identifierToken(peek()) ? identifierName(tokens[pos++]).normalize("NFC") : ident();
       if (!isStruct && !constructor && field === "tag") throw new SyntaxError("欄位 tag 與變體標籤衝突");
       expect(":");
       const start=pos;
@@ -5715,6 +5720,35 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         items.push([...docs,conversionImpl()].join("\n"));
         continue;
       }
+      if (!nested.length && tokens[pos+1]==="for" && tokens[pos+3]==="{" && positionalRecords.has(tokens[pos+2]) &&
+          !bindings.has("impl") && !implementations.has("impl") && resolveUse.recordIndex) {
+        const forward=tupleTraitForward(tokens,pos,resolveUse.recordIndex().scope,positionalRecords.get(tokens[pos+2])!.fields,uses);
+        if(forward){
+          implementations.add("impl");
+          // A derive and its trait may share a spelling in different namespaces.
+          if(!derives.has(name))boundImports.add(name);
+          const {sink}=forward;
+          typeUses.set(sink,new Set([...typeUses.get(sink)??[],0]));
+          lifetimeUses.set(sink,new Set([...lifetimeUses.get(sink)??[],1]));
+          items.push([...docs,forward.code].join("\n"));
+          for(;pos<forward.end;pos++)erasedPositions.add(pos);
+          continue;
+        }
+      }
+      if (!nested.length && tokens[pos+1]==="for" && tokens[pos+3]==="{" && variants.has(tokens[pos+2]) &&
+          !layouts.has(tokens[pos+2]) && !bindings.has("Cow") && resolveUse.recordIndex) {
+        const conversion=enumTraitConversion(tokens,pos,resolveUse.recordIndex().scope,uses,variants.get(tokens[pos+2])!);
+        if(conversion){
+          for(const id of conversion.consumed){
+            if(boundImports.has(id))throw SyntaxError("重複的實作匯入 "+id);
+            boundImports.add(id);
+          }
+          imports.add("Cow");
+          items.push([...docs,conversion.code].join("\n"));
+          for(;pos<conversion.end;pos++)erasedPositions.add(pos);
+          continue;
+        }
+      }
       if (name==="::" || tokens[pos+1]==="::" || tokens[pos+1]==="for") {
         methodImpl(docs);
         continue;
@@ -5776,7 +5810,7 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         recordDefinition(name);
         sequence(name,";");
         item="export class "+name+" {}";
-      } else if (tokens[pos+1]==="(" && tokens[pos+2]==="pub" && tokens[pos+3]==="Vec") {
+      } else if (tokens[pos+1]==="(" && tokens[pos+2]==="pub" && tokens[pos+3]==="Vec" && localTypes.has(tokens[pos+5])) {
         recordDefinition(name);
         item=vectorWrapper();
       } else if (name==="Cursor" && tokens[pos+1]==="<") {

@@ -324,7 +324,7 @@ export interface ${trait} {
 }`;
     return `import type { Lint } from "${spec}";
 interface Span { shrink_to_lo(): Span }
-interface DefId { readonly index: number; ${this.macros.size?'get_attrs(cx: '+(this.qualified?'crate.':'')+context+'["tcx"]): readonly ({tag:0;v0:number|{tag:number}}|{tag:1|2})[];':""} }
+interface DefId { readonly index: number${this.macros.size?'; get_attrs(cx: '+(this.qualified?'crate.':'')+context+'["tcx"]): readonly ({tag:0;v0:number|{tag:number}}|{tag:1|2})[];':""} }
 ${[...this.types].join("\n")}
 export namespace ${module} {
     interface Item {

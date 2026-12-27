@@ -97,7 +97,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
         const b=scope.find(["Symbol"]);
         if(!b?.symbolType)throw SyntaxError("expected a symbol");
         v.used.add(row[0]);
-        return {text:JSON.stringify(actual.symbolValue),type:ty(b.name,[],b)};
+        return {text:v.symbol(p.path,actual.symbolValue),type:ty(b.name,[],b)};
       }
       const module=scope.find([row[0]]);
       if(p.path.length!==2||!module||!["std::mem","core::mem"].includes(module.external??"")||
@@ -176,7 +176,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
     builtin(row[0]);
     const inner=row.slice(2,-1),{path,end}=pathAt(inner);
     const {c,model}=v.variant(path,output);
-    if(model.layout!=="tagged"||path.length!==2||path[0]!==target||locals.has(target))
+    if(model.layout!=="tagged"||path.length!==2||path[0]!==output.binding!.name||locals.has(path[0]))
       throw SyntaxError("unsupported result constructor");
     const ctor=target+"."+c.name;
     if(!c.args.length&&end===inner.length)return ctor;
@@ -227,5 +227,5 @@ export function traitMethod(v:Values,plan:Implementation,key:string){
   const resultText=tail(body.slice(i));
   lines.push("return "+resultText+";");
   v.optional=true;
-  return typeName(key)+"("+args.join(", ")+"): Option<"+target+"> {\n"+indent(lines.join("\n"))+"\n}";
+  return typeName(key)+"("+args.join(", ")+"): "+v.option()+"<"+target+"> {\n"+indent(lines.join("\n"))+"\n}";
 }

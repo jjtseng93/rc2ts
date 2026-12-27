@@ -68,6 +68,9 @@
       "@rc2ts/derive/rustc_macros::PrintAttribute": [
         "./rustc_macros/src/lib.derive.d.ts"
       ],
+      "@rc2ts/derive/rustc_macros::Subdiagnostic": [
+        "./rustc_macros/src/lib.derive.d.ts"
+      ],
       "@rc2ts/flow": [
         "./../src/flow.ts"
       ],
@@ -233,6 +236,9 @@
       "rustc_abi": [
         "./rustc_abi/src/lib.enums.ts"
       ],
+      "rustc_abi::ExternAbi": [
+        "./rustc_abi/src/extern_abi.types.d.ts"
+      ],
       "rustc_abi::Size": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
@@ -389,14 +395,29 @@
       "rustc_attr_parsing::target_checking::AllowedTargets": [
         "./rustc_attr_parsing/src/target_checking.AllowedTargets.ts"
       ],
+      "rustc_attr_parsing/attributes/body/@imports": [
+        "./rustc_attr_parsing/src/attributes/body.imports.ts"
+      ],
+      "rustc_attr_parsing/attributes/cfi_encoding/@imports": [
+        "./rustc_attr_parsing/src/attributes/cfi_encoding.imports.ts"
+      ],
       "rustc_attr_parsing/attributes/diagnostic/do_not_recommend/@imports": [
         "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.imports.ts"
       ],
       "rustc_attr_parsing/attributes/dummy/@imports": [
         "./rustc_attr_parsing/src/attributes/dummy.imports.ts"
       ],
+      "rustc_attr_parsing/attributes/loop_match/@imports": [
+        "./rustc_attr_parsing/src/attributes/loop_match.imports.ts"
+      ],
+      "rustc_attr_parsing/attributes/must_not_suspend/@imports": [
+        "./rustc_attr_parsing/src/attributes/must_not_suspend.imports.ts"
+      ],
       "rustc_attr_parsing/attributes/no_link/@imports": [
         "./rustc_attr_parsing/src/attributes/no_link.imports.ts"
+      ],
+      "rustc_attr_parsing/attributes/splat/@imports": [
+        "./rustc_attr_parsing/src/attributes/splat.imports.ts"
       ],
       "rustc_codegen_gcc::builder::Builder": [
         "./rustc_codegen_gcc/src/builder.types.d.ts"
@@ -542,8 +563,32 @@
       "rustc_error_codes": [
         "./rustc_error_codes/src/lib.ts"
       ],
+      "rustc_errors::Applicability": [
+        "./rustc_lint_defs/src/lib.types.d.ts"
+      ],
+      "rustc_errors::codes::E0130": [
+        "./rustc_errors/src/codes.E0130.const.d.ts"
+      ],
+      "rustc_errors::codes::E0198": [
+        "./rustc_errors/src/codes.E0198.const.d.ts"
+      ],
+      "rustc_errors::codes::E0214": [
+        "./rustc_errors/src/codes.E0214.const.d.ts"
+      ],
+      "rustc_errors::codes::E0226": [
+        "./rustc_errors/src/codes.E0226.const.d.ts"
+      ],
+      "rustc_errors::codes::E0316": [
+        "./rustc_errors/src/codes.E0316.const.d.ts"
+      ],
       "rustc_errors::codes::E0320": [
         "./rustc_errors/src/codes.E0320.const.d.ts"
+      ],
+      "rustc_errors::codes::E0379": [
+        "./rustc_errors/src/codes.E0379.const.d.ts"
+      ],
+      "rustc_errors::codes::E0380": [
+        "./rustc_errors/src/codes.E0380.const.d.ts"
       ],
       "rustc_errors::codes::E0391": [
         "./rustc_errors/src/codes.E0391.const.d.ts"
@@ -551,11 +596,65 @@
       "rustc_errors::codes::E0446": [
         "./rustc_errors/src/codes.E0446.const.d.ts"
       ],
+      "rustc_errors::codes::E0449": [
+        "./rustc_errors/src/codes.E0449.const.d.ts"
+      ],
       "rustc_errors::codes::E0451": [
         "./rustc_errors/src/codes.E0451.const.d.ts"
       ],
+      "rustc_errors::codes::E0472": [
+        "./rustc_errors/src/codes.E0472.const.d.ts"
+      ],
+      "rustc_errors::codes::E0554": [
+        "./rustc_errors/src/codes.E0554.const.d.ts"
+      ],
+      "rustc_errors::codes::E0561": [
+        "./rustc_errors/src/codes.E0561.const.d.ts"
+      ],
+      "rustc_errors::codes::E0562": [
+        "./rustc_errors/src/codes.E0562.const.d.ts"
+      ],
+      "rustc_errors::codes::E0567": [
+        "./rustc_errors/src/codes.E0567.const.d.ts"
+      ],
+      "rustc_errors::codes::E0568": [
+        "./rustc_errors/src/codes.E0568.const.d.ts"
+      ],
+      "rustc_errors::codes::E0628": [
+        "./rustc_errors/src/codes.E0628.const.d.ts"
+      ],
+      "rustc_errors::codes::E0642": [
+        "./rustc_errors/src/codes.E0642.const.d.ts"
+      ],
+      "rustc_errors::codes::E0666": [
+        "./rustc_errors/src/codes.E0666.const.d.ts"
+      ],
+      "rustc_errors::codes::E0697": [
+        "./rustc_errors/src/codes.E0697.const.d.ts"
+      ],
+      "rustc_errors::codes::E0703": [
+        "./rustc_errors/src/codes.E0703.const.d.ts"
+      ],
+      "rustc_errors::codes::E0727": [
+        "./rustc_errors/src/codes.E0727.const.d.ts"
+      ],
+      "rustc_errors::codes::E0728": [
+        "./rustc_errors/src/codes.E0728.const.d.ts"
+      ],
+      "rustc_errors::codes::E0737": [
+        "./rustc_errors/src/codes.E0737.const.d.ts"
+      ],
+      "rustc_errors::codes::E0745": [
+        "./rustc_errors/src/codes.E0745.const.d.ts"
+      ],
+      "rustc_errors::codes::E0754": [
+        "./rustc_errors/src/codes.E0754.const.d.ts"
+      ],
       "rustc_errors::codes::E0792": [
         "./rustc_errors/src/codes.E0792.const.d.ts"
+      ],
+      "rustc_errors::DiagSymbolList": [
+        "./rustc_errors/src/diagnostic_impls.DiagSymbolList.types.d.ts"
       ],
       "rustc_errors::E0799": [
         "./rustc_errors/src/codes.E0799.const.d.ts"
@@ -586,6 +685,9 @@
       ],
       "rustc_hir/def": [
         "./@deps/compiler/rustc_hir/def.exports.d.ts"
+      ],
+      "rustc_hir/hir/@tuple": [
+        "./rustc_hir/src/hir.tuple.ts"
       ],
       "rustc_interface::diagnostics": [
         "./rustc_interface/src/diagnostics.ts"
@@ -1127,6 +1229,9 @@
       "rustc_middle::mono::Visibility": [
         "./rustc_middle/src/mono.types.d.ts"
       ],
+      "rustc_middle::query::IntoQueryKey": [
+        "./rustc_middle/src/query/into_query_key.ts"
+      ],
       "rustc_middle::ty::Instance": [
         "./rustc_middle/src/ty/instance.types.d.ts"
       ],
@@ -1553,11 +1658,23 @@
       "type:rustc_attr_parsing::attributes::@inputs": [
         "./rustc_attr_parsing/src/attributes/@mod.d.ts"
       ],
+      "type:rustc_attr_parsing::attributes::body::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@body.d.ts"
+      ],
+      "type:rustc_attr_parsing::attributes::cfi_encoding::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@cfi_encoding.d.ts"
+      ],
       "type:rustc_attr_parsing::attributes::diagnostic::do_not_recommend::@inputs": [
         "./rustc_attr_parsing/src/attributes/diagnostic/@do_not_recommend.d.ts"
       ],
       "type:rustc_attr_parsing::attributes::dummy::@inputs": [
         "./rustc_attr_parsing/src/attributes/@dummy.d.ts"
+      ],
+      "type:rustc_attr_parsing::attributes::loop_match::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@loop_match.d.ts"
+      ],
+      "type:rustc_attr_parsing::attributes::must_not_suspend::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@must_not_suspend.d.ts"
       ],
       "type:rustc_attr_parsing::attributes::must_use::@inputs": [
         "./rustc_attr_parsing/src/attributes/@must_use.d.ts"
@@ -1573,6 +1690,9 @@
       ],
       "type:rustc_attr_parsing::attributes::semantics::@inputs": [
         "./rustc_attr_parsing/src/attributes/@semantics.d.ts"
+      ],
+      "type:rustc_attr_parsing::attributes::splat::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@splat.d.ts"
       ],
       "type:rustc_attr_parsing::attributes::test_attrs::@inputs": [
         "./rustc_attr_parsing/src/attributes/@test_attrs.d.ts"
@@ -1646,6 +1766,12 @@
       "type:rustc_error_messages::MultiSpan": [
         "./rustc_error_messages/src/lib.types.d.ts"
       ],
+      "type:rustc_errors::diagnostic::Diag": [
+        "./rustc_errors/src/diagnostic.types.d.ts"
+      ],
+      "type:rustc_errors::diagnostic::Subdiagnostic": [
+        "./rustc_errors/src/diagnostic.Subdiagnostic.trait.d.ts"
+      ],
       "type:rustc_hashes::Hash64": [
         "./rustc_hashes/src/lib.types.d.ts"
       ],
@@ -1708,6 +1834,9 @@
       ],
       "type:rustc_lint::precedence::@inputs": [
         "./rustc_lint/src/@precedence.d.ts"
+      ],
+      "type:rustc_lint::unit_bindings::@inputs": [
+        "./rustc_lint/src/@unit_bindings.d.ts"
       ],
       "type:rustc_lint::unmarked_unchecked_type_aliases::@inputs": [
         "./rustc_lint/src/@unmarked_unchecked_type_aliases.d.ts"
@@ -1789,6 +1918,9 @@
       ],
       "type:rustc_middle::query::arena_cached::@inputs": [
         "./rustc_middle/src/query/@arena_cached.d.ts"
+      ],
+      "type:rustc_middle::query::into_query_key::@inputs": [
+        "./rustc_middle/src/query/@into_query_key.d.ts"
       ],
       "type:rustc_middle::query::keys::LocalCrate::@input": [
         "./rustc_middle/src/query/keys.LocalCrate.input.d.ts"
@@ -2193,6 +2325,7 @@
       "rustc_feature::find_gated_cfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
+      "rustc_middle::query::IntoQueryKey": "./rustc_middle/src/query/mod.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_public_bridge::context::TyHelpers": "./rustc_public_bridge/src/context/mod.ts",
       "rustc_structures::CollapseMacroDebuginfo": "./rustc_structures/src/lib.ts",
@@ -2210,6 +2343,13 @@
       "rustc_type_ir::UpcastFrom": "./rustc_type_ir/src/lib.ts"
     },
     "deriveUsers": {
+      "./rustc_ast_lowering/src/diagnostics.ts": [
+        "derive:rustc_macros"
+      ],
+      "./rustc_ast_passes/src/diagnostics.ts": [
+        "@rc2ts/derive/rustc_macros::Subdiagnostic",
+        "derive:rustc_macros"
+      ],
       "./rustc_ast/src/expand/allocator.ts": [
         "derive:rustc_macros::StableHash"
       ],
@@ -2298,6 +2438,46 @@
       ]
     },
     "typeUsers": {
+      "./rustc_ast_lowering/src/diagnostics.ts": [
+        "rustc_errors::DiagSymbolList",
+        "rustc_errors::codes::E0214",
+        "rustc_errors::codes::E0472",
+        "rustc_errors::codes::E0562",
+        "rustc_errors::codes::E0628",
+        "rustc_errors::codes::E0697",
+        "rustc_errors::codes::E0703",
+        "rustc_errors::codes::E0727",
+        "rustc_errors::codes::E0728",
+        "rustc_errors::codes::E0745",
+        "type:rustc_error_messages::diagnostic_impls::DiagArgFromDisplay",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_ast_passes/src/diagnostics.ts": [
+        "rustc_abi::ExternAbi",
+        "rustc_errors::Applicability",
+        "rustc_errors::codes::E0130",
+        "rustc_errors::codes::E0198",
+        "rustc_errors::codes::E0226",
+        "rustc_errors::codes::E0316",
+        "rustc_errors::codes::E0379",
+        "rustc_errors::codes::E0380",
+        "rustc_errors::codes::E0449",
+        "rustc_errors::codes::E0554",
+        "rustc_errors::codes::E0561",
+        "rustc_errors::codes::E0567",
+        "rustc_errors::codes::E0568",
+        "rustc_errors::codes::E0642",
+        "rustc_errors::codes::E0666",
+        "rustc_errors::codes::E0737",
+        "rustc_errors::codes::E0754",
+        "type:rustc_errors::diagnostic::Diag",
+        "type:rustc_errors::diagnostic::Subdiagnostic",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "rustc_data_structures::fx::{FxIndexMap}",
         "rustc_span::def_id::{DefId, DefIdMap}",
@@ -2343,6 +2523,37 @@
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Symbol"
       ],
+      "./rustc_attr_parsing/src/attributes/body.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::body::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_parsing/src/attributes/cfi_encoding.ts": [
+        "rustc_attr_parsing::context::AttributeDiagnosticContext",
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::@inputs",
+        "type:rustc_attr_parsing::attributes::cfi_encoding::@inputs",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::parser::NameValueParser",
+        "type:rustc_attr_parsing::template::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
       "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.ts": [
         "rustc_attr_parsing::context::FinalizeCheckContext",
         "type:rustc_abi::Align",
@@ -2372,6 +2583,38 @@
         "type:rustc_attr_parsing::attributes::dummy::@inputs",
         "type:rustc_attr_parsing::context::AcceptContext",
         "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::template::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_parsing/src/attributes/loop_match.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::loop_match::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_parsing/src/attributes/must_not_suspend.ts": [
+        "rustc_attr_parsing::context::AttributeDiagnosticContext",
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::@inputs",
+        "type:rustc_attr_parsing::attributes::must_not_suspend::@inputs",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::parser::MetaItemListParser",
+        "type:rustc_attr_parsing::parser::NameValueParser",
         "type:rustc_attr_parsing::template::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
@@ -2462,6 +2705,18 @@
         "type:rustc_attr_ir::stability::PartialConstStability",
         "type:rustc_attr_ir::stability::Stability",
         "type:rustc_attr_parsing::attributes::semantics::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
+      ],
+      "./rustc_attr_parsing/src/attributes/splat.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::splat::@inputs",
         "type:rustc_span::span_encoding::Span",
         "type:rustc_span::symbol::Ident",
         "type:rustc_span::symbol::Symbol"
@@ -2685,6 +2940,10 @@
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::precedence::@inputs"
       ],
+      "./rustc_lint/src/unit_bindings.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input",
+        "type:rustc_lint::unit_bindings::@inputs"
+      ],
       "./rustc_lint/src/unmarked_unchecked_type_aliases.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::unmarked_unchecked_type_aliases::@inputs"
@@ -2740,6 +2999,9 @@
         "type:rustc_middle::query::arena_cached::@inputs",
         "type:rustc_middle::ty::context::TyCtxt::@input",
         "type:rustc_span::ErrorGuaranteed::@input"
+      ],
+      "./rustc_middle/src/query/into_query_key.ts": [
+        "type:rustc_middle::query::into_query_key::@inputs"
       ],
       "./rustc_middle/src/ty/intrinsic.ts": [
         "type:rustc_middle::ty::intrinsic::@inputs",
@@ -3085,6 +3347,66 @@
       ]
     },
     "packageTypeUsers": {
+      "./rustc_ast_lowering/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_error_messages::diagnostic_impls::DiagArgFromDisplay",
+          "name": "DiagArgFromDisplay",
+          "local": "DiagArgFromDisplay"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        }
+      ],
+      "./rustc_ast_passes/src/diagnostics.ts": [
+        {
+          "module": "types/rustc_errors",
+          "pkg": "compiler",
+          "source": "type:rustc_errors::diagnostic::Diag",
+          "name": "Diag",
+          "local": "Diag"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        }
+      ],
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
         {
           "module": "types/rustc_span",
@@ -3418,6 +3740,164 @@
           "local": "Symbol"
         }
       ],
+      "./rustc_attr_parsing/src/attributes/body.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/cfi_encoding.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_span/span_encoding",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::NameValueParser",
+          "name": "NameValueParser",
+          "local": "NameValueParser"
+        },
+        {
+          "module": "types/rustc_attr_ir/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+          "name": "AttrErrorGuaranteed",
+          "local": "AttrErrorGuaranteed"
+        }
+      ],
       "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.ts": [
         {
           "module": "types/rustc_span",
@@ -3595,6 +4075,171 @@
           "source": "type:rustc_ast::ast::Path",
           "name": "Path",
           "local": "Path"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/loop_match.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/must_not_suspend.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::NameValueParser",
+          "name": "NameValueParser",
+          "local": "NameValueParser"
+        },
+        {
+          "module": "types/rustc_span/span_encoding",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_attr_ir/diagnostic",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::diagnostic::AttrErrorGuaranteed",
+          "name": "AttrErrorGuaranteed",
+          "local": "AttrErrorGuaranteed"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemListParser",
+          "name": "MetaItemListParser",
+          "local": "MetaItemListParser"
         }
       ],
       "./rustc_attr_parsing/src/attributes/must_use.ts": [
@@ -4014,6 +4659,64 @@
         }
       ],
       "./rustc_attr_parsing/src/attributes/semantics.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/splat.ts": [
         {
           "module": "types/rustc_span",
           "pkg": "compiler",
@@ -4811,6 +5514,15 @@
         }
       ],
       "./rustc_lint/src/precedence.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
+      "./rustc_lint/src/unit_bindings.ts": [
         {
           "module": "rustc_ast/attr/version",
           "pkg": "compiler",
@@ -6752,6 +7464,25 @@
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
         "rustc_attr_ir/data_structures/@AttributeKind.variants"
       ],
+      "./rustc_attr_parsing/src/attributes/body.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/body/@imports",
+        "rustc_attr_parsing::attributes::NoArgsAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
+      "./rustc_attr_parsing/src/attributes/cfi_encoding.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/cfi_encoding/@imports",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::SingleAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
       "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.ts": [
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir::AttributeKind",
@@ -6766,6 +7497,25 @@
         "rustc_attr_ir::AttributeKind",
         "rustc_attr_ir::target::Target",
         "rustc_attr_parsing/attributes/dummy/@imports",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::SingleAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
+      "./rustc_attr_parsing/src/attributes/loop_match.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/loop_match/@imports",
+        "rustc_attr_parsing::attributes::NoArgsAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
+      "./rustc_attr_parsing/src/attributes/must_not_suspend.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/must_not_suspend/@imports",
         "rustc_attr_parsing::AttributeTemplate",
         "rustc_attr_parsing::attributes::SingleAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
@@ -6821,6 +7571,15 @@
         "rustc_attr_parsing::attributes::NoArgsAttributeParser",
         "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
+      "./rustc_attr_parsing/src/attributes/splat.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/splat/@imports",
+        "rustc_attr_parsing::attributes::NoArgsAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
       "./rustc_attr_parsing/src/attributes/test_attrs.ts": [
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/target",
@@ -6860,6 +7619,10 @@
       ],
       "./rustc_lint/src/precedence.ts": [
         "rustc_ast/ast/@ExprKind.tags",
+        "rustc_lint_defs/@Lint.pass"
+      ],
+      "./rustc_lint/src/unit_bindings.ts": [
+        "rustc_hir/hir/@tuple",
         "rustc_lint_defs/@Lint.pass"
       ],
       "./rustc_lint/src/unmarked_unchecked_type_aliases.ts": [
@@ -9086,18 +9849,27 @@
       "./rustc_ast/src/expand/allocator.ts",
       "./rustc_ast/src/expand/typetree.ts",
       "./rustc_ast/src/util/unicode.ts",
+      "./rustc_ast_lowering/src/diagnostics.ts",
+      "./rustc_ast_passes/src/diagnostics.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
+      "./rustc_attr_parsing/src/attributes/body.ts",
+      "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.ts",
       "./rustc_attr_parsing/src/attributes/dummy.ts",
+      "./rustc_attr_parsing/src/attributes/loop_match.ts",
+      "./rustc_attr_parsing/src/attributes/must_not_suspend.ts",
       "./rustc_attr_parsing/src/attributes/must_use.ts",
       "./rustc_attr_parsing/src/attributes/no_implicit_prelude.ts",
       "./rustc_attr_parsing/src/attributes/no_link.ts",
       "./rustc_attr_parsing/src/attributes/path.ts",
       "./rustc_attr_parsing/src/attributes/rustc_allocator.ts",
       "./rustc_attr_parsing/src/attributes/semantics.ts",
+      "./rustc_attr_parsing/src/attributes/splat.ts",
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/traits.ts",
       "./rustc_borrowck/src/def_use.ts",
+      "./rustc_codegen_cranelift/example/dst-field-align.ts",
+      "./rustc_codegen_gcc/example/dst-field-align.ts",
       "./rustc_codegen_gcc/tests/run/nonzero_div_ceil.ts",
       "./rustc_codegen_llvm/src/coverageinfo/ffi.ts",
       "./rustc_codegen_llvm/src/debuginfo/dwarf_const.ts",
@@ -9121,6 +9893,7 @@
       "./rustc_lint/src/function_cast_as_integer.ts",
       "./rustc_lint/src/multiple_supertrait_upcastable.ts",
       "./rustc_lint/src/precedence.ts",
+      "./rustc_lint/src/unit_bindings.ts",
       "./rustc_lint/src/unmarked_unchecked_type_aliases.ts",
       "./rustc_lint_defs/src/builtin.ts",
       "./rustc_macros/build.ts",
@@ -9578,6 +10351,7 @@
       "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts"
     ],
     "hostUsers": [
+      "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_codegen_cranelift/build_system/path.ts",
       "./rustc_codegen_cranelift/build_system/rustc_info.ts",

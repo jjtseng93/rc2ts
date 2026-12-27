@@ -1,3 +1,4 @@
+import {unsizedProgram} from "./host-unsize";
 import {wordProgram} from "./host-word-program";
 import {ProgramRuntime} from "./program-args";
 import {Groups} from "./source-groups";
@@ -49,6 +50,11 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
   const dispatch=new ProgramRuntime();
   const offsets:number[]=[];
   let tokens=rustTokens(source,"docs",offsets);
+  if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("main")&&!tokens.includes("use")&&
+     tokens.includes("dyn")&&tokens.some((t,i)=>t==="?"&&tokens[i+1]==="Sized")){
+    const configured=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
+    if(!configured.inactive)return unsizedProgram(configured.tokens,resolveUse.recordIndex().scope);
+  }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("Location")&&tokens.includes("caller")){
     const host=hostModule(tokens,resolveUse.recordIndex,resolveUse.cfg,true,{text:source,offsets});
     if(host)return host;

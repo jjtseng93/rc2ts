@@ -1,6 +1,7 @@
 // Lower a late visitor over borrowed HIR expressions. The caller supplies
 // the compiler context; never manufacture type information or diagnostics.
 import type {RecordScope} from "./record-index";
+import {unitEnum} from "./unit-enum";
 import {parts,outside,type Row} from "./item-syntax";
 import {MethodSyntax} from "./method-syntax";
 import {recordFields,typeName,pathAt} from "./record-fields";
@@ -14,6 +15,18 @@ export function signature(s:RecordScope|undefined,syntax:string){
   const pattern=rustTokens(syntax),row=s?.source().tokens;
   need(row?.some((t,i)=>t===pattern[0]&&pattern.every((v,j)=>v===row[i+j])),syntax);
 }
+// Discriminants come from the cfg-selected AST declaration, including
+// variants the visitor does not match. Reject explicit discriminants.
+export function variantTags(owner:RecordScope,name:string){
+  const d=owner.source().items.get(name);
+  need(d&&d.row[d.start]==="enum",name);
+  const variants=parts(d.row.slice(d.row.indexOf("{")+1,-1),true).map(row=>{
+    const name=typeName(row[0]);
+    need(row.length===1||(["(","{"].includes(row[1])&&groupEnd(row,1)===row.length),"variant "+name);
+    return {name,docs:[]};
+  });
+  return unitEnum(name,variants);
+}
 export abstract class Diagnostics {
   readonly diags=new Map<string,string>();
   protected output?:string;
@@ -25,7 +38,7 @@ export abstract class Diagnostics {
       shape(a,"derive(@trait)",{trait:expected?"Subdiagnostic":"Diagnostic"})),"diagnostic record");
     const open=d.row.indexOf("{",d.start);
     need(open>=0&&groupEnd(d.row,open)===d.row.length&&row[1]==="{"&&groupEnd(row,1)===row.length,"record");
-    const fields=recordFields(d.row.slice(open+1,-1),a=>["primary_span","subdiagnostic","suggestion_part"].includes(a[0]));
+    const fields=recordFields(d.row.slice(open+1,-1),a=>["primary_span","subdiagnostic","suggestion_part","label"].includes(a[0]));
     const data=recordInitializer(row.slice(2,-1),fields.keys());
     need(!data.base,"complete diagnostic");
     const types:Row=[],entries:Row=[];

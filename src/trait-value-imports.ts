@@ -113,25 +113,39 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
   }else if(!inputs&&types.size<2)return;
   const lines=[...groups].map(([spec,ids])=>"import "+(spec===local?"type ":"")+"{ "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
   // Route a single star import through one typed TS re-export module.
-  // The only generated values here are constructor adapters for variants
+  // Validate each symbol and constructor against the original bindings
   // exposed by the glob. Keep direct imports and the entire impl in place.
-  function prelude(functions:Map<string,string>,constructors:Map<string,Map<string,string>>){
+  function prelude(functions:Map<string,string>,constructors:Map<string,Map<string,string>>,symbols?:Map<string,Map<string,string>>){
     const globs=uses.filter(u=>u.glob);
-    if(globs.length!==1||!functions.size||!constructors.size||optional)return;
+    if(globs.length!==1||!functions.size||!constructors.size||optional&&!symbols?.size)return;
     const keep:string[]=[],types:string[]=[],values:string[]=[],names:string[]=[];
     for(const [spec,ids] of groups){
       const explicit=ids.filter(id=>direct.has(id));
       if(explicit.length===ids.length&&spec!==local){
         keep.push("import { "+explicit.join(", ")+" } from "+JSON.stringify(spec)+";");continue;
       }
-      if(explicit.length||ids.some(id=>!imports.has(id)))return;
+      if(explicit.length||ids.some(id=>!imports.has(id)&&!(optional&&id==="Option"&&spec===local)))return;
       names.push(...ids);
       if(spec===local){
-        for(const id of ids)types.push("export type "+id+" = import("+JSON.stringify(local)+")."+id+";");
+        for(const id of ids){
+          const args=optional&&id==="Option"?"<T>":"";
+          types.push("export type "+id+args+" = import("+JSON.stringify(local)+")."+id+args+";");
+        }
       }else{
         values.push("import { "+ids.join(", ")+" } from "+JSON.stringify(spec)+";");
         values.push("export { "+ids.join(", ")+" };");
       }
+    }
+    for(const [id,members] of symbols??[]){
+      if(names.includes(id)||direct.has(id)||imports.has(id))return;
+      const entries:string[]=[];
+      for(const [key,text] of members){
+        const b=ctx.scope.find([...globs[0].path,id,key]),actual=ctx.scope.find([id,key]);
+        if(!b||b.owner!==actual?.owner||b.name!==actual.name||b.symbolValue!==text)return;
+        entries.push(key+": "+JSON.stringify(text));
+      }
+      names.push(id);
+      values.push("export const "+id+" = { "+entries.join(", ")+" } as const;");
     }
     for(const [id,fn] of functions){
       if(names.includes(id)||direct.has(id)||!ctx.scope.variant([...globs[0].path,id]))return;
@@ -143,9 +157,10 @@ export function globValueImports(ctx:RecordIndex,graph:TraitProjections,uses:Use
       values.push("export const "+id+" = { "+[...methods].map(([key,fn])=>key+": "+fn).join(", ")+" };");
     }
     const key="imports";
-    keep.push("import { "+names.join(", ")+" } from "+JSON.stringify(ctx.relative(ctx.scope,key))+";");
-    return {lines:keep,publish(){
-      ctx.provide(ctx.scope,key,[...types,...values,""].join("\n"));
+    const from=" from "+JSON.stringify(ctx.relative(ctx.scope,key))+";";
+    const lines=[...keep,"import { "+names.join(", ")+" }"+from];
+    return {lines,names,namespace:(id:string)=>[...keep,"import * as "+id+from],publish(factories=new Map<string,string>()){
+      ctx.provide(ctx.scope,key,[...types,...values,...factories.values(),""].join("\n"));
     }};
   }
   return {lines,groups,local,prelude,publish(){

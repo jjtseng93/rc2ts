@@ -285,6 +285,15 @@ type SingleLength<N,All=N> = N extends unknown ? [All] extends [N] ? unknown : n
 // A tuple context lets TS infer the literal length even for [].
 export type Fixed<T,N extends usize> = (readonly [] | readonly [T, ...T[]])
   & { readonly length:N } & (number extends N ? never : unknown) & SingleLength<N>;
+
+// Borrowed field pointers support identity comparison only. The pointee
+// itself is a distinct object per storage location, never a JS number.
+declare const pointee:unique symbol;
+export type const_ptr<T> = object & { readonly [pointee]?: T };
+export function assert_slice_eq(a:readonly number[],b:readonly number[]){
+  if(!Bun.deepEquals(a,b))throw Error("assertion failed: slices differ");
+}
+
 export class Flags {
   static contains(flags:number,other:number):boolean {
     return (flags & other)===other;

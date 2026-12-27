@@ -1565,3 +1565,9 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 執行 `bun test tests/macro-transcribers.test.ts tests/records-callback.test.ts tests/lint-early.test.ts tests/lint-alias.test.ts --timeout 120000`。型別重複接收已分組的非空型別片段，token tree 轉送接收完整片段。列舉由 `applyEnumDerive` 先比對原始 matcher，再把列舉名稱和依序取得的單元變體傳給轉錄器。展開後重新分詞，比對實際上游呼叫使用的宣告。這個子集只涵蓋單一規則、私有或 crate 內作用域及一層重複。
 
 早期回呼用 AST 列舉宣告生成標籤，後期回呼從 HIR 及型別查詢介面取得資料。合併測試應同時載入多個 pass，比對短路順序、來源範圍、單次取值和個別 lint 清單。查詢輸入由測試提供，仍須在真正的上下文接入時重跑合併入口。
+
+### 函式本體與多個 trait 實作
+
+`src/body-syntax.ts` 讀取運算式和綁定，記錄原始位置、型別實參、模式與分支。語法樹能建立後，`src/body-methods.ts` 仍須逐項檢查運算，無法確認的節點會中止這條翻譯路徑。查詢鍵轉換以 trait、實參和接收者區分實作，每組保留同名方法。輸入介面只揭露從實際欄位、方法和轉換實作查到的型別。
+
+執行 `bun test tests/body-methods.test.ts tests/lint-local.test.ts tests/trait-symbols.test.ts tests/host-unsize.test.ts tests/enum-trait-conversion.test.ts tests/tuple-trait-forward.test.ts --timeout 180000`。除了檢查產物也要執行合併入口。同一模組多次定義名稱相同的方法時，單檔 0 causes 仍可能在呼叫者觸發未知目標。另需測試同一欄位的多個借用是否看見相同的寫入。

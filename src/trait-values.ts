@@ -58,6 +58,18 @@ export class Values{
   readonly used=new Set<string>();
   readonly constructors=new Map<string,Map<string,string>>();
   readonly functions=new Map<string,string>();
+  glob?:{alias:string;names:Set<string>;factories:Map<string,string>;path:Row;direct:Set<string>};
+  option(){return this.ref("Option");}
+  private ref(id:string){return this.glob?.names.has(id)?this.glob.alias+"."+id:id;}
+  symbols?:Map<string,Map<string,string>>;
+  symbol(path:Row,value:string){
+    if(!this.symbols||path.length!==2)return JSON.stringify(value);
+    const [id,key]=path.map(id=>typeName(id));
+    const members=this.symbols.get(id)??new Map<string,string>();
+    members.set(key,value);
+    this.symbols.set(id,members);
+    return this.ref(id)+"."+key;
+  }
   readonly host=new Set<string>();
   readonly inputs:InputContracts;
   optional=false;
@@ -74,7 +86,7 @@ export class Values{
     const old=this.imports.get(name);
     if(old&&(b.owner!==old.owner||b.name!==old.id||spec!==old.spec))throw SyntaxError("conflicting associated import "+name);
     this.imports.set(name,{id:b.name,spec,owner:b.owner,value:!!old?.value||value});
-    return name;
+    return this.ref(name);
   }
   type(t:AssociatedType):string{
     if(t.binding)return this.use(t.binding,false,t.name);
@@ -83,7 +95,7 @@ export class Values{
     if(t.name==="&str")return "string";
     if(t.name==="fn"&&t.args.length===2){
       const [input,out]=t.args;
-      const param=this.compact&&!input.param?"_":typeName(input.param??input.name.toLowerCase());
+      const param=this.compact&&!this.glob&&!input.param?"_":typeName(input.param??input.name.toLowerCase());
       return "("+param+": "+this.type(input)+") => "+this.type(out);
     }
     throw SyntaxError("unsupported associated type "+t.name);
@@ -120,7 +132,7 @@ export class Values{
     if(path.length===1){
       if(this.functions.has(id)&&this.functions.get(id)!==arrow)throw SyntaxError("ambiguous constructor "+id);
       this.functions.set(id,arrow);
-      return id;
+      return this.ref(id);
     }
     const owner=this.use(model.binding,false,path.at(-2)!);
     let methods=this.constructors.get(owner);
@@ -149,7 +161,26 @@ export class Values{
       const fields=recordInitializer(row.slice(p.end+1,-1),record.fields.keys());
       if(fields.base||fields.fields.some(f=>f.shorthand))throw SyntaxError("unsupported record base");
       this.used.add(path[0]);
-      const init="{ "+fields.fields.map(f=>f.key+": "+this.expression(f.value,record.fields.get(f.key)!)).join(", ")+" }";
+      const entries=fields.fields.map(f=>[f.key,this.expression(f.value,record.fields.get(f.key)!)] as const);
+      const init="{ "+entries.map(([id,expr])=>id+": "+expr).join(", ")+" }";
+      // Preserve a record macro as a call. Only structural defaults may
+      // move to its factory, all caller-provided values stay in the call.
+      if(this.glob&&path.length===1&&this.glob.names.has(t.name)&&!this.glob.names.has(path[0])&&!this.glob.direct.has(path[0])){
+        const from=scope.macro([...this.glob.path,...path]),actual=scope.macro(path);
+        const args=entries.filter(([,expr])=>expr==="false"?input.includes("false"):
+          expr==="null"?input.includes("None"):expr==="[]"?input.some((t,i)=>t==="["&&input[i+1]==="]"):true);
+        if(from&&from.owner===actual?.owner&&from.name===actual.name&&args.length&&args.length<entries.length){
+          const name=typeName(path[0]),keys=new Set(args.map(([key])=>key));
+          const params=args.map(([key])=>key+": "+t.name+"["+JSON.stringify(key)+"]").join("; ");
+          const body=entries.map(([id,expr])=>id+": "+(keys.has(id)?"args."+id:expr)).join(", ");
+          const factory="export const "+name+" = (args: { "+params+" }): "+t.name+" => ({ "+body+" });";
+          const prior=this.glob.factories.get(name);
+          if(!prior||prior===factory){
+            this.glob.factories.set(name,factory);
+            return this.glob.alias+"."+name+"({ "+args.map(([id,expr])=>id+": "+expr).join(", ")+" })";
+          }
+        }
+      }
       if(this.compact&&path.length===1&&this.crate.has(path[0])&&input.length===1&&identifierToken(input[0])&&
           this.crate.has(t.name)&&fields.fields.every(f=>!f.value.includes("!")&&!f.value.includes("::")))
         return this.crate.factory(path[0],input[0],t.name,init);
@@ -193,7 +224,7 @@ export class Values{
       const symbol=this.ctx.scope.find(path)?.symbolValue;
       if(symbol===undefined)throw SyntaxError("unresolved symbol "+path.join("::"));
       this.used.add(path[0]);
-      return JSON.stringify(symbol);
+      return this.symbol(path,symbol);
     }
     if(row[end]==="!"&&groupEnd(row,end+1)===row.length)return this.macro(path,row.slice(end+2,-1),t);
     const {c,model}=this.variant(path,t);
@@ -334,6 +365,31 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
     if(exports){
       const compact=render(values,exports.lines,lines,false);
       group.publish();exports.publish();return compact;
+    }
+  }
+  // If a single glob exposes both real constants and constructors, keep
+  // that prelude together and preserve symbol paths at their call sites.
+  if(module.uses.filter(u=>u.glob).length===1&&similarity(source,ts)<.6){
+    const named=new Values(graph,ctx,true);
+    named.symbols=new Map();
+    const body=impls.flatMap(plan=>named.implementation(plan,module.values.get(plan.name)!));
+    const g=globValueImports(ctx,graph,module.uses,named.imports,named.optional?named.inputs:undefined,named.optional);
+    const exports=g?.prelude(named.functions,named.constructors,named.symbols);
+    if(g&&exports&&named.symbols.size){
+      const compact=render(named,exports.lines,body,false);
+      if(similarity(source,compact)>=.6){g.publish();exports.publish();return compact;}
+      // A single Rust glob also has a natural TS namespace import. The
+      // explicit imports stay named. Resolve all members before choosing
+      // the alias and reject collisions with values in this module.
+      const path=module.uses.find(u=>u.glob)!.path,alias=path.at(-1)?.[0];
+      if(alias&&/^[a-zA-Z]$/.test(alias)&&!tokens.includes(alias)){
+        const scoped=new Values(graph,ctx,true);
+        scoped.glob={alias,names:new Set(exports.names),path,factories:new Map(),direct:new Set(order)};
+        scoped.symbols=new Map();
+        const items=impls.flatMap(plan=>scoped.implementation(plan,module.values.get(plan.name)!));
+        const qualified=render(scoped,exports.namespace(alias),items,false);
+        if(similarity(source,qualified)>=.6){g.publish();exports.publish(scoped.glob.factories);return qualified;}
+      }
     }
   }
   group?.publish();

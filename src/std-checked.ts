@@ -50,6 +50,7 @@ export type Option<T> = T | null;
 // Keep Option values nullable at module boundaries. The method view
 // survives only for the duration of a chain, including the None case.
 class OptionMethods<T> {
+  is_none():boolean {return this.value===null;}
   constructor(private readonly value:Option<T>){}
   unwrap():T {return unwrapOption(this.value);}
   map<U extends {}>(fn:(value:T)=>U):OptionMethods<U> {

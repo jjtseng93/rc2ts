@@ -1,9 +1,7 @@
 // Visit borrowed AST expressions before lowering. Pattern bindings are
 // local to the branch where the payload was checked.
-import {groupEnd} from "./rust";
-import {unitEnum} from "./unit-enum";
 import type {RecordIndex,RecordScope} from "./record-index";
-import {Diagnostics,signature} from "./lint-handler";
+import {Diagnostics,signature,variantTags} from "./lint-handler";
 import {MethodSyntax} from "./method-syntax";
 import {typeName} from "./record-fields";
 import {parts,type Row} from "./item-syntax";
@@ -12,18 +10,6 @@ import {shape,type Capture} from "./record-repetitions";
 
 function expect(ok:unknown,why:string):asserts ok{
   if(!ok)throw SyntaxError("invalid AST "+why);
-}
-// Discriminants come from the cfg-selected AST declaration, including
-// variants the visitor does not match. Reject explicit discriminants.
-function tags(owner:RecordScope,name:string){
-  const d=owner.source().items.get(name);
-  expect(d&&d.row[d.start]==="enum",name);
-  const variants=parts(d.row.slice(d.row.indexOf("{")+1,-1),true).map(row=>{
-    const name=typeName(row[0]);
-    expect(row.length===1||(["(","{"].includes(row[1])&&groupEnd(row,1)===row.length),"variant "+name);
-    return {name,docs:[]};
-  });
-  return unitEnum(name,variants);
 }
 type Kind="Expr"|"bool"|"Lit"|"Context";
 type Local={kind:Kind;mutable:boolean};
@@ -53,7 +39,7 @@ export class EarlyBody extends Diagnostics {
     // so a long receiver chain does not force dynamic object accesses.
     const ast=this.hir,token=this.tokens;
     this.astSpec=index.provide(ast,"ExprKind.tags",[
-      tags(token,"LitKind"),tags(ast,"UnOp"),tags(ast,"ExprKind"),
+      variantTags(token,"LitKind"),variantTags(ast,"UnOp"),variantTags(ast,"ExprKind"),
       "export interface Span { shrink_to_lo(): Span; shrink_to_hi(): Span }",
       "export interface MethodCall { readonly receiver: Expr }",
       "type Kind<T extends ExprKind, O=null, A=null, C=null, L=null> = {",

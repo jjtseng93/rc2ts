@@ -63,7 +63,7 @@ export function borrowedMatch(ctx:Context,row:Row,name:string,lines:string[]){
   if(remaining.size||!result||result.name!=="Option"||result.binding||result.borrow||
      !result.args[0].binding||result.args[0].borrow)throw SyntaxError("expected exhaustive optional match");
   v.inputs.variants(b,types);
-  lines.push("let "+name+": Option<"+v.use(result.args[0].binding)+">;",
+  lines.push("let "+name+": "+v.option()+"<"+v.use(result.args[0].binding)+">;",
     "switch ("+row[1]+".tag) {\n"+indent(arms.join("\n"))+"\n}");
   locals.set(name,result);
   return result;
