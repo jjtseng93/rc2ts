@@ -1,3 +1,4 @@
+import {structuralFormat} from "./body-format";
 // Keep each impl as an independent method table. Its full Rust identity
 // includes the trait arguments as well as the receiver. In particular two
 // conversions from the same input must not overwrite each other.
@@ -205,6 +206,7 @@ export function bodyModule(tokens:Row,ctx:RecordIndex){
   const m=bodyItems(tokens),[head,...rest]=m.items;
   if(head?.row[head.start]==="fn")return functionBodies(ctx,m);
   if(head?.row[head.start]==="enum")return classify(ctx,m);
+  if(head?.row[head.start]==="impl"&&tokens.includes("write")&&tokens.includes("Debug"))return structuralFormat(ctx,m);
   const view=new BodyInputs(ctx,m.uses);
   if(head?.row[head.start]==="impl"){
     const result:Row=[],keys=new Set(m.uses.map(u=>u.local));

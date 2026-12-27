@@ -7,16 +7,27 @@ export function usize(n:number){
   return n;
 }
 export function max(a:usize,b:usize):usize{return Math.max(usize(a),usize(b));}
+export abstract class Iter<T extends number>{
+  abstract next():T|null;
+  by_ref(){return this;}
+  *filter(test:(value:T)=>boolean){
+    for(let v=this.next();v!==null;v=this.next())if(test(v))yield v;
+  }
+  collect(){const data:T[]=[];for(let v=this.next();v!==null;v=this.next())data.push(v);return data;}
+  *[Symbol.iterator](){
+    for(let v=this.next();v!==null;v=this.next())yield v;
+  }
+}
 export class Iterator<T extends number>{
   private offset=0;
   constructor(private readonly values:readonly T[]){}
+  by_ref(){return this;}
+  *filter(test:(v:T)=>boolean){for(let v=this.next();v!==null;v=this.next())if(test(v))yield v;}
+  *[Symbol.iterator](){for(let v=this.next();v!==null;v=this.next())yield v;}
   cloned(){return this;}
   next():T|null{
     if(this.offset===this.values.length)return null;
     return this.values[this.offset++];
-  }
-  *[Symbol.iterator](){
-    for(let v=this.next();v!==null;v=this.next())yield v;
   }
 }
 class Bucket<T extends number> {

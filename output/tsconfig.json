@@ -572,6 +572,30 @@
       "rustc_data_structures::fx::{FxIndexMap}": [
         "./rustc_data_structures/src/fx.types.d.ts"
       ],
+      "rustc_data_structures::graph::iterate": [
+        "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
+      "rustc_data_structures::graph::iterate::CycleDetector": [
+        "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
+      "rustc_data_structures::graph::iterate::DepthFirstSearch": [
+        "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
+      "rustc_data_structures::graph::iterate::NodeStatus": [
+        "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
+      "rustc_data_structures::graph::iterate::post_order_from": [
+        "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
+      "rustc_data_structures::graph::iterate::post_order_from_to": [
+        "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
+      "rustc_data_structures::graph::iterate::reverse_post_order": [
+        "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
+      "rustc_data_structures::graph::iterate::TriColorDepthFirstSearch": [
+        "./rustc_data_structures/src/graph/iterate/mod.ts"
+      ],
       "rustc_data_structures::profiling::SelfProfilerRef": [
         "./rustc_data_structures/src/profiling.types.d.ts"
       ],
@@ -1334,6 +1358,9 @@
       "rustc_middle/query": [
         "./@deps/compiler/rustc_middle/query.exports.d.ts"
       ],
+      "rustc_middle/traits/@fmt": [
+        "./rustc_middle/src/traits/mod.fmt.ts"
+      ],
       "rustc_mir_dataflow::debuginfo": [
         "./rustc_mir_dataflow/src/debuginfo.ts"
       ],
@@ -1879,6 +1906,9 @@
       ],
       "type:rustc_data_structures::graph::dominators::Dominators": [
         "./rustc_data_structures/src/graph/dominators/mod.types.d.ts"
+      ],
+      "type:rustc_data_structures::graph::iterate::@inputs": [
+        "./rustc_data_structures/src/graph/iterate/@mod.d.ts"
       ],
       "type:rustc_data_structures::graph::tests::@inputs": [
         "./rustc_data_structures/src/graph/@tests.d.ts"
@@ -3206,6 +3236,9 @@
         "type:trait:core::clone::Clone",
         "type:trait:core::marker::Send",
         "type:trait:core::marker::Sync"
+      ],
+      "./rustc_data_structures/src/graph/iterate/mod.ts": [
+        "type:rustc_data_structures::graph::iterate::@inputs"
       ],
       "./rustc_data_structures/src/graph/tests.ts": [
         "type:rustc_data_structures::graph::tests::@inputs"
@@ -9035,6 +9068,9 @@
         "rustc_lint/unqualified_local_imports/@imports",
         "rustc_lint_defs/@Lint.pass"
       ],
+      "./rustc_middle/src/traits/structural_impls.ts": [
+        "rustc_middle/traits/@fmt"
+      ],
       "./rustc_mir_build/src/builder/expr/category.ts": [
         "@/rustc_middle/thir/ExprKind"
       ],
@@ -11824,9 +11860,11 @@
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/traits.ts",
       "./rustc_attr_parsing/src/attributes/transparency.ts",
+      "./rustc_data_structures/src/graph/iterate/mod.ts",
       "./rustc_data_structures/src/graph/tests.ts",
       "./rustc_data_structures/src/union_find.ts",
       "./rustc_data_structures/src/union_find/tests.ts",
+      "./rustc_middle/src/traits/structural_impls.ts",
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
       "./rustc_mir_transform/src/remove_place_mention.ts",

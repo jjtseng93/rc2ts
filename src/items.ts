@@ -25,6 +25,7 @@ import {enumTraitConversion} from "./enum-trait-conversion";
 import {derivedData} from "./derived-data";
 import {indexedRecords} from "./indexed-records";
 import {collectionRecord} from "./collection-record";
+import {traversal} from "./traversal";
 import {boundImpl} from "./associated-impl-bound";
 import {scalarTrait} from "./associated-impl-scalar";
 import {vectorRecord} from "./vector-records";
@@ -243,6 +244,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(statics)return statics;
     const array=recordArray(tokens,resolveUse.recordIndex,resolveUse);
     if(array)return array;
+    const traversalOutput=traversal(tokens,resolveUse.recordIndex);
+    if(traversalOutput)return traversalOutput;
     const collection=collectionRecord(tokens,resolveUse.recordIndex);
     if(collection)return collection;
     const indexed=indexedRecords(tokens,resolveUse);

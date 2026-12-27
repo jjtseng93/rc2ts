@@ -1589,3 +1589,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 集合、Unicode 命名與匯入路徑
 
 執行 `bun test tests/{unicode-case,utf8-scan,collection-record,lint-*}.test.ts --timeout 240000`。本機有上游 Rust 標準庫時，另核對 TITLECASE_LUT 全部例外。匯入容器型別需分別驗證只有外部路徑和有實體 registry 兩種情境。索引圖要檢查空集合、重複連線、缺少的節點和獨立的迭代游標。
+
+### 圖走訪與跨模組 Debug
+
+執行 `bun test tests/{body-*,collection-record,traversal,indexed-records}.test.ts --timeout 300000`。圖走訪應使用真正翻譯出的測試圖及獨立訪問者，檢查重複邊、已拜訪位元與提前終止。結構化 Debug 只接受已確認的 Debug 實作和純位置或具名捕捉。以可在指定片段失敗的 writer 驗證呼叫順序與錯誤身分，避免先把所有欄位格式化才寫入。

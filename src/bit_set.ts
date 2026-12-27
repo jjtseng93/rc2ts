@@ -23,4 +23,14 @@ export class DenseBitSet<T extends number>{
     this.words[index]=next;
     return next!==word;
   }
+  *iter(){
+    for(let i=0;i<this.words.length;i++){
+      let word=this.words[i];
+      while(word!==0){
+        const bit=31-Math.clz32(word & -word);
+        word&=word-1;
+        yield (i*32+bit) as T;
+      }
+    }
+  }
 }
