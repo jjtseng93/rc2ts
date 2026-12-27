@@ -5,3 +5,4 @@ export type { AliasTyKind } from "type:rustc_type_ir::ty_kind::AliasTyKind";
 export type { Canonical } from "type:rustc_type_ir::canonical::Canonical";
 export type { Const } from "type:rustc_type_ir::sty::consts::Const";
 export type { Region } from "type:rustc_type_ir::sty::Region";
+export type { Variance } from "enum:rustc_type_ir::Variance";

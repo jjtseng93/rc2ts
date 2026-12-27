@@ -1625,3 +1625,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 版本巨集、字串比對與多個 lint 回呼
 
 執行 `bun test ./tests/{string-match,similarity,component-link,indexed-link,numeric-component,trait-return,records-attributes,trait-mapping,trait-mapped,trait-vector,walk-collect,lint-declarations,lint-multi,lint-literal,lint-closure,lint-borrow,host-words}.test.ts --timeout 300000`。確認長輸入的區塊進位與尾端遮罩、跨 crate 轉送的類別同一性和版本數字溢位。將錯誤物件傳給實際呼叫端，分別在 JIT 與 Native AOT 檢查無號整數的正負溢位及錯誤種類。
+
+### MIR 走訪與位置索引
+
+執行 `bun test ./tests/{variant-derive,walk-collect,index-locations,indexed-records,indexed-link,indexed-const,ordered-module,macro-transcribers,trait-return,linked-module}.test.ts --timeout 300000`。走訪器要同時驗證獨立解析與指定套件版本的解析。檢查重複使用的變數、借用、位置排序和邊界，並讓同一個呼叫端使用兩種位置表。

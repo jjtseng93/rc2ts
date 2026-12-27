@@ -2,7 +2,8 @@ import {expect,test} from "bun:test";
 import {mkdtempSync,readFileSync,rmSync} from "node:fs";
 import {tmpdir} from "node:os";
 import {join,resolve} from "node:path";
-import {moduleIndex} from "../src/modules";
+import {translationIndex} from "../src/main";
+import {sourceOptions} from "../src/source-options";
 import {BTreeSet} from "../src/ordered-map";
 import {configuredItems,hostCfg,rustTokens} from "../src/rust";
 import {similarity} from "../src/similarity";
@@ -71,7 +72,18 @@ if(signature(RETURN_PLACE)!=="0/4")throw Error("terminator");
 for(const arch of ["arm64","x64"] as const)test("full immutable MIR traversal and ordered collector on "+arch,async()=>{
   const root=join(import.meta.dir,"../compiler"),dir=mkdtempSync(join(tmpdir(),"mir-walk-"));
   try{
-    const idx=moduleIndex(root,dir,hostCfg(arch));
+    const options=["--compiler-targets"];
+    // The same use item is an external path without a registry and a
+    // concrete struct in a pinned package when dependencies are loaded.
+    if(arch==="arm64"){
+      const registry=join(dir,"registry"),dep=join(registry,"thin-vec-0.2.21"),lock=join(dir,"Cargo.lock");
+      await Bun.write(join(dep,"Cargo.toml"),'[package]\nname="thin-vec"\nversion="0.2.21"\nedition="2021"');
+      await Bun.write(join(dep,"src/lib.rs"),"pub struct ThinVec<T>(Vec<T>);");
+      await Bun.write(lock,'[[package]]\nname="rustc_middle"\nversion="0.0.0"\ndependencies=["thin-vec"]\n'+
+        '[[package]]\nname="thin-vec"\nversion="0.2.21"\nsource="registry+https://example.invalid"');
+      options.push("--registry="+registry,"--lockfile="+lock);
+    }
+    const idx=translationIndex(root,dir,hostCfg(arch),sourceOptions(options));
     const file=join(root,"rustc_borrowck/src/diagnostics/find_all_local_uses.rs");
     const src=readFileSync(file,"utf8"),target=idx.target(file),res=idx.resolver(file,target,()=>undefined,true);
     const render=(rs:string)=>walkingCollector(configuredItems(rustTokens(rs,"docs"),res.cfg!).tokens,res.recordIndex!);
@@ -88,6 +100,9 @@ for(const arch of ["arm64","x64"] as const)test("full immutable MIR traversal an
       src.replace("use std::collections","use crate::collections"),
     ])expect(render(changed)).toBeUndefined();
     const scope=res.recordIndex!().scope,traits=scope.find(["Visitor"])!.owner.source().tokens;
+    const vector=scope.find(["Body"])!.owner.find(["ThinVec"])!;
+    if(arch==="arm64")expect(vector.owner.registry).toBe("thin-vec-0.2.21");
+    else expect(vector.external).toBe("thin_vec::ThinVec");
     const start=traits.indexOf("super_body");
     expect(start).toBeGreaterThan(0);
     traits[start]="unknown_default";

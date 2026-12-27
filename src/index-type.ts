@@ -151,11 +151,11 @@ export function indexModule(index:IndexType,identity:string,aliases:Map<string,s
   return {source,ts};
 }
 
-// A private type is usable for local typed vectors and range iteration but
+// An ordered type is usable for typed vectors and ranges. A private type
 // must never become a cross-module index export. Verify the conversion,
 // ordering, and step operations of the actual expansion before using them.
-export function orderableIndex(name:string,expansion:{origin:string;tokens:string[]}){
-  const schema=indexType(name,expansion,true);
+export function orderableIndex(name:string,expansion:{origin:string;tokens:string[]},privateItem=true){
+  const schema=indexType(name,expansion,privateItem);
   if(!schema)return;
   const all=" "+expansion.tokens.join(" ")+" ";
   const has=(source:string)=>all.includes(" "+rustTokens(source).join(" ")+" ");

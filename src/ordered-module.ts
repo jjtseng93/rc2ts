@@ -1,3 +1,4 @@
+import {locationTable} from "./index-locations";
 import {collections} from "./collection-types";
 import type {Row} from "./item-syntax";
 import {OrderedBody} from "./ordered-body";
@@ -64,5 +65,5 @@ function emit(tokens:Row,resolver:ResolveUse){
     "import type { "+c.api.aggregate+" } from "+JSON.stringify(c.api.publish())+";","",...body,...notes(Infinity)].join("\n").trimEnd()+"\n";
 }
 export function orderedModule(tokens:Row,resolver:ResolveUse){
-  try{return emit(tokens,resolver);}catch(e){if(!(e instanceof SyntaxError))throw e;}
+  try{return emit(tokens,resolver)??locationTable(tokens,resolver);}catch(e){if(!(e instanceof SyntaxError))throw e;}
 }

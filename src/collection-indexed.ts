@@ -41,6 +41,27 @@ export class Indices<K extends number,T extends number>{
     for(let i=0;i<this.size;i++)yield [this.key.new(i),this.raw[i] as T];
   }
   len(){return this.size;}
+  check_length(){this.key.new(this.size);}
+  as_slice(){return this.raw.slice(0,this.size);}
+  get(i:K){return new Element<T>(this.key.new(i)<this.size?this.at(i):undefined);}
+  // A mapped integer range that repeats the same Copy value has an
+  // exact size. Rust extends the raw vector without creating new keys.
+  extend(items:{value:T;count:number}){
+    const end=usize(this.size+usize(items.count));
+    if(end>this.raw.length){
+      const next=new Float64Array(Math.max(end,this.raw.length*2));
+      next.set(this.raw);this.raw=next;
+    }
+    this.raw.fill(items.value,this.size,end);this.size=end;
+  }
+  iter(){
+    const data=this.raw,size=this.size;let cursor=0;
+    return {max(){
+      let best:T|undefined;
+      while(cursor<size){const item=data[cursor++] as T;if(best===undefined||item>best)best=item;}
+      return new Element(best);
+    }};
+  }
   at(i:number){
     if(this.key.new(i)>=this.size)throw RangeError("out of bounds");
     return this.raw[Number(i)] as T;
@@ -106,4 +127,48 @@ class Mapped<T,U> implements Cursor<U>{
 }
 export function checkIndexed(actual:number|readonly number[],expected:number|readonly number[]){
   if(!Bun.deepEquals(actual,expected))throw Error("assertion failed");
+}
+
+// Shared object slices and numeric vectors use the same checked key type.
+// The iterator owns its cursor. Mapping is lazy until collection, and
+// collect allocates the numeric result once from the known slice length.
+export function repeat_n<T extends number>(value:T,count:number){return {value,count:usize(count)};}
+export class IndexedRows<I extends number,T extends object>{
+  constructor(private rows:readonly T[],private key:Key<I>){}
+  values(){return this.rows;}
+  len(){this.key.new(this.rows.length);return this.rows.length;}
+  at(index:I){const items=this.rows,i=index>>>0;if(i!==index||i>=items.length)throw RangeError("bad index");return items[i];}
+  iter(){
+    const rows=this.rows,key=this.key;
+    return {
+      map<U extends number>(f:(v:T)=>U){
+        let next=0;
+        return {collect(){
+          const result=Indices.with_capacity<I,U>(rows.length-next,key);
+          while(next<rows.length)result.push(f(rows[next++]));
+          return result;
+        }};
+      }
+    };
+  }
+}
+
+export class Element<T>{
+  constructor(private item:T|undefined){}
+  unwrap(){if(this.item===undefined)throw RangeError("None");return this.item;}
+  unwrap_or(fallback:T){return this.item===undefined?fallback:this.item;}
+}
+export function iter_enumerated<K extends number,T extends number>(vec:Indices<K,T>){
+  let end=vec.len();
+  vec.check_length();
+  return {
+    rfind(f:(pair:[K,T])=>boolean){
+      while(end>0){
+        const i=--end;
+        const entry:[K,T]=[i as K,vec.at(i)];
+        if(f(entry))return new Element<[K,T]>(entry);
+      }
+      return new Element<[K,T]>(undefined);
+    }
+  };
 }

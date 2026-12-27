@@ -3,7 +3,7 @@
 // spelling intact, including a nested comma in a type and delimiters in tt.
 import {groupEnd,identifierToken,rustTokens} from "./rust";
 import {metadataAttribute,attributeComment} from "./item-attributes";
-import {attributes} from "./record-index";
+import {attributes,type RecordScope} from "./record-index";
 import {typeName} from "./record-fields";
 import {matchCaptures} from "./macro-imports";
 import {MethodSyntax} from "./method-syntax";
@@ -41,7 +41,7 @@ function matcher(row:Row,derive:boolean):Pattern{
     attrs();
     args.push({name:capture("ident"),many:true});
     c.need("$","(","=");
-    capture("expr");
+    capture(c.rest()[3]==="literal"?"literal":"expr");
     c.need(")","?",")",",","*","$","(",",",")","?","}");
   }else if(row.length){
     c.need("$","(");
@@ -141,13 +141,41 @@ function transcribe(source:string,t:Row,offsets:number[],from:number,to:number,p
   return {signature,remarks,code};
 }
 
-function render(source:string,tokens:Row){
+// A constant listing every variant needs a trait in the type namespace
+// and a same-name derive in the macro namespace. Render the interface and
+// the macro as distinct declarations and verify the defining crate path.
+function variantTrait(t:Row,scope:RecordScope){
+  const c=new MethodSyntax(t);
+  c.need("pub","(","crate",")","trait");const id=typeName(c.take());
+  c.need(":","Copy","+","'","static","{","const");const field=typeName(c.take());
+  c.need(":","&","[","Self","]",";","}");
+  requireSyntax(scope.prelude("Copy")&&id!=="derive");
+  return {id,field,end:t.length-c.rest().length,
+    ts:"export interface "+id+"<Self> { readonly "+field+": readonly Self[]; }"};
+}
+
+function variantRule(row:Row,p:Pattern,decl:ReturnType<typeof variantTrait>,scope:RecordScope){
+  const [type,variant]=p.args,c=new MethodSyntax(row);
+  requireSyntax(p.derive&&!variant.name.startsWith(type.name));
+  c.need("impl","$","crate","::");
+  const path=["crate",typeName(c.take())];
+  while(c.accept("::"))path.push(typeName(c.take()));
+  const binding=scope.find(path);
+  requireSyntax(binding?.kind==="trait"&&binding.owner===scope&&binding.name===decl.id);
+  c.need("for","$",type.name,"{","const",decl.field,":","&","[","$",type.name,"]","=","&","[");
+  c.need("$","(","$",type.name,"::","$",variant.name,",",")","*","]",";","}");c.done();
+  const ty="$"+type.name,v="$"+variant.name;
+  return [ty,v,"impl "+path.join("::")+" for "+ty+" { const "+decl.field+": &["+ty+"] = &[",
+    " "+ty+"::"+v+", ","]; }"].map(s=>JSON.stringify(s)).join(", ");
+}
+
+function render(source:string,tokens:Row,index?:()=>RecordScope){
   const offsets:number[]=[],t=rustTokens(source,false,offsets);
   const active=tokens.filter(x=>!x.startsWith("//"));
   // Do not quote declarations discarded or modified by cfg/include.
   requireSyntax(active.length===t.length&&active.every((x,i)=>x===t[i]));
   const lines:string[]=[],rules=new Map<string,number>(),names=new Set<string>(),exports=new Set<string>();
-  let prev=0;
+  let prev=0,decl:ReturnType<typeof variantTrait>|undefined,alias:string|undefined;
   for(let i=0;i<t.length;){
     const before=source.slice(prev,offsets[i]).trim();
     if(before)lines.push(...rustTokens(before,"docs").map(x=>x.replace(/[\r\u2028\u2029]/g,"$&//")));
@@ -157,7 +185,16 @@ function render(source:string,tokens:Row){
       for(const attr of a.attrs)lines.push(attributeComment(["#","[",...attr,"]"]));
       i=a.end;
     }
-    if(t[i]==="pub"&&t[i+1]==="struct"&&t[i+3]===";"){
+    if(t.slice(i,i+5).join(" ")==="pub ( crate ) trait"){
+      requireSyntax(index&&!decl&&!names.size);
+      decl=variantTrait(t.slice(i),index());names.add(decl.id);
+      lines.unshift('import { derive } from "@rc2ts/host";',"");
+      lines.push(decl.ts,"");i+=decl.end;
+    }else if(decl&&t.slice(i,i+5).join(" ")==="pub ( crate ) use"){
+      const key=typeName(t[i+5]);
+      requireSyntax(!alias&&rules.has(key)&&t[i+6]==="as"&&t[i+7]===decl.id&&t[i+8]===";");
+      alias=key;exports.add(key);lines.push("export { "+key+" as "+decl.id+" };","");i+=9;
+    }else if(t[i]==="pub"&&t[i+1]==="struct"&&t[i+3]===";"){
       const key=typeName(t[i+2]);
       requireSyntax(!names.has(key));names.add(key);
       lines.push("export class "+key+" {}","");
@@ -185,7 +222,11 @@ function render(source:string,tokens:Row){
       lines.push(...value.remarks);
       rules.set(key,lines.length);
       const pattern=quote(source.slice(offsets[i],offsets[arrow-1]+1));
-      if(derive)lines.push("const "+key+" = {\n    derive: `"+pattern+"`,\n    expand"+value.signature+value.code+"\n};","");
+      if(decl){
+        requireSyntax(index&&derive&&key!=="derive");
+        const args=variantRule(t.slice(arrow+2,stop-1),p,decl,index());
+        lines.push("const "+key+" = derive(\n    \`"+pattern+"\`,\n    "+args+",\n);","");
+      }else if(derive)lines.push("const "+key+" = {\n    derive: `"+pattern+"`,\n    expand"+value.signature+value.code+"\n};","");
       else if(value.code.startsWith(" =>"))lines.push("const "+key+" = "+value.signature+value.code+";","");
       else lines.push("function "+key+value.signature+value.code,"");
       i=end+1;
@@ -196,12 +237,13 @@ function render(source:string,tokens:Row){
   // visibility is checked independently by the module index.
   for(const [key,i] of rules)if(!exports.has(key))lines[i]="export "+lines[i];
   lines.push(...rustTokens(source.slice(prev),"docs").map(x=>x.replace(/[\r\u2028\u2029]/g,"$&//")));
+  if(decl)requireSyntax(alias&&rules.size===1);
   if(rules.size)return lines.join("\n").trimEnd()+"\n";
 }
 
-export function macroTranscribers(source:string,tokens:Row){
+export function macroTranscribers(source:string,tokens:Row,index?:()=>RecordScope){
   if(!tokens.includes("macro_rules"))return;
-  try{return render(source,tokens);}
+  try{return render(source,tokens,index);}
   catch(e){if(!(e instanceof SyntaxError))throw e;}
 }
 

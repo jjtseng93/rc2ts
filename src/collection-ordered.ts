@@ -5,6 +5,7 @@ export type Idx<S extends string=never>=[S] extends [never]?number:number&{reado
 export const Idx={new<N extends number>(n:number){return usize(n) as N;}};
 class Newtype<K extends number> extends Key<K>{
   readonly ZERO=this.new(0);
+  from_usize(value:number){return this.new(value);}
 }
 export function newtype_index<K extends number>(max:number){return new Newtype<K>(max);}
 export function min<N extends number>(a:N,b:N){return Math.min(a,b) as N;}
@@ -28,8 +29,14 @@ export namespace smallvec {
   export type SmallVec<A extends [number,number]>=Vec<A[0]>;
   export function smallvec<T extends number>(n:T){const a=Vec.new<T>();a.push(n);return a;}
 }
+class IndexRange<I extends number>{
+  constructor(private pos:number,private end:number,private key:(n:number)=>I){}
+  next(){return this.pos>=this.end?undefined:this.key(this.pos++);}
+  *[Symbol.iterator](){while(this.pos<this.end)yield this.key(this.pos++);}
+}
 class Interval<T extends number>{
   constructor(public start:T,public end:T){}
+  map<U extends number>(key:(n:number)=>U){return new IndexRange(this.start,this.end,key);}
   clone(){return new Interval(this.start,this.end);}
   *rev(){for(let i=this.end;i>this.start;)yield --i as T;}
   *[Symbol.iterator](){for(let i=this.start;i<this.end;i++)yield i;}

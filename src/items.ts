@@ -212,7 +212,7 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(!inactive){
     const callbacks=callbackMacros(tokens);
     if(callbacks)return callbacks;
-    const transcribers=macroTranscribers(source,tokens);
+    const transcribers=macroTranscribers(source,tokens,resolveUse.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(transcribers)return transcribers;
     const strings=stringMatches(tokens,resolveUse.compatPath??compatPath);
     if(strings)return strings;

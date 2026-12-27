@@ -3362,6 +3362,13 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return item?!!item.def.module:!scope.uses.some(u=>!u.glob&&u.local===id);
       },
       accessible(owner,vis){return visible({via:originals.get(owner)!,vis},scope);},
+      orderedIndex(path){
+        const item=follow(scope,path);
+        if(!item||item.variant||!visible(item,scope))return;
+        const def=item.def;
+        if(def.kind!=="struct"||!def.expansion||def.owner.crate.sourceRoot!==root||def.vis!=="pub")return;
+        return orderableIndex(def.name,def.expansion,false);
+      },
       privateIndex(path,args){
         const input=procInput(path,false,args);
         if(!view.local||input?.kind!=="struct"||input.vis||input.constants.length)return;

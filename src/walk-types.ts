@@ -1,6 +1,7 @@
 // Resolve the types of immutable visitor inputs from each definition's
 // own scope. Only field reads and exhaustive matches open new records.
 // Uninspected fields keep their nominal upstream types.
+import {storageKind} from "./collection-types";
 import {sameBinding} from "./input-shapes";
 import {parametersAt,parts,type Row} from "./item-syntax";
 import {implementations} from "./receiver-inputs";
@@ -105,7 +106,7 @@ export class WalkTypes {
     }
     const b=owner.find(path);
     need(b,"missing type "+path.join("::")+" from "+owner.id);
-    if(b.external==="thin_vec::ThinVec"||b.owner.registry?.startsWith("thin_vec-")&&b.name==="ThinVec"){
+    if((b.external||!b.owner.local)&&storageKind(b)==="ThinVec"){
       need(args.length===1,"invalid vector");return ty("slice",args[0]);
     }
     need(b.owner.local,"external visitor input "+path.join("::"));

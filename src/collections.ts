@@ -175,7 +175,7 @@ export {Vector,Stack,Lifo,Flags,IndexSlice,ControlFlow,fmt} from "./collection-t
 export {assert,None,Some,type Option as Optional} from "./compat";
 export {debug_fmt,write_debug} from "./debug-format";
 export {check,format} from "./collection-traversal";
-export {type Key,I,Usize,U32,Indices,type Cursor,List,checkIndexed} from "./collection-indexed";
+export {type Key,IndexedRows,repeat_n,iter_enumerated,I,Usize,U32,Indices,type Cursor,List,checkIndexed} from "./collection-indexed";
 export {type IndexSlice as OrderSlice,Idx as Index,Nullable,Objects,Intervals,Buckets,newtype_index,Range,smallvec,min,identity,Vec as BufferVec} from "./collection-ordered";
 export {u32 as checkedU32} from "./compat";
 // Immutable MIR projections expose indexed storage as a shared slice.
