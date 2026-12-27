@@ -6,6 +6,7 @@ export {Simd,Mask,ptr,type Raw,type RawMut} from "./host-portable";
 export {simd_transmute,simd_minimum_number_nsz,simd_maximum_number_nsz,assert_lanes_eq,type Lanes} from "./host-simd";
 export {bytes,ByteSlice,compare_bytes} from "./host-bytes";
 export {gen,type Iterator} from "./host-gen";
+export {Ops,type Ty,type Self} from "./host-trait-ops";
 export {option_env,panic,assert,Vec,Some,None,unwrapOption,type Option,type bool} from "./compat";
 export {Struct} from "./compat";
 export type IntoIterator<T>=Iterable<T>;

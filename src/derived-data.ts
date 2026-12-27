@@ -1,3 +1,4 @@
+import {derivedZips} from "./derived-zips";
 // Generic data with a marker Eq impl. A class is the constructor table
 // bound to one generic context. Its values use the same per-variant keys
 // and ordinal constants as tupleConstructors in generic-tuple.ts.
@@ -23,7 +24,8 @@ function render(plan:NonNullable<ReturnType<typeof implementationItems>>,ctx:Rec
   }
   const env=derivedBindings(ctx,resolve,groups,locals);
   const head=notes(items[0].at),lines:Row=[];
-  let equality=false;
+  let equality=false,single=locals.size===1&&[...locals.values()][0].kind==="enum";
+  const constructors:Row=[],short=new Map<number,string>();
   const records=new Map<string,Map<string,Field>>(),inherentOwners=new Set<string>();
   for(const {at,d:{row,start,attrs,vis},kind} of items){
     const g=parametersAt(row,start+(kind==="impl"?1:2)),i=g.end;
@@ -67,6 +69,9 @@ function render(plan:NonNullable<ReturnType<typeof implementationItems>>,ctx:Rec
         throw SyntaxError("specialized data implementation");
       const value=type(target);
       if(bounds.size+requires.length!==vars.size)throw SyntaxError("incomplete equality requirements");
+      if(single&&requires.length===0&&value.startsWith("Variant<")&&value.endsWith(">"))
+        short.set(lines.length,"type impl"+header()+" = Eq"+value.slice("Variant".length)+";");
+      else single=false;
       lines.push("type impl"+header()+" = Eq"+types([value,...requires])+";");
       equality=true;
     }else{
@@ -112,6 +117,10 @@ function render(plan:NonNullable<ReturnType<typeof implementationItems>>,ctx:Rec
               throw SyntaxError("unsupported data variant "+v.name);
             lines.push(...prefix(j));
             const key="v"+j,tuple=v.tuple?.map(type);
+            if(single&&tuple?.length===1){
+              short.set(lines.length,"    "+v.name+" = "+key+"<"+tuple[0]+">;");
+              constructors.push(key);
+            }else single=false;
             if(!tuple&&!v.fields)lines.push("    readonly "+v.name+" = "+j+";");
             else{
               const record=v.fields&&"{ "+[...v.fields.values()].map(f=>field(f)).join(", ")+" }";
@@ -125,7 +134,14 @@ function render(plan:NonNullable<ReturnType<typeof implementationItems>>,ctx:Rec
     }
     lines.push(...notes(at+row.length),"");
   }
-  if(equality)return env.emit(source,head,[...lines,...notes(Infinity)].join("\n").trim()+"\n");
+  if(equality){
+    lines.push(...notes(Infinity));
+    const text=(rows:Row)=>rows.join("\n").trim()+"\n";
+    const compact=single&&constructors.length?{
+      body:text(lines.map((row,i)=>short.get(i)??row)),keys:constructors
+    }:undefined;
+    return env.emit(source,head,text(lines),compact);
+  }
 }
 
 export function derivedData(tokens:Row,resolve:ResolveUse,source:string){
@@ -133,6 +149,7 @@ export function derivedData(tokens:Row,resolve:ResolveUse,source:string){
      !tokens.includes("#")||!tokens.includes("PartialEq"))return;
   try{
     const plan=implementationItems(tokens,["struct","enum","impl","type"]);
+    if(plan&&tokens.includes("zip")&&plan.groups.some(g=>g.some(u=>u.glob)))return derivedZips(plan,resolve.recordIndex(),resolve);
     if(plan)return render(plan,resolve.recordIndex(),resolve,source);
   }catch(error){
     if(!(error instanceof SyntaxError))throw error;

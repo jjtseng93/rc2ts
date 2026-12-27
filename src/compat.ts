@@ -460,8 +460,12 @@ export class FromFn<T> {
   }
 }
 
+import {Zipped} from "./zip";
 export const std = {
   iter: {
+    zip<A,B>(left:readonly A[],right:readonly B[]){
+      return new Zipped(left,right);
+    },
     from_fn<T>(produce: () => Option<T>): FromFn<T> {
       return new FromFn(produce);
     },

@@ -16,6 +16,7 @@ export type RecordBinding={
 export type RecordScope={
   id:string;file:string;local:boolean;registry?:string;packageTokens?:()=>Row;
   directory:()=>boolean;
+  parent?:()=>RecordScope|undefined;
   child:(name:string)=>RecordScope|undefined;
   children:()=>Iterable<RecordScope>;
   inlineParent:()=>{owner:RecordScope;group:RecordScope;name:string}|undefined;
@@ -29,6 +30,7 @@ export type RecordScope={
   prelude:(id:string)=>boolean;
   primitive:(id:string)=>boolean;
   accessible:(owner:RecordScope,vis:Visibility)=>boolean;
+  privateIndex?:(path:Row,input:Row)=>{name:string;max:string}|undefined;
   expand:(path:Row,input:Row)=>Row|undefined;
   macro:(path:Row)=>{name:string;owner:RecordScope;rules:readonly import("./macro-imports").Rule[]}|undefined;
 };

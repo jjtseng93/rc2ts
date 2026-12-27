@@ -9,13 +9,32 @@ import {typedIntegerText} from "./package-constants";
 import {members,method} from "./receiver-types";
 import {indent,stringToken} from "./record-code";
 import {typeName} from "./record-fields";
-import {attributes,testProviderTokens,type RecordIndex,type RecordScope} from "./record-index";
+import {attributes,testProviderTokens,type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
 import {shape} from "./record-repetitions";
 import {groupEnd} from "./rust";
 import {traversalContract} from "./traversal-contract";
 import {forwardTraversal} from "./traversal-forward";
 import {model,need,type Context} from "./traversal-model";
 import {readDirective,type Directives,type ResolveUse} from "./use";
+
+export function graphFactories(ctx:RecordIndex,graph:RecordBinding){
+  const {scope}=ctx,methods=new Map<string,number>();
+  const ts=ctx.load(graph.owner);
+  need(ts&&ctx.testExport(graph.owner,graph.name,"export class "+graph.name+" implements "),"missing graph class");
+  for(const {row,start} of graph.owner.source().implementations){
+    const open=row.indexOf("{",start);
+    if(!shape(row.slice(start,open),"impl @type",{type:graph.name}))continue;
+    for(const d of members(row,open)){
+      const f=method(d);
+      if(!f?.body||f.receiver||!scope.accessible(graph.owner,d.vis)||f.result.join("")!=="Self"||f.params.length!==2||
+        !shape(f.params[0].type,"usize")||!shape(f.params[1].type,"&[(usize,usize)]")||
+        !hasStaticMethod(ts,graph.name,f.name,2))continue;
+      methods.set(f.name,2);
+    }
+  }
+  need(methods.size,"unverified graph factory");
+  return methods;
+}
 
 function adapters(ctx:RecordIndex,dir:Directives){
   const {scope}=ctx;
@@ -26,7 +45,7 @@ function adapters(ctx:RecordIndex,dir:Directives){
   const local=typeName(named.local);
   const decl=graph.owner.source().items.get(graph.name);
   if(!decl||!scope.accessible(graph.owner,decl.vis))return;
-  const imports=new Set<string>(),methods=new Map<string,number>(),tests:Row=[];
+  const imports=new Set<string>(),tests:Row=[];
   let provider:RecordScope|undefined,context:Context|undefined;
   const pending=new Set<string>();
   let parent:RecordScope|undefined,ns="";
@@ -44,20 +63,7 @@ function adapters(ctx:RecordIndex,dir:Directives){
     imports.add(name);
     return context!;
   }
-  const ts=ctx.load(graph.owner);
-  need(ts&&ctx.testExport(graph.owner,graph.name,"export class "+graph.name+" implements "),"missing graph class");
-  for(const {row,start} of graph.owner.source().implementations){
-    const open=row.indexOf("{",start);
-    if(!shape(row.slice(start,open),"impl @type",{type:graph.name}))continue;
-    for(const d of members(row,open)){
-      const f=method(d);
-      if(!f?.body||f.receiver||!scope.accessible(graph.owner,d.vis)||f.result.join("")!=="Self"||f.params.length!==2||
-        !shape(f.params[0].type,"usize")||!shape(f.params[1].type,"&[(usize,usize)]")||
-        !hasStaticMethod(ts,graph.name,f.name,2))continue;
-      methods.set(f.name,2);
-    }
-  }
-  need(methods.size,"unverified graph factory");
+  const methods=graphFactories(ctx,graph);
   function localImport(row:Row){
     const d:Directives={uses:[],modules:[]};
     need(readDirective(row,0,d)===row.length&&d.uses.length===1,"invalid local import");

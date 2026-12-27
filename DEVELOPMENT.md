@@ -1605,3 +1605,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### const 泛型圖、索引集合與連結器參數
 
 執行 `bun test ./tests/{collection-view,collection-record,command-args,indexed-*,traversal*,lint-*,host-factory}.test.ts --timeout 300000`。索引集合要測試值相等但物件身分不同的鍵、重複值、遺失項、空向量、平行游標及複製身分。泛型圖要覆蓋兩個方向與逐項驗證的失敗時機。連結器命令列只驗證參數建構，不執行連結器。
+
+### 支配樹與整數運算
+
+執行 `bun test ./tests/{radix,integer-traits,derived-*,indexed-*,traversal*,ordered-module,collection-view,records-passes,records-storage,records-retain,records-deref}.test.ts --timeout 300000`。比較圖上不可達節點、環和多條路徑。原本的型別宣告轉為實際類別時，先以完整相依關係測試舊的使用者，再用錯誤來源和泛型界限驗證拒絕行為。進位與溢位測試涵蓋 bigint 最大值、無效輸入、debug 與 release 行為。zip 呼叫端須驗證提早停止及原本的迭代順序。

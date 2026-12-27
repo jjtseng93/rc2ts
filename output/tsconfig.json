@@ -80,6 +80,9 @@
       "@rc2ts/host": [
         "./../src/host-api.ts"
       ],
+      "@rc2ts/radix": [
+        "./../src/std-radix.ts"
+      ],
       "crate-types/rustc_middle/hooks": [
         "./@deps/compiler/crate-types/rustc_middle/hooks.exports.d.ts"
       ],
@@ -590,8 +593,32 @@
       "rustc_crate_store": [
         "./@deps/compiler/rustc_crate_store.exports.d.ts"
       ],
+      "rustc_data_structures::base_n": [
+        "./rustc_data_structures/src/base_n.ts"
+      ],
+      "rustc_data_structures::base_n::ALPHANUMERIC_ONLY": [
+        "./rustc_data_structures/src/base_n.ts"
+      ],
+      "rustc_data_structures::base_n::BaseNString": [
+        "./rustc_data_structures/src/base_n.ts"
+      ],
+      "rustc_data_structures::base_n::CASE_INSENSITIVE": [
+        "./rustc_data_structures/src/base_n.ts"
+      ],
+      "rustc_data_structures::base_n::MAX_BASE": [
+        "./rustc_data_structures/src/base_n.ts"
+      ],
       "rustc_data_structures::fx::{FxIndexMap}": [
         "./rustc_data_structures/src/fx.types.d.ts"
+      ],
+      "rustc_data_structures::graph::dominators": [
+        "./rustc_data_structures/src/graph/dominators/mod.ts"
+      ],
+      "rustc_data_structures::graph::dominators::dominators": [
+        "./rustc_data_structures/src/graph/dominators/mod.ts"
+      ],
+      "rustc_data_structures::graph::dominators::Dominators": [
+        "./rustc_data_structures/src/graph/dominators/mod.ts"
       ],
       "rustc_data_structures::graph::iterate": [
         "./rustc_data_structures/src/graph/iterate/mod.ts"
@@ -1433,6 +1460,15 @@
       "rustc_public_bridge::context::TyHelpers": [
         "./rustc_public_bridge/src/context/helpers.ts"
       ],
+      "rustc_serialize::int_overflow": [
+        "./rustc_serialize/src/int_overflow.ts"
+      ],
+      "rustc_serialize::int_overflow::DebugStrictAdd": [
+        "./rustc_serialize/src/int_overflow.ts"
+      ],
+      "rustc_serialize::int_overflow::DebugStrictSub": [
+        "./rustc_serialize/src/int_overflow.ts"
+      ],
       "rustc_session::config::sigpipe": [
         "./rustc_session/src/config/sigpipe.ts"
       ],
@@ -1637,6 +1673,9 @@
       "rustc_type_ir::OpaqueAliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
       ],
+      "rustc_type_ir::OpaqueTypeKey": [
+        "./rustc_type_ir/src/opaque_ty.ts"
+      ],
       "rustc_type_ir::ProjectionAliasTy": [
         "./rustc_type_ir/src/ty/alias.ts"
       ],
@@ -1666,6 +1705,15 @@
       ],
       "rustc_type_ir::UpcastFrom": [
         "./rustc_type_ir/src/upcast.ts"
+      ],
+      "rustc_type_ir/generic_arg": [
+        "./rustc_type_ir/src/generic_arg.ts"
+      ],
+      "rustc_type_ir/generic_arg/@imports": [
+        "./rustc_type_ir/src/generic_arg.imports.ts"
+      ],
+      "rustc_type_ir/opaque_ty/@imports": [
+        "./rustc_type_ir/src/opaque_ty.imports.ts"
       ],
       "rustc_type_ir/solve": [
         "./@deps/compiler/rustc_type_ir/solve.exports.d.ts"
@@ -1964,8 +2012,8 @@
       "type:rustc_data_structures::fx::FxIndexMap": [
         "./rustc_data_structures/src/fx.types.d.ts"
       ],
-      "type:rustc_data_structures::graph::dominators::Dominators": [
-        "./rustc_data_structures/src/graph/dominators/mod.types.d.ts"
+      "type:rustc_data_structures::graph::dominators::@inputs": [
+        "./rustc_data_structures/src/graph/dominators/@mod.d.ts"
       ],
       "type:rustc_data_structures::graph::iterate::@inputs": [
         "./rustc_data_structures/src/graph/iterate/@mod.d.ts"
@@ -2399,6 +2447,9 @@
       "type:rustc_type_ir::const_kind::AliasConstKind": [
         "./rustc_type_ir/src/const_kind.types.d.ts"
       ],
+      "type:rustc_type_ir::generic_arg::@inputs": [
+        "./rustc_type_ir/src/@generic_arg.d.ts"
+      ],
       "type:rustc_type_ir::interner::Interner::@input": [
         "./rustc_type_ir/src/interner.Interner.input.d.ts"
       ],
@@ -2434,6 +2485,9 @@
       ],
       "type:rustc_type_ir::sty::consts::Const": [
         "./rustc_type_ir/src/sty/consts.types.d.ts"
+      ],
+      "type:rustc_type_ir::sty::Region": [
+        "./rustc_type_ir/src/sty/mod.types.d.ts"
       ],
       "type:rustc_type_ir::term_kind::AliasTermKind": [
         "./rustc_type_ir/src/term_kind.types.d.ts"
@@ -2657,6 +2711,7 @@
       "rustc_type_ir::FreeAliasTy": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::InherentAliasTy": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::OpaqueAliasTy": "./rustc_type_ir/src/lib.ts",
+      "rustc_type_ir::OpaqueTypeKey": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::ProjectionAliasTy": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::Upcast": "./rustc_type_ir/src/lib.ts",
       "rustc_type_ir::UpcastFrom": "./rustc_type_ir/src/lib.ts"
@@ -2750,6 +2805,14 @@
       ],
       "./rustc_ty_utils/src/diagnostics.ts": [
         "derive:rustc_macros"
+      ],
+      "./rustc_type_ir/src/generic_arg.ts": [
+        "rustc_macros",
+        "rustc_type_ir_macros"
+      ],
+      "./rustc_type_ir/src/opaque_ty.ts": [
+        "rustc_macros",
+        "rustc_type_ir_macros"
       ],
       "./rustc_type_ir/src/pattern.ts": [
         "rustc_macros",
@@ -3327,6 +3390,9 @@
         "type:trait:core::marker::Send",
         "type:trait:core::marker::Sync"
       ],
+      "./rustc_data_structures/src/graph/dominators/mod.ts": [
+        "type:rustc_data_structures::graph::dominators::@inputs"
+      ],
       "./rustc_data_structures/src/graph/iterate/mod.ts": [
         "type:rustc_data_structures::graph::iterate::@inputs"
       ],
@@ -3564,7 +3630,6 @@
       "./rustc_mir_transform/src/remove_place_mention.ts": [
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_data_structures::graph::dominators::Dominators",
         "type:rustc_index::vec::IndexVec",
         "type:rustc_middle::mir::BasicBlock",
         "type:rustc_middle::mir::Local",
@@ -3592,7 +3657,6 @@
       "./rustc_mir_transform/src/remove_storage_markers.ts": [
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
-        "type:rustc_data_structures::graph::dominators::Dominators",
         "type:rustc_index::vec::IndexVec",
         "type:rustc_middle::mir::BasicBlock",
         "type:rustc_middle::mir::Local",
@@ -3623,7 +3687,6 @@
         "type:rustc_ast::ast::InlineAsmOptions",
         "type:rustc_ast::ast::InlineAsmTemplatePiece",
         "type:rustc_attr_ir::data_structures::UnrollAttr",
-        "type:rustc_data_structures::graph::dominators::Dominators",
         "type:rustc_hir::hir::CoroutineKind",
         "type:rustc_index::vec::IndexVec",
         "type:rustc_middle::mir::BasicBlock",
@@ -3837,6 +3900,15 @@
         "rustc_span::Span",
         "type:rustc_middle::ty::Ty",
         "type:rustc_middle::ty::generic_args::GenericArg"
+      ],
+      "./rustc_type_ir/src/generic_arg.ts": [
+        "derive_where",
+        "type:rustc_type_ir::generic_arg::@inputs",
+        "type:rustc_type_ir::sty::Region",
+        "type:rustc_type_ir::sty::consts::Const"
+      ],
+      "./rustc_type_ir/src/opaque_ty.ts": [
+        "derive_where"
       ],
       "./rustc_type_ir/src/pattern.ts": [
         "derive_where",
@@ -7312,7 +7384,7 @@
         {
           "module": "types/rustc_data_structures/graph/dominators",
           "pkg": "compiler",
-          "source": "type:rustc_data_structures::graph::dominators::Dominators",
+          "source": "rustc_data_structures::graph::dominators::Dominators",
           "name": "Dominators",
           "local": "Dominators"
         },
@@ -7503,7 +7575,7 @@
         {
           "module": "types/rustc_data_structures/graph/dominators",
           "pkg": "compiler",
-          "source": "type:rustc_data_structures::graph::dominators::Dominators",
+          "source": "rustc_data_structures::graph::dominators::Dominators",
           "name": "Dominators",
           "local": "Dominators"
         },
@@ -7715,7 +7787,7 @@
         {
           "module": "types/rustc_data_structures/graph/dominators",
           "pkg": "compiler",
-          "source": "type:rustc_data_structures::graph::dominators::Dominators",
+          "source": "rustc_data_structures::graph::dominators::Dominators",
           "name": "Dominators",
           "local": "Dominators"
         },
@@ -8802,6 +8874,22 @@
           "local": "Ty"
         }
       ],
+      "./rustc_type_ir/src/generic_arg.ts": [
+        {
+          "module": "types/rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::sty::consts::Const",
+          "name": "Const",
+          "local": "Const"
+        },
+        {
+          "module": "types/rustc_type_ir",
+          "pkg": "compiler",
+          "source": "type:rustc_type_ir::sty::Region",
+          "name": "Region",
+          "local": "Region"
+        }
+      ],
       "./rustc_type_ir/src/pattern.ts": [
         {
           "module": "types/rustc_type_ir",
@@ -9022,6 +9110,9 @@
         "enum:rustc_ast_ir::Mutability",
         "enum:rustc_attr_ir::data_structures::OptimizeAttr",
         "enum:rustc_session::config::MirStripDebugInfo",
+        "enum:rustc_type_ir::Variance"
+      ],
+      "./rustc_type_ir/src/opaque_ty.ts": [
         "enum:rustc_type_ir::Variance"
       ],
       "./rustc_type_ir/src/solve/inspect.ts": [
@@ -11534,6 +11625,12 @@
         "rustc_abi/@records.Target",
         "rustc_abi/canon_abi/@records.Target",
         "rustc_target/spec/@Target"
+      ],
+      "./rustc_type_ir/src/generic_arg.ts": [
+        "rustc_type_ir/generic_arg/@imports"
+      ],
+      "./rustc_type_ir/src/opaque_ty.ts": [
+        "rustc_type_ir/opaque_ty/@imports"
       ]
     },
     "compatUsers": [
@@ -12047,6 +12144,8 @@
       "./rustc_target/src/spec/targets/xtensa_esp32s3_espidf.ts",
       "./rustc_target/src/spec/targets/xtensa_esp32s3_none_elf.ts",
       "./rustc_ty_utils/src/diagnostics.ts",
+      "./rustc_type_ir/src/generic_arg.ts",
+      "./rustc_type_ir/src/opaque_ty.ts",
       "./rustc_type_ir/src/pattern.ts",
       "./rustc_type_ir/src/solve/inspect.ts"
     ],
@@ -12058,6 +12157,10 @@
       "./rustc_mir_transform/src/strip_debuginfo.ts",
       "./rustc_next_trait_solver/src/solve/project_goals/anon_const.ts",
       "./rustc_span/src/analyze_source_file/tests.ts"
+    ],
+    "radixUsers": [
+      "./rustc_data_structures/src/base_n.ts",
+      "./rustc_data_structures/src/base_n/tests.ts"
     ],
     "hostUsers": [
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
@@ -12083,6 +12186,7 @@
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
       "./rustc_codegen_ssa/src/back/linker/tests.ts",
       "./rustc_metadata/src/foreign_modules.ts",
+      "./rustc_serialize/src/int_overflow.ts",
       "./rustc_session/src/config/native_libs/tests.ts"
     ],
     "collectionUsers": [
@@ -12107,6 +12211,8 @@
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/traits.ts",
       "./rustc_attr_parsing/src/attributes/transparency.ts",
+      "./rustc_data_structures/src/graph/dominators/mod.ts",
+      "./rustc_data_structures/src/graph/dominators/tests.ts",
       "./rustc_data_structures/src/graph/iterate/mod.ts",
       "./rustc_data_structures/src/graph/iterate/tests.ts",
       "./rustc_data_structures/src/graph/tests.ts",

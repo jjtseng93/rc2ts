@@ -193,7 +193,7 @@ export function derivedBindings(ctx:RecordIndex,resolve:ResolveUse,groups:Use[][
         return "import("+JSON.stringify(spec)+")."+symbol+types(matching);
     }
   }
-  function emit(source:string,head:Row,body:string){
+  function emit(source:string,head:Row,body:string,compact?:{body:string;keys:Row}){
     prelude("Eq");
     if(used.size!==bindings.size||!slots.size||!macros.size||![...macros.values()].includes(true)||
        [...slots.values()].some(s=>!s.size))throw SyntaxError("unobserved data dependency");
@@ -250,6 +250,33 @@ export function derivedBindings(ctx:RecordIndex,resolve:ResolveUse,groups:Use[][
       if(!best||score>best.score)best={ts,i,score};
       if(score>=0.6)break;
     }
+    // Every one-field variant is a typed instantiation of a slot
+    // constructor. Keep its ordinal key, even when payloads have the
+    // same type. The Eq marker applies to the constructed union.
+    if(best&&best.score<.6&&compact&&extra.join(" ")==="Eq Variant"&&
+        compact.keys.every(key=>!locals.has(key)&&!bindings.has(key))){
+      const spec=ctx.relative(scope,"imports");
+      for(let i=imports.length;i>=0;i--){
+        const pending=groups.slice(i),at=pending.findIndex(group=>!group.every(u=>macros.has(u.local)));
+        if(at<0)continue;
+        const before=pending.slice(0,at).flat().map(u=>u.local),after=pending.slice(at).flat().map(u=>u.local);
+        const load="import "+named([...before,...compact.keys,...after,"Eq"],spec);
+        const ts=[...head,...imports.slice(0,i),load,"",compact.body].join("\n");
+        if(similarity(source,ts)<.6)continue;
+        const runtime="import "+named(compact.keys,spec);
+        if(bun.transformSync(ts)!==bun.transformSync([...head,runtime,compact.body].join("\n")))
+          throw SyntaxError("unexpected runtime dependency in constructor table");
+        if(ctx.inputs(scope,[...exports.slice(i).flat(),...declarations,""].join("\n"))!==path)
+          throw SyntaxError("unexpected constructor input path");
+        const ref="import("+JSON.stringify(path)+")";
+        ctx.provide(scope,"imports",[
+          "export type "+named([...before,...after],path),
+          "export type Eq<K> = "+ref+".Eq<"+ref+".Variant<K>>;",
+          ...compact.keys.map(key=>"export function "+key+"<T>("+key+": T) { return { "+key+" }; }"),""
+        ].join("\n"));
+        return ts;
+      }
+    }
     if(best){
       const {ts,i}=best;
       if(bun.transformSync(ts)!==bun.transformSync([...head,body].join("\n")))
@@ -259,5 +286,5 @@ export function derivedBindings(ctx:RecordIndex,resolve:ResolveUse,groups:Use[][
       return ts;
     }
   }
-  return {attributes,generic,emit,fieldHelpers,crateUnit};
+  return {attributes,generic,emit,fieldHelpers,crateUnit,macros};
 }

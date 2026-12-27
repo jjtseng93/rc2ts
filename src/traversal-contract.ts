@@ -3,7 +3,7 @@
 import {bitSetContract} from "./bit-set-contract";
 import {indexSignature} from "./collection-contract";
 import {collections} from "./collection-types";
-import {indexedStorage} from "./indexed-schema";
+import {growableStorage,indexedStorage} from "./indexed-schema";
 import {sameBinding} from "./input-shapes";
 import {metadataAttribute} from "./item-attributes";
 import type {Row} from "./item-syntax";
@@ -83,8 +83,12 @@ export function traversalContract(ctx:RecordIndex,uses:Use[]){
      !scope.primitive("bool")||!scope.primitive("usize")||
      !["Vec","Option","None","Some","Iterator","assert","vec","Sized"].every(key=>scope.prelude(key)))
     throw SyntaxError("unverified collection prelude");
-  const idx=storage(bit,vec,slice),associated=new Set<string>(),parents=new Set<string>();
-  const methods=new Map<string,{owner:string;params:number;result:string}>();
+  return graphContract(ctx,storage(bit,vec,slice),imports,traits);
+}
+
+function graphContract(ctx:RecordIndex,idx:RecordBinding,imports:Map<string,RecordBinding>,traits:Set<string>,aggregate=""){
+  const {scope}=ctx,associated=new Set<string>(),parents=new Set<string>();
+  const methods=new Map<string,{owner:string;params:number;result:string;associated:boolean}>();
   const lines=['import type { usize, Iterator } from "'+collections+'";'];
   for(const name of traits){
     const b=imports.get(name)!,d=decl(b),{row,start}=d,open=row.indexOf("{");
@@ -107,14 +111,61 @@ export function traversalContract(ctx:RecordIndex,uses:Use[]){
       if(fn.body)continue;
       if(methods.has(fn.name))throw SyntaxError("ambiguous traversal method");
       const {header,result}=indexSignature(fn,b.owner,associated);
-      methods.set(fn.name,{owner:name,params:fn.params.length,result});
+      methods.set(fn.name,{owner:name,params:fn.params.length,result,associated:fn.result[0]==="Self"});
       lines.push("    "+header+";");
     }
     parents.add(name);lines.push("}");
   }
   if(associated.size!==1)throw SyntaxError("missing index projection");
+  if(aggregate){
+    lines.push("export interface "+aggregate+" extends "+[...traits].join(", ")+" {}");
+    traits.add(aggregate);
+  }
   return {scope,traits,methods,slot:[...associated][0],publish(){
     return ctx.inputs(scope,lines.join("\n")+"\n");
   }};
 }
 export type Contract=ReturnType<typeof traversalContract>;
+
+// Verify an empty supertrait alias and its blanket impl. A trait with
+// its own operations or a more restrictive impl requires a real provider.
+export function compositeTraversal(ctx:RecordIndex,uses:Use[]){
+  const {scope}=ctx,imports=new Map<string,RecordBinding>();
+  for(const u of uses){
+    const b=scope.find(u.path);
+    if(!b||u.selfImport||u.glob||!sameBinding(scope.find([u.local]),b)||b.name!==u.local||imports.has(u.local))
+      throw SyntaxError("ambiguous graph collection import");
+    imports.set(typeName(u.local),b);
+  }
+  const idx=imports.get("Idx"),vec=imports.get("IndexVec"),slice=imports.get("IndexSlice");
+  const alias=[...imports.values()].find(b=>b!==idx&&b.kind==="trait");
+  if(!idx||!vec||!slice||!alias||!alias.owner.local||imports.size!==4||!growableStorage(vec,idx).has("usize"))
+    throw SyntaxError("unknown graph supertrait");
+  const [[i],[t]]=formals(vec).params,view=shape(operation(vec,"as_slice"),
+    "fn as_slice(&self)->&@slice<@i,@t>{@slice::from_raw(&self.@data)}",{i,t});
+  if(!view||!sameBinding(vec.owner.find([view.slice]),slice)||
+    !decl(vec).attrs.some(a=>a[0]==="derive"&&a.includes("Clone"))||
+    !vec.owner.prelude("Clone")||vec.owner.macro(["vec"])?.owner.id!=="alloc::macros"||
+    !shape(operation(vec,"from_elem_n"),"fn from_elem_n(@x:@t,@n:usize)->Self where @t:Clone,{@v::from_raw(vec![@x;@n])}",{v:vec.name,t})||
+    !shape(operation(vec,"from_elem"),"fn from_elem<@s>(@x:@t,@n:&@slice<@i,@s>)->Self where @t:Clone,{@v::from_raw(vec![@x;@n.len()])}",{v:vec.name,t,i,slice:slice.name})||
+    !shape(operation(slice,"iter"),"fn iter(&self)->slice::Iter<'_,@t>{self.@data.iter()}",{t,data:view.data})||
+    !shape(operation(slice,"iter_mut"),"fn iter_mut(&mut self)->slice::IterMut<'_,@t>{self.@data.iter_mut()}",{t,data:view.data})||
+    !shape(operation(slice,"iter_enumerated"),"fn iter_enumerated(&self)->impl DoubleEndedIterator<Item=(@i,&@t)>+ExactSizeIterator {let _=@i::new(self.len());self.@data.iter().enumerate().map(|(@k,@v)|(@i::new(@k),@v))}",{t,i,data:view.data}))
+    throw SyntaxError("unsupported graph collection access");
+  const {row,start,vis,attrs}=decl(alias),tail=row.slice(start+3,-2);
+  if(vis!=="pub"||attrs.length||row[start+2]!==":"||row.slice(-2).join("")!=="{}"||tail.length%2!==1)
+    throw SyntaxError("expected an empty composite trait");
+  const traits=new Set<string>();
+  for(let i=0;i<tail.length;i+=2){
+    const name=tail[i],b=alias.owner.find([name]);
+    if(!b||b.kind!=="trait"||!b.owner.local||b.name!==name||traits.has(name)||i&&tail[i-1]!=="+")
+      throw SyntaxError("ambiguous supertrait");
+    imports.set(typeName(name),b);traits.add(name);
+  }
+  if(!alias.owner.source().implementations.some(d=>{
+    const r=d.row.slice(d.start),p=r.indexOf(":");
+    return !d.attrs.length&&p>0&&shape(r.slice(0,p),"impl<@g>@alias for @g where @g",{alias:alias.name})&&
+      r.slice(p+1).join(" ")===tail.join(" ")+" { }";
+  }))throw SyntaxError("missing blanket supertrait implementation");
+  return {...graphContract(ctx,idx,imports,traits,alias.name),aggregate:alias.name};
+}

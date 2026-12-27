@@ -7,7 +7,7 @@ import {itemEnd} from "./rust";
 import {readDirective,visibility,type Directives,type Use} from "./use";
 
 export type Entry={d:Declaration;at:number;kind:string};
-export function implementationItems(tokens:Row,kinds:Row){
+export function implementationItems(tokens:Row,kinds:Row,requireImpl=true){
   const row:Row=[],comments=new Map<number,Row>();
   const groups:Use[][]=[],items:Entry[]=[];
   for(const token of tokens){
@@ -32,7 +32,7 @@ export function implementationItems(tokens:Row,kinds:Row){
     }
     i=end;
   }
-  if(!items.some(e=>e.kind==="impl"))return;
+  if(requireImpl&&!items.some(e=>e.kind==="impl"))return;
   const pending=[...comments];let cursor=0;
   function notes(end:number){
     const lines:Row=[];

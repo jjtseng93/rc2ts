@@ -19,10 +19,35 @@ export class Indices<K extends number,T extends number>{
     usize(cap);
     return new Indices<K,T>(cap,key);
   }
+  static from_elem_n<K extends number,T extends number>(v:T,n:number){
+    const result=new Indices<K,T>(usize(n),new Key<K>(Number.MAX_SAFE_INTEGER));
+    result.raw.fill(v);result.size=n;
+    return result;
+  }
+  static from_fn_n<K extends number,T extends number>(f:(v:K)=>T,n:number,key:Key<K>){
+    key.new(n);
+    const result=new Indices<K,T>(n,key);
+    for(let i=0;i<n;i++)result.raw[i]=f(key.new(i));
+    result.size=n;
+    return result;
+  }
+  clone(){
+    const result=new Indices<K,T>(this.size,this.key);
+    result.raw.set(this.raw.subarray(0,this.size));result.size=this.size;
+    return result;
+  }
+  *iter_enumerated():Generator<[K,T]>{
+    this.key.new(this.size);
+    for(let i=0;i<this.size;i++)yield [this.key.new(i),this.raw[i] as T];
+  }
   len(){return this.size;}
   at(i:number){
     if(this.key.new(i)>=this.size)throw RangeError("out of bounds");
-    return this.raw[i];
+    return this.raw[Number(i)] as T;
+  }
+  set(i:K,n:T){
+    if(this.key.new(i)>=this.size)throw RangeError("out of bounds");
+    this.raw[Number(i)]=n;
   }
   push(n:T){
     const i=this.key.new(this.size);

@@ -1,3 +1,4 @@
+import {radixTests} from "./radix-tests";
 import {byteWrapperTests} from "./byte-wrapper-tests";
 // A unit-test module is executable when invoked directly. Importing it must
 // have no side effects. Only verified Rust bindings may become TS imports.
@@ -5,6 +6,7 @@ import {attributeComment,metadataAttribute} from "./item-attributes";
 import {recordTests} from "./record-tests";
 import {traversalTests} from "./traversal-tests";
 import {indexedConstTests} from "./indexed-const-tests";
+import {orderedTests} from "./ordered-tests";
 import {vectorTestCases} from "./vector-test-cases";
 import {functionHeader,outside,parameter,parts,type Row} from "./item-syntax";
 import {typedIntegerText} from "./package-constants";
@@ -192,6 +194,8 @@ class TestExpressions {
 
 export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(!resolver.cfg?.has("test")||!resolver.recordIndex||!tokens.includes("test"))return;
+  const nums=radixTests(tokens,resolver);
+  if(nums)return nums;
   const args=argumentTests(tokens,resolver);
   if(args)return args;
   const splits=splitRecordTests(tokens,resolver);
@@ -208,6 +212,8 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   }
   const bytes=byteWrapperTests(tokens,resolver,compat);
   if(bytes)return bytes;
+  const ordered=orderedTests(tokens,resolver);
+  if(ordered)return ordered;
   const p=readTests(tokens);
   if(!p)return;
   const names=new Set(["test",...p.macros,"ToString"]);

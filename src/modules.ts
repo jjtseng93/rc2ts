@@ -25,7 +25,7 @@ import { checkedConstructors, type CheckedConstructor, scalarRecord, recordConst
 import { BoundReader, contextBinding, contextResult, methodOffset } from "./trait-bounds";
 import { checkSimilarity } from "./similarity";
 import { associatedTypes, traitIntersection } from "./associated-types";
-import { indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
+import { orderableIndex,indexType, indexBrand, indexModule, indexConstants, type IndexConstant } from "./index-type";
 import {tupleArity} from "./payload-enum";
 import { genericChoice, tupleFields, tupleMembers, tupleObject, indexedTuple, tupleProjection, type TuplePattern } from "./tuple-enum";
 import { packageTypes, type PackageTypeUsers } from "./package-types";
@@ -57,6 +57,7 @@ const compatSpecifier="@rc2ts/compat";
 const cRuntimeSpecifier="@rc2ts/c";
 const collectionsSpecifier="@rc2ts/collections";
 const flowSpecifier="@rc2ts/flow";
+const radixSpecifier="@rc2ts/radix";
 const hostSpecifier="@rc2ts/host";
 const atomicOrders=["Relaxed","Release","Acquire","AcqRel","SeqCst"];
 const compatBindings = new Map([
@@ -3266,6 +3267,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       local:scope.crate.sourceRoot===root&&!scope.inline.length&&!scope.crate.fragments,
       directory:()=>view.local&&basename(scope.file)==="mod.rs"&&
         !existsSync(join(dirname(scope.file),"index.rs"))&&!existsSync(dirname(scope.file)+".rs"),
+      parent:()=>scope.parent&&!scope.parent.inline.length?recordScope(scope.parent):undefined,
       child(name){
         const next=child(scope,name);
         if(next&&next.parent===scope&&!next.inline.length)return recordScope(next);
@@ -3358,6 +3360,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
         return item?!!item.def.module:!scope.uses.some(u=>!u.glob&&u.local===id);
       },
       accessible(owner,vis){return visible({via:originals.get(owner)!,vis},scope);},
+      privateIndex(path,args){
+        const input=procInput(path,false,args);
+        if(!view.local||input?.kind!=="struct"||input.vis||input.constants.length)return;
+        expandDeclarations(scope,new Set());
+        const record=scope.names.get(input.name);
+        if(!record?.expansion||record.owner!==scope||record.kind!=="struct"||record.vis||
+           indexInputs.get(record.expansion)!==JSON.stringify([path,args]))return;
+        return orderableIndex(input.name,record.expansion);
+      },
       expand(path,input){
         const def=definition(path);
         const rules=def&&invocationRules(def);
@@ -3639,6 +3650,34 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
   function dataAlias(ts:string|undefined,def:SymbolDef){
     return ts!==undefined&&def.kind==="enum"&&!def.unitOnly&&!def.parameters?.length&&!def.lifetimes&&
       !hasRuntimeExport(ts,def.name)&&recordHeader(ts,"export type "+def.name+" =");
+  }
+  // An opaque declaration may have been replaced by its complete,
+  // constrained class. Link to the original definition and keep the Idx
+  // parameter intact. In particular, never allocate a second nominal type
+  // for the same Rust struct when its implementation becomes available.
+  function indexClass(def:SymbolDef,full:string){
+    if(def.kind!=="struct"||def.vis!=="pub"||def.sharedName||def.expansion||def.foreign||
+        def.external||def.lifetimes||def.owner.localMacros.has(def.name)||!hasRuntimeExport(full,def.name))return false;
+    const owner=recordScope(def.owner),d=owner.source().items.get(def.name);
+    if(!d||d.vis!=="pub")return false;
+    const r=d.row.slice(d.start);
+    if(r[0]!=="struct"||r[1]!==def.name||r[2]!=="<"||tsName(r[3])!==r[3]||
+      r[4]!==":"||r[6]!==">"||r[7]!=="{")return false;
+    const param=r[3],bound=r[5],b=owner.find([bound]);
+    if(b?.kind!=="trait"||b.owner.id+"::"+b.name!=="rustc_index::idx::Idx"||
+      !recordHeader(full,"export class "+def.name+"<"+param+" extends "+bound+"> {"))return false;
+    const tokens=rustTokens(full,false);
+    for(let i=0;i<tokens.length;i++){
+      if(tokens[i]==="import"&&tokens[i+1]==="{"){
+        const end=groupEnd(tokens,i+1);
+        if(tokens[end]==="from"&&tokens[end+1]===JSON.stringify(collectionsSpecifier)){
+          for(let j=i+2;j<end-1;j++)if(tokens[j]==="Index"&&tokens[j+1]==="as"&&tokens[j+2]===bound&&
+            (j===i+2||tokens[j-1]===",")&&[",","}"].includes(tokens[j+3]))return true;
+        }
+      }
+      if(["(","{","["].includes(tokens[i]))i=groupEnd(tokens,i)-1;
+    }
+    return false;
   }
   function hasExport(ts:string,def:SymbolDef,load?:(dep:string)=>string|undefined) {
     const name=def.name;
@@ -7065,6 +7104,15 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
                 name=>owner.names.get(name)?.lifetimes??0),id);
           }
         }
+        if(def.kind==="struct"&&def.vis==="pub"&&item.vis==="pub"&&item.via.crate.sourceRoot===root){
+          const full=load(owner.file);
+          if(full!==undefined&&indexClass(def,full)){
+            const module="types/"+rustPath(item.via).replaceAll("::","/");
+            register(resolve(file),id,owner.file);
+            externalTypes.request(resolve(file),{module,pkg:"compiler",source:id,name:def.name,local:item.name});
+            return module;
+          }
+        }
         const forward=compilerType(item,true);
         if(!forward)throw SyntaxError("cannot project type "+id);
         return forward.spec;
@@ -9880,6 +9928,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     const bitSetUsers=new Set<string>();
     const flowUsers=new Set<string>();
     const hostUsers=new Set<string>();
+    const radixUsers=new Set<string>();
     const fallbackOwners=new Map<string,string>();
     // Older configs store one group per consumer as a single string.
     const traitGroupUsers=new Map<string,string|string[]>();
@@ -9913,6 +9962,9 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       for (const path of old.rc2ts?.flowUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) flowUsers.add(path);
       }
+      for (const path of old.rc2ts?.radixUsers ?? []) {
+        if (!updated.has(path) && existsSync(resolve(out,path))) radixUsers.add(path);
+      }
       for (const path of old.rc2ts?.hostUsers ?? []) {
         if (!updated.has(path) && existsSync(resolve(out,path))) hostUsers.add(path);
       }
@@ -9931,7 +9983,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
           aliases.set(name,link);
       }
       for (const [name,[path]] of Object.entries(old.compilerOptions.paths as Record<string,string[]>)) {
-        if (name===compatSpecifier||name===cRuntimeSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier) continue;
+        if (name===compatSpecifier||name===cRuntimeSpecifier||name===collectionsSpecifier||name===bitSetSpecifier||name===flowSpecifier||name===hostSpecifier||name===radixSpecifier) continue;
         const facade=old.rc2ts?.fallbackOwners?.[name];
         if (priorGroups.has(name)) {
           if (!liveGroups.has(name)) continue;
@@ -9967,6 +10019,8 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       if (ts.includes(' from "'+cRuntimeSpecifier+'";')) cRuntimeUsers.add(disk(file));
       if (dependencyPaths.imports(file,flowSpecifier)||ts.includes(' from "'+flowSpecifier+'";'))
         flowUsers.add(disk(file));
+      if (dependencyPaths.imports(file,radixSpecifier)||ts.includes(' from "'+radixSpecifier+'";'))
+        radixUsers.add(disk(file));
       if (dependencyPaths.imports(file,hostSpecifier)||ts.includes(' from "'+hostSpecifier+'";'))
         hostUsers.add(disk(file));
       if (inputCollectionUsers.has(resolve(file))||dependencyPaths.imports(file,collectionsSpecifier)||ts.includes(' from "'+collectionsSpecifier+'";'))
@@ -10116,19 +10170,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
     projectAliases(paths,aliases);
     if (compatUsers.size) paths.set(compatSpecifier,"./"+relative(out,join(import.meta.dir,"compat.ts")).split(sep).join("/"));
     if (flowUsers.size) paths.set(flowSpecifier,"./"+relative(out,join(import.meta.dir,"flow.ts")).split(sep).join("/"));
+    if (radixUsers.size) paths.set(radixSpecifier,"./"+relative(out,join(import.meta.dir,"std-radix.ts")).split(sep).join("/"));
     if (hostUsers.size) paths.set(hostSpecifier,"./"+relative(out,join(import.meta.dir,"host-api.ts")).split(sep).join("/"));
     if (collectionUsers.size) paths.set(collectionsSpecifier,"./"+relative(out,join(import.meta.dir,"collections.ts")).split(sep).join("/"));
     if (bitSetUsers.size) paths.set(bitSetSpecifier,"./"+relative(out,join(import.meta.dir,"bit_set.ts")).split(sep).join("/"));
     if (cRuntimeUsers.size) paths.set(cRuntimeSpecifier,"./"+relative(out,join(import.meta.dir,"std-c.ts")).split(sep).join("/"));
     if (!paths.size && previous === undefined) return;
     const entries = [...paths].sort(([a],[b])=>a.localeCompare(b)).map(([k,v])=>[k,[v]]);
-    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
+    const rc2ts=traitGroupUsers.size || aliases.size || compatUsers.size || cRuntimeUsers.size || collectionUsers.size || bitSetUsers.size || flowUsers.size || hostUsers.size || radixUsers.size || deriveUsers || typeUsers || macroEnumUsers || dependencyUsers || fallbackOwners.size ? {
       traitGroupUsers:traitGroupUsers.size ? Object.fromEntries([...traitGroupUsers].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       fallbackOwners:fallbackOwners.size ? Object.fromEntries([...fallbackOwners].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       deriveUsers,typeUsers,packageTypeUsers,macroEnumUsers,enumNamespaceUsers,dependencyUsers,
       moduleAliases:aliases.size ? Object.fromEntries([...aliases].sort(([a],[b])=>a.localeCompare(b))) : undefined,
       compatUsers:compatUsers.size ? [...compatUsers].sort() : undefined,
       flowUsers:flowUsers.size ? [...flowUsers].sort() : undefined,
+      radixUsers:radixUsers.size ? [...radixUsers].sort() : undefined,
       hostUsers:hostUsers.size ? [...hostUsers].sort() : undefined,
       collectionUsers:collectionUsers.size ? [...collectionUsers].sort() : undefined,
       bitSetUsers:bitSetUsers.size ? [...bitSetUsers].sort() : undefined,

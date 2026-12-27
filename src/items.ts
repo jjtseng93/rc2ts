@@ -1,3 +1,4 @@
+import {radixModule} from "./radix-module";
 import {collectionView} from "./collection-view";
 import {byteWrapper} from "./byte-wrapper";
 import {methodTables} from "./body-module";
@@ -6,6 +7,7 @@ import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
 import {flagSetModule} from "./payload-flag-set";
+import {integerTraits} from "./integer-traits";
 import {flagRecords} from "./payload-flag-record";
 import {localInputModule} from "./input-data";
 import {inputModule} from "./input-module";
@@ -28,6 +30,7 @@ import {derivedData} from "./derived-data";
 import {indexedRecords} from "./indexed-records";
 import {collectionRecord} from "./collection-record";
 import {indexedConst} from "./indexed-const";
+import {orderedModule} from "./ordered-module";
 import {traversal} from "./traversal";
 import {boundImpl} from "./associated-impl-bound";
 import {scalarTrait} from "./associated-impl-scalar";
@@ -203,6 +206,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(callbacks)return callbacks;
     const transcribers=macroTranscribers(source,tokens);
     if(transcribers)return transcribers;
+    const operations=integerTraits(tokens,resolveUse);
+    if(operations)return operations;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(tests)return tests;
     const text=textFunctions(tokens,resolveUse,resolveUse.compatPath??compatPath);
@@ -251,6 +256,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(array)return array;
     const traversalOutput=traversal(tokens,resolveUse.recordIndex);
     if(traversalOutput)return traversalOutput;
+    const ordered=orderedModule(tokens,resolveUse);
+    if(ordered)return ordered;
     const constOutput=indexedConst(tokens,resolveUse.recordIndex);
     if(constOutput)return constOutput;
     const view=collectionView(tokens,resolveUse);
@@ -271,6 +278,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(symbols)return symbols;
     const tables=recordTable(tokens,resolveUse.recordIndex);
     if(tables)return tables;
+    const numeral=radixModule(tokens,resolveUse);
+    if(numeral)return numeral;
     const numbers=numericRecords(tokens,resolveUse.recordIndex);
     if(numbers)return numbers;
     const records=recordModule(tokens,resolveUse.recordIndex);

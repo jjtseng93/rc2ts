@@ -38,13 +38,14 @@ export function indexConstants(tokens:string[],start:number) {
 
 // Only lower the verified storage and first inherent impl. A macro with
 // the same spelling but different bounds or conversion semantics must fail.
-export function indexType(name:string,expansion?:{origin:string;tokens:string[]}):IndexType|undefined {
+export function indexType(name:string,expansion?:{origin:string;tokens:string[]},privateItem=false):IndexType|undefined {
   if (!safe(name) || expansion?.origin!=="rustc_index_macros::newtype_index") return;
   const t=expansion.tokens, start=t.indexOf("struct"), impl=t.indexOf("impl");
-  if (start<1 || t[start-1]!=="pub" || t[start+1]!==name || t[start+2]!=="{" ||
+  if (start<1 || t[start-1]!== (privateItem?"]":"pub") || t[start+1]!==name || t[start+2]!=="{" ||
       impl<start || t[impl+1]!==name || t[impl+2]!=="{") return;
   const after=groupEnd(t,start+2), end=groupEnd(t,impl+2);
-  const max=t[impl+9];
+  if(privateItem&&after!==impl)return;
+  const max=t[impl+(privateItem?8:9)];
   if (!max || integerText(max,"u32")!==max) return;
   const storage=t.slice(start+3,after-1).join(" ");
   if (!storage.includes(field+" : u32 ,") ||
@@ -77,7 +78,7 @@ export function indexType(name:string,expansion?:{origin:string;tokens:string[]}
     #[inline] pub const fn as_u32(self)->u32 { unsafe { std::mem::transmute(self.${field}) } }
     #[inline] pub const fn as_usize(self)->usize { self.as_u32() as usize }
   }`);
-  if (t.slice(impl,end).join(" ")!==expected.join(" ")) return;
+  if (t.slice(impl,end).join(" ")!==(privateItem?expected.filter(x=>x!=="pub"):expected).join(" ")) return;
   return {name,max,constants,source:t.slice(0,end).join(" ")};
 }
 
@@ -148,4 +149,31 @@ export function indexModule(index:IndexType,identity:string,aliases:Map<string,s
   const ts=similarity(source,a)>=similarity(source,b) ? a : b;
   checkSimilarity(identity,source,ts);
   return {source,ts};
+}
+
+// A private type is usable for local typed vectors and range iteration but
+// must never become a cross-module index export. Verify the conversion,
+// ordering, and step operations of the actual expansion before using them.
+export function orderableIndex(name:string,expansion:{origin:string;tokens:string[]}){
+  const schema=indexType(name,expansion,true);
+  if(!schema)return;
+  const all=" "+expansion.tokens.join(" ")+" ";
+  const has=(source:string)=>all.includes(" "+rustTokens(source).join(" ")+" ");
+  if(!has(`impl rustc_index::Idx for ${name}{
+    #[inline] fn new(value:usize)->Self{Self::from_usize(value)}
+    #[inline] fn index(self)->usize{self.as_usize()}
+  }`)||!has(`impl ::std::cmp::Ord for ${name}{
+    #[inline] fn cmp(&self,other:&Self)->std::cmp::Ordering{self.as_u32().cmp(&other.as_u32())}
+  }`)||!has(`impl ::std::cmp::PartialOrd for ${name}{
+    #[inline] fn partial_cmp(&self,other:&Self)->Option<std::cmp::Ordering>{Some(self.cmp(other))}
+  }`)||!has(`impl ::std::cmp::PartialEq for ${name}{
+    fn eq(&self,other:&Self)->bool{self.as_u32().eq(&other.as_u32())}
+  }`)||!has(`impl ::std::iter::Step for ${name}{
+    #[inline] fn steps_between(start:&Self,end:&Self)->(usize,Option<usize>){
+      <usize as ::std::iter::Step>::steps_between(&Self::index(*start),&Self::index(*end),)
+    }
+    #[inline] fn forward_checked(start:Self,u:usize)->Option<Self>{Self::index(start).checked_add(u).map(Self::from_usize)}
+    #[inline] fn backward_checked(start:Self,u:usize)->Option<Self>{Self::index(start).checked_sub(u).map(Self::from_usize)}
+  `))return;
+  return {name,max:schema.max};
 }
