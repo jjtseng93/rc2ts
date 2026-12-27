@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 672／2,277 檔通過，其中 671 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 675／2,277 檔通過，其中 674 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 672 份（29.51%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 622 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 19 份、`rustc_lint` 15 份、`rustc_codegen_cranelift` 15 份、`rustc_middle` 11 份、`rustc_span` 6 份、`rustc_type_ir` 6 份、`rustc_mir_transform` 6 份、`rustc_mir_dataflow` 6 份、`rustc_feature` 4 份、`rustc_session` 4 份、`rustc_codegen_ssa` 4 份、`rustc_borrowck` 4 份、`rustc_attr_ir` 3 份、`rustc_ast` 3 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_macros` 2 份、`rustc_metadata` 1 份、`rustc_builtin_macros` 1 份、`rustc_index` 1 份、`rustc_codegen_llvm` 1 份、`rustc_thread_pool` 1 份、`rustc_driver` 1 份、`rustc_passes` 1 份、`rustc_windows_rc` 1 份、`rustc_ast_lowering` 1 份、`rustc` 1 份、`rustc_hir` 1 份、`rustc_interface` 1 份、`rustc_parse` 1 份、`rustc_incremental` 1 份、`rustc_next_trait_solver` 1 份、`rustc_expand` 1 份、`rustc_mir_build` 1 份、`rustc_error_codes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_lint_defs` 1 份、`rustc_driver_impl` 1 份、`rustc_ast_passes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 675 份（29.64%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 625 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 19 份、`rustc_codegen_cranelift` 17 份、`rustc_lint` 15 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_mir_transform` 6 份、`rustc_span` 6 份、`rustc_mir_dataflow` 6 份、`rustc_borrowck` 4 份、`rustc_codegen_ssa` 4 份、`rustc_attr_ir` 4 份、`rustc_session` 4 份、`rustc_feature` 4 份、`rustc_ast` 3 份、`rustc_serialize` 3 份、`rustc_structures` 3 份、`rustc_macros` 2 份、`rustc_next_trait_solver` 1 份、`rustc_incremental` 1 份、`rustc_metadata` 1 份、`rustc_hir` 1 份、`rustc_lint_defs` 1 份、`rustc_interface` 1 份、`rustc_ast_lowering` 1 份、`rustc_codegen_llvm` 1 份、`rustc_builtin_macros` 1 份、`rustc_driver_impl` 1 份、`rustc_thread_pool` 1 份、`rustc_driver` 1 份、`rustc_mir_build` 1 份、`rustc_parse` 1 份、`rustc_expand` 1 份、`rustc_windows_rc` 1 份、`rustc_index` 1 份、`rustc` 1 份、`rustc_ast_passes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_passes` 1 份、`rustc_error_codes` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4718,6 +4718,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 同一作用域的 include! 與 MIR 資料流游標 | 2 | 667 |
 | Option 提早結束、屬性搜尋、資料流結果與 ARM 呼叫慣例 | 3 | 670 |
 | 符號索引、雙向資料流與單檔執行 | 2 | 672 |
+| 語言項目、Cranelift 建置工具與空方法 | 3 | 675 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6760,3 +6761,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [資料流方向](output/rustc_mir_dataflow/src/framework/direction.ts) 65.82%。同一個呼叫端交替使用正向和反向實作時，分別綁定的方法會讓 AOT 出現 many-functions。現在依來源 IS_FORWARD 決定分派，保留兩種方向的實作，實測五種邊、走訪順序、錯誤路徑及游標互通。SwitchTargetIndex 投影 62.50%。
 - 獨立 TS 原先把 Option.ok_or_else 的回傳型別引到相對路徑 ./compat，檔案搬走就會無法建置。現在單檔內嵌的標準庫與相容層共用同一份 Result 聯集。測試在空目錄用 JIT 和 Native 重跑，另檢查成功值 0 和 None 的回呼次數。
 - ARM64、x64 各 672／2,277 份通過，前批 670 份及分數全部保留。另有 1,594 份待支援，7 份相似度不足，4 份 cfg 未啟用，兩份稽核均無建置失敗或 AOT causes。原生 Termux 與 PRoot 各通過 29 項測試，PRoot 嚴格檢查 2,063 份檔案，11 個範例的輸出一致。
+
+### 語言項目、Cranelift 建置工具與空方法
+
+- [語言項目表](output/rustc_attr_ir/src/lang_items.ts) 原始 63.87%。從巨集宣告及展開取得 251 筆資料，保留數值列舉、依名稱反查、逐筆迭代、getter、目標和泛型數量。DefId 依兩個欄位比對。這裡使用的編解碼與穩定雜湊衍生標記仍只有型別資訊。
+- [建置工具](output/rustc_codegen_cranelift/build_system/utils.ts) 60.53%，[後端建置](output/rustc_codegen_cranelift/build_system/build_backend.ts) 79.25%。用 Bun 執行原命令的參數與環境操作，作用域退出和錯誤路徑都釋放分組狀態。原子旗標的靜態實例限同一個 Bun 執行環境，尚無跨 Worker 共用或完整的 Rust panic 呼叫位置。
+- Android 原生環境建立硬連結會回報 EACCES，上游此時改為複製。測試先在相同目錄嘗試連結，再檢查檔案內容和 inode。無效 UTF-8 檔名直接拒絕，避免把替代字元當成實際路徑。空方法的 trait 實作保留原本接收者型別，包含借用和元組。
+- Linux arm64、x64 各 675／2,277 份通過，前批 672 份和分數全數保留。另有 1,591 份待支援、7 份低於相似度門檻、4 份 cfg 未啟用，整檔建置失敗和 causes 都是 0。獨立的 parser 片段呼叫端在完整測試出現 3 個 causes，另行追蹤，不列入整檔數。

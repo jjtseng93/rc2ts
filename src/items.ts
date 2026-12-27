@@ -1,3 +1,4 @@
+import {tableLookup} from "./table-lookup";
 import {queryAggregate} from "./query-aggregate";
 import {pathVectors} from "./path-vectors";
 import {expansionMatch} from "./expansion-match";
@@ -234,6 +235,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(callbacks)return callbacks;
     const transcribers=macroTranscribers(source,tokens,resolveUse.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(transcribers)return transcribers;
+    const table=tableLookup(tokens,resolveUse,resolveUse.compatPath??compatPath);
+    if(table)return table;
     const strings=stringMatches(tokens,resolveUse.compatPath??compatPath);
     if(strings)return strings;
     if(tokens.includes("strip_prefix")&&tokens.includes("split_once")&&tokens.includes("unimplemented")&&tokens.includes("match")){

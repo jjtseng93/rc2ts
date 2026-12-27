@@ -165,6 +165,7 @@ export interface CommandExt {exec():str;}
 export class Command implements CommandExt{
   private readonly cmd:string[];
   private readonly overrides=new Map<string,string>();
+  private readonly removed=new Set<string>();
   private error:"inherit"|"pipe"="pipe";
   private constructor(private readonly bin:string){this.cmd=[bin];}
   static new(bin:Path){return new Command(bin);}
@@ -174,11 +175,21 @@ export class Command implements CommandExt{
     for(const arg of values)this.cmd.push(arg);
     return this;
   }
-  env(name:string,value:string){this.overrides.set(name,value);return this;}
+  env(name:string,value:string){this.removed.delete(name);this.overrides.set(name,value);return this;}
+  env_remove(name:string){
+    if(!name||/[=\0]/.test(name))throw Error("invalid environment");
+    this.overrides.delete(name);this.removed.add(name);return this;
+  }
+  debug(){
+    let out="";
+    for(const item of Array.from(this.cmd,globalThis.String))out+=(out?" ":"")+JSON.stringify(item);
+    return out;
+  }
   private environment(){
     // As in Command, inherit at spawn time. Keep overrides local to this
     // invocation and pass the argv array directly, without a shell.
     const vars={...Bun.env};
+    for(const key of this.removed)Reflect.deleteProperty(vars,key);
     for(const [name,value] of this.overrides){
       if(!name||/[=\0]/.test(name)||value.includes("\0"))throw Error("invalid environment");
       Object.defineProperty(vars,name,{value,enumerable:true});
@@ -249,3 +260,5 @@ export type Into<T> = T;
 export {trace as debug} from "./flow";
 export {FxHashSet} from "./compat";
 export {diff_paths,parent,absolute,io} from "./host-paths";
+
+export {DirEntry,TreeFs,AtomicBool,Ordering,not_found,join_path} from "./host-tree";

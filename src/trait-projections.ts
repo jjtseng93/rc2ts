@@ -107,6 +107,15 @@ export class TraitProjections{
     this.groups.set(b.owner,group);
     return group;
   }
+  // A table outside a trait can use exactly the same enum payloads.
+  // Resolve its named imports in the caller, but emit only dependencies.
+  importedEnum(owner:RecordBinding,binding:RecordBinding){
+    if(this.groups.has(owner.owner)||owner.owner===binding.owner)
+      throw SyntaxError("expected an external enum");
+    this.type(this.group(owner,this.id(owner)),associatedType(owner.owner,[binding.name]));
+    this.groups.delete(owner.owner);
+    return this.lookup(binding);
+  }
   result():TypedProjection[]{
     return [...[...this.groups.values()].map(projection),...[...this.links.values()].flatMap(l=>l.record??[])];
   }

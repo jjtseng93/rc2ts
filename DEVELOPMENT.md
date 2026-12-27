@@ -1667,3 +1667,9 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 重測雙向走訪、索引和獨立程式
 
 執行 `bun test ./tests/{analysis-direction,analysis-cursor,analysis-visitor,intern,records-iterations,numeric-component,component-link}.test.ts --timeout 300000`。完整測試使用 `bun test ./tests/ --timeout 300000`，需保留 LICENSE-RUST 整個目錄與同層的 Rust 原始碼。路徑比對使用 Rust 函式庫實際所在位置，請留意暫存副本和符號連結的差異。
+
+### 重測語言項目表、建置命令與檔案操作
+
+執行 `bun test ./tests/{table-lookup,project-build,host-exec,host-lines,host-std,script,script-commands}.test.ts --timeout 300000`。建置測試在暫存目錄放置可記錄命令列的工具，驗證 UTF-8、環境變數、成功和失敗路徑，不會啟動實際的 Cargo 建置。原生 Android 和 Linux 上可建立硬連結的能力不同，依本機驗證結果分別檢查硬連結或複製分支。
+
+這批在原生 Termux 重測 43 項，在 Linux PRoot 重測 32 項。PRoot 另用 JIT 與 Native AOT 對 11 個範例各輸出 TS、LLVM IR 並逐一比對，兩種模式的 Hello World 均驗證 TS 執行及 LLVM IR 經 clang 連結後的輸出。

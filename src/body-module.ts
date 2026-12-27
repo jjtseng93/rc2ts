@@ -95,6 +95,9 @@ function impl(d:Item,view:BodyInputs,trait:ReturnType<typeof localTrait>){
   const id=[trait.key,...values.map(name),"for",name(self)].join("_");
   const members=methods(d,open,false);
   ensure(members.size===trait.required.size,"missing method");
+  // With no method body or specialization, let the ordinary item path
+  // preserve ThisType and the readonly receiver instead of a static table.
+  ensure(values.length||[...members.values()].some(fn=>fn.body!.length),"declaration-only trait impl");
   const header=view.type(receiver,self);
   vars.types.set("Self",self);
   const table:Row=[];

@@ -485,6 +485,33 @@
       "rustc_attr_ir::EncodeCrossCrate": [
         "./rustc_attr_ir/src/encode_cross_crate.ts"
       ],
+      "rustc_attr_ir::GenericRequirement": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
+      "rustc_attr_ir::lang_items": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
+      "rustc_attr_ir::lang_items::BINARY_OPERATORS": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
+      "rustc_attr_ir::lang_items::FN_TRAITS": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
+      "rustc_attr_ir::lang_items::GenericRequirement": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
+      "rustc_attr_ir::lang_items::LangItem": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
+      "rustc_attr_ir::lang_items::LanguageItems": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
+      "rustc_attr_ir::lang_items::OPERATORS": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
+      "rustc_attr_ir::LanguageItems": [
+        "./rustc_attr_ir/src/lang_items.ts"
+      ],
       "rustc_attr_ir::Linkage": [
         "./rustc_attr_ir/src/data_structures.types.d.ts"
       ],
@@ -3152,6 +3179,8 @@
     "fallbackOwners": {
       "rustc_attr_ir::CanonicalSymbol": "./rustc_attr_ir/src/lib.ts",
       "rustc_attr_ir::EncodeCrossCrate": "./rustc_attr_ir/src/lib.ts",
+      "rustc_attr_ir::GenericRequirement": "./rustc_attr_ir/src/lib.ts",
+      "rustc_attr_ir::LanguageItems": "./rustc_attr_ir/src/lib.ts",
       "rustc_codegen_cranelift::BackendConfig": "./rustc_codegen_cranelift/src/lib.ts",
       "rustc_codegen_ssa::traits::AbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
       "rustc_codegen_ssa::traits::ArgAbiBuilderMethods": "./rustc_codegen_ssa/src/traits/mod.ts",
@@ -3223,6 +3252,9 @@
       ],
       "./rustc_attr_ir/src/diagnostic_items.ts": [
         "derive:rustc_macros::StableHash"
+      ],
+      "./rustc_attr_ir/src/lang_items.ts": [
+        "@rc2ts/derive/rustc_macros"
       ],
       "./rustc_attr_ir/src/lint.ts": [
         "@rc2ts/derive/rustc_macros::PrintAttribute",
@@ -11697,6 +11729,11 @@
       "./rustc_attr_ir/src/encode_cross_crate.ts": [
         "rustc_attr_ir/data_structures/@AttributeKind.variants"
       ],
+      "./rustc_attr_ir/src/lang_items.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/lang_items/@LangItem",
+        "rustc_attr_ir::target::Target"
+      ],
       "./rustc_attr_parsing/src/attributes/body.ts": [
         "rustc_ast::visit::AssocCtxt",
         "rustc_attr_ir/target",
@@ -14421,6 +14458,7 @@
       "./rustc_ast_passes/src/diagnostics.ts",
       "./rustc_attr_ir/src/canonical_symbols.ts",
       "./rustc_attr_ir/src/encode_cross_crate.ts",
+      "./rustc_attr_ir/src/lang_items.ts",
       "./rustc_attr_parsing/src/attributes/body.ts",
       "./rustc_attr_parsing/src/attributes/cfi_encoding.ts",
       "./rustc_attr_parsing/src/attributes/confusables.ts",
@@ -14987,11 +15025,13 @@
       "./rustc_attr_parsing/src/attributes/test_attrs.ts",
       "./rustc_attr_parsing/src/attributes/unroll.ts",
       "./rustc_borrowck/src/session_diagnostics.ts",
+      "./rustc_codegen_cranelift/build_system/build_backend.ts",
       "./rustc_codegen_cranelift/build_system/config.ts",
       "./rustc_codegen_cranelift/build_system/path.ts",
       "./rustc_codegen_cranelift/build_system/rustc_info.ts",
       "./rustc_codegen_cranelift/build_system/shared_utils.ts",
       "./rustc_codegen_cranelift/build_system/todo.ts",
+      "./rustc_codegen_cranelift/build_system/utils.ts",
       "./rustc_codegen_cranelift/example/float-minmax-pass.ts",
       "./rustc_codegen_cranelift/example/gen_block_iterate.ts",
       "./rustc_codegen_cranelift/example/track-caller-attribute.ts",
