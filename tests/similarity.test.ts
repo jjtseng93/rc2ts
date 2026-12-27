@@ -62,3 +62,34 @@ test("long import comparisons retain exact Unicode edit distance and the 60 perc
   expect(()=>checkSimilarity("test",a,b)).not.toThrow();
   expect(()=>checkSimilarity("test",a,"字"+b.slice(2))).toThrow("低於 60%");
 });
+
+test("cross-word carries agree with the scalar recurrence at every final bit",()=>{
+  const symbols=Array.from("甲乙丙👩🏽‍💻αβa");
+  let seed=1883;
+  function sample(n:number){
+    let s="";
+    while(n--){
+      seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+      s+=symbols[seed%symbols.length];
+    }
+    return s;
+  }
+  for(let bit=0;bit<32;bit++){
+    const a=sample(256+bit),b=sample(319-bit),x=[...a],y=[...b];
+    const row=Uint32Array.from({length:y.length+1},(_,i)=>i);
+    for(let i=1;i<=x.length;i++){
+      let diagonal=row[0];
+      row[0]=i;
+      for(let j=1;j<=y.length;j++){
+        const above=row[j];
+        row[j]=Math.min(above+1,row[j-1]+1,diagonal+Number(x[i-1]!==y[j-1]));
+        diagonal=above;
+      }
+    }
+    const expected=1-row[y.length]/y.length;
+    expect(similarity(a,b)).toBe(expected);
+    expect(similarity(b,a)).toBe(expected);
+    const suffix="\u{10ffff}";
+    expect(similarity(a,a+suffix)).toBe(1-1/(x.length+1));
+  }
+});

@@ -1,3 +1,4 @@
+import {tailMatch} from "./trait-return";
 import {vectorTail} from "./trait-vector";
 import {shape} from "./record-repetitions";
 import {copied} from "./input-traits";
@@ -53,6 +54,12 @@ export function expressionContext(v:Values,locals:Map<string,Type>,aliases:Map<s
     if(row.length===1&&row[0]==="None"){
       builtin("None");
       return {text:"null",type:ty("$None")};
+    }
+    if(row.length===1&&row[0]==="0"&&scope.primitive("isize"))return {text:"0",type:ty("isize")};
+    if(row.length===5&&row.slice(1).join(" ")===":: MAX as isize"&&/^[iu](8|16|32)$/.test(row[0])&&
+        scope.primitive("isize")&&scope.primitive(row[0])&&!locals.has(row[0])&&!locals.has("Number")){
+      v.host.add(row[0]);
+      return {text:"Number("+row[0]+".MAX)",type:ty("isize")};
     }
     if(row.length===1&&["true","false"].includes(row[0])&&scope.primitive("bool"))
       return {text:row[0],type:ty("bool")};
@@ -215,7 +222,21 @@ export function traitMethod(v:Values,plan:Implementation,key:string,state?:State
     if(groupEnd(inner,end)!==inner.length)throw SyntaxError("expected complete result variant");
     const payload=inner.slice(end+1,-1);
     function checked(r:Row,i:number){
-      const actual=value(r),expected=c.args[i];
+      const expected=c.args[i];
+      if(expected.binding?.kind==="enum"&&r[1]==="::"&&!locals.has(r[0])){
+        const p=pathAt(r),member=v.variant(p.path,expected);
+        if(p.path.length!==2||member.c.fields||!["tagged","unit"].includes(member.model.layout))
+          throw SyntaxError("invalid enum argument");
+        const id=v.use(expected.binding,true,p.path[0])+"."+member.c.name;
+        if(!member.c.args.length&&p.end===r.length)return id;
+        if(!member.c.args.length||r[p.end]!=="("||groupEnd(r,p.end)!==r.length)
+          throw SyntaxError("invalid variant arguments");
+        const args=parts(r.slice(p.end+1,-1),true).map(value);
+        if(args.length!==member.c.args.length||args.some((a,i)=>!equal(a.type,member.c.args[i])))
+          throw SyntaxError("mismatched variant arguments");
+        return id+"("+args.map(a=>a.text).join(", ")+")";
+      }
+      const actual=value(r);
       if(!equal(actual.type,expected)&&!(actual.type.name==="$None"&&expected.name==="Option"&&!expected.binding))
         throw SyntaxError("unexpected argument to "+c.name);
       return actual.text;
@@ -261,7 +282,9 @@ export function traitMethod(v:Values,plan:Implementation,key:string,state?:State
     v.hooks=true;
     return typeName(key)+"("+args.join(", ")+"): "+target+"[] {\n"+indent(lines.join("\n"))+"\n}";
   }
-  if(body[i]==="match")mappedMatch(ctx,body.slice(i),lines,output,target);
+  if(body[i]==="match"&&body[i+2]==="{"&&groupEnd(body,i+2)===body.length)
+    tailMatch(ctx,body.slice(i),lines,tail);
+  else if(body[i]==="match")mappedMatch(ctx,body.slice(i),lines,output,target);
   else lines.push("return "+tail(body.slice(i))+";");
   v.optional=true;
   return typeName(key)+"("+args.join(", ")+"): "+v.option()+"<"+target+"> {\n"+indent(lines.join("\n"))+"\n}";

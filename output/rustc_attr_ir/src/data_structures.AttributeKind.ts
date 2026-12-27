@@ -8,6 +8,14 @@ import { ThinVec } from "@rc2ts/collections";
 import { DefaultBodyStability, PartialConstStability, Stability } from "types/rustc_attr_ir/stability";
 import { variant as tag, fields, taggedPair, type Variant } from "@rc2ts/compat";
 
+export const UnrollAttr = {
+    Hint: 0,
+    Full: 1,
+    Never: 2,
+    Count: tag(3)<number>,
+} as const;
+export type UnrollAttr = Variant<typeof UnrollAttr>;
+
 export enum InstructionSetAttr {
     ArmA32,
     ArmT32,
@@ -240,6 +248,7 @@ export const AttributeKind = {
     ThreadLocal: 188,
     TrackCaller: tag(189)<Span>,
     UncheckedTypeAlias: 191,
+    Unroll: tag(192)<UnrollAttr>,
     UnstableRemoved: tag(194)<ThinVec<UnstableRemovedFeature>>,
     Used: tag(195)<{ used_by: UsedBy }>,
     WindowsSubsystem: tag(196)<WindowsSubsystemKind>,

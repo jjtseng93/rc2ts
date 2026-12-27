@@ -10,7 +10,9 @@ import {equal,type Type} from "./receiver-types";
 import {choices} from "./trait-variants";
 
 export type Value={text:string;type:Type};
-export function borrowedMatch(ctx:Context,row:Row,name:string,lines:string[]){
+// A tail match can return from each arm directly. A match in a field
+// initializer instead needs a local, since other fields can follow it.
+export function borrowedMatch(ctx:Context,row:Row,name:string,lines:string[],finish?:(expr:Row,body:Row)=>void){
   const {v,locals,aliases,value,builtin}=ctx;
   const base=locals.get(row[1]),b=base?.binding,scope=v.ctx.scope;
   if(row[0]!=="match"||!b||base.borrow!=="shared"||base.args.length||row[2]!=="{"||
@@ -31,7 +33,9 @@ export function borrowedMatch(ctx:Context,row:Row,name:string,lines:string[]){
        path.length!==2||locals.has(path[0]))throw SyntaxError("invalid match pattern "+path.join("::"));
     const body:string[]=[],payload=types.get(ref.variant);
     let index=end,local="";
-    if(payload){
+    if(payload&&finish&&arm.slice(index).join("")==="(_)"){
+      index+=3;
+    }else if(payload){
       if(arm[index]!=="("||arm[index+2]!==")")throw SyntaxError("expected a binding");
       local=typeName(arm[index+1]);
       if(locals.has(local))throw SyntaxError("shadowed match binding");
@@ -44,6 +48,7 @@ export function borrowedMatch(ctx:Context,row:Row,name:string,lines:string[]){
     }
     if(arm.length!==index)throw SyntaxError("expected an unguarded arm");
     within(ctx,()=>{
+      if(finish)return finish(expr,body);
       const start=methodStatements(ctx,expr,body),tail=expr.slice(start);
       if(tail.join(" ")==="return None ;"){
         builtin("None");
@@ -59,6 +64,11 @@ export function borrowedMatch(ctx:Context,row:Row,name:string,lines:string[]){
     });
     if(local){locals.delete(local);aliases.delete(local);}
     arms.push("case "+JSON.stringify(ref.variant)+": {\n"+indent(body.join("\n"))+"\n}");
+  }
+  if(finish&&!remaining.size){
+    v.inputs.variants(b,types);
+    lines.push("switch ("+row[1]+".tag) {\n"+indent(arms.join("\n"))+"\n}");
+    return base;
   }
   if(remaining.size||!result||result.name!=="Option"||result.binding||result.borrow||
      !result.args[0].binding||result.args[0].borrow)throw SyntaxError("expected exhaustive optional match");

@@ -13,22 +13,27 @@ export class ParseIntError{
   kind(){return this.reason;}
 }
 
+export function unsignedDecimal(text:string,bits:8|16|32):number|IntErrorKind{
+  if(!text.length)return "Empty";
+  let i=Number(text[0]==="+"),value=0;
+  if(i===text.length)return "InvalidDigit";
+  const max=2**bits-1;
+  for(;i<text.length;i++){
+    const digit=text.charCodeAt(i)-48;
+    if(digit<0||digit>9)return "InvalidDigit";
+    value=value*10+digit;
+    if(value>max)return "PosOverflow";
+  }
+  return value;
+}
+
 type Parse=(text:string,bits:8|16|32)=>number;
 export function FromStr<T>(body:(parse:Parse)=>T):Result<T,ParseIntError>{
   let error:ParseIntError|undefined;
   const fail=(kind:IntErrorKind):never=>{error=new ParseIntError(kind);throw kind;};
   const parse:Parse=(text,bits)=>{
-    if(!text.length)return fail("Empty");
-    let i=Number(text[0]==="+"),value=0;
-    if(i===text.length)return fail("InvalidDigit");
-    const max=2**bits-1;
-    for(;i<text.length;i++){
-      const digit=text.charCodeAt(i)-48;
-      if(digit<0||digit>9)return fail("InvalidDigit");
-      value=value*10+digit;
-      if(value>max)return fail("PosOverflow");
-    }
-    return value;
+    const n=unsignedDecimal(text,bits);
+    return typeof n==="number"?n:fail(n);
   };
   try{return {ok:true,value:body(parse)};}
   catch(e){if(error)return {ok:false,error};throw e;}

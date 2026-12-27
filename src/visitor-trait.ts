@@ -19,6 +19,7 @@ export function visitorMethods(trait:RecordBinding){
     return expandImports(importRules(d,true),row.slice(i+3,end-1));
   }
   const candidates:Row[]=[];
+  let visible=new Map<string,Row>();
   for(let i=0;i<tokens.length;){
     const k=visibility(tokens,attributes(tokens,i).end).end,end=itemEnd(tokens,k);
     if(end<=i)throw SyntaxError("invalid local visitor item");
@@ -36,6 +37,7 @@ export function visitorMethods(trait:RecordBinding){
           out.push(...(member??row.slice(j,next)));
           j=next;
         }
+        visible=new Map(defs);
         candidates.push([...row.slice(0,open+1),...out,"}"]);
       }
     }
@@ -55,5 +57,5 @@ export function visitorMethods(trait:RecordBinding){
     if(!fn)throw SyntaxError("invalid visitor method");
     items.set(fn.name,fn);
   }
-  return {items,head,life:args.life};
+  return {items,head,life:args.life,visible};
 }

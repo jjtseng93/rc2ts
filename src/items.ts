@@ -1,3 +1,4 @@
+import {stringMatches} from "./string-match";
 import {radixModule} from "./radix-module";
 import {collectionView} from "./collection-view";
 import {byteWrapper} from "./byte-wrapper";
@@ -16,6 +17,7 @@ import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
 import {filterVisitor} from "./filter-visitors";
+import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
 import {selectingVisitor} from "./visitor-select";
 import {receiverModule} from "./receiver-module";
@@ -46,6 +48,7 @@ import {textFunctions} from "./scalar-text";
 import {sequenceFunctions} from "./sequence-functions";
 import {lineFunctions} from "./line-module";
 import {optionRecords} from "./option-record";
+import {numericComponents} from "./component-record";
 import {testModule} from "./test-module";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
@@ -211,6 +214,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(callbacks)return callbacks;
     const transcribers=macroTranscribers(source,tokens);
     if(transcribers)return transcribers;
+    const strings=stringMatches(tokens,resolveUse.compatPath??compatPath);
+    if(strings)return strings;
     const operations=integerTraits(tokens,resolveUse);
     if(operations)return operations;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
@@ -221,6 +226,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(lines)return lines;
     const options=optionRecords(tokens,resolveUse);
     if(options)return options;
+    const components=numericComponents(tokens,resolveUse);
+    if(components)return components;
     const text=textFunctions(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(text)return text;
   }
@@ -239,6 +246,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(mapping)return mapping;
     const values=traitValuesModule(tokens,resolveUse.recordIndex,source);
     if(values)return values;
+    const walker=walkingCollector(tokens,resolveUse.recordIndex);
+    if(walker)return walker;
     const collecting=collectingVisitor(tokens,resolveUse.recordIndex);
     if(collecting)return collecting;
     const selected=selectingVisitor(tokens,resolveUse.recordIndex);

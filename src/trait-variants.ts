@@ -57,7 +57,9 @@ export function choices(binding:RecordBinding,payload?:RecordBinding):Choices{
         if(!item||item.vis!=="pub")return false;
         if(t.kind==="enum"&&t.name!==name){
           const {row,start}=item;
-          return row[start+2]==="{"&&parts(row.slice(start+3,-1)).every(s=>s.length===1);
+          // Unit variants and single, losslessly represented scalar payloads.
+          return row[start+2]==="{"&&parts(row.slice(start+3,-1)).every(s=>s.length===1||
+            s.length===4&&s[1]==="("&&s[3]===")"&&/^[iu](8|16|32)$/.test(s[2])&&t.owner.primitive(s[2]));
         }
         return t.kind==="struct"&&t.owner!==owner&&item.row[item.start+2]==="{"&&
           t.owner.prelude("Clone")&&item.attrs.some(a=>a[0]==="derive"&&parts(a.slice(2,-1)).some(s=>s.join("")==="Clone"));

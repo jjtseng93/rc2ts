@@ -1621,3 +1621,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### C 入口、環境與錯誤位元組
 
 執行 `bun test ./tests/{environment-value,option-parser,lint-borrow,lint-literal,lint-early,lint-block,lint-closure,std-utf8,entry-abi,records-c,host-word*,host-count*,host-std}.test.ts --timeout 300000`。在 Linux 可以先用 `ulimit -c 0`，避免測試預期的中止訊號留下記憶體傾印。C 入口要比較訊號、結束碼和標準輸出，另測同名的不同函式庫及缺少宣告的情況。UTF-8 要以位元組位置核對有效前綴與非法序列長度。
+
+### 版本巨集、字串比對與多個 lint 回呼
+
+執行 `bun test ./tests/{string-match,similarity,component-link,indexed-link,numeric-component,trait-return,records-attributes,trait-mapping,trait-mapped,trait-vector,walk-collect,lint-declarations,lint-multi,lint-literal,lint-closure,lint-borrow,host-words}.test.ts --timeout 300000`。確認長輸入的區塊進位與尾端遮罩、跨 crate 轉送的類別同一性和版本數字溢位。將錯誤物件傳給實際呼叫端，分別在 JIT 與 Native AOT 檢查無號整數的正負溢位及錯誤種類。

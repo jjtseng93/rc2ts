@@ -1,5 +1,9 @@
 export {MutableOption,declare_lint_pass,matchesTag,matchesSome,record,BytePos,find_attr,$freeze} from "./lint-runtime";
 import {Option,None} from "./std-checked";
+import {Components,writeNumbers} from "./host-components";
+import {formatText} from "./host-token-stream";
+export {none,CopyLock as OnceLock} from "./host-components";
+export {TokenStream,Span,proc_macro,quote,syn} from "./host-token-stream";
 export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-checked";
 // Older incremental outputs still import these from the common runtime.
 export {libc,b,cast,index,intrinsics,type $const,type $mut} from "./std-c";
@@ -47,7 +51,8 @@ export namespace fmt {
 
 // The translator checks a literal prefix/suffix and one capture, or two
 // adjacent captures. Return the first error before writing any later piece.
-export function write(out:fmt.Write,pattern:str,value:u64|str,index?:u32):fmt.Result {
+export function write(out:fmt.Write,pattern:str,value:u64|str|number,index?:u32,...rest:number[]):fmt.Result {
+  if(typeof value==="number")return writeNumbers(out,pattern,index===undefined?[value]:[value,index,...rest]);
   const i=pattern.indexOf("{");
   if(i>0){
     const r=out.write_str(pattern.slice(0,i));
@@ -481,6 +486,7 @@ export const std = {
       return new FromFn(produce);
     },
   },
+  env,
 };
 
 export type Tagged<Ids, Fields extends Record<keyof Ids, object>> = {
@@ -612,6 +618,8 @@ class Str {
   contains(pattern:string){return this.text.includes(pattern);}
   is_empty(): bool { return this.text.length === 0; }
   as_bytes(): Buffer { return Buffer.from(this.text); }
+  split(pattern:string){return new Components(this.text,Number.MAX_SAFE_INTEGER,pattern);}
+  splitn(limit:number,pattern:string){return new Components(this.text,limit,pattern);}
   as_bytes_view(): Utf8Bytes { return new Utf8Bytes(this.text); }
   // Fuse Rust as_bytes().len() without allocating a temporary Buffer.
   as_bytes_len(): usize { return this.len(); }
@@ -659,7 +667,8 @@ export function insert(s:str,index:usize,c:char):str {
 }
 
 // A single checked integer capture or fixed-precision f64 capture.
-export function format(pattern:str,value:number):str {
+export function format(pattern:str,value:number|string,second?:string):str {
+  if(typeof value==="string")return formatText(pattern,value,second);
   const dot=pattern.indexOf(":.");
   if(dot<0){
     if(!Number.isSafeInteger(value))throw RangeError("integer outside the safe range");

@@ -40,31 +40,43 @@ function normalize(text: string, rust: boolean): string[] {
   return Array.from(parts.join("").replace(/\s/g, ""));
 }
 
-// Myers' bit-vector algorithm computes the same Levenshtein distance as
-// the row update below. Bun's BigInt handles a whole column in native code.
-// Each bit still represents one Unicode code point, including astral scalars.
-function columnDistance(pattern:string[],text:string[]) {
-  const masks=new Map<string,bigint>();
-  let bit=1n;
-  for (const ch of pattern) {
-    masks.set(ch,(masks.get(ch) ?? 0n) | bit);
-    bit<<=1n;
+// Myers' exact Levenshtein recurrence, in blocks of 32 Unicode scalars.
+// The sign of each horizontal difference is all the next block needs.
+// Using JS bitwise operators keeps both bit vectors in machine words,
+// including for very large tables with thousands of literal patterns.
+function columnDistance(pattern:string[],text:string[]){
+  const stride=new Int8Array(text.length).fill(1);
+  const codes=new Uint32Array(text.length);
+  let max=0;
+  for(let j=0;j<text.length;j++){
+    codes[j]=text[j].codePointAt(0)!;
+    max=Math.max(max,codes[j]);
   }
-  const last=bit>>1n, mask=bit-1n;
-  let positive=mask,negative=0n,distance=pattern.length;
-  for (const ch of text) {
-    const equal=masks.get(ch) ?? 0n;
-    const vertical=equal | negative;
-    const horizontal=(((equal & positive)+positive) ^ positive) | equal;
-    const plus=negative | ~(horizontal | positive);
-    const minus=positive & horizontal;
-    if (plus & last) distance++;
-    if (minus & last) distance--;
-    const shifted=(plus<<1n) | 1n;
-    positive=((minus<<1n) | ~(vertical | shifted)) & mask;
-    negative=shifted & vertical;
+  for(const char of pattern)max=Math.max(max,char.codePointAt(0)!);
+  const bits=new Uint32Array(max+1);
+  for(let i=0;i<pattern.length;i+=32){
+    const end=Math.min(i+32,pattern.length);
+    for(let k=i;k<end;k++)bits[pattern[k].codePointAt(0)!]|=1<<(k-i);
+    const top=end-i-1;
+    let positive=-1,negative=0;
+    for(let j=0;j<codes.length;j++){
+      const incoming=stride[j],equal=bits[codes[j]]|0;
+      const vertical=equal|negative;
+      // A deletion entering from the preceding block supplies the
+      // carry at bit zero. A positive difference enters after shifting.
+      const carry=incoming>>>31,mask=equal|carry;
+      const horizontal=(((mask&positive)+positive)^positive)|mask;
+      const plus=negative|~(horizontal|positive),minus=positive&horizontal;
+      stride[j]=((plus>>>top)&1)-((minus>>>top)&1);
+      const shifted=(plus<<1)|(incoming>0?1:0);
+      positive=(minus<<1)|carry|~(vertical|shifted);
+      negative=shifted&vertical;
+    }
+    for(let k=i;k<end;k++)bits[pattern[k].codePointAt(0)!]=0;
   }
-  return distance;
+  let result=pattern.length;
+  for(let j=0;j<stride.length;j++)result+=stride[j];
+  return result;
 }
 
 export function similarity(rs: string, ts: string) {

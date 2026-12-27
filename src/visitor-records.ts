@@ -90,7 +90,7 @@ function @iterate<$@life>(self: @reference<$@life>, @i: usize): [@reference<$@li
   return {source,ts};
 }
 
-export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema:VisitorSchema){
+export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema:VisitorSchema,extend?:(imports:ProjectionImports)=>{source:string;ts:string}){
   const {defs}=schema,body=defs.get(a.bodyType)!;
   const imports=new ProjectionImports(ctx,root);
   const source:Row=[],code:Row=[];
@@ -112,7 +112,7 @@ export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema
     requireShape(field(id,a.base).type,"@index",a);
     requireShape(field(id,a.projection).type,id===a.place?"&'@life @list<@placeElement<'@life>>":"&'@life [@placeElement<'@life>]",a);
   }
-  imports.path([a.vector],binding(root,a.vector,"struct"),{spec:collections,name:"Indexed"});
+  imports.path([a.vector],binding(root,a.vector,"struct"),{spec:collections,name:extend?"IndexView":"Indexed"});
   imports.add("Vec",collections,"OwnedVec");
   const qualified=new Map<string,RecordBinding>();
   function read(owner:RecordScope,row:Row,params:Set<string>):string{
@@ -159,6 +159,7 @@ export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema
     const vars=new Set(params.map(r=>r[0])),id=b.name+types(params.map(p=>p[0]==="'"?"$"+p[1]:p[0]));
     let row=d.row;
     if(b===body){
+      if(extend)continue;
       if(!shape(row.slice(d.start,end),"struct @bodyType<'@life>",{...a}))throw SyntaxError("unexpected input type");
       const raw=parts(row.slice(end+1,-1)).filter(f=>f[0]==="pub"&&[a.declarations,a.sequence].includes(f[1]));
       row=[...row.slice(0,end+1),...raw.flatMap(f=>[...f,","]),"}"];
@@ -200,6 +201,11 @@ export function visitorRecords(ctx:RecordIndex,root:RecordScope,a:Capture,schema
     const path=["crate",...root.id.split("::").slice(1),name];
     if(!sameBinding(root.find(path),external.get(name)!))throw SyntaxError("unverified input "+name);
     imports.add(name,ctx.typeImport(root,path,true));
+  }
+  if(extend){
+    const extra=extend(imports);
+    source.push(extra.source);
+    code.push(extra.ts);
   }
   const {lines,code:header}=imports.render();
   const exposed=[...schema.imports.keys()].filter(id=>!defs.has(id));

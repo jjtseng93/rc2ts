@@ -25,6 +25,7 @@ export class ProjectionImports {
       }
     }
   }
+  has(local:string){return this.entries.has(local);}
   add(local:string,spec:string,id=local,namespace=false){
     const previous=this.entries.get(local);
     if(previous&&(previous.spec!==spec||previous.id!==id||previous.namespace!==namespace))

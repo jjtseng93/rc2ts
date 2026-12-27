@@ -1,3 +1,4 @@
+import {multiLint} from "./lint-multi";
 import {literalLint} from "./lint-literal";
 import {borrowLint} from "./lint-borrow";
 import {closureLint} from "./lint-closure";
@@ -33,7 +34,7 @@ function has(row:Row,syntax:string){
 
 // Recover the actual callback list, including macro-defined parameters.
 // The outer rule passes its vector to a local trait-producing callback.
-function traitMethod(scope:RecordScope,method:string,base:RecordScope,input:string,early:boolean){
+function callbacks(scope:RecordScope,base:RecordScope,early:boolean){
   const row=scope.source().tokens;
   const expand=(id:string,args:Row)=>{
     const i=row.findIndex((v,n)=>v===id&&row[n-1]==="!"&&row[n-2]==="macro_rules")+1;
@@ -47,8 +48,11 @@ function traitMethod(scope:RecordScope,method:string,base:RecordScope,input:stri
   const end=groupEnd(row,at+2),call=expand(row[at],row.slice(at+3,end-1));
   requireMatch(call[1]==="!"&&call[2]==="("&&groupEnd(call,2)===call.length-1&&call.at(-1)===";","callback");
   const trait=expand(call[0],call.slice(3,-2));
-  requireMatch(has(trait,early?"pub trait EarlyLintPass: LintPass {":"pub trait LateLintPass<'tcx>: LintPass {")&&scope.find(["LintPass"])?.owner===base&&
-    has(trait,early?"fn "+method+"(&mut self, _: &EarlyContext<'_>, _: &rustc_ast::"+input+") {}":"fn "+method+"(&mut self, _: &LateContext<'tcx>, _: &'tcx rustc_hir::"+input+"<'tcx>) {}"),method);
+  requireMatch(has(trait,early?"pub trait EarlyLintPass: LintPass {":"pub trait LateLintPass<'tcx>: LintPass {")&&scope.find(["LintPass"])?.owner===base,"base trait");
+  return trait;
+}
+function traitMethod(scope:RecordScope,method:string,base:RecordScope,input:string,early:boolean){
+  requireMatch(has(callbacks(scope,base,early),early?"fn "+method+"(&mut self, _: &EarlyContext<'_>, _: &rustc_ast::"+input+") {}":"fn "+method+"(&mut self, _: &LateContext<'tcx>, _: &'tcx rustc_hir::"+input+"<'tcx>) {}"),method);
 }
 
 function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
@@ -131,6 +135,13 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   if(!early)c.need("<","'",lifetime,">");
   c.need("for",name);
   const method=new MethodSyntax(c.group("{")),after=helpers(c);
+  if(!early&&!qualified&&method.rest().filter(t=>t==="fn").length>1){
+    c.done();
+    requireMatch(!functions.length&&table.used.size===2&&!native.size&&!table.freezes,"simple visitor");
+    const methods=callbacks(binding.owner,owner,false);
+    return multiLint(index,compat,owner,binding.owner,()=>table.publish("pass",false).spec,
+      {name,trait,lifetime,keys,statics,notes},d.uses,method,after,signature=>has(methods,signature));
+  }
   method.need("fn");
   const fn=typeName(method.take());
   const header=method.group("(");

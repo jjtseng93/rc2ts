@@ -759,7 +759,7 @@ ARM64 主機測試 95 項和 strict 通過，QEMU x64 Bun 測試 14 項通過。
 - 以前外部完整路徑只接受整數常數等少數值。現在解析器會追蹤具體套件版本、公開轉送與原始定義。單一版本和多版本的宣告都放在版本目錄。已驗證同時使用 indexmap 2.14.0 和 2.14.2、私有路徑拒絕、原名和別名一致、增量重建後保留其他使用者。外部泛型結構帶有預設參數時，只接受明確給齊參數的使用方式。
 - 使用實際快取和三份鎖定檔，rustc_type_ir 的 FxBuildHasher 匯入及兩個泛型別名片段相似度 60.10%，再加入原始 FxHashMap、FxHashSet 改名轉送為 60.59%。Bun 嚴格檢查驗證九個相關檔案，並拒絕顛倒泛型順序、混用 IndexSet 和 IndexMap、將純型別當作值。ARM64 原生 AOT 只有測試程式一個模組，causes 0。尚未驗證集合運算或實作泛型限制。
 - rustc_type_ir/src/data_structures/mod.rs 整檔目前卡在 rustc_data_structures::sso。rustc_span/src/def_id.rs 的下一個問題是 CrateNum。ARM64 和 x64 整樹輸出相同，仍有 8 份成功、2,269 份未完成。ARM64 全部 128 項測試、QEMU x64 Bun 九項選測通過。
-- QEMU x64 下既有 AVR 匯入測試超出 30 秒。長文本比較現在使用 Bun BigInt 執行 Myers 位元向量算法，保持相同的 Levenshtein 距離與 Unicode 純量比較。新舊 AVR 分數均為 68.22670172363423%，另核對 150 組隨機 Unicode 字串及 60% 邊界。保留原時限重測 AVR 約 11 秒通過。
+- QEMU x64 下既有 AVR 匯入測試超出 30 秒。長文本比較當時改用 Bun BigInt 執行 Myers 位元向量算法，保持相同的 Levenshtein 距離與 Unicode 純量比較。新舊 AVR 分數均為 68.22670172363423%，另核對 150 組隨機 Unicode 字串及 60% 邊界。保留原時限重測 AVR 約 11 秒通過。
 
 ## 外部多層常數與整數字面值（已解決此類路徑）
 
@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 629／2,277 檔通過，其中 628 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 635／2,277 檔通過，其中 634 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 629 份（27.62%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 579 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 30 份、`rustc_attr_parsing` 21 份、`rustc_data_structures` 19 份、`rustc_codegen_cranelift` 13 份、`rustc_lint` 13 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_span` 4 份、`rustc_feature` 4 份、`rustc_session` 3 份、`rustc_mir_transform` 3 份、`rustc_structures` 3 份、`rustc_attr_ir` 3 份、`rustc_codegen_ssa` 2 份、`rustc_ast` 2 份、`rustc_codegen_llvm` 1 份、`rustc_serialize` 1 份、`rustc_lint_defs` 1 份、`rustc_macros` 1 份、`rustc_mir_dataflow` 1 份、`rustc_expand` 1 份、`rustc_incremental` 1 份、`rustc_ast_passes` 1 份、`rustc_mir_build` 1 份、`rustc_metadata` 1 份、`rustc_next_trait_solver` 1 份、`rustc_error_codes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_driver_impl` 1 份、`rustc_interface` 1 份、`rustc_hir` 1 份、`rustc_ast_lowering` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 635 份（27.89%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 585 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 31 份、`rustc_attr_parsing` 22 份、`rustc_data_structures` 19 份、`rustc_lint` 15 份、`rustc_codegen_cranelift` 13 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_feature` 4 份、`rustc_span` 4 份、`rustc_ast` 3 份、`rustc_attr_ir` 3 份、`rustc_structures` 3 份、`rustc_session` 3 份、`rustc_mir_transform` 3 份、`rustc_codegen_ssa` 2 份、`rustc_macros` 2 份、`rustc_mir_dataflow` 1 份、`rustc_mir_build` 1 份、`rustc_ast_passes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_driver_impl` 1 份、`rustc_codegen_llvm` 1 份、`rustc_metadata` 1 份、`rustc_hir` 1 份、`rustc_incremental` 1 份、`rustc_interface` 1 份、`rustc_ast_lowering` 1 份、`rustc_error_codes` 1 份、`rustc_expand` 1 份、`rustc_serialize` 1 份、`rustc_next_trait_solver` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4707,6 +4707,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | Unicode 編輯距離、符號索引與敘述 lint | 4 | 613 |
 | 連結圖、Unicode 註解與屬性回呼 | 6 | 619 |
 | 外部 crate 參數、C 入口與 UTF-8 錯誤位置 | 10 | 629 |
+| 版本巨集、巢狀比對與多個 lint 回呼 | 6 | 635 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6666,3 +6667,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - 私有 C 入口在沒有其他呼叫者時可用 `extern("C", function main(...){...})`。依 extern crate、glob、實際函式和 ABI 宣告產生具名匯入。公開或被引用的入口保留可存取的函式。原有 5 份低於門檻的輸入現在達 60.67% 到 64.98%。兩種執行模式下，[slice](output/rustc_codegen_gcc/tests/run/slice.ts) 印 5，[tuple](output/rustc_codegen_gcc/tests/run/tuple.ts) 印 3，[custom_abort](output/rustc_codegen_gcc/tests/run/custom_abort.ts) 以 42 結束，兩個內建中止範例均收到 SIGABRT。三個極短入口仍未達標。
 - [UTF-8 字面值檢查](output/rustc_lint/src/invalid_from_utf8.ts) 60.29%，[原始借用檢查](output/rustc_lint/src/raw_borrows_via_references.ts) 62.64%。正常解碼使用 TextDecoder，失敗時才查找正確的位元組位置，分辨截斷、錯誤接續碼和超出 Unicode 範圍的序列。檢查指標同一性及位置判定的短路次序。
 - ARM64、x64 目標設定各通過 629／2,277，原有 619 份分數未變。1,637 份尚未支援、7 份相似度不足、4 份 cfg 停用。Linux ARM64 主機兩組逐檔建置失敗和 AOT causes 均為 0。嚴格檢查 1,830 份，47 項測試共 1,717 個斷言，另測 22 個 Native 入口均為 0 causes。
+
+### 版本巨集、巢狀比對與多個 lint 回呼
+
+- [版本巨集](output/rustc_macros/src/current_version.ts) 60.79%，[版本宣告](output/rustc_ast/src/attr/version.ts) 60.09%。檢查 CFG_RELEASE、巨集來源、轉送路徑和展開結果。當型別提供者改為已翻譯的類別時，曾有 21 份舊譯文失去連結。現在會核對欄位順序、位寬、可見性和實際匯出，再轉送同一個類別。只涵蓋已驗證的 token 與引號展開。
+- [巢狀查表](output/rustc_codegen_gcc/src/intrinsic/old_archs.ts) 73.30%。測試 8 個架構分支的 1,353 項字串及找不到時的提早返回。長字串的 Myers 位元向量改用帶進位的 32 位元區塊，沿用 Unicode 純量、相同編輯距離與門檻。舊版與新版對此檔分數相同，另比對 1,200 組隨機字串與不同區塊邊界。
+- [展開屬性](output/rustc_attr_parsing/src/attributes/unroll.ts) 60.25%。保留可失敗的整數轉換、後綴檢查和短路順序。原生錯誤類別繼承曾令實際呼叫端出現 1 個 unknown-callee，改用符合 Rust 錯誤介面的值後回到 0。另支援[多個 lint 回呼](output/rustc_lint/src/traits.ts) 65.23% 和[外部函式回傳檢查](output/rustc_lint/src/c_void_returns.ts) 60.40%。
+- MIR 走訪測試在獨立環境通過，帶入鎖定的 thin-vec 後尚未連結，未列入這批成果。
+- ARM64、x64 目標設定各通過 635／2,277，原有 629 份分數未變。1,631 份尚未支援、7 份相似度不足、4 份 cfg 停用。Linux ARM64 主機兩組逐檔建置失敗和 AOT causes 均為 0。嚴格檢查 1,867 份，44 項測試共 1,434 個斷言，另測 23 個 Native 入口均為 0 causes。

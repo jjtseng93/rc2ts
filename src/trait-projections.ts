@@ -193,6 +193,7 @@ export class TraitProjections{
     }
     if(t.name==="&[]")return "readonly "+this.type(g,t.args[0])+"[]";
     if(t.name==="bool")return "boolean";
+    if(/^[iu](8|16|32)$/.test(t.name))return "number";
     if(t.name==="&str")return "string";
     if(t.name==="Option"&&t.args[0].name!=="Option")return this.type(g,t.args[0])+" | null";
     if(t.name==="fn"&&t.args.length===2&&t.args[0].binding?.kind==="struct"){

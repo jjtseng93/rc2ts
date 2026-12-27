@@ -3,6 +3,17 @@
 import {Ordering,sharedAtomicBuffer} from "./atomics";
 export {black_box,assert_eq} from "./std-checked";
 
+import type {Result} from "./compat";
+
+// TryFromIntError carries the overflow direction. The source is a Rust
+// integer, so the text parsing and NonZero-only variants cannot occur.
+export class TryFromIntError {
+  constructor(private readonly reason:"NegOverflow"|"PosOverflow"){}
+  kind(){return this.reason;}
+  toString(){
+    return this.reason==="NegOverflow"?"number too small to fit in target type":"number too large to fit in target type";
+  }
+}
 export class Word {
   readonly MAX:bigint;
   readonly MIN:bigint;
@@ -10,6 +21,12 @@ export class Word {
     const top=1n<<BigInt(BITS-Number(signed));
     this.MAX=top-1n;
     this.MIN=signed?-top:0n;
+  }
+  try_from(x:bigint):Result<bigint,TryFromIntError>{
+    if(typeof x!=="bigint")throw TypeError("integer required");
+    if(x<this.MIN)return {ok:false,error:new TryFromIntError("NegOverflow")};
+    if(x>this.MAX)return {ok:false,error:new TryFromIntError("PosOverflow")};
+    return {ok:true,value:x};
   }
   check(x:bigint):bigint {
     if(typeof x!=="bigint"||x<this.MIN||x>this.MAX)throw RangeError("integer out of range");

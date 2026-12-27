@@ -97,3 +97,32 @@ export class BTreeMap<K extends Key,V>{
   entries(){return this.storage.entries();}
   [Symbol.iterator](){return this.storage[Symbol.iterator]();}
 }
+
+// Ordered Copy keys use the caller's derived Ord implementation, not JS
+// object identity. Binary search also keeps iteration in Rust key order.
+export class BTreeSet<T>{
+  private readonly rows:T[]=[];
+  private constructor(private readonly compare:(a:T,b:T)=>number){}
+  static default<T>(compare:(a:T,b:T)=>number){return new BTreeSet(compare);}
+  private lower(key:T){
+    let lo=0,hi=this.rows.length;
+    while(lo<hi){
+      const mid=lo+Math.floor((hi-lo)/2);
+      if(this.compare(this.rows[mid],key)<0)lo=mid+1;
+      else hi=mid;
+    }
+    return lo;
+  }
+  insert(key:T){
+    const i=this.lower(key);
+    if(i<this.rows.length&&this.compare(this.rows[i],key)===0)return false;
+    this.rows.splice(i,0,key);return true;
+  }
+  contains(key:T){
+    const i=this.lower(key);
+    return i<this.rows.length&&this.compare(this.rows[i],key)===0;
+  }
+  len(){return this.rows.length;}
+  *iter(){for(const row of this.rows)yield row;}
+  *[Symbol.iterator](){for(const row of this.rows)yield row;}
+}

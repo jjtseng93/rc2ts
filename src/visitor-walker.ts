@@ -18,7 +18,7 @@ export function substitute(template:string,a:Capture){
   return template.replace(/@(\w+)/g,(_,k)=>typeName(a[k]));
 }
 
-export function recordWalker(trait:RecordBinding,a:Capture,schema:VisitorSchema){
+export function recordWalker(trait:RecordBinding,a:Capture,schema:VisitorSchema,factory?:(slot:Row)=>string){
   const {head,life,items}=visitorMethods(trait),scope=trait.owner;
   if(life!==a.life)throw SyntaxError("unresolved visitor lifetime");
   const code=new Map<string,string>(),active=new Set<string>();
@@ -69,11 +69,13 @@ export function recordWalker(trait:RecordBinding,a:Capture,schema:VisitorSchema)
           throw SyntaxError("invalid context variant");
         const members=used.units.get(variant)??new Set<string>();
         used.units.set(variant,members.add(typeName(slot.path[1])));
+        if(factory)return {type:[id],code:id+"."+variant+"("+factory(slot.path)+")"};
         return {type:[id],code:"{ tag: "+JSON.stringify(variant)+", data: "+JSON.stringify(slot.path[1])+" }"};
       }
       remember(a,"tyContext",id);
       remember(a,"at",variant);
       const loc=expectType(arg(slot),[a.location]);
+      if(factory)return {type:[id],code:id+"."+variant+"("+loc.code+")"};
       return {type:[id],code:"{ "+variant+": "+loc.code+" }"};
     }
     if(expr.kind==="method"){
@@ -200,5 +202,5 @@ export function recordWalker(trait:RecordBinding,a:Capture,schema:VisitorSchema)
   const selected=[...items.values()].filter(fn=>code.has(fn.name));
   const source=[head.join(" ")+" {",...selected.map(fn=>fn.decl.row.join(" ")),"}"].join("\n");
   const ts="export class "+trait.name+"<$"+life+"> {\n"+selected.map(fn=>indent(code.get(fn.name)!)).join("\n")+"\n}";
-  return {source,ts,used};
+  return {source,ts,used,code};
 }

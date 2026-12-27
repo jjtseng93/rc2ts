@@ -38,6 +38,14 @@ export function visitorContexts(scope:RecordScope,a:Capture,used:ContextUse){
   if(used.units.size!==tags.size)throw SyntaxError("unknown context constructor");
   source.push(d.row.join(" "));
   ts.push("export type "+a.context+" = Cases<{\n"+payloads.join("\n")+"\n}>;");
+  const ops=visitorPredicates(scope,a,used);
+  return {source:[...source,ops.source].join("\n"),ts:[...ts,ops.ts].join("\n")};
+}
+
+export function visitorPredicates(scope:RecordScope,a:Capture,used:ContextUse){
+  const source:Row=[],ts:Row=[];
+  const context=binding(scope,a.context,"enum"),d=decl(context);
+  const tags=variants(d.row.slice(formals(context).end+1,-1));
   const predicates=new Set(used.predicates);
   for(const impl of implementations(context)){
     if(impl.trait.length)continue;

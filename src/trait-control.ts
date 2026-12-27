@@ -17,6 +17,7 @@ import {borrowedMatch,type Value} from "./trait-match";
 export type Context={
   unit?:boolean;iterable?:boolean;vectors?:Map<string,{lines:Row;at:number;thin:boolean}>;v:Values;locals:Map<string,Type>;aliases:Map<string,string>;cells:Set<string>;
   value:(row:Row)=>Value;builtin:(key:string)=>void;
+  condition?:(row:Row,lines:Row)=>number|undefined;
 };
 function before(body:Row,start:number,stop:string,optional=false){
   let i=start;
@@ -137,7 +138,11 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
   if(ctx.unit&&body.includes("?"))throw SyntaxError("fallible operation in a unit callback");
   let i=0;
   while(i<body.length){
-    if(body[i]==="if"&&body[i+1]==="let"){i=guard(ctx,body,i,lines);continue;}
+    if(body[i]==="if"&&body[i+1]==="let"){
+      const used=ctx.condition?.(body.slice(i),lines);
+      i=used?i+used:guard(ctx,body,i,lines);
+      continue;
+    }
     if(body[i]==="if"||body[i]==="for"){
       const iteration=body[i]==="for",open=before(body,i+1,"{"),end=groupEnd(body,open);
       const block=body.slice(open+1,end-1);

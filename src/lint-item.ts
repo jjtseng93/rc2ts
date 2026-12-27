@@ -20,6 +20,21 @@ function one(row:Row,wanted:string){
   verify(row.length===1&&row[0]===wanted,wanted);
 }
 type Value={code:string;type:string};
+export function languageTable(index:RecordIndex,id:string,expected:string){
+  const b=index.scope.find([id]);
+  verify(b?.expandedDeclaration&&b.name===expected,"language enum");
+  const {row,start}=b.expandedDeclaration;
+  verify(b.owner.id==="rustc_attr_ir::lang_items"&&row[start]==="enum"&&row[start+2]==="{","language table");
+  const body:Row=[];
+  for(let i=start+3;i<row.length-1;i++){
+    if(row[i]==="#"){
+      verify(["doc","allow","stable"].includes(row[i+2]),"language attribute");
+      i=groupEnd(row,i+1)-1;
+    }else body.push(row[i]);
+  }
+  const ts=numericEnum(expected,body,b.owner.id+"::"+expected).ts;
+  return index.provide(b.owner,expected,ts);
+}
 export class ItemHandler{
   readonly diags=new Map<string,string>();
   readonly runtime=new Set<string>();
@@ -71,17 +86,7 @@ export class ItemHandler{
     if(!this.extra.has(id)){
       let spec:string;
       if(b.expandedDeclaration){
-        const {row,start}=b.expandedDeclaration;
-        verify(b.owner.id==="rustc_attr_ir::lang_items"&&row[start]==="enum"&&row[start+2]==="{","language table");
-        const body:Row=[];
-        for(let i=start+3;i<row.length-1;i++){
-          if(row[i]==="#"){
-            verify(["doc","allow","stable"].includes(row[i+2]),"language attribute");
-            i=groupEnd(row,i+1)-1;
-          }else body.push(row[i]);
-        }
-        const ts=numericEnum(expected,body,b.owner.id+"::"+expected).ts;
-        spec=this.index.provide(b.owner,expected,ts);
+        spec=languageTable(this.index,id,expected);
       }else{
         verify(b.owner.id==="rustc_type_ir::interner","enum owner");
         const use=this.uses.find(u=>u.local===id);
