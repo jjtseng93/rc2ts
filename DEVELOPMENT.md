@@ -1659,3 +1659,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 重測共用作用域與資料流游標
 
 用 `bun test ./tests/{included-match,host-include,string-match,analysis-cursor,analysis-visitor,visitor-indexed}.test.ts --timeout 300000` 重測。大型指令表的精確相似度計算會花較長時間。先確認啟用的引入檔和舊表的前置查詢，再比較兩種 cfg。游標需要同時覆蓋正向、反向、回退和重新進入區塊。
+
+### 比對屬性解析、資料流結果與 ARM 輸入合約
+
+執行 `bun test ./tests/{trait-try,trait-guard,trait-mapping,trait-iterator,analysis-cursor,payload-result,payload-indexed,payload-option}.test.ts --timeout 300000`。成功、提早回傳、呼叫次數和失敗時的 span 都須核對。AOT 需帶入同時含不同列舉負載的真實呼叫端，才能暴露共用欄位造成的型別問題。

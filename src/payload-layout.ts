@@ -36,12 +36,17 @@ function checkedExports(g:ReceiverGraph,p:Portion,aliases:Map<string,Forward>){
     if(b.kind==="enum"&&b.owner.local&&copied(b)&&!g.roots.has(id(b))&&!formals(b).params.length){
       const cases=payloadCases(b);
       if([...cases.values()].every(c=>!c.fields&&(!c.tuple||c.tuple.length===1))){
-        g.factories.enums.add(b,true);
+        const table=g.factories.enums.add(b,true);
+        for(const item of table.cases.values())if(item.tuple){
+          const nested=valueType(b,item.tuple[0]);
+          if(nested.binding&&g.factories.enums.tables.get(id(nested.binding))?.mode==="unit")
+            types.push(nested);
+        }
         p.valueExports.add(b.name);
       }
     }
     const spec=g.roots.has(id(b))?g.section(b.owner).spec:g.ctx.typeImport(b.owner,[b.name]);
-    if(g.factories.models.has(id(b))||[...g.conversions.keys()].some(key=>key.startsWith(id(b)+"::")))p.valueExports.add(b.name);
+    if(g.factories.enums.tables.get(id(b))?.mode==="unit"||g.factories.models.has(id(b))||[...g.conversions.keys()].some(key=>key.startsWith(id(b)+"::")))p.valueExports.add(b.name);
     p.typeExports.set(b.name,spec);
     const visible=projectionUses(g.ctx.scope,new Map([[b.name,{id:b.name,value:false}]]),
       u=>u.path.slice(0,-1).join("::")===p.scope.id);

@@ -6,7 +6,7 @@ import { BackendLaneCount, Niche } from "types/rustc_abi";
 import { u32, tuple, Variant, Vec, u64, Cases, bool, u8, NonZero, usize, IndexVec, RangeInclusive, u128, Option, Result, Err, OkValue, variant, Ord, Mut, panic, TryInto, then_some } from "@rc2ts/compat";
 export { Reg } from "@/rustc_abi/Reg";
 export { RegKind };
-export { CanonAbi } from "@/rustc_abi/canon_abi";
+export { ArmCall, CanonAbi, InterruptKind, X86Call } from "@/rustc_abi/canon_abi";
 export type { Layout, TyAbiInterface, TyAndLayout } from "@/rustc_abi/layout/ty";
 
 export enum Signedness {

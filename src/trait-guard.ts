@@ -110,7 +110,7 @@ function spanDiagnostic(ctx:Context,cx:string,block:Row,shared:RecordBinding,own
   const keys=[...membersOf.keys()].map(k=>k+": T").join("; ");
   need(!locals.has(name)&&!v.imports.has(name),"imported diagnostic");
   v.imports.set(name,{owner:diag.owner,id:diag.name,spec,value:true});
-  v.ctx.provide(scope,"diagnostics","export function "+name+"<T>(fields: { "+keys+" }) {\n"+
+  v.diagnosticFunctions.push("export function "+name+"<T>(fields: { "+keys+" }) {\n"+
     indent("return { fields, message: "+JSON.stringify(text)+", primary: "+JSON.stringify(primary)+", labels: { "+labels.join(", ")+" } } as const;")+"\n}\n");
   return {fn,name,fieldsTS,specSpan,extra};
 }
@@ -124,6 +124,18 @@ export function spanEffect(ctx:Context,r:Row){
   ctx.v.inputs.requirements(b,extra);
   return cx+"."+fn.name+"("+name+"({ "+fieldsTS.join(", ")+" }));";
 }
+
+export function tags(ctx:Context,name:string,b:RecordBinding,keys:Iterable<string>){
+    const {v,locals}=ctx,{scope}=v.ctx;
+    const paths=imports(scope,name);
+    const path=paths[0],actual=path&&scope.find(path);
+    need(name===b.name&&paths.length===1&&path.at(-1)===name&&path[0]===b.owner.id.split("::")[0]&&
+      actual?.owner===b.owner&&actual.name===name,"tag identity");
+    const ts="export const "+name+" = { "+[...keys].map(key=>key+": "+JSON.stringify(key)).join(", ")+" } as const;\n";
+    need(!locals.has(name)&&!v.imports.has(name),"unique imported value");
+    const spec=v.ctx.provide(b.owner,b.name+".tags",ts,path.join("::"));
+    v.imports.set(name,{owner:b.owner,id:b.name,spec,value:true});
+  }
 
 export function guard(ctx:Context,row:Row,start:number,lines:Row){
   const {v,locals}=ctx,{scope}=v.ctx;
@@ -140,18 +152,6 @@ export function guard(ctx:Context,row:Row,start:number,lines:Row){
   need(root&&root.owner.local,"target enum");
   const alts=alternatives(root),payloads=new Map<string,string>();
   const spec=v.ctx.relative(scope,"diagnostics");
-  function use(name:string,b:RecordBinding,spec:string){
-    need(!locals.has(name)&&!v.imports.has(name),"unique imported value");
-    v.imports.set(name,{owner:b.owner,id:b.name,spec,value:true});
-  }
-  function tags(name:string,b:RecordBinding,keys:Iterable<string>){
-    const paths=imports(scope,name);
-    const path=paths[0],actual=path&&scope.find(path);
-    need(name===b.name&&paths.length===1&&path.at(-1)===name&&path[0]===b.owner.id.split("::")[0]&&
-      actual?.owner===b.owner&&actual.name===name,"tag identity");
-    const ts="export const "+name+" = { "+[...keys].map(key=>key+": "+JSON.stringify(key)).join(", ")+" } as const;\n";
-    use(name,b,v.ctx.provide(b.owner,b.name+".tags",ts,path.join("::")));
-  }
   const target="$target";
   let local="",data:RecordBinding|undefined,source="",chain="";
   for(const pattern of [row.slice(start+2,or),row.slice(or+1,eq)]){
@@ -185,7 +185,7 @@ export function guard(ctx:Context,row:Row,start:number,lines:Row){
     chain+=target+".tag === "+source+"."+ref.variant+" && "+JSON.stringify("v"+at)+" in "+target+" ? "+target+".v"+at+project+" : ";
   }
   need(data&&source,"missing binding");
-  tags(source,root,alts.keys());
+  tags(ctx,source,root,alts.keys());
   const pattern=shape(row.slice(next+1,last),"let @kind::@variant { @list, .. } = @id",{id:local});
   need(pattern,"enum record");
   const ref=scope.variant([pattern.kind,pattern.variant]);
@@ -196,7 +196,7 @@ export function guard(ctx:Context,row:Row,start:number,lines:Row){
   const when=shape(row.slice(last+1,open),"@list.iter().any(|@arg| @arg.@method().is_some())",{list:pattern.list});
   need(when&&entry?.kind==="struct"&&scope.prelude("Iterator")&&!locals.has(when.arg)&&!locals.has(pattern.list)&&!scope.find([pattern.list])&&
     local!==pattern.list&&local!==when.arg&&pattern.list!==when.arg,"iterator condition");
-  tags(pattern.kind,data,choices.keys());
+  tags(ctx,pattern.kind,data,choices.keys());
   const predicate=operation(scope,entry,when.method);
   need(!predicate.params.length&&shape(predicate.result,"Option<&@value>")&&entry.owner.prelude("Option")&&
     entry.owner.find([predicate.result[3]])?.kind==="struct","optional field");

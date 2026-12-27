@@ -1050,3 +1050,9 @@ export function matchTuple<const A extends readonly (readonly TupleKey[]|string)
   }
   throw Error("non-exhaustive tuple match");
 }
+
+export function matchesVariant(value:number|{tag:number;v0:unknown},pattern:{tag:number;v0:number}){
+  if(typeof value!=="object")return false;
+  const {tag,v0}=value;
+  return tag===pattern.tag&&v0===pattern.v0;
+}

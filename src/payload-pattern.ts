@@ -144,7 +144,7 @@ export function tuplePredicate(c:Calls,row:Row){
   if(args.length===2&&pattern[1]==="::"&&(pattern.length===3||pattern[3]==="|")){
     const value=c.expr(args[0]),b=value.type.binding;
     const table=b&&c.graph.factories.enums.tables.get(id(b));
-    if(!b||!table||table.mode!=="ordinal"||value.type.borrow)throw SyntaxError("expected an ordinal input");
+    if(!b||!table||!["ordinal","unit"].includes(table.mode)||value.type.borrow)throw SyntaxError("expected an ordinal input");
     const tests:string[]=[];
     for(let i=0;i<pattern.length;){
       const arm=resolveVariant(c,b,pattern,i),v=table.cases.get(arm.variant);
@@ -181,6 +181,20 @@ export function tuplePredicate(c:Calls,row:Row){
   return tupleCheck(c,c.expr(args[0]),pattern,false);
 }
 export function tupleCheck(c:Calls,value:{text:string;type:Type},pattern:Row,equality:boolean){
+  const b=value.type.binding,table=b&&c.graph.factories.enums.tables.get(id(b));
+  if(b&&!equality&&table?.mode==="ordinal"&&!value.type.borrow){
+    const {variant,text}=resolveVariant(c,b,pattern,0),v=table.cases.get(variant);
+    if(v?.tuple?.length!==1||pattern[3]!=="("||groupEnd(pattern,3)!==pattern.length)
+      throw SyntaxError("expected a single ordinal field");
+    const inner=valueType(b,v.tuple[0]).binding;
+    if(!inner||c.graph.factories.enums.tables.get(id(inner))?.mode!=="unit")
+      throw SyntaxError("expected an ordinal enum field");
+    const arm=resolveVariant(c,inner,pattern,4);
+    if(arm.end!==pattern.length-1||c.locals.has("matchesVariant")||c.functions.has("matchesVariant"))
+      throw SyntaxError("unexpected ordinal pattern");
+    c.graph.caller.compat.add("matchesVariant");
+    return {text:"matchesVariant("+value.text+", "+text+"("+arm.text+"))",type:ty("bool")};
+  }
   const arm=tupleArm(c,value,pattern,equality);
   return {text:"matchesTuple<"+arm.name+">("+value.text+", "+arm.text+")",type:ty("bool")};
 }

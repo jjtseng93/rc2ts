@@ -91,6 +91,17 @@ export function collectFactories(graph:ReceiverGraph){
       if(local&&id(local)===id(model.b)){
         graph.text(graph.base,ty(model.b.name,[],model.b));
         graph.base.forward.add(model.b.name);
+        // A constructor's field type is often imported alongside the
+        // product by the parent and reused by its private children.
+        for(const type of model.fields.values()){
+          const target=type.binding;
+          if(!target||target.owner!==model.b.owner||target.kind!=="enum")continue;
+          const item=graph.api.b.owner.find([target.name]);
+          if(item&&id(item)===id(target)){
+            graph.text(graph.base,type);
+            graph.base.forward.add(target.name);
+          }
+        }
       }
     }
   }

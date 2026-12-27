@@ -216,7 +216,7 @@ export class TraitProjections{
         if(arg.binding?.owner!==g.owner&&arg.binding)g.opaqueAliases.add(arg.name);
     }else{
       g.tagged=true;
-      ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,c.fields&&c.args.some(arg=>arg.name==="ThinVec")?"fields":"tag"))),
+      ts=["export const "+name+" = {",...values.map(c=>indent(taggedChoice(c,type,c.fields&&(c.args.length>1||c.args.some(arg=>arg.name==="ThinVec"))?"fields":"tag"))),
         "} as const;","export type "+name+" = Variant<typeof "+name+">;"].join("\n");
     }
     g.parts.set(name,{source,ts});

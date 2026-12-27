@@ -14,7 +14,7 @@ import {RecordSchema} from "./record-schema";
 import {definition} from "./record-projection";
 import {variants as fieldVariants} from "./record-fields";
 
-type Accessor={name:string;via:string;fields:Map<string,Type>};
+type Accessor={record:Type;name:string;via:string;fields:Map<string,Type>};
 export function contextAccessors(g:ReceiverGraph,bounds:Bound){
   const result=new Map<string,Accessor>();
   for(const bound of bounds.values())for(const {binding:b,args} of boundTraits(bound)){
@@ -94,7 +94,7 @@ export function contextAccessors(g:ReceiverGraph,bounds:Bound){
     const rows=defaults?ts.map((line,i)=>"    public "+line.trim().slice(0,-1)+" = "+initial[i]+";"):ts;
     p.add(inner,"pub struct "+inner.name+" { "+rs.join(" ")+" }",
       "export "+(defaults?"class ":"interface ")+inner.name+" {\n"+rows.join("\n")+"\n}");
-    result.set(id(b),{name:get.name,via,fields});
+    result.set(id(b),{record:resolve(s,get.result,new Map()),name:get.name,via,fields});
   }
   return result;
 }
@@ -107,9 +107,22 @@ export function contextValue(c:Calls,row:Row,expected?:Type){
         const item=binding&&c.graph.providers.get(id(binding));
         return item?.get.name===row[2]?[item]:[];
       });
-      if(candidates.length!==1)throw SyntaxError("unresolved context method "+row[2]);
+      const borrowed=boundTraits(bound).flatMap(({binding})=>{
+        const item=binding&&c.graph.accessors.get(id(binding));
+        return item?.name===row[2]?[item]:[];
+      });
+      if(candidates.length+borrowed.length!==1)throw SyntaxError("unresolved context method "+row[2]);
+      if(borrowed.length)return {type:borrowed[0].record,text:local.text+"."+row[2]+"()",provider:true};
       const item=candidates[0],type=resolve(item.trait.owner,item.get.result,new Map());
       return {type,text:local.text+"."+item.get.name+"()",place:local.place,provider:true};
+    }
+  }
+  if(row.length===3&&row[1]==="."){
+    const local=c.locals.get(row[0]);
+    if(local?.provider)for(const item of c.graph.accessors.values()){
+      if(!equal(item.record,local.type))continue;
+      const type=item.fields.get(row[2]);
+      if(type)return {type,text:local.text+"."+item.via+"."+row[2]};
     }
   }
   if(row.length===7&&row[1]==="."&&row[3]==="("&&row[4]===")"&&row[5]==="."){

@@ -79,6 +79,7 @@ export class Values{
   collection=false;
   optional=false;
   hooks=false;
+  readonly diagnosticFunctions:Row=[];
   readonly diagnostics=new Map<string,string>();
   constructor(readonly graph:TraitProjections,readonly ctx:RecordIndex,readonly compact=false,readonly crate=new CrateImports([])){
     this.inputs=new InputContracts(ctx);
@@ -422,6 +423,7 @@ export function traitValuesModule(tokens:Row,index:()=>RecordIndex,source:string
   if((values.optional||values.hooks)&&!group)throw SyntaxError("unresolved trait method imports");
   const ts=render(values,group?.lines??values.render(order),lines);
   graph.publish();
+  if(values.diagnosticFunctions.length)ctx.provide(ctx.scope,"diagnostics",values.diagnosticFunctions.join("\n"));
   if(!group&&module.uses.some(u=>u.glob)&&similarity(source,ts)<.6){
     const inferred=new Values(graph,ctx,true);
     const body=impls.flatMap(plan=>inferred.implementation(plan,module.values.get(plan.name)!));

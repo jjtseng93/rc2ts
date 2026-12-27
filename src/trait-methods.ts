@@ -176,7 +176,7 @@ export function expressionContext(v:Values,locals:Map<string,Type>,aliases:Map<s
       if(arg.type.name==="$inferred"&&!arg.type.binding&&op.args[i]?.binding)
         Object.assign(arg.type,op.args[i]);
     }
-    if(op.fn.receiver==="mut"&&base.type.borrow!=="mut"&&!(i>1&&!base.type.borrow)||op.fn.receiver==="value"&&!(i>1&&copied(base.type))||
+    if(op.fn.receiver==="mut"&&base.type.borrow!=="mut"&&!(i>1&&!base.type.borrow)||op.fn.receiver==="value"&&!((i>1||!base.type.borrow)&&copied(base.type))||
        op.args.some((t,i)=>!equal(t,inputs[i].type)&&!(t.name==="Option"&&!t.binding&&inputs[i].type.name==="$None")))
       throw SyntaxError("incompatible call to "+name);
     if(base.type.binding?.symbolType&&name==="as_str"&&!inputs.length&&op.fn.receiver==="shared"&&
@@ -226,6 +226,7 @@ export function traitMethod(v:Values,plan:Implementation,key:string,state?:State
   const output=result.args[0],target=unit?"":v.use(output.binding!,!element);
   const cells=new Set<string>();
   const ctx=expressionContext(v,locals,aliases,cells,state);
+  ctx.unit=unit;
   ctx.iterable=!!element;
   const {builtin,value}=ctx;
   function tail(row:Row):string{

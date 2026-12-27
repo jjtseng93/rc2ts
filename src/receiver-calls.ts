@@ -1,3 +1,5 @@
+import {compareWrapper,optionalCall} from "./receiver-chain";
+import {enumChoice} from "./receiver-local";
 import {optionalUse,assignOption} from "./receiver-optional";
 import {fresh,indexedPattern,everyEmpty} from "./receiver-indexed";
 // Resolve calls on input records without treating method names as global.
@@ -116,7 +118,7 @@ export class Calls{
       if(!satisfies(actual,required,vars))throw SyntaxError("unsatisfied bound "+required.name);
     }
     if([...slots.keys()].some(k=>!vars.has(k)))throw SyntaxError("undetermined generic argument");
-    const text=(receiver?receiver.text+".":"associated" in op&&op.associated?"Self.":"")+tsName(fn.name)+"("+codes.join(", ")+")";
+    const text=(receiver?receiver.text+".":"associated" in op&&op.associated?op.fn.receiver?"this.":"Self.":"")+tsName(fn.name)+"("+codes.join(", ")+")";
     return {text,type:subst(op.result,vars)};
   }
   access(row:Row):Value{
@@ -130,6 +132,10 @@ export class Calls{
       const seen=new Set<string>();
       for(;;){
         const b=t.binding,keyId=b&&id(b),input=keyId&&this.graph.inputs.shapes.get(keyId);
+        const fieldType=keyId&&this.graph.factories.models.get(keyId)?.fields.get(key);
+        if(!input&&fieldType&&!call&&this.copy(t)){
+          v={text:v.text+"."+key,type:fieldType};break;
+        }
         if(!input||!keyId||seen.has(keyId))throw SyntaxError("invalid receiver "+t.name);
         seen.add(keyId);
         const vars=bind(input.params,t.args);
@@ -166,9 +172,9 @@ export class Calls{
     if(!row.length)throw SyntaxError("missing receiver expression");
     const empty=everyEmpty(this,row)??optionalUse(this,row);
     if(empty)return empty;
-    if(row[0]==="match")return matchValue(this,row,expected);
+    if(row[0]==="match")return enumChoice(this,row,expected)??matchValue(this,row,expected);
     if(row[0]==="if")return conditional(this,row,expected);
-    if(row[0]==="matches"&&row[1]==="!")return tuplePredicate(this,row);
+    if(row[0]==="matches"&&row[1]==="!"&&row[2]==="("&&groupEnd(row,2)===row.length)return tuplePredicate(this,row);
     if(row[0]==="("&&groupEnd(row,0)===row.length){
       const x=this.expr(row.slice(1,-1),expected);
       return {...x,text:"("+x.text+")"};
@@ -184,6 +190,8 @@ export class Calls{
         const test=tupleCheck(this,a,choice,true);
         return operator==="=="?test:{...test,text:"!"+test.text};
       }
+      const comparison=compareWrapper(this,a,choice,operator);
+      if(comparison)return comparison;
       const b=this.expr(choice,a.type);
       const singleton=owner&&choice.length===3&&choice[1]==="::"&&info?.mode==="ordinal"&&
         unit&&!unit.fields&&!unit.tuple&&owner.owner.prelude("PartialEq")&&decl(owner).attrs.some(r=>r[0]==="derive"&&
@@ -220,7 +228,7 @@ export class Calls{
         if(text!==undefined)return {text,type:expected,exact:expected.name==="u64"};
       }
     }
-    const member=wordMethod(this,row)??vectorPush(this,row)??this.state?.member(row,this.plan)??scalarAccess(this,row)??contextValue(this,row,expected);
+    const member=optionalCall(this,row,expected)??wordMethod(this,row)??vectorPush(this,row)??this.state?.member(row,this.plan)??scalarAccess(this,row)??contextValue(this,row,expected);
     if(member)return member;
     if(row.length===1&&this.state?.constants.has(row[0]))return this.state.constants.get(row[0])!;
     if(row[0]==="&"){
@@ -229,9 +237,14 @@ export class Calls{
       if(!v.place||!v.member||!v.type.borrow||mut&&v.type.borrow!=="mut")throw SyntaxError("invalid receiver borrow");
       return {...v,member:false,type:{...v.type,borrow:mut?"mut":"shared"}};
     }
+    if(row[0]==="self"&&row[1]==="."&&row[3]==="("&&groupEnd(row,3)===row.length){
+      const target=this.functions.get("Self::"+row[2]);
+      if(!this.plan.fn.receiver||target?.fn.receiver!=="shared")throw SyntaxError("unknown instance helper");
+      return this.call(row.slice(4,-1),target);
+    }
     if(row[0]==="Self"&&row[1]==="::"&&row[3]==="("&&groupEnd(row,3)===row.length){
       const associated=this.functions.get("Self::"+row[2]);
-      if(!associated||!this.plan.fn.receiver&&!this.plan.associated)throw SyntaxError("unknown associated helper "+row[2]);
+      if(!associated||associated.fn.receiver||!this.plan.fn.receiver&&!this.plan.associated)throw SyntaxError("unknown associated helper "+row[2]);
       return this.call(row.slice(4,-1),associated);
     }
     if(row[0]==="u8"&&row[1]==="::"&&row[2]==="from"&&row[3]==="("&&groupEnd(row,3)===row.length){
@@ -345,7 +358,7 @@ export class Calls{
     this.locals.set(name,{text:name,type:inner});
     return {name,init:"const "+name+" = "+value.text+";",test:{text:name+" !== null",type:ty("bool")}};
   }
-  block(row:Row,docs:Map<number,Row>,offset=0,tail=offset===0&&this.plan.result.name!=="()"){
+  block(row:Row,docs:Map<number,Row>,offset=0,tail=offset===0&&this.plan.result.name!=="()",retain=false){
     const bound:string[]=[];
     const result:string[]=[];
     const emit=(i:number,end=i+1)=>{
@@ -390,6 +403,14 @@ export class Calls{
         tail=false;
         break;
       }else if(row[i]==="match"){
+        if(tail){
+          const value=enumChoice(this,row.slice(i),this.plan.result);
+          if(value){
+            emit(i,row.length);
+            result.push("return "+value.text+";");
+            tail=false;break;
+          }
+        }
         const arm=receiverMatch(this,row,i,docs,offset,tail);
         result.push(arm.text);
         i=arm.end;if(arm.returns)tail=false;
@@ -475,7 +496,7 @@ export class Calls{
           if(cell&&(!this.state||type.name!=="u64"||this.locals.has("MutU64")||name==="MutU64"))
             throw SyntaxError("unsupported local borrow "+name);
           const storage=cell?name:undefined;
-          this.locals.set(name,{text:cell?name+".v":name,type,mutable,storage,owned,place:value.provider?value.place:storage});
+          this.locals.set(name,{text:cell?name+".v":name,type,mutable,storage,owned,provider:value.provider,place:value.provider?value.place:storage});
           bound.push(name);
           const initializer=cell?this.state!.cell(type,value.text):value.text;
           result.push("let "+name+" = "+initializer+";");
@@ -503,7 +524,7 @@ export class Calls{
     }
     if(tail)throw SyntaxError("missing return value");
     emit(row.length);
-    for(const key of bound)this.locals.delete(key);
+    if(!retain)for(const key of bound)this.locals.delete(key);
     return "{\n"+result.map(indent).join("\n")+"\n}";
   }
 }

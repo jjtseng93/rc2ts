@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 667／2,277 檔通過，其中 666 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 670／2,277 檔通過，其中 669 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 667 份（29.29%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 617 份包含 `rustc_target` 428 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 23 份、`rustc_data_structures` 19 份、`rustc_lint` 15 份、`rustc_codegen_cranelift` 15 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_mir_transform` 6 份、`rustc_span` 5 份、`rustc_session` 4 份、`rustc_codegen_ssa` 4 份、`rustc_borrowck` 4 份、`rustc_feature` 4 份、`rustc_mir_dataflow` 4 份、`rustc_structures` 3 份、`rustc_ast` 3 份、`rustc_serialize` 3 份、`rustc_attr_ir` 3 份、`rustc_macros` 2 份、`rustc_interface` 1 份、`rustc_incremental` 1 份、`rustc_metadata` 1 份、`rustc_thread_pool` 1 份、`rustc_codegen_llvm` 1 份、`rustc_expand` 1 份、`rustc_hir` 1 份、`rustc_driver` 1 份、`rustc_mir_build` 1 份、`rustc_passes` 1 份、`rustc_next_trait_solver` 1 份、`rustc_error_codes` 1 份、`rustc_ast_lowering` 1 份、`rustc_driver_impl` 1 份、`rustc_windows_rc` 1 份、`rustc_builtin_macros` 1 份、`rustc_index` 1 份、`rustc` 1 份、`rustc_parse` 1 份、`rustc_pattern_analysis` 1 份、`rustc_ast_passes` 1 份、`rustc_lint_defs` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 670 份（29.42%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 620 份包含 `rustc_target` 429 份、`rustc_codegen_gcc` 33 份、`rustc_attr_parsing` 24 份、`rustc_data_structures` 19 份、`rustc_codegen_cranelift` 15 份、`rustc_lint` 15 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_mir_transform` 6 份、`rustc_mir_dataflow` 5 份、`rustc_span` 5 份、`rustc_codegen_ssa` 4 份、`rustc_feature` 4 份、`rustc_borrowck` 4 份、`rustc_session` 4 份、`rustc_structures` 3 份、`rustc_serialize` 3 份、`rustc_attr_ir` 3 份、`rustc_ast` 3 份、`rustc_macros` 2 份、`rustc_mir_build` 1 份、`rustc` 1 份、`rustc_expand` 1 份、`rustc_ast_lowering` 1 份、`rustc_index` 1 份、`rustc_codegen_llvm` 1 份、`rustc_next_trait_solver` 1 份、`rustc_builtin_macros` 1 份、`rustc_hir` 1 份、`rustc_metadata` 1 份、`rustc_driver` 1 份、`rustc_windows_rc` 1 份、`rustc_pattern_analysis` 1 份、`rustc_error_codes` 1 份、`rustc_interface` 1 份、`rustc_parse` 1 份、`rustc_lint_defs` 1 份、`rustc_ast_passes` 1 份、`rustc_driver_impl` 1 份、`rustc_passes` 1 份、`rustc_incremental` 1 份、`rustc_thread_pool` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4716,6 +4716,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 控制流計數、委派診斷、Cranelift 腳本與 PowerPC | 5 | 662 |
 | Unicode 詞法表、資料流走訪與 WebAssembly 呼叫慣例 | 3 | 665 |
 | 同一作用域的 include! 與 MIR 資料流游標 | 2 | 667 |
+| Option 提早結束、屬性搜尋、資料流結果與 ARM 呼叫慣例 | 3 | 670 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6743,3 +6744,11 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [GCC 指令對照](output/rustc_codegen_gcc/src/intrinsic/archs.ts) 原始 79.04%。巨集展開先確認 cfg 啟用的引入來源與同一作用域，保留舊對照函式的前置查詢。測試走過新舊表的 10,168 筆有效規則以及 52 筆停用規則。原始表內的註解不會變成可執行規則。舊表現在也保留回傳字串的靜態生命週期。這項進度未涵蓋整個 GCC 後端。
 - [MIR 資料流游標](output/rustc_mir_dataflow/src/framework/cursor.ts) 原始 60.28%。按原始方向比較 effect 和位置的先後，再決定要重設狀態或只套用中間的步驟。Effect 與 EffectIndex 投影 70.59%，Analysis 的預設方法 67.39%。相同名稱的 enum 和 namespace 合併會產生 2 個 computed-name，改以獨立索引函式保留方法名。相容層的 Ordering 以常數物件和聯集型別共用原始三個比較值。
 - 兩個 Linux 目標設定各 667／2,277 份通過，保留前批 665 份。另有 1,599 份待支援，7 份相似度不足，4 份 cfg 未啟用。建置失敗和 AOT causes 皆為 0。原生 Termux 和 PRoot 各通過 38 項測試、2,493 次斷言，PRoot 嚴格檢查 2,032 份檔案，11 個範例再次比對一致。
+
+### Option 提早結束、屬性搜尋、資料流結果與 ARM 呼叫慣例
+
+- [屬性剖析](output/rustc_attr_parsing/src/attributes/lint_helpers.ts) 原始 63.58%。`try` 內的 `?` 只結束當前區塊。固定長度的切片解構先確認長度，後續同名綁定保留作用域，`let Some((…)) … else` 走原本的錯誤路徑。辨識已驗證的 PartialEq 宣告後保留物件的 `eq` 呼叫。測試包含同名、來源偏移不同、巨集語境相同或不同的識別字，成功時仍回傳原始兩個值。
+- `find_attr!` 先解析來源規則與具名列舉。沿用巨集原本的迴圈、判別和提早跳出，忽略未解析的種類。單檔 AOT 是 0，實際呼叫端最初出現 10 個 causes。拆開外層與內層負載、區別單元和資料變體、對多欄位記錄使用 fields 後歸零。全改為 fields 曾使共用 Target 投影降至 59.56%，因此保留單一純量欄位原寫法。
+- [資料流結果](output/rustc_mir_dataflow/src/framework/results.ts) 61.67%。確認關聯型別和擁有資料的建構方法後，直接交給已翻譯的 ResultsCursor。
+- [ARM 呼叫慣例](output/rustc_target/src/callconv/arm.ts) 60.69%。保留區域列舉、借用接收者、Result 與 Option 鏈。TyAndLayout 的投影保留原本的 where 限制，60.16%，錯誤接收者會被嚴格檢查拒絕。尚未翻譯的配置查詢仍由輸入合約提供，沒有把方法簽章算成額外整檔。
+- Linux ARM64、x64 設定各 670／2,277，原有 667 份均保留且分數相同。1,596 份待支援，7 份相似度不足，4 份 cfg 未啟用。兩邊建置失敗和 AOT causes 都是 0。Termux 相關測試 72 項，PRoot 24 項，嚴格檢查 2,048 份，11 個範例 JIT 和 Native 輸出一致。

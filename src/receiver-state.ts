@@ -4,7 +4,7 @@ import {parts,type Row} from "./item-syntax";
 import {memberName,structure,typeName} from "./record-fields";
 import {typedIntegerText} from "./package-constants";
 import type {Declaration} from "./record-index";
-import type {FunctionPlan} from "./receiver-calls";
+import type {Calls,FunctionPlan} from "./receiver-calls";
 import type {ReceiverGraph} from "./receiver-contract";
 import {equal,resolve,ty,type Type} from "./receiver-types";
 import {groupEnd,tsName} from "./rust";
@@ -83,8 +83,7 @@ export class ReceiverState{
   cell(type:Type,text:string){
     return "new "+this.type({...type,borrow:"mut"})+"("+text+(this.checked||type.binding?"":", false")+")";
   }
-  initializer(plan:FunctionPlan){
-    const body=plan.fn.body!;
+  initializer(plan:FunctionPlan,body:Row=plan.fn.body!,caller?:Calls){
     if(!this.fields.size){
       if(body.join(" ")!=="Self")throw SyntaxError("expected unit constructor");
       return "";
@@ -105,6 +104,13 @@ export class ReceiverState{
       if(!field||values.has(key)||row.length!==1&&(row[1]!==":"||row.length!==3))throw SyntaxError("invalid field "+key);
       const source=row.at(-1)!,i=plan.fn.params.findIndex(p=>p.name===source);
       const value=i>=0?{type:plan.params[i],text:tsName(source)}:this.constants.get(source);
+      const local=caller?.locals.get(source);
+      if(local&&i<0){
+        if(row.length!==1||local.mutable||local.provider||!equal(local.type,field.type)||!caller!.copy(local.type))
+          throw SyntaxError("invalid local initializer "+source);
+        values.set(key,field.cell?this.cell(field.type,local.text):local.text);
+        continue;
+      }
       let text=value?.text;
       if(!value&&!field.type.binding)text=field.type.name==="bool"&&["true","false"].includes(source)?source:typedIntegerText(source,field.type.name);
       if(!text||value&&!equal(value.type,field.type))throw SyntaxError("invalid receiver initializer "+source);

@@ -68,6 +68,12 @@ export class InputContracts{
     if(this.additional.has(key))throw SyntaxError("conflicting conditional input");
     this.additional.set(key,fields);
   }
+  private unions=new Map<string,string>();
+  union(b:RecordBinding,fields:string){
+    this.item(b);
+    if(this.unions.has(id(b)))throw SyntaxError("conflicting input union");
+    this.unions.set(id(b),fields);
+  }
   private alternatives=new Map<string,ReadonlyMap<string,Type|undefined>>();
   variants(b:RecordBinding,types:ReadonlyMap<string,Type|undefined>){
     if(b.kind!=="enum"||!types.size)throw SyntaxError("expected input alternatives");
@@ -239,6 +245,11 @@ export class InputContracts{
     const lines:string[]=[...this.additional.get(id(b))??[]];
     const key=id(b),branches=this.alternatives.get(key);
     if(seen.has(key))throw SyntaxError("recursive input contract "+key);
+    const union=this.unions.get(key);
+    if(union){
+      if(branches||lines.length||item.fields.size||item.ops.size)throw SyntaxError("inconsistent enum contract "+key);
+      return " & ("+union+")";
+    }
     const actual=new Map<string,Type>();
     if(regions.length)for(const [i,p] of formals(b).params.entries())actual.set(region(p),regions[i]);
     const type=(t:Type):string=>{

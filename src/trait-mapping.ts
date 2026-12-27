@@ -142,6 +142,7 @@ export function mappingModule(input:Row,get:()=>RecordIndex){
   qualified.glob.factories.set(m.mapping.name,"export type "+m.mapping.name+"<T> = import("+JSON.stringify(mapping)+")."+
     m.mapping.name+"<T, "+m.context.name+">;");
   graph.publish();
+  if(qualified.diagnosticFunctions.length)ctx.provide(ctx.scope,"diagnostics",qualified.diagnosticFunctions.join("\n"));
   g.publish();
   exports.publish(qualified.glob.factories);
   return [...input.filter(t=>t.startsWith("//")),...exports.namespace(alias),"",body,""].join("\n");

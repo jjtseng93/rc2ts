@@ -7,11 +7,12 @@ import {mutableWord} from "./receiver-state";
 
 export function conditional(c:Calls,row:Row,expected?:Type){
   const open=row.indexOf("{"),next=groupEnd(row,open);
-  if(open<2||row[next]!=="else"||row[next+1]!=="{"||groupEnd(row,next+1)!==row.length)
+  const chained=row[next+1]==="if";
+  if(open<2||row[next]!=="else"||!chained&&(row[next+1]!=="{"||groupEnd(row,next+1)!==row.length))
     throw SyntaxError("expected two scalar branches");
   const predicate=c.expr(row.slice(1,open));
   c.match(predicate.type,ty("bool"));
-  const yes=row.slice(open+1,next-1),no=row.slice(next+2,-1);
+  const yes=row.slice(open+1,next-1),no=chained?row.slice(next+1):row.slice(next+2,-1);
   // An unsuffixed literal obtains its width from the opposite branch.
   // Type inference must not change runtime order or evaluate both values.
   const lastFirst=!expected&&(yes[0]==="if"||/^\d/.test(yes[0]));

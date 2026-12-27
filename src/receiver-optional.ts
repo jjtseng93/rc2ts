@@ -8,11 +8,12 @@ import {structure} from "./record-fields";
 
 // A transparent comparison is valid only for a derived single-field
 // scalar and the public getter which reads that exact field.
-function getter(c:Calls,t:Type){
+export function getter(c:Calls,t:Type,ordered=false){
+  const trait=ordered?"PartialOrd":"PartialEq";
   const b=t.binding;
-  if(!b||!c.copy(t)||b.kind!=="struct"||!b.owner.prelude("PartialEq"))return;
+  if(!b||!c.copy(t)||b.kind!=="struct"||!b.owner.prelude(trait))return;
   const d=decl(b),fields=structure(d);
-  if(!fields||fields.size!==1||!d.attrs.some(a=>a[0]==="derive"&&parts(a.slice(2,-1)).some(p=>p.join("")==="PartialEq")))return;
+  if(!fields||fields.size!==1||!d.attrs.some(a=>a[0]==="derive"&&parts(a.slice(2,-1)).some(p=>p.join("")===trait)))return;
   const [field]=fields.values();
   const name=field.type[0],ops=c.graph.inputs.shapes.get(id(b))?.ops;
   if(field.type.length!==1||!scalar(name)||!b.owner.primitive(name)||!ops)return;

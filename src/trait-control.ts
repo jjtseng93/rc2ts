@@ -1,3 +1,5 @@
+import {findAttribute} from "./trait-find";
+import {tryPair,unpackTryPair} from "./trait-try";
 import {emitRecord} from "./trait-emission";
 import {guard,spanEffect} from "./trait-guard";
 import {thinVector} from "./trait-constants";
@@ -58,7 +60,7 @@ function effect(r:Row,ctx:Context){
     // read of an already supplied Copy value without a call or indexing.
     return field.text+" ??= "+arg.text+";";
   }
-  if(ctx.unit&&r[1]==="."&&r[3]==="("&&r[5]==="{")return spanEffect(ctx,r);
+  if(r[1]==="."&&r[3]==="("&&r[5]==="{")return spanEffect(ctx,r);
   const x=ctx.value(r);
   if(!x.text.endsWith(")"))throw SyntaxError("expected operation");
   return x.text+";";
@@ -268,6 +270,9 @@ export function methodStatements(ctx:Context,body:Row,lines:Row,loop=false){
     if(raw[1]===":"&&raw[4]==="match"){
       optionDiscriminant(ctx,raw,lines);continue;
     }
+    if(raw[1]==="="&&raw[3]==="!"&&raw.includes("any")){findAttribute(ctx,raw,lines);continue;}
+    if(raw[1]==="="&&raw[2]==="try"){tryPair(ctx,raw,lines);continue;}
+    if(raw[0]==="Some"&&raw[1]==="("&&raw[2]==="("){unpackTryPair(ctx,raw,lines,loop);continue;}
     const unwrap=raw[0]==="Some"&&raw[1]==="(";
     const name=typeName(raw[unwrap?2:0]),id=locals.has(name)?"$"+name:name;
     if(raw[unwrap?4:1]!=="="||aliases.has(name))throw SyntaxError("unexpected method binding");

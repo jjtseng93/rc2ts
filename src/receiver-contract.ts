@@ -1,3 +1,4 @@
+import {externalResults,returnType,type ResultOps} from "./receiver-result";
 import {enumConversions} from "./receiver-conversion";
 import {fieldEnum,indexedCases} from "./receiver-field-enum";
 import type {contextAccessors} from "./payload-context";
@@ -136,6 +137,7 @@ export class Portion{
 }
 
 export class ReceiverGraph{
+  results:ResultOps=new Map();
   inputs=inputShapes();
   roots=new Map<string,RecordBinding>();
   constants=new Map<string,Set<string>>();
@@ -255,6 +257,7 @@ export class ReceiverGraph{
       return t.name+types(t.args.map(a=>this.text(part,a)));
     }
     return render(t,(b,name)=>{
+      if(part===this.caller&&b.owner===this.ctx.scope&&this.roots.has(id(b)))return name;
       if(!discriminant&&(this.fieldTags.has(id(b))||this.payloads?.tables.has(id(b))&&!this.payloads.inputs.has(id(b)))){
         if(part.scope!==b.owner)throw SyntaxError("unexpected external payload type "+name);
         return b.name+"Data";
@@ -279,7 +282,7 @@ export class ReceiverGraph{
     return this.api.b.owner.directory()&&this.ctx.scope.id.split("::").slice(0,-1).join("::")===this.api.b.owner.id;
   }
 
-  operation(p:Portion,op:Operation,self?:Input){
+  operation(p:Portion,op:Operation,self?:Input,variable?:string){
     const text=(t:Type)=>this.text(p,t);
     const {fn}=op;
     const named=fn.params.map((r,i)=>(r.name==="this"?"$this":tsName(r.name))+": "+text(op.params[i]));
@@ -292,13 +295,17 @@ export class ReceiverGraph{
         const key=region(r),bound=op.bounds.get(key);
         return key+(bound?" & "+text(traitInstance(bound,key,this.selfTypes)):"");
       });
-      named.unshift("this: "+self.b.name+types(args));
+      const requirement=variable&&op.bounds.get(variable);
+      if(variable&&requirement&&op.bounds.size===1){
+        named.unshift("this: this & where<"+variable+", "+text(traitInstance(requirement,variable,this.selfTypes))+">");
+      }else named.unshift("this: "+self.b.name+types(args));
     }
     const generics=op.into?[region(fn.generics[0])+" extends "+op.into.map(text).join(" | ")]:fn.generics.map(r=>{
       const name=region(r),bound=op.bounds.get(name);
       return name+(bound?" extends "+text(bound):"");
     });
-    const result=self&&fn.result.join("")==="Self"?"this":text(op.result);
+    const ext=self&&this.results.get(id(self.b)+"::"+fn.name);
+    const result=ext?returnType(this,p,ext):self&&fn.result.join("")==="Self"?"this":text(op.result);
     return memberName(fn.name)+types(generics)+"("+named.join(", ")+"): "+result+";";
   }
   projectBound(b:RecordBinding){
@@ -388,9 +395,13 @@ export class ReceiverGraph{
       lines.push(indent(access+key+": "+text(f.type)+members+";"));
     }
     rs.push("}");
+    const extra=externalResults(this,info);
+    if(extra)lines.unshift("type where<T, U> = { "+extra.field+": T & U };");
     for(const op of ops.values()){
       rs.push(op.fn.signature);
-      lines.push(indent(access+this.operation(p,op,info)));
+      const ext=this.results.get(id(info.b)+"::"+op.fn.name);
+      if(ext)rs.push(ext.access.fn.signature);
+      lines.push(indent(access+this.operation(p,op,info,extra?.variable)));
     }
     lines.push("}");
     p.add(b,[...methods,...rs].join("\n"),lines.join("\n"));

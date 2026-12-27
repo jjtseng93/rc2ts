@@ -3,6 +3,8 @@ export type { AddressSpace } from "type:rustc_abi::AddressSpace";
 export type { Align } from "type:rustc_abi::Align";
 export type { BackendLaneCount } from "type:rustc_abi::BackendLaneCount";
 export type { FieldIdx } from "type:rustc_abi::layout::FieldIdx";
+export type { Heterogeneous } from "type:rustc_abi::callconv::Heterogeneous";
+export type { HomogeneousAggregate } from "type:rustc_abi::callconv::HomogeneousAggregate";
 export type { Niche } from "type:rustc_abi::Niche";
 export type { Reg } from "type:rustc_abi::callconv::reg::Reg";
 export type { Scalar } from "type:rustc_abi::Scalar";

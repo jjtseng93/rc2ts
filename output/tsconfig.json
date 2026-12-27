@@ -497,6 +497,9 @@
       "rustc_attr_ir::lint::LintCheckKind": [
         "./rustc_attr_ir/src/lint.ts"
       ],
+      "rustc_attr_ir::ReprAttr": [
+        "./rustc_attr_ir/src/data_structures.ReprAttr.tags.ts"
+      ],
       "rustc_attr_ir::target::AstTarget": [
         "./rustc_attr_ir/src/target.AstTarget.tags.ts"
       ],
@@ -571,6 +574,9 @@
       ],
       "rustc_attr_parsing/attributes/instruction_set/@diagnostics": [
         "./rustc_attr_parsing/src/attributes/instruction_set.diagnostics.ts"
+      ],
+      "rustc_attr_parsing/attributes/lint_helpers/@diagnostics": [
+        "./rustc_attr_parsing/src/attributes/lint_helpers.diagnostics.ts"
       ],
       "rustc_attr_parsing/attributes/loop_match/@imports": [
         "./rustc_attr_parsing/src/attributes/loop_match.imports.ts"
@@ -1691,6 +1697,9 @@
       "rustc_mir_dataflow::debuginfo::debuginfo_locals": [
         "./rustc_mir_dataflow/src/debuginfo.ts"
       ],
+      "rustc_mir_dataflow::EntryStates": [
+        "./rustc_mir_dataflow/src/framework/results.ts"
+      ],
       "rustc_mir_dataflow::points": [
         "./rustc_mir_dataflow/src/points.ts"
       ],
@@ -1699,6 +1708,9 @@
       ],
       "rustc_mir_dataflow::points::PointIndex": [
         "./rustc_mir_dataflow/src/points.ts"
+      ],
+      "rustc_mir_dataflow::Results": [
+        "./rustc_mir_dataflow/src/framework/results.ts"
       ],
       "rustc_mir_dataflow::ResultsCursor": [
         "./rustc_mir_dataflow/src/framework/cursor.ts"
@@ -1709,6 +1721,9 @@
       "rustc_mir_dataflow/framework/@Effect": [
         "./rustc_mir_dataflow/src/framework/mod.Effect.ts"
       ],
+      "rustc_mir_dataflow/framework/cursor": [
+        "./rustc_mir_dataflow/src/framework/cursor.ts"
+      ],
       "rustc_mir_dataflow/framework/cursor/@analysis": [
         "./rustc_mir_dataflow/src/framework/cursor.analysis.ts"
       ],
@@ -1717,6 +1732,9 @@
       ],
       "rustc_mir_dataflow/framework/cursor/@imports": [
         "./rustc_mir_dataflow/src/framework/cursor.imports.ts"
+      ],
+      "rustc_mir_dataflow/framework/results/@imports": [
+        "./rustc_mir_dataflow/src/framework/results.imports.ts"
       ],
       "rustc_mir_dataflow/framework/visitor/@imports": [
         "./rustc_mir_dataflow/src/framework/visitor.imports.ts"
@@ -2087,6 +2105,12 @@
       "type:rustc_abi::BackendLaneCount": [
         "./rustc_abi/src/lib.types.d.ts"
       ],
+      "type:rustc_abi::callconv::Heterogeneous": [
+        "./rustc_abi/src/callconv.types.d.ts"
+      ],
+      "type:rustc_abi::callconv::HomogeneousAggregate": [
+        "./rustc_abi/src/callconv.types.d.ts"
+      ],
       "type:rustc_abi::callconv::reg::Reg": [
         "./rustc_abi/src/callconv/reg.types.d.ts"
       ],
@@ -2149,6 +2173,9 @@
       ],
       "type:rustc_ast::token::DocFragmentKind": [
         "./rustc_ast/src/token.types.d.ts"
+      ],
+      "type:rustc_attr_ir::attr::Attribute": [
+        "./rustc_attr_ir/src/attr.types.d.ts"
       ],
       "type:rustc_attr_ir::data_structures::CguFields": [
         "./rustc_attr_ir/src/data_structures.types.d.ts"
@@ -2245,6 +2272,9 @@
       ],
       "type:rustc_attr_parsing::attributes::instruction_set::@inputs": [
         "./rustc_attr_parsing/src/attributes/@instruction_set.d.ts"
+      ],
+      "type:rustc_attr_parsing::attributes::lint_helpers::@inputs": [
+        "./rustc_attr_parsing/src/attributes/@lint_helpers.d.ts"
       ],
       "type:rustc_attr_parsing::attributes::loop_match::@inputs": [
         "./rustc_attr_parsing/src/attributes/@loop_match.d.ts"
@@ -2966,6 +2996,9 @@
       "types/rustc_attr_ir": [
         "./@deps/compiler/types/rustc_attr_ir.exports.d.ts"
       ],
+      "types/rustc_attr_ir/attr": [
+        "./@deps/compiler/types/rustc_attr_ir/attr.exports.d.ts"
+      ],
       "types/rustc_attr_ir/data_structures": [
         "./@deps/compiler/types/rustc_attr_ir/data_structures.exports.d.ts"
       ],
@@ -3123,6 +3156,8 @@
       "rustc_feature::GatedCfg": "./rustc_feature/src/lib.ts",
       "rustc_feature::is_builtin_attr_name": "./rustc_feature/src/lib.ts",
       "rustc_middle::query::IntoQueryKey": "./rustc_middle/src/query/mod.ts",
+      "rustc_mir_dataflow::EntryStates": "./rustc_mir_dataflow/src/lib.ts",
+      "rustc_mir_dataflow::Results": "./rustc_mir_dataflow/src/lib.ts",
       "rustc_mir_dataflow::ResultsCursor": "./rustc_mir_dataflow/src/lib.ts",
       "rustc_mir_dataflow::visit_results": "./rustc_mir_dataflow/src/lib.ts",
       "rustc_public_bridge::context::AllocRangeHelpers": "./rustc_public_bridge/src/context/mod.ts",
@@ -3487,6 +3522,26 @@
         "type:rustc_span::symbol::Symbol",
         "type:rustc_target::spec::Target",
         "type:rustc_target::spec::tuple::TargetTuple"
+      ],
+      "./rustc_attr_parsing/src/attributes/lint_helpers.ts": [
+        "rustc_attr_parsing::context::FinalizeCheckContext",
+        "type:rustc_abi::Align",
+        "type:rustc_ast::ast::Path",
+        "type:rustc_attr_ir::attr::Attribute",
+        "type:rustc_attr_ir::stability::DefaultBodyStability",
+        "type:rustc_attr_ir::stability::PartialConstStability",
+        "type:rustc_attr_ir::stability::Stability",
+        "type:rustc_attr_parsing::attributes::@inputs",
+        "type:rustc_attr_parsing::attributes::lint_helpers::@inputs",
+        "type:rustc_attr_parsing::context::AcceptContext",
+        "type:rustc_attr_parsing::parser::ArgParser",
+        "type:rustc_attr_parsing::parser::MetaItemListParser",
+        "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+        "type:rustc_attr_parsing::parser::MetaItemParser",
+        "type:rustc_attr_parsing::template::@inputs",
+        "type:rustc_span::span_encoding::Span",
+        "type:rustc_span::symbol::Ident",
+        "type:rustc_span::symbol::Symbol"
       ],
       "./rustc_attr_parsing/src/attributes/loop_match.ts": [
         "rustc_attr_parsing::context::FinalizeCheckContext",
@@ -4411,6 +4466,18 @@
       "./rustc_target/src/callconv/amdgpu.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
+        "type:rustc_abi::layout::FieldIdx",
+        "type:rustc_abi::layout::VariantIdx",
+        "type:rustc_abi::wrapping_range::WrappingRange",
+        "type:rustc_hashes::Hash64"
+      ],
+      "./rustc_target/src/callconv/arm.ts": [
+        "type:rustc_abi::BackendLaneCount",
+        "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4419,6 +4486,8 @@
       "./rustc_target/src/callconv/avr.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4427,6 +4496,8 @@
       "./rustc_target/src/callconv/bpf.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4435,6 +4506,8 @@
       "./rustc_target/src/callconv/csky.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4443,6 +4516,8 @@
       "./rustc_target/src/callconv/hexagon.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4451,6 +4526,8 @@
       "./rustc_target/src/callconv/m68k.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4459,6 +4536,8 @@
       "./rustc_target/src/callconv/mips.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4467,6 +4546,8 @@
       "./rustc_target/src/callconv/msp430.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4475,6 +4556,8 @@
       "./rustc_target/src/callconv/nvptx64.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4483,6 +4566,8 @@
       "./rustc_target/src/callconv/powerpc.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4491,6 +4576,8 @@
       "./rustc_target/src/callconv/s390x.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4499,6 +4586,8 @@
       "./rustc_target/src/callconv/sparc.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4507,6 +4596,8 @@
       "./rustc_target/src/callconv/wasm.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4515,6 +4606,8 @@
       "./rustc_target/src/callconv/x86_win64.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -4523,6 +4616,8 @@
       "./rustc_target/src/callconv/xtensa.ts": [
         "type:rustc_abi::BackendLaneCount",
         "type:rustc_abi::Niche",
+        "type:rustc_abi::callconv::Heterogeneous",
+        "type:rustc_abi::callconv::HomogeneousAggregate",
         "type:rustc_abi::layout::FieldIdx",
         "type:rustc_abi::layout::VariantIdx",
         "type:rustc_abi::wrapping_range::WrappingRange",
@@ -5748,6 +5843,134 @@
           "source": "type:rustc_errors::DiagCtxtHandle",
           "name": "DiagCtxtHandle",
           "local": "DiagCtxtHandle"
+        }
+      ],
+      "./rustc_attr_parsing/src/attributes/lint_helpers.ts": [
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_span",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Align",
+          "name": "Align",
+          "local": "Align"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::DefaultBodyStability",
+          "name": "DefaultBodyStability",
+          "local": "DefaultBodyStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::PartialConstStability",
+          "name": "PartialConstStability",
+          "local": "PartialConstStability"
+        },
+        {
+          "module": "types/rustc_attr_ir/stability",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::stability::Stability",
+          "name": "Stability",
+          "local": "Stability"
+        },
+        {
+          "module": "types/rustc_ast",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::ast::Path",
+          "name": "Path",
+          "local": "Path"
+        },
+        {
+          "module": "types/rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "rustc_ast::attr::version::RustcVersion",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Symbol",
+          "name": "Symbol",
+          "local": "Symbol"
+        },
+        {
+          "module": "types/rustc_attr_parsing/context",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::context::AcceptContext",
+          "name": "AcceptContext",
+          "local": "AcceptContext"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::ArgParser",
+          "name": "ArgParser",
+          "local": "ArgParser"
+        },
+        {
+          "module": "types/rustc_span/symbol",
+          "pkg": "compiler",
+          "source": "type:rustc_span::symbol::Ident",
+          "name": "Ident",
+          "local": "Ident"
+        },
+        {
+          "module": "types/rustc_span/span_encoding",
+          "pkg": "compiler",
+          "source": "type:rustc_span::span_encoding::Span",
+          "name": "Span",
+          "local": "Span"
+        },
+        {
+          "module": "types/rustc_attr_ir/attr",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_ir::attr::Attribute",
+          "name": "Attribute",
+          "local": "Attribute"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemParser",
+          "name": "MetaItemParser",
+          "local": "MetaItemParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemOrLitParser",
+          "name": "MetaItemOrLitParser",
+          "local": "MetaItemOrLitParser"
+        },
+        {
+          "module": "types/rustc_attr_parsing/parser",
+          "pkg": "compiler",
+          "source": "type:rustc_attr_parsing::parser::MetaItemListParser",
+          "name": "MetaItemListParser",
+          "local": "MetaItemListParser"
         }
       ],
       "./rustc_attr_parsing/src/attributes/loop_match.ts": [
@@ -10177,6 +10400,78 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::FieldIdx",
+          "name": "FieldIdx",
+          "local": "FieldIdx"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::Niche",
+          "name": "Niche",
+          "local": "Niche"
+        },
+        {
+          "module": "types/rustc_hashes",
+          "pkg": "compiler",
+          "source": "type:rustc_hashes::Hash64",
+          "name": "Hash64",
+          "local": "Hash64"
+        }
+      ],
+      "./rustc_target/src/callconv/arm.ts": [
+        {
+          "module": "types/rustc_abi/layout",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::layout::VariantIdx",
+          "name": "VariantIdx",
+          "local": "VariantIdx"
+        },
+        {
+          "module": "types/rustc_abi/wrapping_range",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::wrapping_range::WrappingRange",
+          "name": "WrappingRange",
+          "local": "WrappingRange"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::BackendLaneCount",
+          "name": "BackendLaneCount",
+          "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -10219,6 +10514,20 @@
           "source": "type:rustc_abi::BackendLaneCount",
           "name": "BackendLaneCount",
           "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
         },
         {
           "module": "types/rustc_abi/layout",
@@ -10265,6 +10574,20 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -10307,6 +10630,20 @@
           "source": "type:rustc_abi::BackendLaneCount",
           "name": "BackendLaneCount",
           "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
         },
         {
           "module": "types/rustc_abi/layout",
@@ -10353,6 +10690,20 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -10395,6 +10746,20 @@
           "source": "type:rustc_abi::BackendLaneCount",
           "name": "BackendLaneCount",
           "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
         },
         {
           "module": "types/rustc_abi/layout",
@@ -10441,6 +10806,20 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -10483,6 +10862,20 @@
           "source": "type:rustc_abi::BackendLaneCount",
           "name": "BackendLaneCount",
           "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
         },
         {
           "module": "types/rustc_abi/layout",
@@ -10529,6 +10922,20 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -10571,6 +10978,20 @@
           "source": "type:rustc_abi::BackendLaneCount",
           "name": "BackendLaneCount",
           "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
         },
         {
           "module": "types/rustc_abi/layout",
@@ -10617,6 +11038,20 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -10659,6 +11094,20 @@
           "source": "type:rustc_abi::BackendLaneCount",
           "name": "BackendLaneCount",
           "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
         },
         {
           "module": "types/rustc_abi/layout",
@@ -10705,6 +11154,20 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -10749,6 +11212,20 @@
           "local": "BackendLaneCount"
         },
         {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
+        },
+        {
           "module": "types/rustc_abi/layout",
           "pkg": "compiler",
           "source": "type:rustc_abi::layout::FieldIdx",
@@ -10791,6 +11268,20 @@
           "source": "type:rustc_abi::BackendLaneCount",
           "name": "BackendLaneCount",
           "local": "BackendLaneCount"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::HomogeneousAggregate",
+          "name": "HomogeneousAggregate",
+          "local": "HomogeneousAggregate"
+        },
+        {
+          "module": "types/rustc_abi",
+          "pkg": "compiler",
+          "source": "type:rustc_abi::callconv::Heterogeneous",
+          "name": "Heterogeneous",
+          "local": "Heterogeneous"
         },
         {
           "module": "types/rustc_abi/layout",
@@ -10969,6 +11460,9 @@
         "enum:rustc_span::hygiene::Transparency"
       ],
       "./rustc_attr_parsing/src/attributes/instruction_set.ts": [
+        "enum:rustc_span::hygiene::Transparency"
+      ],
+      "./rustc_attr_parsing/src/attributes/lint_helpers.ts": [
         "enum:rustc_span::hygiene::Transparency"
       ],
       "./rustc_attr_parsing/src/attributes/loop_match.ts": [
@@ -11226,6 +11720,17 @@
         "rustc_attr_parsing/attributes/instruction_set/@diagnostics",
         "rustc_attr_parsing::AttributeTemplate",
         "rustc_attr_parsing::attributes::SingleAttributeParser",
+        "rustc_attr_parsing::target_checking::AllowedTargets"
+      ],
+      "./rustc_attr_parsing/src/attributes/lint_helpers.ts": [
+        "rustc_ast::visit::AssocCtxt",
+        "rustc_attr_ir/target",
+        "rustc_attr_ir::AttributeKind",
+        "rustc_attr_ir::ReprAttr",
+        "rustc_attr_ir::target::Target",
+        "rustc_attr_parsing/attributes/lint_helpers/@diagnostics",
+        "rustc_attr_parsing::AttributeTemplate",
+        "rustc_attr_parsing::attributes::@traits",
         "rustc_attr_parsing::target_checking::AllowedTargets"
       ],
       "./rustc_attr_parsing/src/attributes/loop_match.ts": [
@@ -11541,6 +12046,9 @@
         "rustc_mir_dataflow/framework/cursor/@graph",
         "rustc_mir_dataflow/framework/cursor/@imports"
       ],
+      "./rustc_mir_dataflow/src/framework/results.ts": [
+        "rustc_mir_dataflow/framework/results/@imports"
+      ],
       "./rustc_mir_dataflow/src/framework/visitor.ts": [
         "rustc_middle/mir/@traversal",
         "rustc_middle/mir/traversal/@api",
@@ -11731,6 +12239,14 @@
         "@/rustc_abi/canon_abi",
         "@/rustc_abi/layout/ty",
         "@/rustc_target/callconv"
+      ],
+      "./rustc_target/src/callconv/arm.ts": [
+        "@/rustc_abi",
+        "@/rustc_abi/Reg",
+        "@/rustc_abi/canon_abi",
+        "@/rustc_abi/layout/ty",
+        "@/rustc_target/callconv",
+        "@/rustc_target/spec"
       ],
       "./rustc_target/src/callconv/avr.ts": [
         "@/rustc_abi",
@@ -13858,6 +14374,7 @@
       "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.ts",
       "./rustc_attr_parsing/src/attributes/dummy.ts",
       "./rustc_attr_parsing/src/attributes/instruction_set.ts",
+      "./rustc_attr_parsing/src/attributes/lint_helpers.ts",
       "./rustc_attr_parsing/src/attributes/loop_match.ts",
       "./rustc_attr_parsing/src/attributes/must_not_suspend.ts",
       "./rustc_attr_parsing/src/attributes/must_use.ts",
@@ -13969,6 +14486,7 @@
       "./rustc_target/src/asm/x86.ts",
       "./rustc_target/src/asm/xtensa.ts",
       "./rustc_target/src/callconv/amdgpu.ts",
+      "./rustc_target/src/callconv/arm.ts",
       "./rustc_target/src/callconv/avr.ts",
       "./rustc_target/src/callconv/bpf.ts",
       "./rustc_target/src/callconv/csky.ts",
@@ -14465,6 +14983,7 @@
       "./rustc_attr_parsing/src/attributes/diagnostic/do_not_recommend.ts",
       "./rustc_attr_parsing/src/attributes/dummy.ts",
       "./rustc_attr_parsing/src/attributes/instruction_set.ts",
+      "./rustc_attr_parsing/src/attributes/lint_helpers.ts",
       "./rustc_attr_parsing/src/attributes/loop_match.ts",
       "./rustc_attr_parsing/src/attributes/must_not_suspend.ts",
       "./rustc_attr_parsing/src/attributes/must_use.ts",
@@ -14500,6 +15019,7 @@
       "./rustc_mir_build/src/builder/expr/category.ts",
       "./rustc_mir_dataflow/src/debuginfo.ts",
       "./rustc_mir_dataflow/src/framework/cursor.ts",
+      "./rustc_mir_dataflow/src/framework/results.ts",
       "./rustc_mir_dataflow/src/framework/visitor.ts",
       "./rustc_mir_dataflow/src/points.ts",
       "./rustc_mir_transform/src/coverage/counters/node_flow.ts",

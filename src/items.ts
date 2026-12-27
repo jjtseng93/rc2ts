@@ -24,6 +24,7 @@ import {payloadMatches} from "./payload-matches";
 import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
+import {analysisRecord} from "./analysis-record";
 import {analysisCursor} from "./analysis-cursor";
 import {analysisVisitor} from "./analysis-visitor";
 import {filterVisitor} from "./filter-visitors";
@@ -291,6 +292,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(indexVisitor)return indexVisitor;
     const selected=selectingVisitor(tokens,resolveUse.recordIndex);
     if(selected)return selected;
+    const record=analysisRecord(tokens,resolveUse.recordIndex);
+    if(record)return record;
     const cursor=analysisCursor(tokens,resolveUse.recordIndex);
     if(cursor)return cursor;
     const analysis=analysisVisitor(tokens,resolveUse.recordIndex);

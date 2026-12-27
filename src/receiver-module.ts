@@ -1,3 +1,5 @@
+import {optionalChain} from "./receiver-chain";
+import {localUnit} from "./receiver-local";
 // Generic trait implementations on records. Keep the class, factory,
 // helper functions, receiver calls and branch order of the source.
 import {attributeComment,metadataAttribute} from "./item-attributes";
@@ -18,7 +20,7 @@ type Pair={unit:Located;impl:Located};
 
 function parse(input:Row){
   const directives:Directives={uses:[],modules:[]},fns:(Located&{after:boolean})[]=[],header:Row=[];
-  const pairs:Pair[]=[];
+  const pairs:Pair[]=[],enums:Located[]=[];
   let unit:Located|undefined,impl:Located|undefined,inherent:Located|undefined;
   const tokens:Row=[],comments=new Map<number,Row>();
   for(const t of input){
@@ -27,7 +29,7 @@ function parse(input:Row){
   }
   for(let i=0;i<tokens.length;){
     const attrs=attributes(tokens,i),k=visibility(tokens,attrs.end).end;
-    if(!attrs.attrs.every(a=>metadataAttribute(a)))return;
+    if(!attrs.attrs.every(a=>metadataAttribute(a)||tokens[k]==="enum"&&a[0]==="derive"))return;
     const end=itemEnd(tokens,k);
     if(end<=k)return;
     const d=declaration(tokens.slice(i,end)),docs=new Map<number,Row>();
@@ -36,7 +38,8 @@ function parse(input:Row){
     if(tokens[k]==="use"&&i===k&&!fns.length&&!unit&&!impl){
       if(readDirective(tokens,i,directives)!==end)return;
       for(const values of docs.values())header.push(...values);
-    }else if(tokens[k]==="fn"||tokens[k]==="const"&&tokens[k+2]===":")fns.push({d,docs,after:!!impl});
+    }else if(tokens[k]==="enum"&&!unit&&!impl&&!fns.length)enums.push({d,docs});
+    else if(tokens[k]==="fn"||tokens[k]==="const"&&tokens[k+2]===":")fns.push({d,docs,after:!!impl});
     else if(tokens[k]==="struct"&&[";","{"].includes(tokens[k+2])){
       if(unit){
         if(!impl||inherent||fns.some(f=>f.after))return;
@@ -53,7 +56,7 @@ function parse(input:Row){
   }
   if(!unit||!impl||pairs.length&&inherent||!directives.uses.length||directives.uses.some(v=>v.glob||v.vis||v.extern||v.selfImport))return;
   if(tokens.includes("BigInt"))throw SyntaxError("shadowed BigInt binding");
-  return {pairs:[...pairs,{unit,impl}],inherent,fns,header,footer:comments.get(tokens.length)??[],uses:directives.uses};
+  return {enums,pairs:[...pairs,{unit,impl}],inherent,fns,header,footer:comments.get(tokens.length)??[],uses:directives.uses};
 }
 type Module=NonNullable<ReturnType<typeof parse>>;
 
@@ -95,6 +98,7 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
   if(classes.size!==impls.length||impls.some(v=>v.api.b.owner!==api.b.owner||v.api.b.name!==api.b.name))
     throw SyntaxError("unexpected receiver implementations");
   const graph=new ReceiverGraph(ctx,api),functions=new Map<string,FunctionPlan>();
+  const local=p.enums.flatMap(({d,docs})=>[...[...docs.values()].flat(),...localUnit(graph,d),""]);
   const state=new ReceiverState(graph,impls[0].unit.d,new Set(api.methods.keys()),checked);
   graph.accessors=contextAccessors(graph,implBounds);
   const text=(t:Type)=>state.type(t);
@@ -130,11 +134,11 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     end=d.start+3;
     for(const item of members(d.row,d.start+2)){
       const fn=method(item);
-      if(!fn?.body||item.vis||fn.receiver||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
+      if(!fn?.body||item.vis||fn.receiver&&fn.receiver!=="shared"||fn.generics.some(r=>r[0]!=="'"&&r.length!==1)||
          functions.has("Self::"+fn.name)||api.methods.has(fn.name))throw SyntaxError("unsupported associated helper");
       const vars=bind(fn.generics),bounds=constraints(scope,fn.predicates,vars,true);
       const plan={...signature(scope,fn,vars),vars,bounds,associated:true};
-      if(plan.result.name!=="()")throw SyntaxError("expected an associated statement helper");
+      if(fn.receiver?plan.result.name!=="bool"||fn.generics.length||state.fields.has(fn.name):plan.result.name!=="()")throw SyntaxError("expected an associated statement helper");
       functions.set("Self::"+fn.name,plan);
       associated.push({plan,...located(docs,end,fn)});
       end+=item.row.length;
@@ -150,11 +154,11 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     }
     const calls=new Calls(graph,plan,functions);
     calls.state=receiver;
-    return calls.block(fn.body!,docs);
+    return optionalChain(calls,fn.body!,docs)??calls.block(fn.body!,docs);
   };
   // Resolve every helper first, including forward references. Emit a
   // free function on the same side of the implementation as in Rust.
-  const lines:Row=[],after:Row=[];
+  const lines:Row=local,after:Row=[];
   for(const {entry,plan,constant} of fns){
     if(!plan){
       (entry.after?after:lines).push(...[...entry.docs.values()].flat(),constant!,"");
@@ -176,10 +180,11 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
       for(const [k,v] of state.constants)receiver.constants.set(k,v);
     }
     for(const values of item.unit.docs.values())lines.push(...values);
-    if(p.inherent){
+    if(p.inherent&&associated.some(v=>!v.plan.fn.receiver)){
       for(const [k,values] of p.inherent.docs)if(k<p.inherent.d.start+3)lines.push(...values);
       lines.push("const Self = {");
       for(const {plan,before,inside} of associated){
+        if(plan.fn.receiver)continue;
         const head=memberName(plan.fn.name)+genericText(plan.fn.generics,plan.bounds,text,graph.selfTypes);
         lines.push(...before.map(indent),indent(head+"("+argumentsText(plan,text)+") "+body(plan,inside)+","));
       }
@@ -192,6 +197,10 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
     lines.push((unit.d.vis?"export ":"")+"class "+name+generics+" extends "+implemented+" {");
     const ctor=receiver.constructorText();
     if(ctor)lines.push(indent(ctor),"");
+    for(const {plan,before,inside} of associated)if(plan.fn.receiver){
+      const method="private "+memberName(plan.fn.name)+"("+argumentsText(plan,text)+"): "+text(plan.result);
+      lines.push(...before.map(indent),indent(method+" "+body(plan,inside)),"");
+    }
     let offset=bounds.end+1;
     const local=new Map(vars);
     local.set("Self",ty("Self"));
@@ -215,7 +224,20 @@ function translate(p:Module,ctx:RecordIndex,checked:boolean){
       }else{
         if(inside.size||fn.params.some(p=>tsName(p.name)===name||receiver.constants.has(p.name)))
           throw SyntaxError("expected unit constructor");
-        lines.push(...before.map(indent),indent("static "+key+generics+"("+args+") {\n    return new "+name+types(names)+"("+receiver.initializer(plan)+");\n}"),"");
+        const init:Row=[];
+        let source=fn.body,caller:Calls|undefined;
+        if(source[0]==="let"){
+          const split=source.lastIndexOf(";")+1;
+          if(!split||![name,"Self"].includes(source[split])||source[split+1]!=="{")
+            throw SyntaxError("expected a final receiver constructor");
+          caller=new Calls(graph,plan,functions);
+          caller.state=receiver;
+          const block=caller.block(source.slice(0,split),inside,0,false,true);
+          init.push(block.slice(2,-2));
+          source=["Self",...source.slice(split+1)];
+        }
+        init.push("    return new "+name+types(names)+"("+receiver.initializer(plan,source,caller)+");");
+        lines.push(...before.map(indent),indent("static "+key+generics+"("+args+") {\n"+init.join("\n")+"\n}"),"");
       }
       methods.add(fn.name);
     }

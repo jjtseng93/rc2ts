@@ -9,6 +9,7 @@ import {similarity} from "../src/similarity";
 import {auditProbe,buildProbe} from "./native-audit";
 
 const caller=`
+import {Results} from "./rustc_mir_dataflow/src/framework/results";
 import {ResultsCursor} from "./rustc_mir_dataflow/src/framework/cursor";
 import {Analysis,mir,Effect,at_index,type BasicBlock,type EffectIndex,type Location} from "./rustc_mir_dataflow/src/framework/cursor.imports";
 import {Indexed,IndexedRows,Iterator,newtype_index} from "@rc2ts/collections";
@@ -49,8 +50,8 @@ const entry_states=Indexed.from_fn_n<BasicBlock,State>(i=>new State("b"+i),3);
 const target={block:b(0),statement_index:1};
 function demo(forward:boolean){
  const analysis=new Test(new Sequence(forward));
- const results={analysis,entry_states};
- const cursor=forward?ResultsCursor.new_owning(body,results):ResultsCursor.new_borrowing(body,results);
+ const results=new Results<number,Test>(); results.analysis=analysis; results.entry_states=entry_states;
+ const cursor=forward?results.into_results_cursor(body):ResultsCursor.new_borrowing(body,results);
  if(cursor.body()!==body||cursor.analysis()!==analysis)throw Error("identity");
  cursor.seek_to_block_start(b(0));
  console.log(cursor.get().log);
@@ -112,10 +113,19 @@ test("borrowed and owned cursors seek, rewind, apply both effects and reject unr
         expect(()=>translate(altered,target,r)).toThrow();
       }
       await Bun.write(target,ts);
-      await index.writePaths(new Map([[file,ts]]));
+      const results=join(compiler,"rustc_mir_dataflow/src/framework/results.rs");
+      const resultOut=index.target(results),rs=await Bun.file(results).text();
+      const resolveResult=index.resolver(results,resultOut,dep=>dep===file?ts:undefined,true);
+      const resultTs=translate(rs,resultOut,resolveResult);
+      expect(similarity(rs,resultTs)).toBeGreaterThanOrEqual(.60);
+      expect(translate(rs.replace("into_results_cursor","consume"),resultOut,resolveResult)).toContain("public consume<");
+      expect(()=>translate(rs.replace("new_owning","unknown"),resultOut,resolveResult)).toThrow();
+      expect(()=>translate(rs.replace("new_owning","new_borrowing"),resultOut,resolveResult)).toThrow();
+      await Bun.write(resultOut,resultTs);
+      await index.writePaths(new Map([[file,ts],[results,resultTs]]));
       const cfg=join(out,"tsconfig.json"),entry=join(out,"caller.ts");
       await Bun.write(entry,caller);
-      for(const path of [target,...["imports","graph","analysis"].map(name=>target.replace(/\.ts$/,"."+name+".ts")),
+      for(const path of [resultOut,resultOut.replace(/\.ts$/,".imports.ts"),target,...["imports","graph","analysis"].map(name=>target.replace(/\.ts$/,"."+name+".ts")),
           join(out,"rustc_mir_dataflow/src/framework/mod.Effect.ts")]){
         const {causes,log}=auditProbe(dir,path,cfg);
         expect(causes,log).toBe(0);
