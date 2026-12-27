@@ -63,7 +63,7 @@ export function translate(source: string, target = "main.ts", resolveUse?: Resol
     const configured=configuredItems(itemComments(tokens),resolveUse.cfg??hostCfg());
     if(!configured.inactive){
       const host=cEntry(configured.tokens,resolveUse);
-      if(host)return new SourceProgram(host.g,dispatch,true,host).run();
+      if(host)return new SourceProgram(host.g,dispatch,true,host).run(source);
     }
   }
   if(resolveUse?.binaryRoot&&resolveUse.recordIndex&&tokens.includes("main")&&

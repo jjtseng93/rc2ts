@@ -1,3 +1,5 @@
+import {literalLint} from "./lint-literal";
+import {borrowLint} from "./lint-borrow";
 import {closureLint} from "./lint-closure";
 import {blockLint} from "./lint-block";
 // A lint declaration, a unit pass and its visitor method form one item
@@ -10,7 +12,7 @@ import {MethodSyntax} from "./method-syntax";
 import {indent} from "./record-code";
 import {typeName} from "./record-fields";
 import {shape} from "./record-repetitions";
-import type {Row} from "./item-syntax";
+import {parts,type Row} from "./item-syntax";
 import type {RecordIndex,RecordScope} from "./record-index";
 import {readDirective,type Directives,type ResolveUse} from "./use";
 import {importRules,expandImports} from "./macro-imports";
@@ -55,7 +57,7 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   while(tokens[i]==="use")i=readDirective(tokens,i,d);
   const locals=new Set<string>();
   for(const u of d.uses){
-    requireMatch(!u.vis&&!u.glob&&!u.extern&&!u.selfImport&&!locals.has(u.local),"import");
+    requireMatch(!u.vis&&!u.glob&&!u.extern&&!locals.has(u.local),"import");
     const b=scope.find(u.path),local=scope.find([u.local]);
     if(u.local==="_"){requireMatch(b?.kind==="trait","unnamed trait");continue;}
     requireMatch(local&&(b?b.owner===local.owner&&b.name===local.name&&b.kind===local.kind:local.kind==="mod"&&local.owner.id===u.path.join("::")),u.local);
@@ -71,17 +73,27 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
     requireMatch(row,id);
     return {owner:macro.owner,row};
   }
-  const {owner,row:declaration}=invoke("{");
-  const pub=declaration[0]==="pub",row=pub?declaration.slice(1):declaration,origin=row[4];
-  requireMatch(origin?.startsWith("$crate:")&&row[0]==="static"&&row[2]===":"&&
-    row[3]==="&"&&row[5]==="::"&&row[7]==="="&&row[8]==="{"&&
-    groupEnd(row,8)===row.length-1&&row.at(-1)===";","static");
-  const key=typeName(row[1]),record=typeName(row[6]),b=scope.find([origin,record]);
-  requireMatch(b?.kind==="struct"&&b.name===record&&b.owner===owner,"provider");
+  function lintDeclaration(){
+    const {owner,row:declaration}=invoke("{");
+    const pub=declaration[0]==="pub",row=pub?declaration.slice(1):declaration,origin=row[4];
+    requireMatch(origin?.startsWith("$crate:")&&row[0]==="static"&&row[2]===":"&&
+      row[3]==="&"&&row[5]==="::"&&row[7]==="="&&row[8]==="{"&&
+      groupEnd(row,8)===row.length-1&&row.at(-1)===";","static");
+    const key=typeName(row[1]),record=typeName(row[6]),b=scope.find([origin,record]);
+    requireMatch(record==="Lint"&&b?.kind==="struct"&&b.name===record&&b.owner===owner,"provider");
+    return {owner,record,key,row,origin,pub,docs:notes.splice(0)};
+  }
+  const first=lintDeclaration(),{owner,record,origin}=first;
   const table=new StaticProvider(index,owner,record,compat,new Map()),native=new Set<string>();
-  const def=new Initializer(table,key,native).render(row.slice(9,-2),origin,pub);
-  requireMatch(record==="Lint"&&table.used.has("Level")&&[...native].every(id=>id==="Some"),"simple static");
-  const docs=notes.splice(0);
+  function initialize(item:ReturnType<typeof lintDeclaration>){
+    requireMatch(item.owner===owner&&item.origin===origin,"shared lint provider");
+    const def=new Initializer(table,item.key,native).render(item.row.slice(9,-2),origin,item.pub);
+    return {key:item.key,def,docs:item.docs};
+  }
+  const statics=[initialize(first)];
+  while(c.rest()[2]==="{")statics.push(initialize(lintDeclaration()));
+  const [{key,def,docs}]=statics,declared=new Set(statics.map(s=>s.key));
+  requireMatch(declared.size===statics.length&&table.used.has("Level")&&[...native].every(id=>id==="Some"),"simple static");
   const pass=invoke("(");
   c.need(";");
   const p=new MethodSyntax(pass.row);
@@ -91,15 +103,22 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   const inner=p.take();
   p.need("!");
   const args=p.group("(");
+  // The vector is ordered by the pass invocation, independently of the
+  // declaration order. Reject unknown globals and compound expressions.
+  const keys=parts(args.slice(3,-1)).map(r=>{
+    requireMatch(r.length===1&&declared.delete(r[0]),"static reference");
+    return r[0];
+  });
+  requireMatch(!declared.size,"unused lint declaration");
   p.need(";");p.done();
   requireMatch(pass.owner===owner&&scope.macro([origin,inner])?.owner===owner&&
     ["Clone","Copy","stringify"].every(id=>scope.prelude(id)&&!scope.macro([id]))&&
-    shape(args,"@name => [@key]",{name,key})&&scope.prelude("vec")&&!scope.macro(["vec"]),"nested rule");
+    shape(args,"@name => ["+keys.join(",")+"]",{name})&&scope.prelude("vec")&&!scope.macro(["vec"]),"nested rule");
   const impl=owner.expand([inner],args);
   requireMatch(impl&&shape(impl,`impl crate::LintPass for @name {
     fn name(&self) -> &'static str { stringify!(@name) }
-    fn get_lints(&self) -> crate::LintVec { vec![@key] }
-  } impl @name { #[allow(unused)] pub fn lint_vec() -> crate::LintVec { vec![@key] } }`,{name,key})&&
+    fn get_lints(&self) -> crate::LintVec { vec![${keys.join(",")}] }
+  } impl @name { #[allow(unused)] pub fn lint_vec() -> crate::LintVec { vec![${keys.join(",")}] } }`,{name,key})&&
     has(owner.source().tokens,"pub type LintVec = Vec<&'static Lint>;")&&
     has(owner.source().tokens,"pub trait LintPass { fn name(&self)-> &'static str; fn get_lints(&self)->LintVec; }"),inner);
   const functions=helpers(c);
@@ -119,25 +138,37 @@ function render(tokens:Row,index:RecordIndex,compat:string,resolve?:ResolveUse){
   if(rooted)header.splice(ix,2);
   const explicit=shape(header,early?"&mut self,@cx:&@context<'_>,@arg:&@expr":"&mut self,@cx:&@context<'@lt>,@arg:&'@lt @module::@expr<'@lt>",{lt:lifetime});
   const params=explicit??(!early&&(shape(header,"&mut self,@cx:&@context<'_>,@arg:&@module::@expr<'_>")??
-    shape(header,"&mut self,@cx:&@context<'@lt>,@arg:&@expr<'_>",{lt:lifetime})));
+    shape(header,"&mut self,@cx:&@context<'@lt>,@arg:&@expr<'_>",{lt:lifetime})??
+    shape(header,"&mut self,@cx:&@context<'@lt>,@arg:&'@lt @expr<'@lt>",{lt:lifetime})));
   requireMatch(params,"callback parameters");
   traitMethod(binding.owner,fn,owner,params.expr,early);
   const ctx=scope.find(rooted?["crate",params.context]:[params.context]);
   const statement=!early&&params.expr==="Stmt"&&!params.module;
-  requireMatch(early||statement||params.module,"input path");
+  const expression=!early&&params.expr==="Expr"&&!params.module;
+  requireMatch(early||statement||expression||params.module,"input path");
+  requireMatch(expression||!d.uses.some(u=>u.selfImport),"module self import");
   requireMatch(!after.length||(statement||early)&&!qualified&&!rooted,"postfix helper");
-  const input=scope.find(early||statement?[params.expr]:[params.module,params.expr]);
+  const input=scope.find(early||statement||expression?[params.expr]:[params.module,params.expr]);
   requireMatch(input?.kind==="struct"&&input.name===params.expr&&
     input.owner===binding.owner.find([early?"rustc_ast":"rustc_hir",params.expr])?.owner&&ctx?.name===(early?"EarlyContext":"LateContext")&&
     ctx.owner===binding.owner.find([ctx.name])?.owner,"method types");
   const node=!early&&params.expr==="Expr";
   requireMatch(!functions.length||node&&!qualified&&!rooted,"local helpers");
-  if(!node||functions.length){
+  if(!node||functions.length||expression){
     const imports=d.uses.map(u=>scope.find(u.path));
     requireMatch(imports.some(b=>b?.kind==="trait"&&b.name==="LintContext"&&b.owner===ctx.owner),"context trait");
     const cg=ctx.owner.source().tokens;
     requireMatch(has(cg,early?"impl LintContext for EarlyContext<'_> {":"impl<'tcx> LintContext for LateContext<'tcx> {")&&
       has(cg,"fn emit_span_lint<S: Into<MultiSpan>>(&self, lint: &'static Lint, span: S, decorator: impl for<'a> Diagnostic<'a>,)"),"span emission");
+  }
+  requireMatch(keys.length===1||expression,"shared lint visitor");
+  if(expression){
+    requireMatch(!rooted&&!qualified&&!functions.length&&!after.length&&table.used.size===2&&!native.size&&!table.freezes,"expression callback");
+    const body=method.group("{");method.done();c.done();
+    if(statics.length>1)return literalLint(index,compat,input.owner,owner,ctx.owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params,docs,notes,def,body},d.uses,statics,keys);
+    return borrowLint(index,compat,input.owner,owner,ctx.owner,()=>table.publish("pass",false).spec,
+      {key,name,fn,trait,params,docs,notes,def,body},d.uses);
   }
   if(c.peek()==="#"){
     requireMatch(resolve&&node&&!qualified&&!rooted&&!after.length&&!functions.length&&table.used.size===2&&!native.size&&!table.freezes,"local diagnostics");

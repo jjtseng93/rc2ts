@@ -45,6 +45,7 @@ import {catalogModule} from "./record-catalog-module";
 import {textFunctions} from "./scalar-text";
 import {sequenceFunctions} from "./sequence-functions";
 import {lineFunctions} from "./line-module";
+import {optionRecords} from "./option-record";
 import {testModule} from "./test-module";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
@@ -218,6 +219,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(sequences)return sequences;
     const lines=lineFunctions(tokens,resolveUse);
     if(lines)return lines;
+    const options=optionRecords(tokens,resolveUse);
+    if(options)return options;
     const text=textFunctions(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(text)return text;
   }

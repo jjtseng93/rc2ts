@@ -1,0 +1,46 @@
+// A structured fatal diagnostic can be inspected and cancelled by the
+// caller before anything reaches its output stream.
+export class Diag{
+  readonly helps:string[]=[];
+  private live=true;
+  constructor(readonly message:string){}
+  help(message:string){
+    if(!this.live)throw Error("cancelled diagnostic");
+    this.helps.push(message);
+    return this;
+  }
+  cancel(){
+    if(!this.live)throw Error("cancelled diagnostic");
+    this.live=false;
+  }
+}
+export class EarlyDiagCtxt{
+  early_fatal(message:string):never { throw SyntaxError(message); }
+  early_struct_fatal(message:string){return new Diag(message);}
+}
+// The session uses a local subset of options. Explicit namespace support
+// on a parsed option does not enable unstable switches in the CLI.
+export class UnstableOptions {
+  constructor(readonly namespaced_crates=false){}
+  readonly parse_crate_root_only=false;
+  readonly unstable_options=false;
+  readonly crate_attr:string[]=[];
+  readonly ub_checks:boolean|null=null;
+  readonly contract_checks:boolean|null=null;
+}
+
+export function is_ascii_alphabetic(ch:string){
+  const x=ch.charCodeAt(0)|32;
+  return x>=97&&x<=122;
+}
+export function is_ascii_alphanumeric(ch:string){
+  const x=ch.charCodeAt(0);
+  return x>=48&&x<=57||is_ascii_alphabetic(ch);
+}
+
+// Avoid structuredClone on a diagnostic, which would discard its methods
+// on the error path. Keep the message when an Err reaches unwrap.
+export function unwrap_diag<T>(result:import("./compat").Result<T,Diag>){
+  if(result.ok)return result.value;
+  throw Error("called Result::unwrap() on an Err value: "+result.error.message);
+}

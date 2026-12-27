@@ -13,8 +13,8 @@ import {groupEnd,rustTokens} from "./rust";
 import {checkSimilarity} from "./similarity";
 import {readDirective,type Directives,type ResolveUse} from "./use";
 
-type Vars=Map<string,{id:string;optional:boolean}>;
-type Pair={code:string;optional:boolean[]};
+export type SplitLocals=Map<string,{id:string;optional:boolean}>;
+export type SplitPair={code:string;optional:boolean[]};
 type Fields=Map<string,boolean>;
 const reserved=new Set(["Some","None","Option","str","assert","match","quoted","console","Bun"]);
 function check(x:unknown):asserts x{
@@ -24,17 +24,17 @@ function name(id:string){
   check(typeName(id)===id&&!reserved.has(id));
   return id;
 }
-function get(vars:Vars,id:string){
+function get(vars:SplitLocals,id:string){
   const x=vars.get(id);check(x);return x;
 }
-function variable(vars:Vars,id:string,optional:boolean){
+function variable(vars:SplitLocals,id:string,optional:boolean){
   const old=vars.get(id),next=old?"$"+old.id:name(id);
   vars.set(id,{id:next,optional});
   return next;
 }
 
-function result(tokens:Row,vars:Vars):Pair{
-  if(tokens[0]==="match")return branch(tokens,vars);
+function result(tokens:Row,vars:SplitLocals):SplitPair{
+  if(tokens[0]==="match")return splitBranch(tokens,vars);
   const c=new MethodSyntax(tokens),values=parts(c.group("("));
   c.done();check(values.length===2);
   const optional:boolean[]=[];
@@ -50,7 +50,7 @@ function result(tokens:Row,vars:Vars):Pair{
   return {code:"["+output.join(", ")+"]",optional};
 }
 
-function branch(row:Row,vars:Vars):Pair{
+export function splitBranch(row:Row,vars:SplitLocals,render?:typeof result):SplitPair{
   const c=new MethodSyntax(row);
   c.need("match");
   const x=get(vars,ident(c));
@@ -61,26 +61,37 @@ function branch(row:Row,vars:Vars):Pair{
     source="str.split_once("+x.id+", "+separator+")";
   }
   const tags=new Set<string>(),lines:Row=[];
+  const choices=new Map<string,string>();
   let optional:boolean[]|undefined;
   for(const arm of parts(c.group("{"),true)){
     const a=new MethodSyntax(arm),tag=a.take(),locals=new Map(vars);
     check(!tags.has(tag));tags.add(tag);
-    let args="()";
+    let args="()",bind="";
     if(tag==="Some"){
       a.need("(");
       const bindings=x.optional?[ident(a)]:parts(a.group("(")).map(p=>{check(p.length===1);return p[0];});
       a.need(")");
       check(bindings.length===(x.optional?1:2)&&new Set(bindings).size===bindings.length);
       for(const id of bindings)locals.set(name(id),{id,optional:false});
+      bind=x.optional?bindings[0]:"["+bindings.join(", ")+"]";
       args=x.optional?bindings[0]:"(["+bindings.join(", ")+"])";
     }else check(tag==="None");
     a.need("=>");
-    const value=result(a.rest(),locals);
+    const value=(render??result)(a.rest(),locals);
     if(optional)check(value.optional.every((v,i)=>v===optional![i]));
     optional=value.optional;
-    lines.push(tag+": "+args+" => "+value.code+",");
+    if(render){
+      const code=value.code.startsWith("{")?value.code:"return "+value.code+" as const;";
+      choices.set(tag,bind?"{\n"+indent("const "+bind+" = $pair;\n"+code)+"\n}":code);
+    }else lines.push(tag+": "+args+" => "+value.code+",");
   }
   c.done();check(optional&&tags.size===2);
+  // Keep a guarded, owned match local to the caller. The two arm closures
+  // would otherwise share an indirect dispatch site across multiple calls.
+  if(render){
+    lines.push("const $pair = "+source+";","if ($pair === None) "+choices.get("None"),choices.get("Some")!);
+    return {code:"(() => {\n"+indent(lines.join("\n"))+"\n})()",optional};
+  }
   return {code:"match("+source+", {\n"+indent(lines.join("\n"))+"\n})",optional};
 }
 
@@ -109,7 +120,7 @@ export function functionComments(scope:RecordScope,fn:Row){
 function splitFunction(scope:RecordScope,fn:Row,record:string,fields:Fields){
   const start=fn.indexOf("{"),h=shape(fn.slice(0,start),"fn @id(@arg:&str)->@record<'_>",{record});
   check(h&&groupEnd(fn,start)===fn.length&&h.id!==h.arg);
-  const {docs,notes}=functionComments(scope,fn),lines:Row=[],vars:Vars=new Map();
+  const {docs,notes}=functionComments(scope,fn),lines:Row=[],vars:SplitLocals=new Map();
   const arg=variable(vars,h.arg,false);
   for(let i=start+1;i<fn.length-1;){
     if(notes.has(i)){lines.push(...notes.get(i)!);notes.delete(i);}
@@ -119,7 +130,7 @@ function splitFunction(scope:RecordScope,fn:Row,record:string,fields:Fields){
       if(target==="("){
         const close=groupEnd(fn,i+1),pair=parts(fn.slice(i+2,close-1));
         check(fn[close]==="="&&pair.length===2&&pair[0][0]!==pair[1][0]&&pair.every(v=>v.length===1));
-        const expr=branch(fn.slice(close+1,end),vars);
+        const expr=splitBranch(fn.slice(close+1,end),vars);
         const keys=pair.map((p,j)=>variable(vars,p[0],expr.optional[j]));
         lines.push("const ["+keys.join(", ")+"] = "+expr.code+";");
       }else{

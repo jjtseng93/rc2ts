@@ -1617,3 +1617,7 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 ### 連結圖、註解與屬性回呼
 
 執行 `bun test ./tests/{trait-*,records-attributes,line,sequence,linked-module,lint-closure,lint-early,lint-block}.test.ts --timeout 300000`。分別測試有同層實作者、只有父模組泛型包裝、兩種證據都缺少的情況。前兩者應產生相同投影，第三種必須拒絕。PRoot 同時進行兩組整樹稽核時，若測試超過個別計時限制，待負載下降後單獨重跑該檔。
+
+### C 入口、環境與錯誤位元組
+
+執行 `bun test ./tests/{environment-value,option-parser,lint-borrow,lint-literal,lint-early,lint-block,lint-closure,std-utf8,entry-abi,records-c,host-word*,host-count*,host-std}.test.ts --timeout 300000`。在 Linux 可以先用 `ulimit -c 0`，避免測試預期的中止訊號留下記憶體傾印。C 入口要比較訊號、結束碼和標準輸出，另測同名的不同函式庫及缺少宣告的情況。UTF-8 要以位元組位置核對有效前綴與非法序列長度。

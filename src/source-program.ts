@@ -949,7 +949,7 @@ export class SourceProgram extends SourceItems{
     s.vars.set(name,local);
     return (item.mutable?"let ":"const ")+name+": "+ty+" = "+value+";";
   }
-  run(){
+  run(source?:string){
     let firstFunction:number|undefined;
     const globals=this.items.filter(item=>item.kind==="static");
     if(this.referenceCalls&&globals.length)for(const item of [...globals,...this.functions.values()])
@@ -988,14 +988,15 @@ export class SourceProgram extends SourceItems{
     }
     if(this.layouts.size)this.outputs.splice(firstFunction??0,0,this.memoryTable());
     const aliases=this.host?.imports(this.numbers)??Array.from(this.numbers,k=>"type "+k+" = number;").join("\n");
-    return [
-      aliases,
+    const lines=[
       this.runtime.readers.size?argumentPrelude:"",
       this.stringAPI?strPrelude:"",
       this.printing?printPrelude:"",
       this.layouts.size?memPrelude:"",
-      ...this.outputs,
-      this.entry?(this.host?.start()??"main();"):""
-    ].filter(Boolean).join("\n\n")+"\n";
+      ...this.outputs
+    ];
+    const start=this.entry?(this.host?.start()??"main();"):"";
+    const code=[aliases,...lines,start].filter(Boolean).join("\n\n")+"\n";
+    return this.host&&this.entry&&source?this.host.register(source,this.numbers,lines,code):code;
   }
 }

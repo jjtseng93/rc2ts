@@ -74,3 +74,9 @@ export const libc={
 // A C entry without libc calls only needs the start function.
 export const start=libc.start;
 export {ctlz,cttz,black_box,type BitCount} from "./host-counts";
+
+// Only C entry points validated by the translator can use this adapter.
+export function extern(abi:"C",main:(argc:number,argv:readonly Buffer[])=>number){
+  if(abi!=="C")throw TypeError("unsupported ABI");
+  libc.start(main);
+}

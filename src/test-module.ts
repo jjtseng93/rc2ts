@@ -24,6 +24,8 @@ import {splitRecordTests} from "./split-record";
 import {argumentTests} from "./argument-tests";
 import {sequenceTests} from "./sequence-tests";
 import {lineTests} from "./line-tests";
+import {optionTests} from "./option-tests";
+import {environmentTests} from "./environment-tests";
 
 type Assertion={name:string;binding?:string;args:Row[];comments:Row};
 export type Suite={name:string;comments:Row;checks:Assertion[];footer:Row};
@@ -205,6 +207,10 @@ export function testModule(tokens:Row,resolver:ResolveUse,compat:string){
   if(sequence)return sequence;
   const lineSuite=lineTests(tokens,resolver,compat);
   if(lineSuite)return lineSuite;
+  const options=optionTests(tokens,resolver);
+  if(options)return options;
+  const environment=environmentTests(tokens,resolver);
+  if(environment)return environment;
   const splits=splitRecordTests(tokens,resolver);
   if(splits)return splits;
   if(tokens.includes("macro_rules")){

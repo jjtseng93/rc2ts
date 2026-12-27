@@ -7,7 +7,9 @@ export {simd_transmute,simd_minimum_number_nsz,simd_maximum_number_nsz,assert_la
 export {bytes,ByteSlice,compare_bytes} from "./host-bytes";
 export {gen,type Iterator} from "./host-gen";
 export {Ops,type Ty,type Self} from "./host-trait-ops";
-export {option_env,panic,assert,Vec,Some,None,unwrapOption,type Option,type bool} from "./compat";
+export {option_env,panic,assert,Vec,Some,None,unwrapOption,Option,type bool} from "./compat";
+export {unwrap_diag,Diag,EarlyDiagCtxt,UnstableOptions,is_ascii_alphabetic,is_ascii_alphanumeric} from "./host-diagnostics";
+export {Chars} from "./compat";
 export {Struct} from "./compat";
 export type IntoIterator<T>=Iterable<T>;
 export type AsRef<T extends OsStr>=ReturnType<T["to_owned"]>;
@@ -19,6 +21,7 @@ export class OsStr {
 }
 export type str=string;
 export type static_str=import("./compat").str<"static">;
+export {VarError} from "./host-exec";
 export type String=string;
 export type Path=string;
 export type PathBuf=string;

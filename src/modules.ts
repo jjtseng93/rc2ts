@@ -10021,7 +10021,7 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       paths.set(name,path);
     }
     for (const [file,ts] of outputs) {
-      if (ts.includes(' from "'+cRuntimeSpecifier+'";')) cRuntimeUsers.add(disk(file));
+      if (dependencyPaths.imports(file,cRuntimeSpecifier)||ts.includes(' from "'+cRuntimeSpecifier+'";')) cRuntimeUsers.add(disk(file));
       if (dependencyPaths.imports(file,flowSpecifier)||ts.includes(' from "'+flowSpecifier+'";'))
         flowUsers.add(disk(file));
       if (dependencyPaths.imports(file,radixSpecifier)||ts.includes(' from "'+radixSpecifier+'";'))

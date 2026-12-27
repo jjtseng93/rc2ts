@@ -2,18 +2,8 @@ import {parse_opt_bool} from "../output/rustc_session/src/options.partial";
 import {OutputType} from "../output/rustc_session/src/output.partial";
 export {OutputType};
 
-export class EarlyDiagCtxt {
-  early_fatal(message:string):never { throw SyntaxError(message); }
-}
-
-// Stable CLI subset. Unsupported -Z switches are rejected by the option parser.
-export class UnstableOptions {
-  readonly parse_crate_root_only=false;
-  readonly unstable_options=false;
-  readonly crate_attr:string[]=[];
-  readonly ub_checks:boolean|null=null;
-  readonly contract_checks:boolean|null=null;
-}
+import {EarlyDiagCtxt,UnstableOptions} from "./host-diagnostics";
+export {EarlyDiagCtxt,UnstableOptions};
 
 class Positions {
   private last=-1;

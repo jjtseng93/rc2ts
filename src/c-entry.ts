@@ -1,8 +1,9 @@
 import {CountIntrinsics} from "./host-word-control";
 import {attributeComment,metadataAttribute} from "./item-attributes";
 import {functionHeader,parameter,parts,type Row} from "./item-syntax";
-import {attributes,type RecordBinding,type RecordScope} from "./record-index";
+import {attributes,type RecordBinding,type RecordIndex,type RecordScope} from "./record-index";
 import {groupEnd,identifierToken,itemEnd,tsName} from "./rust";
+import {similarity} from "./similarity";
 import {Groups} from "./source-groups";
 import {decodeRustString} from "./unescape";
 import {typedIntegerText} from "./package-constants";
@@ -58,6 +59,31 @@ export function checkFormat(text:string,arity:number){
   if(argumentsFor(text)!==arity)throw SyntaxError("incorrect printf argument count");
 }
 
+// A private, unreferenced C main can be registered as a named function
+// expression. In an extern-crate + glob pair the crate itself is the
+// import path. Only expose host namespaces actually supplied by that crate.
+function entryCrate(ctx:RecordIndex,uses:Directives["uses"],compat:string){
+  const [root,glob]=uses;
+  if(uses.length!==2||!root.extern||root.path.length!==2||root.path[0]!==""||
+    root.path[1]!==root.local||!glob.glob||glob.path.length!==1||glob.path[0]!==root.local)return;
+  const {scope}=ctx,mod=scope.find(root.path);
+  if(mod?.kind!=="mod"||!mod.owner.local||mod.owner===scope||mod.owner.id!==root.local||
+     scope.find(glob.path)?.owner!==mod.owner)return;
+  const provides=(name:string)=>{
+    const b=scope.find([name]);
+    return b?.kind==="mod"&&b.name===name&&b.owner===mod.owner;
+  };
+  const ffi=(name:string)=>cFunction(scope.find([...glob.path,"libc",name]))===name;
+  const libc=provides("libc")&&(ffi("exit")||ffi("printf"));
+  const intrinsics=provides("intrinsics")&&abortIntrinsic(scope.find([...glob.path,"intrinsics","abort_immediate"]));
+  if(!libc&&!intrinsics)return;
+  const names=["extern",...(libc?["libc"]:[]),...(intrinsics?["intrinsics"]:[]),"b","index","cast","match","u8",
+    "type $const","type $mut","type u16","type u32","type u64","type u128","type usize",
+    "type i8","type i16","type i32","type i64","type i128","type isize","type str"];
+  const ts="export { "+names.join(", ")+" } from "+JSON.stringify(compat)+";\n";
+  return {libc,intrinsics,name:root.local,register:()=>ctx.provide(mod.owner,"c",ts,root.local)};
+}
+
 export class CEntry {
   private bytes=false;
   private cast=false;
@@ -69,7 +95,8 @@ export class CEntry {
   private readonly types=new Set<string>(["u8"]);
   readonly wide=new Set<string>();
   constructor(readonly g:Groups,private scope:RecordScope,private compat:string,
-              private identifiers:ReadonlySet<string>,readonly counts:CountIntrinsics){}
+              private identifiers:ReadonlySet<string>,readonly counts:CountIntrinsics,
+              private crate?:ReturnType<typeof entryCrate>){}
   private local(name:string){
     const taken=name!=="match"&&this.identifiers.has(name)||this.identifiers.has("r#"+name);
     return taken?"$"+name:name;
@@ -168,9 +195,9 @@ export class CEntry {
     const ptr=value+" as $const<"+pointee+"> as $const<i8>";
     return id+".printf("+[ptr,...values.map(render)].join(", ")+")";
   }
-  imports(numbers:ReadonlySet<string>){
+  imports(numbers:ReadonlySet<string>,crate?:string){
     const entry=this.module?this.binding("libc",this.module):this.binding("start");
-    const names=[entry,...this.counts.imports()];
+    const names=crate?[this.binding("extern"),...(this.module?[entry]:[])]:[entry,...this.counts.imports()];
     const intrinsic=this.intrinsicModule;
     if(intrinsic&&intrinsic===this.module)throw SyntaxError("conflicting host modules");
     if(intrinsic)names.push(this.binding("intrinsics",intrinsic));
@@ -187,7 +214,20 @@ export class CEntry {
     }
     for(const name of this.wide)if(!this.scope.primitive(name))throw SyntaxError("shadowed type "+name);
     names.push("$const",...this.types,...this.wide);
-    return "import { "+names.join(", ")+" } from "+JSON.stringify(this.compat)+";"+this.counts.exports();
+    return "import { "+names.join(", ")+" } from "+JSON.stringify(crate??this.compat)+";"+this.counts.exports();
+  }
+  register(source:string,numbers:ReadonlySet<string>,lines:string[],ordinary:string){
+    const crate=this.crate,entry=lines.at(-1);
+    if(!crate||!entry?.startsWith("export function main(")||this.counts.counters.size||
+        this.counts.imports().length||this.module&&(!crate.libc||this.module!=="libc")||
+        this.intrinsicModule&&(!crate.intrinsics||this.intrinsicModule!=="intrinsics")||
+        similarity(source,ordinary)>=.6)return ordinary;
+    const signature=entry.slice("export ".length);
+    const wrapper=this.local("extern")+'("C", '+signature+');';
+    const code=[this.imports(numbers,crate.name),...lines.slice(0,-1),wrapper].filter(Boolean).join("\n\n")+"\n";
+    if(similarity(source,code)<.6)return ordinary;
+    crate.register();
+    return code;
   }
   start(){return (this.module?this.module+".start":this.local("start"))+"(main);";}
 }
@@ -196,9 +236,9 @@ export class CEntry {
 // readers still own the Rust body and every helper in the compilation unit.
 export function cEntry(tokens:Row,resolve:ResolveUse){
   if(!resolve.binaryRoot||!resolve.recordIndex||!resolve.cRuntimePath||!tokens.includes("no_main"))return;
-  const scope=resolve.recordIndex().scope,counts=new CountIntrinsics(scope);
+  const ctx=resolve.recordIndex(),scope=ctx.scope,counts=new CountIntrinsics(scope);
   const items:Row=[],directives:Directives={uses:[],modules:[]};
-  let noMain=false,entry=false;
+  let noMain=false,entry=false,privateMain=false;
   for(let i=0;i<tokens.length;){
     if(tokens[i].startsWith("//")){items.push(tokens[i++]);continue;}
     if(tokens[i]==="#"&&tokens[i+1]==="!"&&tokens[i+2]==="["){
@@ -234,6 +274,7 @@ export function cEntry(tokens:Row,resolve:ResolveUse){
         if(tokens.slice(f.body,groupEnd(tokens,f.body)).includes(argv.name))
           throw SyntaxError("unsupported argv pointer access");
         entry=true;
+        privateMain=!access.scope;
       }else{
         // Other C definitions are ordinary exported TS functions. Only
         // accept direct calls with scalar values, never a native link.
@@ -257,5 +298,8 @@ export function cEntry(tokens:Row,resolve:ResolveUse){
   }
   const g=new Groups("");
   g.regroup(items);
-  return new CEntry(g,scope,resolve.cRuntimePath,new Set(items),counts);
+  // A public or referenced symbol must stay accessible to the other items.
+  const crate=privateMain&&tokens.filter(t=>t==="main"||t==="r#main").length===1
+    ?entryCrate(ctx,directives.uses,resolve.cRuntimePath):undefined;
+  return new CEntry(g,scope,resolve.cRuntimePath,new Set(items),counts,crate);
 }

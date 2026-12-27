@@ -22,7 +22,7 @@ function variants(env:LineEnv,id:string,row:Row){
 }
 
 export function lineProgram(tokens:Row,ctx:RecordIndex,scope:RecordScope,compat:string){
-  const p=recordItems(tokens,true,false,true);
+  const p=recordItems(tokens,true,false,{plainStruct:true});
   ensure(p&&["bool","str","usize","char"].every(id=>scope.primitive(id))&&
     ["Vec","String","Some","None","Option","ToString","Clone","Copy","PartialEq","Debug"].every(id=>scope.prelude(id)));
   const env:LineEnv={imports:new Set(),fn:new Map(),enums:new Map()};

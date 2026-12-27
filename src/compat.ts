@@ -338,6 +338,7 @@ export function u16(value:number):u16 {
 export type Box<T> = T;
 export const Box = { new<T>(value:T):Box<T> { return value; } };
 export type Any = unknown;
+export function then_lazy<T extends {}>(test:bool,fn:()=>T):Option<T>{return test?fn():None;}
 export function then_some<T extends {}>(test:bool,value:T):Option<T>{ return test?value:None; }
 // The translator supplies only explicitly configured build-time values.
 // A later change to the environment must not affect a compiled module.
@@ -468,7 +469,10 @@ export class FromFn<T> {
 }
 
 import {Zipped} from "./zip";
+import {from_utf8} from "./std-utf8";
+export {Utf8Error,as_u8,ByteInputs} from "./std-utf8";
 export const std = {
+  str: {from_utf8},
   iter: {
     zip<A,B>(left:readonly A[],right:readonly B[]){
       return new Zipped(left,right);
@@ -546,7 +550,7 @@ export class Chars {
   constructor(
     private readonly text: str,
     private offset = 0,
-    private bytes = Buffer.byteLength(text),
+    private bytes = Number(Buffer.byteLength(text)),
   ) {}
 
   clone(): Chars {
@@ -600,9 +604,12 @@ export class Chars {
   }
 }
 
+export {str as as_str};
 class Str {
   constructor(private readonly text: str, private readonly bytes?:number) {}
 
+  strip_prefix(prefix:string){return Option(this.text.startsWith(prefix)?this.text.slice(prefix.length):null);}
+  contains(pattern:string){return this.text.includes(pattern);}
   is_empty(): bool { return this.text.length === 0; }
   as_bytes(): Buffer { return Buffer.from(this.text); }
   as_bytes_view(): Utf8Bytes { return new Utf8Bytes(this.text); }

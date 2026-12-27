@@ -4602,9 +4602,9 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 
 [Phase 2 驗收](#phase-2--驗收結果) 後共有 95 份 `.partial.ts`。其中 31 份為本階段新增，31 份在既有片段上擴充。這些片段不增加下方的完整檔案數。
 
-以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 619／2,277 檔通過，其中 618 份達到原始門檻，1 份經人工核准。
+以下統計只計入整份翻譯成功的 Rust 檔案。輔助型別宣告和局部翻譯另記在本文件的各階段驗證紀錄中。2026-12-20 的[逐案核准](#單元結構的對照分審核)後，兩個目標設定各有 629／2,277 檔通過，其中 628 份達到原始門檻，1 份經人工核准。
 
-同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 619 份（27.18%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 569 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 25 份、`rustc_attr_parsing` 21 份、`rustc_data_structures` 19 份、`rustc_codegen_cranelift` 13 份、`rustc_lint` 11 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_span` 4 份、`rustc_attr_ir` 3 份、`rustc_feature` 3 份、`rustc_mir_transform` 3 份、`rustc_structures` 3 份、`rustc_codegen_ssa` 2 份、`rustc_ast` 2 份、`rustc_pattern_analysis` 1 份、`rustc_mir_build` 1 份、`rustc_session` 1 份、`rustc_metadata` 1 份、`rustc_mir_dataflow` 1 份、`rustc_incremental` 1 份、`rustc_error_codes` 1 份、`rustc_interface` 1 份、`rustc_lint_defs` 1 份、`rustc_macros` 1 份、`rustc_next_trait_solver` 1 份、`rustc_ast_lowering` 1 份、`rustc_serialize` 1 份、`rustc_driver_impl` 1 份、`rustc_codegen_llvm` 1 份、`rustc_ast_passes` 1 份、`rustc_hir` 1 份、`rustc_expand` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
+同一組來源和相依設定下，完整翻譯從 50 份（2.20%）增至 629 份（27.62%）。兩次最多的增量都來自多個目標共用的程式碼。新增的 579 份包含 `rustc_target` 425 份、`rustc_codegen_gcc` 30 份、`rustc_attr_parsing` 21 份、`rustc_data_structures` 19 份、`rustc_codegen_cranelift` 13 份、`rustc_lint` 13 份、`rustc_middle` 11 份、`rustc_type_ir` 6 份、`rustc_span` 4 份、`rustc_feature` 4 份、`rustc_session` 3 份、`rustc_mir_transform` 3 份、`rustc_structures` 3 份、`rustc_attr_ir` 3 份、`rustc_codegen_ssa` 2 份、`rustc_ast` 2 份、`rustc_codegen_llvm` 1 份、`rustc_serialize` 1 份、`rustc_lint_defs` 1 份、`rustc_macros` 1 份、`rustc_mir_dataflow` 1 份、`rustc_expand` 1 份、`rustc_incremental` 1 份、`rustc_ast_passes` 1 份、`rustc_mir_build` 1 份、`rustc_metadata` 1 份、`rustc_next_trait_solver` 1 份、`rustc_error_codes` 1 份、`rustc_pattern_analysis` 1 份、`rustc_driver_impl` 1 份、`rustc_interface` 1 份、`rustc_hir` 1 份、`rustc_ast_lowering` 1 份。這是整檔數占比，無法用來推算自我編譯完成度。
 
 | 新增整檔的里程碑 | 新增 | 累計 |
 | --- | ---: | ---: |
@@ -4706,6 +4706,7 @@ ARM64 使用 --compiler-targets、intersection.rs 測試入口、Cranelift JIT�
 | 支配樹、寬整數與泛型參數配對 | 7 | 609 |
 | Unicode 編輯距離、符號索引與敘述 lint | 4 | 613 |
 | 連結圖、Unicode 註解與屬性回呼 | 6 | 619 |
+| 外部 crate 參數、C 入口與 UTF-8 錯誤位置 | 10 | 629 |
 
 以下為先前使用標準庫、鎖定的套件快取、compiler 測試入口和 Cranelift JIT 設定重建時的 50 份基準。原有 44 份的內容相同，包含 [rc_return.rs](compiler/rustc_thread_pool/src/compile_fail/rc_return.rs)。新增 5 份僅含文件註解的模組和 1 份[私有子模組清單](compiler/rustc_thread_pool/src/compile_fail/mod.rs)，沒有新增編譯器演算法。未翻譯的 2,227 份包含 4 份由 cfg 停用的檔案。下表記錄先前分階段加入依賴時的結果。
 
@@ -6658,3 +6659,10 @@ ARM64 與 x64 目標設定均從 551 增為 555 份，原有整檔分數全數�
 - [屬性回呼](output/rustc_attr_parsing/src/attributes/confusables.ts) 60.99%。用父模組中已驗證的泛型包裝實作找出共用的 trait，支援初始化狀態、累加 ThinVec、第一次出現的位置與 finalize。只在純欄位讀取且型別可複製時將 get_or_insert 寫成空值指派。具名欄位的建構子和元組分開，實際呼叫端從 2 個 AOT causes 降為 0。
 - [非同步閉包](output/rustc_lint/src/async_closures.ts) 60.65%。驗證 HIR 內的閉包模式、診斷與輔助診斷欄位。
 - ARM64、x64 目標設定各通過 619／2,277，原有 613 份分數未變。1,642 份尚未支援、12 份相似度不足、4 份 cfg 停用。Linux ARM64 主機兩組逐檔建置失敗和 AOT causes 均為 0。嚴格檢查 1,793 份，44 項測試通過，含更新後的 trait 證明測試和獨立重跑的逾時測試，另測 20 個 Native 入口均為 0 causes。
+
+### 外部 crate 參數、C 入口與 UTF-8 錯誤位置
+
+- [外部 crate 參數](output/rustc_session/src/config/externs.ts) 62.92%，[原始測試](output/rustc_session/src/config/externs/tests.ts) 69.74%。保留分割順序、診斷取消和 Unicode 路徑，支援此解析函式不代表 CLI 已連上完整的 `--extern`。另完成[功能開關測試](output/rustc_feature/src/tests.ts) 74.51%，區分翻譯時的 option_env! 與執行時注入的環境讀取。
+- 私有 C 入口在沒有其他呼叫者時可用 `extern("C", function main(...){...})`。依 extern crate、glob、實際函式和 ABI 宣告產生具名匯入。公開或被引用的入口保留可存取的函式。原有 5 份低於門檻的輸入現在達 60.67% 到 64.98%。兩種執行模式下，[slice](output/rustc_codegen_gcc/tests/run/slice.ts) 印 5，[tuple](output/rustc_codegen_gcc/tests/run/tuple.ts) 印 3，[custom_abort](output/rustc_codegen_gcc/tests/run/custom_abort.ts) 以 42 結束，兩個內建中止範例均收到 SIGABRT。三個極短入口仍未達標。
+- [UTF-8 字面值檢查](output/rustc_lint/src/invalid_from_utf8.ts) 60.29%，[原始借用檢查](output/rustc_lint/src/raw_borrows_via_references.ts) 62.64%。正常解碼使用 TextDecoder，失敗時才查找正確的位元組位置，分辨截斷、錯誤接續碼和超出 Unicode 範圍的序列。檢查指標同一性及位置判定的短路次序。
+- ARM64、x64 目標設定各通過 629／2,277，原有 619 份分數未變。1,637 份尚未支援、7 份相似度不足、4 份 cfg 停用。Linux ARM64 主機兩組逐檔建置失敗和 AOT causes 均為 0。嚴格檢查 1,830 份，47 項測試共 1,717 個斷言，另測 22 個 Native 入口均為 0 causes。

@@ -263,6 +263,9 @@
       "enum:rustc_type_ir::Variance": [
         "./rustc_type_ir/src/lib.Variance.enum.ts"
       ],
+      "mini_core": [
+        "./rustc_codegen_gcc/example/mini_core.c.ts"
+      ],
       "rustc_abi": [
         "./rustc_abi/src/lib.enums.ts"
       ],
@@ -377,8 +380,14 @@
       "rustc_ast/ast/@Block": [
         "./rustc_ast/src/ast.Block.ts"
       ],
+      "rustc_ast/ast/@BorrowKind": [
+        "./rustc_ast/src/ast.BorrowKind.ts"
+      ],
       "rustc_ast/ast/@ExprKind.tags": [
         "./rustc_ast/src/ast.ExprKind.tags.ts"
+      ],
+      "rustc_ast/ast/@LitKind": [
+        "./rustc_ast/src/ast.LitKind.ts"
       ],
       "rustc_ast/attr/version": [
         "./@deps/compiler/rustc_ast/attr/version.exports.d.ts"
@@ -905,6 +914,9 @@
       "rustc_feature/@Feature.to_nonzero": [
         "./rustc_feature/src/lib.Feature.to_nonzero.ts"
       ],
+      "rustc_feature/@values-UnstableFeatures": [
+        "./rustc_feature/src/lib.values-UnstableFeatures.ts"
+      ],
       "rustc_feature/unstable/@Features.methods": [
         "./rustc_feature/src/unstable.Features.methods.ts"
       ],
@@ -916,6 +928,12 @@
       ],
       "rustc_hir/def": [
         "./@deps/compiler/rustc_hir/def.exports.d.ts"
+      ],
+      "rustc_hir/hir/@Borrow": [
+        "./rustc_hir/src/hir.Borrow.ts"
+      ],
+      "rustc_hir/hir/@Call": [
+        "./rustc_hir/src/hir.Call.ts"
       ],
       "rustc_hir/hir/@Closure": [
         "./rustc_hir/src/hir.Closure.ts"
@@ -1415,11 +1433,17 @@
       "rustc_lint/enum_intrinsics_non_enums/@imports": [
         "./rustc_lint/src/enum_intrinsics_non_enums.imports.ts"
       ],
+      "rustc_lint/invalid_from_utf8/@imports": [
+        "./rustc_lint/src/invalid_from_utf8.imports.ts"
+      ],
       "rustc_lint/map_unit_fn/@imports": [
         "./rustc_lint/src/map_unit_fn.imports.ts"
       ],
       "rustc_lint/nonstandard_style/@case": [
         "./rustc_lint/src/nonstandard_style.case.ts"
+      ],
+      "rustc_lint/raw_borrows_via_references/@imports": [
+        "./rustc_lint/src/raw_borrows_via_references.imports.ts"
       ],
       "rustc_lint/redundant_semicolon/@imports": [
         "./rustc_lint/src/redundant_semicolon.imports.ts"
@@ -1534,6 +1558,9 @@
       ],
       "rustc_middle/traits/@fmt": [
         "./rustc_middle/src/traits/mod.fmt.ts"
+      ],
+      "rustc_middle/ty/@Ref": [
+        "./rustc_middle/src/ty/mod.Ref.ts"
       ],
       "rustc_mir_dataflow::debuginfo": [
         "./rustc_mir_dataflow/src/debuginfo.ts"
@@ -3624,6 +3651,9 @@
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::function_cast_as_integer::@inputs"
       ],
+      "./rustc_lint/src/invalid_from_utf8.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
+      ],
       "./rustc_lint/src/map_unit_fn.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::map_unit_fn::@inputs"
@@ -3635,6 +3665,9 @@
       "./rustc_lint/src/precedence.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input",
         "type:rustc_lint::precedence::@inputs"
+      ],
+      "./rustc_lint/src/raw_borrows_via_references.ts": [
+        "type:rustc_ast::attr::version::RustcVersion::@input"
       ],
       "./rustc_lint/src/redundant_semicolon.ts": [
         "type:rustc_ast::attr::version::RustcVersion::@input"
@@ -7041,6 +7074,15 @@
           "local": "RustcVersion"
         }
       ],
+      "./rustc_lint/src/invalid_from_utf8.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
       "./rustc_lint/src/map_unit_fn.ts": [
         {
           "module": "rustc_ast/attr/version",
@@ -7060,6 +7102,15 @@
         }
       ],
       "./rustc_lint/src/precedence.ts": [
+        {
+          "module": "rustc_ast/attr/version",
+          "pkg": "compiler",
+          "source": "type:rustc_ast::attr::version::RustcVersion::@input",
+          "name": "RustcVersion",
+          "local": "RustcVersion"
+        }
+      ],
+      "./rustc_lint/src/raw_borrows_via_references.ts": [
         {
           "module": "rustc_ast/attr/version",
           "pkg": "compiler",
@@ -9667,6 +9718,21 @@
         "rustc_codegen_cranelift/linkage/@imports",
         "rustc_codegen_cranelift/linkage/@prelude"
       ],
+      "./rustc_codegen_gcc/tests/run/abort1.ts": [
+        "mini_core"
+      ],
+      "./rustc_codegen_gcc/tests/run/abort2.ts": [
+        "mini_core"
+      ],
+      "./rustc_codegen_gcc/tests/run/custom_abort.ts": [
+        "mini_core"
+      ],
+      "./rustc_codegen_gcc/tests/run/slice.ts": [
+        "mini_core"
+      ],
+      "./rustc_codegen_gcc/tests/run/tuple.ts": [
+        "mini_core"
+      ],
       "./rustc_codegen_ssa/src/back/linker/tests.ts": [
         "rustc_codegen_ssa/back/command/@args",
         "rustc_codegen_ssa/back/linker/@args"
@@ -9692,6 +9758,9 @@
       "./rustc_feature/src/removed.ts": [
         "rustc_feature/@Feature.to_nonzero"
       ],
+      "./rustc_feature/src/tests.ts": [
+        "rustc_feature/@values-UnstableFeatures"
+      ],
       "./rustc_lint_defs/src/builtin.ts": [
         "rustc_lint_defs/@Lint.statics"
       ],
@@ -9708,6 +9777,13 @@
       "./rustc_lint/src/function_cast_as_integer.ts": [
         "rustc_lint_defs/@Lint.pass"
       ],
+      "./rustc_lint/src/invalid_from_utf8.ts": [
+        "rustc_ast/ast/@LitKind",
+        "rustc_hir/hir/@Call",
+        "rustc_lint/invalid_from_utf8/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint"
+      ],
       "./rustc_lint/src/map_unit_fn.ts": [
         "rustc_lint/map_unit_fn/@imports",
         "rustc_lint_defs/@Lint.pass"
@@ -9722,6 +9798,14 @@
       "./rustc_lint/src/precedence.ts": [
         "rustc_ast/ast/@ExprKind.tags",
         "rustc_lint_defs/@Lint.pass"
+      ],
+      "./rustc_lint/src/raw_borrows_via_references.ts": [
+        "rustc_ast/ast/@BorrowKind",
+        "rustc_hir/hir/@Borrow",
+        "rustc_lint/raw_borrows_via_references/@imports",
+        "rustc_lint_defs/@Lint.pass",
+        "rustc_lint_defs/@declare_lint",
+        "rustc_middle/ty/@Ref"
       ],
       "./rustc_lint/src/redundant_semicolon.ts": [
         "rustc_ast/ast/@Block",
@@ -12045,10 +12129,12 @@
       "./rustc_lint/src/async_closures.ts",
       "./rustc_lint/src/enum_intrinsics_non_enums.ts",
       "./rustc_lint/src/function_cast_as_integer.ts",
+      "./rustc_lint/src/invalid_from_utf8.ts",
       "./rustc_lint/src/map_unit_fn.ts",
       "./rustc_lint/src/multiple_supertrait_upcastable.ts",
       "./rustc_lint/src/nonstandard_style/tests.ts",
       "./rustc_lint/src/precedence.ts",
+      "./rustc_lint/src/raw_borrows_via_references.ts",
       "./rustc_lint/src/redundant_semicolon.ts",
       "./rustc_lint/src/unit_bindings.ts",
       "./rustc_lint/src/unmarked_unchecked_type_aliases.ts",
@@ -12544,8 +12630,11 @@
       "./rustc_codegen_gcc/tests/run/simd.ts",
       "./rustc_codegen_gcc/tests/run/transmuted_unsigned_shift.ts",
       "./rustc_codegen_ssa/src/back/linker/tests.ts",
+      "./rustc_feature/src/tests.ts",
       "./rustc_metadata/src/foreign_modules.ts",
       "./rustc_serialize/src/int_overflow.ts",
+      "./rustc_session/src/config/externs.ts",
+      "./rustc_session/src/config/externs/tests.ts",
       "./rustc_session/src/config/native_libs/tests.ts"
     ],
     "linkedUsers": [
@@ -12597,21 +12686,26 @@
       "./rustc_mir_dataflow/src/debuginfo.ts"
     ],
     "cRuntimeUsers": [
+      "./rustc_codegen_gcc/tests/run/abort1.ts",
+      "./rustc_codegen_gcc/tests/run/abort2.ts",
       "./rustc_codegen_gcc/tests/run/always_inline.ts",
       "./rustc_codegen_gcc/tests/run/array.ts",
       "./rustc_codegen_gcc/tests/run/assign.ts",
       "./rustc_codegen_gcc/tests/run/closure.ts",
       "./rustc_codegen_gcc/tests/run/condition.ts",
+      "./rustc_codegen_gcc/tests/run/custom_abort.ts",
       "./rustc_codegen_gcc/tests/run/fun_ptr.ts",
       "./rustc_codegen_gcc/tests/run/int_intrinsics.ts",
       "./rustc_codegen_gcc/tests/run/mut_ref.ts",
       "./rustc_codegen_gcc/tests/run/operations.ts",
       "./rustc_codegen_gcc/tests/run/ptr_cast.ts",
       "./rustc_codegen_gcc/tests/run/return-tuple.ts",
+      "./rustc_codegen_gcc/tests/run/slice.ts",
       "./rustc_codegen_gcc/tests/run/static.ts",
       "./rustc_codegen_gcc/tests/run/static_alloc_shapes.ts",
       "./rustc_codegen_gcc/tests/run/structs.ts",
       "./rustc_codegen_gcc/tests/run/switchint_128bit.ts",
+      "./rustc_codegen_gcc/tests/run/tuple.ts",
       "./rustc_data_structures/src/small_c_str.ts",
       "./rustc_data_structures/src/small_c_str/tests.ts"
     ]
