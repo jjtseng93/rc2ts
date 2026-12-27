@@ -15,7 +15,7 @@ export type TableEntry={
   variant:string;ns:string;key:string;method:string;target:Row;requirement:Row;offset:number;
 };
 
-function columns(tokens:Row,at:number){
+export function tableColumns(tokens:Row,at:number){
   const rows:TableEntry[]=[],occupied=new Set(["constructor","prototype","items","missing","reverse_items",
     "get","set","from_def_id","iter","trim_missing","name","from_name","from_u32","variant_name",
     "target","required_generics","should_render","print_attribute"]);
@@ -68,7 +68,7 @@ export function tableEnum(scope:RecordScope,storage:string,arity:string,definiti
   const d=definition.d.row,r=call.d.row;
   need(!definition.d.start&&!call.d.start&&d[1]==="!"&&d[2]===call.kind&&r[1]==="!"&&r[2]==="{",
     "missing local table definition");
-  const body=r.slice(3,-1),rows=columns(body,call.at+3);
+  const body=r.slice(3,-1),rows=tableColumns(body,call.at+3);
   const expanded=expandImports(importRules(d.slice(4,-1),true),body);
   need(expanded,"unmatched table rule");
   const c=new MethodSyntax(expanded);

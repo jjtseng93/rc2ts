@@ -9,7 +9,7 @@ import { CoverageKind } from "types/rustc_middle/mir/coverage";
 import { PointerCoercion } from "types/rustc_middle/ty/adjustment";
 import * as ty from "types/rustc_middle/ty";
 import { GenericArgs, List, Region, Ty, UserTypeAnnotationIndex } from "types/rustc_middle/ty";
-import { Cases, Box, Option, u64, bool } from "@rc2ts/compat";
+import { Cases, Box, Pair, EnumPair, Option, u64, bool } from "@rc2ts/compat";
 
 export type BorrowKind = Cases<{
     Shared: [],
@@ -24,14 +24,14 @@ export enum MutBorrowKind { Default, TwoPhaseBorrow, ClosureCapture }
 export enum FakeBorrowKind { Shallow, Deep }
 
 export type StatementKind<$tcx> = Cases<{
-    Assign: [Box<[Place<$tcx>, Rvalue<$tcx>]>],
-    FakeRead: [Box<[FakeReadCause, Place<$tcx>]>],
+    Assign: [Box<Pair<Place<$tcx>, Rvalue<$tcx>>>],
+    FakeRead: [Box<Pair<FakeReadCause, Place<$tcx>>>],
     SetDiscriminant: { place: Box<Place<$tcx>>, variant_index: VariantIdx },
     StorageLive: [Local],
     StorageDead: [Local],
     StorageAlloc: [Local],
     PlaceMention: [Box<Place<$tcx>>],
-    AscribeUserType: [Box<[Place<$tcx>, UserTypeProjection]>, ty.Variance],
+    AscribeUserType: [Box<Pair<Place<$tcx>, UserTypeProjection>>, ty.Variance],
     Coverage: [CoverageKind],
     Intrinsic: [Box<NonDivergingIntrinsic<$tcx>>],
     ConstEvalCounter: [],
@@ -119,8 +119,8 @@ export type Rvalue<$tcx> = Cases<{
     ThreadLocalRef: [DefId],
     RawPtr: [RawPtrKind, Place<$tcx>],
     Cast: [CastKind, Operand<$tcx>, Ty<$tcx>],
-    BinaryOp: [BinOp, Box<[Operand<$tcx>, Operand<$tcx>]>],
-    UnaryOp: [UnOp, Operand<$tcx>],
+    BinaryOp: [BinOp, Box<Pair<Operand<$tcx>, Operand<$tcx>>>],
+    UnaryOp: [EnumPair<UnOp, Operand<$tcx>>],
     Discriminant: [Place<$tcx>],
     Aggregate: [Box<AggregateKind<$tcx>>, IndexVec<FieldIdx, Operand<$tcx>>],
     CopyForDeref: [Place<$tcx>],

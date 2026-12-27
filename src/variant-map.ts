@@ -12,14 +12,16 @@ import {metadataAttribute} from "./item-attributes";
 
 type Conditions=Map<string,"tuple"|"record"|"unit">;
 export function variantTypes(key:string,helper:string,choices:ReturnType<typeof variants>,text:(field:Row)=>string,
-                             conditions?:Conditions,tag="tag"){
+                             conditions?:Conditions,tag="tag",pack?:(name:string,rows:Row[],rendered:string[])=>string|undefined){
   const lines=["export type "+key+" = "+helper+"<{"];
   for(const v of choices.values()){
     if(v.fields?.has(tag)||v.fields&&[...v.fields.values()].some(f=>f.initial||f.vis)||v.tuple?.length===0)
       throw SyntaxError("unsupported variant fields "+v.name);
     conditions?.set(v.name,v.fields?"record":v.tuple?"tuple":"unit");
+    const fields=v.tuple?.map(text)??[];
+    const packed=v.tuple&&pack?.(v.name,v.tuple,fields);
     const data=v.fields?"{ "+[...v.fields.values()].map(f=>f.name+": "+text(f.type)).join(", ")+" }":
-      "["+(v.tuple??[]).map(text).join(", ")+"]";
+      "["+(packed??fields.join(", "))+"]";
     lines.push("    "+v.name+": "+data+",");
   }
   lines.push("}>;");
@@ -51,6 +53,14 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     const {path,end}=pathAt(row),g=parametersAt(row,end);
     if(g.end!==row.length)throw SyntaxError("unsupported enum field "+row.join(" "));
     const name=typeName(path.at(-1)!);
+    // A boxed pair is an independent allocation. Keep each component
+    // in a typed slot instead of merging both into an array element union.
+    const input=g.params[0];
+    if(name==="Box"&&path.length===1&&g.params.length===1&&scope.prelude(name)&&
+        input[0]==="("&&groupEnd(input,0)===input.length){
+      const pair=parts(input.slice(1,-1));
+      if(pair.length===2)return compat(name)+"<"+compat("Pair")+types(pair.map(r=>render(r,params)))+">";
+    }
     const args=g.params.map(r=>render(r,params));
     if(path.length===1&&["Box","Option","Vec"].includes(name)&&args.length===1&&scope.prelude(name)){
       return compat(name)+types(args);
@@ -75,6 +85,15 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     if(b.kind==="struct"&&[...recordFields(d.row.slice(formals(b).end+1,-1),fieldAttribute).values()].some(f=>f.vis!=="pub"))return false;
     return !d.row.includes("as");
   }
+  function dataEnum(row:Row){
+    if(!selected.has(row[0])||row[1]==="::")return;
+    const b=scope.find([row[0]]);
+    if(!b||b.kind!=="enum"||b.name!==row[0]||b.owner!==scope)return;
+    return [...variants(decl(b).row.slice(formals(b).end+1,-1),fieldAttribute).values()].some(v=>v.tuple||v.fields);
+  }
+  // Nested tuple variants that combine a numeric discriminant with
+  // an object require a separate two-field layout in Bun Native AOT.
+  const pairs=new Set<string>();
   for(const name of selected){
     const b=scope.find([name]);
     if(!b||b.owner!==scope||b.name!==typeName(name))throw SyntaxError("unavailable payload declaration "+name);
@@ -112,7 +131,12 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
       defs.set(name,"export enum "+name+" { "+[...choices.keys()].join(", ")+" }");
       continue;
     }
-    const lines=variantTypes(key,compat("Cases"),choices,text,b.name===root.name?conditions:undefined);
+    const lines=variantTypes(key,compat("Cases"),choices,text,b.name===root.name?conditions:undefined,"tag",
+      (variant,rows,fields)=>{
+        if(rows.length!==2||dataEnum(rows[0])!==false||dataEnum(rows[1])!==true)return;
+        pairs.add(name+"::"+variant);
+        return compat("EnumPair")+types(fields);
+      });
     if(b.name===root.name){
       for(const [key,v] of choices)if(v.tuple)arities.set(key,v.tuple.length);
       lines.push("export const "+name+" = {",...[...choices.keys()].map(k=>"    "+k+": "+JSON.stringify(k)+","),"} as const;");
@@ -126,7 +150,7 @@ export function variantMap(ctx:RecordIndex,root:RecordBinding) {
     sources.push(d.row.join(" "));
     code.push("",defs.get(name)!);
   }
-  return {source:sources.join("\n"),ts:code.join("\n")+"\n",root,conditions,arities,declared:new Set(defs.keys())};
+  return {source:sources.join("\n"),ts:code.join("\n")+"\n",root,conditions,arities,pairs,declared:new Set(defs.keys())};
 }
 
 // A pattern that ignores payloads still has to match the shape, and the

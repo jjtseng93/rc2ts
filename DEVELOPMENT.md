@@ -1681,3 +1681,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 ### 重測運算子、文件註解及巨集比對
 
 執行 `bun test ./tests/{nested-display,display-record,stream-fragment,stream-tests,token-fragment,macro-rules-fragment,parse-fragment,parser-fragment,expr-fragment,driver-entry}.test.ts --timeout 300000`。原生 Termux 與 Linux PRoot 各通過 63 項。使用 `bun tests/native-audit.ts tests/{mbe,parser,expr,driver,cursor,rules}-aot.ts src/rustc.ts` 單獨核對 7 個入口。AOT 會隨整個呼叫圖改變推斷，只檢查單一入口容易遺漏其他路徑。
+
+### 核對測試委派、語言項目和 MIR 區塊改寫
+
+執行 `bun test ./tests/{test-forward,query-lookups,index-fold,call-fold,visitor-indexed,stream-tests,analysis-direction,index-locations,table-lookup}.test.ts --timeout 300000`。本批在 Termux 通過 15 項、1,345 次斷言。檢查迴圈、清理區塊、第一個合法目標、無正常後繼和快取更新。以 `bun tests/native-audit.ts src/rustc.ts tests/{parser,driver,mbe,index-fold,call-fold,query-lookups}-aot.ts` 重測七個入口，均為 0 causes。Linux PRoot 另通過 12 項測試及全部 11 個範例的 JIT、AOT 產物比對，Hello 的 LLVM 和 TS 執行輸出相同。

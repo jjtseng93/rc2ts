@@ -314,7 +314,13 @@ if (Object.isExtensible(Number.prototype)) {
 }
 
 // Named slots keep unlike tuple elements separate in Bun Native AOT.
+// A boxed pair and a tuple variant have separate constructors to keep
+// numeric discriminants out of the boxed record slots in native AOT.
+// Structural types also accept equivalent records supplied by a caller.
 export type Pair<A,B> = { readonly first:A; readonly second:B };
+export const Pair=class<A,B>{constructor(readonly first:A,readonly second:B){}};
+export type EnumPair<A,B>={first:A;second:B};
+export const EnumPair=class<A,B>{constructor(public first:A,public second:B){}};
 // Multiple arguments sharing N must not infer a union of different lengths.
 type SingleLength<N,All=N> = N extends unknown ? [All] extends [N] ? unknown : never : never;
 // A tuple context lets TS infer the literal length even for [].

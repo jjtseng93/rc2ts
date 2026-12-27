@@ -33,6 +33,11 @@ export class DenseBitSet<T extends number>{
     for(let i=0;i<this.domain_size;i++)if(this.contains(i as T))items.push(i);
     return "["+items.join(", ")+"]";
   }
+  eq(other:DenseBitSet<T>){
+    if(this.domain_size!==other.domain_size)return false;
+    for(let i=0;i<this.words.length;i++)if(this.words[i]!==other.words[i])return false;
+    return true;
+  }
   count(){
     let n=0;
     for(let i=0;i<this.words.length;i++){
@@ -64,4 +69,8 @@ export class DenseBitSet<T extends number>{
       }
     }
   }
+}
+
+export function equalBits<I extends number>(a:DenseBitSet<I>,b:DenseBitSet<I>){
+  if(!a.eq(b))throw Error("bit sets differ");
 }

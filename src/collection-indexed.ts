@@ -147,6 +147,16 @@ export class IndexedRows<I extends number,T extends object>{
     const end=this.len(),rows=this.rows,key=this.key;
     let cursor=0;
     return {
+      filter(test:(pair:[I,T])=>boolean){
+        return {count(){
+          let n=0;
+          while(cursor<end){
+            const i=cursor++;
+            if(test([key.new(i),rows[i]]))n++;
+          }
+          return n;
+        }};
+      },
       filter_map<U extends {}>(visit:(pair:[I,T])=>U|null){
         return {collect(){
           const result:U[]=[];
@@ -196,4 +206,17 @@ export function iter_enumerated<K extends number,T extends number>(vec:Indices<K
       return new Element<[K,T]>(undefined);
     }
   };
+}
+
+// Stable in-place filter. On panic leave the failing element and the unvisited suffix intact.
+export function retainRows<T extends object>(data:T[],test:(entry:T)=>boolean){
+  let read=0,write=0;
+  try{
+    for(;read<data.length;read++)if(test(data[read])){
+      if(write<read)data.copyWithin(write,read,read+1);
+      write++;
+    }
+  }finally{
+    if(write<read)data.splice(write,read-write);
+  }
 }

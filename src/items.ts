@@ -1,6 +1,7 @@
 import {tableLookup} from "./table-lookup";
 import {expectationTable} from "./expectation-table";
 import {queryAggregate} from "./query-aggregate";
+import {lookupMethods} from "./lookup-methods";
 import {pathVectors} from "./path-vectors";
 import {expansionMatch} from "./expansion-match";
 import {byteDispatch} from "./byte-dispatch";
@@ -36,6 +37,8 @@ import {diagnosticMethods} from "./diagnostic-methods";
 import {linkedVisitor} from "./walk-lists";
 import {walkingCollector} from "./walk-collect";
 import {collectingVisitor} from "./visitor-collect";
+import {callFold} from "./call-fold";
+import {indexFold} from "./index-fold";
 import {indexedVisitor} from "./visitor-indexed";
 import {selectingVisitor} from "./visitor-select";
 import {receiverModule} from "./receiver-module";
@@ -69,6 +72,7 @@ import {lineFunctions} from "./line-module";
 import {optionRecords} from "./option-record";
 import {numericComponents} from "./component-record";
 import {testModule} from "./test-module";
+import {forwardTests} from "./test-forward";
 import {attributeComment,attributeError,metadataAttribute} from "./item-attributes";
 import {recordTable} from "./record-tables";
 import {instantiateFields,parameterBlock,type RecordInstance} from "./generic-functions";
@@ -255,6 +259,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(codecSuite)return codecSuite;
     const vectors=pathVectors(tokens,resolveUse);
     if(vectors)return vectors;
+    if(resolveUse.recordIndex&&resolveUse.cfg?.has("test")&&tokens.includes("test")&&!tokens.includes("use")&&tokens.includes("::")){
+      const delegate=forwardTests(tokens,resolveUse.recordIndex(),(s,row)=>translateItems(s,compatPath,undefined,row));
+      if(delegate)return delegate;
+    }
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(tests)return tests;
     const sequences=sequenceFunctions(tokens,resolveUse);
@@ -296,6 +304,10 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     }
     const collecting=collectingVisitor(tokens,resolveUse.recordIndex);
     if(collecting)return collecting;
+    const loweredCall=callFold(tokens,resolveUse.recordIndex);
+    if(loweredCall)return loweredCall;
+    const folded=indexFold(tokens,resolveUse.recordIndex);
+    if(folded)return folded;
     const indexVisitor=indexedVisitor(tokens,resolveUse.recordIndex);
     if(indexVisitor)return indexVisitor;
     const selected=selectingVisitor(tokens,resolveUse.recordIndex);
@@ -328,6 +340,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(host)return host;
     const formatted=formattedEnum(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(formatted)return formatted;
+    const queries=lookupMethods(tokens,resolveUse.recordIndex,resolveUse.compatPath??compatPath);
+    if(queries)return queries;
     const aggregate=queryAggregate(tokens,resolveUse.recordIndex);
     if(aggregate)return aggregate;
     const expansion=expansionMatch(tokens,resolveUse.recordIndex);
