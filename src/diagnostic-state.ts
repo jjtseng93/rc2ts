@@ -1,3 +1,4 @@
+import {readDirective,type Directives} from "./use";
 // Compile the owned diagnostic state used by hand-written Diagnostic
 // implementations. Span labels and the primary span are separate in Rust.
 import {binding} from "./flow-bindings";
@@ -30,20 +31,28 @@ function multispan(ctx:RecordIndex,s:RecordScope,span:string){
   const b=binding(s,"MultiSpan","struct"),d=record(s,b.name,{
     primary_spans:"Vec<Span>",span_labels:"Vec<(Span,DiagMessage)>",span_context:"Vec<Span>"
   });
-  const make=api(b,"new"),push=api(b,"push_span_label");
+  const make=api(b,"new"),push=api(b,"push_span_label"),from=api(b,"from_span");
+  requireShape(from,"fn from_span(primary_span:Span)->MultiSpan{MultiSpan{primary_spans:vec![primary_span],span_labels:vec![],span_context:vec![]}}",{});
+  const convert="impl From<Span> for MultiSpan{fn from(span:Span)->MultiSpan{MultiSpan::from_span(span)}}";
+  signature(s,convert);
   requireShape(make,"fn new()->MultiSpan{MultiSpan{primary_spans:vec![],span_labels:vec![],span_context:vec![]}}",{});
   requireShape(push,"fn push_span_label(&mut self,span:Span,label:impl Into<DiagMessage>){self.span_labels.push((span,label.into()));}",{});
   signature(s,"use rustc_span::Span;");
-  const source=["use rustc_span::Span;",d.source,"impl MultiSpan { pub",...make,"pub",...push,"}"].join(" ");
+  const source=["use rustc_span::Span;",d.source,"impl MultiSpan { pub",...make,"pub",...from,"pub",...push,"}",convert].join(" ");
   const ts=[
     'import {Span} from '+quote(span)+';',
     'import {Vec, DiagMessage, Into} from "@rc2ts/host";',
     d.ts,
     'export const MultiSpan = {',
     '    new(): MultiSpan { return { '+[...d.fields.keys()].map(k=>k+": []").join(", ")+' }; },',
+    '    from_span(primary_span: Span): MultiSpan {',
+    '        return { primary_spans: [primary_span], span_labels: [], span_context: [] };',
+    '    },',
     '    push_span_label(self: MultiSpan, span: Span, label: Into<DiagMessage>) {',
+    '        if (!("span_labels" in self)) throw TypeError();',
     '        self.span_labels.push([span, label]);',
-    '    }',
+    '    },',
+    '    from(span: Span): MultiSpan { return MultiSpan.from_span(span); }',
     '};',''
   ].join("\n");
   checkSimilarity(s.id+"::MultiSpan",source,ts);
@@ -52,7 +61,7 @@ function multispan(ctx:RecordIndex,s:RecordScope,span:string){
 
 // The declarative macro duplicates the argument types and forwards each
 // parameter in order. Verify both arms of its output before instantiation.
-function forwarding(s:RecordScope,receiver:string,key:string){
+function forwarding(s:RecordScope,receiver:string,key:string,expected:string){
   signature(s,`macro_rules! with_fn {
     { $with_f:ident, $(#[$attrs:meta])* pub fn $f:ident(&mut $self:ident, $($name:ident: $ty:ty),* $(,)?) -> &mut Self { $($body:tt)* } } => {
       $(#[$attrs])* pub fn $f(&mut $self, $($name: $ty),*) -> &mut Self { $($body)* }
@@ -66,8 +75,7 @@ function forwarding(s:RecordScope,receiver:string,key:string){
     for(const m of members(row,i)){
       const t=m.row;if(t[0]!=="with_fn"||t[3]!==key)continue;
       const head=t.slice(5,-1);
-      requireShape(head,"pub fn span_label(&mut self,span:Span,label:impl Into<DiagMessage>)->&mut Self "+
-        "{self.span.push_span_label(span,label.into());self}",{});
+      requireShape(head,expected,{});
       const args=parts(head.slice(4,head.indexOf(")"))).slice(1),names=args.map(x=>x[0]);
       return head.join(" ")+" pub fn "+key+"(mut self,"+args.map(x=>x.join(" ")).join(",")+
         ")->Self{self."+head[2]+"("+names.join(",")+");self}";
@@ -146,7 +154,11 @@ export function diagnosticState(ctx:RecordIndex){
   const message=start[event+3];
   need(/^"[^"\\]*"$/.test(message),"unsupported event");
   verifyEvent(s,"debug",[message]);
-  const forwarded=forwarding(s,"Diag","with_span_label");
+  const diagnostic=extraOperations(s);
+  const forwarded=forwarding(s,"Diag","with_span_label",
+    "pub fn span_label(&mut self,span:Span,label:impl Into<DiagMessage>)->&mut Self {self.span.push_span_label(span,label.into());self}");
+  const child=record(s,"Subdiag",{level:"Sublevel",messages:"Vec<(DiagMessage,Style)>",span:"MultiSpan"});
+  const sublevel=ctx.typeImport(s,["Sublevel"]);
   const {owner:messages}=binding(s,"MultiSpan","struct");
   signature(messages,"pub type DiagArgMap=FxIndexMap<DiagArgName,DiagArgValue>;");
   signature(binding(s,"Suggestions").owner,"pub enum Suggestions{Enabled(Vec<CodeSuggestion>),");
@@ -156,30 +168,59 @@ export function diagnosticState(ctx:RecordIndex){
   need(binding(s,"DiagCtxtHandle","struct").owner===binding(scope,"DiagCtxtHandle","struct").owner&&
     binding(s,"Level","enum").owner===binding(scope,"Level","enum").owner,"incompatible diagnostic arguments");
   const multi=multispan(ctx,messages,span);
-  const imports=["use std::borrow::Cow;","use std::panic;","use std::path::PathBuf;","use tracing::debug;"];
-  for(const text of imports)signature(s,text);
+  // Project the names used in this part from their original use groups.
+  // Keep the constructor, type and argument conversion imports in Rust order.
+  const groups=new Map([
+    ["std::borrow",["Cow"]],["std",["panic"]],["std::path",["PathBuf"]],
+    ["rustc_error_messages",["DiagArgMap","DiagArgName","IntoDiagArg"]],
+    ["rustc_span",["Span"]],["tracing",["debug"]],
+    ["crate",["DiagCtxtHandle","DiagMessage","ErrCode","Level","MultiSpan","Style","Sublevel","Suggestions"]]
+  ]);
+  const imports:Row=[],bindings:Row=[];
+  for(const row of s.source().uses){
+    const d:Directives={uses:[],modules:[]};
+    if(readDirective(row,0,d)!==row.length)continue;
+    const path=d.uses[0]?.path.slice(0,-1).join("::"),requested=groups.get(path);
+    if(!requested)continue;
+    const names=d.uses.filter(u=>requested.includes(u.local)&&u.path.join("::")===path+"::"+u.local);
+    if(!names.length)continue;
+    need(names.length===requested.length,"missing import for "+path);
+    groups.delete(path);
+    const list=names.map(n=>n.local);
+    bindings.push(...list);
+    imports.push("use "+path+"::"+(list.length===1?list[0]:"{"+list.join(",")+"}")+";");
+  }
+  need(!groups.size,"incomplete diagnostic imports");
   const origin=ctx.typeImport(scope,["rustc_errors","DiagCtxtHandle"],true);
-  for(const id of ["Level","ErrCode","Subdiag"])need(ctx.typeImport(scope,["rustc_errors",id],true)===origin,"diagnostic type origin");
+  for(const id of ["Level","ErrCode"])need(ctx.typeImport(scope,["rustc_errors",id],true)===origin,"diagnostic type origin");
   const style=ctx.typeImport(s,["Style"]),lint=ctx.typeImport(s,["IsLint"]);
   ctx.provide(s,"state_api",[
-    'export type {DiagCtxtHandle,Level,ErrCode,Subdiag} from '+quote(origin)+';',
+    'export type {DiagCtxtHandle,Level,ErrCode} from '+quote(origin)+';',
     'export type {IsLint} from '+quote(lint)+';',
+    'export {Sublevel} from '+quote(sublevel)+';',
     'export {Style} from '+quote(style)+';',
     'export type {Span} from '+quote(span)+';',
-    'export {MultiSpan} from '+quote(multi)+';',
+    'export {MultiSpan};',
     'export {type Vec,type PathBuf,type Location as Loc,type DiagMessage,type DiagArgMap,Default,Suggestions} from "@rc2ts/host";',
     'export type * as panic from "@rc2ts/host";',
-    'export {type u32,type str,type Option,None,Some,Box} from "@rc2ts/compat";',
+    'export {type u32,type str,Option,None,Some,Box} from "@rc2ts/compat";',
     'export {debug} from "@rc2ts/linked";',
     'export type Cow<R extends "static",T> = T;',
-    'export type Into<T> = T;',''
+    'import type {Span} from '+quote(span)+';',
+    'import {MultiSpan} from '+quote(multi)+';',
+    'export type Into<T> = T extends MultiSpan ? MultiSpan | Span : T;',
+    'export function into(sp: Into<MultiSpan>): MultiSpan {',
+    '    return typeof sp === "object" && sp !== null && "primary_spans" in sp ? sp : MultiSpan.from(sp);',
+    '}',
+    'export type DiagArgName = string;',
+    'export type IntoDiagArg = string | boolean;',''
   ].join("\n"));
-  const source=[...imports,loc.source,inner.source,diag.row.join(" "),"impl<'a> Diag<'a> { pub",...make,
-    ...funcs[0].row,forwarded,"}"].join(" ");
+  const source=[...imports,loc.source,child.source,inner.source,diag.row.join(" "),"impl<'a> Diag<'a> { pub",...make,
+    ...funcs[0].row,forwarded,...diagnostic.source,"}"].join(" ");
   const leaf=s.file.split("/").at(-1)!.slice(0,-3);
   const ts=[
-    'import {Cow,panic,PathBuf,debug,Loc,DiagCtxtHandle,Level,DiagMessage,Style,Vec,Option,ErrCode,MultiSpan,Subdiag,Suggestions,DiagArgMap,IsLint,u32,str,None,Some,Box,Into,Default,Span} from "./'+leaf+'.state_api";',
-    loc.ts,inner.ts,
+    'import {'+bindings.join(",")+',Loc,Vec,Option,IsLint,u32,str,None,Some,Box,Into,Default,into} from "./'+leaf+'.state_api";',
+    loc.ts,child.ts,inner.ts,
     'export class Diag<$a> {',
     '    constructor(readonly dcx: DiagCtxtHandle<$a>, readonly diag: Option<Box<DiagInner>>) {}',
     '    static new<$a>(dcx: DiagCtxtHandle<$a>, level: Level, message: Into<DiagMessage>, at: Loc) {',
@@ -197,8 +238,61 @@ export function diagnosticState(ctx:RecordIndex){
     '        this.span_label(span, label);',
     '        return this;',
     '    }',
-    '}',''
+    ...diagnostic.lines,
+    '}',
+    ...diagnostic.free,
   ].join("\n");
   checkSimilarity(s.id+"::Diag",source,ts);
   return {origin,provider:ctx.provide(s,"state",ts)};
+}
+
+// Shared mutable builder operations. Each forwarder is verified at the
+// definition of with_fn!, including the argument order and return value.
+function extraOperations(s:RecordScope){
+  const source:Row=[],lines:Row=[];
+  function forward(name:string,params:string,body:string,ts:string,operation:string){
+    const expected="pub fn "+name+"(&mut self,"+params+")->&mut Self {"+body+" self}";
+    source.push(forwarding(s,"Diag","with_"+name,expected));
+    const fields=ts.split(", ").map(t=>t.split(":")[0]);
+    lines.push("    "+name+"("+ts+") {","        "+operation+";","        return this;","    }",
+      "    with_"+name+"("+ts+") {","        this."+name+"("+fields.join(", ")+");","        return this;","    }");
+  }
+  forward("span","sp:impl Into<MultiSpan>","self.span=sp.into();","sp: Into<MultiSpan>","this.diag!.span = into(sp)");
+  forward("code","code:ErrCode","self.code=Some(code);","code: ErrCode","this.diag!.code = Some(code)");
+  forward("arg","name:impl Into<DiagArgName>,arg:impl IntoDiagArg,","self.deref_mut().arg(name,arg);",
+    "name: Into<DiagArgName>, arg: IntoDiagArg","this.deref_mut().args.set(name, String(arg))");
+  // For strings, symbols, bools and displayed UTF-8 paths both branches
+  // of IntoDiagArg produce the same text. Keep all other inputs out.
+  signature(s,`pub(crate) fn arg(&mut self,name:impl Into<DiagArgName>,arg:impl IntoDiagArg){
+    let name=name.into();
+    let value=if let Level::Warning(Some(crate::EmissionOverride::Expected{..}|crate::EmissionOverride::Allowed,))=self.level(){
+      arg.full_string()
+    }else{arg.into_diag_arg(&mut self.long_ty_path)};
+    debug_assert!(!self.args.contains_key(&name)||self.args.get(&name)==Some(&value),"arg {} already exists",name);
+    self.args.insert(name,value);
+  }`);
+  for(const level of ["Note","Help"]){
+    forward(level.toLowerCase(),"msg:impl Into<DiagMessage>","self.sub(Sublevel::"+level+",msg,MultiSpan::new());",
+      "msg: Into<DiagMessage>","this.sub(Sublevel."+level+", msg, MultiSpan.new())");
+  }
+  forward("span_note","sp:impl Into<MultiSpan>,msg:impl Into<DiagMessage>,",
+    "self.sub(Sublevel::Note,msg,sp.into());","sp: Into<MultiSpan>, msg: Into<DiagMessage>",
+    "this.sub(Sublevel.Note, msg, into(sp))");
+  const sub=api(binding(s,"Diag","struct"),"sub");
+  requireShape(sub,"fn sub(&mut self,level:Sublevel,message:impl Into<DiagMessage>,span:MultiSpan){self.deref_mut().sub(level,message,span);}",{});
+  const inner=`pub(crate) fn sub(&mut self,level:Sublevel,message:impl Into<DiagMessage>,span:MultiSpan,){
+    let sub=Subdiag{level,messages:vec![(message.into(),Style::NoStyle)],span};
+    self.children.push(sub);
+  }`;
+  signature(s,inner);
+  const deref="impl DerefMut for Diag<'_> {fn deref_mut(&mut self)->&mut DiagInner{self.diag.as_mut().unwrap()}}";
+  signature(s,deref);
+  source.push("pub",...sub,"}",deref,"impl DiagInner {",inner);
+  lines.push("    sub(level: Sublevel, message: Into<DiagMessage>, span: MultiSpan) {",
+    "        sub(this.deref_mut(), level, message, span);","    }",
+    "    deref_mut(): DiagInner {","        return Option(this.diag).unwrap();","    }");
+  const free=["function sub(self: DiagInner, level: Sublevel, message: Into<DiagMessage>, span: MultiSpan) {",
+    "    let sub: Subdiag = { level, messages: [[message, Style.NoStyle]], span };",
+    "    self.children.push(sub);","}",""];
+  return {source,lines,free};
 }

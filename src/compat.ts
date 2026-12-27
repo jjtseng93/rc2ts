@@ -108,6 +108,15 @@ export type i64 = bigint;
 export type u128 = bigint;
 export type RangeInclusive<T> = {start:T;last:T};
 export const u128 = {
+  bytes: 16,
+  trailing_zeros(n: u128) {
+    if (n < 0n || n > 0xffff_ffff_ffff_ffff_ffff_ffff_ffff_ffffn) throw RangeError("u128 out of range");
+    if (n === 0n) return 128;
+    let count = 0;
+    while ((n & 0xffff_ffffn) === 0n) { n >>= 32n; count += 32; }
+    const word = Number(n & 0xffff_ffffn);
+    return count + 31 - Math.clz32(word & -word);
+  },
   wrapping_sub(lhs: u128, rhs: u128): u128 {
     return BigInt.asUintN(128, lhs - rhs);
   },

@@ -1,0 +1,83 @@
+// Shared slices over immutable records. Prefix and remainder patterns
+// adjust bounds without copying every element on each iterator step.
+import {usize} from "./collection-map";
+
+function bounds(begin:number,end:number,length:number){
+  if(usize(begin)>usize(end)||end>length)throw RangeError("slice out of range");
+}
+
+export class SharedSlice<T>{
+  constructor(private readonly data:readonly T[]=[],private readonly begin=0,private readonly end=data.length){
+    bounds(begin,end,data.length);
+  }
+  len(){return this.end-this.begin;}
+  is_empty(){return this.begin===this.end;}
+  at(index:number){
+    const data=this.data,i=this.begin+usize(index);
+    if(i>=this.end||i>=data.length)throw RangeError("slice index out of range");
+    return data[i];
+  }
+
+  prefix(end:number){
+    if(usize(end)>this.len())throw RangeError("prefix exceeds slice");
+    return new SharedSlice(this.data,this.begin,this.begin+end);
+  }
+}
+
+// Keep slices over records and over their inner elements separate.
+// Mixing the two backing arrays loses the record shape in native AOT.
+export class RecordSlice<T>{
+  constructor(private readonly data:readonly T[]=[],private readonly begin=0,private readonly end=data.length){
+    bounds(begin,end,data.length);
+  }
+  len(){return this.end-this.begin;}
+  is_empty(){return this.begin===this.end;}
+  at(index:number){
+    const data=this.data,i=this.begin+usize(index);
+    if(i>=this.end||i>=data.length)throw RangeError("slice index out of range");
+    return data[i];
+  }
+  first(){return new First(this);}
+  tail(){return new RecordSlice(this.data,this.begin+1,this.end);}
+}
+
+// The generated caller constrains the element type to Copy. Records
+// crossing the borrowed slice boundary are read-only there.
+class First<T>{
+  constructor(private readonly slice:RecordSlice<T>){}
+  copied(){return this;}
+  or(other:T|null){return this.slice.is_empty()?other:this.slice.at(0);}
+}
+
+export class RecordVec<T>{
+  private readonly data:T[]=[];
+  push(value:T){this.data.push(value);}
+  static as_slice<T>(vec:RecordVec<T>){return new RecordSlice(vec.data);}
+}
+
+class SliceOption<T>{
+  constructor(private readonly value:RecordSlice<T>|undefined){}
+  unwrap_or_default(){return this.value??new RecordSlice<T>();}
+}
+class VecOption<T>{
+  constructor(private readonly value:RecordVec<T>|undefined){}
+  unwrap_or_default(){return this.value??new RecordVec<T>();}
+  map<U>(f:(v:RecordVec<T>)=>RecordSlice<U>){return new SliceOption(this.value?f(this.value):undefined);}
+}
+
+type Elements<V>=V extends RecordVec<infer T>?T:never;
+export class RecordVecMap<K extends number,V extends RecordVec<unknown>>{
+  private readonly entries=new Map<K,RecordVec<Elements<V>>>();
+  static default<K extends number,V extends RecordVec<unknown>>(){return new RecordVecMap<K,V>();}
+  get(key:K){return new VecOption(this.entries.get(usize(key) as K));}
+  remove(key:K){
+    const old=this.get(key);
+    this.entries.delete(key);
+    return old;
+  }
+  insert(key:K,value:RecordVec<Elements<V>>){
+    this.entries.set(usize(key) as K,value);
+  }
+}
+
+export interface OptionIterator<T>{ next(): T|null }

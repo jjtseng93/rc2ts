@@ -1,3 +1,4 @@
+import {builderModule,type Owned} from "./diagnostic-builder";
 // Keep ordinary derived data in the declaration translator. A hand-written
 // diagnostic can additionally own a callback taking a temporary Diag borrow.
 // The borrow's lifetime is chosen by the caller of the method.
@@ -80,8 +81,10 @@ function callbackRecord(d:Declaration,m:Declaration,a:Capture){
     indent(indent(lines.join("\n"))),"    }","}"].join("\n");
 }
 
-export function diagnosticMethods(tokens:Row,index:()=>RecordIndex,render:(row:Row,classes:ReadonlyMap<string,string>)=>string){
-  if(!["Diagnostic","into_diag","derive","FnOnce","with_span_label"].every(t=>tokens.includes(t)))return;
+export function diagnosticMethods(tokens:Row,index:()=>RecordIndex,render:(row:Row,classes:ReadonlyMap<string,Owned>)=>string){
+  if(!["Diagnostic","into_diag","derive"].every(t=>tokens.includes(t)))return;
+  const callback=tokens.includes("FnOnce")&&tokens.includes("with_span_label");
+  if(!callback&&!(tokens.includes("track_caller")&&tokens.includes("msg")&&tokens.includes("Diag")))return;
   const rows:Declaration[]=[],comments=new Map<Declaration,Row>();
   let pending:Row=[];
   for(let i=0;i<tokens.length;){
@@ -94,6 +97,7 @@ export function diagnosticMethods(tokens:Row,index:()=>RecordIndex,render:(row:R
   const impls=rows.filter(e=>e.row[e.start]==="impl");
   if(!impls.length)return;
   const ctx=index(),s=ctx.scope;
+  if(!callback)return builderModule(ctx,rows,comments,pending,impls,render);
   const owner=binding(s,"Diag","struct").owner;
   need(binding(s,"Diagnostic","trait").owner===owner&&binding(s,"Level","enum").owner===binding(s,"DiagCtxtHandle","struct").owner,
     "diagnostic runtime origins");

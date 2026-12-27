@@ -5404,6 +5404,21 @@ export function moduleIndex(source: string, destination: string, flags: Readonly
       function emitType(item:Resolved,u:Pick<Use,"local"|"vis"|"extern"|"group">) {
         const arities=directives.typeUses?.get(u.local);
         const {def,via}=item;
+        // A type-only use can reference a crate-visible ordinal enum in
+        // another module of this crate. Never make its private route public.
+        if(arities&&aliases&&managed&&!block&&!nested.length&&!u.vis&&!u.extern&&!item.variant&&
+           !directives.valueUses?.has(u.local)&&def.kind==="enum"&&def.vis==="crate"&&def.unitOnly&&def.enumBody&&
+           def.owner===via&&via.crate===scope.crate&&via.crate.sourceRoot===root&&!via.inline.length&&
+           !def.generated&&!def.inferred&&!def.expansion&&!def.sharedName&&!def.external&&
+           def.parameters?.length===0&&!def.lifetimes&&load(via.file)===undefined){
+          validateDeclaration(def,u.local,arities);
+          const id=rustPath(via,def.name),output=target(via.file).replace(/\.ts$/,"."+def.name+".enum.ts");
+          const spec=enumPaths.request(resolve(file),id,output,()=>projectUnit(def,def.enumBody!,id));
+          const group=erasedGroups.get(spec)??[];
+          group.push(def.name+(def.name===u.local?"":" as "+tsName(u.local)));
+          erasedGroups.set(spec,group);
+          return true;
+        }
         if (def.dynamicBounds && !dynamic && arities && aliases && managed && !block && !nested.length &&
             !u.vis && !directives.valueUses?.has(u.local) && !item.variant && load(def.owner.file)===undefined) {
           validateDeclaration(def,u.local,arities);

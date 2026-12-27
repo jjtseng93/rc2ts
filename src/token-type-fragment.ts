@@ -1,3 +1,4 @@
+import {mask} from "./enum-mask";
 import {resolve} from "node:path";
 import {item,parts,top} from "./fragment";
 import {groupEnd,rustTokens} from "./rust";
@@ -72,26 +73,6 @@ function exp(rule: number, name: string, token_type?: TokenType): ExpTokenPair |
     "const pairs = {",...entries,"};","export { pairs as "+name+" };"].join("\n");
 }
 
-// Arithmetic on TokenTypeSet is limited to non-negative u128 bit masks.
-// Each shift count is an enum discriminant checked against the width below.
-function mask(t:Tokens):string {
-  for(const op of ["=","==","!=","|","&"]) {
-    const i=top(t,op);
-    if(i===t.length) continue;
-    const lhs=mask(t.slice(0,i)),rhs=mask(t.slice(i+1));
-    if(op==="==" || op==="!=")
-      return (t.slice(0,i).some(s=>s==="&" || s==="|")?"("+lhs+")":lhs)+" "+op+"= "+rhs;
-    return lhs+" "+op+" "+rhs;
-  }
-  if(t.join("")==="self.0") return "self._0";
-  if(t.length===1 && /^\d+$/.test(t[0])) return t[0]+"n";
-  if(t[0]==="TokenTypeSet" && t[1]==="(" && groupEnd(t,1)===t.length)
-    return "new TokenTypeSet("+mask(t.slice(2,-1))+")";
-  verify(t.length===8 && t[0]==="(" && /^\d+u128$/.test(t[1]) && t.slice(2,4).join("")==="<<" &&
-    t.slice(5).join("")==="asu32)",t);
-  return "("+t[1].slice(0,-4)+"n << BigInt("+t[4]+"))";
-}
-
 function bitSet(tokens:Tokens,source:string[]) {
   const i=tokens.findIndex((v,i)=>v==="struct" && tokens[i+1]==="TokenTypeSet");
   const def=tokens.slice(i-4,top(tokens,";",i)+1);
@@ -110,7 +91,7 @@ function bitSet(tokens:Tokens,source:string[]) {
     if(receiver) verify(["&self","&mutself"].includes(args.shift()!.join("")),m.head);
     const params=args.map(a=>{verify(a.length===3 && a[1]===":",a);return a[0]+": "+a[2]});
     const result=m.head.slice(end+1).join("").replace("bool","boolean");
-    const value=mask(m.body);
+    const value=mask(m.body,"TokenTypeSet");
     lines.push("    public "+(receiver?"":"static ")+name+"("+params.join(", ")+")"+(result?": "+result:"")+" {",
       ...(receiver?["        let self = this;"]:[]),"        "+(result?"return ":"")+value+";","    }");
   }

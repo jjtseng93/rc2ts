@@ -5,4 +5,3 @@ export type { DiagCtxtHandle } from "type:rustc_errors::DiagCtxtHandle";
 export type { ErrCode } from "type:rustc_errors::codes::ErrCode";
 export type { Level } from "type:rustc_errors::Level";
 export type { MultiSpan } from "type:rustc_error_messages::MultiSpan";
-export type { Subdiag } from "type:rustc_errors::diagnostic::Subdiag";

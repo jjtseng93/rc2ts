@@ -1673,3 +1673,7 @@ Android 原生 Termux 若要重現 Linux 目標的整樹結果，請在翻譯和
 執行 `bun test ./tests/{table-lookup,project-build,host-exec,host-lines,host-std,script,script-commands}.test.ts --timeout 300000`。建置測試在暫存目錄放置可記錄命令列的工具，驗證 UTF-8、環境變數、成功和失敗路徑，不會啟動實際的 Cargo 建置。原生 Android 和 Linux 上可建立硬連結的能力不同，依本機驗證結果分別檢查硬連結或複製分支。
 
 這批在原生 Termux 重測 43 項，在 Linux PRoot 重測 32 項。PRoot 另用 JIT 與 Native AOT 對 11 個範例各輸出 TS、LLVM IR 並逐一比對，兩種模式的 Hello World 均驗證 TS 執行及 LLVM IR 經 clang 連結後的輸出。
+
+### 比對診斷、預期詞元和借用切片
+
+執行 `bun test ./tests/{diagnostic-methods,slice-iterator,expectation-table,token-type-fragment,host-iterator,trait-diagnostic}.test.ts --timeout 300000`。診斷測試使用獨立的 tracing 巨集原始碼驗證事件展開。測試會改動錯誤碼、方法、變數和迭代來源，並確認錯誤的輸入無法翻譯。預期集合涵蓋 u128 所有位元、重複的巨集規則及上游未處理的列舉值。

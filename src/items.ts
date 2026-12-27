@@ -1,4 +1,5 @@
 import {tableLookup} from "./table-lookup";
+import {expectationTable} from "./expectation-table";
 import {queryAggregate} from "./query-aggregate";
 import {pathVectors} from "./path-vectors";
 import {expansionMatch} from "./expansion-match";
@@ -25,6 +26,7 @@ import {payloadMatches} from "./payload-matches";
 import {hostModule} from "./host-module";
 import {formattedEnum} from "./host-format";
 import {staticRecords} from "./host-statics";
+import {sliceIterator} from "./slice-iterator";
 import {analysisDirection} from "./analysis-direction";
 import {analysisRecord} from "./analysis-record";
 import {analysisCursor} from "./analysis-cursor";
@@ -235,6 +237,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(callbacks)return callbacks;
     const transcribers=macroTranscribers(source,tokens,resolveUse.recordIndex?()=>resolveUse.recordIndex!().scope:undefined);
     if(transcribers)return transcribers;
+    const expectations=expectationTable(tokens,resolveUse,resolveUse.compatPath??compatPath);
+    if(expectations)return expectations;
     const table=tableLookup(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(table)return table;
     const strings=stringMatches(tokens,resolveUse.compatPath??compatPath);
@@ -296,6 +300,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
     if(indexVisitor)return indexVisitor;
     const selected=selectingVisitor(tokens,resolveUse.recordIndex);
     if(selected)return selected;
+    const slice=sliceIterator(tokens,resolveUse.recordIndex);
+    if(slice)return slice;
     const direction=analysisDirection(tokens,resolveUse.recordIndex);
     if(direction)return direction;
     const record=analysisRecord(tokens,resolveUse.recordIndex);
@@ -430,7 +436,7 @@ export function matchesTraitType(ts:string,trait:string[],uses:Use[],resolver:Re
 
 function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUse,
                      nested: string[], hoisted: string[], imports: Set<string>, source?: string, parent?:Directives, partialMethods?: ReadonlySet<string>, concrete?:ReadonlySet<string>,virtuals?:import("./program-args").ProgramRuntime,
-                     owned?:ReadonlyMap<string,string>): string {
+                     owned?:ReadonlyMap<string,import("./diagnostic-builder").Owned>): string {
   const input=tokens;
   if (tokens.includes("macro_rules")) tokens=expandUseMacros(tokens,resolveUse.cfg ?? hostCfg());
   let pos = 0;
@@ -2245,7 +2251,8 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
         break;
       }
     }
-    if (!fields.length) throw new SyntaxError("不支援空結構");
+    if (!fields.length&&!isStruct) throw new SyntaxError("不支援空結構");
+    if(isStruct&&record?.size===0)fields.push("    readonly [key: string]: never;");
     return fields;
   }
 
@@ -5938,9 +5945,17 @@ function renderItems(tokens: string[], compatPath: string, resolveUse: ResolveUs
       if (itemDerives.includes("Clone")) cloneTypes.add(name);
       if(owned?.has(name)){
         recordDefinition(name);
-        item=owned.get(name)!;
-        const end=itemEnd(tokens,pos-1);
-        while(pos<end)erasedPositions.add(pos++);
+        const replacement=owned.get(name)!;
+        if(typeof replacement==="string"){
+          item=replacement;
+          const end=itemEnd(tokens,pos-1);
+          while(pos<end)erasedPositions.add(pos++);
+        }else{
+          // Read the original field types before adding an owned method.
+          // This keeps all their imports and visibility checks in scope.
+          structItem(itemDerives);
+          item=replacement(recordFields.get(name)!);
+        }
       } else if (tokens[pos+1]===";") {
         if (access&&!local&&access!=="pub"&&!resolveUse.visibilityLimit)
           throw new SyntaxError("限制可見性的無欄位結構需要來源模組索引 "+name);

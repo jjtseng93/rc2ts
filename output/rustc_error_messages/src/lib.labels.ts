@@ -8,7 +8,12 @@ export interface MultiSpan {
 }
 export const MultiSpan = {
     new(): MultiSpan { return { primary_spans: [], span_labels: [], span_context: [] }; },
+    from_span(primary_span: Span): MultiSpan {
+        return { primary_spans: [primary_span], span_labels: [], span_context: [] };
+    },
     push_span_label(self: MultiSpan, span: Span, label: Into<DiagMessage>) {
+        if (!("span_labels" in self)) throw TypeError();
         self.span_labels.push([span, label]);
-    }
+    },
+    from(span: Span): MultiSpan { return MultiSpan.from_span(span); }
 };
