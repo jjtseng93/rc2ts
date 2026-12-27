@@ -1,3 +1,4 @@
+import {macroTranscribers} from "./macro-transcribers";
 import {lintPass} from "./lint-pass";
 import {helperArguments} from "./payload-attributes";
 import {callbackMacros} from "./callback-macros";
@@ -188,6 +189,8 @@ export function translateItems(source: string, compatPath: string, resolveUse: R
   if(!inactive){
     const callbacks=callbackMacros(tokens);
     if(callbacks)return callbacks;
+    const transcribers=macroTranscribers(source,tokens);
+    if(transcribers)return transcribers;
     const tests=testModule(tokens,resolveUse,resolveUse.compatPath??compatPath);
     if(tests)return tests;
     const text=textFunctions(tokens,resolveUse,resolveUse.compatPath??compatPath);

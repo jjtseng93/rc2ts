@@ -10,23 +10,58 @@ import {indent} from "./record-code";
 import {shape} from "./record-repetitions";
 type Value={code:string;type:string};
 function need(ok:unknown,what:string):asserts ok{if(!ok)throw SyntaxError("expected "+what);}
-function signature(s:RecordScope|undefined,syntax:string){
+export function signature(s:RecordScope|undefined,syntax:string){
   const pattern=rustTokens(syntax),row=s?.source().tokens;
   need(row?.some((t,i)=>t===pattern[0]&&pattern.every((v,j)=>v===row[i+j])),syntax);
 }
-export class Handler{
+export abstract class Diagnostics {
   readonly diags=new Map<string,string>();
+  protected output?:string;
+  constructor(protected scope:RecordScope,protected hir:RecordScope){}
+  protected abstract expr(row:Row,expected?:string):Value;
+  protected diagnostic(row:Row,expected?:string):string{
+    const id=typeName(row[0]),b=this.scope.find([id]),d=b?.owner.source().items.get(b.name);
+    need(b&&b.kind==="struct"&&d&&(!expected||b.name===expected)&&d.attrs.some(a=>
+      shape(a,"derive(@trait)",{trait:expected?"Subdiagnostic":"Diagnostic"})),"diagnostic record");
+    const open=d.row.indexOf("{",d.start);
+    need(open>=0&&groupEnd(d.row,open)===d.row.length&&row[1]==="{"&&groupEnd(row,1)===row.length,"record");
+    const fields=recordFields(d.row.slice(open+1,-1),a=>["primary_span","subdiagnostic","suggestion_part"].includes(a[0]));
+    const data=recordInitializer(row.slice(2,-1),fields.keys());
+    need(!data.base,"complete diagnostic");
+    const types:Row=[],entries:Row=[];
+    for(const {key,value,shorthand} of data.fields){
+      const field=fields.get(key)!;
+      need(this.scope.accessible(b.owner,field.vis),"visible field");
+      const type=typeName(field.type[0]);
+      const simple=["Span","Ty"].includes(type);
+      const actual=b.owner.find([type]);
+      need(actual&&actual.name===type,"field type");
+      if(simple){
+        need(type==="Span"?field.type.length===1&&actual.owner===this.hir.find(["Span"])?.owner:
+          shape(field.type,"Ty<'@region>")&&actual.owner.id==="rustc_middle::ty","diagnostic leaf");
+      }else{
+        need(this.scope.find([value[0]])?.owner===actual.owner,"nested diagnostic");
+      }
+      const code=simple?this.expr(value,type).code:this.diagnostic(value,type);
+      types.push(key+": "+(simple?type:value[0]));
+      entries.push(shorthand?key:key+": "+code);
+    }
+    this.diags.set(id,"export interface "+id+" { "+types.join("; ")+" }");
+    if(!expected)this.output=id;
+    return "record<"+id+">({ "+entries.join(", ")+" })";
+  }
+}
+export class Handler extends Diagnostics{
   private bound=new Map<string,string>();
   private variant?:string;
-  private output?:string;
-  private hir:RecordScope;
-  constructor(private scope:RecordScope,private lint:string,private params:Record<string,string>){
-    this.bind(params.cx,"Context");this.bind(params.arg,"Expr");
+  constructor(scope:RecordScope,private lint:string,private params:Record<string,string>){
+
     const hir=scope.find([params.module,params.expr])?.owner;
     const cx=scope.find([params.context])?.owner;
     const tcx=cx?.find(["TyCtxt"])?.owner,ty=cx?.find(["ty","TypeckResults"])?.owner;
     need(hir&&cx&&tcx&&ty,"late context");
-    this.hir=hir;
+    super(scope,hir);
+    this.bind(params.cx,"Context");this.bind(params.arg,"Expr");
     signature(hir,"pub hir_id:HirId,pub kind:ExprKind<'hir>,pub span:Span,");
     signature(hir,"pub struct Ty<'hir,Unambig=()>{ #[stable_hash(ignore)] pub hir_id:HirId,pub span:Span,");
     signature(cx,"pub tcx:TyCtxt<'tcx>,");
@@ -47,7 +82,7 @@ export class Handler{
     need(!this.bound.has(id)&&!this.scope.find([id])&&!["self","record","matchesTag","BytePos",this.lint].includes(id),"fresh binding");
     this.bound.set(typeName(id),type);
   }
-  private expr(row:Row,want?:string):Value{
+  protected expr(row:Row,want?:string):Value{
     const c=new MethodSyntax(row),id=c.take();
     let code=id,type=this.bound.get(id);
     if(!type&&this.scope.find([id])?.name==="BytePos"){
@@ -102,37 +137,6 @@ export class Handler{
     }while(patterns.accept("|"));
     patterns.done();
     return "matchesTag("+target.code+".tag, "+tags.join(", ")+")";
-  }
-  private diagnostic(row:Row,expected?:string):string{
-    const id=typeName(row[0]),b=this.scope.find([id]),d=b?.owner.source().items.get(b.name);
-    need(b&&b.kind==="struct"&&d&&(!expected||b.name===expected)&&d.attrs.some(a=>
-      shape(a,"derive(@trait)",{trait:expected?"Subdiagnostic":"Diagnostic"})),"diagnostic record");
-    const open=d.row.indexOf("{",d.start);
-    need(open>=0&&groupEnd(d.row,open)===d.row.length&&row[1]==="{"&&groupEnd(row,1)===row.length,"record");
-    const fields=recordFields(d.row.slice(open+1,-1),a=>["primary_span","subdiagnostic"].includes(a[0]));
-    const data=recordInitializer(row.slice(2,-1),fields.keys());
-    need(!data.base,"complete diagnostic");
-    const types:Row=[],entries:Row=[];
-    for(const {key,value,shorthand} of data.fields){
-      const field=fields.get(key)!;
-      need(this.scope.accessible(b.owner,field.vis),"visible field");
-      const type=typeName(field.type[0]);
-      const simple=["Span","Ty"].includes(type);
-      const actual=b.owner.find([type]);
-      need(actual&&actual.name===type,"field type");
-      if(simple){
-        need(type==="Span"?field.type.length===1&&actual.owner===this.hir.find(["Span"])?.owner:
-          shape(field.type,"Ty<'@region>")&&actual.owner.id==="rustc_middle::ty","diagnostic leaf");
-      }else{
-        need(this.scope.find([value[0]])?.owner===actual.owner,"nested diagnostic");
-      }
-      const code=simple?this.expr(value,type).code:this.diagnostic(value,type);
-      types.push(key+": "+(simple?type:value[0]));
-      entries.push(shorthand?key:key+": "+code);
-    }
-    this.diags.set(id,"export interface "+id+" { "+types.join("; ")+" }");
-    if(!expected)this.output=id;
-    return "record<"+id+">({ "+entries.join(", ")+" })";
   }
   private stmt(row:Row){
     const c=new MethodSyntax(row);

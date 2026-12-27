@@ -1,9 +1,11 @@
 // Shared storage for unit passes. A call always returns a fresh vector,
 // while the referenced static lints keep their original identities.
 export class declare_lint_pass<L> {
-  constructor(private readonly id:string,private readonly lints:readonly L[]){}
-  name(){return this.id;}
-  get_lints(){return this.lints.slice();}
+  readonly #id:string;
+  readonly #lints:readonly L[];
+  constructor(id:string,lints:readonly L[]){this.#id=id;this.#lints=lints;}
+  name(){return this.#id;}
+  get_lints(){return this.#lints.slice();}
 }
 
 // Byte offsets are u32 values, independent of UTF-16 code unit counts.
@@ -12,3 +14,18 @@ export function BytePos(value:number){return value>>>0;}
 // Contextually check each borrowed diagnostic literal at the call site.
 export function record<T>(fields:T):T{return fields;}
 export function matchesTag(value:string,...names:string[]){return names.includes(value);}
+
+// A verified unit AttributeKind is represented by its numeric discriminant.
+// Only Attribute::Parsed carries it, tool and derive attributes are skipped.
+type Attribute={readonly tag:0;readonly v0:number|{readonly tag:number}}|{readonly tag:1|2};
+export function find_attr<C>(tcx:C,id:{get_attrs(cx:C):readonly Attribute[]},kind:number){
+  for(const attr of id.get_attrs(tcx)){
+    if("v0" in attr&&attr.tag===0&&attr.v0===kind)return true;
+  }
+  return false;
+}
+
+export function $freeze<T extends object>(record:T):Readonly<T>{
+  Object.freeze(record);
+  return record;
+}

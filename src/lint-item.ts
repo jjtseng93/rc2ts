@@ -8,6 +8,7 @@ import {recordInitializer} from "./record-syntax";
 import {rustTokens,groupEnd} from "./rust";
 import {indent} from "./record-code";
 import {shape} from "./record-repetitions";
+import {attributeTag} from "./lint-find";
 import {numericEnum} from "./unit-enum";
 
 function verify(ok:unknown,what:string):asserts ok{if(!ok)throw SyntaxError("invalid lint input "+what);}
@@ -21,6 +22,9 @@ function one(row:Row,wanted:string){
 type Value={code:string;type:string};
 export class ItemHandler{
   readonly diags=new Map<string,string>();
+  readonly runtime=new Set<string>();
+  readonly macros=new Set<string>();
+  readonly constants:Row=[];
   readonly imports=new Map<string,string>();
   private vars=new Map<string,string>();
   private output?:string;
@@ -31,7 +35,7 @@ export class ItemHandler{
   private types=new Set<string>();
   private kind?:string;
   private extra=new Map<string,string>();
-  constructor(private index:RecordIndex,private lint:string,private p:Record<string,string>,private hir:RecordScope,cx:RecordScope,private uses:import("./use").Use[]){
+  constructor(private index:RecordIndex,private lint:string,private p:Record<string,string>,private hir:RecordScope,cx:RecordScope,private uses:import("./use").Use[],private qualified:boolean){
     this.scope=index.scope;
     const tcx=cx.find(["TyCtxt"])?.owner;
     const queries=tcx?.find(["crate","queries"])?.owner.child("queries");
@@ -140,6 +144,10 @@ export class ItemHandler{
         if(type==="Context"&&k==="tcx")type="TyCtxt";
         else if(type==="Item"&&k==="owner_id")type="OwnerId";
         else if(type==="Item"&&k==="span")type="Span";
+        else if(type==="TyCtxt"&&k==="sess"){
+          signature(this.tcx,"pub sess: &'tcx Session,");
+          type="Session";
+        }
         else throw SyntaxError("unknown field "+code);
         continue;
       }
@@ -152,12 +160,27 @@ export class ItemHandler{
           const v=this.iter(c,code);type=v.type;code=v.code;
         }else{
           const span=k==="def_span";
-          verify(span||k==="is_dyn_compatible","query "+k);
-          const param=span?"def_id":"trait_id";
+          verify(span||k==="is_dyn_compatible"||k==="type_alias_is_checked","query "+k);
+          const param=span?"def_id":k==="is_dyn_compatible"?"trait_id":"key";
           signature(this.queries,"query "+k+"("+param+":DefId)->"+(span?"Span":"bool"));
           this.methods.add(k+"(id: DefId): "+(span?"Span":"boolean")+";");
           type=span?"Span":"bool";
         }
+      }else if(type==="Span"&&k==="shrink_to_lo"&&!args.length){
+        signature(this.scope.find(["rustc_span","Span"])?.via,"pub fn shrink_to_lo(self)->Span");
+        code+="()";
+      }else if(type==="Session"&&k==="source_map"&&!args.length){
+        const session=this.tcx.find(["Session"])?.owner;
+        signature(session,"pub fn source_map(&self)->&SourceMap");
+        type="SourceMap";code+="()";
+      }else if(type==="SourceMap"&&k==="indentation_before"&&args.length===1){
+        const session=this.tcx.find(["Session"])?.owner;
+        signature(session?.find(["SourceMap"])?.owner,"pub fn indentation_before(&self,sp:Span)->Option<String>");
+        this.methods.add("readonly sess: { source_map(): { indentation_before(span: Span): string | null } };");
+        type="OptionString";code+="("+this.expr(args[0],"Span").code+")";
+      }else if(type==="OptionString"&&k==="unwrap_or_default"&&!args.length){
+        type="String";this.runtime.add("Option");
+        code="Option("+code.slice(0,-(".unwrap_or_default".length))+").unwrap_or_default()";
       }else if(type==="Iterator"&&k==="count"&&!args.length){
         type="usize";code=code.slice(0,-6)+".length";
       }else throw SyntaxError("unknown method "+code);
@@ -178,9 +201,9 @@ export class ItemHandler{
       const field=fields.get(key)!;
       verify(this.scope.accessible(b.owner,field.vis)&&field.type.length===1,"visible field");
       const type=typeName(field.type[0]);
-      verify(["Ident","Span"].includes(type)&&b.owner.find([type])?.owner===this.hir.find([type])?.owner,"diagnostic field");
+      verify(type==="String"&&b.owner.prelude(type)||["Ident","Span"].includes(type)&&b.owner.find([type])?.owner===this.hir.find([type])?.owner,"diagnostic field");
       const code=this.expr(value,type).code;
-      types.push(key+": "+type);
+      types.push(key+": "+(type==="String"?"string":type));
       entries.push(shorthand?key:key+": "+code);
     }
     const name=typeName(path.at(-1)!);
@@ -217,7 +240,19 @@ export class ItemHandler{
     const entries=[this.lint,this.expr(args[1],"Span").code,this.diagnostic(args[2])];
     return this.p.cx+".emit_span_lint(\n"+indent(entries.join(",\n"))+"\n);";
   }
-  private condition(row:Row){
+  private condition(row:Row):string{
+    const or=outside(row,"||");
+    if(or<row.length)return this.condition(row.slice(0,or))+" || "+this.condition(row.slice(or+1));
+    if(row[1]==="!"&&row[2]==="("&&groupEnd(row,2)===row.length){
+      const args=row.slice(3,-1),a=shape(args,"@cx.tcx,@id,@name",{cx:this.p.cx});
+      verify(a&&this.vars.get(a.id)==="DefId"&&!this.vars.has(a.name)&&!this.macros.size,"attribute test");
+      const tag=attributeTag(this.scope,row[0],args,a.cx,a.id,a.name);
+      signature(this.tcx.find(["crate","ty","Ty"])?.owner,
+        "impl<'tcx> rustc_attr_ir::HasAttrs<'tcx,TyCtxt<'tcx>> for DefId {fn get_attrs(self,tcx:&TyCtxt<'tcx>)->&'tcx [rustc_attr_ir::Attribute]");
+      this.macros.add("find_attr");
+      this.constants.push("const "+a.name+" = "+tag+";");
+      return "find_attr("+a.cx+".tcx, "+a.id+", "+a.name+")";
+    }
     const test=outside(row,">");
     if(test<row.length){
       verify(test+2===row.length&&/^\d+$/.test(row[test+1])&&Number.isSafeInteger(Number(row[test+1])),"count");
@@ -276,19 +311,7 @@ export class ItemHandler{
   inputs(trait:string,fn:string,spec:string){
     verify(this.kind&&this.output,"diagnostic output");
     const {module,context}=this.p;
-    return `import type { Lint } from "${spec}";
-interface Span { shrink_to_lo(): Span }
-interface DefId { readonly index: number }
-${[...this.types].join("\n")}
-export namespace ${module} {
-    interface Item {
-        readonly owner_id: { to_def_id(): DefId };
-        readonly span: Span;
-        ${this.kind};
-    }
-}
-${[...this.diags.values()].join("\n")}
-export interface ${context} {
+    const methods=`export interface ${context} {
     readonly tcx: {
 ${indent(indent([...this.methods].join("\n")))}
     };
@@ -298,7 +321,20 @@ export interface ${trait} {
     name(): string;
     get_lints(): Lint[];
     ${fn}(cx: ${context}, item: ${module}.Item): void;
+}`;
+    return `import type { Lint } from "${spec}";
+interface Span { shrink_to_lo(): Span }
+interface DefId { readonly index: number; ${this.macros.size?'get_attrs(cx: '+(this.qualified?'crate.':'')+context+'["tcx"]): readonly ({tag:0;v0:number|{tag:number}}|{tag:1|2})[];':""} }
+${[...this.types].join("\n")}
+export namespace ${module} {
+    interface Item {
+        readonly owner_id: { to_def_id(): DefId };
+        readonly span: Span;
+        ${this.kind};
+    }
 }
+${[...this.diags.values()].join("\n")}
+${this.qualified?"export namespace crate {\n"+indent(methods)+"\n}":methods}
 `;
   }
 }

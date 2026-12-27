@@ -13,6 +13,7 @@ import type {RecordIndex,RecordScope} from "./record-index";
 import {readDirective,type Directives} from "./use";
 import {importRules,expandImports} from "./macro-imports";
 import {ItemHandler} from "./lint-item";
+import {EarlyBody} from "./lint-early";
 import {Handler} from "./lint-handler";
 
 function requireMatch(ok:unknown,message:string):asserts ok{
@@ -25,7 +26,7 @@ function has(row:Row,syntax:string){
 
 // Recover the actual callback list, including macro-defined parameters.
 // The outer rule passes its vector to a local trait-producing callback.
-function traitMethod(scope:RecordScope,method:string,base:RecordScope,input:string){
+function traitMethod(scope:RecordScope,method:string,base:RecordScope,input:string,early:boolean){
   const row=scope.source().tokens;
   const expand=(id:string,args:Row)=>{
     const i=row.findIndex((v,n)=>v===id&&row[n-1]==="!"&&row[n-2]==="macro_rules")+1;
@@ -34,13 +35,13 @@ function traitMethod(scope:RecordScope,method:string,base:RecordScope,input:stri
     requireMatch(output,id);
     return output;
   };
-  const at=row.findIndex((t,i)=>t==="late_lint_methods"&&row[i+1]==="!");
+  const at=row.findIndex((t,i)=>t===(early?"early_lint_methods":"late_lint_methods")&&row[i+1]==="!");
   requireMatch(at>=0,"callback invocation");
   const end=groupEnd(row,at+2),call=expand(row[at],row.slice(at+3,end-1));
   requireMatch(call[1]==="!"&&call[2]==="("&&groupEnd(call,2)===call.length-1&&call.at(-1)===";","callback");
   const trait=expand(call[0],call.slice(3,-2));
-  requireMatch(has(trait,"pub trait LateLintPass<'tcx>: LintPass {")&&scope.find(["LintPass"])?.owner===base&&
-    has(trait,"fn "+method+"(&mut self, _: &LateContext<'tcx>, _: &'tcx rustc_hir::"+input+"<'tcx>) {}"),method);
+  requireMatch(has(trait,early?"pub trait EarlyLintPass: LintPass {":"pub trait LateLintPass<'tcx>: LintPass {")&&scope.find(["LintPass"])?.owner===base&&
+    has(trait,early?"fn "+method+"(&mut self, _: &EarlyContext<'_>, _: &rustc_ast::"+input+") {}":"fn "+method+"(&mut self, _: &LateContext<'tcx>, _: &'tcx rustc_hir::"+input+"<'tcx>) {}"),method);
 }
 
 function render(tokens:Row,index:RecordIndex,compat:string){
@@ -73,7 +74,7 @@ function render(tokens:Row,index:RecordIndex,compat:string){
   requireMatch(b?.kind==="struct"&&b.name===record&&b.owner===owner,"provider");
   const table=new StaticProvider(index,owner,record,compat,new Map()),native=new Set<string>();
   const def=new Initializer(table,key,native).render(row.slice(10,-2),origin);
-  requireMatch(record==="Lint"&&table.used.size===2&&table.used.has("Level")&&!table.freezes&&[...native].every(id=>id==="Some"),"simple static");
+  requireMatch(record==="Lint"&&table.used.has("Level")&&[...native].every(id=>id==="Some"),"simple static");
   const docs=notes.splice(0);
   const pass=invoke("(");
   c.need(";");
@@ -95,45 +96,56 @@ function render(tokens:Row,index:RecordIndex,compat:string){
   } impl @name { #[allow(unused)] pub fn lint_vec() -> crate::LintVec { vec![@key] } }`,{name,key})&&
     has(owner.source().tokens,"pub type LintVec = Vec<&'static Lint>;")&&
     has(owner.source().tokens,"pub trait LintPass { fn name(&self)-> &'static str; fn get_lints(&self)->LintVec; }"),inner);
-  c.need("impl","<","'");
-  const lifetime=typeName(c.take());c.need(">");
+  c.need("impl");
+  const early=!c.accept("<","'");
+  const lifetime=early?"_":typeName(c.take());if(!early)c.need(">");
   const qualified=c.accept("crate","::");
   const trait=typeName(c.take()),binding=scope.find(qualified?["crate",trait]:[trait]);
-  requireMatch(binding?.name==="LateLintPass"&&binding.kind==="trait"&&binding.owner.local,"trait");
-  c.need("<","'",lifetime,">","for",name);
+  requireMatch(binding?.name===(early?"EarlyLintPass":"LateLintPass")&&binding.kind==="trait"&&binding.owner.local,"trait");
+  if(!early)c.need("<","'",lifetime,">");
+  c.need("for",name);
   const method=new MethodSyntax(c.group("{"));c.done();
   method.need("fn");
   const fn=typeName(method.take());
   const header=method.group("(");
   const ix=header.indexOf("crate"),rooted=ix>0&&header[ix-1]==="&"&&header[ix+1]==="::";
   if(rooted)header.splice(ix,2);
-  const params=shape(header,"&mut self,@cx:&@context<'@lt>,@arg:&'@lt @module::@expr<'@lt>",{lt:lifetime});
+  const params=shape(header,early?"&mut self,@cx:&@context<'_>,@arg:&@expr":"&mut self,@cx:&@context<'@lt>,@arg:&'@lt @module::@expr<'@lt>",{lt:lifetime});
   requireMatch(params,"callback parameters");
-  traitMethod(binding.owner,fn,owner,params.expr);
+  traitMethod(binding.owner,fn,owner,params.expr,early);
   const ctx=scope.find(rooted?["crate",params.context]:[params.context]);
-  const input=scope.find([params.module,params.expr]);
+  const input=scope.find(early?[params.expr]:[params.module,params.expr]);
   requireMatch(input?.kind==="struct"&&input.name===params.expr&&
-    input.owner===binding.owner.find(["rustc_hir",params.expr])?.owner&&ctx?.name==="LateContext"&&
-    ctx.owner===binding.owner.find(["LateContext"])?.owner,"method types");
-  const node=params.expr==="Expr";
+    input.owner===binding.owner.find([early?"rustc_ast":"rustc_hir",params.expr])?.owner&&ctx?.name===(early?"EarlyContext":"LateContext")&&
+    ctx.owner===binding.owner.find([ctx.name])?.owner,"method types");
+  const node=!early&&params.expr==="Expr";
   if(!node){
     const imports=d.uses.map(u=>scope.find(u.path));
     requireMatch(imports.some(b=>b?.kind==="trait"&&b.name==="LintContext"&&b.owner===ctx.owner),"context trait");
     const cg=ctx.owner.source().tokens;
-    requireMatch(has(cg,"impl<'tcx> LintContext for LateContext<'tcx> {")&&
+    requireMatch(has(cg,early?"impl LintContext for EarlyContext<'_> {":"impl<'tcx> LintContext for LateContext<'tcx> {")&&
       has(cg,"fn emit_span_lint<S: Into<MultiSpan>>(&self, lint: &'static Lint, span: S, decorator: impl for<'a> Diagnostic<'a>,)"),"span emission");
   }
-  const handler=node?new Handler(scope,key,params):new ItemHandler(index,key,params,input.owner,ctx.owner,d.uses);
+  const handler=early?new EarlyBody(scope,key,params,input.owner):node?new Handler(scope,key,params):new ItemHandler(index,key,params,input.owner,ctx.owner,d.uses,qualified);
   const body=handler.block(method.group("{"));method.done();
-  const names=[key,name,params.module,params.context,trait,...handler.diags.keys(),
+  const module=early?params.expr:params.module;
+  const names=[key,name,module,params.context,trait,...handler.diags.keys(),
     "Lint","Level","declare_lint_pass","matchesTag","record","BytePos"];
   requireMatch(new Set(names).size===names.length,"duplicate output name");
-  const provider=table.publish("pass");
-  const runtime=handler instanceof ItemHandler?["declare_lint_pass","record"]:["declare_lint_pass","matchesTag","record","BytePos"];
+  const extended=table.used.size>2;
+  if(extended)requireMatch(table.used.size===4&&table.used.has("edition_semantics_change")&&table.used.has("Edition"),"edition defaults");
+  const provider=table.publish(extended?"future":"pass",extended);
+  const runtime=!node?["declare_lint_pass","record"]:["declare_lint_pass","matchesTag","record","BytePos"];
   runtime.push(...native);
+  if(handler instanceof ItemHandler){
+    runtime.unshift(...handler.macros);
+    runtime.push(...handler.runtime);
+  }
+  if(table.freezes)runtime.push("$freeze");
+  if(handler instanceof EarlyBody)handler.publish(index);
   const inputs=index.inputs(scope,handler.inputs(trait,fn,provider.spec));
   const imported=[
-    'import { Lint, Level } from '+JSON.stringify(provider.spec)+';',
+    'import { '+[...table.used].join(", ")+' } from '+JSON.stringify(provider.spec)+';',
     'import { '+runtime.join(", ")+' } from '+JSON.stringify(compat)+';',
   ];
   if(handler instanceof ItemHandler){
@@ -145,14 +157,25 @@ function render(tokens:Row,index:RecordIndex,compat:string){
     }
     imported.unshift(...before);
   }
+  const ns=qualified&&handler instanceof ItemHandler?"crate.":"";
+  const qualifiers=ns?["crate"]:[params.context,trait];
+  let typeHead="{ "+[module,...qualifiers,...handler.diags.keys()].join(", ")+" }";
+  if(handler instanceof EarlyBody){
+    const ordered=d.uses.map(u=>u.local);
+    const ast=ordered.filter(id=>["Expr","MethodCall","LitKind","ExprKind","UnOp"].includes(id));
+    requireMatch(ast.length===5&&ordered.includes(trait)&&ordered.includes(params.context)&&
+      [...handler.diags.keys()].every(id=>ordered.includes(id)),"AST imports");
+    imported.unshift("import { "+ast.join(", ")+" } from "+JSON.stringify(handler.astSpec)+";");
+    typeHead="{ "+ordered.filter(id=>id===trait||id===params.context||handler.diags.has(id)).join(", ")+" }";
+  }
   return [
     ...imported,
-    'import type { '+[params.module,params.context,trait,...handler.diags.keys()].join(", ")+' } from '+JSON.stringify(inputs)+';',
-    "",...docs,def,"",...notes,
-    "export class "+name+" extends declare_lint_pass<Lint> implements "+trait+" {",
+    "import type "+typeHead+" from "+JSON.stringify(inputs)+";",
+    "",...(handler instanceof ItemHandler?handler.constants:[]),...docs,def,"",...notes,
+    "export class "+name+" extends declare_lint_pass<Lint> implements "+ns+trait+" {",
     "    constructor() { super("+JSON.stringify(name)+", ["+key+"]); }",
     "    static lint_vec() { return new "+name+"().get_lints(); }",
-    "    "+fn+"("+params.cx+": "+params.context+", "+params.arg+": "+params.module+"."+params.expr+") {",
+    "    "+fn+"("+params.cx+": "+ns+params.context+", "+params.arg+": "+(early?"":module+".")+params.expr+") {",
     indent(indent(body)),"    }","}",""
   ].join("\n");
 }

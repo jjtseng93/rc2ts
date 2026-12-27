@@ -1559,3 +1559,9 @@ bun tests/import-position-audit.ts --arch=arm64 --compiler-targets --expansions 
 - 檢查 `declare_lint_pass!` 時，沿巨集定義所在的 crate 解析 `$crate`，核對內層規則、lint 清單和 trait 的回呼簽章。測試提供 HIR 和型別查詢輸入，確認由翻譯後的方法決定是否發出 lint。
 
 執行 `bun test tests/lint-item.test.ts tests/lint-pass.test.ts --timeout 120000` 可同時驗證 `check_item` 和 `check_expr`。項目回呼的測試會比對六組 JIT 與 Native AOT 查詢順序，並更換變數、列舉變體和計數門檻。只在篩選結果立即由 `count()` 消耗時使用陣列篩選和長度。若迭代器會逸出、短路或中途插入其他語句，需另行保留惰性求值順序。
+
+### 驗證宣告式巨集與早期 AST 回呼
+
+執行 `bun test tests/macro-transcribers.test.ts tests/records-callback.test.ts tests/lint-early.test.ts tests/lint-alias.test.ts --timeout 120000`。型別重複接收已分組的非空型別片段，token tree 轉送接收完整片段。列舉由 `applyEnumDerive` 先比對原始 matcher，再把列舉名稱和依序取得的單元變體傳給轉錄器。展開後重新分詞，比對實際上游呼叫使用的宣告。這個子集只涵蓋單一規則、私有或 crate 內作用域及一層重複。
+
+早期回呼用 AST 列舉宣告生成標籤，後期回呼從 HIR 及型別查詢介面取得資料。合併測試應同時載入多個 pass，比對短路順序、來源範圍、單次取值和個別 lint 清單。查詢輸入由測試提供，仍須在真正的上下文接入時重跑合併入口。

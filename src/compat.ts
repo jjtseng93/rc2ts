@@ -1,4 +1,4 @@
-export {declare_lint_pass,matchesTag,record,BytePos} from "./lint-runtime";
+export {declare_lint_pass,matchesTag,record,BytePos,find_attr,$freeze} from "./lint-runtime";
 import {Option,None} from "./std-checked";
 export {Option,None,Some,unwrapOption,black_box,NonZero,assert_eq} from "./std-checked";
 // Older incremental outputs still import these from the common runtime.

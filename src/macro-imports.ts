@@ -397,6 +397,11 @@ function match(pattern:string[], args:string[], pos:number, env:Captures, separa
   return pos;
 }
 
+export function matchCaptures(pattern:string[],args:string[]){
+  const env:Captures=new Map();
+  if(match(pattern,args,0,env)===args.length)return env;
+}
+
 type Substitution=(name:string,start:number,length:number)=>void;
 function expand(body:string[], env:Captures, out:string[], origin:string, index = 0,record?:Substitution) {
   for (let i=0;i<body.length;) {

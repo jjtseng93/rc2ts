@@ -292,7 +292,7 @@ export class StaticProvider {
     return "$freeze("+result[0]+"."+update+"("+call+"))";
   }
 
-  publish(suffix="statics"){
+  publish(suffix="statics",reexport=false){
     for(const [name,{d,entries}] of this.methods){
       const used=entries.filter(m=>m.used);
       const source=["impl",name,"{",...used.flatMap(m=>m.body),"}"];
@@ -327,6 +327,8 @@ export class StaticProvider {
         spec=this.index.contractExport([...b.owner.id.split("::"),name],b);
       }
       head.push("import type { "+name+" } from "+JSON.stringify(spec)+";");
+      if(reexport&&outside.has(name)&&this.used.has(name))
+        head.push("export { "+name+" } from "+JSON.stringify(spec)+";");
     }
     if(this.native.size)head.push("import { "+[...this.native].join(", ")+" } from "+JSON.stringify(this.compat)+";");
     const selected=[...this.selected.values()].sort((a,b)=>a.order-b.order);
